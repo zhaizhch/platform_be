@@ -1,0 +1,12 @@
+syntax = "proto3";
+
+package airs.v1.common;
+
+option go_package = "bjuci/proto/demo/common";
+
+// 错误响应
+message ErrorResponse {
+  string code = 1;
+  string reason = 2;
+  string message = 3;
+}

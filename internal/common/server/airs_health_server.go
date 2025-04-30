@@ -1,0 +1,30 @@
+package server
+
+import (
+	"context"
+
+	pb "google.golang.org/grpc/health/grpc_health_v1"
+)
+
+var _ pb.HealthServer = &AirsHealthService{}
+
+type AirsHealthService struct {
+	// Following the GRPC Health Checking protocol
+	// reference to: https://github.com/grpc/grpc/blob/master/doc/health-checking.md
+	pb.UnimplementedHealthServer
+
+	server AirsServer
+}
+
+func NewHealthService(server AirsServer) *AirsHealthService {
+	return &AirsHealthService{server: server}
+}
+
+func (s *AirsHealthService) Check(context.Context, *pb.HealthCheckRequest) (*pb.HealthCheckResponse, error) {
+	status := pb.HealthCheckResponse_NOT_SERVING
+	if s.server.IsAllClientConnected() {
+		status = pb.HealthCheckResponse_SERVING
+	}
+
+	return &pb.HealthCheckResponse{Status: status}, nil
+}

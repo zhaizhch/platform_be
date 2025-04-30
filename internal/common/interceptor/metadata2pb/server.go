@@ -1,0 +1,85 @@
+package metadata2pb
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"github.com/sirupsen/logrus"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/metadata"
+	"google.golang.org/protobuf/reflect/protoreflect"
+)
+
+var metadataFieldsMapping map[string][]string
+
+func updateMessage(req interface{}, fields []string, value string) {
+	protoMessage := req.(protoreflect.ProtoMessage)
+	currMessage := protoMessage.ProtoReflect()
+
+	for i, fieldName := range fields {
+		currDesc := currMessage.Descriptor()
+		fieldDesc := currDesc.Fields().ByTextName(fieldName)
+
+		if fieldDesc == nil {
+			logrus.Warningf("field is not found: index=%d, fieldName=%s, request=%+v", i, fieldName, req)
+			return
+		}
+		if i == len(fields)-1 {
+			// process string kind only
+			if fieldDesc.Kind() != protoreflect.StringKind {
+				logrus.Error("fields is NOT string type, request was dropped")
+				continue
+			}
+
+			if len(value) > 0 {
+				reflectValue := protoreflect.ValueOfString(value)
+				currMessage.Set(fieldDesc, reflectValue)
+			}
+		} else {
+			currMessage = currMessage.Mutable(fieldDesc).Message()
+		}
+	}
+}
+
+func updateRequestHeaderInterceptor(ctx context.Context, req interface{}, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (interface{}, error) {
+	if strings.HasPrefix(info.FullMethod, "/grpc.health.v1.Health/") ||
+		strings.HasPrefix(info.FullMethod, "/airs.v1.airscenter.ClusterManagerService/HeartBeat") {
+		return handler(ctx, req)
+	}
+
+	md, ok := metadata.FromIncomingContext(ctx)
+	if !ok {
+		return nil, fmt.Errorf("get metadata failed")
+	}
+
+	for key, fields := range metadataFieldsMapping {
+		values := md.Get(key)
+
+		var value string
+
+		if len(values) > 1 {
+			value = strings.Join(values, ",")
+		} else if len(values) == 1 {
+			value = values[0]
+		}
+
+		// in order to avoid "nil pointer dereference" of header in request message,
+		// call this func anyway even if key/value is not provided in metadata
+		updateMessage(req, fields, value)
+	}
+
+	// call the method
+	return handler(ctx, req)
+}
+
+// UnaryServerInterceptor returns a grpc.UnaryServerInterceptor which extract fields
+// from metadata and filled them into request proto message.
+func UnaryServerInterceptor(logger *logrus.Logger, fieldsMapping map[string][]string) grpc.UnaryServerInterceptor {
+	metadataFieldsMapping = make(map[string][]string)
+	for key, fields := range fieldsMapping {
+		newFields := append([]string{}, fields...)
+		metadataFieldsMapping[key] = newFields
+	}
+	return updateRequestHeaderInterceptor
+}

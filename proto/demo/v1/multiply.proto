@@ -1,0 +1,19 @@
+syntax = "proto3";
+
+option go_package = "bjuci/proto/demo/v1";
+package demo.v1;
+
+import "demo/v1/trace.proto";
+
+service MultiService {
+  rpc Multiply(MultiplyRequest) returns (MultiplyResponse) {}
+}
+
+message MultiplyRequest {
+  Trace trace = 1;
+
+  int32 lhs = 32;
+  int32 rhs = 33;
+}
+
+message MultiplyResponse { int32 result = 32; }

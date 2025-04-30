@@ -1,0 +1,26 @@
+syntax = "proto3";
+
+option go_package = "bjuci/proto/demo/v1";
+package demo.v1;
+
+import "google/api/annotations.proto";
+
+import "demo/v1/trace.proto";
+
+service AddService {
+  rpc Add(AddRequest) returns (AddResponse) {
+    option (google.api.http) = {
+      post : "/demo/v1/add"
+      body : "*"
+    };
+  }
+}
+
+message AddRequest {
+  Trace trace = 1;
+
+  int32 lhs = 32;
+  int32 rhs = 33;
+}
+
+message AddResponse { int32 result = 32; }

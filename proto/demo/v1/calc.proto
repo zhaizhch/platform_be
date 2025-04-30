@@ -1,0 +1,22 @@
+syntax = "proto3";
+
+option go_package = "bjuci/proto/demo/v1";
+package demo.v1;
+
+import "demo/v1/trace.proto";
+
+service CalcService {
+  rpc Calculate(CalculateRequest) returns (CalculateResponse) {}
+}
+
+message CalculateRequest {
+  Trace trace = 1;
+
+  int32 x = 32;
+  int32 y = 33;
+  int32 z = 34;
+
+  string expression = 64;
+}
+
+message CalculateResponse { int32 result = 32; }

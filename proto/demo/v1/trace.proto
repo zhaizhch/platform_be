@@ -1,0 +1,9 @@
+syntax = "proto3";
+
+option go_package = "bjuci/proto/demo/v1";
+package demo.v1;
+
+message Trace {
+  // trace ID
+  string id = 1;
+}

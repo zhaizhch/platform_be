@@ -1,0 +1,67 @@
+WORKROOT := $(shell pwd)
+OUTDIR   := $(WORKROOT)/output
+
+
+INFO = \033[1;33m[INFO]: \033[0;36m
+EINFO = \033[0m
+
+LOCAL_GOCACHE=${WORKROOT}/.cache/go-build
+GO = GOCACHE=${LOCAL_GOCACHE} $(shell which go)
+GOLINT = $(shell which golangci-lint)
+GOBUILD = ${GO} build
+GOTEST = ${GO} test
+
+BUF = buf
+# Get OS architecture
+OSARCH=$(shell uname -m)
+UNAME_S=$(shell uname -s)
+KERNEL_NAME=$(shell uname -s | tr  'A-Z' 'a-z')
+ifeq ($(OSARCH),x86_64)
+REL_OSARCH=linux/amd64
+ifeq ($(KERNEL_NAME),darwin)
+REL_OSARCH=darwin/amd64
+endif
+else ifeq ($(OSARCH),x64)
+REL_OSARCH=linux/amd64
+else ifeq ($(OSARCH),aarch64)
+REL_OSARCH=linux/arm64
+else ifeq ($(OSARCH),aarch64_be)
+REL_OSARCH=linux/arm64
+else ifeq ($(OSARCH),armv8b)
+REL_OSARCH=linux/arm64
+else ifeq ($(OSARCH),armv8l)
+REL_OSARCH=linux/arm64
+else ifeq ($(OSARCH),i386)
+REL_OSARCH=linux/x86
+else ifeq ($(OSARCH),i686)
+REL_OSARCH=linux/x86
+else ifeq ($(OSARCH),arm)
+REL_OSARCH=linux/arm
+else
+REL_OSARCH=linux/$(OSARCH)
+endif
+
+ut: pbgen deps
+	@echo -e "${INFO}running unittests(go test)...${EINFO}"
+	${GOTEST} ./...
+	
+clean:
+	@echo -e "${INFO}removing ${OUTDIR}/ directory...${EINFO}"
+	@rm -rf ${WORKROOT}/output/ ${WORKROOT}/.cache ${WORKROOT}/bazel-*/ ${WORKROOT}/logs/ ${WORKROOT}/swagger/
+
+	@echo -e "${INFO}removing generated files...${EINFO}"
+	@find . -name "*.pb.go" | xargs --no-run-if-empty rm
+	@find . -name "*.pb.gw.go" | xargs --no-run-if-empty rm
+	@find . -name "*.pb.validate.go" | xargs --no-run-if-empty rm
+
+pbgen:
+	@echo -e "${INFO}generating protobuf files...${EINFO}"
+	cd ${WORKROOT}/proto && ${BUF} mod update
+	${BUF} generate
+	${BUF} generate buf.build/envoyproxy/protoc-gen-validate
+
+deps: pbgen
+	@echo -e "${INFO}running the go mod tidy...${EINFO}"
+	go mod tidy
+
+.PHONY: ut clean pbgen deps

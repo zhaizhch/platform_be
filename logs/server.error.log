@@ -1,0 +1,2 @@
+[31mFATA[0m[0010]/Users/zhaizhicheng/GolandProjects/awesomeProject/src/bjuci/internal/common/server/airs_server.go:457 bjuci/internal/common/server.(*airsCommonServer).startServers.func2() monitorServer shutdown                        [31merror[0m="http: Server closed"
+[31mFATA[0m[0010]/Users/zhaizhicheng/GolandProjects/awesomeProject/src/bjuci/internal/common/server/airs_server.go:535 bjuci/internal/common/server.(*airsCommonServer).startServers.func4() grpc server start failed                      [31merror[0m="http: Server closed"

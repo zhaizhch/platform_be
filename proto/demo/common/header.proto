@@ -1,0 +1,48 @@
+syntax = "proto3";
+
+package airs.v1.common; // 命名为"airs.${模块名}"
+
+import "validate/validate.proto";
+
+option go_package = "bjuci/proto/demo/common";
+
+// add this to generate .pb.validate.go
+service ValidateService {}
+
+// Trace
+message Trace {
+  string id = 1; // traceID，用于前端请求的链路追踪
+  bool debug = 2; // debug模式，开发者可自定义debug行为，例如记录debug日志等
+}
+
+// 用户信息
+message User {
+  int64 id = 1; // 用户的社区ID，即baai_id，微信登录后产生的唯一ID
+  string alias = 2; // 用户别名，一般用于个人存储的挂载（例如/home/${alias}）
+}
+
+// 用户所处的项目信息
+message Context {
+  string projset_id = 1 [
+    (validate.rules).string = {ignore_empty : true, uuid : true}
+  ]; // 项目集ID
+  string proj_id = 2 [
+    (validate.rules).string = {ignore_empty : true, uuid : true}
+  ]; // 项目ID
+  string zone_id = 3 [
+    (validate.rules).string = {ignore_empty : true, uuid : true}
+  ]; // zone ID
+  string cluster_id = 4 [
+    (validate.rules).string = {ignore_empty : true, uuid : true}
+  ]; // cluster ID
+  string cluster_name = 5; // if a cluster_id is set, then rewrite a cluster_name by the cluster_id
+}
+
+// 公共信息，所有Request都须引用的公共字段
+message Header {
+  Trace trace = 1;
+  string token = 2;           // 用户token信息
+  User user = 3;              // 记录从token解析出来的用户信息
+  Context context = 4;        // 用户所处的项目信息
+  string x_forwarded_for = 5; //用户真实ip链路
+}
