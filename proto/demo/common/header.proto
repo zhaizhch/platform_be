@@ -1,6 +1,6 @@
 syntax = "proto3";
 
-package airs.v1.common; // 命名为"airs.${模块名}"
+package bjuci.v1.common; // 命名为"bjuci.${模块名}"
 
 import "validate/validate.proto";
 
@@ -17,7 +17,7 @@ message Trace {
 
 // 用户信息
 message User {
-  int64 id = 1; // 用户的社区ID，即baai_id，微信登录后产生的唯一ID
+  int64 id = 1; // 微信登录后产生的唯一ID
   string alias = 2; // 用户别名，一般用于个人存储的挂载（例如/home/${alias}）
 }
 

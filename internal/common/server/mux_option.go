@@ -15,7 +15,7 @@ import (
 type HTTPStatusConverterFunc func(code string) (httpStatus int)
 
 // extractMetaFromHeader: extract rpc metadata from http headers
-func (s *airsCommonServer) extractMetaFromHeader(ctx context.Context, request *http.Request) metadata.MD {
+func (s *bjuciCommonServer) extractMetaFromHeader(ctx context.Context, request *http.Request) metadata.MD {
 	keptMeta := make(map[string]string)
 	if s.extractIncomingHTTPHeaderFields != nil {
 		for source, target := range s.extractIncomingHTTPHeaderFields {
@@ -35,7 +35,7 @@ func (s *airsCommonServer) extractMetaFromHeader(ctx context.Context, request *h
 }
 
 // exportMetaToHeader: export rpc metadata to http header
-func (s *airsCommonServer) exportMetaToHeader(key string) (string, bool) {
+func (s *bjuciCommonServer) exportMetaToHeader(key string) (string, bool) {
 	if target, exists := s.exportOutgoingMetadataFields[key]; exists {
 		return target, true
 	}
@@ -43,7 +43,7 @@ func (s *airsCommonServer) exportMetaToHeader(key string) (string, bool) {
 }
 
 // buildRoutingErrorHandler create RoutingErrorHandlerFunc
-func (s *airsCommonServer) buildRoutingErrorHandler(handler http.Handler) runtime.RoutingErrorHandlerFunc {
+func (s *bjuciCommonServer) buildRoutingErrorHandler(handler http.Handler) runtime.RoutingErrorHandlerFunc {
 	return func(ctx context.Context, mux *runtime.ServeMux, marshaler runtime.Marshaler, writer http.ResponseWriter, request *http.Request, httpStatus int) {
 		if httpStatus == http.StatusNotFound { // fallback to given handler
 			// trying to handle with given handler
@@ -55,7 +55,7 @@ func (s *airsCommonServer) buildRoutingErrorHandler(handler http.Handler) runtim
 }
 
 // handleHttpError: expose customized http status
-func (s *airsCommonServer) handleHTTPError(ctx context.Context, mux *runtime.ServeMux, marshaler runtime.Marshaler, w http.ResponseWriter, r *http.Request, err error) {
+func (s *bjuciCommonServer) handleHTTPError(ctx context.Context, mux *runtime.ServeMux, marshaler runtime.Marshaler, w http.ResponseWriter, r *http.Request, err error) {
 	st, ok := status.FromError(err)
 	if !ok {
 		runtime.DefaultHTTPErrorHandler(ctx, mux, marshaler, w, r, err)
@@ -87,7 +87,7 @@ func (s *airsCommonServer) handleHTTPError(ctx context.Context, mux *runtime.Ser
 		}
 	 	```
 */
-func (s *airsCommonServer) writeHTTPResponse(ctx context.Context, mux *runtime.ServeMux, marshaler runtime.Marshaler, w http.ResponseWriter, httpStatus int, response interface{}) bool {
+func (s *bjuciCommonServer) writeHTTPResponse(ctx context.Context, mux *runtime.ServeMux, marshaler runtime.Marshaler, w http.ResponseWriter, httpStatus int, response interface{}) bool {
 	// 1. prepare response
 	// prepare response header
 	md, ok := runtime.ServerMetadataFromContext(ctx)

@@ -6,7 +6,6 @@ import (
 	"bjuci/internal/common/codes"
 	"bjuci/internal/common/errors"
 	"bjuci/internal/common/server"
-	"bjuci/internal/common/types"
 	pb "bjuci/proto/demo/v1"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -14,17 +13,17 @@ import (
 	"google.golang.org/grpc/metadata"
 )
 
-var _ server.AirsServiceWithGateway = &AddService{}
+var _ server.BjuciServiceWithGateway = &AddService{}
 
 // AddService struct.
 type AddService struct {
-	server.AirsServiceBase
+	server.BjuciServiceBase
 
 	pb.UnimplementedAddServiceServer
 }
 
 // NewAddService just empty for now.
-func NewAddService() server.AirsServiceWithGateway {
+func NewAddService() server.BjuciServiceWithGateway {
 	return &AddService{}
 }
 
@@ -40,7 +39,7 @@ func (s *AddService) AttachToServer(server *grpc.Server) {
 
 // ServiceName returns the service name of AddService.
 func (s *AddService) ServiceName() string {
-	return types.CalcAddService
+	return "addService"
 }
 
 // GetServiceHandlerRegisterFn returns the function of bind the service as a grpc-gateway.

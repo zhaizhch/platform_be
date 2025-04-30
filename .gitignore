@@ -1,0 +1,32 @@
+# Build and Release Folders
+.idea/
+.ijwb/
+.vscode/
+.cache/
+
+venv/
+output/
+logs/
+playground/
+swagger/
+
+#protos
+*.pb.go
+*.pb.gw.go
+*.pb.validate.go
+
+configs/airs-dev.yaml
+
+
+# Backedup files
+*.bak
+buf.lock
+# personal
+hack/run.sh
+hack/airscenter.sh
+
+#bazel
+*.bazel
+
+#ds_store
+.DS_Store

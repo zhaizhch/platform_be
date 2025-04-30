@@ -11,8 +11,8 @@ import (
 	"google.golang.org/grpc/connectivity"
 )
 
-// AirsService represented an implemented gprc.Service
-type AirsService interface {
+// BjuciService represented an implemented gprc.Service
+type BjuciService interface {
 	AttachToServer(server *grpc.Server)
 
 	IsAllClientConnected() bool
@@ -26,27 +26,27 @@ type AirsService interface {
 // http server.
 type ServiceHandlerRegisterFn func(context.Context, *runtime.ServeMux, *grpc.ClientConn) error
 
-// AirsServiceWithGateway interface
-type AirsServiceWithGateway interface {
-	AirsService
+// BjuciServiceWithGateway interface
+type BjuciServiceWithGateway interface {
+	BjuciService
 
 	// Return the grpc-gateway generated service handler register function.
 	GetServiceHandlerRegisterFn() ServiceHandlerRegisterFn
 }
 
-// AirsHTTPService interface
-type AirsHTTPService interface {
+// BjuciHTTPService interface
+type BjuciHTTPService interface {
 	// RegisterHandlers register http handlers
 	RegisterHandlers(engine *gin.Engine, authenticator gin.HandlerFunc)
 }
 
-// AirsServiceBase base
-type AirsServiceBase struct {
+// BjuciServiceBase base
+type BjuciServiceBase struct {
 	downwardClientConns map[string]*grpc.ClientConn
 }
 
 // AddDownwardClientConn add downward client conn
-func (s *AirsServiceBase) AddDownwardClientConn(name string, cc *grpc.ClientConn) {
+func (s *BjuciServiceBase) AddDownwardClientConn(name string, cc *grpc.ClientConn) {
 	if s.downwardClientConns == nil {
 		s.downwardClientConns = make(map[string]*grpc.ClientConn)
 	}
@@ -55,7 +55,7 @@ func (s *AirsServiceBase) AddDownwardClientConn(name string, cc *grpc.ClientConn
 
 // IsAllClientConnected check all client connected
 // The status is idle, but attempting to connect is considered to be on ready
-func (s *AirsServiceBase) IsAllClientConnected() bool {
+func (s *BjuciServiceBase) IsAllClientConnected() bool {
 	for name, cc := range s.downwardClientConns {
 		state := cc.GetState()
 		if state == connectivity.Ready {

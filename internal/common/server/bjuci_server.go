@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	airscodes "bjuci/internal/common/codes"
+	bjucicodes "bjuci/internal/common/codes"
 	"bjuci/internal/common/components"
 	"bjuci/internal/common/controller/framework"
 	"bjuci/internal/common/interceptor/accesslogging"
@@ -42,14 +42,14 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/manager/signals"
 )
 
-// AirsServer the common implementation of a running grpc server.
-type AirsServer interface {
+// BjuciServer the common implementation of a running grpc server.
+type BjuciServer interface {
 	RegisterService(interface{})
 	AddRunner(runner Runner)
 
 	Serve()
 
-	GetComponents() components.AirsComponents
+	GetComponents() components.BjuciComponents
 
 	IsAllClientConnected() bool
 }
@@ -59,7 +59,7 @@ type Runner interface {
 	Run(ctx context.Context) error
 }
 
-type airsCommonServer struct {
+type bjuciCommonServer struct {
 	name string
 
 	enableComponentDB    bool
@@ -92,10 +92,10 @@ type airsCommonServer struct {
 
 	pprofServer *http.Server
 
-	airsComponents components.AirsComponents
+	bjuciComponents components.BjuciComponents
 
-	services     []AirsService
-	httpServices []AirsHTTPService
+	services     []BjuciService
+	httpServices []BjuciHTTPService
 	runners      []Runner
 
 	controllerWorkerNum uint32
@@ -111,7 +111,7 @@ var (
 	// DefaultExtractIncomingHTTPHeaderFields http-header -> metadata
 	DefaultExtractIncomingHTTPHeaderFields = map[string]string{
 		types.HeaderRequestID:     "trace-id",
-		types.HeaderAirsToken:     "token",
+		types.HeaderBjuciToken:    "token",
 		types.HeaderProjsetID:     "projset-id",
 		types.HeaderProjID:        "proj-id",
 		types.HeaderXForwardedFor: "x-forwarded-for",
@@ -130,15 +130,15 @@ var (
 	}
 	// DefaultExportOutgoingMetadataFields metadata -> http-header
 	DefaultExportOutgoingMetadataFields = map[string]string{
-		"token": types.HeaderAirsToken,
+		"token": types.HeaderBjuciToken,
 	}
 	grpcMetrics = grpc_prometheus.NewServerMetrics()
 )
 
 // AuthFuncBuilder build AuthFunc
-type AuthFuncBuilder func(components.AirsComponents) (authn.AuthFunc, error)
+type AuthFuncBuilder func(components.BjuciComponents) (authn.AuthFunc, error)
 
-// Options is the options for AirsServer.
+// Options is the options for BjuciServer.
 type Options struct {
 	Name string
 
@@ -171,8 +171,6 @@ type Options struct {
 	SchedulePeriod time.Duration
 	// DisablePanicRecovery disable panic recovery for debug
 	DisablePanicRecovery bool
-	// ServerRole is server role
-	ServerRole types.ServerRole
 	// EnableNetworkConfig enable manage network config
 	EnableNetworkConfig bool
 }
@@ -205,8 +203,8 @@ func (opts *Options) checkValid() error {
 	return nil
 }
 
-// NewAirsServer is the suggested method to create an AirsServer instance.
-func NewAirsServer(opts Options) (AirsServer, error) {
+// NewBjuciServer is the suggested method to create an BjuciServer instance.
+func NewBjuciServer(opts Options) (BjuciServer, error) {
 	opts.defaulting()
 	err := opts.checkValid()
 	if err != nil {
@@ -214,7 +212,7 @@ func NewAirsServer(opts Options) (AirsServer, error) {
 	}
 
 	lowerName := strings.ToLower(opts.Name)
-	s := &airsCommonServer{
+	s := &bjuciCommonServer{
 		name: opts.Name,
 
 		enableComponentDB:    opts.EnableComponentDB,
@@ -242,9 +240,9 @@ func NewAirsServer(opts Options) (AirsServer, error) {
 		disablePanicRecovery: opts.DisablePanicRecovery,
 		enableNetworkConfig:  opts.EnableNetworkConfig,
 	}
-	s.httpStatusConverter = airscodes.Factory.GetHTTPCode
+	s.httpStatusConverter = bjucicodes.Factory.GetHTTPCode
 
-	err = s.initializeAirsComponents(opts.ServerRole)
+	err = s.initializeBjuciComponents()
 	if err != nil {
 		return nil, err
 	}
@@ -260,16 +258,16 @@ func NewAirsServer(opts Options) (AirsServer, error) {
 }
 
 // RegisterService register service to server
-func (s *airsCommonServer) RegisterService(service interface{}) {
+func (s *bjuciCommonServer) RegisterService(service interface{}) {
 	switch svc := service.(type) {
-	case AirsService:
+	case BjuciService:
 		s.registerGRPCService(svc)
-	case AirsHTTPService:
+	case BjuciHTTPService:
 		s.registerHTTPService(svc)
 	}
 }
 
-func (s *airsCommonServer) registerGRPCService(service AirsService) {
+func (s *bjuciCommonServer) registerGRPCService(service BjuciService) {
 	service.AttachToServer(s.grpcServer)
 
 	metrics := service.CollectMetrics()
@@ -280,19 +278,19 @@ func (s *airsCommonServer) registerGRPCService(service AirsService) {
 	s.services = append(s.services, service)
 }
 
-func (s *airsCommonServer) registerHTTPService(service AirsHTTPService) {
+func (s *bjuciCommonServer) registerHTTPService(service BjuciHTTPService) {
 	s.httpServices = append(s.httpServices, service)
 }
 
 // AddRunner add runner to server and manage its lifecycle
-func (s *airsCommonServer) AddRunner(r Runner) {
+func (s *bjuciCommonServer) AddRunner(r Runner) {
 	s.runners = append(s.runners, r)
 }
 
-func (s *airsCommonServer) initializeAirsComponents(serverRole types.ServerRole) error {
+func (s *bjuciCommonServer) initializeBjuciComponents() error {
 	if len(s.configPath) == 0 {
-		//初始化空的airsComponents
-		s.airsComponents, _ = components.NewAirsComponents(nil, nil)
+		//初始化空的bjuciComponents
+		s.bjuciComponents, _ = components.NewBjuciComponents(nil, nil)
 		return nil
 	}
 
@@ -305,15 +303,15 @@ func (s *airsCommonServer) initializeAirsComponents(serverRole types.ServerRole)
 		EnableES:    s.enableComponentES,
 	}
 
-	components, err := components.NewAirsComponents(cfg, componentsOpts)
+	components, err := components.NewBjuciComponents(cfg, componentsOpts)
 	if err != nil {
-		return fmt.Errorf("initializeAirsComponents: %w", err)
+		return fmt.Errorf("initializeBjuciComponents: %w", err)
 	}
-	s.airsComponents = components
+	s.bjuciComponents = components
 	return nil
 }
 
-func (s *airsCommonServer) initializeGrpcServer() error {
+func (s *bjuciCommonServer) initializeGrpcServer() error {
 	logger := log.NewEntry(log.StandardLogger())
 	// grpc_logrus.ReplaceGrpcLogger(logger) // replace grpclog to initialized logrus
 	accessLogger := log.NewEntry(s.accessLogger)
@@ -358,7 +356,7 @@ func (s *airsCommonServer) initializeGrpcServer() error {
 	return nil
 }
 
-func (s *airsCommonServer) initializeMonitorServer() {
+func (s *bjuciCommonServer) initializeMonitorServer() {
 	s.prometheusRegistry = prometheus.NewRegistry()
 	s.prometheusRegistry.MustRegister(collectors.NewGoCollector())
 	s.prometheusRegistry.MustRegister(collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
@@ -375,7 +373,7 @@ func (s *airsCommonServer) initializeMonitorServer() {
 	}
 }
 
-func (s *airsCommonServer) initializePProfServer() {
+func (s *bjuciCommonServer) initializePProfServer() {
 	if s.GetComponents() != nil && s.GetComponents().GetDebug() {
 		mux := http.NewServeMux()
 		mux.HandleFunc("/debug/pprof/", pprof.Index)
@@ -391,7 +389,7 @@ func (s *airsCommonServer) initializePProfServer() {
 	}
 }
 
-func (s *airsCommonServer) waitServerTerminate(ctx context.Context) {
+func (s *bjuciCommonServer) waitServerTerminate(ctx context.Context) {
 	<-ctx.Done()
 
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -434,7 +432,7 @@ func (s *airsCommonServer) waitServerTerminate(ctx context.Context) {
 	fmt.Printf("%v gracefully-shutdown succeed\n", s.name)
 }
 
-func (s *airsCommonServer) startServers(ctx context.Context, listen net.Listener) context.Context {
+func (s *bjuciCommonServer) startServers(ctx context.Context, listen net.Listener) context.Context {
 	s.group, ctx = errgroup.WithContext(ctx)
 
 	healthService := NewHealthService(s)
@@ -511,7 +509,7 @@ func (s *airsCommonServer) startServers(ctx context.Context, listen net.Listener
 			runtime.WithRoutingErrorHandler(s.buildRoutingErrorHandler(engine)),
 		)
 		for _, service := range s.services {
-			if gatewayedService, ok := service.(AirsServiceWithGateway); ok {
+			if gatewayedService, ok := service.(BjuciServiceWithGateway); ok {
 				fn := gatewayedService.GetServiceHandlerRegisterFn()
 				err := fn(context.Background(), gwmux, conn)
 				if err != nil {
@@ -552,7 +550,7 @@ func (s *airsCommonServer) startServers(ctx context.Context, listen net.Listener
 	return ctx
 }
 
-func (s *airsCommonServer) Serve() {
+func (s *bjuciCommonServer) Serve() {
 	listenAddr := fmt.Sprintf(":%d", s.servicePort)
 	listen, err := net.Listen("tcp", listenAddr)
 	if err != nil {
@@ -567,12 +565,12 @@ func (s *airsCommonServer) Serve() {
 	s.waitServerTerminate(ctx)
 }
 
-// GetComponents returns airsComponents
-func (s *airsCommonServer) GetComponents() components.AirsComponents {
-	return s.airsComponents
+// GetComponents returns bjuciComponents
+func (s *bjuciCommonServer) GetComponents() components.BjuciComponents {
+	return s.bjuciComponents
 }
 
-func (s *airsCommonServer) startControllers(ctx context.Context) {
+func (s *bjuciCommonServer) startControllers(ctx context.Context) {
 	controllerOpt := &framework.ControllerOption{}
 	controllerOpt.WorkerNum = s.controllerWorkerNum
 	controllerOpt.SchedulePeriod = s.schedulePeriod
@@ -586,7 +584,7 @@ func (s *airsCommonServer) startControllers(ctx context.Context) {
 	})
 }
 
-func (s *airsCommonServer) IsAllClientConnected() bool {
+func (s *bjuciCommonServer) IsAllClientConnected() bool {
 	for _, svc := range s.services {
 		if !svc.IsAllClientConnected() {
 			return false

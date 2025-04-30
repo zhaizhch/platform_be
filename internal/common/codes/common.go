@@ -19,8 +19,6 @@ var (
 	MissProjOrProjsetID = Factory.RegisterCode("990021", "MissProjOrProjsetID", codes.InvalidArgument, http.StatusBadRequest)
 	// InvalidHeaders invalid headers
 	InvalidHeaders = Factory.RegisterCode("990030", "InvalidHeaders", codes.InvalidArgument, http.StatusBadRequest)
-	// InvalidClusterID invalid headers
-	InvalidClusterID = Factory.RegisterCode("990040", "InvalidClusterID", codes.InvalidArgument, http.StatusBadRequest)
 	// ConnectError connection error
 	ConnectError = Factory.RegisterCode("990050", "connection error", codes.Unavailable, http.StatusServiceUnavailable)
 	// ForwardError forward error

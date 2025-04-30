@@ -14,8 +14,8 @@ import (
 	"gorm.io/gorm"
 )
 
-// AirsComponents defines methods set
-type AirsComponents interface {
+// BjuciComponents defines methods set
+type BjuciComponents interface {
 	GetDB() *gorm.DB
 	GetRedis() *goRedis.Client
 	GetES() *elastic.Client
@@ -23,8 +23,8 @@ type AirsComponents interface {
 	GetDebug() bool
 }
 
-// AirsComponents defines the components of AIRS
-type airsComponentsImpl struct {
+// BjuciComponents defines the components of BJUCI
+type bjuciComponentsImpl struct {
 	Config   *internalConfig.Configuration
 	DB       *gorm.DB
 	Redis    *goRedis.Client
@@ -34,17 +34,17 @@ type airsComponentsImpl struct {
 
 // Options defines component's options
 type Options struct {
-	ConfigPath           string
-	EnableAirsComponents bool
-	EnableDB             bool
-	EnableRedis          bool
-	EnableES             bool
-	Debug                bool
+	ConfigPath            string
+	EnableBjuciComponents bool
+	EnableDB              bool
+	EnableRedis           bool
+	EnableES              bool
+	Debug                 bool
 }
 
-// NewAirsComponents returns AirsComponents
-func NewAirsComponents(config *internalConfig.Configuration, opts *Options) (AirsComponents, error) {
-	ac := &airsComponentsImpl{
+// NewBjuciComponents returns BjuciComponents
+func NewBjuciComponents(config *internalConfig.Configuration, opts *Options) (BjuciComponents, error) {
+	ac := &bjuciComponentsImpl{
 		Config: config,
 	}
 	if config == nil {
@@ -177,22 +177,22 @@ func InitES(config *internalConfig.ES) (client *elastic.Client, err error) {
 	return client, nil
 }
 
-func (s *airsComponentsImpl) GetDB() *gorm.DB {
+func (s *bjuciComponentsImpl) GetDB() *gorm.DB {
 	return s.DB
 }
 
-func (s *airsComponentsImpl) GetRedis() *goRedis.Client {
+func (s *bjuciComponentsImpl) GetRedis() *goRedis.Client {
 	return s.Redis
 }
 
-func (s *airsComponentsImpl) GetES() *elastic.Client {
+func (s *bjuciComponentsImpl) GetES() *elastic.Client {
 	return s.ESClient
 }
 
-func (s *airsComponentsImpl) GetConfig() *internalConfig.Configuration {
+func (s *bjuciComponentsImpl) GetConfig() *internalConfig.Configuration {
 	return s.Config
 }
 
-func (s *airsComponentsImpl) GetDebug() bool {
+func (s *bjuciComponentsImpl) GetDebug() bool {
 	return s.Debug
 }

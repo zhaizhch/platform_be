@@ -11,19 +11,19 @@ import (
 // name of http headers
 const (
 	HeaderRequestID     = "X-Request-ID"
-	HeaderAirsToken     = "AIRS-Token"
-	HeaderProjsetID     = "AIRS-Projset-ID"
-	HeaderProjID        = "AIRS-Proj-ID"
+	HeaderBjuciToken    = "BJUCI-Token"
+	HeaderProjsetID     = "BJUCI-Projset-ID"
+	HeaderProjID        = "BJUCI-Proj-ID"
 	HeaderXForwardedFor = "X-Forwarded-For"
-	HeaderZoneID        = "AIRS-Zone-ID"
-	HeaderClusterID     = "AIRS-Cluster-ID"
-	HeaderClusterName   = "AIRS-Cluster-Name"
+	HeaderZoneID        = "BJUCI-Zone-ID"
+	HeaderClusterID     = "BJUCI-Cluster-ID"
+	HeaderClusterName   = "BJUCI-Cluster-Name"
 )
 
 // HeaderParam struct
 type HeaderParam struct {
-	ProjSetIDStr string `header:"AIRS-Projset-ID" binding:"required"`
-	ProjIDStr    string `header:"AIRS-Proj-ID" binding:"required"`
+	ProjSetIDStr string `header:"BJUCI-Projset-ID" binding:"required"`
+	ProjIDStr    string `header:"BJUCI-Proj-ID" binding:"required"`
 	ProjSetID    UUID
 	ProjID       UUID
 	ZoneID       UUID

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"bjuci/internal/common/airsloggerhook"
+	"bjuci/internal/common/bjuciloggerhook"
 
 	log "github.com/sirupsen/logrus"
 )
@@ -46,8 +46,8 @@ var logConfigs = map[LogType]logConfig{
 // InitLoggerHandler init logger
 func InitLoggerHandler(logger *log.Logger, svcName string, logArea LogType,
 	level []log.Level, formatter log.Formatter) {
-	logger.AddHook(airsloggerhook.NewAIRSLoggerHook(
-		airsloggerhook.AIRSLoggerFileConfig{
+	logger.AddHook(bjuciloggerhook.NewBJUCILoggerHook(
+		bjuciloggerhook.BJUCILoggerFileConfig{
 			Filename: filepath.Join(logDir,
 				fmt.Sprintf("%s.%s.log", svcName, logArea)),
 			MaxSize:    logConfigs[logArea].MaxSize,

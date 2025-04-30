@@ -45,7 +45,7 @@ func UnaryServerInterceptor(entry *logrus.Entry, authFunc AuthFunc) grpc.UnarySe
 
 		headerGetter, ok := req.(headerGetter)
 		if !ok {
-			return nil, errors.NewRPCErrorf(codes.Unauthenticated, "request message must have common header: airs.v1.common.Header")
+			return nil, errors.NewRPCErrorf(codes.Unauthenticated, "request message must have common header: bjuci.v1.common.Header")
 		}
 
 		header := headerGetter.GetHeader()

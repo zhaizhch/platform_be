@@ -1,4 +1,4 @@
-package airsloggerhook
+package bjuciloggerhook
 
 import (
 	"github.com/sirupsen/logrus"
@@ -6,8 +6,8 @@ import (
 	"io"
 )
 
-// AIRSLoggerFileConfig is a configuration file for logger hook.
-type AIRSLoggerFileConfig struct {
+// BJUCILoggerFileConfig is a configuration file for logger hook.
+type BJUCILoggerFileConfig struct {
 	// Filename is the file to write logs to.
 	Filename string
 	// MaxSize is the maximum size in megabytes of the log file before it gets
@@ -26,18 +26,18 @@ type AIRSLoggerFileConfig struct {
 	Formatter logrus.Formatter
 }
 
-// AIRSFileHook is a hook that writes logs of specified LogLevels to specified Writer.
-type AIRSFileHook struct {
-	Config    AIRSLoggerFileConfig
+// BJUCIFileHook is a hook that writes logs of specified LogLevels to specified Writer.
+type BJUCIFileHook struct {
+	Config    BJUCILoggerFileConfig
 	logWriter io.Writer
 }
 
-// NewAIRSLoggerHook creates AIRSFileHook hook.
-func NewAIRSLoggerHook(config AIRSLoggerFileConfig) logrus.Hook {
+// NewBJUCILoggerHook creates BJUCIFileHook hook.
+func NewBJUCILoggerHook(config BJUCILoggerFileConfig) logrus.Hook {
 	if config.Formatter == nil {
 		config.Formatter = new(logrus.TextFormatter)
 	}
-	hook := AIRSFileHook{
+	hook := BJUCIFileHook{
 		Config: config,
 	}
 	hook.logWriter = &lumberjack.Logger{
@@ -52,13 +52,13 @@ func NewAIRSLoggerHook(config AIRSLoggerFileConfig) logrus.Hook {
 }
 
 // Levels define on which log levels this hook would trigger.
-func (hook *AIRSFileHook) Levels() []logrus.Level {
+func (hook *BJUCIFileHook) Levels() []logrus.Level {
 	return hook.Config.LogLevels
 }
 
 // Fire will be called when some logging function is called with current hook
 // It will format log entry to string and write it to appropriate writer.
-func (hook *AIRSFileHook) Fire(entry *logrus.Entry) (err error) {
+func (hook *BJUCIFileHook) Fire(entry *logrus.Entry) (err error) {
 	b, err := hook.Config.Formatter.Format(entry)
 	if err != nil {
 		return err

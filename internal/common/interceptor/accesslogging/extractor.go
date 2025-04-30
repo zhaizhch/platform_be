@@ -8,7 +8,7 @@ import (
 // ExtractFields extract fields from request
 func ExtractFields(fullMethod string, req interface{}) map[string]interface{} {
 	fields := make(map[string]interface{})
-	if getter, ok := req.(interface { // extractor for airs
+	if getter, ok := req.(interface { // extractor for bjuci
 		GetHeader() *common.Header
 	}); ok {
 		header := getter.GetHeader()

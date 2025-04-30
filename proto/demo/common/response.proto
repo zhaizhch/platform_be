@@ -1,6 +1,6 @@
 syntax = "proto3";
 
-package airs.v1.common;
+package bjuci.v1.common;
 
 option go_package = "bjuci/proto/demo/common";
 
