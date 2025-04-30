@@ -18,3 +18,4 @@ swagger/
 ./buf.lock
 
 
+/proto/buf.lock
