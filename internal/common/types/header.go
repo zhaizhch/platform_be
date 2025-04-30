@@ -1,8 +1,6 @@
 package types
 
 import (
-	"fmt"
-
 	"bjuci/internal/common/codes"
 	"bjuci/internal/common/errors"
 	"bjuci/proto/demo/common"
@@ -12,37 +10,10 @@ import (
 const (
 	HeaderRequestID     = "X-Request-ID"
 	HeaderBjuciToken    = "BJUCI-Token"
-	HeaderProjsetID     = "BJUCI-Projset-ID"
-	HeaderProjID        = "BJUCI-Proj-ID"
 	HeaderXForwardedFor = "X-Forwarded-For"
-	HeaderZoneID        = "BJUCI-Zone-ID"
-	HeaderClusterID     = "BJUCI-Cluster-ID"
-	HeaderClusterName   = "BJUCI-Cluster-Name"
 )
 
 // HeaderParam struct
-type HeaderParam struct {
-	ProjSetIDStr string `header:"BJUCI-Projset-ID" binding:"required"`
-	ProjIDStr    string `header:"BJUCI-Proj-ID" binding:"required"`
-	ProjSetID    UUID
-	ProjID       UUID
-	ZoneID       UUID
-	ClusterID    UUID
-}
-
-func (param *HeaderParam) Validate() error {
-	if id, err := ParseUUID(param.ProjSetIDStr); err != nil {
-		return fmt.Errorf("%q is not a valid UUID: %v", param.ProjSetIDStr, err)
-	} else {
-		param.ProjSetID = id
-	}
-	if id, err := ParseUUID(param.ProjIDStr); err != nil {
-		return fmt.Errorf("%q is not a valid UUID: %v", param.ProjIDStr, err)
-	} else {
-		param.ProjID = id
-	}
-	return nil
-}
 
 // NewHeader creates header
 func NewHeader(projset, project string, userID int64) *common.Header {
@@ -72,17 +43,15 @@ func FillHeader(header *common.Header) {
 // HeaderValidator check header
 type HeaderValidator struct {
 	*common.Header
-	CheckUID       bool
-	CheckAlias     bool
-	CheckPset      bool
-	CheckProj      bool
-	CheckClusterID bool
-	CheckZoneID    bool
+	CheckUID   bool
+	CheckAlias bool
+	CheckPset  bool
+	CheckProj  bool
 }
 
 // ValidateHeader validates header
 func ValidateHeader(header *common.Header, uid, ualias, pset, proj bool) error {
-	return ValidateHeaderWithClusterZone(&HeaderValidator{Header: header, CheckUID: uid, CheckAlias: ualias, CheckPset: pset, CheckProj: proj, CheckClusterID: false, CheckZoneID: false})
+	return ValidateHeaderWithClusterZone(&HeaderValidator{Header: header, CheckUID: uid, CheckAlias: ualias, CheckPset: pset, CheckProj: proj})
 }
 
 // ValidateHeaderWithClusterZone validates header
@@ -105,12 +74,6 @@ func ValidateHeaderWithClusterZone(h *HeaderValidator) error {
 	}
 	if h.CheckProj && (c == nil || len(c.ProjId) == 0) {
 		return errors.NewRPCError(codes.InvalidArguments, "header.context.proj_id is required")
-	}
-	if h.CheckClusterID && (c == nil || len(c.ClusterId) == 0) {
-		return errors.NewRPCError(codes.InvalidArguments, "header.context.cluster_id is required")
-	}
-	if h.CheckZoneID && (c == nil || len(c.ZoneId) == 0) {
-		return errors.NewRPCError(codes.InvalidArguments, "header.context.zone_id is required")
 	}
 	return nil
 }

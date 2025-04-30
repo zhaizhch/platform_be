@@ -23,10 +23,10 @@ func TestValidateHeaderWithClusterZone(t *testing.T) {
 	assert.Error(t, err)
 
 	h.Context.ClusterId = NewUUID().String()
-	err = ValidateHeaderWithClusterZone(&HeaderValidator{Header: h, CheckClusterID: true})
+	err = ValidateHeaderWithClusterZone(&HeaderValidator{Header: h})
 	assert.Nil(t, err)
 
 	h.Context = &common.Context{}
-	err = ValidateHeaderWithClusterZone(&HeaderValidator{Header: h, CheckClusterID: true})
+	err = ValidateHeaderWithClusterZone(&HeaderValidator{Header: h})
 	assert.Error(t, err)
 }
