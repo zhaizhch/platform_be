@@ -15,6 +15,6 @@ swagger/
 *.pb.gw.go
 *.pb.validate.go
 
-*buf.lock
+./buf.lock
 
 
