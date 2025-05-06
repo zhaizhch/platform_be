@@ -10,7 +10,6 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/metadata"
 )
 
 var _ server.BjuciServiceWithGateway = &AddService{}
@@ -50,11 +49,6 @@ func (s *AddService) GetServiceHandlerRegisterFn() server.ServiceHandlerRegister
 // Add function.
 func (s *AddService) Add(ctx context.Context, request *pb.AddRequest) (reply *pb.AddResponse, err error) {
 	reply = &pb.AddResponse{}
-
-	err = grpc.SendHeader(ctx, metadata.Pairs("token", "new-token"))
-	if err != nil {
-		return nil, err
-	}
 
 	if request.Lhs > 1000 || request.Rhs > 1000 {
 		return nil, errors.NewRPCErrorf(codes.NumberTooLarge,

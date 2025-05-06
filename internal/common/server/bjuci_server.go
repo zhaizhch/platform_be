@@ -425,12 +425,7 @@ func (s *bjuciCommonServer) startServers(ctx context.Context, listen net.Listene
 		// Create a client connection to the gRPC server we just started
 		// This is where the gRPC-Gateway proxies the requests
 		grpcAddr := fmt.Sprintf("127.0.0.1:%d", s.servicePort)
-		conn, err := grpc.DialContext(
-			context.Background(),
-			grpcAddr,
-			grpc.WithBlock(),
-			grpc.WithTransportCredentials(insecure.NewCredentials()),
-		)
+		conn, err := grpc.NewClient(grpcAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
 		if err != nil {
 			log.WithError(err).Fatal("failed to dial grpc server")
 		}

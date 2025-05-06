@@ -43,8 +43,7 @@ func updateMessage(req interface{}, fields []string, value string) {
 }
 
 func updateRequestHeaderInterceptor(ctx context.Context, req interface{}, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (interface{}, error) {
-	if strings.HasPrefix(info.FullMethod, "/grpc.health.v1.Health/") ||
-		strings.HasPrefix(info.FullMethod, "/bjuci.v1.bjucicenter.ClusterManagerService/HeartBeat") {
+	if strings.HasPrefix(info.FullMethod, "/grpc.health.v1.Health/") {
 		return handler(ctx, req)
 	}
 

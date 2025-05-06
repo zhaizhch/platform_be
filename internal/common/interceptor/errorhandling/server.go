@@ -11,9 +11,6 @@ import (
 )
 
 // UnaryServerInterceptor 将RPCError转成common.ErrorResponse(proto message)
-//
-//	在服务端创建grpc server时使用：
-//	grpc.NewServer(grpc.UnaryInterceptor(UnaryServerInterceptor()))
 func UnaryServerInterceptor() grpc.UnaryServerInterceptor {
 	return func(ctx context.Context, req interface{}, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (resp interface{}, err error) {
 		resp, err = handler(ctx, req)

@@ -4,9 +4,10 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/stretchr/testify/assert"
-
+	pbcommon "bjuci/proto/demo/common"
 	pb "bjuci/proto/demo/v1"
+
+	"github.com/stretchr/testify/assert"
 )
 
 func TestUpdateProtobufMessageFieldDynamiclly(t *testing.T) {
@@ -38,13 +39,15 @@ func TestUpdateProtobufMessageFieldDynamiclly(t *testing.T) {
 	}
 	for i, test := range tests {
 		t.Run(fmt.Sprintf("#%d", i), func(t *testing.T) {
-			var request pb.AddRequest
-			if len(test.originValue) > 0 {
-				request.Trace = &pb.Trace{Id: test.originValue}
+			request := pb.AddRequest{
+				Header: &pbcommon.Header{Trace: &pbcommon.Trace{}},
 			}
-			updateMessage(&request, []string{"trace", "id"}, test.setValue)
-			assert.NotNil(t, request.Trace)
-			assert.Equal(t, test.expected, request.Trace.Id)
+			if len(test.originValue) > 0 {
+				request.Header.Trace = &pbcommon.Trace{Id: test.originValue}
+			}
+			updateMessage(&request, []string{"header", "trace", "id"}, test.setValue)
+			assert.NotNil(t, request.Header.Trace)
+			assert.Equal(t, test.expected, request.Header.Trace.Id)
 		})
 	}
 }

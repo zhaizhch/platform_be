@@ -3,9 +3,11 @@ syntax = "proto3";
 option go_package = "bjuci/proto/demo/v1";
 package demo.v1;
 
+import "validate/validate.proto";
 import "google/api/annotations.proto";
+import "google/protobuf/empty.proto";
 
-import "demo/v1/trace.proto";
+import "demo/common/header.proto";
 
 service AddService {
   rpc Add(AddRequest) returns (AddResponse) {
@@ -17,10 +19,10 @@ service AddService {
 }
 
 message AddRequest {
-  Trace trace = 1;
+  bjuci.v1.common.Header header= 1;
 
-  int32 lhs = 32;
-  int32 rhs = 33;
+  int32 lhs = 11;
+  int32 rhs = 12;
 }
 
 message AddResponse { int32 result = 32; }

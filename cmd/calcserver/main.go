@@ -35,22 +35,12 @@ func parseArguments() (args arguments) {
 func main() {
 	args := parseArguments()
 
-	extractIncomingHTTPHeaderFields := make(map[string]string)
-	extractIncomingHTTPHeaderFields["x-request-id"] = "trace-id"
-	extractIncomingMetadataFields := make(map[string][]string)
-	extractIncomingMetadataFields["trace-id"] = []string{"trace", "id"}
-	exportOutgoingMetadataFields := make(map[string]string)
-	exportOutgoingMetadataFields["token"] = "set-token" // for test
-
 	var opts server.Options
 	opts.Name = args.Name
 	opts.ServicePort = args.ServicePort
 	opts.MonitorPort = args.MonitorPort
 	opts.EnableGateway = args.EnableGateway
 	opts.GatewayPort = args.GatewayPort
-	opts.ExtractIncomingHTTPHeaderFields = extractIncomingHTTPHeaderFields
-	opts.ExtractIncomingMetadataFields = extractIncomingMetadataFields
-	opts.ExportOutgoingMetadataFields = exportOutgoingMetadataFields
 
 	server, err := server.NewBjuciServer(opts)
 	if err != nil {

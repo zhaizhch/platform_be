@@ -15,8 +15,8 @@ var (
 	InvalidArguments = Factory.RegisterCode("990010", "InvalidArguments", codes.InvalidArgument, http.StatusBadRequest)
 	// DBConnectionFailed DB connection failed.
 	DBConnectionFailed = Factory.RegisterCode("990020", "DBConnectionFailed", codes.Internal, http.StatusInternalServerError)
-	// MissProjOrProjsetID miss proj/projset id
-	MissProjOrProjsetID = Factory.RegisterCode("990021", "MissProjOrProjsetID", codes.InvalidArgument, http.StatusBadRequest)
+	// MissProjectOrOrganizationID miss project/organization id
+	MissProjectOrOrganizationID = Factory.RegisterCode("990021", "MissProjectOrOrganizationID", codes.InvalidArgument, http.StatusBadRequest)
 	// InvalidHeaders invalid headers
 	InvalidHeaders = Factory.RegisterCode("990030", "InvalidHeaders", codes.InvalidArgument, http.StatusBadRequest)
 	// ConnectError connection error

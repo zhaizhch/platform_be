@@ -42,15 +42,6 @@ func FillHeader(header *common.Header) {
 	}
 }
 
-// HeaderValidator check header
-type HeaderValidator struct {
-	*common.Header
-	CheckUID   bool
-	CheckAlias bool
-	CheckOrg   bool
-	CheckProj  bool
-}
-
 // ValidateHeader validates header
 func ValidateHeader(header *common.Header, uid, ualias, org, proj bool) error {
 	if header == nil {

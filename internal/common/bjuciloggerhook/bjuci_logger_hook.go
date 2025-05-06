@@ -1,9 +1,10 @@
 package bjuciloggerhook
 
 import (
+	"io"
+
 	"github.com/sirupsen/logrus"
 	"gopkg.in/natefinch/lumberjack.v2"
-	"io"
 )
 
 // BJUCILoggerFileConfig is a configuration file for logger hook.

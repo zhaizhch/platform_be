@@ -1,9 +1,10 @@
 package components
 
 import (
-	internalConfig "bjuci/internal/config"
 	"context"
 	"fmt"
+
+	internalConfig "bjuci/internal/config"
 
 	goRedis "github.com/redis/go-redis/v9"
 	"gorm.io/driver/mysql"
