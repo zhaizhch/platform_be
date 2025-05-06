@@ -8,21 +8,23 @@ import (
 
 // name of http headers
 const (
-	HeaderRequestID     = "X-Request-ID"
-	HeaderBjuciToken    = "BJUCI-Token"
-	HeaderXForwardedFor = "X-Forwarded-For"
+	HeaderRequestID      = "X-Request-ID"
+	HeaderBjuciToken     = "BJUCI-Token"
+	HeaderXForwardedFor  = "X-Forwarded-For"
+	HeaderOrganizationID = "Organization-ID"
+	HeaderProjectID      = "Project-ID"
 )
 
 // HeaderParam struct
 
 // NewHeader creates header
-func NewHeader(projset, project string, userID int64) *common.Header {
+func NewHeader(organization, project string, userID int64) *common.Header {
 	return &common.Header{
 		Trace: &common.Trace{Id: NewUUID().String()},
 		User:  &common.User{Id: userID},
 		Context: &common.Context{
-			ProjsetId: projset,
-			ProjId:    project,
+			OrganizationId: organization,
+			ProjectId:      project,
 		},
 	}
 }
@@ -45,49 +47,44 @@ type HeaderValidator struct {
 	*common.Header
 	CheckUID   bool
 	CheckAlias bool
-	CheckPset  bool
+	CheckOrg   bool
 	CheckProj  bool
 }
 
 // ValidateHeader validates header
-func ValidateHeader(header *common.Header, uid, ualias, pset, proj bool) error {
-	return ValidateHeaderWithClusterZone(&HeaderValidator{Header: header, CheckUID: uid, CheckAlias: ualias, CheckPset: pset, CheckProj: proj})
-}
-
-// ValidateHeaderWithClusterZone validates header
-func ValidateHeaderWithClusterZone(h *HeaderValidator) error {
-	if h.Header == nil {
+func ValidateHeader(header *common.Header, uid, ualias, org, proj bool) error {
+	if header == nil {
 		return errors.NewRPCError(codes.InvalidArguments, "header is required")
 	}
 
-	u := h.Header.User
-	if h.CheckUID && (u == nil || u.Id <= 0) {
+	u := header.User
+	if uid && (u == nil || u.Id <= 0) {
 		return errors.NewRPCError(codes.InvalidArguments, "header.user.id is required")
 	}
-	if h.CheckAlias && (u == nil || len(u.Alias) == 0) {
+	if ualias && (u == nil || len(u.Alias) == 0) {
 		return errors.NewRPCError(codes.InvalidArguments, "header.user.alias is required")
 	}
 
-	c := h.Header.Context
-	if h.CheckPset && (c == nil || len(c.ProjsetId) == 0) {
-		return errors.NewRPCError(codes.InvalidArguments, "header.context.projset_id is required")
+	c := header.Context
+	if org && (c == nil || len(c.OrganizationId) == 0) {
+		return errors.NewRPCError(codes.InvalidArguments, "header.context.organization_id is required")
 	}
-	if h.CheckProj && (c == nil || len(c.ProjId) == 0) {
-		return errors.NewRPCError(codes.InvalidArguments, "header.context.proj_id is required")
+	if proj && (c == nil || len(c.ProjectId) == 0) {
+		return errors.NewRPCError(codes.InvalidArguments, "header.context.project_id is required")
 	}
 	return nil
 }
 
 // GetHeaderInfo get header info by pbcommon.Header and return
-func GetHeaderInfo(in *common.Header) (userID int64, projsetID UUID, projID UUID) {
-	if len(in.GetContext().GetProjsetId()) != 0 {
-		projsetID = MustParseUUID(in.GetContext().GetProjsetId())
+func GetHeaderInfo(in *common.Header) (userID int64, organization UUID, projectID UUID) {
+	if len(in.GetContext().GetOrganizationId()) != 0 {
+		organization = MustParseUUID(in.GetContext().GetOrganizationId())
 	}
-	if len(in.GetContext().GetProjId()) != 0 {
-		projID = MustParseUUID(in.GetContext().GetProjId())
+	if len(in.GetContext().GetProjectId()) != 0 {
+		projectID = MustParseUUID(in.GetContext().GetProjectId())
 	}
 	userID = in.GetUser().GetId()
 	//token info
 	//trace info
-	return userID, projsetID, projID
+	return userID, organization, projectID
 }

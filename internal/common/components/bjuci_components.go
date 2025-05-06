@@ -1,15 +1,11 @@
 package components
 
 import (
+	internalConfig "bjuci/internal/config"
 	"context"
 	"fmt"
-	"time"
 
-	internalConfig "bjuci/internal/config"
-
-	"github.com/olivere/elastic/v7"
 	goRedis "github.com/redis/go-redis/v9"
-	"github.com/sirupsen/logrus"
 	"gorm.io/driver/mysql"
 	"gorm.io/gorm"
 )
@@ -18,18 +14,14 @@ import (
 type BjuciComponents interface {
 	GetDB() *gorm.DB
 	GetRedis() *goRedis.Client
-	GetES() *elastic.Client
 	GetConfig() *internalConfig.Configuration
-	GetDebug() bool
 }
 
 // BjuciComponents defines the components of BJUCI
 type bjuciComponentsImpl struct {
-	Config   *internalConfig.Configuration
-	DB       *gorm.DB
-	Redis    *goRedis.Client
-	ESClient *elastic.Client
-	Debug    bool
+	Config *internalConfig.Configuration
+	DB     *gorm.DB
+	Redis  *goRedis.Client
 }
 
 // Options defines component's options
@@ -38,8 +30,6 @@ type Options struct {
 	EnableBjuciComponents bool
 	EnableDB              bool
 	EnableRedis           bool
-	EnableES              bool
-	Debug                 bool
 }
 
 // NewBjuciComponents returns BjuciComponents
@@ -65,16 +55,6 @@ func NewBjuciComponents(config *internalConfig.Configuration, opts *Options) (Bj
 			return nil, fmt.Errorf("init db connection failed: %v", err)
 		}
 		ac.DB = db
-	}
-
-	if opts.EnableES {
-		var err error
-		es, err := InitES(&config.ES.Master)
-		if err != nil {
-			logrus.Errorf("init es connection failed: %v", err)
-			return nil, fmt.Errorf("init es connection failed: %v", err)
-		}
-		ac.ESClient = es
 	}
 
 	return ac, nil
@@ -145,38 +125,6 @@ func InitRedis(config *internalConfig.Redis) (client *goRedis.Client, err error)
 	return initRedisCommon(config)
 }
 
-// InitES init elasticsearch
-func InitES(config *internalConfig.ES) (client *elastic.Client, err error) {
-	endpoint := config.Endpoint
-	sniff := config.Sniff
-	user := config.User
-	password := config.Password
-	client, err = elastic.NewClient(
-		elastic.SetURL(endpoint),
-		elastic.SetSniff(sniff),
-		elastic.SetBasicAuth(user, password),
-		elastic.SetHealthcheckInterval(10*time.Second),
-	)
-	if err != nil {
-		logrus.Errorf("Elasticsearch conn error, failed: %v\n", err)
-		return nil, fmt.Errorf("elasticsearch conn error, failed: %w", err)
-	}
-	info, code, err := client.Ping(endpoint).Do(context.Background())
-	if err != nil {
-		logrus.Errorf("es ping error, failed: %v", err)
-		return nil, fmt.Errorf("es ping error, failed: %v", err)
-	}
-	logrus.Infof("Elasticsearch returned with code %d and version %s\n", code, info.Version.Number)
-
-	esVersion, err := client.ElasticsearchVersion(endpoint)
-	if err != nil {
-		logrus.Errorf("Elasticsearch get version error, failed: %v\n", err)
-		return nil, fmt.Errorf("elasticsearch get version error, failed: %w", err)
-	}
-	logrus.Infof("Elasticsearch version %s\n", esVersion)
-	return client, nil
-}
-
 func (s *bjuciComponentsImpl) GetDB() *gorm.DB {
 	return s.DB
 }
@@ -185,14 +133,6 @@ func (s *bjuciComponentsImpl) GetRedis() *goRedis.Client {
 	return s.Redis
 }
 
-func (s *bjuciComponentsImpl) GetES() *elastic.Client {
-	return s.ESClient
-}
-
 func (s *bjuciComponentsImpl) GetConfig() *internalConfig.Configuration {
 	return s.Config
-}
-
-func (s *bjuciComponentsImpl) GetDebug() bool {
-	return s.Debug
 }

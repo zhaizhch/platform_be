@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"net/http/pprof"
 	"os"
 	"strings"
 	"time"
@@ -64,13 +63,10 @@ type bjuciCommonServer struct {
 
 	enableComponentDB    bool
 	enableComponentRedis bool
-	enableComponentES    bool
 	configPath           string
 
 	servicePort int
 	monitorPort int
-
-	pprofPort int
 
 	enableGateway bool
 	gatewayPort   int
@@ -90,8 +86,6 @@ type bjuciCommonServer struct {
 	monitorServer      *http.Server
 	prometheusRegistry *prometheus.Registry
 
-	pprofServer *http.Server
-
 	bjuciComponents components.BjuciComponents
 
 	services     []BjuciService
@@ -110,23 +104,19 @@ type bjuciCommonServer struct {
 var (
 	// DefaultExtractIncomingHTTPHeaderFields http-header -> metadata
 	DefaultExtractIncomingHTTPHeaderFields = map[string]string{
-		types.HeaderRequestID:     "trace-id",
-		types.HeaderBjuciToken:    "token",
-		types.HeaderProjsetID:     "projset-id",
-		types.HeaderProjID:        "proj-id",
-		types.HeaderXForwardedFor: "x-forwarded-for",
-		types.HeaderZoneID:        "zone-id",
-		types.HeaderClusterID:     "cluster-id",
+		types.HeaderRequestID:      "trace-id",
+		types.HeaderBjuciToken:     "token",
+		types.HeaderOrganizationID: "organization-id",
+		types.HeaderProjectID:      "project-id",
+		types.HeaderXForwardedFor:  "x-forwarded-for",
 	}
 	// DefaultExtractIncomingMetadataFields metadata -> request-fields
 	DefaultExtractIncomingMetadataFields = map[string][]string{
 		"trace-id":        {"header", "trace", "id"},
 		"token":           {"header", "token"},
-		"projset-id":      {"header", "context", "projset_id"},
-		"proj-id":         {"header", "context", "proj_id"},
+		"organization-id": {"header", "context", "organization_id"},
+		"project-id":      {"header", "context", "project_id"},
 		"x-forwarded-for": {"header", "x_forwarded_for"},
-		"zone-id":         {"header", "context", "zone_id"},
-		"cluster-id":      {"header", "context", "cluster_id"},
 	}
 	// DefaultExportOutgoingMetadataFields metadata -> http-header
 	DefaultExportOutgoingMetadataFields = map[string]string{
@@ -144,13 +134,10 @@ type Options struct {
 
 	EnableComponentDB    bool
 	EnableComponentRedis bool
-	EnableComponentES    bool
 	ConfigPath           string
 
 	ServicePort int
 	MonitorPort int
-
-	PProfPort int
 
 	EnableGateway bool
 	GatewayPort   int
@@ -196,8 +183,8 @@ func (opts *Options) checkValid() error {
 		return fmt.Errorf("gateway port should larger than 0")
 	}
 
-	if (opts.EnableComponentDB || opts.EnableComponentRedis || opts.EnableComponentES) && opts.ConfigPath == "" {
-		return fmt.Errorf("configPath should not be empty, when enable DB or Redis or ES")
+	if (opts.EnableComponentDB || opts.EnableComponentRedis) && opts.ConfigPath == "" {
+		return fmt.Errorf("configPath should not be empty, when enable DB or Redis")
 	}
 
 	return nil
@@ -217,13 +204,10 @@ func NewBjuciServer(opts Options) (BjuciServer, error) {
 
 		enableComponentDB:    opts.EnableComponentDB,
 		enableComponentRedis: opts.EnableComponentRedis,
-		enableComponentES:    opts.EnableComponentES,
 		configPath:           opts.ConfigPath,
 
 		servicePort: opts.ServicePort,
 		monitorPort: opts.MonitorPort,
-
-		pprofPort: opts.PProfPort,
 
 		enableGateway: opts.EnableGateway,
 		gatewayPort:   opts.GatewayPort,
@@ -251,8 +235,6 @@ func NewBjuciServer(opts Options) (BjuciServer, error) {
 		return nil, err
 	}
 	s.initializeMonitorServer()
-
-	s.initializePProfServer()
 
 	return s, nil
 }
@@ -300,7 +282,6 @@ func (s *bjuciCommonServer) initializeBjuciComponents() error {
 	componentsOpts := &components.Options{
 		EnableDB:    s.enableComponentDB,
 		EnableRedis: s.enableComponentRedis,
-		EnableES:    s.enableComponentES,
 	}
 
 	components, err := components.NewBjuciComponents(cfg, componentsOpts)
@@ -373,22 +354,6 @@ func (s *bjuciCommonServer) initializeMonitorServer() {
 	}
 }
 
-func (s *bjuciCommonServer) initializePProfServer() {
-	if s.GetComponents() != nil && s.GetComponents().GetDebug() {
-		mux := http.NewServeMux()
-		mux.HandleFunc("/debug/pprof/", pprof.Index)
-		mux.HandleFunc("/debug/pprof/cmdline", pprof.Cmdline)
-		mux.HandleFunc("/debug/pprof/profile", pprof.Profile)
-		mux.HandleFunc("/debug/pprof/symbol", pprof.Symbol)
-		mux.HandleFunc("/debug/pprof/trace", pprof.Trace)
-
-		s.pprofServer = &http.Server{
-			Addr:    fmt.Sprintf("0.0.0.0:%d", s.pprofPort),
-			Handler: mux,
-		}
-	}
-}
-
 func (s *bjuciCommonServer) waitServerTerminate(ctx context.Context) {
 	<-ctx.Done()
 
@@ -410,13 +375,6 @@ func (s *bjuciCommonServer) waitServerTerminate(ctx context.Context) {
 		err := s.gatewayServer.Shutdown(shutdownCtx)
 		if err != nil {
 			log.WithError(err).Error("shutdown gateway failed")
-		}
-	}
-
-	if s.pprofServer != nil {
-		err := s.pprofServer.Shutdown(shutdownCtx)
-		if err != nil {
-			log.WithError(err).Error("shutdown pprof failed")
 		}
 	}
 
@@ -462,22 +420,6 @@ func (s *bjuciCommonServer) startServers(ctx context.Context, listen net.Listene
 
 		return nil
 	})
-
-	if s.GetComponents() != nil && s.GetComponents().GetDebug() {
-		s.group.Go(func() error {
-			if err := s.pprofServer.ListenAndServe(); err != nil {
-				if errors.Is(err, http.ErrServerClosed) {
-					fmt.Println("pprofServer shutdown")
-					log.WithError(err).Fatal("pprofServer shutdown")
-					return nil
-				}
-
-				log.WithError(err).Fatal("failed to ListenAndServe pprofServer")
-				return err
-			}
-			return nil
-		})
-	}
 
 	if s.enableGateway {
 		// Create a client connection to the gRPC server we just started

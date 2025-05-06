@@ -16,10 +16,6 @@ type arguments struct {
 	MonitorPort   int
 	GatewayPort   int
 	EnableGateway bool
-
-	AddServiceEndpoint      string
-	SubServiceEndpoint      string
-	MultiplyServiceEndpoint string
 }
 
 func parseArguments() (args arguments) {
@@ -30,10 +26,6 @@ func parseArguments() (args arguments) {
 
 	flag.BoolVar(&args.EnableGateway, "gateway", true, "enable the support of http gateway.")
 	flag.IntVar(&args.GatewayPort, "gateway-port", 10242, "The server's http serving port.")
-
-	flag.StringVar(&args.AddServiceEndpoint, "add-service", "localhost:10010", "endpoint of add service")
-	flag.StringVar(&args.SubServiceEndpoint, "sub-service", "localhost:10020", "endpoint of sub service")
-	flag.StringVar(&args.MultiplyServiceEndpoint, "multi-service", "localhost:10030", "endpoint of multiply service")
 
 	flag.Parse()
 

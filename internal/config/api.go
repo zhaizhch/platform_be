@@ -33,22 +33,10 @@ type Redis struct {
 	DB               int           `mapstructure:"db"`
 }
 
-// ES config
-type ES struct {
-	Endpoint string `mapstructure:"endpoint" validate:"required"`
-	User     string `mapstructure:"user"`
-	Password string `mapstructure:"password"`
-	Encrypt  bool   `mapstructure:"encrypt"`
-	Sniff    bool   `mapstructure:"sniff"`
-}
-
 // Configuration is the global Configuration of the app. to be extended...
 type Configuration struct {
 	Databases Databases `mapstructure:"db" validate:"required"`
 	Redis     struct {
 		Master Redis `mapstructure:"master"`
 	} `mapstructure:"redis" validate:"required"`
-	ES struct {
-		Master ES `mapstructure:"master"`
-	} `mapstructure:"es" validate:"required"`
 }

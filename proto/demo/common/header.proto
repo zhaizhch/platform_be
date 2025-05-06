@@ -23,19 +23,12 @@ message User {
 
 // 用户所处的项目信息
 message Context {
-  string projset_id = 1 [
+  string organization_id = 1 [
     (validate.rules).string = {ignore_empty : true, uuid : true}
-  ]; // 项目集ID
-  string proj_id = 2 [
+  ]; // 组织ID
+  string project_id = 2 [
     (validate.rules).string = {ignore_empty : true, uuid : true}
   ]; // 项目ID
-  string zone_id = 3 [
-    (validate.rules).string = {ignore_empty : true, uuid : true}
-  ]; // zone ID
-  string cluster_id = 4 [
-    (validate.rules).string = {ignore_empty : true, uuid : true}
-  ]; // cluster ID
-  string cluster_name = 5; // if a cluster_id is set, then rewrite a cluster_name by the cluster_id
 }
 
 // 公共信息，所有Request都须引用的公共字段
