@@ -7,6 +7,6 @@ import (
 )
 
 var (
-	// NumberTooLarge is a exception to show how to do exception mapping
+	// NumberTooLarge is an exception to show how to do exception mapping
 	NumberTooLarge = Factory.RegisterCode("001001", "NumberTooLarge", codes.InvalidArgument, http.StatusBadRequest)
 )
