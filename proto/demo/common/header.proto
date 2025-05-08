@@ -1,10 +1,10 @@
 syntax = "proto3";
 
-package bjuci.v1.common; // 命名为"bjuci.${模块名}"
+package compass.v1.common; // 命名为"compass.${模块名}"
 
 import "validate/validate.proto";
 
-option go_package = "bjuci/proto/demo/common";
+option go_package = "compass/proto/demo/common";
 
 // add this to generate .pb.validate.go
 service ValidateService {}

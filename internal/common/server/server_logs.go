@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"bjuci/internal/common/bjuciloggerhook"
+	"compass/internal/common/compassloggerhook"
 
 	log "github.com/sirupsen/logrus"
 )
@@ -46,8 +46,8 @@ var logConfigs = map[LogType]logConfig{
 // InitLoggerHandler init logger
 func InitLoggerHandler(logger *log.Logger, svcName string, logArea LogType,
 	level []log.Level, formatter log.Formatter) {
-	logger.AddHook(bjuciloggerhook.NewBJUCILoggerHook(
-		bjuciloggerhook.BJUCILoggerFileConfig{
+	logger.AddHook(compassloggerhook.NewCOMPASSLoggerHook(
+		compassloggerhook.COMPASSLoggerFileConfig{
 			Filename: filepath.Join(logDir,
 				fmt.Sprintf("%s.%s.log", svcName, logArea)),
 			MaxSize:    logConfigs[logArea].MaxSize,

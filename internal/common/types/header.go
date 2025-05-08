@@ -1,15 +1,15 @@
 package types
 
 import (
-	"bjuci/internal/common/codes"
-	"bjuci/internal/common/errors"
-	"bjuci/proto/demo/common"
+	"compass/internal/common/codes"
+	"compass/internal/common/errors"
+	"compass/proto/demo/common"
 )
 
 // name of http headers
 const (
 	HeaderRequestID      = "X-Request-ID"
-	HeaderBjuciToken     = "BJUCI-Token"
+	HeaderCompassToken   = "COMPASS-Token"
 	HeaderXForwardedFor  = "X-Forwarded-For"
 	HeaderOrganizationID = "Organization-ID"
 	HeaderProjectID      = "Project-ID"

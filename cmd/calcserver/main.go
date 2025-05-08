@@ -3,8 +3,8 @@ package main
 import (
 	"flag"
 
-	"bjuci/internal/calcserver"
-	"bjuci/internal/common/server"
+	"compass/internal/calcserver"
+	"compass/internal/common/server"
 
 	log "github.com/sirupsen/logrus"
 )
@@ -42,7 +42,7 @@ func main() {
 	opts.EnableGateway = args.EnableGateway
 	opts.GatewayPort = args.GatewayPort
 
-	server, err := server.NewBjuciServer(opts)
+	server, err := server.NewCompassServer(opts)
 	if err != nil {
 		panic(err)
 	}

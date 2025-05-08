@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"testing"
 
-	pbcommon "bjuci/proto/demo/common"
-	pb "bjuci/proto/demo/v1"
+	pbcommon "compass/proto/demo/common"
+	pb "compass/proto/demo/v1"
 
 	"github.com/stretchr/testify/assert"
 )

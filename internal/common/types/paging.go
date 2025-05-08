@@ -3,7 +3,9 @@ package types
 import (
 	"strings"
 
-	pbcommon "bjuci/proto/demo/common"
+	pbcommon "compass/proto/demo/common"
+
+	"github.com/iancoleman/strcase"
 )
 
 // Paging inner type for pb.Paging
@@ -58,7 +60,7 @@ func (p Paging) SortOrDefault(sort string) string {
 	if len(p.Sort) > 0 {
 		sort = p.Sort
 	}
-	return ToSnake(sort)
+	return strcase.ToSnake(sort)
 }
 
 // OrderOrDefault get (default) value of order

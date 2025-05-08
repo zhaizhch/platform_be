@@ -4,7 +4,7 @@ import (
 	"errors"
 	"fmt"
 
-	"bjuci/internal/common/codes"
+	"compass/internal/common/codes"
 )
 
 // RPCError RPC错误

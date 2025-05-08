@@ -1,14 +1,14 @@
 package accesslogging
 
 import (
-	"bjuci/proto/demo/common"
-	demo "bjuci/proto/demo/v1"
+	"compass/proto/demo/common"
+	demo "compass/proto/demo/v1"
 )
 
 // ExtractFields extract fields from request
 func ExtractFields(fullMethod string, req interface{}) map[string]interface{} {
 	fields := make(map[string]interface{})
-	if getter, ok := req.(interface { // extractor for bjuci
+	if getter, ok := req.(interface { // extractor for compass
 		GetHeader() *common.Header
 	}); ok {
 		header := getter.GetHeader()

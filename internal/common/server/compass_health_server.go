@@ -6,21 +6,21 @@ import (
 	pb "google.golang.org/grpc/health/grpc_health_v1"
 )
 
-var _ pb.HealthServer = &BjuciHealthService{}
+var _ pb.HealthServer = &CompassHealthService{}
 
-type BjuciHealthService struct {
+type CompassHealthService struct {
 	// Following the GRPC Health Checking protocol
 	// reference to: https://github.com/grpc/grpc/blob/master/doc/health-checking.md
 	pb.UnimplementedHealthServer
 
-	server BjuciServer
+	server CompassServer
 }
 
-func NewHealthService(server BjuciServer) *BjuciHealthService {
-	return &BjuciHealthService{server: server}
+func NewHealthService(server CompassServer) *CompassHealthService {
+	return &CompassHealthService{server: server}
 }
 
-func (s *BjuciHealthService) Check(context.Context, *pb.HealthCheckRequest) (*pb.HealthCheckResponse, error) {
+func (s *CompassHealthService) Check(context.Context, *pb.HealthCheckRequest) (*pb.HealthCheckResponse, error) {
 	status := pb.HealthCheckResponse_NOT_SERVING
 	if s.server.IsAllClientConnected() {
 		status = pb.HealthCheckResponse_SERVING

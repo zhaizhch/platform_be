@@ -4,10 +4,10 @@ import (
 	"context"
 	"strings"
 
-	"bjuci/internal/common/codes"
-	"bjuci/internal/common/errors"
-	"bjuci/internal/common/types"
-	"bjuci/proto/demo/common"
+	"compass/internal/common/codes"
+	"compass/internal/common/errors"
+	"compass/internal/common/types"
+	"compass/proto/demo/common"
 
 	"github.com/grpc-ecosystem/go-grpc-middleware/logging/logrus/ctxlogrus"
 	"github.com/sirupsen/logrus"
@@ -45,7 +45,7 @@ func UnaryServerInterceptor(entry *logrus.Entry, authFunc AuthFunc) grpc.UnarySe
 
 		headerGetter, ok := req.(headerGetter)
 		if !ok {
-			return nil, errors.NewRPCErrorf(codes.Unauthenticated, "request message must have common header: bjuci.v1.common.Header")
+			return nil, errors.NewRPCErrorf(codes.Unauthenticated, "request message must have common header: compass.v1.common.Header")
 		}
 
 		header := headerGetter.GetHeader()

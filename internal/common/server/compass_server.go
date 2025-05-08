@@ -10,16 +10,16 @@ import (
 	"strings"
 	"time"
 
-	bjucicodes "bjuci/internal/common/codes"
-	"bjuci/internal/common/components"
-	"bjuci/internal/common/controller/framework"
-	"bjuci/internal/common/interceptor/accesslogging"
-	"bjuci/internal/common/interceptor/authn"
-	"bjuci/internal/common/interceptor/errorhandling"
-	"bjuci/internal/common/interceptor/metadata2pb"
-	"bjuci/internal/common/interceptor/recovery"
-	"bjuci/internal/common/types"
-	"bjuci/internal/config"
+	compasscodes "compass/internal/common/codes"
+	"compass/internal/common/components"
+	"compass/internal/common/controller/framework"
+	"compass/internal/common/interceptor/accesslogging"
+	"compass/internal/common/interceptor/authn"
+	"compass/internal/common/interceptor/errorhandling"
+	"compass/internal/common/interceptor/metadata2pb"
+	"compass/internal/common/interceptor/recovery"
+	"compass/internal/common/types"
+	"compass/internal/config"
 
 	"github.com/gin-gonic/gin"
 	grpc_middleware "github.com/grpc-ecosystem/go-grpc-middleware"
@@ -41,14 +41,14 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/manager/signals"
 )
 
-// BjuciServer the common implementation of a running grpc server.
-type BjuciServer interface {
+// CompassServer the common implementation of a running grpc server.
+type CompassServer interface {
 	RegisterService(interface{})
 	AddRunner(runner Runner)
 
 	Serve()
 
-	GetComponents() components.BjuciComponents
+	GetComponents() components.CompassComponents
 
 	IsAllClientConnected() bool
 }
@@ -58,7 +58,7 @@ type Runner interface {
 	Run(ctx context.Context) error
 }
 
-type bjuciCommonServer struct {
+type compassCommonServer struct {
 	name string
 
 	enableComponentDB    bool
@@ -86,10 +86,10 @@ type bjuciCommonServer struct {
 	monitorServer      *http.Server
 	prometheusRegistry *prometheus.Registry
 
-	bjuciComponents components.BjuciComponents
+	compassComponents components.CompassComponents
 
-	services     []BjuciService
-	httpServices []BjuciHTTPService
+	services     []CompassService
+	httpServices []CompassHTTPService
 	runners      []Runner
 
 	controllerWorkerNum uint32
@@ -105,7 +105,7 @@ var (
 	// DefaultExtractIncomingHTTPHeaderFields http-header -> metadata
 	DefaultExtractIncomingHTTPHeaderFields = map[string]string{
 		types.HeaderRequestID:      "trace-id",
-		types.HeaderBjuciToken:     "token",
+		types.HeaderCompassToken:   "token",
 		types.HeaderOrganizationID: "organization-id",
 		types.HeaderProjectID:      "project-id",
 		types.HeaderXForwardedFor:  "x-forwarded-for",
@@ -120,15 +120,15 @@ var (
 	}
 	// DefaultExportOutgoingMetadataFields metadata -> http-header
 	DefaultExportOutgoingMetadataFields = map[string]string{
-		"token": types.HeaderBjuciToken,
+		"token": types.HeaderCompassToken,
 	}
 	grpcMetrics = grpc_prometheus.NewServerMetrics()
 )
 
 // AuthFuncBuilder build AuthFunc
-type AuthFuncBuilder func(components.BjuciComponents) (authn.AuthFunc, error)
+type AuthFuncBuilder func(components.CompassComponents) (authn.AuthFunc, error)
 
-// Options is the options for BjuciServer.
+// Options is the options for CompassServer.
 type Options struct {
 	Name string
 
@@ -190,8 +190,8 @@ func (opts *Options) checkValid() error {
 	return nil
 }
 
-// NewBjuciServer is the suggested method to create an BjuciServer instance.
-func NewBjuciServer(opts Options) (BjuciServer, error) {
+// NewCompassServer is the suggested method to create an CompassServer instance.
+func NewCompassServer(opts Options) (CompassServer, error) {
 	opts.defaulting()
 	err := opts.checkValid()
 	if err != nil {
@@ -199,7 +199,7 @@ func NewBjuciServer(opts Options) (BjuciServer, error) {
 	}
 
 	lowerName := strings.ToLower(opts.Name)
-	s := &bjuciCommonServer{
+	s := &compassCommonServer{
 		name: opts.Name,
 
 		enableComponentDB:    opts.EnableComponentDB,
@@ -224,9 +224,9 @@ func NewBjuciServer(opts Options) (BjuciServer, error) {
 		disablePanicRecovery: opts.DisablePanicRecovery,
 		enableNetworkConfig:  opts.EnableNetworkConfig,
 	}
-	s.httpStatusConverter = bjucicodes.Factory.GetHTTPCode
+	s.httpStatusConverter = compasscodes.Factory.GetHTTPCode
 
-	err = s.initializeBjuciComponents()
+	err = s.initializeCompassComponents()
 	if err != nil {
 		return nil, err
 	}
@@ -240,16 +240,16 @@ func NewBjuciServer(opts Options) (BjuciServer, error) {
 }
 
 // RegisterService register service to server
-func (s *bjuciCommonServer) RegisterService(service interface{}) {
+func (s *compassCommonServer) RegisterService(service interface{}) {
 	switch svc := service.(type) {
-	case BjuciService:
+	case CompassService:
 		s.registerGRPCService(svc)
-	case BjuciHTTPService:
+	case CompassHTTPService:
 		s.registerHTTPService(svc)
 	}
 }
 
-func (s *bjuciCommonServer) registerGRPCService(service BjuciService) {
+func (s *compassCommonServer) registerGRPCService(service CompassService) {
 	service.AttachToServer(s.grpcServer)
 
 	metrics := service.CollectMetrics()
@@ -260,19 +260,19 @@ func (s *bjuciCommonServer) registerGRPCService(service BjuciService) {
 	s.services = append(s.services, service)
 }
 
-func (s *bjuciCommonServer) registerHTTPService(service BjuciHTTPService) {
+func (s *compassCommonServer) registerHTTPService(service CompassHTTPService) {
 	s.httpServices = append(s.httpServices, service)
 }
 
 // AddRunner add runner to server and manage its lifecycle
-func (s *bjuciCommonServer) AddRunner(r Runner) {
+func (s *compassCommonServer) AddRunner(r Runner) {
 	s.runners = append(s.runners, r)
 }
 
-func (s *bjuciCommonServer) initializeBjuciComponents() error {
+func (s *compassCommonServer) initializeCompassComponents() error {
 	if len(s.configPath) == 0 {
-		//初始化空的bjuciComponents
-		s.bjuciComponents, _ = components.NewBjuciComponents(nil, nil)
+		//初始化空的compassComponents
+		s.compassComponents, _ = components.NewCompassComponents(nil, nil)
 		return nil
 	}
 
@@ -284,15 +284,15 @@ func (s *bjuciCommonServer) initializeBjuciComponents() error {
 		EnableRedis: s.enableComponentRedis,
 	}
 
-	components, err := components.NewBjuciComponents(cfg, componentsOpts)
+	components, err := components.NewCompassComponents(cfg, componentsOpts)
 	if err != nil {
-		return fmt.Errorf("initializeBjuciComponents: %w", err)
+		return fmt.Errorf("initializeCompassComponents: %w", err)
 	}
-	s.bjuciComponents = components
+	s.compassComponents = components
 	return nil
 }
 
-func (s *bjuciCommonServer) initializeGrpcServer() error {
+func (s *compassCommonServer) initializeGrpcServer() error {
 	logger := log.NewEntry(log.StandardLogger())
 	// grpc_logrus.ReplaceGrpcLogger(logger) // replace grpclog to initialized logrus
 	accessLogger := log.NewEntry(s.accessLogger)
@@ -337,7 +337,7 @@ func (s *bjuciCommonServer) initializeGrpcServer() error {
 	return nil
 }
 
-func (s *bjuciCommonServer) initializeMonitorServer() {
+func (s *compassCommonServer) initializeMonitorServer() {
 	s.prometheusRegistry = prometheus.NewRegistry()
 	s.prometheusRegistry.MustRegister(collectors.NewGoCollector())
 	s.prometheusRegistry.MustRegister(collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
@@ -354,7 +354,7 @@ func (s *bjuciCommonServer) initializeMonitorServer() {
 	}
 }
 
-func (s *bjuciCommonServer) waitServerTerminate(ctx context.Context) {
+func (s *compassCommonServer) waitServerTerminate(ctx context.Context) {
 	<-ctx.Done()
 
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -390,7 +390,7 @@ func (s *bjuciCommonServer) waitServerTerminate(ctx context.Context) {
 	fmt.Printf("%v gracefully-shutdown succeed\n", s.name)
 }
 
-func (s *bjuciCommonServer) startServers(ctx context.Context, listen net.Listener) context.Context {
+func (s *compassCommonServer) startServers(ctx context.Context, listen net.Listener) context.Context {
 	s.group, ctx = errgroup.WithContext(ctx)
 
 	healthService := NewHealthService(s)
@@ -446,7 +446,7 @@ func (s *bjuciCommonServer) startServers(ctx context.Context, listen net.Listene
 			runtime.WithRoutingErrorHandler(s.buildRoutingErrorHandler(engine)),
 		)
 		for _, service := range s.services {
-			if gatewayedService, ok := service.(BjuciServiceWithGateway); ok {
+			if gatewayedService, ok := service.(CompassServiceWithGateway); ok {
 				fn := gatewayedService.GetServiceHandlerRegisterFn()
 				err := fn(context.Background(), gwmux, conn)
 				if err != nil {
@@ -487,7 +487,7 @@ func (s *bjuciCommonServer) startServers(ctx context.Context, listen net.Listene
 	return ctx
 }
 
-func (s *bjuciCommonServer) Serve() {
+func (s *compassCommonServer) Serve() {
 	listenAddr := fmt.Sprintf(":%d", s.servicePort)
 	listen, err := net.Listen("tcp", listenAddr)
 	if err != nil {
@@ -502,12 +502,12 @@ func (s *bjuciCommonServer) Serve() {
 	s.waitServerTerminate(ctx)
 }
 
-// GetComponents returns bjuciComponents
-func (s *bjuciCommonServer) GetComponents() components.BjuciComponents {
-	return s.bjuciComponents
+// GetComponents returns compassComponents
+func (s *compassCommonServer) GetComponents() components.CompassComponents {
+	return s.compassComponents
 }
 
-func (s *bjuciCommonServer) startControllers(ctx context.Context) {
+func (s *compassCommonServer) startControllers(ctx context.Context) {
 	controllerOpt := &framework.ControllerOption{}
 	controllerOpt.WorkerNum = s.controllerWorkerNum
 	controllerOpt.SchedulePeriod = s.schedulePeriod
@@ -521,7 +521,7 @@ func (s *bjuciCommonServer) startControllers(ctx context.Context) {
 	})
 }
 
-func (s *bjuciCommonServer) IsAllClientConnected() bool {
+func (s *compassCommonServer) IsAllClientConnected() bool {
 	for _, svc := range s.services {
 		if !svc.IsAllClientConnected() {
 			return false

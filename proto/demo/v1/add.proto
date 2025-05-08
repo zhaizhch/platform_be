@@ -1,6 +1,6 @@
 syntax = "proto3";
 
-option go_package = "bjuci/proto/demo/v1";
+option go_package = "compass/proto/demo/v1";
 package demo.v1;
 
 import "validate/validate.proto";
@@ -19,7 +19,7 @@ service AddService {
 }
 
 message AddRequest {
-  bjuci.v1.common.Header header= 1;
+  compass.v1.common.Header header= 1;
 
   int32 lhs = 11;
   int32 rhs = 12;

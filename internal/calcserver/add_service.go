@@ -3,26 +3,26 @@ package calcserver
 import (
 	"context"
 
-	"bjuci/internal/common/codes"
-	"bjuci/internal/common/errors"
-	"bjuci/internal/common/server"
-	pb "bjuci/proto/demo/v1"
+	"compass/internal/common/codes"
+	"compass/internal/common/errors"
+	"compass/internal/common/server"
+	pb "compass/proto/demo/v1"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"google.golang.org/grpc"
 )
 
-var _ server.BjuciServiceWithGateway = &AddService{}
+var _ server.CompassServiceWithGateway = &AddService{}
 
 // AddService struct.
 type AddService struct {
-	server.BjuciServiceBase
+	server.CompassServiceBase
 
 	pb.UnimplementedAddServiceServer
 }
 
 // NewAddService just empty for now.
-func NewAddService() server.BjuciServiceWithGateway {
+func NewAddService() server.CompassServiceWithGateway {
 	return &AddService{}
 }
 

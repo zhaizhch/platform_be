@@ -1,10 +1,10 @@
 package authn
 
 import (
-	"bjuci/internal/common/codes"
-	"bjuci/internal/common/errors"
-	"bjuci/internal/common/types"
-	"bjuci/proto/demo/common"
+	"compass/internal/common/codes"
+	"compass/internal/common/errors"
+	"compass/internal/common/types"
+	"compass/proto/demo/common"
 
 	"github.com/gin-gonic/gin"
 	"github.com/sirupsen/logrus"
@@ -16,7 +16,7 @@ func Middleware(entry *logrus.Entry, authFunc AuthFunc) gin.HandlerFunc {
 		return func(context *gin.Context) {}
 	}
 	return func(c *gin.Context) {
-		tokenKey := types.HeaderBjuciToken
+		tokenKey := types.HeaderCompassToken
 		token := c.GetHeader(tokenKey)
 		if len(token) == 0 {
 			fail(c, codes.Unauthenticated, "header %q is required", tokenKey)

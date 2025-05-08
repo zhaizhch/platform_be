@@ -1,8 +1,8 @@
 syntax = "proto3";
 
-package bjuci.v1.common;
+package compass.v1.common;
 
-option go_package = "bjuci/proto/demo/common";
+option go_package = "compass/proto/demo/common";
 
 import "validate/validate.proto";
 

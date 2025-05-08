@@ -4,22 +4,22 @@ import (
 	"context"
 	"fmt"
 
-	internalConfig "bjuci/internal/config"
+	internalConfig "compass/internal/config"
 
 	goRedis "github.com/redis/go-redis/v9"
 	"gorm.io/driver/mysql"
 	"gorm.io/gorm"
 )
 
-// BjuciComponents defines methods set
-type BjuciComponents interface {
+// CompassComponents defines methods set
+type CompassComponents interface {
 	GetDB() *gorm.DB
 	GetRedis() *goRedis.Client
 	GetConfig() *internalConfig.Configuration
 }
 
-// BjuciComponents defines the components of BJUCI
-type bjuciComponentsImpl struct {
+// CompassComponents defines the components of COMPASS
+type compassComponentsImpl struct {
 	Config *internalConfig.Configuration
 	DB     *gorm.DB
 	Redis  *goRedis.Client
@@ -27,15 +27,15 @@ type bjuciComponentsImpl struct {
 
 // Options defines component's options
 type Options struct {
-	ConfigPath            string
-	EnableBjuciComponents bool
-	EnableDB              bool
-	EnableRedis           bool
+	ConfigPath              string
+	EnableCompassComponents bool
+	EnableDB                bool
+	EnableRedis             bool
 }
 
-// NewBjuciComponents returns BjuciComponents
-func NewBjuciComponents(config *internalConfig.Configuration, opts *Options) (BjuciComponents, error) {
-	ac := &bjuciComponentsImpl{
+// NewCompassComponents returns CompassComponents
+func NewCompassComponents(config *internalConfig.Configuration, opts *Options) (CompassComponents, error) {
+	ac := &compassComponentsImpl{
 		Config: config,
 	}
 	if config == nil {
@@ -126,14 +126,14 @@ func InitRedis(config *internalConfig.Redis) (client *goRedis.Client, err error)
 	return initRedisCommon(config)
 }
 
-func (s *bjuciComponentsImpl) GetDB() *gorm.DB {
+func (s *compassComponentsImpl) GetDB() *gorm.DB {
 	return s.DB
 }
 
-func (s *bjuciComponentsImpl) GetRedis() *goRedis.Client {
+func (s *compassComponentsImpl) GetRedis() *goRedis.Client {
 	return s.Redis
 }
 
-func (s *bjuciComponentsImpl) GetConfig() *internalConfig.Configuration {
+func (s *compassComponentsImpl) GetConfig() *internalConfig.Configuration {
 	return s.Config
 }

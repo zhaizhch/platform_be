@@ -3,8 +3,8 @@ package errorhandling
 import (
 	"context"
 
-	"bjuci/internal/common/errors"
-	"bjuci/proto/demo/common"
+	"compass/internal/common/errors"
+	"compass/proto/demo/common"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/status"
