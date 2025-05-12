@@ -6,7 +6,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
 	"github.com/prometheus/client_golang/prometheus"
-	"github.com/sirupsen/logrus"
+	"go.uber.org/zap"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/connectivity"
 )
@@ -66,7 +66,10 @@ func (s *CompassServiceBase) IsAllClientConnected() bool {
 			cc.Connect()
 			continue
 		}
-		logrus.WithFields(logrus.Fields{"name": name, "state": cc.GetState()}).Warn("IsAllClientConnected not connected")
+		zap.S().With(
+			"name", name,
+			"state", cc.GetState(),
+		).Warn("IsAllClientConnected not connected")
 		return false
 	}
 

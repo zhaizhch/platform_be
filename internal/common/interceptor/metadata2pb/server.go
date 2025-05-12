@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/sirupsen/logrus"
+	"go.uber.org/zap"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/protobuf/reflect/protoreflect"
@@ -22,13 +22,13 @@ func updateMessage(req interface{}, fields []string, value string) {
 		fieldDesc := currDesc.Fields().ByTextName(fieldName)
 
 		if fieldDesc == nil {
-			logrus.Warningf("field is not found: index=%d, fieldName=%s, request=%+v", i, fieldName, req)
+			zap.S().Warnf("field is not found: index=%d, fieldName=%s, request=%+v", i, fieldName, req)
 			return
 		}
 		if i == len(fields)-1 {
 			// process string kind only
 			if fieldDesc.Kind() != protoreflect.StringKind {
-				logrus.Error("fields is NOT string type, request was dropped")
+				zap.S().Error("fields is NOT string type, request was dropped")
 				continue
 			}
 
@@ -74,7 +74,7 @@ func updateRequestHeaderInterceptor(ctx context.Context, req interface{}, info *
 
 // UnaryServerInterceptor returns a grpc.UnaryServerInterceptor which extract fields
 // from metadata and filled them into request proto message.
-func UnaryServerInterceptor(logger *logrus.Logger, fieldsMapping map[string][]string) grpc.UnaryServerInterceptor {
+func UnaryServerInterceptor(fieldsMapping map[string][]string) grpc.UnaryServerInterceptor {
 	metadataFieldsMapping = make(map[string][]string)
 	for key, fields := range fieldsMapping {
 		newFields := append([]string{}, fields...)

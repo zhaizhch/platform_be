@@ -10,7 +10,7 @@ import (
 	"compass/proto/demo/common"
 
 	"github.com/grpc-ecosystem/go-grpc-middleware/logging/logrus/ctxlogrus"
-	"github.com/sirupsen/logrus"
+	"go.uber.org/zap"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
 )
@@ -28,17 +28,17 @@ type headerGetter interface {
 type AuthFunc func(checkInfo types.CheckTokenInfo) (*types.TokenUser, error)
 
 // UnaryServerInterceptor returns a new unary server interceptor for authentication.
-func UnaryServerInterceptor(entry *logrus.Entry, authFunc AuthFunc) grpc.UnaryServerInterceptor {
+func UnaryServerInterceptor(log *zap.SugaredLogger, authFunc AuthFunc) grpc.UnaryServerInterceptor {
 	return func(ctx context.Context, req interface{}, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (resp interface{}, err error) {
 		if strings.HasPrefix(info.FullMethod, "/grpc.health.v1.Health/") {
 			return handler(ctx, req)
 		}
 
-		logEntry := entry.WithFields(ctxlogrus.Extract(ctx).Data)
+		logger := log.With(ctxlogrus.Extract(ctx).Data)
 
 		if decider, ok := info.Server.(AuthDecider); ok {
 			if shouldAuth := decider.ShouldAuth(ctx, info.FullMethod); !shouldAuth {
-				logEntry.Infof("skip to authenticate: %+v", info.FullMethod)
+				logger.Infof("skip to authenticate: %+v", info.FullMethod)
 				return handler(ctx, req)
 			}
 		}
@@ -64,12 +64,12 @@ func UnaryServerInterceptor(entry *logrus.Entry, authFunc AuthFunc) grpc.UnarySe
 		}
 		user, err := authFunc(checkInfo)
 		if err != nil {
-			logEntry.WithError(err).Errorf("failed to authenticate: %v", err)
+			logger.Errorf("failed to authenticate: %v", err)
 			return nil, errors.NewRPCErrorf(codes.Unauthenticated, "unauthenticated: %v", err)
 		}
 		// set user to request.header.user
 		header.User = &common.User{Id: user.ID, Alias: user.Alias}
-		logEntry.Infof("succeeded to authenticate: %+v", user)
+		logger.Infof("succeeded to authenticate: %+v", user)
 
 		resp, err = handler(ctx, req)
 		{

@@ -9,6 +9,7 @@ import (
 	pb "compass/proto/demo/v1"
 
 	"github.com/prometheus/client_golang/prometheus"
+	"go.uber.org/zap"
 	"google.golang.org/grpc"
 )
 
@@ -56,6 +57,7 @@ func (s *AddService) Add(ctx context.Context, request *pb.AddRequest) (reply *pb
 	}
 
 	reply.Result = request.Lhs + request.Rhs
-
+	zap.S().Info("test test test ")
+	zap.S().Errorf("test test test %d", reply.Result)
 	return reply, nil
 }

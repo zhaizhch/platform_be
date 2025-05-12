@@ -2,11 +2,12 @@ package server
 
 import (
 	"fmt"
+	"os"
+
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"gopkg.in/natefinch/lumberjack.v2"
 	"path/filepath"
-
-	"compass/internal/common/compassloggerhook"
-
-	log "github.com/sirupsen/logrus"
 )
 
 // LogType the type of log file.
@@ -43,73 +44,53 @@ var logConfigs = map[LogType]logConfig{
 	BuildLog:  {MaxSize: 100, MaxAge: 30, MaxBackups: 20},
 }
 
-// InitLoggerHandler init logger
-func InitLoggerHandler(logger *log.Logger, svcName string, logArea LogType,
-	level []log.Level, formatter log.Formatter) {
-	logger.AddHook(compassloggerhook.NewCOMPASSLoggerHook(
-		compassloggerhook.COMPASSLoggerFileConfig{
-			Filename: filepath.Join(logDir,
-				fmt.Sprintf("%s.%s.log", svcName, logArea)),
-			MaxSize:    logConfigs[logArea].MaxSize,
-			MaxBackups: logConfigs[logArea].MaxBackups,
-			MaxAge:     logConfigs[logArea].MaxAge,
-			Compress:   false,
-			LogLevels:  level,
-			Formatter:  formatter,
-		}))
-	if logArea == InfoLog || logArea == ErrorLog {
-		logger.SetReportCaller(true)
+// InitLoggerHandler 初始化日志处理器
+func InitLoggerHandler(encoder zapcore.Encoder, svcName string, logArea LogType,
+	levelEnabler zapcore.LevelEnabler) zapcore.Core {
+	// 创建日志文件写入器
+	infoFileWriteSyncer := zapcore.AddSync(&lumberjack.Logger{
+		Filename: filepath.Join(logDir,
+			fmt.Sprintf("%s.%s.log", svcName, logArea)), //日志文件存放目录，如果文件夹不存在会自动创建
+		MaxSize:    logConfigs[logArea].MaxSize,    //文件大小限制,单位MB
+		MaxBackups: logConfigs[logArea].MaxBackups, //最大保留日志文件数量
+		MaxAge:     logConfigs[logArea].MaxAge,     //日志文件保留天数
+		Compress:   false,                          //是否压缩处理
+	})
+	// 如果是访问日志，只写入文件，不写入标准输出
+	if logArea == AccessLog {
+		// access log only write to file, but not write to stdout
+		return zapcore.NewCore(encoder, zapcore.NewMultiWriteSyncer(infoFileWriteSyncer), levelEnabler)
 	}
+	// info and err log write to stdout and file
+	infoFileCore := zapcore.NewCore(encoder, zapcore.NewMultiWriteSyncer(infoFileWriteSyncer, zapcore.AddSync(os.Stdout)), levelEnabler) //第三个及之后的参数为写入文件的日志级别,ErrorLevel模式只记录error级别的日志
+	return infoFileCore
 }
 
 // InitLogger initialize log related info.
-func InitLogger(svcName string) *log.Logger {
+func InitLogger(svcName string) *zap.Logger {
+	var coreArr []zapcore.Core
 	// Initialize access logger
-	accessLogger := log.New()
-	InitLoggerHandler(accessLogger,
-		svcName,
-		AccessLog,
-		[]log.Level{
-			log.DebugLevel,
-			log.InfoLevel,
-			log.WarnLevel,
-			log.ErrorLevel,
-			log.FatalLevel,
-			log.PanicLevel,
-		},
-		&log.JSONFormatter{
-			TimestampFormat: "2006-01-02 15:04:05.999999999Z07:00",
-		})
+	encoderConfig := zap.NewProductionEncoderConfig()            //NewJSONEncoder()输出json格式，NewConsoleEncoder()输出普通文本格式
+	encoderConfig.EncodeTime = zapcore.ISO8601TimeEncoder        //指定时间格式
+	encoderConfig.EncodeLevel = zapcore.CapitalColorLevelEncoder //按级别显示不同颜色，不需要的话取值zapcore.CapitalLevelEncoder就可以了
+	encoderConfig.EncodeCaller = zapcore.FullCallerEncoder       //显示完整文件路径
+	encoder := zapcore.NewConsoleEncoder(encoderConfig)
+	higherLevelEnablerFunc := zap.LevelEnablerFunc(func(lev zapcore.Level) bool { //error级别
+		return lev >= zap.ErrorLevel
+	})
+	lowerLevelEnablerFunc := zap.LevelEnablerFunc(func(lev zapcore.Level) bool { //info和debug级别,debug级别是最低的
+		return lev < zap.ErrorLevel && lev >= zap.DebugLevel
+	})
+	infoFileCore := InitLoggerHandler(encoder, svcName, InfoLog, lowerLevelEnablerFunc)
+	errorFileCore := InitLoggerHandler(encoder, svcName, ErrorLog, higherLevelEnablerFunc)
+	coreArr = append(coreArr, infoFileCore)
+	coreArr = append(coreArr, errorFileCore)
+	logger := zap.New(zapcore.NewTee(coreArr...), zap.AddCaller())
+	zap.ReplaceGlobals(logger)
 
-	// Initialize std info logger
-	InitLoggerHandler(log.StandardLogger(),
-		svcName,
-		InfoLog,
-		[]log.Level{
-			log.DebugLevel,
-			log.InfoLevel,
-			log.WarnLevel,
-			log.ErrorLevel,
-			log.FatalLevel,
-			log.PanicLevel,
-		},
-		&log.TextFormatter{
-			TimestampFormat: "2006-01-02 15:04:05.999999999Z07:00",
-		})
-
-	// Initialize std error logger
-	InitLoggerHandler(log.StandardLogger(),
-		svcName,
-		ErrorLog,
-		[]log.Level{
-			log.WarnLevel,
-			log.ErrorLevel,
-			log.FatalLevel,
-			log.PanicLevel,
-		},
-		&log.TextFormatter{
-			TimestampFormat: "2006-01-02 15:04:05.999999999Z07:00",
-		})
-
-	return accessLogger
+	accessFileCore := InitLoggerHandler(encoder, svcName, AccessLog, zap.LevelEnablerFunc(func(lev zapcore.Level) bool { //info和debug级别,debug级别是最低的
+		return lev <= zap.FatalLevel && lev >= zap.DebugLevel
+	}))
+	accessLog := zap.New(zapcore.NewTee(accessFileCore), zap.AddCaller())
+	return accessLog
 }

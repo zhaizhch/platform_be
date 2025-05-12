@@ -92,13 +92,13 @@ func (s *compassCommonServer) writeHTTPResponse(ctx context.Context, mux *runtim
 	// prepare response header
 	md, ok := runtime.ServerMetadataFromContext(ctx)
 	if !ok {
-		s.accessLogger.Warning("Failed to extract ServerMetadata from context")
+		s.accessLogger.Warn("Failed to extract ServerMetadata from context")
 	}
 
 	// prepare response body
 	buf, merr := marshaler.Marshal(response)
 	if merr != nil {
-		s.accessLogger.Warningf("Failed to marshal error message %q: %v", response, merr)
+		s.accessLogger.Sugar().Warnf("Failed to marshal error message %q: %v", response, merr)
 		return false
 	}
 
@@ -114,7 +114,7 @@ func (s *compassCommonServer) writeHTTPResponse(ctx context.Context, mux *runtim
 
 	w.WriteHeader(httpStatus)
 	if _, err := w.Write(buf); err != nil {
-		s.accessLogger.Warningf("Failed to write response: %v", err)
+		s.accessLogger.Sugar().Warnf("Failed to write response: %v", err)
 	}
 	return true
 }

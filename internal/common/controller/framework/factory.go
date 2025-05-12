@@ -3,7 +3,7 @@ package framework
 import (
 	"fmt"
 
-	"github.com/sirupsen/logrus"
+	"go.uber.org/zap"
 )
 
 var controllers = map[string]Controller{}
@@ -25,7 +25,7 @@ func RegisterController(ctrl Controller) error {
 		return fmt.Errorf("duplicated controller")
 	}
 
-	logrus.Infof("Controller <%s> is registered.", ctrl.Name())
+	zap.S().Infof("Controller <%s> is registered.", ctrl.Name())
 	controllers[ctrl.Name()] = ctrl
 	return nil
 }

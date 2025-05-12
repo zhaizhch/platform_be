@@ -21,9 +21,10 @@ import (
 	"compass/internal/common/types"
 	"compass/internal/config"
 
+	ginzap "github.com/gin-contrib/zap"
 	"github.com/gin-gonic/gin"
 	grpc_middleware "github.com/grpc-ecosystem/go-grpc-middleware"
-	grpc_logrus "github.com/grpc-ecosystem/go-grpc-middleware/logging/logrus"
+	grpc_zap "github.com/grpc-ecosystem/go-grpc-middleware/logging/zap"
 	grpc_ctxtags "github.com/grpc-ecosystem/go-grpc-middleware/tags"
 	grpc_validator "github.com/grpc-ecosystem/go-grpc-middleware/validator"
 	grpc_prometheus "github.com/grpc-ecosystem/go-grpc-prometheus"
@@ -32,7 +33,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	log "github.com/sirupsen/logrus"
-	ginlogrus "github.com/toorop/gin-logrus"
+	"go.uber.org/zap"
 	"golang.org/x/sync/errgroup"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
@@ -76,7 +77,7 @@ type compassCommonServer struct {
 	exportOutgoingMetadataFields    map[string]string
 	httpStatusConverter             HTTPStatusConverterFunc
 
-	accessLogger *log.Logger
+	accessLogger *zap.Logger
 
 	authFuncBuilder AuthFuncBuilder
 	authFunc        authn.AuthFunc
@@ -293,21 +294,20 @@ func (s *compassCommonServer) initializeCompassComponents() error {
 }
 
 func (s *compassCommonServer) initializeGrpcServer() error {
-	logger := log.NewEntry(log.StandardLogger())
-	// grpc_logrus.ReplaceGrpcLogger(logger) // replace grpclog to initialized logrus
-	accessLogger := log.NewEntry(s.accessLogger)
 
 	interceptors := []grpc.UnaryServerInterceptor{}
 
 	interceptors = append(interceptors, []grpc.UnaryServerInterceptor{
 		// metadata -> request fields
-		metadata2pb.UnaryServerInterceptor(log.StandardLogger(), s.extractIncomingMetadataFields),
+		metadata2pb.UnaryServerInterceptor(s.extractIncomingMetadataFields),
 		// extract certain common fields from request to context(will be logged by the following two grpc_logrus interceptors)
 		grpc_ctxtags.UnaryServerInterceptor(grpc_ctxtags.WithFieldExtractor(accesslogging.ExtractFields)),
 		// access log with rpc service, method, code, duration, ...
-		grpc_logrus.UnaryServerInterceptor(accessLogger, grpc_logrus.WithDurationField(accesslogging.DurationToField)),
+		grpc_zap.UnaryServerInterceptor(s.accessLogger, grpc_zap.WithDurationField(accesslogging.DurationToField)),
+		//grpc_logrus.UnaryServerInterceptor(accessLogger, grpc_logrus.WithDurationField(accesslogging.DurationToField)),
 		// log request and response payload
-		grpc_logrus.PayloadUnaryServerInterceptor(accessLogger, accesslogging.ServerPayloadLoggingDecider),
+		grpc_zap.PayloadUnaryServerInterceptor(s.accessLogger, accesslogging.ServerPayloadLoggingDecider),
+		//grpc_logrus.PayloadUnaryServerInterceptor(accessLogger, accesslogging.ServerPayloadLoggingDecider),
 		// validate request message by calling req.Validate()
 		grpc_validator.UnaryServerInterceptor(),
 		// RPCError -> status.Status(contains pb.ErrorResponse)
@@ -315,7 +315,7 @@ func (s *compassCommonServer) initializeGrpcServer() error {
 	}...)
 
 	if !s.disablePanicRecovery {
-		interceptors = append(interceptors, recovery.UnaryServerInterceptor(logger, true))
+		interceptors = append(interceptors, recovery.UnaryServerInterceptor(zap.S(), true))
 	}
 
 	if s.authFuncBuilder != nil {
@@ -325,7 +325,7 @@ func (s *compassCommonServer) initializeGrpcServer() error {
 		}
 		s.authFunc = authFunc
 		// authentication
-		interceptors = append(interceptors, authn.UnaryServerInterceptor(logger, authFunc))
+		interceptors = append(interceptors, authn.UnaryServerInterceptor(zap.S(), authFunc))
 	}
 
 	grpcServer := grpc.NewServer(
@@ -367,26 +367,26 @@ func (s *compassCommonServer) waitServerTerminate(ctx context.Context) {
 	if s.monitorServer != nil {
 		err := s.monitorServer.Shutdown(shutdownCtx)
 		if err != nil {
-			log.WithError(err).Error("shutdown monitor failed")
+			zap.S().Errorf("shutdown monitor failed, err: %v", err)
 		}
 	}
 
 	if s.gatewayServer != nil {
 		err := s.gatewayServer.Shutdown(shutdownCtx)
 		if err != nil {
-			log.WithError(err).Error("shutdown gateway failed")
+			zap.S().Errorf("shutdown gateway failed: %v", err)
 		}
 	}
 
 	if s.group != nil {
 		err := s.group.Wait()
 		if err != nil {
-			log.WithError(err).Error("graceful-shutdown failed")
+			zap.S().Errorf("shutdown group failed: %v", err)
 			os.Exit(2)
 		}
 	}
 
-	log.Infof("%v gracefully-shutdown succeed", s.name)
+	zap.S().Infof("%v gracefully-shutdown succeed", s.name)
 	fmt.Printf("%v gracefully-shutdown succeed\n", s.name)
 }
 
@@ -399,7 +399,7 @@ func (s *compassCommonServer) startServers(ctx context.Context, listen net.Liste
 	s.group.Go(func() error {
 		err := s.grpcServer.Serve(listen)
 		if err != nil {
-			log.WithError(err).Fatal("grpc server start failed")
+			zap.S().Fatalf("grpc server start failed, err: %v", err)
 		}
 
 		return err
@@ -410,11 +410,11 @@ func (s *compassCommonServer) startServers(ctx context.Context, listen net.Liste
 		if err := s.monitorServer.ListenAndServe(); err != nil {
 			if errors.Is(err, http.ErrServerClosed) {
 				fmt.Println("monitorServer shutdown")
-				log.WithError(err).Fatal("monitorServer shutdown")
+				zap.S().Errorf("monitorServer shutdown: %v", err)
 				return nil
 			}
 
-			log.WithError(err).Fatal("failed to ListenAndServe monitorServer")
+			zap.S().Fatalf("failed to ListenAndServe monitorServer, err: %v", err)
 			return err
 		}
 
@@ -427,12 +427,12 @@ func (s *compassCommonServer) startServers(ctx context.Context, listen net.Liste
 		grpcAddr := fmt.Sprintf("127.0.0.1:%d", s.servicePort)
 		conn, err := grpc.NewClient(grpcAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
 		if err != nil {
-			log.WithError(err).Fatal("failed to dial grpc server")
+			zap.S().Errorf("failed to dial grpc server: %v", err)
 		}
 
 		// gin engine
 		engine := gin.New()
-		engine.Use(ginlogrus.Logger(s.accessLogger), gin.Recovery())
+		engine.Use(ginzap.Ginzap(s.accessLogger, "2006-01-02 15:04:05.999999999Z07:00", true), gin.Recovery())
 		authenticator := authn.Middleware(log.NewEntry(log.StandardLogger()), s.authFunc)
 		for _, service := range s.httpServices {
 			service.RegisterHandlers(engine, authenticator)
@@ -450,7 +450,7 @@ func (s *compassCommonServer) startServers(ctx context.Context, listen net.Liste
 				fn := gatewayedService.GetServiceHandlerRegisterFn()
 				err := fn(context.Background(), gwmux, conn)
 				if err != nil {
-					log.WithError(err).Fatal("Failed to register gateway")
+					zap.S().Fatalf("Failed to register gateway: %v", err)
 				}
 			}
 		}
@@ -462,12 +462,12 @@ func (s *compassCommonServer) startServers(ctx context.Context, listen net.Liste
 			Handler: gwmux,
 		}
 
-		log.Infof("Serving gRPC-Gateway on http://0.0.0.0:%d\n", s.gatewayPort)
+		zap.S().Infof("Serving gRPC-Gateway on http://0.0.0.0:%d\n", s.gatewayPort)
 
 		s.group.Go(func() error {
 			err := s.gatewayServer.ListenAndServe()
 			if err != nil {
-				log.WithError(err).Fatal("grpc server start failed")
+				zap.S().Fatalf("grpc server start failed: %v", err)
 			}
 			return err
 		})
@@ -476,14 +476,14 @@ func (s *compassCommonServer) startServers(ctx context.Context, listen net.Liste
 	for i := range s.runners {
 		r := s.runners[i]
 		s.group.Go(func() error {
-			log.Infof("starting runner: %T", r)
+			zap.S().Infof("starting runner: %T", r)
 			return r.Run(ctx)
 		})
 	}
 
 	s.startControllers(ctx)
 
-	log.Infof("%v started\n", s.name)
+	zap.S().Infof("%v started\n", s.name)
 	return ctx
 }
 
@@ -491,7 +491,7 @@ func (s *compassCommonServer) Serve() {
 	listenAddr := fmt.Sprintf(":%d", s.servicePort)
 	listen, err := net.Listen("tcp", listenAddr)
 	if err != nil {
-		log.WithError(err).Fatal(fmt.Sprintf("failed to listen:%v", s.servicePort), nil)
+		zap.S().Fatalf("failed to listen:%v", s.servicePort)
 	}
 	defer listen.Close()
 
@@ -514,7 +514,7 @@ func (s *compassCommonServer) startControllers(ctx context.Context) {
 
 	framework.ForeachController(func(c framework.Controller) {
 		if err := c.Initialize(controllerOpt); err != nil {
-			log.Errorf("Failed to initialize controller <%s>: %v", c.Name(), err)
+			zap.S().Errorf("Failed to initialize controller <%s>: %v", c.Name(), err)
 			return
 		}
 		go c.Run(ctx.Done())

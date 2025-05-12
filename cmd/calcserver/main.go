@@ -6,7 +6,7 @@ import (
 	"compass/internal/calcserver"
 	"compass/internal/common/server"
 
-	log "github.com/sirupsen/logrus"
+	"go.uber.org/zap"
 )
 
 type arguments struct {
@@ -42,20 +42,19 @@ func main() {
 	opts.EnableGateway = args.EnableGateway
 	opts.GatewayPort = args.GatewayPort
 
-	server, err := server.NewCompassServer(opts)
+	compassServer, err := server.NewCompassServer(opts)
 	if err != nil {
 		panic(err)
 	}
 
 	addService := calcserver.NewAddService()
-	server.RegisterService(addService)
+	compassServer.RegisterService(addService)
 
-	fields := log.Fields{
-		"service-port": args.ServicePort,
-		"gateway-port": args.GatewayPort,
-		"monitor-port": args.MonitorPort,
-		"gateway":      args.EnableGateway,
-	}
-	log.WithFields(fields).Info("start arguments")
-	server.Serve()
+	zap.S().With(
+		"service-port", args.ServicePort,
+		"gateway-port", args.GatewayPort,
+		"monitor-port", args.MonitorPort,
+		"gateway", args.EnableGateway,
+	).Info("start arguments")
+	compassServer.Serve()
 }

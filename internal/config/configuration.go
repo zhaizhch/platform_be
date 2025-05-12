@@ -4,10 +4,11 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"github.com/sirupsen/logrus"
-	"github.com/spf13/viper"
 	"io"
 	"os"
+
+	"github.com/spf13/viper"
+	"go.uber.org/zap"
 	"path/filepath"
 )
 
@@ -33,29 +34,29 @@ func (c Configuration) String() string {
 func (c *Configuration) ParseConfigs(pathPattern string) {
 	matches, err := filepath.Glob(pathPattern)
 	if err != nil {
-		logrus.Panicf("list the config files(%v) failed. error: %v", pathPattern, err)
+		zap.S().Panicf("list the config files(%v) failed. error: %v", pathPattern, err)
 	}
 
 	var mergedBuf bytes.Buffer
 	for _, configFile := range matches {
 		reader, newErr := os.Open(configFile)
 		if newErr != nil {
-			logrus.Panicf("open config file(%s) failed. error: %v", configFile, newErr)
+			zap.S().Panicf("open config file(%s) failed. error: %v", configFile, newErr)
 		}
 
 		nBytes, copyErr := io.Copy(&mergedBuf, reader)
 		if copyErr != nil {
-			logrus.Panicf("read config file(%s) failed. error: %v", configFile, copyErr)
+			zap.S().Panicf("read config file(%s) failed. error: %v", configFile, copyErr)
 		}
 
 		mergedBuf.WriteString("\n")
 
-		logrus.Infof("config file %v detected, %d bytes read", configFile, nBytes)
+		zap.S().Infof("config file %v detected, %d bytes read", configFile, nBytes)
 	}
 
 	err = c.parseConfigFromBytes(&mergedBuf)
 	if err != nil {
-		logrus.Panicf("parse merged config file failed. error: %v", err)
+		zap.S().Panicf("parse merged config file failed. error: %v", err)
 	}
 	configInstance = c
 }
