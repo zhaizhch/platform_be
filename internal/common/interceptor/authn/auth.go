@@ -4,12 +4,12 @@ import (
 	"context"
 	"strings"
 
-	"compass/internal/common/codes"
-	"compass/internal/common/errors"
-	"compass/internal/common/types"
-	"compass/proto/demo/common"
-
 	"github.com/grpc-ecosystem/go-grpc-middleware/logging/logrus/ctxlogrus"
+	"gitlab.bjuci.io/platform-be/internal/common/codes"
+	"gitlab.bjuci.io/platform-be/internal/common/errors"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/proto/platform/v1/common"
+
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
@@ -45,7 +45,7 @@ func UnaryServerInterceptor(log *zap.SugaredLogger, authFunc AuthFunc) grpc.Unar
 
 		headerGetter, ok := req.(headerGetter)
 		if !ok {
-			return nil, errors.NewRPCErrorf(codes.Unauthenticated, "request message must have common header: compass.v1.common.Header")
+			return nil, errors.NewRPCErrorf(codes.Unauthenticated, "request message must have common header: platform.v1.common.Header")
 		}
 
 		header := headerGetter.GetHeader()

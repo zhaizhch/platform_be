@@ -11,8 +11,8 @@ import (
 	"google.golang.org/grpc/connectivity"
 )
 
-// CompassService represented an implemented gprc.Service
-type CompassService interface {
+// PlatformService represented an implemented gprc.Service
+type PlatformService interface {
 	AttachToServer(server *grpc.Server)
 
 	IsAllClientConnected() bool
@@ -26,27 +26,27 @@ type CompassService interface {
 // http server.
 type ServiceHandlerRegisterFn func(context.Context, *runtime.ServeMux, *grpc.ClientConn) error
 
-// CompassServiceWithGateway interface
-type CompassServiceWithGateway interface {
-	CompassService
+// PlatformServiceWithGateway interface
+type PlatformServiceWithGateway interface {
+	PlatformService
 
 	// Return the grpc-gateway generated service handler register function.
 	GetServiceHandlerRegisterFn() ServiceHandlerRegisterFn
 }
 
-// CompassHTTPService interface
-type CompassHTTPService interface {
+// PlatformHTTPService interface
+type PlatformHTTPService interface {
 	// RegisterHandlers register http handlers
 	RegisterHandlers(engine *gin.Engine, authenticator gin.HandlerFunc)
 }
 
-// CompassServiceBase base
-type CompassServiceBase struct {
+// PlatformServiceBase base
+type PlatformServiceBase struct {
 	downwardClientConns map[string]*grpc.ClientConn
 }
 
 // AddDownwardClientConn add downward client conn
-func (s *CompassServiceBase) AddDownwardClientConn(name string, cc *grpc.ClientConn) {
+func (s *PlatformServiceBase) AddDownwardClientConn(name string, cc *grpc.ClientConn) {
 	if s.downwardClientConns == nil {
 		s.downwardClientConns = make(map[string]*grpc.ClientConn)
 	}
@@ -55,7 +55,7 @@ func (s *CompassServiceBase) AddDownwardClientConn(name string, cc *grpc.ClientC
 
 // IsAllClientConnected check all client connected
 // The status is idle, but attempting to connect is considered to be on ready
-func (s *CompassServiceBase) IsAllClientConnected() bool {
+func (s *PlatformServiceBase) IsAllClientConnected() bool {
 	for name, cc := range s.downwardClientConns {
 		state := cc.GetState()
 		if state == connectivity.Ready {

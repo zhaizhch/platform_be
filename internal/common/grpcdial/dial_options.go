@@ -3,8 +3,8 @@ package grpcdial
 import (
 	"time"
 
-	"compass/internal/common/interceptor/errorhandling"
-	"compass/internal/common/interceptor/timeout"
+	"gitlab.bjuci.io/platform-be/internal/common/interceptor/errorhandling"
+	"gitlab.bjuci.io/platform-be/internal/common/interceptor/timeout"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"

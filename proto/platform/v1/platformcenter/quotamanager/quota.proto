@@ -1,0 +1,32 @@
+syntax = "proto3";
+
+option go_package = "gitlab.bjuci.io/platform-be/proto/platform/v1/platformcenter/quotamanager";
+package platform.v1.platformcenter.quotamanager;
+
+import "validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/empty.proto";
+
+import "platform/v1/common/header.proto";
+
+service QuotaManagerService{
+  rpc CreateQuota(CreateQuotaRequest) returns (CreateQuotaResponse) {
+    option (google.api.http) = {
+      post : "/v1/quota/create" //uri
+      body : "*"
+    };
+  }
+}
+
+message CreateQuotaRequest{
+  platform.v1.common.Header header= 1;
+
+  //TODO:下面当前为测试字段，非最终正式上线字段
+  int32 lhs = 11[(validate.rules).int32.lt = 10];
+  int32 rhs = 12[(validate.rules).int32.gte = 10];
+}
+
+message CreateQuotaResponse{
+  string quotaId = 1;
+}
+

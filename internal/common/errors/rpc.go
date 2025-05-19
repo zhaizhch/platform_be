@@ -4,7 +4,7 @@ import (
 	"errors"
 	"fmt"
 
-	"compass/internal/common/codes"
+	"gitlab.bjuci.io/platform-be/internal/common/codes"
 )
 
 // RPCError RPC错误

@@ -3,7 +3,7 @@ package types
 import (
 	"strings"
 
-	pbcommon "compass/proto/demo/common"
+	pbcommon "gitlab.bjuci.io/platform-be/proto/platform/v1/common"
 
 	"github.com/iancoleman/strcase"
 )

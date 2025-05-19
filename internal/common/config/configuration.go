@@ -3,7 +3,6 @@ package config
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"io"
 	"os"
 
@@ -27,7 +26,7 @@ func (c Configuration) String() string {
 	if content, err := json.Marshal(c); err == nil {
 		return string(content)
 	}
-	return fmt.Sprintf("<Configuration>")
+	return "<Configuration>"
 }
 
 // ParseConfigs read group of config files in yaml

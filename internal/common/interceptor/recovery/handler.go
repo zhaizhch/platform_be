@@ -6,8 +6,8 @@ import (
 	"os"
 	"runtime"
 
-	"compass/internal/common/codes"
-	"compass/internal/common/errors"
+	"gitlab.bjuci.io/platform-be/internal/common/codes"
+	"gitlab.bjuci.io/platform-be/internal/common/errors"
 
 	"github.com/grpc-ecosystem/go-grpc-middleware/logging/logrus/ctxlogrus"
 	grpc_recovery "github.com/grpc-ecosystem/go-grpc-middleware/recovery"

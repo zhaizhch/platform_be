@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"testing"
 
-	pbcommon "compass/proto/demo/common"
-	pb "compass/proto/demo/v1"
+	pbcommon "gitlab.bjuci.io/platform-be/proto/platform/v1/common"
+	pbcenter "gitlab.bjuci.io/platform-be/proto/platform/v1/platformcenter/quotamanager"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -39,7 +39,7 @@ func TestUpdateProtobufMessageFieldDynamiclly(t *testing.T) {
 	}
 	for i, test := range tests {
 		t.Run(fmt.Sprintf("#%d", i), func(t *testing.T) {
-			request := pb.AddRequest{
+			request := pbcenter.CreateQuotaRequest{
 				Header: &pbcommon.Header{Trace: &pbcommon.Trace{}},
 			}
 			if len(test.originValue) > 0 {
