@@ -46,8 +46,8 @@ var logConfigs = map[LogType]logConfig{
 
 // InitLoggerHandler 初始化日志处理器
 func InitLoggerHandler(encoder zapcore.Encoder, svcName string, logArea LogType,
-	levelEnabler zapcore.LevelEnabler) zapcore.Core {
-	// 创建日志文件写入器
+	levelEnabler zapcore.LevelEnabler, syncStd bool) zapcore.Core {
+	// create log info file write syncer
 	infoFileWriteSyncer := zapcore.AddSync(&lumberjack.Logger{
 		Filename: filepath.Join(logDir,
 			fmt.Sprintf("%s.%s.log", svcName, logArea)), //日志文件存放目录，如果文件夹不存在会自动创建
@@ -56,18 +56,17 @@ func InitLoggerHandler(encoder zapcore.Encoder, svcName string, logArea LogType,
 		MaxAge:     logConfigs[logArea].MaxAge,     //日志文件保留天数
 		Compress:   false,                          //是否压缩处理
 	})
-	// 如果是访问日志，只写入文件，不写入标准输出
-	if logArea == AccessLog {
+	// only record to file
+	if !syncStd {
 		// access log only write to file, but not write to stdout
 		return zapcore.NewCore(encoder, zapcore.NewMultiWriteSyncer(infoFileWriteSyncer), levelEnabler)
 	}
-	// info and err log write to stdout and file
-	infoFileCore := zapcore.NewCore(encoder, zapcore.NewMultiWriteSyncer(infoFileWriteSyncer, zapcore.AddSync(os.Stdout)), levelEnabler) //第三个及之后的参数为写入文件的日志级别,ErrorLevel模式只记录error级别的日志
-	return infoFileCore
+	// write to stdout and file
+	return zapcore.NewCore(encoder, zapcore.NewMultiWriteSyncer(zapcore.AddSync(os.Stdout)), levelEnabler) //第三个及之后的参数为写入文件的日志级别,ErrorLevel模式只记录error级别的日志
 }
 
 // InitLogger initialize log related info.
-func InitLogger(svcName string) *zap.Logger {
+func InitLogger(svcName string, logLevel zapcore.Level) *zap.Logger {
 	var coreArr []zapcore.Core
 	// Initialize access logger
 	encoderConfig := zap.NewProductionEncoderConfig()            //NewJSONEncoder()输出json格式，NewConsoleEncoder()输出普通文本格式
@@ -78,19 +77,24 @@ func InitLogger(svcName string) *zap.Logger {
 	higherLevelEnablerFunc := zap.LevelEnablerFunc(func(lev zapcore.Level) bool { //error级别
 		return lev >= zap.ErrorLevel
 	})
-	lowerLevelEnablerFunc := zap.LevelEnablerFunc(func(lev zapcore.Level) bool { //info和debug级别,debug级别是最低的
-		return lev < zap.ErrorLevel && lev >= zap.DebugLevel
+	wholeLevelEnablerFunc := zap.LevelEnablerFunc(func(lev zapcore.Level) bool { //info和debug级别,debug级别是最低的
+		return true
 	})
-	infoFileCore := InitLoggerHandler(encoder, svcName, InfoLog, lowerLevelEnablerFunc)
-	errorFileCore := InitLoggerHandler(encoder, svcName, ErrorLog, higherLevelEnablerFunc)
-	coreArr = append(coreArr, infoFileCore)
+	stdLevelEnablerFunc := zap.LevelEnablerFunc(func(lev zapcore.Level) bool { //info级别
+		return lev >= logLevel
+	})
+	wholeLevelEnableFunc := InitLoggerHandler(encoder, svcName, InfoLog, wholeLevelEnablerFunc, false)
+	errorFileCore := InitLoggerHandler(encoder, svcName, ErrorLog, higherLevelEnablerFunc, false)
+	stdInfo := InitLoggerHandler(encoder, svcName, InfoLog, stdLevelEnablerFunc, true)
+	coreArr = append(coreArr, wholeLevelEnableFunc)
 	coreArr = append(coreArr, errorFileCore)
+	coreArr = append(coreArr, stdInfo)
 	logger := zap.New(zapcore.NewTee(coreArr...), zap.AddCaller())
 	zap.ReplaceGlobals(logger)
 
 	accessFileCore := InitLoggerHandler(encoder, svcName, AccessLog, zap.LevelEnablerFunc(func(lev zapcore.Level) bool { //info和debug级别,debug级别是最低的
 		return lev <= zap.FatalLevel && lev >= zap.DebugLevel
-	}))
+	}), false)
 	accessLog := zap.New(zapcore.NewTee(accessFileCore), zap.AddCaller())
 	return accessLog
 }

@@ -7,10 +7,10 @@ import (
 
 // BaseModel is the common fields of database model
 type BaseModel struct {
-	ID          UUID                  `gorm:"column:id;primaryKey;" json:"id"`
-	CreatedTime Datetime              `gorm:"column:created_time;autoCreateTime:milli" json:"createdTime,omitempty"`
-	UpdatedTime Datetime              `gorm:"column:updated_time;autoUpdateTime:milli" json:"updatedTime,omitempty"`
-	DeletedTime soft_delete.DeletedAt `gorm:"column:deleted_time;softDelete:milli" json:"deletedTime,omitempty"`
+	ID        UUID                  `gorm:"column:id;primaryKey;" json:"id"`
+	CreatedAt Datetime              `gorm:"column:created_at;autoCreateTime:milli" json:"createdTime,omitempty"`
+	UpdatedAt Datetime              `gorm:"column:updated_at;autoUpdateTime:milli" json:"updatedTime,omitempty"`
+	DeletedAt soft_delete.DeletedAt `gorm:"column:deleted_at;softDelete:milli" json:"deletedTime,omitempty"`
 }
 
 // NewBaseModel creates BaseModel
@@ -32,13 +32,13 @@ func (m *BaseModel) BeforeCreate(tx *gorm.DB) (err error) {
 
 // HasDeleted has deleted?
 func (m *BaseModel) HasDeleted() bool {
-	return m.DeletedTime > 0
+	return m.DeletedAt > 0
 }
 
 // BaseModelIntID is the common fields of database model which id is int type
 type BaseModelIntID struct {
-	ID          int64                 `gorm:"column:id;primaryKey;autoIncrement;" json:"id"`
-	CreatedTime Datetime              `gorm:"column:created_time;autoCreateTime:milli" json:"createdTime,omitempty"`
-	UpdatedTime Datetime              `gorm:"column:updated_time;autoUpdateTime:milli" json:"updatedTime,omitempty"`
-	DeletedTime soft_delete.DeletedAt `gorm:"column:deleted_time;softDelete:milli" json:"deletedTime,omitempty"`
+	ID        int64                 `gorm:"column:id;primaryKey;autoIncrement;" json:"id"`
+	CreatedAt Datetime              `gorm:"column:created_at;autoCreateTime:milli" json:"createdTime,omitempty"`
+	UpdatedAt Datetime              `gorm:"column:updated_at;autoUpdateTime:milli" json:"updatedTime,omitempty"`
+	DeletedAt soft_delete.DeletedAt `gorm:"column:deleted_at;softDelete:milli" json:"deletedTime,omitempty"`
 }

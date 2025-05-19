@@ -11,7 +11,9 @@ GOLINT = $(shell which golangci-lint)
 GOBUILD = ${GO} build
 GOTEST = ${GO} test
 
-BUF = buf
+REMOTE_COMMITID := $(shell git ls-remote --heads ssh://git@gitlab.bjuci.io:222/ai-platform/platform-be.git refs/heads/main | cut -f 1)
+
+BUF =  buf
 # Get OS architecture
 OSARCH=$(shell uname -m)
 UNAME_S=$(shell uname -s)
@@ -54,7 +56,7 @@ clean:
 	@find . -name "*.pb.gw.go" | xargs --no-run-if-empty rm
 	@find . -name "*.pb.validate.go" | xargs --no-run-if-empty rm
 
-pbgen:
+pbgen: clean
 	@echo -e "${INFO}generating protobuf files...${EINFO}"
 	cd ${WORKROOT}/proto && ${BUF} mod update
 	${BUF} generate
@@ -64,4 +66,9 @@ deps: pbgen
 	@echo -e "${INFO}running the go mod tidy...${EINFO}"
 	go mod tidy
 
-.PHONY: ut clean pbgen deps
+lint: pbgen
+	@echo -e "${INFO} running the golangci-lint...${EINFO}"
+	-$(GOLINT) run --new-from-rev ${REMOTE_COMMITID}
+
+
+.PHONY: ut clean pbgen deps lint

@@ -1,14 +1,13 @@
 package accesslogging
 
 import (
-	"compass/proto/demo/common"
-	demo "compass/proto/demo/v1"
+	"gitlab.bjuci.io/platform-be/proto/platform/v1/common"
 )
 
 // ExtractFields extract fields from request
 func ExtractFields(fullMethod string, req interface{}) map[string]interface{} {
 	fields := make(map[string]interface{})
-	if getter, ok := req.(interface { // extractor for compass
+	if getter, ok := req.(interface { // extractor for platform
 		GetHeader() *common.Header
 	}); ok {
 		header := getter.GetHeader()
@@ -19,7 +18,7 @@ func ExtractFields(fullMethod string, req interface{}) map[string]interface{} {
 			fields["trace.id"] = trace.Id
 		}
 	} else if getter, ok := req.(interface { // extractor for demo
-		GetTrace() *demo.Trace
+		GetTrace() *common.Trace
 	}); ok {
 		trace := getter.GetTrace()
 		if trace != nil {

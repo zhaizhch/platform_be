@@ -4,7 +4,7 @@ import (
 	"context"
 	"net/http"
 
-	"compass/proto/demo/common"
+	"gitlab.bjuci.io/platform-be/proto/platform/v1/common"
 
 	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
 	"google.golang.org/grpc/metadata"
@@ -15,7 +15,7 @@ import (
 type HTTPStatusConverterFunc func(code string) (httpStatus int)
 
 // extractMetaFromHeader: extract rpc metadata from http headers
-func (s *compassCommonServer) extractMetaFromHeader(ctx context.Context, request *http.Request) metadata.MD {
+func (s *platformCommonServer) extractMetaFromHeader(ctx context.Context, request *http.Request) metadata.MD {
 	keptMeta := make(map[string]string)
 	if s.extractIncomingHTTPHeaderFields != nil {
 		for source, target := range s.extractIncomingHTTPHeaderFields {
@@ -35,7 +35,7 @@ func (s *compassCommonServer) extractMetaFromHeader(ctx context.Context, request
 }
 
 // exportMetaToHeader: export rpc metadata to http header
-func (s *compassCommonServer) exportMetaToHeader(key string) (string, bool) {
+func (s *platformCommonServer) exportMetaToHeader(key string) (string, bool) {
 	if target, exists := s.exportOutgoingMetadataFields[key]; exists {
 		return target, true
 	}
@@ -43,7 +43,7 @@ func (s *compassCommonServer) exportMetaToHeader(key string) (string, bool) {
 }
 
 // buildRoutingErrorHandler create RoutingErrorHandlerFunc
-func (s *compassCommonServer) buildRoutingErrorHandler(handler http.Handler) runtime.RoutingErrorHandlerFunc {
+func (s *platformCommonServer) buildRoutingErrorHandler(handler http.Handler) runtime.RoutingErrorHandlerFunc {
 	return func(ctx context.Context, mux *runtime.ServeMux, marshaler runtime.Marshaler, writer http.ResponseWriter, request *http.Request, httpStatus int) {
 		if httpStatus == http.StatusNotFound { // fallback to given handler
 			// trying to handle with given handler
@@ -55,7 +55,7 @@ func (s *compassCommonServer) buildRoutingErrorHandler(handler http.Handler) run
 }
 
 // handleHttpError: expose customized http status
-func (s *compassCommonServer) handleHTTPError(ctx context.Context, mux *runtime.ServeMux, marshaler runtime.Marshaler, w http.ResponseWriter, r *http.Request, err error) {
+func (s *platformCommonServer) handleHTTPError(ctx context.Context, mux *runtime.ServeMux, marshaler runtime.Marshaler, w http.ResponseWriter, r *http.Request, err error) {
 	st, ok := status.FromError(err)
 	if !ok {
 		runtime.DefaultHTTPErrorHandler(ctx, mux, marshaler, w, r, err)
@@ -87,7 +87,7 @@ func (s *compassCommonServer) handleHTTPError(ctx context.Context, mux *runtime.
 		}
 	 	```
 */
-func (s *compassCommonServer) writeHTTPResponse(ctx context.Context, mux *runtime.ServeMux, marshaler runtime.Marshaler, w http.ResponseWriter, httpStatus int, response interface{}) bool {
+func (s *platformCommonServer) writeHTTPResponse(ctx context.Context, mux *runtime.ServeMux, marshaler runtime.Marshaler, w http.ResponseWriter, httpStatus int, response interface{}) bool {
 	// 1. prepare response
 	// prepare response header
 	md, ok := runtime.ServerMetadataFromContext(ctx)

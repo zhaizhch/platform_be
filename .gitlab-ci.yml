@@ -1,0 +1,21 @@
+stages:          # List of stages for jobs, and their order of execution
+  - lint
+
+variables:
+  GIT_CLONE_PATH: "${CI_BUILDS_DIR}/${CI_PROJECT_NAME}-build-${CI_JOB_ID}-${CI_PIPELINE_ID}"
+  
+lint-job:       # 编译检查
+  stage: lint
+  image: hub.bjuci.io/common/golangci-lint:v1.64.5.2
+  tags:
+    - docker-ex
+  before_script:
+    - go env -w GOPRIVATE=gitlab.bjuci.io
+    - go env -w CGO_ENABLED=0
+    - go env -w GOPROXY=http://10.166.4.105:8081/repository/group-go/
+    - go mod download
+
+  script:
+    - make pbgen
+    - golangci-lint run --new-from-rev main --timeout 10m
+    - echo "golangci-lint complete."

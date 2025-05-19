@@ -3,10 +3,11 @@ package main
 import (
 	"flag"
 
-	"compass/internal/calcserver"
-	"compass/internal/common/server"
+	"gitlab.bjuci.io/platform-be/internal/common/server"
+	"gitlab.bjuci.io/platform-be/internal/quotamanager/service"
 
 	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
 )
 
 type arguments struct {
@@ -16,10 +17,12 @@ type arguments struct {
 	MonitorPort   int
 	GatewayPort   int
 	EnableGateway bool
+
+	LogLevel int
 }
 
 func parseArguments() (args arguments) {
-	flag.StringVar(&args.Name, "name", "server", "Name of this server instance.")
+	flag.StringVar(&args.Name, "name", "quota-manager", "Name of this server instance.")
 
 	flag.IntVar(&args.ServicePort, "service-port", 10240, "The server's grpc serving port.")
 	flag.IntVar(&args.MonitorPort, "monitor-port", 10241, "A port for collect monitor metrics.")
@@ -27,6 +30,7 @@ func parseArguments() (args arguments) {
 	flag.BoolVar(&args.EnableGateway, "gateway", true, "enable the support of http gateway.")
 	flag.IntVar(&args.GatewayPort, "gateway-port", 10242, "The server's http serving port.")
 
+	flag.IntVar(&args.LogLevel, "log-level", 0, "level of this server instance's log.")
 	flag.Parse()
 
 	return
@@ -41,14 +45,15 @@ func main() {
 	opts.MonitorPort = args.MonitorPort
 	opts.EnableGateway = args.EnableGateway
 	opts.GatewayPort = args.GatewayPort
+	opts.LogLevel = zapcore.Level(args.LogLevel)
 
-	compassServer, err := server.NewCompassServer(opts)
+	quotaServer, err := server.NewPlatformServer(opts)
 	if err != nil {
 		panic(err)
 	}
 
-	addService := calcserver.NewAddService()
-	compassServer.RegisterService(addService)
+	quotaService, _ := service.NewQuotaManagerService()
+	quotaServer.RegisterService(quotaService)
 
 	zap.S().With(
 		"service-port", args.ServicePort,
@@ -56,5 +61,5 @@ func main() {
 		"monitor-port", args.MonitorPort,
 		"gateway", args.EnableGateway,
 	).Info("start arguments")
-	compassServer.Serve()
+	quotaServer.Serve()
 }

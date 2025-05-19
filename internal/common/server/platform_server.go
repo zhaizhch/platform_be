@@ -10,17 +10,6 @@ import (
 	"strings"
 	"time"
 
-	compasscodes "compass/internal/common/codes"
-	"compass/internal/common/components"
-	"compass/internal/common/controller/framework"
-	"compass/internal/common/interceptor/accesslogging"
-	"compass/internal/common/interceptor/authn"
-	"compass/internal/common/interceptor/errorhandling"
-	"compass/internal/common/interceptor/metadata2pb"
-	"compass/internal/common/interceptor/recovery"
-	"compass/internal/common/types"
-	"compass/internal/config"
-
 	ginzap "github.com/gin-contrib/zap"
 	"github.com/gin-gonic/gin"
 	grpc_middleware "github.com/grpc-ecosystem/go-grpc-middleware"
@@ -33,7 +22,19 @@ import (
 	"github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	log "github.com/sirupsen/logrus"
+	platformcodes "gitlab.bjuci.io/platform-be/internal/common/codes"
+	"gitlab.bjuci.io/platform-be/internal/common/components"
+	"gitlab.bjuci.io/platform-be/internal/common/config"
+	"gitlab.bjuci.io/platform-be/internal/common/controller/framework"
+	"gitlab.bjuci.io/platform-be/internal/common/interceptor/accesslogging"
+	"gitlab.bjuci.io/platform-be/internal/common/interceptor/authn"
+	"gitlab.bjuci.io/platform-be/internal/common/interceptor/errorhandling"
+	"gitlab.bjuci.io/platform-be/internal/common/interceptor/metadata2pb"
+	"gitlab.bjuci.io/platform-be/internal/common/interceptor/recovery"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
+
 	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
 	"golang.org/x/sync/errgroup"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
@@ -42,14 +43,14 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/manager/signals"
 )
 
-// CompassServer the common implementation of a running grpc server.
-type CompassServer interface {
+// PlatformServer the common implementation of a running grpc server.
+type PlatformServer interface {
 	RegisterService(interface{})
 	AddRunner(runner Runner)
 
 	Serve()
 
-	GetComponents() components.CompassComponents
+	GetComponents() components.PlatformComponents
 
 	IsAllClientConnected() bool
 }
@@ -59,7 +60,7 @@ type Runner interface {
 	Run(ctx context.Context) error
 }
 
-type compassCommonServer struct {
+type platformCommonServer struct {
 	name string
 
 	enableComponentDB    bool
@@ -87,10 +88,10 @@ type compassCommonServer struct {
 	monitorServer      *http.Server
 	prometheusRegistry *prometheus.Registry
 
-	compassComponents components.CompassComponents
+	platformComponents components.PlatformComponents
 
-	services     []CompassService
-	httpServices []CompassHTTPService
+	services     []PlatformService
+	httpServices []PlatformHTTPService
 	runners      []Runner
 
 	controllerWorkerNum uint32
@@ -106,7 +107,7 @@ var (
 	// DefaultExtractIncomingHTTPHeaderFields http-header -> metadata
 	DefaultExtractIncomingHTTPHeaderFields = map[string]string{
 		types.HeaderRequestID:      "trace-id",
-		types.HeaderCompassToken:   "token",
+		types.HeaderPlatformToken:  "token",
 		types.HeaderOrganizationID: "organization-id",
 		types.HeaderProjectID:      "project-id",
 		types.HeaderXForwardedFor:  "x-forwarded-for",
@@ -121,15 +122,15 @@ var (
 	}
 	// DefaultExportOutgoingMetadataFields metadata -> http-header
 	DefaultExportOutgoingMetadataFields = map[string]string{
-		"token": types.HeaderCompassToken,
+		"token": types.HeaderPlatformToken,
 	}
 	grpcMetrics = grpc_prometheus.NewServerMetrics()
 )
 
 // AuthFuncBuilder build AuthFunc
-type AuthFuncBuilder func(components.CompassComponents) (authn.AuthFunc, error)
+type AuthFuncBuilder func(components.PlatformComponents) (authn.AuthFunc, error)
 
-// Options is the options for CompassServer.
+// Options is the options for PlatformServer.
 type Options struct {
 	Name string
 
@@ -161,6 +162,8 @@ type Options struct {
 	DisablePanicRecovery bool
 	// EnableNetworkConfig enable manage network config
 	EnableNetworkConfig bool
+
+	LogLevel zapcore.Level
 }
 
 func (opts *Options) defaulting() {
@@ -188,11 +191,15 @@ func (opts *Options) checkValid() error {
 		return fmt.Errorf("configPath should not be empty, when enable DB or Redis")
 	}
 
+	if opts.LogLevel < zapcore.DebugLevel || opts.LogLevel > zapcore.FatalLevel {
+		return fmt.Errorf("log level should be between DebugLevel(-1) and FatalLevel(5)")
+	}
+
 	return nil
 }
 
-// NewCompassServer is the suggested method to create an CompassServer instance.
-func NewCompassServer(opts Options) (CompassServer, error) {
+// NewPlatformServer is the suggested method to create an PlatformServer instance.
+func NewPlatformServer(opts Options) (PlatformServer, error) {
 	opts.defaulting()
 	err := opts.checkValid()
 	if err != nil {
@@ -200,7 +207,7 @@ func NewCompassServer(opts Options) (CompassServer, error) {
 	}
 
 	lowerName := strings.ToLower(opts.Name)
-	s := &compassCommonServer{
+	s := &platformCommonServer{
 		name: opts.Name,
 
 		enableComponentDB:    opts.EnableComponentDB,
@@ -218,16 +225,16 @@ func NewCompassServer(opts Options) (CompassServer, error) {
 		exportOutgoingMetadataFields:    opts.ExportOutgoingMetadataFields,
 		authFuncBuilder:                 opts.AuthFuncBuilder,
 
-		accessLogger: InitLogger(lowerName),
+		accessLogger: InitLogger(lowerName, opts.LogLevel),
 
 		controllerWorkerNum:  opts.WorkerNum,
 		schedulePeriod:       opts.SchedulePeriod,
 		disablePanicRecovery: opts.DisablePanicRecovery,
 		enableNetworkConfig:  opts.EnableNetworkConfig,
 	}
-	s.httpStatusConverter = compasscodes.Factory.GetHTTPCode
+	s.httpStatusConverter = platformcodes.Factory.GetHTTPCode
 
-	err = s.initializeCompassComponents()
+	err = s.initializePlatformComponents()
 	if err != nil {
 		return nil, err
 	}
@@ -241,16 +248,16 @@ func NewCompassServer(opts Options) (CompassServer, error) {
 }
 
 // RegisterService register service to server
-func (s *compassCommonServer) RegisterService(service interface{}) {
+func (s *platformCommonServer) RegisterService(service interface{}) {
 	switch svc := service.(type) {
-	case CompassService:
+	case PlatformService:
 		s.registerGRPCService(svc)
-	case CompassHTTPService:
+	case PlatformHTTPService:
 		s.registerHTTPService(svc)
 	}
 }
 
-func (s *compassCommonServer) registerGRPCService(service CompassService) {
+func (s *platformCommonServer) registerGRPCService(service PlatformService) {
 	service.AttachToServer(s.grpcServer)
 
 	metrics := service.CollectMetrics()
@@ -261,19 +268,19 @@ func (s *compassCommonServer) registerGRPCService(service CompassService) {
 	s.services = append(s.services, service)
 }
 
-func (s *compassCommonServer) registerHTTPService(service CompassHTTPService) {
+func (s *platformCommonServer) registerHTTPService(service PlatformHTTPService) {
 	s.httpServices = append(s.httpServices, service)
 }
 
 // AddRunner add runner to server and manage its lifecycle
-func (s *compassCommonServer) AddRunner(r Runner) {
+func (s *platformCommonServer) AddRunner(r Runner) {
 	s.runners = append(s.runners, r)
 }
 
-func (s *compassCommonServer) initializeCompassComponents() error {
+func (s *platformCommonServer) initializePlatformComponents() error {
 	if len(s.configPath) == 0 {
-		//初始化空的compassComponents
-		s.compassComponents, _ = components.NewCompassComponents(nil, nil)
+		//初始化空的platformComponents
+		s.platformComponents, _ = components.NewPlatformComponents(nil, nil)
 		return nil
 	}
 
@@ -285,15 +292,15 @@ func (s *compassCommonServer) initializeCompassComponents() error {
 		EnableRedis: s.enableComponentRedis,
 	}
 
-	components, err := components.NewCompassComponents(cfg, componentsOpts)
+	components, err := components.NewPlatformComponents(cfg, componentsOpts)
 	if err != nil {
-		return fmt.Errorf("initializeCompassComponents: %w", err)
+		return fmt.Errorf("initializePlatformComponents: %w", err)
 	}
-	s.compassComponents = components
+	s.platformComponents = components
 	return nil
 }
 
-func (s *compassCommonServer) initializeGrpcServer() error {
+func (s *platformCommonServer) initializeGrpcServer() error {
 
 	interceptors := []grpc.UnaryServerInterceptor{}
 
@@ -337,7 +344,7 @@ func (s *compassCommonServer) initializeGrpcServer() error {
 	return nil
 }
 
-func (s *compassCommonServer) initializeMonitorServer() {
+func (s *platformCommonServer) initializeMonitorServer() {
 	s.prometheusRegistry = prometheus.NewRegistry()
 	s.prometheusRegistry.MustRegister(collectors.NewGoCollector())
 	s.prometheusRegistry.MustRegister(collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
@@ -354,7 +361,7 @@ func (s *compassCommonServer) initializeMonitorServer() {
 	}
 }
 
-func (s *compassCommonServer) waitServerTerminate(ctx context.Context) {
+func (s *platformCommonServer) waitServerTerminate(ctx context.Context) {
 	<-ctx.Done()
 
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -390,7 +397,7 @@ func (s *compassCommonServer) waitServerTerminate(ctx context.Context) {
 	fmt.Printf("%v gracefully-shutdown succeed\n", s.name)
 }
 
-func (s *compassCommonServer) startServers(ctx context.Context, listen net.Listener) context.Context {
+func (s *platformCommonServer) startServers(ctx context.Context, listen net.Listener) context.Context {
 	s.group, ctx = errgroup.WithContext(ctx)
 
 	healthService := NewHealthService(s)
@@ -446,7 +453,7 @@ func (s *compassCommonServer) startServers(ctx context.Context, listen net.Liste
 			runtime.WithRoutingErrorHandler(s.buildRoutingErrorHandler(engine)),
 		)
 		for _, service := range s.services {
-			if gatewayedService, ok := service.(CompassServiceWithGateway); ok {
+			if gatewayedService, ok := service.(PlatformServiceWithGateway); ok {
 				fn := gatewayedService.GetServiceHandlerRegisterFn()
 				err := fn(context.Background(), gwmux, conn)
 				if err != nil {
@@ -487,7 +494,7 @@ func (s *compassCommonServer) startServers(ctx context.Context, listen net.Liste
 	return ctx
 }
 
-func (s *compassCommonServer) Serve() {
+func (s *platformCommonServer) Serve() {
 	listenAddr := fmt.Sprintf(":%d", s.servicePort)
 	listen, err := net.Listen("tcp", listenAddr)
 	if err != nil {
@@ -502,12 +509,12 @@ func (s *compassCommonServer) Serve() {
 	s.waitServerTerminate(ctx)
 }
 
-// GetComponents returns compassComponents
-func (s *compassCommonServer) GetComponents() components.CompassComponents {
-	return s.compassComponents
+// GetComponents returns platformComponents
+func (s *platformCommonServer) GetComponents() components.PlatformComponents {
+	return s.platformComponents
 }
 
-func (s *compassCommonServer) startControllers(ctx context.Context) {
+func (s *platformCommonServer) startControllers(ctx context.Context) {
 	controllerOpt := &framework.ControllerOption{}
 	controllerOpt.WorkerNum = s.controllerWorkerNum
 	controllerOpt.SchedulePeriod = s.schedulePeriod
@@ -521,7 +528,7 @@ func (s *compassCommonServer) startControllers(ctx context.Context) {
 	})
 }
 
-func (s *compassCommonServer) IsAllClientConnected() bool {
+func (s *platformCommonServer) IsAllClientConnected() bool {
 	for _, svc := range s.services {
 		if !svc.IsAllClientConnected() {
 			return false

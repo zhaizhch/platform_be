@@ -1,15 +1,15 @@
 package types
 
 import (
-	"compass/internal/common/codes"
-	"compass/internal/common/errors"
-	"compass/proto/demo/common"
+	"gitlab.bjuci.io/platform-be/internal/common/codes"
+	"gitlab.bjuci.io/platform-be/internal/common/errors"
+	"gitlab.bjuci.io/platform-be/proto/platform/v1/common"
 )
 
 // name of http headers
 const (
 	HeaderRequestID      = "X-Request-ID"
-	HeaderCompassToken   = "COMPASS-Token"
+	HeaderPlatformToken  = "Authorization"
 	HeaderXForwardedFor  = "X-Forwarded-For"
 	HeaderOrganizationID = "Organization-ID"
 	HeaderProjectID      = "Project-ID"

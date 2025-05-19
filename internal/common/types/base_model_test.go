@@ -39,7 +39,7 @@ func (suite *BaseModelSuite) TestBaseModel() {
 	assert.Nil(t, err)
 	assert.Equal(t, "zhangsan", user.Name)
 	assert.NotEqual(t, UUID{}.String(), user.ID)
-	assert.Greater(t, int64(user.CreatedTime), int64(0))
+	assert.Greater(t, int64(user.CreatedAt), int64(0))
 	t.Logf("created: %#v", user)
 
 	// update
@@ -47,13 +47,13 @@ func (suite *BaseModelSuite) TestBaseModel() {
 	err = db.Updates(user).Error
 	assert.Nil(t, err)
 	assert.Equal(t, "lisi", user.Name)
-	assert.Greater(t, int64(user.UpdatedTime), int64(0))
+	assert.Greater(t, int64(user.UpdatedAt), int64(0))
 	t.Logf("updated: %#v", user)
 
 	// soft delete
 	err = db.Delete(user).Error
 	assert.Nil(t, err)
-	assert.Greater(t, int64(user.DeletedTime), int64(0))
+	assert.Greater(t, int64(user.DeletedAt), int64(0))
 	content, err := json.Marshal(user)
 	assert.Nil(t, err)
 	t.Logf("deleted: %s", content)

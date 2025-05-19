@@ -4,22 +4,22 @@ import (
 	"context"
 	"fmt"
 
-	internalConfig "compass/internal/config"
+	internalConfig "gitlab.bjuci.io/platform-be/internal/common/config"
 
 	goRedis "github.com/redis/go-redis/v9"
 	"gorm.io/driver/mysql"
 	"gorm.io/gorm"
 )
 
-// CompassComponents defines methods set
-type CompassComponents interface {
+// PlatformComponents defines methods set
+type PlatformComponents interface {
 	GetDB() *gorm.DB
 	GetRedis() *goRedis.Client
 	GetConfig() *internalConfig.Configuration
 }
 
-// CompassComponents defines the components of COMPASS
-type compassComponentsImpl struct {
+// PlatformComponents defines the components of PLATFORM
+type platformComponentsImpl struct {
 	Config *internalConfig.Configuration
 	DB     *gorm.DB
 	Redis  *goRedis.Client
@@ -27,15 +27,15 @@ type compassComponentsImpl struct {
 
 // Options defines component's options
 type Options struct {
-	ConfigPath              string
-	EnableCompassComponents bool
-	EnableDB                bool
-	EnableRedis             bool
+	ConfigPath               string
+	EnablePlatformComponents bool
+	EnableDB                 bool
+	EnableRedis              bool
 }
 
-// NewCompassComponents returns CompassComponents
-func NewCompassComponents(config *internalConfig.Configuration, opts *Options) (CompassComponents, error) {
-	ac := &compassComponentsImpl{
+// NewPlatformComponents returns PlatformComponents
+func NewPlatformComponents(config *internalConfig.Configuration, opts *Options) (PlatformComponents, error) {
+	ac := &platformComponentsImpl{
 		Config: config,
 	}
 	if config == nil {
@@ -126,14 +126,14 @@ func InitRedis(config *internalConfig.Redis) (client *goRedis.Client, err error)
 	return initRedisCommon(config)
 }
 
-func (s *compassComponentsImpl) GetDB() *gorm.DB {
+func (s *platformComponentsImpl) GetDB() *gorm.DB {
 	return s.DB
 }
 
-func (s *compassComponentsImpl) GetRedis() *goRedis.Client {
+func (s *platformComponentsImpl) GetRedis() *goRedis.Client {
 	return s.Redis
 }
 
-func (s *compassComponentsImpl) GetConfig() *internalConfig.Configuration {
+func (s *platformComponentsImpl) GetConfig() *internalConfig.Configuration {
 	return s.Config
 }
