@@ -3,12 +3,16 @@ package components
 import (
 	"context"
 	"fmt"
+	"log"
+	"os"
+	"time"
 
 	internalConfig "gitlab.bjuci.io/platform-be/internal/common/config"
 
 	goRedis "github.com/redis/go-redis/v9"
-	"gorm.io/driver/mysql"
+	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 )
 
 // PlatformComponents defines methods set
@@ -63,8 +67,23 @@ func NewPlatformComponents(config *internalConfig.Configuration, opts *Options) 
 
 // InitDB init database
 func InitDB(config *internalConfig.DBConfig) (*gorm.DB, error) {
-	dsn := config.DataSourceName
-	db, err := gorm.Open(mysql.Open(dsn), &gorm.Config{})
+	dsn := fmt.Sprintf(
+		"host=%s port=%s user=%s password=%s dbname=%s sslmode=disable TimeZone=Asia/Shanghai",
+		config.Host, config.Port, config.User, config.Password, config.DBName,
+	)
+	gormConfig := &gorm.Config{}
+	if config.LogSQL {
+		gormConfig.Logger = logger.New(
+			log.New(os.Stdout, "\r\n", log.LstdFlags),
+			logger.Config{
+				SlowThreshold:             time.Second,
+				LogLevel:                  logger.Info,
+				IgnoreRecordNotFoundError: true,
+				Colorful:                  false,
+			},
+		)
+	}
+	db, err := gorm.Open(postgres.Open(dsn), gormConfig)
 	if err != nil {
 		return nil, fmt.Errorf("failed to open mysql connection: %w", err)
 	}

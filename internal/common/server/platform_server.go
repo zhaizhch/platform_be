@@ -7,7 +7,9 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 	"time"
 
 	ginzap "github.com/gin-contrib/zap"
@@ -284,15 +286,19 @@ func (s *platformCommonServer) initializePlatformComponents() error {
 		return nil
 	}
 
-	cfg := &config.Configuration{}
-	cfg.ParseConfigs(s.configPath)
+	config.ParseConfigs(s.configPath)
+	if s.configPath != "" {
+		stopChannel := make(chan os.Signal, 1)
+		signal.Notify(stopChannel, syscall.SIGTERM, syscall.SIGINT)
+		go config.WatchConfig(s.configPath, stopChannel)
+	}
 
 	componentsOpts := &components.Options{
 		EnableDB:    s.enableComponentDB,
 		EnableRedis: s.enableComponentRedis,
 	}
 
-	components, err := components.NewPlatformComponents(cfg, componentsOpts)
+	components, err := components.NewPlatformComponents(config.GetConfig(), componentsOpts)
 	if err != nil {
 		return fmt.Errorf("initializePlatformComponents: %w", err)
 	}
