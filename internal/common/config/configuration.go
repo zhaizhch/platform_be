@@ -5,7 +5,12 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"strings"
 
+	"gitlab.bjuci.io/platform-be/internal/common/filewatcher"
+
+	"github.com/fsnotify/fsnotify"
+	"github.com/jinzhu/copier"
 	"github.com/spf13/viper"
 	"go.uber.org/zap"
 	"path/filepath"
@@ -30,7 +35,7 @@ func (c Configuration) String() string {
 }
 
 // ParseConfigs read group of config files in yaml
-func (c *Configuration) ParseConfigs(pathPattern string) {
+func ParseConfigs(pathPattern string) {
 	matches, err := filepath.Glob(pathPattern)
 	if err != nil {
 		zap.S().Panicf("list the config files(%v) failed. error: %v", pathPattern, err)
@@ -53,15 +58,20 @@ func (c *Configuration) ParseConfigs(pathPattern string) {
 		zap.S().Infof("config file %v detected, %d bytes read", configFile, nBytes)
 	}
 
-	err = c.parseConfigFromBytes(&mergedBuf)
+	config, err := parseConfigFromBytes(&mergedBuf)
 	if err != nil {
 		zap.S().Panicf("parse merged config file failed. error: %v", err)
 	}
-	configInstance = c
+	configInstance.Lock()
+	err = copier.CopyWithOption(configInstance.configuration, config, copier.Option{DeepCopy: true})
+	if err != nil {
+		panic("copy config failed. error: " + err.Error())
+	}
+	configInstance.Unlock()
 }
 
 // ParseConfigFromBytes parse config from bytes input.
-func (c *Configuration) parseConfigFromBytes(content *bytes.Buffer) error {
+func parseConfigFromBytes(content *bytes.Buffer) (*Configuration, error) {
 	var err error
 	config := &Configuration{}
 
@@ -69,26 +79,64 @@ func (c *Configuration) parseConfigFromBytes(content *bytes.Buffer) error {
 
 	err = viper.ReadConfig(content)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	err = viper.Unmarshal(config)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	err = config.Validate()
 	if err != nil {
-		return err
+		return nil, err
 	}
 
-	*c = *config
-	return nil
+	return config, nil
 }
 
-var configInstance *Configuration
+var configInstance = Config{
+	configuration: &Configuration{},
+}
 
 // GetConfig get config instance
 func GetConfig() *Configuration {
-	return configInstance
+	configInstance.Lock()
+	defer configInstance.Unlock()
+	return configInstance.configuration
+}
+
+// WatchConfig listen the changes of the configuration file
+func WatchConfig(path string, stopCh chan os.Signal) {
+	dirPath := path
+	for strings.Contains(strings.Split(dirPath, "/")[len(strings.Split(dirPath, "/"))-1], "*") {
+		dirPath = filepath.Dir(dirPath)
+	}
+	fileWatcher, err := filewatcher.NewFileWatcher(dirPath)
+	if err != nil {
+		zap.S().Errorf("failed to create filewatcher for %s: %v", path, err)
+		return
+	}
+
+	eventCh := fileWatcher.Events()
+	errCh := fileWatcher.Errors()
+	for {
+		select {
+		case event, ok := <-eventCh:
+			if !ok {
+				return
+			}
+			zap.S().Infof("watch %s event: %v", dirPath, event)
+			if event.Op&fsnotify.Write == fsnotify.Write || event.Op&fsnotify.Create == fsnotify.Create {
+				ParseConfigs(path)
+			}
+		case err, ok := <-errCh:
+			if !ok {
+				return
+			}
+			zap.S().Infof("watch %s error: %v", path, err)
+		case <-stopCh:
+			return
+		}
+	}
 }

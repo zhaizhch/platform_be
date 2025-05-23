@@ -21,6 +21,8 @@ type arguments struct {
 	quotaManagerEndpoint string
 
 	LogLevel int
+
+	ConfigPath string
 }
 
 func parseArguments() (args arguments) {
@@ -35,6 +37,8 @@ func parseArguments() (args arguments) {
 	flag.StringVar(&args.quotaManagerEndpoint, "quota-manager-endpoint", "localhost:10240", "Name of this server instance.")
 
 	flag.IntVar(&args.LogLevel, "log-level", 0, "level of this server instance's log.")
+
+	flag.StringVar(&args.ConfigPath, "config-path", "./configs/*/*/*.yaml", "Path to configuration file.")
 
 	flag.Parse()
 
@@ -51,6 +55,7 @@ func main() {
 	opts.EnableGateway = args.EnableGateway
 	opts.GatewayPort = args.GatewayPort
 	opts.LogLevel = zapcore.Level(args.LogLevel)
+	opts.ConfigPath = args.ConfigPath
 
 	platformServer, err := server.NewPlatformServer(opts)
 	if err != nil {

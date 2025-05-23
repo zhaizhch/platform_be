@@ -2,10 +2,14 @@ package config
 
 import (
 	"bytes"
+	"os"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"go.uber.org/zap"
+	"os/signal"
 )
 
 func Test_ParseConfigFromBytes(t *testing.T) {
@@ -14,24 +18,45 @@ func Test_ParseConfigFromBytes(t *testing.T) {
 	content.WriteString(`
 db:
   master:
-    dataSourceName: user:password@tcp(localhost:3306)/platform?parseTime=true&charset=utf8&loc=Local
+    host: 127.0.0.1
+    port: 3306
+    user: root
+    password: root
+    dbname: test
     maxOpenConns: 20
     maxIdleConns: 2
     connMaxLifetime: 10m
+    debug: true
+    logSql: true
 `)
 
 	ast := assert.New(t)
-	cfg := &Configuration{}
 
-	err := cfg.parseConfigFromBytes(&content)
+	cfg, err := parseConfigFromBytes(&content)
 
 	ast.Nil(err)
 	ast.NotNil(cfg)
 	ast.NotNil(cfg.Databases)
 	ast.NotNil(cfg.Databases.Master)
 
-	ast.Equal("user:password@tcp(localhost:3306)/platform?parseTime=true&charset=utf8&loc=Local", cfg.Databases.Master.DataSourceName)
+	ast.Equal("127.0.0.1", cfg.Databases.Master.Host)
+	ast.Equal("3306", cfg.Databases.Master.Port)
+	ast.Equal("root", cfg.Databases.Master.User)
+	ast.Equal("root", cfg.Databases.Master.Password)
+	ast.Equal("test", cfg.Databases.Master.DBName)
+	ast.Equal(true, cfg.Databases.Master.Debug)
+	ast.Equal(true, cfg.Databases.Master.LogSQL)
 	ast.Equal(20, cfg.Databases.Master.MaxOpenConns)
 	ast.Equal(2, cfg.Databases.Master.MaxIdleConns)
 	ast.Equal(time.Duration(time.Minute*10), cfg.Databases.Master.ConnMaxLifetime)
+
+	path := "../../../configs/*/*/*.yaml"
+	ParseConfigs(path)
+	ast.NotNil(GetConfig())
+	stopChannel := make(chan os.Signal, 1)
+	signal.Notify(stopChannel, syscall.SIGTERM, syscall.SIGINT)
+	go func() {
+		WatchConfig(path, stopChannel)
+	}()
+	zap.S().Infof("config: %v", GetConfig().String())
 }

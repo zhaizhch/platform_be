@@ -1,16 +1,22 @@
 package config
 
-import "time"
+import (
+	"sync"
+	"time"
+)
 
 // DBConfig Database configs.
 type DBConfig struct {
-	// please refer to database drivers in github
-	// e.g. mysql driver: https://github.com/go-sql-driver/mysql#dsn-data-source-name
-	DataSourceName  string        `mapstructure:"dataSourceName" validate:"required"`
+	Host            string        `mapstructure:"host" validate:"required"`
+	Port            string        `mapstructure:"port" validate:"required"`
+	DBName          string        `mapstructure:"dbName" validate:"required"`
+	User            string        `mapstructure:"user" validate:"required"`
+	Password        string        `mapstructure:"password" validate:"required"`
 	MaxOpenConns    int           `mapstructure:"maxOpenConns" validate:"required,min=1"`
 	MaxIdleConns    int           `mapstructure:"maxIdleConns" validate:"required,min=1,ltefield=MaxOpenConns"`
 	ConnMaxLifetime time.Duration `mapstructure:"connMaxLifetime"`
 	Debug           bool          `mapstructure:"debug"`
+	LogSQL          bool          `mapstructure:"logSQL"`
 }
 
 // Databases configs for all databases
@@ -39,4 +45,9 @@ type Configuration struct {
 	Redis     struct {
 		Master Redis `mapstructure:"master"`
 	} `mapstructure:"redis" validate:"required"`
+}
+
+type Config struct {
+	sync.Mutex
+	configuration *Configuration
 }

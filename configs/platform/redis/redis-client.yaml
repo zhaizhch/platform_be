@@ -1,0 +1,8 @@
+redis:
+  master:
+    serverHost: 127.0.0.1
+    serverPort: 6379
+    maxIdle: 200
+    maxActive: 200
+    idleTimeout: 10s
+    password: redispasswd
