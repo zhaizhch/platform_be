@@ -12,15 +12,17 @@ var (
 	// Unauthenticated means the request is unauthenticated
 	Unauthenticated = Factory.RegisterCode("990002", "Unauthenticated", codes.Unauthenticated, http.StatusUnauthorized)
 	// InvalidArguments is a bad request
-	InvalidArguments = Factory.RegisterCode("990010", "InvalidArguments", codes.InvalidArgument, http.StatusBadRequest)
+	InvalidArguments = Factory.RegisterCode("990003", "InvalidArguments", codes.InvalidArgument, http.StatusBadRequest)
 	// DBConnectionFailed DB connection failed.
-	DBConnectionFailed = Factory.RegisterCode("990020", "DBConnectionFailed", codes.Internal, http.StatusInternalServerError)
+	DBConnectionFailed = Factory.RegisterCode("990004", "DBConnectionFailed", codes.Internal, http.StatusInternalServerError)
 	// MissProjectOrOrganizationID miss project/organization id
-	MissProjectOrOrganizationID = Factory.RegisterCode("990021", "MissProjectOrOrganizationID", codes.InvalidArgument, http.StatusBadRequest)
+	MissProjectOrOrganizationID = Factory.RegisterCode("990005", "MissProjectOrOrganizationID", codes.InvalidArgument, http.StatusBadRequest)
 	// InvalidHeaders invalid headers
-	InvalidHeaders = Factory.RegisterCode("990030", "InvalidHeaders", codes.InvalidArgument, http.StatusBadRequest)
+	InvalidHeaders = Factory.RegisterCode("990006", "InvalidHeaders", codes.InvalidArgument, http.StatusBadRequest)
 	// ConnectError connection error
-	ConnectError = Factory.RegisterCode("990050", "connection error", codes.Unavailable, http.StatusServiceUnavailable)
+	ConnectError = Factory.RegisterCode("990007", "connection error", codes.Unavailable, http.StatusServiceUnavailable)
 	// ForwardError forward error
-	ForwardError = Factory.RegisterCode("990060", "ForwardError", codes.Internal, http.StatusInternalServerError)
+	ForwardError = Factory.RegisterCode("990008", "ForwardError", codes.Internal, http.StatusInternalServerError)
+	// CreateServiceError create service error
+	CreateServiceError = Factory.RegisterCode("990009", "CreateServiceError", codes.Internal, http.StatusInternalServerError)
 )

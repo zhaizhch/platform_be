@@ -1,0 +1,35 @@
+package main
+
+import (
+	"github.com/spf13/pflag"
+)
+
+type Arguments struct {
+	ServicePort int    `json:"servicePort"`
+	MonitorPort int    `json:"monitorPort"`
+	GatewayPort int    `json:"gatewayPort"`
+	ConfigPath  string `json:"configPath"`
+	DisableAuth bool   `json:"disableAuth"`
+	LogLevel    int    `json:"logLevel"`
+
+	QuotaManagerEndpoint string `json:"quotaManagerEndpoint"`
+}
+
+func NewServerOptions() *Arguments {
+	return &Arguments{
+		ServicePort: 21111,
+		MonitorPort: 21112,
+		GatewayPort: 21113,
+	}
+}
+
+func (args *Arguments) AddFlags(flag *pflag.FlagSet) {
+	flag.IntVar(&args.ServicePort, "service-port", 21111, "The server's grpc serving port.")
+	flag.IntVar(&args.MonitorPort, "monitor-port", 21112, "A port for collect monitor metrics.")
+	flag.IntVar(&args.GatewayPort, "gateway-port", 21113, "The server's http serving port.")
+	flag.StringVar(&args.ConfigPath, "config-path", "./configs/*/*/*.yaml", "Path to configuration file.")
+	flag.BoolVar(&args.DisableAuth, "disable-auth", args.DisableAuth, "Disable the authentication")
+	flag.IntVar(&args.LogLevel, "log-level", 0, "level of this server instance's log.")
+
+	flag.StringVar(&args.QuotaManagerEndpoint, "quota-manager-endpoint", "localhost:31111", "Name of this server instance.")
+}
