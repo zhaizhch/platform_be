@@ -24,6 +24,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	log "github.com/sirupsen/logrus"
+	"gitlab.bjuci.io/platform-be/internal/common/client"
 	platformcodes "gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/components"
 	"gitlab.bjuci.io/platform-be/internal/common/config"
@@ -156,6 +157,8 @@ type Options struct {
 	ExportOutgoingMetadataFields map[string]string
 	AuthFuncBuilder              AuthFuncBuilder
 
+	// ResourceClientOptions is native k8s cluster option for client set.
+	ResourceClientOptions *client.ResourceClientOptions
 	// WorkerNum is controller worker num
 	WorkerNum uint32
 	// SchedulePeriod is period between each scheduling cycle
