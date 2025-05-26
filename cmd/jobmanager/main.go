@@ -1,0 +1,158 @@
+package main
+
+import (
+	"flag"
+	"time"
+
+	"gitlab.bjuci.io/platform-be/internal/common/client"
+	"gitlab.bjuci.io/platform-be/internal/common/grpcdial"
+	"gitlab.bjuci.io/platform-be/internal/common/interceptor/timeout"
+	"gitlab.bjuci.io/platform-be/internal/common/server"
+	qmpb "gitlab.bjuci.io/platform-be/proto/platform/v1/quotamanager"
+
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"google.golang.org/grpc"
+)
+
+type arguments struct {
+	Name string
+
+	ServicePort int
+	MonitorPort int
+
+	CenterEndpoint       string
+	QuotaManagerEndpoint string
+
+	Master     string
+	KubeConfig string
+
+	FakeK8SClient             bool
+	FakeCenterComponentClient bool
+	FakeQuotaManagerClient    bool
+	WorkerNum                 uint
+
+	ConfigPath string
+
+	SchedulePeriod time.Duration
+
+	DisablePanicRecovery bool
+
+	LogLevel int
+}
+
+func parseArguments() (args arguments) {
+	flag.StringVar(&args.Name, "name", "JobManager", "Name of this server instance.")
+
+	flag.IntVar(&args.ServicePort, "service-port", 21111, "The server's grpc serving port.")
+	flag.IntVar(&args.MonitorPort, "monitor-port", 21112, "A port for collect monitor metrics.")
+
+	flag.StringVar(&args.CenterEndpoint, "center-endpoint", "", "endpoint of center service")
+	flag.StringVar(&args.QuotaManagerEndpoint, "qm-endpoint", "", "endpoint of quota manager service")
+
+	flag.StringVar(&args.Master, "kube-master", "", "k8s cluster master address")
+	flag.StringVar(&args.KubeConfig, "kube-config", "", "k8s cluster configuration")
+
+	flag.BoolVar(&args.FakeK8SClient, "fake-k8s-client", false, "job master with fake k8s client environment")
+	flag.BoolVar(&args.FakeCenterComponentClient, "fake-center-client", false, "job master with fake center client environment")
+	flag.BoolVar(&args.FakeQuotaManagerClient, "fake-qm-client", false, "job master with fake quota manager client environment")
+	flag.UintVar(&args.WorkerNum, "worker-num", 3, "Worker num of controller")
+
+	flag.DurationVar(&args.SchedulePeriod, "schedule-period", time.Second, "The period between each scheduling cycle")
+
+	flag.StringVar(&args.ConfigPath, "config-path", "", "Path to configuration file.")
+
+	flag.BoolVar(&args.DisablePanicRecovery, "disable-panic-recovery", false, "disable panic recovery")
+
+	flag.IntVar(&args.LogLevel, "log-level", 0, "level of this server instance's log.")
+
+	flag.Parse()
+
+	return
+}
+
+func main() {
+	args := parseArguments()
+
+	var opts server.Options
+	opts.Name = args.Name
+	opts.ServicePort = args.ServicePort
+	opts.MonitorPort = args.MonitorPort
+	opts.EnableComponentDB = true
+	opts.WorkerNum = uint32(args.WorkerNum)
+	opts.SchedulePeriod = args.SchedulePeriod
+	opts.ConfigPath = args.ConfigPath
+	opts.DisablePanicRecovery = args.DisablePanicRecovery
+	opts.LogLevel = zapcore.Level(args.LogLevel)
+
+	fakeK8S := args.FakeK8SClient
+
+	if (len(args.CenterEndpoint) == 0) &&
+		!args.FakeCenterComponentClient {
+		zap.S().Panic("Need provide center endpoint or enable fake-center-client")
+	}
+
+	if (len(args.QuotaManagerEndpoint) == 0) &&
+		!args.FakeQuotaManagerClient {
+		zap.S().Panic("Need provide quota manager endpoint or enable fake-qm-client")
+	}
+
+	//platformConn, qmClient := createConnectionOrDie(args)
+	_, qmClient := createConnectionOrDie(args)
+
+	opts.ResourceClientOptions = &client.ResourceClientOptions{
+		Master:         args.Master,
+		KubeConfig:     args.KubeConfig,
+		FakeK8S:        fakeK8S,
+		CenterEndpoint: args.CenterEndpoint,
+		FakeCenter:     args.FakeCenterComponentClient,
+		QmClient:       qmClient,
+		QPS:            50,
+		Burst:          100,
+	}
+
+	srv, err := server.NewPlatformServer(opts)
+	if err != nil {
+		zap.S().Panic(err)
+	}
+
+	zap.S().With(
+		"service-port", args.ServicePort,
+		"monitor-port", args.MonitorPort,
+	).Info("Start Job Manager with arguments:%v", args)
+
+	initializeOrDie(srv)
+
+	//srv.RegisterService(service.NewService(platformConn))
+
+	srv.Serve()
+}
+
+func initializeOrDie(srv server.PlatformServer) {
+	//dbmodel.GetInstance().Initialize(srv.GetComponents().GetDB())
+	//cache.GetInstance().InitializeOrDie(srv.GetResourceClient())
+}
+
+func createConnectionOrDie(arg arguments) (*grpc.ClientConn, qmpb.QuotaManagerServiceClient) {
+	if arg.FakeCenterComponentClient {
+		return nil, nil
+	}
+	platformConn, err := grpc.NewClient(
+		arg.CenterEndpoint,
+		grpcdial.GrpcDialOptions(grpcdial.SetGrpcDialOptionParams(timeout.InfinityTimeout))...)
+	if err != nil {
+		zap.S().Panic("failed to connect to center(%s): %v",
+			arg.CenterEndpoint, err)
+	}
+
+	qmConn, err := grpc.NewClient(
+		arg.QuotaManagerEndpoint,
+		grpcdial.GrpcDialOptions(grpcdial.SetGrpcDialOptionParams(timeout.InfinityTimeout))...)
+	if err != nil {
+		zap.S().Panic("failed to connect to center(%s): %v",
+			arg.CenterEndpoint, err)
+	}
+	qmClient := qmpb.NewQuotaManagerServiceClient(qmConn)
+
+	return platformConn, qmClient
+}

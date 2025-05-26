@@ -1,6 +1,8 @@
 WORKROOT := $(shell pwd)
 OUTDIR   := $(WORKROOT)/output
 
+PLATFORM_BINARIES = platformcenter jobmanager quotamanager
+PLATFORM_BINARIES_SRCS = $(foreach bin,${PLATFORM_BINARIES},./cmd/${bin}/)
 
 INFO = \033[1;33m[INFO]: \033[0;36m
 EINFO = \033[0m
@@ -13,7 +15,7 @@ GOTEST = ${GO} test
 
 REMOTE_COMMITID := $(shell git ls-remote --heads ssh://git@gitlab.bjuci.io:222/ai-platform/platform-be.git refs/heads/main | cut -f 1)
 
-BUF =  buf
+BUF = BUF_TOKEN=$(BUFTOKEN) buf
 # Get OS architecture
 OSARCH=$(shell uname -m)
 UNAME_S=$(shell uname -s)
@@ -56,9 +58,9 @@ clean:
 	@find . -name "*.pb.gw.go" | xargs --no-run-if-empty rm
 	@find . -name "*.pb.validate.go" | xargs --no-run-if-empty rm
 
-pbgen: clean
+pbgen:
 	@echo -e "${INFO}generating protobuf files...${EINFO}"
-	cd ${WORKROOT}/proto && ${BUF} mod update
+	cd ${WORKROOT}/proto && ${BUF} dep update
 	${BUF} generate
 	${BUF} generate buf.build/envoyproxy/protoc-gen-validate
 
@@ -67,8 +69,13 @@ deps: pbgen
 	go mod tidy
 
 lint: pbgen
-	@echo -e "${INFO} running the golangci-lint...${EINFO}"
+	@echo -e "${INFO}running the golangci-lint...${EINFO}"
 	-$(GOLINT) run --new-from-rev ${REMOTE_COMMITID}
 
+cmd: pbgen deps ut
+	@echo -e "${INFO}building $@ file...${EINFO}"
+	@mkdir -p ${OUTDIR}/airs/bin
+
+	${GOBUILD} -o ${OUTDIR}/airs/bin/ $(PLATFORM_BINARIES_SRCS)
 
 .PHONY: ut clean pbgen deps lint
