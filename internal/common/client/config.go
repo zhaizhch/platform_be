@@ -9,16 +9,15 @@ import (
 
 // ResourceClientOptions used to build kube rest config.
 type ResourceClientOptions struct {
-	Master           string
-	KubeConfig       string
-	FakeK8S          bool
-	CenterEndpoint   string
-	FakeCenter       bool
-	QmClient         qmpb.QuotaManagerServiceClient
-	QPS              float32
-	Burst            int
-	ExpSyncSchedule  string
-	ExpirationPeriod int
+	Master         string
+	KubeConfig     string
+	CenterEndpoint string
+	QmClient       qmpb.QuotaManagerServiceClient
+	FakeK8S        bool
+	FakeCenter     bool
+	FakeQMClient   bool
+	QPS            float32
+	Burst          int
 }
 
 // BuildConfig builds kube rest config with the given options.

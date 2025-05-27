@@ -2,11 +2,14 @@ package framework
 
 import (
 	"time"
+
+	"gitlab.bjuci.io/platform-be/internal/common/client"
 )
 
 // ControllerOption is the main context object for the controllers.
 type ControllerOption struct {
-	WorkerNum uint32
+	ResourceClient client.ResourceClientOperation
+	WorkerNum      uint32
 	// SchedulePeriod is period between each scheduling cycle
 	SchedulePeriod time.Duration
 }

@@ -74,8 +74,8 @@ lint: pbgen
 
 cmd: pbgen deps ut
 	@echo -e "${INFO}building $@ file...${EINFO}"
-	@mkdir -p ${OUTDIR}/airs/bin
+	@mkdir -p ${OUTDIR}/platform/bin
 
-	${GOBUILD} -o ${OUTDIR}/airs/bin/ $(PLATFORM_BINARIES_SRCS)
+	${GOBUILD} -o ${OUTDIR}/platform/bin/ $(PLATFORM_BINARIES_SRCS)
 
 .PHONY: ut clean pbgen deps lint

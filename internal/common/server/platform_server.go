@@ -97,6 +97,7 @@ type platformCommonServer struct {
 	httpServices []PlatformHTTPService
 	runners      []Runner
 
+	resourceClient      client.ResourceClientOperation
 	controllerWorkerNum uint32
 	schedulePeriod      time.Duration
 
@@ -232,6 +233,7 @@ func NewPlatformServer(opts Options) (PlatformServer, error) {
 
 		accessLogger: InitLogger(lowerName, opts.LogLevel),
 
+		resourceClient:       client.NewResourceClientOrDie(opts.ResourceClientOptions),
 		controllerWorkerNum:  opts.WorkerNum,
 		schedulePeriod:       opts.SchedulePeriod,
 		disablePanicRecovery: opts.DisablePanicRecovery,
@@ -301,11 +303,11 @@ func (s *platformCommonServer) initializePlatformComponents() error {
 		EnableRedis: s.enableComponentRedis,
 	}
 
-	components, err := components.NewPlatformComponents(config.GetConfig(), componentsOpts)
+	platformComponents, err := components.NewPlatformComponents(config.GetConfig(), componentsOpts)
 	if err != nil {
 		return fmt.Errorf("initializePlatformComponents: %w", err)
 	}
-	s.platformComponents = components
+	s.platformComponents = platformComponents
 	return nil
 }
 
@@ -509,7 +511,12 @@ func (s *platformCommonServer) Serve() {
 	if err != nil {
 		zap.S().Fatalf("failed to listen:%v", s.servicePort)
 	}
-	defer listen.Close()
+	defer func(listen net.Listener) {
+		err := listen.Close()
+		if err != nil {
+			zap.S().Errorf("failed to close listen:%v", s.servicePort)
+		}
+	}(listen)
 
 	ctx := signals.SetupSignalHandler()
 
@@ -523,8 +530,15 @@ func (s *platformCommonServer) GetComponents() components.PlatformComponents {
 	return s.platformComponents
 }
 
+// GetResourceClient return resourceClient
+func (s *platformCommonServer) GetResourceClient() client.ResourceClientOperation {
+	return s.resourceClient
+}
+
+// startControllers start server controller
 func (s *platformCommonServer) startControllers(ctx context.Context) {
 	controllerOpt := &framework.ControllerOption{}
+	controllerOpt.ResourceClient = s.resourceClient
 	controllerOpt.WorkerNum = s.controllerWorkerNum
 	controllerOpt.SchedulePeriod = s.schedulePeriod
 
