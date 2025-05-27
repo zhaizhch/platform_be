@@ -12,7 +12,7 @@ lint-job:       # 编译检查
   before_script:
     - go env -w GOPRIVATE=gitlab.bjuci.io
     - go env -w CGO_ENABLED=0
-    - go env -w GOPROXY=http://10.166.4.105:8081/repository/group-go/
+    - go env -w GOPROXY=https://goproxy.cn,direct
     - go mod download
 
   script:

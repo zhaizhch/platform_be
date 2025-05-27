@@ -1,0 +1,27 @@
+package client
+
+import (
+	qmpb "gitlab.bjuci.io/platform-be/proto/platform/v1/quotamanager"
+
+	kfclientset "github.com/kubeflow/training-operator/pkg/client/clientset/versioned"
+	"k8s.io/client-go/kubernetes"
+	vcclientset "volcano.sh/apis/pkg/client/clientset/versioned"
+)
+
+type resourceClient struct {
+	kubeClient         kubernetes.Interface
+	volcanoClient      vcclientset.Interface
+	kubeflowClient     kfclientset.Interface
+	quotaManagerClient qmpb.QuotaManagerServiceClient
+	CenterEndpoint     string
+}
+
+// CanStartInformer start informer or not
+func (rc *resourceClient) CanStartInformer() bool {
+	return true
+}
+
+// GetQMClient get quota manager client
+func (rc *resourceClient) GetQMClient() qmpb.QuotaManagerServiceClient {
+	return nil
+}

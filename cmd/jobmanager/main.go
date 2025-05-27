@@ -8,6 +8,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/grpcdial"
 	"gitlab.bjuci.io/platform-be/internal/common/interceptor/timeout"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
+	"gitlab.bjuci.io/platform-be/internal/jobmanager/service"
 	qmpb "gitlab.bjuci.io/platform-be/proto/platform/v1/quotamanager"
 
 	"go.uber.org/zap"
@@ -97,8 +98,7 @@ func main() {
 		zap.S().Panic("Need provide quota manager endpoint or enable fake-qm-client")
 	}
 
-	//platformConn, qmClient := createConnectionOrDie(args)
-	_, qmClient := createConnectionOrDie(args)
+	platformConn, qmConn := createConnectionOrDie(args)
 
 	opts.ResourceClientOptions = &client.ResourceClientOptions{
 		Master:         args.Master,
@@ -106,7 +106,8 @@ func main() {
 		FakeK8S:        fakeK8S,
 		CenterEndpoint: args.CenterEndpoint,
 		FakeCenter:     args.FakeCenterComponentClient,
-		QmClient:       qmClient,
+		FakeQMClient:   args.FakeQuotaManagerClient,
+		QmClient:       qmpb.NewQuotaManagerServiceClient(qmConn),
 		QPS:            50,
 		Burst:          100,
 	}
@@ -123,7 +124,7 @@ func main() {
 
 	initializeOrDie(srv)
 
-	//srv.RegisterService(service.NewService(platformConn))
+	srv.RegisterService(service.NewService(platformConn, qmConn))
 
 	srv.Serve()
 }
@@ -133,26 +134,32 @@ func initializeOrDie(srv server.PlatformServer) {
 	//cache.GetInstance().InitializeOrDie(srv.GetResourceClient())
 }
 
-func createConnectionOrDie(arg arguments) (*grpc.ClientConn, qmpb.QuotaManagerServiceClient) {
+func createConnectionOrDie(arg arguments) (*grpc.ClientConn, *grpc.ClientConn) {
+	var platformConn, qmConn *grpc.ClientConn
+	var err error
 	if arg.FakeCenterComponentClient {
-		return nil, nil
-	}
-	platformConn, err := grpc.NewClient(
-		arg.CenterEndpoint,
-		grpcdial.GrpcDialOptions(grpcdial.SetGrpcDialOptionParams(timeout.InfinityTimeout))...)
-	if err != nil {
-		zap.S().Panic("failed to connect to center(%s): %v",
-			arg.CenterEndpoint, err)
+		platformConn = nil
+	} else {
+		platformConn, err = grpc.NewClient(
+			arg.CenterEndpoint,
+			grpcdial.GrpcDialOptions(grpcdial.SetGrpcDialOptionParams(timeout.InfinityTimeout))...)
+		if err != nil {
+			zap.S().Panic("failed to connect to center(%s): %v",
+				arg.CenterEndpoint, err)
+		}
 	}
 
-	qmConn, err := grpc.NewClient(
-		arg.QuotaManagerEndpoint,
-		grpcdial.GrpcDialOptions(grpcdial.SetGrpcDialOptionParams(timeout.InfinityTimeout))...)
-	if err != nil {
-		zap.S().Panic("failed to connect to center(%s): %v",
-			arg.CenterEndpoint, err)
+	if arg.FakeQuotaManagerClient {
+		qmConn = nil
+	} else {
+		qmConn, err = grpc.NewClient(
+			arg.QuotaManagerEndpoint,
+			grpcdial.GrpcDialOptions(grpcdial.SetGrpcDialOptionParams(timeout.InfinityTimeout))...)
+		if err != nil {
+			zap.S().Panic("failed to connect to internal quota manager(%s): %v",
+				arg.QuotaManagerEndpoint, err)
+		}
 	}
-	qmClient := qmpb.NewQuotaManagerServiceClient(qmConn)
 
-	return platformConn, qmClient
+	return platformConn, qmConn
 }
