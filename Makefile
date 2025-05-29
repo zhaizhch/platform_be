@@ -15,7 +15,7 @@ GOTEST = ${GO} test
 
 REMOTE_COMMITID := $(shell git ls-remote --heads ssh://git@gitlab.bjuci.io:222/ai-platform/platform-be.git refs/heads/main | cut -f 1)
 
-BUF = BUF_TOKEN=$(BUFTOKEN) buf
+BUF = $(if $(BUFTOKEN),BUF_TOKEN=$(BUFTOKEN) )buf
 # Get OS architecture
 OSARCH=$(shell uname -m)
 UNAME_S=$(shell uname -s)
@@ -45,37 +45,46 @@ else
 REL_OSARCH=linux/$(OSARCH)
 endif
 
-ut: pbgen deps
+##@ Development
+
+ut: pbgen deps ## Run unit tests
 	@echo -e "${INFO}running unittests(go test)...${EINFO}"
 	${GOTEST} ./...
-	
-clean:
+
+ut-nodeps: ## Run unit tests without PB generation & tidy
+	@echo -e "${INFO}running unittests(go test)...${EINFO}"
+	${GOTEST} ./...
+
+clean: ## Remove generated files and directories
 	@echo -e "${INFO}removing ${OUTDIR}/ directory...${EINFO}"
 	@rm -rf ${WORKROOT}/output/ ${WORKROOT}/.cache ${WORKROOT}/bazel-*/ ${WORKROOT}/logs/ ${WORKROOT}/swagger/
-
 	@echo -e "${INFO}removing generated files...${EINFO}"
 	@find . -name "*.pb.go" | xargs --no-run-if-empty rm
 	@find . -name "*.pb.gw.go" | xargs --no-run-if-empty rm
 	@find . -name "*.pb.validate.go" | xargs --no-run-if-empty rm
 
-pbgen:
+pbgen: ## Generate protobuf files
 	@echo -e "${INFO}generating protobuf files...${EINFO}"
 	cd ${WORKROOT}/proto && ${BUF} dep update
 	${BUF} generate
 	${BUF} generate buf.build/envoyproxy/protoc-gen-validate
 
-deps: pbgen
+deps: pbgen ## Update dependencies and generate protobuf files
 	@echo -e "${INFO}running the go mod tidy...${EINFO}"
 	go mod tidy
 
-lint: pbgen
+lint: pbgen ## Run golangci-lint
 	@echo -e "${INFO}running the golangci-lint...${EINFO}"
 	-$(GOLINT) run --new-from-rev ${REMOTE_COMMITID}
 
-cmd: pbgen deps ut
+cmd: pbgen deps ut ## Build platform binaries
 	@echo -e "${INFO}building $@ file...${EINFO}"
 	@mkdir -p ${OUTDIR}/platform/bin
-
 	${GOBUILD} -o ${OUTDIR}/platform/bin/ $(PLATFORM_BINARIES_SRCS)
 
-.PHONY: ut clean pbgen deps lint
+##@ Help
+
+help: ## Display this help message
+	@awk 'BEGIN {FS = ":.*##"; printf "\nUsage:\n  make \033[36m<target>\033[0m\n"} /^[a-zA-Z_-]+:.*?##/ { printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2 } /^##@/ { printf "\n\033[1m%s\033[0m\n", substr($$0, 5) } ' $(MAKEFILE_LIST)
+
+.PHONY: ut clean pbgen deps lint cmd help
