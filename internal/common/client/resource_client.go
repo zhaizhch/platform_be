@@ -23,7 +23,7 @@ func (rc *resourceClient) CanStartInformer() bool {
 
 // GetQMClient get quota manager client
 func (rc *resourceClient) GetQMClient() qmpb.QuotaManagerServiceClient {
-	return nil
+	return rc.quotaManagerClient
 }
 
 // GetKubeflowClient get kubeflow client
