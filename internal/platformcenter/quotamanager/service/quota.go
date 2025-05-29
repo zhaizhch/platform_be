@@ -31,9 +31,11 @@ func NewQuotaManagerService(quotaEndpoint string) (server.PlatformServiceWithGat
 		return nil, errors.NewRPCErrorf(codes.ConnectError,
 			"quota service connect err: %v, endpoint: %v", err, quotaEndpoint)
 	}
-	return &QuotaManagerService{
+	svc := &QuotaManagerService{
 		QuotaClient: pbquota.NewQuotaManagerServiceClient(conn),
-	}, nil
+	}
+	svc.AddDownwardClientConn("quota-manager", conn)
+	return svc, nil
 }
 
 // CollectMetrics just empty for now.
