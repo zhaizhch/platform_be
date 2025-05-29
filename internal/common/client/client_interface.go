@@ -15,9 +15,13 @@ type ResourceClientOperation interface {
 	CanStartInformer() bool
 	// GetQMClient get quota manager client
 	GetQMClient() qmpb.QuotaManagerServiceClient
+	// GetKubeflowClient get kubeflow client
+	GetKubeflowClient() kfclientset.Interface
+	// GetKubeClient get kubernetes client
+	GetKubeClient() kubernetes.Interface
 }
 
-// NewResourceClientOrDie creates client to operate k8s resources.
+// NewResourceClientOrDie creates client to operate k8s resource.
 func NewResourceClientOrDie(clientOpt *ResourceClientOptions) ResourceClientOperation {
 	if clientOpt == nil {
 		return nil
