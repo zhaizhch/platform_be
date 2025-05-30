@@ -23,7 +23,7 @@ func (s *Service) CollectMetrics() []prometheus.Collector {
 
 // ServiceName service name
 func (s *Service) ServiceName() string {
-	return "JobManagerService"
+	return "InternalJobManagerService"
 }
 
 // NewService create jm internal grpc service.

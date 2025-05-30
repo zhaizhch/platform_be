@@ -4,6 +4,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
+	jmsvc "gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/service"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/service"
 
 	"go.uber.org/zap"
@@ -15,8 +16,14 @@ func BuildServices(args *Arguments) ([]server.PlatformService, error) {
 		zap.S().Errorf("failed to create quota manager service: %v", err)
 		return nil, errors.NewRPCError(codes.CreateServiceError, "failed to create quota manager service")
 	}
+	jobManagerService, err := jmsvc.NewService(args.InternalJobManagerEndpoint)
+	if err != nil {
+		zap.S().Errorf("failed to create job manager service: %v", err)
+		return nil, errors.NewRPCError(codes.CreateServiceError, "failed to create job manager service")
+	}
 	services := []server.PlatformService{
 		quotaManagerService,
+		jobManagerService,
 	}
 	return services, nil
 }

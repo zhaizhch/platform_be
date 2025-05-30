@@ -1,11 +1,13 @@
 package client
 
 import (
+	"gitlab.bjuci.io/platform-be/proto/platform/v1/platformcenter/jobmanager"
 	qmpb "gitlab.bjuci.io/platform-be/proto/platform/v1/quotamanager"
 
 	kfclientset "github.com/kubeflow/training-operator/pkg/client/clientset/versioned"
 	"go.uber.org/zap"
 	"k8s.io/client-go/kubernetes"
+	"volcano.sh/apis/pkg/apis/scheduling/v1beta1"
 	vcclientset "volcano.sh/apis/pkg/client/clientset/versioned"
 )
 
@@ -19,6 +21,8 @@ type ResourceClientOperation interface {
 	GetKubeflowClient() kfclientset.Interface
 	// GetKubeClient get kubernetes client
 	GetKubeClient() kubernetes.Interface
+	// CreateQueue create volcano queue
+	CreateQueue(req *jobmanager.CreateQueueRequest) (*v1beta1.Queue, error)
 }
 
 // NewResourceClientOrDie creates client to operate k8s resource.
