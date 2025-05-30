@@ -8,6 +8,8 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/grpcdial"
 	"gitlab.bjuci.io/platform-be/internal/common/interceptor/timeout"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
+	"gitlab.bjuci.io/platform-be/internal/jobmanager/cache"
+	"gitlab.bjuci.io/platform-be/internal/jobmanager/db"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/service"
 	qmpb "gitlab.bjuci.io/platform-be/proto/platform/v1/quotamanager"
 
@@ -130,8 +132,8 @@ func main() {
 }
 
 func initializeOrDie(srv server.PlatformServer) {
-	//dbmodel.GetInstance().Initialize(srv.GetComponents().GetDB())
-	//cache.GetInstance().InitializeOrDie(srv.GetResourceClient())
+	db.GetInstance().Initialize(srv.GetComponents().GetDB())
+	cache.GetInstance().InitializeOrDie(srv.GetResourceClient())
 }
 
 func createConnectionOrDie(arg arguments) (*grpc.ClientConn, *grpc.ClientConn) {

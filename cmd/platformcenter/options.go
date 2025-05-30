@@ -12,7 +12,8 @@ type Arguments struct {
 	DisableAuth bool   `json:"disableAuth"`
 	LogLevel    int    `json:"logLevel"`
 
-	QuotaManagerEndpoint string `json:"quotaManagerEndpoint"`
+	QuotaManagerEndpoint       string `json:"quotaManagerEndpoint"`
+	InternalJobManagerEndpoint string `json:"internalJobManagerEndpoint"`
 }
 
 func NewServerOptions() *Arguments {
@@ -32,4 +33,5 @@ func (args *Arguments) AddFlags(flag *pflag.FlagSet) {
 	flag.IntVar(&args.LogLevel, "log-level", 0, "level of this server instance's log.")
 
 	flag.StringVar(&args.QuotaManagerEndpoint, "quota-manager-endpoint", "localhost:31111", "Name of this server instance.")
+	flag.StringVar(&args.InternalJobManagerEndpoint, "internal-job-manager-endpoint", "localhost:21111", "Endpoint of internal job-manager service.")
 }

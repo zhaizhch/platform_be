@@ -56,6 +56,8 @@ type PlatformServer interface {
 	GetComponents() components.PlatformComponents
 
 	IsAllClientConnected() bool
+
+	GetResourceClient() client.ResourceClientOperation
 }
 
 // Runner interface
