@@ -1,0 +1,46 @@
+name: &Name PlatformCenter
+kind: grpc-server
+meta:
+  ports:
+    grpc: 7080
+    restful: 80
+
+exposes:
+  grpc:
+    kind: grpc-endpoint
+    port: ${meta.ports.grpc}
+    services:
+      - name: QuotaManagerService
+        pystub: platform:v1.platformcenter.quota_pb2_grpc.QuotaManagerServiceStub
+      - name: JobManagerService
+        pystub: platform:v1.platformcenter.jobmanager_pb2_grpc.JobManagerServiceStub
+  restful:
+    kind: http-endpoint
+    port: ${meta.ports.restful}
+
+commands:
+  start:
+    cmds:
+      - ./bin/platformcenter
+    flags:
+      name: *Name
+      service-port: ${meta.ports.grpc}
+      gateway-port: ${meta.ports.restful}
+      config-path: configs/**/*.yaml
+      internal-job-manager-endpoint: ${JobManagerServer:exposes.grpc}
+
+bbox:
+  scope: case
+  patches:
+    - action: allocate-port
+      target: meta.ports.grpc
+    - action: allocate-port
+      target: meta.ports.metrics
+    - action: allocate-port
+      target: meta.ports.restful
+    - action: local-endpoint
+      target: commands.start.flags.internal-job-manager-endpoint
+    - action: append-kv-pairs
+      target: commands.start.flags
+      values:
+        fake-k8s-client: true
