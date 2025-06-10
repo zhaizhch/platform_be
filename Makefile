@@ -82,6 +82,15 @@ cmd: pbgen deps ut ## Build platform binaries
 	@mkdir -p ${OUTDIR}/platform/bin
 	${GOBUILD} -o ${OUTDIR}/platform/bin/ $(PLATFORM_BINARIES_SRCS)
 
+pack_bins: cmd
+	@echo -e "${INFO}packaging $@ file...${EINFO}"
+	@mkdir -p ${OUTDIR}/platform/configs ${OUTDIR}/platform/database/platform/ ${OUTDIR}/platform/meta
+
+	@cp -r ./configs/platform/pgsql ${OUTDIR}/platform/configs
+	@cp -r ./deploy/platform/schema ${OUTDIR}/platform/database/platform/
+	@cp -r ./build/package/platform/* ./build/package/platform_pgsqld.yaml ${OUTDIR}/platform/meta/
+
+	tar -cf ${OUTDIR}/bins.tar -C ${OUTDIR}/platform .
 ##@ Help
 
 help: ## Display this help message

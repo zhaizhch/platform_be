@@ -1,0 +1,35 @@
+name: &Name JobManagerServer
+kind: grpc-server
+meta:
+  ports:
+    grpc: 7080
+
+exposes:
+  grpc:
+    kind: grpc-endpoint
+    port: ${meta.ports.grpc}
+    services:
+      - name: JobManagerService
+        pystub: platform:v1.jobmanager.jobmanager_pb2_grpc.JobManagerServiceStub
+
+commands:
+  start:
+    cmds:
+      - ./bin/jobmanager
+    flags:
+      name: *Name
+      service-port: ${meta.ports.grpc}
+      config-path: configs/**/*.yaml
+      center-endpoint: ${PlatformCenter:exposes.grpc}
+
+bbox:
+  scope: case
+  patches:
+    - action: allocate-port
+      target: meta.ports.grpc
+    - action: append-kv-pairs
+      target: commands.start.flags
+      values:
+        fake-k8s-client: true
+    - action: local-endpoint
+      target: commands.start.flags.center-endpoint

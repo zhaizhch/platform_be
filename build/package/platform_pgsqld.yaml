@@ -1,0 +1,17 @@
+name: PlatformPgsqld
+kind: pgsql-server
+meta:
+  hostname: localhost
+  port: 5432
+  username: root
+  password: 123456
+  maxOpenConns: 20
+  maxIdleConns: 2
+  connMaxLifetime: 10m
+  image: "postgres:17"
+
+bbox:
+  scope: global
+  patches:
+    - action: allocate-port
+      target: meta.port
