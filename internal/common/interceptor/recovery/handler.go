@@ -9,7 +9,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 
-	"github.com/grpc-ecosystem/go-grpc-middleware/logging/logrus/ctxlogrus"
+	"github.com/grpc-ecosystem/go-grpc-middleware/logging/zap/ctxzap"
 	grpc_recovery "github.com/grpc-ecosystem/go-grpc-middleware/recovery"
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
@@ -41,7 +41,7 @@ func UnaryServerInterceptor(log *zap.SugaredLogger, printStackTrace bool) grpc.U
 
 func BuildRecoveryHandlerFunc(log *zap.SugaredLogger) grpc_recovery.RecoveryHandlerFuncContext {
 	return func(ctx context.Context, p interface{}) (err error) {
-		log.With(ctxlogrus.Extract(ctx).Data).Errorf("panic recovered: %v", p)
+		log.With(ctxzap.Extract(ctx)).Errorf("panic recovered: %v", p)
 		return errors.NewRPCErrorf(codes.UnknownIntervalError, "panic recovered: %v", p)
 	}
 }

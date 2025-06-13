@@ -318,14 +318,12 @@ func (s *platformCommonServer) initializeGrpcServer() error {
 	interceptors = append(interceptors, []grpc.UnaryServerInterceptor{
 		// metadata -> request fields
 		metadata2pb.UnaryServerInterceptor(s.extractIncomingMetadataFields),
-		// extract certain common fields from request to context(will be logged by the following two grpc_logrus interceptors)
+		// extract certain common fields from request to context(will be logged by the following two grpc_zap interceptors)
 		grpc_ctxtags.UnaryServerInterceptor(grpc_ctxtags.WithFieldExtractor(accesslogging.ExtractFields)),
 		// access log with rpc service, method, code, duration, ...
 		grpc_zap.UnaryServerInterceptor(s.accessLogger, grpc_zap.WithDurationField(accesslogging.DurationToField)),
-		//grpc_logrus.UnaryServerInterceptor(accessLogger, grpc_logrus.WithDurationField(accesslogging.DurationToField)),
 		// log request and response payload
 		grpc_zap.PayloadUnaryServerInterceptor(s.accessLogger, accesslogging.ServerPayloadLoggingDecider),
-		//grpc_logrus.PayloadUnaryServerInterceptor(accessLogger, accesslogging.ServerPayloadLoggingDecider),
 		// validate request message by calling req.Validate()
 		grpc_validator.UnaryServerInterceptor(),
 		// RPCError -> status.Status(contains pb.ErrorResponse)

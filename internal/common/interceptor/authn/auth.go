@@ -4,12 +4,12 @@ import (
 	"context"
 	"strings"
 
-	"github.com/grpc-ecosystem/go-grpc-middleware/logging/logrus/ctxlogrus"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/proto/platform/v1/common"
 
+	"github.com/grpc-ecosystem/go-grpc-middleware/logging/zap/ctxzap"
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
@@ -34,7 +34,7 @@ func UnaryServerInterceptor(log *zap.SugaredLogger, authFunc AuthFunc) grpc.Unar
 			return handler(ctx, req)
 		}
 
-		logger := log.With(ctxlogrus.Extract(ctx).Data)
+		logger := log.With(ctxzap.Extract(ctx))
 
 		if decider, ok := info.Server.(AuthDecider); ok {
 			if shouldAuth := decider.ShouldAuth(ctx, info.FullMethod); !shouldAuth {
