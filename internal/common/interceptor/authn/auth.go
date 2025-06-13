@@ -68,7 +68,7 @@ func UnaryServerInterceptor(log *zap.SugaredLogger, authFunc AuthFunc) grpc.Unar
 			return nil, errors.NewRPCErrorf(codes.Unauthenticated, "unauthenticated: %v", err)
 		}
 		// set user to request.header.user
-		header.User = &common.User{Id: user.ID, Alias: user.Alias}
+		header.User = &common.User{Id: user.ID, Username: user.Username}
 		logger.Infof("succeeded to authenticate: %+v", user)
 
 		resp, err = handler(ctx, req)

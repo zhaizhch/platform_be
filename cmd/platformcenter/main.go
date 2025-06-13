@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"gitlab.bjuci.io/platform-be/internal/common/server"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager"
 
 	"github.com/spf13/pflag"
 	"go.uber.org/zap"
@@ -14,8 +15,6 @@ func main() {
 	args := NewServerOptions()
 	args.AddFlags(pflag.CommandLine)
 	pflag.Parse()
-	//TODO 待实现authFuncBuilder之后去除
-	args.DisableAuth = true
 
 	authBuilder := authFuncBuilder
 	if args.DisableAuth {
@@ -44,6 +43,12 @@ func main() {
 	for _, svc := range svcs {
 		platformServer.RegisterService(svc)
 	}
+
+	iamService, err := authmanager.NewPlatformAuthService()
+	if err != nil {
+		panic(fmt.Sprintf("failed to create IAM service: %v", err))
+	}
+	platformServer.RegisterService(iamService)
 
 	zap.S().With("service-port", args.ServicePort,
 		"gateway-port", args.GatewayPort,

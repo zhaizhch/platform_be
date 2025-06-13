@@ -39,12 +39,20 @@ type Redis struct {
 	DB               int           `mapstructure:"db"`
 }
 
+// configuration related to token/key
+type AuthConf struct {
+	JWTDefautExpire     int64  `mapstructure:"jwtDefaultExpire"`
+	JWTSignKey          string `mapstructure:"jwtSignKey"`
+	APIKeyDefaultExpire int64  `mapstructure:"apikeyDefaultExpire"`
+}
+
 // Configuration is the global Configuration of the app. to be extended...
 type Configuration struct {
 	Databases Databases `mapstructure:"db" validate:"required"`
 	Redis     struct {
 		Master Redis `mapstructure:"master"`
 	} `mapstructure:"redis" validate:"required"`
+	Token AuthConf `mapstructure:"auth"`
 }
 
 type Config struct {

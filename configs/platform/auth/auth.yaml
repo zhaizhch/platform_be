@@ -1,0 +1,3 @@
+auth:
+  jwtDefaultExpire: 86400
+  jwtSignKey: "this-is-a-test-key"

@@ -10,6 +10,8 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/filewatcher"
 
+	"path/filepath"
+
 	"github.com/fsnotify/fsnotify"
 	"github.com/jinzhu/copier"
 	"github.com/spf13/viper"

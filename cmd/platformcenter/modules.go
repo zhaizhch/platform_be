@@ -21,6 +21,7 @@ func BuildServices(args *Arguments) ([]server.PlatformService, error) {
 		zap.S().Errorf("failed to create job manager service: %v", err)
 		return nil, errors.NewRPCError(codes.CreateServiceError, "failed to create job manager service")
 	}
+
 	services := []server.PlatformService{
 		quotaManagerService,
 		jobManagerService,

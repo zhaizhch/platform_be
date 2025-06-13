@@ -43,7 +43,7 @@ func FillHeader(header *common.Header) {
 }
 
 // ValidateHeader validates header
-func ValidateHeader(header *common.Header, uid, ualias, org, proj bool) error {
+func ValidateHeader(header *common.Header, uid, username, org, proj bool) error {
 	if header == nil {
 		return errors.NewRPCError(codes.InvalidArguments, "header is required")
 	}
@@ -52,8 +52,8 @@ func ValidateHeader(header *common.Header, uid, ualias, org, proj bool) error {
 	if uid && (u == nil || u.Id <= 0) {
 		return errors.NewRPCError(codes.InvalidArguments, "header.user.id is required")
 	}
-	if ualias && (u == nil || len(u.Alias) == 0) {
-		return errors.NewRPCError(codes.InvalidArguments, "header.user.alias is required")
+	if username && (u == nil || len(u.Username) == 0) {
+		return errors.NewRPCError(codes.InvalidArguments, "header.user.username is required")
 	}
 
 	c := header.Context
