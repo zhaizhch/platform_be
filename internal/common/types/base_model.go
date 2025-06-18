@@ -1,16 +1,17 @@
 package types
 
 import (
+	"time"
+
 	"gorm.io/gorm"
-	"gorm.io/plugin/soft_delete"
 )
 
 // BaseModel is the common fields of database model
 type BaseModel struct {
-	ID        UUID                  `gorm:"column:id;primaryKey;" json:"id"`
-	CreatedAt Datetime              `gorm:"column:created_at;autoCreateTime:milli" json:"createdTime,omitempty"`
-	UpdatedAt Datetime              `gorm:"column:updated_at;autoUpdateTime:milli" json:"updatedTime,omitempty"`
-	DeletedAt soft_delete.DeletedAt `gorm:"column:deleted_at;softDelete:milli" json:"deletedTime,omitempty"`
+	ID        UUID           `gorm:"column:id;primaryKey;" json:"id"`
+	CreatedAt time.Time      `gorm:"column:created_at;" json:"createdTime,omitempty"`
+	UpdatedAt time.Time      `gorm:"column:updated_at;" json:"updatedTime,omitempty"`
+	DeletedAt gorm.DeletedAt `gorm:"column:deleted_at;" json:"deletedTime,omitempty"`
 }
 
 // NewBaseModel creates BaseModel
@@ -32,13 +33,13 @@ func (m *BaseModel) BeforeCreate(tx *gorm.DB) (err error) {
 
 // HasDeleted has deleted?
 func (m *BaseModel) HasDeleted() bool {
-	return m.DeletedAt > 0
+	return m.DeletedAt.Valid
 }
 
 // BaseModelIntID is the common fields of database model which id is int type
 type BaseModelIntID struct {
-	ID        int64                 `gorm:"column:id;primaryKey;autoIncrement;" json:"id"`
-	CreatedAt Datetime              `gorm:"column:created_at;autoCreateTime:milli" json:"createdTime,omitempty"`
-	UpdatedAt Datetime              `gorm:"column:updated_at;autoUpdateTime:milli" json:"updatedTime,omitempty"`
-	DeletedAt soft_delete.DeletedAt `gorm:"column:deleted_at;softDelete:milli" json:"deletedTime,omitempty"`
+	ID        int64          `gorm:"column:id;primaryKey;autoIncrement;" json:"id"`
+	CreatedAt time.Time      `gorm:"column:created_at;" json:"createdTime,omitempty"`
+	UpdatedAt time.Time      `gorm:"column:updated_at;" json:"updatedTime,omitempty"`
+	DeletedAt gorm.DeletedAt `gorm:"column:deleted_at;" json:"deletedTime,omitempty"`
 }
