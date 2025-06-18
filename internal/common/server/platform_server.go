@@ -12,8 +12,6 @@ import (
 	"syscall"
 	"time"
 
-	ginzap "github.com/gin-contrib/zap"
-	"github.com/gin-gonic/gin"
 	grpc_middleware "github.com/grpc-ecosystem/go-grpc-middleware"
 	grpc_zap "github.com/grpc-ecosystem/go-grpc-middleware/logging/zap"
 	grpc_ctxtags "github.com/grpc-ecosystem/go-grpc-middleware/tags"
@@ -23,7 +21,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
-	log "github.com/sirupsen/logrus"
+
 	"gitlab.bjuci.io/platform-be/internal/common/client"
 	platformcodes "gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/components"
@@ -320,14 +318,12 @@ func (s *platformCommonServer) initializeGrpcServer() error {
 	interceptors = append(interceptors, []grpc.UnaryServerInterceptor{
 		// metadata -> request fields
 		metadata2pb.UnaryServerInterceptor(s.extractIncomingMetadataFields),
-		// extract certain common fields from request to context(will be logged by the following two grpc_logrus interceptors)
+		// extract certain common fields from request to context(will be logged by the following two grpc_zap interceptors)
 		grpc_ctxtags.UnaryServerInterceptor(grpc_ctxtags.WithFieldExtractor(accesslogging.ExtractFields)),
 		// access log with rpc service, method, code, duration, ...
 		grpc_zap.UnaryServerInterceptor(s.accessLogger, grpc_zap.WithDurationField(accesslogging.DurationToField)),
-		//grpc_logrus.UnaryServerInterceptor(accessLogger, grpc_logrus.WithDurationField(accesslogging.DurationToField)),
 		// log request and response payload
 		grpc_zap.PayloadUnaryServerInterceptor(s.accessLogger, accesslogging.ServerPayloadLoggingDecider),
-		//grpc_logrus.PayloadUnaryServerInterceptor(accessLogger, accesslogging.ServerPayloadLoggingDecider),
 		// validate request message by calling req.Validate()
 		grpc_validator.UnaryServerInterceptor(),
 		// RPCError -> status.Status(contains pb.ErrorResponse)
@@ -450,20 +446,11 @@ func (s *platformCommonServer) startServers(ctx context.Context, listen net.List
 			zap.S().Errorf("failed to dial grpc server: %v", err)
 		}
 
-		// gin engine
-		engine := gin.New()
-		engine.Use(ginzap.Ginzap(s.accessLogger, "2006-01-02 15:04:05.999999999Z07:00", true), gin.Recovery())
-		authenticator := authn.Middleware(log.NewEntry(log.StandardLogger()), s.authFunc)
-		for _, service := range s.httpServices {
-			service.RegisterHandlers(engine, authenticator)
-		}
-
 		// grpc-gateway server mux
 		gwmux := runtime.NewServeMux(
 			runtime.WithMetadata(s.extractMetaFromHeader),
 			runtime.WithErrorHandler(s.handleHTTPError),
 			runtime.WithOutgoingHeaderMatcher(s.exportMetaToHeader),
-			runtime.WithRoutingErrorHandler(s.buildRoutingErrorHandler(engine)),
 		)
 		for _, service := range s.services {
 			if gatewayedService, ok := service.(PlatformServiceWithGateway); ok {

@@ -42,18 +42,6 @@ func (s *platformCommonServer) exportMetaToHeader(key string) (string, bool) {
 	return key, false // ignore
 }
 
-// buildRoutingErrorHandler create RoutingErrorHandlerFunc
-func (s *platformCommonServer) buildRoutingErrorHandler(handler http.Handler) runtime.RoutingErrorHandlerFunc {
-	return func(ctx context.Context, mux *runtime.ServeMux, marshaler runtime.Marshaler, writer http.ResponseWriter, request *http.Request, httpStatus int) {
-		if httpStatus == http.StatusNotFound { // fallback to given handler
-			// trying to handle with given handler
-			handler.ServeHTTP(writer, request)
-			return
-		}
-		runtime.DefaultRoutingErrorHandler(ctx, mux, marshaler, writer, request, httpStatus)
-	}
-}
-
 // handleHttpError: expose customized http status
 func (s *platformCommonServer) handleHTTPError(ctx context.Context, mux *runtime.ServeMux, marshaler runtime.Marshaler, w http.ResponseWriter, r *http.Request, err error) {
 	st, ok := status.FromError(err)
