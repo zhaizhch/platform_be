@@ -1,11 +1,13 @@
 package authn
 
 import (
-	"fmt"
 	"strings"
 
+	"gitlab.bjuci.io/platform-be/internal/common/codes"
+	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/implementation/service"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/service"
+
 	"gorm.io/gorm"
 )
 
@@ -31,12 +33,18 @@ func ValidateAuth(checkInfo types.CheckTokenInfo) (*types.TokenUser, error) {
 	splitToken := strings.Split(checkInfo.Token, " ")
 	switch splitToken[0] {
 	case AuthzBearer:
-		return parseJWT(splitToken[1])
+		tokenUser, err := parseJWT(splitToken[1])
+		if err != nil {
+			return nil, errors.NewRPCErrorf(codes.InvalidJWT, "invalid jwt token: %v", err)
+		}
+		return tokenUser, nil
+
 	case AuthzAPIKey:
 		//TODO - lxj
 	case AuthzUserPass:
+		// CheckUserPass will return formated RPC error
 		return CheckUserPass(iamSrv, splitToken[1])
 	default:
 	}
-	return nil, fmt.Errorf("The specified Authorization cannot be recognized")
+	return nil, errors.NewRPCErrorf(codes.InvalidAuthorizationType, "the provided authorization type is not supported")
 }

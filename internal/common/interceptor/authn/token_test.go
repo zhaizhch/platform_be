@@ -7,7 +7,8 @@ import (
 
 	"github.com/stretchr/testify/suite"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	iamdb "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/implementation/db"
+
+	iamapi "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
 )
 
 type AuthMiddlewareTestSuite struct {
@@ -15,7 +16,7 @@ type AuthMiddlewareTestSuite struct {
 }
 
 func TestAuth(t *testing.T) {
-	ds := types.NewDatabaseWithDataSuite("../../../../deploy/platform/schema/iam-test.sql", &iamdb.TbUser{})
+	ds := types.NewDatabaseWithDataSuite("../../../../deploy/platform/schema/iam-test.sql", &iamapi.TbUser{})
 
 	//set the JWT sign key via env
 	os.Setenv("JWT_SIGN_KEY", "this-is-a-test-key")
@@ -28,21 +29,48 @@ func (suite *AuthMiddlewareTestSuite) TestAuth() {
 
 	adminBase64Str := base64.StdEncoding.EncodeToString([]byte("admin:admin"))
 	adminJWTStr, _, _ := GetJWT(1, "admin", 0)
+	guestBase64Str := base64.StdEncoding.EncodeToString([]byte("guest:Letmein123"))
+	guestJWTStr, _, _ := GetJWT(2, "guest", 0)
 
-	tests := []types.CheckTokenInfo{
+	tests := []struct {
+		name     string
+		userName string
+		userId   int64
+		token    string
+	}{
 		{
-			Token: "Basic " + adminBase64Str,
+			name:     "test admin basic token",
+			userName: "admin",
+			userId:   int64(1),
+			token:    "Basic " + adminBase64Str,
 		},
 		{
-			Token: "Bearer " + adminJWTStr,
+			name:     "test admin bearer token",
+			userName: "admin",
+			userId:   int64(1),
+			token:    "Bearer " + adminJWTStr,
+		},
+		{
+			name:     "test guest basic token",
+			userName: "guest",
+			userId:   int64(2),
+			token:    "Basic " + guestBase64Str,
+		},
+		{
+			name:     "test guest bearer token",
+			userName: "guest",
+			userId:   int64(2),
+			token:    "Bearer " + guestJWTStr,
 		},
 	}
 
 	for _, tt := range tests {
-		user, err := ValidateAuth(tt)
+		user, err := ValidateAuth(types.CheckTokenInfo{
+			Token: tt.token,
+		})
 		suite.Nil(err)
-		suite.Assert().Equal("admin", user.Username)
-		suite.Assert().Equal(int64(1), user.ID)
+		suite.Assert().Equal(tt.userName, user.Username)
+		suite.Assert().Equal(tt.userId, user.ID)
 	}
 
 }

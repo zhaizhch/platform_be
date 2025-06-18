@@ -8,6 +8,7 @@ import (
 	jwt "github.com/golang-jwt/jwt/v4"
 	"gitlab.bjuci.io/platform-be/internal/common/config"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+
 	"go.uber.org/zap"
 )
 
@@ -18,7 +19,7 @@ type userClaims struct {
 	jwt.RegisteredClaims
 }
 
-var TokenValidTime time.Duration
+var TokenValidTimePeriod time.Duration
 
 // JWT sign secret
 var SignKey string
@@ -26,12 +27,12 @@ var SignKey string
 const defaultExpireSeconds = 8 * 60 * 60
 
 func JWTInit() error {
-	TokenValidTime = time.Second * defaultExpireSeconds
+	TokenValidTimePeriod = time.Second * defaultExpireSeconds
 	config := config.GetConfig()
 
 	if config.Token.JWTDefautExpire > 0 {
 		//use config value if defined
-		TokenValidTime = time.Second * time.Duration(config.Token.JWTDefautExpire)
+		TokenValidTimePeriod = time.Second * time.Duration(config.Token.JWTDefautExpire)
 	}
 
 	if SignKey = GetSignKey(&config.Token); SignKey == "" {
@@ -40,7 +41,7 @@ func JWTInit() error {
 		return err
 	}
 
-	zap.S().Infof("JWT default valid seconds: %v", TokenValidTime.Seconds())
+	zap.S().Infof("JWT default valid seconds: %v", TokenValidTimePeriod.Seconds())
 	return nil
 }
 
@@ -67,7 +68,7 @@ func GetSignKey(conf *config.AuthConf) string {
 // - string: the JWT
 // - int64: the expire time in unix time seconds
 func GetJWT(userId int64, username string, validSeconds int) (string, int64, error) {
-	expire := time.Now().Add(TokenValidTime)
+	expire := time.Now().Add(TokenValidTimePeriod)
 	if validSeconds > 0 {
 		//get expire time
 		expire = time.Now().Add(time.Second * time.Duration(validSeconds))

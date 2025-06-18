@@ -62,10 +62,10 @@ func UnaryServerInterceptor(log *zap.SugaredLogger, authFunc AuthFunc) grpc.Unar
 			XForwardedFor: header.GetXForwardedFor(),
 			Token:         token,
 		}
-		user, err := authFunc(checkInfo)
-		if err != nil {
-			logger.Errorf("failed to authenticate: %v", err)
-			return nil, errors.NewRPCErrorf(codes.Unauthenticated, "unauthenticated: %v", err)
+		user, rpcErr := authFunc(checkInfo)
+		if rpcErr != nil {
+			logger.Errorf("failed to authenticate: %v", rpcErr)
+			return nil, rpcErr
 		}
 		// set user to request.header.user
 		header.User = &common.User{Id: user.ID, Username: user.Username}

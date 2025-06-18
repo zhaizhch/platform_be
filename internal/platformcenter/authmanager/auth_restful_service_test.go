@@ -7,7 +7,7 @@ import (
 
 	"github.com/stretchr/testify/suite"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	iamdb "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/implementation/db"
+	iamapi "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
 	"gitlab.bjuci.io/platform-be/proto/platform/v1/common"
 	pb "gitlab.bjuci.io/platform-be/proto/platform/v1/platformcenter/authmanager"
 )
@@ -17,7 +17,7 @@ type AuthTestSuite struct {
 }
 
 func TestAuth(t *testing.T) {
-	ds := types.NewDatabaseWithDataSuite("../../../deploy/platform/schema/iam-test.sql", &iamdb.TbUser{})
+	ds := types.NewDatabaseWithDataSuite("../../../deploy/platform/schema/iam-test.sql", &iamapi.TbUser{})
 	suite.Run(t, &AuthTestSuite{DatabaseSuiteWithData: ds})
 }
 
@@ -32,10 +32,10 @@ func (suite *AuthTestSuite) TestAuth() {
 			},
 		},
 		ResponseType: "JWTToken",
-		ValidTime:    "24h",
+		ValidPeriod:  "24h",
 	}
 
-	resp, err := platformSrv.GetToken(context.Background(), req1)
+	resp, err := platformSrv.GetAuthToken(context.Background(), req1)
 	suite.Nil(err)
 	suite.Assert().NotEqual(resp.JwtToken, "")
 	suite.Assert().GreaterOrEqual(resp.ExpireTime, time.Now().Unix()+24*60*60)
@@ -49,7 +49,7 @@ func (suite *AuthTestSuite) TestAuth() {
 		},
 	}
 
-	_, err = platformSrv.GetToken(context.Background(), req2)
+	_, err = platformSrv.GetAuthToken(context.Background(), req2)
 	suite.Nil(err)
 	suite.Assert().NotEqual(resp.JwtToken, "")
 	suite.Assert().GreaterOrEqual(resp.ExpireTime, time.Now().Unix()+8*60*60)

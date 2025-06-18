@@ -4,12 +4,13 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/prometheus/client_golang/prometheus"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/interceptor/authn"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	pb "gitlab.bjuci.io/platform-be/proto/platform/v1/platformcenter/authmanager"
+
+	"github.com/prometheus/client_golang/prometheus"
 	"google.golang.org/grpc"
 )
 
@@ -30,7 +31,7 @@ func (s *PlatformAuthService) CollectMetrics() []prometheus.Collector {
 	return []prometheus.Collector{}
 }
 
-// // AttachToServer binds AddService with a grpc server.
+// AttachToServer binds AddService with a grpc server.
 func (s *PlatformAuthService) AttachToServer(server *grpc.Server) {
 	pb.RegisterAuthServiceServer(server, s)
 }
@@ -45,10 +46,10 @@ func (s *PlatformAuthService) GetServiceHandlerRegisterFn() server.ServiceHandle
 	return pb.RegisterAuthServiceHandler
 }
 
-// GetToken function.
+// GetAuthToken function.
 // get the JWT or APIKey based on request
 // only JWT is supported now
-func (s *PlatformAuthService) GetToken(ctx context.Context, request *pb.GetTokenRequest) (reply *pb.GetTokenResponse, err error) {
+func (s *PlatformAuthService) GetAuthToken(ctx context.Context, request *pb.GetTokenRequest) (reply *pb.GetTokenResponse, err error) {
 
 	respType := request.ResponseType
 	if respType == "" {
@@ -59,11 +60,11 @@ func (s *PlatformAuthService) GetToken(ctx context.Context, request *pb.GetToken
 	//get the valid seconds from specified string
 	//when validSeconds=0, will use default value
 	validSeconds := 0
-	if request.ValidTime != "" {
+	if request.ValidPeriod != "" {
 		//GetValidSeconds will return formatted rpc error
-		seconds, err := authn.GetValidSeconds(request.ValidTime)
+		seconds, err := authn.GetValidSeconds(request.ValidPeriod)
 		if err != nil {
-			return nil, errors.NewRPCError(codes.BadValidTime, fmt.Sprintf("detail: %s", err.Error()))
+			return nil, errors.NewRPCError(codes.BadValidPeriod, fmt.Sprintf("detail: %s", err.Error()))
 		}
 		validSeconds = seconds
 	}

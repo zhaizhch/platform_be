@@ -4,7 +4,8 @@ import (
 	"testing"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	iamapi "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/implementation/api"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
+	iamapi "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
 
 	"github.com/stretchr/testify/suite"
 )
@@ -14,7 +15,7 @@ type AddAdminTestSuite struct {
 }
 
 func TestUser(t *testing.T) {
-	s := types.NewDatabaseSuite(&TbUser{})
+	s := types.NewDatabaseSuite(&api.TbUser{})
 	suite.Run(t, &AddAdminTestSuite{DatabaseSuite: s})
 }
 
@@ -22,12 +23,12 @@ func (suite *AddAdminTestSuite) TestUser() {
 	db := suite.DB()
 	iamdb := New()
 
-	userAdmin := iamapi.User{
+	userAdmin := iamapi.TbUser{
 		Username: "admin",
 		Password: "admin",
 	}
 
-	_, err := iamdb.CreateUser(db, &userAdmin)
+	err := iamdb.CreateUser(db, &userAdmin)
 	suite.Nil(err)
 
 	_, err = iamdb.GetUser(db, "admin")
