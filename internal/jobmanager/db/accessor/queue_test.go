@@ -30,7 +30,7 @@ func (suite *QueueInfoTestSuite) TestQueueInfo() {
 	info1 := &api.QueueInfo{
 		BaseModel: types.BaseModel{
 			ID:        queueID1,
-			CreatedAt: types.Datetime(time.Now().UnixMilli()),
+			CreatedAt: time.Now(),
 		},
 		NativeClusterName: "test",
 	}
@@ -41,7 +41,7 @@ func (suite *QueueInfoTestSuite) TestQueueInfo() {
 	info2 := &api.QueueInfo{
 		BaseModel: types.BaseModel{
 			ID:        queueID2,
-			CreatedAt: types.Datetime(time.Now().UnixMilli()),
+			CreatedAt: time.Now(),
 		},
 		NativeClusterName: "test",
 	}
@@ -52,7 +52,7 @@ func (suite *QueueInfoTestSuite) TestQueueInfo() {
 	info3 := &api.QueueInfo{
 		BaseModel: types.BaseModel{
 			ID:        queueID3,
-			CreatedAt: types.Datetime(time.Now().UnixMilli()),
+			CreatedAt: time.Now(),
 		},
 		NativeClusterName: "test",
 	}
