@@ -15,6 +15,8 @@ GOTEST = ${GO} test
 
 REMOTE_COMMITID := $(shell git ls-remote --heads ssh://git@gitlab.bjuci.io:222/ai-platform/platform-be.git refs/heads/main | cut -f 1)
 
+LOCALFVT_PARALLEL := 8
+
 BUF = $(if $(BUFTOKEN),BUF_TOKEN=$(BUFTOKEN) )buf
 # Get OS architecture
 OSARCH=$(shell uname -m)
@@ -47,6 +49,10 @@ endif
 
 ##@ Development
 
+local: lint ut pack_bins localfvt-smoke ## for local test
+
+citest: lint ut pack_bins localfvt-all ## For ci test
+
 ut: pbgen deps ## Run unit tests
 	@echo -e "${INFO}running unittests(go test)...${EINFO}"
 	${GOTEST} ./...
@@ -72,6 +78,7 @@ pbgen: ## Generate protobuf files
 deps: pbgen ## Update dependencies and generate protobuf files
 	@echo -e "${INFO}running the go mod tidy...${EINFO}"
 	go mod tidy
+	go install github.com/grpc-ecosystem/grpc-health-probe@latest
 
 lint: pbgen ## Run golangci-lint
 	@echo -e "${INFO}running the golangci-lint...${EINFO}"
@@ -82,15 +89,33 @@ cmd: pbgen deps ut ## Build platform binaries
 	@mkdir -p ${OUTDIR}/platform/bin
 	${GOBUILD} -o ${OUTDIR}/platform/bin/ $(PLATFORM_BINARIES_SRCS)
 
-pack_bins: cmd
+pack_bins: cmd ## Packing all platform binaries
 	@echo -e "${INFO}packaging $@ file...${EINFO}"
 	@mkdir -p ${OUTDIR}/platform/configs ${OUTDIR}/platform/database/platform/ ${OUTDIR}/platform/meta
 
 	@cp -r ./configs/platform/pgsql ${OUTDIR}/platform/configs
-	@cp -r ./deploy/platform/schema ${OUTDIR}/platform/database/platform/
+	@cp -r ./deploy/platform/schema ./deploy/platform/init ${OUTDIR}/platform/database/platform/
 	@cp -r ./build/package/platform/* ./build/package/platform_pgsqld.yaml ${OUTDIR}/platform/meta/
 
 	tar -cf ${OUTDIR}/bins.tar -C ${OUTDIR}/platform .
+
+localfvt-smoke: pack_bins deps ## smoke test
+	@echo -e "\e[1;33m[localfvt/smoke]:\e[1;36m running localfvt smoke cases on $(UNAME_S)...\e[1;0m"
+	if [ ${REL_OSARCH} = linux/amd64 ];then\
+		pytest . -m smoke -n $(LOCALFVT_PARALLEL);\
+	elif [ ${REL_OSARCH} = linux/arm64 ] || [ ${REL_OSARCH} = darwin/amd64 ];then\
+		pytest -c pytest.arm64.ini . -m smoke;\
+	fi
+
+localfvt-all: pack_bins deps ## all fvt test
+	@echo -e "\e[1;33m[localfvt/all]:\e[1;36m running all localfvt tests on $(UNAME_S)...\e[1;0m"
+	if [ ${REL_OSARCH} = linux/amd64 ];then\
+		pytest . -n $(LOCALFVT_PARALLEL);\
+	elif [ ${REL_OSARCH} = linux/arm64 ] || [ ${REL_OSARCH} = darwin/amd64 ];then\
+		pytest -c pytest.arm64.ini .;\
+	fi
+
+
 ##@ Help
 
 help: ## Display this help message

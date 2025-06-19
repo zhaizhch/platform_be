@@ -9,6 +9,7 @@ output/
 logs/
 playground/
 swagger/
+.pytest_cache
 
 #protos
 *.pb.go

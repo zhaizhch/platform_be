@@ -23,13 +23,12 @@ commands:
     cmds:
       - ./bin/platformcenter
     flags:
-      name: *Name
       service-port: ${meta.ports.grpc}
       gateway-port: ${meta.ports.restful}
-      config-path: configs/**/*.yaml
+      config-path: configs/**/[^.]*.yaml
       internal-job-manager-endpoint: ${JobManagerServer:exposes.grpc}
 
-bbox:
+localfvt:
   scope: case
   patches:
     - action: allocate-port
@@ -43,4 +42,4 @@ bbox:
     - action: append-kv-pairs
       target: commands.start.flags
       values:
-        fake-k8s-client: true
+        log-level: 0

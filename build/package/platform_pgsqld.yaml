@@ -3,14 +3,14 @@ kind: pgsql-server
 meta:
   hostname: localhost
   port: 5432
-  username: root
+  username: postgres
   password: 123456
   maxOpenConns: 20
   maxIdleConns: 2
   connMaxLifetime: 10m
-  image: "postgres:17"
+  image: "hub.bjuci.io/ai-platform/aipilot-postgresql:16-amd64"
 
-bbox:
+localfvt:
   scope: global
   patches:
     - action: allocate-port
