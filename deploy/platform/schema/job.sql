@@ -1,12 +1,11 @@
-CREATE TABLE
-    `job`
+CREATE TABLE job
 (
-    `id`             BINARY(16) NOT NULL,
-    `created_at`     BIGINT,
-    `updated_at`     BIGINT,
-    `deleted_at`     BIGINT,
-    `native_cluster` VARCHAR(256) NOT NULL,
-    INDEX            `ecda`(`created_time`,`deleted_time`),
-    PRIMARY KEY (`id`)
-) ENGINE = innodb
-  DEFAULT CHARSET = utf8mb4;
+    id             uuid NOT NULL,
+    created_at     TIMESTAMP,
+    updated_at     TIMESTAMP,
+    deleted_at     TIMESTAMP,
+    native_cluster VARCHAR(256) NOT NULL,
+    PRIMARY KEY (id)
+);
+
+CREATE INDEX ecda ON job (created_at, deleted_at);

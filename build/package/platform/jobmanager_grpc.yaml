@@ -3,6 +3,7 @@ kind: grpc-server
 meta:
   ports:
     grpc: 7080
+    metrics: 9090
 
 exposes:
   grpc:
@@ -19,17 +20,21 @@ commands:
     flags:
       name: *Name
       service-port: ${meta.ports.grpc}
-      config-path: configs/**/*.yaml
+      monitor-port: ${meta.ports.metrics}
+      config-path: configs/**/[^.]*.yaml
       center-endpoint: ${PlatformCenter:exposes.grpc}
 
-bbox:
+localfvt:
   scope: case
   patches:
     - action: allocate-port
       target: meta.ports.grpc
+    - action: allocate-port
+      target: meta.ports.metrics
     - action: append-kv-pairs
       target: commands.start.flags
       values:
         fake-k8s-client: true
+        fake-qm-client: true
     - action: local-endpoint
       target: commands.start.flags.center-endpoint

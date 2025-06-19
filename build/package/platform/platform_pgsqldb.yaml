@@ -1,0 +1,35 @@
+name: PlatformPgsqlDB
+kind: pgsql-db
+meta:
+  dbname: platformdb
+  schema: database/platform/schema
+  init: database/platform/init
+  pgsqld:
+    username: ${PlatformPgsqld:meta.username}
+    password: ${PlatformPgsqld:meta.password}
+    hostname: ${PlatformPgsqld:meta.hostname}
+    port: ${PlatformPgsqld:meta.port}
+
+exposes:
+  client-conf:
+    kind: yaml-file
+    path: configs/pgsql/pgsql-client.yaml
+    content:
+      db:
+        master:
+          host: ${PlatformPgsqld:meta.hostname}
+          port: ${PlatformPgsqld:meta.port}
+          user: ${PlatformPgsqld:meta.username}
+          password: ${PlatformPgsqld:meta.password}
+          dbname: ${meta.dbname}
+          maxOpenConns: 20
+          maxIdleConns: 2
+          connMaxLifetime: 10m
+          debug: true
+          logSql: true
+
+localfvt:
+  scope: session
+  patches:
+    - action: append-uid
+      target: meta.dbname

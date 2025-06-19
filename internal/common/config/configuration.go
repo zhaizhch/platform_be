@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"gitlab.bjuci.io/platform-be/internal/common/filewatcher"
@@ -13,7 +14,6 @@ import (
 	"github.com/jinzhu/copier"
 	"github.com/spf13/viper"
 	"go.uber.org/zap"
-	"path/filepath"
 )
 
 // Validate validates configuration.
@@ -37,12 +37,18 @@ func (c Configuration) String() string {
 // ParseConfigs read group of config files in yaml
 func ParseConfigs(pathPattern string) {
 	matches, err := filepath.Glob(pathPattern)
+	zap.S().Infof("%s", pathPattern)
 	if err != nil {
 		zap.S().Panicf("list the config files(%v) failed. error: %v", pathPattern, err)
 	}
 
 	var mergedBuf bytes.Buffer
 	for _, configFile := range matches {
+		if strings.HasPrefix(configFile, ".") {
+			zap.S().Infof("ignore %s", configFile)
+			continue
+		}
+		zap.S().Infof("AAAAAAAAA: %s", configFile)
 		reader, newErr := os.Open(configFile)
 		if newErr != nil {
 			zap.S().Panicf("open config file(%s) failed. error: %v", configFile, newErr)

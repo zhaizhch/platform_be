@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="pytest" errors="1" failures="0" skipped="0" tests="1" time="0.302" timestamp="2025-06-16T09:47:10.948087" hostname="rivendell.local"><testcase classname="test.localfvt.platformcenter.test_jm.TestJobManager" name="test_jm_service" time="0.000"><error message="failed on setup with &quot;file /Users/mxb/SourceCode/GolandProjects/platform-be/test/localfvt/platformcenter/test_jm.py, line 7&#10;      @pytest.mark.smoke&#10;      def test_jm_service(self, ctx):&#10;E       fixture 'ctx' not found&#10;&gt;       available fixtures: cache, capfd, capfdbinary, caplog, capsys, capsysbinary, doctest_namespace, monkeypatch, pytestconfig, record_property, record_testsuite_property, record_xml_attribute, recwarn, testrun_uid, tmp_path, tmp_path_factory, tmpdir, tmpdir_factory, worker_id&#10;&gt;       use 'pytest --fixtures [testpath]' for help on them.&#10;&#10;/Users/mxb/SourceCode/GolandProjects/platform-be/test/localfvt/platformcenter/test_jm.py:7&quot;">file /Users/mxb/SourceCode/GolandProjects/platform-be/test/localfvt/platformcenter/test_jm.py, line 7
+      @pytest.mark.smoke
+      def test_jm_service(self, ctx):
+E       fixture 'ctx' not found
+&gt;       available fixtures: cache, capfd, capfdbinary, caplog, capsys, capsysbinary, doctest_namespace, monkeypatch, pytestconfig, record_property, record_testsuite_property, record_xml_attribute, recwarn, testrun_uid, tmp_path, tmp_path_factory, tmpdir, tmpdir_factory, worker_id
+&gt;       use 'pytest --fixtures [testpath]' for help on them.
+
+/Users/mxb/SourceCode/GolandProjects/platform-be/test/localfvt/platformcenter/test_jm.py:7</error></testcase></testsuite></testsuites>
