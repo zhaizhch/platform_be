@@ -41,7 +41,8 @@ type Redis struct {
 
 // configuration related to token/key
 type AuthConf struct {
-	JWTDefautExpire     int64  `mapstructure:"jwtDefaultExpire"`
+	//require jwt valid time period to >=10 minutes and <=24 hours
+	JWTDefaultExpire    int64  `mapstructure:"jwtDefaultExpire" validate:"min=600,max=86400"`
 	JWTSignKey          string `mapstructure:"jwtSignKey"`
 	APIKeyDefaultExpire int64  `mapstructure:"apikeyDefaultExpire"`
 }

@@ -3,6 +3,7 @@ package authn
 import (
 	"strings"
 
+	"gitlab.bjuci.io/platform-be/internal/common/auth"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
@@ -14,7 +15,7 @@ import (
 var iamSrv service.IAMService
 
 func Init(db *gorm.DB) error {
-	if err := JWTInit(); err != nil {
+	if err := auth.JWTInit(); err != nil {
 		return err
 	}
 
@@ -33,7 +34,7 @@ func ValidateAuth(checkInfo types.CheckTokenInfo) (*types.TokenUser, error) {
 	splitToken := strings.Split(checkInfo.Token, " ")
 	switch splitToken[0] {
 	case AuthzBearer:
-		tokenUser, err := parseJWT(splitToken[1])
+		tokenUser, err := auth.ParseJWT(splitToken[1])
 		if err != nil {
 			return nil, errors.NewRPCErrorf(codes.InvalidJWT, "invalid jwt token: %v", err)
 		}

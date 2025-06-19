@@ -1,14 +1,14 @@
-package authn
+package auth
 
 import (
 	"fmt"
 	"os"
 	"time"
 
-	jwt "github.com/golang-jwt/jwt/v4"
 	"gitlab.bjuci.io/platform-be/internal/common/config"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 
+	jwt "github.com/golang-jwt/jwt/v4"
 	"go.uber.org/zap"
 )
 
@@ -30,13 +30,19 @@ func JWTInit() error {
 	TokenValidTimePeriod = time.Second * defaultExpireSeconds
 	config := config.GetConfig()
 
-	if config.Token.JWTDefautExpire > 0 {
+	if config.Token.JWTDefaultExpire > 0 {
 		//use config value if defined
-		TokenValidTimePeriod = time.Second * time.Duration(config.Token.JWTDefautExpire)
+		TokenValidTimePeriod = time.Second * time.Duration(config.Token.JWTDefaultExpire)
 	}
 
 	if SignKey = GetSignKey(&config.Token); SignKey == "" {
 		err := fmt.Errorf("failed to get JWT sign key")
+		zap.S().Errorf(err.Error())
+		return err
+	}
+
+	if valid := isValidHS256Key(SignKey); !valid {
+		err := fmt.Errorf("The JWT sign key does not satisfy requirement.")
 		zap.S().Errorf(err.Error())
 		return err
 	}
@@ -52,12 +58,6 @@ func GetSignKey(conf *config.AuthConf) string {
 	if keyInEnv != "" {
 		conf.JWTSignKey = keyInEnv
 		zap.S().Info("JWT sign key has been udpated from environment variable")
-	} else {
-		//compatible with old env name
-		keyInOldEnv := os.Getenv("SECRET_KEY")
-		if keyInOldEnv != "" {
-			conf.JWTSignKey = keyInOldEnv
-		}
 	}
 	return conf.JWTSignKey
 }
@@ -94,7 +94,7 @@ func GetJWT(userId int64, username string, validSeconds int) (string, int64, err
 	return tokenSigned, expire.Unix(), nil
 }
 
-func parseJWT(jwtToken string) (*types.TokenUser, error) {
+func ParseJWT(jwtToken string) (*types.TokenUser, error) {
 	//validate the signature and parse the claims in token
 	token, err := jwt.ParseWithClaims(jwtToken, &userClaims{}, func(token *jwt.Token) (interface{}, error) {
 		return []byte(SignKey), nil
@@ -110,4 +110,23 @@ func parseJWT(jwtToken string) (*types.TokenUser, error) {
 		}, nil
 	}
 	return nil, fmt.Errorf("failed to validate the JWT token")
+}
+
+// isValidHS256Key check the provided key to satisfy required format
+func isValidHS256Key(secret string) bool {
+	// 32 bytes - 64 bytes to match the SHA-256 algorithm strength
+	if len([]byte(secret)) < 32 || len([]byte(secret)) > 64 {
+		zap.S().Errorf("the key's length must be among 32 bytes to 64 bytes")
+		return false
+	}
+
+	// require to be ASCII printable characters from 33-126, do not allow space
+	for _, c := range secret {
+		if c <= 32 || c > 126 {
+			zap.S().Errorf("the key's characters must be in the ASCII range of 33 to 126")
+			return false
+		}
+	}
+
+	return true
 }

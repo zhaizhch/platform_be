@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"gitlab.bjuci.io/platform-be/internal/common/auth"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/interceptor/authn"
@@ -73,7 +74,7 @@ func (s *PlatformAuthService) GetAuthToken(ctx context.Context, request *pb.GetT
 	case authn.API_KEY:
 		//TODO - lxj add APIKey part
 	case authn.JWT_TOKEN:
-		token, expire, err := authn.GetJWT(request.Header.User.Id, request.Header.User.Username, validSeconds)
+		token, expire, err := auth.GetJWT(request.Header.User.Id, request.Header.User.Username, validSeconds)
 		if err != nil {
 			return nil, errors.NewRPCError(codes.FailGenerateJWT, fmt.Sprintf("detail: %s", err.Error()))
 		}
