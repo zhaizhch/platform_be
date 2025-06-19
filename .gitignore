@@ -16,4 +16,7 @@ swagger/
 *.pb.gw.go
 *.pb.validate.go
 
+#pytest
+localfvt-pytest.xml
+
 buf.lock
