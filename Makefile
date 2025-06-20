@@ -78,7 +78,10 @@ pbgen: ## Generate protobuf files
 deps: pbgen ## Update dependencies and generate protobuf files
 	@echo -e "${INFO}running the go mod tidy...${EINFO}"
 	go mod tidy
+	@echo -e "${INFO}running the go install...${EINFO}"
 	go install github.com/grpc-ecosystem/grpc-health-probe@latest
+	@echo -e "${INFO}running pip installing...${EINFO}"
+	python3 -m pip install -r requirements.txt
 
 lint: pbgen ## Run golangci-lint
 	@echo -e "${INFO}running the golangci-lint...${EINFO}"
