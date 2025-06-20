@@ -92,12 +92,13 @@ class PgsqlServer(instance.Instance):
             labels=labels, environment=envs,
             detach=True)
 
+        health_chk = f"pg_isready -h localhost -p{self._port}"
         retcode = -1
         while retcode != 0:
-            time.sleep(1)
+            time.sleep(0.5)
 
             try:
-                retcode, _ = self._container.exec_run("pg_isready")
+                retcode, _ = subprocess.getstatusoutput(health_chk)
             except:
                 retcode = -1
 
