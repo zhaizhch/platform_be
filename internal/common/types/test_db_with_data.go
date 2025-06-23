@@ -19,7 +19,7 @@ func NewDatabaseWithDataSuite(filePath string, tables ...interface{}) *DatabaseS
 	}
 }
 
-// run the file to init data before each test
+// BeforeTest run the file to init data before each test
 func (ts *DatabaseSuiteWithData) BeforeTest(suiteName, testName string) {
 	sqlBytes, _ := os.ReadFile(ts.filePath)
 

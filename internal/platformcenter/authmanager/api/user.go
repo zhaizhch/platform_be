@@ -6,7 +6,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 )
 
-type TbUser struct {
+type User struct {
 	types.BaseModelIntID
 
 	Username    string       `gorm:"type:varchar(63); not null"`

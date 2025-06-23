@@ -21,28 +21,28 @@ type userClaims struct {
 
 var TokenValidTimePeriod time.Duration
 
-// JWT sign secret
+// SignKey JWT sign secret
 var SignKey string
 
 const defaultExpireSeconds = 8 * 60 * 60
 
 func JWTInit() error {
 	TokenValidTimePeriod = time.Second * defaultExpireSeconds
-	config := config.GetConfig()
+	configInstance := config.GetConfig()
 
-	if config.Token.JWTDefaultExpire > 0 {
+	if configInstance.Token.JWTDefaultExpire > 0 {
 		//use config value if defined
-		TokenValidTimePeriod = time.Second * time.Duration(config.Token.JWTDefaultExpire)
+		TokenValidTimePeriod = time.Second * time.Duration(configInstance.Token.JWTDefaultExpire)
 	}
 
-	if SignKey = GetSignKey(&config.Token); SignKey == "" {
+	if SignKey = GetSignKey(&configInstance.Token); SignKey == "" {
 		err := fmt.Errorf("failed to get JWT sign key")
 		zap.S().Errorf(err.Error())
 		return err
 	}
 
 	if valid := isValidHS256Key(SignKey); !valid {
-		err := fmt.Errorf("The JWT sign key does not satisfy requirement.")
+		err := fmt.Errorf("the JWT sign key does not satisfy requirement.")
 		zap.S().Errorf(err.Error())
 		return err
 	}
@@ -62,7 +62,7 @@ func GetSignKey(conf *config.AuthConf) string {
 	return conf.JWTSignKey
 }
 
-// Generate the JWT with the provided user claims
+// GetJWT Generate the JWT with the provided user claims
 // validSeconds: the caller specified expire time; when <= 0, use the default valid time
 // return values:
 // - string: the JWT
@@ -94,6 +94,7 @@ func GetJWT(userId int64, username string, validSeconds int) (string, int64, err
 	return tokenSigned, expire.Unix(), nil
 }
 
+// ParseJWT parse the provided JWT token and return the contained user info
 func ParseJWT(jwtToken string) (*types.TokenUser, error) {
 	//validate the signature and parse the claims in token
 	token, err := jwt.ParseWithClaims(jwtToken, &userClaims{}, func(token *jwt.Token) (interface{}, error) {

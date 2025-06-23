@@ -10,8 +10,9 @@ import (
 	"gorm.io/gorm"
 )
 
-func (userdb *iamDB) GetUser(db *gorm.DB, username string) (*api.TbUser, error) {
-	user := &api.TbUser{}
+// Getuser query the user with provided username
+func (userdb *iamDB) GetUser(db *gorm.DB, username string) (*api.User, error) {
+	user := &api.User{}
 	tx := db.Find(user, "username = ?", username)
 	if err := tx.Error; err != nil {
 		zap.S().Errorf("failed to check user with username %s, error: %v", username, err.Error())
@@ -28,7 +29,8 @@ func (userdb *iamDB) GetUser(db *gorm.DB, username string) (*api.TbUser, error) 
 
 }
 
-func (userdb *iamDB) CreateUser(db *gorm.DB, user *api.TbUser) error {
+// CreateUser create a new user
+func (userdb *iamDB) CreateUser(db *gorm.DB, user *api.User) error {
 	user.Password = util.EncodeMd5(user.Password)
 	user.LastLoginAt = sql.NullTime{Valid: false}
 

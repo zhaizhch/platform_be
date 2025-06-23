@@ -15,7 +15,7 @@ type AddAdminTestSuite struct {
 }
 
 func TestUser(t *testing.T) {
-	s := types.NewDatabaseSuite(&api.TbUser{})
+	s := types.NewDatabaseSuite(&api.User{})
 	suite.Run(t, &AddAdminTestSuite{DatabaseSuite: s})
 }
 
@@ -23,7 +23,7 @@ func (suite *AddAdminTestSuite) TestUser() {
 	db := suite.DB()
 	iamdb := New()
 
-	userAdmin := iamapi.TbUser{
+	userAdmin := iamapi.User{
 		Username: "admin",
 		Password: "admin",
 	}

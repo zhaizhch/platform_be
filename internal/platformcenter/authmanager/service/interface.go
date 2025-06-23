@@ -11,7 +11,7 @@ import (
 // IAMService interface
 type IAMService interface {
 	// CheckUserPass check user's password and return user's info if succeed
-	CheckUserPass(username, password string) (*api.TbUser, *iamapi.AuthErr)
+	CheckUserPass(username, password string) (*api.User, *iamapi.AuthErr)
 }
 
 type iamService struct {
@@ -19,7 +19,7 @@ type iamService struct {
 	IAMDB iamdb.IAMDB
 }
 
-// Initialize func
+// New func
 func New(db *gorm.DB) IAMService {
 	return &iamService{
 		DB:    db,

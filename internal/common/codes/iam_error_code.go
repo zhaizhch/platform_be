@@ -8,20 +8,23 @@ import (
 
 var (
 	/* iam related */
-	/* note:
-	 *  due to auth is special and we want to hide some details about failure, so the "reason" part will give
-	 *  more general reason like "Unauthenticated" for different cases. And the error message will give more details.
-	 *  For httpstatus code, will do some distinguish.
-	 *  For clearness, some errors with different name may share same reason&rpccode&httpstatuscode
+	/*
+	* To maintain security around authentication failures, specific error details will be concealed.
+	* The reason field will provide only a high-level, generic cause (e.g., "Unauthenticated")
+	* applicable to multiple error scenarios.
+	* Detailed diagnostics will instead appear in the error_message field.
+	* While distinct HTTP status codes will differentiate error types, note that
+	* certain errors — even with different names — may share identical reason, RPC code (rpcCode),
+	* and HTTP status code (httpCode) values for consistency and clarity.
 	 */
 
 	// BadValidPeriod bad valid time period specified
 	BadValidPeriod = Factory.RegisterCode("070101", "BadValidPeriod", codes.InvalidArgument, http.StatusBadRequest)
 	//FailGenerateJWT fail to generate JWT
 	FailGenerateJWT = Factory.RegisterCode("070102", "FailGenerateJWT", codes.Internal, http.StatusInternalServerError)
-	//FailOnDBOps fail on DB operations
+	//AuthFailOnDBOpsFail fail on DB operations
 	AuthFailOnDBOpsFail = Factory.RegisterCode("070103", "Unauthenticated", codes.Internal, http.StatusInternalServerError)
-	//DBNotReady DB is not ready yet, tmporary code, remove later TODO - lxj
+	//AuthFailWithDBNotReady DB is not ready yet, tmporary code, remove later TODO - lxj
 	AuthFailWithDBNotReady = Factory.RegisterCode("070104", "Unauthenticated", codes.Internal, http.StatusInternalServerError)
 	//InvalidPassword password is invalid
 	InvalidPassword = Factory.RegisterCode("070105", "Unauthenticated", codes.Unauthenticated, http.StatusUnauthorized)

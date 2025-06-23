@@ -6,11 +6,11 @@ import (
 	"os"
 	"testing"
 
-	"github.com/stretchr/testify/suite"
 	"gitlab.bjuci.io/platform-be/internal/common/auth"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-
 	iamapi "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
+
+	"github.com/stretchr/testify/suite"
 )
 
 type AuthMiddlewareTestSuite struct {
@@ -18,7 +18,7 @@ type AuthMiddlewareTestSuite struct {
 }
 
 func TestAuth(t *testing.T) {
-	ds := types.NewDatabaseWithDataSuite("../../../../deploy/platform/schema/iam-test.sql", &iamapi.TbUser{})
+	ds := types.NewDatabaseWithDataSuite("../../../../deploy/platform/init/iam.sql", &iamapi.User{})
 
 	//set the JWT sign key via env
 	os.Setenv("JWT_SIGN_KEY", generateHS256Key())

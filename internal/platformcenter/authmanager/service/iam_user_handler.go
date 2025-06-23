@@ -1,6 +1,9 @@
 package service
 
 import (
+	"errors"
+	"fmt"
+
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/common/util"
@@ -11,11 +14,12 @@ import (
 	"gorm.io/gorm"
 )
 
-func (iams *iamService) CheckUserPass(username, password string) (*api.TbUser, *iamapi.AuthErr) {
+// CheckUserPass check the username and password and return the user info if they are valid
+func (iams *iamService) CheckUserPass(username, password string) (*api.User, *iamapi.AuthErr) {
 	if iams.DB == nil {
 		//TODO - lxj haven't connected to real DB yet, just allow admin/admin for DB disabled case
 		if username == "admin" && password == "admin" {
-			return &api.TbUser{
+			return &api.User{
 				BaseModelIntID: types.BaseModelIntID{
 					ID: int64(1),
 				},
@@ -30,11 +34,15 @@ func (iams *iamService) CheckUserPass(username, password string) (*api.TbUser, *
 	userInfo, err := iams.IAMDB.GetUser(iams.DB, username)
 	if err != nil {
 		//for user not exist case, will return different http statuscode
-		if err == gorm.ErrRecordNotFound {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, &iamapi.AuthErr{
 				ErrorCode:   codes.AuthFailOnUserNotExist,
 				ErrorDetail: "the user is not found",
 			}
+		}
+		return nil, &iamapi.AuthErr{
+			ErrorCode:   codes.AuthFailOnDBOpsFail,
+			ErrorDetail: fmt.Sprintf("the DB operation fails with error '%v'", err.Error()),
 		}
 	}
 

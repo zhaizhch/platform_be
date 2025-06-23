@@ -9,6 +9,6 @@ const (
 
 // supported token types
 const (
-	JWT_TOKEN = "JWTToken"
-	API_KEY   = "APIKey"
+	JWTToken = "JWTToken"
+	APIKey   = "APIKey"
 )

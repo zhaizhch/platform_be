@@ -1,5 +1,5 @@
-CREATE TABLE tb_users (
-    id BIGINT PRIMARY KEY,
+CREATE TABLE users (
+    id BIGSERIAL PRIMARY KEY,
     created_at TIMESTAMPTZ,
     updated_at TIMESTAMPTZ,
     deleted_at TIMESTAMPTZ,
@@ -9,5 +9,3 @@ CREATE TABLE tb_users (
     phone VARCHAR(31),
     email VARCHAR(127)
 );
-
-INSERT INTO tb_users (username, password) VALUES ('admin','21232f297a57a5a743894a0e4a801fc3');

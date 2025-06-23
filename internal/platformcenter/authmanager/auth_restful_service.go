@@ -55,7 +55,7 @@ func (s *PlatformAuthService) GetAuthToken(ctx context.Context, request *pb.GetT
 	respType := request.ResponseType
 	if respType == "" {
 		//by default, generate JWT
-		respType = authn.JWT_TOKEN
+		respType = authn.JWTToken
 	}
 
 	//get the valid seconds from specified string
@@ -71,16 +71,16 @@ func (s *PlatformAuthService) GetAuthToken(ctx context.Context, request *pb.GetT
 	}
 
 	switch respType {
-	case authn.API_KEY:
+	case authn.APIKey:
 		//TODO - lxj add APIKey part
-	case authn.JWT_TOKEN:
+	case authn.JWTToken:
 		token, expire, err := auth.GetJWT(request.Header.User.Id, request.Header.User.Username, validSeconds)
 		if err != nil {
 			return nil, errors.NewRPCError(codes.FailGenerateJWT, fmt.Sprintf("detail: %s", err.Error()))
 		}
 		return &pb.GetTokenResponse{
-			ExpireTime: expire,
-			JwtToken:   token,
+			ExpiredTime: expire,
+			JwtToken:    token,
 		}, nil
 	}
 

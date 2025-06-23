@@ -32,8 +32,8 @@ message GetTokenRequest{
 }
 
 message GetTokenResponse {
-  // expire time of API Key or JWT
-  int64 expire_time = 1;
+  // expired time of API Key or JWT
+  int64 expired_time = 1;
   // jwt token, only return when response type is JWTToken
   string jwt_token = 2 [ (validate.rules).string = {ignore_empty : true} ];
   // API key id, only return when response type is APIKey

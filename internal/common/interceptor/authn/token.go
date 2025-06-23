@@ -24,7 +24,7 @@ func Init(db *gorm.DB) error {
 	return nil
 }
 
-// parse the authorization in header
+// ValidateAuth validate the authorization in header
 // the Authorization can be in three formats:
 //   - Bearer $token
 //   - Bearer $apikey
