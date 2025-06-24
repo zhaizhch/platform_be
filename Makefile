@@ -96,8 +96,7 @@ pack_bins: cmd ## Packing all platform binaries
 	@echo -e "${INFO}packaging $@ file...${EINFO}"
 	@mkdir -p ${OUTDIR}/platform/configs ${OUTDIR}/platform/database/platform/ ${OUTDIR}/platform/meta
 
-	@cp -r ./configs/platform/pgsql ${OUTDIR}/platform/configs
-	@cp -r ./configs/platform/auth ${OUTDIR}/platform/configs
+	@cp -r ./configs/platform/pgsql ./configs/platform/auth ${OUTDIR}/platform/configs
 	@cp -r ./deploy/platform/schema ./deploy/platform/init ${OUTDIR}/platform/database/platform/
 	@cp -r ./build/package/platform/* ./build/package/platform_pgsqld.yaml ${OUTDIR}/platform/meta/
 

@@ -24,7 +24,7 @@ var (
 	FailGenerateJWT = Factory.RegisterCode("070102", "FailGenerateJWT", codes.Internal, http.StatusInternalServerError)
 	//AuthFailOnDBOpsFail fail on DB operations
 	AuthFailOnDBOpsFail = Factory.RegisterCode("070103", "Unauthenticated", codes.Internal, http.StatusInternalServerError)
-	//AuthFailWithDBNotReady DB is not ready yet, tmporary code, remove later TODO - lxj
+	//AuthFailWithDBNotReady DB is not ready yet, temporary code, remove later TODO - lxj
 	AuthFailWithDBNotReady = Factory.RegisterCode("070104", "Unauthenticated", codes.Internal, http.StatusInternalServerError)
 	//InvalidPassword password is invalid
 	InvalidPassword = Factory.RegisterCode("070105", "Unauthenticated", codes.Unauthenticated, http.StatusUnauthorized)

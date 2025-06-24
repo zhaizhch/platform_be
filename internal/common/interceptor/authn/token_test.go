@@ -21,7 +21,7 @@ func TestAuth(t *testing.T) {
 	ds := types.NewDatabaseWithDataSuite("../../../../deploy/platform/init/iam.sql", &iamapi.User{})
 
 	//set the JWT sign key via env
-	os.Setenv("JWT_SIGN_KEY", generateHS256Key())
+	_ = os.Setenv("JWT_SIGN_KEY", generateHS256Key())
 
 	suite.Run(t, &AuthMiddlewareTestSuite{DatabaseSuiteWithData: ds})
 }

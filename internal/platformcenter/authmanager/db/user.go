@@ -10,7 +10,7 @@ import (
 	"gorm.io/gorm"
 )
 
-// Getuser query the user with provided username
+// GetUser query the user with provided username
 func (userdb *iamDB) GetUser(db *gorm.DB, username string) (*api.User, error) {
 	user := &api.User{}
 	tx := db.Find(user, "username = ?", username)
@@ -34,7 +34,7 @@ func (userdb *iamDB) CreateUser(db *gorm.DB, user *api.User) error {
 	user.Password = util.EncodeMd5(user.Password)
 	user.LastLoginAt = sql.NullTime{Valid: false}
 
-	//TODO - lxj leave the transaction here as role related hanlding will be added later
+	//TODO - lxj leave the transaction here as role related handling will be added later
 	// remove this comment after the role handling are added
 	err := db.Transaction(func(tx *gorm.DB) error {
 		//create user

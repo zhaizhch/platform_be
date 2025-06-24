@@ -42,7 +42,7 @@ func JWTInit() error {
 	}
 
 	if valid := isValidHS256Key(SignKey); !valid {
-		err := fmt.Errorf("the JWT sign key does not satisfy requirement.")
+		err := fmt.Errorf("the JWT sign key does not satisfy requirement")
 		zap.S().Errorf(err.Error())
 		return err
 	}
@@ -57,7 +57,7 @@ func GetSignKey(conf *config.AuthConf) string {
 	keyInEnv := os.Getenv("JWT_SIGN_KEY")
 	if keyInEnv != "" {
 		conf.JWTSignKey = keyInEnv
-		zap.S().Info("JWT sign key has been udpated from environment variable")
+		zap.S().Info("JWT sign key has been updated from environment variable")
 	}
 	return conf.JWTSignKey
 }
