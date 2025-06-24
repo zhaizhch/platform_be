@@ -1,0 +1,45 @@
+syntax = "proto3";
+
+option go_package = "gitlab.bjuci.io/platform-be/proto/platform/v1/platformcenter";
+package platform.v1.platformcenter;
+
+import "validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/empty.proto";
+
+import "platform/v1/common/header.proto";
+
+
+service AuthService {
+  rpc GetAuthToken(GetTokenRequest) returns (GetTokenResponse) {
+    option (google.api.http) = {
+      post : "/api/v1/iam/auth/token" //uri
+      body : "*"
+    };
+  }
+}
+
+
+message GetTokenRequest{
+  platform.v1.common.Header header= 1;
+
+  //response type: JWTToken or APIKey
+  string response_type = 11 [(validate.rules).string = {ignore_empty : true, in: ["JWTToken", "APIKey"] }];
+  //token or key's valid time period
+  string valid_period = 12 [(validate.rules).string = {ignore_empty : true, pattern: "^[0-9]+[DdMmHh]$"}];
+  // key's description
+  string description = 13 [ (validate.rules).string = {ignore_empty : true,  max_len: 1000} ];
+}
+
+message GetTokenResponse {
+  // expired time of API Key or JWT
+  int64 expired_time = 1;
+  // jwt token, only return when response type is JWTToken
+  string jwt_token = 2 [ (validate.rules).string = {ignore_empty : true} ];
+  // API key id, only return when response type is APIKey
+  string key_id = 3 [ (validate.rules).string = {ignore_empty : true, uuid : true} ];
+  // API key, only return when response type is APIKey
+  string api_key = 4  [ (validate.rules).string = {ignore_empty : true} ];
+}
+
+

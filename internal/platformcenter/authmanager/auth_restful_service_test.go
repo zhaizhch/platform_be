@@ -1,0 +1,57 @@
+package authmanager
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"gitlab.bjuci.io/platform-be/internal/common/types"
+	iamapi "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
+	"gitlab.bjuci.io/platform-be/proto/platform/v1/common"
+	pb "gitlab.bjuci.io/platform-be/proto/platform/v1/platformcenter/authmanager"
+
+	"github.com/stretchr/testify/suite"
+)
+
+type AuthTestSuite struct {
+	*types.DatabaseSuiteWithData
+}
+
+func TestAuth(t *testing.T) {
+	ds := types.NewDatabaseWithDataSuite("../../../deploy/platform/init/iam.sql", &iamapi.User{})
+	suite.Run(t, &AuthTestSuite{DatabaseSuiteWithData: ds})
+}
+
+func (suite *AuthTestSuite) TestAuth() {
+	platformSrv, _ := NewPlatformAuthService()
+
+	req1 := &pb.GetTokenRequest{
+		Header: &common.Header{
+			User: &common.User{
+				Id:       0,
+				Username: "admin",
+			},
+		},
+		ResponseType: "JWTToken",
+		ValidPeriod:  "24h",
+	}
+
+	resp, err := platformSrv.GetAuthToken(context.Background(), req1)
+	suite.Nil(err)
+	suite.Assert().NotEqual(resp.JwtToken, "")
+	suite.Assert().GreaterOrEqual(resp.ExpiredTime, time.Now().Unix()+24*60*60)
+
+	req2 := &pb.GetTokenRequest{
+		Header: &common.Header{
+			User: &common.User{
+				Id:       0,
+				Username: "admin",
+			},
+		},
+	}
+
+	_, err = platformSrv.GetAuthToken(context.Background(), req2)
+	suite.Nil(err)
+	suite.Assert().NotEqual(resp.JwtToken, "")
+	suite.Assert().GreaterOrEqual(resp.ExpiredTime, time.Now().Unix()+8*60*60)
+}

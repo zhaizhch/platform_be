@@ -1,6 +1,8 @@
 package util
 
 import (
+	"crypto/md5"
+	"encoding/hex"
 	"fmt"
 	"strings"
 
@@ -16,4 +18,10 @@ func FetchJobUUIDFromName(name string) (types.JobID, error) {
 	}
 
 	return types.ParseUUID(name[index+16 : length])
+}
+
+func EncodeMd5(source string) string {
+	h := md5.New()
+	h.Write([]byte(source))
+	return hex.EncodeToString(h.Sum(nil))
 }

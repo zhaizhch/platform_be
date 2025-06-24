@@ -14,8 +14,6 @@ func main() {
 	args := NewServerOptions()
 	args.AddFlags(pflag.CommandLine)
 	pflag.Parse()
-	//TODO 待实现authFuncBuilder之后去除
-	args.DisableAuth = true
 
 	authBuilder := authFuncBuilder
 	if args.DisableAuth {

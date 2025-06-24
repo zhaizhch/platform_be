@@ -18,7 +18,7 @@ message Trace {
 // 用户信息
 message User {
   int64 id = 1; //
-  string alias = 2; // 用户别名，一般用于个人存储的挂载（例如/home/${alias}）
+  string username = 2; // 用户别名，一般用于个人存储的挂载（例如/home/${username}）
 }
 
 // 用户所处的项目信息
