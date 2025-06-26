@@ -85,7 +85,7 @@ deps: pbgen ## Update dependencies and generate protobuf files
 
 lint: pbgen ## Run golangci-lint
 	@echo -e "${INFO}running the golangci-lint...${EINFO}"
-	-$(GOLINT) run --new-from-rev ${REMOTE_COMMITID}
+	@set -e; $(GOLINT) run --new-from-rev ${REMOTE_COMMITID}|| (echo "lint failed"; exit 1)
 
 cmd: pbgen deps ut ## Build platform binaries
 	@echo -e "${INFO}building $@ file...${EINFO}"
