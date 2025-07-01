@@ -80,8 +80,11 @@ deps: pbgen ## Update dependencies and generate protobuf files
 	go mod tidy
 	@echo -e "${INFO}running the go install...${EINFO}"
 	go install github.com/grpc-ecosystem/grpc-health-probe@latest
+
+fvt-deps: ## Update dependencies for local FVT
 	@echo -e "${INFO}running pip installing...${EINFO}"
-	python3 -m pip install -r requirements.txt
+	python3 -m venv venv
+	venv/bin/python -m pip install -r requirements.txt
 
 lint: pbgen ## Run golangci-lint
 	@echo -e "${INFO}running the golangci-lint...${EINFO}"
@@ -102,20 +105,20 @@ pack_bins: cmd ## Packing all platform binaries
 
 	tar -cf ${OUTDIR}/bins.tar -C ${OUTDIR}/platform .
 
-localfvt-smoke: pack_bins deps ## smoke test
+localfvt-smoke: pack_bins fvt-deps ## smoke test
 	@echo -e "\e[1;33m[localfvt/smoke]:\e[1;36m running localfvt smoke cases on $(UNAME_S)...\e[1;0m"
 	if [ ${REL_OSARCH} = linux/amd64 ];then\
-		pytest . -m smoke -n $(LOCALFVT_PARALLEL);\
+		venv/bin/python -m pytest . -m smoke -n $(LOCALFVT_PARALLEL);\
 	elif [ ${REL_OSARCH} = linux/arm64 ] || [ ${REL_OSARCH} = darwin/amd64 ];then\
-		pytest -c pytest.arm64.ini . -m smoke;\
+		venv/bin/python -m pytest -c pytest.arm64.ini . -m smoke;\
 	fi
 
-localfvt-all: pack_bins deps ## all fvt test
+localfvt-all: pack_bins fvt-deps ## all fvt test
 	@echo -e "\e[1;33m[localfvt/all]:\e[1;36m running all localfvt tests on $(UNAME_S)...\e[1;0m"
 	if [ ${REL_OSARCH} = linux/amd64 ];then\
-		pytest . -n $(LOCALFVT_PARALLEL);\
+		venv/bin/python -m pytest . -n $(LOCALFVT_PARALLEL);\
 	elif [ ${REL_OSARCH} = linux/arm64 ] || [ ${REL_OSARCH} = darwin/amd64 ];then\
-		pytest -c pytest.arm64.ini .;\
+		venv/bin/python -m pytest -c pytest.arm64.ini .;\
 	fi
 
 
