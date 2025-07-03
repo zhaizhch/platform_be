@@ -13,6 +13,7 @@ import docker
 import sqlite3
 import subprocess
 import psycopg2 as pgsql_conn
+from psycopg2 import OperationalError
 
 from . import utils
 from . import instance
@@ -27,7 +28,7 @@ PgsqlConnInfo = collections.namedtuple("PgsqlConnInfo",
 class PgsqlServer(instance.Instance):
     """ A wrapper to a pgsql-server instance. """
 
-    def __init__(self, inst_meta):
+    def __init__(self, inst_meta, ctx):
         super(PgsqlServer, self).__init__(inst_meta)
 
         logging.info(f"PgsqlServer InstanceMeta: {inst_meta}")
@@ -41,7 +42,8 @@ class PgsqlServer(instance.Instance):
         self._container = None
 
         self._container_name = f"pgsql-{self.name}-{uid.hex}"
-
+        self._pgdata_dir = ctx.cwd.joinpath(self._container_name)
+        self._pgdata_dir.mkdir(parents=True, exist_ok=True)
         self._image = self.meta["image"]
 
     def __del__(self):
@@ -49,7 +51,7 @@ class PgsqlServer(instance.Instance):
 
     @staticmethod
     def create(meta, ctx):
-        pgsqld = PgsqlServer(meta)
+        pgsqld = PgsqlServer(meta, ctx)
         pgsqld.start()
 
         return pgsqld
@@ -77,6 +79,7 @@ class PgsqlServer(instance.Instance):
             "POSTGRES_PASSWORD": str(self._password),
             "PGDATA": "/var/lib/postgresql/data"
         }
+        vols = {self._pgdata_dir: {'bind': '/var/lib/postgresql/data', 'mode': 'rw'}} if 'CI_PIPELINE_IID' not in os.environ else None
 
         logging.info(f"start docker command: "
                      f"name:{self._container_name}, "
@@ -90,17 +93,10 @@ class PgsqlServer(instance.Instance):
             image=self._image,
             ports={'5432/tcp': str(self._port)},
             labels=labels, environment=envs,
+            volumes=vols,
             detach=True)
 
-        health_chk = f"pg_isready -h localhost -p{self._port}"
-        retcode = -1
-        while retcode != 0:
-            time.sleep(0.5)
-
-            try:
-                retcode, _ = subprocess.getstatusoutput(health_chk)
-            except:
-                retcode = -1
+        wait_pg_ready("localhost", self._port, "postgres", self._password, "postgres")
 
     def stop(self):
         """ stop the pgsql server. """
@@ -365,3 +361,23 @@ class PgsqlTable:
             items.append(item)
 
         return items
+
+
+def wait_pg_ready(host, port, user, password, dbname, timeout=30):
+    start = time.time()
+    while True:
+        try:
+            conn = pgsql_conn.connect(
+                host=host,
+                port=port,
+                user=user,
+                password=password,
+                dbname=dbname,
+                connect_timeout=2
+            )
+            conn.close()
+            return True
+        except OperationalError:
+            if time.time() - start > timeout:
+                raise TimeoutError("PostgreSQL not ready after {} seconds".format(timeout))
+            time.sleep(0.5)

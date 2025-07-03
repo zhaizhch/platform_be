@@ -5,6 +5,7 @@ import subprocess
 import collections
 
 import grpc
+from grpc_health.v1 import health_pb2, health_pb2_grpc
 
 from . import interceptor
 from . import utils
@@ -55,12 +56,13 @@ class GRpcEndpoint(exp.Expose, instance.HealthCheckable):
         return True
 
     def health(self):
-        cmd = f"grpc-health-probe -addr=localhost:{self._port}"
-        p = subprocess.run(cmd,
-                           shell=True,
-                           stdout=subprocess.DEVNULL,
-                           stderr=subprocess.DEVNULL)
-        return (p.returncode == 0)
+        channel = grpc.insecure_channel(f"localhost:{self._port}")
+        stub = health_pb2_grpc.HealthStub(channel)
+        try:
+            response = stub.Check(health_pb2.HealthCheckRequest(service=""), timeout=2)
+            return response.status == health_pb2.HealthCheckResponse.SERVING
+        except grpc.RpcError:
+            return False
 
     @property
     def kind(self):
@@ -142,6 +144,7 @@ class GRpcServer(instance.Instance, instance.Startable, instance.HealthCheckable
 
         # Commands
         self._start_command = inst_meta.commands['start']
+        logging.info(f"grpc-server start command: {self._start_command}")
 
         self._logdir = ctx.logdir
         self._logdir.mkdir(parents=True, exist_ok=True)
@@ -151,7 +154,7 @@ class GRpcServer(instance.Instance, instance.Startable, instance.HealthCheckable
                                         cwd=ctx.cwd,
                                         logdir=self._logdir,
                                         shell=False)
-        logging.info(f"{self.name}(kind:grpc-server) will run in {ctx.cwd}.")
+        logging.info(f"{self.name}(kind:grpc-server) will run in {ctx.cwd}")
 
     @property
     def dirs(self):
