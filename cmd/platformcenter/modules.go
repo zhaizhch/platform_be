@@ -7,6 +7,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager"
 	jmsvc "gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/service"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/service"
+	rtmsvc "gitlab.bjuci.io/platform-be/internal/platformcenter/runtimemanager/service"
 
 	"go.uber.org/zap"
 )
@@ -29,10 +30,17 @@ func BuildServices(platformServer server.PlatformServer, args *Arguments) ([]ser
 		return nil, errors.NewRPCError(codes.CreateServiceError, "failed to create auth manager service")
 	}
 
+	rtmService, err := rtmsvc.NewService(platformServer.GetComponents().GetDB())
+	if err != nil {
+		zap.S().Errorf("failed to create runtime manager service: %v", err)
+		return nil, errors.NewRPCError(codes.CreateServiceError, "failed to create runtime manager service")
+	}
+
 	services := []server.PlatformService{
 		quotaManagerService,
 		jobManagerService,
 		iamService,
+		rtmService,
 	}
 	return services, nil
 }
