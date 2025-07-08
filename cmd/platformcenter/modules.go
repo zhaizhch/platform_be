@@ -11,7 +11,7 @@ import (
 	"go.uber.org/zap"
 )
 
-func BuildServices(args *Arguments) ([]server.PlatformService, error) {
+func BuildServices(platformServer server.PlatformServer, args *Arguments) ([]server.PlatformService, error) {
 	quotaManagerService, err := service.NewQuotaManagerService(args.QuotaManagerEndpoint)
 	if err != nil {
 		zap.S().Errorf("failed to create quota manager service: %v", err)
