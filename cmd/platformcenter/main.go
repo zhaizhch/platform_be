@@ -35,7 +35,7 @@ func main() {
 		panic(err)
 	}
 
-	svcs, err := BuildServices(args)
+	svcs, err := BuildServices(platformServer, args)
 	if err != nil {
 		panic(fmt.Sprintf("failed to build services: %v", err))
 	}

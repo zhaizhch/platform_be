@@ -7,8 +7,8 @@ import (
 )
 
 var (
-	// UnknownIntervalError means unexpected error
-	UnknownIntervalError = Factory.RegisterCode("990001", "UnknownIntervalError", codes.Unknown, http.StatusInternalServerError)
+	// UnknownInternalError means unexpected error
+	UnknownInternalError = Factory.RegisterCode("990001", "UnknownInternalError", codes.Unknown, http.StatusInternalServerError)
 	// Unauthenticated means the request is unauthenticated
 	Unauthenticated = Factory.RegisterCode("990002", "Unauthenticated", codes.Unauthenticated, http.StatusUnauthorized)
 	// InvalidArguments is a bad request

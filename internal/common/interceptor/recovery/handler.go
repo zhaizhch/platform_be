@@ -42,6 +42,6 @@ func UnaryServerInterceptor(log *zap.SugaredLogger, printStackTrace bool) grpc.U
 func BuildRecoveryHandlerFunc(log *zap.SugaredLogger) grpc_recovery.RecoveryHandlerFuncContext {
 	return func(ctx context.Context, p interface{}) (err error) {
 		log.With(ctxzap.Extract(ctx)).Errorf("panic recovered: %v", p)
-		return errors.NewRPCErrorf(codes.UnknownIntervalError, "panic recovered: %v", p)
+		return errors.NewRPCErrorf(codes.UnknownInternalError, "panic recovered: %v", p)
 	}
 }

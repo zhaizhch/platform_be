@@ -75,7 +75,7 @@ func UnaryServerInterceptor(log *zap.SugaredLogger, authFunc AuthFunc) grpc.Unar
 		{
 			err := grpc.SendHeader(ctx, metadata.Pairs("token", user.NewToken))
 			if err != nil {
-				return nil, errors.NewRPCErrorf(codes.UnknownIntervalError, "failed to append response grpc header: %v", err)
+				return nil, errors.NewRPCErrorf(codes.UnknownInternalError, "failed to append response grpc header: %v", err)
 			}
 		}
 		return resp, err
