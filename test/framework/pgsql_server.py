@@ -10,8 +10,6 @@ import datetime
 import collections
 
 import docker
-import sqlite3
-import subprocess
 import psycopg2 as pgsql_conn
 from psycopg2 import OperationalError
 
@@ -42,8 +40,6 @@ class PgsqlServer(instance.Instance):
         self._container = None
 
         self._container_name = f"pgsql-{self.name}-{uid.hex}"
-        self._pgdata_dir = ctx.cwd.joinpath(self._container_name)
-        self._pgdata_dir.mkdir(parents=True, exist_ok=True)
         self._image = self.meta["image"]
 
     def __del__(self):
@@ -79,7 +75,7 @@ class PgsqlServer(instance.Instance):
             "POSTGRES_PASSWORD": str(self._password),
             "PGDATA": "/var/lib/postgresql/data"
         }
-        vols = {self._pgdata_dir: {'bind': '/var/lib/postgresql/data', 'mode': 'rw'}} if 'CI_PIPELINE_IID' not in os.environ else None
+        vols = None
 
         logging.info(f"start docker command: "
                      f"name:{self._container_name}, "
@@ -105,7 +101,7 @@ class PgsqlServer(instance.Instance):
 
         if self._container.status != "exited":
             self._container.stop(timeout=5)
-        self._container.remove()
+        self._container.remove(v=True)
 
         self._container = None
 
@@ -281,7 +277,7 @@ class PgsqlDatabase(instance.Instance, instance.Resetable):
 
         if len(remains) > 0:
             sql_file, err = remains[0]
-            raise sqlite3.InternalError(
+            raise pgsql_conn.DatabaseError(
                 f"Failed to execute the SQL in {sql_file}. error: {err}.")
 
     def execute(self, sql, fetch=True, *args):

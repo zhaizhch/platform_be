@@ -14,6 +14,8 @@ exposes:
         pystub: platform:v1.platformcenter.quota_pb2_grpc.QuotaManagerServiceStub
       - name: JobManagerService
         pystub: platform:v1.platformcenter.jobmanager_pb2_grpc.JobManagerServiceStub
+      - name: RuntimeManagerService
+        pystub: platform:v1.platformcenter.runtimemanager_pb2_grpc.RuntimeServiceStub
   restful:
     kind: http-endpoint
     port: ${meta.ports.restful}
