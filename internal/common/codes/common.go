@@ -25,4 +25,6 @@ var (
 	ForwardError = Factory.RegisterCode("990008", "ForwardError", codes.Internal, http.StatusInternalServerError)
 	// CreateServiceError create service error
 	CreateServiceError = Factory.RegisterCode("990009", "CreateServiceError", codes.Internal, http.StatusInternalServerError)
+	// PermissionDenied means the request is denied without required permissions
+	PermissionDenied = Factory.RegisterCode("990010", "PermissionDenied", codes.PermissionDenied, http.StatusForbidden)
 )

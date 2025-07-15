@@ -25,7 +25,7 @@ class Expose(abc.ABC):
         raise NotImplementedError()
 
     @ staticmethod
-    def wait_ready(owner, exposes: dict[str, Expose], interval: float = 0.2, timeout: float = 5):
+    def wait_ready(owner, exposes: dict[str, Expose], interval: float = 0.2, timeout: float = 10):
         """ wait until all exposes enter ready status """
         not_ready = list(exposes.items())
 

@@ -144,7 +144,7 @@ class GRpcServer(instance.Instance, instance.Startable, instance.HealthCheckable
 
         # Commands
         self._start_command = inst_meta.commands['start']
-        logging.info(f"grpc-server start command: {self._start_command}")
+        logging.info(f"grpc-server start command: {' '.join(self._start_command)}")
 
         self._logdir = ctx.logdir
         self._logdir.mkdir(parents=True, exist_ok=True)
@@ -154,7 +154,6 @@ class GRpcServer(instance.Instance, instance.Startable, instance.HealthCheckable
                                         cwd=ctx.cwd,
                                         logdir=self._logdir,
                                         shell=False)
-        logging.info(f"{self.name}(kind:grpc-server) will run in {ctx.cwd}")
 
     @property
     def dirs(self):

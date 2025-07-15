@@ -163,11 +163,18 @@ localfvt:
     $ make citest
 ```
 
+- 如果想快速运行测试（跳过依赖安装和构建，仅修改测试用例的场合）
+```shell
+    $ make localfvt
+```
+
 #### 运行选择的 case
 
 localfvt 是基于 pytest 写的，因此可以使用 pytest 提供的一系列功能来选择需要执行的 case 或者 case 集合。一般常见的有以下方式：
 
 ```shell
+    $ source venv/bin/activate                                # 激活虚拟环境
+
     $ pytest .                                                # 执行全部case
     $ pytest -k "jm"                                          # 执行名称中带某关键字的case（相当于做了个模糊查询），如果执行指定case
     $ pytest test/localfvt/platformcenter/test_jm.py          # 执行指定.py文件下的case
@@ -202,4 +209,10 @@ localfvt 是基于 pytest 写的，因此可以使用 pytest 提供的一系列�
 
 ```shell
     $ pytest . -x
+```
+
+或者进入PDB单步调试 (必须非并发执行)
+```shell
+    $ pytest --pdb -n0 -k test_rtm.py                # 失败后进入PDB
+    $ pytest --trace -n0 -k test_rtm.py              # 测试开始时进入PDB
 ```

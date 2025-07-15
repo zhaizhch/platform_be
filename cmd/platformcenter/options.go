@@ -10,6 +10,7 @@ type Arguments struct {
 	GatewayPort int    `json:"gatewayPort"`
 	ConfigPath  string `json:"configPath"`
 	DisableAuth bool   `json:"disableAuth"`
+	NoDatabase  bool   `json:"NoDatabase"`
 	LogLevel    int    `json:"logLevel"`
 
 	QuotaManagerEndpoint       string `json:"quotaManagerEndpoint"`
@@ -30,6 +31,7 @@ func (args *Arguments) AddFlags(flag *pflag.FlagSet) {
 	flag.IntVar(&args.GatewayPort, "gateway-port", 21113, "The server's http serving port.")
 	flag.StringVar(&args.ConfigPath, "config-path", "./configs/*/*/*.yaml", "Path to configuration file.")
 	flag.BoolVar(&args.DisableAuth, "disable-auth", args.DisableAuth, "Disable the authentication")
+	flag.BoolVar(&args.NoDatabase, "disable-db", args.NoDatabase, "Not connect to the database")
 	flag.IntVar(&args.LogLevel, "log-level", 0, "level of this server instance's log.")
 
 	flag.StringVar(&args.QuotaManagerEndpoint, "quota-manager-endpoint", "localhost:31111", "Name of this server instance.")

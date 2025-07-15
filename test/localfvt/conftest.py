@@ -6,6 +6,7 @@ import shutil
 import pytest
 
 from test.framework import context
+from test.localfvt.utils import header
 
 
 @pytest.fixture(scope='session')
@@ -38,6 +39,15 @@ def ctx(session_context):
     yield context
     context.destroy()
     session_context.release_context(context)
+
+@pytest.fixture(scope="session")
+def platform_auth_headers():
+    """提供不同权限的认证头"""
+    return {
+        "admin": header.get_basic_auth_header("admin", "admin"),
+        "guest": header.get_basic_auth_header("guest", "guest"),
+        "user1": header.get_basic_auth_header("user1", "password1")
+    }
 
 
 def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo):

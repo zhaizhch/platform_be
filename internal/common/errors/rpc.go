@@ -44,3 +44,8 @@ func IsError(err error, code codes.ErrorCode) bool {
 	}
 	return false
 }
+
+// Is 错误是否是指定错误
+func Is(err error, target error) bool {
+	return errors.Is(err, target)
+}

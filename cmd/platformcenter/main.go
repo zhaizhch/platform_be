@@ -27,6 +27,7 @@ func main() {
 	opts.GatewayPort = args.GatewayPort
 	opts.LogLevel = zapcore.Level(args.LogLevel)
 	opts.ConfigPath = args.ConfigPath
+	opts.EnableComponentDB = !args.NoDatabase
 	opts.EnableGateway = true
 	opts.AuthFuncBuilder = authBuilder
 
