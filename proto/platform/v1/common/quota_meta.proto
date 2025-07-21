@@ -1,0 +1,65 @@
+syntax = "proto3";
+
+package platform.v1.common;
+
+option go_package = "gitlab.bjuci.io/platform-be/proto/platform/v1/common";
+import "validate/validate.proto";
+import "google/api/annotations.proto";
+
+message ResourceDemand{
+  // accelerator model
+  string accelerator_model = 1[ (validate.rules).string = {ignore_empty : false, min_len : 1} ];
+  // accelerator count, unit: card
+  int32 accelerator_count = 2 [(validate.rules).int32 = {ignore_empty : true, gte : 0, lte : 100000}];
+  // cpu in cores
+  int32 cpu_cores = 3 [(validate.rules).int32 = {ignore_empty : true, gte : 0}];
+  // memory in MiB
+  int64 host_mem_mib = 4 [(validate.rules).int64 = {ignore_empty : true, gte : 0}];
+}
+
+message ResourceDetail {
+  ResourceDemand resource_demand = 1;
+  // shared memory in MiB
+  int32 shared_host_mem_mib = 6 [(validate.rules).int32 = {ignore_empty : true, gte : 0}];
+  // accelerator resource name
+  string accelerator_resource_name = 7;
+  // rdma shared count
+  int32 rdma_shared_count = 8 [(validate.rules).int32 = {ignore_empty : true, gte : 0, lte: 10000}];
+  // device_mem_GiB
+  int32 device_mem_gib = 9 [(validate.rules).int32 = {ignore_empty : true, gte : 0, lte: 10000}];
+  // device_mem_resource_name
+  string device_mem_resource_name = 10;
+  // device_mem_unit_mi
+  int32 device_mem_unit_mib = 11[(validate.rules).int32 = {ignore_empty : true, gte : 0}];
+}
+
+message QuotaItem {
+  // resource detail info
+  ResourceDemand resource_demand = 1;
+  // quota id
+  string quota_id = 2[ (validate.rules).string = {uuid : true, ignore_empty : true} ];
+  // replica of resource detail
+  int32 replica = 3;
+  // priority
+  string priority = 4 [ (validate.rules).string = {in : [ "high", "medium", "low" ]} ];
+  // quota item id
+  string id = 5[ (validate.rules).string = {uuid : true, ignore_empty : true} ];
+}
+
+message VolumeQuota {
+  // development storage
+  VolumeQuotaMeta development_quota = 1;
+  // asset storage
+  VolumeQuotaMeta asset_quota = 2;
+}
+
+message VolumeQuotaMeta {
+  int32 total_quota = 1;
+  int32 share_quota = 2;
+}
+
+message QuotaInfo{
+  string quota_id = 1[ (validate.rules).string = {uuid : true, ignore_empty : true} ];
+  repeated QuotaItem quota_item_list = 2;
+  VolumeQuota volume_quota = 3;
+}
