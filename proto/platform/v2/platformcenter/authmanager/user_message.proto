@@ -1,0 +1,135 @@
+syntax = "proto3";
+
+option go_package = "gitlab.bjuci.io/platform-be/proto/platform/v2/platformcenter";
+package platform.v2.platformcenter.authmanager;
+
+import "validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/empty.proto";
+
+import "platform/v2/common/header.proto";
+import "platform/v2/common/paging.proto";
+import "platform/v2/common/response.proto";
+
+message CreateUserRequest{
+  platform.v2.common.Header header = 1;
+
+  // user_name, the user name, do not allow Chinese;
+    // more complex rules will be verified inside API
+  string user_name = 11  [(validate.rules).string = {
+    min_len: 1,
+    max_len: 63,
+    pattern: "^[a-zA-Z0-9_.-]+$"}, json_name = "user_name"];
+  //the display name (user's real name), allow Chinese; must specify display name
+    // more complex rules will be verified inside API
+  string display_name = 12 [(validate.rules).string = {
+    min_len: 1,
+    max_len: 63,
+    pattern: "^[a-zA-Z0-9\\p{Han}_.-]+$"},
+    json_name = "display_name"];
+  //user's password
+  // password is base64 encoded, the rules for password will be verified inside API
+  string password = 13 [json_name = "password"];
+  //phone number
+  optional string phone = 14 [(validate.rules).string = {
+    max_len: 32,
+    pattern: "^[0-9-]+$"}, json_name = "phone"];
+  //email is mandatory from 2.0
+  string email = 15  [(validate.rules).string = {min_len: 1}, json_name = "email"];
+  repeated string global_roles = 16 [json_name = "role_names"];
+}
+
+message UserBasicInfo{
+  string id = 1  [json_name = "id"];
+  string user_name = 2  [json_name = "user_name"];
+  string display_name = 3  [json_name = "display_name"];
+  string phone = 4  [json_name = "phone"];
+  string email = 5  [json_name = "email"];
+  string created_at = 6 [json_name = "created_at"];
+  repeated string global_roles = 7 [json_name = "global_role_name_list"];
+  repeated string global_roles_display = 8 [json_name = "global_role_display_name_list"];
+}
+
+message GetUserListRequest{
+  platform.v2.common.Header header = 1;
+
+  //page info
+  platform.v2.common.PagingRequest page = 11;
+  //the username to filter, check both user name and user display_name
+  string user_name = 12 [json_name = "user_name"];
+}
+message UserBasicInfoList{
+  //page info
+  platform.v2.common.PagingInfo page = 1;
+
+  repeated UserBasicInfo user_list = 2 [json_name = "list"];
+}
+
+message GetUserRequest{
+  platform.v2.common.Header header = 1;
+
+  string user_id = 11 [(validate.rules).string = {uuid: true}];
+}
+
+message UserDetailInfo{
+  string id = 1  [json_name = "id"];
+  string user_name = 2  [json_name = "user_name"];
+  string display_name = 3  [json_name = "display_name"];
+  string phone = 4  [json_name = "phone"];
+  string email = 5  [json_name = "email"];
+  string created_at = 6 [json_name = "created_at"];
+  string updated_at = 7 [json_name = "updated_at"];
+  repeated string global_role_ids = 8 [json_name = "global_role_id_list"];
+  repeated string global_role_names = 9 [json_name = "global_role_name_list"];
+  repeated string global_permission_ids = 10 [json_name = "global_permission_id_list"];
+  repeated string global_permission_names = 11 [json_name = "global_permission_name_list"];
+}
+
+
+message UpdateUserRequest{
+  platform.v2.common.Header header = 1;
+
+  string user_id = 11 [(validate.rules).string = {uuid: true}];
+
+  //user_name, the user name, do not allow Chinese
+  string user_name = 12  [
+      (validate.rules).string = {
+        min_len: 1,
+        max_len: 63,
+        pattern: "^[a-zA-Z0-9_.-]+$"
+      },
+      json_name = "user_name"];
+  // display_name, the display name (user's real name), allow Chinese
+  // must specify display name
+  string display_name = 13 [
+      (validate.rules).string = {
+        min_len: 1,
+        max_len: 63,
+        pattern: "^[a-zA-Z0-9\\p{Han}_.-]+$"
+      },
+      json_name = "display_name"];
+  // password, user's password
+  // password is base64 encoded, the rules for password will be verified inside API
+  string password = 14 [json_name = "password"];
+  //phone, phone number
+  string phone = 15 [(validate.rules).string = {
+      max_len: 63,
+      pattern: "^[0-9-]+$"}, json_name = "phone"];
+  //email, must specify email from 2.0
+  string email = 16 [(validate.rules).string = {min_len: 1}, json_name = "email"];
+}
+
+message DeleteUserRequest{
+  platform.v2.common.Header header = 1;
+
+  string user_id = 11 [(validate.rules).string = {uuid: true}];
+}
+
+
+message UpdateUserRolesRequest{
+    platform.v2.common.Header header = 1;
+
+    string user_id = 11 [(validate.rules).string = {uuid: true}];
+
+    repeated string role_names = 12 [json_name = "role_names"];
+}

@@ -1,0 +1,122 @@
+syntax = "proto3";
+
+option go_package = "gitlab.bjuci.io/platform-be/proto/platform/v2/platformcenter";
+package platform.v2.platformcenter.authmanager;
+
+import "validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/empty.proto";
+
+import "platform/v2/common/header.proto";
+import "platform/v2/common/paging.proto";
+import "platform/v2/common/response.proto";
+
+message VerifyPermissionsRequest{
+  platform.v2.common.Header header= 1;
+
+  //the permissions list to verify
+  repeated VerifyPermissionItem permission_item = 11 [json_name = "verify_permission_list",
+    (validate.rules).repeated = {min_items: 1}];
+}
+message VerifyPermissionItem{
+  //the target scope to verify the permissions against
+  string target_type = 1 [(validate.rules).string = {in: ["global", "organization", "project", "queue"]}];
+  //the target's id
+  string target_id = 2 [(validate.rules).string = {uuid: true}];
+  //the permissions to check
+  repeated string permissions = 3 [(validate.rules).repeated = {min_items: 1}];
+}
+
+message VerifyPermissionsResponse{
+  // the user id extracted from the token/key
+  int64  user_id = 1;
+  // the username extracted from the token/key
+  string user_name = 2;
+  // pass the permissions check or not
+  bool pass = 3;
+  //the permissions list to verify
+  repeated LackedPermissions permission_item = 4 [json_name = "lacked_permissions_list"];
+}
+
+message LackedPermissions{
+  //the target scope of the lacked permissions
+  string target_type = 1;
+  //the target's id
+  string target_id = 2;
+  //the lacked permissions
+  repeated string permission_name = 3 [json_name = "lacked_permissions"];
+}
+
+message GetPermissionsRequest{
+  platform.v2.common.Header header= 1;
+
+  //page info
+  platform.v2.common.PagingRequest page = 11;
+  //the permission name to filter, both permission name and display_name
+  string permission_name = 12;
+}
+
+
+message PermissionInfo{
+  //permission id
+  int64  id = 1;
+  //permission name
+  string name = 2;
+  //permission display name
+  string display_name=3;
+  //permission description
+  string description = 4;
+}
+
+message PermissionInfoList{
+  //page info
+  platform.v2.common.PagingInfo page = 1;
+
+  repeated PermissionInfo permissions = 2 [json_name = "list"];
+}
+
+message GetRolesRequest{
+  platform.v2.common.Header header= 1;
+
+  //page info
+  platform.v2.common.PagingRequest page = 11;
+  //the role name to filter, check both role name and display_name
+  string role_name = 12;
+  //the role type to filter
+  string role_type = 13  [(validate.rules).string = {in: ["global", "organization", "project", "queue"]}];
+  //return roles' permissions or not
+  bool list_permissions = 14;
+
+}
+
+message RoleInfoList{
+  //page info
+  platform.v2.common.PagingInfo page = 1;
+
+  repeated RoleInfo roles = 2 [json_name = "list"];
+}
+
+message RoleInfo{
+  //role id
+  int64  id = 1 [json_name = "id"];
+  //role name
+  string name = 2 [json_name = "name"];
+  //role display name
+  string display_name=3 [json_name = "display_name"];
+  //role type
+  string type=4  [json_name = "role_type"];
+  //role description
+  string description = 5 [json_name = "description"];
+  //create time
+  string created_at = 6 [json_name = "created_at"];
+  //update time
+  string updated_at = 7 [json_name = "updated_at"];
+  //role's permission list
+  repeated PermissionInfo permissions = 8  [json_name = "permission_list"];
+}
+
+message GetRolePermissionRequest{
+  platform.v2.common.Header header= 1;
+
+  int64 role_id = 11;
+}
