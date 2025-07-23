@@ -8,8 +8,8 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/grpcdial"
 	"gitlab.bjuci.io/platform-be/internal/common/interceptor/timeout"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
-	pb "gitlab.bjuci.io/platform-be/proto/platform/v1/platformcenter/quotamanager"
-	pbquota "gitlab.bjuci.io/platform-be/proto/platform/v1/quotamanager"
+	pb "gitlab.bjuci.io/platform-be/proto/platform/v2/platformcenter/quotamanager"
+	pbquota "gitlab.bjuci.io/platform-be/proto/platform/v2/quotamanager"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"google.golang.org/grpc"

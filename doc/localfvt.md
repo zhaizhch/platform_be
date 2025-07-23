@@ -38,7 +38,7 @@ exposes:
     port: ${meta.ports.grpc}
     services:
       - name: QuotaManagerService
-        pystub: platform:v1.platformcenter.quota_pb2_grpc.QuotaManagerServiceStub
+        pystub: platform:v2.platformcenter.quota_pb2_grpc.QuotaManagerServiceStub
       - name: JobManagerService
         pystub: platform:v1.platformcenter.jobmanager_pb2_grpc.JobManagerServiceStub
   restful:

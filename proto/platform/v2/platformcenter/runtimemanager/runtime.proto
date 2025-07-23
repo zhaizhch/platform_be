@@ -1,15 +1,15 @@
 syntax = "proto3";
 
-option go_package = "gitlab.bjuci.io/platform-be/proto/platform/v1/platformcenter/runtimemanager";
-package platform.v1.platformcenter.runtimemanager;
+option go_package = "gitlab.bjuci.io/platform-be/proto/platform/v2/platformcenter/runtimemanager";
+package platform.v2.platformcenter.runtimemanager;
 
 import "validate/validate.proto";
 import "google/api/annotations.proto";
 import "google/protobuf/empty.proto";
 import "google/protobuf/struct.proto";
 
-import "platform/v1/common/header.proto";
-import "platform/v1/common/response.proto";
+import "platform/v2/common/header.proto";
+import "platform/v2/common/response.proto";
 
 
 // Runtime Service 定义
@@ -27,27 +27,27 @@ service RuntimeService {
     };
   }
   // 删除指定ID的运行时定义
-  rpc DeleteRuntime(DeleteRuntimeRequest) returns (platform.v1.common.SuccessResponse) {
+  rpc DeleteRuntime(DeleteRuntimeRequest) returns (platform.v2.common.SuccessResponse) {
     option (google.api.http) = {
       delete: "/api/v2/runtimes/{id}"
     };
   }
   // 更新运行时定义
-  rpc UpdateRuntime(UpdateRuntimeRequest) returns (platform.v1.common.SuccessResponse) {
+  rpc UpdateRuntime(UpdateRuntimeRequest) returns (platform.v2.common.SuccessResponse) {
     option (google.api.http) = {
       put: "/api/v2/runtimes/{id}"
       body: "*"
     };
   }
   // 创建运行时定义
-  rpc CreateRuntime(CreateRuntimeRequest) returns (platform.v1.common.SuccessResponse) {
+  rpc CreateRuntime(CreateRuntimeRequest) returns (platform.v2.common.SuccessResponse) {
     option (google.api.http) = {
       post: "/api/v2/runtimes"
       body: "*"
     };
   }
   // 拷贝创建运行时定义
-  rpc CopyCreateRuntime(CopyCreateRuntimeRequest) returns (platform.v1.common.SuccessResponse) {
+  rpc CopyCreateRuntime(CopyCreateRuntimeRequest) returns (platform.v2.common.SuccessResponse) {
     option (google.api.http) = {
       post: "/api/v2/runtimes/{copy_from}"
       body: "*"
@@ -160,7 +160,7 @@ message RuntimeAttribute {
 
 // ListRuntimes 请求
 message ListRuntimesRequest {
-  platform.v1.common.Header header= 1;
+  platform.v2.common.Header header= 1;
 
   optional string name = 2;         // 运行时名字，可选
   optional string runtime_type = 3; // 运行时类型，可选
@@ -173,21 +173,21 @@ message ListRuntimesResponse {
 
 // GetRuntime 请求
 message GetRuntimeRequest {
-  platform.v1.common.Header header= 1;
+  platform.v2.common.Header header= 1;
 
   string id = 2; // 运行时定义ID
 }
 
 // DeleteRuntime 请求
 message DeleteRuntimeRequest {
-  platform.v1.common.Header header= 1;
+  platform.v2.common.Header header= 1;
 
   string id = 2; // 运行时定义ID
 }
 
 // UpdateRuntime 请求
 message UpdateRuntimeRequest {
-  platform.v1.common.Header header= 1;
+  platform.v2.common.Header header= 1;
 
   string id = 2; // 运行时定义ID (路径参数)
 
@@ -200,7 +200,7 @@ message UpdateRuntimeRequest {
 
 // CreateRuntime 请求
 message CreateRuntimeRequest {
-  platform.v1.common.Header header= 1;
+  platform.v2.common.Header header= 1;
 
   string name = 2 [(validate.rules).string = {min_len: 1, max_len: 80, pattern: "^[a-zA-Z0-9_.-]+$"}];               // 运行时定义的名称
   string display_name = 3 [(validate.rules).string = {min_len: 1, max_len: 255}];       // 运行时定义的显示名称
@@ -244,7 +244,7 @@ message CreateRuntimeRequest {
 
 // CopyCreateRuntime 请求
 message CopyCreateRuntimeRequest {
-  platform.v1.common.Header header= 1;
+  platform.v2.common.Header header= 1;
 
   string copy_from = 2; // 被拷贝的运行时定义的ID
 

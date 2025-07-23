@@ -2,7 +2,7 @@ package service
 
 import (
 	"gitlab.bjuci.io/platform-be/internal/common/server"
-	pb "gitlab.bjuci.io/platform-be/proto/platform/v1/jobmanager"
+	pb "gitlab.bjuci.io/platform-be/proto/platform/v2/jobmanager"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"google.golang.org/grpc"

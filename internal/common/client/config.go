@@ -1,7 +1,7 @@
 package client
 
 import (
-	qmpb "gitlab.bjuci.io/platform-be/proto/platform/v1/quotamanager"
+	qmpb "gitlab.bjuci.io/platform-be/proto/platform/v2/quotamanager"
 
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"

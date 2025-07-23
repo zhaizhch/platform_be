@@ -1,8 +1,8 @@
 package client
 
 import (
-	"gitlab.bjuci.io/platform-be/proto/platform/v1/platformcenter/jobmanager"
-	qmpb "gitlab.bjuci.io/platform-be/proto/platform/v1/quotamanager"
+	"gitlab.bjuci.io/platform-be/proto/platform/v2/platformcenter/jobmanager"
+	qmpb "gitlab.bjuci.io/platform-be/proto/platform/v2/quotamanager"
 
 	kfclientset "github.com/kubeflow/training-operator/pkg/client/clientset/versioned"
 	"go.uber.org/zap"
