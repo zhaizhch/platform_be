@@ -1,0 +1,149 @@
+syntax = "proto3";
+
+option go_package = "gitlab.bjuci.io/platform-be/proto/platform/v2/platformcenter/serving";
+package platform.v2.platformcenter.serving;
+
+import "validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/empty.proto";
+import "google/protobuf/struct.proto";
+
+import "platform/v2/common/header.proto";
+import "platform/v2/common/response.proto";
+import "platform/v2/platformcenter/serving/task_message.proto";
+import "platform/v2/platformcenter/serving/service_message.proto";
+
+
+// OnlineInferenceService 在线推理管理服务
+service OnlineInferenceService {
+
+  // 查询在线推理任务列表
+  rpc ListServingTask(ListServingTaskRequest) returns (ListServingTaskResponse) {
+    option (google.api.http) = {
+      get: "/api/v2/onlineinference"
+    };
+  }
+  // 获取指定ID的在线推理任务详细信息
+  rpc GetServingTask(InferenceResourceOpRequest) returns (ServingTask) {
+    option (google.api.http) = {
+      get: "/api/v2/onlineinference/{id}"
+    };
+  }
+  // 删除指定ID的在线推理任务
+  rpc DeleteServingTask(InferenceResourceOpRequest) returns (platform.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      delete: "/api/v2/onlineinference/{id}"
+    };
+  }
+  // 删除指定scope的在线推理任务（管理员清理）
+  rpc DeleteScopedServingTask(ScopedInferenceResourceOpRequest) returns (platform.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      delete: "/api/v2/onlineinference"
+    };
+  }
+  // 更新在线推理任务
+  rpc UpdateServingTask(UpdateServingTaskRequest) returns (platform.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      put: "/api/v2/onlineinference/{id}"
+      body: "*"
+    };
+  }
+  // 创建在线推理任务
+  rpc CreateServingTask(CreateServingTaskRequest) returns (platform.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      post: "/api/v2/onlineinference"
+      body: "*"
+    };
+  }
+  // 扩缩容在线推理任务
+  rpc ScaleServingTask(ScaleServingTaskRequest) returns (platform.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      post: "/api/v2/onlineinference/{id}/scale"
+      body: "*"
+    };
+  }
+  // 取消扩缩容在线推理任务
+  rpc CancelScaleServingTask(InferenceResourceOpRequest) returns (platform.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      post: "/api/v2/onlineinference/{id}/cancel_scale"
+      body: "*"
+    };
+  }
+  // 启动在线推理任务
+  rpc StartServingTask(InferenceResourceOpRequest) returns (platform.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      post: "/api/v2/onlineinference/{id}/start"
+      body: "*"
+    };
+  }
+  // 停止在线推理任务
+  rpc StopServingTask(InferenceResourceOpRequest) returns (platform.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      post: "/api/v2/onlineinference/{id}/stop"
+      body: "*"
+    };
+  }
+  // 按状态统计scope内的在线推理任务
+  rpc ReportScopedServingTaskByState(ScopedInferenceResourceOpRequest) returns (ScopedResourceReportResponse) {
+    option (google.api.http) = {
+      get: "/api/v2/onlineinference/report_by_state"
+    };
+  }
+
+  // 查询在线推理任务的实例 - UI直接通过JM进行查询POD
+  //rpc GetServingTaskInstance(InferenceResourceOpRequest) returns (GetServingTaskInstanceResponse) {
+  //}
+  // 查询在线推理任务的POD日志 - UI直接通过JM进行查询
+  //rpc GetServingTaskPodLog(GetServingTaskPodLogRequest) returns (GetServingTaskPodLogResponse) {
+  //}
+
+  // 发布在线推理服务
+  rpc PublishServingTask(PublishServingTaskRequest) returns (platform.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      post: "/api/v2/onlineinference/{id}/publish"
+      body: "*"
+    };
+  }
+  // 查询推理服务发布列表
+  rpc ListInferenceService(ListInferenceServiceRequest) returns (ListInferenceServiceResponse) {
+    option (google.api.http) = {
+      post: "/api/v2/inferenceservices"
+      body: "*"
+    };
+  }
+  // 获取指定ID的推理服务发布信息
+  rpc GetInferenceService(InferenceResourceOpRequest) returns (InferenceServiceDetail) {
+    option (google.api.http) = {
+      get: "/api/v2/inferenceservices/{id}"
+    };
+  }
+  // 更新推理服务发布的元信息
+  rpc UpdateInferenceService(UpdateInferenceServiceRequest) returns (platform.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      patch: "/api/v2/inferenceservices/{id}"
+      body: "*"
+    };
+  }
+  // 删除指定ID的推理服务发布（管理员）
+  rpc DeleteInferenceService(InferenceResourceOpRequest) returns (platform.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      delete: "/api/v2/inferenceservices/{id}"
+    };
+  }
+  // 删除scope内的推理服务发布（管理员）
+  rpc DeleteScopedInferenceService(ScopedInferenceResourceOpRequest) returns (platform.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      delete: "/api/v2/inferenceservices"
+    };
+  }
+  // 按数量统计scope内的推理服务
+  rpc ReportScopedInferenceServices(ScopedInferenceResourceOpRequest) returns (ScopedResourceReportResponse) {
+    option (google.api.http) = {
+      get: "/api/v2/inferenceservices/report_by_scope"
+    };
+  }
+}
+
+
+
+
