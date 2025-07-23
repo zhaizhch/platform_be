@@ -10,6 +10,7 @@ logs/
 playground/
 swagger/
 .pytest_cache
+.VSCodeCounter
 
 #protos
 *.pb.go
