@@ -22,6 +22,6 @@ class TestJobManager:
                     "users": [1, 2]}
 
         basic_auth_header = header.get_basic_auth_header("admin","admin")
-        status, _, res_body = client.post("/api/v1/queue", body=req_body, headers=basic_auth_header)
+        status, _, res_body = client.post("/api/v2/queue", body=req_body, headers=basic_auth_header)
         print(res_body)
         assert status == 200

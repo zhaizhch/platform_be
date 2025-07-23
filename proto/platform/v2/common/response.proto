@@ -1,8 +1,8 @@
 syntax = "proto3";
 
-package platform.v1.common;
+package platform.v2.common;
 
-option go_package = "gitlab.bjuci.io/platform-be/proto/platform/v1/common";
+option go_package = "gitlab.bjuci.io/platform-be/proto/platform/v2/common";
 
 // 错误响应
 message ErrorResponse {

@@ -22,7 +22,7 @@ class ExceptionClientInterceptor(grpc.UnaryUnaryClientInterceptor):
             return response
         try:
             # pylint: disable=import-outside-toplevel
-            from platform.v1.common.response_pb2 import ErrorResponse
+            from platform.v2.common.response_pb2 import ErrorResponse
         except ImportError:
             return response
         for detail in status.details:

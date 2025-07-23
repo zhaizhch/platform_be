@@ -7,8 +7,8 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
-	pbcenter "gitlab.bjuci.io/platform-be/proto/platform/v1/platformcenter/quotamanager"
-	pb "gitlab.bjuci.io/platform-be/proto/platform/v1/quotamanager"
+	pbcenter "gitlab.bjuci.io/platform-be/proto/platform/v2/platformcenter/quotamanager"
+	pb "gitlab.bjuci.io/platform-be/proto/platform/v2/quotamanager"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"go.uber.org/zap"

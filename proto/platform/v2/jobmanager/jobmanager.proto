@@ -1,0 +1,18 @@
+syntax = "proto3";
+
+option go_package = "gitlab.bjuci.io/platform-be/proto/platform/v2/jobmanager";
+package platform.v2.jobmanager;
+
+import "validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/empty.proto";
+
+import "platform/v2/common/header.proto";
+import "platform/v2/platformcenter/jobmanager/jobmanager.proto";
+
+service JobManagerService {
+  /* queue related API */
+  // Create queue
+  rpc CreateQueue(platform.v2.platformcenter.jobmanager.CreateQueueRequest)
+      returns (platform.v2.platformcenter.jobmanager.CreateQueueResponse) {}
+}

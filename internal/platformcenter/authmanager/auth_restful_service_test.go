@@ -7,8 +7,8 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	iamapi "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
-	"gitlab.bjuci.io/platform-be/proto/platform/v1/common"
-	pb "gitlab.bjuci.io/platform-be/proto/platform/v1/platformcenter/authmanager"
+	"gitlab.bjuci.io/platform-be/proto/platform/v2/common"
+	pb "gitlab.bjuci.io/platform-be/proto/platform/v2/platformcenter/authmanager"
 
 	"github.com/stretchr/testify/suite"
 )
