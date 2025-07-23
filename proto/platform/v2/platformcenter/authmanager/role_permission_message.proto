@@ -51,7 +51,8 @@ message GetPermissionsRequest{
   platform.v2.common.Header header= 1;
 
   //page info
-  platform.v2.common.PagingRequest page = 11;
+  platform.v2.common.PagingRequest page = 2;
+
   //the permission name to filter, both permission name and display_name
   string permission_name = 12;
 }
@@ -79,7 +80,8 @@ message GetRolesRequest{
   platform.v2.common.Header header= 1;
 
   //page info
-  platform.v2.common.PagingRequest page = 11;
+  platform.v2.common.PagingRequest page = 2;
+
   //the role name to filter, check both role name and display_name
   string role_name = 12;
   //the role type to filter
@@ -98,19 +100,19 @@ message RoleInfoList{
 
 message RoleInfo{
   //role id
-  int64  id = 1 [json_name = "id"];
+  int64  id = 1;
   //role name
-  string name = 2 [json_name = "name"];
+  string name = 2;
   //role display name
-  string display_name=3 [json_name = "display_name"];
+  string display_name = 3;
   //role type
-  string type=4  [json_name = "role_type"];
+  string role_type = 4;
   //role description
-  string description = 5 [json_name = "description"];
+  string description = 5;
   //create time
-  string created_at = 6 [json_name = "created_at"];
+  string created_at = 6;
   //update time
-  string updated_at = 7 [json_name = "updated_at"];
+  string updated_at = 7;
   //role's permission list
   repeated PermissionInfo permissions = 8  [json_name = "permission_list"];
 }

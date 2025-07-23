@@ -1,6 +1,6 @@
 syntax = "proto3";
 
-option go_package = "gitlab.bjuci.io/platform-be/proto/platform/v2/platformcenter";
+option go_package = "gitlab.bjuci.io/platform-be/proto/platform/v2/platformcenter/authmanager";
 package platform.v2.platformcenter.authmanager;
 
 import "validate/validate.proto";
