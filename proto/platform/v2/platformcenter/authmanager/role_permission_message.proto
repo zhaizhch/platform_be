@@ -15,8 +15,7 @@ message VerifyPermissionsRequest{
   platform.v2.common.Header header= 1;
 
   //the permissions list to verify
-  repeated VerifyPermissionItem permission_item = 11 [json_name = "verify_permission_list",
-    (validate.rules).repeated = {min_items: 1}];
+  repeated VerifyPermissionItem verify_permission_list = 11 [(validate.rules).repeated = {min_items: 1}];
 }
 message VerifyPermissionItem{
   //the target scope to verify the permissions against
@@ -35,16 +34,16 @@ message VerifyPermissionsResponse{
   // pass the permissions check or not
   bool pass = 3;
   //the permissions list to verify
-  repeated LackedPermissions permission_item = 4 [json_name = "lacked_permissions_list"];
+  repeated LackedPermissionItem lacked_permission_list = 4;
 }
 
-message LackedPermissions{
+message LackedPermissionItem{
   //the target scope of the lacked permissions
   string target_type = 1;
   //the target's id
   string target_id = 2;
   //the lacked permissions
-  repeated string permission_name = 3 [json_name = "lacked_permissions"];
+  repeated string permission_name_list = 3;
 }
 
 message GetPermissionsRequest{
@@ -73,7 +72,7 @@ message PermissionInfoList{
   //page info
   platform.v2.common.PagingInfo page = 1;
 
-  repeated PermissionInfo permissions = 2 [json_name = "list"];
+  repeated PermissionInfo permission_info_list = 2 [json_name = "list"];
 }
 
 message GetRolesRequest{
@@ -95,7 +94,7 @@ message RoleInfoList{
   //page info
   platform.v2.common.PagingInfo page = 1;
 
-  repeated RoleInfo roles = 2 [json_name = "list"];
+  repeated RoleInfo role_info_list = 2 [json_name = "list"];
 }
 
 message RoleInfo{
@@ -114,7 +113,7 @@ message RoleInfo{
   //update time
   string updated_at = 7;
   //role's permission list
-  repeated PermissionInfo permissions = 8  [json_name = "permission_list"];
+  repeated PermissionInfo permission_info_list = 8;
 }
 
 message GetRolePermissionRequest{

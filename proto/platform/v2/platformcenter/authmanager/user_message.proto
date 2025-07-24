@@ -35,7 +35,7 @@ message CreateUserRequest{
     pattern: "^[0-9-]+$"}];
   //email is mandatory from 2.0
   string email = 15  [(validate.rules).string = {min_len: 1, email: true}];
-  repeated string global_roles = 16 [json_name = "role_names"];
+  repeated string global_role_name_list = 16 [json_name = "role_names"];
 }
 
 message UserBasicInfo{
@@ -45,8 +45,8 @@ message UserBasicInfo{
   string phone = 4;
   string email = 5;
   string created_at = 6;
-  repeated string global_roles = 7 [json_name = "global_role_name_list"];
-  repeated string global_roles_display = 8 [json_name = "global_role_display_name_list"];
+  repeated string global_role_name_list = 7;
+  repeated string global_role_display_name_list = 8;
 }
 
 message GetUserListRequest{
@@ -62,7 +62,7 @@ message UserBasicInfoList{
   //page info
   platform.v2.common.PagingInfo page = 1;
 
-  repeated UserBasicInfo user_list = 2 [json_name = "list"];
+  repeated UserBasicInfo user_info_list = 2 [json_name = "list"];
 }
 
 message GetUserRequest{
@@ -79,10 +79,10 @@ message UserDetailInfo{
   string email = 5;
   string created_at = 6;
   string updated_at = 7;
-  repeated string global_role_ids = 8 [json_name = "global_role_id_list"];
-  repeated string global_role_names = 9 [json_name = "global_role_name_list"];
-  repeated string global_permission_ids = 10 [json_name = "global_permission_id_list"];
-  repeated string global_permission_names = 11 [json_name = "global_permission_name_list"];
+  repeated string global_role_id_list = 8;
+  repeated string global_role_name_list = 9;
+  repeated string global_permission_id_list = 10;
+  repeated string global_permission_name_list = 11;
 }
 
 
@@ -129,5 +129,5 @@ message UpdateUserRolesRequest{
 
     int64 user_id = 11 [(validate.rules).int64.gt = 0];
 
-    repeated string role_names = 12;
+    repeated string role_name_list = 12 [json_name = "role_names"];
 }
