@@ -4,7 +4,7 @@ import (
 	"errors"
 
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/runtimemanager/helper"
-	pb "gitlab.bjuci.io/platform-be/proto/platform/v1/platformcenter/runtimemanager"
+	pb "gitlab.bjuci.io/platform-be/proto/platform/v2/platformcenter/runtimemanager"
 	"google.golang.org/protobuf/proto"
 )
 

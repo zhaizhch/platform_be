@@ -1,14 +1,14 @@
 syntax = "proto3";
 
-option go_package = "gitlab.bjuci.io/platform-be/proto/platform/v1/quotamanager";
-package platform.v1.quotamanager;
+option go_package = "gitlab.bjuci.io/platform-be/proto/platform/v2/quotamanager";
+package platform.v2.quotamanager;
 
 import "validate/validate.proto";
 import "google/api/annotations.proto";
 import "google/protobuf/empty.proto";
 
-import "platform/v1/common/header.proto";
-import "platform/v1/platformcenter/quotamanager/quota.proto";
+import "platform/v2/common/header.proto";
+import "platform/v2/platformcenter/quotamanager/quota.proto";
 
 service QuotaManagerService{
   rpc CreateQuota(platformcenter.quotamanager.CreateQuotaRequest)

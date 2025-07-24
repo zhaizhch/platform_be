@@ -5,7 +5,7 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
-	"gitlab.bjuci.io/platform-be/proto/platform/v1/common"
+	"gitlab.bjuci.io/platform-be/proto/platform/v2/common"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/status"

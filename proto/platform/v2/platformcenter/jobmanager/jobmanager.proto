@@ -1,27 +1,27 @@
 syntax = "proto3";
 
-option go_package = "gitlab.bjuci.io/platform-be/proto/platform/v1/platformcenter/jobmanager";
-package platform.v1.platformcenter.jobmanager;
+option go_package = "gitlab.bjuci.io/platform-be/proto/platform/v2/platformcenter/jobmanager";
+package platform.v2.platformcenter.jobmanager;
 
 import "validate/validate.proto";
 import "google/api/annotations.proto";
 import "google/protobuf/empty.proto";
 
-import "platform/v1/common/header.proto";
+import "platform/v2/common/header.proto";
 
 service JobManagerService {
   /* queue related API */
   // Create queue
   rpc CreateQueue(CreateQueueRequest) returns (CreateQueueResponse) {
     option (google.api.http) = {
-      post : "/api/v1/queue"
+      post : "/api/v2/queue"
       body : "*"
     };
   }
 }
 
 message CreateQueueRequest {
-  platform.v1.common.Header header = 1;
+  platform.v2.common.Header header = 1;
 
   // k8s cluster name
   string native_cluster = 11;

@@ -3,7 +3,7 @@ package service
 import (
 	"context"
 
-	"gitlab.bjuci.io/platform-be/proto/platform/v1/platformcenter/jobmanager"
+	"gitlab.bjuci.io/platform-be/proto/platform/v2/platformcenter/jobmanager"
 )
 
 // CreateQueue func

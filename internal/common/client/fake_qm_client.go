@@ -3,7 +3,7 @@ package client
 import (
 	"context"
 
-	"gitlab.bjuci.io/platform-be/proto/platform/v1/platformcenter/quotamanager"
+	"gitlab.bjuci.io/platform-be/proto/platform/v2/platformcenter/quotamanager"
 
 	"google.golang.org/grpc"
 )
