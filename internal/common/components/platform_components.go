@@ -8,6 +8,8 @@ import (
 	"time"
 
 	internalConfig "gitlab.bjuci.io/platform-be/internal/common/config"
+	"gitlab.bjuci.io/platform-be/internal/common/mq"
+	"gitlab.bjuci.io/platform-be/internal/common/mq/rabbitmq"
 
 	goRedis "github.com/redis/go-redis/v9"
 	"gorm.io/driver/postgres"
@@ -20,6 +22,7 @@ type PlatformComponents interface {
 	GetDB() *gorm.DB
 	GetRedis() *goRedis.Client
 	GetConfig() *internalConfig.Configuration
+	GetMQ() mq.MyMQ
 }
 
 // PlatformComponents defines the components of PLATFORM
@@ -27,6 +30,7 @@ type platformComponentsImpl struct {
 	Config *internalConfig.Configuration
 	DB     *gorm.DB
 	Redis  *goRedis.Client
+	MQ     mq.MyMQ // 使用MQ接口
 }
 
 // Options defines component's options
@@ -35,6 +39,7 @@ type Options struct {
 	EnablePlatformComponents bool
 	EnableDB                 bool
 	EnableRedis              bool
+	EnableMQ                 bool
 }
 
 // NewPlatformComponents returns PlatformComponents
@@ -60,6 +65,15 @@ func NewPlatformComponents(config *internalConfig.Configuration, opts *Options) 
 			return nil, fmt.Errorf("init db connection failed: %v", err)
 		}
 		ac.DB = db
+	}
+
+	// 初始化 MQ
+	if opts.EnableMQ {
+		rmq, err := rabbitmq.InitRabbitMQ(&config.RabbitMQ)
+		if err != nil {
+			return nil, fmt.Errorf("init mq connection failed: %v", err)
+		}
+		ac.MQ = rmq
 	}
 
 	return ac, nil
@@ -155,4 +169,9 @@ func (s *platformComponentsImpl) GetRedis() *goRedis.Client {
 
 func (s *platformComponentsImpl) GetConfig() *internalConfig.Configuration {
 	return s.Config
+}
+
+// GetMQ 获取 RabbitMQ 连接
+func (s *platformComponentsImpl) GetMQ() mq.MyMQ {
+	return s.MQ
 }

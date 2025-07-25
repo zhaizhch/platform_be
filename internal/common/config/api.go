@@ -39,6 +39,13 @@ type Redis struct {
 	DB               int           `mapstructure:"db"`
 }
 
+// RabbitMQ config
+type RabbitMQ struct {
+	Uri        string `mapstructure:"uri" validate:"required"`
+	RetryTimes int    `mapstructure:"retry_times" validate:"required"`
+	WorkerNum  int    `mapstructure:"worker_num" validate:"required"`
+}
+
 // configuration related to token/key
 type AuthConf struct {
 	//require jwt valid time period to >=10 minutes and <=24 hours
@@ -53,7 +60,8 @@ type Configuration struct {
 	Redis     struct {
 		Master Redis `mapstructure:"master"`
 	} `mapstructure:"redis" validate:"required"`
-	Token AuthConf `mapstructure:"auth"`
+	Token    AuthConf `mapstructure:"auth"`
+	RabbitMQ RabbitMQ `mapstructure:"rabbitmq" validate:"required"`
 }
 
 type Config struct {
