@@ -21,6 +21,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"google.golang.org/protobuf/encoding/protojson"
 
 	"gitlab.bjuci.io/platform-be/internal/common/client"
 	platformcodes "gitlab.bjuci.io/platform-be/internal/common/codes"
@@ -447,7 +448,14 @@ func (s *platformCommonServer) startServers(ctx context.Context, listen net.List
 		}
 
 		// grpc-gateway server mux
+		// 创建自定义序列化器
+		jsonPb := &runtime.JSONPb{
+			MarshalOptions: protojson.MarshalOptions{
+				UseProtoNames: true, // 使用 proto 文件中定义的蛇形字段名
+			},
+		}
 		gwmux := runtime.NewServeMux(
+			runtime.WithMarshalerOption(runtime.MIMEWildcard, jsonPb),
 			runtime.WithMetadata(s.extractMetaFromHeader),
 			runtime.WithErrorHandler(s.handleHTTPError),
 			runtime.WithOutgoingHeaderMatcher(s.exportMetaToHeader),
