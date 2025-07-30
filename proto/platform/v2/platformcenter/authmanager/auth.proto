@@ -1,45 +1,133 @@
 syntax = "proto3";
 
-option go_package = "gitlab.bjuci.io/platform-be/proto/platform/v2/platformcenter";
-package platform.v2.platformcenter;
+option go_package = "gitlab.bjuci.io/platform-be/proto/platform/v2/platformcenter/authmanager";
+package platform.v2.platformcenter.authmanager;
 
 import "validate/validate.proto";
 import "google/api/annotations.proto";
-import "google/protobuf/empty.proto";
 
 import "platform/v2/common/header.proto";
+import "platform/v2/common/paging.proto";
+import "platform/v2/common/response.proto";
+
+import "platform/v2/platformcenter/authmanager/auth_message.proto";
+import "platform/v2/platformcenter/authmanager/role_permission_message.proto";
+import "platform/v2/platformcenter/authmanager/user_message.proto";
 
 
 service AuthService {
-  rpc GetAuthToken(GetTokenRequest) returns (GetTokenResponse) {
+  //auth related APIs
+  //GetAuthToken, generate JWT or APIKey for user
+  rpc GetAuthToken(GetTokenRequest) returns (UserToken) {
     option (google.api.http) = {
       post : "/api/v2/iam/auth/token" //uri
       body : "*"
     };
   }
+
+  //Login, auth with JWT or APIKey
+  rpc Login(platform.v2.common.Header) returns (LoginResponse) {
+    option (google.api.http) = {
+      post : "/api/v2/iam/auth/token/login" //uri
+    };
+  }
+
+ //RefreshToken, refresh the JWT or APIKey
+  rpc RefreshToken(platform.v2.common.Header) returns (UserToken) {
+    option (google.api.http) = {
+      post : "/api/v2/iam/auth/token/refresh" //uri
+    };
+  }
+
+
+  //DeleteAPIKey delete APIKey based on provided key id
+  rpc DeleteAPIKey(DeleteAPIKeyRequest) returns (platform.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      delete : "/api/v2/iam/auth/{key_id}" //uri
+    };
+  }
+
+  // CreateTaskAPIKey, internal rpc API, create task API key
+  rpc CreateTaskAPIKey(CreateTaskAPIKeyRequest) returns (TaskAPIKeyResponse) {}
+  // DeleteTaskAPIKey, internal rpc API, delete task API key
+  rpc DeleteTaskAPIKey(DeleteTaskAPIKeyRequest) returns (platform.v2.common.SuccessResponse) {}
+  // GetTaskAPIKey, internal rpc API, query task API key
+  rpc GetTaskAPIKey(GetTaskAPIKeyRequest) returns (TaskAPIKeyResponse) {}
+
+
+  //role permission related APIs
+  //VerifyPermissions, verify permissions based on user included in the token
+  rpc VerifyPermissions(VerifyPermissionsRequest) returns (VerifyPermissionsResponse) {
+    option (google.api.http) = {
+      post : "/api/v2/iam/permissions/verify" //uri
+      body: "*"
+    };
+  }
+
+  //GetPermissions, query permissions
+  rpc GetPermissions(GetPermissionsRequest) returns (PermissionInfoList) {
+    option (google.api.http) = {
+      get : "/api/v2/iam/permissions" //uri
+    };
+  }
+
+  //GetRoles, query roles
+  rpc GetRoles(GetRolesRequest) returns (RoleInfoList) {
+    option (google.api.http) = {
+      get : "/api/v2/iam/roles" //uri
+    };
+  }
+
+  //GetRolePermissions, query role's permissions
+  rpc GetRolePermissions(GetRolePermissionRequest) returns (PermissionInfoList) {
+    option (google.api.http) = {
+      get : "/api/v2/iam/roles/{role_id}/permissions" //uri
+    };
+  }
+
+  //user related APIs
+  //CreateUser, create a new user
+  rpc CreateUser(CreateUserRequest) returns (UserBasicInfo) {
+    option (google.api.http) = {
+      post : "/api/v2/iam/users" //uri
+      body : "*"
+    };
+  }
+
+  //GetUserList, query user list
+  rpc GetUserList(GetUserListRequest) returns (UserBasicInfoList) {
+    option (google.api.http) = {
+      get : "/api/v2/iam/users" //uri
+    };
+  }
+
+  //GetUser, query a user
+  rpc GetUser(GetUserRequest) returns (UserDetailInfo) {
+    option (google.api.http) = {
+      get : "/api/v2/iam/users/{user_id}" //uri
+    };
+  }
+
+  //UpdateUser, update a user
+  rpc UpdateUser(UpdateUserRequest) returns (platform.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      put : "/api/v2/iam/users/{user_id}" //uri
+      body: "*"
+    };
+  }
+
+  //UpdateUserGlobalRole, update a user's global roles
+  rpc UpdateUserGlobalRole(UpdateUserRolesRequest) returns (platform.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      put : "/api/v2/iam/users/{user_id}/roles" //uri
+      body: "*"
+    };
+  }
+
+  //DeleteUser, delete a user
+  rpc DeleteUser(DeleteUserRequest) returns (platform.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      delete : "/api/v2/iam/users/{user_id}" //uri
+    };
+  }
 }
-
-
-message GetTokenRequest{
-  platform.v2.common.Header header= 1;
-
-  //response type: JWTToken or APIKey
-  string response_type = 11 [(validate.rules).string = {ignore_empty : true, in: ["JWTToken", "APIKey"] }];
-  //token or key's valid time period
-  string valid_period = 12 [(validate.rules).string = {ignore_empty : true, pattern: "^[0-9]+[DdMmHh]$"}];
-  // key's description
-  string description = 13 [ (validate.rules).string = {ignore_empty : true,  max_len: 1000} ];
-}
-
-message GetTokenResponse {
-  // expired time of API Key or JWT
-  int64 expired_time = 1;
-  // jwt token, only return when response type is JWTToken
-  string jwt_token = 2 [ (validate.rules).string = {ignore_empty : true} ];
-  // API key id, only return when response type is APIKey
-  string key_id = 3 [ (validate.rules).string = {ignore_empty : true, uuid : true} ];
-  // API key, only return when response type is APIKey
-  string api_key = 4  [ (validate.rules).string = {ignore_empty : true} ];
-}
-
-
