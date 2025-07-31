@@ -6,8 +6,12 @@ package platform.v2.platformcenter.jobmanager;
 import "validate/validate.proto";
 import "google/api/annotations.proto";
 import "google/protobuf/empty.proto";
+import "google/protobuf/timestamp.proto";
 
 import "platform/v2/common/header.proto";
+import "platform/v2/common/paging.proto";
+import "platform/v2/platformcenter/jobmanager/job.proto";
+import "platform/v2/platformcenter/jobmanager/pod.proto";
 
 service JobManagerService {
   /* queue related API */
@@ -18,6 +22,192 @@ service JobManagerService {
       body : "*"
     };
   }
+  
+  /* job related APIs */
+  // CreateJob 创建任务
+  rpc CreateJob(CreateJobRequest) returns (CreateJobResponse);
+  // ScaleJob 扩缩容任务
+  rpc ScaleJob(ScaleJobRequest) returns (google.protobuf.Empty);
+  // StopJob 停止任务
+  rpc StopJob(StopJobRequest) returns (google.protobuf.Empty);
+  // DeleteJobs 删除负载中的所以任务
+  rpc DeleteJobs(DeleteJobsRequest) returns (google.protobuf.Empty);
+  // GetJob 获取任务
+  rpc GetJob(GetJobRequest) returns (GetJobResponse);
+  // ListJobs 查询任务
+  rpc ListJobs(ListJobsRequest) returns (ListJobsResponse);
+
+  /* Pod related APIs */
+  // ListPods 查询Pod
+  rpc ListPods(ListPodsRequest) returns (ListPodsResponse);
+  // GetPodLog 获取Pod日志
+  rpc GetPodLog(GetPodLogRequest) returns (GetPodLogResponse);
+}
+
+// CreateJobRequest 创建任务请求
+message CreateJobRequest {
+  platform.v2.common.Header header = 1;
+
+  // 任务元数据，不可空
+  JobMeta metadata = 11[(validate.rules).message = {required: true}]; 
+  // 任务规格，不可空
+  JobSpec spec = 12[(validate.rules).message = {required: true}]; 
+  // 是否预检(true表示仅检查错误，不实际执行)
+  bool dry_run = 13;
+}
+
+// CreateJobResponse 创建任务响应
+message CreateJobResponse {
+  // 任务id
+  string id = 1;
+}
+
+// ScaleJobRequest 扩缩容任务请求
+message ScaleJobRequest {
+  platform.v2.common.Header header = 1;
+
+  // 任务id，uuid, 不可空
+  string id = 11 [(validate.rules).string = {uuid : true}];
+  // 新的任务规格，不可空
+  JobSpec spec = 12[(validate.rules).message = {required: true}]; 
+  // 是否预检(true表示仅检查错误，不实际执行)
+  bool dry_run = 13;
+}
+
+// StopJobRequest 停止任务请求
+message StopJobRequest {
+  platform.v2.common.Header header = 1;
+
+  // 任务id，uuid, 不可空
+  string id = 11 [(validate.rules).string = {uuid : true}];
+  // 是否预检(同上)
+  bool dry_run = 12;
+}
+
+// DeleteJobsRequest 删除任务请求，删除负载中的所有任务
+message DeleteJobsRequest {
+  platform.v2.common.Header header = 1;
+
+  // 负载类型, 不可空
+  WorkloadType workload_type = 11[(validate.rules).enum.defined_only = true];
+  // 负载id，uuid, 不可空
+  string workload_id = 12 [(validate.rules).string = {uuid : true}];
+  // 是否预检(同上)
+  bool dry_run = 13;
+}
+
+// GetJobRequest 获取任务请求
+message GetJobRequest {
+  platform.v2.common.Header header = 1;
+
+  // 任务id，uuid, 不可空
+  string id = 11 [(validate.rules).string = {uuid : true}];
+}
+
+// GetJobResponse 获取任务响应
+message GetJobResponse {
+  // 任务
+  Job job = 1;
+}
+
+// ListJobsRequest 查询任务请求
+message ListJobsRequest {
+  platform.v2.common.Header header = 1;
+
+  // 任务过滤器，可选
+  optional JobFilters filters = 11;
+  // 分页器，可选
+  optional platform.v2.common.PagingRequest paging = 12;
+  // 是否返回命中记录总数
+  bool return_total = 13;
+}
+
+// JobFilters 任务过滤器
+message JobFilters {
+  // 所有者id, uuid, 可选
+  optional string owner_id = 1 [(validate.rules).string = {uuid : true}];
+  // 任务状态集合，可选
+  repeated JobState job_states = 2[(validate.rules).repeated.items.enum = {defined_only: true}];
+  // 是否仅返回活跃任务
+  bool active_only = 3;
+  // 加速器型号，可选
+  optional string accelerator_model = 4[(validate.rules).string.min_len = 1];
+  // 负载类型，可选
+  optional WorkloadType workload_type = 5[(validate.rules).enum = {defined_only: true}];
+  // 负载id，可选
+  optional string workload_id = 6 [(validate.rules).string = {uuid : true}];
+  // 组织id，可选
+  optional string org_id = 7 [(validate.rules).string = {uuid : true}];
+  // 项目id，可选
+  optional string project_id = 8 [(validate.rules).string = {uuid : true}];
+  // 队列id，可选
+  optional string queue_id = 9 [(validate.rules).string = {uuid : true}];
+  // 配额id，可选
+  optional string quota_id = 10 [(validate.rules).string = {uuid : true}];
+  // 优先级，可选
+  optional JobPriority priority = 11[(validate.rules).enum = {defined_only: true}];
+  // 引用模型id，可选
+  optional string model_ref = 12 [(validate.rules).string = {uuid : true}];
+  // 引用数据集id，可选
+  optional string dataset_ref = 13 [(validate.rules).string = {uuid : true}];
+}
+
+// ListJobsResponse 查询任务响应
+message ListJobsResponse {
+  // 任务列表
+  repeated Job jobs = 1;
+  // 命中记录总数
+  optional int32 total = 2;
+}
+
+// ListPodsRequest 查询Pod请求
+message ListPodsRequest {
+  platform.v2.common.Header header = 1;
+
+  // Pod过滤器，可选
+  optional PodFilters filters = 11 ;
+  // 分页器，可选
+  optional platform.v2.common.PagingRequest paging = 12 ;
+  // 是否返回命中记录总数
+  bool return_total = 13;
+}
+
+// PodFilters Pod过滤器
+message PodFilters {
+  // Pod所属任务id，可选
+  optional string job_id = 1[(validate.rules).string = {uuid : true}];
+  // Pod所属负载类型，可选
+  optional WorkloadType workload_type = 2[(validate.rules).enum = {defined_only: true}];
+  // Pod所属负载id，可选
+  optional string workload_id = 3[(validate.rules).string = {uuid : true}];
+}
+
+// ListPodsResponse 查询Pod响应
+message ListPodsResponse {
+  // Pod列表
+  repeated Pod pods = 1;
+  // 命中记录总数
+  optional int32 total = 2 ;
+}
+
+// GetPodLogRequest 获取Pod日志请求
+message GetPodLogRequest {
+  platform.v2.common.Header header = 1;
+
+  // Pod id
+  string id = 11[(validate.rules).string = {uuid : true}];
+  // 返回日志的行数上限，可选
+  optional int64 tail_lines = 12[(validate.rules).int64.gte = 1];
+  // 返回日志的时间戳上限(最早)，可选
+  optional google.protobuf.Timestamp since_time = 13[(validate.rules).timestamp.gte.seconds = 0];
+  // 返回日志的字节数上限，可选
+  optional int64 limit_bytes = 14[(validate.rules).int64.gte = 1];
+}
+
+// GetPodLogResponse 获取Pod日志响应
+message GetPodLogResponse {
+  // 日志字符串
+  string logs = 1;
 }
 
 message CreateQueueRequest {
