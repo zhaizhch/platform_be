@@ -8,12 +8,67 @@ import "google/api/annotations.proto";
 import "google/protobuf/empty.proto";
 
 import "platform/v2/common/header.proto";
+import "platform/v2/common/paging.proto";
+import "platform/v2/common/quota_meta.proto";
+import "platform/v2/common/response.proto";
 
 service QuotaManagerService{
-  rpc CreateQuota(CreateQuotaRequest) returns (CreateQuotaResponse) {
+  /**
+  quota related
+   */
+  // update one entity quota, don't support to update entities tree' quota
+  rpc UpdateQuota(UpdateQuotaRequest) returns (platform.v2.common.SuccessResponse) {
     option (google.api.http) = {
-      post : "/v2/quota/create" //uri
+      put : "/api/v2/quota/{id}"
       body : "*"
+    };
+  }
+
+  rpc GetQuota(GetQuotaRequest) returns (QuotaDetail) {
+    option (google.api.http) = {
+      get : "/api/v2/quota"
+    };
+  }
+
+  /**
+  * physical resource
+  */
+  // update computational physical resource, only support to update machine count
+  rpc UpdatePhysicalMachineModel(UpdatePhysicalMachineModelRequest) returns (platform.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      put : "/api/v2/physical_machine_model"
+      body : "*"
+    };
+  }
+  rpc ListPhysicalMachineModel(ListPhysicalMachineModelRequest) returns (ListPhysicalMachineModelResponse) {
+    option (google.api.http) = {
+      get : "/api/v2/physical_machine_model"
+    };
+  }
+
+  /**
+  accelerator package
+   */
+  rpc ListAcceleratorPackage(ListAcceleratorPackageRequest) returns (ListAcceleratorPackageResponse) {
+    option (google.api.http) = {
+      get : "/api/v2/accelerator_package"
+    };
+  }
+
+  /**
+  storage quota
+   */
+  // save storage quota
+  rpc SaveUserStorageQuota (UserStorageQuotaRequest) returns (platform.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      post : "/api/v2/storage_quota"
+      body : "*"
+    };
+  }
+  // get user's storage quota under specific project
+  rpc ListUserStorageQuota (ListStorageQuotaRequest) returns (ListStorageQuotaResponse) {
+    option (google.api.http) = {
+      get : "/api/v2/storage_quota"
     };
   }
 }
@@ -21,12 +76,118 @@ service QuotaManagerService{
 message CreateQuotaRequest{
   platform.v2.common.Header header= 1;
 
-  //TODO:下面当前为测试字段，非最终正式上线字段
-  int32 lhs = 11[(validate.rules).int32.lt = 10];
-  int32 rhs = 12[(validate.rules).int32.gte = 10];
+  EntityQuota entity_quota  = 11 [ (validate.rules).message.required = true ];
 }
 
-message CreateQuotaResponse{
-  string quotaId = 1;
+message UpdateQuotaRequest{
+  platform.v2.common.Header header= 1;
+
+  EntityQuota entity_quota = 11;
+  // quota id
+  string id = 12 [(validate.rules).string = {uuid: true, ignore_empty: false}];;
 }
+
+message GetQuotaRequest{
+  platform.v2.common.Header header= 1;
+
+  // list current entity quota
+  string entity_type = 11[ (validate.rules).string = {in : [ "platform", "organization", "project", "queue" ]} ];
+  string entity_id = 12 [(validate.rules).string = {uuid: true, ignore_empty: true}];
+}
+
+message EntityQuota{
+  platform.v2.common.QuotaInfo quota_info = 1 [ (validate.rules).message.required = true ];
+  string platform_id = 3[(validate.rules).string = {uuid: true, ignore_empty: true}];
+  string organization_id = 4[(validate.rules).string = {uuid: true, ignore_empty: true}];
+  string project_id = 5[(validate.rules).string = {uuid: true, ignore_empty: true}];
+  string queue_id = 6[(validate.rules).string = {uuid: true, ignore_empty: true}];
+  string organization_name = 7;
+  string project_name = 8;
+  string queue_name = 9;
+  string entity_id = 10[(validate.rules).string = {uuid: true, ignore_empty: true}];
+  string entity_type = 11[ (validate.rules).string = {in : [ "platform", "organization", "project", "queue" ]} ];
+}
+
+message QuotaDetail{
+  EntityQuota quota = 1;
+  EntityQuota used = 2;
+  EntityQuota available = 3;
+}
+
+// create or update physical resource
+message UpdatePhysicalMachineModelRequest{
+  platform.v2.common.Header header= 1;
+
+  repeated PhysicalMachineModel physical_machine_model_list = 11 [ (validate.rules).repeated .min_items = 1 ];
+}
+
+message PhysicalMachineModel{
+  string id = 1;
+  platform.v2.common.ComputingResourceDetail resource_detail = 2;
+  // accelerator model, A100 H20, V100, etc.
+  string accelerator_model = 3[ (validate.rules).string = {ignore_empty : false, min_len : 1} ];
+  int32 machine_count = 4[ (validate.rules).int32 = {gte : 0} ];
+  int32 cpu_cores_limit = 5;
+  int32 mem_gib_limit = 6;
+}
+
+message ListPhysicalMachineModelRequest{
+  platform.v2.common.Header header= 1;
+  platform.v2.common.PagingRequest paging_request = 2;
+
+  // filter by machine model, workload get accelerator_resource_name by machine_model
+  string machine_model = 3[(validate.rules).string = {ignore_empty: true, min_len: 0}];
+}
+
+message ListPhysicalMachineModelResponse{
+  platform.v2.common.PagingInfo paging_info = 1;
+  repeated PhysicalMachineModel items = 2;
+}
+
+message AcceleratorPackage{
+  string type = 1;
+  platform.v2.common.ComputingResourceSpec resource_spec = 2;
+}
+
+message ListAcceleratorPackageRequest{
+  platform.v2.common.Header header= 1;
+  platform.v2.common.PagingRequest paging_request = 2;
+}
+
+message ListAcceleratorPackageResponse{
+  platform.v2.common.PagingInfo paging_info = 1;
+  repeated AcceleratorPackage items = 2;
+}
+
+message UserStorageQuota{
+  // user id
+  int64  user_id = 1;
+  // project id
+  string project_id = 2[(validate.rules).string = {uuid: true, ignore_empty: false}];
+  string organization_id = 13[(validate.rules).string = {uuid: true, ignore_empty: true}];
+  int32  development_storage_quota_gib = 3;
+  int32  asset_storage_quota_gib = 4;
+}
+message UserStorageQuotaRequest{
+  platform.v2.common.Header header= 1;
+
+  repeated UserStorageQuota user_storage_quota_list = 11 [ (validate.rules).repeated .min_items = 1 ];
+}
+
+message ListStorageQuotaRequest{
+  platform.v2.common.Header header= 1;
+
+  int64 user_id = 11;
+  string project_id = 12[(validate.rules).string = {uuid: true, ignore_empty: false}];
+}
+
+message ListStorageQuotaResponse{
+  platform.v2.common.Header header= 1;
+  platform.v2.common.PagingInfo paging_info = 2;
+
+  map<int64, UserStorageQuota> volume_quota_map = 11;
+}
+
+
+
 

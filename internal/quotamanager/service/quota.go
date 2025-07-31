@@ -2,11 +2,11 @@ package service
 
 import (
 	"context"
-	"fmt"
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
+	pbcommon "gitlab.bjuci.io/platform-be/proto/platform/v2/common"
 	pbcenter "gitlab.bjuci.io/platform-be/proto/platform/v2/platformcenter/quotamanager"
 	pb "gitlab.bjuci.io/platform-be/proto/platform/v2/quotamanager"
 
@@ -43,16 +43,15 @@ func (s *QuotaManagerService) ServiceName() string {
 }
 
 // CreateQuota function.
-func (s *QuotaManagerService) CreateQuota(ctx context.Context, request *pbcenter.CreateQuotaRequest) (reply *pbcenter.CreateQuotaResponse, err error) {
+func (s *QuotaManagerService) CreateQuota(ctx context.Context, request *pbcenter.CreateQuotaRequest) (reply *pbcommon.SuccessResponse, err error) {
 	zap.S().Infof("CreateQuota called with request, Test Infof: %v", request)
 	zap.S().Debugf("CreateQuota called with request, Test Debugf: %v", request)
 	zap.S().Warnf("CreateQuota called with request, Test Warnf: %v", request)
 	zap.S().Errorf("CreateQuota called with request, Test Errorf: %v", request)
-	fmt.Print(string(request.Rhs))
 	if err != nil {
 		return nil, errors.NewRPCError(codes.QuotaNotEnough, "create quota error")
 	}
-	return &pbcenter.CreateQuotaResponse{
-		QuotaId: "test",
+	return &pbcommon.SuccessResponse{
+		Id: "test",
 	}, nil
 }
