@@ -8,9 +8,43 @@ import "google/api/annotations.proto";
 import "google/protobuf/empty.proto";
 
 import "platform/v2/common/header.proto";
+import "platform/v2/common/response.proto";
+import "platform/v2/common/quota_meta.proto";
 import "platform/v2/platformcenter/quotamanager/quota.proto";
 
 service QuotaManagerService{
+  // quota related
   rpc CreateQuota(platformcenter.quotamanager.CreateQuotaRequest)
-      returns (platformcenter.quotamanager.CreateQuotaResponse) {}
+      returns (platform.v2.common.SuccessResponse) {}
+  rpc UpdateQuota(platformcenter.quotamanager.UpdateQuotaRequest)
+      returns (platform.v2.common.SuccessResponse){}
+  rpc PreCheckJobQuota(PreCheckQuotaRequest)
+      returns (platform.v2.common.BooleanResponse){}
+  // allocate or release job quota
+  rpc PutJobQuota(JobQuotaRequest)
+      returns (platform.v2.common.BooleanResponse){}
+  // storage related
+  rpc SaveUserStorageQuota (platformcenter.quotamanager.UserStorageQuotaRequest)
+      returns (platform.v2.common.SuccessResponse){}
+}
+
+message JobQuotaRequestDetail{
+  repeated platform.v2.common.ComputingQuotaItem quota_items = 1;
+  string job_id = 2 [ (validate.rules).string.uuid = true ];
+  string quota_id = 3[ (validate.rules).string.uuid = true ];
+  // sub job count, used for inference job,default is 1
+  int32 sub_job_count = 4 [(validate.rules).int32 = {ignore_empty : true, gte : 1}];
+}
+
+message PreCheckQuotaRequest{
+  platform.v2.common.Header header= 1;
+
+  JobQuotaRequestDetail job_quota_detail = 11;
+}
+
+message JobQuotaRequest{
+  platform.v2.common.Header header = 1;
+
+  // job related resource
+  repeated JobQuotaRequestDetail job_quota_detail_list = 11;
 }

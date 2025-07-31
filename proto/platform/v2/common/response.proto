@@ -15,3 +15,8 @@ message ErrorResponse {
 message SuccessResponse {
   string id = 1; // 新创建资源的UUID
 }
+
+// 布尔响应
+message BooleanResponse {
+  bool pass = 1;
+}
