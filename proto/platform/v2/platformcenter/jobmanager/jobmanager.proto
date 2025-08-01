@@ -39,9 +39,17 @@ service JobManagerService {
 
   /* Pod related APIs */
   // ListPods 查询Pod
-  rpc ListPods(ListPodsRequest) returns (ListPodsResponse);
+  rpc ListPods(ListPodsRequest) returns (ListPodsResponse) {
+    option (google.api.http) = {
+      get : "/api/v2/pods"
+    };
+  }
   // GetPodLog 获取Pod日志
-  rpc GetPodLog(GetPodLogRequest) returns (GetPodLogResponse);
+  rpc GetPodLog(GetPodLogRequest) returns (GetPodLogResponse) {
+    option (google.api.http) = {
+      get : "/api/v2/pods/{id}/logs"
+    };
+  }
 }
 
 // CreateJobRequest 创建任务请求
@@ -113,16 +121,16 @@ message GetJobResponse {
 // ListJobsRequest 查询任务请求
 message ListJobsRequest {
   platform.v2.common.Header header = 1;
+  // 分页器，可选
+  optional platform.v2.common.PagingRequest paging = 2;
 
   // 任务过滤器，可选
   optional JobFilters filters = 11;
-  // 分页器，可选
-  optional platform.v2.common.PagingRequest paging = 12;
   // 是否返回命中记录总数
-  bool return_total = 13;
+  bool return_total = 12;
 }
 
-// JobFilters 任务过滤器
+// JobFilters 任务过滤器，过滤条件之间是与的关系
 message JobFilters {
   // 所有者id, uuid, 可选
   optional string owner_id = 1 [(validate.rules).string = {uuid : true}];
@@ -137,7 +145,7 @@ message JobFilters {
   // 负载id，可选
   optional string workload_id = 6 [(validate.rules).string = {uuid : true}];
   // 组织id，可选
-  optional string org_id = 7 [(validate.rules).string = {uuid : true}];
+  optional string organization_id = 7 [(validate.rules).string = {uuid : true}];
   // 项目id，可选
   optional string project_id = 8 [(validate.rules).string = {uuid : true}];
   // 队列id，可选
@@ -145,7 +153,7 @@ message JobFilters {
   // 配额id，可选
   optional string quota_id = 10 [(validate.rules).string = {uuid : true}];
   // 优先级，可选
-  optional JobPriority priority = 11[(validate.rules).enum = {defined_only: true}];
+  optional string priority = 11 [ (validate.rules).string = {in : [ "high", "medium", "low" ]} ];
   // 引用模型id，可选
   optional string model_ref = 12 [(validate.rules).string = {uuid : true}];
   // 引用数据集id，可选
@@ -163,16 +171,16 @@ message ListJobsResponse {
 // ListPodsRequest 查询Pod请求
 message ListPodsRequest {
   platform.v2.common.Header header = 1;
+  // 分页器，可选
+  optional platform.v2.common.PagingRequest paging = 2 ;
 
   // Pod过滤器，可选
   optional PodFilters filters = 11 ;
-  // 分页器，可选
-  optional platform.v2.common.PagingRequest paging = 12 ;
   // 是否返回命中记录总数
-  bool return_total = 13;
+  bool return_total = 12;
 }
 
-// PodFilters Pod过滤器
+// PodFilters Pod过滤器，过滤条件之间是与的关系
 message PodFilters {
   // Pod所属任务id，可选
   optional string job_id = 1[(validate.rules).string = {uuid : true}];
@@ -217,15 +225,12 @@ message CreateQueueRequest {
   string native_cluster = 11;
   // cluster id
   string cluster_id = 12 [ (validate.rules).string = {ignore_empty : true, uuid : true} ];
-  // organization id
-  string org_id = 13
-  [ (validate.rules).string = {ignore_empty : true, uuid : true} ];
+  // org id
+  string org_id = 13 [ (validate.rules).string = {ignore_empty : true, uuid : true} ];
   // project id
-  string proj_id = 14
-  [ (validate.rules).string = {ignore_empty : true, uuid : true} ];
+  string proj_id = 14 [ (validate.rules).string = {ignore_empty : true, uuid : true} ];
   // queue name
-  string name = 15
-  [ (validate.rules).string = {ignore_empty : false, min_len : 1} ];
+  string name = 15 [ (validate.rules).string = {ignore_empty : false, min_len : 1} ];
   // description for the queue, this should be utf8 code
   string description = 16;
   // creator id
