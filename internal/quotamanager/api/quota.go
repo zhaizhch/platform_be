@@ -58,3 +58,13 @@ type QuotaStorageItem struct {
 func (s *QuotaStorageItem) TableName() string {
 	return "quota_storage_item"
 }
+
+// StorageQuotaType represents the type of storage quota.
+type StorageQuotaType string
+
+// StorageQuotaType constants represent different types of storage quotas.
+const (
+	StorageQuotaTypeAssert      StorageQuotaType = "assert"
+	StorageQuotaTypeDevelopment StorageQuotaType = "development"
+	StorageQuotaTypeShare       StorageQuotaType = "share"
+)
