@@ -6,60 +6,71 @@ option go_package = "gitlab.bjuci.io/platform-be/proto/platform/v2/common";
 import "validate/validate.proto";
 import "google/api/annotations.proto";
 
-message ComputingResourceSpec{
+message ComputingResourceSpec{ // 计算资源规格
   // machine model
-  string machine_model = 1[ (validate.rules).string = {ignore_empty : false, min_len : 1} ];
+  string machine_model = 1[ (validate.rules).string = {ignore_empty : false, min_len : 1} ]; // 机型
   // accelerator count, unit: card
-  int32 accelerator_count = 2 [(validate.rules).int32 = {ignore_empty : true, gte : 0, lte : 100000}];
+  int32 accelerator_count = 2 [(validate.rules).int32 = {ignore_empty : true, gte : 0, lte : 100000}]; // 加速卡数量，单位：卡
   // cpu in cores
-  int32 cpu_cores = 3 [(validate.rules).int32 = {ignore_empty : true, gte : 0}];
+  int32 cpu_cores = 3 [(validate.rules).int32 = {ignore_empty : true, gte : 0}]; // CPU核心数
   // memory in MiB
-  int64 host_mem_mib = 4 [(validate.rules).int64 = {ignore_empty : true, gte : 0}];
+  int64 host_mem_mib = 4 [(validate.rules).int64 = {ignore_empty : true, gte : 0}]; // 内存，单位：MiB
 }
 
-message ComputingResourceDetail {
-  ComputingResourceSpec resource_spec = 1;
+message ComputingResourceDetail { // 计算资源详情
+  ComputingResourceSpec resource_spec = 1; // 计算资源基础规格
   // shared memory in MiB
-  int32 shared_host_mem_mib = 6 [(validate.rules).int32 = {ignore_empty : true, gte : 0}];
+  int32 shared_host_mem_mib = 6 [(validate.rules).int32 = {ignore_empty : true, gte : 0}]; // 共享内存，单位：MiB
   // accelerator resource name
-  string accelerator_resource_name = 7;
+  string accelerator_resource_name = 7; // 加速卡资源名称，nvidia.com/gpu, etc.
   // rdma shared count
-  int32 rdma_shared_count = 8 [(validate.rules).int32 = {ignore_empty : true, gte : 0, lte: 10000}];
+  int32 rdma_shared_count = 8 [(validate.rules).int32 = {ignore_empty : true, gte : 0, lte: 10000}]; // RDMA共享数量，表示当前计算资源的RDMA共享数量
   // device_mem_GiB
-  int32 device_mem_gib = 9 [(validate.rules).int32 = {ignore_empty : true, gte : 0, lte: 10000}];
+  int32 device_mem_gib = 9 [(validate.rules).int32 = {ignore_empty : true, gte : 0, lte: 10000}]; //显存，单位：GiB
   // device_mem_resource_name
-  string device_mem_resource_name = 10;
+  string device_mem_resource_name = 10; // 显存资源名称
   // device_mem_unit_mi
-  int32 device_mem_unit_mib = 11[(validate.rules).int32 = {ignore_empty : true, gte : 0}];
+  int32 device_mem_unit_mib = 11[(validate.rules).int32 = {ignore_empty : true, gte : 0}]; // 显存单元，单位：MiB
 }
 
-message ComputingQuotaItem {
+message ComputingQuotaItem { // 计算配额项，表示一个计算资源的配额信息
   // resource detail info
-  ComputingResourceSpec computing_resource_spec = 1;
+  ComputingResourceSpec computing_resource_spec = 1; // 计算资源规格
   // quota id
-  string quota_id = 2[ (validate.rules).string = {uuid : true, ignore_empty : true} ];
+  string quota_id = 2[ (validate.rules).string = {uuid : true, ignore_empty : true} ]; // 配额ID
   // replica of resource detail
-  int32 replica = 3;
+  int32 replica = 3; // 资源副本数，表示当前计算资源的副本数量
   // priority
-  string priority = 4 [ (validate.rules).string = {in : [ "high", "medium", "low" ]} ];
-  // quota item id
-  string id = 5[ (validate.rules).string = {uuid : true, ignore_empty : true} ];
+  string priority = 4 [ (validate.rules).string = {in : [ "high", "medium", "low" ]} ]; // 优先级，表示当前计算资源的优先级
 }
 
-message StorageQuota {
+message ComputingQuotaRequestItem { // 计算资源配额请求项，表示一个计算资源的配额请求信息
+  // machine model
+  string machine_model = 1[ (validate.rules).string = {ignore_empty : false, min_len : 1} ]; // 机型
+  // accelerator count, unit: card
+  int32 accelerator_count = 2 [(validate.rules).int32 = {ignore_empty : true, gte : 0, lte : 100000}]; // 加速卡数量，单位：卡
+  // cpu in cores
+  int32 cpu_cores = 3 [(validate.rules).int32 = {ignore_empty : true, gte : 0}]; // CPU核心数
+  // memory in MiB
+  int64 host_mem_mib = 4 [(validate.rules).int64 = {ignore_empty : true, gte : 0}]; // 内存，单位：MiB
+  // priority
+  string priority = 5 [ (validate.rules).string = {in : [ "high", "medium", "low" ]} ]; // 优先级，表示当前计算资源的优先级
+}
+
+message StorageQuota { // 存储配额，表示一个实体的存储配额信息
   // development storage
-  StorageQuotaMeta development_quota = 1;
+  StorageQuotaMeta development_quota = 1; // 开发存储配额
   // asset storage
-  StorageQuotaMeta asset_quota = 2;
+  StorageQuotaMeta asset_quota = 2; // 资产存储配额
 }
 
-message StorageQuotaMeta {
-  int32 total_quota = 1;
-  int32 share_quota = 2;
+message StorageQuotaMeta { // 存储配额元信息，表示一个实体的存储配额元信息
+  int32 total_quota = 1;  // 总配额，单位：GiB
+  int32 share_quota = 2; // 共享配额，单位：GiB
 }
 
-message QuotaInfo{
-  string quota_id = 1[ (validate.rules).string = {uuid : true, ignore_empty : true} ];
-  repeated ComputingQuotaItem computing_quota_item_list = 2;
-  StorageQuota storage_quota = 3;
+message QuotaInfo{ // 配额信息，表示一个实体的配额信息，包括计算配额和存储配额
+  string quota_id = 1[ (validate.rules).string = {uuid : true, ignore_empty : true} ]; // 配额ID
+  repeated ComputingQuotaRequestItem computing_quota_item_list = 2; // 计算配额项列表
+  StorageQuota storage_quota = 3; // 存储配额
 }
