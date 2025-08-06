@@ -47,8 +47,8 @@ func (iams *iamService) CheckUserPass(username, password string) (*api.User, *ia
 	}
 
 	//check password
-	if userInfo.Password != util.EncodeMd5(password) {
-		zap.S().Errorf("password of user %s is incorrect", username)
+	if err := util.VerifyBcryptHashedString(userInfo.Password, password); err != nil {
+		zap.S().Errorf("password of user %s is incorrect, error: %v", username, err)
 
 		return nil, &iamapi.AuthErr{
 			ErrorCode:   codes.InvalidPassword,
