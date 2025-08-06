@@ -8,6 +8,7 @@ import (
 	jmsvc "gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/service"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/service"
 	rtmsvc "gitlab.bjuci.io/platform-be/internal/platformcenter/runtimemanager/service"
+	tmsvc "gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/service"
 
 	"go.uber.org/zap"
 )
@@ -36,11 +37,18 @@ func BuildServices(platformServer server.PlatformServer, args *Arguments) ([]ser
 		return nil, errors.NewRPCError(codes.CreateServiceError, "failed to create runtime manager service")
 	}
 
+	ticketManagerService, err := tmsvc.NewTicketManagerService()
+	if err != nil {
+		zap.S().Errorf("failed to create ticket manager service: %v", err)
+		return nil, errors.NewRPCError(codes.CreateServiceError, "failed to create ticket manager service")
+	}
+
 	services := []server.PlatformService{
 		quotaManagerService,
 		jobManagerService,
 		iamService,
 		rtmService,
+		ticketManagerService,
 	}
 	return services, nil
 }
