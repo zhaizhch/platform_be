@@ -1,0 +1,264 @@
+syntax = "proto3";
+
+option go_package = "gitlab.bjuci.io/platform-be/proto/platform/v2/platformcenter/ticketmanager";
+package platform.v2.platformcenter.ticketmanager;
+
+import "validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/empty.proto";
+import "google/protobuf/struct.proto";
+
+import "platform/v2/common/header.proto";
+import "platform/v2/common/paging.proto";
+import "platform/v2/common/response.proto";
+
+
+service TicketManagerService {
+  // Create ticket
+  rpc CreateTicket(CreateTicketRequest) returns (platform.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      post: "/api/v2/tickets"
+      body: "*"
+    };
+  }
+
+  // Get ticket by id
+  rpc GetTicketById(GetTicketByIdRequest) returns (GetTicketByIdResponse) {
+    option (google.api.http) = {
+      get: "/api/v2/tickets/{ticket_id}"
+    };
+  }
+
+  // Update ticket
+  rpc UpdateTicket(UpdateTicketRequest) returns (platform.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      put: "/api/v2/tickets/{ticket_id}"
+      body: "*"
+    };
+  }
+
+  // List tickets with scope filtering
+  rpc ListTickets(ListTicketsRequest) returns (ListTicketsResponse) {
+    option (google.api.http) = {
+      get: "/api/v2/tickets"
+    };
+  }
+
+  // Ticket statistics
+  rpc GetTicketStats(TicketStatsRequest) returns (TicketStatsResponse) {
+    option (google.api.http) = {
+      get: "/api/v2/tickets/stats"
+    };
+  }
+}
+
+// Ticket type enumeration
+enum TicketType {
+  TICKET_TYPE_UNSPECIFIED = 0;
+  DATA_IMPORT = 1;
+  MODEL_IMPORT = 2;
+}
+
+// Ticket status enumeration
+enum TicketStatus {
+  TICKET_STATUS_UNSPECIFIED = 0;
+  TO_BE_PROCESSED = 1;     // 待处理
+  PROCESSING = 2;          // 处理中
+  TO_BE_ACCEPTED = 3;      // 待验收
+  CLOSE = 4;               // 已关闭
+  REJECTED = 5;            // 已拒绝
+}
+
+// Activity log message
+message ActivityLog {
+  int64  id = 1;                    // Activity log ID
+  int64  operator_id = 2;           // Operator ID
+  string operator_name = 3;         // Operator Name
+  string action = 4;                // Action performed
+  string old_status = 5;            // Old status
+  string new_status = 6;            // New status
+  string comment = 7;               // Comment/Remark
+  string created_at = 8;            // Creation time
+}
+
+// Data import ticket creation request fields
+message DataImportCreateInfo {
+  string dataset_id = 1 [(validate.rules).string = {ignore_empty: false, uuid: true}];
+  string version_id = 2 [(validate.rules).string = {ignore_empty: false, pattern: "^[a-zA-Z0-9._]+-[0-9]{16,19}$"}];
+  string category = 3 [(validate.rules).string = {in: ["LLM_FT", "OTHERS"]}];
+  string format = 4 [(validate.rules).string = {in: ["ALPACA_FT", "SHAREGPT_FT", "OPENAI_FT", "OTHERS"]}];
+  string path = 5 [(validate.rules).string = {ignore_empty: false, min_len: 1, max_len: 200}];
+  int64 size = 6 [(validate.rules).int64 = {gte: 0}]; // Size in bytes
+} 
+
+// Data import ticket response fields with additional context
+message DataImportResponseInfo {
+  string dataset_id = 1;
+  string version_id = 2;
+  string category = 3;
+  string format = 4;
+  string path = 5;
+  int64 size = 6;                    // Size in bytes
+  
+  // Organization and project context
+  string organization_id = 7;
+  string organization_name = 8;      // Organization name
+  string project_id = 9;
+  string project_name = 10;          // Project name
+
+  // Allowed file extensions
+  repeated string allowed_extensions = 11;  // Allowed file extensions (e.g., ["json", "jsonl", "csv", "parquet"])
+}
+
+// Model import ticket creation request fields
+message ModelImportCreateInfo {
+  string model_id = 1 [(validate.rules).string = {ignore_empty: false, uuid: true}];
+  string version_id = 2 [(validate.rules).string = {ignore_empty: false, pattern: "^[a-zA-Z0-9._]+-[0-9]{16,19}$"}];
+  string path = 3 [(validate.rules).string = {ignore_empty: false, min_len: 1, max_len: 200}];
+  int64 size = 4 [(validate.rules).int64 = {gte: 0}]; // Size in bytes
+}
+
+// Model import ticket response fields with additional context
+message ModelImportResponseInfo {
+  string model_id = 1;
+  string version_id = 2;
+  string path = 3;
+  int64 size = 4;                     // Size in bytes
+  
+  // Organization and project context
+  string organization_id = 5;
+  string organization_name = 6;      // Organization name
+  string project_id = 7;
+  string project_name = 8;           // Project name
+
+  // Disallowed file extensions
+  repeated string disallowed_extensions = 9;  // Disallowed file extensions (e.g., ["exe", "bat", "sh", "py"])
+}
+
+// Ticket list item
+message TicketListItem {
+  string id = 1;                    // Ticket ID
+  string title = 2;                 // Ticket title
+  string status = 3;                // Ticket status
+  TicketType type = 4;              // Ticket type
+  int64 creator_id = 5;             // Ticket Creator id
+  string creator_name = 6;          // Ticket Creator name
+  string created_at = 7;            // Creation time
+  string updated_at = 8;            // Update time
+  string organization_id = 9;       // Organization id
+  string organization_name = 10;    // Organization name
+  string project_id = 11;           // Project id
+  string project_name = 12;         // Project name
+  int64  admin_operator_id = 13;     //  last admin who operated on the ticket
+  string admin_operator_name = 14;    // admin operator name
+  // 终态工单，表示从工单创建到终态的时间间隔；非终态工单，表示从工单创建到当前的时间间隔
+  int64 duration = 15;      // Duration in seconds (from creation to completion/close/now)
+}
+
+// Create ticket request
+message CreateTicketRequest {
+  platform.v2.common.Header header = 1;
+  
+  string title = 11 [(validate.rules).string = {ignore_empty: false, min_len: 1, max_len: 200}];
+  string description = 12 [(validate.rules).string = {ignore_empty: true, max_len: 2000}];
+  TicketType type = 13;
+  
+  // Extra information based on ticket type
+  oneof extra_info {
+    DataImportCreateInfo data_import_info = 14;
+    ModelImportCreateInfo model_import_info = 15;
+    google.protobuf.Struct general_info = 16; // For other types of tickets
+  }
+}
+
+// Get ticket by id request
+message GetTicketByIdRequest {
+  platform.v2.common.Header header = 1;
+
+  string ticket_id = 11;
+}
+
+// Get ticket by id response
+message GetTicketByIdResponse {
+  string id = 1;                    // Ticket ID
+  string title = 2;                 // Ticket title
+  string description = 3;           // Ticket description
+  int64  creator_id = 4;            // Ticket creator ID
+  string creator_name = 5;         // Ticket creator name
+  string status = 6;                // Ticket status
+  TicketType type = 7;              // Ticket type
+  string created_at = 8;            // Creation time
+  string updated_at = 9;            // Update time
+  
+  // Extra information based on ticket type
+  oneof extra_info {
+    DataImportResponseInfo data_import_info = 10;
+    ModelImportResponseInfo model_import_info = 11;
+    google.protobuf.Struct general_info = 12;
+  }
+  
+  // Activity logs list
+  repeated ActivityLog activity_logs = 13;
+
+  // Admin operator information
+  int64 admin_operator_id = 14;            // last admin who operated on the ticket
+  string admin_operator_name = 15;         // admin operator name
+}
+
+// Ticket action enumeration
+enum TicketAction {
+  TICKET_ACTION_UNSPECIFIED = 0;
+  ACCEPT = 1;        // 管理员接单
+  CANCEL = 2;        // 用户撤销
+  REJECT = 3;        // 管理员拒绝
+  COMPLETE = 4;      // 管理员完成
+  ACCEPTANCE_PASS = 5;   // 用户验收通过
+  ACCEPTANCE_FAIL = 6;   // 用户验收失败
+}
+
+// Update ticket request
+message UpdateTicketRequest {
+  platform.v2.common.Header header = 1;
+
+  string ticket_id = 11;         // Ticket ID (path parameter)
+  TicketAction action = 12;      // Action to perform
+  string comment = 13;           // Operation comment
+}
+
+// List tickets request
+message ListTicketsRequest {
+  platform.v2.common.Header header = 1;
+  platform.v2.common.PagingRequest paging_request = 2;
+
+  string scope = 11 [(validate.rules).string = {in: ["MY", "ALL"]}]; // Query scope: my tickets or all tickets
+  repeated TicketType type = 12; // Filter by ticket type (checkbox - multiple selection)
+  repeated TicketStatus status = 13;   // Filter by ticket status (checkbox - multiple selection)
+  optional string title = 14;      // Filter by ticket title
+  
+  // Date range filters
+  optional string created_at_start = 15;  // Start date for creation date filter (YYYY-MM-DD format, e.g., 2025-03-06)
+  optional string created_at_end = 16;    // End date for creation date filter (YYYY-MM-DD format, e.g., 2025-03-08)
+  
+  // Organization and project filters
+  optional string organization_id = 17 [(validate.rules).string.uuid = true];  // Filter by organization id 
+  repeated string project_id = 28 [(validate.rules).repeated.items.string.uuid = true];       // Filter by project id (checkbox - multiple selection)
+}
+
+// List tickets response
+message ListTicketsResponse {
+  platform.v2.common.PagingInfo paging_info = 1;
+  repeated TicketListItem tickets = 2;
+}
+
+// Ticket statistics request
+message TicketStatsRequest {
+  platform.v2.common.Header header = 1;
+  string mode = 11 [(validate.rules).string = {in: ["BY_TYPE", "BY_STATUS", "BOTH"]}]; // 统计模式
+}
+
+// Ticket statistics response
+message TicketStatsResponse {
+  int64 total = 1; // 总工单数
+  map<string, int64> by_type = 2;   // 按类型统计
+  map<string, int64> by_status = 3; // 按状态统计
+}
