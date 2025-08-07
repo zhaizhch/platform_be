@@ -1,0 +1,50 @@
+package usecase
+
+import (
+	"context"
+
+	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
+)
+
+type ServingTaskUsecase interface {
+	// CreateServingTask 创建推理任务，返回任务ID
+	CreateServingTask(ctx context.Context, task *ServingTask) (id types.UUID, err error)
+	// ListServingTask 查询推理任务列表，支持分页和多条件过滤，返回任务列表和总数
+	ListServingTask(ctx context.Context, params *api.ServingTaskQueryParams) ([]*ServingTask, int, error)
+	// GetServingTask 获取指定ID的推理任务详情
+	GetServingTask(ctx context.Context, id types.UUID) (*ServingTask, error)
+	// DeleteServingTask 删除指定ID的推理任务
+	DeleteServingTask(ctx context.Context, id types.UUID) error
+	// DeleteScopedServingTask 批量删除指定范围(scopeType, scopeID)内的推理任务
+	DeleteScopedServingTask(ctx context.Context, scopeType int, scopeID string) error
+	// UpdateServingTask 更新指定ID的推理任务
+	UpdateServingTask(ctx context.Context, id types.UUID, update *ServingTask) error
+	// ScaleServingTask 对指定ID的推理任务进行扩缩容
+	ScaleServingTask(ctx context.Context, id types.UUID, scaleInfo *ServingScaleInfo) error
+	// CancelScaleServingTask 取消指定ID推理任务的扩缩容操作
+	CancelScaleServingTask(ctx context.Context, id types.UUID) error
+	// StartServingTask 启动指定ID的推理任务
+	StartServingTask(ctx context.Context, id types.UUID) error
+	// StopServingTask 停止指定ID的推理任务
+	StopServingTask(ctx context.Context, id types.UUID) error
+	// ReportScopedServingTaskByState 按状态统计指定范围(scopeType, scopeID)内的推理任务数量
+	ReportScopedServingTaskByState(ctx context.Context, scopeType int, scopeID string) (map[string]int, error)
+	// PublishServingTask 发布指定ID的推理任务为服务
+	PublishServingTask(ctx context.Context, id types.UUID, publishParams map[string]interface{}) error
+}
+
+type InferServiceUsecase interface {
+	// ListInferService 查询推理服务发布列表，支持分页和多条件过滤，返回服务列表和总数
+	ListInferService(ctx context.Context, params *api.InferServiceQueryParams) ([]*InferService, int, error)
+	// GetInferService 获取指定ID的推理服务发布详情
+	GetInferService(ctx context.Context, id types.UUID) (*InferService, error)
+	// UpdateInferService 更新指定ID的推理服务发布属性
+	UpdateInferService(ctx context.Context, id types.UUID, update *InferService) error
+	// DeleteInferService 删除指定ID的推理服务发布
+	DeleteInferService(ctx context.Context, id types.UUID) error
+	// DeleteScopedInferService 批量删除指定范围(scopeType, scopeID)内的推理服务发布
+	DeleteScopedInferService(ctx context.Context, scopeType int, scopeID string) error
+	// ReportScopedInferServices 按状态统计指定范围(scopeType, scopeID)内的推理服务发布数量
+	ReportScopedInferServices(ctx context.Context, scopeType int, scopeID string) (map[string]int, error)
+}

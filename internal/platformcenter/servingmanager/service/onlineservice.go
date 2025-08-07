@@ -1,0 +1,104 @@
+package service
+
+import (
+	"context"
+	"fmt"
+
+	"gitlab.bjuci.io/platform-be/internal/common/components"
+	commonmq "gitlab.bjuci.io/platform-be/internal/common/mq"
+	"gitlab.bjuci.io/platform-be/internal/common/server"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/infra/mq"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/usecase"
+	pb "gitlab.bjuci.io/platform-be/proto/platform/v2/platformcenter/serving"
+
+	"github.com/prometheus/client_golang/prometheus"
+	"go.uber.org/zap"
+	"google.golang.org/grpc"
+)
+
+const JM_MQ_TOPIC string = "JM_MQ_TOPIC" // TODO： placehold，update when JMC is done
+
+// Service is online inference service
+type Service struct {
+	server.PlatformServiceBase
+	pb.UnimplementedOnlineInferenceServiceServer
+
+	taskMgr usecase.ServingTaskUsecase  //在线推理任务管理的业务层
+	svcMgr  usecase.InferServiceUsecase //已发布的推理服务管理的业务层
+
+	//cache cache.Cache //redis缓存
+
+	isLeader bool
+}
+
+// NewService create service for online inference manager
+func NewService(comp components.PlatformComponents, isLeader bool) (server.PlatformServiceWithGateway, error) {
+	if comp.GetDB() == nil {
+		return nil, fmt.Errorf("DB instance is nil")
+	}
+	if comp.GetMQ() == nil {
+		zap.S().Errorf("MQ instance is nil")
+		// TODO: MQ is not ready yet
+		//return nil, fmt.Errorf("MQ instance is nil")
+	}
+
+	// TODO: 初始化usecase层
+	taskMgr := usecase.NewServingTaskMgr(comp.GetDB())
+	svcMgr := usecase.NewInferServiceMgr(comp.GetDB())
+
+	svc := &Service{
+		taskMgr: taskMgr,
+		svcMgr:  svcMgr,
+	}
+
+	// TODO: add leader election 和 leader切换时的failover逻辑（要考虑运行中切换）
+	// 真正的选主是在进程级别，独立进程时再考虑，方案：用k8s的leader election或redis的分布式锁
+	svc.isLeader = isLeader
+	if err := svc.StartMQConsumer(comp.GetMQ()); err != nil {
+		return nil, err
+	}
+	return svc, nil
+}
+
+// AttachToServer binds the RuntimeService to the given gRPC server.
+func (s *Service) AttachToServer(server *grpc.Server) {
+	pb.RegisterOnlineInferenceServiceServer(server, s)
+}
+
+// GetServiceHandlerRegisterFn returns the function to register the service as a grpc-gateway handler.
+func (s *Service) GetServiceHandlerRegisterFn() server.ServiceHandlerRegisterFn {
+	return pb.RegisterOnlineInferenceServiceHandler
+}
+
+// CollectMetrics returns the Prometheus collectors for the service (currently empty).
+func (s *Service) CollectMetrics() []prometheus.Collector {
+	return []prometheus.Collector{}
+}
+
+// ShouldAuth indicates whether authentication is required for the given method.
+func (s *Service) ShouldAuth(ctx context.Context, fullMethodName string) bool {
+	return true
+}
+
+// ServiceName returns the name of the runtime manager service.
+func (s *Service) ServiceName() string {
+	return "OnlineInferenceService"
+}
+
+// StopMQConsumer 停止MQ消费者
+func (s *Service) StopMQConsumer() error {
+	if s.isLeader {
+		return mq.StopServingTaskConsumer()
+	}
+	return nil
+}
+
+// StartMQConsumer 启动MQ消费者
+func (s *Service) StartMQConsumer(mqc commonmq.MyMQ) error {
+	if s.isLeader {
+		// 只有主节点注册MQ消费者
+		err := mq.RegisterServingTaskConsumer(JM_MQ_TOPIC, mqc, s)
+		return err
+	}
+	return nil
+}
