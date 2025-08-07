@@ -123,9 +123,9 @@ message MemberRoleRequest{
   // they will be ignored when the target is "organization" or "delete" operation
 
   //the user's development storage quota
-  int32 development_quota = 13;
+  int32 development_quota = 3;
   //the user's asset storage quota
-  int32 asset_quota = 14;
+  int32 asset_quota = 4;
 }
 
 message ManageMembersRequest{
@@ -222,17 +222,25 @@ message GetQueueListRequest{
   //name filter, fuzzy search, based on queue's name
   string name = 13;
   //status filter, filter by multiple status - multiple status are with "OR" relationships
-  repeated string status = 15 [
+  repeated string status = 14 [
     (validate.rules).repeated = {
       items: {
         string: {
-          in: ["active", "frozen", "deleting", "resource-kept"]
+          in: ["active", "frozen", "deleting"]
         }
       },
       ignore_empty: true
     }];
 }
 
+message QueueBasicInfo{
+  // queue id
+  string id = 1;
+  //queue name
+  string name = 2;
+  //queue status
+  string status = 3;
+}
 
 message QueueInfo{
   // queue id
@@ -347,15 +355,27 @@ message GetUserQueueListRequest{
 
   // caller MUST specify located project_id in header's Context.
   // returned queue list is the queues list in the project
+
+  //status filter, filter by multiple status - multiple status are with "OR" relationships
+  repeated string status = 11 [
+    (validate.rules).repeated = {
+      items: {
+        string: {
+          in: ["active", "frozen", "deleting"]
+        }
+      },
+      ignore_empty: true
+    }
+  ];
 }
 
 //UserQueueInfo
 message UserQueueInfo{
-  QueueInfo queue_info = 2;
+  QueueBasicInfo queue_info = 1;
   //mark if the user is this queue' privileged user
-  bool is_privileged_user = 3;
+  bool is_privileged_user = 2;
   //user's available computing quota in current queue
-  repeated platform.v2.common.ComputingResourceSpec available_computing_quota = 4;
+  repeated platform.v2.common.ComputingResourceSpec available_computing_quota = 3;
 }
 
 message UserQueueList{
@@ -377,7 +397,11 @@ message GetUserProjectListRequest{
   // project id AND organization id
 
   //return user's role info in response
-  bool return_user_roles = 13;
+  bool return_user_roles = 11;
+  // return organization and project's detail or not
+  // when it is "false", the returned organization and project info will only fill
+  // id,name and status
+  bool return_details = 12;
 }
 
 message UserProject{
