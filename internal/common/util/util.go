@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+
 	"golang.org/x/crypto/bcrypt"
 )
 

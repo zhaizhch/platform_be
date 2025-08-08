@@ -1,15 +1,16 @@
+
+-- 对于组织/项目/队列，使用其id作为对应的volcano queue的name, 其name加为volcano queue的annotation；
+-- 不再在表中增设volcano queue name相关字段
+
 -- 组织表
 CREATE TABLE IF NOT EXISTS organization (
     id UUID PRIMARY KEY,
     name VARCHAR(255) NOT NULL,
     creator BIGINT NOT NULL,
     owner BIGINT NOT NULL,
-    -- flag 用于标记是否保留正处于删除过程中的项目的存储
-    -- 该字段目前仅有0x0和0x1两个值，未来可以扩展支持更多flag的或值，例如同时指定两个flag时的结果：0x1 | 0x2
-    flag INTEGER DEFAULT 0,
+    -- keep_storage_on_delete 用于标记用户是否选择保留正处于删除过程中的项目的存储
+    keep_storage_on_delete BOOLEAN NOT NULL DEFAULT FALSE,
     description TEXT,
-    -- volcano_queue_name使用固定规则根据id生成
-    volcano_queue_name VARCHAR(255) NOT NULL,
     status VARCHAR(63) NOT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -26,12 +27,12 @@ CREATE INDEX IF NOT EXISTS idx_organization_deleted ON organization (status) WHE
 -- 项目表
 CREATE TABLE IF NOT EXISTS project (
     id UUID PRIMARY KEY,
+    -- name组织内唯一
     name VARCHAR(255) NOT NULL,
     creator BIGINT NOT NULL,
     owner BIGINT NOT NULL,
-    flag INTEGER,
+    keep_storage_on_delete BOOLEAN NOT NULL DEFAULT FALSE,
     description TEXT,
-    volcano_queue_name VARCHAR(255) NOT NULL,
     status VARCHAR(63) NOT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -48,11 +49,11 @@ CREATE INDEX IF NOT EXISTS idx_project_deleted ON project (status) WHERE deleted
 -- 队列表
 CREATE TABLE IF NOT EXISTS queue (
     id UUID PRIMARY KEY,
+    -- queue name项目内唯一
     name VARCHAR(255) NOT NULL,
     creator BIGINT NOT NULL,
-    flag INTEGER,
+    keep_storage_on_delete BOOLEAN NOT NULL DEFAULT FALSE,
     description TEXT,
-    volcano_queue_name VARCHAR(255) NOT NULL,
     status VARCHAR(63) NOT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -100,6 +101,7 @@ CREATE TABLE IF NOT EXISTS user_peer_relations (
     peer_type VARCHAR(127) NOT NULL,
     peer_id UUID NOT NULL,
     status VARCHAR(63) NOT NULL, -- 用户在该组织/项目/队列中的状态
+    keep_storage_on_delete BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     deleted_at TIMESTAMP,
