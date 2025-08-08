@@ -20,7 +20,7 @@ type QuotaComputingItem struct {
 	MachineModel     string     `gorm:"column:machine_model" json:"machine_model"`
 	AcceleratorCount int32      `gorm:"column:accelerator_count" json:"accelerator_count"`
 	CpuCores         int32      `gorm:"column:cpu_cores" json:"cpu_cores"`
-	HostMemMib       int64      `gorm:"column:host_mem_mib" json:"host_mem_mib"`
+	HostMemMiB       int64      `gorm:"column:host_mem_mib" json:"host_mem_mib"`
 	CreatorID        int64      `gorm:"column:creator_id" json:"creator_id"`
 }
 
@@ -48,7 +48,7 @@ type QuotaStorageItem struct {
 	OrganizationID   types.UUID `gorm:"column:organization_id" json:"organization_id"`
 	ProjectID        types.UUID `gorm:"column:project_id" json:"project_id"`
 	UserID           int64      `gorm:"column:user_id" json:"user_id"`
-	StorageQuotaGib  int64      `gorm:"column:storage_quota_gib" json:"storage_quota_gib"`
+	StorageQuotaGiB  int64      `gorm:"column:storage_quota_gib" json:"storage_quota_gib"`
 	OwnerType        string     `gorm:"column:owner_type" json:"owner_type"`
 	OwnerID          string     `gorm:"column:owner_id" json:"owner_id"`
 	StorageQuotaType string     `gorm:"column:storage_quota_type" json:"storage_quota_type"`
@@ -64,7 +64,8 @@ type StorageQuotaType string
 
 // StorageQuotaType constants represent different types of storage quotas.
 const (
-	StorageQuotaTypeAssert      StorageQuotaType = "assert"
-	StorageQuotaTypeDevelopment StorageQuotaType = "development"
-	StorageQuotaTypeShare       StorageQuotaType = "share"
+	StorageQuotaTypeAsset            StorageQuotaType = "asset"
+	StorageQuotaTypeDevelopment      StorageQuotaType = "development"
+	StorageQuotaTypeAssetShare       StorageQuotaType = "asset_share"
+	StorageQuotaTypeDevelopmentShare StorageQuotaType = "development_share"
 )

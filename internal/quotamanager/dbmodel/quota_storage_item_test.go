@@ -48,9 +48,9 @@ func (suite *StorageQuotaSuite) TestStorageQuota() {
 			ProjectID:        projectID,
 			OwnerID:          strconv.Itoa(1001),
 			OwnerType:        string(api2.User),
-			StorageQuotaType: string(api.StorageQuotaTypeAssert),
+			StorageQuotaType: string(api.StorageQuotaTypeAsset),
 			UserID:           1001,
-			StorageQuotaGib:  1, // 1GB
+			StorageQuotaGiB:  1, // 1GB
 		},
 		{
 			BaseModel: types.BaseModel{
@@ -60,9 +60,9 @@ func (suite *StorageQuotaSuite) TestStorageQuota() {
 			ProjectID:        projectID,
 			OwnerID:          entityID.String(),
 			OwnerType:        string(api2.Project),
-			StorageQuotaType: string(api.StorageQuotaTypeShare),
+			StorageQuotaType: string(api.StorageQuotaTypeAssetShare),
 			UserID:           1002,
-			StorageQuotaGib:  2, // 2GB
+			StorageQuotaGiB:  2, // 2GB
 		},
 	}
 
@@ -117,11 +117,11 @@ func (suite *StorageQuotaSuite) TestStorageQuota() {
 	// 测试按存储配额类型查询
 	suite.Run("ListByStorageQuotaType", func() {
 		quotaList, err := suite.accessor.ListStorageQuotas(suite.DB(), &StorageQuotaQueryParam{
-			StorageQuotaType: api.StorageQuotaTypeAssert,
+			StorageQuotaType: api.StorageQuotaTypeAsset,
 		})
 		suite.Nil(err)
 		suite.Equal(1, len(quotaList))
-		suite.Equal(string(api.StorageQuotaTypeAssert), quotaList[0].StorageQuotaType)
+		suite.Equal(string(api.StorageQuotaTypeAsset), quotaList[0].StorageQuotaType)
 	})
 
 	// 测试按用户ID查询
@@ -142,7 +142,7 @@ func (suite *StorageQuotaSuite) TestStorageQuota() {
 				ProjectID:      projectID,
 				EntityType:     api2.User,
 			},
-			StorageQuotaType: api.StorageQuotaTypeAssert,
+			StorageQuotaType: api.StorageQuotaTypeAsset,
 			UserID:           1001,
 		})
 		suite.Nil(err)
@@ -152,7 +152,7 @@ func (suite *StorageQuotaSuite) TestStorageQuota() {
 
 	// 测试更新配额项
 	suite.Run("UpdateQuotas", func() {
-		storageQuotas[0].StorageQuotaGib = 3 // 3GB
+		storageQuotas[0].StorageQuotaGiB = 3 // 3GB
 		storageQuotas[1].UserID = 1003
 
 		err = suite.accessor.SaveStorageQuotas(suite.DB(), storageQuotas)
@@ -258,13 +258,13 @@ func (suite *StorageQuotaSuite) TestStorageQuota() {
 		// 删除场景4：按存储配额类型删除
 		suite.Run("DeleteByStorageQuotaType", func() {
 			err := suite.accessor.DeleteStorageQuotas(suite.DB(), &StorageQuotaQueryParam{
-				StorageQuotaType: api.StorageQuotaTypeAssert,
+				StorageQuotaType: api.StorageQuotaTypeAsset,
 			})
 			suite.Nil(err)
 
 			// 验证删除结果
 			quotaList, err := suite.accessor.ListStorageQuotas(suite.DB(), &StorageQuotaQueryParam{
-				StorageQuotaType: api.StorageQuotaTypeAssert,
+				StorageQuotaType: api.StorageQuotaTypeAsset,
 			})
 			suite.Nil(err)
 			suite.Equal(0, len(quotaList))
@@ -295,7 +295,7 @@ func (suite *StorageQuotaSuite) TestStorageQuota() {
 					ProjectID:      projectID,
 					EntityType:     api2.User,
 				},
-				StorageQuotaType: api.StorageQuotaTypeAssert,
+				StorageQuotaType: api.StorageQuotaTypeAsset,
 				UserID:           1001,
 			})
 			suite.Nil(err)
@@ -307,7 +307,7 @@ func (suite *StorageQuotaSuite) TestStorageQuota() {
 					ProjectID:      projectID,
 					EntityType:     api2.User,
 				},
-				StorageQuotaType: api.StorageQuotaTypeAssert,
+				StorageQuotaType: api.StorageQuotaTypeAsset,
 				UserID:           1001,
 			})
 			suite.Nil(err)
