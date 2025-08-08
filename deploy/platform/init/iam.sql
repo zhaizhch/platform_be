@@ -1,3 +1,3 @@
-INSERT INTO users (username, password) VALUES ('admin','21232f297a57a5a743894a0e4a801fc3');
+INSERT INTO users (username, display_name, password_hash, email) VALUES ('admin','admin','$2a$10$OgcJRvbWRI2v/qBGcRoueuc/cj2/75JIK4hf/g/OlOng0idUlcsBW','admin@test.com');
 -- TODO lxj remove this test data after adding user functions are ready
-INSERT INTO users (username, password) VALUES ('guest','05a5b91c14e67dc129530a78ff015a6e');
+INSERT INTO users (username, display_name, password_hash, email) VALUES ('guest','guest','$2a$10$ALkGG9hzKlkD869DhjVB5uqK0f0X82qy2kEH0h2T0S/ksxqjAJCBu', 'guest@test.com');

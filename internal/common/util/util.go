@@ -7,7 +7,11 @@ import (
 	"strings"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+
+	"golang.org/x/crypto/bcrypt"
 )
+
+const BCRYPT_COST = 12
 
 // FetchJobUUIDFromName func TODO: change parse method later
 func FetchJobUUIDFromName(name string) (types.JobID, error) {
@@ -24,4 +28,16 @@ func EncodeMd5(source string) string {
 	h := md5.New()
 	h.Write([]byte(source))
 	return hex.EncodeToString(h.Sum(nil))
+}
+
+func BcryptHash(source string) (string, error) {
+	hashedBytes, err := bcrypt.GenerateFromPassword([]byte(source), BCRYPT_COST)
+	if err != nil {
+		return "", fmt.Errorf("failed to hash source string, error: %v", err)
+	}
+	return string(hashedBytes), nil
+}
+
+func VerifyBcryptHashedString(hashString, inputString string) error {
+	return bcrypt.CompareHashAndPassword([]byte(hashString), []byte(inputString))
 }
