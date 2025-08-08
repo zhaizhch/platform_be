@@ -2,9 +2,9 @@
 CREATE TABLE IF NOT EXISTS infer_serving
 (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    name VARCHAR(300) NOT NULL,
-    version VARCHAR(31) DEFAULT 'v1' NOT NULL,
-    orgnazation_id UUID NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    version VARCHAR(32) DEFAULT 'v1' NOT NULL,
+    organization_id UUID NOT NULL,
     project_id UUID NOT NULL,
     creator_id BIGINT NOT NULL,
     state INT NOT NULL,
@@ -40,7 +40,7 @@ CREATE INDEX IF NOT EXISTS infer_serving_creator ON infer_serving (creator_id) W
 -- 在线推理服务实例 （目前metrics还没有，没有太大意义，先不考虑）
 CREATE TABLE IF NOT EXISTS infer_serving_instances(
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    name VARCHAR(300) NOT NULL,
+    name VARCHAR(100) NOT NULL,
     epoch INT NOT NULL,
     infer_serving_id UUID NOT NULL,
     state INT NOT NULL,
@@ -55,9 +55,9 @@ CREATE TABLE IF NOT EXISTS infer_serving_instances(
 -- 在线推理服务资产
 CREATE TABLE IF NOT EXISTS infer_serving_services (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    name VARCHAR(300) NOT NULL,
+    name VARCHAR(100) NOT NULL,
     infer_serving_id UUID NOT NULL,
-    scope_type INT NOT NULL, -- 0: global, 1: org, 2: project, 3: user
+    scope_type INT NOT NULL, -- 1: global, 2: org, 3: project, 4: user
     scope_id VARCHAR(36), -- 需要兼容 UUID 和 user id
     state INT NOT NULL,
     creator_id BIGINT NOT NULL,
