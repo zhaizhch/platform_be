@@ -1,0 +1,59 @@
+syntax = "proto3";
+
+option go_package = "gitlab.bjuci.io/platform-be/proto/platform/v2/platformcenter/jobmanager";
+package platform.v2.platformcenter.jobmanager;
+
+import "validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/empty.proto";
+import "google/protobuf/timestamp.proto";
+
+import "platform/v2/common/header.proto";
+import "platform/v2/platformcenter/jobmanager/job.proto";
+
+// Pod
+message Pod {
+  // id
+  string id = 1;
+  // 名字
+  string name = 2;
+  // 关联的任务id
+  string job_id = 3;
+  // 关联的负载类型
+  WorkloadType workload_type = 4;
+  // 所有者id
+  // string owner_id = 5;
+  // 状态
+  PodState state = 6;
+  // 状态原因
+  // 当状态为POD_FAILED时，用于描述失败原因
+  string state_reason = 7;
+  // 创建时间
+  google.protobuf.Timestamp created_at = 8;
+  // 最近更新时间
+  google.protobuf.Timestamp updated_at = 9;
+}
+
+// Pod状态
+enum PodState {
+  // 未知
+  POD_UNKNOWN = 0;
+  // 终止中
+  POD_TERMINATING = 1;
+  // 成功
+  POD_SUCCESS = 2;
+  // 失败
+  POD_FAILED = 3;
+  // 容器创建中
+  POD_CONTAINER_CREATING = 4;
+  // 镜像拉取失败回退中
+  POD_IMAGE_PULL_BACK_OFF = 5;
+  // 等待中
+  // 等待k8s的调度器调度中
+  POD_PENDING = 6;
+  // 启动中
+  // 容器已创建，但容器不可用(容器内应用还不可用)
+  POD_STARTING = 7;
+  // 可用
+  POD_AVAILABLE = 8;
+}
