@@ -97,6 +97,17 @@ message RoleInfoList{
   repeated RoleInfo role_info_list = 2 [json_name = "list"];
 }
 
+message RoleBasicInfo{
+  //role id
+  int64  id = 1;
+  //role name
+  string name = 2;
+  //role display name
+  string display_name = 3;
+  //role type
+  string role_type = 4;
+}
+
 message RoleInfo{
   //role id
   int64  id = 1;
