@@ -6,6 +6,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager"
 	jmsvc "gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/service"
+	pmsvc "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/service"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/service"
 	rtmsvc "gitlab.bjuci.io/platform-be/internal/platformcenter/runtimemanager/service"
 	infsvc "gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/service"
@@ -20,6 +21,14 @@ func BuildServices(platformServer server.PlatformServer, args *Arguments) ([]ser
 		zap.S().Errorf("failed to create quota manager service: %v", err)
 		return nil, errors.NewRPCError(codes.CreateServiceError, "failed to create quota manager service")
 	}
+
+	//Project manager use same controller with QM, so they will use the same QuotaManagerEndpoint
+	projectManagerService, err := pmsvc.NewPlatformPMService(args.QuotaManagerEndpoint)
+	if err != nil {
+		zap.S().Errorf("failed to create project manager service: %v", err)
+		return nil, errors.NewRPCError(codes.CreateServiceError, "failed to create project manager service")
+	}
+
 	jobManagerService, err := jmsvc.NewService(args.InternalJobManagerEndpoint)
 	if err != nil {
 		zap.S().Errorf("failed to create job manager service: %v", err)
@@ -59,6 +68,7 @@ func BuildServices(platformServer server.PlatformServer, args *Arguments) ([]ser
 		inferService,
 		rtmService,
 		ticketManagerService,
+		projectManagerService,
 	}
 	return services, nil
 }

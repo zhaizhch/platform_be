@@ -1,0 +1,56 @@
+import pytest
+from test.localfvt.utils import header
+
+
+class TestProjectManager:
+
+    @pytest.mark.smoke
+    def test_pm_management_apis(self, ctx, platform_auth_headers):
+        """ Project Manager management portal related RESTful test """
+        pmc = ctx.grpc_server("QuotaManagerServer")
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        ctx.start_all()
+
+        client = platformcenter.client(endpoint="restful")
+
+
+        # 创建组织 - 该case将到达controller端处理
+        create_org_body = {
+            "name": "test-org1",
+            "ownerId": 1,
+            "description": "fvt test organization-1",
+            "computingQuotaItemList": [
+                {
+                    "computingResourceSpec":{
+                        "machineModel":"fake-model",
+                        "acceleratorCount":1,
+                        "cpuCores":4,
+                        "hostMemMib": 8000
+                    },
+                    "priority": "medium"
+                }
+            ],
+            "storageQuota":{
+                "developmentQuota":{
+                    "totalQuota": 20,
+                    "shareQuota": 5
+                },
+                "assetQuota":{
+                    "totalQuota": 10,
+                    "shareQuota": 2
+                }
+            }
+        }
+
+        status, _, res_body = client.post("/api/v2/org-units/organizations", body=create_org_body, headers=platform_auth_headers["admin"])
+        assert status == 200
+        print(f"创建组织成功: {res_body}")
+
+        orgnizationID = res_body.id
+        print(f"组织ID: {orgnizationID}")
+
+
+        # 查询组织 - 该case仅在platform-center端处理
+        status, _, res_body = client.get("/api/v2/org-units/organizations",  headers=platform_auth_headers["admin"])
+        assert status == 200
+        print(f"查询组织成功: {res_body}")

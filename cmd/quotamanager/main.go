@@ -4,6 +4,7 @@ import (
 	"flag"
 
 	"gitlab.bjuci.io/platform-be/internal/common/server"
+	pmcsrv "gitlab.bjuci.io/platform-be/internal/projectmanager/service"
 	"gitlab.bjuci.io/platform-be/internal/quotamanager/service"
 
 	"go.uber.org/zap"
@@ -16,7 +17,13 @@ type arguments struct {
 	ServicePort int
 	MonitorPort int
 
-	LogLevel int
+	LogLevel   int
+	ConfigPath string
+
+	CenterEndpoint string
+
+	FakeK8SClient             bool
+	FakeCenterComponentClient bool
 }
 
 func parseArguments() (args arguments) {
@@ -26,6 +33,14 @@ func parseArguments() (args arguments) {
 	flag.IntVar(&args.MonitorPort, "monitor-port", 31112, "A port for collect monitor metrics.")
 
 	flag.IntVar(&args.LogLevel, "log-level", 0, "level of this server instance's log.")
+
+	flag.StringVar(&args.CenterEndpoint, "center-endpoint", "", "endpoint of center service")
+
+	flag.BoolVar(&args.FakeK8SClient, "fake-k8s-client", false, "quota manager with fake k8s client environment")
+	flag.BoolVar(&args.FakeCenterComponentClient, "fake-center-client", false, "quota manager with fake center client environment")
+
+	flag.StringVar(&args.ConfigPath, "config-path", "", "Path to configuration file.")
+
 	flag.Parse()
 
 	return
@@ -39,6 +54,7 @@ func main() {
 	opts.ServicePort = args.ServicePort
 	opts.MonitorPort = args.MonitorPort
 	opts.LogLevel = zapcore.Level(args.LogLevel)
+	opts.ConfigPath = args.ConfigPath
 
 	quotaServer, err := server.NewPlatformServer(opts)
 	if err != nil {
@@ -46,7 +62,10 @@ func main() {
 	}
 
 	quotaService, _ := service.NewQuotaManagerService(quotaServer.GetComponents().GetDB())
+	pmcService, _ := pmcsrv.NewPMCService(quotaServer.GetComponents().GetDB())
+
 	quotaServer.RegisterService(quotaService)
+	quotaServer.RegisterService(pmcService)
 
 	zap.S().With(
 		"service-port", args.ServicePort,
