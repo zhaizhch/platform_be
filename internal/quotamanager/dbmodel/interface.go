@@ -48,6 +48,11 @@ type QuotaAccessor interface {
 	ListStorageQuotas(db *gorm.DB, param *StorageQuotaQueryParam) ([]*api.QuotaStorageItem, error)
 	// DeleteStorageQuotas deletes storage quotas from the database
 	DeleteStorageQuotas(db *gorm.DB, param *StorageQuotaQueryParam) error
+
+	// ListQuotaDetailByOwner lists quota item and rel quota owner binding by owner_id and owner_type
+	ListQuotaDetailByOwner(tx *gorm.DB, params *QuotaQueryParams) (items api.QuotaDetailList, err error)
+	// SumQuotaDetail sums quota item by owner_id and owner_type
+	SumQuotaDetail(db *gorm.DB, params *QuotaQueryParams) (items api.ComputingQuotaItemList, err error)
 }
 type quotaAccessor struct {
 }
