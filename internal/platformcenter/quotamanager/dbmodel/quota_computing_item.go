@@ -1,0 +1,56 @@
+package dbmodel
+
+import (
+	"gorm.io/gorm"
+
+	api2 "gitlab.bjuci.io/platform-be/internal/api"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
+)
+
+// BaseQueryParams base parameters for querying quota items
+type BaseQueryParams struct {
+	OrganizationID types.UUID
+	ProjectID      types.UUID
+	EntityType     api2.EntityType
+	EntityID       types.UUID
+}
+
+// QuotaQueryParams parameters for querying quota items
+type QuotaQueryParams struct {
+	BaseQueryParams
+	QuotaID      types.QuotaID
+	Priority     types.JobPriority
+	MachineModel string
+}
+
+// CreateComputeQuotaItems defines the method to create computing quota items in the database
+func (q *quotaAccessor) CreateComputeQuotaItems(db *gorm.DB, quotaItems []*api.QuotaComputingItem) error {
+	return db.CreateInBatches(quotaItems, BatchSize).Error
+}
+
+// ListComputeQuotaItems defines the method to list computing quota items based on various parameters
+func (q *quotaAccessor) ListComputeQuotaItems(db *gorm.DB, params *QuotaQueryParams) (quotaItems []*api.QuotaComputingItem, err error) {
+	query := db.Model(&api.QuotaComputingItem{})
+	if !params.QuotaID.IsEmpty() {
+		query = query.Where("quota_id = ?", params.QuotaID)
+	}
+	if params.MachineModel != "" {
+		query = query.Where("machine_model = ?", params.MachineModel)
+	}
+	if params.Priority != "" {
+		query = query.Where("priority = ?", params.Priority)
+	}
+	err = query.Find(&quotaItems).Error
+	return quotaItems, err
+}
+
+// UpdateComputeQuotaItems defines the method to update computing quota items in the database
+func (q *quotaAccessor) UpdateComputeQuotaItems(db *gorm.DB, quotaItems []*api.QuotaComputingItem) error {
+	return db.Save(quotaItems).Error
+}
+
+// DeleteComputeQuotaItems defines the method to delete computing quota items from the database
+func (q *quotaAccessor) DeleteComputeQuotaItems(db *gorm.DB, quotaItems []*api.QuotaComputingItem) error {
+	return db.Delete(quotaItems).Error
+}

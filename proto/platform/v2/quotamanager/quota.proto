@@ -8,9 +8,46 @@ import "google/api/annotations.proto";
 import "google/protobuf/empty.proto";
 
 import "platform/v2/common/header.proto";
+import "platform/v2/common/response.proto";
+import "platform/v2/common/quota_meta.proto";
 import "platform/v2/platformcenter/quotamanager/quota.proto";
 
 service QuotaManagerService{
+  // 创建实体相关的配额，包括计算配额和存储配额
   rpc CreateQuota(platformcenter.quotamanager.CreateQuotaRequest)
-      returns (platformcenter.quotamanager.CreateQuotaResponse) {}
+      returns (platform.v2.common.SuccessResponse) {}
+  // 更新某个实体相关的配额，包括计算配额和存储配额
+  rpc UpdateQuota(platformcenter.quotamanager.UpdateQuotaRequest)
+      returns (platform.v2.common.SuccessResponse){}
+  // 预检测job的资源申请是否合规
+  rpc PreCheckJobQuota(PreCheckQuotaRequest)
+      returns (platform.v2.common.BooleanResponse){}
+  // 提供给job-manager，申请或者释放job的资源
+  rpc PutJobQuota(JobQuotaRequest)
+      returns (platform.v2.common.BooleanResponse){}
+  // 保存或更新用户存储配额
+  rpc SaveUserStorageQuota (platformcenter.quotamanager.UserStorageQuotaRequest)
+      returns (platform.v2.common.SuccessResponse){}
+}
+
+message JobQuotaRequestDetail{ //单个任务申请的配额详情
+  repeated platform.v2.common.ComputingQuotaItem quota_items = 1; // 计算资源配额列表
+  // sub job count, used for inference job,default is 1
+  int32 sub_job_count = 2 [(validate.rules).int32 = {ignore_empty : true, gte : 1}]; // 子任务数量，推理任务使用，默认1
+  string job_id = 3 [(validate.rules).string = {uuid: true, ignore_empty: true}]; //任务ID
+  string quota_id = 4[(validate.rules).string = {uuid: true, ignore_empty: true}]; //任务所处队列的quotaID
+  string priority = 5 [ (validate.rules).string = {in : [ "high", "medium", "low" ]} ]; // 优先级，表示任务的优先级
+}
+
+message PreCheckQuotaRequest{ // 预检测job的资源申请是否合规的请求
+  platform.v2.common.Header header= 1;
+
+  JobQuotaRequestDetail job_quota_detail = 11; //job申请资源的详情
+}
+
+message JobQuotaRequest{ // job的资源申请请求
+  platform.v2.common.Header header = 1;
+
+  // job related resource
+  repeated JobQuotaRequestDetail job_quota_detail_list = 11; //多个job的资源申请详情
 }

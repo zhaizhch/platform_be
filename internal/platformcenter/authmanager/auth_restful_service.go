@@ -9,6 +9,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/interceptor/authn"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
+	"gitlab.bjuci.io/platform-be/proto/platform/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/platform/v2/platformcenter/authmanager"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -50,7 +51,7 @@ func (s *PlatformAuthService) GetServiceHandlerRegisterFn() server.ServiceHandle
 // GetAuthToken function.
 // get the JWT or APIKey based on request
 // only JWT is supported now
-func (s *PlatformAuthService) GetAuthToken(ctx context.Context, request *pb.GetTokenRequest) (reply *pb.GetTokenResponse, err error) {
+func (s *PlatformAuthService) GetAuthToken(ctx context.Context, request *pb.GetTokenRequest) (reply *pb.UserToken, err error) {
 
 	respType := request.ResponseType
 	if respType == "" {
@@ -78,11 +79,91 @@ func (s *PlatformAuthService) GetAuthToken(ctx context.Context, request *pb.GetT
 		if err != nil {
 			return nil, errors.NewRPCError(codes.FailGenerateJWT, fmt.Sprintf("detail: %s", err.Error()))
 		}
-		return &pb.GetTokenResponse{
+		return &pb.UserToken{
 			ExpiredTime: expire,
 			JwtToken:    token,
 		}, nil
 	}
 
-	return &pb.GetTokenResponse{}, nil
+	return &pb.UserToken{}, nil
+}
+
+// Login
+func (s *PlatformAuthService) Login(ctx context.Context, in *common.Header) (*pb.LoginResponse, error) {
+	return &pb.LoginResponse{}, nil
+}
+
+// RefreshToken
+func (s *PlatformAuthService) RefreshToken(ctx context.Context, in *common.Header) (*pb.UserToken, error) {
+	return &pb.UserToken{}, nil
+}
+
+// DeleteAPIKey
+func (s *PlatformAuthService) DeleteAPIKey(ctx context.Context, in *pb.DeleteAPIKeyRequest) (*common.SuccessResponse, error) {
+	return &common.SuccessResponse{}, nil
+}
+
+// CreateTaskAPIKey
+func (s *PlatformAuthService) CreateTaskAPIKey(ctx context.Context, in *pb.CreateTaskAPIKeyRequest) (*pb.TaskAPIKeyResponse, error) {
+	return &pb.TaskAPIKeyResponse{}, nil
+}
+
+// DeleteTaskAPIKey
+func (s *PlatformAuthService) DeleteTaskAPIKey(ctx context.Context, in *pb.DeleteTaskAPIKeyRequest) (*common.SuccessResponse, error) {
+	return &common.SuccessResponse{}, nil
+}
+
+// GetTaskAPIKey
+func (s *PlatformAuthService) GetTaskAPIKey(ctx context.Context, in *pb.GetTaskAPIKeyRequest) (*pb.TaskAPIKeyResponse, error) {
+	return &pb.TaskAPIKeyResponse{}, nil
+}
+
+// VerifyPermissions
+func (s *PlatformAuthService) VerifyPermissions(ctx context.Context, in *pb.VerifyPermissionsRequest) (*pb.VerifyPermissionsResponse, error) {
+	return &pb.VerifyPermissionsResponse{}, nil
+}
+
+// GetPermissions
+func (s *PlatformAuthService) GetPermissions(ctx context.Context, in *pb.GetPermissionsRequest) (*pb.PermissionInfoList, error) {
+	return &pb.PermissionInfoList{}, nil
+}
+
+// GetRoles
+func (s *PlatformAuthService) GetRoles(ctx context.Context, in *pb.GetRolesRequest) (*pb.RoleInfoList, error) {
+	return &pb.RoleInfoList{}, nil
+}
+
+// GetRolePermissions
+func (s *PlatformAuthService) GetRolePermissions(ctx context.Context, in *pb.GetRolePermissionRequest) (*pb.PermissionInfoList, error) {
+	return &pb.PermissionInfoList{}, nil
+}
+
+// CreateUser
+func (s *PlatformAuthService) CreateUser(ctx context.Context, in *pb.CreateUserRequest) (*pb.UserBasicInfo, error) {
+	return &pb.UserBasicInfo{}, nil
+}
+
+// GetUserList
+func (s *PlatformAuthService) GetUserList(ctx context.Context, in *pb.GetUserListRequest) (*pb.UserBasicInfoList, error) {
+	return &pb.UserBasicInfoList{}, nil
+}
+
+// GetUser
+func (s *PlatformAuthService) GetUser(ctx context.Context, in *pb.GetUserRequest) (*pb.UserDetailInfo, error) {
+	return &pb.UserDetailInfo{}, nil
+}
+
+// UpdateUser
+func (s *PlatformAuthService) UpdateUser(ctx context.Context, in *pb.UpdateUserRequest) (*common.SuccessResponse, error) {
+	return &common.SuccessResponse{}, nil
+}
+
+// UpdateUserGlobalRole
+func (s *PlatformAuthService) UpdateUserGlobalRole(ctx context.Context, in *pb.UpdateUserRolesRequest) (*common.SuccessResponse, error) {
+	return &common.SuccessResponse{}, nil
+}
+
+// DeleteUser
+func (s *PlatformAuthService) DeleteUser(ctx context.Context, in *pb.DeleteUserRequest) (*common.SuccessResponse, error) {
+	return &common.SuccessResponse{}, nil
 }

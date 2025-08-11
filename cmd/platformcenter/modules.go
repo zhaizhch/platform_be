@@ -8,6 +8,8 @@ import (
 	jmsvc "gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/service"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/service"
 	rtmsvc "gitlab.bjuci.io/platform-be/internal/platformcenter/runtimemanager/service"
+	infsvc "gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/service"
+	tmsvc "gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/service"
 
 	"go.uber.org/zap"
 )
@@ -30,17 +32,33 @@ func BuildServices(platformServer server.PlatformServer, args *Arguments) ([]ser
 		return nil, errors.NewRPCError(codes.CreateServiceError, "failed to create auth manager service")
 	}
 
+	//TODO: 快速开发测试，先临时添加到PC进程，后续要独立出不同的推理API进程
+	//      强制不启动MQ
+	inferService, err := infsvc.NewService(platformServer.GetComponents(), false)
+	if err != nil {
+		zap.S().Errorf("failed to create runtime manager service: %v", err)
+		return nil, errors.NewRPCError(codes.CreateServiceError, "failed to create runtime manager service")
+	}
+
 	rtmService, err := rtmsvc.NewService(platformServer.GetComponents().GetDB())
 	if err != nil {
 		zap.S().Errorf("failed to create runtime manager service: %v", err)
 		return nil, errors.NewRPCError(codes.CreateServiceError, "failed to create runtime manager service")
 	}
 
+	ticketManagerService, err := tmsvc.NewTicketManagerService()
+	if err != nil {
+		zap.S().Errorf("failed to create ticket manager service: %v", err)
+		return nil, errors.NewRPCError(codes.CreateServiceError, "failed to create ticket manager service")
+	}
+
 	services := []server.PlatformService{
 		quotaManagerService,
 		jobManagerService,
 		iamService,
+		inferService,
 		rtmService,
+		ticketManagerService,
 	}
 	return services, nil
 }

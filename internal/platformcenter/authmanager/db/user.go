@@ -2,6 +2,7 @@ package db
 
 import (
 	"database/sql"
+	"fmt"
 
 	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
@@ -31,7 +32,14 @@ func (userdb *iamDB) GetUser(db *gorm.DB, username string) (*api.User, error) {
 
 // CreateUser create a new user
 func (userdb *iamDB) CreateUser(db *gorm.DB, user *api.User) error {
-	user.Password = util.EncodeMd5(user.Password)
+	user.Password, _ = util.BcryptHash(user.Password)
+	if user.Password == "" {
+		err := fmt.Errorf("failed to hash password for user %v", user)
+		zap.S().Errorf(err.Error())
+
+		return err
+	}
+
 	user.LastLoginAt = sql.NullTime{Valid: false}
 
 	//TODO - lxj leave the transaction here as role related handling will be added later

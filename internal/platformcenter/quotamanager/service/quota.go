@@ -8,6 +8,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/grpcdial"
 	"gitlab.bjuci.io/platform-be/internal/common/interceptor/timeout"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
+	pbcommon "gitlab.bjuci.io/platform-be/proto/platform/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/platform/v2/platformcenter/quotamanager"
 	pbquota "gitlab.bjuci.io/platform-be/proto/platform/v2/quotamanager"
 
@@ -59,7 +60,7 @@ func (s *QuotaManagerService) GetServiceHandlerRegisterFn() server.ServiceHandle
 }
 
 // CreateQuota function.
-func (s *QuotaManagerService) CreateQuota(ctx context.Context, request *pb.CreateQuotaRequest) (reply *pb.CreateQuotaResponse, err error) {
+func (s *QuotaManagerService) CreateQuota(ctx context.Context, request *pb.CreateQuotaRequest) (reply *pbcommon.SuccessResponse, err error) {
 	//TODO: 鉴权操作
 	return s.QuotaClient.CreateQuota(ctx, request)
 }

@@ -7,7 +7,7 @@ import (
 
 	types "gitlab.bjuci.io/platform-be/internal/common/types"
 	api "gitlab.bjuci.io/platform-be/internal/platformcenter/runtimemanager/api"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/runtimemanager/helper"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/runtimemanager/api/helper"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/runtimemanager/store"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/platform/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/platform/v2/platformcenter/runtimemanager"
@@ -88,14 +88,14 @@ func TestListRuntimes(t *testing.T) {
 	})
 
 	t.Run("invalid arguments: name and runtimeType both set", func(t *testing.T) {
-		req := &pb.ListRuntimesRequest{Header: &pbcommon.Header{User: &pbcommon.User{}}, Name: strPtr("a"), RuntimeType: strPtr("b")}
+		req := &pb.ListRuntimesRequest{Header: &pbcommon.Header{User: &pbcommon.User{}}, Name: "a", RuntimeType: "b"}
 		resp, err := svc.ListRuntimes(ctx, req)
 		assert.Nil(t, resp)
 		assert.Error(t, err)
 	})
 
 	t.Run("get by name: not found", func(t *testing.T) {
-		req := &pb.ListRuntimesRequest{Header: &pbcommon.Header{User: &pbcommon.User{}}, Name: strPtr("foo")}
+		req := &pb.ListRuntimesRequest{Header: &pbcommon.Header{User: &pbcommon.User{}}, Name: "foo"}
 		mockRS.On("GetRuntimeByName", "foo").Return(nil, gorm.ErrRecordNotFound).Once()
 		resp, err := svc.ListRuntimes(ctx, req)
 		assert.Nil(t, resp)
@@ -104,7 +104,7 @@ func TestListRuntimes(t *testing.T) {
 	})
 
 	t.Run("get by name: error", func(t *testing.T) {
-		req := &pb.ListRuntimesRequest{Header: &pbcommon.Header{User: &pbcommon.User{}}, Name: strPtr("foo")}
+		req := &pb.ListRuntimesRequest{Header: &pbcommon.Header{User: &pbcommon.User{}}, Name: "foo"}
 		mockRS.On("GetRuntimeByName", "foo").Return(nil, assert.AnError).Once()
 		resp, err := svc.ListRuntimes(ctx, req)
 		assert.Nil(t, resp)
@@ -119,7 +119,7 @@ func TestListRuntimes(t *testing.T) {
 			Name: "foo",
 			// 其他必要字段可按需补充
 		}
-		req := &pb.ListRuntimesRequest{Header: &pbcommon.Header{User: &pbcommon.User{}}, Name: strPtr("foo")}
+		req := &pb.ListRuntimesRequest{Header: &pbcommon.Header{User: &pbcommon.User{}}, Name: "foo"}
 		mockRS.On("GetRuntimeByName", "foo").Return(runtimePO, nil).Once()
 		resp, err := svc.ListRuntimes(ctx, req)
 		// 这里只能断言 resp 不为 nil，具体内容依赖 helper
@@ -129,7 +129,7 @@ func TestListRuntimes(t *testing.T) {
 	})
 
 	t.Run("get by type: error", func(t *testing.T) {
-		req := &pb.ListRuntimesRequest{Header: &pbcommon.Header{User: &pbcommon.User{}}, RuntimeType: strPtr("python")}
+		req := &pb.ListRuntimesRequest{Header: &pbcommon.Header{User: &pbcommon.User{}}, RuntimeType: "python"}
 		mockRS.On("GetRuntimes", "python").Return(nil, assert.AnError).Once()
 		resp, err := svc.ListRuntimes(ctx, req)
 		assert.Nil(t, resp)
@@ -142,7 +142,7 @@ func TestListRuntimes(t *testing.T) {
 			{Name: "foo"},
 			{Name: "bar"},
 		}
-		req := &pb.ListRuntimesRequest{Header: &pbcommon.Header{User: &pbcommon.User{}}, RuntimeType: strPtr("python")}
+		req := &pb.ListRuntimesRequest{Header: &pbcommon.Header{User: &pbcommon.User{}}, RuntimeType: "python"}
 		mockRS.On("GetRuntimes", "python").Return(poList, nil).Once()
 		resp, err := svc.ListRuntimes(ctx, req)
 		assert.NotNil(t, resp)

@@ -1,0 +1,63 @@
+syntax = "proto3";
+
+option go_package = "gitlab.bjuci.io/platform-be/proto/platform/v2/platformcenter/serving";
+package platform.v2.platformcenter.serving;
+
+import "validate/validate.proto";
+import "google/protobuf/struct.proto";
+
+import "platform/v2/common/header.proto";
+import "platform/v2/common/paging.proto";
+import "platform/v2/platformcenter/serving/task_message.proto";
+
+// 推理服务发布列表请求
+message ListInferenceServiceRequest {
+  platform.v2.common.Header header = 1;
+  platform.v2.common.PagingRequest page = 2;
+
+  string name = 11 [(validate.rules).string = {max_len: 128}]; // 发布名字(模糊匹配)
+  string model_id = 12 [(validate.rules).string = {max_len: 128}]; // 模型服务名字(模糊匹配)
+  string state = 13;        // 以逗号分隔的多个状态
+}
+
+// 推理服务发布列表响应
+message ListInferenceServiceResponse {
+  platform.v2.common.PagingInfo page = 1; // 分页信息
+  repeated InferenceService list = 2; // 发布列表
+}
+
+// InferenceService 推理服务发布对象
+message InferenceService {
+  string id = 1; // 推理服务资产ID
+  string name = 2; // 推理服务资产名称
+  string inference_service_id = 3; // 关联的在线推理任务ID (UUID)
+  ModelInfo model = 4; // 模型基本信息
+  int32 scope_type = 5; // 1: global, 2: org, 3: project, 4: user
+  string scope_id = 6; // 对应组织层级的ID
+  string scope_name = 7; // 对应组织层级的名称
+  int64 user_id = 8; // 资源所有者ID
+  string user_name = 9; // 资源所有者名字
+  int32 state = 10; // 状态
+  string created_at = 11; // 创建时间
+  string updated_at = 12; // 更新时间
+}
+
+// InferenceServiceDetail 推理服务发布对象
+message InferenceServiceDetail {
+  InferenceService service = 1;
+  string description = 2; // 描述
+  google.protobuf.Struct service_params = 3;  // vLLM参数，结构化的vLLM配置参数
+}
+
+// 更新推理服务发布请求（管理员）
+message UpdateInferenceServiceRequest {
+  platform.v2.common.Header header = 1;
+  string id = 11 [(validate.rules).string = {uuid: true}]; // 推理服务发布ID (路径参数)
+
+  // 字段更新规则：
+  // - 不传字段：不更新该字段
+  // - 传空值：清空该字段
+  // - 传有值：更新为该值
+  string name = 12 [(validate.rules).string = {min_len:1, max_len: 100, pattern: "^[a-zA-Z0-9\\p{Han}_.-]+$"}]; // 推理服务资产名称
+  optional string description = 13 [(validate.rules).string = {max_len: 1000}]; // 描述，可为空，最大长度1000
+}

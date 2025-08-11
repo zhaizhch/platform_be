@@ -14,7 +14,7 @@ type UUIDList []UUID
 
 // NewUUID creates a new random UUID or panics
 func NewUUID() (id UUID) {
-	uid := uuid.New()
+	uid := uuid.Must(uuid.NewV7())
 	id.From(uid)
 	return id
 }
@@ -31,9 +31,9 @@ func NewUUIDList(n int) []UUID {
 	return uuidList
 }
 
-// NewRandomUUID returns a Random (Version 4) UUID
+// NewRandomUUID returns a Random (Version 7) UUID
 func NewRandomUUID() (id UUID, err error) {
-	uid, err := uuid.NewRandom()
+	uid, err := uuid.NewV7()
 	if err != nil {
 		return id, err
 	}

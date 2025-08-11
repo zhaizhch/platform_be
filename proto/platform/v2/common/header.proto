@@ -21,7 +21,8 @@ message User {
   string username = 2; // 用户别名，一般用于个人存储的挂载（例如/home/${username}）
 }
 
-// 用户所处的项目信息
+// 用户所处的组织/项目信息，指定项目id时，组织id可以不指定
+// 当同时指定时，后续将增加检查确保该项目和该组织为父子关系
 message Context {
   string organization_id = 1 [
     (validate.rules).string = {ignore_empty : true, uuid : true}
