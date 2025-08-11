@@ -6,6 +6,8 @@ import (
 	"sync"
 	"time"
 
+	"gitlab.bjuci.io/platform-be/internal/common/types"
+
 	amqp "github.com/rabbitmq/amqp091-go"
 	internalConfig "gitlab.bjuci.io/platform-be/internal/common/config"
 )
@@ -256,8 +258,12 @@ func (r *RabbitMQ) Consume(queueName string, handler func([]byte) error) error {
 		return fmt.Errorf("failed to declare queue: %w", err)
 	}
 
+	uuidTag, err := types.NewRandomUUID()
+	if err != nil {
+		return fmt.Errorf("failed to generate consumer tag: %w", err)
+	}
 	// 生成唯一的消费者标签
-	consumerTag := fmt.Sprintf("consumer_%s_%d", queueName, time.Now().UnixNano())
+	consumerTag := fmt.Sprintf("consumer_%s_%s", queueName, uuidTag)
 
 	// 消费消息
 	msgs, err := r.channel.Consume(
