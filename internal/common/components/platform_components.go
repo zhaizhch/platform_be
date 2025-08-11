@@ -22,7 +22,7 @@ type PlatformComponents interface {
 	GetDB() *gorm.DB
 	GetRedis() *goRedis.Client
 	GetConfig() *internalConfig.Configuration
-	GetMQ() mq.MyMQ
+	GetMQ() mq.RabbitMQ
 }
 
 // PlatformComponents defines the components of PLATFORM
@@ -30,7 +30,7 @@ type platformComponentsImpl struct {
 	Config *internalConfig.Configuration
 	DB     *gorm.DB
 	Redis  *goRedis.Client
-	MQ     mq.MyMQ // 使用MQ接口
+	MQ     mq.RabbitMQ // 使用MQ接口
 }
 
 // Options defines component's options
@@ -172,6 +172,6 @@ func (s *platformComponentsImpl) GetConfig() *internalConfig.Configuration {
 }
 
 // GetMQ 获取 RabbitMQ 连接
-func (s *platformComponentsImpl) GetMQ() mq.MyMQ {
+func (s *platformComponentsImpl) GetMQ() mq.RabbitMQ {
 	return s.MQ
 }
