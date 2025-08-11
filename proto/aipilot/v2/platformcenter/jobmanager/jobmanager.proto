@@ -50,6 +50,13 @@ service JobManagerService {
       get : "/api/v2/pods/{id}/logs"
     };
   }
+
+  // 列出热门模型
+  rpc ListHotModels(ListHotModelsRequest) returns (ListHotModelsResponse) {
+    option (google.api.http) = {
+      get : "/api/v2/hotmodels"
+    };
+  }
 }
 
 // CreateJobRequest 创建任务请求
@@ -216,6 +223,33 @@ message GetPodLogRequest {
 message GetPodLogResponse {
   // 日志字符串
   string logs = 1;
+}
+
+// ListHotModelsRequest 列出热门模型请求
+message ListHotModelsRequest {
+  aipilot.v2.common.Header header = 1;
+
+  // 统计时间范围：从当前时间回溯多少天至今
+  // 典型值： 7 最近一周；30 最近一个月； 366 最近一年
+  optional int32 latest_days = 11[(validate.rules).int32.gte = 1];
+  // 返回记录数上限，即返回top N的热门模型的N的值
+  optional int32 limit_total = 12[(validate.rules).int32.gte = 1];
+}
+
+// ListHotModelsResponse 列出热门模型响应
+// 统计一定时间范围内，被引用次数最多的模型
+message ListHotModelsResponse {
+  // 模型计数列表，按被引用次数倒序排序
+  repeated ModelAndCount model_and_counts = 1;
+}
+
+// 模型和计数
+message ModelAndCount {
+  // todo: 改成模型实体，等model模块的proto完成后改，让前端不用调用两次后端接口
+  // 模型id
+  string model_id = 1;
+  // 引用次数——有多少个任务(包括已经软删除的)引用了该模型
+  int32 ref_count = 2;
 }
 
 message CreateQueueRequest {

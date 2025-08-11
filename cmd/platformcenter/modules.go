@@ -20,7 +20,8 @@ func BuildServices(platformServer server.PlatformServer, args *Arguments) ([]ser
 		zap.S().Errorf("failed to create quota manager service: %v", err)
 		return nil, errors.NewRPCError(codes.CreateServiceError, "failed to create quota manager service")
 	}
-	jobManagerService, err := jmsvc.NewService(args.InternalJobManagerEndpoint)
+	// todo: remove jm endpoint
+	jobManagerService, err := jmsvc.NewService(args.InternalJobManagerEndpoint, platformServer.GetComponents().GetDB())
 	if err != nil {
 		zap.S().Errorf("failed to create job manager service: %v", err)
 		return nil, errors.NewRPCError(codes.CreateServiceError, "failed to create job manager service")

@@ -16,8 +16,8 @@ import (
 )
 
 // UnaryServerInterceptor returns a new unary server interceptor for panic recovery.
-func UnaryServerInterceptor(log *zap.SugaredLogger, printStackTrace bool) grpc.UnaryServerInterceptor {
-	recoveryHandlerFunc := BuildRecoveryHandlerFunc(log)
+func UnaryServerInterceptor(log *zap.SugaredLogger, printStackTrace bool, returnStackTrace bool) grpc.UnaryServerInterceptor {
+	recoveryHandlerFunc := BuildRecoveryHandlerFunc(log, returnStackTrace)
 	return func(ctx context.Context, req interface{}, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (_ interface{}, err error) {
 		panicked := true // to avoid `panic(nil)` which will return nil when recover
 
@@ -39,9 +39,14 @@ func UnaryServerInterceptor(log *zap.SugaredLogger, printStackTrace bool) grpc.U
 	}
 }
 
-func BuildRecoveryHandlerFunc(log *zap.SugaredLogger) grpc_recovery.RecoveryHandlerFuncContext {
+func BuildRecoveryHandlerFunc(log *zap.SugaredLogger, returnStackTrace bool) grpc_recovery.RecoveryHandlerFuncContext {
 	return func(ctx context.Context, p interface{}) (err error) {
 		log.With(ctxzap.Extract(ctx)).Errorf("panic recovered: %v", p)
+		if returnStackTrace {
+			stack := make([]byte, 1024)
+			n := runtime.Stack(stack, true)
+			return errors.NewRPCErrorf(codes.UnknownInternalError, "panic recovered: %v\nstack trace:\n%s", p, stack[:n])
+		}
 		return errors.NewRPCErrorf(codes.UnknownInternalError, "panic recovered: %v", p)
 	}
 }
