@@ -3,7 +3,7 @@ package dbmodel
 import (
 	"gorm.io/gorm"
 
-	"gitlab.bjuci.io/platform-be/internal/quotamanager/api"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
 )
 
 // QuotaPackageQueryParam defines the parameters for querying quota packages

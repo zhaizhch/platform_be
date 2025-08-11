@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/internal/quotamanager/api"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
 
 	"github.com/stretchr/testify/suite"
 )

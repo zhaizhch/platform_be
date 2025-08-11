@@ -5,7 +5,7 @@ import (
 
 	"gorm.io/gorm"
 
-	"gitlab.bjuci.io/platform-be/internal/quotamanager/api"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
 )
 
 // ListQuotaDetailByOwner list quota item and rel quota owner binding by owner_id and owner_type

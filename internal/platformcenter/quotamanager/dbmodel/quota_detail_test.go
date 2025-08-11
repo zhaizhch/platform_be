@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/suite"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/internal/quotamanager/api"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
 )
 
 type QuotaDetailSuite struct {
