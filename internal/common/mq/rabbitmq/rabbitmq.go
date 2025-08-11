@@ -6,6 +6,8 @@ import (
 	"sync"
 	"time"
 
+	"gitlab.bjuci.io/platform-be/internal/common/types"
+
 	amqp "github.com/rabbitmq/amqp091-go"
 	internalConfig "gitlab.bjuci.io/platform-be/internal/common/config"
 )
@@ -17,6 +19,8 @@ type RabbitMQ struct {
 	isClosed   bool
 	mu         sync.Mutex // 添加互斥锁保证并发安全
 	maxRetries int
+	// 存储消费者标签和对应的消息通道，用于取消订阅
+	consumers map[string]chan struct{}
 }
 
 // InitRabbitMQ 中添加心跳和超时配置
@@ -45,6 +49,7 @@ func InitRabbitMQ(config *internalConfig.RabbitMQ) (*RabbitMQ, error) {
 		uri:        config.Uri,
 		isClosed:   false,
 		maxRetries: config.RetryTimes,
+		consumers:  make(map[string]chan struct{}),
 	}
 
 	// 监听连接关闭事件
@@ -190,6 +195,51 @@ func (r *RabbitMQ) PublishMessage(exchange, routingKey string, message []byte) e
 }
 
 // Consume 从 RabbitMQ 消费消息
+/*
+	 使用范例:
+
+// 1. 初始化配置
+cfg := &config.Configuration{
+    // ... 配置项
+}
+
+// 2. 初始化平台组件
+opts := &components.Options{
+    EnableMQ: true,
+    // 其他选项根据需要设置
+}
+platformComponents, err := components.NewPlatformComponents(cfg, opts)
+if err != nil {
+    log.Fatal("Failed to initialize platform components:", err)
+}
+
+// 3. 获取 MQ 实例
+mq := platformComponents.GetMQ()
+
+// 4. 定义消息处理函数
+messageHandler := func(message []byte) error {
+    fmt.Printf("Processing message: %s\n", string(message))
+
+    // 模拟处理时间
+    time.Sleep(1 * time.Second)
+
+    // 模拟处理可能的错误
+    if string(message) == "error" {
+        return fmt.Errorf("simulated processing error")
+    }
+
+    fmt.Println("Message processed successfully")
+    return nil
+}
+
+// 5. 开始消费消息
+queueName := "test-queue"
+consumerTag, err := mq.Consume(queueName, messageHandler)
+if err != nil {
+    log.Fatal("Failed to start consuming:", err)
+}
+fmt.Printf("Started consuming messages from queue: %s with consumer tag: %s\n", queueName, consumerTag)
+*/
 func (r *RabbitMQ) Consume(queueName string, handler func([]byte) error) error {
 	if r.IsClosed() {
 		return fmt.Errorf("consume failed: mq is closed")
@@ -208,69 +258,155 @@ func (r *RabbitMQ) Consume(queueName string, handler func([]byte) error) error {
 		return fmt.Errorf("failed to declare queue: %w", err)
 	}
 
+	uuidTag, err := types.NewRandomUUID()
+	if err != nil {
+		return fmt.Errorf("failed to generate consumer tag: %w", err)
+	}
+	// 生成唯一的消费者标签
+	consumerTag := fmt.Sprintf("consumer_%s_%s", queueName, uuidTag)
+
 	// 消费消息
 	msgs, err := r.channel.Consume(
-		queueName, // queue
-		"",        // consumer
-		false,     // auto-ack
-		false,     // exclusive
-		false,     // no-local
-		false,     // no-wait
-		nil,       // args
+		queueName,   // queue
+		consumerTag, // consumer
+		false,       // auto-ack
+		false,       // exclusive
+		false,       // no-local
+		false,       // no-wait
+		nil,         // args
 	)
 	if err != nil {
 		return fmt.Errorf("failed to register consumer: %w", err)
 	}
 
+	// 创建用于控制消费者取消的通道
+	stopChan := make(chan struct{})
+	r.mu.Lock()
+	r.consumers[consumerTag] = stopChan
+	r.mu.Unlock()
+
 	// 启动 goroutine 处理消息
 	go func() {
-		for msg := range msgs {
-			var retryCount int
-			if msg.Headers != nil {
-				if rc, ok := msg.Headers["x-retry-count"].(int32); ok {
-					retryCount = int(rc)
+		for {
+			select {
+			case msg, ok := <-msgs:
+				if !ok {
+					// 消息通道已关闭
+					return
 				}
-			}
+				var retryCount int
+				if msg.Headers != nil {
+					if rc, ok := msg.Headers["x-retry-count"].(int32); ok {
+						retryCount = int(rc)
+					}
+				}
 
-			err := handler(msg.Body)
-			if err != nil {
-				if retryCount < r.maxRetries {
-					// 重试逻辑
-					msg.Headers["x-retry-count"] = retryCount + 1
-					err := r.channel.Publish(
-						"",
-						queueName,
-						false,
-						false,
-						amqp.Publishing{
-							DeliveryMode: amqp.Persistent,
-							ContentType:  "application/x-protobuf",
-							Body:         msg.Body,
-							Headers:      msg.Headers,
-						})
-					if err != nil {
-						log.Printf("Failed to republish message for retry: %v", err)
-						goto AckMessage
+				err := handler(msg.Body)
+				if err != nil {
+					if retryCount < r.maxRetries {
+						// 重试逻辑
+						msg.Headers["x-retry-count"] = retryCount + 1
+						err := r.channel.Publish(
+							"",
+							queueName,
+							false,
+							false,
+							amqp.Publishing{
+								DeliveryMode: amqp.Persistent,
+								ContentType:  "application/x-protobuf",
+								Body:         msg.Body,
+								Headers:      msg.Headers,
+							})
+						if err != nil {
+							log.Printf("Failed to republish message for retry: %v", err)
+							goto AckMessage
+						}
+						// 确认原始消息
+						if err := msg.Ack(false); err != nil {
+							log.Printf("Failed to acknowledge original message: %v", err)
+						}
+						continue
+					} else {
+						// 超过最大重试次数，记录日志或发送到死信队列
+						log.Printf("Message failed after max retries: %v (message body: %s)", err, string(msg.Body))
 					}
-					// 确认原始消息
-					if err := msg.Ack(false); err != nil {
-						log.Printf("Failed to acknowledge original message: %v", err)
+				}
+
+			AckMessage:
+				if err != nil {
+					// 处理失败
+					if retryCount < r.maxRetries {
+						// 还可以重试，确认原始消息并重新发布
+						if err := msg.Ack(false); err != nil {
+							log.Printf("Failed to acknowledge original message: %v", err)
+						}
+					} else {
+						// 超过重试次数，发送 NACK 不重新入队
+						log.Printf("Message failed after max retries: %v (message body: %s)", err, string(msg.Body))
+						if err := msg.Nack(false, false); err != nil {
+							log.Printf("Failed to nack message: %v", err)
+						}
 					}
-					continue
 				} else {
-					// 超过最大重试次数，记录日志或发送到死信队列
-					log.Printf("Message failed after max retries: %v (message body: %s)", err, string(msg.Body))
+					// 处理成功，发送 ACK
+					if err := msg.Ack(false); err != nil {
+						log.Printf("Failed to acknowledge message: %v", err)
+					}
 				}
-			}
 
-		AckMessage:
-			// 确认消息（无论是否处理成功）
-			if err := msg.Ack(false); err != nil {
-				log.Printf("Failed to acknowledge message: %v (message body: %s)", err, string(msg.Body))
-				// 可考虑将消息重新入队或记录到死信队列
+			case <-stopChan:
+				// 收到停止信号，退出消费者循环
+				log.Printf("Consumer %s stopped", consumerTag)
+				return
 			}
 		}
 	}()
+
+	return nil
+}
+
+// Cancel 取消指定的消费者
+/*
+	使用范例
+// 节点 A 启动时订阅
+consumerTag, err := mq.Consume("my-queue", messageHandler)
+if err != nil {
+    log.Fatal("Failed to start consuming:", err)
+}
+
+// 当节点 A 需要停止消费时（例如切换为从节点）
+err = mq.Cancel(consumerTag)
+if err != nil {
+    log.Printf("Failed to cancel consumer: %v", err)
+}
+
+// 节点 B 可以在需要时开始消费
+consumerTagB, err := mq.Consume("my-queue", messageHandler)
+if err != nil {
+    log.Fatal("Failed to start consuming:", err)
+}
+*/
+func (r *RabbitMQ) Cancel(consumerTag string) error {
+	if r.IsClosed() {
+		return fmt.Errorf("cancel failed: mq is closed")
+	}
+
+	r.mu.Lock()
+	stopChan, exists := r.consumers[consumerTag]
+	if exists {
+		delete(r.consumers, consumerTag)
+		close(stopChan)
+	}
+	r.mu.Unlock()
+
+	if !exists {
+		return fmt.Errorf("consumer %s not found", consumerTag)
+	}
+
+	err := r.channel.Cancel(consumerTag, false)
+	if err != nil {
+		return fmt.Errorf("failed to cancel consumer: %w", err)
+	}
 
 	return nil
 }
