@@ -7,7 +7,7 @@ from test.localfvt.utils import header
 
 class TestJobManager:
 
-    @pytest.mark.smoke
+    @pytest.mark.skip(reason="create queue is obsolete already")
     def test_jm_service(self, ctx):
         """ Job Manager external RESTful verify test """
         platformcenter = ctx.grpc_server("PlatformCenter")

@@ -11,4 +11,5 @@ var (
 
 	// CreateQueueFailed create queue failed
 	CreateQueueFailed = Factory.RegisterCode("060101", "CreateQueueFailed", codes.Internal, http.StatusInternalServerError)
+	CreateJobFailed = Factory.RegisterCode("060102", "CreateJobFailed", codes.Internal, http.StatusInternalServerError)
 )

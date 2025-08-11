@@ -22,7 +22,7 @@ message Pod {
   // 关联的负载类型
   WorkloadType workload_type = 4;
   // 所有者id
-  // string owner_id = 5;
+  // int64 owner_id = 5  [(validate.rules).int64.gt = 0];
   // 状态
   PodState state = 6;
   // 状态原因

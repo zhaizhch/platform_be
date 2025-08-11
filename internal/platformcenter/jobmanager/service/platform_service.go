@@ -9,31 +9,37 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/jobmanager"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
+	"gorm.io/gorm"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"google.golang.org/grpc"
 )
 
-// Service is job manager external RESTful service
-type Service struct {
+// JobManagerPlatformService is job manager external RESTful service
+type JobManagerPlatformService struct {
 	server.PlatformServiceBase
-	jobmanager.UnimplementedJobManagerServiceServer
+	JobManagerService
 
 	internalJMClient pb.JobManagerServiceClient
 	// TODO: add token and auth related manager
 }
 
+var _ server.PlatformServiceWithGateway = new(JobManagerPlatformService)
+
 // NewService create service.
 func NewService(
 	jmEndpoint string,
+	db *gorm.DB,
 ) (server.PlatformServiceWithGateway, error) {
 	jmConn, err := grpc.NewClient(jmEndpoint, grpcdial.GrpcDialOptions(grpcdial.SetGrpcDialOptionParams(timeout.InfinityTimeout))...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to connect to internal job-manager(%s): %w", jmEndpoint, err)
 	}
 
-	svc := &Service{
-		internalJMClient: pb.NewJobManagerServiceClient(jmConn),
+	// todo: remove this conn
+	svc := &JobManagerPlatformService{
+		internalJMClient:  pb.NewJobManagerServiceClient(jmConn),
+		JobManagerService: JobManagerService{db: db},
 	}
 	svc.PlatformServiceBase.AddDownwardClientConn("jobmanager", jmConn)
 
@@ -41,24 +47,24 @@ func NewService(
 }
 
 // AttachToServer bind AuthServerService with grpc server.
-func (s *Service) AttachToServer(server *grpc.Server) {
+func (s *JobManagerPlatformService) AttachToServer(server *grpc.Server) {
 	jobmanager.RegisterJobManagerServiceServer(server, s)
 }
 
 // GetServiceHandlerRegisterFn func
-func (s *Service) GetServiceHandlerRegisterFn() server.ServiceHandlerRegisterFn {
+func (s *JobManagerPlatformService) GetServiceHandlerRegisterFn() server.ServiceHandlerRegisterFn {
 	return jobmanager.RegisterJobManagerServiceHandler
 }
 
 // ShouldAuth func
-func (s *Service) ShouldAuth(ctx context.Context, fullMethodName string) bool {
+func (s *JobManagerPlatformService) ShouldAuth(ctx context.Context, fullMethodName string) bool {
 	return true
 }
 
-func (s *Service) ServiceName() string {
+func (s *JobManagerPlatformService) ServiceName() string {
 	return "ExternalJobManagerService"
 }
 
-func (s *Service) CollectMetrics() []prometheus.Collector {
+func (s *JobManagerPlatformService) CollectMetrics() []prometheus.Collector {
 	return []prometheus.Collector{}
 }

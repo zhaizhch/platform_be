@@ -44,7 +44,7 @@ message JobMeta {
 
   // 以下是可选参数
   // 创建任务时任务拥有者的id，用于查询，可空
-  string owner_id = 11 [(validate.rules).string = {ignore_empty : true,uuid : true}];
+  int64 owner_id = 11  [(validate.rules).int64.gt = 0];
   // 任务所属组织id，用于查询，可空
   string organization_id = 12 [ (validate.rules).string = {ignore_empty : true, uuid : true} ];
   // 任务所属项目id，用于查询，可空
@@ -52,9 +52,17 @@ message JobMeta {
   // 任务所属队列id，用于调度及查询，可空
   string queue_id = 14 [ (validate.rules).string = {ignore_empty : true, uuid : true} ];
   // 任务引用的数据集列表，用于查询，可空
-  repeated string dataset_refs = 15 [(validate.rules).repeated.items.string = {ignore_empty: true, uuid: true}];
+  repeated VersionedResource dataset_refs = 15;
   // 任务引用的模型，用于查询，可空
-  repeated string model_refs = 16 [ (validate.rules).repeated.items.string = {ignore_empty : true, uuid : true} ];
+  repeated VersionedResource model_refs = 16;
+}
+
+// 有版本的资源
+message VersionedResource {
+  // 资源id
+  string id = 1 [(validate.rules).string = {uuid : true}];
+  // 版本id
+  string version_id = 2 [(validate.rules).string = {uuid : true}];
 }
 
 // JobSpec 任务规格
@@ -92,7 +100,7 @@ message WrappedK8sObject {
   bool is_crucial = 2;
   // k8s对象
   // 例如POD类型的对象，k8s_object的结构体应该是"k8s.io/api/core/v1"包中的Pod
-  google.protobuf.Any k8s_object = 3 [(validate.rules).any.required = true];
+  bytes k8s_object = 3 [(validate.rules).any.required = true];
 }
 
 // JobStatus 任务状况
@@ -187,13 +195,12 @@ enum JobState {
   // 已停止，静止态
   // k8s中任务关联的所有k8s对象已删除，任务的配额已释放
   STOPPED = 7;
-  // 完成中
-  // 与停止中的区别：任务自身k8s对象状态变化导致的主动终止
+  // 已成功，静止态
   // 已提交对k8s中任务关联的所有k8s对象的删除请求
-  COMPLETING = 8;
-  // 已完成，静止态
+  SUCCEEDED = 8;
+  // 已失败，静止态
   // k8s中任务关联的所有k8s对象已删除，任务的配额已释放
-  COMPLETED = 9;
+  FAILED = 9;
   // 已删除，终止态
   // db中任务记录已删除(软删除)
   DELETED = 10;
