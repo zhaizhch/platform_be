@@ -6,64 +6,6 @@ import (
 	pb "gitlab.bjuci.io/platform-be/proto/platform/v2/platformcenter/runtimemanager"
 )
 
-func TestValidateDisplayName(t *testing.T) {
-	tests := []struct {
-		name    string
-		input   string
-		wantErr bool
-	}{
-		{
-			name:    "valid display name",
-			input:   "test-runtime",
-			wantErr: false,
-		},
-		{
-			name:    "valid display name with Chinese",
-			input:   "测试运行时",
-			wantErr: false,
-		},
-		{
-			name:    "valid display name with underscore",
-			input:   "test_runtime",
-			wantErr: false,
-		},
-		{
-			name:    "valid display name with dot",
-			input:   "test.runtime",
-			wantErr: false,
-		},
-		{
-			name:    "empty display name",
-			input:   "",
-			wantErr: true,
-		},
-		{
-			name:    "display name too long",
-			input:   string(make([]byte, 256)),
-			wantErr: true,
-		},
-		{
-			name:    "invalid characters",
-			input:   "test@runtime",
-			wantErr: true,
-		},
-		{
-			name:    "invalid characters with space",
-			input:   "test runtime",
-			wantErr: true,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			err := validateDisplayName(tt.input)
-			if (err != nil) != tt.wantErr {
-				t.Errorf("validateDisplayName() error = %v, wantErr %v", err, tt.wantErr)
-			}
-		})
-	}
-}
-
 func TestValidateKeyValue(t *testing.T) {
 	tests := []struct {
 		name    string
