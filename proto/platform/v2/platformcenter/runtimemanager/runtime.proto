@@ -59,7 +59,7 @@ service RuntimeService {
 message RuntimeDefinition {
   string id = 1 [json_name = "id"];        // 运行时定义的uuid（自动生成）
   string name = 2 [json_name = "name", (validate.rules).string = {min_len: 1, max_len: 80, pattern: "^[a-zA-Z0-9_.-]+$"}];               // 运行时定义的名称
-  string display_name = 3 [json_name = "display_name", (validate.rules).string = {min_len: 1, max_len: 255}];       // 运行时定义的显示名称
+  string display_name = 3 [json_name = "display_name", (validate.rules).string = {min_len: 1, max_len: 255, pattern: "^[a-zA-Z0-9\\p{Han}_.-]+$"}]; // 运行时定义的显示名称
   string description = 4 [json_name = "description", (validate.rules).string = {max_len: 1000}];       // 运行时定义的描述信息
   string runtime_type = 5 [json_name = "runtime_type", (validate.rules).string = {min_len: 1, max_len: 100, pattern: "^[a-zA-Z0-9_.-]+$"}];      // 运行时定义类型
   string author = 6 [json_name = "author", (validate.rules).string = {min_len: 1, max_len: 100, pattern: "^[a-zA-Z0-9_.-]+$"}];             // 创建者信息
@@ -162,8 +162,8 @@ message RuntimeAttribute {
 message ListRuntimesRequest {
   platform.v2.common.Header header= 1;
 
-  optional string name = 2;         // 运行时名字，可选
-  optional string runtime_type = 3; // 运行时类型，可选
+  string name = 11;         // 运行时名字，可选
+  string runtime_type = 12; // 运行时类型，可选
 }
 
 // ListRuntimes 响应
@@ -175,54 +175,54 @@ message ListRuntimesResponse {
 message GetRuntimeRequest {
   platform.v2.common.Header header= 1;
 
-  string id = 2; // 运行时定义ID
+  string id = 11 [(validate.rules).string = {uuid: true}]; // 运行时定义ID
 }
 
 // DeleteRuntime 请求
 message DeleteRuntimeRequest {
   platform.v2.common.Header header= 1;
 
-  string id = 2; // 运行时定义ID
+  string id = 11 [(validate.rules).string = {uuid: true}]; // 运行时定义ID
 }
 
 // UpdateRuntime 请求
 message UpdateRuntimeRequest {
   platform.v2.common.Header header= 1;
 
-  string id = 2; // 运行时定义ID (路径参数)
+  string id = 11; // 运行时定义ID (路径参数)
 
   // 更新请求体
-  optional string display_name = 3;
-  optional string description = 4;
-  optional RuntimeTags tags = 5;
-  optional RuntimeSpec definition = 6; // 详细定义
+  optional string display_name = 12;
+  optional string description = 13;
+  optional RuntimeTags tags = 14;
+  optional RuntimeSpec definition = 15; // 详细定义
 }
 
 // CreateRuntime 请求
 message CreateRuntimeRequest {
   platform.v2.common.Header header= 1;
 
-  string name = 2 [(validate.rules).string = {min_len: 1, max_len: 80, pattern: "^[a-zA-Z0-9_.-]+$"}];               // 运行时定义的名称
-  string display_name = 3 [(validate.rules).string = {min_len: 1, max_len: 255}];       // 运行时定义的显示名称
-  string description = 4 [(validate.rules).string = {max_len: 1000}];       // 运行时定义的描述信息
-  string runtime_type = 5 [(validate.rules).string = {min_len: 1, max_len: 100, pattern: "^[a-zA-Z0-9_.-]+$"}];      // 运行时定义类型
-  string author = 6 [(validate.rules).string = {min_len: 1, max_len: 100, pattern: "^[a-zA-Z0-9_.-]+$"}];             // 创建者信息
-  bool builtin = 7;              // 是否内置
-  RuntimeTags tags = 8;
+  string name = 11 [(validate.rules).string = {min_len: 1, max_len: 80, pattern: "^[a-zA-Z0-9_.-]+$"}];               // 运行时定义的名称
+  string display_name = 12 [(validate.rules).string = {min_len: 1, max_len: 255}];       // 运行时定义的显示名称
+  string description = 13 [(validate.rules).string = {max_len: 1000}];       // 运行时定义的描述信息
+  string runtime_type = 14 [(validate.rules).string = {min_len: 1, max_len: 100, pattern: "^[a-zA-Z0-9_.-]+$"}];      // 运行时定义类型
+  string author = 15 [(validate.rules).string = {min_len: 1, max_len: 100, pattern: "^[a-zA-Z0-9_.-]+$"}];             // 创建者信息
+  bool builtin = 16;              // 是否内置
+  RuntimeTags tags = 17;
 
   // section for POD overriden spec
-  string image = 9 [(validate.rules).string = {min_len: 1, max_len: 255, pattern: "^(?:[a-zA-Z0-9.-]+\\.)*[a-zA-Z0-9.-]+\\/?[a-zA-Z0-9_.-]+(?:[:.][a-zA-Z0-9_.-]+)*@sha256:[a-fA-F0-9]{64}|:[a-zA-Z0-9_.-]+$"}];             // 容器默认使用的镜像
-  string launcher = 10 [(validate.rules).string = {min_len: 1, max_len: 255, pattern: "^[-a-zA-Z0-9:/_.{}$]+$"}];          // 运行时启动脚本
-  string conda_home = 11 [(validate.rules).string = {ignore_empty: true, max_len: 255, pattern: "^/([a-zA-Z0-9][a-zA-Z0-9-_.]*/?)*$"}];        // conda主目录
-  string conda_envname = 12 [(validate.rules).string = {ignore_empty: true, max_len: 80, pattern: "^[a-zA-Z0-9_.-]+$"}];     // 要激活的conda环境名称
-  map<string, string> envs = 13 [
+  string image = 18 [(validate.rules).string = {min_len: 1, max_len: 255, pattern: "^(?:[a-zA-Z0-9.-]+\\.)*[a-zA-Z0-9.-]+\\/?[a-zA-Z0-9_.-]+(?:[:.][a-zA-Z0-9_.-]+)*@sha256:[a-fA-F0-9]{64}|:[a-zA-Z0-9_.-]+$"}];             // 容器默认使用的镜像
+  string launcher = 19 [(validate.rules).string = {min_len: 1, max_len: 255, pattern: "^[-a-zA-Z0-9:/_.{}$]+$"}];          // 运行时启动脚本
+  string conda_home = 20 [(validate.rules).string = {ignore_empty: true, max_len: 255, pattern: "^/([a-zA-Z0-9][a-zA-Z0-9-_.]*/?)*$"}];        // conda主目录
+  string conda_envname = 21 [(validate.rules).string = {ignore_empty: true, max_len: 80, pattern: "^[a-zA-Z0-9_.-]+$"}];     // 要激活的conda环境名称
+  map<string, string> envs = 22 [
     (validate.rules).map = {
       max_pairs: 32,
       keys: {string: {min_len: 1, max_len: 80, pattern: "^[A-Z_][A-Z0-9_]*$"}},
       values: {string: {min_len: 0, max_len: 255}}
     }
   ];
-  map<string, string> labels = 14 [
+  map<string, string> labels = 23 [
     (validate.rules).map = {
       max_pairs: 32,
       keys: {string: {min_len: 1, max_len: 253, pattern: "^([a-zA-Z0-9]([-a-zA-Z0-9_.]*[a-zA-Z0-9])?)(/[a-zA-Z0-9]([-a-zA-Z0-9_.]*[a-zA-Z0-9])?)?$"}},
@@ -230,35 +230,35 @@ message CreateRuntimeRequest {
     }
   ];
 
-  map<string, string> annotations = 15 [
+  map<string, string> annotations = 24 [
     (validate.rules).map = {
       max_pairs: 32,
       keys: {string: {min_len: 1, max_len: 253, pattern: "^([a-zA-Z0-9]([-a-zA-Z0-9_.]*[a-zA-Z0-9])?)(/[a-zA-Z0-9]([-a-zA-Z0-9_.]*[a-zA-Z0-9])?)?$"}},
       values: {string: {max_len: 256}} // annotation value 最长 256，内容不限
     }
   ];
-  RuntimeResources resources = 16; // 资源要求
-  repeated RuntimeAttribute attributes = 17;
-  repeated RuntimeAttribute driver_attributes = 18;
+  RuntimeResources resources = 25; // 资源要求
+  repeated RuntimeAttribute attributes = 26;
+  repeated RuntimeAttribute driver_attributes = 27;
 }
 
 // CopyCreateRuntime 请求
 message CopyCreateRuntimeRequest {
   platform.v2.common.Header header= 1;
 
-  string copy_from = 2; // 被拷贝的运行时定义的ID
+  string copy_from = 11; // 被拷贝的运行时定义的ID
 
-  string name = 3 [(validate.rules).string = {min_len: 1, max_len: 80, pattern: "^[a-zA-Z0-9_.-]+$"}];               // 运行时定义的名称
-  string display_name = 4 [(validate.rules).string = {min_len: 1, max_len: 255}];       // 运行时定义的显示名称
-  optional string description = 5 [(validate.rules).string = {max_len: 1000}];       // 运行时定义的描述信息
-  optional RuntimeTags tags = 6;
+  string name = 12 [(validate.rules).string = {min_len: 1, max_len: 80, pattern: "^[a-zA-Z0-9_.-]+$"}];               // 运行时定义的名称
+  string display_name = 13 [(validate.rules).string = {min_len: 1, max_len: 255}];       // 运行时定义的显示名称
+  optional string description = 14 [(validate.rules).string = {max_len: 1000}];       // 运行时定义的描述信息
+  optional RuntimeTags tags = 15;
   // 支持用户修改的overriden spec
-  optional string image = 7 [(validate.rules).string = {min_len: 1, max_len: 255, pattern: "^(?:[a-zA-Z0-9.-]+\\.)*[a-zA-Z0-9.-]+\\/?[a-zA-Z0-9_.-]+(?:[:.][a-zA-Z0-9_.-]+)*@sha256:[a-fA-F0-9]{64}|:[a-zA-Z0-9_.-]+$"}];             // 容器默认使用的镜像
-  optional string launcher = 8 [(validate.rules).string = {min_len: 1, max_len: 255, pattern: "^[-a-zA-Z0-9:/_.{}$]+$"}];          // 运行时启动脚本
-  optional string conda_home = 9 [(validate.rules).string = {ignore_empty: true, max_len: 255, pattern: "^/([a-zA-Z0-9][a-zA-Z0-9-_.]*/?)*$"}];        // conda主目录
-  optional string conda_envname = 10 [(validate.rules).string = {ignore_empty: true, max_len: 80, pattern: "^[a-zA-Z0-9_.-]+$"}];     // 要激活的conda环境名称
-  optional RuntimeResources resources = 11; // 资源要求
-  map<string, string> envs = 12 [
+  optional string image = 16 [(validate.rules).string = {min_len: 1, max_len: 255, pattern: "^(?:[a-zA-Z0-9.-]+\\.)*[a-zA-Z0-9.-]+\\/?[a-zA-Z0-9_.-]+(?:[:.][a-zA-Z0-9_.-]+)*@sha256:[a-fA-F0-9]{64}|:[a-zA-Z0-9_.-]+$"}];             // 容器默认使用的镜像
+  optional string launcher = 17 [(validate.rules).string = {min_len: 1, max_len: 255, pattern: "^[-a-zA-Z0-9:/_.{}$]+$"}];          // 运行时启动脚本
+  optional string conda_home = 18 [(validate.rules).string = {ignore_empty: true, max_len: 255, pattern: "^/([a-zA-Z0-9][a-zA-Z0-9-_.]*/?)*$"}];        // conda主目录
+  optional string conda_envname = 19 [(validate.rules).string = {ignore_empty: true, max_len: 80, pattern: "^[a-zA-Z0-9_.-]+$"}];     // 要激活的conda环境名称
+  optional RuntimeResources resources = 20; // 资源要求
+  map<string, string> envs = 21 [
     (validate.rules).map = {
       max_pairs: 32,
       keys: {string: {min_len: 1, max_len: 80, pattern: "^[A-Z_][A-Z0-9_]*$"}},

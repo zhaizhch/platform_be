@@ -8,27 +8,12 @@ import (
 )
 
 var (
-	// 定义display_name字段的正则表达式模式(汉字proto不支持)
-	displayNamePattern = regexp.MustCompile(`^[\p{Han}a-zA-Z0-9_.-]+$`)
-
 	// 属性键值对的正则表达式
 	KeyRegex = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9-_.]*$`)
 
 	// 标签值的正则表达式 - 符合Kubernetes规范
 	labelValuePattern = regexp.MustCompile(`^([a-zA-Z0-9]([-a-zA-Z0-9_.]*[a-zA-Z0-9])?)?$`)
 )
-
-// validateDisplayName 校验display_name字段格式和长度
-func validateDisplayName(displayName string) error {
-	length := len(displayName)
-	if length < 1 || length > 255 {
-		return NewValidationError("display_name", fmt.Sprintf("display_name length must be between 1 and 255 characters, current length: %d", length))
-	}
-	if !displayNamePattern.MatchString(displayName) {
-		return NewValidationError("display_name", "display_name must match pattern ^[\\p{Han}a-zA-Z0-9_.-]+$")
-	}
-	return nil
-}
 
 // validateKeyValue 验证键值对的格式是否有效
 func validateKeyValue(key string, value interface{}) error {
@@ -63,10 +48,6 @@ func ValidateRuntimeDefinition(rt *pb.RuntimeDefinition) error {
 
 	if err := rt.Validate(); err != nil {
 		return NewValidationError("RuntimeDefinition", fmt.Sprintf("failed to validate object: %v", err))
-	}
-	// 验证 display_name
-	if err := validateDisplayName(rt.DisplayName); err != nil {
-		return err
 	}
 
 	rtdef := rt.Definition

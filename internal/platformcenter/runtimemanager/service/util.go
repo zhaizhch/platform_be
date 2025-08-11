@@ -3,7 +3,7 @@ package service
 import (
 	"errors"
 
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/runtimemanager/helper"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/runtimemanager/api/helper"
 	pb "gitlab.bjuci.io/platform-be/proto/platform/v2/platformcenter/runtimemanager"
 	"google.golang.org/protobuf/proto"
 )
