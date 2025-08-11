@@ -1,7 +1,7 @@
 package mq
 
-// RabbitMQ 定义MQ的基本接口
-type RabbitMQ interface {
+// PlatformMQ 定义MQ的基本接口
+type PlatformMQ interface {
 	// Publish 发送消息
 	Publish(exchange, routingKey string, message []byte) error
 	// Consume 监听消息并重试

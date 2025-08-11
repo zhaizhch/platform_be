@@ -16,7 +16,7 @@ type ServingTaskMsgHandler interface {
 
 // MQConsumer MQ消费者管理器
 type MQConsumer struct {
-	mqClient  mq.RabbitMQ
+	mqClient  mq.PlatformMQ
 	handler   ServingTaskMsgHandler
 	queueName string
 	isRunning bool
@@ -26,7 +26,7 @@ type MQConsumer struct {
 }
 
 // NewMQConsumer 创建MQ消费者
-func NewMQConsumer(mqClient mq.RabbitMQ, handler ServingTaskMsgHandler, queueName string) *MQConsumer {
+func NewMQConsumer(mqClient mq.PlatformMQ, handler ServingTaskMsgHandler, queueName string) *MQConsumer {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &MQConsumer{
 		mqClient:  mqClient,
@@ -96,7 +96,7 @@ var (
 )
 
 // RegisterServingTaskConsumer 注册ServingTask消费者
-func RegisterServingTaskConsumer(queueName string, mqClient mq.RabbitMQ, handler ServingTaskMsgHandler) error {
+func RegisterServingTaskConsumer(queueName string, mqClient mq.PlatformMQ, handler ServingTaskMsgHandler) error {
 	consumerMu.Lock()
 	defer consumerMu.Unlock()
 

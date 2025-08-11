@@ -94,7 +94,7 @@ func (s *Service) StopMQConsumer() error {
 }
 
 // StartMQConsumer 启动MQ消费者
-func (s *Service) StartMQConsumer(mqc commonmq.RabbitMQ) error {
+func (s *Service) StartMQConsumer(mqc commonmq.PlatformMQ) error {
 	if s.isLeader {
 		// 只有主节点注册MQ消费者
 		err := mq.RegisterServingTaskConsumer(JM_MQ_TOPIC, mqc, s)
