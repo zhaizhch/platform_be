@@ -1,10 +1,11 @@
-package api
+package entity
 
 import (
 	"gorm.io/datatypes"
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+
 )
 
 // Status 训练状态
