@@ -15,7 +15,7 @@ import (
 )
 
 func BuildServices(platformServer server.PlatformServer, args *Arguments) ([]server.PlatformService, error) {
-	quotaManagerService, err := service.NewQuotaManagerService(args.QuotaManagerEndpoint)
+	quotaManagerService, err := service.NewQuotaManagerService(args.QuotaManagerEndpoint, platformServer.GetComponents().GetDB())
 	if err != nil {
 		zap.S().Errorf("failed to create quota manager service: %v", err)
 		return nil, errors.NewRPCError(codes.CreateServiceError, "failed to create quota manager service")
