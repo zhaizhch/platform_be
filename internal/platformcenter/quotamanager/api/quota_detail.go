@@ -47,7 +47,9 @@ func (qil *ComputingQuotaItemList) ToPriorityComputingResourceMap() PriorityComp
 		if _, ok := par[item.Priority]; !ok {
 			par[item.Priority] = make(ComputingQuotaMap)
 		}
-		par[item.Priority][item.MachineModel].QuotaComputingItem = *item
+		par[item.Priority][item.MachineModel] = &ComputingQuotaDetail{
+			QuotaComputingItem: *item,
+		}
 	}
 	return par
 }

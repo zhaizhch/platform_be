@@ -45,7 +45,7 @@ func main() {
 		panic(err)
 	}
 
-	quotaService, _ := service.NewQuotaManagerService()
+	quotaService, _ := service.NewQuotaManagerService(quotaServer.GetComponents().GetDB())
 	quotaServer.RegisterService(quotaService)
 
 	zap.S().With(

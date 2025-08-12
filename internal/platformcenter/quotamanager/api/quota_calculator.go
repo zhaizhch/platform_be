@@ -3,6 +3,8 @@ package api
 import (
 	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	pbcommon "gitlab.bjuci.io/platform-be/proto/platform/v2/common"
+	pbcenter "gitlab.bjuci.io/platform-be/proto/platform/v2/platformcenter/quotamanager"
 )
 
 // MachineModelType represents the type of machine model used in quota management.
@@ -19,6 +21,30 @@ func SubComputingQuotaMap(minuend, subtrahend ComputingQuotaMap) ComputingQuotaM
 
 // PriorityComputingQuotaMap maps job priorities to their corresponding resource maps.
 type PriorityComputingQuotaMap map[types.JobPriority]ComputingQuotaMap
+
+// ToPbEntityQuota converts the PriorityComputingQuotaMap to a protobuf EntityQuota format.
+func (pcm PriorityComputingQuotaMap) ToPbEntityQuota() (entityQuota *pbcenter.EntityQuota) {
+	for _, ar := range pcm {
+		for _, quotaDetail := range ar {
+			if entityQuota == nil {
+				entityQuota = &pbcenter.EntityQuota{
+					QuotaInfo: &pbcommon.QuotaInfo{
+						QuotaId:                quotaDetail.QuotaComputingItem.QuotaID.String(),
+						ComputingQuotaItemList: make([]*pbcommon.ComputingQuotaRequestItem, 0),
+					},
+				}
+			}
+			entityQuota.QuotaInfo.ComputingQuotaItemList = append(entityQuota.QuotaInfo.ComputingQuotaItemList, &pbcommon.ComputingQuotaRequestItem{
+				MachineModel:     quotaDetail.MachineModel,
+				AcceleratorCount: quotaDetail.AcceleratorCount,
+				CpuCores:         quotaDetail.CpuCores,
+				HostMemMib:       quotaDetail.HostMemMiB,
+				Priority:         quotaDetail.Priority,
+			})
+		}
+	}
+	return
+}
 
 // ComputingQuota aggregates quota information across different job priorities.
 type ComputingQuota struct {

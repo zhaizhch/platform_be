@@ -64,7 +64,7 @@ func (q *quotaAccessor) ListStorageQuotas(db *gorm.DB, param *StorageQuotaQueryP
 		query = query.Where("owner_type = ?", param.EntityType)
 	}
 	if !param.EntityID.IsEmpty() {
-		query = query.Where("owner_id = ?", param.EntityID)
+		query = query.Where("owner_id = ?", param.EntityID.String())
 	}
 	if param.StorageQuotaType != "" {
 		query = query.Where("storage_quota_type = ?", param.StorageQuotaType)

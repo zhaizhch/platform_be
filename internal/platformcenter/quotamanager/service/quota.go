@@ -8,12 +8,13 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/grpcdial"
 	"gitlab.bjuci.io/platform-be/internal/common/interceptor/timeout"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
-	pbcommon "gitlab.bjuci.io/platform-be/proto/platform/v2/common"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/manager"
 	pb "gitlab.bjuci.io/platform-be/proto/platform/v2/platformcenter/quotamanager"
 	pbquota "gitlab.bjuci.io/platform-be/proto/platform/v2/quotamanager"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"google.golang.org/grpc"
+	"gorm.io/gorm"
 )
 
 // QuotaManagerService struct.
@@ -22,24 +23,26 @@ type QuotaManagerService struct {
 
 	pb.UnimplementedQuotaManagerServiceServer
 
-	QuotaClient pbquota.QuotaManagerServiceClient
+	QuotaClient  pbquota.QuotaManagerServiceClient
+	quotaManager *manager.QuotaManager
 }
 
-// NewQuotaManagerService just empty for now.
-func NewQuotaManagerService(quotaEndpoint string) (server.PlatformServiceWithGateway, error) {
+// NewQuotaManagerService  create a new quota-manager service
+func NewQuotaManagerService(quotaEndpoint string, db *gorm.DB) (server.PlatformServiceWithGateway, error) {
 	conn, err := grpc.NewClient(quotaEndpoint, grpcdial.GrpcDialOptions(grpcdial.SetGrpcDialOptionParams(timeout.InfinityTimeout))...)
 	if err != nil {
 		return nil, errors.NewRPCErrorf(codes.ConnectError,
 			"quota service connect err: %v, endpoint: %v", err, quotaEndpoint)
 	}
 	svc := &QuotaManagerService{
-		QuotaClient: pbquota.NewQuotaManagerServiceClient(conn),
+		quotaManager: manager.NewQuotaManager(db),
+		QuotaClient:  pbquota.NewQuotaManagerServiceClient(conn),
 	}
 	svc.AddDownwardClientConn("quota-manager", conn)
 	return svc, nil
 }
 
-// CollectMetrics just empty for now.
+// CollectMetrics collect metrics related func
 func (s *QuotaManagerService) CollectMetrics() []prometheus.Collector {
 	return []prometheus.Collector{}
 }
@@ -59,8 +62,8 @@ func (s *QuotaManagerService) GetServiceHandlerRegisterFn() server.ServiceHandle
 	return pb.RegisterQuotaManagerServiceHandler
 }
 
-// CreateQuota function.
-func (s *QuotaManagerService) CreateQuota(ctx context.Context, request *pb.CreateQuotaRequest) (reply *pbcommon.SuccessResponse, err error) {
+// GetQuota returns the quota details for a given entity.
+func (s *QuotaManagerService) GetQuota(ctx context.Context, request *pb.GetQuotaRequest) (reply *pb.QuotaDetail, err error) {
 	//TODO: 鉴权操作
-	return s.QuotaClient.CreateQuota(ctx, request)
+	return s.quotaManager.GetQuota(ctx, request)
 }
