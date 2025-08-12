@@ -1,0 +1,288 @@
+package manager
+
+import (
+	"context"
+	"fmt"
+
+	commonapi "gitlab.bjuci.io/platform-be/internal/api"
+	"gitlab.bjuci.io/platform-be/internal/common/codes"
+	"gitlab.bjuci.io/platform-be/internal/common/errors"
+	"gitlab.bjuci.io/platform-be/internal/common/trace"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/dbmodel"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/manager"
+	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	pbcenter "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
+
+	"go.uber.org/zap"
+	"gorm.io/gorm"
+)
+
+// InternalQuotaManager is the internal quota manager for handling quota operations.
+type InternalQuotaManager struct {
+	db            *gorm.DB
+	centerManager manager.QuotaManagerInterface
+	accessor      dbmodel.QuotaAccessor
+}
+
+// NewInternalQuotaManager creates a new instance of InternalQuotaManager.
+func NewInternalQuotaManager(db *gorm.DB) *InternalQuotaManager {
+	return &InternalQuotaManager{
+		db:            db,
+		centerManager: manager.NewQuotaManager(db),
+		accessor:      dbmodel.NewQuotaAccessor(),
+	}
+}
+
+// CreateQuota create related quota when create a new entity.
+func (m *InternalQuotaManager) CreateQuota(ctx context.Context, request *pbcenter.CreateQuotaRequest) (quotaIDStr string, err error) {
+	// Check if parent entity's quota is enough
+	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+
+	logger := trace.GetLogger(ctx)
+	logger.Infof("create quota request: %+v", request)
+	err = m.checkQuota(ctx, request)
+	if err != nil {
+		return quotaIDStr, errors.NewRPCErrorf(codes.QuotaNotEnough, "check quota error: %v", err)
+	}
+
+	//Convert the request into matching database data
+	organizationID := types.MustParseUUIDContainEmptyStr(request.EntityQuota.OrganizationId)
+	projectID := types.MustParseUUIDContainEmptyStr(request.EntityQuota.ProjectId)
+	quotaID := m.getQuotaID(request)
+
+	// build mysql data structures
+	quota := m.buildQuotaStruct(quotaID, userID)
+	quotaItems := m.buildQuotaComputingItems(request, quotaID, userID)
+	quotaOwnerBinding := m.buildQuotaOwnerBinding(request, quotaID, userID, organizationID, projectID)
+	storageQuotas := m.buildStorageQuotas(request, userID, organizationID, projectID)
+
+	// Create the quota, quota items, and quota owner binding in a transaction
+	txErr := m.db.Transaction(func(tx *gorm.DB) error {
+		logger.Infof("create quota, quotaID: %s, userID: %d, organizationID: %s, projectID: %s",
+			quotaID.String(), userID, organizationID.String(), projectID.String())
+		if err = m.accessor.CreateQuota(tx, quota); err != nil {
+			logger.Errorf("create quota error: %v", err)
+			return fmt.Errorf("create quota error")
+		}
+		if err = m.accessor.CreateComputeQuotaItems(tx, quotaItems); err != nil {
+			logger.Errorf("create quota items error: %v", err)
+			return fmt.Errorf("create quota items error")
+		}
+		if err = m.accessor.CreateQuotaOwnerBinding(tx, quotaOwnerBinding); err != nil {
+			logger.Errorf("create quota owner binding error: %v", err)
+			return fmt.Errorf("create quota owner binding error")
+		}
+		if request.EntityQuota.EntityType == string(commonapi.Queue) {
+			return nil
+		}
+		if err = m.accessor.SaveStorageQuotas(tx, storageQuotas); err != nil {
+			logger.Errorf("create storage quotas error: %v", err)
+			return fmt.Errorf("create storage quotas error")
+		}
+		// 注：只为叶子节点设置硬quota
+		return nil
+	})
+	if txErr != nil {
+		return quotaIDStr, errors.NewRPCErrorf(codes.CreateQuotaErr, "create quota transaction error: %v", txErr)
+	}
+	logger.Infof("create quota successfully, entityID: %+v", request.EntityQuota.EntityId)
+	return quotaID.String(), nil
+}
+
+// 获取 quotaID 如果请求中包含 quotaID，则使用该 ID，否则生成一个新的 UUID。
+func (m *InternalQuotaManager) getQuotaID(request *pbcenter.CreateQuotaRequest) types.UUID {
+	quotaID := types.NewUUID()
+	if request.EntityQuota != nil && request.EntityQuota.QuotaInfo != nil && request.EntityQuota.QuotaInfo.QuotaId != "" {
+		if !types.MustParseUUID(request.EntityQuota.QuotaInfo.QuotaId).IsEmpty() {
+			quotaID = types.MustParseUUID(request.EntityQuota.QuotaInfo.QuotaId)
+		}
+	}
+	return quotaID
+}
+
+// 组装 Quota 结构体
+func (m *InternalQuotaManager) buildQuotaStruct(quotaID types.UUID, userID int64) *api.Quota {
+	return &api.Quota{
+		BaseModel: types.BaseModel{
+			ID: quotaID,
+		},
+		CreatorID: userID,
+	}
+}
+
+// 组装 QuotaComputingItem 列表
+func (m *InternalQuotaManager) buildQuotaComputingItems(request *pbcenter.CreateQuotaRequest, quotaID types.UUID, userID int64) []*api.QuotaComputingItem {
+	var items []*api.QuotaComputingItem
+	if request.EntityQuota.QuotaInfo != nil {
+		for _, quotaMeta := range request.EntityQuota.QuotaInfo.ComputingQuotaItemList {
+			items = append(items, &api.QuotaComputingItem{
+				QuotaID:          quotaID,
+				MachineModel:     quotaMeta.MachineModel,
+				CpuCores:         quotaMeta.CpuCores,
+				HostMemMiB:       quotaMeta.HostMemMib,
+				AcceleratorCount: quotaMeta.AcceleratorCount,
+				Priority:         quotaMeta.Priority,
+				CreatorID:        userID,
+			})
+		}
+	}
+	return items
+}
+
+// 组装 QuotaOwnerBinding
+func (m *InternalQuotaManager) buildQuotaOwnerBinding(request *pbcenter.CreateQuotaRequest, quotaID types.UUID, userID int64, organizationID, projectID types.UUID) *api.QuotaOwnerBinding {
+	if request.EntityQuota.QuotaInfo != nil {
+		return &api.QuotaOwnerBinding{
+			CreatorID:      userID,
+			OwnerID:        types.MustParseUUID(request.EntityQuota.EntityId),
+			OwnerType:      request.EntityQuota.EntityType,
+			QuotaID:        quotaID,
+			ProjectID:      projectID,
+			OrganizationID: organizationID,
+		}
+	}
+	return nil
+}
+
+// 组装 StorageQuota 列表
+func (m *InternalQuotaManager) buildStorageQuotas(request *pbcenter.CreateQuotaRequest, userID int64, organizationID, projectID types.UUID) []*api.QuotaStorageItem {
+	var storageQuotas []*api.QuotaStorageItem
+	var developmentStorageQuota, developmentShareStorageQuota, assetStorageQuota, assetShareStorageQuota int64
+	if request.EntityQuota.QuotaInfo != nil && request.EntityQuota.QuotaInfo.StorageQuota != nil {
+		if request.EntityQuota.QuotaInfo.StorageQuota.DevelopmentQuota != nil {
+			developmentStorageQuota = request.EntityQuota.QuotaInfo.StorageQuota.DevelopmentQuota.TotalQuota
+			developmentShareStorageQuota = request.EntityQuota.QuotaInfo.StorageQuota.DevelopmentQuota.ShareQuota
+		}
+		if request.EntityQuota.QuotaInfo.StorageQuota.AssetQuota != nil {
+			assetStorageQuota = request.EntityQuota.QuotaInfo.StorageQuota.AssetQuota.TotalQuota
+			assetShareStorageQuota = request.EntityQuota.QuotaInfo.StorageQuota.AssetQuota.ShareQuota
+		}
+	}
+	if request.EntityQuota.EntityType != string(commonapi.Queue) {
+		storageQuotas = []*api.QuotaStorageItem{
+			{
+				OwnerID:          request.EntityQuota.EntityId,
+				OwnerType:        request.EntityQuota.EntityType,
+				OrganizationID:   organizationID,
+				ProjectID:        projectID,
+				StorageQuotaGiB:  developmentStorageQuota,
+				StorageQuotaType: string(api.StorageQuotaTypeDevelopment),
+				UserID:           userID,
+			},
+			{
+				OwnerID:          request.EntityQuota.EntityId,
+				OwnerType:        request.EntityQuota.EntityType,
+				OrganizationID:   organizationID,
+				ProjectID:        projectID,
+				StorageQuotaGiB:  developmentShareStorageQuota,
+				StorageQuotaType: string(api.StorageQuotaTypeDevelopmentShare),
+				UserID:           userID,
+			},
+			{
+				OwnerID:          request.EntityQuota.EntityId,
+				OwnerType:        request.EntityQuota.EntityType,
+				OrganizationID:   organizationID,
+				ProjectID:        projectID,
+				StorageQuotaGiB:  assetStorageQuota,
+				StorageQuotaType: string(api.StorageQuotaTypeAsset),
+				UserID:           userID,
+			},
+			{
+				OwnerID:          request.EntityQuota.EntityId,
+				OwnerType:        request.EntityQuota.EntityType,
+				OrganizationID:   organizationID,
+				ProjectID:        projectID,
+				StorageQuotaGiB:  assetShareStorageQuota,
+				StorageQuotaType: string(api.StorageQuotaTypeAssetShare),
+				UserID:           userID,
+			},
+		}
+	}
+	return storageQuotas
+}
+
+// checkQuota checks if the parent entity's quota is enough for the request.
+func (m *InternalQuotaManager) checkQuota(ctx context.Context, request *pbcenter.CreateQuotaRequest) error {
+	// get the parent entity's quota(available quota)
+	if request.EntityQuota.EntityType == string(commonapi.Platform) {
+		return nil
+	}
+	parentEntityType, parentEntityID := buildParentEntityQueryParam(request)
+	parentEntityQuota, err := m.centerManager.GetQuota(ctx, &pbcenter.GetQuotaRequest{
+		EntityType: string(parentEntityType),
+		EntityId:   parentEntityID.String(),
+	})
+	if err != nil {
+		return err
+	}
+	// check if the parent entity quota is enough for the request
+	if err = hasSufficientResources(parentEntityQuota.Available, request.EntityQuota); err != nil {
+		zap.S().Errorf("parent entity quota is not enough, err: %+v, parent-entity available Quota: %+v,request quota: %+v",
+			err, parentEntityQuota.Available, request)
+		return err
+	}
+	return nil
+}
+
+// hasSufficientResources checks if the parent entity has sufficient resources for the child entity's request.
+func hasSufficientResources(parentAvailable, childRequest *pbcenter.EntityQuota) error {
+	//parentAvailableQuota has enough computing quota for childRequest
+	parentAvailableQuota := api.PbEntityQuotaToPriorityComputingQuotaMap(parentAvailable)
+	childRequestQuota := api.PbEntityQuotaToPriorityComputingQuotaMap(childRequest)
+	if err := parentAvailableQuota.HasEnoughQuota(childRequestQuota); err != nil {
+		return err
+	}
+	// parentAvailableQuota has enough storage quota for childRequest
+	parentAvailableStorageQuota := parentAvailable.QuotaInfo.StorageQuota
+	childRequestStorageQuota := childRequest.QuotaInfo.StorageQuota
+	if parentAvailableStorageQuota == nil {
+		parentAvailableStorageQuota = &pbcommon.StorageQuota{
+			DevelopmentQuota: &pbcommon.StorageQuotaMeta{
+				TotalQuota: 0,
+			},
+			AssetQuota: &pbcommon.StorageQuotaMeta{
+				TotalQuota: 0,
+			},
+		}
+	}
+	if childRequestStorageQuota == nil {
+		childRequestStorageQuota = &pbcommon.StorageQuota{
+			DevelopmentQuota: &pbcommon.StorageQuotaMeta{
+				TotalQuota: 0,
+			},
+			AssetQuota: &pbcommon.StorageQuotaMeta{
+				TotalQuota: 0,
+			},
+		}
+	}
+	if parentAvailableStorageQuota.DevelopmentQuota.TotalQuota < childRequestStorageQuota.DevelopmentQuota.TotalQuota {
+		return fmt.Errorf("development storage quota not enough, need %d, but only %d",
+			childRequestStorageQuota.DevelopmentQuota.TotalQuota, parentAvailableStorageQuota.DevelopmentQuota.TotalQuota)
+	}
+	if parentAvailableStorageQuota.AssetQuota.TotalQuota < childRequestStorageQuota.AssetQuota.TotalQuota {
+		return fmt.Errorf("asset storage quota not enough, need %d, but only %d",
+			childRequestStorageQuota.AssetQuota.TotalQuota, parentAvailableStorageQuota.AssetQuota.TotalQuota)
+	}
+	return nil
+}
+
+// buildParentEntityQueryParam builds the parent entity type and ID based on the request's entity type.
+func buildParentEntityQueryParam(request *pbcenter.CreateQuotaRequest) (parentEntityType commonapi.EntityType, parentEntityID types.UUID) {
+	switch request.EntityQuota.EntityType {
+	case string(commonapi.Organization):
+		parentEntityType = commonapi.Platform
+	case string(commonapi.Project):
+		parentEntityType = commonapi.Organization
+		parentEntityID = types.MustParseUUID(request.EntityQuota.OrganizationId)
+	case string(commonapi.Queue):
+		parentEntityType = commonapi.Project
+		parentEntityID = types.MustParseUUID(request.EntityQuota.ProjectId)
+	default:
+		parentEntityType = commonapi.Project
+		parentEntityID = types.MustParseUUID(request.EntityQuota.ProjectId)
+	}
+	return
+}

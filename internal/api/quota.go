@@ -67,7 +67,10 @@ type StorageQuotaDetail struct {
 }
 
 // ToPbStorageQuota converts StorageQuotaDetail to its protobuf representation pbcommon.StorageQuota.
-func (s StorageQuotaDetail) ToPbStorageQuota() *pbcommon.StorageQuota {
+func (s *StorageQuotaDetail) ToPbStorageQuota() *pbcommon.StorageQuota {
+	if s == nil {
+		return nil
+	}
 	return &pbcommon.StorageQuota{
 		DevelopmentQuota: &pbcommon.StorageQuotaMeta{
 			TotalQuota: s.DevelopQuota,

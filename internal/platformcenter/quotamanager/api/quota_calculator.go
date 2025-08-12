@@ -129,17 +129,15 @@ func (pcqm PriorityComputingQuotaMap) SumResourceOfHigherPriority(priority types
 }
 
 // ToPbEntityQuota converts the PriorityComputingQuotaMap to a protobuf EntityQuota.
-func (pcqm PriorityComputingQuotaMap) ToPbEntityQuota() (entityQuota *pbcenter.EntityQuota) {
+func (pcqm PriorityComputingQuotaMap) ToPbEntityQuota() *pbcenter.EntityQuota {
+	entityQuota := &pbcenter.EntityQuota{
+		QuotaInfo: &pbcommon.QuotaInfo{
+			StorageQuota:           &pbcommon.StorageQuota{},
+			ComputingQuotaItemList: make([]*pbcommon.ComputingQuotaRequestItem, 0),
+		},
+	}
 	for _, ar := range pcqm {
 		for _, quotaDetail := range ar {
-			if entityQuota == nil {
-				entityQuota = &pbcenter.EntityQuota{
-					QuotaInfo: &pbcommon.QuotaInfo{
-						QuotaId:                quotaDetail.QuotaComputingItem.QuotaID.String(),
-						ComputingQuotaItemList: make([]*pbcommon.ComputingQuotaRequestItem, 0),
-					},
-				}
-			}
 			entityQuota.QuotaInfo.ComputingQuotaItemList = append(entityQuota.QuotaInfo.ComputingQuotaItemList, &pbcommon.ComputingQuotaRequestItem{
 				MachineModel:     quotaDetail.MachineModel,
 				AcceleratorCount: quotaDetail.AcceleratorCount,
@@ -147,9 +145,33 @@ func (pcqm PriorityComputingQuotaMap) ToPbEntityQuota() (entityQuota *pbcenter.E
 				HostMemMib:       quotaDetail.HostMemMiB,
 				Priority:         quotaDetail.Priority,
 			})
+			if entityQuota.QuotaInfo.QuotaId == "" {
+				entityQuota.QuotaInfo.QuotaId = quotaDetail.QuotaComputingItem.QuotaID.String()
+			}
 		}
 	}
-	return
+	return entityQuota
+}
+
+// PbEntityQuotaToPriorityComputingQuotaMap converts a protobuf EntityQuota to a PriorityComputingQuotaMap.
+func PbEntityQuotaToPriorityComputingQuotaMap(entityQuota *pbcenter.EntityQuota) PriorityComputingQuotaMap {
+	par := make(PriorityComputingQuotaMap)
+	for _, item := range entityQuota.QuotaInfo.ComputingQuotaItemList {
+		if _, ok := par[item.Priority]; !ok {
+			par[item.Priority] = make(ComputingQuotaMap)
+		}
+		par[item.Priority][item.MachineModel] = &ComputingQuotaDetail{
+			QuotaComputingItem: QuotaComputingItem{
+				QuotaID:          types.MustParseUUIDContainEmptyStr(entityQuota.QuotaInfo.QuotaId),
+				MachineModel:     item.MachineModel,
+				AcceleratorCount: item.AcceleratorCount,
+				CpuCores:         item.CpuCores,
+				HostMemMiB:       item.HostMemMib,
+				Priority:         item.Priority,
+			},
+		}
+	}
+	return par
 }
 
 // ComputingQuota aggregates quota information across different job priorities.

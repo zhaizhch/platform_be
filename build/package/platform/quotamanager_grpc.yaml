@@ -12,6 +12,8 @@ exposes:
     services:
       - name: PMCService
         pystub: platform:v2.projectmanager.project_pb2_grpc.PMCServiceStub
+      - name: QuotaManagerService
+        pystub: aipilot.v2.quotamanager.quota_pb2_grpc:QuotaManagerServiceStub
 
 commands:
   start:
@@ -35,3 +37,4 @@ localfvt:
       target: commands.start.flags
       values:
         fake-k8s-client: true
+        log-level: 0
