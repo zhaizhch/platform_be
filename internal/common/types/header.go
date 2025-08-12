@@ -79,3 +79,20 @@ func GetHeaderInfo(in *common.Header) (userID int64, organization UUID, projectI
 	//trace info
 	return userID, organization, projectID
 }
+
+// GetTraceInfo get Trace info by pbcommon.Header and return
+func GetTraceInfo(in *common.Header) (traceID string, debug bool) {
+	debug = false
+	if in.Trace != nil {
+		if len(in.GetTrace().GetId()) != 0 {
+			traceID = in.GetTrace().GetId()
+		}
+		if in.GetTrace().GetDebug() {
+			debug = true
+		}
+	}
+	if len(traceID) == 0 {
+		traceID = NewUUID().String()
+	}
+	return traceID, debug
+}

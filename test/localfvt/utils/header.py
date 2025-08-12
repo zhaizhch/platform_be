@@ -1,4 +1,5 @@
 import base64
+import uuid
 
 """
 get_basic_auth_header generate the basic type header
@@ -14,3 +15,19 @@ def get_basic_auth_header(username: str, password: str) -> dict:
     return {
         'Authorization': f'Basic {encoded_credentials}'
     }
+
+"""
+get_request_header generate the common request header with random trace-id
+:return: {'project-id': 'xxx', 'trace-id': 'yyy'}
+"""
+def get_request_header(project: str=None, orgnization: str=None) -> dict:
+
+    request_header = {
+        'X-Request-ID': str(uuid.uuid4())
+    }
+    if project:
+       request_header['Project-ID'] = project
+    if orgnization:
+       request_header['Orgnization-ID'] = orgnization
+
+    return request_header

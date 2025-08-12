@@ -1,6 +1,20 @@
 package api
 
-import "gitlab.bjuci.io/platform-be/internal/common/types"
+import (
+	"errors"
+
+	"gitlab.bjuci.io/platform-be/internal/common/types"
+)
+
+// --- 哨兵错误 (Sentinel Errors) ---
+// These are the "root" errors, used for checking with errors.Is().
+var (
+	ErrNotFound         = errors.New("not found")
+	ErrPermissionDenied = errors.New("permission denied")
+	ErrConflict         = errors.New("conflict or stale data")
+	ErrValidation       = errors.New("validation failed")
+	ErrInternal         = errors.New("internal error")
+)
 
 // BaseQueryParams base parameters for querying items
 type BaseQueryParams struct {
