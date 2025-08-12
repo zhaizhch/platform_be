@@ -11,12 +11,12 @@ import (
 type TrainMetricsDetail struct {
 	types.BaseModelIntID `gorm:"embedded"` // 包含 id, create_at, update_at, delete_at
 
-	ProjectID     string         `gorm:"type:varchar(36);not null;comment:项目ID"`
-	UserID        string         `gorm:"type:varchar(127);not null;comment:用户ID"`
-	TrainID       string         `gorm:"type:varchar(36);not null;comment:训练ID"`
-	MetricsDetail datatypes.JSON `gorm:"type:jsonb;comment:指标详情"`
-	Step          int            `gorm:"type:int;not null;default:0;comment:步骤"`
-	RecordTime    time.Time      `gorm:"type:timestamp with time zone;not null;default:current_timestamp;comment:记录时间"`
+	ProjectID     types.UUID     `gorm:"column:project_id" json:"project_id"`         // 项目ID
+	UserID        int64          `gorm:"column:user_id" json:"user_id"`               // 用户ID
+	TrainID       types.UUID     `gorm:"column:train_id" json:"train_id"`             // 训练ID
+	MetricsDetail datatypes.JSON `gorm:"column:metrics_detail" json:"metrics_detail"` // 指标详情
+	Step          int            `gorm:"column:step" json:"step"`                     // 步骤
+	RecordTime    time.Time      `gorm:"column:record_time" json:"record_time"`       // 记录时间
 }
 
 // TableName 表名设置

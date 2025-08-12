@@ -12,7 +12,7 @@ type Status int
 
 const (
 	// Init 初始化
-	Init Status = iota
+	Init Status = iota + 1
 	// Pending 等待中
 	Pending
 	// Starting 启动中
@@ -33,32 +33,33 @@ const (
 type TrainDetail struct {
 	types.BaseModelIntID `gorm:"embedded"` // 包含 id, create_at, update_at, delete_at
 
-	TrainID                   string         `gorm:"type:varchar(36);not null;comment:训练ID"`                            // uuid
-	Name                      string         `gorm:"type:varchar(255);not null;comment:名字"`                             // varchar
-	Description               string         `gorm:"type:text;comment:作业描述"`                                          // text
-	BeginTime                 *time.Time     `gorm:"comment:训练开始时间"`                                                // date
-	EndTime                   *time.Time     `gorm:"comment:训练结束时间"`                                                // date
-	UserID                    string         `gorm:"type:varchar(127);not null;comment:用户ID"`                           // varchar
-	ProjectID                 string         `gorm:"type:varchar(127);not null;comment:工作空间标识"`                     // varchar
-	ExperimentID              string         `gorm:"type:varchar(127);comment:实验名称"`                                  // varchar
-	OrganizationID            string         `gorm:"type:varchar(127);not null;comment:组织名称"`                         // varchar
-	JobType                   string         `gorm:"type:varchar(50);not null;comment:训练任务类型:training/fine_tuning"` // varchar
-	TrainFramework            string         `gorm:"type:varchar(50);comment:训练框架:PyTorch/TensorFlow/MPI等"`          // varchar
-	FineTuneType              string         `gorm:"type:varchar(50);comment:微调类型:post_pre_train/sft/dpo/spo"`        // varchar
-	FineTuneParameterStrategy string         `gorm:"type:varchar(50);comment:参数训练策略:FULL/LORA/Freeze/QLORA"`        // varchar
-	Model                     datatypes.JSON `gorm:"type:json;comment:基础模型"`                                          // JSONB
-	TrainDatasets             datatypes.JSON `gorm:"type:json;comment:训练和测试数据集配置"`                              // JSONB
-	HyperParameters           datatypes.JSON `gorm:"type:json;comment:超参数配置"`                                        // JSONB
-	TrainCode                 datatypes.JSON `gorm:"type:json;comment:训练脚本和命令"`                                    // JSONB
-	RuntimeConfig             datatypes.JSON `gorm:"type:json;comment:运行环境和资源配置"`                                // JSONB
-	SchedulingConfig          datatypes.JSON `gorm:"type:json;comment:调度参数配置"`                                      // JSONB (注意原表中字段名拼写错误已修正)
-	TrainResults              datatypes.JSON `gorm:"type:json;comment:训练结果存放配置"`                                  // JSONB
-	TrainStatus               Status         `gorm:"type:smallint;not null;default:0;comment:训练状态"`                   // SMALLINT
-	RetryContext              string         `gorm:"type:text;comment:重试上下文"`                                        // text
-	Token                     string         `gorm:"type:varchar(511);comment:用户鉴权token"`                             // varchar
-	Version                   int            `gorm:"type:int;not null;default:1;comment:版本"`                            // int
-	RetryCount                int            `gorm:"type:int;not null;default:0;comment:重试次数"`                        // int
-	TrainMsg                  string         `gorm:"type:varchar(1023);comment:训练结果"`                                 // varchar
+	TrainID                   string         `gorm:"column:train_id" json:"train_id"`                                         // 训练ID
+	Name                      string         `gorm:"column:name" json:"name"`                                                 // 名字
+	Description               string         `gorm:"column:description" json:"description"`                                   // 作业描述
+	BeginTime                 *time.Time     `gorm:"column:begin_time" json:"begin_time"`                                     // 训练开始时间
+	EndTime                   *time.Time     `gorm:"column:end_time" json:"end_time"`                                         // 训练结束时间
+	UserID                    int64          `gorm:"column:user_id" json:"user_id"`                                           // 用户ID
+	ProjectID                 types.UUID     `gorm:"column:project_id" json:"project_id"`                                     // 工作空间标识
+	ExperimentID              types.UUID     `gorm:"column:experiment_id" json:"experiment_id"`                               // 实验名称
+	OrganizationID            types.UUID     `gorm:"column:organization_id" json:"organization_id"`                           // 组织名称
+	JobType                   string         `gorm:"column:job_type" json:"job_type"`                                         // 训练任务类型:training/fine_tuning
+	TrainFramework            string         `gorm:"column:train_framework" json:"train_framework"`                           // 训练框架:PyTorch/TensorFlow/MPI等
+	FineTuneType              string         `gorm:"column:fine_tune_type" json:"fine_tune_type"`                             // 微调类型:post_pre_train/sft/dpo/spo
+	FineTuneParameterStrategy string         `gorm:"column:fine_tune_parameter_strategy" json:"fine_tune_parameter_strategy"` // 参数训练策略:FULL/LORA/Freeze/QLORA
+	Model                     datatypes.JSON `gorm:"column:model" json:"model"`                                               // 基础模型
+	TrainDatasets             datatypes.JSON `gorm:"column:train_datasets" json:"train_datasets"`                             // 训练和测试数据集配置
+	HyperParameters           datatypes.JSON `gorm:"column:hyper_parameters" json:"hyper_parameters"`                         // 超参数配置
+	TrainCode                 datatypes.JSON `gorm:"column:train_code" json:"train_code"`                                     // 训练脚本和命令
+	RuntimeConfig             datatypes.JSON `gorm:"column:runtime_config" json:"runtime_config"`                             // 运行环境和资源配置
+	SchedulingConfig          datatypes.JSON `gorm:"column:scheduling_config" json:"scheduling_config"`                       // 调度参数配置
+	TrainResults              datatypes.JSON `gorm:"column:train_results" json:"train_results"`                               // 训练结果存放配置
+	TrainStatus               Status         `gorm:"column:train_status" json:"train_status"`                                 // 训练状态
+	RetryContext              string         `gorm:"column:retry_context" json:"retry_context"`                               // 重试上下文
+	Token                     string         `gorm:"column:token" json:"token"`                                               // 用户鉴权token
+	Version                   int            `gorm:"column:version" json:"version"`                                           // 版本
+	RetryCount                int            `gorm:"column:retry_count" json:"retry_count"`                                   // 重试次数
+	TrainMsg                  string         `gorm:"column:train_msg" json:"train_msg"`                                       // 训练结果
+
 }
 
 // TableName 表名设置

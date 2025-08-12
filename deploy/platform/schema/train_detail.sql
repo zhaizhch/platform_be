@@ -1,17 +1,17 @@
 CREATE TABLE train_detail (
     id SERIAL PRIMARY KEY,
-    create_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-    update_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-    delete_at TIMESTAMP WITH TIME ZONE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    deleted_at TIMESTAMP WITH TIME ZONE,
 
     train_id UUID NOT NULL,
     name VARCHAR(255) NOT NULL,
     description TEXT,
     begin_time TIMESTAMP WITH TIME ZONE,
     end_time TIMESTAMP WITH TIME ZONE,
-    user_id VARCHAR(127) NOT NULL,
+    user_id BIGINT NOT NULL,
     project_id UUID NOT NULL,
-    experiment_id UUID,  -
+    experiment_id UUID,
     organization_id UUID NOT NULL,
     job_type VARCHAR(63) NOT NULL,
     train_framework VARCHAR(63),
