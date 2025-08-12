@@ -33,7 +33,7 @@ const (
 type TrainDetail struct {
 	types.BaseModelIntID `gorm:"embedded"` // 包含 id, create_at, update_at, delete_at
 
-	TrainID                   string         `gorm:"column:train_id" json:"train_id"`                                         // 训练ID
+	TrainID                   types.UUID     `gorm:"column:train_id" json:"train_id"`                                         // 训练ID
 	Name                      string         `gorm:"column:name" json:"name"`                                                 // 名字
 	Description               string         `gorm:"column:description" json:"description"`                                   // 作业描述
 	BeginTime                 *time.Time     `gorm:"column:begin_time" json:"begin_time"`                                     // 训练开始时间
