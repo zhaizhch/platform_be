@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	stderrs "errors"
 	"fmt"
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
@@ -86,7 +87,7 @@ func (s *Service) ListRuntimes(ctx context.Context, req *pbcenter.ListRuntimesRe
 	if name != "" {
 		runtimePO, err := s.runtimeService.GetRuntimeByName(name)
 		if err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
+			if stderrs.Is(err, gorm.ErrRecordNotFound) {
 				return nil, errors.NewRPCError(codes.RuntimeNotFound, fmt.Sprintf("runtime with name not found: %v", name))
 			}
 			return nil, errors.NewRPCError(codes.GetRuntimeFailed, fmt.Sprintf("failed to get runtime by name: %v", err))
@@ -131,7 +132,7 @@ func (s *Service) GetRuntime(ctx context.Context, req *pbcenter.GetRuntimeReques
 
 	runtimePO, err := s.runtimeService.GetRuntimeByID(rtid)
 	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
+		if stderrs.Is(err, gorm.ErrRecordNotFound) {
 			return nil, errors.NewRPCError(codes.RuntimeNotFound, "runtime not found")
 		}
 		return nil, errors.NewRPCError(codes.GetRuntimeFailed, fmt.Sprintf("failed to get runtime: %v", err))
@@ -162,9 +163,9 @@ func (s *Service) DeleteRuntime(ctx context.Context, req *pbcenter.DeleteRuntime
 
 	err = s.runtimeService.DeleteRuntime(rtid)
 	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
+		if stderrs.Is(err, gorm.ErrRecordNotFound) {
 			return nil, errors.NewRPCError(codes.RuntimeNotFound, "runtime not found")
-		} else if errors.Is(err, &helper.ValidationError{}) {
+		} else if helper.IsValidationError(err) {
 			return nil, errors.NewRPCError(codes.RuntimeBuiltinFailed, "cannot delete builtin runtime")
 		}
 		return nil, errors.NewRPCError(codes.DeleteRuntimeFailed, fmt.Sprintf("failed to delete runtime: %v", err))
@@ -205,7 +206,7 @@ func (s *Service) UpdateRuntime(ctx context.Context, req *pbcenter.UpdateRuntime
 	}
 	err = updateRuntimeDefinition(req, runtimeDef)
 	if err != nil {
-		if errors.Is(err, &helper.ValidationError{}) {
+		if helper.IsValidationError(err) {
 			return nil, errors.NewRPCError(codes.InvalidArguments, fmt.Sprintf("runtime validation failed: %v", err))
 		}
 		return nil, errors.NewRPCError(codes.UpdateRuntimeFailed, fmt.Sprintf("failed to update runtime: %v", err))
@@ -233,7 +234,7 @@ func (s *Service) CreateRuntime(ctx context.Context, req *pbcenter.CreateRuntime
 	}
 	runtimePO, err := s.runtimeService.CreateRuntime(runtimeDef)
 	if err != nil {
-		if errors.Is(err, &helper.ValidationError{}) {
+		if helper.IsValidationError(err) {
 			return nil, errors.NewRPCError(codes.InvalidArguments, fmt.Sprintf("runtime validation failed: %v", err))
 		}
 		return nil, errors.NewRPCError(codes.CreateRuntimeFailed, fmt.Sprintf("failed to create runtime: %v", err))
@@ -274,7 +275,7 @@ func (s *Service) CopyCreateRuntime(ctx context.Context, req *pbcenter.CopyCreat
 	// 执行拷贝创建
 	newPO, err := s.runtimeService.CreateRuntime(newDef)
 	if err != nil {
-		if errors.Is(err, &helper.ValidationError{}) {
+		if helper.IsValidationError(err) {
 			return nil, errors.NewRPCError(codes.InvalidArguments, fmt.Sprintf("runtime validation failed: %v", err))
 		}
 		return nil, errors.NewRPCError(codes.CreateRuntimeFailed, fmt.Sprintf("failed to copy create runtime: %v", err))

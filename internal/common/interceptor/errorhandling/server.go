@@ -2,6 +2,7 @@ package errorhandling
 
 import (
 	"context"
+	stdErrors "errors"
 
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/proto/platform/v2/common"
@@ -17,7 +18,8 @@ func UnaryServerInterceptor() grpc.UnaryServerInterceptor {
 		if err == nil { // no error
 			return resp, nil
 		}
-		if rpcError, ok := err.(errors.RPCError); ok { // RPCError
+		var rpcError *errors.RPCError
+		if stdErrors.As(err, &rpcError) && rpcError != nil { // RPCError
 			s := status.New(rpcError.RPCCode, rpcError.Error())
 			if s, serr := s.WithDetails(&common.ErrorResponse{
 				Code:    rpcError.Code,
