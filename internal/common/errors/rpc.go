@@ -45,7 +45,11 @@ func IsError(err error, code codes.ErrorCode) bool {
 	return false
 }
 
-// Is 错误是否是指定错误
-func Is(err error, target error) bool {
-	return errors.Is(err, target)
+// IsRPCError 判断错误是否为RPCError
+func IsRPCError(err error) bool {
+	if err == nil {
+		return false
+	}
+	var rpcErr RPCError
+	return errors.As(err, &rpcErr)
 }
