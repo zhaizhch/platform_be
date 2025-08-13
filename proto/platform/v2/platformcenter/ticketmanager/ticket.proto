@@ -67,6 +67,7 @@ enum TicketStatus {
   TO_BE_ACCEPTED = 3;      // 待验收
   CLOSE = 4;               // 已关闭
   REJECTED = 5;            // 已拒绝
+  CANCELED = 6;            // 已撤销
 }
 
 // Activity log message
@@ -100,14 +101,9 @@ message DataImportResponseInfo {
   string path = 5;
   int64 size = 6;                    // Size in bytes
   
-  // Organization and project context
-  string organization_id = 7;
-  string organization_name = 8;      // Organization name
-  string project_id = 9;
-  string project_name = 10;          // Project name
 
   // Allowed file extensions
-  repeated string allowed_extensions = 11;  // Allowed file extensions (e.g., ["json", "jsonl", "csv", "parquet"])
+  repeated string allowed_extensions = 7;  // Allowed file extensions (e.g., ["json", "jsonl", "csv", "parquet"])
 }
 
 // Model import ticket creation request fields
@@ -124,15 +120,9 @@ message ModelImportResponseInfo {
   string version_id = 2;
   string path = 3;
   int64 size = 4;                     // Size in bytes
-  
-  // Organization and project context
-  string organization_id = 5;
-  string organization_name = 6;      // Organization name
-  string project_id = 7;
-  string project_name = 8;           // Project name
 
   // Disallowed file extensions
-  repeated string disallowed_extensions = 9;  // Disallowed file extensions (e.g., ["exe", "bat", "sh", "py"])
+  repeated string disallowed_extensions = 5;  // Disallowed file extensions (e.g., ["exe", "bat", "sh", "py"])
 }
 
 // Ticket list item
@@ -162,12 +152,13 @@ message CreateTicketRequest {
   string title = 11 [(validate.rules).string = {ignore_empty: false, min_len: 1, max_len: 200}];
   string description = 12 [(validate.rules).string = {ignore_empty: true, max_len: 2000}];
   TicketType type = 13;
+  string comment = 14 [(validate.rules).string = {ignore_empty: true, max_len: 500}]; // 创建工单时的备注
   
   // Extra information based on ticket type
   oneof extra_info {
-    DataImportCreateInfo data_import_info = 14;
-    ModelImportCreateInfo model_import_info = 15;
-    google.protobuf.Struct general_info = 16; // For other types of tickets
+    DataImportCreateInfo data_import_info = 15;
+    ModelImportCreateInfo model_import_info = 16;
+    google.protobuf.Struct general_info = 17; // For other types of tickets
   }
 }
 
@@ -203,6 +194,13 @@ message GetTicketByIdResponse {
   // Admin operator information
   int64 admin_operator_id = 14;            // last admin who operated on the ticket
   string admin_operator_name = 15;         // admin operator name
+
+  // Organization and project context
+  string organization_id = 16;
+  string organization_name = 17;      // Organization name
+  string project_id = 18;
+  string project_name = 19;          // Project name
+  int64 duration = 20;              // Duration in seconds (from creation to completion/close/now)
 }
 
 // Ticket action enumeration
@@ -214,6 +212,7 @@ enum TicketAction {
   COMPLETE = 4;      // 管理员完成
   ACCEPTANCE_PASS = 5;   // 用户验收通过
   ACCEPTANCE_FAIL = 6;   // 用户验收失败
+  CREATE = 7;         // 工单创建
 }
 
 // Update ticket request

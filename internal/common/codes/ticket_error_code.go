@@ -1,0 +1,16 @@
+package codes
+
+import (
+	"net/http"
+
+	"google.golang.org/grpc/codes"
+)
+
+var (
+	/* Ticket manager related */
+
+	// CreateTicketFailed create ticket failed
+	CreateTicketFailed = Factory.RegisterCode("110201", "CreateTicketFailed", codes.Internal, http.StatusInternalServerError)
+	// TicketNotFound ticket not found
+	TicketNotFound = Factory.RegisterCode("110202", "TicketNotFound", codes.NotFound, http.StatusNotFound)
+)
