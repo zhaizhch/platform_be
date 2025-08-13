@@ -16,6 +16,8 @@ exposes:
         pystub: platform:v2.platformcenter.jobmanager_pb2_grpc.JobManagerServiceStub
       - name: RuntimeManagerService
         pystub: platform:v2.platformcenter.runtimemanager_pb2_grpc.RuntimeServiceStub
+      - name: TicketManagerService
+        pystub: platform:v2.platformcenter.runtimemanager_pb2_grpc.TicketManagerServiceStub
   restful:
     kind: http-endpoint
     port: ${meta.ports.restful}

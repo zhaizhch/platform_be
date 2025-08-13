@@ -46,7 +46,7 @@ func BuildServices(platformServer server.PlatformServer, args *Arguments) ([]ser
 		return nil, errors.NewRPCError(codes.CreateServiceError, "failed to create runtime manager service")
 	}
 
-	ticketManagerService, err := tmsvc.NewTicketManagerService()
+	ticketManagerService, err := tmsvc.NewTicketManagerService(platformServer.GetComponents())
 	if err != nil {
 		zap.S().Errorf("failed to create ticket manager service: %v", err)
 		return nil, errors.NewRPCError(codes.CreateServiceError, "failed to create ticket manager service")
