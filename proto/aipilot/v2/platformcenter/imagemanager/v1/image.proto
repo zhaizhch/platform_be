@@ -1,0 +1,293 @@
+syntax = "proto3";
+package aipilot.v2.platformcenter.imagemanager.v1;
+
+import "aipilot/v2/common/header.proto";
+import "aipilot/v2/common/paging.proto";
+import "aipilot/v2/common/response.proto";
+import "google/api/annotations.proto";
+import "validate/validate.proto";
+
+option go_package = "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/imagemanager";
+
+// 镜像管理服务
+service ImageService {
+  // 从第三方Registry导入镜像
+  rpc CreateImage(CreateImageRequest) returns (CreateImageResponse) {
+    option (google.api.http) = {
+      post: "/api/v2/images"
+      body: "*"
+    };
+  }
+
+  // 获取镜像详情
+  rpc GetImage(GetImageRequest) returns (GetImageResponse) {
+    option (google.api.http) = {get: "/api/v2/images/{id}"};
+  }
+
+  // 列出镜像
+  rpc ListImages(ListImagesRequest) returns (ListImagesResponse) {
+    option (google.api.http) = {get: "/api/v2/images"};
+  }
+
+  // 更新镜像元数据
+  rpc UpdateImageMetadata(UpdateImageMetadataRequest) returns (UpdateImageMetadataResponse) {
+    option (google.api.http) = {
+      patch: "/api/v2/images/{id}"
+      body: "*"
+    };
+  }
+
+  // 删除镜像
+  rpc DeleteImage(DeleteImageRequest) returns (DeleteImageResponse) {
+    option (google.api.http) = {delete: "/api/v2/images/{id}"};
+  }
+
+  // 分享镜像
+  rpc ShareImage(ShareImageRequest) returns (ShareImageResponse) {
+    option (google.api.http) = {
+      post: "/api/v2/images/{id}/share"
+      body: "*"
+    };
+  }
+
+  // 以下为内部接口，不暴露给用户
+  // 获取包含FQIN的镜像详情
+  rpc GetImageFQIN(GetImageFQINRequest) returns (GetImageFQINResponse) {}
+
+  // 清空指定范围的镜像
+  rpc CleanupImages(CleanupImagesRequest) returns (CleanupImagesResponse) {}
+
+  // 获取镜像统计信息
+  rpc GetStatistics(GetStatisticsRequest) returns (GetStatisticsResponse) {}
+}
+
+// 镜像标签
+message ImageLabel {
+  string key = 1;
+  string value = 2;
+}
+
+// 镜像信息（不包含FQIN）
+message Image {
+  string id = 1 [json_name = "id"]; // 平台内唯一标识
+  string name = 2 [
+    json_name = "name",
+    (validate.rules).string = {
+      min_len: 1
+      max_len: 255
+      pattern: "^[a-z0-9_.-]+$"
+    }
+  ]; // 镜像名称
+  string tag = 3 [
+    json_name = "tag",
+    (validate.rules).string = {
+      min_len: 1
+      max_len: 128
+      pattern: "^[a-zA-Z0-9_.-]+$"
+    }
+  ]; // 镜像标签
+  string description = 4 [
+    json_name = "description",
+    (validate.rules).string = {max_len: 255}
+  ]; // 镜像描述
+  string type = 5 [
+    json_name = "type",
+    (validate.rules).string = {pattern: "^(stock|custom)$"}
+  ]; // 类型：stock 或 custom
+  int64 size = 6 [json_name = "size"]; // 镜像大小（B）
+  string used_for = 7 [
+    json_name = "used_for",
+    (validate.rules).string = {pattern: "^(inference|training|common)$"}
+  ]; // 用途：inference/training/common
+  string status = 8 [
+    json_name = "status",
+    (validate.rules).string = {pattern: "^(importing|saving|building|active|deleting|deleted|failed)$"}
+  ]; // 状态
+  repeated ImageLabel labels = 9 [json_name = "labels"]; // 标签列表
+
+  string creator_name = 10 [json_name = "creator_name"]; // 创建者名称
+  string creator_id = 11 [json_name = "creator_id"]; // 创建者ID
+  string owner_id = 12 [json_name = "owner_id"]; // 所有者ID
+  string owner_name = 13 [json_name = "owner_name"]; // 所有者名称
+  string owner_type = 14 [
+    json_name = "owner_type",
+    (validate.rules).string = {pattern: "^(user|project|organization|platform)$"}
+  ]; // 所有者类型：user/project/organization/platform
+  string cluster_id = 15 [json_name = "cluster_id"]; // 集群ID
+  string project_id = 16 [json_name = "project_id"]; // 项目ID
+  string project_name = 17 [json_name = "project_name"]; // 项目名称
+  string organization_id = 18 [json_name = "organization_id"]; // 组织ID
+  string organization_name = 19 [json_name = "organization_name"]; // 组织名称
+
+  string source_type = 20 [
+    json_name = "source_type",
+    (validate.rules).string = {pattern: "^(import|build|save)$"}
+  ]; // 来源类型：import/build/save
+  string from = 21 [json_name = "from"]; // 来源镜像的UUID或FQIN
+
+  string created_at = 22 [json_name = "created_at"]; // 创建时间
+  string updated_at = 23 [json_name = "updated_at"]; // 更新时间
+  string deleted_at = 24 [json_name = "deleted_at"]; // 删除时间
+}
+
+// FQIN
+message ImageFQIN {
+  string fqin = 1; // 镜像FQIN，格式为：{Registry}/{项目名}/{镜像名}:{标签}
+}
+
+message CreateImageRequest {
+  string name = 1 [
+    json_name = "name",
+    (validate.rules).string = {
+      min_len: 1
+      max_len: 255
+      pattern: "^[a-z0-9_.-]+$"
+    }
+  ]; // 镜像名
+  string tag = 2 [
+    json_name = "tag",
+    (validate.rules).string = {
+      min_len: 1
+      max_len: 128
+      pattern: "^[a-zA-Z0-9_.-]+$"
+    }
+  ]; // 镜像Tag
+  string from = 3 [json_name = "from"]; // 源镜像FQIN或者是Workspace UUID
+  string used_for = 4 [
+    json_name = "used_for",
+    (validate.rules).string = {pattern: "^(inference|training|common)$"}
+  ]; // 镜像用途
+  string description = 5 [
+    json_name = "description",
+    (validate.rules).string = {max_len: 255}
+  ]; // 镜像描述
+  repeated ImageLabel labels = 6 [json_name = "labels"]; // 镜像标签
+  string source_type = 7 [
+    json_name = "source_type",
+    (validate.rules).string = {pattern: "^(import|build|save)$"}
+  ]; // 镜像来源
+}
+
+// 创建镜像响应
+message CreateImageResponse {
+  aipilot.v2.common.SuccessResponse success = 1;
+  string operation_id = 2; // 异步操作ID
+}
+
+// 获取镜像请求
+message GetImageRequest {
+  aipilot.v2.common.Header header = 1; // HTTP请求头
+  string id = 2; // 镜像ID
+}
+
+// 获取镜像响应
+message GetImageResponse {
+  Image image = 1; // 镜像详情
+}
+
+// 列出镜像请求
+message ListImagesRequest {
+  aipilot.v2.common.Header header = 1; // HTTP请求头
+  aipilot.v2.common.PagingRequest paging = 2; // 分页信息
+
+  // 可选过滤条件，从Query中获取
+  string name = 3; // 根据镜像名筛选
+  string tag = 4; // 根据镜像Tag筛选
+  string type = 5; // 根据镜像类型筛选
+  string source_type = 6; // 根据镜像来源筛选
+  string used_for = 7; // 根据镜像用途筛选
+  string status = 8; // 根据镜像状态筛选
+  string owner_type = 9; // 根据所有者类型筛选
+  string owner_id = 10; // 根据所有者ID筛选
+
+  bool manage = 11; // 是否管理员调用
+}
+
+// 列出镜像响应
+message ListImagesResponse {
+  repeated Image images = 1; // 镜像列表
+  aipilot.v2.common.PagingInfo paging = 2; // 分页信息
+}
+
+// 更新镜像元数据请求
+message UpdateImageMetadataRequest {
+  aipilot.v2.common.Header header = 1; // HTTP请求头
+  string id = 2; // 镜像ID
+  string description = 3; // 镜像描述
+  repeated ImageLabel labels = 4; // 镜像标签
+}
+
+// 更新镜像元数据响应
+message UpdateImageMetadataResponse {
+  Image image = 1; // 更新后的镜像信息
+}
+
+// 删除镜像请求
+message DeleteImageRequest {
+  aipilot.v2.common.Header header = 1; // HTTP请求头
+  string id = 2; // 镜像ID
+}
+
+// 删除镜像响应
+message DeleteImageResponse {
+  aipilot.v2.common.SuccessResponse success = 1; // 成功响应
+  string operation_id = 2; // 异步操作ID
+}
+
+// 分享镜像请求
+message ShareImageRequest {
+  aipilot.v2.common.Header header = 1; // HTTP请求头
+  string id = 2; // 镜像ID
+  string owner_type = 3; // 目标所有者类型
+  string owner_id = 4; // 目标所有者ID
+  string name = 5; // 分享后的镜像名称
+  string tag = 6; // 分享后的镜像Tag
+  string description = 7; // 分享后的镜像描述
+  repeated ImageLabel labels = 8; // 分享后的镜像标签
+}
+
+// 分享镜像响应
+message ShareImageResponse {
+  aipilot.v2.common.SuccessResponse success = 1; // 成功响应
+}
+
+// 获取镜像FQIN请求
+message GetImageFQINRequest {
+  string id = 1; // 镜像ID
+  string user_id = 2; // 用户ID
+  string project_id = 3; // 项目ID
+  string organization_id = 4; // 组织ID
+}
+
+// 镜像FQIN响应
+message GetImageFQINResponse {
+  string fqin = 1; // 镜像FQIN，格式为：{Registry}/{项目名}/{镜像名}:{标签}
+}
+
+// 清理镜像请求
+message CleanupImagesRequest {
+  string user_id = 1; // 操作用户
+  string target_type = 2; // 目标类型，可以是user, project, organization, platform
+  string target_id = 3; // 目标ID
+}
+
+// 清理镜像响应
+message CleanupImagesResponse {
+  repeated string image_ids = 1; // 清理的镜像ID列表
+  int32 total = 2; // 总共清理的镜像数量
+  string operation_id = 3; // 异步操作ID
+}
+
+// 获取镜像统计请求
+message GetStatisticsRequest {
+  string user_id = 1; // 用户ID
+  string project_id = 2; // 项目ID
+  string organization_id = 3; // 组织ID
+  string target_type = 4; // 目标层级，可以是user, project, organization, platform
+}
+
+// 镜像统计响应
+message GetStatisticsResponse {
+  int32 total = 1; // 总镜像数
+  int32 my_images = 2; // 我的镜像数
+}
