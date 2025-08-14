@@ -1,0 +1,129 @@
+syntax = "proto3";
+
+option go_package = "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager";
+package aipilot.v2.platformcenter.datasetmanager;
+
+import "google/api/annotations.proto";
+import "aipilot/v2/common/response.proto";
+import "aipilot/v2/platformcenter/datasetmanager/dataset_message.proto";
+
+// 数据集服务
+service DatasetManagerService {
+  // 创建数据集
+  rpc CreateDataset (CreateDatasetRequest) returns (CreateDatasetResponse){
+      option (google.api.http) = {
+      post: "/api/v2/datasets"
+      body: "*"
+    };
+  }
+  // 获取数据集列表
+  rpc ListDatasets (ListDatasetsRequest) returns (ListDatasetsResponse){
+      option (google.api.http) = {
+      get: "/api/v2/datasets"
+    };
+  }
+  // 获取单个数据集
+  rpc GetDataset (GetDatasetRequest) returns (Dataset){
+        option (google.api.http) = {
+      get: "/api/v2/datasets/{dataset_id}"
+    };
+  }
+  // 更新数据集
+  rpc UpdateDataset (UpdateDatasetRequest) returns (aipilot.v2.common.SuccessResponse){
+      option (google.api.http) = {
+      put: "/api/v2/datasets/{dataset_id}"
+      body: "*"
+    };
+  }
+
+  // 删除数据集
+  rpc DeleteDataset (DeleteDatasetRequest) returns (aipilot.v2.common.SuccessResponse){
+        option (google.api.http) = {
+      delete: "/api/v2/datasets/{dataset_id}"
+    };
+  }
+
+  // 按数量统计scope内的数据集
+  rpc CountDatasets (ScopedDatasetOpRequest) returns (CountDatasetsResponse){
+        option (google.api.http) = {
+      get: "/api/v2/datasets/statistic"
+    };
+  }
+
+  // 清空指定范围的数据集（内部接口）
+  rpc DeleteScopedDataset(ScopedDatasetOpRequest) returns (DeleteScopedDatasetResponse) {}
+
+    // 上传版本文件（来自 Nginx 等网关的临时文件）
+    // Header:
+    //   X-Original-File-Name: 原始文件名，透传
+    //   X-File-Name: 网关保存的临时文件路径，该参数由nginx配置添加
+    rpc UploadVersionFile(UploadVersionFileRequest) returns (aipilot.v2.common.SuccessResponse) {
+      option (google.api.http) = {
+        post: "/api/v2/datasets/{dataset_id}/versions/{version_id}/upload"
+        body: "*"
+      };
+    }
+
+    // 添加版本
+    rpc AddVersion(AddVersionRequest) returns (aipilot.v2.common.SuccessResponse){
+        option (google.api.http) = {
+      post: "/api/v2/datasets/{dataset_id}/versions"
+      body: "*"
+    };
+  }
+
+    // 查看版本详情
+    rpc GetVersion(GetVersionRequest) returns (DatasetVersion){
+        option (google.api.http) = {
+      get: "/api/v2/datasets/{dataset_id}/versions/{version_id}"
+    };
+  }
+    // 更新版本
+    rpc UpdateVersion(UpdateVersionRequest) returns (aipilot.v2.common.SuccessResponse){
+        option (google.api.http) = {
+      put: "/api/v2/datasets/{dataset_id}/versions/{version_id}"
+    };
+  }
+    // 批量删除版本
+    rpc BatchDeleteVersions(BatchDeleteVersionsRequest) returns (BatchDeleteVersionsResponse){
+        option (google.api.http) = {
+      post: "/api/v2/datasets/{dataset_id}/versionsBatchDelete"
+    };
+  }
+    // 列出版本
+    rpc ListVersions(ListVersionsRequest) returns (ListVersionsResponse){
+        option (google.api.http) = {
+      get: "/api/v2/datasets/{dataset_id}/versions"
+    };
+  }
+    // 批量获取版本
+    rpc BatchGetVersions(BatchGetVersionsRequest) returns (BatchGetVersionsResponse){
+        option (google.api.http) = {
+      post: "/api/v2/datasets/versions"
+      body: "*"
+    };
+  }
+
+    // 版本完成
+    rpc VersionComplete(VersionCompleteRequest) returns (aipilot.v2.common.SuccessResponse){
+        option (google.api.http) = {
+      post: "/api/v2/datasets/{dataset_id}/versions/{version_id}/versionComplete"
+    };
+  }
+    
+    // 删除临时文件
+    rpc DeleteTempFiles(DeleteTempFilesRequest) returns (DeleteTempFilesResponse){
+        option (google.api.http) = {
+      put: "/api/v2/datasets/{dataset_id}/versions/{version_id}/files"
+      body: "*"
+    };
+  }
+
+    // 分享版本
+    rpc ShareVersion(ShareVersionRequest) returns (aipilot.v2.common.SuccessResponse){
+        option (google.api.http) = {
+      post: "/api/v2/datasets/{dataset_id}/versions/{version_id}/share"
+    }; 
+  }
+  
+}
