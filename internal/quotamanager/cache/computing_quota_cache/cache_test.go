@@ -7,8 +7,8 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/dbmodel"
-	pbcommon "gitlab.bjuci.io/platform-be/proto/platform/v2/common"
-	pb "gitlab.bjuci.io/platform-be/proto/platform/v2/quotamanager"
+	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
 	"github.com/stretchr/testify/suite"
 )
