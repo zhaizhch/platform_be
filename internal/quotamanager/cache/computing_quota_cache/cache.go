@@ -9,7 +9,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/dbmodel"
-	pb "gitlab.bjuci.io/platform-be/proto/platform/v2/quotamanager"
+	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
 	"go.uber.org/zap"
 	"gorm.io/gorm"

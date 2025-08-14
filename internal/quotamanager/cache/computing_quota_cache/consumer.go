@@ -3,7 +3,7 @@ package computing_quota_cache
 import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
-	pb "gitlab.bjuci.io/platform-be/proto/platform/v2/quotamanager"
+	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 )
 
 // ConsumerInfo basic info of quota consumer，only used for cache

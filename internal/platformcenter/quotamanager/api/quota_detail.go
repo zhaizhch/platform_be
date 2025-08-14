@@ -4,8 +4,8 @@ import (
 	"fmt"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	pbcommon "gitlab.bjuci.io/platform-be/proto/platform/v2/common"
-	pb "gitlab.bjuci.io/platform-be/proto/platform/v2/quotamanager"
+	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 )
 
 // ComputingQuotaDetail represents detailed information about computing quotas,
