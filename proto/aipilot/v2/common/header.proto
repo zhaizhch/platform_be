@@ -30,6 +30,13 @@ message Context {
   string project_id = 2 [
     (validate.rules).string = {ignore_empty : true, uuid : true}
   ]; // 项目ID
+
+  // 以下信息由拦截器根据组织/项目ID来填充，不需要调用者指定
+  string organization_name = 3; // 组织name
+  string project_name = 4; // 项目name
+
+  // 用于指定当前请求是否在“管理模式”下进行，当请求来自管理页面时应该指定为true
+  bool in_management_mode = 5;
 }
 
 // 公共信息，所有Request都须引用的公共字段

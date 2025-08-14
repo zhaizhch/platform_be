@@ -3,11 +3,9 @@ package service
 import (
 	"errors"
 	"fmt"
-
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/common/util"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
 	iamapi "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
 
 	"go.uber.org/zap"
@@ -15,11 +13,11 @@ import (
 )
 
 // CheckUserPass check the username and password and return the user info if they are valid
-func (iams *iamService) CheckUserPass(username, password string) (*api.User, *iamapi.AuthErr) {
+func (iams *iamService) CheckUserPass(username, password string) (*iamapi.User, *iamapi.AuthErr) {
 	if iams.DB == nil {
 		//TODO - lxj haven't connected to real DB yet, just allow admin/admin for DB disabled case
 		if username == "admin" && password == "admin" {
-			return &api.User{
+			return &iamapi.User{
 				BaseModelIntID: types.BaseModelIntID{
 					ID: int64(1),
 				},

@@ -45,7 +45,7 @@ def platform_auth_headers():
     """提供不同权限的认证头"""
     return {
         "admin": header.get_basic_auth_header("admin", "admin"),
-        "guest": header.get_basic_auth_header("guest", "guest"),
+        "guest": header.get_basic_auth_header("guest", "Letmein123"),
         "user1": header.get_basic_auth_header("user1", "password1")
     }
 
