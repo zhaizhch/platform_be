@@ -1,6 +1,8 @@
 package api
 
 import (
+	"fmt"
+
 	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/platform/v2/common"
@@ -13,6 +15,76 @@ type MachineModelType = string
 // ComputingQuotaMap maps machine model types to their corresponding quota details.
 type ComputingQuotaMap map[MachineModelType]*ComputingQuotaDetail
 
+// HasEnoughQuota checks if the current quota detail has enough resources to satisfy the requested quota detail.
+func (cqm ComputingQuotaMap) HasEnoughQuota(request ComputingQuotaMap) (err error) {
+	for machineModel, requestQuotaDetail := range request {
+		quotaDetail, ok := cqm[machineModel]
+		if !ok {
+			return fmt.Errorf("accelerator(%v) not found", machineModel)
+		}
+		_, err = quotaDetail.HasEnoughResource(requestQuotaDetail)
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// DeepCopy func
+func (cqm ComputingQuotaMap) DeepCopy() ComputingQuotaMap {
+	result := make(ComputingQuotaMap)
+	for machineModel, resource := range cqm {
+		result[machineModel] = resource.DeepCopy()
+	}
+	return result
+}
+
+// Add adds requested resources to the existing quota map.
+func (cqm ComputingQuotaMap) Add(addends ComputingQuotaMap) {
+	for acceleratorModel, resource := range addends {
+		if _, exists := cqm[acceleratorModel]; !exists {
+			cqm[acceleratorModel] = NewQuotaDetailByMachineModelAndPriority(acceleratorModel, resource.Priority)
+		}
+		cqm[acceleratorModel].Add(resource)
+	}
+}
+
+// Sub subtracts used quota from total quota. minuend is superset of subtrahend.
+func (cqm ComputingQuotaMap) Sub(subtrahend ComputingQuotaMap) {
+	for acceleratorModel, subtrahendQuotaDetail := range subtrahend {
+		quotaDetail, err := cqm[acceleratorModel]
+		if !err {
+			panic(fmt.Sprintf("subtrahend accelerator(%v) not found in minuend", acceleratorModel))
+		}
+		quotaDetail.Sub(subtrahendQuotaDetail)
+	}
+}
+
+// IsZero checks if all quota details in the map are zero.
+func (cqm ComputingQuotaMap) IsZero() bool {
+	for _, quotaDetail := range cqm {
+		if quotaDetail.AcceleratorCount > 0 || quotaDetail.CpuCores > 0 || quotaDetail.HostMemMiB > 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// IsEqual checks if the current ComputingQuotaMap is equal to another ComputingQuotaMap.
+func (cqm ComputingQuotaMap) IsEqual(comparator ComputingQuotaMap) bool {
+	//查看 cqm 是否包含 comparator 的所有 machineModel，并且资源值相等
+	if len(cqm) != len(comparator) {
+		return false
+	}
+	for machineModel, quotaDetail := range cqm {
+		newQuotaDetail, ok := comparator[machineModel]
+		if !ok || !quotaDetail.IsEqual(newQuotaDetail) {
+			return false
+		}
+	}
+	return true
+}
+
 // SubComputingQuotaMap subtracts the quota details in 'subtrahend' from those in 'minuend' and returns the result.
 func SubComputingQuotaMap(minuend, subtrahend ComputingQuotaMap) ComputingQuotaMap {
 	// 使用泛型map减法，指定元素减法函数为SubComputingQuotaDetail
@@ -22,9 +94,43 @@ func SubComputingQuotaMap(minuend, subtrahend ComputingQuotaMap) ComputingQuotaM
 // PriorityComputingQuotaMap maps job priorities to their corresponding resource maps.
 type PriorityComputingQuotaMap map[types.JobPriority]ComputingQuotaMap
 
-// ToPbEntityQuota converts the PriorityComputingQuotaMap to a protobuf EntityQuota format.
-func (pcm PriorityComputingQuotaMap) ToPbEntityQuota() (entityQuota *pbcenter.EntityQuota) {
-	for _, ar := range pcm {
+// DeepCopy func
+func (pcqm PriorityComputingQuotaMap) DeepCopy() PriorityComputingQuotaMap {
+	result := make(PriorityComputingQuotaMap)
+	for p, computingQuotaMap := range pcqm {
+		result[p] = computingQuotaMap.DeepCopy()
+	}
+	return result
+}
+
+// HasEnoughQuota checks if the current priority computing quota map has enough quota to satisfy the requested quota map.
+func (pcqm PriorityComputingQuotaMap) HasEnoughQuota(request PriorityComputingQuotaMap) error {
+	for priority, reqQuota := range request {
+		currentQuota, ok := pcqm[priority]
+		if !ok {
+			return fmt.Errorf("priority(%v) not found", priority)
+		}
+		if err := currentQuota.HasEnoughQuota(reqQuota); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// SumResourceOfHigherPriority return available resource for priorityComputingQuotaMap
+func (pcqm PriorityComputingQuotaMap) SumResourceOfHigherPriority(priority types.JobPriority) ComputingQuotaMap {
+	res := make(ComputingQuotaMap)
+	for pri, computingQuotaMap := range pcqm {
+		if PriorityMap[pri] >= PriorityMap[priority] {
+			res.Add(computingQuotaMap.DeepCopy())
+		}
+	}
+	return res
+}
+
+// ToPbEntityQuota converts the PriorityComputingQuotaMap to a protobuf EntityQuota.
+func (pcqm PriorityComputingQuotaMap) ToPbEntityQuota() (entityQuota *pbcenter.EntityQuota) {
+	for _, ar := range pcqm {
 		for _, quotaDetail := range ar {
 			if entityQuota == nil {
 				entityQuota = &pbcenter.EntityQuota{
@@ -64,4 +170,17 @@ type StorageQuota struct {
 	Total     api.StorageQuotaDetail
 	Used      api.StorageQuotaDetail
 	Available api.StorageQuotaDetail
+}
+
+// QPComputingQuotaMap maps quota IDs to their corresponding priority computing quota maps.
+// map[types.QuotaID]map[types.JobPriority]map[types.MachineModelType]*ComputingQuotaDetail
+type QPComputingQuotaMap map[types.QuotaID]PriorityComputingQuotaMap
+
+// DeepCopy func
+func (r QPComputingQuotaMap) DeepCopy() QPComputingQuotaMap {
+	result := QPComputingQuotaMap{}
+	for id, priorityAcceleratorResource := range r {
+		result[id] = priorityAcceleratorResource.DeepCopy()
+	}
+	return result
 }

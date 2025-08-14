@@ -1,0 +1,260 @@
+package computing_quota_cache
+
+import (
+	"fmt"
+	"sync"
+
+	"gitlab.bjuci.io/platform-be/internal/common/codes"
+	"gitlab.bjuci.io/platform-be/internal/common/errors"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/dbmodel"
+	pb "gitlab.bjuci.io/platform-be/proto/platform/v2/quotamanager"
+
+	"go.uber.org/zap"
+	"gorm.io/gorm"
+)
+
+var _ Cache = (*ComputingQuotaCache)(nil)
+
+var instance Cache
+var once sync.Once
+
+func init() {
+	once.Do(func() {
+		instance = newCache()
+	})
+}
+
+// ComputingQuotaCache is a Cache for computing quota management.
+type ComputingQuotaCache struct {
+	sync.RWMutex // read-write lock
+
+	db       *gorm.DB              // gorm db
+	accessor dbmodel.QuotaAccessor // db accessor
+
+	// map[quotaID]map[priority]map[machineModel]QuotaComputingDetail
+	totalQuota api.QPComputingQuotaMap // the quota of each queue
+	usedQuota  api.QPComputingQuotaMap // the used quota of each queue
+
+	// quotaID  => JobInfo
+	// 每个队列中active的job数量map[队列的quotaID]map[JobID]ConsumerInfo
+	activeJobs map[types.QuotaID]map[types.JobID]*ConsumerInfo
+}
+
+// newCache creates a new instance of ComputingQuotaCache.
+func newCache() Cache {
+	qc := &ComputingQuotaCache{}
+	qc.initialData()
+	return qc
+}
+
+// initialData initialize Cache data
+func (qc *ComputingQuotaCache) initialData() {
+	qc.totalQuota = make(api.QPComputingQuotaMap)
+	qc.usedQuota = make(api.QPComputingQuotaMap)
+	qc.activeJobs = make(map[types.QuotaID]map[types.JobID]*ConsumerInfo)
+}
+
+// GetInstance returns the singleton instance of ComputingQuotaCache.
+func GetInstance() Cache {
+	return instance
+}
+
+// Initialize initialize db and accessor
+func (qc *ComputingQuotaCache) Initialize(db *gorm.DB, accessor dbmodel.QuotaAccessor) {
+	qc.db = db
+	qc.accessor = accessor
+}
+
+// setTotalQuota set one queue's totalQuota by quotaID
+func (qc *ComputingQuotaCache) setTotalQuota(quotaID types.QuotaID, resources api.PriorityComputingQuotaMap) {
+	qc.totalQuota[quotaID] = resources
+}
+
+// GetTotalQuota get deep copied of c.totalQuota
+func (qc *ComputingQuotaCache) GetTotalQuota() api.QPComputingQuotaMap {
+	qc.RLock()
+	defer qc.RUnlock()
+	return qc.totalQuota.DeepCopy()
+}
+
+// UpdateTotalQuotaOfQueue update one queue's totalQuota by quotaID
+func (qc *ComputingQuotaCache) UpdateTotalQuotaOfQueue(quotaID types.QuotaID, resource api.PriorityComputingQuotaMap) {
+	qc.Lock()         //nolint
+	defer qc.Unlock() //nolint
+	qc.setTotalQuota(quotaID, resource)
+}
+
+// DeleteTotalQuotaByID delete one queue's totalQuota by quotaID
+func (qc *ComputingQuotaCache) DeleteTotalQuotaByID(quotaID types.QuotaID) {
+	qc.Lock()
+	defer qc.Unlock()
+	delete(qc.totalQuota, quotaID)
+}
+
+// SetActiveConsumers sets the active consumers map and updates the used quota accordingly.
+func (qc *ComputingQuotaCache) SetActiveConsumers(consumers map[types.QuotaID]map[types.JobID]*ConsumerInfo) {
+	qc.Lock()         // nolint
+	defer qc.Unlock() // nolint
+	qc.activeJobs = consumers
+	qc.updateUsedQuota()
+}
+
+// ClearActiveConsumers clears all active consumers and updates the used quota accordingly.
+func (qc *ComputingQuotaCache) ClearActiveConsumers() {
+	qc.activeJobs = make(map[types.QuotaID]map[types.JobID]*ConsumerInfo)
+	qc.updateUsedQuota()
+}
+
+// GetActiveConsumers retrieves the active consumer for a given quotaID and jobID.
+func (qc *ComputingQuotaCache) GetActiveConsumers(quotaID, jobID types.UUID) (consumer *ConsumerInfo, exist bool) {
+	if qc.activeJobs == nil {
+		return consumer, false
+	}
+	if _, found := qc.activeJobs[quotaID]; !found {
+		return consumer, false
+	}
+	job, found := qc.activeJobs[quotaID][jobID]
+	return job, found
+}
+
+// addConsumer adds a new consumer to the active jobs and updates the used quota.
+func (qc *ComputingQuotaCache) addConsumer(consumer *ConsumerInfo) {
+	defer qc.updateUsedQuotaByQuotaID(consumer.QuotaID)
+	consumerID := consumer.ConsumerID
+	_, found := qc.activeJobs[consumer.QuotaID]
+	if !found {
+		qc.activeJobs[consumer.QuotaID] = map[types.JobID]*ConsumerInfo{}
+	}
+
+	// first added
+	if _, exists := qc.activeJobs[consumer.QuotaID][consumerID]; !exists {
+		qc.activeJobs[consumer.QuotaID][consumerID] = consumer
+
+		return
+	}
+	// already exists, update it, used for scaling job
+	qc.activeJobs[consumer.QuotaID][consumerID] = consumer
+}
+
+// deleteConsumer removes a consumer from the active jobs and updates the used quota.
+func (qc *ComputingQuotaCache) deleteConsumer(consumer *ConsumerInfo) {
+	delete(qc.activeJobs[consumer.QuotaID], consumer.ConsumerID)
+	qc.updateUsedQuotaByQuotaID(consumer.QuotaID)
+}
+
+// updateUsedQuota update queue's used-totalQuota according to activeJobs
+func (qc *ComputingQuotaCache) updateUsedQuota() {
+	for quotaID := range qc.activeJobs {
+		qc.updateUsedQuotaByQuotaID(quotaID)
+	}
+}
+
+// updateUsedQuotaByQuotaID updates the used quota for a specific quotaID based on active consumers.
+func (qc *ComputingQuotaCache) updateUsedQuotaByQuotaID(quotaID types.QuotaID) {
+	activeConsumers := qc.activeJobs[quotaID]
+
+	priorityQuota := make(api.PriorityComputingQuotaMap, 3)
+
+	for _, consumer := range activeConsumers {
+		priority := consumer.Priority
+		if _, found := priorityQuota[priority]; !found {
+			priorityQuota[priority] = make(api.ComputingQuotaMap)
+		}
+		for _, resource := range consumer.AggregatedRequestedResources {
+			am := resource
+			if _, found := priorityQuota[priority][am.MachineModel]; !found {
+				priorityQuota[priority][am.MachineModel] = &api.ComputingQuotaDetail{
+					QuotaComputingItem: api.QuotaComputingItem{
+						MachineModel: am.MachineModel,
+						Priority:     priority,
+						QuotaID:      quotaID,
+					},
+				}
+			}
+			priorityQuota[priority][am.MachineModel].AcceleratorCount += resource.AcceleratorCount
+			priorityQuota[priority][am.MachineModel].CpuCores += resource.CpuCores
+			priorityQuota[priority][am.MachineModel].HostMemMiB += resource.HostMemMiB
+		}
+	}
+	qc.usedQuota[quotaID] = priorityQuota
+}
+
+// GetUsedQuota get deep copied of c.usedQuota
+func (qc *ComputingQuotaCache) GetUsedQuota() api.QPComputingQuotaMap {
+	qc.RLock()         //nolint
+	defer qc.RUnlock() //nolint
+	return qc.usedQuota.DeepCopy()
+}
+
+// canBeAllocated check if given consumer can be allocated totalQuota
+func (qc *ComputingQuotaCache) canBeAllocated(quotaRequest api.ComputingQuotaMap, quotaID types.UUID, priority types.JobPriority) (err error) {
+	/* 1. calculate used
+	   2. calculate available totalQuota
+	   3. compare requested resource with available totalQuota
+	*/
+	available := CalculateAvailableQuota(qc.totalQuota[quotaID], qc.usedQuota[quotaID])
+	priorityComputingQuotaMap := make(api.PriorityComputingQuotaMap)
+	priorityComputingQuotaMap[priority] = quotaRequest
+
+	return available.HasEnoughQuota(priorityComputingQuotaMap)
+}
+
+// preCheck checks accelerator_model, single role's resource request with physical-machine' resource and total requested resource vs queue's capacity
+func (qc *ComputingQuotaCache) preCheck(consumer *ConsumerInfo) (pass bool, err error) {
+	//TODO
+	return true, nil
+}
+
+// CalculateAvailableQuota calculate available-totalQuota
+func CalculateAvailableQuota(total, used api.PriorityComputingQuotaMap) api.PriorityComputingQuotaMap {
+	if len(total) == 0 {
+		return nil
+	}
+
+	available := make(api.PriorityComputingQuotaMap, len(total))
+
+	for priority := range total {
+		totalResource := total.SumResourceOfHigherPriority(priority)
+		usedResource := used.SumResourceOfHigherPriority(priority)
+
+		totalResource.Sub(usedResource)
+		available[priority] = totalResource
+	}
+	return available
+}
+
+// PutJobQuota puts a job's quota request into the cache.
+func (qc *ComputingQuotaCache) PutJobQuota(job *pb.JobQuotaRequestDetail) (err error) {
+	qc.Lock()
+	defer qc.Unlock()
+	oldConsumer, exist := qc.GetActiveConsumers(types.MustParseUUID(job.QuotaId), types.MustParseUUID(job.JobId))
+	newConsumer := PbJobRequestToConsumerInfo(job)
+	// newConsumer == 0
+	if newConsumer.CalculateComputingQuota().IsZero() {
+		qc.deleteConsumer(newConsumer)
+		return nil
+	}
+	// oldConsumer = newConsumer
+	if exist && oldConsumer.CalculateComputingQuota().IsEqual(newConsumer.CalculateComputingQuota()) {
+		zap.S().Errorf("this consumer's requested resource don't change. comsumerID: %v", newConsumer.ConsumerID)
+		return nil
+	}
+	// oldConsumer > newConsumer || oldConsumer < newConsumer || oldConsumer == nil
+	delta := api.SubComputingQuotaMap(newConsumer.CalculateComputingQuota(), oldConsumer.CalculateComputingQuota())
+	if passPreCheck, errPreCheck := qc.preCheck(newConsumer); !passPreCheck {
+		zap.S().Errorf("AllocateQuota preCheck failed.%w", errPreCheck)
+		return errors.NewRPCError(codes.QuotaPreCheckErr, fmt.Sprintf("AllocateQuota preCheck failed: %v", errPreCheck))
+	}
+
+	err = qc.canBeAllocated(delta, newConsumer.QuotaID, newConsumer.Priority)
+
+	if err != nil {
+		return errors.NewRPCError(codes.QuotaNotEnough, fmt.Sprintf("insufficient quota to start job(%v), err: %v",
+			newConsumer.ConsumerID, err))
+	}
+
+	qc.addConsumer(newConsumer)
+	return nil
+}
