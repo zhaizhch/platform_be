@@ -95,6 +95,7 @@ pbgen: ## Generate protobuf files
 	cd ${WORKROOT}/proto && ${BUF} dep update
 	${BUF} generate
 	${BUF} generate buf.build/envoyproxy/protoc-gen-validate
+	@find ${WORKROOT}/output/pb2_py -type d -exec touch {}/__init__.py \;
 
 deps: pbgen ## Update dependencies and generate protobuf files
 	@echo -e "${INFO}running the go mod tidy...${EINFO}"

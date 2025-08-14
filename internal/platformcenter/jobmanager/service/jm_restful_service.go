@@ -7,8 +7,8 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/grpcdial"
 	"gitlab.bjuci.io/platform-be/internal/common/interceptor/timeout"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
-	pb "gitlab.bjuci.io/platform-be/proto/platform/v2/jobmanager"
-	"gitlab.bjuci.io/platform-be/proto/platform/v2/platformcenter/jobmanager"
+	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/jobmanager"
+	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"google.golang.org/grpc"

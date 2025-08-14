@@ -1,0 +1,29 @@
+syntax = "proto3";
+
+package aipilot.v2.common;
+
+option go_package = "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common";
+
+import "validate/validate.proto";
+
+message PagingRequest {
+  int32 page_size = 1;
+  int32 page = 2; // page number, starts from 1
+  string sort = 3 [
+    // field name
+    (validate.rules).string = {ignore_empty : true, pattern : "^[0-9a-zA-Z_]+$"}
+    // Caution: SQL Injection!
+  ];
+  string order = 4 [ // enum(asc, desc)
+    (validate.rules).string = {
+      ignore_empty : true,
+      in : [ "asc", "desc" ]
+    }
+  ];
+}
+
+message PagingInfo {
+  int32 page_size = 1;
+  int32 page = 2;  // page number, starts from 1
+  int32 total = 3; // total records count
+}

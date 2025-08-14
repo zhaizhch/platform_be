@@ -3,7 +3,7 @@ package service
 import (
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/manager"
-	pb "gitlab.bjuci.io/platform-be/proto/platform/v2/quotamanager"
+	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"google.golang.org/grpc"

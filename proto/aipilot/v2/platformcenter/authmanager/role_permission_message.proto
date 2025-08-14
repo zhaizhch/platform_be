@@ -1,0 +1,134 @@
+syntax = "proto3";
+
+option go_package = "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter";
+package aipilot.v2.platformcenter.authmanager;
+
+import "validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/empty.proto";
+
+import "aipilot/v2/common/header.proto";
+import "aipilot/v2/common/paging.proto";
+import "aipilot/v2/common/response.proto";
+
+message VerifyPermissionsRequest{
+  aipilot.v2.common.Header header= 1;
+
+  //the permissions list to verify
+  repeated VerifyPermissionItem verify_permission_list = 11 [(validate.rules).repeated = {min_items: 1}];
+}
+message VerifyPermissionItem{
+  //the target scope to verify the permissions against
+  string target_type = 1 [(validate.rules).string = {in: ["global", "organization", "project", "queue"]}];
+  //the target's id
+  string target_id = 2 [(validate.rules).string = {uuid: true}];
+  //the permissions to check
+  repeated string permissions = 3 [(validate.rules).repeated = {min_items: 1}];
+}
+
+message VerifyPermissionsResponse{
+  // the user id extracted from the token/key
+  int64  user_id = 1;
+  // the username extracted from the token/key
+  string user_name = 2;
+  // pass the permissions check or not
+  bool pass = 3;
+  //the permissions list to verify
+  repeated LackedPermissionItem lacked_permission_list = 4;
+}
+
+message LackedPermissionItem{
+  //the target scope of the lacked permissions
+  string target_type = 1;
+  //the target's id
+  string target_id = 2;
+  //the lacked permissions
+  repeated string permission_name_list = 3;
+}
+
+message GetPermissionsRequest{
+  aipilot.v2.common.Header header= 1;
+
+  //page info
+  aipilot.v2.common.PagingRequest page = 2;
+
+  //the permission name to filter, both permission name and display_name
+  string permission_name = 12;
+}
+
+
+message PermissionInfo{
+  //permission id
+  int64  id = 1;
+  //permission name
+  string name = 2;
+  //permission display name
+  string display_name=3;
+  //permission description
+  string description = 4;
+}
+
+message PermissionInfoList{
+  //page info
+  aipilot.v2.common.PagingInfo page = 1;
+
+  repeated PermissionInfo permission_info_list = 2 [json_name = "list"];
+}
+
+message GetRolesRequest{
+  aipilot.v2.common.Header header= 1;
+
+  //page info
+  aipilot.v2.common.PagingRequest page = 2;
+
+  //the role name to filter, check both role name and display_name
+  string role_name = 12;
+  //the role type to filter
+  string role_type = 13  [(validate.rules).string = {in: ["global", "organization", "project", "queue"]}];
+  //return roles' permissions or not
+  bool list_permissions = 14;
+
+}
+
+message RoleInfoList{
+  //page info
+  aipilot.v2.common.PagingInfo page = 1;
+
+  repeated RoleInfo role_info_list = 2 [json_name = "list"];
+}
+
+message RoleBasicInfo{
+  //role id
+  int64  id = 1;
+  //role name
+  string name = 2;
+  //role display name
+  string display_name = 3;
+  //role type
+  string role_type = 4;
+}
+
+message RoleInfo{
+  //role id
+  int64  id = 1;
+  //role name
+  string name = 2;
+  //role display name
+  string display_name = 3;
+  //role type
+  string role_type = 4;
+  //role description
+  string description = 5;
+  //create time
+  string created_at = 6;
+  //update time
+  string updated_at = 7;
+  //role's permission list
+  repeated PermissionInfo permission_info_list = 8;
+}
+
+message GetRolePermissionRequest{
+  aipilot.v2.common.Header header= 1;
+
+  int64 role_id = 11;
+}

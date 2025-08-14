@@ -11,7 +11,7 @@ exposes:
     port: ${meta.ports.grpc}
     services:
       - name: JobManagerService
-        pystub: platform:v2.jobmanager.jobmanager_pb2_grpc.JobManagerServiceStub
+        pystub: aipilot.v2.jobmanager.jobmanager_pb2_grpc:JobManagerServiceStub
 
 commands:
   start:

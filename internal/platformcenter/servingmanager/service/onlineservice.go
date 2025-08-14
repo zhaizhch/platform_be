@@ -9,7 +9,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/infra/mq"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/usecase"
-	pb "gitlab.bjuci.io/platform-be/proto/platform/v2/platformcenter/serving"
+	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/serving"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"go.uber.org/zap"

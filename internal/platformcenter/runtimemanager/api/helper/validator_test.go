@@ -3,7 +3,7 @@ package helper
 import (
 	"testing"
 
-	pb "gitlab.bjuci.io/platform-be/proto/platform/v2/platformcenter/runtimemanager"
+	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/runtimemanager"
 )
 
 func TestValidateKeyValue(t *testing.T) {

@@ -3,8 +3,8 @@ package api
 import (
 	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	pbcommon "gitlab.bjuci.io/platform-be/proto/platform/v2/common"
-	pbcenter "gitlab.bjuci.io/platform-be/proto/platform/v2/platformcenter/quotamanager"
+	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	pbcenter "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
 )
 
 // MachineModelType represents the type of machine model used in quota management.

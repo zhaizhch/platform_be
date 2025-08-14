@@ -3,8 +3,8 @@ package service
 import (
 	"context"
 
-	"gitlab.bjuci.io/platform-be/proto/platform/v2/common"
-	pb "gitlab.bjuci.io/platform-be/proto/platform/v2/platformcenter/serving"
+	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/serving"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )

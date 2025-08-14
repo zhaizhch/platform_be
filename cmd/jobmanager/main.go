@@ -11,7 +11,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/cache"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/db"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/service"
-	qmpb "gitlab.bjuci.io/platform-be/proto/platform/v2/quotamanager"
+	qmpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"

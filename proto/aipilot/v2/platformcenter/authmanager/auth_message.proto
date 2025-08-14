@@ -1,0 +1,83 @@
+syntax = "proto3";
+
+option go_package = "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter";
+package aipilot.v2.platformcenter.authmanager;
+
+import "validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/empty.proto";
+
+import "aipilot/v2/common/header.proto";
+import "aipilot/v2/common/paging.proto";
+import "aipilot/v2/common/response.proto";
+
+message LoginResponse{
+  // the user id extracted from the token/key
+  int64 user_id = 1;
+  // the username extracted from the token/key
+  string user_name = 2;
+  //the token or key's expire time in Epoch seconds.
+  int64 expired_time = 3;
+}
+
+message GetTokenRequest{
+  aipilot.v2.common.Header header= 1;
+
+  //response type: JWTToken or APIKey
+  string response_type = 11 [(validate.rules).string = {ignore_empty : true, in: ["JWTToken", "APIKey"] }];
+  //token or key's valid time period
+  string valid_period = 12 [(validate.rules).string = {ignore_empty : true, pattern: "^[0-9]+[DdMmHh]$"}];
+  // key's description
+  string description = 13 [ (validate.rules).string = {ignore_empty : true,  max_len: 1000} ];
+}
+
+message UserToken {
+  // expired time of API Key or JWT
+  int64 expired_time = 1;
+  // jwt token, only return when response type is JWTToken
+  string jwt_token = 2 [ (validate.rules).string = {ignore_empty : true} ];
+  // API key id, only return when response type is APIKey
+  string key_id = 3 [ (validate.rules).string = {ignore_empty : true, uuid : true} ];
+  // API key, only return when response type is APIKey
+  string api_key = 4  [ (validate.rules).string = {ignore_empty : true} ];
+}
+
+
+message DeleteAPIKeyRequest {
+  aipilot.v2.common.Header header= 1;
+
+  // key_id, API key's id
+  string key_id = 11;
+}
+
+message CreateTaskAPIKeyRequest{
+  aipilot.v2.common.Header header= 1;
+
+  //the task's id
+  string task_id = 11 [(validate.rules).string = {uuid: true}];
+  //task key's valid time period
+  string valid_period = 12 [(validate.rules).string = {ignore_empty : true, pattern: "^[0-9]+[DdMmHh]$"}];
+}
+
+message TaskAPIKeyResponse {
+  // task API key id
+  string id = 1;
+  // the generated task api key
+  string task_api_key = 2;
+  // expired time of task API Key
+  int64 expired_time = 3;
+}
+
+message DeleteTaskAPIKeyRequest {
+  aipilot.v2.common.Header header= 1;
+
+  //the task's id
+  string task_id = 11;
+}
+
+message GetTaskAPIKeyRequest {
+  aipilot.v2.common.Header header= 1;
+
+  //the task's id
+  string task_id = 11;
+}

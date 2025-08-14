@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"testing"
 
-	pbcommon "gitlab.bjuci.io/platform-be/proto/platform/v2/common"
-	pbcenter "gitlab.bjuci.io/platform-be/proto/platform/v2/platformcenter/quotamanager"
+	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	pbcenter "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
 
 	"github.com/stretchr/testify/assert"
 )

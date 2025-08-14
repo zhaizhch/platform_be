@@ -3,7 +3,7 @@ package types
 import (
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
-	"gitlab.bjuci.io/platform-be/proto/platform/v2/common"
+	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 )
 
 // name of http headers
