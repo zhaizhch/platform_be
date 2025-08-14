@@ -3,9 +3,9 @@ package client
 import (
 	"context"
 
-	pbcommon "gitlab.bjuci.io/platform-be/proto/platform/v2/common"
-	"gitlab.bjuci.io/platform-be/proto/platform/v2/platformcenter/quotamanager"
-	qmpb "gitlab.bjuci.io/platform-be/proto/platform/v2/quotamanager"
+	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
+	qmpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
 	"google.golang.org/grpc"
 )

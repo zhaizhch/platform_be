@@ -4,7 +4,7 @@ import (
 	"context"
 	"net/http"
 
-	"gitlab.bjuci.io/platform-be/proto/platform/v2/common"
+	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
 	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
 	"google.golang.org/grpc/metadata"

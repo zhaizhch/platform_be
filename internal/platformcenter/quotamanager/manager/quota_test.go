@@ -10,7 +10,7 @@ import (
 	api2 "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
-	pb "gitlab.bjuci.io/platform-be/proto/platform/v2/platformcenter/quotamanager"
+	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
 )
 
 type QuotaManagerSuite struct {

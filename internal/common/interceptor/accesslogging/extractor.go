@@ -1,7 +1,7 @@
 package accesslogging
 
 import (
-	"gitlab.bjuci.io/platform-be/proto/platform/v2/common"
+	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 )
 
 // ExtractFields extract fields from request

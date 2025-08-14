@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"regexp"
 
-	pb "gitlab.bjuci.io/platform-be/proto/platform/v2/platformcenter/runtimemanager"
+	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/runtimemanager"
 )
 
 var (

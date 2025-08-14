@@ -74,13 +74,10 @@ class GRpcEndpoint(exp.Expose, instance.HealthCheckable):
     def client(self, service):
         """ return the grpc stub """
         stub_ref = self._services[service]
-        parts = stub_ref.classpath.split(".")
+        #parts = stub_ref.classpath.split(".")
 
-        curr_mod = __import__(stub_ref.package)
-        for item in parts:
-            curr_mod = getattr(curr_mod, item)
-
-        stub_class = curr_mod
+        curr_mod = __import__(stub_ref.package, fromlist=[stub_ref.classpath])
+        stub_class = getattr(curr_mod, stub_ref.classpath)
 
         channel = grpc.insecure_channel(f"localhost:{self._port}")
         channel = grpc.intercept_channel(

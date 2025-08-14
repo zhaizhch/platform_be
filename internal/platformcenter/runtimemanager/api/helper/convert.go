@@ -6,7 +6,7 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/runtimemanager/api"
-	pb "gitlab.bjuci.io/platform-be/proto/platform/v2/platformcenter/runtimemanager"
+	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/runtimemanager"
 
 	"google.golang.org/protobuf/encoding/protojson"
 	"gorm.io/datatypes"

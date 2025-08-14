@@ -9,8 +9,8 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/interceptor/authn"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
-	"gitlab.bjuci.io/platform-be/proto/platform/v2/common"
-	pb "gitlab.bjuci.io/platform-be/proto/platform/v2/platformcenter/authmanager"
+	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/authmanager"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"google.golang.org/grpc"

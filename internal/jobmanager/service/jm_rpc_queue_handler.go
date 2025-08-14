@@ -6,7 +6,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/cache"
-	"gitlab.bjuci.io/platform-be/proto/platform/v2/platformcenter/jobmanager"
+	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
 
 	"go.uber.org/zap"
 )

@@ -9,8 +9,8 @@ import (
 	api "gitlab.bjuci.io/platform-be/internal/platformcenter/runtimemanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/runtimemanager/api/helper"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/runtimemanager/store"
-	pbcommon "gitlab.bjuci.io/platform-be/proto/platform/v2/common"
-	pb "gitlab.bjuci.io/platform-be/proto/platform/v2/platformcenter/runtimemanager"
+	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/runtimemanager"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"

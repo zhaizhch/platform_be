@@ -11,8 +11,8 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/runtimemanager/api/helper"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/runtimemanager/store"
-	pbcommon "gitlab.bjuci.io/platform-be/proto/platform/v2/common"
-	pbcenter "gitlab.bjuci.io/platform-be/proto/platform/v2/platformcenter/runtimemanager"
+	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	pbcenter "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/runtimemanager"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"google.golang.org/grpc"

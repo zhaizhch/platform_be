@@ -1,0 +1,133 @@
+syntax = "proto3";
+
+option go_package = "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter";
+package aipilot.v2.platformcenter.authmanager;
+
+import "validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/empty.proto";
+
+import "aipilot/v2/common/header.proto";
+import "aipilot/v2/common/paging.proto";
+import "aipilot/v2/common/response.proto";
+
+message CreateUserRequest{
+  aipilot.v2.common.Header header = 1;
+
+  // user_name, the user name, do not allow Chinese;
+    // more complex rules will be verified inside API
+  string user_name = 11  [(validate.rules).string = {
+    min_len: 1,
+    max_len: 63,
+    pattern: "^[a-zA-Z0-9_.-]+$"}];
+  //the display name (user's real name), allow Chinese; must specify display name
+    // more complex rules will be verified inside API
+  string display_name = 12 [(validate.rules).string = {
+    min_len: 1,
+    max_len: 63,
+    pattern: "^[a-zA-Z0-9\\p{Han}_.-]+$"}];
+  //user's password
+  // password is base64 encoded, the rules for password will be verified inside API
+  string password = 13;
+  //phone number
+  optional string phone = 14 [(validate.rules).string = {
+    max_len: 32,
+    pattern: "^[0-9-]+$"}];
+  //email is mandatory from 2.0
+  string email = 15  [(validate.rules).string = {min_len: 1, email: true}];
+  repeated string global_role_name_list = 16 [json_name = "role_names"];
+}
+
+message UserBasicInfo{
+  int64 user_id = 1  [json_name = "id"];
+  string user_name = 2;
+  string display_name = 3;
+  string phone = 4;
+  string email = 5;
+  string created_at = 6;
+  repeated string global_role_name_list = 7;
+  repeated string global_role_display_name_list = 8;
+}
+
+message GetUserListRequest{
+  aipilot.v2.common.Header header = 1;
+
+  //page info
+  aipilot.v2.common.PagingRequest page = 2;
+
+  //the username to filter, check both user name and user display_name
+  string user_name = 12;
+}
+message UserBasicInfoList{
+  //page info
+  aipilot.v2.common.PagingInfo page = 1;
+
+  repeated UserBasicInfo user_info_list = 2 [json_name = "list"];
+}
+
+message GetUserRequest{
+  aipilot.v2.common.Header header = 1;
+
+  int64 user_id = 11 [(validate.rules).int64.gt = 0];
+}
+
+message UserDetailInfo{
+  int64 user_id = 1  [json_name = "id"];
+  string user_name = 2;
+  string display_name = 3;
+  string phone = 4;
+  string email = 5;
+  string created_at = 6;
+  string updated_at = 7;
+  repeated string global_role_id_list = 8;
+  repeated string global_role_name_list = 9;
+  repeated string global_permission_id_list = 10;
+  repeated string global_permission_name_list = 11;
+}
+
+
+message UpdateUserRequest{
+  aipilot.v2.common.Header header = 1;
+
+  int64 user_id = 11 [(validate.rules).int64.gt = 0];
+
+  //user_name, the user name, do not allow Chinese
+  string user_name = 12  [
+      (validate.rules).string = {
+        min_len: 1,
+        max_len: 63,
+        pattern: "^[a-zA-Z0-9_.-]+$"
+      }];
+  // display_name, the display name (user's real name), allow Chinese
+  // must specify display name
+  string display_name = 13 [
+      (validate.rules).string = {
+        min_len: 1,
+        max_len: 63,
+        pattern: "^[a-zA-Z0-9\\p{Han}_.-]+$"
+      }];
+  // password, user's password
+  // password is base64 encoded, the rules for password will be verified inside API
+  string password = 14;
+  //phone, phone number
+  string phone = 15 [(validate.rules).string = {
+      max_len: 63,
+      pattern: "^[0-9-]+$"}];
+  //email, must specify email from 2.0
+  string email = 16 [(validate.rules).string = {min_len: 1, email: true}];
+}
+
+message DeleteUserRequest{
+  aipilot.v2.common.Header header = 1;
+
+  int64 user_id = 11 [(validate.rules).int64.gt = 0];
+}
+
+
+message UpdateUserRolesRequest{
+    aipilot.v2.common.Header header = 1;
+
+    int64 user_id = 11 [(validate.rules).int64.gt = 0];
+
+    repeated string role_name_list = 12 [json_name = "role_names"];
+}

@@ -1,6 +1,6 @@
 package api
 
-import pbcommon "gitlab.bjuci.io/platform-be/proto/platform/v2/common"
+import pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
 type ComputingResourceSpec struct {
 	// MachineModel represents the type of machine model used in quota management.

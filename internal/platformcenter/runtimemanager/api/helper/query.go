@@ -5,7 +5,7 @@ import (
 	"errors"
 
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/runtimemanager/api"
-	pb "gitlab.bjuci.io/platform-be/proto/platform/v2/platformcenter/runtimemanager"
+	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/runtimemanager"
 
 	"gorm.io/gorm"
 )

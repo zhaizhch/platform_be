@@ -1,0 +1,133 @@
+syntax = "proto3";
+
+option go_package = "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/authmanager";
+package aipilot.v2.platformcenter.authmanager;
+
+import "validate/validate.proto";
+import "google/api/annotations.proto";
+
+import "aipilot/v2/common/header.proto";
+import "aipilot/v2/common/paging.proto";
+import "aipilot/v2/common/response.proto";
+
+import "aipilot/v2/platformcenter/authmanager/auth_message.proto";
+import "aipilot/v2/platformcenter/authmanager/role_permission_message.proto";
+import "aipilot/v2/platformcenter/authmanager/user_message.proto";
+
+
+service AuthService {
+  //auth related APIs
+  //GetAuthToken, generate JWT or APIKey for user
+  rpc GetAuthToken(GetTokenRequest) returns (UserToken) {
+    option (google.api.http) = {
+      post : "/api/v2/iam/auth/token" //uri
+      body : "*"
+    };
+  }
+
+  //Login, auth with JWT or APIKey
+  rpc Login(aipilot.v2.common.Header) returns (LoginResponse) {
+    option (google.api.http) = {
+      post : "/api/v2/iam/auth/token/login" //uri
+    };
+  }
+
+ //RefreshToken, refresh the JWT or APIKey
+  rpc RefreshToken(aipilot.v2.common.Header) returns (UserToken) {
+    option (google.api.http) = {
+      post : "/api/v2/iam/auth/token/refresh" //uri
+    };
+  }
+
+
+  //DeleteAPIKey delete APIKey based on provided key id
+  rpc DeleteAPIKey(DeleteAPIKeyRequest) returns (aipilot.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      delete : "/api/v2/iam/auth/{key_id}" //uri
+    };
+  }
+
+  // CreateTaskAPIKey, internal rpc API, create task API key
+  rpc CreateTaskAPIKey(CreateTaskAPIKeyRequest) returns (TaskAPIKeyResponse) {}
+  // DeleteTaskAPIKey, internal rpc API, delete task API key
+  rpc DeleteTaskAPIKey(DeleteTaskAPIKeyRequest) returns (aipilot.v2.common.SuccessResponse) {}
+  // GetTaskAPIKey, internal rpc API, query task API key
+  rpc GetTaskAPIKey(GetTaskAPIKeyRequest) returns (TaskAPIKeyResponse) {}
+
+
+  //role permission related APIs
+  //VerifyPermissions, verify permissions based on user included in the token
+  rpc VerifyPermissions(VerifyPermissionsRequest) returns (VerifyPermissionsResponse) {
+    option (google.api.http) = {
+      post : "/api/v2/iam/permissions/verify" //uri
+      body: "*"
+    };
+  }
+
+  //GetPermissions, query permissions
+  rpc GetPermissions(GetPermissionsRequest) returns (PermissionInfoList) {
+    option (google.api.http) = {
+      get : "/api/v2/iam/permissions" //uri
+    };
+  }
+
+  //GetRoles, query roles
+  rpc GetRoles(GetRolesRequest) returns (RoleInfoList) {
+    option (google.api.http) = {
+      get : "/api/v2/iam/roles" //uri
+    };
+  }
+
+  //GetRolePermissions, query role's permissions
+  rpc GetRolePermissions(GetRolePermissionRequest) returns (PermissionInfoList) {
+    option (google.api.http) = {
+      get : "/api/v2/iam/roles/{role_id}/permissions" //uri
+    };
+  }
+
+  //user related APIs
+  //CreateUser, create a new user
+  rpc CreateUser(CreateUserRequest) returns (UserBasicInfo) {
+    option (google.api.http) = {
+      post : "/api/v2/iam/users" //uri
+      body : "*"
+    };
+  }
+
+  //GetUserList, query user list
+  rpc GetUserList(GetUserListRequest) returns (UserBasicInfoList) {
+    option (google.api.http) = {
+      get : "/api/v2/iam/users" //uri
+    };
+  }
+
+  //GetUser, query a user
+  rpc GetUser(GetUserRequest) returns (UserDetailInfo) {
+    option (google.api.http) = {
+      get : "/api/v2/iam/users/{user_id}" //uri
+    };
+  }
+
+  //UpdateUser, update a user
+  rpc UpdateUser(UpdateUserRequest) returns (aipilot.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      put : "/api/v2/iam/users/{user_id}" //uri
+      body: "*"
+    };
+  }
+
+  //UpdateUserGlobalRole, update a user's global roles
+  rpc UpdateUserGlobalRole(UpdateUserRolesRequest) returns (aipilot.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      put : "/api/v2/iam/users/{user_id}/roles" //uri
+      body: "*"
+    };
+  }
+
+  //DeleteUser, delete a user
+  rpc DeleteUser(DeleteUserRequest) returns (aipilot.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      delete : "/api/v2/iam/users/{user_id}" //uri
+    };
+  }
+}

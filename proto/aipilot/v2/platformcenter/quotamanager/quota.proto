@@ -1,0 +1,193 @@
+syntax = "proto3";
+
+option go_package = "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager";
+package aipilot.v2.platformcenter.quotamanager;
+
+import "validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/empty.proto";
+
+import "aipilot/v2/common/header.proto";
+import "aipilot/v2/common/paging.proto";
+import "aipilot/v2/common/quota_meta.proto";
+import "aipilot/v2/common/response.proto";
+
+service QuotaManagerService{
+  /**
+  quota related
+   */
+  // 更新某个entity的配额信息，entity包括平台、组织、项目、队列等
+  rpc UpdateQuota(UpdateQuotaRequest) returns (aipilot.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      put : "/api/v2/quota/{id}"
+      body : "*"
+    };
+  }
+
+  // 获取某个entity的配额信息，entity包括平台、组织、项目、队列等
+  rpc GetQuota(GetQuotaRequest) returns (QuotaDetail) {
+    option (google.api.http) = {
+      get : "/api/v2/quota"
+    };
+  }
+
+  /**
+  * physical resource
+  */
+  // 更新物理资源的相关信息，仅支持更新机器数量
+  rpc UpdatePhysicalMachineModel(UpdatePhysicalMachineModelRequest) returns (aipilot.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      put : "/api/v2/physical_machine_model"
+      body : "*"
+    };
+  }
+  // 查询机器资源列表
+  rpc ListPhysicalMachineModel(ListPhysicalMachineModelRequest) returns (ListPhysicalMachineModelResponse) {
+    option (google.api.http) = {
+      get : "/api/v2/physical_machine_model"
+    };
+  }
+
+  /**
+  accelerator package
+   */
+  // 查询加速卡套餐列表
+  rpc ListAcceleratorPackage(ListAcceleratorPackageRequest) returns (ListAcceleratorPackageResponse) {
+    option (google.api.http) = {
+      get : "/api/v2/accelerator_package"
+    };
+  }
+
+  /**
+  storage quota
+   */
+  // 创建或更新用户存储配额
+  rpc SaveUserStorageQuota (UserStorageQuotaRequest) returns (aipilot.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      post : "/api/v2/storage_quota"
+      body : "*"
+    };
+  }
+  // 查询用户存储配额相关信息
+  rpc ListUserStorageQuota (ListStorageQuotaRequest) returns (ListStorageQuotaResponse) {
+    option (google.api.http) = {
+      get : "/api/v2/storage_quota"
+    };
+  }
+}
+
+message CreateQuotaRequest{ // 创建配额请求
+  aipilot.v2.common.Header header= 1;
+
+  EntityQuota entity_quota  = 11 [ (validate.rules).message.required = true ];// 所创建实体的配额信息（计算配额+存储配额）
+}
+
+message UpdateQuotaRequest{ // 更新配额请求
+  aipilot.v2.common.Header header= 1;
+
+  EntityQuota entity_quota = 11;// 所更新实体的配额信息（计算配额+存储配额）
+  string id = 12 [(validate.rules).string = {uuid: true, ignore_empty: false}];//所更新实体的配额id
+}
+
+message GetQuotaRequest{ // 获取配额请求
+  aipilot.v2.common.Header header= 1;
+
+  // list current entity quota
+  string entity_type = 11[ (validate.rules).string = {in : [ "platform", "organization", "project", "queue" ]} ]; //实体类型，包括平台、组织、项目、队列等
+  string entity_id = 12 [(validate.rules).string = {uuid: true, ignore_empty: true}];//实体id
+}
+
+message EntityQuota{ //实体配额信息，包括计算配额和存储配额 和实体ID和名称 及其所处的平台、组织、项目、队列等信息
+  aipilot.v2.common.QuotaInfo quota_info = 1 [ (validate.rules).message.required = true ]; //配额信息，包括计算配额和存储配额
+  string platform_id = 3[(validate.rules).string = {uuid: true, ignore_empty: true}]; //平台id
+  string organization_id = 4[(validate.rules).string = {uuid: true, ignore_empty: true}];//组织id
+  string project_id = 5[(validate.rules).string = {uuid: true, ignore_empty: true}];//项目id
+  string queue_id = 6[(validate.rules).string = {uuid: true, ignore_empty: true}];//队列id
+  string organization_name = 7;//组织名称
+  string project_name = 8;//项目名称
+  string queue_name = 9;//队列名称
+  string entity_id = 10[(validate.rules).string = {uuid: true, ignore_empty: true}];//实体id
+  string entity_type = 11[ (validate.rules).string = {in : [ "platform", "organization", "project", "queue" ]} ];//实体类型，包括平台、组织、项目、队列等
+}
+
+message QuotaDetail{ //配额详情信息，包括当前实体的配额信息、已使用配额信息和可用配额信息
+  EntityQuota quota = 1; //当前实体的配额信息（计算配额+存储配额）
+  EntityQuota used = 2; //当前实体的已使用配额信息（计算配额+存储配额）
+  EntityQuota available = 3;//当前实体的可用配额信息（计算配额+存储配额）
+}
+
+message UpdatePhysicalMachineModelRequest{ // 更新物理资源请求
+  aipilot.v2.common.Header header= 1;
+
+  repeated PhysicalMachineModel physical_machine_model_list = 11 [ (validate.rules).repeated .min_items = 1 ]; //所要更新的物理资源列表，支持多个物理资源
+}
+
+message PhysicalMachineModel{ // 物理资源模型，表示一个物理资源的详细信息
+  string id = 1; //物理资源ID
+  aipilot.v2.common.ComputingResourceDetail resource_detail = 2; //物理资源详情，包括CPU、内存、GPU等信息
+  // accelerator model, A100 H20, V100, etc.
+  string accelerator_model = 3[ (validate.rules).string = {ignore_empty : false, min_len : 1} ]; //加速卡型号，如A100 H20、V100等
+  int32 machine_count = 4[ (validate.rules).int32 = {gte : 0} ]; //物理资源数量，表示当前物理资源的数量
+  int32 cpu_cores_limit = 5; // 单机CPU核心数限制，表示当前物理资源的CPU核心数限制
+  int32 mem_gib_limit = 6; // 单机内存限制，单位GiB，表示当前物理资源的内存限制
+}
+
+message ListPhysicalMachineModelRequest{ // 查询物理资源列表请求
+  aipilot.v2.common.Header header= 1;
+  aipilot.v2.common.PagingRequest paging_request = 2;
+
+  // filter by machine model, workload get accelerator_resource_name by machine_model
+  string machine_model = 3[(validate.rules).string = {ignore_empty: true, min_len: 0}]; // 过滤条件，按机器型号过滤物理资源列表
+}
+
+message ListPhysicalMachineModelResponse{ // 查询物理资源列表响应
+  aipilot.v2.common.PagingInfo paging_info = 1;
+  repeated PhysicalMachineModel items = 2; //物理资源列表
+}
+
+message AcceleratorPackage{ // 加速卡套餐，表示一个加速卡套餐的详细信息
+  string package_model = 1; //加速卡套餐类型，GPU还是CPU
+  aipilot.v2.common.ComputingResourceSpec resource_spec = 2; //加速卡套餐的计算资源规格，包括机型、CPU、内存、GPU等信息
+}
+
+message ListAcceleratorPackageRequest{// 查询加速卡套餐列表请求
+  aipilot.v2.common.Header header= 1;
+  aipilot.v2.common.PagingRequest paging_request = 2;
+}
+
+message ListAcceleratorPackageResponse{ // 查询加速卡套餐列表响应
+  aipilot.v2.common.PagingInfo paging_info = 1;
+  repeated AcceleratorPackage items = 2; // 加速卡套餐列表
+}
+
+message UserStorageQuota{ // 用户存储配额，表示一个用户的存储配额信息
+  int64  user_id = 1; // 用户ID
+  string project_id = 2[(validate.rules).string = {uuid: true, ignore_empty: false}]; // 项目ID
+  string organization_id = 13[(validate.rules).string = {uuid: true, ignore_empty: true}]; // 组织ID
+  int32  development_storage_quota_gib = 3; // 开发存储配额，单位GiB
+  int32  asset_storage_quota_gib = 4; // 资产存储配额，单位GiB
+}
+
+message UserStorageQuotaRequest{ // 用户存储配额请求，表示创建或更新用户存储配额
+  aipilot.v2.common.Header header= 1;
+
+  repeated UserStorageQuota user_storage_quota_list = 11 [ (validate.rules).repeated .min_items = 1 ]; // 用户存储配额列表，支持多个用户的存储配额创建或更新
+}
+
+message ListStorageQuotaRequest{ // 查询用户存储配额请求
+  aipilot.v2.common.Header header= 1;
+
+  int64 user_id = 11[ (validate.rules).int64 = {gte : 0} ];; // 筛选条件（可为零）：用户ID，查询指定用户的存储配额
+  string project_id = 12[(validate.rules).string = {uuid: true, ignore_empty: false}]; // 筛选条件（可为空）： 项目ID，查询指定项目的存储配额
+}
+
+message ListStorageQuotaResponse{ // 查询用户存储配额响应
+  aipilot.v2.common.Header header= 1;
+  aipilot.v2.common.PagingInfo paging_info = 2;
+
+  map<int64, UserStorageQuota> volume_quota_map = 11;// 用户存储配额映射，key为用户ID，value为用户存储配额信息
+}
+
+
+
+
