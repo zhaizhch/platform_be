@@ -1,7 +1,7 @@
 syntax = "proto3";
 
 option go_package = "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/projectmanager";
-package platform.v1.platformcenter.projectmanager;
+package aipilot.v2.platformcenter.projectmanager;
 
 import "validate/validate.proto";
 import "google/api/annotations.proto";
@@ -14,11 +14,11 @@ import "aipilot/v2/platformcenter/authmanager/user_message.proto";
 
 
 //create organization or project
-message CreateTargetRequest{
+message CreateOrgUnitRequest{
   aipilot.v2.common.Header header= 1;
 
-  // target_type in URI, "organizations" or "projects"
-  string target_type = 11 [(validate.rules).string = {in: ["organizations", "projects"]}];
+  // org_unit_type in URI, "organizations" or "projects"
+  string org_unit_type = 11 [(validate.rules).string = {in: ["organizations", "projects"]}];
 
   string name = 12 [(validate.rules).string = {
     min_len: 1,
@@ -31,20 +31,23 @@ message CreateTargetRequest{
   repeated aipilot.v2.common.ComputingQuotaItem computing_quota_item_list = 15;
   //storage quota
   aipilot.v2.common.StorageQuota storage_quota = 16;
+
+  //when creating a project, specify the organization's id in parent_id
+  string parent_id = 17 [(validate.rules).string = {uuid: true, ignore_empty: true}];
 }
 
-message GetTargetListRequest{
+message GetOrgUnitListRequest{
   aipilot.v2.common.Header header = 1;
 
   //page request
   aipilot.v2.common.PagingRequest page = 2;
 
-  // target_type in URI, "organizations" or "projects"
-  string target_type = 11 [(validate.rules).string = {in: ["organizations", "projects"]}];
+  // org_unit_type in URI, "organizations" or "projects"
+  string org_unit_type = 11 [(validate.rules).string = {in: ["organizations", "projects"]}];
 
   //query filters - filters are with "AND" relationships but are normally not used together
-  //target id filter
-  string target_id = 12 [(validate.rules).string = {uuid: true, ignore_empty: true}];
+  //org-unit id filter
+  string org_unit_id = 12 [(validate.rules).string = {uuid: true, ignore_empty: true}];
   //parent id filter - when requesting projects, the parent_id is treated as organization's id
   // when requesting organizations, the parent_id will be ignored currently
   string parent_id = 13 [(validate.rules).string = {uuid: true, ignore_empty: true}];
@@ -62,7 +65,7 @@ message GetTargetListRequest{
     }];
 }
 
-message TargetInfo{
+message OrgUnitInfo{
   //organization or project id
   string id = 1;
   //name
@@ -83,23 +86,23 @@ message TargetInfo{
   string description = 9;
 }
 
-message TargetInfoList{
+message OrgUnitInfoList{
   //page info
   aipilot.v2.common.PagingInfo page = 1;
 
-  // target_type, its value will be "organization" or "project"
-  string target_type = 2;
-  repeated TargetInfo target_list = 3 [json_name = "list"];;
+  // org_unit_type, its value will be "organization" or "project"
+  string org_unit_type = 2;
+  repeated OrgUnitInfo org_unit_list = 3 [json_name = "list"];;
 }
 
 
-message UpdateTargetRequest{
+message UpdateOrgUnitRequest{
   aipilot.v2.common.Header header= 1;
 
-  // target_type in URI, "organizations" or "projects"
-  string target_type = 11 [(validate.rules).string = {in: ["organizations", "projects"]}];
-  // target_id in URI - organization id or project id
-  string target_id = 12 [(validate.rules).string = {uuid: true}];
+  // org_unit_type in URI, "organizations" or "projects"
+  string org_unit_type = 11 [(validate.rules).string = {in: ["organizations", "projects"]}];
+  // org_unit_id in URI - organization id or project id
+  string org_unit_id = 12 [(validate.rules).string = {uuid: true}];
 
   int64 owner_id = 13  [(validate.rules).int64.gt = 0];
   string description = 14 [
@@ -109,18 +112,18 @@ message UpdateTargetRequest{
 message FreezeUnFreezeRequest{
   aipilot.v2.common.Header header= 1;
 
-  // target_type in URI, "organizations" or "projects"
-  string target_type = 11 [(validate.rules).string = {in: ["organizations", "projects"]}];
-  // target_id in URI - organization id or project id
-  string target_id = 12 [(validate.rules).string = {uuid: true}];
+  // org_unit_type in URI, "organizations"  "projects"
+  string org_unit_type = 11 [(validate.rules).string = {in: ["organizations", "projects"]}];
+  // org_unit_id in URI - organization id or project id
+  string org_unit_id = 12 [(validate.rules).string = {uuid: true}];
 }
 
 message MemberRoleRequest{
   int64 user_id = 1 [(validate.rules).int64.gt = 0];
   repeated int64 role_id_list = 2;
 
-  //following are only used when target is "project" and operations is "add" or "modify";
-  // they will be ignored when the target is "organization" or "delete" operation
+  //following are only used when org_unit_type is "project" and operations is "add" or "modify";
+  // they will be ignored when the org_unit_type is "organization" or "delete" operation
 
   //the user's development storage quota
   int32 development_quota = 3;
@@ -131,10 +134,10 @@ message MemberRoleRequest{
 message ManageMembersRequest{
   aipilot.v2.common.Header header= 1;
 
-  // target_type in URI, "organizations" or "projects" - queue is handled separately in other API
-  string target_type = 11 [(validate.rules).string = {in: ["organizations", "projects"]}];
-  // target_id in URI - organization id or project id
-  string target_id = 12 [(validate.rules).string = {uuid: true}];
+  // org_unit_type in URI, "organizations" or "projects" - queue is handled separately in other API
+  string org_unit_type = 11 [(validate.rules).string = {in: ["organizations", "projects"]}];
+  // org_unit_id in URI - organization id or project id
+  string org_unit_id = 12 [(validate.rules).string = {uuid: true}];
 
   // the manage operation, support:
   // - add: add new members
@@ -151,13 +154,13 @@ message ManageMembersRequest{
 }
 
 
-message DeleteTargetRequest{
+message DeleteOrgUnitRequest{
   aipilot.v2.common.Header header = 1;
 
-  // target_type in URI, "organizations" or "projects"
-  string target_type = 11 [(validate.rules).string = {in: ["organizations", "projects"]}];
-  // target_id in URI - organization id or project id
-  string target_id = 12 [(validate.rules).string = {uuid: true}];
+  // org_unit_type in URI, "organizations" or "projects"
+  string org_unit_type = 11 [(validate.rules).string = {in: ["organizations", "projects"]}];
+  // org_unit_id in URI - organization id or project id
+  string org_unit_id = 12 [(validate.rules).string = {uuid: true}];
 
   //keep the deleted organization or project's storage or not. default is false.
   bool keep_storage = 13;
@@ -169,10 +172,10 @@ message GetMembersRequest{
   //page request
   aipilot.v2.common.PagingRequest page = 2;
 
-  //the target type to get member from
-  string target_type = 11 [(validate.rules).string = {in: ["organization", "project"]}];
-  //the target's id - organization id or project id
-  string target_id = 12 [(validate.rules).string = {uuid: true}];
+  //the org-unit type to get member from
+  string org_unit_type = 11 [(validate.rules).string = {in: ["organization", "project"]}];
+  //the org-unit's id - organization id or project id
+  string org_unit_id = 12 [(validate.rules).string = {uuid: true}];
 }
 
 
@@ -405,13 +408,13 @@ message GetUserProjectListRequest{
 }
 
 message UserProject{
-  TargetInfo project_info = 1;
+  OrgUnitInfo project_info = 1;
   //user's role display name list in this project
   repeated string user_role_in_project_list = 2;
 }
 
 message UserOrganizationProjectList{
-  TargetInfo organization_info = 1;
+  OrgUnitInfo organization_info = 1;
   repeated UserProject user_project_list = 2;
 }
 
