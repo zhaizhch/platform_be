@@ -3,7 +3,7 @@
 -- 不再在表中增设volcano queue name相关字段
 
 -- 组织表
-CREATE TABLE IF NOT EXISTS organization (
+CREATE TABLE IF NOT EXISTS organizations (
     id UUID PRIMARY KEY,
     name VARCHAR(255) NOT NULL,
     creator BIGINT NOT NULL,
@@ -17,15 +17,15 @@ CREATE TABLE IF NOT EXISTS organization (
     deleted_at TIMESTAMP
 );
 
-CREATE INDEX IF NOT EXISTS idx_organization_status ON organization (status) WHERE deleted_at IS NULL;
-CREATE INDEX IF NOT EXISTS idx_organization_creator ON organization (creator) WHERE deleted_at IS NULL;
-CREATE INDEX IF NOT EXISTS idx_organization_owner ON organization (owner) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_organization_status ON organizations (status) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_organization_creator ON organizations (creator) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_organization_owner ON organizations (owner) WHERE deleted_at IS NULL;
 -- 用于查询已经删除但存储未删除的记录
-CREATE INDEX IF NOT EXISTS idx_organization_deleted ON organization (status) WHERE deleted_at IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_organization_deleted ON organizations (status) WHERE deleted_at IS NOT NULL;
 
 
 -- 项目表
-CREATE TABLE IF NOT EXISTS project (
+CREATE TABLE IF NOT EXISTS projects (
     id UUID PRIMARY KEY,
     -- name组织内唯一
     name VARCHAR(255) NOT NULL,
@@ -39,20 +39,19 @@ CREATE TABLE IF NOT EXISTS project (
     deleted_at TIMESTAMP
 );
 
-CREATE INDEX IF NOT EXISTS idx_project_status ON project (status) WHERE deleted_at IS NULL;
-CREATE INDEX IF NOT EXISTS idx_project_creator ON project (creator) WHERE deleted_at IS NULL;
-CREATE INDEX IF NOT EXISTS idx_project_owner ON project (owner) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_project_status ON projects (status) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_project_creator ON projects (creator) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_project_owner ON projects (owner) WHERE deleted_at IS NULL;
 -- 用于查询已经删除但存储未删除的记录
-CREATE INDEX IF NOT EXISTS idx_project_deleted ON project (status) WHERE deleted_at IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_project_deleted ON projects (status) WHERE deleted_at IS NOT NULL;
 
 
 -- 队列表
-CREATE TABLE IF NOT EXISTS queue (
+CREATE TABLE IF NOT EXISTS queues (
     id UUID PRIMARY KEY,
     -- queue name项目内唯一
     name VARCHAR(255) NOT NULL,
     creator BIGINT NOT NULL,
-    keep_storage_on_delete BOOLEAN NOT NULL DEFAULT FALSE,
     description TEXT,
     status VARCHAR(63) NOT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -60,38 +59,38 @@ CREATE TABLE IF NOT EXISTS queue (
     deleted_at TIMESTAMP
 );
 
-CREATE INDEX IF NOT EXISTS idx_queue_status ON queue (status) WHERE deleted_at IS NULL;
-CREATE INDEX IF NOT EXISTS idx_queue_creator ON queue (creator) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_queue_status ON queues (status) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_queue_creator ON queues (creator) WHERE deleted_at IS NULL;
 
 -- 组织项目关系表
-CREATE TABLE IF NOT EXISTS organization_project (
+CREATE TABLE IF NOT EXISTS organization_projects (
     id UUID PRIMARY KEY,
     -- 由于所有业务逻辑删除目前均为软删，ON DELETE CASCADE暂时对通过业务逻辑执行的不起实际作用
-    organization_id UUID NOT NULL REFERENCES organization(id) ON DELETE CASCADE,
-    project_id UUID NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+    organization_id UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    project_id UUID NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     deleted_at TIMESTAMP,
     UNIQUE (organization_id, project_id)
 );
 
-CREATE INDEX IF NOT EXISTS idx_organization_id ON organization_project (organization_id) WHERE deleted_at IS NULL;
-CREATE INDEX IF NOT EXISTS idx_project_id ON organization_project (project_id) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_organization_id ON organization_projects (organization_id) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_project_id ON organization_projects (project_id) WHERE deleted_at IS NULL;
 
 -- 项目队列关系表
-CREATE TABLE IF NOT EXISTS project_queue (
+CREATE TABLE IF NOT EXISTS project_queues (
     id UUID PRIMARY KEY,
     -- 由于所有业务逻辑删除目前均为软删，ON DELETE CASCADE暂时对通过业务逻辑执行的不起实际作用
-    project_id UUID NOT NULL REFERENCES project(id) ON DELETE CASCADE,
-    queue_id UUID NOT NULL REFERENCES queue(id) ON DELETE CASCADE,
+    project_id UUID NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    queue_id UUID NOT NULL REFERENCES queues(id) ON DELETE CASCADE,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     deleted_at TIMESTAMP,
     UNIQUE (project_id, queue_id)
 );
 
-CREATE INDEX IF NOT EXISTS idx_project_queue_project ON project_queue (project_id) WHERE deleted_at IS NULL;
-CREATE INDEX IF NOT EXISTS idx_project_queue_queue ON project_queue (queue_id) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_project_queue_project ON project_queues (project_id) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_project_queue_queue ON project_queues (queue_id) WHERE deleted_at IS NULL;
 
 -- 用户与所在组织/项目/队列关系表
 CREATE TABLE IF NOT EXISTS user_peer_relations (
