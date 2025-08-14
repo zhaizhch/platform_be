@@ -183,6 +183,7 @@ message GetImageRequest {
 // 获取镜像响应
 message GetImageResponse {
   Image image = 1; // 镜像详情
+  string message = 2; // 镜像状态为failed时的错误信息
 }
 
 // 列出镜像请求
