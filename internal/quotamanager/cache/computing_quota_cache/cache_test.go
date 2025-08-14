@@ -1,0 +1,186 @@
+package computing_quota_cache
+
+import (
+	"reflect"
+	"testing"
+
+	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/dbmodel"
+	pbcommon "gitlab.bjuci.io/platform-be/proto/platform/v2/common"
+	pb "gitlab.bjuci.io/platform-be/proto/platform/v2/quotamanager"
+
+	"github.com/stretchr/testify/suite"
+)
+
+type ComputingQuotaCacheSuite struct {
+	*types.DatabaseSuite
+	cache Cache
+}
+
+func TestComputingQuotaCacheSuite(t *testing.T) {
+	s := &ComputingQuotaCacheSuite{
+		DatabaseSuite: types.NewDatabaseSuite(
+			&api.PhysicalMachine{},
+		),
+	}
+	suite.Run(t, s)
+}
+
+func (suite *ComputingQuotaCacheSuite) SetupSuite() {
+	suite.DatabaseSuite.SetupSuite()
+	suite.cache = GetInstance()
+	suite.cache.Initialize(suite.DB(), dbmodel.NewQuotaAccessor())
+}
+
+func (suite *ComputingQuotaCacheSuite) TearDownSuite() {
+	suite.DatabaseSuite.TearDownSuite()
+}
+
+func (suite *ComputingQuotaCacheSuite) TestCache() {
+	quotaID := types.NewUUID()
+	quotaItems := make(api.PriorityComputingQuotaMap)
+	quotaItems["high"] = make(api.ComputingQuotaMap)
+	quotaItems["high"]["A100"] = &api.ComputingQuotaDetail{
+		QuotaComputingItem: api.QuotaComputingItem{
+			QuotaID:          quotaID,
+			Priority:         "high",
+			MachineModel:     "A100",
+			AcceleratorCount: 8,
+			CpuCores:         80,
+			HostMemMiB:       800,
+		},
+	}
+	quotaItems["high"]["V100"] = &api.ComputingQuotaDetail{
+		QuotaComputingItem: api.QuotaComputingItem{
+			QuotaID:          quotaID,
+			Priority:         "high",
+			MachineModel:     "V100",
+			AcceleratorCount: 8,
+			CpuCores:         80,
+			HostMemMiB:       800,
+		},
+	}
+	quotaItems["medium"] = make(api.ComputingQuotaMap)
+	quotaItems["medium"]["A100"] = &api.ComputingQuotaDetail{
+		QuotaComputingItem: api.QuotaComputingItem{
+			QuotaID:          quotaID,
+			Priority:         "medium",
+			MachineModel:     "A100",
+			AcceleratorCount: 8,
+			CpuCores:         80,
+			HostMemMiB:       800,
+		},
+	}
+	quotaItems["medium"]["V100"] = &api.ComputingQuotaDetail{
+		QuotaComputingItem: api.QuotaComputingItem{
+			QuotaID:          quotaID,
+			Priority:         "medium",
+			MachineModel:     "V100",
+			AcceleratorCount: 8,
+			CpuCores:         80,
+			HostMemMiB:       800,
+		},
+	}
+	quotaItems["low"] = make(api.ComputingQuotaMap)
+	quotaItems["low"]["A100"] = &api.ComputingQuotaDetail{
+		QuotaComputingItem: api.QuotaComputingItem{
+			QuotaID:          quotaID,
+			Priority:         "low",
+			MachineModel:     "A100",
+			AcceleratorCount: 8,
+			CpuCores:         80,
+			HostMemMiB:       800,
+		},
+	}
+	quotaItems["low"]["V100"] = &api.ComputingQuotaDetail{
+		QuotaComputingItem: api.QuotaComputingItem{
+			QuotaID:          quotaID,
+			Priority:         "low",
+			MachineModel:     "V100",
+			AcceleratorCount: 8,
+			CpuCores:         80,
+			HostMemMiB:       800,
+		},
+	}
+	suite.cache.UpdateTotalQuotaOfQueue(quotaID, quotaItems)
+
+	totalQuota := suite.cache.GetTotalQuota()
+	suite.Equal(true, reflect.DeepEqual(quotaItems, totalQuota[quotaID]))
+
+	job := &pb.JobQuotaRequestDetail{
+		QuotaItems: []*pbcommon.ComputingQuotaItem{
+			&pbcommon.ComputingQuotaItem{
+				ComputingResourceSpec: &pbcommon.ComputingResourceSpec{
+					MachineModel:     "A100",
+					AcceleratorCount: 1,
+					CpuCores:         10,
+					HostMemMib:       100,
+				},
+				QuotaId:  quotaID.String(),
+				Replica:  2,
+				Priority: "high",
+			},
+		},
+		SubJobCount: 2,
+		QuotaId:     quotaID.String(),
+		JobId:       types.NewUUID().String(),
+		Priority:    "high",
+	}
+	err := suite.cache.PutJobQuota(job)
+	suite.NoError(err)
+	usedQuota := suite.cache.GetUsedQuota()
+	suite.T().Logf("%+v", usedQuota[quotaID]["high"]["A100"].QuotaComputingItem)
+	suite.Equal(int32(4), usedQuota[quotaID]["high"]["A100"].AcceleratorCount)
+	suite.Equal(int32(40), usedQuota[quotaID]["high"]["A100"].CpuCores)
+	suite.Equal(int64(400), usedQuota[quotaID]["high"]["A100"].HostMemMiB)
+	// duplicate job should not change the used quota
+	err = suite.cache.PutJobQuota(job)
+	suite.NoError(err)
+	usedQuota = suite.cache.GetUsedQuota()
+	suite.T().Logf("%+v", usedQuota[quotaID]["high"]["A100"].QuotaComputingItem)
+	suite.Equal(int32(4), usedQuota[quotaID]["high"]["A100"].AcceleratorCount)
+	suite.Equal(int32(40), usedQuota[quotaID]["high"]["A100"].CpuCores)
+	suite.Equal(int64(400), usedQuota[quotaID]["high"]["A100"].HostMemMiB)
+	// scale job from 2 sub-jobs to 1 sub-job
+	job.SubJobCount = 1
+	err = suite.cache.PutJobQuota(job)
+	suite.NoError(err)
+	usedQuota = suite.cache.GetUsedQuota()
+	suite.T().Logf("%+v", usedQuota[quotaID]["high"]["A100"].QuotaComputingItem)
+	suite.Equal(int32(2), usedQuota[quotaID]["high"]["A100"].AcceleratorCount)
+	suite.Equal(int32(20), usedQuota[quotaID]["high"]["A100"].CpuCores)
+	suite.Equal(int64(200), usedQuota[quotaID]["high"]["A100"].HostMemMiB)
+	// scale job from 1 sub-job to 3 sub-jobs
+	job.SubJobCount = 3
+	err = suite.cache.PutJobQuota(job)
+	suite.NoError(err)
+	usedQuota = suite.cache.GetUsedQuota()
+	suite.T().Logf("%+v", usedQuota[quotaID]["high"]["A100"].QuotaComputingItem)
+	suite.Equal(int32(6), usedQuota[quotaID]["high"]["A100"].AcceleratorCount)
+	suite.Equal(int32(60), usedQuota[quotaID]["high"]["A100"].CpuCores)
+	suite.Equal(int64(600), usedQuota[quotaID]["high"]["A100"].HostMemMiB)
+	// test insufficient quota
+	job.SubJobCount = 6
+	err = suite.cache.PutJobQuota(job)
+	suite.NotNil(err)
+	suite.T().Logf("%+v", err)
+	usedQuota = suite.cache.GetUsedQuota()
+	suite.T().Logf("%+v", usedQuota[quotaID]["high"]["A100"].QuotaComputingItem)
+	suite.Equal(int32(6), usedQuota[quotaID]["high"]["A100"].AcceleratorCount)
+	suite.Equal(int32(60), usedQuota[quotaID]["high"]["A100"].CpuCores)
+	suite.Equal(int64(600), usedQuota[quotaID]["high"]["A100"].HostMemMiB)
+	// test delete job
+	job.SubJobCount = 0
+	err = suite.cache.PutJobQuota(job)
+	suite.NoError(err)
+	usedQuota = suite.cache.GetUsedQuota()
+	suite.Equal(true, reflect.DeepEqual(api.PriorityComputingQuotaMap{}, usedQuota[quotaID]))
+	// duplicate delete job should not change the used quota
+	job.SubJobCount = 0
+	err = suite.cache.PutJobQuota(job)
+	suite.NoError(err)
+	usedQuota = suite.cache.GetUsedQuota()
+	suite.Equal(true, reflect.DeepEqual(api.PriorityComputingQuotaMap{}, usedQuota[quotaID]))
+	//TODO: some func for failover
+}

@@ -1,0 +1,50 @@
+package computing_quota_cache
+
+import (
+	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
+	pb "gitlab.bjuci.io/platform-be/proto/platform/v2/quotamanager"
+)
+
+// ConsumerInfo basic info of quota consumer，only used for cache
+type ConsumerInfo struct {
+	// Priority string
+	Priority types.JobPriority
+	// ConsumerID id of consumer, job/ws etc.
+	ConsumerID types.UUID
+	// QuotaID quota id
+	QuotaID types.QuotaID
+	// AggregatedRequestedResources requested resources aggregated by accelerator
+	AggregatedRequestedResources []*api.ComputingQuotaDetail
+}
+
+// CalculateComputingQuota calculate resource stats grouped by machine model
+func (info *ConsumerInfo) CalculateComputingQuota() api.ComputingQuotaMap {
+	res := make(api.ComputingQuotaMap)
+	if info == nil || len(info.AggregatedRequestedResources) == 0 {
+		return res
+	}
+	for _, resource := range info.AggregatedRequestedResources {
+		if _, exists := res[resource.MachineModel]; !exists {
+			res[resource.MachineModel] = api.NewQuotaDetailByMachineModelAndPriority(resource.MachineModel, resource.Priority)
+		}
+		res[resource.MachineModel].Add(resource)
+	}
+	return res
+}
+
+// PbJobRequestToConsumerInfo convert pb.JobQuotaRequestDetail to *ConsumerInfo
+func PbJobRequestToConsumerInfo(req *pb.JobQuotaRequestDetail) *ConsumerInfo {
+	if req == nil {
+		return nil
+	}
+	return &ConsumerInfo{
+		Priority:                     req.Priority,
+		ConsumerID:                   types.MustParseUUID(req.JobId),
+		QuotaID:                      types.MustParseUUID(req.QuotaId),
+		AggregatedRequestedResources: api.PbJobQuotaDetailRequestToQuotaDetails(req),
+	}
+}
+
+// ConsumerID consumer-id
+type ConsumerID = types.UUID
