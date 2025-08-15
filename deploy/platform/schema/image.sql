@@ -6,7 +6,7 @@ CREATE TABLE IF NOT EXISTS images (
     description TEXT,  -- 功能描述
     type SMALLINT NOT NULL,  -- 镜像类型：1=stock(平台内置) 2=custom(自定义)
     size BIGINT,  -- 镜像大小（单位：B）
-    used_for SMALLINT NOT NULL,  -- 用途：1=inference 2=training 3=common
+    used_for BIT(8) NOT NULL,  -- 用途：第1位=inference 第2位=training 第3位=data_preprocess 第4位=development 第5位=common
     source_type SMALLINT NOT NULL,  -- 来源类型：1=import 2=build 3=save 4=copy
     status SMALLINT NOT NULL,  -- 状态：1=active 2=importing 3=building 4=saving 5=copying 6=deleting 7=deleted 8=failed 9=deprecated 10=obsolete
     creator_id BIGINT NOT NULL,  -- 创建者ID（关联用户表）

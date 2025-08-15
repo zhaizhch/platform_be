@@ -3,7 +3,6 @@ package aipilot.v2.platformcenter.imagemanager.v1;
 
 import "aipilot/v2/common/header.proto";
 import "aipilot/v2/common/paging.proto";
-import "aipilot/v2/common/response.proto";
 import "google/api/annotations.proto";
 import "validate/validate.proto";
 
@@ -92,16 +91,39 @@ message Image {
   ]; // 镜像描述
   string type = 5 [
     json_name = "type",
-    (validate.rules).string = {pattern: "^(stock|custom)$"}
+    (validate.rules).string = {
+      in: [
+        "stock",
+        "custom"
+      ]
+    }
   ]; // 类型：stock 或 custom
   int64 size = 6 [json_name = "size"]; // 镜像大小（B）
-  string used_for = 7 [
+  repeated string used_for = 7 [
     json_name = "used_for",
-    (validate.rules).string = {pattern: "^(inference|training|common)$"}
-  ]; // 用途：inference/training/common
+    (validate.rules).repeated.items.string = {
+      in: [
+        "inference",
+        "training",
+        "data_preprocess",
+        "development",
+        "common"
+      ]
+    }
+  ]; // 用途：inference/training/data_preprocess/development/common
   string status = 8 [
     json_name = "status",
-    (validate.rules).string = {pattern: "^(importing|saving|building|active|deleting|deleted|failed)$"}
+    (validate.rules).string = {
+      in: [
+        "importing",
+        "saving",
+        "building",
+        "active",
+        "deleting",
+        "deleted",
+        "failed"
+      ]
+    }
   ]; // 状态
   repeated ImageLabel labels = 9 [json_name = "labels"]; // 标签列表
 
@@ -111,7 +133,14 @@ message Image {
   string owner_name = 13 [json_name = "owner_name"]; // 所有者名称
   string owner_type = 14 [
     json_name = "owner_type",
-    (validate.rules).string = {pattern: "^(user|project|organization|platform)$"}
+    (validate.rules).string = {
+      in: [
+        "user",
+        "project",
+        "organization",
+        "platform"
+      ]
+    }
   ]; // 所有者类型：user/project/organization/platform
   string cluster_id = 15 [json_name = "cluster_id"]; // 集群ID
   string project_id = 16 [json_name = "project_id"]; // 项目ID
@@ -121,13 +150,20 @@ message Image {
 
   string source_type = 20 [
     json_name = "source_type",
-    (validate.rules).string = {pattern: "^(import|build|save)$"}
+    (validate.rules).string = {
+      in: [
+        "import",
+        "build",
+        "save"
+      ]
+    }
   ]; // 来源类型：import/build/save
   string from = 21 [json_name = "from"]; // 来源镜像的UUID或FQIN
+  string message = 22 [json_name = "message"]; // 镜像状态为failed时的错误信息
 
-  string created_at = 22 [json_name = "created_at"]; // 创建时间
-  string updated_at = 23 [json_name = "updated_at"]; // 更新时间
-  string deleted_at = 24 [json_name = "deleted_at"]; // 删除时间
+  string created_at = 23 [json_name = "created_at"]; // 创建时间
+  string updated_at = 24 [json_name = "updated_at"]; // 更新时间
+  string deleted_at = 25 [json_name = "deleted_at"]; // 删除时间
 }
 
 // FQIN
@@ -136,7 +172,10 @@ message ImageFQIN {
 }
 
 message CreateImageRequest {
-  string name = 1 [
+  aipilot.v2.common.Header header = 1; // HTTP请求头
+  aipilot.v2.common.PagingRequest paging = 2; // 分页信息
+
+  string name = 11 [
     json_name = "name",
     (validate.rules).string = {
       min_len: 1
@@ -144,7 +183,7 @@ message CreateImageRequest {
       pattern: "^[a-z0-9_.-]+$"
     }
   ]; // 镜像名
-  string tag = 2 [
+  string tag = 12 [
     json_name = "tag",
     (validate.rules).string = {
       min_len: 1
@@ -152,38 +191,65 @@ message CreateImageRequest {
       pattern: "^[a-zA-Z0-9_.-]+$"
     }
   ]; // 镜像Tag
-  string from = 3 [json_name = "from"]; // 源镜像FQIN或者是Workspace UUID
-  string used_for = 4 [
+  string from = 13 [json_name = "from"]; // 源镜像FQIN或者是Workspace UUID
+  repeated string used_for = 14 [
     json_name = "used_for",
-    (validate.rules).string = {pattern: "^(inference|training|common)$"}
-  ]; // 镜像用途
-  string description = 5 [
+    (validate.rules).repeated.items.string = {
+      in: [
+        "inference",
+        "training",
+        "data_preprocess",
+        "development",
+        "common"
+      ]
+    }
+  ]; // 用途：inference/training/data_preprocess/development/common
+  string description = 15 [
     json_name = "description",
     (validate.rules).string = {max_len: 255}
   ]; // 镜像描述
-  repeated ImageLabel labels = 6 [json_name = "labels"]; // 镜像标签
-  string source_type = 7 [
+  repeated ImageLabel labels = 16 [json_name = "labels"]; // 镜像标签
+  string source_type = 17 [
     json_name = "source_type",
-    (validate.rules).string = {pattern: "^(import|build|save)$"}
+    (validate.rules).string = {
+      in: [
+        "import",
+        "build",
+        "save"
+      ]
+    }
   ]; // 镜像来源
 }
 
 // 创建镜像响应
 message CreateImageResponse {
-  aipilot.v2.common.SuccessResponse success = 1;
+  string id = 1; // 镜像ID
   string operation_id = 2; // 异步操作ID
 }
 
 // 获取镜像请求
 message GetImageRequest {
   aipilot.v2.common.Header header = 1; // HTTP请求头
-  string id = 2; // 镜像ID
+  string id = 11; // 镜像ID
 }
 
 // 获取镜像响应
 message GetImageResponse {
   Image image = 1; // 镜像详情
-  string message = 2; // 镜像状态为failed时的错误信息
+}
+
+// 标签过滤条件定义
+message LabelFilter {
+  string key = 1; // 必须指定标签键
+  string value = 2; // 可选值，当匹配模式为 EXACT 时有效
+  LabelMatchType match = 3; // 匹配模式（必须显式指定）
+}
+
+// 标签匹配模式枚举
+enum LabelMatchType {
+  LABEL_MATCH_TYPE_UNSPECIFIED = 0; // 禁止使用，需显式指定模式
+  LABEL_MATCH_TYPE_EXISTS = 1; // 仅检查 Key 是否存在（忽略 Value）
+  LABEL_MATCH_TYPE_EXACT = 2; // 精确匹配 Key 和 Value
 }
 
 // 列出镜像请求
@@ -192,30 +258,28 @@ message ListImagesRequest {
   aipilot.v2.common.PagingRequest paging = 2; // 分页信息
 
   // 可选过滤条件，从Query中获取
-  string name = 3; // 根据镜像名筛选
-  string tag = 4; // 根据镜像Tag筛选
-  string type = 5; // 根据镜像类型筛选
-  string source_type = 6; // 根据镜像来源筛选
-  string used_for = 7; // 根据镜像用途筛选
-  string status = 8; // 根据镜像状态筛选
-  string owner_type = 9; // 根据所有者类型筛选
-  string owner_id = 10; // 根据所有者ID筛选
-
-  bool manage = 11; // 是否管理员调用
+  string name = 11; // 根据镜像名筛选
+  string type = 12; // 根据镜像类型筛选
+  string source_type = 13; // 根据镜像来源筛选
+  string used_for = 14; // 根据镜像用途筛选
+  string status = 15; // 根据镜像状态筛选
+  string owner_type = 16; // 根据所有者类型筛选
+  string owner_id = 17; // 根据所有者ID筛选
+  repeated LabelFilter labels = 18; // 根据标签筛选
 }
 
 // 列出镜像响应
 message ListImagesResponse {
-  repeated Image images = 1; // 镜像列表
-  aipilot.v2.common.PagingInfo paging = 2; // 分页信息
+  aipilot.v2.common.PagingInfo paging = 1; // 分页信息
+  repeated Image images = 2; // 镜像列表
 }
 
 // 更新镜像元数据请求
 message UpdateImageMetadataRequest {
   aipilot.v2.common.Header header = 1; // HTTP请求头
-  string id = 2; // 镜像ID
-  string description = 3; // 镜像描述
-  repeated ImageLabel labels = 4; // 镜像标签
+  string id = 11; // 镜像ID
+  string description = 12; // 镜像描述
+  repeated ImageLabel labels = 13; // 镜像标签
 }
 
 // 更新镜像元数据响应
@@ -226,38 +290,40 @@ message UpdateImageMetadataResponse {
 // 删除镜像请求
 message DeleteImageRequest {
   aipilot.v2.common.Header header = 1; // HTTP请求头
-  string id = 2; // 镜像ID
+  string id = 11; // 镜像ID
 }
 
 // 删除镜像响应
 message DeleteImageResponse {
-  aipilot.v2.common.SuccessResponse success = 1; // 成功响应
+  string id = 1; // 已删除镜像ID
   string operation_id = 2; // 异步操作ID
 }
 
 // 分享镜像请求
 message ShareImageRequest {
   aipilot.v2.common.Header header = 1; // HTTP请求头
-  string id = 2; // 镜像ID
-  string owner_type = 3; // 目标所有者类型
-  string owner_id = 4; // 目标所有者ID
-  string name = 5; // 分享后的镜像名称
-  string tag = 6; // 分享后的镜像Tag
-  string description = 7; // 分享后的镜像描述
-  repeated ImageLabel labels = 8; // 分享后的镜像标签
+  string id = 11; // 镜像ID
+  string owner_type = 12; // 目标所有者类型
+  string owner_id = 13; // 目标所有者ID
+  string name = 14; // 分享后的镜像名称
+  string tag = 15; // 分享后的镜像Tag
+  string description = 16; // 分享后的镜像描述
+  repeated ImageLabel labels = 17; // 分享后的镜像标签
 }
 
 // 分享镜像响应
 message ShareImageResponse {
-  aipilot.v2.common.SuccessResponse success = 1; // 成功响应
+  string id = 1; // 新镜像ID
 }
 
 // 获取镜像FQIN请求
 message GetImageFQINRequest {
-  string id = 1; // 镜像ID
-  string user_id = 2; // 用户ID
-  string project_id = 3; // 项目ID
-  string organization_id = 4; // 组织ID
+  aipilot.v2.common.Header header = 1; // HTTP请求头
+
+  string id = 11; // 镜像ID
+  string user_id = 12; // 用户ID
+  string project_id = 13; // 项目ID
+  string organization_id = 14; // 组织ID
 }
 
 // 镜像FQIN响应
@@ -267,9 +333,11 @@ message GetImageFQINResponse {
 
 // 清理镜像请求
 message CleanupImagesRequest {
-  string user_id = 1; // 操作用户
-  string target_type = 2; // 目标类型，可以是user, project, organization, platform
-  string target_id = 3; // 目标ID
+  aipilot.v2.common.Header header = 1; // HTTP请求头
+
+  string user_id = 11; // 操作用户
+  string target_type = 12; // 目标类型，可以是user, project, organization, platform
+  string target_id = 13; // 目标ID
 }
 
 // 清理镜像响应
@@ -281,10 +349,10 @@ message CleanupImagesResponse {
 
 // 获取镜像统计请求
 message GetStatisticsRequest {
-  string user_id = 1; // 用户ID
-  string project_id = 2; // 项目ID
-  string organization_id = 3; // 组织ID
-  string target_type = 4; // 目标层级，可以是user, project, organization, platform
+  aipilot.v2.common.Header header = 1; // HTTP请求头
+
+  string target_id = 11; // 目标ID
+  string target_type = 12; // 目标层级，可以是project, organization, platform
 }
 
 // 镜像统计响应
