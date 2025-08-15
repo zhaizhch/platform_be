@@ -19,7 +19,23 @@ service QuotaManagerService{
   // 更新某个entity的配额信息，entity包括平台、组织、项目、队列等
   rpc UpdateQuota(UpdateQuotaRequest) returns (aipilot.v2.common.SuccessResponse) {
     option (google.api.http) = {
-      put : "/api/v2/quota/{id}"
+      put : "/api/v2/quota"
+      body : "*"
+    };
+  }
+
+  // UpdateComputingQuota 更新某个实体的计算资源
+  rpc UpdateComputingQuota(UpdateComputingQuotaRequest) returns (aipilot.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      put : "/api/v2/computing_quota"
+      body : "*"
+    };
+  }
+
+  // UpdateStorageQuota 更新某个实体的存储配额
+  rpc UpdateStorageQuota(UpdateStorageQuotaRequest) returns (aipilot.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      put : "/api/v2/storage_quota"
       body : "*"
     };
   }
@@ -85,8 +101,26 @@ message CreateQuotaRequest{ // 创建配额请求
 message UpdateQuotaRequest{ // 更新配额请求
   aipilot.v2.common.Header header= 1;
 
-  EntityQuota entity_quota = 11;// 所更新实体的配额信息（计算配额+存储配额）
-  string id = 12 [(validate.rules).string = {uuid: true, ignore_empty: false}];//所更新实体的配额id
+  string entity_type = 11[ (validate.rules).string = {in : [ "platform", "organization", "project", "queue" ]} ]; //实体类型，包括平台、组织、项目、队列等
+  string entity_id = 12 [(validate.rules).string = {uuid: true, ignore_empty: true}];//实体id
+  repeated aipilot.v2.common.ComputingQuotaRequestItem computing_quota_items = 13; //所更新的计算配
+  aipilot.v2.common.StorageQuota storage_quota = 14; //所更新的存储配额信息
+}
+
+message UpdateComputingQuotaRequest{ // 更新计算配额请求
+  aipilot.v2.common.Header header= 1;
+
+  string entity_type = 11[ (validate.rules).string = {in : [ "platform", "organization", "project", "queue" ]} ]; //实体类型，包括平台、组织、项目、队列等
+  string entity_id = 12 [(validate.rules).string = {uuid: true, ignore_empty: true}];//实体id
+  repeated aipilot.v2.common.ComputingQuotaRequestItem computing_quota_items = 13; //所更新的计算配
+}
+
+message UpdateStorageQuotaRequest{// 更新存储配额请求
+  aipilot.v2.common.Header header = 1;
+
+  string entity_type = 11[(validate.rules).string = {in : ["platform", "organization", "project", "queue"]}]; //实体类型，包括平台、组织、项目、队列等
+  string entity_id = 12 [(validate.rules).string = {uuid: true, ignore_empty: true}];//实体id
+  aipilot.v2.common.StorageQuota storage_quota = 13; //所更新的存储配额信息
 }
 
 message GetQuotaRequest{ // 获取配额请求

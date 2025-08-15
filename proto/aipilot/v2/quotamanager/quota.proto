@@ -19,6 +19,12 @@ service QuotaManagerService{
   // 更新某个实体相关的配额，包括计算配额和存储配额
   rpc UpdateQuota(platformcenter.quotamanager.UpdateQuotaRequest)
       returns (aipilot.v2.common.SuccessResponse){}
+  // 获取某个实体的计算配额信息，entity包括平台、组织、项目、队列等
+  rpc UpdateComputingQuota(platformcenter.quotamanager.UpdateComputingQuotaRequest)
+      returns (aipilot.v2.common.SuccessResponse){}
+  // 获取某个实体的存储配额信息，entity包括平台、组织、项目、队列等
+  rpc UpdateStorageQuota(platformcenter.quotamanager.UpdateStorageQuotaRequest)
+      returns (aipilot.v2.common.SuccessResponse){}
   // 预检测job的资源申请是否合规
   rpc PreCheckJobQuota(PreCheckQuotaRequest)
       returns (aipilot.v2.common.BooleanResponse){}

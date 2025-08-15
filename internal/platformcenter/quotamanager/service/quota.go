@@ -9,6 +9,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/interceptor/timeout"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/manager"
+	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
 	pbquota "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
@@ -66,4 +67,34 @@ func (s *QuotaManagerService) GetServiceHandlerRegisterFn() server.ServiceHandle
 func (s *QuotaManagerService) GetQuota(ctx context.Context, request *pb.GetQuotaRequest) (reply *pb.QuotaDetail, err error) {
 	//TODO: 鉴权操作
 	return s.quotaManager.GetQuota(ctx, request)
+}
+
+// UpdateQuota updates the quota for a given entity.
+func (s *QuotaManagerService) UpdateQuota(ctx context.Context, req *pb.UpdateQuotaRequest) (*pbcommon.SuccessResponse, error) {
+	return nil, nil
+}
+
+// UpdateComputingQuota updates the computing quota for a given entity.
+func (s *QuotaManagerService) UpdateComputingQuota(ctx context.Context, req *pb.UpdateComputingQuotaRequest) (*pbcommon.SuccessResponse, error) {
+	return nil, nil
+}
+
+// UpdateStorageQuota updates the storage quota for a given entity.
+func (s *QuotaManagerService) UpdateStorageQuota(ctx context.Context, req *pb.UpdateStorageQuotaRequest) (*pbcommon.SuccessResponse, error) {
+	return nil, nil
+}
+
+// UpdatePhysicalMachineModel updates the physical machine model for a given request.only can update the machine count
+func (s *QuotaManagerService) UpdatePhysicalMachineModel(ctx context.Context, req *pb.UpdatePhysicalMachineModelRequest) (*pbcommon.SuccessResponse, error) {
+	return nil, nil
+}
+
+// SaveUserStorageQuota create or update the user storage quota for a given request.
+func (s *QuotaManagerService) SaveUserStorageQuota(ctx context.Context, req *pb.UserStorageQuotaRequest) (*pbcommon.SuccessResponse, error) {
+	return nil, nil
+}
+
+// ListUserStorageQuota lists the user storage quota for a given request. can list all users' storage quota or a specific user's storage quota
+func (s *QuotaManagerService) ListUserStorageQuota(ctx context.Context, req *pb.ListStorageQuotaRequest) (*pb.ListStorageQuotaResponse, error) {
+	return nil, nil
 }
