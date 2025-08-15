@@ -19,5 +19,6 @@ swagger/
 
 #pytest
 localfvt-pytest.xml
+__pycache__/
 
 buf.lock

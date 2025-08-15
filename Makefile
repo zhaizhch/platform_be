@@ -108,9 +108,13 @@ fvt-deps: ## Update dependencies for local FVT
 	python3 -m venv venv
 	venv/bin/python -m pip install -r requirements.txt
 
-lint: pbgen lint-code ## Run golangci-lint (with protobuf generation)
+lint-protobuf:  ## Run buf lint
+	@echo -e "${INFO}running buf lint...${EINFO}"
+	buf lint proto/
 
-lint-code: ## Run golangci-lint (code only, no protobuf generation)
+lint: pbgen lint-code ## Run golangci-lint and generate protobuf
+
+lint-code: ## Run golangci-lint
 	@echo -e "${INFO}running the golangci-lint (code only)...${EINFO}"
 	@if [ -n "${REMOTE_COMMITID}" ]; then \
 		echo "Running incremental lint check from ${REMOTE_COMMITID}"; \
@@ -165,6 +169,8 @@ localfvt: ## smoke test without building
 	@echo -e "\e[1;33m[localfvt/all]:\e[1;36m running all localfvt tests on $(UNAME_S) (${REL_OSARCH})...\e[1;0m"
 	$(call run_pytest,${PYTEST_LINUX} -m smoke,${PYTEST_MAC} -m smoke,${PYTEST_CMD} -m smoke)
 
+pre-pr: ut lint localfvt-all ## Run required checks before submitting pull request
+	@echo -e "${INFO}running pre-pr checks...${EINFO}"
 
 ##@ Help
 
