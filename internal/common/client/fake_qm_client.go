@@ -25,6 +25,14 @@ func build() *FakeQMClient {
 type FakeQMClient struct {
 }
 
+func (fqm *FakeQMClient) UpdateComputingQuota(ctx context.Context, in *quotamanager.UpdateComputingQuotaRequest, opts ...grpc.CallOption) (*pbcommon.SuccessResponse, error) {
+	return nil, nil
+}
+
+func (fqm *FakeQMClient) UpdateStorageQuota(ctx context.Context, in *quotamanager.UpdateStorageQuotaRequest, opts ...grpc.CallOption) (*pbcommon.SuccessResponse, error) {
+	return nil, nil
+}
+
 func (fqm *FakeQMClient) PreCheckJobQuota(ctx context.Context, in *qmpb.PreCheckQuotaRequest, opts ...grpc.CallOption) (*pbcommon.BooleanResponse, error) {
 	return nil, nil
 }

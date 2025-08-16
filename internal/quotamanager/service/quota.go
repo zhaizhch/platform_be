@@ -1,8 +1,12 @@
 package service
 
 import (
+	"context"
+
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/manager"
+	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	pbcenter "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -38,4 +42,34 @@ func (s *QuotaManagerService) AttachToServer(server *grpc.Server) {
 // ServiceName returns the service name of AddService.
 func (s *QuotaManagerService) ServiceName() string {
 	return "QuotaManagerService"
+}
+
+// UpdateQuota updates the quota for a given entity.
+func (s *QuotaManagerService) UpdateQuota(ctx context.Context, req *pbcenter.UpdateQuotaRequest) (*pbcommon.SuccessResponse, error) {
+	return nil, nil
+}
+
+// UpdateComputingQuota updates the computing quota for a given entity.
+func (s *QuotaManagerService) UpdateComputingQuota(ctx context.Context, req *pbcenter.UpdateComputingQuotaRequest) (*pbcommon.SuccessResponse, error) {
+	return nil, nil
+}
+
+// UpdateStorageQuota updates the storage quota for a given entity.
+func (s *QuotaManagerService) UpdateStorageQuota(ctx context.Context, req *pbcenter.UpdateStorageQuotaRequest) (*pbcommon.SuccessResponse, error) {
+	return nil, nil
+}
+
+// PreCheckJobQuota pre-checks the job quota for a given request.
+func (s *QuotaManagerService) PreCheckJobQuota(ctx context.Context, req *pb.PreCheckQuotaRequest) (*pbcommon.BooleanResponse, error) {
+	return nil, nil
+}
+
+// PutJobQuota updates the job quota for a given request.
+func (s *QuotaManagerService) PutJobQuota(ctx context.Context, req *pb.JobQuotaRequest) (*pbcommon.BooleanResponse, error) {
+	return nil, nil
+}
+
+// SaveUserStorageQuota saves the user storage quota for a given request.
+func (s *QuotaManagerService) SaveUserStorageQuota(ctx context.Context, req *pbcenter.UserStorageQuotaRequest) (*pbcommon.SuccessResponse, error) {
+	return nil, nil
 }
