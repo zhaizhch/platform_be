@@ -1,0 +1,122 @@
+syntax = "proto3";
+
+option go_package = "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/modelrepo";
+package aipilot.v2.platformcenter.modelrepo;
+
+import "google/api/annotations.proto";
+import "google/protobuf/empty.proto";
+
+import "aipilot/v2/common/response.proto";
+import "aipilot/v2/platformcenter/modelrepo/messages.proto";
+
+// ========================================
+// 服务定义
+// ========================================
+
+service ModelService {
+  // 查询模型列表
+  rpc ListModels(ListModelsRequest) returns (ListModelsResponse) {
+    option (google.api.http) = {
+      get: "/api/v2/models"
+    };
+  }
+  
+  // 创建模型和版本
+  rpc CreateModel(CreateModelRequest) returns (CreateModelResponse) {
+    option (google.api.http) = {
+      post: "/api/v2/models"
+      body: "*"
+    };
+  }
+  
+  // 不需要重新创建模型，只需要重新创建版本
+  
+  // 批量删除模型
+  rpc BatchDeleteModels(BatchDeleteModelsRequest) returns (BatchDeleteModelsResponse) {
+    option (google.api.http) = {
+      post: "/api/v2/models:batchDelete"
+      body: "*"
+    };
+  }
+  
+  // 获取模型详情
+  rpc GetModel(GetModelRequest) returns (GetModelResponse) {
+    option (google.api.http) = {
+      get: "/api/v2/models/{model_id}"
+    };
+  }
+  
+  // 更新模型信息
+  rpc UpdateModel(UpdateModelRequest) returns (aipilot.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      put: "/api/v2/models/{model_id}"
+      body: "*"
+    };
+  }
+  
+  // 设置模型推荐状态
+  rpc SetModelRecommend(SetModelRecommendRequest) returns (aipilot.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      put: "/api/v2/models/{model_id}/recommend"
+      body: "*"
+    };
+  }
+  
+  // 统计模型数量
+  rpc GetModelStatistics(GetModelStatisticsRequest) returns (GetModelStatisticsResponse) {
+    option (google.api.http) = {
+      get: "/api/v2/models/statistic"
+    };
+  }
+  
+  // 获取指定模型的所有版本列表
+  rpc ListModelRevisions(ListModelRevisionsRequest) returns (ListModelRevisionsResponse) {
+    option (google.api.http) = {
+      get: "/api/v2/models/{model_id}/revisions"
+    };
+  }
+  
+  // 为指定模型创建新版本
+  rpc CreateModelRevision(CreateModelRevisionRequest) returns (CreateModelRevisionResponse) {
+    option (google.api.http) = {
+      post: "/api/v2/models/{model_id}/revisions"
+      body: "*"
+    };
+  }
+  
+  // 重新下载版本
+  rpc RedownloadRevision(RedownloadRevisionRequest) returns (aipilot.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      post: "/api/v2/models/{model_id}/revisions/{revision_id}"
+    };
+  }
+  
+  // 获取指定模型版本详情
+  rpc GetModelRevision(GetModelRevisionRequest) returns (GetModelRevisionResponse) {
+    option (google.api.http) = {
+      get: "/api/v2/models/{model_id}/revisions/{revision_id}"
+    };
+  }
+  
+  // 批量删除模型版本
+  rpc BatchDeleteModelRevisions(BatchDeleteModelRevisionsRequest) returns (BatchDeleteModelRevisionsResponse) {
+    option (google.api.http) = {
+      post: "/api/v2/models/{model_id}/revisions:batchDelete"
+      body: "*"
+    };
+  }
+  
+  // 分享模型版本
+  rpc ShareModelRevision(ShareModelRevisionRequest) returns (ShareModelRevisionResponse) {
+    option (google.api.http) = {
+      post: "/api/v2/models/{model_id}/revisions/{revision_id}/share"
+      body: "*"
+    };
+  }
+  
+  // 删除项目下的模型
+  rpc DeleteProjectModels(DeleteProjectModelsRequest) returns (DeleteProjectModelsResponse);
+  
+  // 更新作业状态
+  rpc UpdateJobStatus(UpdateJobStatusRequest) returns (aipilot.v2.common.SuccessResponse);
+}

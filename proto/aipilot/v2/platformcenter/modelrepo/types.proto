@@ -1,0 +1,243 @@
+syntax = "proto3";
+
+option go_package = "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/modelrepo";
+package aipilot.v2.platformcenter.modelrepo;
+
+import "validate/validate.proto";
+import "google/api/field_behavior.proto";
+import "google/protobuf/timestamp.proto";
+import "google/protobuf/struct.proto";
+
+// ========================================
+// 枚举定义
+// ========================================
+
+// 模型类型
+enum ModelType {
+  MODEL_TYPE_UNSPECIFIED = 0;
+  LLM = 1;        // Large Language Model
+  EMBEDDING = 2;  // Embedding Model
+  RERANK = 3;     // Rerank Model
+  MLLM = 4;       // Multimodal Large Language Model
+}
+
+// 支持的语言
+enum Language {
+  LANGUAGE_UNSPECIFIED = 0;
+  EN = 1;      // English
+  CN = 2;      // Chinese
+  CN_EN = 3;   // Chinese and English
+  OTHERS = 4;  // Other languages
+}
+
+// 模型状态
+enum ModelState {
+  MODEL_STATE_UNSPECIFIED = 0;
+  IMPORTING = 1;    // 导入中
+  AVAILABLE = 2;    // 可用
+  UNAVAILABLE = 3;  // 不可用
+}
+
+// 模型来源网站
+enum SourceWebsite {
+  SOURCE_WEBSITE_UNSPECIFIED = 0;
+  HUGGINGFACE = 1;  // HuggingFace平台
+  MODELSCOPE = 2;   // ModelScope平台
+}
+
+// 版本导入方法
+enum ImportMethod {
+  IMPORT_METHOD_UNSPECIFIED = 0;
+  DOWNLOAD = 1;     // 从外部下载
+  MANUAL_COPY = 2;  // 手动复制
+  SAVE_AS = 3;      // 另存为
+}
+
+// 版本状态
+enum RevisionState {
+  REVISION_STATE_UNSPECIFIED = 0;
+  REVISION_IMPORTING = 1;    // 导入中
+  REVISION_AVAILABLE = 2;    // 可用
+  REVISION_UNAVAILABLE = 3;  // 不可用
+}
+
+// 属主类型
+enum Ownership {
+  OWNERSHIP_UNSPECIFIED = 0;
+  PERSONAL = 1;     // 个人
+  PROJECT = 2;      // 项目
+  ORGANIZATION = 3; // 组织
+  PLATFORM = 4;     // 平台
+}
+
+// ========================================
+// 核心消息定义
+// ========================================
+
+// LLM 模型规格信息
+message LLMSpecs {
+  // LLM 模型的上下文窗口大小
+  // 对于 LLM 模型，表示单次推理能处理的最大 token 数量
+  // 例如：GPT-3.5 为 4096，GPT-4 为 8192
+  int32 max_context_length = 1;
+  
+  // 模型的架构系列
+  // 用于标识模型的基础架构，便于分类和管理
+  // 例如：GPT、BERT、LLaMA、Baichuan 等
+  string model_family = 2;
+  
+  // 是否支持思维链推理
+  bool support_thinking = 3;
+}
+
+// Embedding 模型规格信息
+message EmbeddingSpecs {
+  // 嵌入向量维度，表示生成的向量维度大小
+  int32 embedding_dimensions = 1;
+  
+  // 支持的最大 token 数量，表示单次能处理的最大文本长度
+  int32 embedding_tokens = 2;
+}
+
+// 模型规格信息
+// 使用 oneof 确保 LLM 和 Embedding 参数互斥
+message ModelSpecs {
+  oneof specs {
+    // LLM 模型规格
+    LLMSpecs llm_specs = 1;
+    
+    // Embedding 模型规格
+    EmbeddingSpecs embedding_specs = 2;
+  }
+}
+
+// 模型基本信息
+message Model {
+  string id = 1 [(google.api.field_behavior) = OUTPUT_ONLY]; // 模型唯一标识符
+  string name = 2 [(validate.rules).string = {min_len: 2, max_len: 100, pattern: "^[\\p{Han}a-zA-Z0-9._-]+$"}]; // 模型名称
+  ModelType type = 3 [(validate.rules).enum = {defined_only: true}]; // 模型类型
+  string usage = 4 [(validate.rules).string = {min_len: 1, max_len: 50}]; // 模型用途
+  Language language = 5 [(validate.rules).enum = {defined_only: true}]; // 支持的语言
+  int64 creator_id = 6 [(validate.rules).int64.gt = 0]; // 创建者用户ID
+  bool builtin = 7; // 是否为内置模型
+  bool recommended = 8; // 是否推荐
+  string cluster_id = 9 [(validate.rules).string = {uuid: true}]; // 集群ID
+  string organization_id = 10 [(validate.rules).string = {uuid: true, ignore_empty: true}]; // 组织ID
+  string project_id = 11 [(validate.rules).string = {uuid: true, ignore_empty: true}]; // 项目ID
+  int64 owner_id = 12 [(validate.rules).int64.gt = 0, (google.api.field_behavior) = OPTIONAL]; // 模型拥有者用户ID
+  repeated string frameworks = 13; // 支持的框架列表
+  string description = 14 [(validate.rules).string = {max_len: 1000}]; // 模型描述
+  string readme = 15 [(validate.rules).string = {min_len: 1}]; // 模型文档， readme 不再限制上限
+  ModelState state = 16 [(google.api.field_behavior) = OUTPUT_ONLY]; // 模型状态
+  google.protobuf.Timestamp created_at = 17 [(google.api.field_behavior) = OUTPUT_ONLY]; // 创建时间
+  google.protobuf.Timestamp updated_at = 18 [(google.api.field_behavior) = OUTPUT_ONLY]; // 更新时间
+  SourceWebsite source_website = 19; // 模型来源
+  string source_model_id = 20 [(validate.rules).string = {max_len: 100, ignore_empty: true, pattern: "^[a-zA-Z0-9_-]+/[a-zA-Z0-9._-]+$"}]; // 外部平台模型ID
+  ModelSpecs specs = 21; // 模型规格信息
+  google.protobuf.Struct extra_info = 22 [(validate.rules).message = {skip: true}]; // 扩展元数据（可选）
+  repeated ModelRevision revisions = 23 [(google.api.field_behavior) = OUTPUT_ONLY]; // 模型版本列表（仅当请求包含版本时返回）
+}
+
+// 模型版本源信息
+message ModelRevisionSource {
+  string id = 1 [(google.api.field_behavior) = OUTPUT_ONLY]; // 版本源唯一标识符
+  string source_website = 2; // 来源网站
+  string source_model_id = 3 [(validate.rules).string = {max_len: 100, pattern: "^[a-zA-Z0-9_-]+/[a-zA-Z0-9._-]+$"}]; // 来源模型ID
+  string source_version = 4 [(validate.rules).string = {max_len: 100, pattern: "^[a-zA-Z0-9._-]+$"}]; // 版本标识符
+  google.protobuf.Timestamp created_at = 5 [(google.api.field_behavior) = OUTPUT_ONLY]; // 创建时间
+  google.protobuf.Timestamp updated_at = 6 [(google.api.field_behavior) = OUTPUT_ONLY]; // 更新时间
+  string status = 7 [(validate.rules).string = {in: ["downloading", "available"]}]; // 下载状态
+  string file_storage_path = 8 [(validate.rules).string = {min_len: 1, max_len: 500, pattern: "^[a-zA-Z0-9._/-]+$"}]; // 本地存储路径，上限暂定500
+}
+
+// 模型版本信息
+message ModelRevision {
+  string id = 1 [(google.api.field_behavior) = OUTPUT_ONLY]; // 版本唯一标识符
+  string name = 2 [(validate.rules).string = {min_len: 1, max_len: 32, pattern: "^[a-zA-Z0-9._]+$"}]; // 版本名称
+  string model_id = 3 [(validate.rules).string = {uuid: true}]; // 关联的模型ID
+  optional string description = 4 [(validate.rules).string = {max_len: 1000}]; // 版本描述
+  google.protobuf.Timestamp created_at = 5 [(google.api.field_behavior) = OUTPUT_ONLY]; // 创建时间
+  google.protobuf.Timestamp available_at = 6 [(google.api.field_behavior) = OUTPUT_ONLY]; // 可用时间
+  google.protobuf.Timestamp updated_at = 7 [(google.api.field_behavior) = OUTPUT_ONLY]; // 更新时间
+  RevisionState state = 8 [(google.api.field_behavior) = OUTPUT_ONLY]; // 版本状态
+  ImportMethod import_method = 9 [(validate.rules).enum = {defined_only: true}]; // 导入方法
+  string source_id = 10 [(validate.rules).string = {uuid: true}]; // 关联的版本源ID
+  string file_mount_path = 11 [(validate.rules).string = {max_len: 500, ignore_empty: true, pattern: "^[a-zA-Z0-9._/-]+$"}]; // 挂载路径
+  string saveas_storage_path = 12 [(validate.rules).string = {max_len: 500, ignore_empty: true, pattern: "^[a-zA-Z0-9._/-]+$"}]; // 另存为存储路径
+  string readme = 13 [(validate.rules).string = {min_len: 1}]; // 模型文档
+  google.protobuf.Struct files = 14; // 文件列表信息
+  google.protobuf.Struct extra_info = 15 [(validate.rules).message = {skip: true}]; // 扩展元数据（可选）
+}
+
+// ========================================
+// 可复用的信息结构体
+// ========================================
+
+// 创建模型时的模型信息
+message ModelInfo {
+  string name = 1 [(validate.rules).string = {min_len: 2, max_len: 100, pattern: "^[\\p{Han}a-zA-Z0-9._-]+$"}]; // 模型名称
+  ModelType type = 2 [(validate.rules).enum = {defined_only: true}]; // 模型类型
+  string usage = 3 [(validate.rules).string = {min_len: 1, max_len: 50}]; // 模型用途
+  Language language = 4 [(validate.rules).enum = {defined_only: true}]; // 支持的语言
+  string cluster_id = 5 [(validate.rules).string = {uuid: true}]; // 集群ID
+  string organization_id = 6 [(validate.rules).string = {uuid: true, ignore_empty: true}]; // 组织ID
+  string project_id = 7 [(validate.rules).string = {uuid: true, ignore_empty: true}]; // 项目ID
+  repeated string frameworks = 8; // 支持的框架列表
+  string description = 9 [(validate.rules).string = {max_len: 1000}]; // 模型描述
+  string readme = 10 [(validate.rules).string = {min_len: 1}]; // 模型文档
+  SourceWebsite source_website = 11; // 模型来源
+  string source_model_id = 12 [(validate.rules).string = {max_len: 100, ignore_empty: true, pattern: "^[a-zA-Z0-9_-]+/[a-zA-Z0-9._-]+$"}]; // 外部平台模型ID
+  ModelSpecs specs = 13; // 模型规格信息
+  google.protobuf.Struct extra_info = 14 [(validate.rules).message = {skip: true}]; // 扩展元数据（可选）
+}
+
+// 创建版本时的版本信息
+message RevisionInfo {
+  string name = 1 [(validate.rules).string = {min_len: 1, max_len: 32, pattern: "^[a-zA-Z0-9._]+$"}]; // 版本名称
+  optional string description = 2 [(validate.rules).string = {max_len: 1000}]; // 版本描述
+  ImportMethod import_method = 3 [(validate.rules).enum = {defined_only: true}]; // 导入方法
+  string file_mount_path = 4 [(validate.rules).string = {max_len: 500, ignore_empty: true, pattern: "^[a-zA-Z0-9._/-]+$"}]; // 挂载路径
+  string readme = 5 [(validate.rules).string = {min_len: 1}]; // 模型文档
+  google.protobuf.Struct files = 6; // 文件列表信息
+  google.protobuf.Struct extra_info = 7 [(validate.rules).message = {skip: true}]; // 扩展元数据（可选）
+  
+  // 版本源信息
+  string source_version = 8 [(validate.rules).string = {max_len: 100, pattern: "^[a-zA-Z0-9._-]+$"}]; // 源版本标识符，Download创建
+  string saveas_storage_path = 9 [(validate.rules).string = {max_len: 500, ignore_empty: true, pattern: "^[a-zA-Z0-9._/-]+$"}]; // 源存储路径，SaveAs创建
+}
+
+// 更新模型信息（所有字段可选）
+message UpdateModelInfo {
+  string name = 1 [(validate.rules).string = {min_len: 2, max_len: 100, ignore_empty: true, pattern: "^[\\p{Han}a-zA-Z0-9._-]+$"}]; // 模型名称
+  string usage = 2 [(validate.rules).string = {min_len: 1, max_len: 50, ignore_empty: true}]; // 模型用途
+  Language language = 3; // 支持的语言
+  repeated string frameworks = 4; // 支持的框架列表
+  optional string description = 5 [(validate.rules).string = {max_len: 1000}]; // 模型描述
+  string readme = 6 [(validate.rules).string = {min_len: 1, ignore_empty: true}]; // 模型文档
+  ModelSpecs specs = 7; // 模型规格信息
+  google.protobuf.Struct extra_info = 8 [(validate.rules).message = {skip: true}]; // 扩展元数据（可选）
+}
+
+// 作业文件信息
+message JobFile {
+  string name = 1 [(validate.rules).string = {min_len: 1, max_len: 1000, pattern: "^[a-zA-Z0-9._-]+$"}]; // 文件名
+  string path = 2 [(validate.rules).string = {min_len: 1, max_len: 1000, pattern: "^[a-zA-Z0-9._/-]+$"}]; // 文件路径
+  int64 size = 3 [(validate.rules).int64.gte = 0]; // 文件大小（字节）
+  string checksum = 4 [(validate.rules).string = {max_len: 128, pattern: "^[a-fA-F0-9]{32}$"}]; // 文件校验和, md5
+  google.protobuf.Timestamp modified_at = 5; // 文件修改时间
+}
+
+// 作业状态信息
+message JobStatus {
+  string source_id = 1 [(validate.rules).string = {uuid: true}]; // 版本源ID
+  string status = 2 [(validate.rules).string = {in: ["SUCCESS", "FAILED"]}]; // 作业终态，因为只有终态会更新状态
+  optional string error_message = 3; // 错误信息（状态为FAILED时提供）
+  optional string storage_path = 4; // 存储路径（状态为SUCCESS时提供）
+  repeated JobFile files = 5; // 文件列表
+}
+
+// 删除失败项
+message DeleteFailureItem {
+  string id = 1; // 失败的ID（模型ID或版本ID）
+  string error_message = 2; // 失败原因
+}
