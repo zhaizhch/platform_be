@@ -1,0 +1,223 @@
+syntax = "proto3";
+
+option go_package = "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/modelrepo";
+package aipilot.v2.platformcenter.modelrepo;
+
+import "validate/validate.proto";
+import "google/api/field_behavior.proto";
+
+import "aipilot/v2/common/header.proto";
+import "aipilot/v2/common/paging.proto";
+import "aipilot/v2/platformcenter/modelrepo/types.proto";
+
+// ========================================
+// 请求和响应消息定义
+// ========================================
+
+// 查询模型列表请求
+message ListModelsRequest {
+  aipilot.v2.common.Header header = 1;
+  aipilot.v2.common.PagingRequest paging = 2; // 支持完整的分页和排序参数，支持sort和order
+  
+  // 查询选项
+  bool include_revisions = 11; // 是否包含模型版本列表
+  
+  // 过滤条件（所有条件均为可选，支持多种组合）
+  optional string name = 12; // 模型名称（模糊匹配）
+  repeated ModelType types = 13; // 模型类型列表
+  repeated string states = 14; // 模型状态列表
+  bool builtin = 15; // 是否内置模型
+  bool recommended = 16; // 是否推荐模型
+  optional string cluster_id = 17 [(validate.rules).string = {uuid: true, ignore_empty: true}]; // 集群ID
+  optional string organization_id = 18 [(validate.rules).string = {uuid: true, ignore_empty: true}]; // 组织ID
+  optional string project_id = 19 [(validate.rules).string = {uuid: true, ignore_empty: true}]; // 项目ID
+  int64 owner_id = 20 [(validate.rules).int64.gt = 0]; // 拥有者ID
+  repeated string frameworks = 21; // 框架列表
+  repeated Ownership ownerships = 22; // 属主类型列表（个人、项目、组织、平台）
+}
+
+// 查询模型列表响应
+message ListModelsResponse {
+  aipilot.v2.common.PagingInfo paging = 1; // 分页信息
+  repeated Model models = 2; // 模型列表
+}
+
+// 创建模型请求
+message CreateModelRequest {
+  aipilot.v2.common.Header header = 1;
+  
+  // 模型基本信息
+  ModelInfo model_info = 11; // 模型信息
+  
+  // 首个版本信息
+  RevisionInfo revision_info = 12; // 版本信息
+}
+
+// 创建模型响应
+message CreateModelResponse {
+  string model_id = 1; // 创建的模型UUID
+  string revision_id = 2; // 创建的版本UUID
+}
+
+// 批量删除模型请求
+message BatchDeleteModelsRequest {
+  aipilot.v2.common.Header header = 1;
+  repeated string model_ids = 11 [(validate.rules).repeated = {min_items: 1, max_items: 50, items: {string: {uuid: true}}}]; // 模型ID列表
+}
+
+// 批量删除模型响应
+message BatchDeleteModelsResponse {
+  bool all_success = 1; // 是否全部删除成功
+  repeated DeleteFailureItem failures = 2; // 删除失败的详情列表
+}
+
+// 获取模型详情请求
+message GetModelRequest {
+  aipilot.v2.common.Header header = 1;
+  string model_id = 11 [(validate.rules).string = {uuid: true}]; // 模型ID
+  bool include_revisions = 12; // 是否包含模型版本列表
+}
+
+// 获取模型详情响应
+message GetModelResponse {
+  Model model = 1; // 模型详情
+}
+
+// 更新模型请求
+message UpdateModelRequest {
+  aipilot.v2.common.Header header = 1;
+  string model_id = 11 [(validate.rules).string = {uuid: true}]; // 模型ID
+  
+  // 更新的模型信息
+  UpdateModelInfo model_info = 12; // 模型信息（所有字段可选）
+}
+
+// 设置模型推荐状态请求
+message SetModelRecommendRequest {
+  aipilot.v2.common.Header header = 1;
+  string model_id = 11 [(validate.rules).string = {uuid: true}]; // 模型ID
+  bool recommend = 12; // 是否推荐
+}
+
+// 模型统计请求
+message GetModelStatisticsRequest {
+  aipilot.v2.common.Header header = 1;
+  
+  string scope = 11 [(validate.rules).string = {in: ["platform", "organization", "project", "user"]}]; // 统计范围
+  string scope_id = 12 [(validate.rules).string = {uuid: true, ignore_empty: true}]; // 范围ID（当scope不为platform时必填）
+}
+
+// 模型统计响应
+message GetModelStatisticsResponse {
+  map<string, int32> counts = 1; // 不同类型模型的数量统计，key为模型类型（LLM/EMBEDDING/RERANK/MLLM），value为数量
+  int32 total = 2; // 所有类型模型的总数
+}
+
+// ========================================
+// 版本管理相关消息定义
+// ========================================
+
+// 获取模型版本列表请求
+message ListModelRevisionsRequest {
+  aipilot.v2.common.Header header = 1;
+  aipilot.v2.common.PagingRequest paging = 2; // 分页参数，默认按created_at倒序排列
+  string model_id = 11 [(validate.rules).string = {uuid: true}]; // 模型ID
+  // // nice to have, 暂不支持
+  // optional string name = 12; // 版本名称（模糊匹配）
+  // optional string state = 13; // 版本状态
+}
+
+// 获取模型版本列表响应
+message ListModelRevisionsResponse {
+  aipilot.v2.common.PagingInfo paging = 1; // 分页信息
+  repeated ModelRevision revisions = 2; // 版本列表
+}
+
+// 创建模型版本请求
+message CreateModelRevisionRequest {
+  aipilot.v2.common.Header header = 1;
+  string model_id = 11 [(validate.rules).string = {uuid: true}]; // 模型ID
+  
+  RevisionInfo revision_info = 12; // 版本信息
+}
+
+// 创建模型版本响应
+message CreateModelRevisionResponse {
+  string revision_id = 1; // 创建的版本ID
+}
+
+// 重新下载版本请求
+message RedownloadRevisionRequest {
+  aipilot.v2.common.Header header = 1;
+  string model_id = 11 [(validate.rules).string = {uuid: true}]; // 模型ID
+  string revision_id = 12 [(validate.rules).string = {uuid: true}]; // 版本ID
+}
+
+// 获取模型版本详情请求
+message GetModelRevisionRequest {
+  aipilot.v2.common.Header header = 1;
+  string model_id = 11 [(validate.rules).string = {uuid: true}]; // 模型ID
+  string revision_id = 12 [(validate.rules).string = {uuid: true}]; // 版本ID
+}
+
+// 获取模型版本详情响应
+message GetModelRevisionResponse {
+  ModelRevision revision = 1; // 版本详情
+}
+
+// 批量删除模型版本请求
+message BatchDeleteModelRevisionsRequest {
+  aipilot.v2.common.Header header = 1;
+  string model_id = 11 [(validate.rules).string = {uuid: true}]; // 模型ID
+  repeated string revision_ids = 12 [(validate.rules).repeated = {min_items: 1, max_items: 50, items: {string: {uuid: true}}}]; // 版本ID列表
+}
+
+// 批量删除模型版本响应
+message BatchDeleteModelRevisionsResponse {
+  bool all_success = 1; // 是否全部删除成功
+  repeated DeleteFailureItem failures = 2; // 删除失败的详情列表
+}
+
+// 分享模型版本请求
+message ShareModelRevisionRequest {
+  aipilot.v2.common.Header header = 1;
+  string model_id = 11 [(validate.rules).string = {uuid: true}]; // 原模型ID
+  string revision_id = 12 [(validate.rules).string = {uuid: true}]; // 原版本ID
+  
+  // 分享范围设置
+  string share_scope = 13 [(validate.rules).string = {in: ["public", "organization", "project"]}]; // 分享范围，不支持user
+  string scope_id = 14 [(validate.rules).string = {uuid: true, ignore_empty: true}]; // 范围ID, 分享为public时可以不填
+  optional string description = 15; // 分享描述，为以后需要管理员接受时留接口
+  
+  // 新模型信息（分享时创建新模型）
+  ModelInfo model_info = 16; // 新模型的基本信息
+  
+  // 新版本信息（可重新命名版本）
+  optional string revision_name = 17 [(validate.rules).string = {min_len: 1, max_len: 255, pattern: "^[a-zA-Z0-9._]+$"}]; // 新版本名称，不填则使用原版本名称
+  optional string revision_description = 18; // 新版本描述，不填则使用原版本描述
+}
+
+// 分享模型版本响应
+message ShareModelRevisionResponse {
+  string model_id = 1; // 分享后创建的新模型ID
+  string revision_id = 2; // 分享后创建的新版本ID
+}
+
+// 删除项目下的模型请求
+message DeleteProjectModelsRequest {
+  aipilot.v2.common.Header header = 1;
+  string project_id = 11 [(validate.rules).string = {uuid: true}]; // 项目ID
+  bool force = 12; // 是否强制删除，默认为true
+}
+
+// 删除项目下的模型响应
+message DeleteProjectModelsResponse {
+  bool all_success = 1; // 是否全部删除成功
+  repeated DeleteFailureItem failures = 2; // 删除失败的详情列表
+}
+
+// 更新作业状态请求
+message UpdateJobStatusRequest {
+  aipilot.v2.common.Header header = 1;
+  repeated JobStatus jobs = 11 [(validate.rules).repeated = {min_items: 1}]; // 作业状态列表
+}
