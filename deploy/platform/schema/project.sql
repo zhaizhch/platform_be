@@ -126,7 +126,7 @@ CREATE INDEX IF NOT EXISTS idx_status_deleted ON user_peer_relations (status) WH
 
 -- 用户在关系中的角色，由于一个用户可在同一个组织/项目中有多个role, 因此分拆出该表;
 -- 此表总是和user_peer_relations一起使用
-CREATE TABLE  IF NOT EXISTS user_relation_roles (
+CREATE TABLE IF NOT EXISTS user_relation_roles (
     id UUID PRIMARY KEY,
     -- 由于所有业务逻辑删除目前均为软删，ON DELETE CASCADE暂时对通过业务逻辑执行的不起实际作用
     user_peer_relation_id UUID NOT NULL REFERENCES user_peer_relations(id) ON DELETE CASCADE,

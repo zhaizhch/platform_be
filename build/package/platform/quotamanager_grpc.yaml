@@ -1,0 +1,37 @@
+name: &Name QuotaManagerServer
+kind: grpc-server
+meta:
+  ports:
+    grpc: 7090
+    metrics: 9090
+
+exposes:
+  grpc:
+    kind: grpc-endpoint
+    port: ${meta.ports.grpc}
+    services:
+      - name: PMCService
+        pystub: platform:v2.projectmanager.project_pb2_grpc.PMCServiceStub
+
+commands:
+  start:
+    cmds:
+      - ./bin/quotamanager
+    flags:
+      name: *Name
+      service-port: ${meta.ports.grpc}
+      monitor-port: ${meta.ports.metrics}
+      config-path: configs/**/[^.]*.yaml
+      center-endpoint: ${PlatformCenter:exposes.grpc}
+
+localfvt:
+  scope: case
+  patches:
+    - action: allocate-port
+      target: meta.ports.grpc
+    - action: allocate-port
+      target: meta.ports.metrics
+    - action: append-kv-pairs
+      target: commands.start.flags
+      values:
+        fake-k8s-client: true
