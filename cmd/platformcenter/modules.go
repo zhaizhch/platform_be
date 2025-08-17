@@ -30,7 +30,7 @@ func BuildServices(platformServer server.PlatformServer, args *Arguments) ([]ser
 	}
 
 	// todo: remove jm endpoint
-	jobManagerService, err := jmsvc.NewService(args.InternalJobManagerEndpoint, platformServer.GetComponents().GetDB())
+	jobManagerService, err := jmsvc.NewService(args.InternalJobManagerEndpoint, platformServer.GetComponents())
 	if err != nil {
 		zap.S().Errorf("failed to create job manager service: %v", err)
 		return nil, errors.NewRPCError(codes.CreateServiceError, "failed to create job manager service")

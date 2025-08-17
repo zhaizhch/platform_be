@@ -3,8 +3,9 @@ package repo
 import (
 	"context"
 
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/domain"
 	"gorm.io/gorm"
+
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/domain"
 )
 
 type (

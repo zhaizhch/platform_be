@@ -4,12 +4,12 @@ import (
 	"context"
 	"fmt"
 
+	"gitlab.bjuci.io/platform-be/internal/common/components"
 	"gitlab.bjuci.io/platform-be/internal/common/grpcdial"
 	"gitlab.bjuci.io/platform-be/internal/common/interceptor/timeout"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/jobmanager"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
-	"gorm.io/gorm"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"google.golang.org/grpc"
@@ -29,7 +29,7 @@ var _ server.PlatformServiceWithGateway = new(JobManagerPlatformService)
 // NewService create service.
 func NewService(
 	jmEndpoint string,
-	db *gorm.DB,
+	components components.PlatformComponents,
 ) (server.PlatformServiceWithGateway, error) {
 	jmConn, err := grpc.NewClient(jmEndpoint, grpcdial.GrpcDialOptions(grpcdial.SetGrpcDialOptionParams(timeout.InfinityTimeout))...)
 	if err != nil {
@@ -39,7 +39,7 @@ func NewService(
 	// todo: remove this conn
 	svc := &JobManagerPlatformService{
 		internalJMClient:  pb.NewJobManagerServiceClient(jmConn),
-		JobManagerService: JobManagerService{db: db},
+		JobManagerService: JobManagerService{db: components.GetDB()},
 	}
 	svc.PlatformServiceBase.AddDownwardClientConn("jobmanager", jmConn)
 

@@ -237,7 +237,7 @@ func NewPlatformServer(opts Options) (PlatformServer, error) {
 		resourceClient:       client.NewResourceClientOrDie(opts.ResourceClientOptions),
 		controllerWorkerNum:  opts.WorkerNum,
 		schedulePeriod:       opts.SchedulePeriod,
-		// disablePanicRecovery: opts.DisablePanicRecovery,
+		disablePanicRecovery: opts.DisablePanicRecovery,
 		enableNetworkConfig:  opts.EnableNetworkConfig,
 	}
 	s.httpStatusConverter = platformcodes.Factory.GetHTTPCode
@@ -332,7 +332,7 @@ func (s *platformCommonServer) initializeGrpcServer() error {
 	}...)
 
 	if !s.disablePanicRecovery {
-		interceptors = append(interceptors, recovery.UnaryServerInterceptor(zap.S(), true, true))
+		interceptors = append(interceptors, recovery.UnaryServerInterceptor(zap.S(), true))
 	}
 
 	if s.authFuncBuilder != nil {

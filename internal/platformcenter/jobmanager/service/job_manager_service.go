@@ -3,26 +3,28 @@ package service
 import (
 	"context"
 
+	"go.uber.org/zap"
+	"google.golang.org/protobuf/types/known/emptypb"
+	"gorm.io/gorm"
+
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/domain"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/repo"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
-	"go.uber.org/zap"
-	"google.golang.org/protobuf/types/known/emptypb"
-	"gorm.io/gorm"
 )
 
 type JobManagerService struct {
 	pb.UnimplementedJobManagerServiceServer
-	db       *gorm.DB
+	db *gorm.DB
 }
 
 var _ pb.JobManagerServiceServer = new(JobManagerService)
 
 // CreateJob implements jobmanager.JobManagerServiceServer.
 func (s *JobManagerService) CreateJob(ctx context.Context, req *pb.CreateJobRequest) (*pb.CreateJobResponse, error) {
+	// todo: 解析Header，校验&traceID
 	job := convertJobAPI(req)
 	if err := repo.JobRepo.AddJob(ctx, s.db, job); err != nil {
 		zap.S().Errorf("CreateJob failed: %v", err)

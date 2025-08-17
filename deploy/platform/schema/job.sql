@@ -1,6 +1,6 @@
 CREATE TABLE IF NOT EXISTS jobs (
    id              uuid      PRIMARY KEY      NOT NULL,
-   owner_id        INT,
+   owner_id        BIGINT,
    queue_id        uuid NOT NULL,
    project_id      uuid NOT NULL,
    orgnization_id  uuid NOT NULL,
@@ -14,4 +14,5 @@ CREATE TABLE IF NOT EXISTS jobs (
    deleted_at      TIMESTAMP WITH TIME ZONE
 );
 
-CREATE INDEX ecda ON jobs (created_at, deleted_at);
+CREATE INDEX idx_job_del_created ON jobs (deleted_at, created_at);
+CREATE INDEX idx_job_del_proj ON jobs (deleted_at, project_id);
