@@ -10,11 +10,24 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
+type EventType = int32
+
+const (
+	// LaunchJob to launch job
+	LaunchJob EventType = 0
+	// UpdateJobStatus to update job status
+	UpdateJobStatus EventType = 1
+	// UpdatePodStatus to update pod status
+	UpdatePodStatus EventType = 2
+	// CancelJob to cancel job
+	CancelJob EventType = 3
+)
+
 type Thing struct {
 	sync.Mutex
 	State        types.State
 	ID           types.UUID
-	StateMachine *Machine
+	StateMachine *Machine[EventType, types.State]
 	ExitState    types.State
 }
 
@@ -47,7 +60,7 @@ func (t *Thing) Release() {
 func (t *Thing) InitializeStateMachine() {}
 
 // GetStateMachine func
-func (t *Thing) GetStateMachine() *Machine {
+func (t *Thing) GetStateMachine() *Machine[EventType, types.State] {
 	return t.StateMachine
 }
 
@@ -74,8 +87,8 @@ func (lj *MockLaunchEvent) Post() error {
 
 // TestMachineTransition func
 func TestMachineTransition(t *testing.T) {
-	rules := Ruleset{}
-	rules.AddRule(&Rule{
+	rules := Ruleset[EventType, types.State]{}
+	rules.AddRule(&Rule[EventType, types.State]{
 		Event:     LaunchJob,
 		Originals: []types.State{types.Pending, types.Cancelled},
 		Exits:     []types.State{types.Running}})

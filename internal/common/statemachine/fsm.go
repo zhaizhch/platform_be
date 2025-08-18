@@ -8,38 +8,55 @@ import (
 	"go.uber.org/zap"
 )
 
-type EventType = int32
 
-const (
-	// LaunchJob to launch job
-	LaunchJob EventType = 0
-	// UpdateJobStatus to update job status
-	UpdateJobStatus EventType = 1
-	// UpdatePodStatus to update pod status
-	UpdatePodStatus EventType = 2
-	// CancelJob to cancel job
-	CancelJob EventType = 3
-)
+type EventTypeInterface interface {
+	~int32 | ~string | ~int
+}
+
+type StateInterface interface {
+	~int32 | ~string | ~int
+}
 
 // Event interface
-type Event interface {
+type Event[E EventTypeInterface, S StateInterface] interface {
 	// GetEventType return type
-	GetEventType() EventType
+	GetEventType() E
 	// Execute execute main logic
-	Execute() (types.State, error)
+	Execute() (S, error)
 	// Post execute some post operation, like update DB
 	Post() error
 }
 
+// type (
+// 	TmpType      string
+// 	TmpType2 int32
+// 	TmpInterface interface {
+// 		String()
+// 	}
+// 	StateInterface interface {
+// 		~string|~int32|~int
+// 	}
+// 	TmpRule [S StateInterface] struct {
+// 		State S
+// 	}
+// )
+
+// String implements TmpInterface.
+// func (t *TmpType) String() {
+// 	panic("unimplemented")
+// }
+
+// var _ TmpInterface = new(TmpType)
+
 // Rule implement
-type Rule struct {
-	Event     EventType
-	Originals []types.State
-	Exits     []types.State
+type Rule[E EventTypeInterface, S StateInterface] struct {
+	Event     E
+	Originals []S
+	Exits     []S
 }
 
 // VerifyEnterState verify enter state
-func (t *Rule) VerifyEnterState(state types.State) bool {
+func (t *Rule[E, S]) VerifyEnterState(state S) bool {
 	for _, value := range t.Originals {
 		if value == state {
 			return true
@@ -49,7 +66,7 @@ func (t *Rule) VerifyEnterState(state types.State) bool {
 }
 
 // VerifyExitState verify exit state
-func (t *Rule) VerifyExitState(state types.State) bool {
+func (t *Rule[E, S]) VerifyExitState(state S) bool {
 	for _, value := range t.Exits {
 		if value == state {
 			return true
@@ -59,17 +76,17 @@ func (t *Rule) VerifyExitState(state types.State) bool {
 }
 
 // Ruleset stores the rules for the state machine.
-type Ruleset map[EventType]*Rule
+type Ruleset[E EventTypeInterface, S StateInterface] map[E]*Rule[E, S]
 
 // Stater can be passed into the FSM. The Stater is responsible for setting
 // its own default state. Behavior of a Stater without a State is undefined.
-type Stater interface {
+type Stater[E EventTypeInterface, S StateInterface] interface {
 	// GetID func
 	GetID() types.UUID
 	// CurrentState func
-	CurrentState() types.State
+	CurrentState() S
 	// SetState func
-	SetState(types.State)
+	SetState(S)
 	// Acquire func
 	Acquire()
 	// Release func
@@ -77,18 +94,18 @@ type Stater interface {
 	// InitializeStateMachine func
 	InitializeStateMachine()
 	// GetStateMachine func
-	GetStateMachine() *Machine
+	GetStateMachine() *Machine[E, S]
 }
 
 // AddRule adds Guards for the given Rule
-func (r Ruleset) AddRule(t *Rule) {
+func (r Ruleset[E, S]) AddRule(t *Rule[E, S]) {
 	r[t.Event] = t
 }
 
 // CreateRuleset will establish a ruleset with the provided transitions.
 // This eases initialization when storing within another structure.
-func CreateRuleset(transitions ...*Rule) Ruleset {
-	r := Ruleset{}
+func CreateRuleset[E EventTypeInterface, S StateInterface](transitions ...*Rule[E, S]) Ruleset[E, S] {
+	r := Ruleset[E, S]{}
 
 	for _, t := range transitions {
 		r.AddRule(t)
@@ -100,28 +117,28 @@ func CreateRuleset(transitions ...*Rule) Ruleset {
 // Machine is a pairing of Rules and a Subject.
 // The subject or rules may be changed at any time within
 // the machine's lifecycle.
-type Machine struct {
-	Rules   Ruleset
-	Subject Stater
+type Machine[E EventTypeInterface, S StateInterface] struct {
+	Rules   Ruleset[E, S]
+	Subject Stater[E, S]
 }
 
 // WithSubject is intended to be passed to New to set the Subject
-func WithSubject(s Stater) func(*Machine) {
-	return func(m *Machine) {
+func WithSubject[E EventTypeInterface, S StateInterface](s Stater[E, S]) func(*Machine[E, S]) {
+	return func(m *Machine[E, S]) {
 		m.Subject = s
 	}
 }
 
 // WithRules is intended to be passed to New to set the Rules
-func WithRules(r Ruleset) func(*Machine) {
-	return func(m *Machine) {
+func WithRules[E EventTypeInterface, S StateInterface](r Ruleset[E, S]) func(*Machine[E, S]) {
+	return func(m *Machine[E, S]) {
 		m.Rules = r
 	}
 }
 
 // New initializes a machine
-func New(opts ...func(*Machine)) *Machine {
-	var m Machine
+func New[E EventTypeInterface, S StateInterface](opts ...func(*Machine[E, S])) *Machine[E, S] {
+	var m Machine[E, S]
 
 	for _, opt := range opts {
 		opt(&m)
@@ -130,7 +147,7 @@ func New(opts ...func(*Machine)) *Machine {
 	return &m
 }
 
-func (m Machine) doTransition(event Event) error {
+func (m Machine[E, S]) doTransition(event Event[E, S]) error {
 	m.Subject.Acquire()
 	defer m.Subject.Release()
 
@@ -162,7 +179,7 @@ func (m Machine) doTransition(event Event) error {
 }
 
 // Transition attempts to move the Subject to the Goal state.
-func (m Machine) Transition(event Event) error {
+func (m Machine[E, S]) Transition(event Event[E, S]) error {
 	err := m.doTransition(event)
 	if err != nil {
 		zap.S().Errorf("state transition error: %v", err)
