@@ -22,9 +22,7 @@ func (s *Service) CreateServingTask(ctx context.Context, req *pb.CreateServingTa
 		//一般拦截器会正确设置，这里不需要记日志
 		return nil, err
 	}
-	userID, _, _ := types.GetHeaderInfo(req.Header)
-	// 设置trace id到上下文中
-	traceID, _ := types.GetTraceInfo(req.Header)
+	userID, _, _, traceID := types.GetHeaderInfo(req.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 
 	logger := trace.GetLogger(ctx)
@@ -70,9 +68,8 @@ func (s *Service) DeleteServingTask(ctx context.Context, req *pb.InferenceResour
 		//一般拦截器会正确设置，这里不需要记日志
 		return nil, err
 	}
-	userID, _, projectID := types.GetHeaderInfo(req.Header)
+	userID, _, projectID, traceID := types.GetHeaderInfo(req.Header)
 	// 设置trace id到上下文中
-	traceID, _ := types.GetTraceInfo(req.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 
 	logger := trace.GetLogger(ctx)
