@@ -67,7 +67,7 @@ func ValidateHeader(header *common.Header, uid, username, org, proj bool) error 
 }
 
 // GetHeaderInfo get header info by pbcommon.Header and return
-func GetHeaderInfo(in *common.Header) (userID int64, organization UUID, projectID UUID) {
+func GetHeaderInfo(in *common.Header) (userID int64, organization, projectID UUID, traceID string) {
 	if len(in.GetContext().GetOrganizationId()) != 0 {
 		organization = MustParseUUID(in.GetContext().GetOrganizationId())
 	}
@@ -77,5 +77,23 @@ func GetHeaderInfo(in *common.Header) (userID int64, organization UUID, projectI
 	userID = in.GetUser().GetId()
 	//token info
 	//trace info
-	return userID, organization, projectID
+	traceID, _ = GetTraceInfo(in)
+	return userID, organization, projectID, traceID
+}
+
+// GetTraceInfo get Trace info by pbcommon.Header and return
+func GetTraceInfo(in *common.Header) (traceID string, debug bool) {
+	debug = false
+	if in.Trace != nil {
+		if len(in.GetTrace().GetId()) != 0 {
+			traceID = in.GetTrace().GetId()
+		}
+		if in.GetTrace().GetDebug() {
+			debug = true
+		}
+	}
+	if len(traceID) == 0 {
+		traceID = NewUUID().String()
+	}
+	return traceID, debug
 }

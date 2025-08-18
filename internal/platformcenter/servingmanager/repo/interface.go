@@ -3,6 +3,7 @@ package repo
 import (
 	"context"
 
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
 
 	"gorm.io/gorm"
@@ -35,17 +36,17 @@ type ServingTaskRepoInterface interface {
 	// Get 根据主键ID查询任务。
 	// - ctx: 上下文
 	// - tx: 事务/DB句柄
-	// - id: 任务ID（UUID字符串）
+	// - id: 任务ID
 	// 返回任务对象和错误信息。
-	Get(ctx context.Context, tx *gorm.DB, id string) (*api.ServingTaskPO, error)
+	Get(ctx context.Context, tx *gorm.DB, id types.UUID) (*api.ServingTaskPO, error)
 
 	// GetForUpdate 根据主键ID查询任务并加行级锁（FOR UPDATE）。
 	// 适用于需要在事务中更新记录的场景，避免并发写冲突。
 	// - ctx: 上下文
 	// - tx: 事务/DB句柄
-	// - id: 任务ID（UUID字符串）
+	// - id: 任务ID
 	// 返回任务对象和错误信息。
-	GetForUpdate(ctx context.Context, tx *gorm.DB, id string) (*api.ServingTaskPO, error)
+	GetForUpdate(ctx context.Context, tx *gorm.DB, id types.UUID) (*api.ServingTaskPO, error)
 
 	// List 按过滤条件、分页与排序查询任务列表。
 	// - ctx: 上下文
@@ -59,7 +60,7 @@ type ServingTaskRepoInterface interface {
 	// - tx: 事务/DB句柄
 	// - param: 查询参数（包含过滤条件）
 	// 返回：满足条件的总数、错误信息。
-	Count(ctx context.Context, tx *gorm.DB, param api.ServingTaskQueryParams) (int, error)
+	Count(ctx context.Context, tx *gorm.DB, param api.ServingTaskQueryParams) (int64, error)
 }
 
 // 发布服务仓库接口
@@ -79,6 +80,13 @@ type InferServiceRepoInterface interface {
 	// 返回错误信息。
 	Delete(ctx context.Context, tx *gorm.DB, service *api.InferServicePO) error
 
+	// Delete 删除一条在线推理任务时清理服务发布表。
+	// - ctx: 上下文
+	// - tx: 事务/DB句柄
+	// - task_id: 被删除的在线推理任务
+	// 返回错误信息。
+	DeleteByServingTask(ctx context.Context, tx *gorm.DB, task_id types.UUID) error
+
 	// Update 更新一条已发布推理服务记录。
 	// - ctx: 上下文
 	// - tx: 事务/DB句柄
@@ -89,9 +97,9 @@ type InferServiceRepoInterface interface {
 	// Get 根据主键ID查询已发布推理服务。
 	// - ctx: 上下文
 	// - tx: 事务/DB句柄
-	// - id: 发布服务ID（UUID字符串）
+	// - id: 发布服务ID
 	// 返回发布服务对象和错误信息。
-	Get(ctx context.Context, tx *gorm.DB, id string) (*api.InferServicePO, error)
+	Get(ctx context.Context, tx *gorm.DB, id types.UUID) (*api.InferServicePO, error)
 
 	// List 按过滤条件、分页与排序查询发布服务列表。
 	// - ctx: 上下文
@@ -105,5 +113,5 @@ type InferServiceRepoInterface interface {
 	// - tx: 事务/DB句柄
 	// - param: 查询参数（包含过滤条件）
 	// 返回：满足条件的总数、错误信息。
-	Count(ctx context.Context, tx *gorm.DB, param api.InferServiceQueryParams) (int, error)
+	Count(ctx context.Context, tx *gorm.DB, param api.InferServiceQueryParams) (int64, error)
 }

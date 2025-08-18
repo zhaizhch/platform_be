@@ -27,4 +27,6 @@ var (
 	CreateServiceError = Factory.RegisterCode("990009", "CreateServiceError", codes.Internal, http.StatusInternalServerError)
 	// PermissionDenied means the request is denied without required permissions
 	PermissionDenied = Factory.RegisterCode("990010", "PermissionDenied", codes.PermissionDenied, http.StatusForbidden)
+	// Unimplemented means the method is not implemented by now
+	Unimplemented = Factory.RegisterCode("990011", "Unimplemented", codes.Internal, http.StatusInternalServerError)
 )

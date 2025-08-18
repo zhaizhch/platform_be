@@ -5,6 +5,48 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
 )
 
+// 定义枚举来表示在线推理任务的状态: 未部署/部署中/已部署/部署失败/停止中/scaling
+
+// ServingTaskState 在线推理任务状态
+// 数值会被保存为 int，与持久化模型中的 state 字段兼容
+// 注意：如需变更数值，请同时评估与存量数据、前后端协议的兼容性
+// 0: 未指定, 1: 未部署, 2: 部署失败，3: 部署中, 4: 已部署, 5: 扩缩容中， 6: 停止中
+// 若有需要，可在后续扩展更多状态
+type ServingTaskState int
+
+const (
+	ServingTaskStateUnspecified  ServingTaskState = iota // 未指定
+	ServingTaskStateNotDeployed                          // 未部署
+	ServingTaskStateDeployFailed                         // 部署失败
+	ServingTaskStateDeploying                            // 部署中
+	ServingTaskStateDeployed                             // 已部署
+	ServingTaskStateScaling                              // 扩缩容中 (scaling)
+	ServingTaskStateStopping                             // 停止中
+)
+
+// String 返回该状态的英文标识
+func (s ServingTaskState) String() string {
+	switch s {
+	case ServingTaskStateUnspecified:
+		return "unspecified"
+	case ServingTaskStateNotDeployed:
+		return "undeployed"
+	case ServingTaskStateDeploying:
+		return "deploying"
+	case ServingTaskStateDeployed:
+		return "deployed"
+	case ServingTaskStateDeployFailed:
+		return "deploy_failed"
+	case ServingTaskStateStopping:
+		return "stopping"
+	case ServingTaskStateScaling:
+		return "scaling"
+	default:
+		return "unspecified"
+	}
+}
+
+// ServingTask 在线推理任务的对象
 type ServingTask struct {
 	api.ServingTaskPO
 
@@ -73,6 +115,7 @@ type DataplaneInfo struct {
 	Status   int32  `json:"status"`
 }
 
+// InferService 发布推理服务的对象
 type InferService struct {
 	api.InferServicePO
 

@@ -16,11 +16,11 @@ type TraceInfo struct {
 	User int64
 }
 
-// SetTraceInfo 将包含 TraceID 和 User 的结构体存入 context
-func SetTraceInfo(ctx context.Context, traceID string, traceUser int64) context.Context {
+// SetTraceInfo 将包含 TraceID 和 UserID 的结构体存入 context
+func SetTraceInfo(ctx context.Context, traceID string, userID int64) context.Context {
 	info := TraceInfo{
 		ID:   traceID,
-		User: traceUser,
+		User: userID,
 	}
 	return context.WithValue(ctx, traceInfoKey, info)
 }
