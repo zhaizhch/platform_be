@@ -1,0 +1,63 @@
+package api
+
+import (
+	"time"
+
+	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gorm.io/datatypes"
+)
+
+// Dataset 数据集表结构体
+type Dataset struct {
+	types.BaseModel
+
+	Name           string         `json:"name" gorm:"not null;size:255"`
+	CreatorID      int64          `json:"creator_id" gorm:"not null"`
+	ClusterID      *types.UUID    `json:"cluster_id" gorm:"type:uuid"`
+	OrganizationID *types.UUID    `json:"organization_id" gorm:"type:uuid"`
+	ProjectID      *types.UUID    `json:"project_id" gorm:"type:uuid"`
+	OwnerID        int64          `json:"owner_id" gorm:"not null"`
+	Description    *string        `json:"description" gorm:"type:text"`
+	Category       string         `json:"category" gorm:"not null;size:255"`
+	Format         string         `json:"format" gorm:"not null;size:255"`
+	Type           string         `json:"type" gorm:"not null;size:50"`
+	Tags           datatypes.JSON `json:"tags" gorm:"type:jsonb"`
+	AvailableAt    *time.Time     `json:"available_at" gorm:"type:timestamp with time zone"`
+	SourceName     string         `json:"source_name" gorm:"not null;size:255"`
+	ExtraInfo      datatypes.JSON `json:"extra_info" gorm:"type:jsonb"`
+}
+
+func (Dataset) TableName() string {
+	return "dataset"
+}
+
+// DatasetVersion 数据集版本表结构体
+type DatasetVersion struct {
+	types.BaseModel
+
+	DatasetID    types.UUID     `json:"dataset_id" gorm:"not null;type:uuid"`
+	Name         string         `json:"name" gorm:"not null;size:255"`
+	Description  *string        `json:"description" gorm:"type:text"`
+	TotalSize    int64          `json:"total_size" gorm:"default:0"`
+	AvailableAt  *time.Time     `json:"available_at" gorm:"type:timestamp with time zone"`
+	Status       string         `json:"status" gorm:"not null;size:50"`
+	ImportMethod string         `json:"import_method" gorm:"not null;size:50"`
+	SourceID     *types.UUID    `json:"source_id" gorm:"type:uuid"`
+	StoragePath  *string        `json:"storage_path" gorm:"type:text"`
+	ExtraInfo    datatypes.JSON `json:"extra_info" gorm:"type:jsonb"`
+}
+
+func (DatasetVersion) TableName() string {
+	return "dataset_version"
+}
+
+// DatasetVersionSource 数据集版本源表结构体
+type DatasetVersionSource struct {
+	types.BaseModel
+
+	FileStoragePath string `json:"file_storage_path" gorm:"not null;size:255"`
+}
+
+func (DatasetVersionSource) TableName() string {
+	return "dataset_version_source"
+}

@@ -1,0 +1,52 @@
+package repo
+
+import (
+	"context"
+
+	"gorm.io/gorm"
+
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
+)
+
+// DatasetVersionRepository GORM数据集版本仓库实现
+type DatasetVersionRepository struct {
+	db *gorm.DB
+}
+
+// NewDatasetVersionRepository 创建GORM数据集版本仓库实例
+func NewDatasetVersionRepository(db *gorm.DB) *DatasetVersionRepository {
+	return &DatasetVersionRepository{db: db}
+}
+
+// Create 创建版本
+func (r *DatasetVersionRepository) Create(ctx context.Context, version *api.DatasetVersion) error {
+	return nil
+}
+
+// GetByID 根据ID获取版本
+func (r *DatasetVersionRepository) GetByID(ctx context.Context, id string) (*api.DatasetVersion, error) {
+	return nil, nil
+}
+
+// GetByDatasetID 根据数据集ID获取版本列表
+func (r *DatasetVersionRepository) GetByDatasetID(ctx context.Context, datasetID string, paging *api.PagingRequest) ([]*api.DatasetVersion, int64, error) {
+	// TODO: 实现根据数据集ID获取版本列表逻辑
+	return nil, 0, nil
+}
+
+// Update 更新版本
+func (r *DatasetVersionRepository) Update(ctx context.Context, version *api.DatasetVersion) error {
+	return nil
+}
+
+// BatchDelete 批量删除版本
+func (r *DatasetVersionRepository) BatchDelete(ctx context.Context, ids []string) (*api.BatchDeletionResult, error) {
+	// TODO: 实现批量删除版本逻辑
+	return nil, nil
+}
+
+// BatchGet 批量获取版本
+func (r *DatasetVersionRepository) BatchGet(ctx context.Context, versionIDs []*string) (*api.DatasetVersionMini, error) {
+	// TODO: 实现批量获取版本逻辑
+	return nil, nil
+}

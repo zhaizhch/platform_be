@@ -1,0 +1,69 @@
+package business
+
+import (
+	"context"
+
+	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
+	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+)
+
+// DatasetManager 定义数据集管理的业务接口
+type DatasetManager interface {
+	// CreateDataset 创建数据集
+	CreateDataset(ctx context.Context, dataset *DatasetInfo, version *DatasetVersionInfo) (*DatasetCreationResult, error)
+
+	// ListDatasets 列出数据集
+	ListDatasets(ctx context.Context, paging *api.PagingRequest, filter *api.DatasetFilter) (*[]DatasetListItem, int64, error)
+
+	// GetDataset 获取数据集详情
+	GetDataset(ctx context.Context, datasetID string, includeVersions bool) (*DatasetDetailResult, error)
+
+	// UpdateDataset 更新数据集
+	UpdateDataset(ctx context.Context, datasetID string, updateInfo *DatasetUpdateInfo) error
+
+	// DeleteDataset 删除数据集
+	DeleteDataset(ctx context.Context, datasetID string, force bool) error
+
+	// CountDatasets 统计数据集
+	CountDatasets(ctx context.Context, scopeType string, scopeID string) (*api.DatasetCountResult, error)
+
+	// DeleteScopedDataset 删除指定范围内的数据集
+	DeleteScopedDataset(ctx context.Context, scopeType string, scopeID string) (*api.ScopedDeletionResult, error)
+}
+
+// DatasetVersionManager 定义数据集版本管理的业务接口
+type DatasetVersionManager interface {
+	// UploadVersionFile 上传版本文件
+	UploadVersionFile(ctx context.Context, header *common.Header, datasetID string, versionID string) error
+
+	// AddVersion 添加版本
+	AddVersion(ctx context.Context, datasetID string, version *DatasetVersionInfo) (id types.UUID, err error)
+
+	// GetVersion 获取版本详情
+	GetVersion(ctx context.Context, datasetID string, versionID string, paging *api.PagingRequest, path string) (*api.DatasetVersion, error)
+
+	// UpdateVersion 更新版本
+	UpdateVersion(ctx context.Context, datasetID string, versionID string, description string) error
+
+	// BatchDeleteVersions 批量删除版本
+	BatchDeleteVersions(ctx context.Context, datasetID string, versionIDs []string, force bool) (*api.BatchDeletionResult, error)
+
+	// ListVersions 列出版本
+	ListVersions(ctx context.Context, datasetID string, paging *api.PagingRequest) (*[]DatasetVersionListItem, int, error)
+
+	// ListVersionFiles 列出版本文件
+	ListVersionFiles(ctx context.Context, datasetID string, versionID string, paging *api.PagingRequest, path string) (*api.VersionFileListResult, error)
+
+	// BatchGetVersions 批量获取版本
+	BatchGetVersions(ctx context.Context, versionIDs []*string) ([]*api.DatasetVersionMini, error)
+
+	// VersionComplete 版本完成
+	VersionComplete(ctx context.Context, datasetID string, versionID string) error
+
+	// DeleteTempFiles 删除临时文件
+	DeleteTempFiles(ctx context.Context, datasetID string, versionID string, fileNames []string, deleteAllFiles bool) (*TempFileDeletionResult, error)
+
+	// ShareVersion 分享版本
+	ShareVersion(ctx context.Context, datasetID string, versionID string, options *ShareVersionOptions) error
+}

@@ -20,6 +20,8 @@ exposes:
         pystub: aipilot.v2.platformcenter.ticketmanager.ticket_pb2_grpc:TicketManagerServiceStub
       - name: ImageService
         pystub: aipilot.v2.platformcenter.imagemanager.image_pb2_grpc:ImageServiceStub
+      - name: DatasetManagerService
+        pystub: aipilot.v2.platformcenter.ticketmanager.ticket_pb2_grpc:DatasetManagerServiceStub
   restful:
     kind: http-endpoint
     port: ${meta.ports.restful}
