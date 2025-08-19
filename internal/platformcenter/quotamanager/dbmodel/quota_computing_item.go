@@ -26,6 +26,9 @@ type QuotaQueryParams struct {
 
 // CreateComputeQuotaItems defines the method to create computing quota items in the database
 func (q *quotaAccessor) CreateComputeQuotaItems(db *gorm.DB, quotaItems []*api.QuotaComputingItem) error {
+	if len(quotaItems) == 0 {
+		return nil // No items to create
+	}
 	return db.CreateInBatches(quotaItems, BatchSize).Error
 }
 

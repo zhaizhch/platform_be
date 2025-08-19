@@ -29,6 +29,7 @@ type arguments struct {
 func parseArguments() (args arguments) {
 	flag.StringVar(&args.Name, "name", "quota-manager", "Name of this server instance.")
 
+	flag.StringVar(&args.ConfigPath, "config-path", "", "Path to configuration file.")
 	flag.IntVar(&args.ServicePort, "service-port", 31111, "The server's grpc serving port.")
 	flag.IntVar(&args.MonitorPort, "monitor-port", 31112, "A port for collect monitor metrics.")
 
@@ -38,8 +39,6 @@ func parseArguments() (args arguments) {
 
 	flag.BoolVar(&args.FakeK8SClient, "fake-k8s-client", false, "quota manager with fake k8s client environment")
 	flag.BoolVar(&args.FakeCenterComponentClient, "fake-center-client", false, "quota manager with fake center client environment")
-
-	flag.StringVar(&args.ConfigPath, "config-path", "", "Path to configuration file.")
 
 	flag.Parse()
 
@@ -51,10 +50,11 @@ func main() {
 
 	var opts server.Options
 	opts.Name = args.Name
+	opts.ConfigPath = args.ConfigPath
 	opts.ServicePort = args.ServicePort
 	opts.MonitorPort = args.MonitorPort
 	opts.LogLevel = zapcore.Level(args.LogLevel)
-	opts.ConfigPath = args.ConfigPath
+	opts.EnableComponentDB = true
 
 	quotaServer, err := server.NewPlatformServer(opts)
 	if err != nil {

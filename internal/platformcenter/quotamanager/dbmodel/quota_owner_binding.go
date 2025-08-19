@@ -8,6 +8,9 @@ import (
 
 // CreateQuotaOwnerBinding defines a method to create a new quota owner binding in the database
 func (q *quotaAccessor) CreateQuotaOwnerBinding(db *gorm.DB, quotaOwnerBinding *api.QuotaOwnerBinding) error {
+	if quotaOwnerBinding == nil {
+		return nil // No binding to create
+	}
 	return db.Create(quotaOwnerBinding).Error
 }
 

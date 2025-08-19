@@ -4,7 +4,7 @@ import (
 	"context"
 
 	"gitlab.bjuci.io/platform-be/internal/common/server"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/manager"
+	"gitlab.bjuci.io/platform-be/internal/quotamanager/manager"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbcenter "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
@@ -19,13 +19,13 @@ type QuotaManagerService struct {
 	server.PlatformServiceBase
 	pb.UnimplementedQuotaManagerServiceServer
 
-	manager *manager.QuotaManager
+	manager *manager.InternalQuotaManager
 }
 
 // NewQuotaManagerService  create a new quota-manager service
 func NewQuotaManagerService(db *gorm.DB) (server.PlatformService, error) {
 	return &QuotaManagerService{
-		manager: manager.NewQuotaManager(db),
+		manager: manager.NewInternalQuotaManager(db),
 	}, nil
 }
 
@@ -42,6 +42,17 @@ func (s *QuotaManagerService) AttachToServer(server *grpc.Server) {
 // ServiceName returns the service name of AddService.
 func (s *QuotaManagerService) ServiceName() string {
 	return "QuotaManagerService"
+}
+
+func (s *QuotaManagerService) CreateQuota(ctx context.Context, request *pbcenter.CreateQuotaRequest) (reply *pbcommon.SuccessResponse, err error) {
+	//TODO 权限校验 && 参数检查
+	quotaIDStr, err := s.manager.CreateQuota(ctx, request)
+	if err != nil {
+		return nil, err
+	}
+	return &pbcommon.SuccessResponse{
+		Id: quotaIDStr,
+	}, nil
 }
 
 // UpdateQuota updates the quota for a given entity.

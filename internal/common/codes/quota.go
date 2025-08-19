@@ -15,8 +15,8 @@ var (
 	PhysicalMachineQueryErr = Factory.RegisterCode("010004", "PhysicalMachineQueryErr", codes.Internal, http.StatusInternalServerError)
 	// AcceleratorPackageQueryErr accelerator package query error
 	AcceleratorPackageQueryErr = Factory.RegisterCode("010005", "AcceleratorPackageQueryErr", codes.Internal, http.StatusInternalServerError)
+	//CreateQuotaErr create quota package error
+	CreateQuotaErr = Factory.RegisterCode("010006", "CreateQuotaErr", codes.Internal, http.StatusInternalServerError)
 	// QuotaPreCheckErr pre check error
-	QuotaPreCheckErr = Factory.RegisterCode("010011", "QuotaPreCheckErr", codes.Internal, http.StatusInternalServerError)
-	//ConsumerNotFound consumer not found
-	ConsumerNotFound = Factory.RegisterCode("010012", "ConsumerNotFound", codes.NotFound, http.StatusNotFound)
+	QuotaPreCheckErr = Factory.RegisterCode("01007", "QuotaPreCheckErr", codes.Internal, http.StatusInternalServerError)
 )

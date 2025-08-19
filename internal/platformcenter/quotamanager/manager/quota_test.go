@@ -34,6 +34,10 @@ func (suite *QuotaManagerSuite) SetupSuite() {
 	suite.manager = NewQuotaManager(suite.DB())
 }
 
+func (suite *QuotaManagerSuite) TearDownSuite() {
+	suite.DatabaseSuite.TearDownSuite()
+}
+
 var (
 	organizationID = types.NewUUID()
 	project1ID     = types.NewUUID()
