@@ -41,21 +41,21 @@ func (suite *QuotaPackageSuite) TestListQuotaPackages() {
 				ID: types.NewUUID(),
 			},
 			MachineModel: "model1",
-			PackageModel: 1,
+			PackageModel: "CPU",
 		},
 		{
 			BaseModel: types.BaseModel{
 				ID: types.NewUUID(),
 			},
 			MachineModel: "model2",
-			PackageModel: 2,
+			PackageModel: "GPU",
 		},
 		{
 			BaseModel: types.BaseModel{
 				ID: types.NewUUID(),
 			},
 			MachineModel: "model3",
-			PackageModel: 1,
+			PackageModel: "CPU",
 		},
 	}
 
@@ -70,6 +70,58 @@ func (suite *QuotaPackageSuite) TestListQuotaPackages() {
 		packages, err := suite.accessor.ListQuotaPackages(suite.DB(), &QuotaPackageQueryParam{})
 		assert.NoError(suite.T(), err)
 		assert.Len(suite.T(), packages, 3)
+	})
+
+	suite.Run("ListWithPaging", func() {
+		// 测试分页查询
+		packages, err := suite.accessor.ListQuotaPackages(suite.DB(), &QuotaPackageQueryParam{
+			Paging: types.Paging{
+				Page:     1,
+				PageSize: 2,
+			},
+		})
+		assert.NoError(suite.T(), err)
+		assert.Len(suite.T(), packages, 2)
+		// 验证分页结果
+		assert.Equal(suite.T(), "model3", packages[0].MachineModel)
+		assert.Equal(suite.T(), "model2", packages[1].MachineModel)
+
+		// 测试第二页
+		packages, err = suite.accessor.ListQuotaPackages(suite.DB(), &QuotaPackageQueryParam{
+			Paging: types.Paging{
+				Page:     2,
+				PageSize: 2,
+			},
+		})
+		assert.NoError(suite.T(), err)
+		assert.Len(suite.T(), packages, 1)
+		// 验证第二页结果
+		assert.Equal(suite.T(), "model1", packages[0].MachineModel)
+
+		// 测试page<0的情况
+		packages, err = suite.accessor.ListQuotaPackages(suite.DB(), &QuotaPackageQueryParam{
+			Paging: types.Paging{
+				Page:     -1,
+				PageSize: 2,
+			},
+		})
+		assert.NoError(suite.T(), err)
+		assert.Len(suite.T(), packages, 3) // 应该返回所有记录
+		assert.Equal(suite.T(), "model3", packages[0].MachineModel)
+		assert.Equal(suite.T(), "model2", packages[1].MachineModel)
+		assert.Equal(suite.T(), "model1", packages[2].MachineModel)
+
+		// 测试page=0的情况
+		packages, err = suite.accessor.ListQuotaPackages(suite.DB(), &QuotaPackageQueryParam{
+			Paging: types.Paging{
+				Page:     0,
+				PageSize: 2,
+			},
+		})
+		assert.NoError(suite.T(), err)
+		assert.Len(suite.T(), packages, 2) // 应该返回第一页的记录
+		assert.Equal(suite.T(), "model3", packages[0].MachineModel)
+		assert.Equal(suite.T(), "model2", packages[1].MachineModel)
 	})
 
 	// 测试场景2：按机器型号查询
@@ -87,12 +139,12 @@ func (suite *QuotaPackageSuite) TestListQuotaPackages() {
 	// 测试场景3：按套餐类型查询
 	suite.Run("ListByPackageKind", func() {
 		packages, err := suite.accessor.ListQuotaPackages(suite.DB(), &QuotaPackageQueryParam{
-			PackageModel: 1,
+			PackageModel: "CPU",
 		})
 		assert.NoError(suite.T(), err)
 		assert.Len(suite.T(), packages, 2)
 		for _, pkg := range packages {
-			assert.Equal(suite.T(), int32(1), pkg.PackageModel)
+			assert.Equal(suite.T(), "CPU", pkg.PackageModel)
 		}
 	})
 
@@ -100,13 +152,13 @@ func (suite *QuotaPackageSuite) TestListQuotaPackages() {
 	suite.Run("ListByModelAndKind", func() {
 		packages, err := suite.accessor.ListQuotaPackages(suite.DB(), &QuotaPackageQueryParam{
 			MachineModel: "model1",
-			PackageModel: 1,
+			PackageModel: "CPU",
 		})
 		assert.NoError(suite.T(), err)
 		assert.Len(suite.T(), packages, 1)
 		for _, pkg := range packages {
 			assert.Equal(suite.T(), "model1", pkg.MachineModel)
-			assert.Equal(suite.T(), int32(1), pkg.PackageModel)
+			assert.Equal(suite.T(), "CPU", pkg.PackageModel)
 		}
 	})
 

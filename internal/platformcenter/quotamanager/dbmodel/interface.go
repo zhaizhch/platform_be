@@ -3,6 +3,7 @@ package dbmodel
 import (
 	"gorm.io/gorm"
 
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
 )
 
@@ -39,7 +40,7 @@ type QuotaAccessor interface {
 	// UpdatePhysicalMachines updates physical-machine's machine-count
 	UpdatePhysicalMachines(db *gorm.DB, physicalMachineList []*api.PhysicalMachine) error
 	// ListPhysicalMachines lists physical machines based on the machine model
-	ListPhysicalMachines(db *gorm.DB, machineModel string) ([]*api.PhysicalMachine, error)
+	ListPhysicalMachines(db *gorm.DB, machineModel string, paging types.Paging) ([]*api.PhysicalMachine, error)
 
 	// storage quota
 	// SaveStorageQuotas saves storage quotas in the database

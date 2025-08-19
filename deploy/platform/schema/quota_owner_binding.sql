@@ -1,4 +1,4 @@
-CREATE TABLE quota_owner_binding (
+CREATE TABLE IF NOT EXISTS quota_owner_binding (
                                          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
                                          created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
                                          updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
@@ -11,6 +11,6 @@ CREATE TABLE quota_owner_binding (
                                          queue_id UUID,
                                          creator_id BIGINT NOT NULL
 );
-CREATE INDEX quota_owner_binding_q ON quota_owner_binding (quota_id);
-CREATE INDEX quota_owner_binding_oo ON quota_owner_binding (owner_type, owner_id);
-CREATE INDEX quota_owner_binding_op ON quota_owner_binding (organization_id, project_id);
+CREATE INDEX IF NOT EXISTS idx_quota_owner_binding_q ON quota_owner_binding (quota_id);
+CREATE INDEX IF NOT EXISTS idx_quota_owner_binding_oo ON quota_owner_binding (owner_type, owner_id);
+CREATE INDEX IF NOT EXISTS idx_quota_owner_binding_op ON quota_owner_binding (organization_id, project_id);
