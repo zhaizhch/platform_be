@@ -1,4 +1,4 @@
-CREATE TABLE quota_storage_item (
+CREATE TABLE IF NOT EXISTS quota_storage_item (
                                     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
                                     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
                                     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
@@ -13,4 +13,4 @@ CREATE TABLE quota_storage_item (
                                     creator_id BIGINT NOT NULL
 );
 
-CREATE INDEX quota_storage_item_oos ON quota_storage_item (owner_type, owner_id, storage_quota_type);
+CREATE INDEX IF NOT EXISTS idx_quota_storage_item_oos ON quota_storage_item (owner_type, owner_id, storage_quota_type);

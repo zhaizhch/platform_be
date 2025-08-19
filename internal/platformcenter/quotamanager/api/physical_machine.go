@@ -11,12 +11,12 @@ type PhysicalMachine struct {
 	AcceleratorModel        string     `gorm:"column:accelerator_model" json:"accelerator_model"`
 	AcceleratorCount        int32      `gorm:"column:accelerator_count" json:"accelerator_count"`
 	CPUCores                int32      `gorm:"column:cpu_cores" json:"cpu_cores"`
-	HostMemMiB              int32      `gorm:"column:host_mem_mib" json:"host_mem_mib"`
+	HostMemMiB              int64      `gorm:"column:host_mem_mib" json:"host_mem_mib"`
 	CpuCoresLimit           int32      `gorm:"column:cpu_cores_limit" json:"cpu_cores_limit"`
 	HostMemMibLimit         int32      `gorm:"column:host_mem_mib_limit" json:"host_mem_mib_limit"`
 	CreatorID               int64      `gorm:"column:creator_id" json:"creator_id"`
 	DeviceMemoryName        string     `gorm:"column:device_memory_name" json:"device_memory_name"`
-	DeviceMemoryUnit        int        `gorm:"column:device_memory_unit" json:"device_memory_unit"`
+	DeviceMemoryUnit        int64      `gorm:"column:device_memory_unit" json:"device_memory_unit"`
 }
 
 func (pm *PhysicalMachine) TableName() string {
@@ -25,11 +25,11 @@ func (pm *PhysicalMachine) TableName() string {
 
 type QuotaPackage struct {
 	types.BaseModel
-	PackageModel     int32  `gorm:"column:package_model" json:"package_model"`
+	PackageModel     string `gorm:"column:package_model" json:"package_model"`
 	MachineModel     string `gorm:"column:machine_model" json:"machine_model"`
 	AcceleratorCount int32  `gorm:"column:accelerator_count" json:"accelerator_count"`
 	CPUCores         int32  `gorm:"column:cpu_cores" json:"cpu_cores"`
-	HostMemMib       int32  `gorm:"column:host_mem_mib" json:"host_mem_mib"`
+	HostMemMib       int64  `gorm:"column:host_mem_mib" json:"host_mem_mib"`
 	CreatorID        int64  `gorm:"column:creator_id" json:"creator_id"`
 }
 

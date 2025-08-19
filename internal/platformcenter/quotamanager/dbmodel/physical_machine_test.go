@@ -66,14 +66,33 @@ func (suite *PhysicalMachineSuite) TestSaveAndListPhysicalMachines() {
 
 	// 测试场景1：查询所有物理机
 	suite.Run("ListAll", func() {
-		machines, err := suite.accessor.ListPhysicalMachines(suite.DB(), "")
+		machines, err := suite.accessor.ListPhysicalMachines(suite.DB(), "", types.Paging{})
 		assert.NoError(suite.T(), err)
 		assert.Len(suite.T(), machines, 2)
 	})
 
+	suite.Run("ListWithPaging", func() {
+		// 测试分页查询
+		paging := types.Paging{Page: 1, PageSize: 1}
+		machines, err := suite.accessor.ListPhysicalMachines(suite.DB(), "", paging)
+		assert.NoError(suite.T(), err)
+		assert.Len(suite.T(), machines, 1)
+
+		// 验证分页结果
+		assert.Equal(suite.T(), "model1", machines[0].MachineModel)
+
+		// 测试第二页
+		paging.Page = 2
+		machines, err = suite.accessor.ListPhysicalMachines(suite.DB(), "", paging)
+		assert.NoError(suite.T(), err)
+		assert.Len(suite.T(), machines, 1)
+		// 验证第二页结果
+		assert.Equal(suite.T(), "model2", machines[0].MachineModel)
+	})
+
 	// 测试场景2：按机器型号查询
 	suite.Run("ListByMachineModel", func() {
-		machines, err := suite.accessor.ListPhysicalMachines(suite.DB(), "model1")
+		machines, err := suite.accessor.ListPhysicalMachines(suite.DB(), "model1", types.Paging{})
 		assert.NoError(suite.T(), err)
 		assert.Len(suite.T(), machines, 1)
 		for _, machine := range machines {
@@ -83,7 +102,7 @@ func (suite *PhysicalMachineSuite) TestSaveAndListPhysicalMachines() {
 
 	// 测试场景3：查询不存在的记录
 	suite.Run("ListNonExistent", func() {
-		machines, err := suite.accessor.ListPhysicalMachines(suite.DB(), "non-existent")
+		machines, err := suite.accessor.ListPhysicalMachines(suite.DB(), "non-existent", types.Paging{})
 		assert.NoError(suite.T(), err)
 		assert.Len(suite.T(), machines, 0)
 	})
@@ -91,7 +110,7 @@ func (suite *PhysicalMachineSuite) TestSaveAndListPhysicalMachines() {
 	// 测试场景4：修改机器数量
 	suite.Run("UpdateMachineCount", func() {
 		// 先获取原始数据
-		machines, err := suite.accessor.ListPhysicalMachines(suite.DB(), "model1")
+		machines, err := suite.accessor.ListPhysicalMachines(suite.DB(), "model1", types.Paging{})
 		assert.NoError(suite.T(), err)
 		assert.Len(suite.T(), machines, 1)
 
@@ -105,7 +124,7 @@ func (suite *PhysicalMachineSuite) TestSaveAndListPhysicalMachines() {
 		assert.NoError(suite.T(), err)
 
 		// 验证修改结果
-		updatedMachines, err := suite.accessor.ListPhysicalMachines(suite.DB(), "model1")
+		updatedMachines, err := suite.accessor.ListPhysicalMachines(suite.DB(), "model1", types.Paging{})
 		assert.NoError(suite.T(), err)
 		assert.Len(suite.T(), updatedMachines, 1)
 		for _, machine := range updatedMachines {
@@ -139,7 +158,7 @@ func (suite *PhysicalMachineSuite) TestSaveAndListPhysicalMachines() {
 
 		// 验证更新结果
 		for _, updateMachine := range updateMachines {
-			machines, err := suite.accessor.ListPhysicalMachines(suite.DB(), updateMachine.MachineModel)
+			machines, err := suite.accessor.ListPhysicalMachines(suite.DB(), updateMachine.MachineModel, types.Paging{})
 			assert.NoError(suite.T(), err)
 			//assert.Len(suite.T(), machines, 1)
 			assert.Equal(suite.T(), updateMachine.MachineCount, machines[0].MachineCount)
@@ -155,7 +174,7 @@ func (suite *PhysicalMachineSuite) TestSaveAndListPhysicalMachines() {
 		assert.NoError(suite.T(), err)
 
 		// 验证更新
-		updatedMachines, err := suite.accessor.ListPhysicalMachines(suite.DB(), machine.MachineModel)
+		updatedMachines, err := suite.accessor.ListPhysicalMachines(suite.DB(), machine.MachineModel, types.Paging{})
 		assert.NoError(suite.T(), err)
 		assert.Len(suite.T(), updatedMachines, 1)
 		assert.Equal(suite.T(), int32(0), updatedMachines[0].MachineCount)

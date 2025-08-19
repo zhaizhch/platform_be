@@ -30,7 +30,7 @@ message ComputingResourceDetail { // 计算资源详情
   // device_mem_resource_name
   string device_mem_resource_name = 10; // 显存资源名称
   // device_mem_unit_mi
-  int32 device_mem_unit_mib = 11[(validate.rules).int32 = {ignore_empty : true, gte : 0}]; // 显存单元，单位：MiB
+  int64 device_mem_unit_mib = 11[(validate.rules).int64 = {ignore_empty : true, gte : 0}]; // 显存单元，单位：MiB
 }
 
 message ComputingQuotaItem { // 计算配额项，表示一个计算资源的配额信息

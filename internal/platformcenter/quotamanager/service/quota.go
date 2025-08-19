@@ -69,6 +69,26 @@ func (s *QuotaManagerService) GetQuota(ctx context.Context, request *pb.GetQuota
 	return s.quotaManager.GetQuota(ctx, request)
 }
 
+// ListPhysicalMachineModel list physical machine model
+func (s *QuotaManagerService) ListPhysicalMachineModel(ctx context.Context, request *pb.ListPhysicalMachineModelRequest) (reply *pb.ListPhysicalMachineModelResponse, err error) {
+	// TODO: 鉴权操作
+	reply, err = s.quotaManager.ListPhysicalMachineModel(ctx, request)
+	if err != nil {
+		return nil, errors.NewRPCErrorf(codes.PhysicalMachineQueryErr, "list physical machine model failed: %v", err)
+	}
+	return reply, nil
+}
+
+// ListAcceleratorPackage lists accelerator packages based on the request parameters.
+func (s *QuotaManagerService) ListAcceleratorPackage(ctx context.Context, request *pb.ListAcceleratorPackageRequest) (reply *pb.ListAcceleratorPackageResponse, err error) {
+	// TODO: 鉴权操作
+	reply, err = s.quotaManager.ListAcceleratorPackage(ctx, request)
+	if err != nil {
+		return nil, errors.NewRPCErrorf(codes.AcceleratorPackageQueryErr, "list accelerator package failed: %v", err)
+	}
+	return reply, nil
+}
+
 // UpdateQuota updates the quota for a given entity.
 func (s *QuotaManagerService) UpdateQuota(ctx context.Context, req *pb.UpdateQuotaRequest) (*pbcommon.SuccessResponse, error) {
 	return nil, nil

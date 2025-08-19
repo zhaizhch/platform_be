@@ -163,7 +163,7 @@ message PhysicalMachineModel{ // 物理资源模型，表示一个物理资源�
   string accelerator_model = 3[ (validate.rules).string = {ignore_empty : false, min_len : 1} ]; //加速卡型号，如A100 H20、V100等
   int32 machine_count = 4[ (validate.rules).int32 = {gte : 0} ]; //物理资源数量，表示当前物理资源的数量
   int32 cpu_cores_limit = 5; // 单机CPU核心数限制，表示当前物理资源的CPU核心数限制
-  int32 mem_gib_limit = 6; // 单机内存限制，单位GiB，表示当前物理资源的内存限制
+  int64 host_mem_mib_limit = 6; // 单机内存限制，单位MiB，表示当前物理资源的内存限制
 }
 
 message ListPhysicalMachineModelRequest{ // 查询物理资源列表请求
@@ -187,6 +187,9 @@ message AcceleratorPackage{ // 加速卡套餐，表示一个加速卡套餐的�
 message ListAcceleratorPackageRequest{// 查询加速卡套餐列表请求
   aipilot.v2.common.Header header= 1;
   aipilot.v2.common.PagingRequest paging_request = 2;
+
+  string package_model = 11[(validate.rules).string = {in : [ "GPU", "CPU" ], ignore_empty: true}]; // 过滤条件，按加速卡套餐类型过滤，加速卡套餐类型包括GPU和CPU
+  string machine_model = 12[(validate.rules).string = {ignore_empty: true}]; // 过滤条件，按机型型号过滤，加速卡型号如A100-100 H20-100、V100-100等
 }
 
 message ListAcceleratorPackageResponse{ // 查询加速卡套餐列表响应

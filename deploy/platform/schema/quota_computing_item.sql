@@ -1,4 +1,4 @@
-CREATE TABLE quota_computing_item (
+CREATE TABLE IF NOT EXISTS quota_computing_item (
                                       id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
                                       created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
                                       updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
@@ -12,4 +12,4 @@ CREATE TABLE quota_computing_item (
                                       creator_id BIGINT NOT NULL
 );
 
-CREATE INDEX quota_computing_item_mpq ON quota_computing_item (machine_model, priority, quota_id);
+CREATE INDEX IF NOT EXISTS idx_quota_computing_item_mpq ON quota_computing_item (machine_model, priority, quota_id);
