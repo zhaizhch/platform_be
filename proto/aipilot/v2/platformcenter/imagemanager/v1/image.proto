@@ -66,7 +66,77 @@ message ImageLabel {
   string value = 2;
 }
 
-// 镜像信息（不包含FQIN）
+// 镜像列表返回的镜像信息
+message Img {
+  string id = 1; // 平台内唯一标识
+  string name = 2 [(validate.rules).string = {
+    min_len: 1
+    max_len: 255
+    pattern: "^[a-z0-9_.-]+$"
+  }]; // 镜像名称
+  string tag = 3 [(validate.rules).string = {
+    min_len: 1
+    max_len: 128
+    pattern: "^[a-zA-Z0-9_.-]+$"
+  }]; // 镜像标签
+  string type = 4 [(validate.rules).string = {
+    in: [
+      "stock",
+      "custom"
+    ]
+  }]; // 类型：stock 或 custom
+  int64 size = 5; // 镜像大小（B）
+  repeated string used_for = 6 [(validate.rules).repeated.items.string = {
+    in: [
+      "inference",
+      "training",
+      "data_preprocess",
+      "development",
+      "common"
+    ]
+  }]; // 用途：inference/training/data_preprocess/development/common
+  string status = 7 [(validate.rules).string = {
+    in: [
+      "importing",
+      "saving",
+      "building",
+      "active",
+      "deleting",
+      "deleted",
+      "failed"
+    ]
+  }]; // 状态
+  repeated ImageLabel labels = 8; // 标签列表
+  string creator_name = 9; // 创建者名称
+  int64 creator_id = 10; // 创建者ID
+  string owner_id = 11; // 所有者ID
+  string owner_name = 12; // 所有者名称
+  string owner_type = 13 [(validate.rules).string = {
+    in: [
+      "user",
+      "project",
+      "organization",
+      "platform"
+    ]
+  }]; // 所有者类型：user/project/organization/platform
+  string cluster_id = 14; // 集群ID
+  string project_id = 15; // 项目ID
+  string project_name = 16; // 项目名称
+  string organization_id = 17; // 组织ID
+  string organization_name = 18; // 组织名称
+  string source_type = 19 [(validate.rules).string = {
+    in: [
+      "import",
+      "build",
+      "save"
+    ]
+  }]; // 来源类型：import/build/save
+  string created_at = 20; // 创建时间
+  string updated_at = 21; // 更新时间
+  string deleted_at = 22; // 删除时间
+}
+
+// 获取镜像详情返回的镜像信息
 message Image {
   string id = 1; // 平台内唯一标识
   string name = 2 [(validate.rules).string = {
@@ -229,7 +299,7 @@ message ListImagesRequest {
 // 列出镜像响应
 message ListImagesResponse {
   aipilot.v2.common.PagingInfo paging = 1; // 分页信息
-  repeated Image images = 2; // 镜像列表
+  repeated Img images = 2; // 镜像列表
 }
 
 // 更新镜像元数据请求
