@@ -51,18 +51,26 @@ message JobMeta {
   string project_id = 13 [ (validate.rules).string = {ignore_empty : true, uuid : true} ];
   // 任务所属队列id，用于调度及查询，可空
   string queue_id = 14 [ (validate.rules).string = {ignore_empty : true, uuid : true} ];
-  // 任务引用的数据集列表，用于查询，可空
-  repeated VersionedResource dataset_refs = 15;
-  // 任务引用的模型，用于查询，可空
-  repeated VersionedResource model_refs = 16;
+  // 任务引用的资源(数据集/模型)列表，用于查询，可空
+  repeated VersionedResource resource_refs = 15;
 }
 
 // 有版本的资源
 message VersionedResource {
   // 资源id
-  string id = 1 [(validate.rules).string = {uuid : true}];
+  string resource_id = 1 [(validate.rules).string = {uuid : true}];
   // 版本id
   string version_id = 2 [(validate.rules).string = {uuid : true}];
+  // 资源类型
+  VersionedResourceType resource_type = 3 [(validate.rules).enum = {defined_only: true}];
+}
+
+// 资源类型
+enum VersionedResourceType {
+  // 模型
+  MODEL = 0;
+  // 数据集
+  DATASET = 1;
 }
 
 // JobSpec 任务规格
@@ -108,9 +116,13 @@ message JobStatus {
   // 任务状态
   JobState state = 1[(validate.rules).enum.defined_only = true];
   // 当任务处于COMPLETING或COMPLETED时，本属性指出任务完成的原因，例如:成功，失败等
-  optional string complete_reason = 2[ (validate.rules).string = {in : [ "SUCCESS", "FAIL" ]} ];
+  // 已修改任务状态机，拆分COMPLETED状态为SUCCEEDED/FAILED，不再需要属性complete_reason
+  // optional string complete_reason = 2[ (validate.rules).string = {in : [ "SUCCESS", "FAIL" ]} ];
   // 正在进行中的扩缩容操作
   optional JobScaleOperation ongoing_scale_op = 3;
+  string latest_op_id = 4;
+  JobOperationType latest_op_type = 5;
+  JobOperationPhase latest_op_phase = 6;
 }
 
 // 负载类型
@@ -204,6 +216,16 @@ enum JobState {
   // 已删除，终止态
   // db中任务记录已删除(软删除)
   DELETED = 10;
+}
+
+// 任务操作的类型
+enum JobOperationType {
+  // 启动
+  OP_START = 0;
+  // 停止
+  OP_STOP = 1;
+  // 扩缩容
+  OP_SCALE = 2;
 }
 
 // 任务操作的阶段
