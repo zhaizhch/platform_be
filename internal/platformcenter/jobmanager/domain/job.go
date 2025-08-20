@@ -1,9 +1,12 @@
 package domain
 
 import (
-	"encoding/json"
+	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+
+	"gorm.io/gorm"
+
 )
 
 // 核心实体任务Job的定义
@@ -12,7 +15,7 @@ type Job struct {
 	// 元数据
 	Metadata JobMeta `gorm:"embedded"`
 	// 任务规格
-	// Spec JobSpec `gorm:"embedded"`
+	Spec JobSpec `gorm:"embedded"`
 	// 任务状况
 	Status JobStatus `gorm:"embedded"`
 }
@@ -20,40 +23,6 @@ type Job struct {
 func (Job) TableName() string {
 	return "jobs"
 }
-
-// func (svc *Job) BeforeSave(tx *gorm.DB) error {
-// 	var confBytes, statusBytes []byte
-// 	var err error
-// 	if confBytes, err = json.Marshal(svc.ServiceConfig); err != nil {
-// 		return err
-// 	}
-// 	if statusBytes, err = json.Marshal(svc.DataPlaneStatus); err != nil {
-// 		return err
-// 	}
-// 	// 设置version和state的默认值
-// 	if len(svc.Version) == 0 {
-// 		svc.Version = "v1"
-// 	}
-// 	if len(svc.State) == 0 {
-// 		svc.State = ServiceStateInit
-// 	}
-// 	svc.ServiceConfigJson = string(confBytes)
-// 	svc.DataPlaneStatusJson = string(statusBytes)
-// 	return nil
-// }
-
-// func (svc *Job) AfterFind(tx *gorm.DB) error {
-// 	if err := json.Unmarshal([]byte(svc.ServiceConfigJson), &svc.ServiceConfig); err != nil {
-// 		return err
-// 	}
-// 	if len(svc.DataPlaneStatusJson) == 0 {
-// 		return nil
-// 	}
-// 	if err := json.Unmarshal([]byte(svc.DataPlaneStatusJson), &svc.DataPlaneStatus); err != nil {
-// 		return err
-// 	}
-// 	return nil
-// }
 
 // 任务相关的其他结构体的定义
 type (
@@ -69,12 +38,12 @@ type (
 		QuotaID types.UUID
 		// 任务优先级
 		Priority JobPriority
-		// 引用的模型列表
-		// ModelRefs []VersionedResource
-		// ModelRefs的json格式
-		// ModelRefsJson string `gorm`
-		// 引用的数据集列表
-		// DatasetRefs []VersionedResource
+		// 引用的资源(模型/数据集)列表
+		ResourceRefs []VersionedResource `gorm:"-"`
+		// 任务开始时间(进入SCHEDULED状态的时间)，只读
+		StartedAt *time.Time
+		// 任务结束时间(进入SUCCEEDED或FAILED或STOPPED状态的时间)，只读
+		FinishedAt *time.Time
 	}
 
 	// 拥有权相关属性
@@ -86,23 +55,29 @@ type (
 		// 所属项目ID
 		ProjectID types.UUID
 		// 所属组织ID
-		OrgnizationID types.UUID
+		OrganizationID types.UUID
 	}
 
 	// 任务规格
 	JobSpec struct {
 		// k8s对象列表
-		K8sObjects []WrappedK8sObject
+		K8sObjects WrappedK8sObjects `gorm:"type:jsonb"`
 		// 任务配额申请详情
-		JobQuotaRequestDetail any
+		JobQuotaRequestDetail JobQuotaRequest `gorm:"type:jsonb"`
 	}
 
 	// 任务状况
 	JobStatus struct {
 		// 任务状态
 		State JobState
-		// 未完成的扩缩容操作
-		// OngoingScaleOp *JobOperation
+		// 最近的操作
+		LatestOp *JobOperation `gorm:"-"`
+		// 最近的操作的ID
+		LatestOpID types.UUID
+		// 最近的操作的类型
+		LatestOpType OperationType
+		// 最近操作的阶段
+		LatestOpPhase OperationPhase
 	}
 
 	// 以下枚举类型，以同名proto定义为准
@@ -110,55 +85,42 @@ type (
 	WorkloadType string
 	// 任务优先级
 	JobPriority string
-	// 任务k8s对象类型
-	JobK8sObjectType string
+
 	// 任务状态
 	JobState string
 
 	// 以下自定义类型是为了方便与db的jsonb字段序列化/反序列化
-
-	// 有版本的资源
-	VersionedResource struct {
-		// 资源ID
-		ResourceID types.UUID
-		// 版本ID
-		VersionID types.UUID
-	}
-
-	// 封装的k8s对象
-	WrappedK8sObject struct {
-		// 类型
-		Type JobK8sObjectType
-		// 是否核心对象
-		IsCrucial bool
-		// 对象实体
-		K8sObject any
-	}
-
-	// todo: 先跑通fvt，再测这些自定义类型的存储方法
-	JSON json.RawMessage
+	WrappedK8sObjects     []WrappedK8sObject
+	JobQuotaRequestDetail any
 )
 
-// var _ sql.Scanner = new(JSON)
-// var _ driver.Value = new(JSON)
+const (
+	JobStateCreated     JobState = "CREATED"
+	JobStatePending     JobState = "PENDING"
+	JobStateScheduled   JobState = "SCHEDULED"
+	JobStateStarting    JobState = "STARTING"
+	JobStateRunning     JobState = "RUNNIG"
+	JobStateUnavailable JobState = "UNAVAILABLE"
+	JobStateStopping    JobState = "STOPPING"
+	JobStateStopped     JobState = "STOPPED"
+	JobStateSucceeded   JobState = "SUCCEEDED"
+	JobStateFailed      JobState = "FAILED"
+	JobStateDeleted     JobState = "DELETED"
+)
 
-// // Scan scan value into Jsonb, implements sql.Scanner interface
-// func (j *JSON) Scan(value interface{}) error {
-// 	bytes, ok := value.([]byte)
-// 	if !ok {
-// 	  return errors.New(fmt.Sprint("Failed to unmarshal JSONB value:", value))
-// 	}
+var ActiveJobStates = []JobState{
+	JobStateStarting,
+	JobStateRunning,
+	JobStateUnavailable,
+	JobStateStopping,
+}
 
-// 	result := json.RawMessage{}
-// 	err := json.Unmarshal(bytes, &result)
-// 	*j = JSON(result)
-// 	return err
-//   }
-
-//   // Value return json value, implement driver.Valuer interface
-//   func (j JSON) Value() (driver.Value, error) {
-// 	if len(j) == 0 {
-// 	  return nil, nil
-// 	}
-// 	return json.RawMessage(j).MarshalJSON()
-//   }
+// Gorm hook
+func (job *Job) BeforeSave(tx *gorm.DB) error {
+	if job.Status.LatestOp != nil {
+		job.Status.LatestOpID = job.Status.LatestOp.ID
+		job.Status.LatestOpType = job.Status.LatestOp.Spec.Type
+		job.Status.LatestOpPhase = job.Status.LatestOp.Status.Phase
+	}
+	return nil
+}

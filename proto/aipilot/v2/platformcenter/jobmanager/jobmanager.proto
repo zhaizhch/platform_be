@@ -140,13 +140,14 @@ message ListJobsRequest {
 // JobFilters 任务过滤器，过滤条件之间是与的关系
 message JobFilters {
   // 所有者id, uuid, 可选
-  optional string owner_id = 1 [(validate.rules).string = {uuid : true}];
+  optional int64 owner_id = 1 [(validate.rules).int64.gt = 0];
   // 任务状态集合，可选
   repeated JobState job_states = 2[(validate.rules).repeated.items.enum = {defined_only: true}];
   // 是否仅返回活跃任务
   bool active_only = 3;
   // 加速器型号，可选
-  optional string accelerator_model = 4[(validate.rules).string.min_len = 1];
+  // 先注释掉，实现比较困难，也可能用不上
+  // optional string accelerator_model = 4[(validate.rules).string.min_len = 1];
   // 负载类型，可选
   optional WorkloadType workload_type = 5[(validate.rules).enum = {defined_only: true}];
   // 负载id，可选
@@ -161,10 +162,10 @@ message JobFilters {
   optional string quota_id = 10 [(validate.rules).string = {uuid : true}];
   // 优先级，可选
   optional string priority = 11 [ (validate.rules).string = {in : [ "high", "medium", "low" ]} ];
-  // 引用模型id，可选
-  optional string model_ref = 12 [(validate.rules).string = {uuid : true}];
-  // 引用数据集id，可选
-  optional string dataset_ref = 13 [(validate.rules).string = {uuid : true}];
+  // 引用资源（模型/数据集）ID，可选
+  optional string ref_resource_id = 12 [(validate.rules).string = {uuid : true}];
+  // 引用资源（模型/数据集）版本ID，可选
+  optional string ref_resource_version_id = 13 [(validate.rules).string = {uuid : true}];
 }
 
 // ListJobsResponse 查询任务响应
