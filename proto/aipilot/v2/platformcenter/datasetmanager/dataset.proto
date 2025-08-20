@@ -44,14 +44,14 @@ service DatasetManagerService {
   }
 
   // 按数量统计scope内的数据集
-  rpc CountDatasets (ScopedDatasetOpRequest) returns (CountDatasetsResponse){
+  rpc CountDatasets (CountDatasetsRequest) returns (CountDatasetsResponse){
         option (google.api.http) = {
       get: "/api/v2/datasets/statistic"
     };
   }
 
   // 清空指定范围的数据集（内部接口）
-  rpc DeleteScopedDataset(ScopedDatasetOpRequest) returns (DeleteScopedDatasetResponse) {}
+  rpc DeleteScopedDataset(DeleteScopedDatasetRequest) returns (DeleteScopedDatasetResponse) {}
 
     // 上传版本文件（来自 Nginx 等网关的临时文件）
     // Header:
@@ -72,22 +72,31 @@ service DatasetManagerService {
     };
   }
 
-    // 查看版本详情
-    rpc GetVersion(GetVersionRequest) returns (DatasetVersion){
-        option (google.api.http) = {
-      get: "/api/v2/datasets/{dataset_id}/versions/{version_id}"
+  // 获取版本元信息
+  rpc GetVersion(GetVersionRequest) returns (DatasetVersion) {
+      option (google.api.http) = { 
+    get: "/api/v2/datasets/{dataset_id}/versions/{version_id}" 
     };
   }
-    // 更新版本
-    rpc UpdateVersion(UpdateVersionRequest) returns (aipilot.v2.common.SuccessResponse){
-        option (google.api.http) = {
-      put: "/api/v2/datasets/{dataset_id}/versions/{version_id}"
+
+  // 查看文件列表
+  rpc ListVersionFiles(ListVersionFilesRequest) returns (ListVersionFilesResponse) {
+      option (google.api.http) = { 
+    get: "/api/v2/datasets/{dataset_id}/versions/{version_id}/files" 
     };
   }
+
+  // 更新版本
+  rpc UpdateVersion(UpdateVersionRequest) returns (aipilot.v2.common.SuccessResponse){
+      option (google.api.http) = {
+    put: "/api/v2/datasets/{dataset_id}/versions/{version_id}"
+    };
+  }
+
     // 批量删除版本
     rpc BatchDeleteVersions(BatchDeleteVersionsRequest) returns (BatchDeleteVersionsResponse){
         option (google.api.http) = {
-      post: "/api/v2/datasets/{dataset_id}/versionsBatchDelete"
+      delete: "/api/v2/datasets/{dataset_id}/versions"
     };
   }
     // 列出版本
@@ -96,11 +105,11 @@ service DatasetManagerService {
       get: "/api/v2/datasets/{dataset_id}/versions"
     };
   }
-    // 批量获取版本
+
+      // 批量获取版本
     rpc BatchGetVersions(BatchGetVersionsRequest) returns (BatchGetVersionsResponse){
         option (google.api.http) = {
-      post: "/api/v2/datasets/versions"
-      body: "*"
+      get: "/api/v2/datasets/versions"
     };
   }
 
@@ -110,11 +119,12 @@ service DatasetManagerService {
       post: "/api/v2/datasets/{dataset_id}/versions/{version_id}/versionComplete"
     };
   }
+
     
     // 删除临时文件
     rpc DeleteTempFiles(DeleteTempFilesRequest) returns (DeleteTempFilesResponse){
         option (google.api.http) = {
-      put: "/api/v2/datasets/{dataset_id}/versions/{version_id}/files"
+      post: "/api/v2/datasets/{dataset_id}/versions/{version_id}/filesBatchDelete"
       body: "*"
     };
   }

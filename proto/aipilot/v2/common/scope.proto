@@ -1,0 +1,12 @@
+syntax = "proto3";
+package aipilot.v2.common;
+option go_package = "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common";
+
+// 属主类型
+enum Ownership {
+  OWNERSHIP_UNSPECIFIED = 0;
+  PERSONAL = 1;     // 个人
+  PROJECT = 2;      // 项目
+  ORGANIZATION = 3; // 组织
+  PLATFORM = 4;     // 平台
+}
