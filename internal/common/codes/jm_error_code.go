@@ -10,10 +10,16 @@ var (
 	/* job manager related */
 
 	// CreateQueueFailed create queue failed
-	CreateQueueFailed = Factory.RegisterCode("060101", "CreateQueueFailed", codes.Internal, http.StatusInternalServerError)
-	CreateJobFailed   = Factory.RegisterCode("060102", "CreateJobFailed", codes.Internal, http.StatusInternalServerError)
-	GetJobFailed      = Factory.RegisterCode("060103", "GetJobFailed", codes.Internal, http.StatusInternalServerError)
-	JobSpecInvalid    = Factory.RegisterCode("060104", "JobSpecInvalid", codes.InvalidArgument, http.StatusBadRequest)
-	ListJobsFailed    = Factory.RegisterCode("060105", "ListJobsFailed", codes.Internal, http.StatusInternalServerError)
-	JobNotFound       = Factory.RegisterCode("060106", "JobNotFound", codes.NotFound, http.StatusNotFound)
+	CreateQueueFailed    = Factory.RegisterCode("060101", "CreateQueueFailed", codes.Internal, http.StatusInternalServerError)
+	CreateJobFailed      = Factory.RegisterCode("060102", "CreateJobFailed", codes.Internal, http.StatusInternalServerError)
+	GetJobFailed         = Factory.RegisterCode("060103", "GetJobFailed", codes.Internal, http.StatusInternalServerError)
+	JobSpecInvalid       = Factory.RegisterCode("060104", "JobSpecInvalid", codes.InvalidArgument, http.StatusBadRequest)
+	ListJobsFailed       = Factory.RegisterCode("060105", "ListJobsFailed", codes.Internal, http.StatusInternalServerError)
+	JobNotFound          = Factory.RegisterCode("060106", "JobNotFound", codes.NotFound, http.StatusNotFound)
+	ScaleJobFailed       = Factory.RegisterCode("060107", "ScaleJobFaled", codes.Internal, http.StatusInternalServerError)
+	InvalidJobTransition = Factory.RegisterCode("060108", "InvalidJobTransition", codes.FailedPrecondition, http.StatusPreconditionFailed)
+	ScaleJobNotAllowed   = Factory.RegisterCode("060109", "ScaleJobNotAllowed", codes.FailedPrecondition, http.StatusMethodNotAllowed)
+	StopJobFailed        = Factory.RegisterCode("060110", "StopJobFailed", codes.Internal, http.StatusInternalServerError)
+	DeleteJobsFailed     = Factory.RegisterCode("060111", "DeleteJobsFaled", codes.Internal, http.StatusInternalServerError)
+	DeleteUncompletedJob = Factory.RegisterCode("060112", "DeleteUncompletedJob", codes.FailedPrecondition, http.StatusPreconditionFailed)
 )

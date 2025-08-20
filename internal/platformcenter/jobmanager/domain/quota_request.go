@@ -6,25 +6,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+
+	"gitlab.bjuci.io/platform-be/internal/api"
 )
 
 type (
-	// todo: 改为使用internal/api里的struct
 	JobQuotaRequest struct {
-		SubJobCount int32
-		QuotaItems  []ComputingQuotaItem
-	}
-	// todo: 改为使用internal/api里的struct
-	ComputingQuotaItem struct {
-		Replica               int32
-		ComputingResourceSpec ComputingResourceSpec
-	}
-	// todo: 改为使用internal/api里的struct
-	ComputingResourceSpec struct {
-		MachineModel     string
-		AcceleratorCount int32
-		CpuCores         int32
-		HostMemMib       int64
+		Priority    string                   `json:"priority"`
+		SubJobCount int32                    `json:"sub_job_count"`
+		QuotaItems  []api.ComputingQuotaItem `json:"quota_items"`
 	}
 )
 
@@ -47,6 +37,6 @@ func (qr *JobQuotaRequest) Scan(value interface{}) error {
 }
 
 // Value return json value, implement driver.Valuer interface
-func (qr *JobQuotaRequest) Value() (driver.Value, error) {
+func (qr JobQuotaRequest) Value() (driver.Value, error) {
 	return json.Marshal(qr)
 }

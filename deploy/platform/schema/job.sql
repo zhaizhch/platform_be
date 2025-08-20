@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS jobs (
    finished_at     TIMESTAMP WITH TIME ZONE,
    -- status --
    state           VARCHAR(15) DEFAULT 'CREATED' NOT NULL,
+   display_state   VARCHAR(15) DEFAULT 'CREATED' NOT NULL,
    latest_op_id    uuid NOT NULL,
    latest_op_type  VARCHAR(15) NOT NULL,
    latest_op_phase VARCHAR(15) NOT NULL,

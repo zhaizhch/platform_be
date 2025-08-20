@@ -116,6 +116,8 @@ message WrappedK8sObject {
 message JobStatus {
   // 任务状态
   JobState state = 1[(validate.rules).enum.defined_only = true];
+  // 展示状态
+  JobState display_state = 2[(validate.rules).enum.defined_only = true];
   // 当任务处于COMPLETING或COMPLETED时，本属性指出任务完成的原因，例如:成功，失败等
   // 已修改任务状态机，拆分COMPLETED状态为SUCCEEDED/FAILED，不再需要属性complete_reason
   // optional string complete_reason = 2[ (validate.rules).string = {in : [ "SUCCESS", "FAIL" ]} ];
@@ -200,7 +202,8 @@ enum JobState {
   RUNNING = 4;
   // 不可用
   // 没有副本可用
-  UNAVAILABLE = 5;
+  // 好像讨论说去掉这个状态？由推理服务自行判断可用性
+  // UNAVAILABLE = 5;
   // 停止中
   // 与完成中的区别：收到用户的停止操作进入此状态
   // 已提交对k8s中任务关联的所有k8s对象的删除请求
@@ -217,6 +220,12 @@ enum JobState {
   // 已删除，终止态
   // db中任务记录已删除(软删除)
   DELETED = 10;
+  // 成功终止中
+  // 需要增加此状态，以表示k8s层面任务已完成，但controller还需释放配额(异步)的中间状态
+  SUCCEEDING = 11;
+  // 失败终止中
+  // 需要增加此状态，以表示k8s层面任务已完成，但controller还需释放配额(异步)的中间状态
+  FAILING = 12;
 }
 
 // 任务操作的类型

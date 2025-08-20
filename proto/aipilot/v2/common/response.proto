@@ -20,3 +20,11 @@ message SuccessResponse {
 message BooleanResponse {
   bool pass = 1;
 }
+
+// 批处理响应
+message BatchResponse {
+  // 成功处理实体id列表
+  repeated string succeeded_ids = 1;
+  // 错误信息，可空
+  optional ErrorResponse error = 2;
+}

@@ -8,7 +8,6 @@ import (
 	"go.uber.org/zap"
 )
 
-
 type EventTypeInterface interface {
 	~int32 | ~string | ~int
 }
@@ -137,14 +136,11 @@ func WithRules[E EventTypeInterface, S StateInterface](r Ruleset[E, S]) func(*Ma
 }
 
 // New initializes a machine
-func New[E EventTypeInterface, S StateInterface](opts ...func(*Machine[E, S])) *Machine[E, S] {
-	var m Machine[E, S]
-
-	for _, opt := range opts {
-		opt(&m)
+func New[E EventTypeInterface, S StateInterface](r Ruleset[E, S], s Stater[E, S]) *Machine[E, S] {
+	return &Machine[E, S]{
+		Rules:   r,
+		Subject: s,
 	}
-
-	return &m
 }
 
 func (m Machine[E, S]) doTransition(event Event[E, S]) error {

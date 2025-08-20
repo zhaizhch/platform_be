@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 
+	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
@@ -29,25 +30,30 @@ func (s *JobManagerService) CreateJob(ctx context.Context, req *pb.CreateJobRequ
 	// todo: 解析Header，校验&traceID
 	if err := validateJobSpecAPI(req.Spec); err != nil {
 		zap.S().Errorf("CreateJob failed: %v", err)
-		return nil, errors.NewRPCErrorf(codes.JobSpecInvalid, "create job failed: %v", err)
+		return nil, errors.NewRPCErrorf(codes.JobSpecInvalid, "CreateJob failed: %v", err)
 	}
 
 	// todo: 校验申请配额中的MachineModel
 
+	// todo: 根据传入的queueID调用qm接口获取quotaID
+
 	job := convertJobAPI(req)
-	op := &domain.JobOperation{
-		Metadata: domain.OperationMeta{JobID: job.ID},
-		Spec:     domain.OperationSpec{Type: domain.OperationTypeStart, JobSpec: job.Spec},
-		Status:   domain.OperationStatus{Phase: domain.OperationPhaseReceived},
+	_ = job.InsertLatestOp(domain.OperationTypeStart, nil)
+
+	// dryRun
+	if req.DryRun {
+		return &pb.CreateJobResponse{
+			Id: job.ID.String(),
+		}, nil
 	}
-	job.Status.LatestOp = op
+
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
 		return repo.JobRepo.AddJob(ctx, s.db, job)
 	}); err != nil {
 		zap.S().Errorf("CreateJob failed: %v", err)
-		return nil, errors.NewRPCErrorf(codes.CreateJobFailed, "create job failed: %v", err)
+		return nil, errors.NewRPCErrorf(codes.CreateJobFailed, "CreateJob failed: %v", err)
 	}
-	zap.S().Infof("Create job<%v>", job.ID)
+	zap.S().Infof("CreateJob<%v>", job.ID)
 
 	return &pb.CreateJobResponse{
 		Id: job.ID.String(),
@@ -79,7 +85,7 @@ func convertJob(job *domain.Job) *pb.Job {
 	return &pb.Job{
 		Metadata: convertJobMeta(job.ID.String(), &job.Metadata),
 		Status:   convertJobStatus(&job.Status),
-		Spec:     convertJobSpec(&job.Spec),
+		Spec:     convertJobSpec(&job.Spec, job.ID, job.Metadata.Ownership.QueueID),
 	}
 }
 
@@ -151,25 +157,27 @@ func convertJobMeta(id string, meta *domain.JobMeta) *pb.JobMeta {
 	}
 }
 
-func convertJobQuotaRequestAPI(api *commonpb.JobQuotaRequestDetail) domain.JobQuotaRequest {
-	items := make([]domain.ComputingQuotaItem, 0)
-	for _, itemAPI := range api.QuotaItems {
-		items = append(items, domain.ComputingQuotaItem{
-			Replica: itemAPI.Replica,
-			ComputingResourceSpec: domain.ComputingResourceSpec{
+func convertJobQuotaRequestAPI(req *commonpb.JobQuotaRequestDetail) domain.JobQuotaRequest {
+	items := make([]api.ComputingQuotaItem, 0)
+	for _, itemAPI := range req.QuotaItems {
+		items = append(items, api.ComputingQuotaItem{
+			Replica:  itemAPI.Replica,
+			Priority: itemAPI.Priority,
+			ComputingResourceSpec: api.ComputingResourceSpec{
 				MachineModel:     itemAPI.ComputingResourceSpec.MachineModel,
 				AcceleratorCount: itemAPI.ComputingResourceSpec.AcceleratorCount,
-				CpuCores:         itemAPI.ComputingResourceSpec.CpuCores,
-				HostMemMib:       itemAPI.ComputingResourceSpec.HostMemMib,
+				CPUCores:         itemAPI.ComputingResourceSpec.CpuCores,
+				HostMemMiB:       itemAPI.ComputingResourceSpec.HostMemMib,
 			},
 		})
 	}
 	return domain.JobQuotaRequest{
+		Priority:   req.Priority,
 		QuotaItems: items,
 	}
 }
 
-func convertJobQuotaRequest(req *domain.JobQuotaRequest) *commonpb.JobQuotaRequestDetail {
+func convertJobQuotaRequest(req *domain.JobQuotaRequest, jobID, queueID types.UUID) *commonpb.JobQuotaRequestDetail {
 	items := make([]*commonpb.ComputingQuotaItem, 0)
 	for _, item := range req.QuotaItems {
 		items = append(items, &commonpb.ComputingQuotaItem{
@@ -177,17 +185,20 @@ func convertJobQuotaRequest(req *domain.JobQuotaRequest) *commonpb.JobQuotaReque
 			ComputingResourceSpec: &commonpb.ComputingResourceSpec{
 				MachineModel:     item.ComputingResourceSpec.MachineModel,
 				AcceleratorCount: item.ComputingResourceSpec.AcceleratorCount,
-				CpuCores:         item.ComputingResourceSpec.CpuCores,
-				HostMemMib:       item.ComputingResourceSpec.HostMemMib,
+				CpuCores:         item.ComputingResourceSpec.CPUCores,
+				HostMemMib:       item.ComputingResourceSpec.HostMemMiB,
 			},
 		})
 	}
 	return &commonpb.JobQuotaRequestDetail{
+		JobId:      jobID.String(),
+		QueueId:    queueID.String(),
+		Priority:   req.Priority,
 		QuotaItems: items,
 	}
 }
 
-func convertJobSpec(spec *domain.JobSpec) *pb.JobSpec {
+func convertJobSpec(spec *domain.JobSpec, jobID, queueID types.UUID) *pb.JobSpec {
 	k8sObjsAPI := make([]*pb.WrappedK8SObject, 0)
 	for _, obj := range spec.K8sObjects {
 		k8sObjsAPI = append(k8sObjsAPI, &pb.WrappedK8SObject{
@@ -198,7 +209,7 @@ func convertJobSpec(spec *domain.JobSpec) *pb.JobSpec {
 	}
 	return &pb.JobSpec{
 		K8SObjects:            k8sObjsAPI,
-		JobQuotaRequestDetail: convertJobQuotaRequest(&spec.JobQuotaRequestDetail),
+		JobQuotaRequestDetail: convertJobQuotaRequest(&spec.JobQuotaRequestDetail, jobID, queueID),
 	}
 }
 
@@ -212,6 +223,7 @@ func convertJobStatus(status *domain.JobStatus) *pb.JobStatus {
 	}
 	return &pb.JobStatus{
 		State:          pb.JobState(pb.JobState_value[string(status.State)]),
+		DisplayState:   pb.JobState(pb.JobState_value[string(status.DisplayState)]),
 		OngoingScaleOp: ongoingScaleOp,
 		LatestOpId:     status.LatestOpID.String(),
 		LatestOpPhase:  pb.JobOperationPhase(pb.JobOperationPhase_value[string(status.LatestOpPhase)]),
@@ -219,14 +231,60 @@ func convertJobStatus(status *domain.JobStatus) *pb.JobStatus {
 	}
 }
 
-// CreateQueue implements jobmanager.JobManagerServiceServer.
-func (s *JobManagerService) CreateQueue(context.Context, *pb.CreateQueueRequest) (*pb.CreateQueueResponse, error) {
-	panic("unimplemented")
+func (s *JobManagerService) deleteJobsOfWorkload(ctx context.Context, workloadID string, dryRun bool) error {
+	jobs, _, err := repo.JobRepo.ListJobs(ctx, s.db, &pb.ListJobsRequest{Filters: &pb.JobFilters{
+		WorkloadIds: []string{workloadID},
+	}})
+	if err != nil {
+		zap.S().Errorf("deleteJobsOfWorkload<%v> failed: %v", workloadID, err)
+		return errors.NewRPCErrorf(codes.DeleteJobsFailed, "deleteJobsOfWorkload<%v> failed: %v", workloadID, err)
+	}
+
+	jobIDs := make([]string, len(jobs))
+	for i, job := range jobs {
+		jobIDs[i] = jobs[i].ID.String()
+		// 状态迁移校验：只可删除已完成(SUCCEEDED/FAILED/STOPPED)的任务
+		if err := job.InsertLatestOp(domain.OperationTypeDelete, nil); err != nil {
+			zap.S().Errorf("deleteJobsOfWorkload<%v> failed for job<%v>: %v", workloadID, jobs[i].ID, err)
+			return errors.NewRPCErrorf(codes.DeleteUncompletedJob, "deleteJobsOfWorkload<%v> failed for job<%v>: %v", workloadID, jobs[i].ID, err)
+		}
+	}
+
+	// dryRun
+	if dryRun {
+		return nil
+	}
+
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		return repo.JobRepo.DeleteJobs(ctx, s.db, jobs)
+	}); err != nil {
+		zap.S().Errorf("deleteJobsOfWorkload<%v> failed: %v", workloadID, err)
+		return errors.NewRPCErrorf(codes.DeleteJobsFailed, "deleteJobsOfWorkload<%v> failed: %v", workloadID, err)
+	}
+	zap.S().Infof("deleteJobsOfWorkload<WorkloadID:%v>, jobIDs: %+v", workloadID, jobIDs)
+	return nil
 }
 
 // DeleteJobs implements jobmanager.JobManagerServiceServer.
-func (s *JobManagerService) DeleteJobs(context.Context, *pb.DeleteJobsRequest) (*emptypb.Empty, error) {
-	panic("unimplemented")
+func (s *JobManagerService) DeleteJobs(ctx context.Context, req *pb.DeleteJobsRequest) (*commonpb.BatchResponse, error) {
+	// todo: 解析Header，鉴权&traceID
+
+	var err error
+
+	succeededIDs := make([]string, 0)
+
+	for _, id := range req.WorkloadIds {
+		if err = s.deleteJobsOfWorkload(ctx, id, req.DryRun); err != nil {
+			break
+		} else {
+			succeededIDs = append(succeededIDs, id)
+		}
+	}
+
+	return &commonpb.BatchResponse{
+		SucceededIds: succeededIDs,
+		Error:        rpcError2Pb(err),
+	}, nil
 }
 
 // GetJob implements jobmanager.JobManagerServiceServer.
@@ -234,15 +292,15 @@ func (s *JobManagerService) GetJob(ctx context.Context, req *pb.GetJobRequest) (
 	// todo: 解析Header，鉴权&traceID
 
 	var job *domain.Job
-	if job, err = repo.JobRepo.GetJob(ctx, s.db, req.Id); err != nil {
+	if job, err = repo.JobRepo.GetJob(ctx, s.db, types.MustParseUUID(req.Id)); err != nil {
 		zap.S().Errorf("GetJob<%s> failed: %v", req.Id, err)
 		if gerrors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, errors.NewRPCErrorf(codes.JobNotFound, "get job failed: %v", err)
+			return nil, errors.NewRPCErrorf(codes.JobNotFound, "GetJob failed: %v", err)
 		}
-		return nil, errors.NewRPCErrorf(codes.GetJobFailed, "get job failed: %v", err)
+		return nil, errors.NewRPCErrorf(codes.GetJobFailed, "GetJob failed: %v", err)
 	}
 	jobAPI := convertJob(job)
-	zap.S().Infof("Get job<%v>", job.ID)
+	zap.S().Infof("GetJob<%v>", job.ID)
 
 	return &pb.GetJobResponse{
 		Job: jobAPI,
@@ -261,16 +319,26 @@ func (s *JobManagerService) ListJobs(ctx context.Context, req *pb.ListJobsReques
 	jobs, total, err := repo.JobRepo.ListJobs(ctx, s.db, req)
 	if err != nil {
 		zap.S().Errorf("ListJobs failed: %v", err)
-		return nil, errors.NewRPCErrorf(codes.GetJobFailed, "list jobs failed: %v", err)
+		return nil, errors.NewRPCErrorf(codes.ListJobsFailed, "ListJobs failed: %v", err)
 	}
 	jobsAPI := make([]*pb.Job, len(jobs))
 	for i := range jobs {
 		jobsAPI[i] = convertJob(jobs[i])
 	}
 	return &pb.ListJobsResponse{
-		Jobs:  jobsAPI,
-		Total: total,
+		Jobs:       jobsAPI,
+		PagingInfo: buildPagingInfo(req.Paging, total),
 	}, nil
+}
+
+func buildPagingInfo(pagingReq *commonpb.PagingRequest, total *int32) *commonpb.PagingInfo {
+	pagingInfo := &commonpb.PagingInfo{}
+	if pagingReq != nil {
+		pagingInfo.Page = pagingReq.Page
+		pagingInfo.PageSize = pagingReq.PageSize
+	}
+	pagingInfo.Total = *total
+	return pagingInfo
 }
 
 // ListPods implements jobmanager.JobManagerServiceServer.
@@ -279,11 +347,113 @@ func (s *JobManagerService) ListPods(context.Context, *pb.ListPodsRequest) (*pb.
 }
 
 // ScaleJob implements jobmanager.JobManagerServiceServer.
-func (s *JobManagerService) ScaleJob(context.Context, *pb.ScaleJobRequest) (*emptypb.Empty, error) {
-	panic("unimplemented")
+func (s *JobManagerService) ScaleJob(ctx context.Context, req *pb.ScaleJobRequest) (*emptypb.Empty, error) {
+	// todo: 解析Header，校验&traceID
+
+	var err error
+	if err := validateJobSpecAPI(req.Spec); err != nil {
+		zap.S().Errorf("ScaleJob<%s> failed: %v", req.Id, err)
+		return nil, errors.NewRPCErrorf(codes.JobSpecInvalid, "ScaleJob<%s> failed: %v", req.Id, err)
+	}
+
+	var job *domain.Job
+	if job, err = repo.JobRepo.GetJob(ctx, s.db, types.MustParseUUID(req.Id)); err != nil {
+		zap.S().Errorf("ScaleJob<%s> failed: %v", req.Id, err)
+		if gerrors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, errors.NewRPCErrorf(codes.JobNotFound, "ScaleJob<%s> failed: %v", req.Id, err)
+		}
+		return nil, errors.NewRPCErrorf(codes.ScaleJobFailed, "ScaleJob<%s> failed: %v", req.Id, err)
+	}
+
+	// todo: 校验申请配额中的MachineModel
+
+	// 任务是否支持扩缩容
+	if !job.Scalable() {
+		zap.S().Errorf("ScaleJob<%s> failed: not scalable for workload type<%v>", req.Id, job.Metadata.WorkloadType)
+		return nil, errors.NewRPCErrorf(codes.ScaleJobNotAllowed, "ScaleJob<%s> failed: not scalable for workload type<%v>", req.Id, job.Metadata.WorkloadType)
+	}
+
+	// 扩缩容操作不会立即更新Job的spec，只有操作到达终态才会
+	newSpec := convertJobSpecAPI(req.Spec)
+	if err := job.InsertLatestOp(domain.OperationTypeScale, &newSpec); err != nil {
+		zap.S().Errorf("ScaleJob<%s> failed: %v", req.Id, err)
+		return nil, errors.NewRPCErrorf(codes.InvalidJobTransition, "ScaleJob<%s> failed: %v", req.Id, err)
+	}
+
+	// dryRun
+	if req.DryRun {
+		return &emptypb.Empty{}, nil
+	}
+
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		return repo.JobRepo.UpdateJob(ctx, s.db, job)
+	}); err != nil {
+		zap.S().Errorf("ScaleJob<%s> failed: %v", req.Id, err)
+		return nil, errors.NewRPCErrorf(codes.CreateJobFailed, "ScaleJob<%s> failed: %v", req.Id, err)
+	}
+	zap.S().Infof("ScaleJob<%v>", job.ID)
+
+	return &emptypb.Empty{}, nil
+}
+
+func (s *JobManagerService) stopJob(ctx context.Context, job *domain.Job, dryRun bool) error {
+	// 任务状态迁移
+	if err := job.InsertLatestOp(domain.OperationTypeStop, nil); err != nil {
+		zap.S().Errorf("stopJob<%v> failed: %v", job.ID, err)
+		return errors.NewRPCErrorf(codes.InvalidJobTransition, "stopJob<%v> failed: %v", job.ID, err)
+	}
+
+	// dryRun
+	if dryRun {
+		return nil
+	}
+
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		return repo.JobRepo.UpdateJob(ctx, s.db, job)
+	}); err != nil {
+		zap.S().Errorf("stopJob<%v> failed: %v", job.ID, err)
+		return errors.NewRPCErrorf(codes.StopJobFailed, "stopJob<%v> failed: %v", job.ID, err)
+	}
+	zap.S().Infof("stopJob<%v>", job.ID)
+	return nil
+}
+
+func rpcError2Pb(err error) *commonpb.ErrorResponse {
+	rpcError := errors.AsRPCError(err)
+	if rpcError == nil {
+		return nil
+	}
+	return &commonpb.ErrorResponse{
+		Code:    rpcError.Code,
+		Message: rpcError.Message,
+		Reason:  rpcError.Reason,
+	}
 }
 
 // StopJob implements jobmanager.JobManagerServiceServer.
-func (s *JobManagerService) StopJob(context.Context, *pb.StopJobRequest) (*emptypb.Empty, error) {
-	panic("unimplemented")
+func (s *JobManagerService) StopJobs(ctx context.Context, req *pb.StopJobsRequest) (*commonpb.BatchResponse, error) {
+	// todo: 解析Header，校验&traceID
+
+	var err error
+
+	var jobs []*domain.Job
+	if jobs, _, err = repo.JobRepo.ListJobs(ctx, s.db, &pb.ListJobsRequest{Filters: &pb.JobFilters{Ids: req.Ids}}); err != nil {
+		zap.S().Errorf("StopJobs[%+v] failed: %v", req.Ids, err)
+		return nil, errors.NewRPCErrorf(codes.StopJobFailed, "StopJob failed: %v", err)
+	}
+
+	succeededIDs := make([]string, 0)
+
+	for _, job := range jobs {
+		if err = s.stopJob(ctx, job, req.DryRun); err != nil {
+			break
+		} else {
+			succeededIDs = append(succeededIDs, job.ID.String())
+		}
+	}
+
+	return &commonpb.BatchResponse{
+		SucceededIds: succeededIDs,
+		Error:        rpcError2Pb(err),
+	}, nil
 }

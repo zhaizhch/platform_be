@@ -10,28 +10,20 @@ import "google/protobuf/timestamp.proto";
 
 import "aipilot/v2/common/header.proto";
 import "aipilot/v2/common/paging.proto";
+import "aipilot/v2/common/response.proto";
 import "aipilot/v2/platformcenter/jobmanager/job.proto";
 import "aipilot/v2/platformcenter/jobmanager/pod.proto";
 
 service JobManagerService {
-  /* queue related API */
-  // Create queue
-  rpc CreateQueue(CreateQueueRequest) returns (CreateQueueResponse) {
-    option (google.api.http) = {
-      post : "/api/v2/queue"
-      body : "*"
-    };
-  }
-  
   /* job related APIs */
   // CreateJob 创建任务
   rpc CreateJob(CreateJobRequest) returns (CreateJobResponse);
   // ScaleJob 扩缩容任务
   rpc ScaleJob(ScaleJobRequest) returns (google.protobuf.Empty);
   // StopJob 停止任务
-  rpc StopJob(StopJobRequest) returns (google.protobuf.Empty);
+  rpc StopJobs(StopJobsRequest) returns (aipilot.v2.common.BatchResponse);
   // DeleteJobs 删除负载中的所以任务
-  rpc DeleteJobs(DeleteJobsRequest) returns (google.protobuf.Empty);
+  rpc DeleteJobs(DeleteJobsRequest) returns (aipilot.v2.common.BatchResponse);
   // GetJob 获取任务
   rpc GetJob(GetJobRequest) returns (GetJobResponse);
   // ListJobs 查询任务
@@ -89,12 +81,11 @@ message ScaleJobRequest {
   bool dry_run = 13;
 }
 
-// StopJobRequest 停止任务请求
-message StopJobRequest {
+// StopsJobRequest 停止任务请求
+message StopJobsRequest {
   aipilot.v2.common.Header header = 1;
-
-  // 任务id，uuid, 不可空
-  string id = 11 [(validate.rules).string = {uuid : true}];
+  // 任务id列表，uuid, 不可空
+  repeated string ids = 11 [(validate.rules).repeated.items.string = {uuid: true}];
   // 是否预检(同上)
   bool dry_run = 12;
 }
@@ -102,11 +93,8 @@ message StopJobRequest {
 // DeleteJobsRequest 删除任务请求，删除负载中的所有任务
 message DeleteJobsRequest {
   aipilot.v2.common.Header header = 1;
-
-  // 负载类型, 不可空
-  WorkloadType workload_type = 11[(validate.rules).enum.defined_only = true];
-  // 负载id，uuid, 不可空
-  string workload_id = 12 [(validate.rules).string = {uuid : true}];
+  // 负载id列表，uuid, 不可空
+  repeated string workload_ids = 12 [(validate.rules).repeated.items.string = {uuid: true}];
   // 是否预检(同上)
   bool dry_run = 13;
 }
@@ -150,10 +138,10 @@ message JobFilters {
   // optional string accelerator_model = 4[(validate.rules).string.min_len = 1];
   // 负载类型，可选
   optional WorkloadType workload_type = 5[(validate.rules).enum = {defined_only: true}];
-  // 负载id，可选
-  optional string workload_id = 6 [(validate.rules).string = {uuid : true}];
+  // 负载id列表，可选
+  repeated string workload_ids = 6 [(validate.rules).repeated.items.string = {uuid : true}];
   // 组织id，可选
-  optional string organization_id = 7 [(validate.rules).string = {uuid : true}];
+  optional  string organization_id = 7 [(validate.rules).string = {uuid : true}];
   // 项目id，可选
   optional string project_id = 8 [(validate.rules).string = {uuid : true}];
   // 队列id，可选
@@ -166,14 +154,15 @@ message JobFilters {
   optional string ref_resource_id = 12 [(validate.rules).string = {uuid : true}];
   // 引用资源（模型/数据集）版本ID，可选
   optional string ref_resource_version_id = 13 [(validate.rules).string = {uuid : true}];
+  // 任务id列表，可选
+  repeated string ids = 14 [(validate.rules).repeated.items.string = {uuid : true}];
 }
 
 // ListJobsResponse 查询任务响应
 message ListJobsResponse {
+  aipilot.v2.common.PagingInfo paging_info = 1;
   // 任务列表
-  repeated Job jobs = 1;
-  // 命中记录总数
-  optional int32 total = 2;
+  repeated Job jobs = 2;
 }
 
 // ListPodsRequest 查询Pod请求
@@ -200,10 +189,9 @@ message PodFilters {
 
 // ListPodsResponse 查询Pod响应
 message ListPodsResponse {
+  aipilot.v2.common.PagingInfo paging_info = 1;
   // Pod列表
-  repeated Pod pods = 1;
-  // 命中记录总数
-  optional int32 total = 2 ;
+  repeated Pod pods = 2;
 }
 
 // GetPodLogRequest 获取Pod日志请求

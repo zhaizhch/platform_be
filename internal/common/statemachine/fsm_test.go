@@ -99,7 +99,7 @@ func TestMachineTransition(t *testing.T) {
 		ExitState: types.Running,
 	}
 
-	someThing.StateMachine = New(WithRules(rules), WithSubject(&someThing))
+	someThing.StateMachine = New(rules, &someThing)
 
 	_ = someThing.StateMachine.Transition(&MockLaunchEvent{
 		eventType: LaunchJob,
