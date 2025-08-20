@@ -8,7 +8,6 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/dbmodel"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
-	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
 	"github.com/stretchr/testify/suite"
 )
@@ -108,7 +107,7 @@ func (suite *ComputingQuotaCacheSuite) TestCache() {
 	totalQuota := suite.cache.GetTotalQuota()
 	suite.Equal(true, reflect.DeepEqual(quotaItems, totalQuota[quotaID]))
 
-	job := &pb.JobQuotaRequestDetail{
+	job := &pbcommon.JobQuotaRequestDetail{
 		QuotaItems: []*pbcommon.ComputingQuotaItem{
 			&pbcommon.ComputingQuotaItem{
 				ComputingResourceSpec: &pbcommon.ComputingResourceSpec{

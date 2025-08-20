@@ -10,7 +10,6 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/repo"
 	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
-	quotapb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
 	gerrors "github.com/pkg/errors"
 	"go.uber.org/zap"
@@ -152,7 +151,7 @@ func convertJobMeta(id string, meta *domain.JobMeta) *pb.JobMeta {
 	}
 }
 
-func convertJobQuotaRequestAPI(api *quotapb.JobQuotaRequestDetail) domain.JobQuotaRequest {
+func convertJobQuotaRequestAPI(api *commonpb.JobQuotaRequestDetail) domain.JobQuotaRequest {
 	items := make([]domain.ComputingQuotaItem, 0)
 	for _, itemAPI := range api.QuotaItems {
 		items = append(items, domain.ComputingQuotaItem{
@@ -171,7 +170,7 @@ func convertJobQuotaRequestAPI(api *quotapb.JobQuotaRequestDetail) domain.JobQuo
 	}
 }
 
-func convertJobQuotaRequest(req *domain.JobQuotaRequest) *quotapb.JobQuotaRequestDetail {
+func convertJobQuotaRequest(req *domain.JobQuotaRequest) *commonpb.JobQuotaRequestDetail {
 	items := make([]*commonpb.ComputingQuotaItem, 0)
 	for _, item := range req.QuotaItems {
 		items = append(items, &commonpb.ComputingQuotaItem{
@@ -184,7 +183,7 @@ func convertJobQuotaRequest(req *domain.JobQuotaRequest) *quotapb.JobQuotaReques
 			},
 		})
 	}
-	return &quotapb.JobQuotaRequestDetail{
+	return &commonpb.JobQuotaRequestDetail{
 		SubJobCount: req.SubJobCount,
 		QuotaItems:  items,
 	}
