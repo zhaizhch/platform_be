@@ -3,7 +3,7 @@ package computing_quota_cache
 import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
-	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
+	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 )
 
 // ConsumerInfo basic info of quota consumer，only used for cache
@@ -34,7 +34,7 @@ func (info *ConsumerInfo) CalculateComputingQuota() api.ComputingQuotaMap {
 }
 
 // PbJobRequestToConsumerInfo convert pb.JobQuotaRequestDetail to *ConsumerInfo
-func PbJobRequestToConsumerInfo(req *pb.JobQuotaRequestDetail) *ConsumerInfo {
+func PbJobRequestToConsumerInfo(req *pbcommon.JobQuotaRequestDetail) *ConsumerInfo {
 	if req == nil {
 		return nil
 	}

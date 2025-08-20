@@ -9,7 +9,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/dbmodel"
-	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
+	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
 	"go.uber.org/zap"
 	"gorm.io/gorm"
@@ -226,7 +226,7 @@ func CalculateAvailableQuota(total, used api.PriorityComputingQuotaMap) api.Prio
 }
 
 // PutJobQuota puts a job's quota request into the cache.
-func (qc *ComputingQuotaCache) PutJobQuota(job *pb.JobQuotaRequestDetail) (err error) {
+func (qc *ComputingQuotaCache) PutJobQuota(job *pbcommon.JobQuotaRequestDetail) (err error) {
 	qc.Lock()
 	defer qc.Unlock()
 	oldConsumer, exist := qc.GetActiveConsumers(types.MustParseUUID(job.QuotaId), types.MustParseUUID(job.JobId))

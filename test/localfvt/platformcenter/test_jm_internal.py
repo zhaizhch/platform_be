@@ -51,7 +51,7 @@ class TestJobGrpcManager:
             ]
         )
         job_spec=job_pb2.JobSpec(
-            job_quota_request_detail=quota_pb2.JobQuotaRequestDetail(
+            job_quota_request_detail=quota_meta_pb2.JobQuotaRequestDetail(
                 priority = "low",
                 quota_items=[
                     quota_meta_pb2.ComputingQuotaItem(

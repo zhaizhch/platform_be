@@ -41,20 +41,20 @@ func (cqm ComputingQuotaMap) DeepCopy() ComputingQuotaMap {
 
 // Add adds requested resources to the existing quota map.
 func (cqm ComputingQuotaMap) Add(addends ComputingQuotaMap) {
-	for acceleratorModel, resource := range addends {
-		if _, exists := cqm[acceleratorModel]; !exists {
-			cqm[acceleratorModel] = NewQuotaDetailByMachineModelAndPriority(acceleratorModel, resource.Priority)
+	for machineModel, resource := range addends {
+		if _, exists := cqm[machineModel]; !exists {
+			cqm[machineModel] = NewQuotaDetailByMachineModelAndPriority(machineModel, resource.Priority)
 		}
-		cqm[acceleratorModel].Add(resource)
+		cqm[machineModel].Add(resource)
 	}
 }
 
 // Sub subtracts used quota from total quota. minuend is superset of subtrahend.
 func (cqm ComputingQuotaMap) Sub(subtrahend ComputingQuotaMap) {
-	for acceleratorModel, subtrahendQuotaDetail := range subtrahend {
-		quotaDetail, err := cqm[acceleratorModel]
+	for machineModel, subtrahendQuotaDetail := range subtrahend {
+		quotaDetail, err := cqm[machineModel]
 		if !err {
-			panic(fmt.Sprintf("subtrahend accelerator(%v) not found in minuend", acceleratorModel))
+			panic(fmt.Sprintf("subtrahend accelerator(%v) not found in minuend", machineModel))
 		}
 		quotaDetail.Sub(subtrahendQuotaDetail)
 	}

@@ -5,7 +5,6 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
-	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 )
 
 // ComputingQuotaDetail represents detailed information about computing quotas,
@@ -162,7 +161,7 @@ func PbQuotaItemsToQuotaDetails(quotaItems []*pbcommon.ComputingQuotaItem) Quota
 }
 
 // PbJobQuotaDetailRequestToQuotaDetails converts a pb.JobQuotaRequestDetail to a QuotaDetailList.
-func PbJobQuotaDetailRequestToQuotaDetails(jobQuotaRequest *pb.JobQuotaRequestDetail) QuotaDetailList {
+func PbJobQuotaDetailRequestToQuotaDetails(jobQuotaRequest *pbcommon.JobQuotaRequestDetail) QuotaDetailList {
 	quotaDetailList := PbQuotaItemsToQuotaDetails(jobQuotaRequest.QuotaItems)
 	for _, quotaDetail := range quotaDetailList {
 		quotaDetail.AcceleratorCount *= jobQuotaRequest.SubJobCount

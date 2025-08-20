@@ -74,3 +74,12 @@ message QuotaInfo{ // 配额信息，表示一个实体的配额信息，包括�
   repeated ComputingQuotaRequestItem computing_quota_item_list = 2; // 计算配额项列表
   StorageQuota storage_quota = 3; // 存储配额
 }
+
+message JobQuotaRequestDetail{ //单个任务申请的配额详情
+  repeated aipilot.v2.common.ComputingQuotaItem quota_items = 1; // 计算资源配额列表
+  // sub job count, used for inference job,default is 1
+  int32 sub_job_count = 2 [(validate.rules).int32 = {ignore_empty : true, gte : 1}]; // 子任务数量，推理任务使用，默认1
+  string job_id = 3 [(validate.rules).string = {uuid: true, ignore_empty: true}]; //任务ID
+  string quota_id = 4[(validate.rules).string = {uuid: true, ignore_empty: true}]; //任务所处队列的quotaID
+  string priority = 5 [ (validate.rules).string = {in : [ "high", "medium", "low" ]} ]; // 优先级，表示任务的优先级
+}
