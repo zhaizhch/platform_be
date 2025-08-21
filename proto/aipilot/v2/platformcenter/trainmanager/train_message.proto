@@ -1,0 +1,448 @@
+syntax = "proto3";
+
+option go_package = "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/trainmanager";
+package aipilot.v2.platformcenter.trainmanager;
+
+import "validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/struct.proto";
+
+import "aipilot/v2/common/header.proto";
+import "aipilot/v2/common/paging.proto";
+import "aipilot/v2/platformcenter/trainmanager/metrics_message.proto";
+import "aipilot/v2/common/quota_meta.proto";
+
+// CreateTaskRequest 创建训练/微调任务请求
+message CreateTaskRequest {
+  // 请求头信息
+  aipilot.v2.common.Header header = 1;
+
+  // 训练作业的名称,必填字段
+  string name = 11 [(validate.rules).string = {min_len: 1, max_len: 255}];
+
+  // 训练作业的描述 finetunes / trainings
+  string job_type = 12 [(validate.rules).string = {max_len: 50}];
+
+  // 训练模式,微调必填：pretrain（预训练）, sft（有监督微调）
+  string fine_tune_type = 13 [(validate.rules).string = {min_len: 1, max_len: 50}];
+
+  // 参数策略,可选值: full（全量）, lora, qlora
+  string fine_tune_parameter_strategy = 14 [(validate.rules).string = {max_len: 50}];
+
+  // 训练作业的描述
+  string description = 15 [(validate.rules).string = {max_len: 1000}];
+
+  // 训练框架
+  string train_framework = 16 [(validate.rules).string = {min_len: 1, max_len: 50}];
+
+  // 训练作业所使用的各类模型,必填字段 （基础模型 奖励模型 策略模型 参考模型 价值模型）
+  repeated ResourceIdentifier model = 17 [(validate.rules).repeated = {min_items: 1}];
+
+  // 训练作业所使用的训练和测试数据集配置,必填字段
+  TrainDataset train_datasets = 18 [(validate.rules).message = {required: true}];
+
+  // 训练作业的超参数配置,可选字段
+  HyperParameters hyper_parameters = 19;
+
+  // 训练作业的运行环境和资源配置,可选字段
+  RuntimeConfig runtime_config = 20;
+
+  // 加速方式 fa2 / unsloth / liger_kernel
+  string accelerate_mode = 21 [(validate.rules).string = {max_len: 50}];
+
+  // 分布训练方式 ddp / deepspeed / fsdp
+  string distribution_mode = 22 [(validate.rules).string = {max_len: 50}];
+
+}
+
+// ResourceIdentifier 资源标识符
+message ResourceIdentifier {
+  // 资源的唯一标识符,必填
+  string id = 1 [(validate.rules).string = {uuid: true}];
+
+  // 项目空间名,可选
+  string name = 2 [(validate.rules).string = {max_len: 255}];
+
+  // 资源的版本,可选 必须为数字
+  string rev = 3 [(validate.rules).string = {max_len: 127}];
+}
+
+// TrainDatasetConfig 训练数据集配置结构体
+message TrainDataset {
+  // 训练数据集的标识符列表,自由训练可以非必填
+  repeated ResourceIdentifier datasets = 1 ;
+
+  // 训练数据集的采样比例,可选
+  int32 val_size = 2 [(validate.rules).int32 = {gte: 0, lte: 100}];
+}
+
+// HyperParameters 超参数配置结构体
+message HyperParameters {
+  // 训练的轮数,可选
+  int32 epochs = 1 [(validate.rules).int32 = {gte: 0}];
+
+  // 学习率,可选
+  double learning_rate = 2;
+
+  // 批次大小,可选
+  int32 batch_size = 3 [(validate.rules).int32 = {gte: 1}];
+
+  // 最大样本数,可选
+  int32 max_samples = 4 [(validate.rules).int32 = {gte: 0}];
+
+  // 预热步数,可选
+  double warmup_steps = 5;
+
+  // 最大序列长度,可选
+  int32 max_seq_length = 6 [(validate.rules).int32 = {gte: 1}];
+
+  // 最大梯度范数,可选
+  double max_grad_norm = 7;
+
+  // 梯度累积步数,可选
+  int32 gradient_accumulation_steps = 8 [(validate.rules).int32 = {gte: 1}];
+
+  // 优化方法,可选
+  string optimization_method = 9 [(validate.rules).string = {max_len: 50}]; //fa2, unsloth, liger_kernel
+
+  // LoRA参数,内联
+  LoraParameters lora_params = 10;
+
+  // 日志记录步数,可选
+  int32 logging_steps = 11 [(validate.rules).int32 = {gte: 0}];
+
+  // 保存步数,可选
+  int32 save_steps = 12 [(validate.rules).int32 = {gte: 0}];
+
+  // 其他自定义参数,以map形式存储
+  google.protobuf.Struct extra_params = 13;
+
+  // Deepspeed配置,可选
+  ZeroOptimizationConfig deepspeed_config = 14;
+}
+
+// LoraParameters LoRA参数配置结构体
+message LoraParameters {
+  // LoRA的秩,可选
+  int32 lora_rank = 1 [(validate.rules).int32 = {gte: 1}];
+
+  // LoRA的alpha值,可选
+  int32 lora_alpha = 2 [(validate.rules).int32 = {gte: 1}];
+
+  // LoRA的dropout率,可选
+  double lora_dropout = 3 [(validate.rules).double = {gte: 0, lte: 1}];
+
+  // LoRA的目标模块,可选
+  string lora_target = 4 [(validate.rules).string = {max_len: 255}];
+
+  // 额外的目标模块,可选
+  string additional_target = 5 [(validate.rules).string = {max_len: 255}];
+}
+
+// Zero优化配置 DeepSpeed使用
+message ZeroOptimizationConfig {
+  // 阶段 stage默认为2
+  int32 stage = 1 [(validate.rules).int32 = {gte: 0}];
+
+  // 是否聚合分区
+  bool allgather_partitions = 2;
+
+  // 聚合桶大小
+  double allgather_bucket_size = 3 [(validate.rules).double = {gte: 0}];
+
+  // 是否重叠通信
+  bool overlap_comm = 4;
+
+  // 是否归约分散
+  bool reduce_scatter = 5;
+
+  // 归约桶大小
+  double reduce_bucket_size = 6 [(validate.rules).double = {gte: 0}];
+
+  // 是否连续梯度
+  bool contiguous_gradients = 7;
+
+  // 是否轮询梯度
+  bool round_robin_gradients = 8;
+
+  // 新增的 offload_optimizer 子结构
+  OffloadOptimizerConfig offload_optimizer = 9;
+}
+
+// OffloadOptimizerConfig 表示 offload_optimizer 的配置结构
+message OffloadOptimizerConfig {
+  // 设备类型，例如 "cpu"
+  string device = 1 [(validate.rules).string = {min_len: 1, max_len: 50}];
+
+  // 是否固定内存
+  bool pin_memory = 2;
+}
+
+
+// RuntimeConfig 运行时配置结构体
+message RuntimeConfig {
+  // 运行策略,必填
+  string strategy = 1 [(validate.rules).string = {min_len: 1, max_len: 50}]; // single, multi-nodes, elastic, hybrid
+
+  // 运行时ID,必填
+  string runtime_id = 2 [(validate.rules).string = {min_len: 1, max_len: 127}];
+
+  // 弹性策略,可选
+  ElasticPolicy elastic_policy = 3;
+
+  // 环境变量,可选
+  map<string, string> envs = 4 [(validate.rules).map = {
+    max_pairs: 64,
+    keys: {string: {min_len: 1, max_len: 127, pattern: "^[a-zA-Z_][a-zA-Z0-9_]*$"}},
+    values: {string: {max_len: 511}}
+  }];
+
+  // 使用map存储不同类型的资源节点
+  map<string, aipilot.v2.common.JobQuotaRequestDetail> resource_groups = 5;
+
+  // 队列ID,必填
+  string queue_id = 6 [(validate.rules).string = {uuid: true}];
+}
+
+// ElasticPolicy 弹性策略结构体
+message ElasticPolicy {
+  // 最小副本数,必填
+  int32 min_replicas = 1 [(validate.rules).int32 = {gte: 0}];
+
+  // 最大副本数,必填
+  int32 max_replicas = 2 [(validate.rules).int32 = {gte: 1}];
+
+  // 最大重启次数,必填
+  int32 max_restarts = 3 [(validate.rules).int32 = {gte: 0}];
+
+  // 其他自定义参数,以map形式存储
+  google.protobuf.Struct extra_params = 4;
+}
+
+// QueryTaskRequest 获取任务详情/删除/取消请求
+message QueryTaskRequest {
+  aipilot.v2.common.Header header = 1;
+
+  // 训练任务ID
+  string train_id = 11 [(validate.rules).string = {uuid: true}];
+}
+
+
+// GetTaskDetailResponse 获取训练任务详情响应
+message GetTaskDetailResponse {
+  // 训练任务ID
+  string train_id = 1;
+
+  // 训练详情
+  TrainDetailResponse train_detail = 2;
+
+  // 指标信息
+  MetricsListResponse metrics = 3;
+}
+
+// TrainDetailResponse 代表整个训练作业的信息
+message TrainDetailResponse {
+  // 训练作业的唯一标识符
+  int64 id = 1;
+
+  // 训练作业的创建时间
+  string created_at = 2;
+
+  // 训练作业的更新时间
+  string updated_at = 3;
+
+  // 训练作业的开始时间
+  string begin_time = 4;
+
+  // 训练作业的结束时间
+  string end_time = 5;
+
+  // 训练作业的用户ID
+  int32 user_id = 6;
+
+  // 训练作业所属的项目ID
+  string project_id = 8;
+
+  // 训练作业所属的实验ID
+  string experiment_id = 9;
+
+  // 训练作业的类型,如自由训练、零代码精调等
+  string job_type = 10;
+
+  // 训练作业所使用的框架,如 PyTorch 等
+  string train_framework = 11;
+
+  // 训练作业的名称
+  string name = 12;
+
+  // 训练作业的唯一标识符
+  string train_id = 13;
+
+  // 训练作业的训练方式,如预训练、微调等
+  string train_type = 14;
+
+  // 训练作业的参数训练策略,如 FULL、LORA、Freeze、QLORA 等
+  string parameter_strategy = 15;
+
+  // 训练作业的描述
+  string description = 16;
+
+  // 训练作业所使用的基础模型
+  ResourceIdentifier model = 17;
+
+  // 训练作业所使用的训练和测试数据集配置
+  TrainDataset train_datasets = 18;
+
+  // 训练作业的超参数配置
+  HyperParameters hyper_parameters = 19;
+
+  // 训练作业所使用的训练脚本和命令
+  TrainCodeConfig train_code = 20;
+
+  // 训练作业的运行环境和资源配置
+  RuntimeConfig runtime_config = 21;
+
+  // 训练作业的训练结果存放配置
+  TrainResults train_results = 23;
+
+  // 训练作业的状态
+  string train_status = 24;
+
+  // 训练结果
+  string train_msg = 25;
+}
+
+
+// TrainCodeConfig 训练作业所使用的训练脚本和命令
+message TrainCodeConfig {
+  // 训练代码的标识符
+  ResourceIdentifier code = 1;
+
+  // 启动命令
+  string launch_cmd = 2;
+
+  // 其他自定义参数,以map形式存储
+  google.protobuf.Struct extra_params = 3;
+}
+
+// TrainResults 训练作业的训练结果存放配置
+message TrainResults {
+  // 结果存储位置,必填
+  string location = 1;
+}
+
+
+// MetricsListResponse metrics列表
+message MetricsListResponse {
+  // 指标详情列表
+  repeated MetricsDetailResponse list = 1;
+
+  // 当前最大步数
+  int32 current_max_step = 2;
+
+  // 总条数
+  int32 total_count = 3;
+}
+
+
+// ListTasksRequest 获取任务列表请求
+message ListTasksRequest {
+  // 请求头信息
+  aipilot.v2.common.Header header = 1;
+
+  // 分页信息
+  aipilot.v2.common.PagingRequest paging = 11;
+
+  // 训练任务名称
+  string name = 12 [(validate.rules).string = {max_len: 255}];
+
+  // 训练任务状态
+  string job_status = 13 [(validate.rules).string = {max_len: 50}];
+
+  // 训练模式,微调必填：pretrain（预训练）, sft（有监督微调）
+  string fine_tune_type = 14 [(validate.rules).string = {min_len: 1, max_len: 50}];
+
+  // 参数策略,可选值: full（全量）, lora, qlora
+  string fine_tune_parameter_strategy = 15 [(validate.rules).string = {max_len: 50}];
+
+  // 训练框架
+  string train_framework = 16 [(validate.rules).string = {min_len: 1, max_len: 50}];
+
+  // 队列ID
+  string queue_id = 17 [(validate.rules).string = {uuid: true}];
+
+  // 任务优先级
+  string priority = 18 [(validate.rules).string = {max_len: 50}];
+}
+
+
+// ListTasksResponse 获取任务列表响应
+message ListTasksResponse {
+  // 分页信息
+  aipilot.v2.common.PagingInfo paging = 1;
+
+  // 训练任务列表
+  repeated TrainListResponse list = 2;
+}
+
+
+// TrainListResponse 代表整个训练作业的信息
+message TrainListResponse {
+  // 训练作业的唯一标识符
+  int64 id = 1;
+
+  // 训练作业的创建时间
+  string created_at = 2;
+
+  // 训练作业的开始时间
+  string begin_time = 4;
+
+  // 训练作业的结束时间
+  string end_time = 5;
+
+  // 训练作业的用户ID
+  int32 user_id = 6;
+
+  // 训练作业的用户名
+  string user_name = 7;
+
+  // 训练作业所属的项目ID
+  string project_id = 8;
+
+  // 训练作业所属的组织ID
+  string organization_id = 9;
+
+  // 训练作业的类型,如自由训练、零代码精调等
+  string job_type = 10;
+
+  // 训练作业的名称
+  string name = 11;
+
+  // 训练作业的唯一标识符
+  string train_id = 12;
+
+  // 训练作业的训练方式,如预训练、微调等
+  string train_type = 13;
+
+  // 训练作业的参数训练策略,如 FULL、LORA、Freeze、QLORA 等
+  string parameter_strategy = 14;
+
+  // 训练作业所使用的基础模型
+  ResourceIdentifier model = 16;
+
+  // 训练作业所使用的训练和测试数据集配置
+  TrainDataset train_datasets = 17;
+
+  // 训练作业的状态
+  string train_status = 18;
+
+  // 模型存储地址
+  string location = 19;
+
+  // 项目名称
+  string project_name = 20;
+
+  // 组织名称
+  string organization_name = 21;
+}
+
