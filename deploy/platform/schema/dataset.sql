@@ -1,0 +1,91 @@
+-- 用于存储数据集的基本信息和元数据
+CREATE TABLE IF NOT EXISTS dataset (
+    id UUID PRIMARY KEY, -- 数据集唯一标识符
+    name VARCHAR (255) NOT NULL, -- 数据集名称
+    creator_id BIGINT NOT NULL, -- 创建者用户ID
+    cluster_id UUID, -- 集群ID，标识平台
+    organization_id UUID, -- 组织ID
+    project_id UUID, -- 项目ID
+    owner_id BIGINT, -- 数据集所有者用户ID，所有权可以转移
+    description TEXT, -- 数据集描述信息
+    category VARCHAR (255) NOT NULL, -- 数据集分类 LLM_FT/OTHERS
+    format VARCHAR (255) NOT NULL, -- 数据集格式 当category为LLM_FT时，format支持ALPACA_FT/SHAREGPT_FT/OPENAI_FT;当category为OTHERS时,format为OTHERS
+    type VARCHAR (50) NOT NULL, -- 数据集类型 TRAINING_JOB/INFERENCE_SERVICE
+    tags JSONB, -- 数据集标签，JSON格式存储
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP, -- 创建时间
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP, -- 更新时间
+    deleted_at TIMESTAMP WITH TIME ZONE DEFAULT NULL, -- 删除时间，软删除标记
+    available_at TIMESTAMP WITH TIME ZONE DEFAULT NULL, -- 数据集最新可用时间(无可用版本为空)
+    source_name VARCHAR (255) NOT NULL, -- 数据源名称
+    extra_info JSONB -- 额外信息，JSON格式存储
+);
+
+-- 用于管理数据集的不同版本，支持版本控制和生命周期管理
+CREATE TABLE IF NOT EXISTS dataset_version (
+    id UUID PRIMARY KEY, -- 数据集版本唯一标识符
+    dataset_id UUID NOT NULL, -- 关联的数据集ID
+    name VARCHAR (255) NOT NULL, -- 数据集版本名称
+    description TEXT, -- 版本描述信息
+    total_size_bytes BIGINT DEFAULT 0, -- 总文件大小（字节）
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP, -- 版本创建时间
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP, -- 版本更新时间
+    available_at TIMESTAMP WITH TIME ZONE DEFAULT NULL, -- 版本可用时间
+    deleted_at TIMESTAMP WITH TIME ZONE DEFAULT NULL, -- 版本删除时间，软删除标记
+    status VARCHAR (50) NOT NULL, -- 版本状态 Empty、Uploading、Available、CompleteFailed、Calculating、Copied、CalculateFailed、PreprocessComplete、PreprocessFailed、PreprocessEmpty
+    import_method VARCHAR (50) NOT NULL, -- 导入方法 ManualCopy/Upload/Preprocess
+    source_id UUID, -- 数据集版本来源ID,为dataset_version_source的id，表示文件物理存储路径
+    storage_path TEXT, -- 存储路径(软链接路径)
+    extra_info JSONB -- 额外信息，JSON格式存储
+);
+
+
+CREATE TABLE IF NOT EXISTS dataset_version_source (
+    id UUID PRIMARY KEY, -- 数据源唯一标识符
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP, -- 创建时间
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP, -- 更新时间
+    deleted_at TIMESTAMP WITH TIME ZONE, -- 删除时间
+    file_storage_path VARCHAR (255) NOT NULL -- 文件存储路径 ManualCopy/Upload/Preprocess
+);
+
+CREATE TABLE IF NOT EXISTS preprocess_task (
+    id UUID PRIMARY KEY, -- 预处理任务唯一标识符
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP, -- 任务创建时间
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP, -- 任务更新时间
+    deleted_at TIMESTAMP WITH TIME ZONE DEFAULT NULL, -- 任务删除时间，软删除标记
+    started_at TIMESTAMP WITH TIME ZONE DEFAULT NULL, -- 任务开始时间
+    completed_at TIMESTAMP WITH TIME ZONE DEFAULT NULL, -- 任务完成时间
+    creator_id BIGINT NOT NULL, -- 创建者用户ID
+    cluster_id UUID, -- 集群ID，标识平台
+    organization_id UUID, -- 组织ID
+    project_id UUID, -- 项目ID
+    dataset_id UUID NOT NULL, -- 数据集id
+    version_id UUID NOT NULL, -- 预处理版本id
+    target_version_id UUID NOT NULL, -- 生成版本id
+    status VARCHAR (50) NOT NULL, -- 预处理任务状态 Init, Pending, Running, Canceling, Cancelled, Failed, Success
+    category VARCHAR (255) NOT NULL, -- 数据集分类 LLM_FT/OTHERS
+    format VARCHAR (255) NOT NULL, -- 数据集格式 当category为LLM_FT时，format支持ALPACA_FT, SHAREGPT_FT, OPENAI_FT;当category为OTHERS时,format为OTHERS
+    type VARCHAR (50) NOT NULL, -- 数据集类型 TRAINING_JOB/INFERENCE_SERVICE
+    resouce_detail JSONB NOT NULL, -- 预处理资源详情(cpu、memory、队列、优先级)
+    job_status VARCHAR (50), -- 从jobmanager获取的任务状态
+    preprocess_msg VARCHAR (255) -- 预处理结果(成功或者失败的信息)
+);
+
+-- Indexes for dataset table
+CREATE INDEX IF NOT EXISTS idx_dataset_name ON dataset(name) WHERE deleted_at IS NULL; 
+CREATE INDEX IF NOT EXISTS idx_dataset_organization_id ON dataset(organization_id) WHERE deleted_at IS NULL; 
+CREATE INDEX IF NOT EXISTS idx_dataset_project_id ON dataset(project_id) WHERE deleted_at IS NULL; 
+CREATE INDEX IF NOT EXISTS idx_dataset_creator_id ON dataset(creator_id) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_dataset_owner_id ON dataset(owner_id) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_dataset_available ON dataset_version(dataset_id, available_at) WHERE deleted_at IS NULL;
+
+-- Indexes for dataset_version table
+CREATE INDEX IF NOT EXISTS idx_version_name ON dataset_version(name) WHERE deleted_at IS NULL; 
+CREATE INDEX IF NOT EXISTS idx_version_source_id ON dataset_version(source_id) WHERE deleted_at IS NULL; 
+CREATE INDEX IF NOT EXISTS idx_version_dataset ON dataset_version(dataset_id) WHERE deleted_at IS NULL; 
+CREATE INDEX IF NOT EXISTS idx_version_dataset_version ON dataset_version(id, dataset_id) WHERE deleted_at IS NULL; 
+CREATE INDEX IF NOT EXISTS idx_version_state ON dataset_version(id, status) WHERE deleted_at IS NULL;  
+CREATE INDEX IF NOT EXISTS idx_version_version_source ON dataset_version(id, source_id) WHERE deleted_at IS NULL; 
+
+-- Indexes for preprocess_task table
+CREATE INDEX IF NOT EXISTS idx_preprocess_task_creator_id ON preprocess_task(created_at) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_ticket_org_project_status ON preprocess_task (organization_id, project_id, status) WHERE deleted_at IS NULL;
