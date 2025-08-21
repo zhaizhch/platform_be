@@ -3,12 +3,8 @@ syntax = "proto3";
 option go_package = "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/serving";
 package aipilot.v2.platformcenter.serving;
 
-import "validate/validate.proto";
 import "google/api/annotations.proto";
-import "google/protobuf/empty.proto";
-import "google/protobuf/struct.proto";
 
-import "aipilot/v2/common/header.proto";
 import "aipilot/v2/common/response.proto";
 import "aipilot/v2/platformcenter/serving/task_message.proto";
 import "aipilot/v2/platformcenter/serving/service_message.proto";
@@ -143,7 +139,3 @@ service OnlineInferenceService {
     };
   }
 }
-
-
-
-

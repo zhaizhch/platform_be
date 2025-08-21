@@ -98,3 +98,6 @@ type InferServiceQueryParams struct {
 	ScopeID   string
 	//TODO add more filter
 }
+
+// ServingTaskCreateParams parameters for creating servingtask
+type ServingTaskCreateParams struct{}

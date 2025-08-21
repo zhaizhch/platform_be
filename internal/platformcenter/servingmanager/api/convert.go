@@ -11,6 +11,96 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
+// BuildServingConfig convert ServingConfig proto object to domain object
+func BuildServingConfig(config *pb.ServingConfig) *ServingConfig {
+	if config == nil {
+		return &ServingConfig{}
+	}
+
+	servingConfig := &ServingConfig{
+		RuntimeName:  config.RuntimeName,
+		RuntimeImage: config.RuntimeImage,
+		UserLauncher: config.UserLauncher,
+		UserArgs:     config.UserArgs,
+		UserEnvs:     config.UserEnvs,
+	}
+
+	// 处理 vllm_params
+	if config.VllmParams != nil {
+		servingConfig.VllmParams = config.VllmParams.AsMap()
+	}
+
+	return servingConfig
+}
+
+// BuildServingResourceDemand convert ServingResourceDemand proto object to domain object
+func BuildServingResourceDemand(demand *pb.ServingResourceDemand) *ServingResourceDemand {
+	if demand == nil {
+		return nil
+	}
+
+	_demand := &ServingResourceDemand{
+		QueueID:  demand.QueueId,
+		Priority: demand.Priority,
+	}
+
+	// 处理 oneof mode 字段
+	switch mode := demand.Mode.(type) {
+	case *pb.ServingResourceDemand_Resource:
+		// 单实例资源需求模式
+		if mode.Resource != nil {
+			_demand.Resource = buildInstanceResourceDemand(mode.Resource)
+		}
+	case *pb.ServingResourceDemand_Roleset:
+		// P/D分离模式资源需求
+		if mode.Roleset != nil {
+			_demand.Roleset = buildPDInstanceResourceDemand(mode.Roleset)
+		}
+	}
+
+	return _demand
+}
+
+// buildInstanceResourceDemand convert InstanceResourceDemand proto object to domain object
+func buildInstanceResourceDemand(demand *pb.InstanceResourceDemand) *InstanceResourceDemand {
+	if demand == nil {
+		return nil
+	}
+
+	return &InstanceResourceDemand{
+		Nodes:           demand.Nodes,
+		ResourcePerNode: buildComputingResourceSpec(demand.ResourcePerNode),
+	}
+}
+
+// buildPDInstanceResourceDemand convert PDInstanceResourceDemand proto object to domain object
+func buildPDInstanceResourceDemand(demand *pb.PDInstanceResourceDemand) *PDInstanceResourceDemand {
+	if demand == nil {
+		return nil
+	}
+
+	return &PDInstanceResourceDemand{
+		PReplicas: demand.PReplicas,
+		Prefill:   buildInstanceResourceDemand(demand.Prefill),
+		DReplicas: demand.DReplicas,
+		Decoder:   buildInstanceResourceDemand(demand.Decoder),
+	}
+}
+
+// buildComputingResourceSpec convert ComputingResourceSpec proto object to domain object
+func buildComputingResourceSpec(spec *pb_common.ComputingResourceSpec) *commonapi.ComputingResourceSpec {
+	if spec == nil {
+		return nil
+	}
+
+	return &commonapi.ComputingResourceSpec{
+		MachineModel:     spec.MachineModel,
+		AcceleratorCount: spec.AcceleratorCount,
+		CPUCores:         spec.CpuCores,
+		HostMemMiB:       spec.HostMemMib,
+	}
+}
+
 // toComputingResourceSpecDTO 将内部 ComputingResourceSpec 转换为 protobuf ComputingResourceSpec
 func toComputingResourceSpecDTO(spec *commonapi.ComputingResourceSpec) *pb_common.ComputingResourceSpec {
 	if spec == nil {

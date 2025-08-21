@@ -1,0 +1,74 @@
+package client
+
+import (
+	"context"
+
+	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/infra/client/iamclient"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/infra/client/jmclient"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/infra/client/mmclient"
+	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+)
+
+// realExternalClient 统一外部服务客户端的实际实现
+//
+// 该结构体组合了各个子模块的客户端，提供统一的接口访问。
+// 遵循组合优于继承的设计原则，通过组合实现接口的统一。
+type realExternalClient struct {
+	// 各个子模块客户端可以在这里添加具体的实现
+	// TODO - 需要不同模块的的grpc connection
+}
+
+// NewExternalClient 创建新的外部服务客户端实例
+//
+// 返回一个实现了 ExternalClient 接口的实例，该实例封装了所有外部服务的调用。
+// 在实际使用中，可以通过依赖注入的方式将此实例传递给需要调用外部服务的组件。
+//
+// 返回值：
+// - ExternalClient：外部服务客户端接口的实现
+func NewExternalClient() ExternalClient {
+	return &realExternalClient{}
+}
+
+// ===========================================
+// IAM 客户端接口实现
+// ===========================================
+
+// CheckAuth 检查用户权限
+func (c *realExternalClient) CheckAuth(ctx context.Context, h *common.Header, action string, project *types.UUID) error {
+	return iamclient.CheckAuth(ctx, h, action, project)
+}
+
+// GetOrgUnitUserTree 获取用户模式下的组织单元树
+func (c *realExternalClient) GetOrgUnitUserTree(ctx context.Context, h *common.Header) (orgs, projs map[types.UUID]string, err error) {
+	return iamclient.GetOrgUnitUserTree(ctx, h)
+}
+
+// GetOrgUnitMgmtTree 获取管理员模式下的组织单元树
+func (c *realExternalClient) GetOrgUnitMgmtTree(ctx context.Context, h *common.Header) (orgs, projs map[types.UUID]string, err error) {
+	return iamclient.GetOrgUnitMgmtTree(ctx, h)
+}
+
+// ===========================================
+// Job & Quota Manager 客户端接口实现
+// ===========================================
+
+// PreCheckQuota 预检查资源配额
+func (c *realExternalClient) PreCheckQuota(ctx context.Context, h *common.Header, demand *api.ServingResourceDemand) error {
+	return jmclient.PreCheckQuota(ctx, h, demand)
+}
+
+// SubmitJob 提交任务
+func (c *realExternalClient) SubmitJob(ctx context.Context, h *common.Header, task *api.ServingTaskPO) (*types.UUID, error) {
+	return jmclient.SubmitJob(ctx, h, task)
+}
+
+// ===========================================
+// ModelRepo 客户端接口实现
+// ===========================================
+
+// GetModelAndRevision 获取模型和版本信息
+func (c *realExternalClient) GetModelAndRevision(ctx context.Context, h *common.Header, model, revision *types.UUID) (*api.ModelInfo, error) {
+	return mmclient.GetModelAndRevision(ctx, h, model, revision)
+}

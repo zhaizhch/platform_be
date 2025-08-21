@@ -5,6 +5,7 @@ import (
 	stderrors "errors"
 	"strconv"
 	"strings"
+	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
@@ -17,27 +18,49 @@ import (
 )
 
 // CreateServingTask 处理创建推理任务的请求。
+// 权限：需要指定项目下的 CreateTask 权限, 只在普通用户视角。
+//
+// 请求：使用 CreateServingTaskRequest，包含创建推理任务的所有必须属性。
+// 返回：SuccessResponse。
+// 可能的错误：
+//   - 401 Unauthorized：未通过认证 （一般是上层拦截器负责，但调用IAM接口也可能返回该错误）
+//   - 403 PermissionDenied：无权限
+//   - 400 InvalidArguments：请求参数不合法
+//   - 500 Internal：系统内部错误
 func (s *Service) CreateServingTask(ctx context.Context, req *pb.CreateServingTaskRequest) (*common.SuccessResponse, error) {
 	// 1, 校验并解析请求对象，获得项目ID
 	if err := types.ValidateHeader(req.Header, true, true, false, true); err != nil {
 		//一般拦截器会正确设置，这里不需要记日志
 		return nil, err
 	}
-	userID, _, _, traceID := types.GetHeaderInfo(req.Header)
+	userID, orgID, projectID, traceID := types.GetHeaderInfo(req.Header)
+	// FIXME: 临时处理，临时使用随机的orgID
+	if orgID.IsEmpty() {
+		req.Header.Context.OrganizationId = types.NewUUID().String()
+	}
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 
 	logger := trace.GetLogger(ctx)
-	logger.Debugf("request to create serving task: %s", req.GetName())
-	// 这里还是假的实现， 为了临时验证Trace信息被context传入了业务层
-	// 如果请求的 name 字段为 "localfvt-serving-task"，则生成一个 UUID 并返回，
-	if req.GetName() == "localfvt-serving-task" {
-		id, err := s.taskMgr.CreateServingTask(ctx, nil)
-		if err != nil {
-			return nil, err
-		}
-		return &common.SuccessResponse{Id: id.String()}, nil
+	// 2，对project进行通用鉴权
+	err := iamclient.CheckAuth(ctx, req.Header, "CreateTask", &projectID)
+	if err != nil {
+		logger.Error(err)
+		return nil, err
 	}
-	return nil, errors.NewRPCError(codes.Unimplemented, "method CreateServingTask not implemented")
+	task := buildServingTaskCreateParams(req)
+	// 高性能方案：通过context传递header信息，避免创建临时对象
+	ctx = types.WithHeader(ctx, req.Header)
+	_id, err := s.taskMgr.CreateServingTask(ctx, task)
+	if err != nil {
+		logger.Error(err)
+		_errorcode := codes.CreateServingTaskFailed
+		switch {
+		case stderrors.Is(err, api.ErrValidation):
+			_errorcode = codes.CreateFailedByValidation
+		}
+		return nil, errors.NewRPCErrorf(_errorcode, "failed to create serving task due to: %v", err)
+	}
+	return &common.SuccessResponse{Id: _id.String()}, nil
 }
 
 // ListServingTask 处理查询推理任务的请求。
@@ -173,7 +196,7 @@ func (s *Service) DeleteServingTask(ctx context.Context, req *pb.InferenceResour
 
 	_id := types.MustParseUUID(req.Id) //拦截器已经PGV，这里不会有错误
 	logger.Infof("starting to delete serving task: %v", _id)
-	// 3，预先获取一次指定对象，进行实际删除处理前的校验, 尽可能减少启动数据库事务的可能行
+	// 3，预先获取一次指定对象，进行实际删除处理前的校验, 尽可能减少启动数据库事务的可能性
 	//    - 检查属主 （它不可变化，无需考虑一致性）
 	//    - 检查状态 （预查，因为是变化属性，后面还要应用行级锁）
 	_task, err := s.taskMgr.GetServingTask(ctx, req.Header, _id)
@@ -215,8 +238,80 @@ func (s *Service) DeleteScopedServingTask(context.Context, *pb.ScopedInferenceRe
 }
 
 // UpdateServingTask 处理单个推理任务的编辑请求。
-func (s *Service) UpdateServingTask(context.Context, *pb.UpdateServingTaskRequest) (*common.SuccessResponse, error) {
-	return nil, errors.NewRPCError(codes.Unimplemented, "method UpdateServingTask not implemented")
+// 权限：需要指定项目下的 ManageTask 权限，必须是任务属主。
+// 语义：
+//   - 当服务处于 未部署/部署失败 时执行编辑
+//
+// 请求：使用 UpdateServingTaskRequest，需包含服务 id 与项目 project_id，以及需要更改的属性。
+// 返回：common.SuccessResponse。
+// 可能的错误：
+//   - 401 Unauthorized：未通过认证 （一般是上层拦截器负责，但调用IAM接口也可能返回该错误）
+//   - 403 PermissionDenied：无权限
+//   - 404 NotFound：服务不存在
+//   - 400 InvalidArguments：请求参数不合法
+//   - 409 Conflict：状态冲突/不允许的状态转移
+//   - 500 Internal：系统内部错误
+func (s *Service) UpdateServingTask(ctx context.Context, req *pb.UpdateServingTaskRequest) (*common.SuccessResponse, error) {
+	// 1, 校验并解析请求对象，获得项目ID
+	if err := types.ValidateHeader(req.Header, true, true, false, true); err != nil {
+		//一般拦截器会正确设置，这里不需要记日志
+		return nil, err
+	}
+	userID, _, projectID, traceID := types.GetHeaderInfo(req.Header)
+	// 设置trace id到上下文中
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+
+	logger := trace.GetLogger(ctx)
+	logger.Debugf("request to update serving task: %v", req.GetId())
+	// 2，对project进行通用操作鉴权(注意，这里不能用ModifyTaskMeta)
+	err := iamclient.CheckAuth(ctx, req.Header, "CreateTask", &projectID)
+	if err != nil {
+		logger.Error(err)
+		return nil, err
+	}
+
+	_id := types.MustParseUUID(req.Id) //拦截器已经PGV，这里不会有错误
+	logger.Infof("starting to update serving task: %v", _id)
+	// 3，预先获取一次指定对象，进行实际编辑处理前的校验, 尽可能减少启动数据库事务的可能性
+	//    - 检查属主 （它不可变化，无需考虑一致性）
+	//    - 检查状态 （预查，因为是变化属性，后面还要应用行级锁）
+	_task, err := s.taskMgr.GetServingTask(ctx, req.Header, _id)
+	if err != nil {
+		logger.Error(err)
+		_errorcode := codes.UpdateServingTaskFailed
+		switch {
+		case stderrors.Is(err, api.ErrNotFound):
+			_errorcode = codes.ServingTaskNotFound
+		case stderrors.Is(err, api.ErrPermissionDenied):
+			_errorcode = codes.PermissionDenied
+		}
+		return nil, errors.NewRPCErrorf(_errorcode, "failed to update serving task: %v", err)
+	}
+	if _task == nil {
+		return nil, errors.NewRPCErrorf(codes.ServingTaskNotFound, "fetch nil object with id: %v", _id)
+	}
+
+	// 仅当任务处于未部署或部署失败时允许编辑
+	if _task.State != int32(api.ServingTaskStateNotDeployed) && _task.State != int32(api.ServingTaskStateDeployFailed) {
+		// 非可编辑状态：返回前置条件失败
+		return nil, errors.NewRPCError(codes.UpdateFailedByConflict, "serving task is not updatable in current state")
+	}
+	update := buildServingTaskUpdateParams(req, &_task.ServingTaskPO)
+	logger.Debugf("request to update serving task: %+v", update)
+	// 4，调用业务逻辑层（内部要事务和行级锁）编辑指定的在线推理任务
+	if err := s.taskMgr.UpdateServingTask(ctx, _id, update); err != nil {
+		_errorcode := codes.UpdateServingTaskFailed
+		switch {
+		case stderrors.Is(err, api.ErrNotFound):
+			_errorcode = codes.ServingTaskNotFound
+		case stderrors.Is(err, api.ErrConflict):
+			_errorcode = codes.UpdateFailedByConflict
+		case stderrors.Is(err, api.ErrValidation):
+			_errorcode = codes.UpdateFailedByValidation
+		}
+		return nil, errors.NewRPCErrorf(_errorcode, "failed to update serving task due to: %v", err)
+	}
+	return &common.SuccessResponse{Id: _id.String()}, nil
 }
 
 // ScaleServingTask 处理单个推理任务扩缩容的请求。
@@ -284,4 +379,89 @@ func buildServingTaskQueryParams(req *pb.ListServingTaskRequest) (*api.ServingTa
 	}
 
 	return params, nil
+}
+
+// buildServingTaskCreateParams builds the parameters to create serving task.
+func buildServingTaskCreateParams(req *pb.CreateServingTaskRequest) *api.ServingTaskPO {
+	task := &api.ServingTaskPO{
+		ServingTaskInfo: api.ServingTaskInfo{
+			BaseModel: types.BaseModel{
+				ID: types.NewUUID(),
+			},
+			ProjectID:       types.MustParseUUID(req.Header.Context.ProjectId),
+			OrganizationID:  types.MustParseUUID(req.Header.Context.OrganizationId),
+			Name:            req.Name,
+			Version:         "v1.0",
+			DeployMode:      req.DeployMode,
+			DesiredReplicas: req.DesiredReplicas,
+			State:           int32(api.ServingTaskStateNotDeployed),
+			ModelInfo: &api.ModelInfo{
+				ID:       req.ModelId,
+				Revision: req.ModelRev,
+			},
+			CreatorID: req.Header.User.Id,
+		},
+		Description:   req.Description,
+		ServiceConfig: api.BuildServingConfig(req.ServiceConfig),
+		Resources:     api.BuildServingResourceDemand(req.Demand),
+		Epoch:         1,
+	}
+	return task
+}
+
+// buildServingTaskUpdateParams builds the parameters to create serving task.
+func buildServingTaskUpdateParams(req *pb.UpdateServingTaskRequest, old *api.ServingTaskPO) *api.ServingTaskPO {
+	if req == nil || old == nil {
+		return nil
+	}
+
+	// 创建新的对象，继承旧对象的所有字段
+	updated := &api.ServingTaskPO{
+		ServingTaskInfo: old.ServingTaskInfo,
+		Description:     old.Description,
+		Resources:       old.Resources,
+		ServiceConfig:   old.ServiceConfig,
+		DataPlaneInfo:   old.DataPlaneInfo,
+		LastReplicas:    old.LastReplicas,
+		Epoch:           old.Epoch,
+	}
+
+	// 更新请求中提供的字段
+	if req.Name != "" {
+		updated.Name = req.Name
+	}
+	// 描述是optional，因为可以更新为空
+	if req.Description != nil {
+		updated.Description = *req.Description
+	}
+	if req.DesiredReplicas != 0 {
+		updated.DesiredReplicas = req.DesiredReplicas
+	}
+	if req.DeployMode != 0 {
+		updated.DeployMode = req.DeployMode
+	}
+	if req.ModelId != "" && req.ModelId != old.ModelInfo.ID {
+		updated.ModelInfo = &api.ModelInfo{
+			ID:       req.ModelId,
+			Revision: req.ModelRev,
+		}
+	} else if req.ModelRev != "" && req.ModelRev != old.ModelInfo.Revision {
+		// only change model revision
+		updated.ModelInfo = &api.ModelInfo{
+			ID:       old.ModelInfo.ID,
+			Revision: req.ModelRev,
+		}
+	}
+	if req.Demand != nil {
+		updated.Resources = api.BuildServingResourceDemand(req.Demand)
+	}
+	if req.ServiceConfig != nil {
+		updated.ServiceConfig = api.BuildServingConfig(req.ServiceConfig)
+	}
+
+	//编辑需要自动更新下列属性
+	updated.UpdatedAt = time.Time{}
+	updated.State = int32(api.ServingTaskStateNotDeployed)
+
+	return updated
 }

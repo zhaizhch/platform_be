@@ -7,8 +7,56 @@ import (
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 )
 
-// Cache is the root interface aggregating caching functionalities
+// CheckAuth 检查用户在当前组织单元中对指定操作的权限
+//
+// 该函数用于验证用户是否有权限在指定项目中执行特定操作。
+// 通过调用 IAM 服务的接口来验证用户权限，支持细粒度的权限控制。
+//
+// 参数：
+// - ctx context.Context：上下文，用于传递请求信息和超时控制
+// - h *common.Header：请求头信息，包含用户身份和组织上下文
+// - action string：要检查的操作名称（如 "CreateTask", "ViewTask", "DeleteTask"）
+// - project *types.UUID：项目ID，为空时检查组织级别权限
+//
+// 返回值：
+// - error：如果用户有权限则返回 nil；如果无权限或检查失败则返回相应错误
 func CheckAuth(ctx context.Context, h *common.Header, action string, project *types.UUID) error {
 	// TODO - 调用IAM的接口，并在需要时转换错误返回
 	return nil
+}
+
+// GetOrgUnitUserTree 获取用户模式下的组织单元树结构
+//
+// 该函数用于获取当前用户在普通用户模式下可见的组织和项目信息。
+// 返回的数据仅包含用户有权限访问的组织和项目，遵循最小权限原则。
+//
+// 参数：
+// - ctx context.Context：上下文，用于传递请求信息和超时控制
+// - h *common.Header：请求头信息，包含用户身份和组织上下文
+//
+// 返回值：
+// - orgs map[types.UUID]string：组织ID到组织名称的映射
+// - projs map[types.UUID]string：项目ID到项目名称的映射
+// - err error：获取失败时的错误信息
+func GetOrgUnitUserTree(ctx context.Context, h *common.Header) (orgs, projs map[types.UUID]string, err error) {
+	// TODO - 调用ProjMgmt的接口，返回用户模式下的组织字典和项目字典，并在需要时转换错误返回
+	return nil, nil, nil
+}
+
+// GetOrgUnitMgmtTree 获取管理员模式下的组织单元树结构
+//
+// 该函数用于获取具有管理员权限的用户可见的所有组织和项目信息。
+// 与用户模式不同，管理员模式下可以查看所有组织和项目，不受权限限制。
+//
+// 参数：
+// - ctx context.Context：上下文，用于传递请求信息和超时控制
+// - h *common.Header：请求头信息，包含用户身份和管理上下文
+//
+// 返回值：
+// - orgs map[types.UUID]string：所有组织ID到组织名称的映射
+// - projs map[types.UUID]string：所有项目ID到项目名称的映射
+// - err error：获取失败时的错误信息
+func GetOrgUnitMgmtTree(ctx context.Context, h *common.Header) (orgs, projs map[types.UUID]string, err error) {
+	// TODO - 调用ProjMgmt的接口，返回管理模式下的组织字典和项目字典，并在需要时转换错误返回
+	return nil, nil, nil
 }

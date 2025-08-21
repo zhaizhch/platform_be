@@ -8,6 +8,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/infra/client"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/repo"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
@@ -16,17 +17,20 @@ import (
 
 // ServingTaskMgr 服务服务
 type servingTaskMgr struct {
-	db       *gorm.DB                       //需要保留数据库对象，用于开启复杂事务
+	db *gorm.DB //需要保留数据库对象，用于开启复杂事务
+
 	taskRepo repo.ServingTaskRepoInterface  //在线推理任务管理的数据库访问层
 	svcRepo  repo.InferServiceRepoInterface //已发布的推理服务管理的数据库访问层
+	client   client.ExternalClient          //外部服务客户端（用于调用外部服务）
 }
 
 // NewServingTaskMgr 创建在线推理任务管理器
-func NewServingTaskMgr(db *gorm.DB) *servingTaskMgr {
+func NewServingTaskMgr(db *gorm.DB, client client.ExternalClient) *servingTaskMgr {
 	return &servingTaskMgr{
 		db:       db,
 		taskRepo: repo.NewServingTaskRepo(),
 		svcRepo:  repo.NewInferServiceRepo(),
+		client:   client,
 	}
 }
 
@@ -61,11 +65,189 @@ func (s *servingTaskMgr) executeInTx(ctx context.Context, fn func(tx *gorm.DB) e
 	return err
 }
 
+// validateAndComplete 新建或更新在线推理任务时，检查和完善配置
+func (s *servingTaskMgr) validateAndComplete(ctx context.Context, task *api.ServingTaskPO) error {
+
+	// 必须先获得模型类型,并填充到task中
+	if err := s.preCheckModel(ctx, task); err != nil {
+		return err
+	}
+	// 校验计算资源
+	if err := s.preCheckQuota(ctx, task); err != nil {
+		return err
+	}
+	// 适配运行时 (TODO - 待实现启动推理服务接口时实现)
+	if err := s.preCheckRuntime(ctx, task); err != nil {
+		return err
+	}
+	return nil
+}
+
+// preCheckModel 校验modelID,modelRevision
+func (s *servingTaskMgr) preCheckModel(ctx context.Context, task *api.ServingTaskPO) error {
+	if task == nil || task.ModelInfo == nil {
+		return NewErrInternalWithMessage("contains nil object: task or model info")
+	}
+
+	// 检查外部服务客户端是否已正确初始化
+	if s.client == nil {
+		return NewErrInternalWithMessage("external client not initialized, this indicates a configuration error")
+	}
+
+	// 查询模型信息和版本信息，并填充task.ModelInfo (source_name, type, attributes)
+	modelID := types.MustParseUUID(task.ModelInfo.ID)
+	revisionID := types.MustParseUUID(task.ModelInfo.Revision)
+	header := types.MustHeaderFromContext(ctx)
+	mi, err := s.client.GetModelAndRevision(ctx, header, &modelID, &revisionID)
+	if err != nil {
+		return fmt.Errorf("%w: failed to get model info: %v", api.ErrValidation, err)
+	}
+	task.ModelInfo = mi
+
+	return nil
+}
+
+// preCheckQuota 校验资源（队列+单节点上限）
+func (s *servingTaskMgr) preCheckQuota(ctx context.Context, task *api.ServingTaskPO) error {
+	if task == nil || task.Resources == nil {
+		return NewErrInternalWithMessage("contains nil object: task or model info")
+	}
+	// 检查外部服务客户端是否已正确初始化
+	if s.client == nil {
+		return NewErrInternalWithMessage("external client not initialized, this indicates a configuration error")
+	}
+
+	// 校验部署模式与资源配置的匹配性
+	switch api.ServingDeployMode(task.DeployMode) {
+	case api.ServingDeployModeSingleCpu:
+		if task.Resources.Resource == nil {
+			return fmt.Errorf("%w: computing resource not configured", api.ErrValidation)
+		}
+		if task.Resources.Resource.ResourcePerNode.AcceleratorCount > 0 {
+			return fmt.Errorf("%w: accelerator configured in CPU mode", api.ErrValidation)
+		}
+		if task.Resources.Resource.Nodes != 1 {
+			return fmt.Errorf("%w: wrong replica(%v) configured in single-node mode", api.ErrValidation, task.Resources.Resource.Nodes)
+		}
+	case api.ServingDeployModeSingle:
+		if task.Resources.Resource == nil {
+			return fmt.Errorf("%w: computing resource not configured", api.ErrValidation)
+		}
+		if task.Resources.Resource.ResourcePerNode.AcceleratorCount == 0 {
+			return fmt.Errorf("%w: accelerator not configured in GPU mode", api.ErrValidation)
+		}
+		if task.Resources.Resource.Nodes != 1 {
+			return fmt.Errorf("%w: wrong replica(%v) configured in single-node mode", api.ErrValidation, task.Resources.Resource.Nodes)
+		}
+	case api.ServingDeployModeMulti:
+		if task.Resources.Resource == nil {
+			return fmt.Errorf("%w: computing resource not configured", api.ErrValidation)
+		}
+		if task.Resources.Resource.Nodes < 2 {
+			return fmt.Errorf("%w: less replicas(%v) configured in multi-nodes mode", api.ErrValidation, task.Resources.Resource.Nodes)
+		}
+	case api.ServingDeployModeXpYdPool:
+		if task.Resources.Roleset == nil {
+			return fmt.Errorf("%w: computing resource not configured", api.ErrValidation)
+		}
+	case api.ServingDeployModeXpYd:
+		return fmt.Errorf("unsupported deploy mode: %v", task.DeployMode)
+	case api.ServingDeployModeUnspecified:
+		fallthrough
+	default:
+		return fmt.Errorf("%w: unkown deploy mode: %v", api.ErrValidation, task.DeployMode)
+	}
+
+	// 调用QM校验用户资源配置是否满足，并且需要根据机型获得加速卡型号
+	header := types.MustHeaderFromContext(ctx)
+	err := s.client.PreCheckQuota(ctx, header, task.Resources)
+	if err != nil {
+		return fmt.Errorf("%w: quota check failed: %v", api.ErrValidation, err)
+	}
+	if task.ServiceConfig == nil {
+		task.ServiceConfig = &api.ServingConfig{}
+	}
+	// FIXME: fallback to default when using fake client
+	if task.ServiceConfig.RuntimeName == "" {
+		task.ServiceConfig.RuntimeName = "rt25.1-py3.12-cuda"
+	}
+
+	return nil
+}
+
+// preCheckRuntime 适配运行时定义
+func (s *servingTaskMgr) preCheckRuntime(ctx context.Context, task *api.ServingTaskPO) error {
+	// TODO - 调用RTM的API接口校验, 等实现启动的时候再来处理
+
+	return nil
+}
+
 // CreateServingTask 新建在线推理任务
-func (s *servingTaskMgr) CreateServingTask(ctx context.Context, task *api.ServingTaskPO) (id types.UUID, err error) {
+//
+// 该函数的主要逻辑如下：
+// 1. 执行预校验步骤
+//   - 检查模型的有效性。
+//   - 检查部署模式的有效性。
+//   - 检查资源的有效性。
+//   - 检查运行时的有效性。
+//
+// 2. 调用数据库层插入任务 (包括serving_task表和inference_service表)
+//
+// 参数：
+// - ctx context.Context：上下文，用于传递请求的上下文信息（如TraceID）。
+// - task *api.ServingTaskPO：待新建的推理任务。
+//
+// 返回值：
+//   - *types.UUID: 新建记录的ID
+//   - error：如果操作成功，返回nil；如果发生错误，返回相应的错误
+//     ErrValidation/ErrConflict/ErrInternal
+func (s *servingTaskMgr) CreateServingTask(ctx context.Context, task *api.ServingTaskPO) (*types.UUID, error) {
 	logger := trace.GetLogger(ctx)
-	logger.Infof("create serving task: %v", task)
-	return types.NewUUID(), nil
+	logger.Infof("create serving task: %+v", task)
+
+	// 1. 执行预校验步骤
+	err := s.validateAndComplete(ctx, task)
+	if err != nil {
+		logger.Error(err)
+		return nil, err
+	}
+
+	// 2. 在事务中插入 serving_task 表和 inference_service 表
+	err = s.executeInTx(ctx, func(tx *gorm.DB) error {
+		// 2.1 插入 serving_task 表
+		if err := s.taskRepo.Add(ctx, tx, task); err != nil {
+			return NewErrInternal(err)
+		}
+		logger.Infof("inserted serving task: %v", task.ID)
+
+		// 2.2 创建对应的 inference_service 记录，主键使用 serving_task 的 ID
+		service := &api.InferServicePO{
+			BaseModel: types.BaseModel{
+				ID: task.ID, // 直接使用 serving_task 的 ID 作为主键
+			},
+			Name:           task.Name,                         // 使用相同的名称
+			InferServingID: task.ID,                           // 关联的推理服务ID
+			ScopeType:      4,                                 // 4: 个人级别
+			ScopeID:        fmt.Sprintf("%d", task.CreatorID), // 创建者ID作为范围ID
+			State:          1,                                 // 1: 初始状态
+			CreatorID:      task.CreatorID,                    // 创建者ID
+			Description:    task.Description,                  // 描述信息
+		}
+
+		// 2.3 插入 inference_service 表
+		if err := s.svcRepo.Add(ctx, tx, service); err != nil {
+			return NewErrInternal(err)
+		}
+		logger.Infof("inserted inference service: %v", service.ID)
+
+		return nil
+	})
+
+	if err != nil {
+		return nil, err
+	}
+
+	return &task.ID, nil
 }
 
 // ListServingTask 查询推理任务列表，支持分页和多条件过滤，返回任务列表和总数
@@ -211,8 +393,66 @@ func (s *servingTaskMgr) DeleteScopedServingTask(ctx context.Context, scopeType 
 }
 
 // UpdateServingTask 更新指定ID的推理任务
+//
+// 该函数的主要逻辑如下：
+// 1. 在事务前执行预校验
+// 2. 在事务中执行以下步骤：
+//   - 获取并锁定指定ID的任务记录。
+//   - 检查任务状态是否允许更新（仅允许未部署或部署失败的任务）。
+//   - 调用数据库层更新任务。
+//
+// 3. 如果任务记录未找到，视为任务已被删除，返回失败（404）。
+// 4. 如果任务状态不允许，返回错误。
+// 5. 如果在编辑过程中发生任何错误，返回内部错误。
+//
+// 参数：
+// - ctx context.Context：上下文，用于传递请求的上下文信息（如TraceID）。
+// - id types.UUID：要编辑的推理任务的ID。
+// - update *api.ServingTaskPO：要编辑的推理任务。
+//
+// 返回值：
+//   - error：如果操作成功，返回nil；如果发生错误，返回相应的错误
+//     ErrValidation/ErrConflict/ErrNotFound/ErrInternal
 func (s *servingTaskMgr) UpdateServingTask(ctx context.Context, id types.UUID, update *api.ServingTaskPO) error {
-	return nil
+	logger := trace.GetLogger(ctx)
+	logger.Infof("update serving task: %v", id)
+
+	err := s.validateAndComplete(ctx, update)
+	if err != nil {
+		logger.Error(err)
+		return err
+	}
+	return s.executeInTx(ctx, func(tx *gorm.DB) error {
+		// 1. 获取并锁定任务
+		task, err := s.taskRepo.GetForUpdate(ctx, tx, id)
+		if err != nil {
+			// 接口层已经做过预先检查, 如果记录未找到，说明任务已经被并发的客户端删除
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return api.ErrNotFound
+			}
+			return NewErrInternal(err)
+		}
+
+		// 2. 检查Epoch， 如果变化说明有并发的编辑操作
+		if update.Epoch != task.Epoch {
+			return NewErrEpochChanged("ServingTask", id.String(), task.Epoch)
+		}
+		update.Epoch++
+
+		// 3. 检查任务状态是否可编辑
+		taskState := api.ServingTaskState(task.State)
+		if taskState != api.ServingTaskStateNotDeployed && taskState != api.ServingTaskStateDeployFailed {
+			return NewErrNotUpdatable("ServingTask", id.String(), taskState.String())
+		}
+
+		// 4. 执行数据库更新
+		if err := s.taskRepo.Update(ctx, tx, task); err != nil {
+			// TODO - 检查唯一性约束错误
+			return NewErrInternal(err)
+		}
+		logger.Infof("updated serving task: %v", id)
+		return nil
+	})
 }
 
 // ScaleServingTask 对指定ID的推理任务进行扩缩容
