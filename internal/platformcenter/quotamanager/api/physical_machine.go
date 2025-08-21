@@ -12,6 +12,7 @@ type PhysicalMachine struct {
 	AcceleratorCount        int32      `gorm:"column:accelerator_count" json:"accelerator_count"`
 	CPUCores                int32      `gorm:"column:cpu_cores" json:"cpu_cores"`
 	HostMemMiB              int64      `gorm:"column:host_mem_mib" json:"host_mem_mib"`
+	DeviveMemGiB            int32      `gorm:"column:devive_mem_gib" json:"devive_mem_gib"`
 	CpuCoresLimit           int32      `gorm:"column:cpu_cores_limit" json:"cpu_cores_limit"`
 	HostMemMibLimit         int32      `gorm:"column:host_mem_mib_limit" json:"host_mem_mib_limit"`
 	CreatorID               int64      `gorm:"column:creator_id" json:"creator_id"`

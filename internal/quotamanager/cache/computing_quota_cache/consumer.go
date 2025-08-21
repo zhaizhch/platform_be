@@ -16,6 +16,8 @@ type ConsumerInfo struct {
 	QuotaID types.QuotaID
 	// AggregatedRequestedResources requested resources aggregated by accelerator
 	AggregatedRequestedResources []*api.ComputingQuotaDetail
+	// RawRequestResources raw request resources
+	RawRequestResources *pbcommon.JobQuotaRequestDetail
 }
 
 // CalculateComputingQuota calculate resource stats grouped by machine model
@@ -43,6 +45,7 @@ func PbJobRequestToConsumerInfo(req *pbcommon.JobQuotaRequestDetail) *ConsumerIn
 		ConsumerID:                   types.MustParseUUID(req.JobId),
 		QuotaID:                      types.MustParseUUID(req.QuotaId),
 		AggregatedRequestedResources: api.PbJobQuotaDetailRequestToQuotaDetails(req),
+		RawRequestResources:          req,
 	}
 }
 

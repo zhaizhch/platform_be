@@ -12,8 +12,10 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/dbmodel"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/manager"
+	cache "gitlab.bjuci.io/platform-be/internal/quotamanager/cache/computing_quota_cache"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbcenter "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
+	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
 	"go.uber.org/zap"
 	"gorm.io/gorm"
@@ -21,17 +23,22 @@ import (
 
 // InternalQuotaManager is the internal quota manager for handling quota operations.
 type InternalQuotaManager struct {
-	db            *gorm.DB
-	centerManager manager.QuotaManagerInterface
-	accessor      dbmodel.QuotaAccessor
+	db                  *gorm.DB
+	centerManager       manager.QuotaManagerInterface
+	accessor            dbmodel.QuotaAccessor
+	computingQuotaCache cache.Cache
 }
 
 // NewInternalQuotaManager creates a new instance of InternalQuotaManager.
 func NewInternalQuotaManager(db *gorm.DB) *InternalQuotaManager {
+	accessor := dbmodel.NewQuotaAccessor()
+	computingQuotaCache := cache.GetInstance()
+	computingQuotaCache.Initialize(db, accessor)
 	return &InternalQuotaManager{
-		db:            db,
-		centerManager: manager.NewQuotaManager(db),
-		accessor:      dbmodel.NewQuotaAccessor(),
+		db:                  db,
+		centerManager:       manager.NewQuotaManager(db),
+		accessor:            accessor,
+		computingQuotaCache: computingQuotaCache,
 	}
 }
 
@@ -285,4 +292,11 @@ func buildParentEntityQueryParam(request *pbcenter.CreateQuotaRequest) (parentEn
 		parentEntityID = types.MustParseUUID(request.EntityQuota.ProjectId)
 	}
 	return
+}
+
+// PreCheckJobQuota check if job requested resource is validated
+func (m *InternalQuotaManager) PreCheckJobQuota(ctx context.Context, req *pb.PreCheckQuotaRequest) error {
+	consumer := cache.PbJobRequestToConsumerInfo(req.JobQuotaDetail)
+	_, err := m.computingQuotaCache.PreCheck(consumer)
+	return err
 }

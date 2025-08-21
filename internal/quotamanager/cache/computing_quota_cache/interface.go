@@ -23,6 +23,8 @@ type Cache interface {
 	SetActiveConsumers(consumers map[types.QuotaID]map[types.JobID]*ConsumerInfo)
 	// ClearActiveConsumers clears all active consumers. used for failover.
 	ClearActiveConsumers()
+	// PreCheck if the job's quota is validated
+	PreCheck(consumer *ConsumerInfo) (pass bool, err error)
 
 	// GetUsedQuota returns the used quota of all queues.
 	GetUsedQuota() api.QPComputingQuotaMap

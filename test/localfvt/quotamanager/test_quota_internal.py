@@ -7,7 +7,7 @@ from test.localfvt.utils import header
 class TestQuotaGrpcManager:
 
     @pytest.mark.smoke
-    def test_quota_service(self, ctx):
+    def test_quota_create(self, ctx):
         """ quota Manager grpc service verify test """
 
         quotamanager = ctx.grpc_server("QuotaManagerServer")
@@ -59,4 +59,50 @@ class TestQuotaGrpcManager:
 
 
         response = client.CreateQuota(request)
+        assert len(response.id) > 0, str(response)
+
+    @pytest.mark.skip(reason="failover is not completed, there is no data in cache")
+    def test_quota_precheck(self, ctx):
+        #todo:待failover相关逻辑完成后，将skip修改为smoke，同时添加创建队列的逻辑
+        quotamanager = ctx.grpc_server("QuotaManagerServer")
+        quotamanager.start()
+
+        db = ctx.pgsql_database("PlatformPgsqlDB")
+        db.execute("insert into physical_machine ( cluster_id, creator_id, machine_model, cpu_cores_limit, host_mem_mib_limit, accelerator_count)"
+                   " values ('e0f58273-ff1f-48a8-afce-682f08037c7d',1001,'A100', 220, 1900, 8)", False)
+
+
+
+        client = quotamanager.client(endpoint="grpc", service="QuotaManagerService")
+
+        import aipilot.v2.platformcenter.quotamanager.quota_pb2 as quota_pb2
+        import aipilot.v2.common.header_pb2 as header_pb2
+        import aipilot.v2.common.quota_meta_pb2 as quota_meta_pb2
+        import aipilot.v2.quotamanager.quota_pb2 as quota_manager_pb2
+
+        request = quota_manager_pb2.PreCheckQuotaRequest(
+            header=header_pb2.Header(
+                user=header_pb2.User(id=1001)
+            ),
+            job_quota_detail= quota_meta_pb2.JobQuotaRequestDetail(
+                sub_job_count=1,
+                job_id= str(uuid.uuid4()),
+                quota_id=str(uuid.uuid4()),
+                priority="high",
+                quota_items=[
+                    quota_meta_pb2.ComputingQuotaItem(
+                        computing_resource_spec=quota_meta_pb2.ComputingResourceSpec(
+                            machine_model="A100",
+                            accelerator_count=8,
+                            cpu_cores=200,
+                            host_mem_mib=1500,
+                        ),
+                        replica=1,
+                        # priority="high",
+                    )
+                ],
+
+            ),
+        )
+        response = client.PreCheckJobQuota(request)
         assert len(response.id) > 0, str(response)

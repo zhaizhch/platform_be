@@ -30,7 +30,7 @@ service QuotaManagerService{
       returns (aipilot.v2.common.BooleanResponse){}
   // 提供给job-manager，申请或者释放job的资源
   rpc PutJobQuota(JobQuotaRequest)
-      returns (aipilot.v2.common.BooleanResponse){}
+      returns (JobQuotaResponse){}
   // 保存或更新用户存储配额
   rpc SaveUserStorageQuota (platformcenter.quotamanager.UserStorageQuotaRequest)
       returns (aipilot.v2.common.SuccessResponse){}
@@ -40,6 +40,7 @@ message PreCheckQuotaRequest{ // 预检测job的资源申请是否合规的请�
   aipilot.v2.common.Header header= 1;
 
   aipilot.v2.common.JobQuotaRequestDetail job_quota_detail = 11; //job申请资源的详情
+  string queue_id = 12[(validate.rules).string = {uuid: true, ignore_empty: true}];//job所在的队列ID，与job_quota_detail中的quotaID必填其一
 }
 
 message JobQuotaRequest{ // job的资源申请请求
@@ -47,4 +48,23 @@ message JobQuotaRequest{ // job的资源申请请求
 
   // job related resource
   repeated aipilot.v2.common.JobQuotaRequestDetail job_quota_detail_list = 11; //多个job的资源申请详情
+}
+
+// 单个任务申请配额的结果
+enum Result{
+  RESULT_UNSPECIFIED = 0; // 未指定
+  SUCCESS = 1; // 成功
+  FAILED = 2; // 失败
+  PRECHECK_FAILED = 3; // 预检测失败
+}
+
+message JobQuotaResponseDetail{ //单个任务申请的配额响应
+  string job_id = 1 [(validate.rules).string = {uuid: true, ignore_empty: true}]; //任务ID
+  string quota_id = 2[(validate.rules).string = {uuid: true, ignore_empty: true}]; //任务所处队列的quotaID
+  Result result = 3; // 申请是否成功
+  string message = 4; // 申请结果的描述信息
+}
+
+message JobQuotaResponse{ // job的资源申请响应
+  repeated JobQuotaResponseDetail items = 1; //多个job的资源申请响应
 }

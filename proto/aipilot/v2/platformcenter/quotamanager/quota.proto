@@ -168,14 +168,14 @@ message PhysicalMachineModel{ // 物理资源模型，表示一个物理资源�
 
 message ListPhysicalMachineModelRequest{ // 查询物理资源列表请求
   aipilot.v2.common.Header header= 1;
-  aipilot.v2.common.PagingRequest paging_request = 2;
+  aipilot.v2.common.PagingRequest paging = 2;
 
   // filter by machine model, workload get accelerator_resource_name by machine_model
   string machine_model = 3[(validate.rules).string = {ignore_empty: true, min_len: 0}]; // 过滤条件，按机器型号过滤物理资源列表
 }
 
 message ListPhysicalMachineModelResponse{ // 查询物理资源列表响应
-  aipilot.v2.common.PagingInfo paging_info = 1;
+  aipilot.v2.common.PagingInfo paging = 1;
   repeated PhysicalMachineModel items = 2; //物理资源列表
 }
 
@@ -186,14 +186,14 @@ message AcceleratorPackage{ // 加速卡套餐，表示一个加速卡套餐的�
 
 message ListAcceleratorPackageRequest{// 查询加速卡套餐列表请求
   aipilot.v2.common.Header header= 1;
-  aipilot.v2.common.PagingRequest paging_request = 2;
+  aipilot.v2.common.PagingRequest paging = 2;
 
   string package_model = 11[(validate.rules).string = {in : [ "GPU", "CPU" ], ignore_empty: true}]; // 过滤条件，按加速卡套餐类型过滤，加速卡套餐类型包括GPU和CPU
   string machine_model = 12[(validate.rules).string = {ignore_empty: true}]; // 过滤条件，按机型型号过滤，加速卡型号如A100-100 H20-100、V100-100等
 }
 
 message ListAcceleratorPackageResponse{ // 查询加速卡套餐列表响应
-  aipilot.v2.common.PagingInfo paging_info = 1;
+  aipilot.v2.common.PagingInfo paging = 1;
   repeated AcceleratorPackage items = 2; // 加速卡套餐列表
 }
 
