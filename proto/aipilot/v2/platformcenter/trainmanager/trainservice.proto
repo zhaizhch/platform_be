@@ -1,0 +1,130 @@
+syntax = "proto3";
+
+option go_package = "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/trainmanager";
+package aipilot.v2.platformcenter.trainmanager;
+
+import "validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/empty.proto";
+import "google/protobuf/struct.proto";
+
+import "aipilot/v2/common/header.proto";
+import "aipilot/v2/common/response.proto";
+import "aipilot/v2/platformcenter/trainmanager/train_message.proto";
+import "aipilot/v2/platformcenter/trainmanager/metrics_message.proto";
+
+// FineTuneService Fine-tune服务管理
+service TrainService {
+
+  // 创建Fine-tune任务
+  rpc CreateFineTuneTask(CreateTaskRequest) returns (aipilot.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      post: "/api/v2/finetunes"
+      body: "*"
+    };
+  }
+
+  // 获取Fine-tune任务详情
+  rpc GetFineTuneTask(QueryTaskRequest) returns (GetTaskDetailResponse) {
+    option (google.api.http) = {
+      get: "/api/v2/finetunes/{train_id}"
+    };
+  }
+
+  // 获取Fine-tune任务列表
+  rpc ListFineTuneTasks(ListTasksRequest) returns (ListTasksResponse) {
+    option (google.api.http) = {
+      get: "/api/v2/finetunes"
+    };
+  }
+
+  // 删除Fine-tune任务
+  rpc DeleteFineTuneTask(QueryTaskRequest) returns (aipilot.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      delete: "/api/v2/finetunes/{train_id}"
+    };
+  }
+
+  // 取消Fine-tune任务
+  rpc CancelFineTuneTask(QueryTaskRequest) returns (aipilot.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      post: "/api/v2/finetunes/{train_id}/cancel"
+      body: "*"
+    };
+  }
+
+  // 获取微调训练指标
+  rpc GetFineTuneMetrics(GetTrainMetricsRequest) returns (GetTrainMetricsResponse) {
+    option (google.api.http) = {
+      get: "/api/v2/finetunes/{train_id}/metrics"
+    };
+  }
+
+  // 根据步数获取微调训练指标
+  rpc GetFineTuneMetricsByStep(GetTrainMetricsByStepRequest) returns (GetTrainMetricsResponse) {
+    option (google.api.http) = {
+      get: "/api/v2/finetunes/{train_id}/metrics/step"
+    };
+  }
+
+  // 训练指标入库
+  rpc CreateMetrics(CreateMetricsRequest) returns (aipilot.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      post: "/api/v2/metrics"
+      body: "*"
+    };
+  }
+
+  /********************** 训练任务相关 **********************/
+  // 创建自由训练任务
+  rpc CreateTrainTask(CreateTaskRequest) returns (aipilot.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      post: "/api/v2/trainings"
+      body: "*"
+    };
+  }
+
+  // 获取训练任务详情
+  rpc GetTrainTask(QueryTaskRequest) returns (GetTaskDetailResponse) {
+    option (google.api.http) = {
+      get: "/api/v2/trainings/{train_id}"
+    };
+  }
+
+  // 获取训练任务列表
+  rpc ListTrainTasks(ListTasksRequest) returns (ListTasksResponse) {
+    option (google.api.http) = {
+      get: "/api/v2/trainings"
+    };
+  }
+
+  // 删除训练任务
+  rpc DeleteTrainTask(QueryTaskRequest) returns (aipilot.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      delete: "/api/v2/trainings/{train_id}"
+    };
+  }
+
+  // 取消训练任务
+  rpc CancelTrainTask(QueryTaskRequest) returns (aipilot.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      post: "/api/v2/trainings/{train_id}/cancel"
+      body: "*"
+    };
+  }
+
+  // 获取自由训练指标
+  rpc GetTrainMetrics(GetTrainMetricsRequest) returns (GetTrainMetricsResponse) {
+    option (google.api.http) = {
+      get: "/api/v2/trainings/{train_id}/metrics"
+    };
+  }
+
+  // 根据步数获取自由训练指标
+  rpc GetTrainMetricsByStep(GetTrainMetricsByStepRequest) returns (GetTrainMetricsResponse) {
+    option (google.api.http) = {
+      get: "/api/v2/trainings/{train_id}/metrics/step"
+    };
+  }
+
+}

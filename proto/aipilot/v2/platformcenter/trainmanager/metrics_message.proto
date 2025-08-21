@@ -1,0 +1,107 @@
+syntax = "proto3";
+
+option go_package = "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/trainmanager";
+package aipilot.v2.platformcenter.trainmanager;
+
+import "validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/struct.proto";
+
+import "aipilot/v2/common/header.proto";
+import "aipilot/v2/common/paging.proto";
+
+// 获取训练指标请求
+message GetTrainMetricsRequest {
+  // 请求头信息
+  aipilot.v2.common.Header header = 1;
+
+  // 训练任务ID
+  string train_id = 11 [(validate.rules).string.min_len = 1];
+
+  // 返回条数限制，默认10
+  int32 limit = 12;
+}
+
+// 根据步数获取训练指标请求
+message GetTrainMetricsByStepRequest {
+  // 请求头信息
+  aipilot.v2.common.Header header = 1;
+
+  // 训练任务ID
+  string train_id = 11 [(validate.rules).string.min_len = 1];
+
+  // 最小step
+  int32 min_step = 12 [(validate.rules).int32.gte = 0];
+
+  // 最大step，-1表示最新
+  int32 max_step = 13;
+}
+
+// 创建训练指标请求
+message CreateMetricsRequest {
+  // 请求头信息
+  aipilot.v2.common.Header header = 1;
+
+  // 指标数据列表
+  repeated MetricData metrics = 11 [(validate.rules).repeated.min_items = 1];
+}
+
+// 指标数据
+message MetricData {
+  // 训练任务ID
+  string train_id = 1 [(validate.rules).string.min_len = 1];
+
+  // 指标名称
+  string name = 2 [(validate.rules).string.min_len = 1];
+
+  // 指标值
+  float value = 3;
+
+  // 步数
+  int32 step = 4 [(validate.rules).int32.gte = 0];
+
+  // 元数据
+  google.protobuf.Struct meta = 5;
+
+  // 时间戳
+  string timestamp = 6;
+}
+
+// 获取训练指标响应
+message GetTrainMetricsResponse {
+  // 总数
+  int32 total_count = 1;
+
+  // 当前最大步数
+  int32 current_max_step = 2;
+
+  // 训练状态
+  string train_status = 3;
+
+  // 指标详情列表
+  repeated MetricsDetailResponse list = 4;
+}
+
+// 指标详情响应
+message MetricsDetailResponse {
+  // 指标ID
+  string id = 1;
+
+  // 训练任务ID
+  string train_id = 2;
+
+  // 指标名称
+  string name = 3;
+
+  // 指标值
+  float value = 4;
+
+  // 步数
+  int32 step = 5;
+
+  // 元数据
+  google.protobuf.Struct meta = 6;
+
+  // 创建时间
+  string created_at = 7;
+}
