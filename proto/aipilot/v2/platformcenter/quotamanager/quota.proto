@@ -51,7 +51,7 @@ service QuotaManagerService{
   * physical resource
   */
   // 更新物理资源的相关信息，仅支持更新机器数量
-  rpc UpdatePhysicalMachineModel(UpdatePhysicalMachineModelRequest) returns (aipilot.v2.common.SuccessResponse) {
+  rpc UpdatePhysicalMachineModel(UpdatePhysicalMachineModelRequest) returns (google.protobuf.Empty) {
     option (google.api.http) = {
       put : "/api/v2/physical_machine_model"
       body : "*"
@@ -153,7 +153,12 @@ message QuotaDetail{ //配额详情信息，包括当前实体的配额信息、
 message UpdatePhysicalMachineModelRequest{ // 更新物理资源请求
   aipilot.v2.common.Header header= 1;
 
-  repeated PhysicalMachineModel physical_machine_model_list = 11 [ (validate.rules).repeated .min_items = 1 ]; //所要更新的物理资源列表，支持多个物理资源
+  repeated UpdatePhysicalMachineDetail physical_machine_model_list = 11 [ (validate.rules).repeated .min_items = 1 ]; //所要更新的物理资源列表，支持多个物理资源
+}
+
+message UpdatePhysicalMachineDetail{
+  string machine_model = 1[(validate.rules).string = {ignore_empty: false, min_len: 1}]; // 物理资源机型，表示物理资源的机型
+  int32 machine_count = 2[ (validate.rules).int32 = {gte : 0} ]; //物理资源数量，表示当前物理资源的数量
 }
 
 message PhysicalMachineModel{ // 物理资源模型，表示一个物理资源的详细信息

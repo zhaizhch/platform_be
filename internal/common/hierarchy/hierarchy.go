@@ -38,7 +38,7 @@ sharefs-root/             //共享存储根目录
 │  │  │  ├─ user2/        //项目1下user2的目录
 │  │  ├─ project2/        //项目2的目录
 │  ├─ organization2/      //组织2的目录
-├─ user-define-assets     //用户自定义大小的资产
+├─ platform-assets        //用户自定义大小的资产
 │  ├─ datasets            //数据集存储根目录，由具体业务模块负责存储目录结构
 │  ├─ models              //模型集根目录
 ├─ temp-assets            //上传文件临时存放路径，对tmp-assets目录进行大小的enforce

@@ -11,18 +11,21 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/manager"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
 )
 
 type QuotaManagerSuite struct {
 	*types.DatabaseSuite
-	manager *InternalQuotaManager
+	manager         *InternalQuotaManager
+	externalManager *manager.QuotaManager
 }
 
 func TestQuotaManager(t *testing.T) {
 	s := &QuotaManagerSuite{
 		DatabaseSuite: types.NewDatabaseSuite(
+			&api.PhysicalMachine{},
 			&api.Quota{},
 			&api.QuotaComputingItem{},
 			&api.QuotaOwnerBinding{},
@@ -35,6 +38,7 @@ func TestQuotaManager(t *testing.T) {
 func (suite *QuotaManagerSuite) SetupSuite() {
 	suite.DatabaseSuite.SetupSuite()
 	suite.manager = NewInternalQuotaManager(suite.DB())
+	suite.externalManager = manager.NewQuotaManager(suite.DB())
 }
 
 func (suite *QuotaManagerSuite) TearDownSuite() {

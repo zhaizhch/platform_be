@@ -15,6 +15,7 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 	"google.golang.org/grpc"
+	"google.golang.org/protobuf/types/known/emptypb"
 	"gorm.io/gorm"
 )
 
@@ -105,8 +106,9 @@ func (s *QuotaManagerService) UpdateStorageQuota(ctx context.Context, req *pb.Up
 }
 
 // UpdatePhysicalMachineModel updates the physical machine model for a given request.only can update the machine count
-func (s *QuotaManagerService) UpdatePhysicalMachineModel(ctx context.Context, req *pb.UpdatePhysicalMachineModelRequest) (*pbcommon.SuccessResponse, error) {
-	return nil, nil
+func (s *QuotaManagerService) UpdatePhysicalMachineModel(ctx context.Context, req *pb.UpdatePhysicalMachineModelRequest) (*emptypb.Empty, error) {
+	//TODO: 鉴权操作
+	return s.QuotaClient.UpdatePhysicalMachineModel(ctx, req)
 }
 
 // SaveUserStorageQuota create or update the user storage quota for a given request.
