@@ -240,7 +240,8 @@ func (suite *ComputingQuotaCacheSuite) TestCache() {
 	job2.QuotaItems[0].ComputingResourceSpec.MachineModel = "A100-fake"
 	_, err = suite.cache.PreCheck(PbJobRequestToConsumerInfo(job2))
 	suite.NotNil(err)
-	suite.Equal(true, strings.Contains(err.Error(), "no physical machine found for machine model:"))
+	suite.T().Logf("%+v", err)
+	suite.Equal(true, strings.Contains(err.Error(), "no physical machines found, machine model"))
 	job2.QuotaItems[0].ComputingResourceSpec.MachineModel = "A100"
 	job2.SubJobCount = 5
 	job2.QuotaItems[0].ComputingResourceSpec.AcceleratorCount = 1
@@ -248,4 +249,16 @@ func (suite *ComputingQuotaCacheSuite) TestCache() {
 	suite.NotNil(err)
 	suite.Equal(true, strings.Contains(err.Error(), "the requested AcceleratorCount exceeds the queue's capability quota."))
 
+	p, err := suite.cache.GetPhysicalMachine("A100")
+	suite.Nil(err)
+	suite.Equal(true, reflect.DeepEqual(physicalMachines[0], p))
+	p, err = suite.cache.GetPhysicalMachine("A100")
+	suite.Nil(err)
+	suite.T().Logf("physicalMachine %v", p)
+	suite.T().Logf("physicalMachine %v", physicalMachines[0])
+	suite.Equal(true, reflect.DeepEqual(physicalMachines[0], p))
+	suite.Equal("nvidia.com/gpu", physicalMachines[0].AcceleratorResourceName)
+	_, err = suite.cache.GetPhysicalMachine("A100-2")
+	suite.NotNil(err)
+	suite.Equal(true, strings.Contains(err.Error(), "no physical machines found"))
 }

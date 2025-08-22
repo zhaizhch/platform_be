@@ -30,4 +30,6 @@ type Cache interface {
 	GetUsedQuota() api.QPComputingQuotaMap
 	// GetTotalQuota returns the total quota of all queues.
 	GetTotalQuota() api.QPComputingQuotaMap
+	// GetPhysicalMachine returns the physical machine details by machineModel.
+	GetPhysicalMachine(machineModel string) (*api.PhysicalMachine, error)
 }

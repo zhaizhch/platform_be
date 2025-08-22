@@ -11,6 +11,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/dbmodel"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
+	cmap "github.com/orcaman/concurrent-map/v2"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
@@ -40,6 +41,8 @@ type ComputingQuotaCache struct {
 	// quotaID  => JobInfo
 	// 每个队列中active的job数量map[队列的quotaID]map[JobID]ConsumerInfo
 	activeJobs map[types.QuotaID]map[types.JobID]*ConsumerInfo
+
+	physicalMachine cmap.ConcurrentMap[string, *api.PhysicalMachine] // physical machine cache
 }
 
 // newCache creates a new instance of ComputingQuotaCache.
@@ -54,6 +57,7 @@ func (qc *ComputingQuotaCache) initialData() {
 	qc.totalQuota = make(api.QPComputingQuotaMap)
 	qc.usedQuota = make(api.QPComputingQuotaMap)
 	qc.activeJobs = make(map[types.QuotaID]map[types.JobID]*ConsumerInfo)
+	qc.physicalMachine = cmap.New[*api.PhysicalMachine]()
 }
 
 // GetInstance returns the singleton instance of ComputingQuotaCache.
@@ -213,16 +217,11 @@ func (qc *ComputingQuotaCache) preCheck(consumer *ConsumerInfo) (pass bool, err 
 	// 检查job所申请的资源是否超过了单机上限
 	for _, resource := range consumer.RawRequestResources.QuotaItems {
 		machineModel := resource.ComputingResourceSpec.MachineModel
-		physicalMachines, DBErr := qc.accessor.ListPhysicalMachines(qc.db, machineModel, types.Paging{})
+		physicalMachine, DBErr := qc.GetPhysicalMachine(machineModel)
 		if DBErr != nil {
-			zap.S().Errorf("PreCheck ListPhysicalMachines failed, err: %v", DBErr)
-			return false, fmt.Errorf("PreCheck ListPhysicalMachines failed: %w", DBErr)
+			zap.S().Errorf("PreCheck GetPhysicalMachine failed, err: %v", DBErr)
+			return false, fmt.Errorf("PreCheck GetPhysicalMachine failed: %w", DBErr)
 		}
-		if len(physicalMachines) == 0 {
-			zap.S().Errorf("PreCheck no physical machine found for machine model: %s", machineModel)
-			return false, fmt.Errorf("no physical machine found for machine model: %s", machineModel)
-		}
-		physicalMachine := physicalMachines[0]
 		if resource.ComputingResourceSpec.AcceleratorCount > physicalMachine.AcceleratorCount {
 			zap.S().Errorf("PreCheck the requested acceleratorCount exceeds the per-node physical limit for machine model %s, requested: %d, available: %d",
 				machineModel, resource.ComputingResourceSpec.AcceleratorCount, physicalMachine.AcceleratorCount)
@@ -328,4 +327,22 @@ func (qc *ComputingQuotaCache) PutJobQuota(job *pbcommon.JobQuotaRequestDetail) 
 
 	qc.addConsumer(newConsumer)
 	return nil
+}
+
+// GetPhysicalMachine retrieves a physical machine by its model from the cache or database.
+func (qc *ComputingQuotaCache) GetPhysicalMachine(machineModel string) (*api.PhysicalMachine, error) {
+	if val, ok := qc.physicalMachine.Get(machineModel); ok {
+		return val, nil
+	}
+	physicalMachines, err := qc.accessor.ListPhysicalMachines(qc.db, machineModel, types.Paging{})
+	if err != nil {
+		zap.S().Errorf("failed to list physical machines: %v", err)
+		return nil, fmt.Errorf("failed to list physical machines: %w", err)
+	}
+	if len(physicalMachines) == 0 {
+		zap.S().Infof("no physical machines found, machine model: %s", machineModel)
+		return nil, fmt.Errorf("no physical machines found, machine model: %s", machineModel)
+	}
+	qc.physicalMachine.Set(machineModel, physicalMachines[0])
+	return physicalMachines[0], nil
 }
