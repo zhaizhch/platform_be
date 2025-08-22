@@ -1,4 +1,4 @@
-package common
+package internalapi
 
 // this file defines some common permission check related functions that can be used by
 // other modules in platform-center API server

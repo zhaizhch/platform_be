@@ -1,4 +1,4 @@
-package common
+package internalapi
 
 import (
 	"testing"
