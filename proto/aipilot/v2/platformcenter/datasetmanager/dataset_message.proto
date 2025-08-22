@@ -1,0 +1,376 @@
+syntax = "proto3";
+
+option go_package = "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager";
+package aipilot.v2.platformcenter.datasetmanager;
+
+import "validate/validate.proto";
+import "google/protobuf/struct.proto";
+
+import "aipilot/v2/common/header.proto";
+import "aipilot/v2/common/paging.proto";
+import "aipilot/v2/common/scope.proto";
+
+
+// 数据集种类
+enum DatasetCategory {
+  DATASET_CATEGORY_UNSPECIFIED = 0;
+  LLM_FT = 1;  // 微调类型数据
+  CAT_OTHERS = 2; //其他类型数据
+}
+
+// 数据集格式
+enum DatasetFormat {
+  DATASET_FORMAT_UNSPECIFIED = 0;
+  ALPACA_FT = 1;  // 当DatasetCategory为LLM_FT时，数据格式为ALPACA_FT
+  SHAREGPT_FT = 2; // 当DatasetCategory为LLM_FT时，数据格式为SHAREGPT_FT
+  OPENAI_FT = 3;  // 当DatasetCategory为LLM_FT时，数据格式为OPENAI_FT
+  FMT_OTHERS = 4; // 当DatasetCategory为CAT_OTHERS时
+}
+
+// 数据集类型
+enum DatasetType {
+  DATASET_TYPE_UNSPECIFIED = 0; // 可选字段未填时为 0
+  TRAINING_JOB = 1; // 训练任务
+  INFERENCE_SERVICE = 2; //推理服务
+}
+
+// 版本导入方法
+enum ImportMethod {
+  IMPORT_METHOD_UNSPECIFIED = 0;
+  UPLOAD = 1;     // 上传
+  MANUAL_COPY = 2;  // 手动复制
+  PREPROCESS = 3;      // 预处理
+}
+
+
+// 可用性筛选
+enum AvailabilityFilter {
+  AVAILABILITY_FILTER_UNSPECIFIED = 0; // 未指定
+  AVAILABLE   = 1; // 仅可用
+  UNAVAILABLE = 2; // 仅不可用
+  BOTH        = 3; // 可用 + 不可用
+}
+
+// 数据集信息
+message DatasetInfo {
+  string name = 1 [(validate.rules).string = {min_len: 2, max_len: 100, pattern: "^[\\p{Han}a-zA-Z0-9._-]+$"}]; // 数据集名称
+  string source_name = 2[(validate.rules).string = {pattern: "^[a-zA-Z0-9./_-]+$",min_len: 1,max_len: 100}];  // 数据集源名称
+  string description = 3 [(validate.rules).string = { max_len: 1000 }]; // 数据集描述
+  DatasetCategory category = 4 [(validate.rules).enum = { defined_only: true, not_in: [0] }]; // 数据集分类
+  DatasetFormat format = 5 [(validate.rules).enum = { defined_only: true, not_in: [0] }]; // 数据集格式 
+  DatasetType type = 6 [(validate.rules).enum = { defined_only: true, not_in: [0] }]; // 数据集类型
+  map<string, string> tags = 7 [(validate.rules).map = {min_pairs: 0, max_pairs: 10, keys:   { string: { max_len: 32 } }, values: { string: { max_len: 64 } }}]; // 标签，可选
+}
+
+// 版本信息
+message VersionInfo {
+  string name = 1 [(validate.rules).string = {pattern: "^[A-Za-z0-9.]+$",min_len: 1,max_len: 100}]; // 版本名称
+  string description = 2 [(validate.rules).string = { max_len: 1000 }];// 版本描述
+  ImportMethod import_method = 3; // 数据导入方式
+  int64 size = 4; // 导入文件版本大小 (Bytes)，人工复制导入方式需要
+  string comment = 5; // 导入文件备注信息，人工复制导入方式需要 
+}
+
+
+// 创建数据集请求
+message CreateDatasetRequest {
+  aipilot.v2.common.Header header = 1;
+
+  DatasetInfo dataset = 11; // 数据集信息
+  VersionInfo version = 12; // 版本信息
+}
+
+// 创建数据集响应
+message CreateDatasetResponse {
+  string id = 1; // 数据集ID
+  string version_id = 2; // 版本ID
+}
+
+// 列出数据集请求
+message ListDatasetsRequest {
+  aipilot.v2.common.Header header = 1;
+  aipilot.v2.common.PagingRequest paging = 2;
+
+  string name = 11; // 数据集名称
+  repeated DatasetCategory category = 12; // 数据集分类
+  repeated DatasetFormat format = 13; // 数据集格式
+  AvailabilityFilter availability = 14; // 可用性筛选：AVAILABLE/UNAVAILABLE/BOTH
+  aipilot.v2.common.Ownership ownerships = 15;    // 属主类型列表（个人、项目、组织、平台）
+
+  // 暂不使用
+  bool include_versions = 16; // 是否包含版本信息，默认false
+}
+
+// 列出数据集响应
+message ListDatasetsResponse {
+  aipilot.v2.common.PagingInfo paging = 1;
+  repeated DatasetListItem dataset_items = 2;
+}
+
+// 获取数据集请求
+message GetDatasetRequest {
+  aipilot.v2.common.Header header = 1;
+
+  string dataset_id = 11[(validate.rules).string = { uuid: true }]; // 数据集ID
+  optional bool include_versions = 12; // 是否包含版本信息，未提供则由服务端默认回填true
+}
+
+message DatasetListItem{
+  string id = 1; // 数据集ID
+  string name = 2; // 数据集名称
+  int64 creator_id = 3; // 创建者id
+  string creator_name = 4; // 创建者名称
+  string organization_id = 5; // 组织id
+  string organization_name = 6; // 组织名称
+  string project_id = 7; // 项目id
+  string project_name = 8; // 项目名称
+  aipilot.v2.common.Ownership ownership = 9; // 所有权 
+  DatasetCategory category = 10; // 分类
+  DatasetFormat format = 11; // 格式
+  DatasetType type = 12; // 类型
+  string created_at = 13; // 创建时间
+  string updated_at = 14; // 更新时间
+  string available_at = 15; // 可用时间
+  bool available = 16; // 是否可用
+}
+
+// 数据集详细信息
+message Dataset {
+  DatasetListItem dataset_item = 1; // 数据集基本信息
+  string source_name = 2; // 源名称
+  string description = 3; // 数据集描述
+  map<string, string> tags = 4; // 数据集标签
+  repeated DatasetVersionListItem version_items = 5; // 版本信息
+}
+
+// 最小集（BatchGetVersions用）
+message DatasetVersionMini {
+  string id = 1; // 版本id
+  string dataset_id = 2; // 数据集id
+  string status = 3; // 版本状态
+  string storage_path = 4; // 版本存储路径
+}
+
+// 数据集版本摘要
+message DatasetVersionListItem {
+  string id = 1; // 版本ID
+  string dataset_id = 2; // 数据集ID
+  string name = 3; // 版本名称
+  int64 total_size = 4; // 总大小
+  string created_at = 5; // 创建时间
+  string available_at = 6; // 可用时间
+  string updated_at = 7; // 更新时间
+  string status = 8; // 状态
+  string import_method = 9; // 导入方式
+  string storage_path = 10; // 存储路径
+}
+
+// 更新数据集请求
+message UpdateDatasetRequest {
+  aipilot.v2.common.Header header = 1;
+  string dataset_id = 11 [(validate.rules).string = {uuid: true}]; // 数据集ID
+  string name = 12[(validate.rules).string = {pattern: "^[\\p{Han}A-Za-z0-9._-]+$", ignore_empty: true, min_len: 1,max_len: 100}];  // 数据集名称
+  string description = 13 [(validate.rules).string = {ignore_empty: true, max_len: 1000}]; // 数据集描述
+  // 用户自定义标签：key、value 均为 string
+  map<string, string> tags = 14 [(validate.rules).map = {min_pairs: 0, max_pairs: 10, keys:   { string: { max_len: 32 } }, values: { string: { max_len: 64 } }}];
+}
+
+// 删除数据集请求
+message DeleteDatasetRequest {
+  aipilot.v2.common.Header header = 1;
+  string dataset_id = 11[(validate.rules).string = {uuid: true}];  // 数据集id
+  bool force = 12; // 是否强制删除，默认false
+}
+
+// CountDatasetsRequest 指定范围内的数据集统计请求
+message CountDatasetsRequest {
+  aipilot.v2.common.Header header= 1;
+
+  aipilot.v2.common.Ownership scope_type = 11 [
+  (validate.rules).enum = { defined_only: true, not_in: [0] } // 平台、组织、项目、个人
+  ];
+  string scope_id = 12 [(validate.rules).string = {uuid: true, ignore_empty: true}]; // 范围ID（当scope不为platform时必填）
+}
+
+// CountDatasetsResponse  数据集统计结果
+message CountDatasetsResponse {
+  map<string, int32> stats = 1; // 各类型数据集总数
+  int32 total = 2; // 所有类型数据集的总数
+}
+
+// DeleteScopedDatasetRequest 指定范围内的数据集清空请求
+message DeleteScopedDatasetRequest {
+  aipilot.v2.common.Header header= 1;
+
+  aipilot.v2.common.Ownership scope_type = 11 [
+      (validate.rules).enum = { defined_only: true, in: [2, 3] } // 2=PROJECT, 3=ORGANIZATION
+    ];
+  string scope_id = 12 [(validate.rules).string = {uuid: true}]; // 范围ID
+}
+
+// 上传版本文件请求
+message UploadVersionFileRequest {
+  aipilot.v2.common.Header header = 1;
+  
+  // 路径参数
+  string dataset_id = 11[(validate.rules).string = { uuid: true }]; // 数据集ID
+  string version_id = 12[(validate.rules).string = { uuid: true }]; // 版本ID
+}
+
+// 获取数据集版本请求
+message GetVersionRequest {
+    aipilot.v2.common.Header header = 1;
+    aipilot.v2.common.PagingRequest paging = 2;
+
+    string dataset_id = 11[(validate.rules).string = { uuid: true }]; // 数据集ID
+    string version_id = 12[(validate.rules).string = { uuid: true }]; // 数据集版本ID
+}
+
+// 添加版本请求
+message AddVersionRequest {
+  aipilot.v2.common.Header header = 1;
+  string dataset_id = 11[(validate.rules).string = { uuid: true }]; // 数据集ID
+  VersionInfo version = 12; // 版本信息
+}
+
+// 更新版本请求
+message UpdateVersionRequest {
+    aipilot.v2.common.Header header = 1;
+    string dataset_id = 11[(validate.rules).string = { uuid: true }]; // 数据集ID
+    string version_id = 12[(validate.rules).string = { uuid: true }]; // 版本ID
+    string description = 13 [(validate.rules).string = {max_len: 1000}]; // 版本描述
+}
+
+// 列出版本请求
+message ListVersionsRequest {
+    aipilot.v2.common.Header header = 1;
+    aipilot.v2.common.PagingRequest paging = 2;
+    string dataset_id = 11[(validate.rules).string = { uuid: true }]; // 数据集ID
+}
+
+// 列出版本响应
+message ListVersionsResponse {
+    aipilot.v2.common.PagingInfo paging = 1;
+    repeated DatasetVersionListItem version_items = 2;
+}
+
+// 批量获取版本状态，训练任务查询数据集时调用
+message BatchGetVersionsRequest {
+    aipilot.v2.common.Header header = 1;
+    repeated string version_id = 11 [(validate.rules).repeated = {items: {string: {uuid: true}}}]; //  用于获取状态的版本标识符列表
+}
+
+// 批量获取版本响应
+message BatchGetVersionsResponse {
+    repeated DatasetVersionMini versions_mini = 1;
+}
+
+// 批量删除版本请求
+message BatchDeleteVersionsRequest {
+    aipilot.v2.common.Header header = 1;
+    string dataset_id = 11 [(validate.rules).string = {uuid: true}]; // 数据集ID
+    repeated string version_id = 12 [(validate.rules).repeated = {items: {string: {uuid: true}}}]; // 要删除的版本ID列表
+    bool force = 13; // 是否强制删除，如果为true则忽略被引用情况
+}
+
+// 清理指定scope的全部数据集响应
+message DeleteScopedDatasetResponse {
+  bool all_success = 1; // 是否全部删除成功
+  repeated FailedVersion failures = 2;
+}
+
+message FailedVersion {
+  string version_id = 1 ; // 失败的版本ID
+  string dataset_id = 2 ; // 失败的数据集ID
+  string message = 3; // 失败原因
+}
+
+// 批量删除版本响应
+message BatchDeleteVersionsResponse {
+  bool all_success = 1; // 是否全部删除成功
+  repeated DeleteFailureItem failures = 2; // 删除失败的详情列表
+}
+
+// 删除失败项
+message DeleteFailureItem {
+  string id = 1; // 失败的ID（数据集ID或版本ID）
+  string message = 2; // 失败原因
+}
+
+// 版本完成请求
+message VersionCompleteRequest {
+    aipilot.v2.common.Header header = 1;
+    string dataset_id = 11[(validate.rules).string = { uuid: true }]; // 数据集ID
+    string version_id = 12[(validate.rules).string = { uuid: true }]; // 版本ID
+}
+
+// 删除临时文件请求
+message DeleteTempFilesRequest {
+    aipilot.v2.common.Header header = 1;
+    string dataset_id = 11[(validate.rules).string = { uuid: true }]; // 数据集ID
+    string version_id = 12[(validate.rules).string = { uuid: true }]; // 版本ID
+    repeated string file_names = 13; // 指定要删除的文件名列表
+    bool delete_all_files = 14; // 是否删除所有文件，如果为true则忽略file_names字段
+}
+
+message DeleteTempFilesResponse {
+  bool all_success = 1; // 是否全部删除成功
+  repeated DeleteFailedFile failures = 2; // 删除失败的详情列表
+}
+
+message DeleteFailedFile {
+  string file_name = 1; // 删除失败文件名称
+  string message = 2; // 删除失败原因
+}
+
+// 数据集版本元信息详情
+message DatasetVersion {
+    DatasetVersionListItem version_item = 1; // 版本基本信息
+    string description = 2; // 版本描述
+    string source_id = 3; // 版本真实存储路径id
+}
+
+// 仅文件列表（可按目录/路径分页）
+message ListVersionFilesRequest {
+  aipilot.v2.common.Header header = 1;
+  aipilot.v2.common.PagingRequest paging = 2;
+  string dataset_id = 11 [(validate.rules).string = {uuid: true}];
+  string version_id = 12 [(validate.rules).string = {uuid: true}];
+  string path = 13 [(validate.rules).string = {ignore_empty: true}];
+}
+
+// 数据集版本详情信息
+message ListVersionFilesResponse {
+    aipilot.v2.common.PagingInfo paging = 1; // 文件信息的分页内容
+    repeated FileInfo files = 2; // 版本文件列表
+    string path = 3; // 用户点击路径
+}
+
+// 文件信息
+message FileInfo {
+    string name = 1; // 文件名
+    int64 size = 2;  // 文件大小
+    string created_at = 3; // 创建时间
+    string modified_at = 4; // 修改时间
+    bool is_dir = 5; // 是否是文件夹
+}
+
+// 版本分享请求
+message ShareVersionRequest {
+    aipilot.v2.common.Header header = 1; // HTTP请求头
+    string dataset_id = 11[(validate.rules).string = { uuid: true }]; // 数据集ID
+    string version_id = 12[(validate.rules).string = { uuid: true }]; // 版本ID
+    // 分享目标信息
+    aipilot.v2.common.Ownership scope_type = 13 [
+      (validate.rules).enum = { defined_only: true, in: [2, 3, 4] } // 2=PROJECT, 3=ORGANIZATION, 4=PLATFORM
+    ];
+    string scope_id = 14  [(validate.rules).string = {uuid: true, ignore_empty: true}]; // 范围ID, 分享到platform可不填
+
+    // 新数据集信息
+    string name = 15 [(validate.rules).string = {min_len: 2, max_len: 100, pattern: "^[\\p{Han}a-zA-Z0-9._-]+$"}]; // 数据集名称
+    string description = 16 [(validate.rules).string = { max_len: 1000 }]; // 数据集描述
+      
+    // 新版本信息（可重新命名版本）
+    string version_name = 17 [(validate.rules).string = {ignore_empty: true, pattern: "^[A-Za-z0-9.]+$",min_len: 1,max_len: 100}]; // 新版本名称
+    string version_description = 18 [(validate.rules).string = { max_len: 1000 }]; // 新版本描述，不填则使用原版本描述
+}
