@@ -26,7 +26,8 @@ CREATE TABLE IF NOT EXISTS dataset_version (
     dataset_id UUID NOT NULL, -- 关联的数据集ID
     name VARCHAR (255) NOT NULL, -- 数据集版本名称
     description TEXT, -- 版本描述信息
-    total_size_bytes BIGINT DEFAULT 0, -- 总文件大小（字节）
+    input_size_bytes BIGINT DEFAULT 0, -- 输入文件大小（字节）
+    total_size_bytes BIGINT DEFAULT 0, -- 实际文件大小（字节）
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP, -- 版本创建时间
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP, -- 版本更新时间
     available_at TIMESTAMP WITH TIME ZONE DEFAULT NULL, -- 版本可用时间
@@ -49,6 +50,7 @@ CREATE TABLE IF NOT EXISTS dataset_version_source (
 
 CREATE TABLE IF NOT EXISTS preprocess_task (
     id UUID PRIMARY KEY, -- 预处理任务唯一标识符
+    name VARCHAR (255) NOT NULL, -- 预处理任务名称
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP, -- 任务创建时间
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP, -- 任务更新时间
     deleted_at TIMESTAMP WITH TIME ZONE DEFAULT NULL, -- 任务删除时间，软删除标记
@@ -66,6 +68,8 @@ CREATE TABLE IF NOT EXISTS preprocess_task (
     format VARCHAR (255) NOT NULL, -- 数据集格式 当category为LLM_FT时，format支持ALPACA_FT, SHAREGPT_FT, OPENAI_FT;当category为OTHERS时,format为OTHERS
     type VARCHAR (50) NOT NULL, -- 数据集类型 TRAINING_JOB/INFERENCE_SERVICE
     resouce_detail JSONB NOT NULL, -- 预处理资源详情(cpu、memory、队列、优先级)
+    input_size_bytes BIGINT DEFAULT 0, -- 输入文件大小（字节），冗余字段，方便list
+    total_size_bytes BIGINT DEFAULT 0, -- 实际文件大小（字节），冗余字段，方便list
     job_status VARCHAR (50), -- 从jobmanager获取的任务状态
     preprocess_msg VARCHAR (255) -- 预处理结果(成功或者失败的信息)
 );
@@ -87,5 +91,6 @@ CREATE INDEX IF NOT EXISTS idx_version_state ON dataset_version(id, status) WHER
 CREATE INDEX IF NOT EXISTS idx_version_version_source ON dataset_version(id, source_id) WHERE deleted_at IS NULL; 
 
 -- Indexes for preprocess_task table
-CREATE INDEX IF NOT EXISTS idx_preprocess_task_creator_id ON preprocess_task(created_at) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_preprocess_task_name ON preprocess_task(name) WHERE deleted_at IS NULL; 
+CREATE INDEX IF NOT EXISTS idx_preprocess_task_created_at ON preprocess_task(created_at) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_ticket_org_project_status ON preprocess_task (organization_id, project_id, status) WHERE deleted_at IS NULL;

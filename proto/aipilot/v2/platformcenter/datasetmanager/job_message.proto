@@ -1,0 +1,137 @@
+syntax = "proto3";
+
+option go_package = "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager";
+package aipilot.v2.platformcenter.datasetmanager;
+
+import "validate/validate.proto";
+import "aipilot/v2/common/paging.proto";
+import "aipilot/v2/common/header.proto";
+import "aipilot/v2/common/quota_meta.proto";
+
+import "aipilot/v2/platformcenter/datasetmanager/dataset_types.proto";
+
+
+// 任务状态
+enum PreprocessStatus {
+  PREPROCESS_STATUS_UNSPECIFIED = 0;
+  INIT = 1;  // 任务创建
+  PENDING = 2;  // 等待调度
+  RUNNING = 3;  // 运行中
+  SUCCESS = 4; // 任务成功
+  FAILED = 5; // 任务失败
+  CANCELING = 6; // 任务取消中
+  CANCELED = 7;// 任务取消成功
+}
+
+// InstanceResourceDemand 单实例资源需求
+message InstanceResourceDemand {
+    int32 nodes = 1;  // 节点数量，需要的计算节点数
+    aipilot.v2.common.ComputingResourceSpec resource_per_node = 2;  // 每个节点的计算资源规格
+}
+
+// PreprocessResourceDemand 预处理任务资源需求定义
+message PreprocessResourceDemand {
+  string queue_id = 1; // 队列ID，指定使用的资源队列
+  string priority = 2; // 优先级，资源调度的优先级设置
+  InstanceResourceDemand resource = 3;  // 资源需求
+}
+
+// 创建预处理任务请求 
+message CreatePreprocessJobRequest {
+  aipilot.v2.common.Header header = 1;
+  string dataset_id = 11 [(validate.rules).string = {uuid: true}];
+  string version_id = 12 [(validate.rules).string = {uuid: true}];
+  PreprocessResourceDemand demand = 13;  // 预处理任务需要的资源，CPU、GPU、内存等
+  int64 size_bytes = 14; // 预估生成版本大小 (Bytes)，用户填入或者继承上一个版本size
+  string version_name = 15 [(validate.rules).string = {pattern: "^[A-Za-z0-9.]+$",min_len: 1,max_len: 100}]; // 新版本版本名称
+  string job_name = 16 [(validate.rules).string = {pattern: "^[A-Za-z0-9.]+$", min_len: 1,max_len: 100}]; // 任务名称
+}
+
+// 创建数据集响应
+message CreatePreprocessJobResponse {
+  string id = 1; // 任务ID
+  string version_id = 2; // 版本ID
+}
+
+// 获取预处理任务请求
+message GetPreprocessJobRequest {
+  aipilot.v2.common.Header header = 1;
+  string preprocess_id = 11 [(validate.rules).string = { uuid: true }];
+}
+
+// 预处理任务详情
+message PreprocessJob {
+  PreprocessJobListItem preprocess_job_list_item = 1;
+  DatasetCategory category = 2; // 数据集分类
+  DatasetFormat format = 3; // 数据集格式
+  DatasetType type = 4; // 数据集类型
+  PreprocessResourceDemand demand = 5; //计算资源规格，包括机型、CPU、内存等信息，预处理任务资源
+  string job_status = 6; // 从jobmanager获得的任务状态
+  string preprocess_msg = 7; // 预处理结果
+}
+
+// 获取预处理任务列表请求
+message ListPreprocessJobsRequest {
+  aipilot.v2.common.Header header = 1;
+  aipilot.v2.common.PagingRequest paging = 2;
+  // 查询参数
+
+  string name = 11; // 任务名称
+  string organization_id = 12 [(validate.rules).string = {uuid: true, ignore_empty: true}]; // 组织id
+  repeated string project_id = 13 [(validate.rules).repeated.items.string.uuid = true];       // Filter by project id (checkbox - multiple selection)
+  repeated PreprocessStatus status = 14 [(validate.rules).repeated = {items: {enum: {defined_only: true}}}];     // 任务状态
+}
+
+// 单个任务
+message PreprocessJobListItem {
+  string preprocess_id = 1; // 预处理任务唯一标识符
+  string name = 2; // 预处理任务名称
+  string created_at = 3; // 任务创建时间
+  string started_at = 4; // 任务开始时间
+  string completed_at = 5; // 任务完成时间
+  int64 creator_id = 6; // 创建任务用户id
+  int64 creator_name = 7; // 创建任务用户名称
+  string organization_id = 8; // 组织ID，标识所属组织
+  string organization_name = 9; // 组织名，显示用的组织名称
+  string project_id = 10;      // 项目ID，标识所属项目
+  string project_name = 11;      // 项目名，显示用的项目名称
+  string dataset_id = 12; // 数据集id
+  string dataset_name = 13; // 数据集名称
+  string version_id = 14; // 预处理前版本id
+  string version_name = 15; // 预处理前版本名称
+  string target_version_id = 16; // 预处理后版本id
+  string target_version_name = 17; // 预处理后版本名称
+  PreprocessStatus status = 18; // 预处理任务状态
+  int64 estimated_size_bytes = 19; // 预估生成版本大小
+  int64 actual_size_bytes = 20; // 实际生成版本大小
+}
+
+// 获取预处理任务列表结果
+message ListPreprocessJobsResponse {
+  aipilot.v2.common.PagingInfo paging = 1;
+  repeated PreprocessJobListItem jobs = 2;
+}
+
+// 批量请求
+message BatchPreprocessJobsRequest {
+  aipilot.v2.common.Header header = 1 [(validate.rules).message = {required: true}];
+
+  repeated string preprocess_id = 11 [(validate.rules).repeated = {min_items: 1, items: {string: {uuid: true}}}];
+}
+
+// 通用批量响应
+message BatchPreprocessOpResponse {
+  bool all_success = 1; // 是否全部成功
+  repeated FailureItem failures = 2; // 失败的详情列表
+}
+
+// 失败项
+message FailureItem {
+  string id = 1; // 失败的ID
+  string message = 2; // 失败原因
+}
+
+// ScopedCountPreprocessResponse 预处理任务统计响应
+message ScopedCountPreprocessResponse {
+  map<string, int32> stats = 1; // 统计项和统计值的映射，key为统计项名称，value为统计值
+}

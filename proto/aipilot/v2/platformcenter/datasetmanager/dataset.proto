@@ -6,6 +6,7 @@ package aipilot.v2.platformcenter.datasetmanager;
 import "google/api/annotations.proto";
 import "aipilot/v2/common/response.proto";
 import "aipilot/v2/platformcenter/datasetmanager/dataset_message.proto";
+import "aipilot/v2/platformcenter/datasetmanager/job_message.proto";
 
 // 数据集服务
 service DatasetManagerService {
@@ -44,7 +45,7 @@ service DatasetManagerService {
   }
 
   // 按数量统计scope内的数据集
-  rpc CountDatasets (CountDatasetsRequest) returns (CountDatasetsResponse){
+  rpc CountDatasets (CountByScopeRequest) returns (CountDatasetsResponse){
         option (google.api.http) = {
       get: "/api/v2/datasets/statistic"
     };
@@ -134,6 +135,51 @@ service DatasetManagerService {
         option (google.api.http) = {
       post: "/api/v2/datasets/{dataset_id}/versions/{version_id}/share"
     }; 
+  }
+
+    //任务相关接口定义
+    // 创建预处理任务
+  rpc CreatePreprocessJob(CreatePreprocessJobRequest) returns (CreatePreprocessJobResponse) {
+    option (google.api.http) = {
+      post: "/api/v2/preprocessjobs"
+      body: "*"
+    };
+  }
+  
+  // 获取预处理任务详情
+    rpc GetPreprocessJob(GetPreprocessJobRequest) returns (PreprocessJob) {
+    option (google.api.http) = {
+      get: "/api/v2/preprocessjobs/{preprocess_id}"
+    };
+  }
+  
+  // 获取预处理任务列表
+    rpc ListPreprocessJobs(ListPreprocessJobsRequest) returns (ListPreprocessJobsResponse) {
+    option (google.api.http) = {
+      get: "/api/v2/preprocessjobs"
+    };
+  }
+
+  // 批量取消（单个任务取消复用该接口）
+  rpc BatchCancelPreprocess(BatchPreprocessJobsRequest) returns (BatchPreprocessOpResponse) {
+    option (google.api.http) = {
+      post: "/api/v2/preprocessjobs/batchCancel"
+      body: "*"
+    };
+  }
+
+  // 批量删除（单个任务删除复用该接口）
+  rpc BatchDeletePreprocess(BatchPreprocessJobsRequest) returns (BatchPreprocessOpResponse) {
+    option (google.api.http) = {
+      delete: "/api/v2/preprocessjobs"
+    };
+  }
+
+  // 按数量统计scope内的预处理任务
+  rpc CountPreprocessJobs (CountByScopeRequest) returns (ScopedCountPreprocessResponse){
+        option (google.api.http) = {
+      get: "/api/v2/preprocessjobs/statistic"
+    };
   }
   
 }
