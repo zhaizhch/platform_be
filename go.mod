@@ -16,6 +16,7 @@ require (
 	github.com/kubeflow/training-operator v1.9.2
 	github.com/ncruces/go-sqlite3 v0.26.1
 	github.com/ncruces/go-sqlite3/gormlite v0.24.0
+	github.com/orcaman/concurrent-map/v2 v2.0.1
 	github.com/pkg/errors v0.9.1
 	github.com/prometheus/client_golang v1.22.0
 	github.com/rabbitmq/amqp091-go v1.10.0

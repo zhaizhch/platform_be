@@ -41,7 +41,7 @@ func (fqm *FakeQMClient) UpdateQuota(ctx context.Context, in *quotamanager.Updat
 	return nil, nil
 }
 
-func (fqm *FakeQMClient) PutJobQuota(ctx context.Context, in *qmpb.JobQuotaRequest, opts ...grpc.CallOption) (*pbcommon.BooleanResponse, error) {
+func (fqm *FakeQMClient) PutJobQuota(ctx context.Context, in *qmpb.JobQuotaRequest, opts ...grpc.CallOption) (*qmpb.JobQuotaResponse, error) {
 	return nil, nil
 }
 

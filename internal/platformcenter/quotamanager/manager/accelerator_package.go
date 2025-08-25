@@ -18,7 +18,7 @@ func (qm *QuotaManager) ListAcceleratorPackage(ctx context.Context, request *pb.
 	acceleratorPackageList, err := qm.accessor.ListQuotaPackages(qm.db, &dbmodel.QuotaPackageQueryParam{
 		PackageModel: request.GetPackageModel(),
 		MachineModel: request.GetMachineModel(),
-		Paging:       types.NewPagingFromRequest(request.GetPagingRequest()),
+		Paging:       types.NewPagingFromRequest(request.GetPaging()),
 	})
 	if err != nil {
 		zap.S().Errorf("list accelerator package failed,err:%v", err)

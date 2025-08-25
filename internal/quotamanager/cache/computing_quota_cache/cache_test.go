@@ -2,6 +2,7 @@ package computing_quota_cache
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
@@ -37,6 +38,34 @@ func (suite *ComputingQuotaCacheSuite) TearDownSuite() {
 }
 
 func (suite *ComputingQuotaCacheSuite) TestCache() {
+	physicalMachines := []*api.PhysicalMachine{
+		&api.PhysicalMachine{
+			MachineModel:            "A100",
+			MachineCount:            100,
+			AcceleratorResourceName: "nvidia.com/gpu",
+			AcceleratorModel:        "A100",
+			AcceleratorCount:        8,
+			CPUCores:                160,
+			HostMemMiB:              1600,
+			CpuCoresLimit:           160,
+			HostMemMibLimit:         1600,
+			CreatorID:               1001,
+		},
+		&api.PhysicalMachine{
+			MachineModel:            "V100",
+			MachineCount:            100,
+			AcceleratorResourceName: "nvidia.com/gpu",
+			AcceleratorModel:        "V100",
+			AcceleratorCount:        8,
+			CPUCores:                160,
+			HostMemMiB:              1600,
+			CpuCoresLimit:           160,
+			HostMemMibLimit:         1600,
+			CreatorID:               1001,
+		},
+	}
+	err := suite.DB().CreateInBatches(physicalMachines, 10).Error
+	suite.Nil(err)
 	quotaID := types.NewUUID()
 	quotaItems := make(api.PriorityComputingQuotaMap)
 	quotaItems["high"] = make(api.ComputingQuotaMap)
@@ -126,7 +155,10 @@ func (suite *ComputingQuotaCacheSuite) TestCache() {
 		JobId:       types.NewUUID().String(),
 		Priority:    "high",
 	}
-	err := suite.cache.PutJobQuota(job)
+
+	_, err = suite.cache.PreCheck(PbJobRequestToConsumerInfo(job))
+	suite.Nil(err)
+	err = suite.cache.PutJobQuota(job)
 	suite.NoError(err)
 	usedQuota := suite.cache.GetUsedQuota()
 	suite.T().Logf("%+v", usedQuota[quotaID]["high"]["A100"].QuotaComputingItem)
@@ -182,4 +214,51 @@ func (suite *ComputingQuotaCacheSuite) TestCache() {
 	usedQuota = suite.cache.GetUsedQuota()
 	suite.Equal(true, reflect.DeepEqual(api.PriorityComputingQuotaMap{}, usedQuota[quotaID]))
 	//TODO: some func for failover
+
+	job2 := &pbcommon.JobQuotaRequestDetail{
+		QuotaItems: []*pbcommon.ComputingQuotaItem{
+			&pbcommon.ComputingQuotaItem{
+				ComputingResourceSpec: &pbcommon.ComputingResourceSpec{
+					MachineModel:     "A100",
+					AcceleratorCount: 10,
+					CpuCores:         10,
+					HostMemMib:       100,
+				},
+				QuotaId:  quotaID.String(),
+				Replica:  2,
+				Priority: "high",
+			},
+		},
+		SubJobCount: 2,
+		QuotaId:     quotaID.String(),
+		JobId:       types.NewUUID().String(),
+		Priority:    "high",
+	}
+	_, err = suite.cache.PreCheck(PbJobRequestToConsumerInfo(job2))
+	suite.NotNil(err)
+	suite.Equal(true, strings.Contains(err.Error(), "the requested acceleratorCount exceeds the per-node physical limit."))
+	job2.QuotaItems[0].ComputingResourceSpec.MachineModel = "A100-fake"
+	_, err = suite.cache.PreCheck(PbJobRequestToConsumerInfo(job2))
+	suite.NotNil(err)
+	suite.T().Logf("%+v", err)
+	suite.Equal(true, strings.Contains(err.Error(), "no physical machines found, machine model"))
+	job2.QuotaItems[0].ComputingResourceSpec.MachineModel = "A100"
+	job2.SubJobCount = 5
+	job2.QuotaItems[0].ComputingResourceSpec.AcceleratorCount = 1
+	_, err = suite.cache.PreCheck(PbJobRequestToConsumerInfo(job2))
+	suite.NotNil(err)
+	suite.Equal(true, strings.Contains(err.Error(), "the requested AcceleratorCount exceeds the queue's capability quota."))
+
+	p, err := suite.cache.GetPhysicalMachine("A100")
+	suite.Nil(err)
+	suite.Equal(true, reflect.DeepEqual(physicalMachines[0], p))
+	p, err = suite.cache.GetPhysicalMachine("A100")
+	suite.Nil(err)
+	suite.T().Logf("physicalMachine %v", p)
+	suite.T().Logf("physicalMachine %v", physicalMachines[0])
+	suite.Equal(true, reflect.DeepEqual(physicalMachines[0], p))
+	suite.Equal("nvidia.com/gpu", physicalMachines[0].AcceleratorResourceName)
+	_, err = suite.cache.GetPhysicalMachine("A100-2")
+	suite.NotNil(err)
+	suite.Equal(true, strings.Contains(err.Error(), "no physical machines found"))
 }

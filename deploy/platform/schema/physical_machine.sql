@@ -11,6 +11,7 @@ CREATE TABLE physical_machine (
                                   accelerator_count INTEGER,
                                   cpu_cores INTEGER,
                                   host_mem_mib INTEGER,
+                                  device_mem_gib INTEGER,
                                   cpu_cores_limit INTEGER,
                                   host_mem_mib_limit BIGINT,
                                   creator_id BIGINT NOT NULL,
