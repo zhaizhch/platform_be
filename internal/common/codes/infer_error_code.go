@@ -17,4 +17,6 @@ var (
 	GetServingTaskFailed = Factory.RegisterCode("100103", "GetServingTaskFailed", codes.Internal, http.StatusInternalServerError)
 	// DeleteServingTaskFailed failed to delete serving task
 	DeleteServingTaskFailed = Factory.RegisterCode("100104", "DeleteServingTaskFailed", codes.Internal, http.StatusInternalServerError)
+	// ListServingTaskFailed failed to list serving tasks
+	ListServingTaskFailed = Factory.RegisterCode("100105", "ListServingTaskFailed", codes.Internal, http.StatusInternalServerError)
 )

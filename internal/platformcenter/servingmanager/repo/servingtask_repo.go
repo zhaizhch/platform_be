@@ -2,6 +2,7 @@ package repo
 
 import (
 	"context"
+	"strings"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
@@ -76,11 +77,92 @@ func (r *ServingTaskRepo) GetForUpdate(ctx context.Context, tx *gorm.DB, id type
 }
 
 // List 按过滤条件、分页与排序查询任务列表。
-func (r *ServingTaskRepo) List(ctx context.Context, tx *gorm.DB, param api.ServingTaskQueryParams) ([]*api.ServingTaskPO, int64, error) {
-	return []*api.ServingTaskPO{}, 0, nil
+func (r *ServingTaskRepo) List(ctx context.Context, tx *gorm.DB, params *api.ServingTaskQueryParams) ([]*api.ServingTaskInfo, int32, error) {
+	if tx == nil {
+		return nil, 0, gorm.ErrInvalidDB
+	}
+	q := tx.WithContext(ctx).Model(&api.ServingTaskPO{})
+	q = applyServingTaskFilters(q, params)
+
+	// 统计总数
+	var total int64
+	if err := q.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+
+	// 排序
+	col := sanitizeSortField(params.Paging.Sort)
+	if col == "" {
+		col = "created_at"
+	}
+	desc := true
+	if strings.ToUpper(params.Paging.Order) == "ASC" {
+		desc = false
+	}
+	q = q.Order(clause.OrderByColumn{
+		Column: clause.Column{Name: col},
+		Desc:   desc,
+	}).Order("id DESC") // 次级排序保证稳定性
+
+	// 应用分页逻辑
+	q.Offset(params.Paging.Offset()).Limit(params.Paging.Limit())
+
+	// 查询列表
+	var list []*api.ServingTaskInfo
+	if err := q.Find(&list).Error; err != nil {
+		return nil, 0, err
+	}
+	return list, int32(total), nil
 }
 
 // Count 按过滤条件查询推理任务的数量。
-func (r *ServingTaskRepo) Count(ctx context.Context, tx *gorm.DB, param api.ServingTaskQueryParams) (int64, error) {
-	return 0, nil
+func (r *ServingTaskRepo) Count(ctx context.Context, tx *gorm.DB, param *api.ServingTaskQueryParams) (int32, error) {
+	if tx == nil {
+		return 0, gorm.ErrInvalidDB
+	}
+	q := tx.WithContext(ctx).Model(&api.ServingTaskPO{})
+	q = applyServingTaskFilters(q, param)
+
+	var total int64
+	if err := q.Count(&total).Error; err != nil {
+		return 0, err
+	}
+	return int32(total), nil
+}
+
+// applyServingTaskFilters 应用查询过滤条件
+func applyServingTaskFilters(q *gorm.DB, params *api.ServingTaskQueryParams) *gorm.DB {
+	if name := strings.TrimSpace(params.Name); name != "" {
+		q = q.Where("name ILIKE ?", "%"+name+"%")
+	}
+	if !params.OrganizationID.IsEmpty() {
+		q = q.Where("organization_id = ?", params.OrganizationID)
+	}
+	if !params.ProjectID.IsEmpty() {
+		q = q.Where("project_id = ?", params.ProjectID)
+	}
+	if params.CreatorID > 0 {
+		q = q.Where("creator_id = ?", params.CreatorID)
+	}
+	if len(params.States) > 0 {
+		q = q.Where("state IN ?", params.States)
+	}
+	if len(params.DeployMode) > 0 {
+		q = q.Where("deploy_mode = ?", params.DeployMode)
+	}
+	// TODO 按machine_model过滤, 目前字段在jsonb中， 后续看情况支持
+
+	return q
+}
+
+// sanitizeSortField 排序白名单
+func sanitizeSortField(input string) string {
+	switch input {
+	// 暂时没有需要做名称转换的
+	case "name", "state", "organization_id", "project_id", "user_id",
+		"deploy_mode", "created_at", "updated_at", "started_at":
+		return input
+	default:
+		return ""
+	}
 }

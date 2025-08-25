@@ -11,13 +11,20 @@ type InferServicePO struct {
 
 	Name           string     `gorm:"column:name" json:"name"`                         // 服务名称
 	InferServingID types.UUID `gorm:"column:infer_serving_id" json:"infer_serving_id"` // 关联的推理服务ID
-	ScopeType      int        `gorm:"column:scope_type" json:"scope_type"`             // 作用域类型
+	ScopeType      int32      `gorm:"column:scope_type" json:"scope_type"`             // 作用域类型
 	ScopeID        string     `gorm:"column:scope_id" json:"scope_id"`                 // 作用域ID（可为UUID或用户ID）
-	State          int        `gorm:"column:state" json:"state"`                       // 服务状态
+	State          int32      `gorm:"column:state" json:"state"`                       // 服务状态
 	CreatorID      int64      `gorm:"column:creator_id" json:"creator_id"`             // 创建者用户ID
 	Description    string     `gorm:"column:description" json:"description"`           // 服务描述
 }
 
 func (q *InferServicePO) TableName() string {
 	return "infer_serving_services"
+}
+
+// InferService 发布推理服务的对象
+type InferService struct {
+	InferServicePO
+
+	ModelInfo *ModelInfo
 }

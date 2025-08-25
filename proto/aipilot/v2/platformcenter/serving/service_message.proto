@@ -13,7 +13,7 @@ import "aipilot/v2/platformcenter/serving/task_message.proto";
 // 推理服务发布列表请求
 message ListInferenceServiceRequest {
   aipilot.v2.common.Header header = 1;
-  aipilot.v2.common.PagingRequest page = 2;
+  aipilot.v2.common.PagingRequest paging = 2;
 
   string name = 11 [(validate.rules).string = {max_len: 128}]; // 发布名字(模糊匹配)
   string model_id = 12 [(validate.rules).string = {max_len: 128}]; // 模型服务名字(模糊匹配)
@@ -22,7 +22,7 @@ message ListInferenceServiceRequest {
 
 // 推理服务发布列表响应
 message ListInferenceServiceResponse {
-  aipilot.v2.common.PagingInfo page = 1; // 分页信息
+  aipilot.v2.common.PagingInfo paging = 1; // 分页信息
   repeated InferenceService list = 2; // 发布列表
 }
 
