@@ -118,7 +118,7 @@ lint-code: ## Run golangci-lint
 	@echo -e "${INFO}running the golangci-lint (code only)...${EINFO}"
 	@if [ -n "${REMOTE_COMMITID}" ]; then \
 		echo "Running incremental lint check from ${REMOTE_COMMITID}"; \
-		$(GOLINT) run --new-from-rev ${REMOTE_COMMITID} || (echo "lint failed"; exit 1); \
+		$(GOLINT) run --new-from-rev ${REMOTE_COMMITID} --timeout 5m || (echo "lint failed"; exit 1); \
 	else \
 		echo "Running full lint check (no remote commit ID available)"; \
 		$(GOLINT) run || (echo "lint failed"; exit 1); \
