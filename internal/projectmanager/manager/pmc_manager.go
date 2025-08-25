@@ -1,0 +1,119 @@
+package manager
+
+import (
+	"context"
+	"fmt"
+	"sync"
+	"time"
+
+	"gitlab.bjuci.io/platform-be/internal/api"
+	client "gitlab.bjuci.io/platform-be/internal/common/client"
+
+	"go.uber.org/zap"
+	"gorm.io/gorm"
+	"volcano.sh/apis/pkg/apis/scheduling/v1beta1"
+)
+
+type PMCManager struct {
+	db             *gorm.DB
+	resourceClient client.ResourceClientOperation
+}
+
+var (
+	pmcManagerOnce     sync.Once
+	pmcManagerInstance *PMCManager
+)
+
+func NewPMCManager(db *gorm.DB, resourceClient client.ResourceClientOperation) *PMCManager {
+	pmcManagerOnce.Do(func() {
+		pmcManagerInstance = &PMCManager{
+			db:             db,
+			resourceClient: resourceClient,
+		}
+	})
+	return pmcManagerInstance
+}
+
+func GetResourceClient() client.ResourceClientOperation {
+	if pmcManagerInstance != nil {
+		return pmcManagerInstance.resourceClient
+	}
+	return nil
+}
+
+// Init do some initialization work after PMC starts
+func (m *PMCManager) Init() {
+	if m.GetPlatformQueue() == nil {
+		if err := m.CreatePlatformQueue(); err != nil {
+			panic(fmt.Sprintf("failed to init project manager controller: %v", err))
+		}
+	}
+}
+
+// CreatePlatformQueue create the platform's correspond volcano queue if not exist with zero values
+func (m *PMCManager) CreatePlatformQueue() error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	//use zero values as initial value of platform's queue's deserved and capability
+	zeroResource := client.ResourceSpec{}
+
+	platformQueueName, err := api.GetPlatformQueueName()
+	if err != nil {
+		return err
+	}
+	queueSpec := client.VolcanoQueueSpec{
+		Name:            platformQueueName,
+		ParentQueueName: api.ROOT_QUEUE_NAME,
+		Annotations:     api.GetPlatformQueueAnnotation(),
+		Reclaimable:     false,
+		Deserved:        zeroResource,
+		Capability:      zeroResource,
+	}
+
+	if err := m.resourceClient.CreateQueue(ctx, &queueSpec); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+const CALL_VOLCANO_MAX_RETRY = 5
+
+// GetPlatformQueue query the platform's correspond volcano queue
+// This function is only called at starting stage
+//
+// return values:
+//   - v1beta1.Queue: nil when not exist
+func (m *PMCManager) GetPlatformQueue() *v1beta1.Queue {
+
+	platformQueueName, err := api.GetPlatformQueueName()
+	if err != nil {
+		panic(fmt.Sprintf("failed to get platform queue name: %v", err))
+	}
+
+	var queue *v1beta1.Queue
+	currentRetry := 0
+	for {
+		//retry 5 times with 2 seconds' timeout in each retry
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		queue, err = m.resourceClient.GetQueue(ctx, platformQueueName, false)
+		cancel()
+
+		if err != nil {
+			if currentRetry == CALL_VOLCANO_MAX_RETRY {
+				panic(fmt.Sprintf("failed to query platform queue from volcano: %v", err))
+			}
+
+			zap.S().Infof("failed to query platform queue from volcano: %v, current retry: %d",
+				err, currentRetry)
+
+			currentRetry++
+			time.Sleep(time.Millisecond * 100)
+		} else {
+			break
+		}
+	}
+
+	return queue
+}

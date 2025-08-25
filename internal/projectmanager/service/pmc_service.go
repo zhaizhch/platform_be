@@ -2,27 +2,40 @@ package service
 
 import (
 	"context"
-	pbpmc "gitlab.bjuci.io/platform-be/proto/aipilot/v2/projectmanager"
-	"gorm.io/gorm"
+	"fmt"
 
-	"github.com/prometheus/client_golang/prometheus"
+	"gitlab.bjuci.io/platform-be/internal/common/client"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/projectmanager/manager"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbcenter "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/projectmanager"
+	pbpmc "gitlab.bjuci.io/platform-be/proto/aipilot/v2/projectmanager"
+
+	"github.com/prometheus/client_golang/prometheus"
 	"google.golang.org/grpc"
+	"gorm.io/gorm"
 )
 
 // PMCService struct.
 type PMCService struct {
 	server.PlatformServiceBase
+	pmcManager *manager.PMCManager
 
 	pbpmc.UnimplementedPMCServiceServer
 }
 
 // NewPMCService just empty for now.
-func NewPMCService(db *gorm.DB) (server.PlatformService, error) {
-	return &PMCService{}, nil
+func NewPMCService(db *gorm.DB, resourceClient client.ResourceClientOperation) (server.PlatformService, error) {
+	pmcManager := manager.NewPMCManager(db, resourceClient)
+	if pmcManager == nil {
+		panic(fmt.Errorf("failed to create PMCManager instance"))
+	}
+	pmcManager.Init()
+
+	return &PMCService{
+		pmcManager: pmcManager,
+	}, nil
 }
 
 // CollectMetrics just empty for now.

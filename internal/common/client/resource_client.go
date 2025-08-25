@@ -35,3 +35,8 @@ func (rc *resourceClient) GetKubeflowClient() kfclientset.Interface {
 func (rc *resourceClient) GetKubeClient() kubernetes.Interface {
 	return rc.kubeClient
 }
+
+// GetVolcanoClient get volcano client
+func (rc *resourceClient) GetVolcanoClient() vcclientset.Interface {
+	return rc.volcanoClient
+}
