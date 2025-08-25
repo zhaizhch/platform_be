@@ -1,4 +1,4 @@
-package common
+package internalapi
 
 import "gitlab.bjuci.io/platform-be/internal/common/types"
 

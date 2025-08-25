@@ -1,4 +1,4 @@
-package common
+package internalapi
 
 // EqualOrgUnitSlice verify if the two OrgUnit slice contain exact same elements
 // the order of elements is insensitive
