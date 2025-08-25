@@ -82,3 +82,38 @@ func (s *StorageQuotaDetail) ToPbStorageQuota() *pbcommon.StorageQuota {
 		},
 	}
 }
+
+const (
+	_         = iota
+	KiB int64 = 1 << (10 * iota)
+	MiB
+	GiB
+	TiB
+)
+
+const (
+	// GiB_UNIT Storage's size unit is GiB
+	GiB_UNIT = "GiB"
+	// KiB_UNIT Storage's size unit is KiB
+	KiB_UNIT = "KiB"
+	// MiB_UNIT Storage's size unit is MiB
+	MiB_UNIT = "MiB"
+	// TiB_UNIT Storage's size unit is TiB
+	TiB_UNIT = "TiB"
+)
+
+// QuotaSetting holds core params to add/update directory quota
+type QuotaSetting struct {
+	MaxSize  int64  `json:"maxsize"`  // 最大容量（非负整数，0表示无限制）
+	SizeType string `json:"sizeType"` // 容量单位（MB,GB,TB,PB）
+	Soft     bool   `json:"soft"`     // 是否设置为软配额，true软配额可以写超，无限制；false下不可写超。
+}
+
+// NewQuotaSetting create QuotaSetting
+func NewQuotaSetting(maxSizeGiB int64) *QuotaSetting {
+	return &QuotaSetting{
+		MaxSize:  maxSizeGiB,
+		SizeType: GiB_UNIT,
+		Soft:     false,
+	}
+}
