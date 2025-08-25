@@ -9,6 +9,7 @@ import "google/protobuf/struct.proto";
 import "aipilot/v2/common/header.proto";
 import "aipilot/v2/common/paging.proto";
 import "aipilot/v2/common/scope.proto";
+import "aipilot/v2/common/workload.proto";
 
 import "aipilot/v2/platformcenter/datasetmanager/dataset_types.proto";
 
@@ -36,7 +37,7 @@ message DatasetInfo {
   string description = 3 [(validate.rules).string = { max_len: 1000 }]; // 数据集描述
   DatasetCategory category = 4 [(validate.rules).enum = { defined_only: true, not_in: [0] }]; // 数据集分类
   DatasetFormat format = 5 [(validate.rules).enum = { defined_only: true, not_in: [0] }]; // 数据集格式 
-  DatasetType type = 6 [(validate.rules).enum = { defined_only: true, not_in: [0] }]; // 数据集类型
+  aipilot.v2.common.WorkloadType purpose = 6 [(validate.rules).enum = { defined_only: true, not_in: [1, 2, 3] }]; // 数据集用途，用于 训练 或者 批量推理
   map<string, string> tags = 7 [(validate.rules).map = {min_pairs: 0, max_pairs: 10, keys:   { string: { max_len: 32 } }, values: { string: { max_len: 64 } }}]; // 标签，可选
 }
 
@@ -105,7 +106,7 @@ message DatasetListItem{
   aipilot.v2.common.Ownership ownership = 9; // 所有权 
   DatasetCategory category = 10; // 分类
   DatasetFormat format = 11; // 格式
-  DatasetType type = 12; // 类型
+  aipilot.v2.common.WorkloadType purpose = 12; // 数据集用途
   string created_at = 13; // 创建时间
   string updated_at = 14; // 更新时间
   string available_at = 15; // 可用时间

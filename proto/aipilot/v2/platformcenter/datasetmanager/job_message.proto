@@ -7,6 +7,7 @@ import "validate/validate.proto";
 import "aipilot/v2/common/paging.proto";
 import "aipilot/v2/common/header.proto";
 import "aipilot/v2/common/quota_meta.proto";
+import "aipilot/v2/common/workload.proto";
 
 import "aipilot/v2/platformcenter/datasetmanager/dataset_types.proto";
 
@@ -23,17 +24,11 @@ enum PreprocessStatus {
   CANCELED = 7;// 任务取消成功
 }
 
-// InstanceResourceDemand 单实例资源需求
-message InstanceResourceDemand {
-    int32 nodes = 1;  // 节点数量，需要的计算节点数
-    aipilot.v2.common.ComputingResourceSpec resource_per_node = 2;  // 每个节点的计算资源规格
-}
-
 // PreprocessResourceDemand 预处理任务资源需求定义
 message PreprocessResourceDemand {
-  string queue_id = 1; // 队列ID，指定使用的资源队列
-  string priority = 2; // 优先级，资源调度的优先级设置
-  InstanceResourceDemand resource = 3;  // 资源需求
+  // TODO: quota_meta.proto暂无结构包含queue_id，后续存在可复用结构后再修改
+  string queue_id = 1[ (validate.rules).string = {uuid : true} ]; // 队列ID，指定使用的资源队列
+  aipilot.v2.common.ComputingQuotaItem resource = 3;  // 资源需求
 }
 
 // 创建预处理任务请求 
@@ -64,7 +59,7 @@ message PreprocessJob {
   PreprocessJobListItem preprocess_job_list_item = 1;
   DatasetCategory category = 2; // 数据集分类
   DatasetFormat format = 3; // 数据集格式
-  DatasetType type = 4; // 数据集类型
+  aipilot.v2.common.WorkloadType purpose = 4; // 数据集用途
   PreprocessResourceDemand demand = 5; //计算资源规格，包括机型、CPU、内存等信息，预处理任务资源
   string job_status = 6; // 从jobmanager获得的任务状态
   string preprocess_msg = 7; // 预处理结果
@@ -76,9 +71,10 @@ message ListPreprocessJobsRequest {
   aipilot.v2.common.PagingRequest paging = 2;
   // 查询参数
 
+  // TODO: 查询参数可能基于性能考虑做修改
   string name = 11; // 任务名称
-  string organization_id = 12 [(validate.rules).string = {uuid: true, ignore_empty: true}]; // 组织id
-  repeated string project_id = 13 [(validate.rules).repeated.items.string.uuid = true];       // Filter by project id (checkbox - multiple selection)
+  // string organization_id = 12 [(validate.rules).string = {uuid: true, ignore_empty: true}]; // 组织id
+  // repeated string project_id = 13 [(validate.rules).repeated.items.string.uuid = true];       // Filter by project id (checkbox - multiple selection)
   repeated PreprocessStatus status = 14 [(validate.rules).repeated = {items: {enum: {defined_only: true}}}];     // 任务状态
 }
 
@@ -90,7 +86,7 @@ message PreprocessJobListItem {
   string started_at = 4; // 任务开始时间
   string completed_at = 5; // 任务完成时间
   int64 creator_id = 6; // 创建任务用户id
-  int64 creator_name = 7; // 创建任务用户名称
+  string creator_name = 7; // 创建任务用户名称
   string organization_id = 8; // 组织ID，标识所属组织
   string organization_name = 9; // 组织名，显示用的组织名称
   string project_id = 10;      // 项目ID，标识所属项目
@@ -115,7 +111,7 @@ message ListPreprocessJobsResponse {
 // 批量请求
 message BatchPreprocessJobsRequest {
   aipilot.v2.common.Header header = 1 [(validate.rules).message = {required: true}];
-
+  // TODO: 可能修改对应的入参，增加对范围的支持
   repeated string preprocess_id = 11 [(validate.rules).repeated = {min_items: 1, items: {string: {uuid: true}}}];
 }
 

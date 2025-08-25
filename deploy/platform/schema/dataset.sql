@@ -50,7 +50,7 @@ CREATE TABLE IF NOT EXISTS dataset_version_source (
 
 CREATE TABLE IF NOT EXISTS preprocess_task (
     id UUID PRIMARY KEY, -- 预处理任务唯一标识符
-    name VARCHAR (255) NOT NULL, -- 预处理任务名称
+    name VARCHAR (100) NOT NULL, -- 预处理任务名称
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP, -- 任务创建时间
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP, -- 任务更新时间
     deleted_at TIMESTAMP WITH TIME ZONE DEFAULT NULL, -- 任务删除时间，软删除标记
@@ -66,7 +66,7 @@ CREATE TABLE IF NOT EXISTS preprocess_task (
     status VARCHAR (50) NOT NULL, -- 预处理任务状态 Init, Pending, Running, Canceling, Cancelled, Failed, Success
     category VARCHAR (255) NOT NULL, -- 数据集分类 LLM_FT/OTHERS
     format VARCHAR (255) NOT NULL, -- 数据集格式 当category为LLM_FT时，format支持ALPACA_FT, SHAREGPT_FT, OPENAI_FT;当category为OTHERS时,format为OTHERS
-    type VARCHAR (50) NOT NULL, -- 数据集类型 TRAINING_JOB/INFERENCE_SERVICE
+    purpose VARCHAR (50) NOT NULL, -- 数据集用途 TRAINING/BATCH_INFER
     resouce_detail JSONB NOT NULL, -- 预处理资源详情(cpu、memory、队列、优先级)
     input_size_bytes BIGINT DEFAULT 0, -- 输入文件大小（字节），冗余字段，方便list
     total_size_bytes BIGINT DEFAULT 0, -- 实际文件大小（字节），冗余字段，方便list

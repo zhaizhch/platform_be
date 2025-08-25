@@ -141,7 +141,7 @@ service DatasetManagerService {
     // 创建预处理任务
   rpc CreatePreprocessJob(CreatePreprocessJobRequest) returns (CreatePreprocessJobResponse) {
     option (google.api.http) = {
-      post: "/api/v2/preprocessjobs"
+      post: "/api/v2/datasets/preprocessing"
       body: "*"
     };
   }
@@ -149,21 +149,21 @@ service DatasetManagerService {
   // 获取预处理任务详情
     rpc GetPreprocessJob(GetPreprocessJobRequest) returns (PreprocessJob) {
     option (google.api.http) = {
-      get: "/api/v2/preprocessjobs/{preprocess_id}"
+      get: "/api/v2/datasets/preprocessing/{preprocess_id}"
     };
   }
   
   // 获取预处理任务列表
     rpc ListPreprocessJobs(ListPreprocessJobsRequest) returns (ListPreprocessJobsResponse) {
     option (google.api.http) = {
-      get: "/api/v2/preprocessjobs"
+      get: "/api/v2/datasets/preprocessing"
     };
   }
 
   // 批量取消（单个任务取消复用该接口）
   rpc BatchCancelPreprocess(BatchPreprocessJobsRequest) returns (BatchPreprocessOpResponse) {
     option (google.api.http) = {
-      post: "/api/v2/preprocessjobs/batchCancel"
+      post: "/api/v2/datasets/preprocessing/cancel"
       body: "*"
     };
   }
@@ -171,14 +171,14 @@ service DatasetManagerService {
   // 批量删除（单个任务删除复用该接口）
   rpc BatchDeletePreprocess(BatchPreprocessJobsRequest) returns (BatchPreprocessOpResponse) {
     option (google.api.http) = {
-      delete: "/api/v2/preprocessjobs"
+      delete: "/api/v2/datasets/preprocessing"
     };
   }
 
   // 按数量统计scope内的预处理任务
   rpc CountPreprocessJobs (CountByScopeRequest) returns (ScopedCountPreprocessResponse){
         option (google.api.http) = {
-      get: "/api/v2/preprocessjobs/statistic"
+      get: "/api/v2/datasets/preprocessing/statistic"
     };
   }
   

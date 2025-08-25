@@ -1,0 +1,17 @@
+syntax = "proto3";
+package aipilot.v2.common;
+option go_package = "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common";
+
+// 负载类型
+enum WorkloadType {
+  // 1.6版的训练任务
+  TRAINING = 0;
+  // 1.6版的推理服务
+  INFER = 1;
+  // 数据集预处理
+  DS_PREPROCESS = 2;
+  // 分布式推理
+  DISTRIBUTED_INFER = 3;
+  // 批量推理
+  BATCH_INFER = 4;
+}

@@ -9,6 +9,7 @@ import "google/protobuf/empty.proto";
 import "google/protobuf/timestamp.proto";
 
 import "aipilot/v2/common/header.proto";
+import "aipilot/v2/common/workload.proto";
 import "aipilot/v2/platformcenter/jobmanager/job.proto";
 
 // Pod
@@ -20,7 +21,7 @@ message Pod {
   // 关联的任务id
   string job_id = 3;
   // 关联的负载类型
-  WorkloadType workload_type = 4;
+  aipilot.v2.common.WorkloadType workload_type = 4;
   // 所有者id
   // int64 owner_id = 5  [(validate.rules).int64.gt = 0];
   // 状态
