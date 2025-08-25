@@ -31,10 +31,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS infer_serving_unique_active
 ON infer_serving (project_id, creator_id, name)
 WHERE deleted_at IS NULL;
 
-CREATE INDEX IF NOT EXISTS infer_serving_proj_creator ON infer_serving (project_id, creator_id) WHERE deleted_at IS NULL;
-CREATE INDEX IF NOT EXISTS infer_serving_proj ON infer_serving (project_id) WHERE deleted_at IS NULL;
-CREATE INDEX IF NOT EXISTS infer_serving_state ON infer_serving (state) WHERE deleted_at IS NULL;
-CREATE INDEX IF NOT EXISTS infer_serving_creator ON infer_serving (creator_id) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_infer_serving_proj_creator ON infer_serving (project_id, creator_id) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_infer_serving_proj ON infer_serving (project_id) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_infer_serving_state ON infer_serving (state) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_infer_serving_creator ON infer_serving (creator_id) WHERE deleted_at IS NULL;
 
 
 -- 在线推理服务实例 （目前metrics还没有，没有太大意义，先不考虑）
@@ -78,6 +78,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS infer_serving_services_unique_scope_name
 ON infer_serving_services (scope_type, scope_id, name)
 WHERE deleted_at IS NULL;
 
-CREATE INDEX IF NOT EXISTS infer_serving_services_infer_serving ON infer_serving_services (infer_serving_id) WHERE deleted_at IS NULL;
-CREATE INDEX IF NOT EXISTS infer_serving_services_scope ON infer_serving_services (scope_type, scope_id) WHERE deleted_at IS NULL;
-CREATE INDEX IF NOT EXISTS infer_serving_services_infer_serving_scope ON infer_serving_services (infer_serving_id, scope_type, scope_id) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_infer_serving_services_infer_serving ON infer_serving_services (infer_serving_id) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_infer_serving_services_scope ON infer_serving_services (scope_type, scope_id) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_infer_serving_services_infer_serving_scope ON infer_serving_services (infer_serving_id, scope_type, scope_id) WHERE deleted_at IS NULL;

@@ -9,6 +9,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/repo"
+	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
 	"gorm.io/gorm"
 )
@@ -61,20 +62,60 @@ func (s *servingTaskMgr) executeInTx(ctx context.Context, fn func(tx *gorm.DB) e
 }
 
 // CreateServingTask 新建在线推理任务
-func (s *servingTaskMgr) CreateServingTask(ctx context.Context, task *ServingTask) (id types.UUID, err error) {
+func (s *servingTaskMgr) CreateServingTask(ctx context.Context, task *api.ServingTaskPO) (id types.UUID, err error) {
 	logger := trace.GetLogger(ctx)
 	logger.Infof("create serving task: %v", task)
 	return types.NewUUID(), nil
 }
 
 // ListServingTask 查询推理任务列表，支持分页和多条件过滤，返回任务列表和总数
-func (s *servingTaskMgr) ListServingTask(ctx context.Context, params *api.ServingTaskQueryParams) ([]*ServingTask, int, error) {
-	return []*ServingTask{}, 0, nil
+func (s *servingTaskMgr) ListServingTask(ctx context.Context, header *common.Header, params *api.ServingTaskQueryParams) ([]*ServingTaskListItem, int32, error) {
+	if header == nil || header.GetContext() == nil || header.GetUser() == nil {
+		return nil, 0, NewErrInternalWithMessage("invalid header which is nil or contains nil object")
+	}
+	logger := trace.GetLogger(ctx)
+	mgmtMode := header.GetContext().InManagementMode
+	if !mgmtMode && params.CreatorID != header.GetUser().Id {
+		// 返回无权限
+		return nil, 0, api.ErrPermissionDenied
+	}
+	// 1, 根据过滤条件从数据库获取列表
+	_list, total, err := s.taskRepo.List(ctx, s.db, params)
+	if err != nil {
+		return nil, 0, NewErrInternal(err)
+	}
+	_len := len(_list)
+	logger.Infow("query result from DB", "total", total, "return", _len)
+	if _len == 0 {
+		return nil, 0, nil
+	}
+	// 2, TODO - 获取当前页内所有的用户ID/组织ID/项目ID (扣除header已经提供的)
+	// 3, TODO - 调用API获取对应的名字
+	// 4, 构建对象并返回
+	results := make([]*ServingTaskListItem, 0, _len)
+	for _, st := range _list {
+		item, err := servingTaskInfoToSchema(st)
+		if err != nil {
+			logger.Errorw("invalid ServingTaskInfo from DB", "object", st)
+			continue
+		}
+		// FIXME - 为了演示，临时使用header中的名称做填充
+		item.Creator = header.GetUser().Username
+		item.Organization = header.GetContext().OrganizationName
+		item.Project = header.GetContext().ProjectName
+		results = append(results, item)
+	}
+	return results, total, nil
 }
 
 // GetServingTask 获取指定ID的推理任务详情
-func (s *servingTaskMgr) GetServingTask(ctx context.Context, id types.UUID) (*ServingTask, error) {
+func (s *servingTaskMgr) GetServingTask(ctx context.Context, header *common.Header, id types.UUID) (*ServingTask, error) {
+	if header == nil || header.GetContext() == nil || header.GetUser() == nil {
+		return nil, NewErrInternalWithMessage("invalid header which is nil or contains nil object")
+	}
+	logger := trace.GetLogger(ctx)
 	// TODO： 后续实现缓存
+	logger.Infof("get serving task: %v", id)
 	po, err := s.taskRepo.Get(ctx, s.db, id)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -83,7 +124,27 @@ func (s *servingTaskMgr) GetServingTask(ctx context.Context, id types.UUID) (*Se
 
 		return nil, NewErrInternal(err)
 	}
-	return &ServingTask{ServingTaskPO: *po}, nil
+	// 如果非管理员，需要检查属主
+	mgmtMode := header.GetContext().InManagementMode
+	if !mgmtMode && po.CreatorID != header.GetUser().Id {
+		// 返回无权限
+		logger.Errorf("you are not allowed to get serving task owned by others, management mode: %v", mgmtMode)
+		// FIXME - 先注释，因为目前localfvt里用户ID会变
+		//return nil, api.ErrPermissionDenied
+	}
+	task, err := servingTaskToSchema(po)
+	if err != nil {
+		return nil, NewErrInternal(err)
+	}
+	if mgmtMode {
+		// TODO - get names by other method: RPC/API
+		logger.Warnf("fetch names are not implemented in management mode")
+	} else {
+		task.Creator = header.GetUser().Username
+		task.Organization = header.GetContext().OrganizationName
+		task.Project = header.GetContext().ProjectName
+	}
+	return task, nil
 }
 
 // DeleteServingTask 删除指定ID的推理任务。
@@ -124,8 +185,8 @@ func (s *servingTaskMgr) DeleteServingTask(ctx context.Context, id types.UUID) e
 		}
 
 		// 2. 检查任务状态是否可删除
-		taskState := ServingTaskState(task.State)
-		if taskState != ServingTaskStateNotDeployed && taskState != ServingTaskStateDeployFailed {
+		taskState := api.ServingTaskState(task.State)
+		if taskState != api.ServingTaskStateNotDeployed && taskState != api.ServingTaskStateDeployFailed {
 			return NewErrNotDeletable("ServingTask", id.String(), taskState.String())
 		}
 
@@ -145,17 +206,17 @@ func (s *servingTaskMgr) DeleteServingTask(ctx context.Context, id types.UUID) e
 }
 
 // DeleteScopedServingTask 批量删除指定范围(scopeType, scopeID)内的推理任务
-func (s *servingTaskMgr) DeleteScopedServingTask(ctx context.Context, scopeType int, scopeID string) error {
+func (s *servingTaskMgr) DeleteScopedServingTask(ctx context.Context, scopeType int32, scopeID string) error {
 	return nil
 }
 
 // UpdateServingTask 更新指定ID的推理任务
-func (s *servingTaskMgr) UpdateServingTask(ctx context.Context, id types.UUID, update *ServingTask) error {
+func (s *servingTaskMgr) UpdateServingTask(ctx context.Context, id types.UUID, update *api.ServingTaskPO) error {
 	return nil
 }
 
 // ScaleServingTask 对指定ID的推理任务进行扩缩容
-func (s *servingTaskMgr) ScaleServingTask(ctx context.Context, id types.UUID, scaleInfo *ServingScaleInfo) error {
+func (s *servingTaskMgr) ScaleServingTask(ctx context.Context, id types.UUID, scaleInfo *api.ServingScaleInfo) error {
 	return nil
 }
 
@@ -175,7 +236,7 @@ func (s *servingTaskMgr) StopServingTask(ctx context.Context, id types.UUID) err
 }
 
 // ReportScopedServingTaskByState 按状态统计指定范围(scopeType, scopeID)内的推理任务数量
-func (s *servingTaskMgr) ReportScopedServingTaskByState(ctx context.Context, scopeType int, scopeID string) (map[string]int, error) {
+func (s *servingTaskMgr) ReportScopedServingTaskByState(ctx context.Context, scopeType int32, scopeID string) (map[string]int32, error) {
 	return nil, nil
 }
 

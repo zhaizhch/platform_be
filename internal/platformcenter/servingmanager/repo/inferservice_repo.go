@@ -58,6 +58,6 @@ func (r *InferServiceRepo) List(ctx context.Context, tx *gorm.DB, param api.Infe
 }
 
 // Count 按过滤条件查询发布服务的数量
-func (r *InferServiceRepo) Count(ctx context.Context, tx *gorm.DB, param api.InferServiceQueryParams) (int64, error) {
+func (r *InferServiceRepo) Count(ctx context.Context, tx *gorm.DB, param api.InferServiceQueryParams) (int32, error) {
 	return 0, nil
 }

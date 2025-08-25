@@ -37,19 +37,19 @@ message ScopedResourceReportResponse {
 // ListServingTaskRequest 查询在线推理任务列表请求消息
 message ListServingTaskRequest {
   aipilot.v2.common.Header header= 1;  // 请求头信息，包含认证、用户信息等
-  aipilot.v2.common.PagingRequest page = 2;  // 分页请求参数
+  aipilot.v2.common.PagingRequest paging = 2;  // 分页请求参数
 
   //前端query参数里传来的过滤条件(不同条件间是AND的关系)
   string name = 11;         // 服务名字(模糊匹配)，用于按服务名称搜索
   string state = 12;        // 以逗号分隔的多个状态，用于按服务状态过滤
   int64 user_id = 13;       // 指定用户ID，用于过滤特定用户创建的服务
   string machine_model = 15; // 指定加速卡机型，用于按机器型号过滤
-  string accelerator_type = 16; // 是否使用加速卡: cpu/gpu，用于按加速器类型过滤
+  string deploy_mode = 16; // 部署模式:CPU, GPU, 分布式，P/D分离等
 }
 
 // ListServingTaskResponse 查询在线推理任务列表响应消息
 message ListServingTaskResponse {
-  aipilot.v2.common.PagingInfo page = 1;  // 分页信息，包含总数、当前页等
+  aipilot.v2.common.PagingInfo paging = 1;  // 分页信息，包含总数、当前页等
 
   repeated ServingTaskInfo list = 2;  // 推理任务信息列表
 }
@@ -86,7 +86,6 @@ message ServingTaskInfo {
   int32 deploy_mode = 16;   // 服务部署模式: 单节点，多节点分布式，P/D分离，P/D池，多节点分布式+P/D分离, 多节点分布式+P/D池
   ModelInfo model = 17;     // 模型详细定义，包含模型ID、版本、类型等信息
   int32 ongoing_status = 18;     // 操作状态，表示当前正在进行的操作，如部署中、扩缩容中等
-  string accelerator_type = 19; // CPU或GPU，加速器类型
 }
 
 // ModelInfo 模型信息定义
@@ -121,7 +120,7 @@ message ServingResourceDemand {
 
 // InstanceResourceDemand 单实例资源需求
 message InstanceResourceDemand {
-    int32 nodes = 1;  // 节点数量，需要的计算节点数
+    int32 nodes = 1;  // 每实例需要的计算节点数（POD副本数）
     aipilot.v2.common.ComputingResourceSpec resource_per_node = 2;  // 每个节点的计算资源规格
 }
 
@@ -161,11 +160,12 @@ message CreateServingTaskRequest {
 
   string name = 11;  // 服务名称，用户定义的友好名称
   string description = 12;  // 服务描述，详细说明信息
-  int32 desired_replicas = 13;     // 期望配置的副本数量，初始部署的实例数
-  int32 deploy_mode = 14;   // 服务部署模式: 非分布式，普通分布式，P/D分离
-  ModelInfo model = 15;     // 模型详细定义，包含模型ID、版本、类型等
-  ServingResourceDemand demand = 16;  // 每个副本需要的资源，CPU、GPU、内存等
-  ServingConfig service_config = 17; // 服务配置参数，运行时、环境变量等
+  int32 desired_replicas = 13;     // 期望配置的实例数量
+  int32 deploy_mode = 14;    // 服务部署模式: 非分布式(CPU/GPU), 普通分布式，P/D分离
+  string model_id = 15;      //模型ID
+  string model_rev = 16;     // 模型版本
+  ServingResourceDemand demand = 17;  // 每个实例需要的资源，CPU、GPU、内存等
+  ServingConfig service_config = 18; // 服务配置参数，运行时、环境变量等
 }
 
 // UpdateServingTaskRequest 更新在线推理任务请求

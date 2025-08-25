@@ -8,7 +8,7 @@ import (
 )
 
 // Cache is the root interface aggregating caching functionalities
-func CheckAuth(ctx context.Context, h *common.Header, action string, project *types.UUID) (bool, error) {
+func CheckAuth(ctx context.Context, h *common.Header, action string, project *types.UUID) error {
 	// TODO - 调用IAM的接口，并在需要时转换错误返回
-	return false, nil
+	return nil
 }

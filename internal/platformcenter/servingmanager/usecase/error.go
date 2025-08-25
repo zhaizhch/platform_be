@@ -42,3 +42,8 @@ func NewErrNotDeletable(resourceType string, id string, state string) error {
 func NewErrInternal(cause error) error {
 	return fmt.Errorf("%w: %w", api.ErrInternal, cause)
 }
+
+// NewErrInternalWithMessage wraps a message as an internal error.
+func NewErrInternalWithMessage(message string) error {
+	return fmt.Errorf("%s: %w", message, api.ErrInternal)
+}

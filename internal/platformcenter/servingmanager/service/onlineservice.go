@@ -42,7 +42,6 @@ func NewService(comp components.PlatformComponents, isLeader bool) (server.Platf
 		//return nil, fmt.Errorf("MQ instance is nil")
 	}
 
-	// TODO: 初始化usecase层
 	taskMgr := usecase.NewServingTaskMgr(comp.GetDB())
 	svcMgr := usecase.NewInferServiceMgr(comp.GetDB())
 

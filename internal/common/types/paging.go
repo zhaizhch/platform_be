@@ -18,15 +18,21 @@ type Paging struct {
 
 // NewPagingFromRequest create Paging from proto request message
 func NewPagingFromRequest(request *pbcommon.PagingRequest) Paging {
-	if request == nil {
-		return Paging{}
+	paging := Paging{
+		Page:     1,
+		PageSize: 20,
 	}
-	return Paging{
-		Page:     request.Page,
-		PageSize: request.PageSize,
-		Sort:     request.Sort,
-		Order:    request.Order,
+	if request != nil {
+		if request.Page > 1 {
+			paging.Page = request.Page
+		}
+		if request.PageSize > 0 {
+			paging.PageSize = request.PageSize
+		}
+		paging.Sort = request.Sort
+		paging.Order = request.Order
 	}
+	return paging
 }
 
 // Offset returns database offset

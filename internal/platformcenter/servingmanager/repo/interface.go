@@ -53,14 +53,14 @@ type ServingTaskRepoInterface interface {
 	// - tx: 事务/DB句柄
 	// - param: 查询参数（包含过滤条件、分页、排序字段）
 	// 返回：任务列表、满足条件的总数、错误信息。
-	List(ctx context.Context, tx *gorm.DB, param api.ServingTaskQueryParams) ([]*api.ServingTaskPO, int64, error)
+	List(ctx context.Context, tx *gorm.DB, param *api.ServingTaskQueryParams) ([]*api.ServingTaskInfo, int32, error)
 
 	// Count 按过滤条件查询推理任务的数量。
 	// - ctx: 上下文
 	// - tx: 事务/DB句柄
 	// - param: 查询参数（包含过滤条件）
 	// 返回：满足条件的总数、错误信息。
-	Count(ctx context.Context, tx *gorm.DB, param api.ServingTaskQueryParams) (int64, error)
+	Count(ctx context.Context, tx *gorm.DB, param *api.ServingTaskQueryParams) (int32, error)
 }
 
 // 发布服务仓库接口
@@ -113,5 +113,5 @@ type InferServiceRepoInterface interface {
 	// - tx: 事务/DB句柄
 	// - param: 查询参数（包含过滤条件）
 	// 返回：满足条件的总数、错误信息。
-	Count(ctx context.Context, tx *gorm.DB, param api.InferServiceQueryParams) (int64, error)
+	Count(ctx context.Context, tx *gorm.DB, param api.InferServiceQueryParams) (int32, error)
 }

@@ -20,17 +20,17 @@ func NewInferServiceMgr(db *gorm.DB) *inferServiceMgr {
 }
 
 // CreateInferService 新发布推理服务
-func (s *inferServiceMgr) ListInferService(ctx context.Context, params *api.InferServiceQueryParams) ([]*InferService, int, error) {
-	return []*InferService{}, 0, nil
+func (s *inferServiceMgr) ListInferService(ctx context.Context, params *api.InferServiceQueryParams) ([]*api.InferService, int32, error) {
+	return []*api.InferService{}, 0, nil
 }
 
 // GetInferService 获取指定ID的推理服务发布详情
-func (s *inferServiceMgr) GetInferService(ctx context.Context, id types.UUID) (*InferService, error) {
+func (s *inferServiceMgr) GetInferService(ctx context.Context, id types.UUID) (*api.InferService, error) {
 	return nil, nil
 }
 
 // UpdateInferService 更新指定ID的推理服务发布属性
-func (s *inferServiceMgr) UpdateInferService(ctx context.Context, id types.UUID, update *InferService) error {
+func (s *inferServiceMgr) UpdateInferService(ctx context.Context, id types.UUID, update *api.InferService) error {
 	return nil
 }
 
@@ -40,11 +40,11 @@ func (s *inferServiceMgr) DeleteInferService(ctx context.Context, id types.UUID)
 }
 
 // DeleteScopedInferService 批量删除指定范围(scopeType, scopeID)内的推理服务发布
-func (s *inferServiceMgr) DeleteScopedInferService(ctx context.Context, scopeType int, scopeID string) error {
+func (s *inferServiceMgr) DeleteScopedInferService(ctx context.Context, scopeType int32, scopeID string) error {
 	return nil
 }
 
 // ReportScopedInferServices 统计指定范围(scopeType, scopeID)内的推理服务发布数量
-func (s *inferServiceMgr) ReportScopedInferServices(ctx context.Context, scopeType int, scopeID string) (map[string]int, error) {
+func (s *inferServiceMgr) ReportScopedInferServices(ctx context.Context, scopeType int32, scopeID string) (map[string]int32, error) {
 	return nil, nil
 }
