@@ -35,5 +35,6 @@ func BuildConfig(opt ResourceClientOptions) (*rest.Config, error) {
 	}
 	cfg.QPS = opt.QPS
 	cfg.Burst = opt.Burst
+
 	return cfg, nil
 }

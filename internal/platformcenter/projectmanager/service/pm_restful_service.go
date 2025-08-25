@@ -2,9 +2,7 @@ package service
 
 import (
 	"context"
-	pbpmc "gitlab.bjuci.io/platform-be/proto/aipilot/v2/projectmanager"
 
-	"github.com/prometheus/client_golang/prometheus"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/grpcdial"
@@ -12,6 +10,9 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/projectmanager"
+	pbpmc "gitlab.bjuci.io/platform-be/proto/aipilot/v2/projectmanager"
+
+	"github.com/prometheus/client_golang/prometheus"
 	"google.golang.org/grpc"
 )
 

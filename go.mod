@@ -35,11 +35,11 @@ require (
 	gorm.io/datatypes v1.2.6
 	gorm.io/driver/postgres v1.5.11
 	gorm.io/gorm v1.30.0
-	k8s.io/api v0.32.1
-	k8s.io/apimachinery v0.32.1
-	k8s.io/client-go v0.32.1
+	k8s.io/api v0.32.2
+	k8s.io/apimachinery v0.32.2
+	k8s.io/client-go v0.32.2
 	sigs.k8s.io/controller-runtime v0.20.4
-	volcano.sh/apis v1.9.0
+	volcano.sh/apis v1.12.0
 )
 
 require (

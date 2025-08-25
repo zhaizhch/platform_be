@@ -1,12 +1,14 @@
 package client
 
 import (
-	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
+	"context"
+
 	qmpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
 	kfclientset "github.com/kubeflow/training-operator/pkg/client/clientset/versioned"
 	"k8s.io/client-go/kubernetes"
 	"volcano.sh/apis/pkg/apis/scheduling/v1beta1"
+	vcclientset "volcano.sh/apis/pkg/client/clientset/versioned"
 )
 
 // FakeResourceClient struct
@@ -25,16 +27,40 @@ func (frc *FakeResourceClient) GetQMClient() qmpb.QuotaManagerServiceClient {
 }
 
 // GetKubeflowClient get kubeflow client
-func (rc *FakeResourceClient) GetKubeflowClient() kfclientset.Interface {
+func (frc *FakeResourceClient) GetKubeflowClient() kfclientset.Interface {
 	return nil
 }
 
 // GetKubeClient get kubernetes client
-func (rc *FakeResourceClient) GetKubeClient() kubernetes.Interface {
+func (frc *FakeResourceClient) GetKubeClient() kubernetes.Interface {
+	return nil
+}
+
+func (frc *FakeResourceClient) GetVolcanoClient() vcclientset.Interface {
 	return nil
 }
 
 // CreateQueue create volcano queue
-func (frc *FakeResourceClient) CreateQueue(req *jobmanager.CreateQueueRequest) (*v1beta1.Queue, error) {
+func (frc *FakeResourceClient) CreateQueue(ctx context.Context, queueSpec *VolcanoQueueSpec) error {
+	return nil
+}
+
+// UpdateQueueResources update volcano queue's reserved and capability resource
+func (frc *FakeResourceClient) UpdateQueueResources(
+	ctx context.Context,
+	queueName string,
+	updatedDeserved *ResourceSpec,
+	updatedCapability *ResourceSpec,
+) error {
+	return nil
+}
+
+// DeleteQueue delete a volcano queue
+func (frc *FakeResourceClient) DeleteQueue(ctx context.Context, queueName string, failOnNotExist bool) error {
+	return nil
+}
+
+// GetQueue query a volcano queue
+func (frc *FakeResourceClient) GetQueue(ctx context.Context, queueName string, failOnNotExist bool) (*v1beta1.Queue, error) {
 	return &v1beta1.Queue{}, nil
 }

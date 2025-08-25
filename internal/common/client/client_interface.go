@@ -1,7 +1,8 @@
 package client
 
 import (
-	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
+	"context"
+
 	qmpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
 	kfclientset "github.com/kubeflow/training-operator/pkg/client/clientset/versioned"
@@ -21,8 +22,18 @@ type ResourceClientOperation interface {
 	GetKubeflowClient() kfclientset.Interface
 	// GetKubeClient get kubernetes client
 	GetKubeClient() kubernetes.Interface
+	// GetVolcanoClient get volcano client
+	GetVolcanoClient() vcclientset.Interface
 	// CreateQueue create volcano queue
-	CreateQueue(req *jobmanager.CreateQueueRequest) (*v1beta1.Queue, error)
+	CreateQueue(ctx context.Context, queueSpec *VolcanoQueueSpec) error
+	UpdateQueueResources(
+		ctx context.Context,
+		queueName string,
+		updatedDeserved *ResourceSpec,
+		updatedCapability *ResourceSpec,
+	) error
+	DeleteQueue(ctx context.Context, queueName string, failOnNotExist bool) error
+	GetQueue(ctx context.Context, queueName string, failOnNotExist bool) (*v1beta1.Queue, error)
 }
 
 // NewResourceClientOrDie creates client to operate k8s resource.
@@ -48,7 +59,7 @@ func NewResourceClientOrDie(clientOpt *ResourceClientOptions) ResourceClientOper
 		} else {
 			qmClient = FakeQMInstance
 		}
-
+		
 		rc = &resourceClient{
 			kubeClient:         kubernetes.NewForConfigOrDie(cfg),
 			volcanoClient:      vcclientset.NewForConfigOrDie(cfg),

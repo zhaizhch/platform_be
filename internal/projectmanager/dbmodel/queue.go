@@ -2,6 +2,7 @@ package dbmodel
 
 import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
+
 	"gorm.io/gorm"
 )
 
