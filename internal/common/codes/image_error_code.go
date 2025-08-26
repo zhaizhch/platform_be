@@ -1,0 +1,16 @@
+package codes
+
+import (
+	"net/http"
+
+	"google.golang.org/grpc/codes"
+)
+
+var (
+	// ImageNotFound image not found
+	ImageNotFound = Factory.RegisterCode("090101", "ImageNotFound", codes.NotFound, http.StatusNotFound)
+	// GetImageFailed failed to get image details
+	GetImageFailed = Factory.RegisterCode("090102", "GetImageFailed", codes.Internal, http.StatusInternalServerError)
+	// ImagePermissionDenied permission denied to access image
+	ImagePermissionDenied = Factory.RegisterCode("090103", "ImagePermissionDenied", codes.PermissionDenied, http.StatusForbidden)
+)

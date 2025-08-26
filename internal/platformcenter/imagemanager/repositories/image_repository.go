@@ -1,0 +1,165 @@
+// repositories 包提供与镜像相关的数据持久化仓库实现。
+package repositories
+
+import (
+	"errors"
+
+	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/models"
+
+	"gorm.io/gorm"
+)
+
+// ImageRepository 定义了对镜像数据的 CRUD 操作接口。
+// 实现方负责与底层数据库（gorm）交互。
+type ImageRepository interface {
+	// Create 插入新的镜像记录，image 不能为 nil，且必须包含必要字段（name/tag）。
+	Create(image *models.Image) error
+	// Update 更新已有镜像记录，image 不能为 nil，且必须包含 ID。
+	Update(image *models.Image) error
+	// SoftDelete 对指定 id 的镜像执行软删除（设置 deleted_at 字段）。
+	SoftDelete(id types.UUID) error
+	// GetByID 根据 id 查询未被软删除的镜像记录。
+	GetByID(id types.UUID) (*models.Image, error)
+	// List 列出镜像，支持基本过滤与分页，返回列表、总数与错误。
+	List(filter ImageFilter, offset, limit int) ([]*models.Image, int, error)
+	// GetFQIN 仅返回镜像的 FQIN 字段。
+	GetFQIN(id types.UUID) (string, error)
+	// Label related operations (moved from LabelRepository)
+	UpsertLabelsForImage(imageID types.UUID, labels []*models.ImageLabel) error
+	GetLabelsForImage(imageID types.UUID) ([]*models.ImageLabel, error)
+	DeleteLabelsForImage(imageID types.UUID) error
+}
+
+// ImageFilter 表示 List 查询时可使用的筛选条件。
+type ImageFilter struct {
+	Name       string            // 名称模糊匹配
+	Type       models.ImageType  // 镜像类型
+	SourceType models.SourceType // 来源类型
+	UsedFor    models.Bit16      // 用途位掩码
+	Status     models.Status     // 状态
+	OwnerType  types.OwnerType   // 所有者类型
+	OwnerID    string            // 所有者 ID
+	ProjectID  types.UUID        // 项目 ID
+	Labels     []LabelFilter     // 标签过滤条件
+}
+
+// LabelFilter 表示基于标签的过滤器，支持 key/value 的匹配。
+type LabelFilter struct {
+	Key   string         // 标签键，必填
+	Value string         // 标签值（在 Exact 模式下生效）
+	Match LabelMatchType // 匹配类型：Exists/Exact
+}
+
+// LabelMatchType 标签匹配模式枚举
+type LabelMatchType int
+
+const (
+	Exists LabelMatchType = iota + 1 // 仅检查 Key 是否存在
+	Exact                            // 精确匹配 Key 和 Value
+)
+
+// imageRepository 是 ImageRepository 的 gorm 实现。
+type imageRepository struct {
+	db *gorm.DB // gorm DB 实例
+}
+
+// NewImageRepository 创建并返回一个 imageRepository 实例。db 不能为空。
+func NewImageRepository(db *gorm.DB) (ImageRepository, error) {
+	if db == nil {
+		return nil, errors.New("nil gorm.DB passed to NewImageRepository")
+	}
+	return &imageRepository{db: db}, nil
+}
+
+// Create 实现 ImageRepository 接口，插入一条镜像记录。
+// 入参校验：image 不能为空，name/tag 不能为空。
+func (r *imageRepository) Create(image *models.Image) error {
+	// TODO: 实现创建
+	return nil
+}
+
+// Update 更新镜像记录，要求 image 和 image.ID 有效。
+func (r *imageRepository) Update(image *models.Image) error {
+	// TODO: 实现更新
+	return nil
+}
+
+// SoftDelete 对指定 id 的镜像执行软删除（设置 deleted_at）。
+func (r *imageRepository) SoftDelete(id types.UUID) error {
+	if id.IsEmpty() {
+		return errors.New("id is empty")
+	}
+	return r.db.Where("id = ?", id.String()).Delete(&models.Image{}).Error
+}
+
+// GetByID 查询未被软删除的镜像记录。
+func (r *imageRepository) GetByID(id types.UUID) (*models.Image, error) {
+	if id.IsEmpty() {
+		return nil, errors.New("id is empty")
+	}
+	var image models.Image
+	err := r.db.Where("id = ? AND deleted_at IS NULL", id.String()).First(&image).Error
+	return &image, err
+}
+
+// UpsertLabelsForImage 为指定镜像批量插入或更新标签。
+func (r *imageRepository) UpsertLabelsForImage(imageID types.UUID, labels []*models.ImageLabel) error {
+	if imageID.IsEmpty() {
+		return errors.New("image ID is required")
+	}
+	tx := r.db.Begin()
+	if tx.Error != nil {
+		return tx.Error
+	}
+	if err := tx.Where("image_id = ?", imageID.String()).Delete(&models.ImageLabel{}).Error; err != nil {
+		tx.Rollback()
+		return err
+	}
+	if len(labels) > 0 {
+		for _, l := range labels {
+			l.ImageID = imageID
+		}
+		if err := tx.Create(&labels).Error; err != nil {
+			tx.Rollback()
+			return err
+		}
+	}
+	return tx.Commit().Error
+}
+
+// GetLabelsForImage 查询指定镜像的所有标签。
+func (r *imageRepository) GetLabelsForImage(imageID types.UUID) ([]*models.ImageLabel, error) {
+	if imageID.IsEmpty() {
+		return nil, errors.New("image ID is required")
+	}
+	var labels []*models.ImageLabel
+	err := r.db.Where("image_id = ?", imageID.String()).Find(&labels).Error
+	return labels, err
+}
+
+// DeleteLabelsForImage 删除指定镜像的所有标签。
+func (r *imageRepository) DeleteLabelsForImage(imageID types.UUID) error {
+	if imageID.IsEmpty() {
+		return errors.New("image ID is required")
+	}
+	return r.db.Where("image_id = ?", imageID.String()).Delete(&models.ImageLabel{}).Error
+}
+
+// List 列表查询，支持基本过滤与分页。会返回匹配记录列表和总数。
+func (r *imageRepository) List(filter ImageFilter, offset, limit int) ([]*models.Image, int, error) {
+	// TODO: 实现获取列表逻辑
+	return nil, 0, errors.New("not implemented yet")
+}
+
+// GetFQIN 仅返回镜像的 FQIN 字段。
+func (r *imageRepository) GetFQIN(id types.UUID) (string, error) {
+	if id.IsEmpty() {
+		return "", errors.New("id is empty")
+	}
+	var image models.Image
+	if err := r.db.Select("fqin").Where("id = ?", id.String()).First(&image).Error; err != nil {
+		return "", err
+	}
+	return image.Fqin, nil
+}
