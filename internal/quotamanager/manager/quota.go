@@ -127,10 +127,10 @@ func (m *InternalQuotaManager) buildQuotaComputingItems(request *pbcenter.Create
 		for _, quotaMeta := range request.EntityQuota.QuotaInfo.ComputingQuotaItemList {
 			items = append(items, &api.QuotaComputingItem{
 				QuotaID:          quotaID,
-				MachineModel:     quotaMeta.MachineModel,
-				CpuCores:         quotaMeta.CpuCores,
-				HostMemMiB:       quotaMeta.HostMemMib,
-				AcceleratorCount: quotaMeta.AcceleratorCount,
+				MachineModel:     quotaMeta.ResourceSpec.MachineModel,
+				CpuCores:         quotaMeta.ResourceSpec.CpuCores,
+				HostMemMiB:       quotaMeta.ResourceSpec.HostMemMib,
+				AcceleratorCount: quotaMeta.ResourceSpec.AcceleratorCount,
 				Priority:         quotaMeta.Priority,
 				CreatorID:        userID,
 			})

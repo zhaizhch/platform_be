@@ -27,17 +27,21 @@ class TestQuotaGrpcManager:
                 quota_info=quota_meta_pb2.QuotaInfo(
                     computing_quota_item_list=[
                         quota_meta_pb2.ComputingQuotaRequestItem(
-                            machine_model="A100",
-                            accelerator_count=1000,
-                            cpu_cores=2000,
-                            host_mem_mib=2048,
+                            resource_spec=quota_meta_pb2.ComputingResourceSpec(
+                                machine_model="A100",
+                                accelerator_count=1000,
+                                cpu_cores=2000,
+                                host_mem_mib=2048,
+                            ),
                             priority="high"
                         ),
                         quota_meta_pb2.ComputingQuotaRequestItem(
-                            machine_model="A100",
-                            accelerator_count=2000,
-                            cpu_cores=2000,
-                            host_mem_mib=4096,
+                            resource_spec=quota_meta_pb2.ComputingResourceSpec(
+                                machine_model="A100",
+                                accelerator_count=2000,
+                                cpu_cores=2000,
+                                host_mem_mib=4096,
+                            ),
                             priority="medium"
                         )
                     ],

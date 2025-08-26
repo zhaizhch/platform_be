@@ -75,10 +75,6 @@ func (s *QuotaManagerService) UpdateStorageQuota(ctx context.Context, req *pbcen
 
 // PreCheckJobQuota pre-checks the job quota for a given request.
 func (s *QuotaManagerService) PreCheckJobQuota(ctx context.Context, req *pb.PreCheckQuotaRequest) (*pbcommon.BooleanResponse, error) {
-	if req.JobQuotaDetail.QuotaId == "" && req.QueueId == "" {
-		return &pbcommon.BooleanResponse{Pass: false}, errors.NewRPCError(codes.InvalidArguments, "queueID or quotaID is required when precheck job quota")
-	}
-	//TODO: cache中将queueID转换成quotaID
 	err := s.manager.PreCheckJobQuota(ctx, req)
 	if err != nil {
 		return &pbcommon.BooleanResponse{Pass: false}, errors.NewRPCError(codes.QuotaPreCheckErr, fmt.Sprintf("quota precheck error: %v", err))

@@ -40,11 +40,13 @@ func PbJobRequestToConsumerInfo(req *pbcommon.JobQuotaRequestDetail) *ConsumerIn
 	if req == nil {
 		return nil
 	}
+	//TODO: queueID -> quotaID
+	quotaID := types.MustParseUUID(req.QueueId)
 	return &ConsumerInfo{
 		Priority:                     req.Priority,
 		ConsumerID:                   types.MustParseUUID(req.JobId),
-		QuotaID:                      types.MustParseUUID(req.QuotaId),
-		AggregatedRequestedResources: api.PbJobQuotaDetailRequestToQuotaDetails(req),
+		QuotaID:                      quotaID,
+		AggregatedRequestedResources: api.PbQuotaItemsToQuotaDetails(req.QuotaItems),
 		RawRequestResources:          req,
 	}
 }

@@ -40,7 +40,6 @@ message PreCheckQuotaRequest{ // 预检测job的资源申请是否合规的请�
   aipilot.v2.common.Header header= 1;
 
   aipilot.v2.common.JobQuotaRequestDetail job_quota_detail = 11; //job申请资源的详情
-  string queue_id = 12[(validate.rules).string = {uuid: true, ignore_empty: true}];//job所在的队列ID，与job_quota_detail中的quotaID必填其一
 }
 
 message JobQuotaRequest{ // job的资源申请请求
