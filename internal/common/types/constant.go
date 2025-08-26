@@ -64,3 +64,13 @@ const (
 	// Scheduling state
 	Scheduling State = 6
 )
+
+// OwnerType 资源所有者类型
+type OwnerType int
+
+const (
+	OwnerTypeUser         OwnerType = iota + 1 // 用户
+	OwnerTypeProject                           // 项目
+	OwnerTypeOrganization                      // 组织
+	OwnerTypePlatform                          // 平台
+)

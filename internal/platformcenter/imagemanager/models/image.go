@@ -1,0 +1,133 @@
+// models 包定义了平台镜像管理相关的数据结构。
+package models
+
+import (
+	"database/sql/driver"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"gitlab.bjuci.io/platform-be/internal/common/types"
+)
+
+// ImageType 镜像类型：平台内置(stock)或自定义(custom)
+type ImageType int
+
+const (
+	Stock  ImageType = iota + 1 // 平台内置镜像
+	Custom                      // 自定义镜像
+)
+
+// SourceType 镜像来源类型：导入、构建、保存、复制
+type SourceType int
+
+const (
+	Import SourceType = iota + 1 // 导入
+	Build                        // 构建
+	Save                         // 保存
+	Copy                         // 复制
+)
+
+// Status 镜像状态
+type Status int
+
+const (
+	Active     Status = iota + 1 // 可用
+	Importing                    // 导入中
+	Building                     // 构建中
+	Saving                       // 保存中
+	Copying                      // 复制中
+	Deleting                     // 删除中
+	Deleted                      // 已删除
+	Failed                       // 失败
+	Deprecated                   // 已弃用
+	Obsolete                     // 已废弃
+)
+
+// Bit16 表示 16 位的用途位掩码
+type Bit16 uint16
+
+// 实现 sql.Scanner 接口：从数据库读取时转换
+func (b *Bit16) Scan(value interface{}) error {
+	if value == nil {
+		return errors.New("cannot scan nil into Bit16")
+	}
+
+	switch v := value.(type) {
+	case []byte:
+		// 处理字节数组格式
+		if len(v) != 2 {
+			return errors.New("invalid length for Bit16")
+		}
+		*b = Bit16(binary.BigEndian.Uint16(v))
+		return nil
+	case string:
+		// 处理字符串格式（例如 "0000000000001011"）
+		// 移除可能的前缀和后缀
+		cleaned := strings.TrimSpace(v)
+		cleaned = strings.TrimPrefix(cleaned, "b'")
+		cleaned = strings.TrimSuffix(cleaned, "'")
+
+		// 确保长度正确
+		if len(cleaned) != 16 {
+			return fmt.Errorf("invalid bit string length: got %d, expected 16", len(cleaned))
+		}
+
+		// 将二进制字符串转换为 uint16
+		num, err := strconv.ParseUint(cleaned, 2, 16)
+		if err != nil {
+			return fmt.Errorf("failed to parse bit string: %v", err)
+		}
+
+		*b = Bit16(num)
+		return nil
+	default:
+		return fmt.Errorf("unsupported type for Bit16: %T", value)
+	}
+}
+
+// 实现 driver.Valuer 接口：写入数据库时转换
+func (b Bit16) Value() (driver.Value, error) {
+	// 返回格式化的二进制字符串，符合 PostgreSQL BIT 格式
+	return fmt.Sprintf("B'%016b'", uint16(b)), nil
+}
+
+// 添加 String 方法以便正确打印
+func (b Bit16) String() string {
+	return fmt.Sprintf("%016b", uint16(b))
+}
+
+// ImageLabel 表示镜像的键值标签。
+type ImageLabel struct {
+	ID      uint       `gorm:"primary_key;auto_increment"` // 自增主键
+	ImageID types.UUID `gorm:"type:uuid;not null"`         // 所属镜像 ID (UUID)
+	Key     string     `gorm:"type:varchar(128);not null"` // 标签键
+	Value   string     `gorm:"type:varchar(128);not null"` // 标签值
+}
+
+// Image 镜像表结构体，包含平台镜像的所有元数据字段。
+type Image struct {
+	ID             types.UUID      `gorm:"type:uuid;primary_key;default:gen_random_uuid()"` // 镜像唯一标识 UUID
+	Name           string          `gorm:"type:varchar(255);not null"`                      // 镜像名称（小写字母/数字/分隔符）
+	Tag            string          `gorm:"type:varchar(128);not null"`                      // 镜像标签
+	Description    string          `gorm:"type:text"`                                       // 镜像描述
+	Type           ImageType       `gorm:"type:smallint;not null"`                          // 镜像类型
+	Size           int64           `gorm:"type:bigint"`                                     // 镜像大小（单位：字节）
+	UsedFor        Bit16           `gorm:"type:bit(16);not null"`                           // 用途位图（BIT(16)）
+	SourceType     SourceType      `gorm:"type:smallint;not null"`                          // 来源类型
+	Status         Status          `gorm:"type:smallint;not null"`                          // 镜像状态
+	CreatorID      int64           `gorm:"type:bigint;not null"`                            // 创建者ID
+	OwnerID        string          `gorm:"type:varchar(36);not null"`                       // 所有者ID（用户/项目/组织/平台）
+	OwnerType      types.OwnerType `gorm:"type:smallint;not null"`                          // 所有者类型
+	ProjectID      *types.UUID     `gorm:"type:uuid"`                                       // 项目ID（可为空）
+	OrganizationID *types.UUID     `gorm:"type:uuid"`                                       // 组织ID（可为空）
+	ClusterID      *types.UUID     `gorm:"type:uuid"`                                       // 集群ID（可为空）
+	SourceFrom     string          `gorm:"type:varchar(512)"`                               // 来源路径
+	Fqin           string          `gorm:"type:varchar(512);unique"`                        // 镜像FQIN（全限定名）
+	CreatedAt      time.Time       `gorm:"type:timestamptz;default:current_timestamp"`      // 创建时间
+	UpdatedAt      time.Time       `gorm:"type:timestamptz;default:current_timestamp"`      // 更新时间
+	DeletedAt      *time.Time      `gorm:"type:timestamptz"`                                // 删除时间（软删除）
+}

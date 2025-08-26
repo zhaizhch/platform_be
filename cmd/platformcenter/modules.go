@@ -5,6 +5,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager"
+	imgsvc "gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/service"
 	jmsvc "gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/service"
 	pmsvc "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/service"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/service"
@@ -62,6 +63,12 @@ func BuildServices(platformServer server.PlatformServer, args *Arguments) ([]ser
 		return nil, errors.NewRPCError(codes.CreateServiceError, "failed to create ticket manager service")
 	}
 
+	imageService, err := imgsvc.NewService(platformServer.GetComponents().GetDB())
+	if err != nil {
+		zap.S().Errorf("failed to create image service: %v", err)
+		return nil, errors.NewRPCError(codes.CreateServiceError, "failed to create image service")
+	}
+
 	services := []server.PlatformService{
 		quotaManagerService,
 		jobManagerService,
@@ -70,6 +77,7 @@ func BuildServices(platformServer server.PlatformServer, args *Arguments) ([]ser
 		rtmService,
 		ticketManagerService,
 		projectManagerService,
+		imageService,
 	}
 	return services, nil
 }

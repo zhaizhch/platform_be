@@ -1,5 +1,5 @@
 syntax = "proto3";
-package aipilot.v2.platformcenter.imagemanager.v1;
+package aipilot.v2.platformcenter.imagemanager;
 
 import "aipilot/v2/common/header.proto";
 import "aipilot/v2/common/paging.proto";
