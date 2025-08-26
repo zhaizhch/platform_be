@@ -34,6 +34,9 @@ service QuotaManagerService{
   // 保存或更新用户存储配额
   rpc SaveUserStorageQuota (platformcenter.quotamanager.UserStorageQuotaRequest)
       returns (aipilot.v2.common.SuccessResponse){}
+  // 更新物理机器数量
+  rpc UpdatePhysicalMachineModel(platformcenter.quotamanager.UpdatePhysicalMachineModelRequest)
+      returns (google.protobuf.Empty) {}
 }
 
 message PreCheckQuotaRequest{ // 预检测job的资源申请是否合规的请求

@@ -21,6 +21,7 @@ type QuotaManagerSuite struct {
 func TestQuotaManager(t *testing.T) {
 	s := &QuotaManagerSuite{
 		DatabaseSuite: types.NewDatabaseSuite(
+			&api.PhysicalMachine{},
 			&api.QuotaComputingItem{},
 			&api.QuotaOwnerBinding{},
 			&api.QuotaStorageItem{},

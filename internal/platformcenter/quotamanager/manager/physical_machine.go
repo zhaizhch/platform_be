@@ -32,7 +32,7 @@ func (qm *QuotaManager) ListPhysicalMachineModel(ctx context.Context, request *p
 					CpuCores:         pm.CPUCores,
 					HostMemMib:       pm.HostMemMiB,
 				},
-				DeviceMemGib:            pm.DeviveMemGiB,
+				DeviceMemGib:            pm.DeviceMemGiB,
 				AcceleratorResourceName: pm.AcceleratorResourceName,
 				DeviceMemResourceName:   pm.DeviceMemoryName,
 				DeviceMemUnitMib:        pm.DeviceMemoryUnit,

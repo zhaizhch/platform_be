@@ -8,6 +8,7 @@ import (
 	qmpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
 	"google.golang.org/grpc"
+	"google.golang.org/protobuf/types/known/emptypb"
 )
 
 // FakeQMInstance FakeQM Instance
@@ -23,6 +24,10 @@ func build() *FakeQMClient {
 
 // FakeQMClient fake qm client
 type FakeQMClient struct {
+}
+
+func (fqm *FakeQMClient) UpdatePhysicalMachineModel(ctx context.Context, in *quotamanager.UpdatePhysicalMachineModelRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) {
+	return nil, nil
 }
 
 func (fqm *FakeQMClient) UpdateComputingQuota(ctx context.Context, in *quotamanager.UpdateComputingQuotaRequest, opts ...grpc.CallOption) (*pbcommon.SuccessResponse, error) {
