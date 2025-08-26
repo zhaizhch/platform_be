@@ -18,6 +18,8 @@ import (
 )
 
 type (
+	WrappedK8sObjects []WrappedK8sObject
+
 	// 封装的k8s对象
 	WrappedK8sObject struct {
 		// 类型

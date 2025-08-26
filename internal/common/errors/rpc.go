@@ -50,3 +50,18 @@ func IsRPCError(err error) bool {
 	var rpcErr *RPCError
 	return errors.As(err, &rpcErr) && rpcErr != nil
 }
+
+func AsRPCError(err error) *RPCError {
+	var rpcErr *RPCError
+	errors.As(err, &rpcErr)
+	return rpcErr
+}
+
+func ErrorCode(err error) *codes.ErrorCode {
+	var rpcErr *RPCError
+	errors.As(err, &rpcErr)
+	if rpcErr != nil {
+		return &rpcErr.ErrorCode
+	}
+	return nil
+}

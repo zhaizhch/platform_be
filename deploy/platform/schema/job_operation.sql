@@ -24,4 +24,4 @@ CREATE TABLE IF NOT EXISTS job_operations (
    job_quota_request_detail JSONB
 );
 
--- CREATE INDEX idx_job ON job_operations (job_id);
+CREATE INDEX idx_job_op_job_id ON job_operations (job_id);
