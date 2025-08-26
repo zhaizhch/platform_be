@@ -13,7 +13,7 @@ LOCAL_GOCACHE=${WORKROOT}/.cache/go-build
 GO = GOCACHE=${LOCAL_GOCACHE} $(shell which go)
 GOLINT = $(shell which golangci-lint)
 GOBUILD = ${GO} build
-GOTEST = ${GO} test
+GOTEST = ${GO} test -cover
 
 REMOTE_COMMITID := $(shell GIT_SSH_COMMAND="ssh -o ConnectTimeout=3" git ls-remote --heads ssh://git@gitlab.bjuci.io:222/ai-platform/platform-be.git refs/heads/main 2>/dev/null | cut -f 1 || echo "")
 
