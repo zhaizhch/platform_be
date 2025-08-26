@@ -38,6 +38,18 @@ func NewErrNotDeletable(resourceType string, id string, state string) error {
 	return fmt.Errorf("%s with id '%s' cannot be deleted in state '%s': %w", resourceType, id, state, api.ErrConflict)
 }
 
+// NewErrNotUpdatable creates an error for a resource that cannot be updatd due to its state.
+func NewErrNotUpdatable(resourceType string, id string, state string) error {
+	// This is a conflict/business rule error.
+	return fmt.Errorf("%s with id '%s' cannot be updated in state '%s': %w", resourceType, id, state, api.ErrConflict)
+}
+
+// NewErrEpochChanged creates an error for a resource that cannot be updatd due to epoch changed.
+func NewErrEpochChanged(resourceType string, id string, epoch int32) error {
+	// This is a conflict/business rule error.
+	return fmt.Errorf("%s with id '%s' cannot be updated as concurrent modification(epoch=%v): %w", resourceType, id, epoch, api.ErrConflict)
+}
+
 // NewErrInternal wraps an unknown, original error as an internal error.
 func NewErrInternal(cause error) error {
 	return fmt.Errorf("%w: %w", api.ErrInternal, cause)

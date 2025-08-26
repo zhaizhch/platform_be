@@ -7,6 +7,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/components"
 	commonmq "gitlab.bjuci.io/platform-be/internal/common/mq"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/infra/client"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/infra/mq"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/usecase"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/serving"
@@ -26,6 +27,8 @@ type Service struct {
 	taskMgr usecase.ServingTaskUsecase  //在线推理任务管理的业务层
 	svcMgr  usecase.InferServiceUsecase //已发布的推理服务管理的业务层
 
+	client client.ExternalClient //外部服务访问的client
+
 	//cache cache.Cache //redis缓存
 
 	isLeader bool
@@ -42,12 +45,17 @@ func NewService(comp components.PlatformComponents, isLeader bool) (server.Platf
 		//return nil, fmt.Errorf("MQ instance is nil")
 	}
 
-	taskMgr := usecase.NewServingTaskMgr(comp.GetDB())
+	// TODO - need passing the required grpc connections to the service
+	// when implementing the real client.
+	client := client.NewFakeExternalClient()
+
+	taskMgr := usecase.NewServingTaskMgr(comp.GetDB(), client)
 	svcMgr := usecase.NewInferServiceMgr(comp.GetDB())
 
 	svc := &Service{
 		taskMgr: taskMgr,
 		svcMgr:  svcMgr,
+		client:  client,
 	}
 
 	// TODO: add leader election 和 leader切换时的failover逻辑（要考虑运行中切换）

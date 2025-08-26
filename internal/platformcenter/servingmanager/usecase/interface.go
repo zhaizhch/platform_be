@@ -10,7 +10,7 @@ import (
 
 type ServingTaskUsecase interface {
 	// CreateServingTask 创建推理任务，返回任务ID
-	CreateServingTask(ctx context.Context, task *api.ServingTaskPO) (id types.UUID, err error)
+	CreateServingTask(ctx context.Context, task *api.ServingTaskPO) (id *types.UUID, err error)
 	// ListServingTask 查询推理任务列表，支持分页和多条件过滤，返回任务列表和总数
 	ListServingTask(ctx context.Context, header *common.Header, params *api.ServingTaskQueryParams) ([]*ServingTaskListItem, int32, error)
 	// GetServingTask 获取指定ID的推理任务详情

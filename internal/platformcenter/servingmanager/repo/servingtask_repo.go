@@ -38,9 +38,21 @@ func (r *ServingTaskRepo) Delete(ctx context.Context, tx *gorm.DB, task *api.Ser
 	return tx.WithContext(ctx).Where("id = ?", task.ID).Delete(&api.ServingTaskPO{}).Error
 }
 
-// Update 更新一条在线推理任务记录。
+// Update 更新一条在线推理任务记录（事务由外层传入）。
 func (r *ServingTaskRepo) Update(ctx context.Context, tx *gorm.DB, task *api.ServingTaskPO) error {
-	return nil
+	if tx == nil {
+		return gorm.ErrInvalidDB
+	}
+	if task == nil || task.ID.IsEmpty() {
+		//需要处理入参，防止panic
+		return ErrInvalidTask
+	}
+	// 此函数需要业务层起事务，先select for update再更新
+	return tx.WithContext(ctx).
+		Model(&api.ServingTaskPO{}).
+		Where("id = ?", task.ID).
+		Select("*").
+		Updates(task).Error
 }
 
 // get private function for querying tasks by ID, supporting custom query options.

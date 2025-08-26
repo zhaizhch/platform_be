@@ -1,9 +1,7 @@
 """ pytest configuration functions """
 
-import pathlib
-import shutil
 import pytest
-import time
+import uuid
 import logging
 
 from test.framework import context
@@ -13,6 +11,38 @@ from test.localfvt.utils import header
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
+@pytest.fixture(scope="session")
+def serving_test_task_template():
+    """提供在线推理任务模板，用于快速创建测试推理任务"""
+    def create_serving_task_template(name, deploy_mode=2, **kwargs):
+        template = {
+            "name": f"test-{name}",
+            "description": f"用于测试的推理任务: {name}",
+            "desired_replicas": 1,
+            "deploy_mode": deploy_mode,
+            "model_id": str(uuid.uuid4()),
+            "model_rev": str(uuid.uuid4()),
+            "demand": {
+                "queue_id": str(uuid.uuid4()),
+                "priority": "medium",
+                "resource": {
+                    "nodes": 1,
+                    "resource_per_node": {
+                        "machine_model": "H100-80G-8X-XXX",
+                        "cpu_cores": 4,
+                        "host_mem_mib": 2048,
+                        "accelerator_count": 1
+                    }
+                }
+            },
+            "service_config": {}
+        }
+
+        # 更新模板中的字段
+        template.update(kwargs)
+        return template
+
+    return create_serving_task_template
 
 @pytest.fixture(scope="session")
 def rtm_test_data():

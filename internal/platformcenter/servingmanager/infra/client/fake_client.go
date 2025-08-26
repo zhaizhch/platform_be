@@ -1,0 +1,267 @@
+package client
+
+import (
+	"context"
+	"fmt"
+
+	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
+	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+)
+
+// FakeExternalClient 用于测试的 Fake 外部服务客户端
+//
+// 该结构体实现了 ExternalClient 接口，提供可控制的测试行为。
+// 可以通过配置不同的字段来模拟各种场景，包括成功、失败、特定错误等。
+type FakeExternalClient struct {
+	// 权限检查相关配置
+	CheckAuthError  error // CheckAuth 返回的错误
+	CheckAuthResult bool  // CheckAuth 的权限检查结果
+
+	// 组织树获取相关配置
+	UserTreeOrgs  map[types.UUID]string // 用户模式下的组织映射
+	UserTreeProjs map[types.UUID]string // 用户模式下的项目映射
+	UserTreeError error                 // GetOrgUnitUserTree 返回的错误
+	MgmtTreeOrgs  map[types.UUID]string // 管理模式下的组织映射
+	MgmtTreeProjs map[types.UUID]string // 管理模式下的项目映射
+	MgmtTreeError error                 // GetOrgUnitMgmtTree 返回的错误
+
+	// Job & Quota Manager 相关配置
+	PreCheckQuotaError error       // PreCheckQuota 返回的错误
+	SubmitJobResult    *types.UUID // SubmitJob 返回的任务ID
+	SubmitJobError     error       // SubmitJob 返回的错误
+
+	// ModelRepo 相关配置
+	ModelInfo     *api.ModelInfo // GetModelAndRevision 返回的模型信息
+	GetModelError error          // GetModelAndRevision 返回的错误
+
+	// 调用追踪（用于验证调用是否正确）
+	CheckAuthCalls     []CheckAuthCall     // CheckAuth 的调用记录
+	UserTreeCalls      []UserTreeCall      // GetOrgUnitUserTree 的调用记录
+	MgmtTreeCalls      []MgmtTreeCall      // GetOrgUnitMgmtTree 的调用记录
+	PreCheckQuotaCalls []PreCheckQuotaCall // PreCheckQuota 的调用记录
+	SubmitJobCalls     []SubmitJobCall     // SubmitJob 的调用记录
+	GetModelCalls      []GetModelCall      // GetModelAndRevision 的调用记录
+}
+
+// 调用记录结构体定义
+type CheckAuthCall struct {
+	Header  *common.Header
+	Action  string
+	Project *types.UUID
+}
+
+type UserTreeCall struct {
+	Header *common.Header
+}
+
+type MgmtTreeCall struct {
+	Header *common.Header
+}
+
+type PreCheckQuotaCall struct {
+	Header *common.Header
+	Demand *api.ServingResourceDemand
+}
+
+type SubmitJobCall struct {
+	Header *common.Header
+	Task   *api.ServingTaskPO
+}
+
+type GetModelCall struct {
+	Header   *common.Header
+	Model    *types.UUID
+	Revision *types.UUID
+}
+
+// NewFakeExternalClient 创建新的 Fake 外部服务客户端实例
+//
+// 返回一个用于测试的 Fake 客户端，可以通过配置其字段来控制各种测试场景。
+//
+// 返回值：
+// - *FakeExternalClient：Fake 客户端实例
+func NewFakeExternalClient() *FakeExternalClient {
+	return &FakeExternalClient{
+		// 初始化默认的成功值
+		CheckAuthResult: true,
+		UserTreeOrgs:    make(map[types.UUID]string),
+		UserTreeProjs:   make(map[types.UUID]string),
+		MgmtTreeOrgs:    make(map[types.UUID]string),
+		MgmtTreeProjs:   make(map[types.UUID]string),
+		SubmitJobResult: &types.UUID{},
+		ModelInfo: &api.ModelInfo{
+			ID:       types.NewUUID().String(),
+			Revision: types.NewUUID().String(),
+			Attributes: map[string]string{
+				"max_context_length":       "8192",
+				"model_family":             "Qwen",
+				"support_thinking":         "true",
+				"fake-model-attribute-key": "fake-model-attribute-value",
+			},
+			Type:       "LLM",
+			ServedName: "Qwen3-32B",
+		},
+
+		// 初始化调用记录切片
+		CheckAuthCalls:     make([]CheckAuthCall, 0),
+		UserTreeCalls:      make([]UserTreeCall, 0),
+		MgmtTreeCalls:      make([]MgmtTreeCall, 0),
+		PreCheckQuotaCalls: make([]PreCheckQuotaCall, 0),
+		SubmitJobCalls:     make([]SubmitJobCall, 0),
+		GetModelCalls:      make([]GetModelCall, 0),
+	}
+}
+
+// ===========================================
+// IAM 客户端接口实现
+// ===========================================
+
+// CheckAuth 检查用户权限（Fake 实现）
+func (f *FakeExternalClient) CheckAuth(ctx context.Context, h *common.Header, action string, project *types.UUID) error {
+	// 记录调用
+	f.CheckAuthCalls = append(f.CheckAuthCalls, CheckAuthCall{
+		Header:  h,
+		Action:  action,
+		Project: project,
+	})
+
+	// 返回配置的错误或根据权限检查结果返回
+	if f.CheckAuthError != nil {
+		return f.CheckAuthError
+	}
+
+	if !f.CheckAuthResult {
+		return fmt.Errorf("permission denied for action: %s", action)
+	}
+
+	return nil
+}
+
+// GetOrgUnitUserTree 获取用户模式下的组织单元树（Fake 实现）
+func (f *FakeExternalClient) GetOrgUnitUserTree(ctx context.Context, h *common.Header) (orgs, projs map[types.UUID]string, err error) {
+	// 记录调用
+	f.UserTreeCalls = append(f.UserTreeCalls, UserTreeCall{Header: h})
+
+	if f.UserTreeError != nil {
+		return nil, nil, f.UserTreeError
+	}
+
+	return f.UserTreeOrgs, f.UserTreeProjs, nil
+}
+
+// GetOrgUnitMgmtTree 获取管理员模式下的组织单元树（Fake 实现）
+func (f *FakeExternalClient) GetOrgUnitMgmtTree(ctx context.Context, h *common.Header) (orgs, projs map[types.UUID]string, err error) {
+	// 记录调用
+	f.MgmtTreeCalls = append(f.MgmtTreeCalls, MgmtTreeCall{Header: h})
+
+	if f.MgmtTreeError != nil {
+		return nil, nil, f.MgmtTreeError
+	}
+
+	return f.MgmtTreeOrgs, f.MgmtTreeProjs, nil
+}
+
+// ===========================================
+// JobManager 客户端接口实现
+// ===========================================
+
+// PreCheckQuota 预检查资源配额（Fake 实现）
+func (f *FakeExternalClient) PreCheckQuota(ctx context.Context, h *common.Header, demand *api.ServingResourceDemand) error {
+	// 记录调用
+	f.PreCheckQuotaCalls = append(f.PreCheckQuotaCalls, PreCheckQuotaCall{
+		Header: h,
+		Demand: demand,
+	})
+
+	return f.PreCheckQuotaError
+}
+
+// SubmitJob 提交任务（Fake 实现）
+func (f *FakeExternalClient) SubmitJob(ctx context.Context, h *common.Header, task *api.ServingTaskPO) (*types.UUID, error) {
+	// 记录调用
+	f.SubmitJobCalls = append(f.SubmitJobCalls, SubmitJobCall{
+		Header: h,
+		Task:   task,
+	})
+
+	if f.SubmitJobError != nil {
+		return nil, f.SubmitJobError
+	}
+
+	return f.SubmitJobResult, nil
+}
+
+// ===========================================
+// ModelRepo 客户端接口实现
+// ===========================================
+
+// GetModelAndRevision 获取模型和版本信息（Fake 实现）
+func (f *FakeExternalClient) GetModelAndRevision(ctx context.Context, h *common.Header, model, revision *types.UUID) (*api.ModelInfo, error) {
+	// 记录调用
+	f.GetModelCalls = append(f.GetModelCalls, GetModelCall{
+		Header:   h,
+		Model:    model,
+		Revision: revision,
+	})
+
+	if f.GetModelError != nil {
+		return nil, f.GetModelError
+	}
+
+	return f.ModelInfo, nil
+}
+
+// ===========================================
+// 测试辅助方法
+// ===========================================
+
+// Reset 重置所有调用记录和配置
+//
+// 用于在测试之间清理状态，确保测试的独立性。
+func (f *FakeExternalClient) Reset() {
+	// 重置错误配置
+	f.CheckAuthError = nil
+	f.CheckAuthResult = true
+	f.UserTreeError = nil
+	f.MgmtTreeError = nil
+	f.PreCheckQuotaError = nil
+	f.SubmitJobError = nil
+	f.GetModelError = nil
+
+	// 清空调用记录
+	f.CheckAuthCalls = f.CheckAuthCalls[:0]
+	f.UserTreeCalls = f.UserTreeCalls[:0]
+	f.MgmtTreeCalls = f.MgmtTreeCalls[:0]
+	f.PreCheckQuotaCalls = f.PreCheckQuotaCalls[:0]
+	f.SubmitJobCalls = f.SubmitJobCalls[:0]
+	f.GetModelCalls = f.GetModelCalls[:0]
+}
+
+// GetCallCount 获取指定方法的调用次数
+//
+// 用于在测试中验证方法是否被正确调用。
+//
+// 参数：
+// - method string：方法名称
+//
+// 返回值：
+// - int：调用次数
+func (f *FakeExternalClient) GetCallCount(method string) int {
+	switch method {
+	case "CheckAuth":
+		return len(f.CheckAuthCalls)
+	case "GetOrgUnitUserTree":
+		return len(f.UserTreeCalls)
+	case "GetOrgUnitMgmtTree":
+		return len(f.MgmtTreeCalls)
+	case "PreCheckQuota":
+		return len(f.PreCheckQuotaCalls)
+	case "SubmitJob":
+		return len(f.SubmitJobCalls)
+	case "GetModelAndRevision":
+		return len(f.GetModelCalls)
+	default:
+		return 0
+	}
+}

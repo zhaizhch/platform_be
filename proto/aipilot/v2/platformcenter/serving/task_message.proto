@@ -4,14 +4,11 @@ option go_package = "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter
 package aipilot.v2.platformcenter.serving;
 
 import "validate/validate.proto";
-import "google/api/annotations.proto";
-import "google/protobuf/empty.proto";
 import "google/protobuf/struct.proto";
 
 import "aipilot/v2/common/header.proto";
 import "aipilot/v2/common/paging.proto";
 import "aipilot/v2/common/quota_meta.proto";
-import "aipilot/v2/common/response.proto";
 
 
 // InferenceResourceOpRequest 按ID进行的操作请求
@@ -110,8 +107,8 @@ message ServingScaleInfo {
 
 // ServingResourceDemand 服务资源需求定义
 message ServingResourceDemand {
-  string queue_id = 1; // 队列ID，指定使用的资源队列
-  string priority = 2; // 优先级，资源调度的优先级设置
+  string queue_id = 1 [(validate.rules).string = {uuid: true}]; // 队列ID，指定使用的资源队列
+  string priority = 2 [(validate.rules).string = {in : [ "high", "medium", "low" ]}]; // 优先级，资源调度的优先级设置
   oneof mode {
     InstanceResourceDemand resource = 3;  // 单实例资源需求，用于简单部署模式
     PDInstanceResourceDemand roleset = 4; // P/D角色资源需求，用于复杂部署模式
@@ -120,24 +117,32 @@ message ServingResourceDemand {
 
 // InstanceResourceDemand 单实例资源需求
 message InstanceResourceDemand {
-    int32 nodes = 1;  // 每实例需要的计算节点数（POD副本数）
-    aipilot.v2.common.ComputingResourceSpec resource_per_node = 2;  // 每个节点的计算资源规格
+    int32 nodes = 1 [(validate.rules).int32 = {gte: 1, lte: 100}];  // 每实例需要的计算节点数（POD副本数）
+    aipilot.v2.common.ComputingResourceSpec resource_per_node = 2 [(validate.rules).message = {required: true}];  // 每个节点的计算资源规格
 }
 
 // PDInstanceResourceDemand P/D分离模式的资源需求
 message PDInstanceResourceDemand {
-    int32 p_replicas = 1;  // P角色副本数，预填充角色的实例数量
-    InstanceResourceDemand prefill = 2;  // 预填充角色的资源需求
-    int32 d_replicas = 3;  // D角色副本数，解码角色的实例数量
-    InstanceResourceDemand decoder = 4;  // 解码角色的资源需求
+    int32 p_replicas = 1 [(validate.rules).int32 = {gte: 1, lte: 1000}];  // P角色副本数，预填充角色的实例数量
+    InstanceResourceDemand prefill = 2 [(validate.rules).message = {required: true}];  // 预填充角色每个副本的资源需求
+    int32 d_replicas = 3 [(validate.rules).int32 = {gte: 1, lte: 1000}];  // D角色副本数，解码角色每个副本的实例数量
+    InstanceResourceDemand decoder = 4 [(validate.rules).message = {required: true}];  // 解码角色的资源需求
 }
 
 // ServingConfig 服务配置参数
 message ServingConfig {
-    string runtime_name = 1;   // 运行时名称
-    string runtime_image = 2;  // 运行时镜像，Docker镜像地址
-    string user_launcher = 3;  // 用户启动器，自定义启动脚本
-    repeated string user_args = 4;  // 用户参数，传递给启动器的参数列表
+    // （预留）自定义运行时名称
+    string runtime_name = 1 [(validate.rules).string = {max_len: 80, ignore_empty: true}];
+    // （预留）自定义运行时镜像ID
+    string runtime_image = 2 [(validate.rules).string = {uuid: true, ignore_empty: true}];
+    // （预留）用户启动器，自定义启动脚本
+    string user_launcher = 3 [(validate.rules).string = {min_len: 1, max_len: 255, pattern: "^[-a-zA-Z0-9:/_.{}$]+$", ignore_empty: true}];
+  // （预留）用户参数，传递给启动器的参数列表, 目前不处理
+    repeated string user_args = 4 [(validate.rules).repeated = {
+        min_items: 0,
+        max_items: 0,
+        items: {string: {min_len: 1, max_len: 64, pattern: "^[a-zA-Z0-9_.-]+$"}}}
+    ];
     map<string, string> user_envs = 5 [ // 用户环境变量，键值对形式的环境变量
         (validate.rules).map = {
         max_pairs: 32,  // 最多32个环境变量
@@ -158,29 +163,55 @@ message DataplaneInfo {
 message CreateServingTaskRequest {
   aipilot.v2.common.Header header= 1;  // 请求头信息
 
-  string name = 11;  // 服务名称，用户定义的友好名称
-  string description = 12;  // 服务描述，详细说明信息
-  int32 desired_replicas = 13;     // 期望配置的实例数量
-  int32 deploy_mode = 14;    // 服务部署模式: 非分布式(CPU/GPU), 普通分布式，P/D分离
-  string model_id = 15;      //模型ID
-  string model_rev = 16;     // 模型版本
-  ServingResourceDemand demand = 17;  // 每个实例需要的资源，CPU、GPU、内存等
-  ServingConfig service_config = 18; // 服务配置参数，运行时、环境变量等
+  // 服务名称，用户定义的友好名称
+  string name = 11 [(validate.rules).string = {
+    min_len: 1,
+    max_len: 100,
+    pattern: "^[a-zA-Z0-9\\p{Han}_.-]+$"
+  }];
+  // 服务描述
+  string description = 12 [(validate.rules).string = {max_len: 1000, ignore_empty: true}];
+  // 期望配置的实例数量
+  int32 desired_replicas = 13 [(validate.rules).int32 = {gte: 1, lte: 1000}];
+  // 服务部署模式：1-非分布式(CPU/GPU)，2-普通分布式，3-P/D分离
+  int32 deploy_mode = 14 [(validate.rules).int32 = {gte: 1, lte: 5}];
+  // 模型ID
+  string model_id = 15 [(validate.rules).string = {uuid: true}];
+  // 模型版本
+  string model_rev = 16 [(validate.rules).string = {uuid: true}];
+  // 每个实例需要的资源，CPU、GPU、内存等
+  ServingResourceDemand demand = 17 [(validate.rules).message = {required: true}];
+  // 服务配置参数，运行时、环境变量等
+  ServingConfig service_config = 18 [(validate.rules).message = {required: true}];
 }
 
 // UpdateServingTaskRequest 更新在线推理任务请求
 message UpdateServingTaskRequest {
-  aipilot.v2.common.Header header= 1;  // 请求头信息
+  aipilot.v2.common.Header header = 1;  // 请求头信息
 
-  string id = 11 [(validate.rules).string = {uuid: true}]; // 推理服务任务ID (路径参数)，要更新的服务ID
-
-  string name = 12;  // 新的服务名称
-  int32 desired_replicas = 14;     // 期望配置的副本数量，更新后的实例数
-  int32 deploy_mode = 15;   // 服务部署模式: 非分布式，普通分布式，P/D分离
-  ModelInfo model = 16;     // 模型详细定义，更新后的模型信息
-  ServingResourceDemand demand = 17;  // 每个副本需要的资源，更新后的资源需求
-  ServingConfig service_config = 18; // 服务配置参数，更新后的配置
-  optional string description = 13;  // 新的服务描述
+  // 推理服务任务ID (路径参数)，要更新的服务ID
+  string id = 11 [(validate.rules).string = {uuid: true}];
+  // 新服务名称，用户定义的友好名称
+  string name = 12 [(validate.rules).string = {
+    min_len: 1,
+    max_len: 100,
+    pattern: "^[a-zA-Z0-9\\p{Han}_.-]+$",
+    ignore_empty: true
+  }];
+  // 新的服务描述
+  optional string description = 13 [(validate.rules).string = {max_len: 1000}];
+  // 期望配置的副本数量，更新后的实例数
+  int32 desired_replicas = 14 [(validate.rules).int32 = {ignore_empty: true, gte: 1, lte: 1000}];
+  // 服务部署模式: 非分布式，普通分布式，P/D分离
+  int32 deploy_mode = 15 [(validate.rules).int32 = {ignore_empty: true, gte: 1, lte: 5}];
+  // 模型ID
+  string model_id = 16 [(validate.rules).string = {uuid: true, ignore_empty: true}];
+  // 模型版本
+  string model_rev = 17 [(validate.rules).string = {uuid: true, ignore_empty: true}];
+  // 每个副本需要的资源，更新后的资源需求
+  ServingResourceDemand demand = 18;
+  // 服务配置参数，更新后的配置
+  ServingConfig service_config = 19;
 }
 
 // ScaleServingTaskRequest 扩缩容在线推理任务请求
