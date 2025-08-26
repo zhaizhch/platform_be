@@ -24,22 +24,16 @@ enum PreprocessStatus {
   CANCELED = 7;// 任务取消成功
 }
 
-// PreprocessResourceDemand 预处理任务资源需求定义
-message PreprocessResourceDemand {
-  // TODO: quota_meta.proto暂无结构包含queue_id，后续存在可复用结构后再修改
-  string queue_id = 1[ (validate.rules).string = {uuid : true} ]; // 队列ID，指定使用的资源队列
-  aipilot.v2.common.ComputingQuotaItem resource = 3;  // 资源需求
-}
-
 // 创建预处理任务请求 
 message CreatePreprocessJobRequest {
   aipilot.v2.common.Header header = 1;
   string dataset_id = 11 [(validate.rules).string = {uuid: true}];
   string version_id = 12 [(validate.rules).string = {uuid: true}];
-  PreprocessResourceDemand demand = 13;  // 预处理任务需要的资源，CPU、GPU、内存等
-  int64 size_bytes = 14; // 预估生成版本大小 (Bytes)，用户填入或者继承上一个版本size
-  string version_name = 15 [(validate.rules).string = {pattern: "^[A-Za-z0-9.]+$",min_len: 1,max_len: 100}]; // 新版本版本名称
-  string job_name = 16 [(validate.rules).string = {pattern: "^[A-Za-z0-9.]+$", min_len: 1,max_len: 100}]; // 任务名称
+  aipilot.v2.common.ComputingQuotaItem computing_quota = 13;  // 预处理任务需要的资源，CPU、GPU、内存等
+  string queue_id = 14 [(validate.rules).string = {uuid: true}]; // 队列id
+  int64 size_bytes = 15; // 预估生成版本大小 (Bytes)，用户填入或者继承上一个版本size
+  string version_name = 16 [(validate.rules).string = {pattern: "^[A-Za-z0-9.]+$",min_len: 1,max_len: 100}]; // 新版本版本名称
+  string job_name = 17 [(validate.rules).string = {pattern: "^[A-Za-z0-9.]+$", min_len: 1,max_len: 100}]; // 任务名称
 }
 
 // 创建数据集响应
@@ -60,9 +54,10 @@ message PreprocessJob {
   DatasetCategory category = 2; // 数据集分类
   DatasetFormat format = 3; // 数据集格式
   aipilot.v2.common.WorkloadType purpose = 4; // 数据集用途
-  PreprocessResourceDemand demand = 5; //计算资源规格，包括机型、CPU、内存等信息，预处理任务资源
-  string job_status = 6; // 从jobmanager获得的任务状态
-  string preprocess_msg = 7; // 预处理结果
+  aipilot.v2.common.ComputingQuotaItem computing_quota = 5; //计算资源规格，包括机型、CPU、内存等信息，预处理任务资源
+  string queue_id = 6; //队列id
+  string job_status = 7; // 从jobmanager获得的任务状态
+  string preprocess_msg = 8; // 预处理结果
 }
 
 // 获取预处理任务列表请求
