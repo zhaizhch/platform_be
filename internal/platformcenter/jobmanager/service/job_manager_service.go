@@ -165,8 +165,7 @@ func convertJobQuotaRequestAPI(api *commonpb.JobQuotaRequestDetail) domain.JobQu
 		})
 	}
 	return domain.JobQuotaRequest{
-		SubJobCount: api.SubJobCount,
-		QuotaItems:  items,
+		QuotaItems: items,
 	}
 }
 
@@ -184,8 +183,7 @@ func convertJobQuotaRequest(req *domain.JobQuotaRequest) *commonpb.JobQuotaReque
 		})
 	}
 	return &commonpb.JobQuotaRequestDetail{
-		SubJobCount: req.SubJobCount,
-		QuotaItems:  items,
+		QuotaItems: items,
 	}
 }
 

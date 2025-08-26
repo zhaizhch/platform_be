@@ -134,10 +134,7 @@ func SubComputingQuotaDetail(minuend *ComputingQuotaDetail, subtrahend *Computin
 
 // PbQuotaItemToQuotaDetail converts a pbcommon.ComputingQuotaItem to a ComputingQuotaDetail.
 func PbQuotaItemToQuotaDetail(quotaItem *pbcommon.ComputingQuotaItem) *ComputingQuotaDetail {
-	replica := int32(1)
-	if quotaItem.Replica != 0 {
-		replica = quotaItem.Replica
-	}
+	replica := quotaItem.Replica
 	return &ComputingQuotaDetail{
 		QuotaComputingItem: QuotaComputingItem{
 			MachineModel:     quotaItem.ComputingResourceSpec.MachineModel,
@@ -145,7 +142,6 @@ func PbQuotaItemToQuotaDetail(quotaItem *pbcommon.ComputingQuotaItem) *Computing
 			HostMemMiB:       quotaItem.ComputingResourceSpec.HostMemMib * int64(replica),
 			AcceleratorCount: quotaItem.ComputingResourceSpec.AcceleratorCount * replica,
 			Priority:         quotaItem.Priority,
-			QuotaID:          types.MustParseUUIDContainEmptyStr(quotaItem.QuotaId),
 		},
 	}
 }
@@ -156,17 +152,6 @@ func PbQuotaItemsToQuotaDetails(quotaItems []*pbcommon.ComputingQuotaItem) Quota
 	for _, quotaItem := range quotaItems {
 		quotaDetail := PbQuotaItemToQuotaDetail(quotaItem)
 		quotaDetailList = append(quotaDetailList, quotaDetail)
-	}
-	return quotaDetailList
-}
-
-// PbJobQuotaDetailRequestToQuotaDetails converts a pb.JobQuotaRequestDetail to a QuotaDetailList.
-func PbJobQuotaDetailRequestToQuotaDetails(jobQuotaRequest *pbcommon.JobQuotaRequestDetail) QuotaDetailList {
-	quotaDetailList := PbQuotaItemsToQuotaDetails(jobQuotaRequest.QuotaItems)
-	for _, quotaDetail := range quotaDetailList {
-		quotaDetail.AcceleratorCount *= jobQuotaRequest.SubJobCount
-		quotaDetail.CpuCores *= jobQuotaRequest.SubJobCount
-		quotaDetail.HostMemMiB *= int64(jobQuotaRequest.SubJobCount)
 	}
 	return quotaDetailList
 }

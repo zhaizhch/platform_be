@@ -299,7 +299,9 @@ func CalculateAvailableQuota(total, used api.PriorityComputingQuotaMap) api.Prio
 func (qc *ComputingQuotaCache) PutJobQuota(job *pbcommon.JobQuotaRequestDetail) (err error) {
 	qc.Lock()
 	defer qc.Unlock()
-	oldConsumer, exist := qc.GetActiveConsumers(types.MustParseUUID(job.QuotaId), types.MustParseUUID(job.JobId))
+	//TODO: queueID -> quotaID
+	quotaID := types.MustParseUUID(job.QueueId)
+	oldConsumer, exist := qc.GetActiveConsumers(quotaID, types.MustParseUUID(job.JobId))
 	newConsumer := PbJobRequestToConsumerInfo(job)
 	// newConsumer == 0
 	if newConsumer.CalculateComputingQuota().IsZero() {

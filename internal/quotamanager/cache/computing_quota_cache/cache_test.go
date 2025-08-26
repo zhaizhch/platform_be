@@ -145,15 +145,13 @@ func (suite *ComputingQuotaCacheSuite) TestCache() {
 					CpuCores:         10,
 					HostMemMib:       100,
 				},
-				QuotaId:  quotaID.String(),
-				Replica:  2,
+				Replica:  4,
 				Priority: "high",
 			},
 		},
-		SubJobCount: 2,
-		QuotaId:     quotaID.String(),
-		JobId:       types.NewUUID().String(),
-		Priority:    "high",
+		QueueId:  quotaID.String(),
+		JobId:    types.NewUUID().String(),
+		Priority: "high",
 	}
 
 	_, err = suite.cache.PreCheck(PbJobRequestToConsumerInfo(job))
@@ -174,7 +172,7 @@ func (suite *ComputingQuotaCacheSuite) TestCache() {
 	suite.Equal(int32(40), usedQuota[quotaID]["high"]["A100"].CpuCores)
 	suite.Equal(int64(400), usedQuota[quotaID]["high"]["A100"].HostMemMiB)
 	// scale job from 2 sub-jobs to 1 sub-job
-	job.SubJobCount = 1
+	job.QuotaItems[0].Replica = 2
 	err = suite.cache.PutJobQuota(job)
 	suite.NoError(err)
 	usedQuota = suite.cache.GetUsedQuota()
@@ -183,7 +181,7 @@ func (suite *ComputingQuotaCacheSuite) TestCache() {
 	suite.Equal(int32(20), usedQuota[quotaID]["high"]["A100"].CpuCores)
 	suite.Equal(int64(200), usedQuota[quotaID]["high"]["A100"].HostMemMiB)
 	// scale job from 1 sub-job to 3 sub-jobs
-	job.SubJobCount = 3
+	job.QuotaItems[0].Replica = 6
 	err = suite.cache.PutJobQuota(job)
 	suite.NoError(err)
 	usedQuota = suite.cache.GetUsedQuota()
@@ -192,7 +190,7 @@ func (suite *ComputingQuotaCacheSuite) TestCache() {
 	suite.Equal(int32(60), usedQuota[quotaID]["high"]["A100"].CpuCores)
 	suite.Equal(int64(600), usedQuota[quotaID]["high"]["A100"].HostMemMiB)
 	// test insufficient quota
-	job.SubJobCount = 6
+	job.QuotaItems[0].Replica = 12
 	err = suite.cache.PutJobQuota(job)
 	suite.NotNil(err)
 	suite.T().Logf("%+v", err)
@@ -202,13 +200,14 @@ func (suite *ComputingQuotaCacheSuite) TestCache() {
 	suite.Equal(int32(60), usedQuota[quotaID]["high"]["A100"].CpuCores)
 	suite.Equal(int64(600), usedQuota[quotaID]["high"]["A100"].HostMemMiB)
 	// test delete job
-	job.SubJobCount = 0
+	job.QuotaItems[0].Replica = 0
 	err = suite.cache.PutJobQuota(job)
 	suite.NoError(err)
 	usedQuota = suite.cache.GetUsedQuota()
+	suite.T().Logf("zzzzz: %+v", usedQuota[quotaID])
 	suite.Equal(true, reflect.DeepEqual(api.PriorityComputingQuotaMap{}, usedQuota[quotaID]))
 	// duplicate delete job should not change the used quota
-	job.SubJobCount = 0
+	job.QuotaItems[0].Replica = 0
 	err = suite.cache.PutJobQuota(job)
 	suite.NoError(err)
 	usedQuota = suite.cache.GetUsedQuota()
@@ -224,15 +223,13 @@ func (suite *ComputingQuotaCacheSuite) TestCache() {
 					CpuCores:         10,
 					HostMemMib:       100,
 				},
-				QuotaId:  quotaID.String(),
-				Replica:  2,
+				Replica:  4,
 				Priority: "high",
 			},
 		},
-		SubJobCount: 2,
-		QuotaId:     quotaID.String(),
-		JobId:       types.NewUUID().String(),
-		Priority:    "high",
+		QueueId:  quotaID.String(),
+		JobId:    types.NewUUID().String(),
+		Priority: "high",
 	}
 	_, err = suite.cache.PreCheck(PbJobRequestToConsumerInfo(job2))
 	suite.NotNil(err)
@@ -243,7 +240,7 @@ func (suite *ComputingQuotaCacheSuite) TestCache() {
 	suite.T().Logf("%+v", err)
 	suite.Equal(true, strings.Contains(err.Error(), "no physical machines found, machine model"))
 	job2.QuotaItems[0].ComputingResourceSpec.MachineModel = "A100"
-	job2.SubJobCount = 5
+	job2.QuotaItems[0].Replica = 10
 	job2.QuotaItems[0].ComputingResourceSpec.AcceleratorCount = 1
 	_, err = suite.cache.PreCheck(PbJobRequestToConsumerInfo(job2))
 	suite.NotNil(err)

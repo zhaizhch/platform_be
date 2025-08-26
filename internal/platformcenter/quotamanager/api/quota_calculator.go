@@ -139,11 +139,13 @@ func (pcqm PriorityComputingQuotaMap) ToPbEntityQuota() *pbcenter.EntityQuota {
 	for _, ar := range pcqm {
 		for _, quotaDetail := range ar {
 			entityQuota.QuotaInfo.ComputingQuotaItemList = append(entityQuota.QuotaInfo.ComputingQuotaItemList, &pbcommon.ComputingQuotaRequestItem{
-				MachineModel:     quotaDetail.MachineModel,
-				AcceleratorCount: quotaDetail.AcceleratorCount,
-				CpuCores:         quotaDetail.CpuCores,
-				HostMemMib:       quotaDetail.HostMemMiB,
-				Priority:         quotaDetail.Priority,
+				ResourceSpec: &pbcommon.ComputingResourceSpec{
+					MachineModel:     quotaDetail.MachineModel,
+					AcceleratorCount: quotaDetail.AcceleratorCount,
+					CpuCores:         quotaDetail.CpuCores,
+					HostMemMib:       quotaDetail.HostMemMiB,
+				},
+				Priority: quotaDetail.Priority,
 			})
 			if entityQuota.QuotaInfo.QuotaId == "" {
 				entityQuota.QuotaInfo.QuotaId = quotaDetail.QuotaComputingItem.QuotaID.String()
@@ -160,13 +162,13 @@ func PbEntityQuotaToPriorityComputingQuotaMap(entityQuota *pbcenter.EntityQuota)
 		if _, ok := par[item.Priority]; !ok {
 			par[item.Priority] = make(ComputingQuotaMap)
 		}
-		par[item.Priority][item.MachineModel] = &ComputingQuotaDetail{
+		par[item.Priority][item.ResourceSpec.MachineModel] = &ComputingQuotaDetail{
 			QuotaComputingItem: QuotaComputingItem{
 				QuotaID:          types.MustParseUUIDContainEmptyStr(entityQuota.QuotaInfo.QuotaId),
-				MachineModel:     item.MachineModel,
-				AcceleratorCount: item.AcceleratorCount,
-				CpuCores:         item.CpuCores,
-				HostMemMiB:       item.HostMemMib,
+				MachineModel:     item.ResourceSpec.MachineModel,
+				AcceleratorCount: item.ResourceSpec.AcceleratorCount,
+				CpuCores:         item.ResourceSpec.CpuCores,
+				HostMemMiB:       item.ResourceSpec.HostMemMib,
 				Priority:         item.Priority,
 			},
 		}

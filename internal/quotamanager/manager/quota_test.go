@@ -53,32 +53,40 @@ func (suite *QuotaManagerSuite) TestCreateQuota() {
 			QuotaInfo: &pbcommon.QuotaInfo{
 				ComputingQuotaItemList: []*pbcommon.ComputingQuotaRequestItem{
 					{
-						MachineModel:     "A100",
-						AcceleratorCount: 8,
-						CpuCores:         80,
-						HostMemMib:       800,
-						Priority:         types.High,
+						ResourceSpec: &pbcommon.ComputingResourceSpec{
+							MachineModel:     "A100",
+							AcceleratorCount: 8,
+							CpuCores:         80,
+							HostMemMib:       800,
+						},
+						Priority: types.High,
 					},
 					{
-						MachineModel:     "A100",
-						AcceleratorCount: 8,
-						CpuCores:         80,
-						HostMemMib:       800,
-						Priority:         types.Medium,
+						ResourceSpec: &pbcommon.ComputingResourceSpec{
+							MachineModel:     "A100",
+							AcceleratorCount: 8,
+							CpuCores:         80,
+							HostMemMib:       800,
+						},
+						Priority: types.Medium,
 					},
 					{
-						MachineModel:     "A100",
-						AcceleratorCount: 8,
-						CpuCores:         80,
-						HostMemMib:       800,
-						Priority:         types.Low,
+						ResourceSpec: &pbcommon.ComputingResourceSpec{
+							MachineModel:     "A100",
+							AcceleratorCount: 8,
+							CpuCores:         80,
+							HostMemMib:       800,
+						},
+						Priority: types.Low,
 					},
 					{
-						MachineModel:     "V100",
-						AcceleratorCount: 16,
-						CpuCores:         80,
-						HostMemMib:       800,
-						Priority:         types.High,
+						ResourceSpec: &pbcommon.ComputingResourceSpec{
+							MachineModel:     "V100",
+							AcceleratorCount: 16,
+							CpuCores:         80,
+							HostMemMib:       800,
+						},
+						Priority: types.High,
 					},
 				},
 				StorageQuota: &pbcommon.StorageQuota{
@@ -106,32 +114,40 @@ func (suite *QuotaManagerSuite) TestCreateQuota() {
 			QuotaInfo: &pbcommon.QuotaInfo{
 				ComputingQuotaItemList: []*pbcommon.ComputingQuotaRequestItem{
 					{
-						MachineModel:     "A100",
-						AcceleratorCount: 8,
-						CpuCores:         80,
-						HostMemMib:       800,
-						Priority:         types.High,
+						ResourceSpec: &pbcommon.ComputingResourceSpec{
+							MachineModel:     "A100",
+							AcceleratorCount: 8,
+							CpuCores:         80,
+							HostMemMib:       800,
+						},
+						Priority: types.High,
 					},
 					{
-						MachineModel:     "A100",
-						AcceleratorCount: 8,
-						CpuCores:         80,
-						HostMemMib:       800,
-						Priority:         types.Medium,
+						ResourceSpec: &pbcommon.ComputingResourceSpec{
+							MachineModel:     "A100",
+							AcceleratorCount: 8,
+							CpuCores:         80,
+							HostMemMib:       800,
+						},
+						Priority: types.Medium,
 					},
 					{
-						MachineModel:     "A100",
-						AcceleratorCount: 8,
-						CpuCores:         80,
-						HostMemMib:       800,
-						Priority:         types.Low,
+						ResourceSpec: &pbcommon.ComputingResourceSpec{
+							MachineModel:     "A100",
+							AcceleratorCount: 8,
+							CpuCores:         80,
+							HostMemMib:       800,
+						},
+						Priority: types.Low,
 					},
 					{
-						MachineModel:     "V100",
-						AcceleratorCount: 16,
-						CpuCores:         80,
-						HostMemMib:       800,
-						Priority:         types.High,
+						ResourceSpec: &pbcommon.ComputingResourceSpec{
+							MachineModel:     "V100",
+							AcceleratorCount: 16,
+							CpuCores:         80,
+							HostMemMib:       800,
+						},
+						Priority: types.High,
 					},
 				},
 				StorageQuota: &pbcommon.StorageQuota{
@@ -161,9 +177,11 @@ func (suite *QuotaManagerSuite) TestCreateQuota() {
 			QuotaInfo: &pbcommon.QuotaInfo{
 				ComputingQuotaItemList: []*pbcommon.ComputingQuotaRequestItem{
 					{
-						MachineModel:     "A100",
-						AcceleratorCount: 1,
-						Priority:         types.High,
+						ResourceSpec: &pbcommon.ComputingResourceSpec{
+							MachineModel:     "A100",
+							AcceleratorCount: 1,
+						},
+						Priority: types.High,
 					},
 				},
 			},

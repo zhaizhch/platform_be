@@ -53,6 +53,7 @@ class TestJobGrpcManager:
         job_spec=job_pb2.JobSpec(
             job_quota_request_detail=quota_meta_pb2.JobQuotaRequestDetail(
                 priority = "low",
+                queue_id=job_meta.queue_id,
                 quota_items=[
                     quota_meta_pb2.ComputingQuotaItem(
                         replica=2,
