@@ -3,6 +3,7 @@ package business
 import (
 	"context"
 
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
 
 	"gorm.io/gorm"
@@ -30,7 +31,7 @@ func (dm *datasetManager) CreateDataset(ctx context.Context, dataset *DatasetInf
 }
 
 // ListDatasets 列出数据集
-func (dm *datasetManager) ListDatasets(ctx context.Context, paging *api.PagingRequest, filter *api.DatasetFilter) (*[]DatasetListItem, int64, error) {
+func (dm *datasetManager) ListDatasets(ctx context.Context, paging types.Paging, filter *api.DatasetFilter) (*[]DatasetListItem, int64, error) {
 	// TODO: 实现列出数据集的业务逻辑
 	// 1. 权限检查
 	// 2. 根据过滤条件查询数据集

@@ -2,17 +2,7 @@ package api
 
 import (
 	"time"
-
-	"gorm.io/datatypes"
 )
-
-// PagingRequest 分页请求
-type PagingRequest struct {
-	PageSize int32  `json:"page_size"`
-	Page     int32  `json:"page"`
-	Sort     string `json:"sort"`
-	Order    string `json:"order"`
-}
 
 // DatasetFilter 数据集过滤条件
 type DatasetFilter struct {
@@ -54,38 +44,11 @@ type DeleteFailureItem struct {
 	Message string `json:"message"`
 }
 
-// PagingInfo 分页信息
-type PagingInfo struct {
-	PageSize int32 `json:"page_size"`
-	Page     int32 `json:"page"`
-	Total    int32 `json:"total"`
-}
-
-type DatasetVersionMini struct {
-	ID          string  `json:"id"`           // 版本ID
-	DatasetID   string  `json:"dataset_id"`   // 数据集ID
-	Status      string  `json:"status"`       // 状态
-	StoragePath *string `json:"storage_path"` // 存储路径
-}
-
-// DatasetListItem 数据集基本信息
-type DatasetListItem struct {
-	ID               string     `json:"id"`
-	Name             string     `json:"name"`
-	CreatorID        int64      `json:"creator_id"`
-	CreatorName      string     `json:"creator_name"`
-	OrganizationID   *string    `json:"organization_id"`
-	OrganizationName *string    `json:"organization_name"`
-	ProjectID        *string    `json:"project_id"`
-	ProjectName      *string    `json:"project_name"`
-	Ownership        string     `json:"ownership"`
-	Category         string     `json:"category"`
-	Format           string     `json:"format"`
-	Type             string     `json:"type"`
-	CreatedAt        time.Time  `json:"created_at"`
-	UpdatedAt        time.Time  `json:"updated_at"`
-	AvailableAt      *time.Time `json:"available_at"`
-	Available        bool       `json:"available"`
+type DatasetVersionBasic struct {
+	ID          string `json:"id"`           // 版本ID
+	DatasetID   string `json:"dataset_id"`   // 数据集ID
+	Status      string `json:"status"`       // 状态
+	StoragePath string `json:"storage_path"` // 存储路径
 }
 
 // DatasetVersionListItem 数据集版本摘要
@@ -99,16 +62,7 @@ type DatasetVersionListItem struct {
 	UpdatedAt    time.Time  `json:"updated_at"`
 	Status       string     `json:"status"`
 	ImportMethod string     `json:"import_method"`
-	StoragePath  *string    `json:"storage_path"`
-}
-
-// DatasetDetail 数据集详细信息
-type DatasetDetail struct {
-	DatasetItem  *DatasetListItem          `json:"dataset_item"`
-	SourceName   string                    `json:"source_name"`
-	Description  *string                   `json:"description"`
-	Tags         datatypes.JSON            `json:"tags"`
-	VersionItems []*DatasetVersionListItem `json:"version_items"`
+	StoragePath  string     `json:"storage_path"`
 }
 
 // FileInfo 文件信息
@@ -118,11 +72,4 @@ type FileInfo struct {
 	CreatedAt  time.Time `json:"created_at"`
 	ModifiedAt time.Time `json:"modified_at"`
 	IsDir      bool      `json:"is_dir"`
-}
-
-// VersionFileListResult 版本文件列表结果
-type VersionFileListResult struct {
-	Paging *PagingInfo `json:"paging"`
-	Files  []*FileInfo `json:"files"`
-	Path   string      `json:"path"`
 }

@@ -9,7 +9,7 @@ class TestDatasetManager:
         """基础数据集操作测试"""
         # 获取平台中心服务
         platformcenter = ctx.grpc_server("PlatformCenter")
-        ctx.start_all()
+        platformcenter.start()
 
         client = platformcenter.client(endpoint="restful")
 
@@ -21,7 +21,7 @@ class TestDatasetManager:
                 "description": "This is a test dataset",
                 "category": "LLM_FT",
                 "format": "ALPACA_FT",
-                "type": "TRAINING_JOB",
+                "purpose": "TRAINING",
                 "tags": {
                     "environment": "test",
                     "project": "dataset_test"

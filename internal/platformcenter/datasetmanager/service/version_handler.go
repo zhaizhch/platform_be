@@ -59,3 +59,8 @@ func (s *DatasetManagerService) DeleteTempFiles(ctx context.Context, request *pb
 func (s *DatasetManagerService) ShareVersion(ctx context.Context, request *pb.ShareVersionRequest) (*pbcommon.SuccessResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ShareVersion not implemented")
 }
+
+// ListVersionFiles lists files in a dataset version
+func (s *DatasetManagerService) ListVersionFiles(ctx context.Context, request *pb.ListVersionFilesRequest) (*pb.ListVersionFilesResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ListVersionFiles not implemented")
+}

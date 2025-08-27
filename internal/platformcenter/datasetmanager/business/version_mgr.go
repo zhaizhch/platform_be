@@ -38,7 +38,7 @@ func (vm *versionManager) AddVersion(ctx context.Context, datasetID string, vers
 }
 
 // GetVersion 获取版本详情
-func (vm *versionManager) GetVersion(ctx context.Context, datasetID string, versionID string, paging *api.PagingRequest, path string) (*api.DatasetVersion, error) {
+func (vm *versionManager) GetVersion(ctx context.Context, datasetID string, versionID string, paging types.Paging, path string) (*api.DatasetVersion, error) {
 	// TODO: 实现获取版本详情的业务逻辑
 	// 1. 权限检查
 	// 2. 根据数据集ID和版本ID查询版本信息
@@ -46,13 +46,13 @@ func (vm *versionManager) GetVersion(ctx context.Context, datasetID string, vers
 	return nil, nil
 }
 
-func (vm *versionManager) ListVersionFiles(ctx context.Context, datasetID string, versionID string, paging *api.PagingRequest, path string) (*api.VersionFileListResult, error) {
+func (vm *versionManager) ListVersionFiles(ctx context.Context, datasetID string, versionID string, paging types.Paging, path string) (*[]api.FileInfo, int, error) {
 	// TODO: 实现获取版本文件的业务逻辑
 	// 1. 权限检查
 	// 2. 处理分页和路径参数
 	// 3. 获取文件列表
 	// 4. 返回结果
-	return nil, nil
+	return nil, 0, nil
 }
 
 // UpdateVersion 更新版本
@@ -74,7 +74,7 @@ func (vm *versionManager) BatchDeleteVersions(ctx context.Context, datasetID str
 }
 
 // ListVersions 列出版本
-func (vm *versionManager) ListVersions(ctx context.Context, datasetID string, paging *api.PagingRequest) (*[]DatasetVersionListItem, int, error) {
+func (vm *versionManager) ListVersions(ctx context.Context, datasetID string, paging types.Paging) (*[]DatasetVersionListItem, int, error) {
 	// TODO: 实现列出版本的业务逻辑
 	// 1. 权限检查
 	// 2. 根据数据集ID查询版本列表
@@ -84,7 +84,7 @@ func (vm *versionManager) ListVersions(ctx context.Context, datasetID string, pa
 }
 
 // BatchGetVersions 批量获取版本
-func (vm *versionManager) BatchGetVersions(ctx context.Context, versionIDs []*string) ([]*api.DatasetVersionMini, error) {
+func (vm *versionManager) BatchGetVersions(ctx context.Context, versionIDs []*string) ([]*api.DatasetVersionBasic, error) {
 	// TODO: 实现批量获取版本的业务逻辑
 	// 1. 权限检查
 	// 2. 根据版本引用列表查询版本信息

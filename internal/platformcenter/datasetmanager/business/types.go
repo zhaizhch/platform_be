@@ -1,7 +1,10 @@
 package business
 
 import (
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
+
+	"gorm.io/datatypes"
 )
 
 // DeleteFailedFile 删除失败文件
@@ -32,24 +35,33 @@ type DatasetCreationResult struct {
 	VersionID string `json:"version_id"`
 }
 
+// DatasetDetail 数据集详细信息
+type DatasetDetail struct {
+	DatasetItem  *DatasetListItem          `json:"dataset_item"`
+	SourceName   string                    `json:"source_name"`
+	Description  *string                   `json:"description"`
+	Tags         datatypes.JSON            `json:"tags"`
+	VersionItems []*DatasetVersionListItem `json:"version_items"`
+}
+
 // DatasetListItem 数据集基本信息
 type DatasetListItem struct {
-	ID               string `json:"id"`
-	Name             string `json:"name"`
-	CreatorID        int64  `json:"creator_id"`
-	CreatorName      string `json:"creator_name"`
-	OrganizationID   string `json:"organization_id"`
-	OrganizationName string `json:"organization_name"`
-	ProjectID        string `json:"project_id"`
-	ProjectName      string `json:"project_name"`
-	Ownership        string `json:"ownership"`
-	Category         string `json:"category"`
-	Format           string `json:"format"`
-	Type             string `json:"type"`
-	CreatedAt        string `json:"created_at"`
-	UpdatedAt        string `json:"updated_at"`
-	AvailableAt      string `json:"available_at"`
-	Available        bool   `json:"available"`
+	ID               types.UUID `json:"id"`
+	Name             string     `json:"name"`
+	CreatorID        int64      `json:"creator_id"`
+	CreatorName      string     `json:"creator_name"`
+	OrganizationID   types.UUID `json:"organization_id"`
+	OrganizationName string     `json:"organization_name"`
+	ProjectID        types.UUID `json:"project_id"`
+	ProjectName      string     `json:"project_name"`
+	Ownership        string     `json:"ownership"`
+	Category         string     `json:"category"`
+	Format           string     `json:"format"`
+	Purpose          string     `json:"purpose"`
+	CreatedAt        string     `json:"created_at"`
+	UpdatedAt        string     `json:"updated_at"`
+	AvailableAt      string     `json:"available_at"`
+	Available        bool       `json:"available"`
 }
 
 // DatasetDetailResult 数据集详情结果
@@ -60,23 +72,22 @@ type DatasetDetailResult struct {
 
 // DatasetVersionListItem 数据集版本摘要
 type DatasetVersionListItem struct {
-	ID           string `json:"id"`
-	DatasetID    string `json:"dataset_id"`
-	Name         string `json:"name"`
-	TotalSize    int64  `json:"total_size"`
-	CreatedAt    string `json:"created_at"`
-	AvailableAt  string `json:"available_at"`
-	UpdatedAt    string `json:"updated_at"`
-	Status       string `json:"status"`
-	ImportMethod string `json:"import_method"`
-	StoragePath  string `json:"storage_path"`
+	ID           types.UUID `json:"id"`
+	DatasetID    types.UUID `json:"dataset_id"`
+	Name         string     `json:"name"`
+	TotalSize    int64      `json:"total_size"`
+	CreatedAt    string     `json:"created_at"`
+	AvailableAt  string     `json:"available_at"`
+	UpdatedAt    string     `json:"updated_at"`
+	Status       string     `json:"status"`
+	ImportMethod string     `json:"import_method"`
+	StoragePath  string     `json:"storage_path"`
 }
 
 // DatasetUpdateInfo 数据集更新信息
 type DatasetUpdateInfo struct {
 	Name        string            `json:"name"`
 	Description string            `json:"description"`
-	Type        string            `json:"type"`
 	Tags        map[string]string `json:"tags"`
 }
 
@@ -96,6 +107,6 @@ type DatasetInfo struct {
 	Description string            `json:"description"`
 	Category    string            `json:"category"`
 	Format      string            `json:"format"`
-	Type        string            `json:"type"`
+	Purpose     string            `json:"purpose"`
 	Tags        map[string]string `json:"tags"`
 }

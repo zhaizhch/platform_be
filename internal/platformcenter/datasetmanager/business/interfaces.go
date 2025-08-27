@@ -14,7 +14,7 @@ type DatasetManager interface {
 	CreateDataset(ctx context.Context, dataset *DatasetInfo, version *DatasetVersionInfo) (*DatasetCreationResult, error)
 
 	// ListDatasets 列出数据集
-	ListDatasets(ctx context.Context, paging *api.PagingRequest, filter *api.DatasetFilter) (*[]DatasetListItem, int64, error)
+	ListDatasets(ctx context.Context, paging types.Paging, filter *api.DatasetFilter) (*[]DatasetListItem, int64, error)
 
 	// GetDataset 获取数据集详情
 	GetDataset(ctx context.Context, datasetID string, includeVersions bool) (*DatasetDetailResult, error)
@@ -41,7 +41,7 @@ type DatasetVersionManager interface {
 	AddVersion(ctx context.Context, datasetID string, version *DatasetVersionInfo) (id types.UUID, err error)
 
 	// GetVersion 获取版本详情
-	GetVersion(ctx context.Context, datasetID string, versionID string, paging *api.PagingRequest, path string) (*api.DatasetVersion, error)
+	GetVersion(ctx context.Context, datasetID string, versionID string, paging types.Paging, path string) (*api.DatasetVersion, error)
 
 	// UpdateVersion 更新版本
 	UpdateVersion(ctx context.Context, datasetID string, versionID string, description string) error
@@ -50,13 +50,13 @@ type DatasetVersionManager interface {
 	BatchDeleteVersions(ctx context.Context, datasetID string, versionIDs []string, force bool) (*api.BatchDeletionResult, error)
 
 	// ListVersions 列出版本
-	ListVersions(ctx context.Context, datasetID string, paging *api.PagingRequest) (*[]DatasetVersionListItem, int, error)
+	ListVersions(ctx context.Context, datasetID string, paging types.Paging) (*[]DatasetVersionListItem, int, error)
 
 	// ListVersionFiles 列出版本文件
-	ListVersionFiles(ctx context.Context, datasetID string, versionID string, paging *api.PagingRequest, path string) (*api.VersionFileListResult, error)
+	ListVersionFiles(ctx context.Context, datasetID string, versionID string, paging types.Paging, path string) (*[]api.FileInfo, int, error)
 
 	// BatchGetVersions 批量获取版本
-	BatchGetVersions(ctx context.Context, versionIDs []*string) ([]*api.DatasetVersionMini, error)
+	BatchGetVersions(ctx context.Context, versionIDs []*string) ([]*api.DatasetVersionBasic, error)
 
 	// VersionComplete 版本完成
 	VersionComplete(ctx context.Context, datasetID string, versionID string) error

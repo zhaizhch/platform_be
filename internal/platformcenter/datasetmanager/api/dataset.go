@@ -14,14 +14,14 @@ type Dataset struct {
 
 	Name           string         `json:"name" gorm:"not null;size:255"`
 	CreatorID      int64          `json:"creator_id" gorm:"not null"`
-	ClusterID      *types.UUID    `json:"cluster_id" gorm:"type:uuid"`
-	OrganizationID *types.UUID    `json:"organization_id" gorm:"type:uuid"`
-	ProjectID      *types.UUID    `json:"project_id" gorm:"type:uuid"`
+	ClusterID      types.UUID     `json:"cluster_id" gorm:"type:uuid"`
+	OrganizationID types.UUID     `json:"organization_id" gorm:"type:uuid"`
+	ProjectID      types.UUID     `json:"project_id" gorm:"type:uuid"`
 	OwnerID        int64          `json:"owner_id" gorm:"not null"`
 	Description    *string        `json:"description" gorm:"type:text"`
 	Category       string         `json:"category" gorm:"not null;size:255"`
 	Format         string         `json:"format" gorm:"not null;size:255"`
-	Type           string         `json:"type" gorm:"not null;size:50"`
+	Purpose        string         `json:"purpose" gorm:"not null;size:50"`
 	Tags           datatypes.JSON `json:"tags" gorm:"type:jsonb"`
 	AvailableAt    *time.Time     `json:"available_at" gorm:"type:timestamp with time zone"`
 	SourceName     string         `json:"source_name" gorm:"not null;size:255"`
@@ -43,8 +43,8 @@ type DatasetVersion struct {
 	AvailableAt  *time.Time     `json:"available_at" gorm:"type:timestamp with time zone"`
 	Status       string         `json:"status" gorm:"not null;size:50"`
 	ImportMethod string         `json:"import_method" gorm:"not null;size:50"`
-	SourceID     *types.UUID    `json:"source_id" gorm:"type:uuid"`
-	StoragePath  *string        `json:"storage_path" gorm:"type:text"`
+	SourceID     types.UUID     `json:"source_id" gorm:"type:uuid"`
+	StoragePath  string         `json:"storage_path" gorm:"size:500"`
 	ExtraInfo    datatypes.JSON `json:"extra_info" gorm:"type:jsonb"`
 }
 
@@ -56,7 +56,7 @@ func (DatasetVersion) TableName() string {
 type DatasetVersionSource struct {
 	types.BaseModel
 
-	FileStoragePath string `json:"file_storage_path" gorm:"not null;size:255"`
+	FileStoragePath string `json:"file_storage_path" gorm:"not null;size:500"`
 }
 
 func (DatasetVersionSource) TableName() string {
