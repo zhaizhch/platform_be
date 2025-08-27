@@ -95,7 +95,7 @@ func (suite *JobManagerServiceSuite) basicJobAPI() *pb.Job {
 	return &pb.Job{
 		Metadata: &pb.JobMeta{
 			Id:             types.NewUUID().String(),
-			WorkloadType:   pb.WorkloadType_DISTRIBUTED_INFER,
+			WorkloadType:   commonpb.WorkloadType_DISTRIBUTED_INFER,
 			WorkloadId:     types.NewUUID().String(),
 			QuotaId:        types.NewUUID().String(),
 			Priority:       types.High,

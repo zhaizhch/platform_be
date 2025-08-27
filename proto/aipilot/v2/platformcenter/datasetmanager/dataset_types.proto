@@ -1,0 +1,22 @@
+syntax = "proto3";
+
+option go_package = "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager";
+package aipilot.v2.platformcenter.datasetmanager;
+
+// 数据集种类
+// TODO: 待添加PT
+enum DatasetCategory {
+  DATASET_CATEGORY_UNSPECIFIED = 0;
+  LLM_FT = 1;  // 微调类型数据
+  CAT_OTHERS = 2; //其他类型数据
+}
+
+// 数据集格式
+// TODO: 待添加PT
+enum DatasetFormat {
+  DATASET_FORMAT_UNSPECIFIED = 0;
+  ALPACA_FT = 1;  // 当DatasetCategory为LLM_FT时，数据格式为ALPACA_FT
+  SHAREGPT_FT = 2; // 当DatasetCategory为LLM_FT时，数据格式为SHAREGPT_FT
+  OPENAI_FT = 3;  // 当DatasetCategory为LLM_FT时，数据格式为OPENAI_FT
+  FMT_OTHERS = 4; // 当DatasetCategory为CAT_OTHERS时
+}

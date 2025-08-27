@@ -9,30 +9,9 @@ import "google/protobuf/struct.proto";
 import "aipilot/v2/common/header.proto";
 import "aipilot/v2/common/paging.proto";
 import "aipilot/v2/common/scope.proto";
+import "aipilot/v2/common/workload.proto";
 
-
-// 数据集种类
-enum DatasetCategory {
-  DATASET_CATEGORY_UNSPECIFIED = 0;
-  LLM_FT = 1;  // 微调类型数据
-  CAT_OTHERS = 2; //其他类型数据
-}
-
-// 数据集格式
-enum DatasetFormat {
-  DATASET_FORMAT_UNSPECIFIED = 0;
-  ALPACA_FT = 1;  // 当DatasetCategory为LLM_FT时，数据格式为ALPACA_FT
-  SHAREGPT_FT = 2; // 当DatasetCategory为LLM_FT时，数据格式为SHAREGPT_FT
-  OPENAI_FT = 3;  // 当DatasetCategory为LLM_FT时，数据格式为OPENAI_FT
-  FMT_OTHERS = 4; // 当DatasetCategory为CAT_OTHERS时
-}
-
-// 数据集类型
-enum DatasetType {
-  DATASET_TYPE_UNSPECIFIED = 0; // 可选字段未填时为 0
-  TRAINING_JOB = 1; // 训练任务
-  INFERENCE_SERVICE = 2; //推理服务
-}
+import "aipilot/v2/platformcenter/datasetmanager/dataset_types.proto";
 
 // 版本导入方法
 enum ImportMethod {
@@ -58,7 +37,7 @@ message DatasetInfo {
   string description = 3 [(validate.rules).string = { max_len: 1000 }]; // 数据集描述
   DatasetCategory category = 4 [(validate.rules).enum = { defined_only: true, not_in: [0] }]; // 数据集分类
   DatasetFormat format = 5 [(validate.rules).enum = { defined_only: true, not_in: [0] }]; // 数据集格式 
-  DatasetType type = 6 [(validate.rules).enum = { defined_only: true, not_in: [0] }]; // 数据集类型
+  aipilot.v2.common.WorkloadType purpose = 6 [(validate.rules).enum = { defined_only: true, not_in: [1, 2, 3] }]; // 数据集用途，用于 训练 或者 批量推理
   map<string, string> tags = 7 [(validate.rules).map = {min_pairs: 0, max_pairs: 10, keys:   { string: { max_len: 32 } }, values: { string: { max_len: 64 } }}]; // 标签，可选
 }
 
@@ -127,7 +106,7 @@ message DatasetListItem{
   aipilot.v2.common.Ownership ownership = 9; // 所有权 
   DatasetCategory category = 10; // 分类
   DatasetFormat format = 11; // 格式
-  DatasetType type = 12; // 类型
+  aipilot.v2.common.WorkloadType purpose = 12; // 数据集用途
   string created_at = 13; // 创建时间
   string updated_at = 14; // 更新时间
   string available_at = 15; // 可用时间
@@ -182,8 +161,8 @@ message DeleteDatasetRequest {
   bool force = 12; // 是否强制删除，默认false
 }
 
-// CountDatasetsRequest 指定范围内的数据集统计请求
-message CountDatasetsRequest {
+// CountByScopeRequest 指定范围内的相关资源统计请求
+message CountByScopeRequest {
   aipilot.v2.common.Header header= 1;
 
   aipilot.v2.common.Ownership scope_type = 11 [

@@ -13,6 +13,7 @@ import "google/protobuf/timestamp.proto";
 import "aipilot/v2/common/header.proto";
 import "aipilot/v2/common/quota_meta.proto";
 import "aipilot/v2/quotamanager/quota.proto";
+import "aipilot/v2/common/workload.proto";
 
 // Job 任务
 // 参考k8s API对象的设计，分为metadata, spec和status三个属性集合
@@ -29,7 +30,7 @@ message JobMeta {
   // 创建任务时调用方可以设置id，也可以不设置由jm自行生成，因此id是可空的
   string id = 1 [(validate.rules).string = {ignore_empty : true,uuid : true}];
   // 负载类型
-  WorkloadType workload_type = 2[(validate.rules).enum = {defined_only: true}];
+  aipilot.v2.common.WorkloadType workload_type = 2[(validate.rules).enum = {defined_only: true}];
   // 负载id
   string workload_id = 3 [(validate.rules).string = {uuid : true}];
   // 任务所占用配额的id，用于调度，只读属性
@@ -129,18 +130,19 @@ message JobStatus {
 }
 
 // 负载类型
-enum WorkloadType {
-  // 1.6版的训练任务
-  TRAINING = 0;
-  // 1.6版的推理服务
-  INFER = 1;
-  // 数据集预处理
-  DS_PREPROCESS = 2;
-  // 分布式推理
-  DISTRIBUTED_INFER = 3;
-  // 批量推理
-  BATCH_INFER = 4;
-}
+// todo: 废弃，common下的定义
+// enum WorkloadType {
+//   // 1.6版的训练任务
+//   TRAINING = 0;
+//   // 1.6版的推理服务
+//   INFER = 1;
+//   // 数据集预处理
+//   DS_PREPROCESS = 2;
+//   // 分布式推理
+//   DISTRIBUTED_INFER = 3;
+//   // 批量推理
+//   BATCH_INFER = 4;
+// }
 
 // 任务优先级
 // todo: 废弃，改用qm定义的优先级

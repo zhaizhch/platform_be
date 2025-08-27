@@ -145,7 +145,7 @@ func convertVersionedResources(vrs []domain.VersionedResource) []*pb.VersionedRe
 func convertJobMeta(id string, meta *domain.JobMeta) *pb.JobMeta {
 	return &pb.JobMeta{
 		Id:             id,
-		WorkloadType:   pb.WorkloadType(pb.WorkloadType_value[string(meta.WorkloadType)]),
+		WorkloadType:   commonpb.WorkloadType(commonpb.WorkloadType_value[string(meta.WorkloadType)]),
 		WorkloadId:     meta.WorkloadID.String(),
 		QuotaId:        meta.QuotaID.String(),
 		Priority:       string(meta.Priority),
