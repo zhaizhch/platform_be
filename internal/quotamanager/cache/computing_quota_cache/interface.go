@@ -4,6 +4,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/dbmodel"
+	"gitlab.bjuci.io/platform-be/internal/quotamanager/cache/node"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
 	"gorm.io/gorm"
@@ -36,11 +37,7 @@ type Cache interface {
 	GetQuotaIDByEntityID(entityID string) (string, error)
 
 	// GetQuotaRootNode returns the root node of the quota tree.
-	GetQuotaRootNode() *Node
+	GetQuotaRootNode() *node.TreeNode[api.PriorityComputingQuotaMap, types.UUID]
 	// SetQuotaRootNode sets the root node of the quota tree.
-	SetQuotaRootNode(node *Node)
-	// LockNodeAndRelatives locks the node and its relatives for safe concurrent access.
-	LockNodeAndRelatives(node *Node)
-	// UnlockNodeAndRelatives unlocks the node and its relatives after access.
-	UnlockNodeAndRelatives(node *Node)
+	SetQuotaRootNode(node *node.TreeNode[api.PriorityComputingQuotaMap, types.UUID])
 }

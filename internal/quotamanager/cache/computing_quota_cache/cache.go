@@ -9,6 +9,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/dbmodel"
+	"gitlab.bjuci.io/platform-be/internal/quotamanager/cache/node"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
 	cmap "github.com/orcaman/concurrent-map/v2"
@@ -45,7 +46,7 @@ type ComputingQuotaCache struct {
 	physicalMachine      cmap.ConcurrentMap[string, *api.PhysicalMachine] // physical machine cache
 	entityIDToQuotaIDMap cmap.ConcurrentMap[string, string]               // key is entityID, value is quotaID
 
-	quotaNodeTree *Node
+	quotaNodeTree *node.TreeNode[api.PriorityComputingQuotaMap, types.UUID] // quota tree root node
 }
 
 // newCache creates a new instance of ComputingQuotaCache.
@@ -398,45 +399,15 @@ func (qc *ComputingQuotaCache) GetQuotaIDByEntityID(entityID string) (string, er
 }
 
 // GetQuotaRootNode returns the root node of the quota tree.
-func (qc *ComputingQuotaCache) GetQuotaRootNode() *Node {
+func (qc *ComputingQuotaCache) GetQuotaRootNode() *node.TreeNode[api.PriorityComputingQuotaMap, types.UUID] {
+	qc.RLock()
+	defer qc.RUnlock()
 	return qc.quotaNodeTree
 }
 
 // SetQuotaRootNode sets the root node of the quota tree.
-func (qc *ComputingQuotaCache) SetQuotaRootNode(node *Node) {
+func (qc *ComputingQuotaCache) SetQuotaRootNode(node *node.TreeNode[api.PriorityComputingQuotaMap, types.UUID]) {
 	qc.Lock()
 	defer qc.Unlock()
 	qc.quotaNodeTree = node
-}
-
-// LockNodeAndRelatives 锁定指定节点及其父节点和所有子节点
-func (qc *ComputingQuotaCache) LockNodeAndRelatives(node *Node) {
-	// 先锁定父节点（如果存在）
-	if node.Parent != nil {
-		node.Parent.Lock()
-	}
-
-	// 然后锁定当前节点
-	node.Lock()
-
-	// 最后锁定所有子节点
-	for _, child := range node.Children {
-		child.Lock()
-	}
-}
-
-// UnlockNodeAndRelatives 解锁指定节点及其父节点和所有子节点
-func (qc *ComputingQuotaCache) UnlockNodeAndRelatives(node *Node) {
-	// 先解锁所有子节点
-	for _, child := range node.Children {
-		child.Unlock()
-	}
-
-	// 然后解锁当前节点
-	node.Unlock()
-
-	// 最后解锁父节点（如果存在）
-	if node.Parent != nil {
-		node.Parent.Unlock()
-	}
 }

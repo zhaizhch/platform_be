@@ -214,7 +214,6 @@ func (suite *ComputingQuotaCacheSuite) TestCache() {
 	err = suite.cache.PutJobQuota(job)
 	suite.NoError(err)
 	usedQuota = suite.cache.GetUsedQuota()
-	suite.T().Logf("zzzzz: %+v", usedQuota[quotaID])
 	suite.Equal(true, reflect.DeepEqual(api.PriorityComputingQuotaMap{}, usedQuota[quotaID]))
 	// duplicate delete job should not change the used quota
 	job.QuotaItems[0].Replica = 0

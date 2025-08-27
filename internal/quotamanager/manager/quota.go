@@ -13,6 +13,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/dbmodel"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/manager"
 	cache "gitlab.bjuci.io/platform-be/internal/quotamanager/cache/computing_quota_cache"
+	"gitlab.bjuci.io/platform-be/internal/quotamanager/cache/node"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbcenter "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
@@ -92,6 +93,7 @@ func (m *InternalQuotaManager) CreateQuota(ctx context.Context, request *pbcente
 		// TODO: 创建相关文件夹
 		m.updateCache(request, quotaID, quotaItems)
 		logger.Infof("create queue quota in cache completedly, quotaID: %s", quotaID.String())
+		// TODO 创建volcano queue
 		// 注：只为叶子节点设置硬quota
 		return nil
 	})
@@ -105,7 +107,7 @@ func (m *InternalQuotaManager) CreateQuota(ctx context.Context, request *pbcente
 // update computing cache after create quota, contains two scenarios: 1. update quota node, 2. update queue total quota
 func (m *InternalQuotaManager) updateCache(request *pbcenter.CreateQuotaRequest, quotaID types.UUID, quotaItems []*api.QuotaComputingItem) {
 	// 创建相应的quotaNode
-	node := cache.BuildComputingQuotaNode(types.MustParseUUID(request.EntityQuota.EntityId), quotaID,
+	node := node.BuildComputingQuotaNode(types.MustParseUUID(request.EntityQuota.EntityId), quotaID,
 		commonapi.EntityStringToIntMap[commonapi.EntityType(request.EntityQuota.EntityType)], quotaItems)
 	// 如果是平台节点，设置为根节点，否则找到父节点并添加子节点
 	if request.EntityQuota.EntityType == string(commonapi.Platform) {
