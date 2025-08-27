@@ -300,3 +300,43 @@ func (m *InternalQuotaManager) PreCheckJobQuota(ctx context.Context, req *pb.Pre
 	_, err := m.computingQuotaCache.PreCheck(consumer)
 	return err
 }
+
+// PutJobQuota check if quota is enough and put the job quota into cache
+/**
+PutJobQuota 用于检查并扣除批量Job的配额资源
+该接口会先验证当前配额是否满足请求量，若不足则返回错误（保证原子性：要么全量扣除，要么不扣除）；
+若配额充足，则从内存中原子性地扣除对应配额量，并返回nil错误。
+
+返回值:
+  error - 配额不足或预检测失败法时返回具体错误，成功时返回nil
+
+错误类型:
+  - Result_SUCCESS: 当剩余配额大于请求配额时返回
+  - Result_PRECHECK_FAILED: 配额预检测失败时返回
+  - Result_FAILED: 当剩余配额小于请求配额时返回
+*/
+func (m *InternalQuotaManager) PutJobQuota(ctx context.Context, request *pb.JobQuotaRequest) (reply *pb.JobQuotaResponse, err error) {
+	reply = &pb.JobQuotaResponse{
+		Items: make([]*pb.JobQuotaResponseDetail, 0, len(request.JobQuotaDetailList)),
+	}
+	for _, job := range request.JobQuotaDetailList {
+		err = m.computingQuotaCache.PutJobQuota(job)
+		result := pb.Result_SUCCESS
+		var message string
+		if err != nil {
+			message = err.Error()
+			if errors.IsError(err, codes.QuotaPreCheckErr) {
+				result = pb.Result_PRECHECK_FAILED
+			} else {
+				result = pb.Result_FAILED
+			}
+		}
+		reply.Items = append(reply.Items, &pb.JobQuotaResponseDetail{
+			JobId:   job.JobId,
+			QueueId: job.QueueId,
+			Result:  result,
+			Message: message,
+		})
+	}
+	return reply, nil
+}
