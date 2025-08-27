@@ -3,8 +3,9 @@ package api
 import (
 	"time"
 
-	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gorm.io/datatypes"
+
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 )
 
 // PreprocessTask 预处理任务表结构体
