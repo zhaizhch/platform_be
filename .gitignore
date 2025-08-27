@@ -23,4 +23,9 @@ localfvt-pytest.xml
 __pycache__/
 
 buf.lock
+
+# Configurations
 .env
+
+# Test results
+*.out
