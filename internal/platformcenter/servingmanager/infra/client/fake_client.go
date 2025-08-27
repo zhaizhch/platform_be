@@ -91,8 +91,8 @@ func NewFakeExternalClient() *FakeExternalClient {
 		MgmtTreeProjs:   make(map[types.UUID]string),
 		SubmitJobResult: &types.UUID{},
 		ModelInfo: &api.ModelInfo{
-			ID:       types.NewUUID().String(),
-			Revision: types.NewUUID().String(),
+			ID:       types.NewUUID(),
+			Revision: types.NewUUID(),
 			Attributes: map[string]string{
 				"max_context_length":       "8192",
 				"model_family":             "Qwen",
@@ -118,12 +118,12 @@ func NewFakeExternalClient() *FakeExternalClient {
 // ===========================================
 
 // CheckAuth 检查用户权限（Fake 实现）
-func (f *FakeExternalClient) CheckAuth(ctx context.Context, h *common.Header, action string, project *types.UUID) error {
+func (f *FakeExternalClient) CheckAuth(ctx context.Context, h *common.Header, action string, queueID *types.UUID) error {
 	// 记录调用
 	f.CheckAuthCalls = append(f.CheckAuthCalls, CheckAuthCall{
 		Header:  h,
 		Action:  action,
-		Project: project,
+		Project: queueID,
 	})
 
 	// 返回配置的错误或根据权限检查结果返回
@@ -139,7 +139,7 @@ func (f *FakeExternalClient) CheckAuth(ctx context.Context, h *common.Header, ac
 }
 
 // GetOrgUnitUserTree 获取用户模式下的组织单元树（Fake 实现）
-func (f *FakeExternalClient) GetOrgUnitUserTree(ctx context.Context, h *common.Header) (orgs, projs map[types.UUID]string, err error) {
+func (f *FakeExternalClient) GetOrgUnitUserTree(ctx context.Context, h *common.Header, scopeType types.OwnerType) (orgs, projs map[types.UUID]string, err error) {
 	// 记录调用
 	f.UserTreeCalls = append(f.UserTreeCalls, UserTreeCall{Header: h})
 
@@ -151,7 +151,7 @@ func (f *FakeExternalClient) GetOrgUnitUserTree(ctx context.Context, h *common.H
 }
 
 // GetOrgUnitMgmtTree 获取管理员模式下的组织单元树（Fake 实现）
-func (f *FakeExternalClient) GetOrgUnitMgmtTree(ctx context.Context, h *common.Header) (orgs, projs map[types.UUID]string, err error) {
+func (f *FakeExternalClient) GetOrgUnitMgmtTree(ctx context.Context, h *common.Header, scopeType types.OwnerType) (orgs, projs map[types.UUID]string, err error) {
 	// 记录调用
 	f.MgmtTreeCalls = append(f.MgmtTreeCalls, MgmtTreeCall{Header: h})
 

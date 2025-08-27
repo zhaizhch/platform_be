@@ -50,7 +50,7 @@ func NewService(comp components.PlatformComponents, isLeader bool) (server.Platf
 	client := client.NewFakeExternalClient()
 
 	taskMgr := usecase.NewServingTaskMgr(comp.GetDB(), client)
-	svcMgr := usecase.NewInferServiceMgr(comp.GetDB())
+	svcMgr := usecase.NewInferServiceMgr(comp.GetDB(), client)
 
 	svc := &Service{
 		taskMgr: taskMgr,

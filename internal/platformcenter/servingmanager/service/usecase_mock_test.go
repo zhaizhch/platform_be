@@ -6,6 +6,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/usecase"
+	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
 	"github.com/stretchr/testify/mock"
@@ -31,6 +32,14 @@ func (m *MockServingTaskUsecase) ListServingTask(ctx context.Context, header *co
 		return nil, args.Get(1).(int32), args.Error(2)
 	}
 	return args.Get(0).([]*usecase.ServingTaskListItem), args.Get(1).(int32), args.Error(2)
+}
+
+func (m *MockServingTaskUsecase) GetServingTaskPO(ctx context.Context, header *commonpb.Header, id types.UUID) (*api.ServingTaskPO, error) {
+	args := m.Called(ctx, header, id)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).(*api.ServingTaskPO), args.Error(1)
 }
 
 func (m *MockServingTaskUsecase) GetServingTask(ctx context.Context, header *commonpb.Header, id types.UUID) (*usecase.ServingTask, error) {
@@ -86,25 +95,49 @@ func (m *MockServingTaskUsecase) PublishServingTask(ctx context.Context, id type
 	return args.Error(0)
 }
 
+// 实例管理相关方法
+func (m *MockServingTaskUsecase) CreateServingInstance(ctx context.Context, servingID types.UUID, instance *api.ServingInstancePO) error {
+	args := m.Called(ctx, servingID, instance)
+	return args.Error(0)
+}
+
+func (m *MockServingTaskUsecase) UpdateServingInstance(ctx context.Context, servingID types.UUID, instance *api.ServingInstancePO) error {
+	args := m.Called(ctx, servingID, instance)
+	return args.Error(0)
+}
+
+func (m *MockServingTaskUsecase) DeleteServingInstance(ctx context.Context, servingID types.UUID) error {
+	args := m.Called(ctx, servingID)
+	return args.Error(0)
+}
+
 // MockInferServiceUsecase 模拟InferServiceUsecase接口
 type MockInferServiceUsecase struct {
 	mock.Mock
 }
 
-func (m *MockInferServiceUsecase) ListInferService(ctx context.Context, params *api.InferServiceQueryParams) ([]*api.InferService, int32, error) {
-	args := m.Called(ctx, params)
-	return args.Get(0).([]*api.InferService), args.Get(1).(int32), args.Error(2)
+func (m *MockInferServiceUsecase) CreateInferService(ctx context.Context, service *usecase.InferService) (*types.UUID, error) {
+	args := m.Called(ctx, service)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).(*types.UUID), args.Error(1)
 }
 
-func (m *MockInferServiceUsecase) GetInferService(ctx context.Context, id types.UUID) (*api.InferService, error) {
+func (m *MockInferServiceUsecase) ListInferService(ctx context.Context, header *commonpb.Header, params *api.InferServiceQueryParams) ([]*usecase.InferService, int32, error) {
+	args := m.Called(ctx, params)
+	return args.Get(0).([]*usecase.InferService), args.Get(1).(int32), args.Error(2)
+}
+
+func (m *MockInferServiceUsecase) GetInferService(ctx context.Context, header *common.Header, id types.UUID) (*usecase.InferServiceDetail, error) {
 	args := m.Called(ctx, id)
 	if args.Get(0) == nil {
 		return nil, args.Error(1)
 	}
-	return args.Get(0).(*api.InferService), args.Error(1)
+	return args.Get(0).(*usecase.InferServiceDetail), args.Error(1)
 }
 
-func (m *MockInferServiceUsecase) UpdateInferService(ctx context.Context, id types.UUID, update *api.InferService) error {
+func (m *MockInferServiceUsecase) UpdateInferService(ctx context.Context, id types.UUID, update *usecase.InferService) error {
 	args := m.Called(ctx, id, update)
 	return args.Error(0)
 }

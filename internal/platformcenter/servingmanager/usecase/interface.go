@@ -13,6 +13,8 @@ type ServingTaskUsecase interface {
 	CreateServingTask(ctx context.Context, task *api.ServingTaskPO) (id *types.UUID, err error)
 	// ListServingTask 查询推理任务列表，支持分页和多条件过滤，返回任务列表和总数
 	ListServingTask(ctx context.Context, header *common.Header, params *api.ServingTaskQueryParams) ([]*ServingTaskListItem, int32, error)
+	// GetServingTaskPO 获取指定ID的推理任务数据库对象
+	GetServingTaskPO(ctx context.Context, header *common.Header, id types.UUID) (*api.ServingTaskPO, error)
 	// GetServingTask 获取指定ID的推理任务详情
 	GetServingTask(ctx context.Context, header *common.Header, id types.UUID) (*ServingTask, error)
 	// DeleteServingTask 删除指定ID的推理任务
@@ -33,15 +35,25 @@ type ServingTaskUsecase interface {
 	ReportScopedServingTaskByState(ctx context.Context, scopeType int32, scopeID string) (map[string]int32, error)
 	// PublishServingTask 发布指定ID的推理任务为服务
 	PublishServingTask(ctx context.Context, id types.UUID, publishParams map[string]interface{}) error
+
+	// 实例管理相关方法
+	// CreateServingInstance 创建推理任务运行时实例记录（任务启动时调用）
+	CreateServingInstance(ctx context.Context, servingID types.UUID, instance *api.ServingInstancePO) error
+	// UpdateServingInstance 更新推理任务运行时实例信息（监控数据更新）
+	UpdateServingInstance(ctx context.Context, servingID types.UUID, instance *api.ServingInstancePO) error
+	// DeleteServingInstance 删除推理任务运行时实例记录（任务停止时调用）
+	DeleteServingInstance(ctx context.Context, servingID types.UUID) error
 }
 
 type InferServiceUsecase interface {
+	// CreateInferService 创建推理服务发布，发布推理任务为可用服务
+	CreateInferService(ctx context.Context, service *InferService) (*types.UUID, error)
 	// ListInferService 查询推理服务发布列表，支持分页和多条件过滤，返回服务列表和总数
-	ListInferService(ctx context.Context, params *api.InferServiceQueryParams) ([]*api.InferService, int32, error)
+	ListInferService(ctx context.Context, header *common.Header, params *api.InferServiceQueryParams) ([]*InferService, int32, error)
 	// GetInferService 获取指定ID的推理服务发布详情
-	GetInferService(ctx context.Context, id types.UUID) (*api.InferService, error)
+	GetInferService(ctx context.Context, header *common.Header, id types.UUID) (*InferServiceDetail, error)
 	// UpdateInferService 更新指定ID的推理服务发布属性
-	UpdateInferService(ctx context.Context, id types.UUID, update *api.InferService) error
+	UpdateInferService(ctx context.Context, id types.UUID, update *InferService) error
 	// DeleteInferService 删除指定ID的推理服务发布
 	DeleteInferService(ctx context.Context, id types.UUID) error
 	// DeleteScopedInferService 批量删除指定范围(scopeType, scopeID)内的推理服务发布

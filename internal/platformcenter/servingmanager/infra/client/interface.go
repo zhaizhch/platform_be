@@ -36,11 +36,11 @@ type IAMClient interface {
 	// - ctx context.Context：上下文，用于传递请求信息和超时控制
 	// - h *common.Header：请求头信息，包含用户身份和组织上下文
 	// - action string：要检查的操作名称（如 "CreateTask", "ViewTask", "DeleteTask"）
-	// - project *types.UUID：项目ID，为空时检查组织级别权限
+	// - queueID *types.UUID：队列ID，不为空时检查队列级别权限（用于任务的创建/修改/启动）
 	//
 	// 返回值：
 	// - error：如果用户有权限则返回 nil；如果无权限或检查失败则返回相应错误
-	CheckAuth(ctx context.Context, h *common.Header, action string, project *types.UUID) error
+	CheckAuth(ctx context.Context, h *common.Header, action string, queueID *types.UUID) error
 
 	// GetOrgUnitUserTree 获取用户模式下的组织单元树结构
 	//
@@ -50,12 +50,13 @@ type IAMClient interface {
 	// 参数：
 	// - ctx context.Context：上下文，用于传递请求信息和超时控制
 	// - h *common.Header：请求头信息，包含用户身份和组织上下文
+	// - scopeType types.OwnerType：指定获取组织信息范围
 	//
 	// 返回值：
 	// - orgs map[types.UUID]string：组织ID到组织名称的映射
 	// - projs map[types.UUID]string：项目ID到项目名称的映射
 	// - err error：获取失败时的错误信息
-	GetOrgUnitUserTree(ctx context.Context, h *common.Header) (orgs, projs map[types.UUID]string, err error)
+	GetOrgUnitUserTree(ctx context.Context, h *common.Header, scopeType types.OwnerType) (orgs, projs map[types.UUID]string, err error)
 
 	// GetOrgUnitMgmtTree 获取管理员模式下的组织单元树结构
 	//
@@ -65,12 +66,13 @@ type IAMClient interface {
 	// 参数：
 	// - ctx context.Context：上下文，用于传递请求信息和超时控制
 	// - h *common.Header：请求头信息，包含用户身份和管理上下文
+	// - scopeType types.OwnerType：指定获取组织信息范围
 	//
 	// 返回值：
 	// - orgs map[types.UUID]string：所有组织ID到组织名称的映射
 	// - projs map[types.UUID]string：所有项目ID到项目名称的映射
 	// - err error：获取失败时的错误信息
-	GetOrgUnitMgmtTree(ctx context.Context, h *common.Header) (orgs, projs map[types.UUID]string, err error)
+	GetOrgUnitMgmtTree(ctx context.Context, h *common.Header, scopeType types.OwnerType) (orgs, projs map[types.UUID]string, err error)
 
 	// GetNamesByUserIds 获取取用户ID列表对应的用户名称列表 （TODO - 还未讨论清楚）
 	//

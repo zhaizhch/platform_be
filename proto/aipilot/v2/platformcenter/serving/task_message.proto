@@ -55,12 +55,11 @@ message ListServingTaskResponse {
 message ServingTask {
   ServingTaskInfo task = 1; // 在线推理任务基本信息
   ServingResourceDemand demand = 2;  // 在线推理任务需要的资源需求
-  ServingConfig service_config = 3; // 服务配置参数，包含运行时、环境变量等
-  string job_id = 4;            // 在线推理任务的jobid，用于关联底层任务
-  DataplaneInfo dataplane_info = 5;    // 数据平面运行情况，包含端点、状态等
+  ServingConfig serving_config = 3; // 服务配置参数，包含运行时、环境变量等
+  ServingInstanceInfo runtime_instance = 4; // 运行时实例信息
+  ServingScaleInfo last_replicas = 5;  // scale前的副本信息，记录扩缩容用于取消操作
   string description = 6;       // 推理服务的描述信息，用户提供的详细说明
-  ServingScaleInfo last_replicas = 7;  // scale前的副本信息，记录扩缩容用于取消操作
-  int32 epoch = 8;              // 服务变更纪元，用于乐观锁和版本控制
+  int32 epoch = 7;              // 服务变更纪元，用于乐观锁和版本控制
 }
 
 // ServingTaskInfo 在线推理任务基本信息对象
@@ -153,10 +152,35 @@ message ServingConfig {
     google.protobuf.Struct vllm_params = 6;  // vLLM参数，结构化的vLLM配置参数
 }
 
-// DataplaneInfo 数据平面运行信息
-message DataplaneInfo {
-    string endpoint = 1;        // 推理服务URL，外部访问的端点地址
-    int32 status = 2;           // 推理服务运行状态，如健康、不健康等
+// ServingInstanceInfo 推理服务运行时实例信息
+message ServingInstanceInfo {
+    string id = 1;              // 实例唯一标识符
+    string infer_serving_id = 2; // 关联的推理任务ID
+    string name = 3;            // 实例名称（vLLM实例，用于served model name）
+
+    // 运行时副本信息
+    int32 actual_replicas = 4;         // 当前实际运行的实例总数
+    int32 actual_prefill_replicas = 5; // 当前实际运行的P（Prefill）实例数
+    int32 actual_decoder_replicas = 6; // 当前实际运行的D（Decoder）实例数
+
+    // 运行状态信息
+    string instance_state = 7;  // 从JM收到的状态
+    int32 health_status = 8;     // 健康状态：0=未知，1=健康，2=不健康，3=降级
+    string state_reason = 9;     // 状态变更的详细原因或错误信息
+
+    // 运行时动态数据
+    google.protobuf.Struct runtime_info = 10;       // 实际运行时参数
+    google.protobuf.Struct metrics = 11;             // 性能指标（QPS、延迟、吞吐量等）
+    google.protobuf.Struct internal_endpoints = 12; // 内部服务端点（管理端口、监控端口等）
+
+    // 网络访问信息
+    string endpoint_url = 13;    // 推理服务的实际访问端点URL
+
+    // 时间戳
+    string created_at = 14;          // 创建时间
+    string updated_at = 15;          // 更新时间
+    string started_at = 16;          // 实例实际启动时间
+    string last_health_check = 17;   // 最后一次健康检查时间
 }
 
 // CreateServingTaskRequest 创建在线推理任务请求
@@ -182,7 +206,7 @@ message CreateServingTaskRequest {
   // 每个实例需要的资源，CPU、GPU、内存等
   ServingResourceDemand demand = 17 [(validate.rules).message = {required: true}];
   // 服务配置参数，运行时、环境变量等
-  ServingConfig service_config = 18 [(validate.rules).message = {required: true}];
+  ServingConfig serving_config = 18 [(validate.rules).message = {required: true}];
 }
 
 // UpdateServingTaskRequest 更新在线推理任务请求
@@ -211,7 +235,7 @@ message UpdateServingTaskRequest {
   // 每个副本需要的资源，更新后的资源需求
   ServingResourceDemand demand = 18;
   // 服务配置参数，更新后的配置
-  ServingConfig service_config = 19;
+  ServingConfig serving_config = 19;
 }
 
 // ScaleServingTaskRequest 扩缩容在线推理任务请求

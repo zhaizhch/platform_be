@@ -33,4 +33,24 @@ var (
 	UpdateFailedByValidation = Factory.RegisterCode("100121", "UpdateFailedByValidation", codes.InvalidArgument, http.StatusBadRequest)
 	// UpdateFailedByConflict failed to update serving task as duplicate contraints
 	UpdateFailedByConflict = Factory.RegisterCode("100122", "UpdateFailedByConflict", codes.FailedPrecondition, http.StatusConflict)
+
+	// PublishServingTaskFailed failed to publish serving task
+	PublishServingTaskFailed = Factory.RegisterCode("100123", "PublishServingTaskFailed", codes.Internal, http.StatusInternalServerError)
+	// PublishFailedByValidation failed to publish serving task without passing validation
+	PublishFailedByValidation = Factory.RegisterCode("100124", "PublishFailedByValidation", codes.InvalidArgument, http.StatusBadRequest)
+	// PublishFailedByConflict failed to publish serving task as duplicate contraints
+	PublishFailedByConflict = Factory.RegisterCode("100125", "PublishFailedByConflict", codes.FailedPrecondition, http.StatusConflict)
+
+	// InferServiceNotFound inference service not found
+	InferServiceNotFound = Factory.RegisterCode("100131", "InferServiceNotFound", codes.NotFound, http.StatusNotFound)
+	// GetInferServiceFailed failed to get inference service
+	GetInferServiceFailed = Factory.RegisterCode("100132", "GetInferServiceFailed", codes.Internal, http.StatusInternalServerError)
+	// CreateInferServiceFailed failed to create inference service
+	CreateInferServiceFailed = Factory.RegisterCode("100133", "CreateInferServiceFailed", codes.Internal, http.StatusInternalServerError)
+	// DeleteInferServiceFailed failed to delete inference service
+	DeleteInferServiceFailed = Factory.RegisterCode("100134", "DeleteInferServiceFailed", codes.Internal, http.StatusInternalServerError)
+	// UpdateInferServiceFailed failed to update meta of inference service
+	UpdateInferServiceFailed = Factory.RegisterCode("100135", "UpdateInferServiceFailed", codes.Internal, http.StatusInternalServerError)
+	// ListInferServiceFailed failed to list inference services
+	ListInferServiceFailed = Factory.RegisterCode("100136", "ListInferServiceFailed", codes.Internal, http.StatusInternalServerError)
 )

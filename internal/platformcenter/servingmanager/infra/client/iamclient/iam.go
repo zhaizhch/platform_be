@@ -2,26 +2,109 @@ package iamclient
 
 import (
 	"context"
+	"fmt"
 
+	"gitlab.bjuci.io/platform-be/internal/common/codes"
+	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 )
+
+// 定义模式权限结构
+type ModePermissions struct {
+	UserMode       string // 用户模式下的权限
+	ManagementMode string // 管理模式下的权限
+}
+
+// 定义动作和IAM权限映射表，支持用户模式和管理模式的不同权限
+var actionToPermissionMap = map[string]ModePermissions{
+	"CreateTask": {
+		UserMode:       "ViewProjectMeta",
+		ManagementMode: "",
+	},
+	"ViewTask": {
+		UserMode:       "ViewProjectMeta",
+		ManagementMode: "ViewUserTask",
+	},
+	"ModifyTask": {
+		UserMode:       "ViewProjectMeta",
+		ManagementMode: "",
+	},
+	"StartTask": {
+		UserMode:       "ViewProjectMeta",
+		ManagementMode: "",
+	},
+	"StopTask": {
+		UserMode:       "ViewProjectMeta",
+		ManagementMode: "OperateUserTask",
+	},
+	"DeleteTask": {
+		UserMode:       "ViewProjectMeta",
+		ManagementMode: "OperateUserTask",
+	},
+	"PublishTask": {
+		UserMode:       "ViewProjectMeta",
+		ManagementMode: "",
+	},
+	"CreateService": {
+		UserMode:       "CreateSharedInferenceService",
+		ManagementMode: "",
+	},
+	"ViewService": {
+		UserMode:       "ViewSharedInferenceService",
+		ManagementMode: "ViewSharedInferenceService",
+	},
+	"ModifyService": {
+		UserMode:       "",
+		ManagementMode: "ModifySharedInferenceServiceMeta",
+	},
+	"DeleteService": {
+		UserMode:       "",
+		ManagementMode: "DeleteSharedInferenceService",
+	},
+}
+
+// getPermissionForAction 根据动作和模式获取对应权限
+// 返回值：
+// - string：对应的权限名称，如果动作不存在则返回空字符串
+// - bool：是否找到对应的动作权限配置
+func getPermissionForAction(action string, inManagementMode bool) (string, bool) {
+	permissions, exists := actionToPermissionMap[action]
+	if !exists {
+		return "", false
+	}
+
+	if inManagementMode {
+		return permissions.ManagementMode, true
+	}
+	return permissions.UserMode, true
+}
 
 // CheckAuth 检查用户在当前组织单元中对指定操作的权限
 //
 // 该函数用于验证用户是否有权限在指定项目中执行特定操作。
 // 通过调用 IAM 服务的接口来验证用户权限，支持细粒度的权限控制。
+// 支持用户模式和管理模式两种权限校验模式。
 //
 // 参数：
 // - ctx context.Context：上下文，用于传递请求信息和超时控制
 // - h *common.Header：请求头信息，包含用户身份和组织上下文
 // - action string：要检查的操作名称（如 "CreateTask", "ViewTask", "DeleteTask"）
-// - project *types.UUID：项目ID，为空时检查组织级别权限
+// - queueID *types.UUID：队列ID，不空时检查队列级别权限
 //
 // 返回值：
 // - error：如果用户有权限则返回 nil；如果无权限或检查失败则返回相应错误
-func CheckAuth(ctx context.Context, h *common.Header, action string, project *types.UUID) error {
-	// TODO - 调用IAM的接口，并在需要时转换错误返回
+func CheckAuth(ctx context.Context, h *common.Header, action string, queueID *types.UUID) error {
+	// 根据动作和模式获取对应的权限
+	permission, exists := getPermissionForAction(action, h.Context.InManagementMode)
+	if !exists {
+		// 如果找不到对应的权限配置，返回错误
+		return errors.NewRPCError(codes.UnknownInternalError, fmt.Sprintf("not found the permission for %s", action))
+	}
+
+	// TODO - 调用IAM的接口验证权限，并在需要时转换错误返回
+	// 这里应该调用实际的IAM服务来验证用户是否具有指定的权限
+	_ = permission // 暂时忽略权限参数，等待实际实现
 	return nil
 }
 

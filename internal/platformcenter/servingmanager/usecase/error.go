@@ -59,3 +59,8 @@ func NewErrInternal(cause error) error {
 func NewErrInternalWithMessage(message string) error {
 	return fmt.Errorf("%s: %w", message, api.ErrInternal)
 }
+
+// NewErrConflict creates a conflict error with a descriptive message.
+func NewErrConflict(message string) error {
+	return fmt.Errorf("%s: %w", message, api.ErrConflict)
+}

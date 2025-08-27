@@ -36,17 +36,17 @@ func NewExternalClient() ExternalClient {
 // ===========================================
 
 // CheckAuth 检查用户权限
-func (c *realExternalClient) CheckAuth(ctx context.Context, h *common.Header, action string, project *types.UUID) error {
-	return iamclient.CheckAuth(ctx, h, action, project)
+func (c *realExternalClient) CheckAuth(ctx context.Context, h *common.Header, action string, queueID *types.UUID) error {
+	return iamclient.CheckAuth(ctx, h, action, queueID)
 }
 
 // GetOrgUnitUserTree 获取用户模式下的组织单元树
-func (c *realExternalClient) GetOrgUnitUserTree(ctx context.Context, h *common.Header) (orgs, projs map[types.UUID]string, err error) {
+func (c *realExternalClient) GetOrgUnitUserTree(ctx context.Context, h *common.Header, scopeType types.OwnerType) (orgs, projs map[types.UUID]string, err error) {
 	return iamclient.GetOrgUnitUserTree(ctx, h)
 }
 
 // GetOrgUnitMgmtTree 获取管理员模式下的组织单元树
-func (c *realExternalClient) GetOrgUnitMgmtTree(ctx context.Context, h *common.Header) (orgs, projs map[types.UUID]string, err error) {
+func (c *realExternalClient) GetOrgUnitMgmtTree(ctx context.Context, h *common.Header, scopeType types.OwnerType) (orgs, projs map[types.UUID]string, err error) {
 	return iamclient.GetOrgUnitMgmtTree(ctx, h)
 }
 
