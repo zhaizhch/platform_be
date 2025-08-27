@@ -10,7 +10,7 @@ class TestRTManagerSimple:
         """基础操作测试 - 使用现有的ctx fixture"""
         # 使用现有的ctx fixture获取服务
         platformcenter = ctx.grpc_server("PlatformCenter")
-        ctx.start_all()
+        platformcenter.start()
 
         client = platformcenter.client(endpoint="restful")
 
