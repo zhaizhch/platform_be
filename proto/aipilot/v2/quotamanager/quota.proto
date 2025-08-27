@@ -62,7 +62,7 @@ enum Result{
 
 message JobQuotaResponseDetail{ //单个任务申请的配额响应
   string job_id = 1 [(validate.rules).string = {uuid: true, ignore_empty: true}]; //任务ID
-  string quota_id = 2[(validate.rules).string = {uuid: true, ignore_empty: true}]; //任务所处队列的quotaID
+  string queue_id = 2[(validate.rules).string = {uuid: true, ignore_empty: true}]; //任务所处队列的queueID
   Result result = 3; // 申请是否成功
   string message = 4; // 申请结果的描述信息
 }

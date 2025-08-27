@@ -83,9 +83,9 @@ func (s *QuotaManagerService) PreCheckJobQuota(ctx context.Context, req *pb.PreC
 	return &pbcommon.BooleanResponse{Pass: true}, nil
 }
 
-// PutJobQuota updates the job quota for a given request.
+// PutJobQuota Checks if quota is enough and deducts the job quota for a given request.
 func (s *QuotaManagerService) PutJobQuota(ctx context.Context, req *pb.JobQuotaRequest) (*pb.JobQuotaResponse, error) {
-	return nil, nil
+	return s.manager.PutJobQuota(ctx, req)
 }
 
 // SaveUserStorageQuota saves the user storage quota for a given request.

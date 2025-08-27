@@ -13,7 +13,8 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/manager"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
-	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
+	pbcenter "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
+	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 )
 
 type QuotaManagerSuite struct {
@@ -47,13 +48,13 @@ func (suite *QuotaManagerSuite) TearDownSuite() {
 
 func (suite *QuotaManagerSuite) TestCreateQuota() {
 	// create platform quota
-	_, err := suite.manager.CreateQuota(context.Background(), &pb.CreateQuotaRequest{
+	_, err := suite.manager.CreateQuota(context.Background(), &pbcenter.CreateQuotaRequest{
 		Header: &pbcommon.Header{
 			User: &pbcommon.User{
 				Id: 1001,
 			},
 		},
-		EntityQuota: &pb.EntityQuota{
+		EntityQuota: &pbcenter.EntityQuota{
 			QuotaInfo: &pbcommon.QuotaInfo{
 				ComputingQuotaItemList: []*pbcommon.ComputingQuotaRequestItem{
 					{
@@ -108,13 +109,13 @@ func (suite *QuotaManagerSuite) TestCreateQuota() {
 	})
 	suite.Nil(err)
 	// create organization quota
-	_, err = suite.manager.CreateQuota(context.Background(), &pb.CreateQuotaRequest{
+	_, err = suite.manager.CreateQuota(context.Background(), &pbcenter.CreateQuotaRequest{
 		Header: &pbcommon.Header{
 			User: &pbcommon.User{
 				Id: 1001,
 			},
 		},
-		EntityQuota: &pb.EntityQuota{
+		EntityQuota: &pbcenter.EntityQuota{
 			QuotaInfo: &pbcommon.QuotaInfo{
 				ComputingQuotaItemList: []*pbcommon.ComputingQuotaRequestItem{
 					{
@@ -171,13 +172,13 @@ func (suite *QuotaManagerSuite) TestCreateQuota() {
 	})
 	suite.Nil(err)
 	// create organization quota with insufficient computing quota
-	_, err = suite.manager.CreateQuota(context.Background(), &pb.CreateQuotaRequest{
+	_, err = suite.manager.CreateQuota(context.Background(), &pbcenter.CreateQuotaRequest{
 		Header: &pbcommon.Header{
 			User: &pbcommon.User{
 				Id: 1001,
 			},
 		},
-		EntityQuota: &pb.EntityQuota{
+		EntityQuota: &pbcenter.EntityQuota{
 			QuotaInfo: &pbcommon.QuotaInfo{
 				ComputingQuotaItemList: []*pbcommon.ComputingQuotaRequestItem{
 					{
@@ -197,13 +198,13 @@ func (suite *QuotaManagerSuite) TestCreateQuota() {
 	})
 	suite.Equal(true, errors.IsError(err, codes.QuotaNotEnough))
 	// create organization quota with insufficient storage quota
-	_, err = suite.manager.CreateQuota(context.Background(), &pb.CreateQuotaRequest{
+	_, err = suite.manager.CreateQuota(context.Background(), &pbcenter.CreateQuotaRequest{
 		Header: &pbcommon.Header{
 			User: &pbcommon.User{
 				Id: 1001,
 			},
 		},
-		EntityQuota: &pb.EntityQuota{
+		EntityQuota: &pbcenter.EntityQuota{
 			QuotaInfo: &pbcommon.QuotaInfo{
 				StorageQuota: &pbcommon.StorageQuota{
 					DevelopmentQuota: &pbcommon.StorageQuotaMeta{
@@ -224,25 +225,186 @@ func (suite *QuotaManagerSuite) TestCreateQuota() {
 
 func (suite *QuotaManagerSuite) TestCreatePlatform() {
 	// create platform quota
-	_, err := suite.manager.CreateQuota(context.Background(), &pb.CreateQuotaRequest{
+	_, err := suite.manager.CreateQuota(context.Background(), &pbcenter.CreateQuotaRequest{
 		Header: &pbcommon.Header{
 			User: &pbcommon.User{
 				Id: 1001,
 			},
 		},
-		EntityQuota: &pb.EntityQuota{
+		EntityQuota: &pbcenter.EntityQuota{
 			EntityType: string(commonapi.Platform),
 			EntityId:   types.MustParseUUID("00000000-0000-0000-0000-000000000001").String(),
 		},
 	})
 	suite.Nil(err)
 
-	platformQuota, err := suite.manager.centerManager.GetQuota(context.Background(), &pb.GetQuotaRequest{
+	platformQuota, err := suite.manager.centerManager.GetQuota(context.Background(), &pbcenter.GetQuotaRequest{
 		EntityType: string(commonapi.Platform),
 		EntityId:   types.MustParseUUID("00000000-0000-0000-0000-000000000001").String(),
 	})
 	suite.Nil(err)
 	suite.NotNil(platformQuota)
 	suite.T().Logf("platformQuota: %v", platformQuota)
+
+}
+
+func (suite *QuotaManagerSuite) TestPutJobQuota() {
+	physicalMachines := []*api.PhysicalMachine{
+		&api.PhysicalMachine{
+			MachineModel:            "A100",
+			MachineCount:            100,
+			AcceleratorResourceName: "nvidia.com/gpu",
+			AcceleratorModel:        "A100",
+			AcceleratorCount:        8,
+			CPUCores:                160,
+			HostMemMiB:              1600,
+			CpuCoresLimit:           160,
+			HostMemMibLimit:         1600,
+			CreatorID:               1001,
+		},
+	}
+	err := suite.DB().CreateInBatches(physicalMachines, 10).Error
+	suite.Nil(err)
+
+	queueID1 := types.NewUUID()
+	quotaItems := make(api.PriorityComputingQuotaMap)
+	quotaItems["high"] = make(api.ComputingQuotaMap)
+	quotaItems["high"]["A100"] = &api.ComputingQuotaDetail{
+		QuotaComputingItem: api.QuotaComputingItem{
+			QuotaID:          queueID1,
+			Priority:         "high",
+			MachineModel:     "A100",
+			AcceleratorCount: 8,
+			CpuCores:         80,
+			HostMemMiB:       800,
+		},
+	}
+	suite.manager.computingQuotaCache.UpdateTotalQuotaOfQueue(queueID1, quotaItems)
+
+	queueID2 := types.NewUUID()
+	quotaItems2 := make(api.PriorityComputingQuotaMap)
+	quotaItems2["high"] = make(api.ComputingQuotaMap)
+	quotaItems2["high"]["A100"] = &api.ComputingQuotaDetail{
+		QuotaComputingItem: api.QuotaComputingItem{
+			QuotaID:          queueID2,
+			Priority:         "high",
+			MachineModel:     "A100",
+			AcceleratorCount: 8,
+			CpuCores:         80,
+			HostMemMiB:       800,
+		},
+	}
+	suite.manager.computingQuotaCache.UpdateTotalQuotaOfQueue(queueID2, quotaItems2)
+
+	queueID3 := types.NewUUID()
+	quotaItems3 := make(api.PriorityComputingQuotaMap)
+	quotaItems3["high"] = make(api.ComputingQuotaMap)
+	quotaItems3["high"]["A100"] = &api.ComputingQuotaDetail{
+		QuotaComputingItem: api.QuotaComputingItem{
+			QuotaID:          queueID3,
+			Priority:         "high",
+			MachineModel:     "A100",
+			AcceleratorCount: 8,
+			CpuCores:         80,
+			HostMemMiB:       800,
+		},
+	}
+	suite.manager.computingQuotaCache.UpdateTotalQuotaOfQueue(queueID3, quotaItems3)
+
+	job1 := &pbcommon.JobQuotaRequestDetail{
+		QuotaItems: []*pbcommon.ComputingQuotaItem{
+			&pbcommon.ComputingQuotaItem{
+				ComputingResourceSpec: &pbcommon.ComputingResourceSpec{
+					MachineModel:     "A100",
+					AcceleratorCount: 1,
+					CpuCores:         10,
+					HostMemMib:       100,
+				},
+				Replica:  4,
+				Priority: "high",
+			},
+		},
+		QueueId:  queueID1.String(),
+		JobId:    types.NewUUID().String(),
+		Priority: "high",
+	}
+
+	job2 := &pbcommon.JobQuotaRequestDetail{
+		QuotaItems: []*pbcommon.ComputingQuotaItem{
+			&pbcommon.ComputingQuotaItem{
+				ComputingResourceSpec: &pbcommon.ComputingResourceSpec{
+					MachineModel:     "A100",
+					AcceleratorCount: 10,
+					CpuCores:         10,
+					HostMemMib:       100,
+				},
+				Replica:  4,
+				Priority: "high",
+			},
+		},
+		QueueId:  queueID2.String(),
+		JobId:    types.NewUUID().String(),
+		Priority: "high",
+	}
+
+	job3 := &pbcommon.JobQuotaRequestDetail{
+		QuotaItems: []*pbcommon.ComputingQuotaItem{
+			&pbcommon.ComputingQuotaItem{
+				ComputingResourceSpec: &pbcommon.ComputingResourceSpec{
+					MachineModel:     "A100",
+					AcceleratorCount: 1,
+					CpuCores:         10,
+					HostMemMib:       100,
+				},
+				Replica:  6,
+				Priority: "high",
+			},
+		},
+		QueueId:  queueID3.String(),
+		JobId:    types.NewUUID().String(),
+		Priority: "high",
+	}
+
+	// 先测试单个job
+	reply, err := suite.manager.PutJobQuota(context.Background(), &pb.JobQuotaRequest{
+		JobQuotaDetailList: []*pbcommon.JobQuotaRequestDetail{
+			job3,
+		},
+	})
+	suite.Nil(err)
+	suite.NotNil(reply)
+	suite.Equal(1, len(reply.Items))
+	suite.Equal(queueID3.String(), reply.Items[0].QueueId)
+	suite.Equal(pb.Result_SUCCESS, reply.Items[0].Result)
+	suite.Equal("", reply.Items[0].Message)
+	suite.Equal(job3.JobId, reply.Items[0].JobId)
+
+	// 测试批量job
+	job4 := job3
+	job4.JobId = types.NewUUID().String()
+	reply, err = suite.manager.PutJobQuota(context.Background(), &pb.JobQuotaRequest{
+		JobQuotaDetailList: []*pbcommon.JobQuotaRequestDetail{
+			job1, job2, job4,
+		},
+	})
+	suite.Nil(err)
+	suite.NotNil(reply)
+	for _, r := range reply.Items {
+		// queue1中拥有8个A100，job1申请4个，能满足
+		suite.T().Logf("reply of job: %v", reply)
+		if r.QueueId == queueID1.String() {
+			suite.Equal(pb.Result_SUCCESS, r.Result)
+			//job2 申请的资源超过单机限制
+		} else if r.QueueId == queueID2.String() {
+			suite.Equal(pb.Result_PRECHECK_FAILED, r.Result)
+			suite.Contains(r.Message, "QuotaPreCheckErr(01007): AllocateQuota PreCheck failed: the requested "+
+				"acceleratorCount exceeds the per-node physical limit. machineModel A100, requested: 10, available: 8")
+			// job4 申请的资源超过剩余配额，队列中共有8个，job3在上面已经申请了6个，job4再申请6个，超出剩余配额4个
+		} else if r.QueueId == queueID3.String() {
+			suite.Equal(pb.Result_FAILED, r.Result)
+			suite.Contains(r.Message, "QuotaNotEnough(010001): insufficient quota to start ")
+			suite.Contains(r.Message, "err: insufficient AcceleratorCount. available=2 request:6")
+		}
+	}
 
 }
