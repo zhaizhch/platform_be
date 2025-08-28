@@ -66,6 +66,18 @@ const (
 )
 
 // OwnerType 资源所有者类型
+// 
+// 设计思路：
+// 1. 使用 int 类型而非 string，提供更好的性能和类型安全
+// 2. 从 1 开始编号，避免零值混淆，确保所有有效值都是正数
+// 3. 提供双向映射（int <-> string），支持与 proto/API 层的字符串表示转换
+// 4. 实现 String() 方法，支持标准的字符串化操作
+// 5. 提供解析和验证方法，确保类型转换的安全性
+// 
+// 适用场景：
+// - 数据库存储：使用 int 类型，节省存储空间
+// - API 交互：通过 String() 方法转换为字符串
+// - Proto 消息：通过映射表与 proto 枚举值对应
 type OwnerType int
 
 const (
@@ -74,3 +86,52 @@ const (
 	OwnerTypeOrganization                      // 组织
 	OwnerTypePlatform                          // 平台
 )
+
+// OwnerTypeStringMap 所有者类型到字符串的映射
+// 用于将内部 int 枚举值转换为 API/Proto 层使用的字符串表示
+var OwnerTypeStringMap = map[OwnerType]string{
+	OwnerTypeUser:         "PERSONAL",
+	OwnerTypeProject:      "PROJECT",
+	OwnerTypeOrganization: "ORGANIZATION",
+	OwnerTypePlatform:     "PLATFORM",
+}
+
+// StringToOwnerTypeMap 字符串到所有者类型的反向映射
+// 用于将 API/Proto 层的字符串表示转换为内部 int 枚举值
+var StringToOwnerTypeMap = map[string]OwnerType{
+	"PERSONAL":     OwnerTypeUser,
+	"PROJECT":      OwnerTypeProject,
+	"ORGANIZATION": OwnerTypeOrganization,
+	"PLATFORM":     OwnerTypePlatform,
+}
+
+// String 返回 OwnerType 的字符串表示
+// 实现 fmt.Stringer 接口，支持标准的字符串化操作
+// 返回与 proto 枚举对应的字符串值，用于 API 响应和日志输出
+func (ot OwnerType) String() string {
+	if str, ok := OwnerTypeStringMap[ot]; ok {
+		return str
+	}
+	// 对于无效值返回空字符串，避免返回 "UNSPECIFIED" 造成混淆
+	return ""
+}
+
+// ParseOwnerType 从字符串解析 OwnerType
+// 用于将 API 请求中的字符串参数转换为内部枚举类型
+// 参数 s: 字符串表示的所有者类型（如 "PERSONAL", "PROJECT" 等）
+// 返回值: 对应的 OwnerType 枚举值，无效输入返回 0
+func ParseOwnerType(s string) OwnerType {
+	if ot, ok := StringToOwnerTypeMap[s]; ok {
+		return ot
+	}
+	// 返回 0 表示无效值，调用方需要检查 IsValid() 来验证
+	return 0
+}
+
+// IsValid 检查 OwnerType 是否为有效的枚举值
+// 用于验证从外部输入解析得到的枚举值是否合法
+// 返回 true 表示该值在预定义的枚举范围内
+func (ot OwnerType) IsValid() bool {
+	_, ok := OwnerTypeStringMap[ot]
+	return ok
+}
