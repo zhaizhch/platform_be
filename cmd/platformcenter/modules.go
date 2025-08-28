@@ -25,7 +25,7 @@ func BuildServices(platformServer server.PlatformServer, args *Arguments) ([]ser
 	}
 
 	//Project manager use same controller with QM, so they will use the same QuotaManagerEndpoint
-	projectManagerService, err := pmsvc.NewPlatformPMService(args.QuotaManagerEndpoint)
+	projectManagerService, err := pmsvc.NewPlatformPMService(args.QuotaManagerEndpoint, platformServer.GetComponents())
 	if err != nil {
 		zap.S().Errorf("failed to create project manager service: %v", err)
 		return nil, errors.NewRPCError(codes.CreateServiceError, "failed to create project manager service")

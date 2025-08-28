@@ -21,7 +21,6 @@ func TestAuthz(t *testing.T) {
 	ds := types.NewDatabaseWithDataSuite(
 		"../../../deploy/platform/init/iam.sql",
 		&iamapi.User{},
-		&pmapi.OrganizationProject{},
 		&pmapi.UserPeerRelation{},
 		&pmapi.UserRelationRoles{},
 	)
@@ -42,12 +41,6 @@ func (s *AuthzTestSuite) InitTestData() {
 	s.organizationID = types.NewUUID()
 	s.projectID = types.NewUUID()
 
-	organizationProject := []pmapi.OrganizationProject{
-		pmapi.OrganizationProject{
-			OrganizationID: s.organizationID,
-			ProjectID:      s.projectID,
-		},
-	}
 	userPeerRelations := []pmapi.UserPeerRelation{
 		pmapi.UserPeerRelation{
 			UserID:   1,
@@ -94,7 +87,6 @@ func (s *AuthzTestSuite) InitTestData() {
 		},
 	}
 
-	s.DB().Create(&organizationProject)
 	s.DB().CreateInBatches(&userPeerRelations, len(userPeerRelations))
 	s.DB().CreateInBatches(&userRelationRoles, len(userRelationRoles))
 }
@@ -140,7 +132,7 @@ func (s *AuthzTestSuite) TestVerifyPermissionsPositive() {
 	}
 
 	for _, tt := range tests {
-		pass, gotLackedItems, gotErr := VerifyPermissions(tt.userID, tt.permissionList, tt.inManagementMode)
+		pass, gotLackedItems, gotErr := VerifyPermissions(tt.userID, tt.permissionList, tt.inManagementMode, false)
 
 		s.Assert().Equal(true, pass)
 		s.Assert().Equal(nil, gotErr)

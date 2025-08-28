@@ -49,6 +49,14 @@ message UserBasicInfo{
   repeated string global_role_display_name_list = 8;
 }
 
+message UserSimplifiedInfo{
+  int64 user_id = 1  [json_name = "id"];
+  string user_name = 2;
+  string display_name = 3;
+  string email = 4;
+  bool user_deleted = 5;
+}
+
 message GetUserListRequest{
   aipilot.v2.common.Header header = 1;
 

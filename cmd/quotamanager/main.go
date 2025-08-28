@@ -76,7 +76,7 @@ func main() {
 	}
 
 	quotaService, _ := service.NewQuotaManagerService(quotaServer.GetComponents().GetDB())
-	pmcService, _ := pmcsrv.NewPMCService(quotaServer.GetComponents().GetDB(), quotaServer.GetResourceClient())
+	pmcService, _ := pmcsrv.NewPMCService(quotaServer.GetComponents(), quotaServer.GetResourceClient())
 
 	quotaServer.RegisterService(quotaService)
 	quotaServer.RegisterService(pmcService)
