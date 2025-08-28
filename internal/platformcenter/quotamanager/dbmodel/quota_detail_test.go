@@ -55,7 +55,7 @@ func (suite *QuotaDetailSuite) TestListQuotaDetailByOwner() {
 		AcceleratorCount: 2,
 		CpuCores:         8,
 		HostMemMiB:       16384,
-		Priority:         "high",
+		Priority:         api.High,
 	}
 	item2 := &api.QuotaComputingItem{
 		BaseModel:        types.BaseModel{ID: types.NewUUID()},
@@ -64,7 +64,7 @@ func (suite *QuotaDetailSuite) TestListQuotaDetailByOwner() {
 		AcceleratorCount: 2,
 		CpuCores:         8,
 		HostMemMiB:       16384,
-		Priority:         "medium",
+		Priority:         api.Guaranteed,
 	}
 	err := suite.DB().Create(binding).Error
 	assert.NoError(suite.T(), err)
@@ -89,12 +89,12 @@ func (suite *QuotaDetailSuite) TestListQuotaDetailByOwner() {
 
 	// 查询场景2：按 priority 查询
 	params = &QuotaQueryParams{
-		Priority: "high",
+		Priority: api.High,
 	}
 	result, err = suite.accessor.ListQuotaDetailByOwner(suite.DB(), params)
 	assert.NoError(suite.T(), err)
 	assert.NotEmpty(suite.T(), result)
-	assert.Equal(suite.T(), "high", result[0].Priority)
+	assert.Equal(suite.T(), api.High, result[0].Priority)
 
 	// 查询场景3：无匹配记录
 	params = &QuotaQueryParams{
@@ -138,7 +138,7 @@ func (suite *QuotaDetailSuite) TestSumQuotaDetail() {
 		AcceleratorCount: 4,
 		CpuCores:         16,
 		HostMemMiB:       32768,
-		Priority:         "low",
+		Priority:         api.NonGuaranteed,
 	}
 	item2 := &api.QuotaComputingItem{
 		BaseModel:        types.BaseModel{ID: types.NewUUID()},
@@ -147,7 +147,7 @@ func (suite *QuotaDetailSuite) TestSumQuotaDetail() {
 		AcceleratorCount: 4,
 		CpuCores:         16,
 		HostMemMiB:       32768,
-		Priority:         "low",
+		Priority:         api.NonGuaranteed,
 	}
 	err := suite.DB().Create(binding).Error
 	assert.NoError(suite.T(), err)

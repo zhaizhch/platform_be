@@ -43,7 +43,7 @@ func (suite *QuotaItemSuite) TestQuotaItem() {
 			CpuCores:         4,
 			HostMemMiB:       8,
 			AcceleratorCount: 1,
-			Priority:         "high",
+			Priority:         api.High,
 			CreatorID:        1,
 		},
 		{
@@ -52,10 +52,10 @@ func (suite *QuotaItemSuite) TestQuotaItem() {
 			},
 			QuotaID:          quotaID,
 			MachineModel:     "A100",
-			CpuCores:         8,
-			HostMemMiB:       16,
-			AcceleratorCount: 2,
-			Priority:         "medium",
+			CpuCores:         12,
+			HostMemMiB:       24,
+			AcceleratorCount: 3,
+			Priority:         api.Guaranteed,
 			CreatorID:        1,
 		},
 	}
@@ -73,7 +73,7 @@ func (suite *QuotaItemSuite) TestQuotaItem() {
 		suite.T().Logf("origin quota item: %+v", quotaItems[i])
 	}
 	quotaItemList2, err := suite.accessor.ListComputeQuotaItems(suite.DB(), &QuotaQueryParams{
-		Priority:     "high",
+		Priority:     api.High,
 		MachineModel: "V100",
 		QuotaID:      quotaID,
 	})
