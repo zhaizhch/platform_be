@@ -27,6 +27,7 @@ CREATE INDEX IF NOT EXISTS idx_organization_deleted ON organizations (status) WH
 -- 项目表
 CREATE TABLE IF NOT EXISTS projects (
     id UUID PRIMARY KEY,
+    organization_id UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
     -- name组织内唯一
     name VARCHAR(255) NOT NULL,
     creator BIGINT NOT NULL,
@@ -42,13 +43,17 @@ CREATE TABLE IF NOT EXISTS projects (
 CREATE INDEX IF NOT EXISTS idx_project_status ON projects (status) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_project_creator ON projects (creator) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_project_owner ON projects (owner) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_project_organization ON projects (organization_id) WHERE deleted_at IS NULL;
 -- 用于查询已经删除但存储未删除的记录
 CREATE INDEX IF NOT EXISTS idx_project_deleted ON projects (status) WHERE deleted_at IS NOT NULL;
+
 
 
 -- 队列表
 CREATE TABLE IF NOT EXISTS queues (
     id UUID PRIMARY KEY,
+    -- 由于所有业务逻辑删除目前均为软删，ON DELETE CASCADE在业务逻辑执中不起实际作用
+    project_id UUID NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
     -- queue name项目内唯一
     name VARCHAR(255) NOT NULL,
     creator BIGINT NOT NULL,
@@ -61,41 +66,12 @@ CREATE TABLE IF NOT EXISTS queues (
 
 CREATE INDEX IF NOT EXISTS idx_queue_status ON queues (status) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_queue_creator ON queues (creator) WHERE deleted_at IS NULL;
-
--- 组织项目关系表
-CREATE TABLE IF NOT EXISTS organization_projects (
-    id UUID PRIMARY KEY,
-    -- 由于所有业务逻辑删除目前均为软删，ON DELETE CASCADE暂时对通过业务逻辑执行的不起实际作用
-    organization_id UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
-    project_id UUID NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    deleted_at TIMESTAMP,
-    UNIQUE (organization_id, project_id)
-);
-
-CREATE INDEX IF NOT EXISTS idx_organization_id ON organization_projects (organization_id) WHERE deleted_at IS NULL;
-CREATE INDEX IF NOT EXISTS idx_project_id ON organization_projects (project_id) WHERE deleted_at IS NULL;
-
--- 项目队列关系表
-CREATE TABLE IF NOT EXISTS project_queues (
-    id UUID PRIMARY KEY,
-    -- 由于所有业务逻辑删除目前均为软删，ON DELETE CASCADE暂时对通过业务逻辑执行的不起实际作用
-    project_id UUID NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-    queue_id UUID NOT NULL REFERENCES queues(id) ON DELETE CASCADE,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    deleted_at TIMESTAMP,
-    UNIQUE (project_id, queue_id)
-);
-
-CREATE INDEX IF NOT EXISTS idx_project_queue_project ON project_queues (project_id) WHERE deleted_at IS NULL;
-CREATE INDEX IF NOT EXISTS idx_project_queue_queue ON project_queues (queue_id) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_queue_project ON queues (project_id) WHERE deleted_at IS NULL;
 
 -- 用户与所在组织/项目/队列关系表
 CREATE TABLE IF NOT EXISTS user_peer_relations (
     id UUID PRIMARY KEY,
-    -- 由于所有业务逻辑删除目前均为软删，ON DELETE CASCADE暂时对通过业务逻辑执行的不起实际作用
+    -- 由于所有业务逻辑删除目前均为软删，ON DELETE CASCADE在业务逻辑执中不起实际作用
     user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     peer_type VARCHAR(127) NOT NULL,
     peer_id UUID NOT NULL,
@@ -128,10 +104,11 @@ CREATE INDEX IF NOT EXISTS idx_status_deleted ON user_peer_relations (status) WH
 -- 此表总是和user_peer_relations一起使用
 CREATE TABLE IF NOT EXISTS user_relation_roles (
     id UUID PRIMARY KEY,
-    -- 由于所有业务逻辑删除目前均为软删，ON DELETE CASCADE暂时对通过业务逻辑执行的不起实际作用
+    -- 由于所有业务逻辑删除目前均为软删，ON DELETE CASCADE在业务逻辑执中不起实际作用
     user_peer_relation_id UUID NOT NULL REFERENCES user_peer_relations(id) ON DELETE CASCADE,
     role_id BIGINT NOT NULL REFERENCES roles(id),
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     deleted_at TIMESTAMP,
     UNIQUE (user_peer_relation_id, role_id)
 );

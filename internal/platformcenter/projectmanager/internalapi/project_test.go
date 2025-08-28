@@ -1,6 +1,7 @@
 package internalapi
 
 import (
+	"log"
 	"testing"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
@@ -22,7 +23,6 @@ func TestProjectAPI(t *testing.T) {
 		&iamapi.User{},
 		&pmapi.Organization{},
 		&pmapi.Project{},
-		&pmapi.OrganizationProject{},
 		&pmapi.UserPeerRelation{},
 	)
 	suite.Run(t, &ProjectTestSuite{DatabaseSuiteWithData: ds})
@@ -64,17 +64,20 @@ func (s *ProjectTestSuite) InitTestData() {
 	}
 	projects := []pmapi.Project{
 		pmapi.Project{
-			BaseModel: types.BaseModel{ID: s.projectIDs[0]},
-			Name:      "test-org1-proj1",
-			Creator:   1,
-			Owner:     1,
-			Status:    "active",
-		},
-	}
-	orgProjects := []pmapi.OrganizationProject{
-		pmapi.OrganizationProject{
+			BaseModel:      types.BaseModel{ID: s.projectIDs[0]},
+			Name:           "test-org1-proj1",
+			Creator:        1,
+			Owner:          1,
+			Status:         "active",
 			OrganizationID: s.organizationIDs[0],
-			ProjectID:      s.projectIDs[0],
+		},
+		pmapi.Project{
+			BaseModel:      types.BaseModel{ID: s.projectIDs[1]},
+			Name:           "test-org1-proj2",
+			Creator:        1,
+			Owner:          1,
+			Status:         "active",
+			OrganizationID: s.organizationIDs[0],
 		},
 	}
 
@@ -97,11 +100,28 @@ func (s *ProjectTestSuite) InitTestData() {
 			PeerID:   s.organizationIDs[1],
 			Status:   "active",
 		},
+		pmapi.UserPeerRelation{
+			UserID:   2,
+			PeerType: "project",
+			PeerID:   s.projectIDs[0],
+			Status:   "active",
+		},
+		pmapi.UserPeerRelation{
+			UserID:   2,
+			PeerType: "project",
+			PeerID:   s.projectIDs[1],
+			Status:   "active",
+		},
+		pmapi.UserPeerRelation{
+			UserID:   2,
+			PeerType: "organization",
+			PeerID:   s.organizationIDs[0],
+			Status:   "active",
+		},
 	}
 
 	s.DB().CreateInBatches(&organizations, len(organizations))
 	s.DB().CreateInBatches(&projects, len(projects))
-	s.DB().CreateInBatches(&orgProjects, len(orgProjects))
 	s.DB().CreateInBatches(&userPeerRelation, len(userPeerRelation))
 }
 
@@ -178,7 +198,7 @@ func (s *ProjectTestSuite) TestGetOrgNamesWithIDs() {
 	tests := []struct {
 		targets           []OrgUnit
 		returnAncestor    bool
-		expectOrgUnitsMap map[string]OrgUnitWithAncestor
+		expectOrgUnitsMap map[string]OrgUnitInTree
 	}{
 		//TODO - add more test case after the tested API is implemented
 		{
@@ -193,18 +213,18 @@ func (s *ProjectTestSuite) TestGetOrgNamesWithIDs() {
 				},
 			},
 			returnAncestor: true,
-			expectOrgUnitsMap: map[string]OrgUnitWithAncestor{
-				s.organizationIDs[0].String(): OrgUnitWithAncestor{
+			expectOrgUnitsMap: map[string]OrgUnitInTree{
+				s.organizationIDs[0].String(): OrgUnitInTree{
 					Type: "organization",
 					ID:   s.organizationIDs[0],
 					Name: "test-org1",
 				},
 
-				s.projectIDs[0].String(): OrgUnitWithAncestor{
+				s.projectIDs[0].String(): OrgUnitInTree{
 					Type: "project",
 					ID:   s.projectIDs[0],
 					Name: "test-org1-proj1",
-					Parent: &OrgUnitWithAncestor{
+					Parent: &OrgUnitInTree{
 						Type: "organization",
 						ID:   s.organizationIDs[0],
 						Name: "test-org1",
@@ -220,7 +240,7 @@ func (s *ProjectTestSuite) TestGetOrgNamesWithIDs() {
 		s.Assert().True(badIDs == nil)
 		//replace this check to following real check after the tested api is implemented
 		s.Assert().True(gotOrgUnitsMap == nil)
-		//s.Assert().True(EqualOrgUnitWithAncestorMap(tt.expectOrgUnitsMap, gotOrgUnitsMap))
+		//s.Assert().True(EqualOrgUnitInTreeMap(tt.expectOrgUnitsMap, gotOrgUnitsMap))
 	}
 }
 
@@ -229,18 +249,18 @@ func (s *ProjectTestSuite) TestGetUserLocatedOrgUnitTree() {
 	tests := []struct {
 		name                 string
 		userID               int64
-		expectedOrgUnitsInfo []OrgUnitWithAncestor
+		returnFromTop        bool
+		expectedOrgUnitsInfo []*OrgUnitInTree
 	}{
-		//TODO - add more test case after the tested API is implemented
 		{
 			name:   "get tree structure that user-1 locates",
 			userID: 1,
-			expectedOrgUnitsInfo: []OrgUnitWithAncestor{
+			expectedOrgUnitsInfo: []*OrgUnitInTree{
 				{
 					Type: "project",
 					ID:   s.projectIDs[0],
 					Name: "test-org1-proj1",
-					Parent: &OrgUnitWithAncestor{
+					Parent: &OrgUnitInTree{
 						Type: "organization",
 						ID:   s.organizationIDs[0],
 						Name: "test-org1",
@@ -253,20 +273,91 @@ func (s *ProjectTestSuite) TestGetUserLocatedOrgUnitTree() {
 				},
 			},
 		},
+		{
+			name:   "get tree structure that user-2 locates",
+			userID: 2,
+			expectedOrgUnitsInfo: []*OrgUnitInTree{
+				{
+					Type: "project",
+					ID:   s.projectIDs[0],
+					Name: "test-org1-proj1",
+					Parent: &OrgUnitInTree{
+						Type: "organization",
+						ID:   s.organizationIDs[0],
+						Name: "test-org1",
+					},
+				},
+				{
+					Type: "project",
+					ID:   s.projectIDs[1],
+					Name: "test-org1-proj2",
+					Parent: &OrgUnitInTree{
+						Type: "organization",
+						ID:   s.organizationIDs[0],
+						Name: "test-org1",
+					},
+				},
+			},
+		},
+		{
+			name:          "get tree structure that user-1 locates",
+			userID:        1,
+			returnFromTop: true,
+			expectedOrgUnitsInfo: []*OrgUnitInTree{
+				{
+					Type: "organization",
+					ID:   s.organizationIDs[1],
+					Name: "test-org2",
+				},
+				{
+					Type: "organization",
+					ID:   s.organizationIDs[0],
+					Name: "test-org1",
+					Children: []*OrgUnitInTree{
+						{
+							Type: "project",
+							ID:   s.projectIDs[0],
+							Name: "test-org1-proj1",
+						},
+					},
+				},
+			},
+		},
+		{
+			name:          "get tree structure that user-2 locates",
+			userID:        2,
+			returnFromTop: true,
+			expectedOrgUnitsInfo: []*OrgUnitInTree{
+				{
+					Type: "organization",
+					ID:   s.organizationIDs[0],
+					Name: "test-org1",
+					Children: []*OrgUnitInTree{
+						{
+							Type: "project",
+							ID:   s.projectIDs[0],
+							Name: "test-org1-proj1",
+						},
+						{
+							Type: "project",
+							ID:   s.projectIDs[1],
+							Name: "test-org1-proj2",
+						},
+					},
+				},
+			},
+		},
 	}
 
 	for _, tt := range tests {
-		gotOrgUnits, gotErr := GetUserLocatedOrgUnitTree(tt.userID)
+		gotOrgUnits, gotErr := GetUserLocatedOrgUnitTree(s.DB(), tt.userID, tt.returnFromTop)
+		log.Println("got , expect ", gotOrgUnits, tt.expectedOrgUnitsInfo)
 		s.Assert().Equal(nil, gotErr)
+		s.Assert().True(
+			EqualOrgUnitInTreeMap(
+				OrgUnitInTreeSliceToMap(tt.expectedOrgUnitsInfo),
+				OrgUnitInTreeSliceToMap(gotOrgUnits)),
+		)
 
-		//replace this check to following real check after the tested api is implemented
-		s.Assert().True(gotOrgUnits == nil)
-		/*
-			s.Assert().True(
-				EqualOrgUnitWithAncestorMap(
-					OrgUnitWithAncestorSliceToMap(tt.expectedOrgUnitsInfo),
-					OrgUnitWithAncestorSliceToMap(gotOrgUnits)),
-				)
-		*/
 	}
 }

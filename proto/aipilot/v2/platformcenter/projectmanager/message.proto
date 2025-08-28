@@ -12,7 +12,6 @@ import "aipilot/v2/common/quota_meta.proto";
 import "aipilot/v2/platformcenter/authmanager/role_permission_message.proto";
 import "aipilot/v2/platformcenter/authmanager/user_message.proto";
 
-
 //create organization or project
 message CreateOrgUnitRequest{
   aipilot.v2.common.Header header= 1;
@@ -71,9 +70,9 @@ message OrgUnitInfo{
   //name
   string name = 2;
   //creator user's basic info
-  aipilot.v2.platformcenter.authmanager.UserBasicInfo creator = 3;
+  aipilot.v2.platformcenter.authmanager.UserSimplifiedInfo creator = 3;
   //owner user's basic info
-  aipilot.v2.platformcenter.authmanager.UserBasicInfo owner = 4;
+  aipilot.v2.platformcenter.authmanager.UserSimplifiedInfo owner = 4;
   //status
   string status = 5;
   //create time
@@ -183,7 +182,7 @@ message MemberRoleItem{
   //mark current member is owner or not
   bool is_owner = 1;
   //user's basic info
-  aipilot.v2.platformcenter.authmanager.UserBasicInfo user_info = 2;
+  aipilot.v2.platformcenter.authmanager.UserSimplifiedInfo user_info = 2;
   //user's role list
   repeated aipilot.v2.platformcenter.authmanager.RoleBasicInfo role_list = 3;
 }
@@ -251,7 +250,7 @@ message QueueInfo{
   //queue name
   string name = 2;
   //creator user's basic info
-  aipilot.v2.platformcenter.authmanager.UserBasicInfo creator = 3;
+  aipilot.v2.platformcenter.authmanager.UserSimplifiedInfo creator = 3;
   //queue status
   string status = 4;
   //create time
@@ -299,7 +298,7 @@ message GetQueueMembersRequest{
 
 message QueueMemberItem{
   //user's basic info
-  aipilot.v2.platformcenter.authmanager.UserBasicInfo user_info = 1;
+  aipilot.v2.platformcenter.authmanager.UserSimplifiedInfo user_info = 1;
   //if current member is privileged user
   bool is_privileged_user = 2;
 }

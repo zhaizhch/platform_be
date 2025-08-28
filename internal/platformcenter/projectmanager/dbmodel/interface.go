@@ -9,17 +9,24 @@ import (
 // ProjectManagementDBModel organization/project/queue DB query operations' interface
 type ProjectManagementDBModel interface {
 	// GetOrganizationList get organization list with query params
-	GetOrganizationList(db *gorm.DB, queryParams api.OrganizationQuery) ([]*api.Organization, error)
+	GetOrganizationList(queryParams *api.OrganizationQuery, returnErrOnNotExist bool) ([]*api.OrganizationInfo, int64, error)
 
 	// GetProjectList get project list with query params
-	GetProjectList(db *gorm.DB, queryParams api.ProjectQuery) ([]*api.Project, error)
+	GetProjectList(queryParams *api.ProjectQuery, returnErrOnNotExist bool) ([]*api.ProjectInfo, int64, error)
+
+	// GetUserLocatedOrgUnits gt user located projects and organizations
+	GetUserLocatedOrgUnits(userId int64) ([]*api.Organization, []*api.Project, error)
 
 	// GetQueueList get queue list with query params
-	GetQueueList(db *gorm.DB, queryParams api.QueueQuery) ([]*api.QueueInfo, error)
+	GetQueueList(queryParams *api.QueueQuery) ([]*api.QueueInfo, int64, error)
 }
 
-type pmDBModel struct{}
+type pmDBModel struct {
+	db *gorm.DB
+}
 
-func New() ProjectManagementDBModel {
-	return &pmDBModel{}
+func NewDBModel(db *gorm.DB) ProjectManagementDBModel {
+	return &pmDBModel{
+		db: db,
+	}
 }

@@ -4,16 +4,19 @@ import (
 	"context"
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
+	"gitlab.bjuci.io/platform-be/internal/common/components"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/grpcdial"
 	"gitlab.bjuci.io/platform-be/internal/common/interceptor/timeout"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/dbmodel"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/projectmanager"
 	pbpmc "gitlab.bjuci.io/platform-be/proto/aipilot/v2/projectmanager"
 
-	"github.com/prometheus/client_golang/prometheus"
 	"google.golang.org/grpc"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/redis/go-redis/v9"
 )
 
 // PlatformPMService struct.
@@ -22,18 +25,23 @@ type PlatformPMService struct {
 
 	pb.ProjectServiceServer
 
+	pmDBModel dbmodel.ProjectManagementDBModel
+	redis     *redis.Client
 	PMCClient pbpmc.PMCServiceClient
 }
 
 // NewPlatformPMService  the project manager service at platform-center
-func NewPlatformPMService(pmcEndpoint string) (*PlatformPMService, error) {
+func NewPlatformPMService(pmcEndpoint string, components components.PlatformComponents) (*PlatformPMService, error) {
 	conn, err := grpc.NewClient(pmcEndpoint, grpcdial.GrpcDialOptions(grpcdial.SetGrpcDialOptionParams(timeout.InfinityTimeout))...)
 	if err != nil {
 		return nil, errors.NewRPCErrorf(codes.ConnectError,
 			"project manager controller service connect err: %v, endpoint: %v", err, pmcEndpoint)
 	}
+
 	svc := &PlatformPMService{
 		PMCClient: pbpmc.NewPMCServiceClient(conn),
+		redis:     components.GetRedis(),
+		pmDBModel: dbmodel.NewDBModel(components.GetDB()),
 	}
 	svc.AddDownwardClientConn("project-manager-controller", conn)
 	return svc, nil
@@ -129,16 +137,6 @@ func (s *PlatformPMService) DeleteQueue(ctx context.Context, request *pb.DeleteQ
 }
 
 // following are APIs that do not need call controller
-
-// GetOrgUnitList - get organization list or project list
-func (s *PlatformPMService) GetOrgUnitList(ctx context.Context, request *pb.GetOrgUnitListRequest) (reply *pb.OrgUnitInfoList, err error) {
-	return &pb.OrgUnitInfoList{}, nil
-}
-
-// GetMembers - get organization / project members info
-func (s *PlatformPMService) GetMembers(ctx context.Context, request *pb.GetMembersRequest) (reply *pb.MemberList, err error) {
-	return &pb.MemberList{}, nil
-}
 
 // GetQueueList
 func (s *PlatformPMService) GetQueueList(ctx context.Context, request *pb.GetQueueListRequest) (reply *pb.QueueInfoList, err error) {

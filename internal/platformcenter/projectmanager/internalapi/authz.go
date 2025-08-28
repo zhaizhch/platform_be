@@ -17,13 +17,15 @@ type LackedPermissionItem struct {
 
 // VerifyPermissions verify if the user has the specified permissions
 // input params:
-// - inManagementMode: specify whether check the user's permissions in management mode
+//   - inManagementMode: specify whether check the user's permissions in management mode
+//   - failOnNonActive:  specify to "true" when caller want to treat the user do NOT have the permissions when the
+//     user is not active in the org-unit or org-unit is not active.
 //
 // return values:
 // - bool: return true when the user has all the provided permissions
 // - error: return error when failed to verify permissions
 // - []api.LackedPermissionItem: when the user lacks some permissions, return the lacked permission list
-func VerifyPermissions(userID int64, VerifyPermissionList []VerifyPermissionItem, inManagementMode bool) (
+func VerifyPermissions(userID int64, VerifyPermissionList []VerifyPermissionItem, inManagementMode bool, failOnNonActive bool) (
 	bool, []LackedPermissionItem, error) {
 
 	return true, nil, nil

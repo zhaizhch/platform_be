@@ -5,8 +5,8 @@ import (
 	"fmt"
 
 	"gitlab.bjuci.io/platform-be/internal/common/client"
+	"gitlab.bjuci.io/platform-be/internal/common/components"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
-	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/projectmanager/manager"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbcenter "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/projectmanager"
@@ -14,7 +14,6 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 	"google.golang.org/grpc"
-	"gorm.io/gorm"
 )
 
 // PMCService struct.
@@ -26,8 +25,8 @@ type PMCService struct {
 }
 
 // NewPMCService just empty for now.
-func NewPMCService(db *gorm.DB, resourceClient client.ResourceClientOperation) (server.PlatformService, error) {
-	pmcManager := manager.NewPMCManager(db, resourceClient)
+func NewPMCService(components components.PlatformComponents, resourceClient client.ResourceClientOperation) (server.PlatformService, error) {
+	pmcManager := manager.NewPMCManager(resourceClient, components.GetDB())
 	if pmcManager == nil {
 		panic(fmt.Errorf("failed to create PMCManager instance"))
 	}
@@ -54,7 +53,7 @@ func (s *PMCService) ServiceName() string {
 }
 
 func (s *PMCService) CreateOrgUnit(ctx context.Context, request *pbcenter.CreateOrgUnitRequest) (reply *pbcommon.SuccessResponse, err error) {
-	return &pbcommon.SuccessResponse{Id: types.NewUUID().String()}, nil
+	return s.pmcManager.CreateOrgUnit(ctx, request)
 }
 
 // UpdateOrgUnit - update an organization or a project
