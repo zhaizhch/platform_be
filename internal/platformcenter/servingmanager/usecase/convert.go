@@ -38,6 +38,7 @@ func inferServiceToSchema(svc *api.InferServicePO) (*InferService, error) {
 	if svc == nil || svc.ID.IsEmpty() {
 		return nil, api.ErrInvalidData
 	}
+
 	item := &InferService{
 		BaseModel: types.BaseModel{
 			ID:        svc.ID,
@@ -50,16 +51,16 @@ func inferServiceToSchema(svc *api.InferServicePO) (*InferService, error) {
 		State:          svc.State,
 		CreatorID:      svc.CreatorID,
 	}
+
 	switch item.ScopeType {
 	case types.OwnerTypeOrganization:
 		item.OrganizationID = types.MustParseUUID(svc.ScopeID)
 	case types.OwnerTypeProject:
 		item.ProjectID = types.MustParseUUID(svc.ScopeID)
-	case types.OwnerTypeUser:
-		// User类型不需要额外处理，ScopeID直接使用字符串形式
-	case types.OwnerTypePlatform:
-		// Platform类型不需要额外处理，ScopeID直接使用字符串形式
+	case types.OwnerTypeUser: // User类型不需要额外处理
+	case types.OwnerTypePlatform: // Platform类型不需要额外处理
 	}
+
 	return item, nil
 }
 
@@ -118,8 +119,8 @@ func (is *InferServiceDetail) ToDTO() *pb.InferenceServiceDetail {
 	if len(is.RuntimeInfo) > 0 {
 		params, err := structpb.NewStruct(is.RuntimeInfo)
 		if err != nil {
-			zap.S().Errorf("error converting RuntimeInfo to structpb.Struct: %v", err)
 			// 转换失败时继续执行，但不设置该字段
+			zap.S().Errorf("error converting RuntimeInfo to structpb.Struct: %v", err)
 		} else {
 			svc.RuntimeInfo = params
 		}

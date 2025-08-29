@@ -15,7 +15,6 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/usecase"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/serving"
-	"go.uber.org/zap"
 )
 
 // CreateServingTask 处理创建推理任务的请求。
@@ -34,12 +33,15 @@ func (s *Service) CreateServingTask(ctx context.Context, req *pb.CreateServingTa
 		//一般拦截器会正确设置，这里不需要记日志
 		return nil, err
 	}
+
 	userID, orgID, _, traceID := types.GetHeaderInfo(req.Header)
 	// FIXME: 临时处理，临时使用随机的orgID
 	if orgID.IsEmpty() {
 		req.Header.Context.OrganizationId = types.NewUUID().String()
 	}
+
 	task := buildServingTaskCreateParams(req)
+
 	if task == nil || task.Resources == nil || task.Resources.QueueID.IsEmpty() {
 		return nil, errors.NewRPCErrorf(codes.CreateFailedByValidation, "failed to build task ojbect or queue ID is empty")
 	}
@@ -50,6 +52,7 @@ func (s *Service) CreateServingTask(ctx context.Context, req *pb.CreateServingTa
 	err := s.client.CheckAuth(ctx, req.Header, "CreateTask", &task.Resources.QueueID)
 	if err != nil {
 		logger.Error(err)
+
 		return nil, err
 	}
 
@@ -59,12 +62,15 @@ func (s *Service) CreateServingTask(ctx context.Context, req *pb.CreateServingTa
 	if err != nil {
 		logger.Error(err)
 		_errorcode := codes.CreateServingTaskFailed
+
 		switch {
 		case stderrors.Is(err, api.ErrValidation):
 			_errorcode = codes.CreateFailedByValidation
 		}
+
 		return nil, errors.NewRPCErrorf(_errorcode, "failed to create serving task: %v", err)
 	}
+
 	return &common.SuccessResponse{Id: _id.String()}, nil
 }
 
@@ -82,6 +88,7 @@ func (s *Service) ListServingTask(ctx context.Context, req *pb.ListServingTaskRe
 	if err := types.ValidateHeader(req.Header, true, false, false, false); err != nil {
 		return nil, err
 	}
+
 	userID, _, _, traceID := types.GetHeaderInfo(req.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 
@@ -100,16 +107,20 @@ func (s *Service) ListServingTask(ctx context.Context, req *pb.ListServingTaskRe
 	if err != nil {
 		logger.Error(err)
 		_errorcode := codes.ListServingTaskFailed
+
 		switch {
 		case stderrors.Is(err, api.ErrPermissionDenied):
 			_errorcode = codes.PermissionDenied
 		}
+
 		return nil, errors.NewRPCErrorf(_errorcode, "failed to list serving task: %v", err)
 	}
+
 	results := make([]*pb.ServingTaskInfo, 0, len(_list))
 	for _, st := range _list {
 		results = append(results, st.ToDTO())
 	}
+
 	return &pb.ListServingTaskResponse{
 		List: results,
 		Paging: &common.PagingInfo{
@@ -134,6 +145,7 @@ func (s *Service) GetServingTask(ctx context.Context, req *pb.InferenceResourceO
 	if err := types.ValidateHeader(req.Header, true, true, false, true); err != nil {
 		return nil, err
 	}
+
 	userID, _, _, traceID := types.GetHeaderInfo(req.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 
@@ -143,6 +155,7 @@ func (s *Service) GetServingTask(ctx context.Context, req *pb.InferenceResourceO
 	err := s.client.CheckAuth(ctx, req.Header, "ViewTask", nil)
 	if err != nil {
 		logger.Error(err)
+
 		return nil, err
 	}
 
@@ -159,6 +172,7 @@ func (s *Service) GetServingTask(ctx context.Context, req *pb.InferenceResourceO
 		case stderrors.Is(err, api.ErrPermissionDenied):
 			_errorcode = codes.PermissionDenied
 		}
+
 		return nil, errors.NewRPCErrorf(_errorcode, "failed to get serving task: %v", err)
 	}
 	// 4，转换DTO并返回
@@ -184,6 +198,7 @@ func (s *Service) DeleteServingTask(ctx context.Context, req *pb.InferenceResour
 		//一般拦截器会正确设置，这里不需要记日志
 		return nil, err
 	}
+
 	userID, _, _, traceID := types.GetHeaderInfo(req.Header)
 	// 设置trace id到上下文中
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
@@ -194,6 +209,7 @@ func (s *Service) DeleteServingTask(ctx context.Context, req *pb.InferenceResour
 	err := s.client.CheckAuth(ctx, req.Header, "DeleteTask", nil)
 	if err != nil {
 		logger.Error(err)
+
 		return nil, err
 	}
 
@@ -206,6 +222,7 @@ func (s *Service) DeleteServingTask(ctx context.Context, req *pb.InferenceResour
 	if err != nil {
 		// map service domain errors from usecase to RPC errors
 		_errorcode := codes.DeleteServingTaskFailed
+
 		switch {
 		case stderrors.Is(err, api.ErrNotFound):
 			// 因为无法鉴权，所以还是返回404，不能算删除幂等
@@ -213,8 +230,10 @@ func (s *Service) DeleteServingTask(ctx context.Context, req *pb.InferenceResour
 		case stderrors.Is(err, api.ErrPermissionDenied):
 			_errorcode = codes.PermissionDenied
 		}
+
 		return nil, errors.NewRPCErrorf(_errorcode, "failed to delete serving task: %v", err)
 	}
+
 	if _task != nil {
 		// 仅当任务处于未部署或部署失败时允许删除
 		if _task.State != int32(api.ServingTaskStateNotDeployed) && _task.State != int32(api.ServingTaskStateDeployFailed) {
@@ -225,13 +244,16 @@ func (s *Service) DeleteServingTask(ctx context.Context, req *pb.InferenceResour
 	// 4，调用业务逻辑层（内部要事务和行级锁）删除指定的在线推理任务
 	if err := s.taskMgr.DeleteServingTask(ctx, _id); err != nil {
 		_errorcode := codes.DeleteServingTaskFailed
+
 		switch {
 		case stderrors.Is(err, api.ErrConflict):
 			// 因为无法鉴权，所以还是返回404，不能算删除幂等
 			_errorcode = codes.ServingDeletionConflict
 		}
+
 		return nil, errors.NewRPCErrorf(_errorcode, "failed to delete serving task: %v", err)
 	}
+
 	return &common.SuccessResponse{}, nil
 }
 
@@ -241,8 +263,9 @@ func (s *Service) DeleteScopedServingTask(context.Context, *pb.ScopedInferenceRe
 }
 
 // handleUpdateError 处理更新服务时的错误
-func handleUpdateError(logger *zap.SugaredLogger, err error) error {
+func handleUpdateError(err error) error {
 	_errorcode := codes.UpdateServingTaskFailed
+
 	switch {
 	case stderrors.Is(err, api.ErrNotFound):
 		_errorcode = codes.ServingTaskNotFound
@@ -251,6 +274,7 @@ func handleUpdateError(logger *zap.SugaredLogger, err error) error {
 	case stderrors.Is(err, api.ErrValidation):
 		_errorcode = codes.UpdateFailedByValidation
 	}
+
 	return errors.NewRPCErrorf(_errorcode, "failed to update serving task: %v", err)
 }
 
@@ -274,6 +298,7 @@ func (s *Service) UpdateServingTask(ctx context.Context, req *pb.UpdateServingTa
 		//一般拦截器会正确设置，这里不需要记日志
 		return nil, err
 	}
+
 	userID, _, _, traceID := types.GetHeaderInfo(req.Header)
 	// 设置trace id到上下文中
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
@@ -284,7 +309,7 @@ func (s *Service) UpdateServingTask(ctx context.Context, req *pb.UpdateServingTa
 	// 2，预先获取一次指定对象，进行实际编辑处理前的校验, 尽可能减少启动数据库事务的可能性
 	//    - 检查属主 （它不可变化，无需考虑一致性）
 	//    - 检查状态 （预查，因为是变化属性，后面还要应用行级锁）
-	_id := types.MustParseUUID(req.Id) //拦截器已经PGV，这里不会有错误
+	_id := types.MustParseUUID(req.Id) // 拦截器已经PGV，这里不会有错误
 	_taskPO, err := s.taskMgr.GetServingTaskPO(ctx, req.Header, _id)
 	if err != nil {
 		logger.Error(err)
@@ -297,6 +322,7 @@ func (s *Service) UpdateServingTask(ctx context.Context, req *pb.UpdateServingTa
 		}
 		return nil, errors.NewRPCErrorf(_errorcode, "failed to update serving task: %v", err)
 	}
+
 	update := buildServingTaskUpdateParams(req, _taskPO)
 	if update == nil || update.Resources == nil || update.Resources.QueueID.IsEmpty() {
 		return nil, errors.NewRPCError(codes.UpdateFailedByValidation, "failed to build task ojbect or queue ID is empty")
@@ -306,9 +332,11 @@ func (s *Service) UpdateServingTask(ctx context.Context, req *pb.UpdateServingTa
 	if update.Resources != nil {
 		queueID = &update.Resources.QueueID
 	}
+
 	err = s.client.CheckAuth(ctx, req.Header, "ModifyTask", queueID)
 	if err != nil {
 		logger.Error(err)
+
 		return nil, err
 	}
 	// 仅当任务处于未部署或部署失败时允许编辑
@@ -316,12 +344,15 @@ func (s *Service) UpdateServingTask(ctx context.Context, req *pb.UpdateServingTa
 		// 非可编辑状态：返回前置条件失败
 		return nil, errors.NewRPCError(codes.UpdateFailedByConflict, "serving task is not updatable in current state")
 	}
+
 	logger.Infof("starting to update serving task: %v", _id)
 	logger.Debugf("request to update serving task: %+v", update)
 	// 4，调用业务逻辑层（内部要事务和行级锁）编辑指定的在线推理任务
 	if err := s.taskMgr.UpdateServingTask(ctx, _id, update); err != nil {
-		return nil, handleUpdateError(logger, err)
+		logger.Error(err)
+		return nil, handleUpdateError(err)
 	}
+
 	return &common.SuccessResponse{Id: _id.String()}, nil
 }
 
@@ -383,8 +414,9 @@ func buildTargetHeader(req *pb.PublishServingTaskRequest, task *usecase.ServingT
 }
 
 // handlePublishError 处理发布服务时的错误
-func handlePublishError(logger *zap.SugaredLogger, err error) error {
+func handlePublishError(err error) error {
 	_errorcode := codes.PublishServingTaskFailed
+
 	switch {
 	case stderrors.Is(err, api.ErrNotFound):
 		_errorcode = codes.ServingTaskNotFound
@@ -393,6 +425,7 @@ func handlePublishError(logger *zap.SugaredLogger, err error) error {
 	case stderrors.Is(err, api.ErrValidation):
 		_errorcode = codes.PublishFailedByValidation
 	}
+
 	return errors.NewRPCErrorf(_errorcode, "failed to publish serving task: %v", err)
 }
 
@@ -414,6 +447,7 @@ func (s *Service) PublishServingTask(ctx context.Context, req *pb.PublishServing
 	if err := types.ValidateHeader(req.Header, true, true, false, true); err != nil {
 		return nil, err
 	}
+
 	userID, _, _, traceID := types.GetHeaderInfo(req.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 
@@ -427,6 +461,7 @@ func (s *Service) PublishServingTask(ctx context.Context, req *pb.PublishServing
 	err := s.client.CheckAuth(ctx, req.Header, "PublishTask", nil)
 	if err != nil {
 		logger.Error(err)
+
 		return nil, err
 	}
 
@@ -434,13 +469,16 @@ func (s *Service) PublishServingTask(ctx context.Context, req *pb.PublishServing
 	task, err := s.taskMgr.GetServingTask(ctx, req.Header, taskID)
 	if err != nil {
 		logger.Error(err)
+
 		_errorcode := codes.GetServingTaskFailed
+
 		switch {
 		case stderrors.Is(err, api.ErrNotFound):
 			_errorcode = codes.ServingTaskNotFound
 		case stderrors.Is(err, api.ErrPermissionDenied):
 			_errorcode = codes.PermissionDenied
 		}
+
 		return nil, errors.NewRPCErrorf(_errorcode, "failed to get serving task: %v", err)
 	}
 
@@ -476,12 +514,14 @@ func (s *Service) PublishServingTask(ctx context.Context, req *pb.PublishServing
 
 	// 9. 调用业务层发布服务
 	logger.Infof("starting to publish serving task: %v to scope %d:%s", taskID, req.ScopeType, req.ScopeId)
+
 	if err := s.taskMgr.PublishServingTask(ctx, taskID, publishParams); err != nil {
 		logger.Error(err)
-		return nil, handlePublishError(logger, err)
+		return nil, handlePublishError(err)
 	}
 
 	logger.Infof("successfully published serving task: %v", taskID)
+
 	return &common.SuccessResponse{Id: taskID.String()}, nil
 }
 
@@ -513,8 +553,9 @@ func buildServingTaskQueryParams(req *pb.ListServingTaskRequest) (*api.ServingTa
 		states := strings.Split(req.State, ",")
 		params.States = make([]int32, 0, len(states))
 		for _, s := range states {
-			if state, err := strconv.Atoi(s); err == nil {
-				params.States = append(params.States, int32(state))
+			// 使用strconv.ParseInt并指定位数来避免整数溢出
+			if state64, err := strconv.ParseInt(s, 10, 32); err == nil {
+				params.States = append(params.States, int32(state64))
 			}
 		}
 	}

@@ -141,6 +141,7 @@ func (m *ModelInfo) Scan(src any) error {
 		*m = ModelInfo{}
 		return nil
 	}
+
 	return json.Unmarshal(source, m)
 }
 
@@ -190,6 +191,7 @@ func (s *ServingScaleInfo) Scan(src any) error {
 		*s = ServingScaleInfo{}
 		return nil
 	}
+
 	return json.Unmarshal(source, s)
 }
 
@@ -199,6 +201,7 @@ func (s ServingScaleInfo) Value() (driver.Value, error) {
 		// 对于零值，返回JSON null以避免nilnil lint警告
 		return []byte(JSONNull), nil
 	}
+
 	return json.Marshal(s)
 }
 
@@ -269,6 +272,7 @@ func (r ServingResourceDemand) Value() (driver.Value, error) {
 		// 对于零值，返回JSON null以避免nilnil lint警告
 		return []byte(JSONNull), nil
 	}
+
 	return json.Marshal(r)
 }
 
@@ -327,6 +331,7 @@ func (s ServingConfig) Value() (driver.Value, error) {
 		// 对于零值，返回JSON null以避免nilnil lint警告
 		return []byte(JSONNull), nil
 	}
+
 	return json.Marshal(s)
 }
 
@@ -360,6 +365,7 @@ func (s *RuntimeParams) Scan(src any) error {
 		*s = RuntimeParams{}
 		return nil
 	}
+
 	return json.Unmarshal(source, s)
 }
 
@@ -368,6 +374,7 @@ func (s RuntimeParams) Value() (driver.Value, error) {
 		// 对于空映射，返回JSON null以避免nilnil lint警告
 		return []byte(JSONNull), nil
 	}
+
 	return json.Marshal(s)
 }
 
@@ -392,6 +399,7 @@ func (p *PerformanceMetrics) Scan(src any) error {
 		*p = PerformanceMetrics{}
 		return nil
 	}
+
 	return json.Unmarshal(source, p)
 }
 
@@ -400,6 +408,7 @@ func (p PerformanceMetrics) Value() (driver.Value, error) {
 	if p.QPS == 0 && p.LatencyP50 == 0 && p.LatencyP90 == 0 && p.LatencyP99 == 0 && p.Throughput == 0 && p.TokensPerSec == 0 {
 		return []byte(JSONNull), nil
 	}
+
 	return json.Marshal(p)
 }
 
@@ -424,6 +433,7 @@ func (i *InternalEndpoints) Scan(src any) error {
 		*i = InternalEndpoints{}
 		return nil
 	}
+
 	return json.Unmarshal(source, i)
 }
 
@@ -432,5 +442,6 @@ func (i InternalEndpoints) Value() (driver.Value, error) {
 		// 对于零值，返回JSON null以避免nilnil lint警告
 		return []byte(JSONNull), nil
 	}
+
 	return json.Marshal(i)
 }

@@ -77,6 +77,7 @@ func getPermissionForAction(action string, inManagementMode bool) (string, bool)
 	if inManagementMode {
 		return permissions.ManagementMode, true
 	}
+
 	return permissions.UserMode, true
 }
 

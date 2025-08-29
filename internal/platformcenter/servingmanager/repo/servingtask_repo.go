@@ -29,8 +29,10 @@ func (r *ServingTaskRepo) Add(ctx context.Context, tx *gorm.DB, task *api.Servin
 		if IsConstraintViolation(err) {
 			return ErrConstraintViolation
 		}
+
 		return err
 	}
+
 	return nil
 }
 
@@ -39,10 +41,12 @@ func (r *ServingTaskRepo) Delete(ctx context.Context, tx *gorm.DB, task *api.Ser
 	if tx == nil {
 		return gorm.ErrInvalidDB
 	}
+
 	if task == nil || task.ID.IsEmpty() {
 		//需要处理入参，防止panic
 		return ErrInvalidTask
 	}
+
 	return tx.WithContext(ctx).Where("id = ?", task.ID).Delete(&api.ServingTaskPO{}).Error
 }
 
@@ -51,6 +55,7 @@ func (r *ServingTaskRepo) Update(ctx context.Context, tx *gorm.DB, task *api.Ser
 	if tx == nil {
 		return gorm.ErrInvalidDB
 	}
+
 	if task == nil || task.ID.IsEmpty() {
 		//需要处理入参，防止panic
 		return ErrInvalidTask
@@ -68,6 +73,7 @@ func (r *ServingTaskRepo) get(ctx context.Context, tx *gorm.DB, id types.UUID, c
 	if tx == nil {
 		return nil, gorm.ErrInvalidDB
 	}
+
 	if id.IsEmpty() {
 		return nil, ErrInvalidTask
 	}
@@ -83,6 +89,7 @@ func (r *ServingTaskRepo) get(ctx context.Context, tx *gorm.DB, id types.UUID, c
 	if err != nil {
 		return nil, err
 	}
+
 	return &task, nil
 }
 
@@ -102,6 +109,7 @@ func (r *ServingTaskRepo) GetWithInstance(ctx context.Context, tx *gorm.DB, id t
 	if tx == nil {
 		return nil, gorm.ErrInvalidDB
 	}
+
 	if id.IsEmpty() {
 		return nil, ErrInvalidTask
 	}
@@ -118,6 +126,7 @@ func (r *ServingTaskRepo) GetWithInstance(ctx context.Context, tx *gorm.DB, id t
 	if err != nil {
 		return nil, err
 	}
+
 	return &task, nil
 }
 
@@ -157,6 +166,7 @@ func (r *ServingTaskRepo) List(ctx context.Context, tx *gorm.DB, params *api.Ser
 	if err := q.Find(&list).Error; err != nil {
 		return nil, 0, err
 	}
+
 	return list, int32(total), nil
 }
 
@@ -172,6 +182,7 @@ func (r *ServingTaskRepo) Count(ctx context.Context, tx *gorm.DB, param *api.Ser
 	if err := q.Count(&total).Error; err != nil {
 		return 0, err
 	}
+
 	return int32(total), nil
 }
 
@@ -180,18 +191,23 @@ func applyServingTaskFilters(q *gorm.DB, params *api.ServingTaskQueryParams) *go
 	if name := strings.TrimSpace(params.Name); name != "" {
 		q = q.Where("name ILIKE ?", "%"+name+"%")
 	}
+
 	if !params.OrganizationID.IsEmpty() {
 		q = q.Where("organization_id = ?", params.OrganizationID)
 	}
+
 	if !params.ProjectID.IsEmpty() {
 		q = q.Where("project_id = ?", params.ProjectID)
 	}
+
 	if params.CreatorID > 0 {
 		q = q.Where("creator_id = ?", params.CreatorID)
 	}
+
 	if len(params.States) > 0 {
 		q = q.Where("state IN ?", params.States)
 	}
+
 	if len(params.DeployMode) > 0 {
 		q = q.Where("deploy_mode = ?", params.DeployMode)
 	}

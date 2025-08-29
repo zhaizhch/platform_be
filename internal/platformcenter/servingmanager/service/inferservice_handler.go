@@ -56,13 +56,16 @@ func (s *Service) GetInferenceService(ctx context.Context, req *pb.InferenceReso
 	_svc, err := s.svcMgr.GetInferService(ctx, req.Header, _id)
 	if err != nil {
 		logger.Error(err)
+
 		_errorcode := codes.GetInferServiceFailed
+
 		switch {
 		case stderrors.Is(err, api.ErrNotFound):
 			_errorcode = codes.InferServiceNotFound
 		case stderrors.Is(err, api.ErrPermissionDenied):
 			_errorcode = codes.PermissionDenied
 		}
+
 		return nil, errors.NewRPCErrorf(_errorcode, "failed to get inference service: %v", err)
 	}
 	// 4，转换DTO并返回

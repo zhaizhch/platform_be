@@ -66,19 +66,19 @@ const (
 )
 
 // OwnerType 资源所有者类型
-// 
+//
 // 设计思路：
 // 1. 使用 int 类型而非 string，提供更好的性能和类型安全
 // 2. 从 1 开始编号，避免零值混淆，确保所有有效值都是正数
 // 3. 提供双向映射（int <-> string），支持与 proto/API 层的字符串表示转换
 // 4. 实现 String() 方法，支持标准的字符串化操作
 // 5. 提供解析和验证方法，确保类型转换的安全性
-// 
+//
 // 适用场景：
 // - 数据库存储：使用 int 类型，节省存储空间
 // - API 交互：通过 String() 方法转换为字符串
 // - Proto 消息：通过映射表与 proto 枚举值对应
-type OwnerType int
+type OwnerType int32
 
 const (
 	OwnerTypeUser         OwnerType = iota + 1 // 用户

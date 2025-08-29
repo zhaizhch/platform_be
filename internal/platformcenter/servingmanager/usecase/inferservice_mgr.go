@@ -19,9 +19,9 @@ import (
 type inferServiceMgr struct {
 	db *gorm.DB //需要保留数据库对象，用于开启复杂事务
 
-	taskRepo repo.ServingTaskRepoInterface  //在线推理任务管理的数据库访问层
-	svcRepo  repo.InferServiceRepoInterface //已发布的推理服务管理的数据库访问层
-	client   client.ExternalClient          //外部服务客户端（用于调用外部服务）
+	taskRepo repo.ServingTaskRepoInterface  // 在线推理任务管理的数据库访问层
+	svcRepo  repo.InferServiceRepoInterface // 已发布的推理服务管理的数据库访问层
+	client   client.ExternalClient          // 外部服务客户端（用于调用外部服务）
 }
 
 // NewInferServiceMgr 创建服务发布对象管理器
@@ -43,6 +43,7 @@ func (s *inferServiceMgr) CreateInferService(ctx context.Context, service *Infer
 	if service == nil || service.InferServingID.IsEmpty() {
 		return nil, NewErrValidation("service", "invalid service or missing serving task ID")
 	}
+
 	if service.Name == "" {
 		return nil, NewErrValidation("name", "service name is required")
 	}
@@ -54,8 +55,8 @@ func (s *inferServiceMgr) CreateInferService(ctx context.Context, service *Infer
 		},
 		Name:           service.Name,
 		InferServingID: service.InferServingID,
-		ScopeType:      int32(service.ScopeType),
-		State:          int32(api.InferServiceStateOn), // 默认为在用状态
+		ScopeType:      int32(service.ScopeType),       // 安全转换，因为OwnerType是int类型的别名
+		State:          int32(api.InferServiceStateOn), // 默认为在用状态，api.InferServiceStateOn是int32常量
 		CreatorID:      service.CreatorID,
 		Description:    "", // 从参数中获取描述信息，这里暂时为空
 	}
@@ -82,9 +83,12 @@ func (s *inferServiceMgr) CreateInferService(ctx context.Context, service *Infer
 			if errors.Is(err, repo.ErrConstraintViolation) {
 				return NewErrConflict("creating infer service failed due to constraint violation: task already published to this scope or service name already exists")
 			}
+
 			return NewErrInternal(err)
 		}
+
 		logger.Infof("created infer service: %v", servicePO.ID)
+
 		return nil
 	})
 
@@ -110,6 +114,7 @@ func (s *inferServiceMgr) checkInferServicePermission(ctx context.Context, heade
 			return api.ErrPermissionDenied
 		}
 	}
+
 	return nil
 }
 
@@ -121,6 +126,7 @@ func (s *inferServiceMgr) processStaleInferService(ctx context.Context, header *
 	}
 	// 填充显示名称
 	s.fillServiceDisplayNames(ctx, header, inferService)
+
 	return detail, nil
 }
 
@@ -148,6 +154,7 @@ func (s *inferServiceMgr) processActiveInferService(ctx context.Context, header 
 
 	// 填充显示名称
 	s.fillServiceDisplayNames(ctx, header, inferService)
+
 	return detail, nil
 }
 
@@ -156,6 +163,7 @@ func (s *inferServiceMgr) GetInferService(ctx context.Context, header *common.He
 	if header == nil || header.GetContext() == nil || header.GetUser() == nil {
 		return nil, NewErrInternalWithMessage("invalid header which is nil or contains nil object")
 	}
+
 	logger := trace.GetLogger(ctx)
 	logger.Infof("get inference service: %v", id)
 
@@ -165,6 +173,7 @@ func (s *inferServiceMgr) GetInferService(ctx context.Context, header *common.He
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, NewErrNotFound("inference service", id.String())
 		}
+
 		return nil, NewErrInternal(err)
 	}
 
@@ -188,9 +197,10 @@ func (s *inferServiceMgr) GetInferService(ctx context.Context, header *common.He
 	task, err := s.taskRepo.GetWithInstance(ctx, s.db, svc.InferServingID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			//有并发操作同时删除了任务
+			// 有并发操作同时删除了任务
 			logger.Warnf("serving task not found: %v", id)
 		}
+
 		return nil, NewErrInternal(err)
 	}
 

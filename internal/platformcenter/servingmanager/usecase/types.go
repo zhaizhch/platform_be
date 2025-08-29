@@ -44,5 +44,5 @@ type InferServiceDetail struct {
 	InferService
 
 	Description *string        `json:"description,omitempty"`
-	RuntimeInfo map[string]any `json:"runtime_info,omitempty"` //vLLM启动后通过/v1/model获得的运行信息
+	RuntimeInfo map[string]any `json:"runtime_info,omitempty"` // vLLM启动后通过/v1/model获得的运行信息
 }

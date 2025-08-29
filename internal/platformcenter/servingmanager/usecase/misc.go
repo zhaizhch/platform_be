@@ -35,5 +35,6 @@ func executeInTx(ctx context.Context, db *gorm.DB, fn func(tx *gorm.DB) error) (
 
 	// 执行传入的业务逻辑
 	err = fn(tx)
+
 	return err
 }

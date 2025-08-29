@@ -164,6 +164,8 @@ func (r *ServingResourceDemand) setResourceMode(info *pb.ServingResourceDemand) 
 			Nodes: r.Resource.Nodes,
 		},
 	}
+
+	// 只有当ResourcePerNode不为nil时才设置
 	if r.Resource.ResourcePerNode != nil {
 		info.GetResource().ResourcePerNode = toComputingResourceSpecDTO(r.Resource.ResourcePerNode)
 	}
@@ -241,10 +243,11 @@ func (s *ServingInstancePO) ToDTO() *pb.ServingInstanceInfo {
 		CreatedAt:             s.CreatedAt.Format(time.RFC3339),
 		UpdatedAt:             s.UpdatedAt.Format(time.RFC3339),
 	}
-
 	if !s.StartedAt.IsZero() {
 		info.StartedAt = s.StartedAt.Format(time.RFC3339)
 	}
+
+	// 只有当LastHealthCheck不为零值时才设置
 	if !s.LastHealthCheck.IsZero() {
 		info.LastHealthCheck = s.LastHealthCheck.Format(time.RFC3339)
 	}
@@ -323,15 +326,23 @@ func (s *ServingTaskPO) ToDTO() *pb.ServingTask {
 		Task:  taskInfo,
 		Epoch: s.Epoch,
 	}
+
+	// 只有当Resources不为nil时才设置Demand
 	if s.Resources != nil {
 		task.Demand = s.Resources.ToDTO()
 	}
+
+	// 只有当ServingConfig不为nil时才设置ServingConfig
 	if s.ServingConfig != nil {
 		task.ServingConfig = s.ServingConfig.ToDTO()
 	}
+
+	// 只有当LastReplicas不为nil时才设置LastReplicas
 	if s.LastReplicas != nil {
 		task.LastReplicas = s.LastReplicas.ToDTO()
 	}
+
+	// 只有当RuntimeInstance不为nil时才设置RuntimeInstance
 	if s.RuntimeInstance != nil {
 		task.RuntimeInstance = s.RuntimeInstance.ToDTO()
 	}

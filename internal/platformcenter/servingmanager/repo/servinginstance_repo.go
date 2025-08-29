@@ -26,8 +26,10 @@ func (r *ServingInstanceRepo) Add(ctx context.Context, tx *gorm.DB, instance *ap
 		if IsConstraintViolation(err) {
 			return ErrConstraintViolation
 		}
+
 		return err
 	}
+
 	return nil
 }
 
@@ -58,6 +60,7 @@ func (r *ServingInstanceRepo) get(ctx context.Context, tx *gorm.DB, id types.UUI
 	if err != nil {
 		return nil, err
 	}
+
 	return &instance, nil
 }
 
@@ -74,6 +77,7 @@ func (r *ServingInstanceRepo) GetByServingID(ctx context.Context, tx *gorm.DB, s
 	if err != nil {
 		return nil, err
 	}
+
 	return &instance, nil
 }
 

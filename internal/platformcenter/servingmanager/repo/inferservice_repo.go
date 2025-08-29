@@ -21,13 +21,14 @@ func (r *InferServiceRepo) Add(ctx context.Context, tx *gorm.DB, service *api.In
 	if tx == nil {
 		return gorm.ErrInvalidDB
 	}
-	//gorm 创建时会自动处理 task == nil 的情况，返回ErrInvalidValue
+	// gorm 创建时会自动处理 task == nil 的情况，返回ErrInvalidValue
 	err := tx.WithContext(ctx).Create(service).Error
 	if err != nil {
 		// 使用通用函数检测约束冲突错误
 		if IsConstraintViolation(err) {
 			return ErrConstraintViolation
 		}
+
 		return err
 	}
 	return nil
@@ -38,10 +39,12 @@ func (r *InferServiceRepo) Delete(ctx context.Context, tx *gorm.DB, service *api
 	if tx == nil {
 		return gorm.ErrInvalidDB
 	}
+
+	// 需要处理入参，防止panic
 	if service == nil || service.ID.IsEmpty() {
-		//需要处理入参，防止panic
 		return ErrInvalidService
 	}
+
 	return tx.WithContext(ctx).Where("id = ?", service.ID).Delete(&api.ServingTaskPO{}).Error
 }
 
@@ -66,8 +69,9 @@ func (r *InferServiceRepo) Update(ctx context.Context, tx *gorm.DB, service *api
 	if tx == nil {
 		return gorm.ErrInvalidDB
 	}
+
 	if service == nil || service.ID.IsEmpty() {
-		//需要处理入参，防止panic
+		// 需要处理入参，防止panic
 		return ErrInvalidService
 	}
 	// 此函数需要业务层起事务，先select for update再更新
@@ -83,6 +87,7 @@ func (r *InferServiceRepo) get(ctx context.Context, tx *gorm.DB, id types.UUID, 
 	if tx == nil {
 		return nil, gorm.ErrInvalidDB
 	}
+
 	if id.IsEmpty() {
 		return nil, ErrInvalidService
 	}
@@ -98,6 +103,7 @@ func (r *InferServiceRepo) get(ctx context.Context, tx *gorm.DB, id types.UUID, 
 	if err != nil {
 		return nil, err
 	}
+
 	return &service, nil
 }
 
