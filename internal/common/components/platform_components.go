@@ -85,7 +85,9 @@ func InitDB(config *internalConfig.DBConfig) (*gorm.DB, error) {
 		"host=%s port=%s user=%s password=%s dbname=%s sslmode=disable TimeZone=Asia/Shanghai",
 		config.Host, config.Port, config.User, config.Password, config.DBName,
 	)
-	gormConfig := &gorm.Config{}
+	gormConfig := &gorm.Config{
+		TranslateError: true, // 开启错误转换，将数据库特定错误转换为GORM内置错误
+	}
 	if config.LogSQL {
 		gormConfig.Logger = logger.New(
 			log.New(os.Stdout, "\r\n", log.LstdFlags),

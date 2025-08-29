@@ -38,7 +38,7 @@ def serving_test_task_template():
                     }
                 }
             },
-            "service_config": {}
+            "serving_config": {}
         }
 
         # 使用深度合并更新模板中的字段
@@ -85,7 +85,7 @@ def serving_test_task_template_xpyd():
                     }
                 }
             },
-            "service_config": {}
+            "serving_config": {}
         }
 
         # 使用深度合并更新模板中的字段

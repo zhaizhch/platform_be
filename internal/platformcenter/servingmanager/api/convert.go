@@ -4,6 +4,7 @@ import (
 	"time"
 
 	commonapi "gitlab.bjuci.io/platform-be/internal/api"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 	pb_common "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/serving"
 
@@ -40,7 +41,7 @@ func BuildServingResourceDemand(demand *pb.ServingResourceDemand) *ServingResour
 	}
 
 	_demand := &ServingResourceDemand{
-		QueueID:  demand.QueueId,
+		QueueID:  types.MustParseUUID(demand.QueueId),
 		Priority: demand.Priority,
 	}
 
@@ -117,8 +118,8 @@ func toComputingResourceSpecDTO(spec *commonapi.ComputingResourceSpec) *pb_commo
 // ToDTO convert ModelInfo object to proto object
 func (m *ModelInfo) ToDTO() *pb.ModelInfo {
 	info := &pb.ModelInfo{
-		Id:         m.ID,
-		Revision:   m.Revision,
+		Id:         m.ID.String(),
+		Revision:   m.Revision.String(),
 		Type:       m.Type,
 		ServedName: m.ServedName,
 		Attributes: m.Attributes,
@@ -142,49 +143,61 @@ func (s *ServingScaleInfo) ToDTO() *pb.ServingScaleInfo {
 // ToDTO convert ServingResourceDemand object to proto object
 func (r *ServingResourceDemand) ToDTO() *pb.ServingResourceDemand {
 	info := &pb.ServingResourceDemand{
-		QueueId:  r.QueueID,
+		QueueId:  r.QueueID.String(),
 		Priority: r.Priority,
 	}
 
 	// 只会有一个不为 nil
 	if r.Resource != nil {
-		info.Mode = &pb.ServingResourceDemand_Resource{
-			Resource: &pb.InstanceResourceDemand{
-				Nodes: r.Resource.Nodes,
-			},
-		}
-		if r.Resource.ResourcePerNode != nil {
-			info.GetResource().ResourcePerNode = toComputingResourceSpecDTO(r.Resource.ResourcePerNode)
-		}
+		r.setResourceMode(info)
 	} else if r.Roleset != nil {
-		info.Mode = &pb.ServingResourceDemand_Roleset{
-			Roleset: &pb.PDInstanceResourceDemand{
-				PReplicas: r.Roleset.PReplicas,
-				DReplicas: r.Roleset.DReplicas,
-			},
-		}
-
-		roleset := info.GetRoleset()
-		if r.Roleset.Prefill != nil {
-			roleset.Prefill = &pb.InstanceResourceDemand{
-				Nodes: r.Roleset.Prefill.Nodes,
-			}
-			if r.Roleset.Prefill.ResourcePerNode != nil {
-				roleset.Prefill.ResourcePerNode = toComputingResourceSpecDTO(r.Roleset.Prefill.ResourcePerNode)
-			}
-		}
-
-		if r.Roleset.Decoder != nil {
-			roleset.Decoder = &pb.InstanceResourceDemand{
-				Nodes: r.Roleset.Decoder.Nodes,
-			}
-			if r.Roleset.Decoder.ResourcePerNode != nil {
-				roleset.Decoder.ResourcePerNode = toComputingResourceSpecDTO(r.Roleset.Decoder.ResourcePerNode)
-			}
-		}
+		r.setRolesetMode(info)
 	}
 
 	return info
+}
+
+// setResourceMode 设置Resource模式的资源需求
+func (r *ServingResourceDemand) setResourceMode(info *pb.ServingResourceDemand) {
+	info.Mode = &pb.ServingResourceDemand_Resource{
+		Resource: &pb.InstanceResourceDemand{
+			Nodes: r.Resource.Nodes,
+		},
+	}
+
+	// 只有当ResourcePerNode不为nil时才设置
+	if r.Resource.ResourcePerNode != nil {
+		info.GetResource().ResourcePerNode = toComputingResourceSpecDTO(r.Resource.ResourcePerNode)
+	}
+}
+
+// setRolesetMode 设置Roleset模式的资源需求
+func (r *ServingResourceDemand) setRolesetMode(info *pb.ServingResourceDemand) {
+	info.Mode = &pb.ServingResourceDemand_Roleset{
+		Roleset: &pb.PDInstanceResourceDemand{
+			PReplicas: r.Roleset.PReplicas,
+			DReplicas: r.Roleset.DReplicas,
+		},
+	}
+
+	roleset := info.GetRoleset()
+	if r.Roleset.Prefill != nil {
+		roleset.Prefill = &pb.InstanceResourceDemand{
+			Nodes: r.Roleset.Prefill.Nodes,
+		}
+		if r.Roleset.Prefill.ResourcePerNode != nil {
+			roleset.Prefill.ResourcePerNode = toComputingResourceSpecDTO(r.Roleset.Prefill.ResourcePerNode)
+		}
+	}
+
+	if r.Roleset.Decoder != nil {
+		roleset.Decoder = &pb.InstanceResourceDemand{
+			Nodes: r.Roleset.Decoder.Nodes,
+		}
+		if r.Roleset.Decoder.ResourcePerNode != nil {
+			roleset.Decoder.ResourcePerNode = toComputingResourceSpecDTO(r.Roleset.Decoder.ResourcePerNode)
+		}
+	}
 }
 
 // ToDTO convert ServingConfig object to proto object
@@ -210,15 +223,65 @@ func (sc *ServingConfig) ToDTO() *pb.ServingConfig {
 	return info
 }
 
-// ToDTO convert DataplaneInfo object to proto object
-func (dp *DataplaneInfo) ToDTO() *pb.DataplaneInfo {
-	if dp == nil {
+// ToDTO convert ServingInstancePO object to proto object
+func (s *ServingInstancePO) ToDTO() *pb.ServingInstanceInfo {
+	if s == nil {
 		return nil
 	}
 
-	info := &pb.DataplaneInfo{
-		Endpoint: dp.Endpoint,
-		Status:   dp.Status,
+	info := &pb.ServingInstanceInfo{
+		Id:                    s.ID.String(),
+		InferServingId:        s.InferServingID.String(),
+		Name:                  s.Name,
+		ActualReplicas:        s.ActualReplicas,
+		ActualPrefillReplicas: s.ActualPrefillReplicas,
+		ActualDecoderReplicas: s.ActualDecoderReplicas,
+		InstanceState:         s.InstanceState,
+		HealthStatus:          s.HealthStatus,
+		StateReason:           s.StateReason,
+		EndpointUrl:           s.EndpointURL,
+		CreatedAt:             s.CreatedAt.Format(time.RFC3339),
+		UpdatedAt:             s.UpdatedAt.Format(time.RFC3339),
+	}
+	if !s.StartedAt.IsZero() {
+		info.StartedAt = s.StartedAt.Format(time.RFC3339)
+	}
+
+	// 只有当LastHealthCheck不为零值时才设置
+	if !s.LastHealthCheck.IsZero() {
+		info.LastHealthCheck = s.LastHealthCheck.Format(time.RFC3339)
+	}
+
+	// 处理JSONB字段转换为protobuf.Struct
+	if s.RuntimeInfo != nil {
+		// RuntimeInfo 现在是 map[string]any 类型，可以直接使用
+		if runtimeStruct, err := structpb.NewStruct(map[string]any(*s.RuntimeInfo)); err == nil {
+			info.RuntimeInfo = runtimeStruct
+		}
+	}
+
+	if s.Metrics != nil {
+		if metricsStruct, err := structpb.NewStruct(map[string]any{
+			"qps":            s.Metrics.QPS,
+			"latency_p50":    s.Metrics.LatencyP50,
+			"latency_p90":    s.Metrics.LatencyP90,
+			"latency_p99":    s.Metrics.LatencyP99,
+			"throughput":     s.Metrics.Throughput,
+			"tokens_per_sec": s.Metrics.TokensPerSec,
+		}); err == nil {
+			info.Metrics = metricsStruct
+		}
+	}
+
+	if s.InternalEndpoints != nil {
+		if endpointsStruct, err := structpb.NewStruct(map[string]any{
+			"health_check": s.InternalEndpoints.HealthCheck,
+			"metrics":      s.InternalEndpoints.Metrics,
+			"management":   s.InternalEndpoints.Management,
+			"debug":        s.InternalEndpoints.Debug,
+		}); err == nil {
+			info.InternalEndpoints = endpointsStruct
+		}
 	}
 
 	return info
@@ -233,12 +296,12 @@ func (s *ServingTaskInfo) ToDTO() *pb.ServingTaskInfo {
 		OrganizationId:  s.OrganizationID.String(),
 		ProjectId:       s.ProjectID.String(),
 		UserId:          s.CreatorID,
-		State:           int32(s.State),
-		DesiredReplicas: int32(s.DesiredReplicas),
+		State:           s.State,
+		DesiredReplicas: s.DesiredReplicas,
 		CreatedAt:       s.CreatedAt.Format(time.RFC3339),
 		UpdatedAt:       s.UpdatedAt.Format(time.RFC3339),
-		DeployMode:      int32(s.DeployMode),
-		OngoingStatus:   int32(s.OngoingStatus),
+		DeployMode:      s.DeployMode,
+		OngoingStatus:   s.OngoingStatus,
 	}
 	if !s.StartedAt.IsZero() {
 		taskInfo.StartedAt = s.StartedAt.Format(time.RFC3339)
@@ -263,17 +326,25 @@ func (s *ServingTaskPO) ToDTO() *pb.ServingTask {
 		Task:  taskInfo,
 		Epoch: s.Epoch,
 	}
+
+	// 只有当Resources不为nil时才设置Demand
 	if s.Resources != nil {
 		task.Demand = s.Resources.ToDTO()
 	}
-	if s.ServiceConfig != nil {
-		task.ServiceConfig = s.ServiceConfig.ToDTO()
+
+	// 只有当ServingConfig不为nil时才设置ServingConfig
+	if s.ServingConfig != nil {
+		task.ServingConfig = s.ServingConfig.ToDTO()
 	}
-	if s.DataPlaneInfo != nil {
-		task.DataplaneInfo = s.DataPlaneInfo.ToDTO()
-	}
+
+	// 只有当LastReplicas不为nil时才设置LastReplicas
 	if s.LastReplicas != nil {
 		task.LastReplicas = s.LastReplicas.ToDTO()
+	}
+
+	// 只有当RuntimeInstance不为nil时才设置RuntimeInstance
+	if s.RuntimeInstance != nil {
+		task.RuntimeInstance = s.RuntimeInstance.ToDTO()
 	}
 
 	return task

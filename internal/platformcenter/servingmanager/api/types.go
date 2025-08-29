@@ -17,6 +17,20 @@ var (
 	ErrInternal         = errors.New("internal error")
 )
 
+// InferServiceState 推理服务状态
+// 数值会被保存为 int，与持久化模型中的 state 字段兼容
+// 注意：如需变更数值，请同时评估与存量数据、前后端协议的兼容性
+// 0: 未指定, 1: 在用, 2: 停用，3: 删除
+
+type InferServiceState int32
+
+const (
+	InferServiceStateUnspecified ServingTaskState = iota // 未指定
+	InferServiceStateOn                                  // 在用
+	InferServiceStateOff                                 // 停用
+	InferServiceStateStale                               // 删除
+)
+
 // 定义枚举来表示在线推理任务的状态: 未部署/部署中/已部署/部署失败/停止中/scaling
 
 // ServingTaskState 在线推理任务状态

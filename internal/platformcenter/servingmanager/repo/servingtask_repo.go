@@ -14,7 +14,7 @@ import (
 // ServingTaskRepo 在线推理任务的数据仓库
 type ServingTaskRepo struct{}
 
-// NewServingTaskRepo 创建默认的在线推理任务仓库实现。
+// NewServingTaskRepo 创建的在线推理任务仓库实现。
 func NewServingTaskRepo() *ServingTaskRepo { return &ServingTaskRepo{} }
 
 // Add 新增一条在线推理任务记录。
@@ -23,7 +23,17 @@ func (r *ServingTaskRepo) Add(ctx context.Context, tx *gorm.DB, task *api.Servin
 		return gorm.ErrInvalidDB
 	}
 	//gorm 创建时会自动处理 task == nil 的情况，返回ErrInvalidValue
-	return tx.WithContext(ctx).Create(task).Error
+	err := tx.WithContext(ctx).Create(task).Error
+	if err != nil {
+		// 使用通用函数检测约束冲突错误
+		if IsConstraintViolation(err) {
+			return ErrConstraintViolation
+		}
+
+		return err
+	}
+
+	return nil
 }
 
 // Delete 删除一条在线推理任务记录（软删除）。
@@ -31,10 +41,12 @@ func (r *ServingTaskRepo) Delete(ctx context.Context, tx *gorm.DB, task *api.Ser
 	if tx == nil {
 		return gorm.ErrInvalidDB
 	}
+
 	if task == nil || task.ID.IsEmpty() {
 		//需要处理入参，防止panic
 		return ErrInvalidTask
 	}
+
 	return tx.WithContext(ctx).Where("id = ?", task.ID).Delete(&api.ServingTaskPO{}).Error
 }
 
@@ -43,6 +55,7 @@ func (r *ServingTaskRepo) Update(ctx context.Context, tx *gorm.DB, task *api.Ser
 	if tx == nil {
 		return gorm.ErrInvalidDB
 	}
+
 	if task == nil || task.ID.IsEmpty() {
 		//需要处理入参，防止panic
 		return ErrInvalidTask
@@ -60,6 +73,7 @@ func (r *ServingTaskRepo) get(ctx context.Context, tx *gorm.DB, id types.UUID, c
 	if tx == nil {
 		return nil, gorm.ErrInvalidDB
 	}
+
 	if id.IsEmpty() {
 		return nil, ErrInvalidTask
 	}
@@ -75,6 +89,7 @@ func (r *ServingTaskRepo) get(ctx context.Context, tx *gorm.DB, id types.UUID, c
 	if err != nil {
 		return nil, err
 	}
+
 	return &task, nil
 }
 
@@ -86,6 +101,33 @@ func (r *ServingTaskRepo) Get(ctx context.Context, tx *gorm.DB, id types.UUID) (
 // GetForUpdate 根据主键ID查询任务并加行级锁。
 func (r *ServingTaskRepo) GetForUpdate(ctx context.Context, tx *gorm.DB, id types.UUID) (*api.ServingTaskPO, error) {
 	return r.get(ctx, tx, id, clause.Locking{Strength: "UPDATE"}) // 传入locking clause
+}
+
+// GetWithInstance 根据主键ID查询任务及其运行时实例信息
+// 这个方法会关联查询 infer_serving 和 infer_serving_instances 两张表
+func (r *ServingTaskRepo) GetWithInstance(ctx context.Context, tx *gorm.DB, id types.UUID) (*api.ServingTaskPO, error) {
+	if tx == nil {
+		return nil, gorm.ErrInvalidDB
+	}
+
+	if id.IsEmpty() {
+		return nil, ErrInvalidTask
+	}
+
+	var task api.ServingTaskPO
+
+	// 使用 GORM 的 Preload 功能关联查询运行时实例信息
+	// 注意：这里会进行左连接，如果没有对应的实例记录，RuntimeInstance 将为 nil
+	err := tx.WithContext(ctx).
+		Preload("RuntimeInstance").
+		Where("id = ?", id).
+		Take(&task).Error
+
+	if err != nil {
+		return nil, err
+	}
+
+	return &task, nil
 }
 
 // List 按过滤条件、分页与排序查询任务列表。
@@ -124,6 +166,7 @@ func (r *ServingTaskRepo) List(ctx context.Context, tx *gorm.DB, params *api.Ser
 	if err := q.Find(&list).Error; err != nil {
 		return nil, 0, err
 	}
+
 	return list, int32(total), nil
 }
 
@@ -139,6 +182,7 @@ func (r *ServingTaskRepo) Count(ctx context.Context, tx *gorm.DB, param *api.Ser
 	if err := q.Count(&total).Error; err != nil {
 		return 0, err
 	}
+
 	return int32(total), nil
 }
 
@@ -147,18 +191,23 @@ func applyServingTaskFilters(q *gorm.DB, params *api.ServingTaskQueryParams) *go
 	if name := strings.TrimSpace(params.Name); name != "" {
 		q = q.Where("name ILIKE ?", "%"+name+"%")
 	}
+
 	if !params.OrganizationID.IsEmpty() {
 		q = q.Where("organization_id = ?", params.OrganizationID)
 	}
+
 	if !params.ProjectID.IsEmpty() {
 		q = q.Where("project_id = ?", params.ProjectID)
 	}
+
 	if params.CreatorID > 0 {
 		q = q.Where("creator_id = ?", params.CreatorID)
 	}
+
 	if len(params.States) > 0 {
 		q = q.Where("state IN ?", params.States)
 	}
+
 	if len(params.DeployMode) > 0 {
 		q = q.Where("deploy_mode = ?", params.DeployMode)
 	}

@@ -10,6 +10,12 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 )
 
+// JSON常量定义
+const (
+	// JSONNull 表示JSON null值，用于数据库scan/value操作中的零值表示
+	JSONNull = "null"
+)
+
 // ServingTaskPO 表示推理服务任务的持久化对象
 // 包含服务的基本信息、资源配置、状态等
 type ServingTaskPO struct {
@@ -17,14 +23,73 @@ type ServingTaskPO struct {
 
 	Description   string                 `gorm:"column:description" json:"description"`                            // 服务描述
 	Resources     *ServingResourceDemand `gorm:"column:resources;type:jsonb" json:"resources,omitempty"`           // 资源配置（JSON 格式）
-	ServiceConfig *ServingConfig         `gorm:"column:service_config;type:jsonb" json:"service_config,omitempty"` // 服务配置（JSON 格式）
-	DataPlaneInfo *DataplaneInfo         `gorm:"column:dataplane_info;type:jsonb" json:"dataplane_info,omitempty"` // 数据面信息（JSON 格式）
-	LastReplicas  *ServingScaleInfo      `gorm:"column:last_replicas;type:jsonb" json:"last_replicas,omitempty"`   // 上一次副本信息（JSON 格式）
+	ServingConfig *ServingConfig         `gorm:"column:serving_config;type:jsonb" json:"serving_config,omitempty"` // 服务配置（JSON 格式）
+	LastReplicas  *ServingScaleInfo      `gorm:"column:last_replicas;type:jsonb" json:"last_replicas,omitempty"`   // 上一次副本配置信息（JSON 格式）
 	Epoch         int32                  `gorm:"column:epoch" json:"epoch"`                                        // 纪元号
+
+	// 运行时实例信息（通过关联查询获取，不直接存储在infer_serving表中）
+	RuntimeInstance *ServingInstancePO `gorm:"foreignKey:InferServingID;references:ID" json:"runtime_instance,omitempty"`
 }
 
-func (q *ServingTaskPO) TableName() string {
+func (s *ServingTaskPO) TableName() string {
 	return "infer_serving"
+}
+
+// ServingInstancePO 表示推理服务运行时实例的持久化对象
+// 对应数据库表 infer_serving_instances，记录任务启动后的运行时动态信息
+type ServingInstancePO struct {
+	types.BaseModel // 基础模型，包含ID、创建/更新时间等
+
+	// 基础关联信息
+	InferServingID types.UUID `gorm:"column:infer_serving_id" json:"infer_serving_id"` // 关联的推理任务ID，外键到infer_serving表
+	Name           string     `gorm:"column:name" json:"name"`                         // 实例名称（vLLM实例，用于served model name）
+
+	// 运行时副本信息（动态变化）
+	ActualReplicas        int32 `gorm:"column:actual_replicas" json:"actual_replicas"`                 // 当前实际运行的实例总数
+	ActualPrefillReplicas int32 `gorm:"column:actual_prefill_replicas" json:"actual_prefill_replicas"` // 当前实际运行的P（Prefill）实例数
+	ActualDecoderReplicas int32 `gorm:"column:actual_decoder_replicas" json:"actual_decoder_replicas"` // 当前实际运行的D（Decoder）实例数
+
+	// 运行状态信息（动态变化）
+	InstanceState string `gorm:"column:instance_state" json:"instance_state"` // 从JM收到的状态
+	HealthStatus  int32  `gorm:"column:health_status" json:"health_status"`   // 健康状态：0=未知，1=健康，2=不健康，3=降级
+	StateReason   string `gorm:"column:state_reason" json:"state_reason"`     // 状态变更的详细原因或错误信息
+
+	// 运行时动态数据
+	RuntimeInfo       *RuntimeParams      `gorm:"column:runtime_info;type:jsonb" json:"runtime_info,omitempty"`             // 实际运行时参数（内部调用API: /v1/model）
+	Metrics           *PerformanceMetrics `gorm:"column:metrics;type:jsonb" json:"metrics,omitempty"`                       // 性能指标（QPS、延迟、吞吐量、GPU利用率等）
+	InternalEndpoints *InternalEndpoints  `gorm:"column:internal_endpoints;type:jsonb" json:"internal_endpoints,omitempty"` // 内部服务端点（管理端口、监控端口等）
+
+	// 网络访问信息（运行时分配）
+	EndpointURL string `gorm:"column:endpoint_url" json:"endpoint_url"` // 推理服务的实际访问端点URL
+
+	// 时间戳
+	StartedAt       time.Time `gorm:"column:started_at" json:"started_at"`               // 实例实际启动时间
+	LastHealthCheck time.Time `gorm:"column:last_health_check" json:"last_health_check"` // 最后一次健康检查时间
+}
+
+func (s *ServingInstancePO) TableName() string {
+	return "infer_serving_instances"
+}
+
+// RuntimeParams 运行时参数覆盖
+type RuntimeParams map[string]any
+
+// PerformanceMetrics 性能监控指标
+type PerformanceMetrics struct {
+	QPS          float64 `json:"qps,omitempty"`            // 每秒请求数
+	LatencyP50   float64 `json:"latency_p50,omitempty"`    // 50分位延迟(ms)
+	LatencyP90   float64 `json:"latency_p90,omitempty"`    // 90分位延迟(ms)
+	LatencyP99   float64 `json:"latency_p99,omitempty"`    // 99分位延迟(ms)
+	Throughput   float64 `json:"throughput,omitempty"`     // 吞吐量(tokens/s)
+	TokensPerSec float64 `json:"tokens_per_sec,omitempty"` // 生成速度(tokens/s)
+}
+
+// InternalEndpoints 内部服务端点
+type InternalEndpoints struct {
+	HealthCheck string `json:"health_check,omitempty"` // 健康检查端点
+	Metrics     string `json:"metrics,omitempty"`      // 监控指标端点
+	Management  string `json:"management,omitempty"`   // 管理端点
+	Debug       string `json:"debug,omitempty"`        // 调试端点
 }
 
 // ServingTaskInfo 推理服务任务的基本对象（用于列表查询）
@@ -43,13 +108,13 @@ type ServingTaskInfo struct {
 	StoppedAt       time.Time  `gorm:"column:stopped_at" json:"stopped_at"`                      // 服务停止时间
 	DeployMode      int32      `gorm:"column:deploy_mode" json:"deploy_mode"`                    // 部署模式
 	ModelInfo       *ModelInfo `gorm:"column:model_info;type:jsonb" json:"model_info,omitempty"` // 模型信息（JSON 格式）
-	OngoingStatus   int32      `gorm:"column:ongoing_status" json:"ongoing_status"`              // 运行中状态
+	OngoingStatus   int32      `gorm:"column:ongoing_status" json:"ongoing_status"`              // 操作中状态
 }
 
 // ModelInfo 模型信息定义
 type ModelInfo struct {
-	ID         string            `json:"id"`
-	Revision   string            `json:"revision"`
+	ID         types.UUID        `json:"id"`
+	Revision   types.UUID        `json:"revision"`
 	Type       string            `json:"type"`
 	ServedName string            `json:"served_name"`
 	Attributes map[string]string `json:"attributes"`
@@ -72,25 +137,27 @@ func (m *ModelInfo) Scan(src any) error {
 		return fmt.Errorf("invalid data type for ModelInfo: got %T", src)
 	}
 
-	if len(source) == 0 || string(source) == "null" {
+	if len(source) == 0 || string(source) == JSONNull {
 		*m = ModelInfo{}
 		return nil
 	}
+
 	return json.Unmarshal(source, m)
 }
 
 // Value 写库：把结构体ModelInfo序列化成 JSON 存入数据库
 func (m ModelInfo) Value() (driver.Value, error) {
 	if m.IsZero() {
-		return nil, nil // ID 为空时，存 NULL
+		// 对于零值，返回JSON null以避免nilnil lint警告
+		return []byte(JSONNull), nil
 	}
 	return json.Marshal(m)
 }
 
 // IsZero 判断 ModelInfo 是否为零值
-// 业务逻辑：我们认为当模型的 ID 为空时，它就是一个无效或零值对象。
+// 业务逻辑：我们认为当模型/版本的 ID 为空时，它就是一个无效或零值对象。
 func (m ModelInfo) IsZero() bool {
-	return m.ID == ""
+	return m.ID.IsEmpty() || m.Revision.IsEmpty()
 }
 
 // ServingScaleInfo 服务扩缩容信息
@@ -120,18 +187,21 @@ func (s *ServingScaleInfo) Scan(src any) error {
 		return fmt.Errorf("invalid data type for ServingScaleInfo: got %T", src)
 	}
 
-	if len(source) == 0 || string(source) == "null" {
+	if len(source) == 0 || string(source) == JSONNull {
 		*s = ServingScaleInfo{}
 		return nil
 	}
+
 	return json.Unmarshal(source, s)
 }
 
 // Value 实现 driver.Valuer 接口, 转换 Go 结构体到数据库 JSON
 func (s ServingScaleInfo) Value() (driver.Value, error) {
 	if s.IsZero() {
-		return nil, nil // 所有字段为0时，存 NULL
+		// 对于零值，返回JSON null以避免nilnil lint警告
+		return []byte(JSONNull), nil
 	}
+
 	return json.Marshal(s)
 }
 
@@ -144,8 +214,8 @@ func (s ServingScaleInfo) IsZero() bool {
 
 // ServingResourceDemand 服务资源需求定义
 type ServingResourceDemand struct {
-	QueueID  string `json:"queue_id"`
-	Priority string `json:"priority"`
+	QueueID  types.UUID `json:"queue_id"`
+	Priority string     `json:"priority"`
 	// 只会有一个不为 nil
 	Resource *InstanceResourceDemand   `json:"resource,omitempty"`
 	Roleset  *PDInstanceResourceDemand `json:"roleset,omitempty"`
@@ -170,10 +240,10 @@ type PDInstanceResourceDemand struct {
 // 1. 修正了当 DB 值为 NULL 时的逻辑，正确地将结构体置为零值。
 // 2. 使用 type switch 来健壮地处理来自不同数据库驱动的多种源类型。
 // 3. 增加了对 JSON 'null' 字符串的处理。
-func (s *ServingResourceDemand) Scan(src any) error {
+func (r *ServingResourceDemand) Scan(src any) error {
 	if src == nil {
 		// 当数据库值为 NULL 时，将结构体清零
-		*s = ServingResourceDemand{}
+		*r = ServingResourceDemand{}
 		return nil
 	}
 
@@ -188,30 +258,32 @@ func (s *ServingResourceDemand) Scan(src any) error {
 	}
 
 	// 如果数据库中的JSON是 'null' 字符串或者空字节数组，也应视为空对象
-	if len(source) == 0 || string(source) == "null" {
-		*s = ServingResourceDemand{}
+	if len(source) == 0 || string(source) == JSONNull {
+		*r = ServingResourceDemand{}
 		return nil
 	}
 
-	return json.Unmarshal(source, s)
+	return json.Unmarshal(source, r)
 }
 
 // Value 实现 driver.Valuer 接口, 转换 Go 结构体到数据库 JSON
-func (s ServingResourceDemand) Value() (driver.Value, error) {
-	if s.IsZero() {
-		return nil, nil // 对于零值结构体，存入 NULL
+func (r ServingResourceDemand) Value() (driver.Value, error) {
+	if r.IsZero() {
+		// 对于零值，返回JSON null以避免nilnil lint警告
+		return []byte(JSONNull), nil
 	}
-	return json.Marshal(s)
+
+	return json.Marshal(r)
 }
 
 // IsZero 判断 ServingResourceDemand 是否为零值。
 //
 // 1. 提供了一个清晰、无反射的零值判断逻辑。
 // 2. 业务逻辑明确：当关键字段为空时，我们视其为零值。
-func (s ServingResourceDemand) IsZero() bool {
+func (r ServingResourceDemand) IsZero() bool {
 	// 根据业务定义，如果 QueueID 为空，并且两种资源需求都未定义，
 	// 则认为这是一个零值对象。
-	return s.QueueID == "" && s.Resource == nil && s.Roleset == nil
+	return r.QueueID.IsEmpty() && r.Resource == nil && r.Roleset == nil
 }
 
 // ServingConfig 服务配置参数
@@ -243,7 +315,7 @@ func (s *ServingConfig) Scan(src any) error {
 	}
 
 	// 如果数据库中的JSON是 'null' 字符串或者空字节数组，也应视为空对象
-	if len(source) == 0 || string(source) == "null" {
+	if len(source) == 0 || string(source) == JSONNull {
 		*s = ServingConfig{}
 		return nil
 	}
@@ -256,8 +328,10 @@ func (s *ServingConfig) Scan(src any) error {
 // 2. 通过一个简单的 IsZero() 方法来判断是否为零值，逻辑更清晰。
 func (s ServingConfig) Value() (driver.Value, error) {
 	if s.IsZero() {
-		return nil, nil // 存 NULL
+		// 对于零值，返回JSON null以避免nilnil lint警告
+		return []byte(JSONNull), nil
 	}
+
 	return json.Marshal(s)
 }
 
@@ -270,16 +344,10 @@ func (s ServingConfig) IsZero() bool {
 		len(s.UserArgs) == 0 && len(s.UserEnvs) == 0 && len(s.VllmParams) == 0
 }
 
-// DataplaneInfo 数据平面运行信息
-type DataplaneInfo struct {
-	Endpoint string `json:"endpoint"`
-	Status   int32  `json:"status"`
-}
-
-// Scan 实现 sql.Scanner 接口, 从数据库 JSON 转换到 Go 结构体
-func (d *DataplaneInfo) Scan(src any) error {
+// Scan 和 Value 方法实现 - RuntimeParams
+func (s *RuntimeParams) Scan(src any) error {
 	if src == nil {
-		*d = DataplaneInfo{}
+		*s = RuntimeParams{}
 		return nil
 	}
 
@@ -290,26 +358,90 @@ func (d *DataplaneInfo) Scan(src any) error {
 	case string:
 		source = []byte(v)
 	default:
-		return fmt.Errorf("invalid data type for DataplaneInfo: got %T", src)
+		return fmt.Errorf("invalid data type for RuntimeParams: got %T", src)
 	}
 
-	if len(source) == 0 || string(source) == "null" {
-		*d = DataplaneInfo{}
+	if len(source) == 0 || string(source) == JSONNull {
+		*s = RuntimeParams{}
 		return nil
 	}
-	return json.Unmarshal(source, d)
+
+	return json.Unmarshal(source, s)
 }
 
-// Value 实现 driver.Valuer 接口, 转换 Go 结构体到数据库 JSON
-func (d DataplaneInfo) Value() (driver.Value, error) {
-	if d.IsZero() {
-		return nil, nil // Endpoint 为空时，存 NULL
+func (s RuntimeParams) Value() (driver.Value, error) {
+	if len(s) == 0 {
+		// 对于空映射，返回JSON null以避免nilnil lint警告
+		return []byte(JSONNull), nil
 	}
-	return json.Marshal(d)
+
+	return json.Marshal(s)
 }
 
-// IsZero 判断 DataplaneInfo 是否为零值
-// 业务逻辑：当 Endpoint 为空时，认为它是零值。
-func (d DataplaneInfo) IsZero() bool {
-	return d.Status == 0
+// Scan 和 Value 方法实现 - PerformanceMetrics
+func (p *PerformanceMetrics) Scan(src any) error {
+	if src == nil {
+		*p = PerformanceMetrics{}
+		return nil
+	}
+
+	var source []byte
+	switch v := src.(type) {
+	case []byte:
+		source = v
+	case string:
+		source = []byte(v)
+	default:
+		return fmt.Errorf("invalid data type for PerformanceMetrics: got %T", src)
+	}
+
+	if len(source) == 0 || string(source) == JSONNull {
+		*p = PerformanceMetrics{}
+		return nil
+	}
+
+	return json.Unmarshal(source, p)
+}
+
+func (p PerformanceMetrics) Value() (driver.Value, error) {
+	// 如果所有指标都为0，则返回JSON null
+	if p.QPS == 0 && p.LatencyP50 == 0 && p.LatencyP90 == 0 && p.LatencyP99 == 0 && p.Throughput == 0 && p.TokensPerSec == 0 {
+		return []byte(JSONNull), nil
+	}
+
+	return json.Marshal(p)
+}
+
+// Scan 和 Value 方法实现 - InternalEndpoints
+func (i *InternalEndpoints) Scan(src any) error {
+	if src == nil {
+		*i = InternalEndpoints{}
+		return nil
+	}
+
+	var source []byte
+	switch v := src.(type) {
+	case []byte:
+		source = v
+	case string:
+		source = []byte(v)
+	default:
+		return fmt.Errorf("invalid data type for InternalEndpoints: got %T", src)
+	}
+
+	if len(source) == 0 || string(source) == JSONNull {
+		*i = InternalEndpoints{}
+		return nil
+	}
+
+	return json.Unmarshal(source, i)
+}
+
+func (i InternalEndpoints) Value() (driver.Value, error) {
+	if i.HealthCheck == "" && i.Metrics == "" && i.Management == "" && i.Debug == "" {
+		// 对于零值，返回JSON null以避免nilnil lint警告
+		return []byte(JSONNull), nil
+	}
+
+	return json.Marshal(i)
 }

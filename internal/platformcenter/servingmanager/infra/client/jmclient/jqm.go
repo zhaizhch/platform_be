@@ -37,5 +37,6 @@ func PreCheckQuota(ctx context.Context, h *common.Header, demand *api.ServingRes
 // - error：如果任务创建成功则返回 nil；如果无权限或创建失败则返回相应错误
 func SubmitJob(ctx context.Context, h *common.Header, task *api.ServingTaskPO) (*types.UUID, error) {
 	// TODO - 调用JM的接口，并在需要时转换错误返回
-	return nil, nil
+	jobID := types.NewUUID()
+	return &jobID, nil
 }

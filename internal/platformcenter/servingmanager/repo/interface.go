@@ -48,6 +48,14 @@ type ServingTaskRepoInterface interface {
 	// 返回任务对象和错误信息。
 	GetForUpdate(ctx context.Context, tx *gorm.DB, id types.UUID) (*api.ServingTaskPO, error)
 
+	// GetWithInstance 根据主键ID查询任务及其运行时实例信息。
+	// 这个方法会关联查询 infer_serving 和 infer_serving_instances 两张表。
+	// - ctx: 上下文
+	// - tx: 事务/DB句柄
+	// - id: 任务ID
+	// 返回任务对象（包含实例信息）和错误信息。
+	GetWithInstance(ctx context.Context, tx *gorm.DB, id types.UUID) (*api.ServingTaskPO, error)
+
 	// List 按过滤条件、分页与排序查询任务列表。
 	// - ctx: 上下文
 	// - tx: 事务/DB句柄
@@ -114,4 +122,58 @@ type InferServiceRepoInterface interface {
 	// - param: 查询参数（包含过滤条件）
 	// 返回：满足条件的总数、错误信息。
 	Count(ctx context.Context, tx *gorm.DB, param api.InferServiceQueryParams) (int32, error)
+}
+
+// 推理服务实例仓库接口
+// 封装对表 `infer_serving_instances` 的CRUD与查询操作，支持在事务中使用
+type ServingInstanceRepoInterface interface {
+	// Add 新增一条推理服务实例记录。
+	// - ctx: 上下文
+	// - tx: 事务/DB句柄
+	// - instance: 需要持久化的实例对象
+	// 返回错误信息。
+	Add(ctx context.Context, tx *gorm.DB, instance *api.ServingInstancePO) error
+
+	// Delete 删除一条推理服务实例记录。
+	// - ctx: 上下文
+	// - tx: 事务/DB句柄
+	// - instance: 需要删除的实例对象（至少包含ID）
+	// 返回错误信息。
+	Delete(ctx context.Context, tx *gorm.DB, instance *api.ServingInstancePO) error
+
+	// DeleteByServingID 根据推理任务ID删除对应的实例记录。
+	// - ctx: 上下文
+	// - tx: 事务/DB句柄
+	// - servingID: 推理任务ID
+	// 返回错误信息。
+	DeleteByServingID(ctx context.Context, tx *gorm.DB, servingID types.UUID) error
+
+	// Update 更新一条推理服务实例记录。
+	// - ctx: 上下文
+	// - tx: 事务/DB句柄
+	// - instance: 需要更新的实例对象（至少包含ID）
+	// 返回错误信息。
+	Update(ctx context.Context, tx *gorm.DB, instance *api.ServingInstancePO) error
+
+	// Get 根据主键ID查询实例。
+	// - ctx: 上下文
+	// - tx: 事务/DB句柄
+	// - id: 实例ID
+	// 返回实例对象和错误信息。
+	Get(ctx context.Context, tx *gorm.DB, id types.UUID) (*api.ServingInstancePO, error)
+
+	// GetByServingID 根据推理任务ID查询实例。
+	// - ctx: 上下文
+	// - tx: 事务/DB句柄
+	// - servingID: 推理任务ID
+	// 返回实例对象和错误信息。
+	GetByServingID(ctx context.Context, tx *gorm.DB, servingID types.UUID) (*api.ServingInstancePO, error)
+
+	// GetForUpdate 根据主键ID查询实例并加行级锁（FOR UPDATE）。
+	// 适用于需要在事务中更新记录的场景，避免并发写冲突。
+	// - ctx: 上下文
+	// - tx: 事务/DB句柄
+	// - id: 实例ID
+	// 返回实例对象和错误信息。
+	GetForUpdate(ctx context.Context, tx *gorm.DB, id types.UUID) (*api.ServingInstancePO, error)
 }

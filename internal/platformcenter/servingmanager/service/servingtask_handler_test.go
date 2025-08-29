@@ -9,6 +9,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/infra/client"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/usecase"
 	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/serving"
@@ -138,6 +139,9 @@ func TestBuildServingTaskCreateParams(t *testing.T) {
 	projectID := types.NewUUID().String()
 	orgID := types.NewUUID().String()
 
+	modelID := types.NewUUID().String()
+	modelRev := types.NewUUID().String()
+
 	req := &pb.CreateServingTaskRequest{
 		Header: &commonpb.Header{
 			User: &commonpb.User{Id: userID, Username: "testuser"},
@@ -147,17 +151,17 @@ func TestBuildServingTaskCreateParams(t *testing.T) {
 			},
 		},
 		Name:            "test-task",
-		ModelId:         "model-123",
-		ModelRev:        "v1.0",
+		ModelId:         modelID,
+		ModelRev:        modelRev,
 		DeployMode:      1,
 		DesiredReplicas: 2,
 		Description:     "test description",
-		ServiceConfig: &pb.ServingConfig{
+		ServingConfig: &pb.ServingConfig{
 			RuntimeName:  "test-runtime",
 			RuntimeImage: "test-image:latest",
 		},
 		Demand: &pb.ServingResourceDemand{
-			QueueId:  "queue-123",
+			QueueId:  types.NewUUID().String(),
 			Priority: "high",
 		},
 	}
@@ -183,11 +187,11 @@ func TestBuildServingTaskCreateParams(t *testing.T) {
 
 	// 验证模型信息
 	assert.NotNil(t, task.ModelInfo)
-	assert.Equal(t, req.ModelId, task.ModelInfo.ID)
-	assert.Equal(t, req.ModelRev, task.ModelInfo.Revision)
+	assert.Equal(t, modelID, task.ModelInfo.ID.String())
+	assert.Equal(t, modelRev, task.ModelInfo.Revision.String())
 
 	// 验证服务配置和资源需求不为空（具体内容由相应的构建函数处理）
-	assert.NotNil(t, task.ServiceConfig)
+	assert.NotNil(t, task.ServingConfig)
 	assert.NotNil(t, task.Resources)
 }
 
@@ -203,8 +207,8 @@ func TestBuildServingTaskUpdateParams(t *testing.T) {
 			DesiredReplicas: 1,
 			DeployMode:      1,
 			ModelInfo: &api.ModelInfo{
-				ID:       "old-model",
-				Revision: "v1.0",
+				ID:       types.NewUUID(),
+				Revision: types.NewUUID(),
 			},
 		},
 		Description: "old description",
@@ -219,8 +223,8 @@ func TestBuildServingTaskUpdateParams(t *testing.T) {
 			Description:     &newDescription,
 			DesiredReplicas: 3,
 			DeployMode:      2,
-			ModelId:         "new-model",
-			ModelRev:        "v2.0",
+			ModelId:         types.NewUUID().String(),
+			ModelRev:        types.NewUUID().String(),
 		}
 
 		updatedTask := buildServingTaskUpdateParams(req, oldTask)
@@ -236,8 +240,8 @@ func TestBuildServingTaskUpdateParams(t *testing.T) {
 
 		// 验证模型信息更新
 		assert.NotNil(t, updatedTask.ModelInfo)
-		assert.Equal(t, req.ModelId, updatedTask.ModelInfo.ID)
-		assert.Equal(t, req.ModelRev, updatedTask.ModelInfo.Revision)
+		assert.Equal(t, req.ModelId, updatedTask.ModelInfo.ID.String())
+		assert.Equal(t, req.ModelRev, updatedTask.ModelInfo.Revision.String())
 
 		// 验证其他字段保持不变
 		assert.Equal(t, oldTask.Epoch, updatedTask.Epoch)
@@ -246,15 +250,15 @@ func TestBuildServingTaskUpdateParams(t *testing.T) {
 	t.Run("Success - Update only model revision", func(t *testing.T) {
 		req := &pb.UpdateServingTaskRequest{
 			Id:       taskID.String(),
-			ModelRev: "v1.5",
+			ModelRev: types.NewUUID().String(),
 		}
 
 		updatedTask := buildServingTaskUpdateParams(req, oldTask)
 
 		assert.NotNil(t, updatedTask)
 		// 验证模型ID保持不变，只更新版本
-		assert.Equal(t, oldTask.ModelInfo.ID, updatedTask.ModelInfo.ID)
-		assert.Equal(t, req.ModelRev, updatedTask.ModelInfo.Revision)
+		assert.Equal(t, oldTask.ModelInfo.ID.String(), updatedTask.ModelInfo.ID.String())
+		assert.Equal(t, req.ModelRev, updatedTask.ModelInfo.Revision.String())
 
 		// 验证其他字段保持不变
 		assert.Equal(t, oldTask.Name, updatedTask.Name)
@@ -359,8 +363,8 @@ func TestModelInfoZeroValue(t *testing.T) {
 
 	t.Run("Non-zero value model info", func(t *testing.T) {
 		modelInfo := &api.ModelInfo{
-			ID:       "model-123",
-			Revision: "v1.0",
+			ID:       types.NewUUID(),
+			Revision: types.NewUUID(),
 		}
 		assert.False(t, modelInfo.IsZero())
 	})
@@ -392,6 +396,7 @@ func TestCreateServingTask(t *testing.T) {
 	s := &Service{
 		taskMgr: mockTaskMgr,
 		svcMgr:  mockSvcMgr,
+		client:  client.NewFakeExternalClient(),
 	}
 
 	t.Run("Success", func(t *testing.T) {
@@ -404,11 +409,15 @@ func TestCreateServingTask(t *testing.T) {
 				},
 			},
 			Name:            "test-task",
-			ModelId:         "model-123",
-			ModelRev:        "v1.0",
+			ModelId:         types.NewUUID().String(),
+			ModelRev:        types.NewUUID().String(),
 			DeployMode:      1,
 			DesiredReplicas: 2,
 			Description:     "test description",
+			Demand: &pb.ServingResourceDemand{
+				QueueId:  types.NewUUID().String(),
+				Priority: "high",
+			},
 		}
 
 		mockTaskMgr.On("CreateServingTask", mock.Anything, mock.Anything).Return(&taskID, nil)
@@ -432,10 +441,14 @@ func TestCreateServingTask(t *testing.T) {
 				},
 			},
 			Name:            "test-task",
-			ModelId:         "model-123",
-			ModelRev:        "v1.0",
+			ModelId:         types.NewUUID().String(),
+			ModelRev:        types.NewUUID().String(),
 			DeployMode:      1,
 			DesiredReplicas: 2,
+			Demand: &pb.ServingResourceDemand{
+				QueueId:  types.NewUUID().String(),
+				Priority: "high",
+			},
 		}
 
 		mockTaskMgr.On("CreateServingTask", mock.Anything, mock.Anything).Return(nil, api.ErrValidation)
@@ -454,10 +467,14 @@ func TestCreateServingTask(t *testing.T) {
 		mockTaskMgr.ExpectedCalls = nil // 清空之前的mock
 		req := &pb.CreateServingTaskRequest{
 			Name:            "test-task",
-			ModelId:         "model-123",
-			ModelRev:        "v1.0",
+			ModelId:         types.NewUUID().String(),
+			ModelRev:        types.NewUUID().String(),
 			DeployMode:      1,
 			DesiredReplicas: 2,
+			Demand: &pb.ServingResourceDemand{
+				QueueId:  types.NewUUID().String(),
+				Priority: "normal",
+			},
 		}
 
 		resp, err := s.CreateServingTask(context.Background(), req)
@@ -478,6 +495,7 @@ func TestListServingTask(t *testing.T) {
 	s := &Service{
 		taskMgr: mockTaskMgr,
 		svcMgr:  mockSvcMgr,
+		client:  client.NewFakeExternalClient(),
 	}
 
 	t.Run("Success", func(t *testing.T) {
@@ -552,6 +570,7 @@ func TestGetServingTask(t *testing.T) {
 	s := &Service{
 		taskMgr: mockTaskMgr,
 		svcMgr:  mockSvcMgr,
+		client:  client.NewFakeExternalClient(),
 	}
 
 	t.Run("Success", func(t *testing.T) {
@@ -654,6 +673,7 @@ func TestDeleteServingTask(t *testing.T) {
 	s := &Service{
 		taskMgr: mockTaskMgr,
 		svcMgr:  mockSvcMgr,
+		client:  client.NewFakeExternalClient(),
 	}
 
 	t.Run("Success", func(t *testing.T) {
@@ -763,6 +783,7 @@ func TestUpdateServingTask(t *testing.T) {
 	s := &Service{
 		taskMgr: mockTaskMgr,
 		svcMgr:  mockSvcMgr,
+		client:  client.NewFakeExternalClient(),
 	}
 
 	t.Run("Success", func(t *testing.T) {
@@ -779,26 +800,29 @@ func TestUpdateServingTask(t *testing.T) {
 			Name:            "updated-task",
 			Description:     &newDescription,
 			DesiredReplicas: 3,
-			ModelRev:        "v2.0",
+			ModelRev:        types.NewUUID().String(),
 		}
 
 		// Mock task in updatable state
-		mockTask := &usecase.ServingTask{
-			ServingTaskPO: api.ServingTaskPO{
-				ServingTaskInfo: api.ServingTaskInfo{
-					BaseModel: types.BaseModel{ID: taskID},
-					Name:      "old-task",
-					State:     int32(api.ServingTaskStateNotDeployed), // 可更新状态
-					ModelInfo: &api.ModelInfo{
-						ID:       "old-model",
-						Revision: "v1.0",
-					},
+		mockTaskPO := &api.ServingTaskPO{
+			ServingTaskInfo: api.ServingTaskInfo{
+				BaseModel: types.BaseModel{ID: taskID},
+				Name:      "old-task",
+				State:     int32(api.ServingTaskStateNotDeployed), // 可更新状态
+				ModelInfo: &api.ModelInfo{
+					ID:       types.NewUUID(),
+					Revision: types.NewUUID(),
 				},
-				Description: "old description",
 			},
+			Description: "old description",
+			Resources: &api.ServingResourceDemand{
+				QueueID:  types.NewUUID(),
+				Priority: "normal",
+			},
+			Epoch: 1,
 		}
 
-		mockTaskMgr.On("GetServingTask", mock.Anything, mock.Anything, taskID).Return(mockTask, nil)
+		mockTaskMgr.On("GetServingTaskPO", mock.Anything, mock.Anything, taskID).Return(mockTaskPO, nil)
 		mockTaskMgr.On("UpdateServingTask", mock.Anything, taskID, mock.Anything).Return(nil)
 
 		resp, err := s.UpdateServingTask(context.Background(), req)
@@ -823,7 +847,7 @@ func TestUpdateServingTask(t *testing.T) {
 			Name: "updated-task",
 		}
 
-		mockTaskMgr.On("GetServingTask", mock.Anything, mock.Anything, taskID).Return(nil, api.ErrNotFound)
+		mockTaskMgr.On("GetServingTaskPO", mock.Anything, mock.Anything, taskID).Return(nil, api.ErrNotFound)
 
 		resp, err := s.UpdateServingTask(context.Background(), req)
 
@@ -850,17 +874,28 @@ func TestUpdateServingTask(t *testing.T) {
 		}
 
 		// Mock task in non-updatable state
-		mockTask := &usecase.ServingTask{
-			ServingTaskPO: api.ServingTaskPO{
-				ServingTaskInfo: api.ServingTaskInfo{
-					BaseModel: types.BaseModel{ID: taskID},
-					Name:      "test-task",
-					State:     int32(api.ServingTaskStateDeployed), // 不可更新状态
+		mockTaskPO := &api.ServingTaskPO{
+			ServingTaskInfo: api.ServingTaskInfo{
+				BaseModel: types.BaseModel{ID: taskID},
+				Name:      "test-task",
+				State:     int32(api.ServingTaskStateDeployed), // 不可更新状态
+				ModelInfo: &api.ModelInfo{
+					ID:       types.NewUUID(),
+					Revision: types.NewUUID(),
 				},
 			},
+			Resources: &api.ServingResourceDemand{
+				QueueID:  types.NewUUID(),
+				Priority: "normal",
+			},
+			Epoch: 1,
 		}
 
-		mockTaskMgr.On("GetServingTask", mock.Anything, mock.Anything, taskID).Return(mockTask, nil)
+		// 验证mock数据的正确性
+		assert.NotNil(t, mockTaskPO.Resources)
+		assert.False(t, mockTaskPO.Resources.QueueID.IsEmpty())
+
+		mockTaskMgr.On("GetServingTaskPO", mock.Anything, mock.Anything, taskID).Return(mockTaskPO, nil)
 
 		resp, err := s.UpdateServingTask(context.Background(), req)
 
@@ -880,6 +915,7 @@ func TestUnimplementedMethods(t *testing.T) {
 	s := &Service{
 		taskMgr: mockTaskMgr,
 		svcMgr:  mockSvcMgr,
+		client:  client.NewFakeExternalClient(),
 	}
 
 	t.Run("DeleteScopedServingTask", func(t *testing.T) {
@@ -935,13 +971,146 @@ func TestUnimplementedMethods(t *testing.T) {
 		assert.True(t, ok)
 		assert.Equal(t, codes.Unimplemented, rpcErr.ErrorCode)
 	})
+}
 
-	t.Run("PublishServingTask", func(t *testing.T) {
-		resp, err := s.PublishServingTask(context.Background(), &pb.PublishServingTaskRequest{})
-		assert.Nil(t, resp)
+// TestPublishServingTask 测试发布推理任务功能
+func TestPublishServingTask(t *testing.T) {
+	userID := int64(123)
+	projectID := types.NewUUID().String()
+	orgID := types.NewUUID().String()
+	taskID := types.NewUUID()
+
+	mockTaskMgr := &MockServingTaskUsecase{}
+	mockSvcMgr := &MockInferServiceUsecase{}
+	s := &Service{
+		taskMgr: mockTaskMgr,
+		svcMgr:  mockSvcMgr,
+		client:  client.NewFakeExternalClient(),
+	}
+
+	t.Run("Success", func(t *testing.T) {
+		req := &pb.PublishServingTaskRequest{
+			Header: &commonpb.Header{
+				User: &commonpb.User{Id: userID, Username: "testuser"},
+				Context: &commonpb.Context{
+					ProjectId:      projectID,
+					OrganizationId: orgID,
+				},
+			},
+			Id:          taskID.String(),
+			Name:        "test-published-service",
+			Description: "测试发布的推理服务",
+			ScopeType:   3, // project scope
+			ScopeId:     projectID,
+		}
+
+		// 模拟已部署的任务
+		mockTask := &usecase.ServingTask{
+			ServingTaskPO: api.ServingTaskPO{
+				ServingTaskInfo: api.ServingTaskInfo{
+					BaseModel:      types.BaseModel{ID: taskID},
+					Name:           "test-task",
+					State:          int32(api.ServingTaskStateDeployed), // 已部署状态
+					CreatorID:      userID,
+					OrganizationID: types.MustParseUUID(orgID),
+				},
+				RuntimeInstance: &api.ServingInstancePO{ // 有运行时实例信息
+					BaseModel: types.BaseModel{ID: types.NewUUID()},
+					Name:      "test-instance",
+				},
+			},
+			Creator:      "testuser",
+			Organization: "testorg",
+			Project:      "testproject",
+		}
+
+		mockTaskMgr.On("GetServingTask", mock.Anything, mock.Anything, taskID).Return(mockTask, nil)
+		mockTaskMgr.On("PublishServingTask", mock.Anything, taskID, mock.Anything).Return(nil)
+
+		resp, err := s.PublishServingTask(context.Background(), req)
+
+		assert.NoError(t, err)
+		assert.NotNil(t, resp)
+		assert.Equal(t, taskID.String(), resp.Id)
+		mockTaskMgr.AssertExpectations(t)
+	})
+
+	t.Run("Task Not Deployed", func(t *testing.T) {
+		mockTaskMgr.ExpectedCalls = nil // 清空之前的mock
+		req := &pb.PublishServingTaskRequest{
+			Header: &commonpb.Header{
+				User: &commonpb.User{Id: userID, Username: "testuser"},
+				Context: &commonpb.Context{
+					ProjectId:      projectID,
+					OrganizationId: orgID,
+				},
+			},
+			Id:        taskID.String(),
+			Name:      "test-service",
+			ScopeType: 3,
+			ScopeId:   projectID,
+		}
+
+		// 模拟未部署的任务
+		mockTask := &usecase.ServingTask{
+			ServingTaskPO: api.ServingTaskPO{
+				ServingTaskInfo: api.ServingTaskInfo{
+					BaseModel: types.BaseModel{ID: taskID},
+					Name:      "test-task",
+					State:     int32(api.ServingTaskStateNotDeployed), // 未部署状态
+				},
+			},
+		}
+
+		mockTaskMgr.On("GetServingTask", mock.Anything, mock.Anything, taskID).Return(mockTask, nil)
+
+		resp, err := s.PublishServingTask(context.Background(), req)
+
 		assert.Error(t, err)
+		assert.Nil(t, resp)
 		rpcErr, ok := err.(*errors.RPCError)
 		assert.True(t, ok)
-		assert.Equal(t, codes.Unimplemented, rpcErr.ErrorCode)
+		assert.Equal(t, codes.PublishFailedByConflict, rpcErr.ErrorCode)
+		mockTaskMgr.AssertExpectations(t)
+	})
+
+	t.Run("No Runtime Instance", func(t *testing.T) {
+		mockTaskMgr.ExpectedCalls = nil // 清空之前的mock
+		req := &pb.PublishServingTaskRequest{
+			Header: &commonpb.Header{
+				User: &commonpb.User{Id: userID, Username: "testuser"},
+				Context: &commonpb.Context{
+					ProjectId:      projectID,
+					OrganizationId: orgID,
+				},
+			},
+			Id:        taskID.String(),
+			Name:      "test-service",
+			ScopeType: 3,
+			ScopeId:   projectID,
+		}
+
+		// 模拟已部署但没有运行时实例的任务
+		mockTask := &usecase.ServingTask{
+			ServingTaskPO: api.ServingTaskPO{
+				ServingTaskInfo: api.ServingTaskInfo{
+					BaseModel: types.BaseModel{ID: taskID},
+					Name:      "test-task",
+					State:     int32(api.ServingTaskStateDeployed), // 已部署状态
+				},
+				RuntimeInstance: nil, // 没有运行时实例信息
+			},
+		}
+
+		mockTaskMgr.On("GetServingTask", mock.Anything, mock.Anything, taskID).Return(mockTask, nil)
+
+		resp, err := s.PublishServingTask(context.Background(), req)
+
+		assert.Error(t, err)
+		assert.Nil(t, resp)
+		rpcErr, ok := err.(*errors.RPCError)
+		assert.True(t, ok)
+		assert.Equal(t, codes.PublishFailedByConflict, rpcErr.ErrorCode)
+		mockTaskMgr.AssertExpectations(t)
 	})
 }

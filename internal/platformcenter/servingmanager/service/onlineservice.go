@@ -17,7 +17,7 @@ import (
 	"google.golang.org/grpc"
 )
 
-const JM_MQ_TOPIC string = "JM_MQ_TOPIC" // TODO： placehold，update when JMC is done
+const JobMQTopic string = "JM_MQ_TOPIC" // FIXME placehold，update when JMC is done
 
 // Service is online inference service
 type Service struct {
@@ -50,7 +50,7 @@ func NewService(comp components.PlatformComponents, isLeader bool) (server.Platf
 	client := client.NewFakeExternalClient()
 
 	taskMgr := usecase.NewServingTaskMgr(comp.GetDB(), client)
-	svcMgr := usecase.NewInferServiceMgr(comp.GetDB())
+	svcMgr := usecase.NewInferServiceMgr(comp.GetDB(), client)
 
 	svc := &Service{
 		taskMgr: taskMgr,
@@ -104,7 +104,7 @@ func (s *Service) StopMQConsumer() error {
 func (s *Service) StartMQConsumer(mqc commonmq.PlatformMQ) error {
 	if s.isLeader {
 		// 只有主节点注册MQ消费者
-		err := mq.RegisterServingTaskConsumer(JM_MQ_TOPIC, mqc, s)
+		err := mq.RegisterServingTaskConsumer(JobMQTopic, mqc, s)
 		return err
 	}
 	return nil

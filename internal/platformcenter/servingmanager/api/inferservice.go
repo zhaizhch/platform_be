@@ -21,10 +21,3 @@ type InferServicePO struct {
 func (q *InferServicePO) TableName() string {
 	return "infer_serving_services"
 }
-
-// InferService 发布推理服务的对象
-type InferService struct {
-	InferServicePO
-
-	ModelInfo *ModelInfo
-}

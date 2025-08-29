@@ -371,3 +371,129 @@ class TestServingManager:
             "project": project,
             "organization": orgnization
         }
+
+    @pytest.mark.smoke
+    def test_serving_service_publish(self, ctx, serving_test_task_template):
+        """ Serving Task Publish function verify test """
+
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
+        client = platformcenter.client(endpoint="restful")
+
+        project = str(uuid.uuid4())
+        orgnization = str(uuid.uuid4())
+
+        basic_auth_header = header.get_basic_auth_header("admin", "admin")
+        headers = header.get_request_header(project=project, orgnization=orgnization)
+        headers.update(basic_auth_header)
+
+        # 1. 创建一个在线推理任务
+        status, _, res_body = client.post("/api/v2/onlineinference", body=serving_test_task_template("serving_task"), headers=headers)
+        assert status == 200
+        serving_id = res_body.id
+        print(f"创建在线推理任务成功: {serving_id}")
+
+        # 手动修改数据库，将任务状态设置为已部署（4）并添加运行时实例
+        db = ctx.pgsql_database("PlatformPgsqlDB")
+
+        # 更新任务状态为已部署
+        db.execute(f"UPDATE infer_serving SET state = 4 WHERE id = '{serving_id}'", False)
+
+        # 创建运行时实例记录
+        instance_id = str(uuid.uuid4())
+        runtime_info = '{"model_name": "test-model", "served_model_name": "test-served-model", "engine_version": "v1.0"}'
+        db.execute(f"""
+            INSERT INTO infer_serving_instances (
+                id, infer_serving_id, name, actual_replicas, actual_prefill_replicas, actual_decoder_replicas,
+                instance_state, health_status, state_reason, runtime_info, endpoint_url,
+                started_at, last_health_check, created_at, updated_at
+            ) VALUES (
+                '{instance_id}', '{serving_id}', 'test-instance', 1, 1, 0,
+                'Running', 1, 'healthy', '{runtime_info}', 'http://test-endpoint:8080',
+                NOW(), NOW(), NOW(), NOW()
+            )
+        """, False)
+
+        print(f"手动设置任务状态为已部署并创建运行时实例: {instance_id}")
+
+        # 2. 测试发布服务（项目范围）
+        publish_data = {
+            "name": "test-publish-service",
+            "description": "测试发布的推理服务",
+            "scope_type": 2,  # PROJECT scope
+            "scope_id": project
+        }
+
+        status, _, res_body = client.post(f"/api/v2/onlineinference/{serving_id}/publish", body=publish_data, headers=headers)
+        assert status == 200, f"发布服务失败，状态码: {status}, 响应: {res_body}"
+        print(f"发布推理服务成功: {res_body}")
+
+        # 3. 创建第二个任务用于组织级发布测试
+        status, _, res_body = client.post("/api/v2/onlineinference", body=serving_test_task_template("serving_task_org"), headers=headers)
+        assert status == 200
+        serving_id_org = res_body.id
+
+        # 为第二个任务也设置已部署状态和运行时实例
+        db.execute(f"UPDATE infer_serving SET state = 4 WHERE id = '{serving_id_org}'", False)
+
+        instance_id_org = str(uuid.uuid4())
+        db.execute(f"""
+            INSERT INTO infer_serving_instances (
+                id, infer_serving_id, name, actual_replicas, actual_prefill_replicas, actual_decoder_replicas,
+                instance_state, health_status, state_reason, runtime_info, endpoint_url,
+                started_at, last_health_check, created_at, updated_at
+            ) VALUES (
+                '{instance_id_org}', '{serving_id_org}', 'test-instance-org', 1, 1, 0,
+                'Running', 1, 'healthy', '{runtime_info}', 'http://test-endpoint-org:8080',
+                NOW(), NOW(), NOW(), NOW()
+            )
+        """, False)
+
+        # 4. 测试发布服务（组织范围）
+        publish_data_org = {
+            "name": "test-publish-service-org",
+            "description": "测试发布的推理服务（组织级）",
+            "scope_type": 3,  # ORGANIZATION scope
+            "scope_id": orgnization
+        }
+
+        status, _, res_body = client.post(f"/api/v2/onlineinference/{serving_id_org}/publish", body=publish_data_org, headers=headers)
+        assert status == 200, f"发布组织级服务失败，状态码: {status}, 响应: {res_body}"
+        print(f"发布组织级推理服务成功: {res_body}")
+
+        # 5. 测试重复发布相同任务（应该失败）
+        status, _, res_body = client.post(f"/api/v2/onlineinference/{serving_id}/publish", body=publish_data, headers=headers)
+        print(f"重复发布返回状态码: {status}, 响应体: {res_body}")
+        assert status == 409, f"重复发布应该返回冲突错误，实际状态码: {status}, 响应: {res_body}"
+        print(f"重复发布正确返回冲突错误: {status}")
+
+        # 6. 测试发布不存在的任务（应该失败）
+        fake_id = str(uuid.uuid4())
+        status, _, res_body = client.post(f"/api/v2/onlineinference/{fake_id}/publish", body=publish_data, headers=headers)
+        assert status == 404, f"发布不存在任务应该返回404，实际状态码: {status}"
+        print(f"发布不存在任务正确返回404错误: {status}")
+
+        # 7. 测试参数验证（缺少必要参数）
+        invalid_publish_data = {"description": "缺少name参数"}
+        status, _, res_body = client.post(f"/api/v2/onlineinference/{serving_id_org}/publish", body=invalid_publish_data, headers=headers)
+        assert status == 400, f"缺少必要参数应该返回400，实际状态码: {status}"
+        print(f"参数验证正确返回400错误: {status}")
+
+        # 8. 测试发布未部署的任务（应该失败）
+        status, _, res_body = client.post("/api/v2/onlineinference", body=serving_test_task_template("undeployed_task"), headers=headers)
+        assert status == 200
+        undeployed_id = res_body.id
+
+        status, _, res_body = client.post(f"/api/v2/onlineinference/{undeployed_id}/publish", body=publish_data, headers=headers)
+        assert status == 409, f"发布未部署任务应该返回冲突错误，实际状态码: {status}"
+        print(f"发布未部署任务正确返回冲突错误: {status}")
+
+        print("\n✅ 发布服务测试全部通过！")
+
+        return {
+            "serving_id": serving_id,
+            "serving_id_org": serving_id_org,
+            "project": project,
+            "organization": orgnization
+        }

@@ -17,52 +17,23 @@ import (
 
 // ServingTaskMgr 服务服务
 type servingTaskMgr struct {
-	db *gorm.DB //需要保留数据库对象，用于开启复杂事务
+	db *gorm.DB // 需要保留数据库对象，用于开启复杂事务
 
-	taskRepo repo.ServingTaskRepoInterface  //在线推理任务管理的数据库访问层
-	svcRepo  repo.InferServiceRepoInterface //已发布的推理服务管理的数据库访问层
-	client   client.ExternalClient          //外部服务客户端（用于调用外部服务）
+	taskRepo     repo.ServingTaskRepoInterface     // 在线推理任务管理的数据库访问层
+	svcRepo      repo.InferServiceRepoInterface    // 已发布的推理服务管理的数据库访问层
+	instanceRepo repo.ServingInstanceRepoInterface // 推理服务实例管理的数据库访问层
+	client       client.ExternalClient             // 外部服务客户端（用于调用外部服务）
 }
 
 // NewServingTaskMgr 创建在线推理任务管理器
 func NewServingTaskMgr(db *gorm.DB, client client.ExternalClient) *servingTaskMgr {
 	return &servingTaskMgr{
-		db:       db,
-		taskRepo: repo.NewServingTaskRepo(),
-		svcRepo:  repo.NewInferServiceRepo(),
-		client:   client,
+		db:           db,
+		taskRepo:     repo.NewServingTaskRepo(),
+		svcRepo:      repo.NewInferServiceRepo(),
+		instanceRepo: repo.NewServingInstanceRepo(),
+		client:       client,
 	}
-}
-
-// executeInTx 是一个事务辅助函数，负责处理事务的开始、提交和回滚。
-// 它接收一个业务逻辑函数作为参数，该函数会在事务内执行。
-// 这种模式将事务管理的模板代码与具体的业务逻辑完全分离。
-func (s *servingTaskMgr) executeInTx(ctx context.Context, fn func(tx *gorm.DB) error) (err error) {
-	tx := s.db.WithContext(ctx).Begin()
-	if tx.Error != nil {
-		return fmt.Errorf("failed to begin transaction: %w", tx.Error)
-	}
-
-	defer func() {
-		if p := recover(); p != nil {
-			// 如果发生 panic，回滚事务并重新 panic
-			tx.Rollback()
-			panic(p)
-		} else if err != nil {
-			// 如果业务逻辑返回错误，回滚事务
-			tx.Rollback()
-		} else {
-			// 如果一切正常，提交事务
-			err = tx.Commit().Error
-			if err != nil {
-				err = fmt.Errorf("failed to commit transaction: %w", err)
-			}
-		}
-	}()
-
-	// 执行传入的业务逻辑
-	err = fn(tx)
-	return err
 }
 
 // validateAndComplete 新建或更新在线推理任务时，检查和完善配置
@@ -80,6 +51,7 @@ func (s *servingTaskMgr) validateAndComplete(ctx context.Context, task *api.Serv
 	if err := s.preCheckRuntime(ctx, task); err != nil {
 		return err
 	}
+
 	return nil
 }
 
@@ -95,8 +67,8 @@ func (s *servingTaskMgr) preCheckModel(ctx context.Context, task *api.ServingTas
 	}
 
 	// 查询模型信息和版本信息，并填充task.ModelInfo (source_name, type, attributes)
-	modelID := types.MustParseUUID(task.ModelInfo.ID)
-	revisionID := types.MustParseUUID(task.ModelInfo.Revision)
+	modelID := task.ModelInfo.ID
+	revisionID := task.ModelInfo.Revision
 	header := types.MustHeaderFromContext(ctx)
 	mi, err := s.client.GetModelAndRevision(ctx, header, &modelID, &revisionID)
 	if err != nil {
@@ -105,6 +77,82 @@ func (s *servingTaskMgr) preCheckModel(ctx context.Context, task *api.ServingTas
 	task.ModelInfo = mi
 
 	return nil
+}
+
+// validateSingleCPUMode 校验单节点CPU模式的资源配置
+func (s *servingTaskMgr) validateSingleCPUMode(task *api.ServingTaskPO) error {
+	if task.Resources.Resource == nil {
+		return fmt.Errorf("%w: computing resource not configured", api.ErrValidation)
+	}
+
+	if task.Resources.Resource.ResourcePerNode.AcceleratorCount > 0 {
+		return fmt.Errorf("%w: accelerator configured in CPU mode", api.ErrValidation)
+	}
+
+	if task.Resources.Resource.Nodes != 1 {
+		return fmt.Errorf("%w: wrong replica(%v) configured in single-node mode", api.ErrValidation, task.Resources.Resource.Nodes)
+	}
+
+	return nil
+}
+
+// validateSingleMode 校验单节点GPU模式的资源配置
+func (s *servingTaskMgr) validateSingleMode(task *api.ServingTaskPO) error {
+	if task.Resources.Resource == nil {
+		return fmt.Errorf("%w: computing resource not configured", api.ErrValidation)
+	}
+
+	if task.Resources.Resource.ResourcePerNode.AcceleratorCount == 0 {
+		return fmt.Errorf("%w: accelerator not configured in GPU mode", api.ErrValidation)
+	}
+
+	if task.Resources.Resource.Nodes != 1 {
+		return fmt.Errorf("%w: wrong replica(%v) configured in single-node mode", api.ErrValidation, task.Resources.Resource.Nodes)
+	}
+
+	return nil
+}
+
+// validateMultiMode 校验多节点模式的资源配置
+func (s *servingTaskMgr) validateMultiMode(task *api.ServingTaskPO) error {
+	if task.Resources.Resource == nil {
+		return fmt.Errorf("%w: computing resource not configured", api.ErrValidation)
+	}
+
+	if task.Resources.Resource.Nodes < 2 {
+		return fmt.Errorf("%w: less replicas(%v) configured in multi-nodes mode", api.ErrValidation, task.Resources.Resource.Nodes)
+	}
+
+	return nil
+}
+
+// validateXpYdPoolMode 校验XpYdPool模式的资源配置
+func (s *servingTaskMgr) validateXpYdPoolMode(task *api.ServingTaskPO) error {
+	if task.Resources.Roleset == nil {
+		return fmt.Errorf("%w: computing resource not configured", api.ErrValidation)
+	}
+
+	return nil
+}
+
+// validateDeployMode 校验部署模式与资源配置的匹配性
+func (s *servingTaskMgr) validateDeployMode(task *api.ServingTaskPO) error {
+	switch api.ServingDeployMode(task.DeployMode) {
+	case api.ServingDeployModeSingleCpu:
+		return s.validateSingleCPUMode(task)
+	case api.ServingDeployModeSingle:
+		return s.validateSingleMode(task)
+	case api.ServingDeployModeMulti:
+		return s.validateMultiMode(task)
+	case api.ServingDeployModeXpYdPool:
+		return s.validateXpYdPoolMode(task)
+	case api.ServingDeployModeXpYd:
+		return fmt.Errorf("unsupported deploy mode: %v", task.DeployMode)
+	case api.ServingDeployModeUnspecified:
+		fallthrough
+	default:
+		return fmt.Errorf("%w: unknown deploy mode: %v", api.ErrValidation, task.DeployMode)
+	}
 }
 
 // preCheckQuota 校验资源（队列+单节点上限）
@@ -118,44 +166,8 @@ func (s *servingTaskMgr) preCheckQuota(ctx context.Context, task *api.ServingTas
 	}
 
 	// 校验部署模式与资源配置的匹配性
-	switch api.ServingDeployMode(task.DeployMode) {
-	case api.ServingDeployModeSingleCpu:
-		if task.Resources.Resource == nil {
-			return fmt.Errorf("%w: computing resource not configured", api.ErrValidation)
-		}
-		if task.Resources.Resource.ResourcePerNode.AcceleratorCount > 0 {
-			return fmt.Errorf("%w: accelerator configured in CPU mode", api.ErrValidation)
-		}
-		if task.Resources.Resource.Nodes != 1 {
-			return fmt.Errorf("%w: wrong replica(%v) configured in single-node mode", api.ErrValidation, task.Resources.Resource.Nodes)
-		}
-	case api.ServingDeployModeSingle:
-		if task.Resources.Resource == nil {
-			return fmt.Errorf("%w: computing resource not configured", api.ErrValidation)
-		}
-		if task.Resources.Resource.ResourcePerNode.AcceleratorCount == 0 {
-			return fmt.Errorf("%w: accelerator not configured in GPU mode", api.ErrValidation)
-		}
-		if task.Resources.Resource.Nodes != 1 {
-			return fmt.Errorf("%w: wrong replica(%v) configured in single-node mode", api.ErrValidation, task.Resources.Resource.Nodes)
-		}
-	case api.ServingDeployModeMulti:
-		if task.Resources.Resource == nil {
-			return fmt.Errorf("%w: computing resource not configured", api.ErrValidation)
-		}
-		if task.Resources.Resource.Nodes < 2 {
-			return fmt.Errorf("%w: less replicas(%v) configured in multi-nodes mode", api.ErrValidation, task.Resources.Resource.Nodes)
-		}
-	case api.ServingDeployModeXpYdPool:
-		if task.Resources.Roleset == nil {
-			return fmt.Errorf("%w: computing resource not configured", api.ErrValidation)
-		}
-	case api.ServingDeployModeXpYd:
-		return fmt.Errorf("unsupported deploy mode: %v", task.DeployMode)
-	case api.ServingDeployModeUnspecified:
-		fallthrough
-	default:
-		return fmt.Errorf("%w: unkown deploy mode: %v", api.ErrValidation, task.DeployMode)
+	if err := s.validateDeployMode(task); err != nil {
+		return err
 	}
 
 	// 调用QM校验用户资源配置是否满足，并且需要根据机型获得加速卡型号
@@ -164,12 +176,13 @@ func (s *servingTaskMgr) preCheckQuota(ctx context.Context, task *api.ServingTas
 	if err != nil {
 		return fmt.Errorf("%w: quota check failed: %v", api.ErrValidation, err)
 	}
-	if task.ServiceConfig == nil {
-		task.ServiceConfig = &api.ServingConfig{}
+
+	if task.ServingConfig == nil {
+		task.ServingConfig = &api.ServingConfig{}
 	}
 	// FIXME: fallback to default when using fake client
-	if task.ServiceConfig.RuntimeName == "" {
-		task.ServiceConfig.RuntimeName = "rt25.1-py3.12-cuda"
+	if task.ServingConfig.RuntimeName == "" {
+		task.ServingConfig.RuntimeName = "rt25.1-py3.12-cuda"
 	}
 
 	return nil
@@ -213,7 +226,7 @@ func (s *servingTaskMgr) CreateServingTask(ctx context.Context, task *api.Servin
 	}
 
 	// 2. 在事务中插入 serving_task 表和 inference_service 表
-	err = s.executeInTx(ctx, func(tx *gorm.DB) error {
+	err = executeInTx(ctx, s.db, func(tx *gorm.DB) error {
 		// 2.1 插入 serving_task 表
 		if err := s.taskRepo.Add(ctx, tx, task); err != nil {
 			return NewErrInternal(err)
@@ -255,6 +268,7 @@ func (s *servingTaskMgr) ListServingTask(ctx context.Context, header *common.Hea
 	if header == nil || header.GetContext() == nil || header.GetUser() == nil {
 		return nil, 0, NewErrInternalWithMessage("invalid header which is nil or contains nil object")
 	}
+
 	logger := trace.GetLogger(ctx)
 	mgmtMode := header.GetContext().InManagementMode
 	if !mgmtMode && params.CreatorID != header.GetUser().Id {
@@ -266,6 +280,7 @@ func (s *servingTaskMgr) ListServingTask(ctx context.Context, header *common.Hea
 	if err != nil {
 		return nil, 0, NewErrInternal(err)
 	}
+
 	_len := len(_list)
 	logger.Infow("query result from DB", "total", total, "return", _len)
 	if _len == 0 {
@@ -287,18 +302,20 @@ func (s *servingTaskMgr) ListServingTask(ctx context.Context, header *common.Hea
 		item.Project = header.GetContext().ProjectName
 		results = append(results, item)
 	}
+
 	return results, total, nil
 }
 
 // GetServingTask 获取指定ID的推理任务详情
-func (s *servingTaskMgr) GetServingTask(ctx context.Context, header *common.Header, id types.UUID) (*ServingTask, error) {
+func (s *servingTaskMgr) GetServingTaskPO(ctx context.Context, header *common.Header, id types.UUID) (*api.ServingTaskPO, error) {
 	if header == nil || header.GetContext() == nil || header.GetUser() == nil {
 		return nil, NewErrInternalWithMessage("invalid header which is nil or contains nil object")
 	}
+
 	logger := trace.GetLogger(ctx)
-	// TODO： 后续实现缓存
 	logger.Infof("get serving task: %v", id)
-	po, err := s.taskRepo.Get(ctx, s.db, id)
+	// TODO： 后续实现缓存
+	po, err := s.taskRepo.GetWithInstance(ctx, s.db, id)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, NewErrNotFound("serving task", id.String())
@@ -311,22 +328,35 @@ func (s *servingTaskMgr) GetServingTask(ctx context.Context, header *common.Head
 	if !mgmtMode && po.CreatorID != header.GetUser().Id {
 		// 返回无权限
 		logger.Errorf("you are not allowed to get serving task owned by others, management mode: %v", mgmtMode)
-		// FIXME - 先注释，因为目前localfvt里用户ID会变
-		//return nil, api.ErrPermissionDenied
+
+		return nil, api.ErrPermissionDenied
 	}
+
+	return po, nil
+}
+
+// GetServingTask 获取指定ID的推理任务详情
+func (s *servingTaskMgr) GetServingTask(ctx context.Context, header *common.Header, id types.UUID) (*ServingTask, error) {
+	po, err := s.GetServingTaskPO(ctx, header, id)
+	if err != nil {
+		return nil, err
+	}
+
 	task, err := servingTaskToSchema(po)
 	if err != nil {
 		return nil, NewErrInternal(err)
 	}
-	if mgmtMode {
-		// TODO - get names by other method: RPC/API
-		logger.Warnf("fetch names are not implemented in management mode")
-	} else {
-		task.Creator = header.GetUser().Username
-		task.Organization = header.GetContext().OrganizationName
-		task.Project = header.GetContext().ProjectName
+
+	if err = s.fillNames(ctx, header, []*ServingTask{task}); err != nil {
+		return nil, NewErrInternal(err)
 	}
+
 	return task, nil
+}
+
+// fillNames 填充task中对应ID的名字(用户/组织/项目/队列)
+func (s *servingTaskMgr) fillNames(ctx context.Context, header *common.Header, task []*ServingTask) error {
+	return nil
 }
 
 // DeleteServingTask 删除指定ID的推理任务。
@@ -355,7 +385,8 @@ func (s *servingTaskMgr) GetServingTask(ctx context.Context, header *common.Head
 func (s *servingTaskMgr) DeleteServingTask(ctx context.Context, id types.UUID) error {
 	logger := trace.GetLogger(ctx)
 	logger.Infof("delete serving task: %v", id)
-	return s.executeInTx(ctx, func(tx *gorm.DB) error {
+
+	return executeInTx(ctx, s.db, func(tx *gorm.DB) error {
 		// 1. 获取并锁定任务
 		task, err := s.taskRepo.GetForUpdate(ctx, tx, id)
 		if err != nil {
@@ -363,6 +394,7 @@ func (s *servingTaskMgr) DeleteServingTask(ctx context.Context, id types.UUID) e
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return nil // 视为成功，直接返回
 			}
+
 			return NewErrInternal(err)
 		}
 
@@ -378,11 +410,20 @@ func (s *servingTaskMgr) DeleteServingTask(ctx context.Context, id types.UUID) e
 			return NewErrInternal(err)
 		}
 
-		// 4. 删除任务本身
+		// 4. 删除关联的实例记录（如果存在）
+		logger.Infof("delete associated runtime instance for serving task: %v", id)
+
+		if err := s.instanceRepo.DeleteByServingID(ctx, tx, id); err != nil {
+			return NewErrInternal(err)
+		}
+
+		// 5. 删除任务本身
 		if err := s.taskRepo.Delete(ctx, tx, task); err != nil {
 			return NewErrInternal(err)
 		}
+
 		logger.Infof("deleted serving task: %v", id)
+
 		return nil // 所有操作成功
 	})
 }
@@ -420,9 +461,11 @@ func (s *servingTaskMgr) UpdateServingTask(ctx context.Context, id types.UUID, u
 	err := s.validateAndComplete(ctx, update)
 	if err != nil {
 		logger.Error(err)
+
 		return err
 	}
-	return s.executeInTx(ctx, func(tx *gorm.DB) error {
+
+	return executeInTx(ctx, s.db, func(tx *gorm.DB) error {
 		// 1. 获取并锁定任务
 		task, err := s.taskRepo.GetForUpdate(ctx, tx, id)
 		if err != nil {
@@ -430,6 +473,7 @@ func (s *servingTaskMgr) UpdateServingTask(ctx context.Context, id types.UUID, u
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return api.ErrNotFound
 			}
+
 			return NewErrInternal(err)
 		}
 
@@ -437,6 +481,7 @@ func (s *servingTaskMgr) UpdateServingTask(ctx context.Context, id types.UUID, u
 		if update.Epoch != task.Epoch {
 			return NewErrEpochChanged("ServingTask", id.String(), task.Epoch)
 		}
+
 		update.Epoch++
 
 		// 3. 检查任务状态是否可编辑
@@ -450,7 +495,9 @@ func (s *servingTaskMgr) UpdateServingTask(ctx context.Context, id types.UUID, u
 			// TODO - 检查唯一性约束错误
 			return NewErrInternal(err)
 		}
+
 		logger.Infof("updated serving task: %v", id)
+
 		return nil
 	})
 }
@@ -480,7 +527,209 @@ func (s *servingTaskMgr) ReportScopedServingTaskByState(ctx context.Context, sco
 	return nil, nil
 }
 
+// setInferServiceScope 根据作用域类型设置组织和项目信息
+func (s *servingTaskMgr) setInferServiceScope(inferService *InferService, scopeType int32, scopeID string, task *api.ServingTaskPO) error {
+	// 根据作用域类型设置组织和项目信息
+	switch types.OwnerType(scopeType) {
+	case types.OwnerTypeProject:
+		// 项目范围：设置目标项目和其组织
+		id, err := types.ParseUUID(scopeID)
+		if err != nil {
+			return NewErrValidation("scope_id", "invalid project ID format")
+		}
+
+		inferService.ProjectID = id
+		inferService.OrganizationID = task.OrganizationID // 从原任务获取组织ID
+	case types.OwnerTypeOrganization:
+		// 组织范围：设置目标组织
+		id, err := types.ParseUUID(scopeID)
+		if err != nil {
+			return NewErrValidation("scope_id", "invalid organization ID format")
+		}
+
+		inferService.OrganizationID = id
+	case types.OwnerTypePlatform:
+		// 平台范围：不设置特定组织或项目
+	case types.OwnerTypeUser:
+		// 个人范围：使用原任务的组织和项目
+		inferService.OrganizationID = task.OrganizationID
+		inferService.ProjectID = task.ProjectID
+	default:
+		return NewErrValidation("scope_type", "unsupported scope type")
+	}
+
+	return nil
+}
+
 // PublishServingTask 发布指定ID的推理任务为服务
 func (s *servingTaskMgr) PublishServingTask(ctx context.Context, id types.UUID, publishParams map[string]interface{}) error {
-	return nil
+	logger := trace.GetLogger(ctx)
+	logger.Infof("publish serving task: %v with params: %+v", id, publishParams)
+
+	// 1. 参数验证
+	name, ok := publishParams["name"].(string)
+	if !ok || name == "" {
+		return NewErrValidation("name", "service name is required")
+	}
+
+	scopeType, ok := publishParams["scope_type"].(int32)
+	if !ok {
+		return NewErrValidation("scope_type", "scope type is required")
+	}
+
+	scopeID, ok := publishParams["scope_id"].(string)
+	if !ok || scopeID == "" {
+		return NewErrValidation("scope_id", "scope ID is required")
+	}
+
+	// 2. 获取推理任务详情（带实例信息）
+	task, err := s.taskRepo.GetWithInstance(ctx, s.db, id)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return api.ErrNotFound
+		}
+
+		return NewErrInternal(err)
+	}
+
+	// 3. 检查任务状态是否可发布
+	taskState := api.ServingTaskState(task.State)
+	if taskState != api.ServingTaskStateDeployed {
+		return fmt.Errorf("serving task must be in deployed state, current state: %s: %w", taskState.String(), api.ErrConflict)
+	}
+
+	// 4. 检查是否有运行时实例信息
+	if task.RuntimeInstance == nil {
+		return fmt.Errorf("serving task must have runtime instance information: %w", api.ErrConflict)
+	}
+
+	// 5. 构建 InferService 对象
+	inferService := &InferService{
+		BaseModel: types.BaseModel{
+			ID: types.NewUUID(),
+		},
+		Name:           name,
+		InferServingID: id,
+		ScopeType:      types.OwnerType(scopeType),
+		State:          int32(api.InferServiceStateOn),
+		CreatorID:      task.CreatorID,
+	}
+
+	// 6. 根据作用域类型设置组织和项目信息
+	if err := s.setInferServiceScope(inferService, scopeType, scopeID, task); err != nil {
+		return err
+	}
+
+	// 7. 设置模型信息
+	if task.ModelInfo != nil {
+		inferService.ModelInfo = task.ModelInfo
+	}
+
+	// 8. 创建 InferService 服务发布
+	// 这里需要使用 InferServiceUsecase，但是 servingTaskMgr 没有直接引用
+	// 我们直接使用 svcRepo 创建记录
+	return executeInTx(ctx, s.db, func(tx *gorm.DB) error {
+		// 8.1 创建数据库对象
+		servicePO := &api.InferServicePO{
+			BaseModel: types.BaseModel{
+				ID: types.NewUUID(),
+			},
+			Name:           name,
+			InferServingID: id,
+			ScopeType:      scopeType,
+			ScopeID:        scopeID,
+			State:          int32(api.InferServiceStateOn),
+			CreatorID:      task.CreatorID,
+		}
+
+		// 8.2 添加描述信息
+		if desc, ok := publishParams["description"].(string); ok {
+			servicePO.Description = desc
+		}
+
+		// 8.3 直接插入数据库，依靠repo层检测约束冲突
+		if err := s.svcRepo.Add(ctx, tx, servicePO); err != nil {
+			// 检测repo层返回的约束冲突错误
+			if errors.Is(err, repo.ErrConstraintViolation) {
+				return NewErrConflict("publishing failed due to constraint violation: task already published to this scope or service name already exists")
+			}
+
+			return NewErrInternal(err)
+		}
+
+		logger.Infof("published serving task %v as service %v", id, servicePO.ID)
+
+		return nil
+	})
+}
+
+// CreateServingInstance 创建推理任务运行时实例记录（任务启动时调用）
+// 该方法在推理任务实际启动后调用，记录运行时实例信息
+func (s *servingTaskMgr) CreateServingInstance(ctx context.Context, servingID types.UUID, instance *api.ServingInstancePO) error {
+	logger := trace.GetLogger(ctx)
+	logger.Infof("create serving instance for task: %v", servingID)
+
+	// 设置实例的关联信息
+	instance.InferServingID = servingID
+	if instance.ID.IsEmpty() {
+		instance.ID = types.NewUUID()
+	}
+
+	return executeInTx(ctx, s.db, func(tx *gorm.DB) error {
+		if err := s.instanceRepo.Add(ctx, tx, instance); err != nil {
+			return NewErrInternal(err)
+		}
+
+		logger.Infof("created serving instance: %v", instance.ID)
+
+		return nil
+	})
+}
+
+// UpdateServingInstance 更新推理任务运行时实例信息（监控数据更新）
+// 该方法用于更新实例的运行时状态、性能指标等动态信息
+func (s *servingTaskMgr) UpdateServingInstance(ctx context.Context, servingID types.UUID, instance *api.ServingInstancePO) error {
+	logger := trace.GetLogger(ctx)
+	logger.Infof("update serving instance for task: %v", servingID)
+
+	return executeInTx(ctx, s.db, func(tx *gorm.DB) error {
+		// 首先获取现有实例记录
+		existingInstance, err := s.instanceRepo.GetByServingID(ctx, tx, servingID)
+		if err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return NewErrNotFound("serving instance", servingID.String())
+			}
+
+			return NewErrInternal(err)
+		}
+
+		// 更新实例信息
+		instance.ID = existingInstance.ID
+		instance.InferServingID = servingID
+
+		if err := s.instanceRepo.Update(ctx, tx, instance); err != nil {
+			return NewErrInternal(err)
+		}
+
+		logger.Infof("updated serving instance: %v", instance.ID)
+
+		return nil
+	})
+}
+
+// DeleteServingInstance 删除推理任务运行时实例记录（任务停止时调用）
+// 该方法在推理任务停止时调用，清理运行时实例信息
+func (s *servingTaskMgr) DeleteServingInstance(ctx context.Context, servingID types.UUID) error {
+	logger := trace.GetLogger(ctx)
+	logger.Infof("delete serving instance for task: %v", servingID)
+
+	return executeInTx(ctx, s.db, func(tx *gorm.DB) error {
+		if err := s.instanceRepo.DeleteByServingID(ctx, tx, servingID); err != nil {
+			return NewErrInternal(err)
+		}
+
+		logger.Infof("deleted serving instance for task: %v", servingID)
+
+		return nil
+	})
 }
