@@ -21,13 +21,13 @@ class TestProjectManager:
             "description": "fvt test organization-1",
             "computingQuotaItemList": [
                 {
-                    "computingResourceSpec":{
+                    "resourceSpec":{
                         "machineModel":"fake-model",
                         "acceleratorCount":1,
                         "cpuCores":4,
                         "hostMemMib": 8000
                     },
-                    "priority": "medium"
+                    "priority": "guaranteed"
                 }
             ],
             "storageQuota":{
