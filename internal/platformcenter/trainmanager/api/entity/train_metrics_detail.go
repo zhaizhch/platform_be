@@ -7,8 +7,8 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 )
 
-// TrainMetricsDetail 对应 train_metrics_detail 表的结构体
-type TrainMetricsDetail struct {
+// TrainMetricsDetailEntity 对应 train_metrics_detail 表的结构体
+type TrainMetricsDetailEntity struct {
 	types.BaseModelIntID `gorm:"embedded"` // 包含 id, create_at, update_at, delete_at
 
 	ProjectID     types.UUID     `gorm:"column:project_id" json:"project_id"`         // 项目ID
@@ -20,6 +20,6 @@ type TrainMetricsDetail struct {
 }
 
 // TableName 表名设置
-func (TrainMetricsDetail) TableName() string {
+func (TrainMetricsDetailEntity) TableName() string {
 	return "train_metrics_detail"
 }

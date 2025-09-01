@@ -1,4 +1,4 @@
-CREATE TABLE train_metrics_detail(
+CREATE TABLE IF NOT EXISTS train_metrics_detail(
     id INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     created_at timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP,

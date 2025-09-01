@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-
 )
 
 // Status 训练状态
@@ -30,8 +29,8 @@ const (
 	Failed
 )
 
-// TrainDetail 训练详情
-type TrainDetail struct {
+// TrainDetailEntity 训练详情
+type TrainDetailEntity struct {
 	types.BaseModelIntID `gorm:"embedded"` // 包含 id, create_at, update_at, delete_at
 
 	TrainID                   types.UUID     `gorm:"column:train_id" json:"train_id"`                                         // 训练ID
@@ -64,6 +63,6 @@ type TrainDetail struct {
 }
 
 // TableName 表名设置
-func (TrainDetail) TableName() string {
+func (TrainDetailEntity) TableName() string {
 	return "train_detail"
 }
