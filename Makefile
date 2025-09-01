@@ -1,3 +1,14 @@
+# Image URL to use all building/pushing image targets
+IMG_NAME ?= aipilot-platform
+VERSION ?= 2.0.0
+
+# Use GitLab CI variables if available, otherwise fallback to git commands
+BRANCH := $(if $(CI_COMMIT_REF_NAME),$(CI_COMMIT_REF_NAME),$(shell git rev-parse --abbrev-ref HEAD))
+COMMIT := $(if $(CI_COMMIT_SHA),$(shell echo $(CI_COMMIT_SHA) | cut -c1-8),$(shell git rev-parse --short HEAD))
+BUILD_TIME := $(shell date -u +"%Y-%m-%dT%H:%M:%SZ")
+
+BUILD_NO ?= $(if $(CI_PIPELINE_IID),$(CI_PIPELINE_IID),0.$(COMMIT))
+
 WORKROOT := $(shell pwd)
 OUTDIR   := $(WORKROOT)/output
 
@@ -58,6 +69,50 @@ REL_OSARCH=linux/$(OSARCH)
 endif
 endif
 
+# Multi-architecture support
+SUPPORTED_ARCHS := amd64 arm64
+
+# Architecture selection logic
+# 1. Use arch parameter if provided: make docker-build arch=arm64
+# 2. Otherwise use current system architecture
+ifdef arch
+    TARGET_ARCH := $(arch)
+else
+    # set image arch for tag, using amd64 if x86_64
+    TARGET_ARCH := $(OSARCH)
+    ifeq ($(TARGET_ARCH), x86_64)
+        TARGET_ARCH := amd64
+    endif
+endif
+
+# Validate target architecture
+ifeq ($(filter $(TARGET_ARCH),$(SUPPORTED_ARCHS)),)
+    $(error Unsupported architecture: $(TARGET_ARCH). Supported: $(SUPPORTED_ARCHS))
+endif
+
+TAG := $(VERSION)-$(BUILD_NO)
+
+# Dynamic image tags based on target architecture
+IMG := $(IMG_NAME):$(TAG)-$(TARGET_ARCH)
+LATEST_IMG := $(IMG_NAME):$(VERSION)-$(TARGET_ARCH)
+
+# Architecture specific image tags
+IMG_AMD64 := $(IMG_NAME):$(TAG)-amd64
+IMG_ARM64 := $(IMG_NAME):$(TAG)-arm64
+LATEST_IMG_AMD64 := $(IMG_NAME):$(VERSION)-amd64
+LATEST_IMG_ARM64 := $(IMG_NAME):$(VERSION)-arm64
+
+# override those varialbes to push into hub.bjuci.io/ai-platform in CI/CD
+USE_PROD_REGISTRY ?= false
+# Force USE_PROD_REGISTRY to false if BUILD_NO is 0
+ifeq ($(BUILD_NO),0)
+    USE_PROD_REGISTRY := false
+endif
+REGISTRY_URL ?= $(if $(filter true,$(USE_PROD_REGISTRY)),hub.bjuci.io/ai-platform,hub.bjuci.io/dev)
+# REGISTRY account is required if Pushing image
+REGISTRY_USER ?= demo
+REGISTRY_TOKEN ?= demo
+
 ##@ Development
 
 local: lint ut pack_bins localfvt-smoke ## for local test
@@ -69,26 +124,6 @@ ut: deps ut-nodeps ## Run unit tests
 ut-nodeps: ## Run unit tests without PB generation & tidy
 	@echo -e "${INFO}running unittests(go test)...${EINFO}"
 	${GOTEST} ./...
-
-clean: clean-localfvt clean-dist clean-build ## Remove generated files and directories
-	@echo -e "${INFO}removing ${OUTDIR}/ directory...${EINFO}"
-	@rm -rf ${WORKROOT}/output/
-
-clean-build: ## Remove generated files during building
-	@echo -e "${INFO}removing cached or generated files...${EINFO}"
-	@rm -rf ${WORKROOT}/.cache ${WORKROOT}/bazel-*/ ${WORKROOT}/logs/ ${WORKROOT}/swagger/
-
-	@find . -name "*.pb.go" | xargs --no-run-if-empty rm
-	@find . -name "*.pb.gw.go" | xargs --no-run-if-empty rm
-	@find . -name "*.pb.validate.go" | xargs --no-run-if-empty rm
-
-clean-dist: ## Remove only packaging files
-	@echo -e "${INFO}removing packaging files...${EINFO}"
-	@rm -rf ${PLATFORM_DIST_DIR} ${OUTDIR}/bins.tar
-
-clean-localfvt: ## Remove only localfvt generated files
-	@echo -e "${INFO}removing files in ${OUTDIR}/localfvt-*...${EINFO}"
-	@rm -rf ${OUTDIR}/localfvt-*
 
 pbgen: ## Generate protobuf files
 	@echo -e "${INFO}generating protobuf files...${EINFO}"
@@ -118,7 +153,7 @@ lint-code: ## Run golangci-lint
 	@echo -e "${INFO}running the golangci-lint (code only)...${EINFO}"
 	@if [ -n "${REMOTE_COMMITID}" ]; then \
 		echo "Running incremental lint check from ${REMOTE_COMMITID}"; \
-		$(GOLINT) run --new-from-rev ${REMOTE_COMMITID} --timeout 5m || (echo "lint failed"; exit 1); \
+		$(GOLINT) run --new-from-rev ${REMOTE_COMMITID} || (echo "lint failed"; exit 1); \
 	else \
 		echo "Running full lint check (no remote commit ID available)"; \
 		$(GOLINT) run || (echo "lint failed"; exit 1); \
@@ -172,9 +207,99 @@ localfvt: ## smoke test without building
 pre-pr: ut lint localfvt-all ## Run required checks before submitting pull request
 	@echo -e "${INFO}running pre-pr checks...${EINFO}"
 
+##@ Docker Multi-Architecture Support
+
+## Usage Examples:
+## make docker-build                    # Build for current platform
+## make docker-build arch=amd64         # Build for amd64
+## make docker-build arch=arm64         # Build for arm64
+## make docker-build-all                # Build for both amd64 and arm64
+## make docker-push arch=arm64          # Push arm64 image
+## make docker-push-all                 # Push both architectures
+
+docker-build: ## Build docker image for specified architecture (use arch=xxx to specify, defaults to current platform).
+	@echo -e "${INFO}running docker-build for $(TARGET_ARCH)...${EINFO}"
+	docker buildx build --platform linux/$(TARGET_ARCH) --rm -t ${IMG} -f build/Dockerfile . \
+		--build-arg BUILD_TIME=${BUILD_TIME} \
+		--build-arg VERSION=${VERSION} \
+		--build-arg BUILD_NO=${BUILD_NO} \
+		--build-arg COMMIT=${COMMIT}
+
+docker-build-amd64: ## Build docker image for amd64 architecture.
+	@echo -e "${INFO}running docker-build for amd64...${EINFO}"
+	docker buildx build --platform linux/amd64 --rm -t ${IMG_AMD64} -f build/Dockerfile . \
+		--build-arg BUILD_TIME=${BUILD_TIME} \
+		--build-arg VERSION=${VERSION} \
+		--build-arg BUILD_NO=${BUILD_NO} \
+		--build-arg COMMIT=${COMMIT}
+
+docker-build-arm64: ## Build docker image for arm64 architecture.
+	@echo -e "${INFO}running docker-build for arm64...${EINFO}"
+	docker buildx build --platform linux/arm64 --rm -t ${IMG_ARM64} -f build/Dockerfile . \
+		--build-arg BUILD_TIME=${BUILD_TIME} \
+		--build-arg VERSION=${VERSION} \
+		--build-arg BUILD_NO=${BUILD_NO} \
+		--build-arg COMMIT=${COMMIT}
+
+docker-build-all: docker-build-amd64 docker-build-arm64 ## Build docker images for both amd64 and arm64 architectures simultaneously.
+
+docker-push: ## Push docker image for specified architecture to internal registry (use arch=xxx to specify, defaults to current platform).
+	@echo -e "${INFO}running docker-push for $(TARGET_ARCH)...${EINFO}"
+	-docker login ${REGISTRY_URL} -u ${REGISTRY_USER} -p ${REGISTRY_TOKEN}
+	docker tag ${IMG} ${REGISTRY_URL}/${IMG}
+	docker push ${REGISTRY_URL}/${IMG} && docker rmi ${REGISTRY_URL}/${IMG}
+ifeq ($(USE_PROD_REGISTRY),true)
+	docker tag ${IMG} ${REGISTRY_URL}/${LATEST_IMG}
+	docker push ${REGISTRY_URL}/${LATEST_IMG} && docker rmi ${REGISTRY_URL}/${LATEST_IMG}
+endif
+
+docker-push-amd64: ## Push amd64 docker image to internal registry.
+	@echo -e "${INFO}running docker-push for amd64...${EINFO}"
+	-docker login ${REGISTRY_URL} -u ${REGISTRY_USER} -p ${REGISTRY_TOKEN}
+	docker tag ${IMG_AMD64} ${REGISTRY_URL}/${IMG_AMD64}
+	docker push ${REGISTRY_URL}/${IMG_AMD64} && docker rmi ${REGISTRY_URL}/${IMG_AMD64}
+ifeq ($(USE_PROD_REGISTRY),true)
+	docker tag ${IMG_AMD64} ${REGISTRY_URL}/${LATEST_IMG_AMD64}
+	docker push ${REGISTRY_URL}/${LATEST_IMG_AMD64} && docker rmi ${REGISTRY_URL}/${LATEST_IMG_AMD64}
+endif
+
+docker-push-arm64: ## Push arm64 docker image to internal registry.
+	@echo -e "${INFO}running docker-push for arm64...${EINFO}"
+	-docker login ${REGISTRY_URL} -u ${REGISTRY_USER} -p ${REGISTRY_TOKEN}
+	docker tag ${IMG_ARM64} ${REGISTRY_URL}/${IMG_ARM64}
+	docker push ${REGISTRY_URL}/${IMG_ARM64} && docker rmi ${REGISTRY_URL}/${IMG_ARM64}
+ifeq ($(USE_PROD_REGISTRY),true)
+	docker tag ${IMG_ARM64} ${REGISTRY_URL}/${LATEST_IMG_ARM64}
+	docker push ${REGISTRY_URL}/${LATEST_IMG_ARM64} && docker rmi ${REGISTRY_URL}/${LATEST_IMG_ARM64}
+endif
+
+docker-push-all: docker-push-amd64 docker-push-arm64 ## Push docker images for both amd64 and arm64 architectures.
+
+##@ Clean
+
+clean: clean-localfvt clean-dist clean-build ## Remove generated files and directories
+	@echo -e "${INFO}removing ${OUTDIR}/ directory...${EINFO}"
+	@rm -rf ${WORKROOT}/output/
+
+clean-build: ## Remove generated files during building
+	@echo -e "${INFO}removing cached or generated files...${EINFO}"
+	@rm -rf ${WORKROOT}/.cache ${WORKROOT}/bazel-*/ ${WORKROOT}/logs/ ${WORKROOT}/swagger/
+
+	@find . -name "*.pb.go" | xargs --no-run-if-empty rm
+	@find . -name "*.pb.gw.go" | xargs --no-run-if-empty rm
+	@find . -name "*.pb.validate.go" | xargs --no-run-if-empty rm
+
+clean-dist: ## Remove only packaging files
+	@echo -e "${INFO}removing packaging files...${EINFO}"
+	@rm -rf ${PLATFORM_DIST_DIR} ${OUTDIR}/bins.tar
+
+clean-localfvt: ## Remove only localfvt generated files
+	@echo -e "${INFO}removing files in ${OUTDIR}/localfvt-*...${EINFO}"
+	@rm -rf ${OUTDIR}/localfvt-*
+
 ##@ Help
 
 help: ## Display this help message
 	@awk 'BEGIN {FS = ":.*##"; printf "\nUsage:\n  make \033[36m<target>\033[0m\n"} /^[a-zA-Z_-]+:.*?##/ { printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2 } /^##@/ { printf "\n\033[1m%s\033[0m\n", substr($$0, 5) } ' $(MAKEFILE_LIST)
 
-.PHONY: help local citest deps pbgen cmd ut ut-nodeps lint pack_bins localfvt localfvt-smoke localfvt-all clean clean-build clean-dist clean-localfvt
+.PHONY: help local citest deps pbgen cmd ut ut-nodeps lint pack_bins localfvt localfvt-smoke localfvt-all clean clean-build clean-dist clean-localfvt docker-build docker-build-amd64 docker-build-arm64 docker-build-all docker-push docker-push-amd64 docker-push-arm64 docker-push-all docker-build-push-amd64 docker-build-push-arm64 docker-build-push-all

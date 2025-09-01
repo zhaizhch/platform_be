@@ -1,5 +1,6 @@
 stages:          # List of stages for jobs, and their order of execution
   - fvt
+  - push
 
 variables:
   GIT_CLONE_PATH: "${CI_BUILDS_DIR}/${CI_PROJECT_NAME}-build-${CI_JOB_ID}-${CI_PIPELINE_ID}"
@@ -22,3 +23,21 @@ fvt-job:
   script:
     - make citest
     - echo "FVT test completed successfully"
+  rules:
+    - if: $CI_PIPELINE_SOURCE == 'merge_request_event'
+
+push-job:       # 上传镜像至harbor 仅在merge至main后执行
+  stage: push
+  tags:
+    - build
+  script:
+    - cd "$CI_PROJECT_DIR"
+    - echo "$(pwd)"
+    # 后续有了arm的base image， 再enable `-all`
+    - make docker-build
+    - echo "build complete."
+    - make docker-push REGISTRY_USER=$DOCKER_USERNAME REGISTRY_TOKEN=$DOCKER_PASSWORD USE_PROD_REGISTRY=true
+    - echo "push complete."
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE == "push" && $CI_PROJECT_NAMESPACE == "ai-platform"
+      when: on_success
