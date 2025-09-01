@@ -120,13 +120,12 @@ func (s *ProjectTestSuite) TestProject() {
 	pmDB := NewDBModel(db)
 
 	tests := []struct {
-		query               api.ProjectQuery
-		returnErrOnNotExist bool
-		expectedErr         error
-		expectedIDList      []string
-		expectedCreator     []authmanager.UserBasicInfo
-		expectedOwner       []authmanager.UserBasicInfo
-		expectTotal         int64
+		query           api.ProjectQuery
+		expectedErr     error
+		expectedIDList  []string
+		expectedCreator []authmanager.UserBasicInfo
+		expectedOwner   []authmanager.UserBasicInfo
+		expectTotal     int64
 	}{
 		{
 			query: api.ProjectQuery{
@@ -299,15 +298,14 @@ func (s *ProjectTestSuite) TestProject() {
 					Name:   "Test",
 				},
 			},
-			returnErrOnNotExist: true,
-			expectedErr:         gorm.ErrRecordNotFound,
-			expectedIDList:      nil,
-			expectTotal:         0,
+			expectedErr:    gorm.ErrRecordNotFound,
+			expectedIDList: nil,
+			expectTotal:    0,
 		},
 	}
 
 	for _, test := range tests {
-		gotList, gotTotal, gotErr := pmDB.GetProjectList(&test.query, test.returnErrOnNotExist)
+		gotList, gotTotal, gotErr := pmDB.GetProjectList(&test.query)
 		s.Equal(test.expectedErr, gotErr)
 		s.Equal(len(test.expectedIDList), len(gotList))
 		for i, id := range test.expectedIDList {

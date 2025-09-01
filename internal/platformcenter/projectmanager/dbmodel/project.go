@@ -3,12 +3,13 @@ package dbmodel
 import (
 	"fmt"
 
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
 
 	"gorm.io/gorm"
 )
 
-func (dbm *pmDBModel) GetProjectList(queryParams *api.ProjectQuery, returnErrOnNotExist bool) ([]*api.ProjectInfo, int64, error) {
+func (dbm *pmDBModel) GetProjectList(queryParams *api.ProjectQuery) ([]*api.ProjectInfo, int64, error) {
 	tx := dbm.db.Table("projects")
 
 	tx = tx.
@@ -56,7 +57,7 @@ func (dbm *pmDBModel) GetProjectList(queryParams *api.ProjectQuery, returnErrOnN
 	var projectInfo []*api.ProjectInfo
 	tx = tx.Scan(&projectInfo)
 
-	if returnErrOnNotExist && tx.RowsAffected == 0 {
+	if tx.RowsAffected == 0 {
 		return nil, 0, gorm.ErrRecordNotFound
 	}
 	if err := tx.Error; err != nil {
@@ -64,4 +65,27 @@ func (dbm *pmDBModel) GetProjectList(queryParams *api.ProjectQuery, returnErrOnN
 	}
 
 	return projectInfo, total, nil
+}
+
+func (dbm *pmDBModel) GetProjectsWithIDs(ids []types.UUID) ([]*api.SimplifiedOrgUnitInfo, error) {
+	if len(ids) > 0 {
+		var projects []*api.SimplifiedOrgUnitInfo
+		tx := dbm.db.Table("projects").
+			Select(`
+				id, name, status, 
+				organization_id as parent_id
+			`).
+			Where("projects.id IN ?", ids).
+			Scan(&projects)
+		if err := tx.Error; err != nil {
+			return nil, err
+		}
+		if tx.RowsAffected == 0 {
+			return nil, gorm.ErrRecordNotFound
+		}
+
+		return projects, nil
+	}
+
+	return nil, nil
 }

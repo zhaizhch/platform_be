@@ -3,15 +3,14 @@ package dbmodel
 import (
 	"fmt"
 
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
-	
+
 	"gorm.io/gorm"
 )
 
 // GetOrganizationList query organization list based on the queryParams
-// input params:
-// - returnErrOnNotExist: when specified to "true", return gorm.ErrRecordNotFound if no records found
-func (dbm *pmDBModel) GetOrganizationList(queryParams *api.OrganizationQuery, returnErrOnNotExist bool) ([]*api.OrganizationInfo, int64, error) {
+func (dbm *pmDBModel) GetOrganizationList(queryParams *api.OrganizationQuery) ([]*api.OrganizationInfo, int64, error) {
 	tx := dbm.db.Table("organizations")
 
 	tx = tx.
@@ -56,7 +55,7 @@ func (dbm *pmDBModel) GetOrganizationList(queryParams *api.OrganizationQuery, re
 	var organizationInfo []*api.OrganizationInfo
 	tx = tx.Scan(&organizationInfo)
 
-	if returnErrOnNotExist && tx.RowsAffected == 0 {
+	if tx.RowsAffected == 0 {
 		return nil, 0, gorm.ErrRecordNotFound
 	}
 	if err := tx.Error; err != nil {
@@ -64,4 +63,25 @@ func (dbm *pmDBModel) GetOrganizationList(queryParams *api.OrganizationQuery, re
 	}
 
 	return organizationInfo, total, nil
+}
+
+// GetOrganizationsWithIDs query organization simplified info list with organization ids
+func (dbm *pmDBModel) GetOrganizationsWithIDs(ids []types.UUID) ([]*api.SimplifiedOrgUnitInfo, error) {
+	if len(ids) > 0 {
+		var organizations []*api.SimplifiedOrgUnitInfo
+		tx := dbm.db.Table("organizations").
+			Select(`id, name, status`).
+			Where("organizations.id IN ?", ids).
+			Scan(&organizations)
+		if err := tx.Error; err != nil {
+			return nil, err
+		}
+		if tx.RowsAffected == 0 {
+			return nil, gorm.ErrRecordNotFound
+		}
+
+		return organizations, nil
+	}
+
+	return nil, nil
 }

@@ -1,9 +1,12 @@
 package internalapi
 
 import (
+	"errors"
 	"fmt"
 
+	apicommon "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/dbmodel"
 
 	"gorm.io/gorm"
@@ -64,17 +67,162 @@ func IsUserActiveInActiveOrgUnit(userID int64, orgUnit OrgUnit) bool {
 //
 // input params:
 //   - orgUnits: the orgUnits to check, support type - organization / project / queue
-//   - returnAncestor: specify "true" when need return the orgUnit's ancestor info together util the organization level.
+//   - returnParent: specify "true" when need return the orgUnit's parent info together util the organization level.
 //     It is not supported to return children in this API.
 //     For example: if the target is a project, the returned info will include its parent organization info
 //
 // return values:
 //   - orgUnitMap: the map of orgUnit's id-info. The map's key is the id, and its value is the orgUnit's info
 //   - badIDs: when some provided orgUnits do not exist or have been deleted(soft), fill in the badIDs
-func GetOrgUnitsWithIDs(orgUnits []OrgUnit, returnAncestor bool) (
-	orgUnitMap map[string]*OrgUnitInTree, badIDs []string, err error) {
+//
+/*
+  Here is an output example when query a queue with returnParent=true
+	{
+		Type:   "queue",
+		ID:     "xxxx-xxxx-xxxx-xxxx-xxxx",
+		Name:   "test-org1-proj1-queue1",
+		Parent: {
+			Type: "project",
+			ID:   "xxxx-xxxx-xxxx-xxxx-xxxx",
+			Name: "test-org1-proj2",
+			Parent: &OrgUnitInTree{
+				Type: "organization",
+				ID:   "xxxx-xxxx-xxxx-xxxx-xxxx",
+				Name: "test-org1",
+			},
+		}
+	}
+*/
+func GetOrgUnitsWithIDs(db *gorm.DB, orgUnits []*OrgUnit, returnParent bool) (
+	orgUnitMap map[string]*OrgUnitInTree, badIDs []types.UUID, err error) {
+	if db == nil {
+		return nil, nil, fmt.Errorf("bad db parameter")
+	}
+	dbModel := dbmodel.NewDBModel(db)
 
-	return nil, nil, nil
+	//group the queried org-units based on the types
+	orgIDs, projIDs, queueIDs := getSeparateLists(orgUnits)
+	ids := [][]types.UUID{
+		queueIDs, projIDs, orgIDs,
+	}
+
+	queriedOrgUnitIds := make(map[string]bool, len(orgUnits))
+	for _, orgUnit := range orgUnits {
+		queriedOrgUnitIds[orgUnit.ID.String()] = true
+	}
+	//parentIds record the queried org-units' parent id
+	var parentIds []types.UUID
+
+	//the output params
+	badIDs = make([]types.UUID, 0, len(orgUnits))
+	orgUnitMap = make(map[string]*OrgUnitInTree, len(orgUnits))
+
+	//this function defines the commons logic for querying the organization/project/queue
+	// and handle the result
+	processOrgUnitType := func(
+		idList []types.UUID,
+		queryFunc func([]types.UUID) ([]*api.SimplifiedOrgUnitInfo, error),
+		unitType apicommon.EntityType,
+		returnParentIds bool,
+	) error {
+		if len(idList) == 0 {
+			return nil
+		}
+
+		orgUnits, err := queryFunc(idList)
+		if err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				//no records found, put all queried ids into badIDs
+				badIDs = append(badIDs, idList...)
+				return nil
+			}
+			return fmt.Errorf("failed to query %s with ids: %v", unitType, err)
+		}
+
+		//queried items is less than ids, got the ids which were not found and put into badIDs
+		if len(orgUnits) < len(idList) {
+			lackedIds := getLackedIds(idList, orgUnits)
+			badIDs = append(badIDs, lackedIds...)
+		}
+
+		if returnParentIds {
+			//return parent's id when need
+			parentIds = make([]types.UUID, 0, len(orgUnits))
+			for _, orgUnit := range orgUnits {
+				parentIds = append(parentIds, orgUnit.ParentID)
+			}
+		}
+
+		//put the queried org-units into output map
+		for _, orgUnit := range orgUnits {
+			key := orgUnit.ID.String()
+			orgUnitMap[key] = &OrgUnitInTree{
+				Type: string(unitType),
+				ID:   orgUnit.ID,
+				Name: orgUnit.Name,
+			}
+			if returnParentIds {
+				//if need return parent, put parent id firstly and parent's other info will be filled at the end
+				parentIds = append(parentIds, orgUnit.ParentID)
+				orgUnitMap[key].Parent = &OrgUnitInTree{
+					ID: orgUnit.ParentID,
+				}
+			}
+		}
+
+		return nil
+	}
+
+	unitTypes := []apicommon.EntityType{apicommon.Queue, apicommon.Project, apicommon.Organization}
+	queryFuncs := []func([]types.UUID) ([]*api.SimplifiedOrgUnitInfo, error){
+		dbModel.GetQueuesWithIDs,
+		dbModel.GetProjectsWithIDs,
+		dbModel.GetOrganizationsWithIDs,
+	}
+	//query from queue->project->organization
+	for i := 0; i < len(unitTypes); i++ {
+		getParent := false
+		if returnParent && unitTypes[i] != apicommon.Organization {
+			getParent = true
+		}
+		if len(parentIds) > 0 {
+			//if there are some parentIds are filled in last round, query them together in current round
+			//For example: when query queues in 1st round, queues' parent id ( that is project's id ) will be queried together
+			//in 2nd round's project query; same for project query.
+			ids[i] = append(ids[i], parentIds...)
+		}
+		if err := processOrgUnitType(ids[i], queryFuncs[i], unitTypes[i], getParent); err != nil {
+			return nil, nil, err
+		}
+	}
+
+	if returnParent {
+		//after all queried done, find each's parent info and fill them into the result map
+		fillParentInfo(orgUnitMap)
+		for key, orgUnit := range orgUnitMap {
+			//as the orgUnitMap contains the parentIds, so remove the items which are not queried by caller
+			if _, exist := queriedOrgUnitIds[orgUnit.ID.String()]; !exist {
+				delete(orgUnitMap, key)
+			}
+		}
+	}
+	if len(badIDs) == 0 {
+		badIDs = nil
+	}
+	return orgUnitMap, badIDs, nil
+
+}
+
+func fillParentInfo(orgUnitMap map[string]*OrgUnitInTree) {
+	for _, orgUnit := range orgUnitMap {
+		if orgUnit.Parent != nil {
+			parentOrgUnit := orgUnitMap[orgUnit.Parent.ID.String()]
+			orgUnit.Parent.Type = parentOrgUnit.Type
+			orgUnit.Parent.Name = parentOrgUnit.Name
+			orgUnit.Parent.Parent = parentOrgUnit.Parent
+
+		}
+	}
 }
 
 // GetUserLocatedOrgUnitTree query the organization-project trees that the user locates
