@@ -27,7 +27,7 @@ message CreateOrgUnitRequest{
   string description = 14 [
     (validate.rules).string = {max_len: 1000, ignore_empty: true}];
   //compute quota
-  repeated aipilot.v2.common.ComputingQuotaItem computing_quota_item_list = 15;
+  repeated aipilot.v2.common.ComputingQuotaRequestItem computing_quota_item_list = 15;
   //storage quota
   aipilot.v2.common.StorageQuota storage_quota = 16;
 
@@ -208,7 +208,7 @@ message CreateQueueRequest{
   string description = 13 [
     (validate.rules).string = {max_len: 1000, ignore_empty: true}];
   //compute quota
-  aipilot.v2.common.ComputingQuotaItem compute_quota = 14;
+  aipilot.v2.common.ComputingQuotaRequestItem compute_quota = 14;
 }
 
 message GetQueueListRequest{
