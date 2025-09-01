@@ -41,3 +41,10 @@ type ProjectInfo struct {
 	CreatorInfo
 	OwnerInfo
 }
+
+type SimplifiedOrgUnitInfo struct {
+	ID       types.UUID
+	Name     string
+	Status   string
+	ParentID types.UUID
+}

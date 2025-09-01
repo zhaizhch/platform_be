@@ -89,13 +89,12 @@ func (s *OrganizationTestSuite) TestOrganization() {
 	pmDB := NewDBModel(db)
 
 	tests := []struct {
-		query               api.OrganizationQuery
-		returnErrOnNotExist bool
-		expectedErr         error
-		expectedIDList      []string
-		expectedCreator     []authmanager.UserBasicInfo
-		expectedOwner       []authmanager.UserBasicInfo
-		expectTotal         int64
+		query           api.OrganizationQuery
+		expectedErr     error
+		expectedIDList  []string
+		expectedCreator []authmanager.UserBasicInfo
+		expectedOwner   []authmanager.UserBasicInfo
+		expectTotal     int64
 	}{
 		{
 			query: api.OrganizationQuery{
@@ -250,15 +249,14 @@ func (s *OrganizationTestSuite) TestOrganization() {
 					Name:   "Test",
 				},
 			},
-			returnErrOnNotExist: true,
-			expectedErr:         gorm.ErrRecordNotFound,
-			expectedIDList:      nil,
-			expectTotal:         0,
+			expectedErr:    gorm.ErrRecordNotFound,
+			expectedIDList: nil,
+			expectTotal:    0,
 		},
 	}
 
 	for _, test := range tests {
-		gotList, gotTotal, gotErr := pmDB.GetOrganizationList(&test.query, test.returnErrOnNotExist)
+		gotList, gotTotal, gotErr := pmDB.GetOrganizationList(&test.query)
 		s.Equal(test.expectedErr, gotErr)
 		s.Equal(len(test.expectedIDList), len(gotList))
 		for i, id := range test.expectedIDList {

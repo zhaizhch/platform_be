@@ -28,12 +28,7 @@ func (s *PlatformPMService) GetOrgUnitList(ctx context.Context, request *pb.GetO
 			CommonQueryParam:    api.GetCommonQueryParam(request),
 		}
 
-		returnErrOnNotExist := false
-		if !queryParams.Id.IsEmpty() {
-			//if user is querying a specific organization, return error if not exist
-			returnErrOnNotExist = true
-		}
-		organizationInfoList, total, err := s.pmDBModel.GetOrganizationList(queryParams, returnErrOnNotExist)
+		organizationInfoList, total, err := s.pmDBModel.GetOrganizationList(queryParams)
 		if err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return nil, errorsrpc.NewRPCError(codes.OrganizationNotExist,
@@ -63,13 +58,7 @@ func (s *PlatformPMService) GetOrgUnitList(ctx context.Context, request *pb.GetO
 			OrganizationId:      types.MustParseUUIDContainEmptyStr(request.ParentId),
 		}
 
-		returnErrOnNotExist := false
-		if !queryParams.Id.IsEmpty() {
-			//if user is querying a specific organization, return error if not exist
-			returnErrOnNotExist = true
-		}
-
-		projectInfoList, total, err := s.pmDBModel.GetProjectList(queryParams, returnErrOnNotExist)
+		projectInfoList, total, err := s.pmDBModel.GetProjectList(queryParams)
 		if err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return nil, errorsrpc.NewRPCError(codes.ProjectNotExist,

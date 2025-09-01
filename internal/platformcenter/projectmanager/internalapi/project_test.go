@@ -2,6 +2,7 @@ package internalapi
 
 import (
 	"log"
+	"reflect"
 	"testing"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
@@ -13,8 +14,10 @@ import (
 
 type ProjectTestSuite struct {
 	*types.DatabaseSuiteWithData
-	organizationIDs [2]types.UUID
-	projectIDs      [2]types.UUID
+	organizationIDs [3]types.UUID
+	projectIDs      [3]types.UUID
+	queueIDs        [3]types.UUID
+	unitMap         map[string]*OrgUnitInTree
 }
 
 func TestProjectAPI(t *testing.T) {
@@ -23,6 +26,7 @@ func TestProjectAPI(t *testing.T) {
 		&iamapi.User{},
 		&pmapi.Organization{},
 		&pmapi.Project{},
+		&pmapi.Queue{},
 		&pmapi.UserPeerRelation{},
 	)
 	suite.Run(t, &ProjectTestSuite{DatabaseSuiteWithData: ds})
@@ -33,17 +37,22 @@ func (s *ProjectTestSuite) BeforeTest(suiteName, testName string) {
 	s.InitTestData()
 }
 
-// InitTestData initialize the following test data - to add more for real test cases
-// - an active organization with name "test-org1"
-// - an active organization with name "test-org2"
-// - an active project with name "test-org1-proj1" under the organization "test-org1"
-// - a user with id '1' in organization "test-org1" "test-org2" and project "test-org1-proj1"
+// InitTestData initialize the following test data
+/*
+--test-org1
+ |----test-org1-proj1 (user:1,2)
+    |----test-org1-proj1-queue1
+    |----test-org1-proj1-queue2
+ |----test-org1-proj2 (user:2)
+    |----test-org1-proj2-queue1
+--test-org2 (user: 1)
+
+*/
 func (s *ProjectTestSuite) InitTestData() {
-	for i := 0; i < 2; i++ {
+	for i := 0; i < 3; i++ {
 		s.organizationIDs[i] = types.NewUUID()
-	}
-	for i := 0; i < 2; i++ {
 		s.projectIDs[i] = types.NewUUID()
+		s.queueIDs[i] = types.NewUUID()
 	}
 
 	organizations := []pmapi.Organization{
@@ -78,6 +87,30 @@ func (s *ProjectTestSuite) InitTestData() {
 			Owner:          1,
 			Status:         "active",
 			OrganizationID: s.organizationIDs[0],
+		},
+	}
+
+	queues := []pmapi.Queue{
+		pmapi.Queue{
+			BaseModel: types.BaseModel{ID: s.queueIDs[0]},
+			Name:      "test-org1-proj1-queue1",
+			Creator:   1,
+			Status:    "active",
+			ProjectID: s.projectIDs[0],
+		},
+		pmapi.Queue{
+			BaseModel: types.BaseModel{ID: s.queueIDs[1]},
+			Name:      "test-org1-proj1-queue2",
+			Creator:   1,
+			Status:    "active",
+			ProjectID: s.projectIDs[0],
+		},
+		pmapi.Queue{
+			BaseModel: types.BaseModel{ID: s.queueIDs[2]},
+			Name:      "test-org1-proj2-queue1",
+			Creator:   1,
+			Status:    "active",
+			ProjectID: s.projectIDs[1],
 		},
 	}
 
@@ -122,7 +155,56 @@ func (s *ProjectTestSuite) InitTestData() {
 
 	s.DB().CreateInBatches(&organizations, len(organizations))
 	s.DB().CreateInBatches(&projects, len(projects))
+	s.DB().CreateInBatches(&queues, len(queues))
 	s.DB().CreateInBatches(&userPeerRelation, len(userPeerRelation))
+
+	s.unitMap = make(map[string]*OrgUnitInTree, 10)
+	s.unitMap[s.organizationIDs[0].String()] = &OrgUnitInTree{
+		Type: "organization",
+		ID:   s.organizationIDs[0],
+		Name: "test-org1",
+	}
+	s.unitMap[s.projectIDs[0].String()] = &OrgUnitInTree{
+		Type: "project",
+		ID:   s.projectIDs[0],
+		Name: "test-org1-proj1",
+		Parent: &OrgUnitInTree{
+			Type: "organization",
+			ID:   s.organizationIDs[0],
+			Name: "test-org1",
+		},
+	}
+
+	s.unitMap[s.projectIDs[1].String()] = &OrgUnitInTree{
+		Type: "project",
+		ID:   s.projectIDs[1],
+		Name: "test-org1-proj2",
+		Parent: &OrgUnitInTree{
+			Type: "organization",
+			ID:   s.organizationIDs[0],
+			Name: "test-org1",
+		},
+	}
+
+	s.unitMap[s.queueIDs[0].String()] = &OrgUnitInTree{
+		Type:   "queue",
+		ID:     s.queueIDs[0],
+		Name:   "test-org1-proj1-queue1",
+		Parent: s.unitMap[s.projectIDs[0].String()],
+	}
+	s.unitMap[s.queueIDs[1].String()] = &OrgUnitInTree{
+		Type:   "queue",
+		ID:     s.queueIDs[1],
+		Name:   "test-org1-proj1-queue2",
+		Parent: s.unitMap[s.projectIDs[0].String()],
+	}
+	s.unitMap[s.queueIDs[2].String()] = &OrgUnitInTree{
+		Type:   "queue",
+		ID:     s.queueIDs[2],
+		Name:   "test-org1-proj2-queue1",
+		Parent: s.unitMap[s.projectIDs[1].String()],
+	}
+
 }
 
 func (s *ProjectTestSuite) TestIsOrgUnitActive() {
@@ -194,15 +276,20 @@ func (s *ProjectTestSuite) TestIsUserActiveInOrgUnit() {
 	}
 }
 
-func (s *ProjectTestSuite) TestGetOrgNamesWithIDs() {
+var testBadIds []types.UUID = []types.UUID{
+	types.NewUUID(),
+	types.NewUUID(),
+}
+
+func (s *ProjectTestSuite) TestGetOrgUnitsWithIDs() {
 	tests := []struct {
-		targets           []OrgUnit
+		targets           []*OrgUnit
 		returnAncestor    bool
-		expectOrgUnitsMap map[string]OrgUnitInTree
+		expectOrgUnitsMap map[string]*OrgUnitInTree
+		expectBadIds      []types.UUID
 	}{
-		//TODO - add more test case after the tested API is implemented
 		{
-			targets: []OrgUnit{
+			targets: []*OrgUnit{
 				{
 					Type: "organization",
 					ID:   s.organizationIDs[0],
@@ -213,34 +300,130 @@ func (s *ProjectTestSuite) TestGetOrgNamesWithIDs() {
 				},
 			},
 			returnAncestor: true,
-			expectOrgUnitsMap: map[string]OrgUnitInTree{
-				s.organizationIDs[0].String(): OrgUnitInTree{
+			expectOrgUnitsMap: map[string]*OrgUnitInTree{
+				s.organizationIDs[0].String(): s.unitMap[s.organizationIDs[0].String()],
+				s.projectIDs[0].String():      s.unitMap[s.projectIDs[0].String()],
+			},
+		},
+		{
+			targets: []*OrgUnit{
+				{
+					Type: "project",
+					ID:   s.projectIDs[0],
+				},
+				{
+					Type: "project",
+					ID:   s.projectIDs[1],
+				},
+			},
+			returnAncestor: true,
+			expectOrgUnitsMap: map[string]*OrgUnitInTree{
+				s.projectIDs[0].String(): s.unitMap[s.projectIDs[0].String()],
+				s.projectIDs[1].String(): s.unitMap[s.projectIDs[1].String()],
+			},
+		},
+		{
+			targets: []*OrgUnit{
+				{
+					Type: "project",
+					ID:   s.projectIDs[0],
+				},
+				{
+					Type: "project",
+					ID:   s.projectIDs[1],
+				},
+				{
+					Type: "organization",
+					ID:   s.organizationIDs[0],
+				},
+			},
+			returnAncestor: false,
+			expectOrgUnitsMap: map[string]*OrgUnitInTree{
+				s.projectIDs[0].String(): &OrgUnitInTree{
+					Type: "project",
+					ID:   s.projectIDs[0],
+					Name: "test-org1-proj1",
+				},
+				s.projectIDs[1].String(): &OrgUnitInTree{
+					Type: "project",
+					ID:   s.projectIDs[1],
+					Name: "test-org1-proj2",
+				},
+				s.organizationIDs[0].String(): &OrgUnitInTree{
 					Type: "organization",
 					ID:   s.organizationIDs[0],
 					Name: "test-org1",
 				},
-
-				s.projectIDs[0].String(): OrgUnitInTree{
+			},
+		},
+		{
+			targets: []*OrgUnit{
+				{
+					Type: "project",
+					ID:   s.projectIDs[0],
+				},
+				{
+					Type: "project",
+					ID:   s.projectIDs[1],
+				},
+				{
+					Type: "project",
+					ID:   testBadIds[0],
+				},
+				{
+					Type: "organization",
+					ID:   testBadIds[1],
+				},
+			},
+			returnAncestor: false,
+			expectOrgUnitsMap: map[string]*OrgUnitInTree{
+				s.projectIDs[0].String(): &OrgUnitInTree{
 					Type: "project",
 					ID:   s.projectIDs[0],
 					Name: "test-org1-proj1",
-					Parent: &OrgUnitInTree{
-						Type: "organization",
-						ID:   s.organizationIDs[0],
-						Name: "test-org1",
-					},
 				},
+				s.projectIDs[1].String(): &OrgUnitInTree{
+					Type: "project",
+					ID:   s.projectIDs[1],
+					Name: "test-org1-proj2",
+				},
+			},
+			expectBadIds: []types.UUID{
+				testBadIds[0],
+				testBadIds[1],
+			},
+		},
+		{
+			targets: []*OrgUnit{
+				{
+					Type: "queue",
+					ID:   s.queueIDs[0],
+				},
+				{
+					Type: "queue",
+					ID:   s.queueIDs[1],
+				},
+				{
+					Type: "queue",
+					ID:   s.queueIDs[2],
+				},
+			},
+			returnAncestor: true,
+			expectOrgUnitsMap: map[string]*OrgUnitInTree{
+				s.queueIDs[0].String(): s.unitMap[s.queueIDs[0].String()],
+				s.queueIDs[1].String(): s.unitMap[s.queueIDs[1].String()],
+				s.queueIDs[2].String(): s.unitMap[s.queueIDs[2].String()],
 			},
 		},
 	}
 
 	for _, tt := range tests {
-		gotOrgUnitsMap, badIDs, err := GetOrgUnitsWithIDs(tt.targets, tt.returnAncestor)
+		gotOrgUnitsMap, gotBadIDs, err := GetOrgUnitsWithIDs(s.DB(), tt.targets, tt.returnAncestor)
 		s.Assert().Equal(nil, err)
-		s.Assert().True(badIDs == nil)
-		//replace this check to following real check after the tested api is implemented
-		s.Assert().True(gotOrgUnitsMap == nil)
-		//s.Assert().True(EqualOrgUnitInTreeMap(tt.expectOrgUnitsMap, gotOrgUnitsMap))
+		log.Printf("gotOrgUnitsMap %v, expectMap %v", gotOrgUnitsMap, tt.expectOrgUnitsMap)
+		s.Assert().True(EqualOrgUnitInTreeMap(tt.expectOrgUnitsMap, gotOrgUnitsMap))
+		s.Assert().True(reflect.DeepEqual(gotBadIDs, tt.expectBadIds))
+
 	}
 }
 
@@ -351,7 +534,6 @@ func (s *ProjectTestSuite) TestGetUserLocatedOrgUnitTree() {
 
 	for _, tt := range tests {
 		gotOrgUnits, gotErr := GetUserLocatedOrgUnitTree(s.DB(), tt.userID, tt.returnFromTop)
-		log.Println("got , expect ", gotOrgUnits, tt.expectedOrgUnitsInfo)
 		s.Assert().Equal(nil, gotErr)
 		s.Assert().True(
 			EqualOrgUnitInTreeMap(

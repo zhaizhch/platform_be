@@ -2,6 +2,7 @@ package internalapi
 
 import (
 	apicommon "gitlab.bjuci.io/platform-be/internal/api"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
 )
 
@@ -154,4 +155,39 @@ func ConvertToOrgUnitInTree(projects []*api.Project, organizations []*api.Organi
 	}
 
 	return result
+}
+
+func getSeparateLists(orgUnits []*OrgUnit) ([]types.UUID, []types.UUID, []types.UUID) {
+	organizations := make([]types.UUID, 0, len(orgUnits))
+	projects := make([]types.UUID, 0, len(orgUnits))
+	queues := make([]types.UUID, 0, len(orgUnits))
+
+	for _, orgUnit := range orgUnits {
+		switch orgUnit.Type {
+		case string(apicommon.Organization):
+			organizations = append(organizations, orgUnit.ID)
+		case string(apicommon.Project):
+			projects = append(projects, orgUnit.ID)
+		case string(apicommon.Queue):
+			queues = append(queues, orgUnit.ID)
+		}
+	}
+	return organizations, projects, queues
+}
+
+// getLackedIds get the ids which exist in sourceIds but not in resultList
+func getLackedIds(sourceIds []types.UUID, resultList []*api.SimplifiedOrgUnitInfo) []types.UUID {
+	resultIds := make(map[types.UUID]bool)
+	for _, item := range resultList {
+		resultIds[item.ID] = true
+	}
+
+	lackedIds := make([]types.UUID, 0, len(sourceIds))
+	for _, id := range sourceIds {
+		if _, exists := resultIds[id]; !exists {
+			lackedIds = append(lackedIds, id)
+		}
+	}
+
+	return lackedIds
 }

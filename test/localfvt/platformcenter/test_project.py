@@ -46,11 +46,35 @@ class TestProjectManager:
         assert status == 200
         print(f"创建组织成功: {res_body}")
 
-        orgnizationID = res_body.id
-        print(f"组织ID: {orgnizationID}")
+        organizationID = res_body.id
+        print(f"组织ID: {organizationID}")
 
 
         # 查询组织 - 该case仅在platform-center端处理
         status, _, res_body = client.get("/api/v2/org-units/organizations",  headers=platform_auth_headers["admin"])
         assert status == 200
         print(f"查询组织成功: {res_body}")
+
+        # 根据ID查询组织 - 该case仅在platform-center端处理
+        status, _, res_body = client.get(f"/api/v2/org-units/organizations?org_unit_id={organizationID}",  headers=platform_auth_headers["admin"] )
+        assert status == 200
+        print(f"根据组织ID查询组织成功: {res_body}")
+        assert res_body.org_unit_type == "organization"
+        assert res_body.org_unit_list[0].id == organizationID
+        assert res_body.org_unit_list[0].name == create_org_body['name']
+        assert res_body.org_unit_list[0].creator.user_id == '1'
+        assert res_body.org_unit_list[0].creator.display_name == 'admin'
+        assert res_body.org_unit_list[0].owner.user_id == str(create_org_body['ownerId'])
+        assert res_body.org_unit_list[0].owner.display_name == 'admin'
+        assert res_body.org_unit_list[0].owner.email == 'admin@test.com'
+        assert res_body.org_unit_list[0].status == 'active'
+
+
+        # 根据状态查询组织 - 该case仅在platform-center端处理
+        status, _, res_body = client.get(f"/api/v2/org-units/organizations?status=active",  headers=platform_auth_headers["admin"] )
+        assert status == 200
+        print(f"根据组织状态查询组织成功: {res_body}")
+        assert res_body.org_unit_type == "organization"
+        assert res_body.org_unit_list[0].id == organizationID
+
+
