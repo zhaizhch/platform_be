@@ -5,7 +5,6 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
-	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/serving"
 
 	"go.uber.org/zap"
@@ -41,44 +40,10 @@ func inferServiceToSchema(svc *api.InferServicePO) (*InferService, error) {
 	}
 
 	item := &InferService{
-		BaseModel: types.BaseModel{
-			ID:        svc.ID,
-			CreatedAt: svc.CreatedAt,
-			UpdatedAt: svc.UpdatedAt,
-		},
-		Name:           svc.Name,
-		InferServingID: svc.InferServingID,
-		ScopeType:      types.OwnerType(svc.ScopeType),
-		State:          svc.State,
-		CreatorID:      svc.CreatorID,
-	}
-
-	switch item.ScopeType {
-	case types.OwnerTypeOrganization:
-		item.OrganizationID = types.MustParseUUID(svc.ScopeID)
-	case types.OwnerTypeProject:
-		item.ProjectID = types.MustParseUUID(svc.ScopeID)
-	case types.OwnerTypeUser: // User类型不需要额外处理
-	case types.OwnerTypePlatform: // Platform类型不需要额外处理
+		InferServicePO: *svc, // 直接浅拷贝内嵌部分
 	}
 
 	return item, nil
-}
-
-// ownerTypeToOwnership 将types.OwnerType转换为commonpb.Ownership
-func ownerTypeToOwnership(ot types.OwnerType) commonpb.Ownership {
-	switch ot {
-	case types.OwnerTypeUser:
-		return commonpb.Ownership_PERSONAL
-	case types.OwnerTypeProject:
-		return commonpb.Ownership_PROJECT
-	case types.OwnerTypeOrganization:
-		return commonpb.Ownership_ORGANIZATION
-	case types.OwnerTypePlatform:
-		return commonpb.Ownership_PLATFORM
-	default:
-		return commonpb.Ownership_OWNERSHIP_UNSPECIFIED
-	}
 }
 
 // ToDTO convert InferService object to proto object
@@ -88,18 +53,23 @@ func (is *InferService) ToDTO() *pb.InferenceService {
 		Name:               is.Name,
 		InferenceServiceId: is.InferServingID.String(),
 		State:              is.State,
-		ScopeType:          ownerTypeToOwnership(is.ScopeType),
+		ScopeType:          types.OwnerType(is.ScopeType).String(),
 		OrganizationId:     is.OrganizationID.String(),
 		OrganizationName:   is.Organization,
 		ProjectId:          is.ProjectID.String(),
 		ProjectName:        is.Project,
-		UserId:             is.CreatorID,
-		UserName:           is.Creator,
+		OwnerId:            is.CreatorID,
+		OwnerName:          is.Creator,
 		CreatedAt:          is.CreatedAt.Format(time.RFC3339),
 		UpdatedAt:          is.UpdatedAt.Format(time.RFC3339),
+		CreatorId:          is.CreatorID,
+		CreatorName:        is.Creator,
 	}
 	if is.ModelInfo != nil {
 		svc.Model = is.ModelInfo.ToDTO()
+	}
+	if is.Description != nil {
+		svc.Description = *is.Description
 	}
 
 	return svc
@@ -109,11 +79,6 @@ func (is *InferService) ToDTO() *pb.InferenceService {
 func (is *InferServiceDetail) ToDTO() *pb.InferenceServiceDetail {
 	svc := &pb.InferenceServiceDetail{
 		Service: is.InferService.ToDTO(),
-	}
-
-	// 安全处理Description指针字段
-	if is.Description != nil {
-		svc.Description = *is.Description
 	}
 
 	// 处理RuntimeInfo，将map[string]any转换为protobuf的Struct

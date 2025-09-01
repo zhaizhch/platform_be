@@ -18,6 +18,9 @@ type FakeExternalClient struct {
 	CheckAuthError  error // CheckAuth 返回的错误
 	CheckAuthResult bool  // CheckAuth 的权限检查结果
 
+	// 发布权限检查相关配置
+	CheckPublishAuthError error // CheckPublishAuth 返回的错误
+
 	// 组织树获取相关配置
 	UserTreeOrgs  map[types.UUID]string // 用户模式下的组织映射
 	UserTreeProjs map[types.UUID]string // 用户模式下的项目映射
@@ -36,12 +39,13 @@ type FakeExternalClient struct {
 	GetModelError error          // GetModelAndRevision 返回的错误
 
 	// 调用追踪（用于验证调用是否正确）
-	CheckAuthCalls     []CheckAuthCall     // CheckAuth 的调用记录
-	UserTreeCalls      []UserTreeCall      // GetOrgUnitUserTree 的调用记录
-	MgmtTreeCalls      []MgmtTreeCall      // GetOrgUnitMgmtTree 的调用记录
-	PreCheckQuotaCalls []PreCheckQuotaCall // PreCheckQuota 的调用记录
-	SubmitJobCalls     []SubmitJobCall     // SubmitJob 的调用记录
-	GetModelCalls      []GetModelCall      // GetModelAndRevision 的调用记录
+	CheckAuthCalls        []CheckAuthCall        // CheckAuth 的调用记录
+	CheckPublishAuthCalls []CheckPublishAuthCall // CheckPublishAuth 的调用记录
+	UserTreeCalls         []UserTreeCall         // GetOrgUnitUserTree 的调用记录
+	MgmtTreeCalls         []MgmtTreeCall         // GetOrgUnitMgmtTree 的调用记录
+	PreCheckQuotaCalls    []PreCheckQuotaCall    // PreCheckQuota 的调用记录
+	SubmitJobCalls        []SubmitJobCall        // SubmitJob 的调用记录
+	GetModelCalls         []GetModelCall         // GetModelAndRevision 的调用记录
 }
 
 // CheckAuthCall 调用记录结构体定义
@@ -80,6 +84,13 @@ type GetModelCall struct {
 	Revision *types.UUID
 }
 
+// CheckPublishAuthCall 调用记录结构体定义
+type CheckPublishAuthCall struct {
+	Header *common.Header
+	Action string
+	Params *api.ServingTaskPublishParams
+}
+
 // NewFakeExternalClient 创建新的 Fake 外部服务客户端实例
 //
 // 返回一个用于测试的 Fake 客户端，可以通过配置其字段来控制各种测试场景。
@@ -109,12 +120,13 @@ func NewFakeExternalClient() *FakeExternalClient {
 		},
 
 		// 初始化调用记录切片
-		CheckAuthCalls:     make([]CheckAuthCall, 0),
-		UserTreeCalls:      make([]UserTreeCall, 0),
-		MgmtTreeCalls:      make([]MgmtTreeCall, 0),
-		PreCheckQuotaCalls: make([]PreCheckQuotaCall, 0),
-		SubmitJobCalls:     make([]SubmitJobCall, 0),
-		GetModelCalls:      make([]GetModelCall, 0),
+		CheckAuthCalls:        make([]CheckAuthCall, 0),
+		CheckPublishAuthCalls: make([]CheckPublishAuthCall, 0),
+		UserTreeCalls:         make([]UserTreeCall, 0),
+		MgmtTreeCalls:         make([]MgmtTreeCall, 0),
+		PreCheckQuotaCalls:    make([]PreCheckQuotaCall, 0),
+		SubmitJobCalls:        make([]SubmitJobCall, 0),
+		GetModelCalls:         make([]GetModelCall, 0),
 	}
 }
 
@@ -138,6 +150,28 @@ func (f *FakeExternalClient) CheckAuth(_ context.Context, h *common.Header, acti
 
 	if !f.CheckAuthResult {
 		return fmt.Errorf("permission denied for action: %s", action)
+	}
+
+	return nil
+}
+
+// CheckPublishAuth 检查用户发布权限（Fake 实现）
+func (f *FakeExternalClient) CheckPublishAuth(
+	_ context.Context,
+	h *common.Header,
+	action string,
+	params *api.ServingTaskPublishParams,
+) error {
+	// 记录调用
+	f.CheckPublishAuthCalls = append(f.CheckPublishAuthCalls, CheckPublishAuthCall{
+		Header: h,
+		Action: action,
+		Params: params,
+	})
+
+	// 返回配置的错误
+	if f.CheckPublishAuthError != nil {
+		return f.CheckPublishAuthError
 	}
 
 	return nil
@@ -249,6 +283,7 @@ func (f *FakeExternalClient) Reset() {
 	// 重置错误配置
 	f.CheckAuthError = nil
 	f.CheckAuthResult = true
+	f.CheckPublishAuthError = nil
 	f.UserTreeError = nil
 	f.MgmtTreeError = nil
 	f.PreCheckQuotaError = nil
@@ -257,6 +292,7 @@ func (f *FakeExternalClient) Reset() {
 
 	// 清空调用记录
 	f.CheckAuthCalls = f.CheckAuthCalls[:0]
+	f.CheckPublishAuthCalls = f.CheckPublishAuthCalls[:0]
 	f.UserTreeCalls = f.UserTreeCalls[:0]
 	f.MgmtTreeCalls = f.MgmtTreeCalls[:0]
 	f.PreCheckQuotaCalls = f.PreCheckQuotaCalls[:0]
@@ -277,6 +313,8 @@ func (f *FakeExternalClient) GetCallCount(method string) int {
 	switch method {
 	case "CheckAuth":
 		return len(f.CheckAuthCalls)
+	case "CheckPublishAuth":
+		return len(f.CheckPublishAuthCalls)
 	case "GetOrgUnitUserTree":
 		return len(f.UserTreeCalls)
 	case "GetOrgUnitMgmtTree":

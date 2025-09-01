@@ -43,6 +43,21 @@ type IAMClient interface {
 	// - error：如果用户有权限则返回 nil；如果无权限或检查失败则返回相应错误
 	CheckAuth(ctx context.Context, h *common.Header, action string, queueID *types.UUID) error
 
+	// CheckPublishAuth 检查用户在当前组织单元和发布目的组织单元中对发布操作的权限
+	//
+	// 该函数用于验证用户是否有权限进行发布操作，并填充缺失字段
+	// 仅支持用户模式权限校验模式， 管理模式无法发布推理服务。
+	//
+	// 参数：
+	// - ctx context.Context：上下文，用于传递请求信息和超时控制
+	// - h *common.Header：请求头信息，包含用户身份和组织上下文
+	// - action string：要检查的操作名称
+	// - param *api.ServingTaskPublishParams：发布参数包含目的组织单元信息
+	//
+	// 返回值：
+	// - error：如果用户有权限则返回 nil；如果无权限或检查失败则返回相应错误
+	CheckPublishAuth(ctx context.Context, h *common.Header, action string, params *api.ServingTaskPublishParams) error
+
 	// GetOrgUnitUserTree 获取用户模式下的组织单元树结构
 	//
 	// 该接口用于获取当前用户在普通用户模式下可见的组织和项目信息。

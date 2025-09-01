@@ -1019,34 +1019,14 @@ func TestPublishServingTask(t *testing.T) {
 			ScopeId:     projectID,
 		}
 
-		// 模拟已部署的任务
-		mockTask := &usecase.ServingTask{
-			ServingTaskPO: api.ServingTaskPO{
-				ServingTaskInfo: api.ServingTaskInfo{
-					BaseModel:      types.BaseModel{ID: taskID},
-					Name:           "test-task",
-					State:          int32(api.ServingTaskStateDeployed), // 已部署状态
-					CreatorID:      userID,
-					OrganizationID: types.MustParseUUID(orgID),
-				},
-				RuntimeInstance: &api.ServingInstancePO{ // 有运行时实例信息
-					BaseModel: types.BaseModel{ID: types.NewUUID()},
-					Name:      "test-instance",
-				},
-			},
-			Creator:      "testuser",
-			Organization: "testorg",
-			Project:      "testproject",
-		}
-
-		mockTaskMgr.On("GetServingTask", mock.Anything, mock.Anything, taskID).Return(mockTask, nil)
-		mockTaskMgr.On("PublishServingTask", mock.Anything, taskID, mock.Anything).Return(nil)
+		svcID := types.NewUUID()
+		mockTaskMgr.On("PublishServingTask", mock.Anything, taskID, mock.Anything).Return(&svcID, nil)
 
 		resp, err := s.PublishServingTask(context.Background(), req)
 
 		assert.NoError(t, err)
 		assert.NotNil(t, resp)
-		assert.Equal(t, taskID.String(), resp.Id)
+		assert.Equal(t, svcID.String(), resp.Id)
 		mockTaskMgr.AssertExpectations(t)
 	})
 
@@ -1060,24 +1040,13 @@ func TestPublishServingTask(t *testing.T) {
 					OrganizationId: orgID,
 				},
 			},
-			Id:        taskID.String(),
-			Name:      "test-service",
-			ScopeType: 3,
-			ScopeId:   projectID,
+			Id:          taskID.String(),
+			Name:        "test-published-service",
+			Description: "测试发布的推理服务",
+			ScopeType:   3, // project scope
+			ScopeId:     projectID,
 		}
-
-		// 模拟未部署的任务
-		mockTask := &usecase.ServingTask{
-			ServingTaskPO: api.ServingTaskPO{
-				ServingTaskInfo: api.ServingTaskInfo{
-					BaseModel: types.BaseModel{ID: taskID},
-					Name:      "test-task",
-					State:     int32(api.ServingTaskStateNotDeployed), // 未部署状态
-				},
-			},
-		}
-
-		mockTaskMgr.On("GetServingTask", mock.Anything, mock.Anything, taskID).Return(mockTask, nil)
+		mockTaskMgr.On("PublishServingTask", mock.Anything, taskID, mock.Anything).Return(nil, api.ErrConflict)
 
 		resp, err := s.PublishServingTask(context.Background(), req)
 
@@ -1106,19 +1075,7 @@ func TestPublishServingTask(t *testing.T) {
 			ScopeId:   projectID,
 		}
 
-		// 模拟已部署但没有运行时实例的任务
-		mockTask := &usecase.ServingTask{
-			ServingTaskPO: api.ServingTaskPO{
-				ServingTaskInfo: api.ServingTaskInfo{
-					BaseModel: types.BaseModel{ID: taskID},
-					Name:      "test-task",
-					State:     int32(api.ServingTaskStateDeployed), // 已部署状态
-				},
-				RuntimeInstance: nil, // 没有运行时实例信息
-			},
-		}
-
-		mockTaskMgr.On("GetServingTask", mock.Anything, mock.Anything, taskID).Return(mockTask, nil)
+		mockTaskMgr.On("PublishServingTask", mock.Anything, taskID, mock.Anything).Return(nil, api.ErrConflict)
 
 		resp, err := s.PublishServingTask(context.Background(), req)
 

@@ -89,9 +89,12 @@ func (m *MockServingTaskUsecase) ReportScopedServingTaskByState(ctx context.Cont
 	return args.Get(0).(map[string]int64), args.Error(1)
 }
 
-func (m *MockServingTaskUsecase) PublishServingTask(ctx context.Context, id types.UUID, publishParams map[string]interface{}) error {
-	args := m.Called(ctx, id, publishParams)
-	return args.Error(0)
+func (m *MockServingTaskUsecase) PublishServingTask(ctx context.Context, id types.UUID, publishParam *api.ServingTaskPublishParams) (*types.UUID, error) {
+	args := m.Called(ctx, id, publishParam)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).(*types.UUID), args.Error(1)
 }
 
 // 实例管理相关方法
@@ -115,14 +118,6 @@ type MockInferServiceUsecase struct {
 	mock.Mock
 }
 
-func (m *MockInferServiceUsecase) CreateInferService(ctx context.Context, service *usecase.InferService) (*types.UUID, error) {
-	args := m.Called(ctx, service)
-	if args.Get(0) == nil {
-		return nil, args.Error(1)
-	}
-	return args.Get(0).(*types.UUID), args.Error(1)
-}
-
 func (m *MockInferServiceUsecase) ListInferService(ctx context.Context, header *commonpb.Header, params *api.InferServiceQueryParams) ([]*usecase.InferService, int64, error) {
 	_ = header // satisfy linter, reserved for future use
 	args := m.Called(ctx, params)
@@ -138,7 +133,7 @@ func (m *MockInferServiceUsecase) GetInferService(ctx context.Context, header *c
 	return args.Get(0).(*usecase.InferServiceDetail), args.Error(1)
 }
 
-func (m *MockInferServiceUsecase) UpdateInferService(ctx context.Context, id types.UUID, update *usecase.InferService) error {
+func (m *MockInferServiceUsecase) UpdateInferService(ctx context.Context, id types.UUID, update *api.InferServiceUpdateParams) error {
 	args := m.Called(ctx, id, update)
 	return args.Error(0)
 }
@@ -153,7 +148,7 @@ func (m *MockInferServiceUsecase) DeleteScopedInferService(ctx context.Context, 
 	return args.Error(0)
 }
 
-func (m *MockInferServiceUsecase) ReportScopedInferServices(ctx context.Context, scopeType int32, scopeID string) (map[string]int64, error) {
-	args := m.Called(ctx, scopeType, scopeID)
+func (m *MockInferServiceUsecase) ReportScopedInferServices(ctx context.Context, param *api.InferServiceReportParams) (map[string]int64, error) {
+	args := m.Called(ctx, param)
 	return args.Get(0).(map[string]int64), args.Error(1)
 }

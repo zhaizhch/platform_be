@@ -9,6 +9,7 @@ import "google/protobuf/struct.proto";
 import "aipilot/v2/common/header.proto";
 import "aipilot/v2/common/paging.proto";
 import "aipilot/v2/common/quota_meta.proto";
+import "aipilot/v2/common/scope.proto";
 
 
 // InferenceResourceOpRequest 按ID进行的操作请求
@@ -22,8 +23,7 @@ message InferenceResourceOpRequest {
 message ScopedInferenceResourceOpRequest {
   aipilot.v2.common.Header header= 1;
 
-  int32 scope_type = 11 [(validate.rules).int32 = {gte: 0, lte: 4}];
-  string scope_id = 12  [(validate.rules).string = {uuid: true}]; // TBD：对应的scope_id是否能由header里的context提供
+  aipilot.v2.common.Ownership scope_type = 11 [(validate.rules).enum = { defined_only: true, in: [2, 3, 4] }]; // 操作范围
 }
 
 // ScopedResourceReportResponse 通用推理资源统计响应
@@ -253,6 +253,6 @@ message PublishServingTaskRequest {
 
   string name = 12 [(validate.rules).string = {min_len:1, max_len: 100, pattern: "^[a-zA-Z0-9\\p{Han}_.-]+$"}]; // 推理服务资产名称，发布后的资产名称，支持中文、英文、数字、下划线、点、横线
   string description = 13 [(validate.rules).string = {max_len: 1000}]; // 描述，资产描述信息，最多1000字符
-  int32 scope_type = 14; // 0: not specified, 1: global, 2: org, 3: project，发布范围类型
-  string scope_id = 15 [(validate.rules).string = {uuid: true}]; //目的发布层级ID，具体的目标范围ID
+  aipilot.v2.common.Ownership scope_type = 14 [(validate.rules).enum = { defined_only: true, in: [2, 3, 4] }]; // 发布范围类型
+  string scope_id = 15 [(validate.rules).string = {uuid: true, ignore_empty: true}]; // 目的发布层级ID，具体的目标范围ID (global可以为空)
 }

@@ -12,7 +12,6 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/usecase"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/serving"
 )
@@ -412,38 +411,6 @@ func (s *Service) ReportScopedServingTaskByState(
 	return nil, errors.NewRPCError(codes.Unimplemented, "method ReportScopedServingTaskByState not implemented")
 }
 
-// buildTargetHeader 根据发布范围构建目标权限检查的上下文
-func buildTargetHeader(req *pb.PublishServingTaskRequest, task *usecase.ServingTask) (*common.Header, error) {
-	// 根据ScopeType构建权限检查的上下文
-	targetHeader := &common.Header{
-		User: req.Header.User,
-		Context: &common.Context{
-			InManagementMode: req.Header.Context.InManagementMode,
-		},
-	}
-
-	// 根据发布范围设置目标上下文
-	switch req.ScopeType {
-	case 1: // global
-		// 全局范围发布，需要平台级权限
-		targetHeader.Context.OrganizationId = ""
-		targetHeader.Context.ProjectId = ""
-	case 2: // org
-		// 组织范围发布
-		targetHeader.Context.OrganizationId = req.ScopeId
-		targetHeader.Context.ProjectId = ""
-	case 3: // project
-		// 项目范围发布，需要获取项目的组织ID
-		// 这里简化处理，假设ScopeId就是项目ID，组织ID从原任务获取
-		targetHeader.Context.OrganizationId = task.OrganizationID.String()
-		targetHeader.Context.ProjectId = req.ScopeId
-	default:
-		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid scope type: %d", req.ScopeType)
-	}
-
-	return targetHeader, nil
-}
-
 // handlePublishError 处理发布服务时的错误
 func handlePublishError(err error) error {
 	_errorcode := codes.PublishServingTaskFailed
@@ -491,83 +458,54 @@ func (s *Service) PublishServingTask(
 	// 2. 解析任务ID
 	taskID := types.MustParseUUID(req.Id)
 
-	// 3. 源项目权限检查 (TODO - 性能提升，需要源和目的一起校验的接口)
-	err := s.client.CheckAuth(ctx, req.Header, "PublishTask", nil)
+	// 3. 构建发布参数 (PGV已经校验， 但业务层需要校验非平台的UUID)
+	publishParam, err := buildServingTaskPublishParams(req)
 	if err != nil {
 		logger.Error(err)
-
 		return nil, err
 	}
 
-	// 4. 获取任务详情并检查状态和属主权限
-	task, err := s.taskMgr.GetServingTask(ctx, req.Header, taskID)
+	// 4. 源项目权限检查 (TODO - 性能提升，需要源和目的一起校验的接口)
+	err = s.client.CheckAuth(ctx, req.Header, "PublishTask", nil)
 	if err != nil {
 		logger.Error(err)
-
-		_errorcode := codes.GetServingTaskFailed
-
-		switch {
-		case stderrors.Is(err, api.ErrNotFound):
-			_errorcode = codes.ServingTaskNotFound
-		case stderrors.Is(err, api.ErrPermissionDenied):
-			_errorcode = codes.PermissionDenied
-		}
-
-		return nil, errors.NewRPCErrorf(_errorcode, "failed to get serving task: %v", err)
-	}
-
-	// 5. 检查任务状态是否为"已部署"
-	if task.State != int32(api.ServingTaskStateDeployed) {
-		return nil, errors.NewRPCErrorf(
-			codes.PublishFailedByConflict,
-			"serving task must be in deployed state to publish, current state: %s",
-			api.ServingTaskState(task.State).String(),
-		)
-	}
-
-	// 6. 检查是否有运行时实例信息
-	if task.RuntimeInstance == nil {
-		return nil, errors.NewRPCErrorf(
-			codes.PublishFailedByConflict,
-			"serving task must have runtime instance information to publish",
-		)
-	}
-
-	// 7. 目标范围的CreateService权限检查
-	targetHeader, err := buildTargetHeader(req, task)
-	if err != nil {
 		return nil, err
 	}
 
-	err = s.client.CheckAuth(ctx, targetHeader, "CreateService", nil)
-	if err != nil {
-		logger.Error(err)
-		return nil, errors.NewRPCErrorf(
-			codes.PermissionDenied,
-			"no permission to create service in target scope: %v",
-			err,
-		)
-	}
-
-	// 8. 构建发布参数
-	publishParams := map[string]interface{}{
-		"name":        req.Name,
-		"description": req.Description,
-		"scope_type":  req.ScopeType,
-		"scope_id":    req.ScopeId,
-	}
-
-	// 9. 调用业务层发布服务
+	// 5. 调用业务层发布服务
 	logger.Infof("starting to publish serving task: %v to scope %d:%s", taskID, req.ScopeType, req.ScopeId)
 
-	if err := s.taskMgr.PublishServingTask(ctx, taskID, publishParams); err != nil {
+	svcID, err := s.taskMgr.PublishServingTask(ctx, taskID, publishParam)
+	if err != nil {
 		logger.Error(err)
 		return nil, handlePublishError(err)
 	}
 
-	logger.Infof("successfully published serving task: %v", taskID)
+	logger.Infof("successfully published serving task: %v to %v", taskID, svcID)
 
-	return &common.SuccessResponse{Id: taskID.String()}, nil
+	return &common.SuccessResponse{Id: svcID.String()}, nil
+}
+
+// buildServingTaskPublishParams builds the publishing parameters for serving task.
+func buildServingTaskPublishParams(req *pb.PublishServingTaskRequest) (*api.ServingTaskPublishParams, error) {
+	params := &api.ServingTaskPublishParams{
+		Name:        req.Name,
+		Description: req.Description,
+		ScopeType:   types.OwnerType(req.ScopeType),
+	}
+	// PGV会校验发布的类型，目前只有项目/组织/平台
+	// 下面校验PGV无法cover的部分
+	if params.ScopeType != types.OwnerTypePlatform && req.ScopeId == "" {
+		return nil, errors.NewRPCError(codes.PublishFailedByValidation, "invalide scope ID")
+	}
+	switch params.ScopeType {
+	case types.OwnerTypeOrganization:
+		params.OrganizationID = types.MustParseUUID(req.ScopeId)
+	case types.OwnerTypeProject:
+		params.ProjectID = types.MustParseUUID(req.ScopeId)
+	}
+
+	return params, nil
 }
 
 // buildServingTaskQueryParams builds the query parameters for serving tasks.

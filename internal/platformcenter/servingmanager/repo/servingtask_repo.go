@@ -61,11 +61,18 @@ func (r *ServingTaskRepo) Update(ctx context.Context, tx *gorm.DB, task *api.Ser
 		return ErrInvalidTask
 	}
 	// 此函数需要业务层起事务，先select for update再更新
-	return tx.WithContext(ctx).
-		Model(&api.ServingTaskPO{}).
-		Where("id = ?", task.ID).
-		Select("*").
-		Updates(task).Error
+	err := tx.WithContext(ctx).Model(&api.ServingTaskPO{}).Where("id = ?", task.ID).
+		Select("*").Updates(task).Error
+	if err != nil {
+		// 使用通用函数检测约束冲突错误
+		if IsConstraintViolation(err) {
+			return ErrConstraintViolation
+		}
+
+		return err
+	}
+
+	return nil
 }
 
 // get private function for querying tasks by ID, supporting custom query options.
@@ -155,7 +162,7 @@ func (r *ServingTaskRepo) List(
 	// 排序
 	col := sanitizeSortField(params.Paging.Sort)
 	if col == "" {
-		col = "created_at"
+		col = types.CreatedAt
 	}
 	desc := true
 	if strings.EqualFold(params.Paging.Order, "ASC") {

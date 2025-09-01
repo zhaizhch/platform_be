@@ -8,6 +8,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 )
 
@@ -107,6 +108,25 @@ func CheckAuth(ctx context.Context, h *common.Header, action string, queueID *ty
 	// TODO - 调用IAM的接口验证权限，并在需要时转换错误返回
 	// 这里应该调用实际的IAM服务来验证用户是否具有指定的权限
 	_, _, _ = ctx, queueID, permission // 暂时忽略权限参数，等待实际实现
+	return nil
+}
+
+// CheckPublishAuth 检查用户在当前组织单元和发布目的组织单元中对发布操作的权限
+//
+// 该函数用于验证用户是否有权限进行发布操作，并填充缺失字段
+// 仅支持用户模式权限校验模式， 管理模式无法发布推理服务。
+//
+// 参数：
+// - ctx context.Context：上下文，用于传递请求信息和超时控制
+// - h *common.Header：请求头信息，包含用户身份和组织上下文
+// - action string：要检查的操作名称
+// - param *api.ServingTaskPublishParams：发布参数包含目的组织单元信息
+//
+// 返回值：
+// - error：如果用户有权限则返回 nil；如果无权限或检查失败则返回相应错误
+func CheckPublishAuth(ctx context.Context, h *common.Header, action string, param *api.ServingTaskPublishParams) error {
+	// TODO - 需要同时校验源和目的权限，如果是发布到项目，还需要填充组织ID到param里
+	_, _, _, _ = ctx, h, action, param
 	return nil
 }
 

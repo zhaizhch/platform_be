@@ -31,9 +31,9 @@ ON infer_serving (project_id, creator_id, name)
 WHERE deleted_at IS NULL;
 
 CREATE INDEX IF NOT EXISTS idx_infer_serving_proj_creator ON infer_serving (project_id, creator_id) WHERE deleted_at IS NULL;
-CREATE INDEX IF NOT EXISTS idx_infer_serving_proj ON infer_serving (project_id) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_infer_serving_org_proj_creator ON infer_serving (organization_id, project_id, creator_id) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_infer_serving_state ON infer_serving (state) WHERE deleted_at IS NULL;
-CREATE INDEX IF NOT EXISTS idx_infer_serving_creator ON infer_serving (creator_id) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_infer_serving_name ON infer_serving (name) WHERE deleted_at IS NULL;
 
 
 -- 在线推理服务实例 （实例启动后才会创建，任务停止后删除）
@@ -85,26 +85,69 @@ CREATE TABLE IF NOT EXISTS infer_serving_services (
     name VARCHAR(100) NOT NULL,
     infer_serving_id UUID NOT NULL,
     scope_type INT NOT NULL, -- 1: 个人, 2: 项目, 3: 组织, 4: global
-    scope_id VARCHAR(36), -- 需要兼容 UUID 和 user id
+    owner_id BIGINT, -- 所属用户的ID （仅当类型为个人时有效）
+    project_id UUID,  -- 所属项目ID
+    organization_id UUID,  -- 所属组织ID
+    cluster_id UUID,  -- 集群ID （reserved）
     state INT NOT NULL,
     creator_id BIGINT NOT NULL,
     created_at  TIMESTAMP WITH TIME ZONE,
     updated_at  TIMESTAMP WITH TIME ZONE,
+    model_info JSONB NOT NULL, -- 冗余的模型信息, 以便推理任务被删除后，还能查询
     -- quota_info JSONB, -- 暂时不考虑
     -- rate_limit_info JSONB,
     description TEXT,
     deleted_at  TIMESTAMP WITH TIME ZONE
 );
 
--- 使用部分唯一索引替代唯一约束，只对未删除的记录生效
-CREATE UNIQUE INDEX IF NOT EXISTS infer_serving_services_unique_scope_service
-ON infer_serving_services (scope_type, scope_id, infer_serving_id)
+-- 根据scope_type的不同，构建不同的唯一约束
+-- 1. Global scope (scope_type = 1): 全局唯一，只需要检查name
+CREATE UNIQUE INDEX IF NOT EXISTS udx_infer_serving_services_unique_global_name
+ON infer_serving_services (name)
+WHERE deleted_at IS NULL AND scope_type = 1;
+
+-- 2. Organization scope (scope_type = 2): 组织内唯一，检查organization_id + name
+CREATE UNIQUE INDEX IF NOT EXISTS udx_infer_serving_services_unique_org_name
+ON infer_serving_services (organization_id, name)
+WHERE deleted_at IS NULL AND scope_type = 2;
+
+-- 3. Project scope (scope_type = 3): 项目内唯一，检查project_id + name
+CREATE UNIQUE INDEX IF NOT EXISTS udx_infer_serving_services_unique_project_name
+ON infer_serving_services (project_id, name)
+WHERE deleted_at IS NULL AND scope_type = 3;
+
+-- 4. Global scope (scope_type = 1): 全局唯一，只需要检查任务ID
+CREATE UNIQUE INDEX IF NOT EXISTS udx_infer_serving_services_unique_global_serving
+ON infer_serving_services (infer_serving_id)
+WHERE deleted_at IS NULL AND scope_type = 1;
+
+-- 5. Organization scope (scope_type = 2): 组织内唯一，检查组合和任务ID
+CREATE UNIQUE INDEX IF NOT EXISTS udx_infer_serving_services_unique_org_serving
+ON infer_serving_services (organization_id, infer_serving_id)
+WHERE deleted_at IS NULL AND scope_type = 2;
+
+-- 6. Project scope (scope_type = 3): 项目内唯一，检查项目和任务ID
+CREATE UNIQUE INDEX IF NOT EXISTS udx_infer_serving_services_unique_project_serving
+ON infer_serving_services (project_id, infer_serving_id)
+WHERE deleted_at IS NULL AND scope_type = 3;
+
+-- 查询优化索引 (满足不同的典型查询需求)
+-- 1. 核心按scope查询索引
+CREATE INDEX IF NOT EXISTS idx_infer_serving_services_core
+ON infer_serving_services (scope_type, organization_id, project_id, owner_id)
 WHERE deleted_at IS NULL;
 
-CREATE UNIQUE INDEX IF NOT EXISTS infer_serving_services_unique_scope_name
-ON infer_serving_services (scope_type, scope_id, name)
+-- 2. 按状态统计
+CREATE INDEX IF NOT EXISTS idx_infer_serving_services_core
+ON infer_serving_services (scope_type, state)
 WHERE deleted_at IS NULL;
 
-CREATE INDEX IF NOT EXISTS idx_infer_serving_services_infer_serving ON infer_serving_services (infer_serving_id) WHERE deleted_at IS NULL;
-CREATE INDEX IF NOT EXISTS idx_infer_serving_services_scope ON infer_serving_services (scope_type, scope_id) WHERE deleted_at IS NULL;
-CREATE INDEX IF NOT EXISTS idx_infer_serving_services_infer_serving_scope ON infer_serving_services (infer_serving_id, scope_type, scope_id) WHERE deleted_at IS NULL;
+-- 3. 按任务ID查询（按任务同步修改服务状态）：支持通过infer_serving_id快速查找
+CREATE INDEX IF NOT EXISTS idx_infer_serving_services_infer_serving
+ON infer_serving_services (infer_serving_id)
+WHERE deleted_at IS NULL;
+
+-- 4. 按名称排序查询：支持按名称排序的场景
+CREATE INDEX IF NOT EXISTS idx_infer_serving_services_name
+ON infer_serving_services (name)
+WHERE deleted_at IS NULL;

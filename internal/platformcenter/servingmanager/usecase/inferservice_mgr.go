@@ -3,7 +3,7 @@ package usecase
 import (
 	"context"
 	"errors"
-	"fmt"
+	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
@@ -34,79 +34,45 @@ func NewInferServiceMgr(db *gorm.DB, client client.ExternalClient) InferServiceU
 	}
 }
 
-// CreateInferService 新发布推理服务
-func (s *inferServiceMgr) CreateInferService(ctx context.Context, service *InferService) (*types.UUID, error) {
-	logger := trace.GetLogger(ctx)
-	logger.Infof("create infer service: %+v", service)
-
-	// 1. 参数验证
-	if service == nil || service.InferServingID.IsEmpty() {
-		return nil, NewErrValidation("service", "invalid service or missing serving task ID")
-	}
-
-	if service.Name == "" {
-		return nil, NewErrValidation("name", "service name is required")
-	}
-
-	// 2. 构建数据库对象
-	servicePO := &api.InferServicePO{
-		BaseModel: types.BaseModel{
-			ID: types.NewUUID(),
-		},
-		Name:           service.Name,
-		InferServingID: service.InferServingID,
-		ScopeType:      int32(service.ScopeType),       // 安全转换，因为OwnerType是int类型的别名
-		State:          int32(api.InferServiceStateOn), // 默认为在用状态，api.InferServiceStateOn是int32常量
-		CreatorID:      service.CreatorID,
-		Description:    "", // 从参数中获取描述信息，这里暂时为空
-	}
-
-	// 3. 根据作用域类型设置ScopeID
-	switch service.ScopeType {
-	case types.OwnerTypeUser:
-		servicePO.ScopeID = fmt.Sprintf("%d", service.CreatorID)
-	case types.OwnerTypeProject:
-		servicePO.ScopeID = service.ProjectID.String()
-	case types.OwnerTypeOrganization:
-		servicePO.ScopeID = service.OrganizationID.String()
-	case types.OwnerTypePlatform:
-		servicePO.ScopeID = "platform"
-	default:
-		return nil, NewErrValidation("scope_type", "unsupported scope type")
-	}
-
-	// 4. 在事务中创建推理服务发布记录
-	err := executeInTx(ctx, s.db, func(tx *gorm.DB) error {
-		// 4.1 直接插入数据库，依靠repo层检测约束冲突
-		if err := s.svcRepo.Add(ctx, tx, servicePO); err != nil {
-			// 检测repo层返回的约束冲突错误
-			if errors.Is(err, repo.ErrConstraintViolation) {
-				return NewErrConflict(
-					"creating infer service failed due to constraint violation: task already published to this scope or service name already exists",
-				)
-			}
-
-			return NewErrInternal(err)
-		}
-
-		logger.Infof("created infer service: %v", servicePO.ID)
-
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	return &servicePO.ID, nil
-}
-
 func (s *inferServiceMgr) ListInferService(
 	ctx context.Context,
 	header *common.Header,
 	params *api.InferServiceQueryParams,
 ) ([]*InferService, int64, error) {
-	_, _, _ = ctx, header, params // satisfy linter, reserved for future use
-	return []*InferService{}, 0, nil
+	if header == nil || header.GetContext() == nil || header.GetUser() == nil {
+		return nil, 0, NewErrInternalWithMessage("invalid header which is nil or contains nil object")
+	}
+
+	logger := trace.GetLogger(ctx)
+	// 1, 根据过滤条件从数据库获取列表
+	_list, total, err := s.svcRepo.List(ctx, s.db, params)
+	if err != nil {
+		return nil, 0, NewErrInternal(err)
+	}
+
+	_len := len(_list)
+	logger.Infow("query result from DB", "total", total, "return", _len)
+	if _len == 0 {
+		return nil, 0, nil
+	}
+	// 2, TODO - 获取当前页内所有的用户ID/组织ID/项目ID (扣除header已经提供的)
+	// 3, TODO - 调用API获取对应的名字
+	// 4, 构建对象并返回
+	results := make([]*InferService, 0, _len)
+	for _, po := range _list {
+		item, err := inferServiceToSchema(po)
+		if err != nil {
+			logger.Errorw("invalid InferService from DB", "object", po)
+			continue
+		}
+		// FIXME - 为了演示，临时使用header中的名称做填充
+		item.Creator = header.GetUser().Username
+		item.Organization = header.GetContext().OrganizationName
+		item.Project = header.GetContext().ProjectName
+		results = append(results, item)
+	}
+
+	return results, total, nil
 }
 
 // checkInferServicePermission 检查推理服务权限
@@ -117,7 +83,7 @@ func (s *inferServiceMgr) checkInferServicePermission(
 ) error {
 	logger := trace.GetLogger(ctx)
 	// 权限检查：如果非管理员并且推理服务非共享，则需要检查属主
-	if types.OwnerType(svc.ScopeType) == types.OwnerTypeUser {
+	if svc.ScopeType == int32(types.OwnerTypeUser) {
 		mgmtMode := header.GetContext().InManagementMode
 		if !mgmtMode && svc.CreatorID != header.GetUser().Id {
 			logger.Errorf("you are not allowed to get inference service owned by others, management mode: %v", mgmtMode)
@@ -132,8 +98,12 @@ func (s *inferServiceMgr) checkInferServicePermission(
 func (s *inferServiceMgr) processStaleInferService(
 	ctx context.Context,
 	header *common.Header,
-	inferService *InferService,
+	svc *api.InferServicePO,
 ) (*InferServiceDetail, error) {
+	inferService, err := inferServiceToSchema(svc)
+	if err != nil {
+		return nil, NewErrInternal(err)
+	}
 	// 构建InferServiceDetail对象
 	detail := &InferServiceDetail{
 		InferService: *inferService,
@@ -149,23 +119,17 @@ func (s *inferServiceMgr) processActiveInferService(
 	ctx context.Context,
 	header *common.Header,
 	svc *api.InferServicePO,
-	inferService *InferService,
 	task *api.ServingTaskPO,
 ) (*InferServiceDetail, error) {
 	// 构建InferServiceDetail对象
+	inferService, err := inferServiceToSchema(svc)
+	if err != nil {
+		return nil, NewErrInternal(err)
+	}
+
 	detail := &InferServiceDetail{
 		InferService: *inferService,
 	}
-
-	// 设置Description（安全处理指针）
-	if svc.Description != "" {
-		detail.Description = &svc.Description
-	}
-
-	if task.ModelInfo != nil {
-		detail.ModelInfo = task.ModelInfo
-	}
-
 	// 从运行时实例获取 RuntimeInfo
 	if task.RuntimeInstance != nil && task.RuntimeInstance.RuntimeInfo != nil {
 		// RuntimeParams 现在是 map[string]any 类型，可以直接赋值
@@ -206,15 +170,10 @@ func (s *inferServiceMgr) GetInferService(
 		return nil, err
 	}
 
-	inferService, err := inferServiceToSchema(svc)
-	if err != nil {
-		return nil, NewErrInternal(err)
-	}
-
 	// 3. 查询推理任务信息 （根据服务状态, 推理任务可能已经删除）
 	if svc.State == int32(api.InferServiceStateStale) {
 		// 如果服务状态为过期，跳过任务查询
-		return s.processStaleInferService(ctx, header, inferService)
+		return s.processStaleInferService(ctx, header, svc)
 	}
 
 	// 使用 JOIN 查询获取任务和运行时实例信息
@@ -223,12 +182,14 @@ func (s *inferServiceMgr) GetInferService(
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			// 有并发操作同时删除了任务
 			logger.Warnf("serving task not found: %v", id)
+			svc.State = int32(api.InferServiceStateStale)
+			return s.processStaleInferService(ctx, header, svc)
 		}
 
 		return nil, NewErrInternal(err)
 	}
 
-	return s.processActiveInferService(ctx, header, svc, inferService, task)
+	return s.processActiveInferService(ctx, header, svc, task)
 }
 
 // fillServiceDisplayNames 填充服务显示名称的辅助方法
@@ -250,15 +211,83 @@ func (s *inferServiceMgr) fillServiceDisplayNames(
 }
 
 // UpdateInferService 更新指定ID的推理服务发布属性
-func (s *inferServiceMgr) UpdateInferService(ctx context.Context, id types.UUID, update *InferService) error {
-	_, _, _ = ctx, id, update // satisfy linter, reserved for future use
-	return nil
+func (s *inferServiceMgr) UpdateInferService(
+	ctx context.Context,
+	id types.UUID,
+	update *api.InferServiceUpdateParams,
+) error {
+	logger := trace.GetLogger(ctx)
+	logger.Infof("update inference service: %v, update: %+v", id, update)
+
+	return executeInTx(ctx, s.db, func(tx *gorm.DB) error {
+		// 1. 获取并锁定任务
+		svc, err := s.svcRepo.GetForUpdate(ctx, tx, id)
+		if err != nil {
+			// 接口层并没有预先检测， 这里需要返回404
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return NewErrNotFound("inference service", id.String())
+			}
+
+			return NewErrInternal(err)
+		}
+
+		// 2. 检查服务是否可编辑
+		if svc.ScopeType == int32(types.OwnerTypeUser) {
+			// 非共享服务不能编辑
+			return api.ErrConflict
+		}
+
+		if update.Name != "" {
+			svc.Name = update.Name
+		}
+
+		if update.Description != nil {
+			svc.Description = update.Description
+		}
+		svc.UpdatedAt = time.Time{}
+
+		// 3. 更新服务本身
+		if err := s.svcRepo.Update(ctx, tx, svc); err != nil {
+			return NewErrInternal(err)
+		}
+
+		logger.Infof("updated inference service: %v", id)
+
+		return nil // 所有操作成功
+	})
 }
 
 // DeleteInferService 删除指定ID的推理服务发布
 func (s *inferServiceMgr) DeleteInferService(ctx context.Context, id types.UUID) error {
-	_, _ = ctx, id // satisfy linter, reserved for future use
-	return nil
+	logger := trace.GetLogger(ctx)
+	logger.Infof("delete inference service: %v", id)
+
+	return executeInTx(ctx, s.db, func(tx *gorm.DB) error {
+		// 1. 获取并锁定任务
+		svc, err := s.svcRepo.GetForUpdate(ctx, tx, id)
+		if err != nil {
+			// 接口层并没有预先检测， 这里需要返回404
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return NewErrNotFound("inference service", id.String())
+			}
+
+			return NewErrInternal(err)
+		}
+
+		// 2. 检查任务状态是否可删除
+		if svc.ScopeType == int32(types.OwnerTypeUser) {
+			return api.ErrConflict
+		}
+
+		// 3. 删除任务本身
+		if err := s.svcRepo.Delete(ctx, tx, svc); err != nil {
+			return NewErrInternal(err)
+		}
+
+		logger.Infof("deleted inference service: %v", id)
+
+		return nil // 所有操作成功
+	})
 }
 
 // DeleteScopedInferService 批量删除指定范围(scopeType, scopeID)内的推理服务发布
@@ -267,12 +296,23 @@ func (s *inferServiceMgr) DeleteScopedInferService(ctx context.Context, scopeTyp
 	return nil
 }
 
-// ReportScopedInferServices 统计指定范围(scopeType, scopeID)内的推理服务发布数量
+// ReportScopedInferServices 统计指定范围内的推理服务发布数量
 func (s *inferServiceMgr) ReportScopedInferServices(
 	ctx context.Context,
-	scopeType int32,
-	scopeID string,
+	param *api.InferServiceReportParams,
 ) (map[string]int64, error) {
-	_, _, _ = ctx, scopeType, scopeID // satisfy linter, reserved for future use
-	return nil, nil
+	if param == nil {
+		return nil, NewErrInternalWithMessage("nil report params")
+	}
+
+	ownerCount, scopeCount, err := s.svcRepo.ReportCounts(ctx, s.db, param)
+	if err != nil {
+		return nil, NewErrInternal(err)
+	}
+
+	stats := map[string]int64{
+		"owner": ownerCount,
+		"total": scopeCount,
+	}
+	return stats, nil
 }
