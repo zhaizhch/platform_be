@@ -1,4 +1,4 @@
-#version: "2"
+version: "2"
 run:
   timeout: 5m
   concurrency: 4
@@ -13,14 +13,10 @@ linters:
     - ineffassign
     - staticcheck
     #- structcheck
-    - typecheck
     - unused
 
     # --- 代码格式化和风格 ---
-    - gofmt
-    - goimports
     - misspell
-    - stylecheck # 强大的风格检查器
     - revive     # 另一个强大的风格和逻辑检查器，可替代 golint
     - predeclared
 
@@ -31,7 +27,6 @@ linters:
     - goconst
     - gocritic
     - gosec # 安全检查，非常重要
-    - gosimple
     - noctx
     - prealloc
     - unconvert
@@ -74,6 +69,26 @@ linters-settings:
   nolintlint:
     require-explanation: true
     require-specific: false
+
+formatters:
+  enable:
+    - gofmt       # 标准的 Go 格式化工具
+    - goimports   # 格式化导入路径
+    - gofumpt     # 更严格的格式化工具，兼容 `gofmt`
+    - golines     # 修复长行问题
+    - swaggo      # 格式化 swaggo 注释
+    - gci         # Go Code Importer，用于格式化导入语句
+  settings:
+    gofmt:
+      simplify: true  # 使用 `gofmt -s`
+    gci:
+      sections:
+        - standard
+        - prefix(gitlab.bjuci.io/platform-be)
+        - blank   # 这里出现一次，表示“上一组和下一组之间留空行”
+        - default
+    golines:
+      max-len: 120  # 最大行长度
 
 issues:
   max-issues-per-linter: 50 # 设置为 0 表示不限制，避免因为某个 linter 问题太多而停止报告其他问题

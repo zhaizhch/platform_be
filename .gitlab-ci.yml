@@ -7,7 +7,7 @@ variables:
   
 fvt-job:
   stage: fvt
-  image: hub.bjuci.io/common/golangci-lint:v1.64.5.6
+  image: hub.bjuci.io/common/golangci-lint:v2.4.0.1
   tags:
     - docker
   before_script:
