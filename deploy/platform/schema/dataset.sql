@@ -10,7 +10,7 @@ CREATE TABLE IF NOT EXISTS dataset (
     description TEXT, -- 数据集描述信息
     category VARCHAR (255) NOT NULL, -- 数据集分类 LLM_FT/OTHERS
     format VARCHAR (255) NOT NULL, -- 数据集格式 当category为LLM_FT时，format支持ALPACA_FT/SHAREGPT_FT/OPENAI_FT;当category为OTHERS时,format为OTHERS
-    type VARCHAR (50) NOT NULL, -- 数据集类型 TRAINING_JOB/INFERENCE_SERVICE
+    purpose VARCHAR (50) NOT NULL, -- 数据集用途 TRAINING_JOB/INFERENCE_SERVICE
     tags JSONB, -- 数据集标签，JSON格式存储
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP, -- 创建时间
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP, -- 更新时间
@@ -35,7 +35,7 @@ CREATE TABLE IF NOT EXISTS dataset_version (
     status VARCHAR (50) NOT NULL, -- 版本状态 Empty、Uploading、Available、CompleteFailed、Calculating、Copied、CalculateFailed、PreprocessComplete、PreprocessFailed、PreprocessEmpty
     import_method VARCHAR (50) NOT NULL, -- 导入方法 ManualCopy/Upload/Preprocess
     source_id UUID, -- 数据集版本来源ID,为dataset_version_source的id，表示文件物理存储路径
-    storage_path TEXT, -- 存储路径(软链接路径)
+    storage_path VARCHAR (500), -- 存储路径(软链接路径)
     extra_info JSONB -- 额外信息，JSON格式存储
 );
 
@@ -45,7 +45,7 @@ CREATE TABLE IF NOT EXISTS dataset_version_source (
     created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP, -- 创建时间
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP, -- 更新时间
     deleted_at TIMESTAMP WITH TIME ZONE, -- 删除时间
-    file_storage_path VARCHAR (255) NOT NULL -- 文件存储路径 ManualCopy/Upload/Preprocess
+    file_storage_path VARCHAR (500) NOT NULL -- 文件存储路径 ManualCopy/Upload/Preprocess
 );
 
 CREATE TABLE IF NOT EXISTS preprocess_task (

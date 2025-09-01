@@ -5,6 +5,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager"
+	datasvc "gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/service"
 	imgsvc "gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/service"
 	jmsvc "gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/service"
 	mrsvc "gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/service"
@@ -76,6 +77,12 @@ func BuildServices(platformServer server.PlatformServer, args *Arguments) ([]ser
 		return nil, errors.NewRPCError(codes.CreateServiceError, "failed to create model repo service")
 	}
 
+	datasetManagerService, err := datasvc.NewDatasetManagerService(platformServer.GetComponents())
+	if err != nil {
+		zap.S().Errorf("failed to create dataset manager service: %v", err)
+		return nil, errors.NewRPCError(codes.CreateServiceError, "failed to create dataset manager service")
+	}
+
 	services := []server.PlatformService{
 		quotaManagerService,
 		jobManagerService,
@@ -86,6 +93,7 @@ func BuildServices(platformServer server.PlatformServer, args *Arguments) ([]ser
 		projectManagerService,
 		imageService,
 		modelRepoService,
+		datasetManagerService,
 	}
 	return services, nil
 }
