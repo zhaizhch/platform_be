@@ -1,0 +1,104 @@
+#version: "2"
+run:
+  timeout: 5m
+  concurrency: 4
+
+linters:
+  disable-all: true
+  enable:
+    # --- 核心和错误检查 ---
+    - errcheck
+    - errorlint
+    - govet
+    - ineffassign
+    - staticcheck
+    #- structcheck
+    - typecheck
+    - unused
+
+    # --- 代码格式化和风格 ---
+    - gofmt
+    - goimports
+    - misspell
+    - stylecheck # 强大的风格检查器
+    - revive     # 另一个强大的风格和逻辑检查器，可替代 golint
+    - predeclared
+
+    # --- 最佳实践和常见陷阱 ---
+    - bodyclose
+    - copyloopvar
+    - goconst
+    - gocritic
+    - gosec # 安全检查，非常重要
+    - gosimple
+    - noctx
+    - prealloc
+    - unconvert
+    - protogetter # 如果你用 Protobuf
+    - promlinter  # 如果你用 Prometheus
+
+    # --- 复杂度与可读性 ---
+    - dupl
+    - funlen
+    - gocyclo
+    - nakedret # 建议禁止裸返回
+    - nestif
+
+    # --- [新增] 推荐加入的最佳实践 Linter ---
+    - nolintlint    # [新增] 确保 //nolint 注释有说明
+    - tparallel     # [新增] 检查并发测试的安全性
+    - unparam       # [新增] 检查未使用的函数参数
+    - asasalint     # [新增] 检查参数列表
+    - thelper       # [新增] 检查测试辅助函数
+
+linters-settings:
+  dupl:
+    threshold: 125
+  funlen:
+    lines: 100
+    statements: 50
+  gocritic:
+    enabled-tags:
+      - diagnostic
+      - experimental
+      - performance
+    disabled-checks:
+      - ifElseChain
+      - octalLiteral
+  gocyclo:
+    min-complexity: 15 # 保持15作为平衡点，可根据团队反馈调整
+  gomnd:
+    settings:
+      mnd:
+        ignored-numbers: "0,1,2,-1"
+  nolintlint:
+    require-explanation: false
+    require-specific: false
+
+issues:
+  max-issues-per-linter: 50 # 设置为 0 表示不限制，避免因为某个 linter 问题太多而停止报告其他问题
+  max-same-issues: 5     # 同上
+
+  exclude-dirs:
+    - vendor
+    - testdata
+
+  skip-files:
+    - ".*\\.gen\\.go$"
+    - ".*_test\\.go$"
+
+  exclude-rules:
+    # 为测试文件排除特定规则
+    - path: _test\.go$
+      linters:
+        - gosec     # 测试代码中允许存在一些不安全的写法（如写死的key）
+        - funlen    # 测试函数可能会很长
+        - gomnd     # 测试中经常使用 magic number
+        - goconst   # 测试中的字符串无需强制为常量
+        - bodyclose # 测试中的 http response body 可能无需关闭
+        - errcheck  # 测试中可以忽略某些错误
+
+    # 全局排除规则，请谨慎使用
+    - linters:
+        - gosec
+      text: "G104: Errors unhandled"
