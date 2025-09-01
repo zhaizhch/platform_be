@@ -32,4 +32,15 @@ type Cache interface {
 	GetTotalQuota() api.QPComputingQuotaMap
 	// GetPhysicalMachine returns the physical machine details by machineModel.
 	GetPhysicalMachine(machineModel string) (*api.PhysicalMachine, error)
+	// GetQuotaIDByEntityID return the quotaID by entityID.
+	GetQuotaIDByEntityID(entityID string) (string, error)
+
+	// GetQuotaRootNode returns the root node of the quota tree.
+	GetQuotaRootNode() *Node
+	// SetQuotaRootNode sets the root node of the quota tree.
+	SetQuotaRootNode(node *Node)
+	// LockNodeAndRelatives locks the node and its relatives for safe concurrent access.
+	LockNodeAndRelatives(node *Node)
+	// UnlockNodeAndRelatives unlocks the node and its relatives after access.
+	UnlockNodeAndRelatives(node *Node)
 }

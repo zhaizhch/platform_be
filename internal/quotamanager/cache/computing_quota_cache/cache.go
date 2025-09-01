@@ -42,7 +42,10 @@ type ComputingQuotaCache struct {
 	// 每个队列中active的job数量map[队列的quotaID]map[JobID]ConsumerInfo
 	activeJobs map[types.QuotaID]map[types.JobID]*ConsumerInfo
 
-	physicalMachine cmap.ConcurrentMap[string, *api.PhysicalMachine] // physical machine cache
+	physicalMachine      cmap.ConcurrentMap[string, *api.PhysicalMachine] // physical machine cache
+	entityIDToQuotaIDMap cmap.ConcurrentMap[string, string]               // key is entityID, value is quotaID
+
+	quotaNodeTree *Node
 }
 
 // newCache creates a new instance of ComputingQuotaCache.
@@ -58,6 +61,7 @@ func (qc *ComputingQuotaCache) initialData() {
 	qc.usedQuota = make(api.QPComputingQuotaMap)
 	qc.activeJobs = make(map[types.QuotaID]map[types.JobID]*ConsumerInfo)
 	qc.physicalMachine = cmap.New[*api.PhysicalMachine]()
+	qc.entityIDToQuotaIDMap = cmap.New[string]()
 }
 
 // GetInstance returns the singleton instance of ComputingQuotaCache.
@@ -318,10 +322,13 @@ func CalculateAvailableQuota(total, used api.PriorityComputingQuotaMap) api.Prio
 func (qc *ComputingQuotaCache) PutJobQuota(job *pbcommon.JobQuotaRequestDetail) (err error) {
 	qc.Lock()
 	defer qc.Unlock()
-	//TODO: queueID -> quotaID
-	quotaID := types.MustParseUUID(job.QueueId)
-	oldConsumer, exist := qc.GetActiveConsumers(quotaID, types.MustParseUUID(job.JobId))
-	newConsumer := PbJobRequestToConsumerInfo(job)
+	quotaID, err := qc.GetQuotaIDByEntityID(job.QueueId)
+	if err != nil {
+		zap.S().Errorf("PutJobQuota GetQuotaIDByEntityID failed, err: %v", err)
+		return errors.NewRPCError(codes.QueryQuotaErr, fmt.Sprintf("PutJobQuota GetQuotaIDByEntityID failed: %v", err))
+	}
+	oldConsumer, exist := qc.GetActiveConsumers(types.MustParseUUID(quotaID), types.MustParseUUID(job.JobId))
+	newConsumer := PbJobRequestToConsumerInfo(job, types.MustParseUUID(quotaID))
 	// newConsumer == 0
 	if newConsumer.CalculateComputingQuota().IsZero() {
 		qc.deleteConsumer(newConsumer)
@@ -366,4 +373,70 @@ func (qc *ComputingQuotaCache) GetPhysicalMachine(machineModel string) (*api.Phy
 	}
 	qc.physicalMachine.Set(machineModel, physicalMachines[0])
 	return physicalMachines[0], nil
+}
+
+// GetQuotaIDByEntityID retrieves a quotaID by its entityID from the cache or database.
+func (qc *ComputingQuotaCache) GetQuotaIDByEntityID(entityID string) (string, error) {
+	if val, ok := qc.entityIDToQuotaIDMap.Get(entityID); ok {
+		return val, nil
+	}
+	quotaOwnerBindings, err := qc.accessor.ListQuotaOwnerBindings(qc.db, &dbmodel.QuotaQueryParams{
+		BaseQueryParams: dbmodel.BaseQueryParams{
+			EntityID: types.MustParseUUID(entityID),
+		},
+	})
+	if err != nil {
+		zap.S().Errorf("failed to list quota owner bindings: %v", err)
+		return "", fmt.Errorf("failed to list quota owner bindings: %w", err)
+	}
+	if len(quotaOwnerBindings) == 0 {
+		zap.S().Infof("no quota owner binding found, queue id: %s", entityID)
+		return "", fmt.Errorf("no quota owner binding found, queue id: %s", entityID)
+	}
+	qc.entityIDToQuotaIDMap.Set(entityID, quotaOwnerBindings[0].QuotaID.String())
+	return quotaOwnerBindings[0].QuotaID.String(), nil
+}
+
+// GetQuotaRootNode returns the root node of the quota tree.
+func (qc *ComputingQuotaCache) GetQuotaRootNode() *Node {
+	return qc.quotaNodeTree
+}
+
+// SetQuotaRootNode sets the root node of the quota tree.
+func (qc *ComputingQuotaCache) SetQuotaRootNode(node *Node) {
+	qc.Lock()
+	defer qc.Unlock()
+	qc.quotaNodeTree = node
+}
+
+// LockNodeAndRelatives 锁定指定节点及其父节点和所有子节点
+func (qc *ComputingQuotaCache) LockNodeAndRelatives(node *Node) {
+	// 先锁定父节点（如果存在）
+	if node.Parent != nil {
+		node.Parent.Lock()
+	}
+
+	// 然后锁定当前节点
+	node.Lock()
+
+	// 最后锁定所有子节点
+	for _, child := range node.Children {
+		child.Lock()
+	}
+}
+
+// UnlockNodeAndRelatives 解锁指定节点及其父节点和所有子节点
+func (qc *ComputingQuotaCache) UnlockNodeAndRelatives(node *Node) {
+	// 先解锁所有子节点
+	for _, child := range node.Children {
+		child.Unlock()
+	}
+
+	// 然后解锁当前节点
+	node.Unlock()
+
+	// 最后解锁父节点（如果存在）
+	if node.Parent != nil {
+		node.Parent.Unlock()
+	}
 }

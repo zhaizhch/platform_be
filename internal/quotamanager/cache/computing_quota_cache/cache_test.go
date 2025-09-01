@@ -22,6 +22,8 @@ func TestComputingQuotaCacheSuite(t *testing.T) {
 	s := &ComputingQuotaCacheSuite{
 		DatabaseSuite: types.NewDatabaseSuite(
 			&api.PhysicalMachine{},
+			&api.QuotaComputingItem{},
+			&api.QuotaOwnerBinding{},
 		),
 	}
 	suite.Run(t, s)
@@ -132,6 +134,14 @@ func (suite *ComputingQuotaCacheSuite) TestCache() {
 		},
 	}
 	suite.cache.UpdateTotalQuotaOfQueue(quotaID, quotaItems)
+	queueID := types.NewUUID()
+	err = suite.DB().Create(&api.QuotaOwnerBinding{
+		BaseModel: types.BaseModel{ID: types.NewUUID()},
+		QuotaID:   quotaID,
+		OwnerID:   queueID,
+		OwnerType: "queue",
+	}).Error
+	suite.Nil(err)
 
 	totalQuota := suite.cache.GetTotalQuota()
 	suite.Equal(true, reflect.DeepEqual(quotaItems, totalQuota[quotaID]))
@@ -149,12 +159,12 @@ func (suite *ComputingQuotaCacheSuite) TestCache() {
 				Priority: types.High,
 			},
 		},
-		QueueId:  quotaID.String(),
+		QueueId:  queueID.String(),
 		JobId:    types.NewUUID().String(),
 		Priority: types.High,
 	}
 
-	_, err = suite.cache.PreCheck(PbJobRequestToConsumerInfo(job))
+	_, err = suite.cache.PreCheck(PbJobRequestToConsumerInfo(job, quotaID))
 	suite.Nil(err)
 	err = suite.cache.PutJobQuota(job)
 	suite.NoError(err)
@@ -227,22 +237,22 @@ func (suite *ComputingQuotaCacheSuite) TestCache() {
 				Priority: types.High,
 			},
 		},
-		QueueId:  quotaID.String(),
+		QueueId:  queueID.String(),
 		JobId:    types.NewUUID().String(),
 		Priority: types.High,
 	}
-	_, err = suite.cache.PreCheck(PbJobRequestToConsumerInfo(job2))
+	_, err = suite.cache.PreCheck(PbJobRequestToConsumerInfo(job2, quotaID))
 	suite.NotNil(err)
 	suite.Equal(true, strings.Contains(err.Error(), "the requested acceleratorCount exceeds the per-node physical limit."))
 	job2.QuotaItems[0].ComputingResourceSpec.MachineModel = "A100-fake"
-	_, err = suite.cache.PreCheck(PbJobRequestToConsumerInfo(job2))
+	_, err = suite.cache.PreCheck(PbJobRequestToConsumerInfo(job2, quotaID))
 	suite.NotNil(err)
 	suite.T().Logf("%+v", err)
 	suite.Equal(true, strings.Contains(err.Error(), "no physical machines found, machine model"))
 	job2.QuotaItems[0].ComputingResourceSpec.MachineModel = "A100"
 	job2.QuotaItems[0].Replica = 10
 	job2.QuotaItems[0].ComputingResourceSpec.AcceleratorCount = 1
-	_, err = suite.cache.PreCheck(PbJobRequestToConsumerInfo(job2))
+	_, err = suite.cache.PreCheck(PbJobRequestToConsumerInfo(job2, quotaID))
 	suite.NotNil(err)
 	suite.Equal(true, strings.Contains(err.Error(), "the requested AcceleratorCount exceeds the queue's capability quota."))
 

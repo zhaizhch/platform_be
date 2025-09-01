@@ -82,13 +82,16 @@ func (m *InternalQuotaManager) CreateQuota(ctx context.Context, request *pbcente
 			logger.Errorf("create quota owner binding error: %v", err)
 			return fmt.Errorf("create quota owner binding error")
 		}
-		if request.EntityQuota.EntityType == string(commonapi.Queue) {
-			return nil
+		// 注：队列不设置存储配额
+		if request.EntityQuota.EntityType != string(commonapi.Queue) {
+			if err = m.accessor.SaveStorageQuotas(tx, storageQuotas); err != nil {
+				logger.Errorf("create storage quotas error: %v", err)
+				return fmt.Errorf("create storage quotas error")
+			}
 		}
-		if err = m.accessor.SaveStorageQuotas(tx, storageQuotas); err != nil {
-			logger.Errorf("create storage quotas error: %v", err)
-			return fmt.Errorf("create storage quotas error")
-		}
+		// TODO: 创建相关文件夹
+		m.updateCache(request, quotaID, quotaItems)
+		logger.Infof("create queue quota in cache completedly, quotaID: %s", quotaID.String())
 		// 注：只为叶子节点设置硬quota
 		return nil
 	})
@@ -97,6 +100,28 @@ func (m *InternalQuotaManager) CreateQuota(ctx context.Context, request *pbcente
 	}
 	logger.Infof("create quota successfully, entityID: %+v", request.EntityQuota.EntityId)
 	return quotaID.String(), nil
+}
+
+// update computing cache after create quota, contains two scenarios: 1. update quota node, 2. update queue total quota
+func (m *InternalQuotaManager) updateCache(request *pbcenter.CreateQuotaRequest, quotaID types.UUID, quotaItems []*api.QuotaComputingItem) {
+	// 创建相应的quotaNode
+	node := cache.BuildComputingQuotaNode(types.MustParseUUID(request.EntityQuota.EntityId), quotaID,
+		commonapi.EntityStringToIntMap[commonapi.EntityType(request.EntityQuota.EntityType)], quotaItems)
+	// 如果是平台节点，设置为根节点，否则找到父节点并添加子节点
+	if request.EntityQuota.EntityType == string(commonapi.Platform) {
+		m.computingQuotaCache.SetQuotaRootNode(node)
+	} else {
+		_, parentEntityID := buildParentEntityQueryParam(request)
+		parentNode := m.computingQuotaCache.GetQuotaRootNode().FindNodeByID(parentEntityID)
+		parentNode.Lock()
+		defer parentNode.Unlock()
+		parentNode.AddChild(node)
+	}
+	// 如果是队列，更新队列的总配额
+	if request.EntityQuota.EntityType == string(commonapi.Queue) {
+		// save quota info to cache
+		m.computingQuotaCache.UpdateTotalQuotaOfQueue(quotaID, api.PbEntityQuotaToPriorityComputingQuotaMap(request.EntityQuota))
+	}
 }
 
 // 获取 quotaID 如果请求中包含 quotaID，则使用该 ID，否则生成一个新的 UUID。
@@ -281,6 +306,7 @@ func buildParentEntityQueryParam(request *pbcenter.CreateQuotaRequest) (parentEn
 	switch request.EntityQuota.EntityType {
 	case string(commonapi.Organization):
 		parentEntityType = commonapi.Platform
+		parentEntityID = types.MustParseUUID(commonapi.PlatformEntityID)
 	case string(commonapi.Project):
 		parentEntityType = commonapi.Organization
 		parentEntityID = types.MustParseUUID(request.EntityQuota.OrganizationId)
@@ -296,8 +322,13 @@ func buildParentEntityQueryParam(request *pbcenter.CreateQuotaRequest) (parentEn
 
 // PreCheckJobQuota check if job requested resource is validated
 func (m *InternalQuotaManager) PreCheckJobQuota(ctx context.Context, req *pb.PreCheckQuotaRequest) error {
-	consumer := cache.PbJobRequestToConsumerInfo(req.JobQuotaDetail)
-	_, err := m.computingQuotaCache.PreCheck(consumer)
+	quotaID, err := m.computingQuotaCache.GetQuotaIDByEntityID(req.JobQuotaDetail.QueueId)
+	if err != nil {
+		zap.S().Errorf("PutJobQuota GetQuotaIDByEntityID failed, err: %v", err)
+		return errors.NewRPCError(codes.QueryQuotaErr, fmt.Sprintf("PutJobQuota GetQuotaIDByEntityID failed: %v", err))
+	}
+	consumer := cache.PbJobRequestToConsumerInfo(req.JobQuotaDetail, types.MustParseUUID(quotaID))
+	_, err = m.computingQuotaCache.PreCheck(consumer)
 	return err
 }
 
