@@ -1,7 +1,6 @@
 package dbmodel
 
 import (
-	"log"
 	"testing"
 	"time"
 
@@ -17,7 +16,7 @@ type OrgMemberSuite struct {
 }
 
 func TestOrgMember(t *testing.T) {
-	s := types.NewDatabaseWithDataSuite("../../../../deploy/platform/init/iam.sql",
+	s := types.NewDatabaseWithDataSuite([]string{"../../../../deploy/platform/init/iam.sql"},
 		&iamapi.User{},
 		&api.Organization{},
 		&api.Project{},
@@ -34,7 +33,7 @@ func (s *OrgMemberSuite) BeforeTest(suiteName, testName string) {
 func (s *OrgMemberSuite) InitTestData() {
 	db := s.DB()
 
-	testOrganizations = []api.Organization{
+	testOrganizations = []*api.Organization{
 		{
 			BaseModel: types.BaseModel{
 				ID: types.NewUUID(),
@@ -56,7 +55,7 @@ func (s *OrgMemberSuite) InitTestData() {
 		},
 	}
 
-	testProjects = []api.Project{
+	testProjects = []*api.Project{
 		{
 			BaseModel: types.BaseModel{
 				ID:        types.NewUUID(),
@@ -151,7 +150,6 @@ func (s *OrgMemberSuite) TestMember() {
 		s.Equal(nil, gotErr)
 		s.Equal(len(test.expectedOrgIDList), len(gotOrgList))
 		s.Equal(len(test.expectedProjIDList), len(gotProjList))
-		log.Printf("gotOrgList %v", gotOrgList)
 		for _, org := range gotOrgList {
 			s.Equal(true, test.expectedOrgIDList[org.ID.String()])
 		}

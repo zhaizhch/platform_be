@@ -8,8 +8,8 @@ import (
 
 type PageOrderQueryParam struct {
 	// paging query params
-	PageSize int
-	PageNo   int
+	PageSize int32
+	PageNo   int32
 
 	// order params
 	Sort  string
@@ -50,8 +50,8 @@ type QueueQuery struct {
 func GetPageOrderQuery(request *common.PagingRequest) PageOrderQueryParam {
 	if request != nil {
 		return PageOrderQueryParam{
-			PageSize: int(request.PageSize),
-			PageNo:   int(request.Page),
+			PageSize: request.PageSize,
+			PageNo:   request.Page,
 			Sort:     request.Sort,
 			Order:    request.Order,
 		}

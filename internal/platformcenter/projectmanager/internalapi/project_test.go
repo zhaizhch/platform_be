@@ -22,7 +22,7 @@ type ProjectTestSuite struct {
 
 func TestProjectAPI(t *testing.T) {
 	ds := types.NewDatabaseWithDataSuite(
-		"../../../deploy/platform/init/iam.sql",
+		[]string{"../../../deploy/platform/init/iam.sql"},
 		&iamapi.User{},
 		&pmapi.Organization{},
 		&pmapi.Project{},

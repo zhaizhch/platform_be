@@ -4,7 +4,7 @@ import "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
 
 // GetUserLocatedOrgUnits query user located organizations and projects
 func (dbm *pmDBModel) GetUserLocatedOrgUnits(userId int64) ([]*api.Organization, []*api.Project, error) {
-	tx := dbm.db.Table("organizations")
+	tx := dbm.db.Model(&api.Organization{})
 
 	//query organizations where user locates
 	var organizations []*api.Organization

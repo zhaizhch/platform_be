@@ -18,7 +18,7 @@ type AuthTestSuite struct {
 }
 
 func TestAuth(t *testing.T) {
-	ds := types.NewDatabaseWithDataSuite("../../../deploy/platform/init/iam.sql", &iamapi.User{})
+	ds := types.NewDatabaseWithDataSuite([]string{"../../../deploy/platform/init/iam.sql"}, &iamapi.User{})
 	suite.Run(t, &AuthTestSuite{DatabaseSuiteWithData: ds})
 }
 

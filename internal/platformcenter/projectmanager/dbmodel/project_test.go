@@ -13,14 +13,14 @@ import (
 	"github.com/stretchr/testify/suite"
 )
 
-var testProjects []api.Project
+var testProjects []*api.Project
 
 type ProjectTestSuite struct {
 	*types.DatabaseSuiteWithData
 }
 
 func TestProject(t *testing.T) {
-	s := types.NewDatabaseWithDataSuite("../../../../deploy/platform/init/iam.sql",
+	s := types.NewDatabaseWithDataSuite([]string{"../../../../deploy/platform/init/iam.sql"},
 		&iamapi.User{},
 		&iamapi.Role{},
 		&api.Organization{},
@@ -37,7 +37,7 @@ func (s *ProjectTestSuite) BeforeTest(suiteName, testName string) {
 func (s *ProjectTestSuite) InitTestData() {
 	db := s.DB()
 
-	testOrganizations = []api.Organization{
+	testOrganizations = []*api.Organization{
 		{
 			BaseModel: types.BaseModel{
 				ID:        types.NewUUID(),
@@ -60,7 +60,7 @@ func (s *ProjectTestSuite) InitTestData() {
 		},
 	}
 
-	testProjects = []api.Project{
+	testProjects = []*api.Project{
 		{
 			BaseModel: types.BaseModel{
 				ID:        types.NewUUID(),
@@ -122,7 +122,7 @@ func (s *ProjectTestSuite) TestProject() {
 	tests := []struct {
 		query           api.ProjectQuery
 		expectedErr     error
-		expectedIDList  []string
+		expectedIDList  []types.UUID
 		expectedCreator []authmanager.UserBasicInfo
 		expectedOwner   []authmanager.UserBasicInfo
 		expectTotal     int64
@@ -133,8 +133,8 @@ func (s *ProjectTestSuite) TestProject() {
 					Name: "Test-proj-1",
 				},
 			},
-			expectedIDList: []string{
-				testProjects[0].ID.String(),
+			expectedIDList: []types.UUID{
+				testProjects[0].ID,
 			},
 			expectedCreator: []authmanager.UserBasicInfo{
 				{
@@ -160,9 +160,9 @@ func (s *ProjectTestSuite) TestProject() {
 					Name: "Test-proj",
 				},
 			},
-			expectedIDList: []string{
-				testProjects[1].ID.String(),
-				testProjects[0].ID.String(),
+			expectedIDList: []types.UUID{
+				testProjects[1].ID,
+				testProjects[0].ID,
 			},
 			expectTotal: 2,
 		},
@@ -172,9 +172,9 @@ func (s *ProjectTestSuite) TestProject() {
 					Name: "-1",
 				},
 			},
-			expectedIDList: []string{
-				testProjects[2].ID.String(),
-				testProjects[0].ID.String(),
+			expectedIDList: []types.UUID{
+				testProjects[2].ID,
+				testProjects[0].ID,
 			},
 			expectTotal: 2,
 		},
@@ -184,9 +184,9 @@ func (s *ProjectTestSuite) TestProject() {
 					Name: "测试",
 				},
 			},
-			expectedIDList: []string{
-				testProjects[3].ID.String(),
-				testProjects[2].ID.String(),
+			expectedIDList: []types.UUID{
+				testProjects[3].ID,
+				testProjects[2].ID,
 			},
 			expectTotal: 2,
 		},
@@ -196,8 +196,8 @@ func (s *ProjectTestSuite) TestProject() {
 					Status: []string{"frozen"},
 				},
 			},
-			expectedIDList: []string{
-				testProjects[2].ID.String(),
+			expectedIDList: []types.UUID{
+				testProjects[2].ID,
 			},
 			expectedCreator: []authmanager.UserBasicInfo{
 				{
@@ -223,10 +223,10 @@ func (s *ProjectTestSuite) TestProject() {
 					Status: []string{"frozen", "active"},
 				},
 			},
-			expectedIDList: []string{
-				testProjects[2].ID.String(),
-				testProjects[1].ID.String(),
-				testProjects[0].ID.String(),
+			expectedIDList: []types.UUID{
+				testProjects[2].ID,
+				testProjects[1].ID,
+				testProjects[0].ID,
 			},
 			expectTotal: 3,
 		},
@@ -236,8 +236,8 @@ func (s *ProjectTestSuite) TestProject() {
 					Id: testProjects[2].ID,
 				},
 			},
-			expectedIDList: []string{
-				testProjects[2].ID.String(),
+			expectedIDList: []types.UUID{
+				testProjects[2].ID,
 			},
 			expectTotal: 1,
 		},
@@ -250,10 +250,10 @@ func (s *ProjectTestSuite) TestProject() {
 					Sort:     "asc",
 				},
 			},
-			expectedIDList: []string{
-				testProjects[0].ID.String(),
-				testProjects[1].ID.String(),
-				testProjects[2].ID.String(),
+			expectedIDList: []types.UUID{
+				testProjects[0].ID,
+				testProjects[1].ID,
+				testProjects[2].ID,
 			},
 			expectTotal: 4,
 		},
@@ -268,8 +268,8 @@ func (s *ProjectTestSuite) TestProject() {
 					Status: []string{"frozen", "active"},
 				},
 			},
-			expectedIDList: []string{
-				testProjects[0].ID.String(),
+			expectedIDList: []types.UUID{
+				testProjects[0].ID,
 			},
 			expectTotal: 3,
 		},
@@ -285,9 +285,9 @@ func (s *ProjectTestSuite) TestProject() {
 				},
 				OrganizationId: testOrganizations[0].ID,
 			},
-			expectedIDList: []string{
-				testProjects[1].ID.String(),
-				testProjects[0].ID.String(),
+			expectedIDList: []types.UUID{
+				testProjects[1].ID,
+				testProjects[0].ID,
 			},
 			expectTotal: 2,
 		},
@@ -309,7 +309,7 @@ func (s *ProjectTestSuite) TestProject() {
 		s.Equal(test.expectedErr, gotErr)
 		s.Equal(len(test.expectedIDList), len(gotList))
 		for i, id := range test.expectedIDList {
-			s.Equal(id, gotList[i].Project.ID.String())
+			s.Equal(id, gotList[i].Project.ID)
 		}
 		for i := range test.expectedCreator {
 			user := &test.expectedCreator[i]
@@ -326,5 +326,9 @@ func (s *ProjectTestSuite) TestProject() {
 			s.Equal(user.Email, gotList[i].OwnerEmail)
 		}
 		s.Equal(test.expectTotal, gotTotal)
+
+		gotList2, gotErr2 := pmDB.GetProjectsWithIDs(test.expectedIDList)
+		s.Equal(nil, gotErr2)
+		s.Equal(len(test.expectedIDList), len(gotList2))
 	}
 }

@@ -21,7 +21,7 @@ class TestProjectManager:
             "description": "fvt test organization-1",
             "computingQuotaItemList": [
                 {
-                    "resourceSpec":{
+                    "computingResourceSpec":{
                         "machineModel":"fake-model",
                         "acceleratorCount":1,
                         "cpuCores":4,

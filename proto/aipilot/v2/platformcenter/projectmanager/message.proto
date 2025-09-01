@@ -27,9 +27,9 @@ message CreateOrgUnitRequest{
   string description = 14 [
     (validate.rules).string = {max_len: 1000, ignore_empty: true}];
   //compute quota
-  repeated aipilot.v2.common.ComputingQuotaRequestItem computing_quota_item_list = 15;
+  repeated aipilot.v2.common.ComputingQuotaRequestItem computing_quota_item_list = 15 [(validate.rules).repeated.min_items = 1];
   //storage quota
-  aipilot.v2.common.StorageQuota storage_quota = 16;
+  aipilot.v2.common.StorageQuota storage_quota = 16 [(validate.rules).message.required=true];
 
   //when creating a project, specify the organization's id in parent_id
   string parent_id = 17 [(validate.rules).string = {uuid: true, ignore_empty: true}];
@@ -208,7 +208,7 @@ message CreateQueueRequest{
   string description = 13 [
     (validate.rules).string = {max_len: 1000, ignore_empty: true}];
   //compute quota
-  aipilot.v2.common.ComputingQuotaRequestItem compute_quota = 14;
+  aipilot.v2.common.ComputingQuotaRequestItem computing_quota = 14 [(validate.rules).message.required=true];
 }
 
 message GetQueueListRequest{
@@ -260,11 +260,11 @@ message QueueInfo{
   //description
   string description = 7;
   //the queue's organization id
-  int64 organization_id = 8;
+  string organization_id = 8;
   //the queue's organization name
   string organization_name = 9;
   // the queue's project id
-  int64 project_id = 10;
+  string project_id = 10;
   // the queue's project name
   string project_name = 11;
 }

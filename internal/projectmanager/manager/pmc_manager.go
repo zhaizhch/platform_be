@@ -8,6 +8,7 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/api"
 	client "gitlab.bjuci.io/platform-be/internal/common/client"
+	dbmodelapiserver "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/dbmodel"
 	"gitlab.bjuci.io/platform-be/internal/projectmanager/dbmodel"
 
 	"go.uber.org/zap"
@@ -18,6 +19,7 @@ import (
 type PMCManager struct {
 	resourceClient client.ResourceClientOperation
 	pmcDBModel     dbmodel.PMCDBModel
+	pmDBModel      dbmodelapiserver.ProjectManagementDBModel // the DB model for query operations
 }
 
 var (
@@ -30,6 +32,7 @@ func NewPMCManager(resourceClient client.ResourceClientOperation, db *gorm.DB) *
 		pmcManagerInstance = &PMCManager{
 			resourceClient: resourceClient,
 			pmcDBModel:     dbmodel.NewDBModel(db),
+			pmDBModel:      dbmodelapiserver.NewDBModel(db),
 		}
 	})
 	return pmcManagerInstance

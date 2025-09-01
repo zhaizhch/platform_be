@@ -10,7 +10,7 @@ import (
 )
 
 func (dbm *pmDBModel) GetProjectList(queryParams *api.ProjectQuery) ([]*api.ProjectInfo, int64, error) {
-	tx := dbm.db.Table("projects")
+	tx := dbm.db.Model(&api.Project{})
 
 	tx = tx.
 		Select(`
@@ -49,7 +49,7 @@ func (dbm *pmDBModel) GetProjectList(queryParams *api.ProjectQuery) ([]*api.Proj
 
 	paging := queryParams.PageOrderQueryParam
 	if paging.PageNo > 0 && paging.PageSize > 0 {
-		tx = tx.Offset((paging.PageNo - 1) * paging.PageSize).Limit(paging.PageSize)
+		tx = tx.Offset(int((paging.PageNo - 1) * paging.PageSize)).Limit(int(paging.PageSize))
 	}
 
 	tx = tx.Order("projects." + getOrderSort(paging.Order, paging.Sort))
@@ -70,7 +70,7 @@ func (dbm *pmDBModel) GetProjectList(queryParams *api.ProjectQuery) ([]*api.Proj
 func (dbm *pmDBModel) GetProjectsWithIDs(ids []types.UUID) ([]*api.SimplifiedOrgUnitInfo, error) {
 	if len(ids) > 0 {
 		var projects []*api.SimplifiedOrgUnitInfo
-		tx := dbm.db.Table("projects").
+		tx := dbm.db.Model(&api.Project{}).
 			Select(`
 				id, name, status, 
 				organization_id as parent_id

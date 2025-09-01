@@ -19,7 +19,7 @@ type AuthzTestSuite struct {
 
 func TestAuthz(t *testing.T) {
 	ds := types.NewDatabaseWithDataSuite(
-		"../../../deploy/platform/init/iam.sql",
+		[]string{"../../../deploy/platform/init/iam.sql"},
 		&iamapi.User{},
 		&pmapi.UserPeerRelation{},
 		&pmapi.UserRelationRoles{},
@@ -71,19 +71,19 @@ func (s *AuthzTestSuite) InitTestData() {
 	userRelationRoles := []pmapi.UserRelationRoles{
 		pmapi.UserRelationRoles{
 			UserPeerRelationID: userPeerRelations[0].ID,
-			RoleId:             api.RoleIdMap[api.ORGANIZATION_ROLE_ADMIN],
+			RoleId:             api.RoleIdMap[api.OrganizationRoleAdmin],
 		},
 		pmapi.UserRelationRoles{
 			UserPeerRelationID: userPeerRelations[1].ID,
-			RoleId:             api.RoleIdMap[api.PROJECT_ROLE_USER],
+			RoleId:             api.RoleIdMap[api.ProjectRoleUser],
 		},
 		pmapi.UserRelationRoles{
 			UserPeerRelationID: userPeerRelations[2].ID,
-			RoleId:             api.RoleIdMap[api.ORGANIZATION_ROLE_USER],
+			RoleId:             api.RoleIdMap[api.OrganizationRoleUser],
 		},
 		pmapi.UserRelationRoles{
 			UserPeerRelationID: userPeerRelations[3].ID,
-			RoleId:             api.RoleIdMap[api.PROJECT_ROLE_ADMIN],
+			RoleId:             api.RoleIdMap[api.PlatformRoleAdmin],
 		},
 	}
 
