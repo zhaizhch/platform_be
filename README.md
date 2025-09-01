@@ -8,7 +8,7 @@
 ### 必备工具
 - **Go 1.24+**：核心编译环境
 - **Python 3.9+**：功能测试依赖
-- **golangci-lint**：代码静态检查
+- **golangci-lint v2**：代码静态检查
 - **buf**：Protobuf 生成工具
 - **Git**：版本控制
 - **Docker**：容器化部署
