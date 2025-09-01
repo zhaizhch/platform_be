@@ -38,3 +38,7 @@ var EntityStringToIntMap = map[EntityType]EntityIntType{
 	Project:      EntityIntProject,
 	Queue:        EntityIntQueue,
 }
+
+const (
+	PlatformEntityID = "00000000-0000-0000-0000-000000000001"
+)

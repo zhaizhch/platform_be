@@ -166,6 +166,7 @@ func (suite *QuotaManagerSuite) TestCreateQuota() {
 			},
 			EntityType:       string(commonapi.Organization),
 			EntityId:         types.MustParseUUID("00000000-0000-0000-0000-000000000002").String(),
+			PlatformId:       types.MustParseUUID("00000000-0000-0000-0000-000000000001").String(),
 			OrganizationId:   types.MustParseUUID("00000000-0000-0000-0000-000000000002").String(),
 			OrganizationName: "Test Organization",
 		},
@@ -267,6 +268,7 @@ func (suite *QuotaManagerSuite) TestPutJobQuota() {
 	suite.Nil(err)
 
 	queueID1 := types.NewUUID()
+	quotaID1 := types.NewUUID()
 	quotaItems := make(api.PriorityComputingQuotaMap)
 	quotaItems[api.High] = make(api.ComputingQuotaMap)
 	quotaItems[api.High]["A100"] = &api.ComputingQuotaDetail{
@@ -282,7 +284,7 @@ func (suite *QuotaManagerSuite) TestPutJobQuota() {
 	quotaItems[api.Guaranteed] = make(api.ComputingQuotaMap)
 	quotaItems[api.Guaranteed]["A100"] = &api.ComputingQuotaDetail{
 		QuotaComputingItem: api.QuotaComputingItem{
-			QuotaID:          queueID1,
+			QuotaID:          quotaID1,
 			Priority:         api.Guaranteed,
 			MachineModel:     "A100",
 			AcceleratorCount: 8,
@@ -290,14 +292,15 @@ func (suite *QuotaManagerSuite) TestPutJobQuota() {
 			HostMemMiB:       800,
 		},
 	}
-	suite.manager.computingQuotaCache.UpdateTotalQuotaOfQueue(queueID1, quotaItems)
+	suite.manager.computingQuotaCache.UpdateTotalQuotaOfQueue(quotaID1, quotaItems)
 
 	queueID2 := types.NewUUID()
+	quotaID2 := types.NewUUID()
 	quotaItems2 := make(api.PriorityComputingQuotaMap)
 	quotaItems2[api.High] = make(api.ComputingQuotaMap)
 	quotaItems2[api.High]["A100"] = &api.ComputingQuotaDetail{
 		QuotaComputingItem: api.QuotaComputingItem{
-			QuotaID:          queueID2,
+			QuotaID:          quotaID2,
 			Priority:         api.High,
 			MachineModel:     "A100",
 			AcceleratorCount: 8,
@@ -316,14 +319,15 @@ func (suite *QuotaManagerSuite) TestPutJobQuota() {
 			HostMemMiB:       800,
 		},
 	}
-	suite.manager.computingQuotaCache.UpdateTotalQuotaOfQueue(queueID2, quotaItems2)
+	suite.manager.computingQuotaCache.UpdateTotalQuotaOfQueue(quotaID2, quotaItems2)
 
 	queueID3 := types.NewUUID()
+	quotaID3 := types.NewUUID()
 	quotaItems3 := make(api.PriorityComputingQuotaMap)
 	quotaItems3[api.High] = make(api.ComputingQuotaMap)
 	quotaItems3[api.High]["A100"] = &api.ComputingQuotaDetail{
 		QuotaComputingItem: api.QuotaComputingItem{
-			QuotaID:          queueID3,
+			QuotaID:          quotaID3,
 			Priority:         api.High,
 			MachineModel:     "A100",
 			AcceleratorCount: 8,
@@ -342,7 +346,7 @@ func (suite *QuotaManagerSuite) TestPutJobQuota() {
 			HostMemMiB:       800,
 		},
 	}
-	suite.manager.computingQuotaCache.UpdateTotalQuotaOfQueue(queueID3, quotaItems3)
+	suite.manager.computingQuotaCache.UpdateTotalQuotaOfQueue(quotaID3, quotaItems3)
 
 	job1 := &pbcommon.JobQuotaRequestDetail{
 		QuotaItems: []*pbcommon.ComputingQuotaItem{
@@ -397,6 +401,29 @@ func (suite *QuotaManagerSuite) TestPutJobQuota() {
 		JobId:    types.NewUUID().String(),
 		Priority: api.High,
 	}
+
+	err = suite.DB().Create(&api.QuotaOwnerBinding{
+		BaseModel: types.BaseModel{ID: types.NewUUID()},
+		QuotaID:   quotaID1,
+		OwnerID:   queueID1,
+		OwnerType: "queue",
+	}).Error
+	suite.Nil(err)
+	err = suite.DB().Create(&api.QuotaOwnerBinding{
+		BaseModel: types.BaseModel{ID: types.NewUUID()},
+		QuotaID:   quotaID2,
+		OwnerID:   queueID2,
+		OwnerType: "queue",
+	}).Error
+	suite.Nil(err)
+
+	err = suite.DB().Create(&api.QuotaOwnerBinding{
+		BaseModel: types.BaseModel{ID: types.NewUUID()},
+		QuotaID:   quotaID3,
+		OwnerID:   queueID3,
+		OwnerType: "queue",
+	}).Error
+	suite.Nil(err)
 
 	// 先测试单个job
 	reply, err := suite.manager.PutJobQuota(context.Background(), &pb.JobQuotaRequest{

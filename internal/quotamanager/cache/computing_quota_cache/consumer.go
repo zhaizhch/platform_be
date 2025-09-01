@@ -36,12 +36,10 @@ func (info *ConsumerInfo) CalculateComputingQuota() api.ComputingQuotaMap {
 }
 
 // PbJobRequestToConsumerInfo convert pb.JobQuotaRequestDetail to *ConsumerInfo
-func PbJobRequestToConsumerInfo(req *pbcommon.JobQuotaRequestDetail) *ConsumerInfo {
+func PbJobRequestToConsumerInfo(req *pbcommon.JobQuotaRequestDetail, quotaID types.UUID) *ConsumerInfo {
 	if req == nil {
 		return nil
 	}
-	//TODO: queueID -> quotaID
-	quotaID := types.MustParseUUID(req.QueueId)
 	return &ConsumerInfo{
 		Priority:                     req.Priority,
 		ConsumerID:                   types.MustParseUUID(req.JobId),
