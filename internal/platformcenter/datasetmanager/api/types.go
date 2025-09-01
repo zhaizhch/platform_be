@@ -2,6 +2,8 @@ package api
 
 import (
 	"time"
+
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 )
 
 // DatasetFilter 数据集过滤条件
@@ -44,6 +46,19 @@ type DeleteFailureItem struct {
 	Message string `json:"message"`
 }
 
+// BatchOperationResult 批量操作结果 - 统一的批量操作返回结构
+// 可用于批量删除、批量取消、批量更新等操作
+type BatchOperationResult struct {
+	AllSuccess bool                `json:"all_success"` // 是否全部成功
+	Failures   []*OperationFailure `json:"failures"`    // 失败的详情列表
+}
+
+// OperationFailure 操作失败项 - 统一的失败项结构
+type OperationFailure struct {
+	ID      string `json:"id"`      // 失败的资源ID
+	Message string `json:"message"` // 失败原因
+}
+
 type DatasetVersionBasic struct {
 	ID          string `json:"id"`           // 版本ID
 	DatasetID   string `json:"dataset_id"`   // 数据集ID
@@ -72,4 +87,16 @@ type FileInfo struct {
 	CreatedAt  time.Time `json:"created_at"`
 	ModifiedAt time.Time `json:"modified_at"`
 	IsDir      bool      `json:"is_dir"`
+}
+
+// PreprocessJobQueryParams 预处理任务查询参数
+type PreprocessJobQueryParams struct {
+	types.Paging
+
+	OrganizationID types.UUID // 任务所属组织
+	ProjectID      types.UUID // 任务所属项目
+	CreatorID      int64      // 创建者ID
+	Name           string     `json:"name"`     // 任务名称过滤
+	Statuses       []string   `json:"statuses"` // 状态过滤
+
 }

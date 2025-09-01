@@ -67,3 +67,24 @@ type DatasetVersionManager interface {
 	// ShareVersion 分享版本
 	ShareVersion(ctx context.Context, datasetID string, versionID string, options *ShareVersionOptions) error
 }
+
+// PreprocessJobManager 定义预处理任务管理的业务接口
+type PreprocessJobManager interface {
+	// CreatePreprocessJob 创建预处理任务
+	CreatePreprocessJob(ctx context.Context, req *api.PreprocessJob) (*JobCreationResult, error)
+
+	// GetPreprocessJob 获取预处理任务详情
+	GetPreprocessJob(ctx context.Context, preprocessID types.UUID) (*api.PreprocessJob, error)
+
+	// ListPreprocessJobs 获取预处理任务列表
+	ListPreprocessJobs(ctx context.Context, req *api.PreprocessJobQueryParams) ([]*PreprocessJobListItem, int64, error)
+
+	// BatchCancelPreprocess 批量取消预处理任务
+	BatchCancelPreprocess(ctx context.Context, ids []types.UUID) (*api.BatchOperationResult, error)
+
+	// BatchDeletePreprocess 批量删除预处理任务
+	BatchDeletePreprocess(ctx context.Context, ids []types.UUID) (*api.BatchOperationResult, error)
+
+	// CountPreprocessJobs 按数量统计scope内的预处理任务
+	CountPreprocessJobs(ctx context.Context, scopeType string, scopeID string) (map[string]int32, error)
+}

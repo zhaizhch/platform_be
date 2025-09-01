@@ -110,3 +110,21 @@ type DatasetInfo struct {
 	Purpose     string            `json:"purpose"`
 	Tags        map[string]string `json:"tags"`
 }
+
+// // JobCreationResult 预处理任务创建结果
+type JobCreationResult struct {
+	ID        types.UUID `json:"id"`         //预处理任务id
+	VersionID types.UUID `json:"version_id"` //版本id
+}
+
+// PreprocessJobListItem 预处理任务列表项
+type PreprocessJobListItem struct {
+	api.PreprocessJob
+
+	OrganizationName  string `json:"organization_name"`   // 组织名
+	ProjectName       string `json:"project_name"`        // 项目名
+	CreatorName       string `json:"creator_name"`        // 创建者用户名
+	DatasetName       string `json:"dataset_name"`        // 数据集名
+	VersionName       string `json:"version_name"`        // 旧版本名称
+	TargetVersionName string `json:"target_version_name"` // 新版本名称
+}

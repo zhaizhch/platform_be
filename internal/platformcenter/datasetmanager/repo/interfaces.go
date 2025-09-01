@@ -73,17 +73,29 @@ type DatasetVersionSourceRepoInterface interface {
 	Delete(ctx context.Context, tx *gorm.DB, id string) error
 }
 
-// PreprocessTaskRepoInterface 定义预处理任务数据访问接口
-type PreprocessTaskRepoInterface interface {
+// PreprocessJobRepoInterface 定义预处理任务数据访问接口
+type PreprocessJobRepoInterface interface {
 	// Create 创建预处理任务
-	Create(ctx context.Context, tx *gorm.DB, task *api.PreprocessTask) error
+	Create(ctx context.Context, tx *gorm.DB, task *api.PreprocessJob) error
 
 	// GetByID 根据ID获取预处理任务
-	GetByID(ctx context.Context, tx *gorm.DB, id string) (*api.PreprocessTask, error)
+	GetByID(ctx context.Context, tx *gorm.DB, id types.UUID) (*api.PreprocessJob, error)
+
+	// List 获取预处理任务列表
+	List(ctx context.Context, tx *gorm.DB, params *api.PreprocessJobQueryParams) ([]*api.PreprocessJob, int64, error)
 
 	// Update 更新预处理任务
-	Update(ctx context.Context, tx *gorm.DB, task *api.PreprocessTask) error
+	Update(ctx context.Context, tx *gorm.DB, task *api.PreprocessJob) error
 
 	// Delete 删除预处理任务
-	Delete(ctx context.Context, tx *gorm.DB, id string) error
+	Delete(ctx context.Context, tx *gorm.DB, id types.UUID) error
+
+	// BatchDelete 批量删除预处理任务
+	BatchDelete(ctx context.Context, tx *gorm.DB, ids []types.UUID) (*api.BatchOperationResult, error)
+
+	// BatchUpdateStatus 批量更新预处理任务状态
+	BatchUpdateStatus(ctx context.Context, tx *gorm.DB, ids []types.UUID, status string) (*api.BatchOperationResult, error)
+
+	// CountByScope 按范围统计预处理任务
+	CountByScope(ctx context.Context, tx *gorm.DB, scopeType string, scopeID string) (map[string]int32, error)
 }
