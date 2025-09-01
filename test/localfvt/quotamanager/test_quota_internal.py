@@ -38,11 +38,11 @@ class TestQuotaGrpcManager:
                         quota_meta_pb2.ComputingQuotaRequestItem(
                             resource_spec=quota_meta_pb2.ComputingResourceSpec(
                                 machine_model="A100",
-                                accelerator_count=2000,
-                                cpu_cores=2000,
-                                host_mem_mib=4096,
+                                accelerator_count=3000,
+                                cpu_cores=4000,
+                                host_mem_mib=6144,
                             ),
-                            priority="medium"
+                            priority="guaranteed"
                         )
                     ],
                     storage_quota=quota_meta_pb2.StorageQuota(

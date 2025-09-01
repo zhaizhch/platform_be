@@ -162,24 +162,36 @@ func (qc *ComputingQuotaCache) updateUsedQuotaByQuotaID(quotaID types.QuotaID) {
 	priorityQuota := make(api.PriorityComputingQuotaMap, 3)
 
 	for _, consumer := range activeConsumers {
-		priority := consumer.Priority
-		if _, found := priorityQuota[priority]; !found {
-			priorityQuota[priority] = make(api.ComputingQuotaMap)
+		quotaPriorityList := make([]api.QuotaPriority, 0, 2)
+		if consumer.Priority == types.High {
+			// 高优任务占用高优资源和保障型资源
+			quotaPriorityList = append(quotaPriorityList, api.High, api.Guaranteed)
+		} else if consumer.Priority == types.Medium {
+			//中优任务占用保障型资源
+			quotaPriorityList = append(quotaPriorityList, api.Guaranteed)
+		} else {
+			//低优任务占用非保障型资源
+			quotaPriorityList = append(quotaPriorityList, api.NonGuaranteed)
 		}
-		for _, resource := range consumer.AggregatedRequestedResources {
-			am := resource
-			if _, found := priorityQuota[priority][am.MachineModel]; !found {
-				priorityQuota[priority][am.MachineModel] = &api.ComputingQuotaDetail{
-					QuotaComputingItem: api.QuotaComputingItem{
-						MachineModel: am.MachineModel,
-						Priority:     priority,
-						QuotaID:      quotaID,
-					},
-				}
+		for _, priority := range quotaPriorityList {
+			if _, found := priorityQuota[priority]; !found {
+				priorityQuota[priority] = make(api.ComputingQuotaMap)
 			}
-			priorityQuota[priority][am.MachineModel].AcceleratorCount += resource.AcceleratorCount
-			priorityQuota[priority][am.MachineModel].CpuCores += resource.CpuCores
-			priorityQuota[priority][am.MachineModel].HostMemMiB += resource.HostMemMiB
+			for _, resource := range consumer.AggregatedRequestedResources {
+				am := resource
+				if _, found := priorityQuota[priority][am.MachineModel]; !found {
+					priorityQuota[priority][am.MachineModel] = &api.ComputingQuotaDetail{
+						QuotaComputingItem: api.QuotaComputingItem{
+							MachineModel: am.MachineModel,
+							Priority:     priority,
+							QuotaID:      quotaID,
+						},
+					}
+				}
+				priorityQuota[priority][am.MachineModel].AcceleratorCount += resource.AcceleratorCount
+				priorityQuota[priority][am.MachineModel].CpuCores += resource.CpuCores
+				priorityQuota[priority][am.MachineModel].HostMemMiB += resource.HostMemMiB
+			}
 		}
 	}
 	qc.usedQuota[quotaID] = priorityQuota
@@ -249,7 +261,17 @@ func (qc *ComputingQuotaCache) preCheck(consumer *ConsumerInfo) (pass bool, err 
 			zap.S().Errorf("PreCheck no total quota found for quotaID: %s, priority: %s", consumer.QuotaID, resource.Priority)
 			return false, fmt.Errorf("no total quota found for quotaID: %s, priority: %s", consumer.QuotaID, resource.Priority)
 		}
-		capabilityQuota := quota.SumResourceOfHigherPriority(resource.Priority)
+		var capabilityQuota api.ComputingQuotaMap
+		if consumer.Priority == types.High {
+			// 高优任务可以使用高优资源
+			capabilityQuota = quota[api.High]
+		} else if consumer.Priority == types.Medium {
+			// 中优任务可以使用保障型资源
+			capabilityQuota = quota[api.Guaranteed]
+		} else if consumer.Priority == types.Low {
+			// 低优任务可以使用非保障型资源和保障型资源（即所有资源）
+			capabilityQuota = quota.SumGuaranteedAndNonGuaranteedQuota()[api.NonGuaranteed]
+		}
 		capabilityMachineQuota, exist := capabilityQuota[resource.MachineModel]
 		if !exist {
 			zap.S().Errorf("PreCheck no available quota found for machine model: %s, priority: %s", resource.MachineModel, resource.Priority)
@@ -279,19 +301,16 @@ func (qc *ComputingQuotaCache) preCheck(consumer *ConsumerInfo) (pass bool, err 
 
 // CalculateAvailableQuota calculate available-totalQuota
 func CalculateAvailableQuota(total, used api.PriorityComputingQuotaMap) api.PriorityComputingQuotaMap {
+	// 高优可用 = 高优总量 - 高优已用
+	// 保障型可用 = 保障型总量 - 保障型已用
+	// 非保障型可用 = 非保障型总量 - 非保障型已用 + 保障型可用
 	if len(total) == 0 {
 		return nil
 	}
-
-	available := make(api.PriorityComputingQuotaMap, len(total))
-
-	for priority := range total {
-		totalResource := total.SumResourceOfHigherPriority(priority)
-		usedResource := used.SumResourceOfHigherPriority(priority)
-
-		totalResource.Sub(usedResource)
-		available[priority] = totalResource
-	}
+	available := make(api.PriorityComputingQuotaMap, 3) //nolint
+	available = total.DeepCopy()
+	available.Sub(used)
+	available = available.SumGuaranteedAndNonGuaranteedQuota()
 	return available
 }
 

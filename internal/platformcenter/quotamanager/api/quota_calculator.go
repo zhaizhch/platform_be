@@ -92,7 +92,7 @@ func SubComputingQuotaMap(minuend, subtrahend ComputingQuotaMap) ComputingQuotaM
 }
 
 // PriorityComputingQuotaMap maps job priorities to their corresponding resource maps.
-type PriorityComputingQuotaMap map[types.JobPriority]ComputingQuotaMap
+type PriorityComputingQuotaMap map[QuotaPriority]ComputingQuotaMap
 
 // DeepCopy func
 func (pcqm PriorityComputingQuotaMap) DeepCopy() PriorityComputingQuotaMap {
@@ -101,6 +101,17 @@ func (pcqm PriorityComputingQuotaMap) DeepCopy() PriorityComputingQuotaMap {
 		result[p] = computingQuotaMap.DeepCopy()
 	}
 	return result
+}
+
+// Sub subtracts used quota from total quota. minuend is superset of subtrahend.
+func (pcqm PriorityComputingQuotaMap) Sub(subtrahend PriorityComputingQuotaMap) {
+	for priority, subtrahendQuotaMap := range subtrahend {
+		quotaMap, ok := pcqm[priority]
+		if !ok {
+			panic(fmt.Sprintf("subtrahend priority(%v) not found in minuend", priority))
+		}
+		quotaMap.Sub(subtrahendQuotaMap)
+	}
 }
 
 // HasEnoughQuota checks if the current priority computing quota map has enough quota to satisfy the requested quota map.
@@ -117,13 +128,24 @@ func (pcqm PriorityComputingQuotaMap) HasEnoughQuota(request PriorityComputingQu
 	return nil
 }
 
-// SumResourceOfHigherPriority return available resource for priorityComputingQuotaMap
-func (pcqm PriorityComputingQuotaMap) SumResourceOfHigherPriority(priority types.JobPriority) ComputingQuotaMap {
-	res := make(ComputingQuotaMap)
-	for pri, computingQuotaMap := range pcqm {
-		if PriorityMap[pri] >= PriorityMap[priority] {
-			res.Add(computingQuotaMap.DeepCopy())
-		}
+// SumGuaranteedAndNonGuaranteedQuota 计算队列中当前可分配给任务的资源量或任务已使用的资源量。
+// 资源分配遵循以下规则：
+// - 高优任务占用高优资源
+// - 高优任务和中优任务占用保障型资源
+// - 低优任务占用非保障型资源
+//
+// 剩余资源分配规则：
+// - 高优剩余资源可继续分配给高优任务
+// - 保障型剩余资源可分配给中优任务
+// - 非保障型剩余资源与保障型剩余资源可共同分配给低优任务
+func (pcqm PriorityComputingQuotaMap) SumGuaranteedAndNonGuaranteedQuota() PriorityComputingQuotaMap {
+	res := pcqm.DeepCopy()
+	if _, exist := res[NonGuaranteed]; !exist {
+		res[NonGuaranteed] = make(ComputingQuotaMap)
+	}
+	res[NonGuaranteed].Add(res[Guaranteed])
+	for _, quotaItem := range res[NonGuaranteed] {
+		quotaItem.Priority = NonGuaranteed
 	}
 	return res
 }

@@ -64,7 +64,16 @@ func (suite *QuotaManagerSuite) TestCreateQuota() {
 							CpuCores:         80,
 							HostMemMib:       800,
 						},
-						Priority: types.High,
+						Priority: api.High,
+					},
+					{
+						ResourceSpec: &pbcommon.ComputingResourceSpec{
+							MachineModel:     "A100",
+							AcceleratorCount: 16,
+							CpuCores:         160,
+							HostMemMib:       1600,
+						},
+						Priority: api.Guaranteed,
 					},
 					{
 						ResourceSpec: &pbcommon.ComputingResourceSpec{
@@ -73,16 +82,7 @@ func (suite *QuotaManagerSuite) TestCreateQuota() {
 							CpuCores:         80,
 							HostMemMib:       800,
 						},
-						Priority: types.Medium,
-					},
-					{
-						ResourceSpec: &pbcommon.ComputingResourceSpec{
-							MachineModel:     "A100",
-							AcceleratorCount: 8,
-							CpuCores:         80,
-							HostMemMib:       800,
-						},
-						Priority: types.Low,
+						Priority: api.NonGuaranteed,
 					},
 					{
 						ResourceSpec: &pbcommon.ComputingResourceSpec{
@@ -91,7 +91,7 @@ func (suite *QuotaManagerSuite) TestCreateQuota() {
 							CpuCores:         80,
 							HostMemMib:       800,
 						},
-						Priority: types.High,
+						Priority: api.High,
 					},
 				},
 				StorageQuota: &pbcommon.StorageQuota{
@@ -125,7 +125,16 @@ func (suite *QuotaManagerSuite) TestCreateQuota() {
 							CpuCores:         80,
 							HostMemMib:       800,
 						},
-						Priority: types.High,
+						Priority: api.High,
+					},
+					{
+						ResourceSpec: &pbcommon.ComputingResourceSpec{
+							MachineModel:     "A100",
+							AcceleratorCount: 16,
+							CpuCores:         160,
+							HostMemMib:       1600,
+						},
+						Priority: api.Guaranteed,
 					},
 					{
 						ResourceSpec: &pbcommon.ComputingResourceSpec{
@@ -134,16 +143,7 @@ func (suite *QuotaManagerSuite) TestCreateQuota() {
 							CpuCores:         80,
 							HostMemMib:       800,
 						},
-						Priority: types.Medium,
-					},
-					{
-						ResourceSpec: &pbcommon.ComputingResourceSpec{
-							MachineModel:     "A100",
-							AcceleratorCount: 8,
-							CpuCores:         80,
-							HostMemMib:       800,
-						},
-						Priority: types.Low,
+						Priority: api.NonGuaranteed,
 					},
 					{
 						ResourceSpec: &pbcommon.ComputingResourceSpec{
@@ -152,7 +152,7 @@ func (suite *QuotaManagerSuite) TestCreateQuota() {
 							CpuCores:         80,
 							HostMemMib:       800,
 						},
-						Priority: types.High,
+						Priority: api.High,
 					},
 				},
 				StorageQuota: &pbcommon.StorageQuota{
@@ -186,7 +186,7 @@ func (suite *QuotaManagerSuite) TestCreateQuota() {
 							MachineModel:     "A100",
 							AcceleratorCount: 1,
 						},
-						Priority: types.High,
+						Priority: api.High,
 					},
 				},
 			},
@@ -268,11 +268,22 @@ func (suite *QuotaManagerSuite) TestPutJobQuota() {
 
 	queueID1 := types.NewUUID()
 	quotaItems := make(api.PriorityComputingQuotaMap)
-	quotaItems["high"] = make(api.ComputingQuotaMap)
-	quotaItems["high"]["A100"] = &api.ComputingQuotaDetail{
+	quotaItems[api.High] = make(api.ComputingQuotaMap)
+	quotaItems[api.High]["A100"] = &api.ComputingQuotaDetail{
 		QuotaComputingItem: api.QuotaComputingItem{
 			QuotaID:          queueID1,
-			Priority:         "high",
+			Priority:         api.High,
+			MachineModel:     "A100",
+			AcceleratorCount: 8,
+			CpuCores:         80,
+			HostMemMiB:       800,
+		},
+	}
+	quotaItems[api.Guaranteed] = make(api.ComputingQuotaMap)
+	quotaItems[api.Guaranteed]["A100"] = &api.ComputingQuotaDetail{
+		QuotaComputingItem: api.QuotaComputingItem{
+			QuotaID:          queueID1,
+			Priority:         api.Guaranteed,
 			MachineModel:     "A100",
 			AcceleratorCount: 8,
 			CpuCores:         80,
@@ -283,11 +294,22 @@ func (suite *QuotaManagerSuite) TestPutJobQuota() {
 
 	queueID2 := types.NewUUID()
 	quotaItems2 := make(api.PriorityComputingQuotaMap)
-	quotaItems2["high"] = make(api.ComputingQuotaMap)
-	quotaItems2["high"]["A100"] = &api.ComputingQuotaDetail{
+	quotaItems2[api.High] = make(api.ComputingQuotaMap)
+	quotaItems2[api.High]["A100"] = &api.ComputingQuotaDetail{
 		QuotaComputingItem: api.QuotaComputingItem{
 			QuotaID:          queueID2,
-			Priority:         "high",
+			Priority:         api.High,
+			MachineModel:     "A100",
+			AcceleratorCount: 8,
+			CpuCores:         80,
+			HostMemMiB:       800,
+		},
+	}
+	quotaItems2[api.Guaranteed] = make(api.ComputingQuotaMap)
+	quotaItems2[api.Guaranteed]["A100"] = &api.ComputingQuotaDetail{
+		QuotaComputingItem: api.QuotaComputingItem{
+			QuotaID:          queueID2,
+			Priority:         api.Guaranteed,
 			MachineModel:     "A100",
 			AcceleratorCount: 8,
 			CpuCores:         80,
@@ -298,11 +320,22 @@ func (suite *QuotaManagerSuite) TestPutJobQuota() {
 
 	queueID3 := types.NewUUID()
 	quotaItems3 := make(api.PriorityComputingQuotaMap)
-	quotaItems3["high"] = make(api.ComputingQuotaMap)
-	quotaItems3["high"]["A100"] = &api.ComputingQuotaDetail{
+	quotaItems3[api.High] = make(api.ComputingQuotaMap)
+	quotaItems3[api.High]["A100"] = &api.ComputingQuotaDetail{
 		QuotaComputingItem: api.QuotaComputingItem{
 			QuotaID:          queueID3,
-			Priority:         "high",
+			Priority:         api.High,
+			MachineModel:     "A100",
+			AcceleratorCount: 8,
+			CpuCores:         80,
+			HostMemMiB:       800,
+		},
+	}
+	quotaItems3[api.Guaranteed] = make(api.ComputingQuotaMap)
+	quotaItems3[api.Guaranteed]["A100"] = &api.ComputingQuotaDetail{
+		QuotaComputingItem: api.QuotaComputingItem{
+			QuotaID:          queueID3,
+			Priority:         api.Guaranteed,
 			MachineModel:     "A100",
 			AcceleratorCount: 8,
 			CpuCores:         80,
@@ -321,12 +354,12 @@ func (suite *QuotaManagerSuite) TestPutJobQuota() {
 					HostMemMib:       100,
 				},
 				Replica:  4,
-				Priority: "high",
+				Priority: api.High,
 			},
 		},
 		QueueId:  queueID1.String(),
 		JobId:    types.NewUUID().String(),
-		Priority: "high",
+		Priority: api.High,
 	}
 
 	job2 := &pbcommon.JobQuotaRequestDetail{
@@ -339,12 +372,12 @@ func (suite *QuotaManagerSuite) TestPutJobQuota() {
 					HostMemMib:       100,
 				},
 				Replica:  4,
-				Priority: "high",
+				Priority: api.High,
 			},
 		},
 		QueueId:  queueID2.String(),
 		JobId:    types.NewUUID().String(),
-		Priority: "high",
+		Priority: api.High,
 	}
 
 	job3 := &pbcommon.JobQuotaRequestDetail{
@@ -357,12 +390,12 @@ func (suite *QuotaManagerSuite) TestPutJobQuota() {
 					HostMemMib:       100,
 				},
 				Replica:  6,
-				Priority: "high",
+				Priority: api.High,
 			},
 		},
 		QueueId:  queueID3.String(),
 		JobId:    types.NewUUID().String(),
-		Priority: "high",
+		Priority: api.High,
 	}
 
 	// 先测试单个job
