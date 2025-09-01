@@ -9,7 +9,7 @@ fvt-job:
   stage: fvt
   image: hub.bjuci.io/common/golangci-lint:v1.64.5.6
   tags:
-    - docker-ex
+    - docker
   before_script:
     - go env -w GOPRIVATE=gitlab.bjuci.io
     - go env -w CGO_ENABLED=0
