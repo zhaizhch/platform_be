@@ -1,0 +1,74 @@
+package repo
+
+import (
+	"context"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/common"
+
+	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
+
+	"gorm.io/gorm"
+)
+
+// MetricsServiceRepo 实现 MetricsServiceRepo 接口
+type MetricsServiceRepo struct{}
+
+// NewMetricsServiceRepo 创建 MetricsServiceRepo 实例
+func NewMetricsServiceRepo() MetricsServiceInterface {
+	return &MetricsServiceRepo{}
+}
+
+// CreateBatch 新增若干条训练任务指标详情记录
+func (r *MetricsServiceRepo) CreateBatch(ctx context.Context, tx *gorm.DB, metrics *[]entity.TrainMetricsDetailEntity) error {
+	return tx.WithContext(ctx).CreateInBatches(metrics, 100).Error
+}
+
+func (r *MetricsServiceRepo) ListMetrics(ctx context.Context, tx *gorm.DB, params common.TrainMetricsQueryParams) ([]*entity.TrainMetricsDetailEntity, error) {
+	// 根据参数判断查询类型
+	if params.MinStep != nil && params.MaxStep != nil {
+		// 按步骤范围查询
+
+		return r.listByTrainIDAndStep(ctx, tx, params.TrainID, *params.MinStep, *params.MaxStep)
+	} else if params.Count > 0 {
+		// 按数量查询最新记录
+
+		return r.listByTrainID(ctx, tx, params.TrainID, params.Count)
+	} else {
+		// 默认查询所有记录
+		return r.listByTrainID(ctx, tx, params.TrainID, 0)
+	}
+}
+
+// ListByTrainID 查询指定训练任务的所有指标详情
+func (r *MetricsServiceRepo) listByTrainID(ctx context.Context, tx *gorm.DB, trainID types.UUID, count int64) ([]*entity.TrainMetricsDetailEntity, error) {
+	var metrics []*entity.TrainMetricsDetailEntity
+
+	query := tx.WithContext(ctx).Where("train_id = ?", trainID)
+
+	// 如果 count 大于 0，则限制返回的记录数
+	if count > 0 {
+		query = query.Limit(int(count))
+	}
+
+	// 按 step 字段升序排列
+	query = query.Order("step ASC")
+	if err := query.Find(&metrics).Error; err != nil {
+		return nil, err
+	}
+
+	return metrics, nil
+}
+
+// ListByTrainIDAndStep 获取指定训练任务指定步骤范围的指标详情
+func (r *MetricsServiceRepo) listByTrainIDAndStep(ctx context.Context, tx *gorm.DB, trainID types.UUID, minStep, maxStep float32) ([]*entity.TrainMetricsDetailEntity, error) {
+	var metrics []*entity.TrainMetricsDetailEntity
+
+	if err := tx.WithContext(ctx).
+		Where("train_id = ? AND step >= ? AND step <= ?", trainID, minStep, maxStep).
+		Order("step ASC").
+		Find(&metrics).Error; err != nil {
+		return nil, err
+	}
+
+	return metrics, nil
+}
