@@ -23,7 +23,7 @@ linters:
     # --- 最佳实践和常见陷阱 ---
     - bodyclose
     - copyloopvar
-    - paralleltest
+    #- paralleltest #暂时先不enable，后期并行UT再考虑
     - goconst
     - gocritic
     - gosec # 安全检查，非常重要
@@ -65,6 +65,9 @@ linters:
     nolintlint:
       require-explanation: true
       require-specific: false
+    staticcheck:
+      checks:
+        - "-QF1008"
 
   exclusions:
     rules:
@@ -76,6 +79,9 @@ linters:
           - goconst   # 测试中的字符串无需强制为常量
           - bodyclose # 测试中的 http response body 可能无需关闭
           - errcheck  # 测试中可以忽略某些错误
+          - golines
+          - dupl
+          - gocyclo
 
     paths:
       - vendor/
