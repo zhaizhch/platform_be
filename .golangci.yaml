@@ -4,7 +4,7 @@ run:
   concurrency: 4
 
 linters:
-  disable-all: true
+  default: none
   enable:
     # --- 核心和错误检查 ---
     - errcheck
@@ -46,47 +46,66 @@ linters:
     - asasalint     # 检查参数列表
     #- thelper       # 检查测试辅助函数
 
-linters-settings:
-  dupl:
-    threshold: 200
-  funlen:
-    lines: 100
-    statements: 50
-  gocritic:
-    enabled-tags:
-      - diagnostic
-      - experimental
-      - performance
-    disabled-checks:
-      - ifElseChain
-      - octalLiteral
-  gocyclo:
-    min-complexity: 15 # 保持15作为平衡点，可根据团队反馈调整
-  gomnd:
-    settings:
-      mnd:
-        ignored-numbers: "0,1,2,-1"
-  nolintlint:
-    require-explanation: true
-    require-specific: false
+  settings:
+    dupl:
+      threshold: 200
+    funlen:
+      lines: 100
+      statements: 50
+    gocritic:
+      enabled-tags:
+        - diagnostic
+        - experimental
+        - performance
+      disabled-checks:
+        - ifElseChain
+        - octalLiteral
+    gocyclo:
+      min-complexity: 15 # 保持15作为平衡点，可根据团队反馈调整
+    nolintlint:
+      require-explanation: true
+      require-specific: false
+
+  exclusions:
+    rules:
+      - path: '(.+)_test\.go'
+        linters:
+          - gosec     # 测试代码中允许存在一些不安全的写法（如写死的key）
+          - funlen    # 测试函数可能会很长
+          - gomnd     # 测试中经常使用 magic number
+          - goconst   # 测试中的字符串无需强制为常量
+          - bodyclose # 测试中的 http response body 可能无需关闭
+          - errcheck  # 测试中可以忽略某些错误
+
+    paths:
+      - vendor/
+      - testdata/
+      - ".*\\.gen\\.go$"
+      - "zz_generated.*\\.go$"
+      #- ".*_test\\.go$"
+
+    presets:
+      - legacy
+    #  - comments
+    #  - common-false-positives
+    #  - std-error-handling
 
 formatters:
   enable:
-    - gofmt       # 标准的 Go 格式化工具
-    - goimports   # 格式化导入路径
+    - gci         # Go Code Importer，用于格式化导入语句
     - gofumpt     # 更严格的格式化工具，兼容 `gofmt`
     - golines     # 修复长行问题
-    - swaggo      # 格式化 swaggo 注释
-    - gci         # Go Code Importer，用于格式化导入语句
+    #- swaggo      # 格式化 swaggo 注释
+    #- gofmt       # replaced by gofumpt
+    #- goimports   # replaced by gci
   settings:
-    gofmt:
-      simplify: true  # 使用 `gofmt -s`
     gci:
       sections:
         - standard
         - prefix(gitlab.bjuci.io/platform-be)
         - blank   # 这里出现一次，表示“上一组和下一组之间留空行”
         - default
+      custom-order: true
     golines:
       max-len: 120  # 最大行长度
 
@@ -94,27 +113,3 @@ issues:
   max-issues-per-linter: 50 # 设置为 0 表示不限制，避免因为某个 linter 问题太多而停止报告其他问题
   max-same-issues: 5     # 同上
 
-  exclude-dirs:
-    - vendor
-    - testdata
-
-  exclude-files:
-    - ".*\\.gen\\.go$"
-    - "zz_generated.*\\.go$"
-    - ".*_test\\.go$"
-
-  exclude-rules:
-    # 为测试文件排除特定规则
-    - path: _test\.go$
-      linters:
-        - gosec     # 测试代码中允许存在一些不安全的写法（如写死的key）
-        - funlen    # 测试函数可能会很长
-        - gomnd     # 测试中经常使用 magic number
-        - goconst   # 测试中的字符串无需强制为常量
-        - bodyclose # 测试中的 http response body 可能无需关闭
-        - errcheck  # 测试中可以忽略某些错误
-
-    # 全局排除规则，请谨慎使用
-    - linters:
-        - gosec
-      text: "G104: Errors unhandled"
