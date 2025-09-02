@@ -49,18 +49,18 @@ func (r *InferServiceRepo) Delete(ctx context.Context, tx *gorm.DB, service *api
 }
 
 // DeleteByServingTask 删除在线推理任务时清理服务发布表
-func (r *InferServiceRepo) DeleteByServingTask(ctx context.Context, tx *gorm.DB, task_id types.UUID) error {
+func (r *InferServiceRepo) DeleteByServingTask(ctx context.Context, tx *gorm.DB, taskID types.UUID) error {
 	if tx == nil {
 		return gorm.ErrInvalidDB
 	}
-	// 删除task对应的服务记录 (创建时保证UUID在两个表是相同的)
-	if err := tx.WithContext(ctx).Where("id = ?", task_id).
+
+	if err := tx.WithContext(ctx).Where("id = ?", taskID).
 		Delete(&api.InferServicePO{}).Error; err != nil {
 		return err
 	}
 	// 设置被删除任务的关联服务状态为已删除（3）
 	return tx.WithContext(ctx).Model(&api.InferServicePO{}).
-		Where("infer_serving_id = ?", task_id).
+		Where("infer_serving_id = ?", taskID).
 		Update("state", api.InferServiceStateStale).Error
 }
 
@@ -83,7 +83,12 @@ func (r *InferServiceRepo) Update(ctx context.Context, tx *gorm.DB, service *api
 }
 
 // Get 根据主键ID查询已发布推理服务。
-func (r *InferServiceRepo) get(ctx context.Context, tx *gorm.DB, id types.UUID, clauses ...clause.Expression) (*api.InferServicePO, error) {
+func (r *InferServiceRepo) get(
+	ctx context.Context,
+	tx *gorm.DB,
+	id types.UUID,
+	clauses ...clause.Expression,
+) (*api.InferServicePO, error) {
 	if tx == nil {
 		return nil, gorm.ErrInvalidDB
 	}
@@ -118,11 +123,17 @@ func (r *InferServiceRepo) GetForUpdate(ctx context.Context, tx *gorm.DB, id typ
 }
 
 // List 查询发布服务列表。
-func (r *InferServiceRepo) List(ctx context.Context, tx *gorm.DB, param api.InferServiceQueryParams) ([]*api.InferServicePO, error) {
+func (r *InferServiceRepo) List(
+	ctx context.Context,
+	tx *gorm.DB,
+	param *api.InferServiceQueryParams,
+) ([]*api.InferServicePO, error) {
+	_, _, _ = ctx, tx, param // 等待实际实现
 	return []*api.InferServicePO{}, nil
 }
 
 // Count 按过滤条件查询发布服务的数量
-func (r *InferServiceRepo) Count(ctx context.Context, tx *gorm.DB, param api.InferServiceQueryParams) (int32, error) {
+func (r *InferServiceRepo) Count(ctx context.Context, tx *gorm.DB, param *api.InferServiceQueryParams) (int64, error) {
+	_, _, _ = ctx, tx, param // 等待实际实现
 	return 0, nil
 }

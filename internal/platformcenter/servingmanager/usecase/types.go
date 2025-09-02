@@ -40,6 +40,7 @@ type InferService struct {
 	ModelInfo      *api.ModelInfo  `json:"model"`
 }
 
+// InferServiceDetail defines detail information of inference service
 type InferServiceDetail struct {
 	InferService
 

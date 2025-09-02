@@ -1,3 +1,4 @@
+// Package client provides external module capability to the serving manager.
 package client
 
 import (
@@ -56,7 +57,11 @@ type IAMClient interface {
 	// - orgs map[types.UUID]string：组织ID到组织名称的映射
 	// - projs map[types.UUID]string：项目ID到项目名称的映射
 	// - err error：获取失败时的错误信息
-	GetOrgUnitUserTree(ctx context.Context, h *common.Header, scopeType types.OwnerType) (orgs, projs map[types.UUID]string, err error)
+	GetOrgUnitUserTree(
+		ctx context.Context,
+		h *common.Header,
+		scopeType types.OwnerType,
+	) (orgs, projs map[types.UUID]string, err error)
 
 	// GetOrgUnitMgmtTree 获取管理员模式下的组织单元树结构
 	//
@@ -72,7 +77,11 @@ type IAMClient interface {
 	// - orgs map[types.UUID]string：所有组织ID到组织名称的映射
 	// - projs map[types.UUID]string：所有项目ID到项目名称的映射
 	// - err error：获取失败时的错误信息
-	GetOrgUnitMgmtTree(ctx context.Context, h *common.Header, scopeType types.OwnerType) (orgs, projs map[types.UUID]string, err error)
+	GetOrgUnitMgmtTree(
+		ctx context.Context,
+		h *common.Header,
+		scopeType types.OwnerType,
+	) (orgs, projs map[types.UUID]string, err error)
 
 	// GetNamesByUserIds 获取取用户ID列表对应的用户名称列表 （TODO - 还未讨论清楚）
 	//
@@ -85,7 +94,7 @@ type IAMClient interface {
 	// 返回值：
 	// - names map[int64]string：所有用户ID和对应名称的映射
 	// - err error：获取失败时的错误信息
-	//GetNamesByUserIds(ctx context.Context, userIds []int64) (names map[int64]string, err error)
+	// GetNamesByUserIds(ctx context.Context, userIds []int64) (names map[int64]string, err error)
 }
 
 // JobManagerClient Job & Quota Manager 服务客户端接口

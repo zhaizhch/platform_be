@@ -1,3 +1,4 @@
+// Package jmclient implements the JM client.
 package jmclient
 
 import (
@@ -21,6 +22,7 @@ import (
 // - error：如果资源申请合理则返回 nil；如果无权限或检查失败则返回相应错误
 func PreCheckQuota(ctx context.Context, h *common.Header, demand *api.ServingResourceDemand) error {
 	// TODO - 调用QM的接口，并在需要时转换错误返回
+	_, _, _ = ctx, h, demand // 等待实际实现
 	return nil
 }
 
@@ -37,6 +39,7 @@ func PreCheckQuota(ctx context.Context, h *common.Header, demand *api.ServingRes
 // - error：如果任务创建成功则返回 nil；如果无权限或创建失败则返回相应错误
 func SubmitJob(ctx context.Context, h *common.Header, task *api.ServingTaskPO) (*types.UUID, error) {
 	// TODO - 调用JM的接口，并在需要时转换错误返回
+	_, _, _ = ctx, h, task // 等待实际实现
 	jobID := types.NewUUID()
 	return &jobID, nil
 }

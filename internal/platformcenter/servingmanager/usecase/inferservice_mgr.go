@@ -17,7 +17,7 @@ import (
 
 // inferServiceMgr 服务服务
 type inferServiceMgr struct {
-	db *gorm.DB //需要保留数据库对象，用于开启复杂事务
+	db *gorm.DB // 需要保留数据库对象，用于开启复杂事务
 
 	taskRepo repo.ServingTaskRepoInterface  // 在线推理任务管理的数据库访问层
 	svcRepo  repo.InferServiceRepoInterface // 已发布的推理服务管理的数据库访问层
@@ -25,7 +25,7 @@ type inferServiceMgr struct {
 }
 
 // NewInferServiceMgr 创建服务发布对象管理器
-func NewInferServiceMgr(db *gorm.DB, client client.ExternalClient) *inferServiceMgr {
+func NewInferServiceMgr(db *gorm.DB, client client.ExternalClient) InferServiceUsecase {
 	return &inferServiceMgr{
 		db:       db,
 		taskRepo: repo.NewServingTaskRepo(),
@@ -81,7 +81,9 @@ func (s *inferServiceMgr) CreateInferService(ctx context.Context, service *Infer
 		if err := s.svcRepo.Add(ctx, tx, servicePO); err != nil {
 			// 检测repo层返回的约束冲突错误
 			if errors.Is(err, repo.ErrConstraintViolation) {
-				return NewErrConflict("creating infer service failed due to constraint violation: task already published to this scope or service name already exists")
+				return NewErrConflict(
+					"creating infer service failed due to constraint violation: task already published to this scope or service name already exists",
+				)
 			}
 
 			return NewErrInternal(err)
@@ -91,7 +93,6 @@ func (s *inferServiceMgr) CreateInferService(ctx context.Context, service *Infer
 
 		return nil
 	})
-
 	if err != nil {
 		return nil, err
 	}
@@ -99,12 +100,21 @@ func (s *inferServiceMgr) CreateInferService(ctx context.Context, service *Infer
 	return &servicePO.ID, nil
 }
 
-func (s *inferServiceMgr) ListInferService(ctx context.Context, header *common.Header, params *api.InferServiceQueryParams) ([]*InferService, int32, error) {
+func (s *inferServiceMgr) ListInferService(
+	ctx context.Context,
+	header *common.Header,
+	params *api.InferServiceQueryParams,
+) ([]*InferService, int64, error) {
+	_, _, _ = ctx, header, params // satisfy linter, reserved for future use
 	return []*InferService{}, 0, nil
 }
 
 // checkInferServicePermission 检查推理服务权限
-func (s *inferServiceMgr) checkInferServicePermission(ctx context.Context, header *common.Header, svc *api.InferServicePO) error {
+func (s *inferServiceMgr) checkInferServicePermission(
+	ctx context.Context,
+	header *common.Header,
+	svc *api.InferServicePO,
+) error {
 	logger := trace.GetLogger(ctx)
 	// 权限检查：如果非管理员并且推理服务非共享，则需要检查属主
 	if types.OwnerType(svc.ScopeType) == types.OwnerTypeUser {
@@ -119,7 +129,11 @@ func (s *inferServiceMgr) checkInferServicePermission(ctx context.Context, heade
 }
 
 // processStaleInferService 处理过期的推理服务
-func (s *inferServiceMgr) processStaleInferService(ctx context.Context, header *common.Header, inferService *InferService) (*InferServiceDetail, error) {
+func (s *inferServiceMgr) processStaleInferService(
+	ctx context.Context,
+	header *common.Header,
+	inferService *InferService,
+) (*InferServiceDetail, error) {
 	// 构建InferServiceDetail对象
 	detail := &InferServiceDetail{
 		InferService: *inferService,
@@ -131,7 +145,13 @@ func (s *inferServiceMgr) processStaleInferService(ctx context.Context, header *
 }
 
 // processActiveInferService 处理活跃的推理服务
-func (s *inferServiceMgr) processActiveInferService(ctx context.Context, header *common.Header, svc *api.InferServicePO, inferService *InferService, task *api.ServingTaskPO) (*InferServiceDetail, error) {
+func (s *inferServiceMgr) processActiveInferService(
+	ctx context.Context,
+	header *common.Header,
+	svc *api.InferServicePO,
+	inferService *InferService,
+	task *api.ServingTaskPO,
+) (*InferServiceDetail, error) {
 	// 构建InferServiceDetail对象
 	detail := &InferServiceDetail{
 		InferService: *inferService,
@@ -159,7 +179,11 @@ func (s *inferServiceMgr) processActiveInferService(ctx context.Context, header 
 }
 
 // GetInferService 获取指定ID的推理服务发布详情
-func (s *inferServiceMgr) GetInferService(ctx context.Context, header *common.Header, id types.UUID) (*InferServiceDetail, error) {
+func (s *inferServiceMgr) GetInferService(
+	ctx context.Context,
+	header *common.Header,
+	id types.UUID,
+) (*InferServiceDetail, error) {
 	if header == nil || header.GetContext() == nil || header.GetUser() == nil {
 		return nil, NewErrInternalWithMessage("invalid header which is nil or contains nil object")
 	}
@@ -208,7 +232,11 @@ func (s *inferServiceMgr) GetInferService(ctx context.Context, header *common.He
 }
 
 // fillServiceDisplayNames 填充服务显示名称的辅助方法
-func (s *inferServiceMgr) fillServiceDisplayNames(ctx context.Context, header *common.Header, inferService *InferService) {
+func (s *inferServiceMgr) fillServiceDisplayNames(
+	ctx context.Context,
+	header *common.Header,
+	inferService *InferService,
+) {
 	mgmtMode := header.GetContext().InManagementMode
 	if mgmtMode {
 		// TODO - 管理员模式下通过API获取名称
@@ -223,20 +251,28 @@ func (s *inferServiceMgr) fillServiceDisplayNames(ctx context.Context, header *c
 
 // UpdateInferService 更新指定ID的推理服务发布属性
 func (s *inferServiceMgr) UpdateInferService(ctx context.Context, id types.UUID, update *InferService) error {
+	_, _, _ = ctx, id, update // satisfy linter, reserved for future use
 	return nil
 }
 
 // DeleteInferService 删除指定ID的推理服务发布
 func (s *inferServiceMgr) DeleteInferService(ctx context.Context, id types.UUID) error {
+	_, _ = ctx, id // satisfy linter, reserved for future use
 	return nil
 }
 
 // DeleteScopedInferService 批量删除指定范围(scopeType, scopeID)内的推理服务发布
 func (s *inferServiceMgr) DeleteScopedInferService(ctx context.Context, scopeType int32, scopeID string) error {
+	_, _, _ = ctx, scopeType, scopeID // satisfy linter, reserved for future use
 	return nil
 }
 
 // ReportScopedInferServices 统计指定范围(scopeType, scopeID)内的推理服务发布数量
-func (s *inferServiceMgr) ReportScopedInferServices(ctx context.Context, scopeType int32, scopeID string) (map[string]int32, error) {
+func (s *inferServiceMgr) ReportScopedInferServices(
+	ctx context.Context,
+	scopeType int32,
+	scopeID string,
+) (map[string]int64, error) {
+	_, _, _ = ctx, scopeType, scopeID // satisfy linter, reserved for future use
 	return nil, nil
 }

@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	stderrors "errors"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -27,10 +28,13 @@ import (
 //   - 403 PermissionDenied：无权限
 //   - 400 InvalidArguments：请求参数不合法
 //   - 500 Internal：系统内部错误
-func (s *Service) CreateServingTask(ctx context.Context, req *pb.CreateServingTaskRequest) (*common.SuccessResponse, error) {
+func (s *Service) CreateServingTask(
+	ctx context.Context,
+	req *pb.CreateServingTaskRequest,
+) (*common.SuccessResponse, error) {
 	// 1, 校验并解析请求对象，获得项目ID
 	if err := types.ValidateHeader(req.Header, true, true, false, true); err != nil {
-		//一般拦截器会正确设置，这里不需要记日志
+		// 一般拦截器会正确设置，这里不需要记日志
 		return nil, err
 	}
 
@@ -43,7 +47,10 @@ func (s *Service) CreateServingTask(ctx context.Context, req *pb.CreateServingTa
 	task := buildServingTaskCreateParams(req)
 
 	if task == nil || task.Resources == nil || task.Resources.QueueID.IsEmpty() {
-		return nil, errors.NewRPCErrorf(codes.CreateFailedByValidation, "failed to build task ojbect or queue ID is empty")
+		return nil, errors.NewRPCErrorf(
+			codes.CreateFailedByValidation,
+			"failed to build task ojbect or queue ID is empty",
+		)
 	}
 
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
@@ -56,7 +63,7 @@ func (s *Service) CreateServingTask(ctx context.Context, req *pb.CreateServingTa
 		return nil, err
 	}
 
-	// 高性能方案：通过context传递header信息，避免创建临时对象
+	// 通过context传递header信息，避免创建临时对象
 	ctx = types.WithHeader(ctx, req.Header)
 	_id, err := s.taskMgr.CreateServingTask(ctx, task)
 	if err != nil {
@@ -66,6 +73,8 @@ func (s *Service) CreateServingTask(ctx context.Context, req *pb.CreateServingTa
 		switch {
 		case stderrors.Is(err, api.ErrValidation):
 			_errorcode = codes.CreateFailedByValidation
+		case stderrors.Is(err, api.ErrConflict):
+			_errorcode = codes.CreateFailedByConflict
 		}
 
 		return nil, errors.NewRPCErrorf(_errorcode, "failed to create serving task: %v", err)
@@ -84,7 +93,10 @@ func (s *Service) CreateServingTask(ctx context.Context, req *pb.CreateServingTa
 //   - 403 PermissionDenied：无权限
 //   - 400 InvalidArguments：请求参数不合法
 //   - 500 Internal：系统内部错误
-func (s *Service) ListServingTask(ctx context.Context, req *pb.ListServingTaskRequest) (*pb.ListServingTaskResponse, error) {
+func (s *Service) ListServingTask(
+	ctx context.Context,
+	req *pb.ListServingTaskRequest,
+) (*pb.ListServingTaskResponse, error) {
 	if err := types.ValidateHeader(req.Header, true, false, false, false); err != nil {
 		return nil, err
 	}
@@ -108,15 +120,25 @@ func (s *Service) ListServingTask(ctx context.Context, req *pb.ListServingTaskRe
 		logger.Error(err)
 		_errorcode := codes.ListServingTaskFailed
 
-		switch {
+		switch { //nolint // there might be other error later
 		case stderrors.Is(err, api.ErrPermissionDenied):
 			_errorcode = codes.PermissionDenied
 		}
 
 		return nil, errors.NewRPCErrorf(_errorcode, "failed to list serving task: %v", err)
 	}
-
 	results := make([]*pb.ServingTaskInfo, 0, len(_list))
+
+	// bounds-checked int64 -> int32 conversion for paging total
+	var total32 int32
+	if total > math.MaxInt32 {
+		total32 = math.MaxInt32
+	} else if total < 0 {
+		total32 = 0
+	} else {
+		// #nosec G115: safe after explicit bounds check above
+		total32 = int32(total)
+	}
 	for _, st := range _list {
 		results = append(results, st.ToDTO())
 	}
@@ -124,7 +146,7 @@ func (s *Service) ListServingTask(ctx context.Context, req *pb.ListServingTaskRe
 	return &pb.ListServingTaskResponse{
 		List: results,
 		Paging: &common.PagingInfo{
-			Total:    total,
+			Total:    total32,
 			PageSize: params.Paging.PageSize,
 			Page:     params.Paging.Page,
 		},
@@ -192,10 +214,13 @@ func (s *Service) GetServingTask(ctx context.Context, req *pb.InferenceResourceO
 //   - 404 NotFound：服务不存在
 //   - 409 Conflict：状态冲突/不允许的状态转移
 //   - 500 Internal：系统内部错误
-func (s *Service) DeleteServingTask(ctx context.Context, req *pb.InferenceResourceOpRequest) (*common.SuccessResponse, error) {
+func (s *Service) DeleteServingTask(
+	ctx context.Context,
+	req *pb.InferenceResourceOpRequest,
+) (*common.SuccessResponse, error) {
 	// 1, 校验并解析请求对象，获得项目ID
 	if err := types.ValidateHeader(req.Header, true, true, false, true); err != nil {
-		//一般拦截器会正确设置，这里不需要记日志
+		// 一般拦截器会正确设置，这里不需要记日志
 		return nil, err
 	}
 
@@ -213,7 +238,7 @@ func (s *Service) DeleteServingTask(ctx context.Context, req *pb.InferenceResour
 		return nil, err
 	}
 
-	_id := types.MustParseUUID(req.Id) //拦截器已经PGV，这里不会有错误
+	_id := types.MustParseUUID(req.Id) // 拦截器已经PGV，这里不会有错误
 	logger.Infof("starting to delete serving task: %v", _id)
 	// 3，预先获取一次指定对象，进行实际删除处理前的校验, 尽可能减少启动数据库事务的可能性
 	//    - 检查属主 （它不可变化，无需考虑一致性）
@@ -236,18 +261,19 @@ func (s *Service) DeleteServingTask(ctx context.Context, req *pb.InferenceResour
 
 	if _task != nil {
 		// 仅当任务处于未部署或部署失败时允许删除
-		if _task.State != int32(api.ServingTaskStateNotDeployed) && _task.State != int32(api.ServingTaskStateDeployFailed) {
+		if _task.State != int32(api.ServingTaskStateNotDeployed) &&
+			_task.State != int32(api.ServingTaskStateDeployFailed) {
 			// 非可删除状态：返回前置条件失败
-			return nil, errors.NewRPCError(codes.ServingDeletionConflict, "serving task is not deletable in current state")
+			return nil, errors.NewRPCError(
+				codes.ServingDeletionConflict,
+				"serving task is not deletable in current state",
+			)
 		}
 	}
 	// 4，调用业务逻辑层（内部要事务和行级锁）删除指定的在线推理任务
 	if err := s.taskMgr.DeleteServingTask(ctx, _id); err != nil {
 		_errorcode := codes.DeleteServingTaskFailed
-
-		switch {
-		case stderrors.Is(err, api.ErrConflict):
-			// 因为无法鉴权，所以还是返回404，不能算删除幂等
+		if stderrors.Is(err, api.ErrConflict) {
 			_errorcode = codes.ServingDeletionConflict
 		}
 
@@ -258,7 +284,10 @@ func (s *Service) DeleteServingTask(ctx context.Context, req *pb.InferenceResour
 }
 
 // DeleteScopedServingTask 处理清理某个范围内推理任务的请求。
-func (s *Service) DeleteScopedServingTask(context.Context, *pb.ScopedInferenceResourceOpRequest) (*common.SuccessResponse, error) {
+func (s *Service) DeleteScopedServingTask(
+	context.Context,
+	*pb.ScopedInferenceResourceOpRequest,
+) (*common.SuccessResponse, error) {
 	return nil, errors.NewRPCError(codes.Unimplemented, "method DeleteScopedServingTask not implemented")
 }
 
@@ -292,10 +321,13 @@ func handleUpdateError(err error) error {
 //   - 400 InvalidArguments：请求参数不合法
 //   - 409 Conflict：状态冲突/不允许的状态转移
 //   - 500 Internal：系统内部错误
-func (s *Service) UpdateServingTask(ctx context.Context, req *pb.UpdateServingTaskRequest) (*common.SuccessResponse, error) {
+func (s *Service) UpdateServingTask(
+	ctx context.Context,
+	req *pb.UpdateServingTaskRequest,
+) (*common.SuccessResponse, error) {
 	// 1, 校验并解析请求对象，获得项目ID
 	if err := types.ValidateHeader(req.Header, true, true, false, true); err != nil {
-		//一般拦截器会正确设置，这里不需要记日志
+		// 一般拦截器会正确设置，这里不需要记日志
 		return nil, err
 	}
 
@@ -325,7 +357,10 @@ func (s *Service) UpdateServingTask(ctx context.Context, req *pb.UpdateServingTa
 
 	update := buildServingTaskUpdateParams(req, _taskPO)
 	if update == nil || update.Resources == nil || update.Resources.QueueID.IsEmpty() {
-		return nil, errors.NewRPCError(codes.UpdateFailedByValidation, "failed to build task ojbect or queue ID is empty")
+		return nil, errors.NewRPCError(
+			codes.UpdateFailedByValidation,
+			"failed to build task ojbect or queue ID is empty",
+		)
 	}
 	// 3，对project/queue进行通用操作鉴权
 	var queueID *types.UUID
@@ -340,7 +375,8 @@ func (s *Service) UpdateServingTask(ctx context.Context, req *pb.UpdateServingTa
 		return nil, err
 	}
 	// 仅当任务处于未部署或部署失败时允许编辑
-	if _taskPO.State != int32(api.ServingTaskStateNotDeployed) && _taskPO.State != int32(api.ServingTaskStateDeployFailed) {
+	if _taskPO.State != int32(api.ServingTaskStateNotDeployed) &&
+		_taskPO.State != int32(api.ServingTaskStateDeployFailed) {
 		// 非可编辑状态：返回前置条件失败
 		return nil, errors.NewRPCError(codes.UpdateFailedByConflict, "serving task is not updatable in current state")
 	}
@@ -361,8 +397,11 @@ func (s *Service) ScaleServingTask(context.Context, *pb.ScaleServingTaskRequest)
 	return nil, errors.NewRPCError(codes.Unimplemented, "method ScaleServingTask not implemented")
 }
 
-// ScaleServingTask 处理单个推理任务取消扩缩容的请求。
-func (s *Service) CancelScaleServingTask(context.Context, *pb.InferenceResourceOpRequest) (*common.SuccessResponse, error) {
+// CancelScaleServingTask 处理单个推理任务取消扩缩容的请求。
+func (s *Service) CancelScaleServingTask(
+	context.Context,
+	*pb.InferenceResourceOpRequest,
+) (*common.SuccessResponse, error) {
 	return nil, errors.NewRPCError(codes.Unimplemented, "method CancelScaleServingTask not implemented")
 }
 
@@ -377,7 +416,10 @@ func (s *Service) StopServingTask(context.Context, *pb.InferenceResourceOpReques
 }
 
 // ReportScopedServingTaskByState 处理推理任务按状态统计的请求。
-func (s *Service) ReportScopedServingTaskByState(context.Context, *pb.ScopedInferenceResourceOpRequest) (*pb.ScopedResourceReportResponse, error) {
+func (s *Service) ReportScopedServingTaskByState(
+	context.Context,
+	*pb.ScopedInferenceResourceOpRequest,
+) (*pb.ScopedResourceReportResponse, error) {
 	return nil, errors.NewRPCError(codes.Unimplemented, "method ReportScopedServingTaskByState not implemented")
 }
 
@@ -442,7 +484,10 @@ func handlePublishError(err error) error {
 //   - 404 NotFound：服务不存在
 //   - 409 Conflict：状态冲突/不允许的状态转移
 //   - 500 Internal：系统内部错误
-func (s *Service) PublishServingTask(ctx context.Context, req *pb.PublishServingTaskRequest) (*common.SuccessResponse, error) {
+func (s *Service) PublishServingTask(
+	ctx context.Context,
+	req *pb.PublishServingTaskRequest,
+) (*common.SuccessResponse, error) {
 	// 1. 校验并解析请求对象
 	if err := types.ValidateHeader(req.Header, true, true, false, true); err != nil {
 		return nil, err
@@ -484,12 +529,19 @@ func (s *Service) PublishServingTask(ctx context.Context, req *pb.PublishServing
 
 	// 5. 检查任务状态是否为"已部署"
 	if task.State != int32(api.ServingTaskStateDeployed) {
-		return nil, errors.NewRPCErrorf(codes.PublishFailedByConflict, "serving task must be in deployed state to publish, current state: %s", api.ServingTaskState(task.State).String())
+		return nil, errors.NewRPCErrorf(
+			codes.PublishFailedByConflict,
+			"serving task must be in deployed state to publish, current state: %s",
+			api.ServingTaskState(task.State).String(),
+		)
 	}
 
 	// 6. 检查是否有运行时实例信息
 	if task.RuntimeInstance == nil {
-		return nil, errors.NewRPCErrorf(codes.PublishFailedByConflict, "serving task must have runtime instance information to publish")
+		return nil, errors.NewRPCErrorf(
+			codes.PublishFailedByConflict,
+			"serving task must have runtime instance information to publish",
+		)
 	}
 
 	// 7. 目标范围的CreateService权限检查
@@ -501,7 +553,11 @@ func (s *Service) PublishServingTask(ctx context.Context, req *pb.PublishServing
 	err = s.client.CheckAuth(ctx, targetHeader, "CreateService", nil)
 	if err != nil {
 		logger.Error(err)
-		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "no permission to create service in target scope: %v", err)
+		return nil, errors.NewRPCErrorf(
+			codes.PermissionDenied,
+			"no permission to create service in target scope: %v",
+			err,
+		)
 	}
 
 	// 8. 构建发布参数
@@ -641,7 +697,7 @@ func buildServingTaskUpdateParams(req *pb.UpdateServingTaskRequest, old *api.Ser
 		updated.ServingConfig = api.BuildServingConfig(req.ServingConfig)
 	}
 
-	//编辑需要自动更新下列属性
+	// 编辑需要自动更新下列属性
 	updated.UpdatedAt = time.Time{}
 	updated.State = int32(api.ServingTaskStateNotDeployed)
 

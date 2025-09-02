@@ -21,14 +21,17 @@ var (
 // 数值会被保存为 int，与持久化模型中的 state 字段兼容
 // 注意：如需变更数值，请同时评估与存量数据、前后端协议的兼容性
 // 0: 未指定, 1: 在用, 2: 停用，3: 删除
-
 type InferServiceState int32
 
 const (
-	InferServiceStateUnspecified ServingTaskState = iota // 未指定
-	InferServiceStateOn                                  // 在用
-	InferServiceStateOff                                 // 停用
-	InferServiceStateStale                               // 删除
+	// InferServiceStateUnspecified indicates an unspecified task state.
+	InferServiceStateUnspecified ServingTaskState = iota
+	// InferServiceStateOn indicates the task is active.
+	InferServiceStateOn
+	// InferServiceStateOff indicates the task is disabled.
+	InferServiceStateOff
+	// InferServiceStateStale indicates the task is marked for deletion.
+	InferServiceStateStale
 )
 
 // 定义枚举来表示在线推理任务的状态: 未部署/部署中/已部署/部署失败/停止中/scaling
@@ -41,13 +44,20 @@ const (
 type ServingTaskState int32
 
 const (
-	ServingTaskStateUnspecified  ServingTaskState = iota // 未指定
-	ServingTaskStateNotDeployed                          // 未部署
-	ServingTaskStateDeployFailed                         // 部署失败
-	ServingTaskStateDeploying                            // 部署中
-	ServingTaskStateDeployed                             // 已部署
-	ServingTaskStateScaling                              // 扩缩容中 (scaling)
-	ServingTaskStateStopping                             // 停止中
+	// ServingTaskStateUnspecified indicates an unspecified task state.
+	ServingTaskStateUnspecified ServingTaskState = iota
+	// ServingTaskStateNotDeployed indicates the task has not been deployed yet.
+	ServingTaskStateNotDeployed
+	// ServingTaskStateDeployFailed indicates the task deployment failed.
+	ServingTaskStateDeployFailed
+	// ServingTaskStateDeploying indicates the task is being deployed.
+	ServingTaskStateDeploying
+	// ServingTaskStateDeployed indicates the task has been successfully deployed.
+	ServingTaskStateDeployed
+	// ServingTaskStateScaling indicates the task is currently scaling.
+	ServingTaskStateScaling
+	// ServingTaskStateStopping indicates the task is in the process of stopping.
+	ServingTaskStateStopping
 )
 
 // String 返回该状态的英文标识
@@ -72,15 +82,22 @@ func (s ServingTaskState) String() string {
 	}
 }
 
+// ServingDeployMode 部署模式
 type ServingDeployMode int
 
 const (
-	ServingDeployModeUnspecified ServingDeployMode = iota // 未指定
-	ServingDeployModeSingleCpu                            // 单CPU节点
-	ServingDeployModeSingle                               // 单节点
-	ServingDeployModeMulti                                // 多节点
-	ServingDeployModeXpYd                                 // PD分离
-	ServingDeployModeXpYdPool                             // PD分离池
+	// ServingDeployModeUnspecified indicates an unspecified mode.
+	ServingDeployModeUnspecified ServingDeployMode = iota
+	// ServingDeployModeSingleCPU indicates single node with CPU
+	ServingDeployModeSingleCPU
+	// ServingDeployModeSingle indicates single node with GPU
+	ServingDeployModeSingle
+	// ServingDeployModeMulti indicates multi nodes with GPU
+	ServingDeployModeMulti
+	// ServingDeployModeXpYd indicates xPyD mode
+	ServingDeployModeXpYd
+	// ServingDeployModeXpYdPool indicates xPyD pool mode (only 1 instance)
+	ServingDeployModeXpYdPool
 )
 
 // BaseQueryParams base parameters for querying items
@@ -101,7 +118,7 @@ type ServingTaskQueryParams struct {
 	QueueID      types.UUID
 	DeployMode   string
 	MachineModel string
-	//TODO add more filter
+	// TODO add more filter
 }
 
 // InferServiceQueryParams parameters for querying inferservice items
@@ -110,7 +127,7 @@ type InferServiceQueryParams struct {
 	ServingID types.UUID
 	ScopeType int32
 	ScopeID   string
-	//TODO add more filter
+	// TODO add more filter
 }
 
 // ServingTaskCreateParams parameters for creating servingtask

@@ -44,31 +44,36 @@ type FakeExternalClient struct {
 	GetModelCalls      []GetModelCall      // GetModelAndRevision 的调用记录
 }
 
-// 调用记录结构体定义
+// CheckAuthCall 调用记录结构体定义
 type CheckAuthCall struct {
 	Header  *common.Header
 	Action  string
 	Project *types.UUID
 }
 
+// UserTreeCall 调用记录结构体定义
 type UserTreeCall struct {
 	Header *common.Header
 }
 
+// MgmtTreeCall 调用记录结构体定义
 type MgmtTreeCall struct {
 	Header *common.Header
 }
 
+// PreCheckQuotaCall 调用记录结构体定义
 type PreCheckQuotaCall struct {
 	Header *common.Header
 	Demand *api.ServingResourceDemand
 }
 
+// SubmitJobCall 调用记录结构体定义
 type SubmitJobCall struct {
 	Header *common.Header
 	Task   *api.ServingTaskPO
 }
 
+// GetModelCall 调用记录结构体定义
 type GetModelCall struct {
 	Header   *common.Header
 	Model    *types.UUID
@@ -139,7 +144,11 @@ func (f *FakeExternalClient) CheckAuth(_ context.Context, h *common.Header, acti
 }
 
 // GetOrgUnitUserTree 获取用户模式下的组织单元树（Fake 实现）
-func (f *FakeExternalClient) GetOrgUnitUserTree(_ context.Context, h *common.Header, _ types.OwnerType) (orgs, projs map[types.UUID]string, err error) {
+func (f *FakeExternalClient) GetOrgUnitUserTree(
+	_ context.Context,
+	h *common.Header,
+	_ types.OwnerType,
+) (orgs, projs map[types.UUID]string, err error) {
 	// 记录调用
 	f.UserTreeCalls = append(f.UserTreeCalls, UserTreeCall{Header: h})
 
@@ -151,7 +160,11 @@ func (f *FakeExternalClient) GetOrgUnitUserTree(_ context.Context, h *common.Hea
 }
 
 // GetOrgUnitMgmtTree 获取管理员模式下的组织单元树（Fake 实现）
-func (f *FakeExternalClient) GetOrgUnitMgmtTree(_ context.Context, h *common.Header, _ types.OwnerType) (orgs, projs map[types.UUID]string, err error) {
+func (f *FakeExternalClient) GetOrgUnitMgmtTree(
+	_ context.Context,
+	h *common.Header,
+	_ types.OwnerType,
+) (orgs, projs map[types.UUID]string, err error) {
 	// 记录调用
 	f.MgmtTreeCalls = append(f.MgmtTreeCalls, MgmtTreeCall{Header: h})
 
@@ -167,7 +180,11 @@ func (f *FakeExternalClient) GetOrgUnitMgmtTree(_ context.Context, h *common.Hea
 // ===========================================
 
 // PreCheckQuota 预检查资源配额（Fake 实现）
-func (f *FakeExternalClient) PreCheckQuota(_ context.Context, h *common.Header, demand *api.ServingResourceDemand) error {
+func (f *FakeExternalClient) PreCheckQuota(
+	_ context.Context,
+	h *common.Header,
+	demand *api.ServingResourceDemand,
+) error {
 	// 记录调用
 	f.PreCheckQuotaCalls = append(f.PreCheckQuotaCalls, PreCheckQuotaCall{
 		Header: h,
@@ -178,7 +195,11 @@ func (f *FakeExternalClient) PreCheckQuota(_ context.Context, h *common.Header, 
 }
 
 // SubmitJob 提交任务（Fake 实现）
-func (f *FakeExternalClient) SubmitJob(_ context.Context, h *common.Header, task *api.ServingTaskPO) (*types.UUID, error) {
+func (f *FakeExternalClient) SubmitJob(
+	_ context.Context,
+	h *common.Header,
+	task *api.ServingTaskPO,
+) (*types.UUID, error) {
 	// 记录调用
 	f.SubmitJobCalls = append(f.SubmitJobCalls, SubmitJobCall{
 		Header: h,
@@ -197,7 +218,12 @@ func (f *FakeExternalClient) SubmitJob(_ context.Context, h *common.Header, task
 // ===========================================
 
 // GetModelAndRevision 获取模型和版本信息（Fake 实现）
-func (f *FakeExternalClient) GetModelAndRevision(ctx context.Context, h *common.Header, model, revision *types.UUID) (*api.ModelInfo, error) {
+func (f *FakeExternalClient) GetModelAndRevision(
+	ctx context.Context,
+	h *common.Header,
+	model, revision *types.UUID,
+) (*api.ModelInfo, error) {
+	_ = ctx
 	// 记录调用
 	f.GetModelCalls = append(f.GetModelCalls, GetModelCall{
 		Header:   h,

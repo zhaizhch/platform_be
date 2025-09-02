@@ -1,3 +1,4 @@
+// Package service implements the online inference service.
 package service
 
 import (
@@ -17,6 +18,7 @@ import (
 	"google.golang.org/grpc"
 )
 
+// JobMQTopic defines the MQ topic name
 const JobMQTopic string = "JM_MQ_TOPIC" // FIXME placehold，update when JMC is done
 
 // Service is online inference service
@@ -24,12 +26,12 @@ type Service struct {
 	server.PlatformServiceBase
 	pb.UnimplementedOnlineInferenceServiceServer
 
-	taskMgr usecase.ServingTaskUsecase  //在线推理任务管理的业务层
-	svcMgr  usecase.InferServiceUsecase //已发布的推理服务管理的业务层
+	taskMgr usecase.ServingTaskUsecase  // 在线推理任务管理的业务层
+	svcMgr  usecase.InferServiceUsecase // 已发布的推理服务管理的业务层
 
-	client client.ExternalClient //外部服务访问的client
+	client client.ExternalClient // 外部服务访问的client
 
-	//cache cache.Cache //redis缓存
+	// cache cache.Cache //redis缓存
 
 	isLeader bool
 }
@@ -42,7 +44,7 @@ func NewService(comp components.PlatformComponents, isLeader bool) (server.Platf
 	if comp.GetMQ() == nil {
 		zap.S().Errorf("MQ instance is nil")
 		// TODO: MQ is not ready yet
-		//return nil, fmt.Errorf("MQ instance is nil")
+		// return nil, fmt.Errorf("MQ instance is nil")
 	}
 
 	// TODO - need passing the required grpc connections to the service
@@ -84,6 +86,7 @@ func (s *Service) CollectMetrics() []prometheus.Collector {
 
 // ShouldAuth indicates whether authentication is required for the given method.
 func (s *Service) ShouldAuth(ctx context.Context, fullMethodName string) bool {
+	_, _ = ctx, fullMethodName
 	return true
 }
 
