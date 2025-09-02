@@ -49,14 +49,8 @@ type DeleteFailureItem struct {
 // BatchOperationResult 批量操作结果 - 统一的批量操作返回结构
 // 可用于批量删除、批量取消、批量更新等操作
 type BatchOperationResult struct {
-	AllSuccess bool                `json:"all_success"` // 是否全部成功
-	Failures   []*OperationFailure `json:"failures"`    // 失败的详情列表
-}
-
-// OperationFailure 操作失败项 - 统一的失败项结构
-type OperationFailure struct {
-	ID      string `json:"id"`      // 失败的资源ID
-	Message string `json:"message"` // 失败原因
+	AllSuccess bool              `json:"all_success"` // 是否全部成功
+	Failures   map[string]string `json:"failures"`    // 失败的详情映射(ID->错误信息)
 }
 
 type DatasetVersionBasic struct {

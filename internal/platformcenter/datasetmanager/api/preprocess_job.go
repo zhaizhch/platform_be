@@ -29,7 +29,7 @@ type PreprocessJob struct {
 	ResourceDetail  datatypes.JSON `json:"resource_detail" gorm:"not null;type:jsonb"`
 	JobStatus       string         `json:"job_status" gorm:"size:50"`
 	PreprocessMsg   string         `json:"preprocess_msg" gorm:"size:255"`
-	InputSizeBytes  *int64         `json:"input_size_bytes"`
+	InputSizeBytes  int64          `json:"input_size_bytes"`
 	TotalSizeBytes  *int64         `json:"total_size_bytes"`
 }
 
