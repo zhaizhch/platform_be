@@ -53,6 +53,7 @@ type BatchOperationResult struct {
 	Failures   map[string]string `json:"failures"`    // 失败的详情映射(ID->错误信息)
 }
 
+// DatasetVersionBasic 数据集版本基本信息
 type DatasetVersionBasic struct {
 	ID          string `json:"id"`           // 版本ID
 	DatasetID   string `json:"dataset_id"`   // 数据集ID
@@ -92,5 +93,4 @@ type PreprocessJobQueryParams struct {
 	CreatorID      int64      // 创建者ID
 	Name           string     `json:"name"`     // 任务名称过滤
 	Statuses       []string   `json:"statuses"` // 状态过滤
-
 }

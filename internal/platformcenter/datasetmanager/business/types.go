@@ -111,10 +111,10 @@ type DatasetInfo struct {
 	Tags        map[string]string `json:"tags"`
 }
 
-// // JobCreationResult 预处理任务创建结果
+// JobCreationResult 预处理任务创建结果
 type JobCreationResult struct {
-	ID        types.UUID `json:"id"`         //预处理任务id
-	VersionID types.UUID `json:"version_id"` //版本id
+	ID        types.UUID `json:"id"`         // 预处理任务id
+	VersionID types.UUID `json:"version_id"` // 版本id
 }
 
 // PreprocessJobListItem 预处理任务列表项

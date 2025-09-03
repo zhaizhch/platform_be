@@ -11,7 +11,11 @@ import (
 // DatasetManager 定义数据集管理的业务接口
 type DatasetManager interface {
 	// CreateDataset 创建数据集
-	CreateDataset(ctx context.Context, dataset *DatasetInfo, version *DatasetVersionInfo) (*DatasetCreationResult, error)
+	CreateDataset(
+		ctx context.Context,
+		dataset *DatasetInfo,
+		version *DatasetVersionInfo,
+	) (*DatasetCreationResult, error)
 
 	// ListDatasets 列出数据集
 	ListDatasets(ctx context.Context, paging types.Paging, filter *api.DatasetFilter) (*[]DatasetListItem, int64, error)
@@ -41,19 +45,36 @@ type DatasetVersionManager interface {
 	AddVersion(ctx context.Context, datasetID string, version *DatasetVersionInfo) (id types.UUID, err error)
 
 	// GetVersion 获取版本详情
-	GetVersion(ctx context.Context, datasetID string, versionID string, paging types.Paging, path string) (*api.DatasetVersion, error)
+	GetVersion(
+		ctx context.Context,
+		datasetID string,
+		versionID string,
+		paging types.Paging,
+		path string,
+	) (*api.DatasetVersion, error)
 
 	// UpdateVersion 更新版本
 	UpdateVersion(ctx context.Context, datasetID string, versionID string, description string) error
 
 	// BatchDeleteVersions 批量删除版本
-	BatchDeleteVersions(ctx context.Context, datasetID string, versionIDs []string, force bool) (*api.BatchDeletionResult, error)
+	BatchDeleteVersions(
+		ctx context.Context,
+		datasetID string,
+		versionIDs []string,
+		force bool,
+	) (*api.BatchDeletionResult, error)
 
 	// ListVersions 列出版本
 	ListVersions(ctx context.Context, datasetID string, paging types.Paging) (*[]DatasetVersionListItem, int, error)
 
 	// ListVersionFiles 列出版本文件
-	ListVersionFiles(ctx context.Context, datasetID string, versionID string, paging types.Paging, path string) (*[]api.FileInfo, int, error)
+	ListVersionFiles(
+		ctx context.Context,
+		datasetID string,
+		versionID string,
+		paging types.Paging,
+		path string,
+	) (*[]api.FileInfo, int, error)
 
 	// BatchGetVersions 批量获取版本
 	BatchGetVersions(ctx context.Context, versionIDs []*string) ([]*api.DatasetVersionBasic, error)
@@ -62,7 +83,13 @@ type DatasetVersionManager interface {
 	VersionComplete(ctx context.Context, datasetID string, versionID string) error
 
 	// DeleteTempFiles 删除临时文件
-	DeleteTempFiles(ctx context.Context, datasetID string, versionID string, fileNames []string, deleteAllFiles bool) (*TempFileDeletionResult, error)
+	DeleteTempFiles(
+		ctx context.Context,
+		datasetID string,
+		versionID string,
+		fileNames []string,
+		deleteAllFiles bool,
+	) (*TempFileDeletionResult, error)
 
 	// ShareVersion 分享版本
 	ShareVersion(ctx context.Context, datasetID string, versionID string, options *ShareVersionOptions) error
