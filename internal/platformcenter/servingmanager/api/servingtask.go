@@ -1,3 +1,4 @@
+// Package api provide common struct and types for serving manager
 package api
 
 import (
@@ -21,16 +22,17 @@ const (
 type ServingTaskPO struct {
 	ServingTaskInfo `gorm:"embedded"`
 
-	Description   string                 `gorm:"column:description" json:"description"`                            // 服务描述
-	Resources     *ServingResourceDemand `gorm:"column:resources;type:jsonb" json:"resources,omitempty"`           // 资源配置（JSON 格式）
+	Description   string                 `gorm:"column:description"               json:"description"`              // 服务描述
+	Resources     *ServingResourceDemand `gorm:"column:resources;type:jsonb"      json:"resources,omitempty"`      // 资源配置（JSON 格式）
 	ServingConfig *ServingConfig         `gorm:"column:serving_config;type:jsonb" json:"serving_config,omitempty"` // 服务配置（JSON 格式）
-	LastReplicas  *ServingScaleInfo      `gorm:"column:last_replicas;type:jsonb" json:"last_replicas,omitempty"`   // 上一次副本配置信息（JSON 格式）
-	Epoch         int32                  `gorm:"column:epoch" json:"epoch"`                                        // 纪元号
+	LastReplicas  *ServingScaleInfo      `gorm:"column:last_replicas;type:jsonb"  json:"last_replicas,omitempty"`  // 上一次副本配置信息（JSON 格式）
+	Epoch         int32                  `gorm:"column:epoch"                     json:"epoch"`                    // 纪元号
 
 	// 运行时实例信息（通过关联查询获取，不直接存储在infer_serving表中）
 	RuntimeInstance *ServingInstancePO `gorm:"foreignKey:InferServingID;references:ID" json:"runtime_instance,omitempty"`
 }
 
+// TableName 数据库表名
 func (s *ServingTaskPO) TableName() string {
 	return "infer_serving"
 }
@@ -42,31 +44,32 @@ type ServingInstancePO struct {
 
 	// 基础关联信息
 	InferServingID types.UUID `gorm:"column:infer_serving_id" json:"infer_serving_id"` // 关联的推理任务ID，外键到infer_serving表
-	Name           string     `gorm:"column:name" json:"name"`                         // 实例名称（vLLM实例，用于served model name）
+	Name           string     `gorm:"column:name"             json:"name"`             // 实例名称（vLLM实例，用于served model name）
 
 	// 运行时副本信息（动态变化）
-	ActualReplicas        int32 `gorm:"column:actual_replicas" json:"actual_replicas"`                 // 当前实际运行的实例总数
+	ActualReplicas        int32 `gorm:"column:actual_replicas"         json:"actual_replicas"`         // 当前实际运行的实例总数
 	ActualPrefillReplicas int32 `gorm:"column:actual_prefill_replicas" json:"actual_prefill_replicas"` // 当前实际运行的P（Prefill）实例数
 	ActualDecoderReplicas int32 `gorm:"column:actual_decoder_replicas" json:"actual_decoder_replicas"` // 当前实际运行的D（Decoder）实例数
 
 	// 运行状态信息（动态变化）
 	InstanceState string `gorm:"column:instance_state" json:"instance_state"` // 从JM收到的状态
-	HealthStatus  int32  `gorm:"column:health_status" json:"health_status"`   // 健康状态：0=未知，1=健康，2=不健康，3=降级
-	StateReason   string `gorm:"column:state_reason" json:"state_reason"`     // 状态变更的详细原因或错误信息
+	HealthStatus  int32  `gorm:"column:health_status"  json:"health_status"`  // 健康状态：0=未知，1=健康，2=不健康，3=降级
+	StateReason   string `gorm:"column:state_reason"   json:"state_reason"`   // 状态变更的详细原因或错误信息
 
 	// 运行时动态数据
-	RuntimeInfo       *RuntimeParams      `gorm:"column:runtime_info;type:jsonb" json:"runtime_info,omitempty"`             // 实际运行时参数（内部调用API: /v1/model）
-	Metrics           *PerformanceMetrics `gorm:"column:metrics;type:jsonb" json:"metrics,omitempty"`                       // 性能指标（QPS、延迟、吞吐量、GPU利用率等）
+	RuntimeInfo       *RuntimeParams      `gorm:"column:runtime_info;type:jsonb"       json:"runtime_info,omitempty"`       // 实际运行时参数（内部调用API: /v1/model）
+	Metrics           *PerformanceMetrics `gorm:"column:metrics;type:jsonb"            json:"metrics,omitempty"`            // 性能指标（QPS、延迟、吞吐量、GPU利用率等）
 	InternalEndpoints *InternalEndpoints  `gorm:"column:internal_endpoints;type:jsonb" json:"internal_endpoints,omitempty"` // 内部服务端点（管理端口、监控端口等）
 
 	// 网络访问信息（运行时分配）
 	EndpointURL string `gorm:"column:endpoint_url" json:"endpoint_url"` // 推理服务的实际访问端点URL
 
 	// 时间戳
-	StartedAt       time.Time `gorm:"column:started_at" json:"started_at"`               // 实例实际启动时间
+	StartedAt       time.Time `gorm:"column:started_at"        json:"started_at"`        // 实例实际启动时间
 	LastHealthCheck time.Time `gorm:"column:last_health_check" json:"last_health_check"` // 最后一次健康检查时间
 }
 
+// TableName 数据库表名
 func (s *ServingInstancePO) TableName() string {
 	return "infer_serving_instances"
 }
@@ -96,19 +99,19 @@ type InternalEndpoints struct {
 type ServingTaskInfo struct {
 	types.BaseModel // 基础模型，包含ID、创建/更新时间等
 
-	Name            string     `gorm:"column:name" json:"name"`                                  // 服务名称，显示给用户
-	Version         string     `gorm:"column:version" json:"version"`                            // 服务版本号，如"v1"
-	OrganizationID  types.UUID `gorm:"column:organization_id" json:"organization_id"`            // 组织ID
-	ProjectID       types.UUID `gorm:"column:project_id" json:"project_id"`                      // 项目ID
-	CreatorID       int64      `gorm:"column:creator_id" json:"creator_id"`                      // 创建者用户ID
-	State           int32      `gorm:"column:state" json:"state"`                                // 服务状态
-	JobID           types.UUID `gorm:"column:job_id" json:"job_id"`                              // 关联的Job ID
-	DesiredReplicas int32      `gorm:"column:desired_replicas" json:"desired_replicas"`          // 期望副本数
-	StartedAt       time.Time  `gorm:"column:started_at" json:"started_at"`                      // 服务启动时间
-	StoppedAt       time.Time  `gorm:"column:stopped_at" json:"stopped_at"`                      // 服务停止时间
-	DeployMode      int32      `gorm:"column:deploy_mode" json:"deploy_mode"`                    // 部署模式
+	Name            string     `gorm:"column:name"                  json:"name"`                 // 服务名称，显示给用户
+	Version         string     `gorm:"column:version"               json:"version"`              // 服务版本号，如"v1"
+	OrganizationID  types.UUID `gorm:"column:organization_id"       json:"organization_id"`      // 组织ID
+	ProjectID       types.UUID `gorm:"column:project_id"            json:"project_id"`           // 项目ID
+	CreatorID       int64      `gorm:"column:creator_id"            json:"creator_id"`           // 创建者用户ID
+	State           int32      `gorm:"column:state"                 json:"state"`                // 服务状态
+	JobID           types.UUID `gorm:"column:job_id"                json:"job_id"`               // 关联的Job ID
+	DesiredReplicas int32      `gorm:"column:desired_replicas"      json:"desired_replicas"`     // 期望副本数
+	StartedAt       time.Time  `gorm:"column:started_at"            json:"started_at"`           // 服务启动时间
+	StoppedAt       time.Time  `gorm:"column:stopped_at"            json:"stopped_at"`           // 服务停止时间
+	DeployMode      int32      `gorm:"column:deploy_mode"           json:"deploy_mode"`          // 部署模式
 	ModelInfo       *ModelInfo `gorm:"column:model_info;type:jsonb" json:"model_info,omitempty"` // 模型信息（JSON 格式）
-	OngoingStatus   int32      `gorm:"column:ongoing_status" json:"ongoing_status"`              // 操作中状态
+	OngoingStatus   int32      `gorm:"column:ongoing_status"        json:"ongoing_status"`       // 操作中状态
 }
 
 // ModelInfo 模型信息定义
@@ -156,7 +159,7 @@ func (m ModelInfo) Value() (driver.Value, error) {
 
 // IsZero 判断 ModelInfo 是否为零值
 // 业务逻辑：我们认为当模型/版本的 ID 为空时，它就是一个无效或零值对象。
-func (m ModelInfo) IsZero() bool {
+func (m *ModelInfo) IsZero() bool {
 	return m.ID.IsEmpty() || m.Revision.IsEmpty()
 }
 
@@ -207,7 +210,7 @@ func (s ServingScaleInfo) Value() (driver.Value, error) {
 
 // IsZero 判断 ServingScaleInfo 是否为零值
 // 业务逻辑：当所有字段都为0时，认为它是零值。
-func (s ServingScaleInfo) IsZero() bool {
+func (s *ServingScaleInfo) IsZero() bool {
 	return s.Replicas == 0 && s.PReplicas == 0 && s.DReplicas == 0 &&
 		s.MinReplicas == 0 && s.MinPReplicas == 0 && s.MinDReplicas == 0
 }
@@ -280,7 +283,7 @@ func (r ServingResourceDemand) Value() (driver.Value, error) {
 //
 // 1. 提供了一个清晰、无反射的零值判断逻辑。
 // 2. 业务逻辑明确：当关键字段为空时，我们视其为零值。
-func (r ServingResourceDemand) IsZero() bool {
+func (r *ServingResourceDemand) IsZero() bool {
 	// 根据业务定义，如果 QueueID 为空，并且两种资源需求都未定义，
 	// 则认为这是一个零值对象。
 	return r.QueueID.IsEmpty() && r.Resource == nil && r.Roleset == nil
@@ -326,6 +329,8 @@ func (s *ServingConfig) Scan(src any) error {
 // Value 实现 driver.Valuer 接口, 转换 Go 结构体到数据库 JSON
 // 1. 避免使用 reflect.DeepEqual，提高性能。
 // 2. 通过一个简单的 IsZero() 方法来判断是否为零值，逻辑更清晰。
+//
+//nolint:gocritic // 该类型必须实现 driver.Valuer，且接口要求值接收器
 func (s ServingConfig) Value() (driver.Value, error) {
 	if s.IsZero() {
 		// 对于零值，返回JSON null以避免nilnil lint警告
@@ -336,7 +341,7 @@ func (s ServingConfig) Value() (driver.Value, error) {
 }
 
 // IsZero 判断 ServingConfig 是否为零值
-func (s ServingConfig) IsZero() bool {
+func (s *ServingConfig) IsZero() bool {
 	// 根据业务逻辑决定如何判断 "零值"。
 	// 最严格的判断是所有字段都为零值，但通常我们只关心几个关键字段。
 	// 这里我们选择一个或几个关键字段来判断。如果 RuntimeName 为空，我们就认为它是无效的/零值。
@@ -369,6 +374,7 @@ func (s *RuntimeParams) Scan(src any) error {
 	return json.Unmarshal(source, s)
 }
 
+// Value 实现 driver.Valuer 接口, 转换 Go 结构体到数据库 JSON
 func (s RuntimeParams) Value() (driver.Value, error) {
 	if len(s) == 0 {
 		// 对于空映射，返回JSON null以避免nilnil lint警告
@@ -403,9 +409,11 @@ func (p *PerformanceMetrics) Scan(src any) error {
 	return json.Unmarshal(source, p)
 }
 
+// Value 实现 driver.Valuer 接口, 转换 Go 结构体到数据库 JSON
 func (p PerformanceMetrics) Value() (driver.Value, error) {
 	// 如果所有指标都为0，则返回JSON null
-	if p.QPS == 0 && p.LatencyP50 == 0 && p.LatencyP90 == 0 && p.LatencyP99 == 0 && p.Throughput == 0 && p.TokensPerSec == 0 {
+	if p.QPS == 0 && p.LatencyP50 == 0 && p.LatencyP90 == 0 && p.LatencyP99 == 0 && p.Throughput == 0 &&
+		p.TokensPerSec == 0 {
 		return []byte(JSONNull), nil
 	}
 
@@ -437,6 +445,7 @@ func (i *InternalEndpoints) Scan(src any) error {
 	return json.Unmarshal(source, i)
 }
 
+// Value 实现 driver.Valuer 接口, 转换 Go 结构体到数据库 JSON
 func (i InternalEndpoints) Value() (driver.Value, error) {
 	if i.HealthCheck == "" && i.Metrics == "" && i.Management == "" && i.Debug == "" {
 		// 对于零值，返回JSON null以避免nilnil lint警告

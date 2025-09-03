@@ -3,9 +3,10 @@ package api
 import (
 	"testing"
 
+	"gitlab.bjuci.io/platform-be/internal/common/types"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"gitlab.bjuci.io/platform-be/internal/common/types"
 )
 
 // 测试SQL NULL到JSON null的转换 - 这是修复nilnil lint警告的核心测试
@@ -40,7 +41,7 @@ func TestValue_ReturnsJSONNull(t *testing.T) {
 	})
 
 	t.Run("RuntimeParams空映射", func(t *testing.T) {
-		var r RuntimeParams = RuntimeParams{}
+		r := RuntimeParams{}
 		value, err := r.Value()
 		require.NoError(t, err)
 		assert.Equal(t, []byte("null"), value, "空映射应该返回JSON null字符串")

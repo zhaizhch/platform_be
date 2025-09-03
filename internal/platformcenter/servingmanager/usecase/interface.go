@@ -1,3 +1,4 @@
+// Package usecase implements business logic of serving manager
 package usecase
 
 import (
@@ -8,11 +9,16 @@ import (
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 )
 
+// ServingTaskUsecase define the interface of Serving Task manager
 type ServingTaskUsecase interface {
 	// CreateServingTask 创建推理任务，返回任务ID
 	CreateServingTask(ctx context.Context, task *api.ServingTaskPO) (id *types.UUID, err error)
 	// ListServingTask 查询推理任务列表，支持分页和多条件过滤，返回任务列表和总数
-	ListServingTask(ctx context.Context, header *common.Header, params *api.ServingTaskQueryParams) ([]*ServingTaskListItem, int32, error)
+	ListServingTask(
+		ctx context.Context,
+		header *common.Header,
+		params *api.ServingTaskQueryParams,
+	) ([]*ServingTaskListItem, int64, error)
 	// GetServingTaskPO 获取指定ID的推理任务数据库对象
 	GetServingTaskPO(ctx context.Context, header *common.Header, id types.UUID) (*api.ServingTaskPO, error)
 	// GetServingTask 获取指定ID的推理任务详情
@@ -32,7 +38,7 @@ type ServingTaskUsecase interface {
 	// StopServingTask 停止指定ID的推理任务
 	StopServingTask(ctx context.Context, id types.UUID) error
 	// ReportScopedServingTaskByState 按状态统计指定范围(scopeType, scopeID)内的推理任务数量
-	ReportScopedServingTaskByState(ctx context.Context, scopeType int32, scopeID string) (map[string]int32, error)
+	ReportScopedServingTaskByState(ctx context.Context, scopeType int32, scopeID string) (map[string]int64, error)
 	// PublishServingTask 发布指定ID的推理任务为服务
 	PublishServingTask(ctx context.Context, id types.UUID, publishParams map[string]interface{}) error
 
@@ -45,11 +51,16 @@ type ServingTaskUsecase interface {
 	DeleteServingInstance(ctx context.Context, servingID types.UUID) error
 }
 
+// InferServiceUsecase define the interface of Inference Service manager
 type InferServiceUsecase interface {
 	// CreateInferService 创建推理服务发布，发布推理任务为可用服务
 	CreateInferService(ctx context.Context, service *InferService) (*types.UUID, error)
 	// ListInferService 查询推理服务发布列表，支持分页和多条件过滤，返回服务列表和总数
-	ListInferService(ctx context.Context, header *common.Header, params *api.InferServiceQueryParams) ([]*InferService, int32, error)
+	ListInferService(
+		ctx context.Context,
+		header *common.Header,
+		params *api.InferServiceQueryParams,
+	) ([]*InferService, int64, error)
 	// GetInferService 获取指定ID的推理服务发布详情
 	GetInferService(ctx context.Context, header *common.Header, id types.UUID) (*InferServiceDetail, error)
 	// UpdateInferService 更新指定ID的推理服务发布属性
@@ -59,5 +70,5 @@ type InferServiceUsecase interface {
 	// DeleteScopedInferService 批量删除指定范围(scopeType, scopeID)内的推理服务发布
 	DeleteScopedInferService(ctx context.Context, scopeType int32, scopeID string) error
 	// ReportScopedInferServices 按状态统计指定范围(scopeType, scopeID)内的推理服务发布数量
-	ReportScopedInferServices(ctx context.Context, scopeType int32, scopeID string) (map[string]int32, error)
+	ReportScopedInferServices(ctx context.Context, scopeType int32, scopeID string) (map[string]int64, error)
 }

@@ -1,3 +1,4 @@
+// Package repo implements the repository interface.
 package repo
 
 import (
@@ -9,7 +10,7 @@ import (
 	"gorm.io/gorm"
 )
 
-// 在线任务仓库接口
+// ServingTaskRepoInterface 在线任务仓库接口
 // 封装对表 `infer_serving` 的CRUD与查询操作，支持在事务中使用
 type ServingTaskRepoInterface interface {
 	// Add 新增一条在线推理任务记录。
@@ -61,17 +62,17 @@ type ServingTaskRepoInterface interface {
 	// - tx: 事务/DB句柄
 	// - param: 查询参数（包含过滤条件、分页、排序字段）
 	// 返回：任务列表、满足条件的总数、错误信息。
-	List(ctx context.Context, tx *gorm.DB, param *api.ServingTaskQueryParams) ([]*api.ServingTaskInfo, int32, error)
+	List(ctx context.Context, tx *gorm.DB, param *api.ServingTaskQueryParams) ([]*api.ServingTaskInfo, int64, error)
 
 	// Count 按过滤条件查询推理任务的数量。
 	// - ctx: 上下文
 	// - tx: 事务/DB句柄
 	// - param: 查询参数（包含过滤条件）
 	// 返回：满足条件的总数、错误信息。
-	Count(ctx context.Context, tx *gorm.DB, param *api.ServingTaskQueryParams) (int32, error)
+	Count(ctx context.Context, tx *gorm.DB, param *api.ServingTaskQueryParams) (int64, error)
 }
 
-// 发布服务仓库接口
+// InferServiceRepoInterface 发布服务仓库接口
 // 封装对表 `infer_serving_services` 的CRUD与查询操作，支持在事务中使用
 type InferServiceRepoInterface interface {
 	// Add 新增一条已发布推理服务记录。
@@ -93,7 +94,7 @@ type InferServiceRepoInterface interface {
 	// - tx: 事务/DB句柄
 	// - task_id: 被删除的在线推理任务
 	// 返回错误信息。
-	DeleteByServingTask(ctx context.Context, tx *gorm.DB, task_id types.UUID) error
+	DeleteByServingTask(ctx context.Context, tx *gorm.DB, taskID types.UUID) error
 
 	// Update 更新一条已发布推理服务记录。
 	// - ctx: 上下文
@@ -114,17 +115,17 @@ type InferServiceRepoInterface interface {
 	// - tx: 事务/DB句柄
 	// - param: 查询参数（包含过滤条件、分页、排序字段）
 	// 返回：发布服务列表、满足条件的总数、错误信息。
-	List(ctx context.Context, tx *gorm.DB, param api.InferServiceQueryParams) ([]*api.InferServicePO, error)
+	List(ctx context.Context, tx *gorm.DB, param *api.InferServiceQueryParams) ([]*api.InferServicePO, error)
 
 	// Count 按过滤条件查询发布服务的数量。
 	// - ctx: 上下文
 	// - tx: 事务/DB句柄
 	// - param: 查询参数（包含过滤条件）
 	// 返回：满足条件的总数、错误信息。
-	Count(ctx context.Context, tx *gorm.DB, param api.InferServiceQueryParams) (int32, error)
+	Count(ctx context.Context, tx *gorm.DB, param *api.InferServiceQueryParams) (int64, error)
 }
 
-// 推理服务实例仓库接口
+// ServingInstanceRepoInterface 推理服务实例仓库接口
 // 封装对表 `infer_serving_instances` 的CRUD与查询操作，支持在事务中使用
 type ServingInstanceRepoInterface interface {
 	// Add 新增一条推理服务实例记录。

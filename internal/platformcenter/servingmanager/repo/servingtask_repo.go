@@ -22,7 +22,7 @@ func (r *ServingTaskRepo) Add(ctx context.Context, tx *gorm.DB, task *api.Servin
 	if tx == nil {
 		return gorm.ErrInvalidDB
 	}
-	//gorm 创建时会自动处理 task == nil 的情况，返回ErrInvalidValue
+	// gorm 创建时会自动处理 task == nil 的情况，返回ErrInvalidValue
 	err := tx.WithContext(ctx).Create(task).Error
 	if err != nil {
 		// 使用通用函数检测约束冲突错误
@@ -43,7 +43,7 @@ func (r *ServingTaskRepo) Delete(ctx context.Context, tx *gorm.DB, task *api.Ser
 	}
 
 	if task == nil || task.ID.IsEmpty() {
-		//需要处理入参，防止panic
+		// 需要处理入参，防止panic
 		return ErrInvalidTask
 	}
 
@@ -57,7 +57,7 @@ func (r *ServingTaskRepo) Update(ctx context.Context, tx *gorm.DB, task *api.Ser
 	}
 
 	if task == nil || task.ID.IsEmpty() {
-		//需要处理入参，防止panic
+		// 需要处理入参，防止panic
 		return ErrInvalidTask
 	}
 	// 此函数需要业务层起事务，先select for update再更新
@@ -69,7 +69,12 @@ func (r *ServingTaskRepo) Update(ctx context.Context, tx *gorm.DB, task *api.Ser
 }
 
 // get private function for querying tasks by ID, supporting custom query options.
-func (r *ServingTaskRepo) get(ctx context.Context, tx *gorm.DB, id types.UUID, clauses ...clause.Expression) (*api.ServingTaskPO, error) {
+func (r *ServingTaskRepo) get(
+	ctx context.Context,
+	tx *gorm.DB,
+	id types.UUID,
+	clauses ...clause.Expression,
+) (*api.ServingTaskPO, error) {
 	if tx == nil {
 		return nil, gorm.ErrInvalidDB
 	}
@@ -122,7 +127,6 @@ func (r *ServingTaskRepo) GetWithInstance(ctx context.Context, tx *gorm.DB, id t
 		Preload("RuntimeInstance").
 		Where("id = ?", id).
 		Take(&task).Error
-
 	if err != nil {
 		return nil, err
 	}
@@ -131,7 +135,11 @@ func (r *ServingTaskRepo) GetWithInstance(ctx context.Context, tx *gorm.DB, id t
 }
 
 // List 按过滤条件、分页与排序查询任务列表。
-func (r *ServingTaskRepo) List(ctx context.Context, tx *gorm.DB, params *api.ServingTaskQueryParams) ([]*api.ServingTaskInfo, int32, error) {
+func (r *ServingTaskRepo) List(
+	ctx context.Context,
+	tx *gorm.DB,
+	params *api.ServingTaskQueryParams,
+) ([]*api.ServingTaskInfo, int64, error) {
 	if tx == nil {
 		return nil, 0, gorm.ErrInvalidDB
 	}
@@ -150,7 +158,7 @@ func (r *ServingTaskRepo) List(ctx context.Context, tx *gorm.DB, params *api.Ser
 		col = "created_at"
 	}
 	desc := true
-	if strings.ToUpper(params.Paging.Order) == "ASC" {
+	if strings.EqualFold(params.Paging.Order, "ASC") {
 		desc = false
 	}
 	q = q.Order(clause.OrderByColumn{
@@ -167,11 +175,11 @@ func (r *ServingTaskRepo) List(ctx context.Context, tx *gorm.DB, params *api.Ser
 		return nil, 0, err
 	}
 
-	return list, int32(total), nil
+	return list, total, nil
 }
 
 // Count 按过滤条件查询推理任务的数量。
-func (r *ServingTaskRepo) Count(ctx context.Context, tx *gorm.DB, param *api.ServingTaskQueryParams) (int32, error) {
+func (r *ServingTaskRepo) Count(ctx context.Context, tx *gorm.DB, param *api.ServingTaskQueryParams) (int64, error) {
 	if tx == nil {
 		return 0, gorm.ErrInvalidDB
 	}
@@ -183,7 +191,7 @@ func (r *ServingTaskRepo) Count(ctx context.Context, tx *gorm.DB, param *api.Ser
 		return 0, err
 	}
 
-	return int32(total), nil
+	return total, nil
 }
 
 // applyServingTaskFilters 应用查询过滤条件
@@ -208,7 +216,7 @@ func applyServingTaskFilters(q *gorm.DB, params *api.ServingTaskQueryParams) *go
 		q = q.Where("state IN ?", params.States)
 	}
 
-	if len(params.DeployMode) > 0 {
+	if params.DeployMode != "" {
 		q = q.Where("deploy_mode = ?", params.DeployMode)
 	}
 	// TODO 按machine_model过滤, 目前字段在jsonb中， 后续看情况支持

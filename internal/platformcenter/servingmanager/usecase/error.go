@@ -7,8 +7,8 @@ import (
 )
 
 // --- 自定义错误类型 (Custom Error Type) ---
-// ErrInvalidTransition describes an invalid state transition.
 
+// ErrInvalidTransition describes an invalid state transition.
 type ErrInvalidTransition struct {
 	From string
 	To   string
@@ -47,7 +47,13 @@ func NewErrNotUpdatable(resourceType string, id string, state string) error {
 // NewErrEpochChanged creates an error for a resource that cannot be updatd due to epoch changed.
 func NewErrEpochChanged(resourceType string, id string, epoch int32) error {
 	// This is a conflict/business rule error.
-	return fmt.Errorf("%s with id '%s' cannot be updated as concurrent modification(epoch=%v): %w", resourceType, id, epoch, api.ErrConflict)
+	return fmt.Errorf(
+		"%s with id '%s' cannot be updated as concurrent modification(epoch=%v): %w",
+		resourceType,
+		id,
+		epoch,
+		api.ErrConflict,
+	)
 }
 
 // NewErrInternal wraps an unknown, original error as an internal error.

@@ -1,3 +1,4 @@
+// Package mq provides message-queue consumers for the serving manager.
 package mq
 
 import (
@@ -14,8 +15,8 @@ type ServingTaskMsgHandler interface {
 	HandleServingTaskMessage(ctx context.Context, msg []byte) error
 }
 
-// MQConsumer MQ消费者管理器
-type MQConsumer struct {
+// Consumer MQ消费者管理器
+type Consumer struct {
 	mqClient  mq.PlatformMQ
 	handler   ServingTaskMsgHandler
 	queueName string
@@ -25,10 +26,10 @@ type MQConsumer struct {
 	cancel    context.CancelFunc
 }
 
-// NewMQConsumer 创建MQ消费者
-func NewMQConsumer(mqClient mq.PlatformMQ, handler ServingTaskMsgHandler, queueName string) *MQConsumer {
+// NewConsumer 创建MQ消费者
+func NewConsumer(mqClient mq.PlatformMQ, handler ServingTaskMsgHandler, queueName string) *Consumer {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &MQConsumer{
+	return &Consumer{
 		mqClient:  mqClient,
 		handler:   handler,
 		queueName: queueName,
@@ -38,7 +39,7 @@ func NewMQConsumer(mqClient mq.PlatformMQ, handler ServingTaskMsgHandler, queueN
 }
 
 // Start 启动MQ消费者
-func (c *MQConsumer) Start() error {
+func (c *Consumer) Start() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -57,7 +58,7 @@ func (c *MQConsumer) Start() error {
 }
 
 // Stop 停止MQ消费者
-func (c *MQConsumer) Stop() error {
+func (c *Consumer) Stop() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -72,14 +73,14 @@ func (c *MQConsumer) Stop() error {
 }
 
 // IsRunning 检查消费者是否正在运行
-func (c *MQConsumer) IsRunning() bool {
+func (c *Consumer) IsRunning() bool {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	return c.isRunning
 }
 
 // messageHandler 内部消息处理函数
-func (c *MQConsumer) messageHandler(msg []byte) error {
+func (c *Consumer) messageHandler(msg []byte) error {
 	select {
 	case <-c.ctx.Done():
 		return c.ctx.Err()
@@ -91,7 +92,7 @@ func (c *MQConsumer) messageHandler(msg []byte) error {
 
 // 全局消费者实例，用于管理
 var (
-	globalConsumer *MQConsumer
+	globalConsumer *Consumer
 	consumerMu     sync.RWMutex
 )
 
@@ -105,7 +106,7 @@ func RegisterServingTaskConsumer(queueName string, mqClient mq.PlatformMQ, handl
 		_ = globalConsumer.Stop()
 	}
 
-	globalConsumer = NewMQConsumer(mqClient, handler, queueName)
+	globalConsumer = NewConsumer(mqClient, handler, queueName)
 	return globalConsumer.Start()
 }
 

@@ -7,8 +7,11 @@ import (
 )
 
 var (
-	ErrInvalidTask         = errors.New("invalid task object provided")
-	ErrInvalidService      = errors.New("invalid service object provided")
+	// ErrInvalidTask 无效的任务对象
+	ErrInvalidTask = errors.New("invalid task object provided")
+	// ErrInvalidService 无效的服务对象
+	ErrInvalidService = errors.New("invalid service object provided")
+	// ErrConstraintViolation 约束冲突错误
 	ErrConstraintViolation = errors.New("constraint violation: duplicate key or unique constraint failed")
 )
 

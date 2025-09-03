@@ -39,6 +39,7 @@ func (s *Service) HandleServingTaskMessage(ctx context.Context, msg []byte) erro
 func (s *Service) handleJobDeleted(ctx context.Context, payload json.RawMessage) error {
 	zap.S().Infof("Handle job delete message: %s", string(payload))
 	// TODO: 实现具体的业务逻辑
+	_ = ctx
 	return nil
 }
 
@@ -46,5 +47,6 @@ func (s *Service) handleJobDeleted(ctx context.Context, payload json.RawMessage)
 func (s *Service) handleJobStatusChanged(ctx context.Context, payload json.RawMessage) error {
 	zap.S().Infof("Handle job status changed message: %s", string(payload))
 	// TODO: 实现具体的业务逻辑
+	_ = ctx
 	return nil
 }

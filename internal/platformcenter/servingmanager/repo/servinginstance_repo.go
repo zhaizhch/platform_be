@@ -49,7 +49,12 @@ func (r *ServingInstanceRepo) Update(ctx context.Context, tx *gorm.DB, instance 
 }
 
 // get 内部方法，支持可选的查询子句（如锁定）
-func (r *ServingInstanceRepo) get(ctx context.Context, tx *gorm.DB, id types.UUID, clauses ...clause.Expression) (*api.ServingInstancePO, error) {
+func (r *ServingInstanceRepo) get(
+	ctx context.Context,
+	tx *gorm.DB,
+	id types.UUID,
+	clauses ...clause.Expression,
+) (*api.ServingInstancePO, error) {
 	var instance api.ServingInstancePO
 
 	// 构建查询并应用传入的子句（如锁定）
@@ -70,7 +75,11 @@ func (r *ServingInstanceRepo) Get(ctx context.Context, tx *gorm.DB, id types.UUI
 }
 
 // GetByServingID 根据推理任务ID查询实例
-func (r *ServingInstanceRepo) GetByServingID(ctx context.Context, tx *gorm.DB, servingID types.UUID) (*api.ServingInstancePO, error) {
+func (r *ServingInstanceRepo) GetByServingID(
+	ctx context.Context,
+	tx *gorm.DB,
+	servingID types.UUID,
+) (*api.ServingInstancePO, error) {
 	var instance api.ServingInstancePO
 
 	err := tx.WithContext(ctx).Where("infer_serving_id = ?", servingID).Take(&instance).Error
@@ -82,6 +91,10 @@ func (r *ServingInstanceRepo) GetByServingID(ctx context.Context, tx *gorm.DB, s
 }
 
 // GetForUpdate 根据主键ID查询实例并加行级锁
-func (r *ServingInstanceRepo) GetForUpdate(ctx context.Context, tx *gorm.DB, id types.UUID) (*api.ServingInstancePO, error) {
+func (r *ServingInstanceRepo) GetForUpdate(
+	ctx context.Context,
+	tx *gorm.DB,
+	id types.UUID,
+) (*api.ServingInstancePO, error) {
 	return r.get(ctx, tx, id, clause.Locking{Strength: "UPDATE"}) // 传入locking clause
 }

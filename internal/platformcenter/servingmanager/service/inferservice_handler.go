@@ -23,7 +23,11 @@ import (
 //   - 403 PermissionDenied：无权限
 //   - 400 InvalidArguments：请求参数不合法
 //   - 500 Internal：系统内部错误
-func (s *Service) ListInferenceService(ctx context.Context, req *pb.ListInferenceServiceRequest) (*pb.ListInferenceServiceResponse, error) {
+func (s *Service) ListInferenceService(
+	ctx context.Context,
+	req *pb.ListInferenceServiceRequest,
+) (*pb.ListInferenceServiceResponse, error) {
+	_, _ = ctx, req // TODO: implement
 	return nil, errors.NewRPCError(codes.Unimplemented, "method PublishServingTask not implemented")
 }
 
@@ -36,7 +40,10 @@ func (s *Service) ListInferenceService(ctx context.Context, req *pb.ListInferenc
 //   - 401 Unauthorized：未通过认证 （一般是上层拦截器负责，但调用IAM接口也可能返回该错误）
 //   - 403 PermissionDenied：无权限
 //   - 500 Internal：系统内部错误
-func (s *Service) GetInferenceService(ctx context.Context, req *pb.InferenceResourceOpRequest) (*pb.InferenceServiceDetail, error) {
+func (s *Service) GetInferenceService(
+	ctx context.Context,
+	req *pb.InferenceResourceOpRequest,
+) (*pb.InferenceServiceDetail, error) {
 	// 1, 校验并解析请求对象，这里组织/项目ID都可能为空
 	userID, _, projectID, traceID := types.GetHeaderInfo(req.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
@@ -81,7 +88,11 @@ func (s *Service) GetInferenceService(ctx context.Context, req *pb.InferenceReso
 //   - 401 Unauthorized：未通过认证 （一般是上层拦截器负责，但调用IAM接口也可能返回该错误）
 //   - 403 PermissionDenied：无权限
 //   - 500 Internal：系统内部错误
-func (s *Service) UpdateInferenceService(ctx context.Context, req *pb.UpdateInferenceServiceRequest) (*common.SuccessResponse, error) {
+func (s *Service) UpdateInferenceService(
+	ctx context.Context,
+	req *pb.UpdateInferenceServiceRequest,
+) (*common.SuccessResponse, error) {
+	_, _ = ctx, req // TODO: implement
 	return nil, errors.NewRPCError(codes.Unimplemented, "method PublishServingTask not implemented")
 }
 
@@ -94,12 +105,20 @@ func (s *Service) UpdateInferenceService(ctx context.Context, req *pb.UpdateInfe
 //   - 401 Unauthorized：未通过认证 （一般是上层拦截器负责，但调用IAM接口也可能返回该错误）
 //   - 403 PermissionDenied：无权限
 //   - 500 Internal：系统内部错误
-func (s *Service) DeleteInferenceService(ctx context.Context, req *pb.InferenceResourceOpRequest) (*common.SuccessResponse, error) {
+func (s *Service) DeleteInferenceService(
+	ctx context.Context,
+	req *pb.InferenceResourceOpRequest,
+) (*common.SuccessResponse, error) {
+	_, _ = ctx, req // TODO: implement
 	return nil, errors.NewRPCError(codes.Unimplemented, "method PublishServingTask not implemented")
 }
 
 // DeleteScopedInferenceService 处理清理某个范围内的发布服务请求。
-func (s *Service) DeleteScopedInferenceService(ctx context.Context, req *pb.ScopedInferenceResourceOpRequest) (*common.SuccessResponse, error) {
+func (s *Service) DeleteScopedInferenceService(
+	ctx context.Context,
+	req *pb.ScopedInferenceResourceOpRequest,
+) (*common.SuccessResponse, error) {
+	_, _ = ctx, req // TODO: implement
 	return nil, errors.NewRPCError(codes.Unimplemented, "method PublishServingTask not implemented")
 }
 
@@ -113,6 +132,10 @@ func (s *Service) DeleteScopedInferenceService(ctx context.Context, req *pb.Scop
 //   - 403 PermissionDenied：无权限
 //   - 400 InvalidArguments：请求参数不合法
 //   - 500 Internal：系统内部错误
-func (s *Service) ReportScopedInferenceServices(ctx context.Context, req *pb.ScopedInferenceResourceOpRequest) (*pb.ScopedResourceReportResponse, error) {
+func (s *Service) ReportScopedInferenceServices(
+	ctx context.Context,
+	req *pb.ScopedInferenceResourceOpRequest,
+) (*pb.ScopedResourceReportResponse, error) {
+	_, _ = ctx, req // TODO: implement
 	return nil, errors.NewRPCError(codes.Unimplemented, "method PublishServingTask not implemented")
 }

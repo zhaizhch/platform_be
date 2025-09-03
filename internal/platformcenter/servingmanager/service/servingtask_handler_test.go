@@ -285,7 +285,8 @@ func TestBuildServingTaskUpdateParams(t *testing.T) {
 func TestValidateHeaderScenarios(t *testing.T) {
 	userID := int64(123)
 	projectID := types.NewUUID().String()
-	//orgID := types.NewUUID().String()
+	// TODO - uncomment when fixed
+	// orgID := types.NewUUID().String()
 
 	t.Run("Valid header", func(t *testing.T) {
 		header := &commonpb.Header{
@@ -457,7 +458,8 @@ func TestCreateServingTask(t *testing.T) {
 
 		assert.Error(t, err)
 		assert.Nil(t, resp)
-		rpcErr, ok := err.(*errors.RPCError)
+		rpcErr := &errors.RPCError{}
+		ok := stderrors.As(err, &rpcErr)
 		assert.True(t, ok)
 		assert.Equal(t, codes.CreateFailedByValidation, rpcErr.ErrorCode)
 		mockTaskMgr.AssertExpectations(t)
@@ -521,7 +523,7 @@ func TestListServingTask(t *testing.T) {
 			},
 		}
 
-		mockTaskMgr.On("ListServingTask", mock.Anything, mock.Anything, mock.Anything).Return(mockTasks, int32(1), nil)
+		mockTaskMgr.On("ListServingTask", mock.Anything, mock.Anything, mock.Anything).Return(mockTasks, int64(1), nil)
 
 		resp, err := s.ListServingTask(context.Background(), req)
 
@@ -552,7 +554,8 @@ func TestListServingTask(t *testing.T) {
 
 		assert.Error(t, err)
 		assert.Nil(t, resp)
-		rpcErr, ok := err.(*errors.RPCError)
+		rpcErr := &errors.RPCError{}
+		ok := stderrors.As(err, &rpcErr)
 		assert.True(t, ok)
 		assert.Equal(t, codes.PermissionDenied, rpcErr.ErrorCode)
 	})
@@ -629,7 +632,8 @@ func TestGetServingTask(t *testing.T) {
 
 		assert.Error(t, err)
 		assert.Nil(t, resp)
-		rpcErr, ok := err.(*errors.RPCError)
+		rpcErr := &errors.RPCError{}
+		ok := stderrors.As(err, &rpcErr)
 		assert.True(t, ok)
 		assert.Equal(t, codes.ServingTaskNotFound, rpcErr.ErrorCode)
 		mockTaskMgr.AssertExpectations(t)
@@ -654,7 +658,8 @@ func TestGetServingTask(t *testing.T) {
 
 		assert.Error(t, err)
 		assert.Nil(t, resp)
-		rpcErr, ok := err.(*errors.RPCError)
+		rpcErr := &errors.RPCError{}
+		ok := stderrors.As(err, &rpcErr)
 		assert.True(t, ok)
 		assert.Equal(t, codes.PermissionDenied, rpcErr.ErrorCode)
 		mockTaskMgr.AssertExpectations(t)
@@ -728,7 +733,8 @@ func TestDeleteServingTask(t *testing.T) {
 
 		assert.Error(t, err)
 		assert.Nil(t, resp)
-		rpcErr, ok := err.(*errors.RPCError)
+		rpcErr := &errors.RPCError{}
+		ok := stderrors.As(err, &rpcErr)
 		assert.True(t, ok)
 		assert.Equal(t, codes.ServingTaskNotFound, rpcErr.ErrorCode)
 		mockTaskMgr.AssertExpectations(t)
@@ -764,7 +770,8 @@ func TestDeleteServingTask(t *testing.T) {
 
 		assert.Error(t, err)
 		assert.Nil(t, resp)
-		rpcErr, ok := err.(*errors.RPCError)
+		rpcErr := &errors.RPCError{}
+		ok := stderrors.As(err, &rpcErr)
 		assert.True(t, ok)
 		assert.Equal(t, codes.ServingDeletionConflict, rpcErr.ErrorCode)
 		mockTaskMgr.AssertExpectations(t)
@@ -853,7 +860,8 @@ func TestUpdateServingTask(t *testing.T) {
 
 		assert.Error(t, err)
 		assert.Nil(t, resp)
-		rpcErr, ok := err.(*errors.RPCError)
+		rpcErr := &errors.RPCError{}
+		ok := stderrors.As(err, &rpcErr)
 		assert.True(t, ok)
 		assert.Equal(t, codes.ServingTaskNotFound, rpcErr.ErrorCode)
 		mockTaskMgr.AssertExpectations(t)
@@ -901,7 +909,8 @@ func TestUpdateServingTask(t *testing.T) {
 
 		assert.Error(t, err)
 		assert.Nil(t, resp)
-		rpcErr, ok := err.(*errors.RPCError)
+		rpcErr := &errors.RPCError{}
+		ok := stderrors.As(err, &rpcErr)
 		assert.True(t, ok)
 		assert.Equal(t, codes.UpdateFailedByConflict, rpcErr.ErrorCode)
 		mockTaskMgr.AssertExpectations(t)
@@ -922,7 +931,8 @@ func TestUnimplementedMethods(t *testing.T) {
 		resp, err := s.DeleteScopedServingTask(context.Background(), &pb.ScopedInferenceResourceOpRequest{})
 		assert.Nil(t, resp)
 		assert.Error(t, err)
-		rpcErr, ok := err.(*errors.RPCError)
+		rpcErr := &errors.RPCError{}
+		ok := stderrors.As(err, &rpcErr)
 		assert.True(t, ok)
 		assert.Equal(t, codes.Unimplemented, rpcErr.ErrorCode)
 	})
@@ -931,7 +941,8 @@ func TestUnimplementedMethods(t *testing.T) {
 		resp, err := s.ScaleServingTask(context.Background(), &pb.ScaleServingTaskRequest{})
 		assert.Nil(t, resp)
 		assert.Error(t, err)
-		rpcErr, ok := err.(*errors.RPCError)
+		rpcErr := &errors.RPCError{}
+		ok := stderrors.As(err, &rpcErr)
 		assert.True(t, ok)
 		assert.Equal(t, codes.Unimplemented, rpcErr.ErrorCode)
 	})
@@ -940,7 +951,8 @@ func TestUnimplementedMethods(t *testing.T) {
 		resp, err := s.CancelScaleServingTask(context.Background(), &pb.InferenceResourceOpRequest{})
 		assert.Nil(t, resp)
 		assert.Error(t, err)
-		rpcErr, ok := err.(*errors.RPCError)
+		rpcErr := &errors.RPCError{}
+		ok := stderrors.As(err, &rpcErr)
 		assert.True(t, ok)
 		assert.Equal(t, codes.Unimplemented, rpcErr.ErrorCode)
 	})
@@ -949,7 +961,8 @@ func TestUnimplementedMethods(t *testing.T) {
 		resp, err := s.StartServingTask(context.Background(), &pb.InferenceResourceOpRequest{})
 		assert.Nil(t, resp)
 		assert.Error(t, err)
-		rpcErr, ok := err.(*errors.RPCError)
+		rpcErr := &errors.RPCError{}
+		ok := stderrors.As(err, &rpcErr)
 		assert.True(t, ok)
 		assert.Equal(t, codes.Unimplemented, rpcErr.ErrorCode)
 	})
@@ -958,7 +971,8 @@ func TestUnimplementedMethods(t *testing.T) {
 		resp, err := s.StopServingTask(context.Background(), &pb.InferenceResourceOpRequest{})
 		assert.Nil(t, resp)
 		assert.Error(t, err)
-		rpcErr, ok := err.(*errors.RPCError)
+		rpcErr := &errors.RPCError{}
+		ok := stderrors.As(err, &rpcErr)
 		assert.True(t, ok)
 		assert.Equal(t, codes.Unimplemented, rpcErr.ErrorCode)
 	})
@@ -967,7 +981,8 @@ func TestUnimplementedMethods(t *testing.T) {
 		resp, err := s.ReportScopedServingTaskByState(context.Background(), &pb.ScopedInferenceResourceOpRequest{})
 		assert.Nil(t, resp)
 		assert.Error(t, err)
-		rpcErr, ok := err.(*errors.RPCError)
+		rpcErr := &errors.RPCError{}
+		ok := stderrors.As(err, &rpcErr)
 		assert.True(t, ok)
 		assert.Equal(t, codes.Unimplemented, rpcErr.ErrorCode)
 	})
@@ -1068,7 +1083,8 @@ func TestPublishServingTask(t *testing.T) {
 
 		assert.Error(t, err)
 		assert.Nil(t, resp)
-		rpcErr, ok := err.(*errors.RPCError)
+		rpcErr := &errors.RPCError{}
+		ok := stderrors.As(err, &rpcErr)
 		assert.True(t, ok)
 		assert.Equal(t, codes.PublishFailedByConflict, rpcErr.ErrorCode)
 		mockTaskMgr.AssertExpectations(t)
@@ -1108,7 +1124,8 @@ func TestPublishServingTask(t *testing.T) {
 
 		assert.Error(t, err)
 		assert.Nil(t, resp)
-		rpcErr, ok := err.(*errors.RPCError)
+		rpcErr := &errors.RPCError{}
+		ok := stderrors.As(err, &rpcErr)
 		assert.True(t, ok)
 		assert.Equal(t, codes.PublishFailedByConflict, rpcErr.ErrorCode)
 		mockTaskMgr.AssertExpectations(t)

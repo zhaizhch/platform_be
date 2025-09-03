@@ -1,3 +1,4 @@
+// Package iamclient implements the IAM client.
 package iamclient
 
 import (
@@ -10,7 +11,7 @@ import (
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 )
 
-// 定义模式权限结构
+// ModePermissions 定义模式权限结构
 type ModePermissions struct {
 	UserMode       string // 用户模式下的权限
 	ManagementMode string // 管理模式下的权限
@@ -105,7 +106,7 @@ func CheckAuth(ctx context.Context, h *common.Header, action string, queueID *ty
 
 	// TODO - 调用IAM的接口验证权限，并在需要时转换错误返回
 	// 这里应该调用实际的IAM服务来验证用户是否具有指定的权限
-	_ = permission // 暂时忽略权限参数，等待实际实现
+	_, _, _ = ctx, queueID, permission // 暂时忽略权限参数，等待实际实现
 	return nil
 }
 
@@ -124,6 +125,7 @@ func CheckAuth(ctx context.Context, h *common.Header, action string, queueID *ty
 // - err error：获取失败时的错误信息
 func GetOrgUnitUserTree(ctx context.Context, h *common.Header) (orgs, projs map[types.UUID]string, err error) {
 	// TODO - 调用ProjMgmt的接口，返回用户模式下的组织字典和项目字典，并在需要时转换错误返回
+	_, _ = ctx, h // 等待实际实现
 	return nil, nil, nil
 }
 
@@ -142,5 +144,6 @@ func GetOrgUnitUserTree(ctx context.Context, h *common.Header) (orgs, projs map[
 // - err error：获取失败时的错误信息
 func GetOrgUnitMgmtTree(ctx context.Context, h *common.Header) (orgs, projs map[types.UUID]string, err error) {
 	// TODO - 调用ProjMgmt的接口，返回管理模式下的组织字典和项目字典，并在需要时转换错误返回
+	_, _ = ctx, h // 等待实际实现
 	return nil, nil, nil
 }
