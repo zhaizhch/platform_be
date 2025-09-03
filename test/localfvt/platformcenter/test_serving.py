@@ -107,7 +107,7 @@ class TestServingManager:
         headers.update(basic_auth_header)
         status, _, res_body = client.get("/api/v2/onlineinference", headers=headers)
         assert status == 200
-        assert res_body.paging.total > 0, "查询在线推理列表失败"
+        assert int(res_body.paging.total) > 0, "查询在线推理列表失败"
         print(f"获取在线推理列表成功: {res_body}")
 
         # 查询推理任务详情(过滤条件)
@@ -309,7 +309,7 @@ class TestServingManager:
         query_time = time.time() - start_time
 
         assert status == 200, f"查询失败，状态码: {status}"
-        assert res_body.paging.total >= 80 , f"查询记录数量不符合预期，实际: {res_body.paging.total}"
+        assert int(res_body.paging.total) >= 80 , f"查询记录数量不符合预期，实际: {res_body.paging.total}"
 
         print(f"  ✅ 无条件查询成功，耗时: {query_time:.3f}秒，总记录数: {res_body.paging.total}")
 

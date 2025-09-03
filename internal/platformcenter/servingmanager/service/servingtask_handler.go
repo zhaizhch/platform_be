@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	stderrors "errors"
-	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -129,16 +128,6 @@ func (s *Service) ListServingTask(
 	}
 	results := make([]*pb.ServingTaskInfo, 0, len(_list))
 
-	// bounds-checked int64 -> int32 conversion for paging total
-	var total32 int32
-	if total > math.MaxInt32 {
-		total32 = math.MaxInt32
-	} else if total < 0 {
-		total32 = 0
-	} else {
-		// #nosec G115: safe after explicit bounds check above
-		total32 = int32(total)
-	}
 	for _, st := range _list {
 		results = append(results, st.ToDTO())
 	}
@@ -146,7 +135,7 @@ func (s *Service) ListServingTask(
 	return &pb.ListServingTaskResponse{
 		List: results,
 		Paging: &common.PagingInfo{
-			Total:    total32,
+			Total:    total,
 			PageSize: params.Paging.PageSize,
 			Page:     params.Paging.Page,
 		},
