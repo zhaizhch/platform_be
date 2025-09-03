@@ -55,5 +55,8 @@ func (q *quotaAccessor) UpdateComputeQuotaItems(db *gorm.DB, quotaItems []*api.Q
 
 // DeleteComputeQuotaItems defines the method to delete computing quota items from the database
 func (q *quotaAccessor) DeleteComputeQuotaItems(db *gorm.DB, quotaItems []*api.QuotaComputingItem) error {
+	if len(quotaItems) == 0 {
+		return nil // No items to delete
+	}
 	return db.Delete(quotaItems).Error
 }

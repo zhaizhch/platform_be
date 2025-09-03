@@ -103,17 +103,6 @@ func (pcqm PriorityComputingQuotaMap) DeepCopy() PriorityComputingQuotaMap {
 	return result
 }
 
-// Sub subtracts used quota from total quota. minuend is superset of subtrahend.
-func (pcqm PriorityComputingQuotaMap) Sub(subtrahend PriorityComputingQuotaMap) {
-	for priority, subtrahendQuotaMap := range subtrahend {
-		quotaMap, ok := pcqm[priority]
-		if !ok {
-			panic(fmt.Sprintf("subtrahend priority(%v) not found in minuend", priority))
-		}
-		quotaMap.Sub(subtrahendQuotaMap)
-	}
-}
-
 // HasEnoughQuota checks if the current priority computing quota map has enough quota to satisfy the requested quota map.
 func (pcqm PriorityComputingQuotaMap) HasEnoughQuota(request PriorityComputingQuotaMap) error {
 	for priority, reqQuota := range request {
@@ -177,6 +166,27 @@ func (pcqm PriorityComputingQuotaMap) ToPbEntityQuota() *pbcenter.EntityQuota {
 	return entityQuota
 }
 
+// Add adds requested resources to the existing priority computing quota map.
+func (pcqm PriorityComputingQuotaMap) Add(addends PriorityComputingQuotaMap) {
+	for priority, computingQuotaMap := range addends {
+		if _, exists := pcqm[priority]; !exists {
+			pcqm[priority] = make(ComputingQuotaMap)
+		}
+		pcqm[priority].Add(computingQuotaMap)
+	}
+}
+
+// Sub subtracts used quota from total quota. minuend is superset of subtrahend.
+func (pcqm PriorityComputingQuotaMap) Sub(subtrahend PriorityComputingQuotaMap) {
+	for priority, subtrahendQuota := range subtrahend {
+		minuendQuota, ok := pcqm[priority]
+		if !ok {
+			panic(fmt.Sprintf("subtrahend priority(%v) not found in minuend", priority))
+		}
+		minuendQuota.Sub(subtrahendQuota)
+	}
+}
+
 // PbEntityQuotaToPriorityComputingQuotaMap converts a protobuf EntityQuota to a PriorityComputingQuotaMap.
 func PbEntityQuotaToPriorityComputingQuotaMap(entityQuota *pbcenter.EntityQuota) PriorityComputingQuotaMap {
 	par := make(PriorityComputingQuotaMap)
@@ -229,4 +239,28 @@ func (r QPComputingQuotaMap) DeepCopy() QPComputingQuotaMap {
 		result[id] = priorityAcceleratorResource.DeepCopy()
 	}
 	return result
+}
+
+// PbComputingQuotaItemToQuotaComputingItem converts a pbcommon.ComputingQuotaItem to a QuotaComputingItem.
+func PbComputingQuotaItemToQuotaComputingItem(quotaItem *pbcommon.ComputingQuotaRequestItem) *QuotaComputingItem {
+	return &QuotaComputingItem{
+		Priority:         quotaItem.Priority,
+		MachineModel:     quotaItem.ResourceSpec.MachineModel,
+		CpuCores:         quotaItem.ResourceSpec.CpuCores,
+		HostMemMiB:       quotaItem.ResourceSpec.HostMemMib,
+		AcceleratorCount: quotaItem.ResourceSpec.AcceleratorCount,
+	}
+}
+
+// PbComputingQuotaItemsToQuotaComputingItems converts a slice of pbcommon.ComputingQuotaItem to
+// a slice of QuotaComputingItem.
+func PbComputingQuotaItemsToQuotaComputingItems(
+	quotaItems []*pbcommon.ComputingQuotaRequestItem,
+) []*QuotaComputingItem {
+	quotaComputingItems := make([]*QuotaComputingItem, len(quotaItems))
+	for _, quotaItem := range quotaItems {
+		quotaComputingItem := PbComputingQuotaItemToQuotaComputingItem(quotaItem)
+		quotaComputingItems = append(quotaComputingItems, quotaComputingItem)
+	}
+	return quotaComputingItems
 }

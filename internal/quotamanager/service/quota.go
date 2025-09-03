@@ -61,12 +61,19 @@ func (s *QuotaManagerService) CreateQuota(ctx context.Context, request *pbcenter
 
 // UpdateQuota updates the quota for a given entity.
 func (s *QuotaManagerService) UpdateQuota(ctx context.Context, req *pbcenter.UpdateQuotaRequest) (*pbcommon.SuccessResponse, error) {
+	// TODO 权限校验 && 参数检查
+	// 1. 是否一个卡型只出现一次
+	// 2. 是否保障型资源大于等于高优资源
 	return nil, nil
 }
 
 // UpdateComputingQuota updates the computing quota for a given entity.
 func (s *QuotaManagerService) UpdateComputingQuota(ctx context.Context, req *pbcenter.UpdateComputingQuotaRequest) (*pbcommon.SuccessResponse, error) {
-	return nil, nil
+	err := s.manager.UpdateComputingQuota(ctx, req)
+	if err != nil {
+		return nil, errors.NewRPCErrorf(codes.QuotaUpdateErr, "update computing quota failed: %v", err)
+	}
+	return &pbcommon.SuccessResponse{Id: req.EntityId}, nil
 }
 
 // UpdateStorageQuota updates the storage quota for a given entity.
