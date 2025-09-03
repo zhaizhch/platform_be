@@ -331,7 +331,7 @@ func (s *JobManagerService) ListJobs(ctx context.Context, req *pb.ListJobsReques
 	}, nil
 }
 
-func buildPagingInfo(pagingReq *commonpb.PagingRequest, total *int32) *commonpb.PagingInfo {
+func buildPagingInfo(pagingReq *commonpb.PagingRequest, total *int64) *commonpb.PagingInfo {
 	pagingInfo := &commonpb.PagingInfo{}
 	if pagingReq != nil {
 		pagingInfo.Page = pagingReq.Page

@@ -18,7 +18,7 @@ type (
 	JobRepoInterface interface {
 		AddJob(ctx context.Context, tx *gorm.DB, job *domain.Job) error
 		GetJob(ctx context.Context, tx *gorm.DB, id types.UUID) (*domain.Job, error)
-		ListJobs(ctx context.Context, tx *gorm.DB, req *pb.ListJobsRequest) ([]*domain.Job, *int32, error)
+		ListJobs(ctx context.Context, tx *gorm.DB, req *pb.ListJobsRequest) ([]*domain.Job, *int64, error)
 		UpdateJob(ctx context.Context, tx *gorm.DB, job *domain.Job) error
 		DeleteJobs(ctx context.Context, tx *gorm.DB, jobs []*domain.Job) error
 	}
@@ -123,9 +123,9 @@ func doPaging(tx *gorm.DB, paging *commonpb.PagingRequest) *gorm.DB {
 }
 
 // ListJobs implements JobRepoInterface.
-func (j *jobRepo) ListJobs(ctx context.Context, tx *gorm.DB, req *pb.ListJobsRequest) ([]*domain.Job, *int32, error) {
+func (j *jobRepo) ListJobs(ctx context.Context, tx *gorm.DB, req *pb.ListJobsRequest) ([]*domain.Job, *int64, error) {
 	var jobs []*domain.Job
-	var total *int32
+	var total *int64
 	var err error
 
 	tx = tx.WithContext(ctx).Model(&domain.Job{})
@@ -137,8 +137,7 @@ func (j *jobRepo) ListJobs(ctx context.Context, tx *gorm.DB, req *pb.ListJobsReq
 		if err = tx.Count(&tmpTotal).Error; err != nil {
 			return nil, nil, err
 		}
-		tmpTotal32 := int32(tmpTotal)
-		total = &tmpTotal32
+		total = &tmpTotal
 	}
 
 	tx = doPaging(tx, req.Paging)

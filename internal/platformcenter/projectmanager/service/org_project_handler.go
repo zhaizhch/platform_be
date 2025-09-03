@@ -46,7 +46,7 @@ func (s *PlatformPMService) GetOrgUnitList(ctx context.Context, request *pb.GetO
 			Page: &common.PagingInfo{
 				PageSize: int32(queryParams.PageSize),
 				Page:     int32(queryParams.PageNo),
-				Total:    int32(total),
+				Total:    total,
 			},
 		}, nil
 
@@ -76,7 +76,7 @@ func (s *PlatformPMService) GetOrgUnitList(ctx context.Context, request *pb.GetO
 			Page: &common.PagingInfo{
 				PageSize: int32(queryParams.PageSize),
 				Page:     int32(queryParams.PageNo),
-				Total:    int32(total),
+				Total:    total,
 			},
 		}, nil
 	}

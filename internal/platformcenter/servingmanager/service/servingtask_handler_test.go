@@ -530,7 +530,7 @@ func TestListServingTask(t *testing.T) {
 		assert.NoError(t, err)
 		assert.NotNil(t, resp)
 		assert.Len(t, resp.List, 1)
-		assert.Equal(t, int32(1), resp.Paging.Total)
+		assert.Equal(t, int64(1), resp.Paging.Total)
 		assert.Equal(t, "task1", resp.List[0].Name)
 		mockTaskMgr.AssertExpectations(t)
 	})

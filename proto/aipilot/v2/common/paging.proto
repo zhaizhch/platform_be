@@ -25,5 +25,5 @@ message PagingRequest {
 message PagingInfo {
   int32 page_size = 1;
   int32 page = 2;  // page number, starts from 1
-  int32 total = 3; // total records count
+  int64 total = 3; // total records count
 }
