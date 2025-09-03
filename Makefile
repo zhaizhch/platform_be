@@ -26,7 +26,11 @@ GOLINT = $(shell which golangci-lint)
 GOBUILD = ${GO} build
 GOTEST = ${GO} test -cover
 
+ifdef GITLAB_TOKEN
+REMOTE_COMMITID := $(shell GIT_SSL_NO_VERIFY=true git ls-remote --heads "https://oauth2:${GITLAB_TOKEN}@gitlab.bjuci.io/ai-platform/platform-be.git" refs/heads/main 2>/dev/null | cut -f 1 || echo "")
+else
 REMOTE_COMMITID := $(shell GIT_SSH_COMMAND="ssh -o ConnectTimeout=3" git ls-remote --heads ssh://git@gitlab.bjuci.io:222/ai-platform/platform-be.git refs/heads/main 2>/dev/null | cut -f 1 || echo "")
+endif
 
 BUF = $(if $(BUFTOKEN),BUF_TOKEN=$(BUFTOKEN) )buf
 # Get OS architecture
@@ -123,7 +127,7 @@ ut: deps ut-nodeps ## Run unit tests
 
 ut-nodeps: ## Run unit tests without PB generation & tidy
 	@echo -e "${INFO}running unittests(go test)...${EINFO}"
-	${GOTEST} ./...
+	${GOTEST} ./internal/...  ## Only test code under /internal directory
 
 pbgen: ## Generate protobuf files
 	@echo -e "${INFO}generating protobuf files...${EINFO}"

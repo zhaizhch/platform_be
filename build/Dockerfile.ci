@@ -1,0 +1,28 @@
+# 使用指定版本的基础镜像
+# FQIN: hub.bjuci.io/common/golang-builder:v1.25.0
+FROM golangci/golangci-lint:v2.4.0-alpine
+
+# 配置 Alpine 使用国内镜像源以加速下载
+RUN sed -i 's/dl-cdn.alpinelinux.org/mirrors.aliyun.com/g' /etc/apk/repositories
+
+# 更新包索引并安装 make、ssh 客户端和时区数据
+RUN apk update && \
+    apk add --no-cache make openssh-client tzdata iproute2
+
+# 设置时区为东八区（上海）
+RUN ln -sf /usr/share/zoneinfo/Asia/Shanghai /etc/localtime && \
+    echo "Asia/Shanghai" > /etc/timezone
+
+# 设置 Go 环境变量
+RUN go env -w GOPRIVATE=gitlab.bjuci.io && \
+    go env -w CGO_ENABLED=0 && \
+    go env -w GOPROXY=https://goproxy.cn,direct
+
+# 安装指定版本的 buf
+RUN go install github.com/bufbuild/buf/cmd/buf@v1.56.0
+
+# 确保工具安装成功并可执行
+RUN buf --version && make --version && ssh -V
+
+# 验证时区设置
+RUN date

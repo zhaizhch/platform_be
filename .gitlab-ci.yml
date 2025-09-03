@@ -7,14 +7,10 @@ variables:
   
 fvt-job:
   stage: fvt
-  image: hub.bjuci.io/common/golangci-lint:v2.4.0.1
+  image: hub.bjuci.io/common/golang-builder:v1.25.0
   tags:
     - docker
   before_script:
-    - go env -w GOPRIVATE=gitlab.bjuci.io
-    - go env -w CGO_ENABLED=0
-    - go env -w GOPROXY=https://goproxy.cn,direct
-    - go mod download
     - python3 -m venv venv
     - source venv/bin/activate
     - pip config set global.index-url https://pypi.tuna.tsinghua.edu.cn/simple

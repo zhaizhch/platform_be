@@ -1,5 +1,5 @@
 # 第一阶段：通用构建环境
-FROM hub.bjuci.io/common/golangci-lint:v2.4.0.1 AS builder
+FROM hub.bjuci.io/common/golang-builder:v1.25.0 AS builder
 ARG BUILD_TIME
 ARG BUILD_NO
 ARG VERSION

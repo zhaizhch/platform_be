@@ -262,15 +262,15 @@ func (s *TicketManagerService) handleBusinessError(err error) error {
 	// Handle specific business errors
 	switch {
 	case errors.Is(err, api.ErrNotFound):
-		return commonerrors.NewRPCErrorf(codes.TicketNotFound, err.Error())
+		return commonerrors.NewRPCErrorf(codes.TicketNotFound, "%s", err.Error())
 	case errors.Is(err, api.ErrValidation):
-		return commonerrors.NewRPCErrorf(codes.InvalidArguments, err.Error())
+		return commonerrors.NewRPCErrorf(codes.InvalidArguments, "%s", err.Error())
 	case errors.Is(err, api.ErrPermissionDenied):
-		return commonerrors.NewRPCErrorf(codes.PermissionDenied, err.Error())
+		return commonerrors.NewRPCErrorf(codes.PermissionDenied, "%s", err.Error())
 	case errors.Is(err, api.ErrUnauthenticated):
-		return commonerrors.NewRPCErrorf(codes.Unauthenticated, err.Error())
+		return commonerrors.NewRPCErrorf(codes.Unauthenticated, "%s", err.Error())
 	case errors.Is(err, api.ErrAlreadyExists):
-		return commonerrors.NewRPCErrorf(codes.TicketAlreadyExists, err.Error())
+		return commonerrors.NewRPCErrorf(codes.TicketAlreadyExists, "%s", err.Error())
 	case errors.Is(err, api.ErrInternal):
 		return commonerrors.NewRPCErrorf(codes.UnknownInternalError, "internal server error")
 	default:
