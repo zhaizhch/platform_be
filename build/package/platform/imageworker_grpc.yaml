@@ -1,0 +1,32 @@
+name: &Name ImageWorker
+kind: grpc-server
+meta:
+  ports:
+    grpc: 7050
+    metrics: 7060
+
+exposes:
+  grpc:
+    kind: grpc-endpoint
+    port: ${meta.ports.grpc}
+    services:
+      - name: ImageWorkerService
+        pystub: aipilot.v2.imageworker.imageworker_pb2_grpc:ImageWorkerServiceStub
+
+commands:
+  start:
+    cmds:
+      - ./bin/imageworker
+    flags:
+      name: *Name
+      service-port: ${meta.ports.grpc}
+      monitor-port: ${meta.ports.metrics}
+      config-path: configs/**/[^.]*.yaml
+
+localfvt:
+  scope: case
+  patches:
+    - action: allocate-port
+      target: meta.ports.grpc
+    - action: allocate-port
+      target: meta.ports.metrics
