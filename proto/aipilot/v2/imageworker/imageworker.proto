@@ -1,0 +1,11 @@
+// 指定使用的 Protocol Buffers 语法版本为 proto3
+syntax = "proto3";
+
+// 定义包名，用于防止命名冲突，通常与目录结构相关
+package aipilot.v2.imageworker;
+
+// 指定为 Go 语言生成的 .pb.go 文件所在的 Go 模块路径
+option go_package = "gitlab.bjuci.io/platform-be/proto/aipilot/v2/imageworker";
+
+// 定义镜像管理服务
+service ImageWorkerService {}
