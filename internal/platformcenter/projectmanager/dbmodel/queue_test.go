@@ -191,7 +191,7 @@ func (s *QueueTestSuite) TestQueue() {
 	db := s.DB()
 	pmDB := NewDBModel(db)
 
-	tests := []struct {
+	tests := []*struct {
 		query             api.QueueQuery
 		expectedErr       error
 		expectQueueIDList []types.UUID
