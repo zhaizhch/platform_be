@@ -1,8 +1,10 @@
+// Package repo provides repository interfaces and implementations for ticket management.
 package repo
 
 import (
 	"context"
 
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/api"
 
 	"gorm.io/gorm"
@@ -15,11 +17,17 @@ type TicketRepo interface {
 
 	// CreateTicketLog create ticket activity log
 	CreateTicketLog(ctx context.Context, db *gorm.DB, log *api.TicketLog) error
+
+	// ListTickets list tickets with filters
+	ListTickets(ctx context.Context, db *gorm.DB, req *api.ListTicketsParams) ([]*api.Ticket, int64, error)
+
+	// GetTicketByID get ticket by ID
+	GetTicketByID(ctx context.Context, db *gorm.DB, ticketID types.UUID) (*api.Ticket, error)
 }
 
-type ticketRepo struct {
-}
+type ticketRepo struct{}
 
+// NewTicketRepo creates and returns a new instance of ticketRepo
 func NewTicketRepo() TicketRepo {
 	return &ticketRepo{}
 }

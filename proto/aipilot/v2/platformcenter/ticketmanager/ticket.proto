@@ -5,7 +5,6 @@ package aipilot.v2.platformcenter.ticketmanager;
 
 import "validate/validate.proto";
 import "google/api/annotations.proto";
-import "google/protobuf/empty.proto";
 import "google/protobuf/struct.proto";
 
 import "aipilot/v2/common/header.proto";
@@ -80,12 +79,13 @@ message ActivityLog {
   string new_status = 6;            // New status
   string comment = 7;               // Comment/Remark
   string created_at = 8;            // Creation time
+  string operator_email = 9;        // Operator email
 }
 
 // Data import ticket creation request fields
 message DataImportCreateInfo {
   string dataset_id = 1 [(validate.rules).string = {ignore_empty: false, uuid: true}];
-  string version_id = 2 [(validate.rules).string = {ignore_empty: false, pattern: "^[a-zA-Z0-9._]+-[0-9]{16,19}$"}];
+  string version_id = 2 [(validate.rules).string = {ignore_empty: false, uuid: true}];
   string category = 3 [(validate.rules).string = {in: ["LLM_FT", "OTHERS"]}];
   string format = 4 [(validate.rules).string = {in: ["ALPACA_FT", "SHAREGPT_FT", "OPENAI_FT", "OTHERS"]}];
   string path = 5 [(validate.rules).string = {ignore_empty: false, min_len: 1, max_len: 200}];
@@ -109,7 +109,7 @@ message DataImportResponseInfo {
 // Model import ticket creation request fields
 message ModelImportCreateInfo {
   string model_id = 1 [(validate.rules).string = {ignore_empty: false, uuid: true}];
-  string version_id = 2 [(validate.rules).string = {ignore_empty: false, pattern: "^[a-zA-Z0-9._]+-[0-9]{16,19}$"}];
+  string version_id = 2 [(validate.rules).string = {ignore_empty: false, uuid: true}];
   string path = 3 [(validate.rules).string = {ignore_empty: false, min_len: 1, max_len: 200}];
   int64 size = 4 [(validate.rules).int64 = {gte: 0}]; // Size in bytes
 }
@@ -141,7 +141,7 @@ message TicketListItem {
   string project_name = 12;         // Project name
   int64  admin_operator_id = 13;     //  last admin who operated on the ticket
   string admin_operator_name = 14;    // admin operator name
-  // 终态工单，表示从工单创建到终态的时间间隔；非终态工单，表示从工单创建到当前的时间间隔
+  // 非终态工单，表示从工单创建到当前的时间间隔，终态工单不显示
   int64 duration = 15;      // Duration in seconds (from creation to completion/close/now)
 }
 
@@ -160,6 +160,7 @@ message CreateTicketRequest {
     ModelImportCreateInfo model_import_info = 16;
     google.protobuf.Struct general_info = 17; // For other types of tickets
   }
+  optional string ticket_id = 18 [(validate.rules).string.uuid = true]; // 如指定工单ID，表示基于该工单复制创建新工单
 }
 
 // Get ticket by id request
@@ -200,7 +201,11 @@ message GetTicketByIdResponse {
   string organization_name = 17;      // Organization name
   string project_id = 18;
   string project_name = 19;          // Project name
-  int64 duration = 20;              // Duration in seconds (from creation to completion/close/now)
+  int64 duration = 20;              // Duration in seconds (from creation to now, for open ticket)
+  
+  // email
+  string creator_email = 21;         // Ticket creator email
+  string admin_operator_email = 22;  // admin operator email
 }
 
 // Ticket action enumeration
@@ -227,25 +232,24 @@ message UpdateTicketRequest {
 // List tickets request
 message ListTicketsRequest {
   aipilot.v2.common.Header header = 1;
-  aipilot.v2.common.PagingRequest paging_request = 2;
+  aipilot.v2.common.PagingRequest paging = 2;
 
-  string scope = 11 [(validate.rules).string = {in: ["MY", "ALL"]}]; // Query scope: my tickets or all tickets
-  repeated TicketType type = 12; // Filter by ticket type (checkbox - multiple selection)
-  repeated TicketStatus status = 13;   // Filter by ticket status (checkbox - multiple selection)
-  optional string title = 14;      // Filter by ticket title
+  repeated TicketType type = 11; // Filter by ticket type (checkbox - multiple selection)
+  repeated TicketStatus status = 12;   // Filter by ticket status (checkbox - multiple selection)
+  optional string title = 13;      // Filter by ticket title
   
   // Date range filters
-  optional string created_at_start = 15;  // Start date for creation date filter (YYYY-MM-DD format, e.g., 2025-03-06)
-  optional string created_at_end = 16;    // End date for creation date filter (YYYY-MM-DD format, e.g., 2025-03-08)
+  optional string created_at_start = 14;  // Start date for creation date filter (YYYY-MM-DD format, e.g., 2025-03-06)
+  optional string created_at_end = 15;    // End date for creation date filter (YYYY-MM-DD format, e.g., 2025-03-08)
   
   // Organization and project filters
-  optional string organization_id = 17 [(validate.rules).string.uuid = true];  // Filter by organization id 
-  repeated string project_id = 28 [(validate.rules).repeated.items.string.uuid = true];       // Filter by project id (checkbox - multiple selection)
+  optional string organization_id = 16 [(validate.rules).string.uuid = true];  // Filter by organization id 
+  repeated string project_id = 17 [(validate.rules).repeated.items.string.uuid = true];       // Filter by project id (checkbox - multiple selection)
 }
 
 // List tickets response
 message ListTicketsResponse {
-  aipilot.v2.common.PagingInfo paging_info = 1;
+  aipilot.v2.common.PagingInfo paging = 1;
   repeated TicketListItem tickets = 2;
 }
 
