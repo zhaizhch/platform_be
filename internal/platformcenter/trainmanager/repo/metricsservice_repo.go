@@ -2,9 +2,9 @@ package repo
 
 import (
 	"context"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/common"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/common"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
 
 	"gorm.io/gorm"
@@ -19,28 +19,49 @@ func NewMetricsServiceRepo() MetricsServiceInterface {
 }
 
 // CreateBatch 新增若干条训练任务指标详情记录
-func (r *MetricsServiceRepo) CreateBatch(ctx context.Context, tx *gorm.DB, metrics *[]entity.TrainMetricsDetailEntity) error {
+func (r *MetricsServiceRepo) CreateBatch(
+	ctx context.Context,
+	tx *gorm.DB,
+	metrics *[]entity.TrainMetricsDetailEntity,
+) error {
 	return tx.WithContext(ctx).CreateInBatches(metrics, 100).Error
 }
 
-func (r *MetricsServiceRepo) ListMetrics(ctx context.Context, tx *gorm.DB, params common.TrainMetricsQueryParams) ([]*entity.TrainMetricsDetailEntity, error) {
+// ListMetrics 查询指定训练任务的指标详情。
+// 根据参数不同，可以查询:
+// 1. 指定训练任务的所有指标详情（通过Count参数）
+// 2. 指定训练任务指定步骤范围的指标详情（通过MinStep和MaxStep参数）
+// - ctx: 上下文
+// - tx: 事务/DB句柄
+// - params: 查询参数
+// 返回指标详情列表和错误信息。
+func (r *MetricsServiceRepo) ListMetrics(
+	ctx context.Context,
+	tx *gorm.DB,
+	params common.TrainMetricsQueryParams,
+) ([]*entity.TrainMetricsDetailEntity, error) {
 	// 根据参数判断查询类型
 	if params.MinStep != nil && params.MaxStep != nil {
 		// 按步骤范围查询
-
 		return r.listByTrainIDAndStep(ctx, tx, params.TrainID, *params.MinStep, *params.MaxStep)
-	} else if params.Count > 0 {
-		// 按数量查询最新记录
-
-		return r.listByTrainID(ctx, tx, params.TrainID, params.Count)
-	} else {
-		// 默认查询所有记录
-		return r.listByTrainID(ctx, tx, params.TrainID, 0)
 	}
+
+	if params.Count > 0 {
+		// 按数量查询最新记录
+		return r.listByTrainID(ctx, tx, params.TrainID, params.Count)
+	}
+
+	// 默认查询所有记录
+	return r.listByTrainID(ctx, tx, params.TrainID, 0)
 }
 
 // ListByTrainID 查询指定训练任务的所有指标详情
-func (r *MetricsServiceRepo) listByTrainID(ctx context.Context, tx *gorm.DB, trainID types.UUID, count int64) ([]*entity.TrainMetricsDetailEntity, error) {
+func (r *MetricsServiceRepo) listByTrainID(
+	ctx context.Context,
+	tx *gorm.DB,
+	trainID types.UUID,
+	count int64,
+) ([]*entity.TrainMetricsDetailEntity, error) {
 	var metrics []*entity.TrainMetricsDetailEntity
 
 	query := tx.WithContext(ctx).Where("train_id = ?", trainID)
@@ -52,6 +73,7 @@ func (r *MetricsServiceRepo) listByTrainID(ctx context.Context, tx *gorm.DB, tra
 
 	// 按 step 字段升序排列
 	query = query.Order("step ASC")
+
 	if err := query.Find(&metrics).Error; err != nil {
 		return nil, err
 	}
@@ -60,7 +82,12 @@ func (r *MetricsServiceRepo) listByTrainID(ctx context.Context, tx *gorm.DB, tra
 }
 
 // ListByTrainIDAndStep 获取指定训练任务指定步骤范围的指标详情
-func (r *MetricsServiceRepo) listByTrainIDAndStep(ctx context.Context, tx *gorm.DB, trainID types.UUID, minStep, maxStep float32) ([]*entity.TrainMetricsDetailEntity, error) {
+func (r *MetricsServiceRepo) listByTrainIDAndStep(
+	ctx context.Context,
+	tx *gorm.DB,
+	trainID types.UUID,
+	minStep, maxStep float32,
+) ([]*entity.TrainMetricsDetailEntity, error) {
 	var metrics []*entity.TrainMetricsDetailEntity
 
 	if err := tx.WithContext(ctx).
