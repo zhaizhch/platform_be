@@ -81,6 +81,40 @@ func GetHeaderInfo(in *common.Header) (userID int64, organization, projectID UUI
 	return userID, organization, projectID, traceID
 }
 
+// ExtractOrgAndProjectIDs extracts organization ID and project ID from request header context
+// Returns UUIDs which will be empty if not provided in the header
+// If provided in header, they must be valid UUIDs or an error is returned
+func ExtractOrgAndProjectIDs(in *common.Header) (orgID, projectID UUID, err error) {
+	// Handle case where context is nil
+	if in.GetContext() == nil {
+		return UUID{}, UUID{}, nil
+	}
+
+	// Extract organization ID from context
+	if orgStr := in.GetContext().GetOrganizationId(); orgStr != "" {
+		orgID, err = ParseUUID(orgStr)
+		if err != nil {
+			return UUID{}, UUID{}, errors.NewRPCErrorf(
+				codes.InvalidArguments,
+				"invalid organization ID format: %v",
+				err)
+		}
+	}
+
+	// Extract project ID from context
+	if projectStr := in.GetContext().GetProjectId(); projectStr != "" {
+		projectID, err = ParseUUID(projectStr)
+		if err != nil {
+			return UUID{}, UUID{}, errors.NewRPCErrorf(
+				codes.InvalidArguments,
+				"invalid project ID format: %v",
+				err)
+		}
+	}
+
+	return orgID, projectID, nil
+}
+
 // GetTraceInfo get Trace info by pbcommon.Header and return
 func GetTraceInfo(in *common.Header) (traceID string, debug bool) {
 	debug = false

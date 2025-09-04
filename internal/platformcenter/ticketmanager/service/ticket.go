@@ -2,18 +2,22 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
+	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/components"
+	commonerrors "gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
+	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/business"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/ticketmanager"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
 
@@ -26,7 +30,7 @@ type TicketManagerService struct {
 	ticketBusiness business.TicketBusiness
 }
 
-// NewTicketManagerService
+// NewTicketManagerService create service for ticket manager
 func NewTicketManagerService(comp components.PlatformComponents) (server.PlatformService, error) {
 	if comp.GetDB() == nil {
 		return nil, fmt.Errorf("DB instance is nil")
@@ -56,19 +60,221 @@ func (s *TicketManagerService) GetServiceHandlerRegisterFn() server.ServiceHandl
 }
 
 // CreateTicket function.
-func (s *TicketManagerService) CreateTicket(ctx context.Context, request *pb.CreateTicketRequest) (reply *pbcommon.SuccessResponse, err error) {
-	return &pbcommon.SuccessResponse{Id: types.NewUUID().String()}, nil
+func (s *TicketManagerService) CreateTicket(
+	ctx context.Context,
+	request *pb.CreateTicketRequest,
+) (reply *pbcommon.SuccessResponse, err error) {
+	// Step 1: Validate request headers
+	if err := types.ValidateHeader(request.Header, true, true, false, true); err != nil {
+		return nil, err
+	}
 
+	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+
+	logger.Infof("CreateTicket request received: %+v", request)
+
+	// Step 2: Validate ticket type - only DATA_IMPORT and MODEL_IMPORT are supported
+	if request.Type != pb.TicketType_DATA_IMPORT && request.Type != pb.TicketType_MODEL_IMPORT {
+		logger.Errorf("Invalid ticket type: %v", request.Type)
+		return nil, commonerrors.NewRPCErrorf(
+			codes.InvalidArguments,
+			"ticket type %v is not supported, only DATA_IMPORT and MODEL_IMPORT are allowed",
+			request.Type,
+		)
+	}
+
+	// TODO: 检查project状态，如果是冻结状态，不允许再创建相关的数据/模型导入类型工单
+
+	// Step 3: Convert protobuf request to api.Ticket
+	ticket, refTicketID, err := s.convertProtoToTicket(request)
+	if err != nil {
+		logger.Errorf("Failed to convert proto request: %v", err)
+		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "invalid request parameters: %v", err)
+	}
+
+	// Step 4: Call business layer to create ticket
+	ticketID, err := s.ticketBusiness.CreateTicket(ctx, ticket, refTicketID, &request.Comment)
+	if err != nil {
+		logger.Errorf("Business layer failed to create ticket: %v", err)
+		return nil, s.handleBusinessError(err)
+	}
+
+	logger.Infof("Ticket created successfully with ID: %s", ticketID.String())
+	return &pbcommon.SuccessResponse{Id: ticketID.String()}, nil
 }
 
-// UpdateTicket function.
-func (s *TicketManagerService) UpdateTicket(ctx context.Context, request *pb.UpdateTicketRequest) (reply *pbcommon.SuccessResponse, err error) {
-	return nil, status.Errorf(codes.Unimplemented, "method UpdateTicket not implemented")
-
+// UpdateTicket updates a ticket with the provided information
+func (s *TicketManagerService) UpdateTicket(
+	ctx context.Context,
+	request *pb.UpdateTicketRequest,
+) (*pbcommon.SuccessResponse, error) {
+	_, _ = ctx, request
+	return nil, status.Errorf(codes.Unimplemented.RPCCode, "method UpdateTicket not implemented")
 }
 
-// ListTickets function.
-func (s *TicketManagerService) ListTickets(ctx context.Context, request *pb.ListTicketsRequest) (reply *pb.ListTicketsResponse, err error) {
-	return nil, status.Errorf(codes.Unimplemented, "method ListTickets not implemented")
+// ListTickets lists tickets with optional filtering and paging.
+func (s *TicketManagerService) ListTickets(
+	ctx context.Context,
+	request *pb.ListTicketsRequest,
+) (*pb.ListTicketsResponse, error) {
+	// Step 1: Validate request headers and extract trace information
+	if err := types.ValidateHeader(request.Header, true, false, false, false); err != nil {
+		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "invalid request header: %v", err)
+	}
 
+	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+
+	// Log the incoming request for debugging and auditing
+	logger.Infof("ListTickets request received: %+v", request)
+
+	// TODO: 权限鉴定
+
+	// Step 2: Build and validate query parameters
+	params, err := buildTicketsQueryParams(request)
+	if err != nil {
+		logger.Errorf("Failed to build query parameters: %v", err)
+		return nil, err
+	}
+
+	logger.Infof(
+		"Query parameters built successfully - OrganizationID: %v, ProjectIDs: %v, CreatorID: %d, Page: %d, PageSize: %d",
+		params.OrganizationID,
+		params.ProjectIDs,
+		params.CreatorID,
+		params.Page,
+		params.PageSize,
+	)
+
+	// Step 3: Execute business logic to retrieve tickets
+	ticketList, total, err := s.ticketBusiness.ListTickets(ctx, params)
+	if err != nil {
+		logger.Errorf("Business layer failed to list tickets: %v", err)
+		return nil, commonerrors.NewRPCErrorf(codes.ListServingTaskFailed, "failed to list tickets: %v", err)
+	}
+
+	logger.Infof("Successfully retrieved %d tickets out of %d total", len(ticketList), total)
+
+	// Step 4: Convert business objects to protobuf format
+	protoTickets := convertBizTicketsToProto(ticketList)
+	logger.Debugf("Converted %d business tickets to proto format", len(protoTickets))
+
+	// Step 5: Build response with pagination information
+	response := &pb.ListTicketsResponse{
+		Tickets: protoTickets,
+		Paging: &pbcommon.PagingInfo{
+			Total:    total,
+			Page:     params.Page,
+			PageSize: params.PageSize,
+		},
+	}
+
+	logger.Infof("ListTickets completed successfully - Returned %d tickets, Total: %d, Page: %d",
+		len(protoTickets), total, params.Page)
+
+	return response, nil
+}
+
+// buildTicketsQueryParams constructs query parameters from the ListTicketsRequest.
+func buildTicketsQueryParams(req *pb.ListTicketsRequest) (*api.ListTicketsParams, error) {
+	// Initialize base parameters with common filters
+	params := &api.ListTicketsParams{
+		Paging:         types.NewPagingFromRequest(req.Paging),
+		Title:          req.Title,
+		CreatedAtStart: req.CreatedAtStart,
+		CreatedAtEnd:   req.CreatedAtEnd,
+	}
+
+	// Convert and validate ticket types filter
+	if len(req.Type) > 0 {
+		params.Types = make([]string, len(req.Type))
+		for i, ticketType := range req.Type {
+			params.Types[i] = ticketType.String()
+		}
+	}
+
+	// Convert and validate ticket statuses filter
+	if len(req.Status) > 0 {
+		params.Statuses = make([]string, len(req.Status))
+		for i, ticketStatus := range req.Status {
+			params.Statuses[i] = ticketStatus.String()
+		}
+	}
+
+	// Apply context-based filtering and access control
+	err := applyContextFilters(req, params)
+	if err != nil {
+		return nil, err
+	}
+
+	// TODO: Implement admin-level filtering for cross-organization/project access
+
+	return params, nil
+}
+
+// applyContextFilters applies context-based filtering from request header to query parameters
+func applyContextFilters(req *pb.ListTicketsRequest, params *api.ListTicketsParams) error {
+	// Check if header and context are present
+	if req.Header == nil || req.Header.Context == nil {
+		return nil
+	}
+
+	// Set organization ID and project ID from context
+	orgID, projectID, err := types.ExtractOrgAndProjectIDs(req.Header)
+	if err != nil {
+		return err
+	}
+
+	// Apply organization and project filters if provided
+	if !orgID.IsEmpty() {
+		params.OrganizationID = orgID
+	}
+
+	if !projectID.IsEmpty() {
+		params.ProjectIDs = []types.UUID{projectID}
+	}
+
+	// Apply user-specific access control based on management mode
+	ctx := req.Header.Context
+	if !ctx.InManagementMode {
+		// User mode: restrict to user's own tickets
+		if params.CreatorID == 0 {
+			params.CreatorID = req.Header.User.Id
+		} else if params.CreatorID != req.Header.User.Id {
+			// Security check: prevent users from viewing others' tickets in user mode
+			return commonerrors.NewRPCErrorf(codes.PermissionDenied,
+				"permission denied: cannot view tickets owned by other users")
+		}
+	}
+
+	return nil
+}
+
+// handleBusinessError converts business layer errors to appropriate RPC errors
+func (s *TicketManagerService) handleBusinessError(err error) error {
+	if err == nil {
+		return nil
+	}
+
+	// Handle specific business errors
+	switch {
+	case errors.Is(err, api.ErrNotFound):
+		return commonerrors.NewRPCErrorf(codes.TicketNotFound, err.Error())
+	case errors.Is(err, api.ErrValidation):
+		return commonerrors.NewRPCErrorf(codes.InvalidArguments, err.Error())
+	case errors.Is(err, api.ErrPermissionDenied):
+		return commonerrors.NewRPCErrorf(codes.PermissionDenied, err.Error())
+	case errors.Is(err, api.ErrUnauthenticated):
+		return commonerrors.NewRPCErrorf(codes.Unauthenticated, err.Error())
+	case errors.Is(err, api.ErrAlreadyExists):
+		return commonerrors.NewRPCErrorf(codes.TicketAlreadyExists, err.Error())
+	case errors.Is(err, api.ErrInternal):
+		return commonerrors.NewRPCErrorf(codes.UnknownInternalError, "internal server error")
+	default:
+		// For unknown errors, return as internal error without exposing details
+		return commonerrors.NewRPCErrorf(codes.UnknownInternalError, "internal server error")
+	}
 }

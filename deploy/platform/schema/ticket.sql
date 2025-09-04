@@ -10,7 +10,7 @@ CREATE TABLE IF NOT EXISTS ticket (
     project_id UUID, -- 项目ID
     admin_operator_id BIGINT,
     extra_info JSONB NOT NULL, -- 存储 DataImportInfo, ModelImportInfo, or general_info
-    duration BIGINT, -- 工单处理时间，单位：秒，非终态为空
+    -- duration BIGINT, -- 工单处理时间，单位：秒，非终态为空(最新prd终态工单不展示该字段，废弃)
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     deleted_at TIMESTAMP WITH TIME ZONE
@@ -21,6 +21,12 @@ CREATE INDEX IF NOT EXISTS idx_ticket_organization_id ON ticket (organization_id
 CREATE INDEX IF NOT EXISTS idx_ticket_project_id ON ticket (project_id) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_ticket_created_at ON ticket (created_at) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_ticket_title ON ticket (title) WHERE deleted_at IS NULL;
+-- 防止非终态工单重复创建（仅针对 DATA_IMPORT 和 MODEL_IMPORT 类型）
+CREATE UNIQUE INDEX ux_ticket_nonfinal ON ticket (TYPE, (extra_info ->> 'version_id'))
+WHERE
+	status IN ('TO_BE_PROCESSED', 'PROCESSING', 'TO_BE_ACCEPTED')
+	AND type IN ('DATA_IMPORT', 'MODEL_IMPORT')
+	AND deleted_at IS NULL;
 
 -- 复合索引 - 支持列表查询的常见过滤条件组合
 CREATE INDEX IF NOT EXISTS idx_ticket_extra_info_dataset_version ON ticket ((extra_info->>'dataset_id'), (extra_info->>'version_id')) WHERE deleted_at IS NULL;

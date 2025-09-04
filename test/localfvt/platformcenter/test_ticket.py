@@ -1,69 +1,441 @@
 import pytest
+import uuid
 from test.localfvt.utils import header
 
 
-class TestTicketManagerSimple:
-    """简化的工单管理测试用例 - 展示如何利用现有框架"""
+class TestTicketManagerCreate:
+    """工单创建功能测试用例"""
 
     @pytest.mark.smoke
-    def test_ticket_basic_operations(self, ctx, platform_auth_headers):
-        """基础工单操作测试 - 使用现有的ctx fixture"""
-        # 使用现有的ctx fixture获取服务
+    def test_create_data_import_ticket_without_ticket_id(self, ctx, platform_auth_headers):
+        """创建数据导入工单 - 不指定参考工单ID"""
         platformcenter = ctx.grpc_server("PlatformCenter")
-        ctx.start_all()
+        platformcenter.start()
 
         client = platformcenter.client(endpoint="restful")
 
-        # 创建数据导入工单
+        # 创建数据导入工单，不指定ticket_id
         data_import_ticket = {
-            "title": "Test Data Import Ticket",
-            "description": "This is a test data import ticket",
+            "title": "Data Import Without Ref Ticket",
+            "description": "Test data import ticket creation without reference ticket ID",
             "type": "DATA_IMPORT",
-            "comment": "测试数据导入工单",
+            "comment": "数据导入工单测试 - 无参考工单",
             "data_import_info": {
-                "dataset_id": "550e8400-e29b-41d4-a716-446655440000",
-                "version_id": "v1.0-1953654644618346496",
+                "dataset_id": str(uuid.uuid4()),
+                "version_id": str(uuid.uuid4()),
                 "category": "LLM_FT",
                 "format": "ALPACA_FT",
-                "path": "/test/data/path",
+                "path": "/test/data/import/without_ref",
                 "size": 1024000
             }
         }
 
-        # 创建数据导入工单
-        status, _, res_body = client.post("/api/v2/tickets", body=data_import_ticket, headers=platform_auth_headers["admin"])
-        assert status == 200
-        print(f"创建数据导入工单成功: {res_body}")
+        basic_auth_header = header.get_basic_auth_header("admin","admin")
+        headers = header.get_request_header(project=str(uuid.uuid4()),orgnization=str(uuid.uuid4()))
+        headers.update(basic_auth_header)
 
-        ticket_id = res_body.id
-        assert ticket_id is not None
+        status, _, res_body = client.post("/api/v2/tickets", body=data_import_ticket, headers=headers)
+        assert status == 200
+        assert res_body.id is not None
+        print(f"创建数据导入工单成功（无参考工单） - ID: {res_body.id}")
 
     @pytest.mark.smoke
-    def test_ticket_model_import(self, ctx, platform_auth_headers):
-        """模型导入工单测试"""
+    def test_create_data_import_ticket_with_ticket_id(self, ctx, platform_auth_headers):
+        """创建数据导入工单 - 指定参考工单ID"""
         platformcenter = ctx.grpc_server("PlatformCenter")
-        ctx.start_all()
+        platformcenter.start()
 
         client = platformcenter.client(endpoint="restful")
 
-        # 创建模型导入工单
-        model_import_ticket = {
-            "title": "Test Model Import Ticket",
-            "description": "This is a test model import ticket",
-            "type": "MODEL_IMPORT",
-            "comment": "测试模型导入工单",
-            "model_import_info": {
-                "model_id": "550e8400-e29b-41d4-a716-446655440001",
-                "version_id": "v1.0-1953654644618346496",
-                "path": "/test/model/path",
+        # 首先创建一个基础工单作为参考
+        base_ticket = {
+            "title": "Base Data Import Ticket",
+            "description": "Base ticket for reference",
+            "type": "DATA_IMPORT",
+            "comment": "基础数据导入工单",
+            "data_import_info": {
+                "dataset_id": str(uuid.uuid4()),
+                "version_id": str(uuid.uuid4()),
+                "category": "LLM_FT",
+                "format": "ALPACA_FT",
+                "path": "/test/data/base",
+                "size": 512000
+            }
+        }
+
+        basic_auth_header = header.get_basic_auth_header("admin","admin")
+        headers = header.get_request_header(project=str(uuid.uuid4()),orgnization=str(uuid.uuid4()))
+        headers.update(basic_auth_header)
+
+        status, _, base_res = client.post("/api/v2/tickets", body=base_ticket, headers=headers)
+        assert status == 200
+        base_ticket_id = base_res.id
+        print(f"创建基础工单成功 - ID: {base_ticket_id}")
+
+        # 创建引用基础工单的新工单
+        ref_ticket = {
+            "title": "Data Import With Ref Ticket",
+            "description": "Test data import ticket creation with reference ticket ID",
+            "type": "DATA_IMPORT",
+            "comment": "数据导入工单测试 - 有参考工单",
+            "ticket_id": base_ticket_id,  # 指定参考工单ID
+            "data_import_info": {
+                "dataset_id": str(uuid.uuid4()),
+                "version_id": str(uuid.uuid4()),
+                "category": "LLM_FT",
+                "format": "ALPACA_FT",
+                "path": "/test/data/import/with_ref",
                 "size": 2048000
             }
         }
 
-        # 创建模型导入工单
-        status, _, res_body = client.post("/api/v2/tickets", body=model_import_ticket, headers=platform_auth_headers["admin"])
+        status, _, res_body = client.post("/api/v2/tickets", body=ref_ticket, headers=headers)
+        # 应该返回错误状态码，表示不能重复创建非终态版本的工单
+        assert status == 409
+        print(f"创建工单被拒绝 - Status: {status}, Response: {res_body}")
+
+    @pytest.mark.smoke
+    def test_create_model_import_ticket_without_ticket_id(self, ctx, platform_auth_headers):
+        """创建模型导入工单 - 不指定参考工单ID"""
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
+        client = platformcenter.client(endpoint="restful")
+
+        # 创建模型导入工单，不指定ticket_id
+        model_import_ticket = {
+            "title": "Model Import Without Ref Ticket",
+            "description": "Test model import ticket creation without reference ticket ID",
+            "type": "MODEL_IMPORT",
+            "comment": "模型导入工单测试 - 无参考工单",
+            "model_import_info": {
+                "model_id": str(uuid.uuid4()),
+                "version_id": str(uuid.uuid4()),
+                "path": "/test/model/import/without_ref",
+                "size": 5120000
+            }
+        }
+
+        basic_auth_header = header.get_basic_auth_header("admin","admin")
+        headers = header.get_request_header(project=str(uuid.uuid4()),orgnization=str(uuid.uuid4()))
+        headers.update(basic_auth_header)
+
+        status, _, res_body = client.post("/api/v2/tickets", body=model_import_ticket, headers=headers)
         assert status == 200
-        print(f"创建模型导入工单成功: {res_body}")
+        assert res_body.id is not None
+        print(f"创建模型导入工单成功（无参考工单） - ID: {res_body.id}")
+
+    @pytest.mark.smoke
+    def test_create_duplicate_non_final_data_import_ticket(self, ctx, platform_auth_headers):
+        """测试重复创建非终态版本的数据导入工单 - 应该失败"""
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
+        client = platformcenter.client(endpoint="restful")
+
+        # 使用固定的dataset_id和version_id来测试重复创建
+        dataset_id = str(uuid.uuid4())
+        version_id = str(uuid.uuid4())
+
+        # 第一次创建工单
+        first_ticket = {
+            "title": "First Data Import Ticket",
+            "description": "First ticket with specific dataset and version",
+            "type": "DATA_IMPORT",
+            "comment": "第一个数据导入工单",
+            "data_import_info": {
+                "dataset_id": dataset_id,
+                "version_id": version_id,
+                "category": "LLM_FT",
+                "format": "ALPACA_FT",
+                "path": "/test/data/duplicate/first",
+                "size": 1024000
+            }
+        }
+
+        basic_auth_header = header.get_basic_auth_header("admin","admin")
+        headers = header.get_request_header(project=str(uuid.uuid4()),orgnization=str(uuid.uuid4()))
+        headers.update(basic_auth_header)
+
+        status, _, first_res = client.post("/api/v2/tickets", body=first_ticket, headers=headers)
+        assert status == 200
+        first_ticket_id = first_res.id
+        print(f"第一个工单创建成功 - ID: {first_ticket_id}")
+
+        # 尝试创建相同dataset_id和version_id的第二个工单（应该失败）
+        duplicate_ticket = {
+            "title": "Duplicate Data Import Ticket",
+            "description": "Attempt to create duplicate ticket with same dataset and version",
+            "type": "DATA_IMPORT",
+            "comment": "尝试重复创建工单",
+            "data_import_info": {
+                "dataset_id": dataset_id,  # 相同的dataset_id
+                "version_id": version_id,  # 相同的version_id
+                "category": "LLM_FT",
+                "format": "ALPACA_FT",
+                "path": "/test/data/duplicate/second",
+                "size": 2048000
+            }
+        }
+
+        status, _, duplicate_res = client.post("/api/v2/tickets", body=duplicate_ticket, headers=headers)
+        # 应该返回错误状态码，表示不能重复创建非终态版本的工单
+        assert status == 409
+        print(f"重复创建工单正确被拒绝 - Status: {status}, Response: {duplicate_res}")
+
+
+
+class TestTicketManagerList:
+    """工单管理列表功能测试用例,普通用户视角"""
+    @pytest.mark.smoke
+    def test_list_tickets(self, ctx, platform_auth_headers):
+        """测试列出所有工单"""
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
+        client = platformcenter.client(endpoint="restful")
         
-        ticket_id = res_body.id
-        assert ticket_id is not None
+        # 先创建一些测试工单
+        project_id = str(uuid.uuid4())
+        org_id = str(uuid.uuid4())
+        
+        # 创建数据导入工单
+        data_import_ticket = {
+            "title": "Test Data Import Ticket for List",
+            "description": "Test data import ticket for list functionality",
+            "type": "DATA_IMPORT",
+            "comment": "用于列表测试的数据导入工单",
+            "data_import_info": {
+                "dataset_id": str(uuid.uuid4()),
+                "version_id": str(uuid.uuid4()),
+                "category": "LLM_FT",
+                "format": "ALPACA_FT",
+                "path": "/test/data/import/list_test",
+                "size": 1024000
+            }
+        }
+
+        basic_auth_header = header.get_basic_auth_header("admin", "admin")
+        headers = header.get_request_header(project=project_id, orgnization=org_id)
+        headers.update(basic_auth_header)
+
+        # 创建第一个工单
+        status1, _, res_body1 = client.post("/api/v2/tickets", body=data_import_ticket, headers=headers)
+        assert status1 == 200
+        assert res_body1.id is not None
+        
+        # 创建模型导入工单
+        model_import_ticket = {
+            "title": "Test Model Import Ticket for List",
+            "description": "Test model import ticket for list functionality",
+            "type": "MODEL_IMPORT",
+            "comment": "用于列表测试的模型导入工单",
+            "model_import_info": {
+                "model_id": str(uuid.uuid4()),
+                "version_id": str(uuid.uuid4()),
+                "path": "/test/model/import/list_test"
+            }
+        }
+        
+        # 创建第二个工单
+        status2, _, res_body2 = client.post("/api/v2/tickets", body=model_import_ticket, headers=headers)
+        assert status2 == 200
+        assert res_body2.id is not None
+
+        # 查询所有工单
+        status, _, res_body = client.get("/api/v2/tickets", headers=platform_auth_headers["admin"])
+        print(f"查询所有工单 - Status: {status}, Response: {res_body}")
+        assert status == 200
+        assert res_body.paging is not None
+        assert res_body.tickets is not None
+        # 验证我们刚刚创建的两个工单
+        assert len(res_body.tickets) == 2
+        print(f"查询到 {len(res_body.tickets)} 个工单")
+        
+        """测试按类型过滤工单"""
+        
+        # 查询数据导入类型的工单
+        status, _, res_body = client.get("/api/v2/tickets?type=DATA_IMPORT", headers=platform_auth_headers["admin"])
+        assert status == 200
+        assert res_body.tickets is not None
+        # 验证返回的工单都是DATA_IMPORT类型
+        for ticket in res_body.tickets:
+            assert ticket.type == "DATA_IMPORT"
+        print(f"查询到 {len(res_body.tickets)} 个数据导入类型工单")
+
+        # 查询模型导入类型的工单
+        status, _, res_body = client.get("/api/v2/tickets?type=MODEL_IMPORT", headers=platform_auth_headers["admin"])
+        assert status == 200
+        assert res_body.tickets is not None
+        # 验证返回的工单都是MODEL_IMPORT类型
+        for ticket in res_body.tickets:
+            assert ticket.type == "MODEL_IMPORT"
+        print(f"查询到 {len(res_body.tickets)} 个模型导入类型工单")
+
+        # 查询待处理状态的工单
+        status, _, res_body = client.get("/api/v2/tickets?status=TO_BE_PROCESSED", headers=platform_auth_headers["admin"])
+        assert status == 200
+        assert res_body.tickets is not None
+        # 验证返回的工单都是TO_BE_PROCESSED状态
+        for ticket in res_body.tickets:
+            assert ticket.status == "TO_BE_PROCESSED"
+        print(f"查询到 {len(res_body.tickets)} 个待处理工单")
+
+        # title模糊查询工单
+        status, _, res_body = client.get("/api/v2/tickets?title=Model", headers=platform_auth_headers["admin"])
+        assert status == 200
+        assert res_body.tickets is not None
+        # 验证返回的工单都是TO_BE_PROCESSED状态
+        for ticket in res_body.tickets:
+            assert ticket.status == "TO_BE_PROCESSED"
+        print(f"查询到 {len(res_body.tickets)} 个待处理工单")
+
+    @pytest.mark.smoke
+    def test_list_tickets_pagination(self, ctx, platform_auth_headers):
+        """测试工单分页功能"""
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
+        client = platformcenter.client(endpoint="restful")
+        
+        # 先创建测试数据
+        project_id = str(uuid.uuid4())
+        org_id = str(uuid.uuid4())
+        
+        # 创建多个工单用于分页测试
+        basic_auth_header = header.get_basic_auth_header("admin", "admin")
+        headers = header.get_request_header(project=project_id, orgnization=org_id)
+        headers.update(basic_auth_header)
+        
+        ticket_ids = []
+        for i in range(5):
+            ticket_data = {
+                "title": f"Test Ticket for Pagination {i+1}",
+                "description": f"Test ticket {i+1} for pagination functionality",
+                "type": "DATA_IMPORT",
+                "comment": f"用于分页测试的工单 {i+1}",
+                "data_import_info": {
+                    "dataset_id": str(uuid.uuid4()),
+                    "version_id": str(uuid.uuid4()),
+                    "category": "LLM_FT",
+                    "format": "ALPACA_FT",
+                    "path": f"/test/data/import/pagination_test_{i+1}",
+                    "size": 1024000 * (i+1)
+                }
+            }
+            
+            status, _, res_body = client.post("/api/v2/tickets", body=ticket_data, headers=headers)
+            assert status == 200
+            assert res_body.id is not None
+            ticket_ids.append(res_body.id)
+            print(f"创建工单成功 - ID: {res_body.id}")
+
+        # 查询第一页，每页2个工单
+        status, _, res_body = client.get("/api/v2/tickets?paging.page=1&paging.page_size=2", headers=headers)
+        assert status == 200
+        assert res_body.tickets is not None
+        assert len(res_body.tickets) <= 2
+        assert res_body.paging is not None
+        assert res_body.paging.page == 1
+        assert res_body.paging.page_size == 2
+        print(f"第一页查询到 {len(res_body.tickets)} 个工单")
+
+        # 查询第二页
+        status, _, res_body = client.get("/api/v2/tickets?paging.page=2&paging.page_size=2", headers=headers)
+        assert status == 200
+        assert res_body.tickets is not None
+        assert len(res_body.tickets) <= 2
+        assert res_body.paging is not None
+        assert res_body.paging.page == 2
+        assert res_body.paging.page_size == 2
+        print(f"第二页查询到 {len(res_body.tickets)} 个工单")
+
+    @pytest.mark.smoke
+    def test_list_tickets_by_project(self, ctx, platform_auth_headers):
+        """测试按组织过滤工单"""
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
+        client = platformcenter.client(endpoint="restful")
+        
+        # 创建测试数据
+        pro_id = "11111111-1111-1111-1111-111111111111"  # 使用固定的项目ID
+        
+        # 创建属于指定组织的工单
+        basic_auth_header = header.get_basic_auth_header("admin", "admin")
+        headers = header.get_request_header(project=pro_id, orgnization=str(uuid.uuid4()))
+        headers.update(basic_auth_header)
+        
+        ticket_data = {
+            "title": "Test Ticket for Project Filter",
+            "description": "Test ticket belonging to specific organization",
+            "type": "DATA_IMPORT",
+            "comment": "用于组织过滤测试的工单",
+            "data_import_info": {
+                "dataset_id": str(uuid.uuid4()),
+                "version_id": str(uuid.uuid4()),
+                "category": "LLM_FT",
+                "format": "ALPACA_FT",
+                "path": "/test/data/import/org_test",
+                "size": 1024000
+            }
+        }
+        
+        status, _, res_body = client.post("/api/v2/tickets", body=ticket_data, headers=headers)
+        assert status == 200
+        assert res_body.id is not None
+
+        # 按特定项目ID查询工单
+        status, _, res_body = client.get("/api/v2/tickets", headers=headers)
+        assert status == 200
+        assert res_body.tickets is not None
+        # 验证返回的工单都属于指定项目
+        for ticket in res_body.tickets:
+            assert ticket.project_id == "11111111-1111-1111-1111-111111111111"
+        print(f"查询到 {len(res_body.tickets)} 个属于指定组织的工单")
+
+    @pytest.mark.smoke
+    def test_list_tickets_combined_filters(self, ctx, platform_auth_headers):
+        """测试组合条件过滤工单"""
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
+        client = platformcenter.client(endpoint="restful")
+        
+        # 先创建测试数据
+        project_id = str(uuid.uuid4())
+        org_id = str(uuid.uuid4())
+        
+        # 创建数据导入类型且为待处理状态的工单
+        basic_auth_header = header.get_basic_auth_header("admin", "admin")
+        headers = header.get_request_header(project=project_id, orgnization=org_id)
+        headers.update(basic_auth_header)
+        
+        ticket_data = {
+            "title": "Combined Filter Test Ticket",
+            "description": "Test ticket for combined filters: DATA_IMPORT + TO_BE_PROCESSED",
+            "type": "DATA_IMPORT",
+            "comment": "用于组合条件过滤测试的工单",
+            "data_import_info": {
+                "dataset_id": str(uuid.uuid4()),
+                "version_id": str(uuid.uuid4()),
+                "category": "LLM_FT",
+                "format": "ALPACA_FT",
+                "path": "/test/data/import/combined_filter_test",
+                "size": 1024000
+            }
+        }
+        
+        status, _, res_body = client.post("/api/v2/tickets", body=ticket_data, headers=headers)
+        assert status == 200
+        assert res_body.id is not None
+
+        # 组合条件：数据导入类型 + 待处理状态
+        status, _, res_body = client.get("/api/v2/tickets?type=DATA_IMPORT&status=TO_BE_PROCESSED", headers=headers)
+        assert status == 200
+        assert res_body.tickets is not None
+        # 验证返回的工单都是数据导入类型且为待处理状态
+        for ticket in res_body.tickets:
+            assert ticket.type == "DATA_IMPORT"
+            assert ticket.status == "TO_BE_PROCESSED"
+        print(f"查询到 {len(res_body.tickets)} 个数据导入类型且待处理的工单")
