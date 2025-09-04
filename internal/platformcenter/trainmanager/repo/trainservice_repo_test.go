@@ -2,6 +2,7 @@ package repo
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
@@ -72,14 +73,14 @@ func (suite *TrainServiceRepoSuite) TestTrainServiceCRUD() {
 	suite.Equal("tensorflow", updatedTask.TrainFramework)
 
 	// List train tasks
-	tasks, total, err := suite.repo.List(context.Background(), suite.DB(), common.TrainServiceQueryParams{})
+	tasks, total, err := suite.repo.List(context.Background(), suite.DB(), &common.TrainServiceQueryParams{})
 	suite.Nil(err)
 	suite.Equal(int64(1), total)
 	suite.Equal(1, len(tasks))
 	suite.Equal("updated_train_task", tasks[0].Name)
 
 	// Count train tasks
-	count, err := suite.repo.Count(context.Background(), suite.DB(), common.TrainServiceQueryParams{})
+	count, err := suite.repo.Count(context.Background(), suite.DB(), &common.TrainServiceQueryParams{})
 	suite.Nil(err)
 	suite.Equal(int64(1), count)
 
@@ -91,7 +92,7 @@ func (suite *TrainServiceRepoSuite) TestTrainServiceCRUD() {
 	// Verify deletion
 	_, err = suite.repo.Get(context.Background(), suite.DB(), trainID)
 	suite.NotNil(err)
-	suite.True(err == gorm.ErrRecordNotFound)
+	suite.True(errors.Is(err, gorm.ErrRecordNotFound))
 }
 
 func (suite *TrainServiceRepoSuite) TestTrainServiceQueryWithFilters() {
@@ -131,7 +132,7 @@ func (suite *TrainServiceRepoSuite) TestTrainServiceQueryWithFilters() {
 	suite.Nil(err)
 
 	// Test name fuzzy query
-	tasks, total, err := suite.repo.List(context.Background(), suite.DB(), common.TrainServiceQueryParams{
+	tasks, total, err := suite.repo.List(context.Background(), suite.DB(), &common.TrainServiceQueryParams{
 		BaseQueryParams: common.BaseQueryParams{
 			Name: "train_task",
 		},
@@ -141,7 +142,7 @@ func (suite *TrainServiceRepoSuite) TestTrainServiceQueryWithFilters() {
 	suite.Equal(2, len(tasks))
 
 	// Test exact name query
-	tasks, total, err = suite.repo.List(context.Background(), suite.DB(), common.TrainServiceQueryParams{
+	tasks, total, err = suite.repo.List(context.Background(), suite.DB(), &common.TrainServiceQueryParams{
 		BaseQueryParams: common.BaseQueryParams{
 			Name: "train_task_1",
 		},
@@ -152,7 +153,7 @@ func (suite *TrainServiceRepoSuite) TestTrainServiceQueryWithFilters() {
 	suite.Equal("train_task_1", tasks[0].Name)
 
 	// Test fine tune type filter
-	tasks, total, err = suite.repo.List(context.Background(), suite.DB(), common.TrainServiceQueryParams{
+	tasks, total, err = suite.repo.List(context.Background(), suite.DB(), &common.TrainServiceQueryParams{
 		FineTuneType: "sft",
 	})
 	suite.Nil(err)
@@ -161,7 +162,7 @@ func (suite *TrainServiceRepoSuite) TestTrainServiceQueryWithFilters() {
 	suite.Equal("train_task_1", tasks[0].Name)
 
 	// Test train framework filter
-	tasks, total, err = suite.repo.List(context.Background(), suite.DB(), common.TrainServiceQueryParams{
+	tasks, total, err = suite.repo.List(context.Background(), suite.DB(), &common.TrainServiceQueryParams{
 		TrainFramework: "tensorflow",
 	})
 	suite.Nil(err)
@@ -170,7 +171,7 @@ func (suite *TrainServiceRepoSuite) TestTrainServiceQueryWithFilters() {
 	suite.Equal("train_task_2", tasks[0].Name)
 
 	// Test state filter
-	tasks, total, err = suite.repo.List(context.Background(), suite.DB(), common.TrainServiceQueryParams{
+	tasks, total, err = suite.repo.List(context.Background(), suite.DB(), &common.TrainServiceQueryParams{
 		BaseQueryParams: common.BaseQueryParams{
 			States: []int{1},
 		},
@@ -181,7 +182,7 @@ func (suite *TrainServiceRepoSuite) TestTrainServiceQueryWithFilters() {
 	suite.Equal("train_task_1", tasks[0].Name)
 
 	// Test multiple states filter
-	tasks, total, err = suite.repo.List(context.Background(), suite.DB(), common.TrainServiceQueryParams{
+	tasks, total, err = suite.repo.List(context.Background(), suite.DB(), &common.TrainServiceQueryParams{
 		BaseQueryParams: common.BaseQueryParams{
 			States: []int{1, 2},
 		},
@@ -191,7 +192,7 @@ func (suite *TrainServiceRepoSuite) TestTrainServiceQueryWithFilters() {
 	suite.Equal(2, len(tasks))
 
 	// Test combined filters
-	tasks, total, err = suite.repo.List(context.Background(), suite.DB(), common.TrainServiceQueryParams{
+	tasks, total, err = suite.repo.List(context.Background(), suite.DB(), &common.TrainServiceQueryParams{
 		FineTuneType:   "sft",
 		TrainFramework: "pytorch",
 		BaseQueryParams: common.BaseQueryParams{

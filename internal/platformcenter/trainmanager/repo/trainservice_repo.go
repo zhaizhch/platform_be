@@ -42,7 +42,11 @@ func (r *TrainServiceRepo) Update(ctx context.Context, tx *gorm.DB, task *entity
 }
 
 // Get 根据主键ID查询任务。
-func (r *TrainServiceRepo) Get(ctx context.Context, tx *gorm.DB, trainID types.UUID) (*entity.TrainDetailEntity, error) {
+func (r *TrainServiceRepo) Get(
+	ctx context.Context,
+	tx *gorm.DB,
+	trainID types.UUID,
+) (*entity.TrainDetailEntity, error) {
 	var task entity.TrainDetailEntity
 	if err := tx.WithContext(ctx).Where("train_id = ?", trainID).First(&task).Error; err != nil {
 		return nil, err
@@ -51,7 +55,11 @@ func (r *TrainServiceRepo) Get(ctx context.Context, tx *gorm.DB, trainID types.U
 }
 
 // List 按过滤条件、分页与排序查询任务列表。
-func (r *TrainServiceRepo) List(ctx context.Context, tx *gorm.DB, param common.TrainServiceQueryParams) ([]*entity.TrainDetailEntity, int64, error) {
+func (r *TrainServiceRepo) List(
+	ctx context.Context,
+	tx *gorm.DB,
+	param *common.TrainServiceQueryParams,
+) ([]*entity.TrainDetailEntity, int64, error) {
 	var tasks []*entity.TrainDetailEntity
 	var total int64
 
@@ -67,7 +75,8 @@ func (r *TrainServiceRepo) List(ctx context.Context, tx *gorm.DB, param common.T
 
 	// 应用分页
 	if param.BaseQueryParams.PageSize > 0 && param.BaseQueryParams.Page > 0 {
-		query = query.Limit(int(param.BaseQueryParams.Paging.PageSize)).Offset(int((param.BaseQueryParams.Paging.Page - 1) * param.BaseQueryParams.Paging.PageSize))
+		query = query.Limit(int(param.BaseQueryParams.Paging.PageSize)).
+			Offset(int((param.BaseQueryParams.Paging.Page - 1) * param.BaseQueryParams.Paging.PageSize))
 	}
 
 	// 应用排序
@@ -91,7 +100,11 @@ func (r *TrainServiceRepo) List(ctx context.Context, tx *gorm.DB, param common.T
 }
 
 // Count 按过滤条件查询训练微调任务的数量。
-func (r *TrainServiceRepo) Count(ctx context.Context, tx *gorm.DB, param common.TrainServiceQueryParams) (int64, error) {
+func (r *TrainServiceRepo) Count(
+	ctx context.Context,
+	tx *gorm.DB,
+	param *common.TrainServiceQueryParams,
+) (int64, error) {
 	var count int64
 
 	query := tx.WithContext(ctx).Model(&entity.TrainDetailEntity{})
@@ -107,7 +120,7 @@ func (r *TrainServiceRepo) Count(ctx context.Context, tx *gorm.DB, param common.
 }
 
 // applyFilters 应用查询过滤条件
-func (r *TrainServiceRepo) applyFilters(query *gorm.DB, param common.TrainServiceQueryParams) *gorm.DB {
+func (r *TrainServiceRepo) applyFilters(query *gorm.DB, param *common.TrainServiceQueryParams) *gorm.DB {
 	// 应用过滤条件
 	if param.FineTuneType != "" {
 		query = query.Where("fine_tune_type = ?", param.FineTuneType)
@@ -118,7 +131,7 @@ func (r *TrainServiceRepo) applyFilters(query *gorm.DB, param common.TrainServic
 	if param.TrainFramework != "" {
 		query = query.Where("train_framework = ?", param.TrainFramework)
 	}
-	if !types.UUID.IsEmpty(param.QueueID) {
+	if !param.QueueID.IsEmpty() {
 		// queue_id 存储在 runtime_config JSON 字段中，需要使用 JSON 查询
 		query = query.Where("JSON_EXTRACT(runtime_config, '$.queue_id') = ?", param.QueueID)
 	}

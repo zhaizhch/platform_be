@@ -2,7 +2,6 @@ package repo
 
 import (
 	"context"
-	"gorm.io/datatypes"
 	"testing"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
@@ -10,6 +9,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
 
 	"github.com/stretchr/testify/suite"
+	"gorm.io/datatypes"
 )
 
 type MetricsServiceRepoSuite struct {
@@ -47,7 +47,11 @@ func (suite *MetricsServiceRepoSuite) TestMetricsServiceCRUD() {
 	}
 
 	// Create batch metrics
-	err := suite.repo.CreateBatch(context.Background(), suite.DB(), &[]entity.TrainMetricsDetailEntity{metrics2, metrics1})
+	err := suite.repo.CreateBatch(
+		context.Background(),
+		suite.DB(),
+		&[]entity.TrainMetricsDetailEntity{metrics2, metrics1},
+	)
 	suite.Nil(err)
 
 	// List metrics by train ID using new ListMetrics method

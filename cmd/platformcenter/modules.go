@@ -14,6 +14,7 @@ import (
 	rtmsvc "gitlab.bjuci.io/platform-be/internal/platformcenter/runtimemanager/service"
 	infsvc "gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/service"
 	tmsvc "gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/service"
+	trainsvc "gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/service"
 
 	"go.uber.org/zap"
 )
@@ -83,6 +84,12 @@ func BuildServices(platformServer server.PlatformServer, args *Arguments) ([]ser
 		return nil, errors.NewRPCError(codes.CreateServiceError, "failed to create dataset manager service")
 	}
 
+	trainService, err := trainsvc.NewTrainService(platformServer.GetComponents())
+	if err != nil {
+		zap.S().Errorf("failed to create train manager service: %v", err)
+		return nil, errors.NewRPCError(codes.CreateServiceError, "failed to create train manager service")
+	}
+
 	services := []server.PlatformService{
 		quotaManagerService,
 		jobManagerService,
@@ -94,6 +101,7 @@ func BuildServices(platformServer server.PlatformServer, args *Arguments) ([]ser
 		imageService,
 		modelRepoService,
 		datasetManagerService,
+		trainService,
 	}
 	return services, nil
 }

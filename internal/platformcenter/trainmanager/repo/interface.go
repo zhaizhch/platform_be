@@ -1,3 +1,4 @@
+// Package repo 训练微调任务仓库接口定义
 package repo
 
 import (
@@ -46,14 +47,18 @@ type TrainServiceRepoInterface interface {
 	// - tx: 事务/DB句柄
 	// - param: 查询参数（包含过滤条件、分页、排序字段）
 	// 返回：任务列表、满足条件的总数、错误信息。
-	List(ctx context.Context, tx *gorm.DB, param common.TrainServiceQueryParams) ([]*entity.TrainDetailEntity, int64, error)
+	List(
+		ctx context.Context,
+		tx *gorm.DB,
+		param *common.TrainServiceQueryParams,
+	) ([]*entity.TrainDetailEntity, int64, error)
 
 	// Count 按过滤条件查询训练微调任务的数量。
 	// - ctx: 上下文
 	// - tx: 事务/DB句柄
 	// - param: 查询参数（包含过滤条件）
 	// 返回满足条件的总数和错误信息。
-	Count(ctx context.Context, tx *gorm.DB, param common.TrainServiceQueryParams) (int64, error)
+	Count(ctx context.Context, tx *gorm.DB, param *common.TrainServiceQueryParams) (int64, error)
 }
 
 // MetricsServiceInterface 接口定义了训练任务指标详情的仓库操作
@@ -75,5 +80,9 @@ type MetricsServiceInterface interface {
 	// - tx: 事务/DB句柄
 	// - params: 查询参数
 	// 返回指标详情列表和错误信息。
-	ListMetrics(ctx context.Context, tx *gorm.DB, params common.TrainMetricsQueryParams) ([]*entity.TrainMetricsDetailEntity, error)
+	ListMetrics(
+		ctx context.Context,
+		tx *gorm.DB,
+		params common.TrainMetricsQueryParams,
+	) ([]*entity.TrainMetricsDetailEntity, error)
 }
