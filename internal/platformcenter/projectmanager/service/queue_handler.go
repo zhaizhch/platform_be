@@ -45,7 +45,7 @@ func (s *PlatformPMService) GetQueueList(
 				"No queue is found with the query condition")
 		}
 
-		errMsg := fmt.Sprintf("failed on queue query DB operations, detail: %s", err.Error())
+		errMsg := fmt.Sprintf("failed on queue query DB operations, detail: %s", err)
 		logger.Errorf(errMsg)
 		return nil, errorsrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
 	}

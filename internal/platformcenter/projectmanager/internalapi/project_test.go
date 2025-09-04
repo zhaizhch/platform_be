@@ -236,7 +236,7 @@ func (s *ProjectTestSuite) TestIsOrgUnitActive() {
 	}
 }
 
-func (s *ProjectTestSuite) TestIsUserActiveInOrgUnit() {
+func (s *ProjectTestSuite) TestIsMemberActiveInOrgUnit() {
 	tests := []struct {
 		target OrgUnit
 		userID int64
@@ -270,7 +270,7 @@ func (s *ProjectTestSuite) TestIsUserActiveInOrgUnit() {
 	}
 
 	for _, tt := range tests {
-		gotBool := IsUserActiveInActiveOrgUnit(tt.userID, tt.target)
+		gotBool := IsMemberActiveInActiveOrgUnit(tt.userID, tt.target)
 
 		s.Assert().Equal(tt.expect, gotBool)
 	}

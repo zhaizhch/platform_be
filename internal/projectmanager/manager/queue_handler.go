@@ -40,10 +40,14 @@ func (m *PMCManager) CreateQueue(
 	if err != nil {
 		// todo - call QM to delete the quota and volcano queue
 
-		logger.Errorf("failed to create queue %v: %s", queue, err.Error())
+		logger.Errorf("failed to create queue %v: %s", queue, err)
 
+		if errors.Is(err, gorm.ErrDuplicatedKey) {
+			return nil, errorrpc.NewRPCError(codes.FailCreateQueue,
+				fmt.Sprintf("same queue name already existed in the project %v", request.ProjectId))
+		}
 		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
-			fmt.Sprintf("failed on create queue DB operations, detail: %s", err.Error()))
+			fmt.Sprintf("failed on create queue DB operations, detail: %s", err))
 	}
 	return &pbcommon.SuccessResponse{Id: queue.ID.String()}, nil
 }
@@ -68,7 +72,7 @@ func (m *PMCManager) DeleteQueue(
 			return nil, errorrpc.NewRPCError(codes.FailDeleteQueueOnStatusFailure, errMsg)
 		}
 
-		errMsg := fmt.Sprintf("failed on freeze queue %v DB operations: %s", queueID, err.Error())
+		errMsg := fmt.Sprintf("failed on freeze queue %v DB operations: %s", queueID, err)
 		logger.Errorf(errMsg)
 
 		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations, errMsg)

@@ -53,7 +53,7 @@ func (dbm *pmcDBModel) DeleteQueues(projectID types.UUID) error {
 		// select all queues ids
 		// When delete queues, the project must have been frozen and there should be no new queues be created
 		// during this period
-		ids := []types.UUID{}
+		var ids []types.UUID
 		if err := tx.Model(&api.Queue{}).
 			Select("id").
 			Where("project_id = ?", projectID).Find(&ids).Error; err != nil {

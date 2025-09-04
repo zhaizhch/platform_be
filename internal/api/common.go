@@ -16,7 +16,7 @@ const (
 func GetPlatformID() (types.UUID, error) {
 	platformIDStr := os.Getenv(PLATFORM_ID_ENV)
 	if platformIDStr == "" {
-		return types.UUID{}, fmt.Errorf("platform id environment variable %s must be set", PLATFORM_QUEUE_NAME)
+		return types.UUID{}, fmt.Errorf("platform id environment variable %s must be set", PlatformQueueName)
 	}
 
 	var err error

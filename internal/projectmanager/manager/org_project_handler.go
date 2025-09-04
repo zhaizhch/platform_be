@@ -18,7 +18,7 @@ import (
 	"gorm.io/gorm"
 )
 
-// CreateOrgUnit create an organization or peoject
+// CreateOrgUnit create an organization or project
 func (m *PMCManager) CreateOrgUnit(
 	ctx context.Context,
 	request *pbcenter.CreateOrgUnitRequest,
@@ -42,10 +42,14 @@ func (m *PMCManager) CreateOrgUnit(
 		if err != nil {
 			// todo - call QM to delete the quota and volcano queue
 
-			logger.Errorf("failed to create organization %v: %s", organization, err.Error())
+			logger.Errorf("failed to create organization %v: %s", organization, err)
+
+			if errors.Is(err, gorm.ErrDuplicatedKey) {
+				return nil, errorrpc.NewRPCError(codes.FailCreateOrganization, "same organization name already existed")
+			}
 
 			return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
-				fmt.Sprintf("failed on DB operations, detail: %s", err.Error()))
+				fmt.Sprintf("failed on DB operations, detail: %s", err))
 		}
 		return &pbcommon.SuccessResponse{Id: organization.ID.String()}, nil
 
@@ -65,8 +69,13 @@ func (m *PMCManager) CreateOrgUnit(
 		if err != nil {
 			// todo - call QM to delete the quota and volcano queue
 
+			if errors.Is(err, gorm.ErrDuplicatedKey) {
+				return nil, errorrpc.NewRPCError(codes.FailCreateProject,
+					fmt.Sprintf("same project name already existed in the organization %v", project.OrganizationID))
+			}
+
 			return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
-				fmt.Sprintf("failed on DB operations, detail: %s", err.Error()))
+				fmt.Sprintf("failed on DB operations, detail: %s", err))
 		}
 
 		return &pbcommon.SuccessResponse{Id: project.ID.String()}, nil
@@ -106,7 +115,7 @@ func (m *PMCManager) DeleteOrganization(
 
 			return nil, errorrpc.NewRPCError(codes.FailDeleteOrganizationOnStatusFailure, errMsg)
 		}
-		errMsg := fmt.Sprintf("failed on freeze organization %v DB operations: %s", id, err.Error())
+		errMsg := fmt.Sprintf("failed on freeze organization %v DB operations: %s", id, err)
 		logger.Errorf(errMsg)
 
 		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
@@ -122,7 +131,7 @@ func (m *PMCManager) DeleteOrganization(
 	log.Printf("got err %v, total %d", err, total)
 	if err != nil {
 		if !errors.Is(err, gorm.ErrRecordNotFound) {
-			errMsg := fmt.Sprintf("failed to query projects in organization %v: %s", id, err.Error())
+			errMsg := fmt.Sprintf("failed to query projects in organization %v: %s", id, err)
 			logger.Errorf(errMsg)
 
 			return nil, errorrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
@@ -147,7 +156,7 @@ func (m *PMCManager) DeleteOrganization(
 			return nil, errorrpc.NewRPCError(codes.FailDeleteOrganizationOnStatusFailure, errMsg)
 		}
 
-		errMsg := fmt.Sprintf("failed on update organization status DB operations, detail: %s", err.Error())
+		errMsg := fmt.Sprintf("failed on update organization status DB operations, detail: %s", err)
 		logger.Errorf(errMsg)
 		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
 	}
@@ -172,7 +181,7 @@ func (m *PMCManager) DeleteProject(ctx context.Context, id types.UUID) (reply *p
 			return nil, errorrpc.NewRPCError(codes.FailDeleteProjectOnStatusFailure, errMsg)
 		}
 
-		errMsg := fmt.Sprintf("failed on freeze project %v DB operations: %s", id, err.Error())
+		errMsg := fmt.Sprintf("failed on freeze project %v DB operations: %s", id, err)
 		logger.Errorf(errMsg)
 
 		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations, errMsg)

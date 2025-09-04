@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	apicommon "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
@@ -14,7 +15,6 @@ import (
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/projectmanager"
 
-	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
 
@@ -45,7 +45,7 @@ func (s *PlatformPMService) GetOrgUnitList(
 				return nil, errorsrpc.NewRPCError(codes.OrganizationNotExist,
 					"No organization is found with the query condition")
 			}
-			errMsg := fmt.Sprintf("failed on query organization DB operations: %s", err.Error())
+			errMsg := fmt.Sprintf("failed on query organization DB operations: %s", err)
 			logger.Errorf(errMsg)
 
 			return nil, errorsrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
@@ -78,7 +78,7 @@ func (s *PlatformPMService) GetOrgUnitList(
 					"No project is found with the query condition")
 			}
 			return nil, errorsrpc.NewRPCError(codes.FailOnDBOperations,
-				fmt.Sprintf("failed on DB operations, detail: %s", err.Error()))
+				fmt.Sprintf("failed on DB operations, detail: %s", err))
 		}
 
 		//convert the project list to reply list
@@ -102,7 +102,6 @@ func (s *PlatformPMService) GetMembers(ctx context.Context, request *pb.GetMembe
 
 // GetAndCheckInStatus query the organization / project /queue's current status and check if it is with expected status
 func (s *PlatformPMService) GetAndCheckInStatus(
-	logger *zap.SugaredLogger,
 	orgUnitType apicommon.EntityType,
 	orgUnitID types.UUID,
 	expectStatus []string,
@@ -122,20 +121,12 @@ func (s *PlatformPMService) GetAndCheckInStatus(
 	}
 
 	if err != nil {
-		if logger != nil {
-			logger.Errorf("failed to query %s with id %v: %s", orgUnitType, orgUnitID, err.Error())
-		}
-
 		return "", errorsrpc.NewRPCError(codes.FailOnDBOperations,
-			fmt.Sprintf("failed on query %s DB operations, detail: %s", orgUnitType, err.Error()))
+			fmt.Sprintf("failed on query %s DB operations, detail: %s", orgUnitType, err))
 	}
 
-	if !contains(expectStatus, queryResult[0].Status) {
-		if logger != nil {
-			logger.Errorf(" the queried %s with id %v is in %s status", orgUnitType, orgUnitID, status)
-		}
+	if !slices.Contains(expectStatus, queryResult[0].Status) {
 		return status, fmt.Errorf("the status %v is not in expected status [%v]", status, expectStatus)
-
 	}
 	return queryResult[0].Status, nil
 }

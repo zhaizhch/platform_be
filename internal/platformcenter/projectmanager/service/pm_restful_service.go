@@ -88,16 +88,14 @@ func (s *PlatformPMService) CreateOrgUnit(ctx context.Context, request *pb.Creat
 				"failed to create project, the organization id must be specified in the request's parentId")
 		}
 
-		pass := internalapi.IsUserActiveInActiveOrgUnit(
-			userID,
+		pass := internalapi.IsOrgUnitActive(
 			internalapi.OrgUnit{
 				Type: string(apicommon.Organization),
 				ID:   types.MustParseUUID(request.ParentId),
 			})
 		if !pass {
 			errMsg := fmt.Sprintf(
-				"failed to create project because the user %d is inactive or the organization %v is inactive",
-				userID, request.ParentId)
+				"failed to create project because the organization %v is inactive", request.ParentId)
 			logger.Error(errMsg)
 
 			return nil, errors.NewRPCError(codes.InactiveUserOrOrgUnit, errMsg)
@@ -154,8 +152,10 @@ func (s *PlatformPMService) DeleteOrgUnit(ctx context.Context, request *pb.Delet
 	// TODO - add permission check logic
 
 	// check the delete organization/project's status at API server side firstly
-	status, err := s.GetAndCheckInStatus(logger, entityType, entityID, []string{apicommon.ACTIVE, apicommon.FROZEN})
+	status, err := s.GetAndCheckInStatus(entityType, entityID, []string{apicommon.ACTIVE, apicommon.FROZEN})
 	if err != nil {
+		logger.Errorf("failed to check %s status: %s", entityType, err)
+
 		if errors.IsRPCError(err) {
 			return nil, err
 		}
@@ -181,16 +181,14 @@ func (s *PlatformPMService) CreateQueue(ctx context.Context, request *pb.CreateQ
 	logger := trace.GetLogger(ctx)
 
 	// check if the user is active and the project (including its ancestors) is active
-	pass := internalapi.IsUserActiveInActiveOrgUnit(
-		userID,
+	pass := internalapi.IsOrgUnitActive(
 		internalapi.OrgUnit{
 			Type: string(apicommon.Project),
 			ID:   types.MustParseUUID(request.ProjectId),
 		})
 	if !pass {
 		errMsg := fmt.Sprintf(
-			"failed to create queue because the user %d is inactive or the project %v (or any of its ancestors) is inactive",
-			userID,
+			"failed to create queue because the project %v (or any of its ancestors) is inactive",
 			request.ProjectId,
 		)
 		logger.Error(errMsg)
@@ -225,8 +223,10 @@ func (s *PlatformPMService) DeleteQueue(ctx context.Context, request *pb.DeleteQ
 	// TODO - add permission check logic
 
 	// check the delete queue's status at API server side firstly
-	status, err := s.GetAndCheckInStatus(logger, apicommon.Queue, queueID, []string{apicommon.ACTIVE, apicommon.FROZEN})
+	status, err := s.GetAndCheckInStatus(apicommon.Queue, queueID, []string{apicommon.ACTIVE, apicommon.FROZEN})
 	if err != nil {
+		logger.Errorf("failed to check queue's status: %s", err)
+
 		if errors.IsRPCError(err) {
 			return nil, err
 		}
