@@ -13,3 +13,22 @@ type BizTicketListItem struct {
 	ProjectName       string
 	Duration          *int64
 }
+
+// BizTicketDetail 工单详情业务层数据结构
+type BizTicketDetail struct {
+	api.Ticket
+	CreatorName        string
+	CreatorEmail       string
+	OrganizationName   string
+	AdminOperatorName  string
+	AdminOperatorEmail string
+	ProjectName        string
+	ActivityLogs       []*BizActivityLog
+}
+
+// BizActivityLog 活动日志业务层数据结构
+type BizActivityLog struct {
+	api.TicketLog
+	OperatorName  string
+	OperatorEmail string
+}

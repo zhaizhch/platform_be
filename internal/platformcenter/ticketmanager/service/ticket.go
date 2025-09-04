@@ -105,6 +105,50 @@ func (s *TicketManagerService) CreateTicket(
 	return &pbcommon.SuccessResponse{Id: ticketID.String()}, nil
 }
 
+// GetTicketByID retrieves ticket details by ticket ID
+func (s *TicketManagerService) GetTicketByID(
+	ctx context.Context,
+	request *pb.GetTicketByIdRequest,
+) (*pb.GetTicketByIdResponse, error) {
+	// Step 1: Validate request headers and extract trace information
+	if err := types.ValidateHeader(request.Header, true, true, false, true); err != nil {
+		return nil, err
+	}
+
+	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+
+	// Log the incoming request for debugging and auditing
+	logger.Infof("GetTicketById request received: %+v", request)
+
+	// TODO wy: step2: 鉴权
+
+	// Step 3: Call business layer to get ticket details
+	ticketID := types.MustParseUUID(request.TicketId)
+	bizTicketDetail, err := s.ticketBusiness.GetTicketByID(ctx, request.Header, ticketID)
+	if err != nil {
+		logger.Errorf("Business layer failed to get ticket: %v", err)
+		return nil, s.handleBusinessError(err)
+	}
+
+	logger.Infof(
+		"Successfully retrieved ticket details - ID: %s, LogCount: %d",
+		request.TicketId,
+		len(bizTicketDetail.ActivityLogs),
+	)
+
+	// Step 4: Convert business objects to protobuf format
+	protoResponse, err := s.convertBizTicketDetailToProto(bizTicketDetail)
+	if err != nil {
+		logger.Errorf("Failed to convert ticket detail to proto: %v", err)
+		return nil, commonerrors.NewRPCErrorf(codes.UnknownInternalError, "failed to convert ticket detail: %v", err)
+	}
+
+	logger.Infof("GetTicketById completed successfully - ID: %s", request.TicketId)
+	return protoResponse, nil
+}
+
 // UpdateTicket updates a ticket with the provided information
 func (s *TicketManagerService) UpdateTicket(
 	ctx context.Context,

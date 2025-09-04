@@ -10,6 +10,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/api"
 	ticketrepo "gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/repo"
+	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/ticketmanager"
 
 	"gorm.io/gorm"
@@ -177,4 +178,67 @@ func (b *ticketBusiness) ListTickets(
 	}
 
 	return ticketList, total, nil
+}
+
+// GetTicketByID get ticket by id with activity logs
+func (b *ticketBusiness) GetTicketByID(
+	ctx context.Context,
+	header *common.Header,
+	ticketID types.UUID,
+) (*BizTicketDetail, error) {
+	if header == nil || header.GetContext() == nil || header.GetUser() == nil {
+		return nil, NewErrInternalWithMessage("invalid header which is nil or contains nil object")
+	}
+
+	logger := trace.GetLogger(ctx)
+	logger.Infof("Starting GetTicketById - TicketID: %s", ticketID.String())
+
+	// Get ticket details
+	ticket, err := b.ticketRepo.GetTicketByID(ctx, b.db, ticketID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, NewErrNotFound("ticket", ticketID.String())
+		}
+		return nil, NewErrInternal(err)
+	}
+
+	// 如果非管理员，需要检查属主
+	mgmtMode := header.GetContext().InManagementMode
+	if !mgmtMode && ticket.CreatorID != header.GetUser().Id {
+		// 返回无权限
+		logger.Errorf("you are not allowed to get ticket detail owned by others, management mode: %v", mgmtMode)
+
+		return nil, api.ErrPermissionDenied
+	}
+
+	// Get ticket logs
+	logs, err := b.ticketRepo.GetTicketLogs(ctx, b.db, ticketID)
+	if err != nil {
+		return nil, NewErrInternal(err)
+	}
+
+	// Convert logs to business layer format
+	activityLogs := make([]*BizActivityLog, len(logs))
+	for i, log := range logs {
+		activityLogs[i] = &BizActivityLog{
+			TicketLog:     *log,
+			OperatorName:  "real_operator_name", // TODO:wy  Get real operator name from user service
+			OperatorEmail: "real_operator_email",
+		}
+	}
+
+	// Build business layer ticket detail
+	bizTicketDetail := &BizTicketDetail{
+		Ticket:             *ticket,
+		CreatorName:        "real_creator_name", // TODO:wy Get real creator name from user service
+		CreatorEmail:       "real_creator_email",
+		OrganizationName:   "real_organization_name",   // TODO:wy Get real organization name
+		AdminOperatorName:  "real_admin_operator_name", // TODO:wy Get real admin operator name
+		AdminOperatorEmail: "real_admin_operator_email",
+		ProjectName:        "real_project_name", // TODO:wy Get real project name
+		ActivityLogs:       activityLogs,
+	}
+
+	logger.Infof("GetTicketById completed successfully - TicketID: %s, LogCount: %d", ticketID, len(activityLogs))
+	return bizTicketDetail, nil
 }

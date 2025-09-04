@@ -156,3 +156,17 @@ func (ticketRepo *ticketRepo) GetTicketByID(
 	err := db.WithContext(ctx).Where("id = ?", ticketID).First(&ticket).Error
 	return &ticket, err
 }
+
+// GetTicketLogs get ticket logs by ticket id ordered by created_at desc
+func (ticketRepo *ticketRepo) GetTicketLogs(
+	ctx context.Context,
+	db *gorm.DB,
+	ticketID types.UUID,
+) ([]*api.TicketLog, error) {
+	var logs []*api.TicketLog
+	err := db.WithContext(ctx).Where("ticket_id = ?", ticketID).Order("created_at DESC").Find(&logs).Error
+	if err != nil {
+		return nil, err
+	}
+	return logs, nil
+}

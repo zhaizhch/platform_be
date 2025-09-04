@@ -22,7 +22,7 @@ service TicketManagerService {
   }
 
   // Get ticket by id
-  rpc GetTicketById(GetTicketByIdRequest) returns (GetTicketByIdResponse) {
+  rpc GetTicketByID(GetTicketByIdRequest) returns (GetTicketByIdResponse) {
     option (google.api.http) = {
       get: "/api/v2/tickets/{ticket_id}"
     };

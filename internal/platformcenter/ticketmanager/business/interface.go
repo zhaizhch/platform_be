@@ -5,6 +5,7 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/api"
+	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 )
 
 // TicketBusiness ticket business interface
@@ -14,4 +15,7 @@ type TicketBusiness interface {
 
 	// ListTickets list tickets with filters
 	ListTickets(ctx context.Context, req *api.ListTicketsParams) ([]*BizTicketListItem, int64, error)
+
+	// GetTicketByID get ticket by id with activity logs
+	GetTicketByID(ctx context.Context, header *common.Header, ticketID types.UUID) (*BizTicketDetail, error)
 }

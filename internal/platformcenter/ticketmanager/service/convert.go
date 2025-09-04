@@ -10,6 +10,8 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/business"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/ticketmanager"
+
+	"google.golang.org/protobuf/types/known/structpb"
 )
 
 // convertBizTicketsToProto converts business layer ticket items to proto ticket items
@@ -113,4 +115,178 @@ func (s *TicketManagerService) convertExtraInfoToJSON(req *pb.CreateTicketReques
 	default:
 		return []byte("{}"), nil
 	}
+}
+
+// convertActivityLogs converts business layer activity logs to proto format
+func (s *TicketManagerService) convertActivityLogs(bizLogs []*business.BizActivityLog) []*pb.ActivityLog {
+	activityLogs := make([]*pb.ActivityLog, len(bizLogs))
+	for i, log := range bizLogs {
+		oldStatus := ""
+		if log.OldStatus != nil {
+			oldStatus = *log.OldStatus
+		}
+		comment := ""
+		if log.Comment != nil {
+			comment = *log.Comment
+		}
+		activityLogs[i] = &pb.ActivityLog{
+			Id:            log.ID,
+			OperatorId:    log.OperatorID,
+			OperatorName:  log.OperatorName,
+			OperatorEmail: log.OperatorEmail,
+			Action:        log.Action,
+			OldStatus:     oldStatus,
+			NewStatus:     log.NewStatus,
+			Comment:       comment,
+			CreatedAt:     log.CreatedAt.Format(time.RFC3339),
+		}
+	}
+	return activityLogs
+}
+
+// convertExtraInfo converts business layer extra info to proto format based on ticket type
+func (s *TicketManagerService) convertExtraInfo(
+	bizTicketDetail *business.BizTicketDetail,
+) (
+	*pb.GetTicketByIdResponse_DataImportInfo,
+	*pb.GetTicketByIdResponse_ModelImportInfo,
+	*pb.GetTicketByIdResponse_GeneralInfo,
+	error,
+) {
+	var extraInfo *pb.GetTicketByIdResponse_DataImportInfo
+	var modelExtraInfo *pb.GetTicketByIdResponse_ModelImportInfo
+	var generalExtraInfo *pb.GetTicketByIdResponse_GeneralInfo
+
+	switch bizTicketDetail.Type {
+	case "DATA_IMPORT":
+		// Convert JSON to specific data import info
+		var dataImportInfo map[string]interface{}
+		if err := json.Unmarshal(bizTicketDetail.ExtraInfo, &dataImportInfo); err != nil {
+			return nil, nil, nil, fmt.Errorf("failed to unmarshal data import info: %w", err)
+		}
+		extraInfo = &pb.GetTicketByIdResponse_DataImportInfo{
+			DataImportInfo: &pb.DataImportResponseInfo{
+				DatasetId:         getStringFromMap(dataImportInfo, "dataset_id"),
+				VersionId:         getStringFromMap(dataImportInfo, "version_id"),
+				Category:          getStringFromMap(dataImportInfo, "category"),
+				Format:            getStringFromMap(dataImportInfo, "format"),
+				Path:              getStringFromMap(dataImportInfo, "path"),
+				Size:              getInt64FromMap(dataImportInfo, "size"),
+				AllowedExtensions: []string{"json", "jsonl", "csv", "parquet"},
+			},
+		}
+	case "MODEL_IMPORT":
+		// Convert JSON to specific model import info
+		var modelImportInfo map[string]interface{}
+		if err := json.Unmarshal(bizTicketDetail.ExtraInfo, &modelImportInfo); err != nil {
+			return nil, nil, nil, fmt.Errorf("failed to unmarshal model import info: %w", err)
+		}
+		modelExtraInfo = &pb.GetTicketByIdResponse_ModelImportInfo{
+			ModelImportInfo: &pb.ModelImportResponseInfo{
+				ModelId:              getStringFromMap(modelImportInfo, "model_id"),
+				VersionId:            getStringFromMap(modelImportInfo, "version_id"),
+				Path:                 getStringFromMap(modelImportInfo, "path"),
+				Size:                 getInt64FromMap(modelImportInfo, "size"),
+				DisallowedExtensions: []string{"exe", "bat", "sh", "py"},
+			},
+		}
+	default:
+		// Convert to general struct info
+		var extraData map[string]interface{}
+		if err := json.Unmarshal(bizTicketDetail.ExtraInfo, &extraData); err != nil {
+			return nil, nil, nil, fmt.Errorf("failed to unmarshal extra data: %w", err)
+		}
+		structData, err := structpb.NewStruct(extraData)
+		if err != nil {
+			return nil, nil, nil, fmt.Errorf("failed to create struct from extra data: %w", err)
+		}
+		generalExtraInfo = &pb.GetTicketByIdResponse_GeneralInfo{
+			GeneralInfo: structData,
+		}
+	}
+
+	return extraInfo, modelExtraInfo, generalExtraInfo, nil
+}
+
+// convertBizTicketDetailToProto converts business layer ticket detail to proto format
+func (s *TicketManagerService) convertBizTicketDetailToProto(
+	bizTicketDetail *business.BizTicketDetail,
+) (*pb.GetTicketByIdResponse, error) {
+	// Convert ticket type
+	itemTypeValue, exists := pb.TicketType_value[bizTicketDetail.Type]
+	if !exists {
+		return nil, fmt.Errorf("unknown ticket type: %s", bizTicketDetail.Type)
+	}
+	itemType := pb.TicketType(itemTypeValue)
+
+	// Convert activity logs
+	activityLogs := s.convertActivityLogs(bizTicketDetail.ActivityLogs)
+
+	// Convert extra info based on ticket type
+	extraInfo, modelExtraInfo, generalExtraInfo, err := s.convertExtraInfo(bizTicketDetail)
+	if err != nil {
+		return nil, err
+	}
+
+	// Build response
+	response := &pb.GetTicketByIdResponse{
+		Id:                 bizTicketDetail.ID.String(),
+		Title:              bizTicketDetail.Title,
+		Description:        getStringValue(bizTicketDetail.Description),
+		CreatorId:          bizTicketDetail.CreatorID,
+		CreatorName:        bizTicketDetail.CreatorName,
+		CreatorEmail:       bizTicketDetail.CreatorEmail,
+		Status:             bizTicketDetail.Status,
+		Type:               itemType,
+		CreatedAt:          bizTicketDetail.CreatedAt.Format(time.RFC3339),
+		UpdatedAt:          bizTicketDetail.UpdatedAt.Format(time.RFC3339),
+		ActivityLogs:       activityLogs,
+		AdminOperatorId:    bizTicketDetail.Ticket.AdminOperatorID,
+		AdminOperatorName:  bizTicketDetail.AdminOperatorName,
+		AdminOperatorEmail: bizTicketDetail.AdminOperatorEmail,
+	}
+
+	// Set extra info based on type
+	if extraInfo != nil {
+		response.ExtraInfo = extraInfo
+	} else if modelExtraInfo != nil {
+		response.ExtraInfo = modelExtraInfo
+	} else if generalExtraInfo != nil {
+		response.ExtraInfo = generalExtraInfo
+	}
+
+	return response, nil
+}
+
+// Helper function to get string value from pointer
+func getStringValue(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
+// Helper function to get string from map
+func getStringFromMap(m map[string]interface{}, key string) string {
+	if val, ok := m[key]; ok {
+		if str, ok := val.(string); ok {
+			return str
+		}
+	}
+	return ""
+}
+
+// Helper function to get int64 from map
+func getInt64FromMap(m map[string]interface{}, key string) int64 {
+	if val, ok := m[key]; ok {
+		switch v := val.(type) {
+		case int64:
+			return v
+		case int:
+			return int64(v)
+		case float64:
+			return int64(v)
+		}
+	}
+	return 0
 }
