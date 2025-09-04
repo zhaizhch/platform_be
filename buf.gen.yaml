@@ -7,7 +7,7 @@ managed:
       - buf.build/googleapis/googleapis
       - buf.build/envoyproxy/protoc-gen-validate
 plugins:
-  - plugin: buf.build/protocolbuffers/go:v1.28.1
+  - plugin: buf.build/protocolbuffers/go:v1.32.0
     out: ./proto
     opt: paths=source_relative
   - plugin: buf.build/grpc/go:v1.3.0
@@ -19,9 +19,9 @@ plugins:
   - plugin: buf.build/bufbuild/validate-go:v1.0.4
     out: ./proto
     opt: paths=source_relative
-  - plugin: buf.build/protocolbuffers/python:v27.0
+  - plugin: buf.build/protocolbuffers/python:v25.0
     out: ./output/pb2_py
-  - plugin: buf.build/grpc/python
+  - plugin: buf.build/grpc/python:v1.60.0
     out: ./output/pb2_py
   - plugin: buf.build/grpc-ecosystem/openapiv2:v2.20.0
     out: swagger
