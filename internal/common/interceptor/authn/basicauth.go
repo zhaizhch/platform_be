@@ -39,7 +39,7 @@ func CheckUserPass(iamSrv service.IAMService, b64UserPass string) (*types.TokenU
 	if authErr != nil {
 		zap.S().Errorf("fail to check user and password with error '%v'", authErr)
 
-		return nil, errors.NewRPCErrorf(authErr.ErrorCode, authErr.ErrorDetail)
+		return nil, errors.NewRPCErrorf(authErr.ErrorCode, "%s", authErr.ErrorDetail)
 	}
 
 	// set the user id and name
