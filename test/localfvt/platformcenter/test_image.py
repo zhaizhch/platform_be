@@ -5,8 +5,6 @@ from types import SimpleNamespace
 from json import JSONEncoder
 
 
-# To-Do: 创建镜像API完成后替换为真正的ID
-IMAGE_ID = "8e23ff34-0700-4768-8e47-42ac44bb1571"
 ORG_ID = "0198cc42-c677-7928-a767-5b6839c261fc"
 PROJECT_ID = "1198cc42-c677-7928-a767-5b6839c261fc"
 
@@ -22,11 +20,11 @@ class TestImageService:
     """Image Service tests"""
 
     @pytest.mark.smoke
-    def test_get_image_should_succeed(self, ctx, platform_auth_headers):
-        """Image Service external RESTful verify test"""
+    def test_image_lifecycle_should_succeed(self, ctx, platform_auth_headers):
+        """Image Service external RESTful verify test - full lifecycle (create and get)"""
         # 初始化服务并打印启动信息
         platformcenter = ctx.grpc_server("PlatformCenter")
-        ctx.start_all()
+        platformcenter.start()
         print("✓ All services started successfully")
 
         client = platformcenter.client(endpoint="restful")
@@ -47,26 +45,76 @@ class TestImageService:
         print("\nRequest Headers:")
         print(json.dumps(print_headers, indent=4, ensure_ascii=False, sort_keys=True))
 
-        # 发送请求并获取响应
-        url = f"/api/v2/images/{IMAGE_ID}"
-        print(f"\nSending GET request to: {url}")
-        status, _, res_body = client.get(url, headers=headers)
+        # 1. 创建镜像测试
+        print("\n=== 创建镜像测试 ===")
+        create_url = "/api/v2/images"
+        print(f"Sending POST request to: {create_url}")
 
-        # 处理并打印响应
-        print(f"\nResponse Status: {status}")
-        print("Response Body:")
-        json_data = json.dumps(res_body, cls=SimpleNamespaceEncoder, indent=2)
+        # 根据proto定义准备创建镜像的请求体
+        create_payload = {
+            "name": "test-image-python",
+            "tag": "v1.0.0",
+            "from": "registry.example.com/library/ubuntu:20.04",
+            "used_for": ["training", "inference"],
+            "description": "Test image created by Python FVT",
+            "labels": [
+                {"key": "environment", "value": "test"},
+                {"key": "framework", "value": "pytorch"}
+            ],
+            "source_type": "import"
+        }
+
+        print("Request Body:")
+        print(json.dumps(create_payload, indent=2, ensure_ascii=False))
+
+        # 发送创建请求
+        create_status, _, create_res_body = client.post(create_url, headers=headers, body=create_payload)
+
+        print(f"\nCreate Response Status: {create_status}")
+        print("Create Response Body:")
+        json_data = json.dumps(create_res_body, cls=SimpleNamespaceEncoder, indent=2)
         print(json_data)
 
-        # 验证镜像的关键字段
-        assert res_body.image.used_for == ["training"], f"Expected used_for to be ['training'], but got {res_body.image.used_for}"
-        assert res_body.image.type == "stock", f"Expected type to be 'stock', but got {res_body.image.type}"
-        assert res_body.image.status == "active", f"Expected status to be 'active', but got {res_body.image.status}"
-        assert res_body.image.source_type == "import", f"Expected source_type to be 'import', but got {res_body.image.source_type}"
-        assert res_body.image.owner_type == "platform", f"Expected owner_type to be 'user', but got {res_body.image.owner_type}"
-        assert len(res_body.image.labels) == 2, "Expected at least two labels"
-        print("✓ Key fields verified successfully")
+        # 验证创建响应
+        assert create_status == 200, f"Expected status 200 for create, but got {create_status}"
+        assert hasattr(create_res_body, 'id'), "Create response should contain image id"
+        assert hasattr(create_res_body, 'operation_id'), "Create response should contain operation id"
 
-        # 断言验证
-        assert status == 200, f"Expected status 200, but got {status}"
-        print("✓ Test passed: Status code is 200")
+        created_image_id = create_res_body.id
+        print(f"✓ Image created successfully with ID: {created_image_id}")
+
+        # 2. 获取镜像详情测试
+        print("\n=== 获取镜像详情测试 ===")
+        get_url = f"/api/v2/images/{created_image_id}"
+        print(f"Sending GET request to: {get_url}")
+
+        get_status, _, get_res_body = client.get(get_url, headers=headers)
+
+        print(f"\nGet Response Status: {get_status}")
+        print("Get Response Body:")
+        json_data = json.dumps(get_res_body, cls=SimpleNamespaceEncoder, indent=2)
+        print(json_data)
+
+        # 验证获取详情响应
+        assert get_status == 200, f"Expected status 200 for get, but got {get_status}"
+        assert hasattr(get_res_body, 'image'), "Get response should contain image object"
+
+        image = get_res_body.image
+
+        # 验证镜像的关键字段
+        assert image.name == "test-image-python", f"Expected name to be 'test-image-python', but got {image.name}"
+        assert image.tag == "v1.0.0", f"Expected tag to be 'v1.0.0', but got {image.tag}"
+        assert "training" in image.used_for, f"Expected used_for to contain 'training', but got {image.used_for}"
+        assert "inference" in image.used_for, f"Expected used_for to contain 'inference', but got {image.used_for}"
+        assert image.type == "custom", f"Expected type to be 'custom', but got {image.type}"
+        assert image.source_type == "import", f"Expected source_type to be 'import', but got {image.source_type}"
+        assert image.owner_type == "user", f"Expected owner_type to be 'user', but got {image.owner_type}"
+        assert len(image.labels) == 2, f"Expected 2 labels, but got {len(image.labels)}"
+
+        # 验证标签内容
+        label_keys = [label.key for label in image.labels]
+        assert "environment" in label_keys, f"Expected 'environment' label, but got {label_keys}"
+        assert "framework" in label_keys, f"Expected 'framework' label, but got {label_keys}"
+
+        print("✓ Image details verified successfully")
+        print("✓ Full lifecycle test passed: create and get operations succeeded")
