@@ -1,4 +1,4 @@
-// repositories 包提供与镜像相关的数据持久化仓库实现。
+// Package repositories 提供与镜像相关的数据持久化仓库实现。
 package repositories
 
 import (
@@ -13,6 +13,7 @@ import (
 // ImageRepository 定义了对镜像数据的 CRUD 操作接口。
 // 实现方负责与底层数据库（gorm）交互。
 type ImageRepository interface {
+	Begin() *gorm.DB
 	// Create 插入新的镜像记录，image 不能为 nil，且必须包含必要字段（name/tag）。
 	Create(image *models.Image) error
 	// Update 更新已有镜像记录，image 不能为 nil，且必须包含 ID。
@@ -55,8 +56,10 @@ type LabelFilter struct {
 type LabelMatchType int
 
 const (
-	Exists LabelMatchType = iota + 1 // 仅检查 Key 是否存在
-	Exact                            // 精确匹配 Key 和 Value
+	// Exists 仅检查 Key 是否存在
+	Exists LabelMatchType = iota + 1
+	// Exact 精确匹配 Key 和 Value
+	Exact
 )
 
 // imageRepository 是 ImageRepository 的 gorm 实现。
@@ -75,12 +78,14 @@ func NewImageRepository(db *gorm.DB) (ImageRepository, error) {
 // Create 实现 ImageRepository 接口，插入一条镜像记录。
 // 入参校验：image 不能为空，name/tag 不能为空。
 func (r *imageRepository) Create(image *models.Image) error {
-	// TODO: 实现创建
-	return nil
+	if image == nil {
+		return errors.New("image is nil")
+	}
+	return r.db.Create(image).Error
 }
 
 // Update 更新镜像记录，要求 image 和 image.ID 有效。
-func (r *imageRepository) Update(image *models.Image) error {
+func (r *imageRepository) Update(_ *models.Image) error {
 	// TODO: 实现更新
 	return nil
 }
@@ -147,7 +152,7 @@ func (r *imageRepository) DeleteLabelsForImage(imageID types.UUID) error {
 }
 
 // List 列表查询，支持基本过滤与分页。会返回匹配记录列表和总数。
-func (r *imageRepository) List(filter ImageFilter, offset, limit int) ([]*models.Image, int, error) {
+func (r *imageRepository) List(filter ImageFilter, offset, limit int) ([]*models.Image, int, error) { //nolint // TODO item
 	// TODO: 实现获取列表逻辑
 	return nil, 0, errors.New("not implemented yet")
 }
@@ -162,4 +167,8 @@ func (r *imageRepository) GetFQIN(id types.UUID) (string, error) {
 		return "", err
 	}
 	return image.Fqin, nil
+}
+
+func (r *imageRepository) Begin() *gorm.DB {
+	return r.db.Begin()
 }

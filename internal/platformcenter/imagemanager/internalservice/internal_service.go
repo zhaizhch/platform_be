@@ -1,12 +1,14 @@
-// internalservice 包实现了镜像管理的业务逻辑层（internalservice），协调 repository 完成复杂操作。
+// Package internalservice 包实现了镜像管理的业务逻辑层（internalservice），协调 repository 完成复杂操作。
 package internalservice
 
 import (
 	"errors"
+	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/models"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/repositories"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/utils"
 )
 
 // InternalService 定义了镜像管理对外提供的业务接口。
@@ -27,16 +29,19 @@ type InternalService interface {
 
 // CreateImageRequest 表示创建镜像所需的请求参数。
 type CreateImageRequest struct {
-	Name        string               // 镜像名
-	Tag         string               // 镜像 Tag
-	From        string               // 来源（FQIN 或 workspace UUID）
-	UsedFor     []string             // 用途列表
-	Description string               // 描述
-	Labels      []*models.ImageLabel // 标签列表
-	SourceType  models.SourceType    // 来源类型
-	CreatorID   int64                // 创建者 ID
-	OwnerID     string               // 所有者 ID
-	OwnerType   types.OwnerType      // 所有者类型
+	Name           string               // 镜像名
+	Tag            string               // 镜像 Tag
+	From           string               // 来源（FQIN 或 workspace UUID）
+	UsedFor        []string             // 用途列表
+	Description    string               // 描述
+	Labels         []*models.ImageLabel // 标签列表
+	SourceType     models.SourceType    // 来源类型
+	CreatorID      int64                // 创建者 ID
+	OwnerID        string               // 所有者 ID
+	OwnerType      types.OwnerType      // 所有者类型
+	ProjectID      types.UUID           // 项目 ID
+	OrganizationID types.UUID           // 组织 ID
+	ClusterID      types.UUID           // 集群 ID
 }
 
 // internalService 是 InternalService 的实现，持有各个 repository 的依赖。
@@ -59,10 +64,71 @@ func NewInternalService(
 	}, nil
 }
 
-// CreateImage 创建镜像的业务逻辑（TODO：尚未实现）。
+// CreateImage 创建镜像的业务逻辑。
 func (s *internalService) CreateImage(req *CreateImageRequest) (*models.Image, string, error) {
-	// TODO: 实现创建镜像的业务逻辑
-	return nil, "", errors.New("not implemented")
+	usedFor := utils.ToModelUsedFor(req.UsedFor)
+
+	repoName := utils.GenerateRepoName(req.OwnerType, req.OwnerID, req.Name, req.Tag)
+
+	image := &models.Image{
+		Name:           req.Name,
+		Tag:            req.Tag,
+		Description:    req.Description,
+		Type:           models.Custom,
+		UsedFor:        usedFor,
+		SourceType:     req.SourceType,
+		Status:         models.Importing,
+		CreatorID:      req.CreatorID,
+		OwnerID:        req.OwnerID,
+		OwnerType:      req.OwnerType,
+		SourceFrom:     req.From,
+		ProjectID:      &req.ProjectID,
+		OrganizationID: &req.OrganizationID,
+		ClusterID:      &req.ClusterID,
+		Fqin:           repoName,
+	}
+
+	// 创建操作记录
+	operation := &models.ImageOperation{
+		ID:            types.NewUUID(),
+		TargetID:      image.ID,
+		TargetType:    models.ImageTarget,
+		OperationType: models.ImportOp,
+		Status:        models.Initialized,
+		CreatorID:     req.CreatorID,
+		CreatedAt:     time.Now(),
+	}
+
+	// 开始事务
+	tx := s.imageRepo.Begin()
+
+	// 创建镜像
+	if err := tx.Create(image).Error; err != nil {
+		tx.Rollback()
+		return nil, "", err
+	}
+
+	// 创建标签
+	for _, label := range req.Labels {
+		label.ImageID = image.ID
+		if err := tx.Create(label).Error; err != nil {
+			tx.Rollback()
+			return nil, "", err
+		}
+	}
+
+	// 创建操作
+	if err := tx.Create(operation).Error; err != nil {
+		tx.Rollback()
+		return nil, "", err
+	}
+
+	// 提交事务
+	if err := tx.Commit().Error; err != nil {
+		return nil, "", err
+	}
+
+	return image, operation.ID.String(), nil
 }
 
 // GetImage 获取镜像及其标签。

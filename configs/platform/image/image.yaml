@@ -1,0 +1,6 @@
+api_server:
+  registry:
+    address: "hub.bjuci.io"
+    project: "custom"
+  quota:
+    preserve: 1 # GiB

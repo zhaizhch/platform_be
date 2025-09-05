@@ -1,17 +1,18 @@
-// service 包包含 gRPC 服务的处理器实现，将 service 层暴露为 RPC。
+// Package service 包含 gRPC 服务的处理器实现，将 service 层暴露为 RPC。
 package service
 
 import (
 	"context"
 	"fmt"
+	"strconv"
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/internalservice"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/models"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/repositories"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/utils"
 	proto "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/imagemanager"
@@ -56,10 +57,65 @@ func NewService(db *gorm.DB) (*Service, error) {
 	}, nil
 }
 
-// CreateImage 处理 CreateImage RPC 请求（TODO: 具体实现待完成）。
+// CreateImage 处理 CreateImage RPC 请求
 func (h *Service) CreateImage(ctx context.Context, req *proto.CreateImageRequest) (*proto.CreateImageResponse, error) {
-	// TODO: 实现创建镜像的逻辑
-	return nil, nil
+	if err := types.ValidateHeader(req.Header, true, false, true, true); err != nil {
+		return nil, err
+	}
+
+	userID, organizationID, projectID, traceID := types.GetHeaderInfo(req.Header)
+
+	// TODO: 验证用户是否有ViewProjectMeta权限
+	// TODO: senwang 验证用户的配额是否满足
+
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+
+	if req.SourceType != "import" {
+		logger.Errorf("invalid source type: %s", req.SourceType)
+		return nil, errors.NewRPCError(codes.InvalidArguments, "only import source type is supported currently")
+	}
+
+	logger.Infof("received a request to create image from user %d, with name: %s, tag: %s", userID, req.Name, req.Tag)
+
+	createReq := &internalservice.CreateImageRequest{
+		Name:           req.Name,
+		Tag:            req.Tag,
+		From:           req.From,
+		UsedFor:        req.UsedFor,
+		Description:    req.Description,
+		SourceType:     utils.ToModelSourceType(req.SourceType),
+		CreatorID:      userID,
+		OwnerID:        strconv.FormatInt(userID, 10),
+		OwnerType:      utils.ToModelOwnerType("user"), // 只允许普通用户创建镜像
+		ProjectID:      projectID,
+		OrganizationID: organizationID,
+		ClusterID:      types.NewEmptyUUID(),
+		Labels:         make([]*models.ImageLabel, 0, len(req.Labels)),
+	}
+
+	for _, pbLabel := range req.Labels {
+		createReq.Labels = append(createReq.Labels, &models.ImageLabel{
+			Key:   pbLabel.Key,
+			Value: pbLabel.Value,
+		})
+	}
+
+	// 调用服务
+	image, operationID, err := h.internalService.CreateImage(createReq)
+	if err != nil {
+		logger.Errorf("failed to insert new image to database: %v", err)
+		return nil, errors.NewRPCError(codes.ImageOperationFailed,
+			fmt.Sprintf("failed to insert new image to database: %v", err))
+	}
+
+	// TODO: senwang 发送消息队列通知
+	// TODO: senwang 更新operation状态为pending
+
+	return &proto.CreateImageResponse{
+		Id:          image.ID.String(),
+		OperationId: operationID,
+	}, nil
 }
 
 // GetImage 处理 GetImage 请求，返回镜像详情和标签列表。
@@ -102,37 +158,55 @@ func (h *Service) GetImage(ctx context.Context, req *proto.GetImageRequest) (*pr
 }
 
 // ListImages 处理列出镜像的请求（TODO: 具体实现待完成）。
-func (h *Service) ListImages(ctx context.Context, req *proto.ListImagesRequest) (*proto.ListImagesResponse, error) {
+func (h *Service) ListImages(
+	_ context.Context,
+	_ *proto.ListImagesRequest,
+) (*proto.ListImagesResponse, error) {
 	// TODO: 实现获取镜像列表的逻辑
 	return nil, nil
 }
 
 // UpdateImageMetadata 更新镜像的描述和标签（TODO: 具体实现待完成）。
-func (h *Service) UpdateImageMetadata(ctx context.Context, req *proto.UpdateImageMetadataRequest) (*proto.UpdateImageMetadataResponse, error) {
+func (h *Service) UpdateImageMetadata(
+	_ context.Context,
+	_ *proto.UpdateImageMetadataRequest,
+) (*proto.UpdateImageMetadataResponse, error) {
 	// TODO: 实现更新镜像元数据（描述、标签）的逻辑
 	return nil, nil
 }
 
 // DeleteImage 删除镜像（TODO: 具体实现待完成）。
-func (h *Service) DeleteImage(ctx context.Context, req *proto.DeleteImageRequest) (*proto.DeleteImageResponse, error) {
+func (h *Service) DeleteImage(
+	_ context.Context,
+	_ *proto.DeleteImageRequest,
+) (*proto.DeleteImageResponse, error) {
 	// TODO: 实现删除镜像的逻辑
 	return nil, nil
 }
 
 // GetImageFQIN 返回镜像的 FQIN（全限定镜像名），TODO: 具体实现待完成。
-func (h *Service) GetImageFQIN(ctx context.Context, req *proto.GetImageFQINRequest) (*proto.GetImageFQINResponse, error) {
+func (h *Service) GetImageFQIN(
+	_ context.Context,
+	_ *proto.GetImageFQINRequest,
+) (*proto.GetImageFQINResponse, error) {
 	// TODO: 实现获取镜像FQIN的逻辑
 	return nil, nil
 }
 
 // CleanupImages 清理指定范围的镜像（TODO: 具体实现待完成）。
-func (h *Service) CleanupImages(ctx context.Context, req *proto.CleanupImagesRequest) (*proto.CleanupImagesResponse, error) {
+func (h *Service) CleanupImages(
+	_ context.Context,
+	_ *proto.CleanupImagesRequest,
+) (*proto.CleanupImagesResponse, error) {
 	// TODO: 实现清理镜像的逻辑
 	return nil, nil
 }
 
 // GetStatistics 获取镜像统计信息（TODO: 具体实现待完成）。
-func (h *Service) GetStatistics(ctx context.Context, req *proto.GetStatisticsRequest) (*proto.GetStatisticsResponse, error) {
+func (h *Service) GetStatistics(
+	_ context.Context,
+	_ *proto.GetStatisticsRequest,
+) (*proto.GetStatisticsResponse, error) {
 	// TODO: 实现获取镜像统计信息的逻辑
 	return nil, nil
 }

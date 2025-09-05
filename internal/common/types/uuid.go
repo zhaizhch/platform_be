@@ -41,6 +41,12 @@ func NewRandomUUID() (id UUID, err error) {
 	return id, nil
 }
 
+// NewEmptyUUID return empty uuid
+func NewEmptyUUID() UUID {
+	idStr := "00000000-0000-0000-0000-000000000000"
+	return MustParseUUID(idStr)
+}
+
 // ParseUUID decodes s into a UUID or returns an error
 func ParseUUID(s string) (id UUID, err error) {
 	uid, err := uuid.Parse(s)

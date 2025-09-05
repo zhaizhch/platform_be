@@ -54,14 +54,37 @@ type AuthConf struct {
 	APIKeyDefaultExpire int64  `mapstructure:"apikeyDefaultExpire"`
 }
 
+// ImageRegistryConfig 镜像仓库配置
+type ImageRegistryConfig struct {
+	Address string `mapstructure:"address" validate:"required"`
+	Project string `mapstructure:"project" validate:"required"`
+}
+
+// ImageQuotaConfig 镜像配额配置
+type ImageQuotaConfig struct {
+	Preserve int `mapstructure:"preserve" validate:"required,min=1"` // 保留空间(GiB)
+}
+
+// ImageAPIServerConfig 镜像API服务配置
+type ImageAPIServerConfig struct {
+	Registry ImageRegistryConfig `mapstructure:"registry" validate:"required"`
+	Quota    ImageQuotaConfig    `mapstructure:"quota" validate:"required"` //nolint // line length
+}
+
+// ImageConfig 镜像服务配置
+type ImageConfig struct {
+	APIServer ImageAPIServerConfig `mapstructure:"api_server" validate:"required"`
+}
+
 // Configuration is the global Configuration of the app. to be extended...
 type Configuration struct {
 	Databases Databases `mapstructure:"db" validate:"required"`
 	Redis     struct {
 		Master Redis `mapstructure:"master"`
 	} `mapstructure:"redis" validate:"required"`
-	Token    AuthConf `mapstructure:"auth"`
-	RabbitMQ RabbitMQ `mapstructure:"rabbitmq" validate:"required"`
+	Token    AuthConf    `mapstructure:"auth"`
+	RabbitMQ RabbitMQ    `mapstructure:"rabbitmq" validate:"required"`
+	Image    ImageConfig `mapstructure:"image"`
 }
 
 type Config struct {

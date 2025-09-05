@@ -89,10 +89,10 @@ func (b *Bit16) Scan(value interface{}) error {
 	}
 }
 
-// 实现 driver.Valuer 接口：写入数据库时转换
+// Value 实现 driver.Valuer 接口：写入数据库时转换
 func (b Bit16) Value() (driver.Value, error) {
 	// 返回格式化的二进制字符串，符合 PostgreSQL BIT 格式
-	return fmt.Sprintf("B'%016b'", uint16(b)), nil
+	return fmt.Sprintf("%016b", uint16(b)), nil
 }
 
 // 添加 String 方法以便正确打印
