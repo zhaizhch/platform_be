@@ -13,6 +13,8 @@ import (
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/ticketmanager"
 
+	"go.uber.org/zap"
+	"google.golang.org/protobuf/encoding/protojson"
 	"gorm.io/gorm"
 )
 
@@ -79,7 +81,7 @@ func (b *ticketBusiness) CreateTicket(
 			BaseModelIntID: types.BaseModelIntID{},
 			TicketID:       ticket.ID,
 			OperatorID:     ticket.CreatorID,
-			Action:         pb.TicketAction_CREATE.String(),
+			Action:         TicketActionCreate.String(),
 			OldStatus:      nil,
 			NewStatus:      ticket.Status,
 			Comment:        &logComment,
@@ -241,4 +243,392 @@ func (b *ticketBusiness) GetTicketByID(
 
 	logger.Infof("GetTicketById completed successfully - TicketID: %s, LogCount: %d", ticketID, len(activityLogs))
 	return bizTicketDetail, nil
+}
+
+// UpdateTicket update ticket status and add activity log
+func (b *ticketBusiness) UpdateTicket(ctx context.Context, req *UpdateTicketRequest) error {
+	logger := trace.GetLogger(ctx)
+	logger.Infof(
+		"Starting UpdateTicket - TicketID: %s, Action: %s, OperatorID: %d, IsAdmin: %v",
+		req.TicketID.String(),
+		req.Action,
+		req.OperatorID,
+		req.IsAdmin,
+	)
+
+	// Get and validate current ticket
+	currentTicket, err := b.getCurrentTicket(ctx, req)
+	if err != nil {
+		return err
+	}
+
+	// Validate permissions
+	if err := b.validateTicketPermissions(req, currentTicket, logger); err != nil {
+		return err
+	}
+
+	// Extract version ID and validate status transition
+	versionID, newStatus, err := b.validateAndPrepareUpdate(ctx, currentTicket, req)
+	if err != nil {
+		return err
+	}
+
+	// Execute pre-transaction operations
+	if err := b.executePreTransactionOperations(ctx, req, currentTicket, versionID, logger); err != nil {
+		return err
+	}
+
+	// Execute database transaction
+	if err := b.executeTicketUpdateTransaction(ctx, req, currentTicket, newStatus); err != nil {
+		return err
+	}
+
+	logger.Infof("UpdateTicket completed successfully - TicketID: %s, NewStatus: %s", req.TicketID.String(), newStatus)
+	return nil
+}
+
+// getCurrentTicket retrieves and validates the existence of a ticket
+func (b *ticketBusiness) getCurrentTicket(ctx context.Context, req *UpdateTicketRequest) (*api.Ticket, error) {
+	currentTicket, err := b.ticketRepo.GetTicketByID(ctx, b.db, req.TicketID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, NewErrNotFound("ticket", req.TicketID.String())
+		}
+		return nil, NewErrInternal(err)
+	}
+	return currentTicket, nil
+}
+
+// validateTicketPermissions checks if the user has permission to update the ticket
+func (b *ticketBusiness) validateTicketPermissions(
+	req *UpdateTicketRequest,
+	currentTicket *api.Ticket,
+	logger *zap.SugaredLogger,
+) error {
+	if !req.IsAdmin && currentTicket.CreatorID != req.OperatorID {
+		logger.Errorf("you are not allowed to update ticket owned by others, management mode: %v", req.IsAdmin)
+		return api.ErrPermissionDenied
+	}
+	return nil
+}
+
+// validateAndPrepareUpdate extracts version ID, validates status transition, and determines new status
+func (b *ticketBusiness) validateAndPrepareUpdate(
+	ctx context.Context,
+	currentTicket *api.Ticket,
+	req *UpdateTicketRequest,
+) (string, TicketStatus, error) {
+	// Extract version ID from ticket's extra_info based on ticket type
+	versionID, err := b.extractVersionIDFromTicket(currentTicket)
+	if err != nil {
+		trace.GetLogger(ctx).Errorf("Failed to extract version ID from ticket: %v", err)
+		return "", "", NewErrInternal(fmt.Errorf("failed to extract version ID: %w", err))
+	}
+
+	// Validate status transition
+	currentStatus := FromStringTicketStatus(currentTicket.Status)
+	if err := b.validateStatusTransition(currentStatus, req.Action, versionID, req.IsAdmin); err != nil {
+		return "", "", err
+	}
+
+	// Determine new status based on action
+	newStatus, err := b.getNewStatusFromAction(req.Action)
+	if err != nil {
+		return "", "", err
+	}
+
+	return versionID, newStatus, nil
+}
+
+// executePreTransactionOperations handles dataset operations before database transaction
+func (b *ticketBusiness) executePreTransactionOperations(
+	ctx context.Context,
+	req *UpdateTicketRequest,
+	currentTicket *api.Ticket,
+	versionID string,
+	logger *zap.SugaredLogger,
+) error {
+	ticketType := api.FromStringTicketType(currentTicket.Type)
+
+	// Call dataset interface for synchronous completion operation
+	// This should only be done for user acceptance pass action on data/model import tickets
+	if req.Action == TicketActionAcceptancePass &&
+		(ticketType == api.TicketTypeDataImport || ticketType == api.TicketTypeModelImport) {
+		if err := b.triggerSyncVersionComplete(ctx, currentTicket, versionID); err != nil {
+			logger.Errorf("Failed to trigger sync version completion for ticket %s: %v", req.TicketID.String(), err)
+			return NewErrInternal(fmt.Errorf("failed to trigger version completion: %w", err))
+		}
+	}
+
+	return nil
+}
+
+// executeTicketUpdateTransaction performs the database transaction for ticket update
+func (b *ticketBusiness) executeTicketUpdateTransaction(
+	ctx context.Context,
+	req *UpdateTicketRequest,
+	currentTicket *api.Ticket,
+	newStatus TicketStatus,
+) error {
+	// Determine admin operator ID for specific admin actions
+	// Only accept, reject, and complete actions update the admin operator
+	var adminOperatorID *int64
+	if req.Action == TicketActionAccept || req.Action == TicketActionReject || req.Action == TicketActionComplete {
+		adminOperatorID = &req.OperatorID
+	}
+
+	// Start transaction
+	err := b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Update ticket status
+		if err := b.ticketRepo.UpdateTicketStatus(ctx, tx, req.TicketID, newStatus.String(), adminOperatorID); err != nil {
+			trace.GetLogger(ctx).Errorf("Failed to update ticket status: %v", err)
+			return NewErrInternal(err)
+		}
+
+		// Create activity log
+		logComment := ""
+		if req.Comment != nil {
+			logComment = *req.Comment
+		}
+
+		log := &api.TicketLog{
+			BaseModelIntID: types.BaseModelIntID{},
+			TicketID:       req.TicketID,
+			OperatorID:     req.OperatorID,
+			Action:         req.Action.String(),
+			OldStatus:      &currentTicket.Status, // 旧状态可能为空，故使用指针
+			NewStatus:      newStatus.String(),
+			Comment:        &logComment,
+		}
+
+		if err := b.ticketRepo.CreateTicketLog(ctx, tx, log); err != nil {
+			trace.GetLogger(ctx).Errorf("Failed to create ticket log: %v", err)
+			return NewErrInternal(fmt.Errorf("failed to create ticket log: %w", err))
+		}
+
+		return nil
+	})
+
+	return err
+}
+
+// getNewStatusFromAction determines the new status based on action
+func (b *ticketBusiness) getNewStatusFromAction(action TicketAction) (TicketStatus, error) {
+	switch action {
+	case TicketActionAccept:
+		return TicketStatusProcessing, nil
+	case TicketActionComplete:
+		return TicketStatusToBeAccepted, nil
+	case TicketActionReject:
+		return TicketStatusRejected, nil
+	case TicketActionAcceptancePass:
+		return TicketStatusClose, nil
+	case TicketActionAcceptanceFail:
+		return TicketStatusProcessing, nil
+	case TicketActionCancel:
+		return TicketStatusCanceled, nil
+	default:
+		return "", NewErrValidation("action", fmt.Sprintf("invalid action: %s", action))
+	}
+}
+
+// validateStatusTransition validates if the status transition is allowed
+func (b *ticketBusiness) validateStatusTransition(
+	currentStatus TicketStatus,
+	action TicketAction,
+	versionID string,
+	isAdmin bool,
+) error {
+	// Check permissions based on user role
+	if err := b.validateActionPermissions(action, isAdmin); err != nil {
+		return err
+	}
+
+	// Validate specific action transitions
+	return b.validateSpecificActionTransition(currentStatus, action, versionID)
+}
+
+// validateActionPermissions checks if the user has permission to perform the action
+func (b *ticketBusiness) validateActionPermissions(action TicketAction, isAdmin bool) error {
+	if isAdmin && !action.IsAdminAction() {
+		return NewErrPermissionDenied("action", action.String())
+	}
+	if !isAdmin && !action.IsUserAction() {
+		return NewErrPermissionDenied("action", action.String())
+	}
+	return nil
+}
+
+// validateSpecificActionTransition validates action-specific status transition rules
+func (b *ticketBusiness) validateSpecificActionTransition(
+	currentStatus TicketStatus,
+	action TicketAction,
+	versionID string,
+) error {
+	switch action {
+	case TicketActionAcceptancePass, TicketActionAcceptanceFail:
+		return b.validateAcceptanceActions(currentStatus, action, versionID)
+	case TicketActionCancel:
+		return b.validateCancelAction(currentStatus)
+	case TicketActionAccept:
+		return b.validateAcceptAction(currentStatus)
+	case TicketActionComplete:
+		return b.validateCompleteAction(currentStatus)
+	case TicketActionReject:
+		return b.validateRejectAction(currentStatus)
+	default:
+		return nil
+	}
+}
+
+// validateAcceptanceActions validates acceptance pass/fail actions
+func (b *ticketBusiness) validateAcceptanceActions(
+	currentStatus TicketStatus,
+	action TicketAction,
+	versionID string,
+) error {
+	// Only allowed when status is TO_BE_ACCEPTED
+	if currentStatus != TicketStatusToBeAccepted {
+		return NewErrValidation(
+			"action",
+			fmt.Sprintf(
+				"acceptance actions only allowed when status is TO_BE_ACCEPTED, current status: %s",
+				currentStatus,
+			),
+		)
+	}
+
+	// 调用接口获取版本状态，如果版本状态为calculated,说明文件已完成格式验证和大小统计，此时允许用户验收通过
+	// Only allow acceptance pass if version status is calculated
+	if action == TicketActionAcceptancePass && versionID != "" {
+		// TODO: wy: 调用接口获取版本状态，此处使用faked状态
+		versionStatus := "Calculated"
+		if versionStatus != "Calculated" {
+			return NewErrValidation(
+				"action",
+				fmt.Sprintf(
+					"acceptance pass only allowed when version status is calculated, current status: %s",
+					versionStatus,
+				),
+			)
+		}
+	}
+
+	return nil
+}
+
+// validateCancelAction validates cancel action
+func (b *ticketBusiness) validateCancelAction(currentStatus TicketStatus) error {
+	// User can cancel their own tickets if not in final status
+	if currentStatus.IsFinal() {
+		return NewErrValidation("action", fmt.Sprintf("cannot cancel ticket in final status: %s", currentStatus))
+	}
+	return nil
+}
+
+// validateAcceptAction validates accept action
+func (b *ticketBusiness) validateAcceptAction(currentStatus TicketStatus) error {
+	// Admin can accept tickets in TO_BE_PROCESSED status
+	if currentStatus != TicketStatusToBeProcessed {
+		return NewErrValidation(
+			"action",
+			fmt.Sprintf(
+				"accept action only allowed when status is TO_BE_PROCESSED, current status: %s",
+				currentStatus,
+			),
+		)
+	}
+	return nil
+}
+
+// validateCompleteAction validates complete action
+func (b *ticketBusiness) validateCompleteAction(currentStatus TicketStatus) error {
+	// Admin can complete tickets in PROCESSING status
+	if currentStatus != TicketStatusProcessing {
+		return NewErrValidation(
+			"action",
+			fmt.Sprintf(
+				"complete action only allowed when status is PROCESSING, current status: %s",
+				currentStatus,
+			),
+		)
+	}
+	return nil
+}
+
+// validateRejectAction validates reject action
+func (b *ticketBusiness) validateRejectAction(currentStatus TicketStatus) error {
+	// Admin can reject tickets in TO_BE_PROCESSED or PROCESSING status
+	if currentStatus != TicketStatusToBeProcessed && currentStatus != TicketStatusProcessing {
+		return NewErrValidation(
+			"action",
+			fmt.Sprintf(
+				"reject action only allowed when status is TO_BE_PROCESSED or PROCESSING, current status: %s",
+				currentStatus,
+			),
+		)
+	}
+	return nil
+}
+
+// extractVersionIDFromTicket extracts version ID from ticket's extra_info based on ticket type
+func (b *ticketBusiness) extractVersionIDFromTicket(ticket *api.Ticket) (string, error) {
+	ticketType := api.FromStringTicketType(ticket.Type)
+	switch ticketType {
+	case api.TicketTypeDataImport:
+		// Extract version_id from data import ticket's extra_info using protojson
+		var extraInfo pb.DataImportCreateInfo
+		if err := protojson.Unmarshal(ticket.ExtraInfo, &extraInfo); err != nil {
+			return "", fmt.Errorf("failed to unmarshal extra_info for data import ticket: %w", err)
+		}
+		if extraInfo.VersionId == "" {
+			return "", fmt.Errorf("version_id not found in data import ticket extra_info")
+		}
+		return extraInfo.VersionId, nil
+
+	case api.TicketTypeModelImport:
+		// Extract version_id from model import ticket's extra_info using protojson
+		var extraInfo pb.ModelImportCreateInfo
+		if err := protojson.Unmarshal(ticket.ExtraInfo, &extraInfo); err != nil {
+			return "", fmt.Errorf("failed to unmarshal extra_info for model import ticket: %w", err)
+		}
+		if extraInfo.VersionId == "" {
+			return "", fmt.Errorf("version_id not found in model import ticket extra_info")
+		}
+		return extraInfo.VersionId, nil
+
+	default:
+		// For other ticket types, return empty version ID (no version check needed)
+		return "", nil
+	}
+}
+
+// triggerSyncVersionComplete calls dataset/model service to complete version synchronously
+// This should be called after user performs acceptance pass action on DATA_IMPORT or MODEL_IMPORT ticket
+func (b *ticketBusiness) triggerSyncVersionComplete(ctx context.Context, ticket *api.Ticket, versionID string) error {
+	logger := trace.GetLogger(ctx)
+	logger.Infof(
+		"Triggering sync version completion for ticket %s, version %s, type %s",
+		ticket.ID.String(),
+		versionID,
+		ticket.Type,
+	)
+
+	// TODO: wy: Replace with actual service calls
+	ticketType := api.FromStringTicketType(ticket.Type)
+	switch ticketType {
+	case api.TicketTypeDataImport:
+		// Call dataset service to complete version synchronously
+		logger.Infof("[FAKE] Calling dataset service for version %s completion", versionID)
+		return nil // Fake success
+
+	case api.TicketTypeModelImport:
+		// Call model service to complete version synchronously
+		logger.Infof("[FAKE] Calling model service for version %s completion", versionID)
+		return nil // Fake success
+
+	default:
+		// Should not reach here based on caller logic
+		return fmt.Errorf("unsupported ticket type for version completion: %s", ticket.Type)
+	}
 }

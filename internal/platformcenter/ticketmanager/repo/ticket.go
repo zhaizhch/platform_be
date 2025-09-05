@@ -170,3 +170,27 @@ func (ticketRepo *ticketRepo) GetTicketLogs(
 	}
 	return logs, nil
 }
+
+// UpdateTicketStatus update ticket status and admin operator
+func (ticketRepo *ticketRepo) UpdateTicketStatus(
+	ctx context.Context,
+	db *gorm.DB,
+	ticketID types.UUID,
+	status string,
+	adminOperatorID *int64,
+) error {
+	updateFields := map[string]interface{}{
+		"status":     status,
+		"updated_at": time.Now(),
+	}
+
+	// Update admin operator if provided
+	if adminOperatorID != nil {
+		updateFields["admin_operator_id"] = *adminOperatorID
+	}
+
+	return db.WithContext(ctx).
+		Model(&api.Ticket{}).
+		Where("id = ?", ticketID).
+		Updates(updateFields).Error
+}

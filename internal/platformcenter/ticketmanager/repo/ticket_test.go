@@ -41,7 +41,7 @@ func (suite *TicketRepoSuite) TestCreateTicket() {
 		Title:       "Test Ticket",
 		Description: stringPtr("Test Description"),
 		Status:      "TO_BE_PROCESSED",
-		Type:        "DATA_IMPORT",
+		Type:        api.TicketTypeDataImport.String(),
 		CreatorID:   1,
 		ExtraInfo:   datatypes.JSON([]byte(`{"test": "data"}`)),
 	}
@@ -95,7 +95,7 @@ func (suite *TicketRepoSuite) TestListTickets() {
 			Title:       "Ticket 1",
 			Description: stringPtr("Description 1"),
 			Status:      "TO_BE_PROCESSED",
-			Type:        "DATA_IMPORT",
+			Type:        api.TicketTypeDataImport.String(),
 			CreatorID:   1,
 			ExtraInfo:   datatypes.JSON([]byte(`{"test": "data1"}`)),
 		},
@@ -103,7 +103,7 @@ func (suite *TicketRepoSuite) TestListTickets() {
 			Title:       "Ticket 2",
 			Description: stringPtr("Description 2"),
 			Status:      "PROCESSING",
-			Type:        "MODEL_IMPORT",
+			Type:        api.TicketTypeModelImport.String(),
 			CreatorID:   2,
 			ExtraInfo:   datatypes.JSON([]byte(`{"test": "data2"}`)),
 		},
@@ -111,7 +111,7 @@ func (suite *TicketRepoSuite) TestListTickets() {
 			Title:       "Ticket 3",
 			Description: stringPtr("Description 3"),
 			Status:      "TO_BE_PROCESSED",
-			Type:        "DATA_IMPORT",
+			Type:        api.TicketTypeDataImport.String(),
 			CreatorID:   1,
 			ExtraInfo:   datatypes.JSON([]byte(`{"test": "data3"}`)),
 		},
@@ -136,13 +136,13 @@ func (suite *TicketRepoSuite) TestListTickets() {
 	suite.Len(result, 3)
 
 	// Test filtering by type
-	params.Types = []string{"DATA_IMPORT"}
+	params.Types = []string{api.TicketTypeDataImport.String()}
 	result, total, err = suite.repo.ListTickets(ctx, suite.DB(), params)
 	suite.NoError(err)
 	suite.Equal(int64(2), total)
 	suite.Len(result, 2)
 	for _, ticket := range result {
-		suite.Equal("DATA_IMPORT", ticket.Type)
+		suite.Equal(api.TicketTypeDataImport.String(), ticket.Type)
 	}
 
 	// Test filtering by status

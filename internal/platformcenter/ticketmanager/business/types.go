@@ -1,6 +1,7 @@
 package business
 
 import (
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/api"
 )
 
@@ -31,4 +32,13 @@ type BizActivityLog struct {
 	api.TicketLog
 	OperatorName  string
 	OperatorEmail string
+}
+
+// UpdateTicketRequest represents the request for updating a ticket
+type UpdateTicketRequest struct {
+	TicketID   types.UUID   `json:"ticket_id"`   // Ticket ID to update
+	Action     TicketAction `json:"action"`      // Action to perform
+	OperatorID int64        `json:"operator_id"` // ID of the user performing the action
+	IsAdmin    bool         `json:"is_admin"`    // Whether the operator is an admin
+	Comment    *string      `json:"comment"`     // Optional comment for the action
 }

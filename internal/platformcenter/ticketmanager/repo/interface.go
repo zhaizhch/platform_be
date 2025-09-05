@@ -26,6 +26,15 @@ type TicketRepo interface {
 
 	// GetTicketLogs get ticket logs by ticket id ordered by created_at desc
 	GetTicketLogs(ctx context.Context, db *gorm.DB, ticketID types.UUID) ([]*api.TicketLog, error)
+
+	// UpdateTicketStatus update ticket status and admin operator
+	UpdateTicketStatus(
+		ctx context.Context,
+		db *gorm.DB,
+		ticketID types.UUID,
+		status string,
+		adminOperatorID *int64,
+	) error
 }
 
 type ticketRepo struct{}

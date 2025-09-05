@@ -11,6 +11,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/business"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/ticketmanager"
 
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
@@ -63,7 +64,7 @@ func (s *TicketManagerService) convertProtoToTicket(req *pb.CreateTicketRequest)
 		Description: nil,
 		Type:        req.Type.String(),
 		CreatorID:   req.Header.User.Id,
-		Status:      pb.TicketStatus_TO_BE_PROCESSED.String(),
+		Status:      business.TicketStatusToBeProcessed.String(),
 	}
 
 	// Set description
@@ -153,40 +154,43 @@ func (s *TicketManagerService) convertExtraInfo(
 	*pb.GetTicketByIdResponse_GeneralInfo,
 	error,
 ) {
-	var extraInfo *pb.GetTicketByIdResponse_DataImportInfo
+	var dataExtraInfo *pb.GetTicketByIdResponse_DataImportInfo
 	var modelExtraInfo *pb.GetTicketByIdResponse_ModelImportInfo
 	var generalExtraInfo *pb.GetTicketByIdResponse_GeneralInfo
 
-	switch bizTicketDetail.Type {
-	case "DATA_IMPORT":
-		// Convert JSON to specific data import info
-		var dataImportInfo map[string]interface{}
-		if err := json.Unmarshal(bizTicketDetail.ExtraInfo, &dataImportInfo); err != nil {
+	ticketType := api.FromStringTicketType(bizTicketDetail.Type)
+	switch ticketType {
+	case api.TicketTypeDataImport:
+		// Convert JSON to specific data import info using protojson
+		var dataImportInfo pb.DataImportCreateInfo
+		if err := protojson.Unmarshal(bizTicketDetail.ExtraInfo, &dataImportInfo); err != nil {
 			return nil, nil, nil, fmt.Errorf("failed to unmarshal data import info: %w", err)
 		}
-		extraInfo = &pb.GetTicketByIdResponse_DataImportInfo{
+		dataExtraInfo = &pb.GetTicketByIdResponse_DataImportInfo{
 			DataImportInfo: &pb.DataImportResponseInfo{
-				DatasetId:         getStringFromMap(dataImportInfo, "dataset_id"),
-				VersionId:         getStringFromMap(dataImportInfo, "version_id"),
-				Category:          getStringFromMap(dataImportInfo, "category"),
-				Format:            getStringFromMap(dataImportInfo, "format"),
-				Path:              getStringFromMap(dataImportInfo, "path"),
-				Size:              getInt64FromMap(dataImportInfo, "size"),
+				DatasetId: dataImportInfo.DatasetId,
+				VersionId: dataImportInfo.VersionId,
+				Category:  dataImportInfo.Category,
+				Format:    dataImportInfo.Format,
+				Path:      dataImportInfo.Path,
+				Size:      dataImportInfo.Size,
+				// TODO: wy: 根据数据集类型修改文件格式
 				AllowedExtensions: []string{"json", "jsonl", "csv", "parquet"},
 			},
 		}
-	case "MODEL_IMPORT":
-		// Convert JSON to specific model import info
-		var modelImportInfo map[string]interface{}
-		if err := json.Unmarshal(bizTicketDetail.ExtraInfo, &modelImportInfo); err != nil {
+	case api.TicketTypeModelImport:
+		// Convert JSON to specific model import info using protojson
+		var modelImportInfo pb.ModelImportCreateInfo
+		if err := protojson.Unmarshal(bizTicketDetail.ExtraInfo, &modelImportInfo); err != nil {
 			return nil, nil, nil, fmt.Errorf("failed to unmarshal model import info: %w", err)
 		}
 		modelExtraInfo = &pb.GetTicketByIdResponse_ModelImportInfo{
 			ModelImportInfo: &pb.ModelImportResponseInfo{
-				ModelId:              getStringFromMap(modelImportInfo, "model_id"),
-				VersionId:            getStringFromMap(modelImportInfo, "version_id"),
-				Path:                 getStringFromMap(modelImportInfo, "path"),
-				Size:                 getInt64FromMap(modelImportInfo, "size"),
+				ModelId:   modelImportInfo.ModelId,
+				VersionId: modelImportInfo.VersionId,
+				Path:      modelImportInfo.Path,
+				Size:      modelImportInfo.Size,
+				// TODO: wy: 模型格式待补充
 				DisallowedExtensions: []string{"exe", "bat", "sh", "py"},
 			},
 		}
@@ -205,7 +209,7 @@ func (s *TicketManagerService) convertExtraInfo(
 		}
 	}
 
-	return extraInfo, modelExtraInfo, generalExtraInfo, nil
+	return dataExtraInfo, modelExtraInfo, generalExtraInfo, nil
 }
 
 // convertBizTicketDetailToProto converts business layer ticket detail to proto format
@@ -264,29 +268,4 @@ func getStringValue(s *string) string {
 		return ""
 	}
 	return *s
-}
-
-// Helper function to get string from map
-func getStringFromMap(m map[string]interface{}, key string) string {
-	if val, ok := m[key]; ok {
-		if str, ok := val.(string); ok {
-			return str
-		}
-	}
-	return ""
-}
-
-// Helper function to get int64 from map
-func getInt64FromMap(m map[string]interface{}, key string) int64 {
-	if val, ok := m[key]; ok {
-		switch v := val.(type) {
-		case int64:
-			return v
-		case int:
-			return int64(v)
-		case float64:
-			return int64(v)
-		}
-	}
-	return 0
 }

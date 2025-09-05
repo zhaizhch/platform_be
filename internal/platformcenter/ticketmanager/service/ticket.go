@@ -18,7 +18,6 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/status"
 )
 
 // TicketManagerService struct.
@@ -154,8 +153,87 @@ func (s *TicketManagerService) UpdateTicket(
 	ctx context.Context,
 	request *pb.UpdateTicketRequest,
 ) (*pbcommon.SuccessResponse, error) {
-	_, _ = ctx, request
-	return nil, status.Errorf(codes.Unimplemented.RPCCode, "method UpdateTicket not implemented")
+	// Step 1: Validate request headers
+	if err := types.ValidateHeader(request.Header, true, false, false, false); err != nil {
+		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "invalid request header: %v", err)
+	}
+
+	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+
+	logger.Infof(
+		"UpdateTicket request received for ticket ID: %s, action: %s",
+		request.TicketId,
+		request.Action.String(),
+	)
+
+	// Step 2: Validate and parse ticket ID
+	ticketID, err := types.ParseUUID(request.TicketId)
+	if err != nil {
+		logger.Errorf("Invalid ticket ID format: %v", err)
+		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "invalid ticket ID format: %v", err)
+	}
+
+	// Step 3: Validate action
+	if request.Action == pb.TicketAction_TICKET_ACTION_UNSPECIFIED {
+		logger.Errorf("Action cannot be unspecified")
+		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "action cannot be unspecified")
+	}
+
+	// Step 4: Determine if user is admin based on management mode
+	isAdmin := true
+	if request.Header != nil && request.Header.Context != nil {
+		isAdmin = request.Header.Context.InManagementMode
+		logger.Debugf("Admin status determined - InManagementMode: %v, isAdmin: %v", request.Header.Context.InManagementMode, isAdmin)
+		// TODO: wy 权限鉴定 - 如果是admin，调用接口，检查权限
+	} else {
+		logger.Debugf("Header or Context is nil, defaulting isAdmin to: %v", isAdmin)
+	}
+
+	// Step 5: Prepare comment
+	var comment *string
+	if request.Comment != "" {
+		comment = &request.Comment
+	}
+
+	// Step 6: Call business layer to update ticket
+	// Convert protobuf action to business enum
+	var businessAction business.TicketAction
+	switch request.Action {
+	case pb.TicketAction_ACCEPT:
+		businessAction = business.TicketActionAccept
+	case pb.TicketAction_CANCEL:
+		businessAction = business.TicketActionCancel
+	case pb.TicketAction_REJECT:
+		businessAction = business.TicketActionReject
+	case pb.TicketAction_COMPLETE:
+		businessAction = business.TicketActionComplete
+	case pb.TicketAction_ACCEPTANCE_PASS:
+		businessAction = business.TicketActionAcceptancePass
+	case pb.TicketAction_ACCEPTANCE_FAIL:
+		businessAction = business.TicketActionAcceptanceFail
+	default:
+		logger.Errorf("Invalid action: %v", request.Action)
+		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "invalid action: %v", request.Action)
+	}
+
+	updateReq := &business.UpdateTicketRequest{
+		TicketID:   ticketID,
+		Action:     businessAction,
+		OperatorID: userID,
+		IsAdmin:    isAdmin,
+		Comment:    comment,
+	}
+
+	err = s.ticketBusiness.UpdateTicket(ctx, updateReq)
+	if err != nil {
+		logger.Errorf("Business layer failed to update ticket: %v", err)
+		return nil, s.handleBusinessError(err)
+	}
+
+	logger.Infof("UpdateTicket completed successfully for ticket ID: %s", request.TicketId)
+	return &pbcommon.SuccessResponse{Id: request.TicketId}, nil
 }
 
 // ListTickets lists tickets with optional filtering and paging.

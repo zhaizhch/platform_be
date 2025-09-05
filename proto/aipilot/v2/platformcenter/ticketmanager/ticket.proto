@@ -167,7 +167,7 @@ message CreateTicketRequest {
 message GetTicketByIdRequest {
   aipilot.v2.common.Header header = 1;
 
-  string ticket_id = 11;
+  string ticket_id = 11 [(validate.rules).string.uuid = true];
 }
 
 // Get ticket by id response
