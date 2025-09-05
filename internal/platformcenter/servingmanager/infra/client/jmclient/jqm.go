@@ -6,7 +6,8 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
-	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
 )
 
 // PreCheckQuota 预检查计算资源配置的有效性
@@ -20,7 +21,7 @@ import (
 //
 // 返回值：
 // - error：如果资源申请合理则返回 nil；如果无权限或检查失败则返回相应错误
-func PreCheckQuota(ctx context.Context, h *common.Header, demand *api.ServingResourceDemand) error {
+func PreCheckQuota(ctx context.Context, h *commonpb.Header, demand *api.ServingResourceDemand) error {
 	// TODO - 调用QM的接口，并在需要时转换错误返回
 	_, _, _ = ctx, h, demand // 等待实际实现
 	return nil
@@ -32,14 +33,30 @@ func PreCheckQuota(ctx context.Context, h *common.Header, demand *api.ServingRes
 //
 // 参数：
 // - ctx context.Context：上下文，用于传递请求信息和超时控制
-// - h *common.Header：请求头信息，包含用户身份和组织上下文
-// - task *api.ServingTaskPO：任务详细配置
+// - jobReq *pb.CreateJobRequest：任务详细配置
 //
 // 返回值：
 // - error：如果任务创建成功则返回 nil；如果无权限或创建失败则返回相应错误
-func SubmitJob(ctx context.Context, h *common.Header, task *api.ServingTaskPO) (*types.UUID, error) {
+func SubmitJob(ctx context.Context, jobReq *pb.CreateJobRequest) (*types.UUID, error) {
 	// TODO - 调用JM的接口，并在需要时转换错误返回
-	_, _, _ = ctx, h, task // 等待实际实现
+	_, _ = ctx, jobReq // 等待实际实现
 	jobID := types.NewUUID()
 	return &jobID, nil
+}
+
+// StopJobs 停止任务并且删除
+//
+// 通过调用 JobManager 服务停止任务，并返回任务ID。
+//
+// 参数：
+// - ctx context.Context：上下文，用于传递请求信息和超时控制
+// - jobReq *pb.StopJobsRequest：任务详细配置
+//
+// 返回值：
+// - *commonpb.BatchResponse：批量操作结果
+// - error：如果操作失败则返回相应错误
+func StopJobs(ctx context.Context, jobReq *pb.StopJobsRequest) (*commonpb.BatchResponse, error) {
+	// TODO - 调用JM的接口，并在需要时转换错误返回
+	_, _ = ctx, jobReq // 等待实际实现
+	return nil, nil
 }

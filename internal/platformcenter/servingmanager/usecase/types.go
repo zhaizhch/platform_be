@@ -38,3 +38,6 @@ type InferServiceDetail struct {
 
 	RuntimeInfo map[string]any `json:"runtime_info,omitempty"` // vLLM启动后通过/v1/model获得的运行信息
 }
+
+// AcceleratorCacheSize 加速卡资源元信息缓存大小
+const AcceleratorCacheSize int32 = 20

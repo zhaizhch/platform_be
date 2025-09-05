@@ -35,7 +35,7 @@ class TestServingManager:
         status, _, svc_body = client.get(f"/api/v2/inferenceservices/{res_body.id}", headers=headers)
         assert status == 200
         print(f"创建在线推理成功: {res_body}")
-        print(f"默认推理推理: {svc_body}")
+        print(f"默认推理资产: {svc_body}")
 
         # 创建多实例单机在线推理任务
         status, _, res_body = client.post("/api/v2/onlineinference", headers=headers,
@@ -374,6 +374,51 @@ class TestServingManager:
             "project": project,
             "organization": orgnization
         }
+
+    @pytest.mark.smoke
+    def test_serving_task_ops(self, ctx, serving_test_task_template, serving_test_task_template_xpyd):
+        """ Serving Manager ops function verify test """
+
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
+        client = platformcenter.client(endpoint="restful")
+
+        project = str(uuid.uuid4())
+        orgnization=str(uuid.uuid4())
+
+        basic_auth_header = header.get_basic_auth_header("admin","admin")
+        headers = header.get_request_header(project=project,orgnization=orgnization)
+        headers.update(basic_auth_header)
+
+        # 创建单机在线推理任务
+        status, _, res_body = client.post("/api/v2/onlineinference", headers=headers, body=serving_test_task_template("serving_task"))
+        assert status == 200
+
+        # 启动在线推理任务
+        status, _, result = client.post(f"/api/v2/onlineinference/{res_body.id}/start", headers=headers)
+        assert status == 200, f"启动在线推理任务失败: {result}"
+        status, _, result = client.get(
+            f"/api/v2/onlineinference/{res_body.id}",
+            headers=headers
+        )
+        assert status == 200, f"查询在线推理任务失败: {result}"
+        assert result.task.state == 3 or result.task.state == 2, f"启动在线推理任务失败: {result}"
+
+        # 停止在线推理任务
+        status, _, result = client.post(f"/api/v2/onlineinference/{res_body.id}/stop", headers=headers)
+        assert status == 200, f"停止在线推理任务失败: {result}"
+        status, _, result = client.get(
+            f"/api/v2/onlineinference/{res_body.id}",
+            headers=headers
+        )
+        assert status == 200, f"查询在线推理任务失败: {result}"
+        assert result.task.state == 1 or result.task.state == 6, f"停止在线推理任务失败: {result}"
+
+
+
+
+
 
     @pytest.mark.smoke
     def test_serving_task_publish(self, ctx, serving_test_task_template):

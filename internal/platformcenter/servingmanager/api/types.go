@@ -15,6 +15,8 @@ var (
 	ErrValidation       = errors.New("validation failed")
 	ErrInvalidData      = errors.New("invalid data in database field")
 	ErrInternal         = errors.New("internal error")
+	ErrJMRejected       = errors.New("task rejected by JM")
+	ErrCommitAfterJM    = errors.New("failed to update task status after JM accepted")
 )
 
 // InferServiceState 推理服务状态
@@ -83,7 +85,7 @@ func (s ServingTaskState) String() string {
 }
 
 // ServingDeployMode 部署模式
-type ServingDeployMode int
+type ServingDeployMode int32
 
 const (
 	// ServingDeployModeUnspecified indicates an unspecified mode.
@@ -134,9 +136,11 @@ type ServingTaskPublishParams struct {
 // InferServiceQueryParams parameters for querying inferservice items
 type InferServiceQueryParams struct {
 	BaseQueryParams
-	ServingID types.UUID
-	ScopeType int32
-	ScopeID   string
+
+	ModelID             string // 不是UUID，而是served name
+	ScopeType           int32
+	ScopeID             string
+	IncludeSubordinates bool
 	// TODO add more filter
 }
 

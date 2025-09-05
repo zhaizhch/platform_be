@@ -39,13 +39,15 @@ type FakeExternalClient struct {
 	GetModelError error          // GetModelAndRevision 返回的错误
 
 	// 调用追踪（用于验证调用是否正确）
-	CheckAuthCalls        []CheckAuthCall        // CheckAuth 的调用记录
-	CheckPublishAuthCalls []CheckPublishAuthCall // CheckPublishAuth 的调用记录
-	UserTreeCalls         []UserTreeCall         // GetOrgUnitUserTree 的调用记录
-	MgmtTreeCalls         []MgmtTreeCall         // GetOrgUnitMgmtTree 的调用记录
-	PreCheckQuotaCalls    []PreCheckQuotaCall    // PreCheckQuota 的调用记录
-	SubmitJobCalls        []SubmitJobCall        // SubmitJob 的调用记录
-	GetModelCalls         []GetModelCall         // GetModelAndRevision 的调用记录
+	CheckAuthCalls                  []CheckAuthCall                  // CheckAuth 的调用记录
+	CheckPublishAuthCalls           []CheckPublishAuthCall           // CheckPublishAuth 的调用记录
+	UserTreeCalls                   []UserTreeCall                   // GetOrgUnitUserTree 的调用记录
+	MgmtTreeCalls                   []MgmtTreeCall                   // GetOrgUnitMgmtTree 的调用记录
+	PreCheckQuotaCalls              []PreCheckQuotaCall              // PreCheckQuota 的调用记录
+	SubmitJobCalls                  []SubmitJobCall                  // SubmitJob 的调用记录
+	StopJobCalls                    []StopJobCall                    // StopJob 的调用记录
+	GetModelCalls                   []GetModelCall                   // GetModelAndRevision 的调用记录
+	GetAcceleratorResourceMetaCalls []GetAcceleratorResourceMetaCall // GetAcceleratorResourceMeta 的调用记录
 }
 
 // CheckAuthCall 调用记录结构体定义
@@ -74,7 +76,14 @@ type PreCheckQuotaCall struct {
 // SubmitJobCall 调用记录结构体定义
 type SubmitJobCall struct {
 	Header *common.Header
-	Task   *api.ServingTaskPO
+	JobReq *SubmitJobRequest
+}
+
+// StopJobCall 调用记录结构体定义
+type StopJobCall struct {
+	Header *common.Header
+	JobID  *types.UUID
+	TaskID *types.UUID
 }
 
 // GetModelCall 调用记录结构体定义
@@ -89,6 +98,12 @@ type CheckPublishAuthCall struct {
 	Header *common.Header
 	Action string
 	Params *api.ServingTaskPublishParams
+}
+
+// GetAcceleratorResourceMetaCall 调用记录结构体定义
+type GetAcceleratorResourceMetaCall struct {
+	Header       *common.Header
+	MachineModel string
 }
 
 // NewFakeExternalClient 创建新的 Fake 外部服务客户端实例
@@ -114,19 +129,22 @@ func NewFakeExternalClient() *FakeExternalClient {
 				"model_family":             "Qwen",
 				"support_thinking":         "true",
 				"fake-model-attribute-key": "fake-model-attribute-value",
+				"storage_path":             "hostpath:///aipilot/fake-hostpath",
 			},
 			Type:       "LLM",
 			ServedName: "Qwen3-32B",
 		},
 
 		// 初始化调用记录切片
-		CheckAuthCalls:        make([]CheckAuthCall, 0),
-		CheckPublishAuthCalls: make([]CheckPublishAuthCall, 0),
-		UserTreeCalls:         make([]UserTreeCall, 0),
-		MgmtTreeCalls:         make([]MgmtTreeCall, 0),
-		PreCheckQuotaCalls:    make([]PreCheckQuotaCall, 0),
-		SubmitJobCalls:        make([]SubmitJobCall, 0),
-		GetModelCalls:         make([]GetModelCall, 0),
+		CheckAuthCalls:                  make([]CheckAuthCall, 0),
+		CheckPublishAuthCalls:           make([]CheckPublishAuthCall, 0),
+		UserTreeCalls:                   make([]UserTreeCall, 0),
+		MgmtTreeCalls:                   make([]MgmtTreeCall, 0),
+		PreCheckQuotaCalls:              make([]PreCheckQuotaCall, 0),
+		SubmitJobCalls:                  make([]SubmitJobCall, 0),
+		StopJobCalls:                    make([]StopJobCall, 0),
+		GetModelCalls:                   make([]GetModelCall, 0),
+		GetAcceleratorResourceMetaCalls: make([]GetAcceleratorResourceMetaCall, 0),
 	}
 }
 
@@ -228,16 +246,39 @@ func (f *FakeExternalClient) PreCheckQuota(
 	return f.PreCheckQuotaError
 }
 
+// GetAcceleratorResourceMeta 获取加速卡资源元信息（Fake 实现）
+func (f *FakeExternalClient) GetAcceleratorResourceMeta(
+	_ context.Context,
+	h *common.Header,
+	machineModel string,
+) (map[string]*types.AcceleratorResourceMeta, error) {
+	// 记录调用
+	f.GetAcceleratorResourceMetaCalls = append(f.GetAcceleratorResourceMetaCalls, GetAcceleratorResourceMetaCall{
+		Header:       h,
+		MachineModel: machineModel,
+	})
+	meta := &types.AcceleratorResourceMeta{
+		AcceleratorVendor:       "nvidia",
+		AcceleratorModel:        "H100",
+		AcceleratorResourceName: "nvidia.com/gpu",
+		RDMASharedCount:         1,
+	}
+	return map[string]*types.AcceleratorResourceMeta{
+		// 和localfvt中配置的资源模型一致
+		"H100-80G-8X-XXX": meta,
+	}, nil
+}
+
 // SubmitJob 提交任务（Fake 实现）
 func (f *FakeExternalClient) SubmitJob(
 	_ context.Context,
 	h *common.Header,
-	task *api.ServingTaskPO,
+	jobReq *SubmitJobRequest,
 ) (*types.UUID, error) {
 	// 记录调用
 	f.SubmitJobCalls = append(f.SubmitJobCalls, SubmitJobCall{
 		Header: h,
-		Task:   task,
+		JobReq: jobReq,
 	})
 
 	if f.SubmitJobError != nil {
@@ -245,6 +286,23 @@ func (f *FakeExternalClient) SubmitJob(
 	}
 
 	return f.SubmitJobResult, nil
+}
+
+// StopJob 停止任务（Fake 实现）
+func (f *FakeExternalClient) StopJob(
+	_ context.Context,
+	h *common.Header,
+	jobID *types.UUID,
+	taskID *types.UUID,
+) error {
+	// 记录调用
+	f.StopJobCalls = append(f.StopJobCalls, StopJobCall{
+		Header: h,
+		JobID:  jobID,
+		TaskID: taskID,
+	})
+
+	return nil
 }
 
 // ===========================================
@@ -297,7 +355,9 @@ func (f *FakeExternalClient) Reset() {
 	f.MgmtTreeCalls = f.MgmtTreeCalls[:0]
 	f.PreCheckQuotaCalls = f.PreCheckQuotaCalls[:0]
 	f.SubmitJobCalls = f.SubmitJobCalls[:0]
+	f.StopJobCalls = f.StopJobCalls[:0]
 	f.GetModelCalls = f.GetModelCalls[:0]
+	f.GetAcceleratorResourceMetaCalls = f.GetAcceleratorResourceMetaCalls[:0]
 }
 
 // GetCallCount 获取指定方法的调用次数
@@ -323,8 +383,12 @@ func (f *FakeExternalClient) GetCallCount(method string) int {
 		return len(f.PreCheckQuotaCalls)
 	case "SubmitJob":
 		return len(f.SubmitJobCalls)
+	case "StopJob":
+		return len(f.StopJobCalls)
 	case "GetModelAndRevision":
 		return len(f.GetModelCalls)
+	case "GetAcceleratorResourceMeta":
+		return len(f.GetAcceleratorResourceMetaCalls)
 	default:
 		return 0
 	}

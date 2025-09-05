@@ -230,12 +230,44 @@ type InstanceResourceDemand struct {
 	ResourcePerNode *commonapi.ComputingResourceSpec `json:"resource_per_node"`
 }
 
+// AcceleratorMachineModel 根据资源需求，获取机器型号
+func (r *InstanceResourceDemand) AcceleratorMachineModel() string {
+	if r == nil || r.ResourcePerNode == nil {
+		return ""
+	}
+
+	// 只有指定了加速卡数量才需要返回对应机型
+	if r.ResourcePerNode.AcceleratorCount > 0 {
+		return r.ResourcePerNode.MachineModel
+	}
+
+	return ""
+}
+
 // PDInstanceResourceDemand P/D分离模式的资源需求
 type PDInstanceResourceDemand struct {
 	PReplicas int32                   `json:"p_replicas"`
 	Prefill   *InstanceResourceDemand `json:"prefill"`
 	DReplicas int32                   `json:"d_replicas"`
 	Decoder   *InstanceResourceDemand `json:"decoder"`
+}
+
+// AcceleratorMachineModel 根据资源需求，获取所有role的机器型号(prefill在前)
+func (r *PDInstanceResourceDemand) AcceleratorMachineModel() ([]string, error) {
+	if r == nil || r.Prefill == nil || r.Decoder == nil {
+		return nil, fmt.Errorf("serving resource demand is invalid")
+	}
+
+	p := r.Prefill.AcceleratorMachineModel()
+	d := r.Decoder.AcceleratorMachineModel()
+	ret := []string{}
+	if p != "" {
+		ret = append(ret, p)
+	}
+	if d != "" && p != d {
+		ret = append(ret, d)
+	}
+	return ret, nil
 }
 
 // Scan 实现 sql.Scanner 接口, 从数据库 JSON 转换到 Go 结构体

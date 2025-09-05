@@ -62,6 +62,43 @@ var (
 		http.StatusConflict,
 	)
 
+	// ServingTaskOperateFailed failed to operate serving task
+	ServingTaskOperateFailed = Factory.RegisterCode(
+		"100115",
+		"ServingTaskOperateFailed",
+		codes.Internal,
+		http.StatusInternalServerError,
+	)
+	// ServingTaskOperateStatusConflict failed to operate serving task which in wrong state
+	ServingTaskOperateStatusConflict = Factory.RegisterCode(
+		"100116",
+		"ServingTaskOperateStatusConflict",
+		codes.FailedPrecondition,
+		http.StatusConflict,
+	)
+	// ServingTaskOperatePrecheckFailed failed to precheck before operating serving task
+	ServingTaskOperatePrecheckFailed = Factory.RegisterCode(
+		"100117",
+		"ServingTaskOperatePrecheckFailed",
+		codes.FailedPrecondition,
+		http.StatusUnprocessableEntity,
+	)
+	// ServingTaskOperateJMFailed failed to operate serving task as rejected by JM
+	ServingTaskOperateJMFailed = Factory.RegisterCode(
+		"100118",
+		"ServingTaskOperateJMFailed",
+		codes.Internal,
+		http.StatusInternalServerError,
+	)
+
+	// ServingTaskOperateCommitFailed failed to operate serving task as DB failed after accepted by JM
+	ServingTaskOperateCommitFailed = Factory.RegisterCode(
+		"100119",
+		"ServingTaskOperateCommitFailed",
+		codes.Internal,
+		http.StatusInternalServerError,
+	)
+
 	// UpdateServingTaskFailed failed to update serving task
 	UpdateServingTaskFailed = Factory.RegisterCode(
 		"100120",

@@ -11,6 +11,8 @@ import (
 
 // ServingTaskUsecase define the interface of Serving Task manager
 type ServingTaskUsecase interface {
+	// InitResourceMap 初始化加速卡资源元信息缓存
+	InitResourceMap(ctx context.Context) error
 	// CreateServingTask 创建推理任务，返回任务ID
 	CreateServingTask(ctx context.Context, task *api.ServingTaskPO) (id *types.UUID, err error)
 	// ListServingTask 查询推理任务列表，支持分页和多条件过滤，返回任务列表和总数
@@ -33,10 +35,10 @@ type ServingTaskUsecase interface {
 	ScaleServingTask(ctx context.Context, id types.UUID, scaleInfo *api.ServingScaleInfo) error
 	// CancelScaleServingTask 取消指定ID推理任务的扩缩容操作
 	CancelScaleServingTask(ctx context.Context, id types.UUID) error
-	// StartServingTask 启动指定ID的推理任务
-	StartServingTask(ctx context.Context, id types.UUID) error
+	// StartServingTask 启动指定的推理任务
+	StartServingTask(ctx context.Context, header *common.Header, task *api.ServingTaskPO) error
 	// StopServingTask 停止指定ID的推理任务
-	StopServingTask(ctx context.Context, id types.UUID) error
+	StopServingTask(ctx context.Context, header *common.Header, task *api.ServingTaskPO) error
 	// ReportScopedServingTaskByState 按状态统计指定范围(scopeType, scopeID)内的推理任务数量
 	ReportScopedServingTaskByState(ctx context.Context, scopeType int32, scopeID string) (map[string]int64, error)
 	// PublishServingTask 发布指定ID的推理任务为服务

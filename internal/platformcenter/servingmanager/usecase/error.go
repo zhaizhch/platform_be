@@ -61,6 +61,11 @@ func NewErrInternal(cause error) error {
 	return fmt.Errorf("%w: %w", api.ErrInternal, cause)
 }
 
+// NewErrJMRejected wraps an unknown, original error as a JM rejected error.
+func NewErrJMRejected(cause error) error {
+	return fmt.Errorf("%w: %w", api.ErrJMRejected, cause)
+}
+
 // NewErrInternalWithMessage wraps a message as an internal error.
 func NewErrInternalWithMessage(message string) error {
 	return fmt.Errorf("%s: %w", message, api.ErrInternal)

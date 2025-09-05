@@ -102,8 +102,8 @@ func buildComputingResourceSpec(spec *pb_common.ComputingResourceSpec) *commonap
 	}
 }
 
-// toComputingResourceSpecDTO 将内部 ComputingResourceSpec 转换为 protobuf ComputingResourceSpec
-func toComputingResourceSpecDTO(spec *commonapi.ComputingResourceSpec) *pb_common.ComputingResourceSpec {
+// ComputingResourceSpecToDTO 将内部 ComputingResourceSpec 转换为 protobuf ComputingResourceSpec
+func ComputingResourceSpecToDTO(spec *commonapi.ComputingResourceSpec) *pb_common.ComputingResourceSpec {
 	if spec == nil {
 		return nil
 	}
@@ -167,7 +167,7 @@ func (r *ServingResourceDemand) setResourceMode(info *pb.ServingResourceDemand) 
 
 	// 只有当ResourcePerNode不为nil时才设置
 	if r.Resource.ResourcePerNode != nil {
-		info.GetResource().ResourcePerNode = toComputingResourceSpecDTO(r.Resource.ResourcePerNode)
+		info.GetResource().ResourcePerNode = ComputingResourceSpecToDTO(r.Resource.ResourcePerNode)
 	}
 }
 
@@ -186,7 +186,7 @@ func (r *ServingResourceDemand) setRolesetMode(info *pb.ServingResourceDemand) {
 			Nodes: r.Roleset.Prefill.Nodes,
 		}
 		if r.Roleset.Prefill.ResourcePerNode != nil {
-			roleset.Prefill.ResourcePerNode = toComputingResourceSpecDTO(r.Roleset.Prefill.ResourcePerNode)
+			roleset.Prefill.ResourcePerNode = ComputingResourceSpecToDTO(r.Roleset.Prefill.ResourcePerNode)
 		}
 	}
 
@@ -195,7 +195,7 @@ func (r *ServingResourceDemand) setRolesetMode(info *pb.ServingResourceDemand) {
 			Nodes: r.Roleset.Decoder.Nodes,
 		}
 		if r.Roleset.Decoder.ResourcePerNode != nil {
-			roleset.Decoder.ResourcePerNode = toComputingResourceSpecDTO(r.Roleset.Decoder.ResourcePerNode)
+			roleset.Decoder.ResourcePerNode = ComputingResourceSpecToDTO(r.Roleset.Decoder.ResourcePerNode)
 		}
 	}
 }
