@@ -23,7 +23,7 @@ type ImageRepository interface {
 	// GetByID 根据 id 查询未被软删除的镜像记录。
 	GetByID(id types.UUID) (*models.Image, error)
 	// List 列出镜像，支持基本过滤与分页，返回列表、总数与错误。
-	List(filter ImageFilter, offset, limit int) ([]*models.Image, int, error)
+	List(filter *ImageFilter, offset, limit int) ([]*models.Image, int, error)
 	// GetFQIN 仅返回镜像的 FQIN 字段。
 	GetFQIN(id types.UUID) (string, error)
 	// Label related operations (moved from LabelRepository)
@@ -152,7 +152,7 @@ func (r *imageRepository) DeleteLabelsForImage(imageID types.UUID) error {
 }
 
 // List 列表查询，支持基本过滤与分页。会返回匹配记录列表和总数。
-func (r *imageRepository) List(filter ImageFilter, offset, limit int) ([]*models.Image, int, error) { //nolint // TODO item
+func (r *imageRepository) List(filter *ImageFilter, offset, limit int) ([]*models.Image, int, error) { //nolint // TODO item
 	// TODO: 实现获取列表逻辑
 	return nil, 0, errors.New("not implemented yet")
 }

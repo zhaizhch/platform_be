@@ -45,7 +45,7 @@ func TestOperationRepository_CRUD_and_Errors(t *testing.T) {
 	now := time.Now()
 	op := &models.ImageOperation{ID: id, Message: "ok", CreatorID: 10, CreatedAt: now}
 
-	// Create success (GORM may Exec INSERT)
+	// Create success
 	mock.ExpectBegin()
 	mock.ExpectExec(regexp.QuoteMeta("INSERT INTO \"image_operations\"")).
 		WillReturnResult(sqlmock.NewResult(1, 1))
@@ -55,7 +55,7 @@ func TestOperationRepository_CRUD_and_Errors(t *testing.T) {
 		t.Fatalf("Create failed: %v", err)
 	}
 
-	// Update success (may be inside transaction)
+	// Update success - GORM Save will do UPDATE when record has ID
 	mock.ExpectBegin()
 	mock.ExpectExec(regexp.QuoteMeta("UPDATE \"image_operations\" SET")).
 		WillReturnResult(sqlmock.NewResult(1, 1))
@@ -88,7 +88,7 @@ func TestOperationRepository_CRUD_and_Errors(t *testing.T) {
 		t.Fatalf("expected error when Create fails")
 	}
 
-	// Update error path
+	// Update error path - GORM Save will UPDATE when record has ID
 	mock.ExpectBegin()
 	mock.ExpectExec(regexp.QuoteMeta("UPDATE \"image_operations\" SET")).
 		WillReturnError(errors.New("update failed"))

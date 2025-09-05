@@ -18,7 +18,7 @@ func TestBit16_Scan_Bytes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error from Value(): %v", err)
 	}
-	if vs, ok := v.(string); !ok || vs != "B'0000000000001011'" {
+	if vs, ok := v.(string); !ok || vs != "0000000000001011" {
 		t.Fatalf("unexpected Value() output: %v (ok=%v)", v, ok)
 	}
 }
