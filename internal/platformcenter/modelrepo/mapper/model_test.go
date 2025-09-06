@@ -7,21 +7,22 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // TestModelMapper_ToEntity tests the conversion from API Model to Domain ModelEntity
 // Validates UUID parsing, field mapping, and error handling for invalid inputs
 func TestModelMapper_ToEntity(t *testing.T) {
 	tests := []struct {
-		name    string
+		name     string
 		apiModel *api.Model
-		wantErr bool
-		errMsg  string
+		wantErr  bool
+		errMsg   string
 	}{
 		{
 			name: "valid model conversion",
@@ -127,8 +128,8 @@ func TestModelMapper_ToAPI(t *testing.T) {
 	assert.Equal(t, entity.Name, apiModel.Name)
 	assert.Equal(t, types.ModelType(entity.Type), apiModel.Type) // String to enum conversion
 	assert.Equal(t, entity.Usage, apiModel.Usage)
-	assert.Equal(t, types.Language(entity.Language), apiModel.Language) // String to enum conversion
-	assert.Equal(t, entity.ClusterID.String(), apiModel.ClusterID) // UUID to string conversion
+	assert.Equal(t, types.Language(entity.Language), apiModel.Language)       // String to enum conversion
+	assert.Equal(t, entity.ClusterID.String(), apiModel.ClusterID)            // UUID to string conversion
 	assert.Equal(t, entity.OrganizationID.String(), *apiModel.OrganizationID) // Optional UUID field
 }
 
@@ -153,8 +154,8 @@ func TestModelMapper_CreateRequestToEntity(t *testing.T) {
 					OrganizationID: stringPtr("550e8400-e29b-41d4-a716-446655440001"),
 					ProjectID:      stringPtr("550e8400-e29b-41d4-a716-446655440002"),
 					// CreatorID, Builtin, Recommended, OwnerID 字段在 ModelInfo 中不存在
-					Frameworks:     []string{"pytorch", "tensorflow"},
-					Readme:         "Test model readme",
+					Frameworks: []string{"pytorch", "tensorflow"},
+					Readme:     "Test model readme",
 				},
 			},
 			wantErr: false,
@@ -210,8 +211,8 @@ func TestModelMapper_UpdateRequestToEntity(t *testing.T) {
 
 	updateReq := &api.UpdateModelRequest{
 		ModelInfo: &api.UpdateModelInfo{
-			Name:        "new-name",
-			Usage:       "new-usage",
+			Name:  "new-name",
+			Usage: "new-usage",
 			// Builtin, Recommended 字段在 UpdateModelInfo 中不存在
 			Description: stringPtr("new description"),
 		},

@@ -25,6 +25,7 @@ func NewRevisionMapper() *RevisionMapper {
 // ToEntity converts API layer ModelRevision to Domain layer ModelRevisionEntity
 // Parameters:
 //   - apiRevision: API layer ModelRevision object, can be nil
+//
 // Returns:
 //   - *domain.ModelRevisionEntity: converted Domain layer ModelRevisionEntity object
 //   - error: errors during conversion, mainly UUID parsing and JSON serialization errors
@@ -101,6 +102,7 @@ func (m *RevisionMapper) ToEntity(apiRevision *api.ModelRevision) (*domain.Model
 // ToAPI converts Domain layer ModelRevisionEntity to API layer ModelRevision
 // Parameters:
 //   - entity: Domain layer ModelRevisionEntity object, can be nil
+//
 // Returns:
 //   - *api.ModelRevision: converted API layer ModelRevision object
 //   - error: errors during conversion, mainly JSON deserialization errors
@@ -153,14 +155,19 @@ func (m *RevisionMapper) ToAPI(entity *domain.ModelRevisionEntity) (*api.ModelRe
 }
 
 // CreateRequestToEntity converts CreateModelRevisionRequest to ModelRevisionEntity
-// Used for data conversion when creating new model revisions, sets default state to importing and automatically sets creation and update time
+// Used for data conversion when creating new model revisions, sets default state to importing
+// and automatically sets creation and update time
 // Parameters:
 //   - req: create model revision request object, can be nil
 //   - modelID: UUID of the parent model
+//
 // Returns:
 //   - *domain.ModelRevisionEntity: converted Domain layer ModelRevisionEntity object
 //   - error: errors during conversion, mainly required field validation and JSON serialization errors
-func (m *RevisionMapper) CreateRequestToEntity(req *api.CreateModelRevisionRequest, modelID types.UUID) (*domain.ModelRevisionEntity, error) {
+func (m *RevisionMapper) CreateRequestToEntity(
+	req *api.CreateModelRevisionRequest,
+	modelID types.UUID,
+) (*domain.ModelRevisionEntity, error) {
 	if req == nil || req.Revision == nil {
 		return nil, nil
 	}
@@ -175,7 +182,7 @@ func (m *RevisionMapper) CreateRequestToEntity(req *api.CreateModelRevisionReque
 		Name:         revisionInfo.Name,
 		ModelID:      modelID, // Use the provided model ID
 		Description:  revisionInfo.Description,
-		State:             string(types.RevisionStateImporting), // Default state is importing
+		State:        string(types.RevisionStateImporting), // Default state is importing
 		ImportMethod: string(revisionInfo.ImportMethod),
 		Readme:       revisionInfo.Readme,
 	}
@@ -217,6 +224,7 @@ func (m *RevisionMapper) CreateRequestToEntity(req *api.CreateModelRevisionReque
 // ToEntityList converts API layer ModelRevision list to Domain layer ModelRevisionEntity list
 // Parameters:
 //   - apiRevisions: API layer ModelRevision object list, can be nil
+//
 // Returns:
 //   - []*domain.ModelRevisionEntity: converted Domain layer ModelRevisionEntity object list
 //   - error: errors during conversion
@@ -240,6 +248,7 @@ func (m *RevisionMapper) ToEntityList(apiRevisions []*api.ModelRevision) ([]*dom
 // ToAPIList converts Domain layer ModelRevisionEntity list to API layer ModelRevision list
 // Parameters:
 //   - entities: Domain layer ModelRevisionEntity object list, can be nil
+//
 // Returns:
 //   - []*api.ModelRevision: converted API layer ModelRevision object list
 //   - error: errors during conversion

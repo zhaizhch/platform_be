@@ -7,11 +7,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // TestRevisionMapper_ToEntity tests the conversion from API ModelRevision to Domain ModelRevisionEntity
@@ -121,12 +122,12 @@ func TestRevisionMapper_ToAPI(t *testing.T) {
 
 	// Verify successful conversion and field mapping
 	require.NotNil(t, apiRevision)
-	assert.Equal(t, entity.ID.String(), apiRevision.ID) // UUID to string conversion
+	assert.Equal(t, entity.ID.String(), apiRevision.ID)           // UUID to string conversion
 	assert.Equal(t, entity.ModelID.String(), apiRevision.ModelID) // UUID to string conversion
 	assert.Equal(t, entity.Name, apiRevision.Name)
 	assert.Equal(t, entity.Description, apiRevision.Description)
 	assert.Equal(t, api.RevisionState(entity.State), apiRevision.State) // String to enum conversion
-	assert.Equal(t, entity.SourceID.String(), apiRevision.SourceID) // UUID to string conversion
+	assert.Equal(t, entity.SourceID.String(), apiRevision.SourceID)     // UUID to string conversion
 }
 
 // TestRevisionMapper_CreateRequestToEntity tests the conversion from CreateModelRevisionRequest to ModelRevisionEntity
@@ -145,11 +146,11 @@ func TestRevisionMapper_CreateRequestToEntity(t *testing.T) {
 			name: "valid create request",
 			req: &api.CreateModelRevisionRequest{
 				Revision: &api.RevisionInfo{
-					Name:             "v1.0.0",
-					Description:      stringPtr("Test revision"),
-					ImportMethod:     types.ImportMethodDownload,
-					Readme:           "Test readme",
-					FileMountPath:    "/data/models",
+					Name:              "v1.0.0",
+					Description:       stringPtr("Test revision"),
+					ImportMethod:      types.ImportMethodDownload,
+					Readme:            "Test readme",
+					FileMountPath:     "/data/models",
 					SaveAsStoragePath: "/storage/models",
 					// SourceID 字段在 RevisionInfo 中不存在
 				},
@@ -216,13 +217,13 @@ func TestRevisionMapper_CreateRequestToEntity(t *testing.T) {
 				assert.Equal(t, string(types.RevisionStateImporting), entity.State)
 				assert.Equal(t, string(tt.req.Revision.ImportMethod), entity.ImportMethod)
 				assert.Equal(t, tt.req.Revision.Readme, entity.Readme)
-				
+
 				// Verify optional string fields are handled correctly
 				if tt.req.Revision.FileMountPath != "" {
 					require.NotNil(t, entity.FileMountPath)
 					assert.Equal(t, tt.req.Revision.FileMountPath, *entity.FileMountPath)
 				}
-				
+
 				if tt.req.Revision.SaveAsStoragePath != "" {
 					require.NotNil(t, entity.SaveAsStoragePath)
 					assert.Equal(t, tt.req.Revision.SaveAsStoragePath, *entity.SaveAsStoragePath)
@@ -265,7 +266,6 @@ func TestRevisionMapper_ToAPIList(t *testing.T) {
 	uuid1 := types.MustParseUUID("550e8400-e29b-41d4-a716-446655440000")
 	uuid2 := types.MustParseUUID("550e8400-e29b-41d4-a716-446655440001")
 	uuid3 := types.MustParseUUID("550e8400-e29b-41d4-a716-446655440002")
-
 
 	entities := []*domain.ModelRevisionEntity{
 		{
@@ -333,18 +333,18 @@ func TestRevisionMapper_JSONSerialization(t *testing.T) {
 	require.NotNil(t, apiRevision)
 	require.NotNil(t, apiRevision.Files)
 	assert.Len(t, apiRevision.Files, 2)
-	
+
 	// Verify model.bin file was correctly deserialized
 	modelBin, ok := apiRevision.Files["model.bin"].(map[string]interface{})
 	require.True(t, ok)
 	assert.Equal(t, "model.bin", modelBin["name"])
 	assert.Equal(t, float64(1024), modelBin["size"]) // JSON numbers become float64
-	
+
 	// Verify config.json file was correctly deserialized
-	configJson, ok := apiRevision.Files["config.json"].(map[string]interface{})
+	configJSON, ok := apiRevision.Files["config.json"].(map[string]interface{})
 	require.True(t, ok)
-	assert.Equal(t, "config.json", configJson["name"])
-	assert.Equal(t, float64(256), configJson["size"]) // JSON numbers become float64
+	assert.Equal(t, "config.json", configJSON["name"])
+	assert.Equal(t, float64(256), configJSON["size"]) // JSON numbers become float64
 }
 
 // TestRevisionMapper_ExtraInfoSerialization tests the JSON serialization and deserialization of ExtraInfo field
@@ -384,7 +384,7 @@ func TestRevisionMapper_ExtraInfoSerialization(t *testing.T) {
 	require.NotNil(t, apiRevision.ExtraInfo)
 	assert.Equal(t, "pytorch", apiRevision.ExtraInfo["framework"])
 	assert.Equal(t, "1.9.0", apiRevision.ExtraInfo["version"])
-	
+
 	// Check nested map
 	metrics, ok := apiRevision.ExtraInfo["metrics"].(map[string]interface{})
 	require.True(t, ok)

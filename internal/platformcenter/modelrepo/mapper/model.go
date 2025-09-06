@@ -31,6 +31,7 @@ func NewModelMapper() *ModelMapper {
 // ToEntity converts API layer Model to Domain layer ModelEntity
 // Parameters:
 //   - apiModel: API layer Model object, can be nil
+//
 // Returns:
 //   - *domain.ModelEntity: converted Domain layer ModelEntity object
 //   - error: errors during conversion, mainly UUID parsing errors
@@ -124,6 +125,7 @@ func (m *ModelMapper) ToEntity(apiModel *api.Model) (*domain.ModelEntity, error)
 // ToAPI converts Domain layer ModelEntity to API layer Model
 // Parameters:
 //   - entity: Domain layer ModelEntity object, can be nil
+//
 // Returns:
 //   - *api.Model: converted API layer Model object
 //   - error: errors during conversion, mainly JSON deserialization errors
@@ -195,6 +197,7 @@ func (m *ModelMapper) ToAPI(entity *domain.ModelEntity) (*api.Model, error) {
 // ToEntityList converts API layer Model list to Domain layer ModelEntity list
 // Parameters:
 //   - apiModels: API layer Model object list, can be nil
+//
 // Returns:
 //   - []*domain.ModelEntity: converted Domain layer ModelEntity object list
 //   - error: errors during conversion
@@ -218,6 +221,7 @@ func (m *ModelMapper) ToEntityList(apiModels []*api.Model) ([]*domain.ModelEntit
 // ToAPIList converts Domain layer ModelEntity list to API layer Model list
 // Parameters:
 //   - entities: Domain layer ModelEntity object list, can be nil
+//
 // Returns:
 //   - []*api.Model: converted API layer Model object list
 //   - error: errors during conversion
@@ -242,6 +246,7 @@ func (m *ModelMapper) ToAPIList(entities []*domain.ModelEntity) ([]*api.Model, e
 // Used for data conversion when creating new models, sets default state to importing and automatically sets creation and update time
 // Parameters:
 //   - req: create model request object, can be nil
+//
 // Returns:
 //   - *domain.ModelEntity: converted Domain layer ModelEntity object
 //   - error: errors during conversion, mainly UUID parsing and JSON serialization errors
@@ -252,15 +257,15 @@ func (m *ModelMapper) CreateRequestToEntity(req *api.CreateModelRequest) (*domai
 
 	modelInfo := req.ModelInfo
 	entity := &domain.ModelEntity{
-		Name:        modelInfo.Name,
-		Type:        string(modelInfo.Type),
-		Usage:       modelInfo.Usage,
-		Language:    string(modelInfo.Language),
+		Name:     modelInfo.Name,
+		Type:     string(modelInfo.Type),
+		Usage:    modelInfo.Usage,
+		Language: string(modelInfo.Language),
 		// CreatorID, Builtin, Recommended, OwnerID fields do not exist in ModelInfo
 		// These fields need to be set separately in business logic
-		Frameworks:  modelInfo.Frameworks,
-		Readme:      modelInfo.Readme,
-		State:       string(types.ModelStateImporting), // Newly created models default to importing state
+		Frameworks: modelInfo.Frameworks,
+		Readme:     modelInfo.Readme,
+		State:      string(types.ModelStateImporting), // Newly created models default to importing state
 	}
 
 	// Set creation timestamp, creation time and update time are the same for new entities
@@ -329,6 +334,7 @@ func (m *ModelMapper) CreateRequestToEntity(req *api.CreateModelRequest) (*domai
 // Parameters:
 //   - req: update model request object, can be nil
 //   - entity: Domain layer ModelEntity object to be updated, can be nil
+//
 // Returns:
 //   - error: errors during update, mainly JSON serialization errors
 func (m *ModelMapper) UpdateRequestToEntity(req *api.UpdateModelRequest, entity *domain.ModelEntity) error {
