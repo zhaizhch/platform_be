@@ -14,7 +14,7 @@ import (
 // modelRevisionBusiness 模型版本业务逻辑实现
 type modelRevisionBusiness struct {
 	revisionRepo   repo.ModelRevisionRepo
-	revisionMapper *mapper.ModelRevisionMapper
+	revisionMapper *mapper.RevisionMapper
 	db             *gorm.DB
 }
 
@@ -22,7 +22,7 @@ type modelRevisionBusiness struct {
 func NewModelRevisionBusiness(revisionRepo repo.ModelRevisionRepo, db *gorm.DB) ModelRevisionBusiness {
 	return &modelRevisionBusiness{
 		revisionRepo:   revisionRepo,
-		revisionMapper: mapper.NewModelRevisionMapper(),
+		revisionMapper: mapper.NewRevisionMapper(),
 		db:             db,
 	}
 }

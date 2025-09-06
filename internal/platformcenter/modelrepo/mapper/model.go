@@ -1,78 +1,387 @@
+// Package mapper provides data conversion functionality between API layer and Domain layer in model repository
+// Main responsibilities:
+// - Bidirectional conversion between API layer objects and Domain layer entities
+// - Conversion from request objects to entities
+// - Batch conversion of list data
+// - JSON serialization/deserialization handling
+// - UUID field parsing and conversion
 package mapper
 
 import (
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
 )
 
-// ModelMapper 模型映射器
+// ModelMapper is responsible for model-related data conversion
+// Provides bidirectional conversion functionality between API layer Model and Domain layer ModelEntity
 type ModelMapper struct{}
 
-// NewModelMapper 创建模型映射器实例
+// NewModelMapper creates a new model mapper instance
+// Returns:
+//   - *ModelMapper: new model mapper instance
 func NewModelMapper() *ModelMapper {
 	return &ModelMapper{}
 }
 
-// ToEntity 将API层Model转换为Domain层ModelEntity
+// ToEntity converts API layer Model to Domain layer ModelEntity
+// Parameters:
+//   - apiModel: API layer Model object, can be nil
+// Returns:
+//   - *domain.ModelEntity: converted Domain layer ModelEntity object
+//   - error: errors during conversion, mainly UUID parsing errors
 func (m *ModelMapper) ToEntity(apiModel *api.Model) (*domain.ModelEntity, error) {
 	if apiModel == nil {
 		return nil, nil
 	}
 
-	// TODO: 实现API层Model到Domain层ModelEntity的转换逻辑
-	// 包括字段映射、UUID转换、JSON序列化等
-	return nil, nil
+	entity := &domain.ModelEntity{
+		Name:        apiModel.Name,
+		Type:        string(apiModel.Type),
+		Usage:       apiModel.Usage,
+		Language:    string(apiModel.Language),
+		CreatorID:   apiModel.CreatorID,
+		Builtin:     apiModel.Builtin,
+		Recommended: apiModel.Recommended,
+		OwnerID:     apiModel.OwnerID,
+		Frameworks:  apiModel.Frameworks,
+		Readme:      apiModel.Readme,
+		State:       string(apiModel.State),
+	}
+
+	// Set BaseModel fields
+	if apiModel.ID != "" {
+		id, err := types.ParseUUID(apiModel.ID)
+		if err != nil {
+			return nil, fmt.Errorf("invalid model ID format: %w", err)
+		}
+		entity.ID = id
+	}
+	// Directly copy timestamp fields
+	entity.CreatedAt = apiModel.CreatedAt
+	entity.UpdatedAt = apiModel.UpdatedAt
+
+	// Convert required UUID fields
+	if apiModel.ClusterID != "" {
+		clusterID, err := types.ParseUUID(apiModel.ClusterID)
+		if err != nil {
+			return nil, fmt.Errorf("invalid cluster ID format: %w", err)
+		}
+		entity.ClusterID = clusterID
+	}
+	// Convert optional UUID fields
+	if apiModel.OrganizationID != nil {
+		orgID, err := types.ParseUUID(*apiModel.OrganizationID)
+		if err != nil {
+			return nil, fmt.Errorf("invalid organization ID format: %w", err)
+		}
+		entity.OrganizationID = &orgID
+	}
+	if apiModel.ProjectID != nil {
+		projID, err := types.ParseUUID(*apiModel.ProjectID)
+		if err != nil {
+			return nil, fmt.Errorf("invalid project ID format: %w", err)
+		}
+		entity.ProjectID = &projID
+	}
+
+	// Convert optional string fields
+	if apiModel.Description != "" {
+		entity.Description = &apiModel.Description
+	}
+	if apiModel.SourceWebsite != "" {
+		sourceWebsite := string(apiModel.SourceWebsite)
+		entity.SourceWebsite = &sourceWebsite
+	}
+	if apiModel.SourceModelID != "" {
+		entity.SourceModelID = &apiModel.SourceModelID
+	}
+
+	// Convert complex objects to JSON byte arrays for storage
+	if apiModel.Specs != nil {
+		specsBytes, err := json.Marshal(apiModel.Specs)
+		if err != nil {
+			return nil, err
+		}
+		entity.Specs = specsBytes
+	}
+
+	if apiModel.ExtraInfo != nil {
+		extraBytes, err := json.Marshal(apiModel.ExtraInfo)
+		if err != nil {
+			return nil, err
+		}
+		entity.ExtraInfo = extraBytes
+	}
+
+	return entity, nil
 }
 
-// ToAPI 将Domain层ModelEntity转换为API层Model
+// ToAPI converts Domain layer ModelEntity to API layer Model
+// Parameters:
+//   - entity: Domain layer ModelEntity object, can be nil
+// Returns:
+//   - *api.Model: converted API layer Model object
+//   - error: errors during conversion, mainly JSON deserialization errors
 func (m *ModelMapper) ToAPI(entity *domain.ModelEntity) (*api.Model, error) {
 	if entity == nil {
 		return nil, nil
 	}
 
-	// TODO: 实现Domain层ModelEntity到API层Model的转换逻辑
-	// 包括字段映射、UUID转换、JSON反序列化等
-	return nil, nil
+	apiModel := &api.Model{
+		ID:          entity.ID.String(),
+		CreatedAt:   entity.CreatedAt,
+		UpdatedAt:   entity.UpdatedAt,
+		Name:        entity.Name,
+		Type:        api.ModelType(entity.Type),
+		Usage:       entity.Usage,
+		Language:    api.Language(entity.Language),
+		CreatorID:   entity.CreatorID,
+		Builtin:     entity.Builtin,
+		Recommended: entity.Recommended,
+		OwnerID:     entity.OwnerID,
+		Frameworks:  entity.Frameworks,
+		Readme:      entity.Readme,
+		State:       api.ModelState(entity.State),
+		ClusterID:   entity.ClusterID.String(),
+	}
+
+	// Convert optional UUID fields
+	if entity.OrganizationID != nil {
+		orgIDStr := entity.OrganizationID.String()
+		apiModel.OrganizationID = &orgIDStr
+	}
+	if entity.ProjectID != nil {
+		projIDStr := entity.ProjectID.String()
+		apiModel.ProjectID = &projIDStr
+	}
+
+	// Convert optional string fields
+	if entity.Description != nil {
+		apiModel.Description = *entity.Description
+	}
+	if entity.SourceWebsite != nil {
+		apiModel.SourceWebsite = api.SourceWebsite(*entity.SourceWebsite)
+	}
+	if entity.SourceModelID != nil {
+		apiModel.SourceModelID = *entity.SourceModelID
+	}
+
+	// Convert Specs
+	if len(entity.Specs) > 0 {
+		var specs api.ModelSpecs
+		if err := json.Unmarshal(entity.Specs, &specs); err != nil {
+			return nil, err
+		}
+		apiModel.Specs = &specs
+	}
+
+	// Convert ExtraInfo
+	if len(entity.ExtraInfo) > 0 {
+		var extraInfo map[string]interface{}
+		if err := json.Unmarshal(entity.ExtraInfo, &extraInfo); err != nil {
+			return nil, err
+		}
+		apiModel.ExtraInfo = extraInfo
+	}
+
+	return apiModel, nil
 }
 
-// ToEntityList 将API层Model列表转换为Domain层ModelEntity列表
+// ToEntityList converts API layer Model list to Domain layer ModelEntity list
+// Parameters:
+//   - apiModels: API layer Model object list, can be nil
+// Returns:
+//   - []*domain.ModelEntity: converted Domain layer ModelEntity object list
+//   - error: errors during conversion
 func (m *ModelMapper) ToEntityList(apiModels []*api.Model) ([]*domain.ModelEntity, error) {
 	if apiModels == nil {
 		return nil, nil
 	}
 
-	// TODO: 实现批量转换逻辑
-	return nil, nil
+	entities := make([]*domain.ModelEntity, 0, len(apiModels))
+	for _, apiModel := range apiModels {
+		entity, err := m.ToEntity(apiModel)
+		if err != nil {
+			return nil, err
+		}
+		entities = append(entities, entity)
+	}
+
+	return entities, nil
 }
 
-// ToAPIList 将Domain层ModelEntity列表转换为API层Model列表
+// ToAPIList converts Domain layer ModelEntity list to API layer Model list
+// Parameters:
+//   - entities: Domain layer ModelEntity object list, can be nil
+// Returns:
+//   - []*api.Model: converted API layer Model object list
+//   - error: errors during conversion
 func (m *ModelMapper) ToAPIList(entities []*domain.ModelEntity) ([]*api.Model, error) {
 	if entities == nil {
 		return nil, nil
 	}
 
-	// TODO: 实现批量转换逻辑
-	return nil, nil
+	apiModels := make([]*api.Model, 0, len(entities))
+	for _, entity := range entities {
+		apiModel, err := m.ToAPI(entity)
+		if err != nil {
+			return nil, err
+		}
+		apiModels = append(apiModels, apiModel)
+	}
+
+	return apiModels, nil
 }
 
-// CreateRequestToEntity 将CreateModelRequest转换为ModelEntity
+// CreateRequestToEntity converts CreateModelRequest to ModelEntity
+// Used for data conversion when creating new models, sets default state to importing and automatically sets creation and update time
+// Parameters:
+//   - req: create model request object, can be nil
+// Returns:
+//   - *domain.ModelEntity: converted Domain layer ModelEntity object
+//   - error: errors during conversion, mainly UUID parsing and JSON serialization errors
 func (m *ModelMapper) CreateRequestToEntity(req *api.CreateModelRequest) (*domain.ModelEntity, error) {
 	if req == nil || req.ModelInfo == nil {
 		return nil, nil
 	}
 
-	// TODO: 实现CreateModelRequest到ModelEntity的转换逻辑
-	// 包括字段映射、UUID转换、时间戳设置、JSON序列化等
-	return nil, nil
+	modelInfo := req.ModelInfo
+	entity := &domain.ModelEntity{
+		Name:        modelInfo.Name,
+		Type:        string(modelInfo.Type),
+		Usage:       modelInfo.Usage,
+		Language:    string(modelInfo.Language),
+		// CreatorID, Builtin, Recommended, OwnerID fields do not exist in ModelInfo
+		// These fields need to be set separately in business logic
+		Frameworks:  modelInfo.Frameworks,
+		Readme:      modelInfo.Readme,
+		State:       string(types.ModelStateImporting), // Newly created models default to importing state
+	}
+
+	// Set creation timestamp, creation time and update time are the same for new entities
+	now := time.Now()
+	entity.CreatedAt = now
+	entity.UpdatedAt = now
+
+	// Convert UUID fields
+	if modelInfo.ClusterID != "" {
+		clusterID, err := types.ParseUUID(modelInfo.ClusterID)
+		if err != nil {
+			return nil, fmt.Errorf("invalid cluster ID format: %w", err)
+		}
+		entity.ClusterID = clusterID
+	}
+	if modelInfo.OrganizationID != nil {
+		orgID, err := types.ParseUUID(*modelInfo.OrganizationID)
+		if err != nil {
+			return nil, fmt.Errorf("invalid organization ID format: %w", err)
+		}
+		entity.OrganizationID = &orgID
+	}
+	if modelInfo.ProjectID != nil {
+		projID, err := types.ParseUUID(*modelInfo.ProjectID)
+		if err != nil {
+			return nil, fmt.Errorf("invalid project ID format: %w", err)
+		}
+		entity.ProjectID = &projID
+	}
+
+	// Convert optional string fields
+	if modelInfo.Description != "" {
+		entity.Description = &modelInfo.Description
+	}
+	if modelInfo.SourceWebsite != "" {
+		sourceWebsite := string(modelInfo.SourceWebsite)
+		entity.SourceWebsite = &sourceWebsite
+	}
+	if modelInfo.SourceModelID != "" {
+		entity.SourceModelID = &modelInfo.SourceModelID
+	}
+
+	// Convert Specs
+	if modelInfo.Specs != nil {
+		specsBytes, err := json.Marshal(modelInfo.Specs)
+		if err != nil {
+			return nil, err
+		}
+		entity.Specs = specsBytes
+	}
+
+	// Convert ExtraInfo
+	if modelInfo.ExtraInfo != nil {
+		extraBytes, err := json.Marshal(modelInfo.ExtraInfo)
+		if err != nil {
+			return nil, err
+		}
+		entity.ExtraInfo = extraBytes
+	}
+
+	return entity, nil
 }
 
-// UpdateRequestToEntity 将UpdateModelRequest应用到现有的ModelEntity
+// UpdateRequestToEntity applies UpdateModelRequest to existing ModelEntity
+// Only updates non-empty fields provided in the request, automatically updates UpdatedAt timestamp
+// Parameters:
+//   - req: update model request object, can be nil
+//   - entity: Domain layer ModelEntity object to be updated, can be nil
+// Returns:
+//   - error: errors during update, mainly JSON serialization errors
 func (m *ModelMapper) UpdateRequestToEntity(req *api.UpdateModelRequest, entity *domain.ModelEntity) error {
 	if req == nil || entity == nil || req.ModelInfo == nil {
 		return nil
 	}
 
-	// TODO: 实现UpdateModelRequest到ModelEntity的更新逻辑
-	// 包括字段更新、时间戳更新、JSON序列化等
+	updateInfo := req.ModelInfo
+
+	// Only update non-empty fields provided in the request, maintaining incremental update semantics
+	if updateInfo.Name != "" {
+		entity.Name = updateInfo.Name
+	}
+	if updateInfo.Usage != "" {
+		entity.Usage = updateInfo.Usage
+	}
+	if updateInfo.Language != "" {
+		entity.Language = string(updateInfo.Language)
+	}
+	if updateInfo.Frameworks != nil {
+		entity.Frameworks = updateInfo.Frameworks
+	}
+	if updateInfo.Readme != "" {
+		entity.Readme = updateInfo.Readme
+	}
+	// Note: Builtin and Recommended fields do not exist in UpdateModelInfo
+	// These fields need to be updated separately through other APIs
+
+	// Convert optional string fields
+	if updateInfo.Description != nil {
+		entity.Description = updateInfo.Description
+	}
+
+	// Automatically update modification timestamp
+	entity.UpdatedAt = time.Now()
+
+	// Convert Specs
+	if updateInfo.Specs != nil {
+		specsBytes, err := json.Marshal(updateInfo.Specs)
+		if err != nil {
+			return err
+		}
+		entity.Specs = specsBytes
+	}
+
+	// Convert ExtraInfo
+	if updateInfo.ExtraInfo != nil {
+		extraBytes, err := json.Marshal(updateInfo.ExtraInfo)
+		if err != nil {
+			return err
+		}
+		entity.ExtraInfo = extraBytes
+	}
+
 	return nil
 }
