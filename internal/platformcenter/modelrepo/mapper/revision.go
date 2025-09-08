@@ -192,6 +192,8 @@ func (m *RevisionMapper) CreateRequestToEntity(
 	entity.CreatedAt = now
 	entity.UpdatedAt = now
 
+	// No need to set user information from header if available
+
 	// Convert optional string fields
 	if revisionInfo.FileMountPath != "" {
 		entity.FileMountPath = &revisionInfo.FileMountPath

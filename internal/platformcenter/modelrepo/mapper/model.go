@@ -15,6 +15,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
+	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 )
 
 // ModelMapper is responsible for model-related data conversion
@@ -246,57 +247,115 @@ func (m *ModelMapper) ToAPIList(entities []*domain.ModelEntity) ([]*api.Model, e
 // Used for data conversion when creating new models, sets default state to importing and automatically sets creation and update time
 // Parameters:
 //   - req: create model request object, can be nil
+//   - header: request header containing organization and project information
 //
 // Returns:
 //   - *domain.ModelEntity: converted Domain layer ModelEntity object
 //   - error: errors during conversion, mainly UUID parsing and JSON serialization errors
-func (m *ModelMapper) CreateRequestToEntity(req *api.CreateModelRequest) (*domain.ModelEntity, error) {
+func (m *ModelMapper) CreateRequestToEntity(
+	req *api.CreateModelRequest,
+	header *common.Header,
+) (*domain.ModelEntity, error) {
 	if req == nil || req.ModelInfo == nil {
 		return nil, nil
 	}
 
 	modelInfo := req.ModelInfo
-	entity := &domain.ModelEntity{
-		Name:     modelInfo.Name,
-		Type:     string(modelInfo.Type),
-		Usage:    modelInfo.Usage,
-		Language: string(modelInfo.Language),
-		// CreatorID, Builtin, Recommended, OwnerID fields do not exist in ModelInfo
-		// These fields need to be set separately in business logic
+	entity := m.createBaseEntity(modelInfo)
+
+	// Set header information
+	if err := m.setHeaderInfo(entity, header); err != nil {
+		return nil, err
+	}
+
+	// Set UUID fields from request
+	if err := m.setUUIDFields(entity, modelInfo); err != nil {
+		return nil, err
+	}
+
+	// Set optional fields
+	m.setOptionalFields(entity, modelInfo)
+
+	// Set JSON fields
+	if err := m.setJSONFields(entity, modelInfo); err != nil {
+		return nil, err
+	}
+
+	return entity, nil
+}
+
+// createBaseEntity creates the base entity with required fields
+func (m *ModelMapper) createBaseEntity(modelInfo *api.ModelInfo) *domain.ModelEntity {
+	now := time.Now()
+	return &domain.ModelEntity{
+		BaseModel: types.BaseModel{
+			CreatedAt: now,
+			UpdatedAt: now,
+		},
+		Name:       modelInfo.Name,
+		Type:       string(modelInfo.Type),
+		Usage:      modelInfo.Usage,
+		Language:   string(modelInfo.Language),
 		Frameworks: modelInfo.Frameworks,
 		Readme:     modelInfo.Readme,
 		State:      string(types.ModelStateImporting), // Newly created models default to importing state
 	}
+}
 
-	// Set creation timestamp, creation time and update time are the same for new entities
-	now := time.Now()
-	entity.CreatedAt = now
-	entity.UpdatedAt = now
+// setHeaderInfo sets organization, project and user information from header
+func (m *ModelMapper) setHeaderInfo(entity *domain.ModelEntity, header *common.Header) error {
+	if header == nil {
+		return nil
+	}
 
-	// Convert UUID fields
+	orgID, projectID, err := types.ExtractOrgAndProjectIDs(header)
+	if err != nil {
+		return fmt.Errorf("failed to extract organization and project IDs from header: %w", err)
+	}
+
+	if !orgID.IsEmpty() {
+		entity.OrganizationID = &orgID
+	}
+	if !projectID.IsEmpty() {
+		entity.ProjectID = &projectID
+	}
+	if header.GetUser() != nil && header.GetUser().GetId() > 0 {
+		userID := header.GetUser().GetId()
+		entity.CreatorID = userID
+		entity.OwnerID = &userID
+	}
+
+	return nil
+}
+
+// setUUIDFields sets UUID fields from request
+func (m *ModelMapper) setUUIDFields(entity *domain.ModelEntity, modelInfo *api.ModelInfo) error {
 	if modelInfo.ClusterID != "" {
 		clusterID, err := types.ParseUUID(modelInfo.ClusterID)
 		if err != nil {
-			return nil, fmt.Errorf("invalid cluster ID format: %w", err)
+			return fmt.Errorf("invalid cluster ID format: %w", err)
 		}
 		entity.ClusterID = clusterID
 	}
 	if modelInfo.OrganizationID != nil {
 		orgID, err := types.ParseUUID(*modelInfo.OrganizationID)
 		if err != nil {
-			return nil, fmt.Errorf("invalid organization ID format: %w", err)
+			return fmt.Errorf("invalid organization ID format: %w", err)
 		}
 		entity.OrganizationID = &orgID
 	}
 	if modelInfo.ProjectID != nil {
 		projID, err := types.ParseUUID(*modelInfo.ProjectID)
 		if err != nil {
-			return nil, fmt.Errorf("invalid project ID format: %w", err)
+			return fmt.Errorf("invalid project ID format: %w", err)
 		}
 		entity.ProjectID = &projID
 	}
+	return nil
+}
 
-	// Convert optional string fields
+// setOptionalFields sets optional string fields
+func (m *ModelMapper) setOptionalFields(entity *domain.ModelEntity, modelInfo *api.ModelInfo) {
 	if modelInfo.Description != "" {
 		entity.Description = &modelInfo.Description
 	}
@@ -307,26 +366,27 @@ func (m *ModelMapper) CreateRequestToEntity(req *api.CreateModelRequest) (*domai
 	if modelInfo.SourceModelID != "" {
 		entity.SourceModelID = &modelInfo.SourceModelID
 	}
+}
 
-	// Convert Specs
+// setJSONFields sets JSON fields (Specs and ExtraInfo)
+func (m *ModelMapper) setJSONFields(entity *domain.ModelEntity, modelInfo *api.ModelInfo) error {
 	if modelInfo.Specs != nil {
 		specsBytes, err := json.Marshal(modelInfo.Specs)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		entity.Specs = specsBytes
 	}
 
-	// Convert ExtraInfo
 	if modelInfo.ExtraInfo != nil {
 		extraBytes, err := json.Marshal(modelInfo.ExtraInfo)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		entity.ExtraInfo = extraBytes
 	}
 
-	return entity, nil
+	return nil
 }
 
 // UpdateRequestToEntity applies UpdateModelRequest to existing ModelEntity

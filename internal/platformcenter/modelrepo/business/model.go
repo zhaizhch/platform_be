@@ -34,8 +34,11 @@ func (b *modelBusiness) CreateModel(ctx context.Context, req *api.CreateModelReq
 		return nil, fmt.Errorf("create model request is nil")
 	}
 
-	// 将API请求转换为Domain实体
-	entity, err := b.modelMapper.CreateRequestToEntity(req)
+	// 从context中获取header信息
+	header, _ := types.HeaderFromContext(ctx)
+
+	// 将API请求转换为Domain实体，传递header信息
+	entity, err := b.modelMapper.CreateRequestToEntity(req, header)
 	if err != nil {
 		return nil, fmt.Errorf("failed to convert request to entity: %w", err)
 	}

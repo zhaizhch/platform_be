@@ -10,6 +10,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
+	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -174,11 +175,12 @@ func TestModelMapper_CreateRequestToEntity(t *testing.T) {
 	}
 
 	mapper := &ModelMapper{}
+	header := &common.Header{} // 使用空header进行测试
 
 	// Test different create request scenarios
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			entity, err := mapper.CreateRequestToEntity(tt.req)
+			entity, err := mapper.CreateRequestToEntity(tt.req, header)
 
 			// Validate error cases
 			if tt.wantErr {
