@@ -17,7 +17,7 @@ type ModelEntity struct {
 	CreatorID      int64       `json:"creator_id" gorm:"not null"`
 	Builtin        bool        `json:"builtin" gorm:"default:false"`
 	Recommended    bool        `json:"recommended" gorm:"default:false"`
-	ClusterID      types.UUID  `json:"cluster_id" gorm:"not null;type:uuid"`
+	ClusterID      *types.UUID `json:"cluster_id" gorm:"type:uuid"`
 	OrganizationID *types.UUID `json:"organization_id" gorm:"type:uuid"`
 	ProjectID      *types.UUID `json:"project_id" gorm:"type:uuid"`
 	OwnerID        *int64      `json:"owner_id"`
@@ -41,12 +41,12 @@ type ModelRevisionEntity struct {
 	types.BaseModel
 
 	Name              string     `json:"name" gorm:"not null;size:255"`
-	ModelID           types.UUID `json:"model_id" gorm:"not null;type:uuid"`
+	ModelID           *types.UUID `json:"model_id" gorm:"type:uuid"`
 	Description       *string    `json:"description" gorm:"type:text"`
 	AvailableAt       *time.Time `json:"available_at"`
 	State             string     `json:"state" gorm:"not null;size:50;check:state IN ('IMPORTING', 'AVAILABLE', 'UNAVAILABLE')"`
 	ImportMethod      string     `json:"import_method" gorm:"not null;size:50;check:import_method IN ('DOWNLOAD', 'ManualCopy', 'SaveAs')"`
-	SourceID          types.UUID `json:"source_id" gorm:"not null;type:uuid"`
+	SourceID          *types.UUID `json:"source_id" gorm:"type:uuid"`
 	FileMountPath     *string    `json:"file_mount_path" gorm:"size:255"`
 	SaveAsStoragePath *string    `json:"saveas_storage_path" gorm:"size:255"`
 	Readme            string     `json:"readme" gorm:"not null;type:text"`

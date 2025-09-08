@@ -73,7 +73,7 @@ type Model struct {
 	CreatorID      int64                  `json:"creator_id"`      // 创建者用户ID
 	Builtin        bool                   `json:"builtin"`         // 是否内置模型
 	Recommended    bool                   `json:"recommended"`     // 是否推荐模型
-	ClusterID      string                 `json:"cluster_id"`      // 集群ID
+	ClusterID      *string                `json:"cluster_id"`      // 集群ID
 	OrganizationID *string                `json:"organization_id"` // 组织ID
 	ProjectID      *string                `json:"project_id"`      // 项目ID
 	OwnerID        *int64                 `json:"owner_id"`        // 模型拥有者用户ID
@@ -127,7 +127,7 @@ type ModelInfo struct {
 	Type           ModelType              `json:"type" validate:"required"`
 	Usage          string                 `json:"usage" validate:"required,min=1,max=50"`
 	Language       Language               `json:"language" validate:"required"`
-	ClusterID      string                 `json:"cluster_id" validate:"required,uuid"`
+	ClusterID      *string                `json:"cluster_id" validate:"omitempty,uuid"`
 	OrganizationID *string                `json:"organization_id" validate:"omitempty,uuid"`
 	ProjectID      *string                `json:"project_id" validate:"omitempty,uuid"`
 	Frameworks     []string               `json:"frameworks"`

@@ -67,13 +67,13 @@ func (m *ModelMapper) ToEntity(apiModel *api.Model) (*domain.ModelEntity, error)
 	entity.CreatedAt = apiModel.CreatedAt
 	entity.UpdatedAt = apiModel.UpdatedAt
 
-	// Convert required UUID fields
-	if apiModel.ClusterID != "" {
-		clusterID, err := types.ParseUUID(apiModel.ClusterID)
+	// Convert optional UUID fields
+	if apiModel.ClusterID != nil && *apiModel.ClusterID != "" {
+		clusterID, err := types.ParseUUID(*apiModel.ClusterID)
 		if err != nil {
 			return nil, fmt.Errorf("invalid cluster ID format: %w", err)
 		}
-		entity.ClusterID = clusterID
+		entity.ClusterID = &clusterID
 	}
 	// Convert optional UUID fields
 	if apiModel.OrganizationID != nil {
@@ -150,10 +150,13 @@ func (m *ModelMapper) ToAPI(entity *domain.ModelEntity) (*api.Model, error) {
 		Frameworks:  entity.Frameworks,
 		Readme:      entity.Readme,
 		State:       api.ModelState(entity.State),
-		ClusterID:   entity.ClusterID.String(),
 	}
 
 	// Convert optional UUID fields
+	if entity.ClusterID != nil {
+		clusterIDStr := entity.ClusterID.String()
+		apiModel.ClusterID = &clusterIDStr
+	}
 	if entity.OrganizationID != nil {
 		orgIDStr := entity.OrganizationID.String()
 		apiModel.OrganizationID = &orgIDStr
@@ -340,12 +343,12 @@ func (m *ModelMapper) setHeaderInfo(entity *domain.ModelEntity, header *common.H
 
 // setUUIDFields sets UUID fields from request
 func (m *ModelMapper) setUUIDFields(entity *domain.ModelEntity, modelInfo *api.ModelInfo) error {
-	if modelInfo.ClusterID != "" {
-		clusterID, err := types.ParseUUID(modelInfo.ClusterID)
+	if modelInfo.ClusterID != nil && *modelInfo.ClusterID != "" {
+		clusterID, err := types.ParseUUID(*modelInfo.ClusterID)
 		if err != nil {
 			return fmt.Errorf("invalid cluster ID format: %w", err)
 		}
-		entity.ClusterID = clusterID
+		entity.ClusterID = &clusterID
 	}
 	if modelInfo.OrganizationID != nil {
 		orgID, err := types.ParseUUID(*modelInfo.OrganizationID)

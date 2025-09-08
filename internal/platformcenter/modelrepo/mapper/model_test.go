@@ -7,13 +7,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
-
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 // TestModelMapper_ToEntity tests the conversion from API Model to Domain ModelEntity
@@ -33,7 +33,7 @@ func TestModelMapper_ToEntity(t *testing.T) {
 				Type:           types.ModelTypeLLM,
 				Usage:          "test usage",
 				Language:       types.LanguageEN,
-				ClusterID:      "550e8400-e29b-41d4-a716-446655440001",
+				ClusterID:      stringPtr("550e8400-e29b-41d4-a716-446655440001"),
 				OrganizationID: stringPtr("550e8400-e29b-41d4-a716-446655440002"),
 				ProjectID:      stringPtr("550e8400-e29b-41d4-a716-446655440003"),
 				CreatedAt:      time.Now(),
@@ -55,7 +55,7 @@ func TestModelMapper_ToEntity(t *testing.T) {
 			apiModel: &api.Model{
 				ID:        "550e8400-e29b-41d4-a716-446655440000",
 				Name:      "test-model",
-				ClusterID: "invalid-uuid",
+				ClusterID: stringPtr("invalid-uuid"),
 			},
 			wantErr: true,
 			errMsg:  "invalid cluster ID format",
@@ -115,7 +115,7 @@ func TestModelMapper_ToAPI(t *testing.T) {
 		Type:           string(types.ModelTypeLLM),
 		Usage:          "test usage",
 		Language:       string(types.LanguageEN),
-		ClusterID:      uuid2,
+		ClusterID:      &uuid2,
 		OrganizationID: &uuid3,
 	}
 
@@ -130,7 +130,7 @@ func TestModelMapper_ToAPI(t *testing.T) {
 	assert.Equal(t, types.ModelType(entity.Type), apiModel.Type) // String to enum conversion
 	assert.Equal(t, entity.Usage, apiModel.Usage)
 	assert.Equal(t, types.Language(entity.Language), apiModel.Language)       // String to enum conversion
-	assert.Equal(t, entity.ClusterID.String(), apiModel.ClusterID)            // UUID to string conversion
+	assert.Equal(t, entity.ClusterID.String(), *apiModel.ClusterID)           // UUID to string conversion
 	assert.Equal(t, entity.OrganizationID.String(), *apiModel.OrganizationID) // Optional UUID field
 }
 
@@ -151,7 +151,7 @@ func TestModelMapper_CreateRequestToEntity(t *testing.T) {
 					Type:           types.ModelTypeLLM,
 					Usage:          "test usage",
 					Language:       types.LanguageEN,
-					ClusterID:      "550e8400-e29b-41d4-a716-446655440000",
+					ClusterID:      stringPtr("550e8400-e29b-41d4-a716-446655440000"),
 					OrganizationID: stringPtr("550e8400-e29b-41d4-a716-446655440001"),
 					ProjectID:      stringPtr("550e8400-e29b-41d4-a716-446655440002"),
 					// CreatorID, Builtin, Recommended, OwnerID 字段在 ModelInfo 中不存在
@@ -166,7 +166,7 @@ func TestModelMapper_CreateRequestToEntity(t *testing.T) {
 			req: &api.CreateModelRequest{
 				ModelInfo: &api.ModelInfo{
 					Name:      "test-model",
-					ClusterID: "invalid-uuid",
+					ClusterID: stringPtr("invalid-uuid"),
 				},
 			},
 			wantErr: true,

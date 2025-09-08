@@ -66,14 +66,14 @@ func (m *RevisionMapper) ToEntity(apiRevision *api.ModelRevision) (*domain.Model
 		if err != nil {
 			return nil, fmt.Errorf("invalid model ID format: %w", err)
 		}
-		entity.ModelID = modelID
+		entity.ModelID = &modelID
 	}
 	if apiRevision.SourceID != "" {
 		sourceID, err := types.ParseUUID(apiRevision.SourceID)
 		if err != nil {
 			return nil, fmt.Errorf("invalid source ID format: %w", err)
 		}
-		entity.SourceID = sourceID
+		entity.SourceID = &sourceID
 	}
 	// Copy timestamp fields directly
 	entity.CreatedAt = apiRevision.CreatedAt
@@ -114,15 +114,21 @@ func (m *RevisionMapper) ToAPI(entity *domain.ModelRevisionEntity) (*api.ModelRe
 	apiRevision := &api.ModelRevision{
 		ID:           entity.ID.String(),
 		Name:         entity.Name,
-		ModelID:      entity.ModelID.String(),
 		Description:  entity.Description,
 		CreatedAt:    entity.CreatedAt,
 		AvailableAt:  entity.AvailableAt,
 		UpdatedAt:    entity.UpdatedAt,
 		State:        api.RevisionState(entity.State),
 		ImportMethod: api.ImportMethod(entity.ImportMethod),
-		SourceID:     entity.SourceID.String(),
 		Readme:       entity.Readme,
+	}
+
+	// Convert UUID fields
+	if entity.ModelID != nil {
+		apiRevision.ModelID = entity.ModelID.String()
+	}
+	if entity.SourceID != nil {
+		apiRevision.SourceID = entity.SourceID.String()
 	}
 
 	// Convert optional string fields
@@ -189,7 +195,7 @@ func (m *RevisionMapper) CreateRequestToEntity(
 			ID: revisionID,
 		},
 		Name:         revisionInfo.Name,
-		ModelID:      modelID, // Use the provided model ID
+		ModelID:      &modelID, // Use the provided model ID
 		Description:  revisionInfo.Description,
 		State:        string(types.RevisionStateImporting), // Default state is importing
 		ImportMethod: string(revisionInfo.ImportMethod),
