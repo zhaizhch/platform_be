@@ -101,7 +101,11 @@ type PreprocessJobManager interface {
 	CreatePreprocessJob(ctx context.Context, req *api.PreprocessJob) (*JobCreationResult, error)
 
 	// GetPreprocessJob 获取预处理任务详情
-	GetPreprocessJob(ctx context.Context, preprocessID types.UUID) (*api.PreprocessJob, error)
+	GetPreprocessJob(
+		ctx context.Context,
+		header *common.Header,
+		preprocessID types.UUID,
+	) (*PreprocessJobWithNames, error)
 
 	// ListPreprocessJobs 获取预处理任务列表
 	ListPreprocessJobs(ctx context.Context, req *api.PreprocessJobQueryParams) ([]*PreprocessJobListItem, int64, error)

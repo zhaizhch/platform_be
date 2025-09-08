@@ -6,7 +6,9 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/repo"
+	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
+	"github.com/bytedance/gopkg/util/logger"
 	"gorm.io/gorm"
 )
 
@@ -36,10 +38,36 @@ func (pm *preprocessJobManager) CreatePreprocessJob(
 // GetPreprocessJob 获取预处理任务详情
 func (pm *preprocessJobManager) GetPreprocessJob(
 	ctx context.Context,
+	header *common.Header,
 	preprocessID types.UUID,
-) (*api.PreprocessJob, error) {
-	_, _ = ctx, preprocessID
-	return nil, nil
+) (*PreprocessJobWithNames, error) {
+	// 从数据库中获取预处理任务详情
+	preprocessJob, err := pm.preprocessRepo.GetByID(ctx, pm.db, preprocessID)
+	if err != nil {
+		return nil, err
+	}
+
+	// 如果非管理员，需要检查属主
+	mgmtMode := header.GetContext().InManagementMode
+	if !mgmtMode && preprocessJob.CreatorID != header.GetUser().Id {
+		// 返回无权限
+		logger.Errorf("you are not allowed to get preprocess job owned by others, management mode: %v", mgmtMode)
+
+		return nil, api.ErrPermissionDenied
+	}
+
+	// TODO: wy 获取对应的名称，并替换
+	result := &PreprocessJobWithNames{
+		PreprocessJob:     preprocessJob,
+		CreatorName:       "real_creator_name",
+		OrganizationName:  "real_organization_name",
+		ProjectName:       "real_project_name",
+		DatasetName:       "real_dataset_name",
+		VersionName:       "real_version_name",
+		TargetVersionName: "real_target_version_name",
+	}
+
+	return result, nil
 }
 
 // ListPreprocessJobs 获取预处理任务列表

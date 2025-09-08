@@ -67,7 +67,8 @@ CREATE TABLE IF NOT EXISTS preprocess_job (
     category VARCHAR (255) NOT NULL, -- 数据集分类 LLM_FT/OTHERS
     format VARCHAR (255) NOT NULL, -- 数据集格式 当category为LLM_FT时，format支持ALPACA_FT, SHAREGPT_FT, OPENAI_FT;当category为OTHERS时,format为OTHERS
     purpose VARCHAR (50) NOT NULL, -- 数据集用途 TRAINING/BATCH_INFER
-    resouce_detail JSONB NOT NULL, -- 预处理资源详情(cpu、memory、队列、优先级)
+    computing_quota_item JSONB NOT NULL, -- 计算资源配额项详情(cpu、memory、优先级等)
+    queue_id UUID NOT NULL, -- 队列ID，标识任务执行的队列
     input_size_bytes BIGINT DEFAULT 0, -- 输入文件大小（字节），冗余字段，方便list
     total_size_bytes BIGINT DEFAULT 0, -- 实际文件大小（字节），冗余字段，方便list
     job_status VARCHAR (50), -- 从jobmanager获取的任务状态
