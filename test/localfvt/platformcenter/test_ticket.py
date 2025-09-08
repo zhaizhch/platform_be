@@ -439,3 +439,136 @@ class TestTicketManagerList:
             assert ticket.type == "DATA_IMPORT"
             assert ticket.status == "TO_BE_PROCESSED"
         print(f"查询到 {len(res_body.tickets)} 个数据导入类型且待处理的工单")
+
+
+class TestTicketManagerGetByID:
+    """工单查询详情功能测试用例"""
+
+    @pytest.mark.smoke
+    def test_get_ticket_by_id(self, ctx, platform_auth_headers):
+        """工单详情查询功能测试"""
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
+        client = platformcenter.client(endpoint="restful")
+        project_id = str(uuid.uuid4())
+        org_id = str(uuid.uuid4())
+
+        # 准备请求头
+        auth_headers = platform_auth_headers["admin"]
+        headers = {
+            **auth_headers,
+            "Content-Type": "application/json",
+            "Organization-ID": org_id,
+            "Project-ID": project_id,
+        }
+
+        # 禁止打印敏感信息
+        print_headers = {**headers, "Authorization": "Basic *********"}
+
+        # 1. 创建测试工单
+        test_ticket = {
+            "title": "Test Ticket for GetByID",
+            "description": "Test ticket for detail retrieval functionality",
+            "type": "DATA_IMPORT",
+            "comment": "用于详情查询测试的工单",
+            "data_import_info": {
+                "dataset_id": str(uuid.uuid4()),
+                "version_id": str(uuid.uuid4()),
+                "category": "LLM_FT",
+                "format": "ALPACA_FT",
+                "path": "/test/data/import/get_by_id_test",
+                "size": 1024000
+            }
+        }
+
+        status, _, res_body = client.post("/api/v2/tickets", body=test_ticket, headers=headers)
+        assert status == 200
+        ticket_id = res_body.id
+        print(f"创建测试工单成功 - ID: {ticket_id}")
+
+        # 2. 测试正常获取工单详情
+        status, _, res_body = client.get(f"/api/v2/tickets/{ticket_id}", headers=headers)
+        assert status == 200
+        assert res_body.id == ticket_id
+        assert res_body.title == "Test Ticket for GetByID"
+        assert res_body.type == "DATA_IMPORT"
+        assert res_body.status == "TO_BE_PROCESSED"
+        assert res_body.data_import_info is not None
+        assert res_body.activity_logs is not None
+        print(f"成功获取工单详情: {res_body.title}, 活动日志数: {len(res_body.activity_logs)}")
+
+        # 3. 测试获取不存在的工单ID（应该返回404）
+        fake_ticket_id = str(uuid.uuid4())
+        status, _, res_body = client.get(f"/api/v2/tickets/{fake_ticket_id}", headers=headers)
+        assert status == 404
+        print(f"获取不存在工单正确返回404错误: {status}")
+
+        # 4. 测试无效的工单ID格式（应该返回400）
+        invalid_ticket_id = "invalid-uuid-format"
+        status, _, res_body = client.get(f"/api/v2/tickets/{invalid_ticket_id}", headers=headers)
+        assert status == 400
+        print(f"无效工单ID格式正确返回400错误: {status}")
+
+        print("\n✅ 工单详情查询测试全部通过！")
+
+
+class TestTicketManagerUpdate:
+    """工单更新功能测试用例"""
+
+    @pytest.mark.smoke
+    def test_update_ticket(self, ctx, platform_auth_headers):
+        """工单更新功能综合测试"""
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
+        client = platformcenter.client(endpoint="restful")
+        project_id = str(uuid.uuid4())
+        org_id = str(uuid.uuid4())
+
+        auth_headers = platform_auth_headers["admin"]
+        headers = {
+            **auth_headers,
+            "Content-Type": "application/json",
+            "Organization-ID": org_id,
+            "Project-ID": project_id,
+        }
+
+        # 1. 创建测试工单
+        test_ticket = {
+            "title": "Update Test Ticket",
+            "description": "Test ticket for update functionality",
+            "type": "DATA_IMPORT",
+            "comment": "用于更新测试的工单",
+            "data_import_info": {
+                "dataset_id": str(uuid.uuid4()),
+                "version_id": str(uuid.uuid4()),
+                "category": "LLM_FT",
+                "format": "ALPACA_FT",
+                "path": "/test/data/import/update_test",
+                "size": 1024000
+            }
+        }
+
+        status, _, res_body = client.post("/api/v2/tickets", body=test_ticket, headers=headers)
+        assert status == 200
+        ticket_id = res_body.id
+        print(f"创建测试工单成功 - ID: {ticket_id}")
+
+        # 更新不存在的工单
+        fake_id = str(uuid.uuid4())
+        status, _, _ = client.put(f"/api/v2/tickets/{fake_id}", 
+                                 body={"action": "ACCEPT", "comment": "测试"}, 
+                                 headers=headers)
+        assert status == 404
+        print("更新不存在工单正确返回404错误")
+
+        # 无效动作
+        
+        status, _, _ = client.put(f"/api/v2/tickets/{ticket_id}", 
+                                 body={"action": "INVALID_ACTION"}, 
+                                 headers=headers)
+        assert status == 400
+        print("无效动作正确返回400错误")
+
+        # TODO: wy: 分别添加管理模式和用户模式下的更新操作

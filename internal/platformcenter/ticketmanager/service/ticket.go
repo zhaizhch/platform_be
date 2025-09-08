@@ -185,7 +185,11 @@ func (s *TicketManagerService) UpdateTicket(
 	isAdmin := true
 	if request.Header != nil && request.Header.Context != nil {
 		isAdmin = request.Header.Context.InManagementMode
-		logger.Debugf("Admin status determined - InManagementMode: %v, isAdmin: %v", request.Header.Context.InManagementMode, isAdmin)
+		logger.Debugf(
+			"Admin status determined - InManagementMode: %v, isAdmin: %v",
+			request.Header.Context.InManagementMode,
+			isAdmin,
+		)
 		// TODO: wy 权限鉴定 - 如果是admin，调用接口，检查权限
 	} else {
 		logger.Debugf("Header or Context is nil, defaulting isAdmin to: %v", isAdmin)
