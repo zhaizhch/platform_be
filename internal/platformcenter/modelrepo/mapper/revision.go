@@ -177,8 +177,17 @@ func (m *RevisionMapper) CreateRequestToEntity(
 		return nil, fmt.Errorf("revision name is required")
 	}
 
+	// Generate UUID v7 for the revision ID
+	revisionID, err := types.NewRandomUUID()
+	if err != nil {
+		return nil, fmt.Errorf("failed to generate revision ID: %w", err)
+	}
+
 	revisionInfo := req.Revision
 	entity := &domain.ModelRevisionEntity{
+		BaseModel: types.BaseModel{
+			ID: revisionID,
+		},
 		Name:         revisionInfo.Name,
 		ModelID:      modelID, // Use the provided model ID
 		Description:  revisionInfo.Description,

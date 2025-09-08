@@ -261,7 +261,10 @@ func (m *ModelMapper) CreateRequestToEntity(
 	}
 
 	modelInfo := req.ModelInfo
-	entity := m.createBaseEntity(modelInfo)
+	entity, err := m.createBaseEntity(modelInfo)
+	if err != nil {
+		return nil, err
+	}
 
 	// Set header information
 	if err := m.setHeaderInfo(entity, header); err != nil {
@@ -285,10 +288,17 @@ func (m *ModelMapper) CreateRequestToEntity(
 }
 
 // createBaseEntity creates the base entity with required fields
-func (m *ModelMapper) createBaseEntity(modelInfo *api.ModelInfo) *domain.ModelEntity {
+func (m *ModelMapper) createBaseEntity(modelInfo *api.ModelInfo) (*domain.ModelEntity, error) {
+	// Generate UUID v7 for the model ID
+	modelID, err := types.NewRandomUUID()
+	if err != nil {
+		return nil, fmt.Errorf("failed to generate model ID: %w", err)
+	}
+
 	now := time.Now()
 	return &domain.ModelEntity{
 		BaseModel: types.BaseModel{
+			ID:        modelID,
 			CreatedAt: now,
 			UpdatedAt: now,
 		},
@@ -299,7 +309,7 @@ func (m *ModelMapper) createBaseEntity(modelInfo *api.ModelInfo) *domain.ModelEn
 		Frameworks: modelInfo.Frameworks,
 		Readme:     modelInfo.Readme,
 		State:      string(types.ModelStateImporting), // Newly created models default to importing state
-	}
+	}, nil
 }
 
 // setHeaderInfo sets organization, project and user information from header
