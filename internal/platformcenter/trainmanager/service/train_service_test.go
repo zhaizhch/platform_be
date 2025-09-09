@@ -7,6 +7,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/common"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
 	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/trainmanager"
@@ -20,12 +21,26 @@ type MockTrainTaskManager struct {
 	mock.Mock
 }
 
-func (m *MockTrainTaskManager) GetFineTuneTask(_ context.Context, trainID types.UUID) (*entity.TrainDetailEntity, error) {
+func (m *MockTrainTaskManager) GetTrainDetail(
+	_ context.Context,
+	trainID types.UUID,
+) (*entity.TrainDetailEntity, error) {
 	args := m.Called(mock.Anything, trainID) // 使用mock.Anything匹配任何context
 	if args.Get(0) == nil {
 		return nil, args.Error(1)
 	}
 	return args.Get(0).(*entity.TrainDetailEntity), args.Error(1)
+}
+
+func (m *MockTrainTaskManager) ListTasks(
+	_ context.Context,
+	params *common.TrainServiceQueryParams,
+) ([]*entity.TrainDetailEntity, int64, error) {
+	args := m.Called(mock.Anything, params)
+	if args.Get(0) == nil {
+		return nil, 0, args.Error(2)
+	}
+	return args.Get(0).([]*entity.TrainDetailEntity), args.Get(1).(int64), args.Error(2)
 }
 
 func (m *MockTrainTaskManager) ConvertToPBTrainDetail(entity *entity.TrainDetailEntity) *pb.TrainDetailResponse {
@@ -34,6 +49,14 @@ func (m *MockTrainTaskManager) ConvertToPBTrainDetail(entity *entity.TrainDetail
 		return nil
 	}
 	return args.Get(0).(*pb.TrainDetailResponse)
+}
+
+func (m *MockTrainTaskManager) ConvertToPBTrainList(entity *entity.TrainDetailEntity) *pb.TrainListResponse {
+	args := m.Called(entity)
+	if args.Get(0) == nil {
+		return nil
+	}
+	return args.Get(0).(*pb.TrainListResponse)
 }
 
 type TrainServiceSuite struct {
@@ -49,7 +72,8 @@ func TestTrainService(t *testing.T) {
 func (suite *TrainServiceSuite) SetupTest() {
 	suite.mockMgr = new(MockTrainTaskManager)
 	suite.service = &TrainService{
-		taskMgr: suite.mockMgr,
+		taskMgr:                    suite.mockMgr,
+		trainPlatformServiceHelper: newTrainPlatformServiceHelper("TrainService"),
 	}
 }
 
@@ -88,7 +112,7 @@ func (suite *TrainServiceSuite) TestGetFineTuneTask_Success() {
 	}
 
 	// 设置模拟期望，使用mock.Anything匹配任何context
-	suite.mockMgr.On("GetFineTuneTask", mock.Anything, trainID).Return(result, nil)
+	suite.mockMgr.On("GetTrainDetail", mock.Anything, trainID).Return(result, nil)
 	suite.mockMgr.On("ConvertToPBTrainDetail", result).Return(pbDetail)
 
 	// 执行测试
@@ -140,7 +164,8 @@ func (suite *TrainServiceSuite) TestGetFineTuneTask_TaskNotFound() {
 	}
 
 	// 设置模拟期望，使用mock.Anything匹配任何context
-	suite.mockMgr.On("GetFineTuneTask", mock.Anything, trainID).Return((*entity.TrainDetailEntity)(nil), errors.NewRPCError(codes.UnknownInternalError, "task not found"))
+	suite.mockMgr.On("GetTrainDetail", mock.Anything, trainID).
+		Return((*entity.TrainDetailEntity)(nil), errors.NewRPCError(codes.UnknownInternalError, "task not found"))
 
 	// 执行测试
 	resp, err := suite.service.GetFineTuneTask(ctx, req)
@@ -152,4 +177,17 @@ func (suite *TrainServiceSuite) TestGetFineTuneTask_TaskNotFound() {
 
 	// 验证模拟调用
 	suite.mockMgr.AssertExpectations(suite.T())
+}
+
+// 测试ServiceName方法
+func (suite *TrainServiceSuite) TestServiceName() {
+	name := suite.service.ServiceName()
+	suite.Equal("TrainService", name)
+}
+
+// 测试CollectMetrics方法
+func (suite *TrainServiceSuite) TestCollectMetrics() {
+	metrics := suite.service.CollectMetrics()
+	suite.NotNil(metrics)
+	suite.Empty(metrics)
 }

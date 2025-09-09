@@ -7,6 +7,17 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 )
 
+// JobType 任务类型枚举
+type JobType string
+
+const (
+	// JobTypeTrainings 训练任务类型
+	JobTypeTrainings JobType = "trainings"
+
+	// JobTypeFinetunes 微调任务类型
+	JobTypeFinetunes JobType = "finetunes"
+)
+
 // BaseQueryParams base parameters for querying items
 type BaseQueryParams struct {
 	types.Paging
@@ -27,6 +38,7 @@ type TrainServiceQueryParams struct {
 	TrainFramework            string          // 训练框架
 	QueueID                   types.QueueID   // 队列ID
 	Priority                  string          // 训练优先级
+	JobType                   JobType         // 任务类型
 }
 
 // TrainMetricsQueryParams 训练任务指标查询参数

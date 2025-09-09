@@ -22,7 +22,8 @@ var SupportedJobGroupVersionResource = []schema.GroupVersionResource{
 	v1.SchemeGroupVersion.WithResource(v1.MPIJobPlural),
 	v1.SchemeGroupVersion.WithResource(v1.TFJobPlural),
 	v1.SchemeGroupVersion.WithResource(v1.PyTorchJobPlural),
-	v1.SchemeGroupVersion.WithResource(v1.PaddleJobPlural)}
+	v1.SchemeGroupVersion.WithResource(v1.PaddleJobPlural),
+}
 
 const (
 	// BJUCILabelPostfix is general BJUCI label postfix
@@ -49,21 +50,51 @@ const (
 type State int32
 
 const (
+	// Init 初始化
+	Init State = iota
 	// Pending state
-	Pending State = 0
-	// Running state
-	Running State = 1
-	// Succeed state
-	Succeed State = 2
-	// Failed state
-	Failed State = 3
-	// Cancelled state
-	Cancelled State = 4
+	Pending State = 1
 	// Starting state
-	Starting State = 5
+	Starting State = 2
 	// Scheduling state
-	Scheduling State = 6
+	Scheduling State = 3
+	// Running state
+	Running State = 4
+	// Canceling state
+	Canceling State = 5
+	// Cancelled state
+	Cancelled State = 6
+	// Succeed state
+	Succeed State = 7
+	// Failed state
+	Failed State = 8
 )
+
+// StatusToString 函数 将状态数字转状态名称映射
+func StatusToString(status State) string {
+	switch status {
+	case Init:
+		return "Init"
+	case Pending:
+		return "Pending"
+	case Starting:
+		return "Starting"
+	case Scheduling:
+		return "Scheduling"
+	case Running:
+		return "Running"
+	case Canceling:
+		return "Canceling"
+	case Cancelled:
+		return "Cancelled"
+	case Succeed:
+		return "Succeed"
+	case Failed:
+		return "Failed"
+	default:
+		return "Unknown"
+	}
+}
 
 // OwnerType 资源所有者类型
 //

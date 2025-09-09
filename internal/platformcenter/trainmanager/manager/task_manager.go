@@ -4,10 +4,9 @@ package manager
 import (
 	"context"
 	"errors"
-	"math"
-	"strconv"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/common"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/repo"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/trainmanager"
@@ -30,8 +29,8 @@ func NewTrainTaskManager(db *gorm.DB) TrainTaskManagerInterface {
 	}
 }
 
-// GetFineTuneTask 根据训练ID获取微调任务详情
-func (m *TrainTaskManager) GetFineTuneTask(ctx context.Context, trainID types.UUID) (*entity.TrainDetailEntity, error) {
+// GetTrainDetail 根据训练ID获取训练任务详情
+func (m *TrainTaskManager) GetTrainDetail(ctx context.Context, trainID types.UUID) (*entity.TrainDetailEntity, error) {
 	// 从数据库中获取训练任务详情
 	task, err := m.trainRepo.Get(ctx, m.db, trainID)
 	if err != nil {
@@ -45,6 +44,14 @@ func (m *TrainTaskManager) GetFineTuneTask(ctx context.Context, trainID types.UU
 	return task, nil
 }
 
+// ListTasks 根据条件获取任务列表的通用方法
+func (m *TrainTaskManager) ListTasks(
+	ctx context.Context,
+	params *common.TrainServiceQueryParams,
+) ([]*entity.TrainDetailEntity, int64, error) {
+	return m.trainRepo.List(ctx, m.db, params)
+}
+
 // ConvertToPBTrainDetail 将TrainDetailEntity转换为PB格式的TrainDetailResponse
 func (m *TrainTaskManager) ConvertToPBTrainDetail(entity *entity.TrainDetailEntity) *pb.TrainDetailResponse {
 	if entity == nil {
@@ -56,7 +63,7 @@ func (m *TrainTaskManager) ConvertToPBTrainDetail(entity *entity.TrainDetailEnti
 		Id:                entity.ID,
 		CreatedAt:         entity.CreatedAt.String(),
 		UpdatedAt:         entity.UpdatedAt.String(),
-		UserId:            safeConvertInt64ToInt32(entity.UserID),
+		UserId:            entity.UserID,
 		ProjectId:         entity.ProjectID.String(),
 		ExperimentId:      entity.ExperimentID.String(),
 		JobType:           entity.JobType,
@@ -66,7 +73,7 @@ func (m *TrainTaskManager) ConvertToPBTrainDetail(entity *entity.TrainDetailEnti
 		TrainType:         entity.FineTuneType,
 		ParameterStrategy: entity.FineTuneParameterStrategy,
 		Description:       entity.Description,
-		TrainStatus:       strconv.Itoa(int(entity.TrainStatus)),
+		TrainStatus:       types.StatusToString(types.State(entity.TrainStatus)),
 		TrainMsg:          entity.TrainMsg,
 	}
 
@@ -77,6 +84,54 @@ func (m *TrainTaskManager) ConvertToPBTrainDetail(entity *entity.TrainDetailEnti
 	m.handleJSONFields(entity, detail)
 
 	return detail
+}
+
+// ConvertToPBTrainList 将TrainDetailEntity转换为PB格式的TrainListResponse
+func (m *TrainTaskManager) ConvertToPBTrainList(entity *entity.TrainDetailEntity) *pb.TrainListResponse {
+	if entity == nil {
+		return nil
+	}
+
+	// 简单字段映射
+	list := &pb.TrainListResponse{
+		Id:                entity.ID,
+		CreatedAt:         entity.CreatedAt.String(),
+		UserId:            entity.UserID,
+		ProjectId:         entity.ProjectID.String(),
+		OrganizationId:    entity.OrganizationID.String(),
+		JobType:           entity.JobType,
+		Name:              entity.Name,
+		TrainId:           entity.TrainID.String(),
+		TrainType:         entity.FineTuneType,
+		ParameterStrategy: entity.FineTuneParameterStrategy,
+		TrainStatus:       types.StatusToString(types.State(entity.TrainStatus)),
+	}
+
+	// 处理时间字段
+	if entity.BeginTime != nil {
+		list.BeginTime = entity.BeginTime.String()
+	}
+	if entity.EndTime != nil {
+		list.EndTime = entity.EndTime.String()
+	}
+
+	// 处理复杂字段: Model
+	if len(entity.Model) > 0 {
+		model := &pb.ResourceIdentifier{}
+		if err := protojson.Unmarshal(entity.Model, model); err == nil {
+			list.Model = model
+		}
+	}
+
+	// 处理复杂字段: TrainDatasets
+	if len(entity.TrainDatasets) > 0 {
+		trainDataset := &pb.TrainDataset{}
+		if err := protojson.Unmarshal(entity.TrainDatasets, trainDataset); err == nil {
+			list.TrainDatasets = trainDataset
+		}
+	}
+
+	return list
 }
 
 // handleTimeFields 处理时间字段
@@ -130,15 +185,4 @@ func (m *TrainTaskManager) handleJSONFields(entity *entity.TrainDetailEntity, de
 			detail.TrainResults = trainResults
 		}
 	}
-}
-
-// safeConvertInt64ToInt32 安全地将int64转换为int32，防止溢出
-func safeConvertInt64ToInt32(value int64) int32 {
-	if value > math.MaxInt32 {
-		return math.MaxInt32
-	}
-	if value < math.MinInt32 {
-		return math.MinInt32
-	}
-	return int32(value)
 }

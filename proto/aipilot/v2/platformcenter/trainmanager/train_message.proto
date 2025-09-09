@@ -258,7 +258,7 @@ message TrainDetailResponse {
   string end_time = 5;
 
   // 训练作业的用户ID
-  int32 user_id = 6;
+  int64 user_id = 6;
 
   // 训练作业所属的项目ID
   string project_id = 8;
@@ -401,7 +401,7 @@ message TrainListResponse {
   string end_time = 5;
 
   // 训练作业的用户ID
-  int32 user_id = 6;
+  int64 user_id = 6;
 
   // 训练作业的用户名
   string user_name = 7;

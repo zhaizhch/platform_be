@@ -122,6 +122,7 @@ func (r *TrainServiceRepo) Count(
 // applyFilters 应用查询过滤条件
 func (r *TrainServiceRepo) applyFilters(query *gorm.DB, param *common.TrainServiceQueryParams) *gorm.DB {
 	// 应用过滤条件
+	query = query.Where("job_type = ?", param.JobType)
 	if param.FineTuneType != "" {
 		query = query.Where("fine_tune_type = ?", param.FineTuneType)
 	}
