@@ -78,7 +78,13 @@ func (s *QuotaManagerService) UpdateComputingQuota(ctx context.Context, req *pbc
 
 // UpdateStorageQuota updates the storage quota for a given entity.
 func (s *QuotaManagerService) UpdateStorageQuota(ctx context.Context, req *pbcenter.UpdateStorageQuotaRequest) (*pbcommon.SuccessResponse, error) {
-	return nil, nil
+	err := s.manager.UpdateStorageQuota(ctx, req)
+	if err != nil {
+		return nil, errors.NewRPCErrorf(codes.StorageQuotaUpdateErr, "update storage quota failed: %v", err)
+	}
+	return &pbcommon.SuccessResponse{
+		Id: req.EntityId,
+	}, nil
 }
 
 // PreCheckJobQuota pre-checks the job quota for a given request.

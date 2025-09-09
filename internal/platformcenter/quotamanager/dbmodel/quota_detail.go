@@ -9,7 +9,9 @@ import (
 )
 
 // ListQuotaDetailByOwner list quota item and rel quota owner binding by owner_id and owner_type
-func (s *quotaAccessor) ListQuotaDetailByOwner(tx *gorm.DB, params *QuotaQueryParams) (items api.QuotaDetailList, err error) {
+func (q *quotaAccessor) ListQuotaDetailByOwner(tx *gorm.DB,
+	params *QuotaQueryParams,
+) (items api.QuotaDetailList, err error) {
 	var conditions []string
 	var args []interface{}
 	if params.EntityType != "" {
