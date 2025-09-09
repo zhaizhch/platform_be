@@ -14,7 +14,7 @@ import (
 // modelRevisionBusiness 模型版本业务逻辑实现
 type modelRevisionBusiness struct {
 	revisionRepo   repo.ModelRevisionRepo
-	revisionMapper *mapper.ModelRevisionMapper
+	revisionMapper *mapper.RevisionMapper
 	db             *gorm.DB
 }
 
@@ -22,7 +22,7 @@ type modelRevisionBusiness struct {
 func NewModelRevisionBusiness(revisionRepo repo.ModelRevisionRepo, db *gorm.DB) ModelRevisionBusiness {
 	return &modelRevisionBusiness{
 		revisionRepo:   revisionRepo,
-		revisionMapper: mapper.NewModelRevisionMapper(),
+		revisionMapper: mapper.NewRevisionMapper(),
 		db:             db,
 	}
 }
@@ -53,8 +53,9 @@ func (b *modelRevisionBusiness) CreateModelRevision(ctx context.Context, req *ap
 
 	// 生成UUID
 	entity.ID = types.NewUUID()
-	// 生成源ID（这里可能需要根据实际业务逻辑调整）
-	entity.SourceID = types.NewUUID()
+	// 生成源ID（TODO: 这里需要根据实际业务逻辑调整）
+	sourceUUID := types.NewUUID()
+	entity.SourceID = &sourceUUID
 
 	// 调用Repository层创建模型版本
 	createdEntity, err := b.revisionRepo.CreateModelRevision(ctx, b.db, entity)

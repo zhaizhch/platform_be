@@ -73,7 +73,7 @@ type Model struct {
 	CreatorID      int64                  `json:"creator_id"`      // 创建者用户ID
 	Builtin        bool                   `json:"builtin"`         // 是否内置模型
 	Recommended    bool                   `json:"recommended"`     // 是否推荐模型
-	ClusterID      string                 `json:"cluster_id"`      // 集群ID
+	ClusterID      *string                `json:"cluster_id"`      // 集群ID
 	OrganizationID *string                `json:"organization_id"` // 组织ID
 	ProjectID      *string                `json:"project_id"`      // 项目ID
 	OwnerID        *int64                 `json:"owner_id"`        // 模型拥有者用户ID
@@ -127,7 +127,7 @@ type ModelInfo struct {
 	Type           ModelType              `json:"type" validate:"required"`
 	Usage          string                 `json:"usage" validate:"required,min=1,max=50"`
 	Language       Language               `json:"language" validate:"required"`
-	ClusterID      string                 `json:"cluster_id" validate:"required,uuid"`
+	ClusterID      *string                `json:"cluster_id" validate:"omitempty,uuid"`
 	OrganizationID *string                `json:"organization_id" validate:"omitempty,uuid"`
 	ProjectID      *string                `json:"project_id" validate:"omitempty,uuid"`
 	Frameworks     []string               `json:"frameworks"`
@@ -165,13 +165,13 @@ type RevisionInfo struct {
 }
 
 // UpdateModelInfo 更新模型信息（所有字段可选）
+// Note: Readme is handled by separate UpdateModelReadmeRequest
 type UpdateModelInfo struct {
 	Name        string                 `json:"name" validate:"omitempty,min=2,max=100"`
 	Usage       string                 `json:"usage" validate:"omitempty,min=1,max=50"`
 	Language    Language               `json:"language"`
 	Frameworks  []string               `json:"frameworks"`
 	Description *string                `json:"description" validate:"omitempty,max=1000"`
-	Readme      string                 `json:"readme" validate:"omitempty,min=1"`
 	Specs       *ModelSpecs            `json:"specs"`
 	ExtraInfo   map[string]interface{} `json:"extra_info"`
 }
@@ -180,6 +180,12 @@ type UpdateModelInfo struct {
 type UpdateModelRequest struct {
 	ModelIdentifier
 	ModelInfo *UpdateModelInfo `json:"model_info" validate:"required"`
+}
+
+// UpdateModelReadmeRequest 更新模型README请求
+type UpdateModelReadmeRequest struct {
+	ModelIdentifier
+	Readme string `json:"readme" validate:"required,min=1"`
 }
 
 // SetModelRecommendRequest 设置模型推荐状态请求

@@ -17,6 +17,9 @@ type ModelBusiness interface {
 	// UpdateModel 更新模型
 	UpdateModel(ctx context.Context, req *api.UpdateModelRequest) error
 
+	// UpdateModelReadme 更新模型README
+	UpdateModelReadme(ctx context.Context, req *api.UpdateModelReadmeRequest) error
+
 	// ListModels 列出模型
 	ListModels(ctx context.Context, req *api.ListModelsRequest) (*api.ListModelsResponse, error)
 
