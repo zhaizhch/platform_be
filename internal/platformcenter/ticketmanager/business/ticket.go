@@ -451,10 +451,10 @@ func (b *ticketBusiness) validateStatusTransition(
 // validateActionPermissions checks if the user has permission to perform the action
 func (b *ticketBusiness) validateActionPermissions(action TicketAction, isAdmin bool) error {
 	if isAdmin && !action.IsAdminAction() {
-		return NewErrPermissionDenied("action", action.String())
+		return NewErrActionNotAllowed(action.String(), "admin")
 	}
 	if !isAdmin && !action.IsUserAction() {
-		return NewErrPermissionDenied("action", action.String())
+		return NewErrActionNotAllowed(action.String(), "user")
 	}
 	return nil
 }

@@ -72,7 +72,7 @@ func (s *TicketManagerService) CreateTicket(
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
 
-	logger.Infof("CreateTicket request received: %+v", request)
+	logger.Infof("CreateTicket request received")
 
 	// Step 2: Validate ticket type - only DATA_IMPORT and MODEL_IMPORT are supported
 	if request.Type != pb.TicketType_DATA_IMPORT && request.Type != pb.TicketType_MODEL_IMPORT {
@@ -119,7 +119,7 @@ func (s *TicketManagerService) GetTicketByID(
 	logger := trace.GetLogger(ctx)
 
 	// Log the incoming request for debugging and auditing
-	logger.Infof("GetTicketById request received: %+v", request)
+	logger.Infof("GetTicketById request received: %+v", request.GetTicketId())
 
 	// TODO wy: step2: 鉴权
 
@@ -168,21 +168,11 @@ func (s *TicketManagerService) UpdateTicket(
 		request.Action.String(),
 	)
 
-	// Step 2: Validate and parse ticket ID
-	ticketID, err := types.ParseUUID(request.TicketId)
-	if err != nil {
-		logger.Errorf("Invalid ticket ID format: %v", err)
-		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "invalid ticket ID format: %v", err)
-	}
-
-	// Step 3: Validate action
-	if request.Action == pb.TicketAction_TICKET_ACTION_UNSPECIFIED {
-		logger.Errorf("Action cannot be unspecified")
-		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "action cannot be unspecified")
-	}
+	// Step 2: parse ticket ID
+	ticketID := types.MustParseUUID(request.TicketId)
 
 	// Step 4: Determine if user is admin based on management mode
-	isAdmin := true
+	isAdmin := false
 	if request.Header != nil && request.Header.Context != nil {
 		isAdmin = request.Header.Context.InManagementMode
 		logger.Debugf(
@@ -230,7 +220,7 @@ func (s *TicketManagerService) UpdateTicket(
 		Comment:    comment,
 	}
 
-	err = s.ticketBusiness.UpdateTicket(ctx, updateReq)
+	err := s.ticketBusiness.UpdateTicket(ctx, updateReq)
 	if err != nil {
 		logger.Errorf("Business layer failed to update ticket: %v", err)
 		return nil, s.handleBusinessError(err)
@@ -254,9 +244,6 @@ func (s *TicketManagerService) ListTickets(
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
 
-	// Log the incoming request for debugging and auditing
-	logger.Infof("ListTickets request received: %+v", request)
-
 	// TODO: 权限鉴定
 
 	// Step 2: Build and validate query parameters
@@ -266,14 +253,7 @@ func (s *TicketManagerService) ListTickets(
 		return nil, err
 	}
 
-	logger.Infof(
-		"Query parameters built successfully - OrganizationID: %v, ProjectIDs: %v, CreatorID: %d, Page: %d, PageSize: %d",
-		params.OrganizationID,
-		params.ProjectIDs,
-		params.CreatorID,
-		params.Page,
-		params.PageSize,
-	)
+	logger.Debugf("request to list tickets: %+v", params)
 
 	// Step 3: Execute business logic to retrieve tickets
 	ticketList, total, err := s.ticketBusiness.ListTickets(ctx, params)

@@ -8,6 +8,13 @@ import (
 	"github.com/iancoleman/strcase"
 )
 
+const (
+	// SortOrderAsc represents ascending sort order
+	SortOrderAsc = "ASC"
+	// SortOrderDesc represents descending sort order
+	SortOrderDesc = "DESC"
+)
+
 // Paging inner type for pb.Paging
 type Paging struct {
 	Page     int32

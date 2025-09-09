@@ -1,6 +1,6 @@
 package api
 
-// TicketType represents the type of a ticket
+// TicketType represents the type of ticket
 type TicketType string
 
 // Ticket type constants
@@ -37,22 +37,4 @@ func (tt TicketType) RequiresVersionID() bool {
 // FromStringTicketType converts string to TicketType
 func FromStringTicketType(s string) TicketType {
 	return TicketType(s)
-}
-
-// DataImportInfo data import extra info structure
-type DataImportInfo struct {
-	DatasetID string `json:"dataset_id"`
-	VersionID string `json:"version_id"`
-	Category  string `json:"category"`
-	Format    string `json:"format"`
-	Path      string `json:"path"`
-	Size      int64  `json:"size"`
-}
-
-// ModelImportInfo model import extra info structure
-type ModelImportInfo struct {
-	ModelID   string `json:"model_id"`
-	VersionID string `json:"version_id"`
-	Path      string `json:"path"`
-	Size      int64  `json:"size"`
 }

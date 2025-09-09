@@ -36,12 +36,22 @@ func NewErrAlreadyExists(resourceType string) error {
 	return fmt.Errorf("%w: %s already exists", api.ErrAlreadyExists, resourceType)
 }
 
-// NewErrPermissionDenied 创建权限拒绝错误
+// NewErrPermissionDenied 创建权限拒绝错误 - 用于资产访问权限不足
 func NewErrPermissionDenied(resourceType string, id string) error {
 	return fmt.Errorf(
 		"%w: access to %s with id '%s' is denied due to insufficient permissions",
 		api.ErrPermissionDenied,
 		resourceType,
 		id,
+	)
+}
+
+// NewErrActionNotAllowed 创建操作不允许错误 - 用于行为权限不足
+func NewErrActionNotAllowed(action string, role string) error {
+	return fmt.Errorf(
+		"%w: action '%s' is not allowed for %s role",
+		api.ErrPermissionDenied,
+		action,
+		role,
 	)
 }
