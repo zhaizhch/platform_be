@@ -12,6 +12,8 @@ CREATE TABLE IF NOT EXISTS users (
     UNIQUE (username),
     UNIQUE(email)
 );
+CREATE INDEX IF NOT EXISTS idx_users ON users (id) WHERE deleted_at IS NULL;
+
 
 CREATE TABLE IF NOT EXISTS roles (
                        id BIGSERIAL PRIMARY KEY,

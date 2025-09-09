@@ -13,14 +13,14 @@ import (
 	"gorm.io/gorm"
 )
 
-var testQueues []api.Queue
+var testQueues []*api.Queue
 
 type QueueTestSuite struct {
 	*types.DatabaseSuiteWithData
 }
 
 func TestQueue(t *testing.T) {
-	s := types.NewDatabaseWithDataSuite("../../../../deploy/platform/init/iam.sql",
+	s := types.NewDatabaseWithDataSuite([]string{"../../../../deploy/platform/init/iam.sql"},
 		&iamapi.User{},
 		&iamapi.Role{},
 		&api.Organization{},
@@ -48,7 +48,7 @@ var QueueInfoMap map[string]*QueueInfo
 func (s *QueueTestSuite) InitTestData() {
 	db := s.DB()
 
-	testOrganizations = []api.Organization{
+	testOrganizations = []*api.Organization{
 		{
 			BaseModel: types.BaseModel{
 				ID:        types.NewUUID(),
@@ -61,7 +61,7 @@ func (s *QueueTestSuite) InitTestData() {
 		},
 	}
 
-	testProjects = []api.Project{
+	testProjects = []*api.Project{
 		{
 			BaseModel: types.BaseModel{
 				ID:        types.NewUUID(),
@@ -88,7 +88,7 @@ func (s *QueueTestSuite) InitTestData() {
 		},
 	}
 
-	testQueues = []api.Queue{
+	testQueues = []*api.Queue{
 		{
 			BaseModel: types.BaseModel{
 				ID:        types.NewUUID(),
@@ -191,10 +191,10 @@ func (s *QueueTestSuite) TestQueue() {
 	db := s.DB()
 	pmDB := NewDBModel(db)
 
-	tests := []struct {
+	tests := []*struct {
 		query             api.QueueQuery
 		expectedErr       error
-		expectQueueIDList []string
+		expectQueueIDList []types.UUID
 		expectTotal       int64
 	}{
 		{
@@ -203,7 +203,7 @@ func (s *QueueTestSuite) TestQueue() {
 					Name: "Test-queue-1",
 				},
 			},
-			expectQueueIDList: []string{testQueues[0].ID.String()},
+			expectQueueIDList: []types.UUID{testQueues[0].ID},
 			expectTotal:       1,
 		},
 		{
@@ -212,11 +212,11 @@ func (s *QueueTestSuite) TestQueue() {
 					Name: "Test-queue",
 				},
 			},
-			expectQueueIDList: []string{
-				testQueues[3].ID.String(),
-				testQueues[2].ID.String(),
-				testQueues[1].ID.String(),
-				testQueues[0].ID.String(),
+			expectQueueIDList: []types.UUID{
+				testQueues[3].ID,
+				testQueues[2].ID,
+				testQueues[1].ID,
+				testQueues[0].ID,
 			},
 			expectTotal: 4,
 		},
@@ -226,7 +226,7 @@ func (s *QueueTestSuite) TestQueue() {
 					Status: []string{"frozen"},
 				},
 			},
-			expectQueueIDList: []string{testQueues[2].ID.String()},
+			expectQueueIDList: []types.UUID{testQueues[2].ID},
 			expectTotal:       1,
 		},
 		{
@@ -235,10 +235,10 @@ func (s *QueueTestSuite) TestQueue() {
 					Status: []string{"frozen", "active"},
 				},
 			},
-			expectQueueIDList: []string{
-				testQueues[2].ID.String(),
-				testQueues[1].ID.String(),
-				testQueues[0].ID.String(),
+			expectQueueIDList: []types.UUID{
+				testQueues[2].ID,
+				testQueues[1].ID,
+				testQueues[0].ID,
 			},
 			expectTotal: 3,
 		},
@@ -248,8 +248,8 @@ func (s *QueueTestSuite) TestQueue() {
 					Id: testQueues[2].ID,
 				},
 			},
-			expectQueueIDList: []string{
-				testQueues[2].ID.String(),
+			expectQueueIDList: []types.UUID{
+				testQueues[2].ID,
 			},
 			expectTotal: 1,
 		},
@@ -262,10 +262,10 @@ func (s *QueueTestSuite) TestQueue() {
 					Sort:     "asc",
 				},
 			},
-			expectQueueIDList: []string{
-				testQueues[0].ID.String(),
-				testQueues[1].ID.String(),
-				testQueues[2].ID.String(),
+			expectQueueIDList: []types.UUID{
+				testQueues[0].ID,
+				testQueues[1].ID,
+				testQueues[2].ID,
 			},
 			expectTotal: 4,
 		},
@@ -280,8 +280,8 @@ func (s *QueueTestSuite) TestQueue() {
 					Status: []string{"frozen", "active"},
 				},
 			},
-			expectQueueIDList: []string{
-				testQueues[0].ID.String(),
+			expectQueueIDList: []types.UUID{
+				testQueues[0].ID,
 			},
 			expectTotal: 3,
 		},
@@ -297,9 +297,9 @@ func (s *QueueTestSuite) TestQueue() {
 				},
 				ProjectId: testProjects[0].ID,
 			},
-			expectQueueIDList: []string{
-				testQueues[1].ID.String(),
-				testQueues[0].ID.String(),
+			expectQueueIDList: []types.UUID{
+				testQueues[1].ID,
+				testQueues[0].ID,
 			},
 			expectTotal: 2,
 		},
@@ -311,7 +311,7 @@ func (s *QueueTestSuite) TestQueue() {
 				},
 				ProjectId: testProjects[1].ID,
 			},
-			expectQueueIDList: []string{testQueues[3].ID.String()},
+			expectQueueIDList: []types.UUID{testQueues[3].ID},
 			expectTotal:       1,
 		},
 		{
@@ -333,7 +333,7 @@ func (s *QueueTestSuite) TestQueue() {
 		s.Equal(test.expectedErr, gotErr)
 		s.Equal(len(test.expectQueueIDList), len(gotList))
 		for i, id := range test.expectQueueIDList {
-			s.Equal(id, gotList[i].Queue.ID.String())
+			s.Equal(id, gotList[i].Queue.ID)
 		}
 		for i := range gotList {
 			expectQueueInfo := QueueInfoMap[gotList[i].ID.String()]
@@ -350,5 +350,9 @@ func (s *QueueTestSuite) TestQueue() {
 
 		}
 		s.Equal(test.expectTotal, gotTotal)
+
+		gotList2, gotErr2 := pmDB.GetQueuesWithIDs(test.expectQueueIDList)
+		s.Equal(nil, gotErr2)
+		s.Equal(len(test.expectQueueIDList), len(gotList2))
 	}
 }

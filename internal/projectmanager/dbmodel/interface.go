@@ -1,6 +1,7 @@
 package dbmodel
 
 import (
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
 
 	"gorm.io/gorm"
@@ -12,21 +13,25 @@ type PMCDBModel interface {
 	// UpdateOrganization update an organization's multiple attributes
 	UpdateOrganization(id string, columnValues map[string]interface{}) error
 	// DeleteOrganization delete an organization by id
-	DeleteOrganization(id string) error
+	DeleteOrganization(id types.UUID) error
 
 	CreateProject(project *api.Project) error
 	// UpdateProject update an project's multiple attributes
 	UpdateProject(id string, columnValues map[string]interface{}) error
 	// DeleteProject delete a project by id
-	DeleteProject(id string) error
+	DeleteProject(id types.UUID) error
 
 	CreateQueue(project *api.Queue) error
 	// UpdateQueue update an queue's multiple attributes
 	UpdateQueue(id string, columnValues map[string]interface{}) error
 	// DeleteQueue delete a queue by id
-	DeleteQueue(id string) error
+	DeleteQueue(id types.UUID) error
 	// DeleteQueues delete  queues by project id
-	DeleteQueues(projectId string) error
+	DeleteQueues(projectID types.UUID) error
+
+	UpdateOrganizationStatus(id types.UUID, newStatus string, oldStatus []string) error
+	UpdateProjectStatus(id types.UUID, newStatus string, oldStatus []string) error
+	UpdateQueueStatus(id types.UUID, newStatus string, oldStatus []string) error
 }
 
 type pmcDBModel struct {

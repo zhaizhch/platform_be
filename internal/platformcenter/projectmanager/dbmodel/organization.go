@@ -11,7 +11,7 @@ import (
 
 // GetOrganizationList query organization list based on the queryParams
 func (dbm *pmDBModel) GetOrganizationList(queryParams *api.OrganizationQuery) ([]*api.OrganizationInfo, int64, error) {
-	tx := dbm.db.Table("organizations")
+	tx := dbm.db.Model(&api.Organization{})
 
 	tx = tx.
 		Select(`
@@ -47,7 +47,7 @@ func (dbm *pmDBModel) GetOrganizationList(queryParams *api.OrganizationQuery) ([
 
 	paging := queryParams.PageOrderQueryParam
 	if paging.PageNo > 0 && paging.PageSize > 0 {
-		tx = tx.Offset((paging.PageNo - 1) * paging.PageSize).Limit(paging.PageSize)
+		tx = tx.Offset(int((paging.PageNo - 1) * paging.PageSize)).Limit(int(paging.PageSize))
 	}
 
 	tx = tx.Order("organizations." + getOrderSort(paging.Order, paging.Sort))
@@ -69,9 +69,9 @@ func (dbm *pmDBModel) GetOrganizationList(queryParams *api.OrganizationQuery) ([
 func (dbm *pmDBModel) GetOrganizationsWithIDs(ids []types.UUID) ([]*api.SimplifiedOrgUnitInfo, error) {
 	if len(ids) > 0 {
 		var organizations []*api.SimplifiedOrgUnitInfo
-		tx := dbm.db.Table("organizations").
+		tx := dbm.db.Model(&api.Organization{}).
 			Select(`id, name, status`).
-			Where("organizations.id IN ?", ids).
+			Where("id IN ?", ids).
 			Scan(&organizations)
 		if err := tx.Error; err != nil {
 			return nil, err

@@ -13,14 +13,14 @@ import (
 	"gorm.io/gorm"
 )
 
-var testOrganizations []api.Organization
+var testOrganizations []*api.Organization
 
 type OrganizationTestSuite struct {
 	*types.DatabaseSuiteWithData
 }
 
 func TestOrganization(t *testing.T) {
-	s := types.NewDatabaseWithDataSuite("../../../../deploy/platform/init/iam.sql",
+	s := types.NewDatabaseWithDataSuite([]string{"../../../../deploy/platform/init/iam.sql"},
 		&iamapi.User{},
 		&iamapi.Role{},
 		&api.Organization{})
@@ -35,7 +35,7 @@ func (s *OrganizationTestSuite) BeforeTest(suiteName, testName string) {
 func (s *OrganizationTestSuite) InitTestData() {
 	db := s.DB()
 
-	testOrganizations = []api.Organization{
+	testOrganizations = []*api.Organization{
 		{
 			BaseModel: types.BaseModel{
 				ID:        types.NewUUID(),
@@ -84,6 +84,7 @@ func (s *OrganizationTestSuite) InitTestData() {
 
 	db.CreateInBatches(&testOrganizations, 10)
 }
+
 func (s *OrganizationTestSuite) TestOrganization() {
 	db := s.DB()
 	pmDB := NewDBModel(db)
@@ -91,7 +92,7 @@ func (s *OrganizationTestSuite) TestOrganization() {
 	tests := []struct {
 		query           api.OrganizationQuery
 		expectedErr     error
-		expectedIDList  []string
+		expectedIDList  []types.UUID
 		expectedCreator []authmanager.UserBasicInfo
 		expectedOwner   []authmanager.UserBasicInfo
 		expectTotal     int64
@@ -102,8 +103,8 @@ func (s *OrganizationTestSuite) TestOrganization() {
 					Name: "Test-org-1",
 				},
 			},
-			expectedIDList: []string{
-				testOrganizations[0].ID.String(),
+			expectedIDList: []types.UUID{
+				testOrganizations[0].ID,
 			},
 			expectedCreator: []authmanager.UserBasicInfo{
 				{
@@ -129,9 +130,9 @@ func (s *OrganizationTestSuite) TestOrganization() {
 					Name: "Test-org",
 				},
 			},
-			expectedIDList: []string{
-				testOrganizations[1].ID.String(),
-				testOrganizations[0].ID.String(),
+			expectedIDList: []types.UUID{
+				testOrganizations[1].ID,
+				testOrganizations[0].ID,
 			},
 			expectTotal: 2,
 		},
@@ -141,9 +142,9 @@ func (s *OrganizationTestSuite) TestOrganization() {
 					Name: "-1",
 				},
 			},
-			expectedIDList: []string{
-				testOrganizations[2].ID.String(),
-				testOrganizations[0].ID.String(),
+			expectedIDList: []types.UUID{
+				testOrganizations[2].ID,
+				testOrganizations[0].ID,
 			},
 			expectTotal: 2,
 		},
@@ -153,9 +154,9 @@ func (s *OrganizationTestSuite) TestOrganization() {
 					Name: "测试",
 				},
 			},
-			expectedIDList: []string{
-				testOrganizations[3].ID.String(),
-				testOrganizations[2].ID.String(),
+			expectedIDList: []types.UUID{
+				testOrganizations[3].ID,
+				testOrganizations[2].ID,
 			},
 			expectTotal: 2,
 		},
@@ -165,8 +166,8 @@ func (s *OrganizationTestSuite) TestOrganization() {
 					Status: []string{"frozen"},
 				},
 			},
-			expectedIDList: []string{
-				testOrganizations[2].ID.String(),
+			expectedIDList: []types.UUID{
+				testOrganizations[2].ID,
 			},
 			expectedCreator: []authmanager.UserBasicInfo{
 				{
@@ -192,10 +193,10 @@ func (s *OrganizationTestSuite) TestOrganization() {
 					Status: []string{"frozen", "active"},
 				},
 			},
-			expectedIDList: []string{
-				testOrganizations[2].ID.String(),
-				testOrganizations[1].ID.String(),
-				testOrganizations[0].ID.String(),
+			expectedIDList: []types.UUID{
+				testOrganizations[2].ID,
+				testOrganizations[1].ID,
+				testOrganizations[0].ID,
 			},
 			expectTotal: 3,
 		},
@@ -205,8 +206,8 @@ func (s *OrganizationTestSuite) TestOrganization() {
 					Id: testOrganizations[2].ID,
 				},
 			},
-			expectedIDList: []string{
-				testOrganizations[2].ID.String(),
+			expectedIDList: []types.UUID{
+				testOrganizations[2].ID,
 			},
 			expectTotal: 1,
 		},
@@ -219,10 +220,10 @@ func (s *OrganizationTestSuite) TestOrganization() {
 					Sort:     "asc",
 				},
 			},
-			expectedIDList: []string{
-				testOrganizations[0].ID.String(),
-				testOrganizations[1].ID.String(),
-				testOrganizations[2].ID.String(),
+			expectedIDList: []types.UUID{
+				testOrganizations[0].ID,
+				testOrganizations[1].ID,
+				testOrganizations[2].ID,
 			},
 			expectTotal: 4,
 		},
@@ -237,8 +238,8 @@ func (s *OrganizationTestSuite) TestOrganization() {
 					Status: []string{"frozen", "active"},
 				},
 			},
-			expectedIDList: []string{
-				testOrganizations[0].ID.String(),
+			expectedIDList: []types.UUID{
+				testOrganizations[0].ID,
 			},
 			expectTotal: 3,
 		},
@@ -260,7 +261,7 @@ func (s *OrganizationTestSuite) TestOrganization() {
 		s.Equal(test.expectedErr, gotErr)
 		s.Equal(len(test.expectedIDList), len(gotList))
 		for i, id := range test.expectedIDList {
-			s.Equal(id, gotList[i].Organization.ID.String())
+			s.Equal(id, gotList[i].Organization.ID)
 		}
 		for i := range test.expectedCreator {
 			user := &test.expectedCreator[i]
@@ -277,5 +278,10 @@ func (s *OrganizationTestSuite) TestOrganization() {
 			s.Equal(user.Email, gotList[i].OwnerEmail)
 		}
 		s.Equal(test.expectTotal, gotTotal)
+
+		gotList2, gotErr2 := pmDB.GetOrganizationsWithIDs(test.expectedIDList)
+		s.Equal(nil, gotErr2)
+		s.Equal(len(test.expectedIDList), len(gotList2))
+
 	}
 }

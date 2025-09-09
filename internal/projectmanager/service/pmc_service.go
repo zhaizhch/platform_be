@@ -78,13 +78,12 @@ func (s *PMCService) ManageMembers(ctx context.Context, request *pbcenter.Manage
 
 // DeleteOrgUnit
 func (s *PMCService) DeleteOrgUnit(ctx context.Context, request *pbcenter.DeleteOrgUnitRequest) (reply *pbcommon.SuccessResponse, err error) {
-	return &pbcommon.SuccessResponse{}, nil
+	return s.pmcManager.DeleteOrgUnit(ctx, request)
 }
 
 // CreateQueue
 func (s *PMCService) CreateQueue(ctx context.Context, request *pbcenter.CreateQueueRequest) (reply *pbcommon.SuccessResponse, err error) {
-	return &pbcommon.SuccessResponse{Id: "fake-id"}, nil
-
+	return s.pmcManager.CreateQueue(ctx, request)
 }
 
 // UpdateQueue
@@ -99,5 +98,5 @@ func (s *PMCService) ManageQueueMembers(ctx context.Context, request *pbcenter.M
 
 // DeleteQueue
 func (s *PMCService) DeleteQueue(ctx context.Context, request *pbcenter.DeleteQueueRequest) (reply *pbcommon.SuccessResponse, err error) {
-	return &pbcommon.SuccessResponse{}, nil
+	return s.pmcManager.DeleteQueue(ctx, request)
 }

@@ -61,3 +61,29 @@ func ConvertProjectInfoList(projList []*api.ProjectInfo) []*pb.OrgUnitInfo {
 	}
 	return result
 }
+
+// ConvertQueueInfoList convert the QueueInfo to pb.QueueInfo
+func ConvertQueueInfoList(queueList []*api.QueueInfo) []*pb.QueueInfo {
+	result := make([]*pb.QueueInfo, len(queueList))
+	for i, queue := range queueList {
+		result[i] = &pb.QueueInfo{
+			Id:   queue.ID.String(),
+			Name: queue.Name,
+			Creator: &authmanager.UserSimplifiedInfo{
+				UserId:      queue.CreatorID,
+				UserName:    queue.CreatorName,
+				DisplayName: queue.CreatorDisplayName,
+				Email:       queue.CreatorEmail,
+				UserDeleted: queue.CreatorDeleted,
+			},
+			Status:           queue.Status,
+			CreatedAt:        queue.CreatedAt.Format(time.RFC3339),
+			Description:      queue.Description,
+			ProjectId:        queue.ProjectId.String(),
+			ProjectName:      queue.ProjectName,
+			OrganizationId:   queue.OrganizationId.String(),
+			OrganizationName: queue.OrganizationName,
+		}
+	}
+	return result
+}

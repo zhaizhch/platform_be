@@ -45,7 +45,7 @@ func IsOrgUnitActive(orgUnit OrgUnit) bool {
 	return true
 }
 
-// IsUserActiveInActiveOrgUnit check if the provided user is active in an active organization / project/ queue
+// IsMemberActiveInActiveOrgUnit check if the provided user member is active in an active organization / project/ queue
 //
 // input params:
 //   - userID: the user id
@@ -54,11 +54,14 @@ func IsOrgUnitActive(orgUnit OrgUnit) bool {
 // return values:
 //   - true: when the user is active in the orgUnit and the orgUnit is also active
 //   - false: other cases
-func IsUserActiveInActiveOrgUnit(userID int64, orgUnit OrgUnit) bool {
+func IsMemberActiveInActiveOrgUnit(userID int64, orgUnit OrgUnit) bool {
 	if !IsOrgUnitActive(orgUnit) {
 		return false
 	}
-	//TODO - add user active related check
+	// TODO lxj - add user member active related check, remove following fake code
+	if userID < 0 {
+		return false
+	}
 
 	return true
 }

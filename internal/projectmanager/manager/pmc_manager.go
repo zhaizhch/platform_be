@@ -7,7 +7,8 @@ import (
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/api"
-	client "gitlab.bjuci.io/platform-be/internal/common/client"
+	"gitlab.bjuci.io/platform-be/internal/common/client"
+	dbmodelapiserver "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/dbmodel"
 	"gitlab.bjuci.io/platform-be/internal/projectmanager/dbmodel"
 
 	"go.uber.org/zap"
@@ -18,6 +19,7 @@ import (
 type PMCManager struct {
 	resourceClient client.ResourceClientOperation
 	pmcDBModel     dbmodel.PMCDBModel
+	pmDBModel      dbmodelapiserver.ProjectManagementDBModel // the DB model for query operations
 }
 
 var (
@@ -30,6 +32,7 @@ func NewPMCManager(resourceClient client.ResourceClientOperation, db *gorm.DB) *
 		pmcManagerInstance = &PMCManager{
 			resourceClient: resourceClient,
 			pmcDBModel:     dbmodel.NewDBModel(db),
+			pmDBModel:      dbmodelapiserver.NewDBModel(db),
 		}
 	})
 	return pmcManagerInstance
@@ -65,7 +68,7 @@ func (m *PMCManager) CreatePlatformQueue() error {
 	}
 	queueSpec := client.VolcanoQueueSpec{
 		Name:            platformQueueName,
-		ParentQueueName: api.ROOT_QUEUE_NAME,
+		ParentQueueName: api.RootQueueName,
 		Annotations:     api.GetPlatformQueueAnnotation(),
 		Reclaimable:     false,
 		Deserved:        zeroResource,
@@ -79,7 +82,8 @@ func (m *PMCManager) CreatePlatformQueue() error {
 	return nil
 }
 
-const CALL_VOLCANO_MAX_RETRY = 5
+// CallVolcanoMaxRetry max retry times to call volcano to create platform level queue when starting
+const CallVolcanoMaxRetry = 5
 
 // GetPlatformQueue query the platform's correspond volcano queue
 // This function is only called at starting stage
@@ -102,7 +106,7 @@ func (m *PMCManager) GetPlatformQueue() *v1beta1.Queue {
 		cancel()
 
 		if err != nil {
-			if currentRetry == CALL_VOLCANO_MAX_RETRY {
+			if currentRetry == CallVolcanoMaxRetry {
 				panic(fmt.Sprintf("failed to query platform queue from volcano: %v", err))
 			}
 

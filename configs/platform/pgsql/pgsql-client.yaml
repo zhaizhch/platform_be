@@ -10,3 +10,4 @@ db:
     connMaxLifetime: 10m
     debug: true
     logSql: true
+

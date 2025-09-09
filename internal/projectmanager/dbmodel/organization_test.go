@@ -2,13 +2,15 @@ package dbmodel
 
 import (
 	"errors"
+	"log"
 	"testing"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	iamapi "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
+	dbmodelapiserver "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/dbmodel"
 
 	"github.com/stretchr/testify/suite"
+	"gorm.io/gorm"
 )
 
 type OrganizationTestSuite struct {
@@ -16,15 +18,18 @@ type OrganizationTestSuite struct {
 }
 
 func TestOrganization(t *testing.T) {
-	s := types.NewDatabaseWithDataSuite("../../../../deploy/platform/init/iam.sql",
-		&iamapi.User{},
-		&iamapi.Role{})
-	suite.Run(t, s)
+	s := types.NewDatabaseWithDataSuite([]string{
+		"../../../deploy/platform/schema/iam.sql",
+		"../../../deploy/platform/schema/project.sql",
+		"../../../deploy/platform/init/iam.sql",
+	})
+	suite.Run(t, &OrganizationTestSuite{DatabaseSuiteWithData: s})
 }
 
-func (s *OrganizationTestSuite) TestCreateOrganization() {
+func (s *OrganizationTestSuite) TestOrganization() {
 	db := s.DB()
 	pmcDB := NewDBModel(db)
+	pmDB := dbmodelapiserver.NewDBModel(db)
 
 	tests := []struct {
 		organization api.Organization
@@ -33,22 +38,27 @@ func (s *OrganizationTestSuite) TestCreateOrganization() {
 		{
 			organization: api.Organization{
 				Name:        "Test-org-1",
+				Creator:     1,
 				Owner:       1,
 				Description: "创建组织Test-org-1",
+				Status:      "active",
 			},
 			expectedErr: nil,
 		},
 		{
 			organization: api.Organization{
 				Name:        "Test-org-2",
+				Creator:     1,
 				Owner:       2,
 				Description: "创建组织Test-org-2",
+				Status:      "frozen",
 			},
 			expectedErr: nil,
 		},
 		{
 			organization: api.Organization{
 				Name:        "测试组织-1",
+				Creator:     1,
 				Owner:       2,
 				Description: "创建测试组织-1",
 			},
@@ -57,6 +67,7 @@ func (s *OrganizationTestSuite) TestCreateOrganization() {
 		{
 			organization: api.Organization{
 				Name:        "Test-org-2",
+				Creator:     1,
 				Owner:       1,
 				Description: "创建重复Test-org-2",
 			},
@@ -64,7 +75,8 @@ func (s *OrganizationTestSuite) TestCreateOrganization() {
 		},
 		{
 			organization: api.Organization{
-				Name:        "测试组织-1",
+				Name:        "Test-org-3",
+				Creator:     1,
 				Owner:       3,
 				Description: "组织owner为不存在用户",
 			},
@@ -78,7 +90,58 @@ func (s *OrganizationTestSuite) TestCreateOrganization() {
 			s.ErrorContains(gotErr, test.expectedErr.Error())
 		} else {
 			s.NoError(gotErr)
+
+			org, err := pmDB.GetOrganizationsWithIDs([]types.UUID{test.organization.ID})
+			log.Printf("id %v", test.organization.ID)
+			s.Nil(err)
+			s.Equal(1, len(org))
+
+			if test.organization.Status == "active" {
+				orgUnits, gotErr := pmDB.GetOrganizationsWithIDs([]types.UUID{test.organization.ID})
+				s.NoError(gotErr)
+				s.Equal("active", orgUnits[0].Status)
+				gotErr = pmcDB.UpdateOrganizationStatus(test.organization.ID, "frozen", []string{"active"})
+				s.NoError(gotErr)
+				orgUnits, gotErr = pmDB.GetOrganizationsWithIDs([]types.UUID{test.organization.ID})
+				s.NoError(gotErr)
+				s.Equal("frozen", orgUnits[0].Status)
+			} else if test.organization.Status == "frozen" {
+				orgUnits, gotErr := pmDB.GetOrganizationsWithIDs([]types.UUID{test.organization.ID})
+				s.NoError(gotErr)
+				s.Equal("frozen", orgUnits[0].Status)
+				gotErr = pmcDB.UpdateOrganizationStatus(test.organization.ID, "frozen", []string{"active"})
+				s.Equal(gorm.ErrRecordNotFound, gotErr)
+				orgUnits, gotErr = pmDB.GetOrganizationsWithIDs([]types.UUID{test.organization.ID})
+				s.NoError(gotErr)
+				s.Equal("frozen", orgUnits[0].Status)
+			}
+
+			if !test.organization.ID.IsEmpty() {
+				gotLocatedOrganizations, _, _ := pmDB.GetUserLocatedOrgUnits(test.organization.Owner)
+				inOrg := false
+				for _, org := range gotLocatedOrganizations {
+					if org.ID == test.organization.ID {
+						inOrg = true
+						break
+					}
+				}
+				s.True(inOrg)
+
+				gotErr := pmcDB.DeleteOrganization(test.organization.ID)
+				s.NoError(gotErr)
+				_, gotErr = pmDB.GetOrganizationsWithIDs([]types.UUID{test.organization.ID})
+				s.Equal(gorm.ErrRecordNotFound, gotErr)
+				_, _, gotErr = pmDB.GetOrganizationList(&api.OrganizationQuery{
+					CommonQueryParam: api.CommonQueryParam{
+						Id: test.organization.ID,
+					},
+				})
+				s.Equal(gorm.ErrRecordNotFound, gotErr)
+				gotLocatedOrganizations, _, _ = pmDB.GetUserLocatedOrgUnits(test.organization.Owner)
+				for _, org := range gotLocatedOrganizations {
+					s.NotEqual(org.ID, test.organization.ID)
+				}
+			}
 		}
 	}
-
 }

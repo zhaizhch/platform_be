@@ -10,7 +10,7 @@ import (
 )
 
 func (dbm *pmDBModel) GetQueueList(queryParams *api.QueueQuery) ([]*api.QueueInfo, int64, error) {
-	tx := dbm.db.Table("queues")
+	tx := dbm.db.Model(&api.Queue{})
 
 	tx = tx.
 		Select(`
@@ -52,7 +52,7 @@ func (dbm *pmDBModel) GetQueueList(queryParams *api.QueueQuery) ([]*api.QueueInf
 
 	paging := queryParams.PageOrderQueryParam
 	if paging.PageNo > 0 && paging.PageSize > 0 {
-		tx = tx.Offset((paging.PageNo - 1) * paging.PageSize).Limit(paging.PageSize)
+		tx = tx.Offset(int((paging.PageNo - 1) * paging.PageSize)).Limit(int(paging.PageSize))
 	}
 
 	tx = tx.Order("queues." + getOrderSort(paging.Order, paging.Sort))
@@ -60,7 +60,7 @@ func (dbm *pmDBModel) GetQueueList(queryParams *api.QueueQuery) ([]*api.QueueInf
 	var queueInfo []*api.QueueInfo
 	tx = tx.Scan(&queueInfo)
 
-	if tx.RowsAffected == 0 {
+	if !queryParams.ProjectId.IsEmpty() && tx.RowsAffected == 0 {
 		return nil, 0, gorm.ErrRecordNotFound
 	}
 	if err := tx.Error; err != nil {
@@ -73,7 +73,7 @@ func (dbm *pmDBModel) GetQueueList(queryParams *api.QueueQuery) ([]*api.QueueInf
 func (dbm *pmDBModel) GetQueuesWithIDs(ids []types.UUID) ([]*api.SimplifiedOrgUnitInfo, error) {
 	if len(ids) > 0 {
 		var queues []*api.SimplifiedOrgUnitInfo
-		tx := dbm.db.Table("queues").
+		tx := dbm.db.Model(&api.Queue{}).
 			Select(`
 				id, name, status, 
 				project_id as parent_id

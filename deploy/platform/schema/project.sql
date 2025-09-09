@@ -5,7 +5,7 @@
 -- 组织表
 CREATE TABLE IF NOT EXISTS organizations (
     id UUID PRIMARY KEY,
-    name VARCHAR(255) NOT NULL,
+    name VARCHAR(255) NOT NULL UNIQUE,
     creator BIGINT NOT NULL,
     owner BIGINT NOT NULL,
     -- keep_storage_on_delete 用于标记用户是否选择保留正处于删除过程中的项目的存储
@@ -44,6 +44,7 @@ CREATE INDEX IF NOT EXISTS idx_project_status ON projects (status) WHERE deleted
 CREATE INDEX IF NOT EXISTS idx_project_creator ON projects (creator) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_project_owner ON projects (owner) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_project_organization ON projects (organization_id) WHERE deleted_at IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_name_organization_deleted ON projects (name,organization_id) WHERE deleted_at IS NULL;
 -- 用于查询已经删除但存储未删除的记录
 CREATE INDEX IF NOT EXISTS idx_project_deleted ON projects (status) WHERE deleted_at IS NOT NULL;
 
@@ -67,6 +68,7 @@ CREATE TABLE IF NOT EXISTS queues (
 CREATE INDEX IF NOT EXISTS idx_queue_status ON queues (status) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_queue_creator ON queues (creator) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_queue_project ON queues (project_id) WHERE deleted_at IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_name_project_deleted ON queues (name,project_id) WHERE deleted_at IS NULL;
 
 -- 用户与所在组织/项目/队列关系表
 CREATE TABLE IF NOT EXISTS user_peer_relations (

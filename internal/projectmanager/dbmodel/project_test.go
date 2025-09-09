@@ -1,0 +1,197 @@
+package dbmodel
+
+import (
+	"errors"
+	"log"
+	"testing"
+	"time"
+
+	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
+	dbmodelapiserver "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/dbmodel"
+
+	"github.com/stretchr/testify/suite"
+	"gorm.io/gorm"
+)
+
+type ProjectTestSuite struct {
+	*types.DatabaseSuiteWithData
+
+	testOrganizations []*api.Organization
+}
+
+func TestProject(t *testing.T) {
+	s := types.NewDatabaseWithDataSuite([]string{
+		"../../../deploy/platform/schema/iam.sql",
+		"../../../deploy/platform/schema/project.sql",
+		"../../../deploy/platform/init/iam.sql",
+	})
+	suite.Run(t, &ProjectTestSuite{DatabaseSuiteWithData: s})
+}
+
+func (s *ProjectTestSuite) InitTestData() {
+	db := s.DB()
+
+	s.testOrganizations = []*api.Organization{
+		{
+			BaseModel: types.BaseModel{
+				ID:        types.NewUUID(),
+				CreatedAt: time.Now(),
+			},
+			Name:        "Test-org1",
+			Creator:     1,
+			Owner:       1,
+			Description: "处于active状态的Test-org1",
+			Status:      "active",
+		},
+		{
+			BaseModel: types.BaseModel{
+				ID:        types.NewUUID(),
+				CreatedAt: time.Now().Add(time.Second),
+			},
+			Name:        "Test-org2",
+			Creator:     1,
+			Owner:       1,
+			Description: "处于active状态的Test-org2",
+			Status:      "active",
+		},
+	}
+
+	db.CreateInBatches(&s.testOrganizations, 10)
+}
+
+func (s *ProjectTestSuite) BeforeTest(suiteName, testName string) {
+	s.DatabaseSuiteWithData.BeforeTest(suiteName, testName)
+	s.InitTestData()
+}
+
+func (s *ProjectTestSuite) TestCreateProject() {
+	db := s.DB()
+	pmcDB := NewDBModel(db)
+	pmDB := dbmodelapiserver.NewDBModel(db)
+
+	tests := []*struct {
+		project           api.Project
+		expectedErr       error
+		deleteAfterCreate bool
+	}{
+		{
+			project: api.Project{
+				Name:           "Test-proj1",
+				Creator:        1,
+				Owner:          1,
+				Description:    "在Test-org1中创建Test-proj1",
+				OrganizationID: s.testOrganizations[0].ID,
+			},
+			expectedErr: nil,
+		},
+		{
+			project: api.Project{
+				Name:           "Test-proj2",
+				Creator:        1,
+				Owner:          2,
+				Description:    "在Test-org1中创建Test-proj2",
+				OrganizationID: s.testOrganizations[0].ID,
+			},
+			expectedErr:       nil,
+			deleteAfterCreate: true,
+		},
+		{
+			project: api.Project{
+				Name:           "测试项目1",
+				Creator:        1,
+				Owner:          2,
+				OrganizationID: s.testOrganizations[1].ID,
+			},
+			expectedErr:       nil,
+			deleteAfterCreate: true,
+		},
+		{
+			project: api.Project{
+				Name:           "Test-proj1",
+				Creator:        1,
+				Owner:          2,
+				Description:    "在Test-org2中创建Test-proj1",
+				OrganizationID: s.testOrganizations[1].ID,
+			},
+			expectedErr: nil,
+		},
+		{
+			// organization id is not specified
+			project: api.Project{
+				Name:        "Test-proj-fail",
+				Creator:     1,
+				Owner:       2,
+				Description: "在Test-org2中创建Test-proj-fail",
+			},
+			expectedErr: errors.New("failed to create project"),
+		},
+		{
+			// duplicated project name in same organization
+			project: api.Project{
+				Name:           "Test-proj1",
+				Owner:          1,
+				Creator:        1,
+				OrganizationID: s.testOrganizations[0].ID,
+			},
+			expectedErr: errors.New("UNIQUE constraint failed"),
+		},
+		{
+			project: api.Project{
+				Name:           "Test-proj3",
+				Creator:        1,
+				Owner:          3,
+				Description:    "项目owner为不存在用户",
+				OrganizationID: s.testOrganizations[0].ID,
+			},
+			expectedErr: errors.New("failed to create user project relation"),
+		},
+	}
+
+	for _, test := range tests {
+		gotErr := pmcDB.CreateProject(&test.project)
+		if test.expectedErr != nil {
+			log.Printf(
+				"test project: %v, gotErr %v, test.expectedErr.Error %v",
+				test.project,
+				gotErr,
+				test.expectedErr.Error(),
+			)
+			s.ErrorContains(gotErr, test.expectedErr.Error())
+		} else {
+			s.NoError(gotErr)
+
+			org, err := pmDB.GetProjectsWithIDs([]types.UUID{test.project.ID})
+			s.Nil(err)
+			s.Equal(1, len(org))
+
+			if test.project.Status == "active" {
+				project, gotErr := pmDB.GetProjectsWithIDs([]types.UUID{test.project.ID})
+				s.NoError(gotErr)
+				s.Equal("active", project[0].Status)
+				gotErr = pmcDB.UpdateProjectStatus(test.project.ID, "frozen", []string{"active", "frozen"})
+				s.NoError(gotErr)
+				project, gotErr = pmDB.GetProjectsWithIDs([]types.UUID{test.project.ID})
+				s.NoError(gotErr)
+				s.Equal("frozen", project[0].Status)
+			} else if test.project.Status == "frozen" {
+				project, gotErr := pmDB.GetProjectsWithIDs([]types.UUID{test.project.ID})
+				s.NoError(gotErr)
+				s.Equal("frozen", project[0].Status)
+				gotErr = pmcDB.UpdateProjectStatus(test.project.ID, "frozen", []string{"active"})
+				s.Equal(gorm.ErrRecordNotFound, gotErr)
+				project, gotErr = pmDB.GetProjectsWithIDs([]types.UUID{test.project.ID})
+				s.NoError(gotErr)
+				s.Equal("frozen", project[0].Status)
+			}
+
+			if test.deleteAfterCreate {
+				gotErr := pmcDB.DeleteProject(test.project.ID)
+				s.NoError(gotErr)
+				_, gotErr = pmDB.GetProjectsWithIDs([]types.UUID{test.project.ID})
+				s.Equal(gorm.ErrRecordNotFound, gotErr)
+			}
+
+		}
+	}
+}
