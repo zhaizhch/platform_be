@@ -27,4 +27,7 @@ var (
 	// PhysicalMachineUpdateErr physical machine update error
 	PhysicalMachineUpdateErr = Factory.RegisterCode("010010", "PhysicalMachineUpdateErr",
 		codes.Internal, http.StatusInternalServerError)
+	// StorageQuotaUpdateErr storage quota update error
+	StorageQuotaUpdateErr = Factory.RegisterCode("010011", "StorageQuotaUpdateErr", codes.Internal,
+		http.StatusInternalServerError)
 )

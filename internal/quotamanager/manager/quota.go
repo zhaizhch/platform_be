@@ -14,6 +14,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/manager"
 	cache "gitlab.bjuci.io/platform-be/internal/quotamanager/cache/computing_quota_cache"
 	"gitlab.bjuci.io/platform-be/internal/quotamanager/cache/node"
+	storagequotacache "gitlab.bjuci.io/platform-be/internal/quotamanager/cache/storage_quota_cache"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbcenter "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
@@ -28,6 +29,7 @@ type InternalQuotaManager struct {
 	centerManager       manager.QuotaManagerInterface
 	accessor            dbmodel.QuotaAccessor
 	computingQuotaCache cache.Cache
+	storageQuotaCache   storagequotacache.Cache
 }
 
 // NewInternalQuotaManager creates a new instance of InternalQuotaManager.
@@ -35,11 +37,13 @@ func NewInternalQuotaManager(db *gorm.DB) *InternalQuotaManager {
 	accessor := dbmodel.NewQuotaAccessor()
 	computingQuotaCache := cache.GetInstance()
 	computingQuotaCache.Initialize(db, accessor)
+	storageCache := storagequotacache.GetInstance()
 	return &InternalQuotaManager{
 		db:                  db,
 		centerManager:       manager.NewQuotaManager(db),
 		accessor:            accessor,
 		computingQuotaCache: computingQuotaCache,
+		storageQuotaCache:   storageCache,
 	}
 }
 
@@ -56,7 +60,7 @@ func (m *InternalQuotaManager) CreateQuota(ctx context.Context, request *pbcente
 		return quotaIDStr, errors.NewRPCErrorf(codes.QuotaNotEnough, "check quota error: %v", err)
 	}
 
-	//Convert the request into matching database data
+	// Convert the request into matching database data
 	organizationID := types.MustParseUUIDContainEmptyStr(request.EntityQuota.OrganizationId)
 	projectID := types.MustParseUUIDContainEmptyStr(request.EntityQuota.ProjectId)
 	quotaID := m.getQuotaID(request)
@@ -105,24 +109,73 @@ func (m *InternalQuotaManager) CreateQuota(ctx context.Context, request *pbcente
 }
 
 // update computing cache after create quota, contains two scenarios: 1. update quota node, 2. update queue total quota
-func (m *InternalQuotaManager) updateCache(request *pbcenter.CreateQuotaRequest, quotaID types.UUID, quotaItems []*api.QuotaComputingItem) {
+func (m *InternalQuotaManager) updateCache(request *pbcenter.CreateQuotaRequest,
+	quotaID types.UUID,
+	quotaItems []*api.QuotaComputingItem,
+) {
 	// 创建相应的quotaNode
-	node := node.BuildComputingQuotaNode(types.MustParseUUID(request.EntityQuota.EntityId), quotaID,
+	computingQuotaNode := node.BuildComputingQuotaNode(types.MustParseUUID(request.EntityQuota.EntityId), quotaID,
 		commonapi.EntityStringToIntMap[commonapi.EntityType(request.EntityQuota.EntityType)], quotaItems)
 	// 如果是平台节点，设置为根节点，否则找到父节点并添加子节点
 	if request.EntityQuota.EntityType == string(commonapi.Platform) {
-		m.computingQuotaCache.SetQuotaRootNode(node)
+		m.computingQuotaCache.SetQuotaRootNode(computingQuotaNode)
 	} else {
 		_, parentEntityID := buildParentEntityQueryParam(request)
 		parentNode := m.computingQuotaCache.GetQuotaRootNode().FindNodeByID(parentEntityID)
 		parentNode.Lock()
 		defer parentNode.Unlock()
-		parentNode.AddChild(node)
+		parentNode.AddChild(computingQuotaNode)
 	}
 	// 如果是队列，更新队列的总配额
 	if request.EntityQuota.EntityType == string(commonapi.Queue) {
 		// save quota info to cache
-		m.computingQuotaCache.UpdateTotalQuotaOfQueue(quotaID, api.PbEntityQuotaToPriorityComputingQuotaMap(request.EntityQuota))
+		m.computingQuotaCache.UpdateTotalQuotaOfQueue(quotaID,
+			api.PbEntityQuotaToPriorityComputingQuotaMap(request.EntityQuota))
+		// 队列没有存储配额
+		return
+	}
+	// 更新存储配额缓存 生成该实体的存储容量节点和公共存储容量节点
+	var storageQuota *pbcommon.StorageQuota
+	// if the request storage quota is nil, set it to 0
+	if request.EntityQuota.QuotaInfo == nil || request.EntityQuota.QuotaInfo.StorageQuota == nil {
+		storageQuota = &pbcommon.StorageQuota{
+			DevelopmentQuota: &pbcommon.StorageQuotaMeta{
+				TotalQuota: 0,
+				ShareQuota: 0,
+			},
+			AssetQuota: &pbcommon.StorageQuotaMeta{
+				TotalQuota: 0,
+				ShareQuota: 0,
+			},
+		}
+	} else {
+		storageQuota = request.EntityQuota.QuotaInfo.StorageQuota
+	}
+	storageNode := node.BuildStorageNode(request.EntityQuota.EntityId,
+		commonapi.EntityStringToIntMap[commonapi.EntityType(request.EntityQuota.EntityType)],
+		&node.StorageQuota{
+			AssetStorageQuota:       storageQuota.AssetQuota.TotalQuota,
+			DevelopmentStorageQuota: storageQuota.DevelopmentQuota.TotalQuota,
+		})
+	publicID := node.GetPublicStorageID(request.EntityQuota.EntityId)
+	storagePublicNode := node.BuildStorageNode(publicID,
+		commonapi.EntityStringToIntMap[commonapi.EntityType(request.EntityQuota.EntityType)]+1,
+		&node.StorageQuota{
+			AssetStorageQuota:       storageQuota.AssetQuota.ShareQuota,
+			DevelopmentStorageQuota: storageQuota.DevelopmentQuota.ShareQuota,
+		})
+	// 将公共存储容量节点作为子节点添加到实体存储容量节点下
+	storageNode.AddChild(storagePublicNode)
+	// 如果是平台节点，设置为根节点，否则找到父节点并添加子节点
+	if request.EntityQuota.EntityType == string(commonapi.Platform) {
+		m.storageQuotaCache.SetCapabilityRootNode(storageNode)
+	} else {
+		_, parentID := buildParentEntityQueryParam(request)
+		parentNode := m.storageQuotaCache.GetCapabilityRootNode().FindNodeByID(parentID.String())
+		parentNode.LockNodeAndRelatives()
+		storageNode.Lock() // 因为defer unlock，所以这里必须给他加锁，要不然unlock的时候会报错
+		defer parentNode.UnlockNodeAndRelatives()
+		parentNode.AddChild(storageNode)
 	}
 }
 

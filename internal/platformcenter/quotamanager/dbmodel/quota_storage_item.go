@@ -19,6 +19,9 @@ type StorageQuotaQueryParam struct {
 // SaveStorageQuotas defines a method to save storage quotas in the database,
 // If value doesn't contain a matching primary key, value is inserted.
 func (q *quotaAccessor) SaveStorageQuotas(db *gorm.DB, storageQuotas []*api.QuotaStorageItem) error {
+	if len(storageQuotas) == 0 {
+		return nil
+	}
 	return db.Save(storageQuotas).Error
 }
 
