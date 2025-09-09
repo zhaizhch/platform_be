@@ -9,28 +9,6 @@ import (
 	"gorm.io/datatypes"
 )
 
-// Status 训练状态
-type Status int
-
-const (
-	// Init 初始化
-	Init Status = iota + 1
-	// Pending 等待中
-	Pending
-	// Starting 启动中
-	Starting
-	// Running 运行中
-	Running
-	// Canceling 取消中
-	Canceling
-	// Canceled 已取消
-	Canceled
-	// Succeeded 成功
-	Succeeded
-	// Failed 失败
-	Failed
-)
-
 // TrainDetailEntity 训练详情
 type TrainDetailEntity struct {
 	types.BaseModelIntID `gorm:"embedded"` // 包含 id, create_at, update_at, delete_at
@@ -55,7 +33,7 @@ type TrainDetailEntity struct {
 	RuntimeConfig             datatypes.JSON `gorm:"column:runtime_config"`               // 运行环境和资源配置
 	SchedulingConfig          datatypes.JSON `gorm:"column:scheduling_config"`            // 调度参数配置
 	TrainResults              datatypes.JSON `gorm:"column:train_results"`                // 训练结果存放配置
-	TrainStatus               Status         `gorm:"column:train_status"`                 // 训练状态
+	TrainStatus               int32          `gorm:"column:train_status"`                 // 训练状态
 	RetryContext              string         `gorm:"column:retry_context"`                // 重试上下文
 	Token                     string         `gorm:"column:token"`                        // 用户鉴权token
 	Version                   int            `gorm:"column:version"`                      // 版本
