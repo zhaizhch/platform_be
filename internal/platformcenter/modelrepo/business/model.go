@@ -134,6 +134,45 @@ func (b *modelBusiness) UpdateModel(ctx context.Context, req *api.UpdateModelReq
 	return nil
 }
 
+// UpdateModelReadme 更新模型README
+func (b *modelBusiness) UpdateModelReadme(ctx context.Context, req *api.UpdateModelReadmeRequest) error {
+	if req == nil {
+		return fmt.Errorf("update model readme request is nil")
+	}
+	if req.ModelID == "" {
+		return fmt.Errorf("model id is empty")
+	}
+
+	// 解析UUID
+	uuid, err := types.ParseUUID(req.ModelID)
+	if err != nil {
+		return fmt.Errorf("invalid model id: %w", err)
+	}
+
+	// 获取现有模型
+	existingEntity, err := b.modelRepo.GetModelByID(ctx, b.db, &uuid)
+	if err != nil {
+		return fmt.Errorf("failed to get existing model: %w", err)
+	}
+
+	if existingEntity == nil {
+		return fmt.Errorf("model not found")
+	}
+
+	// 应用README更新请求到现有实体
+	if mapErr := b.modelMapper.UpdateReadmeRequestToEntity(req, existingEntity); mapErr != nil {
+		return fmt.Errorf("failed to apply readme update to entity: %w", mapErr)
+	}
+
+	// 调用Repository层更新模型
+	_, err = b.modelRepo.UpdateModel(ctx, b.db, existingEntity)
+	if err != nil {
+		return fmt.Errorf("failed to update model readme: %w", err)
+	}
+
+	return nil
+}
+
 // DeleteModel 删除模型
 func (b *modelBusiness) DeleteModel(ctx context.Context, id string) error {
 	if id == "" {

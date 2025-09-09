@@ -185,7 +185,8 @@ func TestRevisionMapper_CreateRequestToEntity(t *testing.T) {
 			name:    "nil request",
 			req:     nil,
 			modelID: modelID,
-			wantErr: false, // Should return nil without error
+			wantErr: true,
+			errMsg:  "create revision request cannot be nil",
 		},
 	}
 

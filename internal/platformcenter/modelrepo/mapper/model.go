@@ -259,8 +259,11 @@ func (m *ModelMapper) CreateRequestToEntity(
 	req *api.CreateModelRequest,
 	header *common.Header,
 ) (*domain.ModelEntity, error) {
-	if req == nil || req.ModelInfo == nil {
-		return nil, nil
+	if req == nil {
+		return nil, fmt.Errorf("create model request cannot be nil")
+	}
+	if req.ModelInfo == nil {
+		return nil, fmt.Errorf("model info cannot be nil")
 	}
 
 	modelInfo := req.ModelInfo
@@ -310,8 +313,9 @@ func (m *ModelMapper) createBaseEntity(modelInfo *api.ModelInfo) (*domain.ModelE
 		Usage:      modelInfo.Usage,
 		Language:   string(modelInfo.Language),
 		Frameworks: modelInfo.Frameworks,
-		Readme:     modelInfo.Readme,
-		State:      string(types.ModelStateImporting), // Newly created models default to importing state
+		// Readme is handled by separate update interface
+		// Newly created models default to importing state
+		State: string(types.ModelStateImporting),
 	}, nil
 }
 
@@ -411,8 +415,14 @@ func (m *ModelMapper) setJSONFields(entity *domain.ModelEntity, modelInfo *api.M
 // Returns:
 //   - error: errors during update, mainly JSON serialization errors
 func (m *ModelMapper) UpdateRequestToEntity(req *api.UpdateModelRequest, entity *domain.ModelEntity) error {
-	if req == nil || entity == nil || req.ModelInfo == nil {
-		return nil
+	if req == nil {
+		return fmt.Errorf("update model request cannot be nil")
+	}
+	if entity == nil {
+		return fmt.Errorf("model entity cannot be nil")
+	}
+	if req.ModelInfo == nil {
+		return fmt.Errorf("model info cannot be nil")
 	}
 
 	updateInfo := req.ModelInfo
@@ -430,10 +440,7 @@ func (m *ModelMapper) UpdateRequestToEntity(req *api.UpdateModelRequest, entity 
 	if updateInfo.Frameworks != nil {
 		entity.Frameworks = updateInfo.Frameworks
 	}
-	if updateInfo.Readme != "" {
-		entity.Readme = updateInfo.Readme
-	}
-	// Note: Builtin and Recommended fields do not exist in UpdateModelInfo
+	// Note: Readme Builtin and Recommended fields do not exist in UpdateModelInfo
 	// These fields need to be updated separately through other APIs
 
 	// Convert optional string fields
@@ -461,6 +468,31 @@ func (m *ModelMapper) UpdateRequestToEntity(req *api.UpdateModelRequest, entity 
 		}
 		entity.ExtraInfo = extraBytes
 	}
+
+	return nil
+}
+
+// UpdateReadmeRequestToEntity applies UpdateModelReadmeRequest to existing ModelEntity
+// Only updates the readme field and automatically updates UpdatedAt timestamp
+// Parameters:
+//   - req: update model readme request object, can be nil
+//   - entity: Domain layer ModelEntity object to be updated, can be nil
+//
+// Returns:
+//   - error: errors during update
+func (m *ModelMapper) UpdateReadmeRequestToEntity(req *api.UpdateModelReadmeRequest, entity *domain.ModelEntity) error {
+	if req == nil {
+		return fmt.Errorf("update model readme request cannot be nil")
+	}
+	if entity == nil {
+		return fmt.Errorf("model entity cannot be nil")
+	}
+
+	// Update readme field
+	entity.Readme = req.Readme
+
+	// Automatically update modification timestamp
+	entity.UpdatedAt = time.Now()
 
 	return nil
 }

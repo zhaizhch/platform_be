@@ -78,6 +78,24 @@ func (s *ModelRepoService) UpdateModel(ctx context.Context, req *pb.UpdateModelR
 	return &common.SuccessResponse{}, nil
 }
 
+// UpdateModelReadme 更新模型README
+// TODO: 需要在protobuf定义中添加UpdateModelReadmeRequest消息类型
+// func (s *ModelRepoService) UpdateModelReadme(ctx context.Context, req *pb.UpdateModelReadmeRequest) (*common.SuccessResponse, error) {
+// 	// 转换protobuf请求到API请求
+// 	apiReq := &api.UpdateModelReadmeRequest{
+// 		// 实现字段映射
+// 	}
+//
+// 	// 调用业务逻辑
+// 	err := s.modelBusiness.UpdateModelReadme(ctx, apiReq)
+// 	if err != nil {
+// 		return nil, err
+// 	}
+//
+// 	// 返回成功响应
+// 	return &common.SuccessResponse{Success: true}, nil
+// }
+
 // SetModelRecommend 设置模型推荐状态
 func (s *ModelRepoService) SetModelRecommend(ctx context.Context, req *pb.SetModelRecommendRequest) (*common.SuccessResponse, error) {
 	// TODO: 转换protobuf请求到API请求

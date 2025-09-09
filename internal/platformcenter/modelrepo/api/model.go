@@ -165,13 +165,13 @@ type RevisionInfo struct {
 }
 
 // UpdateModelInfo 更新模型信息（所有字段可选）
+// Note: Readme is handled by separate UpdateModelReadmeRequest
 type UpdateModelInfo struct {
 	Name        string                 `json:"name" validate:"omitempty,min=2,max=100"`
 	Usage       string                 `json:"usage" validate:"omitempty,min=1,max=50"`
 	Language    Language               `json:"language"`
 	Frameworks  []string               `json:"frameworks"`
 	Description *string                `json:"description" validate:"omitempty,max=1000"`
-	Readme      string                 `json:"readme" validate:"omitempty,min=1"`
 	Specs       *ModelSpecs            `json:"specs"`
 	ExtraInfo   map[string]interface{} `json:"extra_info"`
 }
@@ -180,6 +180,12 @@ type UpdateModelInfo struct {
 type UpdateModelRequest struct {
 	ModelIdentifier
 	ModelInfo *UpdateModelInfo `json:"model_info" validate:"required"`
+}
+
+// UpdateModelReadmeRequest 更新模型README请求
+type UpdateModelReadmeRequest struct {
+	ModelIdentifier
+	Readme string `json:"readme" validate:"required,min=1"`
 }
 
 // SetModelRecommendRequest 设置模型推荐状态请求

@@ -53,8 +53,9 @@ func (b *modelRevisionBusiness) CreateModelRevision(ctx context.Context, req *ap
 
 	// 生成UUID
 	entity.ID = types.NewUUID()
-	// 生成源ID（这里可能需要根据实际业务逻辑调整）
-	entity.SourceID = types.NewUUID()
+	// 生成源ID（TODO: 这里需要根据实际业务逻辑调整）
+	sourceUUID := types.NewUUID()
+	entity.SourceID = &sourceUUID
 
 	// 调用Repository层创建模型版本
 	createdEntity, err := b.revisionRepo.CreateModelRevision(ctx, b.db, entity)

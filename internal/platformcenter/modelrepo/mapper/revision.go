@@ -175,7 +175,7 @@ func (m *RevisionMapper) CreateRequestToEntity(
 	modelID types.UUID,
 ) (*domain.ModelRevisionEntity, error) {
 	if req == nil || req.Revision == nil {
-		return nil, nil
+		return nil, fmt.Errorf("create revision request cannot be nil")
 	}
 
 	// Validate required fields
