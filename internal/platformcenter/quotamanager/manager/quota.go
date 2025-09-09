@@ -47,6 +47,10 @@ func (qm *QuotaManager) GetQuota(ctx context.Context, request *pbcenter.GetQuota
 	}
 
 	// 获取存储配额
+	if request.EntityType == string(commonapi.Queue) {
+		// 队列不支持存储配额查询
+		return quotaDetailMap[request.EntityId], nil
+	}
 	storageQuotaInfo, err := qm.getStorageQuotaDetail(commonapi.EntityType(request.EntityType), types.MustParseUUIDContainEmptyStr(request.EntityId))
 	if err != nil {
 		return nil, err
@@ -71,14 +75,16 @@ func (qm *QuotaManager) getComputingQuotaDetail(entityType commonapi.EntityType,
 		return quotaInfo, errors.NewRPCError(codes.QueryQuotaErr, fmt.Sprintf("list quota detail by owner error: %v", err))
 	}
 	// 查询已用配额
-	usedQuota, err := qm.accessor.SumQuotaDetail(qm.db, &dbmodel.QuotaQueryParams{
-		BaseQueryParams: buildAllocationQueryParam(entityType, entityID),
-	})
-	if err != nil {
-		zap.S().Errorf("sum quota detail error: %v", err)
-		return quotaInfo, errors.NewRPCError(codes.QueryQuotaErr, fmt.Sprintf("sum quota detail error: %v", err))
+	var usedQuota api.ComputingQuotaItemList
+	if entityType != commonapi.Queue {
+		usedQuota, err = qm.accessor.SumQuotaDetail(qm.db, &dbmodel.QuotaQueryParams{
+			BaseQueryParams: buildAllocationQueryParam(entityType, entityID),
+		})
+		if err != nil {
+			zap.S().Errorf("sum quota detail error: %v", err)
+			return quotaInfo, errors.NewRPCError(codes.QueryQuotaErr, fmt.Sprintf("sum quota detail error: %v", err))
+		}
 	}
-
 	quotaInfo = api.ComputingQuota{
 		Total: totalQuota.ToPriorityComputingResourceMap(),
 		Used:  usedQuota.ToPriorityComputingResourceMap(),

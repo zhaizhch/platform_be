@@ -50,6 +50,9 @@ func (q *quotaAccessor) ListComputeQuotaItems(db *gorm.DB, params *QuotaQueryPar
 
 // UpdateComputeQuotaItems defines the method to update computing quota items in the database
 func (q *quotaAccessor) UpdateComputeQuotaItems(db *gorm.DB, quotaItems []*api.QuotaComputingItem) error {
+	if len(quotaItems) == 0 {
+		return nil // No items to delete
+	}
 	return db.Save(quotaItems).Error
 }
 
