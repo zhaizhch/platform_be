@@ -43,3 +43,13 @@ type BaseModelIntID struct {
 	UpdatedAt time.Time      `gorm:"column:updated_at;" json:"updatedAt,omitempty"`
 	DeletedAt gorm.DeletedAt `gorm:"column:deleted_at;" json:"deletedAt,omitempty"`
 }
+
+// ColumnName defines common column name
+type ColumnName = string
+
+const (
+	// CreatedAt indicates created_at column name
+	CreatedAt ColumnName = "created_at"
+	// UpdatedAt indicates updated_at column name
+	UpdatedAt ColumnName = "updated_at"
+)

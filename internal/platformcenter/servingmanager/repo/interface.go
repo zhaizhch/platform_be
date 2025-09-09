@@ -110,12 +110,19 @@ type InferServiceRepoInterface interface {
 	// 返回发布服务对象和错误信息。
 	Get(ctx context.Context, tx *gorm.DB, id types.UUID) (*api.InferServicePO, error)
 
+	// GetForUpdate 根据主键ID查询已发布推理服务并加行级锁。
+	// - ctx: 上下文
+	// - tx: 事务/DB句柄
+	// - id: 发布服务ID
+	// 返回发布服务对象和错误信息。
+	GetForUpdate(ctx context.Context, tx *gorm.DB, id types.UUID) (*api.InferServicePO, error)
+
 	// List 按过滤条件、分页与排序查询发布服务列表。
 	// - ctx: 上下文
 	// - tx: 事务/DB句柄
 	// - param: 查询参数（包含过滤条件、分页、排序字段）
 	// 返回：发布服务列表、满足条件的总数、错误信息。
-	List(ctx context.Context, tx *gorm.DB, param *api.InferServiceQueryParams) ([]*api.InferServicePO, error)
+	List(ctx context.Context, tx *gorm.DB, params *api.InferServiceQueryParams) ([]*api.InferServicePO, int64, error)
 
 	// Count 按过滤条件查询发布服务的数量。
 	// - ctx: 上下文
@@ -123,6 +130,13 @@ type InferServiceRepoInterface interface {
 	// - param: 查询参数（包含过滤条件）
 	// 返回：满足条件的总数、错误信息。
 	Count(ctx context.Context, tx *gorm.DB, param *api.InferServiceQueryParams) (int64, error)
+
+	// ReportCounts 统计某个范围内的总数量与指定 owner 的数量（高效单次查询）。
+	// - ctx: 上下文
+	// - tx: 事务/DB句柄
+	// - param: 统计参数（ScopeType, ScopeID, OwnerID）
+	// 返回：ownerCount（指定owner的数量）、scopeCount（范围内的总数）、错误信息。
+	ReportCounts(ctx context.Context, tx *gorm.DB, param *api.InferServiceReportParams) (int64, int64, error)
 }
 
 // ServingInstanceRepoInterface 推理服务实例仓库接口

@@ -9,13 +9,16 @@ import (
 type InferServicePO struct {
 	types.BaseModel // 基础模型，包含ID、创建/更新时间等
 
-	Name           string     `gorm:"column:name"             json:"name"`             // 服务名称
-	InferServingID types.UUID `gorm:"column:infer_serving_id" json:"infer_serving_id"` // 关联的推理服务ID
-	ScopeType      int32      `gorm:"column:scope_type"       json:"scope_type"`       // 作用域类型
-	ScopeID        string     `gorm:"column:scope_id"         json:"scope_id"`         // 作用域ID（可为UUID或用户ID）
-	State          int32      `gorm:"column:state"            json:"state"`            // 服务状态
-	CreatorID      int64      `gorm:"column:creator_id"       json:"creator_id"`       // 创建者用户ID
-	Description    string     `gorm:"column:description"      json:"description"`      // 服务描述
+	Name           string     `gorm:"column:name"`                  // 服务名称
+	InferServingID types.UUID `gorm:"column:infer_serving_id"`      // 关联的推理服务ID
+	ScopeType      int32      `gorm:"column:scope_type"`            // 作用域类型
+	OrganizationID types.UUID `gorm:"column:organization_id"`       // 所属组织ID
+	ProjectID      types.UUID `gorm:"column:project_id"`            // 所属项目ID
+	OwnerID        int64      `gorm:"column:owner_id"`              // 所属用户ID
+	State          int32      `gorm:"column:state"`                 // 服务状态
+	CreatorID      int64      `gorm:"column:creator_id"`            // 创建者用户ID
+	ModelInfo      *ModelInfo `gorm:"column:model_info;type:jsonb"` // 模型信息（JSON 格式）
+	Description    *string    `gorm:"column:description;type:text"` // 服务描述
 }
 
 // TableName 数据库表名

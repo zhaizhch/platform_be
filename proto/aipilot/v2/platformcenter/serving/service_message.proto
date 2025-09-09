@@ -33,22 +33,24 @@ message InferenceService {
   string name = 2; // 推理服务资产名称
   string inference_service_id = 3; // 关联的在线推理任务ID (UUID)
   int32 state = 4; // 状态
-  aipilot.v2.common.Ownership scope_type = 5;
+  string scope_type = 5; // 发布范围的名称
   string organization_id = 6; // 组织ID，标识所属组织
   string organization_name = 7; // 组织名，显示用的组织名称
   string project_id = 8;      // 项目ID，标识所属项目
   string project_name = 9;      // 项目名，显示用的项目名称
-  int64 user_id = 10;          // 创建者ID，标识创建该服务的用户
-  string user_name = 11;    // 创建者名字，显示用的用户名
+  int64 owner_id = 10;          // 用户ID，标识该服务的所属用户
+  string owner_name = 11;    // 用户名字，显示所属用户的用户名
   ModelInfo model = 12; // 模型基本信息
-  string created_at = 13; // 创建时间
-  string updated_at = 14; // 更新时间
+  int64 creator_id = 13;          // 创建者ID，标识创建该服务的用户
+  string creator_name = 14;    // 创建者名字，显示用的用户名
+  string created_at = 15; // 创建时间
+  string updated_at = 16; // 更新时间
+  string description = 17; // 描述
 }
 
 // InferenceServiceDetail 推理服务发布对象
 message InferenceServiceDetail {
   InferenceService service = 1;
-  string description = 2; // 描述
   google.protobuf.Struct runtime_info = 3;  // vLLM参数，结构化的vLLM配置参数
 }
 

@@ -103,8 +103,7 @@ service OnlineInferenceService {
   // 查询推理服务发布列表
   rpc ListInferenceService(ListInferenceServiceRequest) returns (ListInferenceServiceResponse) {
     option (google.api.http) = {
-      post: "/api/v2/inferenceservices"
-      body: "*"
+      get: "/api/v2/inferenceservices"
     };
   }
   // 获取指定ID的推理服务发布信息
@@ -116,7 +115,7 @@ service OnlineInferenceService {
   // 更新推理服务发布的元信息
   rpc UpdateInferenceService(UpdateInferenceServiceRequest) returns (aipilot.v2.common.SuccessResponse) {
     option (google.api.http) = {
-      patch: "/api/v2/inferenceservices/{id}"
+      post: "/api/v2/inferenceservices/{id}"
       body: "*"
     };
   }

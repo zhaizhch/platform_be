@@ -247,13 +247,16 @@ func (s *servingTaskMgr) CreateServingTask(ctx context.Context, task *api.Servin
 			BaseModel: types.BaseModel{
 				ID: task.ID, // 直接使用 serving_task 的 ID 作为主键
 			},
-			Name:           task.Name,                         // 使用相同的名称
-			InferServingID: task.ID,                           // 关联的推理服务ID
-			ScopeType:      4,                                 // 4: 个人级别
-			ScopeID:        fmt.Sprintf("%d", task.CreatorID), // 创建者ID作为范围ID
-			State:          1,                                 // 1: 初始状态
-			CreatorID:      task.CreatorID,                    // 创建者ID
-			Description:    task.Description,                  // 描述信息
+			Name:           task.Name,                  // 使用相同的名称
+			InferServingID: task.ID,                    // 关联的推理服务ID
+			ScopeType:      int32(types.OwnerTypeUser), // 个人级别
+			State:          int32(api.InferServiceStateOff),
+			OrganizationID: task.OrganizationID, // 创属组织ID
+			ProjectID:      task.ProjectID,      // 创属项目ID
+			OwnerID:        task.CreatorID,      // 创属者ID
+			CreatorID:      task.CreatorID,      // 创建者ID
+			Description:    &task.Description,   // 描述信息
+			ModelInfo:      task.ModelInfo,
 		}
 
 		// 2.3 插入 inference_service 表
@@ -558,155 +561,71 @@ func (s *servingTaskMgr) ReportScopedServingTaskByState(
 	return nil, nil
 }
 
-// setInferServiceScope 根据作用域类型设置组织和项目信息
-func (s *servingTaskMgr) setInferServiceScope(
-	inferService *InferService,
-	scopeType int32,
-	scopeID string,
-	task *api.ServingTaskPO,
-) error {
-	// 根据作用域类型设置组织和项目信息
-	switch types.OwnerType(scopeType) {
-	case types.OwnerTypeProject:
-		// 项目范围：设置目标项目和其组织
-		id, err := types.ParseUUID(scopeID)
-		if err != nil {
-			return NewErrValidation("scope_id", "invalid project ID format")
-		}
-
-		inferService.ProjectID = id
-		inferService.OrganizationID = task.OrganizationID // 从原任务获取组织ID
-	case types.OwnerTypeOrganization:
-		// 组织范围：设置目标组织
-		id, err := types.ParseUUID(scopeID)
-		if err != nil {
-			return NewErrValidation("scope_id", "invalid organization ID format")
-		}
-
-		inferService.OrganizationID = id
-	case types.OwnerTypePlatform:
-		// 平台范围：不设置特定组织或项目
-	case types.OwnerTypeUser:
-		// 个人范围：使用原任务的组织和项目
-		inferService.OrganizationID = task.OrganizationID
-		inferService.ProjectID = task.ProjectID
-	default:
-		return NewErrValidation("scope_type", "unsupported scope type")
-	}
-
-	return nil
-}
-
 // PublishServingTask 发布指定ID的推理任务为服务
 func (s *servingTaskMgr) PublishServingTask(
 	ctx context.Context,
 	id types.UUID,
-	publishParams map[string]interface{},
-) error {
+	param *api.ServingTaskPublishParams,
+) (*types.UUID, error) {
 	logger := trace.GetLogger(ctx)
-	logger.Infof("publish serving task: %v with params: %+v", id, publishParams)
+	logger.Infof("publish serving task: %v with params: %+v", id, param)
 
-	// 1. 参数验证
-	name, ok := publishParams["name"].(string)
-	if !ok || name == "" {
-		return NewErrValidation("name", "service name is required")
-	}
-
-	scopeType, ok := publishParams["scope_type"].(int32)
-	if !ok {
-		return NewErrValidation("scope_type", "scope type is required")
-	}
-
-	scopeID, ok := publishParams["scope_id"].(string)
-	if !ok || scopeID == "" {
-		return NewErrValidation("scope_id", "scope ID is required")
-	}
-
-	// 2. 获取推理任务详情（带实例信息）
+	// 1. 先获取任务信息
 	task, err := s.taskRepo.GetWithInstance(ctx, s.db, id)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return api.ErrNotFound
+			return nil, api.ErrNotFound
 		}
 
-		return NewErrInternal(err)
+		return nil, NewErrInternal(err)
 	}
 
-	// 3. 检查任务状态是否可发布
+	// 2 检查任务状态是否可发布
 	taskState := api.ServingTaskState(task.State)
 	if taskState != api.ServingTaskStateDeployed {
-		return fmt.Errorf(
+		return nil, fmt.Errorf(
 			"serving task must be in deployed state, current state: %s: %w",
 			taskState.String(),
 			api.ErrConflict,
 		)
 	}
 
-	// 4. 检查是否有运行时实例信息
+	// 3. 检查是否有运行时实例信息
 	if task.RuntimeInstance == nil {
-		return fmt.Errorf("serving task must have runtime instance information: %w", api.ErrConflict)
+		return nil, fmt.Errorf("serving task must have runtime instance information: %w", api.ErrConflict)
 	}
 
-	// 5. 构建 InferService 对象
-	inferService := &InferService{
+	// 4. 构建 InferServicePO 对象
+	servicePO := &api.InferServicePO{
 		BaseModel: types.BaseModel{
 			ID: types.NewUUID(),
 		},
-		Name:           name,
+		Name:           param.Name,
 		InferServingID: id,
-		ScopeType:      types.OwnerType(scopeType),
+		ScopeType:      int32(param.ScopeType),
 		State:          int32(api.InferServiceStateOn),
+		OrganizationID: param.OrganizationID, // 创属组织ID
+		ProjectID:      param.ProjectID,      // 创属项目ID
 		CreatorID:      task.CreatorID,
+		Description:    &param.Description,
+		ModelInfo:      task.ModelInfo,
 	}
 
-	// 6. 根据作用域类型设置组织和项目信息
-	if err := s.setInferServiceScope(inferService, scopeType, scopeID, task); err != nil {
-		return err
+	// 5. 直接插入数据库，依靠repo层检测约束冲突
+	if err := s.svcRepo.Add(ctx, s.db, servicePO); err != nil {
+		// 检测repo层返回的约束冲突错误
+		if errors.Is(err, repo.ErrConstraintViolation) {
+			return nil, NewErrConflict(
+				"publishing failed due to constraint violation: task already published to this scope or service name already exists",
+			)
+		}
+
+		return nil, NewErrInternal(err)
 	}
 
-	// 7. 设置模型信息
-	if task.ModelInfo != nil {
-		inferService.ModelInfo = task.ModelInfo
-	}
+	logger.Infof("published serving task %v as service %v", id, servicePO.ID)
 
-	// 8. 创建 InferService 服务发布
-	// 这里需要使用 InferServiceUsecase，但是 servingTaskMgr 没有直接引用
-	// 我们直接使用 svcRepo 创建记录
-	return executeInTx(ctx, s.db, func(tx *gorm.DB) error {
-		// 8.1 创建数据库对象
-		servicePO := &api.InferServicePO{
-			BaseModel: types.BaseModel{
-				ID: types.NewUUID(),
-			},
-			Name:           name,
-			InferServingID: id,
-			ScopeType:      scopeType,
-			ScopeID:        scopeID,
-			State:          int32(api.InferServiceStateOn),
-			CreatorID:      task.CreatorID,
-		}
-
-		// 8.2 添加描述信息
-		if desc, ok := publishParams["description"].(string); ok {
-			servicePO.Description = desc
-		}
-
-		// 8.3 直接插入数据库，依靠repo层检测约束冲突
-		if err := s.svcRepo.Add(ctx, tx, servicePO); err != nil {
-			// 检测repo层返回的约束冲突错误
-			if errors.Is(err, repo.ErrConstraintViolation) {
-				return NewErrConflict(
-					"publishing failed due to constraint violation: task already published to this scope or service name already exists",
-				)
-			}
-
-			return NewErrInternal(err)
-		}
-
-		logger.Infof("published serving task %v as service %v", id, servicePO.ID)
-
-		return nil
-	})
+	return &servicePO.ID, nil
 }
 
 // CreateServingInstance 创建推理任务运行时实例记录（任务启动时调用）

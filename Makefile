@@ -157,10 +157,10 @@ lint-code: ## Run golangci-lint
 	@echo -e "${INFO}running the golangci-lint (code only)...${EINFO}"
 	@if [ -n "${REMOTE_COMMITID}" ]; then \
 		echo "Running incremental lint check from ${REMOTE_COMMITID}"; \
-		$(GOLINT) run --new-from-rev ${REMOTE_COMMITID} || (echo "lint failed"; exit 1); \
+		time $(GOLINT) run --new-from-rev ${REMOTE_COMMITID} || (echo "lint failed"; exit 1); \
 	else \
 		echo "Running full lint check (no remote commit ID available)"; \
-		$(GOLINT) run || (echo "lint failed"; exit 1); \
+		time $(GOLINT) run || (echo "lint failed"; exit 1); \
 	fi
 
 cmd: pbgen deps ut ## Build platform binaries

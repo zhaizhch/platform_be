@@ -121,6 +121,16 @@ type ServingTaskQueryParams struct {
 	// TODO add more filter
 }
 
+// ServingTaskPublishParams parameters for publishing servingtask
+type ServingTaskPublishParams struct {
+	Name           string
+	Description    string
+	ScopeType      types.OwnerType
+	OrganizationID types.UUID
+	ProjectID      types.UUID
+	// OwnerID        int64 // not supported now
+}
+
 // InferServiceQueryParams parameters for querying inferservice items
 type InferServiceQueryParams struct {
 	BaseQueryParams
@@ -130,5 +140,18 @@ type InferServiceQueryParams struct {
 	// TODO add more filter
 }
 
-// ServingTaskCreateParams parameters for creating servingtask
-type ServingTaskCreateParams struct{}
+// InferServiceUpdateParams parameters for updating inferservice
+type InferServiceUpdateParams struct {
+	Name        string
+	Description *string // 如果是nil, 说明不去更新描述
+}
+
+// InferServiceReportParams parameters for reporting inferservice items
+type InferServiceReportParams struct {
+	ScopeType types.OwnerType
+	OrgIDs    []types.UUID
+	OrgAll    bool
+	ProjIDs   []types.UUID
+	ProjAll   bool
+	OwnerID   int64
+}

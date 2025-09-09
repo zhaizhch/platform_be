@@ -45,6 +45,16 @@ func (c *realExternalClient) CheckAuth(
 	return iamclient.CheckAuth(ctx, h, action, queueID)
 }
 
+// CheckPublishAuth 检查用户发布权限
+func (c *realExternalClient) CheckPublishAuth(
+	ctx context.Context,
+	h *common.Header,
+	action string,
+	param *api.ServingTaskPublishParams,
+) error {
+	return iamclient.CheckPublishAuth(ctx, h, action, param)
+}
+
 // GetOrgUnitUserTree 获取用户模式下的组织单元树
 func (c *realExternalClient) GetOrgUnitUserTree(
 	ctx context.Context,
