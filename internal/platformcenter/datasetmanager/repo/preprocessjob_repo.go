@@ -73,7 +73,7 @@ func (r *PreprocessJobRepository) BatchUpdateStatus(
 	ctx context.Context,
 	tx *gorm.DB,
 	ids []types.UUID,
-	status api.PreprocessStatus,
+	status int32,
 ) (*api.BatchOperationResult, error) {
 	// TODO: 实现批量更新预处理任务状态逻辑
 	_, _, _, _ = ctx, tx, ids, status

@@ -4,11 +4,11 @@ import (
 	"context"
 	stderrors "errors"
 
+	api2 "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
 
 	"gorm.io/gorm"
@@ -52,7 +52,7 @@ func (s *DatasetManagerService) GetPreprocessJob(
 		switch {
 		case stderrors.Is(err, gorm.ErrRecordNotFound):
 			errorCode = codes.PreprocessJobNotFound
-		case stderrors.Is(err, api.ErrPermissionDenied):
+		case stderrors.Is(err, api2.ErrPermissionDenied):
 			errorCode = codes.PermissionDenied
 		}
 

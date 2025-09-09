@@ -115,7 +115,7 @@ type PreprocessJobRepoInterface interface {
 		ctx context.Context,
 		tx *gorm.DB,
 		ids []types.UUID,
-		status api.PreprocessStatus,
+		status int32,
 	) (*api.BatchOperationResult, error)
 
 	// CountByScope 按范围统计预处理任务

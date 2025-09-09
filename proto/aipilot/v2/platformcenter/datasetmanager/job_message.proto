@@ -12,18 +12,6 @@ import "aipilot/v2/common/workload.proto";
 import "aipilot/v2/platformcenter/datasetmanager/dataset_types.proto";
 
 
-// 任务状态
-enum PreprocessStatus {
-  PREPROCESS_STATUS_UNSPECIFIED = 0;
-  INIT = 1;  // 任务创建
-  PENDING = 2;  // 等待调度
-  RUNNING = 3;  // 运行中
-  SUCCESS = 4; // 任务成功
-  FAILED = 5; // 任务失败
-  CANCELING = 6; // 任务取消中
-  CANCELED = 7;// 任务取消成功
-}
-
 // 创建预处理任务请求 
 message CreatePreprocessJobRequest {
   aipilot.v2.common.Header header = 1;
@@ -70,7 +58,7 @@ message ListPreprocessJobsRequest {
   string name = 11; // 任务名称
   // string organization_id = 12 [(validate.rules).string = {uuid: true, ignore_empty: true}]; // 组织id
   // repeated string project_id = 13 [(validate.rules).repeated.items.string.uuid = true];       // Filter by project id (checkbox - multiple selection)
-  repeated PreprocessStatus status = 14 [(validate.rules).repeated = {items: {enum: {defined_only: true}}}];     // 任务状态
+  repeated string status = 14;     // 任务状态
 }
 
 // 单个任务
@@ -92,7 +80,7 @@ message PreprocessJobListItem {
   string version_name = 15; // 预处理前版本名称
   string target_version_id = 16; // 预处理后版本id
   string target_version_name = 17; // 预处理后版本名称
-  PreprocessStatus status = 18; // 预处理任务状态
+  string status = 18; // 预处理任务状态
   int64 estimated_size_bytes = 19; // 预估生成版本大小
   int64 actual_size_bytes = 20; // 实际生成版本大小
 }

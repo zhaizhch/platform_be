@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	api2 "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
@@ -126,7 +127,7 @@ func (suite *PreprocessJobHandlerSuite) createTestPreprocessJobWithNames() *busi
 			DatasetID:       types.NewUUID(),
 			VersionID:       types.NewUUID(),
 			TargetVersionID: types.NewUUID(),
-			Status:          api.PreprocessStatusSuccess,
+			Status:          1,
 			Category:        api.DatasetCategoryLLMFT,
 			Format:          api.DatasetFormatAlpacaFT,
 			Purpose:         "TRAINING",
@@ -191,7 +192,7 @@ func (suite *PreprocessJobHandlerSuite) TestGetPreprocessJob_Success() {
 	suite.Equal("test_dataset", resp.PreprocessJobListItem.DatasetName)
 	suite.Equal("v1.0", resp.PreprocessJobListItem.VersionName)
 	suite.Equal("v2.0", resp.PreprocessJobListItem.TargetVersionName)
-	suite.Equal(pb.PreprocessStatus_SUCCESS, resp.PreprocessJobListItem.Status)
+	suite.Equal("Pending", resp.PreprocessJobListItem.Status)
 	suite.Equal(pb.DatasetCategory_LLM_FT, resp.Category)
 	suite.Equal(pb.DatasetFormat_ALPACA_FT, resp.Format)
 	suite.Equal("COMPLETED", resp.JobStatus)
@@ -296,7 +297,7 @@ func (suite *PreprocessJobHandlerSuite) TestGetPreprocessJob_PermissionDenied() 
 
 	// 设置模拟期望，返回权限拒绝错误
 	suite.mockMgr.On("GetPreprocessJob", mock.Anything, req.Header, preprocessID).
-		Return((*business.PreprocessJobWithNames)(nil), api.ErrPermissionDenied)
+		Return((*business.PreprocessJobWithNames)(nil), api2.ErrPermissionDenied)
 
 	// 执行测试
 	resp, err := suite.service.GetPreprocessJob(ctx, req)

@@ -3,12 +3,13 @@ package business
 import (
 	"context"
 
+	api2 "gitlab.bjuci.io/platform-be/internal/api"
+	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/repo"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
-	"github.com/bytedance/gopkg/util/logger"
 	"gorm.io/gorm"
 )
 
@@ -41,6 +42,7 @@ func (pm *preprocessJobManager) GetPreprocessJob(
 	header *common.Header,
 	preprocessID types.UUID,
 ) (*PreprocessJobWithNames, error) {
+	logger := trace.GetLogger(ctx)
 	// 从数据库中获取预处理任务详情
 	preprocessJob, err := pm.preprocessRepo.GetByID(ctx, pm.db, preprocessID)
 	if err != nil {
@@ -53,7 +55,7 @@ func (pm *preprocessJobManager) GetPreprocessJob(
 		// 返回无权限
 		logger.Errorf("you are not allowed to get preprocess job owned by others, management mode: %v", mgmtMode)
 
-		return nil, api.ErrPermissionDenied
+		return nil, api2.ErrPermissionDenied
 	}
 
 	// TODO: wy 获取对应的名称，并替换

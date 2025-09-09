@@ -3,6 +3,7 @@ package service
 import (
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/business"
 	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
@@ -31,7 +32,7 @@ func convertPreprocessJobToProto(jobWithNames *business.PreprocessJobWithNames) 
 		VersionId:          job.VersionID.String(),
 		TargetVersionId:    job.TargetVersionID.String(),
 		EstimatedSizeBytes: job.InputSizeBytes,
-		Status:             job.Status.ToProtobuf(), // 使用枚举类型转换
+		Status:             types.StatusToString(types.State(job.Status)),
 		// 使用从业务层获取的名称信息
 		CreatorName:       jobWithNames.CreatorName,
 		OrganizationName:  jobWithNames.OrganizationName,
