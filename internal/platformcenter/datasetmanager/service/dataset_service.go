@@ -17,8 +17,9 @@ type DatasetManagerService struct {
 	server.PlatformServiceBase
 
 	// 业务层实例
-	datasetManager business.DatasetManager
-	versionManager business.DatasetVersionManager
+	datasetManager       business.DatasetManager
+	versionManager       business.DatasetVersionManager
+	preprocessJobManager business.PreprocessJobManager
 
 	pb.UnimplementedDatasetManagerServiceServer
 }
@@ -30,8 +31,9 @@ func NewDatasetManagerService(comp components.PlatformComponents) (server.Platfo
 	}
 
 	svc := &DatasetManagerService{
-		datasetManager: business.NewDatasetManager(comp.GetDB()),
-		versionManager: business.NewVersionManager(comp.GetDB()),
+		datasetManager:       business.NewDatasetManager(comp.GetDB()),
+		versionManager:       business.NewVersionManager(comp.GetDB()),
+		preprocessJobManager: business.NewPreprocessJobManager(comp.GetDB()),
 	}
 	return svc, nil
 }

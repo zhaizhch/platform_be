@@ -19,7 +19,12 @@ type DatasetRepoInterface interface {
 	GetByID(ctx context.Context, tx *gorm.DB, id string) (*api.Dataset, error)
 
 	// List 列出数据集
-	List(ctx context.Context, tx *gorm.DB, paging *pbcommon.PagingRequest, filter *api.DatasetFilter) ([]*api.Dataset, int, error)
+	List(
+		ctx context.Context,
+		tx *gorm.DB,
+		paging *pbcommon.PagingRequest,
+		filter *api.DatasetFilter,
+	) ([]*api.Dataset, int, error)
 
 	// Update 更新数据集
 	Update(ctx context.Context, tx *gorm.DB, dataset *api.Dataset) error
@@ -43,7 +48,12 @@ type DatasetVersionRepoInterface interface {
 	GetByID(ctx context.Context, tx *gorm.DB, id string) (*api.DatasetVersion, error)
 
 	// GetByDatasetID 根据数据集ID获取版本列表
-	GetByDatasetID(ctx context.Context, tx *gorm.DB, datasetID string, paging types.Paging) ([]*api.DatasetVersion, int, error)
+	GetByDatasetID(
+		ctx context.Context,
+		tx *gorm.DB,
+		datasetID string,
+		paging types.Paging,
+	) ([]*api.DatasetVersion, int, error)
 
 	// Update 更新版本
 	Update(ctx context.Context, tx *gorm.DB, version *api.DatasetVersion) error
@@ -55,7 +65,14 @@ type DatasetVersionRepoInterface interface {
 	BatchGet(ctx context.Context, tx *gorm.DB, versionIDs []*string) (*api.DatasetVersionBasic, error)
 
 	// ListVersionFiles 列出版本文件
-	ListVersionFiles(ctx context.Context, tx *gorm.DB, datasetID string, versionID string, paging types.Paging, path string) ([]*api.FileInfo, int, error)
+	ListVersionFiles(
+		ctx context.Context,
+		tx *gorm.DB,
+		datasetID string,
+		versionID string,
+		paging types.Paging,
+		path string,
+	) ([]*api.FileInfo, int, error)
 }
 
 // DatasetVersionSourceRepoInterface 定义数据集版本源数据访问接口
@@ -73,17 +90,34 @@ type DatasetVersionSourceRepoInterface interface {
 	Delete(ctx context.Context, tx *gorm.DB, id string) error
 }
 
-// PreprocessTaskRepoInterface 定义预处理任务数据访问接口
-type PreprocessTaskRepoInterface interface {
+// PreprocessJobRepoInterface 定义预处理任务数据访问接口
+type PreprocessJobRepoInterface interface {
 	// Create 创建预处理任务
-	Create(ctx context.Context, tx *gorm.DB, task *api.PreprocessTask) error
+	Create(ctx context.Context, tx *gorm.DB, task *api.PreprocessJob) error
 
 	// GetByID 根据ID获取预处理任务
-	GetByID(ctx context.Context, tx *gorm.DB, id string) (*api.PreprocessTask, error)
+	GetByID(ctx context.Context, tx *gorm.DB, id types.UUID) (*api.PreprocessJob, error)
+
+	// List 获取预处理任务列表
+	List(ctx context.Context, tx *gorm.DB, params *api.PreprocessJobQueryParams) ([]*api.PreprocessJob, int64, error)
 
 	// Update 更新预处理任务
-	Update(ctx context.Context, tx *gorm.DB, task *api.PreprocessTask) error
+	Update(ctx context.Context, tx *gorm.DB, task *api.PreprocessJob) error
 
 	// Delete 删除预处理任务
-	Delete(ctx context.Context, tx *gorm.DB, id string) error
+	Delete(ctx context.Context, tx *gorm.DB, id types.UUID) error
+
+	// BatchDelete 批量删除预处理任务
+	BatchDelete(ctx context.Context, tx *gorm.DB, ids []types.UUID) (*api.BatchOperationResult, error)
+
+	// BatchUpdateStatus 批量更新预处理任务状态
+	BatchUpdateStatus(
+		ctx context.Context,
+		tx *gorm.DB,
+		ids []types.UUID,
+		status string,
+	) (*api.BatchOperationResult, error)
+
+	// CountByScope 按范围统计预处理任务
+	CountByScope(ctx context.Context, tx *gorm.DB, scopeType string, scopeID string) (map[string]int32, error)
 }

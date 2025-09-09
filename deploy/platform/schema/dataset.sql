@@ -48,7 +48,7 @@ CREATE TABLE IF NOT EXISTS dataset_version_source (
     file_storage_path VARCHAR (500) NOT NULL -- 文件存储路径 ManualCopy/Upload/Preprocess
 );
 
-CREATE TABLE IF NOT EXISTS preprocess_task (
+CREATE TABLE IF NOT EXISTS preprocess_job (
     id UUID PRIMARY KEY, -- 预处理任务唯一标识符
     name VARCHAR (100) NOT NULL, -- 预处理任务名称
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP, -- 任务创建时间
@@ -90,7 +90,7 @@ CREATE INDEX IF NOT EXISTS idx_version_dataset_version ON dataset_version(id, da
 CREATE INDEX IF NOT EXISTS idx_version_state ON dataset_version(id, status) WHERE deleted_at IS NULL;  
 CREATE INDEX IF NOT EXISTS idx_version_version_source ON dataset_version(id, source_id) WHERE deleted_at IS NULL; 
 
--- Indexes for preprocess_task table
-CREATE INDEX IF NOT EXISTS idx_preprocess_task_name ON preprocess_task(name) WHERE deleted_at IS NULL; 
-CREATE INDEX IF NOT EXISTS idx_preprocess_task_created_at ON preprocess_task(created_at) WHERE deleted_at IS NULL;
-CREATE INDEX IF NOT EXISTS idx_ticket_org_project_status ON preprocess_task (organization_id, project_id, status) WHERE deleted_at IS NULL;
+-- Indexes for preprocess_job table
+CREATE INDEX IF NOT EXISTS idx_preprocess_job_name ON preprocess_job(name) WHERE deleted_at IS NULL; 
+CREATE INDEX IF NOT EXISTS idx_preprocess_job_created_at ON preprocess_job(created_at) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_preprocess_org_project_status ON preprocess_job (organization_id, project_id, status) WHERE deleted_at IS NULL;
