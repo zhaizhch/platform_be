@@ -13,28 +13,28 @@ type PreprocessJob struct {
 	types.BaseModel
 
 	// Identifiers and ownership
-	Name           string     `json:"name"                 gorm:"not null;size:100"`
-	CreatorID      int64      `json:"creator_id"           gorm:"not null"`
-	OrganizationID types.UUID `json:"organization_id"      gorm:"type:uuid"`
-	ProjectID      types.UUID `json:"project_id"           gorm:"type:uuid"`
-	ClusterID      types.UUID `json:"cluster_id"           gorm:"type:uuid"`
+	Name           string     `json:"name"            gorm:"not null;size:100"`
+	CreatorID      int64      `json:"creator_id"      gorm:"not null"`
+	OrganizationID types.UUID `json:"organization_id" gorm:"type:uuid"`
+	ProjectID      types.UUID `json:"project_id"      gorm:"type:uuid"`
+	ClusterID      types.UUID `json:"cluster_id"      gorm:"type:uuid"`
 
 	// Dataset linkage
-	DatasetID       types.UUID `json:"dataset_id"           gorm:"not null;type:uuid"`
-	VersionID       types.UUID `json:"version_id"           gorm:"not null;type:uuid"`
-	TargetVersionID types.UUID `json:"target_version_id"    gorm:"not null;type:uuid"`
+	DatasetID       types.UUID `json:"dataset_id"        gorm:"not null;type:uuid"`
+	VersionID       types.UUID `json:"version_id"        gorm:"not null;type:uuid"`
+	TargetVersionID types.UUID `json:"target_version_id" gorm:"not null;type:uuid"`
 
 	// Job classification
-	Category DatasetCategory `json:"category"             gorm:"not null;size:255"`
-	Format   DatasetFormat   `json:"format"               gorm:"not null;size:255"`
-	Purpose  string          `json:"purpose"              gorm:"not null;size:50"`
+	Category DatasetCategory `json:"category" gorm:"not null;size:255"`
+	Format   DatasetFormat   `json:"format"   gorm:"not null;size:255"`
+	Purpose  string          `json:"purpose"  gorm:"not null;size:50"`
 
 	// Status and lifecycle
-	Status        int32      `json:"status"               gorm:"not null"`
-	JobStatus     string     `json:"job_status"           gorm:"size:50"`
-	PreprocessMsg string     `json:"preprocess_msg"       gorm:"size:255"`
-	StartedAt     *time.Time `json:"started_at"           gorm:"type:timestamp with time zone"`
-	CompletedAt   *time.Time `json:"completed_at"         gorm:"type:timestamp with time zone"`
+	Status        int32      `json:"status"         gorm:"not null"`
+	JobStatus     string     `json:"job_status"     gorm:"size:50"`
+	PreprocessMsg string     `json:"preprocess_msg" gorm:"size:255"`
+	StartedAt     *time.Time `json:"started_at"     gorm:"type:timestamp with time zone"`
+	CompletedAt   *time.Time `json:"completed_at"   gorm:"type:timestamp with time zone"`
 
 	// Scheduling and resources
 	// ResourceDetail     datatypes.JSON `json:"resource_detail"       gorm:"not null;type:jsonb"`  // 废弃，由 ComputingQuotaItem 和 QueueID 替代
