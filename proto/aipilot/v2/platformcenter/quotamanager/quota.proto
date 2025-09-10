@@ -90,12 +90,6 @@ service QuotaManagerService{
       body : "*"
     };
   }
-  // 查询用户存储配额相关信息
-  rpc ListUserStorageQuota (ListStorageQuotaRequest) returns (ListStorageQuotaResponse) {
-    option (google.api.http) = {
-      get : "/api/v2/storage_quota"
-    };
-  }
 }
 
 message CreateQuotaRequest{ // 创建配额请求
@@ -224,19 +218,6 @@ message UserStorageQuotaRequest{ // 用户存储配额请求，表示创建或�
   UserStorageQuota user_storage_quota = 11;
 }
 
-message ListStorageQuotaRequest{ // 查询用户存储配额请求
-  aipilot.v2.common.Header header= 1;
-
-  int64 user_id = 11[ (validate.rules).int64 = {gte : 0} ];; // 筛选条件（可为零）：用户ID，查询指定用户的存储配额
-  string project_id = 12[(validate.rules).string = {uuid: true, ignore_empty: false}]; // 筛选条件（可为空）： 项目ID，查询指定项目的存储配额
-}
-
-message ListStorageQuotaResponse{ // 查询用户存储配额响应
-  aipilot.v2.common.Header header= 1;
-  aipilot.v2.common.PagingInfo paging_info = 2;
-
-  map<int64, UserStorageQuota> volume_quota_map = 11;// 用户存储配额映射，key为用户ID，value为用户存储配额信息
-}
 
 message AvailableQuotaResponse{ // 查询某实体时，返回父实体剩余可用量
  map<string, AvailableComputingQuota> computing_quota_map = 1; // 计算资源剩余可用量

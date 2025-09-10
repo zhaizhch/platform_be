@@ -26,6 +26,10 @@ func build() *FakeQMClient {
 type FakeQMClient struct {
 }
 
+func (fqm *FakeQMClient) ListUserStorageQuota(ctx context.Context, in *qmpb.ListStorageQuotaRequest, opts ...grpc.CallOption) (*qmpb.ListStorageQuotaResponse, error) { //nolint // fake func
+	return nil, nil
+}
+
 func (fqm *FakeQMClient) SaveUserStorageQuota(ctx context.Context, in *quotamanager.UserStorageQuotaRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) { //nolint //fake func
 	return nil, nil
 }

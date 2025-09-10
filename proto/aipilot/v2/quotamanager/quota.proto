@@ -41,6 +41,9 @@ service QuotaManagerService{
       returns (google.protobuf.Empty) {}
   rpc GetAvailableQuota(platformcenter.quotamanager.GetQuotaRequest)
       returns (platformcenter.quotamanager.AvailableQuotaResponse){}
+  // 查询用户存储配额相关信息
+  rpc ListUserStorageQuota (ListStorageQuotaRequest)
+      returns (ListStorageQuotaResponse) {}
 }
 
 message PreCheckQuotaRequest{ // 预检测job的资源申请是否合规的请求
@@ -110,4 +113,19 @@ message StorageQuotaResponseDetail{ // 用户存储配额响应
 
 message StorageQuotaResponse{ // 用户存储配额响应
   repeated StorageQuotaResponseDetail items = 1; //多个用户存储配额响应
+}
+
+message ListStorageQuotaRequest{ // 查询用户存储配额请求
+  aipilot.v2.common.Header header= 1;
+
+  repeated UserStorageInfo user_storage_info_list = 11 [(validate.rules).repeated = {min_items: 1}]; // 用户存储信息列表
+}
+
+message UserStorageQuota{ // 用户存储配额，表示一个用户的存储配额信息
+  int64  development_storage_quota_gib = 3; // 开发存储配额，单位GiB
+  int64  asset_storage_quota_gib = 4; // 资产存储配额，单位GiB
+}
+
+message ListStorageQuotaResponse{ // 查询用户存储配额响应
+  map<int64, UserStorageQuota> storage_quota_map = 1;// 用户存储配额映射，key为用户ID，value为用户存储配额信息
 }

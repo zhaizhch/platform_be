@@ -5,21 +5,25 @@ import (
 	"fmt"
 
 	commonapi "gitlab.bjuci.io/platform-be/internal/api"
+	"gitlab.bjuci.io/platform-be/internal/common/codes"
+	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/dbmodel"
 	"gitlab.bjuci.io/platform-be/internal/quotamanager/cache/node"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
-	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
-	pbcenter "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
+	pbcenter "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
+	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
 
 // UpdateStorageQuota update storage quota
-func (m *InternalQuotaManager) UpdateStorageQuota(ctx context.Context, request *pb.UpdateStorageQuotaRequest) error {
+func (m *InternalQuotaManager) UpdateStorageQuota(ctx context.Context,
+	request *pbcenter.UpdateStorageQuotaRequest,
+) error {
 	logger := trace.GetLogger(ctx)
 	entityID := request.GetEntityId()
 	if request.EntityType == string(commonapi.Platform) {
@@ -184,7 +188,7 @@ func (m *InternalQuotaManager) checkChildStorageQuota(
 
 // updateStorageQuota updates storage quota in db and cache
 func (m *InternalQuotaManager) updateStorageQuota(
-	request *pb.UpdateStorageQuotaRequest,
+	request *pbcenter.UpdateStorageQuotaRequest,
 	currentNode *node.TreeNode[*node.StorageQuota, string],
 ) error {
 	if err := m.updateStorageQuotaInDB(request.EntityType, request.EntityId, request.GetStorageQuota()); err != nil {
@@ -257,7 +261,7 @@ func (m *InternalQuotaManager) updateStorageQuotaInDB(entityType string,
 // 1. check if user's storage quota exceed parent's available storage quota
 // 2. check if user's storage quota is less than used storage quota
 // 3. update user's storage quota in db and cache
-func (m *InternalQuotaManager) SaveUserStorageQuota(request *pb.UserStorageQuota) error {
+func (m *InternalQuotaManager) SaveUserStorageQuota(request *pbcenter.UserStorageQuota) error {
 	// 1. get user's project storage node
 	userID := node.GetUserStorageID(types.MustParseUUID(request.ProjectId), request.UserId)
 	parentNode := m.storageQuotaCache.GetCapabilityRootNode().FindNodeByID(request.ProjectId)
@@ -334,16 +338,16 @@ func (m *InternalQuotaManager) SaveUserStorageQuota(request *pb.UserStorageQuota
 
 // PutStorageQuotaUsage put storage quota usage
 func (m *InternalQuotaManager) PutStorageQuotaUsage(ctx context.Context,
-	req *pbcenter.StorageQuotaUsageRequest,
-) (*pbcenter.StorageQuotaResponse, error) {
-	reply := make([]*pbcenter.StorageQuotaResponseDetail, 0)
+	req *pb.StorageQuotaUsageRequest,
+) (*pb.StorageQuotaResponse, error) {
+	reply := make([]*pb.StorageQuotaResponseDetail, 0)
 	logger := trace.GetLogger(ctx)
 	for _, item := range req.StorageQuotaUsageList {
 		err := m.storageQuotaCache.PutUsedStorageQuota(item)
 		if err != nil {
 			logger.Errorf("put used storage quota failed, entityID: %s, asset: (%s) %s, err: %v",
 				item.EntityOrUserInfo, item.AssetType, item.AssetId, err)
-			reply = append(reply, &pbcenter.StorageQuotaResponseDetail{
+			reply = append(reply, &pb.StorageQuotaResponseDetail{
 				AssetId: item.AssetId,
 				Pass:    false,
 				Message: err.Error(),
@@ -352,13 +356,38 @@ func (m *InternalQuotaManager) PutStorageQuotaUsage(ctx context.Context,
 		}
 		logger.Infof("put used storage quota success, entityID: %s, asset: (%s) %s",
 			item.EntityOrUserInfo, item.AssetType, item.AssetId)
-		reply = append(reply, &pbcenter.StorageQuotaResponseDetail{
+		reply = append(reply, &pb.StorageQuotaResponseDetail{
 			AssetId: item.AssetId,
 			Pass:    true,
 			Message: "success",
 		})
 	}
-	return &pbcenter.StorageQuotaResponse{
+	return &pb.StorageQuotaResponse{
 		Items: reply,
+	}, nil
+}
+
+// ListStorageQuotas list storage quotas for users
+func (m *InternalQuotaManager) ListStorageQuotas(ctx context.Context,
+	req *pb.ListStorageQuotaRequest,
+) (*pb.ListStorageQuotaResponse, error) {
+	logger := trace.GetLogger(ctx)
+	reply := make(map[int64]*pb.UserStorageQuota)
+	for _, userID := range req.UserStorageInfoList {
+		userNodeID := node.GetUserStorageID(types.MustParseUUID(userID.ProjectId), userID.UserId)
+		userCapabilityStorageNode := m.storageQuotaCache.GetCapabilityRootNode().FindNodeByID(userNodeID)
+		if userCapabilityStorageNode == nil {
+			logger.Error("user storage quota node not found", zap.String("userNodeID", userNodeID))
+			return nil, errors.NewRPCErrorf(codes.QueryQuotaErr,
+				"user storage quota node %s not found",
+				userNodeID)
+		}
+		reply[userID.UserId] = &pb.UserStorageQuota{
+			DevelopmentStorageQuotaGib: userCapabilityStorageNode.GetQuota().DevelopmentStorageQuota,
+			AssetStorageQuotaGib:       userCapabilityStorageNode.GetQuota().AssetStorageQuota,
+		}
+	}
+	return &pb.ListStorageQuotaResponse{
+		StorageQuotaMap: reply,
 	}, nil
 }

@@ -145,3 +145,10 @@ func (s *QuotaManagerService) GetAvailableQuota(ctx context.Context,
 	}
 	return s.manager.GetAvailableQuota(ctx, request)
 }
+
+// ListUserStorageQuota lists the user storage quota for a given request.
+func (s *QuotaManagerService) ListUserStorageQuota(ctx context.Context,
+	req *pb.ListStorageQuotaRequest,
+) (*pb.ListStorageQuotaResponse, error) {
+	return s.manager.ListStorageQuotas(ctx, req)
+}
