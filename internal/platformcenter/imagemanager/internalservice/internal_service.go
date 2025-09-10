@@ -71,6 +71,7 @@ func (s *internalService) CreateImage(req *CreateImageRequest) (*models.Image, s
 	repoName := utils.GenerateRepoName(req.OwnerType, req.OwnerID, req.Name, req.Tag)
 
 	image := &models.Image{
+		ID:             types.NewUUID(),
 		Name:           req.Name,
 		Tag:            req.Tag,
 		Description:    req.Description,

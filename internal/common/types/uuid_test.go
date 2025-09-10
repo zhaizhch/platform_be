@@ -55,9 +55,3 @@ func TestNewUUIDList(t *testing.T) {
 		}
 	}
 }
-
-func TestNewEmptyUUID(t *testing.T) {
-	ast := assert.New(t)
-	id := NewEmptyUUID()
-	ast.EqualValues(id.IsEmpty(), true)
-}

@@ -90,7 +90,7 @@ func (h *Service) CreateImage(ctx context.Context, req *proto.CreateImageRequest
 		OwnerType:      utils.ToModelOwnerType("user"), // 只允许普通用户创建镜像
 		ProjectID:      projectID,
 		OrganizationID: organizationID,
-		ClusterID:      types.NewEmptyUUID(),
+		ClusterID:      types.UUID{},
 		Labels:         make([]*models.ImageLabel, 0, len(req.Labels)),
 	}
 

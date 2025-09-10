@@ -110,24 +110,24 @@ type ImageLabel struct {
 
 // Image 镜像表结构体，包含平台镜像的所有元数据字段。
 type Image struct {
-	ID             types.UUID      `gorm:"type:uuid;primary_key;default:gen_random_uuid()"` // 镜像唯一标识 UUID
-	Name           string          `gorm:"type:varchar(255);not null"`                      // 镜像名称（小写字母/数字/分隔符）
-	Tag            string          `gorm:"type:varchar(128);not null"`                      // 镜像标签
-	Description    string          `gorm:"type:text"`                                       // 镜像描述
-	Type           ImageType       `gorm:"type:smallint;not null"`                          // 镜像类型
-	Size           int64           `gorm:"type:bigint"`                                     // 镜像大小（单位：字节）
-	UsedFor        Bit16           `gorm:"type:bit(16);not null"`                           // 用途位图（BIT(16)）
-	SourceType     SourceType      `gorm:"type:smallint;not null"`                          // 来源类型
-	Status         Status          `gorm:"type:smallint;not null"`                          // 镜像状态
-	CreatorID      int64           `gorm:"type:bigint;not null"`                            // 创建者ID
-	OwnerID        string          `gorm:"type:varchar(36);not null"`                       // 所有者ID（用户/项目/组织/平台）
-	OwnerType      types.OwnerType `gorm:"type:smallint;not null"`                          // 所有者类型
-	ProjectID      *types.UUID     `gorm:"type:uuid"`                                       // 项目ID（可为空）
-	OrganizationID *types.UUID     `gorm:"type:uuid"`                                       // 组织ID（可为空）
-	ClusterID      *types.UUID     `gorm:"type:uuid"`                                       // 集群ID（可为空）
-	SourceFrom     string          `gorm:"type:varchar(512)"`                               // 来源路径
-	Fqin           string          `gorm:"type:varchar(512);unique"`                        // 镜像FQIN（全限定名）
-	CreatedAt      time.Time       `gorm:"type:timestamptz;default:current_timestamp"`      // 创建时间
-	UpdatedAt      time.Time       `gorm:"type:timestamptz;default:current_timestamp"`      // 更新时间
-	DeletedAt      *time.Time      `gorm:"type:timestamptz"`                                // 删除时间（软删除）
+	ID             types.UUID      `gorm:"type:uuid;primary_key;default"`              // 镜像唯一标识 UUID
+	Name           string          `gorm:"type:varchar(255);not null"`                 // 镜像名称（小写字母/数字/分隔符）
+	Tag            string          `gorm:"type:varchar(128);not null"`                 // 镜像标签
+	Description    string          `gorm:"type:text"`                                  // 镜像描述
+	Type           ImageType       `gorm:"type:smallint;not null"`                     // 镜像类型
+	Size           int64           `gorm:"type:bigint"`                                // 镜像大小（单位：字节）
+	UsedFor        Bit16           `gorm:"type:bit(16);not null"`                      // 用途位图（BIT(16)）
+	SourceType     SourceType      `gorm:"type:smallint;not null"`                     // 来源类型
+	Status         Status          `gorm:"type:smallint;not null"`                     // 镜像状态
+	CreatorID      int64           `gorm:"type:bigint;not null"`                       // 创建者ID
+	OwnerID        string          `gorm:"type:varchar(36);not null"`                  // 所有者ID（用户/项目/组织/平台）
+	OwnerType      types.OwnerType `gorm:"type:smallint;not null"`                     // 所有者类型
+	ProjectID      *types.UUID     `gorm:"type:uuid"`                                  // 项目ID（可为空）
+	OrganizationID *types.UUID     `gorm:"type:uuid"`                                  // 组织ID（可为空）
+	ClusterID      *types.UUID     `gorm:"type:uuid"`                                  // 集群ID（可为空）
+	SourceFrom     string          `gorm:"type:varchar(512)"`                          // 来源路径
+	Fqin           string          `gorm:"type:varchar(512);unique"`                   // 镜像FQIN（全限定名）
+	CreatedAt      time.Time       `gorm:"type:timestamptz;default:current_timestamp"` // 创建时间
+	UpdatedAt      time.Time       `gorm:"type:timestamptz;default:current_timestamp"` // 更新时间
+	DeletedAt      *time.Time      `gorm:"type:timestamptz"`                           // 删除时间（软删除）
 }

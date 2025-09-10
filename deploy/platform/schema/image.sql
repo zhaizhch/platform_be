@@ -1,6 +1,6 @@
 -- 创建镜像表
 CREATE TABLE IF NOT EXISTS images (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),  -- 平台内唯一标识（与API中的id一致）
+    id UUID PRIMARY KEY,  -- 平台内唯一标识（与API中的id一致）
     name VARCHAR(255) NOT NULL,  -- 镜像名称（小写字母/数字/分隔符.-_，长度<=255）
     tag VARCHAR(128) NOT NULL,  -- 镜像标签（大小写字母/数字/分隔符.-_:，长度<=128）
     description TEXT,  -- 功能描述
