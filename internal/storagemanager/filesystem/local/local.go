@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 
 	"gitlab.bjuci.io/platform-be/internal/api"
+	"gitlab.bjuci.io/platform-be/internal/storagemanager/filesystem"
 )
 
 // Local struct for local file system
@@ -13,7 +14,7 @@ type Local struct {
 }
 
 // NewLocal new local function
-func NewLocal(hostPath string) *Local {
+func NewLocal(hostPath string) filesystem.FileSystem {
 	return &Local{
 		HostRoot: hostPath,
 	}

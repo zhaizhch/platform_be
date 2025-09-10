@@ -148,6 +148,7 @@ message EntityQuota{ //实体配额信息，包括计算配额和存储配额 �
   string queue_name = 9;//队列名称
   string entity_id = 10[(validate.rules).string = {uuid: true, ignore_empty: true}];//实体id
   string entity_type = 11[ (validate.rules).string = {in : [ "platform", "organization", "project", "queue" ]} ];//实体类型，包括平台、组织、项目、队列等
+  string entity_name = 12;//实体名称
 }
 
 message QuotaDetail{ //配额详情信息，包括当前实体的配额信息、已使用配额信息和可用配额信息

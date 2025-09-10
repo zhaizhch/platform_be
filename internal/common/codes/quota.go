@@ -30,4 +30,10 @@ var (
 	// StorageQuotaUpdateErr storage quota update error
 	StorageQuotaUpdateErr = Factory.RegisterCode("010011", "StorageQuotaUpdateErr", codes.Internal,
 		http.StatusInternalServerError)
+	// CreateDirErr create directory error
+	CreateDirErr = Factory.RegisterCode("010012", "CreateDirErr",
+		codes.Internal, http.StatusInternalServerError)
+	// CreateVolcanoQueueErr create volcano queue error
+	CreateVolcanoQueueErr = Factory.RegisterCode("010013", "CreateVolcanoQueueErr",
+		codes.Internal, http.StatusInternalServerError)
 )

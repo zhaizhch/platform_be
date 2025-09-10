@@ -33,14 +33,12 @@ func (m *InternalQuotaManager) UpdateComputingQuota(
 	}
 	newQuota := api.PbEntityQuotaToPriorityComputingQuotaMap(entityQuota)
 	quotaNode := m.computingQuotaCache.GetQuotaRootNode().FindNodeByID(types.MustParseUUID(req.EntityId))
+	if quotaNode == nil {
+		logger.Panicf("cannot find quota node in cache: entityID=%s", req.EntityId)
+	}
 	// lock node and its parents and children
 	quotaNode.LockNodeAndRelatives()
 	defer quotaNode.UnlockNodeAndRelatives()
-	if quotaNode == nil {
-		logger.Errorf("cannot find entity quota node: %v(%v)", req.EntityType, req.EntityId)
-		return errors.NewRPCError(codes.QueryQuotaErr, fmt.Sprintf("cannot find entity quota node: %v(%v)",
-			req.EntityType, req.EntityId))
-	}
 	originalQuota, parentAvailableQuota, childUsedQuota := m.getUpdateRelatedQuotaInfo(quotaNode)
 	logger.Infof("get update related computing quota completedly: originalQuota=%v, parentAvailableQuota=%v,"+
 		" childUsedQuota=%v", originalQuota, parentAvailableQuota, childUsedQuota)
@@ -56,7 +54,7 @@ func (m *InternalQuotaManager) UpdateComputingQuota(
 	}
 	logger.Infof("check related computing quota completedly")
 	// 3. update quota
-	if err := m.updateComputingQuota(quotaNode, newQuota); err != nil {
+	if err := m.updateComputingQuota(ctx, quotaNode, newQuota, entityQuota); err != nil {
 		logger.Errorf("update computing quota error: %v", err)
 		return errors.NewRPCError(codes.QuotaUpdateErr, err.Error())
 	}
@@ -131,35 +129,44 @@ func (m *InternalQuotaManager) checkChildrenUsedQuota(
 
 // updateComputingQuota update computing quota in db and cache
 func (m *InternalQuotaManager) updateComputingQuota(
+	ctx context.Context,
 	node *node.TreeNode[api.PriorityComputingQuotaMap, types.UUID],
 	newQuota api.PriorityComputingQuotaMap,
+	entityQuota *pbcenter.EntityQuota,
 ) error {
+	logger := trace.GetLogger(ctx)
 	toDeleteItems, toUpdateItems := m.getUpdateComputingQuota(node, newQuota)
-	originalQuota := node.GetQuota().DeepCopy()
-	err := m.db.Transaction(func(tx *gorm.DB) error {
-		if err := m.accessor.DeleteComputeQuotaItems(tx, toDeleteItems); err != nil {
-			return err
+	volcanoQueue, err := m.resourceClient.GetQueue(ctx, node.GetID().String(), true)
+	if err != nil {
+		logger.Errorf("get volcano queue error: %v", err)
+		return fmt.Errorf("get volcano queue error: %w", err)
+	}
+	// update volcano queue
+	deserved, capability := buildResourceSpec(entityQuota)
+	if err = m.resourceClient.UpdateQueueResources(ctx, node.GetID().String(), &deserved, &capability); err != nil {
+		logger.Errorf("update volcano queue's quota error: %v", err)
+		return fmt.Errorf("update volcano queue's quota error: %w", err)
+	}
+	err = m.db.Transaction(func(tx *gorm.DB) error {
+		if deleteErr := m.accessor.DeleteComputeQuotaItems(tx, toDeleteItems); deleteErr != nil {
+			return deleteErr
 		}
-		if err := m.accessor.UpdateComputeQuotaItems(tx, toUpdateItems); err != nil {
-			return err
-		}
-		// update quota in cache
-		toUpdateItemList := api.ComputingQuotaItemList(toUpdateItems)
-		quotaPriorityMap := toUpdateItemList.ToPriorityComputingResourceMap()
-		m.computingQuotaCache.GetQuotaRootNode().FindNodeByID(node.GetID()).SetQuota(quotaPriorityMap)
-		if node.GetEntityIntType() == api2.EntityIntQueue {
-			m.computingQuotaCache.UpdateTotalQuotaOfQueue(node.GetQuotaID(), quotaPriorityMap)
-			// TODO: zhaizhicheng 更新volcano的queue
+		if updateErr := m.accessor.UpdateComputeQuotaItems(tx, toUpdateItems); updateErr != nil {
+			return updateErr
 		}
 		return nil
 	})
 	if err != nil {
-		// if commit failed, restore original quota in cache
-		m.computingQuotaCache.GetQuotaRootNode().FindNodeByID(node.GetID()).SetQuota(originalQuota)
-		if node.GetEntityIntType() == api2.EntityIntQueue {
-			m.computingQuotaCache.UpdateTotalQuotaOfQueue(node.GetQuotaID(), originalQuota)
-		}
+		// rollback volcano queue
+		m.rollbackUpdateQueue(ctx, node.GetID().String(), volcanoQueue)
 		return err
+	}
+	// update quota in cache
+	toUpdateItemList := api.ComputingQuotaItemList(toUpdateItems)
+	quotaPriorityMap := toUpdateItemList.ToPriorityComputingResourceMap()
+	m.computingQuotaCache.GetQuotaRootNode().FindNodeByID(node.GetID()).SetQuota(quotaPriorityMap)
+	if node.GetEntityIntType() == api2.EntityIntQueue {
+		m.computingQuotaCache.UpdateTotalQuotaOfQueue(node.GetQuotaID(), quotaPriorityMap)
 	}
 	return nil
 }

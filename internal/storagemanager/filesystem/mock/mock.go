@@ -1,9 +1,10 @@
 package mock
 
 import (
-	"github.com/stretchr/testify/mock"
-
 	"gitlab.bjuci.io/platform-be/internal/api"
+	"gitlab.bjuci.io/platform-be/internal/storagemanager/filesystem"
+
+	"github.com/stretchr/testify/mock"
 )
 
 // Mock file system
@@ -12,7 +13,7 @@ type Mock struct {
 }
 
 // NewMock func
-func NewMock() *Mock {
+func NewMock() filesystem.FileSystem {
 	return &Mock{}
 }
 

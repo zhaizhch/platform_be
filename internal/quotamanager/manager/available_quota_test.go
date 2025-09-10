@@ -5,8 +5,10 @@ import (
 	"testing"
 
 	apicommon "gitlab.bjuci.io/platform-be/internal/api"
+	"gitlab.bjuci.io/platform-be/internal/common/client"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
+	"gitlab.bjuci.io/platform-be/internal/storagemanager/filesystem/mock"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbcenter "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
 
@@ -33,7 +35,11 @@ func TestAvailableQuota(t *testing.T) {
 
 func (suite *AvailableQuotaSuite) SetupSuite() {
 	suite.DatabaseSuite.SetupSuite()
-	suite.manager = NewInternalQuotaManager(suite.DB())
+	fileSystem := mock.NewMock()
+	resourceClient := client.NewResourceClientOrDie(&client.ResourceClientOptions{
+		FakeK8S: true,
+	})
+	suite.manager = NewInternalQuotaManager(suite.DB(), fileSystem, resourceClient)
 }
 
 func (suite *AvailableQuotaSuite) TearDownSuite() {

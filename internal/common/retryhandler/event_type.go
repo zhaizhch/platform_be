@@ -8,4 +8,10 @@ const (
 	Undefined RetryType = 0
 	// TestRetryType for test
 	TestRetryType = 1
+	// StorageRetryType for storage
+	StorageRetryType = 2
+	// VolcanoQueueCreateRetryType for volcano queue
+	VolcanoQueueCreateRetryType = 3
+	// VolcanoQueueUpdateRetryType for volcano queue update
+	VolcanoQueueUpdateRetryType = 4
 )

@@ -55,6 +55,11 @@ func (frc *FakeResourceClient) UpdateQueueResources(
 	return nil
 }
 
+// UpdateQueue update a volcano queue
+func (frc *FakeResourceClient) UpdateQueue(ctx context.Context, queue *v1beta1.Queue) error { //nolint // fake func
+	return nil
+}
+
 // DeleteQueue delete a volcano queue
 func (frc *FakeResourceClient) DeleteQueue(ctx context.Context, queueName string, failOnNotExist bool) error {
 	return nil
