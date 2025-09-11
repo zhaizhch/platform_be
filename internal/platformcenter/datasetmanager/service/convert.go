@@ -32,7 +32,7 @@ func convertPreprocessJobToProto(jobWithNames *business.PreprocessJobWithNames) 
 		VersionId:          job.VersionID.String(),
 		TargetVersionId:    job.TargetVersionID.String(),
 		EstimatedSizeBytes: job.InputSizeBytes,
-		Status:             types.StatusToString(types.State(job.Status)),
+		Status:             types.StatusToString(job.Status),
 		// 使用从业务层获取的名称信息
 		CreatorName:       jobWithNames.CreatorName,
 		OrganizationName:  jobWithNames.OrganizationName,

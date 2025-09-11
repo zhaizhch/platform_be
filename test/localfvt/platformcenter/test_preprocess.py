@@ -66,3 +66,21 @@ class TestPreprocessManager:
         # 验证计算资源配额项
         assert res_body.computing_quota is not None
         assert res_body.queue_id == queue_id
+
+        # 使用一个不存在的 job_id
+        non_existent_job_id = str(uuid.uuid4())
+        # 尝试获取不存在的预处理任务详情
+        status, _, res_body = client.get("/api/v2/datasets/preprocessing/{}".format(non_existent_job_id), 
+                                       headers=headers)
+        print("获取不存在的预处理任务详情结果: 状态码={}, 响应体={}".format(status, res_body))
+        # 验证返回404状态码
+        assert status == 404
+
+        # 使用无效的ID格式
+        invalid_job_id = "invalid-uuid-format"
+        # 尝试获取格式错误的预处理任务详情
+        status, _, res_body = client.get("/api/v2/datasets/preprocessing/{}".format(invalid_job_id), 
+                                       headers=headers)
+        print("获取格式错误的预处理任务详情结果: 状态码={}, 响应体={}".format(status, res_body))
+        # 验证返回400状态码（错误的请求）
+        assert status == 400

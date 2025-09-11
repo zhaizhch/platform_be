@@ -30,11 +30,11 @@ type PreprocessJob struct {
 	Purpose  string          `json:"purpose"  gorm:"not null;size:50"`
 
 	// Status and lifecycle
-	Status        int32      `json:"status"         gorm:"not null"`
-	JobStatus     string     `json:"job_status"     gorm:"size:50"`
-	PreprocessMsg string     `json:"preprocess_msg" gorm:"size:255"`
-	StartedAt     *time.Time `json:"started_at"     gorm:"type:timestamp with time zone"`
-	CompletedAt   *time.Time `json:"completed_at"   gorm:"type:timestamp with time zone"`
+	Status        types.State `json:"status"         gorm:"type:smallint;not null"`
+	JobStatus     string      `json:"job_status"     gorm:"size:50"`
+	PreprocessMsg string      `json:"preprocess_msg" gorm:"size:255"`
+	StartedAt     *time.Time  `json:"started_at"     gorm:"type:timestamp with time zone"`
+	CompletedAt   *time.Time  `json:"completed_at"   gorm:"type:timestamp with time zone"`
 
 	// Scheduling and resources
 	// ResourceDetail     datatypes.JSON `json:"resource_detail"       gorm:"not null;type:jsonb"`  // 废弃，由 ComputingQuotaItem 和 QueueID 替代
