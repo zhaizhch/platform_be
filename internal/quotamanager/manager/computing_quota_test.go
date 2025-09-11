@@ -10,6 +10,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/dbmodel"
 	cache "gitlab.bjuci.io/platform-be/internal/quotamanager/cache/computing_quota_cache"
+	storagequotacache "gitlab.bjuci.io/platform-be/internal/quotamanager/cache/storage_quota_cache"
 	"gitlab.bjuci.io/platform-be/internal/storagemanager/filesystem/mock"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
@@ -44,9 +45,13 @@ func (suite *ComputingQuotaManagerSuite) SetupSuite() {
 	})
 	suite.jmClient = NewFakeJobManager()
 	suite.manager = NewInternalQuotaManager(suite.DB(), fileSystem, resourceClient, suite.jmClient)
+	suite.manager.computingQuotaCache.(*cache.ComputingQuotaCache).InitForUT()
+	suite.manager.storageQuotaCache = &storagequotacache.StorageQuotaCache{}
 }
 
 func (suite *ComputingQuotaManagerSuite) TearDownSuite() {
+	suite.manager.computingQuotaCache.(*cache.ComputingQuotaCache).InitForUT()
+	suite.manager.storageQuotaCache = &storagequotacache.StorageQuotaCache{}
 	suite.DatabaseSuite.TearDownSuite()
 }
 
@@ -234,6 +239,15 @@ func (suite *ComputingQuotaManagerSuite) prepareData() {
 	consumerMap2[types.MustParseUUID(newQueueQuotaID)] = make(map[types.JobID]*cache.ConsumerInfo)
 	consumerMap2[types.MustParseUUID(newQueueQuotaID)][consumer2.ConsumerID] = consumer2
 	suite.manager.computingQuotaCache.SetActiveConsumers(consumerMap2)
+	// 为用户添加存储配额
+	err = suite.manager.SaveUserStorageQuota(&pb.UserStorageQuota{
+		UserId:                     1001,
+		ProjectId:                  "00000000-0000-0000-0000-000000000003",
+		OrganizationId:             "00000000-0000-0000-0000-000000000002",
+		DevelopmentStorageQuotaGib: 20,
+		AssetStorageQuotaGib:       30,
+	})
+	suite.Nil(err)
 }
 
 func (suite *ComputingQuotaManagerSuite) TestUpdateComputingQuota() {

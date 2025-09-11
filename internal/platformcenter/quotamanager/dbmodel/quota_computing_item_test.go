@@ -93,8 +93,27 @@ func (suite *QuotaItemSuite) TestQuotaItem() {
 		suite.T().Logf("quotaItem: %+v", quotaItem)
 		suite.T().Logf("origin quota item: %+v", quotaItems[i])
 	}
-	// delete quota item
-	err = suite.accessor.DeleteComputeQuotaItems(suite.DB(), quotaItems)
+	// delete quota item by ids
+	err = suite.accessor.DeleteComputeQuotaItems(suite.DB(), &QuotaQueryParams{
+		IDs: []types.UUID{quotaItemID1, quotaItemID2},
+	})
+	suite.Nil(err)
+	quotaItemList, err = suite.accessor.ListComputeQuotaItems(suite.DB(), &QuotaQueryParams{})
+	suite.Nil(err)
+	suite.Equal(0, len(quotaItemList))
+	// Create quota items
+	quotaItems[0].ID = types.NewUUID()
+	quotaItems[1].ID = types.NewUUID()
+	err = suite.accessor.CreateComputeQuotaItems(suite.DB(), quotaItems)
+	suite.Nil(err)
+	// query quota items
+	quotaItemList, err = suite.accessor.ListComputeQuotaItems(suite.DB(), &QuotaQueryParams{})
+	suite.Nil(err)
+	suite.Equal(2, len(quotaItemList))
+	// delete quota item by quotaID
+	err = suite.accessor.DeleteComputeQuotaItems(suite.DB(), &QuotaQueryParams{
+		QuotaID: quotaID,
+	})
 	suite.Nil(err)
 	quotaItemList, err = suite.accessor.ListComputeQuotaItems(suite.DB(), &QuotaQueryParams{})
 	suite.Nil(err)

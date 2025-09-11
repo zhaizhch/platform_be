@@ -42,6 +42,16 @@ func (n *TreeNode[T, V]) AddChild(child *TreeNode[T, V]) {
 	n.children = append(n.children, child)
 }
 
+// RemoveChild removes a child node from the current node.
+func (n *TreeNode[T, V]) RemoveChild(child *TreeNode[T, V]) {
+	for i, c := range n.children {
+		if c.GetID() == child.GetID() {
+			n.children = append(n.children[:i], n.children[i+1:]...)
+			return
+		}
+	}
+}
+
 // FindNodeByID searches for a node with the specified id in the tree rooted at the current node.
 func (n *TreeNode[T, V]) FindNodeByID(id V) *TreeNode[T, V] {
 	if n.id == id {

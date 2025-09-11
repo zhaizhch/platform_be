@@ -154,3 +154,18 @@ func (s *QuotaManagerService) ListUserStorageQuota(ctx context.Context,
 ) (*pb.ListStorageQuotaResponse, error) {
 	return s.manager.ListStorageQuotas(ctx, req)
 }
+
+// DeleteQuota deletes the quota for a given entity.
+func (s *QuotaManagerService) DeleteQuota(ctx context.Context,
+	req *pb.DeleteQuotaRequest,
+) (*emptypb.Empty, error) {
+	// 收到请求就把它加入到retry里面，然后一直重试
+	if (req.EntityType == string(commonapi.Project) || req.EntityType == string(commonapi.Queue) ||
+		req.EntityType == string(commonapi.User)) &&
+		req.OrganizationId == "" {
+		return nil, errors.NewRPCError(codes.InvalidArguments,
+			"organization_id is required when entity_type is project or queue")
+	}
+	s.manager.DeleteQuota(ctx, req)
+	return &emptypb.Empty{}, nil
+}

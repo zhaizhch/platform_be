@@ -8,6 +8,8 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/client"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
+	cache "gitlab.bjuci.io/platform-be/internal/quotamanager/cache/computing_quota_cache"
+	storagequotacache "gitlab.bjuci.io/platform-be/internal/quotamanager/cache/storage_quota_cache"
 	"gitlab.bjuci.io/platform-be/internal/storagemanager/filesystem/mock"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbcenter "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
@@ -40,9 +42,13 @@ func (suite *AvailableQuotaSuite) SetupSuite() {
 		FakeK8S: true,
 	})
 	suite.manager = NewInternalQuotaManager(suite.DB(), fileSystem, resourceClient, NewFakeJobManager())
+	suite.manager.computingQuotaCache.(*cache.ComputingQuotaCache).InitForUT()
+	suite.manager.storageQuotaCache = &storagequotacache.StorageQuotaCache{}
 }
 
 func (suite *AvailableQuotaSuite) TearDownSuite() {
+	suite.manager.computingQuotaCache.(*cache.ComputingQuotaCache).InitForUT()
+	suite.manager.storageQuotaCache = &storagequotacache.StorageQuotaCache{}
 	suite.DatabaseSuite.TearDownSuite()
 }
 

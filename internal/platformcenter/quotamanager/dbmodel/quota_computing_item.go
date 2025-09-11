@@ -23,6 +23,7 @@ type QuotaQueryParams struct {
 	QuotaID      types.QuotaID
 	Priority     types.JobPriority
 	MachineModel string
+	IDs          []types.UUID
 }
 
 // CreateComputeQuotaItems defines the method to create computing quota items in the database
@@ -57,10 +58,17 @@ func (q *quotaAccessor) UpdateComputeQuotaItems(db *gorm.DB, quotaItems []*api.Q
 	return db.Save(quotaItems).Error
 }
 
-// DeleteComputeQuotaItems defines the method to delete computing quota items from the database
-func (q *quotaAccessor) DeleteComputeQuotaItems(db *gorm.DB, quotaItems []*api.QuotaComputingItem) error {
-	if len(quotaItems) == 0 {
-		return nil // No items to delete
+// DeleteComputeQuotaItems defines the method to delete computing quota items based on various parameters
+func (q *quotaAccessor) DeleteComputeQuotaItems(db *gorm.DB, params *QuotaQueryParams) error {
+	query := db.Model(&api.QuotaComputingItem{})
+	if params.QuotaID.IsEmpty() && len(params.IDs) == 0 {
+		return nil
 	}
-	return db.Delete(quotaItems).Error
+	if !params.QuotaID.IsEmpty() {
+		query = query.Where("quota_id = ?", params.QuotaID)
+	}
+	if len(params.IDs) != 0 {
+		query = query.Where("id IN ?", params.IDs)
+	}
+	return query.Delete(&api.QuotaComputingItem{}).Error
 }

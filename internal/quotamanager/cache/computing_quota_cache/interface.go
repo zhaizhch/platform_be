@@ -18,8 +18,8 @@ type Cache interface {
 	PutJobQuota(job *pbcommon.JobQuotaRequestDetail) (err error)
 	// UpdateTotalQuotaOfQueue updates the total quota of a queue. used for create queue and update queue.
 	UpdateTotalQuotaOfQueue(quotaID types.QuotaID, resource api.PriorityComputingQuotaMap)
-	// DeleteTotalQuotaByID deletes the total quota of a queue by its ID. used for delete queue.
-	DeleteTotalQuotaByID(quotaID types.QuotaID)
+	// DeleteQuotaByID deletes the total quota and used quota of a queue by its quota ID. used for delete queue.
+	DeleteQuotaByID(quotaID types.QuotaID)
 	// SetActiveConsumers sets the active consumers for each quotaID. used for failover.
 	SetActiveConsumers(consumers map[types.QuotaID]map[types.JobID]*ConsumerInfo)
 	// ClearActiveConsumers clears all active consumers. used for failover.

@@ -57,6 +57,11 @@ func newCache() Cache {
 	return qc
 }
 
+// InitForUT initialize Cache data for unit test
+func (qc *ComputingQuotaCache) InitForUT() {
+	qc.initialData()
+}
+
 // initialData initialize Cache data
 func (qc *ComputingQuotaCache) initialData() {
 	qc.totalQuota = make(api.QPComputingQuotaMap)
@@ -97,11 +102,12 @@ func (qc *ComputingQuotaCache) UpdateTotalQuotaOfQueue(quotaID types.QuotaID, re
 	qc.setTotalQuota(quotaID, resource)
 }
 
-// DeleteTotalQuotaByID delete one queue's totalQuota by quotaID
-func (qc *ComputingQuotaCache) DeleteTotalQuotaByID(quotaID types.QuotaID) {
+// DeleteQuotaByID delete one queue's totalQuota and usedQuota by quotaID
+func (qc *ComputingQuotaCache) DeleteQuotaByID(quotaID types.QuotaID) {
 	qc.Lock()
 	defer qc.Unlock()
 	delete(qc.totalQuota, quotaID)
+	delete(qc.usedQuota, quotaID)
 }
 
 // SetActiveConsumers sets the active consumers map and updates the used quota accordingly.

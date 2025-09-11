@@ -44,6 +44,8 @@ service QuotaManagerService{
   // 查询用户存储配额相关信息
   rpc ListUserStorageQuota (ListStorageQuotaRequest)
       returns (ListStorageQuotaResponse) {}
+  // 删除配额
+  rpc DeleteQuota(DeleteQuotaRequest) returns (google.protobuf.Empty) {}
 }
 
 message PreCheckQuotaRequest{ // 预检测job的资源申请是否合规的请求
@@ -128,4 +130,20 @@ message UserStorageQuota{ // 用户存储配额，表示一个用户的存储配
 
 message ListStorageQuotaResponse{ // 查询用户存储配额响应
   map<int64, UserStorageQuota> storage_quota_map = 1;// 用户存储配额映射，key为用户ID，value为用户存储配额信息
+}
+
+message DeleteQuotaRequest{
+  aipilot.v2.common.Header header= 1;
+
+  // delete current entity quota
+  // 实体类型，包括平台、组织、项目、队列、用户等
+  //用户info 或 entityID。用户存储配额就传入用户数据，平台组织项目队列就填entityID
+  oneof entity_or_user_info {
+    string entity_id = 11[(validate.rules).string = {uuid: true, ignore_empty: false}]; // 实体id;
+    UserStorageInfo user_info = 12;
+  }
+  string entity_type = 13[ (validate.rules).string = {in : [ "platform", "organization", "project", "queue" ]} ];
+  string organization_id = 14 [(validate.rules).string = {uuid: true, ignore_empty: true}]; // 组织ID
+  bool delete_computing_quota = 15; // 是否删除计算配额
+  bool delete_storage_quota = 16; // 是否删除存储配额
 }

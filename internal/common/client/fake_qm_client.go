@@ -42,6 +42,10 @@ func (fqm *FakeQMClient) GetAvailableQuota(ctx context.Context, in *quotamanager
 	return nil, nil
 }
 
+func (fqm *FakeQMClient) DeleteQuota(ctx context.Context, in *qmpb.DeleteQuotaRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) { //nolint // fake func
+	return nil, nil
+}
+
 func (fqm *FakeQMClient) UpdatePhysicalMachineModel(ctx context.Context, in *quotamanager.UpdatePhysicalMachineModelRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) {
 	return nil, nil
 }

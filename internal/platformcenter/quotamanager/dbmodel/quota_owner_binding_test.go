@@ -109,7 +109,7 @@ func (suite *QuotaOwnerBindingSuite) TestQuotaOwnerBinding() {
 	suite.Nil(err)
 	suite.Equal(1, len(quotaOwnerBindings7))
 	// delete rel quota owner binding
-	err = suite.accessor.DeleteQuotaOwnerBinding(suite.DB(), quotaOwnerBindings[0])
+	err = suite.accessor.DeleteQuotaOwnerBinding(suite.DB(), &QuotaQueryParams{QuotaID: quotaOwnerBindings[0].QuotaID})
 	suite.Nil(err)
 	quotaOwnerBindings8, err := suite.accessor.ListQuotaOwnerBindings(suite.DB(), &QuotaQueryParams{})
 	suite.Nil(err)

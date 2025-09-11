@@ -36,7 +36,17 @@ func (q *quotaAccessor) ListQuotaOwnerBindings(db *gorm.DB, params *QuotaQueryPa
 	return
 }
 
-// DeleteQuotaOwnerBinding defines a method to delete an existing quota owner binding from the database
-func (q *quotaAccessor) DeleteQuotaOwnerBinding(db *gorm.DB, quotaOwnerBinding *api.QuotaOwnerBinding) error {
-	return db.Delete(quotaOwnerBinding).Error
+// DeleteQuotaOwnerBinding defines a method to delete quota owner bindings based on various parameters
+func (q *quotaAccessor) DeleteQuotaOwnerBinding(db *gorm.DB, params *QuotaQueryParams) error {
+	if params.QuotaID.IsEmpty() && params.EntityID.IsEmpty() {
+		return nil
+	}
+	query := db.Model(&api.QuotaOwnerBinding{})
+	if !params.QuotaID.IsEmpty() {
+		query = query.Where("quota_id = ?", params.QuotaID)
+	}
+	if !params.EntityID.IsEmpty() {
+		query = query.Where("owner_id = ?", params.EntityID)
+	}
+	return query.Delete(&api.QuotaOwnerBinding{}).Error
 }
