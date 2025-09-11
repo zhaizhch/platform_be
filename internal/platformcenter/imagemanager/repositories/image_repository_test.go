@@ -149,7 +149,7 @@ func TestImageRepository_CRUD_and_Labels(t *testing.T) {
 	}
 
 	// List is not implemented in this repository; ensure it returns the sentinel error
-	if _, _, err := repo.List(ImageFilter{}, 0, 10); err == nil {
+	if _, _, err := repo.List(&ImageFilter{}, 0, 10); err == nil {
 		t.Fatalf("expected not implemented error for List")
 	}
 }
@@ -262,20 +262,26 @@ func TestGetFQIN_DBError(t *testing.T) {
 }
 
 func TestCreateUpdateList_NotImplemented(t *testing.T) {
-	db, _ := setupDBMock(t)
+	db, mock := setupDBMock(t)
 	repoIface, _ := NewImageRepository(db)
 	repo := repoIface.(*imageRepository)
 
-	// Create and Update are not implemented (no DB logic). Call them to cover the TODO paths.
+	// Create expects database transaction for actual implementation
+	mock.ExpectBegin()
+	mock.ExpectQuery(regexp.QuoteMeta("INSERT INTO \"images\"")).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("00000000-0000-0000-0000-000000000001"))
+	mock.ExpectCommit()
 	if err := repo.Create(&models.Image{}); err != nil {
-		t.Fatalf("Create should not error for unimplemented stub: %v", err)
+		t.Fatalf("Create should not error: %v", err)
 	}
+
+	// Update is a no-op stub
 	if err := repo.Update(&models.Image{}); err != nil {
-		t.Fatalf("Update should not error for unimplemented stub: %v", err)
+		t.Fatalf("Update should not error for stub: %v", err)
 	}
 
 	// List remains unimplemented
-	if _, _, err := repo.List(ImageFilter{}, 0, 10); err == nil {
+	if _, _, err := repo.List(&ImageFilter{}, 0, 10); err == nil {
 		t.Fatalf("expected not implemented error for List")
 	}
 }
@@ -285,10 +291,11 @@ func TestCreate_NilAndUpdate_Invalid(t *testing.T) {
 	repoIface, _ := NewImageRepository(db)
 	repo := repoIface.(*imageRepository)
 
-	// current implementation is a stub that returns nil; ensure calling with nil doesn't crash
-	if err := repo.Create(nil); err != nil {
-		t.Fatalf("Create nil stub should not error: %v", err)
+	// Create with nil should return error
+	if err := repo.Create(nil); err == nil {
+		t.Fatalf("Create nil should return error")
 	}
+	// Update is a no-op stub and should not error
 	if err := repo.Update(&models.Image{}); err != nil {
 		t.Fatalf("Update stub should not error: %v", err)
 	}
@@ -312,7 +319,27 @@ func TestList_WithNameFilter_NotImplemented(t *testing.T) {
 	repoIface, _ := NewImageRepository(db)
 	repo := repoIface.(*imageRepository)
 
-	if _, _, err := repo.List(ImageFilter{Name: "abc"}, 0, 10); err == nil {
+	if _, _, err := repo.List(&ImageFilter{Name: "abc"}, 0, 10); err == nil {
 		t.Fatalf("expected not implemented error for List with name filter")
+	}
+}
+
+func TestBegin(t *testing.T) {
+	db, mock := setupDBMock(t)
+	repoIface, _ := NewImageRepository(db)
+	repo := repoIface.(*imageRepository)
+
+	// Mock the Begin transaction
+	mock.ExpectBegin()
+
+	// Call Begin method
+	tx := repo.Begin()
+	if tx == nil {
+		t.Fatalf("expected non-nil transaction from Begin")
+	}
+
+	// Verify that tx.Error is nil (successful begin)
+	if tx.Error != nil {
+		t.Fatalf("expected no error from Begin, got: %v", tx.Error)
 	}
 }

@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -20,16 +21,21 @@ import (
 
 // fakeInternalService implements internalservice.InternalService for testing GetImage flows.
 type fakeInternalService struct {
-	img    *models.Image
-	labels []*models.ImageLabel
-	err    error
+	getImageReturnImg    *models.Image
+	getImageReturnLabels []*models.ImageLabel
+	getImageReturnErr    error
+
+	createImageFunc func(req *internalservice.CreateImageRequest) (*models.Image, string, error)
 }
 
 func (f *fakeInternalService) CreateImage(req *internalservice.CreateImageRequest) (*models.Image, string, error) {
+	if f.createImageFunc != nil {
+		return f.createImageFunc(req)
+	}
 	return nil, "", nil
 }
 func (f *fakeInternalService) GetImage(id types.UUID) (*models.Image, []*models.ImageLabel, error) {
-	return f.img, f.labels, f.err
+	return f.getImageReturnImg, f.getImageReturnLabels, f.getImageReturnErr
 }
 func (f *fakeInternalService) ListImages(filter repositories.ImageFilter, offset, limit int) ([]*models.Image, int, error) {
 	return nil, 0, nil
@@ -120,14 +126,14 @@ func TestGetImage_HeaderValidationAndFlows(t *testing.T) {
 	// valid header but internal returns ImageNotFound
 	hdr := types.NewHeader("", "", 11)
 	nf := comerrors.NewRPCError(codes.ImageNotFound, "nf")
-	svc = &Service{internalService: &fakeInternalService{err: nf}}
+	svc = &Service{internalService: &fakeInternalService{getImageReturnErr: nf}}
 	_, err = svc.GetImage(context.Background(), &proto.GetImageRequest{Header: hdr, Id: types.NewUUID().String()})
 	if err == nil || !comerrors.IsError(err, codes.ImageNotFound) {
 		t.Fatalf("expected ImageNotFound RPC error, got: %v", err)
 	}
 
 	// internal returns other error -> GetImageFailed
-	svc = &Service{internalService: &fakeInternalService{err: errGeneric("boom")}}
+	svc = &Service{internalService: &fakeInternalService{getImageReturnErr: errGeneric("boom")}}
 	_, err = svc.GetImage(context.Background(), &proto.GetImageRequest{Header: hdr, Id: types.NewUUID().String()})
 	if err == nil || !comerrors.IsError(err, codes.GetImageFailed) {
 		t.Fatalf("expected GetImageFailed RPC error, got: %v", err)
@@ -136,7 +142,7 @@ func TestGetImage_HeaderValidationAndFlows(t *testing.T) {
 	// permission denied: owner mismatch
 	uuid := types.MustParseUUID("00000000-0000-0000-0000-000000000200")
 	img := &models.Image{ID: uuid, OwnerType: types.OwnerTypeUser, OwnerID: "999"}
-	svc = &Service{internalService: &fakeInternalService{img: img, labels: nil, err: nil}}
+	svc = &Service{internalService: &fakeInternalService{getImageReturnImg: img, getImageReturnLabels: nil, getImageReturnErr: nil}}
 	_, err = svc.GetImage(context.Background(), &proto.GetImageRequest{Header: hdr, Id: uuid.String()})
 	if err == nil || !comerrors.IsError(err, codes.ImagePermissionDenied) {
 		t.Fatalf("expected ImagePermissionDenied, got: %v", err)
@@ -145,7 +151,7 @@ func TestGetImage_HeaderValidationAndFlows(t *testing.T) {
 	// success path
 	img2 := &models.Image{ID: uuid, OwnerType: types.OwnerTypeUser, OwnerID: "11", Name: "n", Tag: "t", CreatedAt: time.Now(), UpdatedAt: time.Now()}
 	lbl := []*models.ImageLabel{{Key: "k", Value: "v"}}
-	svc = &Service{internalService: &fakeInternalService{img: img2, labels: lbl, err: nil}}
+	svc = &Service{internalService: &fakeInternalService{getImageReturnImg: img2, getImageReturnLabels: lbl, getImageReturnErr: nil}}
 	resp, err := svc.GetImage(context.Background(), &proto.GetImageRequest{Header: hdr, Id: uuid.String()})
 	if err != nil {
 		t.Fatalf("unexpected error on success path: %v", err)
@@ -157,11 +163,6 @@ func TestGetImage_HeaderValidationAndFlows(t *testing.T) {
 
 func TestService_UnimplementedRPCs_NoPanic_Coverage(t *testing.T) {
 	svc := &Service{}
-
-	// CreateImage
-	if resp, err := svc.CreateImage(context.Background(), &proto.CreateImageRequest{}); resp != nil || err != nil {
-		t.Fatalf("CreateImage should return (nil, nil) for unimplemented: resp=%v err=%v", resp, err)
-	}
 
 	// ListImages
 	if resp, err := svc.ListImages(context.Background(), &proto.ListImagesRequest{}); resp != nil || err != nil {
@@ -230,5 +231,272 @@ func TestNewService_ErrorBranches(t *testing.T) {
 	}
 	if _, err := NewService(&gorm.DB{}); err == nil {
 		t.Fatalf("expected error when internal service constructor fails")
+	}
+}
+
+func TestCreateImage_ValidationAndFlows(t *testing.T) {
+	// 测试空header
+	svc := &Service{internalService: &fakeInternalService{}}
+	_, err := svc.CreateImage(context.Background(), &proto.CreateImageRequest{Header: nil})
+	if err == nil {
+		t.Fatalf("expected error for nil header")
+	}
+
+	// 测试无效的source type
+	hdr := types.NewHeader("", "", 11)
+	_, err = svc.CreateImage(context.Background(), &proto.CreateImageRequest{
+		Header:     hdr,
+		SourceType: "invalid",
+	})
+	if err == nil {
+		t.Fatalf("expected error for invalid source type")
+	}
+
+	// 测试build source type（应该返回错误，因为只支持import）
+	_, err = svc.CreateImage(context.Background(), &proto.CreateImageRequest{
+		Header:     hdr,
+		SourceType: "build",
+	})
+	if err == nil {
+		t.Fatalf("expected error for build source type")
+	}
+
+	// 测试internal service返回错误
+	svc = &Service{internalService: &fakeInternalService{
+		createImageFunc: func(_ *internalservice.CreateImageRequest) (*models.Image, string, error) {
+			return nil, "", errors.New("create failed")
+		},
+	}}
+	_, err = svc.CreateImage(context.Background(), &proto.CreateImageRequest{
+		Header:     hdr,
+		SourceType: "import",
+		Name:       "test",
+		Tag:        "v1",
+	})
+	if err == nil {
+		t.Fatalf("expected error when internal service fails")
+	}
+
+	// 测试成功路径，包含标签
+	expectedImage := &models.Image{ID: types.NewUUID()}
+	expectedOperationID := "test-operation-id"
+	svc = &Service{internalService: &fakeInternalService{
+		createImageFunc: func(_ *internalservice.CreateImageRequest) (*models.Image, string, error) {
+			return expectedImage, expectedOperationID, nil
+		},
+	}}
+	resp, err := svc.CreateImage(context.Background(), &proto.CreateImageRequest{
+		Header:     types.NewHeader("00000000-0000-0000-0000-000000000001", "00000000-0000-0000-0000-000000000002", 11),
+		SourceType: "import",
+		Name:       "test",
+		Tag:        "v1",
+		Labels:     []*proto.ImageLabel{{Key: "env", Value: "prod"}},
+	})
+	if err != nil {
+		t.Fatalf("unexpected error on success path: %v", err)
+	}
+	if resp == nil || resp.Id != expectedImage.ID.String() || resp.OperationId != expectedOperationID {
+		t.Fatalf("unexpected response: %+v, expected id: %s, expected operation id: %s", resp, expectedImage.ID.String(), expectedOperationID)
+	}
+}
+
+func TestCreateImage_WithoutLabels(t *testing.T) {
+	// 测试成功路径，不包含标签
+	expectedImage := &models.Image{ID: types.NewUUID()}
+	expectedOperationID := "test-operation-id-2"
+	svc := &Service{internalService: &fakeInternalService{
+		createImageFunc: func(req *internalservice.CreateImageRequest) (*models.Image, string, error) {
+			// 验证标签为空
+			if len(req.Labels) != 0 {
+				t.Fatalf("expected no labels, got %d", len(req.Labels))
+			}
+			return expectedImage, expectedOperationID, nil
+		},
+	}}
+	resp, err := svc.CreateImage(context.Background(), &proto.CreateImageRequest{
+		Header:     types.NewHeader("00000000-0000-0000-0000-000000000001", "00000000-0000-0000-0000-000000000002", 11),
+		SourceType: "import",
+		Name:       "test",
+		Tag:        "v1",
+		// 没有标签
+	})
+	if err != nil {
+		t.Fatalf("unexpected error on success path: %v", err)
+	}
+	if resp == nil || resp.Id != expectedImage.ID.String() || resp.OperationId != expectedOperationID {
+		t.Fatalf("unexpected response: %+v, expected id: %s, expected operation id: %s", resp, expectedImage.ID.String(), expectedOperationID)
+	}
+}
+
+func TestCreateImage_InternalServiceError(t *testing.T) {
+	// Test CreateImage when internal service returns error - this should cover the missing error path
+	svc := &Service{internalService: &fakeInternalService{
+		createImageFunc: func(_ *internalservice.CreateImageRequest) (*models.Image, string, error) {
+			return nil, "", errors.New("database connection failed")
+		},
+	}}
+
+	_, err := svc.CreateImage(context.Background(), &proto.CreateImageRequest{
+		Header:     types.NewHeader("00000000-0000-0000-0000-000000000001", "00000000-0000-0000-0000-000000000002", 11),
+		SourceType: "import",
+		Name:       "test",
+		Tag:        "v1",
+	})
+	if err == nil {
+		t.Fatalf("expected error when internal service fails")
+	}
+
+	// Verify it's the correct error type
+	if !comerrors.IsError(err, codes.ImageOperationFailed) {
+		t.Fatalf("expected ImageOperationFailed error, got: %v", err)
+	}
+}
+
+// Additional comprehensive tests to ensure 100% coverage
+func TestCreateImage_HeaderValidation(t *testing.T) {
+	svc := &Service{internalService: &fakeInternalService{}}
+
+	// Test with various header validation scenarios
+	_, err := svc.CreateImage(context.Background(), &proto.CreateImageRequest{
+		Header: nil,
+	})
+	if err == nil {
+		t.Fatalf("expected error for nil header")
+	}
+}
+
+func TestCreateImage_AllSourceTypeVariants(t *testing.T) {
+	svc := &Service{internalService: &fakeInternalService{}}
+	hdr := types.NewHeader("00000000-0000-0000-0000-000000000001", "00000000-0000-0000-0000-000000000002", 11)
+
+	// Test all non-import source types to ensure the branch is fully covered
+	testCases := []string{"build", "save", "copy", "unknown", "export", ""}
+
+	for _, sourceType := range testCases {
+		_, err := svc.CreateImage(context.Background(), &proto.CreateImageRequest{
+			Header:     hdr,
+			SourceType: sourceType,
+			Name:       "test",
+			Tag:        "v1",
+		})
+		if err == nil {
+			t.Fatalf("expected error for source type %s", sourceType)
+		}
+
+		// Verify it's the correct error type
+		if !comerrors.IsError(err, codes.InvalidArguments) {
+			t.Fatalf("expected InvalidArguments error for source type %s, got: %v", sourceType, err)
+		}
+	}
+}
+
+func TestCreateImage_LabelProcessing(t *testing.T) {
+	// Test CreateImage with various label configurations
+	expectedImage := &models.Image{ID: types.NewUUID()}
+	expectedOperationID := "test-operation-id"
+
+	// Test with multiple labels
+	svc := &Service{internalService: &fakeInternalService{
+		createImageFunc: func(req *internalservice.CreateImageRequest) (*models.Image, string, error) {
+			// Verify all labels are processed
+			if len(req.Labels) != 3 {
+				t.Fatalf("expected 3 labels, got %d", len(req.Labels))
+			}
+			return expectedImage, expectedOperationID, nil
+		},
+	}}
+
+	_, err := svc.CreateImage(context.Background(), &proto.CreateImageRequest{
+		Header:     types.NewHeader("00000000-0000-0000-0000-000000000001", "00000000-0000-0000-0000-000000000002", 11),
+		SourceType: "import",
+		Name:       "test",
+		Tag:        "v1",
+		Labels: []*proto.ImageLabel{
+			{Key: "env", Value: "prod"},
+			{Key: "version", Value: "1.0"},
+			{Key: "app", Value: "test"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestCreateImage_EmptyStringFields(t *testing.T) {
+	// Test CreateImage with empty string fields to ensure all code paths are covered
+	expectedImage := &models.Image{ID: types.NewUUID()}
+	expectedOperationID := "test-operation-id"
+
+	svc := &Service{internalService: &fakeInternalService{
+		createImageFunc: func(_ *internalservice.CreateImageRequest) (*models.Image, string, error) {
+			return expectedImage, expectedOperationID, nil
+		},
+	}}
+
+	_, err := svc.CreateImage(context.Background(), &proto.CreateImageRequest{
+		Header:      types.NewHeader("00000000-0000-0000-0000-000000000001", "00000000-0000-0000-0000-000000000002", 11),
+		SourceType:  "import",
+		Name:        "test",
+		Tag:         "v1",
+		From:        "",         // Empty from field
+		Description: "",         // Empty description
+		UsedFor:     []string{}, // Empty usedFor array
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestCreateImage_DetailedSuccessPath(t *testing.T) {
+	// Test with all fields populated to ensure full coverage
+	expectedImage := &models.Image{ID: types.NewUUID()}
+	expectedOperationID := "detailed-operation-id"
+
+	svc := &Service{internalService: &fakeInternalService{
+		createImageFunc: func(req *internalservice.CreateImageRequest) (*models.Image, string, error) {
+			// Verify all request fields are properly set
+			if req.Name != "detailed-test" {
+				t.Fatalf("expected name 'detailed-test', got %s", req.Name)
+			}
+			if req.Tag != "v2.0" {
+				t.Fatalf("expected tag 'v2.0', got %s", req.Tag)
+			}
+			if req.From != "source-registry/image:tag" {
+				t.Fatalf("expected from 'source-registry/image:tag', got %s", req.From)
+			}
+			if req.Description != "Detailed test image" {
+				t.Fatalf("expected description 'Detailed test image', got %s", req.Description)
+			}
+			if len(req.UsedFor) != 2 {
+				t.Fatalf("expected 2 usedFor items, got %d", len(req.UsedFor))
+			}
+			return expectedImage, expectedOperationID, nil
+		},
+	}}
+
+	resp, err := svc.CreateImage(context.Background(), &proto.CreateImageRequest{
+		Header:      types.NewHeader("00000000-0000-0000-0000-000000000001", "00000000-0000-0000-0000-000000000002", 42),
+		SourceType:  "import",
+		Name:        "detailed-test",
+		Tag:         "v2.0",
+		From:        "source-registry/image:tag",
+		Description: "Detailed test image",
+		UsedFor:     []string{"training", "inference"},
+		Labels: []*proto.ImageLabel{
+			{Key: "component", Value: "ml-model"},
+			{Key: "stage", Value: "production"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if resp == nil {
+		t.Fatalf("expected non-nil response")
+	}
+	if resp.Id != expectedImage.ID.String() {
+		t.Fatalf("expected id %s, got %s", expectedImage.ID.String(), resp.Id)
+	}
+	if resp.OperationId != expectedOperationID {
+		t.Fatalf("expected operation id %s, got %s", expectedOperationID, resp.OperationId)
 	}
 }

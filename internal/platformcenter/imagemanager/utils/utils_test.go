@@ -76,7 +76,7 @@ func TestToProtoImage_FieldMappings_StatusAndType(t *testing.T) {
 func TestToProtoUsedFor(t *testing.T) {
 	// set bits 0 and 2 (common, training)
 	b := models.Bit16((1 << 0) | (1 << 2))
-	res := toProtoUsedFor(b)
+	res := ToProtoUsedFor(b)
 	if len(res) != 2 || res[0] != "common" || res[1] != "training" {
 		t.Fatalf("unexpected usedfor: %v", res)
 	}
@@ -143,10 +143,10 @@ func TestCheckImageOwnerPermission_UserProjectOrgPlatform(t *testing.T) {
 }
 
 func TestStrconvParseIntSafe(t *testing.T) {
-	if _, err := strconvParseIntSafe(""); err == nil {
+	if _, err := StrconvParseIntSafe(""); err == nil {
 		t.Fatalf("expected error for empty string")
 	}
-	v, err := strconvParseIntSafe("123")
+	v, err := StrconvParseIntSafe("123")
 	if err != nil || v != 123 {
 		t.Fatalf("unexpected parse result: %d %v", v, err)
 	}
@@ -230,19 +230,145 @@ func TestToProtoImage_OptionalFields_Labels_Source_Owner(t *testing.T) {
 }
 
 func TestToProtoOwnerType_AllCases(t *testing.T) {
-	if toProtoOwnerType(types.OwnerTypeUser) != "user" {
+	if ToProtoOwnerType(types.OwnerTypeUser) != "user" {
 		t.Fatalf("owner user mapping failed")
 	}
-	if toProtoOwnerType(types.OwnerTypeProject) != "project" {
+	if ToProtoOwnerType(types.OwnerTypeProject) != "project" {
 		t.Fatalf("owner project mapping failed")
 	}
-	if toProtoOwnerType(types.OwnerTypeOrganization) != "organization" {
+	if ToProtoOwnerType(types.OwnerTypeOrganization) != "organization" {
 		t.Fatalf("owner organization mapping failed")
 	}
-	if toProtoOwnerType(types.OwnerTypePlatform) != "platform" {
+	if ToProtoOwnerType(types.OwnerTypePlatform) != "platform" {
 		t.Fatalf("owner platform mapping failed")
 	}
-	if toProtoOwnerType(types.OwnerType(9999)) != "" {
+	if ToProtoOwnerType(types.OwnerType(9999)) != "" {
 		t.Fatalf("owner default mapping failed")
+	}
+}
+
+func TestToModelUsedFor(t *testing.T) {
+	// 测试空列表
+	if ToModelUsedFor(nil) != 0 {
+		t.Fatalf("expected 0 for nil usedFor")
+	}
+
+	// 测试单个用途
+	bit := ToModelUsedFor([]string{"common"})
+	if bit != 1 {
+		t.Fatalf("expected 1 for common, got %d", bit)
+	}
+
+	// 测试多个用途
+	bit = ToModelUsedFor([]string{"common", "training", "development"})
+	expected := models.Bit16((1 << 0) | (1 << 2) | (1 << 4))
+	if bit != expected {
+		t.Fatalf("expected %d, got %d", expected, bit)
+	}
+
+	// 测试未知用途（应该被忽略）
+	bit = ToModelUsedFor([]string{"common", "unknown"})
+	if bit != 1 {
+		t.Fatalf("expected 1 for common + unknown, got %d", bit)
+	}
+}
+
+func TestGenerateRepoName(t *testing.T) {
+	// 测试用户owner
+	result := GenerateRepoName(types.OwnerTypeUser, "123", "my-image", "v1")
+	expected := "user-123/my-image:v1"
+	if result != expected {
+		t.Fatalf("expected %s, got %s", expected, result)
+	}
+
+	// 测试项目owner
+	result = GenerateRepoName(types.OwnerTypeProject, "project-456", "my-image", "v1")
+	expected = "project-456/my-image:v1"
+	if result != expected {
+		t.Fatalf("expected %s, got %s", expected, result)
+	}
+}
+
+func TestGenerateFQIN(t *testing.T) {
+	result := GenerateFQIN("registry.example.com", "my-project", "my-repo")
+	expected := "registry.example.com/my-project/my-repo"
+	if result != expected {
+		t.Fatalf("expected %s, got %s", expected, result)
+	}
+}
+
+func TestGetImageConfig(t *testing.T) {
+	config := GetImageConfig()
+	if config == nil {
+		t.Fatalf("expected non-nil config")
+	}
+}
+
+func TestToModelOwnerType(t *testing.T) {
+	// 测试所有有效的owner type
+	if ToModelOwnerType("user") != types.OwnerTypeUser {
+		t.Fatalf("expected OwnerTypeUser for 'user'")
+	}
+	if ToModelOwnerType("project") != types.OwnerTypeProject {
+		t.Fatalf("expected OwnerTypeProject for 'project'")
+	}
+	if ToModelOwnerType("organization") != types.OwnerTypeOrganization {
+		t.Fatalf("expected OwnerTypeOrganization for 'organization'")
+	}
+	if ToModelOwnerType("platform") != types.OwnerTypePlatform {
+		t.Fatalf("expected OwnerTypePlatform for 'platform'")
+	}
+	// 测试未知类型，应该返回默认值 OwnerTypeUser
+	if ToModelOwnerType("unknown") != types.OwnerTypeUser {
+		t.Fatalf("expected OwnerTypeUser for unknown owner type")
+	}
+	if ToModelOwnerType("") != types.OwnerTypeUser {
+		t.Fatalf("expected OwnerTypeUser for empty owner type")
+	}
+}
+
+func TestToModelSourceType(t *testing.T) {
+	// 测试所有有效的source type
+	if ToModelSourceType("import") != models.Import {
+		t.Fatalf("expected Import for 'import'")
+	}
+	if ToModelSourceType("build") != models.Build {
+		t.Fatalf("expected Build for 'build'")
+	}
+	if ToModelSourceType("save") != models.Save {
+		t.Fatalf("expected Save for 'save'")
+	}
+	if ToModelSourceType("copy") != models.Copy {
+		t.Fatalf("expected Copy for 'copy'")
+	}
+
+	// 测试未知类型，应该返回默认值 Import
+	if ToModelSourceType("unknown") != models.Import {
+		t.Fatalf("expected Import for unknown source type")
+	}
+	if ToModelSourceType("") != models.Import {
+		t.Fatalf("expected Import for empty source type")
+	}
+}
+
+func TestToModelUsedFor_AdditionalCases(t *testing.T) {
+	// 测试所有单独的用途
+	testCases := map[string]models.Bit16{
+		"inference":       1 << 1,
+		"data_preprocess": 1 << 3,
+	}
+
+	for usedFor, expected := range testCases {
+		result := ToModelUsedFor([]string{usedFor})
+		if result != expected {
+			t.Fatalf("expected %d for %s, got %d", expected, usedFor, result)
+		}
+	}
+
+	// 测试重复的用途（应该没有影响）
+	bit := ToModelUsedFor([]string{"common", "common", "training"})
+	expected := models.Bit16((1 << 0) | (1 << 2))
+	if bit != expected {
+		t.Fatalf("expected %d for duplicate common, got %d", expected, bit)
 	}
 }

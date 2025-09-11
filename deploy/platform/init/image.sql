@@ -18,7 +18,7 @@ INSERT INTO images (
     1,
     '1',
     4,
-    'hub.bjuci.io/ai-platform/aipilot-runtime-dl-rt25.1-py3.12:1.6.0-amd64',
+    'aipilot-runtime-dl-rt25.1-py3.12:1.6.0-amd64',
     CURRENT_TIMESTAMP,
     CURRENT_TIMESTAMP
 ) ON CONFLICT (id) DO NOTHING;
@@ -58,7 +58,7 @@ INSERT INTO images (
     1,
     '1',
     4,
-    'hub.bjuci.io/ai-platform/aipilot-runtime-vllm-cpu-rt25.1-py3.12:1.6.0-amd64',
+    'aipilot-runtime-vllm-cpu-rt25.1-py3.12:1.6.0-amd64',
     CURRENT_TIMESTAMP,
     CURRENT_TIMESTAMP
 ) ON CONFLICT (id) DO NOTHING;
@@ -98,7 +98,7 @@ INSERT INTO images (
     1,
     '1',
     4,
-    'hub.bjuci.io/ai-platform/aipilot-runtime-vllm-rt25.1-py3.12:1.6.0-amd64',
+    'aipilot-runtime-vllm-rt25.1-py3.12:1.6.0-amd64',
     CURRENT_TIMESTAMP,
     CURRENT_TIMESTAMP
 ) ON CONFLICT (id) DO NOTHING;
@@ -138,7 +138,7 @@ INSERT INTO images (
     1,
     '1',
     4,
-    'hub.bjuci.io/ai-platform/mr-bi150-4.2.0-x86-ubuntu20.04-py3.10-poc-llm-finetune:v1.3',
+    'mr-bi150-4.2.0-x86-ubuntu20.04-py3.10-poc-llm-finetune:v1.3',
     CURRENT_TIMESTAMP,
     CURRENT_TIMESTAMP
 ) ON CONFLICT (id) DO NOTHING;
@@ -178,7 +178,7 @@ INSERT INTO images (
     1,
     '1',
     4,
-    'hub.bjuci.io/ai-platform/mr-bi150-4.2.0-x86-ubuntu20.04-py3.10-customer-qwen3:v1.0',
+    'mr-bi150-4.2.0-x86-ubuntu20.04-py3.10-customer-qwen3:v1.0',
     CURRENT_TIMESTAMP,
     CURRENT_TIMESTAMP
 ) ON CONFLICT (id) DO NOTHING;

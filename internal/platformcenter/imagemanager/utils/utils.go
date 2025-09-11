@@ -1,4 +1,4 @@
-// utils 包包含模型与 proto 之间的转换工具函数。
+// Package utils 包含模型与 proto 之间的转换工具函数。
 package utils
 
 import (
@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"time"
 
+	"gitlab.bjuci.io/platform-be/internal/common/config"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/models"
 	proto "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/imagemanager"
@@ -39,11 +40,11 @@ func ToProtoImage(image *models.Image, labels []*models.ImageLabel) *proto.Image
 		Size:           image.Size,
 		CreatorId:      image.CreatorID,
 		OwnerId:        image.OwnerID,
-		OwnerType:      toProtoOwnerType(image.OwnerType),
+		OwnerType:      ToProtoOwnerType(image.OwnerType),
 		ClusterId:      clusterIDStr,
 		ProjectId:      projectIDStr,
 		OrganizationId: organizationIDStr,
-		SourceType:     toProtoSourceType(image.SourceType),
+		SourceType:     ToProtoSourceType(image.SourceType),
 		From:           image.SourceFrom,
 		CreatedAt:      image.CreatedAt.Format(time.RFC3339),
 		UpdatedAt:      image.UpdatedAt.Format(time.RFC3339),
@@ -88,7 +89,7 @@ func ToProtoImage(image *models.Image, labels []*models.ImageLabel) *proto.Image
 	}
 
 	// 转换用途位掩码为字符串列表
-	pbImage.UsedFor = toProtoUsedFor(image.UsedFor)
+	pbImage.UsedFor = ToProtoUsedFor(image.UsedFor)
 
 	// 转换标签列表
 	for _, label := range labels {
@@ -104,8 +105,8 @@ func ToProtoImage(image *models.Image, labels []*models.ImageLabel) *proto.Image
 	return pbImage
 }
 
-// toProtoOwnerType 将内部 OwnerType 枚举转换为 proto 中的字符串表示。
-func toProtoOwnerType(ot types.OwnerType) string {
+// ToProtoOwnerType 将内部 OwnerType 枚举转换为 proto 中的字符串表示。
+func ToProtoOwnerType(ot types.OwnerType) string {
 	switch ot {
 	case types.OwnerTypeUser:
 		return "user"
@@ -120,8 +121,24 @@ func toProtoOwnerType(ot types.OwnerType) string {
 	}
 }
 
-// toProtoSourceType 将内部 SourceType 枚举转换为 proto 中的字符串表示。
-func toProtoSourceType(st models.SourceType) string {
+// ToModelOwnerType 将 proto 中的字符串表示转换为内部 OwnerType 枚举。
+func ToModelOwnerType(ot string) types.OwnerType {
+	switch ot {
+	case "user":
+		return types.OwnerTypeUser
+	case "project":
+		return types.OwnerTypeProject
+	case "organization":
+		return types.OwnerTypeOrganization
+	case "platform":
+		return types.OwnerTypePlatform
+	default:
+		return types.OwnerTypeUser
+	}
+}
+
+// ToProtoSourceType 将内部 SourceType 枚举转换为 proto 中的字符串表示。
+func ToProtoSourceType(st models.SourceType) string {
 	switch st {
 	case models.Import:
 		return "import"
@@ -136,9 +153,25 @@ func toProtoSourceType(st models.SourceType) string {
 	}
 }
 
-// toProtoUsedFor 将位掩码（uint16/byte）转换为用途字符串列表，
+// ToModelSourceType 将proto中的字符串转换为内部的SourceType类型
+func ToModelSourceType(st string) models.SourceType {
+	switch st {
+	case "import":
+		return models.Import
+	case "build":
+		return models.Build
+	case "save":
+		return models.Save
+	case "copy":
+		return models.Copy
+	default:
+		return models.Import
+	}
+}
+
+// ToProtoUsedFor 将位掩码（uint16/byte）转换为用途字符串列表，
 // 位定义（LSB -> MSB）：common, inference, training, data_preprocess, development。
-func toProtoUsedFor(bit models.Bit16) []string {
+func ToProtoUsedFor(bit models.Bit16) []string {
 	var usedFor []string
 	if bit&(1<<0) != 0 {
 		usedFor = append(usedFor, "common")
@@ -158,6 +191,27 @@ func toProtoUsedFor(bit models.Bit16) []string {
 	return usedFor
 }
 
+// ToModelUsedFor 将用途字符串列表转换为位掩码（uint16/byte），
+// 位定义（LSB -> MSB）：common, inference, training, data_preprocess, development。
+func ToModelUsedFor(usedFor []string) models.Bit16 {
+	var bit models.Bit16
+	for _, uf := range usedFor {
+		switch uf {
+		case "common":
+			bit |= 1 << 0
+		case "inference":
+			bit |= 1 << 1
+		case "training":
+			bit |= 1 << 2
+		case "data_preprocess":
+			bit |= 1 << 3
+		case "development":
+			bit |= 1 << 4
+		}
+	}
+	return bit
+}
+
 // CheckImageOwnerPermission 检查当前请求主体（userID / organizationID / projectID）是否有权限访问指定镜像。
 // 返回 nil 表示有权限，返回 error 表示无权限并包含可直接展示给上层的错误信息。
 func CheckImageOwnerPermission(image *models.Image, userID int64, organizationID, projectID types.UUID) error {
@@ -167,7 +221,7 @@ func CheckImageOwnerPermission(image *models.Image, userID int64, organizationID
 
 	switch image.OwnerType {
 	case types.OwnerTypeUser:
-		ownerIDInt64, err := strconvParseIntSafe(image.OwnerID)
+		ownerIDInt64, err := StrconvParseIntSafe(image.OwnerID)
 		if err != nil || ownerIDInt64 != userID {
 			return fmt.Errorf("you do not have permission to access image %s", image.ID)
 		}
@@ -186,10 +240,28 @@ func CheckImageOwnerPermission(image *models.Image, userID int64, organizationID
 	return nil
 }
 
-// strconvParseIntSafe is a tiny helper to parse string->int64.
-func strconvParseIntSafe(s string) (int64, error) {
+// StrconvParseIntSafe is a tiny helper to parse string->int64.
+func StrconvParseIntSafe(s string) (int64, error) {
 	if s == "" {
 		return 0, fmt.Errorf("empty id")
 	}
 	return strconv.ParseInt(s, 10, 64)
+}
+
+// GenerateRepoName 根据ownerType及ID生成镜像的Repository name
+func GenerateRepoName(ownerType types.OwnerType, ownerID string, imageName string, imageTag string) string {
+	if ownerType == types.OwnerTypeUser {
+		return fmt.Sprintf("user-%s/%s:%s", ownerID, imageName, imageTag)
+	}
+	return fmt.Sprintf("%s/%s:%s", ownerID, imageName, imageTag)
+}
+
+// GetImageConfig 获取镜像配置
+func GetImageConfig() *config.ImageConfig {
+	return &config.GetConfig().Image
+}
+
+// GenerateFQIN 生成镜像FQIN
+func GenerateFQIN(registry string, project string, repo string) string {
+	return fmt.Sprintf("%s/%s/%s", registry, project, repo)
 }
