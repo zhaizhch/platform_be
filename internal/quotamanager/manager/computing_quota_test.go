@@ -503,4 +503,38 @@ func (suite *ComputingQuotaManagerSuite) TestUpdateComputingQuota() {
 	suite.NotEmpty(err)
 	suite.T().Logf("expected error: %v", err)
 	suite.Contains(err.Error(), "active job used quota exceed the new quota")
+	// 场景九： 删除队列的所有配额
+	suite.manager.computingQuotaCache.ClearActiveConsumers()
+	err = suite.manager.UpdateComputingQuota(context.Background(), &pb.UpdateComputingQuotaRequest{
+		Header: &pbcommon.Header{
+			User: &pbcommon.User{
+				Id: 1001,
+			},
+		},
+		EntityType:          string(commonapi.Queue),
+		EntityId:            types.MustParseUUID("00000000-0000-0000-0000-000000000004").String(),
+		ComputingQuotaItems: []*pbcommon.ComputingQuotaRequestItem{},
+	})
+	suite.Nil(err)
+	queueQuota, err := suite.manager.centerManager.GetQuota(context.Background(), &pb.GetQuotaRequest{
+		EntityType: string(commonapi.Queue),
+		EntityId:   types.MustParseUUID("00000000-0000-0000-0000-000000000004").String(),
+	})
+	suite.Nil(err)
+	suite.T().Logf("queueQuota: %v", queueQuota)
+	suite.Equal(0, len(queueQuota.Quota.QuotaInfo.ComputingQuotaItemList))
+	suite.Equal(0, len(queueQuota.Used.QuotaInfo.ComputingQuotaItemList))
+	suite.Equal(0, len(queueQuota.Available.QuotaInfo.ComputingQuotaItemList))
+	// 删除项目所有的配额
+	err = suite.manager.UpdateComputingQuota(context.Background(), &pb.UpdateComputingQuotaRequest{
+		Header: &pbcommon.Header{
+			User: &pbcommon.User{
+				Id: 1001,
+			},
+		},
+		EntityType:          string(commonapi.Project),
+		EntityId:            types.MustParseUUID("00000000-0000-0000-0000-000000000003").String(),
+		ComputingQuotaItems: []*pbcommon.ComputingQuotaRequestItem{},
+	})
+	suite.Nil(err)
 }

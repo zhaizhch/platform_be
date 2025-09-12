@@ -149,6 +149,7 @@ func (m *InternalQuotaManager) updateComputingQuota(
 		m.computingQuotaCache.GetQuotaRootNode().FindNodeByID(node.GetID()).SetQuota(quotaPriorityMap)
 		if node.GetEntityIntType() == api2.EntityIntQueue {
 			m.computingQuotaCache.UpdateTotalQuotaOfQueue(node.GetQuotaID(), quotaPriorityMap)
+			// TODO: zhaizhicheng 更新volcano的queue
 		}
 		return nil
 	})

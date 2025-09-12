@@ -113,6 +113,7 @@ func (qc *ComputingQuotaCache) SetActiveConsumers(consumers map[types.QuotaID]ma
 // ClearActiveConsumers clears all active consumers and updates the used quota accordingly.
 func (qc *ComputingQuotaCache) ClearActiveConsumers() {
 	qc.activeJobs = make(map[types.QuotaID]map[types.JobID]*ConsumerInfo)
+	qc.usedQuota = make(api.QPComputingQuotaMap)
 	qc.updateUsedQuota()
 }
 
