@@ -2,13 +2,16 @@ package repo
 
 import (
 	"context"
+	"errors"
 	"testing"
+	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/api"
 
 	"github.com/stretchr/testify/suite"
 	"gorm.io/datatypes"
+	"gorm.io/gorm"
 )
 
 type TicketRepoSuite struct {
@@ -41,7 +44,7 @@ func (suite *TicketRepoSuite) TestCreateTicket() {
 		Title:       "Test Ticket",
 		Description: stringPtr("Test Description"),
 		Status:      "TO_BE_PROCESSED",
-		Type:        "DATA_IMPORT",
+		Type:        api.TicketTypeDataImport.String(),
 		CreatorID:   1,
 		ExtraInfo:   datatypes.JSON([]byte(`{"test": "data"}`)),
 	}
@@ -95,7 +98,7 @@ func (suite *TicketRepoSuite) TestListTickets() {
 			Title:       "Ticket 1",
 			Description: stringPtr("Description 1"),
 			Status:      "TO_BE_PROCESSED",
-			Type:        "DATA_IMPORT",
+			Type:        api.TicketTypeDataImport.String(),
 			CreatorID:   1,
 			ExtraInfo:   datatypes.JSON([]byte(`{"test": "data1"}`)),
 		},
@@ -103,7 +106,7 @@ func (suite *TicketRepoSuite) TestListTickets() {
 			Title:       "Ticket 2",
 			Description: stringPtr("Description 2"),
 			Status:      "PROCESSING",
-			Type:        "MODEL_IMPORT",
+			Type:        api.TicketTypeModelImport.String(),
 			CreatorID:   2,
 			ExtraInfo:   datatypes.JSON([]byte(`{"test": "data2"}`)),
 		},
@@ -111,7 +114,7 @@ func (suite *TicketRepoSuite) TestListTickets() {
 			Title:       "Ticket 3",
 			Description: stringPtr("Description 3"),
 			Status:      "TO_BE_PROCESSED",
-			Type:        "DATA_IMPORT",
+			Type:        api.TicketTypeDataImport.String(),
 			CreatorID:   1,
 			ExtraInfo:   datatypes.JSON([]byte(`{"test": "data3"}`)),
 		},
@@ -136,13 +139,13 @@ func (suite *TicketRepoSuite) TestListTickets() {
 	suite.Len(result, 3)
 
 	// Test filtering by type
-	params.Types = []string{"DATA_IMPORT"}
+	params.Types = []string{api.TicketTypeDataImport.String()}
 	result, total, err = suite.repo.ListTickets(ctx, suite.DB(), params)
 	suite.NoError(err)
 	suite.Equal(int64(2), total)
 	suite.Len(result, 2)
 	for _, ticket := range result {
-		suite.Equal("DATA_IMPORT", ticket.Type)
+		suite.Equal(api.TicketTypeDataImport.String(), ticket.Type)
 	}
 
 	// Test filtering by status
@@ -208,6 +211,163 @@ func (suite *TicketRepoSuite) TestListTickets() {
 	suite.NoError(err)
 	suite.Equal(int64(3), total)
 	suite.Len(result, 1)
+}
+
+func (suite *TicketRepoSuite) TestGetTicketByID() {
+	ctx := context.Background()
+
+	// Create a test ticket
+	ticket := &api.Ticket{
+		Title:       "Test Ticket",
+		Description: stringPtr("Test Description"),
+		Status:      "TO_BE_PROCESSED",
+		Type:        api.TicketTypeDataImport.String(),
+		CreatorID:   1,
+		ExtraInfo:   datatypes.JSON([]byte(`{"test": "data"}`)),
+	}
+
+	err := suite.repo.CreateTicket(ctx, suite.DB(), ticket)
+	suite.NoError(err)
+
+	// Test successful retrieval
+	found, err := suite.repo.GetTicketByID(ctx, suite.DB(), ticket.ID)
+	suite.NoError(err)
+	suite.NotNil(found)
+	suite.Equal(ticket.ID, found.ID)
+	suite.Equal(ticket.Title, found.Title)
+	suite.Equal(ticket.Status, found.Status)
+	suite.Equal(ticket.Type, found.Type)
+	suite.Equal(ticket.CreatorID, found.CreatorID)
+
+	// Test ticket not found
+	nonExistentID := types.NewUUID()
+	_, err = suite.repo.GetTicketByID(ctx, suite.DB(), nonExistentID)
+	suite.Error(err)
+	suite.True(errors.Is(err, gorm.ErrRecordNotFound))
+}
+
+func (suite *TicketRepoSuite) TestGetTicketLogs() {
+	ctx := context.Background()
+
+	// Create a test ticket
+	ticket := &api.Ticket{
+		Title:       "Test Ticket",
+		Description: stringPtr("Test Description"),
+		Status:      "TO_BE_PROCESSED",
+		Type:        api.TicketTypeDataImport.String(),
+		CreatorID:   1,
+		ExtraInfo:   datatypes.JSON([]byte(`{"test": "data"}`)),
+	}
+
+	err := suite.repo.CreateTicket(ctx, suite.DB(), ticket)
+	suite.NoError(err)
+
+	// Create test ticket logs
+	logs := []*api.TicketLog{
+		{
+			TicketID:   ticket.ID,
+			OperatorID: 1,
+			Action:     "CREATE",
+			NewStatus:  "TO_BE_PROCESSED",
+			Comment:    stringPtr("Initial creation"),
+		},
+		{
+			TicketID:   ticket.ID,
+			OperatorID: 2,
+			Action:     "ACCEPT",
+			OldStatus:  stringPtr("TO_BE_PROCESSED"),
+			NewStatus:  "PROCESSING",
+			Comment:    stringPtr("Accepted by admin"),
+		},
+		{
+			TicketID:   ticket.ID,
+			OperatorID: 2,
+			Action:     "COMPLETE",
+			OldStatus:  stringPtr("PROCESSING"),
+			NewStatus:  "TO_BE_ACCEPTED",
+			Comment:    stringPtr("Completed by admin"),
+		},
+	}
+
+	// Create logs with different timestamps to test ordering
+	for i, log := range logs {
+		err := suite.repo.CreateTicketLog(ctx, suite.DB(), log)
+		suite.NoError(err)
+		// Ensure different timestamps by adding milliseconds
+		time.Sleep(time.Millisecond * time.Duration(i+1))
+	}
+
+	// Test successful retrieval
+	foundLogs, err := suite.repo.GetTicketLogs(ctx, suite.DB(), ticket.ID)
+	suite.NoError(err)
+	suite.Len(foundLogs, 3)
+
+	// Verify logs are ordered by created_at DESC (most recent first)
+	for i := 0; i < len(foundLogs)-1; i++ {
+		suite.True(foundLogs[i].CreatedAt.After(foundLogs[i+1].CreatedAt) || foundLogs[i].CreatedAt.Equal(foundLogs[i+1].CreatedAt))
+	}
+
+	// Verify log content
+	suite.Equal("COMPLETE", foundLogs[0].Action) // Most recent
+	suite.Equal("ACCEPT", foundLogs[1].Action)
+	suite.Equal("CREATE", foundLogs[2].Action) // Oldest
+
+	// Test with non-existent ticket ID
+	nonExistentID := types.NewUUID()
+	emptyLogs, err := suite.repo.GetTicketLogs(ctx, suite.DB(), nonExistentID)
+	suite.NoError(err)
+	suite.Len(emptyLogs, 0)
+}
+
+func (suite *TicketRepoSuite) TestUpdateTicketStatus() {
+	ctx := context.Background()
+
+	// Create a test ticket
+	ticket := &api.Ticket{
+		Title:       "Test Ticket",
+		Description: stringPtr("Test Description"),
+		Status:      "TO_BE_PROCESSED",
+		Type:        api.TicketTypeDataImport.String(),
+		CreatorID:   1,
+		ExtraInfo:   datatypes.JSON([]byte(`{"test": "data"}`)),
+	}
+
+	err := suite.repo.CreateTicket(ctx, suite.DB(), ticket)
+	suite.NoError(err)
+
+	// Test status update without admin operator
+	newStatus := "PROCESSING"
+	err = suite.repo.UpdateTicketStatus(ctx, suite.DB(), ticket.ID, newStatus, nil)
+	suite.NoError(err)
+
+	// Verify the update
+	updatedTicket, err := suite.repo.GetTicketByID(ctx, suite.DB(), ticket.ID)
+	suite.NoError(err)
+	suite.Equal(newStatus, updatedTicket.Status)
+	suite.Equal(int64(0), updatedTicket.AdminOperatorID) // Should remain 0
+
+	// Test status update with admin operator
+	adminOperatorID := int64(123)
+	newStatus = "TO_BE_ACCEPTED"
+	err = suite.repo.UpdateTicketStatus(ctx, suite.DB(), ticket.ID, newStatus, &adminOperatorID)
+	suite.NoError(err)
+
+	// Verify the update
+	updatedTicket, err = suite.repo.GetTicketByID(ctx, suite.DB(), ticket.ID)
+	suite.NoError(err)
+	suite.Equal(newStatus, updatedTicket.Status)
+	suite.Equal(adminOperatorID, updatedTicket.AdminOperatorID)
+
+	// Test update with non-existent ticket ID
+	nonExistentID := types.NewUUID()
+	err = suite.repo.UpdateTicketStatus(ctx, suite.DB(), nonExistentID, "CLOSE", nil)
+	suite.NoError(err)
+
+	// Verify original ticket wasn't affected
+	updatedTicket, err = suite.repo.GetTicketByID(ctx, suite.DB(), ticket.ID)
+	suite.NoError(err)
+	suite.Equal("TO_BE_ACCEPTED", updatedTicket.Status) // Should remain unchanged
+	suite.Equal(adminOperatorID, updatedTicket.AdminOperatorID)
 }
 
 // Helper function to create string pointer

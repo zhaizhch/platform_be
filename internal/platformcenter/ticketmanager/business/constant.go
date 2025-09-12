@@ -44,3 +44,58 @@ func (ts TicketStatus) IsValid() bool {
 func FromStringTicketStatus(s string) TicketStatus {
 	return TicketStatus(s)
 }
+
+// TicketAction represents the action that can be performed on a ticket
+type TicketAction string
+
+// Ticket action constants
+const (
+	TicketActionAccept         TicketAction = "ACCEPT"          // 管理员接单
+	TicketActionCancel         TicketAction = "CANCEL"          // 用户撤销
+	TicketActionReject         TicketAction = "REJECT"          // 管理员拒绝
+	TicketActionComplete       TicketAction = "COMPLETE"        // 管理员完成
+	TicketActionAcceptancePass TicketAction = "ACCEPTANCE_PASS" // 用户验收通过
+	TicketActionAcceptanceFail TicketAction = "ACCEPTANCE_FAIL" // 用户验收失败
+	TicketActionCreate         TicketAction = "CREATE"          // 工单创建
+)
+
+// String returns the string representation of the ticket action
+func (ta TicketAction) String() string {
+	return string(ta)
+}
+
+// IsValid returns true if the ticket action is valid
+func (ta TicketAction) IsValid() bool {
+	switch ta {
+	case TicketActionAccept, TicketActionCancel, TicketActionReject,
+		TicketActionComplete, TicketActionAcceptancePass, TicketActionAcceptanceFail, TicketActionCreate:
+		return true
+	default:
+		return false
+	}
+}
+
+// IsAdminAction returns true if the action can only be performed by admin
+func (ta TicketAction) IsAdminAction() bool {
+	switch ta {
+	case TicketActionAccept, TicketActionComplete, TicketActionReject:
+		return true
+	default:
+		return false
+	}
+}
+
+// IsUserAction returns true if the action can be performed by user
+func (ta TicketAction) IsUserAction() bool {
+	switch ta {
+	case TicketActionAcceptancePass, TicketActionAcceptanceFail, TicketActionCancel:
+		return true
+	default:
+		return false
+	}
+}
+
+// FromStringTicketAction converts string to TicketAction
+func FromStringTicketAction(s string) TicketAction {
+	return TicketAction(s)
+}

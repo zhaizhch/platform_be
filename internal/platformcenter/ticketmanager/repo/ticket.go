@@ -12,13 +12,6 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-const (
-	// SortOrderAsc represents ascending sort order
-	SortOrderAsc = "ASC"
-	// SortOrderDesc represents descending sort order
-	SortOrderDesc = "DESC"
-)
-
 // CreateTicket create a new ticket
 func (ticketRepo *ticketRepo) CreateTicket(ctx context.Context, db *gorm.DB, ticket *api.Ticket) error {
 	return db.WithContext(ctx).Create(ticket).Error
@@ -91,18 +84,18 @@ func (ticketRepo *ticketRepo) applySorting(query *gorm.DB, req *api.ListTicketsP
 
 	// Special sorting logic for duration column
 	if col == "duration" {
-		desc := SortOrderDesc
-		if strings.EqualFold(req.Order, SortOrderAsc) {
-			desc = SortOrderAsc
+		desc := types.SortOrderDesc
+		if strings.EqualFold(req.Order, types.SortOrderAsc) {
+			desc = types.SortOrderAsc
 		}
 
 		// 直接使用 Order 方法传入完整排序表达式
-		query = query.Order("CASE WHEN status IN ('CLOSE', 'REJECTED', 'CANCELED') THEN 1 ELSE 0 END " + SortOrderAsc).
+		query = query.Order("CASE WHEN status IN ('CLOSE', 'REJECTED', 'CANCELED') THEN 1 ELSE 0 END " + types.SortOrderAsc).
 			Order("created_at " + desc)
 	} else {
 		// Normal sorting logic
 		desc := true
-		if strings.EqualFold(req.Order, SortOrderAsc) {
+		if strings.EqualFold(req.Order, types.SortOrderAsc) {
 			desc = false
 		}
 		query = query.Order(clause.OrderByColumn{
@@ -155,4 +148,42 @@ func (ticketRepo *ticketRepo) GetTicketByID(
 	var ticket api.Ticket
 	err := db.WithContext(ctx).Where("id = ?", ticketID).First(&ticket).Error
 	return &ticket, err
+}
+
+// GetTicketLogs get ticket logs by ticket id ordered by created_at desc
+func (ticketRepo *ticketRepo) GetTicketLogs(
+	ctx context.Context,
+	db *gorm.DB,
+	ticketID types.UUID,
+) ([]*api.TicketLog, error) {
+	var logs []*api.TicketLog
+	err := db.WithContext(ctx).Where("ticket_id = ?", ticketID).Order("created_at DESC").Find(&logs).Error
+	if err != nil {
+		return nil, err
+	}
+	return logs, nil
+}
+
+// UpdateTicketStatus update ticket status and admin operator
+func (ticketRepo *ticketRepo) UpdateTicketStatus(
+	ctx context.Context,
+	db *gorm.DB,
+	ticketID types.UUID,
+	status string,
+	adminOperatorID *int64,
+) error {
+	updateFields := map[string]interface{}{
+		"status":     status,
+		"updated_at": time.Now(),
+	}
+
+	// Update admin operator if provided
+	if adminOperatorID != nil {
+		updateFields["admin_operator_id"] = *adminOperatorID
+	}
+
+	return db.WithContext(ctx).
+		Model(&api.Ticket{}).
+		Where("id = ?", ticketID).
+		Updates(updateFields).Error
 }

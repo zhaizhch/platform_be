@@ -18,7 +18,6 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/status"
 )
 
 // TicketManagerService struct.
@@ -73,7 +72,7 @@ func (s *TicketManagerService) CreateTicket(
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
 
-	logger.Infof("CreateTicket request received: %+v", request)
+	logger.Infof("CreateTicket request received")
 
 	// Step 2: Validate ticket type - only DATA_IMPORT and MODEL_IMPORT are supported
 	if request.Type != pb.TicketType_DATA_IMPORT && request.Type != pb.TicketType_MODEL_IMPORT {
@@ -105,13 +104,130 @@ func (s *TicketManagerService) CreateTicket(
 	return &pbcommon.SuccessResponse{Id: ticketID.String()}, nil
 }
 
+// GetTicketByID retrieves ticket details by ticket ID
+func (s *TicketManagerService) GetTicketByID(
+	ctx context.Context,
+	request *pb.GetTicketByIdRequest,
+) (*pb.GetTicketByIdResponse, error) {
+	// Step 1: Validate request headers and extract trace information
+	if err := types.ValidateHeader(request.Header, true, true, false, true); err != nil {
+		return nil, err
+	}
+
+	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+
+	// Log the incoming request for debugging and auditing
+	logger.Infof("GetTicketById request received: %+v", request.GetTicketId())
+
+	// TODO wy: step2: 鉴权
+
+	// Step 3: Call business layer to get ticket details
+	ticketID := types.MustParseUUID(request.TicketId)
+	bizTicketDetail, err := s.ticketBusiness.GetTicketByID(ctx, request.Header, ticketID)
+	if err != nil {
+		logger.Errorf("Business layer failed to get ticket: %v", err)
+		return nil, s.handleBusinessError(err)
+	}
+
+	logger.Infof(
+		"Successfully retrieved ticket details - ID: %s, LogCount: %d",
+		request.TicketId,
+		len(bizTicketDetail.ActivityLogs),
+	)
+
+	// Step 4: Convert business objects to protobuf format
+	protoResponse, err := s.convertBizTicketDetailToProto(bizTicketDetail)
+	if err != nil {
+		logger.Errorf("Failed to convert ticket detail to proto: %v", err)
+		return nil, commonerrors.NewRPCErrorf(codes.UnknownInternalError, "failed to convert ticket detail: %v", err)
+	}
+
+	logger.Infof("GetTicketById completed successfully - ID: %s", request.TicketId)
+	return protoResponse, nil
+}
+
 // UpdateTicket updates a ticket with the provided information
 func (s *TicketManagerService) UpdateTicket(
 	ctx context.Context,
 	request *pb.UpdateTicketRequest,
 ) (*pbcommon.SuccessResponse, error) {
-	_, _ = ctx, request
-	return nil, status.Errorf(codes.Unimplemented.RPCCode, "method UpdateTicket not implemented")
+	// Step 1: Validate request headers
+	if err := types.ValidateHeader(request.Header, true, false, false, false); err != nil {
+		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "invalid request header: %v", err)
+	}
+
+	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+
+	logger.Infof(
+		"UpdateTicket request received for ticket ID: %s, action: %s",
+		request.TicketId,
+		request.Action.String(),
+	)
+
+	// Step 2: parse ticket ID
+	ticketID := types.MustParseUUID(request.TicketId)
+
+	// Step 4: Determine if user is admin based on management mode
+	isAdmin := false
+	if request.Header != nil && request.Header.Context != nil {
+		isAdmin = request.Header.Context.InManagementMode
+		logger.Debugf(
+			"Admin status determined - InManagementMode: %v, isAdmin: %v",
+			request.Header.Context.InManagementMode,
+			isAdmin,
+		)
+		// TODO: wy 权限鉴定 - 如果是admin，调用接口，检查权限
+	} else {
+		logger.Debugf("Header or Context is nil, defaulting isAdmin to: %v", isAdmin)
+	}
+
+	// Step 5: Prepare comment
+	var comment *string
+	if request.Comment != "" {
+		comment = &request.Comment
+	}
+
+	// Step 6: Call business layer to update ticket
+	// Convert protobuf action to business enum
+	var businessAction business.TicketAction
+	switch request.Action {
+	case pb.TicketAction_ACCEPT:
+		businessAction = business.TicketActionAccept
+	case pb.TicketAction_CANCEL:
+		businessAction = business.TicketActionCancel
+	case pb.TicketAction_REJECT:
+		businessAction = business.TicketActionReject
+	case pb.TicketAction_COMPLETE:
+		businessAction = business.TicketActionComplete
+	case pb.TicketAction_ACCEPTANCE_PASS:
+		businessAction = business.TicketActionAcceptancePass
+	case pb.TicketAction_ACCEPTANCE_FAIL:
+		businessAction = business.TicketActionAcceptanceFail
+	default:
+		logger.Errorf("Invalid action: %v", request.Action)
+		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "invalid action: %v", request.Action)
+	}
+
+	updateReq := &business.UpdateTicketRequest{
+		TicketID:   ticketID,
+		Action:     businessAction,
+		OperatorID: userID,
+		IsAdmin:    isAdmin,
+		Comment:    comment,
+	}
+
+	err := s.ticketBusiness.UpdateTicket(ctx, updateReq)
+	if err != nil {
+		logger.Errorf("Business layer failed to update ticket: %v", err)
+		return nil, s.handleBusinessError(err)
+	}
+
+	logger.Infof("UpdateTicket completed successfully for ticket ID: %s", request.TicketId)
+	return &pbcommon.SuccessResponse{Id: request.TicketId}, nil
 }
 
 // ListTickets lists tickets with optional filtering and paging.
@@ -128,9 +244,6 @@ func (s *TicketManagerService) ListTickets(
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
 
-	// Log the incoming request for debugging and auditing
-	logger.Infof("ListTickets request received: %+v", request)
-
 	// TODO: 权限鉴定
 
 	// Step 2: Build and validate query parameters
@@ -140,14 +253,7 @@ func (s *TicketManagerService) ListTickets(
 		return nil, err
 	}
 
-	logger.Infof(
-		"Query parameters built successfully - OrganizationID: %v, ProjectIDs: %v, CreatorID: %d, Page: %d, PageSize: %d",
-		params.OrganizationID,
-		params.ProjectIDs,
-		params.CreatorID,
-		params.Page,
-		params.PageSize,
-	)
+	logger.Debugf("request to list tickets: %+v", params)
 
 	// Step 3: Execute business logic to retrieve tickets
 	ticketList, total, err := s.ticketBusiness.ListTickets(ctx, params)

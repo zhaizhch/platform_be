@@ -22,7 +22,7 @@ service TicketManagerService {
   }
 
   // Get ticket by id
-  rpc GetTicketById(GetTicketByIdRequest) returns (GetTicketByIdResponse) {
+  rpc GetTicketByID(GetTicketByIdRequest) returns (GetTicketByIdResponse) {
     option (google.api.http) = {
       get: "/api/v2/tickets/{ticket_id}"
     };
@@ -167,7 +167,7 @@ message CreateTicketRequest {
 message GetTicketByIdRequest {
   aipilot.v2.common.Header header = 1;
 
-  string ticket_id = 11;
+  string ticket_id = 11 [(validate.rules).string.uuid = true];
 }
 
 // Get ticket by id response
@@ -225,7 +225,7 @@ message UpdateTicketRequest {
   aipilot.v2.common.Header header = 1;
 
   string ticket_id = 11;         // Ticket ID (path parameter)
-  TicketAction action = 12;      // Action to perform
+  TicketAction action = 12 [(validate.rules).enum = { defined_only: true, not_in: [0] }]; // operation
   string comment = 13;           // Operation comment
 }
 
