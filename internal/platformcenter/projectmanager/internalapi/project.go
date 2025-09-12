@@ -9,6 +9,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/dbmodel"
 
+	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
 
@@ -41,11 +42,67 @@ type OrgUnitInTree struct {
 // return values:
 //   - true: when the organization/project/queue and all their ancestors are in active status
 //   - false: other cases
-func IsOrgUnitActive(orgUnit OrgUnit) bool {
-	return true
+func IsOrgUnitActive(db *gorm.DB, orgUnit OrgUnit) (bool, error) {
+	if db == nil {
+		return false, fmt.Errorf("bad db parameter")
+	}
+	dbModel := dbmodel.NewDBModel(db)
+
+	switch orgUnit.Type {
+	case string(apicommon.Queue):
+		queueInfo, total, err := dbModel.GetQueueList(&api.QueueQuery{
+			CommonQueryParam: api.CommonQueryParam{
+				Id:     orgUnit.ID,
+				Status: []string{apicommon.ACTIVE},
+			},
+		})
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return false, err
+		}
+		if total == 0 {
+			return false, nil
+		}
+		// queue is active, query its project
+		orgUnit.Type = string(apicommon.Project)
+		orgUnit.ID = queueInfo[0].ProjectID
+		fallthrough
+	case string(apicommon.Project):
+		projectInfo, total, err := dbModel.GetProjectList(&api.ProjectQuery{
+			CommonQueryParam: api.CommonQueryParam{
+				Id:     orgUnit.ID,
+				Status: []string{apicommon.ACTIVE},
+			},
+		})
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return false, err
+		}
+		if total == 0 {
+			return false, nil
+		}
+		// project is active, query its organization
+		orgUnit.Type = string(apicommon.Project)
+		orgUnit.ID = projectInfo[0].OrganizationID
+		fallthrough
+	case string(apicommon.Organization):
+		_, total, err := dbModel.GetOrganizationList(&api.OrganizationQuery{
+			CommonQueryParam: api.CommonQueryParam{
+				Id:     orgUnit.ID,
+				Status: []string{apicommon.ACTIVE},
+			},
+		})
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return false, err
+		}
+		if total == 0 {
+			return false, nil
+		}
+		return true, nil
+	default:
+		return false, fmt.Errorf("unknown orgUnit type")
+	}
 }
 
-// IsMemberActiveInActiveOrgUnit check if the provided user member is active in an active organization / project/ queue
+// IsUserActiveInActiveOrgUnit check if the provided user is active in an active organization / project/ queue
 //
 // input params:
 //   - userID: the user id
@@ -54,16 +111,47 @@ func IsOrgUnitActive(orgUnit OrgUnit) bool {
 // return values:
 //   - true: when the user is active in the orgUnit and the orgUnit is also active
 //   - false: other cases
-func IsMemberActiveInActiveOrgUnit(userID int64, orgUnit OrgUnit) bool {
-	if !IsOrgUnitActive(orgUnit) {
-		return false
+func IsUserActiveInActiveOrgUnit(db *gorm.DB, userID int64, orgUnit OrgUnit) (bool, error) {
+	// check if the orgUnit and its ancestors are active
+	isActive, err := IsOrgUnitActive(db, orgUnit)
+	if err != nil {
+		return false, err
 	}
-	// TODO lxj - add user member active related check, remove following fake code
-	if userID < 0 {
-		return false
+	if !isActive {
+		return false, nil
 	}
 
-	return true
+	dbModel := dbmodel.NewDBModel(db)
+	memberRelations, err := dbModel.GetMemberRelation(orgUnit.Type, orgUnit.ID, userID)
+	if err != nil {
+		return false, err
+	}
+	if memberRelations[0].Status != apicommon.ACTIVE {
+		return false, nil
+	}
+
+	// checks if the user is active in ancestor orgUnits
+	if orgUnit.Type != string(apicommon.Organization) {
+		orgUnitMap, badIDs, err := GetOrgUnitsWithIDs(db, []*OrgUnit{&orgUnit}, true)
+		if err != nil || len(badIDs) > 0 {
+			zap.S().Errorf("failed to get organization units with id %v, err %s badIDs %v",
+				orgUnit.ID, err, badIDs)
+			return false, nil
+		}
+		parent := orgUnitMap[orgUnit.ID.String()].Parent
+		for parent != nil {
+			memberRelations, err = dbModel.GetMemberRelation(orgUnit.Type, orgUnit.ID, userID)
+			if err != nil {
+				return false, err
+			}
+			if memberRelations[0].Status != apicommon.ACTIVE {
+				return false, nil
+			}
+			parent = parent.Parent
+		}
+	}
+
+	return true, nil
 }
 
 // GetOrgUnitsWithIDs return the specified orgUnit's id-info mapping for the provided orgUnits

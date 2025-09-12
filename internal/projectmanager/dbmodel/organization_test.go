@@ -129,14 +129,18 @@ func (s *OrganizationTestSuite) TestOrganization() {
 
 				gotErr := pmcDB.DeleteOrganization(test.organization.ID)
 				s.NoError(gotErr)
-				_, gotErr = pmDB.GetOrganizationsWithIDs([]types.UUID{test.organization.ID})
-				s.Equal(gorm.ErrRecordNotFound, gotErr)
-				_, _, gotErr = pmDB.GetOrganizationList(&api.OrganizationQuery{
+				var orgUnits []*api.SimplifiedOrgUnitInfo
+				orgUnits, gotErr = pmDB.GetOrganizationsWithIDs([]types.UUID{test.organization.ID})
+				s.Equal(nil, gotErr)
+				s.Equal(0, len(orgUnits))
+				var total int64
+				_, total, gotErr = pmDB.GetOrganizationList(&api.OrganizationQuery{
 					CommonQueryParam: api.CommonQueryParam{
 						Id: test.organization.ID,
 					},
 				})
-				s.Equal(gorm.ErrRecordNotFound, gotErr)
+				s.Equal(nil, gotErr)
+				s.True(total == 0)
 				gotLocatedOrganizations, _, _ = pmDB.GetUserLocatedOrgUnits(test.organization.Owner)
 				for _, org := range gotLocatedOrganizations {
 					s.NotEqual(org.ID, test.organization.ID)

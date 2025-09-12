@@ -5,8 +5,6 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
-
-	"gorm.io/gorm"
 )
 
 // GetOrganizationList query organization list based on the queryParams
@@ -45,20 +43,15 @@ func (dbm *pmDBModel) GetOrganizationList(queryParams *api.OrganizationQuery) ([
 		return nil, 0, err
 	}
 
-	paging := queryParams.PageOrderQueryParam
-	if paging.PageNo > 0 && paging.PageSize > 0 {
-		tx = tx.Offset(int((paging.PageNo - 1) * paging.PageSize)).Limit(int(paging.PageSize))
+	paging := queryParams.Paging
+	if paging.PageSize >= 0 && paging.Page >= 0 {
+		tx = tx.Offset(paging.Offset()).Limit(paging.LimitOrDefault(20))
 	}
 
-	tx = tx.Order("organizations." + getOrderSort(paging.Order, paging.Sort))
+	tx = tx.Order("organizations." + getOrderSort(paging))
 
 	var organizationInfo []*api.OrganizationInfo
-	tx = tx.Scan(&organizationInfo)
-
-	if tx.RowsAffected == 0 {
-		return nil, 0, gorm.ErrRecordNotFound
-	}
-	if err := tx.Error; err != nil {
+	if err := tx.Scan(&organizationInfo).Error; err != nil {
 		return nil, 0, err
 	}
 
@@ -70,16 +63,12 @@ func (dbm *pmDBModel) GetOrganizationsWithIDs(ids []types.UUID) ([]*api.Simplifi
 	if len(ids) > 0 {
 		var organizations []*api.SimplifiedOrgUnitInfo
 		tx := dbm.db.Model(&api.Organization{}).
-			Select(`id, name, status`).
+			Select(`id, name, status, owner as owner_id`).
 			Where("id IN ?", ids).
 			Scan(&organizations)
 		if err := tx.Error; err != nil {
 			return nil, err
 		}
-		if tx.RowsAffected == 0 {
-			return nil, gorm.ErrRecordNotFound
-		}
-
 		return organizations, nil
 	}
 

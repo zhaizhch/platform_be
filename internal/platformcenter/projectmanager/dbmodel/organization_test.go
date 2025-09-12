@@ -10,7 +10,6 @@ import (
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/authmanager"
 
 	"github.com/stretchr/testify/suite"
-	"gorm.io/gorm"
 )
 
 var testOrganizations []*api.Organization
@@ -213,11 +212,11 @@ func (s *OrganizationTestSuite) TestOrganization() {
 		},
 		{
 			query: api.OrganizationQuery{
-				PageOrderQueryParam: api.PageOrderQueryParam{
-					PageNo:   1,
+				Paging: types.Paging{
+					Page:     1,
 					PageSize: 3,
-					Order:    "name",
-					Sort:     "asc",
+					Order:    "asc",
+					Sort:     "name",
 				},
 			},
 			expectedIDList: []types.UUID{
@@ -229,10 +228,10 @@ func (s *OrganizationTestSuite) TestOrganization() {
 		},
 		{
 			query: api.OrganizationQuery{
-				PageOrderQueryParam: api.PageOrderQueryParam{
-					PageNo:   2,
+				Paging: types.Paging{
+					Page:     2,
 					PageSize: 2,
-					Order:    "name",
+					Sort:     "name",
 				},
 				CommonQueryParam: api.CommonQueryParam{
 					Status: []string{"frozen", "active"},
@@ -250,7 +249,7 @@ func (s *OrganizationTestSuite) TestOrganization() {
 					Name:   "Test",
 				},
 			},
-			expectedErr:    gorm.ErrRecordNotFound,
+			expectedErr:    nil,
 			expectedIDList: nil,
 			expectTotal:    0,
 		},

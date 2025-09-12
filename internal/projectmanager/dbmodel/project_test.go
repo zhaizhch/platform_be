@@ -188,8 +188,10 @@ func (s *ProjectTestSuite) TestCreateProject() {
 			if test.deleteAfterCreate {
 				gotErr := pmcDB.DeleteProject(test.project.ID)
 				s.NoError(gotErr)
-				_, gotErr = pmDB.GetProjectsWithIDs([]types.UUID{test.project.ID})
-				s.Equal(gorm.ErrRecordNotFound, gotErr)
+				var orgUnits []*api.SimplifiedOrgUnitInfo
+				orgUnits, gotErr = pmDB.GetProjectsWithIDs([]types.UUID{test.project.ID})
+				s.Equal(nil, gotErr)
+				s.Equal(0, len(orgUnits))
 			}
 
 		}

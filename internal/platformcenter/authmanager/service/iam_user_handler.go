@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
-	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/common/util"
 	iamapi "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
 
@@ -14,21 +13,6 @@ import (
 
 // CheckUserPass check the username and password and return the user info if they are valid
 func (iams *iamService) CheckUserPass(username, password string) (*iamapi.User, *iamapi.AuthErr) {
-	if iams.DB == nil {
-		//TODO - lxj haven't connected to real DB yet, just allow admin/admin for DB disabled case
-		if username == "admin" && password == "admin" {
-			return &iamapi.User{
-				BaseModelIntID: types.BaseModelIntID{
-					ID: int64(1),
-				},
-				Username: "admin",
-			}, nil
-		}
-		return nil, &iamapi.AuthErr{
-			ErrorCode:   codes.AuthFailWithDBNotReady,
-			ErrorDetail: "the DB is not ready yet",
-		}
-	}
 	userInfo, err := iams.IAMDB.GetUser(iams.DB, username)
 	if err != nil {
 		//for user not exist case, will return different http statuscode

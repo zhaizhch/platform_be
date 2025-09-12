@@ -7,6 +7,7 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	iamapi "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/service"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/authmanager"
 
@@ -23,7 +24,9 @@ func TestAuth(t *testing.T) {
 }
 
 func (suite *AuthTestSuite) TestAuth() {
-	platformSrv, _ := NewPlatformAuthService()
+	platformSrv := PlatformAuthService{
+		iamService: service.New(suite.DB()),
+	}
 
 	req1 := &pb.GetTokenRequest{
 		Header: &common.Header{

@@ -9,6 +9,8 @@ import (
 
 // ProjectManagementDBModel organization/project/queue DB query operations' interface
 type ProjectManagementDBModel interface {
+	GetDB() *gorm.DB
+
 	// GetOrganizationList get organization list with query params
 	GetOrganizationList(queryParams *api.OrganizationQuery) ([]*api.OrganizationInfo, int64, error)
 	// GetOrganizationsWithIDs get organization list with ID list
@@ -26,6 +28,12 @@ type ProjectManagementDBModel interface {
 	GetQueueList(queryParams *api.QueueQuery) ([]*api.QueueInfo, int64, error)
 	// GetQueuesWithIDs get queue list with ID list
 	GetQueuesWithIDs(ids []types.UUID) ([]*api.SimplifiedOrgUnitInfo, error)
+
+	// GetMemberList get the user list in the organization / project with query params
+	GetMemberList(orgUnitType string, orgUnitID types.UUID, queryParams *api.MemberQuery) (
+		[]*api.MemberInfo, int64, error)
+	// GetMemberRelation get member's relation(s) with organization / project
+	GetMemberRelation(orgUnitType string, orgUnitID types.UUID, userID int64) ([]*api.UserPeerRelation, error)
 }
 
 type pmDBModel struct {
@@ -36,4 +44,8 @@ func NewDBModel(db *gorm.DB) ProjectManagementDBModel {
 	return &pmDBModel{
 		db: db,
 	}
+}
+
+func (dbm *pmDBModel) GetDB() *gorm.DB {
+	return dbm.db
 }

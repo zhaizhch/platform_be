@@ -140,7 +140,7 @@ func (s *QueueTestSuite) InitTestData() {
 	db.CreateInBatches(&testQueues, 10)
 
 	QueueInfoMap = map[string]*QueueInfo{
-		testQueues[0].ID.String(): &QueueInfo{
+		testQueues[0].ID.String(): {
 			Creator: authmanager.UserSimplifiedInfo{
 				UserId:      testQueues[0].Creator,
 				DisplayName: "admin",
@@ -151,7 +151,7 @@ func (s *QueueTestSuite) InitTestData() {
 			OrganizationID:   testOrganizations[0].ID.String(),
 			OrganizationName: testOrganizations[0].Name,
 		},
-		testQueues[1].ID.String(): &QueueInfo{
+		testQueues[1].ID.String(): {
 			Creator: authmanager.UserSimplifiedInfo{
 				UserId:      testQueues[1].Creator,
 				DisplayName: "admin",
@@ -162,7 +162,7 @@ func (s *QueueTestSuite) InitTestData() {
 			OrganizationID:   testOrganizations[0].ID.String(),
 			OrganizationName: testOrganizations[0].Name,
 		},
-		testQueues[2].ID.String(): &QueueInfo{
+		testQueues[2].ID.String(): {
 			Creator: authmanager.UserSimplifiedInfo{
 				UserId:      testQueues[2].Creator,
 				DisplayName: "admin",
@@ -173,7 +173,7 @@ func (s *QueueTestSuite) InitTestData() {
 			OrganizationID:   testOrganizations[0].ID.String(),
 			OrganizationName: testOrganizations[0].Name,
 		},
-		testQueues[3].ID.String(): &QueueInfo{
+		testQueues[3].ID.String(): {
 			Creator: authmanager.UserSimplifiedInfo{
 				UserId:      testQueues[3].Creator,
 				DisplayName: "guest",
@@ -255,11 +255,11 @@ func (s *QueueTestSuite) TestQueue() {
 		},
 		{
 			query: api.QueueQuery{
-				PageOrderQueryParam: api.PageOrderQueryParam{
-					PageNo:   1,
+				Paging: types.Paging{
+					Page:     1,
 					PageSize: 3,
-					Order:    "name",
-					Sort:     "asc",
+					Order:    "asc",
+					Sort:     "name",
 				},
 			},
 			expectQueueIDList: []types.UUID{
@@ -271,10 +271,10 @@ func (s *QueueTestSuite) TestQueue() {
 		},
 		{
 			query: api.QueueQuery{
-				PageOrderQueryParam: api.PageOrderQueryParam{
-					PageNo:   2,
+				Paging: types.Paging{
+					Page:     2,
 					PageSize: 2,
-					Order:    "name",
+					Sort:     "name",
 				},
 				CommonQueryParam: api.CommonQueryParam{
 					Status: []string{"frozen", "active"},
@@ -287,10 +287,10 @@ func (s *QueueTestSuite) TestQueue() {
 		},
 		{
 			query: api.QueueQuery{
-				PageOrderQueryParam: api.PageOrderQueryParam{
-					PageNo:   1,
+				Paging: types.Paging{
+					Page:     1,
 					PageSize: 2,
-					Order:    "name",
+					Sort:     "name",
 				},
 				CommonQueryParam: api.CommonQueryParam{
 					Status: []string{"frozen", "active"},

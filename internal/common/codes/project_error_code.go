@@ -48,4 +48,16 @@ var (
 	// FailCreateQueue failed to create a queue
 	FailCreateQueue = Factory.RegisterCode(
 		"120113", "FailCreateQueue", codes.InvalidArgument, http.StatusBadRequest)
+	// NoMemberFound no member is found in the organization / project / queue
+	NoMemberFound = Factory.RegisterCode(
+		"120114", "NoMemberFound", codes.NotFound, http.StatusNotFound)
+	// InvalidParams invalid params
+	InvalidParams = Factory.RegisterCode(
+		"120115", "InvalidParams", codes.InvalidArgument, http.StatusBadRequest)
+	// FailAddSomeMembers failed to add some members
+	FailAddSomeMembers = Factory.RegisterCode(
+		"120116", "FailAddSomeMembers", codes.InvalidArgument, http.StatusBadRequest)
+	// FailAddAllMembers failed to add all members
+	FailAddAllMembers = Factory.RegisterCode(
+		"120117", "FailAddAllMembers", codes.InvalidArgument, http.StatusBadRequest)
 )

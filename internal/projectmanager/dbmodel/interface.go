@@ -1,8 +1,10 @@
 package dbmodel
 
 import (
+	apicommon "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
+	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/projectmanager"
 
 	"gorm.io/gorm"
 )
@@ -32,6 +34,8 @@ type PMCDBModel interface {
 	UpdateOrganizationStatus(id types.UUID, newStatus string, oldStatus []string) error
 	UpdateProjectStatus(id types.UUID, newStatus string, oldStatus []string) error
 	UpdateQueueStatus(id types.UUID, newStatus string, oldStatus []string) error
+
+	AddMember(orgUnitType apicommon.EntityType, orgUnitID types.UUID, addRequest *pb.MemberRoleRequest) error
 }
 
 type pmcDBModel struct {

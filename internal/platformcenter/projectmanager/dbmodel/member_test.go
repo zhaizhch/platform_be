@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	iamapi "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
@@ -18,9 +19,11 @@ type OrgMemberSuite struct {
 func TestOrgMember(t *testing.T) {
 	s := types.NewDatabaseWithDataSuite([]string{"../../../../deploy/platform/init/iam.sql"},
 		&iamapi.User{},
+		&iamapi.Role{},
 		&api.Organization{},
 		&api.Project{},
-		&api.UserPeerRelation{})
+		&api.UserPeerRelation{},
+		&api.UserRelationRoles{})
 
 	suite.Run(t, &OrgMemberSuite{DatabaseSuiteWithData: s})
 }
@@ -30,6 +33,19 @@ func (s *OrgMemberSuite) BeforeTest(suiteName, testName string) {
 	s.InitTestData()
 }
 
+var testUsers map[int64]*api.SimplifiedUserInfo
+
+// testMembers mapping of userid+orgUnitId to user's info in that orgUnit
+var testMembers map[string]*api.MemberInfo
+
+// InitTestData initialize the following test data
+/*
+--Test-org1 (user:1 OrganizationAdmin 2 OrganizationUser)
+ |----Test-org1-proj1 (user:1 ProjectAdmin)
+ |----test-org1-proj2 (user:1 ProjectUser ProjectAnalyst)
+--Test-org2 (user: 1 OrganizationUser ProjectAnalyst)
+*/
+
 func (s *OrgMemberSuite) InitTestData() {
 	db := s.DB()
 
@@ -38,7 +54,7 @@ func (s *OrgMemberSuite) InitTestData() {
 			BaseModel: types.BaseModel{
 				ID: types.NewUUID(),
 			},
-			Name:    "Test-org-1",
+			Name:    "Test-org1",
 			Creator: 1,
 			Owner:   1,
 			Status:  "active",
@@ -48,7 +64,7 @@ func (s *OrgMemberSuite) InitTestData() {
 				ID:        types.NewUUID(),
 				CreatedAt: time.Now(),
 			},
-			Name:    "Test-org-2",
+			Name:    "Test-org2",
 			Creator: 1,
 			Owner:   1,
 			Status:  "active",
@@ -61,10 +77,10 @@ func (s *OrgMemberSuite) InitTestData() {
 				ID:        types.NewUUID(),
 				CreatedAt: time.Now(),
 			},
-			Name:           "Test-proj-1",
+			Name:           "Test-org1-proj1",
 			Creator:        1,
 			Owner:          1,
-			Description:    "处于active状态的Test-proj-1",
+			Description:    "处于active状态的Test-org1-proj1",
 			Status:         "active",
 			OrganizationID: testOrganizations[0].ID,
 		},
@@ -73,10 +89,10 @@ func (s *OrgMemberSuite) InitTestData() {
 				ID:        types.NewUUID(),
 				CreatedAt: time.Now().Add(time.Second),
 			},
-			Name:           "Test-proj-2",
+			Name:           "Test-org1-proj2",
 			Creator:        1,
 			Owner:          1,
-			Description:    "处于active状态的Test-proj-2",
+			Description:    "处于active状态的Test-org1-proj2",
 			Status:         "active",
 			OrganizationID: testOrganizations[0].ID,
 		},
@@ -84,26 +100,41 @@ func (s *OrgMemberSuite) InitTestData() {
 
 	testUserInOrgUnits := []api.UserPeerRelation{
 		{
+			BaseModel: types.BaseModel{
+				CreatedAt: time.Now(),
+			},
 			UserID:   1,
 			PeerType: "organization",
 			PeerID:   testOrganizations[0].ID,
 		},
 		{
+			BaseModel: types.BaseModel{
+				CreatedAt: time.Now(),
+			},
 			UserID:   1,
 			PeerType: "project",
 			PeerID:   testProjects[0].ID,
 		},
 		{
+			BaseModel: types.BaseModel{
+				CreatedAt: time.Now(),
+			},
 			UserID:   1,
 			PeerType: "project",
 			PeerID:   testProjects[1].ID,
 		},
 		{
+			BaseModel: types.BaseModel{
+				CreatedAt: time.Now(),
+			},
 			UserID:   1,
 			PeerType: "organization",
 			PeerID:   testOrganizations[1].ID,
 		},
 		{
+			BaseModel: types.BaseModel{
+				CreatedAt: time.Now().Add(time.Second),
+			},
 			UserID:   2,
 			PeerType: "organization",
 			PeerID:   testOrganizations[0].ID,
@@ -114,7 +145,75 @@ func (s *OrgMemberSuite) InitTestData() {
 	db.CreateInBatches(&testProjects, 10)
 	db.CreateInBatches(&testUserInOrgUnits, 10)
 
+	testUserRelationRoles := []api.UserRelationRoles{
+		{
+			UserPeerRelationID: testUserInOrgUnits[0].ID,
+			RoleId:             commonapi.RoleIdMap[commonapi.OrganizationRoleAdmin],
+		},
+		{
+			UserPeerRelationID: testUserInOrgUnits[1].ID,
+			RoleId:             commonapi.RoleIdMap[commonapi.ProjectRoleAdmin],
+		},
+		{
+			UserPeerRelationID: testUserInOrgUnits[2].ID,
+			RoleId:             commonapi.RoleIdMap[commonapi.ProjectRoleUser],
+		},
+		{
+			UserPeerRelationID: testUserInOrgUnits[2].ID,
+			RoleId:             commonapi.RoleIdMap[commonapi.ProjectRoleAnalyst],
+		},
+		{
+			UserPeerRelationID: testUserInOrgUnits[3].ID,
+			RoleId:             commonapi.RoleIdMap[commonapi.OrganizationRoleUser],
+		},
+		{
+			UserPeerRelationID: testUserInOrgUnits[4].ID,
+			RoleId:             commonapi.RoleIdMap[commonapi.OrganizationRoleUser],
+		},
+	}
+	db.CreateInBatches(&testUserRelationRoles, 10)
+
+	testUsers = map[int64]*api.SimplifiedUserInfo{
+		1: {
+			ID:          1,
+			Username:    "admin",
+			DisplayName: "admin",
+			Email:       "admin@test.com",
+		},
+		2: {
+			ID:          2,
+			Username:    "guest",
+			DisplayName: "guest",
+			Email:       "guest@test.com",
+		},
+	}
+	testMembers = map[string]*api.MemberInfo{
+		"1," + testOrganizations[0].ID.String(): {
+			SimplifiedUserInfo: *testUsers[1],
+			RoleIDs:            []int64{commonapi.RoleIdMap[commonapi.OrganizationRoleAdmin]},
+		},
+		"1," + testOrganizations[1].ID.String(): {
+			SimplifiedUserInfo: *testUsers[1],
+			RoleIDs:            []int64{commonapi.RoleIdMap[commonapi.OrganizationRoleUser]},
+		},
+		"1," + testProjects[0].ID.String(): {
+			SimplifiedUserInfo: *testUsers[1],
+			RoleIDs:            []int64{commonapi.RoleIdMap[commonapi.ProjectRoleAdmin]},
+		},
+		"1," + testProjects[1].ID.String(): {
+			SimplifiedUserInfo: *testUsers[1],
+			RoleIDs: []int64{
+				commonapi.RoleIdMap[commonapi.ProjectRoleUser],
+				commonapi.RoleIdMap[commonapi.ProjectRoleAnalyst],
+			},
+		},
+		"2," + testOrganizations[0].ID.String(): {
+			SimplifiedUserInfo: *testUsers[2],
+			RoleIDs:            []int64{commonapi.RoleIdMap[commonapi.OrganizationRoleUser]},
+		},
+	}
 }
+
 func (s *OrgMemberSuite) TestMember() {
 	db := s.DB()
 	pmDB := NewDBModel(db)
@@ -155,6 +254,124 @@ func (s *OrgMemberSuite) TestMember() {
 		}
 		for _, proj := range gotProjList {
 			s.Equal(test.expectedProjIDList[proj.ID.String()], proj.OrganizationID.String())
+		}
+	}
+}
+
+func (s *OrgMemberSuite) TestQueryMember() {
+	db := s.DB()
+	pmDB := NewDBModel(db)
+
+	tests := []struct {
+		orgUnitType    string
+		orgUnitID      types.UUID
+		queryParams    *api.MemberQuery
+		expectedMember []*api.MemberInfo
+		expectedErr    error
+		expectedTotal  int64
+	}{
+		{
+			orgUnitType: string(commonapi.Organization),
+			orgUnitID:   testOrganizations[0].ID,
+			queryParams: &api.MemberQuery{},
+			expectedMember: []*api.MemberInfo{
+				testMembers["2,"+testOrganizations[0].ID.String()],
+				testMembers["1,"+testOrganizations[0].ID.String()],
+			},
+			expectedTotal: 2,
+		},
+
+		{
+			orgUnitType: string(commonapi.Organization),
+			orgUnitID:   testOrganizations[1].ID,
+			queryParams: &api.MemberQuery{},
+			expectedMember: []*api.MemberInfo{
+				testMembers["1,"+testOrganizations[1].ID.String()],
+			},
+			expectedTotal: 1,
+		},
+		{
+			orgUnitType: string(commonapi.Project),
+			orgUnitID:   testProjects[0].ID,
+			queryParams: &api.MemberQuery{},
+			expectedMember: []*api.MemberInfo{
+				testMembers["1,"+testProjects[0].ID.String()],
+			},
+			expectedTotal: 1,
+		},
+		{
+			orgUnitType: string(commonapi.Project),
+			orgUnitID:   testProjects[1].ID,
+			queryParams: &api.MemberQuery{},
+			expectedMember: []*api.MemberInfo{
+				testMembers["1,"+testProjects[1].ID.String()],
+			},
+			expectedTotal: 1,
+		},
+		{
+			orgUnitType: string(commonapi.Organization),
+			orgUnitID:   testOrganizations[0].ID,
+			queryParams: &api.MemberQuery{
+				Paging: types.Paging{
+					Page:     1,
+					PageSize: 1,
+				},
+			},
+			expectedMember: []*api.MemberInfo{
+				testMembers["2,"+testOrganizations[0].ID.String()],
+			},
+			expectedTotal: 2,
+		},
+		{
+			orgUnitType: string(commonapi.Organization),
+			orgUnitID:   testOrganizations[0].ID,
+			queryParams: &api.MemberQuery{
+				Paging: types.Paging{
+					Page:     1,
+					PageSize: 1,
+					Order:    "asc",
+					Sort:     "id",
+				},
+			},
+			expectedMember: []*api.MemberInfo{
+				testMembers["1,"+testOrganizations[0].ID.String()],
+			},
+			expectedTotal: 2,
+		},
+		{
+			orgUnitType: string(commonapi.Organization),
+			orgUnitID:   testOrganizations[0].ID,
+			queryParams: &api.MemberQuery{
+				Paging: types.Paging{
+					Page:     1,
+					PageSize: 1,
+					Order:    "asc",
+					Sort:     "id",
+				},
+				UserName: "admin",
+			},
+			expectedMember: []*api.MemberInfo{
+				testMembers["1,"+testOrganizations[0].ID.String()],
+			},
+			expectedTotal: 1,
+		},
+		{
+			orgUnitType: string(commonapi.Organization),
+			orgUnitID:   testOrganizations[1].ID,
+			queryParams: &api.MemberQuery{
+				UserName: "guest",
+			},
+			expectedErr: nil,
+		},
+	}
+
+	for _, test := range tests {
+		gotMemberList, gotTotal, gotErr := pmDB.GetMemberList(test.orgUnitType, test.orgUnitID, test.queryParams)
+		s.Equal(test.expectedErr, gotErr)
+		s.Equal(test.expectedTotal, gotTotal)
+		s.Equal(len(test.expectedMember), len(gotMemberList))
+		if test.expectedTotal > 0 {
+			s.Equal(true, EqualMemberSlice(test.expectedMember, gotMemberList))
 		}
 	}
 }

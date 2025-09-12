@@ -41,10 +41,10 @@ func (s *ProjectTestSuite) BeforeTest(suiteName, testName string) {
 /*
 --test-org1
  |----test-org1-proj1 (user:1,2)
-    |----test-org1-proj1-queue1
-    |----test-org1-proj1-queue2
- |----test-org1-proj2 (user:2)
-    |----test-org1-proj2-queue1
+    |----test-org1-proj1-queue1 (user: 1)
+    |----test-org1-proj1-queue2 (user: 2 - frozen)
+ |----test-org1-proj2 (user:2 - deleting)
+    |----test-org1-proj2-queue1 (user: 2)
 --test-org2 (user: 1)
 
 */
@@ -56,14 +56,14 @@ func (s *ProjectTestSuite) InitTestData() {
 	}
 
 	organizations := []pmapi.Organization{
-		pmapi.Organization{
+		{
 			BaseModel: types.BaseModel{ID: s.organizationIDs[0]},
 			Name:      "test-org1",
 			Creator:   1,
 			Owner:     1,
 			Status:    "active",
 		},
-		pmapi.Organization{
+		{
 			BaseModel: types.BaseModel{ID: s.organizationIDs[1]},
 			Name:      "test-org2",
 			Creator:   1,
@@ -72,7 +72,7 @@ func (s *ProjectTestSuite) InitTestData() {
 		},
 	}
 	projects := []pmapi.Project{
-		pmapi.Project{
+		{
 			BaseModel:      types.BaseModel{ID: s.projectIDs[0]},
 			Name:           "test-org1-proj1",
 			Creator:        1,
@@ -80,7 +80,7 @@ func (s *ProjectTestSuite) InitTestData() {
 			Status:         "active",
 			OrganizationID: s.organizationIDs[0],
 		},
-		pmapi.Project{
+		{
 			BaseModel:      types.BaseModel{ID: s.projectIDs[1]},
 			Name:           "test-org1-proj2",
 			Creator:        1,
@@ -91,21 +91,21 @@ func (s *ProjectTestSuite) InitTestData() {
 	}
 
 	queues := []pmapi.Queue{
-		pmapi.Queue{
+		{
 			BaseModel: types.BaseModel{ID: s.queueIDs[0]},
 			Name:      "test-org1-proj1-queue1",
 			Creator:   1,
 			Status:    "active",
 			ProjectID: s.projectIDs[0],
 		},
-		pmapi.Queue{
+		{
 			BaseModel: types.BaseModel{ID: s.queueIDs[1]},
 			Name:      "test-org1-proj1-queue2",
 			Creator:   1,
 			Status:    "active",
 			ProjectID: s.projectIDs[0],
 		},
-		pmapi.Queue{
+		{
 			BaseModel: types.BaseModel{ID: s.queueIDs[2]},
 			Name:      "test-org1-proj2-queue1",
 			Creator:   1,
@@ -115,40 +115,58 @@ func (s *ProjectTestSuite) InitTestData() {
 	}
 
 	userPeerRelation := []pmapi.UserPeerRelation{
-		pmapi.UserPeerRelation{
-			UserID:   1,
-			PeerType: "project",
-			PeerID:   s.projectIDs[0],
-			Status:   "active",
-		},
-		pmapi.UserPeerRelation{
+		{
 			UserID:   1,
 			PeerType: "organization",
 			PeerID:   s.organizationIDs[0],
 			Status:   "active",
 		},
-		pmapi.UserPeerRelation{
+		{
+			UserID:   1,
+			PeerType: "project",
+			PeerID:   s.projectIDs[0],
+			Status:   "active",
+		},
+		{
+			UserID:   1,
+			PeerType: "queue",
+			PeerID:   s.queueIDs[0],
+			Status:   "active",
+		},
+		{
 			UserID:   1,
 			PeerType: "organization",
 			PeerID:   s.organizationIDs[1],
 			Status:   "active",
 		},
-		pmapi.UserPeerRelation{
+		{
+			UserID:   2,
+			PeerType: "organization",
+			PeerID:   s.organizationIDs[0],
+			Status:   "active",
+		},
+		{
 			UserID:   2,
 			PeerType: "project",
 			PeerID:   s.projectIDs[0],
 			Status:   "active",
 		},
-		pmapi.UserPeerRelation{
+		{
+			UserID:   2,
+			PeerType: "project",
+			PeerID:   s.queueIDs[1],
+			Status:   "frozen",
+		},
+		{
 			UserID:   2,
 			PeerType: "project",
 			PeerID:   s.projectIDs[1],
-			Status:   "active",
+			Status:   "deleting",
 		},
-		pmapi.UserPeerRelation{
+		{
 			UserID:   2,
-			PeerType: "organization",
-			PeerID:   s.organizationIDs[0],
+			PeerType: "project",
+			PeerID:   s.queueIDs[2],
 			Status:   "active",
 		},
 	}
@@ -230,13 +248,13 @@ func (s *ProjectTestSuite) TestIsOrgUnitActive() {
 	}
 
 	for _, tt := range tests {
-		gotBool := IsOrgUnitActive(tt.target)
+		gotBool, _ := IsOrgUnitActive(s.DB(), tt.target)
 
 		s.Assert().Equal(tt.expect, gotBool)
 	}
 }
 
-func (s *ProjectTestSuite) TestIsMemberActiveInOrgUnit() {
+func (s *ProjectTestSuite) TestIsUserActiveInOrgUnit() {
 	tests := []struct {
 		target OrgUnit
 		userID int64
@@ -267,10 +285,43 @@ func (s *ProjectTestSuite) TestIsMemberActiveInOrgUnit() {
 			userID: 1,
 			expect: true,
 		},
+
+		{
+			target: OrgUnit{
+				Type: "queue",
+				ID:   s.queueIDs[0],
+			},
+			userID: 1,
+			expect: true,
+		},
+		{
+			target: OrgUnit{
+				Type: "project",
+				ID:   s.projectIDs[0],
+			},
+			userID: 2,
+			expect: true,
+		},
+		{
+			target: OrgUnit{
+				Type: "queue",
+				ID:   s.queueIDs[1],
+			},
+			userID: 2,
+			expect: false,
+		},
+		{
+			target: OrgUnit{
+				Type: "queue",
+				ID:   s.queueIDs[2],
+			},
+			userID: 2,
+			expect: false,
+		},
 	}
 
 	for _, tt := range tests {
-		gotBool := IsMemberActiveInActiveOrgUnit(tt.userID, tt.target)
+		gotBool, _ := IsUserActiveInActiveOrgUnit(s.DB(), tt.userID, tt.target)
 
 		s.Assert().Equal(tt.expect, gotBool)
 	}

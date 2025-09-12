@@ -47,4 +47,28 @@ type SimplifiedOrgUnitInfo struct {
 	Name     string
 	Status   string
 	ParentID types.UUID
+	OwnerID  int64
+}
+
+// SimplifiedUserInfo simplified user info
+type SimplifiedUserInfo struct {
+	ID          int64
+	Username    string
+	DisplayName string
+	Email       string
+	Deleted     bool
+}
+
+// MemberInfo member info with role ids
+type MemberInfo struct {
+	SimplifiedUserInfo
+	Status  string
+	RoleIDs []int64
+}
+
+// MemberInfoRaw member info with role ids, used for scan DB query result
+type MemberInfoRaw struct {
+	SimplifiedUserInfo
+	Status     string
+	RoleIDsStr string `gorm:"column:role_ids_str"`
 }

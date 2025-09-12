@@ -84,3 +84,80 @@ func (m *PMCManager) DeleteQueue(
 
 	return &pbcommon.SuccessResponse{}, nil
 }
+
+// AddQueueMembers add multiple queue members as privileged or normal queue user
+func (m *PMCManager) AddQueueMembers(ctx context.Context, request *pbcenter.ManageQueueMembersRequest) (
+	*pbcommon.SuccessResponse,
+	error,
+) {
+	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+
+	queueID := types.MustParseUUID(request.QueueId)
+	failedUserIDs := make([]int64, 0, len(request.MemberList))
+	containUserErr := false
+	for _, member := range request.MemberList {
+		// convert to role name based on the user is privileged or not
+		roleID := apicommon.RoleIdMap[apicommon.QueueUser]
+		if member.IsPrivilegedUser {
+			roleID = apicommon.RoleIdMap[apicommon.QueuePrivilegedUser]
+		}
+
+		memberRoleRequest := &pbcenter.MemberRoleRequest{
+			UserId:     member.UserId,
+			RoleIdList: []int64{roleID},
+		}
+
+		// add the member to DB and record the failed users' id
+		if err := m.pmcDBModel.AddMember(apicommon.Queue, queueID, memberRoleRequest); err != nil {
+			logger.Errorf("failed to add user %d into queue %v: %s",
+				member.UserId,
+				queueID,
+				err)
+			failedUserIDs = append(failedUserIDs, member.UserId)
+
+			if errors.Is(err, gorm.ErrDuplicatedKey) {
+				containUserErr = true
+			}
+		}
+	}
+
+	if len(failedUserIDs) > 0 {
+		// failed to add some queue members
+		if len(failedUserIDs) != len(request.MemberList) {
+			if containUserErr {
+				return nil, errorrpc.NewRPCError(codes.FailAddSomeMembers,
+					fmt.Sprintf("failed to add following users %v: some user(s) already exist in the queue",
+						failedUserIDs))
+			}
+			return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
+				fmt.Sprintf("failed to add following users %v due to failed DB operation",
+					failedUserIDs))
+		}
+		// failed to add all queue members
+		if containUserErr {
+			return nil, errorrpc.NewRPCError(codes.FailAddAllMembers,
+				"failed to add all users: some user(s) already exist in the queue")
+		}
+		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
+			"failed to add all users due to failed DB operation")
+	}
+	return &pbcommon.SuccessResponse{}, nil
+}
+
+// RemoveQueueMembers remove members from queue
+func (m *PMCManager) RemoveQueueMembers(context.Context, *pbcenter.ManageQueueMembersRequest) (
+	*pbcommon.SuccessResponse,
+	error,
+) {
+	return &pbcommon.SuccessResponse{}, nil
+}
+
+// UpdateQueueMember update member's role to privileged or normal queue user
+func (m *PMCManager) UpdateQueueMember(context.Context, *pbcenter.ManageQueueMembersRequest) (
+	*pbcommon.SuccessResponse,
+	error,
+) {
+	return &pbcommon.SuccessResponse{}, nil
+}

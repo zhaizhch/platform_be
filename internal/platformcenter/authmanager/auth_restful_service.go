@@ -6,9 +6,11 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/auth"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
+	"gitlab.bjuci.io/platform-be/internal/common/components"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/interceptor/authn"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/service"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/authmanager"
 
@@ -21,11 +23,15 @@ type PlatformAuthService struct {
 	server.PlatformServiceBase
 
 	pb.UnimplementedAuthServiceServer
+
+	iamService service.IAMService
 }
 
 // NewPlatformAuthService just empty for now.
-func NewPlatformAuthService() (*PlatformAuthService, error) {
-	return &PlatformAuthService{}, nil
+func NewPlatformAuthService(components components.PlatformComponents) (*PlatformAuthService, error) {
+	return &PlatformAuthService{
+		iamService: service.New(components.GetDB()),
+	}, nil
 }
 
 // CollectMetrics just empty for now.

@@ -12,10 +12,13 @@ type IAMDB interface {
 	GetUser(db *gorm.DB, username string) (*api.User, error)
 	// CreateUser add user
 	CreateUser(db *gorm.DB, user *api.User) error
+
+	GetRoleList(db *gorm.DB, queryParam *api.RoleQuery) ([]*api.Role, int64, error)
 }
 
 type iamDB struct{}
 
-func New() IAMDB {
+// NewIAMDB new IAMDB
+func NewIAMDB() IAMDB {
 	return &iamDB{}
 }

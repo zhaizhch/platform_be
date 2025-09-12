@@ -1,7 +1,6 @@
 package dbmodel
 
 import (
-	"gorm.io/gorm"
 	"testing"
 	"time"
 
@@ -113,8 +112,8 @@ func (s *ProjectTestSuite) InitTestData() {
 
 	db.CreateInBatches(&testOrganizations, 10)
 	db.CreateInBatches(&testProjects, 10)
-
 }
+
 func (s *ProjectTestSuite) TestProject() {
 	db := s.DB()
 	pmDB := NewDBModel(db)
@@ -243,11 +242,11 @@ func (s *ProjectTestSuite) TestProject() {
 		},
 		{
 			query: api.ProjectQuery{
-				PageOrderQueryParam: api.PageOrderQueryParam{
-					PageNo:   1,
+				Paging: types.Paging{
+					Page:     1,
 					PageSize: 3,
-					Order:    "name",
-					Sort:     "asc",
+					Order:    "asc",
+					Sort:     "name",
 				},
 			},
 			expectedIDList: []types.UUID{
@@ -259,10 +258,10 @@ func (s *ProjectTestSuite) TestProject() {
 		},
 		{
 			query: api.ProjectQuery{
-				PageOrderQueryParam: api.PageOrderQueryParam{
-					PageNo:   2,
+				Paging: types.Paging{
+					Page:     2,
 					PageSize: 2,
-					Order:    "name",
+					Sort:     "name",
 				},
 				CommonQueryParam: api.CommonQueryParam{
 					Status: []string{"frozen", "active"},
@@ -275,10 +274,10 @@ func (s *ProjectTestSuite) TestProject() {
 		},
 		{
 			query: api.ProjectQuery{
-				PageOrderQueryParam: api.PageOrderQueryParam{
-					PageNo:   1,
+				Paging: types.Paging{
+					Page:     1,
 					PageSize: 2,
-					Order:    "name",
+					Sort:     "name",
 				},
 				CommonQueryParam: api.CommonQueryParam{
 					Status: []string{"frozen", "active"},
@@ -298,7 +297,7 @@ func (s *ProjectTestSuite) TestProject() {
 					Name:   "Test",
 				},
 			},
-			expectedErr:    gorm.ErrRecordNotFound,
+			expectedErr:    nil,
 			expectedIDList: nil,
 			expectTotal:    0,
 		},
@@ -327,8 +326,10 @@ func (s *ProjectTestSuite) TestProject() {
 		}
 		s.Equal(test.expectTotal, gotTotal)
 
-		gotList2, gotErr2 := pmDB.GetProjectsWithIDs(test.expectedIDList)
-		s.Equal(nil, gotErr2)
-		s.Equal(len(test.expectedIDList), len(gotList2))
+		if len(test.expectedIDList) > 0 {
+			gotList2, gotErr2 := pmDB.GetProjectsWithIDs(test.expectedIDList)
+			s.Equal(nil, gotErr2)
+			s.Equal(len(test.expectedIDList), len(gotList2))
+		}
 	}
 }

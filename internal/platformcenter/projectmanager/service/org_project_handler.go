@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 
@@ -14,8 +13,6 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/projectmanager"
-
-	"gorm.io/gorm"
 )
 
 // this file defines the organization and project related business logic of api-server side
@@ -33,22 +30,22 @@ func (s *PlatformPMService) GetOrgUnitList(
 		// todo - do permission check
 
 		queryParams := &api.OrganizationQuery{
-			PageOrderQueryParam: api.GetPageOrderQuery(request.Page),
-			CommonQueryParam:    api.GetCommonQueryParam(request),
+			Paging:           types.NewPagingFromRequest(request.Page),
+			CommonQueryParam: api.GetCommonQueryParam(request),
 		}
 
 		organizationInfoList, total, err := s.pmDBModel.GetOrganizationList(queryParams)
 		if err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				logger.Infof("no organization is found with query %v", queryParams)
-
-				return nil, errorsrpc.NewRPCError(codes.OrganizationNotExist,
-					"No organization is found with the query condition")
-			}
 			errMsg := fmt.Sprintf("failed on query organization DB operations: %s", err)
 			logger.Errorf(errMsg)
 
 			return nil, errorsrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
+		}
+		if request.OrgUnitId != "" && total == 0 {
+			logger.Infof("no organization is found with query %v", queryParams)
+
+			return nil, errorsrpc.NewRPCError(codes.OrganizationNotExist,
+				"No organization is found with the query condition")
 		}
 
 		//convert the organization list to reply list
@@ -58,7 +55,7 @@ func (s *PlatformPMService) GetOrgUnitList(
 			OrgUnitList: orgUnitInfoList,
 			Page: &common.PagingInfo{
 				PageSize: queryParams.PageSize,
-				Page:     queryParams.PageNo,
+				Page:     queryParams.Page,
 				Total:    total,
 			},
 		}, nil
@@ -66,19 +63,19 @@ func (s *PlatformPMService) GetOrgUnitList(
 	} else {
 		// todo - do permission check
 		queryParams := &api.ProjectQuery{
-			PageOrderQueryParam: api.GetPageOrderQuery(request.Page),
-			CommonQueryParam:    api.GetCommonQueryParam(request),
-			OrganizationId:      types.MustParseUUIDContainEmptyStr(request.ParentId),
+			Paging:           types.NewPagingFromRequest(request.Page),
+			CommonQueryParam: api.GetCommonQueryParam(request),
+			OrganizationId:   types.MustParseUUIDContainEmptyStr(request.ParentId),
 		}
 
 		projectInfoList, total, err := s.pmDBModel.GetProjectList(queryParams)
 		if err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return nil, errorsrpc.NewRPCError(codes.ProjectNotExist,
-					"No project is found with the query condition")
-			}
 			return nil, errorsrpc.NewRPCError(codes.FailOnDBOperations,
 				fmt.Sprintf("failed on DB operations, detail: %s", err))
+		}
+		if request.OrgUnitId != "" && total == 0 {
+			return nil, errorsrpc.NewRPCError(codes.ProjectNotExist,
+				"No project is found with the query condition")
 		}
 
 		//convert the project list to reply list
@@ -88,7 +85,7 @@ func (s *PlatformPMService) GetOrgUnitList(
 			OrgUnitList: orgUnitInfoList,
 			Page: &common.PagingInfo{
 				PageSize: queryParams.PageSize,
-				Page:     queryParams.PageNo,
+				Page:     queryParams.Page,
 				Total:    total,
 			},
 		}, nil
@@ -96,8 +93,69 @@ func (s *PlatformPMService) GetOrgUnitList(
 }
 
 // GetMembers - get organization / project members info
-func (s *PlatformPMService) GetMembers(ctx context.Context, request *pb.GetMembersRequest) (reply *pb.MemberList, err error) {
-	return &pb.MemberList{}, nil
+func (s *PlatformPMService) GetMembers(ctx context.Context, request *pb.GetMembersRequest) (*pb.MemberList, error) {
+	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+
+	isProject := true
+	orgUnitType := ""
+	orgUnitID := types.MustParseUUID(request.OrgUnitId)
+	if request.OrgUnitType == api.ORG_UNIT_TYPE_ORGANIZATIONS {
+		orgUnitType = string(apicommon.Organization)
+		isProject = false
+	} else {
+		orgUnitType = string(apicommon.Project)
+	}
+
+	// todo - lxj add permission related check
+
+	// get the orgUnit's basic info
+	var err error
+	var orgUnitInfo []*api.SimplifiedOrgUnitInfo
+	if isProject {
+		orgUnitInfo, err = s.pmDBModel.GetProjectsWithIDs([]types.UUID{orgUnitID})
+	} else {
+		orgUnitInfo, err = s.pmDBModel.GetOrganizationsWithIDs([]types.UUID{orgUnitID})
+	}
+	if err != nil {
+		return nil, errorsrpc.NewRPCError(codes.FailOnDBOperations,
+			fmt.Sprintf("failed on %s query DB operations: %s", orgUnitType, err))
+	}
+	if len(orgUnitInfo) == 0 {
+		if isProject {
+			return nil, errorsrpc.NewRPCError(codes.ProjectNotExist,
+				fmt.Sprintf("project with id %v is not found", orgUnitID))
+		}
+		return nil, errorsrpc.NewRPCError(codes.OrganizationNotExist,
+			fmt.Sprintf("organization with id %v is not found", orgUnitID))
+	}
+
+	// get members with roles' id
+	queryParams := &api.MemberQuery{
+		Paging:   types.NewPagingFromRequest(request.Page),
+		UserName: request.Name,
+	}
+	memberInfoList, total, err := s.pmDBModel.GetMemberList(orgUnitType, orgUnitID, queryParams)
+	if err != nil {
+		errMsg := fmt.Sprintf("failed on member query DB operations: %s", err)
+		logger.Errorf(errMsg)
+		return nil, errorsrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
+	}
+
+	memberRolesList := make([]*pb.MemberRoleItem, len(memberInfoList))
+	// get the reply info with the members info and orgUnit info, including the owner and roles' details info
+	for i, member := range memberInfoList {
+		memberRolesList[i] = BuildMemberRoleItem(orgUnitInfo[0], member)
+	}
+	return &pb.MemberList{
+		MemberRolesList: memberRolesList,
+		Page: &common.PagingInfo{
+			PageSize: queryParams.PageSize,
+			Page:     queryParams.Page,
+			Total:    total,
+		},
+	}, nil
 }
 
 // GetAndCheckInStatus query the organization / project /queue's current status and check if it is with expected status

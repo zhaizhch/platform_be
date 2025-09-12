@@ -3,6 +3,7 @@ package service
 import (
 	"time"
 
+	apicommon "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/authmanager"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/projectmanager"
@@ -85,5 +86,50 @@ func ConvertQueueInfoList(queueList []*api.QueueInfo) []*pb.QueueInfo {
 			OrganizationName: queue.OrganizationName,
 		}
 	}
+	return result
+}
+
+// BuildMemberRoleItem generate the MemberRoleItem reply with the orgUnit's info and member info
+func BuildMemberRoleItem(orgUnitInfo *api.SimplifiedOrgUnitInfo, memberInfo *api.MemberInfo) *pb.MemberRoleItem {
+	isOwner := false
+	if orgUnitInfo.OwnerID == memberInfo.ID {
+		isOwner = true
+	}
+
+	result := &pb.MemberRoleItem{
+		IsOwner: isOwner,
+		UserInfo: &authmanager.UserSimplifiedInfo{
+			UserId:      memberInfo.ID,
+			DisplayName: memberInfo.DisplayName,
+			Email:       memberInfo.Email,
+		},
+	}
+	result.RoleList = make([]*authmanager.RoleBasicInfo, len(memberInfo.RoleIDs))
+	for i, roleID := range memberInfo.RoleIDs {
+		result.RoleList[i] = apicommon.RoleInfoMap[roleID]
+	}
+
+	return result
+}
+
+// BuildQueueMemberItem generate the QueueMemberItem reply with the member info
+func BuildQueueMemberItem(memberInfo *api.MemberInfo) *pb.QueueMemberItem {
+	isPrivilegedUser := false
+	for _, roleID := range memberInfo.RoleIDs {
+		if apicommon.RoleIdMap[apicommon.QueuePrivilegedUser] == roleID {
+			isPrivilegedUser = true
+			break
+		}
+	}
+
+	result := &pb.QueueMemberItem{
+		UserInfo: &authmanager.UserSimplifiedInfo{
+			UserId:      memberInfo.ID,
+			DisplayName: memberInfo.DisplayName,
+			Email:       memberInfo.Email,
+		},
+		IsPrivilegedUser: isPrivilegedUser,
+	}
+
 	return result
 }

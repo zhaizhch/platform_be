@@ -7,6 +7,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	iamapi "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/dbmodel"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
@@ -45,6 +46,11 @@ func (s *RestSvcTestSuite) SetupSuite() {
 	}
 }
 
+func (s *RestSvcTestSuite) SetupTest() {
+	_ = s.DB().Migrator().DropTable(&iamapi.User{}, &api.Organization{}, &api.Project{}, &api.Queue{})
+	s.DatabaseSuiteWithData.SetupTest()
+}
+
 func (s *RestSvcTestSuite) BeforeTest(suiteName, testName string) {
 	s.DatabaseSuiteWithData.BeforeTest(suiteName, testName)
 	s.InitTestData()
@@ -58,6 +64,68 @@ func (s *RestSvcTestSuite) InitTestData() {
 	}
 }
 
+func (s *RestSvcTestSuite) CreateTestOrganization() {
+	organizations := []*api.Organization{
+		{
+			BaseModel: types.BaseModel{
+				ID: s.organizationIDs[0],
+			},
+			Name:    "Test-org-1",
+			Creator: 1,
+			Owner:   1,
+			Status:  "active",
+		},
+		{
+			BaseModel: types.BaseModel{
+				ID: s.organizationIDs[1],
+			},
+			Name:    "Test-org-2",
+			Creator: 1,
+			Owner:   1,
+			Status:  "deleting",
+		},
+	}
+	s.DB().CreateInBatches(organizations, 10)
+}
+
+func (s *RestSvcTestSuite) CreateTestProject() {
+	s.CreateTestOrganization()
+
+	projects := []*api.Project{
+		{
+			BaseModel: types.BaseModel{
+				ID: s.projectIDs[0],
+			},
+			Name:           "Test-org1-proj1",
+			Creator:        1,
+			Owner:          1,
+			Status:         "active",
+			OrganizationID: s.organizationIDs[0],
+		},
+		{
+			BaseModel: types.BaseModel{
+				ID: s.projectIDs[1],
+			},
+			Name:           "Test-org1-proj2",
+			Creator:        1,
+			Owner:          1,
+			Status:         "frozen",
+			OrganizationID: s.organizationIDs[0],
+		},
+		{
+			BaseModel: types.BaseModel{
+				ID: s.projectIDs[2],
+			},
+			Name:           "Test-org2-proj1",
+			Creator:        1,
+			Owner:          1,
+			Status:         "active",
+			OrganizationID: s.organizationIDs[1],
+		},
+	}
+	s.DB().CreateInBatches(projects, 10)
+}
+
 func (s *RestSvcTestSuite) TestCreateOrgUnit() {
 	headerWithAdmin := &common.Header{
 		User: &common.User{
@@ -65,6 +133,16 @@ func (s *RestSvcTestSuite) TestCreateOrgUnit() {
 			Username: "admin",
 		},
 	}
+
+	_, gotErr := s.pmSrv.CreateOrgUnit(context.Background(), &pb.CreateOrgUnitRequest{
+		Header:      headerWithAdmin,
+		OrgUnitType: api.ORG_UNIT_TYPE_ORGANIZATIONS,
+		ParentId:    "",
+	})
+	s.Equal(nil, gotErr)
+
+	// need create organization for followed project create testing
+	s.CreateTestOrganization()
 
 	tests := []struct {
 		request       *pb.CreateOrgUnitRequest
@@ -75,10 +153,11 @@ func (s *RestSvcTestSuite) TestCreateOrgUnit() {
 			request: &pb.CreateOrgUnitRequest{
 				Header:      headerWithAdmin,
 				OrgUnitType: api.ORG_UNIT_TYPE_PROJECTS,
-				ParentId:    types.NewUUID().String(),
+				ParentId:    s.organizationIDs[0].String(),
 			},
 			expectErrCode: nil,
 		},
+
 		{
 			request: &pb.CreateOrgUnitRequest{
 				Header:      headerWithAdmin,
@@ -87,14 +166,6 @@ func (s *RestSvcTestSuite) TestCreateOrgUnit() {
 			},
 			expectErrCode: &codes.FailCreateProject,
 			expectErrMsg:  "organization id must be specified",
-		},
-		{
-			request: &pb.CreateOrgUnitRequest{
-				Header:      headerWithAdmin,
-				OrgUnitType: api.ORG_UNIT_TYPE_ORGANIZATIONS,
-				ParentId:    "",
-			},
-			expectErrCode: nil,
 		},
 	}
 
@@ -285,6 +356,9 @@ func (s *RestSvcTestSuite) TestDelete() {
 }
 
 func (s *RestSvcTestSuite) TestCreateQueue() {
+	// need create project for followed queue create testing
+	s.CreateTestProject()
+
 	headerWithAdmin := &common.Header{
 		User: &common.User{
 			Id:       1,
@@ -300,11 +374,25 @@ func (s *RestSvcTestSuite) TestCreateQueue() {
 		{
 			request: &pb.CreateQueueRequest{
 				Header:    headerWithAdmin,
-				ProjectId: types.NewUUID().String(),
+				ProjectId: s.projectIDs[0].String(),
 			},
 			expectErrCode: nil,
 		},
-		// todo - add permission related cases and inactive cases
+		{
+			request: &pb.CreateQueueRequest{
+				Header:    headerWithAdmin,
+				ProjectId: s.projectIDs[1].String(),
+			},
+			expectErrCode: &codes.InactiveUserOrOrgUnit,
+		},
+		{
+			request: &pb.CreateQueueRequest{
+				Header:    headerWithAdmin,
+				ProjectId: s.projectIDs[2].String(),
+			},
+			expectErrCode: &codes.InactiveUserOrOrgUnit,
+		},
+		// todo - add permission related cases
 	}
 
 	for _, test := range tests {

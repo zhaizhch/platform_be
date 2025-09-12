@@ -4,6 +4,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
 	iamapi "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
 	iamdb "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/db"
+	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/authmanager"
 
 	"gorm.io/gorm"
 )
@@ -12,6 +13,8 @@ import (
 type IAMService interface {
 	// CheckUserPass check user's password and return user's info if succeed
 	CheckUserPass(username, password string) (*api.User, *iamapi.AuthErr)
+	GetAllRoles() ([]*pb.RoleBasicInfo, error)
+	LoadBuildInRoles() error
 }
 
 type iamService struct {
@@ -23,6 +26,6 @@ type iamService struct {
 func New(db *gorm.DB) IAMService {
 	return &iamService{
 		DB:    db,
-		IAMDB: iamdb.New(),
+		IAMDB: iamdb.NewIAMDB(),
 	}
 }
