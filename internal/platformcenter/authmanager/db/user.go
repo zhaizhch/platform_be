@@ -12,7 +12,7 @@ import (
 )
 
 // GetUser query the user with provided username
-func (userdb *iamDB) GetUser(db *gorm.DB, username string) (*api.User, error) {
+func (iamdb *iamDB) GetUser(db *gorm.DB, username string) (*api.User, error) {
 	user := &api.User{}
 	tx := db.Find(user, "username = ?", username)
 	if err := tx.Error; err != nil {
@@ -31,7 +31,7 @@ func (userdb *iamDB) GetUser(db *gorm.DB, username string) (*api.User, error) {
 }
 
 // CreateUser create a new user
-func (userdb *iamDB) CreateUser(db *gorm.DB, user *api.User) error {
+func (iamdb *iamDB) CreateUser(db *gorm.DB, user *api.User) error {
 	user.Password, _ = util.BcryptHash(user.Password)
 	if user.Password == "" {
 		err := fmt.Errorf("failed to hash password for user %v", user)

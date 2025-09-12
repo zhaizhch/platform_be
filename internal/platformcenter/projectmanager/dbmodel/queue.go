@@ -50,12 +50,12 @@ func (dbm *pmDBModel) GetQueueList(queryParams *api.QueueQuery) ([]*api.QueueInf
 		return nil, 0, err
 	}
 
-	paging := queryParams.PageOrderQueryParam
-	if paging.PageNo > 0 && paging.PageSize > 0 {
-		tx = tx.Offset(int((paging.PageNo - 1) * paging.PageSize)).Limit(int(paging.PageSize))
+	paging := queryParams.Paging
+	if paging.PageSize >= 0 && paging.Page >= 0 {
+		tx = tx.Offset(paging.Offset()).Limit(paging.LimitOrDefault(20))
 	}
 
-	tx = tx.Order("queues." + getOrderSort(paging.Order, paging.Sort))
+	tx = tx.Order("queues." + getOrderSort(paging))
 
 	var queueInfo []*api.QueueInfo
 	tx = tx.Scan(&queueInfo)

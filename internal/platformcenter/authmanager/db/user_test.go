@@ -20,7 +20,7 @@ func TestUser(t *testing.T) {
 
 func (suite *AddAdminTestSuite) TestUser() {
 	db := suite.DB()
-	iamdb := New()
+	iamdb := NewIAMDB()
 
 	userAdmin := iamapi.User{
 		Username: "admin",

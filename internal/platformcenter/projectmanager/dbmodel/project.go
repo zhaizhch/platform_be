@@ -5,8 +5,6 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
-
-	"gorm.io/gorm"
 )
 
 func (dbm *pmDBModel) GetProjectList(queryParams *api.ProjectQuery) ([]*api.ProjectInfo, int64, error) {
@@ -47,20 +45,15 @@ func (dbm *pmDBModel) GetProjectList(queryParams *api.ProjectQuery) ([]*api.Proj
 		return nil, 0, err
 	}
 
-	paging := queryParams.PageOrderQueryParam
-	if paging.PageNo > 0 && paging.PageSize > 0 {
-		tx = tx.Offset(int((paging.PageNo - 1) * paging.PageSize)).Limit(int(paging.PageSize))
+	paging := queryParams.Paging
+	if paging.PageSize >= 0 && paging.Page >= 0 {
+		tx = tx.Offset(paging.Offset()).Limit(paging.LimitOrDefault(20))
 	}
 
-	tx = tx.Order("projects." + getOrderSort(paging.Order, paging.Sort))
+	tx = tx.Order("projects." + getOrderSort(paging))
 
 	var projectInfo []*api.ProjectInfo
-	tx = tx.Scan(&projectInfo)
-
-	if tx.RowsAffected == 0 {
-		return nil, 0, gorm.ErrRecordNotFound
-	}
-	if err := tx.Error; err != nil {
+	if err := tx.Scan(&projectInfo).Error; err != nil {
 		return nil, 0, err
 	}
 
@@ -73,15 +66,13 @@ func (dbm *pmDBModel) GetProjectsWithIDs(ids []types.UUID) ([]*api.SimplifiedOrg
 		tx := dbm.db.Model(&api.Project{}).
 			Select(`
 				id, name, status, 
-				organization_id as parent_id
+				organization_id as parent_id,
+				owner as owner_id
 			`).
 			Where("projects.id IN ?", ids).
 			Scan(&projects)
 		if err := tx.Error; err != nil {
 			return nil, err
-		}
-		if tx.RowsAffected == 0 {
-			return nil, gorm.ErrRecordNotFound
 		}
 
 		return projects, nil

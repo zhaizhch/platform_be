@@ -4,8 +4,11 @@ import (
 	"context"
 	"fmt"
 
+	apicommon "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/client"
+	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/components"
+	errorrpc "gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	"gitlab.bjuci.io/platform-be/internal/projectmanager/manager"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
@@ -73,7 +76,16 @@ func (s *PMCService) Unfreeze(ctx context.Context, request *pbcenter.FreezeUnFre
 
 // ManageMembers - add/delete multiple members or modify one member's role
 func (s *PMCService) ManageMembers(ctx context.Context, request *pbcenter.ManageMembersRequest) (reply *pbcommon.SuccessResponse, err error) {
-	return &pbcommon.SuccessResponse{}, nil
+	switch request.Operation {
+	case apicommon.AddMemberOperation:
+		return s.pmcManager.AddMembers(ctx, request)
+	case apicommon.RemoveMemberOperation:
+		return s.pmcManager.RemoveMembers(ctx, request)
+	case apicommon.ModifyMemberOperation:
+		return s.pmcManager.UpdateMember(ctx, request)
+	default:
+		return nil, errorrpc.NewRPCError(codes.InvalidParams, "the operation is not supported")
+	}
 }
 
 // DeleteOrgUnit
@@ -93,7 +105,16 @@ func (s *PMCService) UpdateQueue(ctx context.Context, request *pbcenter.UpdateQu
 
 // ManageQueueMembers
 func (s *PMCService) ManageQueueMembers(ctx context.Context, request *pbcenter.ManageQueueMembersRequest) (reply *pbcommon.SuccessResponse, err error) {
-	return &pbcommon.SuccessResponse{}, nil
+	switch request.Operation {
+	case apicommon.AddMemberOperation:
+		return s.pmcManager.AddQueueMembers(ctx, request)
+	case apicommon.RemoveMemberOperation:
+		return s.pmcManager.RemoveQueueMembers(ctx, request)
+	case apicommon.ModifyMemberOperation:
+		return s.pmcManager.UpdateQueueMember(ctx, request)
+	default:
+		return nil, errorrpc.NewRPCError(codes.InvalidParams, "the operation is not supported")
+	}
 }
 
 // DeleteQueue

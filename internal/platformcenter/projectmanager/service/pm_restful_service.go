@@ -88,14 +88,20 @@ func (s *PlatformPMService) CreateOrgUnit(ctx context.Context, request *pb.Creat
 				"failed to create project, the organization id must be specified in the request's parentId")
 		}
 
-		pass := internalapi.IsOrgUnitActive(
+		pass, err := internalapi.IsOrgUnitActive(
+			s.pmDBModel.GetDB(),
 			internalapi.OrgUnit{
 				Type: string(apicommon.Organization),
 				ID:   types.MustParseUUID(request.ParentId),
 			})
+		if err != nil {
+			return nil, errors.NewRPCError(codes.FailOnDBOperations,
+				"failed on query organization's status DB operations")
+		}
 		if !pass {
 			errMsg := fmt.Sprintf(
-				"failed to create project because the organization %v is inactive", request.ParentId)
+				"failed to create project because the user %d is inactive or the organization %v is inactive",
+				userID, request.ParentId)
 			logger.Error(errMsg)
 
 			return nil, errors.NewRPCError(codes.InactiveUserOrOrgUnit, errMsg)
@@ -175,17 +181,25 @@ func (s *PlatformPMService) DeleteOrgUnit(ctx context.Context, request *pb.Delet
 }
 
 // CreateQueue create a queue in the project
-func (s *PlatformPMService) CreateQueue(ctx context.Context, request *pb.CreateQueueRequest) (reply *common.SuccessResponse, err error) {
+func (s *PlatformPMService) CreateQueue(ctx context.Context, request *pb.CreateQueueRequest) (
+	*common.SuccessResponse,
+	error,
+) {
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
 
-	// check if the user is active and the project (including its ancestors) is active
-	pass := internalapi.IsOrgUnitActive(
+	// check if the project (including its ancestors) is active
+	pass, err := internalapi.IsOrgUnitActive(
+		s.pmDBModel.GetDB(),
 		internalapi.OrgUnit{
 			Type: string(apicommon.Project),
 			ID:   types.MustParseUUID(request.ProjectId),
 		})
+	if err != nil {
+		return nil, errors.NewRPCError(codes.FailOnDBOperations,
+			"failed on query project's status DB operations")
+	}
 	if !pass {
 		errMsg := fmt.Sprintf(
 			"failed to create queue because the project %v (or any of its ancestors) is inactive",
@@ -249,9 +263,4 @@ func (s *PlatformPMService) GetUserQueueList(ctx context.Context, request *pb.Ge
 // GetUserProjectListGroupByOrganizations get current user's all projects grouped by organizations
 func (s *PlatformPMService) GetUserProjectListGroupByOrganizations(ctx context.Context, request *pb.GetUserProjectListRequest) (reply *pb.UserProjectList, err error) {
 	return &pb.UserProjectList{}, nil
-}
-
-// GetQueueMembers get members of queue
-func (s *PlatformPMService) GetQueueMembers(ctx context.Context, request *pb.GetQueueMembersRequest) (reply *pb.QueueMemberList, err error) {
-	return &pb.QueueMemberList{}, nil
 }

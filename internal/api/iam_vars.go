@@ -1,5 +1,7 @@
 package api
 
+import pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/authmanager"
+
 type PlatformRole int
 
 const (
@@ -43,7 +45,8 @@ func (r PlatformRole) String() string {
 	}
 }
 
-// TODO lxj - replace with values read from DB
+// RoleIdMap the map to role's actual id in DB
+// this data is updated during api server starting up stage
 var RoleIdMap = map[PlatformRole]int64{
 	PlatformRoleAdmin:       1,
 	PlatformRoleAnalyst:     2,
@@ -56,3 +59,7 @@ var RoleIdMap = map[PlatformRole]int64{
 	QueueUser:               9,
 	QueuePrivilegedUser:     10,
 }
+
+// RoleInfoMap the map to role's info, loaded by IAM service
+// this data is generated during platform-center start-up stage and can ONLY be used in platform-center not controller
+var RoleInfoMap = map[int64]*pb.RoleBasicInfo{}

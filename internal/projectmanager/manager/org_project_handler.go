@@ -125,8 +125,8 @@ func (m *PMCManager) DeleteOrganization(
 	// query if there is projects under the organization
 	_, total, err := m.pmDBModel.GetProjectList(
 		&api.ProjectQuery{
-			OrganizationId:      id,
-			PageOrderQueryParam: api.PageOrderQueryParam{PageSize: 1, PageNo: 1},
+			OrganizationId: id,
+			Paging:         types.Paging{PageSize: 1, Page: 1},
 		})
 	log.Printf("got err %v, total %d", err, total)
 	if err != nil {
@@ -191,5 +191,74 @@ func (m *PMCManager) DeleteProject(ctx context.Context, id types.UUID) (reply *p
 
 	// todo - put the project into list to do async deleting
 
+	return &pbcommon.SuccessResponse{}, nil
+}
+
+// AddMembers add new members with roles into organization or project
+func (m *PMCManager) AddMembers(ctx context.Context, request *pbcenter.ManageMembersRequest) (
+	*pbcommon.SuccessResponse,
+	error,
+) {
+	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+
+	// todo lxj - call QM to add the storage quota firstly
+
+	orgUnitID := types.MustParseUUID(request.OrgUnitId)
+	failedUserIDs := make([]int64, 0, len(request.MemberRolesList))
+	orgUnitType := apicommon.Project
+	if request.OrgUnitType == api.ORG_UNIT_TYPE_ORGANIZATIONS {
+		orgUnitType = apicommon.Organization
+	}
+	containUserErr := false
+	// add members one by one and record the failed users
+	for _, member := range request.MemberRolesList {
+		if err := m.pmcDBModel.AddMember(orgUnitType, orgUnitID, member); err != nil {
+			logger.Errorf("failed to add user %d into organization %v with roles %v: %s",
+				member.UserId,
+				orgUnitID,
+				member.RoleIdList,
+				err)
+			failedUserIDs = append(failedUserIDs, member.UserId)
+
+			if errors.Is(err, gorm.ErrDuplicatedKey) {
+				containUserErr = true
+			}
+		}
+	}
+
+	if len(failedUserIDs) > 0 {
+		// todo lxj - call QM to remove the failed users' storage quota
+
+		// failed to add part users
+		if len(failedUserIDs) != len(request.MemberRolesList) {
+			if containUserErr {
+				return nil, errorrpc.NewRPCError(codes.FailAddSomeMembers,
+					fmt.Sprintf("failed to add following users %v: some user(s) already exist in the %s",
+						failedUserIDs, orgUnitType))
+			}
+			return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
+				fmt.Sprintf("failed to add following users %v due to failed DB operation",
+					failedUserIDs))
+		}
+		// failed to add all users
+		if containUserErr {
+			return nil, errorrpc.NewRPCError(codes.FailAddAllMembers,
+				fmt.Sprintf("failed to add all users: some user(s) already exist in the %s", orgUnitType))
+		}
+		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
+			"failed to add all users due to failed DB operation")
+	}
+	return &pbcommon.SuccessResponse{}, nil
+}
+
+// RemoveMembers remove members from organization or project
+func (m *PMCManager) RemoveMembers(context.Context, *pbcenter.ManageMembersRequest) (*pbcommon.SuccessResponse, error) {
+	return &pbcommon.SuccessResponse{}, nil
+}
+
+// UpdateMember update a member's role in organization or project
+func (m *PMCManager) UpdateMember(context.Context, *pbcenter.ManageMembersRequest) (*pbcommon.SuccessResponse, error) {
 	return &pbcommon.SuccessResponse{}, nil
 }
