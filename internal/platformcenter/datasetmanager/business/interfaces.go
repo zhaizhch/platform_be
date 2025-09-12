@@ -5,6 +5,7 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
+	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 )
 
@@ -46,7 +47,7 @@ type DatasetManager interface {
 // DatasetVersionManager 定义数据集版本管理的业务接口
 type DatasetVersionManager interface {
 	// UploadVersionFile 上传版本文件
-	UploadVersionFile(ctx context.Context, header *pbcommon.Header, datasetID string, versionID string) error
+	UploadVersionFile(ctx context.Context, header *common.Header, uploadCtx *UploadRequest) error
 
 	// AddVersion 添加版本
 	AddVersion(ctx context.Context, datasetID string, version *api.DatasetVersion) (id types.UUID, err error)
@@ -87,7 +88,7 @@ type DatasetVersionManager interface {
 	BatchGetVersions(ctx context.Context, versionIDs []*string) ([]*api.DatasetVersionBasic, error)
 
 	// VersionComplete 版本完成
-	VersionComplete(ctx context.Context, datasetID string, versionID string) error
+	VersionComplete(ctx context.Context, header *common.Header, datasetID types.UUID, versionID types.UUID) error
 
 	// DeleteTempFiles 删除临时文件
 	DeleteTempFiles(

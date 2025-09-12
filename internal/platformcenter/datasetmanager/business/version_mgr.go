@@ -2,42 +2,110 @@ package business
 
 import (
 	"context"
+	"fmt"
 
+	"gitlab.bjuci.io/platform-be/internal/common/codes"
+	"gitlab.bjuci.io/platform-be/internal/common/errors"
+	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/workerclient"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/repo"
-	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	"go.uber.org/zap"
 
 	"gorm.io/gorm"
 )
 
 // versionManager 数据集版本管理业务实现
 type versionManager struct {
-	db          *gorm.DB
-	versionRepo repo.DatasetVersionRepoInterface
-	datasetRepo repo.DatasetRepoInterface
+	db                *gorm.DB
+	datasetRepo       repo.DatasetRepoInterface
+	versionRepo       repo.DatasetVersionRepoInterface
+	versionSourceRepo repo.DatasetVersionSourceRepoInterface
 }
 
 // NewVersionManager 创建数据集版本管理业务实例
 func NewVersionManager(db *gorm.DB) DatasetVersionManager {
 	return &versionManager{
-		db:          db,
-		versionRepo: repo.NewDatasetVersionRepository(),
-		datasetRepo: repo.NewDatasetRepository(),
+		db:                db,
+		datasetRepo:       repo.NewDatasetRepository(db),
+		versionRepo:       repo.NewDatasetVersionRepository(db),
+		versionSourceRepo: repo.NewDatasetVersionSourceRepository(db),
 	}
 }
 
 // UploadVersionFile 上传版本文件
-func (vm *versionManager) UploadVersionFile(
-	ctx context.Context,
-	header *pbcommon.Header,
-	datasetID string,
-	versionID string,
-) error {
-	// TODO: 实现上传版本文件的业务逻辑
-	// 1. 权限检查
-	// 2. 处理文件上传
-	_, _, _, _ = ctx, header, datasetID, versionID // 等待实际实现
+func (vm *versionManager) UploadVersionFile(ctx context.Context, header *common.Header, uploadCtx *UploadRequest) error {
+	logger := trace.GetLogger(ctx)
+
+	// Get dataset to check ownership and permissions
+	dataset, err := vm.datasetRepo.GetByID(ctx, vm.db, uploadCtx.DatasetID)
+	if err != nil {
+		return NewErrNotFound("dataset", uploadCtx.DatasetID)
+	}
+
+	// Check ownership - user must be the owner of the dataset
+	if dataset.OwnerID != uploadCtx.UserID {
+		return NewErrPermissionDenied("user is not the owner of this dataset")
+	}
+
+	// Get version to check status
+	version, err := vm.versionRepo.GetByID(ctx, vm.db, uploadCtx.VersionID)
+	if err != nil {
+		return NewErrNotFound("version", uploadCtx.VersionID)
+	}
+
+	// Check version status - must be Empty or Uploading
+	if version.Status != "EMPTY" && version.Status != "Uploading" {
+		return NewErrValidation("version_status",
+			"version status must be Empty or Uploading, current status: "+version.Status)
+	}
+
+	// Prepare the request for the worker client with all required parameters
+	workerReq := workerclient.UploadFilesRequest{
+		SourceID:         version.SourceID,           // 最终存储路径ID
+		Category:         dataset.Category,           // 数据集分类
+		Format:           dataset.Format,             // 数据集格式
+		OriginalFileName: uploadCtx.OriginalFileName, // nginx存储文件路径名称
+		FileName:         uploadCtx.FileName,         // 保存文件名称
+	}
+
+	logger.Infof("worker req OriginalFileName: %s, FileName: %s", workerReq.OriginalFileName, workerReq.FileName)
+
+	// Call worker to handle file moving (fake implementation)
+	result, err := workerclient.UploadFiles(ctx, header, dataset.ID, version.ID, workerReq)
+	if err != nil {
+		return NewErrInternal(err)
+	}
+
+	// Check if the operation was successful
+	if result.Status == "failed" {
+		return NewErrInternalWithMessage("failed to move files from nginx temporary location")
+	}
+
+	// 说明是第一次上传，更新版本状态和存储路径
+	if version.Status == "EMPTY" {
+		// Use transaction to ensure data consistency
+		if err := vm.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			// Update version status
+			version.Status = "Uploading"
+			if err := vm.versionRepo.Update(ctx, tx, version); err != nil {
+				return err
+			}
+
+			// Get version source and update storage path
+			versionSource, err := vm.versionSourceRepo.GetByID(ctx, tx, version.SourceID)
+			if err != nil {
+				return err
+			}
+			versionSource.FileStoragePath = result.StoragePath
+			return vm.versionSourceRepo.Update(ctx, tx, versionSource)
+		}); err != nil {
+			return NewErrInternal(err)
+		}
+	}
+
 	return nil
 }
 
@@ -146,12 +214,100 @@ func (vm *versionManager) BatchGetVersions(
 }
 
 // VersionComplete 版本完成
-func (vm *versionManager) VersionComplete(ctx context.Context, datasetID string, versionID string) error {
-	// TODO: 实现版本完成的业务逻辑
-	// 1. 权限检查
-	// 2. 验证版本状态
-	// 3. 更新版本状态为完成
-	_, _, _ = ctx, datasetID, versionID
+func (vm *versionManager) VersionComplete(ctx context.Context, header *common.Header, datasetID types.UUID, versionID types.UUID) error {
+	// Get dataset to check ownership and permissions
+	dataset, err := vm.datasetRepo.GetByID(ctx, vm.db, datasetID)
+	if err != nil {
+		return NewErrNotFound("dataset", datasetID)
+	}
+
+	// Check ownership - user must be the owner of the dataset
+	if dataset.OwnerID != header.User.Id {
+		return NewErrPermissionDenied("user is not the owner of this dataset")
+	}
+
+	// Get version to check status
+	version, err := vm.versionRepo.GetByID(ctx, vm.db, versionID)
+	if err != nil {
+		return NewErrNotFound("version", versionID)
+	}
+
+	// Verify that the version belongs to the dataset
+	if version.DatasetID != datasetID {
+		return NewErrValidation("version", "version does not belong to the specified dataset")
+	}
+
+	// Check version status - if already available, return directly
+	if version.Status == "Available" {
+		return nil
+	}
+
+	// Validate version status - must be Uploading to be completed
+	// TODO: wy 待添加其他状态（其他import method）
+	if version.Status != "Uploading" {
+		return NewErrValidation("version_status",
+			"version status must be Uploading to complete, current status: "+version.Status)
+	}
+
+	// Call worker to handle completion (fake implementation)
+	result, err := workerclient.CompleteUpload(ctx, header, datasetID, versionID)
+	if err != nil {
+		// Update version status on failure without transaction since we're only updating one table
+		version.Status = "Complete_failed"
+		if updateErr := vm.versionRepo.Update(ctx, vm.db, version); updateErr != nil {
+			zap.L().Warn("Failed to update version status after complete failure",
+				zap.Error(updateErr))
+			return fmt.Errorf("%w: failed to update version status: %v", errors.NewRPCError(codes.FailOnDBOperations, "database operation failed"), updateErr)
+		}
+
+		return fmt.Errorf("failed to call worker complete version upload: %v", err)
+	}
+
+	// Update version information (including size) and status in a transaction
+	if txErr := vm.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Update version size and status to Quota_pending
+		version.TotalSizeBytes = result.TotalSize
+		version.Status = "Quota_pending"
+		version.StoragePath = result.SoftLink
+		if err := vm.versionRepo.Update(ctx, tx, version); err != nil {
+			return err
+		}
+
+		// Get version source and update storage path
+		versionSource, err := vm.versionSourceRepo.GetByID(ctx, tx, version.SourceID)
+		if err != nil {
+			return err
+		}
+		versionSource.FileStoragePath = result.StoragePath
+		return vm.versionSourceRepo.Update(ctx, tx, versionSource)
+	}); txErr != nil {
+		return NewErrInternal(txErr)
+	}
+
+	// TODO: wy 调用quotamanager进行配额校正
+	// For now, we'll skip quota management as it requires additional setup
+	/*
+		if err := vm.quotaManager.ReduceQuota(ctx, dataset.OwnerID, result.TotalSize); err != nil {
+			// Use transaction to update version status on quota failure
+			if txErr := vm.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+				version.Status = "Quota_Failed"
+				return vm.versionRepo.Update(ctx, tx, version)
+			}); txErr != nil {
+				zap.L().Error("Failed to update version status after quota failure",
+					zap.Error(txErr), zap.String("version_id", versionID.String()))
+			}
+			return fmt.Errorf("quota adjustment failed: %w", err)
+		}
+	*/
+
+	// Update version status to Available in a transaction
+	if txErr := vm.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		version.Status = "Available"
+		return vm.versionRepo.Update(ctx, tx, version)
+	}); txErr != nil {
+		return NewErrInternal(txErr)
+	}
+
 	return nil
 }
 

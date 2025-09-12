@@ -13,6 +13,9 @@ const (
 	HeaderXForwardedFor  = "X-Forwarded-For"
 	HeaderOrganizationID = "Organization-ID"
 	HeaderProjectID      = "Project-ID"
+	// name of http headers for upload
+	HeaderOriginalFileName = "X-Original-File-Name"
+	HeaderXFileName        = "X-File-Name"
 )
 
 // HeaderParam struct
@@ -130,4 +133,25 @@ func GetTraceInfo(in *common.Header) (traceID string, debug bool) {
 		traceID = NewUUID().String()
 	}
 	return traceID, debug
+}
+
+// ValidateUploadHeader validates header for upload
+func ValidateUploadHeader(header *common.Header) error {
+	if header == nil {
+		return errors.NewRPCError(codes.InvalidArguments, "header is required")
+	}
+	upload := header.Upload
+	if upload == nil || upload.XOriginalFileName == "" {
+		return errors.NewRPCError(codes.InvalidArguments, "header.upload.XOriginalFileName is required")
+	}
+	if upload == nil || upload.XFileName == "" {
+		return errors.NewRPCError(codes.InvalidArguments, "header.upload.XFileName is required")
+	}
+	return nil
+}
+
+// GetUploadHeaderInfo get header info by pbcommon.Header and return
+// It extracts the original file name and file name from the upload header
+func GetUploadHeaderInfo(in *common.Header) (originalFileName string, fileName string) {
+	return in.GetUpload().GetXOriginalFileName(), in.GetUpload().GetXFileName()
 }

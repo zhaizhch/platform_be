@@ -52,6 +52,6 @@ message Header {
 
 // 上传文件相关的元信息
 message Upload {
-  string x_original_file_name = 1 [(validate.rules).string = {min_len:1, max_len: 512}];  // X-Original-File-Name 原始文件名
-  string x_file_name     = 2 [(validate.rules).string = {min_len:1, max_len: 1024}]; // X-File-Name nginx保存的临时文件路径
+  string x_original_file_name = 1 [(validate.rules).string = {max_len: 512}];  // X-Original-File-Name 原始文件名
+  string x_file_name     = 2 [(validate.rules).string = {max_len: 1024}]; // X-File-Name nginx保存的临时文件路径
 }

@@ -113,3 +113,12 @@ type PreprocessJobWithNames struct {
 	VersionName       string
 	TargetVersionName string
 }
+
+// UploadRequest contains the information needed for uploading a version file
+type UploadRequest struct {
+	DatasetID        types.UUID
+	VersionID        types.UUID
+	UserID           int64
+	OriginalFileName string
+	FileName         string
+}

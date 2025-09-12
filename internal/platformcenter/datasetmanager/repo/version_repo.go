@@ -11,11 +11,13 @@ import (
 )
 
 // DatasetVersionRepository GORM数据集版本仓库实现
-type DatasetVersionRepository struct{}
+type DatasetVersionRepository struct {
+	db *gorm.DB
+}
 
 // NewDatasetVersionRepository 创建GORM数据集版本仓库实例
-func NewDatasetVersionRepository() DatasetVersionRepoInterface {
-	return &DatasetVersionRepository{}
+func NewDatasetVersionRepository(db *gorm.DB) *DatasetVersionRepository {
+	return &DatasetVersionRepository{db: db}
 }
 
 // Create 创建版本
@@ -41,21 +43,12 @@ func (r *DatasetVersionRepository) get(
 }
 
 // GetByID 根据ID获取版本
-func (r *DatasetVersionRepository) GetByID(
-	ctx context.Context,
-	tx *gorm.DB,
-	id types.UUID,
-) (*api.DatasetVersion, error) {
-	return r.get(ctx, tx, id)
-}
-
-// GetForUpdate 根据ID获取版本并加行级锁
-func (r *DatasetVersionRepository) GetForUpdate(
-	ctx context.Context,
-	tx *gorm.DB,
-	id types.UUID,
-) (*api.DatasetVersion, error) {
-	return r.get(ctx, tx, id, clause.Locking{Strength: "UPDATE"})
+func (r *DatasetVersionRepository) GetByID(ctx context.Context, tx *gorm.DB, id types.UUID) (*api.DatasetVersion, error) {
+	var version api.DatasetVersion
+	if err := tx.WithContext(ctx).Where("id = ? AND deleted_at IS NULL", id).First(&version).Error; err != nil {
+		return nil, err
+	}
+	return &version, nil
 }
 
 // GetByDatasetID 根据数据集ID获取版本列表
@@ -72,6 +65,7 @@ func (r *DatasetVersionRepository) GetByDatasetID(
 
 // Update 更新版本
 func (r *DatasetVersionRepository) Update(ctx context.Context, tx *gorm.DB, version *api.DatasetVersion) error {
+	return tx.WithContext(ctx).Save(version).Error
 	return tx.WithContext(ctx).Save(version).Error
 }
 

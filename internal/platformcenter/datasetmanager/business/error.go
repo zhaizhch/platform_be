@@ -30,3 +30,31 @@ func NewErrInternalWithMessage(message string) error {
 func NewErrAlreadyExists(message string) error {
 	return fmt.Errorf("%w: %s", api.ErrAlreadyExists, message)
 }
+
+// NewErrValidation creates an error for a failed parameter validation.
+func NewErrValidation(param, reason string) error {
+	// Wrap ErrValidation so the caller can check the error's category.
+	return fmt.Errorf("invalid parameter '%s': %s: %w", param, reason, api.ErrValidation)
+}
+
+// // NewErrNotDeletable creates an error for a resource that cannot be deleted due to its state.
+// func NewErrNotDeletable(resourceType string, id string, state string) error {
+// 	// This is a conflict/business rule error.
+// 	return fmt.Errorf("%s with id '%s' cannot be deleted in state '%s': %w", resourceType, id, state, api.ErrConflict)
+// }
+
+// // NewErrNotUpdatable creates an error for a resource that cannot be updated due to its state.
+// func NewErrNotUpdatable(resourceType string, id string, state string) error {
+// 	// This is a conflict/business rule error.
+// 	return fmt.Errorf("%s with id '%s' cannot be updated in state '%s': %w", resourceType, id, state, api.ErrConflict)
+// }
+
+// // NewErrConflict creates a conflict error with a descriptive message.
+// func NewErrConflict(message string) error {
+// 	return fmt.Errorf("%s: %w", message, api.ErrConflict)
+// }
+
+// NewErrPermissionDenied creates a permission denied error with a descriptive message.
+func NewErrPermissionDenied(message string) error {
+	return fmt.Errorf("%s: %w", message, api.ErrPermissionDenied)
+}

@@ -4,7 +4,12 @@ import (
 	"context"
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
+	commoncodes "gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
+	commonerrors "gitlab.bjuci.io/platform-be/internal/common/errors"
+	"gitlab.bjuci.io/platform-be/internal/common/trace"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/business"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
 )
@@ -14,8 +19,40 @@ func (s *DatasetManagerService) UploadVersionFile(
 	ctx context.Context,
 	request *pb.UploadVersionFileRequest,
 ) (*pbcommon.SuccessResponse, error) {
-	_, _ = ctx, request
-	return nil, errors.NewRPCError(codes.Unimplemented, "method UploadVersionFile not implemented")
+	if err := types.ValidateHeader(request.Header, true, false, false, false); err != nil {
+		return nil, commonerrors.NewRPCErrorf(commoncodes.InvalidArguments, "invalid request header: %v", err)
+	}
+	if err := types.ValidateUploadHeader(request.Header); err != nil {
+		return nil, commonerrors.NewRPCErrorf(commoncodes.InvalidArguments, "invalid upload request header: %v", err)
+	}
+
+	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+
+	// TODO: wy 添加对project的权限检查和project状态检查
+
+	originalFileName, fileName := types.GetUploadHeaderInfo(request.Header)
+
+	// Create upload context with all necessary information
+	uploadCtx := &business.UploadRequest{
+		DatasetID:        types.MustParseUUID(request.DatasetId),
+		VersionID:        types.MustParseUUID(request.VersionId),
+		UserID:           userID,
+		OriginalFileName: originalFileName,
+		FileName:         fileName,
+	}
+
+	logger.Infof("UploadVersionFile request received: dataset_id=%s, version_id=%s, original_file_name=%s, file_name=%s",
+		request.DatasetId, request.VersionId, originalFileName, fileName)
+
+	// Call business layer to handle the upload
+	if err := s.versionManager.UploadVersionFile(ctx, request.Header, uploadCtx); err != nil {
+		logger.Errorf("Failed to upload version file: %v", err)
+		return nil, err
+	}
+
+	return &pbcommon.SuccessResponse{Id: request.VersionId}, nil
 }
 
 // AddVersion adds a new version to a dataset
@@ -77,8 +114,27 @@ func (s *DatasetManagerService) VersionComplete(
 	ctx context.Context,
 	request *pb.VersionCompleteRequest,
 ) (*pbcommon.SuccessResponse, error) {
-	_, _ = ctx, request
-	return nil, errors.NewRPCError(codes.Unimplemented, "method VersionComplete not implemented")
+	if err := types.ValidateHeader(request.Header, true, false, false, false); err != nil {
+		return nil, commonerrors.NewRPCErrorf(commoncodes.InvalidArguments, "invalid request header: %v", err)
+	}
+
+	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+	// Parse UUIDs
+	datasetUUID := types.MustParseUUID(request.DatasetId)
+	versionUUID := types.MustParseUUID(request.VersionId)
+
+	logger.Infof("VersionComplete request received: dataset_id=%s, version_id=%s",
+		request.DatasetId, request.VersionId)
+
+	// Call business layer to handle the version completion
+	if err := s.versionManager.VersionComplete(ctx, request.Header, datasetUUID, versionUUID); err != nil {
+		logger.Errorf("Failed to complete version: %v", err)
+		return nil, err
+	}
+
+	return &pbcommon.SuccessResponse{Id: request.VersionId}, nil
 }
 
 // DeleteTempFiles deletes temporary files
