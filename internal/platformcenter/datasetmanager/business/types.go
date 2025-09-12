@@ -128,3 +128,14 @@ type PreprocessJobListItem struct {
 	VersionName       string `json:"version_name"`        // 旧版本名称
 	TargetVersionName string `json:"target_version_name"` // 新版本名称
 }
+
+// PreprocessJobWithNames 包含名称信息的预处理任务
+type PreprocessJobWithNames struct {
+	*api.PreprocessJob
+	CreatorName       string
+	OrganizationName  string
+	ProjectName       string
+	DatasetName       string
+	VersionName       string
+	TargetVersionName string
+}

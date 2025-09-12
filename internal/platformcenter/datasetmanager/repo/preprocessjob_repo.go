@@ -19,16 +19,17 @@ func NewPreprocessJobRepository() PreprocessJobRepoInterface {
 
 // Create 创建预处理任务
 func (r *PreprocessJobRepository) Create(ctx context.Context, tx *gorm.DB, task *api.PreprocessJob) error {
-	// TODO: 实现创建预处理任务逻辑
-	_, _, _ = ctx, tx, task
-	return nil
+	return tx.WithContext(ctx).Create(task).Error
 }
 
 // GetByID 根据ID获取预处理任务
 func (r *PreprocessJobRepository) GetByID(ctx context.Context, tx *gorm.DB, id types.UUID) (*api.PreprocessJob, error) {
-	// TODO: 实现根据ID获取预处理任务逻辑
-	_, _, _ = ctx, tx, id
-	return nil, nil
+	var preprocessJob api.PreprocessJob
+	err := tx.WithContext(ctx).Where("id = ?", id).First(&preprocessJob).Error
+	if err != nil {
+		return nil, err
+	}
+	return &preprocessJob, nil
 }
 
 // List 获取预处理任务列表
@@ -72,7 +73,7 @@ func (r *PreprocessJobRepository) BatchUpdateStatus(
 	ctx context.Context,
 	tx *gorm.DB,
 	ids []types.UUID,
-	status string,
+	status types.State,
 ) (*api.BatchOperationResult, error) {
 	// TODO: 实现批量更新预处理任务状态逻辑
 	_, _, _, _ = ctx, tx, ids, status
