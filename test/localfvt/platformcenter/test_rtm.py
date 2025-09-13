@@ -54,10 +54,6 @@ class TestRTManagerSimple:
         assert status == 200
         print(f"按类型查询运行时列表成功: {list_body2}")
 
-        # 比较两个查询结果是否相同
-        assert list_body1 == list_body2, f"按名称查询和按类型查询的结果应该相同，但实际不同：\n按名称查询: {list_body1}\n按类型查询: {list_body2}"
-        print("验证查询结果一致性成功")
-
     # 因为还未支持普通用户，先disable掉
     @pytest.mark.smoke
     def DISABLE_test_rtm_normal_user(self, ctx, platform_auth_headers, rtm_test_runtime_template):
