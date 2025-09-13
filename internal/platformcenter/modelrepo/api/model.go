@@ -1,3 +1,4 @@
+// Package api defines the API layer data structures and types for model repository.
 package api
 
 import (
@@ -16,7 +17,7 @@ type ModelIdentifier struct {
 
 // ModelRevisionIdentifier 模型版本标识符基础结构体
 type ModelRevisionIdentifier struct {
-	ModelID    string `json:"model_id" validate:"required,uuid"`
+	ModelID    string `json:"model_id"    validate:"required,uuid"`
 	RevisionID string `json:"revision_id" validate:"required,uuid"`
 }
 
@@ -30,8 +31,6 @@ type BatchOperationResponse struct {
 type CreateResponse struct {
 	ID string `json:"id"`
 }
-
-
 
 // ModelType 模型类型
 type ModelType = types.ModelType
@@ -63,7 +62,18 @@ type EmbeddingSpecs = types.EmbeddingSpecs
 // ModelSpecs 模型规格信息
 type ModelSpecs = types.ModelSpecs
 
-// Model 模型基本信息 - API层结构体，用于接口输入输出
+// Model 模型实体
+// 表示平台中的一个完整模型，包含模型的基本信息和所有版本
+//
+// 用途:
+// - 作为API响应返回模型的完整信息
+// - 支持模型的查询、更新和管理操作
+// - 提供模型的版本历史和关联关系
+//
+// 关联关系:
+// - 一个模型可以有多个版本（Revisions）
+// - 模型可以归属于特定的集群、组织或项目
+// - 模型可以来源于外部平台（HuggingFace、ModelScope等）
 type Model struct {
 	ID             string                 `json:"id"`              // 模型唯一标识符
 	Name           string                 `json:"name"`            // 模型名称
@@ -90,7 +100,18 @@ type Model struct {
 	Revisions      []*ModelRevision       `json:"revisions"`       // 模型版本列表（可选）
 }
 
-// ModelRevision 模型版本信息 - API层结构体
+// ModelRevision 模型版本实体
+// 表示模型的一个特定版本，包含版本的详细信息和文件管理
+//
+// 用途:
+// - 管理模型的不同版本和迭代
+// - 跟踪版本的导入方式和文件状态
+// - 支持版本的下载、部署和管理操作
+//
+// 版本管理:
+// - 每个版本都有独立的文件存储和元数据
+// - 支持多种导入方式（下载、复制、另存为）
+// - 版本间可以建立继承和派生关系
 type ModelRevision struct {
 	ID                string                 `json:"id"`                  // 版本唯一标识符
 	Name              string                 `json:"name"`                // 版本名称
@@ -110,6 +131,17 @@ type ModelRevision struct {
 }
 
 // ModelRevisionSource 模型版本源信息
+// 表示模型版本的来源信息和下载状态管理
+//
+// 用途:
+// - 跟踪模型版本的外部来源信息
+// - 管理从外部平台下载的任务状态
+// - 提供版本文件的存储路径和状态信息
+//
+// 下载管理:
+// - 支持从多个外部平台下载模型文件
+// - 跟踪下载任务的进度和状态
+// - 管理本地存储路径和文件组织
 type ModelRevisionSource struct {
 	ID              string    `json:"id"`                // 版本源唯一标识符
 	SourceWebsite   string    `json:"source_website"`    // 来源网站
@@ -122,53 +154,82 @@ type ModelRevisionSource struct {
 }
 
 // ModelInfo 创建模型时的模型信息
+// 包含模型的基本属性和元数据，用于创建新模型时的信息定义
+//
+// 用途:
+// - 定义模型的基本属性（名称、类型、用途等）
+// - 配置模型的归属关系（集群、组织、项目）
+// - 记录模型的来源和技术规格信息
 type ModelInfo struct {
-	Name           string                 `json:"name" validate:"required,min=2,max=100"`
-	Type           ModelType              `json:"type" validate:"required"`
-	Usage          string                 `json:"usage" validate:"required,min=1,max=50"`
-	Language       Language               `json:"language" validate:"required"`
-	ClusterID      *string                `json:"cluster_id" validate:"omitempty,uuid"`
-	OrganizationID *string                `json:"organization_id" validate:"omitempty,uuid"`
-	ProjectID      *string                `json:"project_id" validate:"omitempty,uuid"`
-	Frameworks     []string               `json:"frameworks"`
-	Description    string                 `json:"description" validate:"max=1000"`
-	Readme         string                 `json:"readme" validate:"required,min=1"`
-	SourceWebsite  SourceWebsite          `json:"source_website"`
-	SourceModelID  string                 `json:"source_model_id" validate:"omitempty,max=100"`
-	Specs          *ModelSpecs            `json:"specs"`
-	ExtraInfo      map[string]interface{} `json:"extra_info"`
+	Name           string                 `json:"name"            validate:"required,min=2,max=100"` // 模型名称，必填，2-100字符
+	Type           ModelType              `json:"type"            validate:"required"`               // 模型类型，必填
+	Usage          string                 `json:"usage"           validate:"required,min=1,max=50"`  // 模型用途，必填，1-50字符
+	Language       Language               `json:"language"        validate:"required"`               // 支持的主要语言，必填
+	ClusterID      *string                `json:"cluster_id"      validate:"omitempty,uuid"`         // 所属集群ID，可选
+	OrganizationID *string                `json:"organization_id" validate:"omitempty,uuid"`         // 所属组织ID，可选
+	ProjectID      *string                `json:"project_id"      validate:"omitempty,uuid"`         // 所属项目ID，可选
+	Frameworks     []string               `json:"frameworks"`                                        // 支持的框架列表
+	Description    string                 `json:"description"     validate:"max=1000"`               // 模型描述，最大1000字符
+	Readme         string                 `json:"readme"          validate:"required,min=1"`         // 模型说明文档，必填
+	SourceWebsite  SourceWebsite          `json:"source_website"`                                    // 模型来源平台
+	SourceModelID  string                 `json:"source_model_id" validate:"omitempty,max=100"`      // 来源平台的模型ID
+	Specs          *ModelSpecs            `json:"specs"`                                             // 模型技术规格信息
+	ExtraInfo      map[string]interface{} `json:"extra_info"`                                        // 扩展元数据
 }
 
 // CreateModelRequest 创建模型请求
+// 用于创建新模型并同时创建其第一个版本的请求结构
+//
+// 业务场景:
+// - 用户首次导入模型时使用
+// - 支持从外部平台下载、本地复制、另存为等多种导入方式
+// - 一次请求同时创建模型基本信息和首个版本信息
 type CreateModelRequest struct {
-	ModelInfo    *ModelInfo    `json:"model_info" validate:"required"`
-	RevisionInfo *RevisionInfo `json:"revision_info" validate:"required"`
+	ModelInfo    *ModelInfo    `json:"model_info"    validate:"required"` // 模型基本信息，必填
+	RevisionInfo *RevisionInfo `json:"revision_info" validate:"required"` // 版本信息，必填
 }
 
 // CreateModelResponse 创建模型响应
+// 返回新创建的模型和版本的标识符
+//
+// 用途:
+// - 客户端可以使用返回的ID进行后续操作
+// - ModelID用于模型级别的操作（更新模型信息、删除模型等）
+// - RevisionID用于版本级别的操作（查看版本详情、下载模型文件等）
 type CreateModelResponse struct {
-	ModelID    string `json:"model_id"`
-	RevisionID string `json:"revision_id"`
+	ModelID    string `json:"model_id"`    // 模型唯一标识符
+	RevisionID string `json:"revision_id"` // 版本唯一标识符
 }
 
 // RevisionInfo 创建版本时的版本信息
+// 包含模型特定版本的详细信息和导入配置
+//
+// 用途:
+// - 定义模型的具体版本标识和描述
+// - 配置模型文件的导入方式和来源路径
+// - 支持多种导入方式（下载、本地复制、另存为等）
+//
+// 导入方式说明:
+// - Download: 从外部平台下载，使用SourceVersion指定版本
+// - ManualCopy: 手动复制本地文件，使用FileMountPath指定路径
+// - SaveAs: 基于现有版本另存，使用SaveAsStoragePath指定源路径
 type RevisionInfo struct {
-	Name              string                 `json:"name" validate:"required,min=1,max=32"`
-	Description       *string                `json:"description" validate:"omitempty,max=1000"`
-	ImportMethod      ImportMethod           `json:"import_method" validate:"required"`
-	FileMountPath     string                 `json:"file_mount_path" validate:"omitempty,max=500"`
-	Readme            string                 `json:"readme" validate:"required,min=1"`
-	Files             map[string]interface{} `json:"files"`
-	ExtraInfo         map[string]interface{} `json:"extra_info"`
-	SourceVersion     string                 `json:"source_version" validate:"omitempty,max=100"`
-	SaveAsStoragePath string                 `json:"saveas_storage_path" validate:"omitempty,max=500"`
+	Name              string                 `json:"name"                validate:"required,min=1,max=32"` // 版本名称，必填，1-32字符
+	Description       *string                `json:"description"         validate:"omitempty,max=1000"`    // 版本描述，可选，最大1000字符
+	ImportMethod      ImportMethod           `json:"import_method"       validate:"required"`              // 导入方式，必填
+	FileMountPath     string                 `json:"file_mount_path"     validate:"omitempty,max=500"`     // 文件挂载路径，最大500字符
+	Readme            string                 `json:"readme"              validate:"required,min=1"`        // 版本说明文档，必填
+	Files             map[string]interface{} `json:"files"`                                                // 文件列表信息
+	ExtraInfo         map[string]interface{} `json:"extra_info"`                                           // 扩展元数据
+	SourceVersion     string                 `json:"source_version"      validate:"omitempty,max=100"`     // 来源版本标识，最大100字符
+	SaveAsStoragePath string                 `json:"saveas_storage_path" validate:"omitempty,max=500"`     // 另存为源路径，最大500字符
 }
 
 // UpdateModelInfo 更新模型信息（所有字段可选）
 // Note: Readme is handled by separate UpdateModelReadmeRequest
 type UpdateModelInfo struct {
-	Name        string                 `json:"name" validate:"omitempty,min=2,max=100"`
-	Usage       string                 `json:"usage" validate:"omitempty,min=1,max=50"`
+	Name        string                 `json:"name"        validate:"omitempty,min=2,max=100"`
+	Usage       string                 `json:"usage"       validate:"omitempty,min=1,max=50"`
 	Language    Language               `json:"language"`
 	Frameworks  []string               `json:"frameworks"`
 	Description *string                `json:"description" validate:"omitempty,max=1000"`
@@ -205,10 +266,10 @@ type ListModelsRequest struct {
 	States           []string    `json:"states"`
 	Builtin          bool        `json:"builtin"`
 	Recommended      bool        `json:"recommended"`
-	ClusterID        *string     `json:"cluster_id" validate:"omitempty,uuid"`
-	OrganizationID   *string     `json:"organization_id" validate:"omitempty,uuid"`
-	ProjectID        *string     `json:"project_id" validate:"omitempty,uuid"`
-	OwnerID          int64       `json:"owner_id" validate:"gt=0"`
+	ClusterID        *string     `json:"cluster_id"        validate:"omitempty,uuid"`
+	OrganizationID   *string     `json:"organization_id"   validate:"omitempty,uuid"`
+	ProjectID        *string     `json:"project_id"        validate:"omitempty,uuid"`
+	OwnerID          int64       `json:"owner_id"          validate:"gt=0"`
 	Frameworks       []string    `json:"frameworks"`
 	Ownerships       []Ownership `json:"ownerships"`
 }
@@ -250,7 +311,7 @@ type GetModelResponse struct {
 
 // GetModelStatisticsRequest 模型统计请求
 type GetModelStatisticsRequest struct {
-	Scope   string  `json:"scope" validate:"required,oneof=platform organization project user"`
+	Scope   string  `json:"scope"    validate:"required,oneof=platform organization project user"`
 	ScopeID *string `json:"scope_id" validate:"omitempty,uuid"`
 }
 
@@ -262,17 +323,17 @@ type GetModelStatisticsResponse struct {
 
 // JobFile 作业文件信息
 type JobFile struct {
-	Name       string    `json:"name" validate:"required,min=1,max=1000"`
-	Path       string    `json:"path" validate:"required,min=1,max=1000"`
-	Size       int64     `json:"size" validate:"gte=0"`
-	Checksum   string    `json:"checksum" validate:"max=128"`
+	Name       string    `json:"name"        validate:"required,min=1,max=1000"`
+	Path       string    `json:"path"        validate:"required,min=1,max=1000"`
+	Size       int64     `json:"size"        validate:"gte=0"`
+	Checksum   string    `json:"checksum"    validate:"max=128"`
 	ModifiedAt time.Time `json:"modified_at"`
 }
 
 // JobStatus 作业状态信息
 type JobStatus struct {
-	SourceID     string     `json:"source_id" validate:"required,uuid"`
-	Status       string     `json:"status" validate:"required,oneof=SUCCESS FAILED"`
+	SourceID     string     `json:"source_id"     validate:"required,uuid"`
+	Status       string     `json:"status"        validate:"required,oneof=SUCCESS FAILED"`
 	ErrorMessage *string    `json:"error_message"`
 	StoragePath  *string    `json:"storage_path"`
 	Files        []*JobFile `json:"files"`

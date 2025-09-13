@@ -1,3 +1,6 @@
+// Package repo 模型仓库数据访问层
+// 定义模型和版本相关的数据访问接口，提供数据库操作的抽象层
+// 该层负责与数据库的直接交互，实现数据的持久化操作
 package repo
 
 import (
@@ -11,25 +14,74 @@ import (
 )
 
 // ModelRepo 模型数据访问接口
+// 定义模型相关的所有数据库操作方法
+// 支持事务操作，所有方法都接受*gorm.DB参数以支持事务和非事务操作
 type ModelRepo interface {
 	// CreateModel 创建模型
+	// 在数据库中插入新的模型记录
+	// 参数:
+	//   - ctx: 上下文，用于超时控制和链路追踪
+	//   - tx: 数据库连接或事务实例
+	//   - model: 要创建的模型实体
+	// 返回:
+	//   - *domain.ModelEntity: 创建成功的模型实体（包含生成的ID等信息）
+	//   - error: 创建失败时的错误信息
 	CreateModel(ctx context.Context, tx *gorm.DB, model *domain.ModelEntity) (*domain.ModelEntity, error)
 
 	// GetModelByID 根据ID获取模型
+	// 根据模型的唯一标识符查询模型详细信息
+	// 参数:
+	//   - ctx: 上下文
+	//   - tx: 数据库连接或事务实例
+	//   - id: 模型的UUID
+	// 返回:
+	//   - *domain.ModelEntity: 查询到的模型实体，如果不存在则返回nil
+	//   - error: 查询失败时的错误信息
 	GetModelByID(ctx context.Context, tx *gorm.DB, id *types.UUID) (*domain.ModelEntity, error)
 
 	// UpdateModel 更新模型
+	// 更新数据库中已存在的模型记录
+	// 参数:
+	//   - ctx: 上下文
+	//   - tx: 数据库连接或事务实例
+	//   - model: 包含更新信息的模型实体
+	// 返回:
+	//   - *domain.ModelEntity: 更新后的模型实体
+	//   - error: 更新失败时的错误信息
 	UpdateModel(ctx context.Context, tx *gorm.DB, model *domain.ModelEntity) (*domain.ModelEntity, error)
 
 	// DeleteModel 删除模型
+	// 从数据库中删除指定的模型记录
+	// 参数:
+	//   - ctx: 上下文
+	//   - tx: 数据库连接或事务实例
+	//   - id: 要删除的模型UUID
+	// 返回:
+	//   - error: 删除失败时的错误信息
 	DeleteModel(ctx context.Context, tx *gorm.DB, id *types.UUID) error
 
 	// ListModels 列出模型
+	// 根据查询条件分页获取模型列表
+	// 参数:
+	//   - ctx: 上下文
+	//   - tx: 数据库连接或事务实例
+	//   - req: 列表查询请求，包含过滤条件和分页参数
+	// 返回:
+	//   - []*domain.ModelEntity: 模型实体列表
+	//   - int64: 符合条件的总记录数
+	//   - error: 查询失败时的错误信息
 	ListModels(ctx context.Context, tx *gorm.DB, req *api.ListModelsRequest) ([]*domain.ModelEntity, int64, error)
 
 	// GetModelByName 根据名称获取模型
+	// 根据模型名称查询模型信息，用于名称唯一性检查
+	// 参数:
+	//   - ctx: 上下文
+	//   - tx: 数据库连接或事务实例
+	//   - name: 模型名称
+	// 返回:
+	//   - *domain.ModelEntity: 查询到的模型实体，如果不存在则返回nil
+	//   - error: 查询失败时的错误信息
 	GetModelByName(ctx context.Context, tx *gorm.DB, name string) (*domain.ModelEntity, error)
 
-	// GetModelsByOwner 根据所有者获取模型列表
-	GetModelsByOwner(ctx context.Context, tx *gorm.DB, owner string) ([]*domain.ModelEntity, error)
+
 }

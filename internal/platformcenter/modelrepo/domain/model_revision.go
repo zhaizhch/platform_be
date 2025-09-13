@@ -1,102 +1,225 @@
+// Package domain defines the domain layer entities and business logic for model repository.
 package domain
 
 import (
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+
+	"gorm.io/datatypes"
 )
 
 // ModelEntity 模型实体 - Domain层结构体，用于数据库映射
+// 对应数据库表: models
+//
+// 表结构说明:
+// - 继承BaseModel，包含ID、CreatedAt、UpdatedAt等基础字段
+// - 使用GORM标签定义数据库约束和映射关系
+// - 支持JSON字段存储复杂数据结构
+//
+// 业务约束:
+// - Name: 模型名称，必填，最大255字符
+// - Type: 模型类型，限定为预定义的枚举值
+// - Language: 支持语言，限定为预定义的枚举值
+// - State: 模型状态，影响模型的可用性
+// - SourceWebsite: 来源网站，限定为支持的平台
+//
+// 关联关系:
+// - 一个模型可以有多个版本（ModelRevisionEntity）
+// - 可以归属于集群、组织或项目
+// - 有创建者和拥有者的用户关联
 type ModelEntity struct {
 	types.BaseModel
 
-	Name           string      `json:"name" gorm:"not null;size:255"`
-	Type           string      `json:"type" gorm:"not null;size:50;check:type IN ('LLM', 'EMBEDDING', 'RERANK', 'MLLM', 'MOE')"`
-	Usage          string      `json:"usage" gorm:"not null;size:50"`
-	Language       string      `json:"language" gorm:"not null;size:50;check:language IN ('EN', 'CN', 'CN_EN', 'OTHERS')"`
-	CreatorID      int64       `json:"creator_id" gorm:"not null"`
-	Builtin        bool        `json:"builtin" gorm:"default:false"`
-	Recommended    bool        `json:"recommended" gorm:"default:false"`
-	ClusterID      *types.UUID `json:"cluster_id" gorm:"type:uuid"`
-	OrganizationID *types.UUID `json:"organization_id" gorm:"type:uuid"`
-	ProjectID      *types.UUID `json:"project_id" gorm:"type:uuid"`
-	OwnerID        *int64      `json:"owner_id"`
-	Frameworks     []string    `json:"frameworks" gorm:"type:text[];not null;default:'{}'"`
-	Description    *string     `json:"description" gorm:"type:text"`
-	Readme         string      `json:"readme" gorm:"not null;type:text"`
-	State          string      `json:"state" gorm:"not null;size:50;default:'UNAVAILABLE';check:state IN ('IMPORTING', 'AVAILABLE', 'UNAVAILABLE')"`
-	SourceWebsite  *string     `json:"source_website" gorm:"size:50;check:source_website IS NULL OR source_website = '' OR source_website IN ('HUGGINGFACE', 'MODELSCOPE')"`
-	SourceModelID  *string     `json:"source_model_id" gorm:"size:255"`
-	Specs          []byte      `json:"specs" gorm:"type:jsonb;default:'{}'"`
-	ExtraInfo      []byte      `json:"extra_info" gorm:"type:jsonb;default:'{}'"`
+	// 基本信息字段
+	Name     string `json:"name"     gorm:"not null;size:255"`                                                            // 模型名称，必填，最大255字符
+	Type     string `json:"type"     gorm:"not null;size:50;check:type IN ('LLM', 'EMBEDDING', 'RERANK', 'MLLM', 'MOE')"` // 模型类型，限定枚举值
+	Usage    string `json:"usage"    gorm:"not null;size:50"`                                                             // 模型用途，必填，最大50字符
+	Language string `json:"language" gorm:"not null;size:50;check:language IN ('EN', 'CN', 'CN_EN', 'OTHERS')"`           // 支持语言，限定枚举值
+
+	// 用户关联字段
+	CreatorID int64  `json:"creator_id" gorm:"not null"` // 创建者用户ID，必填
+	OwnerID   *int64 `json:"owner_id"`                   // 拥有者用户ID，可选
+
+	// 系统属性字段
+	Builtin     bool `json:"builtin"     gorm:"default:false"` // 是否内置模型，默认false
+	Recommended bool `json:"recommended" gorm:"default:false"` // 是否推荐模型，默认false
+
+	// 归属关系字段
+	ClusterID      *types.UUID `json:"cluster_id"      gorm:"type:uuid"` // 所属集群ID，可选
+	OrganizationID *types.UUID `json:"organization_id" gorm:"type:uuid"` // 所属组织ID，可选
+	ProjectID      *types.UUID `json:"project_id"      gorm:"type:uuid"` // 所属项目ID，可选
+
+	// 技术信息字段
+	Frameworks  datatypes.JSON `json:"frameworks,omitempty" gorm:"column:frameworks;type:jsonb"` // 支持的算法框架，JSON格式
+	Description *string        `json:"description"          gorm:"type:text"`                    // 模型描述，可选，文本类型
+	Readme      string         `json:"readme"               gorm:"not null;type:text"`           // 模型说明文档，必填，文本类型
+
+	// 状态和来源字段
+	State         string  `json:"state"           gorm:"not null;size:50;default:'UNAVAILABLE';check:state IN ('IMPORTING', 'AVAILABLE', 'UNAVAILABLE')"`                // 模型状态，限定枚举值
+	SourceWebsite *string `json:"source_website"  gorm:"size:50;check:source_website IS NULL OR source_website = '' OR source_website IN ('HUGGINGFACE', 'MODELSCOPE')"` // 来源网站，限定枚举值
+	SourceModelID *string `json:"source_model_id" gorm:"size:255"`                                                                                                       // 来源平台的模型ID，可选
+
+	// JSON存储字段
+	Specs     []byte `json:"specs"      gorm:"type:jsonb;default:'{}'"` // 模型规格信息，JSONB格式
+	ExtraInfo []byte `json:"extra_info" gorm:"type:jsonb;default:'{}'"` // 扩展信息，JSONB格式
 }
 
 // TableName 返回表名
-func (ModelEntity) TableName() string {
+// TableName 返回模型实体对应的数据库表名
+// 实现gorm的Tabler接口，指定表名为"models"
+func (m *ModelEntity) TableName() string {
 	return "models"
 }
 
 // ModelRevisionEntity 模型版本实体 - Domain层结构体
+// 对应数据库表: model_revisions
+//
+// 表结构说明:
+// - 继承BaseModel，包含ID、CreatedAt、UpdatedAt等基础字段
+// - 每个版本都关联到一个模型（ModelID）和一个版本源（SourceID）
+// - 支持多种导入方式和状态管理
+//
+// 业务约束:
+// - Name: 版本名称，必填，最大255字符
+// - ModelID: 所属模型ID，必填，外键约束
+// - State: 版本状态，限定为预定义的枚举值
+// - ImportMethod: 导入方式，限定为预定义的枚举值
+// - SourceID: 版本源ID，必填，外键约束
+//
+// 关联关系:
+// - 属于一个模型（Model），级联删除
+// - 关联一个版本源（Source），级联删除
+// - 版本源记录了下载状态和文件路径信息
 type ModelRevisionEntity struct {
 	types.BaseModel
 
-	Name              string     `json:"name" gorm:"not null;size:255"`
-	ModelID           *types.UUID `json:"model_id" gorm:"type:uuid"`
-	Description       *string    `json:"description" gorm:"type:text"`
-	AvailableAt       *time.Time `json:"available_at"`
-	State             string     `json:"state" gorm:"not null;size:50;check:state IN ('IMPORTING', 'AVAILABLE', 'UNAVAILABLE')"`
-	ImportMethod      string     `json:"import_method" gorm:"not null;size:50;check:import_method IN ('DOWNLOAD', 'ManualCopy', 'SaveAs')"`
-	SourceID          *types.UUID `json:"source_id" gorm:"type:uuid"`
-	FileMountPath     *string    `json:"file_mount_path" gorm:"size:255"`
-	SaveAsStoragePath *string    `json:"saveas_storage_path" gorm:"size:255"`
-	Readme            string     `json:"readme" gorm:"not null;type:text"`
-	Files             []byte     `json:"files" gorm:"type:jsonb;default:'[]'"`
-	ExtraInfo         []byte     `json:"extra_info" gorm:"type:jsonb;default:'{}'"`
+	// 基本信息字段
+	Name        string     `json:"name"        gorm:"column:name;not null;size:255"`      // 版本名称，必填，最大255字符
+	ModelID     types.UUID `json:"model_id"    gorm:"column:model_id;type:uuid;not null"` // 所属模型ID，必填，外键
+	Description *string    `json:"description" gorm:"column:description;type:text"`       // 版本描述，可选，文本类型
+
+	// 时间和状态字段
+	AvailableAt *time.Time `json:"available_at" gorm:"column:available_at"`                                                                    // 版本可用时间，可选
+	State       string     `json:"state"        gorm:"column:state;not null;size:50;check:state IN ('IMPORTING', 'AVAILABLE', 'UNAVAILABLE')"` // 版本状态，限定枚举值
+
+	// 导入相关字段
+	ImportMethod string     `json:"import_method" gorm:"column:import_method;not null;size:50;check:import_method IN ('DOWNLOAD', 'ManualCopy', 'SaveAs')"` // 导入方式，限定枚举值
+	SourceID     types.UUID `json:"source_id"     gorm:"column:source_id;type:uuid;not null"`                                                               // 版本源ID，必填，外键
+
+	// 路径相关字段
+	FileMountPath     *string `json:"file_mount_path"     gorm:"column:file_mount_path;size:255"`     // 文件挂载路径，可选，最大255字符
+	SaveAsStoragePath *string `json:"saveas_storage_path" gorm:"column:saveas_storage_path;size:255"` // 另存为源路径，可选，最大255字符
+
+	// 内容相关字段
+	Readme    string `json:"readme"     gorm:"column:readme;not null;type:text"`          // 版本说明文档，必填，文本类型
+	Files     []byte `json:"files"      gorm:"column:files;type:jsonb;default:'[]'"`      // 文件列表，JSONB格式，默认空数组
+	ExtraInfo []byte `json:"extra_info" gorm:"column:extra_info;type:jsonb;default:'{}'"` // 扩展信息，JSONB格式，默认空对象
 
 	// 关联关系
-	Model  *ModelEntity               `json:"model" gorm:"foreignKey:ModelID;references:ID;constraint:OnDelete:CASCADE"`
-	Source *ModelRevisionSourceEntity `json:"source" gorm:"foreignKey:SourceID;references:ID;constraint:OnDelete:CASCADE"`
+	Model  *ModelEntity               `json:"model"  gorm:"foreignKey:ModelID;references:ID;constraint:OnDelete:CASCADE"`  // 所属模型，级联删除
+	Source *ModelRevisionSourceEntity `json:"source" gorm:"foreignKey:SourceID;references:ID;constraint:OnDelete:CASCADE"` // 关联版本源，级联删除
 }
 
 // TableName 返回表名
-func (ModelRevisionEntity) TableName() string {
+// TableName 返回模型版本实体对应的数据库表名
+// 实现gorm的Tabler接口，指定表名为"model_revisions"
+func (mr *ModelRevisionEntity) TableName() string {
 	return "model_revisions"
 }
 
 // ModelRevisionSourceEntity 模型版本源实体 - Domain层结构体
+// 对应数据库表: model_revision_sources
+//
+// 表结构说明:
+// - 继承BaseModel，包含ID、CreatedAt、UpdatedAt等基础字段
+// - 记录模型版本的来源信息和下载状态
+// - 支持从多个外部平台下载模型文件
+//
+// 业务约束:
+// - Status: 下载状态，限定为预定义的枚举值
+// - FileStoragePath: 文件存储路径，必填，记录本地存储位置
+// - SourceWebsite/SourceModelID/SourceVersion: 来源信息，可选
+//
+// 状态说明:
+// - "Downloading": 正在从外部平台下载模型文件
+// - "Available": 模型文件已下载完成并可用
+//
+// 用途:
+// - 跟踪从外部平台下载的模型文件状态
+// - 管理本地文件存储路径和组织结构
+// - 支持重新下载和状态恢复
 type ModelRevisionSourceEntity struct {
 	types.BaseModel
 
-	SourceWebsite   *string `json:"source_website" gorm:"size:255"`
-	SourceModelID   *string `json:"source_model_id" gorm:"size:255"`
-	SourceVersion   *string `json:"source_version" gorm:"size:255"`
-	Status          string  `json:"status" gorm:"not null;check:status IN ('Downloading', 'Available')"`
-	FileStoragePath string  `json:"file_storage_path" gorm:"not null;size:255"`
+	// 来源信息字段
+	SourceWebsite *string `json:"source_website"  gorm:"column:source_website;size:255"`  // 来源网站（如HuggingFace、ModelScope），可选，最大255字符
+	SourceModelID *string `json:"source_model_id" gorm:"column:source_model_id;size:255"` // 来源平台的模型ID，可选，最大255字符
+	SourceVersion *string `json:"source_version"  gorm:"column:source_version;size:255"`  // 来源平台的版本标识，可选，最大255字符
+
+	// 状态和存储字段
+	Status          string `json:"status"            gorm:"column:status;not null;check:status IN ('Downloading', 'Available')"` // 下载状态，必填，限定枚举值
+	FileStoragePath string `json:"file_storage_path" gorm:"column:file_storage_path;not null;size:255"`                          // 本地文件存储路径，必填，最大255字符
 }
 
 // TableName 返回表名
-func (ModelRevisionSourceEntity) TableName() string {
+// TableName 返回模型版本源实体对应的数据库表名
+// 实现gorm的Tabler接口，指定表名为"model_revision_sources"
+func (mrs *ModelRevisionSourceEntity) TableName() string {
 	return "model_revision_sources"
 }
 
 // ModelRevisionJobEntity 模型版本任务实体 - Domain层结构体
+// 对应数据库表: model_revision_jobs
+//
+// 表结构说明:
+// - 继承BaseModel，包含ID、CreatedAt、UpdatedAt等基础字段
+// - 记录模型版本的异步处理任务信息
+// - 支持多种任务类型和状态管理
+//
+// 业务约束:
+// - PID: 进程ID，必填，用于任务进程管理
+// - Status: 任务状态，限定为预定义的枚举值
+// - JobType: 任务类型，限定为预定义的枚举值
+// - FileStoragePath: 文件存储路径，必填
+//
+// 任务类型说明:
+// - "COPY": 本地文件复制任务
+// - "DOWNLOAD": 外部平台下载任务
+//
+// 状态说明:
+// - "PENDING": 任务等待执行
+// - "RUNNING": 任务正在执行
+// - "COMPLETED": 任务执行完成
+// - "CANCELED": 任务被取消
+// - "FAILED": 任务执行失败
+//
+// 关联关系:
+// - 可选关联版本源（Source），删除时设置为NULL
 type ModelRevisionJobEntity struct {
 	types.BaseModel
 
-	PID               int         `json:"pid" gorm:"not null"`
-	Status            string      `json:"status" gorm:"not null;size:50;check:status IN ('PENDING', 'RUNNING', 'COMPLETED', 'CANCELED', 'FAILED')"`
-	SourceID          *types.UUID `json:"source_id" gorm:"type:uuid"`
-	FileStoragePath   string      `json:"file_storage_path" gorm:"not null;size:255"`
-	JobType           string      `json:"job_type" gorm:"not null;size:50;check:job_type IN ('COPY', 'DOWNLOAD')"`
-	SourceWebsite     *string     `json:"source_website" gorm:"size:255"`
-	SourceModelID     *string     `json:"source_model_id" gorm:"size:255"`
-	SaveAsStoragePath *string     `json:"saveas_storage_path" gorm:"size:255"`
+	// 任务基本信息字段
+	PID     int    `json:"pid"      gorm:"column:pid;not null"`                                                                                      // 任务进程ID，必填，用于进程管理
+	Status  string `json:"status"   gorm:"column:status;not null;size:50;check:status IN ('PENDING', 'RUNNING', 'COMPLETED', 'CANCELED', 'FAILED')"` // 任务状态，必填，限定枚举值
+	JobType string `json:"job_type" gorm:"column:job_type;not null;size:50;check:job_type IN ('COPY', 'DOWNLOAD')"`                                  // 任务类型，必填，限定枚举值
+
+	// 关联和路径字段
+	SourceID          *types.UUID `json:"source_id"           gorm:"column:source_id;type:uuid"`                 // 关联版本源ID，可选，外键
+	FileStoragePath   string      `json:"file_storage_path"   gorm:"column:file_storage_path;not null;size:255"` // 文件存储路径，必填，最大255字符
+	SaveAsStoragePath *string     `json:"saveas_storage_path" gorm:"column:saveas_storage_path;size:255"`        // 另存为源路径，可选，最大255字符
+
+	// 来源信息字段（用于下载任务）
+	SourceWebsite *string `json:"source_website"  gorm:"column:source_website;size:255"`  // 来源网站，可选，最大255字符
+	SourceModelID *string `json:"source_model_id" gorm:"column:source_model_id;size:255"` // 来源模型ID，可选，最大255字符
 
 	// 关联关系
-	Source *ModelRevisionSourceEntity `json:"source" gorm:"foreignKey:SourceID;references:ID;constraint:OnDelete:SET NULL"`
+	Source *ModelRevisionSourceEntity `json:"source" gorm:"foreignKey:SourceID;references:ID;constraint:OnDelete:SET NULL"` // 关联版本源，删除时设置为NULL
 }
 
 // TableName 返回表名
-func (ModelRevisionJobEntity) TableName() string {
+// TableName 返回模型版本任务实体对应的数据库表名
+// 实现gorm的Tabler接口，指定表名为"model_revision_jobs"
+func (mrj *ModelRevisionJobEntity) TableName() string {
 	return "model_revision_jobs"
 }

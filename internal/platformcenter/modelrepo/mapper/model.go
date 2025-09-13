@@ -9,13 +9,17 @@ package mapper
 
 import (
 	"encoding/json"
-	"fmt"
 	"time"
 
+	"gitlab.bjuci.io/platform-be/internal/common/codes"
+	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+
+	"go.uber.org/zap"
+	"gorm.io/datatypes"
 )
 
 // ModelMapper is responsible for model-related data conversion
@@ -41,6 +45,12 @@ func (m *ModelMapper) ToEntity(apiModel *api.Model) (*domain.ModelEntity, error)
 		return nil, nil
 	}
 
+	// Convert Frameworks from []string to datatypes.JSON
+	frameworksJSON, err := m.convertFrameworksToJSON(apiModel.Frameworks)
+	if err != nil {
+		return nil, err
+	}
+
 	entity := &domain.ModelEntity{
 		Name:        apiModel.Name,
 		Type:        string(apiModel.Type),
@@ -50,48 +60,99 @@ func (m *ModelMapper) ToEntity(apiModel *api.Model) (*domain.ModelEntity, error)
 		Builtin:     apiModel.Builtin,
 		Recommended: apiModel.Recommended,
 		OwnerID:     apiModel.OwnerID,
-		Frameworks:  apiModel.Frameworks,
+		Frameworks:  frameworksJSON,
 		Readme:      apiModel.Readme,
 		State:       string(apiModel.State),
 	}
 
 	// Set BaseModel fields
+	if err := m.setBaseModelFields(entity, apiModel); err != nil {
+		return nil, err
+	}
+
+	// Convert optional UUID fields
+	if err := m.setOptionalUUIDFields(entity, apiModel); err != nil {
+		return nil, err
+	}
+
+	// Convert optional string fields
+	m.setOptionalStringFields(entity, apiModel)
+
+	// Convert complex objects to JSON byte arrays for storage
+	if err := m.setJSONFields(entity, apiModel); err != nil {
+		return nil, err
+	}
+
+	return entity, nil
+}
+
+// convertFrameworksToJSON converts frameworks from []string to datatypes.JSON
+func (m *ModelMapper) convertFrameworksToJSON(frameworks []string) (datatypes.JSON, error) {
+	var frameworksJSON datatypes.JSON
+	if frameworks != nil {
+		frameworksBytes, err := json.Marshal(frameworks)
+		if err != nil {
+			return nil, errors.NewRPCErrorf(
+				codes.ModelRepoMapperToEntityFailed,
+				"failed to marshal frameworks: %v",
+				err,
+			)
+		}
+		frameworksJSON = datatypes.JSON(frameworksBytes)
+	} else {
+		// Default to empty array
+		frameworksJSON = datatypes.JSON([]byte("[]"))
+	}
+	return frameworksJSON, nil
+}
+
+// setBaseModelFields sets the BaseModel fields (ID, CreatedAt, UpdatedAt)
+func (m *ModelMapper) setBaseModelFields(entity *domain.ModelEntity, apiModel *api.Model) error {
 	if apiModel.ID != "" {
 		id, err := types.ParseUUID(apiModel.ID)
 		if err != nil {
-			return nil, fmt.Errorf("invalid model ID format: %w", err)
+			return errors.NewRPCErrorf(codes.InvalidArguments, "invalid model ID format: %v", err)
 		}
 		entity.ID = id
 	}
 	// Directly copy timestamp fields
 	entity.CreatedAt = apiModel.CreatedAt
 	entity.UpdatedAt = apiModel.UpdatedAt
+	return nil
+}
 
+// setOptionalUUIDFields sets optional UUID fields (ClusterID, OrganizationID, ProjectID)
+func (m *ModelMapper) setOptionalUUIDFields(entity *domain.ModelEntity, apiModel *api.Model) error {
 	// Convert optional UUID fields
 	if apiModel.ClusterID != nil && *apiModel.ClusterID != "" {
 		clusterID, err := types.ParseUUID(*apiModel.ClusterID)
 		if err != nil {
-			return nil, fmt.Errorf("invalid cluster ID format: %w", err)
+			return errors.NewRPCErrorf(codes.InvalidArguments, "invalid cluster ID format: %v", err)
 		}
 		entity.ClusterID = &clusterID
 	}
-	// Convert optional UUID fields
+
 	if apiModel.OrganizationID != nil {
 		orgID, err := types.ParseUUID(*apiModel.OrganizationID)
 		if err != nil {
-			return nil, fmt.Errorf("invalid organization ID format: %w", err)
+			return errors.NewRPCErrorf(codes.InvalidArguments, "invalid organization ID format: %v", err)
 		}
 		entity.OrganizationID = &orgID
 	}
+
 	if apiModel.ProjectID != nil {
 		projID, err := types.ParseUUID(*apiModel.ProjectID)
 		if err != nil {
-			return nil, fmt.Errorf("invalid project ID format: %w", err)
+			return errors.NewRPCErrorf(codes.InvalidArguments, "invalid project ID format: %v", err)
 		}
 		entity.ProjectID = &projID
 	}
 
-	// Convert optional string fields
+	return nil
+}
+
+// setOptionalStringFields sets optional string fields (Description, SourceWebsite, SourceModelID)
+func (m *ModelMapper) setOptionalStringFields(entity *domain.ModelEntity, apiModel *api.Model) {
 	if apiModel.Description != "" {
 		entity.Description = &apiModel.Description
 	}
@@ -102,12 +163,14 @@ func (m *ModelMapper) ToEntity(apiModel *api.Model) (*domain.ModelEntity, error)
 	if apiModel.SourceModelID != "" {
 		entity.SourceModelID = &apiModel.SourceModelID
 	}
+}
 
-	// Convert complex objects to JSON byte arrays for storage
+// setJSONFields sets JSON fields (Specs and ExtraInfo)
+func (m *ModelMapper) setJSONFields(entity *domain.ModelEntity, apiModel *api.Model) error {
 	if apiModel.Specs != nil {
 		specsBytes, err := json.Marshal(apiModel.Specs)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		entity.Specs = specsBytes
 	}
@@ -115,12 +178,12 @@ func (m *ModelMapper) ToEntity(apiModel *api.Model) (*domain.ModelEntity, error)
 	if apiModel.ExtraInfo != nil {
 		extraBytes, err := json.Marshal(apiModel.ExtraInfo)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		entity.ExtraInfo = extraBytes
 	}
 
-	return entity, nil
+	return nil
 }
 
 // ToAPI converts Domain layer ModelEntity to API layer Model
@@ -135,6 +198,20 @@ func (m *ModelMapper) ToAPI(entity *domain.ModelEntity) (*api.Model, error) {
 		return nil, nil
 	}
 
+	// Convert Frameworks from datatypes.JSON to []string
+	var frameworks []string
+	if len(entity.Frameworks) > 0 && string(entity.Frameworks) != "null" {
+		if err := json.Unmarshal(entity.Frameworks, &frameworks); err != nil {
+			return nil, errors.NewRPCErrorf(
+				codes.ModelRepoMapperToAPIFailed,
+				"failed to unmarshal frameworks: %v",
+				err,
+			)
+		}
+	} else {
+		frameworks = []string{}
+	}
+
 	apiModel := &api.Model{
 		ID:          entity.ID.String(),
 		CreatedAt:   entity.CreatedAt,
@@ -147,7 +224,7 @@ func (m *ModelMapper) ToAPI(entity *domain.ModelEntity) (*api.Model, error) {
 		Builtin:     entity.Builtin,
 		Recommended: entity.Recommended,
 		OwnerID:     entity.OwnerID,
-		Frameworks:  entity.Frameworks,
+		Frameworks:  frameworks,
 		Readme:      entity.Readme,
 		State:       api.ModelState(entity.State),
 	}
@@ -260,10 +337,10 @@ func (m *ModelMapper) CreateRequestToEntity(
 	header *common.Header,
 ) (*domain.ModelEntity, error) {
 	if req == nil {
-		return nil, fmt.Errorf("create model request cannot be nil")
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "create model request cannot be nil")
 	}
 	if req.ModelInfo == nil {
-		return nil, fmt.Errorf("model info cannot be nil")
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "model info cannot be nil")
 	}
 
 	modelInfo := req.ModelInfo
@@ -286,7 +363,7 @@ func (m *ModelMapper) CreateRequestToEntity(
 	m.setOptionalFields(entity, modelInfo)
 
 	// Set JSON fields
-	if err := m.setJSONFields(entity, modelInfo); err != nil {
+	if err := m.setJSONFieldsFromModelInfo(entity, modelInfo); err != nil {
 		return nil, err
 	}
 
@@ -298,11 +375,29 @@ func (m *ModelMapper) createBaseEntity(modelInfo *api.ModelInfo) (*domain.ModelE
 	// Generate UUID v7 for the model ID
 	modelID, err := types.NewRandomUUID()
 	if err != nil {
-		return nil, fmt.Errorf("failed to generate model ID: %w", err)
+		return nil, errors.NewRPCErrorf(codes.ModelRepoMapperToEntityFailed, "failed to generate model ID: %v", err)
 	}
 
 	now := time.Now()
-	return &domain.ModelEntity{
+
+	// Convert Frameworks from []string to datatypes.JSON
+	var frameworksJSON datatypes.JSON
+	if modelInfo.Frameworks != nil {
+		frameworksBytes, err := json.Marshal(modelInfo.Frameworks)
+		if err != nil {
+			return nil, errors.NewRPCErrorf(
+				codes.ModelRepoMapperToEntityFailed,
+				"failed to marshal frameworks: %v",
+				err,
+			)
+		}
+		frameworksJSON = datatypes.JSON(frameworksBytes)
+	} else {
+		// Default to empty array
+		frameworksJSON = datatypes.JSON([]byte("[]"))
+	}
+
+	entity := &domain.ModelEntity{
 		BaseModel: types.BaseModel{
 			ID:        modelID,
 			CreatedAt: now,
@@ -312,11 +407,15 @@ func (m *ModelMapper) createBaseEntity(modelInfo *api.ModelInfo) (*domain.ModelE
 		Type:       string(modelInfo.Type),
 		Usage:      modelInfo.Usage,
 		Language:   string(modelInfo.Language),
-		Frameworks: modelInfo.Frameworks,
+		Frameworks: frameworksJSON,
 		// Readme is handled by separate update interface
 		// Newly created models default to importing state
 		State: string(types.ModelStateImporting),
-	}, nil
+	}
+
+	zap.S().Debugf("Created entity with Frameworks: %+v", string(entity.Frameworks))
+
+	return entity, nil
 }
 
 // setHeaderInfo sets organization, project and user information from header
@@ -327,7 +426,11 @@ func (m *ModelMapper) setHeaderInfo(entity *domain.ModelEntity, header *common.H
 
 	orgID, projectID, err := types.ExtractOrgAndProjectIDs(header)
 	if err != nil {
-		return fmt.Errorf("failed to extract organization and project IDs from header: %w", err)
+		return errors.NewRPCErrorf(
+			codes.ModelRepoMapperToEntityFailed,
+			"failed to extract organization and project IDs from header: %v",
+			err,
+		)
 	}
 
 	if !orgID.IsEmpty() {
@@ -350,21 +453,21 @@ func (m *ModelMapper) setUUIDFields(entity *domain.ModelEntity, modelInfo *api.M
 	if modelInfo.ClusterID != nil && *modelInfo.ClusterID != "" {
 		clusterID, err := types.ParseUUID(*modelInfo.ClusterID)
 		if err != nil {
-			return fmt.Errorf("invalid cluster ID format: %w", err)
+			return errors.NewRPCErrorf(codes.InvalidArguments, "invalid cluster ID format: %v", err)
 		}
 		entity.ClusterID = &clusterID
 	}
 	if modelInfo.OrganizationID != nil {
 		orgID, err := types.ParseUUID(*modelInfo.OrganizationID)
 		if err != nil {
-			return fmt.Errorf("invalid organization ID format: %w", err)
+			return errors.NewRPCErrorf(codes.InvalidArguments, "invalid organization ID format: %v", err)
 		}
 		entity.OrganizationID = &orgID
 	}
 	if modelInfo.ProjectID != nil {
 		projID, err := types.ParseUUID(*modelInfo.ProjectID)
 		if err != nil {
-			return fmt.Errorf("invalid project ID format: %w", err)
+			return errors.NewRPCErrorf(codes.InvalidArguments, "invalid project ID format: %v", err)
 		}
 		entity.ProjectID = &projID
 	}
@@ -386,7 +489,7 @@ func (m *ModelMapper) setOptionalFields(entity *domain.ModelEntity, modelInfo *a
 }
 
 // setJSONFields sets JSON fields (Specs and ExtraInfo)
-func (m *ModelMapper) setJSONFields(entity *domain.ModelEntity, modelInfo *api.ModelInfo) error {
+func (m *ModelMapper) setJSONFieldsFromModelInfo(entity *domain.ModelEntity, modelInfo *api.ModelInfo) error {
 	if modelInfo.Specs != nil {
 		specsBytes, err := json.Marshal(modelInfo.Specs)
 		if err != nil {
@@ -416,13 +519,13 @@ func (m *ModelMapper) setJSONFields(entity *domain.ModelEntity, modelInfo *api.M
 //   - error: errors during update, mainly JSON serialization errors
 func (m *ModelMapper) UpdateRequestToEntity(req *api.UpdateModelRequest, entity *domain.ModelEntity) error {
 	if req == nil {
-		return fmt.Errorf("update model request cannot be nil")
+		return errors.NewRPCErrorf(codes.InvalidArguments, "update model request cannot be nil")
 	}
 	if entity == nil {
-		return fmt.Errorf("model entity cannot be nil")
+		return errors.NewRPCErrorf(codes.InvalidArguments, "model entity cannot be nil")
 	}
 	if req.ModelInfo == nil {
-		return fmt.Errorf("model info cannot be nil")
+		return errors.NewRPCErrorf(codes.InvalidArguments, "model info cannot be nil")
 	}
 
 	updateInfo := req.ModelInfo
@@ -438,10 +541,13 @@ func (m *ModelMapper) UpdateRequestToEntity(req *api.UpdateModelRequest, entity 
 		entity.Language = string(updateInfo.Language)
 	}
 	if updateInfo.Frameworks != nil {
-		entity.Frameworks = updateInfo.Frameworks
+		// Convert []string to datatypes.JSON
+		frameworksBytes, err := json.Marshal(updateInfo.Frameworks)
+		if err != nil {
+			return errors.NewRPCErrorf(codes.ModelRepoMapperToEntityFailed, "failed to marshal frameworks: %v", err)
+		}
+		entity.Frameworks = datatypes.JSON(frameworksBytes)
 	}
-	// Note: Readme Builtin and Recommended fields do not exist in UpdateModelInfo
-	// These fields need to be updated separately through other APIs
 
 	// Convert optional string fields
 	if updateInfo.Description != nil {
@@ -482,10 +588,10 @@ func (m *ModelMapper) UpdateRequestToEntity(req *api.UpdateModelRequest, entity 
 //   - error: errors during update
 func (m *ModelMapper) UpdateReadmeRequestToEntity(req *api.UpdateModelReadmeRequest, entity *domain.ModelEntity) error {
 	if req == nil {
-		return fmt.Errorf("update model readme request cannot be nil")
+		return errors.NewRPCErrorf(codes.InvalidArguments, "update model readme request cannot be nil")
 	}
 	if entity == nil {
-		return fmt.Errorf("model entity cannot be nil")
+		return errors.NewRPCErrorf(codes.InvalidArguments, "model entity cannot be nil")
 	}
 
 	// Update readme field
