@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS models (
     organization_id UUID, -- Organization ID for multi-tenant isolation
     project_id UUID, -- Project ID for project-level resource isolation
     owner_id BIGINT, -- Model owner user ID, ownership can be transferred
-    frameworks TEXT[] NOT NULL DEFAULT '{}', -- List of supported frameworks
+    frameworks JSONB NOT NULL DEFAULT '[]', -- List of supported frameworks
     description TEXT, -- Model description
     readme TEXT NOT NULL, -- Model documentation
     state VARCHAR(50) NOT NULL DEFAULT 'UNAVAILABLE' CHECK (state IN ('IMPORTING', 'AVAILABLE', 'UNAVAILABLE')), -- Model state: IMPORTING(importing), AVAILABLE(available), UNAVAILABLE(unavailable)

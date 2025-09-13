@@ -2,9 +2,10 @@ package mapper
 
 import (
 	"encoding/json"
-	"fmt"
 	"time"
 
+	"gitlab.bjuci.io/platform-be/internal/common/codes"
+	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
@@ -55,7 +56,7 @@ func (m *RevisionMapper) ToEntity(apiRevision *api.ModelRevision) (*domain.Model
 	if apiRevision.ID != "" {
 		id, err := types.ParseUUID(apiRevision.ID)
 		if err != nil {
-			return nil, fmt.Errorf("invalid revision ID format: %w", err)
+			return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid revision ID format: %v", err)
 		}
 		entity.ID = id
 	}
@@ -64,16 +65,16 @@ func (m *RevisionMapper) ToEntity(apiRevision *api.ModelRevision) (*domain.Model
 	if apiRevision.ModelID != "" {
 		modelID, err := types.ParseUUID(apiRevision.ModelID)
 		if err != nil {
-			return nil, fmt.Errorf("invalid model ID format: %w", err)
+			return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid model ID format: %v", err)
 		}
-		entity.ModelID = &modelID
+		entity.ModelID = modelID
 	}
 	if apiRevision.SourceID != "" {
 		sourceID, err := types.ParseUUID(apiRevision.SourceID)
 		if err != nil {
-			return nil, fmt.Errorf("invalid source ID format: %w", err)
+			return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid source ID format: %v", err)
 		}
-		entity.SourceID = &sourceID
+		entity.SourceID = sourceID
 	}
 	// Copy timestamp fields directly
 	entity.CreatedAt = apiRevision.CreatedAt
@@ -124,10 +125,10 @@ func (m *RevisionMapper) ToAPI(entity *domain.ModelRevisionEntity) (*api.ModelRe
 	}
 
 	// Convert UUID fields
-	if entity.ModelID != nil {
+	if !entity.ModelID.IsEmpty() {
 		apiRevision.ModelID = entity.ModelID.String()
 	}
-	if entity.SourceID != nil {
+	if !entity.SourceID.IsEmpty() {
 		apiRevision.SourceID = entity.SourceID.String()
 	}
 
@@ -175,18 +176,22 @@ func (m *RevisionMapper) CreateRequestToEntity(
 	modelID types.UUID,
 ) (*domain.ModelRevisionEntity, error) {
 	if req == nil || req.Revision == nil {
-		return nil, fmt.Errorf("create revision request cannot be nil")
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "create revision request cannot be nil")
 	}
 
 	// Validate required fields
 	if req.Revision.Name == "" {
-		return nil, fmt.Errorf("revision name is required")
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "revision name is required")
 	}
 
 	// Generate UUID v7 for the revision ID
 	revisionID, err := types.NewRandomUUID()
 	if err != nil {
-		return nil, fmt.Errorf("failed to generate revision ID: %w", err)
+		return nil, errors.NewRPCErrorf(
+			codes.ModelRepoMapperToEntityFailed,
+			"failed to generate revision ID: %v",
+			err,
+		)
 	}
 
 	revisionInfo := req.Revision
@@ -195,7 +200,7 @@ func (m *RevisionMapper) CreateRequestToEntity(
 			ID: revisionID,
 		},
 		Name:         revisionInfo.Name,
-		ModelID:      &modelID, // Use the provided model ID
+		ModelID:      modelID, // Use the provided model ID
 		Description:  revisionInfo.Description,
 		State:        string(types.RevisionStateImporting), // Default state is importing
 		ImportMethod: string(revisionInfo.ImportMethod),

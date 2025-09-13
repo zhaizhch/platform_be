@@ -1,3 +1,4 @@
+// Package service provides the gRPC service implementation for model repository.
 package service
 
 import (
@@ -9,7 +10,10 @@ import (
 )
 
 // DeleteProjectModels 删除项目下的模型
-func (s *ModelRepoService) DeleteProjectModels(ctx context.Context, req *pb.DeleteProjectModelsRequest) (*pb.DeleteProjectModelsResponse, error) {
+func (s *ModelRepoService) DeleteProjectModels(
+	_ context.Context,
+	_ *pb.DeleteProjectModelsRequest,
+) (*pb.DeleteProjectModelsResponse, error) {
 	// TODO: 转换protobuf请求到API请求
 	apiReq := &api.DeleteProjectModelsRequest{
 		// 实现字段映射
@@ -23,7 +27,10 @@ func (s *ModelRepoService) DeleteProjectModels(ctx context.Context, req *pb.Dele
 }
 
 // UpdateJobStatus 更新作业状态
-func (s *ModelRepoService) UpdateJobStatus(ctx context.Context, req *pb.UpdateJobStatusRequest) (*common.SuccessResponse, error) {
+func (s *ModelRepoService) UpdateJobStatus(
+	_ context.Context,
+	_ *pb.UpdateJobStatusRequest,
+) (*common.SuccessResponse, error) {
 	// TODO: 转换protobuf请求到API请求
 	apiReq := &api.UpdateJobStatusRequest{
 		// 实现字段映射

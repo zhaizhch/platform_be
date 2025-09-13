@@ -9,7 +9,10 @@ import (
 )
 
 // ListModelRevisions 获取指定模型的所有版本列表
-func (s *ModelRepoService) ListModelRevisions(ctx context.Context, req *pb.ListModelRevisionsRequest) (*pb.ListModelRevisionsResponse, error) {
+func (s *ModelRepoService) ListModelRevisions(
+	_ context.Context,
+	_ *pb.ListModelRevisionsRequest,
+) (*pb.ListModelRevisionsResponse, error) {
 	// TODO: 转换protobuf请求到API请求
 	apiReq := &api.ListModelRevisionsRequest{
 		// 实现字段映射
@@ -23,7 +26,10 @@ func (s *ModelRepoService) ListModelRevisions(ctx context.Context, req *pb.ListM
 }
 
 // CreateModelRevision 为指定模型创建新版本
-func (s *ModelRepoService) CreateModelRevision(ctx context.Context, req *pb.CreateModelRevisionRequest) (*pb.CreateModelRevisionResponse, error) {
+func (s *ModelRepoService) CreateModelRevision(
+	_ context.Context,
+	_ *pb.CreateModelRevisionRequest,
+) (*pb.CreateModelRevisionResponse, error) {
 	// TODO: 转换protobuf请求到API请求
 	apiReq := &api.CreateModelRevisionRequest{
 		// 实现字段映射
@@ -37,7 +43,10 @@ func (s *ModelRepoService) CreateModelRevision(ctx context.Context, req *pb.Crea
 }
 
 // RedownloadRevision 重新下载版本
-func (s *ModelRepoService) RedownloadRevision(ctx context.Context, req *pb.RedownloadRevisionRequest) (*common.SuccessResponse, error) {
+func (s *ModelRepoService) RedownloadRevision(
+	_ context.Context,
+	_ *pb.RedownloadRevisionRequest,
+) (*common.SuccessResponse, error) {
 	// TODO: 转换protobuf请求到API请求
 	apiReq := &api.RedownloadRevisionRequest{
 		// 实现字段映射
@@ -51,7 +60,10 @@ func (s *ModelRepoService) RedownloadRevision(ctx context.Context, req *pb.Redow
 }
 
 // GetModelRevision 获取指定模型版本详情
-func (s *ModelRepoService) GetModelRevision(ctx context.Context, req *pb.GetModelRevisionRequest) (*pb.GetModelRevisionResponse, error) {
+func (s *ModelRepoService) GetModelRevision(
+	_ context.Context,
+	_ *pb.GetModelRevisionRequest,
+) (*pb.GetModelRevisionResponse, error) {
 	// TODO: 转换protobuf请求到API请求
 	apiReq := &api.GetModelRevisionRequest{
 		// 实现字段映射
@@ -65,7 +77,10 @@ func (s *ModelRepoService) GetModelRevision(ctx context.Context, req *pb.GetMode
 }
 
 // BatchDeleteModelRevisions 批量删除模型版本
-func (s *ModelRepoService) BatchDeleteModelRevisions(ctx context.Context, req *pb.BatchDeleteModelRevisionsRequest) (*pb.BatchDeleteModelRevisionsResponse, error) {
+func (s *ModelRepoService) BatchDeleteModelRevisions(
+	_ context.Context,
+	_ *pb.BatchDeleteModelRevisionsRequest,
+) (*pb.BatchDeleteModelRevisionsResponse, error) {
 	// TODO: 转换protobuf请求到API请求
 	apiReq := &api.BatchDeleteModelRevisionsRequest{
 		// 实现字段映射
@@ -79,7 +94,10 @@ func (s *ModelRepoService) BatchDeleteModelRevisions(ctx context.Context, req *p
 }
 
 // ShareModelRevision 分享模型版本
-func (s *ModelRepoService) ShareModelRevision(ctx context.Context, req *pb.ShareModelRevisionRequest) (*pb.ShareModelRevisionResponse, error) {
+func (s *ModelRepoService) ShareModelRevision(
+	_ context.Context,
+	_ *pb.ShareModelRevisionRequest,
+) (*pb.ShareModelRevisionResponse, error) {
 	// TODO: 转换protobuf请求到API请求
 	apiReq := &api.ShareModelRevisionRequest{
 		// 实现字段映射

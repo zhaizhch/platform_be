@@ -33,7 +33,10 @@ type ModelBusiness interface {
 	GetModelStatistics(ctx context.Context, req *api.GetModelStatisticsRequest) (*api.GetModelStatisticsResponse, error)
 
 	// DeleteProjectModels 删除项目下的模型
-	DeleteProjectModels(ctx context.Context, req *api.DeleteProjectModelsRequest) (*api.DeleteProjectModelsResponse, error)
+	DeleteProjectModels(
+		ctx context.Context,
+		req *api.DeleteProjectModelsRequest,
+	) (*api.DeleteProjectModelsResponse, error)
 
 	// UpdateJobStatus 更新作业状态
 	UpdateJobStatus(ctx context.Context, req *api.UpdateJobStatusRequest) error
@@ -42,7 +45,10 @@ type ModelBusiness interface {
 // ModelRevisionBusiness 模型版本业务逻辑接口
 type ModelRevisionBusiness interface {
 	// CreateModelRevision 创建模型版本
-	CreateModelRevision(ctx context.Context, req *api.CreateModelRevisionRequest) (*api.CreateModelRevisionResponse, error)
+	CreateModelRevision(
+		ctx context.Context,
+		req *api.CreateModelRevisionRequest,
+	) (*api.CreateModelRevisionResponse, error)
 
 	// GetModelRevision 获取模型版本详情
 	GetModelRevision(ctx context.Context, req *api.GetModelRevisionRequest) (*api.GetModelRevisionResponse, error)
@@ -51,7 +57,10 @@ type ModelRevisionBusiness interface {
 	ListModelRevisions(ctx context.Context, req *api.ListModelRevisionsRequest) (*api.ListModelRevisionsResponse, error)
 
 	// BatchDeleteModelRevisions 批量删除模型版本
-	BatchDeleteModelRevisions(ctx context.Context, req *api.BatchDeleteModelRevisionsRequest) (*api.BatchDeleteModelRevisionsResponse, error)
+	BatchDeleteModelRevisions(
+		ctx context.Context,
+		req *api.BatchDeleteModelRevisionsRequest,
+	) (*api.BatchDeleteModelRevisionsResponse, error)
 
 	// ShareModelRevision 分享模型版本
 	ShareModelRevision(ctx context.Context, req *api.ShareModelRevisionRequest) (*api.ShareModelRevisionResponse, error)

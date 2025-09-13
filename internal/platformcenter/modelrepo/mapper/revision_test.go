@@ -109,11 +109,11 @@ func TestRevisionMapper_ToAPI(t *testing.T) {
 			CreatedAt: time.Now(),
 			UpdatedAt: time.Now(),
 		},
-		ModelID:     &uuid2,
+		ModelID:     uuid2,
 		Name:        "v1.0.0",
 		Description: stringPtr("Test revision"),
 		State:       string(types.RevisionStateAvailable),
-		SourceID:    &uuid3,
+		SourceID:    uuid3,
 	}
 
 	mapper := &RevisionMapper{}
@@ -213,7 +213,7 @@ func TestRevisionMapper_CreateRequestToEntity(t *testing.T) {
 				// Verify field mapping from request
 				assert.Equal(t, tt.req.Revision.Name, entity.Name)
 				assert.Equal(t, tt.req.Revision.Description, entity.Description)
-				assert.Equal(t, &tt.modelID, entity.ModelID)
+				assert.Equal(t, tt.modelID, entity.ModelID)
 				// Verify default state is set for new revisions
 				assert.Equal(t, string(types.RevisionStateImporting), entity.State)
 				assert.Equal(t, string(tt.req.Revision.ImportMethod), entity.ImportMethod)
@@ -271,13 +271,13 @@ func TestRevisionMapper_ToAPIList(t *testing.T) {
 	entities := []*domain.ModelRevisionEntity{
 		{
 			BaseModel: types.BaseModel{ID: uuid1},
-			ModelID:   &uuid2,
+			ModelID:   uuid2,
 			Name:      "v1.0.0",
 			State:     string(types.RevisionStateAvailable),
 		},
 		{
 			BaseModel: types.BaseModel{ID: uuid3},
-			ModelID:   &uuid2,
+			ModelID:   uuid2,
 			Name:      "v2.0.0",
 			State:     string(types.RevisionStateAvailable),
 		},

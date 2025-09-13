@@ -22,7 +22,7 @@ type ListModelRevisionsRequest struct {
 
 	// 过滤条件
 	ModelID string `json:"model_id" validate:"required,uuid"`
-	State   string `json:"state"`    // 状态（逗号分隔的多个状态）
+	State   string `json:"state"` // 状态（逗号分隔的多个状态）
 }
 
 // ListModelRevisionsResponse 查询模型版本列表响应
@@ -45,7 +45,7 @@ type GetModelRevisionResponse struct {
 
 // BatchDeleteModelRevisionsRequest 批量删除模型版本请求
 type BatchDeleteModelRevisionsRequest struct {
-	ModelID     string   `json:"model_id" validate:"required,uuid"`
+	ModelID     string   `json:"model_id"     validate:"required,uuid"`
 	RevisionIDs []string `json:"revision_ids" validate:"required,min=1,max=50"`
 }
 
@@ -58,7 +58,7 @@ type BatchDeleteModelRevisionsResponse struct {
 type ShareModelRevisionRequest struct {
 	ModelRevisionIdentifier
 	TargetProjectID string `json:"target_project_id" validate:"required,uuid"`
-	NewModelName    string `json:"new_model_name" validate:"required,min=1,max=100"`
+	NewModelName    string `json:"new_model_name"    validate:"required,min=1,max=100"`
 	NewRevisionName string `json:"new_revision_name" validate:"required,min=1,max=100"`
 }
 
