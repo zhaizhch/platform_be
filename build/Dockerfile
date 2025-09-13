@@ -25,6 +25,7 @@ LABEL name="AI Platform Services" \
 COPY --from=builder /app/output/platform/bin /opt/uci/ai-platform/bin
 COPY --from=builder /app/output/platform/configs /opt/uci/ai-platform/configs
 COPY --from=builder /app/output/platform/database /opt/uci/ai-platform/database
+COPY --from=builder /app/output/platform/template /opt/uci/ai-platform/template
 
 # 设置环境变量
 ENV PATH="/opt/uci/ai-platform/bin:$PATH"
