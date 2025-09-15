@@ -8,8 +8,13 @@ import (
 )
 
 // CheckAuth IAM 检查用户权限
-func CheckAuth(_ context.Context) error {
-	return nil
+func CheckAuth(_ context.Context) ([]string, error) {
+	return []string{}, nil
+}
+
+// GetUserInfo IAM 获取管理员涉及的管理范围
+func GetUserInfo(_ context.Context) (types.UUIDList, error) {
+	return types.NewUUIDList(0), nil
 }
 
 // PreCheckQuota Quota Manager 预检查资源配额
