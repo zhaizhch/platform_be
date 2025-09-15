@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
@@ -126,4 +127,16 @@ func (s *QuotaManagerService) PutStorageQuotaUsage(ctx context.Context,
 	req *pb.StorageQuotaUsageRequest,
 ) (*pb.StorageQuotaResponse, error) {
 	return s.manager.PutStorageQuotaUsage(ctx, req)
+}
+
+// GetAvailableQuota gets the available quota for a given entity.
+func (s *QuotaManagerService) GetAvailableQuota(ctx context.Context,
+	request *pbcenter.GetQuotaRequest,
+) (*pbcenter.AvailableQuotaResponse, error) {
+	// validate check
+	if request.EntityType != string(commonapi.Platform) && request.EntityId == "" {
+		return nil, errors.NewRPCError(codes.InvalidArguments,
+			"entity_id is required when entity_type is not platform")
+	}
+	return s.manager.GetAvailableQuota(ctx, request)
 }

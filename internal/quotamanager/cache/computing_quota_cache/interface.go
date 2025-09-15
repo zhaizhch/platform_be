@@ -35,6 +35,8 @@ type Cache interface {
 	GetPhysicalMachine(machineModel string) (*api.PhysicalMachine, error)
 	// GetQuotaIDByEntityID return the quotaID by entityID.
 	GetQuotaIDByEntityID(entityID string) (string, error)
+	// GetQuotaPackageByMachineModel return quota package details by machineModel
+	GetQuotaPackageByMachineModel(machineModel string) (*api.QuotaPackage, error)
 
 	// GetQuotaRootNode returns the root node of the quota tree.
 	GetQuotaRootNode() *node.TreeNode[api.PriorityComputingQuotaMap, types.UUID]

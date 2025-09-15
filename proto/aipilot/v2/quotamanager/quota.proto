@@ -39,6 +39,8 @@ service QuotaManagerService{
   // 更新物理机器数量
   rpc UpdatePhysicalMachineModel(platformcenter.quotamanager.UpdatePhysicalMachineModelRequest)
       returns (google.protobuf.Empty) {}
+  rpc GetAvailableQuota(platformcenter.quotamanager.GetQuotaRequest)
+      returns (platformcenter.quotamanager.AvailableQuotaResponse){}
 }
 
 message PreCheckQuotaRequest{ // 预检测job的资源申请是否合规的请求
