@@ -36,4 +36,10 @@ var (
 	// CreateVolcanoQueueErr create volcano queue error
 	CreateVolcanoQueueErr = Factory.RegisterCode("010013", "CreateVolcanoQueueErr",
 		codes.Internal, http.StatusInternalServerError)
+	// UpdateVolcanoQueueErr update volcano queue error
+	UpdateVolcanoQueueErr = Factory.RegisterCode("010014", "UpdateVolcanoQueueErr",
+		codes.Internal, http.StatusInternalServerError)
+	// VolcanoQueueNotExistErr volcano queue not exist error
+	VolcanoQueueNotExistErr = Factory.RegisterCode("010015", "VolcanoQueueNotExistErr",
+		codes.Internal, http.StatusInternalServerError)
 )

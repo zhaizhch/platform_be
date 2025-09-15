@@ -8,6 +8,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/client"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/dbmodel"
 	cache "gitlab.bjuci.io/platform-be/internal/quotamanager/cache/computing_quota_cache"
 	"gitlab.bjuci.io/platform-be/internal/storagemanager/filesystem/mock"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
@@ -18,7 +19,8 @@ import (
 
 type ComputingQuotaManagerSuite struct {
 	*types.DatabaseSuite
-	manager *InternalQuotaManager
+	manager  *InternalQuotaManager
+	jmClient *FakeJobManager
 }
 
 func TestComputingQuotaManager(t *testing.T) {
@@ -40,7 +42,8 @@ func (suite *ComputingQuotaManagerSuite) SetupSuite() {
 	resourceClient := client.NewResourceClientOrDie(&client.ResourceClientOptions{
 		FakeK8S: true,
 	})
-	suite.manager = NewInternalQuotaManager(suite.DB(), fileSystem, resourceClient)
+	suite.jmClient = NewFakeJobManager()
+	suite.manager = NewInternalQuotaManager(suite.DB(), fileSystem, resourceClient, suite.jmClient)
 }
 
 func (suite *ComputingQuotaManagerSuite) TearDownSuite() {
@@ -172,16 +175,22 @@ func (suite *ComputingQuotaManagerSuite) prepareData() {
 		},
 	})
 	suite.Nil(err)
-	queueQuotaID, err := suite.manager.computingQuotaCache.GetQuotaIDByEntityID("00000000-0000-0000-0000-000000000004")
+	quotaOwnerBinding, err := suite.manager.accessor.ListQuotaOwnerBindings(suite.DB(), &dbmodel.QuotaQueryParams{
+		BaseQueryParams: dbmodel.BaseQueryParams{
+			EntityID: types.MustParseUUID("00000000-0000-0000-0000-000000000004"),
+		},
+	})
 	suite.Nil(err)
-	suite.NotEmpty(queueQuotaID)
-	queueQuota := suite.manager.computingQuotaCache.GetTotalQuota()[types.MustParseUUID(queueQuotaID)]
+	suite.NotEmpty(quotaOwnerBinding)
+	suite.Equal(1, len(quotaOwnerBinding))
+	newQueueQuotaID := quotaOwnerBinding[0].QuotaID.String()
+	queueQuota := suite.manager.computingQuotaCache.GetTotalQuota()[types.MustParseUUID(newQueueQuotaID)]
 	suite.Equal(int32(8), queueQuota[api.High]["A100"].AcceleratorCount)
 	// TODO: 增加几个active consumer，用于测试队列配额的调整
 	requestResource := &pbcommon.JobQuotaRequestDetail{
 		JobId: types.NewUUID().String(),
 		// TODO: modify queueID -> quotaID
-		QueueId:  queueQuotaID,
+		QueueId:  newQueueQuotaID,
 		Priority: types.Medium,
 		QuotaItems: []*pbcommon.ComputingQuotaItem{
 			{
@@ -196,16 +205,16 @@ func (suite *ComputingQuotaManagerSuite) prepareData() {
 			},
 		},
 	}
-	consumer := cache.PbJobRequestToConsumerInfo(requestResource, types.MustParseUUID(queueQuotaID))
+	consumer := cache.PbJobRequestToConsumerInfo(requestResource, types.MustParseUUID(newQueueQuotaID))
 	consumerMap := make(map[types.QuotaID]map[types.JobID]*cache.ConsumerInfo)
-	consumerMap[types.MustParseUUID(queueQuotaID)] = make(map[types.JobID]*cache.ConsumerInfo)
-	consumerMap[types.MustParseUUID(queueQuotaID)][consumer.ConsumerID] = consumer
+	consumerMap[types.MustParseUUID(newQueueQuotaID)] = make(map[types.JobID]*cache.ConsumerInfo)
+	consumerMap[types.MustParseUUID(newQueueQuotaID)][consumer.ConsumerID] = consumer
 	suite.manager.computingQuotaCache.SetActiveConsumers(consumerMap)
 	// low-priority job
 	requestResource2 := &pbcommon.JobQuotaRequestDetail{
 		JobId: types.NewUUID().String(),
 		// TODO: modify queueID -> quotaID
-		QueueId:  queueQuotaID,
+		QueueId:  newQueueQuotaID,
 		Priority: types.Low,
 		QuotaItems: []*pbcommon.ComputingQuotaItem{
 			{
@@ -220,10 +229,10 @@ func (suite *ComputingQuotaManagerSuite) prepareData() {
 			},
 		},
 	}
-	consumer2 := cache.PbJobRequestToConsumerInfo(requestResource2, types.MustParseUUID(queueQuotaID))
+	consumer2 := cache.PbJobRequestToConsumerInfo(requestResource2, types.MustParseUUID(newQueueQuotaID))
 	consumerMap2 := make(map[types.QuotaID]map[types.JobID]*cache.ConsumerInfo)
-	consumerMap2[types.MustParseUUID(queueQuotaID)] = make(map[types.JobID]*cache.ConsumerInfo)
-	consumerMap2[types.MustParseUUID(queueQuotaID)][consumer2.ConsumerID] = consumer2
+	consumerMap2[types.MustParseUUID(newQueueQuotaID)] = make(map[types.JobID]*cache.ConsumerInfo)
+	consumerMap2[types.MustParseUUID(newQueueQuotaID)][consumer2.ConsumerID] = consumer2
 	suite.manager.computingQuotaCache.SetActiveConsumers(consumerMap2)
 }
 

@@ -18,6 +18,7 @@ import (
 	storagequotacache "gitlab.bjuci.io/platform-be/internal/quotamanager/cache/storage_quota_cache"
 	"gitlab.bjuci.io/platform-be/internal/storagemanager/filesystem"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	pbjob "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
 	pbcenter "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
@@ -34,12 +35,14 @@ type InternalQuotaManager struct {
 	storageQuotaCache   storagequotacache.Cache
 	fileSystem          filesystem.FileSystem
 	resourceClient      client.ResourceClientOperation
+	jmClient            pbjob.JobManagerServiceClient
 }
 
 // NewInternalQuotaManager creates a new instance of InternalQuotaManager.
 func NewInternalQuotaManager(db *gorm.DB,
 	fileSystem filesystem.FileSystem,
 	resourceClient client.ResourceClientOperation,
+	jmClient pbjob.JobManagerServiceClient,
 ) *InternalQuotaManager {
 	accessor := dbmodel.NewQuotaAccessor()
 	computingQuotaCache := cache.GetInstance()
@@ -53,6 +56,7 @@ func NewInternalQuotaManager(db *gorm.DB,
 		storageQuotaCache:   storageCache,
 		fileSystem:          fileSystem,
 		resourceClient:      resourceClient,
+		jmClient:            jmClient,
 	}
 }
 
@@ -85,7 +89,7 @@ func (m *InternalQuotaManager) CreateQuota(ctx context.Context, request *pbcente
 		if err != nil {
 			m.rollbackCreateDirectory(ctx, organizationID.String(), projectID.String(), false)
 			m.rollbackCreateDirectory(ctx, organizationID.String(), projectID.String(), true)
-			m.rollbackCreateQueue(ctx, request.EntityQuota.EntityId)
+			m.retryDeleteVolcanoQueue(ctx, request.EntityQuota.EntityId)
 		}
 	}()
 	// 注：只为叶子节点设置硬quota
@@ -105,11 +109,16 @@ func (m *InternalQuotaManager) CreateQuota(ctx context.Context, request *pbcente
 	}
 	// 创建volcano
 	_, parentEntityID := buildParentEntityQueryParam(request)
+	parentQueueName := parentEntityID.String()
+	// platform's queue's parent queue is "root"
+	if request.EntityQuota.EntityType == string(commonapi.Platform) {
+		parentQueueName = "root"
+	}
 	deserved, capability := buildResourceSpec(request.EntityQuota)
 	annotations := buildAnnotations(request.EntityQuota.EntityType, request.EntityQuota.EntityName)
 	if err = m.resourceClient.CreateQueue(ctx, &client.VolcanoQueueSpec{
 		Name:            request.EntityQuota.EntityId,
-		ParentQueueName: parentEntityID.String(),
+		ParentQueueName: parentQueueName,
 		Annotations:     annotations,
 		Reclaimable:     true,
 		Deserved:        deserved,
