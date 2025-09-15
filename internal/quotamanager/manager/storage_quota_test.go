@@ -11,6 +11,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/quotamanager/cache/node"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
+	pb2 "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 )
 
 func (suite *QuotaManagerSuite) TestUpdateStorageQuota() {
@@ -207,4 +208,124 @@ func (suite *QuotaManagerSuite) TestUpdateStorageQuota() {
 	suite.T().Log(err)
 	suite.NotNil(err)
 	suite.Contains(err.Error(), "new asset storage quota is less than sum of children's asset storage quota")
+	// create project storage node and save project storage quota
+	projectID := "00000000-0000-0000-0000-000000000003"
+	projectStorageNode := node.BuildStorageNode(projectID, api2.EntityIntProject, &node.StorageQuota{
+		AssetStorageQuota:       600,
+		DevelopmentStorageQuota: 600,
+	})
+	suite.manager.storageQuotaCache.GetCapabilityRootNode().FindNodeByID(organizationID).AddChild(projectStorageNode)
+	storageItems = []*api.QuotaStorageItem{
+		{
+			StorageQuotaGiB:  600,
+			OwnerType:        "project",
+			OwnerID:          projectID,
+			StorageQuotaType: string(api.StorageQuotaTypeAsset),
+		},
+		{
+			StorageQuotaGiB:  600,
+			OwnerType:        "project",
+			OwnerID:          projectID,
+			StorageQuotaType: string(api.StorageQuotaTypeDevelopment),
+		},
+	}
+	err = suite.manager.accessor.SaveStorageQuotas(suite.DB(), storageItems)
+	suite.Nil(err)
+	// create project public storage quota
+	projectPublicStorageNode := node.BuildStorageNode(node.GetPublicStorageID(projectID), api2.EntityIntProject, &node.StorageQuota{
+		AssetStorageQuota:       100,
+		DevelopmentStorageQuota: 100,
+	})
+	suite.manager.storageQuotaCache.GetCapabilityRootNode().FindNodeByID(projectID).AddChild(projectPublicStorageNode)
+	storageItems = []*api.QuotaStorageItem{
+		{
+			StorageQuotaGiB:  100,
+			OwnerType:        "project",
+			OwnerID:          projectID,
+			StorageQuotaType: string(api.StorageQuotaTypeAssetShare),
+		},
+		{
+			StorageQuotaGiB:  100,
+			OwnerType:        "project",
+			OwnerID:          projectID,
+			StorageQuotaType: string(api.StorageQuotaTypeDevelopmentShare),
+		},
+	}
+	err = suite.manager.accessor.SaveStorageQuotas(suite.DB(), storageItems)
+	suite.Nil(err)
+	// 此时项目内存储配额为600 + 600， 共享存储配额占用100 + 100
+	// 为用户1分配200 +200
+	err = suite.manager.SaveUserStorageQuota(&pb.UserStorageQuota{
+		UserId:                     1001,
+		ProjectId:                  projectID,
+		OrganizationId:             organizationID,
+		DevelopmentStorageQuotaGib: 200,
+		AssetStorageQuotaGib:       200,
+	})
+	suite.Nil(err)
+	// 为用户2分配400 +400，超过可用存储配额，报错
+	err = suite.manager.SaveUserStorageQuota(&pb.UserStorageQuota{
+		UserId:                     1002,
+		ProjectId:                  projectID,
+		OrganizationId:             organizationID,
+		DevelopmentStorageQuotaGib: 400,
+		AssetStorageQuotaGib:       400,
+	})
+	suite.NotNil(err)
+	suite.Contains(err.Error(), "user's asset storage quota exceeds parent's available asset storage quota")
+	// 用户1存储配额调整为400GiB，成功
+	err = suite.manager.SaveUserStorageQuota(&pb.UserStorageQuota{
+		UserId:                     1001,
+		ProjectId:                  projectID,
+		OrganizationId:             organizationID,
+		DevelopmentStorageQuotaGib: 400,
+		AssetStorageQuotaGib:       400,
+	})
+	suite.Nil(err)
+	// 用户1占用存储配额200G，然后将其存储配额调整为100G，报错
+	err = suite.manager.storageQuotaCache.PutUsedStorageQuota(&pb2.StorageQuotaUsage{
+		EntityOrUserInfo: &pb2.StorageQuotaUsage_UserInfo{
+			UserInfo: &pb2.UserStorageInfo{
+				UserId:    1001,
+				ProjectId: projectID,
+			},
+		},
+		AssetType: "data",
+		AssetId:   types.NewUUID().String(),
+		UsageGib:  200,
+		Enforce:   false,
+	})
+	suite.Nil(err)
+	err = suite.manager.SaveUserStorageQuota(&pb.UserStorageQuota{
+		UserId:                     1001,
+		ProjectId:                  projectID,
+		OrganizationId:             organizationID,
+		DevelopmentStorageQuotaGib: 100,
+		AssetStorageQuotaGib:       100,
+	})
+	suite.NotNil(err)
+	suite.Contains(err.Error(), "user's asset storage used exceeds user's asset storage quota")
+	// 用户1存储配额调整为200GiB，成功
+	err = suite.manager.SaveUserStorageQuota(&pb.UserStorageQuota{
+		UserId:                     1001,
+		ProjectId:                  projectID,
+		OrganizationId:             organizationID,
+		DevelopmentStorageQuotaGib: 200,
+		AssetStorageQuotaGib:       200,
+	})
+	suite.Nil(err)
+	err = suite.manager.storageQuotaCache.PutUsedStorageQuota(&pb2.StorageQuotaUsage{
+		EntityOrUserInfo: &pb2.StorageQuotaUsage_UserInfo{
+			UserInfo: &pb2.UserStorageInfo{
+				UserId:    1001,
+				ProjectId: projectID,
+			},
+		},
+		AssetType: "data",
+		AssetId:   types.NewUUID().String(),
+		UsageGib:  20,
+		Enforce:   false,
+	})
+	suite.NotNil(err)
+	suite.Contains(err.Error(), "insufficient asset storage quota for node")
 }

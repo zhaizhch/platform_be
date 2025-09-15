@@ -14,6 +14,7 @@ type BaseQueryParams struct {
 	ProjectID      types.UUID
 	EntityType     api2.EntityType
 	EntityID       types.UUID
+	EntityIDStr    string
 }
 
 // QuotaQueryParams parameters for querying quota items

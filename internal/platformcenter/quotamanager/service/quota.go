@@ -112,11 +112,16 @@ func (s *QuotaManagerService) UpdatePhysicalMachineModel(ctx context.Context, re
 }
 
 // SaveUserStorageQuota create or update the user storage quota for a given request.
-func (s *QuotaManagerService) SaveUserStorageQuota(ctx context.Context, req *pb.UserStorageQuotaRequest) (*pbcommon.SuccessResponse, error) {
-	return nil, nil
+func (s *QuotaManagerService) SaveUserStorageQuota(ctx context.Context,
+	req *pb.UserStorageQuotaRequest,
+) (*emptypb.Empty, error) {
+	// TODO: 鉴权操作 各级管理员可以调整/创建用户的存储配额
+	return s.QuotaClient.SaveUserStorageQuota(ctx, req)
 }
 
 // ListUserStorageQuota lists the user storage quota for a given request. can list all users' storage quota or a specific user's storage quota
-func (s *QuotaManagerService) ListUserStorageQuota(ctx context.Context, req *pb.ListStorageQuotaRequest) (*pb.ListStorageQuotaResponse, error) {
+func (s *QuotaManagerService) ListUserStorageQuota(ctx context.Context, //nolint // ctx is not used currently
+	req *pb.ListStorageQuotaRequest, //nolint // req is not used currently
+) (*pb.ListStorageQuotaResponse, error) {
 	return nil, nil
 }

@@ -78,7 +78,7 @@ service QuotaManagerService{
   storage quota
    */
   // 创建或更新用户存储配额
-  rpc SaveUserStorageQuota (UserStorageQuotaRequest) returns (aipilot.v2.common.SuccessResponse) {
+  rpc SaveUserStorageQuota (UserStorageQuotaRequest) returns (google.protobuf.Empty) {
     option (google.api.http) = {
       post : "/api/v2/storage_quota"
       body : "*"
@@ -206,14 +206,15 @@ message UserStorageQuota{ // 用户存储配额，表示一个用户的存储配
   int64  user_id = 1; // 用户ID
   string project_id = 2[(validate.rules).string = {uuid: true, ignore_empty: false}]; // 项目ID
   string organization_id = 13[(validate.rules).string = {uuid: true, ignore_empty: true}]; // 组织ID
-  int32  development_storage_quota_gib = 3; // 开发存储配额，单位GiB
-  int32  asset_storage_quota_gib = 4; // 资产存储配额，单位GiB
+  int64  development_storage_quota_gib = 3; // 开发存储配额，单位GiB
+  int64  asset_storage_quota_gib = 4; // 资产存储配额，单位GiB
 }
 
 message UserStorageQuotaRequest{ // 用户存储配额请求，表示创建或更新用户存储配额
   aipilot.v2.common.Header header= 1;
 
-  repeated UserStorageQuota user_storage_quota_list = 11 [ (validate.rules).repeated .min_items = 1 ]; // 用户存储配额列表，支持多个用户的存储配额创建或更新
+  // 用户存储配额，支持单个用户的存储配额创建或更新。因为涉及到创建文件夹等，为了数据一致性，先暂不支持批量创建或更新用户存储配额
+  UserStorageQuota user_storage_quota = 11;
 }
 
 message ListStorageQuotaRequest{ // 查询用户存储配额请求

@@ -3,6 +3,7 @@ package storagequotacache
 
 import (
 	"gitlab.bjuci.io/platform-be/internal/quotamanager/cache/node"
+	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 )
 
 // Cache defines the interface for managing storage quota in a hierarchical tree structure.
@@ -20,4 +21,7 @@ type Cache interface {
 
 	// GetUsedRootNode retrieves the root node of the used storage tree.
 	GetUsedRootNode() *node.TreeNode[*node.UsedStorageQuota, string]
+
+	// PutUsedStorageQuota updates the used storage quota based on the provided request.
+	PutUsedStorageQuota(request *pb.StorageQuotaUsage) error
 }

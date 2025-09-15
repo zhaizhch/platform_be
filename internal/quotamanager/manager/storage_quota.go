@@ -10,7 +10,9 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/dbmodel"
 	"gitlab.bjuci.io/platform-be/internal/quotamanager/cache/node"
+	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
+	pbcenter "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
 	"go.uber.org/zap"
 	"gorm.io/gorm"
@@ -19,8 +21,12 @@ import (
 // UpdateStorageQuota update storage quota
 func (m *InternalQuotaManager) UpdateStorageQuota(ctx context.Context, request *pb.UpdateStorageQuotaRequest) error {
 	logger := trace.GetLogger(ctx)
-	logger.Info("update storage quota", zap.String("entityID", request.EntityId))
-	// 1. check total storage quota
+	entityID := request.GetEntityId()
+	if request.EntityType == string(commonapi.Platform) {
+		entityID = commonapi.PlatformEntityID
+	}
+	logger.Info("update storage quota", zap.String("entityID", entityID))
+	// 1.1 check total storage quota
 	totalQuota := node.StorageQuota{
 		AssetStorageQuota:       request.StorageQuota.AssetQuota.TotalQuota,
 		DevelopmentStorageQuota: request.StorageQuota.DevelopmentQuota.TotalQuota,
@@ -29,21 +35,23 @@ func (m *InternalQuotaManager) UpdateStorageQuota(ctx context.Context, request *
 		AssetStorageQuota:       request.StorageQuota.AssetQuota.ShareQuota,
 		DevelopmentStorageQuota: request.StorageQuota.DevelopmentQuota.ShareQuota,
 	}
-	if err := m.checkStorageQuota(totalQuota, publicQuota, request.EntityId); err != nil {
+	// 1.2 get current node and lock it and its relatives
+	capabilityNode := m.storageQuotaCache.GetCapabilityRootNode().FindNodeByID(entityID)
+	if capabilityNode == nil {
+		zap.S().Panic("storage quota node not found", zap.String("entityID", entityID))
+	}
+	capabilityNode.LockNodeAndRelatives()
+	defer capabilityNode.UnlockNodeAndRelatives()
+	if err := m.checkStorageQuota(totalQuota, publicQuota, request.EntityId, capabilityNode); err != nil {
 		return err
 	}
 	// 2. check public storage quota
 	publicEntityID := node.GetPublicStorageID(request.EntityId)
-	if err := m.checkStorageQuota(publicQuota, node.StorageQuota{}, publicEntityID); err != nil {
+	if err := m.checkStorageQuota(publicQuota, node.StorageQuota{}, publicEntityID, capabilityNode); err != nil {
 		return err
 	}
 	// 3. update db and cache
-	currentNode := m.storageQuotaCache.GetCapabilityRootNode().FindNodeByID(request.EntityId)
-	if currentNode == nil {
-		zap.S().Error("storage quota node not found", zap.String("entityID", request.EntityId))
-		return fmt.Errorf("storage quota node %s not found", request.EntityId)
-	}
-	if err := m.updateStorageQuota(request, currentNode); err != nil {
+	if err := m.updateStorageQuota(request, capabilityNode); err != nil {
 		return err
 	}
 	return nil
@@ -53,15 +61,11 @@ func (m *InternalQuotaManager) UpdateStorageQuota(ctx context.Context, request *
 // 1. newQuota should be >= sum of children's quota
 // 2. newQuota should be <= parent's available quota + current node's quota
 // 3. for public or user's node, newQuota should be >= used quota
-func (m *InternalQuotaManager) checkStorageQuota(newQuota, publicQuota node.StorageQuota, entityID string) error {
-	// 1. get current node and lock it and its relatives
-	capabilityNode := m.storageQuotaCache.GetCapabilityRootNode().FindNodeByID(entityID)
-	if capabilityNode == nil {
-		zap.S().Error("storage quota node not found", zap.String("entityID", entityID))
-		return fmt.Errorf("storage quota node %s not found", entityID)
-	}
-	capabilityNode.LockNodeAndRelatives()
-	defer capabilityNode.UnlockNodeAndRelatives()
+func (m *InternalQuotaManager) checkStorageQuota(newQuota,
+	publicQuota node.StorageQuota,
+	entityID string,
+	capabilityNode *node.TreeNode[*node.StorageQuota, string],
+) error {
 	// 2. check parent and children quota
 	if err := m.checkParentStorageQuota(capabilityNode, newQuota, entityID); err != nil {
 		return err
@@ -113,8 +117,7 @@ func (m *InternalQuotaManager) GetAvailableStorageQuota(entityID string) (node.S
 	// available quota = total quota - sum(child quota)
 	capabilityNode := m.storageQuotaCache.GetCapabilityRootNode().FindNodeByID(entityID)
 	if capabilityNode == nil {
-		zap.S().Errorf("get storage quota node failed, entityID: %s", entityID)
-		return node.StorageQuota{}, fmt.Errorf("get storage quota node failed, entityID: %s", entityID)
+		zap.S().Panicf("get storage quota node failed, entityID: %s", entityID)
 	}
 	availableStorageQuota := *capabilityNode.GetQuota()
 	// subtract children's quota
@@ -184,44 +187,7 @@ func (m *InternalQuotaManager) updateStorageQuota(
 	request *pb.UpdateStorageQuotaRequest,
 	currentNode *node.TreeNode[*node.StorageQuota, string],
 ) error {
-	err := m.db.Transaction(func(tx *gorm.DB) error {
-		// update db
-		// get storage quota list by entityID
-		storageQuotaList, err := m.accessor.ListStorageQuotas(tx, &dbmodel.StorageQuotaQueryParam{
-			BaseQueryParams: dbmodel.BaseQueryParams{
-				EntityType: commonapi.EntityType(request.EntityType),
-				EntityID:   types.MustParseUUIDContainEmptyStr(request.EntityId),
-			},
-		})
-		if err != nil {
-			zap.S().Error("list storage quota failed", zap.String("entityID", request.EntityId),
-				zap.Error(err))
-			return err
-		}
-		// update storage quota items
-		for _, storageQuota := range storageQuotaList {
-			switch storageQuota.StorageQuotaType {
-			case string(api.StorageQuotaTypeDevelopment):
-				storageQuota.StorageQuotaGiB = request.StorageQuota.DevelopmentQuota.TotalQuota
-			case string(api.StorageQuotaTypeAsset):
-				storageQuota.StorageQuotaGiB = request.StorageQuota.AssetQuota.TotalQuota
-			case string(api.StorageQuotaTypeDevelopmentShare):
-				storageQuota.StorageQuotaGiB = request.StorageQuota.DevelopmentQuota.ShareQuota
-			case string(api.StorageQuotaTypeAssetShare):
-				storageQuota.StorageQuotaGiB = request.StorageQuota.AssetQuota.ShareQuota
-			}
-		}
-		err = m.accessor.SaveStorageQuotas(tx, storageQuotaList)
-		if err != nil {
-			zap.S().Error("save storage quota failed", zap.String("entityID",
-				request.EntityId), zap.Error(err))
-			return err
-		}
-		return nil
-	})
-	if err != nil {
-		zap.S().Error("update storage quota failed", zap.String("entityID", request.EntityId),
-			zap.Error(err))
+	if err := m.updateStorageQuotaInDB(request.EntityType, request.EntityId, request.GetStorageQuota()); err != nil {
 		return err
 	}
 	// update cache
@@ -237,4 +203,162 @@ func (m *InternalQuotaManager) updateStorageQuota(
 		DevelopmentStorageQuota: request.StorageQuota.DevelopmentQuota.ShareQuota,
 	})
 	return nil
+}
+
+// updateStorageQuotaInDB updates storage quota in db within a transaction
+func (m *InternalQuotaManager) updateStorageQuotaInDB(entityType string,
+	entityID string,
+	storageQuotaInfo *pbcommon.StorageQuota,
+) error {
+	err := m.db.Transaction(func(tx *gorm.DB) error {
+		// update db
+		// get storage quota list by entityID
+		storageQuotaList, err := m.accessor.ListStorageQuotas(tx, &dbmodel.StorageQuotaQueryParam{
+			BaseQueryParams: dbmodel.BaseQueryParams{
+				EntityType:  commonapi.EntityType(entityType),
+				EntityIDStr: entityID,
+			},
+		})
+		if err != nil {
+			zap.S().Error("list storage quota failed", zap.String("entityID", entityID),
+				zap.Error(err))
+			return err
+		}
+		// update storage quota items
+		for _, storageQuota := range storageQuotaList {
+			switch storageQuota.StorageQuotaType {
+			case string(api.StorageQuotaTypeDevelopment):
+				storageQuota.StorageQuotaGiB = storageQuotaInfo.DevelopmentQuota.TotalQuota
+			case string(api.StorageQuotaTypeAsset):
+				storageQuota.StorageQuotaGiB = storageQuotaInfo.AssetQuota.TotalQuota
+			case string(api.StorageQuotaTypeDevelopmentShare):
+				storageQuota.StorageQuotaGiB = storageQuotaInfo.DevelopmentQuota.ShareQuota
+			case string(api.StorageQuotaTypeAssetShare):
+				storageQuota.StorageQuotaGiB = storageQuotaInfo.AssetQuota.ShareQuota
+			}
+		}
+		err = m.accessor.SaveStorageQuotas(tx, storageQuotaList)
+		if err != nil {
+			zap.S().Error("save storage quota failed", zap.String("entityID",
+				entityID), zap.Error(err))
+			return err
+		}
+		return nil
+	})
+	if err != nil {
+		zap.S().Error("update storage quota failed", zap.String("entityID", entityID),
+			zap.Error(err))
+		return err
+	}
+	return nil
+}
+
+// SaveUserStorageQuota saves user's storage quota
+// 1. check if user's storage quota exceed parent's available storage quota
+// 2. check if user's storage quota is less than used storage quota
+// 3. update user's storage quota in db and cache
+func (m *InternalQuotaManager) SaveUserStorageQuota(request *pb.UserStorageQuota) error {
+	// 1. get user's project storage node
+	userID := node.GetUserStorageID(types.MustParseUUID(request.ProjectId), request.UserId)
+	parentNode := m.storageQuotaCache.GetCapabilityRootNode().FindNodeByID(request.ProjectId)
+	if parentNode == nil {
+		zap.S().Panicf("can not find user's parent storage node by id: %s", userID)
+	}
+	parentNode.LockNodeAndRelatives()
+	defer parentNode.UnlockNodeAndRelatives()
+	// 2. get user storage used node
+	var usedNode *node.TreeNode[*node.UsedStorageQuota, string]
+	if m.storageQuotaCache.GetUsedRootNode() != nil {
+		usedNode = m.storageQuotaCache.GetUsedRootNode().FindNodeByID(userID)
+	}
+	// 3. check if exceed the user's asset storage quota
+	parentCapabilityQuota := *(parentNode.GetQuota())
+	for _, child := range parentNode.GetChildren() {
+		if child.GetID() == userID {
+			continue
+		}
+		parentCapabilityQuota.AssetStorageQuota -= child.GetQuota().AssetStorageQuota
+		parentCapabilityQuota.DevelopmentStorageQuota -= child.GetQuota().DevelopmentStorageQuota
+	}
+	if parentCapabilityQuota.AssetStorageQuota < request.AssetStorageQuotaGib {
+		return fmt.Errorf(
+			"user's asset storage quota exceeds parent's available asset storage quota, userID: %s", userID)
+	}
+	if parentCapabilityQuota.DevelopmentStorageQuota < request.DevelopmentStorageQuotaGib {
+		return fmt.Errorf(
+			"user's development storage quota exceeds parent's available development storage quota, "+
+				"userID: %s", userID)
+	}
+	// 4. check if less than used quota
+	if usedNode != nil {
+		if request.AssetStorageQuotaGib < usedNode.GetQuota().AssetStorageUsed {
+			return fmt.Errorf(
+				"user's asset storage used exceeds user's asset storage quota, userID: %s, used: %v, quota: %v",
+				userID, usedNode.GetQuota().AssetStorageUsed, request.AssetStorageQuotaGib)
+		}
+	}
+	// 5. update user's storage quota in cache and db
+	// update user's storage quota in db
+	if err := m.updateStorageQuotaInDB(string(commonapi.User), userID, &pbcommon.StorageQuota{
+		DevelopmentQuota: &pbcommon.StorageQuotaMeta{
+			TotalQuota: request.DevelopmentStorageQuotaGib,
+		},
+		AssetQuota: &pbcommon.StorageQuotaMeta{
+			TotalQuota: request.AssetStorageQuotaGib,
+		},
+	}); err != nil {
+		return err
+	}
+	// if don't exist in cache, create a new node and add it to the parent node
+	// else update the existing node's quota in cache
+	currentNode := parentNode.FindNodeByID(userID)
+	if currentNode == nil {
+		chileNode := node.BuildStorageNode(
+			userID,
+			commonapi.EntityIntUser,
+			&node.StorageQuota{
+				AssetStorageQuota:       request.AssetStorageQuotaGib,
+				DevelopmentStorageQuota: request.DevelopmentStorageQuotaGib,
+			},
+		)
+		chileNode.Lock() // parentNode.UnlockRelatedNode will unlock it
+		parentNode.AddChild(chileNode)
+	} else {
+		currentNode.SetQuota(&node.StorageQuota{
+			AssetStorageQuota:       request.AssetStorageQuotaGib,
+			DevelopmentStorageQuota: request.DevelopmentStorageQuotaGib,
+		})
+	}
+	return nil
+}
+
+// PutStorageQuotaUsage put storage quota usage
+func (m *InternalQuotaManager) PutStorageQuotaUsage(ctx context.Context,
+	req *pbcenter.StorageQuotaUsageRequest,
+) (*pbcenter.StorageQuotaResponse, error) {
+	reply := make([]*pbcenter.StorageQuotaResponseDetail, 0)
+	logger := trace.GetLogger(ctx)
+	for _, item := range req.StorageQuotaUsageList {
+		err := m.storageQuotaCache.PutUsedStorageQuota(item)
+		if err != nil {
+			logger.Errorf("put used storage quota failed, entityID: %s, asset: (%s) %s, err: %v",
+				item.EntityOrUserInfo, item.AssetType, item.AssetId, err)
+			reply = append(reply, &pbcenter.StorageQuotaResponseDetail{
+				AssetId: item.AssetId,
+				Pass:    false,
+				Message: err.Error(),
+			})
+			continue
+		}
+		logger.Infof("put used storage quota success, entityID: %s, asset: (%s) %s",
+			item.EntityOrUserInfo, item.AssetType, item.AssetId)
+		reply = append(reply, &pbcenter.StorageQuotaResponseDetail{
+			AssetId: item.AssetId,
+			Pass:    true,
+			Message: "success",
+		})
+	}
+	return &pbcenter.StorageQuotaResponse{
+		Items: reply,
+	}, nil
 }

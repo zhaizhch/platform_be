@@ -19,10 +19,10 @@ service QuotaManagerService{
   // 更新某个实体相关的配额，包括计算配额和存储配额
   rpc UpdateQuota(platformcenter.quotamanager.UpdateQuotaRequest)
       returns (aipilot.v2.common.SuccessResponse){}
-  // 获取某个实体的计算配额信息，entity包括平台、组织、项目、队列等
+  // 更新某个实体的计算配额信息，entity包括平台、组织、项目、队列等
   rpc UpdateComputingQuota(platformcenter.quotamanager.UpdateComputingQuotaRequest)
       returns (aipilot.v2.common.SuccessResponse){}
-  // 获取某个实体的存储配额信息，entity包括平台、组织、项目、队列等
+  // 更新某个实体的存储配额信息，entity包括平台、组织、项目、队列等
   rpc UpdateStorageQuota(platformcenter.quotamanager.UpdateStorageQuotaRequest)
       returns (aipilot.v2.common.SuccessResponse){}
   // 预检测job的资源申请是否合规
@@ -33,7 +33,9 @@ service QuotaManagerService{
       returns (JobQuotaResponse){}
   // 保存或更新用户存储配额
   rpc SaveUserStorageQuota (platformcenter.quotamanager.UserStorageQuotaRequest)
-      returns (aipilot.v2.common.SuccessResponse){}
+      returns (google.protobuf.Empty){}
+  // 更新用户使用的存储配额
+  rpc PutStorageQuotaUsage(StorageQuotaUsageRequest) returns (StorageQuotaResponse){}
   // 更新物理机器数量
   rpc UpdatePhysicalMachineModel(platformcenter.quotamanager.UpdatePhysicalMachineModelRequest)
       returns (google.protobuf.Empty) {}
@@ -69,4 +71,41 @@ message JobQuotaResponseDetail{ //单个任务申请的配额响应
 
 message JobQuotaResponse{ // job的资源申请响应
   repeated JobQuotaResponseDetail items = 1; //多个job的资源申请响应
+}
+
+message StorageQuotaUsageRequest{ // 用户存储配额请求
+  aipilot.v2.common.Header header = 1;
+
+  repeated StorageQuotaUsage storage_quota_usage_list = 11; //多个用户存储配额使用详情
+}
+
+message UserStorageInfo{// AI资产存储的用户信息，包括用户ID和项目ID等信息
+  int64 user_id = 1 [(validate.rules).int64 = {gte : 1}]; // 用户ID
+  string project_id = 2 [(validate.rules).string = {uuid: true, ignore_empty: false}]; // 项目ID
+}
+
+message StorageQuotaUsage{ // 用户存储配额请求
+  //用户info 或 entityID（针对于public），eg：项目共享就传项目ID
+  oneof entity_or_user_info {
+    string entity_id = 1;
+    UserStorageInfo user_info = 2;
+  }
+  // 资产类型，镜像、模型、数据
+  string asset_type = 3 [(validate.rules).string = {in : [ "data", "model", "image" ], ignore_empty: false}];
+  // 资产ID
+  string asset_id = 4 [(validate.rules).string = {uuid: true, ignore_empty: false}];
+  // 使用的存储配额，单位：GiB
+  int64 usage_gib = 5 [(validate.rules).int64 = {gte : 0}];
+  // 是否强制更新存储配额使用信息
+  bool enforce = 6;
+}
+
+message StorageQuotaResponseDetail{ // 用户存储配额响应
+  string asset_id = 1; // 资产ID
+  bool pass =2; // 是否通过存储配额检查
+  string message = 3; // 存储配额检查结果的描述信息
+}
+
+message StorageQuotaResponse{ // 用户存储配额响应
+  repeated StorageQuotaResponseDetail items = 1; //多个用户存储配额响应
 }
