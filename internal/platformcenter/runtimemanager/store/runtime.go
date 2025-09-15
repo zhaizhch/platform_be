@@ -24,20 +24,16 @@ func NewRuntimeService(db *gorm.DB) *RuntimeService {
 
 // GetRuntimes 获取运行时列表
 func (s *RuntimeService) GetRuntimes(runtimeType string) ([]*api.RuntimePO, error) {
-	//logger.Debug("Querying runtimes", "type", runtimeType)
-
 	var runtimes []*api.RuntimePO
 	db := s.db.Model(&api.RuntimePO{})
 
 	// 构建查询条件
 	if runtimeType != "" {
-		//logger.Debug("Adding runtime type condition", "type", runtimeType)
 		db = db.Where("runtime_type = ?", runtimeType)
 	}
 
 	// 执行查询
 	if err := db.Find(&runtimes).Error; err != nil {
-		//logger.Error(err, "Failed to query runtimes")
 		return nil, fmt.Errorf("failed to query runtimes: %w", err)
 	}
 
@@ -58,7 +54,6 @@ func (s *RuntimeService) GetRuntimeByName(name string) (*api.RuntimePO, error) {
 
 // GetRuntimeByID 根据ID获取运行时
 func (s *RuntimeService) GetRuntimeByID(id types.UUID) (*api.RuntimePO, error) {
-
 	var runtime api.RuntimePO
 	if err := s.db.First(&runtime, "id = ?", id.String()).Error; err != nil {
 		return nil, err
@@ -69,18 +64,15 @@ func (s *RuntimeService) GetRuntimeByID(id types.UUID) (*api.RuntimePO, error) {
 
 // DeleteRuntime 删除运行时
 func (s *RuntimeService) DeleteRuntime(id types.UUID) error {
-
 	runtime, err := s.GetRuntimeByID(id)
 	if err != nil {
 		return err
 	}
 	if runtime.Builtin {
-		//logger.Info("Cannot delete builtin runtime", "id", id)
 		return helper.NewValidationError("builtin", "cannot delete builtin runtime")
 	}
-	//执行删除
+	// 执行删除
 	if err := s.db.Delete(&api.RuntimePO{}, "id = ?", id).Error; err != nil {
-		//logger.Error(err, "Failed to delete runtime", "id", id)
 		return err
 	}
 	return nil
@@ -88,7 +80,6 @@ func (s *RuntimeService) DeleteRuntime(id types.UUID) error {
 
 // CreateRuntime 创建运行时
 func (s *RuntimeService) CreateRuntime(rtdef *pb.RuntimeDefinition) (*api.RuntimePO, error) {
-
 	zap.S().Debugf("Creating runtime: name=%v", rtdef.Name)
 
 	// 检查name是否已存在
@@ -129,7 +120,6 @@ func (s *RuntimeService) CreateRuntime(rtdef *pb.RuntimeDefinition) (*api.Runtim
 
 // UpdateRuntime 更新运行时
 func (s *RuntimeService) UpdateRuntime(rtdef *pb.RuntimeDefinition) (*api.RuntimePO, error) {
-
 	runtimePO, err := helper.RuntimePOFromSchema(rtdef)
 	if err != nil {
 		return nil, err

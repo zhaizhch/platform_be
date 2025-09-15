@@ -246,7 +246,7 @@ message CreateRuntimeRequest {
 message CopyCreateRuntimeRequest {
   aipilot.v2.common.Header header= 1;
 
-  string copy_from = 11; // 被拷贝的运行时定义的ID
+  string copy_from = 11 [(validate.rules).string = {uuid: true}]; // 被拷贝的运行时定义的ID
 
   string name = 12 [(validate.rules).string = {min_len: 1, max_len: 80, pattern: "^[a-zA-Z0-9_.-]+$"}];               // 运行时定义的名称
   string display_name = 13 [(validate.rules).string = {min_len: 1, max_len: 255}];       // 运行时定义的显示名称
