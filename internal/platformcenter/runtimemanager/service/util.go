@@ -5,6 +5,7 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/runtimemanager/api/helper"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/runtimemanager"
+
 	"google.golang.org/protobuf/proto"
 )
 
@@ -139,7 +140,10 @@ func updateRuntimeDefinition(req *pb.UpdateRuntimeRequest, rtdef *pb.RuntimeDefi
 //
 //	*pb.RuntimeDefinition - 构建的运行时定义对象
 //	error - 转换过程中发生的错误
-func copyRuntimeDefinition(req *pb.CopyCreateRuntimeRequest, rtdef *pb.RuntimeDefinition) (*pb.RuntimeDefinition, error) {
+func copyRuntimeDefinition(
+	req *pb.CopyCreateRuntimeRequest,
+	rtdef *pb.RuntimeDefinition,
+) (*pb.RuntimeDefinition, error) {
 	if req == nil || rtdef == nil {
 		return nil, errors.New("input CopyCreateRuntimeRequest or RuntimeDefinition is nil")
 	}

@@ -9,7 +9,7 @@ import (
 
 var (
 	// 属性键值对的正则表达式
-	KeyRegex = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9-_.]*$`)
+	keyRegex = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9-_.]*$`)
 
 	// 标签值的正则表达式 - 符合Kubernetes规范
 	labelValuePattern = regexp.MustCompile(`^([a-zA-Z0-9]([-a-zA-Z0-9_.]*[a-zA-Z0-9])?)?$`)
@@ -17,8 +17,11 @@ var (
 
 // validateKeyValue 验证键值对的格式是否有效
 func validateKeyValue(key string, value interface{}) error {
-	if !KeyRegex.MatchString(key) {
-		return NewValidationError("key", fmt.Sprintf("invalid key format: %s, must match pattern: %s", key, KeyRegex.String()))
+	if !keyRegex.MatchString(key) {
+		return NewValidationError(
+			"key",
+			fmt.Sprintf("invalid key format: %s, must match pattern: %s", key, keyRegex.String()),
+		)
 	}
 	if value == nil {
 		return NewValidationError("value", "value cannot be nil")
@@ -30,18 +33,23 @@ func validateKeyValue(key string, value interface{}) error {
 func validateLabel(label string, value string) error {
 	// 检查长度限制（Kubernetes label value最大63字符）
 	if len(value) > 63 {
-		return NewValidationError("labels", fmt.Sprintf("label %s value length %d exceeds maximum limit of 63 characters", label, len(value)))
+		return NewValidationError(
+			"labels",
+			fmt.Sprintf("label %s value length %d exceeds maximum limit of 63 characters", label, len(value)),
+		)
 	}
 
 	if !labelValuePattern.MatchString(value) {
-		return NewValidationError("labels", fmt.Sprintf("label %s contains invalid value: %s, must match pattern: %s", label, value, labelValuePattern))
+		return NewValidationError(
+			"labels",
+			fmt.Sprintf("label %s contains invalid value: %s, must match pattern: %s", label, value, labelValuePattern),
+		)
 	}
 	return nil
 }
 
 // ValidateRuntimeDefinition 验证RuntimeDefinition对象的完整性和有效性
 func ValidateRuntimeDefinition(rt *pb.RuntimeDefinition) error {
-
 	if rt == nil || rt.Definition == nil {
 		return NewValidationError("RuntimeDefinition", "input object or its definition object is nil")
 	}

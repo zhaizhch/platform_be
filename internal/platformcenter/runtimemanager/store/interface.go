@@ -1,3 +1,4 @@
+// Package store provides the runtime manager store interface.
 package store
 
 import (
@@ -6,6 +7,7 @@ import (
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/runtimemanager"
 )
 
+// RuntimeServiceInterface 运行时服务接口
 type RuntimeServiceInterface interface {
 	GetRuntimeByName(name string) (*api.RuntimePO, error)
 	GetRuntimes(runtimeType string) ([]*api.RuntimePO, error)

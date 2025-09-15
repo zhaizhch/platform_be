@@ -32,17 +32,19 @@ func NewValidationError(field, message string) *ValidationError {
 	}
 }
 
+// IsValidationError 检查错误是否为参数验证错误
 func IsValidationError(err error) bool {
 	var ve *ValidationError
 	return errors.As(err, &ve)
 }
 
+// IsResourceExistsError 检查错误是否为资源已存在错误
 func IsResourceExistsError(err error) bool {
 	var re *ResourceExistsError
 	return errors.As(err, &re)
 }
 
-// ResourceExistsError 表示资源已存在的错误
+// ResourceExistsError 表示资源已存在错误
 type ResourceExistsError struct {
 	ResourceType string
 	ResourceID   string

@@ -34,6 +34,7 @@ func (m *MockRuntimeService) GetRuntimeByName(name string) (*api.RuntimePO, erro
 	}
 	return args.Get(0).(*api.RuntimePO), args.Error(1)
 }
+
 func (m *MockRuntimeService) GetRuntimes(runtimeType string) ([]*api.RuntimePO, error) {
 	args := m.Called(runtimeType)
 	if args.Get(0) == nil {
@@ -41,6 +42,7 @@ func (m *MockRuntimeService) GetRuntimes(runtimeType string) ([]*api.RuntimePO, 
 	}
 	return args.Get(0).([]*api.RuntimePO), args.Error(1)
 }
+
 func (m *MockRuntimeService) GetRuntimeByID(id types.UUID) (*api.RuntimePO, error) {
 	args := m.Called(id)
 	if args.Get(0) == nil {
@@ -48,10 +50,12 @@ func (m *MockRuntimeService) GetRuntimeByID(id types.UUID) (*api.RuntimePO, erro
 	}
 	return args.Get(0).(*api.RuntimePO), args.Error(1)
 }
+
 func (m *MockRuntimeService) DeleteRuntime(id types.UUID) error {
 	args := m.Called(id)
 	return args.Error(0)
 }
+
 func (m *MockRuntimeService) CreateRuntime(def *pb.RuntimeDefinition) (*api.RuntimePO, error) {
 	args := m.Called(def)
 	if args.Get(0) == nil {
@@ -59,6 +63,7 @@ func (m *MockRuntimeService) CreateRuntime(def *pb.RuntimeDefinition) (*api.Runt
 	}
 	return args.Get(0).(*api.RuntimePO), args.Error(1)
 }
+
 func (m *MockRuntimeService) UpdateRuntime(rtdef *pb.RuntimeDefinition) (*api.RuntimePO, error) {
 	args := m.Called(rtdef)
 	if args.Get(0) == nil {
@@ -181,7 +186,10 @@ func TestGetRuntime(t *testing.T) {
 
 	t.Run("not found", func(t *testing.T) {
 		mockRS.On("GetRuntimeByID", mock.Anything).Return(nil, gorm.ErrRecordNotFound).Once()
-		req := &pb.GetRuntimeRequest{Header: &pbcommon.Header{User: &pbcommon.User{}}, Id: "00000000-0000-0000-0000-000000000000"}
+		req := &pb.GetRuntimeRequest{
+			Header: &pbcommon.Header{User: &pbcommon.User{}},
+			Id:     "00000000-0000-0000-0000-000000000000",
+		}
 		resp, err := svc.GetRuntime(ctx, req)
 		assert.Nil(t, resp)
 		assert.Error(t, err)
@@ -190,7 +198,10 @@ func TestGetRuntime(t *testing.T) {
 
 	t.Run("db error", func(t *testing.T) {
 		mockRS.On("GetRuntimeByID", mock.Anything).Return(nil, assert.AnError).Once()
-		req := &pb.GetRuntimeRequest{Header: &pbcommon.Header{User: &pbcommon.User{}}, Id: "00000000-0000-0000-0000-000000000000"}
+		req := &pb.GetRuntimeRequest{
+			Header: &pbcommon.Header{User: &pbcommon.User{}},
+			Id:     "00000000-0000-0000-0000-000000000000",
+		}
 		resp, err := svc.GetRuntime(ctx, req)
 		assert.Nil(t, resp)
 		assert.Error(t, err)
@@ -199,7 +210,10 @@ func TestGetRuntime(t *testing.T) {
 
 	t.Run("success", func(t *testing.T) {
 		mockRS.On("GetRuntimeByID", mock.Anything).Return(&api.RuntimePO{Name: "foo"}, nil).Once()
-		req := &pb.GetRuntimeRequest{Header: &pbcommon.Header{User: &pbcommon.User{}}, Id: "00000000-0000-0000-0000-000000000000"}
+		req := &pb.GetRuntimeRequest{
+			Header: &pbcommon.Header{User: &pbcommon.User{}},
+			Id:     "00000000-0000-0000-0000-000000000000",
+		}
 		resp, err := svc.GetRuntime(ctx, req)
 		assert.NotNil(t, resp)
 		assert.NoError(t, err)
@@ -235,7 +249,10 @@ func TestDeleteRuntime(t *testing.T) {
 
 	t.Run("not found", func(t *testing.T) {
 		mockRS.On("DeleteRuntime", mock.Anything).Return(gorm.ErrRecordNotFound).Once()
-		req := &pb.DeleteRuntimeRequest{Header: &pbcommon.Header{User: &pbcommon.User{}}, Id: "00000000-0000-0000-0000-000000000000"}
+		req := &pb.DeleteRuntimeRequest{
+			Header: &pbcommon.Header{User: &pbcommon.User{}},
+			Id:     "00000000-0000-0000-0000-000000000000",
+		}
 		resp, err := svc.DeleteRuntime(ctx, req)
 		assert.Nil(t, resp)
 		assert.Error(t, err)
@@ -244,7 +261,10 @@ func TestDeleteRuntime(t *testing.T) {
 
 	t.Run("validation error", func(t *testing.T) {
 		mockRS.On("DeleteRuntime", mock.Anything).Return(&helper.ValidationError{}).Once()
-		req := &pb.DeleteRuntimeRequest{Header: &pbcommon.Header{User: &pbcommon.User{}}, Id: "00000000-0000-0000-0000-000000000000"}
+		req := &pb.DeleteRuntimeRequest{
+			Header: &pbcommon.Header{User: &pbcommon.User{}},
+			Id:     "00000000-0000-0000-0000-000000000000",
+		}
 		resp, err := svc.DeleteRuntime(ctx, req)
 		assert.Nil(t, resp)
 		assert.Error(t, err)
@@ -253,7 +273,10 @@ func TestDeleteRuntime(t *testing.T) {
 
 	t.Run("db error", func(t *testing.T) {
 		mockRS.On("DeleteRuntime", mock.Anything).Return(assert.AnError).Once()
-		req := &pb.DeleteRuntimeRequest{Header: &pbcommon.Header{User: &pbcommon.User{}}, Id: "00000000-0000-0000-0000-000000000000"}
+		req := &pb.DeleteRuntimeRequest{
+			Header: &pbcommon.Header{User: &pbcommon.User{}},
+			Id:     "00000000-0000-0000-0000-000000000000",
+		}
 		resp, err := svc.DeleteRuntime(ctx, req)
 		assert.Nil(t, resp)
 		assert.Error(t, err)
@@ -262,7 +285,10 @@ func TestDeleteRuntime(t *testing.T) {
 
 	t.Run("success", func(t *testing.T) {
 		mockRS.On("DeleteRuntime", mock.Anything).Return(nil).Once()
-		req := &pb.DeleteRuntimeRequest{Header: &pbcommon.Header{User: &pbcommon.User{}}, Id: "00000000-0000-0000-0000-000000000000"}
+		req := &pb.DeleteRuntimeRequest{
+			Header: &pbcommon.Header{User: &pbcommon.User{}},
+			Id:     "00000000-0000-0000-0000-000000000000",
+		}
 		resp, err := svc.DeleteRuntime(ctx, req)
 		assert.NotNil(t, resp)
 		assert.NoError(t, err)
@@ -298,7 +324,10 @@ func TestUpdateRuntime(t *testing.T) {
 
 	t.Run("not found", func(t *testing.T) {
 		mockRS.On("GetRuntimeByID", mock.Anything).Return(nil, gorm.ErrRecordNotFound).Once()
-		req := &pb.UpdateRuntimeRequest{Header: &pbcommon.Header{User: &pbcommon.User{}}, Id: "00000000-0000-0000-0000-000000000000"}
+		req := &pb.UpdateRuntimeRequest{
+			Header: &pbcommon.Header{User: &pbcommon.User{}},
+			Id:     "00000000-0000-0000-0000-000000000000",
+		}
 		resp, err := svc.UpdateRuntime(ctx, req)
 		assert.Nil(t, resp)
 		assert.Error(t, err)
