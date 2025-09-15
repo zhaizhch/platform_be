@@ -35,6 +35,9 @@ type TreeNode[T any, V StringOrUUID] struct { //nolint // embedded read-write mu
 
 // AddChild adds a child node to the current node.
 func (n *TreeNode[T, V]) AddChild(child *TreeNode[T, V]) {
+	if child == nil {
+		return
+	}
 	child.parent = n
 	n.children = append(n.children, child)
 }

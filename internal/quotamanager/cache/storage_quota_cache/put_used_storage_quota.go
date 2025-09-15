@@ -1,0 +1,151 @@
+package storagequotacache
+
+import (
+	"fmt"
+
+	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/quotamanager/cache/node"
+	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
+
+	"go.uber.org/zap"
+)
+
+// PutUsedStorageQuota updates the used storage quota in the cache based on the provided request.
+func (c *StorageQuotaCache) PutUsedStorageQuota(request *pb.StorageQuotaUsage) error {
+	// 0. get basic data from request, including nodeID, capabilityNode and usedNode
+	nodeID, capabilityNode, usedNode, err := c.getBasicDataByStorageQuotaUsage(request)
+	if err != nil {
+		return err
+	}
+	capabilityNode.Lock()
+	defer capabilityNode.Unlock()
+	usedNode.Lock()
+	defer usedNode.Unlock()
+	defer sumUsedStorageQuota(usedNode) // defer is LIFO, so unlock will execute after sumUsedStorageQuota
+	// 2. check if the request can be satisfied by the capability node's quota
+	err = c.checkUsedStorage(request, nodeID, capabilityNode)
+	if err != nil {
+		return err
+	}
+	// 3. update data in cache
+	c.updateUsedStorageQuota(request, usedNode)
+	return nil
+}
+
+// getBasicDataByStorageQuotaUsage retrieves the basic data required for processing the storage quota usage request,
+// including node ID, capability node, and used node.
+func (c *StorageQuotaCache) getBasicDataByStorageQuotaUsage(request *pb.StorageQuotaUsage,
+) (nodeID string,
+	capabilityNode *node.TreeNode[*node.StorageQuota, string],
+	usedNode *node.TreeNode[*node.UsedStorageQuota, string],
+	err error,
+) {
+	// asset is public type
+	if request.GetEntityId() != "" {
+		nodeID = node.GetPublicStorageID(request.GetEntityId())
+	} else { // asset is user type
+		nodeID = node.GetUserStorageID(
+			types.MustParseUUID(request.GetUserInfo().GetProjectId()), request.GetUserInfo().GetUserId())
+	}
+	// 1. get related capability node and used node from cache
+	capabilityNode = c.capabilityNode.FindNodeByID(nodeID)
+	if capabilityNode == nil {
+		return "", nil, nil, fmt.Errorf("no such capability node %s", nodeID)
+	}
+	// if platform used quota is nil, create a new one with zero used storage quota
+	c.buildUsedNodeByCapabilityNode(capabilityNode)
+	usedNode = c.usedNode.FindNodeByID(nodeID)
+	return nodeID, capabilityNode, usedNode, nil
+}
+
+// checkUsedStorage  check if the request can be satisfied by the capability node's quota, if not, return error directly
+// enforce or usage is zero, don't need check but only update the cache
+// if requested.UsageGib is zero, it means the asset storage quota is released, asset manager ensures it.
+func (c *StorageQuotaCache) checkUsedStorage(request *pb.StorageQuotaUsage,
+	nodeID string,
+	capabilityNode *node.TreeNode[*node.StorageQuota, string],
+) error {
+	if request.Enforce || request.UsageGib == 0 {
+		return nil
+	}
+	// get used node from cache, if used node is nil, create a new one with zero used storage quota
+	var currentUsedNode *node.TreeNode[*node.UsedStorageQuota, string]
+	if c.usedNode != nil {
+		currentUsedNode = c.usedNode.FindNodeByID(nodeID)
+	}
+	if currentUsedNode == nil {
+		currentUsedNode = node.BuildUsedStorageQuotaNode(nodeID)
+	}
+	// 查询该资产是否已经存在于usedNode中，存在则获取其已经使用的quota值
+	// 如果不存在，则表示该资产是新创建的，已经使用的quota值为0
+	var assetUsedQuota int64
+	if assets, exist := currentUsedNode.GetQuota().AssetStorageDetail[request.AssetType]; exist {
+		if asset, assetExist := assets[types.MustParseUUID(request.GetAssetId())]; assetExist {
+			assetUsedQuota = asset
+		}
+	}
+	// capability node's asset storage quota - current used asset storage quota < asset delta quota, return error
+	// 每次资产模块传递过来的都是全量quota，之前可能已经扣减过部分，所以这里需要计算delta值。
+	if (capabilityNode.GetQuota().AssetStorageQuota - currentUsedNode.GetQuota().AssetStorageUsed) <
+		(request.GetUsageGib() - assetUsedQuota) {
+		zap.S().Errorf("Storage quota not enough for node %s", nodeID)
+		return fmt.Errorf("insufficient asset storage quota for node %s", nodeID)
+	}
+	return nil
+}
+
+// updateUsedStorageQuota updates the used storage quota in the used storage quota tree based on request and used node.
+func (c *StorageQuotaCache) updateUsedStorageQuota(request *pb.StorageQuotaUsage,
+	usedNode *node.TreeNode[*node.UsedStorageQuota, string],
+) {
+	quota := usedNode.GetQuota()
+	// if usage is 0, delete the asset id from the detail map
+	if request.GetUsageGib() == 0 {
+		delete(quota.AssetStorageDetail[request.GetAssetType()], types.MustParseUUID(request.GetAssetId()))
+	} else {
+		if quota.AssetStorageDetail[request.GetAssetType()] == nil {
+			quota.AssetStorageDetail[request.GetAssetType()] = make(map[types.UUID]int64)
+		}
+		quota.AssetStorageDetail[request.GetAssetType()][types.MustParseUUID(request.GetAssetId())] = request.GetUsageGib()
+	}
+}
+
+// buildUsedNodeByCapabilityNode builds the parent nodes of the used storage quota tree based on the provided capability node.
+// 如果usedNode中没有对应的节点及其父节点、祖宗节点，则创建一个新的usedNode，并将其添加到usedNode树中。直到发现其祖宗节点。
+// 比如用户、项目等usedNode没有，则创建相对应的用户和项目的节点。
+// 如果该用户的usedNode已经存在，则直接返回不做任何操作。
+func (c *StorageQuotaCache) buildUsedNodeByCapabilityNode(capabilityNode *node.TreeNode[*node.StorageQuota, string]) {
+	currentNode := capabilityNode
+	var usedNode *node.TreeNode[*node.UsedStorageQuota, string]
+	for {
+		var parentUsedNode *node.TreeNode[*node.UsedStorageQuota, string]
+		if c.GetUsedRootNode() != nil {
+			parentUsedNode = c.GetUsedRootNode().FindNodeByID(currentNode.GetID())
+		}
+		if currentNode != nil && parentUsedNode == nil {
+			tmp := node.BuildUsedStorageQuotaNode(currentNode.GetID())
+			tmp.AddChild(usedNode)
+			usedNode = tmp
+			currentNode = currentNode.GetParent()
+		} else {
+			if c.usedNode == nil {
+				c.SetUsedRootNode(usedNode)
+			} else if parentUsedNode != nil {
+				parentUsedNode.AddChild(usedNode)
+			}
+			break
+		}
+	}
+}
+
+// sumUsedStorageQuota calculates the total used asset storage quota for the given node by assetStorageDetail
+// and updates the AssetStorageUsed field in the node's quota.
+func sumUsedStorageQuota(node *node.TreeNode[*node.UsedStorageQuota, string]) {
+	var assetQuotaUsed int64
+	for _, assets := range node.GetQuota().AssetStorageDetail {
+		for _, asset := range assets {
+			assetQuotaUsed += asset
+		}
+	}
+	node.GetQuota().AssetStorageUsed = assetQuotaUsed
+}

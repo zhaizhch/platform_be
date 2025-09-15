@@ -48,14 +48,25 @@ type UsedStorageQuota struct {
 	AssetStorageDetail map[AssetType]map[types.UUID]int64 // the detail used storage for asset by type and id
 }
 
+// BuildUsedStorageQuotaNode creates a new instance of UsedStorageQuotaNode with quota is zero.
+func BuildUsedStorageQuotaNode(id string) *TreeNode[*UsedStorageQuota, string] {
+	usedStorageNode := &TreeNode[*UsedStorageQuota, string]{}
+	usedStorageNode.SetID(id)
+	usedStorageNode.SetQuota(&UsedStorageQuota{
+		AssetStorageUsed:   0,
+		AssetStorageDetail: make(map[AssetType]map[types.UUID]int64),
+	})
+	return usedStorageNode
+}
+
 // GetPublicStorageID generates a unique identifier for public storage associated with a given entity by appending a predefined suffix.
 func GetPublicStorageID(entityID string) string {
 	return fmt.Sprintf("%s_%s", entityID, hierarchy.PUBLIC)
 }
 
-// GetUserStorageID generates a unique identifier for a user within a specific queue by combining the queue's UUID and the user's id.
-func GetUserStorageID(queueID types.UUID, userID int64) string {
-	return fmt.Sprintf("%s_%s", queueID.String(), strconv.FormatInt(userID, 10))
+// GetUserStorageID generates a unique identifier for a user within a specific queue by combining the projectID's UUID and the user's id.
+func GetUserStorageID(projectID types.UUID, userID int64) string {
+	return fmt.Sprintf("%s_%s", projectID.String(), strconv.FormatInt(userID, 10))
 }
 
 // IsPublicStorageID checks if the given entityID corresponds

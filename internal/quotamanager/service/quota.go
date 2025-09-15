@@ -102,8 +102,14 @@ func (s *QuotaManagerService) PutJobQuota(ctx context.Context, req *pb.JobQuotaR
 }
 
 // SaveUserStorageQuota saves the user storage quota for a given request.
-func (s *QuotaManagerService) SaveUserStorageQuota(ctx context.Context, req *pbcenter.UserStorageQuotaRequest) (*pbcommon.SuccessResponse, error) {
-	return nil, nil
+func (s *QuotaManagerService) SaveUserStorageQuota(ctx context.Context, //nolint // context is not used currently
+	req *pbcenter.UserStorageQuotaRequest,
+) (*emptypb.Empty, error) {
+	err := s.manager.SaveUserStorageQuota(req.UserStorageQuota)
+	if err != nil {
+		return nil, errors.NewRPCErrorf(codes.QuotaUpdateErr, "save user storage quota failed: %v", err)
+	}
+	return &emptypb.Empty{}, nil
 }
 
 // UpdatePhysicalMachineModel updates the physical machine model for a given request.only can update the machine count
@@ -113,4 +119,11 @@ func (s *QuotaManagerService) UpdatePhysicalMachineModel(ctx context.Context, re
 		return nil, errors.NewRPCErrorf(codes.PhysicalMachineUpdateErr, "update physical machine model failed: %v", err)
 	}
 	return &emptypb.Empty{}, nil
+}
+
+// PutStorageQuotaUsage updates the storage quota usage for a given request. This function is responsible for recording the storage usage details for a specific entity.
+func (s *QuotaManagerService) PutStorageQuotaUsage(ctx context.Context,
+	req *pb.StorageQuotaUsageRequest,
+) (*pb.StorageQuotaResponse, error) {
+	return s.manager.PutStorageQuotaUsage(ctx, req)
 }

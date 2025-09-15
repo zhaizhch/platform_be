@@ -26,6 +26,14 @@ func build() *FakeQMClient {
 type FakeQMClient struct {
 }
 
+func (fqm *FakeQMClient) SaveUserStorageQuota(ctx context.Context, in *quotamanager.UserStorageQuotaRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) { //nolint //fake func
+	return nil, nil
+}
+
+func (fqm *FakeQMClient) PutStorageQuotaUsage(ctx context.Context, in *qmpb.StorageQuotaUsageRequest, opts ...grpc.CallOption) (*qmpb.StorageQuotaResponse, error) { //nolint //fake func
+	return nil, nil
+}
+
 func (fqm *FakeQMClient) UpdatePhysicalMachineModel(ctx context.Context, in *quotamanager.UpdatePhysicalMachineModelRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) {
 	return nil, nil
 }
@@ -47,10 +55,6 @@ func (fqm *FakeQMClient) UpdateQuota(ctx context.Context, in *quotamanager.Updat
 }
 
 func (fqm *FakeQMClient) PutJobQuota(ctx context.Context, in *qmpb.JobQuotaRequest, opts ...grpc.CallOption) (*qmpb.JobQuotaResponse, error) {
-	return nil, nil
-}
-
-func (fqm *FakeQMClient) SaveUserStorageQuota(ctx context.Context, in *quotamanager.UserStorageQuotaRequest, opts ...grpc.CallOption) (*pbcommon.SuccessResponse, error) {
 	return nil, nil
 }
 

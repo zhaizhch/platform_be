@@ -9,6 +9,7 @@ const (
 	EntityIntOrganization
 	EntityIntProject
 	EntityIntQueue
+	EntityIntUser
 )
 
 // EntityType defines the string type for entity types.
@@ -29,6 +30,7 @@ var EntityIntToStringMap = map[EntityIntType]EntityType{
 	EntityIntOrganization: Organization,
 	EntityIntProject:      Project,
 	EntityIntQueue:        Queue,
+	EntityIntUser:         User,
 }
 
 // EntityStringToIntMap  the map that maps string entity types to integer entity types.
@@ -37,6 +39,7 @@ var EntityStringToIntMap = map[EntityType]EntityIntType{
 	Organization: EntityIntOrganization,
 	Project:      EntityIntProject,
 	Queue:        EntityIntQueue,
+	User:         EntityIntUser,
 }
 
 const (
