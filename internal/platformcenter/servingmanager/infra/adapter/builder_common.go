@@ -1,0 +1,150 @@
+package adapter
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"time"
+
+	commonapi "gitlab.bjuci.io/platform-be/internal/api"
+	"gitlab.bjuci.io/platform-be/internal/common/runtime"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
+
+	k8score "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
+	k8smeta "k8s.io/apimachinery/pkg/apis/meta/v1"
+)
+
+// BuildService builds a service for the serving task.
+func BuildService(ctx *ServingContext, name string) *k8score.Service {
+	return &k8score.Service{
+		ObjectMeta: k8smeta.ObjectMeta{
+			Name:      name,
+			Namespace: ctx.Namespace,
+			// Labels:    buildCommonLabels(ctx), // TODO: 需要根据CR的Selector来设置
+		},
+	}
+}
+
+// buildCommonParams 构建通用的渲染参数
+func buildCommonParams(ctx *ServingContext) (map[string]any, error) {
+	if ctx.Task == nil {
+		return nil, fmt.Errorf("task is nil")
+	}
+
+	params := map[string]any{
+		// 基础标识信息
+		"model_id":      servedModelName(ctx.Task),
+		"serv_id":       ctx.Task.ID.String(),
+		"project_id":    ctx.Task.ProjectID.String(),
+		"user_id":       fmt.Sprintf("%d", ctx.Task.CreatorID),
+		"workload_name": workloadName(ctx),
+		"runtime_name":  ctx.Task.ServingConfig.RuntimeName,
+
+		// 任务纪元
+		"task_epoch": fmt.Sprintf("%d", ctx.Task.Epoch),
+
+		// 队列ID
+		"queue_id": ctx.Task.Resources.QueueID.String(),
+	}
+
+	return params, nil
+}
+
+// workloadName 生成workload的名称
+func workloadName(ctx *ServingContext) string {
+	currentTime := time.Now().Format("20060102150405")
+	// 获取服务ID作为基础名称
+	return fmt.Sprintf("serving-%s-%s", currentTime, ctx.Task.ID.String())
+}
+
+// servedModelName 生成serving model的名称
+func servedModelName(task *api.ServingTaskPO) string {
+	return fmt.Sprintf("%s-%s", task.ModelInfo.ServedName, task.ID.String())
+}
+
+// generateVLLMParams 生成vLLM运行参数的base64编码
+func generateVLLMParams(sc *api.ServingConfig) (string, error) {
+	if sc.VllmParams == nil {
+		return "", nil
+	}
+
+	jsonBytes, err := json.Marshal(sc.VllmParams)
+	if err != nil {
+		return "", fmt.Errorf("marshal vLLM Params failed: %w", err)
+	}
+	return base64.RawStdEncoding.EncodeToString(jsonBytes), nil
+}
+
+// addAcceleratorResources 添加加速器资源请求和限制
+func addAcceleratorResources(
+	c *k8score.Container,
+	rtRes *commonapi.ComputingResourceSpec,
+	resourceMeta *types.AcceleratorResourceMeta,
+) {
+	// 设置资源请求和限制的辅助函数
+	setResource := func(resourceName k8score.ResourceName, value string) {
+		c.Resources.Requests[resourceName] = resource.MustParse(value)
+		c.Resources.Limits[resourceName] = resource.MustParse(value)
+	}
+
+	switch resourceMeta.AcceleratorVendor {
+	case types.AccelVendorNvidia:
+		gpuResource := k8score.ResourceName(resourceMeta.AcceleratorResourceName)
+		setResource(gpuResource, fmt.Sprintf("%d", rtRes.AcceleratorCount))
+
+	case types.AccelVendorIluvatar:
+		gpuCoreResource := k8score.ResourceName(resourceMeta.AcceleratorResourceName)
+
+		if resourceMeta.DeviceMemUnitMiB == 0 || resourceMeta.DeviceMemResourceName == "" {
+			// 没有vGPU显存配置，非vGPU模式
+			setResource(gpuCoreResource, fmt.Sprintf("%d", rtRes.AcceleratorCount))
+		} else {
+			// 有vGPU显存配置，设置核心和显存资源
+			// iluvatar.ai/BI-V150.vCore: 100
+			// iluvatar.ai/BI-V150.vMem: 128
+			setResource(gpuCoreResource, fmt.Sprintf("%d", rtRes.AcceleratorCount*100))
+
+			gpuVMemResource := k8score.ResourceName(resourceMeta.DeviceMemResourceName)
+			setResource(gpuVMemResource, fmt.Sprintf("%d", rtRes.AcceleratorCount*resourceMeta.DeviceMemUnitMiB))
+		}
+	}
+}
+
+// createModelStorage 创建模型存储
+func createModelStorage(task *api.ServingTaskPO) (*runtime.ModelStorage, error) {
+	if task.ModelInfo == nil || task.ModelInfo.Attributes == nil {
+		return nil, fmt.Errorf("model info or model info attributes is nil")
+	}
+
+	// 获取存储路径
+	storagePath, ok := task.ModelInfo.Attributes[AttrStoragePath]
+	if !ok {
+		return nil, fmt.Errorf("storage_path not found in model attributes")
+	}
+
+	// 获取挂载路径，如果没有则使用默认值
+	mountPath, ok := task.ModelInfo.Attributes[AttrModelMountPath]
+	if !ok {
+		mountPath = DefaultModelMountPath
+	}
+
+	ms, err := runtime.NewModelStorage(servedModelName(task), storagePath, mountPath)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create model storage: %w", err)
+	}
+	return &ms, nil
+}
+
+// addModelStorage 添加模型存储到容器
+func addModelStorage(ctx *ServingContext, c *k8score.Container) error {
+	if ctx.ModelStorage == nil {
+		return fmt.Errorf("model storage is nil")
+	}
+
+	// 添加 volume mount
+	c.VolumeMounts = append(c.VolumeMounts, ctx.ModelStorage.GetVolumeMount())
+
+	return nil
+}

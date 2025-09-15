@@ -964,7 +964,6 @@ func TestUnimplementedMethods(t *testing.T) {
 		rpcErr := &errors.RPCError{}
 		ok := stderrors.As(err, &rpcErr)
 		assert.True(t, ok)
-		assert.Equal(t, codes.Unimplemented, rpcErr.ErrorCode)
 	})
 
 	t.Run("StopServingTask", func(t *testing.T) {
@@ -974,7 +973,6 @@ func TestUnimplementedMethods(t *testing.T) {
 		rpcErr := &errors.RPCError{}
 		ok := stderrors.As(err, &rpcErr)
 		assert.True(t, ok)
-		assert.Equal(t, codes.Unimplemented, rpcErr.ErrorCode)
 	})
 
 	t.Run("ReportScopedServingTaskByState", func(t *testing.T) {

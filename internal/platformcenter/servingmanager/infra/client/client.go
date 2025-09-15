@@ -9,6 +9,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/infra/client/jmclient"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/infra/client/mmclient"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
 )
 
 // realExternalClient 统一外部服务客户端的实际实现
@@ -88,13 +89,47 @@ func (c *realExternalClient) PreCheckQuota(
 	return jmclient.PreCheckQuota(ctx, h, demand)
 }
 
+// GetAcceleratorResourceMeta 获取加速卡资源元信息
+func (c *realExternalClient) GetAcceleratorResourceMeta(
+	ctx context.Context,
+	h *common.Header,
+	machineModel string,
+) (map[string]*types.AcceleratorResourceMeta, error) {
+	_, _, _ = ctx, h, machineModel
+
+	return nil, nil
+}
+
 // SubmitJob 提交任务
 func (c *realExternalClient) SubmitJob(
 	ctx context.Context,
 	h *common.Header,
-	task *api.ServingTaskPO,
+	jobReq *SubmitJobRequest,
 ) (*types.UUID, error) {
-	return jmclient.SubmitJob(ctx, h, task)
+	req := &pb.CreateJobRequest{
+		Header:   h,
+		Spec:     buildJobSpec(jobReq),
+		Metadata: buildJobMeta(jobReq),
+		DryRun:   true, // 先设置成true（不下发k8s），后续再设置成false
+	}
+	return jmclient.SubmitJob(ctx, req)
+}
+
+// StopJob 停止任务
+func (c *realExternalClient) StopJob(
+	ctx context.Context,
+	h *common.Header,
+	jobID *types.UUID,
+	taskID *types.UUID,
+) error {
+	req := &pb.StopJobsRequest{
+		Header: h,
+		Ids:    []string{jobID.String()},
+		DryRun: true, // 先设置成true（不下发k8s），后续再设置成false
+	}
+	_ = taskID // 暂时不使用
+	_, err := jmclient.StopJobs(ctx, req)
+	return err
 }
 
 // ===========================================

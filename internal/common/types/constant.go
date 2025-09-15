@@ -27,15 +27,19 @@ var SupportedJobGroupVersionResource = []schema.GroupVersionResource{
 
 const (
 	// BJUCILabelPostfix is general BJUCI label postfix
-	BJUCILabelPostfix string = ".bjuci.com.cn/"
+	BJUCILabelPostfix string = ".bjuci.io/"
 	// JobHeadLabel is job label head
 	JobHeadLabel = "job" + BJUCILabelPostfix
 	// JobTypeLabel is job type label
 	JobTypeLabel = JobHeadLabel + "type"
 	// JobNameLabel is job name label
 	JobNameLabel = JobHeadLabel + "name"
+
+	// QueueNameAnnotation is queue name annotation
+	QueueNameAnnotation = "scheduling.volcano.sh/queue-name"
 )
 
+// JobPriority is job priority
 type JobPriority = string
 
 const (
@@ -47,6 +51,7 @@ const (
 	Low JobPriority = "low"
 )
 
+// State is job state
 type State int32
 
 const (
@@ -95,6 +100,18 @@ func StatusToString(status State) string {
 		return "Unknown"
 	}
 }
+
+// RuntimeType is the type of runtime
+type RuntimeType = string
+
+const (
+	// RuntimeTypeInfer is the type of runtime for inference
+	RuntimeTypeInfer RuntimeType = "dl-inference"
+	// RuntimeTypeTrain is the type of runtime for training
+	RuntimeTypeTrain RuntimeType = "dl-training"
+	// RuntimeTypePreProcess is the type of runtime for pre-processing
+	RuntimeTypePreProcess RuntimeType = "dl-preprocess"
+)
 
 // OwnerType 资源所有者类型
 //

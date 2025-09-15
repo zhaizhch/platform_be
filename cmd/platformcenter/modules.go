@@ -3,6 +3,7 @@ package main
 import (
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
+	"gitlab.bjuci.io/platform-be/internal/common/runtime"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager"
 	datasvc "gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/service"
@@ -48,7 +49,16 @@ func BuildServices(platformServer server.PlatformServer, args *Arguments) ([]ser
 
 	//TODO: 快速开发测试，先临时添加到PC进程，后续要独立出不同的推理API进程
 	//      强制不启动MQ
-	inferService, err := infsvc.NewService(platformServer.GetComponents(), false)
+	var factory *runtime.FactoryWithAdapter
+	if args.TemplatePath != "" {
+		factory, err = runtime.NewFactoryWithAdapter(args.TemplatePath)
+		if err != nil {
+			zap.S().Errorf("failed to initialize template factory: %v", err)
+			return nil, errors.NewRPCError(codes.CreateServiceError, "failed to initialize template factory")
+		}
+	}
+
+	inferService, err := infsvc.NewService(platformServer.GetComponents(), factory, false)
 	if err != nil {
 		zap.S().Errorf("failed to create runtime manager service: %v", err)
 		return nil, errors.NewRPCError(codes.CreateServiceError, "failed to create runtime manager service")

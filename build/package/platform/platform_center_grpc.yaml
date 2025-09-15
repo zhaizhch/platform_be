@@ -34,6 +34,7 @@ commands:
       service-port: ${meta.ports.grpc}
       gateway-port: ${meta.ports.restful}
       config-path: configs/**/[^.]*.yaml
+      template-dir: template
       internal-job-manager-endpoint: ${JobManagerServer:exposes.grpc}
       quota-manager-endpoint: ${QuotaManagerServer:exposes.grpc}
 

@@ -129,6 +129,24 @@ type JobManagerClient interface {
 	// - error：如果资源申请合理则返回 nil；如果无权限或检查失败则返回相应错误
 	PreCheckQuota(ctx context.Context, h *common.Header, demand *api.ServingResourceDemand) error
 
+	// GetAcceleratorResourceMeta 获取加速卡资源元信息
+	//
+	// 通过调用 QuotaManager 服务的获取加速卡资源元信息。
+	//
+	// 参数：
+	// - ctx context.Context：上下文，用于传递请求信息和超时控制
+	// - h *common.Header：请求头信息，包含用户身份和组织上下文
+	// - machineModel string：加速卡机器型号
+	//
+	// 返回值：
+	// - map[string]*types.AcceleratorResourceMeta：加速卡资源元信息列表
+	// - error：如果获取失败则返回相应错误
+	GetAcceleratorResourceMeta(
+		ctx context.Context,
+		h *common.Header,
+		machineModel string,
+	) (map[string]*types.AcceleratorResourceMeta, error)
+
 	// SubmitJob 转换任务对象并提交给调度器
 	//
 	// 通过调用 JobManager 服务提交在线推理服务的任务，并返回任务ID。
@@ -136,12 +154,15 @@ type JobManagerClient interface {
 	// 参数：
 	// - ctx context.Context：上下文，用于传递请求信息和超时控制
 	// - h *common.Header：请求头信息，包含用户身份和组织上下文
-	// - task *api.ServingTaskPO：任务详细配置
+	// - jobReq *SubmitJobRequest：任务详细配置
 	//
 	// 返回值：
 	// - *types.UUID：任务ID
 	// - error：如果任务创建成功则返回 nil；如果无权限或创建失败则返回相应错误
-	SubmitJob(ctx context.Context, h *common.Header, task *api.ServingTaskPO) (*types.UUID, error)
+	SubmitJob(ctx context.Context, h *common.Header, jobReq *SubmitJobRequest) (*types.UUID, error)
+
+	// StopJob 停止任务并且删除
+	StopJob(ctx context.Context, h *common.Header, jobID *types.UUID, taskID *types.UUID) error
 }
 
 // ModelRepoClient ModelRepo 服务客户端接口

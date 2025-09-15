@@ -7,7 +7,9 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/components"
 	commonmq "gitlab.bjuci.io/platform-be/internal/common/mq"
+	"gitlab.bjuci.io/platform-be/internal/common/runtime"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/infra/adapter"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/infra/client"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/infra/mq"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/usecase"
@@ -37,7 +39,11 @@ type Service struct {
 }
 
 // NewService create service for online inference manager
-func NewService(comp components.PlatformComponents, isLeader bool) (server.PlatformServiceWithGateway, error) {
+func NewService(
+	comp components.PlatformComponents,
+	factory *runtime.FactoryWithAdapter,
+	isLeader bool,
+) (server.PlatformServiceWithGateway, error) {
 	if comp.GetDB() == nil {
 		return nil, fmt.Errorf("DB instance is nil")
 	}
@@ -47,12 +53,25 @@ func NewService(comp components.PlatformComponents, isLeader bool) (server.Platf
 		// return nil, fmt.Errorf("MQ instance is nil")
 	}
 
+	// 注册CR适配器
+	if factory == nil {
+		zap.S().Errorf("CR template factory instance is nil")
+		return nil, fmt.Errorf("CR template factory instance is nil")
+	}
+	adapter.RegisterServingAdapters(factory)
+
 	// TODO - need passing the required grpc connections to the service
 	// when implementing the real client.
 	client := client.NewFakeExternalClient()
 
-	taskMgr := usecase.NewServingTaskMgr(comp.GetDB(), client)
+	taskMgr := usecase.NewServingTaskMgr(comp.GetDB(), client, factory)
 	svcMgr := usecase.NewInferServiceMgr(comp.GetDB(), client)
+
+	err := taskMgr.InitResourceMap(context.Background())
+	if err != nil {
+		zap.S().Error(err)
+		return nil, fmt.Errorf("failed to init resource map: %w", err)
+	}
 
 	svc := &Service{
 		taskMgr: taskMgr,

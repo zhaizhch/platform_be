@@ -5,13 +5,20 @@ import (
 	"errors"
 	"fmt"
 
+	"gitlab.bjuci.io/platform-be/internal/common/runtime"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/domain"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/runtimemanager/api/helper"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/infra/adapter"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/infra/client"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/repo"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/runtimemanager"
 
+	lru "github.com/hashicorp/golang-lru/v2"
+	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
 
@@ -23,17 +30,57 @@ type servingTaskMgr struct {
 	svcRepo      repo.InferServiceRepoInterface    // 已发布的推理服务管理的数据库访问层
 	instanceRepo repo.ServingInstanceRepoInterface // 推理服务实例管理的数据库访问层
 	client       client.ExternalClient             // 外部服务客户端（用于调用外部服务）
+	factory      *runtime.FactoryWithAdapter       // 运行时模板工厂
+
+	resMetaCache *lru.Cache[string, *types.AcceleratorResourceMeta] // 机型 -> 加速卡资源元信息
 }
 
 // NewServingTaskMgr 创建在线推理任务管理器
-func NewServingTaskMgr(db *gorm.DB, client client.ExternalClient) ServingTaskUsecase {
+func NewServingTaskMgr(
+	db *gorm.DB,
+	client client.ExternalClient,
+	factory *runtime.FactoryWithAdapter,
+) ServingTaskUsecase {
 	return &servingTaskMgr{
 		db:           db,
 		taskRepo:     repo.NewServingTaskRepo(),
 		svcRepo:      repo.NewInferServiceRepo(),
 		instanceRepo: repo.NewServingInstanceRepo(),
 		client:       client,
+		factory:      factory,
 	}
+}
+
+// InitResourceMap 初始化加速卡资源元信息缓存
+func (s *servingTaskMgr) InitResourceMap(ctx context.Context) error {
+	// 1. 创建cache (后续配置文件调整大小)
+	cacheSize := int(AcceleratorCacheSize)
+
+	cache, err := lru.New[string, *types.AcceleratorResourceMeta](cacheSize)
+	if err != nil {
+		return fmt.Errorf("failed to create cache for ResourceMeta: %w", err)
+	}
+
+	// 2. 获取QM的资源元信息(所有带加速卡的资源)
+	metaMap, err := s.client.GetAcceleratorResourceMeta(ctx, &common.Header{}, "")
+	if err != nil {
+		return fmt.Errorf("failed to get accelerator resource meta: %w", err)
+	}
+
+	// 3. 添加资源元信息到LRU缓存，不超过缓存大小限制
+	addedCount := 0
+	for machineModel, meta := range metaMap {
+		if addedCount >= cacheSize {
+			break // 已达到缓存大小限制，停止添加
+		}
+		cache.Add(machineModel, meta)
+		addedCount++
+	}
+	zap.S().Infof("initialized resource map with %d machine models", addedCount)
+	// 4. 缓存到cache中
+	s.resMetaCache = cache
+
+	return nil
 }
 
 // validateAndComplete 新建或更新在线推理任务时，检查和完善配置
@@ -42,11 +89,8 @@ func (s *servingTaskMgr) validateAndComplete(ctx context.Context, task *api.Serv
 	if err := s.preCheckModel(ctx, task); err != nil {
 		return err
 	}
-	// 校验计算资源
-	if err := s.preCheckQuota(ctx, task); err != nil {
-		return err
-	}
-	// 适配运行时 (TODO - 待实现启动推理服务接口时实现)
+
+	// 适配运行时
 	if err := s.preCheckRuntime(ctx, task); err != nil {
 		return err
 	}
@@ -56,43 +100,70 @@ func (s *servingTaskMgr) validateAndComplete(ctx context.Context, task *api.Serv
 
 // preCheckModel 校验modelID,modelRevision
 func (s *servingTaskMgr) preCheckModel(ctx context.Context, task *api.ServingTaskPO) error {
-	if task == nil || task.ModelInfo == nil {
-		return NewErrInternalWithMessage("contains nil object: task or model info")
+	// 1. 参数校验 - 使用更具体的错误类型
+	if task == nil {
+		return NewErrInternalWithMessage("task cannot be nil")
 	}
 
-	// 检查外部服务客户端是否已正确初始化
+	if task.ModelInfo == nil {
+		return NewErrValidation("modelInfo", "model info cannot be nil")
+	}
+
+	if task.ModelInfo.ID.IsEmpty() || task.ModelInfo.Revision.IsEmpty() {
+		return NewErrValidation("modelInfo", "model ID and revision cannot be empty")
+	}
+
+	// 2. 客户端校验 - 使用更具体的错误类型
 	if s.client == nil {
-		return NewErrInternalWithMessage("external client not initialized, this indicates a configuration error")
+		return NewErrInternalWithMessage("external client not initialized")
 	}
 
-	// 查询模型信息和版本信息，并填充task.ModelInfo (source_name, type, attributes)
-	modelID := task.ModelInfo.ID
-	revisionID := task.ModelInfo.Revision
-	header := types.MustHeaderFromContext(ctx)
-	mi, err := s.client.GetModelAndRevision(ctx, header, &modelID, &revisionID)
+	// 3. 获取header - 添加错误处理
+	header, ok := types.HeaderFromContext(ctx)
+	if !ok {
+		return NewErrInternalWithMessage("header not found in context")
+	}
+
+	// 4. 查询模型信息 - 直接传递指针，避免不必要的变量
+	modelInfo, err := s.client.GetModelAndRevision(ctx, header, &task.ModelInfo.ID, &task.ModelInfo.Revision)
 	if err != nil {
 		return fmt.Errorf("%w: failed to get model info: %w", api.ErrValidation, err)
 	}
-	task.ModelInfo = mi
+
+	// 5. 更新任务模型信息
+	task.ModelInfo = modelInfo
 
 	return nil
 }
 
+// isSupportedDeployMode 检查部署模式是否在有效范围内
+func (s *servingTaskMgr) isSupportedDeployMode(mode int32) bool {
+	switch api.ServingDeployMode(mode) {
+	case api.ServingDeployModeSingleCPU,
+		api.ServingDeployModeSingle,
+		api.ServingDeployModeMulti,
+		api.ServingDeployModeXpYdPool:
+		return true
+	default:
+		return false
+	}
+}
+
 // validateSingleCPUMode 校验单节点CPU模式的资源配置
-func (s *servingTaskMgr) validateSingleCPUMode(task *api.ServingTaskPO) error {
-	if task.Resources.Resource == nil {
+func (s *servingTaskMgr) validateSingleCPUMode(demand *api.InstanceResourceDemand) error {
+	if demand == nil {
 		return fmt.Errorf("%w: computing resource not configured", api.ErrValidation)
 	}
 
-	if task.Resources.Resource.ResourcePerNode.AcceleratorCount > 0 {
+	if demand.ResourcePerNode.AcceleratorCount > 0 {
 		return fmt.Errorf("%w: accelerator configured in CPU mode", api.ErrValidation)
 	}
 
-	if task.Resources.Resource.Nodes != 1 {
+	if demand.Nodes != 1 {
 		return fmt.Errorf(
 			"%w: wrong replica(%v) configured in single-node mode",
 			api.ErrValidation,
-			task.Resources.Resource.Nodes,
+			demand.Nodes,
 		)
 	}
 
@@ -100,108 +171,199 @@ func (s *servingTaskMgr) validateSingleCPUMode(task *api.ServingTaskPO) error {
 }
 
 // validateSingleMode 校验单节点GPU模式的资源配置
-func (s *servingTaskMgr) validateSingleMode(task *api.ServingTaskPO) error {
-	if task.Resources.Resource == nil {
-		return fmt.Errorf("%w: computing resource not configured", api.ErrValidation)
+func (s *servingTaskMgr) validateSingleMode(demand *api.InstanceResourceDemand) (string, error) {
+	if demand == nil {
+		return "", fmt.Errorf("%w: computing resource not configured", api.ErrValidation)
 	}
 
-	if task.Resources.Resource.ResourcePerNode.AcceleratorCount == 0 {
-		return fmt.Errorf("%w: accelerator not configured in GPU mode", api.ErrValidation)
+	if demand.ResourcePerNode.AcceleratorCount == 0 {
+		return "", fmt.Errorf("%w: accelerator not configured in GPU mode", api.ErrValidation)
 	}
 
-	if task.Resources.Resource.Nodes != 1 {
-		return fmt.Errorf(
+	if demand.Nodes != 1 {
+		return "", fmt.Errorf(
 			"%w: wrong replica(%v) configured in single-node mode",
 			api.ErrValidation,
-			task.Resources.Resource.Nodes,
+			demand.Nodes,
 		)
 	}
 
-	return nil
+	return demand.AcceleratorMachineModel(), nil
 }
 
 // validateMultiMode 校验多节点模式的资源配置
-func (s *servingTaskMgr) validateMultiMode(task *api.ServingTaskPO) error {
-	if task.Resources.Resource == nil {
-		return fmt.Errorf("%w: computing resource not configured", api.ErrValidation)
+func (s *servingTaskMgr) validateMultiMode(demand *api.InstanceResourceDemand) (string, error) {
+	if demand == nil {
+		return "", fmt.Errorf("%w: computing resource not configured", api.ErrValidation)
 	}
 
-	if task.Resources.Resource.Nodes < 2 {
-		return fmt.Errorf(
+	if demand.Nodes < 2 {
+		return "", fmt.Errorf(
 			"%w: less replicas(%v) configured in multi-nodes mode",
 			api.ErrValidation,
-			task.Resources.Resource.Nodes,
+			demand.Nodes,
 		)
 	}
 
-	return nil
+	mmodel := demand.AcceleratorMachineModel()
+	if mmodel == "" {
+		return "", fmt.Errorf(
+			"%w: computing resource not configured with accelerator in multi-nodes mode",
+			api.ErrValidation,
+		)
+	}
+	return mmodel, nil
 }
 
 // validateXpYdPoolMode 校验XpYdPool模式的资源配置
-func (s *servingTaskMgr) validateXpYdPoolMode(task *api.ServingTaskPO) error {
-	if task.Resources.Roleset == nil {
-		return fmt.Errorf("%w: computing resource not configured", api.ErrValidation)
+func (s *servingTaskMgr) validateXpYdPoolMode(demand *api.PDInstanceResourceDemand) ([]string, error) {
+	if demand == nil || demand.Prefill == nil || demand.Decoder == nil {
+		return nil, fmt.Errorf("%w: computing resource not configured", api.ErrValidation)
 	}
 
-	return nil
+	if demand.PReplicas < 1 {
+		return nil, fmt.Errorf(
+			"%w: less replicas(%v) configured in xPyD pool mode",
+			api.ErrValidation,
+			demand.PReplicas,
+		)
+	}
+
+	if demand.DReplicas < 1 {
+		return nil, fmt.Errorf(
+			"%w: less replicas(%v) configured in xPyD pool mode",
+			api.ErrValidation,
+			demand.DReplicas,
+		)
+	}
+
+	mmodels, err := demand.AcceleratorMachineModel()
+	if err != nil {
+		return nil, fmt.Errorf("%w: failed to get accelerator machine model: %w", api.ErrValidation, err)
+	}
+
+	if len(mmodels) != 1 {
+		return nil, fmt.Errorf(
+			"%w: computing resource not configured with accelerator in xPyD pool mode",
+			api.ErrValidation,
+		)
+	}
+
+	return mmodels, nil
 }
 
-// validateDeployMode 校验部署模式与资源配置的匹配性
-func (s *servingTaskMgr) validateDeployMode(task *api.ServingTaskPO) error {
-	switch api.ServingDeployMode(task.DeployMode) {
+// validateResourceDemand 校验部署模式与资源配置的匹配性
+func (s *servingTaskMgr) validateResourceDemand(
+	mode api.ServingDeployMode,
+	demand *api.ServingResourceDemand,
+) ([]string, error) {
+	switch mode {
 	case api.ServingDeployModeSingleCPU:
-		return s.validateSingleCPUMode(task)
+		return nil, s.validateSingleCPUMode(demand.Resource)
 	case api.ServingDeployModeSingle:
-		return s.validateSingleMode(task)
+		mmodel, err := s.validateSingleMode(demand.Resource)
+		return []string{mmodel}, err
 	case api.ServingDeployModeMulti:
-		return s.validateMultiMode(task)
+		mmodel, err := s.validateMultiMode(demand.Resource)
+		return []string{mmodel}, err
 	case api.ServingDeployModeXpYdPool:
-		return s.validateXpYdPoolMode(task)
-	case api.ServingDeployModeXpYd:
-		return fmt.Errorf("unsupported deploy mode: %v", task.DeployMode)
+		return s.validateXpYdPoolMode(demand.Roleset)
 	default:
-		return fmt.Errorf("%w: unknown deploy mode: %v", api.ErrValidation, task.DeployMode)
+		return nil, fmt.Errorf("%w: unsupported deploy mode: %v", api.ErrValidation, mode)
 	}
 }
 
-// preCheckQuota 校验资源（队列+单节点上限）
-func (s *servingTaskMgr) preCheckQuota(ctx context.Context, task *api.ServingTaskPO) error {
-	if task == nil || task.Resources == nil {
-		return NewErrInternalWithMessage("contains nil object: task or model info")
+// validateRuntime 校验运行时定义是否符合推理任务的要求
+func (s *servingTaskMgr) validateRuntime(
+	ctx context.Context,
+	config *api.ServingConfig,
+) (*runtimemanager.RuntimeDefinition, error) {
+	runtime, err := helper.GetRuntimeByName(ctx, s.db, config.RuntimeName)
+	if err != nil {
+		return nil, fmt.Errorf("%w: failed to get runtime: %w", api.ErrValidation, err)
 	}
-	// 检查外部服务客户端是否已正确初始化
-	if s.client == nil {
-		return NewErrInternalWithMessage("external client not initialized, this indicates a configuration error")
+
+	if runtime == nil || runtime.Definition == nil {
+		return nil, NewErrValidation(
+			"runtime",
+			fmt.Sprintf("runtime %s not found or definition is nil", config.RuntimeName),
+		)
+	}
+
+	if runtime.RuntimeType != types.RuntimeTypeInfer {
+		return nil, NewErrValidation(
+			"runtime",
+			fmt.Sprintf("runtime %s is not an inference runtime", config.RuntimeName),
+		)
+	}
+
+	if config.RuntimeImage == "" && runtime.Definition.GetImage() == "" {
+		return nil, NewErrValidation("runtime", fmt.Sprintf("runtime %s image is empty", config.RuntimeName))
+	}
+
+	if config.UserLauncher == "" && runtime.Definition.GetLauncher() == "" {
+		return nil, NewErrValidation("runtime", fmt.Sprintf("runtime %s user launcher is empty", config.RuntimeName))
+	}
+
+	return runtime, nil
+}
+
+// preCheckRuntime 校验运行时定义和资源配置的匹配性
+func (s *servingTaskMgr) preCheckRuntime(ctx context.Context, task *api.ServingTaskPO) error {
+	if task == nil {
+		return NewErrInternalWithMessage("task cannot be nil")
+	}
+
+	// 校验部署模式是否在有效范围内
+	if !s.isSupportedDeployMode(task.DeployMode) {
+		return NewErrValidation("deployMode", fmt.Sprintf("unsupported deploy mode: %d", task.DeployMode))
 	}
 
 	// 校验部署模式与资源配置的匹配性
-	if err := s.validateDeployMode(task); err != nil {
+	_, err := s.validateResourceDemand(api.ServingDeployMode(task.DeployMode), task.Resources)
+	if err != nil {
 		return err
 	}
 
-	// 调用QM校验用户资源配置是否满足，并且需要根据机型获得加速卡型号
-	header := types.MustHeaderFromContext(ctx)
-	err := s.client.PreCheckQuota(ctx, header, task.Resources)
+	// 2. 客户端校验 - 使用更具体的错误类型
+	if s.client == nil {
+		return NewErrInternalWithMessage("external client not initialized")
+	}
+
+	// 3. 获取header - 添加错误处理
+	header, ok := types.HeaderFromContext(ctx)
+	if !ok {
+		return NewErrInternalWithMessage("header not found in context")
+	}
+
+	// 调用QM校验用户资源配置是否满足
+	err = s.client.PreCheckQuota(ctx, header, task.Resources)
 	if err != nil {
 		return fmt.Errorf("%w: quota check failed: %w", api.ErrValidation, err)
 	}
 
-	if task.ServingConfig == nil {
-		task.ServingConfig = &api.ServingConfig{}
+	// 从缓存获取加速卡型号，如果缓存没命中，从QM获取并缓存
+	// TODO - 目前仅支持1种机型
+
+	// 根据加速卡型号，选择对应的运行时模版
+	config := task.ServingConfig
+	if config == nil {
+		config = &api.ServingConfig{}
+		task.ServingConfig = config
 	}
 	// FIXME: fallback to default when using fake client
-	if task.ServingConfig.RuntimeName == "" {
-		task.ServingConfig.RuntimeName = "rt25.1-py3.12-cuda"
+	// Using rt25.2 when it is available
+	if config.RuntimeName == "" {
+		config.RuntimeName = "rt25.2-py3.12-infer-cuda"
+		if task.DeployMode == int32(api.ServingDeployModeSingleCPU) {
+			task.ServingConfig.RuntimeName = "rt25.2-py3.12-infer"
+		}
+		// TODO - 天数和华为
 	}
 
-	return nil
-}
+	_, err = s.validateRuntime(ctx, config)
 
-// preCheckRuntime 适配运行时定义
-func (s *servingTaskMgr) preCheckRuntime(ctx context.Context, task *api.ServingTaskPO) error {
-	// TODO - 调用RTM的API接口校验, 等实现启动的时候再来处理
-	_, _ = ctx, task // satisfy linter, reserved for future use
-	return nil
+	return err
 }
 
 // CreateServingTask 新建在线推理任务
@@ -332,7 +494,7 @@ func (s *servingTaskMgr) GetServingTaskPO(
 	}
 
 	logger := trace.GetLogger(ctx)
-	logger.Infof("get serving task: %v", id)
+	logger.Debugf("get serving task: %v", id)
 	// TODO： 后续实现缓存
 	po, err := s.taskRepo.GetWithInstance(ctx, s.db, id)
 	if err != nil {
@@ -341,6 +503,9 @@ func (s *servingTaskMgr) GetServingTaskPO(
 		}
 
 		return nil, NewErrInternal(err)
+	}
+	if po == nil {
+		return nil, NewErrNotFound("serving task", id.String())
 	}
 	// 如果非管理员，需要检查属主
 	mgmtMode := header.GetContext().InManagementMode
@@ -539,15 +704,234 @@ func (s *servingTaskMgr) CancelScaleServingTask(ctx context.Context, id types.UU
 	return nil
 }
 
-// StartServingTask 启动指定ID的推理任务
-func (s *servingTaskMgr) StartServingTask(ctx context.Context, id types.UUID) error {
-	_, _ = ctx, id // satisfy linter, reserved for future use
+// StartServingTask 启动指定的推理任务
+func (s *servingTaskMgr) StartServingTask(ctx context.Context, header *common.Header, task *api.ServingTaskPO) error {
+	logger := trace.GetLogger(ctx)
+	logger.Infof("starting serving task %v", task.ID)
+
+	// 1. 验证任务状态和运行时配置
+	mmodels, runtimeDef, err := s.validateTaskForStart(task)
+	if err != nil {
+		logger.Errorf("task validation failed for %v: %v", task.ID, err)
+		return err
+	}
+
+	// 2. 获取加速卡资源元信息
+	resourceMap, err := s.buildResourceMap(ctx, header, mmodels)
+	if err != nil {
+		return err
+	}
+
+	// 3. 构建K8s对象
+	k8sObjects, err := s.buildK8sObjects(runtimeDef, &resourceMap, task)
+	if err != nil {
+		logger.Errorf("failed to build k8s objects for %v: %v", task.ID, err)
+		return err
+	}
+
+	logger.Infof("generated %d k8s objects (workload type: %v)", len(k8sObjects), task.DeployMode)
+
+	// 4. 提交任务到JM
+	jobID, err := s.client.SubmitJob(ctx, header, &client.SubmitJobRequest{
+		Task:       task,
+		K8sObjects: k8sObjects,
+	})
+	if err != nil {
+		return NewErrJMRejected(err)
+	}
+
+	// 5. 更新任务状态
+	if err := s.updateTaskStateToDeploying(ctx, task, jobID); err != nil {
+		logger.Errorf("failed to update task state when starting %v: %v", task.ID, err)
+		return err
+	}
+
+	logger.Infof("successfully started serving task %v", task.ID)
 	return nil
 }
 
-// StopServingTask 停止指定ID的推理任务
-func (s *servingTaskMgr) StopServingTask(ctx context.Context, id types.UUID) error {
-	_, _ = ctx, id // satisfy linter, reserved for future use
+// buildResourceMap 构建加速卡资源元信息映射
+func (s *servingTaskMgr) buildResourceMap(
+	ctx context.Context,
+	header *common.Header,
+	mmodels []string,
+) (types.AcceleratorResourceMap, error) {
+	resourceMap := types.AcceleratorResourceMap{}
+
+	for _, mmodel := range mmodels {
+		meta, err := s.getOrFetchResourceMeta(ctx, header, mmodel)
+		if err != nil {
+			return nil, err
+		}
+
+		// 创建深拷贝避免并发修改
+		metaCopy := s.copyResourceMeta(meta)
+		resourceMap[mmodel] = metaCopy
+	}
+
+	return resourceMap, nil
+}
+
+// getOrFetchResourceMeta 从缓存获取或从QM获取资源元信息
+func (s *servingTaskMgr) getOrFetchResourceMeta(
+	ctx context.Context,
+	header *common.Header,
+	mmodel string,
+) (*types.AcceleratorResourceMeta, error) {
+	// 先从缓存获取
+	if meta, ok := s.resMetaCache.Get(mmodel); ok {
+		return meta, nil
+	}
+
+	// 缓存未命中，从QM获取
+	metaMap, err := s.client.GetAcceleratorResourceMeta(ctx, header, mmodel)
+	if err != nil {
+		return nil, NewErrInternal(err)
+	}
+
+	meta := metaMap[mmodel]
+	// 更新缓存
+	s.resMetaCache.Add(mmodel, meta)
+
+	return meta, nil
+}
+
+// copyResourceMeta 创建资源元信息的深拷贝
+func (s *servingTaskMgr) copyResourceMeta(meta *types.AcceleratorResourceMeta) *types.AcceleratorResourceMeta {
+	return &types.AcceleratorResourceMeta{
+		AcceleratorVendor:       meta.AcceleratorVendor,
+		AcceleratorModel:        meta.AcceleratorModel,
+		AcceleratorResourceName: meta.AcceleratorResourceName,
+		RDMASharedCount:         meta.RDMASharedCount,
+		DeviceMemResourceName:   meta.DeviceMemResourceName,
+		DeviceMemUnitMiB:        meta.DeviceMemUnitMiB,
+	}
+}
+
+// buildK8sObjects 构建K8s对象
+func (s *servingTaskMgr) buildK8sObjects(
+	runtimeDef *runtimemanager.RuntimeDefinition,
+	resourceMap *types.AcceleratorResourceMap,
+	task *api.ServingTaskPO,
+) ([]domain.WrappedK8sObject, error) {
+	// 创建CR构建器
+	builder, adapterCtx, err := adapter.NewBuilder(s.factory, runtimeDef.GetDefinition(), resourceMap, task)
+	if err != nil {
+		return nil, NewErrInternal(err)
+	}
+
+	// 生成K8s对象
+	k8sObjects, err := builder.BuildObjects(adapterCtx)
+	if err != nil {
+		return nil, NewErrInternal(err)
+	}
+
+	return k8sObjects, nil
+}
+
+// updateTaskStateToDeploying 更新任务状态为部署中
+func (s *servingTaskMgr) updateTaskStateToDeploying(
+	ctx context.Context,
+	task *api.ServingTaskPO,
+	jobID *types.UUID,
+) error {
+	return executeInTx(ctx, s.db, func(tx *gorm.DB) error {
+		return s.updateTaskStateInTx(ctx, tx, task, jobID)
+	})
+}
+
+// updateTaskStateInTx 在事务中更新任务状态
+func (s *servingTaskMgr) updateTaskStateInTx(
+	ctx context.Context,
+	tx *gorm.DB,
+	task *api.ServingTaskPO,
+	jobID *types.UUID,
+) error {
+	logger := trace.GetLogger(ctx)
+
+	// 获取并锁定任务记录
+	existingTask, err := s.taskRepo.GetForUpdate(ctx, tx, task.ID)
+	if err != nil {
+		return NewErrInternal(err)
+	}
+
+	// 检查Epoch，如果变化说明有并发操作，不更新，等待MQ通知
+	if existingTask.Epoch != task.Epoch && existingTask.State != task.State {
+		logger.Warnw("ignoring task state update due to concurrent operation",
+			"task_id", task.ID,
+			"current_epoch", existingTask.Epoch,
+			"current_state", existingTask.State,
+			"request_epoch", task.Epoch,
+			"target_state", api.ServingTaskStateDeploying)
+		return nil
+	}
+
+	// 更新任务状态和jobId
+	existingTask.State = int32(api.ServingTaskStateDeploying)
+	existingTask.JobID = *jobID
+	existingTask.Epoch++
+
+	// 保存更新
+	if err := s.taskRepo.Update(ctx, tx, existingTask); err != nil {
+		return NewErrInternal(err)
+	}
+
+	return nil
+}
+
+// StopServingTask 停止指定的推理任务
+func (s *servingTaskMgr) StopServingTask(ctx context.Context, header *common.Header, task *api.ServingTaskPO) error {
+	logger := trace.GetLogger(ctx)
+	logger.Infof("stopping serving task %v", task.ID)
+
+	// 1. 调用JM接口取消任务
+	err := s.client.StopJob(
+		ctx,
+		header,
+		&task.JobID,
+		&task.ID,
+	)
+	if err != nil {
+		logger.Errorf("failed to stop job for %v: %v", task.ID, err)
+		return NewErrJMRejected(err)
+	}
+
+	// 2. 更新任务状态为停止中 (先用数据库行级锁)
+	err = executeInTx(ctx, s.db, func(tx *gorm.DB) error {
+		// 获取并锁定任务记录
+		existingTask, err := s.taskRepo.GetForUpdate(ctx, tx, task.ID)
+		if err != nil {
+			return NewErrInternal(err)
+		}
+
+		// 检查Epoch， 如果变化说明有并发操作，不更新，等待MQ通知
+		if existingTask.Epoch != task.Epoch && existingTask.State != task.State {
+			logger.Warnw("ignoring task state update due to concurrent operation",
+				"task_id", task.ID,
+				"current_epoch", existingTask.Epoch,
+				"current_state", existingTask.State,
+				"request_epoch", task.Epoch,
+				"target_state", api.ServingTaskStateStopping)
+		} else {
+			// 更新任务状态和jobId
+			existingTask.State = int32(api.ServingTaskStateStopping)
+			existingTask.Epoch++
+
+			// 保存更新 （后续优化只改动部分字段）
+			if err := s.taskRepo.Update(ctx, tx, existingTask); err != nil {
+				return NewErrInternal(err)
+			}
+		}
+
+		return nil
+	})
+	// 如果写盘失败，既然已经停止了任务，就不进行回滚，返回不同的错误码，等待MQ消息
+	if err != nil {
+		logger.Errorf("failed to update task state when stopping %v: %v", task.ID, err)
+		return fmt.Errorf("%w", api.ErrCommitAfterJM)
+	}
+
+	logger.Infof("successfully stopping serving task %v", task.ID)
 	return nil
 }
 
@@ -705,4 +1089,57 @@ func (s *servingTaskMgr) DeleteServingInstance(ctx context.Context, servingID ty
 
 		return nil
 	})
+}
+
+// validateTaskForStart 验证任务是否可以启动, 返回运行时配置
+func (s *servingTaskMgr) validateTaskForStart(
+	task *api.ServingTaskPO,
+) ([]string, *runtimemanager.RuntimeDefinition, error) {
+	if task == nil {
+		return nil, nil, NewErrInternalWithMessage("task cannot be nil")
+	}
+
+	// 检查任务状态
+	if api.ServingTaskState(task.State) != api.ServingTaskStateNotDeployed {
+		return nil, nil, fmt.Errorf("%w: task is not in startable state: %v", api.ErrConflict, task.State)
+	}
+
+	// 检查必要配置
+	if task.ServingConfig == nil {
+		// 只有改数据库才可能出现这种情况, 所以是5xx错误
+		return nil, nil, NewErrInternalWithMessage("serving config is required")
+	}
+
+	if task.Resources == nil {
+		// 只有改数据库才可能出现这种情况, 所以是5xx错误
+		return nil, nil, NewErrInternalWithMessage("resource configuration is required")
+	}
+
+	// 如果使用了加速卡， 还需要获取加速卡资源元信息
+	mmodels := []string{}
+	switch api.ServingDeployMode(task.DeployMode) {
+	case api.ServingDeployModeSingle, api.ServingDeployModeMulti:
+		mmodel := task.Resources.Resource.AcceleratorMachineModel()
+		if mmodel == "" {
+			return nil, nil, NewErrInternalWithMessage("not accelerator configured in resource demand")
+		}
+		mmodels = append(mmodels, mmodel)
+
+	case api.ServingDeployModeXpYd, api.ServingDeployModeXpYdPool:
+		_mmodels, err := task.Resources.Roleset.AcceleratorMachineModel()
+		if err != nil {
+			return nil, nil, NewErrInternal(err)
+		}
+		mmodels = append(mmodels, _mmodels...)
+	default:
+		return nil, nil, fmt.Errorf("%w: unsupported deploy mode: %v", api.ErrInternal, task.DeployMode)
+	}
+
+	// 验证运行时配置 (目前这里是查数据库，新起一个context)
+	rt, err := s.validateRuntime(context.Background(), task.ServingConfig)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return mmodels, rt, nil
 }

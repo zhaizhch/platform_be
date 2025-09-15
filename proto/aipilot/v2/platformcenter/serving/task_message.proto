@@ -136,7 +136,7 @@ message ServingConfig {
     string runtime_image = 2 [(validate.rules).string = {uuid: true, ignore_empty: true}];
     // （预留）用户启动器，自定义启动脚本
     string user_launcher = 3 [(validate.rules).string = {min_len: 1, max_len: 255, pattern: "^[-a-zA-Z0-9:/_.{}$]+$", ignore_empty: true}];
-  // （预留）用户参数，传递给启动器的参数列表, 目前不处理
+    // （预留）用户参数，传递给启动器的参数列表, 目前不处理
     repeated string user_args = 4 [(validate.rules).repeated = {
         min_items: 0,
         max_items: 0,

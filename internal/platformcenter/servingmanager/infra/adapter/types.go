@@ -1,0 +1,129 @@
+// Package adapter provides a k8s objects adapter for ServingTask.
+package adapter
+
+import (
+	"fmt"
+
+	"gitlab.bjuci.io/platform-be/internal/common/runtime"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/domain"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
+	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/runtimemanager"
+)
+
+const (
+	// SingleNodeAdapterName is the adapter name of single node deployment for inference
+	SingleNodeAdapterName = types.RuntimeTypeInfer + "-single"
+	// MultiNodesAdapterName is the adapter name of multi nodes deployment for inference
+	MultiNodesAdapterName = types.RuntimeTypeInfer + "-multi"
+	// PDSeparationAdapterName is the adapter name of pd separated deployment for inference
+	PDSeparationAdapterName = types.RuntimeTypeInfer + "-xpyd"
+)
+
+// 运行时环境变量名 （Launcher脚本需要）
+const (
+	// 运行时conda的HOME目录
+	RuntimeEnvNameCondaHome = "DL_CONDA_HOME"
+	// 运行时conda的env名称
+	RuntimeEnvNameCondaEnvName = "DL_CONDA_ENV_NAME"
+	// 运行时推理后端 （目前默认支持vLLM）
+	RuntimeEnvNameInferBackend = "DL_INFER_BACKEND"
+	// 运行时POD内的加速卡数量
+	RuntimeEnvNameInferNunProcs = "DL_INFER_NPROCS"
+	// 运行时推理加速器 （加速卡的vendor）
+	RuntimeEnvNameInferAccellerator = "DL_INFER_ACCEL"
+	// 运行时推理参数
+	RuntimeEnvNameInferParams = "DL_INFER_PARAMS"
+)
+
+const (
+	// DefaultModelMountPath is the default mount path for model
+	DefaultModelMountPath = "/workspace/model"
+
+	// AttrModelMountPath is the attribute name of model mount path
+	AttrModelMountPath = "model_mount_path"
+
+	// AttrStoragePath is the attribute name of storage path
+	AttrStoragePath = "storage_path"
+)
+
+// ServingContext aggregates required data for building k8s objects
+// for a serving task. It decouples adapters from direct dependencies.
+type ServingContext struct {
+	Namespace    string
+	ModelStorage *runtime.ModelStorage
+	Task         *api.ServingTaskPO
+	RuntimeSpec  *runtimemanager.RuntimeSpec
+
+	ResourceMetaMap *types.AcceleratorResourceMap
+}
+
+// GetResourceMeta returns the resource meta for the given machine model.
+// If the machine model is empty, then return the first resource meta.
+// If not found, then return nil.
+func (c *ServingContext) GetResourceMeta(mmodel string) *types.AcceleratorResourceMeta {
+	if c.ResourceMetaMap == nil {
+		return nil
+	}
+
+	if mmodel == "" {
+		for _, meta := range *c.ResourceMetaMap {
+			return meta
+		}
+		return nil
+	}
+	return (*c.ResourceMetaMap)[mmodel]
+}
+
+// ServingTaskBuilder is implemented by each deploy mode.
+type ServingTaskBuilder interface {
+	// BuildObjects returns all k8s objects needed for this task.
+	BuildObjects(ctx *ServingContext) ([]domain.WrappedK8sObject, error)
+}
+
+// NewBuilder creates a new builder for the given task.
+func NewBuilder(
+	factory *runtime.FactoryWithAdapter,
+	runtimeSpec *runtimemanager.RuntimeSpec,
+	resourceMetaMap *types.AcceleratorResourceMap,
+	task *api.ServingTaskPO,
+) (ServingTaskBuilder, *ServingContext, error) {
+	if task == nil {
+		return nil, nil, fmt.Errorf("nil task")
+	}
+
+	ctx := &ServingContext{
+		Task:            task,
+		RuntimeSpec:     runtimeSpec,
+		ResourceMetaMap: resourceMetaMap,
+	}
+
+	// 创建模型存储
+	ms, err := createModelStorage(task)
+	if err != nil {
+		return nil, nil, err
+	}
+	ctx.ModelStorage = ms
+
+	// select adapter by deploy mode
+	switch api.ServingDeployMode(task.DeployMode) {
+	case api.ServingDeployModeSingleCPU, api.ServingDeployModeSingle:
+		return NewSingleNodeBuilder(factory), ctx, nil
+	case api.ServingDeployModeMulti:
+		return &MultiNodeBuilder{}, ctx, nil
+	case api.ServingDeployModeXpYd, api.ServingDeployModeXpYdPool:
+		return &PDSeparationBuilder{}, ctx, nil
+	default:
+		return nil, nil, fmt.Errorf("unsupported deploy mode: %v", task.DeployMode)
+	}
+}
+
+// RegisterServingAdapters 注册serving相关的适配器到factory中
+func RegisterServingAdapters(factory *runtime.FactoryWithAdapter) {
+	// 注册Deployment适配器
+	factory.RegisterAdapter(SingleNodeAdapterName, NewDeploymentAdapter())
+
+	// TODO - 注册其他适配器
+	// factory.RegisterAdapter(MultiNodesAdapterName, NewMultiNodesAdapter())
+	// factory.RegisterAdapter(PDSeparationAdapterName, NewStormServiceAdapter())
+}

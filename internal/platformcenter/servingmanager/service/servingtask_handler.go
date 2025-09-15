@@ -175,18 +175,24 @@ func (s *Service) GetServingTask(ctx context.Context, req *pb.InferenceResourceO
 	_task, err := s.taskMgr.GetServingTask(ctx, req.Header, _id)
 	if err != nil {
 		logger.Error(err)
-		_errorcode := codes.GetServingTaskFailed
-		switch {
-		case stderrors.Is(err, api.ErrNotFound):
-			_errorcode = codes.ServingTaskNotFound
-		case stderrors.Is(err, api.ErrPermissionDenied):
-			_errorcode = codes.PermissionDenied
-		}
 
-		return nil, errors.NewRPCErrorf(_errorcode, "failed to get serving task: %v", err)
+		return nil, s.handleGetTaskError(err)
 	}
 	// 4，转换DTO并返回
 	return _task.ToDTO(), nil
+}
+
+// handleGetTaskError 处理获取任务对象时的错误
+func (s *Service) handleGetTaskError(err error) error {
+	_errorcode := codes.GetServingTaskFailed
+	switch {
+	case stderrors.Is(err, api.ErrNotFound):
+		_errorcode = codes.ServingTaskNotFound
+	case stderrors.Is(err, api.ErrPermissionDenied):
+		_errorcode = codes.PermissionDenied
+	}
+
+	return errors.NewRPCErrorf(_errorcode, "failed to get serving task: %v", err)
 }
 
 // DeleteServingTask 删除单个推理任务。
@@ -233,18 +239,9 @@ func (s *Service) DeleteServingTask(
 	//    - 检查状态 （预查，因为是变化属性，后面还要应用行级锁）
 	_task, err := s.taskMgr.GetServingTask(ctx, req.Header, _id)
 	if err != nil {
-		// map service domain errors from usecase to RPC errors
-		_errorcode := codes.DeleteServingTaskFailed
+		logger.Error(err)
 
-		switch {
-		case stderrors.Is(err, api.ErrNotFound):
-			// 因为无法鉴权，所以还是返回404，不能算删除幂等
-			_errorcode = codes.ServingTaskNotFound
-		case stderrors.Is(err, api.ErrPermissionDenied):
-			_errorcode = codes.PermissionDenied
-		}
-
-		return nil, errors.NewRPCErrorf(_errorcode, "failed to delete serving task: %v", err)
+		return nil, s.handleGetTaskError(err)
 	}
 
 	if _task != nil {
@@ -333,14 +330,8 @@ func (s *Service) UpdateServingTask(
 	_taskPO, err := s.taskMgr.GetServingTaskPO(ctx, req.Header, _id)
 	if err != nil {
 		logger.Error(err)
-		_errorcode := codes.UpdateServingTaskFailed
-		switch {
-		case stderrors.Is(err, api.ErrNotFound):
-			_errorcode = codes.ServingTaskNotFound
-		case stderrors.Is(err, api.ErrPermissionDenied):
-			_errorcode = codes.PermissionDenied
-		}
-		return nil, errors.NewRPCErrorf(_errorcode, "failed to update serving task: %v", err)
+
+		return nil, s.handleGetTaskError(err)
 	}
 
 	update := buildServingTaskUpdateParams(req, _taskPO)
@@ -374,6 +365,7 @@ func (s *Service) UpdateServingTask(
 	// 4，调用业务逻辑层（内部要事务和行级锁）编辑指定的在线推理任务
 	if err := s.taskMgr.UpdateServingTask(ctx, _id, update); err != nil {
 		logger.Error(err)
+
 		return nil, handleUpdateError(err)
 	}
 
@@ -394,13 +386,139 @@ func (s *Service) CancelScaleServingTask(
 }
 
 // StartServingTask 处理单个推理任务的启动请求。
-func (s *Service) StartServingTask(context.Context, *pb.InferenceResourceOpRequest) (*common.SuccessResponse, error) {
-	return nil, errors.NewRPCError(codes.Unimplemented, "method StartServingTask not implemented")
+// 权限：需要指定项目下的 StartTask 操作权限，必须是任务属主。
+// 语义：
+//   - 当服务处于 未部署 时执行启动
+//
+// 请求：使用 InferenceResourceOpRequest，需包含服务 id 与项目 project_id。
+// 返回：common.SuccessResponse。
+// 可能的错误：
+//   - 401 Unauthorized：未通过认证 （一般是上层拦截器负责，但调用IAM接口也可能返回该错误）
+//   - 403 PermissionDenied：无权限
+//   - 404 NotFound：服务不存在
+//   - 409 Conflict：状态冲突/不允许的状态转移
+//   - 500 Internal：系统内部错误
+func (s *Service) StartServingTask(
+	ctx context.Context,
+	req *pb.InferenceResourceOpRequest,
+) (*common.SuccessResponse, error) {
+	// 1. 校验并解析请求对象
+	if err := types.ValidateHeader(req.Header, true, true, false, true); err != nil {
+		return nil, err
+	}
+
+	userID, _, _, traceID := types.GetHeaderInfo(req.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+
+	logger := trace.GetLogger(ctx)
+	logger.Debugf("request to start serving task: %v", req.GetId())
+
+	_id := types.MustParseUUID(req.Id) // 拦截器已经PGV，这里不会有错误
+	// 2，因为需要对队列鉴权, 先获得任务对象
+	_task, err := s.taskMgr.GetServingTaskPO(ctx, req.Header, _id)
+	if err != nil {
+		logger.Error(err)
+
+		return nil, s.handleGetTaskError(err)
+	}
+
+	// 3，对队列进行补充鉴权
+	err = s.client.CheckAuth(ctx, req.Header, "StartTask", &_task.Resources.QueueID)
+	if err != nil {
+		logger.Error(err)
+
+		return nil, err
+	}
+
+	// 仅当任务处于未部署时允许启动
+	if api.ServingTaskState(_task.State) != api.ServingTaskStateNotDeployed {
+		// 非可启动状态：返回前置条件失败
+		return nil, errors.NewRPCErrorf(
+			codes.ServingTaskOperateStatusConflict,
+			"serving task is in a state that is not allowed to start: %v",
+			api.ServingTaskState(_task.State).String(),
+		)
+	}
+
+	logger.Infof("starting to deploy serving task: %v", _id)
+	// 4，调用业务逻辑层启动指定的在线推理任务
+	if err := s.taskMgr.StartServingTask(ctx, req.Header, _task); err != nil {
+		return nil, handleOperateTaskError(err)
+	}
+
+	return &common.SuccessResponse{}, nil
 }
 
 // StopServingTask 处理单个推理任务的停止请求。
-func (s *Service) StopServingTask(context.Context, *pb.InferenceResourceOpRequest) (*common.SuccessResponse, error) {
-	return nil, errors.NewRPCError(codes.Unimplemented, "method StopServingTask not implemented")
+func (s *Service) StopServingTask(
+	ctx context.Context,
+	req *pb.InferenceResourceOpRequest,
+) (*common.SuccessResponse, error) {
+	// 1. 校验并解析请求对象
+	if err := types.ValidateHeader(req.Header, true, true, false, true); err != nil {
+		return nil, err
+	}
+
+	userID, _, _, traceID := types.GetHeaderInfo(req.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+
+	logger := trace.GetLogger(ctx)
+	logger.Debugf("request to stop serving task: %v", req.GetId())
+
+	// 2，与启动不同， 这里仅对项目进行鉴权即可
+	err := s.client.CheckAuth(ctx, req.Header, "StopTask", nil)
+	if err != nil {
+		logger.Error(err)
+
+		return nil, err
+	}
+
+	_id := types.MustParseUUID(req.Id) // 拦截器已经PGV，这里不会有错误
+	// 3，需要按状态和属主进行预先检验
+	_task, err := s.taskMgr.GetServingTaskPO(ctx, req.Header, _id)
+	if err != nil {
+		logger.Error(err)
+
+		return nil, s.handleGetTaskError(err)
+	}
+
+	// 当任务处于未部署/部署失败/正在停止是不允许停止
+	if api.ServingTaskState(_task.State) == api.ServingTaskStateNotDeployed ||
+		api.ServingTaskState(_task.State) == api.ServingTaskStateDeployFailed ||
+		api.ServingTaskState(_task.State) == api.ServingTaskStateStopping {
+		// 非可启动状态：返回前置条件失败
+		return nil, errors.NewRPCErrorf(
+			codes.ServingTaskOperateStatusConflict,
+			"serving task is in a state that is not allowed to stop: %v",
+			api.ServingTaskState(_task.State).String(),
+		)
+	}
+
+	// 4，调用业务逻辑层停止指定的在线推理任务
+	if err := s.taskMgr.StopServingTask(ctx, req.Header, _task); err != nil {
+		return nil, handleOperateTaskError(err)
+	}
+
+	return &common.SuccessResponse{}, nil
+}
+
+// handleOperateTaskError 处理操作任务对象时的错误
+func handleOperateTaskError(err error) error {
+	_errorcode := codes.ServingTaskOperateFailed
+	switch {
+	case stderrors.Is(err, api.ErrPermissionDenied):
+		_errorcode = codes.PermissionDenied
+	case stderrors.Is(err, api.ErrConflict):
+		_errorcode = codes.ServingTaskOperateStatusConflict
+	case stderrors.Is(err, api.ErrValidation):
+		_errorcode = codes.ServingTaskOperatePrecheckFailed
+	case stderrors.Is(err, api.ErrJMRejected):
+		_errorcode = codes.ServingTaskOperateJMFailed
+	case stderrors.Is(err, api.ErrCommitAfterJM):
+		_errorcode = codes.ServingTaskOperateCommitFailed
+	}
+
+	return errors.NewRPCErrorf(_errorcode, "failed to operate serving task: %v", err)
 }
 
 // ReportScopedServingTaskByState 处理推理任务按状态统计的请求。
@@ -478,6 +596,7 @@ func (s *Service) PublishServingTask(
 	svcID, err := s.taskMgr.PublishServingTask(ctx, taskID, publishParam)
 	if err != nil {
 		logger.Error(err)
+
 		return nil, handlePublishError(err)
 	}
 

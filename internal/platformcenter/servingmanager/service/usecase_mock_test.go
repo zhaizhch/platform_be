@@ -16,6 +16,11 @@ type MockServingTaskUsecase struct {
 	mock.Mock
 }
 
+func (m *MockServingTaskUsecase) InitResourceMap(ctx context.Context) error {
+	args := m.Called(ctx)
+	return args.Error(0)
+}
+
 func (m *MockServingTaskUsecase) CreateServingTask(ctx context.Context, task *api.ServingTaskPO) (*types.UUID, error) {
 	args := m.Called(ctx, task)
 	if args.Get(0) == nil {
@@ -74,13 +79,13 @@ func (m *MockServingTaskUsecase) CancelScaleServingTask(ctx context.Context, id 
 	return args.Error(0)
 }
 
-func (m *MockServingTaskUsecase) StartServingTask(ctx context.Context, id types.UUID) error {
-	args := m.Called(ctx, id)
+func (m *MockServingTaskUsecase) StartServingTask(ctx context.Context, header *commonpb.Header, task *api.ServingTaskPO) error {
+	args := m.Called(ctx, header, task)
 	return args.Error(0)
 }
 
-func (m *MockServingTaskUsecase) StopServingTask(ctx context.Context, id types.UUID) error {
-	args := m.Called(ctx, id)
+func (m *MockServingTaskUsecase) StopServingTask(ctx context.Context, header *commonpb.Header, task *api.ServingTaskPO) error {
+	args := m.Called(ctx, header, task)
 	return args.Error(0)
 }
 
