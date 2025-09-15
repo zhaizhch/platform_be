@@ -75,6 +75,57 @@ func (s *Service) isAllowed(header *pbcommon.Header, op string) bool {
 	return false
 }
 
+// listRuntimesByName 根据名称查询运行时
+func (s *Service) listRuntimesByName(
+	name string,
+	logger interface {
+		Infof(format string, args ...interface{})
+	},
+) ([]*pbcenter.RuntimeDefinition, error) {
+	logger.Infof("request to list runtime definitions by name: %v", name)
+	runtimePO, err := s.runtimeService.GetRuntimeByName(name)
+	if err != nil {
+		if stderrs.Is(err, gorm.ErrRecordNotFound) {
+			return nil, errors.NewRPCError(
+				codes.RuntimeNotFound,
+				fmt.Sprintf("runtime with name not found: %v", name),
+			)
+		}
+		return nil, errors.NewRPCError(
+			codes.GetRuntimeFailed,
+			fmt.Sprintf("failed to get runtime by name: %v", err),
+		)
+	}
+	runtimeDef, err := helper.RuntimePOToSchema(runtimePO)
+	if err != nil {
+		return nil, errors.NewRPCError(codes.GetRuntimeFailed, fmt.Sprintf("failed to convert runtime: %v", err))
+	}
+	return []*pbcenter.RuntimeDefinition{runtimeDef}, nil
+}
+
+// listRuntimesByType 根据类型查询运行时
+func (s *Service) listRuntimesByType(
+	runtimeType string,
+	logger interface {
+		Infof(format string, args ...interface{})
+	},
+) ([]*pbcenter.RuntimeDefinition, error) {
+	logger.Infof("request to list runtime definitions by type: %v", runtimeType)
+	runtimePOs, err := s.runtimeService.GetRuntimes(runtimeType)
+	if err != nil {
+		return nil, errors.NewRPCError(codes.GetRuntimeFailed, fmt.Sprintf("failed to get runtimes: %v", err))
+	}
+	runtimeDefs := make([]*pbcenter.RuntimeDefinition, 0, len(runtimePOs))
+	for _, po := range runtimePOs {
+		def, err := helper.RuntimePOToSchema(po)
+		if err != nil {
+			return nil, errors.NewRPCError(codes.GetRuntimeFailed, fmt.Sprintf("failed to convert runtime: %v", err))
+		}
+		runtimeDefs = append(runtimeDefs, def)
+	}
+	return runtimeDefs, nil
+}
+
 // ListRuntimes lists runtime definitions based on the request parameters.
 func (s *Service) ListRuntimes(
 	ctx context.Context,
@@ -94,40 +145,18 @@ func (s *Service) ListRuntimes(
 	if name != "" && runtimeType != "" {
 		return nil, errors.NewRPCError(codes.InvalidArguments, "name and runtime_type cannot be used together")
 	}
+
 	var runtimeDefs []*pbcenter.RuntimeDefinition
+	var err error
+
 	if name != "" {
-		logger.Infof("request to list runtime definitions by name: %v", name)
-		runtimePO, err := s.runtimeService.GetRuntimeByName(name)
-		if err != nil {
-			if stderrs.Is(err, gorm.ErrRecordNotFound) {
-				return nil, errors.NewRPCError(
-					codes.RuntimeNotFound,
-					fmt.Sprintf("runtime with name not found: %v", name),
-				)
-			}
-			return nil, errors.NewRPCError(
-				codes.GetRuntimeFailed,
-				fmt.Sprintf("failed to get runtime by name: %v", err),
-			)
-		}
-		runtimeDef, err := helper.RuntimePOToSchema(runtimePO)
-		if err != nil {
-			return nil, errors.NewRPCError(codes.GetRuntimeFailed, fmt.Sprintf("failed to convert runtime: %v", err))
-		}
-		runtimeDefs = append(runtimeDefs, runtimeDef)
+		runtimeDefs, err = s.listRuntimesByName(name, logger)
 	} else {
-		logger.Infof("request to list runtime definitions by type: %v", runtimeType)
-		runtimePOs, err := s.runtimeService.GetRuntimes(runtimeType)
-		if err != nil {
-			return nil, errors.NewRPCError(codes.GetRuntimeFailed, fmt.Sprintf("failed to get runtimes: %v", err))
-		}
-		for _, po := range runtimePOs {
-			def, err := helper.RuntimePOToSchema(po)
-			if err != nil {
-				return nil, errors.NewRPCError(codes.GetRuntimeFailed, fmt.Sprintf("failed to convert runtime: %v", err))
-			}
-			runtimeDefs = append(runtimeDefs, def)
-		}
+		runtimeDefs, err = s.listRuntimesByType(runtimeType, logger)
+	}
+
+	if err != nil {
+		return nil, err
 	}
 
 	return &pbcenter.ListRuntimesResponse{Runtimes: runtimeDefs}, nil
