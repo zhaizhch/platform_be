@@ -35,6 +35,11 @@ const (
 	// JobNameLabel is job name label
 	JobNameLabel = JobHeadLabel + "name"
 
+	// ServedModelNameLabel is model name label
+	ServedModelNameLabel = "model.aibrix.ai/name"
+	// PrometheusDiscoveryLabel is prometheus discovery label
+	PrometheusDiscoveryLabel = "prometheus-discovery"
+
 	// QueueNameAnnotation is queue name annotation
 	QueueNameAnnotation = "scheduling.volcano.sh/queue-name"
 )

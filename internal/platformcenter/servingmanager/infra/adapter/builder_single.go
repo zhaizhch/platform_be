@@ -79,7 +79,7 @@ func (a *SingleNodeBuilder) BuildObjects(ctx *ServingContext) ([]domain.WrappedK
 	}
 
 	// 构建Service
-	svc := BuildService(ctx, deployment.Name)
+	svc := BuildService(deployment.Namespace, deployment.Name, servedModelName(ctx.Task))
 	k8sObjs = append(k8sObjs, domain.WrappedK8sObject{
 		Type:      domain.JobK8sObjectTypeService,
 		IsCrucial: false,
