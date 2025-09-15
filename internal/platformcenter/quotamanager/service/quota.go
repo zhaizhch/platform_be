@@ -25,7 +25,7 @@ type QuotaManagerService struct {
 
 	pb.UnimplementedQuotaManagerServiceServer
 
-	QuotaClient  pbquota.QuotaManagerServiceClient
+	quotaClient  pbquota.QuotaManagerServiceClient
 	quotaManager *manager.QuotaManager
 }
 
@@ -38,7 +38,7 @@ func NewQuotaManagerService(quotaEndpoint string, db *gorm.DB) (server.PlatformS
 	}
 	svc := &QuotaManagerService{
 		quotaManager: manager.NewQuotaManager(db),
-		QuotaClient:  pbquota.NewQuotaManagerServiceClient(conn),
+		quotaClient:  pbquota.NewQuotaManagerServiceClient(conn),
 	}
 	svc.AddDownwardClientConn("quota-manager", conn)
 	return svc, nil
@@ -108,7 +108,7 @@ func (s *QuotaManagerService) UpdateStorageQuota(ctx context.Context, req *pb.Up
 // UpdatePhysicalMachineModel updates the physical machine model for a given request.only can update the machine count
 func (s *QuotaManagerService) UpdatePhysicalMachineModel(ctx context.Context, req *pb.UpdatePhysicalMachineModelRequest) (*emptypb.Empty, error) {
 	//TODO: 鉴权操作
-	return s.QuotaClient.UpdatePhysicalMachineModel(ctx, req)
+	return s.quotaClient.UpdatePhysicalMachineModel(ctx, req)
 }
 
 // SaveUserStorageQuota create or update the user storage quota for a given request.
@@ -116,7 +116,7 @@ func (s *QuotaManagerService) SaveUserStorageQuota(ctx context.Context,
 	req *pb.UserStorageQuotaRequest,
 ) (*emptypb.Empty, error) {
 	// TODO: 鉴权操作 各级管理员可以调整/创建用户的存储配额
-	return s.QuotaClient.SaveUserStorageQuota(ctx, req)
+	return s.quotaClient.SaveUserStorageQuota(ctx, req)
 }
 
 // ListUserStorageQuota lists the user storage quota for a given request. can list all users' storage quota or a specific user's storage quota
@@ -124,4 +124,12 @@ func (s *QuotaManagerService) ListUserStorageQuota(ctx context.Context, //nolint
 	req *pb.ListStorageQuotaRequest, //nolint // req is not used currently
 ) (*pb.ListStorageQuotaResponse, error) {
 	return nil, nil
+}
+
+// GetAvailableQuota gets the available quota for a given entity.
+func (s *QuotaManagerService) GetAvailableQuota(ctx context.Context,
+	request *pb.GetQuotaRequest,
+) (*pb.AvailableQuotaResponse, error) {
+	// TODO: zhaizhicheng 鉴权 只有管理员拥有权限，在创建/修改实体前查询可用配额
+	return s.quotaClient.GetAvailableQuota(ctx, request)
 }

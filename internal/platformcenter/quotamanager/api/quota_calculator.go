@@ -187,6 +187,27 @@ func (pcqm PriorityComputingQuotaMap) Sub(subtrahend PriorityComputingQuotaMap) 
 	}
 }
 
+// ToPbAvailableQuota converts the PriorityComputingQuotaMap to a map of AvailableComputingQuota protobuf messages.
+func (pcqm PriorityComputingQuotaMap) ToPbAvailableQuota() map[string]*pbcenter.AvailableComputingQuota {
+	reply := make(map[string]*pbcenter.AvailableComputingQuota)
+	for priority, computingQuotaMap := range pcqm {
+		for machineModel, quotaDetail := range computingQuotaMap {
+			if _, ok := reply[machineModel]; !ok {
+				reply[machineModel] = &pbcenter.AvailableComputingQuota{
+					AvailableQuota: make(map[string]*pbcommon.ComputingResourceSpec),
+				}
+			}
+			reply[machineModel].AvailableQuota[priority] = &pbcommon.ComputingResourceSpec{
+				MachineModel:     quotaDetail.MachineModel,
+				AcceleratorCount: quotaDetail.AcceleratorCount,
+				CpuCores:         quotaDetail.CpuCores,
+				HostMemMib:       quotaDetail.HostMemMiB,
+			}
+		}
+	}
+	return reply
+}
+
 // PbEntityQuotaToPriorityComputingQuotaMap converts a protobuf EntityQuota to a PriorityComputingQuotaMap.
 func PbEntityQuotaToPriorityComputingQuotaMap(entityQuota *pbcenter.EntityQuota) PriorityComputingQuotaMap {
 	par := make(PriorityComputingQuotaMap)

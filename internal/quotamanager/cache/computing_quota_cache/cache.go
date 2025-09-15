@@ -45,6 +45,7 @@ type ComputingQuotaCache struct {
 
 	physicalMachine      cmap.ConcurrentMap[string, *api.PhysicalMachine] // physical machine cache
 	entityIDToQuotaIDMap cmap.ConcurrentMap[string, string]               // key is entityID, value is quotaID
+	quotaPackageMap      cmap.ConcurrentMap[string, *api.QuotaPackage]    // machine model package cache
 
 	quotaNodeTree *node.TreeNode[api.PriorityComputingQuotaMap, types.UUID] // quota tree root node
 }
@@ -63,6 +64,7 @@ func (qc *ComputingQuotaCache) initialData() {
 	qc.activeJobs = make(map[types.QuotaID]map[types.JobID]*ConsumerInfo)
 	qc.physicalMachine = cmap.New[*api.PhysicalMachine]()
 	qc.entityIDToQuotaIDMap = cmap.New[string]()
+	qc.quotaPackageMap = cmap.New[*api.QuotaPackage]()
 }
 
 // GetInstance returns the singleton instance of ComputingQuotaCache.
@@ -411,4 +413,23 @@ func (qc *ComputingQuotaCache) SetQuotaRootNode(node *node.TreeNode[api.Priority
 	qc.Lock()
 	defer qc.Unlock()
 	qc.quotaNodeTree = node
+}
+
+// GetQuotaPackageByMachineModel get quota package by machine model
+func (qc *ComputingQuotaCache) GetQuotaPackageByMachineModel(machineModel string) (*api.QuotaPackage, error) {
+	if val, ok := qc.quotaPackageMap.Get(machineModel); ok {
+		return val, nil
+	}
+	quotaPackages, err := qc.accessor.ListQuotaPackages(qc.db,
+		&dbmodel.QuotaPackageQueryParam{MachineModel: machineModel})
+	if err != nil {
+		zap.S().Errorf("failed to list quota package: %v", err)
+		return nil, fmt.Errorf("failed to list quota package: %w", err)
+	}
+	if len(quotaPackages) == 0 {
+		zap.S().Infof("no quota package found, machine model: %s", machineModel)
+		return nil, fmt.Errorf("no quota package found, machine model: %s", machineModel)
+	}
+	qc.quotaPackageMap.Set(machineModel, quotaPackages[0])
+	return quotaPackages[0], nil
 }
