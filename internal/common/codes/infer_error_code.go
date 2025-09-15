@@ -201,4 +201,11 @@ var (
 		codes.Internal,
 		http.StatusInternalServerError,
 	)
+	// ReportServingTaskFailed failed to report on scoped serving tasks
+	ReportServingTaskFailed = Factory.RegisterCode(
+		"100140",
+		"ReportServingTaskFailed",
+		codes.Internal,
+		http.StatusInternalServerError,
+	)
 )

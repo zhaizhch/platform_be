@@ -367,12 +367,82 @@ class TestServingManager:
         assert status == 200, "状态过滤查询失败"
         print(f"  ✅ 状态过滤查询成功，耗时: {query_time:.3f}秒，状态=1的记录: {len(res_body.list)} 条")
 
-        print(f"\n✅ 查询测试全部通过！共测试了 {len(creation_result['successful_tasks'])} 条记录的查询性能")
+        # 测试5: 任务统计测试 - 按不同范围统计
+        print("\n测试任务统计功能...")
+
+        # 5.1 平台级统计
+        print("测试平台级统计...")
+        start_time = time.time()
+        status, _, stats_resp = client.get(
+            "/api/v2/onlineinference/report_by_state?scope_type=4",  # PLATFORM = 4
+            headers=headers
+        )
+        query_time = time.time() - start_time
+
+        assert status == 200, f"平台级统计失败，状态码: {status} 返回: {stats_resp}"
+        assert hasattr(stats_resp, 'stats'), "统计响应缺少stats字段"
+        print(f"测试任务统计功能... 返回 {stats_resp}")
+
+        platform_total = stats_resp.stats.total
+        print(f"  ✅ 平台级统计成功，耗时: {query_time:.3f}秒，总任务数: {platform_total}")
+
+        # 5.2 组织级统计
+        print("测试组织级统计...")
+        start_time = time.time()
+        status, _, stats_resp = client.get(
+            "/api/v2/onlineinference/report_by_state?scope_type=3",  # ORGANIZATION = 3
+            headers=headers
+        )
+        query_time = time.time() - start_time
+
+        assert status == 200, f"组织级统计失败，状态码: {status} 返回: {stats_resp}"
+        assert hasattr(stats_resp, 'stats'), "统计响应缺少stats字段"
+
+        org_total = stats_resp.stats.total
+        print(f"  ✅ 组织级统计成功，耗时: {query_time:.3f}秒，总任务数: {org_total}")
+
+        # 5.3 项目级统计
+        print("测试项目级统计...")
+        start_time = time.time()
+        status, _, stats_resp = client.get(
+            "/api/v2/onlineinference/report_by_state?scope_type=2",  # PROJECT = 2
+            headers=headers
+        )
+        query_time = time.time() - start_time
+
+        assert status == 200, f"项目级统计失败，状态码: {status} 返回: {stats_resp}"
+        assert hasattr(stats_resp, 'stats'), "统计响应缺少stats字段"
+
+        project_total = stats_resp.stats.total
+        print(f"  ✅ 项目级统计成功，耗时: {query_time:.3f}秒，总任务数: {project_total}")
+
+        # 5.4 验证统计数据的合理性
+        print("验证统计数据合理性...")
+        # 平台级统计应该包含所有任务
+        assert platform_total >= len(creation_result['successful_tasks']), \
+            f"平台级统计数量({platform_total})应该大于等于创建的任务数({len(creation_result['successful_tasks'])})"
+
+        # 组织级统计应该等于或小于平台级统计
+        assert org_total <= platform_total, \
+            f"组织级统计数量({org_total})应该小于等于平台级统计数量({platform_total})"
+
+        # 项目级统计应该等于或小于组织级统计
+        assert project_total <= org_total, \
+            f"项目级统计数量({project_total})应该小于等于组织级统计数量({org_total})"
+
+        print(f"  ✅ 统计数据验证通过 - 平台:{platform_total}, 组织:{org_total}, 项目:{project_total}")
+
+        print(f"\n✅ 查询和统计测试全部通过！共测试了 {len(creation_result['successful_tasks'])} 条记录的查询和统计性能")
 
         return {
             "total_records": len(creation_result['successful_tasks']),
             "project": project,
-            "organization": orgnization
+            "organization": orgnization,
+            "statistics": {
+                "platform_total": platform_total,
+                "organization_total": org_total,
+                "project_total": project_total
+            }
         }
 
     @pytest.mark.smoke

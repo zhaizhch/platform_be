@@ -89,8 +89,11 @@ func (m *MockServingTaskUsecase) StopServingTask(ctx context.Context, header *co
 	return args.Error(0)
 }
 
-func (m *MockServingTaskUsecase) ReportScopedServingTaskByState(ctx context.Context, scopeType int32, scopeID string) (map[string]int64, error) {
-	args := m.Called(ctx, scopeType, scopeID)
+func (m *MockServingTaskUsecase) ReportScopedServingTasks(ctx context.Context, param *api.ServingTaskReportParams) (map[string]int64, error) {
+	args := m.Called(ctx, param)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
 	return args.Get(0).(map[string]int64), args.Error(1)
 }
 

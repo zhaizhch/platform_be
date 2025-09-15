@@ -935,16 +935,6 @@ func (s *servingTaskMgr) StopServingTask(ctx context.Context, header *common.Hea
 	return nil
 }
 
-// ReportScopedServingTaskByState 按状态统计指定范围(scopeType, scopeID)内的推理任务数量
-func (s *servingTaskMgr) ReportScopedServingTaskByState(
-	ctx context.Context,
-	scopeType int32,
-	scopeID string,
-) (map[string]int64, error) {
-	_, _, _ = ctx, scopeType, scopeID // satisfy linter, reserved for future use
-	return nil, nil
-}
-
 // PublishServingTask 发布指定ID的推理任务为服务
 func (s *servingTaskMgr) PublishServingTask(
 	ctx context.Context,
@@ -1142,4 +1132,22 @@ func (s *servingTaskMgr) validateTaskForStart(
 	}
 
 	return mmodels, rt, nil
+}
+
+// ReportScopedServingTasks 统计指定范围内的推理任务数量
+func (s *servingTaskMgr) ReportScopedServingTasks(
+	ctx context.Context,
+	param *api.ServingTaskReportParams,
+) (map[string]int64, error) {
+	if param == nil {
+		return nil, NewErrInternalWithMessage("nil report params")
+	}
+
+	// 使用新的高效方法一次性获取所有状态统计
+	stats, err := s.taskRepo.ReportCountsByState(ctx, s.db, param)
+	if err != nil {
+		return nil, NewErrInternal(err)
+	}
+
+	return stats, nil
 }

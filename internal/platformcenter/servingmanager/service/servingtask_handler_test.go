@@ -53,9 +53,9 @@ func TestBuildServingTaskQueryParams(t *testing.T) {
 				assert.Equal(t, "test-task", params.Name)
 				assert.Equal(t, userID, params.CreatorID)
 				assert.Len(t, params.States, 3)
-				assert.Contains(t, params.States, int32(1))
-				assert.Contains(t, params.States, int32(2))
-				assert.Contains(t, params.States, int32(3))
+				assert.Contains(t, params.States, api.ServingTaskState(1))
+				assert.Contains(t, params.States, api.ServingTaskState(2))
+				assert.Contains(t, params.States, api.ServingTaskState(3))
 				assert.Equal(t, "gpu-model", params.MachineModel)
 				assert.Equal(t, "1", params.DeployMode)
 			},
@@ -956,34 +956,6 @@ func TestUnimplementedMethods(t *testing.T) {
 		assert.True(t, ok)
 		assert.Equal(t, codes.Unimplemented, rpcErr.ErrorCode)
 	})
-
-	t.Run("StartServingTask", func(t *testing.T) {
-		resp, err := s.StartServingTask(context.Background(), &pb.InferenceResourceOpRequest{})
-		assert.Nil(t, resp)
-		assert.Error(t, err)
-		rpcErr := &errors.RPCError{}
-		ok := stderrors.As(err, &rpcErr)
-		assert.True(t, ok)
-	})
-
-	t.Run("StopServingTask", func(t *testing.T) {
-		resp, err := s.StopServingTask(context.Background(), &pb.InferenceResourceOpRequest{})
-		assert.Nil(t, resp)
-		assert.Error(t, err)
-		rpcErr := &errors.RPCError{}
-		ok := stderrors.As(err, &rpcErr)
-		assert.True(t, ok)
-	})
-
-	t.Run("ReportScopedServingTaskByState", func(t *testing.T) {
-		resp, err := s.ReportScopedServingTaskByState(context.Background(), &pb.ScopedInferenceResourceOpRequest{})
-		assert.Nil(t, resp)
-		assert.Error(t, err)
-		rpcErr := &errors.RPCError{}
-		ok := stderrors.As(err, &rpcErr)
-		assert.True(t, ok)
-		assert.Equal(t, codes.Unimplemented, rpcErr.ErrorCode)
-	})
 }
 
 // TestPublishServingTask 测试发布推理任务功能
@@ -1085,4 +1057,117 @@ func TestPublishServingTask(t *testing.T) {
 		assert.Equal(t, codes.PublishFailedByConflict, rpcErr.ErrorCode)
 		mockTaskMgr.AssertExpectations(t)
 	})
+}
+
+func TestService_ReportScopedServingTaskByState(t *testing.T) {
+	tests := []struct {
+		name            string
+		req             *pb.ScopedInferenceResourceOpRequest
+		setupMocks      func(*MockServingTaskUsecase)
+		expectError     bool
+		expectStats     map[string]int64
+		expectErrorCode codes.ErrorCode
+	}{
+		{
+			name: "successful report",
+			req: &pb.ScopedInferenceResourceOpRequest{
+				Header: &commonpb.Header{
+					User: &commonpb.User{Id: 123, Username: "testuser"},
+					Context: &commonpb.Context{
+						ProjectId:        types.NewUUID().String(),
+						OrganizationId:   types.NewUUID().String(),
+						InManagementMode: false,
+					},
+				},
+				ScopeType: 3,
+			},
+			setupMocks: func(m *MockServingTaskUsecase) {
+				m.On("ReportScopedServingTasks", mock.Anything, mock.Anything).Return(map[string]int64{
+					"total":         10,
+					"undeployed":    3,
+					"deploy_failed": 1,
+					"deploying":     2,
+					"deployed":      4,
+					"scaling":       0,
+					"stopping":      0,
+				}, nil)
+			},
+			expectError: false,
+			expectStats: map[string]int64{
+				"total":         10,
+				"undeployed":    3,
+				"deploy_failed": 1,
+				"deploying":     2,
+				"deployed":      4,
+				"scaling":       0,
+				"stopping":      0,
+			},
+		},
+		{
+			name: "invalid header",
+			req: &pb.ScopedInferenceResourceOpRequest{
+				Header: &commonpb.Header{
+					User:    &commonpb.User{Id: 123, Username: "testuser"},
+					Context: &commonpb.Context{
+						// Missing required fields
+					},
+				},
+				ScopeType: 3,
+			},
+			setupMocks:      func(*MockServingTaskUsecase) {},
+			expectError:     true,
+			expectErrorCode: codes.InvalidArguments,
+		},
+		{
+			name: "usecase error",
+			req: &pb.ScopedInferenceResourceOpRequest{
+				Header: &commonpb.Header{
+					User: &commonpb.User{Id: 123, Username: "testuser"},
+					Context: &commonpb.Context{
+						ProjectId:        types.NewUUID().String(),
+						OrganizationId:   types.NewUUID().String(),
+						InManagementMode: false,
+					},
+				},
+				ScopeType: 3,
+			},
+			setupMocks: func(m *MockServingTaskUsecase) {
+				m.On("ReportScopedServingTasks", mock.Anything, mock.Anything).Return(nil, stderrors.New("usecase error"))
+			},
+			expectError:     true,
+			expectErrorCode: codes.ReportServingTaskFailed,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			mockTaskMgr := &MockServingTaskUsecase{}
+			mockSvcMgr := &MockInferServiceUsecase{}
+			s := &Service{
+				taskMgr: mockTaskMgr,
+				svcMgr:  mockSvcMgr,
+				client:  client.NewFakeExternalClient(),
+			}
+
+			if tc.setupMocks != nil {
+				tc.setupMocks(mockTaskMgr)
+			}
+
+			resp, err := s.ReportScopedServingTaskByState(context.Background(), tc.req)
+
+			if tc.expectError {
+				assert.Error(t, err)
+				assert.Nil(t, resp)
+				rpcErr := &errors.RPCError{}
+				ok := stderrors.As(err, &rpcErr)
+				assert.True(t, ok)
+				assert.Equal(t, tc.expectErrorCode, rpcErr.ErrorCode)
+			} else {
+				assert.NoError(t, err)
+				assert.NotNil(t, resp)
+				assert.Equal(t, tc.expectStats, resp.Stats)
+				mockTaskMgr.AssertExpectations(t)
+			}
+		})
+	}
 }

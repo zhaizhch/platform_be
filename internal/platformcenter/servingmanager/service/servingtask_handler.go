@@ -521,12 +521,94 @@ func handleOperateTaskError(err error) error {
 	return errors.NewRPCErrorf(_errorcode, "failed to operate serving task: %v", err)
 }
 
-// ReportScopedServingTaskByState 处理推理任务按状态统计的请求。
+// ReportScopedServingTaskByState 处理推理任务按状态统计的请求 (仅个人工作台)。
+// 权限：普通用户仅可查询自己的任务统计。
+//
+// 请求：使用 ScopedInferenceResourceOpRequest，包含统计范围信息。
+// 返回：ScopedResourceReportResponse，包含统计结果，包括total总数和各状态的数量。
+// 可能的错误：
+//   - 401 Unauthorized：未通过认证 （一般是上层拦截器负责，但调用IAM接口也可能返回该错误）
+//   - 403 PermissionDenied：无权限
+//   - 400 InvalidArguments：请求参数不合法
+//   - 500 Internal：系统内部错误
 func (s *Service) ReportScopedServingTaskByState(
-	context.Context,
-	*pb.ScopedInferenceResourceOpRequest,
+	ctx context.Context,
+	req *pb.ScopedInferenceResourceOpRequest,
 ) (*pb.ScopedResourceReportResponse, error) {
-	return nil, errors.NewRPCError(codes.Unimplemented, "method ReportScopedServingTaskByState not implemented")
+	userID, _, _, traceID := types.GetHeaderInfo(req.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+
+	// 1, 解析请求对象
+	param, err := buildScopedServingTaskReportParams(req)
+	if err != nil {
+		logger.Error(err)
+		return nil, err
+	}
+
+	logger.Debugf("request to report serving task: %+v", param)
+	// 2，TODO: 鉴权
+
+	// 3，调用业务层进行统计
+	report, err := s.taskMgr.ReportScopedServingTasks(ctx, param)
+	if err != nil {
+		logger.Error(err)
+		// 错误前面都校验过了，这里只有数据库失败
+		return nil, errors.NewRPCErrorf(codes.ReportServingTaskFailed, "failed to report serving task: %v", err)
+	}
+
+	// 4，转换数据返回
+	resp := &pb.ScopedResourceReportResponse{Stats: make(map[string]int64, len(report))}
+	for k, v := range report {
+		resp.Stats[k] = v
+	}
+
+	return resp, nil
+}
+
+// buildScopedServingTaskReportParams builds the parameters for scoped serving task operation.
+func buildScopedServingTaskReportParams(
+	req *pb.ScopedInferenceResourceOpRequest,
+) (*api.ServingTaskReportParams, error) {
+	// 获取当前的组织单元
+	orgID, projID, err := types.ExtractOrgAndProjectIDs(req.Header)
+	if err != nil {
+		return nil, err
+	}
+
+	param := &api.ServingTaskReportParams{}
+
+	// 根据请求的scope类型设置相应的范围参数 （注意： 目前仅支持按1个指定组织单元进行统计）
+	switch types.OwnerType(req.ScopeType) {
+	case types.OwnerTypePlatform:
+		// 平台级：设置orgAll为true
+		param.OrgAll = true
+		param.ProjAll = true
+		param.ScopeType = types.OwnerTypePlatform
+
+	case types.OwnerTypeOrganization:
+		if orgID.IsEmpty() {
+			return nil, errors.NewRPCError(codes.InvalidArguments, "invalid organization ID")
+		}
+		param.OrgIDs = append(param.OrgIDs, orgID)
+		param.ProjAll = true
+		param.ScopeType = types.OwnerTypeOrganization
+
+	case types.OwnerTypeProject:
+		if projID.IsEmpty() {
+			return nil, errors.NewRPCError(codes.InvalidArguments, "invalid project ID")
+		}
+		param.ProjIDs = append(param.ProjIDs, projID)
+		param.ScopeType = types.OwnerTypeProject
+
+	default:
+		return nil, errors.NewRPCError(codes.InvalidArguments, "unsupported scope type")
+	}
+
+	// 设置用户过滤
+	param.OwnerID = req.Header.User.Id // 普通用户仅查询自己
+
+	return param, nil
 }
 
 // handlePublishError 处理发布服务时的错误
@@ -653,11 +735,11 @@ func buildServingTaskQueryParams(req *pb.ListServingTaskRequest) (*api.ServingTa
 
 	if req.State != "" {
 		states := strings.Split(req.State, ",")
-		params.States = make([]int32, 0, len(states))
+		params.States = make([]api.ServingTaskState, 0, len(states))
 		for _, s := range states {
 			// 使用strconv.ParseInt并指定位数来避免整数溢出
 			if state64, err := strconv.ParseInt(s, 10, 32); err == nil {
-				params.States = append(params.States, int32(state64))
+				params.States = append(params.States, api.ServingTaskState(state64))
 			}
 		}
 	}

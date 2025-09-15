@@ -334,11 +334,11 @@ func buildInferenceServiceQueryParams(req *pb.ListInferenceServiceRequest) (*api
 
 	if req.State != "" {
 		states := strings.Split(req.State, ",")
-		params.States = make([]int32, 0, len(states))
+		params.States = make([]api.ServingTaskState, 0, len(states))
 		for _, s := range states {
 			// 使用strconv.ParseInt并指定位数来避免整数溢出
 			if state64, err := strconv.ParseInt(s, 10, 32); err == nil {
-				params.States = append(params.States, int32(state64))
+				params.States = append(params.States, api.ServingTaskState(state64))
 			}
 		}
 	}

@@ -39,8 +39,8 @@ type ServingTaskUsecase interface {
 	StartServingTask(ctx context.Context, header *common.Header, task *api.ServingTaskPO) error
 	// StopServingTask 停止指定ID的推理任务
 	StopServingTask(ctx context.Context, header *common.Header, task *api.ServingTaskPO) error
-	// ReportScopedServingTaskByState 按状态统计指定范围(scopeType, scopeID)内的推理任务数量
-	ReportScopedServingTaskByState(ctx context.Context, scopeType int32, scopeID string) (map[string]int64, error)
+	// ReportScopedServingTasks 统计指定范围内的推理任务数量
+	ReportScopedServingTasks(ctx context.Context, param *api.ServingTaskReportParams) (map[string]int64, error)
 	// PublishServingTask 发布指定ID的推理任务为服务
 	PublishServingTask(
 		ctx context.Context,
