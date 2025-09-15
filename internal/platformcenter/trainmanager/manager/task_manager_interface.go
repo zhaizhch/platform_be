@@ -14,11 +14,19 @@ import (
 type TrainTaskManagerInterface interface {
 	// GetTrainDetail 根据训练ID获取训练任务详情
 	GetTrainDetail(ctx context.Context, trainID types.UUID) (*entity.TrainDetailEntity, error)
+	// GetTrainDetailLite 根据训练ID获取训练任务的轻量级详情，只包含状态和版本信息
+	GetTrainDetailLite(ctx context.Context, trainID types.UUID) (*entity.TrainDetailEntity, error)
 	// ListTasks 根据条件获取任务列表
 	ListTasks(
 		ctx context.Context,
 		params *common.TrainServiceQueryParams,
 	) ([]*entity.TrainDetailEntity, int64, error)
+	// DeleteTrainTask 根据训练ID删除训练任务
+	DeleteTrainTask(ctx context.Context, task *entity.TrainDetailEntity) error
+	// CancelTrainTask 根据训练ID取消训练任务
+	CancelTrainTask(ctx context.Context, task *entity.TrainDetailEntity) error
+	// CreateMetrics 创建训练指标
+	CreateMetrics(ctx context.Context, metrics *[]entity.TrainMetricsDetailEntity) error
 	// ConvertToPBTrainDetail 将TrainDetailEntity转换为PB格式的TrainDetailResponse
 	ConvertToPBTrainDetail(entity *entity.TrainDetailEntity) *pb.TrainDetailResponse
 	// ConvertToPBTrainList 将TrainDetailEntity转换为PB格式的TrainListResponse

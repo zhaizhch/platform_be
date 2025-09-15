@@ -53,28 +53,6 @@ service TrainService {
     };
   }
 
-  // 获取微调训练指标
-  rpc GetFineTuneMetrics(GetTrainMetricsRequest) returns (GetTrainMetricsResponse) {
-    option (google.api.http) = {
-      get: "/api/v2/finetunes/{train_id}/metrics"
-    };
-  }
-
-  // 根据步数获取微调训练指标
-  rpc GetFineTuneMetricsByStep(GetTrainMetricsByStepRequest) returns (GetTrainMetricsResponse) {
-    option (google.api.http) = {
-      get: "/api/v2/finetunes/{train_id}/metrics/step"
-    };
-  }
-
-  // 训练指标入库
-  rpc CreateMetrics(CreateMetricsRequest) returns (aipilot.v2.common.SuccessResponse) {
-    option (google.api.http) = {
-      post: "/api/v2/metrics"
-      body: "*"
-    };
-  }
-
   /********************** 训练任务相关 **********************/
   // 创建自由训练任务
   rpc CreateTrainTask(CreateTaskRequest) returns (aipilot.v2.common.SuccessResponse) {
@@ -113,18 +91,25 @@ service TrainService {
     };
   }
 
-  // 获取自由训练指标
+  /********************** 训练指标相关 **********************/
+  // 训练指标入库
+  rpc CreateMetrics(CreateMetricsRequest) returns (aipilot.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      post: "/api/v2/trainings/metrics"
+      body: "*"
+    };
+  }
+  // 获取训练指标
   rpc GetTrainMetrics(GetTrainMetricsRequest) returns (GetTrainMetricsResponse) {
     option (google.api.http) = {
       get: "/api/v2/trainings/{train_id}/metrics"
     };
   }
 
-  // 根据步数获取自由训练指标
+  // 根据步数获取训练指标
   rpc GetTrainMetricsByStep(GetTrainMetricsByStepRequest) returns (GetTrainMetricsResponse) {
     option (google.api.http) = {
       get: "/api/v2/trainings/{train_id}/metrics/step"
     };
   }
-
 }

@@ -3,24 +3,15 @@ package service
 
 import (
 	"context"
-	stderrors "errors"
-	"strconv"
 
-	"gitlab.bjuci.io/platform-be/internal/api"
-	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/components"
-	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
-	"gitlab.bjuci.io/platform-be/internal/common/trace"
-	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/common"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/infra/external"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/manager"
 	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/trainmanager"
 
 	"github.com/prometheus/client_golang/prometheus"
-	"go.uber.org/zap"
 	"google.golang.org/grpc"
 )
 
@@ -29,7 +20,9 @@ type TrainService struct {
 	server.PlatformServiceBase
 	pb.UnimplementedTrainServiceServer
 
-	taskMgr manager.TrainTaskManagerInterface
+	taskMgr        manager.TrainTaskManagerInterface
+	trainHandler   *trainHandler
+	metricsHandler *metricsHandler
 	*trainPlatformServiceHelper
 }
 
@@ -40,6 +33,8 @@ func NewTrainService(comp components.PlatformComponents) (server.PlatformService
 
 	return &TrainService{
 		taskMgr:                    taskMgr,
+		trainHandler:               newTrainHandler(taskMgr),
+		metricsHandler:             newMetricsHandler(taskMgr),
 		trainPlatformServiceHelper: newTrainPlatformServiceHelper("TrainService"),
 	}, nil
 }
@@ -66,7 +61,7 @@ func (s *TrainService) GetFineTuneTask(
 	ctx context.Context,
 	req *pb.QueryTaskRequest,
 ) (*pb.GetTaskDetailResponse, error) {
-	return s.getTaskDetail(ctx, req, common.JobTypeFinetunes)
+	return s.trainHandler.getTaskDetail(ctx, req, common.JobTypeFinetunes)
 }
 
 // GetTrainTask 获取训练任务详情
@@ -91,62 +86,7 @@ func (s *TrainService) GetTrainTask(
 	ctx context.Context,
 	req *pb.QueryTaskRequest,
 ) (*pb.GetTaskDetailResponse, error) {
-	return s.getTaskDetail(ctx, req, common.JobTypeTrainings)
-}
-
-// getTaskDetail 是获取任务详情的公共方法
-// jobType 参数用于指定任务类型，用于日志和错误信息
-func (s *TrainService) getTaskDetail(
-	ctx context.Context,
-	req *pb.QueryTaskRequest,
-	jobType common.JobType,
-) (*pb.GetTaskDetailResponse, error) {
-	// 1, 校验并解析请求对象，获得项目ID
-	if err := types.ValidateHeader(req.Header, true, true, false, true); err != nil {
-		return nil, err
-	}
-
-	userID, _, _, traceID := types.GetHeaderInfo(req.Header)
-	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-
-	taskTypeName := "train task"
-	if jobType == common.JobTypeFinetunes {
-		taskTypeName = "fine-tune task"
-	}
-
-	zap.S().Debugf("request to get %s: %v", taskTypeName, req.GetTrainId())
-
-	// 2，对project进行通用鉴权
-	err := external.CheckAuth(ctx)
-	if err != nil {
-		zap.S().Errorf("check auth failed: %v", err)
-		return nil, err
-	}
-
-	_id := types.MustParseUUID(req.GetTrainId())
-	zap.S().Infof("starting to get %s: %v", taskTypeName, _id)
-
-	// 3，获取指定对象，并检查属主
-	_task, err := s.taskMgr.GetTrainDetail(ctx, _id)
-	if err != nil {
-		zap.S().Errorf("get train detail failed: %v", err)
-		errorCode := codes.GetTrainDetailFailed
-		switch {
-		case stderrors.Is(err, api.ErrNotFound):
-			errorCode = codes.InvalidArguments
-		case stderrors.Is(err, api.ErrPermissionDenied):
-			errorCode = codes.PermissionDenied
-		}
-
-		return nil, errors.NewRPCErrorf(errorCode, "failed to get %s: %v", taskTypeName, err)
-	}
-
-	// 4，转换DTO并返回
-	detail := s.taskMgr.ConvertToPBTrainDetail(_task)
-	return &pb.GetTaskDetailResponse{
-		TrainId:     detail.TrainId,
-		TrainDetail: detail,
-	}, nil
+	return s.trainHandler.getTaskDetail(ctx, req, common.JobTypeTrainings)
 }
 
 // ListFineTuneTasks 获取微调任务列表
@@ -170,7 +110,7 @@ func (s *TrainService) ListFineTuneTasks(
 	ctx context.Context,
 	req *pb.ListTasksRequest,
 ) (*pb.ListTasksResponse, error) {
-	return s.listTasks(ctx, req, common.JobTypeFinetunes)
+	return s.trainHandler.listTasks(ctx, req, common.JobTypeFinetunes)
 }
 
 // ListTrainTasks 获取训练任务列表
@@ -194,114 +134,135 @@ func (s *TrainService) ListTrainTasks(
 	ctx context.Context,
 	req *pb.ListTasksRequest,
 ) (*pb.ListTasksResponse, error) {
-	return s.listTasks(ctx, req, common.JobTypeTrainings)
+	return s.trainHandler.listTasks(ctx, req, common.JobTypeTrainings)
 }
 
-// listTasks 是获取任务列表的公共方法
-func (s *TrainService) listTasks(
+// DeleteFineTuneTask 删除微调任务
+//
+//	@Summary		删除微调任务
+//	@Description	根据训练ID删除微调任务，仅允许删除处于终态（成功、失败、取消）的任务
+//	@Tags			训练管理
+//	@Accept			json
+//	@Produce		proto
+//
+//	@Param			request	body		pb.QueryTaskRequest	true	"删除任务请求参数"
+//
+//	@Success		200		{object}	commonpb.SuccessResponse	"成功删除训练任务"
+//	@Failure		400		{object}	commonpb.SuccessResponse	"请求参数错误"
+//	@Failure		401		{object}	commonpb.SuccessResponse	"未授权访问"
+//	@Failure		403		{object}	commonpb.SuccessResponse	"权限不足"
+//	@Failure		404		{object}	commonpb.SuccessResponse	"任务未找到"
+//	@Failure		409		{object}	commonpb.SuccessResponse	"任务状态冲突，无法删除"
+//	@Failure		500		{object}	commonpb.SuccessResponse	"内部服务器错误"
+//
+//	@Router			/api/v2/finetunes/{train_id} [delete]
+func (s *TrainService) DeleteFineTuneTask(
 	ctx context.Context,
-	req *pb.ListTasksRequest,
-	jobType common.JobType,
-) (*pb.ListTasksResponse, error) {
-	// 1, 校验并解析请求对象，获得项目ID
-	if err := types.ValidateHeader(req.Header, true, true, false, true); err != nil {
-		return nil, err
-	}
-
-	userID, _, _, traceID := types.GetHeaderInfo(req.Header)
-	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-
-	taskTypeName := "train tasks"
-	if jobType == common.JobTypeFinetunes {
-		taskTypeName = "fine-tune tasks"
-	}
-
-	zap.S().Debugf("request to list %s: %v", taskTypeName, req)
-
-	// 2，对project进行通用鉴权
-	err := external.CheckAuth(ctx)
-	if err != nil {
-		zap.S().Errorf("check auth failed: %v", err)
-		return nil, err
-	}
-
-	// 3，构建查询参数
-	params := s.buildListTasksParams(req, userID, jobType)
-
-	// 4，查询任务列表
-	tasks, total, err := s.taskMgr.ListTasks(ctx, &params)
-	if err != nil {
-		zap.S().Errorf("list tasks failed: %v", err)
-		return nil, errors.NewRPCErrorf(codes.GetTrainDetailFailed, "failed to list %s: %v", taskTypeName, err)
-	}
-
-	// 5，转换为PB格式并返回
-	list := make([]*pb.TrainListResponse, 0, len(tasks))
-	for _, task := range tasks {
-		list = append(list, s.taskMgr.ConvertToPBTrainList(task))
-	}
-
-	return &pb.ListTasksResponse{
-		Paging: &commonpb.PagingInfo{
-			Page:     req.Paging.GetPage(),
-			PageSize: req.Paging.GetPageSize(),
-			Total:    total,
-		},
-		List: list,
-	}, nil
+	req *pb.QueryTaskRequest,
+) (*commonpb.SuccessResponse, error) {
+	return s.trainHandler.deleteTask(ctx, req, common.JobTypeFinetunes)
 }
 
-// buildListTasksParams 构建任务列表查询参数
-func (s *TrainService) buildListTasksParams(
-	req *pb.ListTasksRequest,
-	userID int64,
-	jobType common.JobType,
-) common.TrainServiceQueryParams {
-	params := common.TrainServiceQueryParams{
-		BaseQueryParams: common.BaseQueryParams{
-			Paging: types.Paging{
-				Page:     req.Paging.GetPage(),
-				PageSize: req.Paging.GetPageSize(),
-				Sort:     req.Paging.GetSort(),
-				Order:    req.Paging.GetOrder(),
-			},
-			Name:   req.GetName(),
-			UserID: userID,
-		},
-		FineTuneType:              req.GetFineTuneType(),
-		FineTuneParameterStrategy: req.GetFineTuneParameterStrategy(),
-		TrainFramework:            req.GetTrainFramework(),
-		Priority:                  req.GetPriority(),
-		JobType:                   jobType,
-	}
+// DeleteTrainTask 删除训练任务
+//
+//	@Summary		删除训练任务
+//	@Description	根据训练ID删除训练任务，仅允许删除处于终态（成功、失败、取消）的任务
+//	@Tags			训练管理
+//	@Accept			json
+//	@Produce		proto
+//
+//	@Param			request	body		pb.QueryTaskRequest	true	"删除任务请求参数"
+//
+//	@Success		200		{object}	commonpb.SuccessResponse	"成功删除训练任务"
+//	@Failure		400		{object}	commonpb.SuccessResponse	"请求参数错误"
+//	@Failure		401		{object}	commonpb.SuccessResponse	"未授权访问"
+//	@Failure		403		{object}	commonpb.SuccessResponse	"权限不足"
+//	@Failure		404		{object}	commonpb.SuccessResponse	"任务未找到"
+//	@Failure		409		{object}	commonpb.SuccessResponse	"任务状态冲突，无法删除"
+//	@Failure		500		{object}	commonpb.SuccessResponse	"内部服务器错误"
+//
+//	@Router			/api/v2/trainings/{train_id} [delete]
+func (s *TrainService) DeleteTrainTask(
+	ctx context.Context,
+	req *pb.QueryTaskRequest,
+) (*commonpb.SuccessResponse, error) {
+	return s.trainHandler.deleteTask(ctx, req, common.JobTypeTrainings)
+}
 
-	// 处理项目ID
-	if req.Header.Context.ProjectId != "" {
-		params.BaseQueryParams.ProjectID = types.MustParseUUID(req.Header.Context.ProjectId)
-	}
+// CancelFineTuneTask 取消微调任务
+//
+//	@Summary		取消微调任务
+//	@Description	根据训练ID取消微调任务，仅允许取消处于非终态的任务
+//	@Tags			训练管理
+//	@Accept			json
+//	@Produce		proto
+//
+//	@Param			request	body		pb.QueryTaskRequest	true	"取消任务请求参数"
+//
+//	@Success		200		{object}	commonpb.SuccessResponse	"成功取消训练任务"
+//	@Failure		400		{object}	commonpb.SuccessResponse	"请求参数错误"
+//	@Failure		401		{object}	commonpb.SuccessResponse	"未授权访问"
+//	@Failure		403		{object}	commonpb.SuccessResponse	"权限不足"
+//	@Failure		404		{object}	commonpb.SuccessResponse	"任务未找到"
+//	@Failure		409		{object}	commonpb.SuccessResponse	"任务状态冲突，无法取消"
+//	@Failure		500		{object}	commonpb.SuccessResponse	"内部服务器错误"
+//
+//	@Router			/api/v2/finetunes/{train_id}/cancel [post]
+func (s *TrainService) CancelFineTuneTask(
+	ctx context.Context,
+	req *pb.QueryTaskRequest,
+) (*commonpb.SuccessResponse, error) {
+	return s.trainHandler.cancelTask(ctx, req, common.JobTypeFinetunes)
+}
 
-	// 处理组织ID
-	if req.Header.Context.OrganizationId != "" {
-		params.BaseQueryParams.OrganizationID = types.MustParseUUID(req.Header.Context.OrganizationId)
-	}
+// CancelTrainTask 取消训练任务
+//
+//	@Summary		取消训练任务
+//	@Description	根据训练ID取消训练任务，仅允许取消处于非终态的任务
+//	@Tags			训练管理
+//	@Accept			json
+//	@Produce		proto
+//
+//	@Param			request	body		pb.QueryTaskRequest	true	"取消任务请求参数"
+//
+//	@Success		200		{object}	commonpb.SuccessResponse	"成功取消训练任务"
+//	@Failure		400		{object}	commonpb.SuccessResponse	"请求参数错误"
+//	@Failure		401		{object}	commonpb.SuccessResponse	"未授权访问"
+//	@Failure		403		{object}	commonpb.SuccessResponse	"权限不足"
+//	@Failure		404		{object}	commonpb.SuccessResponse	"任务未找到"
+//	@Failure		409		{object}	commonpb.SuccessResponse	"任务状态冲突，无法取消"
+//	@Failure		500		{object}	commonpb.SuccessResponse	"内部服务器错误"
+//
+//	@Router			/api/v2/trainings/{train_id}/cancel [post]
+func (s *TrainService) CancelTrainTask(
+	ctx context.Context,
+	req *pb.QueryTaskRequest,
+) (*commonpb.SuccessResponse, error) {
+	return s.trainHandler.cancelTask(ctx, req, common.JobTypeTrainings)
+}
 
-	// 处理队列ID
-	if req.GetQueueId() != "" {
-		params.QueueID = types.MustParseUUID(req.GetQueueId())
-	}
-
-	// 处理状态列表
-	if len(req.JobStatus) > 0 {
-		states := make([]int, 0, len(req.JobStatus))
-		for _, status := range req.JobStatus {
-			if state, err := strconv.Atoi(status); err == nil {
-				states = append(states, state)
-			}
-		}
-		params.BaseQueryParams.States = states
-	}
-
-	return params
+// CreateMetrics 创建训练指标
+//
+//	@Summary		创建训练指标
+//	@Description	批量创建训练任务的指标数据
+//	@Tags			训练指标
+//	@Accept			json
+//	@Produce		proto
+//
+//	@Param			request	body		pb.CreateMetricsRequest	true	"创建指标请求参数"
+//
+//	@Success		200		{object}	commonpb.SuccessResponse	"成功创建训练指标"
+//	@Failure		400		{object}	commonpb.SuccessResponse	"请求参数错误"
+//	@Failure		401		{object}	commonpb.SuccessResponse	"未授权访问"
+//	@Failure		403		{object}	commonpb.SuccessResponse	"权限不足"
+//	@Failure		500		{object}	commonpb.SuccessResponse	"内部服务器错误"
+//
+//	@Router			/api/v2/trainings/metrics [post]
+func (s *TrainService) CreateMetrics(
+	ctx context.Context,
+	req *pb.CreateMetricsRequest,
+) (*commonpb.SuccessResponse, error) {
+	return s.metricsHandler.createMetrics(ctx, req)
 }
 
 // AttachToServer binds the TrainService to the given gRPC server.

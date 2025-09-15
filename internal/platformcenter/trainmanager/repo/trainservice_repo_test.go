@@ -56,6 +56,7 @@ func (suite *TrainServiceRepoSuite) TestTrainServiceCRUD() {
 	// Get train task
 	retrievedTask, err := suite.repo.Get(context.Background(), suite.DB(), trainID)
 	suite.Nil(err)
+	suite.NotNil(retrievedTask)
 	suite.Equal(trainID, retrievedTask.TrainID)
 	suite.Equal("test_train_task", retrievedTask.Name)
 

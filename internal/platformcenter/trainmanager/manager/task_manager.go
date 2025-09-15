@@ -4,6 +4,7 @@ package manager
 import (
 	"context"
 	"errors"
+	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/common"
@@ -17,15 +18,17 @@ import (
 
 // TrainTaskManager 实现 TrainTaskManagerInterface 接口
 type TrainTaskManager struct {
-	trainRepo repo.TrainServiceRepoInterface
-	db        *gorm.DB
+	trainRepo   repo.TrainServiceRepoInterface
+	metricsRepo repo.MetricsServiceInterface
+	db          *gorm.DB
 }
 
 // NewTrainTaskManager 创建 TrainTaskManager 实例
 func NewTrainTaskManager(db *gorm.DB) TrainTaskManagerInterface {
 	return &TrainTaskManager{
-		trainRepo: repo.NewTrainServiceRepo(),
-		db:        db,
+		trainRepo:   repo.NewTrainServiceRepo(),
+		metricsRepo: repo.NewMetricsServiceRepo(),
+		db:          db,
 	}
 }
 
@@ -44,12 +47,56 @@ func (m *TrainTaskManager) GetTrainDetail(ctx context.Context, trainID types.UUI
 	return task, nil
 }
 
+// GetTrainDetailLite 根据训练ID获取训练任务的轻量级详情，只包含状态和版本信息
+func (m *TrainTaskManager) GetTrainDetailLite(
+	ctx context.Context,
+	trainID types.UUID,
+) (*entity.TrainDetailEntity, error) {
+	// 从数据库中获取训练任务的轻量级详情
+	task, err := m.trainRepo.GetLite(ctx, m.db, trainID)
+	if err != nil {
+		// 处理数据库错误，如记录不存在等
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, err
+		}
+		return nil, err
+	}
+
+	return task, nil
+}
+
 // ListTasks 根据条件获取任务列表的通用方法
 func (m *TrainTaskManager) ListTasks(
 	ctx context.Context,
 	params *common.TrainServiceQueryParams,
 ) ([]*entity.TrainDetailEntity, int64, error) {
 	return m.trainRepo.List(ctx, m.db, params)
+}
+
+// DeleteTrainTask 根据训练ID删除训练任务
+func (m *TrainTaskManager) DeleteTrainTask(ctx context.Context, task *entity.TrainDetailEntity) error {
+	// 更新任务的删除时间，实现软删除
+	task.Version++
+	task.UpdatedAt = time.Now()
+	task.DeletedAt = gorm.DeletedAt{Time: time.Now(), Valid: true}
+	// 调用仓库层的Delete方法删除任务
+	return m.trainRepo.Delete(ctx, m.db, task)
+}
+
+// CancelTrainTask 根据训练ID取消训练任务
+func (m *TrainTaskManager) CancelTrainTask(ctx context.Context, task *entity.TrainDetailEntity) error {
+	// 更新任务状态为取消中
+	task.Version++
+	task.UpdatedAt = time.Now()
+	task.TrainStatus = int32(types.Canceling)
+	// 调用仓库层的Update方法更新任务状态
+	return m.trainRepo.Update(ctx, m.db, task)
+}
+
+// CreateMetrics 创建训练指标
+func (m *TrainTaskManager) CreateMetrics(ctx context.Context, metrics *[]entity.TrainMetricsDetailEntity) error {
+	// 调用仓库层的CreateBatch方法批量创建指标
+	return m.metricsRepo.CreateBatch(ctx, m.db, metrics)
 }
 
 // ConvertToPBTrainDetail 将TrainDetailEntity转换为PB格式的TrainDetailResponse

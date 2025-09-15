@@ -9,11 +9,31 @@ import (
 
 // train manager related
 var (
-
 	// GetTrainDetailFailed means unexpected error
 	GetTrainDetailFailed = Factory.RegisterCode(
 		"890001",
 		"GetTrainDetailFailed",
+		codes.Unknown,
+		http.StatusInternalServerError)
+
+	// TrainTaskNotDeletable means the train task is not in a deletable state
+	TrainTaskNotDeletable = Factory.RegisterCode(
+		"890002",
+		"TrainTaskNotDeletable",
+		codes.FailedPrecondition,
+		http.StatusConflict)
+
+	// TrainTaskNotCancellable means the train task is not in a cancellable state
+	TrainTaskNotCancellable = Factory.RegisterCode(
+		"890003",
+		"TrainTaskNotCancellable",
+		codes.FailedPrecondition,
+		http.StatusConflict)
+
+	// CreateMetricsFailed means unexpected error when creating metrics
+	CreateMetricsFailed = Factory.RegisterCode(
+		"890004",
+		"CreateMetricsFailed",
 		codes.Unknown,
 		http.StatusInternalServerError)
 )

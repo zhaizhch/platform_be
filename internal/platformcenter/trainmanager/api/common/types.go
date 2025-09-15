@@ -39,6 +39,7 @@ type TrainServiceQueryParams struct {
 	QueueID                   types.QueueID   // 队列ID
 	Priority                  string          // 训练优先级
 	JobType                   JobType         // 任务类型
+	ProjectList               []types.UUID    // projectID 的列表
 }
 
 // TrainMetricsQueryParams 训练任务指标查询参数
