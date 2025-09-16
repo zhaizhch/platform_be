@@ -1,0 +1,25 @@
+name: AirsRedis
+kind: redis-server
+meta:
+  hostname: localhost
+  port: 6379
+  password: redispasswd
+  image: "hub.bjuci.io/ai-platform/aipilot-redis:7.0.15-amd64"
+  exposes:
+    client-conf:
+      kind: yaml-file
+      path: configs/redis/redis-client.yaml
+      content:
+        redis:
+          master:
+            serverHost: ${meta.hostname}
+            serverPort: ${meta.port}
+            maxIdle: 200
+            maxActive: 300
+            idleTimeout: 10s
+            password: ${meta.password}
+localfvt:
+  scope: session
+  patches:
+    - action: allocate-port
+      target: meta.port

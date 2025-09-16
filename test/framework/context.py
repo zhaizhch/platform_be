@@ -294,6 +294,13 @@ class Context:
 
         return inst
 
+    def redis_server(self, name):
+        """ return a redis server instance """
+        inst = self.get_instance_as_kind(name, "redis-server")
+        assert inst is not None
+
+        return inst
+
     def start_all(self, checkHealth=True):
         """ start all the servers """
         for _, inst in self._instances.items():
