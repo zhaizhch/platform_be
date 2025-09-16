@@ -14,15 +14,41 @@ import (
 	k8score "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	k8smeta "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/intstr"
 )
 
 // BuildService builds a service for the serving task.
-func BuildService(ctx *ServingContext, name string) *k8score.Service {
+func BuildService(namespace, name, modelName string) *k8score.Service {
+	_, svcName := name, modelName // AIbrix limitation (名字必须和模型一致)
 	return &k8score.Service{
 		ObjectMeta: k8smeta.ObjectMeta{
-			Name:      name,
-			Namespace: ctx.Namespace,
-			// Labels:    buildCommonLabels(ctx), // TODO: 需要根据CR的Selector来设置
+			Name:      svcName,
+			Namespace: namespace,
+			Labels: map[string]string{
+				types.ServedModelNameLabel: modelName,
+				// 安装时需要增加模型服务通用的 ServiceMonitor 配置
+				types.PrometheusDiscoveryLabel: "true",
+			},
+		},
+		Spec: k8score.ServiceSpec{
+			Ports: []k8score.ServicePort{
+				{
+					Name:       "serve",
+					Port:       8000,
+					Protocol:   k8score.ProtocolTCP,
+					TargetPort: intstr.FromInt(8000),
+				},
+				{
+					Name:       "metrics",
+					Port:       8080,
+					Protocol:   k8score.ProtocolTCP,
+					TargetPort: intstr.FromInt(8080),
+				},
+			},
+			Selector: map[string]string{
+				types.ServedModelNameLabel: modelName,
+			},
+			Type: k8score.ServiceTypeClusterIP,
 		},
 	}
 }
