@@ -55,12 +55,33 @@ func (r *DatasetVersionRepository) GetByID(ctx context.Context, tx *gorm.DB, id 
 func (r *DatasetVersionRepository) GetByDatasetID(
 	ctx context.Context,
 	tx *gorm.DB,
-	datasetID string,
+	datasetID types.UUID,
 	paging types.Paging,
 ) ([]*api.DatasetVersion, int64, error) {
-	_, _, _, _, _ = ctx, tx, datasetID, paging, r
-	// TODO: 实现根据数据集ID获取版本列表逻辑
-	return nil, 0, nil
+	var versions []*api.DatasetVersion
+	var total int64
+
+	query := tx.WithContext(ctx).Model(&api.DatasetVersion{}).
+		Where("dataset_id = ? AND deleted_at IS NULL", datasetID)
+
+	// Get total count
+	if err := query.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+
+	// Apply pagination if provided
+	if paging.Page > 0 && paging.PageSize > 0 {
+		offset := int((paging.Page - 1) * paging.PageSize)
+		limit := int(paging.PageSize)
+		query = query.Offset(offset).Limit(limit)
+	}
+
+	// Execute query
+	if err := query.Find(&versions).Error; err != nil {
+		return nil, 0, err
+	}
+
+	return versions, total, nil
 }
 
 // Update 更新版本

@@ -60,8 +60,8 @@ type DatasetListItem struct {
 
 // DatasetDetailResult 数据集详情结果
 type DatasetDetailResult struct {
-	Dataset  *api.Dataset              `json:"dataset"`
-	Versions []*DatasetVersionListItem `json:"versions"`
+	Dataset  *api.Dataset          `json:"dataset"`
+	Versions []*api.DatasetVersion `json:"versions"`
 }
 
 // DatasetVersionListItem 数据集版本摘要

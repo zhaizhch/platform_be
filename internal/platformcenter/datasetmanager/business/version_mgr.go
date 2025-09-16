@@ -267,7 +267,7 @@ func (vm *versionManager) VersionComplete(ctx context.Context, header *common.He
 	if txErr := vm.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		// Update version size and status to Quota_pending
 		version.TotalSizeBytes = result.TotalSize
-		version.Status = "Quota_pending"
+		version.Status = "quota_pending"
 		version.StoragePath = result.SoftLink
 		if err := vm.versionRepo.Update(ctx, tx, version); err != nil {
 			return err
@@ -284,7 +284,7 @@ func (vm *versionManager) VersionComplete(ctx context.Context, header *common.He
 		return NewErrInternal(txErr)
 	}
 
-	// TODO: wy 调用quotamanager进行配额校正
+	// TODO: wy 调用quotamanager进行配额校正，如果是网络问题，retryhandler中一直retry直到成功，并更新数据库为available
 	// For now, we'll skip quota management as it requires additional setup
 	/*
 		if err := vm.quotaManager.ReduceQuota(ctx, dataset.OwnerID, result.TotalSize); err != nil {
@@ -300,12 +300,10 @@ func (vm *versionManager) VersionComplete(ctx context.Context, header *common.He
 		}
 	*/
 
-	// Update version status to Available in a transaction
-	if txErr := vm.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		version.Status = "Available"
-		return vm.versionRepo.Update(ctx, tx, version)
-	}); txErr != nil {
-		return NewErrInternal(txErr)
+	// Update version status to Available without transaction since we're only updating one table
+	version.Status = "Available"
+	if err := vm.versionRepo.Update(ctx, vm.db, version); err != nil {
+		return NewErrInternal(err)
 	}
 
 	return nil

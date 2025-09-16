@@ -70,6 +70,35 @@ func (s *DatasetManagerService) ListDatasets(
 
 // GetDataset retrieves a specific dataset by ID
 func (s *DatasetManagerService) GetDataset(ctx context.Context, request *pb.GetDatasetRequest) (*pb.Dataset, error) {
+	if err := types.ValidateHeader(request.Header, true, false, false, false); err != nil {
+		return nil, err
+	}
+
+	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+
+	// Log the incoming request for debugging and auditing
+	logger.Infof("GetDataset request received: %+v", request.GetDatasetId())
+
+	datasetID := types.MustParseUUID(request.DatasetId)
+	// Handle include_versions field - if not provided, default to true
+	includeVersions := true
+	if request.IncludeVersions != nil {
+		includeVersions = *request.IncludeVersions
+	}
+
+	// TODO: wy 检查用户viewproject的权限
+
+	// Call business layer to get dataset
+	result, err := s.datasetManager.GetDataset(ctx, datasetID, includeVersions)
+	if err != nil {
+		return nil, err
+	}
+
+	// Convert business layer result to protobuf response
+	response := convertDatasetResultToProto(result, includeVersions)
+	return response, nil
 	_, _ = ctx, request
 	return nil, commonerrors.NewRPCError(codes.Unimplemented, "method GetDataset not implemented")
 }

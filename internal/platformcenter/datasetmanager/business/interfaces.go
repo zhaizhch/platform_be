@@ -29,7 +29,7 @@ type DatasetManager interface {
 	ListDatasets(ctx context.Context, paging types.Paging, filter *api.DatasetFilter) (*[]DatasetListItem, int64, error)
 
 	// GetDataset 获取数据集详情
-	GetDataset(ctx context.Context, datasetID string, includeVersions bool) (*DatasetDetailResult, error)
+	GetDataset(ctx context.Context, datasetID types.UUID, includeVersions bool) (*DatasetDetailResult, error)
 
 	// UpdateDataset 更新数据集
 	UpdateDataset(ctx context.Context, datasetID string, updateInfo *DatasetUpdateInfo) error

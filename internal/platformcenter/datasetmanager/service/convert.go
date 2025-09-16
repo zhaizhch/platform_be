@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"time"
+
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
@@ -201,4 +203,56 @@ func setHeaderInfo(entity *api.Dataset, request *pb.CreateDatasetRequest) error 
 	entity.OwnerID = userID
 
 	return nil
+}
+
+// convertDatasetResultToProto converts a DatasetDetailResult to a protobuf Dataset response
+func convertDatasetResultToProto(result *business.DatasetDetailResult, includeVersions bool) *pb.Dataset {
+	response := &pb.Dataset{
+		DatasetItem: &pb.DatasetListItem{
+			Id:             result.Dataset.ID.String(),
+			Name:           result.Dataset.Name,
+			CreatorId:      result.Dataset.CreatorID,
+			OrganizationId: result.Dataset.OrganizationID.String(),
+			ProjectId:      result.Dataset.ProjectID.String(),
+			CreatedAt:      result.Dataset.CreatedAt.Format(time.RFC3339),
+			UpdatedAt:      result.Dataset.UpdatedAt.Format(time.RFC3339),
+		},
+		SourceName: result.Dataset.SourceName,
+	}
+
+	// Add description if it exists
+	if result.Dataset.Description != nil {
+		response.Description = *result.Dataset.Description
+	}
+
+	// Add available at if it exists
+	if result.Dataset.AvailableAt != nil {
+		response.DatasetItem.AvailableAt = result.Dataset.AvailableAt.Format(time.RFC3339)
+	}
+
+	// Add versions if requested and available
+	if includeVersions && result.Versions != nil {
+		response.VersionItems = make([]*pb.DatasetVersionListItem, len(result.Versions))
+		for i, version := range result.Versions {
+			response.VersionItems[i] = &pb.DatasetVersionListItem{
+				Id:             version.ID.String(),
+				DatasetId:      version.DatasetID.String(),
+				Name:           version.Name,
+				InputSizeBytes: version.InputSizeBytes,
+				TotalSizeBytes: version.TotalSizeBytes,
+				CreatedAt:      version.CreatedAt.Format(time.RFC3339),
+				UpdatedAt:      version.UpdatedAt.Format(time.RFC3339),
+				Status:         version.Status,
+				ImportMethod:   version.ImportMethod,
+				StoragePath:    version.StoragePath,
+			}
+
+			// Add available at if it exists
+			if version.AvailableAt != nil {
+				response.VersionItems[i].AvailableAt = version.AvailableAt.Format(time.RFC3339)
+			}
+		}
+	}
+
+	return response
 }

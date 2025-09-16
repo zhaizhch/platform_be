@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
@@ -19,20 +20,62 @@ import (
 
 // datasetManager 数据集管理业务实现
 type datasetManager struct {
-	db                *gorm.DB
-	datasetRepo       repo.DatasetRepoInterface
-	versionRepo       repo.DatasetVersionRepoInterface
-	versionSourceRepo repo.DatasetVersionSourceRepoInterface
+	db          *gorm.DB
+	datasetRepo repo.DatasetRepoInterface
+	versionRepo repo.DatasetVersionRepoInterface
 }
 
 // NewDatasetManager 创建数据集管理业务实例
 func NewDatasetManager(db *gorm.DB) DatasetManager {
 	return &datasetManager{
-		db:                db,
-		datasetRepo:       repo.NewDatasetRepository(),
-		versionRepo:       repo.NewDatasetVersionRepository(),
-		versionSourceRepo: repo.NewDatasetVersionSourceRepository(db),
+		db:          db,
+		datasetRepo: repo.NewDatasetRepository(db),
+		versionRepo: repo.NewDatasetVersionRepository(db),
 	}
+}
+
+// formatTimePtr formats a time pointer to RFC3339 string, or empty string if nil
+func formatTimePtr(t *time.Time) string {
+	if t == nil {
+		return ""
+	}
+	return t.Format(time.RFC3339)
+}
+
+// GetDataset 获取数据集详情
+func (dm *datasetManager) GetDataset(
+	ctx context.Context,
+	datasetID types.UUID,
+	includeVersions bool,
+) (*DatasetDetailResult, error) {
+
+	// Get dataset from repository
+	dataset, err := dm.datasetRepo.GetByID(ctx, dm.db, datasetID)
+	if err != nil {
+		if err == gorm.ErrRecordNotFound {
+			return nil, NewErrNotFound("dataset", datasetID)
+		}
+		return nil, NewErrInternal(err)
+	}
+
+	// TODO: wy Check dataset ownership/permissions (私有、共享)
+
+	result := &DatasetDetailResult{
+		Dataset: dataset,
+	}
+
+	// If includeVersions is true, get associated versions
+	if includeVersions {
+		// Get versions from repository
+		versions, _, err := dm.versionRepo.GetByDatasetID(ctx, dm.db, datasetID, types.Paging{})
+		if err != nil {
+			return nil, NewErrInternal(err)
+		}
+
+		result.Versions = versions
+	}
+
+	return result, nil
 }
 
 // CreateDataset 创建数据集
@@ -115,21 +158,6 @@ func (dm *datasetManager) ListDatasets(
 	// 4. 返回结果
 	_, _, _ = ctx, paging, filter
 	return nil, 0, nil
-}
-
-// GetDataset 获取数据集详情
-func (dm *datasetManager) GetDataset(
-	ctx context.Context,
-	datasetID string,
-	includeVersions bool,
-) (*DatasetDetailResult, error) {
-	// TODO: 实现获取数据集详情的业务逻辑
-	// 1. 权限检查
-	// 2. 根据ID查询数据集
-	// 3. 如果includeVersions为true，查询关联的版本信息
-	// 4. 返回结果
-	_, _, _ = ctx, datasetID, includeVersions
-	return nil, nil
 }
 
 // UpdateDataset 更新数据集
