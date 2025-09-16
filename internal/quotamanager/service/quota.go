@@ -5,10 +5,12 @@ import (
 	"fmt"
 
 	commonapi "gitlab.bjuci.io/platform-be/internal/api"
+	"gitlab.bjuci.io/platform-be/internal/common/client"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	"gitlab.bjuci.io/platform-be/internal/quotamanager/manager"
+	"gitlab.bjuci.io/platform-be/internal/storagemanager/filesystem"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbcenter "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
@@ -28,9 +30,12 @@ type QuotaManagerService struct {
 }
 
 // NewQuotaManagerService  create a new quota-manager service
-func NewQuotaManagerService(db *gorm.DB) (server.PlatformService, error) {
+func NewQuotaManagerService(db *gorm.DB,
+	fileSystem filesystem.FileSystem,
+	resourceClient client.ResourceClientOperation,
+) (server.PlatformService, error) {
 	return &QuotaManagerService{
-		manager: manager.NewInternalQuotaManager(db),
+		manager: manager.NewInternalQuotaManager(db, fileSystem, resourceClient),
 	}, nil
 }
 

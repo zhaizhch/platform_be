@@ -7,11 +7,13 @@ import (
 	"github.com/stretchr/testify/suite"
 
 	commonapi "gitlab.bjuci.io/platform-be/internal/api"
+	"gitlab.bjuci.io/platform-be/internal/common/client"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/manager"
+	"gitlab.bjuci.io/platform-be/internal/storagemanager/filesystem/mock"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbcenter "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
@@ -38,7 +40,11 @@ func TestQuotaManager(t *testing.T) {
 
 func (suite *QuotaManagerSuite) SetupSuite() {
 	suite.DatabaseSuite.SetupSuite()
-	suite.manager = NewInternalQuotaManager(suite.DB())
+	fileSystem := mock.NewMock()
+	resourceClient := client.NewResourceClientOrDie(&client.ResourceClientOptions{
+		FakeK8S: true,
+	})
+	suite.manager = NewInternalQuotaManager(suite.DB(), fileSystem, resourceClient)
 	suite.externalManager = manager.NewQuotaManager(suite.DB())
 }
 

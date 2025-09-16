@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strconv"
 
+	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+
 	v1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -27,6 +29,41 @@ type ResourceSpec struct {
 	//for platform/organization/project levels' queue, the cpu and memory are the sum value from multiple quotas
 	Cpu        int
 	MemoryMibs int64
+}
+
+// Add  two ResourceSpec together and return a new ResourceSpec
+func Add(addend1, addend2 *ResourceSpec) ResourceSpec {
+	var res ResourceSpec
+	r1GpuMap := make(map[v1.ResourceName]int)
+	r2GpuMap := make(map[v1.ResourceName]int)
+	for _, gpu := range addend1.Gpu {
+		r1GpuMap[gpu.Name] += gpu.Cores
+	}
+	for _, gpu := range addend2.Gpu {
+		r2GpuMap[gpu.Name] += gpu.Cores
+	}
+	for gpuName, cores := range r2GpuMap {
+		r1GpuMap[gpuName] += cores
+	}
+	for resourceName, gpuCores := range r1GpuMap {
+		res.Gpu = append(res.Gpu, GPURes{
+			Name:  resourceName,
+			Cores: gpuCores,
+		})
+	}
+	res.Cpu = addend1.Cpu + addend2.Cpu
+	res.MemoryMibs = addend1.MemoryMibs + addend2.MemoryMibs
+	return res
+}
+
+// AddPbResourceSpec add a new kind of machineModel resourceSpec
+func (r *ResourceSpec) AddPbResourceSpec(resourceSpec *pbcommon.ComputingResourceSpec) {
+	r.Cpu += int(resourceSpec.CpuCores)
+	r.MemoryMibs += resourceSpec.HostMemMib
+	r.Gpu = append(r.Gpu, GPURes{
+		Name:  v1.ResourceName(resourceSpec.MachineModel),
+		Cores: int(resourceSpec.AcceleratorCount),
+	})
 }
 
 // VolcanoQueueSpec define values used in volcano's queue spec
@@ -107,6 +144,18 @@ func (rc *resourceClient) UpdateQueueResources(
 		return fmt.Errorf("failed to update queue %s: %v", queueName, err)
 	}
 
+	return nil
+}
+
+// UpdateQueue update a Volcano queue, used for rollback
+func (rc *resourceClient) UpdateQueue(ctx context.Context, queue *v1beta1.Queue) error {
+	if queue == nil {
+		return fmt.Errorf("queue cannot be nil")
+	}
+	_, err := rc.GetQueueClient().Update(ctx, queue, metav1.UpdateOptions{})
+	if err != nil {
+		return fmt.Errorf("failed to update queue %s: %w", queue.Name, err)
+	}
 	return nil
 }
 

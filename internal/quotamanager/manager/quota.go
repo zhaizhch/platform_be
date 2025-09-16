@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	commonapi "gitlab.bjuci.io/platform-be/internal/api"
+	"gitlab.bjuci.io/platform-be/internal/common/client"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
@@ -15,6 +16,7 @@ import (
 	cache "gitlab.bjuci.io/platform-be/internal/quotamanager/cache/computing_quota_cache"
 	"gitlab.bjuci.io/platform-be/internal/quotamanager/cache/node"
 	storagequotacache "gitlab.bjuci.io/platform-be/internal/quotamanager/cache/storage_quota_cache"
+	"gitlab.bjuci.io/platform-be/internal/storagemanager/filesystem"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbcenter "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
@@ -30,10 +32,15 @@ type InternalQuotaManager struct {
 	accessor            dbmodel.QuotaAccessor
 	computingQuotaCache cache.Cache
 	storageQuotaCache   storagequotacache.Cache
+	fileSystem          filesystem.FileSystem
+	resourceClient      client.ResourceClientOperation
 }
 
 // NewInternalQuotaManager creates a new instance of InternalQuotaManager.
-func NewInternalQuotaManager(db *gorm.DB) *InternalQuotaManager {
+func NewInternalQuotaManager(db *gorm.DB,
+	fileSystem filesystem.FileSystem,
+	resourceClient client.ResourceClientOperation,
+) *InternalQuotaManager {
 	accessor := dbmodel.NewQuotaAccessor()
 	computingQuotaCache := cache.GetInstance()
 	computingQuotaCache.Initialize(db, accessor)
@@ -44,6 +51,8 @@ func NewInternalQuotaManager(db *gorm.DB) *InternalQuotaManager {
 		accessor:            accessor,
 		computingQuotaCache: computingQuotaCache,
 		storageQuotaCache:   storageCache,
+		fileSystem:          fileSystem,
+		resourceClient:      resourceClient,
 	}
 }
 
@@ -71,8 +80,46 @@ func (m *InternalQuotaManager) CreateQuota(ctx context.Context, request *pbcente
 	quotaOwnerBinding := m.buildQuotaOwnerBinding(request, quotaID, userID, organizationID, projectID)
 	storageQuotas := m.buildStorageQuotas(request, userID, organizationID, projectID)
 
+	// 如果失败，则进行rollback
+	defer func() {
+		if err != nil {
+			m.rollbackCreateDirectory(ctx, organizationID.String(), projectID.String(), false)
+			m.rollbackCreateDirectory(ctx, organizationID.String(), projectID.String(), true)
+			m.rollbackCreateQueue(ctx, request.EntityQuota.EntityId)
+		}
+	}()
+	// 注：只为叶子节点设置硬quota
+	// 创建存储目录
+	if request.EntityQuota.EntityType != string(commonapi.Queue) {
+		if err = m.createDirectory(ctx, organizationID.String(), projectID.String(), false); err != nil {
+			logger.Errorf("create storage directory error: %v", err)
+			return quotaIDStr,
+				errors.NewRPCErrorf(codes.CreateDirErr, "create storage directory error: %v", err)
+		}
+		// 创建公共存储目录
+		if err = m.createDirectory(ctx, organizationID.String(), projectID.String(), true); err != nil {
+			logger.Errorf("create public storage directory error: %v", err)
+			return quotaIDStr,
+				errors.NewRPCErrorf(codes.CreateDirErr, "create public storage directory error: %v", err)
+		}
+	}
+	// 创建volcano
+	_, parentEntityID := buildParentEntityQueryParam(request)
+	deserved, capability := buildResourceSpec(request.EntityQuota)
+	annotations := buildAnnotations(request.EntityQuota.EntityType, request.EntityQuota.EntityName)
+	if err = m.resourceClient.CreateQueue(ctx, &client.VolcanoQueueSpec{
+		Name:            request.EntityQuota.EntityId,
+		ParentQueueName: parentEntityID.String(),
+		Annotations:     annotations,
+		Reclaimable:     true,
+		Deserved:        deserved,
+		Capability:      capability,
+	}); err != nil {
+		logger.Errorf("create queue error: %v", err)
+		return quotaIDStr, errors.NewRPCErrorf(codes.CreateVolcanoQueueErr, "create queue error: %v", err)
+	}
 	// Create the quota, quota items, and quota owner binding in a transaction
-	txErr := m.db.Transaction(func(tx *gorm.DB) error {
+	err = m.db.Transaction(func(tx *gorm.DB) error {
 		logger.Infof("create quota, quotaID: %s, userID: %d, organizationID: %s, projectID: %s",
 			quotaID.String(), userID, organizationID.String(), projectID.String())
 		if err = m.accessor.CreateQuota(tx, quota); err != nil {
@@ -94,16 +141,13 @@ func (m *InternalQuotaManager) CreateQuota(ctx context.Context, request *pbcente
 				return fmt.Errorf("create storage quotas error")
 			}
 		}
-		// TODO: 创建相关文件夹
-		m.updateCache(request, quotaID, quotaItems)
 		logger.Infof("create queue quota in cache completedly, quotaID: %s", quotaID.String())
-		// TODO 创建volcano queue
-		// 注：只为叶子节点设置硬quota
 		return nil
 	})
-	if txErr != nil {
-		return quotaIDStr, errors.NewRPCErrorf(codes.CreateQuotaErr, "create quota transaction error: %v", txErr)
+	if err != nil {
+		return quotaIDStr, errors.NewRPCErrorf(codes.CreateQuotaErr, "create quota transaction error: %v", err)
 	}
+	m.updateCache(request, quotaID, quotaItems)
 	logger.Infof("create quota successfully, entityID: %+v", request.EntityQuota.EntityId)
 	return quotaID.String(), nil
 }
@@ -366,9 +410,6 @@ func buildParentEntityQueryParam(request *pbcenter.CreateQuotaRequest) (parentEn
 		parentEntityType = commonapi.Organization
 		parentEntityID = types.MustParseUUID(request.EntityQuota.OrganizationId)
 	case string(commonapi.Queue):
-		parentEntityType = commonapi.Project
-		parentEntityID = types.MustParseUUID(request.EntityQuota.ProjectId)
-	default:
 		parentEntityType = commonapi.Project
 		parentEntityID = types.MustParseUUID(request.EntityQuota.ProjectId)
 	}

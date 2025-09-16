@@ -2,10 +2,14 @@ package main
 
 import (
 	"flag"
+
 	"gitlab.bjuci.io/platform-be/internal/common/client"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	pmcsrv "gitlab.bjuci.io/platform-be/internal/projectmanager/service"
 	"gitlab.bjuci.io/platform-be/internal/quotamanager/service"
+	"gitlab.bjuci.io/platform-be/internal/storagemanager/filesystem"
+	"gitlab.bjuci.io/platform-be/internal/storagemanager/filesystem/local"
+	"gitlab.bjuci.io/platform-be/internal/storagemanager/filesystem/mock"
 
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
@@ -19,6 +23,7 @@ type arguments struct {
 
 	LogLevel   int
 	ConfigPath string
+	HostRoot   string
 
 	CenterEndpoint string
 
@@ -27,6 +32,7 @@ type arguments struct {
 
 	FakeK8SClient             bool
 	FakeCenterComponentClient bool
+	MockFileSystem            bool
 }
 
 func parseArguments() (args arguments) {
@@ -45,6 +51,9 @@ func parseArguments() (args arguments) {
 
 	flag.BoolVar(&args.FakeK8SClient, "fake-k8s-client", false, "quota manager with fake k8s client environment")
 	flag.BoolVar(&args.FakeCenterComponentClient, "fake-center-client", false, "quota manager with fake center client environment")
+	flag.BoolVar(&args.MockFileSystem, "mock-file-system", false,
+		"quota manager with fake filesystem environment")
+	flag.StringVar(&args.HostRoot, "host-root", "", "host root path for file system")
 
 	flag.Parse()
 
@@ -75,7 +84,16 @@ func main() {
 		panic(err)
 	}
 
-	quotaService, _ := service.NewQuotaManagerService(quotaServer.GetComponents().GetDB())
+	var fileSystem filesystem.FileSystem
+	if args.MockFileSystem {
+		fileSystem = mock.NewMock()
+	} else {
+		fileSystem = local.NewLocal(args.HostRoot)
+	}
+
+	quotaService, _ := service.NewQuotaManagerService(quotaServer.GetComponents().GetDB(),
+		fileSystem,
+		quotaServer.GetResourceClient())
 	pmcService, _ := pmcsrv.NewPMCService(quotaServer.GetComponents(), quotaServer.GetResourceClient())
 
 	quotaServer.RegisterService(quotaService)

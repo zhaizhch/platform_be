@@ -6,9 +6,11 @@ import (
 	"testing"
 
 	commonapi "gitlab.bjuci.io/platform-be/internal/api"
+	"gitlab.bjuci.io/platform-be/internal/common/client"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
 	cache "gitlab.bjuci.io/platform-be/internal/quotamanager/cache/computing_quota_cache"
+	"gitlab.bjuci.io/platform-be/internal/storagemanager/filesystem/mock"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
 
@@ -35,7 +37,11 @@ func TestComputingQuotaManager(t *testing.T) {
 
 func (suite *ComputingQuotaManagerSuite) SetupSuite() {
 	suite.DatabaseSuite.SetupSuite()
-	suite.manager = NewInternalQuotaManager(suite.DB())
+	fileSystem := mock.NewMock()
+	resourceClient := client.NewResourceClientOrDie(&client.ResourceClientOptions{
+		FakeK8S: true,
+	})
+	suite.manager = NewInternalQuotaManager(suite.DB(), fileSystem, resourceClient)
 }
 
 func (suite *ComputingQuotaManagerSuite) TearDownSuite() {

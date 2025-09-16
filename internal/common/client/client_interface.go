@@ -32,6 +32,7 @@ type ResourceClientOperation interface {
 		updatedDeserved *ResourceSpec,
 		updatedCapability *ResourceSpec,
 	) error
+	UpdateQueue(ctx context.Context, queue *v1beta1.Queue) error
 	DeleteQueue(ctx context.Context, queueName string, failOnNotExist bool) error
 	GetQueue(ctx context.Context, queueName string, failOnNotExist bool) (*v1beta1.Queue, error)
 }
@@ -59,7 +60,7 @@ func NewResourceClientOrDie(clientOpt *ResourceClientOptions) ResourceClientOper
 		} else {
 			qmClient = FakeQMInstance
 		}
-		
+
 		rc = &resourceClient{
 			kubeClient:         kubernetes.NewForConfigOrDie(cfg),
 			volcanoClient:      vcclientset.NewForConfigOrDie(cfg),

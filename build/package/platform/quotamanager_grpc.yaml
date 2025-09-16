@@ -38,3 +38,4 @@ localfvt:
       values:
         fake-k8s-client: true
         log-level: 0
+        mock-file-system: true

@@ -105,7 +105,7 @@ const (
 // QuotaSetting holds core params to add/update directory quota
 type QuotaSetting struct {
 	MaxSize  int64  `json:"maxsize"`  // 最大容量（非负整数，0表示无限制）
-	SizeType string `json:"sizeType"` // 容量单位（MB,GB,TB,PB）
+	SizeType string `json:"sizeType"` // 容量单位（MiB,GiB,TiB,PiB）
 	Soft     bool   `json:"soft"`     // 是否设置为软配额，true软配额可以写超，无限制；false下不可写超。
 }
 
