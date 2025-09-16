@@ -101,6 +101,7 @@ type ModelRevisionEntity struct {
 
 	// 时间和状态字段
 	AvailableAt *time.Time `json:"available_at" gorm:"column:available_at"`                                                                    // 版本可用时间，可选
+	// TODO Revision State 可能会扩展包括Job和工单的状态
 	State       string     `json:"state"        gorm:"column:state;not null;size:50;check:state IN ('IMPORTING', 'AVAILABLE', 'UNAVAILABLE')"` // 版本状态，限定枚举值
 
 	// 导入相关字段

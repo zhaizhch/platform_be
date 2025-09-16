@@ -3,11 +3,11 @@ package repo
 import (
 	"context"
 	"errors"
+	"fmt"
 
-	"gitlab.bjuci.io/platform-be/internal/common/codes"
-	pkgerrors "gitlab.bjuci.io/platform-be/internal/common/errors"
+	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
+	modelrepoapi "gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/debug"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
 
@@ -34,7 +34,7 @@ func (r *modelRevisionRepoImpl) CreateModelRevision(
 	revision *domain.ModelRevisionEntity,
 ) (*domain.ModelRevisionEntity, error) {
 	if revision == nil {
-		return nil, pkgerrors.NewRPCErrorf(codes.InvalidArguments, "revision entity is nil")
+		return nil, fmt.Errorf("%w: revision entity is nil", api.ErrInternal)
 	}
 
 	// 使用传入的事务或默认数据库连接
@@ -49,55 +49,35 @@ func (r *modelRevisionRepoImpl) CreateModelRevision(
 	// 验证实体
 	if err := debug.ValidateModelRevisionForCreation(revision); err != nil {
 		zap.S().Debugf("Validation failed: %v", err)
-		return nil, pkgerrors.NewRPCErrorf(codes.InvalidArguments, "validation failed: %v", err)
+		return nil, fmt.Errorf("%w: %w", api.ErrValidation, err)
 	}
 
 	// 检查ModelID对应的模型是否存在
 	var modelExists bool
 	if err := db.WithContext(ctx).Model(&domain.ModelEntity{}).Select("count(*) > 0").Where("id = ?", revision.ModelID).Find(&modelExists).Error; err != nil {
 		zap.S().Debugf("Failed to check model existence: %v", err)
-		return nil, pkgerrors.NewRPCErrorf(
-			codes.ModelRepoFailOnDBOperations,
-			"failed to check model existence: %v",
-			err,
-		)
+		return nil, fmt.Errorf("failed to check model existence: %w", err)
 	}
 	if !modelExists {
 		zap.S().Debugf("Model with ID %s does not exist", revision.ModelID.String())
-		return nil, pkgerrors.NewRPCErrorf(
-			codes.InvalidArguments,
-			"model with id %s does not exist",
-			revision.ModelID.String(),
-		)
+		return nil, fmt.Errorf("model with id %s does not exist", revision.ModelID.String())
 	}
 
 	// 检查SourceID对应的源是否存在
 	var sourceExists bool
 	if err := db.WithContext(ctx).Model(&domain.ModelRevisionSourceEntity{}).Select("count(*) > 0").Where("id = ?", revision.SourceID).Find(&sourceExists).Error; err != nil {
 		zap.S().Debugf("Failed to check source existence: %v", err)
-		return nil, pkgerrors.NewRPCErrorf(
-			codes.ModelRepoFailOnDBOperations,
-			"failed to check source existence: %v",
-			err,
-		)
+		return nil, fmt.Errorf("failed to check source existence: %w", err)
 	}
 	if !sourceExists {
 		zap.S().Debugf("Source with ID %s does not exist", revision.SourceID.String())
-		return nil, pkgerrors.NewRPCErrorf(
-			codes.InvalidArguments,
-			"source with id %s does not exist",
-			revision.SourceID.String(),
-		)
+		return nil, fmt.Errorf("source with id %s does not exist", revision.SourceID.String())
 	}
 
 	// 执行创建操作
 	if err := db.WithContext(ctx).Create(revision).Error; err != nil {
 		zap.S().Debugf("Failed to create model revision: %v", err)
-		return nil, pkgerrors.NewRPCErrorf(
-			codes.ModelRepoFailOnDBOperations,
-			"failed to create model revision: %v",
-			err,
-		)
+		return nil, fmt.Errorf("failed to create model revision: %w", err)
 	}
 
 	zap.S().Debugf("Successfully created model revision with ID: %s", revision.ID.String())
@@ -111,7 +91,7 @@ func (r *modelRevisionRepoImpl) GetModelRevisionByID(
 	id *types.UUID,
 ) (*domain.ModelRevisionEntity, error) {
 	if id == nil {
-		return nil, pkgerrors.NewRPCErrorf(codes.InvalidArguments, "revision id is nil")
+		return nil, fmt.Errorf("%w: revision id is nil", api.ErrValidation)
 	}
 
 	db := tx
@@ -124,7 +104,7 @@ func (r *modelRevisionRepoImpl) GetModelRevisionByID(
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil
 		}
-		return nil, pkgerrors.NewRPCErrorf(codes.ModelRepoFailOnDBOperations, "failed to get revision by id: %v", err)
+		return nil, fmt.Errorf("failed to get revision by id: %w", err)
 	}
 
 	return &revision, nil
@@ -137,7 +117,7 @@ func (r *modelRevisionRepoImpl) UpdateModelRevision(
 	revision *domain.ModelRevisionEntity,
 ) (*domain.ModelRevisionEntity, error) {
 	if revision == nil {
-		return nil, pkgerrors.NewRPCErrorf(codes.InvalidArguments, "revision entity is nil")
+		return nil, fmt.Errorf("%w: revision entity is nil", api.ErrInternal)
 	}
 
 	db := tx
@@ -146,7 +126,7 @@ func (r *modelRevisionRepoImpl) UpdateModelRevision(
 	}
 
 	if err := db.WithContext(ctx).Save(revision).Error; err != nil {
-		return nil, pkgerrors.NewRPCErrorf(codes.ModelRepoFailOnDBOperations, "failed to update revision: %v", err)
+		return nil, fmt.Errorf("failed to update revision: %w", err)
 	}
 
 	return revision, nil
@@ -155,7 +135,7 @@ func (r *modelRevisionRepoImpl) UpdateModelRevision(
 // DeleteModelRevision 删除模型版本
 func (r *modelRevisionRepoImpl) DeleteModelRevision(ctx context.Context, tx *gorm.DB, id *types.UUID) error {
 	if id == nil {
-		return pkgerrors.NewRPCErrorf(codes.InvalidArguments, "revision id is nil")
+		return fmt.Errorf("%w: revision id is nil", api.ErrValidation)
 	}
 
 	db := tx
@@ -164,7 +144,7 @@ func (r *modelRevisionRepoImpl) DeleteModelRevision(ctx context.Context, tx *gor
 	}
 
 	if err := db.WithContext(ctx).Where("id = ?", id).Delete(&domain.ModelRevisionEntity{}).Error; err != nil {
-		return pkgerrors.NewRPCErrorf(codes.ModelRepoFailOnDBOperations, "failed to delete revision: %v", err)
+		return fmt.Errorf("failed to delete revision: %w", err)
 	}
 
 	return nil
@@ -174,7 +154,7 @@ func (r *modelRevisionRepoImpl) DeleteModelRevision(ctx context.Context, tx *gor
 func (r *modelRevisionRepoImpl) ListModelRevisions(
 	ctx context.Context,
 	tx *gorm.DB,
-	req *api.ListModelRevisionsRequest,
+	req *modelrepoapi.ListModelRevisionsRequest,
 ) ([]*domain.ModelRevisionEntity, int64, error) {
 	db := tx
 	if db == nil {
@@ -188,7 +168,7 @@ func (r *modelRevisionRepoImpl) ListModelRevisions(
 		if req.ModelID != "" {
 			modelUUID, err := types.ParseUUID(req.ModelID)
 			if err != nil {
-				return nil, 0, pkgerrors.NewRPCErrorf(codes.InvalidArguments, "invalid model id: %v", err)
+				return nil, 0, fmt.Errorf("invalid model id: %w", err)
 			}
 			query = query.Where("model_id = ?", modelUUID)
 		}
@@ -197,7 +177,7 @@ func (r *modelRevisionRepoImpl) ListModelRevisions(
 	// 获取总数
 	var total int64
 	if err := query.Count(&total).Error; err != nil {
-		return nil, 0, pkgerrors.NewRPCErrorf(codes.ModelRepoFailOnDBOperations, "failed to count revisions: %v", err)
+		return nil, 0, fmt.Errorf("failed to count revisions: %w", err)
 	}
 
 	// 应用分页
@@ -215,7 +195,7 @@ func (r *modelRevisionRepoImpl) ListModelRevisions(
 	// 获取数据
 	var revisions []*domain.ModelRevisionEntity
 	if err := query.Find(&revisions).Error; err != nil {
-		return nil, 0, pkgerrors.NewRPCErrorf(codes.ModelRepoFailOnDBOperations, "failed to list revisions: %v", err)
+		return nil, 0, fmt.Errorf("failed to list revisions: %w", err)
 	}
 
 	return revisions, total, nil
@@ -228,7 +208,7 @@ func (r *modelRevisionRepoImpl) GetModelRevisionsByModelID(
 	modelID *types.UUID,
 ) ([]*domain.ModelRevisionEntity, error) {
 	if modelID == nil {
-		return nil, pkgerrors.NewRPCErrorf(codes.InvalidArguments, "model id is nil")
+		return nil, fmt.Errorf("%w: model id is nil", api.ErrValidation)
 	}
 
 	db := tx
@@ -238,11 +218,7 @@ func (r *modelRevisionRepoImpl) GetModelRevisionsByModelID(
 
 	var revisions []*domain.ModelRevisionEntity
 	if err := db.WithContext(ctx).Where("model_id = ?", modelID).Order("created_at DESC").Find(&revisions).Error; err != nil {
-		return nil, pkgerrors.NewRPCErrorf(
-			codes.ModelRepoFailOnDBOperations,
-			"failed to get revisions by model id: %v",
-			err,
-		)
+		return nil, fmt.Errorf("failed to get revisions by model id: %w", err)
 	}
 
 	return revisions, nil
@@ -255,7 +231,7 @@ func (r *modelRevisionRepoImpl) GetLatestModelRevision(
 	modelID *types.UUID,
 ) (*domain.ModelRevisionEntity, error) {
 	if modelID == nil {
-		return nil, pkgerrors.NewRPCErrorf(codes.InvalidArguments, "model id is nil")
+		return nil, fmt.Errorf("%w: model id is nil", api.ErrValidation)
 	}
 
 	db := tx
@@ -268,7 +244,7 @@ func (r *modelRevisionRepoImpl) GetLatestModelRevision(
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil
 		}
-		return nil, pkgerrors.NewRPCErrorf(codes.ModelRepoFailOnDBOperations, "failed to get latest revision: %v", err)
+		return nil, fmt.Errorf("failed to get latest revision: %w", err)
 	}
 
 	return &revision, nil

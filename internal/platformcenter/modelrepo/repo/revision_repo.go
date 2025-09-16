@@ -109,6 +109,4 @@ type ModelRevisionRepo interface {
 	//   - *domain.ModelRevisionEntity: 最新的版本实体，如果没有版本则返回nil
 	//   - error: 查询失败时的错误信息
 	GetLatestModelRevision(ctx context.Context, tx *gorm.DB, modelID *types.UUID) (*domain.ModelRevisionEntity, error)
-
-
 }

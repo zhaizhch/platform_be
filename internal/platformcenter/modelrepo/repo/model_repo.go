@@ -7,7 +7,6 @@ import (
 	"context"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
 
 	"gorm.io/gorm"
@@ -65,12 +64,22 @@ type ModelRepo interface {
 	// 参数:
 	//   - ctx: 上下文
 	//   - tx: 数据库连接或事务实例
-	//   - req: 列表查询请求，包含过滤条件和分页参数
+	//   - conditions: 查询条件map
+	//   - pageNo: 页码，从1开始
+	//   - pageSize: 每页大小
+	//   - sort: 排序字段
+	//   - order: 排序方向(ASC/DESC)
 	// 返回:
 	//   - []*domain.ModelEntity: 模型实体列表
 	//   - int64: 符合条件的总记录数
 	//   - error: 查询失败时的错误信息
-	ListModels(ctx context.Context, tx *gorm.DB, req *api.ListModelsRequest) ([]*domain.ModelEntity, int64, error)
+	ListModels(
+		ctx context.Context,
+		tx *gorm.DB,
+		conditions map[string]interface{},
+		pageNo, pageSize int32,
+		sort, order string,
+	) ([]*domain.ModelEntity, int64, error)
 
 	// GetModelByName 根据名称获取模型
 	// 根据模型名称查询模型信息，用于名称唯一性检查
@@ -82,6 +91,4 @@ type ModelRepo interface {
 	//   - *domain.ModelEntity: 查询到的模型实体，如果不存在则返回nil
 	//   - error: 查询失败时的错误信息
 	GetModelByName(ctx context.Context, tx *gorm.DB, name string) (*domain.ModelEntity, error)
-
-
 }

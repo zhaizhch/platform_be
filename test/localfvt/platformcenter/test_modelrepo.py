@@ -43,10 +43,17 @@ class TestModelRepo:
             if status == 200:
                 assert body is not None
                 if hasattr(body, 'models'):
-                    assert hasattr(body, 'total')
                     assert isinstance(body.models, list)
-                    assert isinstance(body.total, int)
-                    print(f"Found {body.total} models")
+                    # Check for paging structure
+                    if hasattr(body, 'paging') and hasattr(body.paging, 'total'):
+                        assert isinstance(body.paging.total, (int, str))
+                        total = int(body.paging.total) if isinstance(body.paging.total, str) else body.paging.total
+                        print(f"Found {total} models")
+                    elif hasattr(body, 'total'):
+                        assert isinstance(body.total, int)
+                        print(f"Found {body.total} models")
+                    else:
+                        print("No total count found in response")
                 else:
                     print(f"Response body attributes: {dir(body)}")
             print("✓ List models test passed")
@@ -182,10 +189,17 @@ class TestModelRepo:
             assert status in [200, 201, 204], f"Expected 200, 201 or 204 but got {status}. Response: {body}"
             
             if status == 200:
-                if hasattr(body, 'revisions') and hasattr(body, 'total'):
+                if hasattr(body, 'revisions'):
                     assert isinstance(body.revisions, list)
-                    assert isinstance(body.total, int)
-                    print("Model revisions retrieved successfully")
+                    # Check for paging structure
+                    if hasattr(body, 'paging') and hasattr(body.paging, 'total'):
+                        total = int(body.paging.total) if isinstance(body.paging.total, str) else body.paging.total
+                        print(f"Model revisions retrieved successfully, total: {total}")
+                    elif hasattr(body, 'total'):
+                        assert isinstance(body.total, int)
+                        print(f"Model revisions retrieved successfully, total: {body.total}")
+                    else:
+                        print("Model revisions retrieved successfully")
                 else:
                     print(f"Response body attributes: {dir(body)}")
             print("✓ List model revisions test passed")

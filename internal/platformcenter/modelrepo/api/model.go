@@ -50,8 +50,8 @@ type ImportMethod = types.ImportMethod
 // RevisionState 版本状态
 type RevisionState = types.RevisionState
 
-// Ownership 属主类型
-type Ownership = types.Ownership
+// OwnerType 属主类型
+type OwnerType = types.OwnerType
 
 // LLMSpecs LLM模型规格信息
 type LLMSpecs = types.LLMSpecs
@@ -75,29 +75,35 @@ type ModelSpecs = types.ModelSpecs
 // - 模型可以归属于特定的集群、组织或项目
 // - 模型可以来源于外部平台（HuggingFace、ModelScope等）
 type Model struct {
-	ID             string                 `json:"id"`              // 模型唯一标识符
-	Name           string                 `json:"name"`            // 模型名称
-	Type           ModelType              `json:"type"`            // 模型类型
-	Usage          string                 `json:"usage"`           // 模型用途
-	Language       Language               `json:"language"`        // 支持的语言
-	CreatorID      int64                  `json:"creator_id"`      // 创建者用户ID
-	Builtin        bool                   `json:"builtin"`         // 是否内置模型
-	Recommended    bool                   `json:"recommended"`     // 是否推荐模型
-	ClusterID      *string                `json:"cluster_id"`      // 集群ID
-	OrganizationID *string                `json:"organization_id"` // 组织ID
-	ProjectID      *string                `json:"project_id"`      // 项目ID
-	OwnerID        *int64                 `json:"owner_id"`        // 模型拥有者用户ID
-	Frameworks     []string               `json:"frameworks"`      // 支持的框架列表
-	Description    string                 `json:"description"`     // 模型描述
-	Readme         string                 `json:"readme"`          // 模型文档
-	State          ModelState             `json:"state"`           // 模型状态
-	CreatedAt      time.Time              `json:"created_at"`      // 创建时间
-	UpdatedAt      time.Time              `json:"updated_at"`      // 更新时间
-	SourceWebsite  SourceWebsite          `json:"source_website"`  // 模型来源
-	SourceModelID  string                 `json:"source_model_id"` // 外部平台模型ID
-	Specs          *ModelSpecs            `json:"specs"`           // 模型规格信息
-	ExtraInfo      map[string]interface{} `json:"extra_info"`      // 扩展元数据
-	Revisions      []*ModelRevision       `json:"revisions"`       // 模型版本列表（可选）
+	ID               string                 `json:"id"`                // 模型唯一标识符
+	Name             string                 `json:"name"`              // 模型名称
+	Type             ModelType              `json:"type"`              // 模型类型
+	Usage            string                 `json:"usage"`             // 模型用途
+	Language         Language               `json:"language"`          // 支持的语言
+	CreatorID        int64                  `json:"creator_id"`        // 创建者用户ID
+	CreatorName      string                 `json:"creator_name"`      // 创建者用户名称
+	Builtin          bool                   `json:"builtin"`           // 是否内置模型
+	Recommended      bool                   `json:"recommended"`       // 是否推荐模型
+	ClusterID        *string                `json:"cluster_id"`        // 集群ID
+	ClusterName      string                 `json:"cluster_name"`      // 集群名称
+	OrganizationID   *string                `json:"organization_id"`   // 组织ID
+	OrganizationName string                 `json:"organization_name"` // 组织名称
+	ProjectID        *string                `json:"project_id"`        // 项目ID
+	ProjectName      string                 `json:"project_name"`      // 项目名称
+	OwnerID          *int64                 `json:"owner_id"`          // 模型拥有者用户ID
+	OwnerName        string                 `json:"owner_name"`        // 模型拥有者用户名称
+	OwnerType        OwnerType              `json:"ownertype"`         // 模型共享等级
+	Frameworks       []string               `json:"frameworks"`        // 支持的框架列表
+	Description      string                 `json:"description"`       // 模型描述
+	Readme           string                 `json:"readme"`            // 模型文档
+	State            ModelState             `json:"state"`             // 模型状态
+	CreatedAt        time.Time              `json:"created_at"`        // 创建时间
+	UpdatedAt        time.Time              `json:"updated_at"`        // 更新时间
+	SourceWebsite    SourceWebsite          `json:"source_website"`    // 模型来源
+	SourceModelID    string                 `json:"source_model_id"`   // 外部平台模型ID
+	Specs            *ModelSpecs            `json:"specs"`             // 模型规格信息
+	ExtraInfo        map[string]interface{} `json:"extra_info"`        // 扩展元数据
+	Revisions        []*ModelRevision       `json:"revisions"`         // 模型版本列表（可选）
 }
 
 // ModelRevision 模型版本实体
@@ -258,20 +264,30 @@ type SetModelRecommendRequest struct {
 // ListModelsRequest 查询模型列表请求
 type ListModelsRequest struct {
 	// 分页参数
-	Paging *pbcommon.PagingRequest `json:"paging"` // 分页请求参数
+	Paging *pbcommon.PagingRequest `json:"paging,omitempty"` // 分页请求参数
 
-	IncludeRevisions bool        `json:"include_revisions"`
-	Name             *string     `json:"name"`
-	Types            []ModelType `json:"types"`
-	States           []string    `json:"states"`
-	Builtin          bool        `json:"builtin"`
-	Recommended      bool        `json:"recommended"`
-	ClusterID        *string     `json:"cluster_id"        validate:"omitempty,uuid"`
-	OrganizationID   *string     `json:"organization_id"   validate:"omitempty,uuid"`
-	ProjectID        *string     `json:"project_id"        validate:"omitempty,uuid"`
-	OwnerID          int64       `json:"owner_id"          validate:"gt=0"`
-	Frameworks       []string    `json:"frameworks"`
-	Ownerships       []Ownership `json:"ownerships"`
+	IncludeRevisions bool `json:"include_revisions,omitempty"`
+	// 移除单值查询字段，统一使用多值查询
+	Names            []string    `json:"names,omitempty"`             // 模型名称列表（支持模糊匹配）
+	Types            []ModelType `json:"types,omitempty"`             // 模型类型列表
+	States           []string    `json:"states,omitempty"`            // 模型状态列表
+	Builtin          *bool       `json:"builtin,omitempty"`           // 是否内置模型
+	Recommended      *bool       `json:"recommended,omitempty"`       // 是否推荐模型
+	ClusterName      *string     `json:"cluster_name,omitempty"`      // 集群名称
+	OrganizationName *string     `json:"organization_name,omitempty"` // 组织名称
+	ProjectName      *string     `json:"project_name,omitempty"`      // 项目名称
+	OwnerName        *string     `json:"owner_name,omitempty"`        // 拥有者名称
+	Frameworks       []string    `json:"frameworks,omitempty"`        // 框架列表
+	OwnerTypes       []OwnerType `json:"ownertypes,omitempty"`        // 属主类型列表
+	Languages        []Language  `json:"languages,omitempty"`         // 语言列表
+	Usages           []string    `json:"usages,omitempty"`            // 用途列表
+
+	// 用户信息和权限相关字段
+	UserInfo          map[string]string `json:"user_info,omitempty"`           // 用户信息
+	CurrentOrgID      string            `json:"current_org_id,omitempty"`      // 当前组织ID
+	CurrentProjectID  string            `json:"current_project_id,omitempty"`  // 当前项目ID
+	VisibleOrgIDs     []string          `json:"visible_org_ids,omitempty"`     // 用户可见的组织ID列表
+	VisibleProjectIDs []string          `json:"visible_project_ids,omitempty"` // 用户可见的项目ID列表
 }
 
 // ListModelsResponse 查询模型列表响应

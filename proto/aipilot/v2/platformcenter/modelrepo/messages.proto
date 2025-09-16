@@ -16,24 +16,27 @@ import "aipilot/v2/platformcenter/modelrepo/types.proto";
 
 // 查询模型列表请求
 message ListModelsRequest {
-  aipilot.v2.common.Header header = 1;
+  aipilot.v2.common.Header header = 1 [(validate.rules).message.required = true];
   aipilot.v2.common.PagingRequest paging = 2; // 支持完整的分页和排序参数，支持sort和order
   
   // 查询选项
   bool include_revisions = 11; // 是否包含模型版本列表
   
   // 过滤条件（所有条件均为可选，支持多种组合）
-  optional string name = 12; // 模型名称（模糊匹配）
-  repeated ModelType types = 13; // 模型类型列表
-  repeated string states = 14; // 模型状态列表
-  bool builtin = 15; // 是否内置模型
-  bool recommended = 16; // 是否推荐模型
-  optional string cluster_id = 17 [(validate.rules).string = {uuid: true, ignore_empty: true}]; // 集群ID
-  optional string organization_id = 18 [(validate.rules).string = {uuid: true, ignore_empty: true}]; // 组织ID
-  optional string project_id = 19 [(validate.rules).string = {uuid: true, ignore_empty: true}]; // 项目ID
-  int64 owner_id = 20 [(validate.rules).int64.gt = 0]; // 拥有者ID
-  repeated string frameworks = 21; // 框架列表
-  repeated Ownership ownerships = 22; // 属主类型列表（个人、项目、组织、平台）
+  // 统一使用多值查询，移除单值查询字段
+  repeated string names = 12 [(validate.rules).repeated = {max_items: 50, items: {string: {min_len: 1, max_len: 100, pattern: "^[\\p{Han}a-zA-Z0-9._-]+$"}}}]; // 模型名称列表（模糊匹配），最多50个，每个1-100字符
+  repeated ModelType types = 13 [(validate.rules).repeated = {max_items: 10, items: {enum: {defined_only: true}}}]; // 模型类型列表，最多10个
+  repeated string states = 14 [(validate.rules).repeated = {max_items: 10, items: {string: {in: ["IMPORTING", "AVAILABLE", "UNAVAILABLE"]}}}]; // 模型状态列表，最多10个，限定枚举值
+  optional bool builtin = 15; // 是否内置模型
+  optional bool recommended = 16; // 是否推荐模型
+  optional string cluster_name = 17 [(validate.rules).string = {min_len: 1, max_len: 100, pattern: "^[a-zA-Z0-9._-]+$", ignore_empty: true}]; // 集群名称，1-100字符，字母数字下划线点横线
+  optional string organization_name = 18 [(validate.rules).string = {min_len: 1, max_len: 100, pattern: "^[\\p{Han}a-zA-Z0-9._-]+$", ignore_empty: true}]; // 组织名称，1-100字符
+  optional string project_name = 19 [(validate.rules).string = {min_len: 1, max_len: 100, pattern: "^[\\p{Han}a-zA-Z0-9._-]+$", ignore_empty: true}]; // 项目名称，1-100字符
+  optional string owner_name = 20 [(validate.rules).string = {min_len: 1, max_len: 100, pattern: "^[\\p{Han}a-zA-Z0-9._-]+$", ignore_empty: true}]; // 拥有者名称，1-100字符
+  repeated string frameworks = 21 [(validate.rules).repeated = {max_items: 20, items: {string: {min_len: 1, max_len: 50, pattern: "^[a-zA-Z0-9._-]+$"}}}]; // 框架列表，最多20个，每个1-50字符
+  repeated OwnerType ownertypes = 22 [(validate.rules).repeated = {max_items: 10, items: {enum: {defined_only: true}}}]; // 属主类型列表，最多10个
+  repeated Language languages = 23 [(validate.rules).repeated = {max_items: 10, items: {enum: {defined_only: true}}}]; // 语言列表，最多10个
+  repeated string usages = 24 [(validate.rules).repeated = {max_items: 20, items: {string: {min_len: 1, max_len: 50, pattern: "^[\\p{Han}a-zA-Z0-9._-]+$"}}}]; // 用途列表，最多20个，每个1-50字符
 }
 
 // 查询模型列表响应
@@ -44,13 +47,13 @@ message ListModelsResponse {
 
 // 创建模型请求
 message CreateModelRequest {
-  aipilot.v2.common.Header header = 1;
+  aipilot.v2.common.Header header = 1 [(validate.rules).message.required = true];
   
   // 模型基本信息
-  ModelInfo model_info = 11; // 模型信息
+  ModelInfo model_info = 11 [(validate.rules).message.required = true]; // 模型信息，必填
   
   // 首个版本信息
-  RevisionInfo revision_info = 12; // 版本信息
+  RevisionInfo revision_info = 12 [(validate.rules).message.required = true]; // 版本信息，必填
 }
 
 // 创建模型响应
@@ -61,8 +64,8 @@ message CreateModelResponse {
 
 // 批量删除模型请求
 message BatchDeleteModelsRequest {
-  aipilot.v2.common.Header header = 1;
-  repeated string model_ids = 11 [(validate.rules).repeated = {min_items: 1, max_items: 50, items: {string: {uuid: true}}}]; // 模型ID列表
+  aipilot.v2.common.Header header = 1 [(validate.rules).message.required = true];
+  repeated string model_ids = 11 [(validate.rules).repeated = {min_items: 1, max_items: 50, items: {string: {uuid: true}}}]; // 模型ID列表，1-50个UUID
 }
 
 // 批量删除模型响应
@@ -73,8 +76,8 @@ message BatchDeleteModelsResponse {
 
 // 获取模型详情请求
 message GetModelRequest {
-  aipilot.v2.common.Header header = 1;
-  string model_id = 11 [(validate.rules).string = {uuid: true}]; // 模型ID
+  aipilot.v2.common.Header header = 1 [(validate.rules).message.required = true];
+  string model_id = 11 [(validate.rules).string = {uuid: true}]; // 模型ID，必须是UUID格式
   bool include_revisions = 12; // 是否包含模型版本列表
 }
 
@@ -85,16 +88,16 @@ message GetModelResponse {
 
 // 更新模型请求
 message UpdateModelRequest {
-  aipilot.v2.common.Header header = 1;
-  string model_id = 11 [(validate.rules).string = {uuid: true}]; // 模型ID
+  aipilot.v2.common.Header header = 1 [(validate.rules).message.required = true];
+  string model_id = 11 [(validate.rules).string = {uuid: true}]; // 模型ID，必须是UUID格式
   
   // 更新的模型信息
-  UpdateModelInfo model_info = 12; // 模型信息（所有字段可选）
+  UpdateModelInfo model_info = 12 [(validate.rules).message.required = true]; // 模型信息，必填
 }
 
 // 设置模型推荐状态请求
 message SetModelRecommendRequest {
-  aipilot.v2.common.Header header = 1;
+  aipilot.v2.common.Header header = 1 [(validate.rules).message.required = true];
   string model_id = 11 [(validate.rules).string = {uuid: true}]; // 模型ID
   bool recommend = 12; // 是否推荐
 }
@@ -148,14 +151,14 @@ message CreateModelRevisionResponse {
 
 // 重新下载版本请求
 message RedownloadRevisionRequest {
-  aipilot.v2.common.Header header = 1;
+  aipilot.v2.common.Header header = 1 [(validate.rules).message.required = true];
   string model_id = 11 [(validate.rules).string = {uuid: true}]; // 模型ID
   string revision_id = 12 [(validate.rules).string = {uuid: true}]; // 版本ID
 }
 
 // 获取模型版本详情请求
 message GetModelRevisionRequest {
-  aipilot.v2.common.Header header = 1;
+  aipilot.v2.common.Header header = 1 [(validate.rules).message.required = true];
   string model_id = 11 [(validate.rules).string = {uuid: true}]; // 模型ID
   string revision_id = 12 [(validate.rules).string = {uuid: true}]; // 版本ID
 }
@@ -167,7 +170,7 @@ message GetModelRevisionResponse {
 
 // 批量删除模型版本请求
 message BatchDeleteModelRevisionsRequest {
-  aipilot.v2.common.Header header = 1;
+  aipilot.v2.common.Header header = 1 [(validate.rules).message.required = true];
   string model_id = 11 [(validate.rules).string = {uuid: true}]; // 模型ID
   repeated string revision_ids = 12 [(validate.rules).repeated = {min_items: 1, max_items: 50, items: {string: {uuid: true}}}]; // 版本ID列表
 }
@@ -180,17 +183,17 @@ message BatchDeleteModelRevisionsResponse {
 
 // 分享模型版本请求
 message ShareModelRevisionRequest {
-  aipilot.v2.common.Header header = 1;
+  aipilot.v2.common.Header header = 1 [(validate.rules).message.required = true];
   string model_id = 11 [(validate.rules).string = {uuid: true}]; // 原模型ID
   string revision_id = 12 [(validate.rules).string = {uuid: true}]; // 原版本ID
   
   // 分享范围设置
   string share_scope = 13 [(validate.rules).string = {in: ["public", "organization", "project"]}]; // 分享范围，不支持user
   string scope_id = 14 [(validate.rules).string = {uuid: true, ignore_empty: true}]; // 范围ID, 分享为public时可以不填
-  optional string description = 15; // 分享描述，为以后需要管理员接受时留接口
+  optional string description = 15 [(validate.rules).string = {max_len: 1000}]; // 分享描述，为以后需要管理员接受时留接口
   
   // 新模型信息（分享时创建新模型）
-  ModelInfo model_info = 16; // 新模型的基本信息
+  ModelInfo model_info = 16 [(validate.rules).message.required = true]; // 新模型的基本信息，必填
   
   // 新版本信息（可重新命名版本）
   optional string revision_name = 17 [(validate.rules).string = {min_len: 1, max_len: 255, pattern: "^[a-zA-Z0-9._]+$"}]; // 新版本名称，不填则使用原版本名称
@@ -205,7 +208,7 @@ message ShareModelRevisionResponse {
 
 // 删除项目下的模型请求
 message DeleteProjectModelsRequest {
-  aipilot.v2.common.Header header = 1;
+  aipilot.v2.common.Header header = 1 [(validate.rules).message.required = true];
   string project_id = 11 [(validate.rules).string = {uuid: true}]; // 项目ID
   bool force = 12; // 是否强制删除，默认为true
 }
@@ -218,6 +221,6 @@ message DeleteProjectModelsResponse {
 
 // 更新作业状态请求
 message UpdateJobStatusRequest {
-  aipilot.v2.common.Header header = 1;
-  repeated JobStatus jobs = 11 [(validate.rules).repeated = {min_items: 1}]; // 作业状态列表
+  aipilot.v2.common.Header header = 1 [(validate.rules).message.required = true];
+  repeated JobStatus jobs = 11 [(validate.rules).repeated = {min_items: 1, max_items: 100}]; // 作业状态列表，1-100个
 }

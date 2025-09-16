@@ -119,7 +119,7 @@ func (b *modelRevisionBusiness) GetModelRevision(
 	// 调用Repository层获取模型版本
 	entity, err := b.revisionRepo.GetModelRevisionByID(ctx, b.db, &uuid)
 	if err != nil {
-		return nil, errors.NewRPCErrorf(codes.ModelRepoFailOnDBOperations, "failed to get model revision: %v", err)
+		return nil, errors.NewRPCErrorf(codes.ModelRepoRevisionGetFailed, "failed to get model revision: %v", err)
 	}
 
 	if entity == nil {
@@ -149,7 +149,7 @@ func (b *modelRevisionBusiness) ListModelRevisions(
 	// 调用Repository层列出模型版本
 	entities, _, err := b.revisionRepo.ListModelRevisions(ctx, b.db, req)
 	if err != nil {
-		return nil, errors.NewRPCErrorf(codes.ModelRepoFailOnDBOperations, "failed to list model revisions: %v", err)
+		return nil, errors.NewRPCErrorf(codes.ModelRepoRevisionListFailed, "failed to list model revisions: %v", err)
 	}
 
 	// 将Domain实体列表转换为API响应

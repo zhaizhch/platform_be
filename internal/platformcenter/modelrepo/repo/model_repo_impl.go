@@ -3,11 +3,11 @@ package repo
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 
-	"gitlab.bjuci.io/platform-be/internal/common/codes"
-	pkgerrors "gitlab.bjuci.io/platform-be/internal/common/errors"
+	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
 
 	"go.uber.org/zap"
@@ -66,7 +66,7 @@ func (r *modelRepoImpl) CreateModel(
 ) (*domain.ModelEntity, error) {
 	// 参数验证
 	if model == nil {
-		return nil, pkgerrors.NewRPCErrorf(codes.InvalidArguments, "model entity is nil")
+		return nil, fmt.Errorf("%w: model entity is nil", api.ErrInternal)
 	}
 
 	// 调试日志：记录创建请求的详细信息
@@ -83,7 +83,7 @@ func (r *modelRepoImpl) CreateModel(
 	zap.S().Debug("About to call GORM Create...")
 	if err := db.WithContext(ctx).Create(model).Error; err != nil {
 		zap.S().Debugf("GORM Create failed: %v", err)
-		return nil, pkgerrors.NewRPCErrorf(codes.ModelRepoFailOnDBOperations, "failed to create model: %v", err)
+		return nil, fmt.Errorf("failed to create model: %w", err)
 	}
 
 	return model, nil
@@ -113,7 +113,7 @@ func (r *modelRepoImpl) CreateModel(
 func (r *modelRepoImpl) GetModelByID(ctx context.Context, tx *gorm.DB, id *types.UUID) (*domain.ModelEntity, error) {
 	// 参数验证
 	if id == nil {
-		return nil, pkgerrors.NewRPCErrorf(codes.InvalidArguments, "model id is nil")
+		return nil, fmt.Errorf("%w: model id is nil", api.ErrInternal)
 	}
 
 	// 事务处理：使用传入的事务或默认数据库连接
@@ -129,7 +129,7 @@ func (r *modelRepoImpl) GetModelByID(ctx context.Context, tx *gorm.DB, id *types
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil // 记录不存在，返回nil而不是错误
 		}
-		return nil, pkgerrors.NewRPCErrorf(codes.ModelRepoFailOnDBOperations, "failed to get model by id: %v", err)
+		return nil, fmt.Errorf("failed to get model by id: %w", err)
 	}
 
 	return &model, nil
@@ -164,7 +164,7 @@ func (r *modelRepoImpl) UpdateModel(
 ) (*domain.ModelEntity, error) {
 	// 参数验证
 	if model == nil {
-		return nil, pkgerrors.NewRPCErrorf(codes.InvalidArguments, "model entity is nil")
+		return nil, fmt.Errorf("%w: model entity is nil", api.ErrInternal)
 	}
 
 	// 事务处理：使用传入的事务或默认数据库连接
@@ -175,7 +175,7 @@ func (r *modelRepoImpl) UpdateModel(
 
 	// 执行数据库更新操作
 	if err := db.WithContext(ctx).Save(model).Error; err != nil {
-		return nil, pkgerrors.NewRPCErrorf(codes.ModelRepoFailOnDBOperations, "failed to update model: %v", err)
+		return nil, fmt.Errorf("failed to update model: %w", err)
 	}
 
 	return model, nil
@@ -205,7 +205,7 @@ func (r *modelRepoImpl) UpdateModel(
 func (r *modelRepoImpl) DeleteModel(ctx context.Context, tx *gorm.DB, id *types.UUID) error {
 	// 参数验证
 	if id == nil {
-		return pkgerrors.NewRPCErrorf(codes.InvalidArguments, "model id is nil")
+		return fmt.Errorf("%w: model id is nil", api.ErrValidation)
 	}
 
 	// 事务处理：使用传入的事务或默认数据库连接
@@ -216,10 +216,136 @@ func (r *modelRepoImpl) DeleteModel(ctx context.Context, tx *gorm.DB, id *types.
 
 	// 执行数据库删除操作
 	if err := db.WithContext(ctx).Where("id = ?", id).Delete(&domain.ModelEntity{}).Error; err != nil {
-		return pkgerrors.NewRPCErrorf(codes.ModelRepoFailOnDBOperations, "failed to delete model: %v", err)
+		return fmt.Errorf("failed to delete model: %w", err)
 	}
 
 	return nil
+}
+
+// buildNameLikeCondition 构建名称的模糊查询条件
+// 对每个名称使用 ILIKE 进行不区分大小写的模糊匹配
+// 多个名称之间使用 OR 连接
+func buildNameLikeCondition(names []string) string {
+	conditions := make([]string, len(names))
+	for i, name := range names {
+		// 使用 LOWER 函数和 LIKE 实现不区分大小写的模糊匹配
+		conditions[i] = fmt.Sprintf("LOWER(name) LIKE '%%%s%%'", strings.ToLower(name))
+	}
+	return strings.Join(conditions, " OR ")
+}
+
+// applyQueryConditions 应用查询条件到GORM查询对象
+// 将条件map中的各种过滤条件应用到查询对象上
+func (r *modelRepoImpl) applyQueryConditions(query *gorm.DB, conditions map[string]interface{}) *gorm.DB {
+	for key, value := range conditions {
+		query = r.applySingleCondition(query, key, value)
+	}
+	return query
+}
+
+// applySingleCondition 应用单个查询条件
+func (r *modelRepoImpl) applySingleCondition(query *gorm.DB, key string, value interface{}) *gorm.DB {
+	if value == nil {
+		return query
+	}
+
+	switch key {
+	case "organization_id":
+		return query.Where("organization_id = ?", value)
+	case "project_id":
+		return query.Where("project_id = ?", value)
+	case "builtin":
+		return query.Where("builtin = ?", value)
+	case "recommended":
+		return query.Where("recommended = ?", value)
+	case "available":
+		return r.applyAvailableCondition(query, value)
+	case "cluster_id":
+		return query.Where("cluster_id = ?", value)
+	default:
+		return r.applyMultiValueCondition(query, key, value)
+	}
+}
+
+// applyAvailableCondition 应用可用性条件
+// 将Available State单独处理，因为它是一个高频筛选
+func (r *modelRepoImpl) applyAvailableCondition(query *gorm.DB, value interface{}) *gorm.DB {
+	if value.(bool) {
+		return query.Where("state = ?", string(types.ModelStateAvailable))
+	}
+	return query.Where("state != ?", string(types.ModelStateAvailable))
+}
+
+// applyMultiValueCondition 应用多值查询条件
+func (r *modelRepoImpl) applyMultiValueCondition(query *gorm.DB, key string, value interface{}) *gorm.DB {
+	values, ok := value.([]string)
+	if !ok || len(values) == 0 {
+		return query
+	}
+
+	return r.applyStringArrayCondition(query, key, values)
+}
+
+// applyStringArrayCondition 应用字符串数组条件
+func (r *modelRepoImpl) applyStringArrayCondition(query *gorm.DB, key string, values []string) *gorm.DB {
+	switch key {
+	case "types":
+		zap.S().Debugw("ListModels: processing types condition", "types", values)
+		return query.Where("type IN ?", values)
+	case "names":
+		zap.S().Debugw("ListModels: processing names condition", "names", values)
+		return query.Where(buildNameLikeCondition(values))
+	case "languages":
+		zap.S().Debugw("ListModels: processing languages condition", "languages", values)
+		return query.Where("language IN ?", values)
+	case "states":
+		zap.S().Debugw("ListModels: processing states condition", "states", values)
+		return query.Where("state IN ?", values)
+	case "usages":
+		zap.S().Debugw("ListModels: adding usage filter", "usages", values)
+		return query.Where("usage IN ?", values)
+	case "visible_org_ids":
+		zap.S().Debugw("ListModels: processing visible org IDs condition", "visible_org_ids", values)
+		return query.Where("organization_id IN ?", values)
+	case "visible_project_ids":
+		zap.S().Debugw("ListModels: processing visible project IDs condition", "visible_project_ids", values)
+		return query.Where("project_id IN ?", values)
+	default:
+		return query
+	}
+}
+
+// applyPagination 应用分页参数
+func (r *modelRepoImpl) applyPagination(query *gorm.DB, pageNo, pageSize int32) *gorm.DB {
+	if pageSize <= 0 {
+		return query
+	}
+
+	offset := 0
+	if pageNo > 1 {
+		offset = int(pageSize * (pageNo - 1))
+	}
+	return query.Offset(offset).Limit(int(pageSize))
+}
+
+// applySorting 应用排序参数
+func (r *modelRepoImpl) applySorting(query *gorm.DB, sort, order string) *gorm.DB {
+	orderClause := types.DefaultSortField + " " + types.SortOrderDesc // 默认排序
+	if sort != "" {
+		validSorts := map[string]string{
+			"CREATED_AT": types.DefaultSortField,
+			"UPDATED_AT": "updated_at",
+			"fork_count": "fork_count", // TODO 需要参考JM接口
+		}
+		if dbField, ok := validSorts[sort]; ok {
+			orderDirection := types.SortOrderDesc
+			if order == types.SortOrderAsc {
+				orderDirection = types.SortOrderAsc
+			}
+			orderClause = dbField + " " + orderDirection
+		}
+	}
+	return query.Order(orderClause)
 }
 
 // ListModels 列出模型 - 数据库分页查询操作
@@ -228,7 +354,7 @@ func (r *modelRepoImpl) DeleteModel(ctx context.Context, tx *gorm.DB, id *types.
 // 业务逻辑:
 // 1. 事务处理：使用传入的事务或默认数据库连接
 // 2. 查询构建：创建基础查询对象
-// 3. 条件过滤：根据请求参数添加过滤条件（待实现）
+// 3. 条件过滤：根据请求参数添加过滤条件
 // 4. 总数统计：先统计符合条件的记录总数
 // 5. 分页处理：根据分页参数应用OFFSET和LIMIT
 // 6. 数据查询：执行查询获取实际数据
@@ -236,7 +362,11 @@ func (r *modelRepoImpl) DeleteModel(ctx context.Context, tx *gorm.DB, id *types.
 // 参数:
 //   - ctx: 上下文对象，用于超时控制和取消操作
 //   - tx: 可选的事务对象，为nil时使用默认数据库连接
-//   - req: 列表查询请求，包含分页和过滤参数
+//   - conditions: 查询条件map
+//   - pageNo: 页码
+//   - pageSize: 每页大小
+//   - sort: 排序字段
+//   - order: 排序方向
 //
 // 返回:
 //   - []*domain.ModelEntity: 查询到的模型实体列表
@@ -246,11 +376,13 @@ func (r *modelRepoImpl) DeleteModel(ctx context.Context, tx *gorm.DB, id *types.
 // 注意事项:
 // - 先统计总数再查询数据，确保分页信息准确
 // - 支持在事务中调用，保证数据一致性
-// - 过滤逻辑待根据实际需求实现
+// - 过滤逻辑根据实际需求实现
 func (r *modelRepoImpl) ListModels(
 	ctx context.Context,
 	tx *gorm.DB,
-	req *api.ListModelsRequest,
+	conditions map[string]interface{},
+	pageNo, pageSize int32,
+	sort, order string,
 ) ([]*domain.ModelEntity, int64, error) {
 	// 事务处理：使用传入的事务或默认数据库连接
 	db := tx
@@ -261,30 +393,25 @@ func (r *modelRepoImpl) ListModels(
 	// 构建基础查询对象
 	query := db.WithContext(ctx).Model(&domain.ModelEntity{})
 
-	// TODO: 根据实际需求添加过滤逻辑
-	// 例如：按所有者、标签、状态等条件过滤
+	// 应用查询条件
+	query = r.applyQueryConditions(query, conditions)
 
 	// 统计符合条件的记录总数
 	var total int64
 	if err := query.Count(&total).Error; err != nil {
-		return nil, 0, pkgerrors.NewRPCErrorf(codes.ModelRepoFailOnDBOperations, "failed to count models: %v", err)
+		return nil, 0, fmt.Errorf("failed to count models: %w", err)
 	}
 
 	// 应用分页参数
-	if req != nil && req.Paging != nil && req.Paging.PageSize > 0 {
-		// 计算偏移量
-		offset := 0
-		if req.Paging.Page > 1 {
-			offset = int(req.Paging.PageSize * (req.Paging.Page - 1))
-		}
-		// 应用分页限制
-		query = query.Offset(offset).Limit(int(req.Paging.PageSize))
-	}
+	query = r.applyPagination(query, pageNo, pageSize)
+
+	// 应用排序
+	query = r.applySorting(query, sort, order)
 
 	// 执行数据查询
 	var models []*domain.ModelEntity
 	if err := query.Find(&models).Error; err != nil {
-		return nil, 0, pkgerrors.NewRPCErrorf(codes.ModelRepoFailOnDBOperations, "failed to list models: %v", err)
+		return nil, 0, fmt.Errorf("failed to list models: %w", err)
 	}
 
 	return models, total, nil
@@ -315,7 +442,7 @@ func (r *modelRepoImpl) ListModels(
 func (r *modelRepoImpl) GetModelByName(ctx context.Context, tx *gorm.DB, name string) (*domain.ModelEntity, error) {
 	// 参数验证
 	if name == "" {
-		return nil, pkgerrors.NewRPCErrorf(codes.InvalidArguments, "model name is empty")
+		return nil, fmt.Errorf("%w: model name is empty", api.ErrValidation)
 	}
 
 	// 事务处理：使用传入的事务或默认数据库连接
@@ -331,7 +458,7 @@ func (r *modelRepoImpl) GetModelByName(ctx context.Context, tx *gorm.DB, name st
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil // 记录不存在，返回nil而不是错误
 		}
-		return nil, pkgerrors.NewRPCErrorf(codes.ModelRepoFailOnDBOperations, "failed to get model by name: %v", err)
+		return nil, fmt.Errorf("failed to get model by name: %w", err)
 	}
 
 	return &model, nil

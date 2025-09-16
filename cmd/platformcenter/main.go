@@ -30,6 +30,8 @@ func main() {
 	opts.EnableComponentDB = !args.NoDatabase
 	opts.EnableGateway = true
 	opts.AuthFuncBuilder = authBuilder
+	// 配置HTTP header到gRPC请求字段的映射，确保认证信息正确传递
+	opts.ExtractIncomingMetadataFields = server.DefaultExtractIncomingMetadataFields
 
 	platformServer, err := server.NewPlatformServer(opts)
 	if err != nil {

@@ -17,6 +17,7 @@ func updateMessage(req interface{}, fields []string, value string) {
 	protoMessage := req.(protoreflect.ProtoMessage)
 	currMessage := protoMessage.ProtoReflect()
 
+	zap.S().Infof("Processing fields %v with value '%s'", fields, value)
 	for i, fieldName := range fields {
 		currDesc := currMessage.Descriptor()
 		fieldDesc := currDesc.Fields().ByTextName(fieldName)
@@ -35,8 +36,16 @@ func updateMessage(req interface{}, fields []string, value string) {
 			if len(value) > 0 {
 				reflectValue := protoreflect.ValueOfString(value)
 				currMessage.Set(fieldDesc, reflectValue)
+				zap.S().Infof("Successfully set field %s to value '%s'", fieldName, value)
 			}
 		} else {
+			// Ensure the nested message field is initialized before accessing it
+			if !currMessage.Has(fieldDesc) {
+				// Create a new message instance for this field
+				newMessage := currMessage.NewField(fieldDesc)
+				currMessage.Set(fieldDesc, newMessage)
+				zap.S().Infof("Initialized nested field: %s", fieldName)
+			}
 			currMessage = currMessage.Mutable(fieldDesc).Message()
 		}
 	}
@@ -49,8 +58,11 @@ func updateRequestHeaderInterceptor(ctx context.Context, req interface{}, info *
 
 	md, ok := metadata.FromIncomingContext(ctx)
 	if !ok {
+		zap.S().Warnf("No metadata found in context for method: %s", info.FullMethod)
 		return nil, fmt.Errorf("get metadata failed")
 	}
+
+	zap.S().Infof("Metadata in context for method %s: %+v", info.FullMethod, md)
 
 	for key, fields := range metadataFieldsMapping {
 		values := md.Get(key)
