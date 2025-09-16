@@ -45,6 +45,15 @@ enum SourceWebsite {
   MODELSCOPE = 2;   // ModelScope平台
 }
 
+// 资源所有者类型
+enum OwnerType {
+  OWNER_TYPE_UNSPECIFIED = 0;
+  USER = 1;      // 个人
+  PROJECT = 2;       // 项目
+  ORGANIZATION = 3;  // 组织
+  PLATFORM = 4;      // 平台
+}
+
 // 版本导入方法
 enum ImportMethod {
   IMPORT_METHOD_UNSPECIFIED = 0;
@@ -61,14 +70,7 @@ enum RevisionState {
   REVISION_UNAVAILABLE = 3;  // 不可用
 }
 
-// 属主类型
-enum Ownership {
-  OWNERSHIP_UNSPECIFIED = 0;
-  PERSONAL = 1;     // 个人
-  PROJECT = 2;      // 项目
-  ORGANIZATION = 3; // 组织
-  PLATFORM = 4;     // 平台
-}
+
 
 // ========================================
 // 核心消息定义
@@ -119,23 +121,29 @@ message Model {
   string usage = 4 [(validate.rules).string = {min_len: 1, max_len: 50}]; // 模型用途
   Language language = 5 [(validate.rules).enum = {defined_only: true}]; // 支持的语言
   int64 creator_id = 6 [(validate.rules).int64.gt = 0]; // 创建者用户ID
-  bool builtin = 7; // 是否为内置模型
-  bool recommended = 8; // 是否推荐
-  string cluster_id = 9 [(validate.rules).string = {uuid: true}]; // 集群ID
-  string organization_id = 10 [(validate.rules).string = {uuid: true, ignore_empty: true}]; // 组织ID
-  string project_id = 11 [(validate.rules).string = {uuid: true, ignore_empty: true}]; // 项目ID
-  int64 owner_id = 12 [(validate.rules).int64.gt = 0, (google.api.field_behavior) = OPTIONAL]; // 模型拥有者用户ID
-  repeated string frameworks = 13; // 支持的框架列表
-  string description = 14 [(validate.rules).string = {max_len: 1000}]; // 模型描述
-  string readme = 15 [(validate.rules).string = {min_len: 1}]; // 模型文档， readme 不再限制上限
-  ModelState state = 16 [(google.api.field_behavior) = OUTPUT_ONLY]; // 模型状态
-  google.protobuf.Timestamp created_at = 17 [(google.api.field_behavior) = OUTPUT_ONLY]; // 创建时间
-  google.protobuf.Timestamp updated_at = 18 [(google.api.field_behavior) = OUTPUT_ONLY]; // 更新时间
-  SourceWebsite source_website = 19; // 模型来源
-  string source_model_id = 20 [(validate.rules).string = {max_len: 100, ignore_empty: true, pattern: "^[a-zA-Z0-9_-]+/[a-zA-Z0-9._-]+$"}]; // 外部平台模型ID
-  ModelSpecs specs = 21; // 模型规格信息
-  google.protobuf.Struct extra_info = 22 [(validate.rules).message = {skip: true}]; // 扩展元数据（可选）
-  repeated ModelRevision revisions = 23 [(google.api.field_behavior) = OUTPUT_ONLY]; // 模型版本列表（仅当请求包含版本时返回）
+  string creator_name = 7 [(google.api.field_behavior) = OUTPUT_ONLY]; // 创建者用户名称
+  bool builtin = 8; // 是否为内置模型
+  bool recommended = 9; // 是否推荐
+  string cluster_id = 10 [(validate.rules).string = {uuid: true}]; // 集群ID
+  string cluster_name = 11 [(google.api.field_behavior) = OUTPUT_ONLY]; // 集群名称
+  string organization_id = 12 [(validate.rules).string = {uuid: true, ignore_empty: true}]; // 组织ID
+  string organization_name = 13 [(google.api.field_behavior) = OUTPUT_ONLY]; // 组织名称
+  string project_id = 14 [(validate.rules).string = {uuid: true, ignore_empty: true}]; // 项目ID
+  string project_name = 15 [(google.api.field_behavior) = OUTPUT_ONLY]; // 项目名称
+  int64 owner_id = 16 [(validate.rules).int64.gt = 0, (google.api.field_behavior) = OPTIONAL]; // 模型拥有者用户ID
+  string owner_name = 17 [(google.api.field_behavior) = OUTPUT_ONLY]; // 模型拥有者用户名称
+  OwnerType ownertype = 18 [(google.api.field_behavior) = OUTPUT_ONLY]; // 模型共享等级
+  repeated string frameworks = 19; // 支持的框架列表
+  string description = 20 [(validate.rules).string = {max_len: 1000}]; // 模型描述
+  string readme = 21 [(validate.rules).string = {min_len: 1}]; // 模型文档， readme 不再限制上限
+  ModelState state = 22 [(google.api.field_behavior) = OUTPUT_ONLY]; // 模型状态
+  google.protobuf.Timestamp created_at = 23 [(google.api.field_behavior) = OUTPUT_ONLY]; // 创建时间
+  google.protobuf.Timestamp updated_at = 24 [(google.api.field_behavior) = OUTPUT_ONLY]; // 更新时间
+  SourceWebsite source_website = 25; // 模型来源
+  string source_model_id = 26 [(validate.rules).string = {max_len: 100, ignore_empty: true, pattern: "^[a-zA-Z0-9_-]+/[a-zA-Z0-9._-]+$"}]; // 外部平台模型ID
+  ModelSpecs specs = 27; // 模型规格信息
+  google.protobuf.Struct extra_info = 28 [(validate.rules).message = {skip: true}]; // 扩展元数据（可选）
+  repeated ModelRevision revisions = 29 [(google.api.field_behavior) = OUTPUT_ONLY]; // 模型版本列表（仅当请求包含版本时返回）
 }
 
 // 模型版本源信息

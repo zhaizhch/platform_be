@@ -121,6 +121,7 @@ var (
 	DefaultExtractIncomingMetadataFields = map[string][]string{
 		"trace-id":        {"header", "trace", "id"},
 		"token":           {"header", "token"},
+		"authorization":   {"header", "token"}, // HTTP Authorization header映射到token字段
 		"organization-id": {"header", "context", "organization_id"},
 		"project-id":      {"header", "context", "project_id"},
 		"x-forwarded-for": {"header", "x_forwarded_for"},

@@ -13,6 +13,10 @@ const (
 	SortOrderAsc = "ASC"
 	// SortOrderDesc represents descending sort order
 	SortOrderDesc = "DESC"
+	// DefaultPageSize represents the default page size when not specified
+	DefaultPageSize = 20
+	// DefaultSortField represents the default sort field when not specified
+	DefaultSortField = "created_at"
 )
 
 // Paging inner type for pb.Paging
@@ -24,21 +28,34 @@ type Paging struct {
 }
 
 // NewPagingFromRequest create Paging from proto request message
+// 设置默认值，然后根据请求参数覆盖相应字段
 func NewPagingFromRequest(request *pbcommon.PagingRequest) Paging {
+	// 初始化默认分页参数
 	paging := Paging{
 		Page:     1,
-		PageSize: 20,
+		PageSize: DefaultPageSize,
+		Sort:     DefaultSortField, // 默认按创建时间排序
+		Order:    SortOrderDesc,    // 默认降序
 	}
-	if request != nil {
-		if request.Page > 1 {
-			paging.Page = request.Page
-		}
-		if request.PageSize > 0 {
-			paging.PageSize = request.PageSize
-		}
-		paging.Sort = request.Sort
-		paging.Order = request.Order
+
+	// 如果请求为空，直接返回默认值
+	if request == nil {
+		return paging
 	}
+
+	// 根据请求参数覆盖默认值
+	if request.Page > 1 {
+		paging.Page = request.Page
+	}
+
+	if request.PageSize > 0 {
+		paging.PageSize = request.PageSize
+	}
+
+	// Sort和Order字段允许为空字符串，直接赋值
+	paging.Sort = request.Sort
+	paging.Order = request.Order
+
 	return paging
 }
 

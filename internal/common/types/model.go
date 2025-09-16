@@ -65,32 +65,6 @@ const (
 	RevisionStateUnavailable RevisionState = "UNAVAILABLE"
 )
 
-// Ownership 所有权枚举 - 使用统一的 OwnerType
-//
-// 冗余性分析：
-// 这个类型别名存在一定的冗余，但有其存在的合理性：
-//
-// 保留的理由：
-// 1. 领域分离：model.go 专注于模型相关的类型定义，constant.go 定义通用的系统常量
-// 2. 语义明确：在模型上下文中，"Ownership" 比 "OwnerType" 更直观地表达所有权概念
-// 3. 向后兼容：已有代码可能使用了 Ownership 类型，直接删除会破坏兼容性
-// 4. 导入简化：使用 model.Ownership 比 types.OwnerType 在模型相关代码中更简洁
-//
-// 可以移除的情况：
-// 如果项目中所有模块都统一使用 types.OwnerType，则可以移除此别名
-// 但需要全局搜索替换所有使用 Ownership 的地方
-//
-// 建议：保留类型别名，但可以考虑移除常量别名，直接使用 types.OwnerTypeXxx
-type Ownership = OwnerType
-
-// 常量别名 - 为模型层提供更语义化的常量名称
-const (
-	OwnershipPersonal     = OwnerTypeUser         // 个人所有的模型
-	OwnershipProject      = OwnerTypeProject      // 项目所有的模型
-	OwnershipOrganization = OwnerTypeOrganization // 组织所有的模型
-	OwnershipPlatform     = OwnerTypePlatform     // 平台所有的模型
-)
-
 // LLMSpecs 大语言模型规格
 type LLMSpecs struct {
 	MaxContextLength int32  `json:"max_context_length"` // 上下文窗口大小
