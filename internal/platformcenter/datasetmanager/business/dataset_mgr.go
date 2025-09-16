@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
@@ -32,14 +31,6 @@ func NewDatasetManager(db *gorm.DB) DatasetManager {
 		datasetRepo: repo.NewDatasetRepository(db),
 		versionRepo: repo.NewDatasetVersionRepository(db),
 	}
-}
-
-// formatTimePtr formats a time pointer to RFC3339 string, or empty string if nil
-func formatTimePtr(t *time.Time) string {
-	if t == nil {
-		return ""
-	}
-	return t.Format(time.RFC3339)
 }
 
 // GetDataset 获取数据集详情

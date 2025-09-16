@@ -256,3 +256,38 @@ func convertDatasetResultToProto(result *business.DatasetDetailResult, includeVe
 
 	return response
 }
+
+// convertDatasetVersionToProto converts a DatasetVersion to a protobuf DatasetVersion response
+func convertDatasetVersionToProto(version *api.DatasetVersion) *pb.DatasetVersion {
+	if version == nil {
+		return nil
+	}
+
+	response := &pb.DatasetVersion{
+		VersionItem: &pb.DatasetVersionListItem{
+			Id:             version.ID.String(),
+			DatasetId:      version.DatasetID.String(),
+			Name:           version.Name,
+			InputSizeBytes: version.InputSizeBytes,
+			TotalSizeBytes: version.TotalSizeBytes,
+			CreatedAt:      version.CreatedAt.Format(time.RFC3339),
+			UpdatedAt:      version.UpdatedAt.Format(time.RFC3339),
+			Status:         version.Status,
+			ImportMethod:   version.ImportMethod,
+			StoragePath:    version.StoragePath,
+		},
+		SourceId: version.SourceID.String(),
+	}
+
+	// Add description if it exists
+	if version.Description != nil {
+		response.Description = *version.Description
+	}
+
+	// Add available at if it exists
+	if version.AvailableAt != nil {
+		response.VersionItem.AvailableAt = version.AvailableAt.Format(time.RFC3339)
+	}
+
+	return response
+}

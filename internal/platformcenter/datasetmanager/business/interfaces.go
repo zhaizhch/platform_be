@@ -55,8 +55,8 @@ type DatasetVersionManager interface {
 	// GetVersion 获取版本详情
 	GetVersion(
 		ctx context.Context,
-		datasetID string,
-		versionID string,
+		datasetID types.UUID,
+		versionID types.UUID,
 		paging types.Paging,
 		path string,
 	) (*api.DatasetVersion, error)

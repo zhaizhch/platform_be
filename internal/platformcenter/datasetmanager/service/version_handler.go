@@ -69,8 +69,32 @@ func (s *DatasetManagerService) GetVersion(
 	ctx context.Context,
 	request *pb.GetVersionRequest,
 ) (*pb.DatasetVersion, error) {
-	_, _ = ctx, request
-	return nil, errors.NewRPCError(codes.Unimplemented, "method GetVersion not implemented")
+	if err := types.ValidateHeader(request.Header, true, false, false, false); err != nil {
+		return nil, err
+	}
+
+	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+
+	// Log the incoming request for debugging and auditing
+	logger.Infof("GetVersion request received: dataset_id=%s, version_id=%s", request.GetDatasetId(), request.GetVersionId())
+
+	datasetID := types.MustParseUUID(request.DatasetId)
+	versionID := types.MustParseUUID(request.VersionId)
+
+	// TODO: wy 检查用户viewproject的权限
+
+	// Call business layer to get version
+	// Note: GetVersion in the business layer has additional parameters (paging, path) that we'll set to defaults
+	result, err := s.versionManager.GetVersion(ctx, datasetID, versionID, types.Paging{}, "")
+	if err != nil {
+		return nil, err
+	}
+
+	// Convert business layer result to protobuf response
+	response := convertDatasetVersionToProto(result)
+	return response, nil
 }
 
 // UpdateVersion updates information for a specific dataset version

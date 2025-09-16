@@ -126,17 +126,28 @@ func (vm *versionManager) AddVersion(
 // GetVersion 获取版本详情
 func (vm *versionManager) GetVersion(
 	ctx context.Context,
-	datasetID string,
-	versionID string,
+	datasetID types.UUID,
+	versionID types.UUID,
 	paging types.Paging,
 	path string,
 ) (*api.DatasetVersion, error) {
-	// TODO: 实现获取版本详情的业务逻辑
-	// 1. 权限检查
-	// 2. 根据数据集ID和版本ID查询版本信息
-	// 3. 返回结果
-	_, _, _, _, _ = ctx, datasetID, versionID, paging, path
-	return nil, nil
+	// Get version from repository
+	version, err := vm.versionRepo.GetByID(ctx, vm.db, versionID)
+	if err != nil {
+		if err == gorm.ErrRecordNotFound {
+			return nil, NewErrNotFound("version", versionID)
+		}
+		return nil, NewErrInternal(err)
+	}
+
+	// Verify that the version belongs to the dataset
+	if version.DatasetID != datasetID {
+		return nil, NewErrValidation("version", "version does not belong to the specified dataset")
+	}
+
+	// TODO: wy Check version ownership/permissions (私有、共享)
+
+	return version, nil
 }
 
 func (vm *versionManager) ListVersionFiles(
