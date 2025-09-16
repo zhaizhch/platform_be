@@ -28,6 +28,6 @@ def get_request_header(project: str=None, orgnization: str=None) -> dict:
     if project:
        request_header['Project-ID'] = project
     if orgnization:
-       request_header['Orgnization-ID'] = orgnization
+       request_header['Organization-ID'] = orgnization
 
     return request_header
