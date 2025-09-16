@@ -174,7 +174,7 @@ pack_bins: cmd ## Packing all platform binaries
 
 	@cp -r ./configs/platform/pgsql ./configs/platform/auth ./configs/platform/redis ${OUTDIR}/platform/configs
 	@cp -r ./template/* ${OUTDIR}/platform/template
-	@cp -r ./deploy/platform/schema ./deploy/platform/init ${OUTDIR}/platform/database/platform/
+	@cp -r ./deploy/platform/* ${OUTDIR}/platform/database/platform/
 	@cp -r ./build/package/platform/* ./build/package/platform_pgsqld.yaml ${OUTDIR}/platform/meta/
 
 	tar -cf ${OUTDIR}/bins.tar -C ${OUTDIR}/platform .

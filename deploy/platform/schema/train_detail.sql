@@ -33,9 +33,9 @@ CREATE TABLE IF NOT EXISTS train_detail (
 );
 
 -- 为 train_id 创建索引
-CREATE INDEX idx_train_detail_train_id ON train_detail (train_id);
-CREATE INDEX idx_train_detail_project_id ON train_detail (project_id);
+CREATE INDEX IF NOT EXISTS idx_train_detail_train_id ON train_detail (train_id);
+CREATE INDEX IF NOT EXISTS idx_train_detail_project_id ON train_detail (project_id);
 
 -- 为 train_status 创建索引
-CREATE INDEX idx_train_detail_train_status ON train_detail (train_status);
+CREATE INDEX IF NOT EXISTS idx_train_detail_train_status ON train_detail (train_status);
 

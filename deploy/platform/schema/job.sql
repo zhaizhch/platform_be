@@ -27,5 +27,5 @@ CREATE TABLE IF NOT EXISTS jobs (
    job_quota_request_detail JSONB
 );
 
-CREATE INDEX idx_job_del_created ON jobs (deleted_at, created_at);
-CREATE INDEX idx_job_del_proj ON jobs (deleted_at, project_id);
+CREATE INDEX IF NOT EXISTS idx_job_del_created ON jobs (deleted_at, created_at);
+CREATE INDEX IF NOT EXISTS idx_job_del_proj ON jobs (deleted_at, project_id);

@@ -4,6 +4,7 @@ meta:
   dbname: platformdb
   schema: database/platform/schema
   init: database/platform/init
+  testdata: database/platform/testdata
   pgsqld:
     username: ${PlatformPgsqld:meta.username}
     password: ${PlatformPgsqld:meta.password}

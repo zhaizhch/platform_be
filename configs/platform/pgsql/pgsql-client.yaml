@@ -1,10 +1,10 @@
 db:
   master:
     host: 127.0.0.1
-    port: 3306
-    user: root
-    password: root
-    dbname: test
+    port: 5432
+    user: platform_admin
+    password: your_password
+    dbname: ai_platform
     maxOpenConns: 20
     maxIdleConns: 2
     connMaxLifetime: 10m
