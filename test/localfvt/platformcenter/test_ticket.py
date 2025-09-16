@@ -31,7 +31,7 @@ class TestTicketManagerCreate:
         }
 
         basic_auth_header = header.get_basic_auth_header("admin","admin")
-        headers = header.get_request_header(project=str(uuid.uuid4()),orgnization=str(uuid.uuid4()))
+        headers = header.get_request_header(project=str(uuid.uuid4()),organization=str(uuid.uuid4()))
         headers.update(basic_auth_header)
 
         status, _, res_body = client.post("/api/v2/tickets", body=data_import_ticket, headers=headers)
@@ -64,7 +64,7 @@ class TestTicketManagerCreate:
         }
 
         basic_auth_header = header.get_basic_auth_header("admin","admin")
-        headers = header.get_request_header(project=str(uuid.uuid4()),orgnization=str(uuid.uuid4()))
+        headers = header.get_request_header(project=str(uuid.uuid4()),organization=str(uuid.uuid4()))
         headers.update(basic_auth_header)
 
         status, _, base_res = client.post("/api/v2/tickets", body=base_ticket, headers=headers)
@@ -117,7 +117,7 @@ class TestTicketManagerCreate:
         }
 
         basic_auth_header = header.get_basic_auth_header("admin","admin")
-        headers = header.get_request_header(project=str(uuid.uuid4()),orgnization=str(uuid.uuid4()))
+        headers = header.get_request_header(project=str(uuid.uuid4()),organization=str(uuid.uuid4()))
         headers.update(basic_auth_header)
 
         status, _, res_body = client.post("/api/v2/tickets", body=model_import_ticket, headers=headers)
@@ -154,7 +154,7 @@ class TestTicketManagerCreate:
         }
 
         basic_auth_header = header.get_basic_auth_header("admin","admin")
-        headers = header.get_request_header(project=str(uuid.uuid4()),orgnization=str(uuid.uuid4()))
+        headers = header.get_request_header(project=str(uuid.uuid4()),organization=str(uuid.uuid4()))
         headers.update(basic_auth_header)
 
         status, _, first_res = client.post("/api/v2/tickets", body=first_ticket, headers=headers)
@@ -216,7 +216,7 @@ class TestTicketManagerList:
         }
 
         basic_auth_header = header.get_basic_auth_header("admin", "admin")
-        headers = header.get_request_header(project=project_id, orgnization=org_id)
+        headers = header.get_request_header(project=project_id, organization=org_id)
         headers.update(basic_auth_header)
 
         # 创建第一个工单
@@ -304,7 +304,7 @@ class TestTicketManagerList:
         
         # 创建多个工单用于分页测试
         basic_auth_header = header.get_basic_auth_header("admin", "admin")
-        headers = header.get_request_header(project=project_id, orgnization=org_id)
+        headers = header.get_request_header(project=project_id, organization=org_id)
         headers.update(basic_auth_header)
         
         ticket_ids = []
@@ -363,7 +363,7 @@ class TestTicketManagerList:
         
         # 创建属于指定组织的工单
         basic_auth_header = header.get_basic_auth_header("admin", "admin")
-        headers = header.get_request_header(project=pro_id, orgnization=str(uuid.uuid4()))
+        headers = header.get_request_header(project=pro_id, organization=str(uuid.uuid4()))
         headers.update(basic_auth_header)
         
         ticket_data = {
@@ -408,7 +408,7 @@ class TestTicketManagerList:
         
         # 创建数据导入类型且为待处理状态的工单
         basic_auth_header = header.get_basic_auth_header("admin", "admin")
-        headers = header.get_request_header(project=project_id, orgnization=org_id)
+        headers = header.get_request_header(project=project_id, organization=org_id)
         headers.update(basic_auth_header)
         
         ticket_data = {

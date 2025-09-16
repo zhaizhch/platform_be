@@ -17,20 +17,20 @@ class TestTrainManager:
         db = ctx.pgsql_database("PlatformPgsqlDB")
         project_id = str(uuid.uuid4())
         train_id = str(uuid.uuid4())
-        orgnization = str(uuid.uuid4())
+        organization = str(uuid.uuid4())
 
         # 插入测试训练任务数据
         db.execute(
             "INSERT INTO train_detail (id, train_id, name, user_id, project_id, organization_id, "
             "job_type, train_framework, fine_tune_type, fine_tune_parameter_strategy, train_status) "
             "VALUES (1, '{}', 'test_task_detail', 1, '{}', '{}', 'fine_tuning', 'pytorch', 'sft', 'lora', 1)".format(
-                train_id, project_id, orgnization), False)
+                train_id, project_id, organization), False)
 
         client = platformcenter.client(endpoint="restful")
 
         # 准备请求头
         basic_auth_header = header.get_basic_auth_header("admin", "admin")
-        headers = header.get_request_header(project=project_id, orgnization=orgnization)
+        headers = header.get_request_header(project=project_id, organization=organization)
         headers.update(basic_auth_header)
         headers["User-ID"] = "1"
 
