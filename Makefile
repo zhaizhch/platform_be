@@ -172,7 +172,7 @@ pack_bins: cmd ## Packing all platform binaries
 	@echo -e "${INFO}packaging $@ file...${EINFO}"
 	@mkdir -p ${PLATFORM_DIST_DIR}/configs ${PLATFORM_DIST_DIR}/template ${PLATFORM_DIST_DIR}/database/platform/ ${PLATFORM_DIST_DIR}/meta
 
-	@cp -r ./configs/platform/pgsql ./configs/platform/auth ${OUTDIR}/platform/configs
+	@cp -r ./configs/platform/pgsql ./configs/platform/auth ./configs/platform/redis ${OUTDIR}/platform/configs
 	@cp -r ./template/* ${OUTDIR}/platform/template
 	@cp -r ./deploy/platform/schema ./deploy/platform/init ${OUTDIR}/platform/database/platform/
 	@cp -r ./build/package/platform/* ./build/package/platform_pgsqld.yaml ${OUTDIR}/platform/meta/
