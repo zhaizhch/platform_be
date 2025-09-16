@@ -22,7 +22,7 @@ CREATE INDEX IF NOT EXISTS idx_ticket_project_id ON ticket (project_id) WHERE de
 CREATE INDEX IF NOT EXISTS idx_ticket_created_at ON ticket (created_at) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_ticket_title ON ticket (title) WHERE deleted_at IS NULL;
 -- 防止非终态工单重复创建（仅针对 DATA_IMPORT 和 MODEL_IMPORT 类型）
-CREATE UNIQUE INDEX ux_ticket_nonfinal ON ticket (TYPE, (extra_info ->> 'version_id'))
+CREATE UNIQUE INDEX IF NOT EXISTS ux_ticket_nonfinal ON ticket (TYPE, (extra_info ->> 'version_id'))
 WHERE
 	status IN ('TO_BE_PROCESSED', 'PROCESSING', 'TO_BE_ACCEPTED')
 	AND type IN ('DATA_IMPORT', 'MODEL_IMPORT')

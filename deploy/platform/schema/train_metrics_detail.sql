@@ -11,5 +11,5 @@ CREATE TABLE IF NOT EXISTS train_metrics_detail(
     metrics_detail JSONB
 );
 
-CREATE INDEX idx_train_metrics_detail_train_id ON train_metrics_detail (train_id);
-CREATE INDEX idx_train_metrics_detail_project_id ON train_metrics_detail (project_id);
+CREATE INDEX IF NOT EXISTS idx_train_metrics_detail_train_id ON train_metrics_detail (train_id);
+CREATE INDEX IF NOT EXISTS idx_train_metrics_detail_project_id ON train_metrics_detail (project_id);

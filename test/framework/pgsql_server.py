@@ -121,6 +121,10 @@ class PgsqlDatabase(instance.Instance, instance.Resetable):
         if "init" in self.meta:
             self._init_dir = baseenv.cwd.joinpath(self.meta["init"])
 
+        self._test_data_dir = None
+        if "testdata" in self.meta:
+            self._test_data_dir = baseenv.cwd.joinpath(self.meta["testdata"])
+
         self._client_yaml_meta = None
         if inst_meta.exposes is not None:
             for _, ex_meta in inst_meta.exposes.items():
@@ -236,6 +240,10 @@ class PgsqlDatabase(instance.Instance, instance.Resetable):
         if self._init_dir is not None:
             self._execute_sql_files(self._init_dir)
 
+        # prepare test data
+        if self._test_data_dir is not None:
+            self._execute_sql_files(self._test_data_dir)
+
         # dump client yaml
         if self._client_yaml_meta is not None:
             client_yaml = yaml_file.YamlFile(self._client_yaml_meta, ctx.cwd)
@@ -260,10 +268,15 @@ class PgsqlDatabase(instance.Instance, instance.Resetable):
                         cnx.cursor() as cursor:
                     content = sql_fd.read()
 
+                    # 检查SQL内容是否为空
+                    if not content.strip():
+                        logging.warning(f"Skipping empty SQL file: {sql_file}")
+                        continue
+
                     try:
                         cursor.execute(content)
                     except pgsql_conn.errors.DatabaseError as err:
-                        logging.error(f"Failed to execute SQL file {sql_file}: {err}")
+                        logging.warning(f"Failed to execute SQL file {sql_file}: {err}")
                         new_remains.append((sql_file, err))
                     except pgsql_conn.Error:
                         cnx.close()
