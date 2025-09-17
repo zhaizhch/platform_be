@@ -237,7 +237,7 @@ message GetTaskDetailResponse {
   TrainDetailResponse train_detail = 2;
 
   // 指标信息
-  MetricsListResponse metrics = 3;
+  GetTrainMetricsResponse metrics = 3;
 }
 
 // TrainDetailResponse 代表整个训练作业的信息
@@ -330,20 +330,6 @@ message TrainResults {
   // 结果存储位置,必填
   string location = 1;
 }
-
-
-// MetricsListResponse metrics列表
-message MetricsListResponse {
-  // 指标详情列表
-  repeated MetricsDetailResponse list = 1;
-
-  // 当前最大步数
-  int32 current_max_step = 2;
-
-  // 总条数
-  int32 total_count = 3;
-}
-
 
 // ListTasksRequest 获取任务列表请求
 message ListTasksRequest {

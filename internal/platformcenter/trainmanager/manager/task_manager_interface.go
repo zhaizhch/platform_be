@@ -27,6 +27,13 @@ type TrainTaskManagerInterface interface {
 	CancelTrainTask(ctx context.Context, task *entity.TrainDetailEntity) error
 	// CreateMetrics 创建训练指标
 	CreateMetrics(ctx context.Context, metrics *[]entity.TrainMetricsDetailEntity) error
+	// GetTrainMetrics 获取训练指标
+	GetTrainMetrics(ctx context.Context, trainID types.UUID, limit int32) (*[]entity.TrainMetricsDetailEntity, error)
+	// GetTrainMetricsByStep 根据步数范围获取训练指标
+	GetTrainMetricsByStep(
+		ctx context.Context,
+		trainID types.UUID,
+		minStep, maxStep int32) (*[]entity.TrainMetricsDetailEntity, error)
 	// ConvertToPBTrainDetail 将TrainDetailEntity转换为PB格式的TrainDetailResponse
 	ConvertToPBTrainDetail(entity *entity.TrainDetailEntity) *pb.TrainDetailResponse
 	// ConvertToPBTrainList 将TrainDetailEntity转换为PB格式的TrainListResponse

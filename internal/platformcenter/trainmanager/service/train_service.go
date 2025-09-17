@@ -33,7 +33,7 @@ func NewTrainService(comp components.PlatformComponents) (server.PlatformService
 
 	return &TrainService{
 		taskMgr:                    taskMgr,
-		trainHandler:               newTrainHandler(taskMgr),
+		trainHandler:               newTrainHandler(taskMgr, newMetricsHandler(taskMgr)),
 		metricsHandler:             newMetricsHandler(taskMgr),
 		trainPlatformServiceHelper: newTrainPlatformServiceHelper("TrainService"),
 	}, nil
@@ -263,6 +263,56 @@ func (s *TrainService) CreateMetrics(
 	req *pb.CreateMetricsRequest,
 ) (*commonpb.SuccessResponse, error) {
 	return s.metricsHandler.createMetrics(ctx, req)
+}
+
+// GetTrainMetrics 获取训练指标
+//
+//	@Summary		获取训练指标
+//	@Description	根据训练ID获取训练任务的指标数据
+//	@Tags			训练指标
+//	@Accept			json
+//	@Produce		proto
+//
+//	@Param			request	body		pb.GetTrainMetricsRequest	true	"获取训练指标请求参数"
+//
+//	@Success		200		{object}	pb.GetTrainMetricsResponse	"成功返回训练指标数据"
+//	@Failure		400		{object}	pb.GetTrainMetricsResponse	"请求参数错误"
+//	@Failure		401		{object}	pb.GetTrainMetricsResponse	"未授权访问"
+//	@Failure		403		{object}	pb.GetTrainMetricsResponse	"权限不足"
+//	@Failure		404		{object}	pb.GetTrainMetricsResponse	"任务未找到"
+//	@Failure		500		{object}	pb.GetTrainMetricsResponse	"内部服务器错误"
+//
+//	@Router			/api/v2/trainings/{train_id}/metrics [get]
+func (s *TrainService) GetTrainMetrics(
+	ctx context.Context,
+	req *pb.GetTrainMetricsRequest,
+) (*pb.GetTrainMetricsResponse, error) {
+	return s.metricsHandler.getTrainMetrics(ctx, req)
+}
+
+// GetTrainMetricsByStep 根据步数获取训练指标
+//
+//	@Summary		根据步数获取训练指标
+//	@Description	根据步数范围获取训练任务的指标数据
+//	@Tags			训练指标
+//	@Accept			json
+//	@Produce		proto
+//
+//	@Param			request	body		pb.GetTrainMetricsByStepRequest	true	"获取训练指标请求参数"
+//
+//	@Success		200		{object}	pb.GetTrainMetricsResponse	"成功返回训练指标数据"
+//	@Failure		400		{object}	pb.GetTrainMetricsResponse	"请求参数错误"
+//	@Failure		401		{object}	pb.GetTrainMetricsResponse	"未授权访问"
+//	@Failure		403		{object}	pb.GetTrainMetricsResponse	"权限不足"
+//	@Failure		404		{object}	pb.GetTrainMetricsResponse	"任务未找到"
+//	@Failure		500		{object}	pb.GetTrainMetricsResponse	"内部服务器错误"
+//
+//	@Router			/api/v2/trainings/{train_id}/metrics/step [get]
+func (s *TrainService) GetTrainMetricsByStep(
+	ctx context.Context,
+	req *pb.GetTrainMetricsByStepRequest,
+) (*pb.GetTrainMetricsResponse, error) {
+	return s.metricsHandler.getTrainMetricsByStep(ctx, req)
 }
 
 // AttachToServer binds the TrainService to the given gRPC server.

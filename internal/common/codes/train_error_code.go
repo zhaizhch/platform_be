@@ -36,4 +36,11 @@ var (
 		"CreateMetricsFailed",
 		codes.Unknown,
 		http.StatusInternalServerError)
+
+	// GetTrainMetricsFailed means unexpected error when getting train metrics
+	GetTrainMetricsFailed = Factory.RegisterCode(
+		"890005",
+		"GetTrainMetricsFailed",
+		codes.Unknown,
+		http.StatusInternalServerError)
 )

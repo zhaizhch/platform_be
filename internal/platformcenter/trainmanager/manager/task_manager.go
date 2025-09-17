@@ -12,6 +12,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/repo"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/trainmanager"
 
+	"go.uber.org/zap"
 	"google.golang.org/protobuf/encoding/protojson"
 	"gorm.io/gorm"
 )
@@ -76,11 +77,16 @@ func (m *TrainTaskManager) ListTasks(
 // DeleteTrainTask 根据训练ID删除训练任务
 func (m *TrainTaskManager) DeleteTrainTask(ctx context.Context, task *entity.TrainDetailEntity) error {
 	// 更新任务的删除时间，实现软删除
+	// 删除任务，使用实体中的版本号进行乐观锁控制
 	task.Version++
 	task.UpdatedAt = time.Now()
 	task.DeletedAt = gorm.DeletedAt{Time: time.Now(), Valid: true}
 	// 调用仓库层的Delete方法删除任务
-	return m.trainRepo.Delete(ctx, m.db, task)
+	if err := m.trainRepo.Delete(ctx, m.db, task); err != nil {
+		return err
+	}
+
+	return nil
 }
 
 // CancelTrainTask 根据训练ID取消训练任务
@@ -90,13 +96,79 @@ func (m *TrainTaskManager) CancelTrainTask(ctx context.Context, task *entity.Tra
 	task.UpdatedAt = time.Now()
 	task.TrainStatus = int32(types.Canceling)
 	// 调用仓库层的Update方法更新任务状态
-	return m.trainRepo.Update(ctx, m.db, task)
+	if err := m.trainRepo.Update(ctx, m.db, task); err != nil {
+		zap.S().Errorf("failed to cancel train task: %v", err)
+		return err
+	}
+
+	return nil
 }
 
 // CreateMetrics 创建训练指标
 func (m *TrainTaskManager) CreateMetrics(ctx context.Context, metrics *[]entity.TrainMetricsDetailEntity) error {
 	// 调用仓库层的CreateBatch方法批量创建指标
 	return m.metricsRepo.CreateBatch(ctx, m.db, metrics)
+}
+
+// GetTrainMetrics 获取训练指标
+func (m *TrainTaskManager) GetTrainMetrics(
+	ctx context.Context,
+	trainID types.UUID,
+	limit int32,
+) (*[]entity.TrainMetricsDetailEntity, error) {
+	// 构造查询参数
+	params := common.TrainMetricsQueryParams{
+		TrainID: trainID,
+		Count:   int64(limit),
+	}
+
+	// 调用仓库层的ListMetrics方法获取指标数据
+	metrics, err := m.metricsRepo.ListMetrics(ctx, m.db, params)
+	if err != nil {
+		zap.S().Errorf("failed to get train metrics: %v", err)
+		return nil, err
+	}
+
+	// 转换类型
+	result := make([]entity.TrainMetricsDetailEntity, len(metrics))
+	for i, metric := range metrics {
+		result[i] = *metric
+	}
+
+	return &result, nil
+}
+
+// GetTrainMetricsByStep 根据步数范围获取训练指标
+func (m *TrainTaskManager) GetTrainMetricsByStep(
+	ctx context.Context,
+	trainID types.UUID,
+	minStep, maxStep int32,
+) (*[]entity.TrainMetricsDetailEntity, error) {
+	// 转换参数类型
+	minStepFloat := float32(minStep)
+	maxStepFloat := float32(maxStep)
+
+	// 构造查询参数
+	params := common.TrainMetricsQueryParams{
+		TrainID: trainID,
+		MinStep: &minStepFloat,
+		MaxStep: &maxStepFloat,
+	}
+
+	// 调用仓库层的ListMetrics方法获取指标数据
+	metrics, err := m.metricsRepo.ListMetrics(ctx, m.db, params)
+	if err != nil {
+		zap.S().Errorf("failed to get train metrics by step: %v", err)
+		return nil, err
+	}
+
+	// 转换类型
+	result := make([]entity.TrainMetricsDetailEntity, len(metrics))
+	for i, metric := range metrics {
+		result[i] = *metric
+	}
+
+	return &result, nil
 }
 
 // ConvertToPBTrainDetail 将TrainDetailEntity转换为PB格式的TrainDetailResponse

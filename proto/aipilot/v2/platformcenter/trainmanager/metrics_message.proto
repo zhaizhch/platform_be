@@ -70,7 +70,7 @@ message MetricData {
 // 获取训练指标响应
 message GetTrainMetricsResponse {
   // 总数
-  int32 total_count = 1;
+  int64 total_count = 1;
 
   // 当前最大步数
   int32 current_max_step = 2;
@@ -85,7 +85,7 @@ message GetTrainMetricsResponse {
 // 指标详情响应
 message MetricsDetailResponse {
   // 指标ID
-  string id = 1;
+  int64 id = 1;
 
   // 训练任务ID
   string train_id = 2;
