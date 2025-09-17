@@ -30,3 +30,5 @@ buf.lock
 
 # Test results
 *.out
+
+deploy/platform/testdata/*.dump

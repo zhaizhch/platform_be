@@ -1,0 +1,426 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# rubocop:disable Metrics/AbcSize,Metrics/ModuleLength,Metrics/MethodLength,Metrics/CyclomaticComplexity,Metrics/PerceivedComplexity
+
+# Color strings
+module ColorableString
+  COLORS = { black: 30, red: 31, green: 32, yellow: 33, blue: 34, magenta: 35, cyan: 36, white: 37 }.freeze
+  refine(String) { def colorize(color) = COLORS[color]&.then { "\e[#{_1}m#{self}\e[0m" } || self }
+end
+using ColorableString
+
+def development? = APP_ENV == 'development'
+def test? = APP_ENV == 'test'
+def production? = APP_ENV == 'production'
+
+def env(*keys)
+  keys.each { |key| return ENV[key] if ENV.key?(key) }
+  yield if block_given?
+end
+
+APP_NAME = env('APP_NAME') { 'platform_be' }
+APP_ENV = env("#{APP_NAME.upcase}_ENV", 'APP_ENV') { 'development' }
+
+DB_HOST = PGHOST = env("#{APP_NAME.upcase}_DB_HOST", 'DB_HOST')
+DB_PORT = PGPORT = env("#{APP_NAME.upcase}_DB_PORT", 'DB_PORT')
+DB_USER = PGUSER = env("#{APP_NAME.upcase}_DB_USER", 'DB_USER')
+DB_PASSWORD = PGPASSWORD = env("#{APP_NAME.upcase}_DB_PASSWORD", 'DB_PASSWORD')
+DB_DATABASE = env("#{APP_NAME.upcase}_DB_DATABASE", 'DB_DATABASE', 'DB_NAME') { [APP_NAME, APP_ENV].compact.join('_') }
+
+ROOT_DIR = File.dirname(__dir__)
+MIGRATION_TABLE = '_migrations'
+MIGRATION_SEP = '-- ROLLBACK BEGINS BELOW & DO NOT REMOVE THIS LINE --'
+MIGRATION_DIR = File.join(ROOT_DIR, 'deploy', 'platform', 'schema')
+SEED_DIR = File.join(ROOT_DIR, 'deploy', 'platform', 'init')
+DUMP_DIR = File.join(ROOT_DIR, 'deploy', 'platform', 'testdata')
+MODEL_DIR = File.join(ROOT_DIR, 'internal')
+
+# File stuffs
+module Filer
+  def self.migration_glob_path(name)
+    Dir.glob(File.join(MIGRATION_DIR, "*[0-9]_#{name}.sql")).first
+  end
+
+  def self.migration_path(name, now: Time.now)
+    File.join(MIGRATION_DIR, "#{[now.strftime('%Y%m%d%H%M%S'), name].compact.join('_')}.sql")
+  end
+
+  def self.model_paths(name)
+    {}.tap do |h|
+      *dirs, basename = (parts = name.split(%r{/})).map(&:downcase)
+      h[:name] = basename.capitalize
+      h[:table_name] = pluralize(parts.map(&:downcase).join('_'))
+      h[:relation_func] = pluralize(h[:name])
+      h[:path] = File.join(MODEL_DIR, *dirs, h[:package] = 'model', "#{basename}.go")
+    end
+  end
+
+  def self.model_migration_name(name)
+    "create_#{pluralize(name.gsub(%r{/}, '_'))}"
+  end
+
+  def self.relpath(path)
+    path[ROOT_DIR.size + 1..] if path&.start_with?(ROOT_DIR)
+  end
+
+  require 'fileutils'
+  def self.create(*path, content: '')
+    path = File.join(path)
+    FileUtils.mkdir_p(File.dirname(path))
+    say('Creating', relpath(path))
+    File.write(path, content)
+  end
+
+  def self.destroy(*path)
+    path = File.join(path)
+    say('Destroying', relpath(path))
+    File.delete(path) if File.exist?(path)
+  end
+end
+
+# Generator stuffs
+module Generator
+  def self.migration(name, up_sql: nil, down_sql: nil, now: Time.now)
+    (name || '').split(',').filter { !Filer.migration_glob_path(_1) }.each do |name|
+      content = "#{up_sql}\n\n#{MIGRATION_SEP}\n#{down_sql && "\n#{down_sql}\n"}"
+      Filer.create(Filer.migration_path(name, now: now += 1), content:)
+    end
+  end
+
+  def self.model(name, *args)
+    name ||= Time.now.to_i.to_s
+    args.unshift(*%w[created_at updated_at].map { "#{_1}:datetime:not-null-default-current_timestamp" })
+    primary_key_present = args.index { _1 =~ /primary[-_]key/i }&.tap { args.unshift(args.delete_at(_1)) }
+    args.unshift('ID:primary_key') unless primary_key_present
+    attrs = args.map { |arg| arg.split(':', 3).tap { _1[1] ||= 'string' } }.map do |key, value, option|
+      col = key.gsub(/(?<=[a-z])(?=[A-Z])/, '_').downcase.gsub(/_+/, '_')
+      attr = key.gsub(/(^|_)./, &:upcase).gsub('_', '')
+      attr_type, col_type = NATIVE_DATABASE_TYPES[NATIVE_DATABASE_TYPE_ALIAS[value] || value] || [value, value]
+      option = option&.then { _1.gsub(/[-,]/, ' ').upcase.gsub(/(?<= REFERENCES )[^ ]+/, &:downcase) }
+      { attr:, attr_type:, col:, col_type:, option: }
+    end
+    Filer.model_paths(name).tap do |h|
+      attrs_sql = attrs.map { "  #{[_1[:col], _1[:col_type], _1[:option]].compact.join(' ')}" }.join(",\n")
+      up_sql = "CREATE TABLE IF NOT EXISTS #{h[:table_name]} (\n#{attrs_sql}\n);"
+      down_sql = "-- DROP TABLE IF EXISTS #{h[:table_name]};"
+      migration(Filer.model_migration_name(name), up_sql:, down_sql:)
+      max_attr_len = attrs.map { _1[:attr].size }.max { _1 <=> _2 }
+      attrs_content = attrs.map { "\t#{_1[:attr].ljust(max_attr_len, ' ')} #{_1[:attr_type]}" }.join("\n")
+      content = "// Package #{h[:package]} for models."
+      content += "\npackage #{h[:package]}\n"
+      content += "\nimport \"time\"\n" if attrs.any? { _1[:attr_type].start_with?('time.') }
+      content += "\nimport \"github.com/google/uuid\"\n" if attrs.any? { _1[:attr_type].start_with?('uuid.') }
+      content += "\n// #{h[:name]} model."
+      content += "\ntype #{h[:name]} struct {\n#{attrs_content}\n}\n"
+      content += "\n// #{table_name_func = 'TableName'} for the model."
+      content += "\nfunc (*#{h[:name]}) #{table_name_func}() string { return \"#{h[:table_name]}\" }\n"
+      content += "\n// #{h[:relation_func]} relation."
+      content += "\n// func #{h[:relation_func]}() *db.Relation[#{h[:name]}] { return db.From[#{h[:name]}]() }\n"
+      Filer.create(h[:path], content:)
+    end
+  end
+end
+
+# Destroyer stuffs
+module Destroyer
+  def self.migration(name)
+    (name || '').split(',').filter_map { Filer.migration_glob_path(_1) }.each do |path|
+      Filer.destroy(path)
+    end
+  end
+
+  def self.model(name)
+    migration(Filer.model_migration_name(name))
+    Filer.model_paths(name).tap do |h|
+      Filer.destroy(h[:path])
+    end
+  end
+end
+
+# Database stuffs
+module Db
+  def self.create
+    sql1 = "CREATE DATABASE #{DB_DATABASE}" and sql2 = "CREATE TABLE #{MIGRATION_TABLE} (version bigint PRIMARY KEY)"
+    say('Creating database', DB_DATABASE) { run(sql: sql1, database: nil) && run(sql: sql2) }
+  end
+
+  def self.drop
+    production? && !ENV[t = 'DISABLE_DATABASE_ENVIRONMENT_CHECK'] and return say('Continue with', [t, :red]) { false }
+    say('Dropping database', DB_DATABASE) { run(sql: "DROP DATABASE #{DB_DATABASE}", database: nil) }
+  end
+
+  def self.migrate(version: nil, step: nil)
+    versions = ((version ? version.split(',') : file_versions) - db_versions)[0...step&.to_i]
+    versions.filter_map { (path = version_path(_1)) && [_1, path] }.each do |version, path|
+      sql = File.read(path).split(MIGRATION_SEP, 2).first.strip.then { _1.end_with?(';') ? _1 : "#{_1};" }
+      sql = [sql, "INSERT INTO #{MIGRATION_TABLE} VALUES (#{version})"].join("\n")
+      say('Migrating up', Filer.relpath(path)) { run(sql:) }
+    end
+  end
+
+  def self.rollback(version: nil, step: nil)
+    versions = ((version ? version.split(',') : db_versions.reverse) & file_versions)[0...step&.to_i || 1]
+    versions.filter_map { (path = version_path(_1)) && [_1, path] }.each do |version, path|
+      sql = File.read(path).split(MIGRATION_SEP, 2).last.strip.then { _1.end_with?(';') ? _1 : "#{_1};" }
+      sql = [sql, "DELETE FROM #{MIGRATION_TABLE} WHERE version = #{version}"].join("\n")
+      sql = sql.gsub(/^-- */, '')
+      say('Migrating down', Filer.relpath(path)) { run(sql:) }
+    end
+  end
+
+  def self.redo(version: nil, step: nil)
+    rollback(version:, step:).then { migrate(version:, step:) }
+  end
+
+  def self.fmigrate(filename: nil)
+    (filename || '[a-z]*').split(',').each do |filename|
+      Dir.glob(File.join(MIGRATION_DIR, filename)).sort.each do |path|
+        say('Migrating up', Filer.relpath(path)) { run(sql: File.read(path)) }
+      end
+    end
+  end
+
+  def self.frollback(filename: nil)
+    (filename || '[a-z]*').split(',').each do |filename|
+      Dir.glob(File.join(MIGRATION_DIR, filename)).sort.reverse_each do |path|
+        tables = File.read(path).scan(/create\s+table.*?(\w+)\s*\(/im)
+        say('Migrating down', Filer.relpath(path)) { tables.each { run(sql: "DROP TABLE IF EXISTS #{_1[0]} CASCADE") } }
+      end
+    end
+  end
+
+  def self.fredo(filename: nil)
+    frollback(filename:).then { fmigrate(filename:) }
+  end
+
+  def self.seed
+    Dir.glob(File.join(SEED_DIR, '*.sql')).sort.each do |path|
+      say('Seeding from', Filer.relpath(path)) { run(cmd: "psql -f #{path}") }
+    end
+  end
+
+  def self.reset
+    drop.then { create }.then { fmigrate }.then { migrate }.then { seed }.tap { mock unless production? }
+  end
+
+  def self.dump(filename: nil)
+    path = File.join(DUMP_DIR, filename || "#{Time.now.strftime('%Y%m%d%H%M%S')}.dump")
+    say('Dumping to', Filer.relpath(path)) { run(cmd: "pg_dump -a > #{path}") }
+  end
+
+  def self.load(filename: nil)
+    paths = filename ? Dir.glob(File.join(DUMP_DIR, filename)) : Dir.glob(File.join(DUMP_DIR, '*.dump')).max(1)
+    paths.each { |path| say('Loading from', Filer.relpath(path)) { run(cmd: "psql < #{path}") } }
+  end
+
+  def self.mock
+    load(filename: '*.sql')
+  end
+
+  def self.undump(filename: nil)
+    Dir.glob(File.join(DUMP_DIR, filename || '*.dump')).each do |path|
+      Filer.destroy(path)
+    end
+  end
+
+  def self.version
+    (file_versions & db_versions).last.tap { say 'Current version', _1 || %i[NA yellow] }
+  end
+
+  def self.status
+    t = { true => 'up  ', false => 'down' } and versions = db_versions
+    say 'Database', DB_DATABASE, body: file_versions(full: true).map { [t[versions.include?(_1)], _1, _2].join(' ') }
+  end
+
+  def self.schema
+    run(cmd: 'pg_dump -s') { say 'Database', DB_DATABASE, body: _1.gsub(/((^(--|.* OWNER TO ).*)?\n)+/, "\n").strip }
+  end
+
+  def self.console
+    exec(db_envs, 'psql')
+  end
+
+  def self.file_versions(full: false)
+    Dir.foreach(MIGRATION_DIR).sort.filter_map { _1.match(/(\d+)_([^.]+)/)&.[](1, 2) }.to_h.then { full ? _1 : _1.keys }
+  end
+
+  def self.db_versions
+    run(sql: "select * from #{MIGRATION_TABLE} order by version") { _1.scan(/^ *\d+ *$/).map(&:strip) }
+  end
+
+  def self.version_path(version)
+    Dir.glob(File.join(MIGRATION_DIR, "#{version}_*.sql")).first
+  end
+
+  def self.db_envs(database: DB_DATABASE)
+    { PGHOST:, PGPORT:, PGUSER:, PGPASSWORD:, PGDATABASE: database }.transform_keys(&:to_s).transform_values(&:to_s)
+  end
+
+  require 'open3'
+  def self.run(database: DB_DATABASE, sql: nil, cmd: "psql #{Array(sql || '').map { "-c \"#{_1}\"" }.join(' ')}")
+    puts cmd.colorize(:white) if ENV['VERBOSE']
+    stdout, stderr, status = Open3.capture3(db_envs(database:), cmd)
+    puts stderr unless status.success?
+    block_given? ? yield(stdout) : status.success?
+  end
+end
+
+def say(title, highlight = nil, body: nil)
+  highlight = [highlight, :cyan] unless highlight.is_a?(Array)
+  puts [('😀'..'🙏').to_a.sample, title, highlight&.then { _1.to_s.colorize(_2) }].compact.join(' ')
+  puts body if body
+  (block_given? ? yield : true).tap { puts [_1 ? '✅' : '❌', Time.now.strftime('%H:%M:%S').colorize(:white)].join(' ') }
+end
+
+NATIVE_DATABASE_TYPE_ALIAS = {
+  int: :integer,
+  int32: :integer,
+  int64: :bigint,
+  int16: :smallint,
+  float32: :float,
+  float64: :double,
+  datetime: :timestamptz,
+  bool: :boolean
+}.to_a.map { _1.map(&:to_s) }.to_h
+NATIVE_DATABASE_TYPES = {
+  primary_key: ['int64', 'bigserial PRIMARY KEY'],
+  serial: %w[int32 serial],
+  bigserial: %w[int64 bigserial],
+  string: ['string', 'varchar(255)'],
+  text: %w[string text],
+  integer: %w[int32 integer],
+  bigint: %w[int64 bigint],
+  smallint: %w[int16 smallint],
+  float: %w[float32 float4],
+  double: %w[float64 float8],
+  decimal: %w[float64 decimal],
+  timestamp: ['time.Time', 'timestamp'],
+  timestamptz: ['time.Time', 'timestamptz'],
+  time: ['time.Time', 'time'],
+  date: ['time.Time', 'date'],
+  interval: ['time.Duration', 'interval'],
+  boolean: %w[bool boolean],
+  uuid: ['uuid.UUID', 'uuid'],
+  json: ['[]byte', 'json'],
+  jsonb: ['[]byte', 'jsonb'],
+  binary: ['[]byte', 'bytea']
+}.transform_keys(&:to_s)
+
+UNCOUNTABLES = %w[equipment information rice money species series fish sheep jeans police].freeze
+PLURAL_RULES = [
+  [/$/, 's'],
+  [/s$/i, 's'],
+  [/^(ax|test)is$/i, '\\1es'],
+  [/(octop|vir)us$/i, '\\1i'],
+  [/(octop|vir)i$/i, '\\1i'],
+  [/(alias|status)$/i, '\\1es'],
+  [/(bu)s$/i, '\\1ses'],
+  [/(buffal|tomat)o$/i, '\\1oes'],
+  [/([ti])um$/i, '\\1a'],
+  [/([ti])a$/i, '\\1a'],
+  [/sis$/i, 'ses'],
+  [/(?:([^f])fe|([lr])f)$/i, '\\1\\2ves'],
+  [/(hive)$/i, '\\1s'],
+  [/([^aeiouy]|qu)y$/i, '\\1ies'],
+  [/(x|ch|ss|sh)$/i, '\\1es'],
+  [/(matr|vert|ind)(?:ix|ex)$/i, '\\1ices'],
+  [/^(m|l)ouse$/i, '\\1ice'],
+  [/^(m|l)ice$/i, '\\1ice'],
+  [/^(ox)$/i, '\\1en'],
+  [/^(oxen)$/i, '\\1'],
+  [/(quiz)$/i, '\\1zes'],
+  [/(p)erson$/i, '\\1eople'],
+  [/(p)eople$/i, '\\1eople'],
+  [/(m)an$/i, '\\1en'],
+  [/(m)en$/i, '\\1en'],
+  [/(c)hild$/i, '\\1hildren'],
+  [/(c)hildren$/i, '\\1hildren'],
+  [/(s)ex$/i, '\\1exes'],
+  [/(s)exes$/i, '\\1exes'],
+  [/(m)ove$/i, '\\1oves'],
+  [/(m)oves$/i, '\\1oves'],
+  [/(z)ombie$/i, '\\1ombies'],
+  [/(z)ombies$/i, '\\1ombies']
+].reverse.freeze
+def pluralize(word)
+  UNCOUNTABLES.include?(word = word.dup) ? word : PLURAL_RULES.each { return word if word.sub!(_1, _2) }
+end
+
+def params(str, *keys)
+  str.to_s.split(',').map { _1.split('=') }.to_h.transform_keys(&:to_sym).slice(*keys)
+end
+
+def main
+  case ARGV[0]
+  when 'generate', 'g'
+    case target = ARGV[1]
+    when 'migration' then Generator.send(target, ARGV[2])
+    when 'model' then Generator.send(target, ARGV[2], *ARGV[3..])
+    else help = true
+    end
+  when 'destroy', 'd'
+    case target = ARGV[1]
+    when 'migration', 'model' then Destroyer.send(target, ARGV[2])
+    else help = true
+    end
+  when 'db'
+    ARGV[1].nil? && Db.console || ARGV[1].split(',').each do |action|
+      case action
+      when 'create', 'drop', 'seed', 'reset', 'version', 'status', 'schema', 'console', 'mock' then Db.send(action)
+      when 'migrate', 'rollback', 'redo' then Db.send(action, **params(ARGV[2], :version, :step))
+      when 'fmigrate', 'frollback', 'fredo', 'dump', 'load', 'undump' then Db.send(action, **params(ARGV[2], :filename))
+      else help = true
+      end
+    end
+  else help = true
+  end
+  return unless help
+
+  puts <<~HEREDOC
+    Usage
+      #{$PROGRAM_NAME} generate/g <target>
+        migration           Generate a migration
+        model               Generate a model
+        controller          Generate a controller (TODO)
+      destroy/d <target>
+        migration           Destroy a migration
+        model               Destroy a model
+        controller          Destroy a controller (TODO)
+      db <action>
+        create              Create the database
+        drop                Drop the database
+        migrate             Migrate up with new migration(s) (options: step=x,version=x)
+        rollback            Migrate down with the latest migration(s) (options: step=x,version=x)
+        redo                Do rollback and migrate with the latest migration(s) (options: step=x,version=x)
+        fmigrate            Migrate up with non-version migrations (options: filename=x) (DEPRECATED)
+        frollback           Migrate down with non-version migrations (options: filename=x) (DEPRECATED)
+        fredo               Do frollback and fmigrate with non-version migrations (options: filename=x) (DEPRECATED)
+        seed                Ensure the data required to run the application in every environment
+        reset               Run drop, create, fmigrate, migrate and seed consecutively (and mock if not in production)
+        dump                Dump from the database into a file (options: filename=x)
+        load                Load into the database from a file (options: filename=x)
+        mock                Load into the database from all the test files
+        undump              Delete the dump file(s) (options: filename=x)
+        version             Display the latest migration version
+        status              Display status of migrations
+        schema              Display the database schema
+        console             Start a console for the database
+
+    Description
+      Makes devops Don't Repeat Yourself, and defaults to a set of conventions. Tested on macOS with Ruby ~> 3.4.5.
+
+    Example
+      #{$PROGRAM_NAME} g model user name                        Generate a user model with an attribute name of type string
+      #{$PROGRAM_NAME} d model user                             Destroy the user model
+      #{$PROGRAM_NAME} g migration add_status_to_users          Generate a migration with name add_status_to_users
+      #{$PROGRAM_NAME} d migration add_status_to_users          Destroy the migration with name add_status_to_users
+      #{$PROGRAM_NAME} db drop,create,migrate                   Drop, create and migrate the database
+      #{$PROGRAM_NAME} db rollback step=x                       Migrate down the database with the latest x migrations
+      #{$PROGRAM_NAME} db rollback version=x                    Migrate down the database with the given migration version(s)
+  HEREDOC
+end
+
+main
+
+# rubocop:enable Metrics/AbcSize,Metrics/ModuleLength,Metrics/MethodLength,Metrics/CyclomaticComplexity,Metrics/PerceivedComplexity
