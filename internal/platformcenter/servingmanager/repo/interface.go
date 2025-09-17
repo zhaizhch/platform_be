@@ -64,12 +64,12 @@ type ServingTaskRepoInterface interface {
 	// 返回：任务列表、满足条件的总数、错误信息。
 	List(ctx context.Context, tx *gorm.DB, param *api.ServingTaskQueryParams) ([]*api.ServingTaskInfo, int64, error)
 
-	// Count 按过滤条件查询推理任务的数量。
+	// ReportCountsByState 统计指定范围内按状态分组的推理任务数量（高效单次查询）。
 	// - ctx: 上下文
 	// - tx: 事务/DB句柄
-	// - param: 查询参数（包含过滤条件）
-	// 返回：满足条件的总数、错误信息。
-	Count(ctx context.Context, tx *gorm.DB, param *api.ServingTaskQueryParams) (int64, error)
+	// - param: 统计参数（OrgIDs, ProjIDs, QueueIDs, OwnerID, States）
+	// 返回：map[string]int64（状态名称 -> 数量）、错误信息。
+	ReportCountsByState(ctx context.Context, tx *gorm.DB, param *api.ServingTaskReportParams) (map[string]int64, error)
 }
 
 // InferServiceRepoInterface 发布服务仓库接口
@@ -123,13 +123,6 @@ type InferServiceRepoInterface interface {
 	// - param: 查询参数（包含过滤条件、分页、排序字段）
 	// 返回：发布服务列表、满足条件的总数、错误信息。
 	List(ctx context.Context, tx *gorm.DB, params *api.InferServiceQueryParams) ([]*api.InferServicePO, int64, error)
-
-	// Count 按过滤条件查询发布服务的数量。
-	// - ctx: 上下文
-	// - tx: 事务/DB句柄
-	// - param: 查询参数（包含过滤条件）
-	// 返回：满足条件的总数、错误信息。
-	Count(ctx context.Context, tx *gorm.DB, param *api.InferServiceQueryParams) (int64, error)
 
 	// ReportCounts 统计某个范围内的总数量与指定 owner 的数量（高效单次查询）。
 	// - ctx: 上下文

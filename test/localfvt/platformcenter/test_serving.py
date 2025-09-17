@@ -23,10 +23,10 @@ class TestServingManager:
         client = platformcenter.client(endpoint="restful")
 
         project = str(uuid.uuid4())
-        orgnization=str(uuid.uuid4())
+        organization=str(uuid.uuid4())
 
         basic_auth_header = header.get_basic_auth_header("admin","admin")
-        headers = header.get_request_header(project=project,orgnization=orgnization)
+        headers = header.get_request_header(project=project,organization=organization)
         headers.update(basic_auth_header)
 
         # 创建单机在线推理任务
@@ -76,7 +76,7 @@ class TestServingManager:
         print(f"创建池模式PD分离在线推理任务: {res_body}")
 
         basic_auth_header = header.get_basic_auth_header("admin","admin")
-        headers = header.get_request_header(project=project,orgnization=orgnization)
+        headers = header.get_request_header(project=project,organization=organization)
         headers.update(basic_auth_header)
         status, _, res_body = client.post("/api/v2/onlineinference", body=serving_test_task_template("@test_serving_task"), headers=headers)
         assert status == 400, "创建名字不合法校验失败"
@@ -93,10 +93,10 @@ class TestServingManager:
         client = platformcenter.client(endpoint="restful")
 
         project = str(uuid.uuid4())
-        orgnization=str(uuid.uuid4())
+        organization=str(uuid.uuid4())
 
         basic_auth_header = header.get_basic_auth_header("admin","admin")
-        headers = header.get_request_header(project=project,orgnization=orgnization)
+        headers = header.get_request_header(project=project,organization=organization)
         headers.update(basic_auth_header)
 
         status, _, res_body = client.post("/api/v2/onlineinference", body=serving_test_task_template("serving_task"), headers=headers)
@@ -106,7 +106,7 @@ class TestServingManager:
         serving_id = res_body.id
 
         # 查询推理任务(无条件)
-        headers = header.get_request_header(project=project,orgnization=orgnization)
+        headers = header.get_request_header(project=project,organization=organization)
         headers.update(basic_auth_header)
         status, _, res_body = client.get("/api/v2/onlineinference", headers=headers)
         assert status == 200
@@ -114,14 +114,14 @@ class TestServingManager:
         print(f"获取在线推理列表成功: {res_body}")
 
         # 查询推理任务详情(过滤条件)
-        headers = header.get_request_header(project=project,orgnization=orgnization)
+        headers = header.get_request_header(project=project,organization=organization)
         headers.update(basic_auth_header)
         status, _, res_body = client.get(f"/api/v2/onlineinference/{serving_id}", headers=headers)
         assert status == 200
         print(f"根据ID获取在线推理成功: {res_body}")
 
         test_uuid = "12345678-abcd-7890-abcd-1234567890ef"
-        headers = header.get_request_header(project=project,orgnization=orgnization)
+        headers = header.get_request_header(project=project,organization=organization)
         headers.update(basic_auth_header)
         status, _, res_body = client.get(f"/api/v2/onlineinference/{test_uuid}", headers=headers)
         assert status == 404, "查询不存在在线推理失败"
@@ -136,10 +136,10 @@ class TestServingManager:
         client = platformcenter.client(endpoint="restful")
 
         project = str(uuid.uuid4())
-        orgnization=str(uuid.uuid4())
+        organization=str(uuid.uuid4())
 
         basic_auth_header = header.get_basic_auth_header("admin","admin")
-        headers = header.get_request_header(project=project,orgnization=orgnization)
+        headers = header.get_request_header(project=project,organization=organization)
         headers.update(basic_auth_header)
         status, _, res_body = client.post("/api/v2/onlineinference", body=serving_test_task_template("test_serving_task_1"), headers=headers)
         assert status == 200
@@ -147,12 +147,12 @@ class TestServingManager:
         serving_id = res_body.id
 
         # 删除不存在推理任务 (生成一个假的uuid)
-        headers = header.get_request_header(project=project,orgnization=orgnization)
+        headers = header.get_request_header(project=project,organization=organization)
         headers.update(basic_auth_header)
         status, _, res_body = client.delete(f"/api/v2/onlineinference/{uuid.uuid4()}", headers=headers)
         assert status == 404, "删除不存在在线推理失败"
 
-        headers = header.get_request_header(project=project,orgnization=orgnization)
+        headers = header.get_request_header(project=project,organization=organization)
         headers.update(basic_auth_header)
         status, _, res_body = client.delete(f"/api/v2/onlineinference/{serving_id}", headers=headers)
         assert status == 200
@@ -168,10 +168,10 @@ class TestServingManager:
         #client = platformcenter.client(endpoint="restful")
 
         project = str(uuid.uuid4())
-        orgnization = str(uuid.uuid4())
+        organization = str(uuid.uuid4())
 
         basic_auth_header = header.get_basic_auth_header("admin", "admin")
-        headers = header.get_request_header(project=project, orgnization=orgnization)
+        headers = header.get_request_header(project=project, organization=organization)
         headers.update(basic_auth_header)
 
         def create_single_task(task_number):
@@ -182,7 +182,7 @@ class TestServingManager:
 
                 # 为每个线程创建独立的客户端和请求头，避免竞争条件
                 thread_client = platformcenter.client(endpoint="restful")
-                thread_headers = header.get_request_header(project=project, orgnization=orgnization)
+                thread_headers = header.get_request_header(project=project, organization=organization)
                 thread_headers.update(basic_auth_header)
 
                 #print(f"[线程 {task_number}] 开始创建任务: {task_name}")
@@ -279,7 +279,7 @@ class TestServingManager:
         # 返回成功创建的任务信息，供后续测试使用
         return {
             "project": project,
-            "organization": orgnization,
+            "organization": organization,
             "successful_tasks": successful_tasks,
             "total_time": elapsed_time
         }
@@ -297,10 +297,10 @@ class TestServingManager:
         client = platformcenter.client(endpoint="restful")
 
         project = creation_result["project"]
-        orgnization = creation_result["organization"]
+        organization = creation_result["organization"]
 
         basic_auth_header = header.get_basic_auth_header("admin", "admin")
-        headers = header.get_request_header(project=project, orgnization=orgnization)
+        headers = header.get_request_header(project=project, organization=organization)
         headers.update(basic_auth_header)
 
         print(f"\n开始查询测试, 项目: {project}")
@@ -367,12 +367,82 @@ class TestServingManager:
         assert status == 200, "状态过滤查询失败"
         print(f"  ✅ 状态过滤查询成功，耗时: {query_time:.3f}秒，状态=1的记录: {len(res_body.list)} 条")
 
-        print(f"\n✅ 查询测试全部通过！共测试了 {len(creation_result['successful_tasks'])} 条记录的查询性能")
+        # 测试5: 任务统计测试 - 按不同范围统计
+        print("\n测试任务统计功能...")
+
+        # 5.1 平台级统计
+        print("测试平台级统计...")
+        start_time = time.time()
+        status, _, stats_resp = client.get(
+            "/api/v2/onlineinference/report_by_state?scope_type=4",  # PLATFORM = 4
+            headers=headers
+        )
+        query_time = time.time() - start_time
+
+        assert status == 200, f"平台级统计失败，状态码: {status} 返回: {stats_resp}"
+        assert hasattr(stats_resp, 'stats'), "统计响应缺少stats字段"
+        print(f"测试任务统计功能... 返回 {stats_resp}")
+
+        platform_total = int(stats_resp.stats.total)
+        print(f"  ✅ 平台级统计成功，耗时: {query_time:.3f}秒，总任务数: {platform_total}")
+
+        # 5.2 组织级统计
+        print("测试组织级统计...")
+        start_time = time.time()
+        status, _, stats_resp = client.get(
+            "/api/v2/onlineinference/report_by_state?scope_type=3",  # ORGANIZATION = 3
+            headers=headers
+        )
+        query_time = time.time() - start_time
+
+        assert status == 200, f"组织级统计失败，状态码: {status} 返回: {stats_resp}"
+        assert hasattr(stats_resp, 'stats'), "统计响应缺少stats字段"
+
+        org_total = int(stats_resp.stats.total)
+        print(f"  ✅ 组织级统计成功，耗时: {query_time:.3f}秒，总任务数: {org_total}")
+
+        # 5.3 项目级统计
+        print("测试项目级统计...")
+        start_time = time.time()
+        status, _, stats_resp = client.get(
+            "/api/v2/onlineinference/report_by_state?scope_type=2",  # PROJECT = 2
+            headers=headers
+        )
+        query_time = time.time() - start_time
+
+        assert status == 200, f"项目级统计失败，状态码: {status} 返回: {stats_resp}"
+        assert hasattr(stats_resp, 'stats'), "统计响应缺少stats字段"
+
+        project_total = int(stats_resp.stats.total)
+        print(f"  ✅ 项目级统计成功，耗时: {query_time:.3f}秒，总任务数: {project_total}")
+
+        # 5.4 验证统计数据的合理性
+        print("验证统计数据合理性...")
+        # 平台级统计应该包含所有任务
+        assert platform_total >= len(creation_result['successful_tasks']), \
+            f"平台级统计数量({platform_total})应该大于等于创建的任务数({len(creation_result['successful_tasks'])})"
+
+        # 组织级统计应该等于或小于平台级统计
+        assert org_total <= platform_total, \
+            f"组织级统计数量({org_total})应该小于等于平台级统计数量({platform_total})"
+
+        # 项目级统计应该等于或小于组织级统计
+        assert project_total <= org_total, \
+            f"项目级统计数量({project_total})应该小于等于组织级统计数量({org_total})"
+
+        print(f"  ✅ 统计数据验证通过 - 平台:{platform_total}, 组织:{org_total}, 项目:{project_total}")
+
+        print(f"\n✅ 查询和统计测试全部通过！共测试了 {len(creation_result['successful_tasks'])} 条记录的查询和统计性能")
 
         return {
             "total_records": len(creation_result['successful_tasks']),
             "project": project,
-            "organization": orgnization
+            "organization": organization,
+            "statistics": {
+                "platform_total": platform_total,
+                "organization_total": org_total,
+                "project_total": project_total
+            }
         }
 
     @pytest.mark.smoke
@@ -385,10 +455,10 @@ class TestServingManager:
         client = platformcenter.client(endpoint="restful")
 
         project = str(uuid.uuid4())
-        orgnization=str(uuid.uuid4())
+        organization=str(uuid.uuid4())
 
         basic_auth_header = header.get_basic_auth_header("admin","admin")
-        headers = header.get_request_header(project=project,orgnization=orgnization)
+        headers = header.get_request_header(project=project,organization=organization)
         headers.update(basic_auth_header)
 
         # 创建单机在线推理任务
@@ -430,10 +500,10 @@ class TestServingManager:
         client = platformcenter.client(endpoint="restful")
 
         project = str(uuid.uuid4())
-        orgnization = str(uuid.uuid4())
+        organization = str(uuid.uuid4())
 
         basic_auth_header = header.get_basic_auth_header("admin", "admin")
-        headers = header.get_request_header(project=project, orgnization=orgnization)
+        headers = header.get_request_header(project=project, organization=organization)
         headers.update(basic_auth_header)
 
         # 创建一个在线推理任务
@@ -457,7 +527,7 @@ class TestServingManager:
             "name": "test-publish-service-org",
             "description": "测试发布的推理服务（组织级）",
             "scope_type": 3,  # ORGANIZATION scope
-            "scope_id": orgnization
+            "scope_id": organization
         }
 
         status, _, res_body = client.post(f"/api/v2/onlineinference/{serving_id_org}/publish", body=publish_data_org, headers=headers)
@@ -532,10 +602,10 @@ class TestServingManager:
         client = platformcenter.client(endpoint="restful")
 
         project = str(uuid.uuid4())
-        orgnization = str(uuid.uuid4())
+        organization = str(uuid.uuid4())
 
         basic_auth_header = header.get_basic_auth_header("admin", "admin")
-        headers = header.get_request_header(project=project, orgnization=orgnization)
+        headers = header.get_request_header(project=project, organization=organization)
         headers.update(basic_auth_header)
 
         # 创建一个在线推理任务

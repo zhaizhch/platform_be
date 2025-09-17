@@ -20,14 +20,14 @@ def get_basic_auth_header(username: str, password: str) -> dict:
 get_request_header generate the common request header with random trace-id
 :return: {'project-id': 'xxx', 'trace-id': 'yyy'}
 """
-def get_request_header(project: str=None, orgnization: str=None) -> dict:
+def get_request_header(project: str=None, organization: str=None) -> dict:
 
     request_header = {
         'X-Request-ID': str(uuid.uuid4())
     }
     if project:
        request_header['Project-ID'] = project
-    if orgnization:
-       request_header['Organization-ID'] = orgnization
+    if organization:
+       request_header['Organization-ID'] = organization
 
     return request_header

@@ -2,6 +2,7 @@ package repo
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
@@ -185,22 +186,6 @@ func (r *ServingTaskRepo) List(
 	return list, total, nil
 }
 
-// Count 按过滤条件查询推理任务的数量。
-func (r *ServingTaskRepo) Count(ctx context.Context, tx *gorm.DB, param *api.ServingTaskQueryParams) (int64, error) {
-	if tx == nil {
-		return 0, gorm.ErrInvalidDB
-	}
-	q := tx.WithContext(ctx).Model(&api.ServingTaskPO{})
-	q = applyServingTaskFilters(q, param)
-
-	var total int64
-	if err := q.Count(&total).Error; err != nil {
-		return 0, err
-	}
-
-	return total, nil
-}
-
 // applyServingTaskFilters 应用查询过滤条件
 func applyServingTaskFilters(q *gorm.DB, params *api.ServingTaskQueryParams) *gorm.DB {
 	if name := strings.TrimSpace(params.Name); name != "" {
@@ -241,4 +226,131 @@ func sanitizeSortField(input string) string {
 	default:
 		return ""
 	}
+}
+
+// ReportCountsByState 统计指定范围内按状态分组的推理任务数量（高效单次查询）。
+func (r *ServingTaskRepo) ReportCountsByState(
+	ctx context.Context,
+	tx *gorm.DB,
+	param *api.ServingTaskReportParams,
+) (map[string]int64, error) {
+	if tx == nil {
+		return nil, gorm.ErrInvalidDB
+	}
+
+	// 基于任务表并添加软删除过滤与上下文
+	base := tx.WithContext(ctx).
+		Table((&api.ServingTaskPO{}).TableName()).
+		Where("deleted_at IS NULL")
+
+	// 构建可见性查询（不包含状态过滤，因为我们要统计所有状态）
+	paramWithoutStates := *param
+	paramWithoutStates.States = nil
+	db := r.buildVisibilityQuery(base, &paramWithoutStates)
+
+	// 构建动态的SELECT语句
+	// 预分配容量：1个total + 最多6个状态
+	selectParts := make([]string, 0, 7)
+	selectParts = append(selectParts, "COUNT(*) AS total")
+
+	// 根据传入的状态参数构建CASE WHEN语句
+	statesToQuery := param.States
+	if len(statesToQuery) == 0 {
+		// 如果没有指定状态，统计所有状态（除了unspecified），按固定顺序
+		allStates := []api.ServingTaskState{
+			api.ServingTaskStateNotDeployed,
+			api.ServingTaskStateDeployFailed,
+			api.ServingTaskStateDeploying,
+			api.ServingTaskStateDeployed,
+			api.ServingTaskStateScaling,
+			api.ServingTaskStateStopping,
+		}
+		statesToQuery = allStates
+	} else if len(statesToQuery) == 1 && statesToQuery[0] == api.ServingTaskStateUnspecified {
+		// 如果只有一个状态且是unspecified，则仅返回total
+		statesToQuery = nil
+	}
+
+	for _, state := range statesToQuery {
+		stateName := state.String()
+		selectParts = append(
+			selectParts,
+			fmt.Sprintf("COUNT(CASE WHEN state = %d THEN 1 END) AS %s", int32(state), stateName),
+		)
+	}
+
+	selectSQL := strings.Join(selectParts, ", ")
+
+	// 执行查询并获取结果
+	rows, err := db.Select(selectSQL).Rows()
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if closeErr := rows.Close(); closeErr != nil { //nolint:revive // 忽略关闭错误
+			// 记录错误但不影响主流程
+		}
+	}()
+
+	resultMap := make(map[string]int64)
+
+	if rows.Next() {
+		// 获取列名
+		columns, err := rows.Columns()
+		if err != nil {
+			return nil, err
+		}
+
+		// 创建扫描目标
+		values := make([]interface{}, len(columns))
+		valuePtrs := make([]interface{}, len(columns))
+		for i := range values {
+			valuePtrs[i] = &values[i]
+		}
+
+		// 扫描数据
+		if err := rows.Scan(valuePtrs...); err != nil {
+			return nil, err
+		}
+
+		// 将结果映射到map中
+		for i, col := range columns {
+			if val, ok := values[i].(int64); ok {
+				resultMap[col] = val
+			}
+		}
+	}
+
+	return resultMap, nil
+}
+
+// buildVisibilityQuery 构建基于范围的可见性查询
+func (r *ServingTaskRepo) buildVisibilityQuery(
+	base *gorm.DB,
+	param *api.ServingTaskReportParams,
+) *gorm.DB {
+	q := base
+
+	// 根据范围参数构建查询条件
+	if !param.OrgAll && len(param.OrgIDs) > 0 {
+		// 指定组织：按组织ID过滤
+		q = q.Where("organization_id IN ?", param.OrgIDs)
+	}
+
+	if !param.ProjAll && len(param.ProjIDs) > 0 {
+		// 指定项目：按项目ID过滤
+		q = q.Where("project_id IN ?", param.ProjIDs)
+	}
+
+	// 添加用户过滤
+	if param.OwnerID > 0 {
+		q = q.Where("creator_id = ?", param.OwnerID)
+	}
+
+	// 添加状态过滤
+	if len(param.States) > 0 {
+		q = q.Where("state IN ?", param.States)
+	}
+
+	return q
 }

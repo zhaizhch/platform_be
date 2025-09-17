@@ -174,20 +174,6 @@ func (r *InferServiceRepo) List(
 	return list, total, nil
 }
 
-// Count 按过滤条件查询发布服务的数量
-func (r *InferServiceRepo) Count(ctx context.Context, tx *gorm.DB, param *api.InferServiceQueryParams) (int64, error) {
-	if tx == nil {
-		return 0, gorm.ErrInvalidDB
-	}
-	q := tx.WithContext(ctx).Model(&api.InferServicePO{})
-	q = r.applyInferenceServiceFilters(q, param)
-	var total int64
-	if err := q.Count(&total).Error; err != nil {
-		return 0, err
-	}
-	return total, nil
-}
-
 // ReportCounts 统计某个范围（整颗组织单元树）内的服务总数量与其中指定 owner 的服务数量。
 // 根据 scope_type 和对应的 ID 列表进行过滤（由调用方提供)
 // 该函数目前仅使用IN，用于IDs不太多的情况(SQL长度需要结合测试获得实际)
