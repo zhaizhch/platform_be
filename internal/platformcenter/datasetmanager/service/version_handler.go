@@ -32,7 +32,7 @@ func (s *DatasetManagerService) UploadVersionFile(
 
 	// TODO: wy 添加对project的权限检查和project状态检查
 
-	originalFileName, fileName := types.GetUploadHeaderInfo(request.Header)
+	originalFileName, fileName, fileSize := types.GetUploadHeaderInfo(request.Header)
 
 	// Create upload context with all necessary information
 	uploadCtx := &business.UploadRequest{
@@ -41,10 +41,11 @@ func (s *DatasetManagerService) UploadVersionFile(
 		UserID:           userID,
 		OriginalFileName: originalFileName,
 		FileName:         fileName,
+		FileSizeBytes:    fileSize,
 	}
 
-	logger.Infof("UploadVersionFile request received: dataset_id=%s, version_id=%s, original_file_name=%s, file_name=%s",
-		request.DatasetId, request.VersionId, originalFileName, fileName)
+	logger.Infof("UploadVersionFile request received: dataset_id=%s, version_id=%s, original_file_name=%s, file_name=%s, file_size=%d",
+		request.DatasetId, request.VersionId, originalFileName, fileName, fileSize)
 
 	// Call business layer to handle the upload
 	if err := s.versionManager.UploadVersionFile(ctx, request.Header, uploadCtx); err != nil {

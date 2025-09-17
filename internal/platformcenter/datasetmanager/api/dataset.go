@@ -67,3 +67,19 @@ type DatasetVersionSource struct {
 func (DatasetVersionSource) TableName() string {
 	return "dataset_version_source"
 }
+
+// DatasetVersionFile 数据集版本文件信息表结构体
+type DatasetVersionFile struct {
+	types.BaseModel
+
+	DatasetID  types.UUID `json:"dataset_id"  gorm:"not null;type:uuid"`
+	VersionID  types.UUID `json:"version_id"  gorm:"not null;type:uuid"`
+	Name       string     `json:"name"        gorm:"not null;size:255"`
+	Size       int64      `json:"size"        gorm:"not null"`
+	ModifiedAt time.Time  `json:"modified_at" gorm:"not null;type:timestamp with time zone"`
+}
+
+// TableName returns the table name for DatasetVersionFile model
+func (DatasetVersionFile) TableName() string {
+	return "dataset_version_file"
+}

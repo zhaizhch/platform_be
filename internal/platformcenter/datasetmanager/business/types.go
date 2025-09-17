@@ -121,4 +121,5 @@ type UploadRequest struct {
 	UserID           int64
 	OriginalFileName string
 	FileName         string
+	FileSizeBytes    int64 // 文件大小
 }

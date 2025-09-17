@@ -9,4 +9,5 @@ type UploadFilesRequest struct {
 	Format           string     // 数据集格式
 	OriginalFileName string     // nginx存储文件路径名称
 	FileName         string     // 保存文件名称
+	FileSizeBytes    int64      // 文件大小(bytes)
 }

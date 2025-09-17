@@ -3,6 +3,7 @@ package business
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
@@ -23,6 +24,7 @@ type versionManager struct {
 	datasetRepo       repo.DatasetRepoInterface
 	versionRepo       repo.DatasetVersionRepoInterface
 	versionSourceRepo repo.DatasetVersionSourceRepoInterface
+	versionFileRepo   repo.DatasetVersionFileRepoInterface
 }
 
 // NewVersionManager 创建数据集版本管理业务实例
@@ -32,6 +34,7 @@ func NewVersionManager(db *gorm.DB) DatasetVersionManager {
 		datasetRepo:       repo.NewDatasetRepository(db),
 		versionRepo:       repo.NewDatasetVersionRepository(db),
 		versionSourceRepo: repo.NewDatasetVersionSourceRepository(db),
+		versionFileRepo:   repo.NewDatasetVersionFileRepository(db),
 	}
 }
 
@@ -69,11 +72,13 @@ func (vm *versionManager) UploadVersionFile(ctx context.Context, header *common.
 		Format:           dataset.Format,             // 数据集格式
 		OriginalFileName: uploadCtx.OriginalFileName, // nginx存储文件路径名称
 		FileName:         uploadCtx.FileName,         // 保存文件名称
+		FileSizeBytes:    uploadCtx.FileSizeBytes,    // 前端传的文件大小
 	}
 
 	logger.Infof("worker req OriginalFileName: %s, FileName: %s", workerReq.OriginalFileName, workerReq.FileName)
 
-	// Call worker to handle file moving (fake implementation)
+	// Call worker to handle file moving
+	// worker工作：文件大小校验(不超过1g）、前端传的size合理性校验（不超过配置阈值）、当前目录下文件总数量校验（一个version不超过100个）、文件格式校验
 	result, err := workerclient.UploadFiles(ctx, header, dataset.ID, version.ID, workerReq)
 	if err != nil {
 		return NewErrInternal(err)
@@ -84,10 +89,11 @@ func (vm *versionManager) UploadVersionFile(ctx context.Context, header *common.
 		return NewErrInternalWithMessage("failed to move files from nginx temporary location")
 	}
 
-	// 说明是第一次上传，更新版本状态和存储路径
-	if version.Status == "EMPTY" {
-		// Use transaction to ensure data consistency
-		if err := vm.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	// Always start a transaction to ensure data consistency
+	if err := vm.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// If version status is EMPTY, update status and storage path
+		// 说明是第一次上传
+		if version.Status == "EMPTY" {
 			// Update version status
 			version.Status = "Uploading"
 			if err := vm.versionRepo.Update(ctx, tx, version); err != nil {
@@ -100,10 +106,38 @@ func (vm *versionManager) UploadVersionFile(ctx context.Context, header *common.
 				return err
 			}
 			versionSource.FileStoragePath = result.StoragePath
-			return vm.versionSourceRepo.Update(ctx, tx, versionSource)
-		}); err != nil {
-			return NewErrInternal(err)
+			if err := vm.versionSourceRepo.Update(ctx, tx, versionSource); err != nil {
+				return err
+			}
 		}
+
+		// Insert file information into the new table, updating existing records for files with the same name
+		for _, file := range result.SuccessFiles {
+			// Parse the modified time from string to time.Time
+			modifiedAt, parseErr := time.Parse(time.RFC3339, file.ModifiedAt)
+			if parseErr != nil {
+				// If parsing fails, use current time
+				modifiedAt = time.Now()
+				logger.Warnf("Failed to parse modified time for file %s: %v, using current time", file.Name, parseErr)
+			}
+
+			versionFile := &api.DatasetVersionFile{
+				DatasetID:  dataset.ID,
+				VersionID:  version.ID,
+				Name:       file.Name,
+				Size:       file.Size,
+				ModifiedAt: modifiedAt,
+			}
+
+			// Use upsert to insert new files or update existing ones with the same name
+			if err := vm.versionFileRepo.Upsert(ctx, tx, versionFile); err != nil {
+				return fmt.Errorf("failed to upsert file info for %s: %w", file.Name, err)
+			}
+		}
+
+		return nil
+	}); err != nil {
+		return NewErrInternal(err)
 	}
 
 	return nil

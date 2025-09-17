@@ -16,6 +16,7 @@ const (
 	// name of http headers for upload
 	HeaderOriginalFileName = "X-Original-File-Name"
 	HeaderXFileName        = "X-File-Name"
+	HeaderXFileSizeBytes   = "X-File-Size-Bytes"
 )
 
 // HeaderParam struct
@@ -151,7 +152,10 @@ func ValidateUploadHeader(header *common.Header) error {
 }
 
 // GetUploadHeaderInfo get header info by pbcommon.Header and return
-// It extracts the original file name and file name from the upload header
-func GetUploadHeaderInfo(in *common.Header) (originalFileName string, fileName string) {
-	return in.GetUpload().GetXOriginalFileName(), in.GetUpload().GetXFileName()
+// It extracts the original file name, file name, and file size from the upload header
+func GetUploadHeaderInfo(in *common.Header) (originalFileName string, fileName string, fileSize int64) {
+	originalFileName = in.GetUpload().GetXOriginalFileName()
+	fileName = in.GetUpload().GetXFileName()
+	fileSize = in.GetUpload().GetXFileSize()
+	return originalFileName, fileName, fileSize
 }
