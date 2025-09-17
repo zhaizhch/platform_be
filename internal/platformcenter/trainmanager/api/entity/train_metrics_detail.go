@@ -16,7 +16,7 @@ type TrainMetricsDetailEntity struct {
 	UserID        int64          `gorm:"column:user_id"`        // 用户ID
 	TrainID       types.UUID     `gorm:"column:train_id"`       // 训练ID
 	MetricsDetail datatypes.JSON `gorm:"column:metrics_detail"` // 指标详情
-	Step          int            `gorm:"column:step"`           // 步骤
+	Step          int32          `gorm:"column:step"`           // 步骤
 	RecordTime    time.Time      `gorm:"column:record_time"`    // 记录时间
 }
 

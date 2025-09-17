@@ -22,13 +22,15 @@ import (
 
 // trainHandler 处理训练任务相关的业务逻辑
 type trainHandler struct {
-	taskMgr manager.TrainTaskManagerInterface
+	taskMgr        manager.TrainTaskManagerInterface
+	metricsHandler *metricsHandler
 }
 
 // newTrainHandler 创建一个新的训练任务处理器实例
-func newTrainHandler(taskMgr manager.TrainTaskManagerInterface) *trainHandler {
+func newTrainHandler(taskMgr manager.TrainTaskManagerInterface, metricsHandler *metricsHandler) *trainHandler {
 	return &trainHandler{
-		taskMgr: taskMgr,
+		taskMgr:        taskMgr,
+		metricsHandler: metricsHandler,
 	}
 }
 
@@ -74,6 +76,20 @@ func (h *trainHandler) getTaskDetail(
 		return nil, errors.NewRPCErrorf(errorCode, "failed to get %s: %v", jobType, err)
 	}
 
+	// 3.2 获取metrics详情
+	metrics, err := h.taskMgr.GetTrainMetrics(ctx, _task.TrainID, 10)
+	if err != nil {
+		zap.S().Warnf("get train metrics failed: %v", err)
+	}
+
+	var metricsResponse *pb.GetTrainMetricsResponse
+	if metrics != nil {
+		metricsResponse, err = h.metricsHandler.MetricsDataHandler(metrics)
+		if err != nil {
+			zap.S().Warnf("metrics data handle failed: %v", err)
+		}
+	}
+
 	// 4，检查是否为管理员模式
 	if !req.Header.Context.InManagementMode {
 		if req.Header.User.Id != _task.UserID {
@@ -87,6 +103,7 @@ func (h *trainHandler) getTaskDetail(
 	return &pb.GetTaskDetailResponse{
 		TrainId:     detail.TrainId,
 		TrainDetail: detail,
+		Metrics:     metricsResponse,
 	}, nil
 }
 
@@ -360,8 +377,13 @@ func (h *trainHandler) cancelTask(
 		)
 	}
 
-	// 5. 调用 manager 取消任务，传递任务实体
-	// todo 调用JM取消任务
+	// 5.1 调用jobManager 进行取消JOB
+	if err := external.CancelJob(ctx, []types.UUID{_task.TrainID}); err != nil {
+		zap.S().Errorf("cancel job failed: %v", err)
+		return nil, errors.NewRPCErrorf(codes.TrainTaskNotCancellable, "failed to cancel job: %v", err)
+	}
+
+	// 5.2 调用 manager 取消任务，传递任务实体
 	if err := h.taskMgr.CancelTrainTask(ctx, _task); err != nil {
 		zap.S().Errorf("cancel train task failed: %v", err)
 		return nil, errors.NewRPCErrorf(codes.TrainTaskNotCancellable, "failed to cancel %s: %v", taskTypeName, err)

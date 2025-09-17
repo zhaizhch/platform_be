@@ -14,6 +14,7 @@ import (
 
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/suite"
+	"gorm.io/datatypes"
 )
 
 // MockTrainTaskManager 是 TrainTaskManagerInterface 的模拟实现
@@ -94,6 +95,30 @@ func (m *MockTrainTaskManager) CreateMetrics(
 	return args.Error(0)
 }
 
+func (m *MockTrainTaskManager) GetTrainMetrics(
+	_ context.Context,
+	trainID types.UUID,
+	limit int32,
+) (*[]entity.TrainMetricsDetailEntity, error) {
+	args := m.Called(mock.Anything, trainID, limit)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).(*[]entity.TrainMetricsDetailEntity), args.Error(1)
+}
+
+func (m *MockTrainTaskManager) GetTrainMetricsByStep(
+	_ context.Context,
+	trainID types.UUID,
+	minStep, maxStep int32,
+) (*[]entity.TrainMetricsDetailEntity, error) {
+	args := m.Called(mock.Anything, trainID, minStep, maxStep)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).(*[]entity.TrainMetricsDetailEntity), args.Error(1)
+}
+
 type TrainServiceSuite struct {
 	suite.Suite
 	service *TrainService
@@ -106,10 +131,11 @@ func TestTrainService(t *testing.T) {
 
 func (suite *TrainServiceSuite) SetupTest() {
 	suite.mockMgr = new(MockTrainTaskManager)
+	metricsHandler := newMetricsHandler(suite.mockMgr)
 	suite.service = &TrainService{
 		taskMgr:                    suite.mockMgr,
-		trainHandler:               newTrainHandler(suite.mockMgr),
-		metricsHandler:             newMetricsHandler(suite.mockMgr),
+		trainHandler:               newTrainHandler(suite.mockMgr, metricsHandler),
+		metricsHandler:             metricsHandler,
 		trainPlatformServiceHelper: newTrainPlatformServiceHelper("TrainService"),
 	}
 }
@@ -148,9 +174,25 @@ func (suite *TrainServiceSuite) TestGetFineTuneTask_Success() {
 		ProjectId: projectID.String(),
 	}
 
+	// 准备模拟返回的指标数据
+	metricEntity := &entity.TrainMetricsDetailEntity{
+		TrainID: trainID,
+		Step:    100,
+		MetricsDetail: datatypes.JSON([]byte(`{
+			"name": "loss",
+			"value": 0.95,
+			"step": 100,
+			"meta": null,
+			"timestamp": "1632123456"
+		}`)),
+	}
+
+	metricsList := &[]entity.TrainMetricsDetailEntity{*metricEntity}
+
 	// 设置模拟期望，使用mock.Anything匹配任何context
 	suite.mockMgr.On("GetTrainDetail", mock.Anything, trainID).Return(result, nil)
 	suite.mockMgr.On("ConvertToPBTrainDetail", result).Return(pbDetail)
+	suite.mockMgr.On("GetTrainMetrics", mock.Anything, trainID, int32(10)).Return(metricsList, nil)
 
 	// 执行测试
 	resp, err := suite.service.GetFineTuneTask(ctx, req)
