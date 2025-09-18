@@ -270,7 +270,6 @@ class PgsqlDatabase(instance.Instance, instance.Resetable):
 
                     # 检查SQL内容是否为空
                     if not content.strip():
-                        logging.warning(f"Skipping empty SQL file: {sql_file}")
                         continue
 
                     try:

@@ -7,6 +7,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
 )
 
 // FakeExternalClient 用于测试的 Fake 外部服务客户端
@@ -33,6 +34,9 @@ type FakeExternalClient struct {
 	PreCheckQuotaError error       // PreCheckQuota 返回的错误
 	SubmitJobResult    *types.UUID // SubmitJob 返回的任务ID
 	SubmitJobError     error       // SubmitJob 返回的错误
+	ScaleJobError      error       // ScaleJob 返回的错误
+	GetJobResult       *pb.Job     // GetJob 返回的任务详情
+	GetJobError        error       // GetJob 返回的错误
 
 	// ModelRepo 相关配置
 	ModelInfo     *api.ModelInfo // GetModelAndRevision 返回的模型信息
@@ -45,6 +49,7 @@ type FakeExternalClient struct {
 	MgmtTreeCalls                   []MgmtTreeCall                   // GetOrgUnitMgmtTree 的调用记录
 	PreCheckQuotaCalls              []PreCheckQuotaCall              // PreCheckQuota 的调用记录
 	SubmitJobCalls                  []SubmitJobCall                  // SubmitJob 的调用记录
+	GetJobCalls                     []GetJobCall                     // GetJob 的调用记录
 	StopJobCalls                    []StopJobCall                    // StopJob 的调用记录
 	GetModelCalls                   []GetModelCall                   // GetModelAndRevision 的调用记录
 	GetAcceleratorResourceMetaCalls []GetAcceleratorResourceMetaCall // GetAcceleratorResourceMeta 的调用记录
@@ -77,6 +82,13 @@ type PreCheckQuotaCall struct {
 type SubmitJobCall struct {
 	Header *common.Header
 	JobReq *SubmitJobRequest
+}
+
+// GetJobCall 调用记录结构体定义
+type GetJobCall struct {
+	Header *common.Header
+	JobID  *types.UUID
+	TaskID *types.UUID
 }
 
 // StopJobCall 调用记录结构体定义
@@ -142,6 +154,7 @@ func NewFakeExternalClient() *FakeExternalClient {
 		MgmtTreeCalls:                   make([]MgmtTreeCall, 0),
 		PreCheckQuotaCalls:              make([]PreCheckQuotaCall, 0),
 		SubmitJobCalls:                  make([]SubmitJobCall, 0),
+		GetJobCalls:                     make([]GetJobCall, 0),
 		StopJobCalls:                    make([]StopJobCall, 0),
 		GetModelCalls:                   make([]GetModelCall, 0),
 		GetAcceleratorResourceMetaCalls: make([]GetAcceleratorResourceMetaCall, 0),
@@ -288,6 +301,27 @@ func (f *FakeExternalClient) SubmitJob(
 	return f.SubmitJobResult, nil
 }
 
+// GetJob 获取任务详情（Fake 实现）
+func (f *FakeExternalClient) GetJob(
+	_ context.Context,
+	h *common.Header,
+	jobID *types.UUID,
+	taskID *types.UUID,
+) (*pb.Job, error) {
+	// 记录调用
+	f.GetJobCalls = append(f.GetJobCalls, GetJobCall{
+		Header: h,
+		JobID:  jobID,
+		TaskID: taskID,
+	})
+
+	if f.GetJobError != nil {
+		return nil, f.GetJobError
+	}
+
+	return f.GetJobResult, nil
+}
+
 // StopJob 停止任务（Fake 实现）
 func (f *FakeExternalClient) StopJob(
 	_ context.Context,
@@ -303,6 +337,21 @@ func (f *FakeExternalClient) StopJob(
 	})
 
 	return nil
+}
+
+// ScaleJob 扩缩容任务（Fake 实现）
+func (f *FakeExternalClient) ScaleJob(
+	_ context.Context,
+	h *common.Header,
+	jobReq *SubmitJobRequest,
+) error {
+	// 记录调用
+	f.SubmitJobCalls = append(f.SubmitJobCalls, SubmitJobCall{
+		Header: h,
+		JobReq: jobReq,
+	})
+
+	return f.ScaleJobError
 }
 
 // ===========================================

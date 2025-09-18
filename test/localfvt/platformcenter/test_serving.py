@@ -475,6 +475,32 @@ class TestServingManager:
         assert status == 200, f"查询在线推理任务失败: {result}"
         assert result.task.state == 3 or result.task.state == 2, f"启动在线推理任务失败: {result}"
 
+        # 因为没有MQ通知，需要改数据库表的状态
+        db = ctx.pgsql_database("PlatformPgsqlDB")
+        job_id = str(uuid.uuid4())
+         # 更新任务状态为已部署
+        db.execute(f"UPDATE infer_serving SET state = 4, job_id = '{job_id}' WHERE id = '{res_body.id}'", False)
+
+        # 扩容在线推理任务
+        status, _, result = client.post(f"/api/v2/onlineinference/{res_body.id}/scale", headers=headers, body={"demand": {"replicas": 2}})
+        assert status == 200, f"扩容在线推理任务失败: {result}"
+        status, _, result = client.get(
+            f"/api/v2/onlineinference/{res_body.id}",
+            headers=headers
+        )
+        assert status == 200, f"查询在线推理任务失败: {result}"
+        assert result.task.state == 4 or result.task.state == 5, f"扩容在线推理任务失败: {result}"
+
+        # 取消扩容在线推理任务
+        status, _, result = client.post(f"/api/v2/onlineinference/{res_body.id}/cancel_scale", headers=headers)
+        assert status == 200, f"取消扩容在线推理任务失败: {result}"
+        status, _, result = client.get(
+            f"/api/v2/onlineinference/{res_body.id}",
+            headers=headers
+        )
+        assert status == 200, f"查询在线推理任务失败: {result}"
+        assert result.task.state == 4 or result.task.state == 5, f"扩容在线推理任务失败: {result}"
+
         # 停止在线推理任务
         status, _, result = client.post(f"/api/v2/onlineinference/{res_body.id}/stop", headers=headers)
         assert status == 200, f"停止在线推理任务失败: {result}"
@@ -484,11 +510,6 @@ class TestServingManager:
         )
         assert status == 200, f"查询在线推理任务失败: {result}"
         assert result.task.state == 1 or result.task.state == 6, f"停止在线推理任务失败: {result}"
-
-
-
-
-
 
     @pytest.mark.smoke
     def test_serving_task_publish(self, ctx, serving_test_task_template):

@@ -36,6 +36,10 @@ var actionToPermissionMap = map[string]ModePermissions{
 		UserMode:       "ViewProjectMeta",
 		ManagementMode: "",
 	},
+	"ScaleTask": {
+		UserMode:       "ViewProjectMeta",
+		ManagementMode: "",
+	},
 	"StopTask": {
 		UserMode:       "ViewProjectMeta",
 		ManagementMode: "OperateUserTask",

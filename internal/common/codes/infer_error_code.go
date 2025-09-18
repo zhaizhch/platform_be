@@ -62,6 +62,13 @@ var (
 		http.StatusConflict,
 	)
 
+	// ScaleFailedByValidation failed to scale serving task without passing validation
+	ScaleFailedByValidation = Factory.RegisterCode(
+		"100114",
+		"ScaleFailedByValidation",
+		codes.InvalidArgument,
+		http.StatusBadRequest,
+	)
 	// ServingTaskOperateFailed failed to operate serving task
 	ServingTaskOperateFailed = Factory.RegisterCode(
 		"100115",
@@ -90,7 +97,6 @@ var (
 		codes.Internal,
 		http.StatusInternalServerError,
 	)
-
 	// ServingTaskOperateCommitFailed failed to operate serving task as DB failed after accepted by JM
 	ServingTaskOperateCommitFailed = Factory.RegisterCode(
 		"100119",
@@ -98,7 +104,6 @@ var (
 		codes.Internal,
 		http.StatusInternalServerError,
 	)
-
 	// UpdateServingTaskFailed failed to update serving task
 	UpdateServingTaskFailed = Factory.RegisterCode(
 		"100120",

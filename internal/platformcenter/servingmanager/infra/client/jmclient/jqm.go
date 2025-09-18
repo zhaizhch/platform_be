@@ -60,3 +60,37 @@ func StopJobs(ctx context.Context, jobReq *pb.StopJobsRequest) (*commonpb.BatchR
 	_, _ = ctx, jobReq // 等待实际实现
 	return nil, nil
 }
+
+// ScaleJob 扩缩容任务
+//
+// 通过调用 JobManager 服务扩缩容任务。
+//
+// 参数：
+// - ctx context.Context：上下文，用于传递请求信息和超时控制
+// - jobReq *pb.ScaleJobRequest：扩缩容请求配置
+//
+// 返回值：
+// - *commonpb.SuccessResponse：操作结果
+// - error：如果操作失败则返回相应错误
+func ScaleJob(ctx context.Context, jobReq *pb.ScaleJobRequest) (*commonpb.SuccessResponse, error) {
+	// TODO - 调用JM的接口，并在需要时转换错误返回
+	_, _ = ctx, jobReq // 等待实际实现
+	return &commonpb.SuccessResponse{}, nil
+}
+
+// GetJob 获取任务
+//
+// 通过调用 JobManager 服务获取任务信息。
+//
+// 参数：
+// - ctx context.Context：上下文，用于传递请求信息和超时控制
+// - jobReq *pb.GetJobRequest：获取任务请求配置
+//
+// 返回值：
+// - *pb.GetJobResponse：操作结果
+// - error：如果操作失败则返回相应错误
+func GetJob(ctx context.Context, jobReq *pb.GetJobRequest) (*pb.GetJobResponse, error) {
+	// TODO - 调用JM的接口，并在需要时转换错误返回
+	_, _ = ctx, jobReq // 等待实际实现
+	return &pb.GetJobResponse{}, nil
+}

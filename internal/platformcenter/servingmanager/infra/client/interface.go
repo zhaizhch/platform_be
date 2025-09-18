@@ -7,6 +7,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
 )
 
 // ExternalClient 统一的外部服务客户端接口
@@ -160,6 +161,12 @@ type JobManagerClient interface {
 	// - *types.UUID：任务ID
 	// - error：如果任务创建成功则返回 nil；如果无权限或创建失败则返回相应错误
 	SubmitJob(ctx context.Context, h *common.Header, jobReq *SubmitJobRequest) (*types.UUID, error)
+
+	// GetJob 获取任务详情
+	GetJob(ctx context.Context, h *common.Header, jobID *types.UUID, taskID *types.UUID) (*pb.Job, error)
+
+	// ScaleJob 扩缩容任务
+	ScaleJob(ctx context.Context, h *common.Header, jobReq *SubmitJobRequest) error
 
 	// StopJob 停止任务并且删除
 	StopJob(ctx context.Context, h *common.Header, jobID *types.UUID, taskID *types.UUID) error

@@ -138,7 +138,7 @@ ON infer_serving_services (scope_type, organization_id, project_id, owner_id)
 WHERE deleted_at IS NULL;
 
 -- 2. 按状态统计
-CREATE INDEX IF NOT EXISTS idx_infer_serving_services_core
+CREATE INDEX IF NOT EXISTS idx_infer_serving_services_scope_type
 ON infer_serving_services (scope_type, state)
 WHERE deleted_at IS NULL;
 
