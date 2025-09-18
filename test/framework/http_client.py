@@ -70,6 +70,16 @@ class HttpClient:
 
         return self._parse_response(res)
 
+    def patch(self, url, body="", headers={}):
+        """ send http PATCH request """
+        json_body = body
+        if not isinstance(body, str):
+            json_body = json.dumps(body)
+        self._conn.request("PATCH", url, body=json_body, headers=headers)
+        res = self._conn.getresponse()
+
+        return self._parse_response(res)
+
     def get_raw(self, url, headers={}):
         """ send HTTP GET request and return raw body """
         self._conn.request("GET", url, headers=headers)

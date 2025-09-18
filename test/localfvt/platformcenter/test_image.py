@@ -118,3 +118,48 @@ class TestImageService:
 
         print("✓ Image details verified successfully")
         print("✓ Full lifecycle test passed: create and get operations succeeded")
+
+        # 3. 更新镜像描述和标签测试
+        print("\n=== 更新镜像描述和标签测试 ===")
+        patch_url = f"/api/v2/images/{created_image_id}"
+        print(f"Sending PATCH request to: {patch_url}")
+
+        update_payload = {
+            "description": "Updated description by Python FVT",
+            "labels": [
+                {"key": "environment", "value": "staging"},
+                {"key": "framework", "value": "pytorch"},
+                {"key": "owner", "value": "ci-test"}
+            ]
+        }
+
+        print("Update Request Body:")
+        print(json.dumps(update_payload, indent=2, ensure_ascii=False))
+
+        patch_status, _, patch_res_body = client.patch(patch_url, headers=headers, body=update_payload)
+
+        print(f"\nPatch Response Status: {patch_status}")
+        print("Patch Response Body:")
+        json_data = json.dumps(patch_res_body, cls=SimpleNamespaceEncoder, indent=2)
+        print(json_data)
+
+        assert patch_status == 200, f"Expected status 200 for patch, but got {patch_status}"
+        assert hasattr(patch_res_body, 'id'), "Patch response should contain image id"
+
+        # 4. 再次 GET 验证持久化
+        print("\n=== 再次获取镜像详情以验证持久化 ===")
+        get_status2, _, get_res_body2 = client.get(get_url, headers=headers)
+        print(f"\nSecond Get Response Status: {get_status2}")
+        json_data = json.dumps(get_res_body2, cls=SimpleNamespaceEncoder, indent=2)
+        print(json_data)
+
+        assert get_status2 == 200, f"Expected status 200 for second get, but got {get_status2}"
+        assert hasattr(get_res_body2, 'image'), "Second get response should contain image object"
+
+        image2 = get_res_body2.image
+        assert image2.description == "Updated description by Python FVT", (
+            f"Expected persisted updated description, but got {image2.description}")
+        label_keys2 = [label.key for label in image2.labels]
+        assert "owner" in label_keys2, f"Expected 'owner' label persisted, but got {label_keys2}"
+
+        print("✓ Image metadata update and persistence verified successfully")

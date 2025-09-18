@@ -20,7 +20,7 @@ type InternalService interface {
 	// ListImages 列表查询镜像，支持过滤与分页。
 	ListImages(filter repositories.ImageFilter, offset, limit int) ([]*models.Image, int, error)
 	// UpdateImageMetadata 更新镜像的描述与标签。
-	UpdateImageMetadata(id types.UUID, description string, labels []*models.ImageLabel) error
+	UpdateImageMetadata(id types.UUID, description *string, labels []*models.ImageLabel) error
 	// DeleteImage 删除镜像，返回异步操作 ID 或错误。
 	DeleteImage(id types.UUID) (string, error)
 	// GetFQIN 返回镜像的 FQIN 字符串。
@@ -156,10 +156,19 @@ func (s *internalService) ListImages(filter repositories.ImageFilter, offset, li
 	return nil, 0, errors.New("not implemented")
 }
 
-// UpdateImageMetadata 更新镜像元数据（描述、标签）（TODO：尚未实现）。
-func (s *internalService) UpdateImageMetadata(id types.UUID, description string, labels []*models.ImageLabel) error {
-	// TODO: 实现更新镜像元数据（描述、标签）的逻辑
-	return errors.New("not implemented")
+// UpdateImageMetadata 更新镜像元数据（描述、标签）。
+func (s *internalService) UpdateImageMetadata(id types.UUID, description *string, labels []*models.ImageLabel) error {
+	image, err := s.imageRepo.GetByID(id)
+	if err != nil {
+		return err
+	}
+	if description != nil { // 允许空字符串更新描述
+		image.Description = *description
+		if err := s.imageRepo.Update(image); err != nil {
+			return err
+		}
+	}
+	return s.imageRepo.UpsertLabelsForImage(id, labels)
 }
 
 // DeleteImage 删除镜像，可能是异步操作（TODO：尚未实现）。
