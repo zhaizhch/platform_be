@@ -1,9 +1,13 @@
 package service
 
 import (
+	"encoding/json"
+	"fmt"
+
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/business"
 	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
@@ -92,4 +96,109 @@ func convertQuotaToProto(computingQuotaItem datatypes.JSON) (*commonpb.Computing
 	}
 
 	return quotaItem, nil
+}
+
+// convertCreateRequest converts CreateDatasetRequest to business models
+// 转换CreateDatasetRequest到业务层模型
+func convertCreateRequest(
+	request *pb.CreateDatasetRequest,
+) (*api.Dataset, *api.DatasetVersion, error) {
+	// Convert dataset model
+	dataset, err := convertDatasetModel(request)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to convert dataset: %w", err)
+	}
+
+	// Convert version model
+	version := convertVersionModel(request)
+
+	return dataset, version, nil
+}
+
+// convertDatasetModel converts protobuf dataset to business model
+// 转换protobuf数据集模型到业务层模型
+func convertDatasetModel(request *pb.CreateDatasetRequest) (*api.Dataset, error) {
+	dataset := &api.Dataset{
+		Name:       request.Dataset.Name,
+		Category:   request.Dataset.Category.String(),
+		Format:     request.Dataset.Format.String(),
+		Purpose:    request.Dataset.Purpose.String(),
+		SourceName: request.Dataset.SourceName,
+	}
+
+	// Set header information
+	if err := setHeaderInfo(dataset, request); err != nil {
+		return nil, fmt.Errorf("failed to set header info: %w", err)
+	}
+
+	// Set optional description
+	if desc := request.Dataset.Description; desc != "" {
+		dataset.Description = &desc
+	}
+
+	// Convert tags if provided
+	if len(request.Dataset.Tags) > 0 {
+		tagsBytes, err := json.Marshal(request.Dataset.Tags)
+		if err != nil {
+			return nil, fmt.Errorf("failed to marshal tags: %w", err)
+		}
+		dataset.Tags = tagsBytes
+	}
+
+	return dataset, nil
+}
+
+// convertVersionModel converts protobuf version to business model
+// 转换protobuf版本模型到业务层模型
+func convertVersionModel(request *pb.CreateDatasetRequest) *api.DatasetVersion {
+	version := &api.DatasetVersion{
+		Name:           request.Version.Name,
+		ImportMethod:   types.DatasetImportMethod(request.Version.ImportMethod),
+		InputSizeBytes: request.Version.Size,
+		Status:         types.DatasetVersionStateEmpty, // 初始状态
+		StoragePath:    "",                             // 初始为空
+	}
+
+	// Set optional description
+	if desc := request.Version.Description; desc != "" {
+		version.Description = &desc
+	}
+
+	return version
+}
+
+// setHeaderInfo sets organization, project and user information from header
+// 从请求头设置组织、项目和用户信息
+func setHeaderInfo(entity *api.Dataset, request *pb.CreateDatasetRequest) error {
+	if request == nil || request.Header == nil {
+		return fmt.Errorf("request or header cannot be nil")
+	}
+
+	// Extract organization and project IDs
+	orgID, projectID, err := types.ExtractOrgAndProjectIDs(request.Header)
+	if err != nil {
+		return fmt.Errorf("failed to extract organization and project IDs from header: %w", err)
+	}
+
+	// Set organization ID if present
+	if !orgID.IsEmpty() {
+		entity.OrganizationID = orgID
+	}
+
+	// Set project ID if present
+	if !projectID.IsEmpty() {
+		entity.ProjectID = projectID
+	}
+
+	// Set user information
+	user := request.Header.GetUser()
+	if user == nil || user.GetId() <= 0 {
+		return fmt.Errorf("valid user information is required in header")
+	}
+
+	userID := user.GetId()
+	entity.CreatorID = userID
+	entity.OwnerID = userID
+
+	return nil
 }

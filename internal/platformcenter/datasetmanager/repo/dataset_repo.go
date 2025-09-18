@@ -15,20 +15,23 @@ import (
 type DatasetRepository struct{}
 
 // NewDatasetRepository 创建GORM数据集仓库实例
-func NewDatasetRepository() *DatasetRepository {
+func NewDatasetRepository() DatasetRepoInterface {
 	return &DatasetRepository{}
 }
 
 // Create 创建数据集
 func (r *DatasetRepository) Create(ctx context.Context, tx *gorm.DB, dataset *api.Dataset) error {
-	_, _, _ = ctx, tx, dataset
-	return nil
+	return tx.WithContext(ctx).Create(dataset).Error
 }
 
 // GetByID 根据ID获取数据集
-func (r *DatasetRepository) GetByID(ctx context.Context, tx *gorm.DB, id string) (*api.Dataset, error) {
-	_, _, _ = ctx, tx, id
-	return nil, nil
+func (r *DatasetRepository) GetByID(ctx context.Context, tx *gorm.DB, id types.UUID) (*api.Dataset, error) {
+	var dataset api.Dataset
+	err := tx.WithContext(ctx).Where("id = ?", id).First(&dataset).Error
+	if err != nil {
+		return nil, err
+	}
+	return &dataset, nil
 }
 
 // List 列出数据集
@@ -37,19 +40,18 @@ func (r *DatasetRepository) List(
 	tx *gorm.DB,
 	paging types.Paging,
 	filter *api.DatasetFilter,
-) (*api.Dataset, error) {
-	_, _, _, _, _ = ctx, tx, paging, filter, r
+) ([]*api.Dataset, int, error) {
 	// TODO: 实现数据集列表查询逻辑
 	// 1. 根据filter条件构建查询
 	// 2. 处理分页
 	// 3. 返回结果
-	return nil, nil
+	_, _, _, _, _ = ctx, tx, paging, filter, r
+	return nil, 0, nil
 }
 
 // Update 更新数据集
 func (r *DatasetRepository) Update(ctx context.Context, tx *gorm.DB, dataset *api.Dataset) error {
-	_, _, _ = ctx, tx, dataset
-	return nil
+	return tx.WithContext(ctx).Save(dataset).Error
 }
 
 // Delete 删除数据集

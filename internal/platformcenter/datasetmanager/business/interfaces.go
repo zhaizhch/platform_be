@@ -5,16 +5,23 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
-	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 )
+
+// DatasetCreationResult 数据集创建结果
+type DatasetCreationResult struct {
+	DatasetID string `json:"dataset_id"`
+	VersionID string `json:"version_id"`
+}
 
 // DatasetManager 定义数据集管理的业务接口
 type DatasetManager interface {
 	// CreateDataset 创建数据集
 	CreateDataset(
 		ctx context.Context,
-		dataset *DatasetInfo,
-		version *DatasetVersionInfo,
+		header *pbcommon.Header,
+		dataset *api.Dataset,
+		version *api.DatasetVersion,
 	) (*DatasetCreationResult, error)
 
 	// ListDatasets 列出数据集
@@ -39,10 +46,10 @@ type DatasetManager interface {
 // DatasetVersionManager 定义数据集版本管理的业务接口
 type DatasetVersionManager interface {
 	// UploadVersionFile 上传版本文件
-	UploadVersionFile(ctx context.Context, header *common.Header, datasetID string, versionID string) error
+	UploadVersionFile(ctx context.Context, header *pbcommon.Header, datasetID string, versionID string) error
 
 	// AddVersion 添加版本
-	AddVersion(ctx context.Context, datasetID string, version *DatasetVersionInfo) (id types.UUID, err error)
+	AddVersion(ctx context.Context, datasetID string, version *api.DatasetVersion) (id types.UUID, err error)
 
 	// GetVersion 获取版本详情
 	GetVersion(
@@ -103,7 +110,7 @@ type PreprocessJobManager interface {
 	// GetPreprocessJob 获取预处理任务详情
 	GetPreprocessJob(
 		ctx context.Context,
-		header *common.Header,
+		header *pbcommon.Header,
 		preprocessID types.UUID,
 	) (*PreprocessJobWithNames, error)
 

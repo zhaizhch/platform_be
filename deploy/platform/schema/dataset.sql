@@ -75,7 +75,11 @@ CREATE TABLE IF NOT EXISTS preprocess_job (
     preprocess_msg VARCHAR (255) -- 预处理结果(成功或者失败的信息)
 );
 
+
 -- Indexes for dataset table
+-- 添加唯一索引确保同一cluster_id, organization_id, project_id和name组合的唯一性
+CREATE UNIQUE INDEX IF NOT EXISTS idx_dataset_unique_constraint ON dataset (cluster_id, organization_id, project_id, name) WHERE deleted_at IS NULL;
+-- 添加索引以加速查询
 CREATE INDEX IF NOT EXISTS idx_dataset_name ON dataset(name) WHERE deleted_at IS NULL; 
 CREATE INDEX IF NOT EXISTS idx_dataset_organization_id ON dataset(organization_id) WHERE deleted_at IS NULL; 
 CREATE INDEX IF NOT EXISTS idx_dataset_project_id ON dataset(project_id) WHERE deleted_at IS NULL; 
@@ -84,6 +88,9 @@ CREATE INDEX IF NOT EXISTS idx_dataset_owner_id ON dataset(owner_id) WHERE delet
 CREATE INDEX IF NOT EXISTS idx_dataset_available ON dataset_version(dataset_id, available_at) WHERE deleted_at IS NULL;
 
 -- Indexes for dataset_version table
+-- 添加唯一索引确保同一数据集下的版本名称唯一
+CREATE UNIQUE INDEX IF NOT EXISTS idx_dataset_version_dataset_id_name ON dataset_version (dataset_id, name) WHERE deleted_at IS NULL;
+-- 添加索引以加速查询
 CREATE INDEX IF NOT EXISTS idx_version_name ON dataset_version(name) WHERE deleted_at IS NULL; 
 CREATE INDEX IF NOT EXISTS idx_version_source_id ON dataset_version(source_id) WHERE deleted_at IS NULL; 
 CREATE INDEX IF NOT EXISTS idx_version_dataset ON dataset_version(dataset_id) WHERE deleted_at IS NULL; 

@@ -5,7 +5,6 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
-	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
 	"gorm.io/gorm"
 )
@@ -16,13 +15,13 @@ type DatasetRepoInterface interface {
 	Create(ctx context.Context, tx *gorm.DB, dataset *api.Dataset) error
 
 	// GetByID 根据ID获取数据集
-	GetByID(ctx context.Context, tx *gorm.DB, id string) (*api.Dataset, error)
+	GetByID(ctx context.Context, tx *gorm.DB, id types.UUID) (*api.Dataset, error)
 
 	// List 列出数据集
 	List(
 		ctx context.Context,
 		tx *gorm.DB,
-		paging *pbcommon.PagingRequest,
+		paging types.Paging,
 		filter *api.DatasetFilter,
 	) ([]*api.Dataset, int, error)
 
@@ -45,7 +44,10 @@ type DatasetVersionRepoInterface interface {
 	Create(ctx context.Context, tx *gorm.DB, version *api.DatasetVersion) error
 
 	// GetByID 根据ID获取版本
-	GetByID(ctx context.Context, tx *gorm.DB, id string) (*api.DatasetVersion, error)
+	GetByID(ctx context.Context, tx *gorm.DB, id types.UUID) (*api.DatasetVersion, error)
+
+	// GetForUpdate 根据ID获取版本并加行级锁
+	GetForUpdate(ctx context.Context, tx *gorm.DB, id types.UUID) (*api.DatasetVersion, error)
 
 	// GetByDatasetID 根据数据集ID获取版本列表
 	GetByDatasetID(
@@ -53,7 +55,7 @@ type DatasetVersionRepoInterface interface {
 		tx *gorm.DB,
 		datasetID string,
 		paging types.Paging,
-	) ([]*api.DatasetVersion, int, error)
+	) ([]*api.DatasetVersion, int64, error)
 
 	// Update 更新版本
 	Update(ctx context.Context, tx *gorm.DB, version *api.DatasetVersion) error
@@ -81,7 +83,7 @@ type DatasetVersionSourceRepoInterface interface {
 	Create(ctx context.Context, tx *gorm.DB, source *api.DatasetVersionSource) error
 
 	// GetByID 根据ID获取版本源
-	GetByID(ctx context.Context, tx *gorm.DB, id string) (*api.DatasetVersionSource, error)
+	GetByID(ctx context.Context, tx *gorm.DB, id types.UUID) (*api.DatasetVersionSource, error)
 
 	// Update 更新版本源
 	Update(ctx context.Context, tx *gorm.DB, source *api.DatasetVersionSource) error

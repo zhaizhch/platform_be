@@ -5,25 +5,32 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
-	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/repo"
+	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
 	"gorm.io/gorm"
 )
 
 // versionManager 数据集版本管理业务实现
 type versionManager struct {
-	db *gorm.DB
+	db          *gorm.DB
+	versionRepo repo.DatasetVersionRepoInterface
+	datasetRepo repo.DatasetRepoInterface
 }
 
 // NewVersionManager 创建数据集版本管理业务实例
 func NewVersionManager(db *gorm.DB) DatasetVersionManager {
-	return &versionManager{db: db}
+	return &versionManager{
+		db:          db,
+		versionRepo: repo.NewDatasetVersionRepository(),
+		datasetRepo: repo.NewDatasetRepository(),
+	}
 }
 
 // UploadVersionFile 上传版本文件
 func (vm *versionManager) UploadVersionFile(
 	ctx context.Context,
-	header *common.Header,
+	header *pbcommon.Header,
 	datasetID string,
 	versionID string,
 ) error {
@@ -38,7 +45,7 @@ func (vm *versionManager) UploadVersionFile(
 func (vm *versionManager) AddVersion(
 	ctx context.Context,
 	datasetID string,
-	version *DatasetVersionInfo,
+	version *api.DatasetVersion,
 ) (id types.UUID, err error) {
 	// TODO: 实现添加版本的业务逻辑
 	// 1. 权限检查
