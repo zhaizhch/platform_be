@@ -1,0 +1,10 @@
+mq:
+  master:
+    serverHost: localhost
+    serverPort: 5672
+    managementPort: 15672
+    username: guest
+    password: guest
+    virtualHost: /
+    maxChannels: 100
+    heartbeat: 30s
