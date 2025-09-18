@@ -60,4 +60,10 @@ var (
 	// FailAddAllMembers failed to add all members
 	FailAddAllMembers = Factory.RegisterCode(
 		"120117", "FailAddAllMembers", codes.InvalidArgument, http.StatusBadRequest)
+	// FailRemoveSomeMembers failed to remove some members
+	FailRemoveSomeMembers = Factory.RegisterCode(
+		"120118", "FailRemoveSomeMembers", codes.InvalidArgument, http.StatusBadRequest)
+	// FailRemoveAllMembers failed to add all members
+	FailRemoveAllMembers = Factory.RegisterCode(
+		"120119", "FailRemoveAllMembers", codes.InvalidArgument, http.StatusBadRequest)
 )

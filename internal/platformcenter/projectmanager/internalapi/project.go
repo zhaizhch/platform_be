@@ -316,6 +316,25 @@ func fillParentInfo(orgUnitMap map[string]*OrgUnitInTree) {
 	}
 }
 
+// GetAncestorOrgUnits get the queried orgUnit's ancestors
+func GetAncestorOrgUnits(db *gorm.DB, orgUnit *OrgUnit) ([]*OrgUnit, error) {
+	var ancestorOrgUnits []*OrgUnit
+	orgUnitMap, badIDs, err := GetOrgUnitsWithIDs(db, []*OrgUnit{orgUnit}, true)
+	if err != nil || len(badIDs) > 0 {
+		return nil, fmt.Errorf("failed on query %s %v and its ancestors DB operations", orgUnit.Type, orgUnit.ID)
+	}
+	parent := orgUnitMap[orgUnit.ID.String()].Parent
+	for parent != nil {
+		ancestorOrgUnits = append(ancestorOrgUnits,
+			&OrgUnit{
+				Type: parent.Type,
+				ID:   parent.ID,
+			})
+		parent = parent.Parent
+	}
+	return ancestorOrgUnits, nil
+}
+
 // GetUserLocatedOrgUnitTree query the organization-project trees that the user locates
 /*
  input params:

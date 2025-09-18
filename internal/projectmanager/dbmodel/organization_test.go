@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	iamapi "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
 	dbmodelapiserver "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/dbmodel"
 
@@ -24,6 +25,11 @@ func TestOrganization(t *testing.T) {
 		"../../../deploy/platform/init/iam.sql",
 	})
 	suite.Run(t, &OrganizationTestSuite{DatabaseSuiteWithData: s})
+}
+
+func (s *OrganizationTestSuite) SetupTest() {
+	_ = s.DB().Migrator().DropTable(&iamapi.User{}, &api.Organization{}, &api.Project{}, &api.Queue{})
+	s.DatabaseSuiteWithData.SetupTest()
 }
 
 func (s *OrganizationTestSuite) TestOrganization() {

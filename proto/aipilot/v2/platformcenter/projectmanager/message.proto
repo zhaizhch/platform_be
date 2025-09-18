@@ -333,7 +333,7 @@ message ManageQueueMembersRequest{
   string operation = 13 [(validate.rules).string = {in: ["add", "remove", "modify"] }];
   // for remove, the QueueMemberRequest.is_privileged_user will be ignored;
   // for modify, only support modify one item once, so specify one item in following list
-  repeated  QueueMemberRequest  member_list = 14;
+  repeated  QueueMemberRequest  member_list = 14 [(validate.rules).repeated.min_items = 1];
 }
 
 message UpdateQueueMemberRequest{

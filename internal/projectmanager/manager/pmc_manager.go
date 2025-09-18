@@ -59,7 +59,7 @@ func (m *PMCManager) CreatePlatformQueue() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	//use zero values as initial value of platform's queue's deserved and capability
+	// use zero values as initial value of platform's queue's deserved and capability
 	zeroResource := client.ResourceSpec{}
 
 	platformQueueName, err := api.GetPlatformQueueName()
@@ -91,7 +91,6 @@ const CallVolcanoMaxRetry = 5
 // return values:
 //   - v1beta1.Queue: nil when not exist
 func (m *PMCManager) GetPlatformQueue() *v1beta1.Queue {
-
 	platformQueueName, err := api.GetPlatformQueueName()
 	if err != nil {
 		panic(fmt.Sprintf("failed to get platform queue name: %v", err))
@@ -100,7 +99,7 @@ func (m *PMCManager) GetPlatformQueue() *v1beta1.Queue {
 	var queue *v1beta1.Queue
 	currentRetry := 0
 	for {
-		//retry 5 times with 2 seconds' timeout in each retry
+		// retry 5 times with 2 seconds' timeout in each retry
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		queue, err = m.resourceClient.GetQueue(ctx, platformQueueName, false)
 		cancel()

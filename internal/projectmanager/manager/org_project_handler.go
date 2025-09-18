@@ -12,9 +12,12 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
+	"gitlab.bjuci.io/platform-be/internal/projectmanager/dbmodel"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbcenter "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/projectmanager"
 
+	"golang.org/x/exp/slices"
 	"gorm.io/gorm"
 )
 
@@ -207,22 +210,39 @@ func (m *PMCManager) AddMembers(ctx context.Context, request *pbcenter.ManageMem
 
 	orgUnitID := types.MustParseUUID(request.OrgUnitId)
 	failedUserIDs := make([]int64, 0, len(request.MemberRolesList))
+	addMemberParam := &dbmodel.AddMemberParam{}
 	orgUnitType := apicommon.Project
 	if request.OrgUnitType == api.ORG_UNIT_TYPE_ORGANIZATIONS {
 		orgUnitType = apicommon.Organization
+	} else {
+		// get project's organization
+		ancestorOrgUnits, err := internalapi.GetAncestorOrgUnits(m.pmDBModel.GetDB(), &internalapi.OrgUnit{
+			Type: string(apicommon.Project),
+			ID:   orgUnitID,
+		})
+		if err != nil {
+			return nil, errorrpc.NewRPCError(codes.FailOnDBOperations, err.Error())
+		}
+		// need to check member's status in ancestor org-unit for add
+		addMemberParam = &dbmodel.AddMemberParam{
+			AncestorOrgUnits: ancestorOrgUnits,
+			MemberStatus:     []string{apicommon.ACTIVE},
+		}
 	}
 	containUserErr := false
 	// add members one by one and record the failed users
 	for _, member := range request.MemberRolesList {
-		if err := m.pmcDBModel.AddMember(orgUnitType, orgUnitID, member); err != nil {
-			logger.Errorf("failed to add user %d into organization %v with roles %v: %s",
+		addMemberParam.UserID = member.UserId
+		if err := m.pmcDBModel.AddMember(orgUnitType, orgUnitID, member, addMemberParam); err != nil {
+			logger.Errorf("failed to add user %d into %s %v with roles %v: %s",
 				member.UserId,
+				orgUnitType,
 				orgUnitID,
 				member.RoleIdList,
 				err)
 			failedUserIDs = append(failedUserIDs, member.UserId)
 
-			if errors.Is(err, gorm.ErrDuplicatedKey) {
+			if errors.Is(err, gorm.ErrDuplicatedKey) || errors.Is(err, dbmodel.ErrOperationConstraintFailed) {
 				containUserErr = true
 			}
 		}
@@ -235,7 +255,8 @@ func (m *PMCManager) AddMembers(ctx context.Context, request *pbcenter.ManageMem
 		if len(failedUserIDs) != len(request.MemberRolesList) {
 			if containUserErr {
 				return nil, errorrpc.NewRPCError(codes.FailAddSomeMembers,
-					fmt.Sprintf("failed to add following users %v: some user(s) already exist in the %s",
+					fmt.Sprintf("failed to add following users %v: some user(s) already exist in the %s with different roles"+
+						"or users are not active in organization",
 						failedUserIDs, orgUnitType))
 			}
 			return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
@@ -245,7 +266,9 @@ func (m *PMCManager) AddMembers(ctx context.Context, request *pbcenter.ManageMem
 		// failed to add all users
 		if containUserErr {
 			return nil, errorrpc.NewRPCError(codes.FailAddAllMembers,
-				fmt.Sprintf("failed to add all users: some user(s) already exist in the %s", orgUnitType))
+				fmt.Sprintf("failed to add all users: some user(s) already exist in the %s with different roles, "+
+					"or users are not active in organization",
+					orgUnitType))
 		}
 		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
 			"failed to add all users due to failed DB operation")
@@ -254,11 +277,123 @@ func (m *PMCManager) AddMembers(ctx context.Context, request *pbcenter.ManageMem
 }
 
 // RemoveMembers remove members from organization or project
-func (m *PMCManager) RemoveMembers(context.Context, *pbcenter.ManageMembersRequest) (*pbcommon.SuccessResponse, error) {
+func (m *PMCManager) RemoveMembers(ctx context.Context, request *pbcenter.ManageMembersRequest) (
+	*pbcommon.SuccessResponse,
+	error,
+) {
+	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+
+	orgUnitType := apicommon.Project
+	if request.OrgUnitType == api.ORG_UNIT_TYPE_ORGANIZATIONS {
+		orgUnitType = apicommon.Organization
+	}
+
+	orgUnitID := types.MustParseUUID(request.OrgUnitId)
+	failedUserIDs := make([]int64, 0, len(request.MemberRolesList))
+	containUserErr := false
+	// allow removing the member only when member's status is in active / frozen status
+	updateMemberParam := &dbmodel.UpdMemberParam{
+		OrgUnitType: orgUnitType,
+		OrgUnitID:   orgUnitID,
+		Status:      []string{apicommon.ACTIVE, apicommon.FROZEN},
+		IsNotOwner:  true,
+	}
+	// for organization / project member update, need update "status" and "keep_storage_on_delete"
+	updateColNames := []dbmodel.MemberColumn{dbmodel.Status}
+	var updateColValues []interface{}
+	updateColValues = append(updateColValues, apicommon.FROZEN)
+	if request.KeepStorage {
+		updateColNames = append(updateColNames, dbmodel.KeepStorage)
+		updateColValues = append(updateColValues, true)
+	}
+	for _, member := range request.MemberRolesList {
+		updateMemberParam.UserID = member.UserId
+		if err := m.pmcDBModel.UpdateMember(updateMemberParam, updateColNames, updateColValues); err != nil {
+			failedUserIDs = append(failedUserIDs, member.UserId)
+			logger.Errorf("failed to remove user %d from %s %v: %s",
+				member.UserId, orgUnitType, orgUnitID, err)
+			if errors.Is(err, gorm.ErrRecordNotFound) || errors.Is(err, dbmodel.ErrOperationConstraintFailed) {
+				containUserErr = true
+			}
+		}
+	}
+	if len(failedUserIDs) > 0 {
+		// failed to remove some members
+		if len(failedUserIDs) != len(request.MemberRolesList) {
+			if containUserErr {
+				return nil, errorrpc.NewRPCError(
+					codes.FailRemoveSomeMembers,
+					fmt.Sprintf(
+						"failed to remove following users %v: some user(s) does not exist in the %s or cannot be removed",
+						failedUserIDs,
+						orgUnitType,
+					),
+				)
+			}
+			return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
+				fmt.Sprintf("failed to remove following users %v due to failed DB operation",
+					failedUserIDs))
+		}
+		// failed to remove all members
+		if containUserErr {
+			return nil, errorrpc.NewRPCError(
+				codes.FailRemoveAllMembers,
+				fmt.Sprintf(
+					"failed to remove all users: some or all user(s) does not exist in the %s or cannot be removed",
+					orgUnitType,
+				),
+			)
+		}
+		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
+			"failed to remove all users due to failed DB operation")
+	}
+
+	// todo - lxj put the user into list to do async deleting
+
 	return &pbcommon.SuccessResponse{}, nil
 }
 
 // UpdateMember update a member's role in organization or project
-func (m *PMCManager) UpdateMember(context.Context, *pbcenter.ManageMembersRequest) (*pbcommon.SuccessResponse, error) {
+func (m *PMCManager) UpdateMember(ctx context.Context, request *pbcenter.ManageMembersRequest) (
+	*pbcommon.SuccessResponse,
+	error,
+) {
+	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+
+	memberRole := request.MemberRolesList[0]
+	if len(memberRole.RoleIdList) > 1 {
+		slices.Sort(memberRole.RoleIdList)
+		slices.Compact(memberRole.RoleIdList)
+	}
+
+	orgUnitID := types.MustParseUUID(request.OrgUnitId)
+	orgUnitType := apicommon.Project
+	if request.OrgUnitType == api.ORG_UNIT_TYPE_ORGANIZATIONS {
+		orgUnitType = apicommon.Organization
+	}
+
+	if err := m.pmcDBModel.UpdateMemberRole(orgUnitType, orgUnitID, memberRole.UserId, memberRole.RoleIdList); err != nil {
+		logger.Errorf("failed to update member role: %s", err)
+
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, errorrpc.NewRPCError(codes.NoMemberFound,
+				fmt.Sprintf("the user %d does not exist in the %s %v",
+					memberRole.UserId, orgUnitType, orgUnitID))
+		}
+		if errors.Is(err, dbmodel.ErrOperationConstraintFailed) {
+			return nil, errorrpc.NewRPCError(codes.InvalidParams, err.Error())
+		}
+
+		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
+			fmt.Sprintf("failed on update member role DB operations: %s", err))
+	}
+
+	// todo - lxj call QM to update user's storage quota for project member update;
+	// if failed on quota update, returns related failure but do not rollback the updated roles anymore
+
 	return &pbcommon.SuccessResponse{}, nil
 }

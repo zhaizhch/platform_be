@@ -171,7 +171,7 @@ class TestProjectManager:
         assert res_body.queue_info_list[0].status == "active"
         print("查询队列详情成功")
 
-        print(f"✅ [5] 查询和创建组织成员")
+        print(f"✅ [5] 查询、创建和修改组织成员")
         # 查询组织成员
         status, _, res_body = client.get(f"/api/v2/org-units/organizations/{organizationID}/members", headers=platform_auth_headers["admin"])
         assert status == 200
@@ -205,6 +205,20 @@ class TestProjectManager:
         assert res_body.member_roles_list[0].role_list[0].name in ["OrganizationNormalUser","OrganizationReportingAnalyst"]
         assert res_body.member_roles_list[0].role_list[1].name in ["OrganizationNormalUser","OrganizationReportingAnalyst"]
 
+        # 修改组织成员
+        modify_member_body = {
+           "operation": "modify",
+           "member_roles_list": [
+                {
+                   "user_id": 1,
+                   "role_id_list": [2]
+                }
+           ]
+        }
+        status, _, res_body = client.post(f"/api/v2/org-units/organizations/{organizationID}/members", body=modify_member_body, headers=platform_auth_headers["admin"])
+        assert status == 400
+        print(f"修改组织负责人角色不允许: {res_body}")
+
         print(f"✅ [6] 查询和创建项目成员")
         # 查询项目成员
         status, _, res_body = client.get(f"/api/v2/org-units/projects/{projectID}/members", headers=platform_auth_headers["admin"])
@@ -237,7 +251,29 @@ class TestProjectManager:
         assert len(res_body.member_roles_list[0].role_list) == 1
         assert res_body.member_roles_list[0].role_list[0].name == "ProjectAdmin"
 
-        print(f"✅ [7] 查询和创建队列成员")
+        # 修改项目成员
+        modify_member_body = {
+           "operation": "modify",
+           "member_roles_list": [
+                {
+                   "user_id": 2,
+                   "role_id_list": [7,8]
+                }
+           ]
+        }
+        status, _, res_body = client.post(f"/api/v2/org-units/projects/{projectID}/members", body=modify_member_body, headers=platform_auth_headers["admin"])
+        assert status == 200
+        status, _, res_body = client.get(f"/api/v2/org-units/projects/{projectID}/members", headers=platform_auth_headers["admin"])
+        assert status == 200
+        print(f"查询修改后的项目成员成功: {res_body}")
+        assert len(res_body.member_roles_list) == 2
+        assert res_body.member_roles_list[0].user_info.user_id == '2'
+        assert len(res_body.member_roles_list[0].role_list) == 2
+        assert res_body.member_roles_list[0].role_list[0].name in ["ProjectNormalUser","ProjectReportingAnalyst"]
+        assert res_body.member_roles_list[0].role_list[1].name in ["ProjectNormalUser","ProjectReportingAnalyst"]
+
+
+        print(f"✅ [7] 查询,创建,修改队列成员")
         # 查询队列成员, 新创建的队列无成员
         status, _, res_body = client.get(f"/api/v2/projects/{projectID}/queues/{queueID}/members", headers=platform_auth_headers["admin"])
         assert status == 200
@@ -265,6 +301,27 @@ class TestProjectManager:
         assert res_body.member_list[0].user_info.user_id == '2'
         assert res_body.member_list[0].is_privileged_user == True
         assert res_body.member_list[1].user_info.user_id == '1'
+
+        # 修改队列成员
+        modify_member_body = {
+            "operation":"modify",
+            "member_list":[
+                {
+                    "user_id":2,
+                    "is_privileged_user": False
+                }
+             ]
+        }
+        status, _, res_body = client.post(f"/api/v2/projects/{projectID}/queues/{queueID}/members", body=modify_member_body, headers=platform_auth_headers["admin"])
+        assert status == 200
+
+        status, _, res_body = client.get(f"/api/v2/projects/{projectID}/queues/{queueID}/members", headers=platform_auth_headers["admin"])
+        assert status == 200
+        print(f"查询修改后的队列成员成功: {res_body}")
+        assert len(res_body.member_list) == 2
+        assert res_body.member_list[0].user_info.user_id == '2'
+        assert not hasattr(res_body.member_list[0], 'is_privileged_user')
+
 
         print(f"✅ [8] 删除队列")
         # 删除队列

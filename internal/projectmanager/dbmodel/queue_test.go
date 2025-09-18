@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	iamapi "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
 	dbmodelapiserver "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/dbmodel"
 
@@ -72,6 +73,11 @@ func (s *QueueTestSuite) InitTestData() {
 	}
 
 	db.CreateInBatches(&s.testProjects, 10)
+}
+
+func (s *QueueTestSuite) SetupTest() {
+	_ = s.DB().Migrator().DropTable(&iamapi.User{}, &api.Organization{}, &api.Project{}, &api.Queue{})
+	s.DatabaseSuiteWithData.SetupTest()
 }
 
 func (s *QueueTestSuite) BeforeTest(suiteName, testName string) {
