@@ -29,12 +29,6 @@ type ShareVersionOptions struct {
 	VersionDescription string `json:"version_description"`
 }
 
-// DatasetCreationResult 数据集创建结果
-type DatasetCreationResult struct {
-	ID        string `json:"id"`
-	VersionID string `json:"version_id"`
-}
-
 // DatasetDetail 数据集详细信息
 type DatasetDetail struct {
 	DatasetItem  *DatasetListItem          `json:"dataset_item"`
@@ -88,26 +82,6 @@ type DatasetVersionListItem struct {
 type DatasetUpdateInfo struct {
 	Name        string            `json:"name"`
 	Description string            `json:"description"`
-	Tags        map[string]string `json:"tags"`
-}
-
-// DatasetVersionInfo 数据集版本信息
-type DatasetVersionInfo struct {
-	Name         string `json:"name"`
-	Description  string `json:"description"`
-	ImportMethod string `json:"import_method"`
-	Size         int64  `json:"size"`
-	Comment      string `json:"comment"`
-}
-
-// DatasetInfo 数据集信息
-type DatasetInfo struct {
-	Name        string            `json:"name"`
-	SourceName  string            `json:"source_name"`
-	Description string            `json:"description"`
-	Category    string            `json:"category"`
-	Format      string            `json:"format"`
-	Purpose     string            `json:"purpose"`
 	Tags        map[string]string `json:"tags"`
 }
 

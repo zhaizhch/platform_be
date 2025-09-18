@@ -5,37 +5,101 @@ package business
 
 import (
 	"context"
+	"errors"
+	"fmt"
 
+	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/repo"
+	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
 	"gorm.io/gorm"
 )
 
 // datasetManager 数据集管理业务实现
 type datasetManager struct {
-	db *gorm.DB
+	db                *gorm.DB
+	datasetRepo       repo.DatasetRepoInterface
+	versionRepo       repo.DatasetVersionRepoInterface
+	versionSourceRepo repo.DatasetVersionSourceRepoInterface
 }
 
 // NewDatasetManager 创建数据集管理业务实例
 func NewDatasetManager(db *gorm.DB) DatasetManager {
-	return &datasetManager{db: db}
+	return &datasetManager{
+		db:                db,
+		datasetRepo:       repo.NewDatasetRepository(),
+		versionRepo:       repo.NewDatasetVersionRepository(),
+		versionSourceRepo: repo.NewDatasetVersionSourceRepository(db),
+	}
 }
 
 // CreateDataset 创建数据集
 func (dm *datasetManager) CreateDataset(
 	ctx context.Context,
-	dataset *DatasetInfo,
-	version *DatasetVersionInfo,
+	header *pbcommon.Header,
+	dataset *api.Dataset,
+	version *api.DatasetVersion,
 ) (*DatasetCreationResult, error) {
-	// TODO: 实现创建数据集的业务逻辑
-	// 1. 权限检查
-	// 2. 配额检查
-	// 3. 创建数据集记录
-	// 4. 创建版本记录
-	// 5. 返回结果
-	_, _, _ = ctx, dataset, version
-	return nil, nil
+	log := trace.GetLogger(ctx)
+	log.Infof("Starting to create dataset: %s", dataset.Name)
+
+	// 初始化返回结果
+	result := &DatasetCreationResult{}
+
+	// 在事务中创建数据集、版本和版本源
+	err := dm.db.Transaction(func(tx *gorm.DB) error {
+		if err := dm.datasetRepo.Create(ctx, tx, dataset); err != nil {
+			// 检查是否是唯一约束冲突错误
+			if errors.Is(err, gorm.ErrDuplicatedKey) {
+				log.Errorf("Unique constraint violation when creating dataset: %v", err)
+				return NewErrAlreadyExists("dataset")
+			}
+
+			log.Errorf("Failed to create dataset: %v", err)
+			return NewErrInternal(fmt.Errorf("failed to create dataset: %w", err))
+		}
+
+		// 创建数据存储源记录（此时FileStoragePath为空）
+		source := &api.DatasetVersionSource{
+			FileStoragePath: "",
+		}
+		if err := dm.versionSourceRepo.Create(ctx, tx, source); err != nil {
+
+			log.Errorf("Failed to create version source: %v", err)
+			return NewErrInternal(fmt.Errorf("failed to create version source: %w", err))
+		}
+
+		// 补充版本的其他字段
+		version.DatasetID = dataset.ID
+		version.SourceID = source.ID
+		version.Status = types.DatasetVersionStateEmpty // 设置为空状态
+
+		// 创建版本记录
+		if err := dm.versionRepo.Create(ctx, tx, version); err != nil {
+			if errors.Is(err, gorm.ErrDuplicatedKey) {
+				log.Errorf("Unique constraint violation when creating dataset version: %v", err)
+				return NewErrAlreadyExists("dataset version")
+			}
+			log.Errorf("Failed to create version: %v", err)
+			return NewErrInternal(fmt.Errorf("failed to create version: %w", err))
+		}
+
+		// TODO:wy 处理不同的导入方法
+		_ = header
+
+		result.DatasetID = dataset.ID.String()
+		result.VersionID = version.ID.String()
+		return nil
+	})
+	if err != nil {
+		log.Errorf("Transaction failed: %v", err)
+		return nil, err
+	}
+
+	log.Infof("Dataset created successfully: dataset_id=%s, version_id=%s", result.DatasetID, result.VersionID)
+	return result, nil
 }
 
 // ListDatasets 列出数据集

@@ -4,12 +4,15 @@ package service
 
 import (
 	"context"
+	"errors"
 
+	"gitlab.bjuci.io/platform-be/internal/api"
+	"gitlab.bjuci.io/platform-be/internal/common/codes"
+	commonerrors "gitlab.bjuci.io/platform-be/internal/common/errors"
+	"gitlab.bjuci.io/platform-be/internal/common/trace"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
-
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
 )
 
 // CreateDataset creates a new dataset with the provided information
@@ -18,9 +21,42 @@ func (s *DatasetManagerService) CreateDataset(
 	ctx context.Context,
 	request *pb.CreateDatasetRequest,
 ) (*pb.CreateDatasetResponse, error) {
-	_, _ = ctx, request
-	// TODO: Implement the logic to create a new dataset
-	return &pb.CreateDatasetResponse{}, nil
+	// Validate and extract header information
+	if err := types.ValidateHeader(request.Header, true, true, false, true); err != nil {
+		return nil, err
+	}
+
+	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+
+	logger := trace.GetLogger(ctx)
+	logger.Infof("CreateDataset request received for user %d: dataset=%s, version=%s",
+		userID, request.Dataset.GetName(), request.Version.GetName())
+
+	// TODO: 添加权限检查和project状态检查
+
+	//  Convert and validate business models
+	dataset, version, err := convertCreateRequest(request)
+	if err != nil {
+		logger.Errorf("Failed to convert proto request: %v", err)
+		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "Request validation failed: %v", err)
+	}
+
+	// Create dataset through business layer
+	result, err := s.datasetManager.CreateDataset(ctx, request.Header, dataset, version)
+	if err != nil {
+		logger.Errorf("Business layer failed to create dataset: %v", err)
+		return nil, s.handleBusinessError(ctx, err)
+	}
+
+	logger.Infof("Dataset created successfully: dataset_id=%s, version_id=%s",
+		result.DatasetID, result.VersionID)
+
+	// 6. Return response
+	return &pb.CreateDatasetResponse{
+		Id:        result.DatasetID,
+		VersionId: result.VersionID,
+	}, nil
 }
 
 // ListDatasets lists datasets with optional filtering and paging
@@ -29,13 +65,13 @@ func (s *DatasetManagerService) ListDatasets(
 	request *pb.ListDatasetsRequest,
 ) (*pb.ListDatasetsResponse, error) {
 	_, _ = ctx, request
-	return nil, status.Errorf(codes.Unimplemented, "method ListDatasets not implemented")
+	return nil, commonerrors.NewRPCError(codes.Unimplemented, "method ListDatasets not implemented")
 }
 
 // GetDataset retrieves a specific dataset by ID
 func (s *DatasetManagerService) GetDataset(ctx context.Context, request *pb.GetDatasetRequest) (*pb.Dataset, error) {
 	_, _ = ctx, request
-	return nil, status.Errorf(codes.Unimplemented, "method GetDataset not implemented")
+	return nil, commonerrors.NewRPCError(codes.Unimplemented, "method GetDataset not implemented")
 }
 
 // UpdateDataset updates a specific dataset by ID
@@ -44,7 +80,7 @@ func (s *DatasetManagerService) UpdateDataset(
 	request *pb.UpdateDatasetRequest,
 ) (*pbcommon.SuccessResponse, error) {
 	_, _ = ctx, request
-	return nil, status.Errorf(codes.Unimplemented, "method UpdateDataset not implemented")
+	return nil, commonerrors.NewRPCError(codes.Unimplemented, "method UpdateDataset not implemented")
 }
 
 // DeleteDataset deletes a specific dataset by ID
@@ -53,7 +89,7 @@ func (s *DatasetManagerService) DeleteDataset(
 	request *pb.DeleteDatasetRequest,
 ) (*pbcommon.SuccessResponse, error) {
 	_, _ = ctx, request
-	return nil, status.Errorf(codes.Unimplemented, "method DeleteDataset not implemented")
+	return nil, commonerrors.NewRPCError(codes.Unimplemented, "method DeleteDataset not implemented")
 }
 
 // CountDatasets counts datasets by scope
@@ -62,7 +98,7 @@ func (s *DatasetManagerService) CountDatasets(
 	request *pb.CountByScopeRequest,
 ) (*pb.CountDatasetsResponse, error) {
 	_, _ = ctx, request
-	return nil, status.Errorf(codes.Unimplemented, "method CountDatasets not implemented")
+	return nil, commonerrors.NewRPCError(codes.Unimplemented, "method CountDatasets not implemented")
 }
 
 // DeleteScopedDataset deletes all datasets within a specified scope
@@ -71,5 +107,41 @@ func (s *DatasetManagerService) DeleteScopedDataset(
 	request *pb.DeleteScopedDatasetRequest,
 ) (*pb.DeleteScopedDatasetResponse, error) {
 	_, _ = ctx, request
-	return nil, status.Errorf(codes.Unimplemented, "method DeleteScopedDataset not implemented")
+	return nil, commonerrors.NewRPCError(codes.Unimplemented, "method DeleteScopedDataset not implemented")
+}
+
+// handleBusinessError converts business layer errors to appropriate RPC errors
+func (s *DatasetManagerService) handleBusinessError(ctx context.Context, err error) error {
+	if err == nil {
+		return nil
+	}
+
+	// Get logger from context
+	logger := trace.GetLogger(ctx)
+
+	// Handle specific business errors
+	switch {
+	case errors.Is(err, api.ErrNotFound):
+		logger.Infof("Dataset not found error: %v", err)
+		return commonerrors.NewRPCErrorf(codes.DatasetNotFound, "%s", err.Error())
+	case errors.Is(err, api.ErrValidation):
+		logger.Infof("Validation error: %v", err)
+		return commonerrors.NewRPCErrorf(codes.InvalidArguments, "%s", err.Error())
+	case errors.Is(err, api.ErrPermissionDenied):
+		logger.Infof("Permission denied error: %v", err)
+		return commonerrors.NewRPCErrorf(codes.PermissionDenied, "%s", err.Error())
+	case errors.Is(err, api.ErrUnauthenticated):
+		logger.Infof("Unauthenticated error: %v", err)
+		return commonerrors.NewRPCErrorf(codes.Unauthenticated, "%s", err.Error())
+	case errors.Is(err, api.ErrAlreadyExists):
+		logger.Infof("Dataset already exists error: %v", err)
+		return commonerrors.NewRPCErrorf(codes.DatasetAlreadyExists, "%s", err.Error())
+	case errors.Is(err, api.ErrInternal):
+		logger.Errorf("Internal error: %v", err)
+		return commonerrors.NewRPCErrorf(codes.UnknownInternalError, "internal server error")
+	default:
+		// For unknown errors, return as internal error without exposing details
+		logger.Errorf("Unknown error type: %v, returning internal error", err)
+		return commonerrors.NewRPCErrorf(codes.UnknownInternalError, "internal server error")
+	}
 }

@@ -7,26 +7,55 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // DatasetVersionRepository GORM数据集版本仓库实现
 type DatasetVersionRepository struct{}
 
 // NewDatasetVersionRepository 创建GORM数据集版本仓库实例
-func NewDatasetVersionRepository() *DatasetVersionRepository {
+func NewDatasetVersionRepository() DatasetVersionRepoInterface {
 	return &DatasetVersionRepository{}
 }
 
 // Create 创建版本
 func (r *DatasetVersionRepository) Create(ctx context.Context, tx *gorm.DB, version *api.DatasetVersion) error {
-	_, _, _ = ctx, tx, version
-	return nil
+	return tx.WithContext(ctx).Create(version).Error
+}
+
+// get 根据ID获取版本（支持加锁）
+func (r *DatasetVersionRepository) get(
+	ctx context.Context,
+	tx *gorm.DB,
+	id types.UUID,
+	clauses ...clause.Expression,
+) (*api.DatasetVersion, error) {
+	var version api.DatasetVersion
+	// 构建查询并应用传入的子句 (e.g., locking)
+	db := tx.WithContext(ctx).Clauses(clauses...).Where("id = ?", id)
+	err := db.First(&version).Error
+	if err != nil {
+		return nil, err
+	}
+	return &version, nil
 }
 
 // GetByID 根据ID获取版本
-func (r *DatasetVersionRepository) GetByID(ctx context.Context, tx *gorm.DB, id string) (*api.DatasetVersion, error) {
-	_, _, _ = ctx, tx, id
-	return nil, nil
+func (r *DatasetVersionRepository) GetByID(
+	ctx context.Context,
+	tx *gorm.DB,
+	id types.UUID,
+) (*api.DatasetVersion, error) {
+	return r.get(ctx, tx, id)
+}
+
+// GetForUpdate 根据ID获取版本并加行级锁
+func (r *DatasetVersionRepository) GetForUpdate(
+	ctx context.Context,
+	tx *gorm.DB,
+	id types.UUID,
+) (*api.DatasetVersion, error) {
+	return r.get(ctx, tx, id, clause.Locking{Strength: "UPDATE"})
 }
 
 // GetByDatasetID 根据数据集ID获取版本列表
@@ -43,8 +72,7 @@ func (r *DatasetVersionRepository) GetByDatasetID(
 
 // Update 更新版本
 func (r *DatasetVersionRepository) Update(ctx context.Context, tx *gorm.DB, version *api.DatasetVersion) error {
-	_, _, _ = ctx, tx, version
-	return nil
+	return tx.WithContext(ctx).Save(version).Error
 }
 
 // BatchDelete 批量删除版本
@@ -67,4 +95,18 @@ func (r *DatasetVersionRepository) BatchGet(
 	_, _, _, _ = ctx, tx, versionIDs, r
 	// TODO: 实现批量获取版本逻辑
 	return nil, nil
+}
+
+// ListVersionFiles 列出版本文件
+func (r *DatasetVersionRepository) ListVersionFiles(
+	ctx context.Context,
+	tx *gorm.DB,
+	datasetID string,
+	versionID string,
+	paging types.Paging,
+	path string,
+) ([]*api.FileInfo, int, error) {
+	_, _, _, _, _, _ = ctx, tx, datasetID, versionID, paging, path
+	// TODO: 实现列出版本文件逻辑
+	return nil, 0, nil
 }
