@@ -19,17 +19,19 @@ import (
 
 // datasetManager 数据集管理业务实现
 type datasetManager struct {
-	db          *gorm.DB
-	datasetRepo repo.DatasetRepoInterface
-	versionRepo repo.DatasetVersionRepoInterface
+	db                *gorm.DB
+	datasetRepo       repo.DatasetRepoInterface
+	versionRepo       repo.DatasetVersionRepoInterface
+	versionSourceRepo repo.DatasetVersionSourceRepoInterface
 }
 
 // NewDatasetManager 创建数据集管理业务实例
 func NewDatasetManager(db *gorm.DB) DatasetManager {
 	return &datasetManager{
-		db:          db,
-		datasetRepo: repo.NewDatasetRepository(db),
-		versionRepo: repo.NewDatasetVersionRepository(db),
+		db:                db,
+		datasetRepo:       repo.NewDatasetRepository(),
+		versionRepo:       repo.NewDatasetVersionRepository(),
+		versionSourceRepo: repo.NewDatasetVersionSourceRepository(),
 	}
 }
 
@@ -39,11 +41,10 @@ func (dm *datasetManager) GetDataset(
 	datasetID types.UUID,
 	includeVersions bool,
 ) (*DatasetDetailResult, error) {
-
 	// Get dataset from repository
 	dataset, err := dm.datasetRepo.GetByID(ctx, dm.db, datasetID)
 	if err != nil {
-		if err == gorm.ErrRecordNotFound {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, NewErrNotFound("dataset", datasetID)
 		}
 		return nil, NewErrInternal(err)

@@ -10,13 +10,11 @@ import (
 )
 
 // DatasetVersionSourceRepository GORM数据集版本源仓库实现
-type DatasetVersionSourceRepository struct {
-	db *gorm.DB
-}
+type DatasetVersionSourceRepository struct{}
 
 // NewDatasetVersionSourceRepository 创建GORM数据集版本源仓库实例
-func NewDatasetVersionSourceRepository(db *gorm.DB) DatasetVersionSourceRepoInterface {
-	return &DatasetVersionSourceRepository{db: db}
+func NewDatasetVersionSourceRepository() DatasetVersionSourceRepoInterface {
+	return &DatasetVersionSourceRepository{}
 }
 
 // Create 创建版本源

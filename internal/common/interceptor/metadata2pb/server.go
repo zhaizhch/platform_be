@@ -3,6 +3,7 @@ package metadata2pb
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"go.uber.org/zap"
@@ -28,13 +29,28 @@ func updateMessage(req interface{}, fields []string, value string) {
 		}
 		if i == len(fields)-1 {
 			// process string kind only
-			if fieldDesc.Kind() != protoreflect.StringKind {
+			if fieldDesc.Kind() != protoreflect.StringKind && fieldDesc.Kind() != protoreflect.Int64Kind {
 				zap.S().Error("fields is NOT string type, request was dropped")
 				continue
 			}
-
 			if len(value) > 0 {
-				reflectValue := protoreflect.ValueOfString(value)
+				var reflectValue protoreflect.Value
+
+				switch fieldDesc.Kind() {
+				case protoreflect.StringKind:
+					reflectValue = protoreflect.ValueOfString(value)
+					zap.S().Infof("Successfully set string field %s to value '%s'", fieldName, value)
+
+				case protoreflect.Int64Kind:
+					// 将字符串转换为 int64
+					intValue, err := strconv.ParseInt(value, 10, 64)
+					if err != nil {
+						zap.S().Errorf("Failed to convert value '%s' to int64 for field %s: %v", value, fieldName, err)
+						continue
+					}
+					reflectValue = protoreflect.ValueOfInt64(intValue)
+					zap.S().Infof("Successfully set int64 field %s to value %d", fieldName, intValue)
+				}
 				currMessage.Set(fieldDesc, reflectValue)
 				zap.S().Infof("Successfully set field %s to value '%s'", fieldName, value)
 			}

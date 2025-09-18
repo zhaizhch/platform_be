@@ -34,11 +34,11 @@ type FileList []*FileInfo
 // @name FileInfo
 type FileInfo struct {
 	// 文件名
-	Name string `json:"name" binding:"required" example:"example.json"`
+	Name string `json:"name"        binding:"required" example:"example.json"`
 	// 文件大小（字节）
-	Size int64 `json:"size" binding:"required" example:"1024"`
+	Size int64 `json:"size"        binding:"required" example:"1024"`
 	// 文件创建时间
-	CreatedAt string `json:"created_at" binding:"required" example:"2023-07-01T12:34:56Z"`
+	CreatedAt string `json:"created_at"  binding:"required" example:"2023-07-01T12:34:56Z"`
 	// 文件更新时间
 	ModifiedAt string `json:"modified_at" binding:"required" example:"2023-07-01T12:34:56Z"`
 }

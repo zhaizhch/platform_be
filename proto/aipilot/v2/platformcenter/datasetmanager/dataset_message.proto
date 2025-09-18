@@ -141,7 +141,7 @@ message DatasetVersionListItem {
   string available_at = 7; // 可用时间
   string updated_at = 8; // 更新时间
   string status = 9; // 状态
-  string import_method = 10; // 导入方式
+  ImportMethod import_method = 10; // 导入方式
   string storage_path = 11; // 存储路径
   
 }

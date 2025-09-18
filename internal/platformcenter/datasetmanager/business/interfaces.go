@@ -6,7 +6,6 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
-	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 )
 
 // DatasetCreationResult 数据集创建结果
@@ -20,7 +19,7 @@ type DatasetManager interface {
 	// CreateDataset 创建数据集
 	CreateDataset(
 		ctx context.Context,
-		header *pbcommon.Header,
+		header *common.Header,
 		dataset *api.Dataset,
 		version *api.DatasetVersion,
 	) (*DatasetCreationResult, error)
@@ -57,8 +56,6 @@ type DatasetVersionManager interface {
 		ctx context.Context,
 		datasetID types.UUID,
 		versionID types.UUID,
-		paging types.Paging,
-		path string,
 	) (*api.DatasetVersion, error)
 
 	// UpdateVersion 更新版本
@@ -111,7 +108,7 @@ type PreprocessJobManager interface {
 	// GetPreprocessJob 获取预处理任务详情
 	GetPreprocessJob(
 		ctx context.Context,
-		header *pbcommon.Header,
+		header *common.Header,
 		preprocessID types.UUID,
 	) (*PreprocessJobWithNames, error)
 

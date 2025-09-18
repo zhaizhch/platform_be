@@ -148,6 +148,10 @@ func ValidateUploadHeader(header *common.Header) error {
 	if upload == nil || upload.XFileName == "" {
 		return errors.NewRPCError(codes.InvalidArguments, "header.upload.XFileName is required")
 	}
+
+	if upload == nil || upload.XFileSizeBytes == nil {
+		return errors.NewRPCError(codes.InvalidArguments, "header.upload.XFileSizeBytes is required")
+	}
 	return nil
 }
 
@@ -156,6 +160,6 @@ func ValidateUploadHeader(header *common.Header) error {
 func GetUploadHeaderInfo(in *common.Header) (originalFileName string, fileName string, fileSize int64) {
 	originalFileName = in.GetUpload().GetXOriginalFileName()
 	fileName = in.GetUpload().GetXFileName()
-	fileSize = in.GetUpload().GetXFileSize()
+	fileSize = in.GetUpload().GetXFileSizeBytes()
 	return originalFileName, fileName, fileSize
 }

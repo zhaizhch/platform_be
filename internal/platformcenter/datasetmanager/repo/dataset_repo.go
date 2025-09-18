@@ -12,9 +12,7 @@ import (
 )
 
 // DatasetRepository GORM数据集仓库实现
-type DatasetRepository struct {
-	db *gorm.DB
-}
+type DatasetRepository struct{}
 
 // NewDatasetRepository 创建GORM数据集仓库实例
 func NewDatasetRepository() DatasetRepoInterface {

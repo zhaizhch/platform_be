@@ -2,10 +2,10 @@ package service
 
 import (
 	"context"
+	stderrors "errors"
 
+	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
-	commoncodes "gitlab.bjuci.io/platform-be/internal/common/codes"
-	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	commonerrors "gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
@@ -14,16 +14,16 @@ import (
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
 )
 
-// UploadVersionFile handles uploading version file from gateways like Nginx
+// UploadVersionFile handles uploading version file from Nginx
 func (s *DatasetManagerService) UploadVersionFile(
 	ctx context.Context,
 	request *pb.UploadVersionFileRequest,
 ) (*pbcommon.SuccessResponse, error) {
-	if err := types.ValidateHeader(request.Header, true, false, false, false); err != nil {
-		return nil, commonerrors.NewRPCErrorf(commoncodes.InvalidArguments, "invalid request header: %v", err)
+	if err := types.ValidateHeader(request.Header, true, true, false, true); err != nil {
+		return nil, err
 	}
 	if err := types.ValidateUploadHeader(request.Header); err != nil {
-		return nil, commonerrors.NewRPCErrorf(commoncodes.InvalidArguments, "invalid upload request header: %v", err)
+		return nil, err
 	}
 
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
@@ -34,8 +34,8 @@ func (s *DatasetManagerService) UploadVersionFile(
 
 	originalFileName, fileName, fileSize := types.GetUploadHeaderInfo(request.Header)
 
-	// Create upload context with all necessary information
-	uploadCtx := &business.UploadRequest{
+	// Create upload request with all necessary information
+	uploadReq := &business.UploadRequest{
 		DatasetID:        types.MustParseUUID(request.DatasetId),
 		VersionID:        types.MustParseUUID(request.VersionId),
 		UserID:           userID,
@@ -44,13 +44,19 @@ func (s *DatasetManagerService) UploadVersionFile(
 		FileSizeBytes:    fileSize,
 	}
 
-	logger.Infof("UploadVersionFile request received: dataset_id=%s, version_id=%s, original_file_name=%s, file_name=%s, file_size=%d",
-		request.DatasetId, request.VersionId, originalFileName, fileName, fileSize)
+	logger.Infof(
+		"UploadVersionFile request received: dataset_id=%s, version_id=%s, original_file_name=%s, file_name=%s, file_size=%d",
+		request.DatasetId,
+		request.VersionId,
+		originalFileName,
+		fileName,
+		fileSize,
+	)
 
 	// Call business layer to handle the upload
-	if err := s.versionManager.UploadVersionFile(ctx, request.Header, uploadCtx); err != nil {
+	if err := s.versionManager.UploadVersionFile(ctx, request.Header, uploadReq); err != nil {
 		logger.Errorf("Failed to upload version file: %v", err)
-		return nil, err
+		return nil, s.handleUploadVersionFileError(err)
 	}
 
 	return &pbcommon.SuccessResponse{Id: request.VersionId}, nil
@@ -62,7 +68,7 @@ func (s *DatasetManagerService) AddVersion(
 	request *pb.AddVersionRequest,
 ) (*pbcommon.SuccessResponse, error) {
 	_, _ = ctx, request
-	return nil, errors.NewRPCError(codes.Unimplemented, "method AddVersion not implemented")
+	return nil, commonerrors.NewRPCError(codes.Unimplemented, "method AddVersion not implemented")
 }
 
 // GetVersion retrieves detailed information about a specific dataset version
@@ -79,7 +85,11 @@ func (s *DatasetManagerService) GetVersion(
 	logger := trace.GetLogger(ctx)
 
 	// Log the incoming request for debugging and auditing
-	logger.Infof("GetVersion request received: dataset_id=%s, version_id=%s", request.GetDatasetId(), request.GetVersionId())
+	logger.Infof(
+		"GetVersion request received: dataset_id=%s, version_id=%s",
+		request.GetDatasetId(),
+		request.GetVersionId(),
+	)
 
 	datasetID := types.MustParseUUID(request.DatasetId)
 	versionID := types.MustParseUUID(request.VersionId)
@@ -87,10 +97,10 @@ func (s *DatasetManagerService) GetVersion(
 	// TODO: wy 检查用户viewproject的权限
 
 	// Call business layer to get version
-	// Note: GetVersion in the business layer has additional parameters (paging, path) that we'll set to defaults
-	result, err := s.versionManager.GetVersion(ctx, datasetID, versionID, types.Paging{}, "")
+	// Note: GetVersion in the business layer has additional parameters
+	result, err := s.versionManager.GetVersion(ctx, datasetID, versionID)
 	if err != nil {
-		return nil, err
+		return nil, s.handleGetVersionError(err)
 	}
 
 	// Convert business layer result to protobuf response
@@ -104,7 +114,7 @@ func (s *DatasetManagerService) UpdateVersion(
 	request *pb.UpdateVersionRequest,
 ) (*pbcommon.SuccessResponse, error) {
 	_, _ = ctx, request
-	return nil, errors.NewRPCError(codes.Unimplemented, "method UpdateVersion not implemented")
+	return nil, commonerrors.NewRPCError(codes.Unimplemented, "method UpdateVersion not implemented")
 }
 
 // BatchDeleteVersions deletes multiple versions in batch
@@ -113,7 +123,7 @@ func (s *DatasetManagerService) BatchDeleteVersions(
 	request *pb.BatchDeleteVersionsRequest,
 ) (*pb.BatchDeleteVersionsResponse, error) {
 	_, _ = ctx, request
-	return nil, errors.NewRPCError(codes.Unimplemented, "method BatchDeleteVersions not implemented")
+	return nil, commonerrors.NewRPCError(codes.Unimplemented, "method BatchDeleteVersions not implemented")
 }
 
 // ListVersions lists all versions of a dataset
@@ -122,7 +132,8 @@ func (s *DatasetManagerService) ListVersions(
 	request *pb.ListVersionsRequest,
 ) (*pb.ListVersionsResponse, error) {
 	_, _ = ctx, request
-	return nil, errors.NewRPCError(codes.Unimplemented, "method ListVersions not implemented")
+
+	return nil, commonerrors.NewRPCError(codes.Unimplemented, "method ListVersions not implemented")
 }
 
 // BatchGetVersions retrieves multiple versions in batch
@@ -131,7 +142,7 @@ func (s *DatasetManagerService) BatchGetVersions(
 	request *pb.BatchGetVersionsRequest,
 ) (*pb.BatchGetVersionsResponse, error) {
 	_, _ = ctx, request
-	return nil, errors.NewRPCError(codes.Unimplemented, "method BatchGetVersions not implemented")
+	return nil, commonerrors.NewRPCError(codes.Unimplemented, "method BatchGetVersions not implemented")
 }
 
 // VersionComplete marks a version as complete
@@ -139,27 +150,8 @@ func (s *DatasetManagerService) VersionComplete(
 	ctx context.Context,
 	request *pb.VersionCompleteRequest,
 ) (*pbcommon.SuccessResponse, error) {
-	if err := types.ValidateHeader(request.Header, true, false, false, false); err != nil {
-		return nil, commonerrors.NewRPCErrorf(commoncodes.InvalidArguments, "invalid request header: %v", err)
-	}
-
-	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
-	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-	logger := trace.GetLogger(ctx)
-	// Parse UUIDs
-	datasetUUID := types.MustParseUUID(request.DatasetId)
-	versionUUID := types.MustParseUUID(request.VersionId)
-
-	logger.Infof("VersionComplete request received: dataset_id=%s, version_id=%s",
-		request.DatasetId, request.VersionId)
-
-	// Call business layer to handle the version completion
-	if err := s.versionManager.VersionComplete(ctx, request.Header, datasetUUID, versionUUID); err != nil {
-		logger.Errorf("Failed to complete version: %v", err)
-		return nil, err
-	}
-
-	return &pbcommon.SuccessResponse{Id: request.VersionId}, nil
+	_, _ = ctx, request
+	return nil, commonerrors.NewRPCError(codes.Unimplemented, "method VersionComplete not implemented")
 }
 
 // DeleteTempFiles deletes temporary files
@@ -168,7 +160,8 @@ func (s *DatasetManagerService) DeleteTempFiles(
 	request *pb.DeleteTempFilesRequest,
 ) (*pb.DeleteTempFilesResponse, error) {
 	_, _ = ctx, request
-	return nil, errors.NewRPCError(codes.Unimplemented, "method DeleteTempFiles not implemented")
+
+	return nil, commonerrors.NewRPCError(codes.Unimplemented, "method DeleteTempFiles not implemented")
 }
 
 // ShareVersion shares a version with other scopes
@@ -177,7 +170,8 @@ func (s *DatasetManagerService) ShareVersion(
 	request *pb.ShareVersionRequest,
 ) (*pbcommon.SuccessResponse, error) {
 	_, _ = ctx, request
-	return nil, errors.NewRPCError(codes.Unimplemented, "method ShareVersion not implemented")
+
+	return nil, commonerrors.NewRPCError(codes.Unimplemented, "method ShareVersion not implemented")
 }
 
 // ListVersionFiles lists files in a dataset version
@@ -186,5 +180,34 @@ func (s *DatasetManagerService) ListVersionFiles(
 	request *pb.ListVersionFilesRequest,
 ) (*pb.ListVersionFilesResponse, error) {
 	_, _ = ctx, request
-	return nil, errors.NewRPCError(codes.Unimplemented, "method ListVersionFiles not implemented")
+
+	return nil, commonerrors.NewRPCError(codes.Unimplemented, "method ListVersionFiles not implemented")
+}
+
+// handleGetDatasetError 处理获取数据集时的错误
+func (s *DatasetManagerService) handleGetVersionError(err error) error {
+	_errorcode := codes.GetVersionFailed
+	switch {
+	case stderrors.Is(err, api.ErrNotFound):
+		_errorcode = codes.VersionNotFound
+	case stderrors.Is(err, api.ErrPermissionDenied):
+		_errorcode = codes.PermissionDenied
+	}
+
+	return commonerrors.NewRPCErrorf(_errorcode, "failed to get version: %v", err)
+}
+
+// handleUploadVersionFileError 上传数据集文件时的错误
+func (s *DatasetManagerService) handleUploadVersionFileError(err error) error {
+	_errorcode := codes.UploadVersionFileFailed
+	switch {
+	case stderrors.Is(err, api.ErrNotFound):
+		_errorcode = codes.VersionNotFound
+	case stderrors.Is(err, api.ErrPermissionDenied):
+		_errorcode = codes.PermissionDenied
+	case stderrors.Is(err, api.ErrValidation):
+		_errorcode = codes.InvalidArguments
+	}
+
+	return commonerrors.NewRPCErrorf(_errorcode, "failed to upload version file: %v", err)
 }

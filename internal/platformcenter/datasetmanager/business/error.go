@@ -4,10 +4,11 @@ import (
 	"fmt"
 
 	"gitlab.bjuci.io/platform-be/internal/api"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 )
 
 // NewErrNotFound creates an error for a resource that was not found.
-func NewErrNotFound(resourceType string, id string) error {
+func NewErrNotFound(resourceType string, id types.UUID) error {
 	return fmt.Errorf("%s with id '%s' %w", resourceType, id, api.ErrNotFound)
 }
 
@@ -36,23 +37,6 @@ func NewErrValidation(param, reason string) error {
 	// Wrap ErrValidation so the caller can check the error's category.
 	return fmt.Errorf("invalid parameter '%s': %s: %w", param, reason, api.ErrValidation)
 }
-
-// // NewErrNotDeletable creates an error for a resource that cannot be deleted due to its state.
-// func NewErrNotDeletable(resourceType string, id string, state string) error {
-// 	// This is a conflict/business rule error.
-// 	return fmt.Errorf("%s with id '%s' cannot be deleted in state '%s': %w", resourceType, id, state, api.ErrConflict)
-// }
-
-// // NewErrNotUpdatable creates an error for a resource that cannot be updated due to its state.
-// func NewErrNotUpdatable(resourceType string, id string, state string) error {
-// 	// This is a conflict/business rule error.
-// 	return fmt.Errorf("%s with id '%s' cannot be updated in state '%s': %w", resourceType, id, state, api.ErrConflict)
-// }
-
-// // NewErrConflict creates a conflict error with a descriptive message.
-// func NewErrConflict(message string) error {
-// 	return fmt.Errorf("%s: %w", message, api.ErrConflict)
-// }
 
 // NewErrPermissionDenied creates a permission denied error with a descriptive message.
 func NewErrPermissionDenied(message string) error {

@@ -1,3 +1,5 @@
+// Package workerclient provides client functionality for interacting with the worker service
+// that handles dataset file uploads and related operations.
 package workerclient
 
 import "gitlab.bjuci.io/platform-be/internal/common/types"

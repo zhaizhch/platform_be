@@ -11,6 +11,9 @@ import (
 
 // DatasetRepoInterface 定义数据集数据访问接口
 type DatasetRepoInterface interface {
+	// Create 创建数据集
+	Create(ctx context.Context, tx *gorm.DB, dataset *api.Dataset) error
+
 	// GetByID 根据ID获取数据集
 	GetByID(ctx context.Context, tx *gorm.DB, id types.UUID) (*api.Dataset, error)
 
@@ -37,22 +40,38 @@ type DatasetRepoInterface interface {
 
 // DatasetVersionRepoInterface 定义数据集版本数据访问接口
 type DatasetVersionRepoInterface interface {
+	// Create 创建版本
+	Create(ctx context.Context, tx *gorm.DB, version *api.DatasetVersion) error
+
 	// GetByID 根据ID获取版本
 	GetByID(ctx context.Context, tx *gorm.DB, id types.UUID) (*api.DatasetVersion, error)
-
-	// GetForUpdate 根据ID获取版本并加行级锁
-	GetForUpdate(ctx context.Context, tx *gorm.DB, id types.UUID) (*api.DatasetVersion, error)
 
 	// GetByDatasetID 根据数据集ID获取版本列表
 	GetByDatasetID(
 		ctx context.Context,
 		tx *gorm.DB,
-		datasetID string,
+		datasetID types.UUID,
 		paging types.Paging,
 	) ([]*api.DatasetVersion, int64, error)
 
 	// Update 更新版本
 	Update(ctx context.Context, tx *gorm.DB, version *api.DatasetVersion) error
+
+	// BatchDelete 批量删除版本
+	BatchDelete(ctx context.Context, tx *gorm.DB, ids []string) (*api.BatchDeletionResult, error)
+
+	// BatchGet 批量获取版本
+	BatchGet(ctx context.Context, tx *gorm.DB, versionIDs []*string) (*api.DatasetVersionBasic, error)
+
+	// ListVersionFiles 列出版本文件
+	ListVersionFiles(
+		ctx context.Context,
+		tx *gorm.DB,
+		datasetID string,
+		versionID string,
+		paging types.Paging,
+		path string,
+	) ([]*api.FileInfo, int, error)
 }
 
 // DatasetVersionSourceRepoInterface 定义数据集版本源数据访问接口

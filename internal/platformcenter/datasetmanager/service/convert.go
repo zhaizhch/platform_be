@@ -3,7 +3,6 @@ package service
 import (
 	"encoding/json"
 	"fmt"
-
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
@@ -155,7 +154,7 @@ func convertDatasetModel(request *pb.CreateDatasetRequest) (*api.Dataset, error)
 func convertVersionModel(request *pb.CreateDatasetRequest) *api.DatasetVersion {
 	version := &api.DatasetVersion{
 		Name:           request.Version.Name,
-		ImportMethod:   types.DatasetImportMethod(request.Version.ImportMethod),
+		ImportMethod:   convertImportMethod(request.Version.ImportMethod),
 		InputSizeBytes: request.Version.Size,
 		Status:         types.DatasetVersionStateEmpty, // 初始状态
 		StoragePath:    "",                             // 初始为空
@@ -167,6 +166,34 @@ func convertVersionModel(request *pb.CreateDatasetRequest) *api.DatasetVersion {
 	}
 
 	return version
+}
+
+// convertImportMethod converts protobuf ImportMethod to types.DatasetImportMethod
+func convertImportMethod(pbImportMethod pb.ImportMethod) types.DatasetImportMethod {
+	switch pbImportMethod {
+	case pb.ImportMethod_UPLOAD:
+		return types.DatasetImportMethodUpload
+	case pb.ImportMethod_MANUAL_COPY:
+		return types.DatasetImportMethodManualCopy
+	case pb.ImportMethod_PREPROCESS:
+		return types.DatasetImportMethodPreprocess
+	default:
+		return types.DatasetImportMethodUnspecified
+	}
+}
+
+// convertImportMethodToProto converts types.DatasetImportMethod to protobuf ImportMethod
+func convertImportMethodToProto(importMethod types.DatasetImportMethod) pb.ImportMethod {
+	switch importMethod {
+	case types.DatasetImportMethodUpload:
+		return pb.ImportMethod_UPLOAD
+	case types.DatasetImportMethodManualCopy:
+		return pb.ImportMethod_MANUAL_COPY
+	case types.DatasetImportMethodPreprocess:
+		return pb.ImportMethod_PREPROCESS
+	default:
+		return pb.ImportMethod_IMPORT_METHOD_UNSPECIFIED
+	}
 }
 
 // setHeaderInfo sets organization, project and user information from header
@@ -239,11 +266,11 @@ func convertDatasetResultToProto(result *business.DatasetDetailResult, includeVe
 				DatasetId:      version.DatasetID.String(),
 				Name:           version.Name,
 				InputSizeBytes: version.InputSizeBytes,
-				TotalSizeBytes: version.TotalSizeBytes,
+				TotalSizeBytes: *version.TotalSizeBytes,
 				CreatedAt:      version.CreatedAt.Format(time.RFC3339),
 				UpdatedAt:      version.UpdatedAt.Format(time.RFC3339),
-				Status:         version.Status,
-				ImportMethod:   version.ImportMethod,
+				Status:         string(version.Status),
+				ImportMethod:   convertImportMethodToProto(version.ImportMethod),
 				StoragePath:    version.StoragePath,
 			}
 
@@ -269,11 +296,11 @@ func convertDatasetVersionToProto(version *api.DatasetVersion) *pb.DatasetVersio
 			DatasetId:      version.DatasetID.String(),
 			Name:           version.Name,
 			InputSizeBytes: version.InputSizeBytes,
-			TotalSizeBytes: version.TotalSizeBytes,
+			TotalSizeBytes: *version.TotalSizeBytes,
 			CreatedAt:      version.CreatedAt.Format(time.RFC3339),
 			UpdatedAt:      version.UpdatedAt.Format(time.RFC3339),
-			Status:         version.Status,
-			ImportMethod:   version.ImportMethod,
+			Status:         string(version.Status),
+			ImportMethod:   convertImportMethodToProto(version.ImportMethod),
 			StoragePath:    version.StoragePath,
 		},
 		SourceId: version.SourceID.String(),
