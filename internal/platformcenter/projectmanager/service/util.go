@@ -133,3 +133,11 @@ func BuildQueueMemberItem(memberInfo *api.MemberInfo) *pb.QueueMemberItem {
 
 	return result
 }
+
+// ConvertOrgUnitType convert the orgUnitType got from URL to EntityType
+func ConvertOrgUnitType(orgUnitType string) apicommon.EntityType {
+	if orgUnitType == api.ORG_UNIT_TYPE_ORGANIZATIONS {
+		return apicommon.Organization
+	}
+	return apicommon.Project
+}

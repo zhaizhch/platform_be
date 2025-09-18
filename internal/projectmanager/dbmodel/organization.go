@@ -6,7 +6,6 @@ import (
 	apicommon "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
-	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/projectmanager"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -93,37 +92,6 @@ func (dbm *pmcDBModel) UpdateOrganizationStatus(id types.UUID, newStatus string,
 			return gorm.ErrRecordNotFound
 		}
 
-		return nil
-	})
-}
-
-func (dbm *pmcDBModel) AddMember(orgUnitType apicommon.EntityType,
-	orgUnitID types.UUID,
-	addRequest *pb.MemberRoleRequest,
-) error {
-	return dbm.db.Transaction(func(tx *gorm.DB) error {
-		// add user peer relation
-		userOrgRelation := &api.UserPeerRelation{
-			UserID:   addRequest.UserId,
-			PeerType: string(orgUnitType),
-			PeerID:   orgUnitID,
-			Status:   apicommon.ACTIVE,
-		}
-
-		if err := tx.Create(userOrgRelation).Error; err != nil {
-			return err
-		}
-
-		for _, roleID := range addRequest.RoleIdList {
-			// add user's role
-			userRoleInRelation := &api.UserRelationRoles{
-				UserPeerRelationID: userOrgRelation.ID,
-				RoleId:             roleID,
-			}
-			if err := tx.Create(userRoleInRelation).Error; err != nil {
-				return err
-			}
-		}
 		return nil
 	})
 }

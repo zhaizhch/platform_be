@@ -142,7 +142,6 @@ func (s *PlatformPMService) GetMembers(ctx context.Context, request *pb.GetMembe
 		logger.Errorf(errMsg)
 		return nil, errorsrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
 	}
-
 	memberRolesList := make([]*pb.MemberRoleItem, len(memberInfoList))
 	// get the reply info with the members info and orgUnit info, including the owner and roles' details info
 	for i, member := range memberInfoList {

@@ -1,9 +1,12 @@
 package dbmodel
 
 import (
+	"errors"
+
 	apicommon "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/projectmanager"
 
 	"gorm.io/gorm"
@@ -35,8 +38,13 @@ type PMCDBModel interface {
 	UpdateProjectStatus(id types.UUID, newStatus string, oldStatus []string) error
 	UpdateQueueStatus(id types.UUID, newStatus string, oldStatus []string) error
 
-	AddMember(orgUnitType apicommon.EntityType, orgUnitID types.UUID, addRequest *pb.MemberRoleRequest) error
+	AddMember(apicommon.EntityType, types.UUID, *pb.MemberRoleRequest, *AddMemberParam) error
+	UpdateMemberRole(orgUnitType apicommon.EntityType, orgUnitID types.UUID, userID int64, roleIDs []int64) error
+	UpdateMember(queryParam *UpdMemberParam, colNames []MemberColumn, colValues []interface{}) error
 }
+
+// ErrOperationConstraintFailed fails due to unsatisfied operation constraints
+var ErrOperationConstraintFailed = errors.New("operation failed")
 
 type pmcDBModel struct {
 	db *gorm.DB
@@ -46,4 +54,30 @@ func NewDBModel(db *gorm.DB) PMCDBModel {
 	return &pmcDBModel{
 		db: db,
 	}
+}
+
+// MemberColumn supported member columns
+type MemberColumn string
+
+const (
+	// Status column "status"
+	Status MemberColumn = "status"
+	// KeepStorage column "keep_storage_on_delete"
+	KeepStorage MemberColumn = "keep_storage_on_delete"
+)
+
+// UpdMemberParam the query params for member update
+type UpdMemberParam struct {
+	OrgUnitType apicommon.EntityType
+	OrgUnitID   types.UUID
+	UserID      int64
+	Status      []string
+	IsNotOwner  bool
+}
+
+// AddMemberParam the query params for member add
+type AddMemberParam struct {
+	UserID           int64
+	AncestorOrgUnits []*internalapi.OrgUnit
+	MemberStatus     []string
 }
