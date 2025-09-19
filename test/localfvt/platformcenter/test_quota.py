@@ -1,3 +1,5 @@
+import time
+
 import pytest
 
 from test.localfvt.utils import header
