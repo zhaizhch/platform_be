@@ -9,7 +9,8 @@ class TestProjectManager:
         """ Project Manager management portal related RESTful test """
         pmc = ctx.grpc_server("QuotaManagerServer")
         platformcenter = ctx.grpc_server("PlatformCenter")
-        ctx.start_all()
+        platformcenter.start()
+        pmc.start()
 
         client = platformcenter.client(endpoint="restful")
 
