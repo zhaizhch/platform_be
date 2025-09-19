@@ -12,6 +12,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/usecase"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/serving"
 )
@@ -373,16 +374,133 @@ func (s *Service) UpdateServingTask(
 }
 
 // ScaleServingTask 处理单个推理任务扩缩容的请求。
-func (s *Service) ScaleServingTask(context.Context, *pb.ScaleServingTaskRequest) (*common.SuccessResponse, error) {
-	return nil, errors.NewRPCError(codes.Unimplemented, "method ScaleServingTask not implemented")
+// 权限：需要指定项目下的 ScaleTask 操作权限，必须是任务属主。
+// 语义：
+//   - 当服务处于 部署成功 时执行扩缩容
+//
+// 请求：使用 ScaleServingTaskRequest，需包含服务 id 与项目 project_id。
+// 返回：common.SuccessResponse。
+// 可能的错误：
+//   - 401 Unauthorized：未通过认证 （一般是上层拦截器负责，但调用IAM接口也可能返回该错误）
+//   - 403 PermissionDenied：无权限
+//   - 404 NotFound：服务不存在
+//   - 409 Conflict：状态冲突/不允许的状态转移
+//   - 422 Unprocessable Entity：任务参数不合法
+//   - 500 Internal：系统内部错误
+func (s *Service) ScaleServingTask(
+	ctx context.Context,
+	req *pb.ScaleServingTaskRequest,
+) (*common.SuccessResponse, error) {
+	// 1. 校验并解析请求对象
+	if err := types.ValidateHeader(req.Header, true, true, false, true); err != nil {
+		return nil, err
+	}
+
+	userID, _, _, traceID := types.GetHeaderInfo(req.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+
+	logger := trace.GetLogger(ctx)
+	logger.Infof("request to scale serving task: %v", req.GetId())
+
+	_id := types.MustParseUUID(req.Id) // 拦截器已经PGV，这里不会有错误
+	// 2. 因为需要对队列鉴权, 先获得任务对象 (该函数会校验属主)
+	_task, err := s.taskMgr.GetServingTaskPO(ctx, req.Header, _id)
+	if err != nil {
+		logger.Error(err)
+		return nil, s.handleGetTaskError(err)
+	}
+
+	// 3. 对队列进行补充鉴权
+	err = s.client.CheckAuth(ctx, req.Header, "ScaleTask", &_task.Resources.QueueID)
+	if err != nil {
+		logger.Error(err)
+		return nil, err
+	}
+
+	// 仅当任务处于已部署时允许扩缩容
+	if api.ServingTaskState(_task.State) != api.ServingTaskStateDeployed {
+		// 非可扩缩容状态：返回前置条件失败
+		return nil, errors.NewRPCErrorf(
+			codes.ServingTaskOperateStatusConflict,
+			"serving task is in a state that is not allowed to scale: %v",
+			api.ServingTaskState(_task.State).String(),
+		)
+	}
+
+	// 4. 构建扩缩容参数
+	err = buildServingTaskScaleParams(req, _task)
+	if err != nil {
+		return nil, errors.NewRPCError(
+			codes.ScaleFailedByValidation,
+			"failed to build scale parameters",
+		)
+	}
+
+	logger.Infof("starting to scale serving task: %v", _id)
+	// 5. 调用业务逻辑层扩缩容指定的在线推理任务
+	if err := s.taskMgr.ScaleServingTask(ctx, req.Header, _task); err != nil {
+		return nil, handleOperateTaskError(err)
+	}
+
+	return &common.SuccessResponse{}, nil
 }
 
 // CancelScaleServingTask 处理单个推理任务取消扩缩容的请求。
+// 权限：需要指定项目下的 ScaleTask 操作权限，必须是任务属主。
+// 语义：
+//   - 当服务处于 scaling 时执行取消扩缩容
+//
+// 请求：使用 InferenceResourceOpRequest，需包含服务 id 与项目 project_id。
+// 返回：common.SuccessResponse。
+// 可能的错误：
+//   - 401 Unauthorized：未通过认证 （一般是上层拦截器负责，但调用IAM接口也可能返回该错误）
+//   - 403 PermissionDenied：无权限
+//   - 404 NotFound：服务不存在
+//   - 409 Conflict：状态冲突/不允许的状态转移
+//   - 500 Internal：系统内部错误
 func (s *Service) CancelScaleServingTask(
-	context.Context,
-	*pb.InferenceResourceOpRequest,
+	ctx context.Context,
+	req *pb.InferenceResourceOpRequest,
 ) (*common.SuccessResponse, error) {
-	return nil, errors.NewRPCError(codes.Unimplemented, "method CancelScaleServingTask not implemented")
+	// 1. 校验并解析请求对象
+	userID, _, _, traceID := types.GetHeaderInfo(req.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+
+	logger := trace.GetLogger(ctx)
+	logger.Infof("request to cancel scaling serving task: %v", req.GetId())
+
+	_id := types.MustParseUUID(req.Id) // 拦截器已经PGV，这里不会有错误
+	// 2. 因为需要对队列鉴权, 先获得任务对象 (该函数会校验属主)
+	_task, err := s.taskMgr.GetServingTaskPO(ctx, req.Header, _id)
+	if err != nil {
+		logger.Error(err)
+		return nil, s.handleGetTaskError(err)
+	}
+
+	// 3. 对队列进行鉴权 (取消和扩缩容是同一种权限)
+	err = s.client.CheckAuth(ctx, req.Header, "ScaleTask", &_task.Resources.QueueID)
+	if err != nil {
+		logger.Error(err)
+		return nil, err
+	}
+
+	// 仅当任务处于 scaling 时允许取消扩缩容
+	if api.ServingTaskState(_task.State) != api.ServingTaskStateScaling {
+		// 非可取消扩缩容状态：返回前置条件失败
+		return nil, errors.NewRPCErrorf(
+			codes.ServingTaskOperateStatusConflict,
+			"serving task is in a state that is not allowed to cancel scaling: %v",
+			api.ServingTaskState(_task.State).String(),
+		)
+	}
+
+	logger.Infof("starting to cancel scaling serving task: %v", _id)
+	// 4. 调用业务逻辑层取消扩缩容指定的在线推理任务
+	if err := s.taskMgr.CancelScaleServingTask(ctx, req.Header, _task); err != nil {
+		return nil, handleOperateTaskError(err)
+	}
+
+	return &common.SuccessResponse{}, nil
 }
 
 // StartServingTask 处理单个推理任务的启动请求。
@@ -397,6 +515,7 @@ func (s *Service) CancelScaleServingTask(
 //   - 403 PermissionDenied：无权限
 //   - 404 NotFound：服务不存在
 //   - 409 Conflict：状态冲突/不允许的状态转移
+//   - 422 Unprocessable Entity：任务参数不合法
 //   - 500 Internal：系统内部错误
 func (s *Service) StartServingTask(
 	ctx context.Context,
@@ -830,4 +949,88 @@ func buildServingTaskUpdateParams(req *pb.UpdateServingTaskRequest, old *api.Ser
 	updated.State = int32(api.ServingTaskStateNotDeployed)
 
 	return updated
+}
+
+// buildServingTaskScaleParams builds the scale parameters for serving task.
+func buildServingTaskScaleParams(req *pb.ScaleServingTaskRequest, task *api.ServingTaskPO) error {
+	if req == nil || req.Demand == nil || task == nil {
+		return errors.NewRPCError(codes.InvalidArguments, "invalid request for scaling serving task")
+	}
+
+	// 1. 从现有任务信息构建当前的副本配置信息
+	currentScaleInfo := buildCurrentScaleInfo(task)
+
+	// 2. 检查是否真正改变了scale info
+	if isScaleInfoUnchanged(currentScaleInfo, req.Demand, task.DeployMode) {
+		return errors.NewRPCError(
+			codes.ScaleFailedByValidation,
+			"scale parameters are unchanged, no scaling operation needed",
+		)
+	}
+
+	// 3. 保存当前副本配置为LastReplicas
+	task.LastReplicas = currentScaleInfo
+
+	// 4. 更新任务的期望副本数为新的目标值
+	task.DesiredReplicas = req.Demand.Replicas
+
+	// 5. 根据部署模式更新P/D角色的副本数
+	switch api.ServingDeployMode(task.DeployMode) {
+	case api.ServingDeployModeXpYd, api.ServingDeployModeXpYdPool:
+		if task.Resources != nil && task.Resources.Roleset != nil {
+			task.Resources.Roleset.PReplicas = req.Demand.PReplicas
+			task.Resources.Roleset.DReplicas = req.Demand.DReplicas
+		}
+	}
+
+	// 6. 校验部署模式与资源配置的匹配性
+	_, err := usecase.ValidateResourceDemand(api.ServingDeployMode(task.DeployMode), task.Resources)
+	if err != nil {
+		return errors.NewRPCErrorf(
+			codes.ScaleFailedByValidation,
+			"invalid resource demand for deploy mode: %d",
+			task.DeployMode,
+		)
+	}
+
+	return nil
+}
+
+// isScaleInfoUnchanged 检查scale info是否真正发生了改变
+func isScaleInfoUnchanged(current *api.ServingScaleInfo, update *pb.ServingScaleInfo, deployMode int32) bool {
+	// 比较基础副本数
+	if current.Replicas != update.Replicas {
+		return false
+	}
+
+	// 根据部署模式比较P/D角色的副本数
+	switch api.ServingDeployMode(deployMode) {
+	case api.ServingDeployModeXpYd, api.ServingDeployModeXpYdPool:
+		if current.PReplicas != update.PReplicas || current.DReplicas != update.DReplicas {
+			return false
+		}
+	}
+
+	// 所有相关字段都没有改变
+	return true
+}
+
+// buildCurrentScaleInfo 构建当前的副本信息 (先不考虑autoscaling， 后续再考虑)
+func buildCurrentScaleInfo(task *api.ServingTaskPO) *api.ServingScaleInfo {
+	scaleInfo := &api.ServingScaleInfo{
+		Replicas:  task.DesiredReplicas,
+		PReplicas: 0,
+		DReplicas: 0,
+	}
+
+	// 根据部署模式设置P/D角色的副本数
+	switch api.ServingDeployMode(task.DeployMode) {
+	case api.ServingDeployModeXpYd, api.ServingDeployModeXpYdPool:
+		if task.Resources != nil && task.Resources.Roleset != nil {
+			scaleInfo.PReplicas = task.Resources.Roleset.PReplicas
+			scaleInfo.DReplicas = task.Resources.Roleset.DReplicas
+		}
+	}
+
+	return scaleInfo
 }

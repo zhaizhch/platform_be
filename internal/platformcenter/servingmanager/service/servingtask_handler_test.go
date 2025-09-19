@@ -936,26 +936,6 @@ func TestUnimplementedMethods(t *testing.T) {
 		assert.True(t, ok)
 		assert.Equal(t, codes.Unimplemented, rpcErr.ErrorCode)
 	})
-
-	t.Run("ScaleServingTask", func(t *testing.T) {
-		resp, err := s.ScaleServingTask(context.Background(), &pb.ScaleServingTaskRequest{})
-		assert.Nil(t, resp)
-		assert.Error(t, err)
-		rpcErr := &errors.RPCError{}
-		ok := stderrors.As(err, &rpcErr)
-		assert.True(t, ok)
-		assert.Equal(t, codes.Unimplemented, rpcErr.ErrorCode)
-	})
-
-	t.Run("CancelScaleServingTask", func(t *testing.T) {
-		resp, err := s.CancelScaleServingTask(context.Background(), &pb.InferenceResourceOpRequest{})
-		assert.Nil(t, resp)
-		assert.Error(t, err)
-		rpcErr := &errors.RPCError{}
-		ok := stderrors.As(err, &rpcErr)
-		assert.True(t, ok)
-		assert.Equal(t, codes.Unimplemented, rpcErr.ErrorCode)
-	})
 }
 
 // TestPublishServingTask 测试发布推理任务功能

@@ -75,3 +75,15 @@ func NewErrInternalWithMessage(message string) error {
 func NewErrConflict(message string) error {
 	return fmt.Errorf("%s: %w", message, api.ErrConflict)
 }
+
+// NewErrNotScalable creates an error for a resource that cannot be scaled due to its state.
+func NewErrNotScalable(resourceType string, id string, state string) error {
+	// This is a conflict/business rule error.
+	return fmt.Errorf("%s with id '%s' cannot be scaled in state '%s': %w", resourceType, id, state, api.ErrConflict)
+}
+
+// NewErrNotCancelScalable creates an error for a resource that cannot cancel scale due to its state.
+func NewErrNotCancelScalable(resourceType string, id string, state string) error {
+	// This is a conflict/business rule error.
+	return fmt.Errorf("%s with id '%s' cannot cancel scale in state '%s': %w", resourceType, id, state, api.ErrConflict)
+}

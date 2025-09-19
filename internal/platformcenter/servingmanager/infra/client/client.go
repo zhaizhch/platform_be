@@ -115,6 +115,45 @@ func (c *realExternalClient) SubmitJob(
 	return jmclient.SubmitJob(ctx, req)
 }
 
+// GetJob 获取任务详情
+func (c *realExternalClient) GetJob(
+	ctx context.Context,
+	h *common.Header,
+	jobID *types.UUID,
+	taskID *types.UUID,
+) (*pb.Job, error) {
+	req := &pb.GetJobRequest{
+		Header: h,
+		Id:     jobID.String(),
+	}
+	_ = taskID // 暂时不使用 taskID
+	jobResp, err := jmclient.GetJob(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	return jobResp.Job, nil
+}
+
+// ScaleJob 扩缩容任务
+func (c *realExternalClient) ScaleJob(
+	ctx context.Context,
+	h *common.Header,
+	jobReq *SubmitJobRequest,
+) error {
+	if jobReq == nil || jobReq.Task == nil || jobReq.Task.JobID.IsEmpty() {
+		return api.ErrInvalidData
+	}
+	jobID := jobReq.Task.JobID
+	req := &pb.ScaleJobRequest{
+		Header: h,
+		Id:     jobID.String(),
+		Spec:   buildJobSpec(jobReq),
+		DryRun: true, // 先设置成true（不下发k8s），后续再设置成false
+	}
+	_, err := jmclient.ScaleJob(ctx, req)
+	return err
+}
+
 // StopJob 停止任务
 func (c *realExternalClient) StopJob(
 	ctx context.Context,

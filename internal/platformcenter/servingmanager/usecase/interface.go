@@ -32,9 +32,9 @@ type ServingTaskUsecase interface {
 	// UpdateServingTask 更新指定ID的推理任务
 	UpdateServingTask(ctx context.Context, id types.UUID, update *api.ServingTaskPO) error
 	// ScaleServingTask 对指定ID的推理任务进行扩缩容
-	ScaleServingTask(ctx context.Context, id types.UUID, scaleInfo *api.ServingScaleInfo) error
+	ScaleServingTask(ctx context.Context, header *common.Header, task *api.ServingTaskPO) error
 	// CancelScaleServingTask 取消指定ID推理任务的扩缩容操作
-	CancelScaleServingTask(ctx context.Context, id types.UUID) error
+	CancelScaleServingTask(ctx context.Context, header *common.Header, task *api.ServingTaskPO) error
 	// StartServingTask 启动指定的推理任务
 	StartServingTask(ctx context.Context, header *common.Header, task *api.ServingTaskPO) error
 	// StopServingTask 停止指定ID的推理任务

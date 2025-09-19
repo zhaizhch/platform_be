@@ -69,13 +69,13 @@ func (m *MockServingTaskUsecase) UpdateServingTask(ctx context.Context, id types
 	return args.Error(0)
 }
 
-func (m *MockServingTaskUsecase) ScaleServingTask(ctx context.Context, id types.UUID, scaleInfo *api.ServingScaleInfo) error {
-	args := m.Called(ctx, id, scaleInfo)
+func (m *MockServingTaskUsecase) ScaleServingTask(ctx context.Context, header *commonpb.Header, task *api.ServingTaskPO) error {
+	args := m.Called(ctx, header, task)
 	return args.Error(0)
 }
 
-func (m *MockServingTaskUsecase) CancelScaleServingTask(ctx context.Context, id types.UUID) error {
-	args := m.Called(ctx, id)
+func (m *MockServingTaskUsecase) CancelScaleServingTask(ctx context.Context, header *commonpb.Header, task *api.ServingTaskPO) error {
+	args := m.Called(ctx, header, task)
 	return args.Error(0)
 }
 

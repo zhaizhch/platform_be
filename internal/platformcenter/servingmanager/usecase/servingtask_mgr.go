@@ -149,130 +149,6 @@ func (s *servingTaskMgr) isSupportedDeployMode(mode int32) bool {
 	}
 }
 
-// validateSingleCPUMode 校验单节点CPU模式的资源配置
-func (s *servingTaskMgr) validateSingleCPUMode(demand *api.InstanceResourceDemand) error {
-	if demand == nil {
-		return fmt.Errorf("%w: computing resource not configured", api.ErrValidation)
-	}
-
-	if demand.ResourcePerNode.AcceleratorCount > 0 {
-		return fmt.Errorf("%w: accelerator configured in CPU mode", api.ErrValidation)
-	}
-
-	if demand.Nodes != 1 {
-		return fmt.Errorf(
-			"%w: wrong replica(%v) configured in single-node mode",
-			api.ErrValidation,
-			demand.Nodes,
-		)
-	}
-
-	return nil
-}
-
-// validateSingleMode 校验单节点GPU模式的资源配置
-func (s *servingTaskMgr) validateSingleMode(demand *api.InstanceResourceDemand) (string, error) {
-	if demand == nil {
-		return "", fmt.Errorf("%w: computing resource not configured", api.ErrValidation)
-	}
-
-	if demand.ResourcePerNode.AcceleratorCount == 0 {
-		return "", fmt.Errorf("%w: accelerator not configured in GPU mode", api.ErrValidation)
-	}
-
-	if demand.Nodes != 1 {
-		return "", fmt.Errorf(
-			"%w: wrong replica(%v) configured in single-node mode",
-			api.ErrValidation,
-			demand.Nodes,
-		)
-	}
-
-	return demand.AcceleratorMachineModel(), nil
-}
-
-// validateMultiMode 校验多节点模式的资源配置
-func (s *servingTaskMgr) validateMultiMode(demand *api.InstanceResourceDemand) (string, error) {
-	if demand == nil {
-		return "", fmt.Errorf("%w: computing resource not configured", api.ErrValidation)
-	}
-
-	if demand.Nodes < 2 {
-		return "", fmt.Errorf(
-			"%w: less replicas(%v) configured in multi-nodes mode",
-			api.ErrValidation,
-			demand.Nodes,
-		)
-	}
-
-	mmodel := demand.AcceleratorMachineModel()
-	if mmodel == "" {
-		return "", fmt.Errorf(
-			"%w: computing resource not configured with accelerator in multi-nodes mode",
-			api.ErrValidation,
-		)
-	}
-	return mmodel, nil
-}
-
-// validateXpYdPoolMode 校验XpYdPool模式的资源配置
-func (s *servingTaskMgr) validateXpYdPoolMode(demand *api.PDInstanceResourceDemand) ([]string, error) {
-	if demand == nil || demand.Prefill == nil || demand.Decoder == nil {
-		return nil, fmt.Errorf("%w: computing resource not configured", api.ErrValidation)
-	}
-
-	if demand.PReplicas < 1 {
-		return nil, fmt.Errorf(
-			"%w: less replicas(%v) configured in xPyD pool mode",
-			api.ErrValidation,
-			demand.PReplicas,
-		)
-	}
-
-	if demand.DReplicas < 1 {
-		return nil, fmt.Errorf(
-			"%w: less replicas(%v) configured in xPyD pool mode",
-			api.ErrValidation,
-			demand.DReplicas,
-		)
-	}
-
-	mmodels, err := demand.AcceleratorMachineModel()
-	if err != nil {
-		return nil, fmt.Errorf("%w: failed to get accelerator machine model: %w", api.ErrValidation, err)
-	}
-
-	if len(mmodels) != 1 {
-		return nil, fmt.Errorf(
-			"%w: computing resource not configured with accelerator in xPyD pool mode",
-			api.ErrValidation,
-		)
-	}
-
-	return mmodels, nil
-}
-
-// validateResourceDemand 校验部署模式与资源配置的匹配性
-func (s *servingTaskMgr) validateResourceDemand(
-	mode api.ServingDeployMode,
-	demand *api.ServingResourceDemand,
-) ([]string, error) {
-	switch mode {
-	case api.ServingDeployModeSingleCPU:
-		return nil, s.validateSingleCPUMode(demand.Resource)
-	case api.ServingDeployModeSingle:
-		mmodel, err := s.validateSingleMode(demand.Resource)
-		return []string{mmodel}, err
-	case api.ServingDeployModeMulti:
-		mmodel, err := s.validateMultiMode(demand.Resource)
-		return []string{mmodel}, err
-	case api.ServingDeployModeXpYdPool:
-		return s.validateXpYdPoolMode(demand.Roleset)
-	default:
-		return nil, fmt.Errorf("%w: unsupported deploy mode: %v", api.ErrValidation, mode)
-	}
-}
-
 // validateRuntime 校验运行时定义是否符合推理任务的要求
 func (s *servingTaskMgr) validateRuntime(
 	ctx context.Context,
@@ -320,7 +196,7 @@ func (s *servingTaskMgr) preCheckRuntime(ctx context.Context, task *api.ServingT
 	}
 
 	// 校验部署模式与资源配置的匹配性
-	_, err := s.validateResourceDemand(api.ServingDeployMode(task.DeployMode), task.Resources)
+	_, err := ValidateResourceDemand(api.ServingDeployMode(task.DeployMode), task.Resources)
 	if err != nil {
 		return err
 	}
@@ -692,15 +568,94 @@ func (s *servingTaskMgr) UpdateServingTask(ctx context.Context, id types.UUID, u
 	})
 }
 
+// scaleServingTask 对指定ID的推理任务进行扩缩容
+// 目前JM的scale接口需要调用方生成完整的CR对象（包括辅助对象，如service等与scale无关的对象）
+func (s *servingTaskMgr) scaleServingTask(ctx context.Context, header *common.Header, task *api.ServingTaskPO) error {
+	logger := trace.GetLogger(ctx).With(zap.String("task_id", task.ID.String()))
+
+	// 1. 验证任务状态和运行时配置
+	mmodels, runtimeDef, err := s.validateTaskForOperation(task)
+	if err != nil {
+		logger.Errorf("task validation failed: %v", err)
+		return err
+	}
+
+	// 2. 获取加速卡资源元信息
+	resourceMap, err := s.buildResourceMap(ctx, header, mmodels)
+	if err != nil {
+		return err
+	}
+
+	// 3. 构建K8s对象
+	k8sObjects, err := s.buildK8sObjects(runtimeDef, &resourceMap, task)
+	if err != nil {
+		logger.Errorf("failed to build k8s objects: %v", err)
+		return err
+	}
+
+	logger.Infof("generated %d k8s objects (workload type: %v)", len(k8sObjects), task.DeployMode)
+
+	// 4. 提交任务到JM (TODO - 后续优化， 需要实现分布式锁取得当前任务对JM的操作权限)
+	return s.client.ScaleJob(ctx, header, &client.SubmitJobRequest{
+		Task:       task,
+		K8sObjects: k8sObjects,
+	})
+}
+
 // ScaleServingTask 对指定ID的推理任务进行扩缩容
-func (s *servingTaskMgr) ScaleServingTask(ctx context.Context, id types.UUID, scaleInfo *api.ServingScaleInfo) error {
-	_, _, _ = ctx, id, scaleInfo // satisfy linter, reserved for future use
+func (s *servingTaskMgr) ScaleServingTask(ctx context.Context, header *common.Header, task *api.ServingTaskPO) error {
+	logger := trace.GetLogger(ctx).With(zap.String("task_id", task.ID.String()))
+	logger.Infof("starting to scale serving task")
+
+	// TODO - 需要先获得job的详情，确认是否可以扩缩容 (根据job里的op)
+	// job, err := s.client.GetJob(ctx, header, &task.JobID, &task.ID)
+
+	if err := s.scaleServingTask(ctx, header, task); err != nil {
+		logger.Errorf("failed to scale serving task: %v", err)
+		return NewErrJMRejected(err)
+	}
+
+	logger.Infof("serving task scaling is accepted by job manager")
+
+	// 更新任务状态
+	// 无需考虑JM成功，但数据库失败的情况， 因为JM成功后， 会通过MQ通知更新任务状态（可以获取job信息，从CR中解析出实际的replicas）
+	if err := s.updateTaskStateToScaling(ctx, task, false); err != nil {
+		logger.Errorf("failed to update task state when scaling: %v", err)
+		return err
+	}
+
+	logger.Infof("successfully scaled serving task")
 	return nil
 }
 
 // CancelScaleServingTask 取消指定ID推理任务的扩缩容操作
-func (s *servingTaskMgr) CancelScaleServingTask(ctx context.Context, id types.UUID) error {
-	_, _ = ctx, id // satisfy linter, reserved for future use
+// 目前JM没有canele scale接口，只能通过scale到上一次的配置来实现取消
+func (s *servingTaskMgr) CancelScaleServingTask(
+	ctx context.Context,
+	header *common.Header,
+	task *api.ServingTaskPO,
+) error {
+	logger := trace.GetLogger(ctx).With(zap.String("task_id", task.ID.String()))
+	logger.Infof("starting to cancel serving task scaling")
+
+	// TODO - 需要先获得job的详情，确认是否可以取消扩缩容 (根据job里的op)
+	// job, err := s.client.GetJob(ctx, header, &task.JobID, &task.ID)
+
+	if err := s.scaleServingTask(ctx, header, task); err != nil {
+		logger.Errorf("failed to scale serving task: %v", err)
+		return NewErrJMRejected(err)
+	}
+
+	logger.Infof("serving task scaling is accepted by job manager")
+
+	// 更新任务状态
+	// 无需考虑JM成功，但数据库失败的情况， 因为JM成功后， 会通过MQ通知更新任务状态（可以获取job信息，从CR中解析出实际的replicas）
+	if err := s.updateTaskStateToScaling(ctx, task, true); err != nil {
+		logger.Errorf("failed to update task state when scaling: %v", err)
+		return err
+	}
+
+	logger.Infof("successfully canceled serving task scaling")
 	return nil
 }
 
@@ -710,7 +665,7 @@ func (s *servingTaskMgr) StartServingTask(ctx context.Context, header *common.He
 	logger.Infof("starting serving task %v", task.ID)
 
 	// 1. 验证任务状态和运行时配置
-	mmodels, runtimeDef, err := s.validateTaskForStart(task)
+	mmodels, runtimeDef, err := s.validateTaskForOperation(task)
 	if err != nil {
 		logger.Errorf("task validation failed for %v: %v", task.ID, err)
 		return err
@@ -836,7 +791,19 @@ func (s *servingTaskMgr) updateTaskStateToDeploying(
 	jobID *types.UUID,
 ) error {
 	return executeInTx(ctx, s.db, func(tx *gorm.DB) error {
-		return s.updateTaskStateInTx(ctx, tx, task, jobID)
+		return s.updateTaskStateInTx(ctx, tx, task, api.ServingTaskStateDeploying, jobID)
+	})
+}
+
+// updateTaskStateToScaling 更新任务状态为扩缩容中
+func (s *servingTaskMgr) updateTaskStateToScaling(
+	ctx context.Context,
+	task *api.ServingTaskPO,
+	cancel bool,
+) error {
+	return executeInTx(ctx, s.db, func(tx *gorm.DB) error {
+		_ = cancel // TODO - 后续优化update性能时需要区分是否cancel
+		return s.updateTaskStateInTx(ctx, tx, task, api.ServingTaskStateScaling, nil)
 	})
 }
 
@@ -845,6 +812,7 @@ func (s *servingTaskMgr) updateTaskStateInTx(
 	ctx context.Context,
 	tx *gorm.DB,
 	task *api.ServingTaskPO,
+	state api.ServingTaskState,
 	jobID *types.UUID,
 ) error {
 	logger := trace.GetLogger(ctx)
@@ -862,13 +830,15 @@ func (s *servingTaskMgr) updateTaskStateInTx(
 			"current_epoch", existingTask.Epoch,
 			"current_state", existingTask.State,
 			"request_epoch", task.Epoch,
-			"target_state", api.ServingTaskStateDeploying)
+			"target_state", state)
 		return nil
 	}
 
 	// 更新任务状态和jobId
-	existingTask.State = int32(api.ServingTaskStateDeploying)
-	existingTask.JobID = *jobID
+	existingTask.State = int32(state)
+	if jobID != nil {
+		existingTask.JobID = *jobID
+	}
 	existingTask.Epoch++
 
 	// 保存更新
@@ -1081,17 +1051,12 @@ func (s *servingTaskMgr) DeleteServingInstance(ctx context.Context, servingID ty
 	})
 }
 
-// validateTaskForStart 验证任务是否可以启动, 返回运行时配置
-func (s *servingTaskMgr) validateTaskForStart(
+// validateTaskForOperation 验证任务是否可以操作（启动、扩缩容）, 返回运行时配置
+func (s *servingTaskMgr) validateTaskForOperation(
 	task *api.ServingTaskPO,
 ) ([]string, *runtimemanager.RuntimeDefinition, error) {
 	if task == nil {
 		return nil, nil, NewErrInternalWithMessage("task cannot be nil")
-	}
-
-	// 检查任务状态
-	if api.ServingTaskState(task.State) != api.ServingTaskStateNotDeployed {
-		return nil, nil, fmt.Errorf("%w: task is not in startable state: %v", api.ErrConflict, task.State)
 	}
 
 	// 检查必要配置
