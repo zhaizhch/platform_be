@@ -44,8 +44,27 @@ func (dbm *pmcDBModel) CreateOrganization(organization *api.Organization) error 
 	return err
 }
 
-func (*pmcDBModel) UpdateOrganization(id string, columnValues map[string]interface{}) error {
-	return nil
+func (dbm *pmcDBModel) UpdateOrganization(id types.UUID, columnValues map[OrgUnitCommonColumn]interface{}) error {
+	updatedValues := make(map[string]interface{})
+	for key, value := range columnValues {
+		updatedValues[string(key)] = value
+	}
+
+	return dbm.db.Transaction(func(tx *gorm.DB) error {
+		if newOwner, exist := updatedValues[string(Owner)]; exist {
+			newOwnerID, _ := newOwner.(int64)
+			oldOwnerID, err := dbm.lockAndGetOrgUnitOwner(tx, apicommon.Organization, id)
+			if err != nil {
+				return err
+			}
+			if newOwnerID != oldOwnerID {
+				if err := dbm.updateOwnerRoles(tx, apicommon.Organization, id, newOwnerID); err != nil {
+					return err
+				}
+			}
+		}
+		return tx.Model(&api.Organization{}).Where("id=?", id).UpdateColumns(updatedValues).Error
+	})
 }
 
 func (dbm *pmcDBModel) DeleteOrganization(id types.UUID) error {

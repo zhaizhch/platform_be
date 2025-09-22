@@ -71,7 +71,7 @@ func (m *PMCManager) DeleteQueue(
 		[]string{apicommon.ACTIVE, apicommon.FROZEN}); err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			errMsg := fmt.Sprintf("the queue %v does not exist or is in status that cannot be deleted", queueID)
-			return nil, errorrpc.NewRPCError(codes.FailDeleteQueueOnStatusFailure, errMsg)
+			return nil, errorrpc.NewRPCError(codes.FailDeleteOnStatusFailure, errMsg)
 		}
 
 		errMsg := fmt.Sprintf("failed on freeze queue %v DB operations: %s", queueID, err)
@@ -140,10 +140,14 @@ func (m *PMCManager) AddQueueMembers(ctx context.Context, request *pbcenter.Mana
 		// failed to add some queue members
 		if len(failedUserIDs) != len(request.MemberList) {
 			if containUserErr {
-				return nil, errorrpc.NewRPCError(codes.FailAddSomeMembers,
-					fmt.Sprintf("failed to add following users %v: some user(s) already exist in the queue with different roles,"+
-						"or users are not active in project or organization.",
-						failedUserIDs))
+				return nil, errorrpc.NewRPCError(
+					codes.FailAddSomeMembers,
+					fmt.Sprintf(
+						"failed to add following users %v: some user(s) already exist in the queue with different roles,"+
+							"or users are not active in project or organization.",
+						failedUserIDs,
+					),
+				)
 			}
 			return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
 				fmt.Sprintf("failed to add following users %v due to failed DB operation",
@@ -252,6 +256,29 @@ func (m *PMCManager) UpdateQueueMember(ctx context.Context, request *pbcenter.Ma
 
 		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
 			fmt.Sprintf("failed on update member role DB operations: %s", err))
+	}
+
+	return &pbcommon.SuccessResponse{}, nil
+}
+
+// UpdateQueue update a queue
+func (m *PMCManager) UpdateQueue(
+	ctx context.Context,
+	request *pbcenter.UpdateQueueRequest,
+) (*pbcommon.SuccessResponse, error) {
+	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+
+	logger.Debugf("update queue %s", request.QueueId)
+
+	if err := m.pmcDBModel.UpdateQueue(types.MustParseUUIDContainEmptyStr(request.QueueId),
+		map[dbmodel.OrgUnitCommonColumn]interface{}{
+			dbmodel.Description: request.Description,
+		}); err != nil {
+		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
+			fmt.Sprintf("failed on update queue %v DB operations: %s",
+				request.QueueId, err))
 	}
 
 	return &pbcommon.SuccessResponse{}, nil

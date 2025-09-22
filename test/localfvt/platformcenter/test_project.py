@@ -220,6 +220,27 @@ class TestProjectManager:
         assert status == 400
         print(f"修改组织负责人角色不允许: {res_body}")
 
+        # 修改组织负责人
+        print("修改组织负责人")
+        modify_organization_body = {
+            "description":"这是一个长度为500的描述-中aB3._-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            "owner_id":2
+        }
+        status, _, res_body = client.post(f"/api/v2/org-units/organizations/{organizationID}", body=modify_organization_body, headers=platform_auth_headers["admin"])
+        assert status == 200
+        status, _, res_body = client.get(f"/api/v2/org-units/organizations/{organizationID}/members?name=guest", headers=platform_auth_headers["admin"])
+        assert status == 200
+        print(f"查询新的组织负责人具有组织管理员角色: {res_body}")
+        assert len(res_body.member_roles_list) == 1
+        assert res_body.member_roles_list[0].user_info.user_id == '2'
+        assert len(res_body.member_roles_list[0].role_list) == 2
+        assert res_body.member_roles_list[0].role_list[0].name in ["OrganizationAdmin","OrganizationReportingAnalyst"]
+        assert res_body.member_roles_list[0].role_list[1].name in ["OrganizationAdmin","OrganizationReportingAnalyst"]
+
+        status, _, res_body = client.post(f"/api/v2/org-units/organizations/{organizationID}/members", body=modify_member_body, headers=platform_auth_headers["admin"])
+        assert status == 200
+        print(f"修改原组织负责人成功: {res_body}")
+
         print(f"✅ [6] 查询和创建项目成员")
         # 查询项目成员
         status, _, res_body = client.get(f"/api/v2/org-units/projects/{projectID}/members", headers=platform_auth_headers["admin"])

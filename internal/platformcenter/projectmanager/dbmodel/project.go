@@ -69,7 +69,7 @@ func (dbm *pmDBModel) GetProjectsWithIDs(ids []types.UUID) ([]*api.SimplifiedOrg
 				organization_id as parent_id,
 				owner as owner_id
 			`).
-			Where("projects.id IN ?", ids).
+			Where("projects.id IN (?)", ids).
 			Scan(&projects)
 		if err := tx.Error; err != nil {
 			return nil, err

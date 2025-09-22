@@ -141,3 +141,16 @@ func ConvertOrgUnitType(orgUnitType string) apicommon.EntityType {
 	}
 	return apicommon.Project
 }
+
+func getParentOrgUnitType(orgUnitType apicommon.EntityType) apicommon.EntityType {
+	switch orgUnitType {
+	case apicommon.Organization:
+		return apicommon.Platform
+	case apicommon.Project:
+		return apicommon.Organization
+	case apicommon.Queue:
+		return apicommon.Project
+	default:
+		return ""
+	}
+}

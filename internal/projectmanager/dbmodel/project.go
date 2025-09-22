@@ -44,8 +44,28 @@ func (dbm *pmcDBModel) CreateProject(project *api.Project) error {
 	return err
 }
 
-func (*pmcDBModel) UpdateProject(id string, columnValues map[string]interface{}) error {
-	return nil
+func (dbm *pmcDBModel) UpdateProject(id types.UUID, columnValues map[OrgUnitCommonColumn]interface{}) error {
+	updatedValues := make(map[string]interface{})
+	for key, value := range columnValues {
+		updatedValues[string(key)] = value
+	}
+
+	return dbm.db.Transaction(func(tx *gorm.DB) error {
+		if newOwner, exist := updatedValues[string(Owner)]; exist {
+			newOwnerID, _ := newOwner.(int64)
+			oldOwnerID, err := dbm.lockAndGetOrgUnitOwner(tx, apicommon.Project, id)
+			if err != nil {
+				return err
+			}
+			if newOwnerID != oldOwnerID {
+				err = dbm.updateOwnerRoles(tx, apicommon.Project, id, newOwnerID)
+				if err != nil {
+					return err
+				}
+			}
+		}
+		return tx.Model(&api.Project{}).Where("id=?", id).UpdateColumns(updatedValues).Error
+	})
 }
 
 func (dbm *pmcDBModel) DeleteProject(id types.UUID) error {

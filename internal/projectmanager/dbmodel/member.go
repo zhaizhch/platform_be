@@ -100,8 +100,8 @@ func (dbm *pmcDBModel) AddMember(orgUnitType apicommon.EntityType,
 						return fmt.Errorf(
 							"user %d is not active in %s %v. %w",
 							param.UserID,
-							orgUnitType,
-							orgUnitID,
+							orgUnit.Type,
+							orgUnit.ID,
 							ErrOperationConstraintFailed,
 						)
 					}
@@ -256,4 +256,54 @@ func (dbm *pmcDBModel) UpdateMember(
 
 		return tx.UpdateColumns(updatedValues).Error
 	})
+}
+
+func (dbm *pmcDBModel) updateOwnerRoles(
+	tx *gorm.DB,
+	orgUnitType apicommon.EntityType,
+	orgUnitID types.UUID,
+	newOwnerID int64,
+) error {
+	// add new owner into org-unit if it is not in
+	userOrgRelation := &api.UserPeerRelation{
+		UserID:   newOwnerID,
+		PeerType: string(orgUnitType),
+		PeerID:   orgUnitID,
+		Status:   apicommon.ACTIVE,
+	}
+
+	if err := tx.
+		Where("peer_type = ? AND peer_id = ? AND user_id = ?",
+			orgUnitType, orgUnitID, newOwnerID).
+		FirstOrCreate(userOrgRelation).Error; err != nil {
+		return fmt.Errorf("failed to create user's relation with %s %v: %w", orgUnitType, orgUnitID, err)
+	}
+
+	// set the owner as the Admin
+	roleID := apicommon.RoleIdMap[apicommon.ProjectRoleAdmin]
+	if orgUnitType == apicommon.Organization {
+		roleID = apicommon.RoleIdMap[apicommon.OrganizationRoleAdmin]
+	}
+	userRoleInRelation := &api.UserRelationRoles{
+		UserPeerRelationID: userOrgRelation.ID,
+		RoleId:             roleID,
+	}
+	if err := tx.
+		Where("user_peer_relation_id = ? AND role_id = ?",
+			userRoleInRelation.UserPeerRelationID, userRoleInRelation.RoleId).
+		FirstOrCreate(userRoleInRelation).Error; err != nil {
+		return fmt.Errorf("failed to add user's role in %s %v: %w", orgUnitType, orgUnitID, err)
+	}
+
+	// delete the normal user role if there is
+	roleID = apicommon.RoleIdMap[apicommon.ProjectRoleUser]
+	if orgUnitType == apicommon.Organization {
+		roleID = apicommon.RoleIdMap[apicommon.OrganizationRoleUser]
+	}
+	if err := tx.Delete(&api.UserRelationRoles{},
+		"user_peer_relation_id=? and role_id=?",
+		userRoleInRelation.UserPeerRelationID, roleID).Error; err != nil {
+		return fmt.Errorf("failed to delete user's role in %s %v: %w", orgUnitType, orgUnitID, err)
+	}
+	return nil
 }

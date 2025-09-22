@@ -16,19 +16,19 @@ import (
 type PMCDBModel interface {
 	CreateOrganization(organization *api.Organization) error
 	// UpdateOrganization update an organization's multiple attributes
-	UpdateOrganization(id string, columnValues map[string]interface{}) error
+	UpdateOrganization(id types.UUID, columnValues map[OrgUnitCommonColumn]interface{}) error
 	// DeleteOrganization delete an organization by id
 	DeleteOrganization(id types.UUID) error
 
 	CreateProject(project *api.Project) error
 	// UpdateProject update an project's multiple attributes
-	UpdateProject(id string, columnValues map[string]interface{}) error
+	UpdateProject(id types.UUID, columnValues map[OrgUnitCommonColumn]interface{}) error
 	// DeleteProject delete a project by id
 	DeleteProject(id types.UUID) error
 
 	CreateQueue(project *api.Queue) error
 	// UpdateQueue update an queue's multiple attributes
-	UpdateQueue(id string, columnValues map[string]interface{}) error
+	UpdateQueue(id types.UUID, columnValues map[OrgUnitCommonColumn]interface{}) error
 	// DeleteQueue delete a queue by id
 	DeleteQueue(id types.UUID) error
 	// DeleteQueues delete  queues by project id
@@ -81,3 +81,21 @@ type AddMemberParam struct {
 	AncestorOrgUnits []*internalapi.OrgUnit
 	MemberStatus     []string
 }
+
+// OrgUnitCommonColumn the common column name of organization / project/ queue
+type OrgUnitCommonColumn string
+
+const (
+	// ID column "id"
+	ID OrgUnitCommonColumn = "id"
+	// Name column "name"
+	Name OrgUnitCommonColumn = "name"
+	// Creator column "creator"
+	Creator OrgUnitCommonColumn = "creator"
+	// Owner column "owner"
+	Owner OrgUnitCommonColumn = "owner"
+	// Description column "description"
+	Description OrgUnitCommonColumn = "description"
+	// OrgUnitStatus column "status"
+	OrgUnitStatus OrgUnitCommonColumn = "status"
+)

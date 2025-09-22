@@ -113,6 +113,20 @@ service ProjectService {
     };
   }
 
+  //Freeze queue
+  rpc FreezeQueue(FreezeUnFreezeQueueRequest) returns (aipilot.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      put : "/api/v2/projects/{project_id}/queues/{queue_id}/freeze"
+    };
+  }
+
+  //Unfreeze queue
+  rpc UnfreezeQueue(FreezeUnFreezeQueueRequest) returns (aipilot.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      put : "/api/v2/projects/{project_id}/queues/{queue_id}/unfreeze"
+    };
+  }
+
   //DeleteQueue
   rpc DeleteQueue(DeleteQueueRequest) returns (aipilot.v2.common.SuccessResponse) {
     option (google.api.http) = {

@@ -7,6 +7,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/projectmanager"
+	pbpmc "gitlab.bjuci.io/platform-be/proto/aipilot/v2/projectmanager"
 
 	"google.golang.org/grpc"
 )
@@ -32,15 +33,6 @@ func (c *FakePMCClient) CreateOrgUnit(
 func (c *FakePMCClient) UpdateOrgUnit(
 	context.Context,
 	*projectmanager.UpdateOrgUnitRequest,
-	...grpc.CallOption,
-) (*common.SuccessResponse, error) {
-	return &common.SuccessResponse{}, nil
-}
-
-// FreezeUnFreeze the fake FreezeUnFreeze
-func (c *FakePMCClient) FreezeUnFreeze(
-	context.Context,
-	*projectmanager.FreezeUnFreezeRequest,
 	...grpc.CallOption,
 ) (*common.SuccessResponse, error) {
 	return &common.SuccessResponse{}, nil
@@ -95,6 +87,15 @@ func (c *FakePMCClient) ManageQueueMembers(
 func (c *FakePMCClient) DeleteQueue(
 	context.Context,
 	*projectmanager.DeleteQueueRequest,
+	...grpc.CallOption,
+) (*common.SuccessResponse, error) {
+	return &common.SuccessResponse{}, nil
+}
+
+// FreezeUnfreeze the fake FreezeUnfreeze
+func (c *FakePMCClient) FreezeUnfreeze(
+	context.Context,
+	*pbpmc.FreezeUnFreezeRequest,
 	...grpc.CallOption,
 ) (*common.SuccessResponse, error) {
 	return &common.SuccessResponse{}, nil
