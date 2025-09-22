@@ -220,7 +220,7 @@ func (suite *AvailableQuotaSuite) TestAvailableQuota() {
 			suite.Equal(int32(1), computingQuota.AcceleratorPackage.AcceleratorCount)
 			suite.Equal(int32(16), computingQuota.AcceleratorPackage.CpuCores)
 			suite.Equal(int64(160), computingQuota.AcceleratorPackage.HostMemMib)
-			for priority, quotaItem := range computingQuota.AvailableQuota {
+			for priority, quotaItem := range computingQuota.PriorityQuotaMap {
 				if priority == api.High {
 					suite.Equal(int32(4), quotaItem.AcceleratorCount)
 					suite.Equal(int32(40), quotaItem.CpuCores)
@@ -239,7 +239,7 @@ func (suite *AvailableQuotaSuite) TestAvailableQuota() {
 			suite.Equal(int32(1), computingQuota.AcceleratorPackage.AcceleratorCount)
 			suite.Equal(int32(32), computingQuota.AcceleratorPackage.CpuCores)
 			suite.Equal(int64(320), computingQuota.AcceleratorPackage.HostMemMib)
-			for priority, quotaItem := range computingQuota.AvailableQuota {
+			for priority, quotaItem := range computingQuota.PriorityQuotaMap {
 				if priority == api.High {
 					suite.Equal(int32(8), quotaItem.AcceleratorCount)
 					suite.Equal(int32(40), quotaItem.CpuCores)

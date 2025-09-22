@@ -359,15 +359,15 @@ func (m *InternalQuotaManager) checkQuota(ctx context.Context, request *pbcenter
 }
 
 // hasSufficientResources checks if the parent entity has sufficient resources for the child entity's request.
-func hasSufficientResources(parentAvailable, childRequest *pbcenter.EntityQuota) error {
+func hasSufficientResources(parentAvailable *pbcenter.QuotaResponse, childRequest *pbcenter.EntityQuota) error {
 	//parentAvailableQuota has enough computing quota for childRequest
-	parentAvailableQuota := api.PbEntityQuotaToPriorityComputingQuotaMap(parentAvailable)
+	parentAvailableQuota := api.PbQuotaResponseToPriorityComputingQuotaMap(parentAvailable)
 	childRequestQuota := api.PbEntityQuotaToPriorityComputingQuotaMap(childRequest)
 	if err := parentAvailableQuota.HasEnoughQuota(childRequestQuota); err != nil {
 		return err
 	}
 	// parentAvailableQuota has enough storage quota for childRequest
-	parentAvailableStorageQuota := parentAvailable.QuotaInfo.StorageQuota
+	parentAvailableStorageQuota := parentAvailable.StorageQuota
 	childRequestStorageQuota := childRequest.QuotaInfo.StorageQuota
 	if parentAvailableStorageQuota == nil {
 		parentAvailableStorageQuota = &pbcommon.StorageQuota{

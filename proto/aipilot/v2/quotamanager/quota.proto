@@ -40,7 +40,7 @@ service QuotaManagerService{
   rpc UpdatePhysicalMachineModel(platformcenter.quotamanager.UpdatePhysicalMachineModelRequest)
       returns (google.protobuf.Empty) {}
   rpc GetAvailableQuota(platformcenter.quotamanager.GetQuotaRequest)
-      returns (platformcenter.quotamanager.AvailableQuotaResponse){}
+      returns (platformcenter.quotamanager.QuotaResponse){}
   // 查询用户存储配额相关信息
   rpc ListUserStorageQuota (ListStorageQuotaRequest)
       returns (ListStorageQuotaResponse) {}

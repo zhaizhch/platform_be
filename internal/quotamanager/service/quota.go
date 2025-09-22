@@ -137,7 +137,7 @@ func (s *QuotaManagerService) PutStorageQuotaUsage(ctx context.Context,
 // GetAvailableQuota gets the available quota for a given entity.
 func (s *QuotaManagerService) GetAvailableQuota(ctx context.Context,
 	request *pbcenter.GetQuotaRequest,
-) (*pbcenter.AvailableQuotaResponse, error) {
+) (*pbcenter.QuotaResponse, error) {
 	// validate check
 	if request.EntityType != string(commonapi.Platform) && request.EntityId == "" {
 		return nil, errors.NewRPCError(codes.InvalidArguments,

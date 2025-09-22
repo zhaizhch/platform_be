@@ -139,33 +139,6 @@ func (pcqm PriorityComputingQuotaMap) SumGuaranteedAndNonGuaranteedQuota() Prior
 	return res
 }
 
-// ToPbEntityQuota converts the PriorityComputingQuotaMap to a protobuf EntityQuota.
-func (pcqm PriorityComputingQuotaMap) ToPbEntityQuota() *pbcenter.EntityQuota {
-	entityQuota := &pbcenter.EntityQuota{
-		QuotaInfo: &pbcommon.QuotaInfo{
-			StorageQuota:           &pbcommon.StorageQuota{},
-			ComputingQuotaItemList: make([]*pbcommon.ComputingQuotaRequestItem, 0),
-		},
-	}
-	for _, ar := range pcqm {
-		for _, quotaDetail := range ar {
-			entityQuota.QuotaInfo.ComputingQuotaItemList = append(entityQuota.QuotaInfo.ComputingQuotaItemList, &pbcommon.ComputingQuotaRequestItem{
-				ResourceSpec: &pbcommon.ComputingResourceSpec{
-					MachineModel:     quotaDetail.MachineModel,
-					AcceleratorCount: quotaDetail.AcceleratorCount,
-					CpuCores:         quotaDetail.CpuCores,
-					HostMemMib:       quotaDetail.HostMemMiB,
-				},
-				Priority: quotaDetail.Priority,
-			})
-			if entityQuota.QuotaInfo.QuotaId == "" {
-				entityQuota.QuotaInfo.QuotaId = quotaDetail.QuotaComputingItem.QuotaID.String()
-			}
-		}
-	}
-	return entityQuota
-}
-
 // Add adds requested resources to the existing priority computing quota map.
 func (pcqm PriorityComputingQuotaMap) Add(addends PriorityComputingQuotaMap) {
 	for priority, computingQuotaMap := range addends {
@@ -187,17 +160,17 @@ func (pcqm PriorityComputingQuotaMap) Sub(subtrahend PriorityComputingQuotaMap) 
 	}
 }
 
-// ToPbAvailableQuota converts the PriorityComputingQuotaMap to a map of AvailableComputingQuota protobuf messages.
-func (pcqm PriorityComputingQuotaMap) ToPbAvailableQuota() map[string]*pbcenter.AvailableComputingQuota {
-	reply := make(map[string]*pbcenter.AvailableComputingQuota)
+// ToPbComputingQuota converts the PriorityComputingQuotaMap to a map of AvailableComputingQuota protobuf messages.
+func (pcqm PriorityComputingQuotaMap) ToPbComputingQuota() map[string]*pbcenter.ComputingQuota {
+	reply := make(map[string]*pbcenter.ComputingQuota)
 	for priority, computingQuotaMap := range pcqm {
 		for machineModel, quotaDetail := range computingQuotaMap {
 			if _, ok := reply[machineModel]; !ok {
-				reply[machineModel] = &pbcenter.AvailableComputingQuota{
-					AvailableQuota: make(map[string]*pbcommon.ComputingResourceSpec),
+				reply[machineModel] = &pbcenter.ComputingQuota{
+					PriorityQuotaMap: make(map[string]*pbcommon.ComputingResourceSpec),
 				}
 			}
-			reply[machineModel].AvailableQuota[priority] = &pbcommon.ComputingResourceSpec{
+			reply[machineModel].PriorityQuotaMap[priority] = &pbcommon.ComputingResourceSpec{
 				MachineModel:     quotaDetail.MachineModel,
 				AcceleratorCount: quotaDetail.AcceleratorCount,
 				CpuCores:         quotaDetail.CpuCores,
@@ -224,6 +197,29 @@ func PbEntityQuotaToPriorityComputingQuotaMap(entityQuota *pbcenter.EntityQuota)
 				HostMemMiB:       item.ResourceSpec.HostMemMib,
 				Priority:         item.Priority,
 			},
+		}
+	}
+	return par
+}
+
+// PbQuotaResponseToPriorityComputingQuotaMap converts a protobuf QuotaDetailInfo to a PriorityComputingQuotaMap.
+func PbQuotaResponseToPriorityComputingQuotaMap(computingQuota *pbcenter.QuotaResponse,
+) PriorityComputingQuotaMap {
+	par := make(PriorityComputingQuotaMap)
+	for machineModel, priorityQuotaInfo := range computingQuota.ComputingQuotaMap {
+		for priority, resourceSpec := range priorityQuotaInfo.PriorityQuotaMap {
+			if _, ok := par[priority]; !ok {
+				par[priority] = make(ComputingQuotaMap)
+			}
+			par[priority][machineModel] = &ComputingQuotaDetail{
+				QuotaComputingItem: QuotaComputingItem{
+					MachineModel:     resourceSpec.MachineModel,
+					AcceleratorCount: resourceSpec.AcceleratorCount,
+					CpuCores:         resourceSpec.CpuCores,
+					HostMemMiB:       resourceSpec.HostMemMib,
+					Priority:         priority,
+				},
+			}
 		}
 	}
 	return par

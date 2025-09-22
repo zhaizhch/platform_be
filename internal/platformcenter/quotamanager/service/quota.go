@@ -143,7 +143,7 @@ func (s *QuotaManagerService) ListUserStorageQuota(ctx context.Context, //nolint
 // GetAvailableQuota gets the available quota for a given entity.
 func (s *QuotaManagerService) GetAvailableQuota(ctx context.Context,
 	request *pbcenter.GetQuotaRequest,
-) (*pbcenter.AvailableQuotaResponse, error) {
+) (*pbcenter.QuotaResponse, error) {
 	// TODO: zhaizhicheng 鉴权 只有管理员拥有权限，在创建/修改实体前查询可用配额
 	return s.quotaClient.GetAvailableQuota(ctx, request)
 }
