@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
@@ -39,25 +40,42 @@ func (s *inferServiceMgr) ListInferService(
 	header *common.Header,
 	params *api.InferServiceQueryParams,
 ) ([]*InferService, int64, error) {
-	if header == nil || header.GetContext() == nil || header.GetUser() == nil {
+	// 参数都有保证，仅做防御性校验
+	if header == nil || header.Context == nil || params == nil {
 		return nil, 0, NewErrInternalWithMessage("invalid header which is nil or contains nil object")
 	}
 
 	logger := trace.GetLogger(ctx)
-	// 1, 根据过滤条件从数据库获取列表
+
+	// 1. 获取可见组织和项目列表（可用于后面补充名字信息）
+	logger.Debugf("start fetching visible orgs, projects and entity names...")
+	entityNames, err := getVisibleOrgAndProjects(
+		ctx, header, s.client, s.db, params.ScopeType,
+		params.OrganizationID, params.ProjectID,
+	)
+	if err != nil {
+		return nil, 0, NewErrInternal(err)
+	}
+	visibleProjects := extractVisibleEntites(entityNames[commonapi.EntityIntProject])
+	params.VisibleProjects = visibleProjects
+	params.VisibleOrgs = extractVisibleEntites(entityNames[commonapi.EntityIntOrganization])
+
+	// 2. 根据过滤条件从数据库获取列表
+	logger.Debugf("start fetching infer service list from DB...")
 	_list, total, err := s.svcRepo.List(ctx, s.db, params)
 	if err != nil {
 		return nil, 0, NewErrInternal(err)
 	}
 
 	_len := len(_list)
-	logger.Infow("query result from DB", "total", total, "return", _len)
+	logger.Infow("fetched infer service list from DB", "total", total, "return", _len)
 	if _len == 0 {
 		return nil, 0, nil
 	}
-	// 2, TODO - 获取当前页内所有的用户ID/组织ID/项目ID (扣除header已经提供的)
-	// 3, TODO - 调用API获取对应的名字
-	// 4, 构建对象并返回
+
+	// 3. 获取当前页内的用户ID，并调用API获取对应名称
+
+	// 4. 构建对象并填充名字
 	results := make([]*InferService, 0, _len)
 	for _, po := range _list {
 		item, err := inferServiceToSchema(po)
@@ -65,12 +83,25 @@ func (s *inferServiceMgr) ListInferService(
 			logger.Errorw("invalid InferService from DB", "object", po)
 			continue
 		}
-		// FIXME - 为了演示，临时使用header中的名称做填充
+
+		// FIXME: 填充创建者名字
 		item.Creator = header.GetUser().Username
-		item.Organization = header.GetContext().OrganizationName
-		item.Project = header.GetContext().ProjectName
+
+		// 使用二级map填充组织和项目名字，避免UUID冲突
+		if orgName, exists := entityNames.GetEntityName(commonapi.EntityIntOrganization, item.OrganizationID); exists {
+			item.Organization = orgName
+		}
+
+		if projName, exists := entityNames.GetEntityName(commonapi.EntityIntProject, item.ProjectID); exists {
+			item.Project = projName
+		}
+
+		// 健康状态已经在repo层通过JOIN查询获取，直接使用
+		// item.HealthStatus 已经包含了从 infer_serving_instances 表获取的健康状态
+
 		results = append(results, item)
 	}
+	logger.Debugw("filled names for infer service list", "total", total, "return", len(results))
 
 	return results, total, nil
 }
@@ -104,6 +135,10 @@ func (s *inferServiceMgr) processStaleInferService(
 	if err != nil {
 		return nil, NewErrInternal(err)
 	}
+
+	// 为过期服务设置默认健康状态（未知）
+	inferService.HealthStatus = int32(api.ServingHealthStatusUnknown)
+
 	// 构建InferServiceDetail对象
 	detail := &InferServiceDetail{
 		InferService: *inferService,
@@ -130,10 +165,16 @@ func (s *inferServiceMgr) processActiveInferService(
 	detail := &InferServiceDetail{
 		InferService: *inferService,
 	}
-	// 从运行时实例获取 RuntimeInfo
-	if task.RuntimeInstance != nil && task.RuntimeInstance.RuntimeInfo != nil {
+
+	// 从运行时实例获取 RuntimeInfo 和健康状态
+	if task.RuntimeInstance != nil {
 		// RuntimeParams 现在是 map[string]any 类型，可以直接赋值
-		detail.RuntimeInfo = map[string]any(*task.RuntimeInstance.RuntimeInfo)
+		if task.RuntimeInstance.RuntimeInfo != nil {
+			detail.RuntimeInfo = map[string]any(*task.RuntimeInstance.RuntimeInfo)
+		}
+
+		// 从运行时实例获取健康状态
+		inferService.HealthStatus = task.RuntimeInstance.HealthStatus
 	}
 
 	// 填充显示名称

@@ -3,8 +3,6 @@ package service
 import (
 	"context"
 	stderrors "errors"
-	"strconv"
-	"strings"
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
@@ -36,10 +34,20 @@ func (s *Service) ListInferenceService(
 	// 1, 解析请求对象
 	params, err := buildInferenceServiceQueryParams(req)
 	if err != nil {
+		logger.Errorf("failed to build inference service query params: %v", err)
 		return nil, err
 	}
+	logger.Debugf("inference service query params:")
+	logger.Debugf("  - paging: page=%d, pageSize=%d", params.Page, params.PageSize)
+	logger.Debugf("  - name filter: %s", params.Name)
+	logger.Debugf("  - scope: type=%d, orgID=%s, projID=%s",
+		params.ScopeType, params.OrganizationID, params.ProjectID)
+	logger.Debugf("  - creatorID: %d", params.CreatorID)
+	logger.Debugf("  - includeAncestorShared: %v", params.IncludeAncestorShared)
+	logger.Debugf("  - states: %v", params.States)
+	logger.Debugf("  - ownerTypes: %v", params.OwnerTypes)
+	logger.Debugf("  - healthStatuses: %v", params.HealthStatuses)
 
-	logger.Debugf("request to list inference service: %+v", params)
 	// 2，TODO: 鉴权
 
 	// 3，调用业务层进行查询
@@ -219,10 +227,11 @@ func (s *Service) DeleteInferenceService(
 // DeleteScopedInferenceService 处理清理某个范围内的发布服务请求。
 func (s *Service) DeleteScopedInferenceService(
 	ctx context.Context,
-	req *pb.ScopedInferenceResourceOpRequest,
+	req *common.DeleteWithScopeRequest,
 ) (*common.SuccessResponse, error) {
-	_, _ = ctx, req // TODO: implement
-	return nil, errors.NewRPCError(codes.Unimplemented, "method DeleteScopedInferenceService not implemented")
+	_, _ = ctx, req // TODO: implement later now just return success
+	// 分别处理删除用户， 删除组织单元，组织单元成员删除
+	return &common.SuccessResponse{}, nil
 }
 
 // ReportScopedInferenceServices 处理某个范围内的发布服务统计请求。
@@ -292,13 +301,13 @@ func buildScopedInferenceOpParams(req *pb.ScopedInferenceResourceOpRequest) (*ap
 		if orgID.IsEmpty() {
 			return nil, errors.NewRPCError(codes.InvalidArguments, "invalid organization ID format")
 		}
-		param.OrgIDs = append(param.OrgIDs, orgID)
+		param.VisibleOrgs = append(param.VisibleOrgs, orgID)
 
 	case types.OwnerTypeProject:
 		if projID.IsEmpty() {
 			return nil, errors.NewRPCError(codes.InvalidArguments, "invalid project ID format")
 		}
-		param.ProjIDs = append(param.ProjIDs, projID)
+		param.VisibleProjects = append(param.VisibleProjects, projID)
 
 	case types.OwnerTypePlatform:
 		// Platform 级无 ScopeID，留空即可
@@ -313,37 +322,110 @@ func buildScopedInferenceOpParams(req *pb.ScopedInferenceResourceOpRequest) (*ap
 
 // buildInferenceServiceQueryParams builds the query parameters for inference services.
 func buildInferenceServiceQueryParams(req *pb.ListInferenceServiceRequest) (*api.InferServiceQueryParams, error) {
+	// 拦截器已经处理， 这里仅做防御性校验
+	if req == nil || req.Header == nil || req.Header.Context == nil {
+		return nil, errors.NewRPCError(codes.UnknownInternalError, "invalid request")
+	}
+
 	params := &api.InferServiceQueryParams{
 		BaseQueryParams: api.BaseQueryParams{
 			Paging: types.NewPagingFromRequest(req.Paging),
 			Name:   req.Name,
 		},
+		IncludeAncestorShared: req.IncludeAncestorShared,
+		ModelID:               req.ModelId,
 	}
 
-	if req.Header != nil && req.Header.Context != nil {
-		params.OrganizationID = types.MustParseUUIDContainEmptyStr(req.Header.Context.OrganizationId)
-		params.ProjectID = types.MustParseUUIDContainEmptyStr(req.Header.Context.ProjectId)
-		if !req.Header.Context.InManagementMode {
-			if params.CreatorID == 0 {
-				params.CreatorID = req.Header.User.Id
-			} else if params.CreatorID != req.Header.User.Id {
-				return nil, errors.NewRPCErrorf(codes.PermissionDenied, "not allow to view task owned by others")
-			}
+	if err := setScopeInfo(params, req.Header); err != nil {
+		return nil, err
+	}
+	// 如果是向上查询所有共享，则需要检查是否项目级别
+	if params.IncludeAncestorShared {
+		if params.ScopeType != types.OwnerTypeProject {
+			return nil, errors.NewRPCError(
+				codes.InvalidArguments, "include ancestor shared is only supported for project level")
+		}
+		// 如果是项目级别，需要检查是否管理员
+		if req.Header.Context.InManagementMode {
+			return nil, errors.NewRPCError(
+				codes.InvalidArguments, "include ancestor shared is only supported for normal user")
 		}
 	}
 
-	if req.State != "" {
-		states := strings.Split(req.State, ",")
-		params.States = make([]api.ServingTaskState, 0, len(states))
-		for _, s := range states {
-			// 使用strconv.ParseInt并指定位数来避免整数溢出
-			if state64, err := strconv.ParseInt(s, 10, 32); err == nil {
-				params.States = append(params.States, api.ServingTaskState(state64))
-			}
+	if !req.Header.Context.InManagementMode && req.Header.User != nil && req.Header.User.Id > 0 {
+		params.CreatorID = req.Header.User.Id
+	}
+
+	setOwnerTypes(params, req.OwnerType)
+
+	if len(req.State) > 0 {
+		params.States = make([]api.InferServiceState, 0, len(req.State))
+		for _, s := range req.State {
+			params.States = append(params.States, api.InferServiceState(s))
 		}
 	}
 
-	// TODO - still need more filters to cover PRD
+	if len(req.HealthStatus) > 0 {
+		params.HealthStatuses = convertToServingHealthStatuses(req.HealthStatus)
+	}
+	// 注意: visibleOrgs和visibleProjects在业务层设置
 
 	return params, nil
+}
+
+// setScopeInfo sets the scope type and related IDs based on the request header.
+func setScopeInfo(params *api.InferServiceQueryParams, header *common.Header) error {
+	orgID, projID, scopeType, err := setOrgAndProjectIDs(header)
+	if err != nil {
+		return err
+	}
+
+	params.ScopeType = scopeType
+	params.OrganizationID = orgID
+	params.ProjectID = projID
+
+	return nil
+}
+
+// setOwnerTypes sets the owner types based on request or scope type.
+func setOwnerTypes(params *api.InferServiceQueryParams, ownerTypes []common.Ownership) {
+	if len(ownerTypes) > 0 {
+		params.OwnerTypes = convertToOwnerTypes(ownerTypes)
+		return
+	}
+
+	// 用户没有提供所属类型, 则根据scope类型获取实际有访问权限的组织和项目
+	switch params.ScopeType {
+	case types.OwnerTypePlatform:
+		// 平台级别：添加平台、组织和项目
+		params.OwnerTypes = []types.OwnerType{
+			types.OwnerTypePlatform,
+			types.OwnerTypeOrganization,
+			types.OwnerTypeProject,
+		}
+	case types.OwnerTypeOrganization:
+		// 组织级别：添加组织和项目
+		params.OwnerTypes = []types.OwnerType{
+			types.OwnerTypeOrganization,
+			types.OwnerTypeProject,
+		}
+	case types.OwnerTypeProject:
+		// 项目级别：仅添加项目
+		params.OwnerTypes = []types.OwnerType{
+			types.OwnerTypeProject,
+		}
+		if params.IncludeAncestorShared {
+			// 向上查询所有共享，则需要添加平台和组织
+			params.OwnerTypes = append(params.OwnerTypes, types.OwnerTypePlatform, types.OwnerTypeOrganization)
+		}
+	}
+}
+
+// convertToOwnerTypes 转换归属类型数组
+func convertToOwnerTypes(ownerTypes []common.Ownership) []types.OwnerType {
+	result := make([]types.OwnerType, 0, len(ownerTypes))
+	for _, t := range ownerTypes {
+		result = append(result, types.OwnerType(t.Enum().Number()))
+	}
+	return result
 }

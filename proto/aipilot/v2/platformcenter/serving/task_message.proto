@@ -36,12 +36,24 @@ message ListServingTaskRequest {
   aipilot.v2.common.Header header= 1;  // 请求头信息，包含认证、用户信息等
   aipilot.v2.common.PagingRequest paging = 2;  // 分页请求参数
 
-  //前端query参数里传来的过滤条件(不同条件间是AND的关系)
-  string name = 11;         // 服务名字(模糊匹配)，用于按服务名称搜索
-  string state = 12;        // 以逗号分隔的多个状态，用于按服务状态过滤
-  int64 user_id = 13;       // 指定用户ID，用于过滤特定用户创建的服务
-  string machine_model = 15; // 指定加速卡机型，用于按机器型号过滤
-  string deploy_mode = 16; // 部署模式:CPU, GPU, 分布式，P/D分离等
+  string name = 11;         // 任务名称(模糊匹配)
+  repeated int32 state = 12 [(validate.rules).repeated = {
+    items: {int32: {gte: 1, lte: 6}},
+    ignore_empty: true
+  }];        // 多个状态，用于按服务状态过滤 (取值范围: 1-6)
+  repeated int32 health_status = 13 [(validate.rules).repeated = {
+    items: {int32: {gte: 1, lte: 3}},
+    ignore_empty: true
+  }];        // 多个健康状态，用于按服务健康状态过滤 (取值范围: 1-3)
+  repeated int32 deploy_mode = 14 [(validate.rules).repeated = {
+    items: {int32: {gte: 1, lte: 4}},
+    ignore_empty: true
+  }]; // 多个部署模式: CPU, GPU, 分布式, P/D分离, 用于按模式过滤 (取值范围: 1-4)
+  string queue_id = 15     [(validate.rules).string = {uuid: true, ignore_empty: true}]; // 队列ID
+  repeated string priority = 16 [(validate.rules).repeated = {
+    items: {string: {in: ["high", "medium", "low"]}},
+    ignore_empty: true
+  }]; // 多个优先级，用于按任务优先级过滤
 }
 
 // ListServingTaskResponse 查询在线推理任务列表响应消息
@@ -79,9 +91,13 @@ message ServingTaskInfo {
   string updated_at = 13;          // 更新时间，ISO格式的时间戳
   string started_at = 14;          // 启动时间，ISO格式的时间戳
   string stopped_at = 15;          // 停止时间，ISO格式的时间戳
-  int32 deploy_mode = 16;   // 服务部署模式: 单节点，多节点分布式，P/D分离，P/D池，多节点分布式+P/D分离, 多节点分布式+P/D池
+  int32 deploy_mode = 16;   // 服务部署模式: 单节点CPU, 单节点, 多节点分布式, P/D分离, 多节点+P/D分离
   ModelInfo model = 17;     // 模型详细定义，包含模型ID、版本、类型等信息
   int32 ongoing_status = 18;     // 操作状态，表示当前正在进行的操作，如部署中、扩缩容中等
+  string queue_id = 19;      // 队列ID，标识所属队列
+  string queue_name = 20;      // 队列名字
+  string priority = 21;      // 任务优先级
+  int32 health_status = 22;     // 健康状态
 }
 
 // ModelInfo 模型信息定义

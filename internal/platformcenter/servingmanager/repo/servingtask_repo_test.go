@@ -60,10 +60,10 @@ func TestServingTaskRepo_buildVisibilityQuery(t *testing.T) {
 			name: "organization scope with specific org IDs",
 			param: &api.ServingTaskReportParams{
 				BaseReportParams: api.BaseReportParams{
-					OrgAll:  false,
-					OrgIDs:  []types.UUID{types.NewUUID(), types.NewUUID()},
-					ProjAll: true,
-					OwnerID: 123,
+					OrgAll:      false,
+					VisibleOrgs: []types.UUID{types.NewUUID(), types.NewUUID()},
+					ProjAll:     true,
+					OwnerID:     123,
 				},
 				ScopeType: types.OwnerTypeOrganization,
 			},
@@ -83,10 +83,10 @@ func TestServingTaskRepo_buildVisibilityQuery(t *testing.T) {
 			name: "project scope with specific project IDs",
 			param: &api.ServingTaskReportParams{
 				BaseReportParams: api.BaseReportParams{
-					OrgAll:  true,
-					ProjAll: false,
-					ProjIDs: []types.UUID{types.NewUUID()},
-					OwnerID: 123,
+					OrgAll:          true,
+					ProjAll:         false,
+					VisibleProjects: []types.UUID{types.NewUUID()},
+					OwnerID:         123,
 				},
 				ScopeType: types.OwnerTypeProject,
 			},
@@ -172,10 +172,10 @@ func TestServingTaskRepo_ReportCountsByState(t *testing.T) {
 			name: "organization level statistics with specific org IDs",
 			param: &api.ServingTaskReportParams{
 				BaseReportParams: api.BaseReportParams{
-					OrgAll:  false,
-					OrgIDs:  []types.UUID{types.NewUUID(), types.NewUUID()},
-					ProjAll: true,
-					OwnerID: 456,
+					OrgAll:      false,
+					VisibleOrgs: []types.UUID{types.NewUUID(), types.NewUUID()},
+					ProjAll:     true,
+					OwnerID:     456,
 				},
 				ScopeType: types.OwnerTypeOrganization,
 			},
@@ -201,10 +201,10 @@ func TestServingTaskRepo_ReportCountsByState(t *testing.T) {
 			name: "project level statistics with specific project IDs",
 			param: &api.ServingTaskReportParams{
 				BaseReportParams: api.BaseReportParams{
-					OrgAll:  true,
-					ProjAll: false,
-					ProjIDs: []types.UUID{types.NewUUID()},
-					OwnerID: 789,
+					OrgAll:          true,
+					ProjAll:         false,
+					VisibleProjects: []types.UUID{types.NewUUID()},
+					OwnerID:         789,
 				},
 				ScopeType: types.OwnerTypeProject,
 			},
@@ -230,11 +230,11 @@ func TestServingTaskRepo_ReportCountsByState(t *testing.T) {
 			name: "complex filters with org, project, owner",
 			param: &api.ServingTaskReportParams{
 				BaseReportParams: api.BaseReportParams{
-					OrgAll:  false,
-					OrgIDs:  []types.UUID{types.NewUUID()},
-					ProjAll: false,
-					ProjIDs: []types.UUID{types.NewUUID()},
-					OwnerID: 999,
+					OrgAll:          false,
+					VisibleOrgs:     []types.UUID{types.NewUUID()},
+					ProjAll:         false,
+					VisibleProjects: []types.UUID{types.NewUUID()},
+					OwnerID:         999,
 				},
 				ScopeType: types.OwnerTypeProject,
 			},

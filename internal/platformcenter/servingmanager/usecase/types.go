@@ -10,6 +10,7 @@ type ServingTaskListItem struct {
 
 	Organization string `json:"organization"` // 组织名
 	Project      string `json:"project"`      // 项目名
+	QueueName    string `json:"queue_name"`   // 队列名字
 	Creator      string `json:"creator"`      // 创建者用户名
 }
 
@@ -19,6 +20,7 @@ type ServingTask struct {
 
 	Organization string `json:"organization"` // 组织名
 	Project      string `json:"project"`      // 项目名
+	QueueName    string `json:"queue_name"`   // 队列名字
 	Creator      string `json:"creator"`      // 创建者用户名
 }
 

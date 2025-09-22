@@ -8,6 +8,8 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
+
+	"gorm.io/gorm"
 )
 
 // ExternalClient 统一的外部服务客户端接口
@@ -59,9 +61,9 @@ type IAMClient interface {
 	// - error：如果用户有权限则返回 nil；如果无权限或检查失败则返回相应错误
 	CheckPublishAuth(ctx context.Context, h *common.Header, action string, params *api.ServingTaskPublishParams) error
 
-	// GetOrgUnitUserTree 获取用户模式下的组织单元树结构
+	// GetOrgUnitUserTree 获取用户或管理员模式下的组织单元树结构
 	//
-	// 该接口用于获取当前用户在普通用户模式下可见的组织和项目信息。
+	// 该接口用于获取当前用户在用户或管理员模式下可见的组织和项目信息。
 	// 返回的数据仅包含用户有权限访问的组织和项目，遵循最小权限原则。
 	//
 	// 参数：
@@ -76,26 +78,7 @@ type IAMClient interface {
 	GetOrgUnitUserTree(
 		ctx context.Context,
 		h *common.Header,
-		scopeType types.OwnerType,
-	) (orgs, projs map[types.UUID]string, err error)
-
-	// GetOrgUnitMgmtTree 获取管理员模式下的组织单元树结构
-	//
-	// 该接口用于获取具有管理员权限的用户可见的所有组织和项目信息。
-	// 与用户模式不同，管理员模式下可以查看所有组织和项目，不受权限限制。
-	//
-	// 参数：
-	// - ctx context.Context：上下文，用于传递请求信息和超时控制
-	// - h *common.Header：请求头信息，包含用户身份和管理上下文
-	// - scopeType types.OwnerType：指定获取组织信息范围
-	//
-	// 返回值：
-	// - orgs map[types.UUID]string：所有组织ID到组织名称的映射
-	// - projs map[types.UUID]string：所有项目ID到项目名称的映射
-	// - err error：获取失败时的错误信息
-	GetOrgUnitMgmtTree(
-		ctx context.Context,
-		h *common.Header,
+		db *gorm.DB,
 		scopeType types.OwnerType,
 	) (orgs, projs map[types.UUID]string, err error)
 

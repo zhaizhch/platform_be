@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/runtime"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
@@ -312,49 +313,93 @@ func (s *servingTaskMgr) CreateServingTask(ctx context.Context, task *api.Servin
 	return &task.ID, nil
 }
 
+// getVisibleProjectsForScope 根据查询范围获取可见项目列表和实体名称映射
+func (s *servingTaskMgr) getVisibleProjectsForScope(
+	ctx context.Context,
+	header *common.Header,
+	params *api.ServingTaskQueryParams,
+) ([]types.UUID, commonapi.EntityNameMap, error) {
+	entityNames, err := getVisibleOrgAndProjects(
+		ctx, header, s.client, s.db, params.ScopeType,
+		params.OrganizationID, params.ProjectID,
+	)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	visibleProjects := extractVisibleEntites(entityNames[commonapi.EntityIntProject])
+	// 管理模式下，把可管理项目列表补充到查询参数中
+	if header.Context.InManagementMode && len(visibleProjects) > 0 {
+		params.VisibleProjects = visibleProjects
+	}
+
+	return visibleProjects, entityNames, nil
+}
+
 // ListServingTask 查询推理任务列表，支持分页和多条件过滤，返回任务列表和总数
 func (s *servingTaskMgr) ListServingTask(
 	ctx context.Context,
 	header *common.Header,
 	params *api.ServingTaskQueryParams,
 ) ([]*ServingTaskListItem, int64, error) {
-	if header == nil || header.GetContext() == nil || header.GetUser() == nil {
+	// 参数都有保证，仅做防御性校验
+	if header == nil || header.Context == nil || header.User == nil || params == nil {
 		return nil, 0, NewErrInternalWithMessage("invalid header which is nil or contains nil object")
 	}
 
 	logger := trace.GetLogger(ctx)
-	mgmtMode := header.GetContext().InManagementMode
-	if !mgmtMode && params.CreatorID != header.GetUser().Id {
-		// 返回无权限
-		return nil, 0, api.ErrPermissionDenied
+	logger.Debugf("start fetching visible projects and entity names...")
+	// 1. 获取可见组织和项目列表（可用于后面补充名字信息）
+	visibleProjects, entityNames, err := s.getVisibleProjectsForScope(ctx, header, params)
+	if err != nil {
+		return nil, 0, NewErrInternal(err)
 	}
-	// 1, 根据过滤条件从数据库获取列表
+
+	// 如果没有任何可见项目，返回空结果
+	if len(visibleProjects) == 0 {
+		return []*ServingTaskListItem{}, 0, nil
+	}
+
+	// 2. 根据过滤条件从数据库获取列表
+	logger.Debugf("start fetching serving task list from DB...")
 	_list, total, err := s.taskRepo.List(ctx, s.db, params)
 	if err != nil {
 		return nil, 0, NewErrInternal(err)
 	}
 
 	_len := len(_list)
-	logger.Infow("query result from DB", "total", total, "return", _len)
+	logger.Infow("fetched serving task list from DB", "total", total, "return", _len)
 	if _len == 0 {
 		return nil, 0, nil
 	}
-	// 2, TODO - 获取当前页内所有的用户ID/组织ID/项目ID (扣除header已经提供的)
-	// 3, TODO - 调用API获取对应的名字
-	// 4, 构建对象并返回
+
+	// 3. 获取当前页内的用户ID和队列ID，并调用API获取对应名称(名称不变，可以使用LRU缓存加速)
+
+	// 4. 构建对象并填充名字
 	results := make([]*ServingTaskListItem, 0, _len)
 	for _, st := range _list {
 		item, err := servingTaskInfoToSchema(st)
 		if err != nil {
-			logger.Errorw("invalid ServingTaskInfo from DB", "object", st)
+			logger.Errorw("ignore invalid ServingTaskInfo from DB", "object", st)
 			continue
 		}
-		// FIXME - 为了演示，临时使用header中的名称做填充
+
+		// FIXME: 填充创建者名字
 		item.Creator = header.GetUser().Username
-		item.Organization = header.GetContext().OrganizationName
-		item.Project = header.GetContext().ProjectName
+
+		// 使用二级map填充组织和项目名字，避免UUID冲突
+		if orgName, exists := entityNames.GetEntityName(commonapi.EntityIntOrganization, item.OrganizationID); exists {
+			item.Organization = orgName
+		}
+
+		if projName, exists := entityNames.GetEntityName(commonapi.EntityIntProject, item.ProjectID); exists {
+			item.Project = projName
+		}
+
 		results = append(results, item)
 	}
+	// 打印调试信息
+	logger.Debugw("filled names for serving task list", "total", total, "return", len(results))
 
 	return results, total, nil
 }
@@ -1080,7 +1125,7 @@ func (s *servingTaskMgr) validateTaskForOperation(
 		}
 		mmodels = append(mmodels, mmodel)
 
-	case api.ServingDeployModeXpYd, api.ServingDeployModeXpYdPool:
+	case api.ServingDeployModeXpYdPool:
 		_mmodels, err := task.Resources.Roleset.AcceleratorMachineModel()
 		if err != nil {
 			return nil, nil, NewErrInternal(err)

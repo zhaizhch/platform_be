@@ -10,6 +10,8 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/infra/client/mmclient"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
+
+	"gorm.io/gorm"
 )
 
 // realExternalClient 统一外部服务客户端的实际实现
@@ -60,20 +62,10 @@ func (c *realExternalClient) CheckPublishAuth(
 func (c *realExternalClient) GetOrgUnitUserTree(
 	ctx context.Context,
 	h *common.Header,
+	db *gorm.DB,
 	scopeType types.OwnerType,
 ) (orgs, projs map[types.UUID]string, err error) {
-	_ = scopeType
-	return iamclient.GetOrgUnitUserTree(ctx, h)
-}
-
-// GetOrgUnitMgmtTree 获取管理员模式下的组织单元树
-func (c *realExternalClient) GetOrgUnitMgmtTree(
-	ctx context.Context,
-	h *common.Header,
-	scopeType types.OwnerType,
-) (orgs, projs map[types.UUID]string, err error) {
-	_ = scopeType
-	return iamclient.GetOrgUnitMgmtTree(ctx, h)
+	return iamclient.GetOrgUnitUserTree(ctx, h, db, scopeType)
 }
 
 // ===========================================

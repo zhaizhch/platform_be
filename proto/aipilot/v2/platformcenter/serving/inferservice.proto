@@ -6,6 +6,7 @@ package aipilot.v2.platformcenter.serving;
 import "google/api/annotations.proto";
 
 import "aipilot/v2/common/response.proto";
+import "aipilot/v2/common/pm_delete.proto";
 import "aipilot/v2/platformcenter/serving/task_message.proto";
 import "aipilot/v2/platformcenter/serving/service_message.proto";
 
@@ -29,12 +30,6 @@ service OnlineInferenceService {
   rpc DeleteServingTask(InferenceResourceOpRequest) returns (aipilot.v2.common.SuccessResponse) {
     option (google.api.http) = {
       delete: "/api/v2/onlineinference/{id}"
-    };
-  }
-  // 删除指定scope的在线推理任务（管理员清理）
-  rpc DeleteScopedServingTask(ScopedInferenceResourceOpRequest) returns (aipilot.v2.common.SuccessResponse) {
-    option (google.api.http) = {
-      delete: "/api/v2/onlineinference"
     };
   }
   // 更新在线推理任务
@@ -86,13 +81,6 @@ service OnlineInferenceService {
     };
   }
 
-  // 查询在线推理任务的实例 - UI直接通过JM进行查询POD
-  //rpc GetServingTaskInstance(InferenceResourceOpRequest) returns (GetServingTaskInstanceResponse) {
-  //}
-  // 查询在线推理任务的POD日志 - UI直接通过JM进行查询
-  //rpc GetServingTaskPodLog(GetServingTaskPodLogRequest) returns (GetServingTaskPodLogResponse) {
-  //}
-
   // 发布在线推理服务
   rpc PublishServingTask(PublishServingTaskRequest) returns (aipilot.v2.common.SuccessResponse) {
     option (google.api.http) = {
@@ -126,10 +114,7 @@ service OnlineInferenceService {
     };
   }
   // 删除scope内的推理服务发布（管理员）
-  rpc DeleteScopedInferenceService(ScopedInferenceResourceOpRequest) returns (aipilot.v2.common.SuccessResponse) {
-    option (google.api.http) = {
-      delete: "/api/v2/inferenceservices"
-    };
+  rpc DeleteScopedInferenceService(aipilot.v2.common.DeleteWithScopeRequest) returns (aipilot.v2.common.SuccessResponse) {
   }
   // 按数量统计scope内的推理服务
   rpc ReportScopedInferenceServices(ScopedInferenceResourceOpRequest) returns (ScopedResourceReportResponse) {
