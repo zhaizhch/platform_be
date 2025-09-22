@@ -2,7 +2,6 @@ package manager
 
 import (
 	"context"
-	"sort"
 	"testing"
 
 	api2 "gitlab.bjuci.io/platform-be/internal/api"
@@ -243,95 +242,64 @@ func (suite *QuotaManagerSuite) TestGetQuota() {
 	})
 	suite.Nil(err)
 	suite.NotNil(res)
-	suite.Equal(4, len(res.Quota.QuotaInfo.ComputingQuotaItemList))
-	for _, item := range res.Quota.QuotaInfo.ComputingQuotaItemList {
+	suite.Equal(2, len(res.Quota.ComputingQuotaMap))
+	for _, item := range res.Quota.ComputingQuotaMap {
 		suite.T().Logf("%+v", item)
 	}
 	// 计算配额详情
-	sort.Slice(res.Quota.QuotaInfo.ComputingQuotaItemList, func(i, j int) bool {
-		if res.Quota.QuotaInfo.ComputingQuotaItemList[i].ResourceSpec.MachineModel == res.Quota.QuotaInfo.ComputingQuotaItemList[j].ResourceSpec.MachineModel {
-			return res.Quota.QuotaInfo.ComputingQuotaItemList[i].Priority < res.Quota.QuotaInfo.ComputingQuotaItemList[j].Priority
-		}
-		return res.Quota.QuotaInfo.ComputingQuotaItemList[i].ResourceSpec.MachineModel < res.Quota.QuotaInfo.ComputingQuotaItemList[j].ResourceSpec.MachineModel
-	})
 
-	suite.Equal("A100", res.Quota.QuotaInfo.ComputingQuotaItemList[1].ResourceSpec.MachineModel)
-	suite.Equal(api.High, res.Quota.QuotaInfo.ComputingQuotaItemList[1].Priority)
-	suite.Equal(int32(16), res.Quota.QuotaInfo.ComputingQuotaItemList[1].ResourceSpec.AcceleratorCount)
-	suite.Equal(int32(32), res.Quota.QuotaInfo.ComputingQuotaItemList[1].ResourceSpec.CpuCores)
-	suite.Equal(int64(256000), res.Quota.QuotaInfo.ComputingQuotaItemList[1].ResourceSpec.HostMemMib)
-	suite.Equal("A100", res.Quota.QuotaInfo.ComputingQuotaItemList[2].ResourceSpec.MachineModel)
-	suite.Equal(api.NonGuaranteed, res.Quota.QuotaInfo.ComputingQuotaItemList[2].Priority)
-	suite.Equal(int32(16), res.Quota.QuotaInfo.ComputingQuotaItemList[2].ResourceSpec.AcceleratorCount)
-	suite.Equal(int32(32), res.Quota.QuotaInfo.ComputingQuotaItemList[2].ResourceSpec.CpuCores)
-	suite.Equal(int64(256000), res.Quota.QuotaInfo.ComputingQuotaItemList[2].ResourceSpec.HostMemMib)
-	suite.Equal("A100", res.Quota.QuotaInfo.ComputingQuotaItemList[0].ResourceSpec.MachineModel)
-	suite.Equal(api.Guaranteed, res.Quota.QuotaInfo.ComputingQuotaItemList[0].Priority)
-	suite.Equal(int32(32), res.Quota.QuotaInfo.ComputingQuotaItemList[0].ResourceSpec.AcceleratorCount)
-	suite.Equal(int32(64), res.Quota.QuotaInfo.ComputingQuotaItemList[0].ResourceSpec.CpuCores)
-	suite.Equal(int64(512000), res.Quota.QuotaInfo.ComputingQuotaItemList[0].ResourceSpec.HostMemMib)
-	suite.Equal("V100", res.Quota.QuotaInfo.ComputingQuotaItemList[3].ResourceSpec.MachineModel)
-	suite.Equal(api.High, res.Quota.QuotaInfo.ComputingQuotaItemList[3].Priority)
-	suite.Equal(int32(16), res.Quota.QuotaInfo.ComputingQuotaItemList[3].ResourceSpec.AcceleratorCount)
-	suite.Equal(int32(32), res.Quota.QuotaInfo.ComputingQuotaItemList[3].ResourceSpec.CpuCores)
-	suite.Equal(int64(256000), res.Quota.QuotaInfo.ComputingQuotaItemList[3].ResourceSpec.HostMemMib)
+	suite.Equal("A100", res.Quota.ComputingQuotaMap["A100"].PriorityQuotaMap[api.High].MachineModel)
+	suite.Equal(int32(16), res.Quota.ComputingQuotaMap["A100"].PriorityQuotaMap[api.High].AcceleratorCount)
+	suite.Equal(int32(32), res.Quota.ComputingQuotaMap["A100"].PriorityQuotaMap[api.High].CpuCores)
+	suite.Equal(int64(256000), res.Quota.ComputingQuotaMap["A100"].PriorityQuotaMap[api.High].HostMemMib)
+	suite.Equal("A100", res.Quota.ComputingQuotaMap["A100"].PriorityQuotaMap[api.NonGuaranteed].MachineModel)
+	suite.Equal(int32(16), res.Quota.ComputingQuotaMap["A100"].PriorityQuotaMap[api.NonGuaranteed].AcceleratorCount)
+	suite.Equal(int32(32), res.Quota.ComputingQuotaMap["A100"].PriorityQuotaMap[api.NonGuaranteed].CpuCores)
+	suite.Equal(int64(256000), res.Quota.ComputingQuotaMap["A100"].PriorityQuotaMap[api.NonGuaranteed].HostMemMib)
+	suite.Equal(int32(32), res.Quota.ComputingQuotaMap["A100"].PriorityQuotaMap[api.Guaranteed].AcceleratorCount)
+	suite.Equal(int32(64), res.Quota.ComputingQuotaMap["A100"].PriorityQuotaMap[api.Guaranteed].CpuCores)
+	suite.Equal(int64(512000), res.Quota.ComputingQuotaMap["A100"].PriorityQuotaMap[api.Guaranteed].HostMemMib)
+	suite.Equal("V100", res.Quota.ComputingQuotaMap["V100"].PriorityQuotaMap[api.High].MachineModel)
+	suite.Equal(int32(16), res.Quota.ComputingQuotaMap["V100"].PriorityQuotaMap[api.High].AcceleratorCount)
+	suite.Equal(int32(32), res.Quota.ComputingQuotaMap["V100"].PriorityQuotaMap[api.High].CpuCores)
+	suite.Equal(int64(256000), res.Quota.ComputingQuotaMap["V100"].PriorityQuotaMap[api.High].HostMemMib)
 
-	sort.Slice(res.Used.QuotaInfo.ComputingQuotaItemList, func(i, j int) bool {
-		if res.Used.QuotaInfo.ComputingQuotaItemList[i].ResourceSpec.MachineModel == res.Used.QuotaInfo.ComputingQuotaItemList[j].ResourceSpec.MachineModel {
-			return res.Used.QuotaInfo.ComputingQuotaItemList[i].Priority < res.Used.QuotaInfo.ComputingQuotaItemList[j].Priority
-		}
-		return res.Used.QuotaInfo.ComputingQuotaItemList[i].ResourceSpec.MachineModel < res.Used.QuotaInfo.ComputingQuotaItemList[j].ResourceSpec.MachineModel
-	})
-	suite.Equal("A100", res.Used.QuotaInfo.ComputingQuotaItemList[1].ResourceSpec.MachineModel)
-	suite.Equal(api.High, res.Used.QuotaInfo.ComputingQuotaItemList[1].Priority)
-	suite.Equal(int32(12), res.Used.QuotaInfo.ComputingQuotaItemList[1].ResourceSpec.AcceleratorCount)
-	suite.Equal(int32(32), res.Used.QuotaInfo.ComputingQuotaItemList[1].ResourceSpec.CpuCores)
-	suite.Equal(int64(256000), res.Used.QuotaInfo.ComputingQuotaItemList[1].ResourceSpec.HostMemMib)
-	suite.Equal("A100", res.Used.QuotaInfo.ComputingQuotaItemList[2].ResourceSpec.MachineModel)
-	suite.Equal(api.NonGuaranteed, res.Used.QuotaInfo.ComputingQuotaItemList[2].Priority)
-	suite.Equal(int32(15), res.Used.QuotaInfo.ComputingQuotaItemList[2].ResourceSpec.AcceleratorCount)
-	suite.Equal(int32(16), res.Used.QuotaInfo.ComputingQuotaItemList[2].ResourceSpec.CpuCores)
-	suite.Equal(int64(192000), res.Used.QuotaInfo.ComputingQuotaItemList[2].ResourceSpec.HostMemMib)
-	suite.Equal("A100", res.Used.QuotaInfo.ComputingQuotaItemList[0].ResourceSpec.MachineModel)
-	suite.Equal(api.Guaranteed, res.Used.QuotaInfo.ComputingQuotaItemList[0].Priority)
-	suite.Equal(int32(23), res.Used.QuotaInfo.ComputingQuotaItemList[0].ResourceSpec.AcceleratorCount)
-	suite.Equal(int32(60), res.Used.QuotaInfo.ComputingQuotaItemList[0].ResourceSpec.CpuCores)
-	suite.Equal(int64(480000), res.Used.QuotaInfo.ComputingQuotaItemList[0].ResourceSpec.HostMemMib)
-	suite.Equal("V100", res.Used.QuotaInfo.ComputingQuotaItemList[3].ResourceSpec.MachineModel)
-	suite.Equal(api.High, res.Used.QuotaInfo.ComputingQuotaItemList[3].Priority)
-	suite.Equal(int32(12), res.Used.QuotaInfo.ComputingQuotaItemList[3].ResourceSpec.AcceleratorCount)
-	suite.Equal(int32(24), res.Used.QuotaInfo.ComputingQuotaItemList[3].ResourceSpec.CpuCores)
-	suite.Equal(int64(192000), res.Used.QuotaInfo.ComputingQuotaItemList[3].ResourceSpec.HostMemMib)
+	suite.Equal("A100", res.Used.ComputingQuotaMap["A100"].PriorityQuotaMap[api.High].MachineModel)
+	suite.Equal(int32(12), res.Used.ComputingQuotaMap["A100"].PriorityQuotaMap[api.High].AcceleratorCount)
+	suite.Equal(int32(32), res.Used.ComputingQuotaMap["A100"].PriorityQuotaMap[api.High].CpuCores)
+	suite.Equal(int64(256000), res.Used.ComputingQuotaMap["A100"].PriorityQuotaMap[api.High].HostMemMib)
+	suite.Equal("A100", res.Used.ComputingQuotaMap["A100"].PriorityQuotaMap[api.NonGuaranteed].MachineModel)
+	suite.Equal(int32(15), res.Used.ComputingQuotaMap["A100"].PriorityQuotaMap[api.NonGuaranteed].AcceleratorCount)
+	suite.Equal(int32(16), res.Used.ComputingQuotaMap["A100"].PriorityQuotaMap[api.NonGuaranteed].CpuCores)
+	suite.Equal(int64(192000), res.Used.ComputingQuotaMap["A100"].PriorityQuotaMap[api.NonGuaranteed].HostMemMib)
+	suite.Equal("A100", res.Used.ComputingQuotaMap["A100"].PriorityQuotaMap[api.Guaranteed].MachineModel)
+	suite.Equal(int32(23), res.Used.ComputingQuotaMap["A100"].PriorityQuotaMap[api.Guaranteed].AcceleratorCount)
+	suite.Equal(int32(60), res.Used.ComputingQuotaMap["A100"].PriorityQuotaMap[api.Guaranteed].CpuCores)
+	suite.Equal(int64(480000), res.Used.ComputingQuotaMap["A100"].PriorityQuotaMap[api.Guaranteed].HostMemMib)
+	suite.Equal("V100", res.Used.ComputingQuotaMap["V100"].PriorityQuotaMap[api.High].MachineModel)
+	suite.Equal(int32(12), res.Used.ComputingQuotaMap["V100"].PriorityQuotaMap[api.High].AcceleratorCount)
+	suite.Equal(int32(24), res.Used.ComputingQuotaMap["V100"].PriorityQuotaMap[api.High].CpuCores)
+	suite.Equal(int64(192000), res.Used.ComputingQuotaMap["V100"].PriorityQuotaMap[api.High].HostMemMib)
 
-	sort.Slice(res.Available.QuotaInfo.ComputingQuotaItemList, func(i, j int) bool {
-		if res.Available.QuotaInfo.ComputingQuotaItemList[i].ResourceSpec.MachineModel == res.Available.QuotaInfo.ComputingQuotaItemList[j].ResourceSpec.MachineModel {
-			return res.Available.QuotaInfo.ComputingQuotaItemList[i].Priority < res.Available.QuotaInfo.ComputingQuotaItemList[j].Priority
-		}
-		return res.Available.QuotaInfo.ComputingQuotaItemList[i].ResourceSpec.MachineModel < res.Available.QuotaInfo.ComputingQuotaItemList[j].ResourceSpec.MachineModel
-	})
-	suite.Equal("A100", res.Available.QuotaInfo.ComputingQuotaItemList[1].ResourceSpec.MachineModel)
-	suite.Equal(api.High, res.Available.QuotaInfo.ComputingQuotaItemList[1].Priority)
-	suite.Equal(int32(4), res.Available.QuotaInfo.ComputingQuotaItemList[1].ResourceSpec.AcceleratorCount)
-	suite.Equal(int32(0), res.Available.QuotaInfo.ComputingQuotaItemList[1].ResourceSpec.CpuCores)
-	suite.Equal(int64(0), res.Available.QuotaInfo.ComputingQuotaItemList[1].ResourceSpec.HostMemMib)
-	suite.Equal("A100", res.Available.QuotaInfo.ComputingQuotaItemList[2].ResourceSpec.MachineModel)
-	suite.Equal(api.NonGuaranteed, res.Available.QuotaInfo.ComputingQuotaItemList[2].Priority)
-	suite.Equal(int32(1), res.Available.QuotaInfo.ComputingQuotaItemList[2].ResourceSpec.AcceleratorCount)
-	suite.Equal(int32(16), res.Available.QuotaInfo.ComputingQuotaItemList[2].ResourceSpec.CpuCores)
-	suite.Equal(int64(64000), res.Available.QuotaInfo.ComputingQuotaItemList[2].ResourceSpec.HostMemMib)
-	suite.Equal("A100", res.Available.QuotaInfo.ComputingQuotaItemList[0].ResourceSpec.MachineModel)
-	suite.Equal(api.Guaranteed, res.Available.QuotaInfo.ComputingQuotaItemList[0].Priority)
-	suite.Equal(int32(9), res.Available.QuotaInfo.ComputingQuotaItemList[0].ResourceSpec.AcceleratorCount)
-	suite.Equal(int32(4), res.Available.QuotaInfo.ComputingQuotaItemList[0].ResourceSpec.CpuCores)
-	suite.Equal(int64(32000), res.Available.QuotaInfo.ComputingQuotaItemList[0].ResourceSpec.HostMemMib)
-	suite.Equal("V100", res.Available.QuotaInfo.ComputingQuotaItemList[3].ResourceSpec.MachineModel)
-	suite.Equal(api.High, res.Available.QuotaInfo.ComputingQuotaItemList[3].Priority)
-	suite.Equal(int32(4), res.Available.QuotaInfo.ComputingQuotaItemList[3].ResourceSpec.AcceleratorCount)
-	suite.Equal(int32(8), res.Available.QuotaInfo.ComputingQuotaItemList[3].ResourceSpec.CpuCores)
-	suite.Equal(int64(64000), res.Available.QuotaInfo.ComputingQuotaItemList[3].ResourceSpec.HostMemMib)
+	suite.Equal("A100", res.Available.ComputingQuotaMap["A100"].PriorityQuotaMap[api.High].MachineModel)
+	suite.Equal(int32(4), res.Available.ComputingQuotaMap["A100"].PriorityQuotaMap[api.High].AcceleratorCount)
+	suite.Equal(int32(0), res.Available.ComputingQuotaMap["A100"].PriorityQuotaMap[api.High].CpuCores)
+	suite.Equal(int64(0), res.Available.ComputingQuotaMap["A100"].PriorityQuotaMap[api.High].HostMemMib)
+	suite.Equal("A100", res.Available.ComputingQuotaMap["A100"].PriorityQuotaMap[api.NonGuaranteed].MachineModel)
+	suite.Equal(int32(1), res.Available.ComputingQuotaMap["A100"].PriorityQuotaMap[api.NonGuaranteed].AcceleratorCount)
+	suite.Equal(int32(16), res.Available.ComputingQuotaMap["A100"].PriorityQuotaMap[api.NonGuaranteed].CpuCores)
+	suite.Equal(int64(64000), res.Available.ComputingQuotaMap["A100"].PriorityQuotaMap[api.NonGuaranteed].HostMemMib)
+	suite.Equal("A100", res.Available.ComputingQuotaMap["A100"].PriorityQuotaMap[api.Guaranteed].MachineModel)
+	suite.Equal(int32(9), res.Available.ComputingQuotaMap["A100"].PriorityQuotaMap[api.Guaranteed].AcceleratorCount)
+	suite.Equal(int32(4), res.Available.ComputingQuotaMap["A100"].PriorityQuotaMap[api.Guaranteed].CpuCores)
+	suite.Equal(int64(32000), res.Available.ComputingQuotaMap["A100"].PriorityQuotaMap[api.Guaranteed].HostMemMib)
+	suite.Equal("V100", res.Available.ComputingQuotaMap["V100"].PriorityQuotaMap[api.High].MachineModel)
+	suite.Equal(int32(4), res.Available.ComputingQuotaMap["V100"].PriorityQuotaMap[api.High].AcceleratorCount)
+	suite.Equal(int32(8), res.Available.ComputingQuotaMap["V100"].PriorityQuotaMap[api.High].CpuCores)
+	suite.Equal(int64(64000), res.Available.ComputingQuotaMap["V100"].PriorityQuotaMap[api.High].HostMemMib)
 	// 存储配额详情
-	suite.Equal(int64(500), res.Quota.QuotaInfo.StorageQuota.DevelopmentQuota.TotalQuota)
-	suite.Equal(int64(200), res.Quota.QuotaInfo.StorageQuota.DevelopmentQuota.ShareQuota)
-	suite.Equal(int64(396), res.Used.QuotaInfo.StorageQuota.DevelopmentQuota.TotalQuota)
-	suite.Equal(int64(104), res.Available.QuotaInfo.StorageQuota.DevelopmentQuota.TotalQuota)
+	suite.Equal(int64(500), res.Quota.StorageQuota.DevelopmentQuota.TotalQuota)
+	suite.Equal(int64(200), res.Quota.StorageQuota.DevelopmentQuota.ShareQuota)
+	suite.Equal(int64(396), res.Used.StorageQuota.DevelopmentQuota.TotalQuota)
+	suite.Equal(int64(104), res.Available.StorageQuota.DevelopmentQuota.TotalQuota)
 }

@@ -38,7 +38,7 @@ func (fqm *FakeQMClient) PutStorageQuotaUsage(ctx context.Context, in *qmpb.Stor
 	return nil, nil
 }
 
-func (fqm *FakeQMClient) GetAvailableQuota(ctx context.Context, in *quotamanager.GetQuotaRequest, opts ...grpc.CallOption) (*quotamanager.AvailableQuotaResponse, error) { //nolint // fake func
+func (fqm *FakeQMClient) GetAvailableQuota(ctx context.Context, in *quotamanager.GetQuotaRequest, opts ...grpc.CallOption) (*quotamanager.QuotaResponse, error) { //nolint // fake func
 	return nil, nil
 }
 

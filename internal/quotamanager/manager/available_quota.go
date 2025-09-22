@@ -15,11 +15,11 @@ import (
 // GetAvailableQuota get available quota for create entity
 func (m *InternalQuotaManager) GetAvailableQuota(ctx context.Context,
 	request *pbcenter.GetQuotaRequest,
-) (*pbcenter.AvailableQuotaResponse, error) {
+) (*pbcenter.QuotaResponse, error) {
 	logger := trace.GetLogger(ctx)
 	logger.Infof("GetAvailableQuota called with request: %v", request)
-	reply := &pbcenter.AvailableQuotaResponse{
-		ComputingQuotaMap: make(map[string]*pbcenter.AvailableComputingQuota),
+	reply := &pbcenter.QuotaResponse{
+		ComputingQuotaMap: make(map[string]*pbcenter.ComputingQuota),
 	}
 	// 1. get available computing quota by cache
 	entityID := types.MustParseUUIDContainEmptyStr(request.EntityId)
@@ -34,7 +34,7 @@ func (m *InternalQuotaManager) GetAvailableQuota(ctx context.Context,
 	for _, child := range computingNode.GetChildren() {
 		availableQuota.Sub(child.GetQuota())
 	}
-	reply.ComputingQuotaMap = availableQuota.ToPbAvailableQuota()
+	reply.ComputingQuotaMap = availableQuota.ToPbComputingQuota()
 	// 2. get computing quota package by cache
 	for machineModel, availableComputingQuota := range reply.ComputingQuotaMap {
 		quotaPackage, err := m.computingQuotaCache.GetQuotaPackageByMachineModel(machineModel)

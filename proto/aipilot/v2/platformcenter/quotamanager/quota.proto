@@ -47,7 +47,7 @@ service QuotaManagerService{
     };
   }
   // 创建某实体时，返回父实体中可用的资源量和套餐比例
-  rpc GetAvailableQuota(GetQuotaRequest) returns (AvailableQuotaResponse) {
+  rpc GetAvailableQuota(GetQuotaRequest) returns (QuotaResponse) {
     option (google.api.http) = {
       get : "/api/v2/available_quota"
     };
@@ -146,9 +146,9 @@ message EntityQuota{ //实体配额信息，包括计算配额和存储配额 �
 }
 
 message QuotaDetail{ //配额详情信息，包括当前实体的配额信息、已使用配额信息和可用配额信息
-  EntityQuota quota = 1; //当前实体的配额信息（计算配额+存储配额）
-  EntityQuota used = 2; //当前实体的已使用配额信息（计算配额+存储配额）
-  EntityQuota available = 3;//当前实体的可用配额信息（计算配额+存储配额）
+  QuotaResponse quota = 1; //当前实体的配额信息（计算配额+存储配额）
+  QuotaResponse used = 2; //当前实体的已使用配额信息（计算配额+存储配额）
+  QuotaResponse available = 3;//当前实体的可用配额信息（计算配额+存储配额）
 }
 
 message UpdatePhysicalMachineModelRequest{ // 更新物理资源请求
@@ -219,17 +219,20 @@ message UserStorageQuotaRequest{ // 用户存储配额请求，表示创建或�
 }
 
 
-message AvailableQuotaResponse{ // 查询某实体时，返回父实体剩余可用量
- map<string, AvailableComputingQuota> computing_quota_map = 1; // 计算资源剩余可用量
- aipilot.v2.common.StorageQuota storage_quota = 2; // 存储资源剩余可用量
+message QuotaResponse{ // 查询某实体时，返回实体资源量
+  // 计算资源量 key machineModel value ComputingQuota
+  map<string, ComputingQuota> computing_quota_map = 1;
+  aipilot.v2.common.StorageQuota storage_quota = 2; // 存储资源量
 }
 
 
-message AvailableComputingQuota { // 计算资源可用量
+message ComputingQuota { // 计算资源
   string machine_model = 1; // 机型
-  map<string, aipilot.v2.common.ComputingResourceSpec>  available_quota = 2; // 剩余可用量，包含高、保障、非保障
+  // 资源量，包含高、保障、非保障 key priority value computingResourceSpec
+  map<string, aipilot.v2.common.ComputingResourceSpec>  priority_quota_map = 2;
   aipilot.v2.common.ComputingResourceSpec accelerator_package =3; // 该机型的加速卡套餐比例值
 }
+
 
 
 

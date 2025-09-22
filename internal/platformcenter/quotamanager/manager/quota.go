@@ -39,26 +39,31 @@ func (qm *QuotaManager) GetQuota(ctx context.Context, request *pbcenter.GetQuota
 	if err != nil {
 		return nil, err
 	}
-	quotaDetailMap := make(map[string]*pbcenter.QuotaDetail)
-	quotaDetailMap[request.EntityId] = &pbcenter.QuotaDetail{
-		Used:      sumQuotaInfo.Used.ToPbEntityQuota(),
-		Quota:     sumQuotaInfo.Total.ToPbEntityQuota(),
-		Available: sumQuotaInfo.Available.ToPbEntityQuota(),
+	quotaDetail := &pbcenter.QuotaDetail{
+		Used: &pbcenter.QuotaResponse{
+			ComputingQuotaMap: sumQuotaInfo.Used.ToPbComputingQuota(),
+		},
+		Quota: &pbcenter.QuotaResponse{
+			ComputingQuotaMap: sumQuotaInfo.Total.ToPbComputingQuota(),
+		},
+		Available: &pbcenter.QuotaResponse{
+			ComputingQuotaMap: sumQuotaInfo.Available.ToPbComputingQuota(),
+		},
 	}
 
 	// 获取存储配额
 	if request.EntityType == string(commonapi.Queue) {
 		// 队列不支持存储配额查询
-		return quotaDetailMap[request.EntityId], nil
+		return quotaDetail, nil
 	}
 	storageQuotaInfo, err := qm.getStorageQuotaDetail(commonapi.EntityType(request.EntityType), types.MustParseUUIDContainEmptyStr(request.EntityId))
 	if err != nil {
 		return nil, err
 	}
-	quotaDetailMap[request.EntityId].Quota.QuotaInfo.StorageQuota = storageQuotaInfo.Total.ToPbStorageQuota()
-	quotaDetailMap[request.EntityId].Used.QuotaInfo.StorageQuota = storageQuotaInfo.Used.ToPbStorageQuota()
-	quotaDetailMap[request.EntityId].Available.QuotaInfo.StorageQuota = storageQuotaInfo.Available.ToPbStorageQuota()
-	return quotaDetailMap[request.EntityId], nil
+	quotaDetail.Quota.StorageQuota = storageQuotaInfo.Total.ToPbStorageQuota()
+	quotaDetail.Used.StorageQuota = storageQuotaInfo.Used.ToPbStorageQuota()
+	quotaDetail.Available.StorageQuota = storageQuotaInfo.Available.ToPbStorageQuota()
+	return quotaDetail, nil
 }
 
 // getComputingQuotaDetail 获取计算配额详情
