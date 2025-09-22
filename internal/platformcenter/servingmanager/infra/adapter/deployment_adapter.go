@@ -40,7 +40,7 @@ func (da *DeploymentAdapter) GetResourceType() string {
 func (da *DeploymentAdapter) ValidateParams(params map[string]any) error {
 	required := []string{
 		"model_id", "serv_id", "project_id", "user_id",
-		"workload_name", "runtime_name",
+		"workload_name", "runtime_name", "queue_id",
 	}
 
 	for _, field := range required {

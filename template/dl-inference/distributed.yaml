@@ -1,0 +1,215 @@
+apiVersion: orchestration.aibrix.ai/v1alpha1
+kind: RayClusterFleet
+metadata:
+  name: {{.workload_name}}
+  labels:
+    model.aibrix.ai/port: "8000"
+    model.aibrix.ai/engine: vllm
+    model.aibrix.ai/name: {{.model_id}}
+    aipilot.bjuci.io/id: {{.serv_id}}
+    aipilot.bjuci.io/project: {{.project_id}}
+    aipilot.bjuci.io/user: {{.user_id}}
+    aipilot.bjuci.io/runtime-type: dl-inference
+    aipilot.bjuci.io/runtime-name: {{.runtime_name}}
+    aipilot.bjuci.io/epoch: {{.task_epoch | default "1"}}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      model.aibrix.ai/name: {{.model_id}}
+      aipilot.bjuci.io/id: {{.serv_id}}
+      aipilot.bjuci.io/project: {{.project_id}}
+      aipilot.bjuci.io/user: {{.user_id}}
+      aipilot.bjuci.io/runtime-type: dl-inference
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 25%
+  template:
+    metadata:
+      labels:
+        model.aibrix.ai/port: "8000"
+        model.aibrix.ai/engine: vllm
+        model.aibrix.ai/name: {{.model_id}}
+        aipilot.bjuci.io/id: {{.serv_id}}
+        aipilot.bjuci.io/project: {{.project_id}}
+        aipilot.bjuci.io/user: {{.user_id}}
+        aipilot.bjuci.io/runtime-type: dl-inference
+        aipilot.bjuci.io/runtime-name: {{.runtime_name}}
+        aipilot.bjuci.io/epoch: {{.task_epoch | default "1"}}
+        ray.io/scheduler-name: {{.scheduler_name | default "volcano"}}
+        volcano.sh/queue-name: {{.queue_id}}
+      annotations:
+        ray.io/overwrite-container-cmd: "true"
+    spec:
+      rayVersion: "2.10.0"
+      headGroupSpec:
+        rayStartParams:
+          dashboard-host: "0.0.0.0"
+        template:
+          metadata:
+            labels:
+              model.aibrix.ai/name: {{.model_id}}
+              aipilot.bjuci.io/id: {{.serv_id}}
+              aipilot.bjuci.io/project: {{.project_id}}
+              aipilot.bjuci.io/user: {{.user_id}}
+              aipilot.bjuci.io/runtime-type: dl-inference
+          spec:
+            automountServiceAccountToken: false
+            serviceAccountName: default # should be norabc
+            volumes:
+            - name: aipilot-tools
+              emptyDir: {}
+            - name: tmp-volume
+              emptyDir: {}
+            - name: cache-volume
+              emptyDir: {}
+            containers:
+              - name: ray-head
+                image: {{.runtime_image"}}
+                command: ["/bin/bash", "-c"]
+                args:
+                  - >
+                    ulimit -n 65536 &&
+                    echo "[INFO] Starting Ray head node..." &&
+                    eval "$KUBERAY_GEN_RAY_START_CMD" &
+
+                    echo "[INFO] Waiting for Ray dashboard to be ready..." &&
+                    until curl --max-time 5 --fail http://127.0.0.1:8265 > /dev/null 2>&1; do
+                      echo "[WAITING] $(date -u +'%Y-%m-%dT%H:%M:%SZ') - Ray dashboard not ready yet...";
+                      sleep 2;
+                    done &&
+                    echo "[SUCCESS] Ray dashboard is available!" && /opt/uci/ai-platform/launcher/dlserv.sh
+                env:
+                  - name: DL_PROJECT_ID
+                    valueFrom:
+                      fieldRef:
+                        apiVersion: v1
+                        fieldPath: metadata.labels['aipilot.bjuci.io/project']
+                  - name: DL_USER_ID
+                    valueFrom:
+                      fieldRef:
+                        apiVersion: v1
+                        fieldPath: metadata.labels['aipilot.bjuci.io/user']
+                  - name: DL_INFER_ID
+                    valueFrom:
+                      fieldRef:
+                        apiVersion: v1
+                        fieldPath: metadata.labels['aipilot.bjuci.io/id']
+                  - name: DL_MODEL_ID
+                    valueFrom:
+                      fieldRef:
+                        apiVersion: v1
+                        fieldPath: metadata.labels['model.aibrix.ai/name']
+                  - name: DL_MODEL_DIR
+                    value: {{.model_dir | default "/workspace/model"}}
+                ports:
+                  - containerPort: 6379
+                    name: gcs-server
+                  - containerPort: 8265
+                    name: dashboard
+                  - containerPort: 10001
+                    name: client
+                  - containerPort: 8000
+                    name: service
+                volumeMounts:
+                  - name: aipilot-tools
+                    mountPath: /opt/uci/ai-platform
+                  - name: tmp-volume
+                    mountPath: /workspace/tmp
+                  - name: cache-volume
+                    mountPath: /root/.cache
+            initContainers:
+            - command:
+                - sh
+                - -c
+                - cd ${DL_TOP_DIR:-/opt/uci/ai-platform}; cp -rf launcher site-packages /aipilot-tools/
+              image: {{.init_image | default "hub.bjuci.io/ai-platform/aipilot-worker:2.0.0-amd64"}}
+              imagePullPolicy: Always
+              name: install
+              volumeMounts:
+                - mountPath: /aipilot-tools/
+                  name: aipilot-tools
+      workerGroupSpecs:
+        - groupName: small-group
+          replicas: 1
+          minReplicas: 1
+          maxReplicas: 1
+          rayStartParams: {}
+          template:
+            metadata:
+              labels:
+                model.aibrix.ai/name: {{.model_id}}
+                aipilot.bjuci.io/id: {{.serv_id}}
+                aipilot.bjuci.io/project: {{.project_id}}
+                aipilot.bjuci.io/user: {{.user_id}}
+                aipilot.bjuci.io/runtime-type: dl-inference
+            spec:
+              automountServiceAccountToken: false
+              serviceAccountName: default # should be norabc
+              volumes:
+              - name: aipilot-tools
+                emptyDir: {}
+              - name: tmp-volume
+                emptyDir: {}
+              - name: cache-volume
+                emptyDir: {}
+              containers:
+                - name: ray-worker
+                  image: {{.runtime_image"}}
+                  env:
+                    - name: MY_POD_IP
+                      valueFrom:
+                        fieldRef:
+                          fieldPath: status.podIP
+                    - name: DL_PROJECT_ID
+                      valueFrom:
+                        fieldRef:
+                          apiVersion: v1
+                          fieldPath: metadata.labels['aipilot.bjuci.io/project']
+                    - name: DL_USER_ID
+                      valueFrom:
+                        fieldRef:
+                          apiVersion: v1
+                          fieldPath: metadata.labels['aipilot.bjuci.io/user']
+                    - name: DL_INFER_ID
+                      valueFrom:
+                        fieldRef:
+                          apiVersion: v1
+                          fieldPath: metadata.labels['aipilot.bjuci.io/id']
+                    - name: DL_MODEL_ID
+                      valueFrom:
+                        fieldRef:
+                          apiVersion: v1
+                          fieldPath: metadata.labels['model.aibrix.ai/name']
+                    - name: DL_MODEL_DIR
+                      value: {{.model_dir | default "/workspace/model"}}
+                  command: [ "/bin/bash", "-c" ]
+                  args:
+                    - >
+                      ulimit -n 65536 &&
+                      eval "$KUBERAY_GEN_RAY_START_CMD --node-ip-address=$MY_POD_IP" &&
+                      tail -f /dev/null
+                  volumeMounts:
+                    - name: aipilot-tools
+                      mountPath: /opt/uci/ai-platform
+                    - name: tmp-volume
+                      mountPath: /workspace/tmp
+                    - name: cache-volume
+                      mountPath: /root/.cache
+                  lifecycle:
+                    preStop:
+                      exec:
+                        command: [ "/bin/sh", "-c", "ray stop" ]
+              initContainers:
+              - command:
+                  - sh
+                  - -c
+                  - cd ${DL_TOP_DIR:-/opt/uci/ai-platform}; cp -rf launcher site-packages /aipilot-tools/
+                image: {{.init_image | default "hub.bjuci.io/ai-platform/aipilot-worker:2.0.0-amd64"}}
+                imagePullPolicy: Always
+                name: install
+                volumeMounts:
+                  - mountPath: /aipilot-tools/
+                    name: aipilot-tools

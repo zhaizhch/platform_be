@@ -1,0 +1,209 @@
+apiVersion: orchestration.aibrix.ai/v1alpha1
+kind: StormService
+metadata:
+  name: {{.workload_name}}
+spec:
+  replicas: 1
+  updateStrategy:
+    type: InPlaceUpdate
+  stateful: true
+  selector:
+    matchLabels:
+      app: vllm-xpyd-platform
+  template:
+    metadata:
+      labels:
+        app: vllm-xpyd-platform
+    spec:
+      roles:
+        - name: prefill
+          replicas: 1
+          stateful: true
+          template:
+            metadata:
+              labels:
+                model.aibrix.ai/port: "8000"
+                model.aibrix.ai/engine: vllm
+                model.aibrix.ai/name: {{.model_id}}
+                aipilot.bjuci.io/id: {{.serv_id}}
+                aipilot.bjuci.io/project: {{.project_id}}
+                aipilot.bjuci.io/user: {{.user_id}}
+                aipilot.bjuci.io/runtime-type: dl-inference
+                aipilot.bjuci.io/runtime-name: {{.runtime_name}}
+                aipilot.bjuci.io/epoch: {{.task_epoch | default "1"}}
+            spec:
+              containers:
+                - name: prefill
+                  image: {{.runtime_image"}}
+                  command:
+                    - /opt/uci/ai-platform/launcher/dlserv.sh
+                  env:
+                    - name: PYTHONHASHSEED
+                      value: "1047"
+                    - name: VLLM_WORKER_MULTIPROC_METHOD
+                      value: spawn
+                    - name: VLLM_ENABLE_V1_MULTIPROCESSING
+                      value: "0"
+                    - name: GLOO_SOCKET_IFNAME
+                      value: eth0
+                    - name: NCCL_SOCKET_IFNAME
+                      value: eth0
+                    - name: NCCL_IB_DISABLE
+                      value: "0"
+                    - name: NCCL_DEBUG
+                      value: "INFO"
+                    # https://github.com/vllm-project/aibrix/issues/1407
+                    - name: UCX_TLS
+                      value: ^gga
+                    - name: DL_PROJECT_ID
+                      valueFrom:
+                        fieldRef:
+                          apiVersion: v1
+                          fieldPath: metadata.labels['aipilot.bjuci.io/project']
+                    - name: DL_USER_ID
+                      valueFrom:
+                        fieldRef:
+                          apiVersion: v1
+                          fieldPath: metadata.labels['aipilot.bjuci.io/user']
+                    - name: DL_INFER_ID
+                      valueFrom:
+                        fieldRef:
+                          apiVersion: v1
+                          fieldPath: metadata.labels['aipilot.bjuci.io/id']
+                    - name: DL_MODEL_ID
+                      valueFrom:
+                        fieldRef:
+                          apiVersion: v1
+                          fieldPath: metadata.labels['model.aibrix.ai/name']
+                    - name: DL_MODEL_DIR
+                      value: {{.model_dir | default "/workspace/model"}}
+                  securityContext:
+                    capabilities:
+                      add:
+                        - IPC_LOCK
+                  volumeMounts:
+                    - mountPath: /opt/uci/ai-platform
+                      name: aipilot-tools
+                    - mountPath: /root/.cache
+                      name: cache-volume
+                    - mountPath: /tmp
+                      name: tmp-volume
+              dnsPolicy: ClusterFirst
+              initContainers:
+                - command:
+                    - sh
+                    - -c
+                    - cd ${DL_TOP_DIR:-/opt/uci/ai-platform}; cp -rf launcher site-packages /aipilot-tools/
+                  image: {{.init_image | default "hub.bjuci.io/ai-platform/aipilot-worker:2.0.0-amd64"}}
+                  imagePullPolicy: Always
+                  name: install
+                  volumeMounts:
+                    - mountPath: /aipilot-tools/
+                      name: aipilot-tools
+              restartPolicy: Always
+              schedulerName: volcano
+              volumes:
+                - emptyDir: {}
+                  name: aipilot-tools
+                - emptyDir: {}
+                  name: tmp-volume
+                - emptyDir: {}
+                  name: cache-volume
+        - name: decode
+          replicas: 1
+          stateful: true
+          template:
+            metadata:
+              labels:
+                model.aibrix.ai/port: "8000"
+                model.aibrix.ai/engine: vllm
+                model.aibrix.ai/name: {{.model_id}}
+                aipilot.bjuci.io/id: {{.serv_id}}
+                aipilot.bjuci.io/project: {{.project_id}}
+                aipilot.bjuci.io/user: {{.user_id}}
+                aipilot.bjuci.io/runtime-type: dl-inference
+                aipilot.bjuci.io/runtime-name: {{.runtime_name}}
+                aipilot.bjuci.io/epoch: {{.task_epoch | default "1"}}
+            spec:
+              containers:
+                - name: decode
+                  image: {{.runtime_image}}
+                  command:
+                    - /opt/uci/ai-platform/launcher/dlserv.sh
+                  env:
+                    - name: PYTHONHASHSEED
+                      value: "1047"
+                    - name: VLLM_WORKER_MULTIPROC_METHOD
+                      value: spawn
+                    - name: VLLM_ENABLE_V1_MULTIPROCESSING
+                      value: "0"
+                    - name: GLOO_SOCKET_IFNAME
+                      value: eth0
+                    - name: NCCL_SOCKET_IFNAME
+                      value: eth0
+                    - name: NCCL_IB_DISABLE
+                      value: "0"
+                    - name: NCCL_DEBUG
+                      value: "INFO"
+                    # https://github.com/vllm-project/aibrix/issues/1407
+                    - name: UCX_TLS
+                      value: ^gga
+                    - name: DL_PROJECT_ID
+                      valueFrom:
+                        fieldRef:
+                          apiVersion: v1
+                          fieldPath: metadata.labels['aipilot.bjuci.io/project']
+                    - name: DL_USER_ID
+                      valueFrom:
+                        fieldRef:
+                          apiVersion: v1
+                          fieldPath: metadata.labels['aipilot.bjuci.io/user']
+                    - name: DL_INFER_ID
+                      valueFrom:
+                        fieldRef:
+                          apiVersion: v1
+                          fieldPath: metadata.labels['aipilot.bjuci.io/id']
+                    - name: DL_MODEL_ID
+                      valueFrom:
+                        fieldRef:
+                          apiVersion: v1
+                          fieldPath: metadata.labels['model.aibrix.ai/name']
+                    - name: DL_MODEL_DIR
+                      value: {{.model_dir | default "/workspace/model"}}
+                  securityContext:
+                    capabilities:
+                      add:
+                        - IPC_LOCK
+                  volumeMounts:
+                    - mountPath: /opt/uci/ai-platform
+                      name: aipilot-tools
+                    - mountPath: /root/.cache
+                      name: cache-volume
+                    - mountPath: /tmp
+                      name: tmp-volume
+              dnsPolicy: ClusterFirst
+              initContainers:
+                - command:
+                    - sh
+                    - -c
+                    - cd ${DL_TOP_DIR:-/opt/uci/ai-platform}; cp -rf launcher site-packages /aipilot-tools/
+                  image: {{.init_image | default "hub.bjuci.io/ai-platform/aipilot-worker:2.0.0-amd64"}}
+                  imagePullPolicy: Always
+                  name: install
+                  volumeMounts:
+                    - mountPath: /aipilot-tools/
+                      name: aipilot-tools
+              restartPolicy: Always
+              schedulerName: volcano
+              securityContext: {}
+              terminationGracePeriodSeconds: 30
+              volumes:
+                - emptyDir: {}
+                  name: aipilot-tools
+                - emptyDir: {}
+                  name: tmp-volume
+                - emptyDir: 
+                  name: cache-volume
+                - emptyDir:
+                    medium: Memory
+                  name: shm
