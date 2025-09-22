@@ -9,11 +9,13 @@ spec:
   stateful: true
   selector:
     matchLabels:
-      app: vllm-xpyd-platform
+      aipilot.bjuci.io/app:  {{.workload_name}}
+      aipilot.bjuci.io/runtime-type: dl-inference
   template:
     metadata:
       labels:
-        app: vllm-xpyd-platform
+        aipilot.bjuci.io/app:  {{.workload_name}}
+        aipilot.bjuci.io/runtime-type: dl-inference
     spec:
       roles:
         - name: prefill

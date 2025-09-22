@@ -68,7 +68,7 @@ func buildCommonParams(ctx *ServingContext) (map[string]any, error) {
 		"user_id":       fmt.Sprintf("%d", ctx.Task.CreatorID),
 		"workload_name": workloadName(ctx),
 		"runtime_name":  ctx.Task.ServingConfig.RuntimeName,
-
+		"runtime_image": ctx.RuntimeSpec.Image,
 		// 任务纪元
 		"task_epoch": fmt.Sprintf("%d", ctx.Task.Epoch),
 
