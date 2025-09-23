@@ -28,9 +28,9 @@ func updateMessage(req interface{}, fields []string, value string) {
 			return
 		}
 		if i == len(fields)-1 {
-			// process string kind only
+			// Only string and int64 types are supported
 			if fieldDesc.Kind() != protoreflect.StringKind && fieldDesc.Kind() != protoreflect.Int64Kind {
-				zap.S().Error("fields is NOT string type, request was dropped")
+				zap.S().Error("fields is NOT string  and int64 types, request was dropped")
 				continue
 			}
 			if len(value) > 0 {

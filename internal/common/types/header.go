@@ -141,17 +141,24 @@ func ValidateUploadHeader(header *common.Header) error {
 	if header == nil {
 		return errors.NewRPCError(codes.InvalidArguments, "header is required")
 	}
+
 	upload := header.Upload
-	if upload == nil || upload.XOriginalFileName == "" {
+	if upload == nil {
+		return errors.NewRPCError(codes.InvalidArguments, "header.upload is required")
+	}
+
+	if upload.XOriginalFileName == "" {
 		return errors.NewRPCError(codes.InvalidArguments, "header.upload.XOriginalFileName is required")
 	}
-	if upload == nil || upload.XFileName == "" {
+
+	if upload.XFileName == "" {
 		return errors.NewRPCError(codes.InvalidArguments, "header.upload.XFileName is required")
 	}
 
-	if upload == nil || upload.XFileSizeBytes == nil {
+	if upload.XFileSizeBytes == nil {
 		return errors.NewRPCError(codes.InvalidArguments, "header.upload.XFileSizeBytes is required")
 	}
+
 	return nil
 }
 
