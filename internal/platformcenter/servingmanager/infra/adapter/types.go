@@ -14,8 +14,8 @@ import (
 const (
 	// SingleNodeAdapterName is the adapter name of single node deployment for inference
 	SingleNodeAdapterName = types.RuntimeTypeInfer + "-single"
-	// MultiNodesAdapterName is the adapter name of multi nodes deployment for inference
-	MultiNodesAdapterName = types.RuntimeTypeInfer + "-multi"
+	// MultiNodeAdapterName is the adapter name of multi nodes deployment for inference
+	MultiNodeAdapterName = types.RuntimeTypeInfer + "-multi"
 	// PDSeparationAdapterName is the adapter name of pd separated deployment for inference
 	PDSeparationAdapterName = types.RuntimeTypeInfer + "-xpyd"
 )

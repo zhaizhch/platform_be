@@ -1,0 +1,115 @@
+package adapter
+
+import (
+	"fmt"
+
+	"gitlab.bjuci.io/platform-be/internal/common/runtime"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/domain"
+
+	orchestration "github.com/vllm-project/aibrix/api/orchestration/v1alpha1"
+)
+
+// PDSeparationBuilder implements ServingTaskBuilder for prefill/decoder separated deployments.
+type PDSeparationBuilder struct {
+	factory *runtime.FactoryWithAdapter
+}
+
+// NewPDSeparationBuilder 创建新的PDSeparationBuilder实例
+func NewPDSeparationBuilder(factory *runtime.FactoryWithAdapter) *PDSeparationBuilder {
+	return &PDSeparationBuilder{
+		factory: factory,
+	}
+}
+
+// BuildObjects creates all k8s objects needed for a P/D separated serving task.
+func (a *PDSeparationBuilder) BuildObjects(ctx *ServingContext) ([]domain.WrappedK8sObject, error) {
+	// 构建模板参数
+	params, err := a.buildTemplateParams(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to build template params: %w", err)
+	}
+
+	// 使用runtime factory生成RayCluster
+	StormServiceObj, err := a.factory.GenerateCR("dl-inference/xpyd", PDSeparationAdapterName, params)
+	if err != nil {
+		return nil, fmt.Errorf("failed to generate StormService skeleton from template: %w", err)
+	}
+
+	StormService, ok := StormServiceObj.(*orchestration.StormService)
+	if !ok {
+		return nil, fmt.Errorf("generated object is not a StormService")
+	}
+	// 设置namespace
+	StormService.Namespace = ctx.Namespace
+
+	// 添加运行时环境变量
+	if err = addRuntimeEnv(ctx, &StormService.Spec.Template.Spec.Roles[0].Template.Spec.Containers[0]); err != nil {
+		return nil, fmt.Errorf("failed to fill runtime env: %w", err)
+	}
+	if err = addRuntimeEnv(ctx, &StormService.Spec.Template.Spec.Roles[1].Template.Spec.Containers[0]); err != nil {
+		return nil, fmt.Errorf("failed to fill runtime env: %w", err)
+	}
+
+	// 添加资源请求和限制
+	// TODO - AIBrix 下个版本CR里才支持分布式的PD分离
+	if err = addRuntimeResources(ctx, &StormService.Spec.Template.Spec.Roles[0].Template.Spec.Containers[0]); err != nil {
+		return nil, fmt.Errorf("failed to fill runtime resources: %w", err)
+	}
+	StormService.Spec.Template.Spec.Roles[0].Replicas = &ctx.Task.Resources.Roleset.PReplicas
+	if err = addRuntimeResources(ctx, &StormService.Spec.Template.Spec.Roles[1].Template.Spec.Containers[0]); err != nil {
+		return nil, fmt.Errorf("failed to fill runtime resources: %w", err)
+	}
+	StormService.Spec.Template.Spec.Roles[1].Replicas = &ctx.Task.Resources.Roleset.PReplicas
+
+	// 填充模型存储
+	if err = addModelStorage(ctx, &StormService.Spec.Template.Spec.Roles[0].Template.Spec.Containers[0]); err != nil {
+		return nil, fmt.Errorf("failed to fill model storage: %w", err)
+	}
+	if err = addModelStorage(ctx, &StormService.Spec.Template.Spec.Roles[1].Template.Spec.Containers[0]); err != nil {
+		return nil, fmt.Errorf("failed to fill model storage: %w", err)
+	}
+
+	// 添加模型存储 volume 到 pod spec
+	if ctx.ModelStorage != nil {
+		StormService.Spec.Template.Spec.Roles[0].Template.Spec.Volumes = append(
+			StormService.Spec.Template.Spec.Roles[0].Template.Spec.Volumes,
+			ctx.ModelStorage.GetVolume(),
+		)
+		StormService.Spec.Template.Spec.Roles[1].Template.Spec.Volumes = append(
+			StormService.Spec.Template.Spec.Roles[1].Template.Spec.Volumes,
+			ctx.ModelStorage.GetVolume(),
+		)
+	}
+
+	// 设置实例数量
+	StormService.Spec.Replicas = &ctx.Task.DesiredReplicas
+
+	// Crucial对象构建完毕
+	k8sObjs := []domain.WrappedK8sObject{
+		{
+			Type:      domain.JobK8sObjectTypeStormService,
+			IsCrucial: true,
+			K8sObject: StormService,
+		},
+	}
+
+	// 构建Service
+	svc := BuildService(StormService.Namespace, StormService.Name, servedModelName(ctx.Task))
+	k8sObjs = append(k8sObjs, domain.WrappedK8sObject{
+		Type:      domain.JobK8sObjectTypeService,
+		IsCrucial: false,
+		K8sObject: svc,
+	})
+
+	return k8sObjs, nil
+}
+
+// buildTemplateParams 构建模板渲染所需的参数
+func (a *PDSeparationBuilder) buildTemplateParams(ctx *ServingContext) (map[string]any, error) {
+	params, err := buildCommonParams(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	return params, nil
+}

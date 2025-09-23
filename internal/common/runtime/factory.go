@@ -18,6 +18,9 @@ import (
 type TemplateFactory struct {
 	templates map[string]*template.Template
 	basePath  string
+	// 预编译的正则表达式，用于检查未替换的占位符
+	noValueRe  *regexp.Regexp
+	templateRe *regexp.Regexp
 }
 
 // NewTemplateFactory 创建一个新的模版工厂
@@ -27,9 +30,15 @@ func NewTemplateFactory(templateDir string) (*TemplateFactory, error) {
 		return nil, fmt.Errorf("template directory does not exist: %s", templateDir)
 	}
 
+	// 预编译正则表达式
+	noValueRe := regexp.MustCompile(`<no value>`)
+	templateRe := regexp.MustCompile(`\{\{\.[A-Za-z_][A-Za-z0-9_]*\}\}`)
+
 	factory := &TemplateFactory{
-		templates: make(map[string]*template.Template),
-		basePath:  templateDir,
+		templates:  make(map[string]*template.Template),
+		basePath:   templateDir,
+		noValueRe:  noValueRe,
+		templateRe: templateRe,
 	}
 
 	err := factory.loadTemplates()
@@ -119,24 +128,43 @@ func (tf *TemplateFactory) RenderTemplate(templateName string, params map[string
 func (tf *TemplateFactory) checkUnreplacedPlaceholders(content []byte) error {
 	contentStr := string(content)
 
-	// 检查常见的未替换占位符模式
-	patterns := []string{
-		`<no value>`,                       // Go template 默认输出
-		`\{\{\.[A-Za-z_][A-Za-z0-9_]*\}\}`, // 未替换的 {{.VariableName}} 模式
+	// 检查 <no value>
+	if loc := tf.noValueRe.FindStringIndex(contentStr); loc != nil {
+		lineNum, line := tf.getLineInfo(contentStr, loc[0])
+		zap.S().Debugf("found unreplaced placeholder at line %d: %s (pattern: <no value>)",
+			lineNum, strings.TrimSpace(line))
+		return fmt.Errorf("found unreplaced placeholder matching pattern: <no value>")
 	}
 
-	for _, pattern := range patterns {
-		matched, err := regexp.MatchString(pattern, contentStr)
-		if err != nil {
-			zap.S().Warnf("failed to check pattern %s: %v", pattern, err)
-			continue
-		}
-		if matched {
-			return fmt.Errorf("found unreplaced placeholder matching pattern: %s", pattern)
-		}
+	// 检查未替换的模板变量
+	if loc := tf.templateRe.FindStringIndex(contentStr); loc != nil {
+		lineNum, line := tf.getLineInfo(contentStr, loc[0])
+		zap.S().Debugf("found unreplaced placeholder at line %d: %s (pattern: {{.VariableName}})",
+			lineNum, strings.TrimSpace(line))
+		return fmt.Errorf("found unreplaced placeholder matching pattern: {{.VariableName}}")
 	}
 
 	return nil
+}
+
+// getLineInfo 根据字符位置获取行号和行内容
+func (tf *TemplateFactory) getLineInfo(content string, pos int) (lineNum int, line string) {
+	// 计算行号
+	lineNum = strings.Count(content[:pos], "\n") + 1
+
+	// 找到行的开始和结束位置
+	lineStart := pos
+	for lineStart > 0 && content[lineStart-1] != '\n' {
+		lineStart--
+	}
+
+	lineEnd := pos
+	for lineEnd < len(content) && content[lineEnd] != '\n' {
+		lineEnd++
+	}
+
+	line = content[lineStart:lineEnd]
+	return lineNum, line
 }
 
 // ListTemplates 列出所有可用的模版名称
