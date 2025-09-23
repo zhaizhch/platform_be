@@ -203,11 +203,15 @@ localfvt-smoke: pack_bins fvt-deps ## smoke test
 
 localfvt-all: pack_bins fvt-deps ## all fvt test
 	@echo -e "\e[1;33m[localfvt/all]:\e[1;36m running all localfvt tests on $(UNAME_S) (${REL_OSARCH})...\e[1;0m"
-	$(call run_pytest,${PYTEST_LINUX},${PYTEST_MAC},${PYTEST_CMD})
+	$(call run_pytest,${PYTEST_LINUX} -m "not manual",${PYTEST_MAC} -m "not manual",${PYTEST_CMD} -m "not manual")
 
 localfvt: ## smoke test without building
 	@echo -e "\e[1;33m[localfvt/all]:\e[1;36m running all localfvt tests on $(UNAME_S) (${REL_OSARCH})...\e[1;0m"
 	$(call run_pytest,${PYTEST_LINUX} -m smoke,${PYTEST_MAC} -m smoke,${PYTEST_CMD} -m smoke)
+
+manual: pack_bins fvt-deps ## run manual test cases only
+	@echo -e "\e[1;33m[localfvt/manual]:\e[1;36m running manual test cases on $(UNAME_S) (${REL_OSARCH})...\e[1;0m"
+	$(call run_pytest,${PYTEST_LINUX} -m manual,${PYTEST_MAC} -m manual,${PYTEST_CMD} -m manual)
 
 pre-pr: ut lint localfvt-all ## Run required checks before submitting pull request
 	@echo -e "${INFO}running pre-pr checks...${EINFO}"
@@ -307,4 +311,4 @@ clean-localfvt: ## Remove only localfvt generated files
 help: ## Display this help message
 	@awk 'BEGIN {FS = ":.*##"; printf "\nUsage:\n  make \033[36m<target>\033[0m\n"} /^[a-zA-Z_-]+:.*?##/ { printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2 } /^##@/ { printf "\n\033[1m%s\033[0m\n", substr($$0, 5) } ' $(MAKEFILE_LIST)
 
-.PHONY: help local citest deps pbgen cmd ut ut-nodeps lint pack_bins localfvt localfvt-smoke localfvt-all clean clean-build clean-dist clean-localfvt docker-build docker-build-amd64 docker-build-arm64 docker-build-all docker-push docker-push-amd64 docker-push-arm64 docker-push-all docker-build-push-amd64 docker-build-push-arm64 docker-build-push-all
+.PHONY: help local citest deps pbgen cmd ut ut-nodeps lint pack_bins localfvt localfvt-smoke localfvt-all manual clean clean-build clean-dist clean-localfvt docker-build docker-build-amd64 docker-build-arm64 docker-build-all docker-push docker-push-amd64 docker-push-arm64 docker-push-all docker-build-push-amd64 docker-build-push-arm64 docker-build-push-all
