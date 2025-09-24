@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/models"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/repositories"
@@ -24,7 +25,7 @@ type InternalService interface {
 	// UpdateImageMetadata 更新镜像的描述与标签。
 	UpdateImageMetadata(id types.UUID, description *string, labels []*models.ImageLabel) error
 	// DeleteImage 删除镜像，返回异步操作 ID 或错误。
-	DeleteImage(id types.UUID) (string, error)
+	DeleteImage(id types.UUID) (string, codes.ErrorCode, error)
 	// GetFQIN 返回镜像的 FQIN 字符串。
 	GetFQIN(id types.UUID) (string, error)
 	// SetImageStatus 设置镜像状态
@@ -177,10 +178,67 @@ func (s *internalService) UpdateImageMetadata(id types.UUID, description *string
 	return s.imageRepo.UpsertLabelsForImage(id, labels)
 }
 
-// DeleteImage 删除镜像，可能是异步操作（TODO：尚未实现）。
-func (s *internalService) DeleteImage(_ types.UUID) (string, error) {
-	// TODO: 实现删除镜像
-	return "", errors.New("not implemented")
+// DeleteImage 删除镜像
+func (s *internalService) DeleteImage(id types.UUID) (string, codes.ErrorCode, error) {
+	image, err := s.imageRepo.GetByID(id)
+	if err != nil {
+		return "", codes.ImageNotFound, err
+	}
+
+	if image.Status != models.Active && image.Status != models.Failed {
+		return "", codes.ImageNotInActiveOrFailedState, errors.New("image not in active or failed state")
+	}
+
+	if image.Type != models.Custom {
+		return "", codes.ImageNotCustom, errors.New("only custom images can be deleted")
+	}
+
+	// 创建删除操作
+	operation := &models.ImageOperation{
+		ID:            types.NewUUID(),
+		TargetID:      id,
+		TargetType:    models.ImageTarget,
+		OperationType: models.DeleteOp,
+		Status:        models.Pending,
+		CreatorID:     image.CreatorID,
+		CreatedAt:     time.Now(),
+	}
+
+	// 将创建操作、删除标签、更新镜像状态放入同一个事务中
+	tx := s.imageRepo.Begin()
+	if tx == nil {
+		return "", codes.ImageOperationCreateFailed, errors.New("failed to begin image delete transaction")
+	}
+	if tx.Error != nil {
+		return "", codes.ImageOperationCreateFailed, tx.Error
+	}
+
+	// 在事务中创建操作记录
+	if err := tx.Create(operation).Error; err != nil {
+		tx.Rollback()
+		return "", codes.ImageOperationCreateFailed, err
+	}
+
+	// 在事务中删除该镜像的所有标签
+	if err := tx.Where("image_id = ?", id.String()).Delete(&models.ImageLabel{}).Error; err != nil {
+		tx.Rollback()
+		return "", codes.ImageLabelDeleteFailed, err
+	}
+
+	// 在事务中更新镜像状态为删除中
+	image.Status = models.Deleting
+	if err := tx.Save(image).Error; err != nil {
+		tx.Rollback()
+		return "", codes.ImageStatusUpdateFailed, err
+	}
+
+	// 提交事务
+	if err := tx.Commit().Error; err != nil {
+		tx.Rollback()
+		return "", codes.ImageStatusUpdateFailed, err
+	}
+
+	return operation.ID.String(), codes.ErrorCode{}, nil
 }
 
 // GetFQIN 返回镜像的 FQIN 字符串。

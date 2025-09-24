@@ -160,10 +160,6 @@ func TestInternalService_NotImplementedStubs(t *testing.T) {
 	if _, _, err := svc.ListImages(&repositories.ImageFilter{}, 0, 0); err == nil || err.Error() == "" {
 		t.Fatalf("expected not implemented error for ListImages, got: %v", err)
 	}
-
-	if _, err := svc.DeleteImage(successID); err == nil || err.Error() == "" {
-		t.Fatalf("expected not implemented error for DeleteImage, got: %v", err)
-	}
 }
 
 func TestNewInternalService_NilRepos(t *testing.T) {

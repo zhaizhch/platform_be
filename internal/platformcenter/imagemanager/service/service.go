@@ -286,11 +286,31 @@ func (h *Service) UpdateImageMetadata(
 
 // DeleteImage 删除镜像（TODO: 具体实现待完成）。
 func (h *Service) DeleteImage(
-	_ context.Context,
-	_ *proto.DeleteImageRequest,
+	ctx context.Context,
+	req *proto.DeleteImageRequest,
 ) (*proto.DeleteImageResponse, error) {
-	// TODO: 实现删除镜像的逻辑
-	return nil, nil
+	imageID := types.MustParseUUID(req.Id)
+	userID, _, _, traceID := types.GetHeaderInfo(req.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+	logger.Infof("received a request to delete image with image ID: %s", imageID)
+
+	// TODO: senwang 鉴权
+
+	operationID, code, err := h.internalService.DeleteImage(imageID)
+	if err != nil {
+		logger.Errorf("failed to delete image with image ID: %s, error: %v", imageID, err)
+		return nil, errors.NewRPCError(code,
+			fmt.Sprintf("failed to delete image with image ID: %s, error: %v", imageID, err))
+	}
+
+	// TODO: senwang 发送消息队列通知，通知镜像删除操作已发起
+
+	logger.Infof("successfully initiated delete operation for image ID: %s, operation ID: %s", imageID, operationID)
+	return &proto.DeleteImageResponse{
+		Id:          req.Id,
+		OperationId: operationID,
+	}, nil
 }
 
 // GetImageFQIN 返回镜像的 FQIN（全限定镜像名），TODO: 具体实现待完成。
