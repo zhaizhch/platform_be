@@ -15,11 +15,21 @@ import "aipilot/v2/platformcenter/projectmanager/message.proto";
 
 //Project manager controller side proto, only handle the create/modify/delete operations
 
+
+message FreezeUnFreezeRequest{
+  aipilot.v2.common.Header header= 1;
+
+  // org_unit_type
+  string org_unit_type = 11 [(validate.rules).string = {in: ["organization", "project", "queue"]}];
+  // org_unit_id  - organization / project /queue id
+  string org_unit_id = 12 [(validate.rules).string = {uuid: true}];
+  string operation = 13 [(validate.rules).string = {in: ["freeze", "unfreeze"]}];
+}
+
 service PMCService{
   //Organization and Project related create/modify/delete operations
   rpc CreateOrgUnit(platformcenter.projectmanager.CreateOrgUnitRequest) returns (aipilot.v2.common.SuccessResponse) {}
   rpc UpdateOrgUnit(platformcenter.projectmanager.UpdateOrgUnitRequest) returns (aipilot.v2.common.SuccessResponse) {}
-  rpc FreezeUnFreeze(platformcenter.projectmanager.FreezeUnFreezeRequest) returns (aipilot.v2.common.SuccessResponse) {}
   rpc ManageMembers(platformcenter.projectmanager.ManageMembersRequest) returns (aipilot.v2.common.SuccessResponse) {}
   rpc DeleteOrgUnit(platformcenter.projectmanager.DeleteOrgUnitRequest) returns (aipilot.v2.common.SuccessResponse) {}
 
@@ -28,4 +38,7 @@ service PMCService{
   rpc UpdateQueue(platformcenter.projectmanager.UpdateQueueRequest) returns (aipilot.v2.common.SuccessResponse) {}
   rpc ManageQueueMembers(platformcenter.projectmanager.ManageQueueMembersRequest) returns (aipilot.v2.common.SuccessResponse) {}
   rpc DeleteQueue(platformcenter.projectmanager.DeleteQueueRequest) returns (aipilot.v2.common.SuccessResponse) {}
+
+  // freeze / unfreeze organization / project /queue
+  rpc FreezeUnfreeze(FreezeUnFreezeRequest) returns (aipilot.v2.common.SuccessResponse) {}
 }

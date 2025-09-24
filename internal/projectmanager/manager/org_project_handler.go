@@ -16,6 +16,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/projectmanager/dbmodel"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbcenter "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/projectmanager"
+	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/projectmanager"
 
 	"golang.org/x/exp/slices"
 	"gorm.io/gorm"
@@ -116,7 +117,7 @@ func (m *PMCManager) DeleteOrganization(
 			errMsg := "the organization does not exist or is in status that cannot be deleted"
 			logger.Errorf(errMsg)
 
-			return nil, errorrpc.NewRPCError(codes.FailDeleteOrganizationOnStatusFailure, errMsg)
+			return nil, errorrpc.NewRPCError(codes.FailDeleteOnStatusFailure, errMsg)
 		}
 		errMsg := fmt.Sprintf("failed on freeze organization %v DB operations: %s", id, err)
 		logger.Errorf(errMsg)
@@ -156,7 +157,7 @@ func (m *PMCManager) DeleteOrganization(
 			errMsg := "failed to update organization to 'deleting' status because the organization is not in frozen status"
 			logger.Errorf(errMsg)
 
-			return nil, errorrpc.NewRPCError(codes.FailDeleteOrganizationOnStatusFailure, errMsg)
+			return nil, errorrpc.NewRPCError(codes.FailDeleteOnStatusFailure, errMsg)
 		}
 
 		errMsg := fmt.Sprintf("failed on update organization status DB operations, detail: %s", err)
@@ -181,7 +182,7 @@ func (m *PMCManager) DeleteProject(ctx context.Context, id types.UUID) (reply *p
 			errMsg := fmt.Sprintf("the project %v does not exist or is in status that cannot be deleted", id)
 			logger.Errorf(errMsg)
 
-			return nil, errorrpc.NewRPCError(codes.FailDeleteProjectOnStatusFailure, errMsg)
+			return nil, errorrpc.NewRPCError(codes.FailDeleteOnStatusFailure, errMsg)
 		}
 
 		errMsg := fmt.Sprintf("failed on freeze project %v DB operations: %s", id, err)
@@ -254,10 +255,15 @@ func (m *PMCManager) AddMembers(ctx context.Context, request *pbcenter.ManageMem
 		// failed to add part users
 		if len(failedUserIDs) != len(request.MemberRolesList) {
 			if containUserErr {
-				return nil, errorrpc.NewRPCError(codes.FailAddSomeMembers,
-					fmt.Sprintf("failed to add following users %v: some user(s) already exist in the %s with different roles"+
-						"or users are not active in organization",
-						failedUserIDs, orgUnitType))
+				return nil, errorrpc.NewRPCError(
+					codes.FailAddSomeMembers,
+					fmt.Sprintf(
+						"failed to add following users %v: some user(s) already exist in the %s with different roles"+
+							"or users are not active in organization",
+						failedUserIDs,
+						orgUnitType,
+					),
+				)
 			}
 			return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
 				fmt.Sprintf("failed to add following users %v due to failed DB operation",
@@ -395,5 +401,132 @@ func (m *PMCManager) UpdateMember(ctx context.Context, request *pbcenter.ManageM
 	// todo - lxj call QM to update user's storage quota for project member update;
 	// if failed on quota update, returns related failure but do not rollback the updated roles anymore
 
+	return &pbcommon.SuccessResponse{}, nil
+}
+
+// Freeze organization or project or queue
+func (m *PMCManager) Freeze(ctx context.Context, request *pb.FreezeUnFreezeRequest) (*pbcommon.SuccessResponse, error) {
+	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+
+	logger.Debug("start freeze %s %v", request.OrgUnitType, request.OrgUnitId)
+
+	var err error
+	switch request.OrgUnitType {
+	case string(apicommon.Organization):
+		err = m.pmcDBModel.UpdateOrganizationStatus(
+			types.MustParseUUIDContainEmptyStr(request.OrgUnitId),
+			apicommon.FROZEN,
+			[]string{apicommon.ACTIVE, apicommon.FROZEN})
+	case string(apicommon.Project):
+		err = m.pmcDBModel.UpdateProjectStatus(
+			types.MustParseUUIDContainEmptyStr(request.OrgUnitId),
+			apicommon.FROZEN,
+			[]string{apicommon.ACTIVE, apicommon.FROZEN})
+	case string(apicommon.Queue):
+		err = m.pmcDBModel.UpdateQueueStatus(
+			types.MustParseUUIDContainEmptyStr(request.OrgUnitId),
+			apicommon.FROZEN,
+			[]string{apicommon.ACTIVE, apicommon.FROZEN})
+	}
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			errMsg := fmt.Sprintf("the %s %v does not exist or is in status that cannot be freezed",
+				request.OrgUnitType, request.OrgUnitId)
+			logger.Errorf(errMsg)
+
+			return nil, errorrpc.NewRPCError(codes.FailDeleteOnStatusFailure, errMsg)
+		}
+		errMsg := fmt.Sprintf("failed on freeze %s %v DB operations: %s", request.OrgUnitType, request.OrgUnitId, err)
+		logger.Errorf(errMsg)
+
+		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
+	}
+	return &pbcommon.SuccessResponse{}, nil
+}
+
+// Unfreeze organization or project or queue
+func (m *PMCManager) Unfreeze(
+	ctx context.Context,
+	request *pb.FreezeUnFreezeRequest,
+) (*pbcommon.SuccessResponse, error) {
+	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+
+	logger.Debug("start unfreeze %s %v", request.OrgUnitType, request.OrgUnitId)
+
+	var err error
+	switch request.OrgUnitType {
+	case string(apicommon.Organization):
+		err = m.pmcDBModel.UpdateOrganizationStatus(
+			types.MustParseUUIDContainEmptyStr(request.OrgUnitId),
+			apicommon.ACTIVE,
+			[]string{apicommon.FROZEN})
+	case string(apicommon.Project):
+		err = m.pmcDBModel.UpdateProjectStatus(
+			types.MustParseUUIDContainEmptyStr(request.OrgUnitId),
+			apicommon.ACTIVE,
+			[]string{apicommon.FROZEN})
+	case string(apicommon.Queue):
+		err = m.pmcDBModel.UpdateQueueStatus(
+			types.MustParseUUIDContainEmptyStr(request.OrgUnitId),
+			apicommon.ACTIVE,
+			[]string{apicommon.FROZEN})
+	}
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			errMsg := fmt.Sprintf("the %s %v does not exist or is in status that cannot be unfreezed",
+				request.OrgUnitType, request.OrgUnitId)
+			logger.Errorf(errMsg)
+
+			return nil, errorrpc.NewRPCError(codes.FailDeleteOnStatusFailure, errMsg)
+		}
+		errMsg := fmt.Sprintf("failed on unfreeze %s %v DB operations: %s", request.OrgUnitType, request.OrgUnitId, err)
+		logger.Errorf(errMsg)
+
+		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
+	}
+	return &pbcommon.SuccessResponse{}, nil
+}
+
+// UpdateOrgUnit update an organization or project
+func (m *PMCManager) UpdateOrgUnit(
+	ctx context.Context,
+	request *pbcenter.UpdateOrgUnitRequest,
+) (*pbcommon.SuccessResponse, error) {
+	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+
+	logger.Debug("start update %s %v", request.OrgUnitType, request.OrgUnitId)
+
+	var err error
+	switch request.OrgUnitType {
+	case api.ORG_UNIT_TYPE_ORGANIZATIONS:
+		err = m.pmcDBModel.UpdateOrganization(types.MustParseUUIDContainEmptyStr(request.OrgUnitId),
+			map[dbmodel.OrgUnitCommonColumn]interface{}{
+				dbmodel.Owner:       request.OwnerId,
+				dbmodel.Description: request.Description,
+			})
+	case api.ORG_UNIT_TYPE_PROJECTS:
+		err = m.pmcDBModel.UpdateProject(types.MustParseUUIDContainEmptyStr(request.OrgUnitId),
+			map[dbmodel.OrgUnitCommonColumn]interface{}{
+				dbmodel.Owner:       request.OwnerId,
+				dbmodel.Description: request.Description,
+			})
+	}
+	if err != nil {
+		if errors.Is(err, dbmodel.ErrOperationConstraintFailed) {
+			return nil, errorrpc.NewRPCError(codes.InvalidParams,
+				fmt.Sprintf("failed to update %s %v: %s",
+					request.OrgUnitType, request.OrgUnitId, err))
+		}
+
+		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
+			fmt.Sprintf("failed on update %s %v DB operations: %s",
+				request.OrgUnitType, request.OrgUnitId, err))
+	}
 	return &pbcommon.SuccessResponse{}, nil
 }

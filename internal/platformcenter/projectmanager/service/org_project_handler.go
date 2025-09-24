@@ -48,7 +48,7 @@ func (s *PlatformPMService) GetOrgUnitList(
 				"No organization is found with the query condition")
 		}
 
-		//convert the organization list to reply list
+		// convert the organization list to reply list
 		orgUnitInfoList := ConvertOrganizationInfoList(organizationInfoList)
 		return &pb.OrgUnitInfoList{
 			OrgUnitType: string(apicommon.Organization),
@@ -78,7 +78,7 @@ func (s *PlatformPMService) GetOrgUnitList(
 				"No project is found with the query condition")
 		}
 
-		//convert the project list to reply list
+		// convert the project list to reply list
 		orgUnitInfoList := ConvertProjectInfoList(projectInfoList)
 		return &pb.OrgUnitInfoList{
 			OrgUnitType: string(apicommon.Project),
@@ -158,16 +158,56 @@ func (s *PlatformPMService) GetMembers(ctx context.Context, request *pb.GetMembe
 }
 
 // GetAndCheckInStatus query the organization / project /queue's current status and check if it is with expected status
+// When checkAncestorOrgUnit = "true", need check the org-unit's ancestor org-units' status:
+//
+//	-- if check pass, returns the status of queried org-unit
+//	-- if check didn't pass, returns the status of org-unit which didn't pass the check
 func (s *PlatformPMService) GetAndCheckInStatus(
 	orgUnitType apicommon.EntityType,
 	orgUnitID types.UUID,
 	expectStatus []string,
+	checkAncestorOrgUnit bool,
 ) (string, error) {
-	var status string
-	var err error
+	var queriedOrgUnitStatus string
+	queryOrgUnitType := orgUnitType
+	queryOrgUnitID := orgUnitID
+	for index := 0; queryOrgUnitType != apicommon.Platform; index++ {
+		orgUnit, err := s.GetOrgUnit(queryOrgUnitType, queryOrgUnitID)
+		if err != nil {
+			return "", err
+		}
 
+		if !slices.Contains(expectStatus, orgUnit.Status) {
+			return orgUnit.Status, fmt.Errorf("the status %v is not in expected status %v",
+				orgUnit.Status, expectStatus)
+		}
+
+		if index == 0 {
+			// remember the queried org-unit's status and return it finally on success
+			queriedOrgUnitStatus = orgUnit.Status
+		}
+
+		if !checkAncestorOrgUnit {
+			return queriedOrgUnitStatus, nil
+		}
+
+		// set parent type and id then query parent in the next round
+		queryOrgUnitType = getParentOrgUnitType(queryOrgUnitType)
+		queryOrgUnitID = orgUnit.ParentID
+	}
+
+	return queriedOrgUnitStatus, nil
+}
+
+// GetOrgUnit query an organization / project /queue
+func (s *PlatformPMService) GetOrgUnit(
+	orgUnitType apicommon.EntityType,
+	orgUnitID types.UUID,
+) (
+	orgUnit *api.SimplifiedOrgUnitInfo,
+	err error,
+) {
 	var queryResult []*api.SimplifiedOrgUnitInfo
-
 	switch orgUnitType {
 	case apicommon.Organization:
 		queryResult, err = s.pmDBModel.GetOrganizationsWithIDs([]types.UUID{orgUnitID})
@@ -175,15 +215,18 @@ func (s *PlatformPMService) GetAndCheckInStatus(
 		queryResult, err = s.pmDBModel.GetProjectsWithIDs([]types.UUID{orgUnitID})
 	case apicommon.Queue:
 		queryResult, err = s.pmDBModel.GetQueuesWithIDs([]types.UUID{orgUnitID})
+	default:
+		return nil, errorsrpc.NewRPCError(codes.InvalidParams,
+			fmt.Sprintf("invalid org-unit type %s", orgUnitType))
 	}
 
 	if err != nil {
-		return "", errorsrpc.NewRPCError(codes.FailOnDBOperations,
+		return nil, errorsrpc.NewRPCError(codes.FailOnDBOperations,
 			fmt.Sprintf("failed on query %s DB operations, detail: %s", orgUnitType, err))
 	}
-
-	if !slices.Contains(expectStatus, queryResult[0].Status) {
-		return status, fmt.Errorf("the status %v is not in expected status [%v]", status, expectStatus)
+	if len(queryResult) == 0 {
+		return nil, errorsrpc.NewRPCError(codes.InvalidParams,
+			fmt.Sprintf("the %s %v does not exist", orgUnitType, orgUnitID))
 	}
-	return queryResult[0].Status, nil
+	return queryResult[0], nil
 }

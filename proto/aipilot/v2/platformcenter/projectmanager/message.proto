@@ -25,7 +25,7 @@ message CreateOrgUnitRequest{
     pattern: "^[a-zA-Z0-9\\p{Han}_.-]+$"}];
   int64 owner_id = 13  [(validate.rules).int64.gt = 0];
   string description = 14 [
-    (validate.rules).string = {max_len: 1000, ignore_empty: true}];
+    (validate.rules).string = {max_len: 500, ignore_empty: true, pattern: "^[\\p{Han}a-zA-Z0-9 ._-]*$"}];
   //compute quota
   repeated aipilot.v2.common.ComputingQuotaRequestItem computing_quota_item_list = 15 [(validate.rules).repeated.min_items = 1];
   //storage quota
@@ -105,7 +105,7 @@ message UpdateOrgUnitRequest{
 
   int64 owner_id = 13  [(validate.rules).int64.gt = 0];
   string description = 14 [
-    (validate.rules).string = {max_len: 1000, ignore_empty: true}];
+    (validate.rules).string = {max_len: 500, ignore_empty: true, pattern: "^[\\p{Han}a-zA-Z0-9 ._-]*$"}];
 }
 
 message FreezeUnFreezeRequest{
@@ -208,7 +208,7 @@ message CreateQueueRequest{
     max_len: 100,
     pattern: "^[a-zA-Z0-9_.-]+$"}];
   string description = 13 [
-    (validate.rules).string = {max_len: 1000, ignore_empty: true}];
+    (validate.rules).string = {max_len: 500, ignore_empty: true, pattern: "^[\\p{Han}a-zA-Z0-9 ._-]*$"}];
   //compute quota
   aipilot.v2.common.ComputingQuotaRequestItem computing_quota = 14 [(validate.rules).message.required=true];
 }
@@ -286,7 +286,7 @@ message UpdateQueueRequest{
   string queue_id = 12 [(validate.rules).string = {uuid: true}];
 
   string description = 13 [(validate.rules).string = {
-    max_len: 1000}];
+    max_len: 500, pattern: "^[\\p{Han}a-zA-Z0-9 ._-]*$"}];
 }
 
 message GetQueueMembersRequest{
@@ -425,4 +425,11 @@ message UserProjectList{
   aipilot.v2.common.PagingInfo page = 1;
 
   repeated UserOrganizationProjectList organization_project_list = 2;
+}
+
+message FreezeUnFreezeQueueRequest{
+  aipilot.v2.common.Header header= 1;
+
+  string project_id = 11 [(validate.rules).string = {uuid: true}];
+  string queue_id = 12 [(validate.rules).string = {uuid: true}];
 }

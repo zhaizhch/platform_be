@@ -290,7 +290,7 @@ func (s *RestSvcTestSuite) TestDelete() {
 				OrgUnitType: api.ORG_UNIT_TYPE_ORGANIZATIONS,
 				OrgUnitId:   testDeleteOrganizations[2].ID.String(),
 			},
-			expectErrCode: &codes.FailDeleteOrganizationOnStatusFailure,
+			expectErrCode: &codes.FailDeleteOnStatusFailure,
 		},
 		{
 			request: &pb.DeleteOrgUnitRequest{
@@ -314,7 +314,7 @@ func (s *RestSvcTestSuite) TestDelete() {
 				OrgUnitType: api.ORG_UNIT_TYPE_PROJECTS,
 				OrgUnitId:   testDeleteProjects[2].ID.String(),
 			},
-			expectErrCode: &codes.FailDeleteProjectOnStatusFailure,
+			expectErrCode: &codes.FailDeleteOnStatusFailure,
 		},
 	}
 
@@ -346,7 +346,7 @@ func (s *RestSvcTestSuite) TestDelete() {
 				Header:  headerWithAdmin,
 				QueueId: testDeleteQueues[2].ID.String(),
 			},
-			expectErrCode: &codes.FailDeleteQueueOnStatusFailure,
+			expectErrCode: &codes.FailDeleteOnStatusFailure,
 		},
 	}
 	for _, test := range tests2 {

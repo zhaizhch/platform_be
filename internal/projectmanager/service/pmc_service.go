@@ -28,7 +28,10 @@ type PMCService struct {
 }
 
 // NewPMCService just empty for now.
-func NewPMCService(components components.PlatformComponents, resourceClient client.ResourceClientOperation) (server.PlatformService, error) {
+func NewPMCService(
+	components components.PlatformComponents,
+	resourceClient client.ResourceClientOperation,
+) (server.PlatformService, error) {
 	pmcManager := manager.NewPMCManager(resourceClient, components.GetDB())
 	if pmcManager == nil {
 		panic(fmt.Errorf("failed to create PMCManager instance"))
@@ -55,27 +58,38 @@ func (s *PMCService) ServiceName() string {
 	return "PMCService"
 }
 
-func (s *PMCService) CreateOrgUnit(ctx context.Context, request *pbcenter.CreateOrgUnitRequest) (reply *pbcommon.SuccessResponse, err error) {
+// CreateOrgUnit create organization / project
+func (s *PMCService) CreateOrgUnit(
+	ctx context.Context,
+	request *pbcenter.CreateOrgUnitRequest,
+) (reply *pbcommon.SuccessResponse, err error) {
 	return s.pmcManager.CreateOrgUnit(ctx, request)
 }
 
 // UpdateOrgUnit - update an organization or a project
-func (s *PMCService) UpdateOrgUnit(ctx context.Context, request *pbcenter.UpdateOrgUnitRequest) (reply *pbcommon.SuccessResponse, err error) {
-	return &pbcommon.SuccessResponse{}, nil
+func (s *PMCService) UpdateOrgUnit(
+	ctx context.Context,
+	request *pbcenter.UpdateOrgUnitRequest,
+) (reply *pbcommon.SuccessResponse, err error) {
+	return s.pmcManager.UpdateOrgUnit(ctx, request)
 }
 
-// Freeze organization or project
-func (s *PMCService) Freeze(ctx context.Context, request *pbcenter.FreezeUnFreezeRequest) (reply *pbcommon.SuccessResponse, err error) {
-	return &pbcommon.SuccessResponse{}, nil
-}
-
-// Unfreeze organization or project
-func (s *PMCService) Unfreeze(ctx context.Context, request *pbcenter.FreezeUnFreezeRequest) (reply *pbcommon.SuccessResponse, err error) {
-	return &pbcommon.SuccessResponse{}, nil
+// FreezeUnfreeze freeze or unfreeze organization or project
+func (s *PMCService) FreezeUnfreeze(
+	ctx context.Context,
+	request *pbpmc.FreezeUnFreezeRequest,
+) (reply *pbcommon.SuccessResponse, err error) {
+	if request.Operation == "freeze" {
+		return s.pmcManager.Freeze(ctx, request)
+	}
+	return s.pmcManager.Unfreeze(ctx, request)
 }
 
 // ManageMembers - add/delete multiple members or modify one member's role
-func (s *PMCService) ManageMembers(ctx context.Context, request *pbcenter.ManageMembersRequest) (reply *pbcommon.SuccessResponse, err error) {
+func (s *PMCService) ManageMembers(
+	ctx context.Context,
+	request *pbcenter.ManageMembersRequest,
+) (reply *pbcommon.SuccessResponse, err error) {
 	switch request.Operation {
 	case apicommon.AddMemberOperation:
 		return s.pmcManager.AddMembers(ctx, request)
@@ -88,23 +102,35 @@ func (s *PMCService) ManageMembers(ctx context.Context, request *pbcenter.Manage
 	}
 }
 
-// DeleteOrgUnit
-func (s *PMCService) DeleteOrgUnit(ctx context.Context, request *pbcenter.DeleteOrgUnitRequest) (reply *pbcommon.SuccessResponse, err error) {
+// DeleteOrgUnit delete an organization / project
+func (s *PMCService) DeleteOrgUnit(
+	ctx context.Context,
+	request *pbcenter.DeleteOrgUnitRequest,
+) (reply *pbcommon.SuccessResponse, err error) {
 	return s.pmcManager.DeleteOrgUnit(ctx, request)
 }
 
-// CreateQueue
-func (s *PMCService) CreateQueue(ctx context.Context, request *pbcenter.CreateQueueRequest) (reply *pbcommon.SuccessResponse, err error) {
+// CreateQueue create a queue
+func (s *PMCService) CreateQueue(
+	ctx context.Context,
+	request *pbcenter.CreateQueueRequest,
+) (reply *pbcommon.SuccessResponse, err error) {
 	return s.pmcManager.CreateQueue(ctx, request)
 }
 
-// UpdateQueue
-func (s *PMCService) UpdateQueue(ctx context.Context, request *pbcenter.UpdateQueueRequest) (reply *pbcommon.SuccessResponse, err error) {
-	return &pbcommon.SuccessResponse{}, nil
+// UpdateQueue update a queue
+func (s *PMCService) UpdateQueue(
+	ctx context.Context,
+	request *pbcenter.UpdateQueueRequest,
+) (reply *pbcommon.SuccessResponse, err error) {
+	return s.pmcManager.UpdateQueue(ctx, request)
 }
 
 // ManageQueueMembers
-func (s *PMCService) ManageQueueMembers(ctx context.Context, request *pbcenter.ManageQueueMembersRequest) (reply *pbcommon.SuccessResponse, err error) {
+func (s *PMCService) ManageQueueMembers(
+	ctx context.Context,
+	request *pbcenter.ManageQueueMembersRequest,
+) (reply *pbcommon.SuccessResponse, err error) {
 	switch request.Operation {
 	case apicommon.AddMemberOperation:
 		return s.pmcManager.AddQueueMembers(ctx, request)
@@ -118,6 +144,9 @@ func (s *PMCService) ManageQueueMembers(ctx context.Context, request *pbcenter.M
 }
 
 // DeleteQueue
-func (s *PMCService) DeleteQueue(ctx context.Context, request *pbcenter.DeleteQueueRequest) (reply *pbcommon.SuccessResponse, err error) {
+func (s *PMCService) DeleteQueue(
+	ctx context.Context,
+	request *pbcenter.DeleteQueueRequest,
+) (reply *pbcommon.SuccessResponse, err error) {
 	return s.pmcManager.DeleteQueue(ctx, request)
 }

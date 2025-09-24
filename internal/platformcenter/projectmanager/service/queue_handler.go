@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	apicommon "gitlab.bjuci.io/platform-be/internal/api"
 
+	apicommon "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	errorsrpc "gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"

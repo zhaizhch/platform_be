@@ -18,8 +18,13 @@ func (dbm *pmcDBModel) CreateQueue(queue *api.Queue) error {
 	return nil
 }
 
-func (*pmcDBModel) UpdateQueue(id string, columnValues map[string]interface{}) error {
-	return nil
+func (dbm *pmcDBModel) UpdateQueue(id types.UUID, columnValues map[OrgUnitCommonColumn]interface{}) error {
+	updatedValues := make(map[string]interface{})
+	for key, value := range columnValues {
+		updatedValues[string(key)] = value
+	}
+
+	return dbm.db.Model(&api.Queue{}).Where("id=?", id).UpdateColumns(updatedValues).Error
 }
 
 func (dbm *pmcDBModel) DeleteQueue(id types.UUID) error {

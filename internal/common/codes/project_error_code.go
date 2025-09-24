@@ -30,18 +30,18 @@ var (
 	// FailCreateProject failed to create a project
 	FailCreateProject = Factory.RegisterCode(
 		"120107", "FailCreateProject", codes.InvalidArgument, http.StatusBadRequest)
-	// FailDeleteOrganizationOnStatusFailure organization is on status that cannot be deleted
-	FailDeleteOrganizationOnStatusFailure = Factory.RegisterCode(
-		"120108", "FailDeleteOrganizationOnStatusFailure", codes.InvalidArgument, http.StatusBadRequest)
+	// FailDeleteOnStatusFailure the org-unit is on status that cannot be deleted
+	FailDeleteOnStatusFailure = Factory.RegisterCode(
+		"120108", "FailDeleteOnStatusFailure", codes.InvalidArgument, http.StatusBadRequest)
 	// FailDeleteOrganizationWithProjects queue is on status that cannot be deleted
 	FailDeleteOrganizationWithProjects = Factory.RegisterCode(
 		"120109", "FailDeleteOrganizationWithProjects", codes.InvalidArgument, http.StatusBadRequest)
-	// FailDeleteProjectOnStatusFailure queue is on status that cannot be deleted
-	FailDeleteProjectOnStatusFailure = Factory.RegisterCode(
-		"120110", "FailDeleteProjectOnStatusFailure", codes.InvalidArgument, http.StatusBadRequest)
-	// FailDeleteQueueOnStatusFailure queue is on status that cannot be deleted
-	FailDeleteQueueOnStatusFailure = Factory.RegisterCode(
-		"120111", "FailDeleteQueueOnStatusFailure", codes.InvalidArgument, http.StatusBadRequest)
+	// FailFreezeOnStatusFailure failed to do freeze operation due to the current org-unit's status is not satisfied
+	FailFreezeOnStatusFailure = Factory.RegisterCode(
+		"120110", "FailFreezeOnStatusFailure", codes.InvalidArgument, http.StatusBadRequest)
+	// FailUnFreezeOnStatusFailure failed to do unfreeze operation due to the current org-unit's status is not satisfied
+	FailUnFreezeOnStatusFailure = Factory.RegisterCode(
+		"120111", "FailUnFreezeOnStatusFailure", codes.InvalidArgument, http.StatusBadRequest)
 	// InactiveUserOrOrgUnit the user is inactive or is operating an inactive organization/project/queue
 	InactiveUserOrOrgUnit = Factory.RegisterCode(
 		"120112", "InactiveUserOrOrgUnit", codes.InvalidArgument, http.StatusBadRequest)
@@ -66,4 +66,13 @@ var (
 	// FailRemoveAllMembers failed to add all members
 	FailRemoveAllMembers = Factory.RegisterCode(
 		"120119", "FailRemoveAllMembers", codes.InvalidArgument, http.StatusBadRequest)
+	// FailAddMemberOnStatusFailure failed to do add member operation due to the current org-unit's status is not satisfied
+	FailAddMemberOnStatusFailure = Factory.RegisterCode(
+		"120120", "FailAddMemberOnStatusFailure", codes.InvalidArgument, http.StatusBadRequest)
+	// FailRemoveMemberOnStatusFailure failed to do remove member operation due to the current status is not satisfied
+	FailRemoveMemberOnStatusFailure = Factory.RegisterCode(
+		"120121", "FailRemoveMemberOnStatusFailure", codes.InvalidArgument, http.StatusBadRequest)
+	// FailModifyMemberOnStatusFailure failed to do update member operation due to the current status is not satisfied
+	FailModifyMemberOnStatusFailure = Factory.RegisterCode(
+		"120122", "FailModifyMemberOnStatusFailure", codes.InvalidArgument, http.StatusBadRequest)
 )
