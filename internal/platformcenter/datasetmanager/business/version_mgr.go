@@ -64,6 +64,7 @@ func (vm *versionManager) UploadVersionFile(
 			"version status must be EMPTY or UPLOADING, current status: "+string(version.Status))
 	}
 
+	// TODO: wy nginx的服务需要mount pvc路径，保证nginx上传路径与worker移动路径在同一文件系统
 	// Prepare the request for the worker client with all required parameters
 	workerReq := workerclient.UploadFilesRequest{
 		SourceID:         version.SourceID,           // 最终存储路径ID

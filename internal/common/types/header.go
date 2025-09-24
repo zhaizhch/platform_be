@@ -136,37 +136,41 @@ func GetTraceInfo(in *common.Header) (traceID string, debug bool) {
 	return traceID, debug
 }
 
-// ValidateUploadHeader validates header for upload
-func ValidateUploadHeader(header *common.Header) error {
-	if header == nil {
-		return errors.NewRPCError(codes.InvalidArguments, "header is required")
+// UploadHeaderInfo 包含上传头文件的信息
+type UploadHeaderInfo struct {
+	OriginalFileName string
+	FileName         string
+	FileSize         int32
+}
+
+// ValidateAndGetUploadHeader 验证上传头文件并提取信息
+// 如果验证失败，返回错误信息；如果验证成功，返回提取的信息
+func ValidateAndGetUploadHeader(header *common.Header) (*UploadHeaderInfo, error) {
+	if header == nil || header.Upload == nil {
+		return nil, errors.NewRPCError(codes.InvalidArguments, "header or header.upload is required")
 	}
 
 	upload := header.Upload
-	if upload == nil {
-		return errors.NewRPCError(codes.InvalidArguments, "header.upload is required")
-	}
 
+	// 验证必需字段
 	if upload.XOriginalFileName == "" {
-		return errors.NewRPCError(codes.InvalidArguments, "header.upload.XOriginalFileName is required")
+		return nil, errors.NewRPCError(codes.InvalidArguments, "header.upload.XOriginalFileName is required")
 	}
 
 	if upload.XFileName == "" {
-		return errors.NewRPCError(codes.InvalidArguments, "header.upload.XFileName is required")
+		return nil, errors.NewRPCError(codes.InvalidArguments, "header.upload.XFileName is required")
 	}
 
 	if upload.XFileSizeBytes == nil {
-		return errors.NewRPCError(codes.InvalidArguments, "header.upload.XFileSizeBytes is required")
+		return nil, errors.NewRPCError(codes.InvalidArguments, "header.upload.XFileSizeBytes is required")
 	}
 
-	return nil
-}
+	// 提取信息并返回
+	info := &UploadHeaderInfo{
+		OriginalFileName: upload.GetXOriginalFileName(),
+		FileName:         upload.GetXFileName(),
+		FileSize:         upload.GetXFileSizeBytes(),
+	}
 
-// GetUploadHeaderInfo get header info by pbcommon.Header and return
-// It extracts the original file name, file name, and file size from the upload header
-func GetUploadHeaderInfo(in *common.Header) (originalFileName string, fileName string, fileSize int64) {
-	originalFileName = in.GetUpload().GetXOriginalFileName()
-	fileName = in.GetUpload().GetXFileName()
-	fileSize = in.GetUpload().GetXFileSizeBytes()
-	return originalFileName, fileName, fileSize
+	return info, nil
 }

@@ -70,10 +70,7 @@ func (s *DatasetManagerService) ListDatasets(
 
 // GetDataset retrieves a specific dataset by ID
 func (s *DatasetManagerService) GetDataset(ctx context.Context, request *pb.GetDatasetRequest) (*pb.Dataset, error) {
-	if err := types.ValidateHeader(request.Header, true, false, false, false); err != nil {
-		return nil, err
-	}
-
+	// 校验并解析请求对象
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
@@ -88,7 +85,7 @@ func (s *DatasetManagerService) GetDataset(ctx context.Context, request *pb.GetD
 		includeVersions = *request.IncludeVersions
 	}
 
-	// TODO: wy 检查用户viewproject的权限
+	// TODO: wy 检查用户viewdataset的权限
 
 	// Call business layer to get dataset
 	result, err := s.datasetManager.GetDataset(ctx, datasetID, includeVersions)

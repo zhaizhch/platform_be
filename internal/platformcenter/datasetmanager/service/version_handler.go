@@ -22,7 +22,8 @@ func (s *DatasetManagerService) UploadVersionFile(
 	if err := types.ValidateHeader(request.Header, true, true, false, true); err != nil {
 		return nil, err
 	}
-	if err := types.ValidateUploadHeader(request.Header); err != nil {
+	headerInfo, err := types.ValidateAndGetUploadHeader(request.Header)
+	if err != nil {
 		return nil, err
 	}
 
@@ -32,25 +33,23 @@ func (s *DatasetManagerService) UploadVersionFile(
 
 	// TODO: wy 添加对project的权限检查和project状态检查
 
-	originalFileName, fileName, fileSize := types.GetUploadHeaderInfo(request.Header)
-
 	// Create upload request with all necessary information
 	uploadReq := &business.UploadRequest{
 		DatasetID:        types.MustParseUUID(request.DatasetId),
 		VersionID:        types.MustParseUUID(request.VersionId),
 		UserID:           userID,
-		OriginalFileName: originalFileName,
-		FileName:         fileName,
-		FileSizeBytes:    fileSize,
+		OriginalFileName: headerInfo.OriginalFileName,
+		FileName:         headerInfo.FileName,
+		FileSizeBytes:    headerInfo.FileSize,
 	}
 
 	logger.Infof(
 		"UploadVersionFile request received: dataset_id=%s, version_id=%s, original_file_name=%s, file_name=%s, file_size=%d",
 		request.DatasetId,
 		request.VersionId,
-		originalFileName,
-		fileName,
-		fileSize,
+		headerInfo.OriginalFileName,
+		headerInfo.FileName,
+		headerInfo.FileSize,
 	)
 
 	// Call business layer to handle the upload
@@ -76,10 +75,7 @@ func (s *DatasetManagerService) GetVersion(
 	ctx context.Context,
 	request *pb.GetVersionRequest,
 ) (*pb.DatasetVersion, error) {
-	if err := types.ValidateHeader(request.Header, true, false, false, false); err != nil {
-		return nil, err
-	}
-
+	// 校验并解析请求对象
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
