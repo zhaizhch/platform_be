@@ -42,4 +42,11 @@ var (
 		codes.DeadlineExceeded,
 		http.StatusRequestTimeout,
 	)
+	// GetFQINFailed failed to get image FQIN
+	GetFQINFailed = Factory.RegisterCode(
+		"090106",
+		"GetFQINFailed",
+		codes.Internal,
+		http.StatusInternalServerError,
+	)
 )

@@ -167,11 +167,6 @@ func TestService_UnimplementedRPCs_NoPanic_Coverage(t *testing.T) {
 		t.Fatalf("DeleteImage should return (nil, nil) for unimplemented: resp=%v err=%v", resp, err)
 	}
 
-	// GetImageFQIN
-	if resp, err := svc.GetImageFQIN(context.Background(), &proto.GetImageFQINRequest{}); resp != nil || err != nil {
-		t.Fatalf("GetImageFQIN should return (nil, nil) for unimplemented: resp=%v err=%v", resp, err)
-	}
-
 	// CleanupImages
 	if resp, err := svc.CleanupImages(context.Background(), &proto.CleanupImagesRequest{}); resp != nil || err != nil {
 		t.Fatalf("CleanupImages should return (nil, nil) for unimplemented: resp=%v err=%v", resp, err)

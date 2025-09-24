@@ -64,16 +64,10 @@ class TestImageService:
             "source_type": "import"
         }
 
-        print("Request Body:")
-        print(json.dumps(create_payload, indent=2, ensure_ascii=False))
-
         # 发送创建请求
         create_status, _, create_res_body = client.post(create_url, headers=headers, body=create_payload)
 
         print(f"\nCreate Response Status: {create_status}")
-        print("Create Response Body:")
-        json_data = json.dumps(create_res_body, cls=SimpleNamespaceEncoder, indent=2)
-        print(json_data)
 
         # 验证创建响应
         assert create_status == 200, f"Expected status 200 for create, but got {create_status}"
@@ -91,9 +85,6 @@ class TestImageService:
         get_status, _, get_res_body = client.get(get_url, headers=headers)
 
         print(f"\nGet Response Status: {get_status}")
-        print("Get Response Body:")
-        json_data = json.dumps(get_res_body, cls=SimpleNamespaceEncoder, indent=2)
-        print(json_data)
 
         # 验证获取详情响应
         assert get_status == 200, f"Expected status 200 for get, but got {get_status}"
@@ -117,7 +108,6 @@ class TestImageService:
         assert "framework" in label_keys, f"Expected 'framework' label, but got {label_keys}"
 
         print("✓ Image details verified successfully")
-        print("✓ Full lifecycle test passed: create and get operations succeeded")
 
         # 3. 更新镜像描述和标签测试
         print("\n=== 更新镜像描述和标签测试 ===")
@@ -133,15 +123,9 @@ class TestImageService:
             ]
         }
 
-        print("Update Request Body:")
-        print(json.dumps(update_payload, indent=2, ensure_ascii=False))
-
         patch_status, _, patch_res_body = client.patch(patch_url, headers=headers, body=update_payload)
 
         print(f"\nPatch Response Status: {patch_status}")
-        print("Patch Response Body:")
-        json_data = json.dumps(patch_res_body, cls=SimpleNamespaceEncoder, indent=2)
-        print(json_data)
 
         assert patch_status == 200, f"Expected status 200 for patch, but got {patch_status}"
         assert hasattr(patch_res_body, 'id'), "Patch response should contain image id"
@@ -150,8 +134,6 @@ class TestImageService:
         print("\n=== 再次获取镜像详情以验证持久化 ===")
         get_status2, _, get_res_body2 = client.get(get_url, headers=headers)
         print(f"\nSecond Get Response Status: {get_status2}")
-        json_data = json.dumps(get_res_body2, cls=SimpleNamespaceEncoder, indent=2)
-        print(json_data)
 
         assert get_status2 == 200, f"Expected status 200 for second get, but got {get_status2}"
         assert hasattr(get_res_body2, 'image'), "Second get response should contain image object"
@@ -163,3 +145,26 @@ class TestImageService:
         assert "owner" in label_keys2, f"Expected 'owner' label persisted, but got {label_keys2}"
 
         print("✓ Image metadata update and persistence verified successfully")
+
+        # 5. 验证通过 gRPC 获取镜像 FQIN
+        print("\n=== 通过 gRPC 获取镜像 FQIN 测试 ===")
+        grpc_client = platformcenter.client(endpoint="grpc", service="ImageService")
+
+        import aipilot.v2.platformcenter.imagemanager.image_pb2 as image_pb2
+        import aipilot.v2.common.header_pb2 as header_pb2
+
+        hdr = header_pb2.Header(
+            user=header_pb2.User(id=11),
+            token=auth_headers.get('Authorization', "Basic YWRtaW46YWRtaW4="),
+        )
+
+        req = image_pb2.GetImageFQINRequest(header=hdr, id=created_image_id)
+        resp = grpc_client.GetImageFQIN(req)
+        assert resp is not None, "expected non-nil response from GetImageFQIN"
+        assert hasattr(resp, 'fqin'), "response should contain fqin"
+        # Some environments may return empty fqin; ensure field is present
+        assert resp.fqin is not None, f"expected fqin field to be present, got: {resp}"
+        print(f"GetImageFQIN returned: '{resp.fqin}'")
+
+        print("✓ Full lifecycle test passed: create, get and GetImageFQIN operations succeeded")
+

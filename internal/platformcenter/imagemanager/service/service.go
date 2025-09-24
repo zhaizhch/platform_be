@@ -249,11 +249,22 @@ func (h *Service) DeleteImage(
 
 // GetImageFQIN 返回镜像的 FQIN（全限定镜像名），TODO: 具体实现待完成。
 func (h *Service) GetImageFQIN(
-	_ context.Context,
-	_ *proto.GetImageFQINRequest,
+	ctx context.Context,
+	req *proto.GetImageFQINRequest,
 ) (*proto.GetImageFQINResponse, error) {
-	// TODO: 实现获取镜像FQIN的逻辑
-	return nil, nil
+	imageID := types.MustParseUUID(req.Id)
+	_, _, _, traceID := types.GetHeaderInfo(req.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, 0)
+	logger := trace.GetLogger(ctx)
+	logger.Infof("received a request to get image FQIN with image ID: %s", req.GetId())
+
+	fqin, err := h.internalService.GetFQIN(imageID)
+	if err != nil {
+		logger.Errorf("failed to get image FQIN: %v", err)
+		return nil, errors.NewRPCError(codes.GetFQINFailed, fmt.Sprintf("failed to get image FQIN: %v", err))
+	}
+
+	return &proto.GetImageFQINResponse{Fqin: fqin}, nil
 }
 
 // CleanupImages 清理指定范围的镜像（TODO: 具体实现待完成）。
