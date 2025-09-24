@@ -3,6 +3,7 @@ package manager
 import (
 	"context"
 	"fmt"
+	"strconv"
 
 	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
@@ -301,22 +302,35 @@ func (m *InternalQuotaManager) SaveUserStorageQuota(request *pbcenter.UserStorag
 				userID, usedNode.GetQuota().AssetStorageUsed, request.AssetStorageQuotaGib)
 		}
 	}
-	// 5. update user's storage quota in cache and db
-	// update user's storage quota in db
-	if err := m.updateStorageQuotaInDB(string(commonapi.User), userID, &pbcommon.StorageQuota{
-		DevelopmentQuota: &pbcommon.StorageQuotaMeta{
-			TotalQuota: request.DevelopmentStorageQuotaGib,
-		},
-		AssetQuota: &pbcommon.StorageQuotaMeta{
-			TotalQuota: request.AssetStorageQuotaGib,
-		},
-	}); err != nil {
-		return err
-	}
+
 	// if don't exist in cache, create a new node and add it to the parent node
 	// else update the existing node's quota in cache
 	currentNode := parentNode.FindNodeByID(userID)
 	if currentNode == nil {
+		// first create user's storage quota in db
+		userStorageQuotaList := []*api.QuotaStorageItem{
+			{
+				OrganizationID:   types.MustParseUUID(request.OrganizationId),
+				ProjectID:        types.MustParseUUID(request.ProjectId),
+				UserID:           request.UserId,
+				StorageQuotaGiB:  request.AssetStorageQuotaGib,
+				OwnerType:        string(commonapi.User),
+				OwnerID:          strconv.FormatInt(request.UserId, 10),
+				StorageQuotaType: string(api.StorageQuotaTypeAsset),
+			},
+			{
+				OrganizationID:   types.MustParseUUID(request.OrganizationId),
+				ProjectID:        types.MustParseUUID(request.ProjectId),
+				UserID:           request.UserId,
+				StorageQuotaGiB:  request.DevelopmentStorageQuotaGib,
+				OwnerType:        string(commonapi.User),
+				OwnerID:          strconv.FormatInt(request.UserId, 10),
+				StorageQuotaType: string(api.StorageQuotaTypeDevelopment),
+			},
+		}
+		if err := m.accessor.SaveStorageQuotas(m.db, userStorageQuotaList); err != nil {
+			return err
+		}
 		chileNode := node.BuildStorageNode(
 			userID,
 			commonapi.EntityIntUser,
@@ -328,6 +342,19 @@ func (m *InternalQuotaManager) SaveUserStorageQuota(request *pbcenter.UserStorag
 		chileNode.Lock() // parentNode.UnlockRelatedNode will unlock it
 		parentNode.AddChild(chileNode)
 	} else {
+		// 5. update user's storage quota in cache and db
+		// update user's storage quota in db
+		if err := m.updateStorageQuotaInDB(string(commonapi.User), strconv.FormatInt(request.UserId, 10),
+			&pbcommon.StorageQuota{
+				DevelopmentQuota: &pbcommon.StorageQuotaMeta{
+					TotalQuota: request.DevelopmentStorageQuotaGib,
+				},
+				AssetQuota: &pbcommon.StorageQuotaMeta{
+					TotalQuota: request.AssetStorageQuotaGib,
+				},
+			}); err != nil {
+			return err
+		}
 		currentNode.SetQuota(&node.StorageQuota{
 			AssetStorageQuota:       request.AssetStorageQuotaGib,
 			DevelopmentStorageQuota: request.DevelopmentStorageQuotaGib,

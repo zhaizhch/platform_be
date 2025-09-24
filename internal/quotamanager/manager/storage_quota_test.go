@@ -263,6 +263,14 @@ func (suite *QuotaManagerSuite) TestUpdateStorageQuota() {
 		AssetStorageQuotaGib:       200,
 	})
 	suite.Nil(err)
+	storageItems, err = suite.manager.accessor.ListStorageQuotas(suite.DB(), &dbmodel.StorageQuotaQueryParam{
+		BaseQueryParams: dbmodel.BaseQueryParams{
+			EntityType:  api2.User,
+			EntityIDStr: "1001",
+		},
+	})
+	suite.Nil(err)
+	suite.Len(storageItems, 2)
 	// 为用户2分配400 +400，超过可用存储配额，报错
 	err = suite.manager.SaveUserStorageQuota(&pb.UserStorageQuota{
 		UserId:                     1002,

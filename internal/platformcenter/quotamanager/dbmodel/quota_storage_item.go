@@ -38,7 +38,10 @@ func (q *quotaAccessor) DeleteStorageQuotas(db *gorm.DB, param *StorageQuotaQuer
 		query = query.Where("owner_type = ?", param.EntityType)
 	}
 	if !param.EntityID.IsEmpty() {
-		query = query.Where("owner_id = ?", param.EntityID)
+		query = query.Where("owner_id = ?", param.EntityID.String())
+	}
+	if param.EntityIDStr != "" {
+		query = query.Where("owner_id = ?", param.EntityIDStr)
 	}
 	// Development Asset Share
 	if param.StorageQuotaType != "" {

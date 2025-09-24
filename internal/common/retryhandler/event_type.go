@@ -14,4 +14,8 @@ const (
 	VolcanoQueueCreateRetryType = 3
 	// VolcanoQueueUpdateRetryType for volcano queue update
 	VolcanoQueueUpdateRetryType = 4
+	// DeleteComputingQuotaRetryType = 5
+	DeleteComputingQuotaRetryType RetryType = 5
+	// DeleteStorageQuotaRetryType = 6
+	DeleteStorageQuotaRetryType RetryType = 6
 )

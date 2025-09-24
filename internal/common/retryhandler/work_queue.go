@@ -145,7 +145,7 @@ func (eh *RetryHandler) getWorkerQueue(key string) workqueue.TypedRateLimitingIn
 
 // AddReq func
 func AddReq(c *Config) {
-	instance.getWorkerQueue(time.Now().String()).Add(c)
+	instance.getWorkerQueue(c.key).Add(c)
 }
 
 // GetInstance func, just for testing

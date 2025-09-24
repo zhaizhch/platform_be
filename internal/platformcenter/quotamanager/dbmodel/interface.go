@@ -21,16 +21,16 @@ type QuotaAccessor interface {
 	ListComputeQuotaItems(db *gorm.DB, params *QuotaQueryParams) ([]*api.QuotaComputingItem, error)
 	// UpdateComputeQuotaItems updates computing quota items in the database
 	UpdateComputeQuotaItems(db *gorm.DB, quotaItems []*api.QuotaComputingItem) error
-	// DeleteComputeQuotaItems deletes computing quota items from the database
-	DeleteComputeQuotaItems(db *gorm.DB, quotaItems []*api.QuotaComputingItem) error
+	// DeleteComputeQuotaItems deletes computing quota items based on various parameters
+	DeleteComputeQuotaItems(db *gorm.DB, params *QuotaQueryParams) error
 
 	//relationship
 	// CreateQuotaOwnerBinding creates a new quota owner binding in the database
 	CreateQuotaOwnerBinding(db *gorm.DB, quotaOwnerBinding *api.QuotaOwnerBinding) error
 	// ListQuotaOwnerBindings lists quota owner bindings based on various parameters
 	ListQuotaOwnerBindings(db *gorm.DB, params *QuotaQueryParams) ([]*api.QuotaOwnerBinding, error)
-	// DeleteQuotaOwnerBinding deletes an existing quota owner binding from the database
-	DeleteQuotaOwnerBinding(db *gorm.DB, quotaOwnerBinding *api.QuotaOwnerBinding) error
+	// DeleteQuotaOwnerBinding deletes quota owner bindings based on various parameters
+	DeleteQuotaOwnerBinding(db *gorm.DB, params *QuotaQueryParams) error
 
 	// quota package
 	// ListQuotaPackages lists quota packages based on various parameters

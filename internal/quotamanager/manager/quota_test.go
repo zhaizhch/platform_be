@@ -13,7 +13,9 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/manager"
+	cache "gitlab.bjuci.io/platform-be/internal/quotamanager/cache/computing_quota_cache"
 	node2 "gitlab.bjuci.io/platform-be/internal/quotamanager/cache/node"
+	storagequotacache "gitlab.bjuci.io/platform-be/internal/quotamanager/cache/storage_quota_cache"
 	"gitlab.bjuci.io/platform-be/internal/storagemanager/filesystem/mock"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbcenter "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
@@ -47,9 +49,13 @@ func (suite *QuotaManagerSuite) SetupSuite() {
 	})
 	suite.manager = NewInternalQuotaManager(suite.DB(), fileSystem, resourceClient, NewFakeJobManager())
 	suite.externalManager = manager.NewQuotaManager(suite.DB())
+	suite.manager.computingQuotaCache.(*cache.ComputingQuotaCache).InitForUT()
+	suite.manager.storageQuotaCache = &storagequotacache.StorageQuotaCache{}
 }
 
 func (suite *QuotaManagerSuite) TearDownSuite() {
+	suite.manager.computingQuotaCache.(*cache.ComputingQuotaCache).InitForUT()
+	suite.manager.storageQuotaCache = &storagequotacache.StorageQuotaCache{}
 	suite.DatabaseSuite.TearDownSuite()
 }
 

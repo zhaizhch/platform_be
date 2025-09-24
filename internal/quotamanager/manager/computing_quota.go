@@ -11,6 +11,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/dbmodel"
 	"gitlab.bjuci.io/platform-be/internal/quotamanager/cache/node"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbcenter "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
@@ -135,7 +136,7 @@ func (m *InternalQuotaManager) updateComputingQuota(
 	entityQuota *pbcenter.EntityQuota,
 ) error {
 	logger := trace.GetLogger(ctx)
-	toDeleteItems, toUpdateItems := m.getUpdateComputingQuota(node, newQuota)
+	toDeleteItemIDs, toUpdateItems := m.getUpdateComputingQuota(node, newQuota)
 	volcanoQueue, err := m.resourceClient.GetQueue(ctx, node.GetID().String(), true)
 	if err != nil {
 		logger.Errorf("get volcano queue error: %v", err)
@@ -148,7 +149,9 @@ func (m *InternalQuotaManager) updateComputingQuota(
 		return fmt.Errorf("update volcano queue's quota error: %w", err)
 	}
 	err = m.db.Transaction(func(tx *gorm.DB) error {
-		if deleteErr := m.accessor.DeleteComputeQuotaItems(tx, toDeleteItems); deleteErr != nil {
+		if deleteErr := m.accessor.DeleteComputeQuotaItems(tx, &dbmodel.QuotaQueryParams{
+			IDs: toDeleteItemIDs,
+		}); deleteErr != nil {
 			return deleteErr
 		}
 		if updateErr := m.accessor.UpdateComputeQuotaItems(tx, toUpdateItems); updateErr != nil {
@@ -177,9 +180,9 @@ func (m *InternalQuotaManager) updateComputingQuota(
 func (m *InternalQuotaManager) getUpdateComputingQuota(
 	node *node.TreeNode[api.PriorityComputingQuotaMap, types.UUID],
 	newQuota api.PriorityComputingQuotaMap,
-) (toDeleteItems, toUpdateItems []*api.QuotaComputingItem) {
+) (toDeleteItemIDs []types.UUID, toUpdateItems []*api.QuotaComputingItem) {
 	// original has but not in new -> delete
-	toDeleteItems = make([]*api.QuotaComputingItem, 0)
+	toDeleteItemIDs = make([]types.UUID, 0)
 	// new has -> update (create is one of the case)
 	toUpdateItems = make([]*api.QuotaComputingItem, 0)
 	for priority, originalQuota := range node.GetQuota() {
@@ -187,7 +190,7 @@ func (m *InternalQuotaManager) getUpdateComputingQuota(
 		if !ok {
 			// machineModels' of the priority don't have, all originalQuota need to be deleted
 			for _, item := range originalQuota {
-				toDeleteItems = append(toDeleteItems, &item.QuotaComputingItem)
+				toDeleteItemIDs = append(toDeleteItemIDs, item.QuotaComputingItem.ID)
 			}
 			continue
 		}
@@ -195,7 +198,7 @@ func (m *InternalQuotaManager) getUpdateComputingQuota(
 			newDetail, ok := newQuotaAtPriority[machineModel]
 			if !ok {
 				// originalDetail need to be deleted
-				toDeleteItems = append(toDeleteItems, &originalDetail.QuotaComputingItem)
+				toDeleteItemIDs = append(toDeleteItemIDs, originalDetail.QuotaComputingItem.ID)
 				continue
 			}
 			// exist in both, update
@@ -227,5 +230,5 @@ func (m *InternalQuotaManager) getUpdateComputingQuota(
 			}
 		}
 	}
-	return toDeleteItems, toUpdateItems
+	return toDeleteItemIDs, toUpdateItems
 }

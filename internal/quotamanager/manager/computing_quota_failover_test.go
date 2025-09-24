@@ -243,11 +243,14 @@ func (suite *ComputingQuotaManagerSuite) TestRestoreQuotaNode() {
 	suite.Equal(int32(80), totalQuota[queueQuotaID][api.Guaranteed]["A100"].CpuCores)
 	suite.Equal(int64(800), totalQuota[queueQuotaID][api.Guaranteed]["A100"].HostMemMiB)
 	// 测试usedQuota
+	newQueueQuotaID, err := suite.manager.computingQuotaCache.
+		GetQuotaIDByEntityID("00000000-0000-0000-0000-000000000004")
+	suite.Nil(err)
 	usedQuota := suite.manager.computingQuotaCache.GetUsedQuota()
 	suite.NotEmpty(usedQuota)
-	suite.Equal(int32(1), usedQuota[queueQuotaID][api.Guaranteed]["A100"].AcceleratorCount)
-	suite.Equal(int32(10), usedQuota[queueQuotaID][api.Guaranteed]["A100"].CpuCores)
-	suite.Equal(int64(100), usedQuota[queueQuotaID][api.Guaranteed]["A100"].HostMemMiB)
+	suite.Equal(int32(1), usedQuota[types.MustParseUUID(newQueueQuotaID)][api.Guaranteed]["A100"].AcceleratorCount)
+	suite.Equal(int32(10), usedQuota[types.MustParseUUID(newQueueQuotaID)][api.Guaranteed]["A100"].CpuCores)
+	suite.Equal(int64(100), usedQuota[types.MustParseUUID(newQueueQuotaID)][api.Guaranteed]["A100"].HostMemMiB)
 	// 测试树结构
 	root := suite.manager.computingQuotaCache.GetQuotaRootNode()
 	suite.NotNil(root)
