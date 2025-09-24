@@ -49,6 +49,7 @@ func (r *TrainServiceRepo) Delete(ctx context.Context, tx *gorm.DB, task *entity
 }
 
 // Update 更新一条训练微调任务记录。
+// todo 需要把更新逻辑前置到manager层
 func (r *TrainServiceRepo) Update(ctx context.Context, tx *gorm.DB, task *entity.TrainDetailEntity) error {
 	// 构建需要更新的字段映射
 	updates := r.buildUpdateFields(task)
