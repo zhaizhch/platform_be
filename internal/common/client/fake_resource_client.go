@@ -14,6 +14,7 @@ import (
 // FakeResourceClient struct
 type FakeResourceClient struct {
 	StartInformer bool
+	QueueList     []v1beta1.Queue
 }
 
 // CanStartInformer start informer or not
@@ -68,4 +69,9 @@ func (frc *FakeResourceClient) DeleteQueue(ctx context.Context, queueName string
 // GetQueue query a volcano queue
 func (frc *FakeResourceClient) GetQueue(ctx context.Context, queueName string, failOnNotExist bool) (*v1beta1.Queue, error) {
 	return &v1beta1.Queue{}, nil
+}
+
+// ListQueue list volcano queues
+func (frc *FakeResourceClient) ListQueue(ctx context.Context) ([]v1beta1.Queue, error) { //nolint // fake func
+	return frc.QueueList, nil
 }

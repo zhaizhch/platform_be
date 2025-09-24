@@ -1,7 +1,7 @@
 package api
 
 // EntityIntType define the integer type for entity types.
-type EntityIntType int
+type EntityIntType = int
 
 // EntityIntType defines the integer values for different entity types.
 const (

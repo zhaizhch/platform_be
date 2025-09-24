@@ -3,6 +3,7 @@ package api
 import (
 	"fmt"
 
+	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 )
@@ -169,6 +170,29 @@ func (qdl *QuotaDetailList) ToPriorityComputingResourceMap() PriorityComputingQu
 		par[quotaDetail.Priority][quotaDetail.MachineModel] = quotaDetail
 	}
 	return par
+}
+
+// GroupQuotaItemByQuotaID group quota item by quotaID
+func GroupQuotaItemByQuotaID(items QuotaDetailList) map[types.QuotaID]QuotaDetailList {
+	groups := make(map[types.QuotaID]QuotaDetailList, len(items))
+	for _, item := range items {
+		groups[item.QuotaComputingItem.QuotaID] = append(groups[item.QuotaComputingItem.QuotaID], item)
+	}
+	return groups
+}
+
+// GroupQuotaItemByEntityType group quota item by quotaID first and then by entity type
+func GroupQuotaItemByEntityType(items QuotaDetailList) map[commonapi.EntityType]map[types.QuotaID]QuotaDetailList {
+	reply := make(map[commonapi.EntityType]map[types.QuotaID]QuotaDetailList, 4)
+	for _, item := range items {
+		entityType := commonapi.EntityType(item.OwnerType)
+		if _, ok := reply[entityType]; !ok {
+			reply[entityType] = make(map[types.QuotaID]QuotaDetailList, len(items))
+		}
+		reply[entityType][item.QuotaComputingItem.QuotaID] = append(reply[entityType][item.QuotaComputingItem.QuotaID],
+			item)
+	}
+	return reply
 }
 
 // ComputingQuotaItemList is a slice of QuotaComputingItem, providing methods to convert

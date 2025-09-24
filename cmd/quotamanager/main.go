@@ -10,6 +10,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/storagemanager/filesystem"
 	"gitlab.bjuci.io/platform-be/internal/storagemanager/filesystem/local"
 	"gitlab.bjuci.io/platform-be/internal/storagemanager/filesystem/mock"
+	pbjob "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
 
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
@@ -91,9 +92,13 @@ func main() {
 		fileSystem = local.NewLocal(args.HostRoot)
 	}
 
+	// TODO: zhaizhicheng get jobClient
+	var jobClient pbjob.JobManagerServiceClient
 	quotaService, _ := service.NewQuotaManagerService(quotaServer.GetComponents().GetDB(),
 		fileSystem,
-		quotaServer.GetResourceClient())
+		quotaServer.GetResourceClient(),
+		jobClient,
+	)
 	pmcService, _ := pmcsrv.NewPMCService(quotaServer.GetComponents(), quotaServer.GetResourceClient())
 
 	quotaServer.RegisterService(quotaService)

@@ -66,6 +66,20 @@ func (r *ResourceSpec) AddPbResourceSpec(resourceSpec *pbcommon.ComputingResourc
 	})
 }
 
+// IsEqual compare two ResourceSpec, return true if equal
+func (r *ResourceSpec) IsEqual(v v1.ResourceList) bool {
+	resourceList := GetResourceList(r)
+	if len(resourceList) != len(v) {
+		return false
+	}
+	for a, b := range resourceList {
+		if !v[a].Equal(b) {
+			return false
+		}
+	}
+	return true
+}
+
 // VolcanoQueueSpec define values used in volcano's queue spec
 type VolcanoQueueSpec struct {
 	//project manager will use uuid string of organization/project/queue as the name
@@ -87,8 +101,8 @@ func (rc *resourceClient) GetQueueClient() v1beta1client.QueueInterface {
 // input params:
 // - queueSpec: the spec of volcano queue
 func (rc *resourceClient) CreateQueue(ctx context.Context, queueSpec *VolcanoQueueSpec) error {
-	deservedResSpec := getResourceList(&queueSpec.Deserved)
-	capabilityResSpec := getResourceList(&queueSpec.Capability)
+	deservedResSpec := GetResourceList(&queueSpec.Deserved)
+	capabilityResSpec := GetResourceList(&queueSpec.Capability)
 
 	queue := &v1beta1.Queue{
 		ObjectMeta: metav1.ObjectMeta{
@@ -132,10 +146,10 @@ func (rc *resourceClient) UpdateQueueResources(
 
 	// update the queue's deserved and capability values
 	if updatedDeserved != nil {
-		currentQueue.Spec.Deserved = getResourceList(updatedDeserved)
+		currentQueue.Spec.Deserved = GetResourceList(updatedDeserved)
 	}
 	if updatedCapability != nil {
-		currentQueue.Spec.Capability = getResourceList(updatedCapability)
+		currentQueue.Spec.Capability = GetResourceList(updatedCapability)
 	}
 
 	// call volcano to do the update
@@ -196,8 +210,17 @@ func (rc *resourceClient) GetQueue(ctx context.Context, queueName string, failOn
 	return queue, nil
 }
 
-// getResourceList get the v1.ResourceList from the ResourceSpec
-func getResourceList(resSpec *ResourceSpec) v1.ResourceList {
+// ListQueue list all volcano queues
+func (rc *resourceClient) ListQueue(ctx context.Context) ([]v1beta1.Queue, error) {
+	queueList, err := rc.GetQueueClient().List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("failed to list queues: %w", err)
+	}
+	return queueList.Items, nil
+}
+
+// GetResourceList get the v1.ResourceList from the ResourceSpec
+func GetResourceList(resSpec *ResourceSpec) v1.ResourceList {
 	if resSpec != nil {
 		resList := make(v1.ResourceList, 3)
 

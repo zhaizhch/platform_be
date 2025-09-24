@@ -12,6 +12,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/quotamanager/manager"
 	"gitlab.bjuci.io/platform-be/internal/storagemanager/filesystem"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	pbjob "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
 	pbcenter "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
@@ -33,9 +34,10 @@ type QuotaManagerService struct {
 func NewQuotaManagerService(db *gorm.DB,
 	fileSystem filesystem.FileSystem,
 	resourceClient client.ResourceClientOperation,
+	jmClient pbjob.JobManagerServiceClient,
 ) (server.PlatformService, error) {
 	return &QuotaManagerService{
-		manager: manager.NewInternalQuotaManager(db, fileSystem, resourceClient),
+		manager: manager.NewInternalQuotaManager(db, fileSystem, resourceClient, jmClient),
 	}, nil
 }
 

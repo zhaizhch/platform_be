@@ -39,7 +39,7 @@ func (suite *AvailableQuotaSuite) SetupSuite() {
 	resourceClient := client.NewResourceClientOrDie(&client.ResourceClientOptions{
 		FakeK8S: true,
 	})
-	suite.manager = NewInternalQuotaManager(suite.DB(), fileSystem, resourceClient)
+	suite.manager = NewInternalQuotaManager(suite.DB(), fileSystem, resourceClient, NewFakeJobManager())
 }
 
 func (suite *AvailableQuotaSuite) TearDownSuite() {

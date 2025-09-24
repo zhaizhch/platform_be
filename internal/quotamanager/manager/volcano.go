@@ -52,8 +52,8 @@ func buildAnnotations(entityType, entityName string) map[string]string {
 	return map[string]string{key: entityName}
 }
 
-// rollbackCreateQueue rollbacks the creation of a queue by deleting it.
-func (m *InternalQuotaManager) rollbackCreateQueue(ctx context.Context, entityID string) {
+// retryDeleteVolcanoQueue rollbacks the creation of a queue by deleting it.
+func (m *InternalQuotaManager) retryDeleteVolcanoQueue(ctx context.Context, entityID string) {
 	logger := trace.GetLogger(ctx)
 	retryhandler.AddReq(retryhandler.Apply(func() error {
 		err := m.resourceClient.DeleteQueue(ctx, entityID, false)

@@ -139,6 +139,34 @@ func (pcqm PriorityComputingQuotaMap) SumGuaranteedAndNonGuaranteedQuota() Prior
 	return res
 }
 
+// ToPbEntityQuota converts the PriorityComputingQuotaMap to a protobuf EntityQuota.
+func (pcqm PriorityComputingQuotaMap) ToPbEntityQuota() *pbcenter.EntityQuota {
+	entityQuota := &pbcenter.EntityQuota{
+		QuotaInfo: &pbcommon.QuotaInfo{
+			StorageQuota:           &pbcommon.StorageQuota{},
+			ComputingQuotaItemList: make([]*pbcommon.ComputingQuotaRequestItem, 0),
+		},
+	}
+	for _, ar := range pcqm {
+		for _, quotaDetail := range ar {
+			entityQuota.QuotaInfo.ComputingQuotaItemList = append(entityQuota.QuotaInfo.ComputingQuotaItemList,
+				&pbcommon.ComputingQuotaRequestItem{
+					ResourceSpec: &pbcommon.ComputingResourceSpec{
+						MachineModel:     quotaDetail.MachineModel,
+						AcceleratorCount: quotaDetail.AcceleratorCount,
+						CpuCores:         quotaDetail.CpuCores,
+						HostMemMib:       quotaDetail.HostMemMiB,
+					},
+					Priority: quotaDetail.Priority,
+				})
+			if entityQuota.QuotaInfo.QuotaId == "" {
+				entityQuota.QuotaInfo.QuotaId = quotaDetail.QuotaComputingItem.QuotaID.String()
+			}
+		}
+	}
+	return entityQuota
+}
+
 // Add adds requested resources to the existing priority computing quota map.
 func (pcqm PriorityComputingQuotaMap) Add(addends PriorityComputingQuotaMap) {
 	for priority, computingQuotaMap := range addends {

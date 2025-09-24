@@ -13,6 +13,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/manager"
+	node2 "gitlab.bjuci.io/platform-be/internal/quotamanager/cache/node"
 	"gitlab.bjuci.io/platform-be/internal/storagemanager/filesystem/mock"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbcenter "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
@@ -44,7 +45,7 @@ func (suite *QuotaManagerSuite) SetupSuite() {
 	resourceClient := client.NewResourceClientOrDie(&client.ResourceClientOptions{
 		FakeK8S: true,
 	})
-	suite.manager = NewInternalQuotaManager(suite.DB(), fileSystem, resourceClient)
+	suite.manager = NewInternalQuotaManager(suite.DB(), fileSystem, resourceClient, NewFakeJobManager())
 	suite.externalManager = manager.NewQuotaManager(suite.DB())
 }
 
@@ -111,9 +112,48 @@ func (suite *QuotaManagerSuite) TestCreateQuota() {
 			},
 			EntityType: string(commonapi.Platform),
 			EntityId:   types.MustParseUUID("00000000-0000-0000-0000-000000000001").String(),
+			EntityName: "platform",
 		},
 	})
 	suite.Nil(err)
+	quotaList, err := suite.externalManager.GetQuota(context.Background(), &pbcenter.GetQuotaRequest{
+		EntityType: string(commonapi.Platform),
+		EntityId:   types.MustParseUUID("00000000-0000-0000-0000-000000000001").String(),
+	})
+	suite.Nil(err)
+	suite.NotNil(quotaList)
+	suite.T().Logf("quotaList: %v", quotaList)
+	suite.Equal(2, len(quotaList.Quota.ComputingQuotaMap))
+	node := suite.manager.computingQuotaCache.GetQuotaRootNode()
+	suite.NotNil(node)
+	suite.Equal(commonapi.EntityStringToIntMap[commonapi.Platform], node.GetEntityIntType())
+	suite.Equal(types.MustParseUUID("00000000-0000-0000-0000-000000000001"), node.GetID())
+	suite.Equal(3, len(node.GetQuota()))
+	suite.Equal(2, len(node.GetQuota()[api.High]))
+	suite.Equal(1, len(node.GetQuota()[api.Guaranteed]))
+	suite.Equal(1, len(node.GetQuota()[api.NonGuaranteed]))
+	suite.Equal(int32(8), node.GetQuota()[api.High]["A100"].AcceleratorCount)
+	suite.Equal(int32(80), node.GetQuota()[api.High]["A100"].CpuCores)
+	suite.Equal(int64(800), node.GetQuota()[api.High]["A100"].HostMemMiB)
+	suite.Equal(int32(16), node.GetQuota()[api.Guaranteed]["A100"].AcceleratorCount)
+	suite.Equal(int32(160), node.GetQuota()[api.Guaranteed]["A100"].CpuCores)
+	suite.Equal(int64(1600), node.GetQuota()[api.Guaranteed]["A100"].HostMemMiB)
+	suite.Equal(int32(8), node.GetQuota()[api.NonGuaranteed]["A100"].AcceleratorCount)
+	suite.Equal(int32(80), node.GetQuota()[api.NonGuaranteed]["A100"].CpuCores)
+	suite.Equal(int64(800), node.GetQuota()[api.NonGuaranteed]["A100"].HostMemMiB)
+	suite.Equal(int32(16), node.GetQuota()[api.High]["V100"].AcceleratorCount)
+	suite.Equal(int32(80), node.GetQuota()[api.High]["V100"].CpuCores)
+	suite.Equal(int64(800), node.GetQuota()[api.High]["V100"].HostMemMiB)
+	storageNode := suite.manager.storageQuotaCache.GetCapabilityRootNode()
+	suite.NotNil(storageNode)
+	suite.Equal(commonapi.EntityStringToIntMap[commonapi.Platform], storageNode.GetEntityIntType())
+	suite.Equal("00000000-0000-0000-0000-000000000001", storageNode.GetID())
+	suite.Equal(int64(500), storageNode.GetQuota().DevelopmentStorageQuota)
+	suite.Equal(int64(2000), storageNode.GetQuota().AssetStorageQuota)
+	publicStorageNode := storageNode.FindNodeByID(node2.GetPublicStorageID("00000000-0000-0000-0000-000000000001"))
+	suite.NotNil(publicStorageNode)
+	suite.Equal(int64(0), publicStorageNode.GetQuota().DevelopmentStorageQuota)
+	suite.Equal(int64(0), publicStorageNode.GetQuota().AssetStorageQuota)
 	// create organization quota
 	_, err = suite.manager.CreateQuota(context.Background(), &pbcenter.CreateQuotaRequest{
 		Header: &pbcommon.Header{
@@ -227,7 +267,6 @@ func (suite *QuotaManagerSuite) TestCreateQuota() {
 	})
 	suite.NotNil(err)
 	suite.Equal(true, errors.IsError(err, codes.QuotaNotEnough))
-
 }
 
 func (suite *QuotaManagerSuite) TestCreatePlatform() {
@@ -472,5 +511,4 @@ func (suite *QuotaManagerSuite) TestPutJobQuota() {
 			suite.Contains(r.Message, "err: insufficient AcceleratorCount. available=2 request:6")
 		}
 	}
-
 }

@@ -1,0 +1,239 @@
+package manager
+
+import (
+	"context"
+	"fmt"
+
+	commonapi "gitlab.bjuci.io/platform-be/internal/api"
+	"gitlab.bjuci.io/platform-be/internal/common/codes"
+	"gitlab.bjuci.io/platform-be/internal/common/errors"
+	"gitlab.bjuci.io/platform-be/internal/common/trace"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/dbmodel"
+	cache "gitlab.bjuci.io/platform-be/internal/quotamanager/cache/computing_quota_cache"
+	"gitlab.bjuci.io/platform-be/internal/quotamanager/cache/node"
+	pbjob "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
+
+	"go.uber.org/zap"
+	"volcano.sh/apis/pkg/apis/scheduling/v1beta1"
+)
+
+// RestoreComputingQuotaFromFailover 计算配额的恢复
+func (m *InternalQuotaManager) RestoreComputingQuotaFromFailover(ctx context.Context) error {
+	logger := trace.GetLogger(ctx)
+	// 1. restore quota from failover
+	// 1.1 恢复queue total quota
+	if err := m.restoreTotalQuotas(ctx); err != nil {
+		logger.Panicf("failed to restore total quotas: %v", err)
+	}
+	// 1.2 恢复entity quota node
+	if err := m.restoreQuotaNode(ctx); err != nil {
+		logger.Panicf("failed to restore quota node: %v", err)
+	}
+	// 2. restore active consumer
+	if err := m.restoreActiveConsumers(); err != nil {
+		logger.Panicf("failed to restore active consumers: %v", err)
+	}
+	// 3. restore volcano queue
+	// TODO: zhaizhicheng 待PM补充查询queue全列表的function call，然后所有的entityID与quotaOwnerBinding中进行对比，理论上只会出现
+	// quotaOwnerBinding比entityID多的情况
+	if err := m.restoreVolcanoQueue(ctx); err != nil {
+		logger.Panicf("failed to restore volcano queue: %v", err)
+	}
+	return nil
+}
+
+// restoreTotalQuotas restore quota node from db
+func (m *InternalQuotaManager) restoreTotalQuotas(ctx context.Context) error {
+	logger := trace.GetLogger(ctx)
+	quotaItems, err := m.accessor.ListQuotaDetailByOwner(m.db, &dbmodel.QuotaQueryParams{
+		BaseQueryParams: dbmodel.BaseQueryParams{
+			EntityType: commonapi.Queue,
+		},
+	})
+	if err != nil {
+		logger.Errorf("failed to get queue quota when restore: %w", err)
+		return err
+	}
+	if len(quotaItems) == 0 {
+		logger.Infof("no queue quota found when restore")
+		return nil
+	}
+	// GroupByQuotaID
+	quotaItemMap := api.GroupQuotaItemByQuotaID(quotaItems)
+	for quotaID, items := range quotaItemMap {
+		m.computingQuotaCache.UpdateTotalQuotaOfQueue(quotaID, items.ToPriorityComputingResourceMap())
+	}
+	return nil
+}
+
+// restoreQuotaNode restore quota node from db
+func (m *InternalQuotaManager) restoreQuotaNode(ctx context.Context) error {
+	logger := trace.GetLogger(ctx)
+	quotaItems, err := m.accessor.ListQuotaDetailByOwner(m.db, &dbmodel.QuotaQueryParams{
+		BaseQueryParams: dbmodel.BaseQueryParams{},
+	})
+	if err != nil {
+		logger.Errorf("failed to get queue quota when restore: %w", err)
+		return err
+	}
+	quotaItemEntityMap := api.GroupQuotaItemByEntityType(quotaItems)
+	// 按照 平台、组织、项目、队列 的顺序构建树
+	for _, entityType := range []commonapi.EntityType{commonapi.Platform, commonapi.Organization, commonapi.Project, commonapi.Queue} {
+		for quotaID, items := range quotaItemEntityMap[entityType] {
+			computingQuotaItems := make([]*api.QuotaComputingItem, 0, len(items))
+			for _, item := range items {
+				computingQuotaItems = append(computingQuotaItems, &item.QuotaComputingItem)
+			}
+			currentNode := node.BuildComputingQuotaNode(items[0].OwnerID, quotaID,
+				commonapi.EntityStringToIntMap[commonapi.EntityType(items[0].OwnerType)],
+				computingQuotaItems)
+			if entityType == commonapi.Platform {
+				m.computingQuotaCache.SetQuotaRootNode(currentNode)
+			} else {
+				var parentNodeID types.UUID
+				switch entityType {
+				case commonapi.Organization:
+					parentNodeID = types.MustParseUUID(commonapi.PlatformEntityID)
+				case commonapi.Project:
+					parentNodeID = items[0].OrganizationID
+				case commonapi.Queue:
+					parentNodeID = items[0].ProjectID
+				}
+				parentNode := m.computingQuotaCache.GetQuotaRootNode().FindNodeByID(parentNodeID)
+				if parentNode == nil {
+					return fmt.Errorf("cannot find parent node(%v)", parentNodeID)
+				}
+				parentNode.AddChild(currentNode)
+			}
+		}
+	}
+
+	return nil
+}
+
+// restoreActiveConsumers restore active consumers from job-manager
+func (m *InternalQuotaManager) restoreActiveConsumers() error {
+	activeJobs, err := m.jmClient.ListJobs(context.Background(), &pbjob.ListJobsRequest{
+		Filters: &pbjob.JobFilters{
+			ActiveOnly: true,
+		},
+	})
+	if err != nil {
+		zap.S().Errorf("failed to list active jobs when restore: %v", err)
+		return err
+	}
+	if len(activeJobs.Jobs) == 0 {
+		zap.S().Infof("no active job found when restore")
+		return nil
+	}
+	consumers, err := m.aggregateJobInfo(activeJobs.Jobs)
+	if err != nil {
+		zap.S().Errorf("failed to aggregate job info when restore: %v", err)
+		return err
+	}
+	m.computingQuotaCache.SetActiveConsumers(consumers)
+	return nil
+}
+
+func (m *InternalQuotaManager) aggregateJobInfo(jobs []*pbjob.Job,
+) (map[types.QuotaID]map[types.JobID]*cache.ConsumerInfo, error) {
+	if len(jobs) == 0 {
+		zap.S().Warnf("no job found when aggregateJobInfo")
+		return nil, nil
+	}
+	activeJobs := make(map[types.QuotaID]map[types.JobID]*cache.ConsumerInfo)
+	for _, job := range jobs {
+		jobQuotaIDStr, err := m.computingQuotaCache.GetQuotaIDByEntityID(job.Metadata.QueueId)
+		jobQuotaID := types.MustParseUUID(jobQuotaIDStr)
+		if _, found := activeJobs[jobQuotaID]; !found {
+			activeJobs[jobQuotaID] = map[types.JobID]*cache.ConsumerInfo{}
+		}
+		if err != nil {
+			return nil, err
+		}
+		consumer := cache.PbJobRequestToConsumerInfo(job.Spec.JobQuotaRequestDetail, jobQuotaID)
+		activeJobs[jobQuotaID][types.MustParseUUID(job.Metadata.Id)] = consumer
+	}
+	return activeJobs, nil
+}
+
+// restoreVolcanoQueue restore volcano queue
+func (m *InternalQuotaManager) restoreVolcanoQueue(ctx context.Context) error {
+	computingQuotaRoot := m.computingQuotaCache.GetQuotaRootNode()
+	if computingQuotaRoot == nil {
+		zap.S().Warnf("no computing quota root found when restore volcano queue")
+		return nil
+	}
+	// 从 volcano中获取所有的queue
+	volcanoQueues, err := m.resourceClient.ListQueue(context.Background())
+	if err != nil {
+		zap.S().Errorf("failed to list volcano queues when restore: %v", err)
+		return err
+	}
+	volcanoQueueMap := make(map[types.UUID]*v1beta1.Queue)
+	for i := range volcanoQueues {
+		volcanoQueueMap[types.MustParseUUID(volcanoQueues[i].Name)] = &volcanoQueues[i]
+	}
+	// check queue, db has but not in volcano, create it; both have but different, update it;
+	if err = m.checkQueue(ctx, computingQuotaRoot, volcanoQueueMap); err != nil {
+		zap.S().Errorf("failed to check volcano queues when restore: %v", err)
+		return err
+	}
+	// in volcano but not in db, delete it;
+	for queueID := range volcanoQueueMap {
+		queueNode := m.computingQuotaCache.GetQuotaRootNode().FindNodeByID(queueID)
+		if queueNode == nil {
+			// delete queue in volcano
+			m.retryDeleteVolcanoQueue(ctx, queueID.String())
+			zap.S().Infof("delete volcano queue %s which is not in db", queueID.String())
+		}
+	}
+	return nil
+}
+
+func (m *InternalQuotaManager) checkQueue(ctx context.Context,
+	node *node.TreeNode[api.PriorityComputingQuotaMap, types.UUID],
+	volcanoQueues map[types.UUID]*v1beta1.Queue,
+) error {
+	logger := trace.GetLogger(ctx)
+	if node == nil {
+		return nil
+	}
+	queueID := node.GetID()
+	volcanoQueue, exists := volcanoQueues[queueID]
+	deserved, capability := buildResourceSpec(node.GetQuota().ToPbEntityQuota())
+	if !exists {
+		logger.Panicf("volcano queue doesn't exist for entityID: %s", queueID)
+		return errors.NewRPCErrorf(codes.VolcanoQueueNotExistErr,
+			"volcano queue doesn't exist for entityID: %s", queueID)
+	}
+	// check if the quota is the same
+	if volcanoQueue == nil ||
+		!deserved.IsEqual(volcanoQueue.Spec.Deserved) ||
+		!capability.IsEqual(volcanoQueue.Spec.Capability) {
+		// update queue in volcano
+		err := m.resourceClient.UpdateQueueResources(ctx, node.GetID().String(), &deserved, &capability)
+		if err != nil {
+			logger.Errorf("update queue error: %v", err)
+			return errors.NewRPCErrorf(codes.UpdateVolcanoQueueErr, "update queue error: %v", err)
+		}
+		return nil
+	}
+	// check children
+	for _, child := range node.GetChildren() {
+		return m.checkQueue(ctx, child, volcanoQueues)
+	}
+	return nil
+}
+
+// RestoreStorageQuotaFromFailover 存储配额的恢复 TODO: 另一个PR
+func (m *InternalQuotaManager) RestoreStorageQuotaFromFailover() error {
+	// 1. restore quota from failover
+	// 1.1 恢复entity quota node
+	// 2. restore asset used quota
+	// 2.1 恢复asset used quota node （user's storage quota or public storage quota）
+	// 3. restore directory and enforce quota in filesystem(是否要起一个go协程)
+	return nil
+}

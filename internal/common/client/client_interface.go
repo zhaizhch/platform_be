@@ -1,3 +1,4 @@
+// Package client the client related of k8s interface and implementation
 package client
 
 import (
@@ -35,6 +36,8 @@ type ResourceClientOperation interface {
 	UpdateQueue(ctx context.Context, queue *v1beta1.Queue) error
 	DeleteQueue(ctx context.Context, queueName string, failOnNotExist bool) error
 	GetQueue(ctx context.Context, queueName string, failOnNotExist bool) (*v1beta1.Queue, error)
+	// ListQueue list volcano queues
+	ListQueue(ctx context.Context) ([]v1beta1.Queue, error)
 }
 
 // NewResourceClientOrDie creates client to operate k8s resource.
