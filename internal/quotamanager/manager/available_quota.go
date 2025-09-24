@@ -1,3 +1,4 @@
+// Package manager Description: quota manager service implementation
 package manager
 
 import (
@@ -30,6 +31,8 @@ func (m *InternalQuotaManager) GetAvailableQuota(ctx context.Context,
 	if computingNode == nil {
 		logger.Panicf("not find related computing quota node: %v(%v)", request.EntityType, request.EntityId)
 	}
+	computingNode.Lock()
+	defer computingNode.Unlock()
 	availableQuota := computingNode.GetQuota().DeepCopy()
 	for _, child := range computingNode.GetChildren() {
 		availableQuota.Sub(child.GetQuota())
@@ -56,6 +59,9 @@ func (m *InternalQuotaManager) GetAvailableQuota(ctx context.Context,
 	if storageNode == nil {
 		logger.Panicf("not find related storage quota node: %v(%v)", request.EntityType, request.EntityId)
 	}
+	storageNode.Lock()
+	defer storageNode.Unlock()
+	// 可用配额 等于 总配额 减去 已分配配额
 	storageAvailableQuota := *(storageNode.GetQuota())
 	for _, child := range storageNode.GetChildren() {
 		storageAvailableQuota.AssetStorageQuota -= child.GetQuota().AssetStorageQuota

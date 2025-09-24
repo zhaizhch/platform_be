@@ -46,6 +46,9 @@ service QuotaManagerService{
       returns (ListStorageQuotaResponse) {}
   // 删除配额
   rpc DeleteQuota(DeleteQuotaRequest) returns (google.protobuf.Empty) {}
+  // 获取配额信息列表
+  rpc ListQuotaTree(platformcenter.quotamanager.GetQuotaRequest)
+      returns (platformcenter.quotamanager.ListQuotaResponse) {}
 }
 
 message PreCheckQuotaRequest{ // 预检测job的资源申请是否合规的请求

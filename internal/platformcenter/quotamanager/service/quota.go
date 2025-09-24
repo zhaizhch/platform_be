@@ -147,3 +147,11 @@ func (s *QuotaManagerService) GetAvailableQuota(ctx context.Context,
 	// TODO: zhaizhicheng 鉴权 只有管理员拥有权限，在创建/修改实体前查询可用配额
 	return s.quotaClient.GetAvailableQuota(ctx, request)
 }
+
+// ListQuotaTree lists the quota tree by specific entity or the whole quota tree.
+func (s *QuotaManagerService) ListQuotaTree(ctx context.Context,
+	req *pbcenter.GetQuotaRequest,
+) (*pbcenter.ListQuotaResponse, error) {
+	// TODO: zhaizhicheng 鉴权 只有管理员拥有权限
+	return s.quotaClient.ListQuotaTree(ctx, req)
+}

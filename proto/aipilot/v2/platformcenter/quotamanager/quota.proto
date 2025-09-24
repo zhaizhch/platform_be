@@ -53,6 +53,12 @@ service QuotaManagerService{
     };
   }
 
+  rpc ListQuotaTree(GetQuotaRequest) returns (ListQuotaResponse) {
+    option (google.api.http) = {
+      get : "/api/v2/quota/tree"
+    };
+  }
+
   /**
   * physical resource
   */
@@ -231,6 +237,15 @@ message ComputingQuota { // 计算资源
   // 资源量，包含高、保障、非保障 key priority value computingResourceSpec
   map<string, aipilot.v2.common.ComputingResourceSpec>  priority_quota_map = 2;
   aipilot.v2.common.ComputingResourceSpec accelerator_package =3; // 该机型的加速卡套餐比例值
+}
+
+// 配额列表返回
+message ListQuotaResponse{
+  string entity_name = 1; //实体名称，包含平台名称、组织名称、项目名称
+  string entity_status = 2; // 实体状态
+  string entity_type = 3; // 实体类型，包含平台、组织、项目
+  QuotaResponse quota=5; // 实体的配额信息（计算配额+存储配额）
+  repeated ListQuotaResponse children=6; // 子实体的配额信息
 }
 
 

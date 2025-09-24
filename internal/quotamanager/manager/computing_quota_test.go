@@ -32,6 +32,7 @@ func TestComputingQuotaManager(t *testing.T) {
 			&api.QuotaComputingItem{},
 			&api.QuotaOwnerBinding{},
 			&api.QuotaStorageItem{},
+			&api.QuotaPackage{},
 		),
 	}
 	suite.Run(t, s)
@@ -65,6 +66,7 @@ func (suite *ComputingQuotaManagerSuite) prepareData() {
 		},
 		EntityQuota: &pb.EntityQuota{
 			QuotaInfo: &pbcommon.QuotaInfo{
+				QuotaId: types.MustParseUUID("10000000-0000-0000-0000-000000000001").String(),
 				ComputingQuotaItemList: []*pbcommon.ComputingQuotaRequestItem{
 					{
 						ResourceSpec: &pbcommon.ComputingResourceSpec{
@@ -130,6 +132,7 @@ func (suite *ComputingQuotaManagerSuite) prepareData() {
 	suite.Nil(err)
 	// create organization quot
 	createQuotaRequest.EntityQuota.EntityType = string(commonapi.Organization)
+	createQuotaRequest.EntityQuota.QuotaInfo.QuotaId = types.MustParseUUID("20000000-0000-0000-0000-000000000002").String()
 	createQuotaRequest.EntityQuota.EntityId = types.MustParseUUID("00000000-0000-0000-0000-000000000002").String()
 	createQuotaRequest.EntityQuota.OrganizationId = types.MustParseUUID("00000000-0000-0000-0000-000000000002").String()
 	createQuotaRequest.EntityQuota.OrganizationName = "Test Organization"
@@ -137,6 +140,7 @@ func (suite *ComputingQuotaManagerSuite) prepareData() {
 	suite.Nil(err)
 	// create project quota
 	createQuotaRequest.EntityQuota.EntityType = string(commonapi.Project)
+	createQuotaRequest.EntityQuota.QuotaInfo.QuotaId = types.MustParseUUID("30000000-0000-0000-0000-000000000003").String()
 	createQuotaRequest.EntityQuota.EntityId = types.MustParseUUID("00000000-0000-0000-0000-000000000003").String()
 	createQuotaRequest.EntityQuota.ProjectId = types.MustParseUUID("00000000-0000-0000-0000-000000000003").String()
 	createQuotaRequest.EntityQuota.ProjectName = "Test Project"
@@ -150,6 +154,7 @@ func (suite *ComputingQuotaManagerSuite) prepareData() {
 		},
 		EntityQuota: &pb.EntityQuota{
 			QuotaInfo: &pbcommon.QuotaInfo{
+				QuotaId: types.MustParseUUID("40000000-0000-0000-0000-000000000004").String(),
 				ComputingQuotaItemList: []*pbcommon.ComputingQuotaRequestItem{
 					{
 						ResourceSpec: &pbcommon.ComputingResourceSpec{
