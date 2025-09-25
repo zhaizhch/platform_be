@@ -105,6 +105,8 @@ message StorageQuotaUsage{ // 用户存储配额请求
   int64 usage_gib = 5 [(validate.rules).int64 = {gte : 0}];
   // 是否强制更新存储配额使用信息
   bool enforce = 6;
+  // 只做检测，不执行实际扣减
+  bool precheck = 7;
 }
 
 message StorageQuotaResponseDetail{ // 用户存储配额响应
