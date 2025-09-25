@@ -21,8 +21,8 @@ INSERT INTO users (id, username, display_name, password_hash, email) VALUES
             ｜---- queue121 (5e6f7a8b-9c0d-4123-e4f5-a6b7c8d9e0f1) user: testuser-4(QueueUser) testuser-5(QueuePrivilegedUser)
             ｜---- queue122 (6f7a8b9c-0d1e-4234-f5a6-b7c8d9e0f1a2) user: testuser-5(QueueUser)
 
-｜---- 组织2 (f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6) owner: testuser-2  other-users: testuser-8(OrganizationAdmin) testuser-9(OrganizationNormalUser) testuser-10(OrganizationNormalUser)
-      ｜---- 项目A (1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7)  owner: testuser-7  other-users: testuser-8(ProjectAdmin) testuser-10(ProjectNormalUser)
+｜---- 组织2 (f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6) owner: testuser-2  other-users: testuser-7(OrganizationAdmin) testuser-8(OrganizationAdmin) testuser-9(OrganizationNormalUser) testuser-10(OrganizationNormalUser)
+      ｜---- 项目A (1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7)  owner: testuser-7  other-users: testuser-8(ProjectAdmin) testuser-9(ProjectNormalUser)
             ｜---- queue211 (7a8b9c0d-1e2f-4345-a6b7-c8d9e0f1a2b3) user: testuser-8(QueueUser) testuser-9(QueuePrivilegedUser)
             ｜---- queue212 (8b9c0d1e-2f3a-4456-b7c8-d9e0f1a2b3c4) user: testuser-9(QueueUser)
       ｜---- 项目B (a1b2c3d4-e5f6-4789-b0c1-d2e3f4a5b6c7)  owner: testuser-8 other-users: testuser-9(ProjectAdmin)  testuser-10(ProjectNormalUser)
@@ -74,7 +74,7 @@ INSERT INTO projects (id, organization_id, name, creator, owner, description, st
     'f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6',
     '项目A',
     4,  -- testuser-2
-    7,  -- testuser-5
+    9,  -- testuser-7
     '测试组织2中的项目A',
     'active'
 ),
@@ -83,7 +83,7 @@ INSERT INTO projects (id, organization_id, name, creator, owner, description, st
     'f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6',
     '项目B',
     4,  -- testuser-2
-    8,  -- testuser-6
+    10,  -- testuser-8
     '测试组织2中的项目B',
     'active'
 );
@@ -173,7 +173,8 @@ INSERT INTO user_peer_relations (id, user_id, peer_type, peer_id, status) VALUES
 
 -- 组织2的owner (testuser-2)
 ('523e4567-e89b-12d3-a456-426614174004', 4, 'organization', 'f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6', 'active'),
--- 组织2的成员 testuser-8（组织管理员)  到 testuser-10
+-- 组织2的成员 testuser-7 testuser-8（组织管理员)  到 testuser-10
+('f47ac10b-58cc-4372-a567-0e02b2c3d479', 9, 'organization', 'f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6', 'active'),
 ('623e4567-e89b-12d3-a456-426614174005', 10, 'organization', 'f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6', 'active'),
 ('723e4567-e89b-12d3-a456-426614174006', 11, 'organization', 'f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6', 'active'),
 ('823e4567-e89b-12d3-a456-426614174007', 12, 'organization', 'f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6', 'active'),
@@ -193,9 +194,9 @@ INSERT INTO user_peer_relations (id, user_id, peer_type, peer_id, status) VALUES
 
 -- 组织2-项目A的owner(testuser-7)
 ('f23e4567-e89b-12d3-a456-426614174014', 9, 'project', '1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7', 'active'),
--- 组织2-项目A的成员 testuser-8（项目管理员） 和 testuser-10
+-- 组织2-项目A的成员 testuser-8（项目管理员） 和 testuser-9
 ('023e4567-e89b-12d3-a456-426614174015', 10, 'project', '1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7', 'active'),
-('123e4567-e89b-12d3-a456-426614174016', 12, 'project', '1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7', 'active'),
+('123e4567-e89b-12d3-a456-426614174016', 11, 'project', '1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7', 'active'),
 
 -- 组织2-项目B的owner(testuser-8)
 ('223e4567-e89b-12d3-a456-426614174017', 10, 'project', 'a1b2c3d4-e5f6-4789-b0c1-d2e3f4a5b6c7', 'active'),
@@ -241,6 +242,8 @@ INSERT INTO user_relation_roles (id, user_peer_relation_id, role_id) VALUES
 
 -- 组织2的owner (testuser-2) -> OrganizationAdmin (3)
 ('523e4567-e89b-12d3-a456-426614175004', '523e4567-e89b-12d3-a456-426614174004', 3),
+    -- 组织2的成员 testuser-7（组织管理员) -> OrganizationAdmin (3)
+('f47ac10b-58cc-4372-a567-0e02b2c3d479', 'f47ac10b-58cc-4372-a567-0e02b2c3d479', 3),
 -- 组织2的成员 testuser-8（组织管理员) -> OrganizationAdmin (3)
 ('623e4567-e89b-12d3-a456-426614175005', '623e4567-e89b-12d3-a456-426614174005', 3),
 -- 组织2的成员 testuser-10 -> OrganizationNormalUser (4)

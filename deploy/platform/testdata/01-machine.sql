@@ -221,9 +221,9 @@ INSERT INTO quota_storage_item (id, organization_id, project_id, user_id, storag
         -- 组织2项目A下的用户8
 ('018f4e7c-3e28-7000-8000-123456789049', 'f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6', '1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7', 10, 200, 'user', '1004', 'asset', 1001),
 ('018f4e7c-3e29-7000-8000-123456789050', 'f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6', '1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7', 10, 100, 'user', '1004', 'development', 1001),
-        -- 组织2项目A下的用户10
-('018f4e7c-3e1c-7000-8000-123456789051', 'f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6', '1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7', 12, 200, 'user', '1001', 'asset', 1001),
-('018f4e7c-3e1d-7000-8000-123456789052', 'f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6', '1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7', 12, 100, 'user', '1001', 'development', 1001),
+        -- 组织2项目A下的用户9
+('018f4e7c-3e1c-7000-8000-123456789051', 'f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6', '1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7', 11, 200, 'user', '1001', 'asset', 1001),
+('018f4e7c-3e1d-7000-8000-123456789052', 'f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6', '1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7', 11, 100, 'user', '1001', 'development', 1001),
         -- 组织2项目B下的用户8
 ('018f4e7c-3e20-7000-8000-123456789053', 'f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6', 'a1b2c3d4-e5f6-4789-b0c1-d2e3f4a5b6c7', 10, 200, 'user', '1002', 'asset', 1001),
 ('018f4e7c-3e21-7000-8000-123456789054', 'f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6', 'a1b2c3d4-e5f6-4789-b0c1-d2e3f4a5b6c7', 10, 100, 'user', '1002', 'development', 1001),

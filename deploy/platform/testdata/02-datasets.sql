@@ -10,7 +10,7 @@ INSERT INTO dataset (id, name, creator_id, cluster_id, organization_id, project_
 -- 2. 项目共享
 ('73fc50bc-49c7-742d-a1b1-f280f7e75fee', 'test-llm-alpaca-training-2', 8, NULL, 'a1b2c3d4-e5f6-4890-abcd-ef1234567890', NULL, 8, '测试LLM数据集，project_id为空', 'LLM_FT', 'ALPACA_FT', 'TRAINING', '{"version": "1.0"}', 'test-source-6', '2023-01-05 13:00:00'),
 ('114b1e0c-9fa4-6d6f-5c16-8139e7d09a92', 'project-shared-llm-sharegpt', 5, NULL, 'a1b2c3d4-e5f6-4890-abcd-ef1234567890', 'b2c3d4e5-f6a7-4891-bcde-f23456789012', 5, '项目A共享LLM数据集，SHAREGPT格式', 'LLM_FT', 'SHAREGPT_FT', 'TRAINING_JOB', '{"shared": "project", "org": "org1", "project": "projectA"}', 'project-source-1', '2023-01-06 13:00:00'),
-('6985e2f4-4d89-6360-9796-f1590206857e', 'project-shared-others', 7, NULL, 'f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6', '1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7', 7, '项目A共享OTHERS数据集', 'OTHERS', 'OTHERS', 'INFERENCE_SERVICE', '{"shared": "project", "org": "org2", "project": "projectA"}', 'project-source-2', '2023-01-07 13:00:00'),
+('6985e2f4-4d89-6360-9796-f1590206857e', 'project-shared-others', 7, NULL, 'f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6', '1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7', 9, '项目A共享OTHERS数据集', 'OTHERS', 'OTHERS', 'INFERENCE_SERVICE', '{"shared": "project", "org": "org2", "project": "projectA"}', 'project-source-2', '2023-01-07 13:00:00'),
 ('ade75bfe-9da1-fa68-7961-bf056bd223cc', 'project-shared-llm-openai', 6, NULL, 'a1b2c3d4-e5f6-4890-abcd-ef1234567890', 'f6a7b8c9-d0e1-4f23-abcd-ef1234567890', 6, '项目B共享LLM数据集，OPENAI格式', 'LLM_FT', 'OPENAI_FT', 'TRAINING_JOB', '{"shared": "project", "org": "org1", "project": "projectB"}', 'project-source-3', '2023-01-08 13:00:00'),
 
 -- 3. 组织共享
