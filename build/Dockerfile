@@ -12,7 +12,7 @@ RUN BUILD_TIME=${BUILD_TIME} BUILD_NO=${BUILD_NO} VERSION=${VERSION} BRANCH=${BR
 
 
 # 最终阶段：运行时镜像
-FROM alpine:3.10
+FROM hub.bjuci.io/library/alpine:3.10
 ARG BUILD_TIME
 
 LABEL name="AI Platform Services" \
