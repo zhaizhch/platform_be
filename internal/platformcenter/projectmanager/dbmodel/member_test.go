@@ -245,9 +245,11 @@ func (s *OrgMemberSuite) TestMember() {
 	}
 
 	for _, test := range tests {
-		gotOrgList, gotProjList, gotErr := pmDB.GetUserLocatedOrgUnits(test.userId)
+		gotOrgList, gotErr := pmDB.GetUserLocatedOrganizations(test.userId, nil)
 		s.Equal(nil, gotErr)
 		s.Equal(len(test.expectedOrgIDList), len(gotOrgList))
+		gotProjList, gotErr := pmDB.GetUserLocatedProjects(test.userId, nil)
+		s.Equal(nil, gotErr)
 		s.Equal(len(test.expectedProjIDList), len(gotProjList))
 		for _, org := range gotOrgList {
 			s.Equal(true, test.expectedOrgIDList[org.ID.String()])

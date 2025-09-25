@@ -1,10 +1,10 @@
 package internalapi
 
 import (
-	"log"
 	"reflect"
 	"testing"
 
+	apicommon "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	iamapi "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
 	pmapi "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
@@ -17,6 +17,9 @@ type ProjectTestSuite struct {
 	organizationIDs [3]types.UUID
 	projectIDs      [3]types.UUID
 	queueIDs        [3]types.UUID
+	organizations   []*pmapi.Organization
+	projects        []*pmapi.Project
+	queues          []*pmapi.Queue
 	unitMap         map[string]*OrgUnitInTree
 }
 
@@ -28,6 +31,7 @@ func TestProjectAPI(t *testing.T) {
 		&pmapi.Project{},
 		&pmapi.Queue{},
 		&pmapi.UserPeerRelation{},
+		&pmapi.UserRelationRoles{},
 	)
 	suite.Run(t, &ProjectTestSuite{DatabaseSuiteWithData: ds})
 }
@@ -39,13 +43,13 @@ func (s *ProjectTestSuite) BeforeTest(suiteName, testName string) {
 
 // InitTestData initialize the following test data
 /*
---test-org1
- |----test-org1-proj1 (user:1,2)
+--test-org1 (user: 1 - OrganizationUser, 2 - OrganizationAdmin)
+ |----test-org1-proj1 (user:1 - ProjectAdmin,2 - ProjectAdmin)
     |----test-org1-proj1-queue1 (user: 1)
     |----test-org1-proj1-queue2 (user: 2 - frozen)
  |----test-org1-proj2 (user:2 - deleting)
     |----test-org1-proj2-queue1 (user: 2)
---test-org2 (user: 1)
+--test-org2 (user: 1 - OrganizationAdmin)
 
 */
 func (s *ProjectTestSuite) InitTestData() {
@@ -55,7 +59,7 @@ func (s *ProjectTestSuite) InitTestData() {
 		s.queueIDs[i] = types.NewUUID()
 	}
 
-	organizations := []pmapi.Organization{
+	s.organizations = []*pmapi.Organization{
 		{
 			BaseModel: types.BaseModel{ID: s.organizationIDs[0]},
 			Name:      "test-org1",
@@ -68,10 +72,10 @@ func (s *ProjectTestSuite) InitTestData() {
 			Name:      "test-org2",
 			Creator:   1,
 			Owner:     1,
-			Status:    "active",
+			Status:    "frozen",
 		},
 	}
-	projects := []pmapi.Project{
+	s.projects = []*pmapi.Project{
 		{
 			BaseModel:      types.BaseModel{ID: s.projectIDs[0]},
 			Name:           "test-org1-proj1",
@@ -85,12 +89,12 @@ func (s *ProjectTestSuite) InitTestData() {
 			Name:           "test-org1-proj2",
 			Creator:        1,
 			Owner:          1,
-			Status:         "active",
+			Status:         "frozen",
 			OrganizationID: s.organizationIDs[0],
 		},
 	}
 
-	queues := []pmapi.Queue{
+	s.queues = []*pmapi.Queue{
 		{
 			BaseModel: types.BaseModel{ID: s.queueIDs[0]},
 			Name:      "test-org1-proj1-queue1",
@@ -102,7 +106,7 @@ func (s *ProjectTestSuite) InitTestData() {
 			BaseModel: types.BaseModel{ID: s.queueIDs[1]},
 			Name:      "test-org1-proj1-queue2",
 			Creator:   1,
-			Status:    "active",
+			Status:    "frozen",
 			ProjectID: s.projectIDs[0],
 		},
 		{
@@ -153,7 +157,7 @@ func (s *ProjectTestSuite) InitTestData() {
 		},
 		{
 			UserID:   2,
-			PeerType: "project",
+			PeerType: "queue",
 			PeerID:   s.queueIDs[1],
 			Status:   "frozen",
 		},
@@ -165,64 +169,86 @@ func (s *ProjectTestSuite) InitTestData() {
 		},
 		{
 			UserID:   2,
-			PeerType: "project",
+			PeerType: "queue",
 			PeerID:   s.queueIDs[2],
 			Status:   "active",
 		},
 	}
 
-	s.DB().CreateInBatches(&organizations, len(organizations))
-	s.DB().CreateInBatches(&projects, len(projects))
-	s.DB().CreateInBatches(&queues, len(queues))
+	s.DB().CreateInBatches(&s.organizations, len(s.organizations))
+	s.DB().CreateInBatches(&s.projects, len(s.projects))
+	s.DB().CreateInBatches(&s.queues, len(s.queues))
 	s.DB().CreateInBatches(&userPeerRelation, len(userPeerRelation))
 
+	userRolesInRelations := []pmapi.UserRelationRoles{
+		{
+			UserPeerRelationID: userPeerRelation[0].ID,
+			RoleId:             apicommon.RoleIdMap[apicommon.OrganizationRoleUser],
+		},
+		{
+			UserPeerRelationID: userPeerRelation[1].ID,
+			RoleId:             apicommon.RoleIdMap[apicommon.ProjectRoleAdmin],
+		},
+		{
+			UserPeerRelationID: userPeerRelation[3].ID,
+			RoleId:             apicommon.RoleIdMap[apicommon.OrganizationRoleAdmin],
+		},
+		{
+			UserPeerRelationID: userPeerRelation[4].ID,
+			RoleId:             apicommon.RoleIdMap[apicommon.OrganizationRoleAdmin],
+		},
+		{
+			UserPeerRelationID: userPeerRelation[5].ID,
+			RoleId:             apicommon.RoleIdMap[apicommon.ProjectRoleAdmin],
+		},
+		{
+			UserPeerRelationID: userPeerRelation[7].ID,
+			RoleId:             apicommon.RoleIdMap[apicommon.ProjectRoleUser],
+		},
+	}
+	s.DB().CreateInBatches(&userRolesInRelations, len(userRolesInRelations))
+
 	s.unitMap = make(map[string]*OrgUnitInTree, 10)
-	s.unitMap[s.organizationIDs[0].String()] = &OrgUnitInTree{
-		Type: "organization",
-		ID:   s.organizationIDs[0],
-		Name: "test-org1",
-	}
-	s.unitMap[s.projectIDs[0].String()] = &OrgUnitInTree{
-		Type: "project",
-		ID:   s.projectIDs[0],
-		Name: "test-org1-proj1",
-		Parent: &OrgUnitInTree{
-			Type: "organization",
-			ID:   s.organizationIDs[0],
-			Name: "test-org1",
-		},
-	}
+	s.unitMap[s.organizationIDs[0].String()] = s.buildOrgInTreeFromOrg(s.organizations[0])
+	s.unitMap[s.organizationIDs[1].String()] = s.buildOrgInTreeFromOrg(s.organizations[1])
+	s.unitMap[s.projectIDs[0].String()] = s.buildOrgInTreeFromProject(s.projects[0])
+	s.unitMap[s.projectIDs[1].String()] = s.buildOrgInTreeFromProject(s.projects[1])
+	s.unitMap[s.queueIDs[0].String()] = s.buildOrgInTreeFromQueue(s.queues[0])
+	s.unitMap[s.queueIDs[1].String()] = s.buildOrgInTreeFromQueue(s.queues[1])
+	s.unitMap[s.queueIDs[2].String()] = s.buildOrgInTreeFromQueue(s.queues[2])
+}
 
-	s.unitMap[s.projectIDs[1].String()] = &OrgUnitInTree{
-		Type: "project",
-		ID:   s.projectIDs[1],
-		Name: "test-org1-proj2",
-		Parent: &OrgUnitInTree{
-			Type: "organization",
-			ID:   s.organizationIDs[0],
-			Name: "test-org1",
-		},
+func (s *ProjectTestSuite) buildOrgInTreeFromOrg(organization *pmapi.Organization) *OrgUnitInTree {
+	return &OrgUnitInTree{
+		Type:   "organization",
+		ID:     organization.ID,
+		Name:   organization.Name,
+		Status: organization.Status,
 	}
+}
 
-	s.unitMap[s.queueIDs[0].String()] = &OrgUnitInTree{
-		Type:   "queue",
-		ID:     s.queueIDs[0],
-		Name:   "test-org1-proj1-queue1",
-		Parent: s.unitMap[s.projectIDs[0].String()],
+func (s *ProjectTestSuite) buildOrgInTreeFromProject(project *pmapi.Project) *OrgUnitInTree {
+	projectNode := &OrgUnitInTree{
+		Type:   "project",
+		ID:     project.ID,
+		Name:   project.Name,
+		Status: project.Status,
 	}
-	s.unitMap[s.queueIDs[1].String()] = &OrgUnitInTree{
-		Type:   "queue",
-		ID:     s.queueIDs[1],
-		Name:   "test-org1-proj1-queue2",
-		Parent: s.unitMap[s.projectIDs[0].String()],
-	}
-	s.unitMap[s.queueIDs[2].String()] = &OrgUnitInTree{
-		Type:   "queue",
-		ID:     s.queueIDs[2],
-		Name:   "test-org1-proj2-queue1",
-		Parent: s.unitMap[s.projectIDs[1].String()],
-	}
+	projectNode.Parent = s.unitMap[project.OrganizationID.String()]
+	projectNode.Parent.Children = append(projectNode.Parent.Children, projectNode)
+	return projectNode
+}
 
+func (s *ProjectTestSuite) buildOrgInTreeFromQueue(queue *pmapi.Queue) *OrgUnitInTree {
+	queueNode := &OrgUnitInTree{
+		Type:   "queue",
+		ID:     queue.ID,
+		Name:   queue.Name,
+		Status: queue.Status,
+	}
+	queueNode.Parent = s.unitMap[queue.ProjectID.String()]
+	queueNode.Parent.Children = append(queueNode.Parent.Children, queueNode)
+	return queueNode
 }
 
 func (s *ProjectTestSuite) TestIsOrgUnitActive() {
@@ -230,20 +256,40 @@ func (s *ProjectTestSuite) TestIsOrgUnitActive() {
 		target OrgUnit
 		expect bool
 	}{
-		//TODO - add more test case after the tested API is implemented
 		{
 			target: OrgUnit{
 				Type: "organization",
 				ID:   s.organizationIDs[0],
 			},
-			expect: true,
+			expect: s.organizations[0].Status == "active",
 		},
 		{
 			target: OrgUnit{
 				Type: "project",
 				ID:   s.projectIDs[0],
 			},
-			expect: true,
+			expect: s.projects[0].Status == "active",
+		},
+		{
+			target: OrgUnit{
+				Type: "organization",
+				ID:   s.organizationIDs[1],
+			},
+			expect: s.organizations[1].Status == "active",
+		},
+		{
+			target: OrgUnit{
+				Type: "project",
+				ID:   s.projectIDs[1],
+			},
+			expect: s.projects[1].Status == "active",
+		},
+		{
+			target: OrgUnit{
+				Type: "project",
+				ID:   s.projectIDs[1],
+			},
+			expect: s.projects[1].Status == "active",
 		},
 	}
 
@@ -260,7 +306,6 @@ func (s *ProjectTestSuite) TestIsUserActiveInOrgUnit() {
 		userID int64
 		expect bool
 	}{
-		//TODO - add more test case after the tested API is implemented
 		{
 			target: OrgUnit{
 				Type: "organization",
@@ -283,7 +328,7 @@ func (s *ProjectTestSuite) TestIsUserActiveInOrgUnit() {
 				ID:   s.organizationIDs[1],
 			},
 			userID: 1,
-			expect: true,
+			expect: false,
 		},
 
 		{
@@ -316,7 +361,7 @@ func (s *ProjectTestSuite) TestIsUserActiveInOrgUnit() {
 				ID:   s.queueIDs[2],
 			},
 			userID: 2,
-			expect: false,
+			expect: true,
 		},
 	}
 
@@ -327,7 +372,7 @@ func (s *ProjectTestSuite) TestIsUserActiveInOrgUnit() {
 	}
 }
 
-var testBadIds []types.UUID = []types.UUID{
+var testBadIDs = []types.UUID{
 	types.NewUUID(),
 	types.NewUUID(),
 }
@@ -390,21 +435,9 @@ func (s *ProjectTestSuite) TestGetOrgUnitsWithIDs() {
 			},
 			returnAncestor: false,
 			expectOrgUnitsMap: map[string]*OrgUnitInTree{
-				s.projectIDs[0].String(): &OrgUnitInTree{
-					Type: "project",
-					ID:   s.projectIDs[0],
-					Name: "test-org1-proj1",
-				},
-				s.projectIDs[1].String(): &OrgUnitInTree{
-					Type: "project",
-					ID:   s.projectIDs[1],
-					Name: "test-org1-proj2",
-				},
-				s.organizationIDs[0].String(): &OrgUnitInTree{
-					Type: "organization",
-					ID:   s.organizationIDs[0],
-					Name: "test-org1",
-				},
+				s.projectIDs[0].String():      s.unitMap[s.projectIDs[0].String()],
+				s.projectIDs[1].String():      s.unitMap[s.projectIDs[1].String()],
+				s.organizationIDs[0].String(): s.unitMap[s.organizationIDs[0].String()],
 			},
 		},
 		{
@@ -419,29 +452,21 @@ func (s *ProjectTestSuite) TestGetOrgUnitsWithIDs() {
 				},
 				{
 					Type: "project",
-					ID:   testBadIds[0],
+					ID:   testBadIDs[0],
 				},
 				{
 					Type: "organization",
-					ID:   testBadIds[1],
+					ID:   testBadIDs[1],
 				},
 			},
 			returnAncestor: false,
 			expectOrgUnitsMap: map[string]*OrgUnitInTree{
-				s.projectIDs[0].String(): &OrgUnitInTree{
-					Type: "project",
-					ID:   s.projectIDs[0],
-					Name: "test-org1-proj1",
-				},
-				s.projectIDs[1].String(): &OrgUnitInTree{
-					Type: "project",
-					ID:   s.projectIDs[1],
-					Name: "test-org1-proj2",
-				},
+				s.projectIDs[0].String(): s.unitMap[s.projectIDs[0].String()],
+				s.projectIDs[1].String(): s.unitMap[s.projectIDs[1].String()],
 			},
 			expectBadIds: []types.UUID{
-				testBadIds[0],
-				testBadIds[1],
+				testBadIDs[0],
+				testBadIDs[1],
 			},
 		},
 		{
@@ -471,126 +496,195 @@ func (s *ProjectTestSuite) TestGetOrgUnitsWithIDs() {
 	for _, tt := range tests {
 		gotOrgUnitsMap, gotBadIDs, err := GetOrgUnitsWithIDs(s.DB(), tt.targets, tt.returnAncestor)
 		s.Assert().Equal(nil, err)
-		log.Printf("gotOrgUnitsMap %v, expectMap %v", gotOrgUnitsMap, tt.expectOrgUnitsMap)
-		s.Assert().True(EqualOrgUnitInTreeMap(tt.expectOrgUnitsMap, gotOrgUnitsMap))
+		s.Assert().True(EqualOrgUnitInTreeMap(tt.expectOrgUnitsMap, gotOrgUnitsMap, tt.returnAncestor == true, false))
 		s.Assert().True(reflect.DeepEqual(gotBadIDs, tt.expectBadIds))
 
 	}
 }
 
 func (s *ProjectTestSuite) TestGetUserLocatedOrgUnitTree() {
-
 	tests := []struct {
 		name                 string
 		userID               int64
 		returnFromTop        bool
+		returnQueues         bool
+		asManagementRoles    bool
 		expectedOrgUnitsInfo []*OrgUnitInTree
 	}{
 		{
 			name:   "get tree structure that user-1 locates",
 			userID: 1,
 			expectedOrgUnitsInfo: []*OrgUnitInTree{
-				{
-					Type: "project",
-					ID:   s.projectIDs[0],
-					Name: "test-org1-proj1",
-					Parent: &OrgUnitInTree{
-						Type: "organization",
-						ID:   s.organizationIDs[0],
-						Name: "test-org1",
-					},
-				},
-				{
-					Type: "organization",
-					ID:   s.organizationIDs[1],
-					Name: "test-org2",
-				},
+				s.unitMap[s.projectIDs[0].String()],
+				s.unitMap[s.organizationIDs[1].String()],
+			},
+		},
+
+		{
+			name:         "get tree structure (including queue level) that user-1 locates",
+			userID:       1,
+			returnQueues: true,
+			expectedOrgUnitsInfo: []*OrgUnitInTree{
+				s.unitMap[s.queueIDs[0].String()],
+				s.unitMap[s.organizationIDs[1].String()],
 			},
 		},
 		{
 			name:   "get tree structure that user-2 locates",
 			userID: 2,
 			expectedOrgUnitsInfo: []*OrgUnitInTree{
-				{
-					Type: "project",
-					ID:   s.projectIDs[0],
-					Name: "test-org1-proj1",
-					Parent: &OrgUnitInTree{
-						Type: "organization",
-						ID:   s.organizationIDs[0],
-						Name: "test-org1",
-					},
-				},
-				{
-					Type: "project",
-					ID:   s.projectIDs[1],
-					Name: "test-org1-proj2",
-					Parent: &OrgUnitInTree{
-						Type: "organization",
-						ID:   s.organizationIDs[0],
-						Name: "test-org1",
-					},
-				},
+				s.unitMap[s.projectIDs[0].String()],
+				s.unitMap[s.projectIDs[1].String()],
 			},
 		},
 		{
-			name:          "get tree structure that user-1 locates",
+			name:          "get tree structure that user-1 locates with queues",
 			userID:        1,
 			returnFromTop: true,
+			returnQueues:  true,
 			expectedOrgUnitsInfo: []*OrgUnitInTree{
+				s.unitMap[s.organizationIDs[1].String()],
 				{
-					Type: "organization",
-					ID:   s.organizationIDs[1],
-					Name: "test-org2",
-				},
-				{
-					Type: "organization",
-					ID:   s.organizationIDs[0],
-					Name: "test-org1",
+					Type:   "organization",
+					ID:     s.organizations[0].ID,
+					Name:   s.organizations[0].Name,
+					Status: s.organizations[0].Status,
 					Children: []*OrgUnitInTree{
 						{
-							Type: "project",
-							ID:   s.projectIDs[0],
-							Name: "test-org1-proj1",
+							Type:   "project",
+							ID:     s.projects[0].ID,
+							Name:   s.projects[0].Name,
+							Status: s.projects[0].Status,
+							Children: []*OrgUnitInTree{
+								{
+									Type:   "queue",
+									ID:     s.queues[0].ID,
+									Name:   s.queues[0].Name,
+									Status: s.queues[0].Status,
+								},
+							},
 						},
 					},
 				},
 			},
 		},
+
 		{
-			name:          "get tree structure that user-2 locates",
+			name:          "get tree structure that user-2 locates from top to bottom",
 			userID:        2,
 			returnFromTop: true,
 			expectedOrgUnitsInfo: []*OrgUnitInTree{
 				{
-					Type: "organization",
-					ID:   s.organizationIDs[0],
-					Name: "test-org1",
+					Type:   "organization",
+					ID:     s.organizations[0].ID,
+					Name:   s.organizations[0].Name,
+					Status: s.organizations[0].Status,
 					Children: []*OrgUnitInTree{
 						{
-							Type: "project",
-							ID:   s.projectIDs[0],
-							Name: "test-org1-proj1",
+							Type:   "project",
+							ID:     s.projects[0].ID,
+							Name:   s.projects[0].Name,
+							Status: s.projects[0].Status,
 						},
 						{
-							Type: "project",
-							ID:   s.projectIDs[1],
-							Name: "test-org1-proj2",
+							Type:   "project",
+							ID:     s.projects[1].ID,
+							Name:   s.projects[1].Name,
+							Status: s.projects[1].Status,
 						},
 					},
+				},
+			},
+		},
+
+		{
+			name:              "get tree structure that user-2 locates with queues and as management roles",
+			userID:            2,
+			returnFromTop:     true,
+			returnQueues:      true,
+			asManagementRoles: true,
+			expectedOrgUnitsInfo: []*OrgUnitInTree{
+				{
+					Type:   "organization",
+					ID:     s.organizations[0].ID,
+					Name:   s.organizations[0].Name,
+					Status: s.organizations[0].Status,
+					Children: []*OrgUnitInTree{
+						{
+							Type:   "project",
+							ID:     s.projects[0].ID,
+							Name:   s.projects[0].Name,
+							Status: s.projects[0].Status,
+							Children: []*OrgUnitInTree{
+								{
+									Type:   "queue",
+									ID:     s.queues[1].ID,
+									Name:   s.queues[1].Name,
+									Status: s.queues[1].Status,
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+		{
+			name:              "get tree structure that user-1 locates and as management roles",
+			userID:            1,
+			returnFromTop:     true,
+			asManagementRoles: true,
+			expectedOrgUnitsInfo: []*OrgUnitInTree{
+				{
+					Type:   "project",
+					ID:     s.projects[0].ID,
+					Name:   s.projects[0].Name,
+					Status: s.projects[0].Status,
+				},
+				{
+					Type:   "organization",
+					ID:     s.organizations[1].ID,
+					Name:   s.organizations[1].Name,
+					Status: s.organizations[1].Status,
+				},
+			},
+		},
+		{
+			name:              "get tree structure that user-1 locates and as management roles",
+			userID:            1,
+			returnFromTop:     false,
+			asManagementRoles: true,
+			expectedOrgUnitsInfo: []*OrgUnitInTree{
+				{
+					Type:   "project",
+					ID:     s.projects[0].ID,
+					Name:   s.projects[0].Name,
+					Status: s.projects[0].Status,
+				},
+				{
+					Type:   "organization",
+					ID:     s.organizations[1].ID,
+					Name:   s.organizations[1].Name,
+					Status: s.organizations[1].Status,
 				},
 			},
 		},
 	}
 
 	for _, tt := range tests {
-		gotOrgUnits, gotErr := GetUserLocatedOrgUnitTree(s.DB(), tt.userID, tt.returnFromTop)
+		gotOrgUnits, gotErr := GetUserLocatedOrgUnitTree(
+			s.DB(),
+			tt.userID,
+			tt.returnFromTop,
+			tt.returnQueues,
+			tt.asManagementRoles,
+		)
 		s.Assert().Equal(nil, gotErr)
 		s.Assert().True(
 			EqualOrgUnitInTreeMap(
 				OrgUnitInTreeSliceToMap(tt.expectedOrgUnitsInfo),
-				OrgUnitInTreeSliceToMap(gotOrgUnits)),
+				OrgUnitInTreeSliceToMap(gotOrgUnits),
+				tt.returnFromTop == false,
+				tt.returnFromTop == true),
 		)
-
 	}
 }

@@ -29,8 +29,8 @@ func EqualOrgUnitSlice(a, b []OrgUnit) bool {
 }
 
 // EqualOrgUnitInTree verify if the two OrgUnitInTree type inputs are same
-func EqualOrgUnitInTree(a, b *OrgUnitInTree) bool {
-	//a and b are the same object or both nil
+func EqualOrgUnitInTree(a, b *OrgUnitInTree, checkAncestors bool, checkChildren bool) bool {
+	// a and b are the same object or both nil
 	if a == b {
 		return true
 	}
@@ -41,24 +41,35 @@ func EqualOrgUnitInTree(a, b *OrgUnitInTree) bool {
 
 	if a.Type != b.Type ||
 		a.ID != b.ID ||
-		a.Name != b.Name {
+		a.Name != b.Name ||
+		a.Status != b.Status {
 		return false
 	}
 
-	// check Parent and children recursively
-	return EqualOrgUnitInTree(a.Parent, b.Parent) &&
-		EqualOrgUnitInTreeMap(OrgUnitInTreeSliceToMap(a.Children), OrgUnitInTreeSliceToMap(b.Children))
+	if checkAncestors {
+		return EqualOrgUnitInTree(a.Parent, b.Parent, true, false)
+	}
+	if checkChildren {
+		return EqualOrgUnitInTreeMap(
+			OrgUnitInTreeSliceToMap(a.Children),
+			OrgUnitInTreeSliceToMap(b.Children),
+			false,
+			true,
+		)
+	}
+
+	return true
 }
 
 // EqualOrgUnitInTreeMap verify if the two maps are same
-func EqualOrgUnitInTreeMap(mapA, mapB map[string]*OrgUnitInTree) bool {
+func EqualOrgUnitInTreeMap(mapA, mapB map[string]*OrgUnitInTree, checkAncestors bool, checkChildren bool) bool {
 	if len(mapA) != len(mapB) {
 		return false
 	}
 
 	for key, valA := range mapA {
 		valB, exists := mapB[key]
-		if !exists || !EqualOrgUnitInTree(valA, valB) {
+		if !exists || !EqualOrgUnitInTree(valA, valB, checkAncestors, checkChildren) {
 			return false
 		}
 	}
@@ -81,79 +92,212 @@ func OrgUnitInTreeSliceToMap(slice []*OrgUnitInTree) map[string]*OrgUnitInTree {
 }
 
 // ConvertToOrgUnitInTree convert the user located projects and organizations to []*OrgUnitInTree struct
-func ConvertToOrgUnitInTree(projects []*api.Project, organizations []*api.Organization, returnFromTop bool) []*OrgUnitInTree {
-	result := make([]*OrgUnitInTree, 0, len(projects)+len(organizations))
-
+func ConvertToOrgUnitInTree(
+	projects []*api.Project,
+	organizations []*api.Organization,
+	queues []*api.Queue,
+	returnFromTop bool,
+) []*OrgUnitInTree {
 	if returnFromTop {
-		orgProjMap := make(map[string][]*api.Project, len(organizations))
-		for _, project := range projects {
-			orgID := project.OrganizationID.String()
-			orgProjMap[orgID] = append(orgProjMap[orgID], project)
+		// 1. build organization-projects tree
+		orgProjectTree := buildOrgProjectTree(organizations, projects)
+		if len(queues) == 0 {
+			return orgProjectTree
+		}
+		// 2. add queues into above tree
+		return addQueuesToTree(orgProjectTree, queues)
+	}
+
+	// build from bottom to top
+	// build project-organization tree
+	projectOrgTree := buildProjectOrgTree(projects, organizations)
+	if len(queues) == 0 {
+		return projectOrgTree
+	}
+
+	// 2. add queues into above tree
+	return addQueuesToBottomUpTree(projectOrgTree, queues)
+}
+
+func buildOrgProjectTree(organizations []*api.Organization, projects []*api.Project) []*OrgUnitInTree {
+	result := make([]*OrgUnitInTree, 0, len(organizations))
+
+	orgProjMap := make(map[string][]*api.Project)
+	for _, project := range projects {
+		orgID := project.OrganizationID.String()
+		orgProjMap[orgID] = append(orgProjMap[orgID], project)
+	}
+
+	for _, organization := range organizations {
+		orgUnit := &OrgUnitInTree{
+			Type:   string(apicommon.Organization),
+			ID:     organization.ID,
+			Name:   organization.Name,
+			Status: organization.Status,
 		}
 
-		//build from organization
-		for _, organization := range organizations {
-			orgUnit := &OrgUnitInTree{
-				Type: string(apicommon.Organization),
-				ID:   organization.ID,
-				Name: organization.Name,
+		orgID := organization.ID.String()
+		if orgProjects, exists := orgProjMap[orgID]; exists {
+			orgUnit.Children = make([]*OrgUnitInTree, 0, len(orgProjects))
+			for _, project := range orgProjects {
+				orgUnit.Children = append(orgUnit.Children, &OrgUnitInTree{
+					Type:   string(apicommon.Project),
+					ID:     project.ID,
+					Name:   project.Name,
+					Status: project.Status,
+				})
 			}
-
-			//find the projects under this organization
-			orgID := organization.ID.String()
-			if len(orgProjMap[orgID]) > 0 {
-				orgUnit.Children = make([]*OrgUnitInTree, len(orgProjMap[orgID]))
-
-				for _, project := range orgProjMap[orgID] {
-					orgUnit.Children = append(orgUnit.Children, &OrgUnitInTree{
-						Type: string(apicommon.Project),
-						ID:   project.ID,
-						Name: project.Name,
-					})
-				}
-			}
-
-			result = append(result, orgUnit)
-		}
-	} else {
-		orgMap := make(map[string]*api.Organization, len(organizations))
-		for _, organization := range organizations {
-			orgMap[organization.ID.String()] = organization
 		}
 
-		projOrgMap := make(map[string]bool, len(organizations))
+		result = append(result, orgUnit)
+		delete(orgProjMap, orgID)
+	}
 
-		//build from the projects and find each project's organization
-		for _, project := range projects {
-			parentOrg := orgMap[project.OrganizationID.String()]
+	// it is possible that a project doesn't have a prent organization when they are the list that user has
+	// management permissions
+	// add the projects which doesn't have a prent
+	for _, projectNodes := range orgProjMap {
+		for _, projectNode := range projectNodes {
 			result = append(result, &OrgUnitInTree{
-				Type: string(apicommon.Project),
-				ID:   project.ID,
-				Name: project.Name,
-				Parent: &OrgUnitInTree{
-					Type: string(apicommon.Organization),
-					ID:   parentOrg.ID,
-					Name: parentOrg.Name,
-				},
-			})
-			projOrgMap[parentOrg.ID.String()] = true
-		}
-
-		//build the organizations which user locates but not in its any projects
-		for _, organization := range orgMap {
-			if projOrgMap[organization.ID.String()] {
-				//this organization has been contained as project's ancestor
-				continue
-			}
-			//build the located organizations
-			result = append(result, &OrgUnitInTree{
-				Type: string(apicommon.Organization),
-				ID:   organization.ID,
-				Name: organization.Name,
+				Type:   string(apicommon.Project),
+				ID:     projectNode.ID,
+				Name:   projectNode.Name,
+				Status: projectNode.Status,
 			})
 		}
 	}
 
+	return result
+}
+
+func addQueuesToTree(orgProjectTree []*OrgUnitInTree, queues []*api.Queue) []*OrgUnitInTree {
+	// add the queues into the organization-projects tree
+	projectQueuesMap := make(map[string][]*api.Queue)
+	for _, queue := range queues {
+		projectID := queue.ProjectID.String()
+		projectQueuesMap[projectID] = append(projectQueuesMap[projectID], queue)
+	}
+
+	// loop the tree and find and set the queue nodes for each project
+	for _, orgUnit := range orgProjectTree {
+		for i, projectUnit := range orgUnit.Children {
+			projectID := projectUnit.ID.String()
+			if queues, exists := projectQueuesMap[projectID]; exists {
+				projectUnit.Children = make([]*OrgUnitInTree, 0, len(queues))
+				for _, queue := range queues {
+					projectUnit.Children = append(projectUnit.Children, &OrgUnitInTree{
+						Type:   string(apicommon.Queue),
+						ID:     queue.ID,
+						Name:   queue.Name,
+						Status: queue.Status,
+					})
+				}
+				orgUnit.Children[i] = projectUnit
+			}
+		}
+	}
+
+	return orgProjectTree
+}
+
+func buildProjectOrgTree(projects []*api.Project, organizations []*api.Organization) []*OrgUnitInTree {
+	result := make([]*OrgUnitInTree, 0, len(projects)+len(organizations))
+
+	organizationMap := make(map[types.UUID]*api.Organization, len(organizations))
+	for _, organization := range organizations {
+		organizationMap[organization.ID] = organization
+	}
+
+	// tmpOrganizationNodeMap is used to store the organization node that has project nodes
+	tmpOrganizationNodeMap := make(map[types.UUID]*OrgUnitInTree, len(organizations))
+
+	// build from the projects and find each project's organization
+	for _, project := range projects {
+		projectNode := &OrgUnitInTree{
+			Type:   string(apicommon.Project),
+			ID:     project.ID,
+			Name:   project.Name,
+			Status: project.Status,
+		}
+
+		organization, exists := organizationMap[project.OrganizationID]
+		if exists {
+			projectNode.Parent = &OrgUnitInTree{
+				Type:   string(apicommon.Organization),
+				ID:     organization.ID,
+				Name:   organization.Name,
+				Status: organization.Status,
+			}
+			tmpOrganizationNodeMap[organization.ID] = projectNode.Parent
+			// remove the project node from the tree as it should be referenced by its queue
+			delete(organizationMap, organization.ID)
+		} else {
+			// it is possible that a project doesn't have a prent organization when they are the list that user has
+			// management permissions
+			organizationNode, exists := tmpOrganizationNodeMap[project.OrganizationID]
+			if exists {
+				projectNode.Parent = organizationNode
+			}
+		}
+
+		result = append(result, projectNode)
+	}
+
+	// add the organizations which user locates but not in its any projects
+	for _, organization := range organizationMap {
+		// add the projects which don't have a queue into the tree
+		result = append(result, &OrgUnitInTree{
+			Type:   string(apicommon.Organization),
+			ID:     organization.ID,
+			Name:   organization.Name,
+			Status: organization.Status,
+		})
+	}
+	return result
+}
+
+// addQueuesToBottomUpTree add queues into the bottom-up tree "projectOrgTree" which has included the projects and organizations levels
+func addQueuesToBottomUpTree(projectOrgTree []*OrgUnitInTree, queues []*api.Queue) []*OrgUnitInTree {
+	result := make([]*OrgUnitInTree, 0, len(queues)+len(projectOrgTree))
+
+	// build the map of project id to project OrgUnit
+	projectOrgNodeMap := make(map[types.UUID]*OrgUnitInTree, len(projectOrgTree))
+	for _, node := range projectOrgTree {
+		projectOrgNodeMap[node.ID] = node
+	}
+
+	// tmpProjectNodeMap is used to store the projects node that has queue nodes
+	tmpProjectOrgNodeMap := make(map[types.UUID]*OrgUnitInTree, len(projectOrgNodeMap))
+	// loop all the queues and add its project as its parent
+	for _, queue := range queues {
+		queueNode := &OrgUnitInTree{
+			Type:   string(apicommon.Queue),
+			ID:     queue.ID,
+			Name:   queue.Name,
+			Status: queue.Status,
+		}
+
+		// set the queue's parent
+		projectNode, exists := projectOrgNodeMap[queue.ProjectID]
+		if exists {
+			queueNode.Parent = projectNode
+			tmpProjectOrgNodeMap[projectNode.ID] = projectNode
+			// remove the project node from the tree as it should be referenced by its queue
+			delete(projectOrgNodeMap, queue.ProjectID)
+		} else {
+			if projectNode, exists = tmpProjectOrgNodeMap[queue.ProjectID]; !exists {
+				panic("find a queue node which doesn't has a parent project")
+			}
+			queueNode.Parent = projectNode
+		}
+
+		result = append(result, queueNode)
+	}
+
+	// add the projects which don't have a queue into the tree
+	for _, node := range projectOrgNodeMap {
+		result = append(result, node)
+	}
 	return result
 }
 
