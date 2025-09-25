@@ -60,8 +60,8 @@ type DatasetListItem struct {
 
 // DatasetDetailResult 数据集详情结果
 type DatasetDetailResult struct {
-	Dataset  *api.Dataset              `json:"dataset"`
-	Versions []*DatasetVersionListItem `json:"versions"`
+	Dataset  *api.Dataset          `json:"dataset"`
+	Versions []*api.DatasetVersion `json:"versions"`
 }
 
 // DatasetVersionListItem 数据集版本摘要
@@ -112,4 +112,14 @@ type PreprocessJobWithNames struct {
 	DatasetName       string
 	VersionName       string
 	TargetVersionName string
+}
+
+// UploadRequest contains the information needed for uploading a version file
+type UploadRequest struct {
+	DatasetID        types.UUID
+	VersionID        types.UUID
+	UserID           int64
+	OriginalFileName string
+	FileName         string
+	FileSizeBytes    int32 // 文件大小
 }

@@ -70,8 +70,32 @@ func (s *DatasetManagerService) ListDatasets(
 
 // GetDataset retrieves a specific dataset by ID
 func (s *DatasetManagerService) GetDataset(ctx context.Context, request *pb.GetDatasetRequest) (*pb.Dataset, error) {
-	_, _ = ctx, request
-	return nil, commonerrors.NewRPCError(codes.Unimplemented, "method GetDataset not implemented")
+	// 校验并解析请求对象
+	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+
+	// Log the incoming request for debugging and auditing
+	logger.Infof("GetDataset request received: %+v", request.GetDatasetId())
+
+	datasetID := types.MustParseUUID(request.DatasetId)
+	// Handle include_versions field - if not provided, default to true
+	includeVersions := true
+	if request.IncludeVersions != nil {
+		includeVersions = *request.IncludeVersions
+	}
+
+	// TODO: wy 检查用户viewdataset的权限
+
+	// Call business layer to get dataset
+	result, err := s.datasetManager.GetDataset(ctx, datasetID, includeVersions)
+	if err != nil {
+		return nil, s.handleGetDatasetError(err)
+	}
+
+	// Convert business layer result to protobuf response
+	response := convertDatasetResultToProto(result, includeVersions)
+	return response, nil
 }
 
 // UpdateDataset updates a specific dataset by ID
@@ -144,4 +168,17 @@ func (s *DatasetManagerService) handleBusinessError(ctx context.Context, err err
 		logger.Errorf("Unknown error type: %v, returning internal error", err)
 		return commonerrors.NewRPCErrorf(codes.UnknownInternalError, "internal server error")
 	}
+}
+
+// handleGetDatasetError 处理获取数据集时的错误
+func (s *DatasetManagerService) handleGetDatasetError(err error) error {
+	_errorcode := codes.GetDatasetFailed
+	switch {
+	case errors.Is(err, api.ErrNotFound):
+		_errorcode = codes.DatasetNotFound
+	case errors.Is(err, api.ErrPermissionDenied):
+		_errorcode = codes.PermissionDenied
+	}
+
+	return commonerrors.NewRPCErrorf(_errorcode, "failed to get dataset: %v", err)
 }

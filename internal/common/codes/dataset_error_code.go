@@ -66,4 +66,33 @@ var (
 		codes.NotFound,
 		http.StatusNotFound,
 	)
+
+	// GetDatasetFailed means failed to get dataset
+	GetDatasetFailed = Factory.RegisterCode(
+		"080009",
+		"GetDatasetFailed",
+		codes.Unknown,
+		http.StatusInternalServerError)
+
+	// VersionNotFound dataset not found
+	VersionNotFound = Factory.RegisterCode(
+		"080010",
+		"VersionNotFound",
+		codes.NotFound,
+		http.StatusNotFound,
+	)
+
+	// GetVersionFailed means failed to get dataset
+	GetVersionFailed = Factory.RegisterCode(
+		"080011",
+		"GetVersionFailed",
+		codes.Unknown,
+		http.StatusInternalServerError)
+
+	// UploadVersionFileFailed means failed to get dataset
+	UploadVersionFileFailed = Factory.RegisterCode(
+		"080012",
+		"UploadVersionFileFailed",
+		codes.Unknown,
+		http.StatusInternalServerError)
 )

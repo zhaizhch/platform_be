@@ -46,14 +46,11 @@ type DatasetVersionRepoInterface interface {
 	// GetByID 根据ID获取版本
 	GetByID(ctx context.Context, tx *gorm.DB, id types.UUID) (*api.DatasetVersion, error)
 
-	// GetForUpdate 根据ID获取版本并加行级锁
-	GetForUpdate(ctx context.Context, tx *gorm.DB, id types.UUID) (*api.DatasetVersion, error)
-
 	// GetByDatasetID 根据数据集ID获取版本列表
 	GetByDatasetID(
 		ctx context.Context,
 		tx *gorm.DB,
-		datasetID string,
+		datasetID types.UUID,
 		paging types.Paging,
 	) ([]*api.DatasetVersion, int64, error)
 

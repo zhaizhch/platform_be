@@ -33,7 +33,7 @@ func (m *MockDatasetManager) ListDatasets(ctx context.Context, paging types.Pagi
 	return nil, 0, nil
 }
 
-func (m *MockDatasetManager) GetDataset(ctx context.Context, datasetID string, includeVersions bool) (*business.DatasetDetailResult, error) {
+func (m *MockDatasetManager) GetDataset(ctx context.Context, datasetID types.UUID, includeVersions bool) (*business.DatasetDetailResult, error) {
 	_, _, _ = ctx, datasetID, includeVersions
 	return nil, nil
 }

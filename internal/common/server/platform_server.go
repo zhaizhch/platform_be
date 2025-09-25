@@ -116,15 +116,22 @@ var (
 		types.HeaderOrganizationID: "organization-id",
 		types.HeaderProjectID:      "project-id",
 		types.HeaderXForwardedFor:  "x-forwarded-for",
+		// header fields for upload
+		types.HeaderOriginalFileName: "x-original-file-name",
+		types.HeaderXFileName:        "x-file-name",
+		types.HeaderXFileSizeBytes:   "x-file-size-bytes",
 	}
 	// DefaultExtractIncomingMetadataFields metadata -> request-fields
 	DefaultExtractIncomingMetadataFields = map[string][]string{
-		"trace-id":        {"header", "trace", "id"},
-		"token":           {"header", "token"},
-		"authorization":   {"header", "token"}, // HTTP Authorization header映射到token字段
-		"organization-id": {"header", "context", "organization_id"},
-		"project-id":      {"header", "context", "project_id"},
-		"x-forwarded-for": {"header", "x_forwarded_for"},
+		"trace-id":             {"header", "trace", "id"},
+		"token":                {"header", "token"},
+		"authorization":        {"header", "token"}, // HTTP Authorization header映射到token字段
+		"organization-id":      {"header", "context", "organization_id"},
+		"project-id":           {"header", "context", "project_id"},
+		"x-forwarded-for":      {"header", "x_forwarded_for"},
+		"x-original-file-name": {"header", "upload", "x_original_file_name"},
+		"x-file-name":          {"header", "upload", "x_file_name"},
+		"x-file-size-bytes":    {"header", "upload", "x_file_size_bytes"},
 	}
 	// DefaultExportOutgoingMetadataFields metadata -> http-header
 	DefaultExportOutgoingMetadataFields = map[string]string{

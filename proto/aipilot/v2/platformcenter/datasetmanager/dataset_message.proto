@@ -135,13 +135,15 @@ message DatasetVersionListItem {
   string id = 1; // 版本ID
   string dataset_id = 2; // 数据集ID
   string name = 3; // 版本名称
-  int64 total_size = 4; // 总大小
-  string created_at = 5; // 创建时间
-  string available_at = 6; // 可用时间
-  string updated_at = 7; // 更新时间
-  string status = 8; // 状态
-  string import_method = 9; // 导入方式
-  string storage_path = 10; // 存储路径
+  int64 input_size_bytes = 4; // 输入大小
+  int64 total_size_bytes = 5; // 实际总大小
+  string created_at = 6; // 创建时间
+  string available_at = 7; // 可用时间
+  string updated_at = 8; // 更新时间
+  string status = 9; // 状态
+  ImportMethod import_method = 10; // 导入方式
+  string storage_path = 11; // 存储路径
+  
 }
 
 // 更新数据集请求

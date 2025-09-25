@@ -13,6 +13,10 @@ const (
 	HeaderXForwardedFor  = "X-Forwarded-For"
 	HeaderOrganizationID = "Organization-ID"
 	HeaderProjectID      = "Project-ID"
+	// name of http headers for upload
+	HeaderOriginalFileName = "X-Original-File-Name"
+	HeaderXFileName        = "X-File-Name"
+	HeaderXFileSizeBytes   = "X-File-Size-Bytes"
 )
 
 // HeaderParam struct
@@ -130,4 +134,43 @@ func GetTraceInfo(in *common.Header) (traceID string, debug bool) {
 		traceID = NewUUID().String()
 	}
 	return traceID, debug
+}
+
+// UploadHeaderInfo 包含上传头文件的信息
+type UploadHeaderInfo struct {
+	OriginalFileName string
+	FileName         string
+	FileSize         int32
+}
+
+// ValidateAndGetUploadHeader 验证上传头文件并提取信息
+// 如果验证失败，返回错误信息；如果验证成功，返回提取的信息
+func ValidateAndGetUploadHeader(header *common.Header) (*UploadHeaderInfo, error) {
+	if header == nil || header.Upload == nil {
+		return nil, errors.NewRPCError(codes.InvalidArguments, "header or header.upload is required")
+	}
+
+	upload := header.Upload
+
+	// 验证必需字段
+	if upload.XOriginalFileName == "" {
+		return nil, errors.NewRPCError(codes.InvalidArguments, "header.upload.XOriginalFileName is required")
+	}
+
+	if upload.XFileName == "" {
+		return nil, errors.NewRPCError(codes.InvalidArguments, "header.upload.XFileName is required")
+	}
+
+	if upload.XFileSizeBytes == nil {
+		return nil, errors.NewRPCError(codes.InvalidArguments, "header.upload.XFileSizeBytes is required")
+	}
+
+	// 提取信息并返回
+	info := &UploadHeaderInfo{
+		OriginalFileName: upload.GetXOriginalFileName(),
+		FileName:         upload.GetXFileName(),
+		FileSize:         upload.GetXFileSizeBytes(),
+	}
+
+	return info, nil
 }

@@ -7,7 +7,6 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
 
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
 
 // DatasetVersionRepository GORM数据集版本仓库实现
@@ -23,51 +22,50 @@ func (r *DatasetVersionRepository) Create(ctx context.Context, tx *gorm.DB, vers
 	return tx.WithContext(ctx).Create(version).Error
 }
 
-// get 根据ID获取版本（支持加锁）
-func (r *DatasetVersionRepository) get(
-	ctx context.Context,
-	tx *gorm.DB,
-	id types.UUID,
-	clauses ...clause.Expression,
-) (*api.DatasetVersion, error) {
-	var version api.DatasetVersion
-	// 构建查询并应用传入的子句 (e.g., locking)
-	db := tx.WithContext(ctx).Clauses(clauses...).Where("id = ?", id)
-	err := db.First(&version).Error
-	if err != nil {
-		return nil, err
-	}
-	return &version, nil
-}
-
 // GetByID 根据ID获取版本
 func (r *DatasetVersionRepository) GetByID(
 	ctx context.Context,
 	tx *gorm.DB,
 	id types.UUID,
 ) (*api.DatasetVersion, error) {
-	return r.get(ctx, tx, id)
-}
-
-// GetForUpdate 根据ID获取版本并加行级锁
-func (r *DatasetVersionRepository) GetForUpdate(
-	ctx context.Context,
-	tx *gorm.DB,
-	id types.UUID,
-) (*api.DatasetVersion, error) {
-	return r.get(ctx, tx, id, clause.Locking{Strength: "UPDATE"})
+	var version api.DatasetVersion
+	if err := tx.WithContext(ctx).Where("id = ? AND deleted_at IS NULL", id).First(&version).Error; err != nil {
+		return nil, err
+	}
+	return &version, nil
 }
 
 // GetByDatasetID 根据数据集ID获取版本列表
 func (r *DatasetVersionRepository) GetByDatasetID(
 	ctx context.Context,
 	tx *gorm.DB,
-	datasetID string,
+	datasetID types.UUID,
 	paging types.Paging,
 ) ([]*api.DatasetVersion, int64, error) {
-	_, _, _, _, _ = ctx, tx, datasetID, paging, r
-	// TODO: 实现根据数据集ID获取版本列表逻辑
-	return nil, 0, nil
+	var versions []*api.DatasetVersion
+	var total int64
+
+	query := tx.WithContext(ctx).Model(&api.DatasetVersion{}).
+		Where("dataset_id = ? AND deleted_at IS NULL", datasetID)
+
+	// Get total count
+	if err := query.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+
+	// Apply pagination if provided
+	if paging.Page > 0 && paging.PageSize > 0 {
+		offset := int((paging.Page - 1) * paging.PageSize)
+		limit := int(paging.PageSize)
+		query = query.Offset(offset).Limit(limit)
+	}
+
+	// Execute query
+	if err := query.Find(&versions).Error; err != nil {
+		return nil, 0, err
+	}
+
+	return versions, total, nil
 }
 
 // Update 更新版本

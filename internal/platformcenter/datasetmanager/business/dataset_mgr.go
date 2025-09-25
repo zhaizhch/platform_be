@@ -31,8 +31,43 @@ func NewDatasetManager(db *gorm.DB) DatasetManager {
 		db:                db,
 		datasetRepo:       repo.NewDatasetRepository(),
 		versionRepo:       repo.NewDatasetVersionRepository(),
-		versionSourceRepo: repo.NewDatasetVersionSourceRepository(db),
+		versionSourceRepo: repo.NewDatasetVersionSourceRepository(),
 	}
+}
+
+// GetDataset 获取数据集详情
+func (dm *datasetManager) GetDataset(
+	ctx context.Context,
+	datasetID types.UUID,
+	includeVersions bool,
+) (*DatasetDetailResult, error) {
+	// Get dataset from repository
+	dataset, err := dm.datasetRepo.GetByID(ctx, dm.db, datasetID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, NewErrNotFound("dataset", datasetID)
+		}
+		return nil, NewErrInternal(err)
+	}
+
+	// TODO: wy Check dataset ownership/permissions (私有、共享)
+
+	result := &DatasetDetailResult{
+		Dataset: dataset,
+	}
+
+	// If includeVersions is true, get associated versions
+	if includeVersions {
+		// Get versions from repository
+		versions, _, err := dm.versionRepo.GetByDatasetID(ctx, dm.db, datasetID, types.Paging{})
+		if err != nil {
+			return nil, NewErrInternal(err)
+		}
+
+		result.Versions = versions
+	}
+
+	return result, nil
 }
 
 // CreateDataset 创建数据集
@@ -115,21 +150,6 @@ func (dm *datasetManager) ListDatasets(
 	// 4. 返回结果
 	_, _, _ = ctx, paging, filter
 	return nil, 0, nil
-}
-
-// GetDataset 获取数据集详情
-func (dm *datasetManager) GetDataset(
-	ctx context.Context,
-	datasetID string,
-	includeVersions bool,
-) (*DatasetDetailResult, error) {
-	// TODO: 实现获取数据集详情的业务逻辑
-	// 1. 权限检查
-	// 2. 根据ID查询数据集
-	// 3. 如果includeVersions为true，查询关联的版本信息
-	// 4. 返回结果
-	_, _, _ = ctx, datasetID, includeVersions
-	return nil, nil
 }
 
 // UpdateDataset 更新数据集

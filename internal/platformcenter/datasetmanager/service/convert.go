@@ -3,6 +3,7 @@ package service
 import (
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
@@ -153,7 +154,7 @@ func convertDatasetModel(request *pb.CreateDatasetRequest) (*api.Dataset, error)
 func convertVersionModel(request *pb.CreateDatasetRequest) *api.DatasetVersion {
 	version := &api.DatasetVersion{
 		Name:           request.Version.Name,
-		ImportMethod:   types.DatasetImportMethod(request.Version.ImportMethod),
+		ImportMethod:   convertImportMethod(request.Version.ImportMethod),
 		InputSizeBytes: request.Version.Size,
 		Status:         types.DatasetVersionStateEmpty, // 初始状态
 		StoragePath:    "",                             // 初始为空
@@ -165,6 +166,34 @@ func convertVersionModel(request *pb.CreateDatasetRequest) *api.DatasetVersion {
 	}
 
 	return version
+}
+
+// convertImportMethod converts protobuf ImportMethod to types.DatasetImportMethod
+func convertImportMethod(pbImportMethod pb.ImportMethod) types.DatasetImportMethod {
+	switch pbImportMethod {
+	case pb.ImportMethod_UPLOAD:
+		return types.DatasetImportMethodUpload
+	case pb.ImportMethod_MANUAL_COPY:
+		return types.DatasetImportMethodManualCopy
+	case pb.ImportMethod_PREPROCESS:
+		return types.DatasetImportMethodPreprocess
+	default:
+		return types.DatasetImportMethodUnspecified
+	}
+}
+
+// convertImportMethodToProto converts types.DatasetImportMethod to protobuf ImportMethod
+func convertImportMethodToProto(importMethod types.DatasetImportMethod) pb.ImportMethod {
+	switch importMethod {
+	case types.DatasetImportMethodUpload:
+		return pb.ImportMethod_UPLOAD
+	case types.DatasetImportMethodManualCopy:
+		return pb.ImportMethod_MANUAL_COPY
+	case types.DatasetImportMethodPreprocess:
+		return pb.ImportMethod_PREPROCESS
+	default:
+		return pb.ImportMethod_IMPORT_METHOD_UNSPECIFIED
+	}
 }
 
 // setHeaderInfo sets organization, project and user information from header
@@ -201,4 +230,91 @@ func setHeaderInfo(entity *api.Dataset, request *pb.CreateDatasetRequest) error 
 	entity.OwnerID = userID
 
 	return nil
+}
+
+// convertDatasetResultToProto converts a DatasetDetailResult to a protobuf Dataset response
+func convertDatasetResultToProto(result *business.DatasetDetailResult, includeVersions bool) *pb.Dataset {
+	response := &pb.Dataset{
+		DatasetItem: &pb.DatasetListItem{
+			Id:             result.Dataset.ID.String(),
+			Name:           result.Dataset.Name,
+			CreatorId:      result.Dataset.CreatorID,
+			OrganizationId: result.Dataset.OrganizationID.String(),
+			ProjectId:      result.Dataset.ProjectID.String(),
+			CreatedAt:      result.Dataset.CreatedAt.Format(time.RFC3339),
+			UpdatedAt:      result.Dataset.UpdatedAt.Format(time.RFC3339),
+		},
+		SourceName: result.Dataset.SourceName,
+	}
+
+	// Add description if it exists
+	if result.Dataset.Description != nil {
+		response.Description = *result.Dataset.Description
+	}
+
+	// Add available at if it exists
+	if result.Dataset.AvailableAt != nil {
+		response.DatasetItem.AvailableAt = result.Dataset.AvailableAt.Format(time.RFC3339)
+	}
+
+	// Add versions if requested and available
+	if includeVersions && result.Versions != nil {
+		response.VersionItems = make([]*pb.DatasetVersionListItem, len(result.Versions))
+		for i, version := range result.Versions {
+			response.VersionItems[i] = &pb.DatasetVersionListItem{
+				Id:             version.ID.String(),
+				DatasetId:      version.DatasetID.String(),
+				Name:           version.Name,
+				InputSizeBytes: version.InputSizeBytes,
+				TotalSizeBytes: *version.TotalSizeBytes,
+				CreatedAt:      version.CreatedAt.Format(time.RFC3339),
+				UpdatedAt:      version.UpdatedAt.Format(time.RFC3339),
+				Status:         string(version.Status),
+				ImportMethod:   convertImportMethodToProto(version.ImportMethod),
+				StoragePath:    version.StoragePath,
+			}
+
+			// Add available at if it exists
+			if version.AvailableAt != nil {
+				response.VersionItems[i].AvailableAt = version.AvailableAt.Format(time.RFC3339)
+			}
+		}
+	}
+
+	return response
+}
+
+// convertDatasetVersionToProto converts a DatasetVersion to a protobuf DatasetVersion response
+func convertDatasetVersionToProto(version *api.DatasetVersion) *pb.DatasetVersion {
+	if version == nil {
+		return nil
+	}
+
+	response := &pb.DatasetVersion{
+		VersionItem: &pb.DatasetVersionListItem{
+			Id:             version.ID.String(),
+			DatasetId:      version.DatasetID.String(),
+			Name:           version.Name,
+			InputSizeBytes: version.InputSizeBytes,
+			TotalSizeBytes: *version.TotalSizeBytes,
+			CreatedAt:      version.CreatedAt.Format(time.RFC3339),
+			UpdatedAt:      version.UpdatedAt.Format(time.RFC3339),
+			Status:         string(version.Status),
+			ImportMethod:   convertImportMethodToProto(version.ImportMethod),
+			StoragePath:    version.StoragePath,
+		},
+		SourceId: version.SourceID.String(),
+	}
+
+	// Add description if it exists
+	if version.Description != nil {
+		response.Description = *version.Description
+	}
+
+	// Add available at if it exists
+	if version.AvailableAt != nil {
+		response.VersionItem.AvailableAt = version.AvailableAt.Format(time.RFC3339)
+	}
+
+	return response
 }
