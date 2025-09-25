@@ -10,6 +10,8 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/common"
 )
 
+/*************************************  权限相关接口 **/
+
 // CheckAuth IAM 检查用户权限
 func CheckAuth(_ context.Context) ([]string, error) {
 	return []string{}, nil
@@ -20,10 +22,24 @@ func GetUserInfo(_ context.Context) (types.UUIDList, error) {
 	return types.NewUUIDList(0), nil
 }
 
+// CheckProjectStatus ProjectManager 预检查项目状态
+func CheckProjectStatus(_ context.Context) error {
+	return nil
+}
+
+// GenerateSecret SecretManager 生成密钥
+func GenerateSecret(_ context.Context) error {
+	return nil
+}
+
+/*************************************  配额相关接口 **/
+
 // PreCheckQuota Quota Manager 预检查资源配额
 func PreCheckQuota(_ context.Context) error {
 	return nil
 }
+
+/*************************************  jm 相关接口 **/
 
 // SubmitJob Job Manager 提交任务
 func SubmitJob(_ context.Context) (types.UUID, error) {
@@ -66,12 +82,21 @@ func CancelJob(_ context.Context, ids []types.UUID) error {
 	return lastErr
 }
 
-// GetModelAndRevision ModelRepo 获取模型和版本信息
-func GetModelAndRevision(_ context.Context) error {
+/*************************************  model/dataset 相关接口 **/
+
+// GetModelStatus ModelRepo 获取模型和版本信息
+func GetModelStatus(_ context.Context) error {
 	return nil
 }
 
-// GetDatasetAndRevision DatasetRepo 获取数据集和版本信息
-func GetDatasetAndRevision(_ context.Context) error {
+// GetDatasetStatus DatasetRepo 获取数据集和版本信息
+func GetDatasetStatus(_ context.Context) error {
+	return nil
+}
+
+/*************************************  runtime 相关接口 **/
+
+// GetRuntime RuntimeManager 获取运行时信息
+func GetRuntime(_ context.Context) error {
 	return nil
 }

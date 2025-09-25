@@ -18,6 +18,87 @@ const (
 	JobTypeFinetunes JobType = "finetunes"
 )
 
+// JobVolumeNameConst 任务卷名称常量
+const (
+	// DatasetsVolumeName 任务卷名称
+	DatasetsVolumeName = "dataset-volume"
+
+	// ModelVolumeName 模型卷名称
+	ModelVolumeName = "model-volume"
+
+	// ModelResultVolumeName 模型结果存储地址
+	ModelResultVolumeName = "model-result-volume"
+
+	// SecretVolumeName 密钥卷名称
+	SecretVolumeName = "secret-volume"
+
+	// SecretKeyName 密钥卷Key名称
+	SecretKeyName = "task_token"
+
+	// DatasetsWorkspacePath 模型结果存储地址挂载路径
+	DatasetsWorkspacePath = "/workspace/datasets/"
+
+	// ModelWorkspacePath 模型卷挂载路径
+	ModelWorkspacePath = "/workspace/model/"
+
+	// ModelResultWorkspacePath 模型结果存储地址挂载路径
+	ModelResultWorkspacePath = "/workspace/model-result/"
+
+	// StorageProtocolPVC 存储协议
+	StorageProtocolPVC = "pvc"
+
+	// StorageProtocolHostPath 存储协议
+	StorageProtocolHostPath = "hostPath"
+)
+
+const (
+	// GPUTypeIluvatar 天数
+	GPUTypeIluvatar = "iluvatar"
+
+	// GPUTypeNvidia 英伟达
+	GPUTypeNvidia = "nvidia"
+)
+
+// FineTuneTypeList 微调任务类型列表
+var FineTuneTypeList = []string{
+	"pretrain",
+	"sft",
+}
+
+// FineTuneParameterStrategyList 微调参数策略列表
+var FineTuneParameterStrategyList = []string{
+	"full",
+	"lora",
+}
+
+// FineTuneDistributeList 微调分布式列表
+var FineTuneDistributeList = []string{
+	"ddp",
+	"deepspeed",
+	"fsdp",
+}
+
+// DeployStrategyList 部署策略列表
+var DeployStrategyList = []string{
+	"single",
+	"multi",
+	"hybrid",
+	"elastic",
+}
+
+// OptimizationMethodList 优化方法列表
+var OptimizationMethodList = []string{
+	"auto",
+	"disabled",
+}
+
+// TrainFrameworkList 训练框架列表
+var TrainFrameworkList = []string{
+	"PyTorchJob",
+	"TFJob",
+	"MPIJob",
+}
+
 // BaseQueryParams base parameters for querying items
 type BaseQueryParams struct {
 	types.Paging

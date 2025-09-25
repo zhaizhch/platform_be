@@ -43,4 +43,17 @@ var (
 		"GetTrainMetricsFailed",
 		codes.Unknown,
 		http.StatusInternalServerError)
+
+	// CreateTrainParamError means error in creating train parameters
+	CreateTrainParamError = Factory.RegisterCode(
+		"890006",
+		"CreateTrainParamError",
+		codes.InvalidArgument,
+		http.StatusBadRequest)
+	// CreateTrainTaskFailed means unexpected error when creating train task
+	CreateTrainTaskFailed = Factory.RegisterCode(
+		"890007",
+		"CreateTrainTaskFailed",
+		codes.Unknown,
+		http.StatusInternalServerError)
 )

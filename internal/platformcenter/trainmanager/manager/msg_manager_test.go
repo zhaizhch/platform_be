@@ -60,6 +60,16 @@ func (m *MockTrainTaskManagerInterface) CancelTrainTask(ctx context.Context, tas
 	return args.Error(0)
 }
 
+func (m *MockTrainTaskManagerInterface) AddTrainTask(ctx context.Context, task *entity.TrainDetailEntity) error {
+	args := m.Called(ctx, task)
+	return args.Error(0)
+}
+
+func (m *MockTrainTaskManagerInterface) UpdateTrainTask(ctx context.Context, task *entity.TrainDetailEntity) error {
+	args := m.Called(ctx, task)
+	return args.Error(0)
+}
+
 func (m *MockTrainTaskManagerInterface) CreateMetrics(
 	ctx context.Context,
 	metrics *[]entity.TrainMetricsDetailEntity,

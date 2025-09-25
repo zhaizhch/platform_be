@@ -11,7 +11,6 @@ CREATE TABLE IF NOT EXISTS train_detail (
     end_time TIMESTAMP WITH TIME ZONE,
     user_id BIGINT NOT NULL,
     project_id UUID NOT NULL,
-    experiment_id UUID,
     organization_id UUID NOT NULL,
     job_type VARCHAR(63) NOT NULL,
     train_framework VARCHAR(63),

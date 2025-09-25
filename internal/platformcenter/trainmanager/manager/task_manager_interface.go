@@ -25,6 +25,10 @@ type TrainTaskManagerInterface interface {
 	DeleteTrainTask(ctx context.Context, task *entity.TrainDetailEntity) error
 	// CancelTrainTask 根据训练ID取消训练任务
 	CancelTrainTask(ctx context.Context, task *entity.TrainDetailEntity) error
+	// AddTrainTask 添加训练任务
+	AddTrainTask(ctx context.Context, task *entity.TrainDetailEntity) error
+	// UpdateTrainTask 更新训练任务
+	UpdateTrainTask(ctx context.Context, task *entity.TrainDetailEntity) error
 	// CreateMetrics 创建训练指标
 	CreateMetrics(ctx context.Context, metrics *[]entity.TrainMetricsDetailEntity) error
 	// GetTrainMetrics 获取训练指标

@@ -32,7 +32,7 @@ func newMetricsHandler(taskMgr manager.TrainTaskManagerInterface) *metricsHandle
 	}
 }
 
-// createMetrics 是创建训练指标的公共方法
+// createMetrics 创建训练指标
 func (h *metricsHandler) createMetrics(
 	ctx context.Context,
 	req *pb.CreateMetricsRequest,
