@@ -7,13 +7,13 @@ import (
 
 // DBConfig Database configs.
 type DBConfig struct {
-	Host            string        `mapstructure:"host" validate:"required"`
-	Port            string        `mapstructure:"port" validate:"required"`
-	DBName          string        `mapstructure:"dbName" validate:"required"`
-	User            string        `mapstructure:"user" validate:"required"`
-	Password        string        `mapstructure:"password" validate:"required"`
-	MaxOpenConns    int           `mapstructure:"maxOpenConns" validate:"required,min=1"`
-	MaxIdleConns    int           `mapstructure:"maxIdleConns" validate:"required,min=1,ltefield=MaxOpenConns"`
+	Host            string        `mapstructure:"host"            validate:"required"`
+	Port            string        `mapstructure:"port"            validate:"required"`
+	DBName          string        `mapstructure:"dbName"          validate:"required"`
+	User            string        `mapstructure:"user"            validate:"required"`
+	Password        string        `mapstructure:"password"        validate:"required"`
+	MaxOpenConns    int           `mapstructure:"maxOpenConns"    validate:"required,min=1"`
+	MaxIdleConns    int           `mapstructure:"maxIdleConns"    validate:"required,min=1,ltefield=MaxOpenConns"`
 	ConnMaxLifetime time.Duration `mapstructure:"connMaxLifetime"`
 	Debug           bool          `mapstructure:"debug"`
 	LogSQL          bool          `mapstructure:"logSQL"`
@@ -26,10 +26,10 @@ type Databases struct {
 
 // Redis config
 type Redis struct {
-	ServerHost       string        `mapstructure:"serverHost" validate:"required"`
-	ServerPort       int           `mapstructure:"serverPort" validate:"required"`
-	MaxIdle          int           `mapstructure:"maxIdle" validate:"required,min=1"`
-	MaxActive        int           `mapstructure:"maxActive" validate:"required,min=10,ltefield=maxActive"`
+	ServerHost       string        `mapstructure:"serverHost"       validate:"required"`
+	ServerPort       int           `mapstructure:"serverPort"       validate:"required"`
+	MaxIdle          int           `mapstructure:"maxIdle"          validate:"required,min=1"`
+	MaxActive        int           `mapstructure:"maxActive"        validate:"required,min=10,ltefield=maxActive"`
 	IdleTimeout      time.Duration `mapstructure:"idleTimeout"`
 	Password         string        `mapstructure:"password"`
 	Encrypt          bool          `mapstructure:"encrypt"`
@@ -41,23 +41,26 @@ type Redis struct {
 
 // RabbitMQ config
 type RabbitMQ struct {
-	Uri        string `mapstructure:"uri" validate:"required"`
+	Uri        string `mapstructure:"uri"         validate:"required"` //nolint // legacy
 	RetryTimes int    `mapstructure:"retry_times" validate:"required"`
-	WorkerNum  int    `mapstructure:"worker_num" validate:"required"`
+	WorkerNum  int    `mapstructure:"worker_num"  validate:"required"`
 }
 
 // configuration related to token/key
 type AuthConf struct {
-	//require jwt valid time period to >=10 minutes and <=24 hours
-	JWTDefaultExpire    int64  `mapstructure:"jwtDefaultExpire" validate:"min=600,max=86400"`
+	// require jwt valid time period to >=10 minutes and <=24 hours
+	JWTDefaultExpire    int64  `mapstructure:"jwtDefaultExpire"    validate:"min=600,max=86400"`
 	JWTSignKey          string `mapstructure:"jwtSignKey"`
 	APIKeyDefaultExpire int64  `mapstructure:"apikeyDefaultExpire"`
 }
 
 // ImageRegistryConfig 镜像仓库配置
 type ImageRegistryConfig struct {
-	Address string `mapstructure:"address" validate:"required"`
-	Project string `mapstructure:"project" validate:"required"`
+	Address      string `mapstructure:"address"      validate:"required"`
+	Project      string `mapstructure:"project"      validate:"required"`
+	StockProject string `mapstructure:"stockProject" validate:"required"`
+	Username     string `mapstructure:"username"     validate:"required"`
+	Password     string `mapstructure:"password"     validate:"required"`
 }
 
 // ImageQuotaConfig 镜像配额配置
@@ -67,23 +70,35 @@ type ImageQuotaConfig struct {
 
 // ImageAPIServerConfig 镜像API服务配置
 type ImageAPIServerConfig struct {
+	Port int `mapstructure:"port" validate:"required"`
+}
+
+// ImageWorkerConfig 镜像worker配置
+type ImageWorkerConfig struct {
+	Port int `mapstructure:"port" validate:"required"`
+}
+
+// ImageCommonConfig 镜像公共配置
+type ImageCommonConfig struct {
 	Registry ImageRegistryConfig `mapstructure:"registry" validate:"required"`
-	Quota    ImageQuotaConfig    `mapstructure:"quota" validate:"required"` //nolint // line length
+	Quota    ImageQuotaConfig    `mapstructure:"quota"    validate:"required"`
 }
 
 // ImageConfig 镜像服务配置
 type ImageConfig struct {
+	Common    ImageCommonConfig    `mapstructure:"common"     validate:"required"`
 	APIServer ImageAPIServerConfig `mapstructure:"api_server" validate:"required"`
+	Worker    ImageWorkerConfig    `mapstructure:"worker"     validate:"required"`
 }
 
 // Configuration is the global Configuration of the app. to be extended...
 type Configuration struct {
-	Databases Databases `mapstructure:"db" validate:"required"`
+	Databases Databases `mapstructure:"db"    validate:"required"`
 	Redis     struct {
 		Master Redis `mapstructure:"master"`
 	} `mapstructure:"redis" validate:"required"`
 	Token    AuthConf    `mapstructure:"auth"`
-	RabbitMQ RabbitMQ    `mapstructure:"rabbitmq" validate:"required"`
+	RabbitMQ RabbitMQ    `mapstructure:"mq"    validate:"required"`
 	Image    ImageConfig `mapstructure:"image"`
 	Train    TrainConfig `mapstructure:"train"`
 }

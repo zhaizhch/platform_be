@@ -69,6 +69,7 @@ type platformCommonServer struct {
 
 	enableComponentDB    bool
 	enableComponentRedis bool
+	enableComponentMQ    bool
 	configPath           string
 
 	servicePort int
@@ -149,6 +150,7 @@ type Options struct {
 
 	EnableComponentDB    bool
 	EnableComponentRedis bool
+	EnableComponentMQ    bool
 	ConfigPath           string
 
 	ServicePort int
@@ -227,6 +229,7 @@ func NewPlatformServer(opts Options) (PlatformServer, error) {
 
 		enableComponentDB:    opts.EnableComponentDB,
 		enableComponentRedis: opts.EnableComponentRedis,
+		enableComponentMQ:    opts.EnableComponentMQ,
 		configPath:           opts.ConfigPath,
 
 		servicePort: opts.ServicePort,
@@ -310,6 +313,7 @@ func (s *platformCommonServer) initializePlatformComponents() error {
 	componentsOpts := &components.Options{
 		EnableDB:    s.enableComponentDB,
 		EnableRedis: s.enableComponentRedis,
+		EnableMQ:    s.enableComponentMQ,
 	}
 
 	platformComponents, err := components.NewPlatformComponents(config.GetConfig(), componentsOpts)

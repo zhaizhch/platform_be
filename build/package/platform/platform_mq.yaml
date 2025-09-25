@@ -13,15 +13,9 @@ meta:
       path: configs/mq/mq-client.yaml
       content:
         mq:
-          master:
-            serverHost: ${meta.hostname}
-            serverPort: ${meta.port}
-            managementPort: ${meta.managementPort}
-            username: ${meta.username}
-            password: ${meta.password}
-            virtualHost: /
-            maxChannels: 100
-            heartbeat: 30s
+          uri: amqp://${meta.username}:${meta.password}@${meta.hostname}:${meta.port}/
+          retry_times: 3
+          worker_num: 3
 localfvt:
   scope: session
   patches:

@@ -1,6 +1,14 @@
-api_server:
-  registry:
-    address: "hub.bjuci.io"
-    project: "custom"
-  quota:
-    preserve: 1 # GiB
+image:
+  common:
+    registry:
+      address: "hub.bjuci.io"
+      project: "test"
+      stock_project: "ai-platform"
+      username: "test"
+      password: "Test123456"
+    quota:
+      preserve: 1 # GiB
+  api_server:
+    port: 8080
+  worker:
+    port: 8080
