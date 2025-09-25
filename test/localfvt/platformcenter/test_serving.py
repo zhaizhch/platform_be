@@ -14,7 +14,7 @@ class TestServingManager:
 
     # 普通用户视角下的创建
     @pytest.mark.smoke
-    def test_serving_task_create(self, ctx, serving_test_task_template, serving_test_task_template_xpyd):
+    def test_serving_task_create(self, ctx, platform_auth_headers, precreated_orgs_and_projects, serving_test_task_template, serving_test_task_template_xpyd):
         """ Serving Manager creation function verify test """
 
         platformcenter = ctx.grpc_server("PlatformCenter")
@@ -22,12 +22,11 @@ class TestServingManager:
 
         client = platformcenter.client(endpoint="restful")
 
-        project = str(uuid.uuid4())
-        organization=str(uuid.uuid4())
+        project = precreated_orgs_and_projects["org1"]["projects"]["projectA"]["id"]
+        organization = precreated_orgs_and_projects["org1"]["id"]
 
-        basic_auth_header = header.get_basic_auth_header("admin","admin")
-        headers = header.get_request_header(project=project,organization=organization)
-        headers.update(basic_auth_header)
+        headers = header.get_request_header(project=project, organization=organization)
+        headers.update(platform_auth_headers["testuser-3"])
 
         # 创建单机在线推理任务
         status, _, res_body = client.post("/api/v2/onlineinference", headers=headers, body=serving_test_task_template("serving_task"))
@@ -84,7 +83,7 @@ class TestServingManager:
         # TODO - add more negative test cases
 
     @pytest.mark.smoke
-    def test_serving_task_query(self, ctx, serving_test_task_template):
+    def test_serving_task_query(self, ctx, platform_auth_headers, precreated_orgs_and_projects, serving_test_task_template):
         """ Serving Manager Query function verify test """
 
         platformcenter = ctx.grpc_server("PlatformCenter")
@@ -92,12 +91,11 @@ class TestServingManager:
 
         client = platformcenter.client(endpoint="restful")
 
-        project = str(uuid.uuid4())
-        organization=str(uuid.uuid4())
+        project = precreated_orgs_and_projects["org1"]["projects"]["projectA"]["id"]
+        organization = precreated_orgs_and_projects["org1"]["id"]
 
-        basic_auth_header = header.get_basic_auth_header("admin","admin")
-        headers = header.get_request_header(project=project,organization=organization)
-        headers.update(basic_auth_header)
+        headers = header.get_request_header(project=project, organization=organization)
+        headers.update(platform_auth_headers["testuser-3"])
 
         status, _, res_body = client.post("/api/v2/onlineinference", body=serving_test_task_template("serving_task"), headers=headers)
         assert status == 200
@@ -107,7 +105,7 @@ class TestServingManager:
 
         # 查询推理任务(无条件)
         headers = header.get_request_header(project=project,organization=organization)
-        headers.update(basic_auth_header)
+        headers.update(platform_auth_headers["testuser-3"])
         status, _, res_body = client.get("/api/v2/onlineinference", headers=headers)
         assert status == 200
         assert int(res_body.paging.total) > 0, "查询在线推理列表失败"
@@ -115,19 +113,19 @@ class TestServingManager:
 
         # 查询推理任务详情(过滤条件)
         headers = header.get_request_header(project=project,organization=organization)
-        headers.update(basic_auth_header)
+        headers.update(platform_auth_headers["testuser-3"])
         status, _, res_body = client.get(f"/api/v2/onlineinference/{serving_id}", headers=headers)
         assert status == 200
         print(f"根据ID获取在线推理成功: {res_body}")
 
         test_uuid = "12345678-abcd-7890-abcd-1234567890ef"
         headers = header.get_request_header(project=project,organization=organization)
-        headers.update(basic_auth_header)
+        headers.update(platform_auth_headers["testuser-3"])
         status, _, res_body = client.get(f"/api/v2/onlineinference/{test_uuid}", headers=headers)
         assert status == 404, "查询不存在在线推理失败"
 
     @pytest.mark.smoke
-    def test_serving_task_deletion(self, ctx, serving_test_task_template):
+    def test_serving_task_deletion(self, ctx, platform_auth_headers, precreated_orgs_and_projects, serving_test_task_template):
         """ Serving Manager deletion function verify test """
 
         platformcenter = ctx.grpc_server("PlatformCenter")
@@ -135,12 +133,11 @@ class TestServingManager:
 
         client = platformcenter.client(endpoint="restful")
 
-        project = str(uuid.uuid4())
-        organization=str(uuid.uuid4())
+        project = precreated_orgs_and_projects["org1"]["projects"]["projectA"]["id"]
+        organization = precreated_orgs_and_projects["org1"]["id"]
 
-        basic_auth_header = header.get_basic_auth_header("admin","admin")
-        headers = header.get_request_header(project=project,organization=organization)
-        headers.update(basic_auth_header)
+        headers = header.get_request_header(project=project, organization=organization)
+        headers.update(platform_auth_headers["testuser-3"])
         status, _, res_body = client.post("/api/v2/onlineinference", body=serving_test_task_template("test_serving_task_1"), headers=headers)
         assert status == 200
         # 从响应中提取任务 ID
@@ -148,18 +145,18 @@ class TestServingManager:
 
         # 删除不存在推理任务 (生成一个假的uuid)
         headers = header.get_request_header(project=project,organization=organization)
-        headers.update(basic_auth_header)
+        headers.update(platform_auth_headers["testuser-3"])
         status, _, res_body = client.delete(f"/api/v2/onlineinference/{uuid.uuid4()}", headers=headers)
         assert status == 404, "删除不存在在线推理失败"
 
         headers = header.get_request_header(project=project,organization=organization)
-        headers.update(basic_auth_header)
+        headers.update(platform_auth_headers["testuser-3"])
         status, _, res_body = client.delete(f"/api/v2/onlineinference/{serving_id}", headers=headers)
         assert status == 200
         print(f"根据ID删除在线推理成功: {res_body}")
 
     #不添加装饰器: 本函数不作为单独用例执行，仅用于其他case调用
-    def _help_serving_task_concurrent_create(self, ctx, serving_test_task_template, total=100):
+    def _help_serving_task_concurrent_create(self, ctx, platform_auth_headers, precreated_orgs_and_projects, serving_test_task_template, total=100):
         """ 并发创建多条在线推理记录用于后续查询测试 """
 
         platformcenter = ctx.grpc_server("PlatformCenter")
@@ -167,12 +164,11 @@ class TestServingManager:
 
         #client = platformcenter.client(endpoint="restful")
 
-        project = str(uuid.uuid4())
-        organization = str(uuid.uuid4())
+        project = precreated_orgs_and_projects["org1"]["projects"]["projectA"]["id"]
+        organization = precreated_orgs_and_projects["org1"]["id"]
 
-        basic_auth_header = header.get_basic_auth_header("admin", "admin")
         headers = header.get_request_header(project=project, organization=organization)
-        headers.update(basic_auth_header)
+        headers.update(platform_auth_headers["testuser-3"])
 
         def create_single_task(task_number):
             """创建单个推理任务的函数"""
@@ -183,7 +179,7 @@ class TestServingManager:
                 # 为每个线程创建独立的客户端和请求头，避免竞争条件
                 thread_client = platformcenter.client(endpoint="restful")
                 thread_headers = header.get_request_header(project=project, organization=organization)
-                thread_headers.update(basic_auth_header)
+                thread_headers.update(platform_auth_headers["testuser-3"])
 
                 #print(f"[线程 {task_number}] 开始创建任务: {task_name}")
                 #print(f"[线程 {task_number}] 任务数据: name={task_data.get('name')}, model_id={task_data.get('model_id')[:8]}...")
@@ -285,23 +281,22 @@ class TestServingManager:
         }
 
     @pytest.mark.smoke
-    def test_serving_task_query_100_records(self, ctx, serving_test_task_template):
+    def test_serving_task_query_100_records(self, ctx, platform_auth_headers, precreated_orgs_and_projects, serving_test_task_template):
         """ 查询大量记录的性能和分页测试 """
 
         platformcenter = ctx.grpc_server("PlatformCenter")
         platformcenter.start()
 
         # 先创建100条记录
-        creation_result = self._help_serving_task_concurrent_create(ctx, serving_test_task_template, 100)
+        creation_result = self._help_serving_task_concurrent_create(ctx, platform_auth_headers, precreated_orgs_and_projects, serving_test_task_template, 100)
 
         client = platformcenter.client(endpoint="restful")
 
         project = creation_result["project"]
         organization = creation_result["organization"]
 
-        basic_auth_header = header.get_basic_auth_header("admin", "admin")
         headers = header.get_request_header(project=project, organization=organization)
-        headers.update(basic_auth_header)
+        headers.update(platform_auth_headers["testuser-3"])
 
         print(f"\n开始查询测试, 项目: {project}")
 
@@ -446,7 +441,7 @@ class TestServingManager:
         }
 
     @pytest.mark.smoke
-    def test_serving_task_ops(self, ctx, serving_test_task_template, serving_test_task_template_xpyd):
+    def test_serving_task_ops(self, ctx, platform_auth_headers, precreated_orgs_and_projects, serving_test_task_template, serving_test_task_template_xpyd):
         """ Serving Manager ops function verify test """
 
         platformcenter = ctx.grpc_server("PlatformCenter")
@@ -454,12 +449,11 @@ class TestServingManager:
 
         client = platformcenter.client(endpoint="restful")
 
-        project = str(uuid.uuid4())
-        organization=str(uuid.uuid4())
+        project = precreated_orgs_and_projects["org1"]["projects"]["projectA"]["id"]
+        organization = precreated_orgs_and_projects["org1"]["id"]
 
-        basic_auth_header = header.get_basic_auth_header("admin","admin")
-        headers = header.get_request_header(project=project,organization=organization)
-        headers.update(basic_auth_header)
+        headers = header.get_request_header(project=project, organization=organization)
+        headers.update(platform_auth_headers["testuser-3"])
 
         # 创建单机在线推理任务
         status, _, res_body = client.post("/api/v2/onlineinference", headers=headers, body=serving_test_task_template("serving_task"))
@@ -512,7 +506,7 @@ class TestServingManager:
         assert result.task.state == 1 or result.task.state == 6, f"停止在线推理任务失败: {result}"
 
     @pytest.mark.smoke
-    def test_serving_task_publish(self, ctx, serving_test_task_template):
+    def test_serving_task_publish(self, ctx, platform_auth_headers, precreated_orgs_and_projects, serving_test_task_template):
         """ Serving Task Publish function verify test """
 
         platformcenter = ctx.grpc_server("PlatformCenter")
@@ -520,12 +514,12 @@ class TestServingManager:
 
         client = platformcenter.client(endpoint="restful")
 
-        project = str(uuid.uuid4())
-        organization = str(uuid.uuid4())
+        project = precreated_orgs_and_projects["org1"]["projects"]["projectA"]["id"]
+        organization = precreated_orgs_and_projects["org1"]["id"]
 
-        basic_auth_header = header.get_basic_auth_header("admin", "admin")
         headers = header.get_request_header(project=project, organization=organization)
-        headers.update(basic_auth_header)
+        # 使用testuser-5创建任务，因为他同时在两个项目里
+        headers.update(platform_auth_headers["testuser-5"])
 
         # 创建一个在线推理任务
         serving_id = self._help_creating_task_with_instance(ctx, client, headers, serving_test_task_template)
@@ -614,7 +608,7 @@ class TestServingManager:
         return serving_id
 
     @pytest.mark.smoke
-    def test_infer_service_basic(self, ctx, serving_test_task_template):
+    def test_infer_service_basic(self, ctx, platform_auth_headers, precreated_orgs_and_projects, serving_test_task_template):
         """ Inference Service Query function verify test """
 
         platformcenter = ctx.grpc_server("PlatformCenter")
@@ -622,12 +616,11 @@ class TestServingManager:
 
         client = platformcenter.client(endpoint="restful")
 
-        project = str(uuid.uuid4())
-        organization = str(uuid.uuid4())
+        project = precreated_orgs_and_projects["org1"]["projects"]["projectA"]["id"]
+        organization = precreated_orgs_and_projects["org1"]["id"]
 
-        basic_auth_header = header.get_basic_auth_header("admin", "admin")
         headers = header.get_request_header(project=project, organization=organization)
-        headers.update(basic_auth_header)
+        headers.update(platform_auth_headers["testuser-3"])
 
         # 创建一个在线推理任务
         serving_id = self._help_creating_task_with_instance(ctx, client, headers, serving_test_task_template)

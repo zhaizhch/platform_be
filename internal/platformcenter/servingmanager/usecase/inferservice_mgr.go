@@ -59,6 +59,10 @@ func (s *inferServiceMgr) ListInferService(
 	visibleProjects := extractVisibleEntites(entityNames[commonapi.EntityIntProject])
 	params.VisibleProjects = visibleProjects
 	params.VisibleOrgs = extractVisibleEntites(entityNames[commonapi.EntityIntOrganization])
+	if params.IncludeAncestorShared {
+		// 向上查询共享资产，强制改为平台级别
+		params.ScopeType = types.OwnerTypePlatform
+	}
 
 	// 2. 根据过滤条件从数据库获取列表
 	logger.Debugf("start fetching infer service list from DB...")

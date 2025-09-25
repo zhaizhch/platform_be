@@ -224,7 +224,7 @@ func GetOrgUnitUserTree(
 	logger := trace.GetLogger(ctx)
 	logger.Debug("fetch OrgUnit tree from project manager")
 
-	orgUnitTree, err := internalapi.GetUserLocatedOrgUnitTree(db, h.User.Id, true)
+	orgUnitTree, err := internalapi.GetUserLocatedOrgUnitTree(db, h.User.Id, true, false, h.Context.InManagementMode)
 	if err != nil {
 		logger.Errorf("failed to fetch OrgUnit tree: %v", err)
 		return nil, nil, err
