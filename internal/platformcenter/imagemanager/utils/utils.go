@@ -1,16 +1,28 @@
-// Package utils 包含模型与 proto 之间的转换工具函数。
 package utils
 
 import (
 	"fmt"
+	"path/filepath"
 	"strconv"
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/config"
+	"gitlab.bjuci.io/platform-be/internal/common/mq"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/models"
 	proto "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/imagemanager"
 )
+
+// ImageImportMessage 定义了镜像导入（import）消息的结构。
+// 未来若需要其他操作类型（例如 copy/build），可以新增对应的消息类型。
+type ImageImportMessage struct {
+	ImageID       string `json:"image_id"`
+	OperationID   string `json:"operation_id"`
+	InternalFQIN  string `json:"internal_fqin"`
+	ExternalFQIN  string `json:"external_fqin"`
+	OperationType string `json:"operation_type"`
+	TraceID       string `json:"trace_id"`
+}
 
 // ToProtoImage 将内部 models.Image 与标签列表转换为 protobuf 定义的 Image。
 //   - 对可选字段（如 ClusterID/ProjectID/OrganizationID/DeletedAt）做了 nil 校验，
@@ -63,30 +75,7 @@ func ToProtoImage(image *models.Image, labels []*models.ImageLabel) *proto.Image
 	}
 
 	// 转换镜像状态为字符串（可根据需要补全更多状态映射）
-	switch image.Status {
-	case models.Active:
-		pbImage.Status = "active"
-	case models.Importing:
-		pbImage.Status = "importing"
-	case models.Building:
-		pbImage.Status = "building"
-	case models.Saving:
-		pbImage.Status = "saving"
-	case models.Copying:
-		pbImage.Status = "copying"
-	case models.Deleting:
-		pbImage.Status = "deleting"
-	case models.Deleted:
-		pbImage.Status = "deleted"
-	case models.Failed:
-		pbImage.Status = "failed"
-	case models.Deprecated:
-		pbImage.Status = "deprecated"
-	case models.Obsolete:
-		pbImage.Status = "obsolete"
-	default:
-		pbImage.Status = "unknown"
-	}
+	pbImage.Status = ToProtoStatus(image.Status)
 
 	// 转换用途位掩码为字符串列表
 	pbImage.UsedFor = ToProtoUsedFor(image.UsedFor)
@@ -103,6 +92,62 @@ func ToProtoImage(image *models.Image, labels []*models.ImageLabel) *proto.Image
 	}
 
 	return pbImage
+}
+
+// ToProtoStatus 将内部 ImageStatus 枚举转换为 proto 中的字符串表示。
+func ToProtoStatus(is models.Status) string {
+	switch is {
+	case models.Active:
+		return "active"
+	case models.Importing:
+		return "importing"
+	case models.Building:
+		return "building"
+	case models.Saving:
+		return "saving"
+	case models.Copying:
+		return "copying"
+	case models.Deleting:
+		return "deleting"
+	case models.Deleted:
+		return "deleted"
+	case models.Failed:
+		return "failed"
+	case models.Deprecated:
+		return "deprecated"
+	case models.Obsolete:
+		return "obsolete"
+	default:
+		return "unknown"
+	}
+}
+
+// ToModelStatus 将 proto 中的字符串表示转换为内部 ImageStatus 枚举。
+func ToModelStatus(status string) models.Status {
+	switch status {
+	case "active":
+		return models.Active
+	case "importing":
+		return models.Importing
+	case "building":
+		return models.Building
+	case "saving":
+		return models.Saving
+	case "copying":
+		return models.Copying
+	case "deleting":
+		return models.Deleting
+	case "deleted":
+		return models.Deleted
+	case "failed":
+		return models.Failed
+	case "deprecated":
+		return models.Deprecated
+	case "obsolete":
+		return models.Obsolete
+	default:
+		return models.Active
+	}
 }
 
 // ToProtoOwnerType 将内部 OwnerType 枚举转换为 proto 中的字符串表示。
@@ -262,6 +307,25 @@ func GetImageConfig() *config.ImageConfig {
 }
 
 // GenerateFQIN 生成镜像FQIN
-func GenerateFQIN(registry string, project string, repo string) string {
-	return fmt.Sprintf("%s/%s/%s", registry, project, repo)
+func GenerateFQIN(imageType models.ImageType, repo string, imageConfig *config.ImageConfig) string {
+	registry := imageConfig.Common.Registry.Address
+	project := imageConfig.Common.Registry.StockProject
+	if imageType == models.Custom {
+		project = imageConfig.Common.Registry.Project
+	}
+	return filepath.Join(registry, project, repo)
+}
+
+// SendMessage 发送镜像导入消息到消息队列
+func SendMessage(mqClient mq.PlatformMQ, message []byte) error {
+	err := mqClient.Publish(
+		"",
+		"image_queue",
+		message,
+	)
+	if err != nil {
+		return fmt.Errorf("failed to publish message: %w", err)
+	}
+
+	return nil
 }

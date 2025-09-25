@@ -57,6 +57,7 @@ type AuthConf struct {
 
 // ImageRegistryConfig 镜像仓库配置
 type ImageRegistryConfig struct {
+	ProxyURL     string `mapstructure:"proxy"        validate:"omitempty,url"`
 	Address      string `mapstructure:"address"      validate:"required"`
 	Project      string `mapstructure:"project"      validate:"required"`
 	StockProject string `mapstructure:"stockProject" validate:"required"`

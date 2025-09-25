@@ -3,6 +3,7 @@ package main
 
 import (
 	"flag"
+	"os"
 
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	"gitlab.bjuci.io/platform-be/internal/imageworker/service"
@@ -13,6 +14,7 @@ import (
 
 func parseOptions() (options server.Options) {
 	var logLevel int
+	var fakeRegistry bool
 
 	flag.StringVar(&options.Name, "name", "ImageWorker", "The name of image worker.")
 
@@ -22,10 +24,19 @@ func parseOptions() (options server.Options) {
 
 	flag.StringVar(&options.ConfigPath, "config-path", "", "Path to configuration file.")
 	flag.IntVar(&logLevel, "log-level", int(zapcore.InfoLevel), "level of this server instance's log.")
+	flag.BoolVar(
+		&fakeRegistry,
+		"fake-registry",
+		false,
+		"Run imageworker with fake registry implementation (for localfvt)",
+	)
 
 	flag.Parse()
 
 	options.LogLevel = zapcore.Level(logLevel) //nolint:gosec // flag donot support int8
+	if fakeRegistry {
+		os.Setenv("FAKE_REGISTRY", "true") //nolint:errcheck // Ignore unlikely error
+	}
 
 	return
 }
@@ -43,6 +54,7 @@ func main() {
 
 	opts.EnableComponentDB = true
 	opts.EnableComponentRedis = false
+	opts.EnableComponentMQ = true
 	opts.EnableGateway = true
 	opts.DisablePanicRecovery = false
 
@@ -51,26 +63,19 @@ func main() {
 		zap.S().Panic(err)
 	}
 
-	zap.S().With(
-		"service-port", options.ServicePort,
-		"monitor-port", options.MonitorPort,
-		"gateway-port", options.GatewayPort,
-		"log-level", options.LogLevel,
-		"config-path", options.ConfigPath,
-	).Info("Start Job Manager with options", "options", options)
+	zap.S().Infof("Starting image worker with options: %+v", options)
 
 	db := srv.GetComponents().GetDB()
 	if db == nil {
 		zap.S().Panic("failed to get db component")
 	}
 
-	// TODO: use message queue when ready.
-	// mq := srv.GetComponents().GetMQ()
-	// if mq == nil {
-	// 	zap.S().Panic("failed to get mq component")
-	// }
+	mq := srv.GetComponents().GetMQ()
+	if mq == nil {
+		zap.S().Panic("failed to get mq component")
+	}
 
-	srv.RegisterService(service.NewService(db, nil))
+	srv.RegisterService(service.NewService(db, mq))
 
 	srv.Serve()
 }

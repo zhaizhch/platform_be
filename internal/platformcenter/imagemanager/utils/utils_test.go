@@ -289,14 +289,6 @@ func TestGenerateRepoName(t *testing.T) {
 	}
 }
 
-func TestGenerateFQIN(t *testing.T) {
-	result := GenerateFQIN("registry.example.com", "my-project", "my-repo")
-	expected := "registry.example.com/my-project/my-repo"
-	if result != expected {
-		t.Fatalf("expected %s, got %s", expected, result)
-	}
-}
-
 func TestGetImageConfig(t *testing.T) {
 	config := GetImageConfig()
 	if config == nil {

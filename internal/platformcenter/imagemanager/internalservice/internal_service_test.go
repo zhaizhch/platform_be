@@ -79,7 +79,8 @@ func (f *fakeImageRepo) DeleteLabelsForImage(imageID types.UUID) error {
 	}
 	return nil
 }
-func (f *fakeImageRepo) Begin() *gorm.DB { return &gorm.DB{} }
+func (f *fakeImageRepo) Begin() *gorm.DB                               { return &gorm.DB{} }
+func (f *fakeImageRepo) SetStatus(_ types.UUID, _ models.Status) error { return nil }
 
 // fakeOpRepo implements repositories.OperationRepository for tests.
 type fakeOpRepo struct{}
@@ -89,6 +90,7 @@ func (f *fakeOpRepo) Update(op *models.ImageOperation) error { return nil }
 func (f *fakeOpRepo) GetByID(id string) (*models.ImageOperation, error) {
 	return nil, errors.New("not found")
 }
+func (f *fakeOpRepo) SetStatus(_ string, _ models.OpStatus) error { return nil }
 
 func TestInternalService_GetImage(t *testing.T) {
 	imgRepo := &fakeImageRepo{}
@@ -155,7 +157,7 @@ func TestInternalService_NotImplementedStubs(t *testing.T) {
 		t.Fatalf("failed to create service: %v", err)
 	}
 
-	if _, _, err := svc.ListImages(repositories.ImageFilter{}, 0, 0); err == nil || err.Error() == "" {
+	if _, _, err := svc.ListImages(&repositories.ImageFilter{}, 0, 0); err == nil || err.Error() == "" {
 		t.Fatalf("expected not implemented error for ListImages, got: %v", err)
 	}
 
@@ -227,7 +229,8 @@ func (r *sqlmockImageRepo) UpsertLabelsForImage(_ types.UUID, _ []*models.ImageL
 func (r *sqlmockImageRepo) GetLabelsForImage(_ types.UUID) ([]*models.ImageLabel, error) {
 	return nil, nil
 }
-func (r *sqlmockImageRepo) DeleteLabelsForImage(_ types.UUID) error { return nil }
+func (r *sqlmockImageRepo) DeleteLabelsForImage(_ types.UUID) error       { return nil }
+func (r *sqlmockImageRepo) SetStatus(_ types.UUID, _ models.Status) error { return nil }
 
 // Helpers to build a standard CreateImage request
 func stdCreateReq() *CreateImageRequest {

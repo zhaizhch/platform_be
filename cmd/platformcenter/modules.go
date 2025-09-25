@@ -60,7 +60,10 @@ func BuildServices(platformServer server.PlatformServer, args *Arguments) ([]ser
 		return nil, errors.NewRPCError(codes.CreateServiceError, "failed to create ticket manager service")
 	}
 
-	imageService, err := imgsvc.NewService(platformServer.GetComponents().GetDB())
+	imageService, err := imgsvc.NewService(
+		platformServer.GetComponents().GetDB(),
+		platformServer.GetComponents().GetMQ(),
+	)
 	if err != nil {
 		zap.S().Errorf("failed to create image service: %v", err)
 		return nil, errors.NewRPCError(codes.CreateServiceError, "failed to create image service")

@@ -9,6 +9,8 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/models"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/repositories"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/utils"
+
+	"go.uber.org/zap"
 )
 
 // InternalService 定义了镜像管理对外提供的业务接口。
@@ -18,13 +20,17 @@ type InternalService interface {
 	// GetImage 获取镜像详情及其标签列表。
 	GetImage(id types.UUID) (*models.Image, []*models.ImageLabel, error)
 	// ListImages 列表查询镜像，支持过滤与分页。
-	ListImages(filter repositories.ImageFilter, offset, limit int) ([]*models.Image, int, error)
+	ListImages(filter *repositories.ImageFilter, offset, limit int) ([]*models.Image, int, error)
 	// UpdateImageMetadata 更新镜像的描述与标签。
 	UpdateImageMetadata(id types.UUID, description *string, labels []*models.ImageLabel) error
 	// DeleteImage 删除镜像，返回异步操作 ID 或错误。
 	DeleteImage(id types.UUID) (string, error)
 	// GetFQIN 返回镜像的 FQIN 字符串。
 	GetFQIN(id types.UUID) (string, error)
+	// SetImageStatus 设置镜像状态
+	SetImageStatus(imageID types.UUID, status models.Status) error
+	// SetOperationStatus 设置操作状态
+	SetOperationStatus(operationID string, status models.OpStatus, logger *zap.SugaredLogger) error
 }
 
 // CreateImageRequest 表示创建镜像所需的请求参数。
@@ -151,7 +157,7 @@ func (s *internalService) GetImage(id types.UUID) (*models.Image, []*models.Imag
 }
 
 // ListImages 列表查询镜像（TODO：尚未实现）。
-func (s *internalService) ListImages(filter repositories.ImageFilter, offset, limit int) ([]*models.Image, int, error) {
+func (s *internalService) ListImages(_ *repositories.ImageFilter, _, _ int) ([]*models.Image, int, error) {
 	// TODO: 实现获取镜像列表的业务逻辑
 	return nil, 0, errors.New("not implemented")
 }
@@ -172,7 +178,7 @@ func (s *internalService) UpdateImageMetadata(id types.UUID, description *string
 }
 
 // DeleteImage 删除镜像，可能是异步操作（TODO：尚未实现）。
-func (s *internalService) DeleteImage(id types.UUID) (string, error) {
+func (s *internalService) DeleteImage(_ types.UUID) (string, error) {
 	// TODO: 实现删除镜像
 	return "", errors.New("not implemented")
 }
@@ -184,4 +190,23 @@ func (s *internalService) GetFQIN(id types.UUID) (string, error) {
 		return "", err
 	}
 	return fqin, nil
+}
+
+// SetImageStatus 设置镜像状态
+func (s *internalService) SetImageStatus(imageID types.UUID, status models.Status) error {
+	return s.imageRepo.SetStatus(imageID, status)
+}
+
+// SetOperationStatus 设置操作状态
+func (s *internalService) SetOperationStatus(
+	operationID string,
+	status models.OpStatus,
+	logger *zap.SugaredLogger,
+) error {
+	// delegate to operation repository implementation
+	if err := s.opRepo.SetStatus(operationID, status); err != nil {
+		logger.Errorf("failed to set operation status: %v", err)
+		return err
+	}
+	return nil
 }

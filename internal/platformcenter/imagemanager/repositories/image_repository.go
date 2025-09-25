@@ -3,6 +3,7 @@ package repositories
 
 import (
 	"errors"
+	"fmt"
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
@@ -27,6 +28,8 @@ type ImageRepository interface {
 	List(filter *ImageFilter, offset, limit int) ([]*models.Image, int, error)
 	// GetFQIN 仅返回镜像的 FQIN 字段。
 	GetFQIN(id types.UUID) (string, error)
+	// SetStatus 更新镜像状态（原 utils.SetImageStatus 的下沉实现）
+	SetStatus(id types.UUID, status models.Status) error
 	// Label related operations (moved from LabelRepository)
 	UpsertLabelsForImage(imageID types.UUID, labels []*models.ImageLabel) error
 	GetLabelsForImage(imageID types.UUID) ([]*models.ImageLabel, error)
@@ -87,10 +90,12 @@ func (r *imageRepository) Create(image *models.Image) error {
 
 // Update 更新镜像记录，要求 image 和 image.ID 有效。
 func (r *imageRepository) Update(image *models.Image) error {
-	if image == nil || image.ID.IsEmpty() {
-		return errors.New("invalid image")
+	if image == nil {
+		return errors.New("image is nil")
 	}
-	// 更新update_time字段
+	if image.ID.IsEmpty() {
+		return errors.New("image ID is empty")
+	}
 	image.UpdatedAt = time.Now()
 	return r.db.Save(image).Error
 }
@@ -213,6 +218,22 @@ func (r *imageRepository) GetFQIN(id types.UUID) (string, error) {
 		return "", err
 	}
 	return image.Fqin, nil
+}
+
+// SetStatus 更新镜像状态，查找镜像并保存新的状态。
+func (r *imageRepository) SetStatus(id types.UUID, status models.Status) error {
+	if id.IsEmpty() {
+		return errors.New("id is empty")
+	}
+	image, err := r.GetByID(id)
+	if err != nil {
+		return fmt.Errorf("failed to find image: %w", err)
+	}
+	image.Status = status
+	if err := r.Update(image); err != nil {
+		return fmt.Errorf("failed to update image status: %w", err)
+	}
+	return nil
 }
 
 func (r *imageRepository) Begin() *gorm.DB {

@@ -29,6 +29,7 @@ func main() {
 	opts.LogLevel = zapcore.Level(args.LogLevel) //nolint:gosec // 后面会校验
 	opts.ConfigPath = args.ConfigPath
 	opts.EnableComponentDB = !args.NoDatabase
+	opts.EnableComponentMQ = true
 	opts.EnableGateway = true
 	opts.AuthFuncBuilder = authBuilder
 	// 配置HTTP header到gRPC请求字段的映射，确保认证信息正确传递

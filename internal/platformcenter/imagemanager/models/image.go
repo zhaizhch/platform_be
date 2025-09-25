@@ -35,16 +35,26 @@ const (
 type Status int
 
 const (
-	Active     Status = iota + 1 // 可用
-	Importing                    // 导入中
-	Building                     // 构建中
-	Saving                       // 保存中
-	Copying                      // 复制中
-	Deleting                     // 删除中
-	Deleted                      // 已删除
-	Failed                       // 失败
-	Deprecated                   // 已弃用
-	Obsolete                     // 已废弃
+	// Active 可用
+	Active Status = iota + 1
+	// Importing 导入中
+	Importing
+	// Building 构建中
+	Building
+	// Saving 保存中
+	Saving
+	// Copying 复制中
+	Copying
+	// Deleting 删除中
+	Deleting
+	// Deleted 已删除
+	Deleted
+	// Failed 失败
+	Failed
+	// Deprecated 已弃用
+	Deprecated
+	// Obsolete 已废弃
+	Obsolete
 )
 
 // Bit16 表示 16 位的用途位掩码
@@ -79,7 +89,7 @@ func (b *Bit16) Scan(value interface{}) error {
 		// 将二进制字符串转换为 uint16
 		num, err := strconv.ParseUint(cleaned, 2, 16)
 		if err != nil {
-			return fmt.Errorf("failed to parse bit string: %v", err)
+			return fmt.Errorf("failed to parse bit string: %w", err)
 		}
 
 		*b = Bit16(num)
