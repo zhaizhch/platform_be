@@ -6,12 +6,15 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/components"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/common"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/infra/mq"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/manager"
 	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/trainmanager"
 
 	"github.com/prometheus/client_golang/prometheus"
+	"go.uber.org/zap"
 	"google.golang.org/grpc"
 )
 
@@ -23,20 +26,55 @@ type TrainService struct {
 	taskMgr        manager.TrainTaskManagerInterface
 	trainHandler   *trainHandler
 	metricsHandler *metricsHandler
+	msgManager     *manager.MsgManager
+	mqConsumer     *mq.Consumer
 	*trainPlatformServiceHelper
+}
+
+// HandleTrainTaskMessage 实现TrainTaskMsgHandler接口，处理MQ消息
+func (s *TrainService) HandleTrainTaskMessage(ctx context.Context, msg []byte) error {
+	// 委托给msgManager处理具体逻辑
+	return s.msgManager.HandleTrainTaskMessage(ctx, msg)
+}
+
+// Stop 停止服务，包括停止MQ消费者
+func (s *TrainService) Stop() error {
+	if s.mqConsumer != nil {
+		return s.mqConsumer.Stop()
+	}
+	return nil
 }
 
 // NewTrainService 创建 TrainService 实例
 func NewTrainService(comp components.PlatformComponents) (server.PlatformService, error) {
 	// 从components中获取gorm.DB实例并初始化manager
 	taskMgr := manager.NewTrainTaskManager(comp.GetDB())
+	msgManager := manager.NewMsgManager(taskMgr)
 
-	return &TrainService{
+	service := &TrainService{
 		taskMgr:                    taskMgr,
 		trainHandler:               newTrainHandler(taskMgr, newMetricsHandler(taskMgr)),
 		metricsHandler:             newMetricsHandler(taskMgr),
+		msgManager:                 msgManager,
 		trainPlatformServiceHelper: newTrainPlatformServiceHelper("TrainService"),
-	}, nil
+	}
+
+	// 启动MQ消费者（如果MQ组件可用）
+	if comp.GetMQ() != nil {
+		// 启动一个goroutine来异步启动MQ消费者
+		go func() {
+			// 这里使用一个示例队列名，实际应该根据你的需求定义
+			consumer, err := mq.RegisterTrainTaskConsumer(types.TrainQueueName, comp.GetMQ(), service)
+			if err != nil {
+				zap.S().Errorf("Failed to start MQ consumer for train tasks: %v", err)
+			} else {
+				service.mqConsumer = consumer
+				zap.S().Infof("Successfully started MQ consumer for train tasks on queue: %s", types.TrainQueueName)
+			}
+		}()
+	}
+
+	return service, nil
 }
 
 // GetFineTuneTask 获取微调任务详情
