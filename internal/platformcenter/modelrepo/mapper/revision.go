@@ -111,6 +111,16 @@ func (m *RevisionMapper) ToEntity(apiRevision *api.ModelRevision) (*domain.Model
 		entity.TotalSize = 0
 	}
 
+	// Convert upload_estimated_size field
+	if apiRevision.UploadEstimatedSize != nil {
+		entity.UploadEstimatedSize = apiRevision.UploadEstimatedSize
+	}
+
+	// Convert upload_model_id field
+	if apiRevision.UploadModelID != nil {
+		entity.UploadModelID = apiRevision.UploadModelID
+	}
+
 	return entity, nil
 }
 
@@ -152,6 +162,16 @@ func (m *RevisionMapper) ToAPI(entity *domain.ModelRevisionEntity) (*api.ModelRe
 	}
 	if entity.SaveAsStoragePath != nil {
 		apiRevision.SaveAsStoragePath = *entity.SaveAsStoragePath
+	}
+
+	// Convert upload_estimated_size field
+	if entity.UploadEstimatedSize != nil {
+		apiRevision.UploadEstimatedSize = entity.UploadEstimatedSize
+	}
+
+	// Convert upload_model_id field
+	if entity.UploadModelID != nil {
+		apiRevision.UploadModelID = entity.UploadModelID
 	}
 
 	// Convert Files
@@ -243,6 +263,16 @@ func (m *RevisionMapper) CreateRequestToEntity(
 	}
 	if revisionInfo.SaveAsStoragePath != "" {
 		entity.SaveAsStoragePath = &revisionInfo.SaveAsStoragePath
+	}
+
+	// Convert upload_estimated_size field
+	if revisionInfo.UploadEstimatedSize != nil && *revisionInfo.UploadEstimatedSize > 0 {
+		entity.UploadEstimatedSize = revisionInfo.UploadEstimatedSize
+	}
+
+	// Convert upload_model_id field
+	if revisionInfo.UploadModelID != nil {
+		entity.UploadModelID = revisionInfo.UploadModelID
 	}
 
 	// Files和TotalSize字段已从API中移除，由服务端管理

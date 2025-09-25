@@ -173,8 +173,8 @@ func convertImportMethod(pbImportMethod pb.ImportMethod) types.DatasetImportMeth
 	switch pbImportMethod {
 	case pb.ImportMethod_UPLOAD:
 		return types.DatasetImportMethodUpload
-	case pb.ImportMethod_MANUAL_COPY:
-		return types.DatasetImportMethodManualCopy
+	case pb.ImportMethod_MANUAL_UPLOAD:
+		return types.DatasetImportMethodManualUpload
 	case pb.ImportMethod_PREPROCESS:
 		return types.DatasetImportMethodPreprocess
 	default:
@@ -187,8 +187,8 @@ func convertImportMethodToProto(importMethod types.DatasetImportMethod) pb.Impor
 	switch importMethod {
 	case types.DatasetImportMethodUpload:
 		return pb.ImportMethod_UPLOAD
-	case types.DatasetImportMethodManualCopy:
-		return pb.ImportMethod_MANUAL_COPY
+	case types.DatasetImportMethodManualUpload:
+		return pb.ImportMethod_MANUAL_UPLOAD
 	case types.DatasetImportMethodPreprocess:
 		return pb.ImportMethod_PREPROCESS
 	default:

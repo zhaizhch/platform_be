@@ -58,7 +58,7 @@ enum OwnerType {
 enum ImportMethod {
   IMPORT_METHOD_UNSPECIFIED = 0;
   DOWNLOAD = 1;     // 从外部下载
-  MANUAL_COPY = 2;  // 手动复制
+  MANUAL_UPLOAD = 2;  // 手动复制
   SAVE_AS = 3;      // 另存为
 }
 
@@ -177,7 +177,8 @@ message ModelRevision {
   string readme = 13 [(validate.rules).string = {min_len: 1}];
   google.protobuf.Struct files = 14; // 文件列表信息
   int64 total_size = 15; // 所有文件的总大小（字节）
-  google.protobuf.Struct extra_info = 16 [(validate.rules).message = {skip: true}]; // 扩展元数据（可选）
+  optional string upload_model_id = 16 [(validate.rules).string = {max_len: 100, pattern: "^[a-zA-Z0-9_-]+/[a-zA-Z0-9._-]+$"}]; // 手动上传模型ID，格式为xx/xx，仅Manual Upload时使用
+  google.protobuf.Struct extra_info = 17 [(validate.rules).message = {skip: true}]; // 扩展元数据（可选）
 }
 
 // ========================================
@@ -214,6 +215,8 @@ message RevisionInfo {
   // 版本源信息
   optional string source_version = 9 [(validate.rules).string = {max_len: 100, pattern: "^[a-zA-Z0-9._-]+$"}]; // 源版本标识符，Download创建（可选）
   string saveas_storage_path = 10 [(validate.rules).string = {max_len: 500, ignore_empty: true, pattern: "^[a-zA-Z0-9._/-]+$"}]; // 源存储路径，SaveAs创建
+  optional int64 upload_estimated_size = 11 [(validate.rules).int64 = {gt: 0}]; // 手动上传预估大小（字节），仅Manual Upload时使用
+  optional string upload_model_id = 12 [(validate.rules).string = {max_len: 100, pattern: "^[a-zA-Z0-9_-]+/[a-zA-Z0-9._-]+$"}]; // 手动上传模型ID，格式为xx/xx，仅Manual Upload时使用
 }
 
 // 更新模型信息（所有字段可选）

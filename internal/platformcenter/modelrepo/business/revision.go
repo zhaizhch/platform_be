@@ -71,6 +71,39 @@ func (b *modelRevisionBusiness) CreateModelRevision(
 	_ = currentOrgID
 	_ = currentProjectID
 
+	// 验证Manual upload时upload_estimated_size字段必须存在且格式正确
+	if req.Revision != nil && req.Revision.ImportMethod == types.ImportMethodManualUpload {
+		if req.Revision.UploadEstimatedSize == nil {
+			return nil, errors.NewRPCErrorf(
+				codes.InvalidArguments,
+				"upload_estimated_size is required for manual upload",
+			)
+		}
+
+		if *req.Revision.UploadEstimatedSize <= 0 {
+			return nil, errors.NewRPCErrorf(
+				codes.InvalidArguments,
+				"upload_estimated_size must be greater than 0, got: %d",
+				*req.Revision.UploadEstimatedSize,
+			)
+		}
+
+		// 验证Manual upload时upload_model_id字段必须存在且格式正确
+		if req.Revision.UploadModelID == nil {
+			return nil, errors.NewRPCErrorf(
+				codes.InvalidArguments,
+				"upload_model_id is required for manual upload",
+			)
+		}
+
+		if *req.Revision.UploadModelID == "" {
+			return nil, errors.NewRPCErrorf(
+				codes.InvalidArguments,
+				"upload_model_id cannot be empty for manual upload",
+			)
+		}
+	}
+
 	// 将API请求转换为Domain实体
 	entity, err := b.revisionMapper.CreateRequestToEntity(req, modelUUID)
 	if err != nil {
@@ -106,7 +139,7 @@ func (b *modelRevisionBusiness) CreateModelRevision(
 	// 在事务中创建source和revision
 	err = b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		// 创建ModelRevisionSourceEntity
-		sourceEntity, err := b.createRevisionSourceFromRequest(req)
+		sourceEntity, err := b.createRevisionSourceFromRequest(ctx, req)
 		if err != nil {
 			return err
 		}
@@ -585,9 +618,21 @@ func (b *modelRevisionBusiness) RedownloadRevision(ctx context.Context, req *api
 }
 
 // createRevisionSource 创建模型版本源实体
+//
+//nolint:gocyclo // 函数逻辑复杂，暂不 lint
 func (b *modelRevisionBusiness) createRevisionSourceFromRequest(
+	ctx context.Context,
 	req *api.CreateModelRevisionRequest,
 ) (*domain.ModelRevisionSourceEntity, error) {
+	if req == nil || req.Revision == nil {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "revision info is required")
+	}
+
+	revision := req.Revision
+	importMethod := revision.ImportMethod
+
+	// 无需根据导入方式验证相关参数，已存入模型或者上层已验证
+
 	now := time.Now()
 	sourceEntity := &domain.ModelRevisionSourceEntity{
 		BaseModel: types.BaseModel{
@@ -595,35 +640,66 @@ func (b *modelRevisionBusiness) createRevisionSourceFromRequest(
 			CreatedAt: now,
 			UpdatedAt: now,
 		},
-		FileStoragePath: "", // 根据实际需求设置存储路径
 	}
 
-	// 根据请求中的版本信息设置源版本
-	if req.Revision != nil {
-		// todo 设置sourceEntity.SourceVersion
-
-		// Files和TotalSize字段已从API中移除，现在由服务端管理
-		// 设置默认值
-		sourceEntity.Files = []byte("{}")
-		sourceEntity.TotalSize = 0
-
-		// 根据导入方法设置状态
-		if req.Revision.ImportMethod == types.ImportMethodDownload {
-			sourceEntity.Status = string(types.RevisionSourceStatusDownloading)
-		} else if req.Revision.ImportMethod == types.ImportMethodManualCopy {
-			// 手动复制：发起工单，初始状态为待接受
-			sourceEntity.Status = "SomeStatusFromTicketManagerFromCommon" // TODO update to ticket status
-		} else if req.Revision.ImportMethod == types.ImportMethodSaveAs {
-			// 另存为：直接设置为导入中
-			sourceEntity.Status = string(types.RevisionStateImporting)
+	// 根据导入方式设置 FileStoragePath
+	switch importMethod {
+	case types.ImportMethodDownload:
+		// 下载方式：需要获取模型信息来构建存储路径
+		modelUUID, err := types.ParseUUID(req.ModelID)
+		if err != nil {
+			return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid model id: %v", err)
 		}
-	} else {
-		// 如果没有版本信息，设置默认值避免验证失败
-		sourceEntity.Files = []byte("{}")
-		sourceEntity.TotalSize = 0
+
+		// 获取模型信息
+		modelEntity, err := b.modelRepo.GetModelByID(ctx, b.db, &modelUUID)
+		if err != nil {
+			return nil, errors.NewRPCErrorf(codes.ModelRepoFailOnDBOperations, "failed to get model: %v", err)
+		}
+		if modelEntity == nil {
+			return nil, errors.NewRPCErrorf(codes.ModelRepoFailOnDBOperations, "model not found")
+		}
+
+		// 构建下载存储路径
+		if revision.SourceVersion == nil || *revision.SourceVersion == "" {
+			return nil, errors.NewRPCErrorf(
+				codes.ModelRepoFailOnDBOperations,
+				"source_version is missing in revision data",
+			)
+		}
+		sourceVersion := *revision.SourceVersion
+
+		if modelEntity.SourceModelID == nil || *modelEntity.SourceModelID == "" {
+			return nil, errors.NewRPCErrorf(
+				codes.ModelRepoFailOnDBOperations,
+				"source_model_id is missing in model data",
+			)
+		}
+		sourceModelID := *modelEntity.SourceModelID
+
+		sourceEntity.FileStoragePath = BuildDownloadModelStoragePath(sourceModelID, sourceVersion)
+		sourceEntity.Status = string(types.RevisionSourceStatusDownloading)
+	case types.ImportMethodSaveAs:
+		// 另存为方式：使用 BuildUploadModelStoragePath
+		sourceEntity.FileStoragePath = BuildUploadModelStoragePath(sourceEntity.ID)
+		sourceEntity.Status = string(types.RevisionStateImporting)
+	case types.ImportMethodManualUpload:
+		// 手动复制方式：使用 BuildUploadModelStoragePath
+		sourceEntity.FileStoragePath = BuildUploadModelStoragePath(sourceEntity.ID)
+		sourceEntity.Status = "SomeStatusFromTicketManagerFromCommon" // TODO update to ticket status
 	}
 
-	// 验证源实体的TotalSize和Files字段
+	// 设置版本信息
+	if revision.SourceVersion != nil {
+		sourceEntity.SourceVersion = revision.SourceVersion
+	}
+
+	// Files和TotalSize字段已从API中移除，现在由服务端管理
+	// 设置默认值
+	sourceEntity.Files = []byte("{}")
+	sourceEntity.TotalSize = 0
+
+	// 验证源实体
 	if err := domain.ValidateModelRevisionSourceEntity(sourceEntity); err != nil {
 		if domain.IsValidationError(err) {
 			return nil, errors.NewRPCErrorf(

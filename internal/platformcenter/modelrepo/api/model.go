@@ -2,6 +2,7 @@
 package api
 
 import (
+	"fmt"
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
@@ -119,22 +120,24 @@ type Model struct {
 // - 支持多种导入方式（下载、复制、另存为）
 // - 版本间可以建立继承和派生关系
 type ModelRevision struct {
-	ID                string                 `json:"id"`                  // 版本唯一标识符
-	Name              string                 `json:"name"`                // 版本名称
-	ModelID           string                 `json:"model_id"`            // 关联的模型ID
-	Description       *string                `json:"description"`         // 版本描述
-	CreatedAt         time.Time              `json:"created_at"`          // 创建时间
-	AvailableAt       *time.Time             `json:"available_at"`        // 可用时间
-	UpdatedAt         time.Time              `json:"updated_at"`          // 更新时间
-	State             RevisionState          `json:"state"`               // 版本状态
-	ImportMethod      ImportMethod           `json:"import_method"`       // 导入方法
-	SourceID          string                 `json:"source_id"`           // 关联的版本源ID
-	FileMountPath     string                 `json:"file_mount_path"`     // 挂载路径
-	SaveAsStoragePath string                 `json:"saveas_storage_path"` // 另存为存储路径
-	Readme            string                 `json:"readme"`              // 模型文档
-	Files             map[string]interface{} `json:"files"`               // 文件列表信息
-	TotalSize         int64                  `json:"total_size"`          // 所有文件总大小（字节）
-	ExtraInfo         map[string]interface{} `json:"extra_info"`          // 扩展元数据
+	ID                  string                 `json:"id"`                    // 版本唯一标识符
+	Name                string                 `json:"name"`                  // 版本名称
+	ModelID             string                 `json:"model_id"`              // 关联的模型ID
+	Description         *string                `json:"description"`           // 版本描述
+	CreatedAt           time.Time              `json:"created_at"`            // 创建时间
+	AvailableAt         *time.Time             `json:"available_at"`          // 可用时间
+	UpdatedAt           time.Time              `json:"updated_at"`            // 更新时间
+	State               RevisionState          `json:"state"`                 // 版本状态
+	ImportMethod        ImportMethod           `json:"import_method"`         // 导入方法
+	SourceID            string                 `json:"source_id"`             // 关联的版本源ID
+	FileMountPath       string                 `json:"file_mount_path"`       // 挂载路径
+	SaveAsStoragePath   string                 `json:"saveas_storage_path"`   // 另存为存储路径
+	Readme              string                 `json:"readme"`                // 模型文档
+	Files               map[string]interface{} `json:"files"`                 // 文件列表信息
+	TotalSize           int64                  `json:"total_size"`            // 所有文件总大小（字节）
+	UploadEstimatedSize *int64                 `json:"upload_estimated_size"` // 手动上传预估大小（字节）
+	UploadModelID       *string                `json:"upload_model_id"`       // 手动上传模型ID（格式：xx/xx）
+	ExtraInfo           map[string]interface{} `json:"extra_info"`            // 扩展元数据
 }
 
 // ModelRevisionSource 模型版本源信息
@@ -194,19 +197,21 @@ type ModelInfo struct {
 //
 // 导入方式说明:
 // - Download: 从外部平台下载，使用SourceVersion指定版本
-// - ManualCopy: 手动复制本地文件，使用FileMountPath指定路径
+// - ManualUpload: 手动复制本地文件，使用FileMountPath指定路径
 // - SaveAs: 基于现有版本另存，使用SaveAsStoragePath指定源路径
 type RevisionInfo struct {
-	Name          string       `json:"name"                validate:"required,min=1,max=32"` // 版本名称，必填，1-32字符
-	Description   *string      `json:"description"         validate:"omitempty,max=1000"`    // 版本描述，可选，最大1000字符
-	ImportMethod  ImportMethod `json:"import_method"       validate:"required"`              // 导入方式，必填
-	FileMountPath string       `json:"file_mount_path"     validate:"omitempty,max=500"`     // 文件挂载路径，最大500字符
-	Readme        *string      `json:"readme"              validate:"omitempty,min=1"`       // 版本说明文档，可选
+	Name          string       `json:"name"                  validate:"required,min=1,max=32"` // 版本名称，必填，1-32字符
+	Description   *string      `json:"description"           validate:"omitempty,max=1000"`    // 版本描述，可选，最大1000字符
+	ImportMethod  ImportMethod `json:"import_method"         validate:"required"`              // 导入方式，必填
+	FileMountPath string       `json:"file_mount_path"       validate:"omitempty,max=500"`     // 文件挂载路径，最大500字符
+	Readme        *string      `json:"readme"                validate:"omitempty,min=1"`       // 版本说明文档，可选
 	// Files字段由服务端管理，不接受客户端输入
 	// TotalSize字段由服务端计算，不接受客户端输入
-	ExtraInfo         map[string]interface{} `json:"extra_info"`                                       // 扩展元数据
-	SourceVersion     *string                `json:"source_version"      validate:"omitempty,max=100"` // 来源版本标识，可选，最大100字符
-	SaveAsStoragePath string                 `json:"saveas_storage_path" validate:"omitempty,max=500"` // 另存为源路径，最大500字符
+	ExtraInfo           map[string]interface{} `json:"extra_info"`                                                                                  // 扩展元数据
+	SourceVersion       *string                `json:"source_version"        validate:"omitempty,max=100"`                                          // 来源版本标识，可选，最大100字符
+	SaveAsStoragePath   string                 `json:"saveas_storage_path"   validate:"omitempty,max=500"`                                          // 另存为源路径，最大500字符
+	UploadEstimatedSize *int64                 `json:"upload_estimated_size" validate:"omitempty,gt=0"`                                             // 手动上传预估大小（字节），仅Manual Copy时使用
+	UploadModelID       *string                `json:"upload_model_id"       validate:"omitempty,max=100,pattern=^[a-zA-Z0-9_-]+/[a-zA-Z0-9._-]+$"` // 手动上传模型ID（格式：xx/xx），仅Manual Upload时使用
 }
 
 // CreateModelRequest 创建模型请求
@@ -403,4 +408,37 @@ type GetModelUnitWithIDsRequest struct {
 type GetModelUnitWithIDsResponse struct {
 	ModelUnits map[string]*ModelUnitInfo `json:"model_units"` // 成功查询到的模型单元信息映射，key为ID字符串
 	BadIDs     []types.UUID              `json:"bad_ids"`     // 查询失败的ID列表
+}
+
+// ValidateRevisionInfoByImportMethod 根据导入方式验证版本信息
+// 这是API层的验证，用于在请求到达业务层之前进行完整的参数检查
+func ValidateRevisionInfoByImportMethod(revision *RevisionInfo) error {
+	if revision == nil {
+		return fmt.Errorf("revision info is required")
+	}
+
+	switch revision.ImportMethod {
+	case types.ImportMethodDownload:
+		// 下载方式：SaveAsStoragePath 应为空
+		if revision.SaveAsStoragePath != "" {
+			return fmt.Errorf("saveas_storage_path should be empty for download import method")
+		}
+
+	case types.ImportMethodSaveAs:
+		// 另存为方式：SaveAsStoragePath 必填
+		if revision.SaveAsStoragePath == "" {
+			return fmt.Errorf("saveas_storage_path is required for save-as import method")
+		}
+
+	case types.ImportMethodManualUpload:
+		// 手动复制方式：SaveAsStoragePath 应为空
+		if revision.SaveAsStoragePath != "" {
+			return fmt.Errorf("saveas_storage_path should be empty for manual upload import method")
+		}
+
+	default:
+		return fmt.Errorf("unsupported import method: %v", revision.ImportMethod)
+	}
+
+	return nil
 }

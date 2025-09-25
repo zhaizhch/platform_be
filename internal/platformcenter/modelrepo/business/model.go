@@ -64,7 +64,7 @@ func NewModelBusiness(db *gorm.DB) ModelBusiness {
 //
 // 支持的导入方式:
 // - DOWNLOAD: 从外部平台（HuggingFace、ModelScope）下载模型文件
-// - MANUAL_COPY: 手动复制已有文件到指定挂载路径
+// - MANUAL_UPLOAD: 手动复制已有文件到指定挂载路径
 // - SAVE_AS: 将现有模型文件另存为新版本到指定存储路径
 //
 // 数据库事务保证:
@@ -156,10 +156,10 @@ func (b *modelBusiness) CreateModel(
 				"failed to handle download method: %v",
 				err,
 			)
-		case types.ImportMethodManualCopy:
+		case types.ImportMethodManualUpload:
 			return nil, commonerrors.NewRPCErrorf(
-				codes.ModelRepoRevisionManualCopyFailed,
-				"failed to handle manual copy method: %v",
+				codes.ModelRepoRevisionManualUploadFailed,
+				"failed to handle manual upload method: %v",
 				err,
 			)
 		case types.ImportMethodSaveAs:
@@ -434,7 +434,7 @@ func (b *modelBusiness) createRevisionSource(
 				*req.RevisionInfo.SourceVersion,
 			)
 		}
-	case types.ImportMethodManualCopy:
+	case types.ImportMethodManualUpload:
 		// 手动复制：发起工单，初始状态为正在下载（等待工单处理）
 		sourceEntity.Status = string(types.RevisionSourceStatusDownloading) // TODO update to ticket status
 		// 手动复制使用上传路径格式
@@ -459,12 +459,12 @@ func (b *modelBusiness) createRevisionSource(
 //
 // 支持的导入方法:
 // 1. Download: 从外部平台（HuggingFace、ModelScope等）下载模型
-// 2. ManualCopy: 从本地路径手动复制模型文件到平台存储目录
+// 2. ManualUpload: 从本地路径手动复制模型文件到平台存储目录
 // 3. SaveAs: 将现有模型另存为新版本
 //
 // 处理流程:
 // - Download: 启动异步下载任务，更新下载状态
-// - ManualCopy: 对接工单系统，发起工单
+// - ManualUpload: 对接工单系统，发起工单
 // - SaveAs: 验证本地文件路径，复制文件到平台管理目录
 //
 // 参数:
@@ -478,9 +478,9 @@ func (b *modelBusiness) handleImportMethod(req *api.CreateModelRequest) error {
 	case types.ImportMethodDownload:
 		// Download: 启动异步下载任务，更新下载状态
 		return b.handleDownloadMethod(req)
-	case types.ImportMethodManualCopy:
-		// ManualCopy: 对接工单系统，发起工单
-		return b.handleManualCopyMethod(req)
+	case types.ImportMethodManualUpload:
+		// ManualUpload: 对接工单系统，发起工单
+		return b.handleManualUploadMethod(req)
 	case types.ImportMethodSaveAs:
 		// SaveAs: 验证本地文件路径，复制文件到平台管理目录
 		return b.handleSaveAsMethod(req)
@@ -540,16 +540,39 @@ func (b *modelBusiness) handleDownloadMethod(req *api.CreateModelRequest) error 
 	return nil
 }
 
-// handleManualCopyMethod 处理手动复制导入方法
-// ManualCopy: 对接工单系统，发起工单
+// handleManualUploadMethod 处理手动复制导入方法
+// ManualUpload: 对接工单系统，发起工单
 // 参数:
 //   - req: 创建模型请求，包含模型和版本信息
 //
 // 返回:
 //   - error: 处理失败时的错误信息
-func (b *modelBusiness) handleManualCopyMethod(_ *api.CreateModelRequest) error {
-	// TODO: 实现手动复制方法的处理逻辑
+func (b *modelBusiness) handleManualUploadMethod(req *api.CreateModelRequest) error {
 	// 1. 验证请求参数
+	if req == nil || req.RevisionInfo == nil {
+		return commonerrors.NewRPCErrorf(
+			codes.InvalidArguments,
+			"request or revision info is nil",
+		)
+	}
+
+	// 验证Manual upload时upload_estimated_size字段必须存在且格式正确
+	if req.RevisionInfo.UploadEstimatedSize == nil {
+		return commonerrors.NewRPCErrorf(
+			codes.InvalidArguments,
+			"upload_estimated_size is required for manual upload",
+		)
+	}
+
+	if *req.RevisionInfo.UploadEstimatedSize <= 0 {
+		return commonerrors.NewRPCErrorf(
+			codes.InvalidArguments,
+			"upload_estimated_size must be greater than 0, got: %d",
+			*req.RevisionInfo.UploadEstimatedSize,
+		)
+	}
+
+	// TODO: 实现手动复制方法的处理逻辑
 	// 2. 对接工单系统，创建工单
 	// 3. 设置工单状态
 	// 4. 记录工单信息到数据库

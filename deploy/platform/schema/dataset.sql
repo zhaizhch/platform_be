@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS dataset_version (
     available_at TIMESTAMP WITH TIME ZONE DEFAULT NULL, -- 版本可用时间
     deleted_at TIMESTAMP WITH TIME ZONE DEFAULT NULL, -- 版本删除时间，软删除标记
     status VARCHAR (50) NOT NULL, -- 版本状态 Empty、Uploading、Available、CompleteFailed、Calculating、Copied、CalculateFailed、PreprocessComplete、PreprocessFailed、PreprocessEmpty
-    import_method VARCHAR (50) NOT NULL, -- 导入方法 ManualCopy/Upload/Preprocess
+    import_method VARCHAR (50) NOT NULL, -- 导入方法 ManualUpload/Upload/Preprocess
     source_id UUID, -- 数据集版本来源ID,为dataset_version_source的id，表示文件物理存储路径
     storage_path VARCHAR (500), -- 存储路径(软链接路径)
     extra_info JSONB -- 额外信息，JSON格式存储
@@ -45,7 +45,7 @@ CREATE TABLE IF NOT EXISTS dataset_version_source (
     created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP, -- 创建时间
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP, -- 更新时间
     deleted_at TIMESTAMP WITH TIME ZONE, -- 删除时间
-    file_storage_path VARCHAR (500) NOT NULL -- 文件存储路径 ManualCopy/Upload/Preprocess
+    file_storage_path VARCHAR (500) NOT NULL -- 文件存储路径 ManualUpload/Upload/Preprocess
 );
 
 CREATE TABLE IF NOT EXISTS preprocess_job (

@@ -102,10 +102,10 @@ var (
 	ModelRepoRevisionSaveAsFailed = Factory.RegisterCode(
 		"130125", "ModelRepoRevisionSaveAsFailed", codes.Internal, http.StatusInternalServerError)
 
-	// ModelRepoRevisionManualCopyFailed revision manual copy failed error
+	// ModelRepoRevisionManualUploadFailed revision manual upload failed error
 	// 当版本手动复制操作失败时返回
-	ModelRepoRevisionManualCopyFailed = Factory.RegisterCode(
-		"130126", "ModelRepoRevisionManualCopyFailed", codes.Internal, http.StatusInternalServerError)
+	ModelRepoRevisionManualUploadFailed = Factory.RegisterCode(
+		"130126", "ModelRepoRevisionManualUploadFailed", codes.Internal, http.StatusInternalServerError)
 
 	// ModelRepoRevisionCreateFailed revision create failed error
 	// 当版本创建失败时返回

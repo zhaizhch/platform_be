@@ -53,6 +53,10 @@ enum ModelType {
 }
 ```
 
+**说明**：
+- API 层面当前支持上述 4 种模型类型
+- 未来可通过扩展 proto 枚举来支持新的模型类型
+
 #### 支持语言（Language）
 ```protobuf
 enum Language {
@@ -88,10 +92,14 @@ enum SourceWebsite {
 enum ImportMethod {
   IMPORT_METHOD_UNSPECIFIED = 0;
   DOWNLOAD = 1;     // 从外部下载
-  MANUAL_COPY = 2;  // 手动复制
+  MANUAL_UPLOAD = 2;  // 手动复制
   SAVE_AS = 3;      // 另存为
 }
 ```
+
+**说明**：
+- API 层面使用 proto 枚举值：`DOWNLOAD`, `MANUAL_UPLOAD`, `SAVE_AS`
+- 数据库层面使用对应的字符串值：`DOWNLOAD`, `ManualUpload`, `SaveAs`
 
 #### 版本状态（RevisionState）
 ```protobuf
@@ -103,16 +111,21 @@ enum RevisionState {
 }
 ```
 
-#### 属主类型（Ownership）
+#### 属主类型（OwnerType）
 ```protobuf
-enum Ownership {
-  OWNERSHIP_UNSPECIFIED = 0;
-  PERSONAL = 1;     // 个人
+enum OwnerType {
+  OWNER_TYPE_UNSPECIFIED = 0;
+  USER = 1;         // 用户（个人）
   PROJECT = 2;      // 项目
   ORGANIZATION = 3; // 组织
   PLATFORM = 4;     // 平台
 }
 ```
+
+**说明**：
+- 在 API 层面使用 proto 枚举值：`USER`, `PROJECT`, `ORGANIZATION`, `PLATFORM`
+- 在内部实现中映射为字符串：`PERSONAL`, `PROJECT`, `ORGANIZATION`, `PLATFORM`
+- `USER` 在 API 响应中会显示为 `PERSONAL`，表示个人所有
 
 ### 核心数据结构
 
@@ -132,6 +145,7 @@ enum Ownership {
 模型的完整信息结构，包含：
 - **基本信息**：ID、名称、类型、用途、语言支持
 - **管理信息**：创建者ID、拥有者ID、所属组织/项目/集群
+- **所有权信息**：拥有者类型（ownertype），使用 OwnerType 枚举值
 - **状态信息**：当前状态、创建/更新时间
 - **属性标识**：是否为内置模型、是否推荐
 - **来源信息**：来源平台、外部模型ID
@@ -146,8 +160,9 @@ enum Ownership {
 - **状态信息**：当前状态、创建时间、可用时间、更新时间
 - **导入信息**：导入方法、版本源ID
 - **存储信息**：挂载路径、另存为存储路径
+- **上传信息**：手动上传模型ID（仅Manual Upload时使用）
 - **文档信息**：README
-- **文件信息**：文件列表信息（使用 Struct 存储）
+- **文件信息**：文件列表信息（使用 Struct 存储）、文件总大小
 - **扩展信息**：扩展元数据（使用 Struct 支持任意字段）
 
 #### 可复用的信息结构体
@@ -156,7 +171,7 @@ enum Ownership {
 创建模型时使用的模型信息结构，包含模型的基本属性、技术规格和扩展信息。
 
 **版本信息（RevisionInfo）**：
-创建版本时使用的版本信息结构，包含版本基本信息、导入方法、存储路径、另存为存储路径、文件信息和版本源信息。
+创建版本时使用的版本信息结构，包含版本基本信息、导入方法、存储路径、另存为存储路径、手动上传预估大小、手动上传模型ID、文件信息和版本源信息。
 
 **更新模型信息（UpdateModelInfo）**：
 更新模型时使用的信息结构，所有字段均为可选，支持部分更新。注意：README字段已移除，改由专门的更新README接口处理。
@@ -185,6 +200,7 @@ enum Ownership {
 | 模型名称 | `^[\p{Han}a-zA-Z0-9._-]+$` | 支持中文、字母、数字、点、下划线、连字符 |
 | 版本名称 | `^[a-zA-Z0-9._]+$` | 字母、数字、点、下划线 |
 | 来源模型ID | `^[a-zA-Z0-9_-]+/[a-zA-Z0-9._-]+$` | 格式：{repo}/{name} |
+| 手动上传模型ID | `^[a-zA-Z0-9_-]+/[a-zA-Z0-9._-]+$` | 格式：{repo}/{name}，仅Manual Upload时使用 |
 | 文件路径 | `^[a-zA-Z0-9._/-]+$` | 标准文件路径格式 |
 | 另存为存储路径 | `^[a-zA-Z0-9._/-]+$` | 另存为操作的存储路径格式 |
 | 文件名 | `^[a-zA-Z0-9._-]+$` | 标准文件名格式 |
@@ -204,14 +220,17 @@ enum Ownership {
 | 文件路径 | 1 | 500 | 挂载路径和存储路径 |
 | 另存为存储路径 | 0 | 500 | 另存为操作的存储路径，可选 |
 | 来源模型ID | 0 | 100 | 可选 |
+| 手动上传模型ID | 0 | 100 | 仅Manual Upload时使用，可选 |
 | 版本标识符 | 0 | 100 | - |
 | 文件名 | 1 | 1000 | JobFile中的文件名 |
 | 文件校验和 | 32 | 128 | MD5格式，固定32位 |
 
 ### 业务规则验证
 
+#### API 层面验证
 - **UUID 格式**：所有 ID 字段必须符合 UUID 格式
 - **枚举值**：所有枚举字段必须使用预定义的值（defined_only: true）
+- **拥有者类型**：只能是 "USER"、"PROJECT"、"ORGANIZATION" 或 "PLATFORM"
 - **数值范围**：用户 ID 和创建者 ID 必须大于 0
 - **状态约束**：下载状态只能是 "downloading" 或 "available"
 - **作业状态**：只能是 "SUCCESS" 或 "FAILED"
@@ -221,6 +240,31 @@ enum Ownership {
 - **模型单元类型**：只能是 "model" 或 "revision"
 - **文件大小**：JobFile 中的文件大小必须大于等于 0
 - **可选字段**：部分字段支持 ignore_empty 验证，允许为空时跳过验证
+
+#### 数据库层面约束
+- **模型类型约束**：数据库层面支持 'LLM', 'EMBEDDING', 'RERANK', 'MLLM' 类型
+- **语言约束**：只能是 'EN', 'CN', 'CN_EN', 'OTHERS'
+- **拥有者类型约束**：数据库中使用整数值 1=USER, 2=PROJECT, 3=ORGANIZATION, 4=PLATFORM
+- **模型状态约束**：只能是 'IMPORTING', 'AVAILABLE', 'UNAVAILABLE'，默认为 'UNAVAILABLE'
+- **版本状态约束**：只能是 'IMPORTING', 'AVAILABLE', 'UNAVAILABLE'
+- **导入方法约束**：数据库中使用 'DOWNLOAD', 'ManualUpload', 'SaveAs'
+- **来源网站约束**：只能是 'HUGGINGFACE', 'MODELSCOPE' 或为空
+- **版本源状态约束**：只能是 'Downloading', 'Available'
+- **作业状态约束**：只能是 'PENDING', 'RUNNING', 'COMPLETED', 'CANCELED', 'FAILED'
+- **作业类型约束**：只能是 'COPY', 'DOWNLOAD'
+
+#### 数据完整性约束
+- **外键约束**：
+  - `model_revisions.model_id` 必须引用有效的 `models.id`
+  - `model_revision_sources.revision_id` 必须引用有效的 `model_revisions.id`
+  - `model_revision_jobs.revision_source_id` 必须引用有效的 `model_revision_sources.id`
+- **级联删除**：删除模型时会级联删除相关的版本、版本源和作业记录
+- **软删除一致性**：所有表都使用软删除机制，确保数据的可追溯性
+- **唯一性约束**：
+  - 模型名称在同一拥有者范围内必须唯一
+  - 版本名称在同一模型下必须唯一
+- **非空约束**：关键字段如 `name`、`type`、`state` 等不能为空
+- **默认值约束**：状态字段有合理的默认值，确保数据一致性
 
 ## API 接口设计
 
@@ -234,7 +278,7 @@ GET /api/v2/models
 
 **查询参数**：
 - 分页：支持完整的分页和排序参数
-- 过滤：名称模糊匹配、类型、状态、属主类型等
+- 过滤：名称模糊匹配、类型、状态、拥有者类型等
 - 选项：是否包含版本列表
 
 #### 2. 创建模型
@@ -497,6 +541,7 @@ rpc UpdateJobStatus(UpdateJobStatusRequest) returns (aipilot.v2.common.SuccessRe
 3. **唯一性约束**：同一用户/项目下模型名称不能重复
 4. **权限验证**：创建者必须有对应的创建权限
 5. **数据完整性**：所有必填字段必须提供有效值
+6. **Manual Upload验证**：手动上传场景下，`upload_estimated_size` 必须大于0，`upload_model_id` 必须存在且不为空
 
 ### 错误处理策略
 
@@ -509,13 +554,16 @@ rpc UpdateJobStatus(UpdateJobStatusRequest) returns (aipilot.v2.common.SuccessRe
 ### 版本导入流程
 1. **选择导入方法**：
    - **DOWNLOAD**：从外部平台下载
-   - **MANUAL_COPY**：手动复制文件
+   - **MANUAL_UPLOAD**：手动复制文件，需要提供预估大小和模型ID
    - **SAVE_AS**：从现有版本另存为
 2. **创建版本源记录**：记录来源信息和下载状态
-3. **执行导入操作**：根据方法执行相应的导入逻辑
-4. **文件处理**：验证文件完整性，生成校验和
-5. **更新状态**：导入完成后更新版本和源的状态
-6. **通知完成**：通过作业状态更新接口通知结果
+3. **参数验证**：
+   - **MANUAL_UPLOAD**：验证 `upload_estimated_size` 必须大于0，`upload_model_id` 必须存在且不为空
+   - **其他方法**：根据相应的业务规则进行验证
+4. **执行导入操作**：根据方法执行相应的导入逻辑
+5. **文件处理**：验证文件完整性，生成校验和
+6. **更新状态**：导入完成后更新版本和源的状态
+7. **通知完成**：通过作业状态更新接口通知结果
 
 ### 模型分享流程
 1. **验证权限**：检查用户是否有分享权限
@@ -534,7 +582,7 @@ rpc UpdateJobStatus(UpdateJobStatusRequest) returns (aipilot.v2.common.SuccessRe
 
 ### 2. 灵活的导入机制
 - **外部下载**：支持主流模型平台的自动下载
-- **手动复制**：支持本地文件的手动导入
+- **手动复制**：支持本地文件的手动导入，需要提供预估大小和模型ID标识
 - **另存为**：支持从现有版本创建新版本
 
 ### 3. 完善的状态管理
@@ -567,14 +615,25 @@ rpc UpdateJobStatus(UpdateJobStatusRequest) returns (aipilot.v2.common.SuccessRe
 - 及时清理不再使用的旧版本
 
 ### 3. 权限设计
-- 合理设置模型的属主类型
+- 合理设置模型的拥有者类型
 - 使用分享功能实现跨组织协作
 - 定期审查和清理权限设置
 
 ### 4. 性能优化
+
+#### 查询优化
 - 使用分页查询避免一次性加载大量数据
 - 合理使用过滤条件减少不必要的数据传输
 - 根据需要选择是否包含版本列表
+
+#### 数据库索引优化
+- **软删除索引**：所有表都建立了 `deleted_at` 索引，优化软删除过滤性能
+- **多租户索引**：为 `cluster_id`、`organization_id`、`project_id` 建立索引，支持高效的多租户查询
+- **拥有者索引**：为 `owner_id` 和 `owner_type` 建立索引，优化按拥有者过滤的查询
+- **状态索引**：为模型和版本的 `state` 字段建立索引，支持快速状态过滤
+- **框架索引**：使用 GIN 索引支持 `frameworks` 数组的高效包含查询
+- **复合索引**：为常用的查询组合建立复合索引，如 `(model_id, state, deleted_at)`
+- **外键索引**：为所有外键关系建立索引，优化关联查询性能
 
 ### 5. 错误处理
 - 充分利用验证规则进行前端校验

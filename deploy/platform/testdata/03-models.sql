@@ -1,8 +1,8 @@
 -- 测试模型数据
--- 包含13个测试模型，覆盖LLM、EMBEDDING、RERANK、MLLM、MOE等类型
+-- 包含13个测试模型，覆盖LLM、EMBEDDING、RERANK、MLLM等类型
 -- 支持HUGGINGFACE和MODELSCOPE两种来源
 -- 包含不同状态：AVAILABLE、IMPORTING、UNAVAILABLE
--- 包含不同导入方法：DOWNLOAD、ManualCopy、SaveAs
+-- 包含不同导入方法：DOWNLOAD、ManualUpload、SaveAs
 
 
 INSERT INTO models (
@@ -153,7 +153,7 @@ Qwen-VL-7B-Instruct是多模态大语言模型',  -- readme
 (
     '4f15b8cd-afea-4b9a-abb5-62386491b09a'::UUID,                    -- id
     'Mixtral-8x7B-Instruct-v0.1',                        -- name
-    'MOE',                        -- type
+    'MLLM',                        -- type
     'CHAT',                       -- usage
     'EN',                    -- language
     1,                    -- creator_id
@@ -1016,7 +1016,7 @@ Apache-2.0
     '2025-09-17T09:23:27.286202+00:00'::TIMESTAMP WITH TIME ZONE,  -- updated_at
     NULL,                                     -- deleted_at
     'UNAVAILABLE',                     -- state
-    'ManualCopy',             -- import_method
+    'ManualUpload',             -- import_method
     '60fc77dd-75b9-4cb2-8a99-9782926678c9'::UUID,           -- source_id
     'pvc://model-storage:/models/openai_whisper-large-v3/v1.0.0',           -- file_mount_path
     'pvc://model-storage:/models/openai_whisper-large-v3/v1.0.0',       -- saveas_storage_path
@@ -1059,7 +1059,7 @@ Apache-2.0
     '2025-09-17T09:23:07.354973+00:00'::TIMESTAMP WITH TIME ZONE,  -- updated_at
     NULL,                                     -- deleted_at
     'AVAILABLE',                     -- state
-    'ManualCopy',             -- import_method
+    'ManualUpload',             -- import_method
     '3aaada52-0f24-4217-b168-43eed4fa96fa'::UUID,           -- source_id
     'pvc://model-storage:/models/meta-llama_Llama-2-7b-chat-hf/v1.0.0',           -- file_mount_path
     'pvc://model-storage:/models/meta-llama_Llama-2-7b-chat-hf/v1.0.0',       -- saveas_storage_path
@@ -1145,7 +1145,7 @@ Apache-2.0
     '2025-09-17T09:23:09.843162+00:00'::TIMESTAMP WITH TIME ZONE,  -- updated_at
     NULL,                                     -- deleted_at
     'IMPORTING',                     -- state
-    'ManualCopy',             -- import_method
+    'ManualUpload',             -- import_method
     '7b39dc97-9e47-4df1-850c-73178a0b9756'::UUID,           -- source_id
     'pvc://model-storage:/models/gpt2-large/v1.0.0',           -- file_mount_path
     'pvc://model-storage:/models/gpt2-large/v1.0.0',       -- saveas_storage_path
