@@ -169,3 +169,23 @@ func (s *QuotaManagerService) DeleteQuota(ctx context.Context,
 	s.manager.DeleteQuota(ctx, req)
 	return &emptypb.Empty{}, nil
 }
+
+// ListQuotaTree lists the quota tree
+func (s *QuotaManagerService) ListQuotaTree(ctx context.Context,
+	req *pbcenter.GetQuotaRequest,
+) (*pbcenter.ListQuotaResponse, error) {
+	// validate query params
+	if req.EntityType != "" &&
+		req.EntityType != string(commonapi.Platform) &&
+		req.EntityType != string(commonapi.Organization) {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid entity_type: %v", req.EntityType)
+	}
+	if req.EntityType != string(commonapi.Platform) && req.EntityId == "" {
+		return nil, errors.NewRPCError(codes.InvalidArguments,
+			"entity_id is required when entity_type is not platform")
+	}
+	if req.EntityType == string(commonapi.Platform) {
+		req.EntityId = commonapi.PlatformEntityID
+	}
+	return s.manager.ListQuotaTree(ctx, req)
+}
