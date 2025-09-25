@@ -114,8 +114,22 @@ service ModelService {
     };
   }
   
+  // 更新模型版本README
+  rpc UpdateModelRevisionReadme(UpdateModelRevisionReadmeRequest) returns (aipilot.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      put: "/api/v2/models/{model_id}/revisions/{revision_id}/readme"
+      body: "*"
+    };
+  }
+  
   // 删除项目下的模型
   rpc DeleteProjectModels(DeleteProjectModelsRequest) returns (DeleteProjectModelsResponse);
+  
+  // 删除用户在项目中的模型
+  rpc DeleteUserModelsInProjects(DeleteUserModelsInProjectsRequest) returns (DeleteUserModelsInProjectsResponse);
+  
+  // 根据ID获取模型单元信息
+  rpc GetModelUnitWithIDs(GetModelUnitWithIDsRequest) returns (GetModelUnitWithIDsResponse);
   
   // 更新作业状态
   rpc UpdateJobStatus(UpdateJobStatusRequest) returns (aipilot.v2.common.SuccessResponse);

@@ -87,6 +87,9 @@ func (m *RevisionMapper) ToEntity(apiRevision *api.ModelRevision) (*domain.Model
 			return nil, err
 		}
 		entity.Files = filesBytes
+	} else {
+		// 设置默认空对象，避免验证失败
+		entity.Files = []byte("{}")
 	}
 
 	if apiRevision.ExtraInfo != nil {
@@ -95,6 +98,17 @@ func (m *RevisionMapper) ToEntity(apiRevision *api.ModelRevision) (*domain.Model
 			return nil, err
 		}
 		entity.ExtraInfo = extraBytes
+	} else {
+		// 设置默认空对象，避免验证失败
+		entity.ExtraInfo = []byte("{}")
+	}
+
+	// Convert TotalSize field
+	if apiRevision.TotalSize != 0 {
+		entity.TotalSize = apiRevision.TotalSize
+	} else {
+		// 设置默认值0，避免验证失败
+		entity.TotalSize = 0
 	}
 
 	return entity, nil
@@ -158,6 +172,9 @@ func (m *RevisionMapper) ToAPI(entity *domain.ModelRevisionEntity) (*api.ModelRe
 		apiRevision.ExtraInfo = extraInfo
 	}
 
+	// Convert TotalSize field
+	apiRevision.TotalSize = entity.TotalSize
+
 	return apiRevision, nil
 }
 
@@ -204,7 +221,13 @@ func (m *RevisionMapper) CreateRequestToEntity(
 		Description:  revisionInfo.Description,
 		State:        string(types.RevisionStateImporting), // Default state is importing
 		ImportMethod: string(revisionInfo.ImportMethod),
-		Readme:       revisionInfo.Readme,
+	}
+
+	// 处理可选的Readme字段
+	if revisionInfo.Readme != nil {
+		entity.Readme = *revisionInfo.Readme
+	} else {
+		entity.Readme = "" // 设置默认空字符串
 	}
 
 	// Set timestamps
@@ -222,14 +245,10 @@ func (m *RevisionMapper) CreateRequestToEntity(
 		entity.SaveAsStoragePath = &revisionInfo.SaveAsStoragePath
 	}
 
-	// Convert Files
-	if revisionInfo.Files != nil {
-		filesBytes, err := json.Marshal(revisionInfo.Files)
-		if err != nil {
-			return nil, err
-		}
-		entity.Files = filesBytes
-	}
+	// Files和TotalSize字段已从API中移除，由服务端管理
+	// 设置默认值，避免验证失败
+	entity.Files = []byte("{}")
+	entity.TotalSize = 0
 
 	// Convert ExtraInfo
 	if revisionInfo.ExtraInfo != nil {
@@ -238,6 +257,9 @@ func (m *RevisionMapper) CreateRequestToEntity(
 			return nil, err
 		}
 		entity.ExtraInfo = extraBytes
+	} else {
+		// 设置默认空对象，避免验证失败
+		entity.ExtraInfo = []byte("{}")
 	}
 
 	return entity, nil
@@ -289,4 +311,23 @@ func (m *RevisionMapper) ToAPIList(entities []*domain.ModelRevisionEntity) ([]*a
 	}
 
 	return apiRevisions, nil
+}
+
+// UpdateRevisionReadmeRequestToEntity applies UpdateModelRevisionReadmeRequest to existing ModelRevisionEntity
+// Parameters:
+//   - req: API layer UpdateModelRevisionReadmeRequest object, cannot be nil
+//   - entity: existing Domain layer ModelRevisionEntity object to be updated, cannot be nil
+func (m *RevisionMapper) UpdateRevisionReadmeRequestToEntity(
+	req *api.UpdateModelRevisionReadmeRequest,
+	entity *domain.ModelRevisionEntity,
+) {
+	if req == nil || entity == nil {
+		return
+	}
+
+	// Update Readme field
+	entity.Readme = req.Readme
+
+	// Auto-update modification timestamp
+	entity.UpdatedAt = time.Now()
 }

@@ -156,6 +156,8 @@ message ModelRevisionSource {
   google.protobuf.Timestamp updated_at = 6 [(google.api.field_behavior) = OUTPUT_ONLY]; // 更新时间
   string status = 7 [(validate.rules).string = {in: ["downloading", "available"]}]; // 下载状态
   string file_storage_path = 8 [(validate.rules).string = {min_len: 1, max_len: 500, pattern: "^[a-zA-Z0-9._/-]+$"}]; // 本地存储路径，上限暂定500
+  google.protobuf.Struct files = 9; // 文件列表信息
+  int64 total_size = 10; // 所有文件的总大小（字节）
 }
 
 // 模型版本信息
@@ -172,9 +174,10 @@ message ModelRevision {
   string source_id = 10 [(validate.rules).string = {uuid: true}]; // 关联的版本源ID
   string file_mount_path = 11 [(validate.rules).string = {max_len: 500, ignore_empty: true, pattern: "^[a-zA-Z0-9._/-]+$"}]; // 挂载路径
   string saveas_storage_path = 12 [(validate.rules).string = {max_len: 500, ignore_empty: true, pattern: "^[a-zA-Z0-9._/-]+$"}]; // 另存为存储路径
-  string readme = 13 [(validate.rules).string = {min_len: 1}]; // 模型文档
+  string readme = 13 [(validate.rules).string = {min_len: 1}];
   google.protobuf.Struct files = 14; // 文件列表信息
-  google.protobuf.Struct extra_info = 15 [(validate.rules).message = {skip: true}]; // 扩展元数据（可选）
+  int64 total_size = 15; // 所有文件的总大小（字节）
+  google.protobuf.Struct extra_info = 16 [(validate.rules).message = {skip: true}]; // 扩展元数据（可选）
 }
 
 // ========================================
@@ -187,12 +190,10 @@ message ModelInfo {
   ModelType type = 2 [(validate.rules).enum = {defined_only: true}]; // 模型类型
   string usage = 3 [(validate.rules).string = {min_len: 1, max_len: 50}]; // 模型用途
   Language language = 4 [(validate.rules).enum = {defined_only: true}]; // 支持的语言
-  string cluster_id = 5 [(validate.rules).string = {uuid: true}]; // 集群ID
-  string organization_id = 6 [(validate.rules).string = {uuid: true, ignore_empty: true}]; // 组织ID
-  string project_id = 7 [(validate.rules).string = {uuid: true, ignore_empty: true}]; // 项目ID
+  // cluster_id、organization_id、project_id由服务端从context中获取，不接受客户端输入
   repeated string frameworks = 8; // 支持的框架列表
   string description = 9 [(validate.rules).string = {max_len: 1000}]; // 模型描述
-  string readme = 10 [(validate.rules).string = {min_len: 1}]; // 模型文档
+  optional string readme = 10 [(validate.rules).string = {min_len: 1}]; // 模型文档（可选）
   SourceWebsite source_website = 11; // 模型来源
   string source_model_id = 12 [(validate.rules).string = {max_len: 100, ignore_empty: true, pattern: "^[a-zA-Z0-9_-]+/[a-zA-Z0-9._-]+$"}]; // 外部平台模型ID
   ModelSpecs specs = 13; // 模型规格信息
@@ -205,13 +206,14 @@ message RevisionInfo {
   optional string description = 2 [(validate.rules).string = {max_len: 1000}]; // 版本描述
   ImportMethod import_method = 3 [(validate.rules).enum = {defined_only: true}]; // 导入方法
   string file_mount_path = 4 [(validate.rules).string = {max_len: 500, ignore_empty: true, pattern: "^[a-zA-Z0-9._/-]+$"}]; // 挂载路径
-  string readme = 5 [(validate.rules).string = {min_len: 1}]; // 模型文档
-  google.protobuf.Struct files = 6; // 文件列表信息
-  google.protobuf.Struct extra_info = 7 [(validate.rules).message = {skip: true}]; // 扩展元数据（可选）
+  optional string readme = 5 [(validate.rules).string = {min_len: 1}]; // 模型文档（可选）
+  // files字段由服务端管理，不接受客户端输入
+  // total_size字段由服务端计算，不接受客户端输入
+  google.protobuf.Struct extra_info = 8 [(validate.rules).message = {skip: true}]; // 扩展元数据（可选）
   
   // 版本源信息
-  string source_version = 8 [(validate.rules).string = {max_len: 100, pattern: "^[a-zA-Z0-9._-]+$"}]; // 源版本标识符，Download创建
-  string saveas_storage_path = 9 [(validate.rules).string = {max_len: 500, ignore_empty: true, pattern: "^[a-zA-Z0-9._/-]+$"}]; // 源存储路径，SaveAs创建
+  optional string source_version = 9 [(validate.rules).string = {max_len: 100, pattern: "^[a-zA-Z0-9._-]+$"}]; // 源版本标识符，Download创建（可选）
+  string saveas_storage_path = 10 [(validate.rules).string = {max_len: 500, ignore_empty: true, pattern: "^[a-zA-Z0-9._/-]+$"}]; // 源存储路径，SaveAs创建
 }
 
 // 更新模型信息（所有字段可选）
@@ -221,7 +223,7 @@ message UpdateModelInfo {
   Language language = 3; // 支持的语言
   repeated string frameworks = 4; // 支持的框架列表
   optional string description = 5 [(validate.rules).string = {max_len: 1000}]; // 模型描述
-  string readme = 6 [(validate.rules).string = {min_len: 1, ignore_empty: true}]; // 模型文档
+  // string readme = 6 [(validate.rules).string = {min_len: 1, ignore_empty: true}]; // 模型文档, 改由update readme接口单独更新
   ModelSpecs specs = 7; // 模型规格信息
   google.protobuf.Struct extra_info = 8 [(validate.rules).message = {skip: true}]; // 扩展元数据（可选）
 }
@@ -242,10 +244,24 @@ message JobStatus {
   optional string error_message = 3; // 错误信息（状态为FAILED时提供）
   optional string storage_path = 4; // 存储路径（状态为SUCCESS时提供）
   repeated JobFile files = 5; // 文件列表
+  int64 total_size = 6; // 所有文件的总大小（字节）
 }
 
 // 删除失败项
 message DeleteFailureItem {
   string id = 1; // 失败的ID（模型ID或版本ID）
   string error_message = 2; // 失败原因
+}
+
+// 模型单元（模型或版本的统一表示）
+message ModelUnit {
+  string type = 1 [(validate.rules).string = {in: ["model", "revision"]}]; // 类型："model" 或 "revision"
+  string id = 2 [(validate.rules).string = {uuid: true}]; // 模型或版本的UUID
+}
+
+// 模型单元信息
+message ModelUnitInfo {
+  string type = 1; // 类型："model" 或 "revision"
+  string id = 2 [(validate.rules).string = {uuid: true}]; // 模型或版本的UUID
+  string name = 3; // 模型或版本的名称
 }

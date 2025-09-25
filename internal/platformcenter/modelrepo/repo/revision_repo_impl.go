@@ -110,6 +110,38 @@ func (r *modelRevisionRepoImpl) GetModelRevisionByID(
 	return &revision, nil
 }
 
+// GetFileStoragePathByModelAndRevision 根据模型ID和版本ID获取文件存储路径
+func (r *modelRevisionRepoImpl) GetFileStoragePathByModelAndRevision(
+	ctx context.Context,
+	tx *gorm.DB,
+	modelID, revisionID types.UUID,
+) (string, error) {
+	db := tx
+	if db == nil {
+		db = r.db
+	}
+
+	// 首先查询ModelRevisionEntity获取SourceID
+	var revision domain.ModelRevisionEntity
+	if err := db.WithContext(ctx).Where("model_id = ? AND id = ?", modelID, revisionID).First(&revision).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return "", fmt.Errorf("%w: model revision not found", api.ErrNotFound)
+		}
+		return "", fmt.Errorf("failed to get model revision: %w", err)
+	}
+
+	// 然后根据SourceID查询ModelRevisionSourceEntity获取FileStoragePath
+	var source domain.ModelRevisionSourceEntity
+	if err := db.WithContext(ctx).Where("id = ?", revision.SourceID).First(&source).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return "", fmt.Errorf("%w: model revision source not found", api.ErrNotFound)
+		}
+		return "", fmt.Errorf("failed to get model revision source: %w", err)
+	}
+
+	return source.FileStoragePath, nil
+}
+
 // UpdateModelRevision 更新模型版本
 func (r *modelRevisionRepoImpl) UpdateModelRevision(
 	ctx context.Context,
@@ -155,70 +187,47 @@ func (r *modelRevisionRepoImpl) ListModelRevisions(
 	ctx context.Context,
 	tx *gorm.DB,
 	req *modelrepoapi.ListModelRevisionsRequest,
-) ([]*domain.ModelRevisionEntity, int64, error) {
+) ([]*domain.ModelRevisionEntity, error) {
+	if req == nil {
+		return nil, fmt.Errorf("%w: request is nil", api.ErrValidation)
+	}
+
+	if req.ModelID == "" {
+		return nil, fmt.Errorf("%w: model id is required", api.ErrValidation)
+	}
+
+	// 解析ModelID
+	modelUUID, err := types.ParseUUID(req.ModelID)
+	if err != nil {
+		return nil, fmt.Errorf("%w: invalid model id: %w", api.ErrValidation, err)
+	}
+
 	db := tx
 	if db == nil {
 		db = r.db
 	}
 
-	query := db.WithContext(ctx).Model(&domain.ModelRevisionEntity{})
-
-	// 应用过滤条件
-	if req != nil {
-		if req.ModelID != "" {
-			modelUUID, err := types.ParseUUID(req.ModelID)
-			if err != nil {
-				return nil, 0, fmt.Errorf("invalid model id: %w", err)
-			}
-			query = query.Where("model_id = ?", modelUUID)
-		}
-	}
-
-	// 获取总数
-	var total int64
-	if err := query.Count(&total).Error; err != nil {
-		return nil, 0, fmt.Errorf("failed to count revisions: %w", err)
-	}
+	// 构建查询
+	query := db.WithContext(ctx).Where("model_id = ?", modelUUID)
 
 	// 应用分页
-	if req != nil && req.Paging != nil && req.Paging.PageSize > 0 {
-		offset := 0
-		if req.Paging.Page > 1 {
-			offset = int(req.Paging.PageSize * (req.Paging.Page - 1))
+	if req.Paging != nil {
+		if req.Paging.Page > 1 && req.Paging.PageSize > 0 {
+			offset := (req.Paging.Page - 1) * req.Paging.PageSize
+			query = query.Offset(int(offset))
 		}
-		query = query.Offset(offset).Limit(int(req.Paging.PageSize))
+		if req.Paging.PageSize > 0 {
+			query = query.Limit(int(req.Paging.PageSize))
+		}
 	}
 
 	// 按创建时间倒序排列
 	query = query.Order("created_at DESC")
 
-	// 获取数据
+	// 执行查询
 	var revisions []*domain.ModelRevisionEntity
 	if err := query.Find(&revisions).Error; err != nil {
-		return nil, 0, fmt.Errorf("failed to list revisions: %w", err)
-	}
-
-	return revisions, total, nil
-}
-
-// GetModelRevisionsByModelID 根据模型ID获取版本列表
-func (r *modelRevisionRepoImpl) GetModelRevisionsByModelID(
-	ctx context.Context,
-	tx *gorm.DB,
-	modelID *types.UUID,
-) ([]*domain.ModelRevisionEntity, error) {
-	if modelID == nil {
-		return nil, fmt.Errorf("%w: model id is nil", api.ErrValidation)
-	}
-
-	db := tx
-	if db == nil {
-		db = r.db
-	}
-
-	var revisions []*domain.ModelRevisionEntity
-	if err := db.WithContext(ctx).Where("model_id = ?", modelID).Order("created_at DESC").Find(&revisions).Error; err != nil {
-		return nil, fmt.Errorf("failed to get revisions by model id: %w", err)
+		return nil, fmt.Errorf("failed to list revisions: %w", err)
 	}
 
 	return revisions, nil

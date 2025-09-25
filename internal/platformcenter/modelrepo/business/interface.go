@@ -17,9 +17,6 @@ type ModelBusiness interface {
 	// UpdateModel 更新模型
 	UpdateModel(ctx context.Context, req *api.UpdateModelRequest) error
 
-	// UpdateModelReadme 更新模型README
-	UpdateModelReadme(ctx context.Context, req *api.UpdateModelReadmeRequest) error
-
 	// ListModels 列出模型
 	ListModels(ctx context.Context, req *api.ListModelsRequest) (*api.ListModelsResponse, error)
 
@@ -38,8 +35,20 @@ type ModelBusiness interface {
 		req *api.DeleteProjectModelsRequest,
 	) (*api.DeleteProjectModelsResponse, error)
 
+	// DeleteUserModelsInProjects 删除用户在项目列表中的所有模型
+	DeleteUserModelsInProjects(
+		ctx context.Context,
+		req *api.DeleteUserModelsInProjectsRequest,
+	) (*api.DeleteUserModelsInProjectsResponse, error)
+
 	// UpdateJobStatus 更新作业状态
 	UpdateJobStatus(ctx context.Context, req *api.UpdateJobStatusRequest) error
+
+	// GetModelUnitWithIDs 根据ID列表获取模型和版本信息
+	GetModelUnitWithIDs(
+		ctx context.Context,
+		req *api.GetModelUnitWithIDsRequest,
+	) (*api.GetModelUnitWithIDsResponse, error)
 }
 
 // ModelRevisionBusiness 模型版本业务逻辑接口
@@ -65,6 +74,12 @@ type ModelRevisionBusiness interface {
 	// ShareModelRevision 分享模型版本
 	ShareModelRevision(ctx context.Context, req *api.ShareModelRevisionRequest) (*api.ShareModelRevisionResponse, error)
 
+	// UpdateModelRevisionReadme 更新模型版本README
+	UpdateModelRevisionReadme(ctx context.Context, req *api.UpdateModelRevisionReadmeRequest) error
+
 	// RedownloadRevision 重新下载版本
 	RedownloadRevision(ctx context.Context, req *api.RedownloadRevisionRequest) error
+
+	// GetFileStoragePathByModelAndRevision 根据模型ID和版本ID获取文件存储路径
+	GetFileStoragePathByModelAndRevision(ctx context.Context, modelID, revisionID string) (string, error)
 }

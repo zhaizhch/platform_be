@@ -40,6 +40,7 @@ type ModelEntity struct {
 	// 用户关联字段
 	CreatorID int64  `json:"creator_id" gorm:"not null"` // 创建者用户ID，必填
 	OwnerID   *int64 `json:"owner_id"`                   // 拥有者用户ID，可选
+	OwnerType int32  `json:"owner_type" gorm:"not null"` // 拥有者类型，必填
 
 	// 系统属性字段
 	Builtin     bool `json:"builtin"     gorm:"default:false"` // 是否内置模型，默认false
@@ -61,8 +62,8 @@ type ModelEntity struct {
 	SourceModelID *string `json:"source_model_id" gorm:"size:255"`                                                                                                       // 来源平台的模型ID，可选
 
 	// JSON存储字段
-	Specs     []byte `json:"specs"      gorm:"type:jsonb;default:'{}'"` // 模型规格信息，JSONB格式
-	ExtraInfo []byte `json:"extra_info" gorm:"type:jsonb;default:'{}'"` // 扩展信息，JSONB格式
+	Specs     datatypes.JSON `json:"specs"      gorm:"type:jsonb;default:'{}'"` // 模型规格信息，JSONB格式
+	ExtraInfo datatypes.JSON `json:"extra_info" gorm:"type:jsonb;default:'{}'"` // 扩展信息，JSONB格式
 }
 
 // TableName 返回表名
@@ -100,9 +101,9 @@ type ModelRevisionEntity struct {
 	Description *string    `json:"description" gorm:"column:description;type:text"`       // 版本描述，可选，文本类型
 
 	// 时间和状态字段
-	AvailableAt *time.Time `json:"available_at" gorm:"column:available_at"`                                                                    // 版本可用时间，可选
+	AvailableAt *time.Time `json:"available_at" gorm:"column:available_at"` // 版本可用时间，可选
 	// TODO Revision State 可能会扩展包括Job和工单的状态
-	State       string     `json:"state"        gorm:"column:state;not null;size:50;check:state IN ('IMPORTING', 'AVAILABLE', 'UNAVAILABLE')"` // 版本状态，限定枚举值
+	State string `json:"state"        gorm:"column:state;not null;size:50;check:state IN ('IMPORTING', 'AVAILABLE', 'UNAVAILABLE')"` // 版本状态，限定枚举值
 
 	// 导入相关字段
 	ImportMethod string     `json:"import_method" gorm:"column:import_method;not null;size:50;check:import_method IN ('DOWNLOAD', 'ManualCopy', 'SaveAs')"` // 导入方式，限定枚举值
@@ -114,7 +115,8 @@ type ModelRevisionEntity struct {
 
 	// 内容相关字段
 	Readme    string `json:"readme"     gorm:"column:readme;not null;type:text"`          // 版本说明文档，必填，文本类型
-	Files     []byte `json:"files"      gorm:"column:files;type:jsonb;default:'[]'"`      // 文件列表，JSONB格式，默认空数组
+	Files     []byte `json:"files"      gorm:"column:files;type:jsonb;default:'{}'"`      // 文件列表，JSONB格式，默认空对象
+	TotalSize int64  `json:"total_size" gorm:"column:total_size;type:bigint"`             // 所有文件总大小（字节）
 	ExtraInfo []byte `json:"extra_info" gorm:"column:extra_info;type:jsonb;default:'{}'"` // 扩展信息，JSONB格式，默认空对象
 
 	// 关联关系
@@ -161,6 +163,8 @@ type ModelRevisionSourceEntity struct {
 	// 状态和存储字段
 	Status          string `json:"status"            gorm:"column:status;not null;check:status IN ('Downloading', 'Available')"` // 下载状态，必填，限定枚举值
 	FileStoragePath string `json:"file_storage_path" gorm:"column:file_storage_path;not null;size:255"`                          // 本地文件存储路径，必填，最大255字符
+	Files           []byte `json:"files"             gorm:"column:files;type:jsonb;default:'[]'"`                                // 文件列表，JSONB格式，默认空数组
+	TotalSize       int64  `json:"total_size"        gorm:"column:total_size;type:bigint"`                                       // 所有文件总大小（字节）
 }
 
 // TableName 返回表名

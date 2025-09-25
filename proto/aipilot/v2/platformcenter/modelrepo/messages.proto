@@ -104,7 +104,7 @@ message SetModelRecommendRequest {
 
 // 模型统计请求
 message GetModelStatisticsRequest {
-  aipilot.v2.common.Header header = 1;
+  aipilot.v2.common.Header header = 1 [(validate.rules).message.required = true];
   
   string scope = 11 [(validate.rules).string = {in: ["platform", "organization", "project", "user"]}]; // 统计范围
   string scope_id = 12 [(validate.rules).string = {uuid: true, ignore_empty: true}]; // 范围ID（当scope不为platform时必填）
@@ -122,7 +122,7 @@ message GetModelStatisticsResponse {
 
 // 获取模型版本列表请求
 message ListModelRevisionsRequest {
-  aipilot.v2.common.Header header = 1;
+  aipilot.v2.common.Header header = 1 [(validate.rules).message.required = true];
   aipilot.v2.common.PagingRequest paging = 2; // 分页参数，默认按created_at倒序排列
   string model_id = 11 [(validate.rules).string = {uuid: true}]; // 模型ID
   // // nice to have, 暂不支持
@@ -138,7 +138,7 @@ message ListModelRevisionsResponse {
 
 // 创建模型版本请求
 message CreateModelRevisionRequest {
-  aipilot.v2.common.Header header = 1;
+  aipilot.v2.common.Header header = 1 [(validate.rules).message.required = true];
   string model_id = 11 [(validate.rules).string = {uuid: true}]; // 模型ID
   
   RevisionInfo revision_info = 12; // 版本信息
@@ -213,6 +213,14 @@ message DeleteProjectModelsRequest {
   bool force = 12; // 是否强制删除，默认为true
 }
 
+// 更新模型版本README请求
+message UpdateModelRevisionReadmeRequest {
+  aipilot.v2.common.Header header = 1 [(validate.rules).message.required = true];
+  string model_id = 11 [(validate.rules).string = {uuid: true}]; // 模型ID
+  string revision_id = 12 [(validate.rules).string = {uuid: true}]; // 版本ID
+  string readme = 13 [(validate.rules).string = {max_len: 100000}]; // README内容，最大100KB
+}
+
 // 删除项目下的模型响应
 message DeleteProjectModelsResponse {
   bool all_success = 1; // 是否全部删除成功
@@ -223,4 +231,30 @@ message DeleteProjectModelsResponse {
 message UpdateJobStatusRequest {
   aipilot.v2.common.Header header = 1 [(validate.rules).message.required = true];
   repeated JobStatus jobs = 11 [(validate.rules).repeated = {min_items: 1, max_items: 100}]; // 作业状态列表，1-100个
+}
+
+// 删除用户在项目中的模型请求
+message DeleteUserModelsInProjectsRequest {
+  aipilot.v2.common.Header header = 1 [(validate.rules).message.required = true];
+  repeated string project_ids = 11 [(validate.rules).repeated = {min_items: 1, max_items: 100, items: {string: {uuid: true}}}]; // 项目ID列表，1-100个UUID
+  int64 user_id = 12 [(validate.rules).int64.gt = 0]; // 用户ID，必须大于0
+  bool force = 13; // 是否强制删除
+}
+
+// 删除用户在项目中的模型响应
+message DeleteUserModelsInProjectsResponse {
+  bool all_success = 1; // 是否全部删除成功
+  repeated DeleteFailureItem failures = 2; // 删除失败的详情列表
+}
+
+// 根据ID获取模型单元请求
+message GetModelUnitWithIDsRequest {
+  aipilot.v2.common.Header header = 1 [(validate.rules).message.required = true];
+  repeated ModelUnit model_units = 11 [(validate.rules).repeated = {min_items: 1, max_items: 100}]; // 模型单元列表，1-100个
+}
+
+// 根据ID获取模型单元响应
+message GetModelUnitWithIDsResponse {
+  map<string, ModelUnitInfo> model_units = 1; // 成功查询到的模型单元信息映射，key为ID字符串
+  repeated string bad_ids = 2 [(validate.rules).repeated.items.string = {uuid: true}]; // 查询失败的ID列表
 }

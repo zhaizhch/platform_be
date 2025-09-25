@@ -72,6 +72,12 @@ func (r *modelRepoImpl) CreateModel(
 	// 调试日志：记录创建请求的详细信息
 	zap.S().Debugf("CreateModel called with entity: %+v", model)
 	zap.S().Debugf("Frameworks JSON: %s", string(model.Frameworks))
+	zap.S().Debugf("Specs JSON: %s", string(model.Specs))
+	zap.S().Debugf("ExtraInfo JSON: %s", string(model.ExtraInfo))
+	zap.S().Debugf("Entity ID: %s", model.ID.String())
+	zap.S().Debugf("ClusterID: %v", model.ClusterID)
+	zap.S().Debugf("OrganizationID: %v", model.OrganizationID)
+	zap.S().Debugf("ProjectID: %v", model.ProjectID)
 
 	// 事务处理：使用传入的事务或默认数据库连接
 	db := tx
@@ -83,6 +89,18 @@ func (r *modelRepoImpl) CreateModel(
 	zap.S().Debug("About to call GORM Create...")
 	if err := db.WithContext(ctx).Create(model).Error; err != nil {
 		zap.S().Debugf("GORM Create failed: %v", err)
+
+		// 提供更详细的错误信息，帮助定位具体的问题字段
+		if strings.Contains(err.Error(), "invalid input value") {
+			return nil, fmt.Errorf("failed to create model: invalid field value - %w", err)
+		} else if strings.Contains(err.Error(), "violates check constraint") {
+			return nil, fmt.Errorf("failed to create model: constraint violation - %w", err)
+		} else if strings.Contains(err.Error(), "violates not-null constraint") {
+			return nil, fmt.Errorf("failed to create model: required field missing - %w", err)
+		} else if strings.Contains(err.Error(), "duplicate key value") {
+			return nil, fmt.Errorf("failed to create model: duplicate key - %w", err)
+		}
+
 		return nil, fmt.Errorf("failed to create model: %w", err)
 	}
 
@@ -334,7 +352,7 @@ func (r *modelRepoImpl) applySorting(query *gorm.DB, sort, order string) *gorm.D
 	if sort != "" {
 		validSorts := map[string]string{
 			"CREATED_AT": types.DefaultSortField,
-			"UPDATED_AT": "updated_at",
+			"UPDATED_AT": types.UpdatedAt,
 			"fork_count": "fork_count", // TODO 需要参考JM接口
 		}
 		if dbField, ok := validSorts[sort]; ok {

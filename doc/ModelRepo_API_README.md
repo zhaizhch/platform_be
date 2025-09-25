@@ -156,19 +156,25 @@ enum Ownership {
 创建模型时使用的模型信息结构，包含模型的基本属性、技术规格和扩展信息。
 
 **版本信息（RevisionInfo）**：
-创建版本时使用的版本信息结构，包含版本基本信息、导入方法、存储路径、文件信息和版本源信息。
+创建版本时使用的版本信息结构，包含版本基本信息、导入方法、存储路径、另存为存储路径、文件信息和版本源信息。
 
 **更新模型信息（UpdateModelInfo）**：
-更新模型时使用的信息结构，所有字段均为可选，支持部分更新。
+更新模型时使用的信息结构，所有字段均为可选，支持部分更新。注意：README字段已移除，改由专门的更新README接口处理。
 
 **作业文件信息（JobFile）**：
 描述模型文件的详细信息，包含文件名、路径、大小、MD5校验和、修改时间。
 
 **作业状态信息（JobStatus）**：
-用于更新模型导入作业的状态，包含版本源ID、作业状态（SUCCESS/FAILED）、错误信息、存储路径和文件列表。
+用于更新模型导入作业的状态，包含版本源ID、作业状态（SUCCESS/FAILED）、错误信息、存储路径、文件列表和文件总大小。
 
 **删除失败项（DeleteFailureItem）**：
 批量删除操作中失败项的信息，包含失败的ID和错误原因。
+
+**模型单元（ModelUnit）**：
+模型或版本的统一表示结构，用于批量操作中同时处理模型和版本，包含类型标识（"model"或"revision"）和对应的UUID。
+
+**模型单元信息（ModelUnitInfo）**：
+模型单元的详细信息，包含类型、UUID和名称，用于批量查询操作的返回结果。
 
 ## 验证规则
 
@@ -180,6 +186,7 @@ enum Ownership {
 | 版本名称 | `^[a-zA-Z0-9._]+$` | 字母、数字、点、下划线 |
 | 来源模型ID | `^[a-zA-Z0-9_-]+/[a-zA-Z0-9._-]+$` | 格式：{repo}/{name} |
 | 文件路径 | `^[a-zA-Z0-9._/-]+$` | 标准文件路径格式 |
+| 另存为存储路径 | `^[a-zA-Z0-9._/-]+$` | 另存为操作的存储路径格式 |
 | 文件名 | `^[a-zA-Z0-9._-]+$` | 标准文件名格式 |
 | 文件校验和 | `^[a-fA-F0-9]{32}$` | MD5 格式 |
 | 版本标识符 | `^[a-zA-Z0-9._-]+$` | 版本号格式 |
@@ -193,8 +200,9 @@ enum Ownership {
 | 版本名称 | 1 | 32 | - |
 | 模型描述 | 0 | 1000 | 可选 |
 | 版本描述 | 0 | 1000 | 可选 |
-| README | 1 | 无限制 | 必填，不再限制上限 |
+| README | 1 | 100000 | 版本README最大100KB |
 | 文件路径 | 1 | 500 | 挂载路径和存储路径 |
+| 另存为存储路径 | 0 | 500 | 另存为操作的存储路径，可选 |
 | 来源模型ID | 0 | 100 | 可选 |
 | 版本标识符 | 0 | 100 | - |
 | 文件名 | 1 | 1000 | JobFile中的文件名 |
@@ -209,7 +217,8 @@ enum Ownership {
 - **作业状态**：只能是 "SUCCESS" 或 "FAILED"
 - **分享范围**：只能是 "public"、"organization" 或 "project"
 - **统计范围**：只能是 "platform"、"organization"、"project" 或 "user"
-- **批量操作限制**：批量删除操作最多支持 50 个项目
+- **批量操作限制**：批量删除操作最多支持 50 个项目，批量查询模型单元最多支持 100 个
+- **模型单元类型**：只能是 "model" 或 "revision"
 - **文件大小**：JobFile 中的文件大小必须大于等于 0
 - **可选字段**：部分字段支持 ignore_empty 验证，允许为空时跳过验证
 
@@ -300,7 +309,15 @@ POST /api/v2/models/{model_id}/revisions:batchDelete
 ```
 **功能**：批量删除指定模型的多个版本
 
-#### 6. 分享版本
+#### 6. 更新版本README
+```
+PUT /api/v2/models/{model_id}/revisions/{revision_id}/readme
+```
+**功能**：更新指定版本的README文档内容
+
+**请求体**：包含新的README内容（最大100KB）
+
+#### 7. 分享版本
 ```
 POST /api/v2/models/{model_id}/revisions/{revision_id}/share
 ```
@@ -315,7 +332,21 @@ rpc DeleteProjectModels(DeleteProjectModelsRequest) returns (DeleteProjectModels
 **功能**：删除指定项目下的所有模型
 **说明**：此接口为内部 gRPC 接口，不提供 HTTP 路由
 
-#### 2. 更新作业状态
+#### 2. 删除用户在项目中的模型
+```
+rpc DeleteUserModelsInProjects(DeleteUserModelsInProjectsRequest) returns (DeleteUserModelsInProjectsResponse)
+```
+**功能**：删除指定用户在多个项目中的所有模型
+**说明**：此接口为内部 gRPC 接口，不提供 HTTP 路由
+
+#### 3. 根据ID获取模型单元信息
+```
+rpc GetModelUnitWithIDs(GetModelUnitWithIDsRequest) returns (GetModelUnitWithIDsResponse)
+```
+**功能**：根据提供的模型单元ID列表批量获取模型或版本的基本信息
+**说明**：此接口为内部 gRPC 接口，不提供 HTTP 路由
+
+#### 4. 更新作业状态
 ```
 rpc UpdateJobStatus(UpdateJobStatusRequest) returns (aipilot.v2.common.SuccessResponse)
 ```
@@ -650,6 +681,7 @@ internal/platformcenter/modelrepo/
 ```
 
 ### 更新记录
+- **v2.2**：新增版本README更新接口、用户模型删除接口、模型单元查询接口；增强RevisionInfo支持另存为存储路径；JobStatus新增文件总大小字段；移除UpdateModelInfo中的README字段
 - **v2.1**：添加详细的代码注释和架构说明
 - **v2.0**：初始版本，包含 API 设计和业务流程
 
