@@ -336,4 +336,38 @@ func (suite *CacheSuite) TestPutStorageUsage() {
 		Enforce:   false,
 	})
 	suite.Nil(err)
+	// case 12. precheck scenario, used 7 GiB, should be rejected
+	err = suite.cache.PutUsedStorageQuota(&pb.StorageQuotaUsage{
+		EntityOrUserInfo: &pb.StorageQuotaUsage_UserInfo{
+			UserInfo: &pb.UserStorageInfo{
+				UserId:    1001,
+				ProjectId: projectID,
+			},
+		},
+		AssetType: "image",
+		AssetId:   imageID1,
+		UsageGib:  5,
+		Enforce:   false,
+		Precheck:  true,
+	})
+	suite.Nil(err)
+	// case 13. precheck scenario, used 11 GiB, should be rejected
+	err = suite.cache.PutUsedStorageQuota(&pb.StorageQuotaUsage{
+		EntityOrUserInfo: &pb.StorageQuotaUsage_UserInfo{
+			UserInfo: &pb.UserStorageInfo{
+				UserId:    1001,
+				ProjectId: projectID,
+			},
+		},
+		AssetType: "image",
+		AssetId:   imageID1,
+		UsageGib:  9,
+		Enforce:   false,
+		Precheck:  true,
+	})
+	suite.NotNil(err)
+	usedStorageQuota := suite.cache.GetUsedRootNode().FindNodeByID(userStorageID)
+	suite.NotNil(usedStorageQuota)
+	// image1 = 11 image2 = 5, total 16
+	suite.Equal(int64(16), usedStorageQuota.GetQuota().AssetStorageUsed)
 }

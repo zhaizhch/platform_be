@@ -11,6 +11,11 @@ import (
 )
 
 // PutUsedStorageQuota updates the used storage quota in the cache based on the provided request.
+/**
+1. 事先知道AI资产明确大小的，直接执行扣减
+2. 事先不知道AI资产大小的，大文件上传和数据预处理，先按照用户填入的数据预扣减，待上传完成后执行确认修正。修正行为为强行扣减（允许超额使用）
+3. 数据集多批次上传，不知道AI资产的明确大小。先执行预检测（不做扣减），待完成后执行扣减。
+*/
 func (c *StorageQuotaCache) PutUsedStorageQuota(request *pb.StorageQuotaUsage) error {
 	// 0. get basic data from request, including nodeID, capabilityNode and usedNode
 	nodeID, capabilityNode, usedNode, err := c.getBasicDataByStorageQuotaUsage(request)
@@ -21,11 +26,13 @@ func (c *StorageQuotaCache) PutUsedStorageQuota(request *pb.StorageQuotaUsage) e
 	defer capabilityNode.Unlock()
 	usedNode.Lock()
 	defer usedNode.Unlock()
-	defer sumUsedStorageQuota(usedNode) // defer is LIFO, so unlock will execute after sumUsedStorageQuota
 	// 2. check if the request can be satisfied by the capability node's quota
 	err = c.checkUsedStorage(request, nodeID, capabilityNode)
 	if err != nil {
 		return err
+	}
+	if request.Precheck {
+		return nil
 	}
 	// 3. update data in cache
 	c.updateUsedStorageQuota(request, usedNode)
@@ -98,6 +105,7 @@ func (c *StorageQuotaCache) checkUsedStorage(request *pb.StorageQuotaUsage,
 func (c *StorageQuotaCache) updateUsedStorageQuota(request *pb.StorageQuotaUsage,
 	usedNode *node.TreeNode[*node.UsedStorageQuota, string],
 ) {
+	defer sumUsedStorageQuota(usedNode) // defer is LIFO, so unlock will execute after sumUsedStorageQuota
 	quota := usedNode.GetQuota()
 	// if usage is 0, delete the asset id from the detail map
 	if request.GetUsageGib() == 0 {
