@@ -1,10 +1,4 @@
 mq:
-  master:
-    serverHost: localhost
-    serverPort: 5672
-    managementPort: 15672
-    username: guest
-    password: guest
-    virtualHost: /
-    maxChannels: 100
-    heartbeat: 30s
+  uri: amqp://guest:guest@localhost:5672/
+  retry_times: 3
+  worker_num: 3
