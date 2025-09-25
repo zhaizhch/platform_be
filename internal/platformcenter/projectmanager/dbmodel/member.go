@@ -9,34 +9,84 @@ import (
 	"gorm.io/gorm"
 )
 
-// GetUserLocatedOrgUnits query user located organizations and projects
-func (dbm *pmDBModel) GetUserLocatedOrgUnits(userId int64) ([]*api.Organization, []*api.Project, error) {
-	tx := dbm.db.Model(&api.Organization{})
+// GetUserLocatedOrganizations query user located organizations
+//   - userAsRoles filter the organizations that the user has any of the specified roles in it
+func (dbm *pmDBModel) GetUserLocatedOrganizations(userID int64, userAsRoles []int64) (
+	[]*api.Organization,
+	error,
+) {
+	tx := dbm.db.Model(&api.Organization{}).Select(`organizations.id, organizations.name, organizations.status`)
 
 	// query organizations where user locates
-	var organizations []*api.Organization
-	err := tx.Select(`id, name`).
-		Where("id IN (SELECT DISTINCT peer_id FROM user_peer_relations as r WHERE r.user_id = ? AND r.peer_type = 'organization' AND r.deleted_at IS NULL)", userId).
-		Scan(&organizations).Error
-	if err != nil {
-		return nil, nil, err
+	if len(userAsRoles) > 0 {
+		// filter projects that user is with specified roles
+		tx = tx.Joins(`LEFT JOIN user_peer_relations up ON up.peer_type='organization' AND up.peer_id = organizations.id AND up.user_id = ? AND up.deleted_at IS NULL`, userID).
+			Joins(`INNER JOIN user_relation_roles ur ON ur.user_peer_relation_id = up.id AND ur.deleted_at IS NULL`).
+			Where("ur.role_id IN (?)", userAsRoles)
+	} else {
+		tx = tx.Where("id IN (SELECT DISTINCT peer_id FROM user_peer_relations as ur WHERE ur.user_id = ? AND ur.peer_type = 'organization' AND ur.deleted_at IS NULL)", userID)
 	}
+
+	var organizations []*api.Organization
+	err := tx.Scan(&organizations).Error
+	if err != nil {
+		return nil, err
+	}
+	return organizations, nil
+}
+
+// GetUserLocatedProjects query user located projects
+func (dbm *pmDBModel) GetUserLocatedProjects(userID int64, userAsRoles []int64) (
+	[]*api.Project,
+	error,
+) {
+	tx := dbm.db.Model(&api.Project{}).Select(`projects.id, projects.name, projects.organization_id, projects.status`)
 
 	// query projects where user locates
-	tx = dbm.db.Model(&api.Project{})
-	var projects []*api.Project
-	err = tx.Select(`
-		projects.id, 
-		projects.name,
-		projects.organization_id
-		`).
-		Where("projects.id IN ( SELECT DISTINCT peer_id FROM user_peer_relations as r WHERE r.user_id = ? AND  r.peer_type = 'project' AND r.deleted_at IS NULL)", userId).
-		Scan(&projects).Error
-	if err != nil {
-		return nil, nil, err
+	// filter projects that user is with specified roles
+	if len(userAsRoles) > 0 {
+		tx = tx.Joins(`LEFT JOIN user_peer_relations up ON up.peer_type='project' AND up.peer_id = projects.id AND up.user_id = ? AND up.deleted_at IS NULL`, userID).
+			Joins(`INNER JOIN user_relation_roles ur ON ur.user_peer_relation_id = up.id AND ur.deleted_at IS NULL`).
+			Where("ur.role_id IN (?)", userAsRoles)
+	} else {
+		tx = tx.Where("projects.id IN ( SELECT DISTINCT peer_id FROM user_peer_relations as ur WHERE ur.user_id = ? AND ur.peer_type = 'project' AND ur.deleted_at IS NULL)", userID)
 	}
 
-	return organizations, projects, nil
+	var projects []*api.Project
+	err := tx.Scan(&projects).Error
+	if err != nil {
+		return nil, err
+	}
+
+	return projects, nil
+}
+
+// GetUserLocatedQueues query user located queues
+func (dbm *pmDBModel) GetUserLocatedQueues(
+	userID int64,
+	userAsRoles []int64,
+	parents []types.UUID,
+) ([]*api.Queue, error) {
+	tx := dbm.db.Model(&api.Queue{}).Select(`id, name, project_id, status`)
+
+	if len(userAsRoles) > 0 {
+		tx = tx.Joins(`LEFT JOIN user_peer_relations up ON up.peer_type='queue' AND up.peer_id = queues.id AND up.user_id = ? AND up.deleted_at IS NULL`, userID).
+			Joins(`INNER JOIN user_relation_roles ur ON ur.user_peer_relation_id = up.id AND ur.deleted_at IS NULL`).
+			Where("ur.role_id IN (?)", userAsRoles)
+	} else {
+		tx = tx.Where("queues.id IN ( SELECT DISTINCT peer_id FROM user_peer_relations as ur WHERE ur.user_id = ? AND  ur.peer_type = 'queue' AND ur.deleted_at IS NULL)", userID)
+	}
+	if len(parents) > 0 {
+		tx = tx.Where("queues.project_id IN (?)", parents)
+	}
+
+	var queues []*api.Queue
+	err := tx.Scan(&queues).Error
+	if err != nil {
+		return nil, err
+	}
+
+	return queues, nil
 }
 
 // GetMemberList get the members of specific organization / project / queue
