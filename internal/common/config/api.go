@@ -85,9 +85,48 @@ type Configuration struct {
 	Token    AuthConf    `mapstructure:"auth"`
 	RabbitMQ RabbitMQ    `mapstructure:"rabbitmq" validate:"required"`
 	Image    ImageConfig `mapstructure:"image"`
+	Train    TrainConfig `mapstructure:"train"`
 }
 
 type Config struct {
 	sync.Mutex
 	configuration *Configuration
+}
+
+// TrainConfig 训练服务配置
+type TrainConfig struct {
+	Basic   BasicConfig   `mapstructure:"basic"       validate:"required"`
+	Service ServiceConfig `mapstructure:"service"     validate:"required"`
+	Pod     PodConfig     `mapstructure:"pod"         validate:"required"`
+	RDMA    RDMAConfig    `mapstructure:"enable_rdma" validate:"required"`
+}
+
+// BasicConfig 训练服务基础配置
+type BasicConfig struct {
+	StartURL           string `mapstructure:"start_url"            validate:"required"`
+	GatewayURL         string `mapstructure:"gateway_url"          validate:"required"`
+	GatewayInternalURL string `mapstructure:"gateway_internal_url" validate:"required"`
+	HostPathRoot       string `mapstructure:"host_path_root"       validate:"required"`
+	MetricsURL         string `mapstructure:"metrics_url"          validate:"required"`
+	SimNtPath          string `mapstructure:"sim_nt_path"          validate:"required"`
+	Mode               string `mapstructure:"mode"                 validate:"required"`
+	DeleteMode         string `mapstructure:"delete_mode"          validate:"required"`
+}
+
+// ServiceConfig 训练服务配置
+type ServiceConfig struct {
+	Key string `mapstructure:"key" validate:"required"`
+}
+
+// PodConfig 训练服务Pod配置
+type PodConfig struct {
+	Namespace string `mapstructure:"namespace" validate:"required"`
+	PVCName   string `mapstructure:"pvcname"   validate:"required"`
+}
+
+// RDMAConfig 训练服务RDMA配置
+type RDMAConfig struct {
+	Resource string            `mapstructure:"rdma_resource"`
+	Unit     int32             `mapstructure:"rdma_unit"`
+	Devices  map[string]string `mapstructure:"rdma_devices"`
 }

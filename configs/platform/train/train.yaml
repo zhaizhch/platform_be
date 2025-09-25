@@ -1,0 +1,22 @@
+basic:
+  starturl: 0.0.0.0:1234
+  gatewayurl: 0.0.0.0:1234
+  gatewayinternalurl: 0.0.0.0:1234
+  hostpathroot: /workspace
+  metricsurl: 0.0.0.0:1234
+  simntpath: /happy
+  mode: debug # debug or release
+  deletemode: default # default or force
+
+service:
+  key: 123456
+
+pod:  
+  namespace: default
+  pvcname: test-pvc
+
+rdma_resource: test
+rdma_unit: 1
+rdma_devices:
+  NV_H100: "1"
+  BI_V150: "2"

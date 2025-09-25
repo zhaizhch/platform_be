@@ -3,6 +3,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	stderrors "errors"
 	"strconv"
 
@@ -12,12 +13,14 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/common"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/infra/external"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/manager"
 	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/trainmanager"
 
 	"go.uber.org/zap"
+	"gorm.io/datatypes"
 )
 
 // trainHandler 处理训练任务相关的业务逻辑
@@ -238,12 +241,7 @@ func (h *trainHandler) deleteTask(
 	userID, _, _, traceID := types.GetHeaderInfo(req.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 
-	taskTypeName := "train task"
-	if jobType == common.JobTypeFinetunes {
-		taskTypeName = "fine-tune task"
-	}
-
-	zap.S().Debugf("request to delete %s: %v", taskTypeName, req.GetTrainId())
+	zap.S().Debugf("request to delete %s: %v", jobType, req.GetTrainId())
 
 	// 2，对project进行通用鉴权
 	permissions, err := external.CheckAuth(ctx)
@@ -253,12 +251,12 @@ func (h *trainHandler) deleteTask(
 	}
 
 	_id := types.MustParseUUID(req.GetTrainId())
-	zap.S().Infof("starting to delete %s: %v", taskTypeName, _id)
+	zap.S().Infof("starting to delete %s: %v", jobType, _id)
 
 	// 3，获取指定对象，并检查属主
 	_task, err := h.taskMgr.GetTrainDetailLite(ctx, _id)
 	if err != nil {
-		return h.handleGetTrainDetailError(err, taskTypeName)
+		return h.handleGetTrainDetailError(err, string(jobType))
 	}
 
 	// 4，检查是否为管理员模式
@@ -291,7 +289,7 @@ func (h *trainHandler) deleteTask(
 		return nil, errors.NewRPCErrorf(
 			codes.TrainTaskNotDeletable,
 			"%s is not in final state, cannot delete: status=%d",
-			taskTypeName,
+			jobType,
 			_task.TrainStatus,
 		)
 	}
@@ -299,10 +297,10 @@ func (h *trainHandler) deleteTask(
 	// 5. 调用 manager 删除任务，传递任务实体
 	if err := h.taskMgr.DeleteTrainTask(ctx, _task); err != nil {
 		zap.S().Errorf("delete train task failed: %v", err)
-		return nil, errors.NewRPCErrorf(codes.TrainTaskNotDeletable, "failed to delete %s: %v", taskTypeName, err)
+		return nil, errors.NewRPCErrorf(codes.TrainTaskNotDeletable, "failed to delete %s: %v", jobType, err)
 	}
 
-	zap.S().Infof("task %s with ID %v deleted successfully", taskTypeName, _id)
+	zap.S().Infof("task %s with ID %v deleted successfully", jobType, _id)
 	return &commonpb.SuccessResponse{}, nil
 }
 
@@ -393,6 +391,132 @@ func (h *trainHandler) cancelTask(
 	return &commonpb.SuccessResponse{}, nil
 }
 
+// createFineTuneTask 创建微调任务
+func (h *trainHandler) createFineTuneTask(
+	ctx context.Context,
+	req *pb.CreateFinetunesTaskRequest,
+	jobType common.JobType,
+) (*commonpb.SuccessResponse, error) {
+	// 1 进行头部校验及权限检查
+	if err := checkHeaderAndPermission(ctx, req.Header, jobType); err != nil {
+		return nil, err
+	}
+	// 2 进行参数检查
+	if err := CheckFineTuneParameters(req); err != nil {
+		return nil, err
+	}
+	// 3 调用外部接口 确认模型，数据集，项目状态，quota可用性 调用runtime 调用获取secret
+	trainID := types.NewUUID()
+	var token string
+	if err := checkTrainResource(ctx); err != nil {
+		zap.S().Errorf("check train resource failed: %v", err)
+		return nil, err
+	}
+	// 3.1 生成secret
+	if err := external.GenerateSecret(ctx); err != nil {
+		return nil, err
+	}
+	// 3.2 查询runtime
+	// todo runtime信息填充
+	if err := external.GetRuntime(ctx); err != nil {
+		zap.S().Errorf("get runtime failed: %v", err)
+		return nil, err
+	}
+
+	// 4 构建实体 落盘init状态
+	trainEntity := buildEntityFromFineTuneRequest(req)
+	trainEntity.TrainID = trainID
+	trainEntity.Token = token
+	// 4.1 组装yaml
+	pytorchJob, err := buildFineTuneJobCR(req, trainEntity)
+	if err != nil {
+		zap.S().Errorf("build fine tune job cr failed: %v", err)
+		return nil, errors.NewRPCErrorf(codes.CreateTrainTaskFailed, "failed to create %s: %v", jobType, err)
+	}
+	trainEntity.TrainResultsConfig.Yaml, _ = convertToJSON(pytorchJob)
+	trainEntity.TrainResults, _ = convertToJSON(trainEntity.TrainResultsConfig)
+	// 4.2 进行落盘入库
+	if err := h.taskMgr.AddTrainTask(ctx, trainEntity); err != nil {
+		zap.S().Errorf("create train task failed: %v", err)
+		return nil, errors.NewRPCErrorf(codes.CreateTrainTaskFailed, "failed to create %s: %v", jobType, err)
+	}
+	// 5 调用JM创建任务 如成功 更新状态为Start
+	if _, err := external.SubmitJob(ctx); err != nil {
+		zap.S().Errorf("submit job failed: %v", err)
+		return nil, errors.NewRPCErrorf(codes.CreateTrainTaskFailed, "failed to create %s: %v", jobType, err)
+	}
+	// 6 返回成功
+	zap.S().Infof("task %s with ID %v created successfully", jobType, trainID)
+	trainEntity.TrainStatus = int32(types.Pending)
+	if err := h.taskMgr.UpdateTrainTask(ctx, trainEntity); err != nil {
+		zap.S().Errorf("update train task failed: %v", err)
+		return nil, errors.NewRPCErrorf(codes.CreateTrainTaskFailed, "failed to create %s: %v", jobType, err)
+	}
+
+	return &commonpb.SuccessResponse{}, nil
+}
+
+// createTrainTask 创建训练任务
+func (h *trainHandler) createTrainTask(
+	ctx context.Context,
+	req *pb.CreateTrainingsTaskRequest,
+	jobType common.JobType,
+) (*commonpb.SuccessResponse, error) {
+	// 1 进行头部校验及权限检查
+	if err := checkHeaderAndPermission(ctx, req.Header, jobType); err != nil {
+		return nil, err
+	}
+
+	return &commonpb.SuccessResponse{}, nil
+}
+
+func checkHeaderAndPermission(ctx context.Context, header *commonpb.Header, jobType common.JobType) error {
+	// 1, 校验并解析请求对象，获得项目ID
+	if err := types.ValidateHeader(header, true, true, false, true); err != nil {
+		return err
+	}
+
+	userID, _, _, traceID := types.GetHeaderInfo(header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+
+	taskTypeName := "train task"
+	if jobType == common.JobTypeFinetunes {
+		taskTypeName = "fine-tune task"
+	}
+
+	zap.S().Debugf("request to create %s", taskTypeName)
+
+	// 2，对project进行通用鉴权
+	_, err := external.CheckAuth(ctx)
+	if err != nil {
+		zap.S().Errorf("check auth failed: %v", err)
+		return err
+	}
+
+	return nil
+}
+
+// CheckTrainResource 检查训练涉及资源是否可用
+func checkTrainResource(ctx context.Context) error {
+	if err := external.GetModelStatus(ctx); err != nil {
+		return err
+	}
+	if err := external.GetDatasetStatus(ctx); err != nil {
+		return err
+	}
+	if err := external.PreCheckQuota(ctx); err != nil {
+		return err
+	}
+	if err := external.CheckProjectStatus(ctx); err != nil {
+		return err
+	}
+	if err := external.PreCheckQuota(ctx); err != nil {
+		return err
+	}
+
+	return nil
+}
+
 // handleGetTrainDetailError 处理获取任务详情时的错误
 func (h *trainHandler) handleGetTrainDetailError(err error, taskTypeName string) (*commonpb.SuccessResponse, error) {
 	zap.S().Errorf("get train detail failed: %v", err)
@@ -422,4 +546,52 @@ func (h *trainHandler) isTaskInFinalState(status int32) bool {
 	return status == int32(types.Succeed) ||
 		status == int32(types.Failed) ||
 		status == int32(types.Cancelled)
+}
+
+// convertToJSON 将任意对象转换为datatypes.JSON格式
+func convertToJSON(obj interface{}) (datatypes.JSON, error) {
+	if obj == nil {
+		return datatypes.JSON(nil), nil
+	}
+
+	jsonBytes, err := json.Marshal(obj)
+	if err != nil {
+		return datatypes.JSON(nil), err
+	}
+
+	return jsonBytes, nil
+}
+
+// buildEntityFromFineTuneRequest 从CreateFinetunesTaskRequest构建TrainDetailEntity
+func buildEntityFromFineTuneRequest(req *pb.CreateFinetunesTaskRequest) *entity.TrainDetailEntity {
+	result := entity.TrainDetailEntity{
+		Name:                      req.GetName(),
+		Description:               req.GetDescription(),
+		UserID:                    req.GetHeader().GetUser().GetId(),
+		ProjectID:                 types.MustParseUUIDContainEmptyStr(req.GetHeader().GetContext().GetProjectId()),
+		OrganizationID:            types.MustParseUUIDContainEmptyStr(req.GetHeader().GetContext().GetOrganizationId()),
+		JobType:                   string(common.JobTypeFinetunes),
+		TrainFramework:            common.TrainFrameworkList[0], // 需要从req中获取训练框架
+		FineTuneType:              req.FineTuneType,
+		FineTuneParameterStrategy: req.FineTuneParameterStrategy,
+		TrainStatus:               int32(types.Init),
+		Version:                   1,
+		RetryCount:                0,
+	}
+
+	// 将ResourceIdentifier转换为JSON格式存储
+	if model, err := convertToJSON(req.GetModel()); err == nil {
+		result.Model = model
+	}
+	if trainDatasets, err := convertToJSON(req.GetTrainDatasets()); err == nil {
+		result.TrainDatasets = trainDatasets
+	}
+	if hyperParameters, err := convertToJSON(req.GetHyperParameters()); err == nil {
+		result.HyperParameters = hyperParameters
+	}
+	if runtimeConfig, err := convertToJSON(req.GetRuntimeConfig()); err == nil {
+		result.RuntimeConfig = runtimeConfig
+	}
+
+	return &result
 }

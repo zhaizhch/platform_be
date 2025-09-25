@@ -17,7 +17,7 @@ import "aipilot/v2/platformcenter/trainmanager/metrics_message.proto";
 service TrainService {
 
   // 创建Fine-tune任务
-  rpc CreateFineTuneTask(CreateTaskRequest) returns (aipilot.v2.common.SuccessResponse) {
+  rpc CreateFineTuneTask(CreateFinetunesTaskRequest) returns (aipilot.v2.common.SuccessResponse) {
     option (google.api.http) = {
       post: "/api/v2/finetunes"
       body: "*"
@@ -55,7 +55,7 @@ service TrainService {
 
   /********************** 训练任务相关 **********************/
   // 创建自由训练任务
-  rpc CreateTrainTask(CreateTaskRequest) returns (aipilot.v2.common.SuccessResponse) {
+  rpc CreateTrainTask(CreateTrainingsTaskRequest) returns (aipilot.v2.common.SuccessResponse) {
     option (google.api.http) = {
       post: "/api/v2/trainings"
       body: "*"

@@ -113,9 +113,6 @@ func (r *TrainServiceRepo) addRelationFieldsToUpdate(updates map[string]interfac
 	if !task.ProjectID.IsEmpty() {
 		updates["project_id"] = task.ProjectID
 	}
-	if !task.ExperimentID.IsEmpty() {
-		updates["experiment_id"] = task.ExperimentID
-	}
 	if !task.OrganizationID.IsEmpty() {
 		updates["organization_id"] = task.OrganizationID
 	}

@@ -26,6 +26,7 @@ type TrainService struct {
 	taskMgr        manager.TrainTaskManagerInterface
 	trainHandler   *trainHandler
 	metricsHandler *metricsHandler
+	checkHandler   *checkHandler
 	msgManager     *manager.MsgManager
 	mqConsumer     *mq.Consumer
 	*trainPlatformServiceHelper
@@ -56,6 +57,7 @@ func NewTrainService(comp components.PlatformComponents) (server.PlatformService
 		trainHandler:               newTrainHandler(taskMgr, newMetricsHandler(taskMgr)),
 		metricsHandler:             newMetricsHandler(taskMgr),
 		msgManager:                 msgManager,
+		checkHandler:               newCheckHandler(taskMgr),
 		trainPlatformServiceHelper: newTrainPlatformServiceHelper("TrainService"),
 	}
 
@@ -351,6 +353,54 @@ func (s *TrainService) GetTrainMetricsByStep(
 	req *pb.GetTrainMetricsByStepRequest,
 ) (*pb.GetTrainMetricsResponse, error) {
 	return s.metricsHandler.getTrainMetricsByStep(ctx, req)
+}
+
+// CreateFineTuneTask 创建微调任务
+//
+// @Summary		创建微调任务
+// @Description	创建微调任务
+// @Tags			训练管理
+// @Accept			json
+// @Produce		proto
+//
+// @Param			request	body		pb.CreateFinetunesTaskRequest	true	"创建微调任务请求参数"
+//
+// @Success		200		{object}	commonpb.SuccessResponse	"成功创建微调任务"
+// @Failure		400		{object}	commonpb.SuccessResponse	"请求参数错误"
+// @Failure		401		{object}	commonpb.SuccessResponse	"未授权访问"
+// @Failure		403		{object}	commonpb.SuccessResponse	"权限不足"
+// @Failure		500		{object}	commonpb.SuccessResponse	"内部服务器错误"
+//
+// @Router			/api/v2/finetunes [post]
+func (s *TrainService) CreateFineTuneTask(
+	ctx context.Context,
+	req *pb.CreateFinetunesTaskRequest,
+) (*commonpb.SuccessResponse, error) {
+	return s.trainHandler.createFineTuneTask(ctx, req, common.JobTypeFinetunes)
+}
+
+// CreateTrainTask 创建训练任务
+//
+// @Summary		创建训练任务
+// @Description	创建训练任务
+// @Tags			训练管理
+// @Accept			json
+// @Produce		proto
+//
+// @Param			request	body		pb.CreateTrainingsTaskRequest	true	"创建训练任务请求参数"
+//
+// @Success		200		{object}	commonpb.SuccessResponse	"成功创建训练任务"
+// @Failure		400		{object}	commonpb.SuccessResponse	"请求参数错误"
+// @Failure		401		{object}	commonpb.SuccessResponse	"未授权访问"
+// @Failure		403		{object}	commonpb.SuccessResponse	"权限不足"
+// @Failure		500		{object}	commonpb.SuccessResponse	"内部服务器错误"
+//
+// @Router			/api/v2/trainings [post]
+func (s *TrainService) CreateTrainTask(
+	ctx context.Context,
+	req *pb.CreateTrainingsTaskRequest,
+) (*commonpb.SuccessResponse, error) {
+	return s.trainHandler.createTrainTask(ctx, req, common.JobTypeTrainings)
 }
 
 // AttachToServer binds the TrainService to the given gRPC server.

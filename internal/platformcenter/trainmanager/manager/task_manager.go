@@ -104,6 +104,31 @@ func (m *TrainTaskManager) CancelTrainTask(ctx context.Context, task *entity.Tra
 	return nil
 }
 
+// AddTrainTask 添加训练任务
+func (m *TrainTaskManager) AddTrainTask(ctx context.Context, task *entity.TrainDetailEntity) error {
+	// 调用仓库层的Add方法添加任务
+	if err := m.trainRepo.Add(ctx, m.db, task); err != nil {
+		zap.S().Errorf("failed to add train task: %v", err)
+		return err
+	}
+
+	return nil
+}
+
+// UpdateTrainTask 更新训练任务
+func (m *TrainTaskManager) UpdateTrainTask(ctx context.Context, task *entity.TrainDetailEntity) error {
+	// 使用实体中的版本号进行乐观锁控制
+	task.Version++
+	task.UpdatedAt = time.Now()
+	// 调用仓库层的Update方法更新任务
+	if err := m.trainRepo.Update(ctx, m.db, task); err != nil {
+		zap.S().Errorf("failed to update train task: %v", err)
+		return err
+	}
+
+	return nil
+}
+
 // CreateMetrics 创建训练指标
 func (m *TrainTaskManager) CreateMetrics(ctx context.Context, metrics *[]entity.TrainMetricsDetailEntity) error {
 	// 调用仓库层的CreateBatch方法批量创建指标
@@ -184,7 +209,6 @@ func (m *TrainTaskManager) ConvertToPBTrainDetail(entity *entity.TrainDetailEnti
 		UpdatedAt:         entity.UpdatedAt.String(),
 		UserId:            entity.UserID,
 		ProjectId:         entity.ProjectID.String(),
-		ExperimentId:      entity.ExperimentID.String(),
 		JobType:           entity.JobType,
 		TrainFramework:    entity.TrainFramework,
 		Name:              entity.Name,

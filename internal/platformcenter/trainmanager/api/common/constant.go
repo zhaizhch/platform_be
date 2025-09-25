@@ -8,3 +8,6 @@ const RetryMaxAttempts = 3
 
 // RetryInterval 重试时间间隔(毫秒)
 const RetryInterval = 4000
+
+// SizeLimit 模型大小限制
+const SizeLimit = 1024 * 1024 * 1024

@@ -63,23 +63,23 @@ func (m *MockTrainTaskManager) DeleteTrainTask(
 	return args.Error(0)
 }
 
-func (m *MockTrainTaskManager) ConvertToPBTrainDetail(entity *entity.TrainDetailEntity) *pb.TrainDetailResponse {
-	args := m.Called(entity)
-	if args.Get(0) == nil {
-		return nil
-	}
-	return args.Get(0).(*pb.TrainDetailResponse)
-}
-
-func (m *MockTrainTaskManager) ConvertToPBTrainList(entity *entity.TrainDetailEntity) *pb.TrainListResponse {
-	args := m.Called(entity)
-	if args.Get(0) == nil {
-		return nil
-	}
-	return args.Get(0).(*pb.TrainListResponse)
-}
-
 func (m *MockTrainTaskManager) CancelTrainTask(
+	_ context.Context,
+	task *entity.TrainDetailEntity,
+) error {
+	args := m.Called(mock.Anything, task)
+	return args.Error(0)
+}
+
+func (m *MockTrainTaskManager) AddTrainTask(
+	_ context.Context,
+	task *entity.TrainDetailEntity,
+) error {
+	args := m.Called(mock.Anything, task)
+	return args.Error(0)
+}
+
+func (m *MockTrainTaskManager) UpdateTrainTask(
 	_ context.Context,
 	task *entity.TrainDetailEntity,
 ) error {
@@ -119,6 +119,22 @@ func (m *MockTrainTaskManager) GetTrainMetricsByStep(
 	return args.Get(0).(*[]entity.TrainMetricsDetailEntity), args.Error(1)
 }
 
+func (m *MockTrainTaskManager) ConvertToPBTrainDetail(entity *entity.TrainDetailEntity) *pb.TrainDetailResponse {
+	args := m.Called(entity)
+	if args.Get(0) == nil {
+		return nil
+	}
+	return args.Get(0).(*pb.TrainDetailResponse)
+}
+
+func (m *MockTrainTaskManager) ConvertToPBTrainList(entity *entity.TrainDetailEntity) *pb.TrainListResponse {
+	args := m.Called(entity)
+	if args.Get(0) == nil {
+		return nil
+	}
+	return args.Get(0).(*pb.TrainListResponse)
+}
+
 type TrainServiceSuite struct {
 	suite.Suite
 	service *TrainService
@@ -132,10 +148,12 @@ func TestTrainService(t *testing.T) {
 func (suite *TrainServiceSuite) SetupTest() {
 	suite.mockMgr = new(MockTrainTaskManager)
 	metricsHandler := newMetricsHandler(suite.mockMgr)
+	checkHandler := newCheckHandler(suite.mockMgr)
 	suite.service = &TrainService{
 		taskMgr:                    suite.mockMgr,
 		trainHandler:               newTrainHandler(suite.mockMgr, metricsHandler),
 		metricsHandler:             metricsHandler,
+		checkHandler:               checkHandler,
 		trainPlatformServiceHelper: newTrainPlatformServiceHelper("TrainService"),
 	}
 }
