@@ -64,6 +64,11 @@ var (
 	ModelRepoModelShareFailed = Factory.RegisterCode(
 		"130108", "ModelRepoModelShareFailed", codes.Internal, http.StatusInternalServerError)
 
+	// ModelRepoModelGetFailed model get failed error
+	// 当模型详情获取失败时返回
+	ModelRepoModelGetFailed = Factory.RegisterCode(
+		"130109", "ModelRepoModelGetFailed", codes.Internal, http.StatusInternalServerError)
+
 	// ========================================
 	// ModelRevision 实体相关错误码 (130120-130139)
 	// ========================================
@@ -171,6 +176,11 @@ var (
 	ModelRepoRevisionSourceDeleteFailed = Factory.RegisterCode(
 		"130147", "ModelRepoRevisionSourceDeleteFailed", codes.Internal, http.StatusInternalServerError)
 
+	// ModelRepoRevisionSourceGetFailed revision source get failed error
+	// 当版本源详情获取失败时返回
+	ModelRepoRevisionSourceGetFailed = Factory.RegisterCode(
+		"130148", "ModelRepoRevisionSourceGetFailed", codes.Internal, http.StatusInternalServerError)
+
 	// ========================================
 	// ModelRevisionJob 实体相关错误码 (130160-130179)
 	// ========================================
@@ -209,6 +219,11 @@ var (
 	// 当版本任务删除失败时返回
 	ModelRepoRevisionJobDeleteFailed = Factory.RegisterCode(
 		"130166", "ModelRepoRevisionJobDeleteFailed", codes.Internal, http.StatusInternalServerError)
+
+	// ModelRepoRevisionJobGetFailed revision job get failed error
+	// 当版本任务详情获取失败时返回
+	ModelRepoRevisionJobGetFailed = Factory.RegisterCode(
+		"130167", "ModelRepoRevisionJobGetFailed", codes.Internal, http.StatusInternalServerError)
 
 	// ========================================
 	// 数据处理类错误码 (130180-130199)

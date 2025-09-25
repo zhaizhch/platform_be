@@ -41,3 +41,19 @@ func BcryptHash(source string) (string, error) {
 func VerifyBcryptHashedString(hashString, inputString string) error {
 	return bcrypt.CompareHashAndPassword([]byte(hashString), []byte(inputString))
 }
+
+// DerefString 获取字符串指针的值，如果指针为nil则返回空字符串
+func DerefString(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
+// DerefInt64 获取int64指针的值，如果指针为nil则返回0
+func DerefInt64(i *int64) int64 {
+	if i == nil {
+		return 0
+	}
+	return *i
+}

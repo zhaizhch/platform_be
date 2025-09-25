@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/business"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/ticketmanager"
@@ -236,7 +237,7 @@ func (s *TicketManagerService) convertBizTicketDetailToProto(
 	response := &pb.GetTicketByIdResponse{
 		Id:                 bizTicketDetail.ID.String(),
 		Title:              bizTicketDetail.Title,
-		Description:        getStringValue(bizTicketDetail.Description),
+		Description:        util.DerefString(bizTicketDetail.Description),
 		CreatorId:          bizTicketDetail.CreatorID,
 		CreatorName:        bizTicketDetail.CreatorName,
 		CreatorEmail:       bizTicketDetail.CreatorEmail,
@@ -260,12 +261,4 @@ func (s *TicketManagerService) convertBizTicketDetailToProto(
 	}
 
 	return response, nil
-}
-
-// Helper function to get string value from pointer
-func getStringValue(s *string) string {
-	if s == nil {
-		return ""
-	}
-	return *s
 }

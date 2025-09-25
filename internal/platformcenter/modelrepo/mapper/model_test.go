@@ -147,30 +147,15 @@ func TestModelMapper_CreateRequestToEntity(t *testing.T) {
 			name: "valid create request",
 			req: &api.CreateModelRequest{
 				ModelInfo: &api.ModelInfo{
-					Name:           "test-model",
-					Type:           types.ModelTypeLLM,
-					Usage:          "test usage",
-					Language:       types.LanguageEN,
-					ClusterID:      stringPtr("550e8400-e29b-41d4-a716-446655440000"),
-					OrganizationID: stringPtr("550e8400-e29b-41d4-a716-446655440001"),
-					ProjectID:      stringPtr("550e8400-e29b-41d4-a716-446655440002"),
-					// CreatorID, Builtin, Recommended, OwnerID 字段在 ModelInfo 中不存在
+					Name:       "test-model",
+					Type:       types.ModelTypeLLM,
+					Usage:      "test usage",
+					Language:   types.LanguageEN,
 					Frameworks: []string{"pytorch", "tensorflow"},
-					Readme:     "Test model readme",
+					Readme:     stringPtr("Test model readme"), // 现在是可选字段
 				},
 			},
 			wantErr: false,
-		},
-		{
-			name: "invalid cluster ID",
-			req: &api.CreateModelRequest{
-				ModelInfo: &api.ModelInfo{
-					Name:      "test-model",
-					ClusterID: stringPtr("invalid-uuid"),
-				},
-			},
-			wantErr: true,
-			errMsg:  "invalid cluster ID format",
 		},
 		{
 			name:    "nil request",
@@ -210,77 +195,6 @@ func TestModelMapper_CreateRequestToEntity(t *testing.T) {
 				assert.Equal(t, string(tt.req.ModelInfo.Type), entity.Type)
 				// Verify default state is set for new models
 				assert.Equal(t, string(types.ModelStateImporting), entity.State)
-			}
-		})
-	}
-}
-
-// TestModelMapper_UpdateRequestToEntity tests the incremental update of ModelEntity from UpdateModelRequest
-// Verifies that only provided fields are updated while preserving existing values
-func TestModelMapper_UpdateReadmeRequestToEntity(t *testing.T) {
-	mapper := NewModelMapper()
-
-	tests := []struct {
-		name    string
-		req     *api.UpdateModelReadmeRequest
-		entity  *domain.ModelEntity
-		wantErr bool
-		errMsg  string
-	}{
-		{
-			name: "valid readme update",
-			req: &api.UpdateModelReadmeRequest{
-				ModelIdentifier: api.ModelIdentifier{
-					ModelID: "550e8400-e29b-41d4-a716-446655440000",
-				},
-				Readme: "Updated README content",
-			},
-			entity: &domain.ModelEntity{
-				BaseModel: types.BaseModel{
-					ID: func() types.UUID {
-						id, _ := types.ParseUUID("550e8400-e29b-41d4-a716-446655440000")
-						return id
-					}(),
-				},
-				Readme: "Old README content",
-			},
-			wantErr: false,
-		},
-		{
-			name:    "nil request",
-			req:     nil,
-			entity:  &domain.ModelEntity{},
-			wantErr: true,
-			errMsg:  "update model readme request cannot be nil",
-		},
-		{
-			name: "nil entity",
-			req: &api.UpdateModelReadmeRequest{
-				ModelIdentifier: api.ModelIdentifier{
-					ModelID: "550e8400-e29b-41d4-a716-446655440000",
-				},
-				Readme: "Updated README content",
-			},
-			entity:  nil,
-			wantErr: true,
-			errMsg:  "model entity cannot be nil",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			err := mapper.UpdateReadmeRequestToEntity(tt.req, tt.entity)
-
-			if tt.wantErr {
-				assert.Error(t, err)
-				if tt.errMsg != "" {
-					assert.Contains(t, err.Error(), tt.errMsg)
-				}
-			} else {
-				assert.NoError(t, err)
-				assert.Equal(t, tt.req.Readme, tt.entity.Readme)
-				// Verify that UpdatedAt was updated
-				assert.True(t, tt.entity.UpdatedAt.After(time.Time{}))
 			}
 		})
 	}

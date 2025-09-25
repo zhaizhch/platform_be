@@ -1,6 +1,8 @@
 package service
 
 import (
+	"context"
+
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/components"
 	pkgerrors "gitlab.bjuci.io/platform-be/internal/common/errors"
@@ -19,8 +21,8 @@ type ModelRepoService struct {
 	pb.UnimplementedModelServiceServer
 
 	// 业务逻辑依赖
-	modelBusiness         business.ModelBusiness
-	modelRevisionBusiness business.ModelRevisionBusiness
+	modelBusiness    business.ModelBusiness
+	revisionBusiness business.ModelRevisionBusiness
 }
 
 // NewModelRepoService 创建新的模型仓库服务
@@ -30,13 +32,13 @@ func NewModelRepoService(comp components.PlatformComponents) (server.PlatformSer
 	}
 
 	// 初始化业务逻辑层依赖
-	revisionRepo := repo.NewModelRevisionRepo(comp.GetDB())
+	modelRevisionRepo := repo.NewModelRevisionRepo(comp.GetDB())
 	modelBusiness := business.NewModelBusiness(comp.GetDB())
-	modelRevisionBusiness := business.NewModelRevisionBusiness(revisionRepo, comp.GetDB())
+	modelRevisionBusiness := business.NewModelRevisionBusiness(modelRevisionRepo, comp.GetDB())
 
 	return &ModelRepoService{
-		modelBusiness:         modelBusiness,
-		modelRevisionBusiness: modelRevisionBusiness,
+		modelBusiness:    modelBusiness,
+		revisionBusiness: modelRevisionBusiness,
 	}, nil
 }
 
@@ -58,4 +60,10 @@ func (s *ModelRepoService) GetServiceHandlerRegisterFn() server.ServiceHandlerRe
 // AttachToServer 绑定服务到 gRPC 服务器
 func (s *ModelRepoService) AttachToServer(server *grpc.Server) {
 	pb.RegisterModelServiceServer(server, s)
+}
+
+// ShouldAuth 决定是否对给定的方法进行鉴权
+// 明确要求对本服务所有对外方法进行鉴权，确保拦截器会注入用户信息
+func (s *ModelRepoService) ShouldAuth(_ context.Context, _ string) bool {
+	return true
 }

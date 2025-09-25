@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"time"
 
+	internalapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
@@ -354,9 +355,14 @@ func (m *ModelMapper) CreateRequestToEntity(
 		return nil, err
 	}
 
-	// Set UUID fields from request
-	if err := m.setUUIDFields(entity, modelInfo); err != nil {
-		return nil, err
+	// Set ClusterID - required field in database
+	// TODO: This should be extracted from header or context, for now using a default
+	if entity.ClusterID == nil {
+		platformEntityID, err := types.ParseUUID(internalapi.PlatformEntityID)
+		if err != nil {
+			return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid platform entity ID format: %v", err)
+		}
+		entity.ClusterID = &platformEntityID
 	}
 
 	// Set optional fields
@@ -408,12 +414,20 @@ func (m *ModelMapper) createBaseEntity(modelInfo *api.ModelInfo) (*domain.ModelE
 		Usage:      modelInfo.Usage,
 		Language:   string(modelInfo.Language),
 		Frameworks: frameworksJSON,
-		// Readme is handled by separate update interface
+		// Set Readme field - handle both nil and empty string cases
+		Readme: func() string {
+			if modelInfo.Readme != nil {
+				return *modelInfo.Readme
+			}
+			return "" // Default to empty string for not null constraint
+		}(),
 		// Newly created models default to importing state
 		State: string(types.ModelStateImporting),
 	}
 
 	zap.S().Debugf("Created entity with Frameworks: %+v", string(entity.Frameworks))
+	zap.S().Debugf("Created entity details: ID=%s, Name=%s, Type=%s, Language=%s, State=%s, Readme length=%d",
+		entity.ID.String(), entity.Name, entity.Type, entity.Language, entity.State, len(entity.Readme))
 
 	return entity, nil
 }
@@ -443,35 +457,34 @@ func (m *ModelMapper) setHeaderInfo(entity *domain.ModelEntity, header *common.H
 		userID := header.GetUser().GetId()
 		entity.CreatorID = userID
 		entity.OwnerID = &userID
+	} else {
+		// 设置默认的创建者ID，避免数据库约束错误
+		entity.CreatorID = 1            // 默认用户ID
+		entity.OwnerID = &[]int64{1}[0] // 默认拥有者ID
 	}
+
+	// 设置 OwnerType
+	ownerType := m.determineOwnerTypeAndID(orgID, projectID, header.GetUser().GetId())
+	entity.OwnerType = int32(ownerType)
 
 	return nil
 }
 
-// setUUIDFields sets UUID fields from request
-func (m *ModelMapper) setUUIDFields(entity *domain.ModelEntity, modelInfo *api.ModelInfo) error {
-	if modelInfo.ClusterID != nil && *modelInfo.ClusterID != "" {
-		clusterID, err := types.ParseUUID(*modelInfo.ClusterID)
-		if err != nil {
-			return errors.NewRPCErrorf(codes.InvalidArguments, "invalid cluster ID format: %v", err)
-		}
-		entity.ClusterID = &clusterID
+// determineOwnerTypeAndID 根据组织ID、项目ID和用户ID确定拥有者类型和ID
+func (m *ModelMapper) determineOwnerTypeAndID(organizationID, projectID types.UUID, userID int64) types.OwnerType {
+	// 优先级：项目 > 组织 > 用户 > 平台  // TODO: 这里需要根据实际情况调整
+	if !projectID.IsEmpty() {
+		// 项目级别的模型，OwnerType 为 PROJECT
+		return types.OwnerTypeProject
+	} else if !organizationID.IsEmpty() {
+		// 组织级别的模型，OwnerType 为 ORGANIZATION
+		return types.OwnerTypeOrganization
+	} else if userID > 0 {
+		// 个人模型，OwnerType 为 USER
+		return types.OwnerTypeUser
 	}
-	if modelInfo.OrganizationID != nil {
-		orgID, err := types.ParseUUID(*modelInfo.OrganizationID)
-		if err != nil {
-			return errors.NewRPCErrorf(codes.InvalidArguments, "invalid organization ID format: %v", err)
-		}
-		entity.OrganizationID = &orgID
-	}
-	if modelInfo.ProjectID != nil {
-		projID, err := types.ParseUUID(*modelInfo.ProjectID)
-		if err != nil {
-			return errors.NewRPCErrorf(codes.InvalidArguments, "invalid project ID format: %v", err)
-		}
-		entity.ProjectID = &projID
-	}
-	return nil
+	// 平台级别的模型，OwnerType 为 Platform
+	return types.OwnerTypePlatform
 }
 
 // setOptionalFields sets optional string fields
@@ -490,20 +503,28 @@ func (m *ModelMapper) setOptionalFields(entity *domain.ModelEntity, modelInfo *a
 
 // setJSONFields sets JSON fields (Specs and ExtraInfo)
 func (m *ModelMapper) setJSONFieldsFromModelInfo(entity *domain.ModelEntity, modelInfo *api.ModelInfo) error {
+	// Set Specs field
 	if modelInfo.Specs != nil {
 		specsBytes, err := json.Marshal(modelInfo.Specs)
 		if err != nil {
 			return err
 		}
-		entity.Specs = specsBytes
+		entity.Specs = datatypes.JSON(specsBytes)
+	} else {
+		// Set default empty object for specs
+		entity.Specs = datatypes.JSON([]byte("{}"))
 	}
 
+	// Set ExtraInfo field
 	if modelInfo.ExtraInfo != nil {
 		extraBytes, err := json.Marshal(modelInfo.ExtraInfo)
 		if err != nil {
 			return err
 		}
-		entity.ExtraInfo = extraBytes
+		entity.ExtraInfo = datatypes.JSON(extraBytes)
+	} else {
+		// Set default empty object for extra_info
+		entity.ExtraInfo = datatypes.JSON([]byte("{}"))
 	}
 
 	return nil
@@ -574,31 +595,6 @@ func (m *ModelMapper) UpdateRequestToEntity(req *api.UpdateModelRequest, entity 
 		}
 		entity.ExtraInfo = extraBytes
 	}
-
-	return nil
-}
-
-// UpdateReadmeRequestToEntity applies UpdateModelReadmeRequest to existing ModelEntity
-// Only updates the readme field and automatically updates UpdatedAt timestamp
-// Parameters:
-//   - req: update model readme request object, can be nil
-//   - entity: Domain layer ModelEntity object to be updated, can be nil
-//
-// Returns:
-//   - error: errors during update
-func (m *ModelMapper) UpdateReadmeRequestToEntity(req *api.UpdateModelReadmeRequest, entity *domain.ModelEntity) error {
-	if req == nil {
-		return errors.NewRPCErrorf(codes.InvalidArguments, "update model readme request cannot be nil")
-	}
-	if entity == nil {
-		return errors.NewRPCErrorf(codes.InvalidArguments, "model entity cannot be nil")
-	}
-
-	// Update readme field
-	entity.Readme = req.Readme
-
-	// Automatically update modification timestamp
-	entity.UpdatedAt = time.Now()
 
 	return nil
 }

@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS models (
     organization_id UUID, -- Organization ID for multi-tenant isolation
     project_id UUID, -- Project ID for project-level resource isolation
     owner_id BIGINT, -- Model owner user ID, ownership can be transferred
+    owner_type INTEGER NOT NULL DEFAULT 1 CHECK (owner_type IN (1, 2, 3, 4)), -- Owner type: 1=USER, 2=PROJECT, 3=ORGANIZATION, 4=PLATFORM
     frameworks JSONB NOT NULL DEFAULT '[]', -- List of supported frameworks
     description TEXT, -- Model description
     readme TEXT NOT NULL, -- Model documentation
@@ -43,7 +44,9 @@ CREATE TABLE IF NOT EXISTS model_revision_sources (
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP, -- Record last update time
     deleted_at TIMESTAMP WITH TIME ZONE, -- Soft delete timestamp, NULL means not deleted
     status VARCHAR(255) NOT NULL CHECK (status IN ('Downloading', 'Available')), -- Download status: Downloading(downloading), Available(available)
-    file_storage_path VARCHAR(255) NOT NULL -- Local storage path, file location after download completion
+    file_storage_path VARCHAR(255) NOT NULL, -- Local storage path, file location after download completion
+    files JSONB DEFAULT '{}', -- File list information
+    total_size BIGINT DEFAULT 0 -- Total size of all files in bytes
 );
 
 -- ========================================
@@ -66,7 +69,8 @@ CREATE TABLE IF NOT EXISTS model_revisions (
     file_mount_path VARCHAR(255), -- Mount path, access path in container
     saveas_storage_path VARCHAR(255), -- Save as storage path
     readme TEXT NOT NULL, -- Model documentation
-    files JSONB DEFAULT '[]', -- File list information
+    files JSONB DEFAULT '{}', -- File list information
+    total_size BIGINT DEFAULT 0, -- Total size of all files in bytes
     extra_info JSONB DEFAULT '{}', -- Revision extended metadata, stores additional information in JSON format
     PRIMARY KEY (id),
     FOREIGN KEY (model_id) REFERENCES models(id) ON DELETE CASCADE, -- Foreign key constraint: cascade delete related revisions when model is deleted
@@ -107,6 +111,7 @@ CREATE INDEX IF NOT EXISTS idx_models_cluster_id ON models(cluster_id) WHERE del
 CREATE INDEX IF NOT EXISTS idx_models_organization_id ON models(organization_id) WHERE deleted_at IS NULL; -- Essential for multi-tenant queries
 CREATE INDEX IF NOT EXISTS idx_models_project_id ON models(project_id) WHERE deleted_at IS NULL; -- Key for project-level access control
 CREATE INDEX IF NOT EXISTS idx_models_owner_id ON models(owner_id) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_models_owner_type ON models(owner_type) WHERE deleted_at IS NULL; -- Index for owner type filtering
 CREATE INDEX IF NOT EXISTS idx_models_frameworks ON models USING GIN(frameworks) WHERE deleted_at IS NULL; -- GIN index for efficient array containment queries
 
 -- Indexes for model_revisions table

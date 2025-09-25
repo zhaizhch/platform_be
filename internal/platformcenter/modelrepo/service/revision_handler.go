@@ -3,109 +3,492 @@ package service
 import (
 	"context"
 
+	"gitlab.bjuci.io/platform-be/internal/common/codes"
+	"gitlab.bjuci.io/platform-be/internal/common/errors"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/modelrepo"
+
+	"go.uber.org/zap"
+	"google.golang.org/protobuf/types/known/structpb"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 // ListModelRevisions 获取指定模型的所有版本列表
 func (s *ModelRepoService) ListModelRevisions(
-	_ context.Context,
-	_ *pb.ListModelRevisionsRequest,
+	ctx context.Context,
+	req *pb.ListModelRevisionsRequest,
 ) (*pb.ListModelRevisionsResponse, error) {
-	// TODO: 转换protobuf请求到API请求
-	apiReq := &api.ListModelRevisionsRequest{
-		// 实现字段映射
+	if req == nil {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "request is nil")
+	}
+	if req.Header != nil {
+		ctx = types.WithHeader(ctx, req.Header)
+	} else {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "header is required")
 	}
 
-	// TODO: 调用业务逻辑
-	_ = apiReq
+	// 获取用户信息
+	header, ok := types.HeaderFromContext(ctx)
+	if !ok {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
+	}
 
-	// TODO: 转换API响应到protobuf响应
-	return &pb.ListModelRevisionsResponse{}, nil
+	userID, orgUUID, projectUUID, _ := types.GetHeaderInfo(header)
+
+	// 权限检查
+	if err := checkModelPermission(userID, orgUUID, projectUUID, types.ModelPermissionView); err != nil {
+		return nil, err
+	}
+
+	// 转换protobuf请求到API请求
+	apiReq := &api.ListModelRevisionsRequest{
+		ModelID: req.ModelId,
+		Paging:  req.Paging,
+	}
+
+	// 调用业务逻辑
+	apiResp, err := s.revisionBusiness.ListModelRevisions(ctx, apiReq)
+	if err != nil {
+		// 检查是否已经是RPC Error
+		if errors.IsRPCError(err) {
+			return nil, err
+		}
+		// 如果不是RPC Error，包装成RPC Error
+		return nil, errors.NewRPCErrorf(codes.ModelRepoRevisionListFailed, "failed to list model revisions: %v", err)
+	}
+
+	// 转换API响应到protobuf响应
+	pbRevisions := make([]*pb.ModelRevision, len(apiResp.Revisions))
+	for i, revision := range apiResp.Revisions {
+		// 转换时间戳
+		createdAt := timestamppb.New(revision.CreatedAt)
+		updatedAt := timestamppb.New(revision.UpdatedAt)
+		var availableAt *timestamppb.Timestamp
+		if revision.AvailableAt != nil {
+			availableAt = timestamppb.New(*revision.AvailableAt)
+		}
+
+		// 转换files和extra_info为structpb
+		filesStruct, _ := structpb.NewStruct(revision.Files)
+		extraInfoStruct, _ := structpb.NewStruct(revision.ExtraInfo)
+
+		pbRevisions[i] = &pb.ModelRevision{
+			Id:                revision.ID,
+			Name:              revision.Name,
+			ModelId:           revision.ModelID,
+			Description:       revision.Description,
+			CreatedAt:         createdAt,
+			AvailableAt:       availableAt,
+			UpdatedAt:         updatedAt,
+			State:             convertRevisionStateToProto(revision.State),
+			ImportMethod:      convertImportMethodToProto(revision.ImportMethod),
+			SourceId:          revision.SourceID,
+			FileMountPath:     revision.FileMountPath,
+			SaveasStoragePath: revision.SaveAsStoragePath,
+			Readme:            revision.Readme,
+			Files:             filesStruct,
+			ExtraInfo:         extraInfoStruct,
+		}
+	}
+
+	return &pb.ListModelRevisionsResponse{
+		Paging:    apiResp.Paging,
+		Revisions: pbRevisions,
+	}, nil
 }
 
 // CreateModelRevision 为指定模型创建新版本
 func (s *ModelRepoService) CreateModelRevision(
-	_ context.Context,
-	_ *pb.CreateModelRevisionRequest,
+	ctx context.Context,
+	req *pb.CreateModelRevisionRequest,
 ) (*pb.CreateModelRevisionResponse, error) {
-	// TODO: 转换protobuf请求到API请求
-	apiReq := &api.CreateModelRevisionRequest{
-		// 实现字段映射
+	if req == nil {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "request is nil")
+	}
+	if req.Header != nil {
+		ctx = types.WithHeader(ctx, req.Header)
+	} else {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "header is required")
 	}
 
-	// TODO: 调用业务逻辑
-	_ = apiReq
+	// 获取用户信息
+	header, ok := types.HeaderFromContext(ctx)
+	if !ok {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
+	}
 
-	// TODO: 转换API响应到protobuf响应
-	return &pb.CreateModelRevisionResponse{}, nil
+	userID, orgUUID, projectUUID, _ := types.GetHeaderInfo(header)
+
+	// 权限检查
+	if err := checkModelPermission(userID, orgUUID, projectUUID, types.ModelPermissionCreate); err != nil {
+		return nil, err
+	}
+
+	var descPtr *string
+	if req.RevisionInfo.Description != nil {
+		descPtr = req.RevisionInfo.Description
+	}
+	apiReq := &api.CreateModelRevisionRequest{
+		ModelID: req.ModelId,
+		Revision: &api.RevisionInfo{
+			Name:              req.RevisionInfo.Name,
+			Description:       descPtr,
+			ImportMethod:      convertImportMethod(req.RevisionInfo.ImportMethod),
+			FileMountPath:     req.RevisionInfo.FileMountPath,
+			Readme:            req.RevisionInfo.Readme,
+			ExtraInfo:         req.RevisionInfo.ExtraInfo.AsMap(),
+			SourceVersion:     req.RevisionInfo.SourceVersion,
+			SaveAsStoragePath: req.RevisionInfo.SaveasStoragePath,
+		},
+	}
+
+	apiResp, err := s.revisionBusiness.CreateModelRevision(ctx, apiReq)
+	if err != nil {
+		// 检查是否已经是RPC Error
+		if errors.IsRPCError(err) {
+			return nil, err
+		}
+		// 如果不是RPC Error，包装成RPC Error
+		return nil, errors.NewRPCErrorf(codes.ModelRepoRevisionCreateFailed, "failed to create model revision: %v", err)
+	}
+	return &pb.CreateModelRevisionResponse{RevisionId: apiResp.RevisionID}, nil
 }
 
 // RedownloadRevision 重新下载版本
 func (s *ModelRepoService) RedownloadRevision(
-	_ context.Context,
-	_ *pb.RedownloadRevisionRequest,
+	ctx context.Context,
+	req *pb.RedownloadRevisionRequest,
 ) (*common.SuccessResponse, error) {
-	// TODO: 转换protobuf请求到API请求
-	apiReq := &api.RedownloadRevisionRequest{
-		// 实现字段映射
+	if req == nil {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "request is nil")
+	}
+	if req.Header != nil {
+		ctx = types.WithHeader(ctx, req.Header)
+	} else {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "header is required")
 	}
 
-	// TODO: 调用业务逻辑
-	_ = apiReq
+	// 获取用户信息
+	header, ok := types.HeaderFromContext(ctx)
+	if !ok {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
+	}
 
-	// TODO: 转换API响应到protobuf响应
+	userID, orgUUID, projectUUID, _ := types.GetHeaderInfo(header)
+
+	// 权限检查
+	if err := checkModelPermission(userID, orgUUID, projectUUID, types.ModelPermissionModify); err != nil {
+		return nil, err
+	}
+
+	apiReq := &api.RedownloadRevisionRequest{
+		ModelRevisionIdentifier: api.ModelRevisionIdentifier{ModelID: req.ModelId, RevisionID: req.RevisionId},
+	}
+	if err := s.revisionBusiness.RedownloadRevision(ctx, apiReq); err != nil {
+		// 检查是否已经是RPC Error
+		if errors.IsRPCError(err) {
+			return nil, err
+		}
+		// 如果不是RPC Error，包装成RPC Error
+		return nil, errors.NewRPCErrorf(codes.ModelRepoRevisionDownloadFailed, "failed to redownload revision: %v", err)
+	}
 	return &common.SuccessResponse{}, nil
 }
 
 // GetModelRevision 获取指定模型版本详情
 func (s *ModelRepoService) GetModelRevision(
-	_ context.Context,
-	_ *pb.GetModelRevisionRequest,
+	ctx context.Context,
+	req *pb.GetModelRevisionRequest,
 ) (*pb.GetModelRevisionResponse, error) {
-	// TODO: 转换protobuf请求到API请求
-	apiReq := &api.GetModelRevisionRequest{
-		// 实现字段映射
+	if req == nil {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "request is nil")
+	}
+	if req.Header != nil {
+		ctx = types.WithHeader(ctx, req.Header)
+	} else {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "header is required")
 	}
 
-	// TODO: 调用业务逻辑
-	_ = apiReq
+	// 获取用户信息
+	header, ok := types.HeaderFromContext(ctx)
+	if !ok {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
+	}
 
-	// TODO: 转换API响应到protobuf响应
-	return &pb.GetModelRevisionResponse{}, nil
+	userID, orgUUID, projectUUID, _ := types.GetHeaderInfo(header)
+
+	// 权限检查
+	if err := checkModelPermission(userID, orgUUID, projectUUID, types.ModelPermissionView); err != nil {
+		return nil, err
+	}
+
+	apiReq := &api.GetModelRevisionRequest{
+		ModelRevisionIdentifier: api.ModelRevisionIdentifier{ModelID: req.ModelId, RevisionID: req.RevisionId},
+	}
+	apiResp, err := s.revisionBusiness.GetModelRevision(ctx, apiReq)
+	if err != nil {
+		// 检查是否已经是RPC Error
+		if errors.IsRPCError(err) {
+			return nil, err
+		}
+		// 如果不是RPC Error，包装成RPC Error
+		return nil, errors.NewRPCErrorf(codes.ModelRepoRevisionGetFailed, "failed to get model revision: %v", err)
+	}
+
+	rev := apiResp.Revision
+	var availableAt *timestamppb.Timestamp
+	if rev.AvailableAt != nil {
+		availableAt = timestamppb.New(*rev.AvailableAt)
+	}
+	filesStruct, _ := structpb.NewStruct(rev.Files)
+	extraInfoStruct, _ := structpb.NewStruct(rev.ExtraInfo)
+	pbRev := &pb.ModelRevision{
+		Id:                rev.ID,
+		Name:              rev.Name,
+		ModelId:           rev.ModelID,
+		Description:       rev.Description,
+		CreatedAt:         timestamppb.New(rev.CreatedAt),
+		AvailableAt:       availableAt,
+		UpdatedAt:         timestamppb.New(rev.UpdatedAt),
+		State:             convertRevisionStateToProto(rev.State),
+		ImportMethod:      convertImportMethodToProto(rev.ImportMethod),
+		SourceId:          rev.SourceID,
+		FileMountPath:     rev.FileMountPath,
+		SaveasStoragePath: rev.SaveAsStoragePath,
+		Readme:            rev.Readme,
+		Files:             filesStruct,
+		ExtraInfo:         extraInfoStruct,
+	}
+	return &pb.GetModelRevisionResponse{Revision: pbRev}, nil
 }
 
 // BatchDeleteModelRevisions 批量删除模型版本
 func (s *ModelRepoService) BatchDeleteModelRevisions(
-	_ context.Context,
-	_ *pb.BatchDeleteModelRevisionsRequest,
+	ctx context.Context,
+	req *pb.BatchDeleteModelRevisionsRequest,
 ) (*pb.BatchDeleteModelRevisionsResponse, error) {
-	// TODO: 转换protobuf请求到API请求
-	apiReq := &api.BatchDeleteModelRevisionsRequest{
-		// 实现字段映射
+	if req == nil {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "request is nil")
+	}
+	if req.Header != nil {
+		ctx = types.WithHeader(ctx, req.Header)
+	} else {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "header is required")
 	}
 
-	// TODO: 调用业务逻辑
-	_ = apiReq
+	// 获取用户信息
+	header, ok := types.HeaderFromContext(ctx)
+	if !ok {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
+	}
 
-	// TODO: 转换API响应到protobuf响应
-	return &pb.BatchDeleteModelRevisionsResponse{}, nil
+	userID, orgUUID, projectUUID, _ := types.GetHeaderInfo(header)
+
+	// 权限检查
+	if err := checkModelPermission(userID, orgUUID, projectUUID, types.ModelPermissionDelete); err != nil {
+		return nil, err
+	}
+
+	apiReq := &api.BatchDeleteModelRevisionsRequest{ModelID: req.ModelId, RevisionIDs: req.RevisionIds}
+	apiResp, err := s.revisionBusiness.BatchDeleteModelRevisions(ctx, apiReq)
+	if err != nil {
+		// 检查是否已经是RPC Error
+		if errors.IsRPCError(err) {
+			return nil, err
+		}
+		// 如果不是RPC Error，包装成RPC Error
+		return nil, errors.NewRPCErrorf(
+			codes.ModelRepoRevisionDeleteFailed,
+			"failed to batch delete model revisions: %v",
+			err,
+		)
+	}
+	pbFailures := make([]*pb.DeleteFailureItem, len(apiResp.Failures))
+	for i, f := range apiResp.Failures {
+		pbFailures[i] = &pb.DeleteFailureItem{Id: f.ID, ErrorMessage: f.ErrorMessage}
+	}
+	return &pb.BatchDeleteModelRevisionsResponse{AllSuccess: apiResp.AllSuccess, Failures: pbFailures}, nil
 }
 
 // ShareModelRevision 分享模型版本
 func (s *ModelRepoService) ShareModelRevision(
-	_ context.Context,
-	_ *pb.ShareModelRevisionRequest,
+	ctx context.Context,
+	req *pb.ShareModelRevisionRequest,
 ) (*pb.ShareModelRevisionResponse, error) {
-	// TODO: 转换protobuf请求到API请求
-	apiReq := &api.ShareModelRevisionRequest{
-		// 实现字段映射
+	if req == nil {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "request is nil")
+	}
+	if req.Header != nil {
+		ctx = types.WithHeader(ctx, req.Header)
+	} else {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "header is required")
 	}
 
-	// TODO: 调用业务逻辑
-	_ = apiReq
+	// 获取用户信息
+	header, ok := types.HeaderFromContext(ctx)
+	if !ok {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
+	}
 
-	// TODO: 转换API响应到protobuf响应
-	return &pb.ShareModelRevisionResponse{}, nil
+	userID, orgUUID, projectUUID, _ := types.GetHeaderInfo(header)
+
+	// 权限检查
+	if err := checkModelPermission(userID, orgUUID, projectUUID, types.ModelPermissionShare); err != nil {
+		return nil, err
+	}
+
+	// 1) 原模型/版本标识
+	modelID := req.ModelId
+	revisionID := req.RevisionId
+
+	// 2) 分享范围（share_scope / scope_id / description）
+	shareScope := req.ShareScope
+	var scopeIDPtr *string
+	if req.ScopeId != "" {
+		sid := req.ScopeId
+		scopeIDPtr = &sid
+	}
+	var descPtr *string
+	if req.Description != nil {
+		descPtr = req.Description
+	}
+
+	// 3) 新模型信息（model_info）
+	var apiModelInfo *api.ModelInfo
+	if req.ModelInfo != nil {
+		apiModelInfo = &api.ModelInfo{
+			Name:          req.ModelInfo.Name,
+			Type:          convertModelType(req.ModelInfo.Type),
+			Usage:         req.ModelInfo.Usage,
+			Language:      convertLanguage(req.ModelInfo.Language),
+			Frameworks:    req.ModelInfo.Frameworks,
+			Description:   req.ModelInfo.Description,
+			Readme:        req.ModelInfo.Readme,
+			SourceWebsite: convertSourceWebsite(req.ModelInfo.SourceWebsite),
+			SourceModelID: req.ModelInfo.SourceModelId,
+			Specs:         convertModelSpecs(req.ModelInfo.Specs),
+			ExtraInfo:     req.ModelInfo.ExtraInfo.AsMap(),
+		}
+	}
+
+	// 4) 新版本命名信息（revision_name / revision_description）
+	var revNamePtr *string
+	if req.RevisionName != nil {
+		revNamePtr = req.RevisionName
+	}
+	var revDescPtr *string
+	if req.RevisionDescription != nil {
+		revDescPtr = req.RevisionDescription
+	}
+
+	// 组装 API 请求
+	apiReq := &api.ShareModelRevisionRequest{
+		ModelRevisionIdentifier: api.ModelRevisionIdentifier{ModelID: modelID, RevisionID: revisionID},
+		ShareScope:              shareScope,
+		ScopeID:                 scopeIDPtr,
+		Description:             descPtr,
+		ModelInfo:               apiModelInfo,
+		RevisionName:            revNamePtr,
+		RevisionDescription:     revDescPtr,
+	}
+	apiResp, err := s.revisionBusiness.ShareModelRevision(ctx, apiReq)
+	if err != nil {
+		// 检查是否已经是RPC Error
+		if errors.IsRPCError(err) {
+			return nil, err
+		}
+		// 如果不是RPC Error，包装成RPC Error
+		return nil, errors.NewRPCErrorf(codes.ModelRepoRevisionShareFailed, "failed to share model revision: %v", err)
+	}
+	return &pb.ShareModelRevisionResponse{ModelId: apiResp.NewModelID, RevisionId: apiResp.NewRevisionID}, nil
+}
+
+// UpdateModelRevisionReadme 更新模型版本README
+// 更新指定模型版本的README内容，如果该版本是模型的最新版本，则同时更新到模型的README
+//
+// 业务流程:
+// 1. 参数验证 - 验证请求参数的完整性和有效性
+// 2. 协议转换 - 将 gRPC protobuf 请求转换为内部 API 层请求
+// 3. 业务处理 - 调用业务逻辑层更新版本README，并检查是否需要同步更新模型README
+// 4. 响应转换 - 返回操作结果
+//
+// 参数:
+//   - ctx: 请求上下文，包含用户认证信息和超时控制
+//   - req: gRPC 更新模型版本README请求
+//
+// 返回:
+//   - *common.SuccessResponse: 更新成功响应
+//   - error: 更新失败时的错误信息
+func (s *ModelRepoService) UpdateModelRevisionReadme(
+	ctx context.Context,
+	req *pb.UpdateModelRevisionReadmeRequest,
+) (*common.SuccessResponse, error) {
+	// 第一步：参数验证
+	// 确保请求参数的完整性，防止空指针异常
+	if req == nil {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "request cannot be empty")
+	}
+
+	// 将请求头写入上下文，供业务层通过 HeaderFromContext 获取
+	if req.Header != nil {
+		ctx = types.WithHeader(ctx, req.Header)
+	}
+
+	// 第二步：使用GetHeaderInfo一步解析用户信息、组织ID和项目ID
+	header, ok := types.HeaderFromContext(ctx)
+	if !ok {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
+	}
+
+	userID, orgUUID, projectUUID, _ := types.GetHeaderInfo(header)
+
+	// 权限检查
+	if err := checkModelPermission(userID, orgUUID, projectUUID, types.ModelPermissionModify); err != nil {
+		return nil, err
+	}
+
+	// 转换UUID为字符串
+	orgID := orgUUID.String()
+	projectID := projectUUID.String()
+
+	zap.S().Infof("UpdateModelRevisionReadme: userID=%d, orgID=%s, projectID=%s, modelID=%s, revisionID=%s",
+		userID, orgID, projectID, req.ModelId, req.RevisionId)
+
+	// 第三步：协议转换
+	// 将 gRPC protobuf 请求转换为内部 API 层请求结构
+	apiReq := &api.UpdateModelRevisionReadmeRequest{
+		ModelRevisionIdentifier: api.ModelRevisionIdentifier{
+			ModelID:    req.ModelId,
+			RevisionID: req.RevisionId,
+		},
+		Readme: req.Readme,
+	}
+
+	// 第四步：业务处理
+	// 调用业务逻辑层进行模型版本README更新
+	err := s.revisionBusiness.UpdateModelRevisionReadme(ctx, apiReq)
+	if err != nil {
+		zap.S().Errorf("UpdateModelRevisionReadme failed: %v", err)
+		// 检查是否已经是RPC Error
+		if errors.IsRPCError(err) {
+			return nil, err
+		}
+		// 如果不是RPC Error，包装成RPC Error
+		return nil, errors.NewRPCErrorf(
+			codes.ModelRepoRevisionUpdateFailed,
+			"failed to update model revision readme: %v",
+			err,
+		)
+	}
+
+	zap.S().
+		Infof("UpdateModelRevisionReadme completed successfully for modelID=%s, revisionID=%s", req.ModelId, req.RevisionId)
+
+	// 第五步：响应转换
+	// 返回成功响应
+	return &common.SuccessResponse{
+		Id: "", // 更新操作不需要返回新的ID
+	}, nil
 }

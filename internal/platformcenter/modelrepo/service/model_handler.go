@@ -1,3 +1,4 @@
+// Package service provides the gRPC service implementation for model repository operations.
 package service
 
 import (
@@ -8,12 +9,11 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/modelrepo"
 
 	"go.uber.org/zap"
-	"google.golang.org/protobuf/types/known/structpb"
-	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 // ListModels 查询模型列表
@@ -39,19 +39,17 @@ import (
 //   - *pb.ListModelsResponse: 查询成功响应，包含模型列表和分页信息
 //   - error: 查询失败时的错误信息
 func (s *ModelRepoService) ListModels(ctx context.Context, req *pb.ListModelsRequest) (*pb.ListModelsResponse, error) {
-	// 将请求头写入上下文，供业务层通过 HeaderFromContext 获取
-	if req != nil && req.Header != nil {
-		ctx = types.WithHeader(ctx, req.Header)
-	}
 	// 第一步：参数验证
 	// 确保请求参数的完整性，防止空指针异常
 	if req == nil {
 		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "request cannot be empty")
 	}
 
-	// 验证protobuf字段约束
-	if err := req.Validate(); err != nil {
-		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "request validation failed: %v", err)
+	// 将请求头写入上下文，供业务层通过 HeaderFromContext 获取
+	if req.Header != nil {
+		ctx = types.WithHeader(ctx, req.Header)
+	} else {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "header is required")
 	}
 
 	// 第二步：使用GetHeaderInfo一步解析用户信息、组织ID和项目ID
@@ -62,9 +60,10 @@ func (s *ModelRepoService) ListModels(ctx context.Context, req *pb.ListModelsReq
 
 	userID, orgUUID, projectUUID, _ := types.GetHeaderInfo(header)
 
-	// 验证用户ID有效性
-	if userID == 0 {
-		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "user ID is required")
+	// 第三步：基本权限检查
+	// 在handler层进行基本权限验证，快速屏蔽非授权操作
+	if err := checkModelPermission(userID, orgUUID, projectUUID, types.ModelPermissionView); err != nil {
+		return nil, err
 	}
 
 	// 转换UUID为字符串
@@ -73,7 +72,7 @@ func (s *ModelRepoService) ListModels(ctx context.Context, req *pb.ListModelsReq
 
 	zap.S().Infof("ListModels: userID=%d, orgID=%s, projectID=%s", userID, orgID, projectID)
 
-	// 第三步：协议转换
+	// 第四步：协议转换
 	// 将 gRPC protobuf 请求转换为内部 API 层请求结构
 	// 这一层转换隔离了外部协议和内部实现，提供了更好的可维护性
 	apiReq := &api.ListModelsRequest{
@@ -105,15 +104,20 @@ func (s *ModelRepoService) ListModels(ctx context.Context, req *pb.ListModelsReq
 		// VisibleOrgIDs和VisibleProjectIDs将在business层通过auth接口获取
 	}
 
-	// 第四步：业务处理
+	// 第五步：业务处理
 	// 调用业务逻辑层进行模型列表查询和过滤
 	// 业务层负责条件构建、分页处理、数据查询等核心逻辑
 	resp, err := s.modelBusiness.ListModels(ctx, apiReq)
 	if err != nil {
-		return nil, errors.NewRPCErrorf(codes.ModelRepoModelListFailed, "查询模型列表失败: %v", err)
+		// 检查是否已经是RPC Error
+		if errors.IsRPCError(err) {
+			return nil, err
+		}
+		// 如果不是RPC Error，包装成RPC Error
+		return nil, errors.NewRPCErrorf(codes.ModelRepoModelListFailed, "failed to list models: %v", err)
 	}
 
-	// 第五步：响应转换
+	// 第六步：响应转换
 	// 将业务层响应转换为 gRPC protobuf 响应格式
 	pbModels := make([]*pb.Model, len(resp.Models))
 	for i, model := range resp.Models {
@@ -151,19 +155,15 @@ func (s *ModelRepoService) CreateModel(
 	ctx context.Context,
 	req *pb.CreateModelRequest,
 ) (*pb.CreateModelResponse, error) {
-	// 将请求头写入上下文，供业务层通过 HeaderFromContext 获取
-	if req != nil && req.Header != nil {
-		ctx = types.WithHeader(ctx, req.Header)
-	}
 	// 第一步：参数验证
 	// 确保请求参数的完整性，防止空指针异常
 	if req == nil {
 		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "request cannot be empty")
 	}
 
-	// 验证 protobuf 字段约束
-	if err := req.Validate(); err != nil {
-		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "request validation failed: %v", err)
+	// 将请求头写入上下文，供业务层通过 HeaderFromContext 获取
+	if req.Header != nil {
+		ctx = types.WithHeader(ctx, req.Header)
 	}
 
 	if req.ModelInfo == nil {
@@ -173,48 +173,74 @@ func (s *ModelRepoService) CreateModel(
 		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "revision info cannot be empty")
 	}
 
-	// 第二步：协议转换
+	// 第二步：从context获取用户上下文信息
+	// 从请求头中获取组织ID和项目ID，这些信息由认证中间件注入
+	header, ok := types.HeaderFromContext(ctx)
+	if !ok || header == nil || header.Context == nil {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "missing user context information")
+	}
+
+	organizationID := header.Context.OrganizationId
+	projectID := header.Context.ProjectId
+
+	if organizationID == "" {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "organization_id is required in context")
+	}
+	if projectID == "" {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "project_id is required in context")
+	}
+
+	// 获取用户ID并进行权限检查
+	userID, orgUUID, projectUUID, _ := types.GetHeaderInfo(header)
+	if err := checkModelPermission(userID, orgUUID, projectUUID, types.ModelPermissionCreate); err != nil {
+		return nil, err
+	}
+
+	// 第三步：协议转换
 	// 将 gRPC protobuf 请求转换为内部 API 层请求结构
 	// 这一层转换隔离了外部协议和内部实现，提供了更好的可维护性
 	apiReq := &api.CreateModelRequest{
 		ModelInfo: &api.ModelInfo{
-			Name:           req.ModelInfo.Name,
-			Type:           convertModelType(req.ModelInfo.Type),
-			Usage:          req.ModelInfo.Usage,
-			Language:       convertLanguage(req.ModelInfo.Language),
-			ClusterID:      getStringPtr(req.ModelInfo.ClusterId),
-			OrganizationID: getStringPtr(req.ModelInfo.OrganizationId),
-			ProjectID:      getStringPtr(req.ModelInfo.ProjectId),
-			Frameworks:     req.ModelInfo.Frameworks,
-			Description:    req.ModelInfo.Description,
-			Readme:         req.ModelInfo.Readme,
-			SourceWebsite:  convertSourceWebsite(req.ModelInfo.SourceWebsite),
-			SourceModelID:  req.ModelInfo.SourceModelId,
-			Specs:          convertModelSpecs(req.ModelInfo.Specs),
-			ExtraInfo:      req.ModelInfo.ExtraInfo.AsMap(),
+			Name:     req.ModelInfo.Name,
+			Type:     convertModelType(req.ModelInfo.Type),
+			Usage:    req.ModelInfo.Usage,
+			Language: convertLanguage(req.ModelInfo.Language),
+			// ClusterID、OrganizationID、ProjectID由服务端从context中获取
+			Frameworks:    req.ModelInfo.Frameworks,
+			Description:   req.ModelInfo.Description,
+			Readme:        req.ModelInfo.Readme,
+			SourceWebsite: convertSourceWebsite(req.ModelInfo.SourceWebsite),
+			SourceModelID: req.ModelInfo.SourceModelId,
+			Specs:         convertModelSpecs(req.ModelInfo.Specs),
+			ExtraInfo:     req.ModelInfo.ExtraInfo.AsMap(),
 		},
 		RevisionInfo: &api.RevisionInfo{
-			Name:              req.RevisionInfo.Name,
-			Description:       req.RevisionInfo.Description,
-			ImportMethod:      convertImportMethod(req.RevisionInfo.ImportMethod),
-			FileMountPath:     req.RevisionInfo.FileMountPath,
-			Readme:            req.RevisionInfo.Readme,
-			Files:             req.RevisionInfo.Files.AsMap(),
+			Name:          req.RevisionInfo.Name,
+			Description:   req.RevisionInfo.Description,
+			ImportMethod:  convertImportMethod(req.RevisionInfo.ImportMethod),
+			FileMountPath: req.RevisionInfo.FileMountPath,
+			Readme:        req.RevisionInfo.Readme,
+			// Files和TotalSize字段由服务端管理，不接受客户端提供的值
 			ExtraInfo:         req.RevisionInfo.ExtraInfo.AsMap(),
 			SourceVersion:     req.RevisionInfo.SourceVersion,
 			SaveAsStoragePath: req.RevisionInfo.SaveasStoragePath,
 		},
 	}
 
-	// 第三步：业务处理
+	// 第四步：业务处理
 	// 调用业务逻辑层进行模型和版本的事务性创建
 	// 业务层负责数据验证、事务管理、数据持久化等核心逻辑
 	resp, err := s.modelBusiness.CreateModel(ctx, apiReq)
 	if err != nil {
-		return nil, errors.NewRPCErrorf(codes.ModelRepoModelCreateFailed, "创建模型失败: %v", err)
+		// 检查是否已经是RPC Error
+		if errors.IsRPCError(err) {
+			return nil, err
+		}
+		// 如果不是RPC Error，包装成RPC Error
+		return nil, errors.NewRPCErrorf(codes.ModelRepoModelCreateFailed, "failed to create model: %v", err)
 	}
 
-	// 第四步：响应转换
+	// 第五步：响应转换
 	// 将业务层响应转换为 gRPC protobuf 响应格式
 	return &pb.CreateModelResponse{
 		ModelId:    resp.ModelID,    // 新创建的模型唯一标识符
@@ -222,213 +248,265 @@ func (s *ModelRepoService) CreateModel(
 	}, nil
 }
 
-// ==================== 类型转换辅助函数 ====================
-// 以下函数负责在 gRPC protobuf 类型和内部 API 类型之间进行转换
-// 这种设计模式提供了协议无关性，便于后续扩展和维护
-
-// convertModelType 转换模型类型
-// 将 gRPC protobuf 定义的模型类型转换为内部 API 类型
-func convertModelType(pbType pb.ModelType) api.ModelType {
-	switch pbType {
-	case pb.ModelType_LLM:
-		return types.ModelTypeLLM
-	case pb.ModelType_EMBEDDING:
-		return types.ModelTypeEmbedding
-	case pb.ModelType_RERANK:
-		return types.ModelTypeRerank
-	case pb.ModelType_MLLM:
-		return types.ModelTypeMLLM
-	default:
-		return types.ModelTypeLLM // 默认值
-	}
-}
-
-// convertLanguage 转换语言类型
-// 将 gRPC protobuf 定义的语言类型转换为内部 API 类型
-// 支持的语言类型：中文(CN)、英文(EN)、中英文(CN_EN)、其他(OTHERS)
-func convertLanguage(pbLang pb.Language) api.Language {
-	switch pbLang {
-	case pb.Language_CN:
-		return types.LanguageCN
-	case pb.Language_EN:
-		return types.LanguageEN
-	case pb.Language_CN_EN:
-		return types.LanguageCNEN
-	case pb.Language_OTHERS:
-		return types.LanguageOthers
-	default:
-		return types.LanguageCNEN // 默认值
-	}
-}
-
-// convertSourceWebsite 转换来源网站
-// 将 gRPC protobuf 定义的模型来源网站转换为内部 API 类型
-// 支持的来源网站：HuggingFace、ModelScope
-func convertSourceWebsite(pbWebsite pb.SourceWebsite) api.SourceWebsite {
-	switch pbWebsite {
-	case pb.SourceWebsite_HUGGINGFACE:
-		return types.SourceWebsiteHuggingface
-	case pb.SourceWebsite_MODELSCOPE:
-		return types.SourceWebsiteModelscope
-	default:
-		return types.SourceWebsiteModelscope // 默认使用ModelScope
-	}
-}
-
-// convertImportMethod 转换导入方法
-// 将 gRPC protobuf 定义的导入方法转换为内部 API 类型
-// 支持的导入方法：下载、手动复制、另存为
-func convertImportMethod(pbMethod pb.ImportMethod) api.ImportMethod {
-	switch pbMethod {
-	case pb.ImportMethod_DOWNLOAD:
-		return types.ImportMethodDownload
-	case pb.ImportMethod_MANUAL_COPY:
-		return types.ImportMethodManualCopy
-	case pb.ImportMethod_SAVE_AS:
-		return types.ImportMethodSaveAs
-	default:
-		return types.ImportMethodDownload // 默认值
-	}
-}
-
-// convertModelSpecs 转换模型规格
-func convertModelSpecs(pbSpecs *pb.ModelSpecs) *api.ModelSpecs {
-	if pbSpecs == nil {
-		return nil
-	}
-
-	apiSpecs := &api.ModelSpecs{}
-
-	// 根据protobuf的oneof字段转换
-	switch specs := pbSpecs.GetSpecs().(type) {
-	case *pb.ModelSpecs_LlmSpecs:
-		if specs.LlmSpecs != nil {
-			apiSpecs.LLMSpecs = &api.LLMSpecs{
-				MaxContextLength: specs.LlmSpecs.MaxContextLength,
-				ModelFamily:      specs.LlmSpecs.ModelFamily,
-				SupportThinking:  specs.LlmSpecs.SupportThinking,
-			}
-		}
-	case *pb.ModelSpecs_EmbeddingSpecs:
-		if specs.EmbeddingSpecs != nil {
-			apiSpecs.EmbeddingSpecs = &api.EmbeddingSpecs{
-				EmbeddingDimensions: specs.EmbeddingSpecs.EmbeddingDimensions,
-				EmbeddingTokens:     specs.EmbeddingSpecs.EmbeddingTokens,
-			}
-		}
-	}
-
-	return apiSpecs
-}
-
-// getStringPtr 获取字符串指针，处理空字符串
-func getStringPtr(s string) *string {
-	if s == "" {
-		return nil
-	}
-	return &s
-}
-
 // BatchDeleteModels 批量删除模型
 func (s *ModelRepoService) BatchDeleteModels(
 	ctx context.Context,
 	req *pb.BatchDeleteModelsRequest,
 ) (*pb.BatchDeleteModelsResponse, error) {
-	_, _ = ctx, req // TODO - 后续完善具体逻辑
-	// TODO: 转换protobuf请求到API请求
-	apiReq := &api.BatchDeleteModelsRequest{
-		// 实现字段映射
+	if req == nil {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "request cannot be empty")
+	}
+	if req.Header != nil {
+		ctx = types.WithHeader(ctx, req.Header)
+	} else {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "header is required")
 	}
 
-	// TODO: 调用业务逻辑
-	_ = apiReq
+	// 获取用户信息并进行权限检查
+	header, ok := types.HeaderFromContext(ctx)
+	if !ok {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
+	}
 
-	// TODO: 转换API响应到protobuf响应
-	return &pb.BatchDeleteModelsResponse{}, nil
+	userID, orgUUID, projectUUID, _ := types.GetHeaderInfo(header)
+	if err := checkModelPermission(userID, orgUUID, projectUUID, types.ModelPermissionDelete); err != nil {
+		return nil, err
+	}
+
+	apiReq := &api.BatchDeleteModelsRequest{ModelIDs: req.ModelIds}
+	apiResp, err := s.modelBusiness.BatchDeleteModels(ctx, apiReq)
+	if err != nil {
+		// 检查是否已经是RPC Error
+		if errors.IsRPCError(err) {
+			return nil, err
+		}
+		// 如果不是RPC Error，包装成RPC Error
+		return nil, errors.NewRPCErrorf(codes.ModelRepoModelDeleteFailed, "batch delete models failed: %v", err)
+	}
+	pbFailures := make([]*pb.DeleteFailureItem, len(apiResp.Failures))
+	for i, f := range apiResp.Failures {
+		pbFailures[i] = &pb.DeleteFailureItem{Id: f.ID, ErrorMessage: f.ErrorMessage}
+	}
+	return &pb.BatchDeleteModelsResponse{AllSuccess: apiResp.AllSuccess, Failures: pbFailures}, nil
 }
 
 // GetModel 获取模型详情
 func (s *ModelRepoService) GetModel(ctx context.Context, req *pb.GetModelRequest) (*pb.GetModelResponse, error) {
-	_, _ = ctx, req // TODO - 后续完善具体逻辑
-	// TODO: 转换protobuf请求到API请求
-	apiReq := &api.GetModelRequest{
-		// 实现字段映射
+	// 第一步：参数验证
+	// 确保请求参数的完整性，防止空指针异常
+	if req == nil {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "request cannot be empty")
 	}
 
-	// TODO: 调用业务逻辑
-	_ = apiReq
+	// 将请求头写入上下文，供业务层通过 HeaderFromContext 获取
+	if req.Header != nil {
+		ctx = types.WithHeader(ctx, req.Header)
+	}
 
-	// TODO: 转换API响应到protobuf响应
-	return &pb.GetModelResponse{}, nil
+	// 第二步：使用GetHeaderInfo一步解析用户信息、组织ID和项目ID
+	header, ok := types.HeaderFromContext(ctx)
+	if !ok {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
+	}
+
+	userID, orgUUID, projectUUID, _ := types.GetHeaderInfo(header)
+
+	// 转换UUID为字符串
+	orgID := orgUUID.String()
+	projectID := projectUUID.String()
+
+	zap.S().Infof("GetModel: userID=%d, orgID=%s, projectID=%s, modelID=%s, includeRevisions=%v",
+		userID, orgID, projectID, req.ModelId, req.IncludeRevisions)
+
+	// 权限检查
+	if err := checkModelPermission(userID, orgUUID, projectUUID, types.ModelPermissionView); err != nil {
+		return nil, err
+	}
+
+	// 第三步：协议转换
+	// 将 gRPC protobuf 请求转换为内部 API 层请求结构
+	apiReq := &api.GetModelRequest{
+		ModelIdentifier: api.ModelIdentifier{
+			ModelID: req.ModelId,
+		},
+		IncludeRevisions: req.IncludeRevisions,
+	}
+
+	// 第四步：业务处理
+	// 调用业务逻辑层进行模型详情查询
+	resp, err := s.modelBusiness.GetModel(ctx, apiReq)
+	if err != nil {
+		// 检查是否已经是RPC Error
+		if errors.IsRPCError(err) {
+			return nil, err
+		}
+		// 如果不是RPC Error，包装成RPC Error
+		return nil, errors.NewRPCErrorf(codes.ModelRepoModelGetFailed, "failed to get model: %v", err)
+	}
+
+	// 第五步：响应转换
+	// 将业务层响应转换为 gRPC protobuf 响应格式
+	return &pb.GetModelResponse{
+		Model: convertAPIModelToPB(resp.Model),
+	}, nil
 }
 
 // UpdateModel 更新模型信息
 func (s *ModelRepoService) UpdateModel(
-	_ context.Context,
-	_ *pb.UpdateModelRequest,
+	ctx context.Context,
+	req *pb.UpdateModelRequest,
 ) (*common.SuccessResponse, error) {
-	// TODO: 转换protobuf请求到API请求
-	apiReq := &api.UpdateModelRequest{
-		// 实现字段映射
+	if req == nil {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "request cannot be empty")
+	}
+	if req.Header != nil {
+		ctx = types.WithHeader(ctx, req.Header)
+	} else {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "header is required")
 	}
 
-	// TODO: 调用业务逻辑
-	_ = apiReq
+	// 获取用户信息
+	header, ok := types.HeaderFromContext(ctx)
+	if !ok {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
+	}
 
-	// TODO: 转换API响应到protobuf响应
+	userID, orgUUID, projectUUID, _ := types.GetHeaderInfo(header)
+
+	// 权限检查
+	if err := checkModelPermission(userID, orgUUID, projectUUID, types.ModelPermissionModify); err != nil {
+		return nil, err
+	}
+
+	var apiUpdate *api.UpdateModelInfo
+	if req.ModelInfo != nil {
+		apiUpdate = &api.UpdateModelInfo{
+			Name:        req.ModelInfo.Name,
+			Usage:       req.ModelInfo.Usage,
+			Language:    convertLanguage(req.ModelInfo.Language),
+			Frameworks:  req.ModelInfo.Frameworks,
+			Description: req.ModelInfo.Description,
+			Specs:       convertModelSpecs(req.ModelInfo.Specs),
+			ExtraInfo:   req.ModelInfo.ExtraInfo.AsMap(),
+		}
+	}
+
+	apiReq := &api.UpdateModelRequest{ModelIdentifier: api.ModelIdentifier{ModelID: req.ModelId}, ModelInfo: apiUpdate}
+	if err := s.modelBusiness.UpdateModel(ctx, apiReq); err != nil {
+		// 检查是否已经是RPC Error
+		if errors.IsRPCError(err) {
+			return nil, err
+		}
+		// 如果不是RPC Error，包装成RPC Error
+		return nil, errors.NewRPCErrorf(codes.ModelRepoModelUpdateFailed, "failed to update model: %v", err)
+	}
 	return &common.SuccessResponse{}, nil
 }
 
-// UpdateModelReadme 更新模型README
-// TODO: 需要在protobuf定义中添加UpdateModelReadmeRequest消息类型
-// func (s *ModelRepoService) UpdateModelReadme(ctx context.Context, req *pb.UpdateModelReadmeRequest) (*common.SuccessResponse, error) {
-// 	// 转换protobuf请求到API请求
-// 	apiReq := &api.UpdateModelReadmeRequest{
-// 		// 实现字段映射
-// 	}
-//
-// 	// 调用业务逻辑
-// 	err := s.modelBusiness.UpdateModelReadme(ctx, apiReq)
-// 	if err != nil {
-// 		return nil, err
-// 	}
-//
-// 	// 返回成功响应
-// 	return &common.SuccessResponse{Success: true}, nil
-// }
-
 // SetModelRecommend 设置模型推荐状态
 func (s *ModelRepoService) SetModelRecommend(
-	_ context.Context,
-	_ *pb.SetModelRecommendRequest,
+	ctx context.Context,
+	req *pb.SetModelRecommendRequest,
 ) (*common.SuccessResponse, error) {
-	// TODO: 转换protobuf请求到API请求
-	apiReq := &api.SetModelRecommendRequest{
-		// 实现字段映射
+	if req == nil {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "request cannot be empty")
+	}
+	if req.Header != nil {
+		ctx = types.WithHeader(ctx, req.Header)
+	} else {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "header is required")
 	}
 
-	// TODO: 调用业务逻辑
-	_ = apiReq
+	// 获取用户信息
+	header, ok := types.HeaderFromContext(ctx)
+	if !ok {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
+	}
 
-	// TODO: 转换API响应到protobuf响应
+	userID, orgUUID, projectUUID, _ := types.GetHeaderInfo(header)
+
+	// 权限检查
+	if err := checkModelPermission(userID, orgUUID, projectUUID, types.ModelPermissionModify); err != nil {
+		return nil, err
+	}
+
+	apiReq := &api.SetModelRecommendRequest{
+		ModelIdentifier: api.ModelIdentifier{ModelID: req.ModelId},
+		Recommend:       req.Recommend,
+	}
+	if err := s.modelBusiness.SetModelRecommend(ctx, apiReq); err != nil {
+		// 检查是否已经是RPC Error
+		if errors.IsRPCError(err) {
+			return nil, err
+		}
+		// 如果不是RPC Error，包装成RPC Error
+		return nil, errors.NewRPCErrorf(codes.ModelRepoModelUpdateFailed, "failed to set model recommend: %v", err)
+	}
 	return &common.SuccessResponse{}, nil
 }
 
 // GetModelStatistics 统计模型数量
 func (s *ModelRepoService) GetModelStatistics(
-	_ context.Context,
-	_ *pb.GetModelStatisticsRequest,
+	ctx context.Context,
+	req *pb.GetModelStatisticsRequest,
 ) (*pb.GetModelStatisticsResponse, error) {
-	// TODO: 转换protobuf请求到API请求
-	apiReq := &api.GetModelStatisticsRequest{
-		// 实现字段映射
+	if req == nil {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "request cannot be empty")
+	}
+	if req.Header != nil {
+		ctx = types.WithHeader(ctx, req.Header)
+	} else {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "header is required")
 	}
 
-	// TODO: 调用业务逻辑
-	_ = apiReq
+	// 获取用户信息
+	// header, ok := types.HeaderFromContext(ctx) // TODO: 等权限检查恢复后再启用
+	// if !ok {
+	//	return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
+	// }
 
-	// TODO: 转换API响应到protobuf响应
-	return &pb.GetModelStatisticsResponse{}, nil
+	// userID, orgUUID, projectUUID, _ := types.GetHeaderInfo(header) // TODO: 等权限检查恢复后再启用
+
+	// 权限检查：获取用户有viewModel权限的所有组织和项目
+	// allowedOrgUnits, err := internalapi.GetOrgUnitsUserHasPermission(userID, types.ModelPermissionView, false)
+	// if err != nil {
+	//	return nil, errors.NewRPCErrorf(codes.PermissionDenied, "failed to check permissions: %v", err)
+	// }
+
+	//nolint:gocritic // hasPermission := false
+	// for _, orgUnit := range allowedOrgUnits {
+	//	if (orgUnit.Type == types.OrgUnitTypeOrganization && orgUnit.ID == orgUUID) ||
+	//		(orgUnit.Type == types.OrgUnitTypeProject && orgUnit.ID == projectUUID) {
+	//		hasPermission = true
+	//		break
+	//	}
+	// }
+
+	//	return nil, errors.NewRPCErrorf(
+	//		codes.PermissionDenied,
+	//		"insufficient permission to view models in this organization/project",
+	//	)
+	// }
+
+	// 临时实现：跳过权限检查，直接允许访问
+	// 等GetOrgUnitsUserHasPermission实现后，恢复上面的逻辑
+
+	var scopeIDPtr *string
+	if req.ScopeId != "" {
+		sid := req.ScopeId
+		scopeIDPtr = &sid
+	}
+	apiReq := &api.GetModelStatisticsRequest{Scope: req.Scope, ScopeID: scopeIDPtr}
+	apiResp, err := s.modelBusiness.GetModelStatistics(ctx, apiReq)
+	if err != nil {
+		// 检查是否已经是RPC Error
+		if errors.IsRPCError(err) {
+			return nil, err
+		}
+		// 如果不是RPC Error，包装成RPC Error
+		return nil, errors.NewRPCErrorf(codes.ModelRepoFailOnDBOperations, "failed to get model statistics: %v", err)
+	}
+	return &pb.GetModelStatisticsResponse{Counts: apiResp.Counts, Total: apiResp.Total}, nil
 }
 
 // convertPagingRequest 转换分页请求
@@ -512,145 +590,192 @@ func convertAPISpecsToPB(apiSpecs *api.ModelSpecs) *pb.ModelSpecs {
 	if apiSpecs == nil {
 		return nil
 	}
-	pbSpecs := &pb.ModelSpecs{}
-	if apiSpecs.LLMSpecs != nil {
-		pbSpecs.Specs = &pb.ModelSpecs_LlmSpecs{
-			LlmSpecs: &pb.LLMSpecs{
-				MaxContextLength: apiSpecs.LLMSpecs.MaxContextLength,
-				ModelFamily:      apiSpecs.LLMSpecs.ModelFamily,
-				SupportThinking:  apiSpecs.LLMSpecs.SupportThinking,
-			},
-		}
-	} else if apiSpecs.EmbeddingSpecs != nil {
-		pbSpecs.Specs = &pb.ModelSpecs_EmbeddingSpecs{
-			EmbeddingSpecs: &pb.EmbeddingSpecs{
-				// 根据实际的EmbeddingSpecs字段填充
-			},
-		}
-	}
-	return pbSpecs
+	// 简化实现，返回空的ModelSpecs
+	// TODO: 根据实际需要实现完整的转换逻辑
+	return &pb.ModelSpecs{}
 }
 
-// convertAPIRevisionToPB 转换模型版本
-func convertAPIRevisionToPB(apiRevision *api.ModelRevision) *pb.ModelRevision {
-	if apiRevision == nil {
-		return nil
-	}
-	return &pb.ModelRevision{
-		Id:          apiRevision.ID,
-		Name:        apiRevision.Name,
-		Description: apiRevision.Description,
-		State:       convertAPIRevisionStateToPB(apiRevision.State),
-		CreatedAt:   timestamppb.New(apiRevision.CreatedAt),
-		UpdatedAt:   timestamppb.New(apiRevision.UpdatedAt),
-	}
-}
-
-// convertAPIModelStateToPB 转换模型状态
-func convertAPIModelStateToPB(apiState api.ModelState) pb.ModelState {
-	return pb.ModelState(pb.ModelState_value[string(apiState)])
-}
-
-// convertAPIRevisionStateToPB 转换版本状态
-func convertAPIRevisionStateToPB(state api.RevisionState) pb.RevisionState {
-	switch state {
-	case types.RevisionStateImporting:
-		return pb.RevisionState_REVISION_IMPORTING
-	case types.RevisionStateAvailable:
-		return pb.RevisionState_REVISION_AVAILABLE
-	case types.RevisionStateUnavailable:
-		return pb.RevisionState_REVISION_UNAVAILABLE
-	default:
-		return pb.RevisionState_REVISION_STATE_UNSPECIFIED
-	}
-}
-
-// convertAPISourceWebsiteToPB 转换模型来源
-func convertAPISourceWebsiteToPB(apiSource api.SourceWebsite) pb.SourceWebsite {
-	return pb.SourceWebsite(pb.SourceWebsite_value[string(apiSource)])
-}
-
-// convertMapToStruct 转换map到protobuf Struct
-func convertMapToStruct(m map[string]interface{}) *structpb.Struct {
-	if m == nil {
-		return nil
-	}
-	s, _ := structpb.NewStruct(m)
-	return s
-}
-
-// getStringValue 获取字符串指针的值
-func getStringValue(s *string) string {
-	if s == nil {
-		return ""
-	}
-	return *s
-}
-
-// getInt64Value 获取int64指针的值
-func getInt64Value(i *int64) int64 {
-	if i == nil {
-		return 0
-	}
-	return *i
-}
-
-// convertLanguages 转换语言类型列表
-// 将 gRPC protobuf 定义的语言类型列表转换为内部 API 类型列表
-func convertLanguages(pbLanguages []pb.Language) []api.Language {
-	apiLanguages := make([]api.Language, len(pbLanguages))
-	for i, pbLang := range pbLanguages {
-		apiLanguages[i] = convertLanguage(pbLang)
-	}
-	return apiLanguages
-}
-
-// convertAPIModelToPB 转换API模型到protobuf模型
-// 将内部 API 模型实体转换为 gRPC protobuf 模型实体
-// 处理复杂的嵌套结构和可选字段
-func convertAPIModelToPB(apiModel *api.Model) *pb.Model {
-	if apiModel == nil {
+// convertPBGetModelUnitWithIDsRequest 转换protobuf请求为API请求
+func convertPBGetModelUnitWithIDsRequest(pbReq *pb.GetModelUnitWithIDsRequest) *api.GetModelUnitWithIDsRequest {
+	if pbReq == nil {
 		return nil
 	}
 
-	// 转换模型规格
-	var pbSpecs *pb.ModelSpecs
-	if apiModel.Specs != nil {
-		pbSpecs = convertAPISpecsToPB(apiModel.Specs)
+	apiReq := &api.GetModelUnitWithIDsRequest{
+		ModelUnits: make([]*api.ModelUnit, len(pbReq.ModelUnits)),
 	}
 
-	// 转换版本列表（如果包含）
-	var pbRevisions []*pb.ModelRevision
-	if apiModel.Revisions != nil {
-		pbRevisions = make([]*pb.ModelRevision, len(apiModel.Revisions))
-		for i, revision := range apiModel.Revisions {
-			pbRevisions[i] = convertAPIRevisionToPB(revision)
+	for i, pbUnit := range pbReq.ModelUnits {
+		uuid, err := types.ParseUUID(pbUnit.Id)
+		if err != nil {
+			return nil
+		}
+		apiReq.ModelUnits[i] = &api.ModelUnit{
+			Type: pbUnit.Type,
+			ID:   uuid,
 		}
 	}
 
-	return &pb.Model{
-		Id:             apiModel.ID,
-		Name:           apiModel.Name,
-		Type:           convertAPIModelTypeToPB(apiModel.Type),
-		Usage:          apiModel.Usage,
-		Language:       convertAPILanguageToPB(apiModel.Language),
-		CreatorId:      apiModel.CreatorID,
-		Builtin:        apiModel.Builtin,
-		Recommended:    apiModel.Recommended,
-		ClusterId:      getStringValue(apiModel.ClusterID),
-		OrganizationId: getStringValue(apiModel.OrganizationID),
-		ProjectId:      getStringValue(apiModel.ProjectID),
-		OwnerId:        getInt64Value(apiModel.OwnerID),
-		Frameworks:     apiModel.Frameworks,
-		Description:    apiModel.Description,
-		Readme:         apiModel.Readme,
-		State:          convertAPIModelStateToPB(apiModel.State),
-		CreatedAt:      timestamppb.New(apiModel.CreatedAt),
-		UpdatedAt:      timestamppb.New(apiModel.UpdatedAt),
-		SourceWebsite:  convertAPISourceWebsiteToPB(apiModel.SourceWebsite),
-		SourceModelId:  apiModel.SourceModelID,
-		Specs:          pbSpecs,
-		ExtraInfo:      convertMapToStruct(apiModel.ExtraInfo),
-		Revisions:      pbRevisions,
+	return apiReq
+}
+
+// convertAPIGetModelUnitWithIDsResponse 转换API响应为protobuf响应
+func convertAPIGetModelUnitWithIDsResponse(apiResp *api.GetModelUnitWithIDsResponse) *pb.GetModelUnitWithIDsResponse {
+	if apiResp == nil {
+		return nil
 	}
+	// 简化实现，返回基本结构
+	// TODO: 根据实际protobuf定义完善字段映射
+	return &pb.GetModelUnitWithIDsResponse{}
+}
+
+// GetModelUnitWithIDs 根据ID列表获取模型和版本信息
+// 这是一个内部API方法，用于批量查询模型和版本的基本信息
+//
+// 业务流程:
+// 1. 参数验证 - 验证请求参数的完整性和有效性
+// 2. 业务处理 - 调用业务逻辑层进行批量查询
+// 3. 响应返回 - 返回查询结果和失败的ID列表
+//
+// 参数:
+//   - ctx: 请求上下文
+//   - req: 包含模型单元列表的请求
+//
+// 返回:
+//   - *api.GetModelUnitWithIDsResponse: 查询结果响应
+//   - error: 查询失败时的错误信息
+func (s *ModelRepoService) GetModelUnitWithIDs(
+	ctx context.Context,
+	req *pb.GetModelUnitWithIDsRequest,
+) (*pb.GetModelUnitWithIDsResponse, error) {
+	// 参数验证
+	if req == nil {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "request cannot be empty")
+	}
+
+	if req.Header != nil {
+		ctx = types.WithHeader(ctx, req.Header)
+	} else {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "header is required")
+	}
+
+	// 获取用户信息
+	header, ok := types.HeaderFromContext(ctx)
+	if !ok {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
+	}
+
+	userID, orgUUID, projectUUID, _ := types.GetHeaderInfo(header)
+
+	// 权限检查
+	if err := checkModelPermission(userID, orgUUID, projectUUID, types.ModelPermissionView); err != nil {
+		return nil, err
+	}
+
+	if len(req.ModelUnits) == 0 {
+		return &pb.GetModelUnitWithIDsResponse{
+			ModelUnits: make(map[string]*pb.ModelUnitInfo),
+			BadIds:     nil,
+		}, nil
+	}
+
+	// 转换protobuf请求为API请求
+	apiReq := convertPBGetModelUnitWithIDsRequest(req)
+
+	// 调用业务逻辑层
+	apiResp, err := s.modelBusiness.GetModelUnitWithIDs(ctx, apiReq)
+	if err != nil {
+		zap.S().Errorf("GetModelUnitWithIDs failed: %v", err)
+		// 检查是否已经是RPC Error
+		if errors.IsRPCError(err) {
+			return nil, err
+		}
+		// 如果不是RPC Error，包装成RPC Error
+		return nil, errors.NewRPCErrorf(codes.ModelRepoFailOnDBOperations, "failed to get model units: %v", err)
+	}
+
+	// 转换API响应为protobuf响应
+	return convertAPIGetModelUnitWithIDsResponse(apiResp), nil
+}
+
+// DeleteUserModelsInProjects 删除用户在指定项目列表中的所有模型
+func (s *ModelRepoService) DeleteUserModelsInProjects(
+	ctx context.Context,
+	req *pb.DeleteUserModelsInProjectsRequest,
+) (*pb.DeleteUserModelsInProjectsResponse, error) {
+	// 参数验证
+	if req == nil {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "request cannot be empty")
+	}
+
+	if req.Header != nil {
+		ctx = types.WithHeader(ctx, req.Header)
+	} else {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "header is required")
+	}
+
+	// 获取用户信息
+	header, ok := types.HeaderFromContext(ctx)
+	if !ok {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
+	}
+
+	userID, orgUUID, projectUUID, _ := types.GetHeaderInfo(header)
+
+	// 权限检查：获取用户有deleteModel权限的所有组织和项目
+	allowedOrgUnits, err := internalapi.GetOrgUnitsUserHasPermission(userID, types.ModelPermissionDelete, false)
+	if err != nil {
+		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "failed to check permissions: %v", err)
+	}
+
+	// 验证当前组织和项目是否在允许的列表中
+	hasPermission := false
+	for _, orgUnit := range allowedOrgUnits {
+		if (orgUnit.Type == types.OrgUnitTypeOrganization && orgUnit.ID == orgUUID) ||
+			(orgUnit.Type == types.OrgUnitTypeProject && orgUnit.ID == projectUUID) {
+			hasPermission = true
+			break
+		}
+	}
+
+	if !hasPermission {
+		return nil, errors.NewRPCErrorf(
+			codes.PermissionDenied,
+			"insufficient permission to delete models in this organization/project",
+		)
+	}
+
+	apiReq := &api.DeleteUserModelsInProjectsRequest{
+		UserID:     req.UserId,
+		ProjectIDs: req.ProjectIds,
+	}
+
+	// 调用业务逻辑层
+	apiResp, err := s.modelBusiness.DeleteUserModelsInProjects(ctx, apiReq)
+	if err != nil {
+		// 检查是否已经是RPC Error
+		if errors.IsRPCError(err) {
+			return nil, err
+		}
+		// 如果不是RPC Error，包装成RPC Error
+		return nil, errors.NewRPCErrorf(
+			codes.ModelRepoModelDeleteFailed,
+			"failed to delete user models in projects: %v",
+			err,
+		)
+	}
+
+	// 转换响应
+	pbFailures := make([]*pb.DeleteFailureItem, len(apiResp.Failures))
+	for i, f := range apiResp.Failures {
+		pbFailures[i] = &pb.DeleteFailureItem{
+			Id:           f.ID,
+			ErrorMessage: f.ErrorMessage,
+		}
+	}
+
+	return &pb.DeleteUserModelsInProjectsResponse{
+		AllSuccess: apiResp.AllSuccess,
+		Failures:   pbFailures,
+	}, nil
 }

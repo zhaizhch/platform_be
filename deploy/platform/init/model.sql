@@ -6,7 +6,7 @@
 -- Insert built-in model data into models table
 INSERT INTO models (
     id, name, type, usage, language, creator_id,
-    builtin, recommended, cluster_id, organization_id, project_id, owner_id,
+    builtin, recommended, cluster_id, organization_id, project_id, owner_id, owner_type,
     frameworks, description, readme, state,
     source_website, source_model_id, 
     specs, extra_info
@@ -23,10 +23,11 @@ INSERT INTO models (
     
     true,                                                -- builtin
     true,                                                -- recommended
-    '00000000-0000-0000-0000-000000000000'::UUID,       -- cluster_id
+    '00000000-0000-0000-0000-000000000001'::UUID,       -- cluster_id
     NULL,                                                -- organization_id
     NULL,                                                -- project_id
     NULL,                                                -- owner_id
+    4,                                                   -- owner_type (PLATFORM)
     
     '["pytorch", "transformers"]'::JSONB,                -- frameworks
     'DeepSeek基于Qwen-32B蒸馏的高性能开源大语言模型',        -- description
@@ -57,10 +58,11 @@ INSERT INTO models (
     
     true,                                                -- builtin
     true,                                                -- recommended
-    '00000000-0000-0000-0000-000000000000'::UUID,       -- cluster_id
+    '00000000-0000-0000-0000-000000000001'::UUID,       -- cluster_id
     NULL,                                                -- organization_id
     NULL,                                                -- project_id
     NULL,                                                -- owner_id
+    4,                                                   -- owner_type (PLATFORM)
     
     '["pytorch", "transformers"]'::JSONB,                -- frameworks
     'DeepSeek基于LLaMA-70B蒸馏的高性能开源大语言模型',       -- description
@@ -91,10 +93,11 @@ INSERT INTO models (
     
     true,                                                -- builtin
     true,                                                -- recommended
-    '00000000-0000-0000-0000-000000000000'::UUID,       -- cluster_id
+    '00000000-0000-0000-0000-000000000001'::UUID,       -- cluster_id
     NULL,                                                -- organization_id
     NULL,                                                -- project_id
     NULL,                                                -- owner_id
+    4,                                                   -- owner_type (PLATFORM)
     
     '["pytorch", "transformers"]'::JSONB,                -- frameworks
     'Qwen团队开发的高性能开源大语言模型',                    -- description
@@ -129,10 +132,11 @@ INSERT INTO models (
     
     true,                                                -- builtin
     true,                                                -- recommended
-    '00000000-0000-0000-0000-000000000000'::UUID,       -- cluster_id
+    '00000000-0000-0000-0000-000000000001'::UUID,       -- cluster_id
     NULL,                                                -- organization_id
     NULL,                                                -- project_id
     NULL,                                                -- owner_id
+    4,                                                   -- owner_type (PLATFORM)
     
     '["pytorch", "transformers"]'::JSONB,                -- frameworks
     '多语言轻量级文本向量模型，适用于检索与相似度计算',         -- description
@@ -161,10 +165,11 @@ INSERT INTO models (
     
     true,                                                -- builtin
     true,                                                -- recommended
-    '00000000-0000-0000-0000-000000000000'::UUID,       -- cluster_id
+    '00000000-0000-0000-0000-000000000001'::UUID,       -- cluster_id
     NULL,                                                -- organization_id
     NULL,                                                -- project_id
     NULL,                                                -- owner_id
+    4,                                                   -- owner_type (PLATFORM)
     
     '["pytorch", "transformers"]'::JSONB,                -- frameworks
     '多语言轻量级文本重排序模型，适用于搜索优化与RAG场景',      -- description

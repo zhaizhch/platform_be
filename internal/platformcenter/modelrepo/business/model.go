@@ -6,7 +6,7 @@ package business
 import (
 	"context"
 	"errors"
-	"strings"
+	"fmt"
 	"time"
 
 	interapi "gitlab.bjuci.io/platform-be/internal/api"
@@ -25,6 +25,7 @@ import (
 
 // modelBusiness 模型业务逻辑实现
 // 实现ModelBusiness接口，提供模型相关的所有业务操作
+// ModelBusinessImpl 模型业务逻辑实现
 type modelBusiness struct {
 	modelRepo      repo.ModelRepo         // 模型数据访问层接口
 	revisionRepo   repo.ModelRevisionRepo // 模型版本数据访问层接口
@@ -144,6 +145,7 @@ func (b *modelBusiness) CreateModel(
 
 	// 5: 处理导入方法
 	// 根据不同的导入方式进行相应的业务处理（下载、复制、另存为）
+	// 这里会调用worker或者工单系统
 	if err := b.handleImportMethod(req); err != nil {
 		tx.Rollback()
 		// 导入方法处理失败，根据具体导入方式返回相应错误码
@@ -328,7 +330,7 @@ func (b *modelBusiness) createRevisionEntity(
 	revisionEntity.ModelID = modelID
 
 	// 创建版本源实体，用于记录版本的来源和状态信息
-	sourceEntity, err := b.createRevisionSource(revisionReq)
+	sourceEntity, err := b.createRevisionSource(req)
 	if err != nil {
 		return nil, commonerrors.NewRPCErrorf(
 			codes.ModelRepoRevisionSourceCreateFailed,
@@ -339,11 +341,11 @@ func (b *modelBusiness) createRevisionEntity(
 	zap.S().Debugf("Creating source entity in model.go with ID: %s", sourceEntity.ID.String())
 
 	// 先持久化版本源实体
-	if err := tx.Create(sourceEntity).Error; err != nil {
+	if dbErr := tx.Create(sourceEntity).Error; dbErr != nil {
 		return nil, commonerrors.NewRPCErrorf(
 			codes.ModelRepoRevisionSourceCreateFailed,
 			"failed to persist revision source: %v",
-			err,
+			dbErr,
 		)
 	}
 	zap.S().Debugf("Source entity created successfully in model.go with ID: %s", sourceEntity.ID.String())
@@ -391,7 +393,7 @@ func (b *modelBusiness) createRevisionEntity(
 //   - *domain.ModelRevisionSourceEntity: 创建的版本源实体
 //   - error: 创建失败时的错误信息
 func (b *modelBusiness) createRevisionSource(
-	req *api.CreateModelRevisionRequest,
+	req *api.CreateModelRequest,
 ) (*domain.ModelRevisionSourceEntity, error) {
 	now := time.Now()
 
@@ -406,31 +408,48 @@ func (b *modelBusiness) createRevisionSource(
 	}
 
 	// 根据版本信息设置源相关字段
-	if req.Revision == nil {
+	if req.RevisionInfo == nil {
 		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "revision info is required")
 	}
 
 	// 设置源版本标识符（如git tag、版本号等）
-	if req.Revision.SourceVersion != "" {
-		sourceEntity.SourceVersion = &req.Revision.SourceVersion
+	if req.RevisionInfo.SourceVersion != nil && *req.RevisionInfo.SourceVersion != "" {
+		sourceEntity.SourceVersion = req.RevisionInfo.SourceVersion
 	} else {
-		// TODO 未指定版本时，获取最新的commit id作为版本号
+		// TODO 未指定版本时，获取最新的commit id作为版本号，需要调用worker的Python sdk获取
 		latestCommitID := "latestCommitId"
 		sourceEntity.SourceVersion = &latestCommitID
 	}
 
-	// 根据导入方法设置初始状态
-	switch req.Revision.ImportMethod {
+	// 根据导入方法设置初始状态和文件存储路径
+	switch req.RevisionInfo.ImportMethod {
 	case types.ImportMethodDownload:
 		// 下载方式：初始状态为正在下载
 		sourceEntity.Status = string(types.RevisionSourceStatusDownloading)
+		// 使用ModelInfo中的SourceModelID和RevisionInfo中的SourceVersion设置下载方式的文件存储路径
+		if req.RevisionInfo.SourceVersion != nil && *req.RevisionInfo.SourceVersion != "" && req.ModelInfo != nil &&
+			req.ModelInfo.SourceModelID != "" {
+			sourceEntity.FileStoragePath = BuildDownloadModelStoragePath(
+				req.ModelInfo.SourceModelID,
+				*req.RevisionInfo.SourceVersion,
+			)
+		}
 	case types.ImportMethodManualCopy:
-		// 手动复制：发起工单，初始状态为待接受
-		sourceEntity.Status = "SomeStatusFromTicketManagerFromCommon" // TODO update to ticket status
+		// 手动复制：发起工单，初始状态为正在下载（等待工单处理）
+		sourceEntity.Status = string(types.RevisionSourceStatusDownloading) // TODO update to ticket status
+		// 手动复制使用上传路径格式
+		sourceEntity.FileStoragePath = BuildUploadModelStoragePath(sourceEntity.ID)
 	case types.ImportMethodSaveAs:
-		// 另存为：直接设置为导入中
-		sourceEntity.Status = string(types.RevisionStateImporting)
+		// 另存为：初始状态为正在下载（等待文件复制）
+		sourceEntity.Status = string(types.RevisionSourceStatusDownloading) // TODO update to job status
+		// 另存为使用上传路径格式
+		sourceEntity.FileStoragePath = BuildUploadModelStoragePath(sourceEntity.ID)
 	}
+
+	// 设置默认的TotalSize和Files字段，避免验证失败
+	// 在模型创建阶段，这些字段通常为空，会在后续的文件处理过程中更新
+	sourceEntity.TotalSize = 0
+	sourceEntity.Files = []byte("{}") // 默认空对象
 
 	return sourceEntity, nil
 }
@@ -563,6 +582,8 @@ func (b *modelBusiness) handleSaveAsMethod(_ *api.CreateModelRequest) error {
 // 返回:
 //   - *api.GetModelResponse: 模型详细信息
 //   - error: 查询失败时的错误信息
+//
+//nolint:gocyclo // 获取模型的业务逻辑复杂，包含多种验证和处理分支
 func (b *modelBusiness) GetModel(ctx context.Context, req *api.GetModelRequest) (*api.GetModelResponse, error) {
 	if req == nil {
 		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "get model request is nil")
@@ -595,6 +616,38 @@ func (b *modelBusiness) GetModel(ctx context.Context, req *api.GetModelRequest) 
 		return nil, commonerrors.NewRPCErrorf(codes.ModelRepoModelNotFound, "model not found")
 	}
 
+	// 获取用户信息进行权限校验
+	userInfo := getUserInfoFromContext(ctx)
+	currentProjectID := getCurrentProjectIDFromContext(ctx)
+	currentOrgID := getCurrentOrgIDFromContext(ctx)
+
+	// 权限校验：检查用户是否有权限访问该模型
+	if userInfo != nil && userInfo["id"] != "" {
+		// TODO: 调用auth接口验证用户权限
+		// 临时实现：检查模型是否属于用户可见的组织或项目
+		var currentOrgIDPtr, currentProjectIDPtr *string
+		if currentOrgID != "" {
+			currentOrgIDPtr = &currentOrgID
+		}
+		if currentProjectID != "" {
+			currentProjectIDPtr = &currentProjectID
+		}
+		if !b.isModelAccessible(entity, userInfo, currentOrgIDPtr, currentProjectIDPtr) {
+			return nil, commonerrors.NewRPCErrorf(
+				codes.PermissionDenied,
+				"insufficient permissions to access this model",
+			)
+		}
+	}
+
+	// TODO 验证组织或者项目是否存在（不必active）
+	// if entity.OrganizationID != nil && !b.orgRepo.IsOrgExist(ctx, b.db, entity.OrganizationID) {
+	// 	return nil, commonerrors.NewRPCErrorf(codes.ModelRepoOrgNotFound, "organization not found")
+	// }
+	// if entity.ProjectID != nil && !b.projectRepo.IsProjectExist(ctx, b.db, entity.ProjectID) {
+	// 	return nil, commonerrors.NewRPCErrorf(codes.ModelRepoProjectNotFound, "project not found")
+	// }
+
 	// 将Domain实体转换为API响应
 	apiModel, err := b.modelMapper.ToAPI(entity)
 	if err != nil {
@@ -603,6 +656,41 @@ func (b *modelBusiness) GetModel(ctx context.Context, req *api.GetModelRequest) 
 			"failed to convert entity to api: %v",
 			err,
 		)
+	}
+
+	// 补全mapper未处理的字段
+	if err := b.enrichModelWithAdditionalInfo(ctx, apiModel); err != nil {
+		return nil, commonerrors.NewRPCErrorf(
+			codes.ModelRepoFailOnDBOperations,
+			"failed to enrich model with additional info: %v",
+			err,
+		)
+	}
+
+	// 如果需要包含版本信息，则查询模型的所有版本
+	if req.IncludeRevisions {
+		// 查询模型的所有版本
+		listReq := &api.ListModelRevisionsRequest{
+			ModelID: req.ModelID,
+		}
+		revisionEntities, err := b.revisionRepo.ListModelRevisions(ctx, b.db, listReq)
+		if err != nil {
+			// 版本查询失败不应该影响模型基本信息的返回，记录警告日志
+			zap.S().Warnf("Failed to get revisions for model %s: %v", req.ModelID, err)
+		} else {
+			// 转换版本实体为API格式
+			apiRevisions := make([]*api.ModelRevision, len(revisionEntities))
+			for i, revisionEntity := range revisionEntities {
+				apiRevision, err := b.revisionMapper.ToAPI(revisionEntity)
+				if err != nil {
+					zap.S().Warnf("Failed to convert revision entity to API for revision %s: %v",
+						revisionEntity.ID.String(), err)
+					continue
+				}
+				apiRevisions[i] = apiRevision
+			}
+			apiModel.Revisions = apiRevisions
+		}
 	}
 
 	return &api.GetModelResponse{
@@ -630,6 +718,29 @@ func (b *modelBusiness) UpdateModel(ctx context.Context, req *api.UpdateModelReq
 	uuid, err := types.ParseUUID(req.ModelID)
 	if err != nil {
 		return commonerrors.NewRPCErrorf(codes.InvalidArguments, "invalid model id: %v", err)
+	}
+
+	// 权限校验
+	userInfo := getUserInfoFromContext(ctx)
+	currentOrgID := getCurrentOrgIDFromContext(ctx)
+	currentProjectID := getCurrentProjectIDFromContext(ctx)
+
+	var currentOrgIDPtr, currentProjectIDPtr *string
+	if currentOrgID != "" {
+		currentOrgIDPtr = &currentOrgID
+	}
+	if currentProjectID != "" {
+		currentProjectIDPtr = &currentProjectID
+	}
+	hasPermission, err := b.hasModelPermission(
+		ctx, req.ModelID, userInfo, domain.PermissionModify,
+		currentOrgIDPtr, currentProjectIDPtr,
+	)
+	if err != nil {
+		return err
+	}
+	if !hasPermission {
+		return commonerrors.NewRPCErrorf(codes.PermissionDenied, "insufficient permission to update model")
 	}
 
 	// 获取现有模型
@@ -674,70 +785,6 @@ func (b *modelBusiness) UpdateModel(ctx context.Context, req *api.UpdateModelReq
 	return nil
 }
 
-// UpdateModelReadme 更新模型README
-// 专门用于更新模型的README文档内容
-// 参数:
-//   - ctx: 上下文
-//   - req: 更新README请求，包含模型ID和新的README内容
-//
-// 返回:
-//   - error: 更新失败时的错误信息
-func (b *modelBusiness) UpdateModelReadme(ctx context.Context, req *api.UpdateModelReadmeRequest) error {
-	if req == nil {
-		return commonerrors.NewRPCErrorf(codes.InvalidArguments, "update model readme request is nil")
-	}
-	if req.ModelID == "" {
-		return commonerrors.NewRPCErrorf(codes.InvalidArguments, "model id is empty")
-	}
-
-	// 解析UUID
-	uuid, err := types.ParseUUID(req.ModelID)
-	if err != nil {
-		return commonerrors.NewRPCErrorf(codes.InvalidArguments, "invalid model id: %v", err)
-	}
-
-	// 获取现有模型
-	existingEntity, err := b.modelRepo.GetModelByID(ctx, b.db, &uuid)
-	if err != nil {
-		// 检查是否是哨兵错误
-		if errors.Is(err, interapi.ErrValidation) {
-			return commonerrors.NewRPCErrorf(codes.InvalidArguments, "validation failed: %v", err)
-		}
-		if errors.Is(err, interapi.ErrInternal) {
-			return commonerrors.NewRPCErrorf(codes.ModelRepoFailOnDBOperations, "internal error: %v", err)
-		}
-		return commonerrors.NewRPCErrorf(codes.ModelRepoFailOnDBOperations, "failed to get existing model: %v", err)
-	}
-
-	if existingEntity == nil {
-		return commonerrors.NewRPCErrorf(codes.ModelRepoModelNotFound, "model not found")
-	}
-
-	// 应用README更新请求到现有实体
-	if mapErr := b.modelMapper.UpdateReadmeRequestToEntity(req, existingEntity); mapErr != nil {
-		return commonerrors.NewRPCErrorf(
-			codes.ModelRepoMapperToEntityFailed,
-			"failed to apply readme update to entity: %v",
-			mapErr,
-		)
-	}
-
-	// 调用Repository层更新模型
-	_, err = b.modelRepo.UpdateModel(ctx, b.db, existingEntity)
-	if err != nil {
-		// 检查是否是哨兵错误
-		if errors.Is(err, interapi.ErrValidation) {
-			return commonerrors.NewRPCErrorf(codes.InvalidArguments, "validation failed: %v", err)
-		}
-		if errors.Is(err, interapi.ErrInternal) {
-			return commonerrors.NewRPCErrorf(codes.ModelRepoFailOnDBOperations, "internal error: %v", err)
-		}
-		return commonerrors.NewRPCErrorf(codes.ModelRepoModelUpdateFailed, "failed to update model readme: %v", err)
-	}
-
-	return nil
-}
-
 // DeleteModel 删除模型
 // 根据模型ID删除指定模型，同时会级联删除相关的版本信息
 // 参数:
@@ -757,6 +804,29 @@ func (b *modelBusiness) DeleteModel(ctx context.Context, id string) error {
 		return commonerrors.NewRPCErrorf(codes.InvalidArguments, "invalid model id: %v", err)
 	}
 
+	// 权限校验
+	userInfo := getUserInfoFromContext(ctx)
+	currentOrgID := getCurrentOrgIDFromContext(ctx)
+	currentProjectID := getCurrentProjectIDFromContext(ctx)
+
+	var currentOrgIDPtr, currentProjectIDPtr *string
+	if currentOrgID != "" {
+		currentOrgIDPtr = &currentOrgID
+	}
+	if currentProjectID != "" {
+		currentProjectIDPtr = &currentProjectID
+	}
+	hasPermission, err := b.hasModelPermission(
+		ctx, id, userInfo, domain.PermissionDelete,
+		currentOrgIDPtr, currentProjectIDPtr,
+	)
+	if err != nil {
+		return err
+	}
+	if !hasPermission {
+		return commonerrors.NewRPCErrorf(codes.PermissionDenied, "insufficient permission to delete model")
+	}
+
 	// 调用Repository层删除模型
 	if err := b.modelRepo.DeleteModel(ctx, b.db, &uuid); err != nil {
 		// 检查是否是哨兵错误
@@ -772,41 +842,6 @@ func (b *modelBusiness) DeleteModel(ctx context.Context, id string) error {
 	return nil
 }
 
-// processPagingParams 处理分页参数
-// 复用common.types.NewPagingFromRequest逻辑，确保一致性
-func (b *modelBusiness) processPagingParams(
-	paging *common.PagingRequest,
-) (pageNo, pageSize int32, sort, order string) {
-	// 复用通用的分页处理逻辑
-	pagingParams := types.NewPagingFromRequest(paging)
-
-	return pagingParams.Page, pagingParams.PageSize, pagingParams.Sort, pagingParams.Order
-}
-
-// processMultiValueStrings 处理多值字符串参数
-// 将可能包含逗号的字符串拆分成数组，并去除空白字符
-// 参数:
-//   - values: 字符串数组，每个字符串可能包含逗号分隔的多个值
-//
-// 返回:
-//   - []string: 处理后的字符串数组
-func (b *modelBusiness) processMultiValueStrings(values []string) []string {
-	var result []string
-	for _, value := range values {
-		// 拆分可能包含逗号的字符串
-		splitValues := strings.Split(value, ",")
-		// 处理每个拆分后的值
-		for _, sv := range splitValues {
-			// 去除空白字符
-			sv = strings.TrimSpace(sv)
-			if sv != "" {
-				result = append(result, sv)
-			}
-		}
-	}
-	return result
-}
-
 // ListModels 列出模型
 // 根据查询条件分页获取模型列表，支持按名称、标签、所有者等条件过滤
 // 参数:
@@ -816,6 +851,8 @@ func (b *modelBusiness) processMultiValueStrings(values []string) []string {
 // 返回:
 //   - *api.ListModelsResponse: 模型列表响应
 //   - error: 查询失败时的错误信息
+//
+//nolint:gocyclo,funlen // 列表查询包含复杂的过滤、排序和分页逻辑，函数较长但逻辑清晰
 func (b *modelBusiness) ListModels(ctx context.Context, req *api.ListModelsRequest) (*api.ListModelsResponse, error) {
 	if req == nil {
 		req = &api.ListModelsRequest{}
@@ -990,6 +1027,15 @@ func (b *modelBusiness) ListModels(ctx context.Context, req *api.ListModelsReque
 		)
 	}
 
+	// 批量预加载额外信息，避免N+1查询问题
+	if err := b.batchEnrichModelsWithAdditionalInfo(ctx, apiModels); err != nil {
+		return nil, commonerrors.NewRPCErrorf(
+			codes.ModelRepoFailOnDBOperations,
+			"failed to batch enrich models with additional info: %v",
+			err,
+		)
+	}
+
 	// // 如果需要包含版本信息
 	// if req.IncludeRevisions {
 	// 	// TODO: 加载每个模型的版本信息
@@ -1057,6 +1103,70 @@ func (b *modelBusiness) BatchDeleteModels(
 	}, nil
 }
 
+// todo 增加 force的处理
+
+// // DeleteUserModelsInProjects 删除用户在指定项目列表中的所有模型
+// 这是一个简单实现，用于删除用户在多个项目中拥有的所有模型
+// 参数:
+//   - ctx: 上下文
+//   - req: 删除用户项目模型请求，包含项目ID列表、用户ID和强制删除标识
+//
+// 返回:
+//   - *api.DeleteUserModelsInProjectsResponse: 删除结果响应
+//   - error: 删除失败时的错误信息
+func (b *modelBusiness) DeleteUserModelsInProjects(
+	ctx context.Context,
+	req *api.DeleteUserModelsInProjectsRequest,
+) (*api.DeleteUserModelsInProjectsResponse, error) {
+	if req == nil {
+		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "delete user models in projects request is nil")
+	}
+
+	if len(req.ProjectIDs) == 0 {
+		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "project ids list is empty")
+	}
+
+	if req.UserID <= 0 {
+		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "user id is invalid")
+	}
+
+	// force默认为false
+	force := req.Force
+	// if !force {
+	// 	// 非强制删除模式下，需要进行额外的安全检查
+	// 	// TODO: 实现非强制删除的安全检查逻辑
+	// 	// 例如：检查模型是否正在使用、是否有依赖关系等
+	// }
+
+	// 获取用户信息进行权限校验
+	userInfo := getUserInfoFromContext(ctx)
+	if userInfo == nil || userInfo["id"] == "" {
+		return nil, commonerrors.NewRPCErrorf(codes.Unauthenticated, "user authentication required")
+	}
+
+	// TODO: 实现具体的删除逻辑
+	// 1. 遍历每个项目ID
+	// 2. 查询该项目下属于指定用户的所有模型
+	// 3. 根据force参数决定删除策略
+	// 4. 执行删除操作
+	// 5. 收集删除结果和失败信息
+
+	// 简单实现：返回成功响应，实际删除逻辑待后续实现
+	zap.S().Infof("DeleteUserModelsInProjects: userID=%d, projectIDs=%v, force=%v (简单实现，待完善)",
+		req.UserID, req.ProjectIDs, force)
+
+	// 模拟删除结果
+	var failures []*api.DeleteFailureItem
+
+	// 直接构建响应，不使用mapper
+	return &api.DeleteUserModelsInProjectsResponse{
+		BatchOperationResponse: api.BatchOperationResponse{
+			AllSuccess: len(failures) == 0,
+			Failures:   failures,
+		},
+	}, nil
+}
+
 // SetModelRecommend 设置模型推荐状态
 // 设置或取消模型的推荐状态，推荐的模型会在首页或推荐列表中优先显示
 // 参数:
@@ -1078,6 +1188,43 @@ func (b *modelBusiness) SetModelRecommend(ctx context.Context, req *api.SetModel
 	uuid, err := types.ParseUUID(req.ModelID)
 	if err != nil {
 		return commonerrors.NewRPCErrorf(codes.InvalidArguments, "invalid model id: %v", err)
+	}
+
+	// 权限校验 - 设置推荐状态需要管理员权限
+	userInfo := getUserInfoFromContext(ctx)
+	currentOrgID := getCurrentOrgIDFromContext(ctx)
+	currentProjectID := getCurrentProjectIDFromContext(ctx)
+
+	// TODO: 调用auth接口验证用户是否有管理员权限
+	// 设置模型推荐状态通常需要平台管理员或组织管理员权限
+	if userInfo == nil || userInfo["id"] == "" {
+		return commonerrors.NewRPCErrorf(codes.Unauthenticated, "user authentication required")
+	}
+
+	// 临时实现：检查用户是否有写权限
+	var currentOrgIDPtr, currentProjectIDPtr *string
+	if currentOrgID != "" {
+		currentOrgIDPtr = &currentOrgID
+	}
+	if currentProjectID != "" {
+		currentProjectIDPtr = &currentProjectID
+	}
+	hasPermission, err := b.hasModelPermission(
+		ctx,
+		req.ModelID,
+		userInfo,
+		domain.PermissionModify,
+		currentOrgIDPtr,
+		currentProjectIDPtr,
+	)
+	if err != nil {
+		return err
+	}
+	if !hasPermission {
+		return commonerrors.NewRPCErrorf(
+			codes.PermissionDenied,
+			"insufficient permission to set model recommend status",
+		)
 	}
 
 	// 获取现有模型
@@ -1116,19 +1263,54 @@ func (b *modelBusiness) SetModelRecommend(ctx context.Context, req *api.SetModel
 //   - *api.GetModelStatisticsResponse: 统计信息响应
 //   - error: 查询失败时的错误信息
 func (b *modelBusiness) GetModelStatistics(
-	_ context.Context,
+	ctx context.Context,
 	req *api.GetModelStatisticsRequest,
 ) (*api.GetModelStatisticsResponse, error) {
 	if req == nil {
 		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "get model statistics request is nil")
 	}
 
-	// TODO: 实现统计逻辑，这里需要根据实际的Repository接口来实现
-	// 暂时返回空统计
-	return &api.GetModelStatisticsResponse{
+	// 构建统计查询条件
+	conditions := make(map[string]interface{})
+
+	// 获取用户信息进行权限过滤
+	userInfo := getUserInfoFromContext(ctx)
+	currentOrgID := getCurrentOrgIDFromContext(ctx)
+	currentProjectID := getCurrentProjectIDFromContext(ctx)
+
+	// 添加权限过滤条件
+	if userInfo != nil && userInfo["id"] != "" {
+		// TODO: 调用auth接口获取用户可见的组织和项目ID列表
+		// 临时实现：使用当前组织和项目ID
+		if currentOrgID != "" {
+			conditions["visible_org_ids"] = []string{currentOrgID}
+		}
+		if currentProjectID != "" {
+			conditions["visible_project_ids"] = []string{currentProjectID}
+		}
+	}
+
+	// 添加范围过滤条件
+	// TODO: 根据实际需求添加范围过滤
+
+	// 调用Repository层获取model基本信息，不能直接统计
+	// stats, err := b.modelRepo.GetModelStatistics(ctx, b.db, conditions)
+	// if err != nil {
+	// 	return nil, commonerrors.NewRPCErrorf(
+	// 		codes.ModelRepoFailOnDBOperations,
+	// 		"failed to get model statistics: %v",
+	// 		err,
+	// 	)
+	// }
+
+	// TODO 统计各类数据，再次确认需求
+	// 临时返回空统计
+	stats := &api.GetModelStatisticsResponse{
 		Counts: make(map[string]int32),
 		Total:  0,
-	}, nil
+	}
+
+	return stats, nil
 }
 
 // DeleteProjectModels 删除项目下的模型
@@ -1141,7 +1323,7 @@ func (b *modelBusiness) GetModelStatistics(
 //   - *api.DeleteProjectModelsResponse: 删除结果响应
 //   - error: 删除失败时的错误信息
 func (b *modelBusiness) DeleteProjectModels(
-	_ context.Context,
+	ctx context.Context,
 	req *api.DeleteProjectModelsRequest,
 ) (*api.DeleteProjectModelsResponse, error) {
 	if req == nil {
@@ -1152,35 +1334,144 @@ func (b *modelBusiness) DeleteProjectModels(
 		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "project id is empty")
 	}
 
-	// TODO: 实现删除项目下所有模型的逻辑
-	// 这里需要根据实际的Repository接口来实现
+	// 获取用户信息进行权限校验
+	userInfo := getUserInfoFromContext(ctx)
+	currentProjectID := getCurrentProjectIDFromContext(ctx)
+
+	// 添加权限校验
+	if userInfo == nil || userInfo["id"] == "" {
+		return nil, commonerrors.NewRPCErrorf(codes.Unauthenticated, "user authentication required")
+	}
+
+	// TODO: 调用auth接口验证用户是否有删除该项目模型的权限
+	// 临时实现：检查用户是否属于该项目
+	if currentProjectID != req.ProjectID {
+		return nil, commonerrors.NewRPCErrorf(
+			codes.PermissionDenied,
+			"insufficient permissions to delete models in this project",
+		)
+	}
+
+	// 先查询项目下的所有模型
+	listReq := &api.ListModelsRequest{
+		// TODO: 根据项目ID过滤模型
+	}
+
+	listResp, err := b.ListModels(ctx, listReq)
+	if err != nil {
+		return nil, commonerrors.NewRPCErrorf(
+			codes.ModelRepoFailOnDBOperations,
+			"failed to list models in project: %v",
+			err,
+		)
+	}
+
+	// 批量删除模型
+	modelIDs := make([]string, 0, len(listResp.Models))
+	for _, model := range listResp.Models {
+		modelIDs = append(modelIDs, model.ID)
+	}
+
+	if len(modelIDs) == 0 {
+		return &api.DeleteProjectModelsResponse{
+			BatchOperationResponse: api.BatchOperationResponse{
+				AllSuccess: true,
+				Failures:   []*api.DeleteFailureItem{},
+			},
+		}, nil
+	}
+
+	batchReq := &api.BatchDeleteModelsRequest{
+		ModelIDs: modelIDs,
+	}
+
+	batchResp, err := b.BatchDeleteModels(ctx, batchReq)
+	if err != nil {
+		return nil, err
+	}
+
 	return &api.DeleteProjectModelsResponse{
-		BatchOperationResponse: api.BatchOperationResponse{
-			AllSuccess: true,
-			Failures:   []*api.DeleteFailureItem{},
-		},
+		BatchOperationResponse: batchResp.BatchOperationResponse,
 	}, nil
 }
 
-// UpdateJobStatus 更新作业状态
-// 更新模型相关作业的状态，如下载任务、训练任务等
+// GetModelUnitWithIDs 根据ID列表获取模型和版本信息
+// 参考GetOrgUnitsWithIDs的实现模式
+//
 // 参数:
-//   - ctx: 上下文
-//   - req: 更新作业状态请求，包含作业信息和新状态
+//   - ctx: 请求上下文
+//   - req: 包含模型单元列表的请求
 //
 // 返回:
-//   - error: 更新失败时的错误信息
-func (b *modelBusiness) UpdateJobStatus(ctx context.Context, req *api.UpdateJobStatusRequest) error {
-	_ = ctx // TODO - 后续完善具体逻辑
-	if req == nil {
-		return commonerrors.NewRPCErrorf(codes.InvalidArguments, "update job status request is nil")
+//   - *api.GetModelUnitWithIDsResponse: 成功查询到的模型单元信息映射和查询失败的ID列表
+//   - error: 错误信息
+func (b *modelBusiness) GetModelUnitWithIDs(
+	ctx context.Context,
+	req *api.GetModelUnitWithIDsRequest,
+) (*api.GetModelUnitWithIDsResponse, error) {
+	if b.db == nil {
+		return nil, fmt.Errorf("database connection is nil")
 	}
 
-	if len(req.Jobs) == 0 {
-		return commonerrors.NewRPCErrorf(codes.InvalidArguments, "jobs list is empty")
+	if len(req.ModelUnits) == 0 {
+		return &api.GetModelUnitWithIDsResponse{
+			ModelUnits: make(map[string]*api.ModelUnitInfo),
+			BadIDs:     nil,
+		}, nil
 	}
 
-	// TODO: 实现作业状态更新逻辑
-	// 这里需要根据实际的Repository接口来实现
-	return nil
+	// 分离模型ID和版本ID
+	modelIDs, revisionIDs := b.getModelUnitSeparateLists(req.ModelUnits)
+
+	result := make(map[string]*api.ModelUnitInfo)
+	allSourceIDs := make([]types.UUID, 0, len(req.ModelUnits))
+
+	// 收集所有源ID
+	for _, unit := range req.ModelUnits {
+		allSourceIDs = append(allSourceIDs, unit.ID)
+	}
+
+	// 查询模型信息
+	if len(modelIDs) > 0 {
+		for _, modelID := range modelIDs {
+			model, err := b.modelRepo.GetModelByID(ctx, b.db, &modelID)
+			if err != nil {
+				zap.S().Warnf("Failed to get model %s: %v", modelID.String(), err)
+				continue
+			}
+			if model != nil {
+				result[modelID.String()] = &api.ModelUnitInfo{
+					Type: "model",
+					ID:   modelID,
+					Name: model.Name,
+				}
+			}
+		}
+	}
+
+	// 查询版本信息
+	if len(revisionIDs) > 0 {
+		for _, revisionID := range revisionIDs {
+			revision, err := b.revisionRepo.GetModelRevisionByID(ctx, b.db, &revisionID)
+			if err != nil {
+				zap.S().Warnf("Failed to get revision %s: %v", revisionID.String(), err)
+				continue
+			}
+			if revision != nil {
+				result[revisionID.String()] = &api.ModelUnitInfo{
+					Type: "revision",
+					ID:   revisionID,
+					Name: revision.Name,
+				}
+			}
+		}
+	}
+
+	// 获取查询失败的ID列表
+	badIDs := b.getModelUnitLackedIDs(allSourceIDs, result)
+
+	return &api.GetModelUnitWithIDsResponse{
+		ModelUnits: result,
+		BadIDs:     badIDs,
+	}, nil
 }

@@ -1,0 +1,271 @@
+package business
+
+import (
+	"strings"
+	"testing"
+
+	"gitlab.bjuci.io/platform-be/internal/common/types"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestBuildModelMountPath(t *testing.T) {
+	// 创建测试用的UUID
+	orgID := types.NewUUID()
+	projID := types.NewUUID()
+	targetModelID := types.NewUUID()
+	targetVersionID := types.NewUUID()
+	userID := int64(12345)
+
+	tests := []struct {
+		name            string
+		organizationID  *types.UUID
+		projectID       *types.UUID
+		userID          *int64
+		targetModelID   types.UUID
+		targetVersionID types.UUID
+		expectedPath    string
+		expectedError   bool
+	}{
+		{
+			name:            "平台级共享模型",
+			organizationID:  nil,
+			projectID:       nil,
+			userID:          nil,
+			targetModelID:   targetModelID,
+			targetVersionID: targetVersionID,
+			expectedPath:    "/data/model_targets/" + targetModelID.String() + "/" + targetVersionID.String(),
+			expectedError:   false,
+		},
+		{
+			name:            "组织级共享模型",
+			organizationID:  &orgID,
+			projectID:       nil,
+			userID:          nil,
+			targetModelID:   targetModelID,
+			targetVersionID: targetVersionID,
+			expectedPath:    "/data/model_targets/0/" + orgID.String() + "/" + targetModelID.String() + "/" + targetVersionID.String(),
+			expectedError:   false,
+		},
+		{
+			name:            "项目级共享模型",
+			organizationID:  &orgID,
+			projectID:       &projID,
+			userID:          nil,
+			targetModelID:   targetModelID,
+			targetVersionID: targetVersionID,
+			expectedPath:    "/data/model_targets/0/" + orgID.String() + "/" + projID.String() + "/" + targetModelID.String() + "/" + targetVersionID.String(),
+			expectedError:   false,
+		},
+		{
+			name:            "私人模型",
+			organizationID:  &orgID,
+			projectID:       &projID,
+			userID:          &userID,
+			targetModelID:   targetModelID,
+			targetVersionID: targetVersionID,
+			expectedPath:    "/data/model_targets/0/" + orgID.String() + "/" + projID.String() + "/12345/" + targetModelID.String() + "/" + targetVersionID.String(),
+			expectedError:   false,
+		},
+		{
+			name:            "无效参数组合 - 只有组织ID和用户ID",
+			organizationID:  &orgID,
+			projectID:       nil,
+			userID:          &userID,
+			targetModelID:   targetModelID,
+			targetVersionID: targetVersionID,
+			expectedPath:    "",
+			expectedError:   true,
+		},
+		{
+			name:            "无效参数组合 - 只有项目ID",
+			organizationID:  nil,
+			projectID:       &projID,
+			userID:          nil,
+			targetModelID:   targetModelID,
+			targetVersionID: targetVersionID,
+			expectedPath:    "",
+			expectedError:   true,
+		},
+		{
+			name:            "无效参数组合 - 只有用户ID",
+			organizationID:  nil,
+			projectID:       nil,
+			userID:          &userID,
+			targetModelID:   targetModelID,
+			targetVersionID: targetVersionID,
+			expectedPath:    "",
+			expectedError:   true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path, err := BuildModelMountPath(
+				tt.organizationID,
+				tt.projectID,
+				tt.userID,
+				tt.targetModelID,
+				tt.targetVersionID,
+			)
+
+			if tt.expectedError {
+				assert.Error(t, err)
+				assert.Empty(t, path)
+			} else {
+				assert.NoError(t, err)
+				assert.Equal(t, tt.expectedPath, path)
+			}
+		})
+	}
+}
+
+func TestBuildPlatformModelMountPath(t *testing.T) {
+	targetModelID := types.NewUUID()
+	targetVersionID := types.NewUUID()
+
+	path, err := BuildPlatformModelMountPath(targetModelID, targetVersionID)
+
+	require.NoError(t, err)
+	expected := "/data/model_targets/" + targetModelID.String() + "/" + targetVersionID.String()
+	assert.Equal(t, expected, path)
+}
+
+func TestBuildOrganizationModelMountPath(t *testing.T) {
+	orgID := types.NewUUID()
+	targetModelID := types.NewUUID()
+	targetVersionID := types.NewUUID()
+
+	path, err := BuildOrganizationModelMountPath(orgID, targetModelID, targetVersionID)
+
+	require.NoError(t, err)
+	expected := "/data/model_targets/0/" + orgID.String() + "/" + targetModelID.String() + "/" + targetVersionID.String()
+	assert.Equal(t, expected, path)
+}
+
+func TestBuildProjectModelMountPath(t *testing.T) {
+	orgID := types.NewUUID()
+	projID := types.NewUUID()
+	targetModelID := types.NewUUID()
+	targetVersionID := types.NewUUID()
+
+	path, err := BuildProjectModelMountPath(orgID, projID, targetModelID, targetVersionID)
+
+	require.NoError(t, err)
+	expected := "/data/model_targets/0/" + orgID.String() + "/" + projID.String() + "/" + targetModelID.String() + "/" + targetVersionID.String()
+	assert.Equal(t, expected, path)
+}
+
+func TestBuildPrivateModelMountPath(t *testing.T) {
+	orgID := types.NewUUID()
+	projID := types.NewUUID()
+	targetModelID := types.NewUUID()
+	targetVersionID := types.NewUUID()
+	userID := int64(67890)
+
+	path, err := BuildPrivateModelMountPath(orgID, projID, targetModelID, targetVersionID, userID)
+
+	require.NoError(t, err)
+	expected := "/data/model_targets/0/" + orgID.String() + "/" + projID.String() + "/67890/" + targetModelID.String() + "/" + targetVersionID.String()
+	assert.Equal(t, expected, path)
+}
+
+// TestPathComponentsNoDoubleSlashes 测试路径中不会出现连续的斜杠
+func TestPathComponentsNoDoubleSlashes(t *testing.T) {
+	targetModelID := types.NewUUID()
+	targetVersionID := types.NewUUID()
+
+	// 测试平台级路径
+	path, err := BuildPlatformModelMountPath(targetModelID, targetVersionID)
+	require.NoError(t, err)
+	assert.NotContains(t, path, "//", "路径中不应包含连续的斜杠")
+
+	// 测试组织级路径
+	orgID := types.NewUUID()
+	path, err = BuildOrganizationModelMountPath(orgID, targetModelID, targetVersionID)
+	require.NoError(t, err)
+	assert.NotContains(t, path, "//", "路径中不应包含连续的斜杠")
+
+	// 测试项目级路径
+	projID := types.NewUUID()
+	path, err = BuildProjectModelMountPath(orgID, projID, targetModelID, targetVersionID)
+	require.NoError(t, err)
+	assert.NotContains(t, path, "//", "路径中不应包含连续的斜杠")
+
+	// 测试私人路径
+	userID := int64(123)
+	path, err = BuildPrivateModelMountPath(orgID, projID, targetModelID, targetVersionID, userID)
+	require.NoError(t, err)
+	assert.NotContains(t, path, "//", "路径中不应包含连续的斜杠")
+}
+
+// TestPathFormat 测试路径格式的正确性
+func TestPathFormat(t *testing.T) {
+	targetModelID := types.NewUUID()
+	targetVersionID := types.NewUUID()
+
+	tests := []struct {
+		name             string
+		pathFunc         func() (string, error)
+		expectedSegments int // 期望的路径段数量（不包括最后的空字符串）
+	}{
+		{
+			name: "平台级路径",
+			pathFunc: func() (string, error) {
+				return BuildPlatformModelMountPath(targetModelID, targetVersionID)
+			},
+			expectedSegments: 4, // data/model_targets/modelID/versionID
+		},
+		{
+			name: "组织级路径",
+			pathFunc: func() (string, error) {
+				orgID := types.NewUUID()
+				return BuildOrganizationModelMountPath(orgID, targetModelID, targetVersionID)
+			},
+			expectedSegments: 6, // data/model_targets/0/orgID/modelID/versionID
+		},
+		{
+			name: "项目级路径",
+			pathFunc: func() (string, error) {
+				orgID := types.NewUUID()
+				projID := types.NewUUID()
+				return BuildProjectModelMountPath(orgID, projID, targetModelID, targetVersionID)
+			},
+			expectedSegments: 7, // data/model_targets/0/orgID/projID/modelID/versionID
+		},
+		{
+			name: "私人路径",
+			pathFunc: func() (string, error) {
+				orgID := types.NewUUID()
+				projID := types.NewUUID()
+				return BuildPrivateModelMountPath(orgID, projID, targetModelID, targetVersionID, 123)
+			},
+			expectedSegments: 8, // data/model_targets/0/orgID/projID/userID/modelID/versionID
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path, err := tt.pathFunc()
+			require.NoError(t, err)
+
+			// 检查路径以斜杠开头
+			assert.True(t, path != "" && path[0] == '/', "路径应以斜杠开头")
+
+			// 检查路径段数量
+			segments := strings.Split(path[1:], "/") // 移除开头的斜杠再分割
+			assert.Len(t, segments, tt.expectedSegments, "路径段数量不正确")
+
+			// 检查固定前缀
+			assert.Equal(t, "data", segments[0], "第一段应为data")
+			assert.Equal(t, "model_targets", segments[1], "第二段应为model_targets")
+			if len(segments) > 2 {
+				// 对于非平台级路径，第三段应为cluster ID "0"
+				if tt.expectedSegments > 4 {
+					assert.Equal(t, "0", segments[2], "第三段应为0")
+				}
+			}
+		})
+	}
+}

@@ -149,7 +149,7 @@ func TestRevisionMapper_CreateRequestToEntity(t *testing.T) {
 					Name:              "v1.0.0",
 					Description:       stringPtr("Test revision"),
 					ImportMethod:      types.ImportMethodDownload,
-					Readme:            "Test readme",
+					Readme:            stringPtr("Test readme"), // 现在是可选字段
 					FileMountPath:     "/data/models",
 					SaveAsStoragePath: "/storage/models",
 					// SourceID 字段在 RevisionInfo 中不存在
@@ -175,7 +175,7 @@ func TestRevisionMapper_CreateRequestToEntity(t *testing.T) {
 				Revision: &api.RevisionInfo{
 					Name:         "v1.0.0",
 					ImportMethod: types.ImportMethodDownload,
-					Readme:       "Test readme",
+					// Readme 现在是可选字段，不设置
 				},
 			},
 			modelID: modelID,
@@ -217,7 +217,13 @@ func TestRevisionMapper_CreateRequestToEntity(t *testing.T) {
 				// Verify default state is set for new revisions
 				assert.Equal(t, string(types.RevisionStateImporting), entity.State)
 				assert.Equal(t, string(tt.req.Revision.ImportMethod), entity.ImportMethod)
-				assert.Equal(t, tt.req.Revision.Readme, entity.Readme)
+
+				// Verify optional Readme field is handled correctly
+				if tt.req.Revision.Readme != nil {
+					assert.Equal(t, *tt.req.Revision.Readme, entity.Readme)
+				} else {
+					assert.Equal(t, "", entity.Readme) // 默认为空字符串
+				}
 
 				// Verify optional string fields are handled correctly
 				if tt.req.Revision.FileMountPath != "" {
@@ -294,59 +300,8 @@ func TestRevisionMapper_ToAPIList(t *testing.T) {
 	assert.Equal(t, uuid2.String(), apiRevisions[1].ModelID)
 }
 
-// TestRevisionMapper_JSONSerialization tests the JSON serialization and deserialization of Files field
-// Validates that complex objects are correctly converted to/from JSON byte arrays
-func TestRevisionMapper_JSONSerialization(t *testing.T) {
-	// Create test data with nested map structure for Files field
-	files := map[string]interface{}{
-		"model.bin": map[string]interface{}{
-			"name": "model.bin",
-			"size": 1024,
-			"path": "/models/model.bin",
-		},
-		"config.json": map[string]interface{}{
-			"name": "config.json",
-			"size": 256,
-			"path": "/models/config.json",
-		},
-	}
-
-	req := &api.CreateModelRevisionRequest{
-		Revision: &api.RevisionInfo{
-			Name:  "v1.0.0",
-			Files: files,
-		},
-	}
-
-	mapper := &RevisionMapper{}
-	modelID := types.MustParseUUID("550e8400-e29b-41d4-a716-446655440000")
-
-	entity, err := mapper.CreateRequestToEntity(req, modelID)
-	require.NoError(t, err)
-	require.NotNil(t, entity)
-
-	// Verify Files were serialized to JSON bytes
-	assert.NotEmpty(t, entity.Files)
-
-	// Test round-trip conversion: Entity -> API -> verify deserialization
-	apiRevision, err := mapper.ToAPI(entity)
-	require.NoError(t, err)
-	require.NotNil(t, apiRevision)
-	require.NotNil(t, apiRevision.Files)
-	assert.Len(t, apiRevision.Files, 2)
-
-	// Verify model.bin file was correctly deserialized
-	modelBin, ok := apiRevision.Files["model.bin"].(map[string]interface{})
-	require.True(t, ok)
-	assert.Equal(t, "model.bin", modelBin["name"])
-	assert.Equal(t, float64(1024), modelBin["size"]) // JSON numbers become float64
-
-	// Verify config.json file was correctly deserialized
-	configJSON, ok := apiRevision.Files["config.json"].(map[string]interface{})
-	require.True(t, ok)
-	assert.Equal(t, "config.json", configJSON["name"])
-	assert.Equal(t, float64(256), configJSON["size"]) // JSON numbers become float64
-}
+// TestRevisionMapper_JSONSerialization 已移除，因为Files字段已从API中删除
+// Files字段现在由服务端管理，不再接受客户端输入
 
 // TestRevisionMapper_ExtraInfoSerialization tests the JSON serialization and deserialization of ExtraInfo field
 // Validates that nested maps and complex data structures are correctly handled
