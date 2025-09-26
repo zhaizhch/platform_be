@@ -68,8 +68,16 @@ func newMPIJobRepo(client client.Interface, factory factory.SharedInformerFactor
 }
 
 // Create implements JobResourceRepo.
-func (p *mpiJobRepo) Create(ctx context.Context, resource k8smeta.Object) (err error) {
-	_, err = p.Resources.Create(ctx, resource.(*kubeflow.MPIJob), k8smeta.CreateOptions{})
+func (p *mpiJobRepo) Create(ctx context.Context, job *domain.Job, resource k8smeta.Object) (err error) {
+	mpiJob := resource.(*kubeflow.MPIJob)
+	mpiJob.Labels = addJobLabels(job, mpiJob.Labels)
+	for _, replicaSpec := range mpiJob.Spec.MPIReplicaSpecs {
+		if replicaSpec == nil {
+			continue
+		}
+		replicaSpec.Template.Labels = addJobLabels(job, replicaSpec.Template.Labels)
+	}
+	_, err = p.Resources.Create(ctx, mpiJob, k8smeta.CreateOptions{})
 	return err
 }
 
@@ -89,8 +97,16 @@ func (p *mpiJobRepo) List(jobID types.UUID) ([]k8smeta.Object, error) {
 }
 
 // Update implements JobResourceRepo.
-func (p *mpiJobRepo) Update(ctx context.Context, resource k8smeta.Object) (err error) {
-	_, err = p.Resources.Update(ctx, resource.(*kubeflow.MPIJob), k8smeta.UpdateOptions{})
+func (p *mpiJobRepo) Update(ctx context.Context, job *domain.Job, resource k8smeta.Object) (err error) {
+	mpiJob := resource.(*kubeflow.MPIJob)
+	mpiJob.Labels = addJobLabels(job, mpiJob.Labels)
+	for _, replicaSpec := range mpiJob.Spec.MPIReplicaSpecs {
+		if replicaSpec == nil {
+			continue
+		}
+		replicaSpec.Template.Labels = addJobLabels(job, replicaSpec.Template.Labels)
+	}
+	_, err = p.Resources.Update(ctx, mpiJob, k8smeta.UpdateOptions{})
 	return err
 }
 

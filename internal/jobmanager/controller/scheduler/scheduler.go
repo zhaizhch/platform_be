@@ -11,6 +11,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/controller/framework"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/api"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/convert"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/domain"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	qmpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
@@ -168,9 +169,8 @@ func (sch *scheduler) handleQuotaResp(op *operation, result qmpb.Result) {
 	}
 }
 
-func genQuotaReq(_ *domain.JobOperation) *pbcommon.JobQuotaRequestDetail {
-	// todo: jxw: 为什么subJobCount字段没有了？？？
-	return nil
+func genQuotaReq(op *domain.JobOperation) *pbcommon.JobQuotaRequestDetail {
+	return convert.JobQuotaRequest(&op.Spec.JobQuotaRequestDetail)
 }
 
 func (sch *scheduler) pickQueueTops() []*operation {
@@ -191,8 +191,8 @@ func (sch *scheduler) pickQueueTops() []*operation {
 func (sch *scheduler) queryQueue(op *domain.JobOperation) *api.QueueInfo {
 	job := op.Metadata.Job
 	qInfo := &api.QueueInfo{
-		ID:             job.Metadata.Ownership.QueueID.String(),
-		QuotaID:        job.Metadata.QuotaID.String(),
+		ID: job.Metadata.Ownership.QueueID.String(),
+		// QuotaID:        job.Metadata.QuotaID.String(),
 		ProjectID:      job.Metadata.Ownership.ProjectID.String(),
 		OrganizationID: job.Metadata.Ownership.OrganizationID.String(),
 	}

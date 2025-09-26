@@ -5,6 +5,7 @@ import (
 	"context"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/domain"
 
 	core "k8s.io/api/core/v1"
 	k8smeta "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -32,8 +33,10 @@ func newServiceRepo(
 }
 
 // Create implements JobResourceRepo.
-func (p *serviceRepo) Create(ctx context.Context, resource k8smeta.Object) (err error) {
-	_, err = p.Resources.Create(ctx, resource.(*core.Service), k8smeta.CreateOptions{})
+func (p *serviceRepo) Create(ctx context.Context, job *domain.Job, resource k8smeta.Object) (err error) {
+	svc := resource.(*core.Service)
+	svc.Labels = addJobLabels(job, svc.Labels)
+	_, err = p.Resources.Create(ctx, svc, k8smeta.CreateOptions{})
 	return err
 }
 
@@ -53,8 +56,10 @@ func (p *serviceRepo) List(jobID types.UUID) ([]k8smeta.Object, error) {
 }
 
 // Update implements JobResourceRepo.
-func (p *serviceRepo) Update(ctx context.Context, resource k8smeta.Object) (err error) {
-	_, err = p.Resources.Update(ctx, resource.(*core.Service), k8smeta.UpdateOptions{})
+func (p *serviceRepo) Update(ctx context.Context, job *domain.Job, resource k8smeta.Object) (err error) {
+	svc := resource.(*core.Service)
+	svc.Labels = addJobLabels(job, svc.Labels)
+	_, err = p.Resources.Update(ctx, svc, k8smeta.UpdateOptions{})
 	return err
 }
 

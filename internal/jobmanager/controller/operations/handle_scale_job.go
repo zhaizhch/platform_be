@@ -109,7 +109,7 @@ func (s *scaleOpHandler) doExecutionAndFinish(op *domain.JobOperation) error {
 		return ErrOperationObsolete
 	}
 
-	if err := resource.Repo.UpdateJobResources(context.Background(), job.Spec.K8sObjects, op.Spec.K8sObjects); err != nil {
+	if err := resource.Repo.UpdateJobResources(context.Background(), job, job.Spec.K8sObjects, op.Spec.K8sObjects); err != nil {
 		return err
 	}
 

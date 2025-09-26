@@ -38,8 +38,16 @@ func newPyTorchJobRepo(client client.Interface, factory factory.SharedInformerFa
 }
 
 // Create implements JobResourceRepo.
-func (p *pyTorchJobRepo) Create(ctx context.Context, resource k8smeta.Object) (err error) {
-	_, err = p.Resources.Create(ctx, resource.(*kubeflow.PyTorchJob), k8smeta.CreateOptions{})
+func (p *pyTorchJobRepo) Create(ctx context.Context, job *domain.Job, resource k8smeta.Object) (err error) {
+	pyTorchJob := resource.(*kubeflow.PyTorchJob)
+	pyTorchJob.Labels = addJobLabels(job, pyTorchJob.Labels)
+	for _, replicaSpec := range pyTorchJob.Spec.PyTorchReplicaSpecs {
+		if replicaSpec == nil {
+			continue
+		}
+		replicaSpec.Template.Labels = addJobLabels(job, replicaSpec.Template.Labels)
+	}
+	_, err = p.Resources.Create(ctx, pyTorchJob, k8smeta.CreateOptions{})
 	return err
 }
 
@@ -63,8 +71,16 @@ func (p *pyTorchJobRepo) List(jobID types.UUID) ([]k8smeta.Object, error) {
 }
 
 // Update implements JobResourceRepo.
-func (p *pyTorchJobRepo) Update(ctx context.Context, resource k8smeta.Object) (err error) {
-	_, err = p.Resources.Update(ctx, resource.(*kubeflow.PyTorchJob), k8smeta.UpdateOptions{})
+func (p *pyTorchJobRepo) Update(ctx context.Context, job *domain.Job, resource k8smeta.Object) (err error) {
+	pyTorchJob := resource.(*kubeflow.PyTorchJob)
+	pyTorchJob.Labels = addJobLabels(job, pyTorchJob.Labels)
+	for _, replicaSpec := range pyTorchJob.Spec.PyTorchReplicaSpecs {
+		if replicaSpec == nil {
+			continue
+		}
+		replicaSpec.Template.Labels = addJobLabels(job, replicaSpec.Template.Labels)
+	}
+	_, err = p.Resources.Update(ctx, pyTorchJob, k8smeta.UpdateOptions{})
 	return err
 }
 

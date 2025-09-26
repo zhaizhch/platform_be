@@ -13,9 +13,10 @@ import (
 type (
 	// JobQuotaRequest 任务配额申请
 	JobQuotaRequest struct {
-		Priority    string                   `json:"priority"`
-		SubJobCount int32                    `json:"sub_job_count"`
-		QuotaItems  []api.ComputingQuotaItem `json:"quota_items"`
+		JobID      string                   `json:"job_id"`
+		QueueID    string                   `json:"queue_id"`
+		Priority   string                   `json:"priority"`
+		QuotaItems []api.ComputingQuotaItem `json:"quota_items"`
 	}
 )
 

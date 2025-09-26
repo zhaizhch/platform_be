@@ -36,10 +36,6 @@ func (s *JobManagerService) CreateJob(ctx context.Context, req *pb.CreateJobRequ
 		return nil, errors.NewRPCErrorf(codes.JobSpecInvalid, "CreateJob failed: %v", err)
 	}
 
-	// todo: 校验申请配额中的MachineModel
-
-	// todo: 根据传入的queueID调用qm接口获取quotaID
-
 	resp, err := s.internalJMClient.CreateJob(ctx, req)
 	if err != nil {
 		zap.S().Errorf("CreateJob failed: %v", err)
@@ -211,8 +207,6 @@ func (s *JobManagerService) ScaleJob(ctx context.Context, req *pb.ScaleJobReques
 		}
 		return &emptypb.Empty{}, errors.NewRPCErrorf(codes.ScaleJobFailed, "ScaleJob<%s> failed: %v", req.Id, err)
 	}
-
-	// todo: 校验申请配额中的MachineModel
 
 	// 任务是否支持扩缩容
 	if !job.Scalable() {

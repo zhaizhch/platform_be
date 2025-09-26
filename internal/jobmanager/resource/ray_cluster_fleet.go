@@ -1,4 +1,3 @@
-//nolint:dupl // k8s resource repos
 package resource
 
 import (
@@ -51,8 +50,10 @@ func newRayClusterFleetRepo(
 }
 
 // Create implements JobResourceRepo.
-func (p *rayClusterFleetRepo) Create(ctx context.Context, resource k8smeta.Object) (err error) {
-	_, err = p.Resources.Create(ctx, resource.(*api.RayClusterFleet), k8smeta.CreateOptions{})
+func (p *rayClusterFleetRepo) Create(ctx context.Context, job *domain.Job, resource k8smeta.Object) (err error) {
+	fleet := resource.(*api.RayClusterFleet)
+	fleet = p.addJobLabels(job, fleet)
+	_, err = p.Resources.Create(ctx, fleet, k8smeta.CreateOptions{})
 	return err
 }
 
@@ -76,9 +77,23 @@ func (p *rayClusterFleetRepo) List(jobID types.UUID) ([]k8smeta.Object, error) {
 }
 
 // Update implements JobResourceRepo.
-func (p *rayClusterFleetRepo) Update(ctx context.Context, resource k8smeta.Object) (err error) {
-	_, err = p.Resources.Update(ctx, resource.(*api.RayClusterFleet), k8smeta.UpdateOptions{})
+func (p *rayClusterFleetRepo) Update(ctx context.Context, job *domain.Job, resource k8smeta.Object) (err error) {
+	fleet := resource.(*api.RayClusterFleet)
+	fleet = p.addJobLabels(job, fleet)
+	_, err = p.Resources.Update(ctx, fleet, k8smeta.UpdateOptions{})
 	return err
+}
+
+func (p *rayClusterFleetRepo) addJobLabels(job *domain.Job, fleet *api.RayClusterFleet) *api.RayClusterFleet {
+	fleet.Labels = addJobLabels(job, fleet.Labels)
+	fleet.Spec.Template.Labels = addJobLabels(job, fleet.Spec.Template.Labels)
+	rayClusterSpec := fleet.Spec.Template.Spec
+	rayClusterSpec.HeadGroupSpec.Template.Labels = addJobLabels(job, rayClusterSpec.HeadGroupSpec.Template.Labels)
+	for i := range rayClusterSpec.WorkerGroupSpecs {
+		workerSpec := rayClusterSpec.WorkerGroupSpecs[i]
+		workerSpec.Template.Labels = addJobLabels(job, workerSpec.Template.Labels)
+	}
+	return fleet
 }
 
 var _ concreteResourceRepoInterface = new(rayClusterFleetRepo)
