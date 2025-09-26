@@ -210,8 +210,13 @@ func (m *InternalQuotaManager) updateCache(request *pbcenter.CreateQuotaRequest,
 			DevelopmentStorageQuota: storageQuota.DevelopmentQuota.TotalQuota,
 		})
 	publicID := node.GetPublicStorageID(request.EntityQuota.EntityId)
+	publicEntityType := commonapi.EntityStringToIntMap[request.EntityQuota.EntityType] + 1
+	// 项目共享和用户的存储属于同一级
+	if publicEntityType == commonapi.EntityIntQueue {
+		publicEntityType = commonapi.EntityIntUser
+	}
 	storagePublicNode := node.BuildStorageNode(publicID,
-		commonapi.EntityStringToIntMap[commonapi.EntityType(request.EntityQuota.EntityType)]+1,
+		publicEntityType,
 		&node.StorageQuota{
 			AssetStorageQuota:       storageQuota.AssetQuota.ShareQuota,
 			DevelopmentStorageQuota: storageQuota.DevelopmentQuota.ShareQuota,

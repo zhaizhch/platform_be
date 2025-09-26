@@ -3,6 +3,7 @@ package mock
 import (
 	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/storagemanager/filesystem"
+	"gitlab.bjuci.io/platform-be/internal/storagemanager/filesystem/directorynode"
 
 	"github.com/stretchr/testify/mock"
 )
@@ -35,4 +36,8 @@ func (mc *Mock) SetDirectoryQuota(path string, quota *api.QuotaSetting) error {
 // UpdateDirectoryQuota update quota
 func (mc *Mock) UpdateDirectoryQuota(path string, quota *api.QuotaSetting) error {
 	return nil
+}
+
+func (mc *Mock) ListDirectory() (*directorynode.DirectoryNode, error) { //nolint // mock function
+	return nil, nil
 }
