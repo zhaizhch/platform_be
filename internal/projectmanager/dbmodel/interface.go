@@ -41,6 +41,7 @@ type PMCDBModel interface {
 	AddMember(apicommon.EntityType, types.UUID, *pb.MemberRoleRequest, *AddMemberParam) error
 	UpdateMemberRole(orgUnitType apicommon.EntityType, orgUnitID types.UUID, userID int64, roleIDs []int64) error
 	UpdateMember(queryParam *UpdMemberParam, colNames []MemberColumn, colValues []interface{}) error
+	RemoveMember(orgUnitType apicommon.EntityType, orgUnitID types.UUID, rmRequest *pb.MemberRoleRequest) error
 }
 
 // ErrOperationConstraintFailed fails due to unsatisfied operation constraints
