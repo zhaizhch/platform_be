@@ -30,9 +30,9 @@ type (
 		// Get 获取资源
 		Get(name string) (resources k8smeta.Object, err error)
 		// Create 创建资源
-		Create(ctx context.Context, resource k8smeta.Object) (err error)
+		Create(ctx context.Context, job *domain.Job, resource k8smeta.Object) (err error)
 		// Update 更新资源
-		Update(ctx context.Context, resource k8smeta.Object) (err error)
+		Update(ctx context.Context, job *domain.Job, resource k8smeta.Object) (err error)
 		// Delete 删除资源
 		Delete(ctx context.Context, resource k8smeta.Object, options *k8smeta.DeleteOptions) (err error)
 	}
@@ -49,9 +49,13 @@ type (
 		// Get 获得资源
 		Get(dbObj *domain.WrappedK8sObject) (resources k8smeta.Object, err error)
 		// CreateJobResources 创建任务所有资源 // todo: jxw: 改成并发
-		CreateJobResources(ctx context.Context, dbObjs domain.WrappedK8sObjects) (err error)
+		CreateJobResources(ctx context.Context, job *domain.Job, dbObjs domain.WrappedK8sObjects) (err error)
 		// UpdateJobResources 更新任务所有资源 // todo: jxw: 改成并发
-		UpdateJobResources(ctx context.Context, oldDbObjs, newDbObjs domain.WrappedK8sObjects) (err error)
+		UpdateJobResources(
+			ctx context.Context,
+			job *domain.Job,
+			oldDbObjs, newDbObjs domain.WrappedK8sObjects,
+		) (err error)
 		// DeleteJobResources 删除任务所有资源 // todo: jxw: 改成并发
 		DeleteJobResources(ctx context.Context, dbObjs domain.WrappedK8sObjects, graceful bool) (err error)
 
@@ -194,9 +198,9 @@ func (r *repo) ListPods(jobID types.UUID) (pods []*core.Pod, err error) {
 }
 
 // CreateJobResources implements ResourceRepoInterface.
-func (r *repo) CreateJobResources(ctx context.Context, dbObjs domain.WrappedK8sObjects) (err error) {
+func (r *repo) CreateJobResources(ctx context.Context, job *domain.Job, dbObjs domain.WrappedK8sObjects) (err error) {
 	for _, obj := range dbObjs {
-		if err := r.createIfNotFound(ctx, &obj); err != nil {
+		if err := r.createIfNotFound(ctx, job, &obj); err != nil {
 			return err
 		}
 	}
@@ -220,6 +224,7 @@ func (r *repo) DeleteJobResources(
 // UpdateJobResources implements ResourceRepoInterface.
 func (r *repo) UpdateJobResources(
 	ctx context.Context,
+	job *domain.Job,
 	oldDbObjs domain.WrappedK8sObjects,
 	newDbObjs domain.WrappedK8sObjects,
 ) (err error) {
@@ -242,7 +247,7 @@ func (r *repo) UpdateJobResources(
 	// create new resources
 	for _, obj := range newDbObjs {
 		if _, ok := oldMap[obj.FullName()]; !ok {
-			if err := r.createIfNotFound(ctx, &obj); err != nil {
+			if err := r.createIfNotFound(ctx, job, &obj); err != nil {
 				return err
 			}
 		}
@@ -250,7 +255,7 @@ func (r *repo) UpdateJobResources(
 	// update resources
 	for _, obj := range newDbObjs {
 		if _, ok := oldMap[obj.FullName()]; ok {
-			if err := r.update(ctx, &obj); err != nil {
+			if err := r.update(ctx, job, &obj); err != nil {
 				return err
 			}
 		}
@@ -259,13 +264,13 @@ func (r *repo) UpdateJobResources(
 }
 
 // 创建资源，幂等
-func (r *repo) createIfNotFound(ctx context.Context, dbObj *domain.WrappedK8sObject) (err error) {
+func (r *repo) createIfNotFound(ctx context.Context, job *domain.Job, dbObj *domain.WrappedK8sObject) (err error) {
 	_, err = r.Get(dbObj)
 	if err == nil {
 		return nil
 	}
 	if errors.IsNotFound(err) {
-		return r.repos[dbObj.Type].Create(ctx, dbObj.K8sObject)
+		return r.repos[dbObj.Type].Create(ctx, job, dbObj.K8sObject)
 	}
 	return err
 }
@@ -291,8 +296,8 @@ func (r *repo) Get(dbObj *domain.WrappedK8sObject) (resources k8smeta.Object, er
 	return r.repos[dbObj.Type].Get(dbObj.K8sObject.GetName())
 }
 
-func (r *repo) update(ctx context.Context, dbObj *domain.WrappedK8sObject) (err error) {
-	return r.repos[dbObj.Type].Update(ctx, dbObj.K8sObject)
+func (r *repo) update(ctx context.Context, job *domain.Job, dbObj *domain.WrappedK8sObject) (err error) {
+	return r.repos[dbObj.Type].Update(ctx, job, dbObj.K8sObject)
 }
 
 var (
@@ -376,4 +381,20 @@ func castResourceList[R k8smeta.Object](resources []R, err error) ([]k8smeta.Obj
 		objs[i] = resources[i]
 	}
 	return objs, nil
+}
+
+func addJobLabels(job *domain.Job, oldLabels map[string]string) (labels map[string]string) {
+	if oldLabels == nil {
+		labels = make(map[string]string)
+	} else {
+		labels = oldLabels
+	}
+
+	labels[types.JobIDLabel] = job.ID.String()
+	labels[types.JobWorkloadIDLabel] = job.Metadata.WorkloadID.String()
+	labels[types.JobTypeLabel] = string(job.Metadata.WorkloadType)
+	labels[types.JobQueueIDLabel] = job.Metadata.Ownership.QueueID.String()
+	labels[types.JobPriorityLabel] = string(job.Metadata.Priority)
+
+	return labels
 }

@@ -18,7 +18,7 @@ func Job(job *domain.Job) *pb.Job {
 	return &pb.Job{
 		Metadata: JobMeta(&job.BaseModel, &job.Metadata),
 		Status:   JobStatus(&job.Status),
-		Spec:     JobSpec(&job.Spec, job.ID, job.Metadata.Ownership.QueueID),
+		Spec:     JobSpec(&job.Spec),
 	}
 }
 
@@ -52,10 +52,10 @@ func VersionedResources(vrs []domain.VersionedResource) []*pb.VersionedResource 
 // JobMeta converts JobMeta
 func JobMeta(baseModel *types.BaseModel, meta *domain.JobMeta) *pb.JobMeta {
 	return &pb.JobMeta{
-		Id:             baseModel.ID.String(),
-		WorkloadType:   commonpb.WorkloadType(commonpb.WorkloadType_value[string(meta.WorkloadType)]),
-		WorkloadId:     meta.WorkloadID.String(),
-		QuotaId:        meta.QuotaID.String(),
+		Id:           baseModel.ID.String(),
+		WorkloadType: commonpb.WorkloadType(commonpb.WorkloadType_value[string(meta.WorkloadType)]),
+		WorkloadId:   meta.WorkloadID.String(),
+		// QuotaId:        meta.QuotaID.String(),
 		Priority:       string(meta.Priority),
 		OwnerId:        meta.Ownership.OwnerID,
 		QueueId:        meta.Ownership.QueueID.String(),
@@ -67,11 +67,12 @@ func JobMeta(baseModel *types.BaseModel, meta *domain.JobMeta) *pb.JobMeta {
 }
 
 // JobQuotaRequest converts JobQuotaRequest
-func JobQuotaRequest(req *domain.JobQuotaRequest, jobID, queueID types.UUID) *commonpb.JobQuotaRequestDetail {
+func JobQuotaRequest(req *domain.JobQuotaRequest) *commonpb.JobQuotaRequestDetail {
 	items := make([]*commonpb.ComputingQuotaItem, 0)
 	for _, item := range req.QuotaItems {
 		items = append(items, &commonpb.ComputingQuotaItem{
-			Replica: item.Replica,
+			Priority: req.Priority,
+			Replica:  item.Replica,
 			ComputingResourceSpec: &commonpb.ComputingResourceSpec{
 				MachineModel:     item.ComputingResourceSpec.MachineModel,
 				AcceleratorCount: item.ComputingResourceSpec.AcceleratorCount,
@@ -81,15 +82,15 @@ func JobQuotaRequest(req *domain.JobQuotaRequest, jobID, queueID types.UUID) *co
 		})
 	}
 	return &commonpb.JobQuotaRequestDetail{
-		JobId:      jobID.String(),
-		QueueId:    queueID.String(),
+		JobId:      req.JobID,
+		QueueId:    req.QueueID,
 		Priority:   req.Priority,
 		QuotaItems: items,
 	}
 }
 
 // JobSpec converts JobSpec
-func JobSpec(spec *domain.JobSpec, jobID, queueID types.UUID) *pb.JobSpec {
+func JobSpec(spec *domain.JobSpec) *pb.JobSpec {
 	k8sObjsAPI := make([]*pb.WrappedK8SObject, 0)
 	for _, obj := range spec.K8sObjects {
 		k8sObjsAPI = append(k8sObjsAPI, &pb.WrappedK8SObject{
@@ -100,7 +101,7 @@ func JobSpec(spec *domain.JobSpec, jobID, queueID types.UUID) *pb.JobSpec {
 	}
 	return &pb.JobSpec{
 		K8SObjects:            k8sObjsAPI,
-		JobQuotaRequestDetail: JobQuotaRequest(&spec.JobQuotaRequestDetail, jobID, queueID),
+		JobQuotaRequestDetail: JobQuotaRequest(&spec.JobQuotaRequestDetail),
 	}
 }
 
@@ -166,8 +167,8 @@ func JobMetaAPI(meta *pb.JobMeta) domain.JobMeta {
 	return domain.JobMeta{
 		WorkloadType: domain.WorkloadType(meta.WorkloadType.String()),
 		WorkloadID:   types.MustParseUUIDContainEmptyStr(meta.WorkloadId),
-		QuotaID:      types.MustParseUUIDContainEmptyStr(meta.QuotaId),
-		Priority:     domain.JobPriority(meta.Priority),
+		// QuotaID:      types.MustParseUUIDContainEmptyStr(meta.QuotaId),
+		Priority: domain.JobPriority(meta.Priority),
 		Ownership: domain.Ownership{
 			OwnerID:        meta.OwnerId,
 			QueueID:        types.MustParseUUIDContainEmptyStr(meta.QueueId),
@@ -208,6 +209,8 @@ func JobQuotaRequestAPI(req *commonpb.JobQuotaRequestDetail) domain.JobQuotaRequ
 		})
 	}
 	return domain.JobQuotaRequest{
+		JobID:      req.JobId,
+		QueueID:    req.QueueId,
 		Priority:   req.Priority,
 		QuotaItems: items,
 	}

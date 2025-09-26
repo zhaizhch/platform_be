@@ -7,7 +7,6 @@ CREATE TABLE IF NOT EXISTS jobs (
    organization_id uuid NOT NULL,
    workload_type   VARCHAR(15) NOT NULL,
    workload_id     uuid NOT NULL,
-   quota_id        uuid NOT NULL,
    priority        VARCHAR(15) NOT NULL,
    model_refs      JSONB,
    dataset_refs    JSONB,

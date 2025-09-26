@@ -1,4 +1,3 @@
-//nolint:dupl // k8s resource repos
 package resource
 
 import (
@@ -49,8 +48,11 @@ func newDeploymentRepo(
 }
 
 // Create implements JobResourceRepo.
-func (p *deploymentRepo) Create(ctx context.Context, resource k8smeta.Object) (err error) {
-	_, err = p.Resources.Create(ctx, resource.(*apps.Deployment), k8smeta.CreateOptions{})
+func (p *deploymentRepo) Create(ctx context.Context, job *domain.Job, resource k8smeta.Object) (err error) {
+	deployment := resource.(*apps.Deployment)
+	deployment.Labels = addJobLabels(job, deployment.Labels)
+	deployment.Spec.Template.Labels = addJobLabels(job, deployment.Spec.Template.Labels)
+	_, err = p.Resources.Create(ctx, deployment, k8smeta.CreateOptions{})
 	return err
 }
 
@@ -74,8 +76,11 @@ func (p *deploymentRepo) List(jobID types.UUID) ([]k8smeta.Object, error) {
 }
 
 // Update implements JobResourceRepo.
-func (p *deploymentRepo) Update(ctx context.Context, resource k8smeta.Object) (err error) {
-	_, err = p.Resources.Update(ctx, resource.(*apps.Deployment), k8smeta.UpdateOptions{})
+func (p *deploymentRepo) Update(ctx context.Context, job *domain.Job, resource k8smeta.Object) (err error) {
+	deployment := resource.(*apps.Deployment)
+	deployment.Labels = addJobLabels(job, deployment.Labels)
+	deployment.Spec.Template.Labels = addJobLabels(job, deployment.Spec.Template.Labels)
+	_, err = p.Resources.Update(ctx, deployment, k8smeta.UpdateOptions{})
 	return err
 }
 

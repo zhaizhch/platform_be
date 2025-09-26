@@ -66,8 +66,11 @@ func newJobRepo(client kubernetes.Interface, factory informers.SharedInformerFac
 }
 
 // Create implements JobResourceRepo.
-func (p *jobRepo) Create(ctx context.Context, resource k8smeta.Object) (err error) {
-	_, err = p.Resources.Create(ctx, resource.(*batch.Job), k8smeta.CreateOptions{})
+func (p *jobRepo) Create(ctx context.Context, job *domain.Job, resource k8smeta.Object) (err error) {
+	batchJob := resource.(*batch.Job)
+	batchJob.Labels = addJobLabels(job, batchJob.Labels)
+	batchJob.Spec.Template.Labels = addJobLabels(job, batchJob.Spec.Template.Labels)
+	_, err = p.Resources.Create(ctx, batchJob, k8smeta.CreateOptions{})
 	return err
 }
 
@@ -87,8 +90,11 @@ func (p *jobRepo) List(jobID types.UUID) ([]k8smeta.Object, error) {
 }
 
 // Update implements JobResourceRepo.
-func (p *jobRepo) Update(ctx context.Context, resource k8smeta.Object) (err error) {
-	_, err = p.Resources.Update(ctx, resource.(*batch.Job), k8smeta.UpdateOptions{})
+func (p *jobRepo) Update(ctx context.Context, job *domain.Job, resource k8smeta.Object) (err error) {
+	batchJob := resource.(*batch.Job)
+	batchJob.Labels = addJobLabels(job, batchJob.Labels)
+	batchJob.Spec.Template.Labels = addJobLabels(job, batchJob.Spec.Template.Labels)
+	_, err = p.Resources.Update(ctx, batchJob, k8smeta.UpdateOptions{})
 	return err
 }
 

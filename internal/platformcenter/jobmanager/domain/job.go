@@ -41,7 +41,7 @@ type (
 		// Ownership 所有权
 		Ownership Ownership `gorm:"embedded"`
 		// QuotaID 配额ID
-		QuotaID types.UUID
+		// QuotaID types.UUID
 		// Priority 任务优先级
 		Priority JobPriority
 		// ResourceRefs 引用的资源(模型/数据集)列表

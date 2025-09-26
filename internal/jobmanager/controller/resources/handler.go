@@ -4,6 +4,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/cache"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/controller"
+	"gitlab.bjuci.io/platform-be/internal/jobmanager/resource"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/domain"
 
 	"github.com/pkg/errors"
@@ -95,12 +96,6 @@ func (rc *resourceHandler) runInformers(stopCh <-chan struct{}) {
 	controller.WaitForCacheSync(stopCh)
 }
 
-func (rc *resourceHandler) getJobID(_ k8smeta.Object) types.UUID {
-	// todo: jxw: complete this
-	// get from resource.Labels
-	return types.UUID{}
-}
-
 // 1. checkt starting job started
 // 2. update job replica status
 func (rc *resourceHandler) onResourceUpdated(oldObj, newObj interface{}) {
@@ -112,7 +107,7 @@ func (rc *resourceHandler) onResourceUpdated(oldObj, newObj interface{}) {
 
 	oldMetaObj, ok := oldObj.(k8smeta.Object)
 	if !ok {
-		zap.S().Errorf("onResourceUpdated: oldJob is not k8smeta.Object")
+		zap.S().Errorf("onResourceUpdated: oldObj is not k8smeta.Object")
 		return
 	}
 
@@ -122,12 +117,16 @@ func (rc *resourceHandler) onResourceUpdated(oldObj, newObj interface{}) {
 		return
 	}
 
-	jobID := rc.getJobID(newMetaObj)
+	jobID, err := resource.Resolver.ResolveJobID(newMetaObj)
+	if err != nil {
+		zap.S().Errorf("onResourceUpdated failed: ResolveJobID failed: %v", err)
+		return
+	}
 
 	job := cache.GetJob(jobID)
 
 	if job == nil {
-		zap.S().Errorf("onResourceUpdated: Fail to get job %v", jobID)
+		zap.S().Errorf("onResourceUpdated: job %v not found in cache", jobID)
 		return
 	}
 
@@ -225,16 +224,18 @@ func (rc *resourceHandler) onPodDeleted(obj interface{}) {
 func (rc *resourceHandler) getJob(obj interface{}) (*domain.Job, error) {
 	metaObj, ok := obj.(k8smeta.Object)
 	if !ok {
-		zap.S().Errorf("onResourceDeleted: obj is not k8smeta.Object")
 		return nil, errors.New("obj is not k8smeta.Object")
 	}
 
-	jobID := rc.getJobID(metaObj)
+	jobID, err := resource.Resolver.ResolveJobID(metaObj)
+	if err != nil {
+		return nil, errors.Errorf("ResolveJobID failed: %v", err)
+	}
 
 	job := cache.GetJob(jobID)
 
 	if job == nil {
-		return nil, errors.Errorf("fail to get job %v", jobID)
+		return nil, errors.Errorf("job %v not found in cache", jobID)
 	}
 
 	return job, nil

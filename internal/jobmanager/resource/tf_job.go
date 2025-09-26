@@ -38,8 +38,16 @@ func newTFJobRepo(client client.Interface, factory factory.SharedInformerFactory
 }
 
 // Create implements JobResourceRepo.
-func (p *tfJobRepo) Create(ctx context.Context, resource k8smeta.Object) (err error) {
-	_, err = p.Resources.Create(ctx, resource.(*kubeflow.TFJob), k8smeta.CreateOptions{})
+func (p *tfJobRepo) Create(ctx context.Context, job *domain.Job, resource k8smeta.Object) (err error) {
+	tfJob := resource.(*kubeflow.TFJob)
+	tfJob.Labels = addJobLabels(job, tfJob.Labels)
+	for _, replicaSpec := range tfJob.Spec.TFReplicaSpecs {
+		if replicaSpec == nil {
+			continue
+		}
+		replicaSpec.Template.Labels = addJobLabels(job, replicaSpec.Template.Labels)
+	}
+	_, err = p.Resources.Create(ctx, tfJob, k8smeta.CreateOptions{})
 	return err
 }
 
@@ -59,8 +67,16 @@ func (p *tfJobRepo) List(jobID types.UUID) ([]k8smeta.Object, error) {
 }
 
 // Update implements JobResourceRepo.
-func (p *tfJobRepo) Update(ctx context.Context, resource k8smeta.Object) (err error) {
-	_, err = p.Resources.Update(ctx, resource.(*kubeflow.TFJob), k8smeta.UpdateOptions{})
+func (p *tfJobRepo) Update(ctx context.Context, job *domain.Job, resource k8smeta.Object) (err error) {
+	tfJob := resource.(*kubeflow.TFJob)
+	tfJob.Labels = addJobLabels(job, tfJob.Labels)
+	for _, replicaSpec := range tfJob.Spec.TFReplicaSpecs {
+		if replicaSpec == nil {
+			continue
+		}
+		replicaSpec.Template.Labels = addJobLabels(job, replicaSpec.Template.Labels)
+	}
+	_, err = p.Resources.Update(ctx, tfJob, k8smeta.UpdateOptions{})
 	return err
 }
 

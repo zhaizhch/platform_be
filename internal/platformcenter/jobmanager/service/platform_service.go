@@ -38,7 +38,6 @@ func NewService(
 		return nil, fmt.Errorf("failed to connect to internal job-manager(%s): %w", jmEndpoint, err)
 	}
 
-	// todo: remove this conn
 	svc := &JobManagerPlatformService{
 		JobManagerService: JobManagerService{
 			db:               components.GetDB(),

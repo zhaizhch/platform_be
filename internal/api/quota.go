@@ -34,11 +34,11 @@ type ComputingQuotaItem struct {
 	// ComputingResourceSpec contains the basic specifications of the computing resource.
 	ComputingResourceSpec
 	// QuotaID is the unique identifier for the quota.
-	QuotaID string `json:"quota_id"`
+	QuotaID string `json:"quota_id,omitempty"`
 	// Replica is the number of replicas for the resource.
 	Replica int32 `json:"replica"`
 	// Priority is the priority of the resource request, e.g., high/medium/low.
-	Priority string `json:"priority"`
+	Priority string `json:"priority,omitempty"`
 }
 
 type ComputingQuotaRequestItem struct {

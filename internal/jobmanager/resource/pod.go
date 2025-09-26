@@ -29,8 +29,10 @@ func newPodRepo(client kubernetes.Interface, factory informers.SharedInformerFac
 }
 
 // Create implements JobResourceRepo.
-func (p *podRepo) Create(ctx context.Context, resource k8smeta.Object) (err error) {
-	_, err = p.Resources.Create(ctx, resource.(*core.Pod), k8smeta.CreateOptions{})
+func (p *podRepo) Create(ctx context.Context, job *domain.Job, resource k8smeta.Object) (err error) {
+	pod := resource.(*core.Pod)
+	pod.Labels = addJobLabels(job, pod.Labels)
+	_, err = p.Resources.Create(ctx, pod, k8smeta.CreateOptions{})
 	return err
 }
 
@@ -50,8 +52,10 @@ func (p *podRepo) List(jobID types.UUID) ([]k8smeta.Object, error) {
 }
 
 // Update implements JobResourceRepo.
-func (p *podRepo) Update(ctx context.Context, resource k8smeta.Object) (err error) {
-	_, err = p.Resources.Update(ctx, resource.(*core.Pod), k8smeta.UpdateOptions{})
+func (p *podRepo) Update(ctx context.Context, job *domain.Job, resource k8smeta.Object) (err error) {
+	pod := resource.(*core.Pod)
+	pod.Labels = addJobLabels(job, pod.Labels)
+	_, err = p.Resources.Update(ctx, pod, k8smeta.UpdateOptions{})
 	return err
 }
 

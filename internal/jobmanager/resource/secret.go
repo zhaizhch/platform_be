@@ -5,6 +5,7 @@ import (
 	"context"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/domain"
 
 	core "k8s.io/api/core/v1"
 	k8smeta "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -29,8 +30,10 @@ func newSecretRepo(client kubernetes.Interface, factory informers.SharedInformer
 }
 
 // Create implements JobResourceRepo.
-func (p *secretRepo) Create(ctx context.Context, resource k8smeta.Object) (err error) {
-	_, err = p.Resources.Create(ctx, resource.(*core.Secret), k8smeta.CreateOptions{})
+func (p *secretRepo) Create(ctx context.Context, job *domain.Job, resource k8smeta.Object) (err error) {
+	secret := resource.(*core.Secret)
+	secret.Labels = addJobLabels(job, secret.Labels)
+	_, err = p.Resources.Create(ctx, secret, k8smeta.CreateOptions{})
 	return err
 }
 
@@ -50,8 +53,10 @@ func (p *secretRepo) List(jobID types.UUID) ([]k8smeta.Object, error) {
 }
 
 // Update implements JobResourceRepo.
-func (p *secretRepo) Update(ctx context.Context, resource k8smeta.Object) (err error) {
-	_, err = p.Resources.Update(ctx, resource.(*core.Secret), k8smeta.UpdateOptions{})
+func (p *secretRepo) Update(ctx context.Context, job *domain.Job, resource k8smeta.Object) (err error) {
+	secret := resource.(*core.Secret)
+	secret.Labels = addJobLabels(job, secret.Labels)
+	_, err = p.Resources.Update(ctx, secret, k8smeta.UpdateOptions{})
 	return err
 }
 

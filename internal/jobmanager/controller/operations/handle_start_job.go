@@ -167,7 +167,7 @@ func (s *startOpHandler) doExecution(op *domain.JobOperation) error {
 		return ErrOperationObsolete
 	}
 
-	if err := resource.Repo.CreateJobResources(context.Background(), op.Spec.K8sObjects); err != nil {
+	if err := resource.Repo.CreateJobResources(context.Background(), job, op.Spec.K8sObjects); err != nil {
 		return err
 	}
 
