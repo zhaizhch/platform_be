@@ -217,7 +217,6 @@ func getVisibleOrgAndProjects(
 	ctx context.Context,
 	header *common.Header,
 	client client.ExternalClient,
-	db *gorm.DB,
 	scopeType types.OwnerType,
 	organizationID, projectID types.UUID,
 ) (commonapi.EntityNameMap, error) {
@@ -228,7 +227,7 @@ func getVisibleOrgAndProjects(
 	}
 
 	// 平台或组织级别查询需要获取组织树
-	orgs, projects, err := client.GetOrgUnitUserTree(ctx, header, db, scopeType)
+	orgs, projects, err := client.GetOrgUnitUserTree(ctx, header, scopeType)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get org unit user tree: %w", err)
 	}

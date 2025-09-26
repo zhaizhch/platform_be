@@ -1,3 +1,4 @@
+// Package main is the main package for the platformcenter server.
 package main
 
 import (
@@ -25,7 +26,7 @@ func main() {
 	opts.ServicePort = args.ServicePort
 	opts.MonitorPort = args.MonitorPort
 	opts.GatewayPort = args.GatewayPort
-	opts.LogLevel = zapcore.Level(args.LogLevel)
+	opts.LogLevel = zapcore.Level(args.LogLevel) //nolint:gosec // 后面会校验
 	opts.ConfigPath = args.ConfigPath
 	opts.EnableComponentDB = !args.NoDatabase
 	opts.EnableGateway = true

@@ -1,3 +1,4 @@
+// Package components provides the components of the platform.
 package components
 
 import (
@@ -54,7 +55,7 @@ func NewPlatformComponents(config *internalConfig.Configuration, opts *Options) 
 	if opts.EnableRedis {
 		redis, err := InitRedis(&config.Redis.Master)
 		if err != nil {
-			return nil, fmt.Errorf("init go-redis connection failed: %v", err)
+			return nil, fmt.Errorf("init go-redis connection failed: %w", err)
 		}
 		ac.Redis = redis
 	}
@@ -62,7 +63,7 @@ func NewPlatformComponents(config *internalConfig.Configuration, opts *Options) 
 	if opts.EnableDB {
 		db, err := InitDB(&config.Databases.Master)
 		if err != nil {
-			return nil, fmt.Errorf("init db connection failed: %v", err)
+			return nil, fmt.Errorf("init db connection failed: %w", err)
 		}
 		ac.DB = db
 	}
@@ -71,7 +72,7 @@ func NewPlatformComponents(config *internalConfig.Configuration, opts *Options) 
 	if opts.EnableMQ {
 		rmq, err := rabbitmq.InitRabbitMQ(&config.RabbitMQ)
 		if err != nil {
-			return nil, fmt.Errorf("init mq connection failed: %v", err)
+			return nil, fmt.Errorf("init mq connection failed: %w", err)
 		}
 		ac.MQ = rmq
 	}
@@ -101,7 +102,7 @@ func InitDB(config *internalConfig.DBConfig) (*gorm.DB, error) {
 	}
 	db, err := gorm.Open(postgres.Open(dsn), gormConfig)
 	if err != nil {
-		return nil, fmt.Errorf("failed to open mysql connection: %w", err)
+		return nil, fmt.Errorf("failed to open database connection: %w", err)
 	}
 	if config.Debug {
 		db = db.Debug()

@@ -16,6 +16,9 @@ class HTTPServer(instance.Instance, instance.Startable):
     def __init__(self, inst_meta, ctx):
         super(HTTPServer, self).__init__(inst_meta)
 
+        # Environment variables
+        self._env = self.meta.get("env", {})
+
         # Exposes
         self._exposes_meta = inst_meta.exposes
         self._expose_client_conf(ctx)
@@ -42,8 +45,10 @@ class HTTPServer(instance.Instance, instance.Startable):
                                         logdir=self._logdir,
                                         need_logs=True,
                                         shell=True,
-                                        )
+                                        env=self._env)  # 添加env参数
         logging.info(f"{self.name}(kind:http-server) will run in {cwd}.")
+        if self._env:
+            logging.info(f"http-server env variables: {self._env}")
 
     def _expose_client_conf(self, ctx):
         for _, ex_meta in self._exposes_meta.items():

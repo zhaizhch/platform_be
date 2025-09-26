@@ -2,7 +2,7 @@ db:
   master:
     host: 127.0.0.1
     port: 5432
-    user: platform_admin
+    user: postgres
     password: your_password
     dbname: ai_platform
     maxOpenConns: 20

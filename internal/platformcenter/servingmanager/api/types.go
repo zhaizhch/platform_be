@@ -113,3 +113,6 @@ const (
 	// ServingHealthStatusDegraded indicates degraded status
 	ServingHealthStatusDegraded
 )
+
+// AcceleratorCacheSize 加速卡资源元信息缓存大小
+const AcceleratorCacheSize int32 = 20

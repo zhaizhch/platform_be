@@ -3,6 +3,7 @@ package client
 import (
 	"encoding/json"
 
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/domain"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
 	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
@@ -101,6 +102,8 @@ func buildJobQuotaRequest(demand *api.ServingResourceDemand, instanceCount int32
 	}
 
 	quotaDetail.QuotaItems = quotaItems
+	// FIXME - QM修复后，移除下面的代码
+	quotaDetail.JobId = types.NewUUID().String()
 	return quotaDetail
 }
 

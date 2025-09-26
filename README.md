@@ -78,7 +78,7 @@ docker run --name ai-platform-db \
   -e POSTGRES_USER=postgres \
   -e POSTGRES_PASSWORD=your_password \
   -p 5432:5432 \
-  -d postgres:13
+  -d hub.bjuci.io/ai-platform/aipilot-postgresql:16-amd64
 
 # 等待数据库启动后执行部署
 sleep 10

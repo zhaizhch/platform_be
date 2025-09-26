@@ -1,5 +1,4 @@
-// Package iamclient implements the IAM client.
-package iamclient
+package client
 
 import (
 	"context"
@@ -204,7 +203,6 @@ func processPlatformScope(orgUnitTree []*internalapi.OrgUnitInTree) (orgs, projs
 // 参数：
 // - ctx context.Context：上下文，用于传递请求信息和超时控制
 // - h *common.Header：请求头信息，包含用户身份和组织上下文
-// - db *gorm.DB：数据库连接，用于获取组织单元树
 // - scopeType types.OwnerType：指定获取组织信息范围
 //
 // 返回值：

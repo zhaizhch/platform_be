@@ -154,6 +154,7 @@ def precreated_orgs_and_projects():
         }
     }
 
+
 def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo):
     """ capture failures and backup whole environment """
 

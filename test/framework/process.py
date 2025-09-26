@@ -2,12 +2,13 @@
 
 import time
 import subprocess
+import os
 
 
 class Process:
     """ A process in operating system """
 
-    def __init__(self, name, start, stop, cwd, logdir, need_logs=True, shell=True):
+    def __init__(self, name, start, stop, cwd, logdir, need_logs=True, shell=True, env=None):
         self._name = name
 
         self._process = None
@@ -16,6 +17,7 @@ class Process:
         self._start_cmd = start
         self._stop_cmd = stop
         self._shell = shell
+        self._env = env
 
         self._cwd = cwd
 
@@ -45,6 +47,13 @@ class Process:
 
         return args
 
+    def _get_env(self):
+        """获取进程环境变量"""
+        env = os.environ.copy()
+        if self._env:
+            env.update(self._env)
+        return env
+
     def start(self):
         """ start the process """
         start_args = self._start_args()
@@ -55,7 +64,8 @@ class Process:
                                          cwd=self._cwd,
                                          stdout=self._stdout,
                                          stderr=self._stderr,
-                                         shell=self._shell)
+                                         shell=self._shell,
+                                         env=self._get_env())
         self._pid = self._process.pid
 
     def stop(self, wait_time=0.05):

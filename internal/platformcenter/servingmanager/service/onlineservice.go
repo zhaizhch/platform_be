@@ -34,23 +34,22 @@ type Service struct {
 	client client.ExternalClient // 外部服务访问的client
 
 	// cache cache.Cache //redis缓存
-
+	mqClient commonmq.PlatformMQ
 	isLeader bool
 }
 
 // NewService create service for online inference manager
 func NewService(
-	comp components.PlatformComponents,
 	factory *runtime.FactoryWithAdapter,
-	isLeader bool,
+	comp components.PlatformComponents,
+	platformConn *grpc.ClientConn,
+	qmEndpoint string,
 ) (server.PlatformServiceWithGateway, error) {
 	if comp.GetDB() == nil {
 		return nil, fmt.Errorf("DB instance is nil")
 	}
 	if comp.GetMQ() == nil {
-		zap.S().Errorf("MQ instance is nil")
-		// TODO: MQ is not ready yet
-		// return nil, fmt.Errorf("MQ instance is nil")
+		return nil, fmt.Errorf("MQ instance is nil")
 	}
 
 	// 注册CR适配器
@@ -60,9 +59,8 @@ func NewService(
 	}
 	adapter.RegisterServingAdapters(factory)
 
-	// TODO - need passing the required grpc connections to the service
-	// when implementing the real client.
-	client := client.NewFakeExternalClient()
+	// 创建external client，不再需要QM连接作为启动依赖
+	client := client.NewExternalClient(platformConn, qmEndpoint, comp.GetDB())
 
 	taskMgr := usecase.NewServingTaskMgr(comp.GetDB(), client, factory)
 	svcMgr := usecase.NewInferServiceMgr(comp.GetDB(), client)
@@ -74,17 +72,12 @@ func NewService(
 	}
 
 	svc := &Service{
-		taskMgr: taskMgr,
-		svcMgr:  svcMgr,
-		client:  client,
+		taskMgr:  taskMgr,
+		svcMgr:   svcMgr,
+		client:   client,
+		mqClient: comp.GetMQ(),
 	}
-
-	// TODO: add leader election 和 leader切换时的failover逻辑（要考虑运行中切换）
-	// 真正的选主是在进程级别，独立进程时再考虑，方案：用k8s的leader election或redis的分布式锁
-	svc.isLeader = isLeader
-	if err := svc.StartMQConsumer(comp.GetMQ()); err != nil {
-		return nil, err
-	}
+	svc.AddDownwardClientConn("platform-center", platformConn)
 	return svc, nil
 }
 
@@ -114,6 +107,11 @@ func (s *Service) ServiceName() string {
 	return "OnlineInferenceService"
 }
 
+// SetLeaderStatus 设置服务的主备状态
+func (s *Service) SetLeaderStatus(isLeader bool) {
+	s.isLeader = isLeader
+}
+
 // StopMQConsumer 停止MQ消费者
 func (s *Service) StopMQConsumer() error {
 	if s.isLeader {
@@ -123,10 +121,14 @@ func (s *Service) StopMQConsumer() error {
 }
 
 // StartMQConsumer 启动MQ消费者
-func (s *Service) StartMQConsumer(mqc commonmq.PlatformMQ) error {
+func (s *Service) StartMQConsumer() error {
 	if s.isLeader {
+		// 检查MQ客户端是否可用
+		if s.mqClient == nil {
+			return fmt.Errorf("MQ client is not available")
+		}
 		// 只有主节点注册MQ消费者
-		err := mq.RegisterServingTaskConsumer(JobMQTopic, mqc, s)
+		err := mq.RegisterServingTaskConsumer(JobMQTopic, s.mqClient, s)
 		return err
 	}
 	return nil

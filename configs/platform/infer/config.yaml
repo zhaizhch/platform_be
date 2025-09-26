@@ -1,0 +1,9 @@
+# 推理中心配置
+infercenter:
+  leaderElection:
+    enabled: true
+    lockName: "infercenter-leader-election"
+    lockNamespace: "default"
+    leaseDuration: 15s
+    renewDeadline: 10s
+    retryPeriod: 2s

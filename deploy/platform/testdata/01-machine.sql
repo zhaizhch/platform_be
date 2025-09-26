@@ -2,7 +2,7 @@
 INSERT INTO physical_machine (cluster_id, machine_model, machine_count, accelerator_resource_name, accelerator_model, accelerator_count, cpu_cores, host_mem_mib, device_mem_gib, cpu_cores_limit, host_mem_mib_limit, creator_id, device_memory_name, device_memory_unit) VALUES
 ('a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', 'A100-1', 2, 'nvidia.com/a100-1', 'A100', 8, 256, 65536, 40, 240, 65000, 1001, NULL, NULL),
 ('a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', 'A100-2', 2, 'nvidia.com/a100-2', 'A100', 8, 512, 131072, 80, 480, 130000, 1001, NULL, NULL),
-('a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', 'V100-1', 3, 'nvidia.com/v100-1', 'V100', 8, 128, 32768, 32, 120, 32500, 1001, NULL, NULL);
+('a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', 'V100-1', 3, 'nvidia.com/gpu', 'V100', 8, 128, 32768, 32, 120, 32500, 1001, NULL, NULL);
 -- 创建quota_package数据
 INSERT INTO quota_package (id, package_model, machine_model, accelerator_count, cpu_cores, host_mem_mib, creator_id) VALUES
 -- A100-1 型号的配置

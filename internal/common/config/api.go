@@ -97,10 +97,11 @@ type Configuration struct {
 	Redis     struct {
 		Master Redis `mapstructure:"master"`
 	} `mapstructure:"redis" validate:"required"`
-	Token    AuthConf    `mapstructure:"auth"`
-	RabbitMQ RabbitMQ    `mapstructure:"mq"    validate:"required"`
-	Image    ImageConfig `mapstructure:"image"`
-	Train    TrainConfig `mapstructure:"train"`
+	Token       AuthConf          `mapstructure:"auth"`
+	RabbitMQ    RabbitMQ          `mapstructure:"mq"    validate:"required"`
+	Image       ImageConfig       `mapstructure:"image"`
+	Train       TrainConfig       `mapstructure:"train"`
+	InferCenter InferCenterConfig `mapstructure:"infercenter"`
 }
 
 type Config struct {
@@ -144,4 +145,17 @@ type RDMAConfig struct {
 	Resource string            `mapstructure:"rdma_resource"`
 	Unit     int32             `mapstructure:"rdma_unit"`
 	Devices  map[string]string `mapstructure:"rdma_devices"`
+}
+
+// InferCenterConfig 推理中心配置
+type InferCenterConfig struct {
+	LeaderElection struct {
+		Enabled       bool          `mapstructure:"enabled"`
+		LockName      string        `mapstructure:"lockName"`
+		LockNamespace string        `mapstructure:"lockNamespace"`
+		Identity      string        `mapstructure:"identity"`
+		LeaseDuration time.Duration `mapstructure:"leaseDuration"`
+		RenewDeadline time.Duration `mapstructure:"renewDeadline"`
+		RetryPeriod   time.Duration `mapstructure:"retryPeriod"`
+	} `mapstructure:"leaderElection"`
 }

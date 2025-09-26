@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	commonapi "gitlab.bjuci.io/platform-be/internal/api"
+	"gitlab.bjuci.io/platform-be/internal/common/env"
 	"gitlab.bjuci.io/platform-be/internal/common/runtime"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
@@ -55,7 +56,7 @@ func NewServingTaskMgr(
 // InitResourceMap 初始化加速卡资源元信息缓存
 func (s *servingTaskMgr) InitResourceMap(ctx context.Context) error {
 	// 1. 创建cache (后续配置文件调整大小)
-	cacheSize := int(AcceleratorCacheSize)
+	cacheSize := int(api.AcceleratorCacheSize)
 
 	cache, err := lru.New[string, *types.AcceleratorResourceMeta](cacheSize)
 	if err != nil {
@@ -63,22 +64,27 @@ func (s *servingTaskMgr) InitResourceMap(ctx context.Context) error {
 	}
 
 	// 2. 获取QM的资源元信息(所有带加速卡的资源)
-	metaMap, err := s.client.GetAcceleratorResourceMeta(ctx, &common.Header{}, "")
-	if err != nil {
-		return fmt.Errorf("failed to get accelerator resource meta: %w", err)
+	// 从环境变量获取service token
+	header := &common.Header{
+		Token: env.GetServiceTokenWithPrefix(),
+	}
+	metaMap, err := s.client.GetAcceleratorResourceMeta(ctx, header, "")
+	if err == nil {
+		// 添加资源元信息到LRU缓存，不超过缓存大小限制
+		addedCount := 0
+		for machineModel, meta := range metaMap {
+			if addedCount >= cacheSize {
+				break // 已达到缓存大小限制，停止添加
+			}
+			cache.Add(machineModel, meta)
+			addedCount++
+		}
+		zap.S().Infof("initialized resource map with %d machine models", addedCount)
+	} else {
+		zap.S().Warnf("failed to initialized resource map: %v", err)
 	}
 
-	// 3. 添加资源元信息到LRU缓存，不超过缓存大小限制
-	addedCount := 0
-	for machineModel, meta := range metaMap {
-		if addedCount >= cacheSize {
-			break // 已达到缓存大小限制，停止添加
-		}
-		cache.Add(machineModel, meta)
-		addedCount++
-	}
-	zap.S().Infof("initialized resource map with %d machine models", addedCount)
-	// 4. 缓存到cache中
+	// 缓存到cache中
 	s.resMetaCache = cache
 
 	return nil
@@ -214,9 +220,12 @@ func (s *servingTaskMgr) preCheckRuntime(ctx context.Context, task *api.ServingT
 	}
 
 	// 调用QM校验用户资源配置是否满足
-	err = s.client.PreCheckQuota(ctx, header, task.Resources)
+	ok, err = s.client.PreCheckQuota(ctx, header, task.Resources, task.DesiredReplicas)
 	if err != nil {
-		return fmt.Errorf("%w: quota check failed: %w", api.ErrValidation, err)
+		return NewErrInternal(err)
+	}
+	if !ok {
+		return NewErrValidation("quota", "quota check failed")
 	}
 
 	// 从缓存获取加速卡型号，如果缓存没命中，从QM获取并缓存
@@ -264,7 +273,7 @@ func (s *servingTaskMgr) preCheckRuntime(ctx context.Context, task *api.ServingT
 //     ErrValidation/ErrConflict/ErrInternal
 func (s *servingTaskMgr) CreateServingTask(ctx context.Context, task *api.ServingTaskPO) (*types.UUID, error) {
 	logger := trace.GetLogger(ctx)
-	logger.Infof("create serving task: %+v", task)
+	logger.Debugf("create serving task: %s", task)
 
 	// 1. 执行预校验步骤
 	err := s.validateAndComplete(ctx, task)
@@ -320,7 +329,7 @@ func (s *servingTaskMgr) getVisibleProjectsForScope(
 	params *api.ServingTaskQueryParams,
 ) ([]types.UUID, commonapi.EntityNameMap, error) {
 	entityNames, err := getVisibleOrgAndProjects(
-		ctx, header, s.client, s.db, params.ScopeType,
+		ctx, header, s.client, params.ScopeType,
 		params.OrganizationID, params.ProjectID,
 	)
 	if err != nil {
