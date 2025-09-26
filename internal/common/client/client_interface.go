@@ -7,6 +7,7 @@ import (
 	qmpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
 	kfclientset "github.com/kubeflow/training-operator/pkg/client/clientset/versioned"
+	aibrix "github.com/vllm-project/aibrix/pkg/client/clientset/versioned"
 	"go.uber.org/zap"
 	"k8s.io/client-go/kubernetes"
 	"volcano.sh/apis/pkg/apis/scheduling/v1beta1"
@@ -25,6 +26,7 @@ type ResourceClientOperation interface {
 	GetKubeClient() kubernetes.Interface
 	// GetVolcanoClient get volcano client
 	GetVolcanoClient() vcclientset.Interface
+	GetAIBrixClient() aibrix.Interface
 	// CreateQueue create volcano queue
 	CreateQueue(ctx context.Context, queueSpec *VolcanoQueueSpec) error
 	UpdateQueueResources(
@@ -69,6 +71,7 @@ func NewResourceClientOrDie(clientOpt *ResourceClientOptions) ResourceClientOper
 			volcanoClient:      vcclientset.NewForConfigOrDie(cfg),
 			kubeflowClient:     kfclientset.NewForConfigOrDie(cfg),
 			quotaManagerClient: qmClient,
+			aiBrixClient:       aibrix.NewForConfigOrDie(cfg),
 			CenterEndpoint:     clientOpt.CenterEndpoint,
 		}
 	}

@@ -6,6 +6,7 @@ import (
 	qmpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
 	kfclientset "github.com/kubeflow/training-operator/pkg/client/clientset/versioned"
+	aibrix "github.com/vllm-project/aibrix/pkg/client/clientset/versioned"
 	"k8s.io/client-go/kubernetes"
 	"volcano.sh/apis/pkg/apis/scheduling/v1beta1"
 	vcclientset "volcano.sh/apis/pkg/client/clientset/versioned"
@@ -43,6 +44,11 @@ func (frc *FakeResourceClient) GetVolcanoClient() vcclientset.Interface {
 
 // CreateQueue create volcano queue
 func (frc *FakeResourceClient) CreateQueue(ctx context.Context, queueSpec *VolcanoQueueSpec) error {
+	return nil
+}
+
+// GetAIBrixClient get AIBrix client
+func (frc *FakeResourceClient) GetAIBrixClient() aibrix.Interface {
 	return nil
 }
 

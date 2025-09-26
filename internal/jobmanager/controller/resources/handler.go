@@ -1,130 +1,241 @@
 package resources
 
 import (
-	"fmt"
-	"reflect"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/jobmanager/cache"
+	"gitlab.bjuci.io/platform-be/internal/jobmanager/controller"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/domain"
 
-	"gitlab.bjuci.io/platform-be/internal/common/util"
-	api "gitlab.bjuci.io/platform-be/internal/jobmanager/controller/types"
-
-	trv1 "github.com/kubeflow/training-operator/pkg/apis/kubeflow.org/v1"
+	"github.com/pkg/errors"
 	"go.uber.org/zap"
+	k8score "k8s.io/api/core/v1"
+	k8smeta "k8s.io/apimachinery/pkg/apis/meta/v1"
+	k8scache "k8s.io/client-go/tools/cache"
 )
 
-func (rc *resourceController) updateMPIJob(oldObj, newObj interface{}) {
+type (
+	resourceHandler struct {
+		controller *resourceController
+
+		// informers
+		sharedInformers []k8scache.SharedIndexInformer
+	}
+)
+
+func newResourceHandler(controller *resourceController) *resourceHandler {
+	return &resourceHandler{
+		controller: controller,
+	}
 }
 
-func (rc *resourceController) updateTFJob(oldObj, newObj interface{}) {
+func (rc *resourceHandler) initResourceInformer(informer k8scache.SharedIndexInformer) {
+	_, err := informer.AddEventHandler(k8scache.ResourceEventHandlerFuncs{
+		AddFunc:    nil,
+		UpdateFunc: rc.onResourceUpdated,
+		DeleteFunc: rc.onResourceDeleted,
+	})
+	if err != nil {
+		zap.S().Panic(err)
+	}
+	rc.sharedInformers = append(rc.sharedInformers, informer)
+	controller.AddCacheSyncFunc(informer.HasSynced)
 }
 
-func (rc *resourceController) updatePyTorchJob(oldObj, newObj interface{}) {
-	newJob, ok := newObj.(*trv1.PyTorchJob)
+func (rc *resourceHandler) initPodInformer(informer k8scache.SharedIndexInformer) {
+	_, err := informer.AddEventHandler(k8scache.ResourceEventHandlerFuncs{
+		AddFunc:    rc.onPodAdded,
+		UpdateFunc: rc.onPodUpdated,
+		DeleteFunc: rc.onPodDeleted,
+	})
+	if err != nil {
+		zap.S().Panic(err)
+	}
+	rc.sharedInformers = append(rc.sharedInformers, informer)
+	controller.AddCacheSyncFunc(informer.HasSynced)
+}
+
+func (rc *resourceHandler) initInformers() {
+	// kubeflow informers
+	for _, job := range types.SupportedJobGroupVersionResource {
+		informer, err := controller.GetInformerFactories().Kubeflow().ForResource(job)
+		if err != nil {
+			zap.S().Panic(err)
+		}
+		rc.initResourceInformer(informer.Informer())
+	}
+
+	// aibrix
+	rc.initResourceInformer(
+		controller.GetInformerFactories().AIBrix().Orchestration().V1alpha1().RayClusterFleets().Informer(),
+	)
+
+	// todo: jxw: StormService 0.4.1版没有它的informer!
+	// rc.initResourceInformer(controller.GetInformerFactories().Aibrix().)
+
+	// kubeflow
+	rc.initResourceInformer(controller.GetInformerFactories().Kubeflow().Kubeflow().V1().TFJobs().Informer())
+	rc.initResourceInformer(controller.GetInformerFactories().Kubeflow().Kubeflow().V1().MPIJobs().Informer())
+	rc.initResourceInformer(controller.GetInformerFactories().Kubeflow().Kubeflow().V1().PyTorchJobs().Informer())
+
+	// kubernetes
+	rc.initResourceInformer(controller.GetInformerFactories().Kubernetes().Apps().V1().Deployments().Informer())
+	rc.initResourceInformer(controller.GetInformerFactories().Kubernetes().Core().V1().Secrets().Informer())
+	rc.initResourceInformer(controller.GetInformerFactories().Kubernetes().Core().V1().Services().Informer())
+	rc.initResourceInformer(controller.GetInformerFactories().Kubernetes().Batch().V1().Jobs().Informer())
+
+	// pod
+	rc.initPodInformer(controller.GetInformerFactories().Kubernetes().Core().V1().Pods().Informer())
+}
+
+func (rc *resourceHandler) runInformers(stopCh <-chan struct{}) {
+	for _, informer := range rc.sharedInformers {
+		go informer.Run(stopCh)
+	}
+
+	controller.WaitForCacheSync(stopCh)
+}
+
+func (rc *resourceHandler) getJobID(_ k8smeta.Object) types.UUID {
+	// todo: jxw: complete this
+	// get from resource.Labels
+	return types.UUID{}
+}
+
+// 1. checkt starting job started
+// 2. update job replica status
+func (rc *resourceHandler) onResourceUpdated(oldObj, newObj interface{}) {
+	newMetaObj, ok := newObj.(k8smeta.Object)
 	if !ok {
-		zap.S().Errorf("newObj is not Job")
+		zap.S().Errorf("onResourceUpdated: newObj is not k8smeta.Object")
 		return
 	}
 
-	oldJob, ok := oldObj.(*trv1.PyTorchJob)
+	oldMetaObj, ok := oldObj.(k8smeta.Object)
 	if !ok {
-		zap.S().Errorf("oldJob is not Job")
+		zap.S().Errorf("onResourceUpdated: oldJob is not k8smeta.Object")
 		return
 	}
 
 	// No need to update if ResourceVersion is not changed
-	if newJob.ResourceVersion == oldJob.ResourceVersion {
-		zap.S().Infof("No need to update because job is not modified.")
+	if newMetaObj.GetResourceVersion() == oldMetaObj.GetResourceVersion() {
+		zap.S().Debugf("onResourceUpdated: No need to update because job resource is not modified.")
 		return
 	}
 
-	var newType, oldType trv1.JobConditionType
-	newLen := len(newJob.Status.Conditions)
-	if newLen > 0 {
-		newType = newJob.Status.Conditions[newLen-1].Type
-	}
+	jobID := rc.getJobID(newMetaObj)
 
-	oldLen := len(oldJob.Status.Conditions)
-	if oldLen > 0 {
-		oldType = oldJob.Status.Conditions[oldLen-1].Type
-	}
-	// only update job when status or spec changed
-	if reflect.DeepEqual(newJob.Spec, oldJob.Spec) && newType == oldType {
-		zap.S().Infof("Job update types is ignored since no update in 'Spec'.")
+	job := cache.GetJob(jobID)
+
+	if job == nil {
+		zap.S().Errorf("onResourceUpdated: Fail to get job %v", jobID)
 		return
 	}
 
-	jobName := newJob.Name
+	rc.controller.handleResourceEvent(&jobResourceUpdatedEvent{
+		jobResourceEventBase: jobResourceEventBase{
+			job:      job,
+			resource: newMetaObj,
+		},
+	})
+}
 
-	jobID, err := util.FetchJobUUIDFromName(jobName)
-	if err != nil {
-		zap.S().Errorf("Fail to get job id from job<%v>, err:%v", jobName, err)
+func (rc *resourceHandler) onResourceDeleted(obj interface{}) {
+	var job *domain.Job
+	var err error
+	if job, err = rc.getJob(obj); err != nil {
+		zap.S().Errorf("onResourceDeleted failed: %v", err)
 		return
 	}
 
-	req := &api.Request{
-		Namespace: newJob.Namespace,
-		JobName:   newJob.Name,
-		Event:     api.UpdateJobInfoEvent,
-		Obj:       newJob,
-		JobID:     jobID,
-	}
-	queue := rc.getWorkerQueue(api.GetJobKeyByReq(req))
-	queue.Add(req)
+	rc.controller.handleResourceEvent(&jobResourceDeletedEvent{
+		jobResourceEventBase: jobResourceEventBase{
+			job:      job,
+			resource: obj.(k8smeta.Object),
+		},
+	})
 }
 
-func (rc *resourceController) updatePaddleJob(oldObj, newObj interface{}) {
-}
-
-func (rc *resourceController) updateJob(oldObj, newObj interface{}) {
-	switch newObj.(type) {
-	case *trv1.MPIJob:
-		rc.updateMPIJob(oldObj, newObj)
-	case *trv1.TFJob:
-		rc.updateTFJob(oldObj, newObj)
-	case *trv1.PyTorchJob:
-		rc.updatePyTorchJob(oldObj, newObj)
-	case *trv1.PaddleJob:
-		rc.updatePaddleJob(oldObj, newObj)
-	}
-}
-
-func (rc *resourceController) updatePod(oldObj, newObj interface{}) {
-}
-
-func getJobName(obj interface{}) (string, string, error) {
-	switch newJob := obj.(type) {
-	case *trv1.MPIJob:
-		return newJob.Namespace, newJob.Name, nil
-	case *trv1.TFJob:
-		return newJob.Namespace, newJob.Name, nil
-	case *trv1.PyTorchJob:
-		return newJob.Namespace, newJob.Name, nil
-	case *trv1.PaddleJob:
-		return newJob.Namespace, newJob.Name, nil
-	default:
-		return "", "", fmt.Errorf("unsupported job type:%v", obj)
-	}
-}
-
-func (rc *resourceController) deleteJob(obj interface{}) {
-	namespace, jobName, err := getJobName(obj)
-	if err != nil {
-		zap.S().Errorf("Ignore handle job deleted event, message:%v", err)
+func (rc *resourceHandler) onPodAdded(obj interface{}) {
+	var job *domain.Job
+	var err error
+	if job, err = rc.getJob(obj); err != nil {
+		zap.S().Errorf("onPodAdded failed: %v", err)
 		return
 	}
 
-	jobID, err := util.FetchJobUUIDFromName(jobName)
-	if err != nil {
-		zap.S().Errorf("Fail to get job id from job<%v>, err:%v", jobName, err)
+	rc.controller.handleResourceEvent(&podAddedEvent{
+		jobResourceEventBase: jobResourceEventBase{
+			job:      job,
+			resource: obj.(k8smeta.Object),
+		},
+	})
+}
+
+func (rc *resourceHandler) onPodUpdated(oldObj, newObj interface{}) {
+	newMetaObj, ok := newObj.(k8smeta.Object)
+	if !ok {
+		zap.S().Errorf("onPodUpdated: newObj is not k8smeta.Object")
 		return
 	}
 
-	req := &api.Request{
-		Namespace: namespace,
-		JobName:   jobName,
-		JobID:     jobID,
-		Event:     api.DeleteJobEvent,
-		Obj:       obj,
+	oldMetaObj, ok := oldObj.(k8smeta.Object)
+	if !ok {
+		zap.S().Errorf("onPodUpdated: oldObj is not k8smeta.Object")
+		return
 	}
-	queue := rc.getWorkerQueue(api.GetJobKeyByReq(req))
-	queue.Add(req)
+
+	// No need to update if ResourceVersion is not changed
+	if newMetaObj.GetResourceVersion() == oldMetaObj.GetResourceVersion() {
+		zap.S().Debugf("onPodUpdated: No need to update because job resource is not modified.")
+		return
+	}
+
+	var job *domain.Job
+	var err error
+	if job, err = rc.getJob(newObj); err != nil {
+		zap.S().Errorf("onPodUpdated failed: %v", err)
+		return
+	}
+
+	rc.controller.handleResourceEvent(&podUpdatedEvent{
+		jobResourceEventBase: jobResourceEventBase{
+			job:      job,
+			resource: newObj.(k8smeta.Object),
+		},
+		oldPod: oldObj.(*k8score.Pod),
+	})
+}
+
+func (rc *resourceHandler) onPodDeleted(obj interface{}) {
+	var job *domain.Job
+	var err error
+	if job, err = rc.getJob(obj); err != nil {
+		zap.S().Errorf("onPodDeleted failed: %v", err)
+		return
+	}
+
+	rc.controller.handleResourceEvent(&podDeletedEvent{
+		jobResourceEventBase: jobResourceEventBase{
+			job:      job,
+			resource: obj.(k8smeta.Object),
+		},
+	})
+}
+
+func (rc *resourceHandler) getJob(obj interface{}) (*domain.Job, error) {
+	metaObj, ok := obj.(k8smeta.Object)
+	if !ok {
+		zap.S().Errorf("onResourceDeleted: obj is not k8smeta.Object")
+		return nil, errors.New("obj is not k8smeta.Object")
+	}
+
+	jobID := rc.getJobID(metaObj)
+
+	job := cache.GetJob(jobID)
+
+	if job == nil {
+		return nil, errors.Errorf("fail to get job %v", jobID)
+	}
+
+	return job, nil
 }

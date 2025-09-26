@@ -4,6 +4,7 @@ import (
 	qmpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
 	kfclientset "github.com/kubeflow/training-operator/pkg/client/clientset/versioned"
+	aibrix "github.com/vllm-project/aibrix/pkg/client/clientset/versioned"
 	"k8s.io/client-go/kubernetes"
 	vcclientset "volcano.sh/apis/pkg/client/clientset/versioned"
 )
@@ -12,6 +13,7 @@ type resourceClient struct {
 	kubeClient         kubernetes.Interface
 	volcanoClient      vcclientset.Interface
 	kubeflowClient     kfclientset.Interface
+	aiBrixClient       aibrix.Interface
 	quotaManagerClient qmpb.QuotaManagerServiceClient
 	CenterEndpoint     string
 }
@@ -39,4 +41,8 @@ func (rc *resourceClient) GetKubeClient() kubernetes.Interface {
 // GetVolcanoClient get volcano client
 func (rc *resourceClient) GetVolcanoClient() vcclientset.Interface {
 	return rc.volcanoClient
+}
+
+func (rc *resourceClient) GetAIBrixClient() aibrix.Interface {
+	return rc.aiBrixClient
 }

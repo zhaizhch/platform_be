@@ -2,6 +2,7 @@ package service
 
 import (
 	"gitlab.bjuci.io/platform-be/internal/common/server"
+	"gitlab.bjuci.io/platform-be/internal/jobmanager/manager"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/jobmanager"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -13,7 +14,7 @@ var _ server.PlatformService = &Service{}
 // Service is job manager internal gRPC service
 type Service struct {
 	server.PlatformServiceBase
-	pb.UnimplementedJobManagerServiceServer
+	jobManagerService
 }
 
 // CollectMetrics collect daemon metrics
@@ -28,7 +29,11 @@ func (s *Service) ServiceName() string {
 
 // NewService create jm internal grpc service.
 func NewService(platformClient *grpc.ClientConn, qmClient *grpc.ClientConn) server.PlatformService {
-	svc := &Service{}
+	svc := &Service{
+		jobManagerService: jobManagerService{
+			manager: &manager.JobManager{},
+		},
+	}
 	if platformClient != nil {
 		svc.PlatformServiceBase.AddDownwardClientConn("platformcenter", platformClient)
 	}

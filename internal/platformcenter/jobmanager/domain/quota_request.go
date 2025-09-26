@@ -11,6 +11,7 @@ import (
 )
 
 type (
+	// JobQuotaRequest 任务配额申请
 	JobQuotaRequest struct {
 		Priority    string                   `json:"priority"`
 		SubJobCount int32                    `json:"sub_job_count"`
@@ -18,8 +19,10 @@ type (
 	}
 )
 
-var _ sql.Scanner = new(JobQuotaRequest)
-var _ driver.Value = new(JobQuotaRequest)
+var (
+	_ sql.Scanner  = new(JobQuotaRequest)
+	_ driver.Value = new(JobQuotaRequest)
+)
 
 // Scan scan value into Jsonb, implements sql.Scanner interface
 func (qr *JobQuotaRequest) Scan(value interface{}) error {

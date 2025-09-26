@@ -32,7 +32,9 @@ message Pod {
   // 创建时间
   google.protobuf.Timestamp created_at = 8;
   // 最近更新时间
-  google.protobuf.Timestamp updated_at = 9;
+  // google.protobuf.Timestamp updated_at = 9;
+  // 关联的负载ID
+  string workload_id = 10;
 }
 
 // Pod状态

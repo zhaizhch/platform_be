@@ -1,0 +1,165 @@
+// Package operations 任务操作相关实现
+package operations
+
+import (
+	"hash"
+	"hash/fnv"
+	"time"
+
+	"gitlab.bjuci.io/platform-be/internal/common/client"
+	"gitlab.bjuci.io/platform-be/internal/common/controller/framework"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/jobmanager/controller"
+	"gitlab.bjuci.io/platform-be/internal/jobmanager/resource"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/domain"
+
+	"go.uber.org/zap"
+	"k8s.io/apimachinery/pkg/util/wait"
+	"k8s.io/client-go/util/workqueue"
+)
+
+type (
+	// opController maintain all job operations
+	opController struct {
+		needStart      bool
+		resourceClient client.ResourceClientOperation
+
+		workerNum uint32
+		// queue that need to sync up
+		queueList []workqueue.TypedRateLimitingInterface[*domain.JobOperation]
+
+		typedOpHandlers map[domain.OperationType]OpHandlerInterface
+	}
+	// OpHandlerInterface 操作处理器接口
+	OpHandlerInterface interface {
+		Handle(op *domain.JobOperation)
+	}
+)
+
+func init() {
+	globalOpController = &opController{
+		typedOpHandlers: map[domain.OperationType]OpHandlerInterface{
+			domain.OperationTypeStart:         &startOpHandler{},
+			domain.OperationTypeScale:         &scaleOpHandler{},
+			domain.OperationTypeStop:          &stopOpHandler{},
+			domain.OperationTypeStopAndDelete: &stopOpHandler{andDelete: true},
+			domain.OperationTypeFail:          &completeOpHandler{CompleteOpType: CompleteOpTypeFail},
+			domain.OperationTypeSucceed:       &completeOpHandler{CompleteOpType: CompleteOpTypeSucceed},
+		},
+	}
+
+	err := framework.RegisterController(globalOpController)
+	if err != nil {
+		panic(err)
+	}
+}
+
+var globalOpController *opController
+
+// Name is controller name
+func (rc *opController) Name() string {
+	return "job-operation-controller"
+}
+
+// HandleJobOperation 异步处理任务操作
+func HandleJobOperation(op *domain.JobOperation) {
+	queue := globalOpController.getWorkerQueue(op.Metadata.JobID.String())
+	queue.Add(op)
+}
+
+// Initialize use to setup controller
+func (rc *opController) Initialize(opt *framework.ControllerOption) error {
+	rc.needStart = opt.ResourceClient.CanStartInformer()
+	if !rc.needStart {
+		return nil
+	}
+	rc.resourceClient = opt.ResourceClient
+
+	controller.InitInformerFactories(opt)
+	resource.InitRepo(opt.ResourceClient,
+		controller.GetInformerFactories().Kubeflow(),
+		controller.GetInformerFactories().Kubernetes(),
+		controller.GetInformerFactories().AIBrix(),
+		types.Namespace)
+
+	rc.workerNum = opt.WorkerNum
+	rc.queueList = make([]workqueue.TypedRateLimitingInterface[*domain.JobOperation], rc.workerNum)
+	var i uint32
+	for i = 0; i < rc.workerNum; i++ {
+		rc.queueList[i] = workqueue.NewTypedRateLimitingQueue(
+			workqueue.DefaultTypedControllerRateLimiter[*domain.JobOperation](),
+		)
+	}
+	return nil
+}
+
+// Run start the controller
+func (rc *opController) Run(stopCh <-chan struct{}) {
+	if !rc.needStart {
+		zap.S().Infof("No need to start %s", rc.Name())
+		return
+	}
+
+	controller.WaitForCacheSync(stopCh)
+
+	var i uint32
+	for i = 0; i < rc.workerNum; i++ {
+		go func(num uint32) {
+			wait.Until(
+				func() {
+					rc.worker(num)
+				},
+				time.Second,
+				stopCh)
+		}(i)
+	}
+
+	zap.S().Infof("%s is running ...... ", rc.Name())
+}
+
+func (rc *opController) getWorkerQueue(key string) workqueue.TypedRateLimitingInterface[*domain.JobOperation] {
+	var hashVal hash.Hash32
+	var val uint32
+
+	hashVal = fnv.New32()
+	_, err := hashVal.Write([]byte(key))
+	if err != nil {
+		zap.S().Errorf("hashVal.Write %s failed: %w", key, err)
+	}
+
+	val = hashVal.Sum32()
+
+	queue := rc.queueList[val%rc.workerNum]
+
+	return queue
+}
+
+func (rc *opController) worker(i uint32) {
+	zap.S().Infof("%s worker %d start ...... ", rc.Name(), i)
+
+	for rc.processNextReq(i) {
+	}
+}
+
+func (rc *opController) processNextReq(index uint32) bool {
+	queue := rc.queueList[index]
+	op, shutdown := queue.Get()
+	if shutdown {
+		zap.S().Errorf("Fail to pop item from queue")
+		return false
+	}
+
+	if op == nil {
+		zap.S().Errorf("Fail to cast request, ignore it")
+		return true
+	}
+
+	defer queue.Done(op)
+
+	op.BindingQueue(queue)
+
+	rc.typedOpHandlers[op.Spec.Type].Handle(op)
+
+	queue.Forget(op)
+	return true
+}

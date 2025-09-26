@@ -134,7 +134,10 @@ func (eh *RetryHandler) getWorkerQueue(key string) workqueue.TypedRateLimitingIn
 	var val uint32
 
 	hashVal = fnv.New32()
-	hashVal.Write([]byte(key))
+	_, err := hashVal.Write([]byte(key))
+	if err != nil {
+		zap.S().Errorf("hashVal.Write %s failed: %w", key, err)
+	}
 
 	val = hashVal.Sum32()
 

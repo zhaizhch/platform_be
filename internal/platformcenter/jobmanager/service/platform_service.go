@@ -1,3 +1,4 @@
+// Package service 实现了job manager controller的grpc服务
 package service
 
 import (
@@ -20,7 +21,6 @@ type JobManagerPlatformService struct {
 	server.PlatformServiceBase
 	JobManagerService
 
-	internalJMClient pb.JobManagerServiceClient
 	// TODO: add token and auth related manager
 }
 
@@ -31,15 +31,19 @@ func NewService(
 	jmEndpoint string,
 	components components.PlatformComponents,
 ) (server.PlatformServiceWithGateway, error) {
-	jmConn, err := grpc.NewClient(jmEndpoint, grpcdial.GrpcDialOptions(grpcdial.SetGrpcDialOptionParams(timeout.InfinityTimeout))...)
+	jmConn, err := grpc.NewClient(
+		jmEndpoint,
+		grpcdial.GrpcDialOptions(grpcdial.SetGrpcDialOptionParams(timeout.InfinityTimeout))...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to connect to internal job-manager(%s): %w", jmEndpoint, err)
 	}
 
 	// todo: remove this conn
 	svc := &JobManagerPlatformService{
-		internalJMClient:  pb.NewJobManagerServiceClient(jmConn),
-		JobManagerService: JobManagerService{db: components.GetDB()},
+		JobManagerService: JobManagerService{
+			db:               components.GetDB(),
+			internalJMClient: pb.NewJobManagerServiceClient(jmConn),
+		},
 	}
 	svc.PlatformServiceBase.AddDownwardClientConn("jobmanager", jmConn)
 
@@ -57,14 +61,16 @@ func (s *JobManagerPlatformService) GetServiceHandlerRegisterFn() server.Service
 }
 
 // ShouldAuth func
-func (s *JobManagerPlatformService) ShouldAuth(ctx context.Context, fullMethodName string) bool {
+func (s *JobManagerPlatformService) ShouldAuth(_ context.Context, _ string) bool {
 	return true
 }
 
+// ServiceName return service name
 func (s *JobManagerPlatformService) ServiceName() string {
 	return "ExternalJobManagerService"
 }
 
+// CollectMetrics collect metrics
 func (s *JobManagerPlatformService) CollectMetrics() []prometheus.Collector {
 	return []prometheus.Collector{}
 }

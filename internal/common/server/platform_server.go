@@ -50,6 +50,8 @@ type PlatformServer interface {
 	RegisterService(interface{})
 	AddRunner(runner Runner)
 
+	Init()
+
 	Serve()
 
 	GetComponents() components.PlatformComponents
@@ -296,6 +298,11 @@ func (s *platformCommonServer) AddRunner(r Runner) {
 	s.runners = append(s.runners, r)
 }
 
+// Init init controllers
+func (s *platformCommonServer) Init() {
+	s.initControllers()
+}
+
 func (s *platformCommonServer) initializePlatformComponents() error {
 	if len(s.configPath) == 0 {
 		//初始化空的platformComponents
@@ -508,8 +515,6 @@ func (s *platformCommonServer) startServers(ctx context.Context, listen net.List
 		})
 	}
 
-	s.startControllers(ctx)
-
 	zap.S().Infof("%v started\n", s.name)
 	return ctx
 }
@@ -529,6 +534,8 @@ func (s *platformCommonServer) Serve() {
 
 	ctx := signals.SetupSignalHandler()
 
+	s.startControllers(ctx)
+
 	ctx = s.startServers(ctx, listen) // 重新赋值ctx，有任一goroutine失败，则ctx被cancel
 
 	s.waitServerTerminate(ctx)
@@ -544,8 +551,8 @@ func (s *platformCommonServer) GetResourceClient() client.ResourceClientOperatio
 	return s.resourceClient
 }
 
-// startControllers start server controller
-func (s *platformCommonServer) startControllers(ctx context.Context) {
+// initControllers start server controllers
+func (s *platformCommonServer) initControllers() {
 	controllerOpt := &framework.ControllerOption{}
 	controllerOpt.ResourceClient = s.resourceClient
 	controllerOpt.WorkerNum = s.controllerWorkerNum
@@ -556,6 +563,12 @@ func (s *platformCommonServer) startControllers(ctx context.Context) {
 			zap.S().Errorf("Failed to initialize controller <%s>: %v", c.Name(), err)
 			return
 		}
+	})
+}
+
+// startControllers start server controllers
+func (s *platformCommonServer) startControllers(ctx context.Context) {
+	framework.ForeachController(func(c framework.Controller) {
 		go c.Run(ctx.Done())
 	})
 }

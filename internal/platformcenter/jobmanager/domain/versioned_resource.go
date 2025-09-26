@@ -3,27 +3,30 @@ package domain
 import "gitlab.bjuci.io/platform-be/internal/common/types"
 
 type (
-	// 有版本的资源
+	// VersionedResource 有版本的资源
 	VersionedResource struct {
 		types.BaseModel
-		// 资源ID
+		// ResourceID 资源ID
 		ResourceID types.UUID
-		// 版本ID
+		// VersionID 版本ID
 		VersionID types.UUID
-		// 任务ID
+		// JobID 任务ID
 		JobID types.UUID
-		// 资源类型
+		// ResourceType 资源类型
 		ResourceType ResourceType
 	}
 
+	// ResourceType 资源类型
 	ResourceType string
 )
 
+// ResourceTypes 资源类型常量
 const (
 	ResourceTypeModel   = "MODEL"
 	ResourceTypeDataset = "DATASET"
 )
 
+// TableName returns table name
 func (VersionedResource) TableName() string {
 	return "job_resource_relations"
 }
