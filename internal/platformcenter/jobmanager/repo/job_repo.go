@@ -7,14 +7,13 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/domain"
-	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
 
 	"gorm.io/gorm"
 )
 
 type (
-	// 服务仓库接口
+	// JobRepoInterface 服务仓库接口
 	JobRepoInterface interface {
 		AddJob(ctx context.Context, tx *gorm.DB, job *domain.Job) error
 		GetJob(ctx context.Context, tx *gorm.DB, id types.UUID) (*domain.Job, error)
@@ -24,8 +23,7 @@ type (
 	}
 )
 
-type jobRepo struct {
-}
+type jobRepo struct{}
 
 // DeleteJobs implements JobRepoInterface.
 func (j *jobRepo) DeleteJobs(ctx context.Context, tx *gorm.DB, jobs []*domain.Job) error {
@@ -34,25 +32,21 @@ func (j *jobRepo) DeleteJobs(ctx context.Context, tx *gorm.DB, jobs []*domain.Jo
 		jobIDs[i] = jobs[i].ID.String()
 	}
 	if err := tx.WithContext(ctx).Delete(&domain.VersionedResource{}, "job_id IN (?)", jobIDs).Error; err != nil {
-		return fmt.Errorf("delete resourceRefs failed: %v", err)
+		return fmt.Errorf("delete resourceRefs failed: %w", err)
 	}
 	if err := tx.WithContext(ctx).Delete(&domain.JobOperation{}, "job_id IN (?)", jobIDs).Error; err != nil {
-		return fmt.Errorf("delete jobOps failed: %v", err)
+		return fmt.Errorf("delete jobOps failed: %w", err)
 	}
 	return tx.WithContext(ctx).Delete(&domain.Job{}, "id IN (?)", jobIDs).Error
 }
 
 // UpdateJob implements JobRepoInterface.
 func (j *jobRepo) UpdateJob(ctx context.Context, tx *gorm.DB, job *domain.Job) error {
-	if job.Status.LatestOp != nil {
-		if err := tx.WithContext(ctx).Create(job.Status.LatestOp).Error; err != nil {
-			return fmt.Errorf("create latestOp failed: %v", err)
-		}
-	}
 	return tx.WithContext(ctx).Save(job).Error
 }
 
-func filterJobs(tx *gorm.DB, filters *pb.JobFilters) *gorm.DB {
+//nolint:gocyclo // every filter is needed
+func (j *jobRepo) filterJobs(tx *gorm.DB, filters *pb.JobFilters) *gorm.DB {
 	if filters == nil {
 		return tx
 	}
@@ -71,6 +65,9 @@ func filterJobs(tx *gorm.DB, filters *pb.JobFilters) *gorm.DB {
 	}
 	if filters.ActiveOnly {
 		tx = tx.Where("state IN (?)", domain.ActiveJobStates)
+	}
+	if filters.NonstaticOnly {
+		tx = tx.Where("state IN (?)", domain.NonStaticJobStates)
 	}
 	if filters.WorkloadType != nil {
 		tx = tx.Where("workload_type = ?", filters.WorkloadType.String())
@@ -105,23 +102,6 @@ func filterJobs(tx *gorm.DB, filters *pb.JobFilters) *gorm.DB {
 	return tx
 }
 
-func doPaging(tx *gorm.DB, paging *commonpb.PagingRequest) *gorm.DB {
-	if paging == nil {
-		return tx
-	}
-	if len(paging.Sort) > 0 {
-		order := "asc"
-		if len(paging.Order) > 0 {
-			order = paging.Order
-		}
-		tx = tx.Order(paging.Sort + " " + order)
-	}
-	if paging.Page > 0 && paging.PageSize > 0 {
-		tx = tx.Limit(int(paging.PageSize)).Offset((int(paging.Page) - 1) * int(paging.PageSize))
-	}
-	return tx
-}
-
 // ListJobs implements JobRepoInterface.
 func (j *jobRepo) ListJobs(ctx context.Context, tx *gorm.DB, req *pb.ListJobsRequest) ([]*domain.Job, *int64, error) {
 	var jobs []*domain.Job
@@ -130,11 +110,11 @@ func (j *jobRepo) ListJobs(ctx context.Context, tx *gorm.DB, req *pb.ListJobsReq
 
 	tx = tx.WithContext(ctx).Model(&domain.Job{})
 
-	tx = filterJobs(tx, req.Filters)
+	tx = j.filterJobs(tx, req.Filters)
 
 	if req.ReturnTotal {
 		var tmpTotal int64
-		if err = tx.Count(&tmpTotal).Error; err != nil {
+		if err := tx.Count(&tmpTotal).Error; err != nil {
 			return nil, nil, err
 		}
 		total = &tmpTotal
@@ -148,14 +128,9 @@ func (j *jobRepo) ListJobs(ctx context.Context, tx *gorm.DB, req *pb.ListJobsReq
 
 // AddJob 先插入操作，再插入资源引用，再创建任务
 func (j *jobRepo) AddJob(ctx context.Context, tx *gorm.DB, job *domain.Job) error {
-	if job.Status.LatestOp != nil {
-		if err := tx.WithContext(ctx).Create(job.Status.LatestOp).Error; err != nil {
-			return fmt.Errorf("create latestOp failed: %v", err)
-		}
-	}
 	if len(job.Metadata.ResourceRefs) > 0 {
 		if err := tx.WithContext(ctx).Create(job.Metadata.ResourceRefs).Error; err != nil {
-			return fmt.Errorf("create resourceRefs failed: %v", err)
+			return fmt.Errorf("create resourceRefs failed: %w", err)
 		}
 	}
 	return tx.WithContext(ctx).Create(job).Error
@@ -168,15 +143,17 @@ func (j *jobRepo) GetJob(ctx context.Context, tx *gorm.DB, id types.UUID) (*doma
 		return &job, err
 	}
 	job.Status.LatestOp = &domain.JobOperation{}
-	if err := tx.WithContext(ctx).Where("job_id = ?", job.Status.LatestOpID).First(&job.Status.LatestOp).Error; err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+	if err := tx.WithContext(ctx).Where("job_id = ?", job.Status.LatestOpID).First(&job.Status.LatestOp).Error; err != nil &&
+		!errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, err
 	}
 	job.Metadata.ResourceRefs = make([]domain.VersionedResource, 0)
-	if err := tx.WithContext(ctx).Where("job_id = ?", id).Find(&job.Metadata.ResourceRefs).Error; err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+	if err := tx.WithContext(ctx).Where("job_id = ?", id).Find(&job.Metadata.ResourceRefs).Error; err != nil &&
+		!errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, err
 	}
 	return &job, nil
 }
 
-// global var JobRepo
+// JobRepo global var JobRepo
 var JobRepo JobRepoInterface = new(jobRepo)

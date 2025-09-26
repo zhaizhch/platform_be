@@ -102,7 +102,6 @@ func (c *realExternalClient) SubmitJob(
 		Header:   h,
 		Spec:     buildJobSpec(jobReq),
 		Metadata: buildJobMeta(jobReq),
-		DryRun:   true, // 先设置成true（不下发k8s），后续再设置成false
 	}
 	return jmclient.SubmitJob(ctx, req)
 }
@@ -140,7 +139,6 @@ func (c *realExternalClient) ScaleJob(
 		Header: h,
 		Id:     jobID.String(),
 		Spec:   buildJobSpec(jobReq),
-		DryRun: true, // 先设置成true（不下发k8s），后续再设置成false
 	}
 	_, err := jmclient.ScaleJob(ctx, req)
 	return err
@@ -156,7 +154,6 @@ func (c *realExternalClient) StopJob(
 	req := &pb.StopJobsRequest{
 		Header: h,
 		Ids:    []string{jobID.String()},
-		DryRun: true, // 先设置成true（不下发k8s），后续再设置成false
 	}
 	_ = taskID // 暂时不使用
 	_, err := jmclient.StopJobs(ctx, req)

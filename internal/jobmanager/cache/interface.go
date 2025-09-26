@@ -2,8 +2,6 @@ package cache
 
 import (
 	"gitlab.bjuci.io/platform-be/internal/common/client"
-	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
 )
 
 // Cache interface
@@ -16,9 +14,6 @@ type Cache interface {
 
 	// GetClient get resource client
 	GetClient() client.ResourceClientOperation
-
-	// CreateQueue control create queue flow
-	CreateQueue(req *jobmanager.CreateQueueRequest) (types.QueueID, error)
 
 	// BackgroundCheck func
 	BackgroundCheck()

@@ -13,12 +13,17 @@ CREATE TABLE IF NOT EXISTS job_operations (
    created_at      TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
    updated_at      TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
    deleted_at      TIMESTAMP WITH TIME ZONE,
-   scheduled_at    TIMESTAMP WITH TIME ZONE,
-   executed_at     TIMESTAMP WITH TIME ZONE,
-   failed_at       TIMESTAMP WITH TIME ZONE,
+   
    -- status --
    phase           VARCHAR(15) DEFAULT 'OP_RECEIVED' NOT NULL,
+   phase_reason    VARCHAR(63),
+   phase_message   TEXT,
+   executed        BOOLEAN DEFAULT FALSE,
+   scheduled       BOOLEAN DEFAULT FALSE,
+   scheduled_at    TIMESTAMP WITH TIME ZONE,
+   executed_at     TIMESTAMP WITH TIME ZONE,
    -- spec --
+   description              VARCHAR(63),    
    type                     VARCHAR(15) NOT NULL,
    k8s_objects              JSONB,
    job_quota_request_detail JSONB

@@ -1,3 +1,4 @@
+// Package resources 定义了资源控制器
 package resources
 
 import (
@@ -8,17 +9,11 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/client"
 	"gitlab.bjuci.io/platform-be/internal/common/controller/framework"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	api "gitlab.bjuci.io/platform-be/internal/jobmanager/controller/types"
+	"gitlab.bjuci.io/platform-be/internal/jobmanager/controller"
+	"gitlab.bjuci.io/platform-be/internal/jobmanager/resource"
 
-	kubeflowfactory "github.com/kubeflow/training-operator/pkg/client/informers/externalversions"
 	"go.uber.org/zap"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/labels"
-	"k8s.io/apimachinery/pkg/selection"
 	"k8s.io/apimachinery/pkg/util/wait"
-	"k8s.io/client-go/informers"
-	coreinformers "k8s.io/client-go/informers/core/v1"
-	"k8s.io/client-go/tools/cache"
 	"k8s.io/client-go/util/workqueue"
 )
 
@@ -34,13 +29,11 @@ type resourceController struct {
 	needStart      bool
 	resourceClient client.ResourceClientOperation
 
-	genericInformers []kubeflowfactory.GenericInformer
-	podInformer      coreinformers.PodInformer
-	allSyncedFunc    []cache.InformerSynced
+	handler *resourceHandler
 
 	workerNum uint32
 	// queue that need to sync up
-	queueList []workqueue.TypedRateLimitingInterface[*api.Request]
+	queueList []workqueue.TypedRateLimitingInterface[jobResourceEvent]
 }
 
 // Name is controller name
@@ -48,28 +41,14 @@ func (rc *resourceController) Name() string {
 	return "resource-controller"
 }
 
-func (rc *resourceController) initializeGenericInformer(selector *string) {
-	factory := kubeflowfactory.NewSharedInformerFactoryWithOptions(rc.resourceClient.GetKubeflowClient(), 0,
-		kubeflowfactory.WithNamespace(types.Namespace),
-		kubeflowfactory.WithTweakListOptions(func(options *metav1.ListOptions) {
-			options.LabelSelector = *selector
-		}))
-	for _, job := range types.SupportedJobGroupVersionResource {
-		informer, err := factory.ForResource(job)
-		if err != nil {
-			zap.S().Panic(err)
-		}
-
-		_, err = informer.Informer().AddEventHandler(cache.ResourceEventHandlerFuncs{
-			AddFunc:    nil,
-			UpdateFunc: rc.updateJob,
-			DeleteFunc: rc.deleteJob,
-		})
-		if err != nil {
-			zap.S().Panic(err)
-		}
-		rc.genericInformers = append(rc.genericInformers, informer)
-		rc.allSyncedFunc = append(rc.allSyncedFunc, informer.Informer().HasSynced)
+func (rc *resourceController) initWorkers(opt *framework.ControllerOption) {
+	rc.workerNum = opt.WorkerNum
+	rc.queueList = make([]workqueue.TypedRateLimitingInterface[jobResourceEvent], rc.workerNum)
+	var i uint32
+	for i = 0; i < rc.workerNum; i++ {
+		rc.queueList[i] = workqueue.NewTypedRateLimitingQueue[jobResourceEvent](
+			workqueue.DefaultTypedControllerRateLimiter[jobResourceEvent](),
+		)
 	}
 }
 
@@ -80,37 +59,18 @@ func (rc *resourceController) Initialize(opt *framework.ControllerOption) error 
 		return nil
 	}
 	rc.resourceClient = opt.ResourceClient
+	rc.handler = newResourceHandler(rc)
 
-	rc.workerNum = opt.WorkerNum
-	rc.queueList = make([]workqueue.TypedRateLimitingInterface[*api.Request], rc.workerNum)
-	var i uint32
-	for i = 0; i < rc.workerNum; i++ {
-		rc.queueList[i] = workqueue.NewTypedRateLimitingQueue[*api.Request](workqueue.DefaultTypedControllerRateLimiter[*api.Request]())
-	}
+	// dependencies
+	controller.InitInformerFactories(opt)
+	resource.InitRepo(opt.ResourceClient,
+		controller.GetInformerFactories().Kubeflow(),
+		controller.GetInformerFactories().Kubernetes(),
+		controller.GetInformerFactories().AIBrix(),
+		types.Namespace)
 
-	req, err := labels.NewRequirement(types.JobTypeLabel, selection.Exists, []string{})
-	if err != nil {
-		zap.S().Fatalf("error %s, bad requirement", err.Error())
-	}
-
-	selector := labels.NewSelector().Add(*req).String()
-
-	rc.initializeGenericInformer(&selector)
-
-	rc.podInformer = informers.NewSharedInformerFactoryWithOptions(rc.resourceClient.GetKubeClient(), 0,
-		informers.WithNamespace(types.Namespace),
-		informers.WithTweakListOptions(func(options *metav1.ListOptions) {
-			options.LabelSelector = selector
-		})).Core().V1().Pods()
-	_, err = rc.podInformer.Informer().AddEventHandler(cache.ResourceEventHandlerFuncs{
-		AddFunc:    nil,
-		UpdateFunc: rc.updatePod,
-		DeleteFunc: nil,
-	})
-	if err != nil {
-		zap.S().Panic(err)
-	}
-	rc.allSyncedFunc = append(rc.allSyncedFunc, rc.podInformer.Informer().HasSynced)
+	rc.handler.initInformers()
+	rc.initWorkers(opt)
 
 	return nil
 }
@@ -121,12 +81,8 @@ func (rc *resourceController) Run(stopCh <-chan struct{}) {
 		zap.S().Infof("No need to start resource controller")
 		return
 	}
-	go rc.podInformer.Informer().Run(stopCh)
-	for _, informer := range rc.genericInformers {
-		go informer.Informer().Run(stopCh)
-	}
 
-	cache.WaitForCacheSync(stopCh, rc.allSyncedFunc...)
+	rc.handler.runInformers(stopCh)
 
 	var i uint32
 	for i = 0; i < rc.workerNum; i++ {
@@ -143,12 +99,20 @@ func (rc *resourceController) Run(stopCh <-chan struct{}) {
 	zap.S().Infof("ResourceController is running ...... ")
 }
 
-func (rc *resourceController) getWorkerQueue(key string) workqueue.TypedRateLimitingInterface[*api.Request] {
+func (rc *resourceController) handleResourceEvent(event jobResourceEvent) {
+	queue := rc.getWorkerQueue(event.Job().ID.String())
+	queue.Add(event)
+}
+
+func (rc *resourceController) getWorkerQueue(key string) workqueue.TypedRateLimitingInterface[jobResourceEvent] {
 	var hashVal hash.Hash32
 	var val uint32
 
 	hashVal = fnv.New32()
-	hashVal.Write([]byte(key))
+	_, err := hashVal.Write([]byte(key))
+	if err != nil {
+		zap.S().Errorf("hashVal.Write %s failed: %w", key, err)
+	}
 
 	val = hashVal.Sum32()
 
@@ -181,14 +145,7 @@ func (rc *resourceController) processNextReq(count uint32) bool {
 
 	zap.S().Infof("Try to handle request <%v>", obj)
 
-	switch obj.Event {
-	case api.UpdateJobInfoEvent:
-		rc.updateJobInfo(obj)
-	case api.UpdatePodInfoEvent:
-		rc.updatePodInfo(obj)
-	case api.DeleteJobEvent:
-		rc.deleteJobInfo(obj)
-	}
+	_ = obj.Handle()
 
 	// If no error, forget it.
 	queue.Forget(obj)

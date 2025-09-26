@@ -1,0 +1,161 @@
+// Package service 是任务管理服务相关实现
+package service
+
+import (
+	"context"
+
+	"gitlab.bjuci.io/platform-be/internal/common/codes"
+	"gitlab.bjuci.io/platform-be/internal/common/errors"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/jobmanager/cache"
+	"gitlab.bjuci.io/platform-be/internal/jobmanager/manager"
+	"gitlab.bjuci.io/platform-be/internal/jobmanager/resource"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/convert"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/domain"
+	internalpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/jobmanager"
+	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
+
+	gerrors "github.com/pkg/errors"
+	"go.uber.org/zap"
+	"google.golang.org/protobuf/types/known/emptypb"
+	kerrors "k8s.io/apimachinery/pkg/api/errors"
+)
+
+type (
+	jobManagerService struct {
+		internalpb.UnimplementedJobManagerServiceServer
+		manager *manager.JobManager
+	}
+)
+
+// GetPodLog implements jobmanager.JobManagerServiceServer.
+func (j *jobManagerService) GetPodLog(ctx context.Context, req *pb.GetPodLogRequest) (*pb.GetPodLogResponse, error) {
+	name, options := convert.GetPodLogRequest(req)
+
+	logs, err := resource.Repo.GetPodLogs(ctx, name, options)
+
+	if kerrors.IsNotFound(err) {
+		zap.S().Errorf("GetPodLog %s failed: pod not found", req.Name)
+		return nil, errors.NewRPCErrorf(codes.PodNotFound, "GetPodLog %s failed: pod not found", req.Name)
+	}
+
+	if err != nil {
+		zap.S().Errorf("GetPodLog %s failed: %w", req.Name, err)
+		return nil, errors.NewRPCErrorf(codes.GetPodLogFailed, "GetPodLog %s failed: %v", req.Name, err)
+	}
+
+	return &pb.GetPodLogResponse{Logs: logs}, nil
+}
+
+// DeleteJob implements jobmanager.JobManagerServiceServer.
+func (j *jobManagerService) DeleteJob(ctx context.Context, req *internalpb.DeleteJobRequest) (*emptypb.Empty, error) {
+	job := cache.GetJob(types.MustParseUUID(req.Id))
+	if job == nil {
+		zap.S().Errorf("DeleteJob <forced: %v> %s failed: job not found", req.Forced, job)
+		return nil, errors.NewRPCErrorf(
+			codes.JobNotFound,
+			"DeleteJob <forced: %v> %s failed: job not found",
+			req.Forced,
+			job,
+		)
+	}
+
+	err := j.manager.DeleteJob(ctx, job, req.Forced)
+	if err != nil {
+		if gerrors.Is(err, domain.ErrInvalidJobTransition) {
+			zap.S().
+				Errorf("DeleteJob <forced: %v> %s failed: invalid jobLatestOp transition from %v", req.Forced, job, job.Status.LatestOp.Spec.Type)
+			return nil, errors.NewRPCErrorf(
+				codes.InvalidJobTransition,
+				"DeleteJob <forced: %v> %s failed: invalid jobLatestOp transition from %v",
+				req.Forced,
+				job,
+				job.Status.LatestOp.Spec.Type,
+			)
+		}
+		zap.S().
+			Errorf("DeleteJob <forced: %v> %s failed: %w", req.Forced, job, err)
+		return nil, errors.NewRPCErrorf(
+			codes.ScaleJobFailed,
+			"ScaleJob <forced: %v> %s failed: %v",
+			req.Forced,
+			job,
+			err,
+		)
+	}
+
+	zap.S().Infof("DeleteJob <forced: %v> %s", req.Forced, job)
+	return &emptypb.Empty{}, nil
+}
+
+// StopJob implements jobmanager.JobManagerServiceServer.
+func (j *jobManagerService) StopJob(ctx context.Context, req *internalpb.StopJobRequest) (*emptypb.Empty, error) {
+	job := cache.GetJob(types.MustParseUUID(req.Id))
+	if job == nil {
+		zap.S().Errorf("StopJob %s failed: job not found", job)
+		return nil, errors.NewRPCErrorf(codes.JobNotFound, "StopJob %s failed: job not found", job)
+	}
+
+	err := j.manager.StopJob(ctx, job)
+	if err != nil {
+		if gerrors.Is(err, domain.ErrInvalidJobTransition) {
+			zap.S().
+				Errorf("StopJob %s failed: invalid jobLatestOp transition from %v", job, job.Status.LatestOp.Spec.Type)
+			return nil, errors.NewRPCErrorf(
+				codes.InvalidJobTransition,
+				"StopJob %s failed: invalid jobLatestOp transition from %v",
+				job,
+				job.Status.LatestOp.Spec.Type,
+			)
+		}
+		zap.S().Errorf("StopJob %s> failed: %w", job, err)
+		return nil, errors.NewRPCErrorf(codes.ScaleJobFailed, "ScaleJob %s failed: %v", job, err)
+	}
+
+	zap.S().Infof("StopJob %s", job)
+	return &emptypb.Empty{}, nil
+}
+
+// CreateJob implements jobmanager.JobManagerServiceServer.
+func (j *jobManagerService) CreateJob(ctx context.Context, req *pb.CreateJobRequest) (*pb.CreateJobResponse, error) {
+	job := convert.JobAPI(req)
+	err := j.manager.CreateJob(ctx, job)
+	if err != nil {
+		zap.S().Errorf("CreateJob %s failed: %v", job, err)
+		return &pb.CreateJobResponse{}, errors.NewRPCErrorf(codes.CreateJobFailed, "CreateJob failed: %v", err)
+	}
+	zap.S().Infof("CreateJob %s", job)
+	return &pb.CreateJobResponse{Id: job.ID.String()}, nil
+}
+
+// ScaleJob implements jobmanager.JobManagerServiceServer.
+func (j *jobManagerService) ScaleJob(ctx context.Context, req *pb.ScaleJobRequest) (*emptypb.Empty, error) {
+	job := cache.GetJob(types.MustParseUUID(req.Id))
+	if job == nil {
+		zap.S().Errorf("ScaleJob %s failed: job not found", job)
+		return nil, errors.NewRPCErrorf(codes.JobNotFound, "ScaleJob %s failed: job not found", job)
+	}
+	newSpec := convert.JobSpecAPI(req.Spec)
+
+	err := j.manager.ScaleJob(ctx, job, &newSpec)
+	if err != nil {
+		if gerrors.Is(err, domain.ErrInvalidJobTransition) {
+			zap.S().
+				Errorf("ScaleJob %s failed: invalid jobLatestOp transition from %v", job, job.Status.LatestOp.Spec.Type)
+			return nil, errors.NewRPCErrorf(
+				codes.InvalidJobTransition,
+				"ScaleJob %s failed: invalid jobLatestOp transition from %v",
+				job,
+				job.Status.LatestOp.Spec.Type,
+			)
+		}
+		zap.S().
+			Errorf("ScaleJob %s> failed: %w", job, err)
+		return nil, errors.NewRPCErrorf(codes.ScaleJobFailed, "ScaleJob %s failed: %v", job, err)
+	}
+
+	zap.S().Infof("ScaleJob %s", job)
+	return &emptypb.Empty{}, nil
+}
+
+var _ internalpb.JobManagerServiceServer = new(jobManagerService)

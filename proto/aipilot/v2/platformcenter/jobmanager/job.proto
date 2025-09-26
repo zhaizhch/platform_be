@@ -39,10 +39,6 @@ message JobMeta {
   string priority = 5 [ (validate.rules).string = {in : [ "high", "medium", "low" ]} ];
   // 任务创建时间(进入CREATED状态的时间)，只读
   google.protobuf.Timestamp created_at = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // 任务开始时间(进入SCHEDULED状态的时间)，只读
-  google.protobuf.Timestamp started_at = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // 任务结束时间(进入COMPLETED或STOPPED状态的时间)，只读
-  google.protobuf.Timestamp finished_at = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
 
   // 以下是可选参数
   // 创建任务时任务拥有者的id，用于查询，可空
@@ -127,6 +123,10 @@ message JobStatus {
   string latest_op_id = 4;
   JobOperationType latest_op_type = 5;
   JobOperationPhase latest_op_phase = 6;
+  // 任务开始时间(进入SCHEDULED状态的时间)，只读
+  google.protobuf.Timestamp started_at = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // 任务结束时间(进入COMPLETED或STOPPED状态的时间)，只读
+  google.protobuf.Timestamp finished_at = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // 负载类型
@@ -243,19 +243,15 @@ enum JobOperationType {
 // 任务操作的阶段
 // 阶段可以理解为一个简化的状态，因为任务操作的状态机是线性的，所以称为阶段
 enum JobOperationPhase {
+  // 未知
+  OP_UNKNWON = 0;
   // 已收到，初始态
-  OP_RECEIVED = 0;
-  // qm已分配配额，未落盘
-  // 本状态仅jm controller在内存中使用，不落盘
-  OP_PASS_SCHED = 1;
-  // 已调度
-  // qm已分配配额，且落盘
-  OP_SCHEDULED = 2;
-  // 已执行
-  // 任务所关联的k8s对象的操作已在k8s上执行
-  OP_EXECUTED = 3;
-  // 失败
-  // 任务的执行失败
+  OP_RECEIVED = 1;
+  // 已执行成功
+  OP_SUCCEEDED = 2;
+  // 已废弃
+  OP_OBSOLETE = 3;
+  // 已失败
   OP_FAILED = 4;
 }
 

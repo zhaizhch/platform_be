@@ -34,6 +34,16 @@ const (
 	JobTypeLabel = JobHeadLabel + "type"
 	// JobNameLabel is job name label
 	JobNameLabel = JobHeadLabel + "name"
+	// JobIDLabel is job ID label
+	JobIDLabel = JobHeadLabel + "id"
+	// JobWorkloadIDLabel is job workload ID label
+	JobWorkloadIDLabel = JobHeadLabel + "workload-id"
+	// JobQuotaIDLabel is job quota ID label
+	JobQuotaIDLabel = JobHeadLabel + "quota-id"
+	// JobPriorityLabel is job priority label
+	JobPriorityLabel = JobHeadLabel + "priority"
+	// JobQueueIDLabel is job queue ID label
+	JobQueueIDLabel = JobHeadLabel + "queue-id"
 
 	// ServedModelNameLabel is model name label
 	ServedModelNameLabel = "model.aibrix.ai/name"

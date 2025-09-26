@@ -1,0 +1,379 @@
+// Package resource 访问和操作k8s资源的相关实现
+package resource
+
+import (
+	"context"
+	"io"
+	"sync"
+
+	"gitlab.bjuci.io/platform-be/internal/common/client"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/domain"
+
+	kubeflowfactory "github.com/kubeflow/training-operator/pkg/client/informers/externalversions"
+	gerrors "github.com/pkg/errors"
+	aibrix "github.com/vllm-project/aibrix/pkg/client/informers/externalversions"
+	core "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/errors"
+	k8smeta "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/selection"
+	"k8s.io/client-go/informers"
+)
+
+var gracePeriodSeconds int64 = 3600 * 24
+
+type (
+	concreteResourceRepoInterface interface {
+		// List 列出与job相关的所有本类型资源
+		List(jobID types.UUID) (resources []k8smeta.Object, err error)
+		// Get 获取资源
+		Get(name string) (resources k8smeta.Object, err error)
+		// Create 创建资源
+		Create(ctx context.Context, resource k8smeta.Object) (err error)
+		// Update 更新资源
+		Update(ctx context.Context, resource k8smeta.Object) (err error)
+		// Delete 删除资源
+		Delete(ctx context.Context, resource k8smeta.Object, options *k8smeta.DeleteOptions) (err error)
+	}
+
+	// crucialResourceResolver 任务核心资源解析器
+	crucialResourceResolver interface {
+		// Resolve 从核心资源状态解析任务状态
+		Resolve(resource k8smeta.Object) domain.JobStatus
+	}
+
+	// RepoInterface 资源仓库接口
+	RepoInterface interface {
+		// operate all job resources
+		// Get 获得资源
+		Get(dbObj *domain.WrappedK8sObject) (resources k8smeta.Object, err error)
+		// CreateJobResources 创建任务所有资源 // todo: jxw: 改成并发
+		CreateJobResources(ctx context.Context, dbObjs domain.WrappedK8sObjects) (err error)
+		// UpdateJobResources 更新任务所有资源 // todo: jxw: 改成并发
+		UpdateJobResources(ctx context.Context, oldDbObjs, newDbObjs domain.WrappedK8sObjects) (err error)
+		// DeleteJobResources 删除任务所有资源 // todo: jxw: 改成并发
+		DeleteJobResources(ctx context.Context, dbObjs domain.WrappedK8sObjects, graceful bool) (err error)
+
+		// ListPods 列出任务关联的所有Pod
+		ListPods(jobID types.UUID) (pods []*core.Pod, err error)
+		// GetPodLogs
+		GetPodLogs(ctx context.Context, podName string, option *core.PodLogOptions) (logs string, err error)
+	}
+
+	// ResolverInterface 资源解析器接口
+	ResolverInterface interface {
+		// ResolveCrucial 解析核心资源状态
+		ResolveCrucial(crucialObj *domain.WrappedK8sObject) (domain.JobStatus, error)
+		// ResolvePod 解析Pod状态
+		ResolvePod(pod *core.Pod) domain.PodStatus
+		// ResolvePodMeta 解析Pod元数据
+		ResolvePodMeta(pod *core.Pod) (domain.PodMeta, error)
+		// ResolveJobID 解析JobID
+		ResolveJobID(res k8smeta.Object) (types.UUID, error)
+	}
+
+	repo struct {
+		resourceClients client.ResourceClientOperation
+		repos           map[domain.JobK8sObjectType]concreteResourceRepoInterface
+	}
+
+	resolver struct {
+		resolvers map[domain.JobK8sObjectType]crucialResourceResolver
+	}
+)
+
+// GetPodLogs implements RepoInterface.
+func (r *repo) GetPodLogs(ctx context.Context, podName string, option *core.PodLogOptions) (logs string, err error) {
+	// 先查询, 看pod是否存在
+	_, err = r.repos[domain.JobK8sObjectTypePod].Get(podName)
+	if err != nil {
+		return "", err
+	}
+
+	podLogRequest := r.resourceClients.GetKubeClient().CoreV1().Pods(namespace).GetLogs(podName, option)
+
+	// 获取日志字节流
+	stream, err := podLogRequest.Stream(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = stream.Close() }()
+
+	logBytes, err := io.ReadAll(stream)
+	if err != nil {
+		return "", err
+	}
+
+	return string(logBytes), nil
+}
+
+// ResolveJobID implements ResolverInterface.
+func (r *resolver) ResolveJobID(res k8smeta.Object) (types.UUID, error) {
+	return r.getUUIDLabelValue(res.GetLabels(), types.JobIDLabel)
+}
+
+func (r *resolver) getLabelValue(labels map[string]string, label string) (string, error) {
+	if labels == nil {
+		return "", gerrors.New("nil labels map")
+	}
+	value, ok := labels[label]
+	if !ok {
+		return "", gerrors.Errorf("label<%s> not found", label)
+	}
+	return value, nil
+}
+
+func (r *resolver) getUUIDLabelValue(labels map[string]string, label string) (types.UUID, error) {
+	value, err := r.getLabelValue(labels, label)
+	if err != nil {
+		return types.NewUUID(), err
+	}
+	uuid, err := types.ParseUUID(value)
+	if err != nil {
+		return types.NewUUID(), gerrors.Errorf("parse label<%s> value to uuid failed: %v", label, err)
+	}
+	return uuid, nil
+}
+
+// ResolvePodMeta implements ResolverInterface.
+func (r *resolver) ResolvePodMeta(pod *core.Pod) (domain.PodMeta, error) {
+	var err error
+	meta := domain.PodMeta{}
+	// name
+	meta.Name = pod.GetName()
+	// jobID
+	meta.JobID, err = r.getUUIDLabelValue(pod.GetLabels(), types.JobIDLabel)
+	if err != nil {
+		return meta, err
+	}
+	// workloadID
+	meta.WorkloadID, err = r.getUUIDLabelValue(pod.GetLabels(), types.JobWorkloadIDLabel)
+	if err != nil {
+		return meta, err
+	}
+	// workloadType
+	var workloadType string
+	workloadType, err = r.getLabelValue(pod.GetLabels(), types.JobTypeLabel)
+	if err != nil {
+		return meta, err
+	}
+	meta.WorkloadType = domain.WorkloadType(workloadType)
+	return meta, nil
+}
+
+// ResolveCrucial implements ResolverInterface.
+func (r *resolver) ResolveCrucial(crucialObj *domain.WrappedK8sObject) (domain.JobStatus, error) {
+	k8sObj, err := Repo.Get(crucialObj)
+	if err != nil {
+		return domain.JobStatus{}, err
+	}
+	curicalResolver, ok := r.resolvers[crucialObj.Type]
+	if !ok {
+		return domain.JobStatus{}, gerrors.Errorf("resolver not found for type %s", crucialObj.Type)
+	}
+	return curicalResolver.Resolve(k8sObj), nil
+}
+
+// ResolvePod implements ResolverInterface.
+func (r *resolver) ResolvePod(pod *core.Pod) domain.PodStatus {
+	return resolvePodStatus(pod)
+}
+
+// ListPods implements RepoInterface.
+func (r *repo) ListPods(jobID types.UUID) (pods []*core.Pod, err error) {
+	resources, err := r.repos[domain.JobK8sObjectTypePod].List(jobID)
+	if err != nil {
+		return nil, err
+	}
+	pods = make([]*core.Pod, len(resources))
+	for i := range resources {
+		pods[i] = resources[i].(*core.Pod)
+	}
+	return pods, nil
+}
+
+// CreateJobResources implements ResourceRepoInterface.
+func (r *repo) CreateJobResources(ctx context.Context, dbObjs domain.WrappedK8sObjects) (err error) {
+	for _, obj := range dbObjs {
+		if err := r.createIfNotFound(ctx, &obj); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// DeleteJobResources implements ResourceRepoInterface.
+func (r *repo) DeleteJobResources(
+	ctx context.Context,
+	dbObjs domain.WrappedK8sObjects,
+	graceful bool,
+) (err error) {
+	for _, obj := range dbObjs {
+		if err := r.deleteIfFound(ctx, &obj, graceful); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// UpdateJobResources implements ResourceRepoInterface.
+func (r *repo) UpdateJobResources(
+	ctx context.Context,
+	oldDbObjs domain.WrappedK8sObjects,
+	newDbObjs domain.WrappedK8sObjects,
+) (err error) {
+	oldMap := make(map[string]*domain.WrappedK8sObject)
+	newMap := make(map[string]*domain.WrappedK8sObject)
+	for _, obj := range oldDbObjs {
+		oldMap[obj.FullName()] = &obj
+	}
+	for _, obj := range newDbObjs {
+		newMap[obj.FullName()] = &obj
+	}
+	// delete removed resources
+	for _, obj := range oldDbObjs {
+		if _, ok := newMap[obj.FullName()]; !ok {
+			if err := r.deleteIfFound(ctx, &obj, false); err != nil {
+				return err
+			}
+		}
+	}
+	// create new resources
+	for _, obj := range newDbObjs {
+		if _, ok := oldMap[obj.FullName()]; !ok {
+			if err := r.createIfNotFound(ctx, &obj); err != nil {
+				return err
+			}
+		}
+	}
+	// update resources
+	for _, obj := range newDbObjs {
+		if _, ok := oldMap[obj.FullName()]; ok {
+			if err := r.update(ctx, &obj); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// 创建资源，幂等
+func (r *repo) createIfNotFound(ctx context.Context, dbObj *domain.WrappedK8sObject) (err error) {
+	_, err = r.Get(dbObj)
+	if err == nil {
+		return nil
+	}
+	if errors.IsNotFound(err) {
+		return r.repos[dbObj.Type].Create(ctx, dbObj.K8sObject)
+	}
+	return err
+}
+
+// 删除资源，幂等
+func (r *repo) deleteIfFound(ctx context.Context, dbObj *domain.WrappedK8sObject, graceful bool) (err error) {
+	_, err = r.Get(dbObj)
+	if err == nil {
+		options := k8smeta.DeleteOptions{}
+		if graceful {
+			options.GracePeriodSeconds = &gracePeriodSeconds
+		}
+		return r.repos[dbObj.Type].Delete(ctx, dbObj.K8sObject, &options)
+	}
+	if errors.IsNotFound(err) {
+		return nil
+	}
+	return err
+}
+
+// Get implements ResourceRepoInterface.
+func (r *repo) Get(dbObj *domain.WrappedK8sObject) (resources k8smeta.Object, err error) {
+	return r.repos[dbObj.Type].Get(dbObj.K8sObject.GetName())
+}
+
+func (r *repo) update(ctx context.Context, dbObj *domain.WrappedK8sObject) (err error) {
+	return r.repos[dbObj.Type].Update(ctx, dbObj.K8sObject)
+}
+
+var (
+	// Repo 访问和操作job的k8s资源的仓库
+	Repo      *repo
+	namespace string
+	once      sync.Once
+	_         RepoInterface = new(repo)
+
+	// Resolver 解析crucial对象的状态
+	Resolver *resolver
+	_        ResolverInterface = new(resolver)
+)
+
+func init() {
+	Resolver = &resolver{
+		resolvers: map[domain.JobK8sObjectType]crucialResourceResolver{
+			domain.JobK8sObjectTypePytorchJob:      &pyTorchJobResolver{},
+			domain.JobK8sObjectTypeTfJob:           &tfJobResolver{},
+			domain.JobK8sObjectTypeMpiJob:          &mpiJobResolver{},
+			domain.JobK8sObjectTypeJob:             &jobResolver{},
+			domain.JobK8sObjectTypeDeployment:      &deploymentResolver{},
+			domain.JobK8sObjectTypeRayClusterFleet: &rayClusterFleetResolver{},
+		},
+	}
+}
+
+// InitRepo init resource repo
+func InitRepo(resourceClients client.ResourceClientOperation,
+	kubeflowfactory kubeflowfactory.SharedInformerFactory,
+	k8sfactory informers.SharedInformerFactory,
+	aiBrixFactory aibrix.SharedInformerFactory,
+	namespace0 string,
+) {
+	once.Do(func() {
+		doInitRepo(resourceClients, kubeflowfactory, k8sfactory, aiBrixFactory, namespace0)
+	})
+}
+
+func doInitRepo(resourceClients client.ResourceClientOperation,
+	kubeflowfactory kubeflowfactory.SharedInformerFactory,
+	k8sfactory informers.SharedInformerFactory,
+	aibrixFactory aibrix.SharedInformerFactory,
+	namespace0 string,
+) {
+	namespace = namespace0
+	Repo = &repo{
+		resourceClients: resourceClients,
+		repos: map[domain.JobK8sObjectType]concreteResourceRepoInterface{
+			// kubeflow
+			domain.JobK8sObjectTypePytorchJob: newPyTorchJobRepo(resourceClients.GetKubeflowClient(), kubeflowfactory),
+			domain.JobK8sObjectTypeTfJob:      newTFJobRepo(resourceClients.GetKubeflowClient(), kubeflowfactory),
+			domain.JobK8sObjectTypeMpiJob:     newMPIJobRepo(resourceClients.GetKubeflowClient(), kubeflowfactory),
+			// kubentes
+			domain.JobK8sObjectTypePod:        newPodRepo(resourceClients.GetKubeClient(), k8sfactory),
+			domain.JobK8sObjectTypeJob:        newJobRepo(resourceClients.GetKubeClient(), k8sfactory),
+			domain.JobK8sObjectTypeDeployment: newDeploymentRepo(resourceClients.GetKubeClient(), k8sfactory),
+			domain.JobK8sObjectTypeService:    newServiceRepo(resourceClients.GetKubeClient(), k8sfactory),
+			domain.JobK8sObjectTypeSecret:     newSecretRepo(resourceClients.GetKubeClient(), k8sfactory),
+			// aibrix
+			domain.JobK8sObjectTypeRayClusterFleet: newRayClusterFleetRepo(
+				resourceClients.GetAIBrixClient(),
+				aibrixFactory,
+			),
+		},
+	}
+}
+
+func getJobIDSelection(jobID types.UUID) labels.Selector {
+	selector := labels.NewSelector()
+	req, _ := labels.NewRequirement(types.JobIDLabel, selection.Equals, []string{jobID.String()})
+	return selector.Add(*req)
+}
+
+func castResourceList[R k8smeta.Object](resources []R, err error) ([]k8smeta.Object, error) {
+	if err != nil {
+		return nil, err
+	}
+	objs := make([]k8smeta.Object, len(resources))
+	for i := range resources {
+		objs[i] = resources[i]
+	}
+	return objs, nil
+}

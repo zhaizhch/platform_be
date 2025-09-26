@@ -3,7 +3,6 @@ package cache
 import (
 	"gitlab.bjuci.io/platform-be/internal/common/client"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
 )
 
 // FakeCache struct
@@ -34,11 +33,6 @@ func (fc *FakeCache) Snapshot() *ClusterInfo {
 // GetClient get resource client
 func (fc *FakeCache) GetClient() client.ResourceClientOperation {
 	return nil
-}
-
-// CreateQueue control create queue flow
-func (fc *FakeCache) CreateQueue(req *jobmanager.CreateQueueRequest) (types.QueueID, error) {
-	return types.QueueID{}, nil
 }
 
 // BackgroundCheck func

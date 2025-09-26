@@ -9,8 +9,8 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/interceptor/timeout"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/cache"
-	"gitlab.bjuci.io/platform-be/internal/jobmanager/db"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/service"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/repo"
 	qmpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
 	"go.uber.org/zap"
@@ -132,8 +132,9 @@ func main() {
 }
 
 func initializeOrDie(srv server.PlatformServer) {
-	db.GetInstance().Initialize(srv.GetComponents().GetDB())
+	repo.InitDB(srv.GetComponents().GetDB())
 	cache.GetInstance().InitializeOrDie(srv.GetResourceClient())
+	srv.Init()
 }
 
 func createConnectionOrDie(arg arguments) (*grpc.ClientConn, *grpc.ClientConn) {

@@ -14,11 +14,13 @@ CREATE TABLE IF NOT EXISTS jobs (
    created_at      TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
    updated_at      TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
    deleted_at      TIMESTAMP WITH TIME ZONE,
+   -- status --
+   state           VARCHAR(15) DEFAULT 'PENDING' NOT NULL,
+   state_reason    VARCHAR(63),
+   state_message   TEXT,
+   display_state   VARCHAR(15) DEFAULT 'PENDING' NOT NULL,
    started_at      TIMESTAMP WITH TIME ZONE,
    finished_at     TIMESTAMP WITH TIME ZONE,
-   -- status --
-   state           VARCHAR(15) DEFAULT 'CREATED' NOT NULL,
-   display_state   VARCHAR(15) DEFAULT 'CREATED' NOT NULL,
    latest_op_id    uuid NOT NULL,
    latest_op_type  VARCHAR(15) NOT NULL,
    latest_op_phase VARCHAR(15) NOT NULL,

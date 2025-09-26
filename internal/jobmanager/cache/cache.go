@@ -1,9 +1,9 @@
+// Package cache 定义了缓存
 package cache
 
 import (
 	"sync"
 
-	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/client"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/api"
@@ -12,20 +12,18 @@ import (
 var instance Cache
 
 func init() {
-	instance = new()
+	instance = newCache()
 }
 
 // SchedulerCache use to contain all jobs/queues
 type SchedulerCache struct {
-	sync.Mutex
+	lock sync.Mutex
 
 	// Contain client. like quota manager client
 	client client.ResourceClientOperation
 
 	// Jobs
 	Jobs map[types.JobID]*api.JobInfo
-	// Queues
-	Queues map[types.QueueID]*commonapi.QueueInfo
 
 	backgroundCheckLock sync.Mutex
 }
@@ -41,10 +39,9 @@ func (sc *SchedulerCache) InitializeOrDie(cli client.ResourceClientOperation) {
 	// TODO: do failover related
 }
 
-func new() Cache {
+func newCache() Cache {
 	sc := &SchedulerCache{
-		Jobs:   make(map[types.JobID]*api.JobInfo),
-		Queues: make(map[types.QueueID]*commonapi.QueueInfo),
+		Jobs: make(map[types.JobID]*api.JobInfo),
 	}
 
 	return sc
@@ -52,8 +49,8 @@ func new() Cache {
 
 // Snapshot cut snapshot for scheduling zone by zone
 func (sc *SchedulerCache) Snapshot() *ClusterInfo {
-	sc.Mutex.Lock()
-	defer sc.Mutex.Unlock()
+	sc.lock.Lock()
+	defer sc.lock.Unlock()
 
 	snapshot := &ClusterInfo{
 		Jobs:   make(map[types.QueueID]map[types.JobPriority][]*SchedulingJobInfo),
@@ -73,7 +70,8 @@ func (sc *SchedulerCache) GetClient() client.ResourceClientOperation {
 // BackgroundCheck func
 func (sc *SchedulerCache) BackgroundCheck() {
 	sc.backgroundCheckLock.Lock()
+	//nolint:gocritic // will be done later
 	defer sc.backgroundCheckLock.Unlock()
 
-	//TODO: do some background check
+	// TODO: do some background check
 }

@@ -7,12 +7,36 @@ import "validate/validate.proto";
 import "google/api/annotations.proto";
 import "google/protobuf/empty.proto";
 
+import "aipilot/v2/common/response.proto";
 import "aipilot/v2/common/header.proto";
+import "aipilot/v2/platformcenter/jobmanager/job.proto";
 import "aipilot/v2/platformcenter/jobmanager/jobmanager.proto";
 
 service JobManagerService {
-  /* queue related API */
-  // Create queue
-  rpc CreateQueue(aipilot.v2.platformcenter.jobmanager.CreateQueueRequest)
-      returns (aipilot.v2.platformcenter.jobmanager.CreateQueueResponse) {}
+  // CreateJob 创建任务
+  rpc CreateJob(aipilot.v2.platformcenter.jobmanager.CreateJobRequest) returns (aipilot.v2.platformcenter.jobmanager.CreateJobResponse);
+  // ScaleJob 扩缩容任务
+  rpc ScaleJob(aipilot.v2.platformcenter.jobmanager.ScaleJobRequest) returns (google.protobuf.Empty);
+  // StopJob 停止任务
+  rpc StopJob(StopJobRequest) returns (google.protobuf.Empty);
+  // DeleteJob 删除任务
+  rpc DeleteJob(DeleteJobRequest) returns (google.protobuf.Empty);
+  // GetPodLog 获取Pod日志
+  rpc GetPodLog(aipilot.v2.platformcenter.jobmanager.GetPodLogRequest) returns (aipilot.v2.platformcenter.jobmanager.GetPodLogResponse);
+}
+
+// StopsJobRequest 停止任务请求
+message StopJobRequest {
+  aipilot.v2.common.Header header = 1;
+  // 任务id，uuid, 不可空
+  string id = 11  [(validate.rules).string = {uuid : true}];
+}
+
+// DeleteJobRequest 删除任务请求
+message DeleteJobRequest {
+  aipilot.v2.common.Header header = 1;
+  // 任务id，uuid, 不可空
+  string id = 11  [(validate.rules).string = {uuid : true}];
+  // 强制的，无论任务处于何状态都删除
+  bool forced = 12;
 }
