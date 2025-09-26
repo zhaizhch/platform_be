@@ -36,17 +36,26 @@ type modelBusiness struct {
 
 // NewModelBusiness 创建模型业务逻辑实例
 // 参数:
+//   - modelRepo: 模型数据访问层接口
+//   - revisionRepo: 模型版本数据访问层接口
+//   - modelMapper: 模型数据映射器
+//   - revisionMapper: 版本数据映射器
 //   - db: GORM数据库连接实例
 //
 // 返回:
 //   - ModelBusiness: 模型业务逻辑接口实现
-func NewModelBusiness(db *gorm.DB) ModelBusiness {
+func NewModelBusiness(
+	modelRepo repo.ModelRepo,
+	revisionRepo repo.ModelRevisionRepo,
+	modelMapper *mapper.ModelMapper,
+	revisionMapper *mapper.RevisionMapper,
+	db *gorm.DB,
+) ModelBusiness {
 	return &modelBusiness{
-		modelRepo:    repo.NewModelRepo(db),
-		revisionRepo: repo.NewModelRevisionRepo(db),
-
-		modelMapper:    mapper.NewModelMapper(),
-		revisionMapper: mapper.NewRevisionMapper(),
+		modelRepo:      modelRepo,
+		revisionRepo:   revisionRepo,
+		modelMapper:    modelMapper,
+		revisionMapper: revisionMapper,
 		db:             db,
 	}
 }

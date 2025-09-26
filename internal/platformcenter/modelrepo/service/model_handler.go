@@ -77,14 +77,14 @@ func (s *ModelRepoService) ListModels(ctx context.Context, req *pb.ListModelsReq
 	// 这一层转换隔离了外部协议和内部实现，提供了更好的可维护性
 	apiReq := &api.ListModelsRequest{
 		// 分页参数
-		Paging: convertPagingRequest(req.Paging),
+		Paging: convertPBPagingRequestToPB(req.Paging),
 
 		// 查询选项
 		IncludeRevisions: req.IncludeRevisions,
 
 		// 过滤条件 - 统一使用多值查询
 		Names:            req.Names,
-		Types:            convertModelTypes(req.Types),
+		Types:            convertModelTypesToAPI(req.Types),
 		States:           req.States,
 		Builtin:          req.Builtin,
 		Recommended:      req.Recommended,
@@ -93,8 +93,8 @@ func (s *ModelRepoService) ListModels(ctx context.Context, req *pb.ListModelsReq
 		ProjectName:      req.ProjectName,
 		OwnerName:        req.OwnerName,
 		Frameworks:       req.Frameworks,
-		OwnerTypes:       convertOwnerTypes(req.Ownertypes),
-		Languages:        convertLanguages(req.Languages),
+		OwnerTypes:       convertOwnerTypesToAPI(req.Ownertypes),
+		Languages:        convertPBLanguagesToAPI(req.Languages),
 		Usages:           req.Usages,
 
 		// 用户信息和权限相关字段
@@ -125,8 +125,8 @@ func (s *ModelRepoService) ListModels(ctx context.Context, req *pb.ListModelsReq
 	}
 
 	return &pb.ListModelsResponse{
-		Paging: convertPagingInfo(resp.Paging), // 分页信息，包含总数、当前页等
-		Models: pbModels,                       // 模型列表数据
+		Paging: convertAPIPagingInfoToPB(resp.Paging), // 分页信息，包含总数、当前页等
+		Models: pbModels,                              // 模型列表数据
 	}, nil
 }
 
@@ -202,22 +202,22 @@ func (s *ModelRepoService) CreateModel(
 	apiReq := &api.CreateModelRequest{
 		ModelInfo: &api.ModelInfo{
 			Name:     req.ModelInfo.Name,
-			Type:     convertModelType(req.ModelInfo.Type),
+			Type:     convertPBModelTypeToAPI(req.ModelInfo.Type),
 			Usage:    req.ModelInfo.Usage,
-			Language: convertLanguage(req.ModelInfo.Language),
+			Language: convertPBLanguageToAPI(req.ModelInfo.Language),
 			// ClusterID、OrganizationID、ProjectID由服务端从context中获取
 			Frameworks:    req.ModelInfo.Frameworks,
 			Description:   req.ModelInfo.Description,
 			Readme:        req.ModelInfo.Readme,
-			SourceWebsite: convertSourceWebsite(req.ModelInfo.SourceWebsite),
+			SourceWebsite: convertPBSourceWebsiteToAPI(req.ModelInfo.SourceWebsite),
 			SourceModelID: req.ModelInfo.SourceModelId,
-			Specs:         convertModelSpecs(req.ModelInfo.Specs),
+			Specs:         convertPBModelSpecsToAPI(req.ModelInfo.Specs),
 			ExtraInfo:     req.ModelInfo.ExtraInfo.AsMap(),
 		},
 		RevisionInfo: &api.RevisionInfo{
 			Name:          req.RevisionInfo.Name,
 			Description:   req.RevisionInfo.Description,
-			ImportMethod:  convertImportMethod(req.RevisionInfo.ImportMethod),
+			ImportMethod:  convertPBImportMethodToAPI(req.RevisionInfo.ImportMethod),
 			FileMountPath: req.RevisionInfo.FileMountPath,
 			Readme:        req.RevisionInfo.Readme,
 			// Files和TotalSize字段由服务端管理，不接受客户端提供的值
@@ -383,10 +383,10 @@ func (s *ModelRepoService) UpdateModel(
 		apiUpdate = &api.UpdateModelInfo{
 			Name:        req.ModelInfo.Name,
 			Usage:       req.ModelInfo.Usage,
-			Language:    convertLanguage(req.ModelInfo.Language),
+			Language:    convertPBLanguageToAPI(req.ModelInfo.Language),
 			Frameworks:  req.ModelInfo.Frameworks,
 			Description: req.ModelInfo.Description,
-			Specs:       convertModelSpecs(req.ModelInfo.Specs),
+			Specs:       convertPBModelSpecsToAPI(req.ModelInfo.Specs),
 			ExtraInfo:   req.ModelInfo.ExtraInfo.AsMap(),
 		}
 	}
@@ -509,126 +509,6 @@ func (s *ModelRepoService) GetModelStatistics(
 	return &pb.GetModelStatisticsResponse{Counts: apiResp.Counts, Total: apiResp.Total}, nil
 }
 
-// convertPagingRequest 转换分页请求
-// 将 gRPC protobuf 定义的分页请求转换为内部 API 类型
-// 提供默认值处理，确保分页参数的有效性
-func convertPagingRequest(pbPaging *common.PagingRequest) *common.PagingRequest {
-	if pbPaging == nil {
-		return &common.PagingRequest{
-			Page:     1,                      // 默认第一页
-			PageSize: types.DefaultPageSize,  // 默认每页条数
-			Sort:     types.DefaultSortField, // 默认按创建时间排序
-			Order:    types.SortOrderDesc,    // 默认降序
-		}
-	}
-	return pbPaging
-}
-
-// convertModelTypes 转换模型类型列表
-// 将 gRPC protobuf 定义的模型类型列表转换为内部 API 类型列表
-func convertModelTypes(pbTypes []pb.ModelType) []api.ModelType {
-	apiTypes := make([]api.ModelType, len(pbTypes))
-	for i, pbType := range pbTypes {
-		apiTypes[i] = convertModelType(pbType)
-	}
-	return apiTypes
-}
-
-// convertOwnerTypes 转换属主类型列表
-// 将 gRPC protobuf 定义的属主类型列表转换为内部 API 类型列表
-// 支持的属主类型：个人、项目、组织、平台
-func convertOwnerTypes(pbOwnerTypes []pb.OwnerType) []api.OwnerType {
-	apiOwnerTypes := make([]api.OwnerType, len(pbOwnerTypes))
-	for i, pbOwnerType := range pbOwnerTypes {
-		apiOwnerTypes[i] = convertOwnerType(pbOwnerType)
-	}
-	return apiOwnerTypes
-}
-
-// convertOwnerType 转换属主类型
-// 将 gRPC protobuf 定义的属主类型转换为内部 API 类型
-func convertOwnerType(pbOwnerType pb.OwnerType) api.OwnerType {
-	switch pbOwnerType {
-	case pb.OwnerType_USER:
-		return types.OwnerTypeUser
-	case pb.OwnerType_PROJECT:
-		return types.OwnerTypeProject
-	case pb.OwnerType_ORGANIZATION:
-		return types.OwnerTypeOrganization
-	case pb.OwnerType_PLATFORM:
-		return types.OwnerTypePlatform
-	default:
-		return types.OwnerTypeUser // 默认值
-	}
-}
-
-// convertPagingInfo 转换分页信息
-// 将内部 API 分页信息转换为 gRPC protobuf 分页信息
-func convertPagingInfo(apiPaging *common.PagingInfo) *common.PagingInfo {
-	if apiPaging == nil {
-		return nil
-	}
-	return &common.PagingInfo{
-		Page:     apiPaging.Page,     // 当前页码
-		PageSize: apiPaging.PageSize, // 每页大小
-		Total:    apiPaging.Total,    // 总记录数
-	}
-}
-
-// convertAPIModelTypeToPB 转换模型类型
-func convertAPIModelTypeToPB(apiType api.ModelType) pb.ModelType {
-	return pb.ModelType(pb.ModelType_value[string(apiType)])
-}
-
-// convertAPILanguageToPB 转换语言类型
-func convertAPILanguageToPB(apiLanguage api.Language) pb.Language {
-	return pb.Language(pb.Language_value[string(apiLanguage)])
-}
-
-// convertAPISpecsToPB 转换模型规格
-func convertAPISpecsToPB(apiSpecs *api.ModelSpecs) *pb.ModelSpecs {
-	if apiSpecs == nil {
-		return nil
-	}
-	// 简化实现，返回空的ModelSpecs
-	// TODO: 根据实际需要实现完整的转换逻辑
-	return &pb.ModelSpecs{}
-}
-
-// convertPBGetModelUnitWithIDsRequest 转换protobuf请求为API请求
-func convertPBGetModelUnitWithIDsRequest(pbReq *pb.GetModelUnitWithIDsRequest) *api.GetModelUnitWithIDsRequest {
-	if pbReq == nil {
-		return nil
-	}
-
-	apiReq := &api.GetModelUnitWithIDsRequest{
-		ModelUnits: make([]*api.ModelUnit, len(pbReq.ModelUnits)),
-	}
-
-	for i, pbUnit := range pbReq.ModelUnits {
-		uuid, err := types.ParseUUID(pbUnit.Id)
-		if err != nil {
-			return nil
-		}
-		apiReq.ModelUnits[i] = &api.ModelUnit{
-			Type: pbUnit.Type,
-			ID:   uuid,
-		}
-	}
-
-	return apiReq
-}
-
-// convertAPIGetModelUnitWithIDsResponse 转换API响应为protobuf响应
-func convertAPIGetModelUnitWithIDsResponse(apiResp *api.GetModelUnitWithIDsResponse) *pb.GetModelUnitWithIDsResponse {
-	if apiResp == nil {
-		return nil
-	}
-	// 简化实现，返回基本结构
-	// TODO: 根据实际protobuf定义完善字段映射
-	return &pb.GetModelUnitWithIDsResponse{}
-}
-
 // GetModelUnitWithIDs 根据ID列表获取模型和版本信息
 // 这是一个内部API方法，用于批量查询模型和版本的基本信息
 //
@@ -679,8 +559,20 @@ func (s *ModelRepoService) GetModelUnitWithIDs(
 		}, nil
 	}
 
-	// 转换protobuf请求为API请求
-	apiReq := convertPBGetModelUnitWithIDsRequest(req)
+	// 使用批量转换辅助函数转换和验证请求中的 ModelUnits
+	conversionResult := convertPBModelUnitsToAPI(req.ModelUnits)
+
+	// 记录转换失败的警告日志
+	if len(conversionResult.BadIDs) > 0 {
+		for _, badID := range conversionResult.BadIDs {
+			zap.S().Warnf("Failed to convert ModelUnit with ID %s: invalid UUID format", badID.String())
+		}
+	}
+
+	// 构建API请求
+	apiReq := &api.GetModelUnitWithIDsRequest{
+		ModelUnits: conversionResult.ValidUnits,
+	}
 
 	// 调用业务逻辑层
 	apiResp, err := s.modelBusiness.GetModelUnitWithIDs(ctx, apiReq)
@@ -694,8 +586,15 @@ func (s *ModelRepoService) GetModelUnitWithIDs(
 		return nil, errors.NewRPCErrorf(codes.ModelRepoFailOnDBOperations, "failed to get model units: %v", err)
 	}
 
-	// 转换API响应为protobuf响应
-	return convertAPIGetModelUnitWithIDsResponse(apiResp), nil
+	// 合并预处理阶段的 badIDs 和业务层返回的 badIDs
+	// 使用明确的切片合并方式避免 gocritic appendAssign 警告
+	conversionResult.BadIDs = append(conversionResult.BadIDs, apiResp.BadIDs...)
+
+	// 使用批量转换辅助函数转换API响应为protobuf响应
+	return &pb.GetModelUnitWithIDsResponse{
+		ModelUnits: convertAPIModelUnitInfoMapToPB(apiResp.ModelUnits),
+		BadIds:     convertUUIDSliceToStringSlice(conversionResult.BadIDs),
+	}, nil
 }
 
 // DeleteUserModelsInProjects 删除用户在指定项目列表中的所有模型

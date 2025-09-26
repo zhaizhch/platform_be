@@ -28,12 +28,27 @@ type modelRevisionBusiness struct {
 }
 
 // NewModelRevisionBusiness 创建模型版本业务逻辑实例
-func NewModelRevisionBusiness(revisionRepo repo.ModelRevisionRepo, db *gorm.DB) ModelRevisionBusiness {
+// 参数:
+//   - revisionRepo: 模型版本数据访问层接口
+//   - modelRepo: 模型数据访问层接口
+//   - revisionMapper: 版本数据映射器
+//   - modelMapper: 模型数据映射器
+//   - db: GORM数据库连接实例
+//
+// 返回:
+//   - ModelRevisionBusiness: 模型版本业务逻辑接口实现
+func NewModelRevisionBusiness(
+	revisionRepo repo.ModelRevisionRepo,
+	modelRepo repo.ModelRepo,
+	revisionMapper *mapper.RevisionMapper,
+	modelMapper *mapper.ModelMapper,
+	db *gorm.DB,
+) ModelRevisionBusiness {
 	return &modelRevisionBusiness{
 		revisionRepo:   revisionRepo,
-		revisionMapper: mapper.NewRevisionMapper(),
-		modelRepo:      repo.NewModelRepo(db),
-		modelMapper:    mapper.NewModelMapper(),
+		modelRepo:      modelRepo,
+		revisionMapper: revisionMapper,
+		modelMapper:    modelMapper,
 		db:             db,
 	}
 }

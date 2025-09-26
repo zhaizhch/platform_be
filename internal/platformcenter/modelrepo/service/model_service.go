@@ -8,6 +8,7 @@ import (
 	pkgerrors "gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/business"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/mapper"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/repo"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/modelrepo"
 
@@ -31,10 +32,30 @@ func NewModelRepoService(comp components.PlatformComponents) (server.PlatformSer
 		return nil, pkgerrors.NewRPCErrorf(codes.InvalidArguments, "DB instance is nil")
 	}
 
-	// 初始化业务逻辑层依赖
-	modelRevisionRepo := repo.NewModelRevisionRepo(comp.GetDB())
-	modelBusiness := business.NewModelBusiness(comp.GetDB())
-	modelRevisionBusiness := business.NewModelRevisionBusiness(modelRevisionRepo, comp.GetDB())
+	db := comp.GetDB()
+
+	// 创建共享的依赖实例
+	modelRepo := repo.NewModelRepo(db)
+	modelRevisionRepo := repo.NewModelRevisionRepo(db)
+	modelMapper := mapper.NewModelMapper()
+	revisionMapper := mapper.NewRevisionMapper()
+
+	// 使用依赖注入创建业务逻辑层实例
+	modelBusiness := business.NewModelBusiness(
+		modelRepo,
+		modelRevisionRepo,
+		modelMapper,
+		revisionMapper,
+		db,
+	)
+
+	modelRevisionBusiness := business.NewModelRevisionBusiness(
+		modelRevisionRepo,
+		modelRepo,
+		revisionMapper,
+		modelMapper,
+		db,
+	)
 
 	return &ModelRepoService{
 		modelBusiness:    modelBusiness,
