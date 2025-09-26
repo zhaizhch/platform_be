@@ -64,6 +64,7 @@ func (is *InferService) ToDTO() *pb.InferenceService {
 		UpdatedAt:          is.UpdatedAt.Format(time.RFC3339),
 		CreatorId:          is.CreatorID,
 		CreatorName:        is.Creator,
+		HealthStatus:       is.HealthStatus, // 添加健康状态转换
 	}
 	if is.ModelInfo != nil {
 		svc.Model = is.ModelInfo.ToDTO()

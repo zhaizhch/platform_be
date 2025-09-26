@@ -151,7 +151,34 @@ func (r *ServingTaskRepo) List(
 	if tx == nil {
 		return nil, 0, gorm.ErrInvalidDB
 	}
-	q := tx.WithContext(ctx).Model(&api.ServingTaskPO{})
+
+	// 构建基础查询，使用LEFT JOIN获取health_status
+	q := tx.WithContext(ctx).
+		Table("infer_serving s").
+		Select(`
+			s.id,
+			s.name,
+			s.version,
+			s.organization_id,
+			s.project_id,
+			s.creator_id,
+			s.state,
+			s.job_id,
+			s.desired_replicas,
+			s.created_at,
+			s.updated_at,
+			s.started_at,
+			s.stopped_at,
+			s.deploy_mode,
+			s.model_info,
+			s.ongoing_status,
+			COALESCE(s.resources->>'queue_id', '') as queue_id,
+			COALESCE(s.resources->>'priority', '') as priority,
+			COALESCE(i.health_status, 0) as health_status
+		`).
+		Joins("LEFT JOIN infer_serving_instances i ON s.id = i.infer_serving_id AND i.deleted_at IS NULL").
+		Where("s.deleted_at IS NULL")
+
 	q = applyServingTaskFilters(q, params)
 
 	// 统计总数
@@ -163,7 +190,7 @@ func (r *ServingTaskRepo) List(
 	// 排序
 	col := sanitizeSortField(params.Paging.Sort)
 	if col == "" {
-		col = types.CreatedAt
+		col = "s.created_at"
 	}
 	desc := true
 	if strings.EqualFold(params.Paging.Order, "ASC") {
@@ -172,7 +199,7 @@ func (r *ServingTaskRepo) List(
 	q = q.Order(clause.OrderByColumn{
 		Column: clause.Column{Name: col},
 		Desc:   desc,
-	}).Order("id DESC") // 次级排序保证稳定性
+	}).Order("s.id DESC") // 次级排序保证稳定性
 
 	// 应用分页逻辑
 	q.Offset(params.Paging.Offset()).Limit(params.Paging.Limit())
@@ -189,29 +216,53 @@ func (r *ServingTaskRepo) List(
 // applyServingTaskFilters 应用查询过滤条件
 func applyServingTaskFilters(q *gorm.DB, params *api.ServingTaskQueryParams) *gorm.DB {
 	if name := strings.TrimSpace(params.Name); name != "" {
-		q = q.Where("name ILIKE ?", "%"+name+"%")
+		q = q.Where("s.name ILIKE ?", "%"+name+"%")
 	}
 
 	if !params.OrganizationID.IsEmpty() {
-		q = q.Where("organization_id = ?", params.OrganizationID)
+		q = q.Where("s.organization_id = ?", params.OrganizationID)
 	}
 
+	// 处理项目过滤逻辑
 	if !params.ProjectID.IsEmpty() {
-		q = q.Where("project_id = ?", params.ProjectID)
+		// 如果指定了具体项目ID，优先使用它
+		q = q.Where("s.project_id = ?", params.ProjectID)
+	} else if len(params.VisibleProjects) > 0 {
+		// 否则使用可见项目列表
+		q = q.Where("s.project_id IN ?", params.VisibleProjects)
+	}
+
+	if !params.QueueID.IsEmpty() {
+		q = q.Where("s.resources->>'queue_id' = ?", params.QueueID.String())
 	}
 
 	if params.CreatorID > 0 {
-		q = q.Where("creator_id = ?", params.CreatorID)
+		q = q.Where("s.creator_id = ?", params.CreatorID)
 	}
 
 	if len(params.States) > 0 {
-		q = q.Where("state IN ?", params.States)
+		q = q.Where("s.state IN ?", params.States)
 	}
 
-	if params.DeployMode != "" {
-		q = q.Where("deploy_mode = ?", params.DeployMode)
+	if len(params.DeployModes) > 0 {
+		q = q.Where("s.deploy_mode IN ?", params.DeployModes)
 	}
-	// TODO 按machine_model过滤, 目前字段在jsonb中， 后续看情况支持
+
+	if len(params.HealthStatuses) > 0 {
+		// 直接使用JOIN后的字段进行过滤
+		q = q.Where("COALESCE(i.health_status, 0) IN ?", params.HealthStatuses)
+	}
+
+	if len(params.Priorities) > 0 {
+		// 构建JSON查询条件
+		priorityConditions := make([]string, len(params.Priorities))
+		args := make([]interface{}, len(params.Priorities))
+		for i, priority := range params.Priorities {
+			priorityConditions[i] = "s.resources->>'priority' = ?"
+			args[i] = priority
+		}
+		q = q.Where("("+strings.Join(priorityConditions, " OR ")+")", args...)
+	}
 
 	return q
 }
@@ -219,12 +270,15 @@ func applyServingTaskFilters(q *gorm.DB, params *api.ServingTaskQueryParams) *go
 // sanitizeSortField 排序白名单
 func sanitizeSortField(input string) string {
 	switch input {
-	// 暂时没有需要做名称转换的
 	case "name", "state", "organization_id", "project_id", "user_id",
 		"deploy_mode", "created_at", "updated_at", "started_at":
-		return input
+		return "s." + input
+	case "queue_id", "priority":
+		return "s.resources->>'" + input + "'"
+	case "health_status":
+		return "COALESCE(i.health_status, 0)" // 使用JOIN后的字段
 	default:
-		return ""
+		return "s.created_at"
 	}
 }
 
@@ -332,14 +386,14 @@ func (r *ServingTaskRepo) buildVisibilityQuery(
 	q := base
 
 	// 根据范围参数构建查询条件
-	if !param.OrgAll && len(param.OrgIDs) > 0 {
+	if len(param.VisibleOrgs) > 0 {
 		// 指定组织：按组织ID过滤
-		q = q.Where("organization_id IN ?", param.OrgIDs)
+		q = q.Where("organization_id IN ?", param.VisibleOrgs)
 	}
 
-	if !param.ProjAll && len(param.ProjIDs) > 0 {
+	if len(param.VisibleProjects) > 0 {
 		// 指定项目：按项目ID过滤
-		q = q.Where("project_id IN ?", param.ProjIDs)
+		q = q.Where("project_id IN ?", param.VisibleProjects)
 	}
 
 	// 添加用户过滤

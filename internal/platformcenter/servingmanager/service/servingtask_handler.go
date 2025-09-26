@@ -3,8 +3,6 @@ package service
 import (
 	"context"
 	stderrors "errors"
-	"strconv"
-	"strings"
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
@@ -96,10 +94,6 @@ func (s *Service) ListServingTask(
 	ctx context.Context,
 	req *pb.ListServingTaskRequest,
 ) (*pb.ListServingTaskResponse, error) {
-	if err := types.ValidateHeader(req.Header, true, false, false, false); err != nil {
-		return nil, err
-	}
-
 	userID, _, _, traceID := types.GetHeaderInfo(req.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 
@@ -107,16 +101,33 @@ func (s *Service) ListServingTask(
 	// 1, 解析请求对象
 	params, err := buildServingTaskQueryParams(req)
 	if err != nil {
+		logger.Errorf("failed to build serving task query params: %v", err)
 		return nil, err
 	}
-	logger.Debugf("request to list serving task: %+v", params)
+	logger.Debugf("serving task query params:")
+	logger.Debugf("  - paging: page=%d, pageSize=%d", params.Page, params.PageSize)
+	logger.Debugf("  - name filter: %s", params.Name)
+	logger.Debugf("  - scope: type=%d, orgID=%s, projID=%s",
+		params.ScopeType, params.OrganizationID, params.ProjectID)
+	logger.Debugf("  - creatorID: %d", params.CreatorID)
+	logger.Debugf("  - states: %v", params.States)
+	logger.Debugf("  - deployModes: %v", params.DeployModes)
+	logger.Debugf("  - healthStatuses: %v", params.HealthStatuses)
+	logger.Debugf("  - priorities: %v", params.Priorities)
 
-	// 2，TODO: 鉴权 (还没想好列表怎么鉴权)
+	// 2，鉴权 (如果指定了项目，则需要先鉴权， 保证visible projects列表的正确性)
+	if !params.ProjectID.IsEmpty() {
+		err = s.client.CheckAuth(ctx, req.Header, "ViewTask", &params.ProjectID)
+		if err != nil {
+			logger.Errorf("failed to check auth: %v", err)
+			return nil, err
+		}
+	}
 
 	// 3，调用业务逻辑层
 	_list, total, err := s.taskMgr.ListServingTask(ctx, req.Header, params)
 	if err != nil {
-		logger.Error(err)
+		logger.Errorf("failed to list serving task: %v", err)
 		_errorcode := codes.ListServingTaskFailed
 
 		switch { //nolint // there might be other error later
@@ -267,14 +278,6 @@ func (s *Service) DeleteServingTask(
 	}
 
 	return &common.SuccessResponse{}, nil
-}
-
-// DeleteScopedServingTask 处理清理某个范围内推理任务的请求。
-func (s *Service) DeleteScopedServingTask(
-	context.Context,
-	*pb.ScopedInferenceResourceOpRequest,
-) (*common.SuccessResponse, error) {
-	return nil, errors.NewRPCError(codes.Unimplemented, "method DeleteScopedServingTask not implemented")
 }
 
 // handleUpdateError 处理更新服务时的错误
@@ -700,24 +703,20 @@ func buildScopedServingTaskReportParams(
 	// 根据请求的scope类型设置相应的范围参数 （注意： 目前仅支持按1个指定组织单元进行统计）
 	switch types.OwnerType(req.ScopeType) {
 	case types.OwnerTypePlatform:
-		// 平台级：设置orgAll为true
-		param.OrgAll = true
-		param.ProjAll = true
 		param.ScopeType = types.OwnerTypePlatform
 
 	case types.OwnerTypeOrganization:
 		if orgID.IsEmpty() {
 			return nil, errors.NewRPCError(codes.InvalidArguments, "invalid organization ID")
 		}
-		param.OrgIDs = append(param.OrgIDs, orgID)
-		param.ProjAll = true
+		param.VisibleOrgs = append(param.VisibleOrgs, orgID)
 		param.ScopeType = types.OwnerTypeOrganization
 
 	case types.OwnerTypeProject:
 		if projID.IsEmpty() {
 			return nil, errors.NewRPCError(codes.InvalidArguments, "invalid project ID")
 		}
-		param.ProjIDs = append(param.ProjIDs, projID)
+		param.VisibleProjects = append(param.VisibleProjects, projID)
 		param.ScopeType = types.OwnerTypeProject
 
 	default:
@@ -823,44 +822,6 @@ func buildServingTaskPublishParams(req *pb.PublishServingTaskRequest) (*api.Serv
 		params.OrganizationID = types.MustParseUUID(req.ScopeId)
 	case types.OwnerTypeProject:
 		params.ProjectID = types.MustParseUUID(req.ScopeId)
-	}
-
-	return params, nil
-}
-
-// buildServingTaskQueryParams builds the query parameters for serving tasks.
-func buildServingTaskQueryParams(req *pb.ListServingTaskRequest) (*api.ServingTaskQueryParams, error) {
-	params := &api.ServingTaskQueryParams{
-		BaseQueryParams: api.BaseQueryParams{
-			Paging:    types.NewPagingFromRequest(req.Paging),
-			Name:      req.Name,
-			CreatorID: req.UserId,
-		},
-		MachineModel: req.MachineModel,
-		DeployMode:   req.DeployMode,
-	}
-
-	if req.Header != nil && req.Header.Context != nil {
-		params.OrganizationID = types.MustParseUUIDContainEmptyStr(req.Header.Context.OrganizationId)
-		params.ProjectID = types.MustParseUUIDContainEmptyStr(req.Header.Context.ProjectId)
-		if !req.Header.Context.InManagementMode {
-			if params.CreatorID == 0 {
-				params.CreatorID = req.Header.User.Id
-			} else if params.CreatorID != req.Header.User.Id {
-				return nil, errors.NewRPCErrorf(codes.PermissionDenied, "not allow to view task owned by others")
-			}
-		}
-	}
-
-	if req.State != "" {
-		states := strings.Split(req.State, ",")
-		params.States = make([]api.ServingTaskState, 0, len(states))
-		for _, s := range states {
-			// 使用strconv.ParseInt并指定位数来避免整数溢出
-			if state64, err := strconv.ParseInt(s, 10, 32); err == nil {
-				params.States = append(params.States, api.ServingTaskState(state64))
-			}
-		}
 	}
 
 	return params, nil
@@ -976,7 +937,7 @@ func buildServingTaskScaleParams(req *pb.ScaleServingTaskRequest, task *api.Serv
 
 	// 5. 根据部署模式更新P/D角色的副本数
 	switch api.ServingDeployMode(task.DeployMode) {
-	case api.ServingDeployModeXpYd, api.ServingDeployModeXpYdPool:
+	case api.ServingDeployModeXpYdMulti, api.ServingDeployModeXpYdPool:
 		if task.Resources != nil && task.Resources.Roleset != nil {
 			task.Resources.Roleset.PReplicas = req.Demand.PReplicas
 			task.Resources.Roleset.DReplicas = req.Demand.DReplicas
@@ -1005,7 +966,7 @@ func isScaleInfoUnchanged(current *api.ServingScaleInfo, update *pb.ServingScale
 
 	// 根据部署模式比较P/D角色的副本数
 	switch api.ServingDeployMode(deployMode) {
-	case api.ServingDeployModeXpYd, api.ServingDeployModeXpYdPool:
+	case api.ServingDeployModeXpYdMulti, api.ServingDeployModeXpYdPool:
 		if current.PReplicas != update.PReplicas || current.DReplicas != update.DReplicas {
 			return false
 		}
@@ -1025,7 +986,7 @@ func buildCurrentScaleInfo(task *api.ServingTaskPO) *api.ServingScaleInfo {
 
 	// 根据部署模式设置P/D角色的副本数
 	switch api.ServingDeployMode(task.DeployMode) {
-	case api.ServingDeployModeXpYd, api.ServingDeployModeXpYdPool:
+	case api.ServingDeployModeXpYdMulti, api.ServingDeployModeXpYdPool:
 		if task.Resources != nil && task.Resources.Roleset != nil {
 			scaleInfo.PReplicas = task.Resources.Roleset.PReplicas
 			scaleInfo.DReplicas = task.Resources.Roleset.DReplicas
@@ -1033,4 +994,124 @@ func buildCurrentScaleInfo(task *api.ServingTaskPO) *api.ServingScaleInfo {
 	}
 
 	return scaleInfo
+}
+
+// buildServingTaskQueryParams builds the query parameters for serving tasks.
+func buildServingTaskQueryParams(req *pb.ListServingTaskRequest) (*api.ServingTaskQueryParams, error) {
+	// 拦截器已经处理， 这里仅做防御性校验
+	if req == nil || req.Header == nil || req.Header.Context == nil {
+		return nil, errors.NewRPCError(codes.UnknownInternalError, "invalid request")
+	}
+
+	params := &api.ServingTaskQueryParams{
+		BaseQueryParams: api.BaseQueryParams{
+			Paging: types.NewPagingFromRequest(req.Paging),
+			Name:   req.Name,
+		},
+	}
+
+	// 设置当前操作的组织结构上下文: 组织/项目ID (平台则都为空)
+	if err := setTaskQueryScopeInfo(params, req.Header); err != nil {
+		return nil, err
+	}
+
+	// 设置用户权限相关的过滤条件
+	setUserPermissionFilters(params, req.Header)
+
+	// 设置各种过滤条件
+	setFilterConditions(params, req)
+
+	return params, nil
+}
+
+// setOrgAndProjectIDs sets organization and project IDs from header and determines scope type.
+func setOrgAndProjectIDs(header *common.Header) (orgID, projID types.UUID, scopeType types.OwnerType, err error) {
+	orgID, projID, err = types.ExtractOrgAndProjectIDs(header)
+	if err != nil {
+		return types.UUID{}, types.UUID{}, types.OwnerTypePlatform, err
+	}
+
+	scopeType = types.OwnerTypePlatform
+	if !orgID.IsEmpty() {
+		scopeType = types.OwnerTypeOrganization
+	}
+	if !projID.IsEmpty() {
+		scopeType = types.OwnerTypeProject
+	}
+
+	return orgID, projID, scopeType, nil
+}
+
+// setTaskQueryScopeInfo sets the scope type and related IDs based on the request header.
+func setTaskQueryScopeInfo(params *api.ServingTaskQueryParams, header *common.Header) error {
+	orgID, projID, scopeType, err := setOrgAndProjectIDs(header)
+	if err != nil {
+		return err
+	}
+
+	params.ScopeType = scopeType
+	params.OrganizationID = orgID
+	params.ProjectID = projID
+
+	return nil
+}
+
+// setUserPermissionFilters 设置用户权限相关的过滤条件
+func setUserPermissionFilters(params *api.ServingTaskQueryParams, header *common.Header) {
+	if !header.Context.InManagementMode {
+		// 普通用户仅查询自己的任务
+		if header.User != nil && header.User.Id > 0 {
+			params.CreatorID = header.User.Id
+		}
+	}
+}
+
+// setFilterConditions 设置各种过滤条件
+func setFilterConditions(params *api.ServingTaskQueryParams, req *pb.ListServingTaskRequest) {
+	// 设置状态过滤
+	if len(req.State) > 0 {
+		params.States = convertToServingTaskStates(req.State)
+	}
+
+	// 设置健康状态过滤
+	if len(req.HealthStatus) > 0 {
+		params.HealthStatuses = convertToServingHealthStatuses(req.HealthStatus)
+	}
+
+	// 设置部署模式过滤
+	if len(req.DeployMode) > 0 {
+		params.DeployModes = convertToServingDeployModes(req.DeployMode)
+	}
+
+	// 设置优先级过滤
+	if len(req.Priority) > 0 {
+		params.Priorities = req.Priority // 直接赋值，因为类型已经是 []string
+	}
+}
+
+// convertToServingTaskStates 转换状态数组
+func convertToServingTaskStates(states []int32) []api.ServingTaskState {
+	result := make([]api.ServingTaskState, 0, len(states))
+	for _, s := range states {
+		result = append(result, api.ServingTaskState(s))
+	}
+	return result
+}
+
+// convertToServingHealthStatuses 转换健康状态数组
+func convertToServingHealthStatuses(statuses []int32) []api.ServingHealthStatus {
+	result := make([]api.ServingHealthStatus, 0, len(statuses))
+	for _, s := range statuses {
+		result = append(result, api.ServingHealthStatus(s))
+	}
+	return result
+}
+
+// convertToServingDeployModes 转换部署模式数组
+func convertToServingDeployModes(modes []int32) []api.ServingDeployMode {
+	result := make([]api.ServingDeployMode, 0, len(modes))
+	for _, m := range modes {
+		result = append(result, api.ServingDeployMode(m))
+	}
+	return result
 }

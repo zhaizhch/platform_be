@@ -19,6 +19,7 @@ type InferServicePO struct {
 	CreatorID      int64      `gorm:"column:creator_id"`            // 创建者用户ID
 	ModelInfo      *ModelInfo `gorm:"column:model_info;type:jsonb"` // 模型信息（JSON 格式）
 	Description    *string    `gorm:"column:description;type:text"` // 服务描述
+	HealthStatus   int32      `gorm:"-"`                            // 健康状态（从infer_serving_instances表关联查询获取）
 }
 
 // TableName 数据库表名

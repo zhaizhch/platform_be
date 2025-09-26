@@ -111,7 +111,7 @@ func NewBuilder(
 		return NewSingleNodeBuilder(factory), ctx, nil
 	case api.ServingDeployModeMulti:
 		return &MultiNodeBuilder{}, ctx, nil
-	case api.ServingDeployModeXpYd, api.ServingDeployModeXpYdPool:
+	case api.ServingDeployModeXpYdMulti, api.ServingDeployModeXpYdPool:
 		return &PDSeparationBuilder{}, ctx, nil
 	default:
 		return nil, nil, fmt.Errorf("unsupported deploy mode: %v", task.DeployMode)

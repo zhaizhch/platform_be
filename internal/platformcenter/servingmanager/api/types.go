@@ -92,10 +92,24 @@ const (
 	ServingDeployModeSingleCPU
 	// ServingDeployModeSingle indicates single node with GPU
 	ServingDeployModeSingle
-	// ServingDeployModeMulti indicates multi nodes with GPU
+	// ServingDeployModeMulti indicates multi-node with GPU
 	ServingDeployModeMulti
-	// ServingDeployModeXpYd indicates xPyD mode
-	ServingDeployModeXpYd
 	// ServingDeployModeXpYdPool indicates xPyD pool mode (only 1 instance)
 	ServingDeployModeXpYdPool
+	// ServingDeployModeXpYdMulti indicates multi-node xPyD pool mode
+	ServingDeployModeXpYdMulti
+)
+
+// ServingHealthStatus 健康状态：0=未知，1=健康，2=不健康，3=降级
+type ServingHealthStatus int32
+
+const (
+	// ServingHealthStatusUnknown indicates unknown health status
+	ServingHealthStatusUnknown ServingHealthStatus = iota
+	// ServingHealthStatusHealthy indicates healthy status
+	ServingHealthStatusHealthy
+	// ServingHealthStatusUnhealthy indicates unhealthy status
+	ServingHealthStatusUnhealthy
+	// ServingHealthStatusDegraded indicates degraded status
+	ServingHealthStatusDegraded
 )

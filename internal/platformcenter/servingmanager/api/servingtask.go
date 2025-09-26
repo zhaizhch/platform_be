@@ -112,6 +112,10 @@ type ServingTaskInfo struct {
 	DeployMode      int32      `gorm:"column:deploy_mode"           json:"deploy_mode"`          // 部署模式
 	ModelInfo       *ModelInfo `gorm:"column:model_info;type:jsonb" json:"model_info,omitempty"` // 模型信息（JSON 格式）
 	OngoingStatus   int32      `gorm:"column:ongoing_status"        json:"ongoing_status"`       // 操作中状态
+	// 下面字段为查询的冗余字段，查询时填充
+	QueueID      types.UUID `gorm:"-"                            json:"queue_id"`      // 队列ID（从resources JSON中提取，查询时填充）
+	Priority     string     `gorm:"-"                            json:"priority"`      // 任务优先级（从resources JSON中提取，查询时填充）
+	HealthStatus int32      `gorm:"-"                            json:"health_status"` // 健康状态（从infer_serving_instances表关联查询获取）
 }
 
 // ModelInfo 模型信息定义

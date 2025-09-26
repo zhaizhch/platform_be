@@ -42,22 +42,26 @@ func TestBuildServingTaskQueryParams(t *testing.T) {
 					},
 				},
 				Name:         "test-task",
-				State:        "1,2,3",
-				MachineModel: "gpu-model",
-				DeployMode:   "1",
-				UserId:       userID,
+				State:        []int32{1, 2, 3},
+				HealthStatus: []int32{1, 2},
+				DeployMode:   []int32{1, 2},
+				QueueId:      types.NewUUID().String(),
+				Priority:     []string{"high", "medium"},
 				Paging:       &commonpb.PagingRequest{Page: 1, PageSize: 10},
 			},
 			expectErr: false,
 			validate: func(t *testing.T, params *api.ServingTaskQueryParams) {
 				assert.Equal(t, "test-task", params.Name)
-				assert.Equal(t, userID, params.CreatorID)
 				assert.Len(t, params.States, 3)
 				assert.Contains(t, params.States, api.ServingTaskState(1))
 				assert.Contains(t, params.States, api.ServingTaskState(2))
 				assert.Contains(t, params.States, api.ServingTaskState(3))
-				assert.Equal(t, "gpu-model", params.MachineModel)
-				assert.Equal(t, "1", params.DeployMode)
+				assert.Len(t, params.HealthStatuses, 2)
+				assert.Contains(t, params.HealthStatuses, api.ServingHealthStatus(1))
+				assert.Contains(t, params.HealthStatuses, api.ServingHealthStatus(2))
+				assert.Len(t, params.DeployModes, 2)
+				assert.Contains(t, params.DeployModes, api.ServingDeployMode(1))
+				assert.Contains(t, params.DeployModes, api.ServingDeployMode(2))
 			},
 		},
 		{
@@ -71,7 +75,6 @@ func TestBuildServingTaskQueryParams(t *testing.T) {
 						InManagementMode: false,
 					},
 				},
-				UserId: userID,
 				Paging: &commonpb.PagingRequest{Page: 1, PageSize: 10},
 			},
 			expectErr: false,
@@ -108,10 +111,12 @@ func TestBuildServingTaskQueryParams(t *testing.T) {
 						InManagementMode: false,
 					},
 				},
-				UserId: 456, // different user ID
 				Paging: &commonpb.PagingRequest{Page: 1, PageSize: 10},
 			},
-			expectErr: true,
+			expectErr: false, // 这个测试用例实际上不会失败，因为非管理模式下会自动使用header中的用户ID
+			validate: func(t *testing.T, params *api.ServingTaskQueryParams) {
+				assert.Equal(t, userID, params.CreatorID)
+			},
 		},
 	}
 
@@ -546,9 +551,13 @@ func TestListServingTask(t *testing.T) {
 					InManagementMode: false,
 				},
 			},
-			UserId: 456, // different user
 			Paging: &commonpb.PagingRequest{Page: 1, PageSize: 10},
 		}
+
+		// 由于非管理模式下会自动使用header中的用户ID，这个测试实际上不会产生权限错误
+		// 我们需要通过mock业务层来模拟权限错误
+		mockTaskMgr.On("ListServingTask", mock.Anything, mock.Anything, mock.Anything).
+			Return(nil, int64(0), api.ErrPermissionDenied).Once()
 
 		resp, err := s.ListServingTask(context.Background(), req)
 
@@ -914,27 +923,6 @@ func TestUpdateServingTask(t *testing.T) {
 		assert.True(t, ok)
 		assert.Equal(t, codes.UpdateFailedByConflict, rpcErr.ErrorCode)
 		mockTaskMgr.AssertExpectations(t)
-	})
-}
-
-// TestUnimplementedMethods 测试未实现的方法返回Unimplemented错误
-func TestUnimplementedMethods(t *testing.T) {
-	mockTaskMgr := &MockServingTaskUsecase{}
-	mockSvcMgr := &MockInferServiceUsecase{}
-	s := &Service{
-		taskMgr: mockTaskMgr,
-		svcMgr:  mockSvcMgr,
-		client:  client.NewFakeExternalClient(),
-	}
-
-	t.Run("DeleteScopedServingTask", func(t *testing.T) {
-		resp, err := s.DeleteScopedServingTask(context.Background(), &pb.ScopedInferenceResourceOpRequest{})
-		assert.Nil(t, resp)
-		assert.Error(t, err)
-		rpcErr := &errors.RPCError{}
-		ok := stderrors.As(err, &rpcErr)
-		assert.True(t, ok)
-		assert.Equal(t, codes.Unimplemented, rpcErr.ErrorCode)
 	})
 }
 

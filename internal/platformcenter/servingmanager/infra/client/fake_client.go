@@ -8,6 +8,8 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
+
+	"gorm.io/gorm"
 )
 
 // FakeExternalClient 用于测试的 Fake 外部服务客户端
@@ -46,7 +48,6 @@ type FakeExternalClient struct {
 	CheckAuthCalls                  []CheckAuthCall                  // CheckAuth 的调用记录
 	CheckPublishAuthCalls           []CheckPublishAuthCall           // CheckPublishAuth 的调用记录
 	UserTreeCalls                   []UserTreeCall                   // GetOrgUnitUserTree 的调用记录
-	MgmtTreeCalls                   []MgmtTreeCall                   // GetOrgUnitMgmtTree 的调用记录
 	PreCheckQuotaCalls              []PreCheckQuotaCall              // PreCheckQuota 的调用记录
 	SubmitJobCalls                  []SubmitJobCall                  // SubmitJob 的调用记录
 	GetJobCalls                     []GetJobCall                     // GetJob 的调用记录
@@ -151,7 +152,6 @@ func NewFakeExternalClient() *FakeExternalClient {
 		CheckAuthCalls:                  make([]CheckAuthCall, 0),
 		CheckPublishAuthCalls:           make([]CheckPublishAuthCall, 0),
 		UserTreeCalls:                   make([]UserTreeCall, 0),
-		MgmtTreeCalls:                   make([]MgmtTreeCall, 0),
 		PreCheckQuotaCalls:              make([]PreCheckQuotaCall, 0),
 		SubmitJobCalls:                  make([]SubmitJobCall, 0),
 		GetJobCalls:                     make([]GetJobCall, 0),
@@ -212,6 +212,7 @@ func (f *FakeExternalClient) CheckPublishAuth(
 func (f *FakeExternalClient) GetOrgUnitUserTree(
 	_ context.Context,
 	h *common.Header,
+	_ *gorm.DB,
 	_ types.OwnerType,
 ) (orgs, projs map[types.UUID]string, err error) {
 	// 记录调用
@@ -222,22 +223,6 @@ func (f *FakeExternalClient) GetOrgUnitUserTree(
 	}
 
 	return f.UserTreeOrgs, f.UserTreeProjs, nil
-}
-
-// GetOrgUnitMgmtTree 获取管理员模式下的组织单元树（Fake 实现）
-func (f *FakeExternalClient) GetOrgUnitMgmtTree(
-	_ context.Context,
-	h *common.Header,
-	_ types.OwnerType,
-) (orgs, projs map[types.UUID]string, err error) {
-	// 记录调用
-	f.MgmtTreeCalls = append(f.MgmtTreeCalls, MgmtTreeCall{Header: h})
-
-	if f.MgmtTreeError != nil {
-		return nil, nil, f.MgmtTreeError
-	}
-
-	return f.MgmtTreeOrgs, f.MgmtTreeProjs, nil
 }
 
 // ===========================================
@@ -392,7 +377,6 @@ func (f *FakeExternalClient) Reset() {
 	f.CheckAuthResult = true
 	f.CheckPublishAuthError = nil
 	f.UserTreeError = nil
-	f.MgmtTreeError = nil
 	f.PreCheckQuotaError = nil
 	f.SubmitJobError = nil
 	f.GetModelError = nil
@@ -401,7 +385,6 @@ func (f *FakeExternalClient) Reset() {
 	f.CheckAuthCalls = f.CheckAuthCalls[:0]
 	f.CheckPublishAuthCalls = f.CheckPublishAuthCalls[:0]
 	f.UserTreeCalls = f.UserTreeCalls[:0]
-	f.MgmtTreeCalls = f.MgmtTreeCalls[:0]
 	f.PreCheckQuotaCalls = f.PreCheckQuotaCalls[:0]
 	f.SubmitJobCalls = f.SubmitJobCalls[:0]
 	f.StopJobCalls = f.StopJobCalls[:0]
@@ -426,8 +409,6 @@ func (f *FakeExternalClient) GetCallCount(method string) int {
 		return len(f.CheckPublishAuthCalls)
 	case "GetOrgUnitUserTree":
 		return len(f.UserTreeCalls)
-	case "GetOrgUnitMgmtTree":
-		return len(f.MgmtTreeCalls)
 	case "PreCheckQuota":
 		return len(f.PreCheckQuotaCalls)
 	case "SubmitJob":

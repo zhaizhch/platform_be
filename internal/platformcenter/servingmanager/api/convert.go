@@ -302,6 +302,9 @@ func (s *ServingTaskInfo) ToDTO() *pb.ServingTaskInfo {
 		UpdatedAt:       s.UpdatedAt.Format(time.RFC3339),
 		DeployMode:      s.DeployMode,
 		OngoingStatus:   s.OngoingStatus,
+		QueueId:         s.QueueID.String(),
+		Priority:        s.Priority,
+		HealthStatus:    s.HealthStatus,
 	}
 	if !s.StartedAt.IsZero() {
 		taskInfo.StartedAt = s.StartedAt.Format(time.RFC3339)

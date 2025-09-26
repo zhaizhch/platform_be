@@ -50,7 +50,7 @@ def serving_test_task_template():
 @pytest.fixture(scope="session")
 def serving_test_task_template_xpyd():
     """提供PD分离在线推理任务模板, 用于快速创建测试推理任务"""
-    def create_serving_task_template(name, deploy_mode=5, nodes=1, gpus=1, **kwargs):
+    def create_serving_task_template(name, deploy_mode=4, nodes=1, gpus=1, **kwargs):
         unique_suffix = str(uuid.uuid4())[:8]
         template = {
             "name": f"{name}-{unique_suffix}",

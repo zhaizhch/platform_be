@@ -17,10 +17,20 @@ message ListInferenceServiceRequest {
   aipilot.v2.common.PagingRequest paging = 2;
 
   string name = 11 [(validate.rules).string = {max_len: 128}]; // 发布名字(模糊匹配)
-  string model_id = 12 [(validate.rules).string = {max_len: 128}]; // 模型服务名字(模糊匹配)
-  string state = 13;        // 以逗号分隔的多个状态
-  aipilot.v2.common.Ownership scope_type = 14 [(validate.rules).enum = { defined_only: true }]; // 查询范围
-  bool include_subordinates = 15; // 是否包含下属组织单元
+  repeated int32 state = 12 [(validate.rules).repeated = {
+    items: {int32: {gte: 1, lte: 3}},
+    ignore_empty: true
+  }];        // 多个状态，用于按服务状态过滤 (取值范围: 1-3)
+  repeated int32 health_status = 13 [(validate.rules).repeated = {
+    items: {int32: {gte: 1, lte: 3}},
+    ignore_empty: true
+  }];        // 多个健康状态，用于按服务健康状态过滤 (取值范围: 1-3)
+  repeated aipilot.v2.common.Ownership owner_type = 14 [(validate.rules).repeated = {
+    items: {enum: {defined_only: true, in: [1, 2, 3, 4]}},
+    ignore_empty: true
+  }]; // 归属类型列表，必须设置平台、组织、项目、个人
+  string model_id = 16 [(validate.rules).string = {max_len: 128}]; // 服务的模型名称(模糊匹配)
+  bool include_ancestor_shared = 17; // 仅用于项目级别，同时返回组织和平台共享
 }
 
 // 推理服务发布列表响应
@@ -38,16 +48,17 @@ message InferenceService {
   string scope_type = 5; // 发布范围的名称
   string organization_id = 6; // 组织ID，标识所属组织
   string organization_name = 7; // 组织名，显示用的组织名称
-  string project_id = 8;      // 项目ID，标识所属项目
-  string project_name = 9;      // 项目名，显示用的项目名称
-  int64 owner_id = 10;          // 用户ID，标识该服务的所属用户
+  string project_id = 8;     // 项目ID，标识所属项目
+  string project_name = 9;   // 项目名，显示用的项目名称
+  int64 owner_id = 10;       // 用户ID，标识该服务的所属用户
   string owner_name = 11;    // 用户名字，显示所属用户的用户名
   ModelInfo model = 12; // 模型基本信息
-  int64 creator_id = 13;          // 创建者ID，标识创建该服务的用户
-  string creator_name = 14;    // 创建者名字，显示用的用户名
+  int64 creator_id = 13;     // 创建者ID，标识创建该服务的用户
+  string creator_name = 14;  // 创建者名字，显示用的用户名
   string created_at = 15; // 创建时间
   string updated_at = 16; // 更新时间
   string description = 17; // 描述
+  int32 health_status = 18;     // 推理服务实例的健康状态
 }
 
 // InferenceServiceDetail 推理服务发布对象

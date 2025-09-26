@@ -3,8 +3,13 @@ package usecase
 import (
 	"context"
 	"fmt"
+	"maps"
 
+	commonapi "gitlab.bjuci.io/platform-be/internal/api"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/infra/client"
+	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
 	"gorm.io/gorm"
 )
@@ -163,4 +168,78 @@ func validateXpYdPoolMode(demand *api.PDInstanceResourceDemand) ([]string, error
 	}
 
 	return mmodels, nil
+}
+
+// buildProjectLevelEntityNames 构建项目级别的实体名称映射
+func buildProjectLevelEntityNames(
+	header *common.Header,
+	organizationID, projectID types.UUID,
+) commonapi.EntityNameMap {
+	entityNames := make(commonapi.EntityNameMap)
+	entityNames[commonapi.EntityIntOrganization] = make(map[types.UUID]string, 1)
+	entityNames[commonapi.EntityIntProject] = make(map[types.UUID]string, 1)
+
+	entityNames[commonapi.EntityIntOrganization][organizationID] = header.GetContext().OrganizationName
+	entityNames[commonapi.EntityIntProject][projectID] = header.GetContext().ProjectName
+
+	return entityNames
+}
+
+// buildPlatformLevelEntityNames 构建平台或组织级别的实体名称映射
+func buildPlatformLevelEntityNames(
+	orgs, projects map[types.UUID]string,
+) commonapi.EntityNameMap {
+	entityNames := make(commonapi.EntityNameMap)
+	entityNames[commonapi.EntityIntOrganization] = make(map[types.UUID]string, len(orgs))
+	entityNames[commonapi.EntityIntProject] = make(map[types.UUID]string, len(projects))
+
+	// 添加组织名称
+	maps.Copy(entityNames[commonapi.EntityIntOrganization], orgs)
+
+	// 添加项目名称
+	maps.Copy(entityNames[commonapi.EntityIntProject], projects)
+
+	return entityNames
+}
+
+// extractVisibleEntites 从组织单元字典中提取可见组织或项目ID列表
+func extractVisibleEntites(entityMap map[types.UUID]string) []types.UUID {
+	visibleEntites := make([]types.UUID, 0, len(entityMap))
+	for entityID := range entityMap {
+		visibleEntites = append(visibleEntites, entityID)
+	}
+	return visibleEntites
+}
+
+// getVisibleOrgAndProjects 通用的获取可见项目和实体名称映射的函数
+// 这个函数可以被 servingTaskMgr 和 inferServiceMgr 共同使用
+func getVisibleOrgAndProjects(
+	ctx context.Context,
+	header *common.Header,
+	client client.ExternalClient,
+	db *gorm.DB,
+	scopeType types.OwnerType,
+	organizationID, projectID types.UUID,
+) (commonapi.EntityNameMap, error) {
+	// 项目级别查询，直接构造包含当前context中组织和项目的map
+	if scopeType == types.OwnerTypeProject {
+		entityNames := buildProjectLevelEntityNames(header, organizationID, projectID)
+		return entityNames, nil
+	}
+
+	// 平台或组织级别查询需要获取组织树
+	orgs, projects, err := client.GetOrgUnitUserTree(ctx, header, db, scopeType)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get org unit user tree: %w", err)
+	}
+
+	// 构建实体名称映射
+	entityNames := buildPlatformLevelEntityNames(orgs, projects)
+
+	if len(projects) == 0 {
+		// 如果用户没有任何可见项目，返回空结果（安全考虑）
+		return entityNames, nil
+	}
+
+	return entityNames, nil
 }
