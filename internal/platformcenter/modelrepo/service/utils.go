@@ -19,9 +19,9 @@ import (
 // 以下函数负责在 gRPC protobuf 类型和内部 API 类型之间进行转换
 // 这种设计模式提供了协议无关性，便于后续扩展和维护
 
-// convertModelType 转换模型类型
+// convertPBModelTypeToAPI 转换模型类型
 // 将 gRPC protobuf 定义的模型类型转换为内部 API 类型
-func convertModelType(pbType pb.ModelType) api.ModelType {
+func convertPBModelTypeToAPI(pbType pb.ModelType) api.ModelType {
 	switch pbType {
 	case pb.ModelType_LLM:
 		return types.ModelTypeLLM
@@ -36,10 +36,10 @@ func convertModelType(pbType pb.ModelType) api.ModelType {
 	}
 }
 
-// convertLanguage 转换语言类型
+// convertPBLanguageToAPI 转换语言类型
 // 将 gRPC protobuf 定义的语言类型转换为内部 API 类型
 // 支持的语言类型：中文(CN)、英文(EN)、中英文(CN_EN)、其他(OTHERS)
-func convertLanguage(pbLang pb.Language) api.Language {
+func convertPBLanguageToAPI(pbLang pb.Language) api.Language {
 	switch pbLang {
 	case pb.Language_CN:
 		return types.LanguageCN
@@ -54,10 +54,10 @@ func convertLanguage(pbLang pb.Language) api.Language {
 	}
 }
 
-// convertSourceWebsite 转换来源网站
+// convertPBSourceWebsiteToAPI 转换来源网站
 // 将 gRPC protobuf 定义的模型来源网站转换为内部 API 类型
 // 支持的来源网站：HuggingFace、ModelScope
-func convertSourceWebsite(pbWebsite pb.SourceWebsite) api.SourceWebsite {
+func convertPBSourceWebsiteToAPI(pbWebsite pb.SourceWebsite) api.SourceWebsite {
 	switch pbWebsite {
 	case pb.SourceWebsite_HUGGINGFACE:
 		return types.SourceWebsiteHuggingface
@@ -68,10 +68,10 @@ func convertSourceWebsite(pbWebsite pb.SourceWebsite) api.SourceWebsite {
 	}
 }
 
-// convertImportMethod 转换导入方法
+// convertPBImportMethodToAPI 转换导入方法
 // 将 gRPC protobuf 定义的导入方法转换为内部 API 类型
 // 支持的导入方法：下载、手动复制、另存为
-func convertImportMethod(pbMethod pb.ImportMethod) api.ImportMethod {
+func convertPBImportMethodToAPI(pbMethod pb.ImportMethod) api.ImportMethod {
 	switch pbMethod {
 	case pb.ImportMethod_DOWNLOAD:
 		return types.ImportMethodDownload
@@ -84,8 +84,8 @@ func convertImportMethod(pbMethod pb.ImportMethod) api.ImportMethod {
 	}
 }
 
-// convertModelSpecs 转换模型规格
-func convertModelSpecs(pbSpecs *pb.ModelSpecs) *api.ModelSpecs {
+// convertPBModelSpecsToAPI 转换模型规格
+func convertPBModelSpecsToAPI(pbSpecs *pb.ModelSpecs) *api.ModelSpecs {
 	if pbSpecs == nil {
 		return nil
 	}
@@ -130,6 +130,8 @@ func convertAPIRevisionToPB(apiRevision *api.ModelRevision) *pb.ModelRevision {
 }
 
 // convertAPIModelStateToPB 转换模型状态
+// 将内部 API 模型状态转换为 gRPC protobuf 模型状态
+// 使用 protobuf 枚举值映射进行转换
 func convertAPIModelStateToPB(apiState api.ModelState) pb.ModelState {
 	return pb.ModelState(pb.ModelState_value[string(apiState)])
 }
@@ -149,11 +151,60 @@ func convertAPIRevisionStateToPB(state api.RevisionState) pb.RevisionState {
 }
 
 // convertAPISourceWebsiteToPB 转换模型来源
+// 将内部 API 模型来源网站转换为 gRPC protobuf 模型来源网站
+// 使用 protobuf 枚举值映射进行转换
 func convertAPISourceWebsiteToPB(apiSource api.SourceWebsite) pb.SourceWebsite {
 	return pb.SourceWebsite(pb.SourceWebsite_value[string(apiSource)])
 }
 
+// convertAPIModelTypeToPB 转换模型类型
+// 将内部 API 模型类型转换为 gRPC protobuf 模型类型
+// 使用 protobuf 枚举值映射进行转换
+func convertAPIModelTypeToPB(apiType api.ModelType) pb.ModelType {
+	return pb.ModelType(pb.ModelType_value[string(apiType)])
+}
+
+// convertAPILanguageToPB 转换语言类型
+// 将内部 API 语言类型转换为 gRPC protobuf 语言类型
+// 使用 protobuf 枚举值映射进行转换
+func convertAPILanguageToPB(apiLanguage api.Language) pb.Language {
+	return pb.Language(pb.Language_value[string(apiLanguage)])
+}
+
+// convertAPISpecsToPB 转换模型规格
+// 将内部 API 模型规格转换为 gRPC protobuf 模型规格
+//
+// 参数:
+//   - apiSpecs: 内部 API 模型规格，可能为 nil
+//
+// 返回值:
+//   - *pb.ModelSpecs: protobuf 模型规格，如果输入为 nil 则返回 nil
+//
+// 注意: 当前为简化实现，返回空的ModelSpecs结构
+// TODO: 根据实际业务需要实现完整的转换逻辑，包括:
+//   - LLM规格转换 (MaxContextLength, ModelFamily, SupportThinking)
+//   - Embedding规格转换 (EmbeddingDimensions, EmbeddingTokens)
+//   - 其他模型类型的规格转换
+func convertAPISpecsToPB(apiSpecs *api.ModelSpecs) *pb.ModelSpecs {
+	if apiSpecs == nil {
+		return nil
+	}
+	// 简化实现，返回空的ModelSpecs
+	// TODO: 根据实际需要实现完整的转换逻辑
+	return &pb.ModelSpecs{}
+}
+
 // convertMapToStruct 转换map到protobuf Struct
+// 将 Go 的 map[string]interface{} 转换为 protobuf 的 Struct 类型
+// 主要用于转换模型的额外信息字段 (ExtraInfo)
+//
+// 参数:
+//   - m: Go 原生 map，键为字符串，值为任意类型
+//
+// 返回值:
+//   - *structpb.Struct: protobuf Struct，如果输入为 nil 则返回 nil
+//
+// 注意: 转换过程中的错误会被忽略，失败时返回 nil
 func convertMapToStruct(m map[string]interface{}) *structpb.Struct {
 	if m == nil {
 		return nil
@@ -162,22 +213,8 @@ func convertMapToStruct(m map[string]interface{}) *structpb.Struct {
 	return s
 }
 
-// convertRevisionStateToProto 将API层的RevisionState转换为protobuf的RevisionState
-func convertRevisionStateToProto(state api.RevisionState) pb.RevisionState {
-	switch state {
-	case types.RevisionStateImporting:
-		return pb.RevisionState_REVISION_IMPORTING
-	case types.RevisionStateAvailable:
-		return pb.RevisionState_REVISION_AVAILABLE
-	case types.RevisionStateUnavailable:
-		return pb.RevisionState_REVISION_UNAVAILABLE
-	default:
-		return pb.RevisionState_REVISION_STATE_UNSPECIFIED
-	}
-}
-
-// convertImportMethodToProto 将API层的ImportMethod转换为protobuf的ImportMethod
-func convertImportMethodToProto(method api.ImportMethod) pb.ImportMethod {
+// convertAPIImportMethodToPB 将API层的ImportMethod转换为protobuf的ImportMethod
+func convertAPIImportMethodToPB(method api.ImportMethod) pb.ImportMethod {
 	switch method {
 	case types.ImportMethodDownload:
 		return pb.ImportMethod_DOWNLOAD
@@ -190,12 +227,12 @@ func convertImportMethodToProto(method api.ImportMethod) pb.ImportMethod {
 	}
 }
 
-// convertLanguages 转换语言类型列表
-// 将 gRPC protobuf 定义的语言类型列表转换为内部 API 类型列表
-func convertLanguages(pbLanguages []pb.Language) []api.Language {
+// convertPBLanguagesToAPI 转换语言列表
+// 将 gRPC protobuf 定义的语言列表转换为内部 API 类型列表
+func convertPBLanguagesToAPI(pbLanguages []pb.Language) []api.Language {
 	apiLanguages := make([]api.Language, len(pbLanguages))
 	for i, pbLang := range pbLanguages {
-		apiLanguages[i] = convertLanguage(pbLang)
+		apiLanguages[i] = convertPBLanguageToAPI(pbLang)
 	}
 	return apiLanguages
 }
@@ -248,6 +285,216 @@ func convertAPIModelToPB(apiModel *api.Model) *pb.Model {
 		ExtraInfo:      convertMapToStruct(apiModel.ExtraInfo),
 		Revisions:      pbRevisions,
 	}
+}
+
+// convertPBPagingRequestToPB 处理分页请求并提供默认值
+// 对 gRPC protobuf 分页请求进行预处理，为空值或无效值提供合理的默认值
+// 这不是类型转换函数，而是参数标准化函数
+//
+// 参数:
+//   - pbPaging: protobuf 分页请求，可能为 nil 或包含无效值
+//
+// 返回值:
+//   - *common.PagingRequest: 标准化后的分页请求，保证包含有效的默认值
+//
+// 默认值规则:
+//   - Page: 1 (第一页)
+//   - PageSize: types.DefaultPageSize (默认每页条数)
+//   - Sort: types.DefaultSortField (默认按创建时间排序)
+//   - Order: types.SortOrderDesc (默认降序)
+func convertPBPagingRequestToPB(pbPaging *common.PagingRequest) *common.PagingRequest {
+	if pbPaging == nil {
+		return &common.PagingRequest{
+			Page:     1,                      // 默认第一页
+			PageSize: types.DefaultPageSize,  // 默认每页条数
+			Sort:     types.DefaultSortField, // 默认按创建时间排序
+			Order:    types.SortOrderDesc,    // 默认降序
+		}
+	}
+	return pbPaging
+}
+
+// convertModelTypesToAPI 转换模型类型列表
+// 将 gRPC protobuf 定义的模型类型列表转换为内部 API 类型列表
+func convertModelTypesToAPI(pbTypes []pb.ModelType) []api.ModelType {
+	apiTypes := make([]api.ModelType, len(pbTypes))
+	for i, pbType := range pbTypes {
+		apiTypes[i] = convertPBModelTypeToAPI(pbType)
+	}
+	return apiTypes
+}
+
+// convertOwnerTypesToAPI 转换属主类型列表
+// 将 gRPC protobuf 定义的属主类型列表转换为内部 API 类型列表
+// 支持的属主类型：个人、项目、组织、平台
+func convertOwnerTypesToAPI(pbOwnerTypes []pb.OwnerType) []api.OwnerType {
+	apiOwnerTypes := make([]api.OwnerType, len(pbOwnerTypes))
+	for i, pbOwnerType := range pbOwnerTypes {
+		apiOwnerTypes[i] = convertPBOwnerTypeToAPI(pbOwnerType)
+	}
+	return apiOwnerTypes
+}
+
+// convertPBOwnerTypeToAPI 转换属主类型
+// 将 gRPC protobuf 定义的属主类型转换为内部 API 类型
+func convertPBOwnerTypeToAPI(pbOwnerType pb.OwnerType) api.OwnerType {
+	switch pbOwnerType {
+	case pb.OwnerType_USER:
+		return types.OwnerTypeUser
+	case pb.OwnerType_PROJECT:
+		return types.OwnerTypeProject
+	case pb.OwnerType_ORGANIZATION:
+		return types.OwnerTypeOrganization
+	case pb.OwnerType_PLATFORM:
+		return types.OwnerTypePlatform
+	default:
+		return types.OwnerTypeUser // 默认值
+	}
+}
+
+// convertAPIPagingInfoToPB 转换分页信息
+// 将内部 API 分页信息转换为 gRPC protobuf 分页信息
+func convertAPIPagingInfoToPB(apiPaging *common.PagingInfo) *common.PagingInfo {
+	if apiPaging == nil {
+		return nil
+	}
+	return &common.PagingInfo{
+		Page:     apiPaging.Page,     // 当前页码
+		PageSize: apiPaging.PageSize, // 每页大小
+		Total:    apiPaging.Total,    // 总记录数
+	}
+}
+
+// convertPBModelUnitToAPI 转换单个protobuf ModelUnit为API ModelUnit
+// 返回转换后的ModelUnit和可能的错误（如UUID解析失败）
+func convertPBModelUnitToAPI(pbUnit *pb.ModelUnit) (*api.ModelUnit, error) {
+	if pbUnit == nil {
+		return nil, fmt.Errorf("protobuf ModelUnit is nil")
+	}
+
+	uuid, err := types.ParseUUID(pbUnit.Id)
+	if err != nil {
+		return nil, fmt.Errorf("invalid UUID format: %s", pbUnit.Id)
+	}
+
+	return &api.ModelUnit{
+		Type: pbUnit.Type,
+		ID:   uuid,
+	}, nil
+}
+
+// convertAPIModelUnitInfoToPB 转换API ModelUnitInfo为protobuf ModelUnitInfo
+func convertAPIModelUnitInfoToPB(apiUnit *api.ModelUnitInfo) *pb.ModelUnitInfo {
+	if apiUnit == nil {
+		return nil
+	}
+
+	return &pb.ModelUnitInfo{
+		Type: apiUnit.Type,
+		Id:   apiUnit.ID.String(),
+		Name: apiUnit.Name,
+	}
+}
+
+// ModelUnitConversionResult 批量转换ModelUnit的结果
+type ModelUnitConversionResult struct {
+	ValidUnits []*api.ModelUnit // 成功转换的单元
+	BadIDs     []types.UUID     // 转换失败的ID列表
+}
+
+// convertPBModelUnitsToAPI 批量转换protobuf ModelUnit为API ModelUnit
+// 这个辅助函数封装了常见的批量转换模式，提供容错处理
+//
+// 功能特性:
+//   - 批量转换: 一次处理多个 ModelUnit
+//   - 容错处理: 转换失败的单元不会影响其他单元的转换
+//   - 错误收集: 将转换失败的 ID 收集到 BadIDs 列表中
+//   - 空值跳过: 自动跳过 nil 的 ModelUnit
+//
+// 参数:
+//   - pbUnits: protobuf ModelUnit 列表，可能包含 nil 元素
+//
+// 返回值:
+//   - *ModelUnitConversionResult: 转换结果，包含成功转换的单元和失败的ID列表
+//
+// 使用场景: 主要用于 GetModelUnitWithIDs 等需要批量处理且容错的场景
+func convertPBModelUnitsToAPI(pbUnits []*pb.ModelUnit) *ModelUnitConversionResult {
+	result := &ModelUnitConversionResult{
+		ValidUnits: make([]*api.ModelUnit, 0, len(pbUnits)),
+		BadIDs:     make([]types.UUID, 0),
+	}
+
+	for _, pbUnit := range pbUnits {
+		if pbUnit == nil {
+			continue // 跳过空的单元
+		}
+
+		// 使用单元级别的转换函数
+		apiUnit, err := convertPBModelUnitToAPI(pbUnit)
+		if err != nil {
+			// 转换失败的ID记录到 BadIDs 中
+			// 这里我们尝试解析原始ID，如果解析失败则跳过
+			if uuid, parseErr := types.ParseUUID(pbUnit.Id); parseErr == nil {
+				result.BadIDs = append(result.BadIDs, uuid)
+			}
+			// 注意：这里不记录日志，让调用方决定如何处理错误
+			continue
+		}
+
+		result.ValidUnits = append(result.ValidUnits, apiUnit)
+	}
+
+	return result
+}
+
+// convertAPIModelUnitInfoMapToPB 批量转换API ModelUnitInfo映射为protobuf ModelUnitInfo映射
+// 将业务层返回的 ModelUnitInfo 映射转换为 protobuf 响应格式
+//
+// 参数:
+//   - apiUnits: API 层 ModelUnitInfo 映射，键为单元ID字符串，值为单元信息
+//
+// 返回值:
+//   - map[string]*pb.ModelUnitInfo: protobuf ModelUnitInfo 映射，如果输入为 nil 则返回 nil
+//
+// 特性:
+//   - 空值安全: 自动跳过 nil 的 ModelUnitInfo
+//   - 保持映射结构: 维持原有的键值对应关系
+func convertAPIModelUnitInfoMapToPB(apiUnits map[string]*api.ModelUnitInfo) map[string]*pb.ModelUnitInfo {
+	if apiUnits == nil {
+		return nil
+	}
+
+	pbUnits := make(map[string]*pb.ModelUnitInfo, len(apiUnits))
+	for key, apiUnit := range apiUnits {
+		if apiUnit != nil {
+			pbUnits[key] = convertAPIModelUnitInfoToPB(apiUnit)
+		}
+	}
+
+	return pbUnits
+}
+
+// convertUUIDSliceToStringSlice 转换UUID切片为字符串切片
+// 将内部使用的 UUID 类型转换为 protobuf 兼容的字符串格式
+//
+// 参数:
+//   - uuids: UUID 切片，可能为 nil
+//
+// 返回值:
+//   - []string: 字符串切片，每个元素为对应 UUID 的字符串表示，如果输入为 nil 则返回 nil
+//
+// 使用场景: 主要用于将 BadIDs 等 UUID 列表转换为 protobuf 响应格式
+func convertUUIDSliceToStringSlice(uuids []types.UUID) []string {
+	if uuids == nil {
+		return nil
+	}
+
+	strings := make([]string, len(uuids))
+	for i, uuid := range uuids {
+		strings[i] = uuid.String()
+	}
+
+	return strings
 }
 
 // ==================== Header 解析和权限校验函数 ====================
