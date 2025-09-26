@@ -6,7 +6,7 @@
 CREATE TABLE IF NOT EXISTS models (
     id UUID PRIMARY KEY, -- Unique identifier for the model, primary key
     name VARCHAR(255) NOT NULL, -- Model name, user-visible model identifier
-    type VARCHAR(50) NOT NULL CHECK (type IN ('LLM', 'EMBEDDING', 'RERANK', 'MLLM', 'MOE')), -- Model type: LLM(Large Language Model), EMBEDDING(Embedding Model), RERANK(Rerank Model), MLLM(Multimodal Large Language Model), MOE(Mixture of Experts)
+    type VARCHAR(50) NOT NULL CHECK (type IN ('LLM', 'EMBEDDING', 'RERANK', 'MLLM')), -- Model type: LLM(Large Language Model), EMBEDDING(Embedding Model), RERANK(Rerank Model), MLLM(Multimodal Large Language Model)
     usage VARCHAR(50) NOT NULL, -- Model usage
     language VARCHAR(50) NOT NULL CHECK (language IN ('EN', 'CN', 'CN_EN', 'OTHERS')), -- Supported languages
     creator_id BIGINT NOT NULL, -- Model creator user ID
@@ -64,13 +64,15 @@ CREATE TABLE IF NOT EXISTS model_revisions (
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP, -- Record last update time
     deleted_at TIMESTAMP WITH TIME ZONE, -- Soft delete timestamp, NULL means not deleted
     state VARCHAR(50) NOT NULL CHECK (state IN ('IMPORTING', 'AVAILABLE', 'UNAVAILABLE')), -- Revision state: IMPORTING(importing), AVAILABLE(available), UNAVAILABLE(unavailable)
-    import_method VARCHAR(50) NOT NULL CHECK (import_method IN ('DOWNLOAD', 'ManualCopy', 'SaveAs')), -- Import method: DOWNLOAD(download from external), ManualCopy(manual copy), SaveAs(save as)
+    import_method VARCHAR(50) NOT NULL CHECK (import_method IN ('DOWNLOAD', 'ManualUpload', 'SaveAs')), -- Import method: DOWNLOAD(download from external), ManualUpload(manual upload), SaveAs(save as)
     source_id UUID NOT NULL, -- Associated revision source ID
     file_mount_path VARCHAR(255), -- Mount path, access path in container
     saveas_storage_path VARCHAR(255), -- Save as storage path
     readme TEXT NOT NULL, -- Model documentation
     files JSONB DEFAULT '{}', -- File list information
     total_size BIGINT DEFAULT 0, -- Total size of all files in bytes
+    upload_estimated_size BIGINT, -- Estimated upload size in bytes, used for manual upload
+    upload_model_id VARCHAR(255), -- Manual upload model ID (format: xx/xx), used only for Manual Upload
     extra_info JSONB DEFAULT '{}', -- Revision extended metadata, stores additional information in JSON format
     PRIMARY KEY (id),
     FOREIGN KEY (model_id) REFERENCES models(id) ON DELETE CASCADE, -- Foreign key constraint: cascade delete related revisions when model is deleted

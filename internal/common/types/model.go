@@ -45,10 +45,14 @@ const (
 type ImportMethod string
 
 const (
+	// ImportMethodUnspecified 未指定导入方法
 	ImportMethodUnspecified ImportMethod = "IMPORT_METHOD_UNSPECIFIED"
-	ImportMethodDownload    ImportMethod = "DOWNLOAD"
-	ImportMethodManualCopy  ImportMethod = "ManualCopy" // 修改为与数据库约束匹配
-	ImportMethodSaveAs      ImportMethod = "SaveAs"     // 修改为与数据库约束匹配
+	// ImportMethodDownload 下载导入方式
+	ImportMethodDownload ImportMethod = "DOWNLOAD"
+	// ImportMethodManualUpload 手动上传导入方式
+	ImportMethodManualUpload ImportMethod = "MANUAL_UPLOAD"
+	// ImportMethodSaveAs 另存为导入方式
+	ImportMethodSaveAs ImportMethod = "SAVE_AS"
 )
 
 // RevisionState 版本状态枚举

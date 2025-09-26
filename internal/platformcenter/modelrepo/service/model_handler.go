@@ -141,7 +141,7 @@ func (s *ModelRepoService) ListModels(ctx context.Context, req *pb.ListModelsReq
 //
 // 支持的导入方式:
 // - DOWNLOAD: 从外部平台（如 HuggingFace、ModelScope）下载模型
-// - MANUAL_COPY: 手动复制已有文件到指定路径
+// - MANUAL_UPLOAD: 手动复制已有文件到指定路径
 // - SAVE_AS: 将现有模型另存为新版本
 //
 // 参数:

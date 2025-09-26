@@ -126,6 +126,7 @@ localfvt:
 
 - 可以通过 pytest.mark 对测试用例打 mark 标注。常见的标注包括：
     - smoke: 表示这个 case 是冒烟测试用例，一般表示该 case 是系统最基本的功能；
+    - manual: 表示这个 case 是手动测试用例，需要人工干预或特殊环境，不在自动化测试中运行
     - todo: 未完成的测试用例，还需要 review
     - skip: 告知框架可以跳过（有一些高级用法，比如告知框架“这个 case 只在 windows 环境下执行"，具体看 pytest 写法）; skip 的 case 在执行的时候，会显示"s"
     - xfail: 已知的会失败的 case，出于某些原因并未修复。这些 case 在执行的时候会显示黄色的小写"x"；如果 xfail 的 case 通过了，会变成大写的“X”。这个标记一般可用于 TDD 开发等，比如张三根据场景需求，预先写了一个 case，标记成了 xfail 后提交进代码仓库；李四实现了场景以后，执行，就会发现这个 case 从小写“x"变成大写“X”,就可以去掉 xfail 标记了；
@@ -168,6 +169,12 @@ localfvt:
     $ make localfvt
 ```
 
+- 如果想运行手动测试用例
+
+```shell
+    $ make manual
+```
+
 #### 运行选择的 case
 
 localfvt 是基于 pytest 写的，因此可以使用 pytest 提供的一系列功能来选择需要执行的 case 或者 case 集合。一般常见的有以下方式：
@@ -183,6 +190,9 @@ localfvt 是基于 pytest 写的，因此可以使用 pytest 提供的一系列�
     $ pytest test/localfvt/platformcenter/test_jm.py::TestJobManager::test_jm_service # 执行指定case
     $ pytest -k test_jm_service                               # case名无重名的话，直接用-k更舒服一些
     $ pytest -m "not smoke"                                   # 可以通过-m和一个bool表达式选择某些case，比如这里的意思是执行非smoke的测试用例
+    $ pytest -m "smoke"                                       # 只执行冒烟测试用例
+    $ pytest -m "manual"                                      # 只执行手动测试用例
+    $ pytest -m "not manual"                                  # 执行除手动测试用例外的所有用例
 ```
 
 具体触发的方式还很多，可以直接看 pytest [官方的说明](https://docs.pytest.org/en/7.1.x/how-to/usage.html)。

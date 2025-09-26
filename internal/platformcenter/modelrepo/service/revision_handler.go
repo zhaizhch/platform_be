@@ -144,6 +144,11 @@ func (s *ModelRepoService) CreateModelRevision(
 		},
 	}
 
+	// API层验证：根据导入方式验证版本信息
+	if err := api.ValidateRevisionInfoByImportMethod(apiReq.Revision); err != nil {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "revision validation failed: %v", err)
+	}
+
 	apiResp, err := s.revisionBusiness.CreateModelRevision(ctx, apiReq)
 	if err != nil {
 		// 检查是否已经是RPC Error

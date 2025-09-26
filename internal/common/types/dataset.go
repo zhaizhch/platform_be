@@ -22,8 +22,8 @@ const (
 	DatasetImportMethodUnspecified DatasetImportMethod = "IMPORT_METHOD_UNSPECIFIED"
 	// DatasetImportMethodUpload 上传导入方式
 	DatasetImportMethodUpload DatasetImportMethod = "UPLOAD"
-	// DatasetImportMethodManualCopy 手动复制导入方式
-	DatasetImportMethodManualCopy DatasetImportMethod = "MANUAL_COPY"
+	// DatasetImportMethodManualUpload 手动复制导入方式
+	DatasetImportMethodManualUpload DatasetImportMethod = "MANUAL_UPLOAD"
 	// DatasetImportMethodPreprocess 预处理导入方式
 	DatasetImportMethodPreprocess DatasetImportMethod = "PREPROCESS"
 )

@@ -1,7 +1,6 @@
 package service
 
 import (
-	"context"
 	"fmt"
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
@@ -76,8 +75,8 @@ func convertImportMethod(pbMethod pb.ImportMethod) api.ImportMethod {
 	switch pbMethod {
 	case pb.ImportMethod_DOWNLOAD:
 		return types.ImportMethodDownload
-	case pb.ImportMethod_MANUAL_COPY:
-		return types.ImportMethodManualCopy
+	case pb.ImportMethod_MANUAL_UPLOAD:
+		return types.ImportMethodManualUpload
 	case pb.ImportMethod_SAVE_AS:
 		return types.ImportMethodSaveAs
 	default:
@@ -182,8 +181,8 @@ func convertImportMethodToProto(method api.ImportMethod) pb.ImportMethod {
 	switch method {
 	case types.ImportMethodDownload:
 		return pb.ImportMethod_DOWNLOAD
-	case types.ImportMethodManualCopy:
-		return pb.ImportMethod_MANUAL_COPY
+	case types.ImportMethodManualUpload:
+		return pb.ImportMethod_MANUAL_UPLOAD
 	case types.ImportMethodSaveAs:
 		return pb.ImportMethod_SAVE_AS
 	default:
@@ -387,49 +386,6 @@ func determineOwnerTypeAndID(
 
 	// 否则为个人资源
 	return types.OwnerTypeUser, fmt.Sprintf("%d", userID)
-}
-
-// ValidateUserRelationships 验证用户与组织、项目的关系
-// 这是 service 层的通用校验函数，用于验证用户是否有权限访问指定的组织和项目
-//
-// 校验规则：
-// 1. 如果提供了 project id，需要验证用户是否属于该项目
-// 2. 如果提供了 organization id，需要验证用户是否属于该组织
-// 3. 如果同时提供了 organization id 和 project id，需要验证项目是否属于该组织
-//
-// 注意：这里只做基本的关系校验，具体的业务权限检查应该在 business 层进行
-//
-// 参数：
-// - ctx context.Context: 请求上下文
-// - userContext *UserContext: 用户上下文信息
-//
-// 返回值：
-// - error: 校验失败时的错误信息，成功时返回 nil
-func ValidateUserRelationships(ctx context.Context, userContext *UserContext) error {
-	_ = ctx
-	if userContext == nil {
-		return errors.NewRPCErrorf(codes.InvalidArguments, "user context is required")
-	}
-	// 验证组织和项目关系的基本逻辑
-	if !userContext.ProjectID.IsEmpty() && !userContext.OrganizationID.IsEmpty() {
-		// 如果同时提供了组织ID和项目ID，需要确保它们之间存在有效关系
-		// TODO: 调用实际的权限服务进行验证
-		return errors.NewRPCErrorf(
-			codes.Unimplemented,
-			"project and organization relationship validation not implemented",
-		)
-	}
-	// TODO: 这里应该调用实际的权限服务来验证用户关系
-	// 目前先返回 nil，表示校验通过
-	// 实际实现时需要：
-	// 1. 调用 IAM 服务验证用户是否属于指定的组织
-	// 2. 调用 IAM 服务验证用户是否属于指定的项目
-	// 3. 调用 IAM 服务验证项目是否属于指定的组织
-
-	// TODO: 实现用户权限验证逻辑
-	// 需要根据实际的权限服务接口调整
-
-	return nil
 }
 
 // checkModelPermission 检查用户是否有指定的模型权限

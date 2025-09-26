@@ -25,13 +25,13 @@ class TestModelRepo:
 
             # 构建认证头
             basic_auth_header = header.get_basic_auth_header("admin", "admin")
-            
+
             # 添加组织ID和项目ID到header
             request_header = header.get_request_header(
                 organization="0198cc42-c677-7928-a767-5b6839c261fc",
                 project="1198cc42-c677-7928-a767-5b6839c261fc"
             )
-            
+
             # 合并认证头和请求头
             full_header = {**basic_auth_header, **request_header}
 

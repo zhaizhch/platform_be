@@ -32,10 +32,10 @@ type ModelEntity struct {
 	types.BaseModel
 
 	// 基本信息字段
-	Name     string `json:"name"     gorm:"not null;size:255"`                                                            // 模型名称，必填，最大255字符
-	Type     string `json:"type"     gorm:"not null;size:50;check:type IN ('LLM', 'EMBEDDING', 'RERANK', 'MLLM', 'MOE')"` // 模型类型，限定枚举值
-	Usage    string `json:"usage"    gorm:"not null;size:50"`                                                             // 模型用途，必填，最大50字符
-	Language string `json:"language" gorm:"not null;size:50;check:language IN ('EN', 'CN', 'CN_EN', 'OTHERS')"`           // 支持语言，限定枚举值
+	Name     string `json:"name"     gorm:"not null;size:255"`                                                     // 模型名称，必填，最大255字符
+	Type     string `json:"type"     gorm:"not null;size:50;check:type IN ('LLM', 'EMBEDDING', 'RERANK', 'MLLM')"` // 模型类型，限定枚举值
+	Usage    string `json:"usage"    gorm:"not null;size:50"`                                                      // 模型用途，必填，最大50字符
+	Language string `json:"language" gorm:"not null;size:50;check:language IN ('EN', 'CN', 'CN_EN', 'OTHERS')"`    // 支持语言，限定枚举值
 
 	// 用户关联字段
 	CreatorID int64  `json:"creator_id" gorm:"not null"` // 创建者用户ID，必填
@@ -106,17 +106,21 @@ type ModelRevisionEntity struct {
 	State string `json:"state"        gorm:"column:state;not null;size:50;check:state IN ('IMPORTING', 'AVAILABLE', 'UNAVAILABLE')"` // 版本状态，限定枚举值
 
 	// 导入相关字段
-	ImportMethod string     `json:"import_method" gorm:"column:import_method;not null;size:50;check:import_method IN ('DOWNLOAD', 'ManualCopy', 'SaveAs')"` // 导入方式，限定枚举值
-	SourceID     types.UUID `json:"source_id"     gorm:"column:source_id;type:uuid;not null"`                                                               // 版本源ID，必填，外键
+	ImportMethod string     `json:"import_method" gorm:"column:import_method;not null;size:50;check:import_method IN ('DOWNLOAD', 'ManualUpload', 'SaveAs')"` // 导入方式，限定枚举值
+	SourceID     types.UUID `json:"source_id"     gorm:"column:source_id;type:uuid;not null"`                                                                 // 版本源ID，必填，外键
 
 	// 路径相关字段
 	FileMountPath     *string `json:"file_mount_path"     gorm:"column:file_mount_path;size:255"`     // 文件挂载路径，可选，最大255字符
 	SaveAsStoragePath *string `json:"saveas_storage_path" gorm:"column:saveas_storage_path;size:255"` // 另存为源路径，可选，最大255字符
 
-	// 内容相关字段
-	Readme    string `json:"readme"     gorm:"column:readme;not null;type:text"`          // 版本说明文档，必填，文本类型
-	Files     []byte `json:"files"      gorm:"column:files;type:jsonb;default:'{}'"`      // 文件列表，JSONB格式，默认空对象
-	TotalSize int64  `json:"total_size" gorm:"column:total_size;type:bigint"`             // 所有文件总大小（字节）
+	// 文件和存储字段
+	Readme              string  `json:"readme"                gorm:"column:readme;not null;type:text"`         // 版本说明文档，必填，文本类型
+	Files               []byte  `json:"files"                 gorm:"column:files;type:jsonb;default:'{}'"`     // 文件列表，JSONB格式，默认空对象
+	TotalSize           int64   `json:"total_size"            gorm:"column:total_size;type:bigint"`            // 所有文件总大小（字节）
+	UploadEstimatedSize *int64  `json:"upload_estimated_size" gorm:"column:upload_estimated_size;type:bigint"` // 手动上传预估大小（字节），仅Manual Upload时使用
+	UploadModelID       *string `json:"upload_model_id"       gorm:"column:upload_model_id;size:255"`          // 手动上传模型ID（格式：xx/xx），仅Manual Upload时使用
+
+	// JSON存储字段
 	ExtraInfo []byte `json:"extra_info" gorm:"column:extra_info;type:jsonb;default:'{}'"` // 扩展信息，JSONB格式，默认空对象
 
 	// 关联关系
