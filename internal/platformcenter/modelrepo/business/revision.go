@@ -3,13 +3,17 @@ package business
 import (
 	"context"
 	stderrors "errors"
+	"fmt"
+	"strings"
 	"time"
 
+	interapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/infra/clients"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/mapper"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/repo"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
@@ -25,6 +29,7 @@ type modelRevisionBusiness struct {
 	modelRepo      repo.ModelRepo
 	modelMapper    *mapper.ModelMapper
 	db             *gorm.DB
+	workerClient   clients.WorkerClient
 }
 
 // NewModelRevisionBusiness 创建模型版本业务逻辑实例
@@ -34,6 +39,7 @@ type modelRevisionBusiness struct {
 //   - revisionMapper: 版本数据映射器
 //   - modelMapper: 模型数据映射器
 //   - db: GORM数据库连接实例
+//   - workerClient: Worker客户端，用于文件操作
 //
 // 返回:
 //   - ModelRevisionBusiness: 模型版本业务逻辑接口实现
@@ -43,6 +49,7 @@ func NewModelRevisionBusiness(
 	revisionMapper *mapper.RevisionMapper,
 	modelMapper *mapper.ModelMapper,
 	db *gorm.DB,
+	workerClient clients.WorkerClient,
 ) ModelRevisionBusiness {
 	return &modelRevisionBusiness{
 		revisionRepo:   revisionRepo,
@@ -50,10 +57,13 @@ func NewModelRevisionBusiness(
 		revisionMapper: revisionMapper,
 		modelMapper:    modelMapper,
 		db:             db,
+		workerClient:   workerClient,
 	}
 }
 
 // CreateModelRevision 创建模型版本
+//
+//nolint:gocyclo // TODO 简化逻辑
 func (b *modelRevisionBusiness) CreateModelRevision(
 	ctx context.Context,
 	req *api.CreateModelRevisionRequest,
@@ -66,9 +76,9 @@ func (b *modelRevisionBusiness) CreateModelRevision(
 	}
 
 	// 解析模型UUID
-	modelUUID, err := types.ParseUUID(req.ModelID)
-	if err != nil {
-		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid model id: %v", err)
+	modelUUID, parseUUIDErr := types.ParseUUID(req.ModelID)
+	if parseUUIDErr != nil {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid model id: %v", parseUUIDErr)
 	}
 
 	// 权限校验 - 检查用户是否有权限在该模型下创建版本
@@ -120,12 +130,12 @@ func (b *modelRevisionBusiness) CreateModelRevision(
 	}
 
 	// 将API请求转换为Domain实体
-	entity, err := b.revisionMapper.CreateRequestToEntity(req, modelUUID)
-	if err != nil {
+	entity, mapperErr := b.revisionMapper.CreateRequestToEntity(req, modelUUID)
+	if mapperErr != nil {
 		return nil, errors.NewRPCErrorf(
 			codes.ModelRepoRevisionCreateFailed,
 			"failed to convert request to entity: %v",
-			err,
+			mapperErr,
 		)
 	}
 	if entity == nil {
@@ -133,18 +143,18 @@ func (b *modelRevisionBusiness) CreateModelRevision(
 	}
 
 	// 验证实体的TotalSize和Files字段
-	if err := domain.ValidateModelRevisionEntity(entity); err != nil {
-		if domain.IsValidationError(err) {
+	if validationErr := domain.ValidateModelRevisionEntity(entity); validationErr != nil {
+		if domain.IsValidationError(validationErr) {
 			return nil, errors.NewRPCErrorf(
 				codes.InvalidArguments,
 				"validation failed: %v",
-				err,
+				validationErr,
 			)
 		}
 		return nil, errors.NewRPCErrorf(
 			codes.ModelRepoRevisionCreateFailed,
 			"validation error: %v",
-			err,
+			validationErr,
 		)
 	}
 
@@ -152,18 +162,18 @@ func (b *modelRevisionBusiness) CreateModelRevision(
 	entity.ID = types.NewUUID()
 
 	// 在事务中创建source和revision
-	err = b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	transactionErr := b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		// 创建ModelRevisionSourceEntity
-		sourceEntity, err := b.createRevisionSourceFromRequest(ctx, req)
-		if err != nil {
-			return err
+		sourceEntity, createSourceErr := b.createRevisionSourceFromRequest(ctx, req)
+		if createSourceErr != nil {
+			return createSourceErr
 		}
 		zap.S().Debugf("Creating source entity with ID: %s", sourceEntity.ID.String())
-		if createErr := tx.Create(sourceEntity).Error; createErr != nil {
+		if createSourceDBErr := tx.Create(sourceEntity).Error; createSourceDBErr != nil {
 			return errors.NewRPCErrorf(
 				codes.ModelRepoRevisionCreateFailed,
 				"failed to create revision source: %v",
-				createErr,
+				createSourceDBErr,
 			)
 		}
 		zap.S().Debugf("Source entity created successfully with ID: %s", sourceEntity.ID.String())
@@ -174,19 +184,19 @@ func (b *modelRevisionBusiness) CreateModelRevision(
 
 		// 创建模型版本
 		zap.S().Debugf("Creating revision entity with SourceID: %v", entity.SourceID)
-		if createErr := tx.Create(entity).Error; createErr != nil {
+		if createRevisionDBErr := tx.Create(entity).Error; createRevisionDBErr != nil {
 			return errors.NewRPCErrorf(
 				codes.ModelRepoRevisionCreateFailed,
 				"failed to create model revision: %v",
-				createErr,
+				createRevisionDBErr,
 			)
 		}
 		zap.S().Debug("Revision entity created successfully")
 
 		return nil
 	})
-	if err != nil {
-		return nil, err
+	if transactionErr != nil {
+		return nil, transactionErr
 	}
 
 	return &api.CreateModelRevisionResponse{
@@ -207,9 +217,9 @@ func (b *modelRevisionBusiness) GetModelRevision(
 	}
 
 	// 解析UUID
-	uuid, err := types.ParseUUID(req.RevisionID)
-	if err != nil {
-		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid revision id: %v", err)
+	uuid, parseUUIDErr := types.ParseUUID(req.RevisionID)
+	if parseUUIDErr != nil {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid revision id: %v", parseUUIDErr)
 	}
 
 	// 权限校验 - 检查用户是否有权限访问该模型版本
@@ -224,19 +234,26 @@ func (b *modelRevisionBusiness) GetModelRevision(
 	_ = currentProjectID
 
 	// 调用Repository层获取模型版本
-	entity, err := b.revisionRepo.GetModelRevisionByID(ctx, b.db, &uuid)
-	if err != nil {
-		return nil, errors.NewRPCErrorf(codes.ModelRepoRevisionGetFailed, "failed to get model revision: %v", err)
-	}
-
-	if entity == nil {
-		return nil, errors.NewRPCErrorf(codes.ModelRepoRevisionNotFound, "model revision not found")
+	entity, getRevisionErr := b.revisionRepo.GetModelRevisionByID(ctx, b.db, &uuid)
+	if getRevisionErr != nil {
+		if stderrors.Is(getRevisionErr, interapi.ErrNotFound) {
+			return nil, errors.NewRPCErrorf(codes.ModelRepoRevisionNotFound, "model revision not found")
+		}
+		return nil, errors.NewRPCErrorf(
+			codes.ModelRepoRevisionGetFailed,
+			"failed to get model revision: %v",
+			getRevisionErr,
+		)
 	}
 
 	// 将Domain实体转换为API响应
-	apiRevision, err := b.revisionMapper.ToAPI(entity)
-	if err != nil {
-		return nil, errors.NewRPCErrorf(codes.ModelRepoMapperToAPIFailed, "failed to convert entity to api: %v", err)
+	apiRevision, mapperErr := b.revisionMapper.ToAPI(entity)
+	if mapperErr != nil {
+		return nil, errors.NewRPCErrorf(
+			codes.ModelRepoMapperToAPIFailed,
+			"failed to convert entity to api: %v",
+			mapperErr,
+		)
 	}
 
 	return &api.GetModelRevisionResponse{
@@ -265,15 +282,23 @@ func (b *modelRevisionBusiness) ListModelRevisions(
 	_ = currentProjectID
 
 	// 调用Repository层列出模型版本
-	entities, err := b.revisionRepo.ListModelRevisions(ctx, b.db, req)
-	if err != nil {
-		return nil, errors.NewRPCErrorf(codes.ModelRepoRevisionListFailed, "failed to list model revisions: %v", err)
+	entities, listRevisionsErr := b.revisionRepo.ListModelRevisions(ctx, b.db, req)
+	if listRevisionsErr != nil {
+		return nil, errors.NewRPCErrorf(
+			codes.ModelRepoRevisionListFailed,
+			"failed to list model revisions: %v",
+			listRevisionsErr,
+		)
 	}
 
 	// 将Domain实体列表转换为API响应
-	apiRevisions, err := b.revisionMapper.ToAPIList(entities)
-	if err != nil {
-		return nil, errors.NewRPCErrorf(codes.ModelRepoMapperToAPIFailed, "failed to convert entities to api: %v", err)
+	apiRevisions, mapperErr := b.revisionMapper.ToAPIList(entities)
+	if mapperErr != nil {
+		return nil, errors.NewRPCErrorf(
+			codes.ModelRepoMapperToAPIFailed,
+			"failed to convert entities to api: %v",
+			mapperErr,
+		)
 	}
 
 	// 构建分页信息
@@ -291,16 +316,16 @@ func (b *modelRevisionBusiness) ListModelRevisions(
 	}, nil
 }
 
-// DeleteModelRevision 删除模型版本
+// DeleteModelRevision 删除模型版本 - 实现两步删除逻辑
 func (b *modelRevisionBusiness) DeleteModelRevision(ctx context.Context, id string) error {
 	if id == "" {
 		return errors.NewRPCErrorf(codes.InvalidArguments, "revision id is empty")
 	}
 
 	// 解析UUID
-	uuid, err := types.ParseUUID(id)
-	if err != nil {
-		return errors.NewRPCErrorf(codes.InvalidArguments, "invalid revision id: %v", err)
+	uuid, parseUUIDErr := types.ParseUUID(id)
+	if parseUUIDErr != nil {
+		return errors.NewRPCErrorf(codes.InvalidArguments, "invalid revision id: %v", parseUUIDErr)
 	}
 
 	// 权限校验 - 检查用户是否有权限删除该模型版本
@@ -318,12 +343,152 @@ func (b *modelRevisionBusiness) DeleteModelRevision(ctx context.Context, id stri
 	_ = currentOrgID
 	_ = currentProjectID
 
-	// 调用Repository层删除模型版本
-	if err := b.revisionRepo.DeleteModelRevision(ctx, b.db, &uuid); err != nil {
-		return errors.NewRPCErrorf(codes.ModelRepoRevisionDeleteFailed, "failed to delete model revision: %v", err)
+	// 第一步：获取模型版本信息
+	revision, getErr := b.revisionRepo.GetModelRevisionByID(ctx, b.db, &uuid)
+	if getErr != nil {
+		if stderrors.Is(getErr, gorm.ErrRecordNotFound) {
+			return errors.NewRPCErrorf(codes.ModelRepoRevisionNotFound, "model revision not found")
+		}
+		return errors.NewRPCErrorf(
+			codes.ModelRepoRevisionGetFailed,
+			"failed to get model revision: %v",
+			getErr,
+		)
+	}
+
+	// 第二步：设置revision状态为Deleting
+	if updateStateErr := b.updateRevisionState(ctx, uuid, types.RevisionStateDeleting); updateStateErr != nil {
+		zap.L().Warn("failed to update revision state to deleting",
+			zap.String("revision_id", id),
+			zap.Error(updateStateErr))
+		// 不返回错误，继续删除流程
+	}
+
+	// 第三步：调用unmount model同步函数清理文件
+	unmountErr := b.unmountModelWithRetry(ctx, revision)
+	if unmountErr != nil {
+		return errors.NewRPCErrorf(
+			codes.ModelRepoRevisionDeleteFailed,
+			"failed to unmount model files: %v",
+			unmountErr,
+		)
+	}
+
+	// 第四步：unmount成功，删除数据库记录
+	if deleteRevisionErr := b.revisionRepo.DeleteModelRevision(ctx, b.db, &uuid); deleteRevisionErr != nil {
+		return errors.NewRPCErrorf(
+			codes.ModelRepoRevisionDeleteFailed,
+			"failed to delete model revision from database: %v",
+			deleteRevisionErr,
+		)
+	}
+
+	zap.L().Info("model revision deleted successfully",
+		zap.String("revision_id", id))
+
+	return nil
+}
+
+// updateRevisionState 更新revision的状态
+func (b *modelRevisionBusiness) updateRevisionState(
+	ctx context.Context,
+	revisionID types.UUID,
+	state types.RevisionState,
+) error {
+	_ = ctx
+	// 直接使用GORM更新revision状态
+	result := b.db.WithContext(ctx).
+		Model(&domain.ModelRevisionEntity{}).
+		Where("id = ?", revisionID).
+		Update("state", string(state))
+
+	if result.Error != nil {
+		return fmt.Errorf("failed to update revision state: %w", result.Error)
+	}
+
+	if result.RowsAffected == 0 {
+		return fmt.Errorf("no revision found for revision_id: %s", revisionID)
 	}
 
 	return nil
+}
+
+// updateRevisionSourceStatus 更新revision source的状态
+//
+//nolint:unused // TODO 后续会用到，暂时nolint
+func (b *modelRevisionBusiness) updateRevisionSourceStatus(
+	ctx context.Context,
+	revisionID types.UUID,
+	status types.RevisionSourceStatus,
+) error {
+	// 直接使用GORM更新revision source状态
+	result := b.db.WithContext(ctx).
+		Model(&domain.ModelRevisionSourceEntity{}).
+		Where("revision_id = ?", revisionID).
+		Update("status", status)
+
+	if result.Error != nil {
+		return fmt.Errorf("failed to update revision source status: %w", result.Error)
+	}
+
+	if result.RowsAffected == 0 {
+		return fmt.Errorf("no revision source found for revision_id: %s", revisionID)
+	}
+
+	return nil
+}
+
+// unmountModelWithRetry 调用unmount model同步函数，带重试逻辑
+func (b *modelRevisionBusiness) unmountModelWithRetry(ctx context.Context, revision *domain.ModelRevisionEntity) error {
+	// 检查是否有挂载路径
+	if revision.FileMountPath == nil || *revision.FileMountPath == "" {
+		return nil // 没有挂载路径，无需卸载
+	}
+
+	// 获取header信息
+	header, ok := types.HeaderFromContext(ctx)
+	if !ok || header == nil {
+		return fmt.Errorf("header is required for unmount operation")
+	}
+
+	// 重试逻辑
+	const maxRetries = 3
+	var lastErr error
+
+	for i := 0; i < maxRetries; i++ {
+		// 调用worker client的UnmountModel方法，使用revisionID
+		unmountErr := b.workerClient.UnmountModel(ctx, header, &revision.ID, *revision.FileMountPath)
+		if unmountErr == nil {
+			return nil // 成功
+		}
+
+		lastErr = unmountErr
+
+		// 检查是否为500错误
+		if isInternalServerError(unmountErr) {
+			return unmountErr // 500错误直接返回，不重试
+		}
+
+		// 如果不是最后一次重试，等待一段时间后重试
+		if i < maxRetries-1 {
+			time.Sleep(time.Second * time.Duration(i+1))
+		}
+	}
+
+	return fmt.Errorf("unmount model failed after %d retries: %w", maxRetries, lastErr)
+}
+
+// isInternalServerError 检查错误是否为500内部服务器错误
+func isInternalServerError(err error) bool {
+	if err == nil {
+		return false
+	}
+
+	// 检查错误信息中是否包含500状态码相关信息
+	errMsg := err.Error()
+	return strings.Contains(errMsg, "500") ||
+		strings.Contains(errMsg, "Internal Server Error") ||
+		strings.Contains(errMsg, "internal server error")
 }
 
 // GetFileStoragePathByModelAndRevision 根据模型ID和版本ID获取文件存储路径
@@ -340,20 +505,29 @@ func (b *modelRevisionBusiness) GetFileStoragePathByModelAndRevision(
 	}
 
 	// 转换字符串ID为UUID
-	modelUUID, err := types.ParseUUID(modelID)
-	if err != nil {
-		return "", errors.NewRPCErrorf(codes.InvalidArguments, "invalid model ID format: %v", err)
+	modelUUID, parseModelUUIDErr := types.ParseUUID(modelID)
+	if parseModelUUIDErr != nil {
+		return "", errors.NewRPCErrorf(codes.InvalidArguments, "invalid model ID format: %v", parseModelUUIDErr)
 	}
 
-	revisionUUID, err := types.ParseUUID(revisionID)
-	if err != nil {
-		return "", errors.NewRPCErrorf(codes.InvalidArguments, "invalid revision ID format: %v", err)
+	revisionUUID, parseRevisionUUIDErr := types.ParseUUID(revisionID)
+	if parseRevisionUUIDErr != nil {
+		return "", errors.NewRPCErrorf(codes.InvalidArguments, "invalid revision ID format: %v", parseRevisionUUIDErr)
 	}
 
 	// 调用Repository层获取文件存储路径
-	fileStoragePath, err := b.revisionRepo.GetFileStoragePathByModelAndRevision(ctx, b.db, modelUUID, revisionUUID)
-	if err != nil {
-		return "", errors.NewRPCErrorf(codes.ModelRepoFailOnDBOperations, "failed to get file storage path: %v", err)
+	fileStoragePath, getStoragePathErr := b.revisionRepo.GetFileStoragePathByModelAndRevision(
+		ctx,
+		b.db,
+		modelUUID,
+		revisionUUID,
+	)
+	if getStoragePathErr != nil {
+		return "", errors.NewRPCErrorf(
+			codes.ModelRepoFailOnDBOperations,
+			"failed to get file storage path: %v",
+			getStoragePathErr,
+		)
 	}
 
 	return fileStoragePath, nil
@@ -394,6 +568,8 @@ func (b *modelRevisionBusiness) BatchDeleteModelRevisions(
 }
 
 // ShareModelRevision 分享模型版本
+//
+//nolint:gocyclo // TODO 简化逻辑
 func (b *modelRevisionBusiness) ShareModelRevision(
 	ctx context.Context,
 	req *api.ShareModelRevisionRequest,
@@ -440,29 +616,43 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 	}()
 
 	// 1. 获取源模型和版本信息
-	sourceModelID, err := types.ParseUUID(req.ModelID)
-	if err != nil {
+	sourceModelID, parseModelUUIDErr := types.ParseUUID(req.ModelID)
+	if parseModelUUIDErr != nil {
 		tx.Rollback()
-		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid model id: %v", err)
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid model id: %v", parseModelUUIDErr)
 	}
-	sourceRevisionID, err := types.ParseUUID(req.RevisionID)
-	if err != nil {
+	sourceRevisionID, parseRevisionUUIDErr := types.ParseUUID(req.RevisionID)
+	if parseRevisionUUIDErr != nil {
 		tx.Rollback()
-		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid revision id: %v", err)
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid revision id: %v", parseRevisionUUIDErr)
 	}
 
 	// 获取源模型信息
-	sourceModel, err := b.modelRepo.GetModelByID(ctx, tx, &sourceModelID)
-	if err != nil {
+	sourceModel, getSourceModelErr := b.modelRepo.GetModelByID(ctx, tx, &sourceModelID)
+	if getSourceModelErr != nil {
 		tx.Rollback()
-		return nil, errors.NewRPCErrorf(codes.ModelRepoModelNotFound, "source model not found: %v", err)
+		if stderrors.Is(getSourceModelErr, interapi.ErrNotFound) {
+			return nil, errors.NewRPCErrorf(codes.ModelRepoModelNotFound, "source model not found")
+		}
+		return nil, errors.NewRPCErrorf(
+			codes.ModelRepoFailOnDBOperations,
+			"failed to get source model: %v",
+			getSourceModelErr,
+		)
 	}
 
 	// 获取源版本信息
-	sourceRevision, err := b.revisionRepo.GetModelRevisionByID(ctx, tx, &sourceRevisionID)
-	if err != nil {
+	sourceRevision, getSourceRevisionErr := b.revisionRepo.GetModelRevisionByID(ctx, tx, &sourceRevisionID)
+	if getSourceRevisionErr != nil {
 		tx.Rollback()
-		return nil, errors.NewRPCErrorf(codes.ModelRepoRevisionNotFound, "source revision not found: %v", err)
+		if stderrors.Is(getSourceRevisionErr, interapi.ErrNotFound) {
+			return nil, errors.NewRPCErrorf(codes.ModelRepoRevisionNotFound, "source revision not found")
+		}
+		return nil, errors.NewRPCErrorf(
+			codes.ModelRepoFailOnDBOperations,
+			"failed to get source revision: %v",
+			getSourceRevisionErr,
+		)
 	}
 
 	// 2. 创建新模型
@@ -472,10 +662,10 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 		newModelInfo = req.ModelInfo
 	} else {
 		// 使用源模型信息作为基础
-		sourceModelAPI, err := b.modelMapper.ToAPI(sourceModel)
-		if err != nil {
+		sourceModelAPI, convertSourceModelErr := b.modelMapper.ToAPI(sourceModel)
+		if convertSourceModelErr != nil {
 			tx.Rollback()
-			return nil, errors.NewRPCErrorf(codes.ModelRepoRevisionShareFailed, "failed to convert source model to API: %v", err)
+			return nil, errors.NewRPCErrorf(codes.ModelRepoRevisionShareFailed, "failed to convert source model to API: %v", convertSourceModelErr)
 		}
 		// 从API Model创建ModelInfo
 		newModelInfo = &api.ModelInfo{
@@ -502,10 +692,14 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 	}
 
 	// 转换为Domain实体并创建新模型
-	newModelEntity, err := b.modelMapper.ToEntity(newModel)
-	if err != nil {
+	newModelEntity, convertModelEntityErr := b.modelMapper.ToEntity(newModel)
+	if convertModelEntityErr != nil {
 		tx.Rollback()
-		return nil, errors.NewRPCErrorf(codes.UnknownInternalError, "failed to convert model info to entity: %v", err)
+		return nil, errors.NewRPCErrorf(
+			codes.UnknownInternalError,
+			"failed to convert model info to entity: %v",
+			convertModelEntityErr,
+		)
 	}
 
 	// 从上下文获取用户信息
@@ -541,17 +735,25 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 		newModelEntity.OwnerType = int32(types.OwnerTypeUser)
 	}
 
-	createdModel, err := b.modelRepo.CreateModel(ctx, tx, newModelEntity)
-	if err != nil {
+	createdModel, createModelErr := b.modelRepo.CreateModel(ctx, tx, newModelEntity)
+	if createModelErr != nil {
 		tx.Rollback()
-		return nil, errors.NewRPCErrorf(codes.ModelRepoModelCreateFailed, "failed to create new model: %v", err)
+		return nil, errors.NewRPCErrorf(
+			codes.ModelRepoModelCreateFailed,
+			"failed to create new model: %v",
+			createModelErr,
+		)
 	}
 
 	// 3. 创建新版本（复制源版本）
-	newRevisionID, err := types.NewRandomUUID()
-	if err != nil {
+	newRevisionID, generateRevisionIDErr := types.NewRandomUUID()
+	if generateRevisionIDErr != nil {
 		tx.Rollback()
-		return nil, errors.NewRPCErrorf(codes.UnknownInternalError, "failed to generate revision id: %v", err)
+		return nil, errors.NewRPCErrorf(
+			codes.UnknownInternalError,
+			"failed to generate revision id: %v",
+			generateRevisionIDErr,
+		)
 	}
 
 	// 复制源版本信息
@@ -582,15 +784,23 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 		newRevision.Description = req.RevisionDescription
 	}
 
-	createdRevision, err := b.revisionRepo.CreateModelRevision(ctx, tx, newRevision)
-	if err != nil {
+	createdRevision, createRevisionErr := b.revisionRepo.CreateModelRevision(ctx, tx, newRevision)
+	if createRevisionErr != nil {
 		tx.Rollback()
-		return nil, errors.NewRPCErrorf(codes.ModelRepoRevisionShareFailed, "failed to create new revision: %v", err)
+		return nil, errors.NewRPCErrorf(
+			codes.ModelRepoRevisionShareFailed,
+			"failed to create new revision: %v",
+			createRevisionErr,
+		)
 	}
 
 	// 提交事务
-	if err := tx.Commit().Error; err != nil {
-		return nil, errors.NewRPCErrorf(codes.UnknownInternalError, "failed to commit transaction: %v", err)
+	if commitTransactionErr := tx.Commit().Error; commitTransactionErr != nil {
+		return nil, errors.NewRPCErrorf(
+			codes.UnknownInternalError,
+			"failed to commit transaction: %v",
+			commitTransactionErr,
+		)
 	}
 
 	return &api.ShareModelRevisionResponse{
@@ -661,18 +871,18 @@ func (b *modelRevisionBusiness) createRevisionSourceFromRequest(
 	switch importMethod {
 	case types.ImportMethodDownload:
 		// 下载方式：需要获取模型信息来构建存储路径
-		modelUUID, err := types.ParseUUID(req.ModelID)
-		if err != nil {
-			return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid model id: %v", err)
+		modelUUID, parseModelUUIDErr := types.ParseUUID(req.ModelID)
+		if parseModelUUIDErr != nil {
+			return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid model id: %v", parseModelUUIDErr)
 		}
 
 		// 获取模型信息
-		modelEntity, err := b.modelRepo.GetModelByID(ctx, b.db, &modelUUID)
-		if err != nil {
-			return nil, errors.NewRPCErrorf(codes.ModelRepoFailOnDBOperations, "failed to get model: %v", err)
-		}
-		if modelEntity == nil {
-			return nil, errors.NewRPCErrorf(codes.ModelRepoFailOnDBOperations, "model not found")
+		modelEntity, getModelErr := b.modelRepo.GetModelByID(ctx, b.db, &modelUUID)
+		if getModelErr != nil {
+			if stderrors.Is(getModelErr, interapi.ErrNotFound) {
+				return nil, errors.NewRPCErrorf(codes.ModelRepoModelNotFound, "model not found")
+			}
+			return nil, errors.NewRPCErrorf(codes.ModelRepoFailOnDBOperations, "failed to get model: %v", getModelErr)
 		}
 
 		// 构建下载存储路径
@@ -697,7 +907,7 @@ func (b *modelRevisionBusiness) createRevisionSourceFromRequest(
 	case types.ImportMethodSaveAs:
 		// 另存为方式：使用 BuildUploadModelStoragePath
 		sourceEntity.FileStoragePath = BuildUploadModelStoragePath(sourceEntity.ID)
-		sourceEntity.Status = string(types.RevisionStateImporting)
+		sourceEntity.Status = string(types.RevisionSourceStatusDownloading)
 	case types.ImportMethodManualUpload:
 		// 手动复制方式：使用 BuildUploadModelStoragePath
 		sourceEntity.FileStoragePath = BuildUploadModelStoragePath(sourceEntity.ID)
@@ -715,18 +925,18 @@ func (b *modelRevisionBusiness) createRevisionSourceFromRequest(
 	sourceEntity.TotalSize = 0
 
 	// 验证源实体
-	if err := domain.ValidateModelRevisionSourceEntity(sourceEntity); err != nil {
-		if domain.IsValidationError(err) {
+	if validateSourceEntityErr := domain.ValidateModelRevisionSourceEntity(sourceEntity); validateSourceEntityErr != nil {
+		if domain.IsValidationError(validateSourceEntityErr) {
 			return nil, errors.NewRPCErrorf(
 				codes.InvalidArguments,
 				"source entity validation failed: %v",
-				err,
+				validateSourceEntityErr,
 			)
 		}
 		return nil, errors.NewRPCErrorf(
 			codes.ModelRepoRevisionCreateFailed,
 			"source entity validation error: %v",
-			err,
+			validateSourceEntityErr,
 		)
 	}
 
@@ -749,15 +959,15 @@ func (b *modelRevisionBusiness) UpdateModelRevisionReadme(
 	}
 
 	// 解析模型UUID
-	modelUUID, err := types.ParseUUID(req.ModelID)
-	if err != nil {
-		return errors.NewRPCErrorf(codes.InvalidArguments, "invalid model id: %v", err)
+	modelUUID, parseModelUUIDErr := types.ParseUUID(req.ModelID)
+	if parseModelUUIDErr != nil {
+		return errors.NewRPCErrorf(codes.InvalidArguments, "invalid model id: %v", parseModelUUIDErr)
 	}
 
 	// 解析版本UUID
-	revisionUUID, err := types.ParseUUID(req.RevisionID)
-	if err != nil {
-		return errors.NewRPCErrorf(codes.InvalidArguments, "invalid revision id: %v", err)
+	revisionUUID, parseRevisionUUIDErr := types.ParseUUID(req.RevisionID)
+	if parseRevisionUUIDErr != nil {
+		return errors.NewRPCErrorf(codes.InvalidArguments, "invalid revision id: %v", parseRevisionUUIDErr)
 	}
 
 	// 权限校验 - 检查用户是否有权限修改该模型版本的README
@@ -776,12 +986,12 @@ func (b *modelRevisionBusiness) UpdateModelRevisionReadme(
 	_ = currentProjectID
 
 	// 获取现有的模型版本
-	existingRevision, err := b.revisionRepo.GetModelRevisionByID(ctx, b.db, &revisionUUID)
-	if err != nil {
-		if stderrors.Is(err, gorm.ErrRecordNotFound) {
-			return errors.NewRPCErrorf(codes.ModelRepoModelNotFound, "model revision not found")
+	existingRevision, getRevisionErr := b.revisionRepo.GetModelRevisionByID(ctx, b.db, &revisionUUID)
+	if getRevisionErr != nil {
+		if stderrors.Is(getRevisionErr, interapi.ErrNotFound) {
+			return errors.NewRPCErrorf(codes.ModelRepoRevisionNotFound, "model revision not found")
 		}
-		return errors.NewRPCErrorf(codes.UnknownInternalError, "failed to get model revision: %v", err)
+		return errors.NewRPCErrorf(codes.UnknownInternalError, "failed to get model revision: %v", getRevisionErr)
 	}
 
 	// 验证版本是否属于指定的模型
@@ -793,9 +1003,9 @@ func (b *modelRevisionBusiness) UpdateModelRevisionReadme(
 	b.revisionMapper.UpdateRevisionReadmeRequestToEntity(req, existingRevision)
 
 	// 调用Repository层更新模型版本
-	_, err = b.revisionRepo.UpdateModelRevision(ctx, b.db, existingRevision)
-	if err != nil {
-		return errors.NewRPCErrorf(codes.UnknownInternalError, "failed to update model revision: %v", err)
+	_, updateRevisionErr := b.revisionRepo.UpdateModelRevision(ctx, b.db, existingRevision)
+	if updateRevisionErr != nil {
+		return errors.NewRPCErrorf(codes.UnknownInternalError, "failed to update model revision: %v", updateRevisionErr)
 	}
 
 	return nil

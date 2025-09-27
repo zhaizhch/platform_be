@@ -10,6 +10,7 @@
 """
 
 from test.localfvt.utils import header
+import traceback
 import pytest
 
 
@@ -51,7 +52,7 @@ class TestModelRepo:
 
             # 测试1: 查询模型列表
             print("\n=== Test 1: List Models ===")
-            status, headers, body = client.get(
+            status, _, body = client.get(
                 "/api/v2/models?page=1&page_size=10&owner_id=1",
                 headers=full_header
             )
@@ -59,7 +60,9 @@ class TestModelRepo:
             print(f"Status: {status}")
             print(f"Body: {body}")
 
-            assert status in [200, 201, 204], f"Expected 200, 201 or 204 but got {status}. Response: {body}"
+            assert status in [200, 201, 204], (
+                f"Expected 200, 201 or 204 but got {status}. Response: {body}"
+            )
 
             if status == 200:
                 assert body is not None
@@ -68,7 +71,11 @@ class TestModelRepo:
                     # Check for paging structure
                     if hasattr(body, 'paging') and hasattr(body.paging, 'total'):
                         assert isinstance(body.paging.total, (int, str))
-                        total = int(body.paging.total) if isinstance(body.paging.total, str) else body.paging.total
+                        total = (
+                            int(body.paging.total)
+                            if isinstance(body.paging.total, str)
+                            else body.paging.total
+                        )
                         print(f"Found {total} models")
                     elif hasattr(body, 'total'):
                         assert isinstance(body.total, int)
@@ -101,7 +108,7 @@ class TestModelRepo:
                 }
             }
 
-            status, headers, body = client.post(
+            status, _, body = client.post(
                 "/api/v2/models",
                 body=request_body,
                 headers=full_header
@@ -110,7 +117,9 @@ class TestModelRepo:
             print(f"Status: {status}")
             print(f"Body: {body}")
 
-            assert status in [200, 201, 204], f"Expected 200, 201 or 204 but got {status}. Response: {body}"
+            assert status in [200, 201, 204], (
+                f"Expected 200, 201 or 204 but got {status}. Response: {body}"
+            )
 
             # 记录创建出的 model_id（兼容不同响应结构）
             created_model_id = None
@@ -138,7 +147,7 @@ class TestModelRepo:
             # 优先使用刚创建的 model_id，回退到固定ID（兼容本地测试数据）
             model_id = created_model_id or "550e8400-e29b-41d4-a716-446655440001"
 
-            status, headers, body = client.get(
+            status, _, body = client.get(
                 f"/api/v2/models/{model_id}?include_revisions=true",
                 headers=full_header
             )
@@ -146,7 +155,9 @@ class TestModelRepo:
             print(f"Status: {status}")
             print(f"Body: {body}")
 
-            assert status in [200, 201, 204], f"Expected 200, 201 or 204 but got {status}. Response: {body}"
+            assert status in [200, 201, 204], (
+                f"Expected 200, 201 or 204 but got {status}. Response: {body}"
+            )
 
             if status == 200:
                 if hasattr(body, 'model'):
@@ -170,7 +181,7 @@ class TestModelRepo:
                 }
             }
 
-            status, headers, body = client.put(
+            status, _, body = client.put(
                 f"/api/v2/models/{model_id}",
                 body=request_body,
                 headers=full_header
@@ -179,7 +190,9 @@ class TestModelRepo:
             print(f"Status: {status}")
             print(f"Body: {body}")
 
-            assert status in [200, 201, 204], f"Expected 200, 201 or 204 but got {status}. Response: {body}"
+            assert status in [200, 201, 204], (
+                f"Expected 200, 201 or 204 but got {status}. Response: {body}"
+            )
 
             if status == 200:
                 if hasattr(body, 'success'):
@@ -191,7 +204,7 @@ class TestModelRepo:
 
             # 测试5: 获取模型统计信息
             print("\n=== Test 5: Get Model Statistics ===")
-            status, headers, body = client.get(
+            status, _, body = client.get(
                 "/api/v2/models/statistic?scope=platform",
                 headers=full_header
             )
@@ -199,7 +212,9 @@ class TestModelRepo:
             print(f"Status: {status}")
             print(f"Body: {body}")
 
-            assert status in [200, 201, 204], f"Expected 200, 201 or 204 but got {status}. Response: {body}"
+            assert status in [200, 201, 204], (
+                f"Expected 200, 201 or 204 but got {status}. Response: {body}"
+            )
 
             if status == 200:
                 if hasattr(body, 'counts') and hasattr(body, 'total'):
@@ -212,7 +227,7 @@ class TestModelRepo:
 
             # 测试6: 获取模型版本列表
             print("\n=== Test 6: List Model Revisions ===")
-            status, headers, body = client.get(
+            status, _, body = client.get(
                 f"/api/v2/models/{model_id}/revisions?page=1&page_size=10",
                 headers=full_header
             )
@@ -220,14 +235,20 @@ class TestModelRepo:
             print(f"Status: {status}")
             print(f"Body: {body}")
 
-            assert status in [200, 201, 204], f"Expected 200, 201 or 204 but got {status}. Response: {body}"
+            assert status in [200, 201, 204], (
+                f"Expected 200, 201 or 204 but got {status}. Response: {body}"
+            )
 
             if status == 200:
                 if hasattr(body, 'revisions'):
                     assert isinstance(body.revisions, list)
                     # Check for paging structure
                     if hasattr(body, 'paging') and hasattr(body.paging, 'total'):
-                        total = int(body.paging.total) if isinstance(body.paging.total, str) else body.paging.total
+                        total = (
+                            int(body.paging.total)
+                            if isinstance(body.paging.total, str)
+                            else body.paging.total
+                        )
                         print(f"Model revisions retrieved successfully, total: {total}")
                     elif hasattr(body, 'total'):
                         assert isinstance(body.total, int)
@@ -249,7 +270,7 @@ class TestModelRepo:
                 }
             }
 
-            status, headers, body = client.post(
+            status, _, body = client.post(
                 f"/api/v2/models/{model_id}/revisions",
                 body=request_body,
                 headers=full_header
@@ -258,7 +279,9 @@ class TestModelRepo:
             print(f"Status: {status}")
             print(f"Body: {body}")
 
-            assert status in [200, 201, 204], f"Expected 200, 201 or 204 but got {status}. Response: {body}"
+            assert status in [200, 201, 204], (
+                f"Expected 200, 201 or 204 but got {status}. Response: {body}"
+            )
 
             # 记录 revision_id（兼容返回体）
             if status in [200, 201]:
@@ -274,7 +297,7 @@ class TestModelRepo:
             # 优先使用刚创建的 revision_id，回退到固定ID（兼容本地测试数据）
             revision_id = created_revision_id or "550e8400-e29b-41d4-a716-446655440002"
 
-            status, headers, body = client.get(
+            status, _, body = client.get(
                 f"/api/v2/models/{model_id}/revisions/{revision_id}",
                 headers=full_header
             )
@@ -282,7 +305,9 @@ class TestModelRepo:
             print(f"Status: {status}")
             print(f"Body: {body}")
 
-            assert status in [200, 201, 204], f"Expected 200, 201 or 204 but got {status}. Response: {body}"
+            assert status in [200, 201, 204], (
+                f"Expected 200, 201 or 204 but got {status}. Response: {body}"
+            )
 
             if status == 200:
                 if hasattr(body, 'revision'):
@@ -302,7 +327,7 @@ class TestModelRepo:
                 ]
             }
 
-            status, headers, body = client.post(
+            status, _, body = client.post(
                 "/api/v2/models:batchDelete",
                 body=request_body,
                 headers=full_header
@@ -311,7 +336,9 @@ class TestModelRepo:
             print(f"Status: {status}")
             print(f"Body: {body}")
 
-            assert status in [200, 201, 204], f"Expected 200, 201 or 204 but got {status}. Response: {body}"
+            assert status in [200, 201, 204], (
+                f"Expected 200, 201 or 204 but got {status}. Response: {body}"
+            )
 
             if status == 200:
                 if hasattr(body, 'results'):
@@ -327,7 +354,7 @@ class TestModelRepo:
                 "recommend": True
             }
 
-            status, headers, body = client.put(
+            status, _, body = client.put(
                 f"/api/v2/models/{model_id}/recommend",
                 body=request_body,
                 headers=full_header
@@ -336,7 +363,9 @@ class TestModelRepo:
             print(f"Status: {status}")
             print(f"Body: {body}")
 
-            assert status in [200, 201, 204], f"Expected 200, 201 or 204 but got {status}. Response: {body}"
+            assert status in [200, 201, 204], (
+                f"Expected 200, 201 or 204 but got {status}. Response: {body}"
+            )
 
             if status == 200:
                 if hasattr(body, 'success'):
@@ -348,7 +377,7 @@ class TestModelRepo:
 
             # 测试11: 重新下载版本
             print("\n=== Test 11: Redownload Revision ===")
-            status, headers, body = client.post(
+            status, _, body = client.post(
                 f"/api/v2/models/{model_id}/revisions/{revision_id}",
                 headers=full_header
             )
@@ -356,7 +385,9 @@ class TestModelRepo:
             print(f"Status: {status}")
             print(f"Body: {body}")
 
-            assert status in [200, 201, 204], f"Expected 200, 201 or 204 but got {status}. Response: {body}"
+            assert status in [200, 201, 204], (
+                f"Expected 200, 201 or 204 but got {status}. Response: {body}"
+            )
 
             if status == 200:
                 if hasattr(body, 'success'):
@@ -370,6 +401,5 @@ class TestModelRepo:
 
         except Exception as e:
             print(f"Test failed with exception: {e}")
-            import traceback
             traceback.print_exc()
             raise

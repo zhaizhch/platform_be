@@ -373,6 +373,18 @@ func (s *ModelRepoService) UpdateModel(
 
 	userID, orgUUID, projectUUID, _ := types.GetHeaderInfo(header)
 
+	// 检查是否为平台管理员
+	isAdminUser, err := isAdmin(userID)
+	if err != nil {
+		return nil, errors.NewRPCErrorf(codes.UnknownInternalError, "failed to check admin permission: %v", err)
+	}
+	if !isAdminUser {
+		return nil, errors.NewRPCErrorf(
+			codes.PermissionDenied,
+			"only platform administrators can set model recommend status",
+		)
+	}
+
 	// 权限检查
 	if err := checkModelPermission(userID, orgUUID, projectUUID, types.ModelPermissionModify); err != nil {
 		return nil, err
@@ -404,6 +416,7 @@ func (s *ModelRepoService) UpdateModel(
 }
 
 // SetModelRecommend 设置模型推荐状态
+// 只有平台管理员才能推荐或取消推荐模型
 func (s *ModelRepoService) SetModelRecommend(
 	ctx context.Context,
 	req *pb.SetModelRecommendRequest,

@@ -68,6 +68,7 @@ enum RevisionState {
   REVISION_IMPORTING = 1;    // 导入中
   REVISION_AVAILABLE = 2;    // 可用
   REVISION_UNAVAILABLE = 3;  // 不可用
+  REVISION_DELETING = 4;     // 正在删除
 }
 
 
@@ -154,7 +155,7 @@ message ModelRevisionSource {
   string source_version = 4 [(validate.rules).string = {max_len: 100, pattern: "^[a-zA-Z0-9._-]+$"}]; // 版本标识符
   google.protobuf.Timestamp created_at = 5 [(google.api.field_behavior) = OUTPUT_ONLY]; // 创建时间
   google.protobuf.Timestamp updated_at = 6 [(google.api.field_behavior) = OUTPUT_ONLY]; // 更新时间
-  string status = 7 [(validate.rules).string = {in: ["downloading", "available"]}]; // 下载状态
+  string status = 7 [(validate.rules).string = {in: ["downloading", "available", "deleting"]}]; // 下载状态
   string file_storage_path = 8 [(validate.rules).string = {min_len: 1, max_len: 500, pattern: "^[a-zA-Z0-9._/-]+$"}]; // 本地存储路径，上限暂定500
   google.protobuf.Struct files = 9; // 文件列表信息
   int64 total_size = 10; // 所有文件的总大小（字节）

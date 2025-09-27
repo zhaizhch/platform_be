@@ -102,7 +102,7 @@ func (r *modelRevisionRepoImpl) GetModelRevisionByID(
 	var revision domain.ModelRevisionEntity
 	if err := db.WithContext(ctx).Where("id = ?", id).First(&revision).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, nil
+			return nil, api.ErrNotFound
 		}
 		return nil, fmt.Errorf("failed to get revision by id: %w", err)
 	}
@@ -251,7 +251,7 @@ func (r *modelRevisionRepoImpl) GetLatestModelRevision(
 	var revision domain.ModelRevisionEntity
 	if err := db.WithContext(ctx).Where("model_id = ?", modelID).Order("created_at DESC").First(&revision).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, nil
+			return nil, api.ErrNotFound
 		}
 		return nil, fmt.Errorf("failed to get latest revision: %w", err)
 	}

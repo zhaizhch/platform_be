@@ -67,6 +67,8 @@ const (
 	RevisionStateAvailable RevisionState = "AVAILABLE"
 	// RevisionStateUnavailable 不可用状态
 	RevisionStateUnavailable RevisionState = "UNAVAILABLE"
+	// RevisionStateDeleting 正在删除状态
+	RevisionStateDeleting RevisionState = "DELETING"
 )
 
 // LLMSpecs 大语言模型规格
@@ -92,6 +94,8 @@ const (
 	RevisionSourceStatusAvailable RevisionSourceStatus = "Available"
 	// RevisionSourceStatusUnavailable 不可用状态
 	RevisionSourceStatusUnavailable RevisionSourceStatus = "Unavailable"
+	// RevisionSourceStatusDeleting 正在删除状态
+	RevisionSourceStatusDeleting RevisionSourceStatus = "Deleting"
 )
 
 // ModelSpecs 模型规格信息

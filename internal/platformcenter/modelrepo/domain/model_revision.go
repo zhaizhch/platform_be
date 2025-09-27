@@ -103,7 +103,7 @@ type ModelRevisionEntity struct {
 	// 时间和状态字段
 	AvailableAt *time.Time `json:"available_at" gorm:"column:available_at"` // 版本可用时间，可选
 	// TODO Revision State 可能会扩展包括Job和工单的状态
-	State string `json:"state"        gorm:"column:state;not null;size:50;check:state IN ('IMPORTING', 'AVAILABLE', 'UNAVAILABLE')"` // 版本状态，限定枚举值
+	State string `json:"state"        gorm:"column:state;not null;size:50;check:state IN ('IMPORTING', 'AVAILABLE', 'UNAVAILABLE', 'DELETING')"` // 版本状态，限定枚举值
 
 	// 导入相关字段
 	ImportMethod string     `json:"import_method" gorm:"column:import_method;not null;size:50;check:import_method IN ('DOWNLOAD', 'ManualUpload', 'SaveAs')"` // 导入方式，限定枚举值
@@ -165,10 +165,10 @@ type ModelRevisionSourceEntity struct {
 	SourceVersion *string `json:"source_version"  gorm:"column:source_version;size:255"`  // 来源平台的版本标识，可选，最大255字符
 
 	// 状态和存储字段
-	Status          string `json:"status"            gorm:"column:status;not null;check:status IN ('Downloading', 'Available')"` // 下载状态，必填，限定枚举值
-	FileStoragePath string `json:"file_storage_path" gorm:"column:file_storage_path;not null;size:255"`                          // 本地文件存储路径，必填，最大255字符
-	Files           []byte `json:"files"             gorm:"column:files;type:jsonb;default:'[]'"`                                // 文件列表，JSONB格式，默认空数组
-	TotalSize       int64  `json:"total_size"        gorm:"column:total_size;type:bigint"`                                       // 所有文件总大小（字节）
+	Status          string `json:"status"            gorm:"column:status;not null;check:status IN ('Downloading', 'Available', 'Deleting')"` // 下载状态，必填，限定枚举值
+	FileStoragePath string `json:"file_storage_path" gorm:"column:file_storage_path;not null;size:255"`                                      // 本地文件存储路径，必填，最大255字符
+	Files           []byte `json:"files"             gorm:"column:files;type:jsonb;default:'[]'"`                                            // 文件列表，JSONB格式，默认空数组
+	TotalSize       int64  `json:"total_size"        gorm:"column:total_size;type:bigint"`                                                   // 所有文件总大小（字节）
 }
 
 // TableName 返回表名

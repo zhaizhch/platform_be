@@ -145,7 +145,7 @@ func (r *modelRepoImpl) GetModelByID(ctx context.Context, tx *gorm.DB, id *types
 	if err := db.WithContext(ctx).Where("id = ?", id).First(&model).Error; err != nil {
 		// 区分记录不存在和其他数据库错误
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, nil // 记录不存在，返回nil而不是错误
+			return nil, api.ErrNotFound // 记录不存在，返回明确的错误类型
 		}
 		return nil, fmt.Errorf("failed to get model by id: %w", err)
 	}
@@ -474,7 +474,7 @@ func (r *modelRepoImpl) GetModelByName(ctx context.Context, tx *gorm.DB, name st
 	if err := db.WithContext(ctx).Where("name = ?", name).First(&model).Error; err != nil {
 		// 区分记录不存在和其他数据库错误
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, nil // 记录不存在，返回nil而不是错误
+			return nil, api.ErrNotFound // 记录不存在，返回明确的错误类型
 		}
 		return nil, fmt.Errorf("failed to get model by name: %w", err)
 	}

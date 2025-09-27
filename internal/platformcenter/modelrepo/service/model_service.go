@@ -8,6 +8,7 @@ import (
 	pkgerrors "gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/business"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/infra/clients"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/mapper"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/repo"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/modelrepo"
@@ -40,6 +41,9 @@ func NewModelRepoService(comp components.PlatformComponents) (server.PlatformSer
 	modelMapper := mapper.NewModelMapper()
 	revisionMapper := mapper.NewRevisionMapper()
 
+	// 创建worker客户端
+	workerClient := clients.NewWorkerClient()
+
 	// 使用依赖注入创建业务逻辑层实例
 	modelBusiness := business.NewModelBusiness(
 		modelRepo,
@@ -47,6 +51,7 @@ func NewModelRepoService(comp components.PlatformComponents) (server.PlatformSer
 		modelMapper,
 		revisionMapper,
 		db,
+		workerClient,
 	)
 
 	modelRevisionBusiness := business.NewModelRevisionBusiness(
@@ -55,6 +60,7 @@ func NewModelRepoService(comp components.PlatformComponents) (server.PlatformSer
 		revisionMapper,
 		modelMapper,
 		db,
+		workerClient,
 	)
 
 	return &ModelRepoService{

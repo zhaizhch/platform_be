@@ -145,6 +145,8 @@ func convertAPIRevisionStateToPB(state api.RevisionState) pb.RevisionState {
 		return pb.RevisionState_REVISION_AVAILABLE
 	case types.RevisionStateUnavailable:
 		return pb.RevisionState_REVISION_UNAVAILABLE
+	case types.RevisionStateDeleting:
+		return pb.RevisionState_REVISION_DELETING
 	default:
 		return pb.RevisionState_REVISION_STATE_UNSPECIFIED
 	}
@@ -668,4 +670,60 @@ func checkModelPermission(userID int64, orgUUID, projectUUID types.UUID, permiss
 	// }
 
 	//	"insufficient permission to perform this operation in the specified organization/project")
+}
+
+// isAdmin 检查用户是否为平台管理员
+//
+// 功能说明：
+// 该函数用于检查指定用户是否具有平台管理员权限。
+// 平台管理员拥有对所有模型的访问和管理权限，不受组织和项目权限限制。
+//
+// 参数：
+// - userID int64: 用户ID
+//
+// 返回值：
+// - bool: 如果用户是平台管理员返回 true，否则返回 false
+// - error: 检查过程中的错误，如果发生错误则返回相应错误信息
+//
+// TODO: 未来实现步骤
+// 1. 调用 IAM 服务的 GetUser 接口获取用户详细信息
+// 2. 检查用户的全局角色列表 (global_role_name_list)
+// 3. 判断是否包含 "Admin" 角色（对应 PlatformRoleAdmin）
+// 4. 根据角色信息返回相应的权限判断结果
+//
+// 实现示例（未来）：
+// ```go
+// // 调用 IAM 服务获取用户信息
+//
+//	userInfo, err := iamService.GetUser(ctx, &pb.GetUserRequest{
+//	    Header: &common.Header{User: &common.User{Id: userID}},
+//	    UserId: userID,
+//	})
+//
+//	if err != nil {
+//	    return false, fmt.Errorf("failed to get user info: %v", err)
+//	}
+//
+// // 检查是否包含平台管理员角色
+//
+//	for _, roleName := range userInfo.GlobalRoleNameList {
+//	    if roleName == "Admin" { // 对应 internal/api/iam_vars.go 中的 PlatformRoleAdmin
+//	        return true, nil
+//	    }
+//	}
+//
+// return false, nil
+// ```
+//
+//nolint:unparam // error return is kept for future IAM integration
+func isAdmin(userID int64) (bool, error) {
+	// TODO: 实现真正的平台管理员权限检查逻辑
+	// 需要调用 IAM 服务获取用户角色信息并检查是否包含 "Admin" 角色
+
+	// 临时实现：可以根据需要添加特定的管理员用户ID判断
+	if userID == 1 { // 假设用户ID为1的是管理员
+		return true, nil
+	}
+
+	return false, nil
 }

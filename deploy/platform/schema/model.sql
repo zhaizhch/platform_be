@@ -43,7 +43,7 @@ CREATE TABLE IF NOT EXISTS model_revision_sources (
     created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP, -- Record creation time
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP, -- Record last update time
     deleted_at TIMESTAMP WITH TIME ZONE, -- Soft delete timestamp, NULL means not deleted
-    status VARCHAR(255) NOT NULL CHECK (status IN ('Downloading', 'Available')), -- Download status: Downloading(downloading), Available(available)
+    status VARCHAR(255) NOT NULL CHECK (status IN ('Downloading', 'Available', 'Deleting')), -- Download status: Downloading(downloading), Available(available), Deleting(deleting)
     file_storage_path VARCHAR(255) NOT NULL, -- Local storage path, file location after download completion
     files JSONB DEFAULT '{}', -- File list information
     total_size BIGINT DEFAULT 0 -- Total size of all files in bytes

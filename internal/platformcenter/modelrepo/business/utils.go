@@ -13,14 +13,184 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
 	"go.uber.org/zap"
 )
 
-// 组织单元类型常量
-// 注意：组织单元类型常量已移动到 types.OrgUnitType* 中统一管理
+// ============================================================================
+// 模型创建工具函数
+// ============================================================================
+
+// validateCreateModelRequest 验证创建模型请求参数
+// 对创建模型请求进行基础的参数完整性验证
+// 这是业务逻辑的第一道防线，确保后续处理不会因为空指针而失败
+//
+// 验证项目:
+// - 请求对象不能为空
+// - 模型信息不能为空
+// - 版本信息不能为空
+//
+// 参数:
+//   - req: 创建模型请求对象
+//
+// 返回:
+//   - error: 验证失败时的错误信息，验证通过时返回nil
+func (b *modelBusiness) validateCreateModelRequest(req *api.CreateModelRequest) error {
+	if req == nil {
+		return commonerrors.NewRPCErrorf(codes.InvalidArguments, "create model request is nil")
+	}
+	if req.ModelInfo == nil {
+		return commonerrors.NewRPCErrorf(codes.InvalidArguments, "model info is required")
+	}
+	if req.RevisionInfo == nil {
+		return commonerrors.NewRPCErrorf(codes.InvalidArguments, "revision info is required")
+	}
+	// TODO, go through all validation check make sure no rule missed by proto rules
+	return nil
+}
+
+// handleImportMethod 处理不同的模型导入方法
+// 根据用户选择的导入方式，执行相应的处理逻辑
+//
+// 支持的导入方法:
+// 1. Download: 从外部平台（HuggingFace、ModelScope等）下载模型
+// 2. ManualUpload: 从本地路径手动复制模型文件到平台存储目录
+// 3. SaveAs: 将现有模型另存为新版本
+//
+// 处理流程:
+// - Download: 启动异步下载任务，更新下载状态
+// - ManualUpload: 对接工单系统，发起工单
+// - SaveAs: 验证本地文件路径，复制文件到平台管理目录
+//
+// 参数:
+//   - req: 创建模型请求，包含导入方法和相关参数
+//
+// 返回:
+//   - error: 处理失败时的错误信息
+func (b *modelBusiness) handleImportMethod(req *api.CreateModelRequest) error {
+	// 根据用户选择的导入方法执行相应的处理逻辑
+	switch req.RevisionInfo.ImportMethod {
+	case types.ImportMethodDownload:
+		// Download: 启动异步下载任务，更新下载状态
+		return b.handleDownloadMethod(req)
+	case types.ImportMethodManualUpload:
+		// ManualUpload: 对接工单系统，发起工单
+		return b.handleManualUploadMethod(req)
+	case types.ImportMethodSaveAs:
+		// SaveAs: 验证本地文件路径，复制文件到平台管理目录
+		return b.handleSaveAsMethod(req)
+	default:
+		// 不支持的导入方法
+		return commonerrors.NewRPCErrorf(
+			codes.InvalidArguments,
+			"unsupported import method: %v",
+			req.RevisionInfo.ImportMethod,
+		)
+	}
+}
+
+// handleDownloadMethod 处理从外部平台下载模型的导入方法
+// 当用户选择从HuggingFace、ModelScope等平台下载模型时调用此方法
+//
+// 处理流程:
+// 1. 解析下载源信息（平台、模型名称、版本等）
+// 2. 验证下载参数的有效性
+// 3. 启动异步下载任务
+// 4. 更新版本源状态为"Downloading"
+// 5. 返回成功，实际下载在后台进行
+//
+// 下载任务包括:
+// - 从外部平台获取模型文件列表
+// - 下载模型文件到本地存储目录
+// - 验证文件完整性
+// - 更新下载状态和存储路径
+//
+// 参数:
+//   - req: 创建模型请求，包含下载源信息
+//
+// 返回:
+//   - error: 启动下载任务失败时的错误信息
+//
+// 注意:
+// - 此方法只负责启动下载任务，不等待下载完成
+// - 下载进度和状态通过版本源实体的Status字段跟踪
+// - 下载完成后会异步更新Status为"Available"
+func (b *modelBusiness) handleDownloadMethod(req *api.CreateModelRequest) error {
+	// 验证下载源信息的完整性
+	if req.ModelInfo.SourceWebsite != "" || req.ModelInfo.SourceModelID != "" {
+		// 注意：版本源实体已在 createRevisionEntity -> createRevisionSource 中创建并持久化
+		// 此处只需要获取source id，不需要重复创建 sourceEntity
+
+		// TODO: 实现实际的下载逻辑
+		// 1. 根据SourceWebsite选择对应的下载适配器（HuggingFace、ModelScope等）
+		// 2. 验证模型访问权限和可用性
+		// 3. 创建下载任务并提交到异步任务队列
+		// 4. 启动文件下载流程
+		// 5. 设置下载进度回调和完成通知
+		return nil
+	}
+
+	// 下载任务已启动，返回成功
+	// 实际下载过程在后台异步进行，不阻塞当前请求
+	return nil
+}
+
+// handleManualUploadMethod 处理手动复制导入方法
+// ManualUpload: 对接工单系统，发起工单
+// 参数:
+//   - req: 创建模型请求，包含模型和版本信息
+//
+// 返回:
+//   - error: 处理失败时的错误信息
+func (b *modelBusiness) handleManualUploadMethod(req *api.CreateModelRequest) error {
+	// 1. 验证请求参数
+	if req == nil || req.RevisionInfo == nil {
+		return commonerrors.NewRPCErrorf(
+			codes.InvalidArguments,
+			"request or revision info is nil",
+		)
+	}
+
+	// 验证Manual upload时upload_estimated_size字段必须存在且格式正确
+	if req.RevisionInfo.UploadEstimatedSize == nil {
+		return commonerrors.NewRPCErrorf(
+			codes.InvalidArguments,
+			"upload_estimated_size is required for manual upload",
+		)
+	}
+
+	if *req.RevisionInfo.UploadEstimatedSize <= 0 {
+		return commonerrors.NewRPCErrorf(
+			codes.InvalidArguments,
+			"upload_estimated_size must be greater than 0, got: %d",
+			*req.RevisionInfo.UploadEstimatedSize,
+		)
+	}
+
+	// TODO: 实现手动复制方法的处理逻辑
+	// 2. 对接工单系统，创建工单
+	// 3. 设置工单状态
+	// 4. 记录工单信息到数据库
+	return nil
+}
+
+// handleSaveAsMethod 处理另存为导入方法
+// SaveAs: 验证本地文件路径，复制文件到平台管理目录
+// 参数:
+//   - req: 创建模型请求，包含模型和版本信息
+//
+// 返回:
+//   - error: 处理失败时的错误信息
+func (b *modelBusiness) handleSaveAsMethod(_ *api.CreateModelRequest) error {
+	// TODO: 实现另存为方法的处理逻辑
+	// 1. 验证本地文件路径是否存在和可访问
+	// 2. 创建平台管理目录
+	// 3. 复制文件到平台管理目录
+	// 4. 更新版本状态为 IMPORTING
+	// 5. 验证文件完整性
+	return nil
+}
 
 // ============================================================================
 // 数据处理工具函数
@@ -568,229 +738,6 @@ func (b *modelBusiness) updateJobStatusInternal(ctx context.Context, job *api.Jo
 	}
 
 	return nil
-}
-
-// func (b *modelBusiness) updateModelDownloadJobStatus(ctx context.Context, job *api.JobStatus) error {
-// 	_ = ctx
-// 	// TODO: 根据作业状态更新对应的模型版本源状态
-// 	// 1. 根据JobID查找对应的模型版本源
-// 	// 2. 根据作业状态更新版本源状态
-// 	// 3. 如果下载完成，更新文件存储路径
-
-// 	zap.S().Infof("Updating model download job %s to status %s", job.SourceID, job.Status)
-// 	return nil
-// }
-
-// // updateModelImportJobStatus 更新模型导入作业状态
-// func (b *modelBusiness) updateModelImportJobStatus(ctx context.Context, job *api.JobStatus) error {
-// 	_ = ctx
-// 	// TODO: 根据作业状态更新对应的模型版本状态
-// 	// 1. 根据JobID查找对应的模型版本
-// 	// 2. 根据作业状态更新版本状态
-// 	// 3. 如果导入完成，更新版本为可用状态
-
-// 	zap.S().Infof("Updating model import job %s to status %s", job.SourceID, job.Status)
-// 	return nil
-// }
-
-// ============================================================================
-// 权限控制函数
-// ============================================================================
-
-// isModelAccessible 检查用户是否有权限访问指定模型
-// 使用GetOrgUnitsUserHasPermission接口检查用户的view权限
-// 参数:
-//   - entity: 模型实体
-//   - userInfo: 用户信息
-//   - currentOrgID: 当前组织ID（可选，用于验证一致性）
-//   - currentProjectID: 当前项目ID（可选，用于验证一致性）
-//
-// 返回:
-//   - bool: 是否有权限访问
-//
-//nolint:gocyclo // 权限检查逻辑复杂度较高，但为了安全性是必要的
-func (b *modelBusiness) isModelAccessible(
-	entity *domain.ModelEntity,
-	userInfo map[string]string,
-	currentOrgID *string,
-	currentProjectID *string,
-) bool {
-	// 如果没有用户信息，默认拒绝访问
-	if userInfo == nil || userInfo["id"] == "" {
-		return false
-	}
-
-	// 检查模型是否为平台级别（公开模型）
-	if entity.OrganizationID == nil && entity.ProjectID == nil {
-		return true // 平台级别模型，所有用户都可以访问
-	}
-
-	// 验证当前组织ID和项目ID与模型的一致性（如果提供了的话）
-	if currentOrgID != nil && entity.OrganizationID != nil && !entity.OrganizationID.IsEmpty() {
-		if *currentOrgID != entity.OrganizationID.String() {
-			return false // 组织ID不一致
-		}
-	}
-	if currentProjectID != nil && entity.ProjectID != nil && !entity.ProjectID.IsEmpty() {
-		if *currentProjectID != entity.ProjectID.String() {
-			return false // 项目ID不一致
-		}
-	}
-
-	// 临时实现：直接给与所有权限，跳过GetOrgUnitsUserHasPermission调用
-	// TODO: 等GetOrgUnitsUserHasPermission实现后，恢复原有逻辑
-	// 解析用户ID
-	// userIDStr := userInfo["id"]
-	// userID, err := strconv.ParseInt(userIDStr, 10, 64)
-	// if err != nil {
-	//	return false
-	// }
-	// 获取用户在管理模式下的权限信息
-	// inManagementMode := userInfo["inManagementMode"] == "true"
-	// orgUnits, err := internalapi.GetOrgUnitsUserHasPermission(userID, string(domain.PermissionView), inManagementMode)
-	// if err != nil {
-	//	return false
-	// }
-	// 临时返回平台级别权限
-	orgUnits := []internalapi.OrgUnit{{Type: types.OrgUnitTypePlatform}}
-
-	// 检查模型所在的组织或项目是否在用户有权限的列表中
-	for _, orgUnit := range orgUnits {
-		// 检查平台级别权限 - 平台管理员可以访问所有模型
-		if orgUnit.Type == types.OrgUnitTypePlatform {
-			return true
-		}
-
-		// TODO 这里应该是嵌套的检查，项目和组织都要对才行
-		// 检查项目级别权限
-		if entity.ProjectID != nil && !entity.ProjectID.IsEmpty() {
-			if orgUnit.Type == types.OrgUnitTypeProject && !orgUnit.ID.IsEmpty() &&
-				orgUnit.ID.String() == entity.ProjectID.String() {
-				return true
-			}
-		}
-		// 检查组织级别权限
-		if entity.OrganizationID != nil && !entity.OrganizationID.IsEmpty() {
-			if orgUnit.Type == types.OrgUnitTypeOrganization && !orgUnit.ID.IsEmpty() &&
-				orgUnit.ID.String() == entity.OrganizationID.String() {
-				return true
-			}
-		}
-
-	}
-
-	// 默认拒绝访问
-	return false
-}
-
-// hasModelPermission 检查用户是否有指定模型的特定权限
-// 使用GetOrgUnitsUserHasPermission接口检查用户的特定权限
-// 参数:
-//   - ctx: 上下文
-//   - modelID: 模型ID
-//   - userInfo: 用户信息
-//   - permission: 权限类型（ModelPermission，如domain.PermissionView等）
-//   - currentOrgID: 当前组织ID（可选，用于验证一致性）
-//   - currentProjectID: 当前项目ID（可选，用于验证一致性）
-//
-// 返回:
-//   - bool: 是否有权限
-//   - error: 检查过程中的错误
-//
-//nolint:gocyclo // 权限验证逻辑复杂度较高，但为了安全性是必要的
-func (b *modelBusiness) hasModelPermission(
-	ctx context.Context,
-	modelID string,
-	userInfo map[string]string,
-	permission domain.ModelPermission,
-	currentOrgID *string,
-	currentProjectID *string,
-) (bool, error) {
-	// 解析模型ID
-	uuid, err := types.ParseUUID(modelID)
-	if err != nil {
-		return false, commonerrors.NewRPCErrorf(codes.InvalidArguments, "invalid model id: %v", err)
-	}
-
-	// 获取模型实体
-	entity, err := b.modelRepo.GetModelByID(ctx, b.db, &uuid)
-	if err != nil {
-		return false, err
-	}
-
-	if entity == nil {
-		return false, commonerrors.NewRPCErrorf(codes.ModelRepoModelNotFound, "model not found")
-	}
-
-	// 如果没有用户信息，默认拒绝
-	if userInfo == nil || userInfo["id"] == "" {
-		return false, nil
-	}
-
-	// 检查模型是否为平台级别（公开模型）
-	if entity.OrganizationID == nil && entity.ProjectID == nil {
-		// 平台级别模型，普通用户只允许view和use权限，平台管理员可以更多权限
-		// 临时实现：平台级别模型允许所有权限 // TODO 等权限系统完善后再细化
-		return true, nil
-	}
-
-	// 验证当前组织ID和项目ID与模型的一致性（如果提供了的话）
-	if currentOrgID != nil && entity.OrganizationID != nil && !entity.OrganizationID.IsEmpty() {
-		if *currentOrgID != entity.OrganizationID.String() {
-			return false, nil // 组织ID不一致
-		}
-	}
-	if currentProjectID != nil && entity.ProjectID != nil && !entity.ProjectID.IsEmpty() {
-		if *currentProjectID != entity.ProjectID.String() {
-			return false, nil // 项目ID不一致
-		}
-	}
-
-	// 临时实现：直接给与所有权限，跳过GetOrgUnitsUserHasPermission调用
-	// TODO: 等GetOrgUnitsUserHasPermission实现后，恢复原有逻辑
-	// 解析用户ID
-	// userIDStr := userInfo["id"]
-	// userID, err := strconv.ParseInt(userIDStr, 10, 64)
-	// if err != nil {
-	//	return false, nil
-	// }
-	// 获取用户在管理模式下的权限信息
-	// inManagementMode := userInfo["inManagementMode"] == "true"
-	// orgUnits, err := internalapi.GetOrgUnitsUserHasPermission(userID, string(permission), inManagementMode)
-	// if err != nil {
-	//	return false, nil
-	// }
-	// 临时返回平台级别权限
-	_ = permission
-	orgUnits := []internalapi.OrgUnit{{Type: types.OrgUnitTypePlatform}}
-
-	// 检查模型所在的组织或项目是否在用户有权限的列表中
-	for _, orgUnit := range orgUnits {
-		// 检查平台级别权限 - 平台管理员可以访问所有模型
-		if orgUnit.Type == types.OrgUnitTypePlatform {
-			return true, nil
-		}
-
-		// TODO 应该是嵌套判断，都满足才是满足
-		// 检查组织级别权限
-		if entity.OrganizationID != nil && !entity.OrganizationID.IsEmpty() {
-			if orgUnit.Type == types.OrgUnitTypeOrganization && !orgUnit.ID.IsEmpty() &&
-				orgUnit.ID.String() == entity.OrganizationID.String() {
-				return true, nil
-			}
-		}
-
-		// 检查项目级别权限
-		if entity.ProjectID != nil && !entity.ProjectID.IsEmpty() {
-			if orgUnit.Type == types.OrgUnitTypeProject && !orgUnit.ID.IsEmpty() &&
-				orgUnit.ID.String() == entity.ProjectID.String() {
-				return true, nil
-			}
-		}
-	}
-
-	// 默认拒绝访问
-	return false, nil
 }
 
 // ============================================================================
