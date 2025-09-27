@@ -358,10 +358,14 @@ func (b *modelRevisionBusiness) DeleteModelRevision(ctx context.Context, id stri
 
 	// 第二步：设置revision状态为Deleting
 	if updateStateErr := b.updateRevisionState(ctx, uuid, types.RevisionStateDeleting); updateStateErr != nil {
-		zap.L().Warn("failed to update revision state to deleting",
+		zap.L().Error("failed to update revision state to deleting",
 			zap.String("revision_id", id),
 			zap.Error(updateStateErr))
-		// 不返回错误，继续删除流程
+		return errors.NewRPCErrorf(
+			codes.ModelRepoRevisionDeleteFailed,
+			"failed to update revision state to deleting: %v",
+			updateStateErr,
+		)
 	}
 
 	// 第三步：调用unmount model同步函数清理文件
