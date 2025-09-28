@@ -75,7 +75,7 @@ func TransToBase62(input string, length int) string {
 		result = append(result, base62Chars[remainder.Int64()])
 	}
 
-	// 不足长度时补位
+	// 不足长度时进行填充
 	for len(result) < length {
 		result = append(result, base62Chars[0])
 	}
@@ -90,7 +90,7 @@ func ParsePVCUri(uri string) (protocolName, pvcName, mountPath string, err error
 	} else if strings.HasPrefix(uri, "hostPath://") {
 		protocolName = "hostPath"
 	} else {
-		return "", "", "", fmt.Errorf("Unsupported protocol type")
+		return "", "", "", fmt.Errorf("unsupported protocol type")
 	}
 
 	// 去掉各类协议前缀
@@ -99,7 +99,7 @@ func ParsePVCUri(uri string) (protocolName, pvcName, mountPath string, err error
 	// 分割PVC名称和路径部分
 	parts := strings.SplitN(path, ":", 2)
 	if len(parts) != 2 {
-		return "", "", "", fmt.Errorf("Unsupported PVC format, expected format: <protocol>://<pvc_name>:<mount_path>")
+		return "", "", "", fmt.Errorf("unsupported PVC format, expected format: <protocol>://<pvc_name>:<mount_path>")
 	}
 
 	// 如果仍然有斜杠 只取第一部分

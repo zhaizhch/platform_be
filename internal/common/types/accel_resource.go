@@ -31,4 +31,13 @@ const (
 
 	// AccelVendorNvidia 英伟达
 	AccelVendorNvidia = "nvidia"
+
+	// AccelResourceNameNvidia nvidia.com/gpu
+	AccelResourceNameNvidia = "nvidia.com/gpu"
+
+	// AccelResourceNameIluvatarVCore iluvatar.ai/vcore
+	AccelResourceNameIluvatarVCore = "iluvatar.ai/vcore"
+
+	// AccelResourceNameIluvatarVMem iluvatar.ai/vmem
+	AccelResourceNameIluvatarVMem = "iluvatar.ai/vmem"
 )

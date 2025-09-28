@@ -72,7 +72,7 @@ message CreateTrainingsTaskRequest {
   repeated ResourceIdentifier model = 16;
 
   // 训练作业所使用的训练和测试数据集配置,必填字段
-  TrainDataset train_datasets = 17 [(validate.rules).message = {required: true}];
+  TrainDataset train_datasets = 17;
 
   // 训练作业的运行环境和资源配置,可选字段
   TrainingRuntimeConfig runtime_config = 18;

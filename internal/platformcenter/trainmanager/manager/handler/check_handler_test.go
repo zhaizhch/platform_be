@@ -1,0 +1,644 @@
+package handler
+
+import (
+	"testing"
+
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/common"
+	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/trainmanager"
+
+	"github.com/stretchr/testify/assert"
+)
+
+func TestCheckFineTuneType(t *testing.T) {
+	// 测试有效地微调类型
+	validTypes := common.FineTuneTypeList
+	for _, validType := range validTypes {
+		err := checkFineTuneType(validType)
+		assert.NoError(t, err, "Expected no error for valid fine tune type: %s", validType)
+	}
+
+	// 测试无效的微调类型
+	invalidTypes := []string{"", "invalid", "unknown"}
+	for _, invalidType := range invalidTypes {
+		err := checkFineTuneType(invalidType)
+		assert.Error(t, err, "Expected error for invalid fine tune type: %s", invalidType)
+	}
+}
+
+func TestCheckFineTuneName(t *testing.T) {
+	// 测试有效的名称
+	validNames := []string{"valid_name", "test123", "my-fine-tune-task", "name_with_特殊字符"}
+	for _, validName := range validNames {
+		err := checkFineTuneName(validName)
+		assert.NoError(t, err, "Expected no error for valid name: %s", validName)
+	}
+
+	// 测试无效的名称
+	invalidNames := []string{"", "name with spaces"}
+	for _, invalidName := range invalidNames {
+		err := checkFineTuneName(invalidName)
+		assert.Error(t, err, "Expected error for invalid name: %s", invalidName)
+	}
+}
+
+func TestCheckFineTuneParameterStrategy(t *testing.T) {
+	// 测试有效的参数策略
+	validStrategies := common.FineTuneParameterStrategyList
+	for _, validStrategy := range validStrategies {
+		err := checkFineTuneParameterStrategy(validStrategy)
+		assert.NoError(t, err, "Expected no error for valid parameter strategy: %s", validStrategy)
+	}
+
+	// 测试无效的参数策略
+	invalidStrategies := []string{"", "invalid", "unknown"}
+	for _, invalidStrategy := range invalidStrategies {
+		err := checkFineTuneParameterStrategy(invalidStrategy)
+		assert.Error(t, err, "Expected error for invalid parameter strategy: %s", invalidStrategy)
+	}
+}
+
+func TestCheckJobType(t *testing.T) {
+	// 测试有效的任务类型
+	validJobTypes := []string{string(common.JobTypeTrainings), string(common.JobTypeFinetunes)}
+	for _, validJobType := range validJobTypes {
+		err := checkJobType(validJobType)
+		assert.NoError(t, err, "Expected no error for valid job type: %s", validJobType)
+	}
+
+	// 测试无效的任务类型
+	invalidJobTypes := []string{"", "invalid"}
+	for _, invalidJobType := range invalidJobTypes {
+		err := checkJobType(invalidJobType)
+		assert.Error(t, err, "Expected error for invalid job type: %s", invalidJobType)
+	}
+}
+
+func TestCheckDistributionMode(t *testing.T) {
+	// 测试有效的分布式模式
+	validModes := common.FineTuneDistributeList
+	for _, validMode := range validModes {
+		err := checkDistributionMode(validMode)
+		assert.NoError(t, err, "Expected no error for valid distribution mode: %s", validMode)
+	}
+
+	// 测试无效的分布式模式
+	invalidModes := []string{"", "invalid", "unknown"}
+	for _, invalidMode := range invalidModes {
+		err := checkDistributionMode(invalidMode)
+		assert.Error(t, err, "Expected error for invalid distribution mode: %s", invalidMode)
+	}
+}
+
+func TestCheckDataset(t *testing.T) {
+	// 测试有效的数据集
+	validDataset := &pb.TrainDataset{
+		Datasets: []*pb.ResourceIdentifier{
+			{
+				Id:  "dataset1",
+				Rev: "rev1",
+			},
+		},
+		ValSize: 10,
+	}
+	err := checkDataset(validDataset)
+	assert.NoError(t, err, "Expected no error for valid dataset")
+
+	// 测试空数据集
+	emptyDataset := &pb.TrainDataset{
+		Datasets: []*pb.ResourceIdentifier{},
+		ValSize:  10,
+	}
+	err = checkDataset(emptyDataset)
+	assert.Error(t, err, "Expected error for empty dataset")
+
+	// 测试负验证大小
+	negativeValSizeDataset := &pb.TrainDataset{
+		Datasets: []*pb.ResourceIdentifier{
+			{
+				Id:  "dataset1",
+				Rev: "rev1",
+			},
+		},
+		ValSize: -1,
+	}
+	err = checkDataset(negativeValSizeDataset)
+	assert.Error(t, err, "Expected error for negative val size")
+
+	// 测试无效的数据集ID或版本
+	invalidDataset := &pb.TrainDataset{
+		Datasets: []*pb.ResourceIdentifier{
+			{
+				Id:  "",
+				Rev: "rev1",
+			},
+		},
+		ValSize: 10,
+	}
+	err = checkDataset(invalidDataset)
+	assert.Error(t, err, "Expected error for invalid dataset ID")
+
+	// 测试验证大小超出范围
+	outOfRangeValSizeDataset := &pb.TrainDataset{
+		Datasets: []*pb.ResourceIdentifier{
+			{
+				Id:  "dataset1",
+				Rev: "rev1",
+			},
+		},
+		ValSize: 101,
+	}
+	err = checkDataset(outOfRangeValSizeDataset)
+	assert.Error(t, err, "Expected error for out of range val size")
+}
+
+func TestCheckRunTimeForFineTune(t *testing.T) {
+	// 测试有效的运行时配置
+	validRuntime := &pb.FineTuneRuntimeConfig{
+		Strategy: "single",
+		Worker: &commonpb.ComputingQuotaItem{
+			Replica: 1,
+		},
+	}
+	err := checkRunTimeForFineTune(validRuntime)
+	assert.NoError(t, err, "Expected no error for valid runtime config")
+
+	// 测试nil运行时配置
+	err = checkRunTimeForFineTune(nil)
+	assert.Error(t, err, "Expected error for nil runtime config")
+
+	// 测试无效策略
+	invalidStrategyRuntime := &pb.FineTuneRuntimeConfig{
+		Strategy: "invalid",
+		Worker: &commonpb.ComputingQuotaItem{
+			Replica: 1,
+		},
+	}
+	err = checkRunTimeForFineTune(invalidStrategyRuntime)
+	assert.Error(t, err, "Expected error for invalid strategy")
+
+	// 测试副本数小于1
+	invalidReplicaRuntime := &pb.FineTuneRuntimeConfig{
+		Strategy: "single",
+		Worker: &commonpb.ComputingQuotaItem{
+			Replica: 0,
+		},
+	}
+	err = checkRunTimeForFineTune(invalidReplicaRuntime)
+	assert.Error(t, err, "Expected error for invalid replica count")
+}
+
+func TestCheckLoraTarget(t *testing.T) {
+	// 测试有效的LoRA目标
+	validTargets := []string{"target1", "target1,target2", ""}
+	for _, validTarget := range validTargets {
+		err := checkLoraTarget(validTarget)
+		assert.NoError(t, err, "Expected no error for valid LoRA target: %s", validTarget)
+	}
+
+	// 测试无效的LoRA目标
+	invalidTargets := []string{",", "target1,", ",target2"}
+	for _, invalidTarget := range invalidTargets {
+		err := checkLoraTarget(invalidTarget)
+		assert.Error(t, err, "Expected error for invalid LoRA target: %s", invalidTarget)
+	}
+}
+
+func TestCheckAdditionalTarget(t *testing.T) {
+	// 测试有效的附加目标
+	validTargets := []string{"target1", "target1,target2", ""}
+	for _, validTarget := range validTargets {
+		err := checkAdditionalTarget(validTarget)
+		assert.NoError(t, err, "Expected no error for valid additional target: %s", validTarget)
+	}
+
+	// 测试无效的附加目标
+	invalidTargets := []string{",", "target1,", ",target2"}
+	for _, invalidTarget := range invalidTargets {
+		err := checkAdditionalTarget(invalidTarget)
+		assert.Error(t, err, "Expected error for invalid additional target: %s", invalidTarget)
+	}
+}
+
+func TestCheckLoraParameters(t *testing.T) {
+	// 测试nil参数
+	err := checkLoraParameters(nil)
+	assert.NoError(t, err, "Expected no error for nil LoRA parameters")
+
+	// 测试有效的LoRA参数
+	validLoraParams := &pb.LoraParameters{
+		LoraRank:         8,
+		LoraAlpha:        16,
+		LoraDropout:      0.1,
+		LoraTarget:       "target1",
+		AdditionalTarget: "target2",
+	}
+	err = checkLoraParameters(validLoraParams)
+	assert.NoError(t, err, "Expected no error for valid LoRA parameters")
+
+	// 测试无效的LoRA rank
+	invalidLoraRankParams := &pb.LoraParameters{
+		LoraRank:    0,
+		LoraAlpha:   16,
+		LoraDropout: 0.1,
+	}
+	err = checkLoraParameters(invalidLoraRankParams)
+	assert.Error(t, err, "Expected error for invalid LoRA rank")
+
+	// 测试无效的LoRA alpha
+	invalidLoraAlphaParams := &pb.LoraParameters{
+		LoraRank:    8,
+		LoraAlpha:   0,
+		LoraDropout: 0.1,
+	}
+	err = checkLoraParameters(invalidLoraAlphaParams)
+	assert.Error(t, err, "Expected error for invalid LoRA alpha")
+
+	// 测试无效的LoRA dropout
+	invalidLoraDropoutParams := &pb.LoraParameters{
+		LoraRank:    8,
+		LoraAlpha:   16,
+		LoraDropout: -0.1,
+	}
+	err = checkLoraParameters(invalidLoraDropoutParams)
+	assert.Error(t, err, "Expected error for invalid LoRA dropout")
+
+	// 测试无效的LoRA dropout >= 1
+	invalidLoraDropoutParams2 := &pb.LoraParameters{
+		LoraRank:    8,
+		LoraAlpha:   16,
+		LoraDropout: 1.0,
+	}
+	err = checkLoraParameters(invalidLoraDropoutParams2)
+	assert.Error(t, err, "Expected error for invalid LoRA dropout >= 1")
+}
+
+func TestCheckBasicHyperParameters(t *testing.T) {
+	// 测试有效地超参数
+	validHyperParams := &pb.HyperParameters{
+		LearningRate:              0.001,
+		BatchSize:                 32,
+		Epochs:                    10,
+		MaxSamples:                1000,
+		WarmupSteps:               100,
+		MaxSeqLength:              512,
+		MaxGradNorm:               1.0,
+		GradientAccumulationSteps: 1,
+		LoggingSteps:              100,
+		SaveSteps:                 500,
+	}
+	err := checkBasicHyperParameters(validHyperParams)
+	assert.NoError(t, err, "Expected no error for valid hyper parameters")
+
+	// 测试无效的学习率
+	invalidLearningRateParams := &pb.HyperParameters{
+		LearningRate:              0,
+		BatchSize:                 32,
+		Epochs:                    10,
+		MaxSeqLength:              512,
+		MaxGradNorm:               1.0,
+		GradientAccumulationSteps: 1,
+		LoggingSteps:              100,
+		SaveSteps:                 500,
+	}
+	err = checkBasicHyperParameters(invalidLearningRateParams)
+	assert.Error(t, err, "Expected error for invalid learning rate")
+
+	// 测试无效的批次大小
+	invalidBatchSizeParams := &pb.HyperParameters{
+		LearningRate:              0.001,
+		BatchSize:                 0,
+		Epochs:                    10,
+		MaxSeqLength:              512,
+		MaxGradNorm:               1.0,
+		GradientAccumulationSteps: 1,
+		LoggingSteps:              100,
+		SaveSteps:                 500,
+	}
+	err = checkBasicHyperParameters(invalidBatchSizeParams)
+	assert.Error(t, err, "Expected error for invalid batch size")
+
+	// 测试负的最大样本数（0是允许的）
+	validZeroMaxSamplesParams := &pb.HyperParameters{
+		LearningRate:              0.001,
+		BatchSize:                 32,
+		Epochs:                    10,
+		MaxSamples:                0,
+		MaxSeqLength:              512,
+		MaxGradNorm:               1.0,
+		GradientAccumulationSteps: 1,
+		LoggingSteps:              100,
+		SaveSteps:                 500,
+	}
+	err = checkBasicHyperParameters(validZeroMaxSamplesParams)
+	assert.NoError(t, err, "Expected no error for valid zero max samples")
+
+	// 测试负的最大样本数
+	invalidMaxSamplesParams := &pb.HyperParameters{
+		LearningRate:              0.001,
+		BatchSize:                 32,
+		Epochs:                    10,
+		MaxSamples:                -1,
+		MaxSeqLength:              512,
+		MaxGradNorm:               1.0,
+		GradientAccumulationSteps: 1,
+		LoggingSteps:              100,
+		SaveSteps:                 500,
+	}
+	err = checkBasicHyperParameters(invalidMaxSamplesParams)
+	assert.Error(t, err, "Expected error for invalid negative max samples")
+}
+
+func TestCheckOptimizationMethod(t *testing.T) {
+	// 测试空优化方法
+	err := checkOptimizationMethod("")
+	assert.NoError(t, err, "Expected no error for empty optimization method")
+
+	// 测试有效的优化方法
+	validMethods := common.OptimizationMethodList
+	for _, validMethod := range validMethods {
+		err := checkOptimizationMethod(validMethod)
+		assert.NoError(t, err, "Expected no error for valid optimization method: %s", validMethod)
+	}
+
+	// 测试无效的优化方法
+	invalidMethods := []string{"invalid", "unknown"}
+	for _, invalidMethod := range invalidMethods {
+		err := checkOptimizationMethod(invalidMethod)
+		assert.Error(t, err, "Expected error for invalid optimization method: %s", invalidMethod)
+	}
+}
+
+func TestCheckImage(t *testing.T) {
+	// 测试有效的镜像
+	validImage := &pb.ResourceIdentifier{
+		Id:   "image1",
+		Name: "image_name",
+		Rev:  "rev1",
+	}
+	err := checkImage(validImage)
+	assert.NoError(t, err, "Expected no error for valid image")
+
+	// 测试nil镜像
+	err = checkImage(nil)
+	assert.Error(t, err, "Expected error for nil image")
+
+	// 测试无效的镜像ID
+	invalidImageID := &pb.ResourceIdentifier{
+		Id:   "",
+		Name: "image_name",
+		Rev:  "rev1",
+	}
+	err = checkImage(invalidImageID)
+	assert.Error(t, err, "Expected error for invalid image ID")
+
+	// 测试无效的镜像名称
+	invalidImageName := &pb.ResourceIdentifier{
+		Id:   "image1",
+		Name: "",
+		Rev:  "rev1",
+	}
+	err = checkImage(invalidImageName)
+	assert.Error(t, err, "Expected error for invalid image name")
+
+	// 测试无效的镜像版本
+	invalidImageRev := &pb.ResourceIdentifier{
+		Id:   "image1",
+		Name: "image_name",
+		Rev:  "",
+	}
+	err = checkImage(invalidImageRev)
+	assert.Error(t, err, "Expected error for invalid image rev")
+}
+
+func TestCheckFramework(t *testing.T) {
+	// 测试有效的框架
+	validFrameworks := common.TrainFrameworkList
+	for _, validFramework := range validFrameworks {
+		err := checkFramework(validFramework)
+		assert.NoError(t, err, "Expected no error for valid framework: %s", validFramework)
+	}
+
+	// 测试空框架
+	err := checkFramework("")
+	assert.Error(t, err, "Expected error for empty framework")
+
+	// 测试无效的框架
+	invalidFrameworks := []string{"invalid", "unknown"}
+	for _, invalidFramework := range invalidFrameworks {
+		err := checkFramework(invalidFramework)
+		assert.Error(t, err, "Expected error for invalid framework: %s", invalidFramework)
+	}
+}
+
+func TestCheckFineTuneParameters(t *testing.T) {
+	// 测试有效地微调参数
+	validRequest := &pb.CreateFinetunesTaskRequest{
+		FineTuneType:              "sft",
+		Name:                      "test-finetune",
+		FineTuneParameterStrategy: "full",
+		JobType:                   string(common.JobTypeFinetunes),
+		DistributionMode:          "ddp",
+		Model: &pb.ResourceIdentifier{
+			Id:   "model1",
+			Name: "model_name",
+			Rev:  "rev1",
+		},
+		TrainDatasets: &pb.TrainDataset{
+			Datasets: []*pb.ResourceIdentifier{
+				{
+					Id:   "dataset1",
+					Name: "dataset_name",
+					Rev:  "rev1",
+				},
+			},
+			ValSize: 10,
+		},
+		RuntimeConfig: &pb.FineTuneRuntimeConfig{
+			Strategy: "single",
+			Worker: &commonpb.ComputingQuotaItem{
+				Replica: 1,
+			},
+		},
+		HyperParameters: &pb.HyperParameters{
+			LearningRate:              0.001,
+			BatchSize:                 32,
+			Epochs:                    10,
+			MaxSeqLength:              512,
+			MaxGradNorm:               1.0,
+			GradientAccumulationSteps: 1,
+			LoggingSteps:              100,
+			SaveSteps:                 500,
+		},
+	}
+	err := CheckFineTuneParameters(validRequest)
+	assert.NoError(t, err, "Expected no error for valid fine tune parameters")
+
+	// 测试无效的微调类型
+	invalidRequest := &pb.CreateFinetunesTaskRequest{
+		FineTuneType:              "invalid",
+		Name:                      "test-finetune",
+		FineTuneParameterStrategy: "full",
+		JobType:                   string(common.JobTypeFinetunes),
+		DistributionMode:          "ddp",
+		Model: &pb.ResourceIdentifier{
+			Id:   "model1",
+			Name: "model_name",
+			Rev:  "rev1",
+		},
+		TrainDatasets: &pb.TrainDataset{
+			Datasets: []*pb.ResourceIdentifier{
+				{
+					Id:   "dataset1",
+					Name: "dataset_name",
+					Rev:  "rev1",
+				},
+			},
+			ValSize: 10,
+		},
+		RuntimeConfig: &pb.FineTuneRuntimeConfig{
+			Strategy: "single",
+			Worker: &commonpb.ComputingQuotaItem{
+				Replica: 1,
+			},
+		},
+		HyperParameters: &pb.HyperParameters{
+			LearningRate:              0.001,
+			BatchSize:                 32,
+			Epochs:                    10,
+			MaxSeqLength:              512,
+			MaxGradNorm:               1.0,
+			GradientAccumulationSteps: 1,
+			LoggingSteps:              100,
+			SaveSteps:                 500,
+		},
+	}
+	err = CheckFineTuneParameters(invalidRequest)
+	assert.Error(t, err, "Expected error for invalid fine tune type")
+}
+
+func TestCheckTrainParameters(t *testing.T) {
+	// 测试有效的训练参数
+	validRequest := &pb.CreateTrainingsTaskRequest{
+		JobType:        string(common.JobTypeTrainings),
+		Name:           "test-training",
+		TrainFramework: "PyTorchJob",
+		Image: &pb.ResourceIdentifier{
+			Id:   "image1",
+			Name: "image_name",
+			Rev:  "rev1",
+		},
+	}
+	err := CheckTrainParameters(validRequest)
+	assert.NoError(t, err, "Expected no error for valid training parameters")
+
+	// 测试无效的任务类型 (使用finetunes类型应该会失败，因为CreateTrainingsTaskRequest应该是trainings类型)
+	invalidRequest := &pb.CreateTrainingsTaskRequest{
+		JobType:        string(common.JobTypeFinetunes), // 使用finetunes类型，但CreateTrainingsTaskRequest应该是trainings类型
+		Name:           "test-training",
+		TrainFramework: "PyTorchJob",
+		Image: &pb.ResourceIdentifier{
+			Id:   "image1",
+			Name: "image_name",
+			Rev:  "rev1",
+		},
+	}
+	err = CheckTrainParameters(invalidRequest)
+	assert.Error(t, err, "Expected error for invalid job type")
+
+	// 测试有效的训练参数（带模型）
+	validRequestWithModel := &pb.CreateTrainingsTaskRequest{
+		JobType:        string(common.JobTypeTrainings),
+		Name:           "test-training",
+		TrainFramework: "PyTorchJob",
+		Image: &pb.ResourceIdentifier{
+			Id:   "image1",
+			Name: "image_name",
+			Rev:  "rev1",
+		},
+		Model: []*pb.ResourceIdentifier{
+			{
+				Id:   "model1",
+				Name: "model_name",
+				Rev:  "rev1",
+			},
+		},
+	}
+	err = CheckTrainParameters(validRequestWithModel)
+	assert.NoError(t, err, "Expected no error for valid training parameters with model")
+
+	// 测试无效的模型参数
+	invalidModelRequest := &pb.CreateTrainingsTaskRequest{
+		JobType:        string(common.JobTypeTrainings),
+		Name:           "test-training",
+		TrainFramework: "PyTorchJob",
+		Image: &pb.ResourceIdentifier{
+			Id:   "image1",
+			Name: "image_name",
+			Rev:  "rev1",
+		},
+		Model: []*pb.ResourceIdentifier{
+			{
+				Id:   "",
+				Name: "model_name",
+				Rev:  "rev1",
+			},
+		},
+	}
+	err = CheckTrainParameters(invalidModelRequest)
+	assert.Error(t, err, "Expected error for invalid model parameters")
+}
+
+func TestCheckHyperParameters(t *testing.T) {
+	// 测试有效的超参数（full策略）
+	validFullParams := &pb.HyperParameters{
+		LearningRate:              0.001,
+		BatchSize:                 32,
+		Epochs:                    10,
+		MaxSeqLength:              512,
+		MaxGradNorm:               1.0,
+		GradientAccumulationSteps: 1,
+		LoggingSteps:              100,
+		SaveSteps:                 500,
+	}
+	err := checkHyperParameters(validFullParams, "full")
+	assert.NoError(t, err, "Expected no error for valid full strategy hyper parameters")
+
+	// 测试有效的超参数（lora策略）
+	validLoraParams := &pb.HyperParameters{
+		LearningRate:              0.001,
+		BatchSize:                 32,
+		Epochs:                    10,
+		MaxSeqLength:              512,
+		MaxGradNorm:               1.0,
+		GradientAccumulationSteps: 1,
+		LoggingSteps:              100,
+		SaveSteps:                 500,
+		LoraParams: &pb.LoraParameters{
+			LoraRank:         8,
+			LoraAlpha:        16,
+			LoraDropout:      0.1,
+			LoraTarget:       "target1",
+			AdditionalTarget: "target2",
+		},
+	}
+	err = checkHyperParameters(validLoraParams, "lora")
+	assert.NoError(t, err, "Expected no error for valid lora strategy hyper parameters")
+
+	// 测试无效的LoRA参数（lora策略）
+	invalidLoraParams := &pb.HyperParameters{
+		LearningRate:              0.001,
+		BatchSize:                 32,
+		Epochs:                    10,
+		MaxSeqLength:              512,
+		MaxGradNorm:               1.0,
+		GradientAccumulationSteps: 1,
+		LoggingSteps:              100,
+		SaveSteps:                 500,
+		LoraParams: &pb.LoraParameters{
+			LoraRank: 0, // 无效值
+		},
+	}
+	err = checkHyperParameters(invalidLoraParams, "lora")
+	assert.Error(t, err, "Expected error for invalid lora parameters with lora strategy")
+}

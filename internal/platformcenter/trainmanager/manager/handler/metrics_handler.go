@@ -1,5 +1,5 @@
-// Package service implements the gRPC service for managing training tasks.
-package service
+// Package handler implements the gRPC service for managing training tasks.
+package handler
 
 import (
 	"context"
@@ -20,20 +20,20 @@ import (
 	"gorm.io/datatypes"
 )
 
-// metricsHandler 处理训练指标相关的业务逻辑
-type metricsHandler struct {
+// MetricsHandler 处理训练指标相关的业务逻辑
+type MetricsHandler struct {
 	taskMgr manager.TrainTaskManagerInterface
 }
 
-// newMetricsHandler 创建一个新的训练指标处理器实例
-func newMetricsHandler(taskMgr manager.TrainTaskManagerInterface) *metricsHandler {
-	return &metricsHandler{
+// NewMetricsHandler 创建一个新的训练指标处理器实例
+func NewMetricsHandler(taskMgr manager.TrainTaskManagerInterface) *MetricsHandler {
+	return &MetricsHandler{
 		taskMgr: taskMgr,
 	}
 }
 
-// createMetrics 创建训练指标
-func (h *metricsHandler) createMetrics(
+// CreateMetrics 创建训练指标
+func (h *MetricsHandler) CreateMetrics(
 	ctx context.Context,
 	req *pb.CreateMetricsRequest,
 ) (*commonpb.SuccessResponse, error) {
@@ -86,8 +86,8 @@ func (h *metricsHandler) createMetrics(
 	return &commonpb.SuccessResponse{}, nil
 }
 
-// getTrainMetrics 获取训练指标
-func (h *metricsHandler) getTrainMetrics(
+// GetTrainMetrics 获取训练指标
+func (h *MetricsHandler) GetTrainMetrics(
 	ctx context.Context,
 	req *pb.GetTrainMetricsRequest,
 ) (*pb.GetTrainMetricsResponse, error) {
@@ -130,8 +130,8 @@ func (h *metricsHandler) getTrainMetrics(
 	return resp, nil
 }
 
-// getTrainMetricsByStep 根据步数范围获取训练指标
-func (h *metricsHandler) getTrainMetricsByStep(
+// GetTrainMetricsByStep 根据步数范围获取训练指标
+func (h *MetricsHandler) GetTrainMetricsByStep(
 	ctx context.Context,
 	req *pb.GetTrainMetricsByStepRequest,
 ) (*pb.GetTrainMetricsResponse, error) {
@@ -179,7 +179,7 @@ func (h *metricsHandler) getTrainMetricsByStep(
 }
 
 // MetricsDataHandler 处理指标数据
-func (h *metricsHandler) MetricsDataHandler(
+func (h *MetricsHandler) MetricsDataHandler(
 	metrics *[]entity.TrainMetricsDetailEntity,
 ) (*pb.GetTrainMetricsResponse, error) {
 	// 5. 构建响应数据
@@ -224,7 +224,7 @@ func (h *metricsHandler) MetricsDataHandler(
 }
 
 // getStringFromMap 从map中获取string类型的值
-func (h *metricsHandler) getStringFromMap(m map[string]interface{}, key string) string {
+func (h *MetricsHandler) getStringFromMap(m map[string]interface{}, key string) string {
 	if v, ok := m[key]; ok {
 		if s, ok := v.(string); ok {
 			return s
@@ -234,7 +234,7 @@ func (h *metricsHandler) getStringFromMap(m map[string]interface{}, key string) 
 }
 
 // getFloat32FromMap 从map中获取float32类型的值
-func (h *metricsHandler) getFloat32FromMap(m map[string]interface{}, key string) float32 {
+func (h *MetricsHandler) getFloat32FromMap(m map[string]interface{}, key string) float32 {
 	if v, ok := m[key]; ok {
 		if f, ok := v.(float64); ok {
 			return float32(f)
@@ -244,7 +244,7 @@ func (h *metricsHandler) getFloat32FromMap(m map[string]interface{}, key string)
 }
 
 // getStructFromMap 从map中获取google.protobuf.Struct类型的值
-func (h *metricsHandler) getStructFromMap(m map[string]interface{}, key string) *structpb.Struct {
+func (h *MetricsHandler) getStructFromMap(m map[string]interface{}, key string) *structpb.Struct {
 	if v, ok := m[key]; ok {
 		if s, ok := v.(map[string]interface{}); ok {
 			structValue, _ := structpb.NewStruct(s)

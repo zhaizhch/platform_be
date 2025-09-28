@@ -5,6 +5,8 @@ package common
 
 import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+
+	v1 "github.com/kubeflow/training-operator/pkg/apis/kubeflow.org/v1"
 )
 
 // JobType 任务类型枚举
@@ -49,14 +51,12 @@ const (
 
 	// StorageProtocolHostPath 存储协议
 	StorageProtocolHostPath = "hostPath"
-)
 
-const (
-	// GPUTypeIluvatar 天数
-	GPUTypeIluvatar = "iluvatar"
+	// JobRuntimeType 任务运行时类型
+	JobRuntimeType = "dl-training"
 
-	// GPUTypeNvidia 英伟达
-	GPUTypeNvidia = "nvidia"
+	// JobOutputPath 训练任务结果输出路径
+	JobOutputPath = "/model_result/"
 )
 
 // FineTuneTypeList 微调任务类型列表
@@ -94,9 +94,16 @@ var OptimizationMethodList = []string{
 
 // TrainFrameworkList 训练框架列表
 var TrainFrameworkList = []string{
-	"PyTorchJob",
-	"TFJob",
-	"MPIJob",
+	v1.PyTorchJobKind,
+	v1.TFJobKind,
+	v1.MPIJobKind,
+}
+
+// TrainFrameworkMap 训练框架映射
+var TrainFrameworkMap = map[string]string{
+	v1.PyTorchJobFrameworkName: v1.PyTorchJobKind,
+	v1.TFJobFrameworkName:      v1.TFJobKind,
+	v1.MPIJobFrameworkName:     v1.MPIJobKind,
 }
 
 // BaseQueryParams base parameters for querying items
