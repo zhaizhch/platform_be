@@ -1,3 +1,4 @@
+// Package config provides the configuration for the application.
 package config
 
 import (
@@ -46,7 +47,7 @@ type RabbitMQ struct {
 	WorkerNum  int    `mapstructure:"worker_num"  validate:"required"`
 }
 
-// configuration related to token/key
+// AuthConf configuration related to token/key
 type AuthConf struct {
 	// require jwt valid time period to >=10 minutes and <=24 hours
 	JWTDefaultExpire    int64  `mapstructure:"jwtDefaultExpire"    validate:"min=600,max=86400"`
@@ -93,18 +94,19 @@ type ImageConfig struct {
 
 // Configuration is the global Configuration of the app. to be extended...
 type Configuration struct {
-	Databases Databases `mapstructure:"db"    validate:"required"`
+	Databases Databases `mapstructure:"db"          validate:"required"`
 	Redis     struct {
 		Master Redis `mapstructure:"master"`
-	} `mapstructure:"redis" validate:"required"`
+	} `mapstructure:"redis"       validate:"required"`
 	Token       AuthConf          `mapstructure:"auth"`
-	RabbitMQ    RabbitMQ          `mapstructure:"mq"    validate:"required"`
+	RabbitMQ    RabbitMQ          `mapstructure:"mq"          validate:"required"`
 	Image       ImageConfig       `mapstructure:"image"`
 	Train       TrainConfig       `mapstructure:"train"`
 	InferCenter InferCenterConfig `mapstructure:"infercenter"`
 }
 
-type Config struct {
+// Config is the global Configuration of the app.
+type Config struct { //nolint // legacy
 	sync.Mutex
 	configuration *Configuration
 }

@@ -17,17 +17,16 @@ import (
 )
 
 // Validate validates configuration.
-func (c Configuration) Validate() error {
-	// TODO
-	return nil
-
+func (c *Configuration) Validate() error {
+	// TODO - move to validator
 	// validate := validator.New()
 	// validate.SetTagName("validate")
 	// return validate.Struct(c)
+	return nil
 }
 
 // String to string
-func (c Configuration) String() string {
+func (c *Configuration) String() string {
 	if content, err := json.Marshal(c); err == nil {
 		return string(content)
 	}

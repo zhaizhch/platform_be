@@ -3,17 +3,16 @@ package config
 import (
 	"bytes"
 	"os"
+	"os/signal"
 	"syscall"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"go.uber.org/zap"
-	"os/signal"
 )
 
 func Test_ParseConfigFromBytes(t *testing.T) {
-
 	var content bytes.Buffer
 	content.WriteString(`
 db:
@@ -48,7 +47,7 @@ db:
 	ast.Equal(true, cfg.Databases.Master.LogSQL)
 	ast.Equal(20, cfg.Databases.Master.MaxOpenConns)
 	ast.Equal(2, cfg.Databases.Master.MaxIdleConns)
-	ast.Equal(time.Duration(time.Minute*10), cfg.Databases.Master.ConnMaxLifetime)
+	ast.Equal(time.Minute*10, cfg.Databases.Master.ConnMaxLifetime)
 
 	path := "../../../configs/*/*/*.yaml"
 	ParseConfigs(path)
