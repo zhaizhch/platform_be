@@ -10,6 +10,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/common"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/infra/mq"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/manager"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/manager/handler"
 	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/trainmanager"
 
@@ -24,9 +25,9 @@ type TrainService struct {
 	pb.UnimplementedTrainServiceServer
 
 	taskMgr        manager.TrainTaskManagerInterface
-	trainHandler   *trainHandler
-	metricsHandler *metricsHandler
-	checkHandler   *checkHandler
+	trainHandler   *handler.TrainHandler
+	metricsHandler *handler.MetricsHandler
+	checkHandler   *handler.CheckHandler
 	msgManager     *manager.MsgManager
 	mqConsumer     *mq.Consumer
 	*trainPlatformServiceHelper
@@ -54,10 +55,10 @@ func NewTrainService(comp components.PlatformComponents) (server.PlatformService
 
 	service := &TrainService{
 		taskMgr:                    taskMgr,
-		trainHandler:               newTrainHandler(taskMgr, newMetricsHandler(taskMgr)),
-		metricsHandler:             newMetricsHandler(taskMgr),
+		trainHandler:               handler.NewTrainHandler(taskMgr, handler.NewMetricsHandler(taskMgr)),
+		metricsHandler:             handler.NewMetricsHandler(taskMgr),
 		msgManager:                 msgManager,
-		checkHandler:               newCheckHandler(taskMgr),
+		checkHandler:               handler.NewCheckHandler(taskMgr),
 		trainPlatformServiceHelper: newTrainPlatformServiceHelper("TrainService"),
 	}
 
@@ -101,7 +102,7 @@ func (s *TrainService) GetFineTuneTask(
 	ctx context.Context,
 	req *pb.QueryTaskRequest,
 ) (*pb.GetTaskDetailResponse, error) {
-	return s.trainHandler.getTaskDetail(ctx, req, common.JobTypeFinetunes)
+	return s.trainHandler.GetTaskDetail(ctx, req, common.JobTypeFinetunes)
 }
 
 // GetTrainTask 获取训练任务详情
@@ -126,7 +127,7 @@ func (s *TrainService) GetTrainTask(
 	ctx context.Context,
 	req *pb.QueryTaskRequest,
 ) (*pb.GetTaskDetailResponse, error) {
-	return s.trainHandler.getTaskDetail(ctx, req, common.JobTypeTrainings)
+	return s.trainHandler.GetTaskDetail(ctx, req, common.JobTypeTrainings)
 }
 
 // ListFineTuneTasks 获取微调任务列表
@@ -150,7 +151,7 @@ func (s *TrainService) ListFineTuneTasks(
 	ctx context.Context,
 	req *pb.ListTasksRequest,
 ) (*pb.ListTasksResponse, error) {
-	return s.trainHandler.listTasks(ctx, req, common.JobTypeFinetunes)
+	return s.trainHandler.ListTasks(ctx, req, common.JobTypeFinetunes)
 }
 
 // ListTrainTasks 获取训练任务列表
@@ -174,7 +175,7 @@ func (s *TrainService) ListTrainTasks(
 	ctx context.Context,
 	req *pb.ListTasksRequest,
 ) (*pb.ListTasksResponse, error) {
-	return s.trainHandler.listTasks(ctx, req, common.JobTypeTrainings)
+	return s.trainHandler.ListTasks(ctx, req, common.JobTypeTrainings)
 }
 
 // DeleteFineTuneTask 删除微调任务
@@ -200,7 +201,7 @@ func (s *TrainService) DeleteFineTuneTask(
 	ctx context.Context,
 	req *pb.QueryTaskRequest,
 ) (*commonpb.SuccessResponse, error) {
-	return s.trainHandler.deleteTask(ctx, req, common.JobTypeFinetunes)
+	return s.trainHandler.DeleteTask(ctx, req, common.JobTypeFinetunes)
 }
 
 // DeleteTrainTask 删除训练任务
@@ -226,7 +227,7 @@ func (s *TrainService) DeleteTrainTask(
 	ctx context.Context,
 	req *pb.QueryTaskRequest,
 ) (*commonpb.SuccessResponse, error) {
-	return s.trainHandler.deleteTask(ctx, req, common.JobTypeTrainings)
+	return s.trainHandler.DeleteTask(ctx, req, common.JobTypeTrainings)
 }
 
 // CancelFineTuneTask 取消微调任务
@@ -252,7 +253,7 @@ func (s *TrainService) CancelFineTuneTask(
 	ctx context.Context,
 	req *pb.QueryTaskRequest,
 ) (*commonpb.SuccessResponse, error) {
-	return s.trainHandler.cancelTask(ctx, req, common.JobTypeFinetunes)
+	return s.trainHandler.CancelTask(ctx, req, common.JobTypeFinetunes)
 }
 
 // CancelTrainTask 取消训练任务
@@ -278,7 +279,7 @@ func (s *TrainService) CancelTrainTask(
 	ctx context.Context,
 	req *pb.QueryTaskRequest,
 ) (*commonpb.SuccessResponse, error) {
-	return s.trainHandler.cancelTask(ctx, req, common.JobTypeTrainings)
+	return s.trainHandler.CancelTask(ctx, req, common.JobTypeTrainings)
 }
 
 // CreateMetrics 创建训练指标
@@ -302,7 +303,7 @@ func (s *TrainService) CreateMetrics(
 	ctx context.Context,
 	req *pb.CreateMetricsRequest,
 ) (*commonpb.SuccessResponse, error) {
-	return s.metricsHandler.createMetrics(ctx, req)
+	return s.metricsHandler.CreateMetrics(ctx, req)
 }
 
 // GetTrainMetrics 获取训练指标
@@ -327,7 +328,7 @@ func (s *TrainService) GetTrainMetrics(
 	ctx context.Context,
 	req *pb.GetTrainMetricsRequest,
 ) (*pb.GetTrainMetricsResponse, error) {
-	return s.metricsHandler.getTrainMetrics(ctx, req)
+	return s.metricsHandler.GetTrainMetrics(ctx, req)
 }
 
 // GetTrainMetricsByStep 根据步数获取训练指标
@@ -352,7 +353,7 @@ func (s *TrainService) GetTrainMetricsByStep(
 	ctx context.Context,
 	req *pb.GetTrainMetricsByStepRequest,
 ) (*pb.GetTrainMetricsResponse, error) {
-	return s.metricsHandler.getTrainMetricsByStep(ctx, req)
+	return s.metricsHandler.GetTrainMetricsByStep(ctx, req)
 }
 
 // CreateFineTuneTask 创建微调任务
@@ -376,7 +377,7 @@ func (s *TrainService) CreateFineTuneTask(
 	ctx context.Context,
 	req *pb.CreateFinetunesTaskRequest,
 ) (*commonpb.SuccessResponse, error) {
-	return s.trainHandler.createFineTuneTask(ctx, req, common.JobTypeFinetunes)
+	return s.trainHandler.CreateFineTuneTask(ctx, req, common.JobTypeFinetunes)
 }
 
 // CreateTrainTask 创建训练任务
@@ -400,7 +401,7 @@ func (s *TrainService) CreateTrainTask(
 	ctx context.Context,
 	req *pb.CreateTrainingsTaskRequest,
 ) (*commonpb.SuccessResponse, error) {
-	return s.trainHandler.createTrainTask(ctx, req, common.JobTypeTrainings)
+	return s.trainHandler.CreateTrainTask(ctx, req, common.JobTypeTrainings)
 }
 
 // AttachToServer binds the TrainService to the given gRPC server.

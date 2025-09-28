@@ -2,7 +2,7 @@ basic:
   starturl: 0.0.0.0:1234
   gatewayurl: 0.0.0.0:1234
   gatewayinternalurl: 0.0.0.0:1234
-  hostpathroot: /workspace
+  root: /workspace
   metricsurl: 0.0.0.0:1234
   simntpath: /happy
   mode: debug # debug or release

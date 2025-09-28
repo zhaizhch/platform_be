@@ -206,3 +206,47 @@ func (suite *TrainServiceRepoSuite) TestTrainServiceQueryWithFilters() {
 	suite.Equal(1, len(tasks))
 	suite.Equal("train_task_1", tasks[0].Name)
 }
+
+func (suite *TrainServiceRepoSuite) TestGetLite() {
+	trainID := types.NewUUID()
+	projectID := types.NewUUID()
+	organizationID := types.NewUUID()
+
+	trainTask := &entity.TrainDetailEntity{
+		TrainID:        trainID,
+		Name:           "test_train_task",
+		Description:    "test description",
+		FineTuneType:   "sft",
+		TrainFramework: "pytorch",
+		ProjectID:      projectID,
+		OrganizationID: organizationID,
+		UserID:         1,
+		TrainStatus:    1,
+		Version:        1,
+	}
+
+	// Create train task
+	err := suite.repo.Add(context.Background(), suite.DB(), trainTask)
+	suite.Nil(err)
+
+	// GetLite train task
+	retrievedTask, err := suite.repo.GetLite(context.Background(), suite.DB(), trainID)
+	suite.Nil(err)
+	suite.NotNil(retrievedTask)
+	suite.Equal(trainID, retrievedTask.TrainID)
+	suite.Equal(int64(1), retrievedTask.UserID)
+	suite.Equal(int32(1), retrievedTask.TrainStatus)
+	suite.Equal(1, retrievedTask.Version)
+	// 确保只有指定字段被查询出来
+	suite.Empty(retrievedTask.Name)
+	suite.Empty(retrievedTask.Description)
+}
+
+func (suite *TrainServiceRepoSuite) TestGetLiteNotFound() {
+	trainID := types.NewUUID()
+
+	// Try to get a non-existent train task with GetLite
+	_, err := suite.repo.GetLite(context.Background(), suite.DB(), trainID)
+	suite.NotNil(err)
+	suite.True(errors.Is(err, gorm.ErrRecordNotFound))
+}

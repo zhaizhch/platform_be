@@ -121,7 +121,7 @@ type BasicConfig struct {
 	StartURL           string `mapstructure:"start_url"            validate:"required"`
 	GatewayURL         string `mapstructure:"gateway_url"          validate:"required"`
 	GatewayInternalURL string `mapstructure:"gateway_internal_url" validate:"required"`
-	HostPathRoot       string `mapstructure:"host_path_root"       validate:"required"`
+	Root               string `mapstructure:"root"                 validate:"required"`
 	MetricsURL         string `mapstructure:"metrics_url"          validate:"required"`
 	SimNtPath          string `mapstructure:"sim_nt_path"          validate:"required"`
 	Mode               string `mapstructure:"mode"                 validate:"required"`
