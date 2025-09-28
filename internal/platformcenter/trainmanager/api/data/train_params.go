@@ -6,15 +6,17 @@ type TrainResultsConfig struct {
 	// 结果存储位置,必填
 	Location string `json:"location"`
 	// 目标模型,可选
-	TargetModel ResourceIdentifier `json:"traget_model,omitempty"`
-	// 模型版本信息,必填
-	ModelRevision ModelRevision `json:"model_revision"          binding:"required"`
+	TargetModel ResourceIdentifier `json:"target_model,omitempty"`
+	// 模型版本信息,训练任务中可选，支持多个模型
+	ModelRevisions []ModelRevision `json:"model_revisions,omitempty"`
+	// 单个模型版本信息，为了向后兼容保留
+	ModelRevision ModelRevision `json:"model_revision,omitempty"`
 	// 数据集版本信息,必填
-	DatasetVersionInfo []DatasetVersion `json:"dataset_version_info"    binding:"required"`
+	DatasetVersionInfo []DatasetVersion `json:"dataset_version_info"      binding:"required"`
 	// RuntimeInfo 运行时信息,必填
-	RuntimeInfo RuntimeImage `json:"runtime_info"            binding:"required"`
+	RuntimeInfo RuntimeImage `json:"runtime_info"              binding:"required"`
 	// 训练生成的yaml
-	Yaml interface{} `json:"yaml"                    binding:"required"`
+	Yaml interface{} `json:"yaml"                      binding:"required"`
 	// TaskJoBID 任务ID, 选填
 	TaskKeyInfo TaskKeyInfo `json:"task_key_info,omitempty"`
 }

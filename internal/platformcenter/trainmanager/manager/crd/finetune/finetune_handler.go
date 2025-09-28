@@ -1,4 +1,4 @@
-package pytorch
+package finetune
 
 import (
 	"encoding/base64"
@@ -12,11 +12,13 @@ import (
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/config"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/common"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/trainutils"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/trainmanager"
 
+	v1 "github.com/kubeflow/training-operator/pkg/apis/kubeflow.org/v1"
 	"go.uber.org/zap"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -33,19 +35,19 @@ func buildMetadata(req *pb.CreateFinetunesTaskRequest,
 
 	metadata.Name = fmt.Sprintf("ft-%s-%s", currentTime, trainDetail.TrainID)
 	metadata.Namespace = namespace
-	metadata.Labels["aipilot/train"] = trainDetail.TrainID.String()
-	metadata.Labels["aipilot/project"] = req.GetHeader().GetContext().GetProjectId()
-	metadata.Labels["aipilot/user"] = strconv.FormatInt(req.GetHeader().GetUser().GetId(), 10)
-	metadata.Labels["aipilot/train-mode"] = req.RuntimeConfig.Strategy
-	metadata.Labels["aipilot/train-framework"] = common.TrainFrameworkList[0]
-	metadata.Labels["aipilot/model"] = trainDetail.TrainResultsConfig.ModelRevision.SourceName
+	metadata.Labels["aipilot.bjuci.io/id"] = trainDetail.TrainID.String()
+	metadata.Labels["aipilot.bjuci.io/project"] = req.GetHeader().GetContext().GetProjectId()
+	metadata.Labels["aipilot.bjuci.io/user"] = strconv.FormatInt(req.GetHeader().GetUser().GetId(), 10)
+	metadata.Labels["aipilot.bjuci.io/train-mode"] = req.RuntimeConfig.Strategy
+	metadata.Labels["aipilot.bjuci.io/train-framework"] = v1.PyTorchJobKind
+	metadata.Labels["aipilot.bjuci.io/model"] = trainDetail.TrainResultsConfig.ModelRevision.SourceName
 
 	return metadata
 }
 
 // buildModelAndDatasets mounts model and dataset volumes
-func buildModelAndDatasets(jobVolumes *[]corev1.Volume, joblVolumesMounts *[]corev1.VolumeMount,
-	req *pb.CreateFinetunesTaskRequest, hostpathRoot, simntpath, pvcName string, trainDetail *entity.TrainDetailEntity,
+func buildModelAndDatasets(jobVolumes *[]corev1.Volume, jobVolumesMounts *[]corev1.VolumeMount,
+	req *pb.CreateFinetunesTaskRequest, root, simntpath, pvcName string, trainDetail *entity.TrainDetailEntity,
 ) error {
 	if req == nil {
 		zap.S().Error("[Kubeflow Template] req is nil")
@@ -81,19 +83,19 @@ func buildModelAndDatasets(jobVolumes *[]corev1.Volume, joblVolumesMounts *[]cor
 		return fmt.Errorf("failed to build model volume: %w", err)
 	}
 	*jobVolumes = append(*jobVolumes, *modelVolume)
-	*joblVolumesMounts = append(*joblVolumesMounts, *modelVolumeMount)
+	*jobVolumesMounts = append(*jobVolumesMounts, *modelVolumeMount)
 
 	// Add model result volume
-	modelResultVolume, modelResultVolumeMount, err := buildModelResultVolumeAndMount(trainDetail, hostpathRoot, pvcName)
+	modelResultVolume, modelResultVolumeMount, err := buildModelResultVolumeAndMount(trainDetail, root, pvcName)
 	if err != nil {
 		zap.S().Error("[Kubeflow Template] Failed to build model result volume", zap.Error(err))
 		return fmt.Errorf("failed to build model result volume: %w", err)
 	}
 	*jobVolumes = append(*jobVolumes, *modelResultVolume)
-	*joblVolumesMounts = append(*joblVolumesMounts, *modelResultVolumeMount)
+	*jobVolumesMounts = append(*jobVolumesMounts, *modelResultVolumeMount)
 
 	// Add datasets volume
-	jobVolumes, joblVolumesMounts, err = buildDatasetsVolumeAndMount(jobVolumes, joblVolumesMounts, trainDetail)
+	jobVolumes, jobVolumesMounts, err = buildDatasetsVolumeAndMount(jobVolumes, jobVolumesMounts, trainDetail)
 	if err != nil {
 		zap.S().Error("[Kubeflow Template] Failed to build datasets volume", zap.Error(err))
 		return fmt.Errorf("failed to build datasets volume: %w", err)
@@ -106,7 +108,7 @@ func buildModelAndDatasets(jobVolumes *[]corev1.Volume, joblVolumesMounts *[]cor
 		return fmt.Errorf("failed to build metrics secret: %w", err)
 	}
 	*jobVolumes = append(*jobVolumes, *secretVolumes)
-	*joblVolumesMounts = append(*joblVolumesMounts, *secretVolumesMounts)
+	*jobVolumesMounts = append(*jobVolumesMounts, *secretVolumesMounts)
 
 	return nil
 }
@@ -165,7 +167,7 @@ func buildModelVolumeAndMount(trainDetail *entity.TrainDetailEntity) (*corev1.Vo
 // buildModelResultVolumeAndMount builds model result volume and mount
 func buildModelResultVolumeAndMount(
 	trainDetail *entity.TrainDetailEntity,
-	hostpathRoot, pvcName string,
+	root, pvcName string,
 ) (*corev1.Volume, *corev1.VolumeMount, error) {
 	if trainDetail == nil {
 		zap.S().Error("[Kubeflow Template] trainDetail is nil")
@@ -175,9 +177,9 @@ func buildModelResultVolumeAndMount(
 		zap.S().Error("[Kubeflow Template] req.TrainResults.Location is empty")
 		return nil, nil, fmt.Errorf("req.TrainResults.Location is empty")
 	}
-	if hostpathRoot == "" {
-		zap.S().Error("[Kubeflow Template] hostpathRoot is empty")
-		return nil, nil, fmt.Errorf("hostpathRoot is empty")
+	if root == "" {
+		zap.S().Error("[Kubeflow Template] root is empty")
+		return nil, nil, fmt.Errorf("root is empty")
 	}
 
 	var modelStorageVolume corev1.Volume
@@ -194,7 +196,7 @@ func buildModelResultVolumeAndMount(
 			Name: common.ModelResultVolumeName,
 			VolumeSource: corev1.VolumeSource{
 				HostPath: &corev1.HostPathVolumeSource{
-					Path: hostpathRoot + "/model_result/" + trainDetail.TrainResultsConfig.Location,
+					Path: root + common.JobOutputPath + trainDetail.TrainResultsConfig.Location,
 					Type: new(corev1.HostPathType),
 				},
 			},
@@ -227,7 +229,7 @@ func buildModelResultVolumeAndMount(
 }
 
 // buildDatasetsVolumeAndMount builds datasets volume and mount
-func buildDatasetsVolumeAndMount(jobVolumes *[]corev1.Volume, joblVolumesMounts *[]corev1.VolumeMount,
+func buildDatasetsVolumeAndMount(jobVolumes *[]corev1.Volume, jobVolumesMounts *[]corev1.VolumeMount,
 	trainDetail *entity.TrainDetailEntity,
 ) (*[]corev1.Volume, *[]corev1.VolumeMount, error) {
 	if trainDetail == nil {
@@ -270,7 +272,7 @@ func buildDatasetsVolumeAndMount(jobVolumes *[]corev1.Volume, joblVolumesMounts 
 				SubPath:   subPath,
 				ReadOnly:  true,
 			}
-			*joblVolumesMounts = append(*joblVolumesMounts, datasetVolumeMount)
+			*jobVolumesMounts = append(*jobVolumesMounts, datasetVolumeMount)
 		}
 	} else if protocolName == common.StorageProtocolHostPath {
 		for _, dataset := range trainDetail.TrainResultsConfig.DatasetVersionInfo {
@@ -286,21 +288,23 @@ func buildDatasetsVolumeAndMount(jobVolumes *[]corev1.Volume, joblVolumesMounts 
 			*datasetVolume.VolumeSource.HostPath.Type = corev1.HostPathDirectoryOrCreate
 			*jobVolumes = append(*jobVolumes, datasetVolume)
 
-			_, _, subPath, err := trainutils.ParsePVCUri(dataset.StoragePath)
-			if err != nil {
-				zap.S().Error("[Kubeflow Template] Failed to parse pvcUri", zap.Error(err))
-				return nil, nil, fmt.Errorf("failed to parse pvcUri: %w", err)
+			for _, dataset := range trainDetail.TrainResultsConfig.DatasetVersionInfo {
+				_, _, subPath, err := trainutils.ParsePVCUri(dataset.StoragePath)
+				if err != nil {
+					zap.S().Error("[Kubeflow Template] Failed to parse pvcUri", zap.Error(err))
+					return nil, nil, fmt.Errorf("failed to parse pvcUri: %w", err)
+				}
+				datasetVolumeMount := corev1.VolumeMount{
+					Name:      common.DatasetsVolumeName,
+					MountPath: common.DatasetsWorkspacePath + trainutils.TransToBase62(subPath, 8),
+					ReadOnly:  true,
+				}
+				*jobVolumesMounts = append(*jobVolumesMounts, datasetVolumeMount)
 			}
-			datasetVolumeMount := corev1.VolumeMount{
-				Name:      common.DatasetsVolumeName,
-				MountPath: common.DatasetsWorkspacePath + trainutils.TransToBase62(subPath, 8),
-				ReadOnly:  true,
-			}
-			*joblVolumesMounts = append(*joblVolumesMounts, datasetVolumeMount)
 		}
 	}
 
-	return jobVolumes, joblVolumesMounts, nil
+	return jobVolumes, jobVolumesMounts, nil
 }
 
 // buildMetricsVolumeAndMount builds metrics secret volume and mount
@@ -322,13 +326,13 @@ func buildMetricsVolumeAndMount(
 		},
 	}
 
-	secretlVolumesMounts := corev1.VolumeMount{
+	secretVolumesMounts := corev1.VolumeMount{
 		Name:      common.SecretVolumeName,
 		MountPath: simntpath,
 		ReadOnly:  true,
 	}
 
-	return &secretVolumes, &secretlVolumesMounts, nil
+	return &secretVolumes, &secretVolumesMounts, nil
 }
 
 // buildContainers modifies container image
@@ -354,7 +358,7 @@ func buildBasicEnvVars(req *pb.CreateFinetunesTaskRequest) []corev1.EnvVar {
 
 	envVars = append(envVars, corev1.EnvVar{
 		Name:  "DL_JOB_FRAMEWORK",
-		Value: common.TrainFrameworkList[0],
+		Value: v1.PyTorchJobKind,
 	})
 
 	if req.RuntimeConfig.Worker.Replica == 0 {
@@ -631,7 +635,7 @@ func buildDLJobParamsWithBase64(
 
 	// 合并ExtraParams
 	if req.HyperParameters.ExtraParams != nil {
-		// 将structpb.Struct转换为map[string]interface{}
+		// 将struct pb.Struct转换为map[string]interface{}
 		extraParams := make(map[string]interface{})
 		for k, v := range req.HyperParameters.ExtraParams.Fields {
 			extraParams[k] = v.AsInterface()
@@ -713,25 +717,25 @@ func buildResources(
 	if workerResources.GetAcceleratorCount() > 0 {
 		// 获取加速器类型，这里假设通过machine_model判断
 		machineModel := workerResources.GetMachineModel()
-		if strings.Contains(strings.ToLower(machineModel), "nvidia") ||
+		if strings.Contains(strings.ToLower(machineModel), types.AccelVendorNvidia) ||
 			strings.Contains(strings.ToLower(machineModel), "gpu") {
 			// 假设默认的GPU资源名称
-			gpuResource := corev1.ResourceName("nvidia.com/gpu")
+			gpuResource := corev1.ResourceName(types.AccelResourceNameNvidia)
 			jobContainer.Resources.Requests[gpuResource] = resource.MustParse(
 				fmt.Sprintf("%d", workerResources.GetAcceleratorCount()),
 			)
 			jobContainer.Resources.Limits[gpuResource] = resource.MustParse(
 				fmt.Sprintf("%d", workerResources.GetAcceleratorCount()),
 			)
-		} else if strings.Contains(strings.ToLower(machineModel), "iluvatar") || strings.Contains(strings.ToLower(machineModel), "bi-v") {
+		} else if strings.Contains(strings.ToLower(machineModel), types.AccelVendorIluvatar) || strings.Contains(strings.ToLower(machineModel), "bi-v") {
 			// iluvatar.ai/BI-V150.vCore: 100
 			// iluvatar.ai/BI-V150.vMem: 128
-			gpuCoreResource := corev1.ResourceName("iluvatar.ai/vcore")
+			gpuCoreResource := corev1.ResourceName(types.AccelResourceNameIluvatarVCore)
 			jobContainer.Resources.Requests[gpuCoreResource] = resource.MustParse(fmt.Sprintf("%d", workerResources.GetAcceleratorCount()*100))
 			jobContainer.Resources.Limits[gpuCoreResource] = resource.MustParse(fmt.Sprintf("%d", workerResources.GetAcceleratorCount()*100))
 
 			// 添加显存资源（假设默认值）
-			gpuMemResource := corev1.ResourceName("iluvatar.ai/vmem")
+			gpuMemResource := corev1.ResourceName(types.AccelResourceNameIluvatarVMem)
 			jobContainer.Resources.Requests[gpuMemResource] = resource.MustParse(fmt.Sprintf("%d", workerResources.GetAcceleratorCount()*128))
 			jobContainer.Resources.Limits[gpuMemResource] = resource.MustParse(fmt.Sprintf("%d", workerResources.GetAcceleratorCount()*128))
 		}
@@ -768,7 +772,7 @@ func buildAffinity(affinity **corev1.Affinity, trainDetail *entity.TrainDetailEn
 						LabelSelector: &metav1.LabelSelector{
 							MatchExpressions: []metav1.LabelSelectorRequirement{
 								{
-									Key:      "aipilot/train",
+									Key:      "aipilot.bjuci.io/train",
 									Operator: metav1.LabelSelectorOpIn,
 									Values:   []string{trainDetail.TrainID.String()},
 								},

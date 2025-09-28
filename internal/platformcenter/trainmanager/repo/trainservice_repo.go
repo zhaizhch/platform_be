@@ -304,7 +304,7 @@ func (r *TrainServiceRepo) applyFilters(query *gorm.DB, param *common.TrainServi
 		query = query.Where("JSON_EXTRACT(runtime_config, '$.queue_id') = ?", param.QueueID)
 	}
 	if param.Priority != "" {
-		query = query.Where("JSON_EXTRACT(runtime_config, '$.priority') = ?", param.QueueID)
+		query = query.Where("JSON_EXTRACT(runtime_config, '$.priority') = ?", param.Priority)
 	}
 
 	// Name模糊查询

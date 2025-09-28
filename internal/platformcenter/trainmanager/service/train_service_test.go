@@ -9,12 +9,12 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/common"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/manager/handler"
 	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/trainmanager"
 
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/suite"
-	"gorm.io/datatypes"
 )
 
 // MockTrainTaskManager 是 TrainTaskManagerInterface 的模拟实现
@@ -147,11 +147,11 @@ func TestTrainService(t *testing.T) {
 
 func (suite *TrainServiceSuite) SetupTest() {
 	suite.mockMgr = new(MockTrainTaskManager)
-	metricsHandler := newMetricsHandler(suite.mockMgr)
-	checkHandler := newCheckHandler(suite.mockMgr)
+	metricsHandler := handler.NewMetricsHandler(suite.mockMgr)
+	checkHandler := handler.NewCheckHandler(suite.mockMgr)
 	suite.service = &TrainService{
 		taskMgr:                    suite.mockMgr,
-		trainHandler:               newTrainHandler(suite.mockMgr, metricsHandler),
+		trainHandler:               handler.NewTrainHandler(suite.mockMgr, metricsHandler),
 		metricsHandler:             metricsHandler,
 		checkHandler:               checkHandler,
 		trainPlatformServiceHelper: newTrainPlatformServiceHelper("TrainService"),
@@ -196,13 +196,13 @@ func (suite *TrainServiceSuite) TestGetFineTuneTask_Success() {
 	metricEntity := &entity.TrainMetricsDetailEntity{
 		TrainID: trainID,
 		Step:    100,
-		MetricsDetail: datatypes.JSON([]byte(`{
+		MetricsDetail: []byte(`{
 			"name": "loss",
 			"value": 0.95,
 			"step": 100,
 			"meta": null,
 			"timestamp": "1632123456"
-		}`)),
+		}`),
 	}
 
 	metricsList := &[]entity.TrainMetricsDetailEntity{*metricEntity}
@@ -440,7 +440,8 @@ func (suite *TrainServiceSuite) TestDeleteFineTuneTask_DeleteFailed() {
 
 	// 设置模拟期望
 	suite.mockMgr.On("GetTrainDetailLite", mock.Anything, trainID).Return(result, nil)
-	suite.mockMgr.On("DeleteTrainTask", mock.Anything, result).Return(errors.NewRPCError(codes.UnknownInternalError, "delete failed"))
+	suite.mockMgr.On("DeleteTrainTask", mock.Anything, result).
+		Return(errors.NewRPCError(codes.UnknownInternalError, "delete failed"))
 
 	// 执行测试
 	resp, err := suite.service.DeleteFineTuneTask(ctx, req)
@@ -631,7 +632,8 @@ func (suite *TrainServiceSuite) TestCancelFineTuneTask_CancelFailed() {
 
 	// 设置模拟期望
 	suite.mockMgr.On("GetTrainDetailLite", mock.Anything, trainID).Return(result, nil)
-	suite.mockMgr.On("CancelTrainTask", mock.Anything, result).Return(errors.NewRPCError(codes.TrainTaskNotCancellable, "cancel failed"))
+	suite.mockMgr.On("CancelTrainTask", mock.Anything, result).
+		Return(errors.NewRPCError(codes.TrainTaskNotCancellable, "cancel failed"))
 
 	// 执行测试
 	resp, err := suite.service.CancelFineTuneTask(ctx, req)
@@ -783,6 +785,404 @@ func (suite *TrainServiceSuite) TestCreateMetrics_CreateFailed() {
 	suite.Error(err)
 	suite.Nil(resp)
 	suite.Equal(codes.CreateMetricsFailed.Code, errors.ErrorCode(err).Code)
+
+	// 验证模拟调用
+	suite.mockMgr.AssertExpectations(suite.T())
+}
+
+// 新增测试用例
+
+func (suite *TrainServiceSuite) TestListFineTuneTasks_Success() {
+	// 准备测试数据
+	projectID := types.NewUUID()
+	ctx := context.Background()
+	req := &pb.ListTasksRequest{
+		Header: &commonpb.Header{
+			User: &commonpb.User{
+				Id:       1,
+				Username: "test_user",
+			},
+			Context: &commonpb.Context{
+				ProjectId: projectID.String(),
+			},
+		},
+		Name:      "test_task",
+		JobStatus: []string{"running"},
+		Paging: &commonpb.PagingRequest{
+			Page:     1,
+			PageSize: 10,
+		},
+	}
+
+	// 准备模拟返回的实体
+	result := &entity.TrainDetailEntity{
+		TrainID:   types.NewUUID(),
+		Name:      "test_task",
+		UserID:    1,
+		ProjectID: projectID,
+	}
+
+	results := []*entity.TrainDetailEntity{result}
+	var total int64 = 1
+
+	// 准备模拟返回的PB响应
+	pbList := &pb.TrainListResponse{
+		TrainId:   result.TrainID.String(),
+		Name:      "test_task",
+		UserId:    1,
+		ProjectId: projectID.String(),
+	}
+
+	// 设置模拟期望
+	suite.mockMgr.On("ListTasks", mock.Anything, mock.AnythingOfType("*common.TrainServiceQueryParams")).
+		Return(results, total, nil)
+	suite.mockMgr.On("ConvertToPBTrainList", result).Return(pbList)
+
+	// 执行测试
+	resp, err := suite.service.ListFineTuneTasks(ctx, req)
+
+	// 断言结果
+	suite.NoError(err)
+	suite.NotNil(resp)
+	suite.Equal(total, resp.Paging.Total)
+	suite.Len(resp.List, 1)
+
+	// 验证模拟调用
+	suite.mockMgr.AssertExpectations(suite.T())
+}
+
+func (suite *TrainServiceSuite) TestListTrainTasks_Success() {
+	// 准备测试数据
+	projectID := types.NewUUID()
+	ctx := context.Background()
+	req := &pb.ListTasksRequest{
+		Header: &commonpb.Header{
+			User: &commonpb.User{
+				Id:       1,
+				Username: "test_user",
+			},
+			Context: &commonpb.Context{
+				ProjectId: projectID.String(),
+			},
+		},
+		Name:      "test_task",
+		JobStatus: []string{"running"},
+		Paging: &commonpb.PagingRequest{
+			Page:     1,
+			PageSize: 10,
+		},
+	}
+
+	// 准备模拟返回的实体
+	result := &entity.TrainDetailEntity{
+		TrainID:   types.NewUUID(),
+		Name:      "test_task",
+		UserID:    1,
+		ProjectID: projectID,
+	}
+
+	results := []*entity.TrainDetailEntity{result}
+	var total int64 = 1
+
+	// 准备模拟返回的PB响应
+	pbList := &pb.TrainListResponse{
+		TrainId:   result.TrainID.String(),
+		Name:      "test_task",
+		UserId:    1,
+		ProjectId: projectID.String(),
+	}
+
+	// 设置模拟期望
+	suite.mockMgr.On("ListTasks", mock.Anything, mock.AnythingOfType("*common.TrainServiceQueryParams")).
+		Return(results, total, nil)
+	suite.mockMgr.On("ConvertToPBTrainList", result).Return(pbList)
+
+	// 执行测试
+	resp, err := suite.service.ListTrainTasks(ctx, req)
+
+	// 断言结果
+	suite.NoError(err)
+	suite.NotNil(resp)
+	suite.Equal(total, resp.Paging.Total)
+	suite.Len(resp.List, 1)
+
+	// 验证模拟调用
+	suite.mockMgr.AssertExpectations(suite.T())
+}
+
+func (suite *TrainServiceSuite) TestDeleteTrainTask_Success() {
+	// 准备测试数据
+	trainID := types.NewUUID()
+	projectID := types.NewUUID()
+	ctx := context.Background()
+	req := &pb.QueryTaskRequest{
+		Header: &commonpb.Header{
+			User: &commonpb.User{
+				Id:       1,
+				Username: "test_user",
+			},
+			Context: &commonpb.Context{
+				ProjectId: projectID.String(),
+			},
+		},
+		TrainId: trainID.String(),
+	}
+
+	// 准备模拟返回的实体
+	result := &entity.TrainDetailEntity{
+		TrainID:     trainID,
+		Name:        "test_task",
+		UserID:      1,
+		ProjectID:   projectID,
+		TrainStatus: int32(types.Succeed),
+	}
+
+	// 设置模拟期望
+	suite.mockMgr.On("GetTrainDetailLite", mock.Anything, trainID).Return(result, nil)
+	suite.mockMgr.On("DeleteTrainTask", mock.Anything, result).Return(nil)
+
+	// 执行测试
+	resp, err := suite.service.DeleteTrainTask(ctx, req)
+
+	// 断言结果
+	suite.NoError(err)
+	suite.NotNil(resp)
+
+	// 验证模拟调用
+	suite.mockMgr.AssertExpectations(suite.T())
+}
+
+func (suite *TrainServiceSuite) TestDeleteTrainTask_TaskNotFound() {
+	// 准备测试数据
+	trainID := types.NewUUID()
+	projectID := types.NewUUID()
+	ctx := context.Background()
+	req := &pb.QueryTaskRequest{
+		Header: &commonpb.Header{
+			User: &commonpb.User{
+				Id:       1,
+				Username: "test_user",
+			},
+			Context: &commonpb.Context{
+				ProjectId: projectID.String(),
+			},
+		},
+		TrainId: trainID.String(),
+	}
+
+	// 设置模拟期望
+	suite.mockMgr.On("GetTrainDetailLite", mock.Anything, trainID).
+		Return((*entity.TrainDetailEntity)(nil), errors.NewRPCError(codes.UnknownInternalError, "task not found"))
+
+	// 执行测试
+	resp, err := suite.service.DeleteTrainTask(ctx, req)
+
+	// 断言结果
+	suite.Error(err)
+	suite.Nil(resp)
+	suite.Equal(codes.GetTrainDetailFailed.Code, errors.ErrorCode(err).Code)
+
+	// 验证模拟调用
+	suite.mockMgr.AssertExpectations(suite.T())
+}
+
+func (suite *TrainServiceSuite) TestGetTrainTask_Success() {
+	// 准备测试数据
+	trainID := types.NewUUID()
+	projectID := types.NewUUID()
+	ctx := context.Background()
+	req := &pb.QueryTaskRequest{
+		Header: &commonpb.Header{
+			User: &commonpb.User{
+				Id:       1,
+				Username: "test_user",
+			},
+			Context: &commonpb.Context{
+				ProjectId: projectID.String(),
+			},
+		},
+		TrainId: trainID.String(),
+	}
+
+	// 准备模拟返回的实体
+	result := &entity.TrainDetailEntity{
+		TrainID:   trainID,
+		Name:      "test_task",
+		UserID:    1,
+		ProjectID: projectID,
+	}
+
+	// 准备模拟返回的PB响应
+	pbDetail := &pb.TrainDetailResponse{
+		TrainId:   trainID.String(),
+		Name:      "test_task",
+		UserId:    1,
+		ProjectId: projectID.String(),
+	}
+
+	// 准备模拟返回的指标数据
+	metricEntity := &entity.TrainMetricsDetailEntity{
+		TrainID: trainID,
+		Step:    100,
+		MetricsDetail: []byte(`{
+			"name": "loss",
+			"value": 0.95,
+			"step": 100,
+			"meta": null,
+			"timestamp": "1632123456"
+		}`),
+	}
+
+	metricsList := &[]entity.TrainMetricsDetailEntity{*metricEntity}
+
+	// 设置模拟期望，使用mock.Anything匹配任何context
+	suite.mockMgr.On("GetTrainDetail", mock.Anything, trainID).Return(result, nil)
+	suite.mockMgr.On("ConvertToPBTrainDetail", result).Return(pbDetail)
+	suite.mockMgr.On("GetTrainMetrics", mock.Anything, trainID, int32(10)).Return(metricsList, nil)
+
+	// 执行测试
+	resp, err := suite.service.GetTrainTask(ctx, req)
+
+	// 断言结果
+	suite.NoError(err)
+	suite.NotNil(resp)
+	suite.Equal(trainID.String(), resp.TrainId)
+	suite.Equal(pbDetail, resp.TrainDetail)
+
+	// 验证模拟调用
+	suite.mockMgr.AssertExpectations(suite.T())
+}
+
+func (suite *TrainServiceSuite) TestGetTrainTask_TaskNotFound() {
+	// 准备测试数据
+	trainID := types.NewUUID()
+	projectID := types.NewUUID()
+	ctx := context.Background()
+	req := &pb.QueryTaskRequest{
+		Header: &commonpb.Header{
+			User: &commonpb.User{
+				Id:       1,
+				Username: "test_user",
+			},
+			Context: &commonpb.Context{
+				ProjectId: projectID.String(),
+			},
+		},
+		TrainId: trainID.String(),
+	}
+
+	// 设置模拟期望，使用mock.Anything匹配任何context
+	suite.mockMgr.On("GetTrainDetail", mock.Anything, trainID).
+		Return((*entity.TrainDetailEntity)(nil), errors.NewRPCError(codes.UnknownInternalError, "task not found"))
+
+	// 执行测试
+	resp, err := suite.service.GetTrainTask(ctx, req)
+
+	// 断言结果
+	suite.Error(err)
+	suite.Nil(resp)
+	suite.Equal(codes.GetTrainDetailFailed.Code, errors.ErrorCode(err).Code)
+
+	// 验证模拟调用
+	suite.mockMgr.AssertExpectations(suite.T())
+}
+
+func (suite *TrainServiceSuite) TestGetTrainMetrics_Success() {
+	// 准备测试数据
+	trainID := types.NewUUID()
+	projectID := types.NewUUID()
+	ctx := context.Background()
+
+	req := &pb.GetTrainMetricsRequest{
+		Header: &commonpb.Header{
+			User: &commonpb.User{
+				Id:       1,
+				Username: "test_user",
+			},
+			Context: &commonpb.Context{
+				ProjectId: projectID.String(),
+			},
+		},
+		TrainId: trainID.String(),
+		Limit:   10,
+	}
+
+	// 准备模拟返回的实体列表
+	metricEntity := &entity.TrainMetricsDetailEntity{
+		TrainID: trainID,
+		Step:    100,
+		MetricsDetail: []byte(`{
+			"name": "loss",
+			"value": 0.95,
+			"step": 100,
+			"meta": null,
+			"timestamp": "1632123456"
+		}`),
+	}
+
+	metricsList := &[]entity.TrainMetricsDetailEntity{*metricEntity}
+
+	// 设置模拟期望，使用mock.Anything匹配任何参数
+	suite.mockMgr.On("GetTrainMetrics", mock.Anything, trainID, int32(10)).Return(metricsList, nil)
+
+	// 执行测试
+	resp, err := suite.service.GetTrainMetrics(ctx, req)
+
+	// 断言结果
+	suite.NoError(err)
+	suite.NotNil(resp)
+	suite.Len(resp.List, 1)
+
+	// 验证模拟调用
+	suite.mockMgr.AssertExpectations(suite.T())
+}
+
+func (suite *TrainServiceSuite) TestGetTrainMetricsByStep_Success() {
+	// 准备测试数据
+	trainID := types.NewUUID()
+	projectID := types.NewUUID()
+	ctx := context.Background()
+
+	req := &pb.GetTrainMetricsByStepRequest{
+		Header: &commonpb.Header{
+			User: &commonpb.User{
+				Id:       1,
+				Username: "test_user",
+			},
+			Context: &commonpb.Context{
+				ProjectId: projectID.String(),
+			},
+		},
+		TrainId: trainID.String(),
+		MinStep: 100,
+		MaxStep: 200,
+	}
+
+	// 准备模拟返回的实体列表
+	metricEntity := &entity.TrainMetricsDetailEntity{
+		TrainID: trainID,
+		Step:    150,
+		MetricsDetail: []byte(`{
+			"name": "loss",
+			"value": 0.95,
+			"step": 150,
+			"meta": null,
+			"timestamp": "1632123456"
+		}`),
+	}
+
+	metricsList := &[]entity.TrainMetricsDetailEntity{*metricEntity}
+
+	// 设置模拟期望，使用mock.Anything匹配任何参数
+	suite.mockMgr.On("GetTrainMetricsByStep", mock.Anything, trainID, int32(100), int32(200)).Return(metricsList, nil)
+
+	// 执行测试
+	resp, err := suite.service.GetTrainMetricsByStep(ctx, req)
+
+	// 断言结果
+	suite.NoError(err)
+	suite.NotNil(resp)
+	suite.Len(resp.List, 1)
 
 	// 验证模拟调用
 	suite.mockMgr.AssertExpectations(suite.T())

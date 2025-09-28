@@ -1,5 +1,5 @@
-// Package pytorch contains functions to build PyTorchJob templates for training tasks.
-package pytorch
+// Package finetune contains functions to build PyTorchJob templates for training tasks.
+package finetune
 
 import (
 	"encoding/json"
@@ -23,7 +23,7 @@ func buildMasterReplicaSpec(job *kubeflowv1.PyTorchJob, req *pb.CreateFinetunesT
 	job.Spec.PyTorchReplicaSpecs["Master"].Template.ObjectMeta.Labels = job.ObjectMeta.Labels
 
 	if err := buildModelAndDatasets(&job.Spec.PyTorchReplicaSpecs["Master"].Template.Spec.Volumes,
-		&job.Spec.PyTorchReplicaSpecs["Master"].Template.Spec.Containers[0].VolumeMounts, req, trainConfig.Basic.HostPathRoot, trainConfig.Basic.SimNtPath, trainConfig.Pod.PVCName, trainDetail); err != nil {
+		&job.Spec.PyTorchReplicaSpecs["Master"].Template.Spec.Containers[0].VolumeMounts, req, trainConfig.Basic.Root, trainConfig.Basic.SimNtPath, trainConfig.Pod.PVCName, trainDetail); err != nil {
 		log.Errorf("[Kubeflow Template] Failed to set Master model mounts: %v", err)
 		return fmt.Errorf("failed to set Master model mounts: %w", err)
 	}
@@ -48,8 +48,8 @@ func buildMasterReplicaSpec(job *kubeflowv1.PyTorchJob, req *pb.CreateFinetunesT
 			log.Errorf("[Kubeflow Template] Failed to set Master affinity: %v", err)
 			return fmt.Errorf("failed to set Master affinity: %w", err)
 		}
-		buildSecurityContext(&job.Spec.PyTorchReplicaSpecs["Master"].Template.Spec.Containers[0].SecurityContext)
 
+		buildSecurityContext(&job.Spec.PyTorchReplicaSpecs["Master"].Template.Spec.Containers[0].SecurityContext)
 	}
 
 	return nil
@@ -62,7 +62,7 @@ func buildWorkerReplicaSpec(job *kubeflowv1.PyTorchJob, req *pb.CreateFinetunesT
 	job.Spec.PyTorchReplicaSpecs["Worker"].Template.ObjectMeta.Labels = job.ObjectMeta.Labels
 
 	if err := buildModelAndDatasets(&job.Spec.PyTorchReplicaSpecs["Worker"].Template.Spec.Volumes,
-		&job.Spec.PyTorchReplicaSpecs["Worker"].Template.Spec.Containers[0].VolumeMounts, req, trainConfig.Basic.HostPathRoot, trainConfig.Basic.SimNtPath, trainConfig.Pod.PVCName, trainDetail); err != nil {
+		&job.Spec.PyTorchReplicaSpecs["Worker"].Template.Spec.Containers[0].VolumeMounts, req, trainConfig.Basic.Root, trainConfig.Basic.SimNtPath, trainConfig.Pod.PVCName, trainDetail); err != nil {
 		log.Errorf("[Kubeflow Template] Failed to set Worker model mounts: %v", err)
 		return fmt.Errorf("failed to set Worker model mounts: %w", err)
 	}
@@ -90,7 +90,6 @@ func buildWorkerReplicaSpec(job *kubeflowv1.PyTorchJob, req *pb.CreateFinetunesT
 			return fmt.Errorf("failed to set Master affinity: %w", err)
 		}
 		buildSecurityContext(&job.Spec.PyTorchReplicaSpecs["Worker"].Template.Spec.Containers[0].SecurityContext)
-
 	}
 
 	return nil
