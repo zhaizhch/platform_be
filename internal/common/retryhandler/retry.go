@@ -1,6 +1,7 @@
 package retryhandler
 
 import (
+	"errors"
 	"time"
 )
 
