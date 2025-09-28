@@ -642,13 +642,20 @@ func determineOwnerTypeAndID(
 //
 // 参数:
 //   - userID: 用户ID
-//   - orgUUID: 组织UUID
-//   - projectUUID: 项目UUID
+//   - orgUUID: 组织UUID（可选，为空UUID时不检查组织级权限）
+//   - projectUUID: 项目UUID（可选，为空UUID时不检查项目级权限）
 //   - permission: 需要检查的权限类型
+//
+// 注意: orgUUID 和 projectUUID 不能同时为空
 //
 // 返回:
 //   - error: 如果没有权限或检查失败，返回相应的错误；否则返回nil
-func checkModelPermission(userID int64, orgUUID, projectUUID types.UUID, permission string) error {
+func checkModelPermission(userID int64, orgUUID types.UUID, projectUUID types.UUID, permission string) error {
+	// 验证参数：orgUUID 和 projectUUID 不能同时为空
+	if orgUUID.IsEmpty() && projectUUID.IsEmpty() {
+		return errors.NewRPCErrorf(codes.InvalidArguments, "orgUUID and projectUUID cannot both be empty")
+	}
+
 	_ = userID
 	_ = orgUUID
 	_ = projectUUID
@@ -663,12 +670,17 @@ func checkModelPermission(userID int64, orgUUID, projectUUID types.UUID, permiss
 
 	//nolint:gocritic // 验证当前组织和项目是否在允许的列表中
 	// for _, orgUnit := range allowedOrgUnits {
-	//	if (orgUnit.Type == types.OrgUnitTypeOrganization && orgUnit.ID == orgUUID) ||
-	//		(orgUnit.Type == types.OrgUnitTypeProject && orgUnit.ID == projectUUID) {
-	//		return nil // 有权限
+	//	// 检查组织级权限（如果提供了 orgUUID）
+	//	if !orgUUID.IsEmpty() && orgUnit.Type == types.OrgUnitTypeOrganization && orgUnit.ID == orgUUID {
+	//		return nil // 有组织级权限
+	//	}
+	//	// 检查项目级权限（如果提供了 projectUUID）
+	//	if !projectUUID.IsEmpty() && orgUnit.Type == types.OrgUnitTypeProject && orgUnit.ID == projectUUID {
+	//		return nil // 有项目级权限
 	//	}
 	// }
 
+	// return errors.NewRPCErrorf(codes.PermissionDenied,
 	//	"insufficient permission to perform this operation in the specified organization/project")
 }
 

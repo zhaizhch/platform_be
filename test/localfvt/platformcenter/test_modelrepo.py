@@ -403,3 +403,144 @@ class TestModelRepo:
             print(f"Test failed with exception: {e}")
             traceback.print_exc()
             raise
+
+    @pytest.mark.regression
+    def test_get_model_with_revisions_debug(self, ctx):
+        """专门测试获取模型详情时 include_revisions=true 的场景，用于调试 revision 为空的问题"""
+        try:
+            print("Starting debug test for GetModel with include_revisions=true...")
+
+            # 构建认证头
+            basic_auth_header = header.get_basic_auth_header("admin", "admin")
+
+            # 添加组织ID和项目ID到header
+            request_header = header.get_request_header(
+                organization="0198cc42-c677-7928-a767-5b6839c261fc",
+                project="1198cc42-c677-7928-a767-5b6839c261fc"
+            )
+
+            # 合并认证头和请求头
+            full_header = {**basic_auth_header, **request_header}
+
+            # 获取PlatformCenter服务器的HTTP客户端并启动服务
+            print("Getting PlatformCenter server...")
+            platform_server = ctx.grpc_server("PlatformCenter")
+            print(f"Platform server: {platform_server}")
+
+            # 启动 PlatformCenter 服务
+            print("Starting PlatformCenter service...")
+            platform_server.start()
+            print("PlatformCenter service started successfully")
+
+            print("Getting HTTP client...")
+            client = platform_server.client(endpoint="restful")
+            print(f"HTTP client: {client}")
+
+            # 使用测试数据中的真实模型ID
+            test_model_ids = [
+                "5d6367c2-17a8-4d2a-b9ce-dd070229e442",  # Qwen2.5-7B-Instruct (主要测试)
+                "26dc0915-25fe-4100-a8d9-73ad1edc36d9",  # BGE-M3 (备用测试)
+                "5889c803-be60-4075-9fcf-d4b5325dc780",  # BGE-Reranker-v2-M3 (备用测试)
+            ]
+
+            for i, model_id in enumerate(test_model_ids):
+                print(f"\n=== Debug Test {i+1}: Get Model {model_id} with include_revisions=true ===")
+                
+                # 测试获取模型详情（包含 revisions）
+                status, headers_resp, body = client.get(
+                    f"/api/v2/models/{model_id}?include_revisions=true",
+                    headers=full_header
+                )
+
+                print(f"Request URL: /api/v2/models/{model_id}?include_revisions=true")
+                print(f"Response Status: {status}")
+                print(f"Response Headers: {headers_resp}")
+                print(f"Response Body Type: {type(body)}")
+                print(f"Response Body: {body}")
+
+                # 详细分析响应体结构
+                if body is not None:
+                    print("\n--- Detailed Response Analysis ---")
+                    
+                    # 检查是否有 model 字段
+                    if hasattr(body, 'model'):
+                        model = body.model
+                        print(f"Model ID: {getattr(model, 'id', 'NOT_FOUND')}")
+                        print(f"Model Name: {getattr(model, 'name', 'NOT_FOUND')}")
+                        print(f"Model Type: {getattr(model, 'type', 'NOT_FOUND')}")
+                        
+                        # 重点检查 revisions 字段
+                        if hasattr(model, 'revisions'):
+                            revisions = model.revisions
+                            print(f"Revisions Field Type: {type(revisions)}")
+                            print(f"Revisions Field Value: {revisions}")
+                            
+                            if revisions is None:
+                                print("❌ ISSUE FOUND: revisions field is None")
+                            elif isinstance(revisions, list):
+                                print(f"Revisions List Length: {len(revisions)}")
+                                if len(revisions) == 0:
+                                    print("❌ ISSUE FOUND: revisions list is empty")
+                                else:
+                                    print("✓ Revisions list contains data:")
+                                    for j, revision in enumerate(revisions):
+                                        print(f"  Revision {j+1}:")
+                                        print(f"    ID: {getattr(revision, 'id', 'NOT_FOUND')}")
+                                        print(f"    Name: {getattr(revision, 'name', 'NOT_FOUND')}")
+                                        print(f"    Status: {getattr(revision, 'status', 'NOT_FOUND')}")
+                                        print(f"    Model ID: {getattr(revision, 'model_id', 'NOT_FOUND')}")
+                            elif isinstance(revisions, str):
+                                if revisions == "":
+                                    print("❌ ISSUE FOUND: revisions field is empty string")
+                                else:
+                                    print(f"❌ UNEXPECTED: revisions field is string: '{revisions}'")
+                            else:
+                                print(f"❌ UNEXPECTED: revisions field type: {type(revisions)}")
+                        else:
+                            print("❌ ISSUE FOUND: model object has no 'revisions' attribute")
+                            print("Available model attributes:")
+                            if hasattr(model, '__dict__'):
+                                for attr in dir(model):
+                                    if not attr.startswith('_'):
+                                        print(f"  - {attr}: {getattr(model, attr, 'ERROR')}")
+                    else:
+                        print("❌ ISSUE FOUND: response body has no 'model' attribute")
+                        print("Available response attributes:")
+                        if hasattr(body, '__dict__'):
+                            for attr in dir(body):
+                                if not attr.startswith('_'):
+                                    print(f"  - {attr}: {getattr(body, attr, 'ERROR')}")
+
+                # 如果状态码不是 200，跳过后续测试
+                if status != 200:
+                    print(f"⚠️  Skipping model {model_id} due to non-200 status: {status}")
+                    continue
+
+                print(f"✓ Debug test for model {model_id} completed")
+
+            # 额外测试：对比不带 include_revisions 的请求
+            print(f"\n=== Comparison Test: Get Model WITHOUT include_revisions ===")
+            model_id = test_model_ids[0]  # 使用第一个测试ID
+            
+            status, _, body = client.get(
+                f"/api/v2/models/{model_id}",  # 不带 include_revisions 参数
+                headers=full_header
+            )
+
+            print(f"Request URL: /api/v2/models/{model_id}")
+            print(f"Response Status: {status}")
+            print(f"Response Body: {body}")
+
+            if status == 200 and body is not None and hasattr(body, 'model'):
+                model = body.model
+                if hasattr(model, 'revisions'):
+                    print(f"Revisions field (without include_revisions): {model.revisions}")
+                else:
+                    print("No revisions field when include_revisions is not specified")
+
+            print("\n=== Debug test for GetModel with revisions completed! ===")
+
+        except Exception as e:
+            print(f"Debug test failed with exception: {e}")
+            traceback.print_exc()
+            raise

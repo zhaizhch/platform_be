@@ -110,6 +110,64 @@ func (r *modelRevisionRepoImpl) GetModelRevisionByID(
 	return &revision, nil
 }
 
+// UpdateRevisionState 更新模型版本状态
+func (r *modelRevisionRepoImpl) UpdateRevisionState(
+	ctx context.Context,
+	tx *gorm.DB,
+	revisionID types.UUID,
+	state types.RevisionState,
+) error {
+	db := tx
+	if db == nil {
+		db = r.db
+	}
+
+	// 直接使用GORM更新revision状态
+	result := db.WithContext(ctx).
+		Model(&domain.ModelRevisionEntity{}).
+		Where("id = ?", revisionID).
+		Update("state", string(state))
+
+	if result.Error != nil {
+		return fmt.Errorf("failed to update revision state: %w", result.Error)
+	}
+
+	if result.RowsAffected == 0 {
+		return fmt.Errorf("no revision found for revision_id: %s", revisionID)
+	}
+
+	return nil
+}
+
+// UpdateRevisionSourceStatus 更新模型版本源状态
+func (r *modelRevisionRepoImpl) UpdateRevisionSourceStatus(
+	ctx context.Context,
+	tx *gorm.DB,
+	revisionID types.UUID,
+	status types.RevisionSourceStatus,
+) error {
+	db := tx
+	if db == nil {
+		db = r.db
+	}
+
+	// 直接使用GORM更新revision source状态
+	result := db.WithContext(ctx).
+		Model(&domain.ModelRevisionSourceEntity{}).
+		Where("revision_id = ?", revisionID).
+		Update("status", status)
+
+	if result.Error != nil {
+		return fmt.Errorf("failed to update revision source status: %w", result.Error)
+	}
+
+	if result.RowsAffected == 0 {
+		return fmt.Errorf("no revision source found for revision_id: %s", revisionID)
+	}
+
+	return nil
+}
+
 // GetFileStoragePathByModelAndRevision 根据模型ID和版本ID获取文件存储路径
 func (r *modelRevisionRepoImpl) GetFileStoragePathByModelAndRevision(
 	ctx context.Context,
@@ -207,7 +265,7 @@ func (r *modelRevisionRepoImpl) ListModelRevisions(
 		db = r.db
 	}
 
-	// 构建查询
+	// 构建查询 - 使用GORM的软删除机制
 	query := db.WithContext(ctx).Where("model_id = ?", modelUUID)
 
 	// 应用分页
@@ -228,6 +286,13 @@ func (r *modelRevisionRepoImpl) ListModelRevisions(
 	var revisions []*domain.ModelRevisionEntity
 	if err := query.Find(&revisions).Error; err != nil {
 		return nil, fmt.Errorf("failed to list revisions: %w", err)
+	}
+
+	// 添加调试日志
+	fmt.Printf("DEBUG: ListModelRevisions for model %s, found %d revisions\n", modelUUID.String(), len(revisions))
+	for i, rev := range revisions {
+		fmt.Printf("DEBUG: Revision %d: ID=%s, Name=%s, State=%s, DeletedAt=%v\n",
+			i, rev.ID.String(), rev.Name, rev.State, rev.DeletedAt)
 	}
 
 	return revisions, nil

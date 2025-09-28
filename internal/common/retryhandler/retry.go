@@ -14,7 +14,6 @@ func Apply(retryableFunc RetryableFunc, opts ...Option) *Config {
 	}
 	config.retryableFunc = retryableFunc
 	return config
-
 }
 
 func newDefaultRetryConfig() *Config {
@@ -32,10 +31,16 @@ func newDefaultRetryConfig() *Config {
 
 // IsRecoverable checks if error is an instance of `unrecoverableError`
 func IsRecoverable(err error) bool {
-	_, isUnrecoverable := err.(unrecoverableError)
+	var unrecoverableError unrecoverableError
+	isUnrecoverable := errors.As(err, &unrecoverableError)
 	return !isUnrecoverable
 }
 
 type unrecoverableError struct {
 	error
+}
+
+// Unrecoverable wraps an error in `unrecoverableError` struct
+func Unrecoverable(err error) error {
+	return unrecoverableError{err}
 }

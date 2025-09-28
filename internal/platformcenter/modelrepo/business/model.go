@@ -500,11 +500,13 @@ func (b *modelBusiness) GetModel(ctx context.Context, req *api.GetModelRequest) 
 			listReq := &api.ListModelRevisionsRequest{
 				ModelID: req.ModelID,
 			}
+			zap.S().Infof("DEBUG: Getting revisions for model %s", req.ModelID)
 			revisionEntities, listRevisionsErr := b.revisionRepo.ListModelRevisions(ctx, tx, listReq)
 			if listRevisionsErr != nil {
 				// 版本查询失败不应该影响模型基本信息的返回，记录警告日志
 				zap.S().Warnf("Failed to get revisions for model %s: %v", req.ModelID, listRevisionsErr)
 			} else {
+				zap.S().Infof("DEBUG: Found %d revision entities for model %s", len(revisionEntities), req.ModelID)
 				// 转换版本实体为API格式
 				apiRevisions := make([]*api.ModelRevision, len(revisionEntities))
 				for i, revisionEntity := range revisionEntities {
@@ -517,6 +519,7 @@ func (b *modelBusiness) GetModel(ctx context.Context, req *api.GetModelRequest) 
 					apiRevisions[i] = apiRevision
 				}
 				apiModel.Revisions = apiRevisions
+				zap.S().Infof("DEBUG: Set %d API revisions for model %s", len(apiRevisions), req.ModelID)
 			}
 		}
 

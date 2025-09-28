@@ -16,20 +16,39 @@ import (
 )
 
 // ListModelRevisions 获取指定模型的所有版本列表
+// 这是模型版本管理的核心查询接口，支持分页查询指定模型的所有版本
+//
+// 业务流程:
+// 1. 参数验证 - 验证请求参数的完整性和有效性
+// 2. 协议转换 - 将 gRPC protobuf 请求转换为内部 API 层请求
+// 3. 业务处理 - 调用业务逻辑层进行模型版本列表查询
+// 4. 响应转换 - 将业务层响应转换为 gRPC protobuf 响应
+//
+// 参数:
+//   - ctx: 请求上下文，包含用户认证信息和超时控制
+//   - req: gRPC 查询模型版本列表请求，包含模型ID和分页参数
+//
+// 返回:
+//   - *pb.ListModelRevisionsResponse: 查询成功响应，包含版本列表和分页信息
+//   - error: 查询失败时的错误信息
 func (s *ModelRepoService) ListModelRevisions(
 	ctx context.Context,
 	req *pb.ListModelRevisionsRequest,
 ) (*pb.ListModelRevisionsResponse, error) {
+	// 第一步：参数验证
+	// 确保请求参数的完整性，防止空指针异常
 	if req == nil {
-		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "request is nil")
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "request cannot be empty")
 	}
+
+	// 将请求头写入上下文，供业务层通过 HeaderFromContext 获取
 	if req.Header != nil {
 		ctx = types.WithHeader(ctx, req.Header)
 	} else {
 		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "header is required")
 	}
 
-	// 获取用户信息
+	// 第二步：使用GetHeaderInfo一步解析用户信息、组织ID和项目ID
 	header, ok := types.HeaderFromContext(ctx)
 	if !ok {
 		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
@@ -37,18 +56,30 @@ func (s *ModelRepoService) ListModelRevisions(
 
 	userID, orgUUID, projectUUID, _ := types.GetHeaderInfo(header)
 
-	// 权限检查
+	// 第三步：基本权限检查
+	// 在handler层进行基本权限验证，快速屏蔽非授权操作
 	if err := checkModelPermission(userID, orgUUID, projectUUID, types.ModelPermissionView); err != nil {
 		return nil, err
 	}
 
-	// 转换protobuf请求到API请求
+	// 转换UUID为字符串
+	orgID := orgUUID.String()
+	projectID := projectUUID.String()
+
+	zap.S().Infof("ListModelRevisions: userID=%d, orgID=%s, projectID=%s, modelID=%s",
+		userID, orgID, projectID, req.ModelId)
+
+	// 第四步：协议转换
+	// 将 gRPC protobuf 请求转换为内部 API 层请求结构
+	// 这一层转换隔离了外部协议和内部实现，提供了更好的可维护性
 	apiReq := &api.ListModelRevisionsRequest{
 		ModelID: req.ModelId,
 		Paging:  req.Paging,
 	}
 
-	// 调用业务逻辑
+	// 第五步：业务处理
+	// 调用业务逻辑层进行模型版本列表查询
+	// 业务层负责条件构建、分页处理、数据查询等核心逻辑
 	apiResp, err := s.revisionBusiness.ListModelRevisions(ctx, apiReq)
 	if err != nil {
 		// 检查是否已经是RPC Error
@@ -59,7 +90,8 @@ func (s *ModelRepoService) ListModelRevisions(
 		return nil, errors.NewRPCErrorf(codes.ModelRepoRevisionListFailed, "failed to list model revisions: %v", err)
 	}
 
-	// 转换API响应到protobuf响应
+	// 第六步：响应转换
+	// 将业务层响应转换为 gRPC protobuf 响应格式
 	pbRevisions := make([]*pb.ModelRevision, len(apiResp.Revisions))
 	for i, revision := range apiResp.Revisions {
 		// 转换时间戳
@@ -100,20 +132,44 @@ func (s *ModelRepoService) ListModelRevisions(
 }
 
 // CreateModelRevision 为指定模型创建新版本
+// 这是模型版本管理的核心创建接口，支持多种导入方式创建新版本
+//
+// 业务流程:
+// 1. 参数验证 - 验证请求参数的完整性和有效性
+// 2. 协议转换 - 将 gRPC protobuf 请求转换为内部 API 层请求
+// 3. 业务处理 - 调用业务逻辑层进行版本创建和导入处理
+// 4. 响应转换 - 将业务层响应转换为 gRPC protobuf 响应
+//
+// 支持的导入方式:
+// - DOWNLOAD: 从外部平台（如 HuggingFace、ModelScope）下载模型
+// - MANUAL_UPLOAD: 手动复制已有文件到指定路径
+// - SAVE_AS: 将现有模型另存为新版本
+//
+// 参数:
+//   - ctx: 请求上下文，包含用户认证信息和超时控制
+//   - req: gRPC 创建模型版本请求，包含模型ID和版本信息
+//
+// 返回:
+//   - *pb.CreateModelRevisionResponse: 创建成功响应，包含新创建的版本ID
+//   - error: 创建失败时的错误信息
 func (s *ModelRepoService) CreateModelRevision(
 	ctx context.Context,
 	req *pb.CreateModelRevisionRequest,
 ) (*pb.CreateModelRevisionResponse, error) {
+	// 第一步：参数验证
+	// 确保请求参数的完整性，防止空指针异常
 	if req == nil {
-		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "request is nil")
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "request cannot be empty")
 	}
+
+	// 将请求头写入上下文，供业务层通过 HeaderFromContext 获取
 	if req.Header != nil {
 		ctx = types.WithHeader(ctx, req.Header)
 	} else {
 		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "header is required")
 	}
 
-	// 获取用户信息
+	// 第二步：使用GetHeaderInfo一步解析用户信息、组织ID和项目ID
 	header, ok := types.HeaderFromContext(ctx)
 	if !ok {
 		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
@@ -121,11 +177,22 @@ func (s *ModelRepoService) CreateModelRevision(
 
 	userID, orgUUID, projectUUID, _ := types.GetHeaderInfo(header)
 
-	// 权限检查
+	// 第三步：基本权限检查
+	// 在handler层进行基本权限验证，快速屏蔽非授权操作
 	if err := checkModelPermission(userID, orgUUID, projectUUID, types.ModelPermissionCreate); err != nil {
 		return nil, err
 	}
 
+	// 转换UUID为字符串
+	orgID := orgUUID.String()
+	projectID := projectUUID.String()
+
+	zap.S().Infof("CreateModelRevision: userID=%d, orgID=%s, projectID=%s, modelID=%s, revisionName=%s",
+		userID, orgID, projectID, req.ModelId, req.RevisionInfo.Name)
+
+	// 第四步：协议转换
+	// 将 gRPC protobuf 请求转换为内部 API 层请求结构
+	// 这一层转换隔离了外部协议和内部实现，提供了更好的可维护性
 	var descPtr *string
 	if req.RevisionInfo.Description != nil {
 		descPtr = req.RevisionInfo.Description
@@ -149,6 +216,9 @@ func (s *ModelRepoService) CreateModelRevision(
 		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "revision validation failed: %v", err)
 	}
 
+	// 第五步：业务处理
+	// 调用业务逻辑层进行版本创建和导入处理
+	// 业务层负责数据验证、事务管理、数据持久化等核心逻辑
 	apiResp, err := s.revisionBusiness.CreateModelRevision(ctx, apiReq)
 	if err != nil {
 		// 检查是否已经是RPC Error
@@ -158,24 +228,46 @@ func (s *ModelRepoService) CreateModelRevision(
 		// 如果不是RPC Error，包装成RPC Error
 		return nil, errors.NewRPCErrorf(codes.ModelRepoRevisionCreateFailed, "failed to create model revision: %v", err)
 	}
+
+	// 第六步：响应转换
+	// 将业务层响应转换为 gRPC protobuf 响应格式
 	return &pb.CreateModelRevisionResponse{RevisionId: apiResp.RevisionID}, nil
 }
 
 // RedownloadRevision 重新下载版本
+// 重新触发指定模型版本的下载流程，适用于下载失败或需要更新的场景
+//
+// 业务流程:
+// 1. 参数验证 - 验证请求参数的完整性和有效性
+// 2. 协议转换 - 将 gRPC protobuf 请求转换为内部 API 层请求
+// 3. 业务处理 - 调用业务逻辑层重新触发下载流程
+// 4. 响应转换 - 返回操作结果
+//
+// 参数:
+//   - ctx: 请求上下文，包含用户认证信息和超时控制
+//   - req: gRPC 重新下载版本请求，包含模型ID和版本ID
+//
+// 返回:
+//   - *common.SuccessResponse: 操作成功响应
+//   - error: 操作失败时的错误信息
 func (s *ModelRepoService) RedownloadRevision(
 	ctx context.Context,
 	req *pb.RedownloadRevisionRequest,
 ) (*common.SuccessResponse, error) {
+	// 第一步：参数验证
+	// 确保请求参数的完整性，防止空指针异常
 	if req == nil {
-		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "request is nil")
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "request cannot be empty")
 	}
+
+	// 将请求头写入上下文，供业务层通过 HeaderFromContext 获取
 	if req.Header != nil {
 		ctx = types.WithHeader(ctx, req.Header)
 	} else {
 		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "header is required")
 	}
 
-	// 获取用户信息
+	// 第二步：使用GetHeaderInfo一步解析用户信息、组织ID和项目ID
 	header, ok := types.HeaderFromContext(ctx)
 	if !ok {
 		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
@@ -183,15 +275,29 @@ func (s *ModelRepoService) RedownloadRevision(
 
 	userID, orgUUID, projectUUID, _ := types.GetHeaderInfo(header)
 
-	// 权限检查
+	// 第三步：基本权限检查
+	// 在handler层进行基本权限验证，快速屏蔽非授权操作
 	if err := checkModelPermission(userID, orgUUID, projectUUID, types.ModelPermissionModify); err != nil {
 		return nil, err
 	}
 
+	// 转换UUID为字符串
+	orgID := orgUUID.String()
+	projectID := projectUUID.String()
+
+	zap.S().Infof("RedownloadRevision: userID=%d, orgID=%s, projectID=%s, modelID=%s, revisionID=%s",
+		userID, orgID, projectID, req.ModelId, req.RevisionId)
+
+	// 第四步：协议转换
+	// 将 gRPC protobuf 请求转换为内部 API 层请求结构
 	apiReq := &api.RedownloadRevisionRequest{
 		ModelRevisionIdentifier: api.ModelRevisionIdentifier{ModelID: req.ModelId, RevisionID: req.RevisionId},
 	}
-	if err := s.revisionBusiness.RedownloadRevision(ctx, apiReq); err != nil {
+
+	// 第五步：业务处理
+	// 调用业务逻辑层重新触发版本下载流程
+	err := s.revisionBusiness.RedownloadRevision(ctx, apiReq)
+	if err != nil {
 		// 检查是否已经是RPC Error
 		if errors.IsRPCError(err) {
 			return nil, err
@@ -199,24 +305,47 @@ func (s *ModelRepoService) RedownloadRevision(
 		// 如果不是RPC Error，包装成RPC Error
 		return nil, errors.NewRPCErrorf(codes.ModelRepoRevisionDownloadFailed, "failed to redownload revision: %v", err)
 	}
+
+	// 第六步：响应转换
+	// 返回操作成功响应
 	return &common.SuccessResponse{}, nil
 }
 
-// GetModelRevision 获取指定模型版本详情
+// GetModelRevision 获取模型版本详情
+// 根据模型ID和版本ID获取指定版本的详细信息，包括版本元数据、状态、文件信息等
+//
+// 业务流程:
+// 1. 参数验证 - 验证请求参数的完整性和有效性
+// 2. 权限检查 - 验证用户对指定模型的读取权限
+// 3. 协议转换 - 将 gRPC protobuf 请求转换为内部 API 层请求
+// 4. 业务处理 - 调用业务逻辑层获取版本详情
+// 5. 响应转换 - 将业务层响应转换为 gRPC protobuf 响应格式
+//
+// 参数:
+//   - ctx: 请求上下文，包含用户认证信息和超时控制
+//   - req: gRPC 获取模型版本请求，包含模型ID和版本ID
+//
+// 返回:
+//   - *pb.GetModelRevisionResponse: 模型版本详情响应
+//   - error: 操作失败时的错误信息
 func (s *ModelRepoService) GetModelRevision(
 	ctx context.Context,
 	req *pb.GetModelRevisionRequest,
 ) (*pb.GetModelRevisionResponse, error) {
+	// 第一步：参数验证
+	// 确保请求参数的完整性，防止空指针异常
 	if req == nil {
-		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "request is nil")
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "request cannot be empty")
 	}
+
+	// 将请求头写入上下文，供业务层通过 HeaderFromContext 获取
 	if req.Header != nil {
 		ctx = types.WithHeader(ctx, req.Header)
 	} else {
 		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "header is required")
 	}
 
-	// 获取用户信息
+	// 第二步：使用GetHeaderInfo一步解析用户信息、组织ID和项目ID
 	header, ok := types.HeaderFromContext(ctx)
 	if !ok {
 		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
@@ -224,14 +353,30 @@ func (s *ModelRepoService) GetModelRevision(
 
 	userID, orgUUID, projectUUID, _ := types.GetHeaderInfo(header)
 
-	// 权限检查
+	// 第三步：基本权限检查
+	// 在handler层进行基本权限验证，快速屏蔽非授权操作
 	if err := checkModelPermission(userID, orgUUID, projectUUID, types.ModelPermissionView); err != nil {
 		return nil, err
 	}
 
+	// 转换UUID为字符串
+	orgID := orgUUID.String()
+	projectID := projectUUID.String()
+
+	zap.S().Infof("GetModelRevision: userID=%d, orgID=%s, projectID=%s, modelID=%s, revisionID=%s",
+		userID, orgID, projectID, req.ModelId, req.RevisionId)
+
+	// 第四步：协议转换
+	// 将 gRPC protobuf 请求转换为内部 API 层请求结构
+	// 这一层转换隔离了外部协议和内部实现，提供了更好的可维护性
+
 	apiReq := &api.GetModelRevisionRequest{
 		ModelRevisionIdentifier: api.ModelRevisionIdentifier{ModelID: req.ModelId, RevisionID: req.RevisionId},
 	}
+
+	// 第五步：业务处理
+	// 调用业务逻辑层获取模型版本详情
+	// 业务层负责数据查询、数据转换等核心逻辑
 	apiResp, err := s.revisionBusiness.GetModelRevision(ctx, apiReq)
 	if err != nil {
 		// 检查是否已经是RPC Error
@@ -242,6 +387,8 @@ func (s *ModelRepoService) GetModelRevision(
 		return nil, errors.NewRPCErrorf(codes.ModelRepoRevisionGetFailed, "failed to get model revision: %v", err)
 	}
 
+	// 第六步：响应转换
+	// 将业务层响应转换为 gRPC protobuf 响应格式
 	rev := apiResp.Revision
 	var availableAt *timestamppb.Timestamp
 	if rev.AvailableAt != nil {
@@ -270,6 +417,28 @@ func (s *ModelRepoService) GetModelRevision(
 }
 
 // BatchDeleteModelRevisions 批量删除模型版本
+// 批量删除指定模型的多个版本，支持部分成功的场景，返回删除失败的版本信息
+//
+// 业务流程:
+// 1. 参数验证 - 验证请求参数的完整性和有效性
+// 2. 权限检查 - 验证用户对指定模型的删除权限
+// 3. 协议转换 - 将 gRPC protobuf 请求转换为内部 API 层请求
+// 4. 业务处理 - 调用业务逻辑层进行批量删除操作
+// 5. 响应转换 - 将业务层响应转换为 gRPC protobuf 响应格式
+//
+// 特性:
+// - 支持批量操作，提高删除效率
+// - 部分成功机制：即使某些版本删除失败，其他版本仍可成功删除
+// - 详细的失败信息：返回每个失败版本的具体错误原因
+// - 事务安全：确保数据一致性
+//
+// 参数:
+//   - ctx: 请求上下文，包含用户认证信息和超时控制
+//   - req: gRPC 批量删除模型版本请求，包含模型ID和版本ID列表
+//
+// 返回:
+//   - *pb.BatchDeleteModelRevisionsResponse: 批量删除响应，包含成功标志和失败详情
+//   - error: 操作失败时的错误信息
 func (s *ModelRepoService) BatchDeleteModelRevisions(
 	ctx context.Context,
 	req *pb.BatchDeleteModelRevisionsRequest,
@@ -318,6 +487,33 @@ func (s *ModelRepoService) BatchDeleteModelRevisions(
 }
 
 // ShareModelRevision 分享模型版本
+// 将指定的模型版本分享到不同的范围（组织、项目或公开），创建新的模型和版本副本
+//
+// 业务流程:
+// 1. 参数验证 - 验证请求参数的完整性和有效性
+// 2. 权限检查 - 验证用户对指定模型的分享权限
+// 3. 协议转换 - 将 gRPC protobuf 请求转换为内部 API 层请求
+// 4. 业务处理 - 调用业务逻辑层进行模型版本分享操作
+// 5. 响应转换 - 将业务层响应转换为 gRPC protobuf 响应格式
+//
+// 分享机制:
+// - 支持多种分享范围：组织内分享、项目内分享、公开分享
+// - 创建新模型：在目标范围内创建新的模型实体
+// - 版本复制：将原版本的内容和元数据复制到新模型下
+// - 权限隔离：分享后的模型具有独立的权限管理
+//
+// 支持的分享范围:
+// - ORGANIZATION: 分享到指定组织
+// - PROJECT: 分享到指定项目
+// - PUBLIC: 公开分享
+//
+// 参数:
+//   - ctx: 请求上下文，包含用户认证信息和超时控制
+//   - req: gRPC 分享模型版本请求，包含原模型版本标识、分享范围和新模型信息
+//
+// 返回:
+//   - *pb.ShareModelRevisionResponse: 分享成功响应，包含新创建的模型ID和版本ID
+//   - error: 分享失败时的错误信息
 func (s *ModelRepoService) ShareModelRevision(
 	ctx context.Context,
 	req *pb.ShareModelRevisionRequest,
@@ -339,7 +535,7 @@ func (s *ModelRepoService) ShareModelRevision(
 
 	userID, orgUUID, projectUUID, _ := types.GetHeaderInfo(header)
 
-	// 权限检查
+	// 分享源区域的权限检查
 	if err := checkModelPermission(userID, orgUUID, projectUUID, types.ModelPermissionShare); err != nil {
 		return nil, err
 	}
@@ -358,6 +554,55 @@ func (s *ModelRepoService) ShareModelRevision(
 	var descPtr *string
 	if req.Description != nil {
 		descPtr = req.Description
+	}
+
+	// 分享目标区域的权限检查
+	// 根据shareScope的取值，判定是分享到平台，组织还是项目，
+	// 如果是平台，需要调用isAdmin查看是不是平台管理员
+	// 如果是组织，需要调用checkModelPermission，传入组织id，检查组织内是否有创建模型的权限
+	// 如果是项目，需要调用checkModelPermission，传入项目id，检查组织内是否有创建模型的权限
+	switch shareScope {
+	case types.ShareScopePublic:
+		// 公开分享需要平台管理员权限
+		isAdminUser, err := isAdmin(userID)
+		if err != nil {
+			return nil, errors.NewRPCErrorf(codes.PermissionDenied, "failed to check admin permission: %v", err)
+		}
+		if !isAdminUser {
+			return nil, errors.NewRPCErrorf(
+				codes.PermissionDenied,
+				"only platform administrators can share models publicly",
+			)
+		}
+	case types.ShareScopeOrganization:
+		// 组织分享需要在目标组织内有创建模型的权限
+		if scopeIDPtr == nil || *scopeIDPtr == "" {
+			return nil, errors.NewRPCErrorf(codes.InvalidArguments, "scope_id is required for organization share")
+		}
+		targetOrgUUID, err := types.ParseUUID(*scopeIDPtr)
+		if err != nil {
+			return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid organization id: %v", err)
+		}
+		// 检查在目标组织内是否有创建模型的权限
+		if err := checkModelPermission(userID, targetOrgUUID, types.UUID{}, types.ModelPermissionCreate); err != nil {
+			return nil, err
+		}
+	case types.ShareScopeProject:
+		// 项目分享需要在目标项目内有创建模型的权限
+		if scopeIDPtr == nil || *scopeIDPtr == "" {
+			return nil, errors.NewRPCErrorf(codes.InvalidArguments, "scope_id is required for project share")
+		}
+		targetProjectUUID, err := types.ParseUUID(*scopeIDPtr)
+		if err != nil {
+			return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid project id: %v", err)
+		}
+		// 检查在目标项目内是否有创建模型的权限
+		if err := checkModelPermission(userID, types.UUID{}, targetProjectUUID, types.ModelPermissionCreate); err != nil {
+			return nil, err
+		}
+	default:
+		// 不支持的分享范围，私人用户不可以作为分享目标
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "unsupported share scope: %s", shareScope)
 	}
 
 	// 3) 新模型信息（model_info）

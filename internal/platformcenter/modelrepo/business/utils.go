@@ -7,9 +7,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	commonerrors "gitlab.bjuci.io/platform-be/internal/common/errors"
+	"gitlab.bjuci.io/platform-be/internal/common/retryhandler"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
@@ -841,4 +843,69 @@ func (b *modelBusiness) getModelUnitLackedIDs(
 		}
 	}
 	return lackedIDs
+}
+
+// ============================================================================
+// 模型版本工具函数
+// ============================================================================
+
+// unmountModelWithRetry 调用unmount model同步函数，带重试逻辑
+// 用于卸载已挂载的模型文件，支持重试机制以提高成功率
+// 对于500错误不进行重试，因为这通常表示服务器端问题
+func (b *modelRevisionBusiness) unmountModelWithRetry(ctx context.Context, revision *domain.ModelRevisionEntity) error {
+	// 检查是否有挂载路径
+	if revision.FileMountPath == nil || *revision.FileMountPath == "" {
+		return nil // 没有挂载路径，无需卸载
+	}
+
+	// 获取header信息
+	header, ok := types.HeaderFromContext(ctx)
+	if !ok || header == nil {
+		return fmt.Errorf("header is required for unmount operation")
+	}
+
+	// 重试逻辑
+	const maxRetries = 3
+	var lastErr error
+
+	for i := 0; i < maxRetries; i++ {
+		// 调用worker client的UnmountModel方法，使用revisionID
+		unmountErr := b.workerClient.UnmountModel(ctx, header, &revision.ID, *revision.FileMountPath)
+		if unmountErr == nil {
+			return nil // 成功
+		}
+
+		lastErr = unmountErr
+
+		// 使用 retryhandler.IsRecoverable 检查错误是否可恢复
+		// 对于500错误，将其包装为不可恢复的错误
+		if isInternalServerError(unmountErr) {
+			return retryhandler.Unrecoverable(unmountErr) // 500错误标记为不可恢复
+		}
+
+		// 检查错误是否可恢复
+		if !retryhandler.IsRecoverable(unmountErr) {
+			return unmountErr // 不可恢复的错误直接返回
+		}
+
+		// 如果不是最后一次重试，等待一段时间后重试
+		if i < maxRetries-1 {
+			time.Sleep(time.Second * time.Duration(i+1))
+		}
+	}
+
+	return fmt.Errorf("unmount model failed after %d retries: %w", maxRetries, lastErr)
+}
+
+// isInternalServerError 检查错误是否为500内部服务器错误
+func isInternalServerError(err error) bool {
+	if err == nil {
+		return false
+	}
+
+	// 检查错误信息中是否包含500状态码相关信息
+	errMsg := err.Error()
+	return strings.Contains(errMsg, "500") ||
+		strings.Contains(errMsg, "Internal Server Error") ||
+		strings.Contains(errMsg, "internal server error")
 }

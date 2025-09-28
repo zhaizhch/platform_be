@@ -146,6 +146,16 @@ const (
 	ModelPermissionUse = "useModel"
 )
 
+// 模型分享范围常量
+const (
+	// ShareScopePublic 公开分享
+	ShareScopePublic = "public"
+	// ShareScopeOrganization 组织分享
+	ShareScopeOrganization = "organization"
+	// ShareScopeProject 项目分享
+	ShareScopeProject = "project"
+)
+
 // 文件和存储限制常量
 const (
 	// MaxModelTotalSize 模型总大小限制 (500GB)

@@ -128,4 +128,36 @@ type ModelRevisionRepo interface {
 		tx *gorm.DB,
 		modelID, revisionID types.UUID,
 	) (string, error)
+
+	// UpdateRevisionState 更新模型版本状态
+	// 直接更新数据库中版本记录的状态字段
+	// 参数:
+	//   - ctx: 上下文
+	//   - tx: 数据库连接或事务实例
+	//   - revisionID: 版本的UUID
+	//   - state: 新的版本状态
+	// 返回:
+	//   - error: 更新失败时的错误信息
+	UpdateRevisionState(
+		ctx context.Context,
+		tx *gorm.DB,
+		revisionID types.UUID,
+		state types.RevisionState,
+	) error
+
+	// UpdateRevisionSourceStatus 更新模型版本源状态
+	// 直接更新数据库中版本源记录的状态字段
+	// 参数:
+	//   - ctx: 上下文
+	//   - tx: 数据库连接或事务实例
+	//   - revisionID: 版本的UUID
+	//   - status: 新的版本源状态
+	// 返回:
+	//   - error: 更新失败时的错误信息
+	UpdateRevisionSourceStatus(
+		ctx context.Context,
+		tx *gorm.DB,
+		revisionID types.UUID,
+		status types.RevisionSourceStatus,
+	) error
 }

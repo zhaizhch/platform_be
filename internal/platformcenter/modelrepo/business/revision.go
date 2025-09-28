@@ -3,8 +3,6 @@ package business
 import (
 	"context"
 	stderrors "errors"
-	"fmt"
-	"strings"
 	"time"
 
 	interapi "gitlab.bjuci.io/platform-be/internal/api"
@@ -80,21 +78,6 @@ func (b *modelRevisionBusiness) CreateModelRevision(
 	if parseUUIDErr != nil {
 		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid model id: %v", parseUUIDErr)
 	}
-
-	// 权限校验 - 检查用户是否有权限在该模型下创建版本
-	userInfo := getUserInfoFromContext(ctx)
-	currentOrgID := getCurrentOrgIDFromContext(ctx)
-	currentProjectID := getCurrentProjectIDFromContext(ctx)
-
-	if userInfo == nil || userInfo["id"] == "" {
-		return nil, errors.NewRPCErrorf(codes.Unauthenticated, "user authentication required")
-	}
-
-	// TODO: 实现模型版本创建权限校验
-	// 需要检查用户是否有权限在指定模型下创建版本（通常需要写权限）
-	_ = userInfo
-	_ = currentOrgID
-	_ = currentProjectID
 
 	// 验证Manual upload时upload_estimated_size字段必须存在且格式正确
 	if req.Revision != nil && req.Revision.ImportMethod == types.ImportMethodManualUpload {
@@ -222,17 +205,6 @@ func (b *modelRevisionBusiness) GetModelRevision(
 		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid revision id: %v", parseUUIDErr)
 	}
 
-	// 权限校验 - 检查用户是否有权限访问该模型版本
-	userInfo := getUserInfoFromContext(ctx)
-	currentOrgID := getCurrentOrgIDFromContext(ctx)
-	currentProjectID := getCurrentProjectIDFromContext(ctx)
-
-	// TODO: 实现模型版本的权限校验
-	// 需要先获取版本信息，然后检查对应模型的访问权限
-	_ = userInfo
-	_ = currentOrgID
-	_ = currentProjectID
-
 	// 调用Repository层获取模型版本
 	entity, getRevisionErr := b.revisionRepo.GetModelRevisionByID(ctx, b.db, &uuid)
 	if getRevisionErr != nil {
@@ -245,6 +217,8 @@ func (b *modelRevisionBusiness) GetModelRevision(
 			getRevisionErr,
 		)
 	}
+
+	// TODO: 验证模型属于当前组织或项目
 
 	// 将Domain实体转换为API响应
 	apiRevision, mapperErr := b.revisionMapper.ToAPI(entity)
@@ -269,17 +243,6 @@ func (b *modelRevisionBusiness) ListModelRevisions(
 	if req == nil {
 		req = &api.ListModelRevisionsRequest{}
 	}
-
-	// 权限校验 - 添加权限过滤条件
-	userInfo := getUserInfoFromContext(ctx)
-	currentOrgID := getCurrentOrgIDFromContext(ctx)
-	currentProjectID := getCurrentProjectIDFromContext(ctx)
-
-	// TODO: 根据用户权限过滤可见的模型版本
-	// 需要在repo层查询时添加权限过滤条件
-	_ = userInfo
-	_ = currentOrgID
-	_ = currentProjectID
 
 	// 调用Repository层列出模型版本
 	entities, listRevisionsErr := b.revisionRepo.ListModelRevisions(ctx, b.db, req)
@@ -328,21 +291,6 @@ func (b *modelRevisionBusiness) DeleteModelRevision(ctx context.Context, id stri
 		return errors.NewRPCErrorf(codes.InvalidArguments, "invalid revision id: %v", parseUUIDErr)
 	}
 
-	// 权限校验 - 检查用户是否有权限删除该模型版本
-	userInfo := getUserInfoFromContext(ctx)
-	currentOrgID := getCurrentOrgIDFromContext(ctx)
-	currentProjectID := getCurrentProjectIDFromContext(ctx)
-
-	if userInfo == nil || userInfo["id"] == "" {
-		return errors.NewRPCErrorf(codes.Unauthenticated, "user authentication required")
-	}
-
-	// TODO: 实现模型版本删除权限校验
-	// 需要先获取版本信息，然后检查对应模型的删除权限
-	_ = userInfo
-	_ = currentOrgID
-	_ = currentProjectID
-
 	// 第一步：获取模型版本信息
 	revision, getErr := b.revisionRepo.GetModelRevisionByID(ctx, b.db, &uuid)
 	if getErr != nil {
@@ -356,8 +304,10 @@ func (b *modelRevisionBusiness) DeleteModelRevision(ctx context.Context, id stri
 		)
 	}
 
+	// TODO: 验证模型属于当前组织或项目
+
 	// 第二步：设置revision状态为Deleting
-	if updateStateErr := b.updateRevisionState(ctx, uuid, types.RevisionStateDeleting); updateStateErr != nil {
+	if updateStateErr := b.revisionRepo.UpdateRevisionState(ctx, nil, uuid, types.RevisionStateDeleting); updateStateErr != nil {
 		zap.L().Error("failed to update revision state to deleting",
 			zap.String("revision_id", id),
 			zap.Error(updateStateErr))
@@ -368,7 +318,7 @@ func (b *modelRevisionBusiness) DeleteModelRevision(ctx context.Context, id stri
 		)
 	}
 
-	// 第三步：调用unmount model同步函数清理文件
+	// 第三步：调用unmount model同步函数清理文件；清理source entry对应文件有定期批处理来做
 	unmountErr := b.unmountModelWithRetry(ctx, revision)
 	if unmountErr != nil {
 		return errors.NewRPCErrorf(
@@ -391,108 +341,6 @@ func (b *modelRevisionBusiness) DeleteModelRevision(ctx context.Context, id stri
 		zap.String("revision_id", id))
 
 	return nil
-}
-
-// updateRevisionState 更新revision的状态
-func (b *modelRevisionBusiness) updateRevisionState(
-	ctx context.Context,
-	revisionID types.UUID,
-	state types.RevisionState,
-) error {
-	_ = ctx
-	// 直接使用GORM更新revision状态
-	result := b.db.WithContext(ctx).
-		Model(&domain.ModelRevisionEntity{}).
-		Where("id = ?", revisionID).
-		Update("state", string(state))
-
-	if result.Error != nil {
-		return fmt.Errorf("failed to update revision state: %w", result.Error)
-	}
-
-	if result.RowsAffected == 0 {
-		return fmt.Errorf("no revision found for revision_id: %s", revisionID)
-	}
-
-	return nil
-}
-
-// updateRevisionSourceStatus 更新revision source的状态
-//
-//nolint:unused // TODO 后续会用到，暂时nolint
-func (b *modelRevisionBusiness) updateRevisionSourceStatus(
-	ctx context.Context,
-	revisionID types.UUID,
-	status types.RevisionSourceStatus,
-) error {
-	// 直接使用GORM更新revision source状态
-	result := b.db.WithContext(ctx).
-		Model(&domain.ModelRevisionSourceEntity{}).
-		Where("revision_id = ?", revisionID).
-		Update("status", status)
-
-	if result.Error != nil {
-		return fmt.Errorf("failed to update revision source status: %w", result.Error)
-	}
-
-	if result.RowsAffected == 0 {
-		return fmt.Errorf("no revision source found for revision_id: %s", revisionID)
-	}
-
-	return nil
-}
-
-// unmountModelWithRetry 调用unmount model同步函数，带重试逻辑
-func (b *modelRevisionBusiness) unmountModelWithRetry(ctx context.Context, revision *domain.ModelRevisionEntity) error {
-	// 检查是否有挂载路径
-	if revision.FileMountPath == nil || *revision.FileMountPath == "" {
-		return nil // 没有挂载路径，无需卸载
-	}
-
-	// 获取header信息
-	header, ok := types.HeaderFromContext(ctx)
-	if !ok || header == nil {
-		return fmt.Errorf("header is required for unmount operation")
-	}
-
-	// 重试逻辑
-	const maxRetries = 3
-	var lastErr error
-
-	for i := 0; i < maxRetries; i++ {
-		// 调用worker client的UnmountModel方法，使用revisionID
-		unmountErr := b.workerClient.UnmountModel(ctx, header, &revision.ID, *revision.FileMountPath)
-		if unmountErr == nil {
-			return nil // 成功
-		}
-
-		lastErr = unmountErr
-
-		// 检查是否为500错误
-		if isInternalServerError(unmountErr) {
-			return unmountErr // 500错误直接返回，不重试
-		}
-
-		// 如果不是最后一次重试，等待一段时间后重试
-		if i < maxRetries-1 {
-			time.Sleep(time.Second * time.Duration(i+1))
-		}
-	}
-
-	return fmt.Errorf("unmount model failed after %d retries: %w", maxRetries, lastErr)
-}
-
-// isInternalServerError 检查错误是否为500内部服务器错误
-func isInternalServerError(err error) bool {
-	if err == nil {
-		return false
-	}
-
-	// 检查错误信息中是否包含500状态码相关信息
-	errMsg := err.Error()
-	return strings.Contains(errMsg, "500") ||
-		strings.Contains(errMsg, "Internal Server Error") ||
-		strings.Contains(errMsg, "internal server error")
 }
 
 // GetFileStoragePathByModelAndRevision 根据模型ID和版本ID获取文件存储路径
@@ -519,7 +367,9 @@ func (b *modelRevisionBusiness) GetFileStoragePathByModelAndRevision(
 		return "", errors.NewRPCErrorf(codes.InvalidArguments, "invalid revision ID format: %v", parseRevisionUUIDErr)
 	}
 
-	// 调用Repository层获取文件存储路径
+	// TODO: 验证模型属于当前组织或项目
+
+	// 调用Repository层获取文件存储路径， TODO 先获取完整revision，判断模型是否属于当前组织或项目
 	fileStoragePath, getStoragePathErr := b.revisionRepo.GetFileStoragePathByModelAndRevision(
 		ctx,
 		b.db,
@@ -600,13 +450,6 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 		}
 	}
 
-	// 权限校验 - 检查用户是否有权限访问源模型版本
-	userInfo := getUserInfoFromContext(ctx)
-
-	if userInfo == nil || userInfo["id"] == "" {
-		return nil, errors.NewRPCErrorf(codes.Unauthenticated, "user authentication required")
-	}
-
 	// 开启事务
 	tx := b.db.Begin()
 	if tx.Error != nil {
@@ -658,6 +501,8 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 			getSourceRevisionErr,
 		)
 	}
+
+	// TODO: 验证模型版本权限属于当前组织或项目
 
 	// 2. 创建新模型
 	var newModelInfo *api.ModelInfo
@@ -715,7 +560,7 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 
 	// 根据分享范围设置 domain 实体的 OwnerType 和 OwnerID
 	switch req.ShareScope {
-	case "organization":
+	case types.ShareScopeOrganization:
 		if req.ScopeID != nil {
 			// 组织级别分享
 			newModelEntity.OwnerType = int32(types.OwnerTypeOrganization)
@@ -723,7 +568,7 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 			tx.Rollback()
 			return nil, errors.NewRPCErrorf(codes.InvalidArguments, "scope_id is required for organization share")
 		}
-	case "project":
+	case types.ShareScopeProject:
 		if req.ScopeID != nil {
 			// 项目级别分享
 			newModelEntity.OwnerType = int32(types.OwnerTypeProject)
@@ -731,12 +576,13 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 			tx.Rollback()
 			return nil, errors.NewRPCErrorf(codes.InvalidArguments, "scope_id is required for project share")
 		}
-	case "public":
+	case types.ShareScopePublic:
 		// 公开分享，设置为平台级别
 		newModelEntity.OwnerType = int32(types.OwnerTypePlatform)
 	default:
-		// 默认为当前用户的私有模型
-		newModelEntity.OwnerType = int32(types.OwnerTypeUser)
+		// 不支持的分享范围，私人用户不可以作为分享目标
+		tx.Rollback()
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "unsupported share scope: %s", req.ShareScope)
 	}
 
 	createdModel, createModelErr := b.modelRepo.CreateModel(ctx, tx, newModelEntity)
@@ -826,20 +672,7 @@ func (b *modelRevisionBusiness) RedownloadRevision(ctx context.Context, req *api
 		return errors.NewRPCErrorf(codes.InvalidArguments, "revision id is empty")
 	}
 
-	// 权限校验 - 检查用户是否有权限重新下载该版本
-	userInfo := getUserInfoFromContext(ctx)
-	currentOrgID := getCurrentOrgIDFromContext(ctx)
-	currentProjectID := getCurrentProjectIDFromContext(ctx)
-
-	if userInfo == nil || userInfo["id"] == "" {
-		return errors.NewRPCErrorf(codes.Unauthenticated, "user authentication required")
-	}
-
-	// TODO: 检查用户是否有权限访问和修改该模型版本
-	// 重新下载通常需要写权限
-	_ = userInfo
-	_ = currentOrgID
-	_ = currentProjectID
+	// TODO: 获取和验证模型版本属于当前组织或项目，验证状态是终态（不是下载中或者删除中）
 
 	// TODO: 实现重新下载版本的逻辑
 	// 这里需要根据实际的Repository接口来实现
@@ -974,20 +807,7 @@ func (b *modelRevisionBusiness) UpdateModelRevisionReadme(
 		return errors.NewRPCErrorf(codes.InvalidArguments, "invalid revision id: %v", parseRevisionUUIDErr)
 	}
 
-	// 权限校验 - 检查用户是否有权限修改该模型版本的README
-	userInfo := getUserInfoFromContext(ctx)
-	currentOrgID := getCurrentOrgIDFromContext(ctx)
-	currentProjectID := getCurrentProjectIDFromContext(ctx)
-
-	if userInfo == nil || userInfo["id"] == "" {
-		return errors.NewRPCErrorf(codes.Unauthenticated, "user authentication required")
-	}
-
-	// TODO: 实现模型版本README更新权限校验
-	// 需要检查用户是否有权限修改指定模型版本（通常需要写权限）
-	_ = userInfo
-	_ = currentOrgID
-	_ = currentProjectID
+	// TODO: 验证模型版本README更新权限属于当前组织或项目
 
 	// 获取现有的模型版本
 	existingRevision, getRevisionErr := b.revisionRepo.GetModelRevisionByID(ctx, b.db, &revisionUUID)
