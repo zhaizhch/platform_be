@@ -194,10 +194,10 @@ class GRpcServer(instance.Instance, instance.Startable, instance.HealthCheckable
             name=endpoint, cls=(GRpcEndpoint, HttpEndpoint))
         return endpoint.client(**kwargs)
 
-    def start(self):
+    def start(self, timeout=5):
         """ start the server """
         self._process.start()
-        self.wait_ready()
+        self.wait_ready(interval=0.2, timeout=timeout)
 
     def health(self):
         exposes = self.all_exposes()

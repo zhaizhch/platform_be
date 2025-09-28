@@ -25,7 +25,13 @@ class TestServingManager:
         #quotamanager.start()
 
         infercenter = ctx.grpc_server("InferCenter")
-        infercenter.start()
+        try:
+            infercenter.start(timeout=15)
+        except Exception as e:
+            # 查看服务日志
+            logs, _ = infercenter.info_log()
+            print("Service logs:", logs)
+            raise e
 
         client = infercenter.client(endpoint="restful")
 
@@ -112,7 +118,13 @@ class TestServingManager:
         #quotamanager.start()
 
         infercenter = ctx.grpc_server("InferCenter")
-        infercenter.start()
+        try:
+            infercenter.start(timeout=15)
+        except Exception as e:
+            # 查看服务日志
+            logs, _ = infercenter.info_log()
+            print("Service logs:", logs)
+            raise e
 
         client = infercenter.client(endpoint="restful")
 
@@ -162,7 +174,13 @@ class TestServingManager:
         #quotamanager.start()
 
         infercenter = ctx.grpc_server("InferCenter")
-        infercenter.start()
+        try:
+            infercenter.start(timeout=15)
+        except Exception as e:
+            # 查看服务日志
+            logs, _ = infercenter.info_log()
+            print("Service logs:", logs)
+            raise e
 
         client = infercenter.client(endpoint="restful")
 
@@ -319,7 +337,13 @@ class TestServingManager:
         platformcenter.start()
 
         infercenter = ctx.grpc_server("InferCenter")
-        infercenter.start()
+        try:
+            infercenter.start(timeout=15)
+        except Exception as e:
+            # 查看服务日志
+            logs, _ = infercenter.info_log()
+            print("Service logs:", logs)
+            raise e
 
         # 先创建100条记录
         creation_result = self._help_serving_task_concurrent_create(ctx, platform_auth_headers, precreated_orgs_and_projects, serving_test_task_template, 100)
@@ -486,7 +510,13 @@ class TestServingManager:
         #quotamanager.start()
 
         infercenter = ctx.grpc_server("InferCenter")
-        infercenter.start()
+        try:
+            infercenter.start(timeout=15)
+        except Exception as e:
+            # 查看服务日志
+            logs, _ = infercenter.info_log()
+            print("Service logs:", logs)
+            raise e
 
         client = infercenter.client(endpoint="restful")
 
@@ -559,7 +589,13 @@ class TestServingManager:
         #quotamanager.start()
 
         infercenter = ctx.grpc_server("InferCenter")
-        infercenter.start()
+        try:
+            infercenter.start(timeout=15)
+        except Exception as e:
+            # 查看服务日志
+            logs, _ = infercenter.info_log()
+            print("Service logs:", logs)
+            raise e
 
         client = infercenter.client(endpoint="restful")
 
@@ -669,7 +705,13 @@ class TestServingManager:
         #quotamanager.start()
 
         infercenter = ctx.grpc_server("InferCenter")
-        infercenter.start()
+        try:
+            infercenter.start(timeout=15)
+        except Exception as e:
+            # 查看服务日志
+            logs, _ = infercenter.info_log()
+            print("Service logs:", logs)
+            raise e
 
         client = infercenter.client(endpoint="restful")
 
