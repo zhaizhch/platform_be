@@ -49,12 +49,18 @@ class Process:
 
     def _get_env(self):
         """获取进程环境变量"""
-        env = os.environ.copy()
+        # 只保留最基本的环境变量
+        env = {
+            'PATH': os.environ.get('PATH', ''),
+            'HOME': os.environ.get('HOME', ''),
+        }
+
         if self._env:
             env.update(self._env)
+
         return env
 
-    def start(self):
+    def start(self, timeout=10):
         """ start the process """
         start_args = self._start_args()
         if self._shell:
