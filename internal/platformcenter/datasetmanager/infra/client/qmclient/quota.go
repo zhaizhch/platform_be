@@ -32,3 +32,25 @@ func QuotaDeduction(
 	_, _, _, _, _ = ctx, h, versionID, size, force
 	return true, nil
 }
+
+// QuotaCheck checks if there is sufficient quota for a given version.
+// Parameters:
+//   - ctx: context for the operation
+//   - h: header containing user and request context information
+//   - versionID: the ID of the version for which quota is being checked
+//   - size: the size of quota needed
+//
+// Returns:
+//   - bool: indicates if there is sufficient quota
+//   - error: any error that occurred during the quota check
+func QuotaCheck(
+	ctx context.Context,
+	h *common.Header,
+	versionID types.UUID,
+	size int64,
+) (success bool, err error) {
+	// TODO: wy Implement the actual quota check logic
+
+	_, _, _, _ = ctx, h, versionID, size
+	return true, nil
+}

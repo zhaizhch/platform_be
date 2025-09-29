@@ -10,7 +10,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/business"
-	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
 
 	"google.golang.org/protobuf/encoding/protojson"
@@ -78,13 +78,13 @@ func convertPreprocessJobToProto(jobWithNames *business.PreprocessJobWithNames) 
 }
 
 // convertQuotaToProto 将JSON格式的计算资源配额项转换为 ComputingQuotaItem 结构
-func convertQuotaToProto(computingQuotaItem datatypes.JSON) (*commonpb.ComputingQuotaItem, error) {
+func convertQuotaToProto(computingQuotaItem datatypes.JSON) (*pbcommon.ComputingQuotaItem, error) {
 	if len(computingQuotaItem) == 0 || string(computingQuotaItem) == "null" {
 		return nil, nil
 	}
 
 	// 创建一个空的 ComputingQuotaItem 结构
-	quotaItem := &commonpb.ComputingQuotaItem{}
+	quotaItem := &pbcommon.ComputingQuotaItem{}
 
 	// 使用 protojson.Unmarshal 将 JSON 转换为 protobuf 结构
 	if err := protojson.Unmarshal(computingQuotaItem, quotaItem); err != nil {
@@ -121,9 +121,9 @@ func convertCreateRequest(
 func convertDatasetModel(request *pb.CreateDatasetRequest) (*api.Dataset, error) {
 	dataset := &api.Dataset{
 		Name:       request.Dataset.Name,
-		Category:   request.Dataset.Category.String(),
-		Format:     request.Dataset.Format.String(),
-		Purpose:    request.Dataset.Purpose.String(),
+		Category:   convertDatasetCategory(request.Dataset.Category),
+		Format:     convertDatasetFormat(request.Dataset.Format),
+		Purpose:    convertPurposeFromPB(request.Dataset.Purpose),
 		SourceName: request.Dataset.SourceName,
 	}
 
@@ -233,7 +233,7 @@ func setHeaderInfo(entity *api.Dataset, request *pb.CreateDatasetRequest) error 
 }
 
 // convertDatasetResultToProto converts a DatasetDetailResult to a protobuf Dataset response
-func convertDatasetResultToProto(result *business.DatasetDetailResult, includeVersions bool) *pb.Dataset {
+func convertDatasetResultToProto(result *business.DatasetDetailResult, includeVersions bool) (*pb.Dataset, error) {
 	response := &pb.Dataset{
 		DatasetItem: &pb.DatasetListItem{
 			Id:             result.Dataset.ID.String(),
@@ -255,6 +255,19 @@ func convertDatasetResultToProto(result *business.DatasetDetailResult, includeVe
 	// Add available at if it exists
 	if result.Dataset.AvailableAt != nil {
 		response.DatasetItem.AvailableAt = result.Dataset.AvailableAt.Format(time.RFC3339)
+	}
+
+	// Convert tags if they exist
+	if len(result.Dataset.Tags) > 0 && string(result.Dataset.Tags) != "null" {
+		tags := make(map[string]string)
+		if err := json.Unmarshal(result.Dataset.Tags, &tags); err != nil {
+			return nil, fmt.Errorf(
+				"failed to unmarshal dataset tags for dataset %s: %w",
+				result.Dataset.ID.String(),
+				err,
+			)
+		}
+		response.Tags = tags
 	}
 
 	// Add versions if requested and available
@@ -281,7 +294,7 @@ func convertDatasetResultToProto(result *business.DatasetDetailResult, includeVe
 		}
 	}
 
-	return response
+	return response, nil
 }
 
 // convertDatasetVersionToProto converts a DatasetVersion to a protobuf DatasetVersion response
@@ -317,4 +330,87 @@ func convertDatasetVersionToProto(version *api.DatasetVersion) *pb.DatasetVersio
 	}
 
 	return response
+}
+
+// convertDatasetCategory 转换数据集分类
+func convertDatasetCategory(pbCategory pb.DatasetCategory) types.DatasetCategory {
+	switch pbCategory {
+	case pb.DatasetCategory_LLM_FT:
+		return types.DatasetCategoryLLMFT
+	case pb.DatasetCategory_CAT_OTHERS:
+		return types.DatasetCategoryOthers
+	default:
+		return types.DatasetCategoryOthers
+	}
+}
+
+// convertDatasetFormat 转换数据集格式
+func convertDatasetFormat(pbFormat pb.DatasetFormat) types.DatasetFormat {
+	switch pbFormat {
+	case pb.DatasetFormat_ALPACA_FT:
+		return types.DatasetFormatAlpacaFT
+	case pb.DatasetFormat_SHAREGPT_FT:
+		return types.DatasetFormatShareGPTFT
+	case pb.DatasetFormat_OPENAI_FT:
+		return types.DatasetFormatOpenAIFT
+	case pb.DatasetFormat_FMT_OTHERS:
+		return types.DatasetFormatOthers
+	default:
+		return types.DatasetFormatOthers
+	}
+}
+
+// convertOwnership 转换所有权类型
+func convertOwnership(pbOwnership pbcommon.Ownership) types.OwnerType {
+	switch pbOwnership {
+	case pbcommon.Ownership_PLATFORM:
+		return types.OwnerTypePlatform
+	case pbcommon.Ownership_ORGANIZATION:
+		return types.OwnerTypeOrganization
+	case pbcommon.Ownership_PROJECT:
+		return types.OwnerTypeProject
+	case pbcommon.Ownership_PERSONAL:
+		return types.OwnerTypeUser
+	default:
+		return types.OwnerTypeUser // 默认值
+	}
+}
+
+// convertPurposeFromPB 转换数据集用途从protobuf格式
+func convertPurposeFromPB(purpose pbcommon.WorkloadType) types.WorkloadType {
+	switch purpose {
+	case pbcommon.WorkloadType_TRAINING:
+		return types.WorkloadTypeTraining
+	case pbcommon.WorkloadType_INFER:
+		return types.WorkloadTypeInfer
+	case pbcommon.WorkloadType_DS_PREPROCESS:
+		return types.WorkloadTypeDsPreprocess
+	case pbcommon.WorkloadType_DISTRIBUTED_INFER:
+		return types.WorkloadTypeDistributdInfer
+	case pbcommon.WorkloadType_BATCH_INFER:
+		return types.WorkloadTypeBatchInfer
+	default:
+		return types.WorkloadTypeTraining // Default to TRAINING
+	}
+}
+
+// convertAddVersionRequest converts AddVersionRequest to business model
+// 转换AddVersionRequest到业务层模型
+func convertAddVersionRequest(request *pb.AddVersionRequest) *api.DatasetVersion {
+	version := &api.DatasetVersion{
+		Name:           request.Version.Name,
+		ImportMethod:   convertImportMethod(request.Version.ImportMethod),
+		InputSizeBytes: request.Version.Size,
+		Status:         types.DatasetVersionStateEmpty, // 初始状态
+		StoragePath:    "",                             // 初始为空
+	}
+
+	// Set optional description
+	if desc := request.Version.Description; desc != "" {
+		version.Description = &desc
+	}
+
+	// TODO: wy 对于手动复制导入方式，需要传comment到工单系统
+
+	return version
 }

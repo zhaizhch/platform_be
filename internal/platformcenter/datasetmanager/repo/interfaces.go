@@ -29,7 +29,7 @@ type DatasetRepoInterface interface {
 	Update(ctx context.Context, tx *gorm.DB, dataset *api.Dataset) error
 
 	// Delete 删除数据集
-	Delete(ctx context.Context, tx *gorm.DB, id string) error
+	Delete(ctx context.Context, tx *gorm.DB, id types.UUID) error
 
 	// CountByScope 按范围统计数据集
 	CountByScope(ctx context.Context, tx *gorm.DB, scopeType, scopeID string) (*api.DatasetCountResult, error)
@@ -54,24 +54,27 @@ type DatasetVersionRepoInterface interface {
 		paging types.Paging,
 	) ([]*api.DatasetVersion, int64, error)
 
+	// CountByDatasetID 根据数据集ID统计版本数量
+	CountByDatasetID(
+		ctx context.Context,
+		tx *gorm.DB,
+		datasetID types.UUID,
+	) (int64, error)
+
 	// Update 更新版本
 	Update(ctx context.Context, tx *gorm.DB, version *api.DatasetVersion) error
+
+	// Delete 删除版本
+	Delete(ctx context.Context, tx *gorm.DB, id types.UUID) error
 
 	// BatchDelete 批量删除版本
 	BatchDelete(ctx context.Context, tx *gorm.DB, ids []string) (*api.BatchDeletionResult, error)
 
 	// BatchGet 批量获取版本
-	BatchGet(ctx context.Context, tx *gorm.DB, versionIDs []*string) (*api.DatasetVersionBasic, error)
+	BatchGet(ctx context.Context, tx *gorm.DB, versionIDs []types.UUID) ([]*api.DatasetVersionBasic, error)
 
-	// ListVersionFiles 列出版本文件
-	ListVersionFiles(
-		ctx context.Context,
-		tx *gorm.DB,
-		datasetID string,
-		versionID string,
-		paging types.Paging,
-		path string,
-	) ([]*api.FileInfo, int, error)
+	// CountBySourceID 统计引用指定源ID的版本数量
+	CountBySourceID(ctx context.Context, tx *gorm.DB, sourceID types.UUID) (int64, error)
 }
 
 // DatasetVersionSourceRepoInterface 定义数据集版本源数据访问接口

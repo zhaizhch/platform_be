@@ -40,6 +40,46 @@ const (
 	DatasetVersionStateUploading DatasetVersionState = "UPLOADING"
 	// DatasetVersionStateAvailable 可用状态
 	DatasetVersionStateAvailable DatasetVersionState = "AVAILABLE"
+	// DatasetVersionStateCompleting 完成处理中状态
+	DatasetVersionStateCompleting DatasetVersionState = "COMPLETING"
 	// DatasetVersionStateCompleteFailed 完成操作失败状态
 	DatasetVersionStateCompleteFailed DatasetVersionState = "COMPLETE_FAILED"
+	// DatasetVersionStateQuotaPending 配额处理中状态
+	DatasetVersionStateQuotaPending DatasetVersionState = "QUOTA_PENDING"
+	// DatasetVersionStateQuotaApplyFailed 配额申请失败状态
+	DatasetVersionStateQuotaApplyFailed DatasetVersionState = "QUOTA_APPLY_FAILED"
+	// DatasetVersionStateQuotaDeductionFailed 配额扣减失败状态
+	DatasetVersionStateQuotaDeductionFailed DatasetVersionState = "QUOTA_DEDUCTION_FAILED"
+	// DatasetVersionStateDeleting 删除中状态
+	DatasetVersionStateDeleting DatasetVersionState = "DELETING"
+	// DatasetVersionStateFilesDeleted 文件已删除状态
+	DatasetVersionStateFilesDeleted DatasetVersionState = "FILES_DELETED"
+)
+
+// DatasetCategory 数据集分类枚举
+type DatasetCategory string
+
+const (
+	// DatasetCategoryUnspecified 未指定分类
+	DatasetCategoryUnspecified DatasetCategory = "CATEGORY_UNSPECIFIED"
+	// DatasetCategoryLLMFT 大语言模型微调数据集
+	DatasetCategoryLLMFT DatasetCategory = "LLM_FT"
+	// DatasetCategoryOthers 其他类型数据集
+	DatasetCategoryOthers DatasetCategory = "OTHERS"
+)
+
+// DatasetFormat 数据集格式枚举
+type DatasetFormat string
+
+const (
+	// DatasetFormatUnspecified 未指定格式
+	DatasetFormatUnspecified DatasetFormat = "FORMAT_UNSPECIFIED"
+	// DatasetFormatAlpacaFT Alpaca微调格式
+	DatasetFormatAlpacaFT DatasetFormat = "ALPACA_FT"
+	// DatasetFormatShareGPTFT ShareGPT微调格式
+	DatasetFormatShareGPTFT DatasetFormat = "SHAREGPT_FT"
+	// DatasetFormatOpenAIFT OpenAI微调格式
+	DatasetFormatOpenAIFT DatasetFormat = "OPENAI_FT"
+	// DatasetFormatOthers 其他格式
+	DatasetFormatOthers DatasetFormat = "OTHERS"
 )

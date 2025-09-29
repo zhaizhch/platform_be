@@ -11,6 +11,7 @@ import (
 	commonerrors "gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/business"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
 )
@@ -94,17 +95,50 @@ func (s *DatasetManagerService) GetDataset(ctx context.Context, request *pb.GetD
 	}
 
 	// Convert business layer result to protobuf response
-	response := convertDatasetResultToProto(result, includeVersions)
+	response, err := convertDatasetResultToProto(result, includeVersions)
+	if err != nil {
+		logger.Errorf("Failed to convert dataset result to proto: %v", err)
+		return nil, commonerrors.NewRPCErrorf(codes.UnknownInternalError, "failed to convert dataset result: %v", err)
+	}
 	return response, nil
 }
 
-// UpdateDataset updates a specific dataset by ID
+// UpdateDataset updates information for a specific dataset
 func (s *DatasetManagerService) UpdateDataset(
 	ctx context.Context,
 	request *pb.UpdateDatasetRequest,
 ) (*pbcommon.SuccessResponse, error) {
-	_, _ = ctx, request
-	return nil, commonerrors.NewRPCError(codes.Unimplemented, "method UpdateDataset not implemented")
+	if err := types.ValidateHeader(request.Header, true, true, false, true); err != nil {
+		return nil, err
+	}
+
+	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+
+	// Log the incoming request for debugging and auditing
+	logger.Infof(
+		"UpdateDataset request received: dataset_id=%s, description:",
+		request.GetDatasetId(),
+		request.GetDescription(),
+	)
+
+	// TODO: wy 添加权限检查和project状态检查
+
+	// Prepare update info
+	updateInfo := &business.DatasetUpdateInfo{
+		Name:        request.GetName(),
+		Tags:        request.GetTags(),
+		Description: request.Description,
+	}
+
+	// Call business layer to update dataset
+	if err := s.datasetManager.UpdateDataset(ctx, request.Header, types.MustParseUUID(request.GetDatasetId()), updateInfo); err != nil {
+		logger.Errorf("Failed to update dataset: %v", err)
+		return nil, s.handleBusinessError(ctx, err)
+	}
+
+	return &pbcommon.SuccessResponse{Id: request.DatasetId}, nil
 }
 
 // DeleteDataset deletes a specific dataset by ID
@@ -112,8 +146,55 @@ func (s *DatasetManagerService) DeleteDataset(
 	ctx context.Context,
 	request *pb.DeleteDatasetRequest,
 ) (*pbcommon.SuccessResponse, error) {
-	_, _ = ctx, request
-	return nil, commonerrors.NewRPCError(codes.Unimplemented, "method DeleteDataset not implemented")
+	if err := types.ValidateHeader(request.Header, true, true, false, true); err != nil {
+		return nil, err
+	}
+
+	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+
+	// Log the incoming request for debugging and auditing
+	logger.Infof("DeleteDataset request received: dataset_id=%s", request.GetDatasetId())
+
+	// TODO: 添加权限检查
+
+	datasetID := request.GetDatasetId()
+
+	// Call business layer to delete dataset
+	if err := s.datasetManager.DeleteDataset(ctx, types.MustParseUUID(datasetID), request.GetForce()); err != nil {
+		logger.Errorf("Failed to delete dataset: %v", err)
+		return nil, s.handleBusinessError(ctx, err)
+	}
+
+	// Return success response indicating the request has been accepted
+	return &pbcommon.SuccessResponse{
+		Id: request.DatasetId,
+	}, nil
+}
+
+// DeleteDatasetCallback is called by worker after files are deleted
+// worker删除完文件后，回调apiserver
+func (s *DatasetManagerService) DeleteDatasetCallback(
+	ctx context.Context,
+	request *pb.DeleteDatasetCallbackRequest,
+) (*pb.DeleteDatasetCallbackResponse, error) {
+	logger := trace.GetLogger(ctx)
+	datasetID := types.MustParseUUID(request.DatasetId)
+	versionID := types.MustParseUUID(request.VersionId)
+	logger.Infof("Handling delete dataset callback for dataset: %s, version: %s", datasetID, versionID)
+
+	// Call business layer to handle the delete dataset callback
+	if err := s.datasetManager.DeleteDatasetCallback(ctx, datasetID, versionID); err != nil {
+		logger.Errorf("Failed to handle delete dataset callback: %v", err)
+		return nil, s.handleBusinessError(ctx, err)
+	}
+
+	logger.Infof("Delete dataset callback processed successfully for dataset: %s", datasetID)
+	return &pb.DeleteDatasetCallbackResponse{
+		DatasetId: request.DatasetId,
+		VersionId: request.VersionId,
+	}, nil
 }
 
 // CountDatasets counts datasets by scope

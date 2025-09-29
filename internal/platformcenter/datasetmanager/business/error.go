@@ -4,11 +4,10 @@ import (
 	"fmt"
 
 	"gitlab.bjuci.io/platform-be/internal/api"
-	"gitlab.bjuci.io/platform-be/internal/common/types"
 )
 
 // NewErrNotFound creates an error for a resource that was not found.
-func NewErrNotFound(resourceType string, id types.UUID) error {
+func NewErrNotFound(resourceType string, id string) error {
 	return fmt.Errorf("%s with id '%s' %w", resourceType, id, api.ErrNotFound)
 }
 
@@ -38,7 +37,17 @@ func NewErrValidation(param, reason string) error {
 	return fmt.Errorf("invalid parameter '%s': %s: %w", param, reason, api.ErrValidation)
 }
 
-// NewErrPermissionDenied creates a permission denied error with a descriptive message.
-func NewErrPermissionDenied(message string) error {
-	return fmt.Errorf("%s: %w", message, api.ErrPermissionDenied)
+// NewErrPermissionDenied 创建权限拒绝错误 - 用于资产访问权限不足
+func NewErrPermissionDenied(resourceType string, id string) error {
+	return fmt.Errorf(
+		"%w: access to %s with id '%s' is denied due to insufficient permissions",
+		api.ErrPermissionDenied,
+		resourceType,
+		id,
+	)
+}
+
+// NewErrQuotaNotEnough creates an error for when quota is not enough
+func NewErrQuotaNotEnough(message string) error {
+	return fmt.Errorf("%s: %w", message, api.ErrValidation)
 }

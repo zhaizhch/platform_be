@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	stderrors "errors"
+	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
@@ -66,8 +67,40 @@ func (s *DatasetManagerService) AddVersion(
 	ctx context.Context,
 	request *pb.AddVersionRequest,
 ) (*pbcommon.SuccessResponse, error) {
-	_, _ = ctx, request
-	return nil, commonerrors.NewRPCError(codes.Unimplemented, "method AddVersion not implemented")
+	// Validate and extract header information
+	if err := types.ValidateHeader(request.Header, true, true, false, true); err != nil {
+		return nil, err
+	}
+
+	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+
+	logger := trace.GetLogger(ctx)
+	logger.Infof("AddVersion request received for user %d: dataset_id=%s, version=%s",
+		userID, request.DatasetId, request.Version.GetName())
+
+	// TODO: wy 添加权限检查和project状态检查
+
+	// Convert and validate business model
+	version := convertAddVersionRequest(request)
+	if version == nil {
+		logger.Errorf("Failed to convert AddVersion request")
+		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "Request validation failed")
+	}
+
+	// Add version through business layer
+	id, err := s.versionManager.AddVersion(ctx, types.MustParseUUID(request.DatasetId), version)
+	if err != nil {
+		logger.Errorf("Business layer failed to add version: %v", err)
+		return nil, s.handleBusinessError(ctx, err)
+	}
+
+	logger.Infof("Version added successfully: version_id=%s", id)
+
+	// Return response
+	return &pbcommon.SuccessResponse{
+		Id: id.String(),
+	}, nil
 }
 
 // GetVersion retrieves detailed information about a specific dataset version
@@ -109,8 +142,40 @@ func (s *DatasetManagerService) UpdateVersion(
 	ctx context.Context,
 	request *pb.UpdateVersionRequest,
 ) (*pbcommon.SuccessResponse, error) {
-	_, _ = ctx, request
-	return nil, commonerrors.NewRPCError(codes.Unimplemented, "method UpdateVersion not implemented")
+	if err := types.ValidateHeader(request.Header, true, true, false, true); err != nil {
+		return nil, err
+	}
+
+	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+
+	// Log the incoming request for debugging and auditing
+	// For optional fields in proto3, we check if the field is not empty
+	if request.Description != nil {
+		logger.Infof(
+			"UpdateVersion request received: dataset_id=%s, version_id=%s, description=%s",
+			request.GetDatasetId(),
+			request.GetVersionId(),
+			request.GetDescription(),
+		)
+	} else {
+		logger.Infof("UpdateVersion request received: dataset_id=%s, version_id=%s, description=<empty>", request.GetDatasetId(), request.GetVersionId())
+	}
+
+	// TODO: wy 添加权限检查和project状态检查
+
+	// Parse UUIDs
+	datasetUUID := types.MustParseUUID(request.DatasetId)
+	versionUUID := types.MustParseUUID(request.VersionId)
+	// Call business layer to update version
+
+	if err := s.versionManager.UpdateVersion(ctx, request.Header, datasetUUID, versionUUID, request.Description); err != nil {
+		logger.Errorf("Failed to update version: %v", err)
+		return nil, err
+	}
+
+	return &pbcommon.SuccessResponse{Id: request.VersionId}, nil
 }
 
 // BatchDeleteVersions deletes multiple versions in batch
@@ -137,8 +202,45 @@ func (s *DatasetManagerService) BatchGetVersions(
 	ctx context.Context,
 	request *pb.BatchGetVersionsRequest,
 ) (*pb.BatchGetVersionsResponse, error) {
-	_, _ = ctx, request
-	return nil, commonerrors.NewRPCError(codes.Unimplemented, "method BatchGetVersions not implemented")
+	// Validate and extract header information
+	if err := types.ValidateHeader(request.Header, true, false, false, false); err != nil {
+		return nil, err
+	}
+
+	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+	logger.Infof("BatchGetVersions request received for user %d with %d version IDs", userID, len(request.VersionId))
+
+	// TODO:wy 添加权限检查
+
+	// Convert version IDs to string pointers
+	versionIDs := make([]types.UUID, len(request.VersionId))
+	for i, id := range request.VersionId {
+		versionIDs[i] = types.MustParseUUID(id)
+	}
+
+	// Call business layer to batch get versions
+	versions, err := s.versionManager.BatchGetVersions(ctx, versionIDs)
+	if err != nil {
+		logger.Errorf("Failed to batch get versions: %v", err)
+		return nil, s.handleBusinessError(ctx, err)
+	}
+
+	// Convert to protobuf response format
+	pbVersions := make([]*pb.DatasetVersionBasic, len(versions))
+	for i, version := range versions {
+		pbVersions[i] = &pb.DatasetVersionBasic{
+			Id:          version.ID,
+			DatasetId:   version.DatasetID,
+			Status:      version.Status,
+			StoragePath: version.StoragePath,
+		}
+	}
+
+	return &pb.BatchGetVersionsResponse{
+		VersionsBasic: pbVersions,
+	}, nil
 }
 
 // VersionComplete marks a version as complete
@@ -155,19 +257,85 @@ func (s *DatasetManagerService) DeleteTempFiles(
 	ctx context.Context,
 	request *pb.DeleteTempFilesRequest,
 ) (*pb.DeleteTempFilesResponse, error) {
-	_, _ = ctx, request
+	// Validate and extract header information
+	if err := types.ValidateHeader(request.Header, true, true, false, true); err != nil {
+		return nil, err
+	}
 
-	return nil, commonerrors.NewRPCError(codes.Unimplemented, "method DeleteTempFiles not implemented")
+	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+	logger.Infof("DeleteTempFiles request received for user %d, dataset_id=%s, version_id=%s, delete_all_files=%v",
+		userID, request.DatasetId, request.VersionId, request.DeleteAllFiles)
+
+	// Call business layer to delete temporary files
+	result, err := s.versionManager.DeleteTempFiles(
+		ctx,
+		types.MustParseUUID(request.DatasetId),
+		types.MustParseUUID(request.VersionId),
+		request.FileNames,
+		request.DeleteAllFiles,
+	)
+	if err != nil {
+		logger.Errorf("Failed to delete temporary files: %v", err)
+		return nil, s.handleBusinessError(ctx, err)
+	}
+
+	// Convert to protobuf response format
+	pbFailures := make([]*pb.DeleteFailedFile, len(result.Failures))
+	for i, failure := range result.Failures {
+		pbFailures[i] = &pb.DeleteFailedFile{
+			FileName: failure.FileName,
+			Message:  failure.Message,
+		}
+	}
+
+	return &pb.DeleteTempFilesResponse{
+		AllSuccess: result.AllSuccess,
+		Failures:   pbFailures,
+	}, nil
 }
 
 // ShareVersion shares a version with other scopes
 func (s *DatasetManagerService) ShareVersion(
 	ctx context.Context,
 	request *pb.ShareVersionRequest,
-) (*pbcommon.SuccessResponse, error) {
-	_, _ = ctx, request
+) (*pb.ShareVersionResponse, error) {
+	// Validate and extract header information
+	if err := types.ValidateHeader(request.Header, true, true, false, true); err != nil {
+		return nil, err
+	}
 
-	return nil, commonerrors.NewRPCError(codes.Unimplemented, "method ShareVersion not implemented")
+	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+
+	logger.Infof("ShareVersion request received: dataset_id=%s, version_id=%s, scope_type=%s, scope_id=%s",
+		request.DatasetId, request.VersionId, request.ScopeType, request.ScopeId)
+
+	// Prepare share options from request
+	options := &business.ShareVersionOptions{
+		ScopeType:          convertOwnership(request.ScopeType),
+		ScopeID:            request.ScopeId,
+		Name:               request.Name,
+		Description:        request.Description,
+		VersionName:        request.VersionName,
+		VersionDescription: request.VersionDescription,
+	}
+	datasetID := types.MustParseUUID(request.DatasetId)
+	versionID := types.MustParseUUID(request.VersionId)
+
+	// Call business layer to share version with header context
+	result, err := s.versionManager.ShareVersion(ctx, request.Header, datasetID, versionID, options)
+	if err != nil {
+		logger.Errorf("Failed to share version: %v", err)
+		return nil, s.handleBusinessError(ctx, err)
+	}
+
+	return &pb.ShareVersionResponse{
+		DatasetId: result.NewDatasetID.String(),
+		VersionId: result.NewVersionID.String(),
+	}, nil
 }
 
 // ListVersionFiles lists files in a dataset version
@@ -175,9 +343,121 @@ func (s *DatasetManagerService) ListVersionFiles(
 	ctx context.Context,
 	request *pb.ListVersionFilesRequest,
 ) (*pb.ListVersionFilesResponse, error) {
-	_, _ = ctx, request
+	// Get user information from header
+	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+	logger.Infof("ListVersionFiles request received for user %d, dataset_id=%s, version_id=%s, path=%s",
+		userID, request.DatasetId, request.VersionId, request.Path)
 
-	return nil, commonerrors.NewRPCError(codes.Unimplemented, "method ListVersionFiles not implemented")
+	// TODO: Add permission check
+
+	// Call business layer to list version files
+	pagingRequest := types.NewPagingFromRequest(request.Paging)
+	files, total, err := s.versionManager.ListVersionFiles(
+		ctx,
+		request.Header,
+		types.MustParseUUID(request.DatasetId),
+		types.MustParseUUID(request.VersionId),
+		pagingRequest,
+		request.Path,
+	)
+	if err != nil {
+		logger.Errorf("Failed to list version files: %v", err)
+		return nil, s.handleBusinessError(ctx, err)
+	}
+
+	// Convert to protobuf response format
+	pbFiles := make([]*pb.FileInfo, len(*files))
+	for i, file := range *files {
+		pbFiles[i] = &pb.FileInfo{
+			Name:       file.Name,
+			Size:       file.Size,
+			CreatedAt:  file.CreatedAt.Format(time.RFC3339),
+			ModifiedAt: file.ModifiedAt.Format(time.RFC3339),
+			IsDir:      file.IsDir,
+		}
+	}
+
+	return &pb.ListVersionFilesResponse{
+		Paging: &pbcommon.PagingInfo{
+			Page:     pagingRequest.Page,
+			PageSize: pagingRequest.PageSize,
+			Total:    int64(total),
+		},
+		Files: pbFiles,
+		Path:  request.Path,
+	}, nil
+}
+
+// CheckUploadPrerequisites check upload auth and storage quota
+func (s *DatasetManagerService) CheckUploadPrerequisites(
+	ctx context.Context,
+	request *pb.UploadVersionFileRequest,
+) (*pbcommon.BooleanResponse, error) {
+	// Validate and extract header information
+	if err := types.ValidateHeader(request.Header, true, false, true, true); err != nil {
+		return nil, err
+	}
+
+	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+	logger.Infof("CheckUploadPrerequisites request received for user %d, dataset_id=%s, version_id=%s",
+		userID, request.DatasetId, request.VersionId)
+
+	// TODO: wy 检查权限和project状态
+
+	// TODO: wy 解析header，拿到上传文件size
+	fileSize := int64(0)
+
+	// Call business layer to authorize upload and check quota
+	passed, err := s.versionManager.CheckUploadPrerequisites(
+		ctx,
+		request.Header,
+		types.MustParseUUID(request.DatasetId),
+		types.MustParseUUID(request.VersionId),
+		fileSize,
+	)
+	if err != nil {
+		logger.Errorf("Failed to authorize upload version file: %v", err)
+		return nil, s.handleCheckUploadError(ctx, err)
+	}
+
+	return &pbcommon.BooleanResponse{
+		Pass: passed,
+	}, nil
+}
+
+// handleCheckUploadError converts upload authorization errors to appropriate RPC errors
+// This function is specifically designed to handle errors from CheckUploadPrerequisites
+func (s *DatasetManagerService) handleCheckUploadError(ctx context.Context, err error) error {
+	if err == nil {
+		return nil
+	}
+
+	// Get logger from context
+	logger := trace.GetLogger(ctx)
+
+	// Handle specific upload authorization errors
+	switch {
+	case stderrors.Is(err, api.ErrNotFound):
+		logger.Infof("Upload authorization - resource not found error: %v", err)
+		return commonerrors.NewRPCErrorf(codes.DatasetNotFound, "%s", err.Error())
+	case stderrors.Is(err, api.ErrValidation):
+		logger.Infof("Upload authorization - validation error: %v", err)
+		return commonerrors.NewRPCErrorf(codes.InvalidArguments, "%s", err.Error())
+	case stderrors.Is(err, api.ErrPermissionDenied):
+		logger.Infof("Upload authorization - permission denied error: %v", err)
+		return commonerrors.NewRPCErrorf(codes.PermissionDenied, "%s", err.Error())
+	case stderrors.Is(err, api.ErrUnauthenticated):
+		logger.Infof("Upload authorization - unauthenticated error: %v", err)
+		return commonerrors.NewRPCErrorf(codes.Unauthenticated, "%s", err.Error())
+	default:
+		// For quota-related and unknown errors, return as internal error without exposing details
+		logger.Errorf("Upload authorization - error: %v, returning internal error", err)
+		return commonerrors.NewRPCErrorf(codes.UnknownInternalError, "internal server error")
+	}
 }
 
 // handleGetDatasetError 处理获取数据集时的错误
@@ -193,7 +473,7 @@ func (s *DatasetManagerService) handleGetVersionError(err error) error {
 	return commonerrors.NewRPCErrorf(_errorcode, "failed to get version: %v", err)
 }
 
-// handleUploadVersionFileError 上传数据集文件时的错误
+// handleUploadVersionFileError handles errors when uploading version files
 func (s *DatasetManagerService) handleUploadVersionFileError(err error) error {
 	_errorcode := codes.UploadVersionFileFailed
 	switch {

@@ -123,7 +123,7 @@ message Dataset {
 }
 
 // 最小集（BatchGetVersions用）
-message DatasetVersionMini {
+message DatasetVersionBasic {
   string id = 1; // 版本id
   string dataset_id = 2; // 数据集id
   string status = 3; // 版本状态
@@ -151,7 +151,7 @@ message UpdateDatasetRequest {
   aipilot.v2.common.Header header = 1;
   string dataset_id = 11 [(validate.rules).string = {uuid: true}]; // 数据集ID
   string name = 12[(validate.rules).string = {pattern: "^[\\p{Han}A-Za-z0-9._-]+$", ignore_empty: true, min_len: 1,max_len: 100}];  // 数据集名称
-  string description = 13 [(validate.rules).string = {ignore_empty: true, max_len: 1000}]; // 数据集描述
+  optional string description = 13 [(validate.rules).string = {max_len: 1000}]; // 数据集描述
   // 用户自定义标签：key、value 均为 string
   map<string, string> tags = 14 [(validate.rules).map = {min_pairs: 0, max_pairs: 10, keys:   { string: { max_len: 32 } }, values: { string: { max_len: 64 } }}];
 }
@@ -219,7 +219,8 @@ message UpdateVersionRequest {
     aipilot.v2.common.Header header = 1;
     string dataset_id = 11[(validate.rules).string = { uuid: true }]; // 数据集ID
     string version_id = 12[(validate.rules).string = { uuid: true }]; // 版本ID
-    string description = 13 [(validate.rules).string = {max_len: 1000}]; // 版本描述
+    optional string description = 13 [(validate.rules).string = {max_len: 1000}]; // 版本描述
+
 }
 
 // 列出版本请求
@@ -243,7 +244,7 @@ message BatchGetVersionsRequest {
 
 // 批量获取版本响应
 message BatchGetVersionsResponse {
-    repeated DatasetVersionMini versions_mini = 1;
+    repeated DatasetVersionBasic versions_basic = 1;
 }
 
 // 批量删除版本请求
@@ -349,9 +350,29 @@ message ShareVersionRequest {
 
     // 新数据集信息
     string name = 15 [(validate.rules).string = {min_len: 2, max_len: 100, pattern: "^[\\p{Han}a-zA-Z0-9._-]+$"}]; // 数据集名称
-    string description = 16 [(validate.rules).string = { max_len: 1000 }]; // 数据集描述
+    optional string description = 16 [(validate.rules).string = { max_len: 1000 }]; // 数据集描述
       
     // 新版本信息（可重新命名版本）
     string version_name = 17 [(validate.rules).string = {ignore_empty: true, pattern: "^[A-Za-z0-9.]+$",min_len: 1,max_len: 100}]; // 新版本名称
-    string version_description = 18 [(validate.rules).string = { max_len: 1000 }]; // 新版本描述，不填则使用原版本描述
+   optional string version_description = 18 [(validate.rules).string = { max_len: 1000 }]; // 新版本描述，不填则使用原版本描述
+}
+
+// 版本分享响应
+message ShareVersionResponse {
+  string dataset_id = 1; // 分享后创建的新数据集ID
+  string version_id = 2; // 分享后创建的新版本ID
+}
+
+// 删除数据集回调请求（内部接口）
+message DeleteDatasetCallbackRequest {
+  aipilot.v2.common.Header header = 1; // HTTP请求头
+
+  string dataset_id = 11 [(validate.rules).string = {uuid: true}]; // 数据集ID
+  string version_id = 12 [(validate.rules).string = {uuid: true}]; // 版本ID
+}
+
+// 版本分享响应
+message DeleteDatasetCallbackResponse {
+  string dataset_id = 1; // 删除的数据集ID
+  string version_id = 2; // 删除的版本ID
 }

@@ -38,13 +38,18 @@ func (m *MockDatasetManager) GetDataset(ctx context.Context, datasetID types.UUI
 	return nil, nil
 }
 
-func (m *MockDatasetManager) UpdateDataset(ctx context.Context, datasetID string, updateInfo *business.DatasetUpdateInfo) error {
-	_, _, _ = ctx, datasetID, updateInfo
+func (m *MockDatasetManager) UpdateDataset(ctx context.Context, header *pbcommon.Header, datasetID types.UUID, updateInfo *business.DatasetUpdateInfo) error {
+	_, _, _, _ = ctx, header, datasetID, updateInfo
 	return nil
 }
 
-func (m *MockDatasetManager) DeleteDataset(ctx context.Context, datasetID string, force bool) error {
+func (m *MockDatasetManager) DeleteDataset(ctx context.Context, datasetID types.UUID, force bool) error {
 	_, _, _ = ctx, datasetID, force
+	return nil
+}
+
+func (m *MockDatasetManager) DeleteDatasetCallback(ctx context.Context, datasetID types.UUID, versionID types.UUID) error {
+	_, _, _ = ctx, datasetID, versionID
 	return nil
 }
 
