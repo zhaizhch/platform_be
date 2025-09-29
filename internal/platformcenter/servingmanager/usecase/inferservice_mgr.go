@@ -50,7 +50,7 @@ func (s *inferServiceMgr) ListInferService(
 	// 1. 获取可见组织和项目列表（可用于后面补充名字信息）
 	logger.Debugf("start fetching visible orgs, projects and entity names...")
 	entityNames, err := getVisibleOrgAndProjects(
-		ctx, header, s.client, s.db, params.ScopeType,
+		ctx, header, s.client, params.ScopeType,
 		params.OrganizationID, params.ProjectID,
 	)
 	if err != nil {

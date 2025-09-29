@@ -8,8 +8,6 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
-
-	"gorm.io/gorm"
 )
 
 // ExternalClient 统一的外部服务客户端接口
@@ -78,7 +76,6 @@ type IAMClient interface {
 	GetOrgUnitUserTree(
 		ctx context.Context,
 		h *common.Header,
-		db *gorm.DB,
 		scopeType types.OwnerType,
 	) (orgs, projs map[types.UUID]string, err error)
 
@@ -111,7 +108,12 @@ type JobManagerClient interface {
 	//
 	// 返回值：
 	// - error：如果资源申请合理则返回 nil；如果无权限或检查失败则返回相应错误
-	PreCheckQuota(ctx context.Context, h *common.Header, demand *api.ServingResourceDemand) error
+	PreCheckQuota(
+		ctx context.Context,
+		h *common.Header,
+		demand *api.ServingResourceDemand,
+		instanceCount int32,
+	) (bool, error)
 
 	// GetAcceleratorResourceMeta 获取加速卡资源元信息
 	//

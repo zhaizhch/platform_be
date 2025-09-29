@@ -36,7 +36,7 @@ spec:
             spec:
               containers:
                 - name: prefill
-                  image: {{.runtime_image"}}
+                  image: {{.runtime_image}}
                   command:
                     - /opt/uci/ai-platform/launcher/dlserv.sh
                   env:

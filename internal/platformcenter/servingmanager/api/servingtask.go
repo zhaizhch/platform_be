@@ -37,6 +37,54 @@ func (s *ServingTaskPO) TableName() string {
 	return "infer_serving"
 }
 
+// String returns a readable string representation of ServingTaskPO, excluding nil and zero values
+func (s *ServingTaskPO) String() string {
+	if s == nil {
+		return "<nil>"
+	}
+
+	// 使用fmt.Sprintf的%+v格式，但过滤掉明显的零值
+	result := fmt.Sprintf("ServingTaskPO{ID:%s, Name:%s", s.ID.String(), s.Name)
+	result += fmt.Sprintf(", State:%d", s.State)
+	result += fmt.Sprintf(", DeployMode:%d", s.DeployMode)
+
+	result += fmt.Sprintf(", DesiredReplicas:%d", s.DesiredReplicas)
+	result += fmt.Sprintf(", CreatorID:%d", s.CreatorID)
+
+	result += fmt.Sprintf(", OrgID:%s", s.OrganizationID.String())
+	result += fmt.Sprintf(", ProjectID:%s", s.ProjectID.String())
+
+	if !s.JobID.IsEmpty() {
+		result += fmt.Sprintf(", JobID:%s", s.JobID.String())
+	}
+	if s.Epoch != 0 {
+		result += fmt.Sprintf(", Epoch:%d", s.Epoch)
+	}
+	if s.Description != "" {
+		result += fmt.Sprintf(", Description:%s", s.Description)
+	}
+
+	// 显示内嵌对象，但只显示非nil的
+	if s.ModelInfo != nil {
+		result += fmt.Sprintf(", ModelInfo:%+v", s.ModelInfo)
+	}
+	if s.Resources != nil {
+		result += fmt.Sprintf(", Resources:%+v", s.Resources)
+	}
+	if s.ServingConfig != nil {
+		result += fmt.Sprintf(", ServingConfig:%+v", s.ServingConfig)
+	}
+	if s.LastReplicas != nil {
+		result += fmt.Sprintf(", LastReplicas:%+v", s.LastReplicas)
+	}
+	if s.RuntimeInstance != nil {
+		result += fmt.Sprintf(", RuntimeInstance:%+v", s.RuntimeInstance)
+	}
+
+	result += "}"
+	return result
+}
+
 // ServingInstancePO 表示推理服务运行时实例的持久化对象
 // 对应数据库表 infer_serving_instances，记录任务启动后的运行时动态信息
 type ServingInstancePO struct {

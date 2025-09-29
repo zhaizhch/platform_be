@@ -12,7 +12,7 @@ BUILD_NO ?= $(if $(CI_PIPELINE_IID),$(CI_PIPELINE_IID),0.$(COMMIT))
 WORKROOT := $(shell pwd)
 OUTDIR   := $(WORKROOT)/output
 
-PLATFORM_BINARIES = platformcenter jobmanager quotamanager imageworker
+PLATFORM_BINARIES = platformcenter jobmanager quotamanager infercenter imageworker
 PLATFORM_BINARIES_SRCS = $(foreach bin,${PLATFORM_BINARIES},./cmd/${bin}/)
 
 PLATFORM_DIST_DIR = ${OUTDIR}/platform

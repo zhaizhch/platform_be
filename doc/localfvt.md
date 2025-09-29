@@ -31,7 +31,9 @@ meta:
   ports:
     grpc: 7080
     restful: 80
-
+  # 环境变量配置
+  env:
+    PLATFORM_MODE: "development"
 exposes:
   grpc:
     kind: grpc-endpoint
@@ -223,6 +225,6 @@ localfvt 是基于 pytest 写的，因此可以使用 pytest 提供的一系列�
 
 或者进入PDB单步调试 (必须非并发执行)
 ```shell
-    $ pytest --pdb -n0 -k test_rtm.py                # 失败后进入PDB
-    $ pytest --trace -n0 -k test_rtm.py              # 测试开始时进入PDB
+    $ pytest --pdb -n0 -k test_rtm.py                     # 失败后进入PDB
+    $ pytest --trace -n0 -k test_serving_task_create      # 测试开始时进入PDB
 ```

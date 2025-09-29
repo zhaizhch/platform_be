@@ -1,0 +1,53 @@
+name: &Name InferCenter
+kind: grpc-server
+meta:
+  ports:
+    grpc: 22111
+    restful: 22112
+  # 环境变量配置
+  env:
+    SERVICE_TOKEN: "dGVzdHVzZXItMzp0ZXN0dXNlci0z"
+
+exposes:
+  grpc:
+    kind: grpc-endpoint
+    port: ${meta.ports.grpc}
+    services:
+      - name: InferService
+        pystub: aipilot.v2.platformcenter.serving.inferservice_pb2_grpc:OnlineInferenceServiceStub
+
+  restful:
+    kind: http-endpoint
+    port: ${meta.ports.restful}
+
+commands:
+  start:
+    cmds:
+      - ./bin/infercenter
+    flags:
+      service-port: ${meta.ports.grpc}
+      gateway-port: ${meta.ports.restful}
+      monitor-port: ${meta.ports.metrics}
+      config-path: configs/**/[^.]*.yaml
+      template-dir: template
+      center-endpoint: ${PlatformCenter:exposes.grpc}
+      qm-endpoint: ${QuotaManagerServer:exposes.grpc}
+
+localfvt:
+  scope: case
+  patches:
+    - action: allocate-port
+      target: meta.ports.grpc
+    - action: allocate-port
+      target: meta.ports.metrics
+    - action: allocate-port
+      target: meta.ports.restful
+    - action: local-endpoint
+      target: commands.start.flags.center-endpoint
+    - action: local-endpoint
+      target: commands.start.flags.qm-endpoint
+    - action: append-kv-pairs
+      target: commands.start.flags
+      values:
+        fake-k8s-client: true
+        fake-qm-client: true

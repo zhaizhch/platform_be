@@ -6,9 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-
-
-from test.localfvt.utils import header
+from test.localfvt.utils import get_queue_info, get_request_header, get_basic_auth_header
 
 class TestServingManager:
 
@@ -20,42 +18,61 @@ class TestServingManager:
         platformcenter = ctx.grpc_server("PlatformCenter")
         platformcenter.start()
 
-        client = platformcenter.client(endpoint="restful")
+        #jobmanager = ctx.grpc_server("JobManagerServer")
+        #jobmanager.start()
 
-        project = precreated_orgs_and_projects["org1"]["projects"]["projectA"]["id"]
-        organization = precreated_orgs_and_projects["org1"]["id"]
+        #quotamanager = ctx.grpc_server("QuotaManagerServer")
+        #quotamanager.start()
 
-        headers = header.get_request_header(project=project, organization=organization)
-        headers.update(platform_auth_headers["testuser-3"])
+        infercenter = ctx.grpc_server("InferCenter")
+        try:
+            infercenter.start(timeout=15)
+        except Exception as e:
+            # 查看服务日志
+            logs, _ = infercenter.info_log()
+            print("Service logs:", logs)
+            raise e
 
-        # 创建单机在线推理任务
-        status, _, res_body = client.post("/api/v2/onlineinference", headers=headers, body=serving_test_task_template("serving_task"))
-        assert status == 200
+        client = infercenter.client(endpoint="restful")
+
+        organization, project, queue_id = get_queue_info("queue112", precreated_orgs_and_projects)
+        headers = get_request_header(project=project, organization=organization)
+        headers.update(platform_auth_headers["testuser-4"])
+
+        # 创建单机在线推理任务 - 使用 medium 优先级
+        status, _, res_body = client.post("/api/v2/onlineinference", headers=headers,
+            body=serving_test_task_template("serving_task", queue_id=queue_id))
+        assert status == 200, f"创建在线推理任务失败, 响应: {res_body}"
         status, _, svc_body = client.get(f"/api/v2/inferenceservices/{res_body.id}", headers=headers)
-        assert status == 200
+        assert status == 200, f"获取在线推理服务失败, 响应: {svc_body}"
         print(f"创建在线推理成功: {res_body}")
         print(f"默认推理资产: {svc_body}")
 
-        # 创建多实例单机在线推理任务
+        # 创建多实例单机在线推理任务 - 使用 high 优先级
         status, _, res_body = client.post("/api/v2/onlineinference", headers=headers,
-            body=serving_test_task_template("serving_task_3_instances", desired_replicas=3))
-        assert status == 200
+            body=serving_test_task_template("serving_task_3_instances",
+                desired_replicas=3,
+                queue_id=queue_id, priority="high"))
+        assert status == 200, f"创建多实例在线推理任务失败, 响应: {res_body}"
         print(f"创建多实例在线推理成功: {res_body}")
 
-        # 创建单机CPU在线推理任务
+        # 创建单机CPU在线推理任务 - 使用 low 优先级
         status, _, res_body = client.post("/api/v2/onlineinference", headers=headers,
-            body=serving_test_task_template("serving_task_cpu", deploy_mode=1, gpus=0))
-        assert status == 200
+            body=serving_test_task_template("serving_task_cpu",
+                deploy_mode=1, gpus=0,
+                queue_id=queue_id, priority="low"))
+        assert status == 200, f"创建CPU在线推理任务失败, 响应: {res_body}"
         print(f"创建CPU在线推理成功: {res_body}")
 
-        # 创建多机在线推理任务
+        # 创建多机在线推理任务 - 使用 high 优先级和指定队列
         status, _, res_body = client.post("/api/v2/onlineinference", headers=headers,
             body=serving_test_task_template(
                     "high-perf",
                     deploy_mode=3,
                     nodes=2,
+                    queue_id=queue_id,
+                    priority="high",
                     demand={
-                        "priority": "high",
                         "resource": {
                             "resource_per_node": {
                                 "cpu_cores": 16,
@@ -66,19 +83,24 @@ class TestServingManager:
                     }
                 )
             )
-        assert status == 200
-        print(f"创建多机在线推理任务: {res_body}")
+        assert status == 200, f"创建多机在线推理任务失败, 响应: {res_body}"
+        print(f"创建多机在线推理任务成功: {res_body}")
 
-        # 创建池模式PD分离在线推理任务
-        status, _, res_body = client.post("/api/v2/onlineinference", headers=headers, body=serving_test_task_template_xpyd("serving_task_xpyd"))
-        assert status == 200
+        # 创建池模式PD分离在线推理任务 - 使用指定队列和优先级
+        status, _, res_body = client.post("/api/v2/onlineinference", headers=headers,
+            body=serving_test_task_template_xpyd("serving_task_xpyd",
+                queue_id=queue_id, priority="medium"))
+        assert status == 200, f"创建池模式PD分离在线推理任务失败, 响应: {res_body}"
         print(f"创建池模式PD分离在线推理任务: {res_body}")
 
-        basic_auth_header = header.get_basic_auth_header("admin","admin")
-        headers = header.get_request_header(project=project,organization=organization)
+        basic_auth_header = get_basic_auth_header("admin","admin")
+        headers = get_request_header(project=project,organization=organization)
         headers.update(basic_auth_header)
-        status, _, res_body = client.post("/api/v2/onlineinference", body=serving_test_task_template("@test_serving_task"), headers=headers)
-        assert status == 400, "创建名字不合法校验失败"
+        status, _, res_body = client.post("/api/v2/onlineinference",
+            body=serving_test_task_template("@test_serving_task",
+                queue_id=queue_id, priority="medium"),
+            headers=headers)
+        assert status == 400, f"创建名字不合法校验失败, 响应: {res_body}"
 
         # TODO - add more negative test cases
 
@@ -89,40 +111,54 @@ class TestServingManager:
         platformcenter = ctx.grpc_server("PlatformCenter")
         platformcenter.start()
 
-        client = platformcenter.client(endpoint="restful")
+        #jobmanager = ctx.grpc_server("JobManagerServer")
+        #jobmanager.start()
 
-        project = precreated_orgs_and_projects["org1"]["projects"]["projectA"]["id"]
-        organization = precreated_orgs_and_projects["org1"]["id"]
+        #quotamanager = ctx.grpc_server("QuotaManagerServer")
+        #quotamanager.start()
 
-        headers = header.get_request_header(project=project, organization=organization)
-        headers.update(platform_auth_headers["testuser-3"])
+        infercenter = ctx.grpc_server("InferCenter")
+        try:
+            infercenter.start(timeout=15)
+        except Exception as e:
+            # 查看服务日志
+            logs, _ = infercenter.info_log()
+            print("Service logs:", logs)
+            raise e
 
-        status, _, res_body = client.post("/api/v2/onlineinference", body=serving_test_task_template("serving_task"), headers=headers)
+        client = infercenter.client(endpoint="restful")
+
+        organization, project, queue_id = get_queue_info("queue112", precreated_orgs_and_projects)
+        headers = get_request_header(project=project, organization=organization)
+        headers.update(platform_auth_headers["testuser-4"])
+
+        status, _, res_body = client.post("/api/v2/onlineinference", headers=headers,
+            body=serving_test_task_template("serving_task", queue_id=queue_id))
         assert status == 200
         #print(f"创建在线推理成功: {res_body}")
         # 从响应中提取任务 ID
         serving_id = res_body.id
 
         # 查询推理任务(无条件)
-        headers = header.get_request_header(project=project,organization=organization)
-        headers.update(platform_auth_headers["testuser-3"])
+        headers = get_request_header(project=project,organization=organization)
+        headers.update(platform_auth_headers["testuser-4"])
         status, _, res_body = client.get("/api/v2/onlineinference", headers=headers)
-        assert status == 200
+        assert status == 200, f"查询在线推理列表失败, 响应: {res_body}"
         assert int(res_body.paging.total) > 0, "查询在线推理列表失败"
         print(f"获取在线推理列表成功: {res_body}")
 
         # 查询推理任务详情(过滤条件)
-        headers = header.get_request_header(project=project,organization=organization)
-        headers.update(platform_auth_headers["testuser-3"])
+        headers = get_request_header(project=project,organization=organization)
+        headers.update(platform_auth_headers["testuser-4"])
         status, _, res_body = client.get(f"/api/v2/onlineinference/{serving_id}", headers=headers)
-        assert status == 200
+        assert status == 200, f"根据ID获取在线推理失败, 响应: {res_body}"
         print(f"根据ID获取在线推理成功: {res_body}")
 
         test_uuid = "12345678-abcd-7890-abcd-1234567890ef"
-        headers = header.get_request_header(project=project,organization=organization)
-        headers.update(platform_auth_headers["testuser-3"])
+        headers = get_request_header(project=project,organization=organization)
+        headers.update(platform_auth_headers["testuser-4"])
         status, _, res_body = client.get(f"/api/v2/onlineinference/{test_uuid}", headers=headers)
-        assert status == 404, "查询不存在在线推理失败"
+        assert status == 404, f"查询不存在在线推理失败, 响应: {res_body}"
 
     @pytest.mark.smoke
     def test_serving_task_deletion(self, ctx, platform_auth_headers, precreated_orgs_and_projects, serving_test_task_template):
@@ -131,55 +167,68 @@ class TestServingManager:
         platformcenter = ctx.grpc_server("PlatformCenter")
         platformcenter.start()
 
-        client = platformcenter.client(endpoint="restful")
+        #jobmanager = ctx.grpc_server("JobManagerServer")
+        #jobmanager.start()
+
+        #quotamanager = ctx.grpc_server("QuotaManagerServer")
+        #quotamanager.start()
+
+        infercenter = ctx.grpc_server("InferCenter")
+        try:
+            infercenter.start(timeout=15)
+        except Exception as e:
+            # 查看服务日志
+            logs, _ = infercenter.info_log()
+            print("Service logs:", logs)
+            raise e
+
+        client = infercenter.client(endpoint="restful")
 
         project = precreated_orgs_and_projects["org1"]["projects"]["projectA"]["id"]
         organization = precreated_orgs_and_projects["org1"]["id"]
 
-        headers = header.get_request_header(project=project, organization=organization)
-        headers.update(platform_auth_headers["testuser-3"])
-        status, _, res_body = client.post("/api/v2/onlineinference", body=serving_test_task_template("test_serving_task_1"), headers=headers)
-        assert status == 200
+        organization, project, queue_id = get_queue_info("queue112", precreated_orgs_and_projects)
+        headers = get_request_header(project=project, organization=organization)
+        headers.update(platform_auth_headers["testuser-4"])
+
+        status, _, res_body = client.post("/api/v2/onlineinference", headers=headers,
+            body=serving_test_task_template("test_serving_task_1", queue_id=queue_id))
+        assert status == 200, f"创建在线推理任务失败, 响应: {res_body}"
         # 从响应中提取任务 ID
         serving_id = res_body.id
 
         # 删除不存在推理任务 (生成一个假的uuid)
-        headers = header.get_request_header(project=project,organization=organization)
-        headers.update(platform_auth_headers["testuser-3"])
+        headers = get_request_header(project=project,organization=organization)
+        headers.update(platform_auth_headers["testuser-4"])
         status, _, res_body = client.delete(f"/api/v2/onlineinference/{uuid.uuid4()}", headers=headers)
-        assert status == 404, "删除不存在在线推理失败"
+        assert status == 404, f"删除不存在在线推理失败, 响应: {res_body}"
 
-        headers = header.get_request_header(project=project,organization=organization)
-        headers.update(platform_auth_headers["testuser-3"])
+        headers = get_request_header(project=project,organization=organization)
+        headers.update(platform_auth_headers["testuser-4"])
         status, _, res_body = client.delete(f"/api/v2/onlineinference/{serving_id}", headers=headers)
-        assert status == 200
+        assert status == 200, f"根据ID删除在线推理失败, 响应: {res_body}"
         print(f"根据ID删除在线推理成功: {res_body}")
 
     #不添加装饰器: 本函数不作为单独用例执行，仅用于其他case调用
     def _help_serving_task_concurrent_create(self, ctx, platform_auth_headers, precreated_orgs_and_projects, serving_test_task_template, total=100):
         """ 并发创建多条在线推理记录用于后续查询测试 """
 
-        platformcenter = ctx.grpc_server("PlatformCenter")
-        #platformcenter.start()
+        infercenter = ctx.grpc_server("InferCenter")
 
-        #client = platformcenter.client(endpoint="restful")
-
-        project = precreated_orgs_and_projects["org1"]["projects"]["projectA"]["id"]
-        organization = precreated_orgs_and_projects["org1"]["id"]
-
-        headers = header.get_request_header(project=project, organization=organization)
-        headers.update(platform_auth_headers["testuser-3"])
+        organization, project, queue_id = get_queue_info("queue112", precreated_orgs_and_projects)
+        headers = get_request_header(project=project, organization=organization)
+        headers.update(platform_auth_headers["testuser-4"])
 
         def create_single_task(task_number):
             """创建单个推理任务的函数"""
             task_name = f"test_serving_task_{task_number}"
             try:
-                task_data = serving_test_task_template(task_name)
+                task_data = serving_test_task_template(task_name, queue_id=queue_id)
 
                 # 为每个线程创建独立的客户端和请求头，避免竞争条件
-                thread_client = platformcenter.client(endpoint="restful")
-                thread_headers = header.get_request_header(project=project, organization=organization)
-                thread_headers.update(platform_auth_headers["testuser-3"])
+                thread_client = infercenter.client(endpoint="restful")
+                thread_headers = get_request_header(project=project, organization=organization)
+                thread_headers.update(platform_auth_headers["testuser-4"])
 
                 #print(f"[线程 {task_number}] 开始创建任务: {task_name}")
                 #print(f"[线程 {task_number}] 任务数据: name={task_data.get('name')}, model_id={task_data.get('model_id')[:8]}...")
@@ -287,16 +336,23 @@ class TestServingManager:
         platformcenter = ctx.grpc_server("PlatformCenter")
         platformcenter.start()
 
+        infercenter = ctx.grpc_server("InferCenter")
+        try:
+            infercenter.start(timeout=15)
+        except Exception as e:
+            # 查看服务日志
+            logs, _ = infercenter.info_log()
+            print("Service logs:", logs)
+            raise e
+
         # 先创建100条记录
         creation_result = self._help_serving_task_concurrent_create(ctx, platform_auth_headers, precreated_orgs_and_projects, serving_test_task_template, 100)
 
-        client = platformcenter.client(endpoint="restful")
+        client = infercenter.client(endpoint="restful")
 
-        project = creation_result["project"]
-        organization = creation_result["organization"]
-
-        headers = header.get_request_header(project=project, organization=organization)
-        headers.update(platform_auth_headers["testuser-3"])
+        organization, project, queue_id = get_queue_info("queue112", precreated_orgs_and_projects)
+        headers = get_request_header(project=project, organization=organization)
+        headers.update(platform_auth_headers["testuser-4"])
 
         print(f"\n开始查询测试, 项目: {project}")
 
@@ -306,7 +362,7 @@ class TestServingManager:
         status, _, res_body = client.get("/api/v2/onlineinference", headers=headers)
         query_time = time.time() - start_time
 
-        assert status == 200, f"查询失败，状态码: {status}"
+        assert status == 200, f"查询失败, 响应: {res_body}"
         assert int(res_body.paging.total) >= 80 , f"查询记录数量不符合预期，实际: {res_body.paging.total}"
 
         print(f"  ✅ 无条件查询成功，耗时: {query_time:.3f}秒，总记录数: {res_body.paging.total}")
@@ -323,7 +379,7 @@ class TestServingManager:
             )
             query_time = time.time() - start_time
 
-            assert status == 200, f"分页查询失败，页大小: {page_size}"
+            assert status == 200, f"分页查询失败, 页大小: {page_size}, 响应: {res_body}"
             assert len(res_body.list) <= page_size, f"分页结果数量超出限制: {len(res_body.list)} > {page_size}"
 
             print(f"  ✅ 分页查询 (page_size={page_size}) 成功，耗时: {query_time:.3f}秒，返回: {len(res_body.list)} 条记录")
@@ -340,7 +396,7 @@ class TestServingManager:
             )
             query_time = time.time() - start_time
 
-            assert status == 200, f"名称查询失败，关键词: {keyword}"
+            assert status == 200, f"名称查询失败, 关键词: {keyword}, 响应: {res_body}"
 
             # 验证查询结果中包含关键词
             matching_tasks = [
@@ -359,7 +415,7 @@ class TestServingManager:
         )
         query_time = time.time() - start_time
 
-        assert status == 200, "状态过滤查询失败"
+        assert status == 200, f"状态过滤查询失败, 响应: {res_body}"
         print(f"  ✅ 状态过滤查询成功，耗时: {query_time:.3f}秒，状态=1的记录: {len(res_body.list)} 条")
 
         # 测试5: 任务统计测试 - 按不同范围统计
@@ -390,7 +446,7 @@ class TestServingManager:
         )
         query_time = time.time() - start_time
 
-        assert status == 200, f"组织级统计失败，状态码: {status} 返回: {stats_resp}"
+        assert status == 200, f"组织级统计失败, 返回: {stats_resp}"
         assert hasattr(stats_resp, 'stats'), "统计响应缺少stats字段"
 
         org_total = int(stats_resp.stats.total)
@@ -405,7 +461,7 @@ class TestServingManager:
         )
         query_time = time.time() - start_time
 
-        assert status == 200, f"项目级统计失败，状态码: {status} 返回: {stats_resp}"
+        assert status == 200, f"项目级统计失败, 返回: {stats_resp}"
         assert hasattr(stats_resp, 'stats'), "统计响应缺少stats字段"
 
         project_total = int(stats_resp.stats.total)
@@ -447,17 +503,31 @@ class TestServingManager:
         platformcenter = ctx.grpc_server("PlatformCenter")
         platformcenter.start()
 
-        client = platformcenter.client(endpoint="restful")
+        #jobmanager = ctx.grpc_server("JobManagerServer")
+        #jobmanager.start()
 
-        project = precreated_orgs_and_projects["org1"]["projects"]["projectA"]["id"]
-        organization = precreated_orgs_and_projects["org1"]["id"]
+        #quotamanager = ctx.grpc_server("QuotaManagerServer")
+        #quotamanager.start()
 
-        headers = header.get_request_header(project=project, organization=organization)
-        headers.update(platform_auth_headers["testuser-3"])
+        infercenter = ctx.grpc_server("InferCenter")
+        try:
+            infercenter.start(timeout=15)
+        except Exception as e:
+            # 查看服务日志
+            logs, _ = infercenter.info_log()
+            print("Service logs:", logs)
+            raise e
+
+        client = infercenter.client(endpoint="restful")
+
+        organization, project, queue_id = get_queue_info("queue112", precreated_orgs_and_projects)
+        headers = get_request_header(project=project, organization=organization)
+        headers.update(platform_auth_headers["testuser-4"])
 
         # 创建单机在线推理任务
-        status, _, res_body = client.post("/api/v2/onlineinference", headers=headers, body=serving_test_task_template("serving_task"))
-        assert status == 200
+        status, _, res_body = client.post("/api/v2/onlineinference", headers=headers,
+                                          body=serving_test_task_template("serving_task", queue_id=queue_id))
+        assert status == 200, f"创建单机在线推理任务失败, 响应: {res_body}"
 
         # 启动在线推理任务
         status, _, result = client.post(f"/api/v2/onlineinference/{res_body.id}/start", headers=headers)
@@ -512,12 +582,26 @@ class TestServingManager:
         platformcenter = ctx.grpc_server("PlatformCenter")
         platformcenter.start()
 
-        client = platformcenter.client(endpoint="restful")
+        #jobmanager = ctx.grpc_server("JobManagerServer")
+        #jobmanager.start()
+
+        #quotamanager = ctx.grpc_server("QuotaManagerServer")
+        #quotamanager.start()
+
+        infercenter = ctx.grpc_server("InferCenter")
+        try:
+            infercenter.start(timeout=15)
+        except Exception as e:
+            # 查看服务日志
+            logs, _ = infercenter.info_log()
+            print("Service logs:", logs)
+            raise e
+
+        client = infercenter.client(endpoint="restful")
 
         project = precreated_orgs_and_projects["org1"]["projects"]["projectA"]["id"]
         organization = precreated_orgs_and_projects["org1"]["id"]
-
-        headers = header.get_request_header(project=project, organization=organization)
+        headers = get_request_header(project=project, organization=organization)
         # 使用testuser-5创建任务，因为他同时在两个项目里
         headers.update(platform_auth_headers["testuser-5"])
 
@@ -533,7 +617,7 @@ class TestServingManager:
         }
 
         status, _, res_body = client.post(f"/api/v2/onlineinference/{serving_id}/publish", body=publish_data, headers=headers)
-        assert status == 200, f"发布服务失败，状态码: {status}, 响应: {res_body}"
+        assert status == 200, f"发布服务失败, 响应: {res_body}"
         print(f"发布推理服务成功: {res_body}")
 
         # 创建第二个任务用于组织级发布测试
@@ -546,7 +630,7 @@ class TestServingManager:
         }
 
         status, _, res_body = client.post(f"/api/v2/onlineinference/{serving_id_org}/publish", body=publish_data_org, headers=headers)
-        assert status == 200, f"发布组织级服务失败，状态码: {status}, 响应: {res_body}"
+        assert status == 200, f"发布组织级服务失败, 响应: {res_body}"
         print(f"发布组织级推理服务成功: {res_body}")
 
         # 测试重复发布相同任务（应该失败）
@@ -558,13 +642,13 @@ class TestServingManager:
         # 测试发布不存在的任务（应该失败）
         fake_id = str(uuid.uuid4())
         status, _, res_body = client.post(f"/api/v2/onlineinference/{fake_id}/publish", body=publish_data, headers=headers)
-        assert status == 404, f"发布不存在任务应该返回404，实际状态码: {status}"
+        assert status == 404, f"发布不存在任务应该返回404, 实际状态码: {status}"
         print(f"发布不存在任务正确返回404错误: {status}")
 
         # 测试参数验证（缺少必要参数）
         invalid_publish_data = {"description": "缺少name参数"}
         status, _, res_body = client.post(f"/api/v2/onlineinference/{serving_id_org}/publish", body=invalid_publish_data, headers=headers)
-        assert status == 400, f"缺少必要参数应该返回400，实际状态码: {status}"
+        assert status == 400, f"缺少必要参数应该返回400, 实际状态码: {status}"
         print(f"参数验证正确返回400错误: {status}")
 
         # 测试发布未部署的任务（应该失败）
@@ -614,13 +698,28 @@ class TestServingManager:
         platformcenter = ctx.grpc_server("PlatformCenter")
         platformcenter.start()
 
-        client = platformcenter.client(endpoint="restful")
+        #jobmanager = ctx.grpc_server("JobManagerServer")
+        #jobmanager.start()
+
+        #quotamanager = ctx.grpc_server("QuotaManagerServer")
+        #quotamanager.start()
+
+        infercenter = ctx.grpc_server("InferCenter")
+        try:
+            infercenter.start(timeout=15)
+        except Exception as e:
+            # 查看服务日志
+            logs, _ = infercenter.info_log()
+            print("Service logs:", logs)
+            raise e
+
+        client = infercenter.client(endpoint="restful")
 
         project = precreated_orgs_and_projects["org1"]["projects"]["projectA"]["id"]
         organization = precreated_orgs_and_projects["org1"]["id"]
 
-        headers = header.get_request_header(project=project, organization=organization)
-        headers.update(platform_auth_headers["testuser-3"])
+        headers = get_request_header(project=project, organization=organization)
+        headers.update(platform_auth_headers["testuser-4"])
 
         # 创建一个在线推理任务
         serving_id = self._help_creating_task_with_instance(ctx, client, headers, serving_test_task_template)
@@ -634,7 +733,7 @@ class TestServingManager:
         }
 
         status, _, res_body = client.post(f"/api/v2/onlineinference/{serving_id}/publish", body=publish_data, headers=headers)
-        assert status == 200, f"发布服务失败，状态码: {status}, 响应: {res_body}"
+        assert status == 200, f"发布服务失败, 响应: {res_body}"
         infer_id = res_body.id
 
         status, _, res_body = client.get("/api/v2/inferenceservices", headers=headers)
@@ -642,7 +741,7 @@ class TestServingManager:
         assert int(res_body.paging.total) > 0, "查询推理服务列表失败"
 
         status, _, res_body = client.get("/api/v2/inferenceservices/report_by_scope?scope_type=2", headers=headers)
-        assert status == 200, "统计推理服务列表失败"
+        assert status == 200, f"统计推理服务列表失败, 响应: {res_body}"
         print(f"推理服务项目统计数据: {res_body}")
 
         # 查询详情
@@ -651,14 +750,14 @@ class TestServingManager:
         print(f"根据ID获取推理服务详情成功: {res_body}")
 
         status, _, res_body = client.get(f"/api/v2/inferenceservices/{uuid.uuid4()}", headers=headers)
-        assert status == 404, "查询不存在推服务失败"
+        assert status == 404, f"查询不存在推服务失败, 响应: {res_body}"
 
         update_data = {
             "name": "test-publish-service-updated",
             "description": ""
         }
         status, _, res_body = client.post(f"/api/v2/inferenceservices/{infer_id}", body=update_data, headers=headers)
-        assert status == 200, f"修改发布服务失败，状态码: {status}, 响应: {res_body}"
+        assert status == 200, f"修改发布服务失败, 响应: {res_body}"
 
         status, _, res_body = client.get(f"/api/v2/inferenceservices/{infer_id}", headers=headers)
         assert status == 200
@@ -667,10 +766,10 @@ class TestServingManager:
         assert not hasattr(res_body.service, "description") or res_body.service.description == "", f"修改发布服务失败, 描述没有被正确修改"
 
         status, _, res_body = client.post(f"/api/v2/inferenceservices/{uuid.uuid4()}", body=update_data, headers=headers)
-        assert status == 404, "编辑不存在推服务失败"
+        assert status == 404, f"编辑不存在推服务失败，状态码: {status}, 响应: {res_body}"
 
         status, _, res_body = client.delete(f"/api/v2/inferenceservices/{uuid.uuid4()}", headers=headers)
-        assert status == 404, "删除不存在推服务失败"
+        assert status == 404, f"删除不存在推服务失败，状态码: {status}, 响应: {res_body}"
 
         status, _, res_body = client.delete(f"/api/v2/inferenceservices/{infer_id}", headers=headers)
-        assert status == 200, "删除推服务服失败"
+        assert status == 200, f"删除推服务服失败，状态码: {status}, 响应: {res_body}"

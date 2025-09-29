@@ -67,7 +67,7 @@ spec:
               emptyDir: {}
             containers:
               - name: ray-head
-                image: {{.runtime_image"}}
+                image: {{.runtime_image}}
                 command: ["/bin/bash", "-c"]
                 args:
                   - >
@@ -157,7 +157,7 @@ spec:
                 emptyDir: {}
               containers:
                 - name: ray-worker
-                  image: {{.runtime_image"}}
+                  image: {{.runtime_image}}
                   env:
                     - name: MY_POD_IP
                       valueFrom:

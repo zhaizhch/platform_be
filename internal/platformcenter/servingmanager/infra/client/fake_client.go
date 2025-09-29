@@ -8,8 +8,6 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
-
-	"gorm.io/gorm"
 )
 
 // FakeExternalClient 用于测试的 Fake 外部服务客户端
@@ -33,12 +31,13 @@ type FakeExternalClient struct {
 	MgmtTreeError error                 // GetOrgUnitMgmtTree 返回的错误
 
 	// Job & Quota Manager 相关配置
-	PreCheckQuotaError error       // PreCheckQuota 返回的错误
-	SubmitJobResult    *types.UUID // SubmitJob 返回的任务ID
-	SubmitJobError     error       // SubmitJob 返回的错误
-	ScaleJobError      error       // ScaleJob 返回的错误
-	GetJobResult       *pb.Job     // GetJob 返回的任务详情
-	GetJobError        error       // GetJob 返回的错误
+	PreCheckQuotaResult bool        // PreCheckQuota 返回的错误
+	PreCheckQuotaError  error       // PreCheckQuota 返回的错误
+	SubmitJobResult     *types.UUID // SubmitJob 返回的任务ID
+	SubmitJobError      error       // SubmitJob 返回的错误
+	ScaleJobError       error       // ScaleJob 返回的错误
+	GetJobResult        *pb.Job     // GetJob 返回的任务详情
+	GetJobError         error       // GetJob 返回的错误
 
 	// ModelRepo 相关配置
 	ModelInfo     *api.ModelInfo // GetModelAndRevision 返回的模型信息
@@ -75,8 +74,9 @@ type MgmtTreeCall struct {
 
 // PreCheckQuotaCall 调用记录结构体定义
 type PreCheckQuotaCall struct {
-	Header *common.Header
-	Demand *api.ServingResourceDemand
+	Header        *common.Header
+	Demand        *api.ServingResourceDemand
+	InstanceCount int32
 }
 
 // SubmitJobCall 调用记录结构体定义
@@ -212,7 +212,6 @@ func (f *FakeExternalClient) CheckPublishAuth(
 func (f *FakeExternalClient) GetOrgUnitUserTree(
 	_ context.Context,
 	h *common.Header,
-	_ *gorm.DB,
 	_ types.OwnerType,
 ) (orgs, projs map[types.UUID]string, err error) {
 	// 记录调用
@@ -234,14 +233,16 @@ func (f *FakeExternalClient) PreCheckQuota(
 	_ context.Context,
 	h *common.Header,
 	demand *api.ServingResourceDemand,
-) error {
+	instanceCount int32,
+) (bool, error) {
 	// 记录调用
 	f.PreCheckQuotaCalls = append(f.PreCheckQuotaCalls, PreCheckQuotaCall{
-		Header: h,
-		Demand: demand,
+		Header:        h,
+		Demand:        demand,
+		InstanceCount: instanceCount,
 	})
 
-	return f.PreCheckQuotaError
+	return f.PreCheckQuotaResult, f.PreCheckQuotaError
 }
 
 // GetAcceleratorResourceMeta 获取加速卡资源元信息（Fake 实现）

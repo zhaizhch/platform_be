@@ -136,12 +136,17 @@ class GRpcServer(instance.Instance, instance.Startable, instance.HealthCheckable
         # Dirs
         self._dirs = self.meta.get("dirs", {})
 
+        # Environment variables
+        self._env = self.meta.get("env", {})
+
         # Exposes
         self._exposes_meta = inst_meta.exposes
 
         # Commands
         self._start_command = inst_meta.commands['start']
         logging.info(f"grpc-server start command: {' '.join(self._start_command)}")
+        if self._env:
+            logging.info(f"grpc-server env variables: {self._env}")
 
         self._logdir = ctx.logdir
         self._logdir.mkdir(parents=True, exist_ok=True)
@@ -150,7 +155,8 @@ class GRpcServer(instance.Instance, instance.Startable, instance.HealthCheckable
                                         stop=None,
                                         cwd=ctx.cwd,
                                         logdir=self._logdir,
-                                        shell=False)
+                                        shell=False,
+                                        env=self._env)
 
     @property
     def dirs(self):
@@ -188,10 +194,10 @@ class GRpcServer(instance.Instance, instance.Startable, instance.HealthCheckable
             name=endpoint, cls=(GRpcEndpoint, HttpEndpoint))
         return endpoint.client(**kwargs)
 
-    def start(self):
+    def start(self, timeout=5):
         """ start the server """
         self._process.start()
-        self.wait_ready()
+        self.wait_ready(interval=0.2, timeout=timeout)
 
     def health(self):
         exposes = self.all_exposes()

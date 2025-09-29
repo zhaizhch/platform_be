@@ -30,7 +30,7 @@ func (s *Service) CreateServingTask(
 	req *pb.CreateServingTaskRequest,
 ) (*common.SuccessResponse, error) {
 	// 1, 校验并解析请求对象，获得项目ID
-	if err := types.ValidateHeader(req.Header, true, true, false, true); err != nil {
+	if err := types.ValidateHeader(req.Header, true, true, true, true); err != nil {
 		// 一般拦截器会正确设置，这里不需要记日志
 		return nil, err
 	}
@@ -164,7 +164,7 @@ func (s *Service) ListServingTask(
 //   - 500 Internal：系统内部错误
 func (s *Service) GetServingTask(ctx context.Context, req *pb.InferenceResourceOpRequest) (*pb.ServingTask, error) {
 	// 1, 校验并解析请求对象，获得项目ID
-	if err := types.ValidateHeader(req.Header, true, true, false, true); err != nil {
+	if err := types.ValidateHeader(req.Header, true, true, true, true); err != nil {
 		return nil, err
 	}
 
@@ -466,6 +466,10 @@ func (s *Service) CancelScaleServingTask(
 	req *pb.InferenceResourceOpRequest,
 ) (*common.SuccessResponse, error) {
 	// 1. 校验并解析请求对象
+	if err := types.ValidateHeader(req.Header, true, true, false, true); err != nil {
+		return nil, err
+	}
+
 	userID, _, _, traceID := types.GetHeaderInfo(req.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 
@@ -525,10 +529,6 @@ func (s *Service) StartServingTask(
 	req *pb.InferenceResourceOpRequest,
 ) (*common.SuccessResponse, error) {
 	// 1. 校验并解析请求对象
-	if err := types.ValidateHeader(req.Header, true, true, false, true); err != nil {
-		return nil, err
-	}
-
 	userID, _, _, traceID := types.GetHeaderInfo(req.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 
