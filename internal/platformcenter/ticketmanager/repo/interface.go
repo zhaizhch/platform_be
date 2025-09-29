@@ -35,6 +35,12 @@ type TicketRepo interface {
 		status string,
 		adminOperatorID *int64,
 	) error
+
+	// CountTicketsByType counts tickets grouped by type with filters
+	CountTicketsByType(ctx context.Context, db *gorm.DB, req *api.CountTicketsParams) (map[string]int64, error)
+
+	// CountTicketsByStatus counts tickets grouped by status with filters
+	CountTicketsByStatus(ctx context.Context, db *gorm.DB, req *api.CountTicketsParams) (map[string]int64, error)
 }
 
 type ticketRepo struct{}

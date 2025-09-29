@@ -245,6 +245,55 @@ func (b *ticketBusiness) GetTicketByID(
 	return bizTicketDetail, nil
 }
 
+// GetTicketStats get ticket statistics
+func (b *ticketBusiness) GetTicketStats(
+	ctx context.Context,
+	req *api.CountTicketsParams,
+) (*api.TicketStatsResult, error) {
+	logger := trace.GetLogger(ctx)
+	logger.Debugf("GetTicketStats called with params: %+v", req)
+
+	// Initialize result
+	result := &api.TicketStatsResult{
+		ByType:   make(map[string]int64),
+		ByStatus: make(map[string]int64),
+	}
+
+	// Get count by type directly from repo
+	countByType, err := b.ticketRepo.CountTicketsByType(ctx, b.db, req)
+	if err != nil {
+		logger.Errorf("Failed to get ticket count by type: %v", err)
+		return nil, NewErrInternal(err)
+	}
+	result.ByType = countByType
+
+	// Get count by status (categorized) directly from repo
+	countByStatus, err := b.ticketRepo.CountTicketsByStatus(ctx, b.db, req)
+	if err != nil {
+		logger.Errorf("Failed to get ticket count by status: %v", err)
+		return nil, NewErrInternal(err)
+	}
+
+	result.ByStatus = countByStatus
+
+	// Calculate total from countByType or countByStatus
+	var total int64
+	for _, count := range countByType {
+		total += count
+	}
+	// If countByType is empty, calculate from countByStatus
+	if total == 0 {
+		for _, count := range countByStatus {
+			total += count
+		}
+	}
+	result.Total = total
+
+	logger.Debugf("GetTicketStats completed - Total: %d, ByType: %+v, ByStatus: %+v",
+		result.Total, result.ByType, result.ByStatus)
+	return result, nil
+}
+
 // UpdateTicket update ticket status and add activity log
 func (b *ticketBusiness) UpdateTicket(ctx context.Context, req *UpdateTicketRequest) error {
 	logger := trace.GetLogger(ctx)

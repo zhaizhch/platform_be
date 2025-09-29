@@ -284,6 +284,44 @@ func (s *TicketManagerService) ListTickets(
 	return response, nil
 }
 
+// GetTicketStats function.
+func (s *TicketManagerService) GetTicketStats(
+	ctx context.Context,
+	request *pb.TicketStatsRequest,
+) (reply *pb.TicketStatsResponse, err error) {
+	logger := trace.GetLogger(ctx)
+	logger.Infof("GetTicketStats request received: %+v", request)
+
+	// 1. 校验并解析请求对象，获得项目ID
+
+	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+
+	// 2. 构建查询参数
+	params, err := buildTicketsQueryParamsForStats(request)
+	if err != nil {
+		logger.Errorf("Failed to build tickets query params for stats: %v", err)
+		return nil, err
+	}
+
+	// 3. 调用业务层获取统计结果
+	statsResult, err := s.ticketBusiness.GetTicketStats(ctx, params)
+	if err != nil {
+		logger.Errorf("Failed to get ticket stats: %v", err)
+		return nil, s.handleBusinessError(err)
+	}
+
+	// 4. 转换为proto并返回
+	response := &pb.TicketStatsResponse{
+		Total:    statsResult.Total,
+		ByType:   statsResult.ByType,
+		ByStatus: statsResult.ByStatus,
+	}
+
+	logger.Infof("GetTicketStats completed successfully - Total: %d", statsResult.Total)
+	return response, nil
+}
+
 // buildTicketsQueryParams constructs query parameters from the ListTicketsRequest.
 func buildTicketsQueryParams(req *pb.ListTicketsRequest) (*api.ListTicketsParams, error) {
 	// Initialize base parameters with common filters
@@ -318,6 +356,40 @@ func buildTicketsQueryParams(req *pb.ListTicketsRequest) (*api.ListTicketsParams
 
 	// TODO: Implement admin-level filtering for cross-organization/project access
 
+	return params, nil
+}
+
+// buildTicketsQueryParamsForStats constructs query parameters from the TicketStatsRequest.
+func buildTicketsQueryParamsForStats(req *pb.TicketStatsRequest) (*api.CountTicketsParams, error) {
+	// Initialize base parameters
+	params := &api.CountTicketsParams{}
+
+	// Check if header and context are present
+	if req.Header == nil || req.Header.Context == nil {
+		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "invalid request header")
+	}
+
+	// Set organization ID and project ID from context
+	orgID, projectID, err := types.ExtractOrgAndProjectIDs(req.Header)
+	if err != nil {
+		return nil, err
+	}
+
+	// Apply organization and project filters if provided
+	if !orgID.IsEmpty() {
+		params.OrganizationID = orgID
+	}
+
+	if !projectID.IsEmpty() {
+		params.ProjectID = projectID
+	}
+
+	// Apply user-specific access control based on management mode
+	ctx := req.Header.Context
+	if !ctx.InManagementMode {
+		// User mode: restrict to user's own tickets
+		params.CreatorID = req.Header.User.Id
+	}
 	return params, nil
 }
 

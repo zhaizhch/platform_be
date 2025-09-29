@@ -256,7 +256,6 @@ message ListTicketsResponse {
 // Ticket statistics request
 message TicketStatsRequest {
   aipilot.v2.common.Header header = 1;
-  string mode = 11 [(validate.rules).string = {in: ["BY_TYPE", "BY_STATUS", "BOTH"]}]; // 统计模式
 }
 
 // Ticket statistics response
