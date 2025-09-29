@@ -306,13 +306,13 @@ message ListImagesResponse {
 message UpdateImageMetadataRequest {
   aipilot.v2.common.Header header = 1; // HTTP请求头
   string id = 11; // 镜像ID
-  string description = 12; // 镜像描述
+  optional string description = 12; // 镜像描述
   repeated ImageLabel labels = 13; // 镜像标签
 }
 
 // 更新镜像元数据响应
 message UpdateImageMetadataResponse {
-  Image image = 1; // 更新后的镜像信息
+  string id = 1; // 更新后的镜像信息
 }
 
 // 删除镜像请求

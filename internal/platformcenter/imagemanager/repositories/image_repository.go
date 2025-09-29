@@ -3,6 +3,7 @@ package repositories
 
 import (
 	"errors"
+	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/models"
@@ -85,9 +86,13 @@ func (r *imageRepository) Create(image *models.Image) error {
 }
 
 // Update 更新镜像记录，要求 image 和 image.ID 有效。
-func (r *imageRepository) Update(_ *models.Image) error {
-	// TODO: 实现更新
-	return nil
+func (r *imageRepository) Update(image *models.Image) error {
+	if image == nil || image.ID.IsEmpty() {
+		return errors.New("invalid image")
+	}
+	// 更新update_time字段
+	image.UpdatedAt = time.Now()
+	return r.db.Save(image).Error
 }
 
 // SoftDelete 对指定 id 的镜像执行软删除（设置 deleted_at）。
@@ -108,28 +113,69 @@ func (r *imageRepository) GetByID(id types.UUID) (*models.Image, error) {
 	return &image, err
 }
 
-// UpsertLabelsForImage 为指定镜像批量插入或更新标签。
+// UpsertLabelsForImage 为指定镜像批量插入或更新标签（patch方式）。
 func (r *imageRepository) UpsertLabelsForImage(imageID types.UUID, labels []*models.ImageLabel) error {
 	if imageID.IsEmpty() {
 		return errors.New("image ID is required")
 	}
+
 	tx := r.db.Begin()
 	if tx.Error != nil {
 		return tx.Error
 	}
-	if err := tx.Where("image_id = ?", imageID.String()).Delete(&models.ImageLabel{}).Error; err != nil {
+
+	// 1. 查询现有的标签
+	existingLabels, err := r.GetLabelsForImage(imageID)
+	if err != nil {
 		tx.Rollback()
 		return err
 	}
-	if len(labels) > 0 {
-		for _, l := range labels {
-			l.ImageID = imageID
+
+	// 2. 创建映射以便快速查找
+	existingLabelMap := make(map[string]*models.ImageLabel)
+	for _, label := range existingLabels {
+		existingLabelMap[label.Key] = label
+	}
+
+	// 3. 处理传入的标签
+	for _, newLabel := range labels {
+		newLabel.ImageID = imageID // 兼容新标签的创建
+
+		// 如果标签值为空，删除该标签
+		if newLabel.Value == "" {
+			if err := tx.Where("image_id = ? AND key = ?", imageID.String(), newLabel.Key).
+				Delete(&models.ImageLabel{}).Error; err != nil {
+				tx.Rollback()
+				return err
+			}
+			// 从映射中移除，表示这个标签已经处理
+			delete(existingLabelMap, newLabel.Key)
+			continue
 		}
-		if err := tx.Create(&labels).Error; err != nil {
+
+		// 如果标签已存在，更新值
+		if existingLabel, exists := existingLabelMap[newLabel.Key]; exists {
+			if existingLabel.Value != newLabel.Value {
+				// 只更新值字段
+				if err := tx.Model(&models.ImageLabel{}).
+					Where("image_id = ? AND key = ?", imageID.String(), newLabel.Key).
+					Update("value", newLabel.Value).Error; err != nil {
+					tx.Rollback()
+					return err
+				}
+			}
+			// 从映射中移除，表示这个标签已经处理
+			delete(existingLabelMap, newLabel.Key)
+			continue
+		}
+
+		// 新标签，插入
+		if err := tx.Create(newLabel).Error; err != nil {
 			tx.Rollback()
 			return err
 		}
 	}
+
 	return tx.Commit().Error
 }
 

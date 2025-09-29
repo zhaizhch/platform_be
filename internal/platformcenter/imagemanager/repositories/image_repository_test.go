@@ -97,11 +97,12 @@ func TestImageRepository_CRUD_and_Labels(t *testing.T) {
 	_ = img2ID
 
 	labels := []*models.ImageLabel{{Key: "k", Value: "v"}}
-	// Expect Begin, DELETE, INSERT, Commit for UpsertLabelsForImage
+	// Expect Begin, SELECT existing labels, INSERT, Commit for UpsertLabelsForImage
 	mock.ExpectBegin()
-	mock.ExpectExec(regexp.QuoteMeta("DELETE FROM \"image_labels\" WHERE image_id = $1")).
+	// repository calls GetLabelsForImage first which issues a SELECT
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT * FROM \"image_labels\" WHERE image_id = $1")).
 		WithArgs(img2ID.String()).
-		WillReturnResult(sqlmock.NewResult(1, 1))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "image_id", "key", "value"}))
 	mock.ExpectQuery(regexp.QuoteMeta("INSERT INTO \"image_labels\"")).
 		WithArgs(sqlmock.AnyArg(), "k", "v").
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(1))
@@ -175,11 +176,18 @@ func TestUpsertLabels_DeleteFail(t *testing.T) {
 	repo := repoIface.(*imageRepository)
 
 	imgID := types.MustParseUUID("00000000-0000-0000-0000-000000000202")
-	labels := []*models.ImageLabel{{Key: "k", Value: "v"}}
+	// To exercise per-label delete path in the implementation, provide a label with empty Value
+	// and simulate existing label present so the repository will attempt a delete of that key.
+	labels := []*models.ImageLabel{{Key: "k", Value: ""}}
 
 	mock.ExpectBegin()
-	mock.ExpectExec(regexp.QuoteMeta("DELETE FROM \"image_labels\" WHERE image_id = $1")).
+	// GetLabelsForImage will be called first
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT * FROM \"image_labels\" WHERE image_id = $1")).
 		WithArgs(imgID.String()).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "image_id", "key", "value"}).AddRow(1, imgID.String(), "k", "v"))
+	// Then repository will attempt to delete the specific key
+	mock.ExpectExec(regexp.QuoteMeta("DELETE FROM \"image_labels\" WHERE image_id = $1 AND key = $2")).
+		WithArgs(imgID.String(), "k").
 		WillReturnError(errors.New("delete failed"))
 	mock.ExpectRollback()
 
@@ -197,10 +205,11 @@ func TestUpsertLabels_CreateFail(t *testing.T) {
 	labels := []*models.ImageLabel{{Key: "k", Value: "v"}}
 
 	mock.ExpectBegin()
-	mock.ExpectExec(regexp.QuoteMeta("DELETE FROM \"image_labels\" WHERE image_id = $1")).
+	// GetLabelsForImage will return no existing labels
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT * FROM \"image_labels\" WHERE image_id = $1")).
 		WithArgs(imgID.String()).
-		WillReturnResult(sqlmock.NewResult(1, 1))
-	// GORM uses INSERT ... RETURNING "id" on Postgres, which is a Query
+		WillReturnRows(sqlmock.NewRows([]string{"id", "image_id", "key", "value"}))
+	// GORM uses INSERT ... RETURNING "id" on Postgres, which is a Query; simulate insert failure
 	mock.ExpectQuery(regexp.QuoteMeta("INSERT INTO \"image_labels\"")).
 		WithArgs(sqlmock.AnyArg(), "k", "v").
 		WillReturnError(errors.New("insert failed"))
@@ -235,12 +244,13 @@ func TestUpsertLabels_EmptyLabels_Commits(t *testing.T) {
 	imgID := types.MustParseUUID("00000000-0000-0000-0000-000000000150")
 
 	mock.ExpectBegin()
-	mock.ExpectExec(regexp.QuoteMeta("DELETE FROM \"image_labels\" WHERE image_id = $1")).
+	// repository will call GetLabelsForImage first; return empty set
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT * FROM \"image_labels\" WHERE image_id = $1")).
 		WithArgs(imgID.String()).
-		WillReturnResult(sqlmock.NewResult(0, 0))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "image_id", "key", "value"}))
 	mock.ExpectCommit()
 
-	// empty slice should not attempt INSERT, only delete then commit
+	// empty slice should not attempt INSERT, only select then commit
 	if err := repo.UpsertLabelsForImage(imgID, []*models.ImageLabel{}); err != nil {
 		t.Fatalf("UpsertLabelsForImage with empty labels failed: %v", err)
 	}
@@ -275,9 +285,9 @@ func TestCreateUpdateList_NotImplemented(t *testing.T) {
 		t.Fatalf("Create should not error: %v", err)
 	}
 
-	// Update is a no-op stub
-	if err := repo.Update(&models.Image{}); err != nil {
-		t.Fatalf("Update should not error for stub: %v", err)
+	// Update requires a valid ID and should return error for empty ID
+	if err := repo.Update(&models.Image{}); err == nil {
+		t.Fatalf("Update should error for image with empty ID")
 	}
 
 	// List remains unimplemented
@@ -295,9 +305,9 @@ func TestCreate_NilAndUpdate_Invalid(t *testing.T) {
 	if err := repo.Create(nil); err == nil {
 		t.Fatalf("Create nil should return error")
 	}
-	// Update is a no-op stub and should not error
-	if err := repo.Update(&models.Image{}); err != nil {
-		t.Fatalf("Update stub should not error: %v", err)
+	// Update requires a valid ID and should error for empty ID
+	if err := repo.Update(&models.Image{}); err == nil {
+		t.Fatalf("Update stub should error for image with empty ID")
 	}
 }
 

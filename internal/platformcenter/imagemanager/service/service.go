@@ -3,6 +3,7 @@ package service
 
 import (
 	"context"
+	libErrors "errors"
 	"fmt"
 	"strconv"
 
@@ -67,6 +68,7 @@ func (h *Service) CreateImage(ctx context.Context, req *proto.CreateImageRequest
 
 	// TODO: 验证用户是否有ViewProjectMeta权限
 	// TODO: senwang 验证用户的配额是否满足
+	// TODO: senwang 检查项目和组织是否冻结
 
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
@@ -139,7 +141,7 @@ func (h *Service) GetImage(ctx context.Context, req *proto.GetImageRequest) (*pr
 	if err != nil {
 		logger.Errorf("failed to get image details: %v", err)
 		// 区分找不到和其它错误
-		if errors.IsError(err, codes.ImageNotFound) { // TODO: 确保internal service层错误码正确
+		if libErrors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, errors.NewRPCError(codes.ImageNotFound, fmt.Sprintf("image not found: %s", req.Id))
 		}
 		return nil, errors.NewRPCError(codes.GetImageFailed, fmt.Sprintf("failed to retrieve image details: %v", err))
@@ -166,13 +168,74 @@ func (h *Service) ListImages(
 	return nil, nil
 }
 
-// UpdateImageMetadata 更新镜像的描述和标签（TODO: 具体实现待完成）。
+// UpdateImageMetadata 更新镜像的描述和标签。
 func (h *Service) UpdateImageMetadata(
-	_ context.Context,
-	_ *proto.UpdateImageMetadataRequest,
+	ctx context.Context,
+	req *proto.UpdateImageMetadataRequest,
 ) (*proto.UpdateImageMetadataResponse, error) {
-	// TODO: 实现更新镜像元数据（描述、标签）的逻辑
-	return nil, nil
+	imageID := types.MustParseUUID(req.Id)
+	userID, _, _, traceID := types.GetHeaderInfo(req.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+	logger.Infof("received a request to update image metadata with image ID: %s", req.GetId())
+
+	image, _, err := h.internalService.GetImage(imageID)
+	if err != nil {
+		logger.Errorf("failed to get image info: %v", err)
+		if libErrors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, errors.NewRPCError(codes.ImageNotFound, fmt.Sprintf("image not found: %s", req.Id))
+		}
+		return nil, errors.NewRPCError(codes.GetImageFailed, fmt.Sprintf("failed to get image info: %v", err))
+	}
+	logger.Info("successfully retrieved image info for update")
+
+	if image.Type == models.Stock { // 平台内置镜像不能被更新
+		return nil, errors.NewRPCError(codes.ImagePermissionDenied, "permission denied")
+	}
+
+	// 鉴权
+	switch image.OwnerType {
+	case types.OwnerTypeUser:
+		// 普通用户只能更新自己创建的镜像
+		if oID, err := strconv.ParseInt(image.OwnerID, 10, 64); err != nil || oID != userID {
+			return nil, errors.NewRPCError(codes.ImagePermissionDenied, "permission denied")
+		}
+	case types.OwnerTypeProject:
+		// 项目镜像只能被项目管理员更新
+		// TODO: senwang 实现项目管理员权限检查
+		return nil, errors.NewRPCError(codes.ImagePermissionDenied, "permission denied")
+	case types.OwnerTypeOrganization:
+		// 组织镜像只能被组织管理员更新
+		// TODO: senwang 实现组织管理员权限检查
+		return nil, errors.NewRPCError(codes.ImagePermissionDenied, "permission denied")
+	default:
+		// TODO: senwang 平台镜像只能被平台管理员更新
+		return nil, errors.NewRPCError(codes.ImagePermissionDenied, "permission denied")
+	}
+
+	labels := make([]*models.ImageLabel, 0, len(req.Labels))
+	for _, pbLabel := range req.Labels {
+		labels = append(labels, &models.ImageLabel{
+			Key:   pbLabel.Key,
+			Value: pbLabel.Value,
+		})
+	}
+
+	if err := h.internalService.UpdateImageMetadata(imageID, req.Description, labels); err != nil {
+		logger.Errorf("failed to update image metadata: %v", err)
+		if libErrors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, errors.NewRPCError(codes.ImageNotFound, fmt.Sprintf("image not found: %s", req.Id))
+		}
+		return nil, errors.NewRPCError(
+			codes.ImageOperationFailed,
+			fmt.Sprintf("failed to update image metadata: %v", err),
+		)
+	}
+
+	logger.Infof("successfully updated image metadata: %s", imageID.String())
+	return &proto.UpdateImageMetadataResponse{
+		Id: imageID.String(),
+	}, nil
 }
 
 // DeleteImage 删除镜像（TODO: 具体实现待完成）。

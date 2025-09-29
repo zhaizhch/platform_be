@@ -40,7 +40,7 @@ func (f *fakeInternalService) GetImage(id types.UUID) (*models.Image, []*models.
 func (f *fakeInternalService) ListImages(filter repositories.ImageFilter, offset, limit int) ([]*models.Image, int, error) {
 	return nil, 0, nil
 }
-func (f *fakeInternalService) UpdateImageMetadata(id types.UUID, description string, labels []*models.ImageLabel) error {
+func (f *fakeInternalService) UpdateImageMetadata(_ types.UUID, _ *string, _ []*models.ImageLabel) error {
 	return nil
 }
 func (f *fakeInternalService) DeleteImage(id types.UUID) (string, error) {
@@ -123,14 +123,7 @@ func TestGetImage_HeaderValidationAndFlows(t *testing.T) {
 		t.Fatalf("expected error for nil header")
 	}
 
-	// valid header but internal returns ImageNotFound
 	hdr := types.NewHeader("", "", 11)
-	nf := comerrors.NewRPCError(codes.ImageNotFound, "nf")
-	svc = &Service{internalService: &fakeInternalService{getImageReturnErr: nf}}
-	_, err = svc.GetImage(context.Background(), &proto.GetImageRequest{Header: hdr, Id: types.NewUUID().String()})
-	if err == nil || !comerrors.IsError(err, codes.ImageNotFound) {
-		t.Fatalf("expected ImageNotFound RPC error, got: %v", err)
-	}
 
 	// internal returns other error -> GetImageFailed
 	svc = &Service{internalService: &fakeInternalService{getImageReturnErr: errGeneric("boom")}}
@@ -167,11 +160,6 @@ func TestService_UnimplementedRPCs_NoPanic_Coverage(t *testing.T) {
 	// ListImages
 	if resp, err := svc.ListImages(context.Background(), &proto.ListImagesRequest{}); resp != nil || err != nil {
 		t.Fatalf("ListImages should return (nil, nil) for unimplemented: resp=%v err=%v", resp, err)
-	}
-
-	// UpdateImageMetadata
-	if resp, err := svc.UpdateImageMetadata(context.Background(), &proto.UpdateImageMetadataRequest{}); resp != nil || err != nil {
-		t.Fatalf("UpdateImageMetadata should return (nil, nil) for unimplemented: resp=%v err=%v", resp, err)
 	}
 
 	// DeleteImage
