@@ -3,12 +3,16 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	libErrors "errors"
 	"fmt"
+	"path/filepath"
 	"strconv"
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
+	"gitlab.bjuci.io/platform-be/internal/common/config"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
+	"gitlab.bjuci.io/platform-be/internal/common/mq"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
@@ -29,6 +33,7 @@ type Service struct {
 	proto.UnimplementedImageServiceServer
 
 	internalService internalservice.InternalService // 处理镜像相关的业务逻辑
+	mqClient        mq.PlatformMQ                   // 消息队列客户端
 }
 
 // constructor variables for easier testing (can be overridden by tests)
@@ -40,7 +45,7 @@ var (
 
 // NewService 创建 Service 实例，负责构建 repository 和 internalservice 的依赖。
 // 传入的 db 用于创建 repository，如果任何 repository 构建失败则返回错误。
-func NewService(db *gorm.DB) (*Service, error) {
+func NewService(db *gorm.DB, mq mq.PlatformMQ) (*Service, error) {
 	imageRepo, err := newImageRepository(db)
 	if err != nil {
 		return nil, err
@@ -55,11 +60,15 @@ func NewService(db *gorm.DB) (*Service, error) {
 	}
 	return &Service{
 		internalService: internalService,
+		mqClient:        mq,
 	}, nil
 }
 
 // CreateImage 处理 CreateImage RPC 请求
-func (h *Service) CreateImage(ctx context.Context, req *proto.CreateImageRequest) (*proto.CreateImageResponse, error) {
+func (h *Service) CreateImage(
+	ctx context.Context,
+	req *proto.CreateImageRequest,
+) (*proto.CreateImageResponse, error) {
 	if err := types.ValidateHeader(req.Header, true, false, true, true); err != nil {
 		return nil, err
 	}
@@ -75,10 +84,18 @@ func (h *Service) CreateImage(ctx context.Context, req *proto.CreateImageRequest
 
 	if req.SourceType != "import" {
 		logger.Errorf("invalid source type: %s", req.SourceType)
-		return nil, errors.NewRPCError(codes.InvalidArguments, "only import source type is supported currently")
+		return nil, errors.NewRPCError(
+			codes.InvalidArguments,
+			"only import source type is supported currently",
+		)
 	}
 
-	logger.Infof("received a request to create image from user %d, with name: %s, tag: %s", userID, req.Name, req.Tag)
+	logger.Infof(
+		"received a request to create image from user %d, with name: %s, tag: %s",
+		userID,
+		req.Name,
+		req.Tag,
+	)
 
 	createReq := &internalservice.CreateImageRequest{
 		Name:           req.Name,
@@ -103,7 +120,7 @@ func (h *Service) CreateImage(ctx context.Context, req *proto.CreateImageRequest
 		})
 	}
 
-	// 调用服务
+	// 在数据库中创建镜像记录和操作记录
 	image, operationID, err := h.internalService.CreateImage(createReq)
 	if err != nil {
 		logger.Errorf("failed to insert new image to database: %v", err)
@@ -111,8 +128,31 @@ func (h *Service) CreateImage(ctx context.Context, req *proto.CreateImageRequest
 			fmt.Sprintf("failed to insert new image to database: %v", err))
 	}
 
-	// TODO: senwang 发送消息队列通知
-	// TODO: senwang 更新operation状态为pending
+	// 发送消息给Worker，开始异步导入镜像
+	payload := map[string]interface{}{
+		"image_id":     image.ID.String(),
+		"operation_id": operationID,
+		"internal_fqin": utils.GenerateFQIN(
+			image.Type,
+			filepath.Join(image.OwnerID, image.Name+":"+image.Tag),
+			&config.GetConfig().Image,
+		),
+		"external_fqin":  image.SourceFrom,
+		"operation_type": "import",
+		"trace_id":       traceID,
+	}
+
+	// 发送消息给Worker，开始异步导入镜像，Worker会处理消息未发送成功的情况
+	message, _ := json.Marshal(payload)
+	err = utils.SendMessage(h.mqClient, message)
+	if err != nil {
+		logger.Errorf("failed to send message to mq: %v", err)
+	}
+
+	// 设置operation状态为Pending，等待Worker处理，Worker会处理状态更新失败的情况
+	if err := h.internalService.SetOperationStatus(operationID, models.Pending, logger); err != nil {
+		logger.Errorf("failed to update operation to pending: %v", err)
+	}
 
 	return &proto.CreateImageResponse{
 		Id:          image.ID.String(),
@@ -121,7 +161,10 @@ func (h *Service) CreateImage(ctx context.Context, req *proto.CreateImageRequest
 }
 
 // GetImage 处理 GetImage 请求，返回镜像详情和标签列表。
-func (h *Service) GetImage(ctx context.Context, req *proto.GetImageRequest) (*proto.GetImageResponse, error) {
+func (h *Service) GetImage(
+	ctx context.Context,
+	req *proto.GetImageRequest,
+) (*proto.GetImageResponse, error) {
 	if err := types.ValidateHeader(req.Header, true, false, false, false); err != nil {
 		return nil, err
 	}
@@ -144,7 +187,10 @@ func (h *Service) GetImage(ctx context.Context, req *proto.GetImageRequest) (*pr
 		if libErrors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, errors.NewRPCError(codes.ImageNotFound, fmt.Sprintf("image not found: %s", req.Id))
 		}
-		return nil, errors.NewRPCError(codes.GetImageFailed, fmt.Sprintf("failed to retrieve image details: %v", err))
+		return nil, errors.NewRPCError(
+			codes.GetImageFailed,
+			fmt.Sprintf("failed to retrieve image details: %v", err),
+		)
 	}
 
 	// TODO: 实现管理员视角获取镜像详情逻辑

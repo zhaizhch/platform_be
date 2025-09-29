@@ -2,16 +2,19 @@
 package service
 
 import (
+	"context"
+	"encoding/json"
 	"sync"
+	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/mq"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	"gitlab.bjuci.io/platform-be/internal/imageworker/internalservice"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/repositories"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/utils"
 	proto "gitlab.bjuci.io/platform-be/proto/aipilot/v2/imageworker"
 
 	"github.com/prometheus/client_golang/prometheus"
-	amqp "github.com/rabbitmq/amqp091-go"
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
 	"gorm.io/gorm"
@@ -25,6 +28,9 @@ type Service struct {
 	// 内部服务
 	internalService *internalservice.InternalService
 
+	// 消息队列客户端
+	mqClient mq.PlatformMQ
+
 	// 用于管理daemon的退出
 	wg     sync.WaitGroup
 	stopCh chan struct{}
@@ -33,32 +39,40 @@ type Service struct {
 // NewService 创建 Service 实例。
 func NewService(
 	db *gorm.DB,
-	_ mq.PlatformMQ,
+	mqClient mq.PlatformMQ, // 添加消息队列客户端
 ) *Service {
-	// TODO: 初始化配额管理客户端
-	// TODO: 初始化消息队列中间件
-	// TODO: 加载Registry配置
-	// TODO: 创建Registry实例
+	// TODO: QuotaService 客户端初始化
 
+	if db == nil {
+		zap.S().Error("nil gorm.DB passed to NewService")
+		return nil
+	}
+
+	if mqClient == nil {
+		zap.S().Warn("mq client is nil")
+		return nil
+	}
+
+	// 创建 repository
 	imageRepo, err := repositories.NewImageRepository(db)
 	if err != nil {
-		zap.S().Errorf("Failed to create image repository: %v", err)
+		zap.S().Errorf("failed to create image repository: %v", err)
 		return nil
 	}
+
 	opRepo, err := repositories.NewOperationRepository(db)
 	if err != nil {
-		zap.S().Errorf("Failed to create operation repository: %v", err)
+		zap.S().Errorf("failed to create operation repository: %v", err)
 		return nil
 	}
 
-	// TODO: 初始化内部服务
-
 	s := &Service{
-		internalService: internalservice.NewInternalService(nil, imageRepo, opRepo, nil),
+		internalService: internalservice.NewInternalService(nil, imageRepo, opRepo),
+		mqClient:        mqClient,
 		stopCh:          make(chan struct{}),
 	}
 
-	// 启动daemon监听消息队列
+	// 启动 daemon 监听消息队列
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
@@ -70,27 +84,90 @@ func NewService(
 
 // startMessageQueueDaemon 监听RabbitMQ消息队列并处理异步操作请求
 func (s *Service) startMessageQueueDaemon() {
-	// TODO: 声明交换器和队列
-	// TODO: 绑定队列并开始消费消息
-	messages := make(chan *amqp.Delivery) // TODO: 替换为实际的消息通道
+	// 守护 goroutine 的顶层 panic 保护，避免整个进程因未捕获的 panic 退出
+	defer func() {
+		if r := recover(); r != nil {
+			zap.S().Errorf("panic recovered in message queue daemon: %v", r)
+		}
+	}()
 
 	for {
+		// 优先响应停止信号
 		select {
 		case <-s.stopCh:
+			zap.S().Info("Message queue daemon stopping due to stop signal")
 			return
-		case msg, ok := <-messages:
-			if !ok {
+		default:
+		}
+
+		// 将 processMessage 包装一层，捕获 panic 并记录错误，确保 handler 不会导致消费者 goroutine 退出
+		handler := func(msg []byte) error {
+			defer func() {
+				if r := recover(); r != nil {
+					zap.S().Errorf("panic recovered in message handler: %v", r)
+				}
+			}()
+			return s.processMessage(msg)
+		}
+
+		// 尝试启动消费
+		err := s.mqClient.Consume(utils.QueueName, handler)
+		if err != nil {
+			zap.S().Errorf("failed to start message queue consumer: %v", err)
+
+			// 等待一段时间再重试，期间仍然响应停止信号
+			select {
+			case <-s.stopCh:
+				zap.S().Info("Message queue daemon stopping due to stop signal")
 				return
+			case <-time.After(5 * time.Second):
+				continue
 			}
-			go s.processMessage(msg)
 		}
 	}
 }
 
 // processMessage 处理从消息队列接收到的消息
-func (s *Service) processMessage(_ *amqp.Delivery) {
-	// TODO: 解析消息并根据操作类型调用内部服务处理
-	// 操作类型包括: import, save, delete, cleanup等
+func (s *Service) processMessage(msg []byte) error {
+	// 解析消息为 ImageImportMessage 结构体（当前只处理 import 操作）
+	var message utils.ImageImportMessage
+
+	if err := json.Unmarshal(msg, &message); err != nil {
+		zap.S().Errorf("Failed to parse message: %v", err)
+		return err
+	}
+
+	// 根据操作类型调用相应的处理函数
+	switch message.OperationType {
+	case "import":
+		// 构建payload
+		payload := map[string]interface{}{
+			"image_id":      message.ImageID,
+			"operation_id":  message.OperationID,
+			"internal_fqin": message.InternalFQIN,
+			"external_fqin": message.ExternalFQIN,
+			"trace_id":      message.TraceID,
+		}
+
+		payloadBytes, err := json.Marshal(payload)
+		if err != nil {
+			zap.S().Errorf("Failed to marshal payload: %v", err)
+			return err
+		}
+
+		// 调用内部服务的handleImport
+		ctx := context.Background()
+		err = s.internalService.HandleOperation(ctx, internalservice.OperationImport, payloadBytes)
+		if err != nil {
+			zap.S().Errorf("Failed to handle import operation: %v", err)
+			return err
+		}
+
+	default:
+		zap.S().Warnf("Unknown operation type: %s", message.OperationType)
+	}
+
+	return nil
 }
 
 // Close 清理资源

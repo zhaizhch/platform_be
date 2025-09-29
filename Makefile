@@ -9,6 +9,10 @@ BUILD_TIME := $(shell date -u +"%Y-%m-%dT%H:%M:%SZ")
 
 BUILD_NO ?= $(if $(CI_PIPELINE_IID),$(CI_PIPELINE_IID),0.$(COMMIT))
 
+# Build tags
+BUILD_TAGS ?= exclude_graphdriver_btrfs containers_image_openpgp
+ALL_BUILD_TAGS += ${BUILD_TAGS} test
+
 WORKROOT := $(shell pwd)
 OUTDIR   := $(WORKROOT)/output
 
@@ -22,9 +26,9 @@ EINFO = \033[0m
 
 LOCAL_GOCACHE=${WORKROOT}/.cache/go-build
 GO = GOCACHE=${LOCAL_GOCACHE} $(shell which go)
-GOLINT = $(shell which golangci-lint)
-GOBUILD = ${GO} build
-GOTEST = ${GO} test -cover
+GOLINT = $(shell which golangci-lint) run --build-tags "${ALL_BUILD_TAGS}"
+GOBUILD = ${GO} build -tags "${BUILD_TAGS}"
+GOTEST = ${GO} test -cover -tags "${ALL_BUILD_TAGS}"
 
 ifdef GITLAB_TOKEN
 REMOTE_COMMITID := $(shell GIT_SSL_NO_VERIFY=true git ls-remote --heads "https://oauth2:${GITLAB_TOKEN}@gitlab.bjuci.io/ai-platform/platform-be.git" refs/heads/main 2>/dev/null | cut -f 1 || echo "")
@@ -157,10 +161,10 @@ lint-code: ## Run golangci-lint
 	@echo -e "${INFO}running the golangci-lint (code only)...${EINFO}"
 	@if [ -n "${REMOTE_COMMITID}" ]; then \
 		echo "Running incremental lint check from ${REMOTE_COMMITID}"; \
-		time $(GOLINT) run --new-from-rev ${REMOTE_COMMITID} || (echo "lint failed"; exit 1); \
+		time $(GOLINT) --new-from-rev ${REMOTE_COMMITID} || (echo "lint failed"; exit 1); \
 	else \
 		echo "Running full lint check (no remote commit ID available)"; \
-		time $(GOLINT) run || (echo "lint failed"; exit 1); \
+		time $(GOLINT) || (echo "lint failed"; exit 1); \
 	fi
 
 cmd: pbgen deps ut ## Build platform binaries
@@ -172,7 +176,7 @@ pack_bins: cmd ## Packing all platform binaries
 	@echo -e "${INFO}packaging $@ file...${EINFO}"
 	@mkdir -p ${PLATFORM_DIST_DIR}/configs ${PLATFORM_DIST_DIR}/template ${PLATFORM_DIST_DIR}/database/platform/ ${PLATFORM_DIST_DIR}/meta
 
-	@cp -r ./configs/platform/pgsql ./configs/platform/auth ./configs/platform/redis ./configs/platform/mq ${OUTDIR}/platform/configs
+	@cp -r ./configs/platform/* ${OUTDIR}/platform/configs
 	@cp -r ./template/* ${OUTDIR}/platform/template
 	@cp -r ./deploy/platform/* ${OUTDIR}/platform/database/platform/
 	@cp -r ./build/package/platform/* ./build/package/platform_pgsqld.yaml ${OUTDIR}/platform/meta/

@@ -22,6 +22,7 @@ commands:
       service-port: ${meta.ports.grpc}
       monitor-port: ${meta.ports.metrics}
       config-path: configs/**/[^.]*.yaml
+      fake-registry: true
 
 localfvt:
   scope: case

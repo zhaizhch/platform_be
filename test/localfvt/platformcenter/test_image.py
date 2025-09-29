@@ -1,5 +1,6 @@
 import pytest
 import json
+import time
 from test.localfvt.utils import header
 from types import SimpleNamespace
 from json import JSONEncoder
@@ -7,6 +8,7 @@ from json import JSONEncoder
 
 ORG_ID = "0198cc42-c677-7928-a767-5b6839c261fc"
 PROJECT_ID = "1198cc42-c677-7928-a767-5b6839c261fc"
+SOURCE_IMAGE = "hub.bjuci.io/library/hello-world:latest"
 
 
 class SimpleNamespaceEncoder(JSONEncoder):
@@ -21,10 +23,18 @@ class TestImageService:
 
     @pytest.mark.smoke
     def test_image_lifecycle_should_succeed(self, ctx, platform_auth_headers):
-        """Image Service external RESTful verify test - full lifecycle (create and get)"""
+        """Image Service verification test - full lifecycle"""
+
         # 初始化服务并打印启动信息
+        print("\n🚀 Starting image lifecycle test...\n")
         platformcenter = ctx.grpc_server("PlatformCenter")
         platformcenter.start()
+        print("✓ PlatformCenter started successfully")
+
+        # 同时启动 ImageWorker 服务，确保异步导入有 worker 在处理
+        image_worker = ctx.grpc_server("ImageWorker")
+        image_worker.start()
+        print("✓ ImageWorker started successfully")
         print("✓ All services started successfully")
 
         client = platformcenter.client(endpoint="restful")
@@ -38,15 +48,9 @@ class TestImageService:
             "Project-ID": PROJECT_ID,
         }
 
-        # 禁止打印敏感信息
-        print_headers = {**headers, "Authorization": "Basic *********"}
-
-        # 打印格式化请求头
-        print("\nRequest Headers:")
-        print(json.dumps(print_headers, indent=4, ensure_ascii=False, sort_keys=True))
-
         # 1. 创建镜像测试
         print("\n=== 创建镜像测试 ===")
+
         create_url = "/api/v2/images"
         print(f"Sending POST request to: {create_url}")
 
@@ -54,7 +58,7 @@ class TestImageService:
         create_payload = {
             "name": "test-image-python",
             "tag": "v1.0.0",
-            "from": "registry.example.com/library/ubuntu:20.04",
+            "from": SOURCE_IMAGE,
             "used_for": ["training", "inference"],
             "description": "Test image created by Python FVT",
             "labels": [
@@ -64,7 +68,7 @@ class TestImageService:
             "source_type": "import"
         }
 
-        # 发送创建请求
+        # 发送创建请
         create_status, _, create_res_body = client.post(create_url, headers=headers, body=create_payload)
 
         print(f"\nCreate Response Status: {create_status}")
@@ -75,24 +79,33 @@ class TestImageService:
         assert hasattr(create_res_body, 'operation_id'), "Create response should contain operation id"
 
         created_image_id = create_res_body.id
-        print(f"✓ Image created successfully with ID: {created_image_id}")
+        print(f"✓ Successfully created image with ID: {created_image_id} in database")
 
-        # 2. 获取镜像详情测试
-        print("\n=== 获取镜像详情测试 ===")
+        # 轮询直到镜像状态变为 active（超时时间 10s）
+        # 异步导入在 CI/本地环境可能较慢，扩大超时时间以减少误报
+        timeout_seconds = 10
+        poll_interval = 2
+        elapsed = 0
+
         get_url = f"/api/v2/images/{created_image_id}"
-        print(f"Sending GET request to: {get_url}")
+        image = None
 
-        get_status, _, get_res_body = client.get(get_url, headers=headers)
+        while elapsed < timeout_seconds:
+            print(f"Polling image status... elapsed {elapsed}s")
+            status_field = getattr(image, 'status', None)
+            if status_field == 'active':
+                break
+            time.sleep(poll_interval)
+            elapsed += poll_interval
+            get_status, _, get_res_body = client.get(get_url, headers=headers)
+            assert get_status == 200, f"Expected status 200 while polling get, but got {get_status}"
+            image = get_res_body.image
 
-        print(f"\nGet Response Status: {get_status}")
+        print("✓ Polling finished, verifying image properties...")
 
-        # 验证获取详情响应
-        assert get_status == 200, f"Expected status 200 for get, but got {get_status}"
-        assert hasattr(get_res_body, 'image'), "Get response should contain image object"
-
-        image = get_res_body.image
-
-        # 验证镜像的关键字段
+        # 继续验证镜像的关键字段
+        assert image is not None, "Image should not be None after polling"
+        assert image.status == "active", f"Expected image status to be 'active', but got {image.status}"
         assert image.name == "test-image-python", f"Expected name to be 'test-image-python', but got {image.name}"
         assert image.tag == "v1.0.0", f"Expected tag to be 'v1.0.0', but got {image.tag}"
         assert "training" in image.used_for, f"Expected used_for to contain 'training', but got {image.used_for}"
@@ -107,9 +120,9 @@ class TestImageService:
         assert "environment" in label_keys, f"Expected 'environment' label, but got {label_keys}"
         assert "framework" in label_keys, f"Expected 'framework' label, but got {label_keys}"
 
-        print("✓ Image details verified successfully")
+        print("✓ Image properties verified successfully")
 
-        # 3. 更新镜像描述和标签测试
+        # 2. 更新镜像描述和标签测试
         print("\n=== 更新镜像描述和标签测试 ===")
         patch_url = f"/api/v2/images/{created_image_id}"
         print(f"Sending PATCH request to: {patch_url}")
@@ -130,23 +143,22 @@ class TestImageService:
         assert patch_status == 200, f"Expected status 200 for patch, but got {patch_status}"
         assert hasattr(patch_res_body, 'id'), "Patch response should contain image id"
 
-        # 4. 再次 GET 验证持久化
-        print("\n=== 再次获取镜像详情以验证持久化 ===")
-        get_status2, _, get_res_body2 = client.get(get_url, headers=headers)
-        print(f"\nSecond Get Response Status: {get_status2}")
+        print("✓ Successfully updated image metadata, verifying persistence...")
+        get_status, _, get_res_body = client.get(get_url, headers=headers)
+        print(f"Second Get Response Status: {get_status}")
 
-        assert get_status2 == 200, f"Expected status 200 for second get, but got {get_status2}"
-        assert hasattr(get_res_body2, 'image'), "Second get response should contain image object"
+        assert get_status == 200, f"Expected status 200 for second get, but got {get_status}"
+        assert hasattr(get_res_body, 'image'), "Second get response should contain image object"
 
-        image2 = get_res_body2.image
-        assert image2.description == "Updated description by Python FVT", (
-            f"Expected persisted updated description, but got {image2.description}")
-        label_keys2 = [label.key for label in image2.labels]
+        image = get_res_body.image
+        assert image.description == "Updated description by Python FVT", (
+            f"Expected persisted updated description, but got {image.description}")
+        label_keys2 = [label.key for label in image.labels]
         assert "owner" in label_keys2, f"Expected 'owner' label persisted, but got {label_keys2}"
 
         print("✓ Image metadata update and persistence verified successfully")
 
-        # 5. 验证通过 gRPC 获取镜像 FQIN
+        # 3. 验证通过 gRPC 获取镜像 FQIN
         print("\n=== 通过 gRPC 获取镜像 FQIN 测试 ===")
         grpc_client = platformcenter.client(endpoint="grpc", service="ImageService")
 
@@ -162,9 +174,7 @@ class TestImageService:
         resp = grpc_client.GetImageFQIN(req)
         assert resp is not None, "expected non-nil response from GetImageFQIN"
         assert hasattr(resp, 'fqin'), "response should contain fqin"
-        # Some environments may return empty fqin; ensure field is present
         assert resp.fqin is not None, f"expected fqin field to be present, got: {resp}"
         print(f"GetImageFQIN returned: '{resp.fqin}'")
 
-        print("✓ Full lifecycle test passed: create, get and GetImageFQIN operations succeeded")
-
+        print("\n\n✓ Full image lifecycle tests passed")

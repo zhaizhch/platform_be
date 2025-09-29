@@ -3,6 +3,7 @@ package repositories
 
 import (
 	"errors"
+	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/models"
 
@@ -17,6 +18,8 @@ type OperationRepository interface {
 	Update(operation *models.ImageOperation) error
 	// GetByID 根据 ID 查询操作记录。
 	GetByID(id string) (*models.ImageOperation, error)
+	// SetStatus 更新操作记录状态（原 utils.SetOperationStatus 的下沉实现）
+	SetStatus(id string, status models.OpStatus) error
 }
 
 // operationRepository 是基于 gorm 的实现。
@@ -47,4 +50,19 @@ func (r *operationRepository) GetByID(id string) (*models.ImageOperation, error)
 	var operation models.ImageOperation
 	err := r.db.Where("id = ?", id).First(&operation).Error
 	return &operation, err
+}
+
+// SetStatus 更新操作记录的状态以及相关时间字段。
+func (r *operationRepository) SetStatus(id string, status models.OpStatus) error {
+	var operation models.ImageOperation
+	if err := r.db.Where("id = ?", id).First(&operation).Error; err != nil {
+		return err
+	}
+	operation.Status = status
+	now := time.Now()
+	operation.UpdatedAt = &now
+	if status == models.Success || status == models.FailedOp {
+		operation.CompletedAt = &now
+	}
+	return r.db.Save(&operation).Error
 }

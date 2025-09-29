@@ -1,11 +1,12 @@
 image:
   common:
     registry:
+      proxy: ""
       address: "hub.bjuci.io"
-      project: "test"
+      project: "custom"
       stock_project: "ai-platform"
-      username: "test"
-      password: "Test123456"
+      username: "user"
+      password: "password"
     quota:
       preserve: 1 # GiB
   api_server:
