@@ -13,7 +13,7 @@ import (
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/trainmanager"
 
 	kubeflowv1 "github.com/kubeflow/training-operator/pkg/apis/kubeflow.org/v1"
-	log "github.com/sirupsen/logrus"
+	"go.uber.org/zap"
 )
 
 // buildMasterReplicaSpec 构建Master副本规范
@@ -24,28 +24,28 @@ func buildMasterReplicaSpec(job *kubeflowv1.PyTorchJob, req *pb.CreateFinetunesT
 
 	if err := buildModelAndDatasets(&job.Spec.PyTorchReplicaSpecs["Master"].Template.Spec.Volumes,
 		&job.Spec.PyTorchReplicaSpecs["Master"].Template.Spec.Containers[0].VolumeMounts, req, trainConfig.Basic.Root, trainConfig.Basic.SimNtPath, trainConfig.Pod.PVCName, trainDetail); err != nil {
-		log.Errorf("[Kubeflow Template] Failed to set Master model mounts: %v", err)
+		zap.S().Errorf("[Kubeflow Template] Failed to set Master model mounts: %v", err)
 		return fmt.Errorf("failed to set Master model mounts: %w", err)
 	}
 
 	if err := buildContainers(&job.Spec.PyTorchReplicaSpecs["Master"].Template.Spec.Containers[0], trainDetail); err != nil {
-		log.Errorf("[Kubeflow Template] Failed to set Master container: %v", err)
+		zap.S().Errorf("[Kubeflow Template] Failed to set Master container: %v", err)
 		return fmt.Errorf("failed to set Master container: %w", err)
 	}
 
 	if err := buildEnv(&job.Spec.PyTorchReplicaSpecs["Master"].Template.Spec.Containers[0], req, "driver", trainConfig, trainDetail); err != nil {
-		log.Errorf("[Kubeflow Template] Failed to set Master environment variables: %v", err)
+		zap.S().Errorf("[Kubeflow Template] Failed to set Master environment variables: %v", err)
 		return fmt.Errorf("failed to set Master environment variables: %w", err)
 	}
 
 	if err := buildResources(&job.Spec.PyTorchReplicaSpecs["Master"].Template.Spec.Containers[0], req, trainConfig); err != nil {
-		log.Errorf("[Kubeflow Template] Failed to set Master resources: %v", err)
+		zap.S().Errorf("[Kubeflow Template] Failed to set Master resources: %v", err)
 		return fmt.Errorf("failed to set Master resources: %w", err)
 	}
 
 	if req.RuntimeConfig.Strategy == common.DeployStrategyList[1] {
 		if err := buildAffinity(&job.Spec.PyTorchReplicaSpecs["Master"].Template.Spec.Affinity, trainDetail); err != nil {
-			log.Errorf("[Kubeflow Template] Failed to set Master affinity: %v", err)
+			zap.S().Errorf("[Kubeflow Template] Failed to set Master affinity: %v", err)
 			return fmt.Errorf("failed to set Master affinity: %w", err)
 		}
 
@@ -63,30 +63,30 @@ func buildWorkerReplicaSpec(job *kubeflowv1.PyTorchJob, req *pb.CreateFinetunesT
 
 	if err := buildModelAndDatasets(&job.Spec.PyTorchReplicaSpecs["Worker"].Template.Spec.Volumes,
 		&job.Spec.PyTorchReplicaSpecs["Worker"].Template.Spec.Containers[0].VolumeMounts, req, trainConfig.Basic.Root, trainConfig.Basic.SimNtPath, trainConfig.Pod.PVCName, trainDetail); err != nil {
-		log.Errorf("[Kubeflow Template] Failed to set Worker model mounts: %v", err)
+		zap.S().Errorf("[Kubeflow Template] Failed to set Worker model mounts: %v", err)
 		return fmt.Errorf("failed to set Worker model mounts: %w", err)
 	}
 
 	if err := buildContainers(&job.Spec.PyTorchReplicaSpecs["Worker"].Template.Spec.Containers[0], trainDetail); err != nil {
-		log.Errorf("[Kubeflow Template] Failed to set Worker container: %v", err)
+		zap.S().Errorf("[Kubeflow Template] Failed to set Worker container: %v", err)
 		return fmt.Errorf("failed to set Worker container: %w", err)
 	}
 
 	*job.Spec.PyTorchReplicaSpecs["Worker"].Replicas = req.GetRuntimeConfig().GetWorker().GetReplica() - 1
 
 	if err := buildEnv(&job.Spec.PyTorchReplicaSpecs["Worker"].Template.Spec.Containers[0], req, "worker", trainConfig, trainDetail); err != nil {
-		log.Errorf("[Kubeflow Template] Failed to set Worker environment variables: %v", err)
+		zap.S().Errorf("[Kubeflow Template] Failed to set Worker environment variables: %v", err)
 		return fmt.Errorf("failed to set Worker environment variables: %w", err)
 	}
 
 	if err := buildResources(&job.Spec.PyTorchReplicaSpecs["Worker"].Template.Spec.Containers[0], req, trainConfig); err != nil {
-		log.Errorf("[Kubeflow Template] Failed to set Worker resources: %v", err)
+		zap.S().Errorf("[Kubeflow Template] Failed to set Worker resources: %v", err)
 		return fmt.Errorf("failed to set Worker resources: %w", err)
 	}
 
 	if req.RuntimeConfig.Strategy == common.DeployStrategyList[1] {
 		if err := buildAffinity(&job.Spec.PyTorchReplicaSpecs["Worker"].Template.Spec.Affinity, trainDetail); err != nil {
-			log.Errorf("[Kubeflow Template] Failed to set Master affinity: %v", err)
+			zap.S().Errorf("[Kubeflow Template] Failed to set Master affinity: %v", err)
 			return fmt.Errorf("failed to set Master affinity: %w", err)
 		}
 		buildSecurityContext(&job.Spec.PyTorchReplicaSpecs["Worker"].Template.Spec.Containers[0].SecurityContext)
@@ -102,7 +102,7 @@ func BuildPyTorchJobTemplate(req *pb.CreateFinetunesTaskRequest,
 ) (*kubeflowv1.PyTorchJob, error) {
 	// 0 Parameter validation
 	if req == nil {
-		log.Error("[Kubeflow Template] req is nil")
+		zap.S().Error("[Kubeflow Template] req is nil")
 		return nil, errors.New("req is nil")
 	}
 
@@ -111,11 +111,11 @@ func BuildPyTorchJobTemplate(req *pb.CreateFinetunesTaskRequest,
 	// Convert originJob (any) to []byte for json.Unmarshal
 	jobBytes, ok := originJob.([]byte)
 	if !ok {
-		log.Error("[Kubeflow Template] Failed to convert originJob to []byte")
+		zap.S().Error("[Kubeflow Template] Failed to convert originJob to []byte")
 		return nil, fmt.Errorf("failed to convert originJob to []byte")
 	}
 	if err := json.Unmarshal(jobBytes, &job); err != nil {
-		log.Errorf("[Kubeflow Template] Failed to parse template file: %v", err)
+		zap.S().Errorf("[Kubeflow Template] Failed to parse template file: %v", err)
 		return nil, fmt.Errorf("failed to parse template file: %w", err)
 	}
 
