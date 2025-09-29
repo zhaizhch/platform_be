@@ -9,3 +9,10 @@ type RoleQuery struct {
 	RoleName string
 	RoleType string
 }
+
+// PermissionQuery used for permission query
+type PermissionQuery struct {
+	PermissionIDs  []int64
+	PermissionName string
+	RoleID         int64
+}

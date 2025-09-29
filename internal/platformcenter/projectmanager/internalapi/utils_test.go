@@ -13,23 +13,23 @@ func TestAreOrgUnitSlicesEqual(t *testing.T) {
 
 	tests := []struct {
 		name     string
-		sliceA   []OrgUnit
-		sliceB   []OrgUnit
+		sliceA   []*OrgUnit
+		sliceB   []*OrgUnit
 		expected bool
 	}{
 		{
 			name:     "empty slice",
-			sliceA:   []OrgUnit{},
-			sliceB:   []OrgUnit{},
+			sliceA:   []*OrgUnit{},
+			sliceB:   []*OrgUnit{},
 			expected: true,
 		},
 		{
 			name: "slices with same elements",
-			sliceA: []OrgUnit{
+			sliceA: []*OrgUnit{
 				{Type: "project", ID: uuid1},
 				{Type: "organization", ID: uuid2},
 			},
-			sliceB: []OrgUnit{
+			sliceB: []*OrgUnit{
 				{Type: "organization", ID: uuid2},
 				{Type: "project", ID: uuid1},
 			},
@@ -37,21 +37,21 @@ func TestAreOrgUnitSlicesEqual(t *testing.T) {
 		},
 		{
 			name: "slices with different elements",
-			sliceA: []OrgUnit{
+			sliceA: []*OrgUnit{
 				{Type: "project", ID: uuid1},
 			},
-			sliceB: []OrgUnit{
+			sliceB: []*OrgUnit{
 				{Type: "project", ID: uuid2},
 			},
 			expected: false,
 		},
 		{
 			name: "slices with different lengths",
-			sliceA: []OrgUnit{
+			sliceA: []*OrgUnit{
 				{Type: "project", ID: uuid1},
 				{Type: "organization", ID: uuid2},
 			},
-			sliceB: []OrgUnit{
+			sliceB: []*OrgUnit{
 				{Type: "organization", ID: uuid2},
 			},
 			expected: false,

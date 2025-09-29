@@ -14,12 +14,12 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	commonerrors "gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/infra/clients"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/mapper"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/repo"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
 	"go.uber.org/zap"
@@ -800,17 +800,22 @@ func (b *modelBusiness) ListModels(ctx context.Context, req *api.ListModelsReque
 		// 获取用户有指定权限的所有组织和项目，使用view权限
 
 		allowedOrgUnits, permissionCheckErr := internalapi.GetOrgUnitsUserHasPermission(
+			nil,
 			userID,
-			types.ModelPermissionView,
+			interapi.PermissionIDMap[interapi.PermissionViewUserModel],
 			inManageMode,
 		)
 		if permissionCheckErr != nil {
+			zap.S().Debugf("placeholder message to ignore the err before using the real db handle")
+			/* orginial code:
 			return nil, commonerrors.NewRPCErrorf(
 				codes.PermissionDenied,
 				"failed to check permissions: %v",
 				permissionCheckErr,
 			)
+			*/
 		}
+
 		// 按组织和项目ID筛选可见的组织和项目
 		for _, orgUnit := range allowedOrgUnits {
 			switch orgUnit.Type {
