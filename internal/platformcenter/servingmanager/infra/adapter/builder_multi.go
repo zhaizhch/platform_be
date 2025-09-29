@@ -7,6 +7,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/domain"
 
 	orchestration "github.com/vllm-project/aibrix/api/orchestration/v1alpha1"
+	"go.uber.org/zap"
 )
 
 // MultiNodeBuilder implements ServingTaskBuilder for multi-node RayClusters.
@@ -43,18 +44,18 @@ func (a *MultiNodeBuilder) BuildObjects(ctx *ServingContext) ([]domain.WrappedK8
 	RayCluster.Namespace = ctx.Namespace
 
 	// 添加运行时环境变量
-	if err = addRuntimeEnv(ctx, &RayCluster.Spec.Template.Spec.HeadGroupSpec.Template.Spec.Containers[0]); err != nil {
+	if err = addRuntimeEnv(ctx, &RayCluster.Spec.Template.Spec.HeadGroupSpec.Template.Spec.Containers[0], ""); err != nil {
 		return nil, fmt.Errorf("failed to fill runtime env: %w", err)
 	}
-	if err = addRuntimeEnv(ctx, &RayCluster.Spec.Template.Spec.WorkerGroupSpecs[0].Template.Spec.Containers[0]); err != nil {
+	if err = addRuntimeEnv(ctx, &RayCluster.Spec.Template.Spec.WorkerGroupSpecs[0].Template.Spec.Containers[0], ""); err != nil {
 		return nil, fmt.Errorf("failed to fill runtime env: %w", err)
 	}
 
 	// 添加资源请求和限制
-	if err = addRuntimeResources(ctx, &RayCluster.Spec.Template.Spec.HeadGroupSpec.Template.Spec.Containers[0]); err != nil {
+	if err = addRuntimeResources(ctx, &RayCluster.Spec.Template.Spec.HeadGroupSpec.Template.Spec.Containers[0], ""); err != nil {
 		return nil, fmt.Errorf("failed to fill runtime resources: %w", err)
 	}
-	if err = addRuntimeResources(ctx, &RayCluster.Spec.Template.Spec.WorkerGroupSpecs[0].Template.Spec.Containers[0]); err != nil {
+	if err = addRuntimeResources(ctx, &RayCluster.Spec.Template.Spec.WorkerGroupSpecs[0].Template.Spec.Containers[0], ""); err != nil {
 		return nil, fmt.Errorf("failed to fill runtime resources: %w", err)
 	}
 	// 设置每个实例的nodes数量（header默认占一个， 所以worker应该是总副本数-1）
@@ -84,6 +85,9 @@ func (a *MultiNodeBuilder) BuildObjects(ctx *ServingContext) ([]domain.WrappedK8
 	// 设置实例数量
 	RayCluster.Spec.Replicas = &ctx.Task.DesiredReplicas
 
+	// FIXME: 打印RayCluster JSON (测试完删除)
+	_ = printObjectJSON(RayCluster, domain.JobK8sObjectTypeRayClusterFleet)
+
 	// Crucial对象构建完毕
 	k8sObjs := []domain.WrappedK8sObject{
 		{
@@ -100,6 +104,11 @@ func (a *MultiNodeBuilder) BuildObjects(ctx *ServingContext) ([]domain.WrappedK8
 		IsCrucial: false,
 		K8sObject: svc,
 	})
+
+	// 打印Service对象
+	if err := printObjectJSON(svc, "Service"); err != nil {
+		zap.S().Errorf("Failed to print service JSON: %v", err)
+	}
 
 	return k8sObjs, nil
 }

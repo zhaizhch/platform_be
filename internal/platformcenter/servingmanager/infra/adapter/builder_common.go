@@ -88,7 +88,7 @@ func workloadName(ctx *ServingContext) string {
 
 // servedModelName 生成serving model的名称
 func servedModelName(task *api.ServingTaskPO) string {
-	return fmt.Sprintf("%s-%s", task.ModelInfo.ServedName, task.ID.String())
+	return task.ModelInfo.ServedName
 }
 
 // generateVLLMParams 生成vLLM运行参数的base64编码
@@ -157,7 +157,7 @@ func createModelStorage(task *api.ServingTaskPO) (*runtime.ModelStorage, error) 
 		mountPath = DefaultModelMountPath
 	}
 
-	ms, err := runtime.NewModelStorage(servedModelName(task), storagePath, mountPath)
+	ms, err := runtime.NewModelStorage(task.ModelInfo.ServedName, storagePath, mountPath)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create model storage: %w", err)
 	}
@@ -177,10 +177,9 @@ func addModelStorage(ctx *ServingContext, c *k8score.Container) error {
 }
 
 // addRuntimeEnv 添加运行时环境变量
-func addRuntimeEnv(ctx *ServingContext, c *k8score.Container) error {
+func addRuntimeEnv(ctx *ServingContext, c *k8score.Container, role string) error {
 	if c == nil || ctx == nil {
-		// 如果容器或ServingContext为空，则不填充环境变量
-		return nil
+		return fmt.Errorf("ServingContext or Container is nil")
 	}
 
 	if c.Env == nil {
@@ -192,11 +191,13 @@ func addRuntimeEnv(ctx *ServingContext, c *k8score.Container) error {
 			Name:  RuntimeEnvNameInferBackend,
 			Value: "vllm",
 		},
-		k8score.EnvVar{
-			Name:  RuntimeEnvNameInferNunProcs,
-			Value: fmt.Sprintf("%d", ctx.Task.Resources.Resource.ResourcePerNode.AcceleratorCount),
-		},
 	)
+	if ctx.GetComputingResourceSpec(role) != nil && ctx.GetComputingResourceSpec(role).AcceleratorCount > 0 {
+		c.Env = append(c.Env, k8score.EnvVar{
+			Name:  RuntimeEnvNameInferNunProcs,
+			Value: fmt.Sprintf("%d", ctx.GetComputingResourceSpec(role).AcceleratorCount),
+		})
+	}
 
 	// 如果资源元数据不为空，则添加加速卡vendor环境变量
 	if meta := ctx.GetResourceMeta(""); meta != nil {
@@ -238,19 +239,15 @@ func addRuntimeEnv(ctx *ServingContext, c *k8score.Container) error {
 }
 
 // addRuntimeResources 添加资源请求和限制
-func addRuntimeResources(ctx *ServingContext, c *k8score.Container) error {
+func addRuntimeResources(ctx *ServingContext, c *k8score.Container, role string) error {
 	if c == nil || ctx == nil {
 		return fmt.Errorf("ServingContext or Container is nil")
 	}
 
-	if ctx.Task == nil ||
-		ctx.Task.Resources == nil ||
-		ctx.Task.Resources.Resource == nil ||
-		ctx.Task.Resources.Resource.ResourcePerNode == nil {
-		return fmt.Errorf("Task or Resources of Task is nil")
+	rtRes := ctx.GetComputingResourceSpec(role)
+	if rtRes == nil {
+		return fmt.Errorf("ComputingResourceSpec of role '%s' is nil", role)
 	}
-
-	rtRes := ctx.Task.Resources.Resource.ResourcePerNode
 
 	// 设置基础资源请求和限制
 	c.Resources = k8score.ResourceRequirements{
@@ -273,5 +270,16 @@ func addRuntimeResources(ctx *ServingContext, c *k8score.Container) error {
 		addAcceleratorResources(c, rtRes, meta)
 	}
 
+	return nil
+}
+
+// printObjectJSON 打印任意对象的JSON格式用于调试
+func printObjectJSON(obj interface{}, objectType string) error {
+	jsonBytes, err := json.MarshalIndent(obj, "", "  ")
+	if err != nil {
+		return fmt.Errorf("failed to marshal %s to JSON: %w", objectType, err)
+	}
+
+	zap.S().Debugf("=== %s JSON Debug ===\n%s", objectType, string(jsonBytes))
 	return nil
 }

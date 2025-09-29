@@ -29,7 +29,7 @@ func (a *PDSeparationBuilder) BuildObjects(ctx *ServingContext) ([]domain.Wrappe
 		return nil, fmt.Errorf("failed to build template params: %w", err)
 	}
 
-	// 使用runtime factory生成RayCluster
+	// 使用runtime factory生成StormService
 	StormServiceObj, err := a.factory.GenerateCR("dl-inference/xpyd", PDSeparationAdapterName, params)
 	if err != nil {
 		return nil, fmt.Errorf("failed to generate StormService skeleton from template: %w", err)
@@ -43,23 +43,23 @@ func (a *PDSeparationBuilder) BuildObjects(ctx *ServingContext) ([]domain.Wrappe
 	StormService.Namespace = ctx.Namespace
 
 	// 添加运行时环境变量
-	if err = addRuntimeEnv(ctx, &StormService.Spec.Template.Spec.Roles[0].Template.Spec.Containers[0]); err != nil {
+	if err = addRuntimeEnv(ctx, &StormService.Spec.Template.Spec.Roles[0].Template.Spec.Containers[0], "prefill"); err != nil {
 		return nil, fmt.Errorf("failed to fill runtime env: %w", err)
 	}
-	if err = addRuntimeEnv(ctx, &StormService.Spec.Template.Spec.Roles[1].Template.Spec.Containers[0]); err != nil {
+	if err = addRuntimeEnv(ctx, &StormService.Spec.Template.Spec.Roles[1].Template.Spec.Containers[0], "decoder"); err != nil {
 		return nil, fmt.Errorf("failed to fill runtime env: %w", err)
 	}
 
 	// 添加资源请求和限制
 	// TODO - AIBrix 下个版本CR里才支持分布式的PD分离
-	if err = addRuntimeResources(ctx, &StormService.Spec.Template.Spec.Roles[0].Template.Spec.Containers[0]); err != nil {
+	if err = addRuntimeResources(ctx, &StormService.Spec.Template.Spec.Roles[0].Template.Spec.Containers[0], "prefill"); err != nil {
 		return nil, fmt.Errorf("failed to fill runtime resources: %w", err)
 	}
 	StormService.Spec.Template.Spec.Roles[0].Replicas = &ctx.Task.Resources.Roleset.PReplicas
-	if err = addRuntimeResources(ctx, &StormService.Spec.Template.Spec.Roles[1].Template.Spec.Containers[0]); err != nil {
+	if err = addRuntimeResources(ctx, &StormService.Spec.Template.Spec.Roles[1].Template.Spec.Containers[0], "decoder"); err != nil {
 		return nil, fmt.Errorf("failed to fill runtime resources: %w", err)
 	}
-	StormService.Spec.Template.Spec.Roles[1].Replicas = &ctx.Task.Resources.Roleset.PReplicas
+	StormService.Spec.Template.Spec.Roles[1].Replicas = &ctx.Task.Resources.Roleset.DReplicas
 
 	// 填充模型存储
 	if err = addModelStorage(ctx, &StormService.Spec.Template.Spec.Roles[0].Template.Spec.Containers[0]); err != nil {
@@ -83,6 +83,9 @@ func (a *PDSeparationBuilder) BuildObjects(ctx *ServingContext) ([]domain.Wrappe
 
 	// 设置实例数量
 	StormService.Spec.Replicas = &ctx.Task.DesiredReplicas
+
+	// FIXME: 打印StormService JSON (测试完删除)
+	_ = printObjectJSON(StormService, domain.JobK8sObjectTypeStormService)
 
 	// Crucial对象构建完毕
 	k8sObjs := []domain.WrappedK8sObject{

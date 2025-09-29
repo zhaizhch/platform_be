@@ -4,6 +4,7 @@ package adapter
 import (
 	"fmt"
 
+	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/runtime"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/domain"
@@ -75,6 +76,28 @@ func (c *ServingContext) GetResourceMeta(mmodel string) *types.AcceleratorResour
 	return (*c.ResourceMetaMap)[mmodel]
 }
 
+// GetComputingResourceSpec 获取指定角色的计算资源规格
+func (c *ServingContext) GetComputingResourceSpec(role string) *commonapi.ComputingResourceSpec {
+	if c.Task == nil || c.Task.Resources == nil {
+		return nil
+	}
+
+	if c.Task.Resources.Resource != nil {
+		return c.Task.Resources.Resource.ResourcePerNode
+	}
+
+	if c.Task.Resources.Roleset != nil {
+		if role == "prefill" {
+			return c.Task.Resources.Roleset.Prefill.ResourcePerNode
+		}
+		if role == "decoder" {
+			return c.Task.Resources.Roleset.Decoder.ResourcePerNode
+		}
+	}
+
+	return nil
+}
+
 // ServingTaskBuilder is implemented by each deploy mode.
 type ServingTaskBuilder interface {
 	// BuildObjects returns all k8s objects needed for this task.
@@ -110,9 +133,9 @@ func NewBuilder(
 	case api.ServingDeployModeSingleCPU, api.ServingDeployModeSingle:
 		return NewSingleNodeBuilder(factory), ctx, nil
 	case api.ServingDeployModeMulti:
-		return &MultiNodeBuilder{}, ctx, nil
+		return NewMultiNodeBuilder(factory), ctx, nil
 	case api.ServingDeployModeXpYdMulti, api.ServingDeployModeXpYdPool:
-		return &PDSeparationBuilder{}, ctx, nil
+		return NewPDSeparationBuilder(factory), ctx, nil
 	default:
 		return nil, nil, fmt.Errorf("unsupported deploy mode: %v", task.DeployMode)
 	}
@@ -120,10 +143,7 @@ func NewBuilder(
 
 // RegisterServingAdapters 注册serving相关的适配器到factory中
 func RegisterServingAdapters(factory *runtime.FactoryWithAdapter) {
-	// 注册Deployment适配器
 	factory.RegisterAdapter(SingleNodeAdapterName, NewDeploymentAdapter())
-
-	// TODO - 注册其他适配器
-	// factory.RegisterAdapter(MultiNodesAdapterName, NewMultiNodesAdapter())
-	// factory.RegisterAdapter(PDSeparationAdapterName, NewStormServiceAdapter())
+	factory.RegisterAdapter(MultiNodeAdapterName, NewRayClusterAdapter())
+	factory.RegisterAdapter(PDSeparationAdapterName, NewStormServiceAdapter())
 }

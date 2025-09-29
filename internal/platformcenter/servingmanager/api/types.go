@@ -114,5 +114,19 @@ const (
 	ServingHealthStatusDegraded
 )
 
+// ServingOngoingStatus 操作状态：0=未知，1=进行中，2=成功，3=失败
+type ServingOngoingStatus int32
+
+const (
+	// ServingOngoingStatusUnknown indicates unknown health status
+	ServingOngoingStatusUnknown ServingOngoingStatus = iota
+	// ServingOngoingStatusSending indicates sending status
+	ServingOngoingStatusSending
+	// ServingOngoingStatusPending indicates waiting status
+	ServingOngoingStatusPending
+	// ServingOngoingStatusInProgress indicates executing status
+	ServingOngoingStatusInProgress
+)
+
 // AcceleratorCacheSize 加速卡资源元信息缓存大小
 const AcceleratorCacheSize int32 = 20

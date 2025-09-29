@@ -19,12 +19,20 @@ func TestModelStoragePathRegexp(t *testing.T) {
 	}{
 		// 有效的PVC路径
 		{
-			name:        "valid pvc with subpath",
+			name:        "valid pvc with relative subpath",
+			input:       "pvc://my-pvc:models/llama",
+			shouldMatch: true,
+			protocol:    "pvc",
+			nameOrPath:  "my-pvc",
+			subPath:     "models/llama",
+		},
+		{
+			name:        "valid pvc with absolute subpath",
 			input:       "pvc://my-pvc:/models/llama",
 			shouldMatch: true,
 			protocol:    "pvc",
 			nameOrPath:  "my-pvc",
-			subPath:     "/models/llama",
+			subPath:     "/models/llama", // 正则表达式会捕获包含 / 的完整路径
 		},
 		{
 			name:        "valid pvc without subpath",
@@ -130,7 +138,21 @@ func TestNewModelStorage(t *testing.T) {
 		expected    ModelStorage
 	}{
 		{
-			name:        "valid pvc storage",
+			name:        "valid pvc storage with relative subpath",
+			sourceName:  "test-model",
+			storagePath: "pvc://my-pvc:models/llama",
+			mountPath:   "/models",
+			expectError: false,
+			expected: ModelStorage{
+				SourceName: "test-model",
+				Protocol:   "pvc",
+				PvcName:    "my-pvc",
+				PvcSubPath: "models/llama",
+				MountPath:  "/models",
+			},
+		},
+		{
+			name:        "pvc with absolute subpath should be converted to relative",
 			sourceName:  "test-model",
 			storagePath: "pvc://my-pvc:/models/llama",
 			mountPath:   "/models",
@@ -139,7 +161,7 @@ func TestNewModelStorage(t *testing.T) {
 				SourceName: "test-model",
 				Protocol:   "pvc",
 				PvcName:    "my-pvc",
-				PvcSubPath: "/models/llama",
+				PvcSubPath: "models/llama", // 绝对路径被转换为相对路径
 				MountPath:  "/models",
 			},
 		},
@@ -245,7 +267,7 @@ func TestModelStorage_GetVolume(t *testing.T) {
 			storage: ModelStorage{
 				Protocol:   "pvc",
 				PvcName:    "my-pvc",
-				PvcSubPath: "/models",
+				PvcSubPath: "models",
 			},
 			expected: "model",
 		},
@@ -288,7 +310,7 @@ func TestModelStorage_GetVolumeMount(t *testing.T) {
 			name: "pvc with subpath",
 			storage: ModelStorage{
 				Protocol:   "pvc",
-				PvcSubPath: "/models/llama",
+				PvcSubPath: "models/llama",
 				MountPath:  "/models",
 			},
 			expected: struct {
@@ -298,7 +320,7 @@ func TestModelStorage_GetVolumeMount(t *testing.T) {
 			}{
 				name:      "model",
 				mountPath: "/models",
-				subPath:   "/models/llama",
+				subPath:   "models/llama",
 			},
 		},
 		{
@@ -339,9 +361,9 @@ func TestModelStorage_getSubPath(t *testing.T) {
 			name: "pvc with subpath",
 			storage: ModelStorage{
 				Protocol:   "pvc",
-				PvcSubPath: "/models/llama",
+				PvcSubPath: "models/llama",
 			},
-			expected: "/models/llama",
+			expected: "models/llama",
 		},
 		{
 			name: "pvc without subpath",
@@ -404,7 +426,7 @@ func TestModelStorage_createHostPathVolume(t *testing.T) {
 
 // 基准测试
 func BenchmarkModelStoragePathRegexp(b *testing.B) {
-	testPath := "pvc://my-pvc:/models/llama"
+	testPath := "pvc://my-pvc:models/llama"
 
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
@@ -415,6 +437,6 @@ func BenchmarkModelStoragePathRegexp(b *testing.B) {
 func BenchmarkNewModelStorage(b *testing.B) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		_, _ = NewModelStorage("test-model", "pvc://my-pvc:/models/llama", "/models")
+		_, _ = NewModelStorage("test-model", "pvc://my-pvc:models/llama", "/models")
 	}
 }
