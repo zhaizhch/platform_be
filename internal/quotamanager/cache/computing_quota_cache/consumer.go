@@ -42,9 +42,9 @@ func PbJobRequestToConsumerInfo(req *pbcommon.JobQuotaRequestDetail, quotaID typ
 	}
 	return &ConsumerInfo{
 		Priority:                     req.Priority,
-		ConsumerID:                   types.MustParseUUID(req.JobId),
+		ConsumerID:                   types.MustParseUUIDContainEmptyStr(req.JobId),
 		QuotaID:                      quotaID,
-		AggregatedRequestedResources: api.PbQuotaItemsToQuotaDetails(req.QuotaItems),
+		AggregatedRequestedResources: api.PbQuotaItemsToQuotaDetails(req.QuotaItems, req.Priority),
 		RawRequestResources:          req,
 	}
 }

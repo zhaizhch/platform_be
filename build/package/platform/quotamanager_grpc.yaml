@@ -4,6 +4,8 @@ meta:
   ports:
     grpc: 7090
     metrics: 9090
+  env:
+    SERVICE_TOKEN: "YWRtaW46YWRtaW4="
 
 exposes:
   grpc:
@@ -39,3 +41,5 @@ localfvt:
         fake-k8s-client: true
         log-level: 0
         mock-file-system: true
+    - action: local-endpoint
+      target: commands.start.flags.center-endpoint

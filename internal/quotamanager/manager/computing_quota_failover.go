@@ -6,6 +6,7 @@ import (
 
 	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
+	"gitlab.bjuci.io/platform-be/internal/common/env"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
@@ -13,6 +14,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/dbmodel"
 	cache "gitlab.bjuci.io/platform-be/internal/quotamanager/cache/computing_quota_cache"
 	"gitlab.bjuci.io/platform-be/internal/quotamanager/cache/node"
+	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbjob "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
 
 	"go.uber.org/zap"
@@ -20,28 +22,32 @@ import (
 )
 
 // RestoreComputingQuotaFromFailover 计算配额的恢复
-func (m *InternalQuotaManager) RestoreComputingQuotaFromFailover(ctx context.Context) error {
+func (m *InternalQuotaManager) RestoreComputingQuotaFromFailover(ctx context.Context, fakeK8sClient bool) {
 	logger := trace.GetLogger(ctx)
 	// 1. restore quota from failover
 	// 1.1 恢复queue total quota
+	logger.Infof("start to restore total quotas")
 	if err := m.restoreTotalQuotas(ctx); err != nil {
 		logger.Panicf("failed to restore total quotas: %v", err)
 	}
 	// 1.2 恢复entity quota node
+	logger.Infof("start to restore quota node")
 	if err := m.restoreQuotaNode(ctx); err != nil {
 		logger.Panicf("failed to restore quota node: %v", err)
 	}
 	// 2. restore active consumer
+	logger.Infof("start to restore active consumers")
 	if err := m.restoreActiveConsumers(); err != nil {
 		logger.Panicf("failed to restore active consumers: %v", err)
 	}
 	// 3. restore volcano queue
 	// TODO: zhaizhicheng 待PM补充查询queue全列表的function call，然后所有的entityID与quotaOwnerBinding中进行对比，理论上只会出现
 	// quotaOwnerBinding比entityID多的情况
-	if err := m.restoreVolcanoQueue(ctx); err != nil {
+	logger.Infof("start to restore volcano queue")
+	if err := m.restoreVolcanoQueue(ctx, fakeK8sClient); err != nil {
 		logger.Panicf("failed to restore volcano queue: %v", err)
 	}
-	return nil
+	logger.Infof("restore computing quota from failover completed")
 }
 
 // restoreTotalQuotas restore quota node from db
@@ -116,6 +122,10 @@ func (m *InternalQuotaManager) restoreQuotaNode(ctx context.Context) error {
 // restoreActiveConsumers restore active consumers from job-manager
 func (m *InternalQuotaManager) restoreActiveConsumers() error {
 	activeJobs, err := m.jmClient.ListJobs(context.Background(), &pbjob.ListJobsRequest{
+		Header: &pbcommon.Header{
+			// TODO: zhaizhicheng 暂时先用admin的token，待后续IAM实现之后，再改为service token
+			Token: env.GetServiceTokenWithPrefix(),
+		},
 		Filters: &pbjob.JobFilters{
 			ActiveOnly: true,
 		},
@@ -160,7 +170,11 @@ func (m *InternalQuotaManager) aggregateJobInfo(jobs []*pbjob.Job,
 }
 
 // restoreVolcanoQueue restore volcano queue
-func (m *InternalQuotaManager) restoreVolcanoQueue(ctx context.Context) error {
+func (m *InternalQuotaManager) restoreVolcanoQueue(ctx context.Context, fakeK8sClient bool) error {
+	// fakeK8sClient用于单元测试，单元测试不需要真正调用k8s api
+	if fakeK8sClient {
+		return nil
+	}
 	computingQuotaRoot := m.computingQuotaCache.GetQuotaRootNode()
 	if computingQuotaRoot == nil {
 		zap.S().Warnf("no computing quota root found when restore volcano queue")
@@ -229,11 +243,10 @@ func (m *InternalQuotaManager) checkQueue(ctx context.Context,
 }
 
 // RestoreStorageQuotaFromFailover 存储配额的恢复 TODO: 另一个PR
-func (m *InternalQuotaManager) RestoreStorageQuotaFromFailover() error {
+func (m *InternalQuotaManager) RestoreStorageQuotaFromFailover() {
 	// 1. restore quota from failover
 	// 1.1 恢复entity quota node
 	// 2. restore asset used quota
 	// 2.1 恢复asset used quota node （user's storage quota or public storage quota）
 	// 3. restore directory and enforce quota in filesystem(是否要起一个go协程)
-	return nil
 }

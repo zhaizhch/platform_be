@@ -4,6 +4,8 @@ import (
 	"flag"
 
 	"gitlab.bjuci.io/platform-be/internal/common/client"
+	"gitlab.bjuci.io/platform-be/internal/common/grpcdial"
+	"gitlab.bjuci.io/platform-be/internal/common/interceptor/timeout"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	pmcsrv "gitlab.bjuci.io/platform-be/internal/projectmanager/service"
 	"gitlab.bjuci.io/platform-be/internal/quotamanager/service"
@@ -14,6 +16,7 @@ import (
 
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
+	"google.golang.org/grpc"
 )
 
 type arguments struct {
@@ -92,13 +95,21 @@ func main() {
 		fileSystem = local.NewLocal(args.HostRoot)
 	}
 
-	// TODO: zhaizhicheng get jobClient
-	var jobClient pbjob.JobManagerServiceClient
+	conn, err := grpc.NewClient(args.CenterEndpoint,
+		grpcdial.GrpcDialOptions(grpcdial.SetGrpcDialOptionParams(timeout.InfinityTimeout))...)
+	zap.S().Debugf("grpc client created: grpc center endpoint: %s", args.CenterEndpoint)
+	if err != nil {
+		zap.S().Panicf("Failed to create grpc client: %v", err)
+	}
+	jobClient := pbjob.NewJobManagerServiceClient(conn)
+
 	quotaService, _ := service.NewQuotaManagerService(quotaServer.GetComponents().GetDB(),
 		fileSystem,
 		quotaServer.GetResourceClient(),
 		jobClient,
+		args.FakeK8SClient,
 	)
+
 	pmcService, _ := pmcsrv.NewPMCService(quotaServer.GetComponents(), quotaServer.GetResourceClient())
 
 	quotaServer.RegisterService(quotaService)

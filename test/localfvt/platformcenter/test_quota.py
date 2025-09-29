@@ -26,10 +26,10 @@ class TestQuotaManager:
     @pytest.mark.smoke
     def test_list_physical_machines(self, ctx):
         """ quota Manager external RESTful verify test """
-        quotamanager = ctx.grpc_server("QuotaManagerServer")
-        quotamanager.start()
         platformcenter = ctx.grpc_server("PlatformCenter")
         platformcenter.start()
+        quotamanager = ctx.grpc_server("QuotaManagerServer")
+        quotamanager.start()
 
         db = ctx.pgsql_database("PlatformPgsqlDB")
         db.execute("insert into physical_machine ( cluster_id, creator_id, machine_model, cpu_cores_limit, host_mem_mib_limit, accelerator_count, machine_count)"

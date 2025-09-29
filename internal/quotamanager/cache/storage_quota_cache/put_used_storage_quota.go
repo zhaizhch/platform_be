@@ -5,7 +5,7 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/quotamanager/cache/node"
-	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
+	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
 	"go.uber.org/zap"
 )
@@ -16,7 +16,7 @@ import (
 2. 事先不知道AI资产大小的，大文件上传和数据预处理，先按照用户填入的数据预扣减，待上传完成后执行确认修正。修正行为为强行扣减（允许超额使用）
 3. 数据集多批次上传，不知道AI资产的明确大小。先执行预检测（不做扣减），待完成后执行扣减。
 */
-func (c *StorageQuotaCache) PutUsedStorageQuota(request *pb.StorageQuotaUsage) error {
+func (c *StorageQuotaCache) PutUsedStorageQuota(request *pbcommon.StorageQuotaUsage) error {
 	// 0. get basic data from request, including nodeID, capabilityNode and usedNode
 	nodeID, capabilityNode, usedNode, err := c.getBasicDataByStorageQuotaUsage(request)
 	if err != nil {
@@ -41,7 +41,7 @@ func (c *StorageQuotaCache) PutUsedStorageQuota(request *pb.StorageQuotaUsage) e
 
 // getBasicDataByStorageQuotaUsage retrieves the basic data required for processing the storage quota usage request,
 // including node ID, capability node, and used node.
-func (c *StorageQuotaCache) getBasicDataByStorageQuotaUsage(request *pb.StorageQuotaUsage,
+func (c *StorageQuotaCache) getBasicDataByStorageQuotaUsage(request *pbcommon.StorageQuotaUsage,
 ) (nodeID string,
 	capabilityNode *node.TreeNode[*node.StorageQuota, string],
 	usedNode *node.TreeNode[*node.UsedStorageQuota, string],
@@ -68,7 +68,7 @@ func (c *StorageQuotaCache) getBasicDataByStorageQuotaUsage(request *pb.StorageQ
 // checkUsedStorage  check if the request can be satisfied by the capability node's quota, if not, return error directly
 // enforce or usage is zero, don't need check but only update the cache
 // if requested.UsageGib is zero, it means the asset storage quota is released, asset manager ensures it.
-func (c *StorageQuotaCache) checkUsedStorage(request *pb.StorageQuotaUsage,
+func (c *StorageQuotaCache) checkUsedStorage(request *pbcommon.StorageQuotaUsage,
 	nodeID string,
 	capabilityNode *node.TreeNode[*node.StorageQuota, string],
 ) error {
@@ -102,7 +102,7 @@ func (c *StorageQuotaCache) checkUsedStorage(request *pb.StorageQuotaUsage,
 }
 
 // updateUsedStorageQuota updates the used storage quota in the used storage quota tree based on request and used node.
-func (c *StorageQuotaCache) updateUsedStorageQuota(request *pb.StorageQuotaUsage,
+func (c *StorageQuotaCache) updateUsedStorageQuota(request *pbcommon.StorageQuotaUsage,
 	usedNode *node.TreeNode[*node.UsedStorageQuota, string],
 ) {
 	defer sumUsedStorageQuota(usedNode) // defer is LIFO, so unlock will execute after sumUsedStorageQuota

@@ -26,7 +26,7 @@ class TestServingManager:
 
         infercenter = ctx.grpc_server("InferCenter")
         try:
-            infercenter.start(timeout=15)
+            infercenter.start()
         except Exception as e:
             # 查看服务日志
             logs, _ = infercenter.info_log()
@@ -119,7 +119,7 @@ class TestServingManager:
 
         infercenter = ctx.grpc_server("InferCenter")
         try:
-            infercenter.start(timeout=15)
+            infercenter.start()
         except Exception as e:
             # 查看服务日志
             logs, _ = infercenter.info_log()
@@ -175,7 +175,7 @@ class TestServingManager:
 
         infercenter = ctx.grpc_server("InferCenter")
         try:
-            infercenter.start(timeout=15)
+            infercenter.start()
         except Exception as e:
             # 查看服务日志
             logs, _ = infercenter.info_log()
@@ -338,7 +338,7 @@ class TestServingManager:
 
         infercenter = ctx.grpc_server("InferCenter")
         try:
-            infercenter.start(timeout=15)
+            infercenter.start()
         except Exception as e:
             # 查看服务日志
             logs, _ = infercenter.info_log()
@@ -511,7 +511,7 @@ class TestServingManager:
 
         infercenter = ctx.grpc_server("InferCenter")
         try:
-            infercenter.start(timeout=15)
+            infercenter.start()
         except Exception as e:
             # 查看服务日志
             logs, _ = infercenter.info_log()
@@ -590,7 +590,7 @@ class TestServingManager:
 
         infercenter = ctx.grpc_server("InferCenter")
         try:
-            infercenter.start(timeout=15)
+            infercenter.start()
         except Exception as e:
             # 查看服务日志
             logs, _ = infercenter.info_log()
@@ -706,7 +706,7 @@ class TestServingManager:
 
         infercenter = ctx.grpc_server("InferCenter")
         try:
-            infercenter.start(timeout=15)
+            infercenter.start()
         except Exception as e:
             # 查看服务日志
             logs, _ = infercenter.info_log()

@@ -235,7 +235,7 @@ func (suite *ComputingQuotaManagerSuite) TestRestoreQuotaNode() {
 	// build DB data
 	suite.prepareDBData()
 	suite.createVolcanoQueue(4)
-	err := suite.manager.RestoreComputingQuotaFromFailover(context.Background())
+	suite.manager.RestoreComputingQuotaFromFailover(context.Background(), false)
 	totalQuota := suite.manager.computingQuotaCache.GetTotalQuota()
 	// 测试total quota
 	suite.NotEmpty(totalQuota)
@@ -296,8 +296,7 @@ func (suite *ComputingQuotaManagerSuite) TestRestoreQueue() {
 	suite.createVolcanoQueue(5)
 	_ = retryhandler.GetInstance().Initialize(&framework.ControllerOption{})
 	retryhandler.GetInstance().Run(wait.NeverStop)
-	err := suite.manager.RestoreComputingQuotaFromFailover(context.Background())
-	suite.Nil(err)
+	suite.manager.RestoreComputingQuotaFromFailover(context.Background(), false)
 	volcanoQueue := suite.manager.resourceClient.(*client.FakeResourceClient).QueueList[0]
 	volcanoQueue.Name = "00000000-0000-0000-0000-000000000004"
 	volcanoQueue.Spec.Parent = "00000000-0000-0000-0000-000000000003"
@@ -313,6 +312,5 @@ func (suite *ComputingQuotaManagerSuite) TestRestoreQueue() {
 	})
 	suite.manager.resourceClient.(*client.FakeResourceClient).QueueList = append(
 		suite.manager.resourceClient.(*client.FakeResourceClient).QueueList, volcanoQueue)
-	err = suite.manager.RestoreComputingQuotaFromFailover(context.Background())
-	suite.Nil(err)
+	suite.manager.RestoreComputingQuotaFromFailover(context.Background(), false)
 }

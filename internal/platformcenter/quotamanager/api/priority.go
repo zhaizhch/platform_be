@@ -21,7 +21,7 @@ const (
 	// Guaranteed type
 	Guaranteed QuotaPriority = "guaranteed"
 	// NonGuaranteed type
-	NonGuaranteed QuotaPriority = "non-guaranteed"
+	NonGuaranteed QuotaPriority = "nonguaranteed"
 )
 
 // PriorityMap maps priority string to int value

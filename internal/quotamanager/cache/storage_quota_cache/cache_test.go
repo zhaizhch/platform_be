@@ -7,7 +7,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
 	"gitlab.bjuci.io/platform-be/internal/quotamanager/cache/node"
-	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
+	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
 	"github.com/stretchr/testify/suite"
 )
@@ -129,9 +129,9 @@ func (suite *CacheSuite) TestPutStorageUsage() {
 	dataID := types.NewUUID()
 	// put used storage quota for user 1001 in projectID
 	// case 1, the user's quota is 10 GiB, used 8 GiB, should be ok
-	err := suite.cache.PutUsedStorageQuota(&pb.StorageQuotaUsage{
-		EntityOrUserInfo: &pb.StorageQuotaUsage_UserInfo{
-			UserInfo: &pb.UserStorageInfo{
+	err := suite.cache.PutUsedStorageQuota(&pbcommon.StorageQuotaUsage{
+		EntityOrUserInfo: &pbcommon.StorageQuotaUsage_UserInfo{
+			UserInfo: &pbcommon.UserStorageInfo{
 				UserId:    1001,
 				ProjectId: projectID,
 			},
@@ -143,9 +143,9 @@ func (suite *CacheSuite) TestPutStorageUsage() {
 	})
 	suite.Nil(err)
 	// case 2, scale to used 10 GiB, should be ok
-	err = suite.cache.PutUsedStorageQuota(&pb.StorageQuotaUsage{
-		EntityOrUserInfo: &pb.StorageQuotaUsage_UserInfo{
-			UserInfo: &pb.UserStorageInfo{
+	err = suite.cache.PutUsedStorageQuota(&pbcommon.StorageQuotaUsage{
+		EntityOrUserInfo: &pbcommon.StorageQuotaUsage_UserInfo{
+			UserInfo: &pbcommon.UserStorageInfo{
 				UserId:    1001,
 				ProjectId: projectID,
 			},
@@ -157,9 +157,9 @@ func (suite *CacheSuite) TestPutStorageUsage() {
 	})
 	suite.Nil(err)
 	// case 3, used 12 GiB, should be rejected
-	err = suite.cache.PutUsedStorageQuota(&pb.StorageQuotaUsage{
-		EntityOrUserInfo: &pb.StorageQuotaUsage_UserInfo{
-			UserInfo: &pb.UserStorageInfo{
+	err = suite.cache.PutUsedStorageQuota(&pbcommon.StorageQuotaUsage{
+		EntityOrUserInfo: &pbcommon.StorageQuotaUsage_UserInfo{
+			UserInfo: &pbcommon.UserStorageInfo{
 				UserId:    1001,
 				ProjectId: projectID,
 			},
@@ -172,9 +172,9 @@ func (suite *CacheSuite) TestPutStorageUsage() {
 	suite.NotNil(err)
 	suite.Contains(err.Error(), "insufficient asset storage quota for node")
 	// case 4, used 15 GiB, should be rejected, but enforce, so should be ok. commit scenario
-	err = suite.cache.PutUsedStorageQuota(&pb.StorageQuotaUsage{
-		EntityOrUserInfo: &pb.StorageQuotaUsage_UserInfo{
-			UserInfo: &pb.UserStorageInfo{
+	err = suite.cache.PutUsedStorageQuota(&pbcommon.StorageQuotaUsage{
+		EntityOrUserInfo: &pbcommon.StorageQuotaUsage_UserInfo{
+			UserInfo: &pbcommon.UserStorageInfo{
 				UserId:    1001,
 				ProjectId: projectID,
 			},
@@ -189,9 +189,9 @@ func (suite *CacheSuite) TestPutStorageUsage() {
 	suite.NotNil(usedNode)
 	suite.Equal(int64(15), usedNode.GetQuota().AssetStorageUsed)
 	// case 5, used 0 Gib, should be ok and the data in cache should be deleted. usage is 0, the quota is released
-	err = suite.cache.PutUsedStorageQuota(&pb.StorageQuotaUsage{
-		EntityOrUserInfo: &pb.StorageQuotaUsage_UserInfo{
-			UserInfo: &pb.UserStorageInfo{
+	err = suite.cache.PutUsedStorageQuota(&pbcommon.StorageQuotaUsage{
+		EntityOrUserInfo: &pbcommon.StorageQuotaUsage_UserInfo{
+			UserInfo: &pbcommon.UserStorageInfo{
 				UserId:    1001,
 				ProjectId: projectID,
 			},
@@ -207,9 +207,9 @@ func (suite *CacheSuite) TestPutStorageUsage() {
 	suite.T().Logf("usedNode: %v", usedNode.GetQuota().AssetStorageDetail["data"])
 	suite.Equal(0, len(usedNode.GetQuota().AssetStorageDetail["data"]))
 	// case 6, used data and image type, should be ok. 多种资产，多个资产类型的存储配额使用情况
-	err = suite.cache.PutUsedStorageQuota(&pb.StorageQuotaUsage{
-		EntityOrUserInfo: &pb.StorageQuotaUsage_UserInfo{
-			UserInfo: &pb.UserStorageInfo{
+	err = suite.cache.PutUsedStorageQuota(&pbcommon.StorageQuotaUsage{
+		EntityOrUserInfo: &pbcommon.StorageQuotaUsage_UserInfo{
+			UserInfo: &pbcommon.UserStorageInfo{
 				UserId:    1001,
 				ProjectId: projectID,
 			},
@@ -221,9 +221,9 @@ func (suite *CacheSuite) TestPutStorageUsage() {
 	})
 	suite.Nil(err)
 	imageID1 := types.NewUUID().String()
-	err = suite.cache.PutUsedStorageQuota(&pb.StorageQuotaUsage{
-		EntityOrUserInfo: &pb.StorageQuotaUsage_UserInfo{
-			UserInfo: &pb.UserStorageInfo{
+	err = suite.cache.PutUsedStorageQuota(&pbcommon.StorageQuotaUsage{
+		EntityOrUserInfo: &pbcommon.StorageQuotaUsage_UserInfo{
+			UserInfo: &pbcommon.UserStorageInfo{
 				UserId:    1001,
 				ProjectId: projectID,
 			},
@@ -235,9 +235,9 @@ func (suite *CacheSuite) TestPutStorageUsage() {
 	})
 	suite.Nil(err)
 	imageID2 := types.NewUUID().String()
-	err = suite.cache.PutUsedStorageQuota(&pb.StorageQuotaUsage{
-		EntityOrUserInfo: &pb.StorageQuotaUsage_UserInfo{
-			UserInfo: &pb.UserStorageInfo{
+	err = suite.cache.PutUsedStorageQuota(&pbcommon.StorageQuotaUsage{
+		EntityOrUserInfo: &pbcommon.StorageQuotaUsage_UserInfo{
+			UserInfo: &pbcommon.UserStorageInfo{
 				UserId:    1001,
 				ProjectId: projectID,
 			},
@@ -252,9 +252,9 @@ func (suite *CacheSuite) TestPutStorageUsage() {
 	suite.NotNil(usedNode)
 	suite.Equal(int64(8), usedNode.GetQuota().AssetStorageUsed)
 	// case 7: 如果归还后所占用的存储配额仍然大于他所拥有的存储配额，也允许归还成功。归还不做配额检测
-	err = suite.cache.PutUsedStorageQuota(&pb.StorageQuotaUsage{
-		EntityOrUserInfo: &pb.StorageQuotaUsage_UserInfo{
-			UserInfo: &pb.UserStorageInfo{
+	err = suite.cache.PutUsedStorageQuota(&pbcommon.StorageQuotaUsage{
+		EntityOrUserInfo: &pbcommon.StorageQuotaUsage_UserInfo{
+			UserInfo: &pbcommon.UserStorageInfo{
 				UserId:    1001,
 				ProjectId: projectID,
 			},
@@ -265,9 +265,9 @@ func (suite *CacheSuite) TestPutStorageUsage() {
 		Enforce:   false,
 	})
 	suite.Nil(err)
-	err = suite.cache.PutUsedStorageQuota(&pb.StorageQuotaUsage{
-		EntityOrUserInfo: &pb.StorageQuotaUsage_UserInfo{
-			UserInfo: &pb.UserStorageInfo{
+	err = suite.cache.PutUsedStorageQuota(&pbcommon.StorageQuotaUsage{
+		EntityOrUserInfo: &pbcommon.StorageQuotaUsage_UserInfo{
+			UserInfo: &pbcommon.UserStorageInfo{
 				UserId:    1001,
 				ProjectId: projectID,
 			},
@@ -278,9 +278,9 @@ func (suite *CacheSuite) TestPutStorageUsage() {
 		Enforce:   true,
 	})
 	suite.Nil(err)
-	err = suite.cache.PutUsedStorageQuota(&pb.StorageQuotaUsage{
-		EntityOrUserInfo: &pb.StorageQuotaUsage_UserInfo{
-			UserInfo: &pb.UserStorageInfo{
+	err = suite.cache.PutUsedStorageQuota(&pbcommon.StorageQuotaUsage{
+		EntityOrUserInfo: &pbcommon.StorageQuotaUsage_UserInfo{
+			UserInfo: &pbcommon.UserStorageInfo{
 				UserId:    1001,
 				ProjectId: projectID,
 			},
@@ -292,8 +292,8 @@ func (suite *CacheSuite) TestPutStorageUsage() {
 	})
 	suite.Nil(err)
 	// case 8. public scenario
-	err = suite.cache.PutUsedStorageQuota(&pb.StorageQuotaUsage{
-		EntityOrUserInfo: &pb.StorageQuotaUsage_EntityId{
+	err = suite.cache.PutUsedStorageQuota(&pbcommon.StorageQuotaUsage{
+		EntityOrUserInfo: &pbcommon.StorageQuotaUsage_EntityId{
 			EntityId: projectID,
 		},
 		AssetType: "data",
@@ -303,8 +303,8 @@ func (suite *CacheSuite) TestPutStorageUsage() {
 	})
 	suite.Nil(err)
 	// case 9. public scenario, release the data asset storage quota exceed the capability, should be failed
-	err = suite.cache.PutUsedStorageQuota(&pb.StorageQuotaUsage{
-		EntityOrUserInfo: &pb.StorageQuotaUsage_EntityId{
+	err = suite.cache.PutUsedStorageQuota(&pbcommon.StorageQuotaUsage{
+		EntityOrUserInfo: &pbcommon.StorageQuotaUsage_EntityId{
 			EntityId: projectID,
 		},
 		AssetType: "data",
@@ -315,8 +315,8 @@ func (suite *CacheSuite) TestPutStorageUsage() {
 	suite.NotNil(err)
 	suite.Contains(err.Error(), "insufficient asset storage quota for node")
 	// case 10. public scenario, release the data asset storage quota to zero, should be ok
-	err = suite.cache.PutUsedStorageQuota(&pb.StorageQuotaUsage{
-		EntityOrUserInfo: &pb.StorageQuotaUsage_EntityId{
+	err = suite.cache.PutUsedStorageQuota(&pbcommon.StorageQuotaUsage{
+		EntityOrUserInfo: &pbcommon.StorageQuotaUsage_EntityId{
 			EntityId: projectID,
 		},
 		AssetType: "data",
@@ -326,8 +326,8 @@ func (suite *CacheSuite) TestPutStorageUsage() {
 	})
 	suite.Nil(err)
 	// case 11. public scenario, release the data asset storage quota to zero again, should be ok
-	err = suite.cache.PutUsedStorageQuota(&pb.StorageQuotaUsage{
-		EntityOrUserInfo: &pb.StorageQuotaUsage_EntityId{
+	err = suite.cache.PutUsedStorageQuota(&pbcommon.StorageQuotaUsage{
+		EntityOrUserInfo: &pbcommon.StorageQuotaUsage_EntityId{
 			EntityId: projectID,
 		},
 		AssetType: "data",
@@ -337,9 +337,9 @@ func (suite *CacheSuite) TestPutStorageUsage() {
 	})
 	suite.Nil(err)
 	// case 12. precheck scenario, used 7 GiB, should be rejected
-	err = suite.cache.PutUsedStorageQuota(&pb.StorageQuotaUsage{
-		EntityOrUserInfo: &pb.StorageQuotaUsage_UserInfo{
-			UserInfo: &pb.UserStorageInfo{
+	err = suite.cache.PutUsedStorageQuota(&pbcommon.StorageQuotaUsage{
+		EntityOrUserInfo: &pbcommon.StorageQuotaUsage_UserInfo{
+			UserInfo: &pbcommon.UserStorageInfo{
 				UserId:    1001,
 				ProjectId: projectID,
 			},
@@ -352,9 +352,9 @@ func (suite *CacheSuite) TestPutStorageUsage() {
 	})
 	suite.Nil(err)
 	// case 13. precheck scenario, used 11 GiB, should be rejected
-	err = suite.cache.PutUsedStorageQuota(&pb.StorageQuotaUsage{
-		EntityOrUserInfo: &pb.StorageQuotaUsage_UserInfo{
-			UserInfo: &pb.UserStorageInfo{
+	err = suite.cache.PutUsedStorageQuota(&pbcommon.StorageQuotaUsage{
+		EntityOrUserInfo: &pbcommon.StorageQuotaUsage_UserInfo{
+			UserInfo: &pbcommon.UserStorageInfo{
 				UserId:    1001,
 				ProjectId: projectID,
 			},
