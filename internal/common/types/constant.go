@@ -66,6 +66,22 @@ const (
 	Low JobPriority = "low"
 )
 
+// WorkloadType 负载类型
+type WorkloadType string
+
+const (
+	// WorkloadTypeTraining 训练负载
+	WorkloadTypeTraining WorkloadType = "TRAINING"
+	// WorkloadTypeInfer 推理负载
+	WorkloadTypeInfer WorkloadType = "INFER"
+	// WorkloadTypeDsPreprocess 数据集预处理负载
+	WorkloadTypeDsPreprocess WorkloadType = "DS_PREPROCESS"
+	// WorkloadTypeDistributdInfer 分布式推理负载
+	WorkloadTypeDistributdInfer WorkloadType = "DISTRIBUTED_INFER"
+	// WorkloadTypeBatchInfer 批量推理负载
+	WorkloadTypeBatchInfer WorkloadType = "BATCH_INFER"
+)
+
 // State is job state
 type State int32
 

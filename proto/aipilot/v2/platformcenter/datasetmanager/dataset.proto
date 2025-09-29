@@ -91,6 +91,7 @@ service DatasetManagerService {
   rpc UpdateVersion(UpdateVersionRequest) returns (aipilot.v2.common.SuccessResponse){
       option (google.api.http) = {
     put: "/api/v2/datasets/{dataset_id}/versions/{version_id}"
+    body: "*"
     };
   }
 
@@ -131,11 +132,19 @@ service DatasetManagerService {
   }
 
     // 分享版本
-    rpc ShareVersion(ShareVersionRequest) returns (aipilot.v2.common.SuccessResponse){
+    rpc ShareVersion(ShareVersionRequest) returns (ShareVersionResponse){
         option (google.api.http) = {
       post: "/api/v2/datasets/{dataset_id}/versions/{version_id}/share"
+      body: "*"
     }; 
   }
+
+  // 检查上传版本文件的权限和存储配额
+    rpc CheckUploadPrerequisites(UploadVersionFileRequest) returns (aipilot.v2.common.BooleanResponse) {
+      option (google.api.http) = {
+        get: "/api/v2/datasets/{dataset_id}/versions/{version_id}/checkUploadPrerequisites"
+      };
+    }
 
     //任务相关接口定义
     // 创建预处理任务
@@ -181,5 +190,8 @@ service DatasetManagerService {
       get: "/api/v2/datasets/preprocessing/statistic"
     };
   }
+
+    // 删除数据集回调（内部接口，由worker调用）
+  rpc DeleteDatasetCallback(DeleteDatasetCallbackRequest) returns (DeleteDatasetCallbackResponse) {}
   
 }

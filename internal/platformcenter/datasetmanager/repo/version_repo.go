@@ -73,6 +73,11 @@ func (r *DatasetVersionRepository) Update(ctx context.Context, tx *gorm.DB, vers
 	return tx.WithContext(ctx).Save(version).Error
 }
 
+// Delete 删除版本
+func (r *DatasetVersionRepository) Delete(ctx context.Context, tx *gorm.DB, id types.UUID) error {
+	return tx.WithContext(ctx).Where("id = ?", id).Delete(&api.DatasetVersion{}).Error
+}
+
 // BatchDelete 批量删除版本
 func (r *DatasetVersionRepository) BatchDelete(
 	ctx context.Context,
@@ -88,23 +93,45 @@ func (r *DatasetVersionRepository) BatchDelete(
 func (r *DatasetVersionRepository) BatchGet(
 	ctx context.Context,
 	tx *gorm.DB,
-	versionIDs []*string,
-) (*api.DatasetVersionBasic, error) {
-	_, _, _, _ = ctx, tx, versionIDs, r
-	// TODO: 实现批量获取版本逻辑
-	return nil, nil
+	versionIDs []types.UUID,
+) ([]*api.DatasetVersionBasic, error) {
+	var versions []*api.DatasetVersionBasic
+
+	// 构建查询
+	query := tx.WithContext(ctx).Model(&api.DatasetVersion{})
+
+	// 添加ID过滤条件
+	query = query.Where("id IN ?", versionIDs)
+
+	// 只查询AVAILABLE状态的版本
+	query = query.Where("status = ?", types.DatasetVersionStateAvailable)
+
+	// 执行查询
+	if err := query.Find(&versions).Error; err != nil {
+		return nil, err
+	}
+
+	return versions, nil
 }
 
-// ListVersionFiles 列出版本文件
-func (r *DatasetVersionRepository) ListVersionFiles(
+// CountByDatasetID 根据数据集ID统计版本数量
+func (r *DatasetVersionRepository) CountByDatasetID(
 	ctx context.Context,
 	tx *gorm.DB,
-	datasetID string,
-	versionID string,
-	paging types.Paging,
-	path string,
-) ([]*api.FileInfo, int, error) {
-	_, _, _, _, _, _ = ctx, tx, datasetID, versionID, paging, path
-	// TODO: 实现列出版本文件逻辑
-	return nil, 0, nil
+	datasetID types.UUID,
+) (int64, error) {
+	var count int64
+	err := tx.WithContext(ctx).Model(&api.DatasetVersion{}).Where("dataset_id = ?", datasetID).Count(&count).Error
+	return count, err
+}
+
+// CountBySourceID 统计引用指定源ID的版本数量
+func (r *DatasetVersionRepository) CountBySourceID(
+	ctx context.Context,
+	tx *gorm.DB,
+	sourceID types.UUID,
+) (int64, error) {
+	var count int64
+	err := tx.WithContext(ctx).Model(&api.DatasetVersion{}).Where("source_id = ?", sourceID).Count(&count).Error
+	return count, err
 }

@@ -5,7 +5,7 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
-	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 )
 
 // DatasetCreationResult 数据集创建结果
@@ -19,7 +19,7 @@ type DatasetManager interface {
 	// CreateDataset 创建数据集
 	CreateDataset(
 		ctx context.Context,
-		header *common.Header,
+		header *pbcommon.Header,
 		dataset *api.Dataset,
 		version *api.DatasetVersion,
 	) (*DatasetCreationResult, error)
@@ -31,10 +31,18 @@ type DatasetManager interface {
 	GetDataset(ctx context.Context, datasetID types.UUID, includeVersions bool) (*DatasetDetailResult, error)
 
 	// UpdateDataset 更新数据集
-	UpdateDataset(ctx context.Context, datasetID string, updateInfo *DatasetUpdateInfo) error
+	UpdateDataset(
+		ctx context.Context,
+		header *pbcommon.Header,
+		datasetID types.UUID,
+		updateInfo *DatasetUpdateInfo,
+	) error
 
 	// DeleteDataset 删除数据集
-	DeleteDataset(ctx context.Context, datasetID string, force bool) error
+	DeleteDataset(ctx context.Context, datasetID types.UUID, force bool) error
+
+	// DeleteDatasetCallback 删除数据集回调处理
+	DeleteDatasetCallback(ctx context.Context, datasetID types.UUID, versionID types.UUID) error
 
 	// CountDatasets 统计数据集
 	CountDatasets(ctx context.Context, scopeType string, scopeID string) (*api.DatasetCountResult, error)
@@ -46,10 +54,10 @@ type DatasetManager interface {
 // DatasetVersionManager 定义数据集版本管理的业务接口
 type DatasetVersionManager interface {
 	// UploadVersionFile 上传版本文件
-	UploadVersionFile(ctx context.Context, header *common.Header, uploadCtx *UploadRequest) error
+	UploadVersionFile(ctx context.Context, header *pbcommon.Header, req *UploadRequest) error
 
 	// AddVersion 添加版本
-	AddVersion(ctx context.Context, datasetID string, version *api.DatasetVersion) (id types.UUID, err error)
+	AddVersion(ctx context.Context, datasetID types.UUID, version *api.DatasetVersion) (id *types.UUID, err error)
 
 	// GetVersion 获取版本详情
 	GetVersion(
@@ -59,7 +67,13 @@ type DatasetVersionManager interface {
 	) (*api.DatasetVersion, error)
 
 	// UpdateVersion 更新版本
-	UpdateVersion(ctx context.Context, datasetID string, versionID string, description string) error
+	UpdateVersion(
+		ctx context.Context,
+		header *pbcommon.Header,
+		datasetID types.UUID,
+		versionID types.UUID,
+		description *string,
+	) error
 
 	// BatchDeleteVersions 批量删除版本
 	BatchDeleteVersions(
@@ -70,34 +84,51 @@ type DatasetVersionManager interface {
 	) (*api.BatchDeletionResult, error)
 
 	// ListVersions 列出版本
-	ListVersions(ctx context.Context, datasetID string, paging types.Paging) (*[]DatasetVersionListItem, int, error)
+	ListVersions(ctx context.Context, datasetID types.UUID, paging types.Paging) (*[]DatasetVersionListItem, int, error)
 
 	// ListVersionFiles 列出版本文件
 	ListVersionFiles(
 		ctx context.Context,
-		datasetID string,
-		versionID string,
+		header *pbcommon.Header,
+		datasetID types.UUID,
+		versionID types.UUID,
 		paging types.Paging,
 		path string,
 	) (*[]api.FileInfo, int, error)
 
 	// BatchGetVersions 批量获取版本
-	BatchGetVersions(ctx context.Context, versionIDs []*string) ([]*api.DatasetVersionBasic, error)
+	BatchGetVersions(ctx context.Context, versionIDs []types.UUID) ([]*api.DatasetVersionBasic, error)
 
 	// VersionComplete 版本完成
-	VersionComplete(ctx context.Context, header *common.Header, datasetID types.UUID, versionID types.UUID) error
+	VersionComplete(ctx context.Context, header *pbcommon.Header, datasetID types.UUID, versionID types.UUID) error
 
 	// DeleteTempFiles 删除临时文件
 	DeleteTempFiles(
 		ctx context.Context,
-		datasetID string,
-		versionID string,
+		datasetID types.UUID,
+		versionID types.UUID,
 		fileNames []string,
 		deleteAllFiles bool,
 	) (*TempFileDeletionResult, error)
 
 	// ShareVersion 分享版本
-	ShareVersion(ctx context.Context, datasetID string, versionID string, options *ShareVersionOptions) error
+	ShareVersion(
+		ctx context.Context,
+		header *pbcommon.Header,
+		datasetID types.UUID,
+		versionID types.UUID,
+		options *ShareVersionOptions,
+	) (*ShareVersionResult, error)
+
+	// CheckUploadPrerequisites check upload auth and storage quota
+	// Returns true if passed, false otherwise
+	CheckUploadPrerequisites(
+		ctx context.Context,
+		header *pbcommon.Header,
+		datasetID types.UUID,
+		versionID types.UUID,
+		fileSize int64,
+	) (bool, error)
 }
 
 // PreprocessJobManager 定义预处理任务管理的业务接口
@@ -108,7 +139,7 @@ type PreprocessJobManager interface {
 	// GetPreprocessJob 获取预处理任务详情
 	GetPreprocessJob(
 		ctx context.Context,
-		header *common.Header,
+		header *pbcommon.Header,
 		preprocessID types.UUID,
 	) (*PreprocessJobWithNames, error)
 

@@ -7,6 +7,12 @@ import (
 	"gorm.io/datatypes"
 )
 
+// ShareVersionResult 分享版本结果
+type ShareVersionResult struct {
+	NewDatasetID types.UUID `json:"new_dataset_id"`
+	NewVersionID types.UUID `json:"new_version_id"`
+}
+
 // DeleteFailedFile 删除失败文件
 type DeleteFailedFile struct {
 	FileName string `json:"file_name"`
@@ -21,12 +27,12 @@ type TempFileDeletionResult struct {
 
 // ShareVersionOptions 分享版本选项
 type ShareVersionOptions struct {
-	ScopeType          string `json:"scope_type"`
-	ScopeID            string `json:"scope_id"`
-	Name               string `json:"name"`
-	Description        string `json:"description"`
-	VersionName        string `json:"version_name"`
-	VersionDescription string `json:"version_description"`
+	ScopeType          types.OwnerType `json:"scope_type"`
+	ScopeID            string          `json:"scope_id"`
+	Name               string          `json:"name"`
+	Description        *string         `json:"description"`
+	VersionName        string          `json:"version_name"`
+	VersionDescription *string         `json:"version_description"`
 }
 
 // DatasetDetail 数据集详细信息
@@ -81,7 +87,7 @@ type DatasetVersionListItem struct {
 // DatasetUpdateInfo 数据集更新信息
 type DatasetUpdateInfo struct {
 	Name        string            `json:"name"`
-	Description string            `json:"description"`
+	Description *string           `json:"description"`
 	Tags        map[string]string `json:"tags"`
 }
 

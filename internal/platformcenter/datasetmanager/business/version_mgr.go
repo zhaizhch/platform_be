@@ -4,13 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/qmclient"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/workerclient"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/repo"
-	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
 	"gorm.io/gorm"
 )
@@ -36,7 +38,7 @@ func NewVersionManager(db *gorm.DB) DatasetVersionManager {
 // UploadVersionFile 上传版本文件
 func (vm *versionManager) UploadVersionFile(
 	ctx context.Context,
-	header *common.Header,
+	header *pbcommon.Header,
 	uploadCtx *UploadRequest,
 ) error {
 	logger := trace.GetLogger(ctx)
@@ -44,18 +46,18 @@ func (vm *versionManager) UploadVersionFile(
 	// Get dataset to check ownership and permissions
 	dataset, err := vm.datasetRepo.GetByID(ctx, vm.db, uploadCtx.DatasetID)
 	if err != nil {
-		return NewErrNotFound("dataset", uploadCtx.DatasetID)
+		return NewErrNotFound("dataset", uploadCtx.DatasetID.String())
 	}
 
 	// Check ownership - user must be the owner of the dataset
 	if dataset.OwnerID != uploadCtx.UserID {
-		return NewErrPermissionDenied("user is not the owner of this dataset")
+		return NewErrPermissionDenied("dataset", strconv.FormatInt(uploadCtx.UserID, 10))
 	}
 
 	// Get version to check status
 	version, err := vm.versionRepo.GetByID(ctx, vm.db, uploadCtx.VersionID)
 	if err != nil {
-		return NewErrNotFound("version", uploadCtx.VersionID)
+		return NewErrNotFound("version", uploadCtx.VersionID.String())
 	}
 
 	// Check version status - must be Empty or Uploading
@@ -136,15 +138,73 @@ func (vm *versionManager) UploadVersionFile(
 // AddVersion 添加版本
 func (vm *versionManager) AddVersion(
 	ctx context.Context,
-	datasetID string,
+	datasetID types.UUID,
 	version *api.DatasetVersion,
-) (id types.UUID, err error) {
-	// TODO: 实现添加版本的业务逻辑
-	// 1. 权限检查
-	// 2. 创建版本记录
-	// 3. 返回结果
-	_, _, _ = ctx, datasetID, version
-	return types.NewUUID(), nil
+) (id *types.UUID, err error) {
+	log := trace.GetLogger(ctx)
+	log.Infof("Starting to add version to dataset: %s", datasetID)
+
+	// Get dataset to verify ownership and permissions
+	dataset, err := vm.datasetRepo.GetByID(ctx, vm.db, datasetID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, NewErrNotFound("dataset", datasetID.String())
+		}
+		log.Errorf("Failed to get dataset: %v", err)
+		return nil, NewErrInternal(err)
+	}
+
+	// TODO: wy Add permission check - verify user has permission to add versions to this dataset
+	// For now, we at least verify the dataset exists by using the dataset variable
+	_ = dataset
+
+	// Use transaction to ensure data consistency
+	var versionID types.UUID
+	err = vm.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Create a version source record
+		versionSource := &api.DatasetVersionSource{
+			FileStoragePath: "",
+		}
+		if err := vm.versionSourceRepo.Create(ctx, tx, versionSource); err != nil {
+			log.Errorf("Failed to create version source: %v", err)
+			return NewErrInternal(fmt.Errorf("failed to create version source: %w", err))
+		}
+
+		// Create a new version record
+		newVersion := &api.DatasetVersion{
+			DatasetID:      datasetID,
+			Name:           version.Name,
+			Description:    version.Description,
+			InputSizeBytes: version.InputSizeBytes,
+			Status:         types.DatasetVersionStateEmpty, // Set to empty state
+			ImportMethod:   version.ImportMethod,
+			StoragePath:    version.StoragePath,
+			SourceID:       versionSource.ID,
+		}
+
+		// Create version record
+		if err := vm.versionRepo.Create(ctx, tx, newVersion); err != nil {
+			// Check for unique constraint violation
+			if errors.Is(err, gorm.ErrDuplicatedKey) {
+				log.Errorf("Unique constraint violation when creating dataset version: %v", err)
+				return NewErrAlreadyExists("dataset version")
+			}
+			log.Errorf("Failed to create version: %v", err)
+			return NewErrInternal(fmt.Errorf("failed to create version: %w", err))
+		}
+
+		// TODO:wy 处理不同的导入方法
+
+		versionID = newVersion.ID
+		return nil
+	})
+	if err != nil {
+		log.Errorf("Transaction failed: %v", err)
+		return nil, err
+	}
+
+	log.Infof("Version added successfully: version_id=%s", versionID)
+	return &versionID, nil
 }
 
 // GetVersion 获取版本详情
@@ -157,7 +217,7 @@ func (vm *versionManager) GetVersion(
 	version, err := vm.versionRepo.GetByID(ctx, vm.db, versionID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, NewErrNotFound("version", versionID)
+			return nil, NewErrNotFound("version", versionID.String())
 		}
 		return nil, NewErrInternal(err)
 	}
@@ -181,31 +241,104 @@ func (vm *versionManager) GetVersion(
 
 func (vm *versionManager) ListVersionFiles(
 	ctx context.Context,
-	datasetID string,
-	versionID string,
+	header *pbcommon.Header,
+	datasetID types.UUID,
+	versionID types.UUID,
 	paging types.Paging,
 	path string,
 ) (*[]api.FileInfo, int, error) {
-	// TODO: 实现获取版本文件的业务逻辑
-	// 1. 权限检查
-	// 2. 处理分页和路径参数
-	// 3. 获取文件列表
-	// 4. 返回结果
-	_, _, _, _, _ = ctx, datasetID, versionID, paging, path
-	return nil, 0, nil
+	log := trace.GetLogger(ctx)
+	// Get dataset to check ownership
+	dataset, err := vm.datasetRepo.GetByID(ctx, vm.db, datasetID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, 0, NewErrNotFound("dataset", datasetID.String())
+		}
+		return nil, 0, NewErrInternal(err)
+	}
+
+	// 权限检查
+	mgmtMode := header.GetContext().InManagementMode
+	if !mgmtMode && dataset.OwnerID != header.GetUser().Id {
+		log.Errorf("you are not allowed to get version files owned by others, management mode: %v", mgmtMode)
+		return nil, 0, NewErrPermissionDenied("dataset", datasetID.String())
+	}
+
+	// Get version to get path
+	version, err := vm.versionRepo.GetByID(ctx, vm.db, versionID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, 0, NewErrNotFound("version", versionID.String())
+		}
+		return nil, 0, NewErrInternal(err)
+	}
+
+	files := make([]api.FileInfo, 0)
+	total := 0
+	if version.StoragePath != "" {
+		// TODO: wy call worker to get file list
+		_ = paging
+		_ = path
+	}
+
+	// Convert []*api.FileInfo to *[]api.FileInfo
+	fileList := make([]api.FileInfo, len(files))
+	copy(fileList, files)
+
+	return &fileList, total, nil
 }
 
 // UpdateVersion 更新版本
 func (vm *versionManager) UpdateVersion(
 	ctx context.Context,
-	datasetID string,
-	versionID string,
-	description string,
+	header *pbcommon.Header,
+	datasetID types.UUID,
+	versionID types.UUID,
+	description *string,
 ) error {
-	// TODO: 实现更新版本的业务逻辑
-	// 1. 权限检查
-	// 2. 更新版本记录
-	_, _, _, _ = ctx, datasetID, versionID, description
+	// Get dataset to check ownership
+	dataset, err := vm.datasetRepo.GetByID(ctx, vm.db, datasetID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return NewErrNotFound("dataset", datasetID.String())
+		}
+		return NewErrInternal(err)
+	}
+
+	// Check if user has permission to update this version
+	// The user must be the owner of the dataset
+	// TODO: wy 添加更多权限检查
+	userID := header.GetUser().GetId()
+	if dataset.OwnerID != userID {
+		return NewErrPermissionDenied("dataset", strconv.FormatInt(userID, 10))
+	}
+
+	// Get version from repository
+	version, err := vm.versionRepo.GetByID(ctx, vm.db, versionID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return NewErrNotFound("version", versionID.String())
+		}
+		return NewErrInternal(err)
+	}
+
+	// Verify that the version belongs to the dataset
+	if version.DatasetID != datasetID {
+		return NewErrValidation("version", "version does not belong to the specified dataset")
+	}
+
+	// Update version description only if it's provided (not empty)
+	log := trace.GetLogger(ctx)
+	if description != nil {
+		log.Infof("Starting to update description: %s", *description)
+		version.Description = description
+	}
+
+	// Save updated version
+	if err := vm.versionRepo.Update(ctx, vm.db, version); err != nil {
+		return NewErrInternal(err)
+	}
+
 	return nil
 }
 
@@ -228,7 +361,7 @@ func (vm *versionManager) BatchDeleteVersions(
 // ListVersions 列出版本
 func (vm *versionManager) ListVersions(
 	ctx context.Context,
-	datasetID string,
+	datasetID types.UUID,
 	paging types.Paging,
 ) (*[]DatasetVersionListItem, int, error) {
 	// TODO: 实现列出版本的业务逻辑
@@ -243,20 +376,27 @@ func (vm *versionManager) ListVersions(
 // BatchGetVersions 批量获取版本
 func (vm *versionManager) BatchGetVersions(
 	ctx context.Context,
-	versionIDs []*string,
+	versionIDs []types.UUID,
 ) ([]*api.DatasetVersionBasic, error) {
-	// TODO: 实现批量获取版本的业务逻辑
-	// 1. 权限检查
-	// 2. 根据版本引用列表查询版本信息
-	// 3. 返回结果
-	_, _ = ctx, versionIDs
-	return nil, nil
+	versions, err := vm.versionRepo.BatchGet(ctx, vm.db, versionIDs)
+	if err != nil {
+		return nil, NewErrInternal(fmt.Errorf("failed to batch get versions: %w", err))
+	}
+
+	// 检查是否所有请求的版本都被找到
+	if len(versions) != len(versionIDs) {
+		return nil, NewErrNotFound("version", "one or more versions not found or not available")
+	}
+
+	// TODO: wy 权限检查，检查是否owner
+
+	return versions, nil
 }
 
 // VersionComplete 版本完成
 func (vm *versionManager) VersionComplete(
 	ctx context.Context,
-	header *common.Header,
+	header *pbcommon.Header,
 	datasetID types.UUID,
 	versionID types.UUID,
 ) error {
@@ -271,31 +411,276 @@ func (vm *versionManager) VersionComplete(
 // DeleteTempFiles 删除临时文件
 func (vm *versionManager) DeleteTempFiles(
 	ctx context.Context,
-	datasetID string,
-	versionID string,
+	datasetID types.UUID,
+	versionID types.UUID,
 	fileNames []string,
 	deleteAllFiles bool,
 ) (*TempFileDeletionResult, error) {
-	// TODO: 实现删除临时文件的业务逻辑
-	// 1. 权限检查
-	// 2. 根据参数确定要删除的文件
-	// 3. 执行删除操作
-	// 4. 返回结果
-	_, _, _, _, _ = ctx, datasetID, versionID, fileNames, deleteAllFiles
-	return nil, nil
+	// Check dataset to verify ownership
+	dataset, err := vm.datasetRepo.GetByID(ctx, vm.db, datasetID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, NewErrNotFound("dataset", datasetID.String())
+		}
+		return nil, NewErrInternal(err)
+	}
+
+	// TODO: wy check permission
+	_ = dataset // Mark as used to avoid compiler error
+
+	// Check version to get source
+	version, err := vm.versionRepo.GetByID(ctx, vm.db, versionID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, NewErrNotFound("version", versionID.String())
+		}
+		return nil, NewErrInternal(err)
+	}
+
+	// Verify that the version belongs to the dataset
+	if version.DatasetID != datasetID {
+		return nil, NewErrValidation("version", "version does not belong to the specified dataset")
+	}
+
+	// TODO: wy Call worker to delete files (fake function for now)
+	_ = fileNames
+	_ = deleteAllFiles
+
+	result := &TempFileDeletionResult{
+		AllSuccess: true,
+		Failures:   []*DeleteFailedFile{},
+	}
+
+	return result, nil
+}
+
+// CheckUploadPrerequisites check upload auth and storage quota
+// 上传文件之前，检查用户权限和存储配额
+func (vm *versionManager) CheckUploadPrerequisites(
+	ctx context.Context,
+	header *pbcommon.Header,
+	datasetID types.UUID,
+	versionID types.UUID,
+	fileSize int64,
+) (bool, error) {
+	// Check dataset to verify ownership
+	dataset, err := vm.datasetRepo.GetByID(ctx, vm.db, datasetID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return false, NewErrNotFound("dataset", datasetID.String())
+		}
+		return false, NewErrInternal(err)
+	}
+
+	// Verify ownership - check if the current user has permission to upload files to this dataset
+	userID := header.GetUser().GetId()
+	if dataset.OwnerID != userID {
+		return false, NewErrPermissionDenied("dataset", datasetID.String())
+	}
+
+	// Check version to get source
+	version, err := vm.versionRepo.GetByID(ctx, vm.db, versionID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return false, NewErrNotFound("version", versionID.String())
+		}
+		return false, NewErrInternal(err)
+	}
+
+	// Verify that the version belongs to the dataset
+	if version.DatasetID != datasetID {
+		return false, NewErrValidation("version", "version does not belong to the specified dataset")
+	}
+
+	// TODO: wy call worker to get current size
+	currentSize := int64(0)
+	totalSize := currentSize + fileSize
+	quotaCheckSuccess, err := qmclient.QuotaCheck(ctx, header, version.ID, totalSize)
+	if err != nil {
+		return false, fmt.Errorf("quota check failed: %w", err)
+	}
+	if !quotaCheckSuccess {
+		return false, NewErrQuotaNotEnough("insufficient storage quota")
+	}
+
+	return true, nil
 }
 
 // ShareVersion 分享版本
 func (vm *versionManager) ShareVersion(
 	ctx context.Context,
-	datasetID string,
-	versionID string,
+	header *pbcommon.Header,
+	datasetID types.UUID,
+	versionID types.UUID,
 	options *ShareVersionOptions,
-) error {
-	// TODO: 实现分享版本的业务逻辑
-	// 1. 权限检查
-	// 2. 创建新数据集和版本
-	// 3. 复制版本数据
-	_, _, _, _ = ctx, datasetID, versionID, options
-	return nil
+) (*ShareVersionResult, error) {
+	log := trace.GetLogger(ctx)
+	log.Infof("Starting to share version: dataset_id=%s, version_id=%s", datasetID.String(), versionID.String())
+
+	// Get original dataset and version
+	originalDataset, originalVersion, err := vm.getOriginalDatasetAndVersion(ctx, datasetID, versionID)
+	if err != nil {
+		return nil, err
+	}
+
+	// TODO: wy check auth
+	_ = header
+
+	// Create new dataset based on the original one
+	newDataset := vm.createSharedDataset(originalDataset, options)
+
+	// Create new version based on the original one
+	newVersion := vm.createSharedVersion(newDataset.ID, originalVersion, options)
+
+	// Use transaction to ensure data consistency, status to be QuotaPending
+	err = vm.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Create new dataset
+		if err := vm.datasetRepo.Create(ctx, tx, newDataset); err != nil {
+			if errors.Is(err, gorm.ErrDuplicatedKey) {
+				log.Errorf("Unique constraint violation when creating shared dataset: %v", err)
+				return NewErrAlreadyExists("dataset")
+			}
+			log.Errorf("Failed to create shared dataset: %v", err)
+			return NewErrInternal(fmt.Errorf("failed to create shared dataset: %w", err))
+		}
+
+		// Create new version
+		if err := vm.versionRepo.Create(ctx, tx, newVersion); err != nil {
+			if errors.Is(err, gorm.ErrDuplicatedKey) {
+				log.Errorf("Unique constraint violation when creating shared version: %v", err)
+				return NewErrAlreadyExists("dataset version")
+			}
+			log.Errorf("Failed to create shared version: %v", err)
+			return NewErrInternal(fmt.Errorf("failed to create shared version: %w", err))
+		}
+
+		return nil
+	})
+	if err != nil {
+		log.Errorf("Transaction failed when sharing version: %v", err)
+		return nil, err
+	}
+
+	// TODO: wy call qm to check quota,and update version status
+
+	return &ShareVersionResult{
+		NewDatasetID: newDataset.ID,
+		NewVersionID: newVersion.ID,
+	}, nil
+}
+
+// getOriginalDatasetAndVersion retrieves the original dataset and version
+func (vm *versionManager) getOriginalDatasetAndVersion(
+	ctx context.Context,
+	datasetID, versionID types.UUID,
+) (*api.Dataset, *api.DatasetVersion, error) {
+	// Get original dataset
+	originalDataset, err := vm.datasetRepo.GetByID(ctx, vm.db, datasetID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil, NewErrNotFound("dataset", datasetID.String())
+		}
+		return nil, nil, NewErrInternal(err)
+	}
+
+	// Get original version
+	originalVersion, err := vm.versionRepo.GetByID(ctx, vm.db, versionID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil, NewErrNotFound("version", versionID.String())
+		}
+		return nil, nil, NewErrInternal(err)
+	}
+
+	// Verify that the version belongs to the dataset
+	if originalVersion.DatasetID != datasetID {
+		return nil, nil, NewErrValidation("version", "version does not belong to the specified dataset")
+	}
+
+	return originalDataset, originalVersion, nil
+}
+
+// createSharedDataset creates a new dataset for sharing based on the original dataset and options
+func (vm *versionManager) createSharedDataset(
+	originalDataset *api.Dataset,
+	options *ShareVersionOptions,
+) *api.Dataset {
+	newDataset := &api.Dataset{
+		Name:           options.Name,
+		CreatorID:      originalDataset.CreatorID,
+		ClusterID:      originalDataset.ClusterID,
+		OrganizationID: originalDataset.OrganizationID,
+		ProjectID:      originalDataset.ProjectID,
+		OwnerID:        originalDataset.OwnerID,
+		Category:       originalDataset.Category,
+		Format:         originalDataset.Format,
+		Purpose:        originalDataset.Purpose,
+		SourceName:     originalDataset.SourceName,
+	}
+
+	// Set organization and project IDs based on scope type
+	vm.setDatasetOwnership(newDataset, originalDataset, options)
+
+	// Set description if provided
+	if options.Description != nil {
+		newDataset.Description = options.Description
+	}
+
+	return newDataset
+}
+
+// setDatasetOwnership sets the organization and project IDs based on the scope type
+func (vm *versionManager) setDatasetOwnership(newDataset, originalDataset *api.Dataset, options *ShareVersionOptions) {
+	// 根据scope_type设置新数据集的组织ID和项目ID
+	switch options.ScopeType {
+	case types.OwnerTypeProject:
+		// 如果scope_type是project，需要复制项目ID和组织ID
+		// scope_id应该是项目ID
+		if options.ScopeID != "" {
+			newDataset.ProjectID = types.MustParseUUID(options.ScopeID)
+		}
+		// 组织ID保持原数据集的组织ID
+		newDataset.OrganizationID = originalDataset.OrganizationID
+	case types.OwnerTypeOrganization:
+		// 如果scope_type是organization，需要复制组织ID
+		// scope_id应该是组织ID
+		if options.ScopeID != "" {
+			newDataset.OrganizationID = types.MustParseUUID(options.ScopeID)
+		}
+		// 项目ID设置为空UUID，表示不属于任何项目
+		newDataset.ProjectID = types.UUID{}
+	case types.OwnerTypePlatform:
+		// 如果scope_type是platform，需要复制平台ID
+		// 对于平台范围，组织ID和项目ID都设置为空
+		newDataset.OrganizationID = types.UUID{}
+		newDataset.ProjectID = types.UUID{}
+	default:
+		// 默认情况下，保持原数据集的组织ID和项目ID
+		newDataset.OrganizationID = originalDataset.OrganizationID
+		newDataset.ProjectID = originalDataset.ProjectID
+	}
+}
+
+// createSharedVersion creates a new version for sharing based on the original version and options
+func (vm *versionManager) createSharedVersion(
+	datasetID types.UUID,
+	originalVersion *api.DatasetVersion,
+	options *ShareVersionOptions,
+) *api.DatasetVersion {
+	newVersion := &api.DatasetVersion{
+		DatasetID:      datasetID,
+		Name:           options.VersionName,
+		InputSizeBytes: originalVersion.InputSizeBytes,
+		Status:         types.DatasetVersionStateQuotaPending,
+		ImportMethod:   originalVersion.ImportMethod,
+		StoragePath:    originalVersion.StoragePath,
+		SourceID:       originalVersion.SourceID,
+	}
+
+	// Set version description if provided
+	if options.VersionDescription != nil {
+		newVersion.Description = options.VersionDescription
+	}
+
+	return newVersion
 }

@@ -55,9 +55,8 @@ func (r *DatasetRepository) Update(ctx context.Context, tx *gorm.DB, dataset *ap
 }
 
 // Delete 删除数据集
-func (r *DatasetRepository) Delete(ctx context.Context, tx *gorm.DB, id string) error {
-	_, _, _ = ctx, tx, id
-	return nil
+func (r *DatasetRepository) Delete(ctx context.Context, tx *gorm.DB, id types.UUID) error {
+	return tx.WithContext(ctx).Where("id = ?", id).Delete(&api.Dataset{}).Error
 }
 
 // CountByScope 按范围统计数据集
