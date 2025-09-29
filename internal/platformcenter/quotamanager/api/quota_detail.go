@@ -134,24 +134,27 @@ func SubComputingQuotaDetail(minuend *ComputingQuotaDetail, subtrahend *Computin
 }
 
 // PbQuotaItemToQuotaDetail converts a pbcommon.ComputingQuotaItem to a ComputingQuotaDetail.
-func PbQuotaItemToQuotaDetail(quotaItem *pbcommon.ComputingQuotaItem) *ComputingQuotaDetail {
+func PbQuotaItemToQuotaDetail(quotaItem *pbcommon.ComputingQuotaItem, priority string) *ComputingQuotaDetail {
 	replica := quotaItem.Replica
+	if quotaItem.Priority != "" {
+		priority = quotaItem.Priority
+	}
 	return &ComputingQuotaDetail{
 		QuotaComputingItem: QuotaComputingItem{
 			MachineModel:     quotaItem.ComputingResourceSpec.MachineModel,
 			CpuCores:         quotaItem.ComputingResourceSpec.CpuCores * replica,
 			HostMemMiB:       quotaItem.ComputingResourceSpec.HostMemMib * int64(replica),
 			AcceleratorCount: quotaItem.ComputingResourceSpec.AcceleratorCount * replica,
-			Priority:         quotaItem.Priority,
+			Priority:         priority,
 		},
 	}
 }
 
 // PbQuotaItemsToQuotaDetails converts a slice of pbcommon.ComputingQuotaItem to a QuotaDetailList.
-func PbQuotaItemsToQuotaDetails(quotaItems []*pbcommon.ComputingQuotaItem) QuotaDetailList {
+func PbQuotaItemsToQuotaDetails(quotaItems []*pbcommon.ComputingQuotaItem, priority string) QuotaDetailList {
 	var quotaDetailList QuotaDetailList
 	for _, quotaItem := range quotaItems {
-		quotaDetail := PbQuotaItemToQuotaDetail(quotaItem)
+		quotaDetail := PbQuotaItemToQuotaDetail(quotaItem, priority)
 		quotaDetailList = append(quotaDetailList, quotaDetail)
 	}
 	return quotaDetailList

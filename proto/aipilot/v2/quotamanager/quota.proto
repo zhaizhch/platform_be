@@ -86,30 +86,7 @@ message JobQuotaResponse{ // job的资源申请响应
 message StorageQuotaUsageRequest{ // 用户存储配额请求
   aipilot.v2.common.Header header = 1;
 
-  repeated StorageQuotaUsage storage_quota_usage_list = 11; //多个用户存储配额使用详情
-}
-
-message UserStorageInfo{// AI资产存储的用户信息，包括用户ID和项目ID等信息
-  int64 user_id = 1 [(validate.rules).int64 = {gte : 1}]; // 用户ID
-  string project_id = 2 [(validate.rules).string = {uuid: true, ignore_empty: false}]; // 项目ID
-}
-
-message StorageQuotaUsage{ // 用户存储配额请求
-  //用户info 或 entityID（针对于public），eg：项目共享就传项目ID
-  oneof entity_or_user_info {
-    string entity_id = 1;
-    UserStorageInfo user_info = 2;
-  }
-  // 资产类型，镜像、模型、数据
-  string asset_type = 3 [(validate.rules).string = {in : [ "data", "model", "image" ], ignore_empty: false}];
-  // 资产ID
-  string asset_id = 4 [(validate.rules).string = {uuid: true, ignore_empty: false}];
-  // 使用的存储配额，单位：GiB
-  int64 usage_gib = 5 [(validate.rules).int64 = {gte : 0}];
-  // 是否强制更新存储配额使用信息
-  bool enforce = 6;
-  // 只做检测，不执行实际扣减
-  bool precheck = 7;
+  repeated aipilot.v2.common.StorageQuotaUsage storage_quota_usage_list = 11; //多个用户存储配额使用详情
 }
 
 message StorageQuotaResponseDetail{ // 用户存储配额响应
@@ -125,7 +102,7 @@ message StorageQuotaResponse{ // 用户存储配额响应
 message ListStorageQuotaRequest{ // 查询用户存储配额请求
   aipilot.v2.common.Header header= 1;
 
-  repeated UserStorageInfo user_storage_info_list = 11 [(validate.rules).repeated = {min_items: 1}]; // 用户存储信息列表
+  repeated aipilot.v2.common.UserStorageInfo user_storage_info_list = 11 [(validate.rules).repeated = {min_items: 1}]; // 用户存储信息列表
 }
 
 message UserStorageQuota{ // 用户存储配额，表示一个用户的存储配额信息
@@ -145,7 +122,7 @@ message DeleteQuotaRequest{
   //用户info 或 entityID。用户存储配额就传入用户数据，平台组织项目队列就填entityID
   oneof entity_or_user_info {
     string entity_id = 11[(validate.rules).string = {uuid: true, ignore_empty: false}]; // 实体id;
-    UserStorageInfo user_info = 12;
+    aipilot.v2.common.UserStorageInfo user_info = 12;
   }
   string entity_type = 13[ (validate.rules).string = {in : [ "platform", "organization", "project", "queue" ]} ];
   string organization_id = 14 [(validate.rules).string = {uuid: true, ignore_empty: true}]; // 组织ID

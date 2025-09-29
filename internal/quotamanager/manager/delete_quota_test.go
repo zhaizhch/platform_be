@@ -10,6 +10,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/dbmodel"
 	"gitlab.bjuci.io/platform-be/internal/quotamanager/cache/node"
+	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbcenter "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
@@ -52,7 +53,7 @@ func (suite *ComputingQuotaManagerSuite) TestDeleteQuota() {
 	suite.manager.DeleteQuota(context.Background(), &pb.DeleteQuotaRequest{
 		EntityType: string(commonapi.User),
 		EntityOrUserInfo: &pb.DeleteQuotaRequest_UserInfo{
-			UserInfo: &pb.UserStorageInfo{
+			UserInfo: &pbcommon.UserStorageInfo{
 				UserId:    1001,
 				ProjectId: "00000000-0000-0000-0000-000000000003",
 			},

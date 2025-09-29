@@ -10,6 +10,9 @@ class TestQuotaGrpcManager:
     def test_quota_create(self, ctx):
         """ quota Manager grpc service verify test """
 
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
         quotamanager = ctx.grpc_server("QuotaManagerServer")
         quotamanager.start()
 
@@ -65,21 +68,14 @@ class TestQuotaGrpcManager:
         response = client.CreateQuota(request)
         assert len(response.id) > 0, str(response)
 
-    @pytest.mark.skip(reason="failover is not completed, there is no data in cache")
+    @pytest.mark.smoke
     def test_quota_precheck(self, ctx):
-        #todo:待failover相关逻辑完成后，将skip修改为smoke，同时添加创建队列的逻辑
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
         quotamanager = ctx.grpc_server("QuotaManagerServer")
         quotamanager.start()
-
-        db = ctx.pgsql_database("PlatformPgsqlDB")
-        db.execute("insert into physical_machine ( cluster_id, creator_id, machine_model, cpu_cores_limit, host_mem_mib_limit, accelerator_count)"
-                   " values ('e0f58273-ff1f-48a8-afce-682f08037c7d',1001,'A100', 220, 1900, 8)", False)
-
-
-
         client = quotamanager.client(endpoint="grpc", service="QuotaManagerService")
 
-        import aipilot.v2.platformcenter.quotamanager.quota_pb2 as quota_pb2
         import aipilot.v2.common.header_pb2 as header_pb2
         import aipilot.v2.common.quota_meta_pb2 as quota_meta_pb2
         import aipilot.v2.quotamanager.quota_pb2 as quota_manager_pb2
@@ -89,36 +85,32 @@ class TestQuotaGrpcManager:
                 user=header_pb2.User(id=1001)
             ),
             job_quota_detail= quota_meta_pb2.JobQuotaRequestDetail(
-                sub_job_count=1,
-                job_id= str(uuid.uuid4()),
-                quota_id=str(uuid.uuid4()),
+                queue_id="c3d4e5f6-a7b8-4901-cdef-345678901234", #queue111
                 priority="high",
                 quota_items=[
                     quota_meta_pb2.ComputingQuotaItem(
                         computing_resource_spec=quota_meta_pb2.ComputingResourceSpec(
-                            machine_model="A100",
+                            machine_model="A100-1",
                             accelerator_count=8,
                             cpu_cores=200,
                             host_mem_mib=1500,
                         ),
                         replica=1,
-                        # priority="high",
                     )
                 ],
-
             ),
         )
         response = client.PreCheckJobQuota(request)
-        assert len(response.id) > 0, str(response)
+        assert getattr(response, "pass") is True, str(response)
 
-    @pytest.mark.skip(reason="failover is not completed, there is no data in cache")
+    @pytest.mark.smoke
     def test_put_job_quota(self, ctx):
-        #todo:待failover相关逻辑完成后，将skip修改为smoke，同时添加创建队列的逻辑
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
         quotamanager = ctx.grpc_server("QuotaManagerServer")
         quotamanager.start()
         client = quotamanager.client(endpoint="grpc", service="QuotaManagerService")
 
-        import aipilot.v2.platformcenter.quotamanager.quota_pb2 as quota_pb2
         import aipilot.v2.common.header_pb2 as header_pb2
         import aipilot.v2.common.quota_meta_pb2 as quota_meta_pb2
         import aipilot.v2.quotamanager.quota_pb2 as quota_manager_pb2
@@ -129,14 +121,13 @@ class TestQuotaGrpcManager:
             ),
             job_quota_detail_list=[
                 quota_meta_pb2.JobQuotaRequestDetail(
-                    sub_job_count=1,
                     job_id= str(uuid.uuid4()),
-                    quota_id=str(uuid.uuid4()),
+                    queue_id="c3d4e5f6-a7b8-4901-cdef-345678901234", #queue111,
                     priority="high",
                     quota_items=[
                         quota_meta_pb2.ComputingQuotaItem(
                             computing_resource_spec=quota_meta_pb2.ComputingResourceSpec(
-                                machine_model="A100",
+                                machine_model="A100-1",
                                 accelerator_count=8,
                                 cpu_cores=200,
                                 host_mem_mib=1500,
@@ -144,16 +135,28 @@ class TestQuotaGrpcManager:
                             replica=1,
                         )
                     ],
+                    # TODO: storageQuota failover 完成后，放开这一部份的代码
+                    # storage_quota_usages=quota_meta_pb2.StorageQuotaUsage(
+                    #     user_info=quota_meta_pb2.UserStorageInfo(
+                    #         user_id=5,
+                    #         project_id="b2c3d4e5-f6a7-4891-bcde-f23456789012",
+                    #     ),
+                    #     asset_type="data",
+                    #     asset_id=str(uuid.uuid4()),
+                    #     usage_gib=200,
+                    # )
                 )
             ]
         )
         response = client.PutJobQuota(request)
-        assert len(response.id) > 0, str(response)
-        # todo: 检查数值是否正确
+        assert len(response.items) == 1, str(response)
+        assert response.items[0].result == quota_manager_pb2.Result.SUCCESS, str(response)
 
     @pytest.mark.smoke
     def test_update_physical_machine(self, ctx):
         # 创建一个grpc的客户端
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
         quotamanager = ctx.grpc_server("QuotaManagerServer")
         quotamanager.start()
 

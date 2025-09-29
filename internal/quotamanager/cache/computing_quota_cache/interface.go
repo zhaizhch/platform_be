@@ -31,6 +31,8 @@ type Cache interface {
 	GetUsedQuota() api.QPComputingQuotaMap
 	// GetTotalQuota returns the total quota of all queues.
 	GetTotalQuota() api.QPComputingQuotaMap
+	// GetActiveConsumers returns the active consumer by a specific consumer id.
+	GetActiveConsumers(quotaID, jobID types.UUID) (consumer *ConsumerInfo, exist bool)
 	// GetPhysicalMachine returns the physical machine details by machineModel.
 	GetPhysicalMachine(machineModel string) (*api.PhysicalMachine, error)
 	// GetQuotaIDByEntityID return the quotaID by entityID.

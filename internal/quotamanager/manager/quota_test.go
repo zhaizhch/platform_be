@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/suite"
+	"google.golang.org/protobuf/proto"
 
 	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/client"
@@ -398,6 +399,17 @@ func (suite *QuotaManagerSuite) TestPutJobQuota() {
 		},
 	}
 	suite.manager.computingQuotaCache.UpdateTotalQuotaOfQueue(quotaID3, quotaItems3)
+	projectID := types.NewUUID()
+	userID := int64(1001)
+	entityID := node2.GetUserStorageID(projectID, userID)
+	storageNode := node2.BuildStorageNode(entityID, commonapi.EntityIntUser, &node2.StorageQuota{
+		AssetStorageQuota: 200,
+	})
+	if suite.manager.storageQuotaCache.GetCapabilityRootNode() != nil {
+		suite.manager.storageQuotaCache.GetCapabilityRootNode().AddChild(storageNode)
+	} else {
+		suite.manager.storageQuotaCache.SetCapabilityRootNode(storageNode)
+	}
 
 	job1 := &pbcommon.JobQuotaRequestDetail{
 		QuotaItems: []*pbcommon.ComputingQuotaItem{
@@ -448,6 +460,19 @@ func (suite *QuotaManagerSuite) TestPutJobQuota() {
 				Priority: api.High,
 			},
 		},
+		StorageQuotaUsages: &pbcommon.StorageQuotaUsage{
+			EntityOrUserInfo: &pbcommon.StorageQuotaUsage_UserInfo{
+				UserInfo: &pbcommon.UserStorageInfo{
+					UserId:    userID,
+					ProjectId: projectID.String(),
+				},
+			},
+			AssetType: "data",
+			AssetId:   types.NewUUID().String(),
+			UsageGib:  100,
+			Enforce:   false,
+			Precheck:  false,
+		},
 		QueueId:  queueID3.String(),
 		JobId:    types.NewUUID().String(),
 		Priority: api.High,
@@ -490,8 +515,41 @@ func (suite *QuotaManagerSuite) TestPutJobQuota() {
 	suite.Equal("", reply.Items[0].Message)
 	suite.Equal(job3.JobId, reply.Items[0].JobId)
 
+	// test computing quota is enough but storage quota is not enough, storage quota scale from 100 to 300, but only have 200
+	newJob3 := proto.Clone(job3).(*pbcommon.JobQuotaRequestDetail)
+	newJob3.QuotaItems[0].Replica = 2
+	newJob3.StorageQuotaUsages.UsageGib = 300
+	reply, err = suite.manager.PutJobQuota(context.Background(), &pb.JobQuotaRequest{
+		JobQuotaDetailList: []*pbcommon.JobQuotaRequestDetail{
+			newJob3,
+		},
+	})
+	suite.Nil(err)
+	suite.Equal(pb.Result_FAILED, reply.Items[0].Result)
+	suite.Contains(reply.Items[0].Message, "insufficient asset storage quota for node")
+
+	activeConsumer, _ := suite.manager.computingQuotaCache.GetActiveConsumers(quotaID3, types.MustParseUUID(job3.JobId))
+	suite.NotNil(activeConsumer)
+	suite.Equal(int32(6), activeConsumer.AggregatedRequestedResources[0].AcceleratorCount) // 之前的6个还在
+
+	// create a new job, but don't have enough storage quota
+	job5 := proto.Clone(job3).(*pbcommon.JobQuotaRequestDetail)
+	job5.JobId = types.NewUUID().String()
+	job5.QuotaItems[0].Replica = 2
+	job5.StorageQuotaUsages.UsageGib = 300
+	reply, err = suite.manager.PutJobQuota(context.Background(), &pb.JobQuotaRequest{
+		JobQuotaDetailList: []*pbcommon.JobQuotaRequestDetail{
+			job5,
+		},
+	})
+	suite.Nil(err)
+	suite.Equal(pb.Result_FAILED, reply.Items[0].Result)
+	suite.Contains(reply.Items[0].Message, "insufficient asset storage quota for node")
+	activeConsumer, _ = suite.manager.computingQuotaCache.GetActiveConsumers(quotaID3, types.MustParseUUID(job5.JobId))
+	suite.Nil(activeConsumer)
+
 	// 测试批量job
-	job4 := job3
+	job4 := proto.Clone(job3).(*pbcommon.JobQuotaRequestDetail)
 	job4.JobId = types.NewUUID().String()
 	reply, err = suite.manager.PutJobQuota(context.Background(), &pb.JobQuotaRequest{
 		JobQuotaDetailList: []*pbcommon.JobQuotaRequestDetail{

@@ -166,7 +166,9 @@ func buildPagingInfo(pagingReq *commonpb.PagingRequest, total *int64) *commonpb.
 		pagingInfo.Page = pagingReq.Page
 		pagingInfo.PageSize = pagingReq.PageSize
 	}
-	pagingInfo.Total = *total
+	if total != nil {
+		pagingInfo.Total = *total
+	}
 	return pagingInfo
 }
 

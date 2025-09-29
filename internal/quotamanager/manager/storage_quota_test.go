@@ -11,7 +11,6 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/quotamanager/cache/node"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
-	pb2 "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 )
 
 func (suite *QuotaManagerSuite) TestUpdateStorageQuota() {
@@ -291,9 +290,9 @@ func (suite *QuotaManagerSuite) TestUpdateStorageQuota() {
 	})
 	suite.Nil(err)
 	// 用户1占用存储配额200G，然后将其存储配额调整为100G，报错
-	err = suite.manager.storageQuotaCache.PutUsedStorageQuota(&pb2.StorageQuotaUsage{
-		EntityOrUserInfo: &pb2.StorageQuotaUsage_UserInfo{
-			UserInfo: &pb2.UserStorageInfo{
+	err = suite.manager.storageQuotaCache.PutUsedStorageQuota(&pbcommon.StorageQuotaUsage{
+		EntityOrUserInfo: &pbcommon.StorageQuotaUsage_UserInfo{
+			UserInfo: &pbcommon.UserStorageInfo{
 				UserId:    1001,
 				ProjectId: projectID,
 			},
@@ -322,9 +321,9 @@ func (suite *QuotaManagerSuite) TestUpdateStorageQuota() {
 		AssetStorageQuotaGib:       200,
 	})
 	suite.Nil(err)
-	err = suite.manager.storageQuotaCache.PutUsedStorageQuota(&pb2.StorageQuotaUsage{
-		EntityOrUserInfo: &pb2.StorageQuotaUsage_UserInfo{
-			UserInfo: &pb2.UserStorageInfo{
+	err = suite.manager.storageQuotaCache.PutUsedStorageQuota(&pbcommon.StorageQuotaUsage{
+		EntityOrUserInfo: &pbcommon.StorageQuotaUsage_UserInfo{
+			UserInfo: &pbcommon.UserStorageInfo{
 				UserId:    1001,
 				ProjectId: projectID,
 			},

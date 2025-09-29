@@ -346,7 +346,7 @@ func (suite *QuotaDetailSuite) TestPbQuotaItemToQuotaDetail() {
 		Replica:  int32(2),
 		Priority: "high",
 	}
-	detail := PbQuotaItemToQuotaDetail(quotaItem)
+	detail := PbQuotaItemToQuotaDetail(quotaItem, "high")
 	suite.Equal(int32(4), detail.AcceleratorCount)
 	suite.Equal(int64(32000), detail.HostMemMiB)
 	suite.Equal(int32(8), detail.CpuCores)
@@ -374,7 +374,7 @@ func (suite *QuotaDetailSuite) TestPbQuotaItemsToQuotaDetails() {
 			},
 		},
 	}
-	quotaDetailList := PbQuotaItemsToQuotaDetails(quotaItems)
+	quotaDetailList := PbQuotaItemsToQuotaDetails(quotaItems, "high")
 	suite.Len(quotaDetailList, 2)
 	suite.Equal("A100", quotaDetailList[0].MachineModel)
 	suite.Equal("A100", quotaDetailList[1].MachineModel)
