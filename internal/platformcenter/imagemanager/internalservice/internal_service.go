@@ -179,5 +179,9 @@ func (s *internalService) DeleteImage(id types.UUID) (string, error) {
 
 // GetFQIN 返回镜像的 FQIN 字符串。
 func (s *internalService) GetFQIN(id types.UUID) (string, error) {
-	return s.imageRepo.GetFQIN(id)
+	fqin, err := s.imageRepo.GetFQIN(id)
+	if err != nil {
+		return "", err
+	}
+	return fqin, nil
 }
