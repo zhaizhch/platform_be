@@ -102,6 +102,25 @@ func (n *TreeNode[T, V]) UnlockNodeAndRelatives() {
 	}
 }
 
+// ToMap converts the tree rooted at the current node into a map of id to TreeNode.
+func (n *TreeNode[T, V]) ToMap() map[V]*TreeNode[T, V] {
+	result := make(map[V]*TreeNode[T, V])
+	if n == nil {
+		return result
+	}
+	var traverse func(node *TreeNode[T, V])
+	traverse = func(node *TreeNode[T, V]) {
+		if node == nil {
+			return
+		}
+		result[node.id] = node
+		for _, child := range node.children {
+			traverse(child)
+		}
+	}
+	return result
+}
+
 // GetParent returns the parent node of the current node.
 func (n *TreeNode[T, V]) GetParent() *TreeNode[T, V] {
 	return n.parent

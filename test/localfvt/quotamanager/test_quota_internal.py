@@ -135,16 +135,15 @@ class TestQuotaGrpcManager:
                             replica=1,
                         )
                     ],
-                    # TODO: storageQuota failover 完成后，放开这一部份的代码
-                    # storage_quota_usages=quota_meta_pb2.StorageQuotaUsage(
-                    #     user_info=quota_meta_pb2.UserStorageInfo(
-                    #         user_id=5,
-                    #         project_id="b2c3d4e5-f6a7-4891-bcde-f23456789012",
-                    #     ),
-                    #     asset_type="data",
-                    #     asset_id=str(uuid.uuid4()),
-                    #     usage_gib=200,
-                    # )
+                    storage_quota_usages=quota_meta_pb2.StorageQuotaUsage(
+                        user_info=quota_meta_pb2.UserStorageInfo(
+                            user_id=5,
+                            project_id="b2c3d4e5-f6a7-4891-bcde-f23456789012",
+                        ),
+                        asset_type="data",
+                        asset_id=str(uuid.uuid4()),
+                        usage_gib=200,
+                    )
                 )
             ]
         )

@@ -60,7 +60,7 @@ func (s *QuotaStorageItem) TableName() string {
 }
 
 // StorageQuotaType represents the type of storage quota.
-type StorageQuotaType string
+type StorageQuotaType = string
 
 // StorageQuotaType constants represent different types of storage quotas.
 const (

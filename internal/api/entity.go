@@ -15,7 +15,7 @@ const (
 )
 
 // EntityType defines the string type for entity types.
-type EntityType string
+type EntityType = string
 
 // EntityType defines the string values for different entity types.
 const (

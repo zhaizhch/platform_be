@@ -1,6 +1,9 @@
 package filesystem
 
-import "gitlab.bjuci.io/platform-be/internal/api"
+import (
+	"gitlab.bjuci.io/platform-be/internal/api"
+	"gitlab.bjuci.io/platform-be/internal/storagemanager/filesystem/directorynode"
+)
 
 type FileSystem interface {
 	// CreateDirectory create directory
@@ -11,4 +14,6 @@ type FileSystem interface {
 	SetDirectoryQuota(path string, quota *api.QuotaSetting) error
 	// UpdateDirectoryQuota update directory quota
 	UpdateDirectoryQuota(path string, quota *api.QuotaSetting) error
+	// ListDirectory list directory and quota info
+	ListDirectory() (*directorynode.DirectoryNode, error)
 }

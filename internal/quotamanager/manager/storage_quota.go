@@ -2,12 +2,16 @@ package manager
 
 import (
 	"context"
+	nativeErrors "errors"
 	"fmt"
+	"os"
 	"strconv"
 
 	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
+	"gitlab.bjuci.io/platform-be/internal/common/hierarchy"
+	"gitlab.bjuci.io/platform-be/internal/common/retryhandler"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
@@ -262,7 +266,7 @@ func (m *InternalQuotaManager) updateStorageQuotaInDB(entityType string,
 // 1. check if user's storage quota exceed parent's available storage quota
 // 2. check if user's storage quota is less than used storage quota
 // 3. update user's storage quota in db and cache
-func (m *InternalQuotaManager) SaveUserStorageQuota(request *pbcenter.UserStorageQuota) error {
+func (m *InternalQuotaManager) SaveUserStorageQuota(request *pbcenter.UserStorageQuota) (err error) {
 	// 1. get user's project storage node
 	userID := node.GetUserStorageID(types.MustParseUUID(request.ProjectId), request.UserId)
 	parentNode := m.storageQuotaCache.GetCapabilityRootNode().FindNodeByID(request.ProjectId)
@@ -278,8 +282,10 @@ func (m *InternalQuotaManager) SaveUserStorageQuota(request *pbcenter.UserStorag
 	}
 	// 3. check if exceed the user's asset storage quota
 	parentCapabilityQuota := *(parentNode.GetQuota())
+	var originalDevelopmentQuota int64
 	for _, child := range parentNode.GetChildren() {
 		if child.GetID() == userID {
+			originalDevelopmentQuota = child.GetQuota().DevelopmentStorageQuota
 			continue
 		}
 		parentCapabilityQuota.AssetStorageQuota -= child.GetQuota().AssetStorageQuota
@@ -305,9 +311,19 @@ func (m *InternalQuotaManager) SaveUserStorageQuota(request *pbcenter.UserStorag
 
 	// if don't exist in cache, create a new node and add it to the parent node
 	// else update the existing node's quota in cache
+	// create directory and set quota in filesystem
+	path := hierarchy.GenerateDirectoryPath(api.StorageQuotaTypeDevelopment,
+		request.OrganizationId, request.ProjectId, request.UserId)
+	// rollback
+	defer m.handleUserStorageQuotaRollback(err, path, originalDevelopmentQuota)
 	currentNode := parentNode.FindNodeByID(userID)
 	if currentNode == nil {
 		// first create user's storage quota in db
+		// 4.1 create directory in filesystem
+		if err := m.createUserDirectoryWithQuota(path, request.DevelopmentStorageQuotaGib, true); err != nil {
+			return err
+		}
+		// 4.3 save user's storage quota in db
 		userStorageQuotaList := []*api.QuotaStorageItem{
 			{
 				OrganizationID:   types.MustParseUUID(request.OrganizationId),
@@ -328,9 +344,11 @@ func (m *InternalQuotaManager) SaveUserStorageQuota(request *pbcenter.UserStorag
 				StorageQuotaType: string(api.StorageQuotaTypeDevelopment),
 			},
 		}
-		if err := m.accessor.SaveStorageQuotas(m.db, userStorageQuotaList); err != nil {
-			return err
+		if err = m.accessor.SaveStorageQuotas(m.db, userStorageQuotaList); err != nil {
+			return errors.NewRPCErrorf(codes.StorageQuotaCreateErr,
+				"set user directory quota failed, path: %s, err: %v", path, err)
 		}
+		// 4.4 add user's storage quota node in cache
 		chileNode := node.BuildStorageNode(
 			userID,
 			commonapi.EntityIntUser,
@@ -342,9 +360,13 @@ func (m *InternalQuotaManager) SaveUserStorageQuota(request *pbcenter.UserStorag
 		chileNode.Lock() // parentNode.UnlockRelatedNode will unlock it
 		parentNode.AddChild(chileNode)
 	} else {
+		// 4.1 update directory quota in filesystem
+		if err = m.createUserDirectoryWithQuota(path, request.DevelopmentStorageQuotaGib, false); err != nil {
+			return errors.NewRPCError(codes.StorageQuotaUpdateErr, "set user directory quota failed")
+		}
 		// 5. update user's storage quota in cache and db
 		// update user's storage quota in db
-		if err := m.updateStorageQuotaInDB(string(commonapi.User), strconv.FormatInt(request.UserId, 10),
+		if err = m.updateStorageQuotaInDB(commonapi.User, strconv.FormatInt(request.UserId, 10),
 			&pbcommon.StorageQuota{
 				DevelopmentQuota: &pbcommon.StorageQuotaMeta{
 					TotalQuota: request.DevelopmentStorageQuotaGib,
@@ -353,14 +375,69 @@ func (m *InternalQuotaManager) SaveUserStorageQuota(request *pbcenter.UserStorag
 					TotalQuota: request.AssetStorageQuotaGib,
 				},
 			}); err != nil {
-			return err
+			return errors.NewRPCError(codes.StorageQuotaDBUpdateErr, "update user directory quota failed")
 		}
+		// update user's storage quota in cache
 		currentNode.SetQuota(&node.StorageQuota{
 			AssetStorageQuota:       request.AssetStorageQuotaGib,
 			DevelopmentStorageQuota: request.DevelopmentStorageQuotaGib,
 		})
 	}
 	return nil
+}
+
+func (m *InternalQuotaManager) createUserDirectoryWithQuota(path string, quotaGiB int64, createDir bool) error {
+	if createDir {
+		err := m.fileSystem.CreateDirectory(path)
+		if err != nil && !nativeErrors.Is(err, os.ErrExist) {
+			return errors.NewRPCErrorf(codes.CreateDirErr, "create user directory failed, path: %s, err: %v", path, err)
+		}
+	}
+	err := m.fileSystem.SetDirectoryQuota(path, &commonapi.QuotaSetting{
+		MaxSize:  quotaGiB,
+		SizeType: commonapi.GiB_UNIT,
+		Soft:     false,
+	})
+	if err != nil {
+		return errors.NewRPCErrorf(codes.StorageQuotaCreateErr,
+			"set user directory quota failed, path: %s, err: %v", path, err)
+	}
+	return nil
+}
+
+func (m *InternalQuotaManager) handleUserStorageQuotaRollback(err error, path string, originalDevelopmentQuota int64) {
+	// 如果是创建用户目录失败，则删除该目录
+	if errors.IsError(err, codes.StorageQuotaCreateErr) {
+		retryhandler.AddReq(retryhandler.Apply(func() error {
+			err = m.fileSystem.RemoveDirectory(path)
+			if err != nil && !nativeErrors.Is(err, os.ErrNotExist) {
+				return err
+			}
+			return nil
+		},
+			retryhandler.Key(path),
+			retryhandler.Type(retryhandler.StorageRetryType),
+			retryhandler.Attempts(0),
+		))
+		// 如果是升级用户目录配额失败，则回滚到原来的配额
+	} else if errors.IsError(err, codes.StorageQuotaDBUpdateErr) {
+		// rollback the directory quota
+		retryhandler.AddReq(retryhandler.Apply(func() error {
+			err = m.fileSystem.SetDirectoryQuota(path, &commonapi.QuotaSetting{
+				MaxSize:  originalDevelopmentQuota,
+				SizeType: commonapi.GiB_UNIT,
+				Soft:     false,
+			})
+			if err != nil {
+				return err
+			}
+			return nil
+		},
+			retryhandler.Key(path),
+			retryhandler.Type(retryhandler.StorageRetryType),
+			retryhandler.Attempts(0),
+		))
+	}
 }
 
 // PutStorageQuotaUsage put storage quota usage

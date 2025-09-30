@@ -241,12 +241,3 @@ func (m *InternalQuotaManager) checkQueue(ctx context.Context,
 	}
 	return nil
 }
-
-// RestoreStorageQuotaFromFailover 存储配额的恢复 TODO: 另一个PR
-func (m *InternalQuotaManager) RestoreStorageQuotaFromFailover() {
-	// 1. restore quota from failover
-	// 1.1 恢复entity quota node
-	// 2. restore asset used quota
-	// 2.1 恢复asset used quota node （user's storage quota or public storage quota）
-	// 3. restore directory and enforce quota in filesystem(是否要起一个go协程)
-}

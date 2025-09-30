@@ -1,0 +1,184 @@
+package manager
+
+import (
+	"errors"
+	"os"
+
+	commonapi "gitlab.bjuci.io/platform-be/internal/api"
+	"gitlab.bjuci.io/platform-be/internal/common/retryhandler"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/dbmodel"
+	"gitlab.bjuci.io/platform-be/internal/quotamanager/cache/node"
+
+	"go.uber.org/zap"
+)
+
+// RestoreStorageQuotaFromFailover 存储配额的恢复
+func (m *InternalQuotaManager) RestoreStorageQuotaFromFailover() {
+	// 1. restore quota from failover
+	// 1.1 恢复entity quota node
+	if err := m.restoreStorageQuotaNode(); err != nil {
+		zap.S().Panicf("unable to restore storage quota: %v", err)
+	}
+	// 2. restore asset used quota
+	// 2.1 恢复asset used quota node （user's storage quota or public storage quota）
+	if err := m.restoreUsedStorageQuotaNode(); err != nil {
+		zap.S().Panicf("unable to restore used storage quota: %v", err)
+	}
+	// 3. restore directory and enforce quota in filesystem
+	if err := m.syncStorageQuotaWithFilesystem(); err != nil {
+		zap.S().Panicf("unable to sync storage quota with filesystem: %v", err)
+	}
+}
+
+// restoreQuotaNode restore storage quota node from db
+func (m *InternalQuotaManager) restoreStorageQuotaNode() error {
+	// 1. list all storage quota from db
+	storageQuotas, err := m.accessor.ListStorageQuotas(m.db, &dbmodel.StorageQuotaQueryParam{})
+	if err != nil {
+		return err
+	}
+	// 2. for each storage quota, restore to cache
+	storageQuotaByOwner := groupStorageQuotaByOwner(storageQuotas)
+	for _, entityType := range []commonapi.EntityType{commonapi.Platform, commonapi.Organization, commonapi.Project, commonapi.User} {
+		for entityID, items := range storageQuotaByOwner[entityType] {
+			// 根据storageItem组装storageQuota
+			quota := &node.StorageQuota{}
+			for _, item := range items {
+				if item.StorageQuotaType == api.StorageQuotaTypeAsset ||
+					item.StorageQuotaType == api.StorageQuotaTypeAssetShare {
+					quota.AssetStorageQuota += item.StorageQuotaGiB
+				} else {
+					quota.DevelopmentStorageQuota += item.StorageQuotaGiB
+				}
+			}
+			currentNode := node.BuildStorageNode(entityID, commonapi.EntityStringToIntMap[entityType], quota)
+			if entityType == commonapi.Platform {
+				// 根节点
+				m.storageQuotaCache.SetCapabilityRootNode(currentNode)
+			} else {
+				// 先找到父级节点，然后把当前节点加到父节点下面
+				var parentNodeID types.UUID
+				switch entityType {
+				case commonapi.Organization:
+					parentNodeID = types.MustParseUUID(commonapi.PlatformEntityID)
+				case commonapi.Project:
+					parentNodeID = items[0].OrganizationID
+				case commonapi.User:
+					parentNodeID = items[0].ProjectID
+				}
+				parentNode := m.storageQuotaCache.GetCapabilityRootNode().FindNodeByID(parentNodeID.String())
+				parentNode.AddChild(currentNode)
+			}
+		}
+	}
+	return nil
+}
+
+// groupStorageQuotaByOwner 按照属主类型和属主ID进行分组
+// 返回值 map[entityType]map[entityID][]*api.QuotaStorageItem
+// entityType: 平台、组织、项目、用户
+// entityID: 平台ID、组织ID、项目ID、用户存储ID(由projectID+userID组成)、公共存储ID(由entityID+public组成)
+func groupStorageQuotaByOwner(storageQuotas []*api.QuotaStorageItem) map[string]map[string][]*api.QuotaStorageItem {
+	reply := make(map[string]map[string][]*api.QuotaStorageItem, 4)
+	for _, item := range storageQuotas {
+		var entityType, entityID string
+		if item.StorageQuotaType == api.StorageQuotaTypeDevelopment || //nolint // complex nested blocks
+			item.StorageQuotaType == api.StorageQuotaTypeAsset {
+			// 如果是用户的目录，则entityID是由project+userID组成的
+			if item.OwnerType == commonapi.User {
+				entityID = node.GetUserStorageID(item.ProjectID, item.UserID)
+			} else {
+				entityID = item.OwnerID
+			}
+			entityType = item.OwnerType
+		} else {
+			// 共享目录的entityID是由OwnerID+public组成的
+			entityID = node.GetPublicStorageID(item.OwnerID)
+			// 项目共享和用户的目录属于同一级
+			if item.OwnerType == commonapi.Project {
+				entityType = commonapi.User
+			} else {
+				// eg: 平台共享目录属于组织一级的
+				entityType = commonapi.EntityIntToStringMap[commonapi.EntityStringToIntMap[item.OwnerType]+1]
+			}
+		}
+		if _, ok := reply[entityType]; !ok {
+			reply[entityType] = make(map[string][]*api.QuotaStorageItem, len(storageQuotas)/2)
+		}
+		if _, ok := reply[entityType][entityID]; !ok {
+			reply[entityType][entityID] = make([]*api.QuotaStorageItem, 0, 2)
+		}
+		reply[entityType][entityID] = append(reply[entityType][entityID], item)
+	}
+	return reply
+}
+
+func (m *InternalQuotaManager) restoreUsedStorageQuotaNode() error {
+	// AI 资产模块提供internal api。信息包括组织、项目、用户、属主类型、属主大小、reversion ID、所扣减配额的大小
+	return nil
+}
+
+// syncStorageQuotaWithFilesystem 同步存储配额到文件系统
+// 1. 遍历缓存中的存储配额节点，检查文件系统中是否存在对应的目录，如果不存在则panic异常
+// 2. 检查文件系统中的目录是否有设置配额，如果没有设置或者设置的配额不正确，则更新为正确的配额
+// 3. 遍历文件系统中的目录，检查缓存中是否存在对应的存储配额节点，如果不存在则删除该目录
+// 注意：
+// 创建时先创建目录再保存数据库，删除时先删除数据库再删除目录。所以不会出现数据库中有而目录不存在的情况
+// 但是可能会出现目录存在而数据库中没有的情况，这种需要将文件目录进行删除
+func (m *InternalQuotaManager) syncStorageQuotaWithFilesystem() error {
+	storageRootNode := m.storageQuotaCache.GetCapabilityRootNode()
+	if storageRootNode == nil {
+		zap.S().Warn("storage quota root node is nil, skip check storage quota in filesystem")
+		return nil
+	}
+	directoryNode, err := m.fileSystem.ListDirectory()
+	if err != nil {
+		return err
+	}
+	storageMap := storageRootNode.ToMap()
+	directoryMap := directoryNode.ToMap()
+	// 创建时先创建目录再保存数据库，删除时先删除数据库再删除目录。所以不会出现数据库中有而目录不存在的情况
+	for id, storageNode := range storageMap {
+		if dirNode, ok := directoryMap[id]; ok {
+			// check quota; local filesystem不支持配额，设置为-1， 不做检测
+			// 如果配额不一致，更新
+			// 只有叶子节点拥有enforce quota
+			if dirNode.Quota >= 0 && storageNode.GetQuota().AssetStorageQuota != dirNode.Quota {
+				// enforce quota
+				retryhandler.AddReq(retryhandler.Apply(func() error {
+					return m.fileSystem.SetDirectoryQuota(dirNode.Path, &commonapi.QuotaSetting{
+						MaxSize:  storageNode.GetQuota().AssetStorageQuota,
+						SizeType: commonapi.GiB_UNIT,
+						Soft:     false,
+					})
+				},
+					retryhandler.Key(dirNode.Path),
+					retryhandler.Type(retryhandler.StorageRetryType),
+					retryhandler.Attempts(0),
+				))
+			}
+		} else { // 如果数据库中有而文件系统中没有，此事异常，panic待管理员解决
+			zap.S().Panicf(
+				"storage quota id %s exists in db but not in filesystem, please check it manually", id)
+		}
+	}
+	// 如果文件系统中有而数据库中没有，则删除目录
+	for id, dirNode := range directoryMap {
+		if _, ok := storageMap[id]; !ok {
+			retryhandler.AddReq(retryhandler.Apply(func() error {
+				err = m.fileSystem.RemoveDirectory(dirNode.Path)
+				if err != nil && !errors.Is(err, os.ErrNotExist) {
+					return err
+				}
+				return nil
+			},
+				retryhandler.Key(dirNode.Path),
+				retryhandler.Type(retryhandler.StorageRetryType),
+				retryhandler.Attempts(0),
+			))
+		}
+	}
+	return nil
+}

@@ -42,4 +42,10 @@ var (
 	// VolcanoQueueNotExistErr volcano queue not exist error
 	VolcanoQueueNotExistErr = Factory.RegisterCode("010015", "VolcanoQueueNotExistErr",
 		codes.Internal, http.StatusInternalServerError)
+	// StorageQuotaCreateErr storage quota create error
+	StorageQuotaCreateErr = Factory.RegisterCode("010016", "StorageQuotaCreateErr",
+		codes.Internal, http.StatusInternalServerError)
+	// StorageQuotaDBUpdateErr storage quota db update error
+	StorageQuotaDBUpdateErr = Factory.RegisterCode("010017", "StorageQuotaDBUpdateErr",
+		codes.Internal, http.StatusInternalServerError)
 )
