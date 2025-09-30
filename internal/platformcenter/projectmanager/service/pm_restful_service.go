@@ -641,21 +641,3 @@ func (s *PlatformPMService) checkOwnerOnChange(
 
 	return nil
 }
-
-// following are APIs that do not need call controller
-
-// GetUserQueueList  get queues which the current user belongs to
-func (s *PlatformPMService) GetUserQueueList(
-	context.Context,
-	*pb.GetUserQueueListRequest,
-) (reply *pb.UserQueueList, err error) {
-	return &pb.UserQueueList{}, nil
-}
-
-// GetUserProjectListGroupByOrganizations get current user's all projects grouped by organizations
-func (s *PlatformPMService) GetUserProjectListGroupByOrganizations(
-	context.Context,
-	*pb.GetUserProjectListRequest,
-) (reply *pb.UserProjectList, err error) {
-	return &pb.UserProjectList{}, nil
-}

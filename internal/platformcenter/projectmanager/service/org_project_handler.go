@@ -10,6 +10,7 @@ import (
 	errorsrpc "gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	iamapi "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/projectmanager"
@@ -229,4 +230,73 @@ func (s *PlatformPMService) GetOrgUnit(
 			fmt.Sprintf("the %s %v does not exist", orgUnitType, orgUnitID))
 	}
 	return queryResult[0], nil
+}
+
+// GetUserProjectListGroupByOrganizations get current user's all projects grouped by organizations
+func (s *PlatformPMService) GetUserProjectListGroupByOrganizations(
+	ctx context.Context,
+	request *pb.GetUserProjectListRequest,
+) (reply *pb.UserProjectList, err error) {
+	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+
+	// TODO lxj - add permission check logic
+
+	queryParam := &api.UserInOrgUnitQuery{
+		Paging: types.NewPagingFromRequest(request.Page),
+	}
+	// query user located organizations, the requested paging works at organization level
+	userOrganizations, totalOrgs, err := s.pmDBModel.GetUserLocatedOrganizations(
+		userID, queryParam, request.ReturnUserRoles)
+	if err != nil {
+		errMsg := fmt.Sprintf("failed on query user %d located organizations DB operations: %s", userID, err)
+		logger.Errorf(errMsg)
+		return nil, errorsrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
+	}
+	if totalOrgs == 0 {
+		return &pb.UserProjectList{}, nil
+	}
+
+	// get returned organization ids and query user located projects from this scope
+	orgIDs := make([]types.UUID, len(userOrganizations))
+	for i, org := range userOrganizations {
+		orgIDs[i] = org.ID
+	}
+	// no paging for projects query here
+	queryParamProjs := &api.UserInOrgUnitQuery{
+		Paging:  types.NewNoPaging(),
+		Parents: orgIDs,
+	}
+	userProjects, totalProjs, err := s.pmDBModel.GetUserLocatedProjects(
+		userID, queryParamProjs, request.ReturnUserRoles)
+	if err != nil {
+		errMsg := fmt.Sprintf("failed on query user %d located projects DB operations: %s", userID, err)
+		logger.Errorf(errMsg)
+		return nil, errorsrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
+	}
+	if totalProjs == 0 {
+		return &pb.UserProjectList{}, nil
+	}
+
+	// build the reply based on organizations and projects data, and get the userIDs
+	// of creator and owner, and need to get and return these users' info
+	userOrgProjs, userIDs := buildUserOrgProjReply(userOrganizations, userProjects)
+	if request.ReturnDetails {
+		users, err := iamapi.GetUsersSimplifiedInfo(s.pmDBModel.GetDB(), userIDs, true)
+		if err != nil {
+			errMsg := fmt.Sprintf("failed on query organizations and projects' user info: %s", err)
+			logger.Errorf(errMsg)
+			return nil, errorsrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
+		}
+		fillUserInfo(userOrgProjs, users)
+	}
+	return &pb.UserProjectList{
+		Page: &common.PagingInfo{
+			PageSize: queryParam.PageSize,
+			Page:     queryParam.Page,
+			Total:    totalOrgs,
+		},
+		OrganizationProjectList: userOrgProjs,
+	}, nil
 }

@@ -59,6 +59,14 @@ func NewPagingFromRequest(request *pbcommon.PagingRequest) Paging {
 	return paging
 }
 
+// NewNoPaging new a Paging with values -1
+func NewNoPaging() Paging {
+	return Paging{
+		Page:     -1,
+		PageSize: -1,
+	}
+}
+
 // Offset returns database offset
 func (p Paging) Offset() int {
 	offset := p.PageSize * (p.Page - 1)

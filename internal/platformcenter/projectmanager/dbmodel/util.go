@@ -14,18 +14,23 @@ func getOrderSort(paging types.Paging) string {
 	return paging.SortOrDefault("created_at") + " " + paging.OrderOrDefault("desc")
 }
 
+func convertIntStringToSlice(intStr string) []int64 {
+	strSlice := strings.Split(intStr, ",")
+	intSlice := make([]int64, 0, len(strSlice))
+	for _, strID := range strSlice {
+		if id, err := strconv.ParseInt(strID, 10, 64); err == nil {
+			intSlice = append(intSlice, id)
+		}
+	}
+	return intSlice
+}
+
 // convertMemberRaw convert the MemberInfoRaw to MemberInfo
 func convertMemberRaw(memberRaw *api.MemberInfoRaw) *api.MemberInfo {
 	if memberRaw != nil {
 		var roleIDs []int64
 		if memberRaw.RoleIDsStr != "" {
-			strIDs := strings.Split(memberRaw.RoleIDsStr, ",")
-			roleIDs = make([]int64, 0, len(strIDs))
-			for _, strID := range strIDs {
-				if id, err := strconv.ParseInt(strID, 10, 64); err == nil {
-					roleIDs = append(roleIDs, id)
-				}
-			}
+			roleIDs = convertIntStringToSlice(memberRaw.RoleIDsStr)
 		}
 
 		return &api.MemberInfo{

@@ -4,6 +4,7 @@ from test.localfvt.utils import header
 
 class TestProjectManager:
 
+
     @pytest.mark.smoke
     def test_pm_management_apis(self, ctx, platform_auth_headers):
         """ Project Manager management portal related RESTful test """
@@ -385,3 +386,153 @@ class TestProjectManager:
 
         print(f"=================组织项目队列管理生命周期测试 End =================")
 
+
+    @pytest.mark.smoke
+    def test_pm_normal_user_angle(self, ctx, platform_auth_headers):
+        """ Project Manager normal user angle related RESTful test """
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
+        client = platformcenter.client(endpoint="restful")
+
+        print(f"=================组织项目队列模块普通用户视角测试 Start =================")
+
+        print(f"✅ [1] 获取用户testuser-4所在项目")
+        expected_data_simple = {
+            "total": "1",
+            "organization_info": {
+                "id": "a1b2c3d4-e5f6-4890-abcd-ef1234567890",
+                "name": "组织1",
+                "creator_user_id": "1",
+                "creator_user_name":"admin",
+                "owner_user_id": "3",
+                "owner_user_name": "测试用户1",
+            },
+            "user_role_in_organization_list":[
+                 "组织普通用户"
+            ],
+            "user_project_list": [
+                {
+                    "id": "b2c3d4e5-f6a7-4891-bcde-f23456789012",
+                    "name": "项目A",
+                    "creator_user_id": "3",
+                    "creator_user_name":"测试用户1",
+                    "owner_user_id": "5",
+                    "owner_user_name":"测试用户3",
+                    "user_role_in_project_list": [
+                        "项目普通用户"
+                    ]
+                },
+                {
+                    "id": "f6a7b8c9-d0e1-4f23-abcd-ef1234567890",
+                    "name": "项目B",
+                    "creator_user_id": "3",
+                    "creator_user_name":"测试用户1",
+                    "owner_user_id": "6",
+                    "owner_user_name":"测试用户4",
+                    "user_role_in_project_list": [
+                        "项目管理员"
+                    ]
+                }
+            ]
+        }
+        status, _, res_body = client.get(f"/api/v2/projects/me?return_user_roles=true&return_details=true", headers=platform_auth_headers["testuser-4"])
+        assert status == 200
+        print(f"获取testuser-4所在项目成功: {res_body}")
+        assert res_body.page.total == expected_data_simple["total"]
+        validate_my_projects(res_body.organization_project_list[0], expected_data_simple)
+
+
+        print(f"✅ [2] 获取用户testuser-5所在队列")
+        expected_data = {
+            "total": "2",
+            "queue_info_list": [
+                {
+                    "id": "5e6f7a8b-9c0d-4123-e4f5-a6b7c8d9e0f1",
+                    "name": "queue121",
+                    "status": "active",
+                    "is_privileged_user": True,
+                },
+                {
+                    "id": "6f7a8b9c-0d1e-4234-f5a6-b7c8d9e0f1a2",
+                    "name": "queue122",
+                    "status": "active"
+                }
+            ]
+        }
+        status, _, res_body = client.get(f"/api/v2/queues/me?return_user_roles=true", headers=platform_auth_headers["testuser-5"])
+        assert status == 200
+        print(f"获取testuser-5所在队列成功: {res_body}")
+        assert res_body.page.total == expected_data["total"]
+        validate_my_queues(res_body.queue_info_list, expected_data)
+
+        print(f"=================组织项目队列模块普通用户视角测试 End =================")
+
+def validate_my_projects(got_org_projs, expected_data):
+    # 验证组织信息
+    organization_info = got_org_projs.organization_info
+    expected_org = expected_data["organization_info"]
+    assert organization_info.id == expected_org["id"]
+    assert organization_info.name== expected_org["name"]
+    assert organization_info.creator.user_id == expected_org["creator_user_id"]
+    assert organization_info.creator.display_name == expected_org["creator_user_name"]
+    assert organization_info.owner.user_id == expected_org["owner_user_id"]
+    assert organization_info.owner.display_name == expected_org["owner_user_name"]
+
+    # 验证在组织中的角色
+    got_org_projs.user_role_in_organization_list[0] == expected_data["user_role_in_organization_list"][0]
+
+    # 验证项目顺序
+    project_list = got_org_projs.user_project_list
+    expected_projects = expected_data["user_project_list"]
+
+    assert len(project_list) == len(expected_projects)
+
+    actual_projects_by_id = {}
+    for actual_project in project_list:
+        actual_info = actual_project.project_info
+        actual_projects_by_id[actual_info.id] = actual_project
+
+    for expected_project in expected_projects:
+        expected_id = expected_project["id"]
+
+        assert expected_id in actual_projects_by_id, f"项目 {expected_id} 在响应中未找到"
+
+        actual_project = actual_projects_by_id[expected_id]
+        actual_info = actual_project.project_info
+
+        # 验证项目基本信息
+        assert actual_info.id == expected_project["id"]
+        assert actual_info.name == expected_project["name"]
+        assert actual_info.creator.user_id == expected_project["creator_user_id"]
+        assert actual_info.creator.display_name == expected_project["creator_user_name"]
+        assert actual_info.owner.user_id == expected_project["owner_user_id"]
+        assert actual_info.owner.display_name == expected_project["owner_user_name"]
+
+        # 验证项目角色（如果存在）
+        if "user_role_in_project_list" in expected_project:
+            assert actual_project.user_role_in_project_list[0] == expected_project["user_role_in_project_list"][0]
+
+def validate_my_queues(got_queues, expected_data):
+    assert len(got_queues) == len(expected_data["queue_info_list"])
+
+    actual_queues_by_id = {}
+    for actual_queue in got_queues:
+        actual_queues_by_id[actual_queue.queue_info.id] = actual_queue
+
+    for expected_queue in expected_data["queue_info_list"]:
+        expected_id = expected_queue["id"]
+
+        assert expected_id in actual_queues_by_id, f"队列 {expected_id} 在响应中未找到"
+
+        actual_queue = actual_queues_by_id[expected_id]
+        actual_info = actual_queue.queue_info
+
+        # 验证队列
+        assert actual_info.id == expected_queue["id"]
+        assert actual_info.name == expected_queue["name"]
+        assert actual_info.status == expected_queue["status"]
+
+        # 验证队列角色（如果存在）
+        if "is_privileged_user" in expected_queue:
+            assert actual_queue.is_privileged_user == expected_queue["is_privileged_user"]

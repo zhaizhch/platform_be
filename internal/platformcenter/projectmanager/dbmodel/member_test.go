@@ -33,7 +33,7 @@ func (s *OrgMemberSuite) BeforeTest(suiteName, testName string) {
 	s.InitTestData()
 }
 
-var testUsers map[int64]*api.SimplifiedUserInfo
+var testUsers map[int64]*commonapi.SimplifiedUserInfo
 
 // testMembers mapping of userid+orgUnitId to user's info in that orgUnit
 var testMembers map[string]*api.MemberInfo
@@ -173,7 +173,7 @@ func (s *OrgMemberSuite) InitTestData() {
 	}
 	db.CreateInBatches(&testUserRelationRoles, 10)
 
-	testUsers = map[int64]*api.SimplifiedUserInfo{
+	testUsers = map[int64]*commonapi.SimplifiedUserInfo{
 		1: {
 			ID:          1,
 			Username:    "admin",
@@ -245,10 +245,14 @@ func (s *OrgMemberSuite) TestMember() {
 	}
 
 	for _, test := range tests {
-		gotOrgList, gotErr := pmDB.GetUserLocatedOrganizations(test.userId, nil)
+		gotOrgList, _, gotErr := pmDB.GetUserLocatedOrganizations(test.userId, &api.UserInOrgUnitQuery{
+			Paging: types.NewNoPaging(),
+		}, false)
 		s.Equal(nil, gotErr)
 		s.Equal(len(test.expectedOrgIDList), len(gotOrgList))
-		gotProjList, gotErr := pmDB.GetUserLocatedProjects(test.userId, nil)
+		gotProjList, _, gotErr := pmDB.GetUserLocatedProjects(test.userId, &api.UserInOrgUnitQuery{
+			Paging: types.NewNoPaging(),
+		}, false)
 		s.Equal(nil, gotErr)
 		s.Equal(len(test.expectedProjIDList), len(gotProjList))
 		for _, org := range gotOrgList {

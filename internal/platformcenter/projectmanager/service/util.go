@@ -1,9 +1,11 @@
 package service
 
 import (
+	"slices"
 	"time"
 
 	apicommon "gitlab.bjuci.io/platform-be/internal/api"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/authmanager"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/projectmanager"
@@ -153,4 +155,139 @@ func getParentOrgUnitType(orgUnitType apicommon.EntityType) apicommon.EntityType
 	default:
 		return ""
 	}
+}
+
+// BuildUserQueueInfo build the pb.UserQueueInfo from user queue list and user queue's computing quota list
+func BuildUserQueueInfo(userQueues []*api.UserQueue) []*pb.UserQueueInfo {
+	result := make([]*pb.UserQueueInfo, len(userQueues))
+	for index, userQueue := range userQueues {
+		userQueueInfo := &pb.UserQueueInfo{
+			QueueInfo: &pb.QueueBasicInfo{
+				Id:     userQueue.ID.String(),
+				Name:   userQueue.Name,
+				Status: userQueue.Status,
+			},
+		}
+		if slices.Contains(userQueue.RoleIDs, apicommon.RoleIdMap[apicommon.QueuePrivilegedUser]) {
+			userQueueInfo.IsPrivilegedUser = true
+		}
+
+		// TODO - lxj add quota data after confirming how to show the computing quota
+
+		result[index] = userQueueInfo
+	}
+	return result
+}
+
+// buildUserOrgProjReply build the organization list and each with its project list
+// input params:
+// - userOrganizations: user's organization list
+// - userProjects: user's project list
+// output params:
+// - reply: the organization list with projects under each
+// - userIDs: the organizations and projects' creator and owner ids
+func buildUserOrgProjReply(userOrganizations []*api.UserOrganization, userProjects []*api.UserProject) (
+	reply []*pb.UserOrganizationProjectList,
+	userIDs []int64,
+) {
+	reply = make([]*pb.UserOrganizationProjectList, len(userOrganizations))
+	orgMap := make(map[types.UUID]*pb.UserOrganizationProjectList, len(userOrganizations))
+	userIDs = make([]int64, 0, 2*(len(userOrganizations)+len(userProjects)))
+	for index, userOrg := range userOrganizations {
+		organizationInfo := pb.OrgUnitInfo{
+			Id:     userOrg.ID.String(),
+			Name:   userOrg.Name,
+			Status: userOrg.Status,
+			// fill creator's id firstly
+			Creator: &authmanager.UserSimplifiedInfo{
+				UserId: userOrg.Creator,
+			},
+			// fill owner's id firstly
+			Owner: &authmanager.UserSimplifiedInfo{
+				UserId: userOrg.Owner,
+			},
+			Description: userOrg.Description,
+			CreatedAt:   userOrg.CreatedAt.Format(time.RFC3339),
+		}
+		userRolesInOrgs := make([]string, len(userOrg.RoleIDs))
+		for i, roleID := range userOrg.RoleIDs {
+			// fill user's role display name in this organization
+			userRolesInOrgs[i] = apicommon.RoleInfoMap[roleID].DisplayName
+		}
+
+		userOrgReply := &pb.UserOrganizationProjectList{
+			OrganizationInfo:           &organizationInfo,
+			UserRoleInOrganizationList: userRolesInOrgs,
+			UserProjectList:            make([]*pb.UserProject, 0, len(userProjects)),
+		}
+		reply[index] = userOrgReply
+		orgMap[userOrg.ID] = userOrgReply
+		userIDs = append(userIDs, userOrg.Creator, userOrg.Owner)
+	}
+
+	// build the project list for each above organization
+	for _, userProj := range userProjects {
+		projectInfo := pb.OrgUnitInfo{
+			Id:     userProj.ID.String(),
+			Name:   userProj.Name,
+			Status: userProj.Status,
+			// fill creator's id firstly
+			Creator: &authmanager.UserSimplifiedInfo{
+				UserId: userProj.Creator,
+			},
+			// fill owner's id firstly
+			Owner: &authmanager.UserSimplifiedInfo{
+				UserId: userProj.Owner,
+			},
+			Description: userProj.Description,
+			CreatedAt:   userProj.CreatedAt.Format(time.RFC3339),
+		}
+		// fill user's role display name in this project
+		userRolesInProj := make([]string, len(userProj.RoleIDs))
+		for i, roleID := range userProj.RoleIDs {
+			userRolesInProj[i] = apicommon.RoleInfoMap[roleID].DisplayName
+		}
+		userProjReply := &pb.UserProject{
+			ProjectInfo:           &projectInfo,
+			UserRoleInProjectList: userRolesInProj,
+		}
+		// add this project to its organization's project list
+		orgMap[userProj.OrganizationID].UserProjectList = append(
+			orgMap[userProj.OrganizationID].UserProjectList,
+			userProjReply)
+		userIDs = append(userIDs, userProj.Creator, userProj.Owner)
+	}
+
+	return reply, userIDs
+}
+
+func copyUserInfo(from *apicommon.SimplifiedUserInfo, to *authmanager.UserSimplifiedInfo) {
+	if from != nil && to != nil {
+		to.UserId = from.ID
+		to.UserName = from.Username
+		to.Email = from.Email
+		to.DisplayName = from.DisplayName
+		to.UserDeleted = from.Deleted
+	}
+}
+
+func fillEntityUserInfo(entity *authmanager.UserSimplifiedInfo, userInfo map[int64]*apicommon.SimplifiedUserInfo) {
+	if user := userInfo[entity.UserId]; user != nil {
+		copyUserInfo(user, entity)
+	}
+}
+
+// fillUserInfo fills the 'rgProjList's each organization and project's creator and owner's user info
+// with the data in 'userInfo'
+func fillUserInfo(orgProjList []*pb.UserOrganizationProjectList, userInfo map[int64]*apicommon.SimplifiedUserInfo) {
+	for _, userOrg := range orgProjList {
+		fillEntityUserInfo(userOrg.OrganizationInfo.Creator, userInfo)
+		fillEntityUserInfo(userOrg.OrganizationInfo.Owner, userInfo)
+
+		for _, userProj := range userOrg.UserProjectList {
+			fillEntityUserInfo(userProj.ProjectInfo.Creator, userInfo)
+			fillEntityUserInfo(userProj.ProjectInfo.Owner, userInfo)
+		}
+	}
+	return
 }

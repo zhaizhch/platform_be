@@ -3,7 +3,7 @@ package service
 import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
 	iamapi "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
-	iamdb "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/db"
+	iamdb "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/dbmodel"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/authmanager"
 
 	"gorm.io/gorm"
