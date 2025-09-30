@@ -31,5 +31,5 @@ message DeleteWithScopeRequest{
 	// otherwise, this is requesting remove the jobs/assets from the specified scope+id.
 	bool is_remove_member = 13;
 	// user_id, the user's id when is_remove_member=true
-	int64 user_id = 14  [(validate.rules).int64.gt = 0];
+	int64 user_id = 14  [(validate.rules).int64 = {gt: 0, ignore_empty: true}];
 }

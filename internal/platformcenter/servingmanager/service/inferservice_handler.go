@@ -225,12 +225,63 @@ func (s *Service) DeleteInferenceService(
 }
 
 // DeleteScopedInferenceService 处理清理某个范围内的发布服务请求。
+// 权限：系统内部调用， （TODO）按servicetoken进行特殊鉴权。
+//
+// 用于处理三种清理场景：
+// 1. 彻底删除用户 - 删除指定用户的所有推理服务（is_remove_member=false, user_id>0）
+// 2. 从组织单元删除用户成员 - 删除用户在指定组织/项目中的推理服务（is_remove_member=true, user_id>0, scope_id非空）
+// 3. 彻底删除组织单元 - 删除指定组织/项目中的所有推理服务（is_remove_member=false, user_id=0, scope_id非空）
+//
+// 请求：使用 DeleteWithScopeRequest，包含范围类型、范围ID、是否删除成员标志、用户ID。
+// 返回：SuccessResponse。
+// 可能的错误：
+//   - 400 InvalidArguments：请求参数不合法
+//   - 500 Internal：系统内部错误
 func (s *Service) DeleteScopedInferenceService(
 	ctx context.Context,
 	req *common.DeleteWithScopeRequest,
 ) (*common.SuccessResponse, error) {
-	_, _ = ctx, req // TODO: implement later now just return success
-	// 分别处理删除用户， 删除组织单元，组织单元成员删除
+	userID, _, _, traceID := types.GetHeaderInfo(req.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+
+	logger.Infof(
+		"request to delete scoped inference services: scopeType=%d, scopeID=%s, isRemoveMember=%v, userID=%d",
+		req.ScopeType, req.ScopeId, req.IsRemoveMember, req.UserId,
+	)
+
+	// TODO - 对service token进行特殊鉴权
+
+	// 1. 解析参数
+	scopeType := types.OwnerType(req.ScopeType)
+	scopeID := types.MustParseUUIDContainEmptyStr(req.ScopeId)
+	if scopeType != types.OwnerTypeUser && scopeType != types.OwnerTypeOrganization &&
+		scopeType != types.OwnerTypeProject {
+		return nil, errors.NewRPCError(codes.InvalidArguments, "invalid scope type")
+	}
+	if scopeID.IsEmpty() && scopeType != types.OwnerTypeUser {
+		return nil, errors.NewRPCError(codes.InvalidArguments, "invalid scope ID format")
+	}
+	if req.UserId <= 0 {
+		if req.IsRemoveMember || scopeType == types.OwnerTypeUser {
+			return nil, errors.NewRPCError(codes.InvalidArguments, "invalid user ID")
+		}
+	}
+
+	// 2. 调用业务层进行批量删除
+	err := s.svcMgr.DeleteScopedInferService(
+		ctx,
+		scopeType,
+		scopeID,
+		req.IsRemoveMember,
+		req.UserId,
+	)
+	if err != nil {
+		logger.Errorf("failed to delete scoped inference services: %v", err)
+		return nil, errors.NewRPCError(codes.ScopedDeleteServiceFailed, err.Error())
+	}
+
+	logger.Infof("successfully deleted scoped inference services")
 	return &common.SuccessResponse{}, nil
 }
 

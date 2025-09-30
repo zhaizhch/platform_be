@@ -30,7 +30,11 @@ func (m *MockServingTaskUsecase) CreateServingTask(ctx context.Context, task *ap
 	return id, args.Error(1)
 }
 
-func (m *MockServingTaskUsecase) ListServingTask(ctx context.Context, header *commonpb.Header, params *api.ServingTaskQueryParams) ([]*usecase.ServingTaskListItem, int64, error) {
+func (m *MockServingTaskUsecase) ListServingTask(
+	ctx context.Context,
+	header *commonpb.Header,
+	params *api.ServingTaskQueryParams,
+) ([]*usecase.ServingTaskListItem, int64, error) {
 	args := m.Called(ctx, header, params)
 	if args.Get(0) == nil {
 		return nil, args.Get(1).(int64), args.Error(2)
@@ -38,7 +42,11 @@ func (m *MockServingTaskUsecase) ListServingTask(ctx context.Context, header *co
 	return args.Get(0).([]*usecase.ServingTaskListItem), args.Get(1).(int64), args.Error(2)
 }
 
-func (m *MockServingTaskUsecase) GetServingTaskPO(ctx context.Context, header *commonpb.Header, id types.UUID) (*api.ServingTaskPO, error) {
+func (m *MockServingTaskUsecase) GetServingTaskPO(
+	ctx context.Context,
+	header *commonpb.Header,
+	id types.UUID,
+) (*api.ServingTaskPO, error) {
 	args := m.Called(ctx, header, id)
 	if args.Get(0) == nil {
 		return nil, args.Error(1)
@@ -46,7 +54,11 @@ func (m *MockServingTaskUsecase) GetServingTaskPO(ctx context.Context, header *c
 	return args.Get(0).(*api.ServingTaskPO), args.Error(1)
 }
 
-func (m *MockServingTaskUsecase) GetServingTask(ctx context.Context, header *commonpb.Header, id types.UUID) (*usecase.ServingTask, error) {
+func (m *MockServingTaskUsecase) GetServingTask(
+	ctx context.Context,
+	header *commonpb.Header,
+	id types.UUID,
+) (*usecase.ServingTask, error) {
 	args := m.Called(ctx, header, id)
 	if args.Get(0) == nil {
 		return nil, args.Error(1)
@@ -69,27 +81,46 @@ func (m *MockServingTaskUsecase) UpdateServingTask(ctx context.Context, id types
 	return args.Error(0)
 }
 
-func (m *MockServingTaskUsecase) ScaleServingTask(ctx context.Context, header *commonpb.Header, task *api.ServingTaskPO) error {
+func (m *MockServingTaskUsecase) ScaleServingTask(
+	ctx context.Context,
+	header *commonpb.Header,
+	task *api.ServingTaskPO,
+) error {
 	args := m.Called(ctx, header, task)
 	return args.Error(0)
 }
 
-func (m *MockServingTaskUsecase) CancelScaleServingTask(ctx context.Context, header *commonpb.Header, task *api.ServingTaskPO) error {
+func (m *MockServingTaskUsecase) CancelScaleServingTask(
+	ctx context.Context,
+	header *commonpb.Header,
+	task *api.ServingTaskPO,
+) error {
 	args := m.Called(ctx, header, task)
 	return args.Error(0)
 }
 
-func (m *MockServingTaskUsecase) StartServingTask(ctx context.Context, header *commonpb.Header, task *api.ServingTaskPO) error {
+func (m *MockServingTaskUsecase) StartServingTask(
+	ctx context.Context,
+	header *commonpb.Header,
+	task *api.ServingTaskPO,
+) error {
 	args := m.Called(ctx, header, task)
 	return args.Error(0)
 }
 
-func (m *MockServingTaskUsecase) StopServingTask(ctx context.Context, header *commonpb.Header, task *api.ServingTaskPO) error {
+func (m *MockServingTaskUsecase) StopServingTask(
+	ctx context.Context,
+	header *commonpb.Header,
+	task *api.ServingTaskPO,
+) error {
 	args := m.Called(ctx, header, task)
 	return args.Error(0)
 }
 
-func (m *MockServingTaskUsecase) ReportScopedServingTasks(ctx context.Context, param *api.ServingTaskReportParams) (map[string]int64, error) {
+func (m *MockServingTaskUsecase) ReportScopedServingTasks(
+	ctx context.Context,
+	param *api.ServingTaskReportParams,
+) (map[string]int64, error) {
 	args := m.Called(ctx, param)
 	if args.Get(0) == nil {
 		return nil, args.Error(1)
@@ -97,7 +128,11 @@ func (m *MockServingTaskUsecase) ReportScopedServingTasks(ctx context.Context, p
 	return args.Get(0).(map[string]int64), args.Error(1)
 }
 
-func (m *MockServingTaskUsecase) PublishServingTask(ctx context.Context, id types.UUID, publishParam *api.ServingTaskPublishParams) (*types.UUID, error) {
+func (m *MockServingTaskUsecase) PublishServingTask(
+	ctx context.Context,
+	id types.UUID,
+	publishParam *api.ServingTaskPublishParams,
+) (*types.UUID, error) {
 	args := m.Called(ctx, id, publishParam)
 	if args.Get(0) == nil {
 		return nil, args.Error(1)
@@ -106,12 +141,20 @@ func (m *MockServingTaskUsecase) PublishServingTask(ctx context.Context, id type
 }
 
 // 实例管理相关方法
-func (m *MockServingTaskUsecase) CreateServingInstance(ctx context.Context, servingID types.UUID, instance *api.ServingInstancePO) error {
+func (m *MockServingTaskUsecase) CreateServingInstance(
+	ctx context.Context,
+	servingID types.UUID,
+	instance *api.ServingInstancePO,
+) error {
 	args := m.Called(ctx, servingID, instance)
 	return args.Error(0)
 }
 
-func (m *MockServingTaskUsecase) UpdateServingInstance(ctx context.Context, servingID types.UUID, instance *api.ServingInstancePO) error {
+func (m *MockServingTaskUsecase) UpdateServingInstance(
+	ctx context.Context,
+	servingID types.UUID,
+	instance *api.ServingInstancePO,
+) error {
 	args := m.Called(ctx, servingID, instance)
 	return args.Error(0)
 }
@@ -126,13 +169,21 @@ type MockInferServiceUsecase struct {
 	mock.Mock
 }
 
-func (m *MockInferServiceUsecase) ListInferService(ctx context.Context, header *commonpb.Header, params *api.InferServiceQueryParams) ([]*usecase.InferService, int64, error) {
+func (m *MockInferServiceUsecase) ListInferService(
+	ctx context.Context,
+	header *commonpb.Header,
+	params *api.InferServiceQueryParams,
+) ([]*usecase.InferService, int64, error) {
 	_ = header // satisfy linter, reserved for future use
 	args := m.Called(ctx, params)
 	return args.Get(0).([]*usecase.InferService), args.Get(1).(int64), args.Error(2)
 }
 
-func (m *MockInferServiceUsecase) GetInferService(ctx context.Context, header *commonpb.Header, id types.UUID) (*usecase.InferServiceDetail, error) {
+func (m *MockInferServiceUsecase) GetInferService(
+	ctx context.Context,
+	header *commonpb.Header,
+	id types.UUID,
+) (*usecase.InferServiceDetail, error) {
 	_ = header // satisfy linter, reserved for future use
 	args := m.Called(ctx, id)
 	if args.Get(0) == nil {
@@ -141,22 +192,35 @@ func (m *MockInferServiceUsecase) GetInferService(ctx context.Context, header *c
 	return args.Get(0).(*usecase.InferServiceDetail), args.Error(1)
 }
 
-func (m *MockInferServiceUsecase) UpdateInferService(ctx context.Context, id types.UUID, update *api.InferServiceUpdateParams) error {
-	args := m.Called(ctx, id, update)
-	return args.Error(0)
-}
-
 func (m *MockInferServiceUsecase) DeleteInferService(ctx context.Context, id types.UUID) error {
 	args := m.Called(ctx, id)
 	return args.Error(0)
 }
 
-func (m *MockInferServiceUsecase) DeleteScopedInferService(ctx context.Context, scopeType int32, scopeID string) error {
-	args := m.Called(ctx, scopeType, scopeID)
+func (m *MockInferServiceUsecase) UpdateInferService(
+	ctx context.Context,
+	id types.UUID,
+	update *api.InferServiceUpdateParams,
+) error {
+	args := m.Called(ctx, id, update)
 	return args.Error(0)
 }
 
-func (m *MockInferServiceUsecase) ReportScopedInferServices(ctx context.Context, param *api.InferServiceReportParams) (map[string]int64, error) {
+func (m *MockInferServiceUsecase) DeleteScopedInferService(
+	ctx context.Context,
+	scopeType types.OwnerType,
+	scopeID types.UUID,
+	isRemoveMember bool,
+	userID int64,
+) error {
+	args := m.Called(ctx, scopeType, scopeID, isRemoveMember, userID)
+	return args.Error(0)
+}
+
+func (m *MockInferServiceUsecase) ReportScopedInferServices(
+	ctx context.Context,
+	param *api.InferServiceReportParams,
+) (map[string]int64, error) {
 	args := m.Called(ctx, param)
 	return args.Get(0).(map[string]int64), args.Error(1)
 }

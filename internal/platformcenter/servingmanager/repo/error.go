@@ -13,6 +13,8 @@ var (
 	ErrInvalidService = errors.New("invalid service object provided")
 	// ErrConstraintViolation 约束冲突错误
 	ErrConstraintViolation = errors.New("constraint violation: duplicate key or unique constraint failed")
+	// ErrInvalidCondition 无效的条件对象
+	ErrInvalidCondition = errors.New("invalid SQL condition provided")
 )
 
 // IsConstraintViolation 检测是否为数据库约束冲突错误

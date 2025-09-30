@@ -94,6 +94,65 @@ func (r *InferServiceRepo) Update(ctx context.Context, tx *gorm.DB, service *api
 	return handleConstraintError(err)
 }
 
+// DeleteByScope 按范围删除已发布推理服务记录。
+// 用于处理三种场景：
+// 1. 删除指定用户的所有推理服务（is_remove_member=false, user_id>0）
+// 2. 删除用户在指定组织/项目中的推理服务（is_remove_member=true, user_id>0, scope_id非空）
+// 3. 删除指定组织/项目中的所有推理服务（is_remove_member=false, user_id=0, scope_id非空）
+func (r *InferServiceRepo) DeleteByScope(
+	ctx context.Context,
+	tx *gorm.DB,
+	scopeType types.OwnerType,
+	scopeID types.UUID,
+	isRemoveMember bool,
+	userID int64,
+) error {
+	if tx == nil {
+		return gorm.ErrInvalidDB
+	}
+
+	query := tx.WithContext(ctx).Where("deleted_at IS NULL")
+
+	// 场景1: 彻底删除用户 - 删除指定用户的所有推理服务
+	if !isRemoveMember && userID > 0 {
+		query = query.Where("owner_id = ? AND scope_type = ?", userID, types.OwnerTypeUser)
+		return query.Delete(&api.InferServicePO{}).Error
+	}
+
+	// 场景2: 从组织单元删除用户成员 - 删除用户在指定组织/项目中的推理服务
+	if isRemoveMember && userID > 0 && !scopeID.IsEmpty() {
+		query = query.Where("owner_id = ? AND scope_type = ?", userID, types.OwnerTypeUser)
+		switch scopeType {
+		case types.OwnerTypeOrganization:
+			query = query.Where("organization_id = ?", scopeID)
+		case types.OwnerTypeProject:
+			query = query.Where("project_id = ?", scopeID)
+		default:
+			return ErrInvalidCondition
+		}
+		return query.Delete(&api.InferServicePO{}).Error
+	}
+
+	// 场景3: 彻底删除组织单元 - 删除指定组织/项目中的所有推理服务
+	if !isRemoveMember && !scopeID.IsEmpty() {
+		// 添加 scope_type 条件
+		query = query.Where("scope_type = ?", int32(scopeType))
+		switch scopeType {
+		case types.OwnerTypeOrganization:
+			query = query.Where("organization_id = ?", scopeID)
+		case types.OwnerTypeProject:
+			query = query.Where("project_id = ?", scopeID)
+		default:
+			// 其他范围类型不适用于推理服务
+			return ErrInvalidCondition
+		}
+		return query.Delete(&api.InferServicePO{}).Error
+	}
+
+	// 如果走到这里，说明参数组合不合法
+	return ErrInvalidCondition
+}
+
 // ==================== 查询操作 ====================
 
 // get 根据主键ID查询已发布推理服务的内部方法

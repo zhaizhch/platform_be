@@ -213,4 +213,11 @@ var (
 		codes.Internal,
 		http.StatusInternalServerError,
 	)
+	// ScopedDeleteServiceFailed failed to delete scoped inference services
+	ScopedDeleteServiceFailed = Factory.RegisterCode(
+		"100141",
+		"ScopedDeleteServiceFailed",
+		codes.Internal,
+		http.StatusInternalServerError,
+	)
 )
