@@ -3,8 +3,6 @@
 package types
 
 import (
-	"os"
-
 	_ "github.com/ncruces/go-sqlite3/embed"
 	sqlite "github.com/ncruces/go-sqlite3/gormlite"
 	"github.com/stretchr/testify/suite"
@@ -14,8 +12,7 @@ import (
 // DatabaseSuite suite for database
 type DatabaseSuite struct {
 	suite.Suite
-	db   *gorm.DB
-	file *os.File
+	db *gorm.DB
 
 	debug  bool
 	tables []interface{}
@@ -36,15 +33,12 @@ func (suite *DatabaseSuite) DisableDebug() {
 
 // SetupSuite suite the whole suite
 func (suite *DatabaseSuite) SetupSuite() {
-	f, err := os.CreateTemp("", "gorm.*.sqlite3")
-	suite.Require().Nil(err)
-	db, err := gorm.Open(sqlite.Open(f.Name()), &gorm.Config{})
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	suite.Require().Nil(err)
 	if suite.debug {
 		db = db.Debug()
 	}
 
-	suite.file = f
 	suite.db = db
 }
 
@@ -59,7 +53,6 @@ func (suite *DatabaseSuite) SetupTest() {
 
 // TearDownSuite tear down the whole suite
 func (suite *DatabaseSuite) TearDownSuite() {
-	_ = os.Remove(suite.file.Name())
 }
 
 func (suite *DatabaseSuite) DB() *gorm.DB {

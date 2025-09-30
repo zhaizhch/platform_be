@@ -2,16 +2,94 @@ syntax = "proto3";
 package aipilot.v2.common;
 option go_package = "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common";
 
+import "google/protobuf/timestamp.proto";
+import "validate/validate.proto";
+
 // 负载类型
 enum WorkloadType {
+  // 未指定
+  WORKLOAD_TYPE_UNSPECIFIED = 0;
   // 1.6版的训练任务
-  TRAINING = 0;
+  TRAINING = 1;
   // 1.6版的推理服务
-  INFER = 1;
+  INFER = 2;
   // 数据集预处理
-  DS_PREPROCESS = 2;
+  DS_PREPROCESS = 3;
   // 分布式推理
-  DISTRIBUTED_INFER = 3;
+  DISTRIBUTED_INFER = 4;
   // 批量推理
-  BATCH_INFER = 4;
+  BATCH_INFER = 5;
+}
+
+
+// 任务状态
+enum JobState {
+  // 未指定状态
+  JOB_STATE_UNSPECIFIED = 0;
+  // 等待中，初始态
+  // 等待qm分配配额
+  PENDING = 1;
+  // 已调度
+  // qm已分配配额
+  SCHEDULED = 2;
+  // 启动中
+  // 已在k8s中创建任务关联的所有k8s对象
+  STARTING = 3;
+  // 运行中
+  // 至少一个副本正在运行或提供服务中
+  RUNNING = 4;
+  // 不可用
+  // 没有副本可用
+  // 好像讨论说去掉这个状态？由推理服务自行判断可用性
+  // UNAVAILABLE = 5;
+  // 停止中
+  // 与完成中的区别：收到用户的停止操作进入此状态
+  // 已提交对k8s中任务关联的所有k8s对象的删除请求
+  // STOPPING = 6;
+  // 已停止，静止态
+  // k8s中任务关联的所有k8s对象已删除，任务的配额已释放
+  STOPPED = 7;
+  // 已成功，静止态
+  // 已提交对k8s中任务关联的所有k8s对象的删除请求
+  SUCCEEDED = 8;
+  // 已失败，静止态
+  // k8s中任务关联的所有k8s对象已删除，任务的配额已释放
+  FAILED = 9;
+  // 已删除，终止态
+  // db中任务记录已删除(软删除)
+  DELETED = 10;
+  // 成功终止中
+  // 需要增加此状态，以表示k8s层面任务已完成，但controller还需释放配额(异步)的中间状态
+  // SUCCEEDING = 11;
+  // 失败终止中
+  // 需要增加此状态，以表示k8s层面任务已完成，但controller还需释放配额(异步)的中间状态
+  // FAILING = 12;
+}
+
+// JobEventType 任务事件类型
+enum JobEventType {
+  // 未指定
+  JOB_EVENT_TYPE_UNSPECIFIED = 0;
+  // 任务状态事件
+  STATE = 1;
+  // 任务副本事件
+  REPLICAS = 2;
+}
+
+// JobEvent 任务事件
+message JobEvent {
+  // 事件类型
+  JobEventType type = 1[(validate.rules).enum = {defined_only: true}];
+  // 任务ID
+  string job_id = 2[(validate.rules).string = {uuid : true}];
+  // 负载ID
+  string workload_id = 3[(validate.rules).string = {uuid : true}];
+  // 负载类型
+  WorkloadType workload_type = 4[(validate.rules).enum = {defined_only: true}];
+  // 任务状态
+  optional JobState job_state = 5[(validate.rules).enum = {defined_only: true}];
+  // 任务已就续副本数
+  optional int32 ready_replicas = 6;
+  // 事件发布时间
+  google.protobuf.Timestamp published_at = 7;
 }

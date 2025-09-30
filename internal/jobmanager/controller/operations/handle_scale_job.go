@@ -57,7 +57,7 @@ func (s *scaleOpHandler) postScheduled(op *domain.JobOperation) (ok bool) {
 		now := time.Now()
 		return s.UpdateStatusWithJobLock(op,
 			func(job *domain.Job) {
-				job.Spec = op.Spec.JobSpec
+				job.Spec.JobQuotaRequestDetail = op.Spec.JobSpec.JobQuotaRequestDetail
 			},
 			func(opStatus *domain.OperationStatus) {
 				opStatus.Scheduled = true
@@ -114,7 +114,9 @@ func (s *scaleOpHandler) doExecutionAndFinish(op *domain.JobOperation) error {
 	}
 
 	now := time.Now()
-	return s.UpdateStatusTx(op, nil, func(opStatus *domain.OperationStatus) {
+	return s.UpdateStatusTx(op, func(job *domain.Job) {
+		job.Spec.K8sObjects = op.Spec.JobSpec.K8sObjects
+	}, func(opStatus *domain.OperationStatus) {
 		opStatus.Executed = true
 		opStatus.ExecutedAt = &now
 		opStatus.Phase = domain.OperationPhaseSucceeded

@@ -3,6 +3,8 @@ package manager
 
 import (
 	"context"
+	"errors"
+	"strings"
 
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/cache"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/controller/operations"
@@ -117,6 +119,13 @@ func (j *JobManager) CreateJob(ctx context.Context, job *domain.Job) error {
 	cache.SetJob(job)
 	operations.HandleJobOperation(job.Status.LatestOp)
 	return nil
+}
+
+// IsErrDuplicateJobID 用于判断err是否重复任务ID
+func IsErrDuplicateJobID(err error) bool {
+	return errors.Is(err, gorm.ErrDuplicatedKey) ||
+		errors.Is(err, gorm.ErrCheckConstraintViolated) ||
+		strings.Contains(strings.ToLower(err.Error()), "constraint")
 }
 
 func (j *JobManager) insertOperation(ctx context.Context, job *domain.Job, op *domain.JobOperation) error {

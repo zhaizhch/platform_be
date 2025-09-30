@@ -58,6 +58,8 @@ type (
 		ProjectID types.UUID
 		// OrganizationID 所属组织ID
 		OrganizationID types.UUID
+		// ClusterID 所属平台ID
+		ClusterID types.UUID
 	}
 
 	// JobSpec 任务规格
@@ -78,8 +80,6 @@ type (
 		StateMessage string
 		// ReadyReplicas 是推理服务中可用副本的数量
 		ReadyReplicas int32
-		// DisplayState 展示状态
-		DisplayState JobState
 		// StartedAt 任务开始时间(进入SCHEDULED状态的时间)，只读
 		StartedAt *time.Time
 		// FinishedAt 任务结束时间(进入SUCCEEDED或FAILED或STOPPED状态的时间)，只读
@@ -89,10 +89,6 @@ type (
 		LatestOp *JobOperation `gorm:"-"`
 		// LatestOpID 最近的操作的ID，冗余字段，方便查库
 		LatestOpID types.UUID
-		// LatestOpType 最近的操作的类型，冗余字段，方便查库
-		LatestOpType OperationType
-		// LatestOpPhase 最近操作的阶段，冗余字段，方便查库
-		LatestOpPhase OperationPhase
 	}
 
 	// WorkloadType 负载类型，以同名proto定义为准
@@ -128,19 +124,19 @@ var ScalableWorkloadTypes = []WorkloadType{
 
 // JobState 集合
 const (
-	JobStateUnknown    JobState = "UNKNOWN"
-	JobStateCreated    JobState = "CREATED"
-	JobStatePending    JobState = "PENDING"
-	JobStateScheduled  JobState = "SCHEDULED"
-	JobStateStarting   JobState = "STARTING"
-	JobStateRunning    JobState = "RUNNIG"
-	JobStateStopping   JobState = "STOPPING"
-	JobStateStopped    JobState = "STOPPED"
-	JobStateSucceeding JobState = "SUCCEEDING"
-	JobStateSucceeded  JobState = "SUCCEEDED"
-	JobStateFailing    JobState = "FAILING"
-	JobStateFailed     JobState = "FAILED"
-	JobStateDeleted    JobState = "DELETED"
+	JobStateUnknown JobState = "UNKNOWN"
+	// JobStateCreated   JobState = "CREATED"
+	JobStatePending   JobState = "PENDING"
+	JobStateScheduled JobState = "SCHEDULED"
+	JobStateStarting  JobState = "STARTING"
+	JobStateRunning   JobState = "RUNNIG"
+	// JobStateStopping   JobState = "STOPPING"
+	JobStateStopped JobState = "STOPPED"
+	// JobStateSucceeding JobState = "SUCCEEDING"
+	JobStateSucceeded JobState = "SUCCEEDED"
+	// JobStateFailing    JobState = "FAILING"
+	JobStateFailed  JobState = "FAILED"
+	JobStateDeleted JobState = "DELETED"
 )
 
 // ActiveJobStates 活跃任务状态指占用配额的任务状态
@@ -149,17 +145,17 @@ var ActiveJobStates = []JobState{
 	JobStateStarting,
 	JobStateRunning,
 	// JobStateUnavailable,
-	JobStateStopping,
+	// JobStateStopping,
 }
 
 // NonStaticJobStates 非静止态任务指可接受操作的任务状态(须加载到controller缓存)
 var NonStaticJobStates = []JobState{
-	JobStateCreated,
+	// JobStateCreated,
 	JobStatePending,
 	JobStateScheduled,
 	JobStateStarting,
 	JobStateRunning,
-	JobStateStopping,
+	// JobStateStopping,
 }
 
 // StaticJobStates 静止态任务
@@ -172,16 +168,8 @@ var StaticJobStates = []JobState{
 
 // BeforeSave Gorm hook
 func (job *Job) BeforeSave(_ *gorm.DB) error {
-	job.Status.DisplayState = job.Status.State
 	if job.Status.LatestOp != nil {
 		job.Status.LatestOpID = job.Status.LatestOp.ID
-		job.Status.LatestOpType = job.Status.LatestOp.Spec.Type
-		job.Status.LatestOpPhase = job.Status.LatestOp.Status.Phase
-		if job.Status.LatestOpType == OperationTypeStop {
-			if job.Status.LatestOpPhase == OperationPhaseReceived {
-				job.Status.DisplayState = JobStateStopping
-			}
-		}
 	}
 	return nil
 }
@@ -232,23 +220,30 @@ func (job *Job) Transitable(newOp *JobOperation) bool {
 	case OperationTypeStart:
 		return oldOpType == OperationTypeEmpty
 	case OperationTypeScale:
-		return oldOpType == OperationTypeStart ||
+		// start完成 或 scale
+		return (oldOpType == OperationTypeStart &&
+			oldOpPhase == OperationPhaseSucceeded) ||
 			oldOpType == OperationTypeScale
 	case OperationTypeStop:
+		// start 或 scale
 		return oldOpType == OperationTypeStart ||
 			oldOpType == OperationTypeScale
 	case OperationTypeSucceed:
+		// start 或 scale
 		return oldOpType == OperationTypeStart ||
 			oldOpType == OperationTypeScale
 	case OperationTypeFail:
+		// start 或 scale
 		return oldOpType == OperationTypeStart ||
 			oldOpType == OperationTypeScale
 	case OperationTypeDelete:
-		return oldOpType == OperationTypeStop ||
+		// stop/succeed/fail完成
+		return (oldOpType == OperationTypeStop ||
 			oldOpType == OperationTypeSucceed ||
-			oldOpType == OperationTypeFail ||
+			oldOpType == OperationTypeFail) &&
 			oldOpPhase == OperationPhaseSucceeded
 	case OperationTypeStopAndDelete:
+		// 不重复操作即可
 		return oldOpType != OperationTypeStopAndDelete
 	default:
 		panic("invalid new latestOp type")

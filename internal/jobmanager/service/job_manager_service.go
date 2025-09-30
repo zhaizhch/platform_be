@@ -22,14 +22,22 @@ import (
 )
 
 type (
-	jobManagerService struct {
+	// JobManagerService 任务管理服务
+	JobManagerService struct {
 		internalpb.UnimplementedJobManagerServiceServer
 		manager *manager.JobManager
 	}
 )
 
+// NewJobManagerService 创建任务管理服务
+func NewJobManagerService() *JobManagerService {
+	return &JobManagerService{
+		manager: &manager.JobManager{},
+	}
+}
+
 // GetPodLog implements jobmanager.JobManagerServiceServer.
-func (j *jobManagerService) GetPodLog(ctx context.Context, req *pb.GetPodLogRequest) (*pb.GetPodLogResponse, error) {
+func (j *JobManagerService) GetPodLog(ctx context.Context, req *pb.GetPodLogRequest) (*pb.GetPodLogResponse, error) {
 	name, options := convert.GetPodLogRequest(req)
 
 	logs, err := resource.Repo.GetPodLogs(ctx, name, options)
@@ -48,7 +56,7 @@ func (j *jobManagerService) GetPodLog(ctx context.Context, req *pb.GetPodLogRequ
 }
 
 // DeleteJob implements jobmanager.JobManagerServiceServer.
-func (j *jobManagerService) DeleteJob(ctx context.Context, req *internalpb.DeleteJobRequest) (*emptypb.Empty, error) {
+func (j *JobManagerService) DeleteJob(ctx context.Context, req *internalpb.DeleteJobRequest) (*emptypb.Empty, error) {
 	job := cache.GetJob(types.MustParseUUID(req.Id))
 	if job == nil {
 		zap.S().Errorf("DeleteJob <forced: %v> %s failed: job not found", req.Forced, job)
@@ -89,7 +97,7 @@ func (j *jobManagerService) DeleteJob(ctx context.Context, req *internalpb.Delet
 }
 
 // StopJob implements jobmanager.JobManagerServiceServer.
-func (j *jobManagerService) StopJob(ctx context.Context, req *internalpb.StopJobRequest) (*emptypb.Empty, error) {
+func (j *JobManagerService) StopJob(ctx context.Context, req *internalpb.StopJobRequest) (*emptypb.Empty, error) {
 	job := cache.GetJob(types.MustParseUUID(req.Id))
 	if job == nil {
 		zap.S().Errorf("StopJob %s failed: job not found", job)
@@ -117,10 +125,14 @@ func (j *jobManagerService) StopJob(ctx context.Context, req *internalpb.StopJob
 }
 
 // CreateJob implements jobmanager.JobManagerServiceServer.
-func (j *jobManagerService) CreateJob(ctx context.Context, req *pb.CreateJobRequest) (*pb.CreateJobResponse, error) {
+func (j *JobManagerService) CreateJob(ctx context.Context, req *pb.CreateJobRequest) (*pb.CreateJobResponse, error) {
 	job := convert.JobAPI(req)
 	err := j.manager.CreateJob(ctx, job)
 	if err != nil {
+		if manager.IsErrDuplicateJobID(err) {
+			zap.S().Errorf("CreateJob %s failed: %v", job, err)
+			return &pb.CreateJobResponse{}, errors.NewRPCErrorf(codes.DuplicateJobID, "CreateJob failed: %v", err)
+		}
 		zap.S().Errorf("CreateJob %s failed: %v", job, err)
 		return &pb.CreateJobResponse{}, errors.NewRPCErrorf(codes.CreateJobFailed, "CreateJob failed: %v", err)
 	}
@@ -129,7 +141,7 @@ func (j *jobManagerService) CreateJob(ctx context.Context, req *pb.CreateJobRequ
 }
 
 // ScaleJob implements jobmanager.JobManagerServiceServer.
-func (j *jobManagerService) ScaleJob(ctx context.Context, req *pb.ScaleJobRequest) (*emptypb.Empty, error) {
+func (j *JobManagerService) ScaleJob(ctx context.Context, req *pb.ScaleJobRequest) (*emptypb.Empty, error) {
 	job := cache.GetJob(types.MustParseUUID(req.Id))
 	if job == nil {
 		zap.S().Errorf("ScaleJob %s failed: job not found", job)
@@ -158,4 +170,4 @@ func (j *jobManagerService) ScaleJob(ctx context.Context, req *pb.ScaleJobReques
 	return &emptypb.Empty{}, nil
 }
 
-var _ internalpb.JobManagerServiceServer = new(jobManagerService)
+var _ internalpb.JobManagerServiceServer = new(JobManagerService)

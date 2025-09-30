@@ -37,7 +37,7 @@ message DatasetInfo {
   string description = 3 [(validate.rules).string = { max_len: 1000 }]; // 数据集描述
   DatasetCategory category = 4 [(validate.rules).enum = { defined_only: true, not_in: [0] }]; // 数据集分类
   DatasetFormat format = 5 [(validate.rules).enum = { defined_only: true, not_in: [0] }]; // 数据集格式 
-  aipilot.v2.common.WorkloadType purpose = 6 [(validate.rules).enum = { defined_only: true, not_in: [1, 2, 3] }]; // 数据集用途，用于 训练 或者 批量推理
+  aipilot.v2.common.WorkloadType purpose = 6 [(validate.rules).enum = { defined_only: true, in: [1, 5] }]; // 数据集用途，用于 训练 或者 批量推理
   map<string, string> tags = 7 [(validate.rules).map = {min_pairs: 0, max_pairs: 10, keys:   { string: { max_len: 32 } }, values: { string: { max_len: 64 } }}]; // 标签，可选
 }
 

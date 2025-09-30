@@ -20,6 +20,13 @@ type (
 		ListJobs(ctx context.Context, tx *gorm.DB, req *pb.ListJobsRequest) ([]*domain.Job, *int64, error)
 		UpdateJob(ctx context.Context, tx *gorm.DB, job *domain.Job) error
 		DeleteJobs(ctx context.Context, tx *gorm.DB, jobs []*domain.Job) error
+		ListHotModels(ctx context.Context, tx *gorm.DB, req *pb.ListHotModelsRequest) ([]ModelCount, error)
+	}
+
+	// ModelCount 模型ID以及其被引用的次数
+	ModelCount struct {
+		ModelID  string `json:"model_id"`
+		RefCount int32  `json:"ref_count"`
 	}
 )
 
@@ -27,9 +34,9 @@ type jobRepo struct{}
 
 // DeleteJobs implements JobRepoInterface.
 func (j *jobRepo) DeleteJobs(ctx context.Context, tx *gorm.DB, jobs []*domain.Job) error {
-	jobIDs := make([]string, len(jobs))
+	jobIDs := make([]types.UUID, len(jobs))
 	for i := range jobs {
-		jobIDs[i] = jobs[i].ID.String()
+		jobIDs[i] = jobs[i].ID
 	}
 	if err := tx.WithContext(ctx).Delete(&domain.VersionedResource{}, "job_id IN (?)", jobIDs).Error; err != nil {
 		return fmt.Errorf("delete resourceRefs failed: %w", err)
@@ -51,7 +58,7 @@ func (j *jobRepo) filterJobs(tx *gorm.DB, filters *pb.JobFilters) *gorm.DB {
 		return tx
 	}
 	if len(filters.Ids) > 0 {
-		tx = tx.Where("id IN (?)", types.MustParseUUIDList(filters.Ids))
+		tx = tx.Where("jobs.id IN (?)", types.MustParseUUIDList(filters.Ids))
 	}
 	if filters.OwnerId != nil {
 		tx = tx.Where("owner_id = ?", filters.OwnerId)
@@ -66,9 +73,6 @@ func (j *jobRepo) filterJobs(tx *gorm.DB, filters *pb.JobFilters) *gorm.DB {
 	if filters.ActiveOnly {
 		tx = tx.Where("state IN (?)", domain.ActiveJobStates)
 	}
-	if filters.NonstaticOnly {
-		tx = tx.Where("state IN (?)", domain.NonStaticJobStates)
-	}
 	if filters.WorkloadType != nil {
 		tx = tx.Where("workload_type = ?", filters.WorkloadType.String())
 	}
@@ -78,14 +82,14 @@ func (j *jobRepo) filterJobs(tx *gorm.DB, filters *pb.JobFilters) *gorm.DB {
 	if filters.OrganizationId != nil {
 		tx = tx.Where("organization_id = ?", types.MustParseUUID(*filters.OrganizationId))
 	}
+	if filters.ClusterId != nil {
+		tx = tx.Where("cluster_id = ?", types.MustParseUUID(*filters.ClusterId))
+	}
 	if filters.ProjectId != nil {
 		tx = tx.Where("project_id = ?", types.MustParseUUID(*filters.ProjectId))
 	}
 	if filters.QueueId != nil {
 		tx = tx.Where("queue_id = ?", types.MustParseUUID(*filters.QueueId))
-	}
-	if filters.QuotaId != nil {
-		tx = tx.Where("quota_id = ?", types.MustParseUUID(*filters.QuotaId))
 	}
 	if filters.Priority != nil {
 		tx = tx.Where("priority = ?", filters.Priority)
@@ -143,7 +147,7 @@ func (j *jobRepo) GetJob(ctx context.Context, tx *gorm.DB, id types.UUID) (*doma
 		return &job, err
 	}
 	job.Status.LatestOp = &domain.JobOperation{}
-	if err := tx.WithContext(ctx).Where("job_id = ?", job.Status.LatestOpID).First(&job.Status.LatestOp).Error; err != nil &&
+	if err := tx.WithContext(ctx).Where("id = ?", job.Status.LatestOpID).First(job.Status.LatestOp).Error; err != nil &&
 		!errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, err
 	}
@@ -153,6 +157,33 @@ func (j *jobRepo) GetJob(ctx context.Context, tx *gorm.DB, id types.UUID) (*doma
 		return nil, err
 	}
 	return &job, nil
+}
+
+// HotModelsSQL 查询热门模型的sql语句
+const HotModelsSQL = `
+select resource_id as model_id, count(*) as ref_count 
+from job_resource_relations 
+where created_at >= CURRENT_DATE - MAKE_INTERVAL(days => ?) and resource_type = 'MODEL' 
+group by resource_id 
+order by count(*) desc
+limit ?
+`
+
+// ListHotModels implements JobRepoInterface.
+func (j *jobRepo) ListHotModels(ctx context.Context, tx *gorm.DB, req *pb.ListHotModelsRequest) ([]ModelCount, error) {
+	latestDays := 30
+	limitTotal := 20
+	if req.LatestDays != nil {
+		latestDays = int(*req.LatestDays)
+	}
+	if req.LimitTotal != nil {
+		limitTotal = int(*req.LimitTotal)
+	}
+	var modelCounts []ModelCount
+	if err := tx.WithContext(ctx).Raw(HotModelsSQL, latestDays, limitTotal).Find(&modelCounts).Error; err != nil {
+		return nil, err
+	}
+	return modelCounts, nil
 }
 
 // JobRepo global var JobRepo

@@ -278,3 +278,129 @@ func (s *JobManagerService) StopJobs(ctx context.Context, req *pb.StopJobsReques
 		Error:        rpcError2Pb(err),
 	}, nil
 }
+
+// ListHotModels implements jobmanager.JobManagerServiceServer.
+func (s *JobManagerService) ListHotModels(
+	ctx context.Context,
+	req *pb.ListHotModelsRequest,
+) (*pb.ListHotModelsResponse, error) {
+	// todo: jxw: 解析Header，校验&traceID
+
+	modelCounts, err := repo.JobRepo.ListHotModels(ctx, s.db, req)
+	if err != nil {
+		zap.S().Errorf("ListHotModels failed: %v", err)
+		return nil, errors.NewRPCErrorf(codes.ListHotModelsFailed, "ListHotModels failed: %v", err)
+	}
+
+	modelCountsAPI := make([]*pb.ModelAndCount, len(modelCounts))
+	for i := range modelCounts {
+		modelCountsAPI[i] = &pb.ModelAndCount{
+			ModelId:  modelCounts[i].ModelID,
+			RefCount: modelCounts[i].RefCount,
+		}
+	}
+	return &pb.ListHotModelsResponse{ModelAndCounts: modelCountsAPI}, nil
+}
+
+// DeleteWithScope implements jobmanager.JobManagerServiceServer.
+func (s *JobManagerService) DeleteWithScope(
+	ctx context.Context,
+	req *commonpb.DeleteWithScopeRequest,
+) (*emptypb.Empty, error) {
+	if req.IsRemoveMember {
+		return &emptypb.Empty{}, s.deleteUserJobs(ctx, req.UserId, req.ScopeType, req.ScopeId)
+	}
+	return &emptypb.Empty{}, s.deleteScopeJobs(ctx, req.ScopeType, req.ScopeId)
+}
+
+func (s *JobManagerService) addScopeFilters(
+	filters *pb.JobFilters,
+	scopeType commonpb.Ownership,
+	scopeID string,
+) *pb.JobFilters {
+	if filters == nil {
+		filters = &pb.JobFilters{}
+	}
+	switch scopeType {
+	case commonpb.Ownership_ORGANIZATION:
+		filters.OrganizationId = &scopeID
+	case commonpb.Ownership_PROJECT:
+		filters.ProjectId = &scopeID
+	case commonpb.Ownership_QUEUE:
+		filters.QueueId = &scopeID
+	case commonpb.Ownership_PLATFORM:
+		filters.ClusterId = &scopeID
+	}
+	return filters
+}
+
+// deleteScopeJobs 使用常规删除
+func (s *JobManagerService) deleteScopeJobs(ctx context.Context, scopeType commonpb.Ownership, scopeID string) error {
+	filters := &pb.JobFilters{}
+	filters = s.addScopeFilters(filters, scopeType, scopeID)
+
+	jobs, _, err := repo.JobRepo.ListJobs(ctx, s.db, &pb.ListJobsRequest{
+		Filters: filters,
+	})
+	if err != nil {
+		zap.S().Errorf("DeleteWithScope scope<%s,%s> failed: %v", scopeType, scopeID, err)
+		return errors.NewRPCErrorf(
+			codes.DeleteWithScopeFailed,
+			"DeleteWithScope scope<%s,%s> failed: %v",
+			scopeType,
+			scopeID,
+			err,
+		)
+	}
+
+	for _, job := range jobs {
+		if _, err := s.internalJMClient.DeleteJob(ctx, &internalpb.DeleteJobRequest{Id: job.ID.String()}); err != nil {
+			zap.S().Errorf("DeleteWithScope scope<%s,%s> %s failed: %v", scopeType, scopeID, job, err)
+			return errors.NewRPCErrorf(
+				codes.DeleteWithScopeFailed,
+				"DeleteWithScope scope<%s,%s> %s failed: %v",
+				scopeType,
+				scopeID,
+				job,
+				err,
+			)
+		}
+		zap.S().Errorf("DeleteWithScope scope<%s,%s> %s", scopeType, scopeID, job)
+	}
+	return nil
+}
+
+// deleteUserJobs 使用强制删除
+func (s *JobManagerService) deleteUserJobs(
+	ctx context.Context,
+	userID int64,
+	scopeType commonpb.Ownership,
+	scopeID string,
+) error {
+	filters := &pb.JobFilters{OwnerId: &userID}
+	filters = s.addScopeFilters(filters, scopeType, scopeID)
+
+	jobs, _, err := repo.JobRepo.ListJobs(ctx, s.db, &pb.ListJobsRequest{
+		Filters: filters,
+	})
+	if err != nil {
+		zap.S().Errorf("DeleteWithScope userID<%v> failed: %v", userID, err)
+		return errors.NewRPCErrorf(codes.DeleteWithScopeFailed, "DeleteWithScope userID<%v> failed: %v", userID, err)
+	}
+
+	for _, job := range jobs {
+		if _, err := s.internalJMClient.DeleteJob(ctx, &internalpb.DeleteJobRequest{Id: job.ID.String(), Forced: true}); err != nil {
+			zap.S().Errorf("DeleteWithScope userID<%v> %s failed: %v", userID, job, err)
+			return errors.NewRPCErrorf(
+				codes.DeleteWithScopeFailed,
+				"DeleteWithScope userID<%v> %s failed: %v",
+				userID,
+				job,
+				err,
+			)
+		}
+		zap.S().Infof("DeleteWithScope userID<%v> %s", userID, job)
+	}
+
+	return nil
+}
