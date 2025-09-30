@@ -773,3 +773,111 @@ class TestServingManager:
 
         status, _, res_body = client.delete(f"/api/v2/inferenceservices/{infer_id}", headers=headers)
         assert status == 200, f"删除推服务服失败，状态码: {status}, 响应: {res_body}"
+
+    @pytest.mark.regression
+    def test_infer_service_cleanup(self, ctx, platform_auth_headers, precreated_orgs_and_projects):
+        """ Inference Service Cleanup function verify test """
+
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
+        infercenter = ctx.grpc_server("InferCenter")
+        infercenter.start()
+
+        client = infercenter.client(endpoint="grpc", service="InferService")
+
+        import aipilot.v2.common.header_pb2 as header_pb2
+        import aipilot.v2.common.pm_delete_pb2 as pm_delete_pb2
+
+        # 后续通过数据库增加一些假数据
+
+        service_token = platform_auth_headers["admin"]['Authorization']
+
+        # 项目删除用户成员
+        request = pm_delete_pb2.DeleteWithScopeRequest(
+            header=header_pb2.Header(
+                user=header_pb2.User(id=1),
+                token=service_token,
+            ),
+            scope_type=2,
+            scope_id=precreated_orgs_and_projects["org1"]["projects"]["projectA"]["id"],
+            is_remove_member=True,
+            user_id=6
+        )
+
+        response = client.DeleteScopedInferenceService(request)
+        assert type(response).__name__ == 'SuccessResponse', str(response)
+
+        # 组织删除用户成员
+        request = pm_delete_pb2.DeleteWithScopeRequest(
+            header=header_pb2.Header(
+                user=header_pb2.User(id=1),
+                token=service_token,
+            ),
+            scope_type=3,
+            scope_id=precreated_orgs_and_projects["org1"]["id"],
+            is_remove_member=True,
+            user_id=6
+        )
+
+        response = client.DeleteScopedInferenceService(request)
+        assert type(response).__name__ == 'SuccessResponse', str(response)
+
+        # 删除项目
+        request = pm_delete_pb2.DeleteWithScopeRequest(
+            header=header_pb2.Header(
+                user=header_pb2.User(id=1),
+                token=service_token,
+            ),
+            scope_type=2,
+            scope_id=precreated_orgs_and_projects["org1"]["projects"]["projectA"]["id"],
+        )
+
+        response = client.DeleteScopedInferenceService(request)
+        assert type(response).__name__ == 'SuccessResponse', str(response)
+
+        # 删除组织
+        request = pm_delete_pb2.DeleteWithScopeRequest(
+            header=header_pb2.Header(
+                user=header_pb2.User(id=1),
+                token=service_token,
+            ),
+            scope_type=3,
+            scope_id=precreated_orgs_and_projects["org1"]["id"],
+        )
+
+        response = client.DeleteScopedInferenceService(request)
+        assert type(response).__name__ == 'SuccessResponse', str(response)
+
+        # 平台删除用户
+        request = pm_delete_pb2.DeleteWithScopeRequest(
+            header=header_pb2.Header(
+                user=header_pb2.User(id=1),
+                token=service_token,
+            ),
+            scope_type=1,
+            scope_id=str(uuid.uuid4()), #随便给个ID、因为删用户是平台级，没有scope_id
+            user_id=6
+        )
+
+        response = client.DeleteScopedInferenceService(request)
+        assert type(response).__name__ == 'SuccessResponse', str(response)
+
+        # 负向case
+        request = pm_delete_pb2.DeleteWithScopeRequest(
+            header=header_pb2.Header(
+                user=header_pb2.User(id=1),
+                token=service_token,
+            ),
+            scope_type=4,
+            scope_id=precreated_orgs_and_projects["org1"]["id"],
+        )
+
+        try:
+            response = client.DeleteScopedInferenceService(request)
+            # 如果没有抛出异常，说明测试失败
+            assert False, f"Expected an exception but got response: {response}"
+        except Exception as e:
+            # 验证异常类型和错误信息
+            assert "RPCException" in str(type(e).__name__) or "InvalidArguments" in str(e), f"Expected RPCException with InvalidArguments, but got: {type(e).__name__}: {e}"
+            print(f"负向测试通过，正确捕获到异常: {type(e).__name__}: {e}")

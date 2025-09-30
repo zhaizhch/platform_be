@@ -103,6 +103,23 @@ type InferServiceRepoInterface interface {
 	// 返回错误信息。
 	Update(ctx context.Context, tx *gorm.DB, service *api.InferServicePO) error
 
+	// DeleteByScope 按范围删除已发布推理服务记录。
+	// - ctx: 上下文
+	// - tx: 事务/DB句柄
+	// - scopeType: 范围类型（组织/项目/队列）
+	// - scopeID: 范围ID
+	// - isRemoveMember: 是否为删除成员操作
+	// - userID: 用户ID
+	// 返回错误信息。
+	DeleteByScope(
+		ctx context.Context,
+		tx *gorm.DB,
+		scopeType types.OwnerType,
+		scopeID types.UUID,
+		isRemoveMember bool,
+		userID int64,
+	) error
+
 	// Get 根据主键ID查询已发布推理服务。
 	// - ctx: 上下文
 	// - tx: 事务/DB句柄

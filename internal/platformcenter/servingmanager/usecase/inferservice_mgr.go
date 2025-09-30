@@ -297,7 +297,6 @@ func (s *inferServiceMgr) UpdateInferService(
 		}
 
 		logger.Infof("updated inference service: %v", id)
-
 		return nil // 所有操作成功
 	})
 }
@@ -330,14 +329,35 @@ func (s *inferServiceMgr) DeleteInferService(ctx context.Context, id types.UUID)
 		}
 
 		logger.Infof("deleted inference service: %v", id)
-
 		return nil // 所有操作成功
 	})
 }
 
 // DeleteScopedInferService 批量删除指定范围(scopeType, scopeID)内的推理服务发布
-func (s *inferServiceMgr) DeleteScopedInferService(ctx context.Context, scopeType int32, scopeID string) error {
-	_, _, _ = ctx, scopeType, scopeID // satisfy linter, reserved for future use
+// 用于处理三种清理场景：
+// 1. 彻底删除用户 - 删除指定用户的所有推理服务
+// 2. 从组织单元删除用户成员 - 删除用户在指定组织/项目中的推理服务
+// 3. 彻底删除组织单元 - 删除指定组织/项目中的所有推理服务
+func (s *inferServiceMgr) DeleteScopedInferService(
+	ctx context.Context,
+	scopeType types.OwnerType,
+	scopeID types.UUID,
+	isRemoveMember bool,
+	userID int64,
+) error {
+	logger := trace.GetLogger(ctx)
+	logger.Infof(
+		"delete scoped inference services: scopeType=%d, scopeID=%s, isRemoveMember=%v, userID=%d",
+		scopeType, scopeID, isRemoveMember, userID,
+	)
+
+	// 直接调用repo层进行删除，不需要事务
+	if err := s.svcRepo.DeleteByScope(ctx, s.db, scopeType, scopeID, isRemoveMember, userID); err != nil {
+		logger.Errorf("failed to delete scoped inference services: %v", err)
+		return NewErrInternal(err)
+	}
+
+	logger.Infof("deleted scoped inference services successfully")
 	return nil
 }
 
