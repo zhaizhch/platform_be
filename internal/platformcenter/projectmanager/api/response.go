@@ -1,6 +1,7 @@
 package api
 
 import (
+	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 )
 
@@ -50,25 +51,34 @@ type SimplifiedOrgUnitInfo struct {
 	OwnerID  int64
 }
 
-// SimplifiedUserInfo simplified user info
-type SimplifiedUserInfo struct {
-	ID          int64
-	Username    string
-	DisplayName string
-	Email       string
-	Deleted     bool
-}
-
 // MemberInfo member info with role ids
 type MemberInfo struct {
-	SimplifiedUserInfo
+	api.SimplifiedUserInfo
 	Status  string
 	RoleIDs []int64
 }
 
 // MemberInfoRaw member info with role ids, used for scan DB query result
 type MemberInfoRaw struct {
-	SimplifiedUserInfo
+	api.SimplifiedUserInfo
 	Status     string
 	RoleIDsStr string `gorm:"column:role_ids_str"`
+}
+
+// UserQueue queue info and user's role ids
+type UserQueue struct {
+	Queue
+	RoleIDs []int64
+}
+
+// UserProject project info and user's role ids
+type UserProject struct {
+	Project
+	RoleIDs []int64
+}
+
+// UserOrganization organization info and user's role ids
+type UserOrganization struct {
+	Organization
+	RoleIDs []int64
 }

@@ -430,37 +430,67 @@ func GetUserLocatedOrgUnitTree(
 	if db != nil && userID > 0 {
 		dbModel := dbmodel.NewDBModel(db)
 
-		userAsRoles := []int64{}
+		var userAsRoles []int64
 		if asManagementRoles {
 			userAsRoles = append(userAsRoles, apicommon.RoleIdMap[apicommon.OrganizationRoleAdmin])
 		}
-		userOrganizations, err := dbModel.GetUserLocatedOrganizations(userID, userAsRoles)
+		userOrganizations, _, err := dbModel.GetUserLocatedOrganizations(userID, &api.UserInOrgUnitQuery{
+			Paging: types.Paging{
+				Page:     -1,
+				PageSize: -1,
+			},
+			UserAsRoles: userAsRoles,
+		}, false)
 		if err != nil {
 			return nil, fmt.Errorf("failed on query user %d located organizations: %w", userID, err)
+		}
+		organizations := make([]*api.Organization, len(userOrganizations))
+		for index, userOrganization := range userOrganizations {
+			organizations[index] = &userOrganization.Organization
 		}
 
 		userAsRoles = []int64{}
 		if asManagementRoles {
 			userAsRoles = append(userAsRoles, apicommon.RoleIdMap[apicommon.ProjectRoleAdmin])
 		}
-		userProjects, err := dbModel.GetUserLocatedProjects(userID, userAsRoles)
+		userProjects, _, err := dbModel.GetUserLocatedProjects(userID, &api.UserInOrgUnitQuery{
+			Paging: types.Paging{
+				Page:     -1,
+				PageSize: -1,
+			},
+			UserAsRoles: userAsRoles,
+		}, false)
 		if err != nil {
 			return nil, fmt.Errorf("failed on query user %d located projects: %w", userID, err)
 		}
 
 		projectIDs := make([]types.UUID, len(userProjects))
+		projects := make([]*api.Project, len(userProjects))
 		for index, userProject := range userProjects {
 			projectIDs[index] = userProject.ID
+			projects[index] = &userProject.Project
 		}
 
-		var userQueues []*api.Queue
+		var userQueues []*api.UserQueue
 		if returnQueues {
-			userQueues, err = dbModel.GetUserLocatedQueues(userID, nil, projectIDs)
+			userQueues, _, err = dbModel.GetUserLocatedQueues(userID,
+				&api.UserInOrgUnitQuery{
+					Paging: types.Paging{
+						Page:     -1,
+						PageSize: -1,
+					},
+					Parents: projectIDs,
+				}, false)
 			if err != nil {
 				return nil, fmt.Errorf("failed on query user %d located queues: %w", userID, err)
 			}
 		}
-		result := ConvertToOrgUnitInTree(userProjects, userOrganizations, userQueues, returnFromTop)
+
+		queues := make([]*api.Queue, len(userQueues))
+		for index, userQueue := range userQueues {
+			queues[index] = &userQueue.Queue
+		}
+		result := ConvertToOrgUnitInTree(projects, organizations, queues, returnFromTop)
 
 		return result, nil
 	}

@@ -359,20 +359,11 @@ message GetUserQueueListRequest{
   //page request
   aipilot.v2.common.PagingRequest page = 2;
 
-  // caller MUST specify located project_id in header's Context.
-  // returned queue list is the queues list in the project
+  // caller MUST specify located project_id in header's Context to return the queues list in the project
+  // when not specified, return user's all queues
 
-  //status filter, filter by multiple status - multiple status are with "OR" relationships
-  repeated string status = 11 [
-    (validate.rules).repeated = {
-      items: {
-        string: {
-          in: ["active", "frozen", "deleting"]
-        }
-      },
-      ignore_empty: true
-    }
-  ];
+  bool return_user_roles = 11;
+  bool return_computing_quota = 12;
 }
 
 //UserQueueInfo
@@ -418,7 +409,9 @@ message UserProject{
 
 message UserOrganizationProjectList{
   OrgUnitInfo organization_info = 1;
-  repeated UserProject user_project_list = 2;
+  //user's role display name list in this organization
+  repeated string user_role_in_organization_list = 2;
+  repeated UserProject user_project_list = 3;
 }
 
 message UserProjectList{

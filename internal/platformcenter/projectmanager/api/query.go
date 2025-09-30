@@ -55,3 +55,10 @@ type MemberQuery struct {
 	UserID   int64
 	UserName string
 }
+
+// UserInOrgUnitQuery used to query user's org-units filtered by roles / parents
+type UserInOrgUnitQuery struct {
+	types.Paging
+	UserAsRoles []int64
+	Parents     []types.UUID
+}

@@ -123,7 +123,10 @@ func (s *OrganizationTestSuite) TestOrganization() {
 			}
 
 			if !test.organization.ID.IsEmpty() {
-				gotLocatedOrganizations, _ := pmDB.GetUserLocatedOrganizations(test.organization.Owner, nil)
+				gotLocatedOrganizations, _, _ := pmDB.GetUserLocatedOrganizations(test.organization.Owner,
+					&api.UserInOrgUnitQuery{
+						Paging: types.NewNoPaging(),
+					}, false)
 				inOrg := false
 				for _, org := range gotLocatedOrganizations {
 					if org.ID == test.organization.ID {
@@ -147,7 +150,10 @@ func (s *OrganizationTestSuite) TestOrganization() {
 				})
 				s.Equal(nil, gotErr)
 				s.True(total == 0)
-				gotLocatedOrganizations, _ = pmDB.GetUserLocatedOrganizations(test.organization.Owner, nil)
+				gotLocatedOrganizations, _, _ = pmDB.GetUserLocatedOrganizations(test.organization.Owner,
+					&api.UserInOrgUnitQuery{
+						Paging: types.NewNoPaging(),
+					}, false)
 				for _, org := range gotLocatedOrganizations {
 					s.NotEqual(org.ID, test.organization.ID)
 				}

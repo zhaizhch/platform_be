@@ -108,3 +108,46 @@ func (s *PlatformPMService) GetQueueMembers(ctx context.Context, request *pb.Get
 		},
 	}, nil
 }
+
+// GetUserQueueList get queues which the current user belongs to
+func (s *PlatformPMService) GetUserQueueList(
+	ctx context.Context,
+	request *pb.GetUserQueueListRequest,
+) (*pb.UserQueueList, error) {
+	userID, _, projectID, traceID := types.GetHeaderInfo(request.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+
+	queryParam := &api.UserInOrgUnitQuery{
+		Paging: types.NewPagingFromRequest(request.Page),
+	}
+	if !projectID.IsEmpty() {
+		// only query queues in the specified project
+		logger.Debugf("project_id is not specified, will query all queues of user %d", userID)
+		queryParam.Parents = append(queryParam.Parents, projectID)
+	}
+
+	// TODO lxj - add permission check logic
+
+	userQueues, total, err := s.pmDBModel.GetUserLocatedQueues(userID, queryParam, request.ReturnUserRoles)
+	if err != nil {
+		errMsg := fmt.Sprintf("failed on query user located queues DB operations: %s", err)
+		logger.Errorf(errMsg)
+		return nil, errorsrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
+	}
+	if total == 0 {
+		return &pb.UserQueueList{}, nil
+	}
+
+	// TODO lxj - call quota manager to get queues' available computing quota data - need confirm the data to show
+
+	return &pb.UserQueueList{
+		UserId: userID,
+		Page: &common.PagingInfo{
+			PageSize: queryParam.PageSize,
+			Page:     queryParam.Page,
+			Total:    total,
+		},
+		QueueInfoList: BuildUserQueueInfo(userQueues),
+	}, nil
+}

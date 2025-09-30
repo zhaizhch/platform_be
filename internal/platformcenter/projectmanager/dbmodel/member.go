@@ -9,84 +9,248 @@ import (
 	"gorm.io/gorm"
 )
 
-// GetUserLocatedOrganizations query user located organizations
-//   - userAsRoles filter the organizations that the user has any of the specified roles in it
-func (dbm *pmDBModel) GetUserLocatedOrganizations(userID int64, userAsRoles []int64) (
-	[]*api.Organization,
-	error,
-) {
-	tx := dbm.db.Model(&api.Organization{}).Select(`organizations.id, organizations.name, organizations.status`)
+func getAggStr(db *gorm.DB, colName string) string {
+	aggStr := fmt.Sprintf("STRING_AGG(%s::text, ',')", colName)
+	if db.Dialector.Name() == "sqlite" {
+		aggStr = fmt.Sprintf("GROUP_CONCAT(%s ',')", colName)
+	}
+	return aggStr
+}
 
-	// query organizations where user locates
-	if len(userAsRoles) > 0 {
-		// filter projects that user is with specified roles
-		tx = tx.Joins(`LEFT JOIN user_peer_relations up ON up.peer_type='organization' AND up.peer_id = organizations.id AND up.user_id = ? AND up.deleted_at IS NULL`, userID).
-			Joins(`INNER JOIN user_relation_roles ur ON ur.user_peer_relation_id = up.id AND ur.deleted_at IS NULL`).
-			Where("ur.role_id IN (?)", userAsRoles)
+// common query param
+type queryConfig struct {
+	tableStruct interface{}
+	tableName   string
+	peerType    string
+	parentField string
+}
+
+// queryUserLocatedEntities common query function used for querying user located organizations / projects / queues
+// return values:
+// - baseTx: the gorm.DB built with the query
+// - total: total numbers
+func (dbm *pmDBModel) queryUserLocatedEntities(
+	userID int64,
+	queryParam *api.UserInOrgUnitQuery,
+	returnRoles bool,
+	config queryConfig,
+) (baseTx *gorm.DB, total int64, err error) {
+	baseTx = dbm.db.Model(config.tableStruct)
+
+	// when need do the query with roles or return roles, need to query with the relation and role tables
+	if returnRoles || len(queryParam.UserAsRoles) > 0 {
+		baseTx = baseTx.Joins(`LEFT JOIN user_peer_relations up ON up.peer_type=? AND up.peer_id = `+config.tableName+`.id AND up.user_id = ? AND up.deleted_at IS NULL`,
+			config.peerType, userID).
+			Joins(`INNER JOIN user_relation_roles ur ON ur.user_peer_relation_id = up.id AND ur.deleted_at IS NULL`)
+		if len(queryParam.UserAsRoles) > 0 {
+			baseTx = baseTx.Where("ur.role_id IN (?)", queryParam.UserAsRoles)
+		}
 	} else {
-		tx = tx.Where("id IN (SELECT DISTINCT peer_id FROM user_peer_relations as ur WHERE ur.user_id = ? AND ur.peer_type = 'organization' AND ur.deleted_at IS NULL)", userID)
+		baseTx = baseTx.Where(config.tableName+".id IN (SELECT peer_id FROM user_peer_relations WHERE user_id = ? AND peer_type = ? AND deleted_at IS NULL)",
+			userID, config.peerType)
 	}
 
-	var organizations []*api.Organization
-	err := tx.Scan(&organizations).Error
+	if len(queryParam.Parents) > 0 {
+		baseTx = baseTx.Where(fmt.Sprintf("%s IN (?)", config.parentField), queryParam.Parents)
+	}
+	countTx := baseTx
+
+	err = countTx.Count(&total).Error
+	if err != nil {
+		return nil, 0, err
+	}
+	if total == 0 {
+		return baseTx, 0, nil
+	}
+
+	return baseTx, total, nil
+}
+
+func scanAndConvertEntities[Raw any, Target any](
+	db *gorm.DB,
+	tx *gorm.DB,
+	returnRoles bool,
+	tableName string,
+	convertFunc func(*Raw) *Target,
+) ([]*Target, error) {
+	var rawResults []*Raw
+	var err error
+
+	if returnRoles {
+		aggStr := getAggStr(db, "ur.role_id")
+		err = tx.Select(tableName + ".*, " + aggStr + " AS role_ids_str").
+			Group(tableName + ".id").
+			Scan(&rawResults).Error
+	} else {
+		err = tx.Scan(&rawResults).Error
+	}
+
 	if err != nil {
 		return nil, err
 	}
-	return organizations, nil
+
+	results := make([]*Target, len(rawResults))
+	for i, raw := range rawResults {
+		results[i] = convertFunc(raw)
+	}
+
+	return results, nil
+}
+
+type userOrganizationRaw struct {
+	api.Organization
+	RoleIDsStr string `gorm:"column:role_ids_str"`
+}
+
+// GetUserLocatedOrganizations query user located organizations
+//   - userAsRoles filter the organizations that the user has any of the specified roles in it
+func (dbm *pmDBModel) GetUserLocatedOrganizations(
+	userID int64,
+	queryParam *api.UserInOrgUnitQuery,
+	returnRoles bool,
+) ([]*api.UserOrganization, int64, error) {
+	config := queryConfig{
+		tableStruct: &api.Organization{},
+		tableName:   "organizations",
+		peerType:    "organization",
+	}
+
+	tx, total, err := dbm.queryUserLocatedEntities(userID, queryParam, returnRoles, config)
+	if err != nil {
+		return nil, 0, err
+	}
+	if total == 0 {
+		return nil, 0, nil
+	}
+
+	paging := queryParam.Paging
+	if paging.PageSize >= 0 && paging.Page >= 0 {
+		tx = tx.Offset(paging.Offset()).Limit(paging.LimitOrDefault(20))
+	}
+	tx = tx.Order("organizations." + getOrderSort(paging))
+
+	// query and convert to api.UserOrganization
+	userOrganizations, err := scanAndConvertEntities(
+		dbm.db,
+		tx,
+		returnRoles,
+		"organizations",
+		func(raw *userOrganizationRaw) *api.UserOrganization {
+			return &api.UserOrganization{
+				Organization: raw.Organization,
+				RoleIDs:      convertIntStringToSlice(raw.RoleIDsStr),
+			}
+		},
+	)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	return userOrganizations, total, nil
+}
+
+type userProjectRaw struct {
+	api.Project
+	RoleIDsStr string `gorm:"column:role_ids_str"`
 }
 
 // GetUserLocatedProjects query user located projects
-func (dbm *pmDBModel) GetUserLocatedProjects(userID int64, userAsRoles []int64) (
-	[]*api.Project,
-	error,
-) {
-	tx := dbm.db.Model(&api.Project{}).Select(`projects.id, projects.name, projects.organization_id, projects.status`)
-
+func (dbm *pmDBModel) GetUserLocatedProjects(
+	userID int64,
+	queryParam *api.UserInOrgUnitQuery,
+	returnRoles bool,
+) ([]*api.UserProject, int64, error) {
 	// query projects where user locates
 	// filter projects that user is with specified roles
-	if len(userAsRoles) > 0 {
-		tx = tx.Joins(`LEFT JOIN user_peer_relations up ON up.peer_type='project' AND up.peer_id = projects.id AND up.user_id = ? AND up.deleted_at IS NULL`, userID).
-			Joins(`INNER JOIN user_relation_roles ur ON ur.user_peer_relation_id = up.id AND ur.deleted_at IS NULL`).
-			Where("ur.role_id IN (?)", userAsRoles)
-	} else {
-		tx = tx.Where("projects.id IN ( SELECT DISTINCT peer_id FROM user_peer_relations as ur WHERE ur.user_id = ? AND ur.peer_type = 'project' AND ur.deleted_at IS NULL)", userID)
+	config := queryConfig{
+		tableStruct: &api.Project{},
+		tableName:   "projects",
+		peerType:    "project",
+		parentField: "projects.organization_id",
 	}
-
-	var projects []*api.Project
-	err := tx.Scan(&projects).Error
+	tx, total, err := dbm.queryUserLocatedEntities(userID, queryParam, returnRoles, config)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
+	}
+	if total == 0 {
+		return nil, 0, nil
 	}
 
-	return projects, nil
+	paging := queryParam.Paging
+	if paging.PageSize >= 0 && paging.Page >= 0 {
+		tx = tx.Offset(paging.Offset()).Limit(paging.LimitOrDefault(20))
+	}
+	tx = tx.Order("projects." + getOrderSort(paging))
+
+	// query and convert to api.UserProject
+	userProjects, err := scanAndConvertEntities(
+		dbm.db,
+		tx,
+		returnRoles,
+		"projects",
+		func(raw *userProjectRaw) *api.UserProject {
+			return &api.UserProject{
+				Project: raw.Project,
+				RoleIDs: convertIntStringToSlice(raw.RoleIDsStr),
+			}
+		},
+	)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	return userProjects, total, nil
+}
+
+type userQueueRaw struct {
+	api.Queue
+	RoleIDsStr string `gorm:"column:role_ids_str"`
 }
 
 // GetUserLocatedQueues query user located queues
 func (dbm *pmDBModel) GetUserLocatedQueues(
 	userID int64,
-	userAsRoles []int64,
-	parents []types.UUID,
-) ([]*api.Queue, error) {
-	tx := dbm.db.Model(&api.Queue{}).Select(`id, name, project_id, status`)
-
-	if len(userAsRoles) > 0 {
-		tx = tx.Joins(`LEFT JOIN user_peer_relations up ON up.peer_type='queue' AND up.peer_id = queues.id AND up.user_id = ? AND up.deleted_at IS NULL`, userID).
-			Joins(`INNER JOIN user_relation_roles ur ON ur.user_peer_relation_id = up.id AND ur.deleted_at IS NULL`).
-			Where("ur.role_id IN (?)", userAsRoles)
-	} else {
-		tx = tx.Where("queues.id IN ( SELECT DISTINCT peer_id FROM user_peer_relations as ur WHERE ur.user_id = ? AND  ur.peer_type = 'queue' AND ur.deleted_at IS NULL)", userID)
+	queryParam *api.UserInOrgUnitQuery,
+	returnRoles bool,
+) ([]*api.UserQueue, int64, error) {
+	config := queryConfig{
+		tableStruct: &api.Queue{},
+		tableName:   "queues",
+		peerType:    "queue",
+		parentField: "queues.project_id",
 	}
-	if len(parents) > 0 {
-		tx = tx.Where("queues.project_id IN (?)", parents)
-	}
-
-	var queues []*api.Queue
-	err := tx.Scan(&queues).Error
+	tx, total, err := dbm.queryUserLocatedEntities(userID, queryParam, returnRoles, config)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
+	}
+	if total == 0 {
+		return nil, 0, nil
 	}
 
-	return queues, nil
+	paging := queryParam.Paging
+	if paging.PageSize >= 0 && paging.Page >= 0 {
+		tx = tx.Offset(paging.Offset()).Limit(paging.LimitOrDefault(20))
+	}
+	tx = tx.Order("queues." + getOrderSort(paging))
+
+	// query and convert to api.UserQueue
+	userQueues, err := scanAndConvertEntities(
+		dbm.db,
+		tx,
+		returnRoles,
+		"queues",
+		func(raw *userQueueRaw) *api.UserQueue {
+			return &api.UserQueue{
+				Queue:   raw.Queue,
+				RoleIDs: convertIntStringToSlice(raw.RoleIDsStr),
+			}
+		},
+	)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	return userQueues, total, nil
 }
 
 // GetMemberList get the members of specific organization / project / queue

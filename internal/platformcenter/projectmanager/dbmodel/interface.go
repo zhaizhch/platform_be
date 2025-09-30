@@ -22,11 +22,23 @@ type ProjectManagementDBModel interface {
 	GetProjectsWithIDs(ids []types.UUID) ([]*api.SimplifiedOrgUnitInfo, error)
 
 	// GetUserLocatedOrganizations get user located organizations
-	GetUserLocatedOrganizations(userID int64, userAsRoles []int64) ([]*api.Organization, error)
+	GetUserLocatedOrganizations(
+		userID int64,
+		queryParam *api.UserInOrgUnitQuery,
+		returnRoles bool,
+	) ([]*api.UserOrganization, int64, error)
 	// GetUserLocatedProjects get user located projects
-	GetUserLocatedProjects(userID int64, userAsRoles []int64) ([]*api.Project, error)
+	GetUserLocatedProjects(
+		userID int64,
+		queryParam *api.UserInOrgUnitQuery,
+		returnRoles bool,
+	) ([]*api.UserProject, int64, error)
 	// GetUserLocatedQueues get user located queues
-	GetUserLocatedQueues(userID int64, userAsRoles []int64, parents []types.UUID) ([]*api.Queue, error)
+	GetUserLocatedQueues(
+		userID int64,
+		queryParam *api.UserInOrgUnitQuery,
+		returnRoles bool,
+	) ([]*api.UserQueue, int64, error)
 
 	// GetQueueList get queue list with query params
 	GetQueueList(queryParams *api.QueueQuery) ([]*api.QueueInfo, int64, error)
