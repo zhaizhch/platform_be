@@ -61,6 +61,7 @@ func JobMeta(baseModel *types.BaseModel, meta *domain.JobMeta) *pb.JobMeta {
 		QueueId:        meta.Ownership.QueueID.String(),
 		ProjectId:      meta.Ownership.ProjectID.String(),
 		OrganizationId: meta.Ownership.OrganizationID.String(),
+		ClusterId:      meta.Ownership.ClusterID.String(),
 		ResourceRefs:   VersionedResources(meta.ResourceRefs),
 		CreatedAt:      timestamppb.New(baseModel.CreatedAt),
 	}
@@ -115,12 +116,11 @@ func JobStatus(status *domain.JobStatus) *pb.JobStatus {
 		}
 	}
 	pbStatus := &pb.JobStatus{
-		State:          pb.JobState(pb.JobState_value[string(status.State)]),
-		DisplayState:   pb.JobState(pb.JobState_value[string(status.DisplayState)]),
+		State:          commonpb.JobState(commonpb.JobState_value[string(status.State)]),
+		StateReason:    status.StateReason,
+		StateMessage:   status.StateMessage,
+		ReadyReplicas:  status.ReadyReplicas,
 		OngoingScaleOp: ongoingScaleOp,
-		LatestOpId:     status.LatestOpID.String(),
-		LatestOpPhase:  pb.JobOperationPhase(pb.JobOperationPhase_value[string(status.LatestOpPhase)]),
-		LatestOpType:   pb.JobOperationType(pb.JobOperationType_value[string(status.LatestOpType)]),
 	}
 	if status.StartedAt != nil {
 		pbStatus.StartedAt = timestamppb.New(*status.StartedAt)
@@ -174,6 +174,7 @@ func JobMetaAPI(meta *pb.JobMeta) domain.JobMeta {
 			QueueID:        types.MustParseUUIDContainEmptyStr(meta.QueueId),
 			ProjectID:      types.MustParseUUIDContainEmptyStr(meta.ProjectId),
 			OrganizationID: types.MustParseUUIDContainEmptyStr(meta.OrganizationId),
+			ClusterID:      types.MustParseUUIDContainEmptyStr(meta.ClusterId),
 		},
 		ResourceRefs: VersionedResourcesAPI(meta.Id, meta.ResourceRefs),
 	}

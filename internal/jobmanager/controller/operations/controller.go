@@ -64,7 +64,9 @@ func (rc *opController) Name() string {
 // HandleJobOperation 异步处理任务操作
 func HandleJobOperation(op *domain.JobOperation) {
 	queue := globalOpController.getWorkerQueue(op.Metadata.JobID.String())
-	queue.Add(op)
+	if queue != nil {
+		queue.Add(op)
+	}
 }
 
 // Initialize use to setup controller
@@ -118,6 +120,9 @@ func (rc *opController) Run(stopCh <-chan struct{}) {
 }
 
 func (rc *opController) getWorkerQueue(key string) workqueue.TypedRateLimitingInterface[*domain.JobOperation] {
+	if rc.workerNum == 0 {
+		return nil
+	}
 	var hashVal hash.Hash32
 	var val uint32
 

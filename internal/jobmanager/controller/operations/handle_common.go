@@ -76,7 +76,7 @@ func (handler *commonOpHandler) UpdateStatusWithJobLock(
 // 调用本方法前先对job加锁
 func (handler *commonOpHandler) UpdateStatusTx(
 	op *domain.JobOperation,
-	jobF func(jobStatus *domain.Job),
+	jobF func(job *domain.Job),
 	opStatusF func(opStatus *domain.OperationStatus),
 ) (err error) {
 	job := op.Metadata.Job

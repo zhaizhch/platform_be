@@ -18,6 +18,14 @@ type FakeJobManager struct {
 	*mock.Mock
 }
 
+// DeleteWithScope implements jobmanager.JobManagerServiceClient.
+func (f *FakeJobManager) DeleteWithScope(ctx context.Context, //nolint // fake func
+	in *common.DeleteWithScopeRequest, //nolint // fake func
+	opts ...grpc.CallOption, //nolint // fake func
+) (*emptypb.Empty, error) {
+	return nil, nil
+}
+
 // NewFakeJobManager returns FakeJobManager
 func NewFakeJobManager() *FakeJobManager {
 	return &FakeJobManager{Mock: &mock.Mock{}}

@@ -12,6 +12,7 @@ import "aipilot/v2/common/header.proto";
 import "aipilot/v2/common/paging.proto";
 import "aipilot/v2/common/workload.proto";
 import "aipilot/v2/common/response.proto";
+import "aipilot/v2/common/pm_delete.proto";
 import "aipilot/v2/platformcenter/jobmanager/job.proto";
 import "aipilot/v2/platformcenter/jobmanager/pod.proto";
 
@@ -23,12 +24,14 @@ service JobManagerService {
   rpc ScaleJob(ScaleJobRequest) returns (google.protobuf.Empty);
   // StopJob 停止任务
   rpc StopJobs(StopJobsRequest) returns (aipilot.v2.common.BatchResponse);
-  // DeleteJobs 删除负载中的所以任务
+  // DeleteJobs 删除负载中的所有任务
   rpc DeleteJobs(DeleteJobsRequest) returns (aipilot.v2.common.BatchResponse);
   // GetJob 获取任务 
   rpc GetJob(GetJobRequest) returns (GetJobResponse);
   // ListJobs 查询任务
   rpc ListJobs(ListJobsRequest) returns (ListJobsResponse);
+  // DeleteWithScope 范围删除任务
+  rpc DeleteWithScope(aipilot.v2.common.DeleteWithScopeRequest) returns (google.protobuf.Empty);
  
   /* Pod related APIs */
   // ListPods 查询Pod
@@ -90,10 +93,11 @@ message DeleteJobsRequest {
   aipilot.v2.common.Header header = 1;
 
   // 负载类型, 不可空
-  aipilot.v2.common.WorkloadType workload_type = 11[(validate.rules).enum.defined_only = true];
+  // aipilot.v2.common.WorkloadType workload_type = 11[(validate.rules).enum.defined_only = true];
   // 负载id列表，uuid, 不可空
   repeated string workload_ids = 12 [(validate.rules).repeated.items.string = {uuid: true}];
   // 强制的，无论任务处于何状态都删除
+  // 强制删除效率较低，适用于删除用户等少数场景，负载侧请使用非强制方式删除任务
   bool forced = 13;
 }
 
@@ -128,14 +132,14 @@ message JobFilters {
   // 所有者id, uuid, 可选
   optional int64 owner_id = 1 [(validate.rules).int64.gt = 0];
   // 任务状态集合，可选
-  repeated JobState job_states = 2[(validate.rules).repeated.items.enum = {defined_only: true}];
-  // 是否仅返回活跃任务
+  repeated aipilot.v2.common.JobState job_states = 2[(validate.rules).repeated.items.enum = { defined_only: true, not_in: [0] }];
+  // 是否仅返回活跃(任务状态为：Scheduled/Starting/Running)任务
   bool active_only = 3;
   // 加速器型号，可选
   // 先注释掉，实现比较困难，也可能用不上
   // optional string accelerator_model = 4[(validate.rules).string.min_len = 1];
   // 负载类型，可选
-  optional aipilot.v2.common.WorkloadType workload_type = 5[(validate.rules).enum = {defined_only: true}];
+  optional aipilot.v2.common.WorkloadType workload_type = 5[(validate.rules).enum = { defined_only: true, not_in: [0] }];
   // 负载id列表，可选
   repeated string workload_ids = 6 [(validate.rules).repeated.items.string = {uuid : true}];
   // 组织id，可选
@@ -145,7 +149,7 @@ message JobFilters {
   // 队列id，可选
   optional string queue_id = 9 [(validate.rules).string = {uuid : true}];
   // 配额id，可选
-  optional string quota_id = 10 [(validate.rules).string = {uuid : true}];
+  // optional string quota_id = 10 [(validate.rules).string = {uuid : true}];
   // 优先级，可选
   optional string priority = 11 [ (validate.rules).string = {in : [ "high", "medium", "low" ]} ];
   // 引用资源（模型/数据集）ID，可选
@@ -155,7 +159,9 @@ message JobFilters {
   // 任务id列表，可选
   repeated string ids = 14 [(validate.rules).repeated.items.string = {uuid : true}];
   // 是否仅返回非静止任务
-  bool nonstatic_only = 15;
+  // bool nonstatic_only = 15;
+  // 平台id，可选
+  optional string cluster_id = 16 [(validate.rules).string = {uuid : true}];
 }
 
 // ListJobsResponse 查询任务响应
@@ -182,7 +188,7 @@ message PodFilters {
   // Pod所属任务id，可选
   optional string job_id = 1[(validate.rules).string = {uuid : true}];
   // Pod所属负载类型，可选
-  optional aipilot.v2.common.WorkloadType workload_type = 2[(validate.rules).enum = {defined_only: true}];
+  optional aipilot.v2.common.WorkloadType workload_type = 2[(validate.rules).enum = { defined_only: true, not_in: [0] }];
   // Pod所属负载id，可选
   optional string workload_id = 3[(validate.rules).string = {uuid : true}];
 }
@@ -220,8 +226,10 @@ message ListHotModelsRequest {
 
   // 统计时间范围：从当前时间回溯多少天至今
   // 典型值： 7 最近一周；30 最近一个月； 366 最近一年
+  // 默认值：30(天)
   optional int32 latest_days = 11[(validate.rules).int32.gte = 1];
   // 返回记录数上限，即返回top N的热门模型的N的值
+  // 默认值：20
   optional int32 limit_total = 12[(validate.rules).int32.gte = 1];
 }
 
@@ -240,37 +248,3 @@ message ModelAndCount {
   // 引用次数——有多少个任务(包括已经软删除的)引用了该模型
   int32 ref_count = 2;
 }
-
-message CreateQueueRequest {
-  aipilot.v2.common.Header header = 1;
-
-  // k8s cluster name
-  string native_cluster = 11;
-  // cluster id
-  string cluster_id = 12 [ (validate.rules).string = {ignore_empty : true, uuid : true} ];
-  // org id
-  string org_id = 13 [ (validate.rules).string = {ignore_empty : true, uuid : true} ];
-  // project id
-  string proj_id = 14 [ (validate.rules).string = {ignore_empty : true, uuid : true} ];
-  // queue name
-  string name = 15 [ (validate.rules).string = {ignore_empty : false, min_len : 1} ];
-  // description for the queue, this should be utf8 code
-  string description = 16;
-  // creator id
-  int64 creator_id = 17 [ (validate.rules).int64 = {gt : 0} ];
-  // creator name
-  string creator_name = 18;
-  // user list
-  repeated int64 users = 19 [ (validate.rules).repeated .min_items = 1 ];
-  // quota deserved info TODO: need add later(repeated meta)
-  // queue id
-  string queue_id = 20;
-}
-
-message CreateQueueResponse {
-  // return queue id
-  string queue_id = 1;
-  // return queue name
-  string queue_name = 2;
-}
-

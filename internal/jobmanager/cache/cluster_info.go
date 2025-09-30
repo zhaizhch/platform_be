@@ -33,6 +33,6 @@ type SchedulingQueueInfo struct {
 	// QueueID
 	QueueID types.QueueID
 	// QuotaID
-	QuotaID types.QuotaID
+	// QuotaID types.QuotaID
 	// AvailableQuotaInfo TODO: add quota related info later
 }

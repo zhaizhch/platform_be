@@ -30,11 +30,11 @@ message JobMeta {
   // 创建任务时调用方可以设置id，也可以不设置由jm自行生成，因此id是可空的
   string id = 1 [(validate.rules).string = {ignore_empty : true,uuid : true}];
   // 负载类型
-  aipilot.v2.common.WorkloadType workload_type = 2[(validate.rules).enum = {defined_only: true}];
+  aipilot.v2.common.WorkloadType workload_type = 2[(validate.rules).enum = { defined_only: true, not_in: [0] }];
   // 负载id
   string workload_id = 3 [(validate.rules).string = {uuid : true}];
   // 任务所占用配额的id，用于调度，只读属性
-  string quota_id = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // string quota_id = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
   // 任务优先级，用于调度
   string priority = 5 [ (validate.rules).string = {in : [ "high", "medium", "low" ]} ];
   // 任务创建时间(进入CREATED状态的时间)，只读
@@ -49,8 +49,10 @@ message JobMeta {
   string project_id = 13 [ (validate.rules).string = {ignore_empty : true, uuid : true} ];
   // 任务所属队列id，用于调度及查询，可空
   string queue_id = 14 [ (validate.rules).string = {ignore_empty : true, uuid : true} ];
+  // 任务所属平台id，用于查询，可空
+  string cluster_id = 15 [ (validate.rules).string = {ignore_empty : true, uuid : true} ];
   // 任务引用的资源(数据集/模型)列表，用于查询，可空
-  repeated VersionedResource resource_refs = 15;
+  repeated VersionedResource resource_refs = 16;
 }
 
 // 有版本的资源
@@ -60,15 +62,17 @@ message VersionedResource {
   // 版本id
   string version_id = 2 [(validate.rules).string = {uuid : true}];
   // 资源类型
-  VersionedResourceType resource_type = 3 [(validate.rules).enum = {defined_only: true}];
+  VersionedResourceType resource_type = 3 [(validate.rules).enum = { defined_only: true, not_in: [0] }];
 }
 
 // 资源类型
 enum VersionedResourceType {
+  // 未指定
+  RESOURCE_TYPE_UNSPECIFIED = 0;
   // 模型
-  MODEL = 0;
+  MODEL = 1;
   // 数据集
-  DATASET = 1;
+  DATASET = 2;
 }
 
 // JobSpec 任务规格
@@ -79,27 +83,10 @@ message JobSpec {
   repeated WrappedK8sObject k8s_objects = 2 [(validate.rules).repeated.min_items = 1];
 }
 
-// RoleResourceRequirements 角色所需申请的资源
-// accelerator_model, accelerator_count, cpu_cores和memory_mib为单个副本所需资源
-// 角色所需总资源量为:单个副本所需资源*副本数量
-// message RoleResourceRequirements {
-//   // 加速器类型，可空
-//   // 为空表示不使用加速器
-//   string accelerator_model = 1[(validate.rules).string = {max_len: 100}];
-//   // 加速器数量
-//   int32 accelerator_count = 2[(validate.rules).int32.gte = 0];
-//   // cpu核心数
-//   int32 cpu_cores = 3[(validate.rules).int32.gt = 0];
-//   // 内存，单位MiB，不超过1PiB
-//   int32 memory_mib = 4[(validate.rules).int32 = {gt:0, lte: 1073741824}];
-//   // 副本数量
-//   int32 replicas = 5;
-// }
-
 // WrappedK8sObject 封装k8s对象
 message WrappedK8sObject {
   // 对象类型
-  JobK8sObjectType type = 1[(validate.rules).enum = {defined_only: true}];
+  JobK8sObjectType type = 1[(validate.rules).enum = { defined_only: true, not_in: [0] }];
   // 是否核心对象
   // 原则上，pod或能够直接引起k8s创建pod的对象，请设置为核心对象
   // 当jm从k8s上同步k8s对象状态，发现核心对象不可用(进入已完成/成功/失败等状态，或对象已不存在等情况)时，将主动终止任务
@@ -112,49 +99,24 @@ message WrappedK8sObject {
 // JobStatus 任务状况
 message JobStatus {
   // 任务状态
-  JobState state = 1[(validate.rules).enum.defined_only = true];
-  // 展示状态
-  JobState display_state = 2[(validate.rules).enum.defined_only = true];
-  // 当任务处于COMPLETING或COMPLETED时，本属性指出任务完成的原因，例如:成功，失败等
-  // 已修改任务状态机，拆分COMPLETED状态为SUCCEEDED/FAILED，不再需要属性complete_reason
-  // optional string complete_reason = 2[ (validate.rules).string = {in : [ "SUCCESS", "FAIL" ]} ];
+  aipilot.v2.common.JobState state = 1[(validate.rules).enum.defined_only = true];
   // 正在进行中的扩缩容操作
   optional JobScaleOperation ongoing_scale_op = 3;
-  string latest_op_id = 4;
-  JobOperationType latest_op_type = 5;
-  JobOperationPhase latest_op_phase = 6;
+  // 状态原因，较简短
+  string state_reason = 4;
+  // 状态消息
+  string state_message = 5;
+  // 已就续副本数
+  int32 ready_replicas = 6;
   // 任务开始时间(进入SCHEDULED状态的时间)，只读
   google.protobuf.Timestamp started_at = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
   // 任务结束时间(进入COMPLETED或STOPPED状态的时间)，只读
   google.protobuf.Timestamp finished_at = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
-// 负载类型
-// todo: 废弃，common下的定义
-// enum WorkloadType {
-//   // 1.6版的训练任务
-//   TRAINING = 0;
-//   // 1.6版的推理服务
-//   INFER = 1;
-//   // 数据集预处理
-//   DS_PREPROCESS = 2;
-//   // 分布式推理
-//   DISTRIBUTED_INFER = 3;
-//   // 批量推理
-//   BATCH_INFER = 4;
-// }
-
-// 任务优先级
-// todo: 废弃，改用qm定义的优先级
-// enum JobPriority {
-//   LOW = 0;
-//   MEDIUM = 1;
-//   HIGH = 2;
-// }
-
 // 任务k8s对象类型
 enum JobK8sObjectType {
-  UNSPECIFIED = 0;
+  K8S_OBJECT_TYPE_UNSPECIFIED = 0;
   // 以下为k8s原生对象
   // "k8s.io/api/core/v1"包中的Pod
   POD = 1;
@@ -186,49 +148,6 @@ enum JobK8sObjectType {
   HTTP_ROUTER = 18;
 }
 
-// 任务状态
-enum JobState {
-  // 已创建，初始态
-  CREATED = 0;
-  // 等待中
-  // 等待qm分配配额
-  PENDING = 1;
-  // 已调度
-  // qm已分配配额
-  SCHEDULED = 2;
-  // 启动中
-  // 已在k8s中创建任务关联的所有k8s对象
-  STARTING = 3;
-  // 运行中
-  // 至少一个副本正在运行或提供服务中
-  RUNNING = 4;
-  // 不可用
-  // 没有副本可用
-  // 好像讨论说去掉这个状态？由推理服务自行判断可用性
-  // UNAVAILABLE = 5;
-  // 停止中
-  // 与完成中的区别：收到用户的停止操作进入此状态
-  // 已提交对k8s中任务关联的所有k8s对象的删除请求
-  STOPPING = 6;
-  // 已停止，静止态
-  // k8s中任务关联的所有k8s对象已删除，任务的配额已释放
-  STOPPED = 7;
-  // 已成功，静止态
-  // 已提交对k8s中任务关联的所有k8s对象的删除请求
-  SUCCEEDED = 8;
-  // 已失败，静止态
-  // k8s中任务关联的所有k8s对象已删除，任务的配额已释放
-  FAILED = 9;
-  // 已删除，终止态
-  // db中任务记录已删除(软删除)
-  DELETED = 10;
-  // 成功终止中
-  // 需要增加此状态，以表示k8s层面任务已完成，但controller还需释放配额(异步)的中间状态
-  SUCCEEDING = 11;
-  // 失败终止中
-  // 需要增加此状态，以表示k8s层面任务已完成，但controller还需释放配额(异步)的中间状态
-  FAILING = 12;
-}
 
 // 任务操作的类型
 enum JobOperationType {
