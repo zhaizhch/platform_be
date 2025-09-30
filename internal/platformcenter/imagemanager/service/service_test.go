@@ -48,8 +48,8 @@ func (f *fakeInternalService) UpdateImageMetadata(_ types.UUID, _ *string, _ []*
 	return nil
 }
 
-func (f *fakeInternalService) DeleteImage(_ types.UUID) (string, error) {
-	return "", nil
+func (f *fakeInternalService) DeleteImage(_ types.UUID) (string, codes.ErrorCode, error) {
+	return "", codes.ErrorCode{}, nil
 }
 
 func (f *fakeInternalService) GetFQIN(_ types.UUID) (string, error) {
@@ -194,11 +194,6 @@ func TestService_UnimplementedRPCs_NoPanic_Coverage(t *testing.T) {
 	// ListImages
 	if resp, err := svc.ListImages(context.Background(), &proto.ListImagesRequest{}); resp != nil || err != nil {
 		t.Fatalf("ListImages should return (nil, nil) for unimplemented: resp=%v err=%v", resp, err)
-	}
-
-	// DeleteImage
-	if resp, err := svc.DeleteImage(context.Background(), &proto.DeleteImageRequest{}); resp != nil || err != nil {
-		t.Fatalf("DeleteImage should return (nil, nil) for unimplemented: resp=%v err=%v", resp, err)
 	}
 
 	// CleanupImages

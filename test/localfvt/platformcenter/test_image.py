@@ -177,4 +177,16 @@ class TestImageService:
         assert resp.fqin is not None, f"expected fqin field to be present, got: {resp}"
         print(f"GetImageFQIN returned: '{resp.fqin}'")
 
+        print("✓ Full lifecycle test passed: create, get and GetImageFQIN operations succeeded")
+
+        # 4. 删除镜像测试
+        print("\n=== 删除镜像测试 ===")
+        delete_url = f"/api/v2/images/{created_image_id}"
+        print(f"Sending DELETE request to: {delete_url}")
+
+        del_status, _, _ = client.delete(delete_url, headers=headers)
+
+        assert del_status == 200, f"Expected status 200 for delete, but got {del_status}"
+        print(f"✓ Image deleted successfully: {created_image_id}")
+
         print("\n\n✓ Full image lifecycle tests passed")

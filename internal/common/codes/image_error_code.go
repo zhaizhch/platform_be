@@ -42,9 +42,44 @@ var (
 		codes.DeadlineExceeded,
 		http.StatusRequestTimeout,
 	)
+	// ImageNotInActiveOrFailedState image not in active or failed state
+	ImageNotInActiveOrFailedState = Factory.RegisterCode(
+		"090106",
+		"ImageNotInActiveOrFailedState",
+		codes.InvalidArgument,
+		http.StatusBadRequest,
+	)
+	// ImageNotCustom image not custom type
+	ImageNotCustom = Factory.RegisterCode(
+		"090107",
+		"ImageNotCustom",
+		codes.InvalidArgument,
+		http.StatusBadRequest,
+	)
+	// ImageLabelDeleteFailed failed to delete image labels
+	ImageLabelDeleteFailed = Factory.RegisterCode(
+		"090108",
+		"ImageLabelDeleteFailed",
+		codes.Internal,
+		http.StatusInternalServerError,
+	)
+	// ImageOperationCreateFailed failed to create image operation
+	ImageOperationCreateFailed = Factory.RegisterCode(
+		"090109",
+		"ImageOperationCreateFailed",
+		codes.Internal,
+		http.StatusInternalServerError,
+	)
+	// ImageStatusUpdateFailed failed to update image status
+	ImageStatusUpdateFailed = Factory.RegisterCode(
+		"090110",
+		"ImageStatusUpdateFailed",
+		codes.Internal,
+		http.StatusInternalServerError,
+	)
 	// GetFQINFailed failed to get image FQIN
 	GetFQINFailed = Factory.RegisterCode(
-		"090106",
+		"090111",
 		"GetFQINFailed",
 		codes.Internal,
 		http.StatusInternalServerError,
