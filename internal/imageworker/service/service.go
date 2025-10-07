@@ -138,31 +138,32 @@ func (s *Service) processMessage(msg []byte) error {
 	}
 
 	// 根据操作类型调用相应的处理函数
+	payload := map[string]interface{}{
+		"image_id":      message.ImageID,
+		"operation_id":  message.OperationID,
+		"internal_fqin": message.InternalFQIN,
+		"external_fqin": message.ExternalFQIN,
+		"trace_id":      message.TraceID,
+	}
+	payloadBytes, err := json.Marshal(payload)
+	if err != nil {
+		zap.S().Errorf("Failed to marshal payload: %v", err)
+		return err
+	}
+	ctx := context.Background()
 	switch message.OperationType {
 	case "import":
-		// 构建payload
-		payload := map[string]interface{}{
-			"image_id":      message.ImageID,
-			"operation_id":  message.OperationID,
-			"internal_fqin": message.InternalFQIN,
-			"external_fqin": message.ExternalFQIN,
-			"trace_id":      message.TraceID,
-		}
-
-		payloadBytes, err := json.Marshal(payload)
-		if err != nil {
-			zap.S().Errorf("Failed to marshal payload: %v", err)
-			return err
-		}
-
-		// 调用内部服务的handleImport
-		ctx := context.Background()
 		err = s.internalService.HandleOperation(ctx, internalservice.OperationImport, payloadBytes)
 		if err != nil {
 			zap.S().Errorf("Failed to handle import operation: %v", err)
 			return err
 		}
-
+	case "delete":
+		err = s.internalService.HandleOperation(ctx, internalservice.OperationDelete, payloadBytes)
+		if err != nil {
+			zap.S().Errorf("Failed to handle delete operation: %v", err)
+			return err
+		}
 	default:
 		zap.S().Warnf("Unknown operation type: %s", message.OperationType)
 	}

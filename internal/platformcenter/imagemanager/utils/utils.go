@@ -353,3 +353,33 @@ func SendMessage(mqClient mq.PlatformMQ, message []byte) error {
 
 	return nil
 }
+
+// ParseFQIN 解析镜像的完全限定名称(FQIN): registry/project/repository:tag
+// 返回解析出的 registry、repository 和 tag，如果格式不合法则返回错误。
+func ParseFQIN(fqin string) (registry, repository, tag string, err error) {
+	firstSlash := -1
+	for i := 0; i < len(fqin); i++ {
+		if fqin[i] == '/' {
+			firstSlash = i
+			break
+		}
+	}
+	if firstSlash == -1 {
+		return "", "", "", fmt.Errorf("invalid FQIN format: %s", fqin)
+	}
+	registry = fqin[:firstSlash]
+	repoTag := fqin[firstSlash+1:]
+	lastColon := -1
+	for i := len(repoTag) - 1; i >= 0; i-- {
+		if repoTag[i] == ':' {
+			lastColon = i
+			break
+		}
+	}
+	if lastColon == -1 {
+		return "", "", "", fmt.Errorf("invalid FQIN format, missing tag: %s", fqin)
+	}
+	repository = repoTag[:lastColon]
+	tag = repoTag[lastColon+1:]
+	return registry, repository, tag, nil
+}
