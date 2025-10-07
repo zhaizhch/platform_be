@@ -43,9 +43,9 @@ type ImageFilter struct {
 	SourceType models.SourceType // 来源类型
 	UsedFor    models.Bit16      // 用途位掩码
 	Status     models.Status     // 状态
-	OwnerType  types.OwnerType   // 所有者类型
-	OwnerID    string            // 所有者 ID
-	ProjectID  types.UUID        // 项目 ID
+	OwnerTypes []types.OwnerType // 所有者类型（多值）
+	OwnerIDs   []string          // 所有者 ID（多值）
+	ProjectIDs []types.UUID      // 项目 ID（多值）
 	Labels     []LabelFilter     // 标签过滤条件
 }
 
@@ -204,8 +204,74 @@ func (r *imageRepository) DeleteLabelsForImage(imageID types.UUID) error {
 
 // List 列表查询，支持基本过滤与分页。会返回匹配记录列表和总数。
 func (r *imageRepository) List(filter *ImageFilter, offset, limit int) ([]*models.Image, int, error) { //nolint // TODO item
-	// TODO: 实现获取列表逻辑
-	return nil, 0, errors.New("not implemented yet")
+	db := r.db.Model(&models.Image{})
+
+	// 只查未软删除的镜像
+	db = db.Where("deleted_at IS NULL")
+
+	if filter == nil {
+		return r.listExecute(db, offset, limit)
+	}
+
+	if filter.Name != "" {
+		db = db.Where("name LIKE ?", "%"+filter.Name+"%")
+	}
+	if filter.Type != 0 {
+		db = db.Where("type = ?", filter.Type)
+	}
+	if filter.SourceType != 0 {
+		db = db.Where("source_type = ?", filter.SourceType)
+	}
+	if filter.UsedFor != 0 {
+		db = db.Where("used_for & ? <> 0", filter.UsedFor)
+	}
+	if filter.Status != 0 {
+		db = db.Where("status = ?", filter.Status)
+	}
+	if len(filter.OwnerTypes) > 0 {
+		db = db.Where("owner_type IN ?", filter.OwnerTypes)
+	}
+	if len(filter.OwnerIDs) > 0 {
+		db = db.Where("owner_id IN ?", filter.OwnerIDs)
+	}
+	if len(filter.ProjectIDs) > 0 {
+		var projectIDStrs []string
+		for _, pid := range filter.ProjectIDs {
+			projectIDStrs = append(projectIDStrs, pid.String())
+		}
+		db = db.Where("project_id IN ?", projectIDStrs)
+	}
+	// 标签过滤
+	for _, lf := range filter.Labels {
+		if lf.Match == Exists {
+			db = db.Where(
+				"EXISTS (SELECT 1 FROM image_labels WHERE image_labels.image_id = images.id AND "+
+					"image_labels.key = ?)",
+				lf.Key,
+			)
+		} else if lf.Match == Exact {
+			db = db.Where(
+				"EXISTS (SELECT 1 FROM image_labels WHERE image_labels.image_id = images.id AND "+
+					"image_labels.key = ? AND image_labels.value = ?)",
+				lf.Key, lf.Value,
+			)
+		}
+	}
+
+	return r.listExecute(db, offset, limit)
+}
+
+// listExecute runs the query with pagination and returns images and total count.
+func (r *imageRepository) listExecute(db *gorm.DB, offset, limit int) ([]*models.Image, int, error) {
+	var images []*models.Image
+	if err := db.Offset(offset).Limit(limit).Find(&images).Error; err != nil {
+		return nil, 0, err
+	}
+	var total int64
+	if err := db.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	return images, int(total), nil
 }
 
 // GetFQIN 仅返回镜像的 FQIN 字段。

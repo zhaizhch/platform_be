@@ -79,7 +79,7 @@ var (
 	)
 	// GetFQINFailed failed to get image FQIN
 	GetFQINFailed = Factory.RegisterCode(
-		"090111",
+		"090112",
 		"GetFQINFailed",
 		codes.Internal,
 		http.StatusInternalServerError,
