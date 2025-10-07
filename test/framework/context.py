@@ -109,6 +109,15 @@ class GlobalContext:
                 time.sleep(0.5)
 
     def destroy(self):
+        # 清理所有 baseenv 中的实例
+        for _, benv in self._baseenvs.items():
+            for _, inst in benv._instances.items():
+                try:
+                    inst.destroy()
+                except Exception as e:
+                    print(f"Warning: Failed to destroy instance {inst}: {e}")
+            benv._instances = {}
+
         self._lock.release()
         self._join_all_session()
 
