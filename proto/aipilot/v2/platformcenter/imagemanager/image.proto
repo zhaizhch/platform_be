@@ -291,9 +291,23 @@ message ListImagesRequest {
   string source_type = 13; // 根据镜像来源筛选
   string used_for = 14; // 根据镜像用途筛选
   string status = 15; // 根据镜像状态筛选
-  string owner_type = 16; // 根据所有者类型筛选
-  string owner_id = 17; // 根据所有者ID筛选
-  repeated LabelFilter labels = 18; // 根据标签筛选
+  repeated LabelFilter labels = 16; // 根据标签筛选
+
+  // 模式，从Query中获取
+  // 用户模式下，列出镜像的范围如下，在此范围下执行上面的过滤条件：
+  // - 项目下用户个人镜像，即OwnerID为用户ID、OwnerType为user的镜像且ProjectID为Header中的ProjectID的镜像
+  // - 项目共享镜像，即OwnerID为Header中的ProjectID、OwnerType为project的镜像
+  // - 组织共享镜像，即OwnerType为organization、OwnerID为Header中的OrganizationID的镜像
+  // - 平台共享镜像，即OwnerType为platform的镜像（包含平台内置镜像type为stock）
+  // 用户控制台模式下，列出镜像的范围如下，在此范围下执行上面的过滤条件：
+  // - 如果Header中指定了ProjectID，则列出项目下用户个人镜像和项目共享镜像
+  // - 如果Header中未指定ProjectID，指定了OrganizationID，则列出组织下所有的用户个人镜像和用户所在项目的项目共享镜像，以及组织共享镜像
+  // - 如果Header中未指定ProjectID和OrganizationID，则列出平台下所有的用户个人镜像和用户所在项目的项目共享镜像，以及用户所在所有组织的组织共享镜像和平台共享镜像
+  // 管理员模式下，列出镜像的范围如下，在此范围下执行上面的过滤条件：
+  // - 如果Header中指定了ProjectID，且用户为该项目的管理员，则列出该项目下的所有镜像
+  // - 如果Header中未指定ProjectID，指定了OrganizationID，且用户为该组织的管理员，则列出该组织下的所有组织共享镜像
+  // - 如果Header中未指定ProjectID和OrganizationID，且用户为平台管理员，则列出所有的平台共享镜像
+  string mode = 17; // 模式：user(用户模式)、console(控制台模式)、admin(管理员模式)，默认user
 }
 
 // 列出镜像响应
