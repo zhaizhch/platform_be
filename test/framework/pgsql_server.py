@@ -75,7 +75,8 @@ class PgsqlServer(instance.Instance):
             "POSTGRES_PASSWORD": str(self._password),
             "PGDATA": "/var/lib/postgresql/data"
         }
-        vols = None
+        # 使用空的 volumes 配置，容器删除时会自动清理关联的 volumes
+        volumes = {}
 
         logging.info(f"start docker command: "
                      f"name:{self._container_name}, "
@@ -89,7 +90,7 @@ class PgsqlServer(instance.Instance):
             image=self._image,
             ports={'5432/tcp': str(self._port)},
             labels=labels, environment=envs,
-            volumes=vols,
+            volumes=volumes,  # 使用空的 volumes 配置
             detach=True)
 
         wait_pg_ready("localhost", self._port, "postgres", self._password, "postgres")
@@ -99,11 +100,20 @@ class PgsqlServer(instance.Instance):
         if self._container is None:
             return
 
-        if self._container.status != "exited":
-            self._container.stop(timeout=5)
-        self._container.remove(v=True)
-
-        self._container = None
+        try:
+            if self._container.status != "exited":
+                self._container.stop(timeout=5)
+            # 使用 v=True 参数来删除容器时同时删除关联的 volumes
+            self._container.remove(v=True)
+        except Exception as e:
+            # 如果正常删除失败，尝试强制删除
+            try:
+                self._container.remove(force=True, v=True)
+            except Exception:
+                # 如果强制删除也失败，记录错误但继续
+                print(f"Warning: Failed to remove PostgreSQL container {self._container_name}: {e}")
+        finally:
+            self._container = None
 
 
 class PgsqlDatabase(instance.Instance, instance.Resetable):

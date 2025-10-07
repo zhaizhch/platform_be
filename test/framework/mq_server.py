@@ -130,6 +130,8 @@ class MqServer(instance.Instance, instance.Startable, instance.Resetable):
                 image=self._image,
                 ports={'5672/tcp': self._port, '15672/tcp': self._management_port},
                 labels=labels, environment=envs,
+                # 使用 tmpfs 来覆盖镜像默认的 volumes，避免创建持久化卷
+                tmpfs={'/var/lib/rabbitmq': ''},  # RabbitMQ 数据目录
                 detach=True)
             logging.info(f"RabbitMQ container started: {self._container.id}")
         except Exception as e:
@@ -254,11 +256,18 @@ class MqServer(instance.Instance, instance.Startable, instance.Resetable):
                 logging.info(f"Stopping RabbitMQ container: {self._container_name}")
                 self._container.stop(timeout=30)  # Reduced timeout to 30 seconds
             logging.info(f"Removing RabbitMQ container: {self._container_name}")
-            self._container.remove()
+            # 使用 v=True 参数来删除容器时同时删除关联的 volumes
+            self._container.remove(v=True)
         except Exception as e:
-            logging.error(f"Error stopping RabbitMQ container: {e}")
-
-        self._container = None
+            # 如果正常删除失败，尝试强制删除
+            try:
+                logging.warning(f"Normal removal failed, trying force removal: {e}")
+                self._container.remove(force=True, v=True)
+            except Exception as force_error:
+                # 如果强制删除也失败，记录错误但继续
+                logging.error(f"Failed to remove RabbitMQ container {self._container_name}: {force_error}")
+        finally:
+            self._container = None
 
     def create_exposes(self) -> dict[str, exp.Expose]:
         return {}
