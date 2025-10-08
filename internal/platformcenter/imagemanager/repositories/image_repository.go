@@ -30,6 +30,8 @@ type ImageRepository interface {
 	List(filter *ImageFilter, offset, limit int) ([]*models.Image, int, error)
 	// GetFQIN 仅返回镜像的 FQIN 字段。
 	GetFQIN(id types.UUID) (string, error)
+	// ExistsByFQIN 检查指定 FQIN 的镜像是否存在（未被软删除）。
+	ExistsByFQIN(fqin string) (bool, error)
 	// SetStatus 更新镜像状态（原 utils.SetImageStatus 的下沉实现）
 	SetStatus(id types.UUID, status models.Status) error
 	// Label related operations (moved from LabelRepository)
@@ -245,7 +247,7 @@ func (r *imageRepository) List(filter *ImageFilter, offset, limit int) ([]*model
 		for _, pid := range filter.ProjectIDs {
 			projectIDStrs = append(projectIDStrs, pid.String())
 		}
-		db = db.Where("project_id IN ?", projectIDStrs)
+		db = db.Where("project_id IN ? OR project_id IS NULL", projectIDStrs)
 	}
 	// 标签过滤
 	for _, lf := range filter.Labels {
@@ -300,6 +302,21 @@ func (r *imageRepository) GetFQIN(id types.UUID) (string, error) {
 	return fqin, nil
 }
 
+// ExistsByFQIN 检查指定 FQIN 的镜像是否存在且未被软删除。
+func (r *imageRepository) ExistsByFQIN(fqin string) (bool, error) {
+	if fqin == "" {
+		return false, errors.New("fqin is empty")
+	}
+	var tmp int
+	err := r.db.Raw(`
+		SELECT 1
+		FROM images
+		WHERE fqin = ? AND deleted_at IS NULL
+		LIMIT 1
+	`, fqin).Scan(&tmp).Error
+	return err == nil && tmp == 1, err
+}
+
 // SetStatus 更新镜像状态，查找镜像并保存新的状态。
 func (r *imageRepository) SetStatus(id types.UUID, status models.Status) error {
 	if id.IsEmpty() {
@@ -310,6 +327,13 @@ func (r *imageRepository) SetStatus(id types.UUID, status models.Status) error {
 		return fmt.Errorf("failed to find image: %w", err)
 	}
 	image.Status = status
+	// 更新状态时也更新 UpdatedAt 字段
+	image.UpdatedAt = time.Now()
+	// 如果状态变为 deleted，则设置 DeletedAt 字段
+	if status == models.Deleted {
+		now := time.Now()
+		image.DeletedAt = &now
+	}
 	if err := r.Update(image); err != nil {
 		return fmt.Errorf("failed to update image status: %w", err)
 	}

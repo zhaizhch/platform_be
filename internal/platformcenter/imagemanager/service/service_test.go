@@ -73,10 +73,16 @@ func (f *fakeInternalService) SetOperationStatus(_ string, _ models.OpStatus, _ 
 	return nil
 }
 
-// 实现 InternalService 接口缺失的方法
 func (f *fakeInternalService) GetLabelsForImage(_ types.UUID) ([]*models.ImageLabel, error) {
-	// 可根据测试需要返回自定义标签或 nil
 	return nil, nil
+}
+
+func (f *fakeInternalService) ExistsByFQIN(_ string) (bool, error) {
+	return false, nil
+}
+
+func (f *fakeInternalService) CreateImageFromShare(newImage *models.Image, _ []*models.ImageLabel, _ types.UUID) (*models.Image, string, error) {
+	return newImage, "op-id", nil
 }
 
 type errGeneric string

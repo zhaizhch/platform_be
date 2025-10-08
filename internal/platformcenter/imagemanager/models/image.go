@@ -141,3 +141,17 @@ type Image struct {
 	UpdatedAt      time.Time       `gorm:"type:timestamptz;default:current_timestamp"` // 更新时间
 	DeletedAt      *time.Time      `gorm:"type:timestamptz"`                           // 删除时间（软删除）
 }
+
+// Clone 返回当前镜像的元数据深拷贝（不带ID/时间等，仅用于新镜像创建）。
+func (img *Image) Clone() *Image {
+	if img == nil {
+		return nil
+	}
+	clone := *img
+	clone.ID = types.NewUUID()
+	clone.CreatedAt = time.Now()
+	clone.UpdatedAt = time.Now()
+	clone.DeletedAt = nil
+	// 其他字段按需重置
+	return &clone
+}

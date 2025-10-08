@@ -16,6 +16,10 @@ import (
 // fakeImageRepo implements repositories.ImageRepository for tests.
 type fakeImageRepo struct{}
 
+func (f *fakeImageRepo) ExistsByFQIN(_ string) (bool, error) {
+	return false, nil
+}
+
 var (
 	successID   = types.MustParseUUID("00000000-0000-0000-0000-000000000001")
 	dbErrID     = types.MustParseUUID("00000000-0000-0000-0000-000000000002")
@@ -188,6 +192,10 @@ func TestGetFQIN_NotFound(t *testing.T) {
 
 // ---- SQLMock-backed repo to drive CreateImage paths ----
 type sqlmockImageRepo struct{ db *gorm.DB }
+
+func (r *sqlmockImageRepo) ExistsByFQIN(_ string) (bool, error) {
+	return false, nil
+}
 
 func newSQLMockImageRepo(t *testing.T) (*sqlmockImageRepo, sqlmock.Sqlmock) {
 	sqlDB, mock, err := sqlmock.New()
