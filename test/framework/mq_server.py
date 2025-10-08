@@ -68,9 +68,34 @@ class MqServer(instance.Instance, instance.Startable, instance.Resetable):
     def start(self):
         """ start the RabbitMQ server """
 
+        labels, envs = self._build_labels_and_envs()
+
+        logging.info(f"Starting RabbitMQ container: {self._container_name}")
+        logging.info(f"Image: {self._image}")
+        logging.info(f"Ports: AMQP={self._port}, Management={self._management_port}")
+
+        self._ensure_image()
+
+        max_attempts = 3
+        for attempt in range(1, max_attempts + 1):
+            logging.info(f"Startup attempt {attempt}/{max_attempts}")
+            self._remove_existing_container()
+            self._run_container(labels, envs)
+
+            if not self._stabilize_container(seconds=5):
+                continue
+
+            if not self._wait_running(timeout_seconds=30):
+                continue
+
+            if self._wait_ready(labels, envs, allow_one_restart=True):
+                return
+
+        raise Exception("RabbitMQ server failed to start after retries")
+
+    def _build_labels_and_envs(self):
         expired = datetime.datetime.now() + datetime.timedelta(seconds=2*3600)
         expired_time = str(datetime.datetime.timestamp(expired))
-
         login_user = pwd.getpwuid(os.getuid())[0]
         labels = {
             "port": str(self._port),
@@ -80,171 +105,164 @@ class MqServer(instance.Instance, instance.Startable, instance.Resetable):
             "password": self._password,
             "expired": expired_time
         }
-
         envs = {
             "RABBITMQ_DEFAULT_USER": str(self._username),
             "RABBITMQ_DEFAULT_PASS": str(self._password)
         }
+        return labels, envs
 
-        logging.info(f"Starting RabbitMQ container: {self._container_name}")
-        logging.info(f"Image: {self._image}")
-        logging.info(f"Ports: AMQP={self._port}, Management={self._management_port}")
-
-        # Check if image exists locally, if not, pull it
+    def _ensure_image(self):
         try:
             logging.info(f"Checking for image: {self._image}")
             self._docker_cli.images.get(self._image)
             logging.info(f"Image {self._image} found locally")
+            return
         except docker.errors.ImageNotFound:
             logging.info(f"Image {self._image} not found locally, pulling...")
-            try:
-                # Pull the image with progress tracking
-                for line in self._docker_cli.api.pull(self._image, stream=True, decode=True):
-                    if 'status' in line:
-                        logging.info(f"Pulling image {self._image}: {line['status']}")
-                        if 'progress' in line:
-                            logging.info(f"Progress: {line['progress']}")
-                logging.info(f"Image {self._image} pulled successfully")
-            except Exception as e:
-                logging.error(f"Failed to pull image {self._image}: {e}")
-                raise Exception(f"Failed to pull RabbitMQ image: {e}")
         except Exception as e:
-            logging.error(f"Error checking for image {self._image}: {e}")
-            # Try to pull the image anyway
-            try:
-                logging.info(f"Attempting to pull image {self._image}...")
-                for line in self._docker_cli.api.pull(self._image, stream=True, decode=True):
-                    if 'status' in line:
-                        logging.info(f"Pulling image {self._image}: {line['status']}")
-                        if 'progress' in line:
-                            logging.info(f"Progress: {line['progress']}")
-                logging.info(f"Image {self._image} pulled successfully")
-            except Exception as pull_error:
-                logging.error(f"Failed to pull image {self._image}: {pull_error}")
-                raise Exception(f"Failed to pull RabbitMQ image: {pull_error}")
+            logging.warning(f"Error checking image locally ({e}), will try pulling anyway")
 
-        logging.info(f"Starting RabbitMQ container: {self._container_name}")
+        try:
+            for line in self._docker_cli.api.pull(self._image, stream=True, decode=True):
+                if 'status' in line:
+                    logging.info(f"Pulling image {self._image}: {line['status']}")
+                    if 'progress' in line:
+                        logging.info(f"Progress: {line['progress']}")
+            logging.info(f"Image {self._image} pulled successfully")
+        except Exception as e:
+            raise Exception(f"Failed to pull RabbitMQ image: {e}")
+
+    def _remove_existing_container(self):
+        try:
+            existing = self._docker_cli.containers.get(self._container_name)
+        except Exception:
+            existing = None
+        if existing is not None:
+            try:
+                logging.info("Removing existing container before start")
+                existing.remove(force=True, v=True)
+            except Exception as e:
+                logging.warning(f"Failed to remove existing container: {e}")
+
+    def _run_container(self, labels, envs):
         try:
             self._container = self._docker_cli.containers.run(
                 name=self._container_name,
                 image=self._image,
                 ports={'5672/tcp': self._port, '15672/tcp': self._management_port},
                 labels=labels, environment=envs,
-                # 使用 tmpfs 来覆盖镜像默认的 volumes，避免创建持久化卷
-                tmpfs={'/var/lib/rabbitmq': ''},  # RabbitMQ 数据目录
-                detach=True)
+                tmpfs={'/var/lib/rabbitmq': ''},
+                detach=True,
+                restart_policy={"Name": "on-failure", "MaximumRetryCount": 3}
+            )
             logging.info(f"RabbitMQ container started: {self._container.id}")
         except Exception as e:
-            logging.error(f"Failed to start RabbitMQ container: {e}")
             raise Exception(f"Failed to start RabbitMQ container: {e}")
 
-        # Check container status periodically for early failure detection
-        max_startup_retries = 30  # Check container status for up to 30 seconds
-        startup_retry_count = 0
-        container_running = False
-        
+    def _stabilize_container(self, seconds: int) -> bool:
+        logging.info(f"Stabilization check for {seconds}s after start")
+        for _ in range(seconds):
+            try:
+                info = self._docker_cli.containers.get(self._container_name)
+                if info.status == "exited":
+                    logs = info.logs().decode('utf-8')
+                    logging.error(f"Container exited during stabilization. Logs: {logs}")
+                    try:
+                        info.remove(force=True, v=True)
+                    except Exception:
+                        pass
+                    return False
+            except Exception as e:
+                logging.warning(f"Error during stabilization status check: {e}")
+            time.sleep(1)
+        return True
+
+    def _wait_running(self, timeout_seconds: int) -> bool:
         logging.info("Checking container status...")
-        while not container_running and startup_retry_count < max_startup_retries:
+        start = time.time()
+        while time.time() - start < timeout_seconds:
             try:
                 container_info = self._docker_cli.containers.get(self._container_name)
                 status = container_info.status
-                logging.info(f"Container status: {status} (check {startup_retry_count + 1}/{max_startup_retries})")
-                
+                logging.info(f"Container status: {status}")
                 if status == "running":
-                    container_running = True
                     logging.info("Container is running")
-                elif status == "exited":
-                    # Container has exited, get logs for debugging
+                    return True
+                if status == "exited":
                     logs = container_info.logs().decode('utf-8')
                     logging.error(f"Container has exited. Logs: {logs}")
-                    raise Exception("RabbitMQ container exited unexpectedly")
+                    return False
             except Exception as e:
                 logging.error(f"Error checking container status: {e}")
-                
-            if not container_running:
-                startup_retry_count += 1
-                time.sleep(1)
-        
-        if not container_running:
-            try:
-                container_info = self._docker_cli.containers.get(self._container_name)
-                logs = container_info.logs().decode('utf-8')
-                logging.error(f"Container failed to enter running state. Current status: {container_info.status}. Logs: {logs}")
-            except Exception as e:
-                logging.error(f"Failed to get container info: {e}")
-            raise Exception("RabbitMQ container failed to start within timeout")
+            time.sleep(1)
+        logging.error("Container failed to enter running state within timeout")
+        try:
+            container_info = self._docker_cli.containers.get(self._container_name)
+            logs = container_info.logs().decode('utf-8')
+            logging.error(f"Final container status: {container_info.status}. Logs: {logs}")
+        except Exception:
+            pass
+        return False
 
-        # Wait for RabbitMQ to be ready
-        ready = False
+    def _wait_ready(self, labels, envs, allow_one_restart: bool) -> bool:
+        logging.info("Waiting for RabbitMQ to be ready...")
         conn = self.connect_info()
         retry_count = 0
-        # Reduce max retries to fit within test framework timeout (150 seconds)
-        max_retries = 60  # Allow up to 120 seconds (60 * 2)
-        
-        logging.info("Waiting for RabbitMQ to be ready...")
-        logging.info(f"Max wait time: {max_retries * 2} seconds")
-        
-        while not ready and retry_count < max_retries:
+        max_retries = 60
+        restarted = False
+        while retry_count < max_retries:
             try:
-                # Try to connect to RabbitMQ management API
                 import requests
-                logging.debug(f"Attempting to connect to RabbitMQ management API (attempt {retry_count + 1})")
                 response = requests.get(
                     f"http://{conn.hostname}:{conn.management_port}/api/overview",
                     auth=(conn.username, conn.password),
-                    timeout=5  # Reduced timeout to 5 seconds
+                    timeout=5
                 )
                 if response.status_code == 200:
-                    ready = True
                     logging.info("RabbitMQ management API is ready!")
-                else:
-                    logging.debug(f"Management API returned status {response.status_code}")
+                    return True
             except ImportError:
-                # If requests is not available, fallback to a simple socket check
                 import socket
-                logging.debug(f"Attempting socket connection to AMQP port (attempt {retry_count + 1})")
                 sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-                sock.settimeout(5)  # Reduced timeout to 5 seconds
+                sock.settimeout(5)
                 try:
-                    result = sock.connect_ex((conn.hostname, conn.port))
-                    if result == 0:
-                        ready = True
+                    if sock.connect_ex((conn.hostname, conn.port)) == 0:
                         logging.info("RabbitMQ AMQP port is ready!")
-                except socket.error as e:
-                    logging.debug(f"Socket connection failed: {e}")
+                        return True
                 finally:
                     sock.close()
             except Exception as e:
-                logging.debug(f"RabbitMQ not ready yet (attempt {retry_count + 1}/{max_retries}): {e}")
-            
-            # Check container status during wait period
-            if not ready and retry_count % 5 == 0:  # Check every 10 seconds
-                try:
-                    container_info = self._docker_cli.containers.get(self._container_name)
-                    status = container_info.status
-                    logging.info(f"Container status during wait: {status}")
-                    if status != "running":
-                        logs = container_info.logs().decode('utf-8')
-                        logging.error(f"Container is not running. Current status: {status}. Logs: {logs}")
-                        raise Exception(f"RabbitMQ container is not running (status: {status})")
-                except Exception as e:
-                    logging.error(f"Error checking container status during wait: {e}")
-            
-            if not ready:
-                retry_count += 1
-                time.sleep(2)  # Wait 2 seconds between attempts
+                logging.debug(f"RabbitMQ not ready yet: {e}")
 
-        if not ready:
-            # Log container status for debugging
-            try:
-                container_info = self._docker_cli.containers.get(self._container_name)
-                logging.error(f"Container status: {container_info.status}")
-                logs = container_info.logs().decode('utf-8')
-                logging.error(f"Container logs: {logs}")
-            except Exception as e:
-                logging.error(f"Failed to get container info: {e}")
-            
-            raise Exception("RabbitMQ server failed to start within timeout")
+            # Every 10 seconds check container state and optionally one-time restart
+            if retry_count % 5 == 0:
+                try:
+                    info = self._docker_cli.containers.get(self._container_name)
+                    if info.status != "running":
+                        logs = info.logs().decode('utf-8')
+                        logging.error(f"Container is not running during readiness (status={info.status}). Logs: {logs}")
+                        if allow_one_restart and not restarted:
+                            restarted = True
+                            try:
+                                info.remove(force=True, v=True)
+                            except Exception:
+                                pass
+                            self._run_container(labels, envs)
+                            time.sleep(2)
+                except Exception as e:
+                    logging.error(f"Error checking container status during readiness: {e}")
+
+            retry_count += 1
+            time.sleep(2)
+
+        try:
+            info = self._docker_cli.containers.get(self._container_name)
+            logging.error(f"Container status at readiness timeout: {info.status}")
+            logs = info.logs().decode('utf-8')
+            logging.error(f"Container logs: {logs}")
+        except Exception:
+            pass
+        return False
 
     def stop(self):
         """ stop the RabbitMQ server. """
