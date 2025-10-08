@@ -3,6 +3,8 @@ package aipilot.v2.platformcenter.imagemanager;
 
 import "aipilot/v2/common/header.proto";
 import "aipilot/v2/common/paging.proto";
+import "aipilot/v2/common/pm_delete.proto";
+import "aipilot/v2/common/response.proto";
 import "google/api/annotations.proto";
 import "validate/validate.proto";
 
@@ -54,7 +56,7 @@ service ImageService {
   rpc GetImageFQIN(GetImageFQINRequest) returns (GetImageFQINResponse) {}
 
   // 清空指定范围的镜像
-  rpc CleanupImages(CleanupImagesRequest) returns (CleanupImagesResponse) {}
+  rpc CleanupImages(aipilot.v2.common.DeleteWithScopeRequest) returns (aipilot.v2.common.SuccessResponse) {}
 
   // 获取镜像统计信息
   rpc GetStatistics(GetStatisticsRequest) returns (GetStatisticsResponse) {}
@@ -371,22 +373,6 @@ message GetImageFQINRequest {
 // 镜像FQIN响应
 message GetImageFQINResponse {
   string fqin = 1; // 镜像FQIN，格式为：{Registry}/{项目名}/{镜像名}:{标签}
-}
-
-// 清理镜像请求
-message CleanupImagesRequest {
-  aipilot.v2.common.Header header = 1; // HTTP请求头
-
-  string user_id = 11; // 操作用户
-  string target_type = 12; // 目标类型，可以是user, project, organization, platform
-  string target_id = 13; // 目标ID
-}
-
-// 清理镜像响应
-message CleanupImagesResponse {
-  repeated string image_ids = 1; // 清理的镜像ID列表
-  int32 total = 2; // 总共清理的镜像数量
-  string operation_id = 3; // 异步操作ID
 }
 
 // 获取镜像统计请求
