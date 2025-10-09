@@ -26,6 +26,10 @@ func build() *FakeQMClient {
 type FakeQMClient struct {
 }
 
+func (fqm *FakeQMClient) ListComputingQuota(ctx context.Context, in *qmpb.ListComputingQuotaRequest, opts ...grpc.CallOption) (*qmpb.ListComputingQuotaResponse, error) { //nolint // fake func
+	return nil, nil
+}
+
 func (fqm *FakeQMClient) ListQuotaTree(ctx context.Context, in *quotamanager.GetQuotaRequest, opts ...grpc.CallOption) (*quotamanager.ListQuotaResponse, error) { //nolint // fake func
 	return nil, nil
 }

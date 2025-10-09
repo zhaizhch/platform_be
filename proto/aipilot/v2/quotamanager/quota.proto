@@ -49,6 +49,8 @@ service QuotaManagerService{
   // 获取配额信息列表
   rpc ListQuotaTree(platformcenter.quotamanager.GetQuotaRequest)
       returns (platformcenter.quotamanager.ListQuotaResponse) {}
+  // 列举计算配额信息表
+  rpc ListComputingQuota(ListComputingQuotaRequest)returns (ListComputingQuotaResponse) {}
 }
 
 message PreCheckQuotaRequest{ // 预检测job的资源申请是否合规的请求
@@ -114,7 +116,7 @@ message ListStorageQuotaResponse{ // 查询用户存储配额响应
   map<int64, UserStorageQuota> storage_quota_map = 1;// 用户存储配额映射，key为用户ID，value为用户存储配额信息
 }
 
-message DeleteQuotaRequest{
+message DeleteQuotaRequest{ // 删除配额请求
   aipilot.v2.common.Header header= 1;
 
   // delete current entity quota
@@ -128,4 +130,14 @@ message DeleteQuotaRequest{
   string organization_id = 14 [(validate.rules).string = {uuid: true, ignore_empty: true}]; // 组织ID
   bool delete_computing_quota = 15; // 是否删除计算配额
   bool delete_storage_quota = 16; // 是否删除存储配额
+}
+
+message ListComputingQuotaRequest{ // 列举配额请求
+  aipilot.v2.common.Header header= 1;
+
+  repeated string entity_ids = 11[(validate.rules).repeated = {min_items: 1, unique: true, items: {string: {uuid: true}}}]; //实体id列表
+}
+
+message ListComputingQuotaResponse{ // 列举配额响应
+  map<string, aipilot.v2.platformcenter.quotamanager.QuotaDetail>  entity_quota_map = 1; //多个实体的配额信息
 }
