@@ -612,11 +612,69 @@ func (h *Service) CleanupImages(
 
 // GetStatistics 获取镜像统计信息（TODO: 具体实现待完成）。
 func (h *Service) GetStatistics(
-	_ context.Context,
-	_ *proto.GetStatisticsRequest,
+	ctx context.Context,
+	req *proto.GetStatisticsRequest,
 ) (*proto.GetStatisticsResponse, error) {
-	// TODO: 实现获取镜像统计信息的逻辑
-	return nil, nil
+	userID, _, _, traceID := types.GetHeaderInfo(req.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+
+	// 参数校验
+	if req.TargetType == "" {
+		return nil, localerrors.NewRPCError(codes.InvalidArguments, "target_type is required")
+	}
+	if (req.TargetType == "project" || req.TargetType == "organization") && req.TargetId == "" {
+		return nil, localerrors.NewRPCError(
+			codes.InvalidArguments,
+			"target_id is required for project/organization scope",
+		)
+	}
+
+	filter := &repositories.ImageFilter{}
+
+	switch req.TargetType {
+	case "project":
+		filter.OwnerTypes = []types.OwnerType{types.OwnerTypeUser, types.OwnerTypeProject}
+		filter.ProjectIDs = []types.UUID{types.MustParseUUID(req.TargetId)}
+		filter.OwnerIDs = []string{strconv.FormatInt(userID, 10), req.TargetId}
+	case "organization":
+		filter.OwnerTypes = []types.OwnerType{types.OwnerTypeUser, types.OwnerTypeProject, types.OwnerTypeOrganization}
+		filter.OwnerIDs = []string{strconv.FormatInt(userID, 10), req.TargetId}
+		// TODO: senwang filter.OwnerIDs = append(filter.OwnerIDs, 所有用户所在项目的项目ID)
+	case "platform":
+		filter.OwnerTypes = []types.OwnerType{
+			types.OwnerTypeUser,
+			types.OwnerTypeProject,
+			types.OwnerTypeOrganization,
+			types.OwnerTypePlatform,
+		}
+		filter.OwnerIDs = []string{strconv.FormatInt(userID, 10)}
+		// TODO: senwang filter.OwnerIDs = append(filter.OwnerIDs, 所有用户所在所有项目的项目ID)
+		// TODO: senwang filter.OwnerIDs = append(filter.OwnerIDs, 所有用户所在所有组织的组织ID)
+		filter.OwnerIDs = append(filter.OwnerIDs, utils.OwnerIDOfPlatformImages)
+	default:
+		return nil, localerrors.NewRPCError(codes.InvalidArguments, "invalid target_type")
+	}
+
+	images, _, err := h.internalService.ListImages(filter, 0, 0)
+	if err != nil {
+		logger.Errorf("failed to list images for statistics: %v", err)
+		return nil, localerrors.NewRPCError(codes.GetImageFailed, err.Error())
+	}
+
+	var myImages, sharedImages int32
+	for _, img := range images {
+		if img.OwnerType == types.OwnerTypeUser {
+			myImages++
+		} else {
+			sharedImages++
+		}
+	}
+
+	return &proto.GetStatisticsResponse{
+		SharedImages: sharedImages,
+		MyImages:     myImages,
+	}, nil
 }
 
 // AttachToServer 将 ImageService 注册到给定的 gRPC 服务器上。

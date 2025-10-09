@@ -222,7 +222,7 @@ class TestImageService:
         assert getattr(get_res_body.image, 'status', None) == "deleted", f"Expected image status 'deleted', got {get_res_body.image.status}"
         print(f"✓ Image deleted asynchronously and status updated: {created_image_id}")
 
-        # 5. gRPC CleanupImages 测试
+        # 6. gRPC CleanupImages 测试
         print("\n=== gRPC CleanupImages 测试 ===")
 
         import aipilot.v2.common.pm_delete_pb2 as pm_delete_pb2
@@ -243,5 +243,45 @@ class TestImageService:
         cleanup_resp = grpc_client.CleanupImages(cleanup_req)
         assert cleanup_resp is not None, "expected non-nil response from CleanupImages"
         print("✓ CleanupImages gRPC call succeeded")
+
+        # 7. 获取镜像统计信息测试
+        print("\n=== 获取镜像统计信息测试 ===")
+        stat_url = "/api/v2/images/statistics"
+        # 测试 project 统计
+        stat_payload_project = {
+            "target_type": "project",
+            "target_id": PROJECT_ID
+        }
+        stat_status, _, stat_res_body = client.post(stat_url, headers=headers, body=stat_payload_project)
+        print(f"Statistic Response Status (project): {stat_status}")
+        assert stat_status == 200, f"Expected status 200 for statistics (project), but got {stat_status}"
+        print(stat_res_body)
+        my_images = stat_res_body.my_images if hasattr(stat_res_body, 'my_images') else (
+            stat_res_body.get('my_images', 0) if isinstance(stat_res_body, dict) else 0
+        )
+        shared_images = stat_res_body.shared_images if hasattr(stat_res_body, 'shared_images') else (
+            stat_res_body.get('shared_images', 0) if isinstance(stat_res_body, dict) else 0
+        )
+        assert isinstance(my_images, int) and my_images >= 0, "my_images should be a non-negative integer"
+        assert isinstance(shared_images, int) and shared_images >= 0, "shared_images should be a non-negative integer"
+        print(f"✓ Statistic (project) my_images: {my_images}, shared_images: {shared_images}")
+
+        # 测试 organization 统计
+        stat_payload_org = {
+            "target_type": "organization",
+            "target_id": ORG_ID
+        }
+        stat_status_org, _, stat_res_body_org = client.post(stat_url, headers=headers, body=stat_payload_org)
+        print(f"Statistic Response Status (organization): {stat_status_org}")
+        assert stat_status_org == 200, f"Expected status 200 for statistics (organization), but got {stat_status_org}"
+        my_images_org = stat_res_body_org.my_images if hasattr(stat_res_body_org, 'my_images') else (
+            stat_res_body_org.get('my_images', 0) if isinstance(stat_res_body_org, dict) else 0
+        )
+        shared_images_org = stat_res_body_org.shared_images if hasattr(stat_res_body_org, 'shared_images') else (
+            stat_res_body_org.get('shared_images', 0) if isinstance(stat_res_body_org, dict) else 0
+        )
+        assert isinstance(my_images_org, int) and my_images_org >= 0, "my_images should be a non-negative integer"
+        assert isinstance(shared_images_org, int) and shared_images_org >= 0, "shared_images should be a non-negative integer"
+        print(f"✓ Statistic (organization) my_images: {my_images_org}, shared_images: {shared_images_org}")
 
         print("\n\n✓ Full image lifecycle tests passed")
