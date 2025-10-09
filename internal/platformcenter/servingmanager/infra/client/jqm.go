@@ -121,12 +121,40 @@ func (c *realExternalClient) PreCheckQuota(
 // - jobReq *pb.CreateJobRequest：任务详细配置
 //
 // 返回值：
+// - *types.UUID：任务ID
 // - error：如果任务创建成功则返回 nil；如果无权限或创建失败则返回相应错误
-func SubmitJob(ctx context.Context, jobReq *pb.CreateJobRequest) (*types.UUID, error) {
-	// TODO - 调用JM的接口，并在需要时转换错误返回
-	_, _ = ctx, jobReq // 等待实际实现
-	jobID := types.NewUUID()
-	return &jobID, nil
+func (c *realExternalClient) SubmitJob(
+	ctx context.Context,
+	h *common.Header,
+	jobReq *SubmitJobRequest,
+) (*types.UUID, error) {
+	// 获取JobManager客户端
+	jmClient, err := c.getJMClient()
+	if err != nil {
+		return nil, fmt.Errorf("failed to get JobManager client: %w", err)
+	}
+
+	req := &pb.CreateJobRequest{
+		Header:   h,
+		Spec:     buildJobSpec(jobReq),
+		Metadata: buildJobMeta(jobReq),
+	}
+
+	logger := trace.GetLogger(ctx)
+	logger.Debugw("[JobManager] creating job", "workload_id", req.Metadata.WorkloadId, "job_id", req.Metadata.Id)
+
+	resp, err := jmClient.CreateJob(ctx, req)
+	if err != nil {
+		logger.Errorw("[JobManager] failed to create job", "error", err)
+		return nil, err
+	}
+	if resp.Id != jobReq.Task.JobID.String() {
+		logger.Errorw("[JobManager] job ID mismatch", "expected", jobReq.Task.JobID.String(), "actual", resp.Id)
+		return nil, fmt.Errorf("received job ID mismatch")
+	}
+
+	logger.Infow("[JobManager] job created successfully", "job_id", resp.Id)
+	return &jobReq.Task.JobID, nil
 }
 
 // StopJobs 停止任务并且删除
@@ -140,9 +168,25 @@ func SubmitJob(ctx context.Context, jobReq *pb.CreateJobRequest) (*types.UUID, e
 // 返回值：
 // - *common.BatchResponse：批量操作结果
 // - error：如果操作失败则返回相应错误
-func StopJobs(ctx context.Context, jobReq *pb.StopJobsRequest) (*common.BatchResponse, error) {
-	// TODO - 调用JM的接口，并在需要时转换错误返回
-	_, _ = ctx, jobReq // 等待实际实现
+func (c *realExternalClient) StopJobs(ctx context.Context, jobReq *pb.StopJobsRequest) (*common.BatchResponse, error) {
+	// 获取JM客户端
+	logger := trace.GetLogger(ctx)
+	jmClient, err := c.getJMClient()
+	if err != nil {
+		logger.Errorw("[JobManager] failed to get JM client for job stop", "error", err)
+		return nil, err
+	}
+
+	// 使用JM客户端调用停止任务
+	logger.Debugw("[JobManager] stopping job", "job_id", jobReq.Ids)
+
+	_, err = jmClient.StopJobs(ctx, jobReq)
+	if err != nil {
+		logger.Errorw("[JobManager] failed to stop job", "job_id", jobReq.Ids, "error", err)
+		return nil, err
+	}
+
+	logger.Infow("[JobManager] job stopped successfully", "job_id", jobReq.Ids)
 	return nil, nil
 }
 
@@ -157,10 +201,39 @@ func StopJobs(ctx context.Context, jobReq *pb.StopJobsRequest) (*common.BatchRes
 // 返回值：
 // - *common.SuccessResponse：操作结果
 // - error：如果操作失败则返回相应错误
-func ScaleJob(ctx context.Context, jobReq *pb.ScaleJobRequest) (*common.SuccessResponse, error) {
-	// TODO - 调用JM的接口，并在需要时转换错误返回
-	_, _ = ctx, jobReq // 等待实际实现
-	return &common.SuccessResponse{}, nil
+func (c *realExternalClient) ScaleJob(
+	ctx context.Context,
+	h *common.Header,
+	jobReq *SubmitJobRequest,
+) error {
+	if jobReq == nil || jobReq.Task == nil || jobReq.Task.JobID.IsEmpty() {
+		return api.ErrInvalidData
+	}
+
+	// 获取JobManager客户端
+	jmClient, err := c.getJMClient()
+	if err != nil {
+		return fmt.Errorf("failed to get JobManager client: %w", err)
+	}
+
+	jobID := jobReq.Task.JobID
+	req := &pb.ScaleJobRequest{
+		Header: h,
+		Id:     jobID.String(),
+		Spec:   buildJobSpec(jobReq),
+	}
+
+	logger := trace.GetLogger(ctx)
+	logger.Debugw("[JobManager] scaling job", "job_id", jobID.String())
+
+	_, err = jmClient.ScaleJob(ctx, req)
+	if err != nil {
+		logger.Errorw("[JobManager] failed to scale job", "job_id", jobID.String(), "error", err)
+		return err
+	}
+
+	logger.Infow("[JobManager] job scaled successfully", "job_id", jobID.String())
+	return nil
 }
 
 // GetJob 获取任务
@@ -174,8 +247,68 @@ func ScaleJob(ctx context.Context, jobReq *pb.ScaleJobRequest) (*common.SuccessR
 // 返回值：
 // - *pb.GetJobResponse：操作结果
 // - error：如果操作失败则返回相应错误
-func GetJob(ctx context.Context, jobReq *pb.GetJobRequest) (*pb.GetJobResponse, error) {
-	// TODO - 调用JM的接口，并在需要时转换错误返回
-	_, _ = ctx, jobReq // 等待实际实现
-	return &pb.GetJobResponse{}, nil
+func (c *realExternalClient) GetJob(
+	ctx context.Context,
+	h *common.Header,
+	jobID *types.UUID,
+	taskID *types.UUID,
+) (*pb.Job, error) {
+	// 获取JobManager客户端
+	jmClient, err := c.getJMClient()
+	if err != nil {
+		return nil, fmt.Errorf("failed to get JobManager client: %w", err)
+	}
+
+	req := &pb.GetJobRequest{
+		Header: h,
+		Id:     jobID.String(),
+	}
+	_ = taskID // 暂时不使用 taskID
+
+	logger := trace.GetLogger(ctx)
+	logger.Debugw("[JobManager] getting job", "job_id", jobID.String())
+
+	jobResp, err := jmClient.GetJob(ctx, req)
+	if err != nil {
+		logger.Errorw("[JobManager] failed to get job", "job_id", jobID.String(), "error", err)
+		return nil, err
+	}
+
+	return jobResp.Job, nil
+}
+
+// StopJob 停止任务并且删除
+//
+// 通过调用 JobManager 服务停止任务，并返回任务ID。
+//
+// 参数：
+// - ctx context.Context：上下文，用于传递请求信息和超时控制
+// - jobReq *pb.StopJobsRequest：任务详细配置
+//
+// 返回值：
+// - *common.BatchResponse：批量操作结果
+// - error：如果操作失败则返回相应错误
+func (c *realExternalClient) StopJob(
+	ctx context.Context,
+	h *common.Header,
+	jobID *types.UUID,
+	taskID *types.UUID,
+) error {
+	logger := trace.GetLogger(ctx)
+	req := &pb.StopJobsRequest{
+		Header: h,
+		Ids:    []string{jobID.String()},
+	}
+	_ = taskID // 暂时不使用
+
+	logger.Debugw("[JobManager] stopping job", "job_id", jobID.String())
+
+	_, err := c.StopJobs(ctx, req)
+	if err != nil {
+		logger.Errorw("[JobManager] failed to stop job", "job_id", jobID.String(), "error", err)
+		return err
+	}
+
+	logger.Infow("[JobManager] job stopped successfully", "job_id", jobID.String())
+	return nil
 }

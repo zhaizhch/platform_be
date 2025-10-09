@@ -123,6 +123,7 @@ func (st *ServingTask) ToDTO() *pb.ServingTask {
 		task.Task.OrganizationName = st.Organization
 		task.Task.ProjectName = st.Project
 		task.Task.UserName = st.Creator
+		task.Task.QueueName = st.QueueName
 	}
 
 	return task

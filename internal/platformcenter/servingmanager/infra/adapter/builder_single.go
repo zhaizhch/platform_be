@@ -42,12 +42,12 @@ func (a *SingleNodeBuilder) BuildObjects(ctx *ServingContext) ([]domain.WrappedK
 	// 设置namespace
 	deployment.Namespace = ctx.Namespace
 
-	err = addRuntimeEnv(ctx, &deployment.Spec.Template.Spec.Containers[0])
+	err = addRuntimeEnv(ctx, &deployment.Spec.Template.Spec.Containers[0], "")
 	if err != nil {
 		return nil, fmt.Errorf("failed to fill runtime env: %w", err)
 	}
 
-	err = addRuntimeResources(ctx, &deployment.Spec.Template.Spec.Containers[0])
+	err = addRuntimeResources(ctx, &deployment.Spec.Template.Spec.Containers[0], "")
 	if err != nil {
 		return nil, fmt.Errorf("failed to fill runtime resources: %w", err)
 	}
@@ -68,6 +68,9 @@ func (a *SingleNodeBuilder) BuildObjects(ctx *ServingContext) ([]domain.WrappedK
 
 	// 设置实例数量
 	deployment.Spec.Replicas = &ctx.Task.DesiredReplicas
+
+	// FIXME: 打印deployment JSON (测试完删除)
+	_ = printObjectJSON(deployment, domain.JobK8sObjectTypeDeployment)
 
 	// Crucial对象构建完毕
 	k8sObjs := []domain.WrappedK8sObject{

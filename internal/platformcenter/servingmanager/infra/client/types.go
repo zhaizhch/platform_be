@@ -36,6 +36,7 @@ func buildJobMeta(jobReq *SubmitJobRequest) *pb.JobMeta {
 	meta := &pb.JobMeta{
 		WorkloadType:   commonpb.WorkloadType_INFER, // 推理服务使用INFER类型
 		WorkloadId:     task.ID.String(),
+		Id:             task.JobID.String(),
 		Priority:       task.Resources.Priority,
 		OwnerId:        task.CreatorID,
 		OrganizationId: task.OrganizationID.String(),

@@ -1,6 +1,9 @@
 package api
 
 import (
+	"fmt"
+	"strings"
+
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 )
 
@@ -28,6 +31,48 @@ type ServingTaskQueryParams struct {
 	ScopeType types.OwnerType
 	// 普通用户因为增加了用户过滤，所以为了简化可以不需要设置此参数
 	VisibleProjects []types.UUID
+}
+
+// DebugString returns a human-readable string for logging. Only non-empty fields are included.
+func (p *ServingTaskQueryParams) DebugString() string {
+	var b strings.Builder
+	// paging is always helpful to print
+	fmt.Fprintf(&b, "  - paging: page=%d, pageSize=%d\n", p.Paging.Page, p.Paging.PageSize)
+
+	if p.Name != "" {
+		fmt.Fprintf(&b, "  - name filter: %s\n", p.Name)
+	}
+
+	// scope info
+	if p.ScopeType != 0 || !p.OrganizationID.IsEmpty() || !p.ProjectID.IsEmpty() {
+		fmt.Fprintf(&b, "  - scope: type=%d, orgID=%s, projID=%s\n", p.ScopeType, p.OrganizationID, p.ProjectID)
+	}
+
+	if p.CreatorID > 0 {
+		fmt.Fprintf(&b, "  - creatorID: %d\n", p.CreatorID)
+	}
+
+	if len(p.States) > 0 {
+		fmt.Fprintf(&b, "  - states: %v\n", p.States)
+	}
+	if len(p.DeployModes) > 0 {
+		fmt.Fprintf(&b, "  - deployModes: %v\n", p.DeployModes)
+	}
+	if len(p.HealthStatuses) > 0 {
+		fmt.Fprintf(&b, "  - healthStatuses: %v\n", p.HealthStatuses)
+	}
+	if len(p.Priorities) > 0 {
+		fmt.Fprintf(&b, "  - priorities: %v\n", p.Priorities)
+	}
+
+	if !p.QueueID.IsEmpty() {
+		fmt.Fprintf(&b, "  - queueID: %s\n", p.QueueID)
+	}
+	if len(p.VisibleProjects) > 0 {
+		fmt.Fprintf(&b, "  - visibleProjects: %v\n", p.VisibleProjects)
+	}
+
+	return strings.TrimRight(b.String(), "\n")
 }
 
 // ServingTaskPublishParams parameters for publishing servingtask

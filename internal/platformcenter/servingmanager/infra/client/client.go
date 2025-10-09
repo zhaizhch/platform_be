@@ -160,6 +160,14 @@ func (c *realExternalClient) getQMClient() (qmpb.QuotaManagerServiceClient, erro
 	return qmpb.NewQuotaManagerServiceClient(c.qmConn), nil
 }
 
+// getJMClient 获取JobManager客户端
+func (c *realExternalClient) getJMClient() (pb.JobManagerServiceClient, error) {
+	if c.platformConn == nil {
+		return nil, fmt.Errorf("platform connection is not available")
+	}
+	return pb.NewJobManagerServiceClient(c.platformConn), nil
+}
+
 // Close 关闭客户端并清理资源
 func (c *realExternalClient) Close() error {
 	// 停止重连线程
@@ -215,76 +223,4 @@ func (c *realExternalClient) GetOrgUnitUserTree(
 ) (orgs, projs map[types.UUID]string, err error) {
 	// 直接调用现有函数
 	return GetOrgUnitUserTree(ctx, h, c.db, scopeType)
-}
-
-// ===========================================
-// Job & Quota Manager 客户端接口实现
-// ===========================================
-
-// SubmitJob 提交任务
-func (c *realExternalClient) SubmitJob(
-	ctx context.Context,
-	h *common.Header,
-	jobReq *SubmitJobRequest,
-) (*types.UUID, error) {
-	req := &pb.CreateJobRequest{
-		Header:   h,
-		Spec:     buildJobSpec(jobReq),
-		Metadata: buildJobMeta(jobReq),
-	}
-	return SubmitJob(ctx, req)
-}
-
-// GetJob 获取任务详情
-func (c *realExternalClient) GetJob(
-	ctx context.Context,
-	h *common.Header,
-	jobID *types.UUID,
-	taskID *types.UUID,
-) (*pb.Job, error) {
-	req := &pb.GetJobRequest{
-		Header: h,
-		Id:     jobID.String(),
-	}
-	_ = taskID // 暂时不使用 taskID
-	jobResp, err := GetJob(ctx, req)
-	if err != nil {
-		return nil, err
-	}
-	return jobResp.Job, nil
-}
-
-// ScaleJob 扩缩容任务
-func (c *realExternalClient) ScaleJob(
-	ctx context.Context,
-	h *common.Header,
-	jobReq *SubmitJobRequest,
-) error {
-	if jobReq == nil || jobReq.Task == nil || jobReq.Task.JobID.IsEmpty() {
-		return api.ErrInvalidData
-	}
-	jobID := jobReq.Task.JobID
-	req := &pb.ScaleJobRequest{
-		Header: h,
-		Id:     jobID.String(),
-		Spec:   buildJobSpec(jobReq),
-	}
-	_, err := ScaleJob(ctx, req)
-	return err
-}
-
-// StopJob 停止任务
-func (c *realExternalClient) StopJob(
-	ctx context.Context,
-	h *common.Header,
-	jobID *types.UUID,
-	taskID *types.UUID,
-) error {
-	req := &pb.StopJobsRequest{
-		Header: h,
-		Ids:    []string{jobID.String()},
-	}
-	_ = taskID // 暂时不使用
-	_, err := StopJobs(ctx, req)
-	return err
 }

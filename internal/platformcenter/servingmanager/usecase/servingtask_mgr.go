@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings" // 添加 strings 包导入
+	"time"
 
 	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/env"
@@ -137,10 +139,45 @@ func (s *servingTaskMgr) preCheckModel(ctx context.Context, task *api.ServingTas
 		return fmt.Errorf("%w: failed to get model info: %w", api.ErrValidation, err)
 	}
 
-	// 5. 更新任务模型信息
+	// 5. 处理 ServedName：从原始字符串中提取最后一个/之后的内容，拼接task UUID
+	modelInfo.ServedName = s.processServedName(modelInfo.ServedName, &task.ID)
+
+	// 6. 更新任务模型信息
 	task.ModelInfo = modelInfo
 
 	return nil
+}
+
+// processServedName 处理 ServedName，提取最后一个/之后的内容并拼接 task UUID
+func (s *servingTaskMgr) processServedName(originalServedName string, taskID *types.UUID) string {
+	// 提取最后一个 / 之后的内容
+	lastSlashIndex := strings.LastIndex(originalServedName, "/")
+	modelName := originalServedName
+	if lastSlashIndex >= 0 && lastSlashIndex < len(originalServedName)-1 {
+		modelName = originalServedName[lastSlashIndex+1:]
+	}
+
+	// 获取 task UUID 的后8位作为后缀
+	taskUUIDStr := taskID.String()
+	if len(taskUUIDStr) >= 8 {
+		taskUUIDStr = taskUUIDStr[len(taskUUIDStr)-8:]
+	}
+
+	// 拼接：modelName-taskUUID
+	result := modelName + "-" + taskUUIDStr
+
+	// 确保总长度小于 42 (因为k8s标签是63字符，而且名字是model.aibrix.ai/name)
+	maxLength := 42
+	if len(result) > maxLength {
+		// 如果超长，截断 modelName 部分
+		availableLength := maxLength - len(taskUUIDStr) - 1 // -1 是减去连字符
+		if availableLength > 0 && len(modelName) > availableLength {
+			modelName = modelName[:availableLength]
+			result = modelName + "-" + taskUUIDStr
+		}
+	}
+
+	return result
 }
 
 // isSupportedDeployMode 检查部署模式是否在有效范围内
@@ -413,7 +450,7 @@ func (s *servingTaskMgr) ListServingTask(
 	return results, total, nil
 }
 
-// GetServingTask 获取指定ID的推理任务详情
+// GetServingTaskPO 获取指定ID的推理任务详情的数据库对象
 func (s *servingTaskMgr) GetServingTaskPO(
 	ctx context.Context,
 	header *common.Header,
@@ -424,7 +461,7 @@ func (s *servingTaskMgr) GetServingTaskPO(
 	}
 
 	logger := trace.GetLogger(ctx)
-	logger.Debugf("get serving task: %v", id)
+	logger.Debugf("get serving task from DB: %v", id)
 	// TODO： 后续实现缓存
 	po, err := s.taskRepo.GetWithInstance(ctx, s.db, id)
 	if err != nil {
@@ -437,6 +474,7 @@ func (s *servingTaskMgr) GetServingTaskPO(
 	if po == nil {
 		return nil, NewErrNotFound("serving task", id.String())
 	}
+	logger.Debugf("serving task from DB: %s", po)
 	// 如果非管理员，需要检查属主
 	mgmtMode := header.GetContext().InManagementMode
 	if !mgmtMode && po.CreatorID != header.GetUser().Id {
@@ -449,7 +487,7 @@ func (s *servingTaskMgr) GetServingTaskPO(
 	return po, nil
 }
 
-// GetServingTask 获取指定ID的推理任务详情
+// GetServingTask 获取指定ID的推理任务详情（包括关联名字信息）
 func (s *servingTaskMgr) GetServingTask(
 	ctx context.Context,
 	header *common.Header,
@@ -731,7 +769,7 @@ func (s *servingTaskMgr) StartServingTask(ctx context.Context, header *common.He
 		return err
 	}
 
-	// 3. 构建K8s对象
+	// 3 构建K8s对象
 	k8sObjects, err := s.buildK8sObjects(runtimeDef, &resourceMap, task)
 	if err != nil {
 		logger.Errorf("failed to build k8s objects for %v: %v", task.ID, err)
@@ -741,21 +779,49 @@ func (s *servingTaskMgr) StartServingTask(ctx context.Context, header *common.He
 	logger.Infof("generated %d k8s objects (workload type: %v)", len(k8sObjects), task.DeployMode)
 
 	// 4. 提交任务到JM
-	jobID, err := s.client.SubmitJob(ctx, header, &client.SubmitJobRequest{
-		Task:       task,
-		K8sObjects: k8sObjects,
-	})
+	// 4.1 更新任务状态并生成jobID
+	updatedTask, err := s.updateTaskStateToDeploying(ctx, task)
 	if err != nil {
-		return NewErrJMRejected(err)
-	}
-
-	// 5. 更新任务状态
-	if err := s.updateTaskStateToDeploying(ctx, task, jobID); err != nil {
 		logger.Errorf("failed to update task state when starting %v: %v", task.ID, err)
 		return err
 	}
 
-	logger.Infof("successfully started serving task %v", task.ID)
+	// 4.2 根据情况调用JM的RPC接口
+	if updatedTask.State == int32(api.ServingTaskStateDeploying) &&
+		updatedTask.OngoingStatus == int32(api.ServingOngoingStatusSending) {
+		// 同一个jobID， JM是幂等的， 小概率重复调用不会出问题
+		_, err = s.client.SubmitJob(ctx, header, &client.SubmitJobRequest{
+			Task:       updatedTask,
+			K8sObjects: k8sObjects,
+		})
+		if err != nil {
+			logger.Errorf("failed to submit job for serving task %v: %v", task.ID, err)
+			// 如果JM拒绝，在事务中设置未部署 （TODO - 后续需根据JM的返回码进行处理，忽略或者回滚）
+			rollbackErr := executeInTx(ctx, s.db, func(tx *gorm.DB) error {
+				return s.updateTaskStateInTx(
+					ctx,
+					tx,
+					task,
+					api.ServingTaskStateNotDeployed,
+					api.ServingOngoingStatusUnknown,
+					false,
+				)
+			})
+			if rollbackErr != nil {
+				logger.Errorf("failed to rollback task state for serving task %v: %v", task.ID, rollbackErr)
+				logger.Infof("serving task %v will be retried by housekeeping later", task.ID)
+				// 回滚失败，一般是数据库问题，任务操作状态会一直处于sending
+				// 而且JM失败，一般都是由于JMC不在线，主进程的housekeeping会重试仍然长时处于sending的任务
+				// 所以这里尽管是失败， 对用户仍然返回成功
+				return nil
+			}
+			return NewErrJMRejected(err)
+		}
+		logger.Infof("successfully sent serving task %v deploying to job manager", task.ID)
+	} else {
+		logger.Infof("serving task %v is already deployed, skipping job submission", task.ID)
+	}
+
 	return nil
 }
 
@@ -838,15 +904,72 @@ func (s *servingTaskMgr) buildK8sObjects(
 	return k8sObjects, nil
 }
 
-// updateTaskStateToDeploying 更新任务状态为部署中
+// updateTaskStateToDeploying 更新任务状态为部署中，生成jobID并返回更新后的任务
 func (s *servingTaskMgr) updateTaskStateToDeploying(
 	ctx context.Context,
 	task *api.ServingTaskPO,
-	jobID *types.UUID,
-) error {
-	return executeInTx(ctx, s.db, func(tx *gorm.DB) error {
-		return s.updateTaskStateInTx(ctx, tx, task, api.ServingTaskStateDeploying, jobID)
+) (*api.ServingTaskPO, error) {
+	var updatedTask *api.ServingTaskPO
+
+	err := executeInTx(ctx, s.db, func(tx *gorm.DB) error {
+		logger := trace.GetLogger(ctx)
+
+		// 获取并锁定任务记录（行级别锁）
+		existingTask, err := s.taskRepo.GetForUpdate(ctx, tx, task.ID)
+		if err != nil {
+			return NewErrInternal(err)
+		}
+
+		// 检查是否已经有 jobID
+		if !existingTask.JobID.IsEmpty() {
+			logger.Infow("task already deployed with jobID by other operation, returning existing task",
+				"task_id", task.ID,
+				"current_state", existingTask.State,
+				"existing_job_id", existingTask.JobID)
+			updatedTask = existingTask
+			return nil
+		}
+
+		// 检查Epoch，如果变化说明有并发编辑操作，返回失败(因为前面的校验是基于老数据)
+		if existingTask.Epoch != task.Epoch && existingTask.State != task.State {
+			logger.Warnw("ignoring task state update due to concurrent operation",
+				"task_id", task.ID,
+				"current_epoch", existingTask.Epoch,
+				"current_state", existingTask.State,
+				"request_epoch", task.Epoch,
+				"target_state", api.ServingTaskStateDeploying)
+			updatedTask = existingTask
+			return NewErrConflict("task is being edited by other, retry later")
+		}
+
+		// 生成新的jobID
+		newJobID := types.NewUUID()
+
+		// 更新任务状态和jobId
+		existingTask.State = int32(api.ServingTaskStateDeploying)
+		existingTask.OngoingStatus = int32(api.ServingOngoingStatusSending)
+		existingTask.JobID = newJobID
+		existingTask.Epoch++
+		existingTask.UpdatedAt = time.Now()
+
+		// 保存更新
+		if err := s.taskRepo.Update(ctx, tx, existingTask); err != nil {
+			return NewErrInternal(err)
+		}
+
+		updatedTask = existingTask
+
+		logger.Infow("successfully updated task state to deploying",
+			"task_id", task.ID,
+			"job_id", existingTask.JobID)
+
+		return nil
 	})
+	if err != nil {
+		return nil, err
+	}
+
+	return updatedTask, nil
 }
 
 // updateTaskStateToScaling 更新任务状态为扩缩容中
@@ -857,7 +980,7 @@ func (s *servingTaskMgr) updateTaskStateToScaling(
 ) error {
 	return executeInTx(ctx, s.db, func(tx *gorm.DB) error {
 		_ = cancel // TODO - 后续优化update性能时需要区分是否cancel
-		return s.updateTaskStateInTx(ctx, tx, task, api.ServingTaskStateScaling, nil)
+		return s.updateTaskStateInTx(ctx, tx, task, api.ServingTaskStateScaling, api.ServingOngoingStatusSending, true)
 	})
 }
 
@@ -867,7 +990,8 @@ func (s *servingTaskMgr) updateTaskStateInTx(
 	tx *gorm.DB,
 	task *api.ServingTaskPO,
 	state api.ServingTaskState,
-	jobID *types.UUID,
+	ongoingStatus api.ServingOngoingStatus,
+	keepJobID bool,
 ) error {
 	logger := trace.GetLogger(ctx)
 
@@ -890,12 +1014,14 @@ func (s *servingTaskMgr) updateTaskStateInTx(
 
 	// 更新任务状态和jobId
 	existingTask.State = int32(state)
-	if jobID != nil {
-		existingTask.JobID = *jobID
+	if !keepJobID {
+		existingTask.JobID = types.NewUUID()
 	}
+	existingTask.OngoingStatus = int32(ongoingStatus)
 	existingTask.Epoch++
+	existingTask.UpdatedAt = time.Now()
 
-	// 保存更新
+	// 保存更新 (TODO - 后续优化只改动部分字段)
 	if err := s.taskRepo.Update(ctx, tx, existingTask); err != nil {
 		return NewErrInternal(err)
 	}

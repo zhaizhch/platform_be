@@ -104,16 +104,7 @@ func (s *Service) ListServingTask(
 		logger.Errorf("failed to build serving task query params: %v", err)
 		return nil, err
 	}
-	logger.Debugf("serving task query params:")
-	logger.Debugf("  - paging: page=%d, pageSize=%d", params.Page, params.PageSize)
-	logger.Debugf("  - name filter: %s", params.Name)
-	logger.Debugf("  - scope: type=%d, orgID=%s, projID=%s",
-		params.ScopeType, params.OrganizationID, params.ProjectID)
-	logger.Debugf("  - creatorID: %d", params.CreatorID)
-	logger.Debugf("  - states: %v", params.States)
-	logger.Debugf("  - deployModes: %v", params.DeployModes)
-	logger.Debugf("  - healthStatuses: %v", params.HealthStatuses)
-	logger.Debugf("  - priorities: %v", params.Priorities)
+	logger.Debugf("serving task query params:\n%s", params.DebugString())
 
 	// 2，鉴权 (如果指定了项目，则需要先鉴权， 保证visible projects列表的正确性)
 	if !params.ProjectID.IsEmpty() {
@@ -187,7 +178,6 @@ func (s *Service) GetServingTask(ctx context.Context, req *pb.InferenceResourceO
 	_task, err := s.taskMgr.GetServingTask(ctx, req.Header, _id)
 	if err != nil {
 		logger.Error(err)
-
 		return nil, s.handleGetTaskError(err)
 	}
 	// 4，转换DTO并返回
@@ -252,7 +242,6 @@ func (s *Service) DeleteServingTask(
 	_task, err := s.taskMgr.GetServingTask(ctx, req.Header, _id)
 	if err != nil {
 		logger.Error(err)
-
 		return nil, s.handleGetTaskError(err)
 	}
 
@@ -334,7 +323,6 @@ func (s *Service) UpdateServingTask(
 	_taskPO, err := s.taskMgr.GetServingTaskPO(ctx, req.Header, _id)
 	if err != nil {
 		logger.Error(err)
-
 		return nil, s.handleGetTaskError(err)
 	}
 
@@ -529,43 +517,57 @@ func (s *Service) StartServingTask(
 	req *pb.InferenceResourceOpRequest,
 ) (*common.SuccessResponse, error) {
 	// 1. 校验并解析请求对象
-	userID, _, _, traceID := types.GetHeaderInfo(req.Header)
+	userID, _, projID, traceID := types.GetHeaderInfo(req.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 
 	logger := trace.GetLogger(ctx)
-	logger.Debugf("request to start serving task: %v", req.GetId())
+	logger.Debugf("request to start serving task: %v, project: %v", req.GetId(), projID)
+
+	// 必须从项目中启动任务
+	if projID.IsEmpty() {
+		err := errors.NewRPCError(codes.InvalidArguments, "project ID is empty")
+		logger.Error(err)
+		return nil, err
+	}
 
 	_id := types.MustParseUUID(req.Id) // 拦截器已经PGV，这里不会有错误
 	// 2，因为需要对队列鉴权, 先获得任务对象
 	_task, err := s.taskMgr.GetServingTaskPO(ctx, req.Header, _id)
 	if err != nil {
-		logger.Error(err)
-
+		logger.Errorf("failed to get serving task %v: %v", _id, err)
 		return nil, s.handleGetTaskError(err)
+	}
+	if _task.ProjectID != projID {
+		err := errors.NewRPCError(codes.InvalidArguments, "specified serving task is not in the project")
+		logger.Error(err)
+		return nil, err
 	}
 
 	// 3，对队列进行补充鉴权
 	err = s.client.CheckAuth(ctx, req.Header, "StartTask", &_task.Resources.QueueID)
 	if err != nil {
-		logger.Error(err)
-
+		logger.Errorf("failed to check auth for queue %v: %v", _task.Resources.QueueID, err)
 		return nil, err
 	}
 
 	// 仅当任务处于未部署时允许启动
 	if api.ServingTaskState(_task.State) != api.ServingTaskStateNotDeployed {
 		// 非可启动状态：返回前置条件失败
-		return nil, errors.NewRPCErrorf(
+		err := errors.NewRPCErrorf(
 			codes.ServingTaskOperateStatusConflict,
 			"serving task is in a state that is not allowed to start: %v",
 			api.ServingTaskState(_task.State).String(),
 		)
+		logger.Errorf("serving task %v is in invalid state for start: %v", _id, err)
+		return nil, err
 	}
 
 	logger.Infof("starting to deploy serving task: %v", _id)
 	// 4，调用业务逻辑层启动指定的在线推理任务
 	if err := s.taskMgr.StartServingTask(ctx, req.Header, _task); err != nil {
-		return nil, handleOperateTaskError(err)
+		handledErr := handleOperateTaskError(err)
+		logger.Errorf("failed to start serving task %v: %v", _id, handledErr)
+		return nil, handledErr
 	}
 
 	return &common.SuccessResponse{}, nil
@@ -600,7 +602,6 @@ func (s *Service) StopServingTask(
 	_task, err := s.taskMgr.GetServingTaskPO(ctx, req.Header, _id)
 	if err != nil {
 		logger.Error(err)
-
 		return nil, s.handleGetTaskError(err)
 	}
 

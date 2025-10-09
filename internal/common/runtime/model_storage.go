@@ -64,7 +64,13 @@ func (ms *ModelStorage) parseStoragePath(storagePath string) error {
 	switch protocol {
 	case ProtocolPVC:
 		ms.PvcName = pvcName
-		ms.PvcSubPath = pvcSubPath
+		// 允许用户输入绝对路径或相对路径，但解析后的 subPath 必须是相对路径
+		// 自动移除开头的斜杠（如果存在）
+		if pvcSubPath != "" {
+			ms.PvcSubPath = strings.TrimPrefix(pvcSubPath, "/")
+		} else {
+			ms.PvcSubPath = pvcSubPath
+		}
 	case ProtocolHostPath:
 		ms.HostPath = pvcName
 	default:
@@ -90,7 +96,7 @@ func (ms *ModelStorage) GetVolume() k8score.Volume {
 // GetVolumeMount returns the volume mount configuration for the container.
 func (ms *ModelStorage) GetVolumeMount() k8score.VolumeMount {
 	return k8score.VolumeMount{
-		Name:      ModelVolumeName, // 直接使用常量，不再依赖 ModelVolume 字段
+		Name:      ModelVolumeName,
 		MountPath: ms.MountPath,
 		SubPath:   ms.getSubPath(),
 	}
