@@ -9,5 +9,4 @@ enum Ownership {
   PROJECT = 2;      // 项目
   ORGANIZATION = 3; // 组织
   PLATFORM = 4;     // 平台
-  QUEUE = 5; //队列
 }

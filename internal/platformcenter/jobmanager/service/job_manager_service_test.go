@@ -374,23 +374,23 @@ func TestDeleteJobWithScope(t *testing.T) {
 	setupDB(t)
 	tests := []struct {
 		name      string
-		scopeType commonpb.Ownership
+		scopeType commonpb.ScopeType
 	}{
 		{
 			name:      "1",
-			scopeType: commonpb.Ownership_ORGANIZATION,
+			scopeType: commonpb.ScopeType_SCOPE_ORGANIZATION,
 		},
 		{
 			name:      "2",
-			scopeType: commonpb.Ownership_PROJECT,
+			scopeType: commonpb.ScopeType_SCOPE_PROJECT,
 		},
 		{
 			name:      "3",
-			scopeType: commonpb.Ownership_ORGANIZATION,
+			scopeType: commonpb.ScopeType_SCOPE_ORGANIZATION,
 		},
 		{
 			name:      "4",
-			scopeType: commonpb.Ownership_PLATFORM,
+			scopeType: commonpb.ScopeType_SCOPE_PLATFORM,
 		},
 	}
 	for _, tt := range tests {
@@ -400,13 +400,13 @@ func TestDeleteJobWithScope(t *testing.T) {
 		job := createOneDeletableJob(t)
 		scopeID := ""
 		switch tt.scopeType {
-		case commonpb.Ownership_QUEUE:
+		case commonpb.ScopeType_SCOPE_QUEUE:
 			scopeID = job.Metadata.Ownership.QueueID.String()
-		case commonpb.Ownership_PROJECT:
+		case commonpb.ScopeType_SCOPE_PROJECT:
 			scopeID = job.Metadata.Ownership.ProjectID.String()
-		case commonpb.Ownership_ORGANIZATION:
+		case commonpb.ScopeType_SCOPE_ORGANIZATION:
 			scopeID = job.Metadata.Ownership.OrganizationID.String()
-		case commonpb.Ownership_PLATFORM:
+		case commonpb.ScopeType_SCOPE_PLATFORM:
 			scopeID = job.Metadata.Ownership.ClusterID.String()
 		}
 
