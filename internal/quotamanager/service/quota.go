@@ -194,3 +194,10 @@ func (s *QuotaManagerService) ListQuotaTree(ctx context.Context,
 	}
 	return s.manager.ListQuotaTree(ctx, req)
 }
+
+// ListComputingQuota lists the quota for given entity ids.
+func (s *QuotaManagerService) ListComputingQuota(ctx context.Context,
+	request *pb.ListComputingQuotaRequest,
+) (*pb.ListComputingQuotaResponse, error) {
+	return s.manager.ListComputingQuota(ctx, request)
+}

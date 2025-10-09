@@ -391,3 +391,67 @@ class TestQuotaGrpcManager:
         assert len(response.storage_quota_map) == 1
         assert response.storage_quota_map[5].development_storage_quota_gib== 50
         assert response.storage_quota_map[5].asset_storage_quota_gib== 100
+
+    @pytest.mark.smoke
+    def test_list_computing_quota(self,ctx):
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+        quotamanager = ctx.grpc_server("QuotaManagerServer")
+        quotamanager.start()
+        grpc_client = quotamanager.client(endpoint="grpc", service="QuotaManagerService")
+
+        import aipilot.v2.common.header_pb2 as header_pb2
+        import aipilot.v2.common.quota_meta_pb2 as quota_meta_pb2
+        import aipilot.v2.platformcenter.quotamanager.quota_pb2 as quota_center_pb2
+        import aipilot.v2.quotamanager.quota_pb2 as quota_manager_pb2
+
+        request = quota_manager_pb2.ListComputingQuotaRequest(
+            entity_ids=["c3d4e5f6-a7b8-4901-cdef-345678901234",
+                        "4d5e6f7a-8b9c-4012-d3e4-f5a6b7c8d9e0",
+                        "5e6f7a8b-9c0d-4123-e4f5-a6b7c8d9e0f1",
+                        "6f7a8b9c-0d1e-4234-f5a6-b7c8d9e0f1a2"]
+        )
+
+        response = grpc_client.ListComputingQuota(request)
+        assert response is not None, str(response)
+        print(response)
+        assert response.entity_quota_map["c3d4e5f6-a7b8-4901-cdef-345678901234"] is not None, str(response)
+        assert response.entity_quota_map["c3d4e5f6-a7b8-4901-cdef-345678901234"].quota.computing_quota_map["A100-1"].priority_quota_map["high"].accelerator_count == 8
+        assert response.entity_quota_map["c3d4e5f6-a7b8-4901-cdef-345678901234"].quota.computing_quota_map["A100-1"].priority_quota_map["high"].cpu_cores == 240
+        assert response.entity_quota_map["c3d4e5f6-a7b8-4901-cdef-345678901234"].quota.computing_quota_map["A100-1"].priority_quota_map["high"].host_mem_mib == 64000
+        assert response.entity_quota_map["c3d4e5f6-a7b8-4901-cdef-345678901234"].quota.computing_quota_map["A100-1"].priority_quota_map["guaranteed"].accelerator_count == 16
+        assert response.entity_quota_map["c3d4e5f6-a7b8-4901-cdef-345678901234"].quota.computing_quota_map["A100-1"].priority_quota_map["guaranteed"].cpu_cores == 480
+        assert response.entity_quota_map["c3d4e5f6-a7b8-4901-cdef-345678901234"].quota.computing_quota_map["A100-1"].priority_quota_map["guaranteed"].host_mem_mib == 128000
+        assert response.entity_quota_map["c3d4e5f6-a7b8-4901-cdef-345678901234"].quota.computing_quota_map["A100-1"].priority_quota_map["nonguaranteed"].accelerator_count == 8
+        assert response.entity_quota_map["c3d4e5f6-a7b8-4901-cdef-345678901234"].quota.computing_quota_map["A100-1"].priority_quota_map["nonguaranteed"].cpu_cores == 240
+        assert response.entity_quota_map["c3d4e5f6-a7b8-4901-cdef-345678901234"].quota.computing_quota_map["A100-1"].priority_quota_map["nonguaranteed"].host_mem_mib == 64000
+
+        assert response.entity_quota_map["4d5e6f7a-8b9c-4012-d3e4-f5a6b7c8d9e0"].quota.computing_quota_map["V100-1"].priority_quota_map["high"].accelerator_count == 8
+        assert response.entity_quota_map["4d5e6f7a-8b9c-4012-d3e4-f5a6b7c8d9e0"].quota.computing_quota_map["V100-1"].priority_quota_map["high"].cpu_cores == 120
+        assert response.entity_quota_map["4d5e6f7a-8b9c-4012-d3e4-f5a6b7c8d9e0"].quota.computing_quota_map["V100-1"].priority_quota_map["high"].host_mem_mib == 32000
+        assert response.entity_quota_map["4d5e6f7a-8b9c-4012-d3e4-f5a6b7c8d9e0"].quota.computing_quota_map["V100-1"].priority_quota_map["guaranteed"].accelerator_count == 16
+        assert response.entity_quota_map["4d5e6f7a-8b9c-4012-d3e4-f5a6b7c8d9e0"].quota.computing_quota_map["V100-1"].priority_quota_map["guaranteed"].cpu_cores == 240
+        assert response.entity_quota_map["4d5e6f7a-8b9c-4012-d3e4-f5a6b7c8d9e0"].quota.computing_quota_map["V100-1"].priority_quota_map["guaranteed"].host_mem_mib == 64000
+        assert response.entity_quota_map["4d5e6f7a-8b9c-4012-d3e4-f5a6b7c8d9e0"].quota.computing_quota_map["V100-1"].priority_quota_map["nonguaranteed"].accelerator_count == 8
+        assert response.entity_quota_map["4d5e6f7a-8b9c-4012-d3e4-f5a6b7c8d9e0"].quota.computing_quota_map["V100-1"].priority_quota_map["nonguaranteed"].cpu_cores == 120
+        assert response.entity_quota_map["4d5e6f7a-8b9c-4012-d3e4-f5a6b7c8d9e0"].quota.computing_quota_map["V100-1"].priority_quota_map["nonguaranteed"].host_mem_mib == 32000
+
+        assert response.entity_quota_map["5e6f7a8b-9c0d-4123-e4f5-a6b7c8d9e0f1"].quota.computing_quota_map["A100-2"].priority_quota_map["high"].accelerator_count == 4
+        assert response.entity_quota_map["5e6f7a8b-9c0d-4123-e4f5-a6b7c8d9e0f1"].quota.computing_quota_map["A100-2"].priority_quota_map["high"].cpu_cores == 240
+        assert response.entity_quota_map["5e6f7a8b-9c0d-4123-e4f5-a6b7c8d9e0f1"].quota.computing_quota_map["A100-2"].priority_quota_map["high"].host_mem_mib == 64000
+        assert response.entity_quota_map["5e6f7a8b-9c0d-4123-e4f5-a6b7c8d9e0f1"].quota.computing_quota_map["A100-2"].priority_quota_map["guaranteed"].accelerator_count == 8
+        assert response.entity_quota_map["5e6f7a8b-9c0d-4123-e4f5-a6b7c8d9e0f1"].quota.computing_quota_map["A100-2"].priority_quota_map["guaranteed"].cpu_cores == 480
+        assert response.entity_quota_map["5e6f7a8b-9c0d-4123-e4f5-a6b7c8d9e0f1"].quota.computing_quota_map["A100-2"].priority_quota_map["guaranteed"].host_mem_mib == 128000
+        assert response.entity_quota_map["5e6f7a8b-9c0d-4123-e4f5-a6b7c8d9e0f1"].quota.computing_quota_map["A100-2"].priority_quota_map["nonguaranteed"].accelerator_count == 4
+        assert response.entity_quota_map["5e6f7a8b-9c0d-4123-e4f5-a6b7c8d9e0f1"].quota.computing_quota_map["A100-2"].priority_quota_map["nonguaranteed"].cpu_cores == 240
+        assert response.entity_quota_map["5e6f7a8b-9c0d-4123-e4f5-a6b7c8d9e0f1"].quota.computing_quota_map["A100-2"].priority_quota_map["nonguaranteed"].host_mem_mib == 64000
+
+        assert response.entity_quota_map["6f7a8b9c-0d1e-4234-f5a6-b7c8d9e0f1a2"].quota.computing_quota_map["A100-2"].priority_quota_map["high"].accelerator_count == 0
+        assert response.entity_quota_map["6f7a8b9c-0d1e-4234-f5a6-b7c8d9e0f1a2"].quota.computing_quota_map["A100-2"].priority_quota_map["high"].cpu_cores == 0
+        assert response.entity_quota_map["6f7a8b9c-0d1e-4234-f5a6-b7c8d9e0f1a2"].quota.computing_quota_map["A100-2"].priority_quota_map["high"].host_mem_mib == 0
+        assert response.entity_quota_map["6f7a8b9c-0d1e-4234-f5a6-b7c8d9e0f1a2"].quota.computing_quota_map["A100-2"].priority_quota_map["guaranteed"].accelerator_count == 0
+        assert response.entity_quota_map["6f7a8b9c-0d1e-4234-f5a6-b7c8d9e0f1a2"].quota.computing_quota_map["A100-2"].priority_quota_map["guaranteed"].cpu_cores == 0
+        assert response.entity_quota_map["6f7a8b9c-0d1e-4234-f5a6-b7c8d9e0f1a2"].quota.computing_quota_map["A100-2"].priority_quota_map["guaranteed"].host_mem_mib == 0
+        assert response.entity_quota_map["6f7a8b9c-0d1e-4234-f5a6-b7c8d9e0f1a2"].quota.computing_quota_map["A100-2"].priority_quota_map["nonguaranteed"].accelerator_count == 0
+        assert response.entity_quota_map["6f7a8b9c-0d1e-4234-f5a6-b7c8d9e0f1a2"].quota.computing_quota_map["A100-2"].priority_quota_map["nonguaranteed"].cpu_cores == 0
+        assert response.entity_quota_map["6f7a8b9c-0d1e-4234-f5a6-b7c8d9e0f1a2"].quota.computing_quota_map["A100-2"].priority_quota_map["nonguaranteed"].host_mem_mib == 0

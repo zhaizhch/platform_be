@@ -9,8 +9,10 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbcenter "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
+	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 )
 
 // GetAvailableQuota get available quota for create entity
@@ -78,4 +80,67 @@ func (m *InternalQuotaManager) GetAvailableQuota(ctx context.Context,
 	}
 	logger.Infof("GetAvailableQuota reply: %v", reply)
 	return reply, nil
+}
+
+// ListComputingQuota list quota for given entity ids
+func (m *InternalQuotaManager) ListComputingQuota(ctx context.Context,
+	request *pb.ListComputingQuotaRequest,
+) (*pb.ListComputingQuotaResponse, error) {
+	logger := trace.GetLogger(ctx)
+	logger.Infof("ListComputingQuota called with request: %v", request)
+	reply := &pb.ListComputingQuotaResponse{
+		EntityQuotaMap: make(map[string]*pbcenter.QuotaDetail),
+	}
+	// 1. list quota by entity id
+	for _, entityID := range request.EntityIds {
+		quotaDetail := m.listQuotaByEntityID(ctx, entityID)
+		reply.EntityQuotaMap[entityID] = quotaDetail
+	}
+	return reply, nil
+}
+
+// listQuotaByEntityID lists quota by entity id
+func (m *InternalQuotaManager) listQuotaByEntityID(ctx context.Context, entityID string) *pbcenter.QuotaDetail {
+	var quota, available, used api.PriorityComputingQuotaMap
+	logger := trace.GetLogger(ctx)
+	// 1. get computing quota by cache
+	computingQuotaNode := m.computingQuotaCache.GetQuotaRootNode().FindNodeByID(types.MustParseUUID(entityID))
+	if computingQuotaNode == nil {
+		logger.Panicf("not find related computing quota node: %v", entityID)
+	}
+	computingQuotaNode.Lock()
+	defer computingQuotaNode.Unlock()
+	quota = computingQuotaNode.GetQuota()
+	// 2. get used computing quota by cache
+	if computingQuotaNode.GetEntityIntType() == commonapi.EntityStringToIntMap[commonapi.Queue] {
+		queueQuotaID, err := m.computingQuotaCache.GetQuotaIDByEntityID(entityID)
+		if err != nil {
+			logger.Panicf("get computing quota by entity id error: %v", err)
+		}
+		used = m.computingQuotaCache.GetUsedQuota()[types.MustParseUUID(queueQuotaID)]
+	} else {
+		used = make(api.PriorityComputingQuotaMap)
+		for _, child := range computingQuotaNode.GetChildren() {
+			used.Add(child.GetQuota())
+		}
+	}
+	// 3. get available computing quota. available 等于 quota 减去 used
+	available = quota.DeepCopy()
+	if computingQuotaNode.GetEntityIntType() == commonapi.EntityStringToIntMap[commonapi.Queue] {
+		// 对于队列而言，低优任务可使用的资源为 非保障资源 + 保障资源
+		available = available.SumGuaranteedAndNonGuaranteedQuota()
+	}
+	available.Sub(used)
+	reply := &pbcenter.QuotaDetail{
+		Quota: &pbcenter.QuotaResponse{
+			ComputingQuotaMap: quota.ToPbComputingQuota(),
+		},
+		Used: &pbcenter.QuotaResponse{
+			ComputingQuotaMap: used.ToPbComputingQuota(),
+		},
+		Available: &pbcenter.QuotaResponse{
+			ComputingQuotaMap: available.ToPbComputingQuota(),
+		},
+	}
+	return reply
 }
