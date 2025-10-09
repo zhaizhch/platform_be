@@ -257,6 +257,30 @@ func ToModelUsedFor(usedFor []string) models.Bit16 {
 	return bit
 }
 
+// ToModelImageType 将 proto 字符串类型转换为 models.ImageType
+func ToModelImageType(t string) models.ImageType {
+	switch t {
+	case "stock":
+		return models.Stock
+	case "custom":
+		return models.Custom
+	default:
+		return models.Custom
+	}
+}
+
+// ToProtoImageType 将 models.ImageType 转换为 proto 字符串类型
+func ToProtoImageType(t models.ImageType) string {
+	switch t {
+	case models.Stock:
+		return "stock"
+	case models.Custom:
+		return "custom"
+	default:
+		return "custom"
+	}
+}
+
 // CheckImageOwnerPermission 检查当前请求主体（userID / organizationID / projectID）是否有权限访问指定镜像。
 // 返回 nil 表示有权限，返回 error 表示无权限并包含可直接展示给上层的错误信息。
 func CheckImageOwnerPermission(image *models.Image, userID int64, organizationID, projectID types.UUID) error {

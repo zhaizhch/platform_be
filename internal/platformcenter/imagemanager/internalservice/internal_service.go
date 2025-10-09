@@ -32,6 +32,8 @@ type InternalService interface {
 	SetImageStatus(imageID types.UUID, status models.Status) error
 	// SetOperationStatus 设置操作状态
 	SetOperationStatus(operationID string, status models.OpStatus, logger *zap.SugaredLogger) error
+	// GetLabelsForImage 查询指定镜像的所有标签
+	GetLabelsForImage(imageID types.UUID) ([]*models.ImageLabel, error)
 }
 
 // CreateImageRequest 表示创建镜像所需的请求参数。
@@ -69,6 +71,11 @@ func NewInternalService(
 		imageRepo: imageRepo,
 		opRepo:    opRepo,
 	}, nil
+}
+
+// GetLabelsForImage 查询指定镜像的所有标签
+func (s *internalService) GetLabelsForImage(imageID types.UUID) ([]*models.ImageLabel, error) {
+	return s.imageRepo.GetLabelsForImage(imageID)
 }
 
 // CreateImage 创建镜像的业务逻辑。
@@ -157,10 +164,12 @@ func (s *internalService) GetImage(id types.UUID) (*models.Image, []*models.Imag
 	return image, labels, nil
 }
 
-// ListImages 列表查询镜像（TODO：尚未实现）。
-func (s *internalService) ListImages(_ *repositories.ImageFilter, _, _ int) ([]*models.Image, int, error) {
-	// TODO: 实现获取镜像列表的业务逻辑
-	return nil, 0, errors.New("not implemented")
+// ListImages 列表查询镜像
+func (s *internalService) ListImages(
+	filter *repositories.ImageFilter,
+	offset, limit int,
+) ([]*models.Image, int, error) {
+	return s.imageRepo.List(filter, offset, limit)
 }
 
 // UpdateImageMetadata 更新镜像元数据（描述、标签）。

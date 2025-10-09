@@ -20,6 +20,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/models"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/repositories"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/utils"
+	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	proto "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/imagemanager"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -207,11 +208,169 @@ func (h *Service) GetImage(
 
 // ListImages 处理列出镜像的请求（TODO: 具体实现待完成）。
 func (h *Service) ListImages(
-	_ context.Context,
-	_ *proto.ListImagesRequest,
+	ctx context.Context,
+	req *proto.ListImagesRequest,
 ) (*proto.ListImagesResponse, error) {
-	// TODO: 实现获取镜像列表的逻辑
-	return nil, nil
+	userID, organizationID, projectID, traceID := types.GetHeaderInfo(req.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+
+	// 构造分页参数（PagingRequest: page_size, page）
+	var limit int32 = 20
+	var page int32 = 1
+	if req.Paging != nil {
+		if req.Paging.PageSize > 0 {
+			limit = req.Paging.PageSize
+		}
+		if req.Paging.Page > 0 {
+			page = req.Paging.Page
+		}
+	}
+	offset := int((page - 1) * limit)
+
+	// 构造过滤条件
+	filter := &repositories.ImageFilter{}
+	if req.Name != "" {
+		filter.Name = req.Name
+	}
+	if req.Type != "" {
+		filter.Type = utils.ToModelImageType(req.Type)
+	}
+	if req.SourceType != "" {
+		filter.SourceType = utils.ToModelSourceType(req.SourceType)
+	}
+	if req.UsedFor != "" {
+		filter.UsedFor = utils.ToModelUsedFor([]string{req.UsedFor})
+	}
+	if req.Status != "" {
+		filter.Status = utils.ToModelStatus(req.Status)
+	}
+
+	// 标签过滤
+	for _, lf := range req.Labels {
+		match := repositories.Exists
+		if lf.Match == proto.LabelMatchType_LABEL_MATCH_TYPE_EXACT {
+			match = repositories.Exact
+		}
+		filter.Labels = append(filter.Labels, repositories.LabelFilter{
+			Key:   lf.Key,
+			Value: lf.Value,
+			Match: match,
+		})
+	}
+
+	// 模式分流（多范围合并，分页/过滤在数据库层面）
+	mode := req.Mode
+	if mode == "" {
+		mode = "user"
+	}
+	switch mode {
+	case "user":
+		// 用户模式下必须提供 projectID 和 organizationID
+		if projectID.IsEmpty() || organizationID.IsEmpty() {
+			logger.Errorf("project ID or organization ID is empty in user mode")
+			return nil, errors.NewRPCError(
+				codes.InvalidArguments,
+				"project ID or organization ID is empty in user mode",
+			)
+		}
+		// 用户模式下，合并所有可见范围
+		filter.ProjectIDs = append(
+			filter.ProjectIDs,
+			projectID,
+			types.MustParseUUID(utils.ProjectIDOfPlatformImages),
+		)
+		filter.OwnerIDs = append(
+			filter.OwnerIDs,
+			strconv.FormatInt(userID, 10),
+			projectID.String(),
+			organizationID.String(),
+			utils.OwnerIDOfPlatformImages,
+		)
+	case "console":
+		if !projectID.IsEmpty() { // 选中项目
+			filter.OwnerTypes = []types.OwnerType{types.OwnerTypeUser, types.OwnerTypeProject}
+			filter.ProjectIDs = []types.UUID{projectID}
+			filter.OwnerIDs = []string{strconv.FormatInt(userID, 10)}
+			filter.OwnerIDs = append(filter.OwnerIDs, projectID.String())
+		} else if !organizationID.IsEmpty() { // 选中组织
+			filter.OwnerTypes = []types.OwnerType{types.OwnerTypeUser, types.OwnerTypeProject, types.OwnerTypeOrganization}
+			filter.OwnerIDs = []string{strconv.FormatInt(userID, 10)}
+			// TODO: senwang filter.OwnerIDs = append(filter.OwnerIDs, 所有用户所在项目的项目ID)
+			filter.OwnerIDs = append(filter.OwnerIDs, organizationID.String())
+		} else { // 选中平台
+			filter.OwnerTypes = []types.OwnerType{types.OwnerTypeUser, types.OwnerTypeProject, types.OwnerTypeOrganization, types.OwnerTypePlatform}
+			filter.OwnerIDs = []string{strconv.FormatInt(userID, 10)}
+			// TODO: senwang filter.OwnerIDs = append(filter.OwnerIDs, 所有用户所在所有项目的项目ID)
+			// TODO: senwang filter.OwnerIDs = append(filter.OwnerIDs, 所有用户所在所有组织的组织ID)
+			filter.OwnerIDs = append(filter.OwnerIDs, utils.OwnerIDOfPlatformImages) // 平台镜像
+		}
+	case "admin":
+		if !projectID.IsEmpty() { // 选中项目
+			filter.OwnerTypes = []types.OwnerType{types.OwnerTypeUser, types.OwnerTypeProject}
+			filter.ProjectIDs = append(filter.ProjectIDs, projectID)
+		} else if !organizationID.IsEmpty() { // 选中组织
+			filter.OwnerTypes = []types.OwnerType{types.OwnerTypeOrganization}
+			filter.OwnerIDs = append(filter.OwnerIDs, organizationID.String())
+		} else { // 选中平台
+			filter.OwnerTypes = []types.OwnerType{types.OwnerTypePlatform}
+		}
+	}
+
+	// 调用 internal_service 层
+	images, total, err := h.internalService.ListImages(filter, offset, int(limit))
+	if err != nil {
+		logger.Errorf("failed to list images: %v", err)
+		return nil, errors.NewRPCError(codes.GetImageFailed, err.Error())
+	}
+
+	// 组装响应
+	pbImages := make([]*proto.Img, 0, len(images))
+	for _, img := range images {
+		labels, _ := h.internalService.GetLabelsForImage(img.ID)
+		pbImg := &proto.Img{
+			Id:               img.ID.String(),
+			Name:             img.Name,
+			Tag:              img.Tag,
+			Type:             utils.ToProtoImageType(img.Type),
+			Size:             img.Size,
+			UsedFor:          utils.ToProtoUsedFor(img.UsedFor),
+			Status:           utils.ToProtoStatus(img.Status),
+			Labels:           make([]*proto.ImageLabel, 0, len(labels)),
+			CreatorName:      "", // 需批量补全
+			CreatorId:        img.CreatorID,
+			OwnerId:          img.OwnerID,
+			OwnerName:        "", // 需批量补全
+			OwnerType:        utils.ToProtoOwnerType(img.OwnerType),
+			ClusterId:        "",
+			ProjectId:        "",
+			ProjectName:      "", // 需批量补全
+			OrganizationId:   "",
+			OrganizationName: "", // 需批量补全
+			SourceType:       utils.ToProtoSourceType(img.SourceType),
+			CreatedAt:        img.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
+			UpdatedAt:        img.UpdatedAt.Format("2006-01-02T15:04:05Z07:00"),
+			DeletedAt:        "",
+		}
+		for _, label := range labels {
+			pbImg.Labels = append(pbImg.Labels, &proto.ImageLabel{
+				Key:   label.Key,
+				Value: label.Value,
+			})
+		}
+		pbImages = append(pbImages, pbImg)
+	}
+
+	// TODO: service 层批量调用 gRPC API 补全 creator/project/organization/owner 名称等信息
+
+	return &proto.ListImagesResponse{
+		Paging: &pbcommon.PagingInfo{
+			PageSize: limit,
+			Page:     page,
+			Total:    int64(total),
+		},
+		Images: pbImages,
+	}, nil
 }
 
 // UpdateImageMetadata 更新镜像的描述和标签。

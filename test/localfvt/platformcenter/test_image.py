@@ -10,14 +10,6 @@ ORG_ID = "0198cc42-c677-7928-a767-5b6839c261fc"
 PROJECT_ID = "1198cc42-c677-7928-a767-5b6839c261fc"
 SOURCE_IMAGE = "hub.bjuci.io/library/hello-world:latest"
 
-
-class SimpleNamespaceEncoder(JSONEncoder):
-    def default(self, obj):
-        if isinstance(obj, SimpleNamespace):
-            return obj.__dict__
-        return super().default(obj)
-
-
 class TestImageService:
     """Image Service tests"""
 
@@ -68,7 +60,7 @@ class TestImageService:
             "source_type": "import"
         }
 
-        # 发送创建请
+        # 发送创建请求
         create_status, _, create_res_body = client.post(create_url, headers=headers, body=create_payload)
 
         print(f"\nCreate Response Status: {create_status}")
@@ -122,7 +114,22 @@ class TestImageService:
 
         print("✓ Image properties verified successfully")
 
-        # 2. 更新镜像描述和标签测试
+        # 2. 列出镜像测试
+        print("\n=== 列出镜像测试 ===")
+        list_url = "/api/v2/images"
+        print(f"Sending GET request to: {list_url}")
+
+        list_status, _, list_res_body = client.get(list_url, headers=headers)
+        print(f"List Response Status: {list_status}")
+        assert list_status == 200, f"Expected status 200 for list, but got {list_status}"
+        assert hasattr(list_res_body, 'images'), "List response should contain images"
+        image_ids = [img.id for img in getattr(list_res_body, 'images', [])]
+        assert created_image_id in image_ids, f"Created image id {created_image_id} not found in list response"
+        assert len(image_ids) == 6, "Expected 6 images(5 stock images + 1 custom image) in list response"
+        print("✓ Stock images found in list response")
+        print(f"✓ Created image found in list response: {created_image_id}")
+
+        # 3. 更新镜像描述和标签测试
         print("\n=== 更新镜像描述和标签测试 ===")
         patch_url = f"/api/v2/images/{created_image_id}"
         print(f"Sending PATCH request to: {patch_url}")
@@ -158,7 +165,7 @@ class TestImageService:
 
         print("✓ Image metadata update and persistence verified successfully")
 
-        # 3. 验证通过 gRPC 获取镜像 FQIN
+        # 4. 验证通过 gRPC 获取镜像 FQIN
         print("\n=== 通过 gRPC 获取镜像 FQIN 测试 ===")
         grpc_client = platformcenter.client(endpoint="grpc", service="ImageService")
 
@@ -179,7 +186,7 @@ class TestImageService:
 
         print("✓ Full lifecycle test passed: create, get and GetImageFQIN operations succeeded")
 
-        # 4. 删除镜像测试
+        # 5. 删除镜像测试
         print("\n=== 删除镜像测试 ===")
         delete_url = f"/api/v2/images/{created_image_id}"
         print(f"Sending DELETE request to: {delete_url}")

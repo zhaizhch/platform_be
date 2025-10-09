@@ -64,6 +64,12 @@ func (f *fakeInternalService) SetOperationStatus(_ string, _ models.OpStatus, _ 
 	return nil
 }
 
+// 实现 InternalService 接口缺失的方法
+func (f *fakeInternalService) GetLabelsForImage(_ types.UUID) ([]*models.ImageLabel, error) {
+	// 可根据测试需要返回自定义标签或 nil
+	return nil, nil
+}
+
 type errGeneric string
 
 func (e errGeneric) Error() string { return string(e) }
@@ -189,19 +195,19 @@ func TestGetImage_HeaderValidationAndFlows(t *testing.T) {
 }
 
 func TestService_UnimplementedRPCs_NoPanic_Coverage(t *testing.T) {
-	svc := &Service{}
-
-	// ListImages
-	if resp, err := svc.ListImages(context.Background(), &proto.ListImagesRequest{}); resp != nil || err != nil {
-		t.Fatalf("ListImages should return (nil, nil) for unimplemented: resp=%v err=%v", resp, err)
+	// ListImages 已实现，应当返回非空响应且不报错。
+	svc := &Service{internalService: &fakeInternalService{}}
+	hdr := types.NewHeader("00000000-0000-0000-0000-000000000001", "00000000-0000-0000-0000-000000000002", 11)
+	if resp, err := svc.ListImages(context.Background(), &proto.ListImagesRequest{Header: hdr}); resp == nil || err != nil {
+		t.Fatalf("ListImages should return non-nil response and nil error: resp=%v err=%v", resp, err)
 	}
 
-	// CleanupImages
+	// CleanupImages 未实现，期望 (nil, nil)
 	if resp, err := svc.CleanupImages(context.Background(), &proto.CleanupImagesRequest{}); resp != nil || err != nil {
 		t.Fatalf("CleanupImages should return (nil, nil) for unimplemented: resp=%v err=%v", resp, err)
 	}
 
-	// GetStatistics
+	// GetStatistics 未实现，期望 (nil, nil)
 	if resp, err := svc.GetStatistics(context.Background(), &proto.GetStatisticsRequest{}); resp != nil || err != nil {
 		t.Fatalf("GetStatistics should return (nil, nil) for unimplemented: resp=%v err=%v", resp, err)
 	}
