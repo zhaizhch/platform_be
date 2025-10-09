@@ -118,9 +118,27 @@ func (suite *QuotaManagerSuite) TestUpdateStorageQuota() {
 		DevelopmentStorageQuota: 100,
 	}, publicNode.GetQuota())
 
+	suite.manager.storageQuotaCache.GetCapabilityRootNode().PrintTree(0)
+	// update platform storage quota
+	err = suite.manager.UpdateStorageQuota(context.Background(), &pb.UpdateStorageQuotaRequest{
+		EntityType: api2.Platform,
+		EntityId:   api2.PlatformEntityID,
+		StorageQuota: &pbcommon.StorageQuota{
+			DevelopmentQuota: &pbcommon.StorageQuotaMeta{
+				TotalQuota: 1200,
+				ShareQuota: 300,
+			},
+			AssetQuota: &pbcommon.StorageQuotaMeta{
+				TotalQuota: 1200,
+				ShareQuota: 300,
+			},
+		},
+	})
+	suite.T().Log(err)
+	suite.Nil(err)
 	// update organization storage quota
 	err = suite.manager.UpdateStorageQuota(context.Background(), &pb.UpdateStorageQuotaRequest{
-		EntityType: string(api2.Organization),
+		EntityType: api2.Organization,
 		EntityId:   organizationID,
 		StorageQuota: &pbcommon.StorageQuota{
 			DevelopmentQuota: &pbcommon.StorageQuotaMeta{
@@ -173,15 +191,15 @@ func (suite *QuotaManagerSuite) TestUpdateStorageQuota() {
 
 	// update organization public storage quota, quota exceed parent's
 	err = suite.manager.UpdateStorageQuota(context.Background(), &pb.UpdateStorageQuotaRequest{
-		EntityType: string(api2.Organization),
+		EntityType: api2.Organization,
 		EntityId:   organizationID,
 		StorageQuota: &pbcommon.StorageQuota{
 			DevelopmentQuota: &pbcommon.StorageQuotaMeta{
-				TotalQuota: 900,
+				TotalQuota: 1100,
 				ShareQuota: 200,
 			},
 			AssetQuota: &pbcommon.StorageQuotaMeta{
-				TotalQuota: 900,
+				TotalQuota: 1100,
 				ShareQuota: 200,
 			},
 		},
@@ -191,7 +209,7 @@ func (suite *QuotaManagerSuite) TestUpdateStorageQuota() {
 	suite.Contains(err.Error(), "new asset storage quota exceeds parent's available asset storage quota")
 	// update platform storage quota, smaller than children used quota
 	err = suite.manager.UpdateStorageQuota(context.Background(), &pb.UpdateStorageQuotaRequest{
-		EntityType: string(api2.Platform),
+		EntityType: api2.Platform,
 		EntityId:   api2.PlatformEntityID,
 		StorageQuota: &pbcommon.StorageQuota{
 			DevelopmentQuota: &pbcommon.StorageQuotaMeta{

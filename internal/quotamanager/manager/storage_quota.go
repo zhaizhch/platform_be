@@ -31,7 +31,7 @@ func (m *InternalQuotaManager) UpdateStorageQuota(ctx context.Context,
 ) error {
 	logger := trace.GetLogger(ctx)
 	entityID := request.GetEntityId()
-	if request.EntityType == string(commonapi.Platform) {
+	if request.EntityType == commonapi.Platform {
 		entityID = commonapi.PlatformEntityID
 	}
 	logger.Info("update storage quota", zap.String("entityID", entityID))
@@ -51,16 +51,17 @@ func (m *InternalQuotaManager) UpdateStorageQuota(ctx context.Context,
 	}
 	capabilityNode.LockNodeAndRelatives()
 	defer capabilityNode.UnlockNodeAndRelatives()
-	if err := m.checkStorageQuota(totalQuota, publicQuota, request.EntityId, capabilityNode); err != nil {
+	if err := m.checkStorageQuota(node.StorageQuota{}, totalQuota, publicQuota, entityID, capabilityNode); err != nil {
 		return err
 	}
 	// 2. check public storage quota
-	publicEntityID := node.GetPublicStorageID(request.EntityId)
-	if err := m.checkStorageQuota(publicQuota, node.StorageQuota{}, publicEntityID, capabilityNode); err != nil {
+	publicEntityID := node.GetPublicStorageID(entityID)
+	publicNode := m.storageQuotaCache.GetCapabilityRootNode().FindNodeByID(publicEntityID)
+	if err := m.checkStorageQuota(totalQuota, publicQuota, node.StorageQuota{}, publicEntityID, publicNode); err != nil {
 		return err
 	}
 	// 3. update db and cache
-	if err := m.updateStorageQuota(request, capabilityNode); err != nil {
+	if err := m.updateStorageQuota(request, capabilityNode, entityID); err != nil {
 		return err
 	}
 	return nil
@@ -70,13 +71,14 @@ func (m *InternalQuotaManager) UpdateStorageQuota(ctx context.Context,
 // 1. newQuota should be >= sum of children's quota
 // 2. newQuota should be <= parent's available quota + current node's quota
 // 3. for public or user's node, newQuota should be >= used quota
-func (m *InternalQuotaManager) checkStorageQuota(newQuota,
+func (m *InternalQuotaManager) checkStorageQuota(totalQuota,
+	newQuota,
 	publicQuota node.StorageQuota,
 	entityID string,
 	capabilityNode *node.TreeNode[*node.StorageQuota, string],
 ) error {
 	// 2. check parent and children quota
-	if err := m.checkParentStorageQuota(capabilityNode, newQuota, entityID); err != nil {
+	if err := m.checkParentStorageQuota(capabilityNode, totalQuota, newQuota, entityID); err != nil {
 		return err
 	}
 	// 3. check children quota
@@ -89,6 +91,7 @@ func (m *InternalQuotaManager) checkStorageQuota(newQuota,
 // checkParentStorageQuota checks if the new quota is valid against its parent's available quota
 func (m *InternalQuotaManager) checkParentStorageQuota(
 	currentNode *node.TreeNode[*node.StorageQuota, string],
+	totalQuota node.StorageQuota,
 	newQuota node.StorageQuota,
 	entityID string,
 ) error {
@@ -98,7 +101,9 @@ func (m *InternalQuotaManager) checkParentStorageQuota(
 	}
 	// available = parent's quota - children' quota
 	parentNodeID := currentNode.GetParent().GetID()
-	parentAvailableQuota, err := m.GetAvailableStorageQuota(parentNodeID)
+	// get parent's available quota, if entity is public, use totalQuota(to be modified entity
+	// storage quota) instead of parent's quota
+	parentAvailableQuota, err := m.GetAvailableStorageQuota(parentNodeID, entityID, totalQuota)
 	if err != nil {
 		zap.S().Error("get parent available storage quota failed", zap.String("entityID", entityID),
 			zap.Error(err))
@@ -122,13 +127,20 @@ func (m *InternalQuotaManager) checkParentStorageQuota(
 }
 
 // GetAvailableStorageQuota gets available storage quota for an entity
-func (m *InternalQuotaManager) GetAvailableStorageQuota(entityID string) (node.StorageQuota, error) {
+func (m *InternalQuotaManager) GetAvailableStorageQuota(parentEntityID, currentEntityID string,
+	totalQuota node.StorageQuota,
+) (node.StorageQuota, error) {
 	// available quota = total quota - sum(child quota)
-	capabilityNode := m.storageQuotaCache.GetCapabilityRootNode().FindNodeByID(entityID)
+	capabilityNode := m.storageQuotaCache.GetCapabilityRootNode().FindNodeByID(parentEntityID)
 	if capabilityNode == nil {
-		zap.S().Panicf("get storage quota node failed, entityID: %s", entityID)
+		zap.S().Panicf("get storage quota node failed, parentEntityID: %s", parentEntityID)
 	}
-	availableStorageQuota := *capabilityNode.GetQuota()
+	var availableStorageQuota node.StorageQuota
+	if node.IsPublicStorageID(currentEntityID) {
+		availableStorageQuota = totalQuota
+	} else {
+		availableStorageQuota = *capabilityNode.GetQuota()
+	}
 	// subtract children's quota
 	for _, child := range capabilityNode.GetChildren() {
 		availableStorageQuota.AssetStorageQuota -= child.GetQuota().AssetStorageQuota
@@ -195,8 +207,9 @@ func (m *InternalQuotaManager) checkChildStorageQuota(
 func (m *InternalQuotaManager) updateStorageQuota(
 	request *pbcenter.UpdateStorageQuotaRequest,
 	currentNode *node.TreeNode[*node.StorageQuota, string],
+	entityID string,
 ) error {
-	if err := m.updateStorageQuotaInDB(request.EntityType, request.EntityId, request.GetStorageQuota()); err != nil {
+	if err := m.updateStorageQuotaInDB(request.EntityType, entityID, request.GetStorageQuota()); err != nil {
 		return err
 	}
 	// update cache
@@ -204,7 +217,7 @@ func (m *InternalQuotaManager) updateStorageQuota(
 		AssetStorageQuota:       request.StorageQuota.AssetQuota.TotalQuota,
 		DevelopmentStorageQuota: request.StorageQuota.DevelopmentQuota.TotalQuota,
 	})
-	childPublicID := node.GetPublicStorageID(request.EntityId)
+	childPublicID := node.GetPublicStorageID(entityID)
 	childPublicNode := currentNode.FindNodeByID(childPublicID)
 	// update public node quota
 	childPublicNode.SetQuota(&node.StorageQuota{

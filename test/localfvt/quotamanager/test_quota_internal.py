@@ -183,3 +183,211 @@ class TestQuotaGrpcManager:
         response = client.UpdatePhysicalMachineModel(request)
         # 如何成功执行，返回*emptypb.Empty，所以这里判断返回的类型是否为Empty
         assert type(response).__name__ == 'Empty', str(response)
+
+    @pytest.mark.smoke
+    def test_update_quota(self, ctx):
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+        quotamanager = ctx.grpc_server("QuotaManagerServer")
+        quotamanager.start()
+        grpc_client = quotamanager.client(endpoint="grpc", service="QuotaManagerService")
+
+        # get entity quota
+        client = platformcenter.client(endpoint="restful")
+
+        queue_id = "c3d4e5f6-a7b8-4901-cdef-345678901234"
+
+        basic_auth_header = header.get_basic_auth_header("admin","admin")
+        status, _, res_body = client.get(f"/api/v2/quota?entity_type=queue&entity_id={queue_id}", headers=basic_auth_header)
+        print(res_body)
+        assert status == 200
+        assert vars(vars(res_body.quota.computing_quota_map)["A100-1"].priority_quota_map)["high"].accelerator_count == 8
+        assert vars(vars(res_body.quota.computing_quota_map)["A100-1"].priority_quota_map)["guaranteed"].accelerator_count == 16
+        assert vars(vars(res_body.quota.computing_quota_map)["A100-1"].priority_quota_map)["nonguaranteed"].accelerator_count == 8
+
+
+        # update project quota
+        import aipilot.v2.common.header_pb2 as header_pb2
+        import aipilot.v2.common.quota_meta_pb2 as quota_meta_pb2
+        import aipilot.v2.platformcenter.quotamanager.quota_pb2 as quota_center_pb2
+        import aipilot.v2.quotamanager.quota_pb2 as quota_manager_pb2
+
+        request = quota_center_pb2.UpdateComputingQuotaRequest(
+            entity_type="queue",
+            entity_id=queue_id,
+            computing_quota_items=[
+                quota_meta_pb2.ComputingQuotaRequestItem(
+                    resource_spec=quota_meta_pb2.ComputingResourceSpec(
+                        machine_model="A100-1",
+                        accelerator_count=8,
+                        cpu_cores=240,
+                        host_mem_mib=64000,
+                    ),
+                    priority="high"
+                ),
+                quota_meta_pb2.ComputingQuotaRequestItem(
+                    resource_spec=quota_meta_pb2.ComputingResourceSpec(
+                        machine_model="A100-1",
+                        accelerator_count=8,
+                        cpu_cores=240,
+                        host_mem_mib=64000,
+                    ),
+                    priority="guaranteed"
+                ),
+                quota_meta_pb2.ComputingQuotaRequestItem(
+                    resource_spec=quota_meta_pb2.ComputingResourceSpec(
+                        machine_model="A100-1",
+                        accelerator_count=8,
+                        cpu_cores=240,
+                        host_mem_mib=64000,
+                    ),
+                    priority="nonguaranteed"
+                ),
+            ]
+        )
+        response = grpc_client.UpdateComputingQuota(request)
+        assert response.id == queue_id, str(response)
+
+        status, _, res_body = client.get(f"/api/v2/quota?entity_type=queue&entity_id={queue_id}", headers=basic_auth_header)
+        print(res_body)
+        assert status == 200
+        assert vars(vars(res_body.quota.computing_quota_map)["A100-1"].priority_quota_map)["high"].accelerator_count == 8
+        assert vars(vars(res_body.quota.computing_quota_map)["A100-1"].priority_quota_map)["guaranteed"].accelerator_count == 8
+        assert vars(vars(res_body.quota.computing_quota_map)["A100-1"].priority_quota_map)["nonguaranteed"].accelerator_count == 8
+
+    @pytest.mark.smoke
+    def test_get_available_quota(self, ctx):
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+        quotamanager = ctx.grpc_server("QuotaManagerServer")
+        quotamanager.start()
+        grpc_client = quotamanager.client(endpoint="grpc", service="QuotaManagerService")
+
+        import aipilot.v2.common.header_pb2 as header_pb2
+        import aipilot.v2.common.quota_meta_pb2 as quota_meta_pb2
+        import aipilot.v2.platformcenter.quotamanager.quota_pb2 as quota_center_pb2
+        import aipilot.v2.quotamanager.quota_pb2 as quota_manager_pb2
+
+        request =quota_center_pb2.GetQuotaRequest(
+            entity_type="platform",
+        )
+        response = grpc_client.GetAvailableQuota(request)
+        assert response.computing_quota_map["V100-1"].priority_quota_map["high"].accelerator_count ==0
+        assert response.computing_quota_map["V100-1"].priority_quota_map["guaranteed"].accelerator_count ==0
+        assert response.computing_quota_map["V100-1"].priority_quota_map["nonguaranteed"].accelerator_count ==0
+        assert response.computing_quota_map["V100-1"].accelerator_package.machine_model =="V100-1"
+        assert response.computing_quota_map["V100-1"].accelerator_package.accelerator_count ==1
+        assert response.computing_quota_map["V100-1"].accelerator_package.cpu_cores ==15
+        assert response.computing_quota_map["V100-1"].accelerator_package.host_mem_mib ==4000
+
+        assert response.computing_quota_map["A100-1"].priority_quota_map["high"].accelerator_count ==0
+        assert response.computing_quota_map["A100-1"].priority_quota_map["guaranteed"].accelerator_count ==0
+        assert response.computing_quota_map["A100-1"].priority_quota_map["nonguaranteed"].accelerator_count ==0
+        assert response.computing_quota_map["A100-1"].accelerator_package.machine_model =="A100-1"
+        assert response.computing_quota_map["A100-1"].accelerator_package.accelerator_count ==1
+        assert response.computing_quota_map["A100-1"].accelerator_package.cpu_cores ==30
+        assert response.computing_quota_map["A100-1"].accelerator_package.host_mem_mib ==8000
+
+        assert response.computing_quota_map["A100-2"].priority_quota_map["high"].accelerator_count ==0
+        assert response.computing_quota_map["A100-2"].priority_quota_map["guaranteed"].accelerator_count ==0
+        assert response.computing_quota_map["A100-2"].priority_quota_map["nonguaranteed"].accelerator_count ==0
+        assert response.computing_quota_map["A100-2"].accelerator_package.machine_model =="A100-2"
+        assert response.computing_quota_map["A100-2"].accelerator_package.accelerator_count ==1
+        assert response.computing_quota_map["A100-2"].accelerator_package.cpu_cores ==60
+        assert response.computing_quota_map["A100-2"].accelerator_package.host_mem_mib ==16000
+
+        assert response.storage_quota.development_quota.total_quota ==0
+        assert response.storage_quota.asset_quota.total_quota ==0
+
+        # update platform storage quota
+        update_storage_request = quota_center_pb2.UpdateStorageQuotaRequest(
+            entity_type="platform",
+            storage_quota=quota_meta_pb2.StorageQuota(
+                development_quota=quota_meta_pb2.StorageQuotaMeta(
+                    total_quota=6000,
+                    share_quota=1200,
+                ),
+                asset_quota=quota_meta_pb2.StorageQuotaMeta(
+                    total_quota=11000,
+                    share_quota=2200,
+                )
+            )
+        )
+        update_storage_response =grpc_client.UpdateStorageQuota(update_storage_request)
+        assert update_storage_response.id is not None, str(update_storage_response)
+
+        # 验证是否调整成功
+        response = grpc_client.GetAvailableQuota(request)
+        assert response.storage_quota.development_quota.total_quota == 800
+        assert response.storage_quota.asset_quota.total_quota == 800
+
+
+    def test_user_storage_quota(self, ctx):
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+        quotamanager = ctx.grpc_server("QuotaManagerServer")
+        quotamanager.start()
+        grpc_client = quotamanager.client(endpoint="grpc", service="QuotaManagerService")
+
+        client = platformcenter.client(endpoint="restful")
+
+        project_id = "b2c3d4e5-f6a7-4891-bcde-f23456789012"
+
+        import aipilot.v2.common.header_pb2 as header_pb2
+        import aipilot.v2.common.quota_meta_pb2 as quota_meta_pb2
+        import aipilot.v2.platformcenter.quotamanager.quota_pb2 as quota_center_pb2
+        import aipilot.v2.quotamanager.quota_pb2 as quota_manager_pb2
+
+        # 查询用户的存储配额
+        request = quota_manager_pb2.ListStorageQuotaRequest(
+            user_storage_info_list=[
+                quota_meta_pb2.UserStorageInfo(
+                    user_id=5,
+                    project_id=project_id,
+                ),
+                quota_meta_pb2.UserStorageInfo(
+                    user_id=6,
+                    project_id=project_id,
+                ),
+                quota_meta_pb2.UserStorageInfo(
+                    user_id=7,
+                    project_id=project_id,
+                ),
+            ]
+        )
+        response = grpc_client.ListUserStorageQuota(request)
+        assert len(response.storage_quota_map) == 3
+        assert response.storage_quota_map[5].development_storage_quota_gib== 100
+        assert response.storage_quota_map[5].asset_storage_quota_gib== 200
+        assert response.storage_quota_map[6].development_storage_quota_gib== 100
+        assert response.storage_quota_map[6].asset_storage_quota_gib== 200
+        assert response.storage_quota_map[7].development_storage_quota_gib== 100
+        assert response.storage_quota_map[7].asset_storage_quota_gib== 200
+
+        # modify the user storage quota
+        update_request = {
+            "user_storage_quota":{
+                "user_id": 5,
+                "project_id": project_id,
+                "development_storage_quota_gib": 50,
+                "asset_storage_quota_gib": 100,
+            }
+        }
+
+        basic_auth_header = header.get_basic_auth_header("admin","admin")
+        status, _, res_body =client.post("/api/v2/storage_quota", update_request, headers=basic_auth_header)
+        assert status == 200, str(res_body)
+
+        # 验证是否修改成功
+        request = quota_manager_pb2.ListStorageQuotaRequest(
+            user_storage_info_list=[
+                quota_meta_pb2.UserStorageInfo(
+                    user_id=5,
+                    project_id=project_id,
+                ),
+            ]
+        )
+        response = grpc_client.ListUserStorageQuota(request)
+        assert len(response.storage_quota_map) == 1
+        assert response.storage_quota_map[5].development_storage_quota_gib== 50
+        assert response.storage_quota_map[5].asset_storage_quota_gib== 100

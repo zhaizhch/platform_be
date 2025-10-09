@@ -9,6 +9,8 @@ import (
 
 	api2 "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+
+	"go.uber.org/zap"
 )
 
 // StringOrUUID is a constraint that allows either string or types.UUID types.
@@ -119,6 +121,21 @@ func (n *TreeNode[T, V]) ToMap() map[V]*TreeNode[T, V] {
 		}
 	}
 	return result
+}
+
+// PrintTree prints the tree structure starting from the current node.
+func (n *TreeNode[T, V]) PrintTree(level int) {
+	if n == nil {
+		return
+	}
+	indent := ""
+	for i := 0; i < level; i++ {
+		indent += "  "
+	}
+	zap.S().Infof("%s Node ID: %v, Quota: %v \n", indent, n.id, n.quota)
+	for _, child := range n.children {
+		child.PrintTree(level + 1)
+	}
 }
 
 // GetParent returns the parent node of the current node.
