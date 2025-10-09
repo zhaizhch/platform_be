@@ -315,27 +315,27 @@ func (s *JobManagerService) DeleteWithScope(
 
 func (s *JobManagerService) addScopeFilters(
 	filters *pb.JobFilters,
-	scopeType commonpb.Ownership,
+	scopeType commonpb.ScopeType,
 	scopeID string,
 ) *pb.JobFilters {
 	if filters == nil {
 		filters = &pb.JobFilters{}
 	}
 	switch scopeType {
-	case commonpb.Ownership_ORGANIZATION:
+	case commonpb.ScopeType_SCOPE_ORGANIZATION:
 		filters.OrganizationId = &scopeID
-	case commonpb.Ownership_PROJECT:
+	case commonpb.ScopeType_SCOPE_PROJECT:
 		filters.ProjectId = &scopeID
-	case commonpb.Ownership_QUEUE:
+	case commonpb.ScopeType_SCOPE_QUEUE:
 		filters.QueueId = &scopeID
-	case commonpb.Ownership_PLATFORM:
+	case commonpb.ScopeType_SCOPE_PLATFORM:
 		filters.ClusterId = &scopeID
 	}
 	return filters
 }
 
 // deleteScopeJobs 使用常规删除
-func (s *JobManagerService) deleteScopeJobs(ctx context.Context, scopeType commonpb.Ownership, scopeID string) error {
+func (s *JobManagerService) deleteScopeJobs(ctx context.Context, scopeType commonpb.ScopeType, scopeID string) error {
 	filters := &pb.JobFilters{}
 	filters = s.addScopeFilters(filters, scopeType, scopeID)
 
@@ -374,7 +374,7 @@ func (s *JobManagerService) deleteScopeJobs(ctx context.Context, scopeType commo
 func (s *JobManagerService) deleteUserJobs(
 	ctx context.Context,
 	userID int64,
-	scopeType commonpb.Ownership,
+	scopeType commonpb.ScopeType,
 	scopeID string,
 ) error {
 	filters := &pb.JobFilters{OwnerId: &userID}

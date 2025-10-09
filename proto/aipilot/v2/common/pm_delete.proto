@@ -25,7 +25,7 @@ message DeleteWithScopeRequest{
 	// scope_type, supports platform / organization / project / queue scopes
 	// for assets delete, when is_remove_member=false, only organization / project will be used;
 	// when is_remove_member=true, only  platform / organization / project will be used;
-	aipilot.v2.common.Ownership scope_type = 11 [(validate.rules).enum = { defined_only: true, in: [1, 2, 3, 4] }];
+	aipilot.v2.common.ScopeType scope_type = 11 [(validate.rules).enum = { defined_only: true, in: [1, 2, 3, 4] }];
 	string scope_id = 12 [ (validate.rules).string = {uuid : true} ];
 	// is_remove_member, specify "true" when this is requesting to remove a member's jobs/assets from the specified scope+id;
 	// otherwise, this is requesting remove the jobs/assets from the specified scope+id.
