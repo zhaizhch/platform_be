@@ -8,7 +8,6 @@ from test.localfvt.utils import header
 
 class TestJobGrpcManager:
 
-    @pytest.mark.skip(reason="rpc is refactored and not available right now")
     @pytest.fixture(scope="module")
     def module_data(self):
         import aipilot.v2.platformcenter.jobmanager.job_pb2 as job_pb2
@@ -24,7 +23,7 @@ class TestJobGrpcManager:
             organization_id = str(uuid.uuid4()),
             project_id = str(uuid.uuid4()),
             queue_id = str(uuid.uuid4()),
-            quota_id = str(uuid.uuid4()),
+            cluster_id = str(uuid.uuid4()),
             owner_id = 1,
             resource_refs = [
                 job_pb2.VersionedResource(
@@ -70,7 +69,7 @@ class TestJobGrpcManager:
                 ),
                 k8s_objects=[
                     job_pb2.WrappedK8sObject(
-                        type="POD",
+                        type="DEPLOYMENT",
                         is_crucial=True,
                         k8s_object=b'{"hello":"world"}',
                     )
@@ -78,15 +77,16 @@ class TestJobGrpcManager:
             )
         }
 
-    @pytest.mark.skip(reason="rpc is refactored and not available right now")
     @pytest.mark.smoke
-    def test_create_get_job(self, ctx, module_data):
+    def test_create_get_list_job(self, ctx, module_data, platform_auth_headers):
         """ job manager grpc service verify test """
 
-        quotamanager = ctx.grpc_server("PlatformCenter")
-        quotamanager.start()
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+        jobmanager = ctx.grpc_server("JobManagerServer")
+        jobmanager.start()
 
-        client = quotamanager.client(endpoint="grpc", service="JobManagerService")
+        client = platformcenter.client(endpoint="grpc", service="JobManagerService")
 
         import aipilot.v2.platformcenter.jobmanager.job_pb2 as job_pb2
         import aipilot.v2.platformcenter.jobmanager.jobmanager_pb2 as jobmanager_pb2
@@ -116,41 +116,10 @@ class TestJobGrpcManager:
         )
         response = client.GetJob(request)
         assert response.job.metadata.id == job_id
-        assert response.job.status.display_state == 0  ## 0 == "CREATED"
-        assert len(response.job.status.latest_op_id) > 0, str(response)
+        assert response.job.status.state == 1  ## 1 == "PENDING"
         assert response.job.metadata.resource_refs == job_meta.resource_refs
         assert response.job.spec.job_quota_request_detail.quota_items[0].replica == 2
         print(f"查询任务成功, jobID: {job_id}, k8sObjects: {response.job.spec.k8s_objects}")
-
-    @pytest.mark.skip(reason="rpc is refactored and not available right now")
-    @pytest.mark.smoke
-    def test_create_list_job(self, ctx, module_data):
-        """ job manager grpc service verify test """
-
-        quotamanager = ctx.grpc_server("PlatformCenter")
-        quotamanager.start()
-
-        client = quotamanager.client(endpoint="grpc", service="JobManagerService")
-
-        import aipilot.v2.platformcenter.jobmanager.job_pb2 as job_pb2
-        import aipilot.v2.platformcenter.jobmanager.jobmanager_pb2 as jobmanager_pb2
-        import aipilot.v2.common.header_pb2 as header_pb2
-        import aipilot.v2.common.quota_meta_pb2 as quota_meta_pb2
-        import aipilot.v2.common.paging_pb2 as paging_pb2
-
-        header = module_data["header"]
-        job_meta = module_data["job_meta"]
-        job_spec = module_data["job_spec"]
-
-        #  先创建任务
-        request = jobmanager_pb2.CreateJobRequest(
-            header=header,
-            metadata=job_meta,
-            spec=job_spec
-        )
-        response = client.CreateJob(request)
-        assert len(response.id) > 0, str(response)
-        print(f"创建任务成功, jobID: {response.id}")
 
         # 检索任务
         request = jobmanager_pb2.ListJobsRequest(
@@ -166,17 +135,18 @@ class TestJobGrpcManager:
             ),
             filters=jobmanager_pb2.JobFilters(
                 owner_id=job_meta.owner_id,
-                job_states=["CREATED"],
+                job_states=["PENDING"],
                 active_only=False,
                 workload_type=job_meta.workload_type,
                 workload_ids=[job_meta.workload_id],
                 organization_id=job_meta.organization_id,
                 project_id=job_meta.project_id,
                 queue_id=job_meta.queue_id,
-                quota_id=job_meta.quota_id,
+                cluster_id=job_meta.cluster_id,
                 priority=job_meta.priority,
                 ref_resource_id = job_meta.resource_refs[0].resource_id,
                 ref_resource_version_id = job_meta.resource_refs[0].version_id,
+                ids=[job_id],
             ),
             return_total=True
         )
@@ -185,15 +155,16 @@ class TestJobGrpcManager:
         resp_job = response.jobs[0]
         print(f"检索任务成功, jobID: {resp_job.metadata.id}")
 
-    @pytest.mark.skip(reason="rpc is refactored and not available right now")
     @pytest.mark.smoke
     def test_scale_job(self, ctx, module_data):
         """ job manager grpc service verify test """
 
-        quotamanager = ctx.grpc_server("PlatformCenter")
-        quotamanager.start()
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+        jobmanager = ctx.grpc_server("JobManagerServer")
+        jobmanager.start()
 
-        client = quotamanager.client(endpoint="grpc", service="JobManagerService")
+        client = platformcenter.client(endpoint="grpc", service="JobManagerService")
 
         import aipilot.v2.platformcenter.jobmanager.job_pb2 as job_pb2
         import aipilot.v2.platformcenter.jobmanager.jobmanager_pb2 as jobmanager_pb2
@@ -229,15 +200,16 @@ class TestJobGrpcManager:
             print(f"扩缩容任务报错符合预期：{err}")
             assert err.code() == StatusCode.FAILED_PRECONDITION
 
-    @pytest.mark.skip(reason="rpc is refactored and not available right now")
     @pytest.mark.smoke
     def test_stop_jobs(self, ctx, module_data):
         """ job manager grpc service verify test """
 
-        quotamanager = ctx.grpc_server("PlatformCenter")
-        quotamanager.start()
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+        jobmanager = ctx.grpc_server("JobManagerServer")
+        jobmanager.start()
 
-        client = quotamanager.client(endpoint="grpc", service="JobManagerService")
+        client = platformcenter.client(endpoint="grpc", service="JobManagerService")
 
         import aipilot.v2.platformcenter.jobmanager.job_pb2 as job_pb2
         import aipilot.v2.platformcenter.jobmanager.jobmanager_pb2 as jobmanager_pb2
@@ -266,18 +238,63 @@ class TestJobGrpcManager:
             ids=[job_id],
         )
         response = client.StopJobs(request)
-        assert len(response.succeeded_ids) == 0
-        assert response.error.reason == "InvalidJobTransition"
+        assert len(response.succeeded_ids) == 1
+        assert len(response.error.code) == 0
 
-    @pytest.mark.skip(reason="rpc is refactored and not available right now")
+    @pytest.mark.smoke
+    def test_delete_with_scope_jobs(self, ctx, module_data):
+        """ job manager grpc service verify test """
+
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+        jobmanager = ctx.grpc_server("JobManagerServer")
+        jobmanager.start()
+
+        client = platformcenter.client(endpoint="grpc", service="JobManagerService")
+
+        import aipilot.v2.platformcenter.jobmanager.job_pb2 as job_pb2
+        import aipilot.v2.platformcenter.jobmanager.jobmanager_pb2 as jobmanager_pb2
+        import aipilot.v2.common.header_pb2 as header_pb2
+        import aipilot.v2.common.quota_meta_pb2 as quota_meta_pb2
+        import aipilot.v2.common.paging_pb2 as paging_pb2
+        import aipilot.v2.common.scope_pb2 as scope_pb2
+        import aipilot.v2.common.pm_delete_pb2 as pm_delete_pb2 
+
+        header = module_data["header"]
+        job_meta = module_data["job_meta"]
+        job_spec = module_data["job_spec"]
+
+        #  先创建任务
+        request = jobmanager_pb2.CreateJobRequest(
+            header=header,
+            metadata=job_meta,
+            spec=job_spec
+        )
+        response = client.CreateJob(request)
+        assert len(response.id) > 0, str(response)
+        print(f"创建任务成功, jobID: {response.id}")
+
+        #  删除用户时是强制删除
+        request = pm_delete_pb2.DeleteWithScopeRequest(
+            header=header,
+            scope_type=scope_pb2.PROJECT,
+            user_id=1,
+            is_remove_member=True,
+            scope_id=job_meta.project_id
+        )
+        response = client.DeleteWithScope(request)
+        assert type(response).__name__ == 'Empty', str(response)
+
     @pytest.mark.smoke
     def test_delete_jobs(self, ctx, module_data):
         """ job manager grpc service verify test """
 
-        quotamanager = ctx.grpc_server("PlatformCenter")
-        quotamanager.start()
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+        jobmanager = ctx.grpc_server("JobManagerServer")
+        jobmanager.start()
 
-        client = quotamanager.client(endpoint="grpc", service="JobManagerService")
+        client = platformcenter.client(endpoint="grpc", service="JobManagerService")
 
         import aipilot.v2.platformcenter.jobmanager.job_pb2 as job_pb2
         import aipilot.v2.platformcenter.jobmanager.jobmanager_pb2 as jobmanager_pb2
@@ -306,6 +323,5 @@ class TestJobGrpcManager:
         )
         response = client.DeleteJobs(request)
         assert len(response.succeeded_ids) == 0
-        assert response.error.reason == "DeleteUncompletedJob"
-
+        assert response.error.reason == "InvalidJobTransition"
 
