@@ -194,12 +194,7 @@ func (ticketRepo *ticketRepo) CountTicketsByType(
 	db *gorm.DB,
 	req *api.CountTicketsParams,
 ) (map[string]int64, error) {
-	type Result struct {
-		Type  string `json:"type"`
-		Count int64  `json:"count"`
-	}
-
-	var results []Result
+	var results []map[string]interface{}
 	query := db.WithContext(ctx).Model(&api.Ticket{})
 
 	// Apply filters
@@ -213,7 +208,11 @@ func (ticketRepo *ticketRepo) CountTicketsByType(
 	// Convert to map
 	countMap := make(map[string]int64)
 	for _, r := range results {
-		countMap[r.Type] = r.Count
+		if typeVal, ok := r["type"].(string); ok {
+			if countVal, ok := r["count"].(int64); ok {
+				countMap[typeVal] = countVal
+			}
+		}
 	}
 
 	return countMap, nil
