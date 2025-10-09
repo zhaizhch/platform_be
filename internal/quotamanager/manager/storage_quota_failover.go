@@ -73,6 +73,8 @@ func (m *InternalQuotaManager) restoreStorageQuotaNode() error {
 			}
 		}
 	}
+	zap.S().Info("restore storage quota from db to cache successfully")
+	m.storageQuotaCache.GetCapabilityRootNode().PrintTree(0)
 	return nil
 }
 

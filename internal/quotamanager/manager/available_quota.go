@@ -24,7 +24,7 @@ func (m *InternalQuotaManager) GetAvailableQuota(ctx context.Context,
 	}
 	// 1. get available computing quota by cache
 	entityID := types.MustParseUUIDContainEmptyStr(request.EntityId)
-	if request.EntityType == string(commonapi.Platform) {
+	if request.EntityType == commonapi.Platform {
 		entityID = types.MustParseUUID(commonapi.PlatformEntityID)
 	}
 	computingNode := m.computingQuotaCache.GetQuotaRootNode().FindNodeByID(entityID)
@@ -55,9 +55,9 @@ func (m *InternalQuotaManager) GetAvailableQuota(ctx context.Context,
 		}
 	}
 	// 3. get available storage quota by cache
-	storageNode := m.storageQuotaCache.GetCapabilityRootNode().FindNodeByID(request.GetEntityId())
+	storageNode := m.storageQuotaCache.GetCapabilityRootNode().FindNodeByID(entityID.String())
 	if storageNode == nil {
-		logger.Panicf("not find related storage quota node: %v(%v)", request.EntityType, request.EntityId)
+		logger.Panicf("not find related storage quota node: %v(%v)", request.EntityType, entityID.String())
 	}
 	storageNode.Lock()
 	defer storageNode.Unlock()
