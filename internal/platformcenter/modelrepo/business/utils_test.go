@@ -35,7 +35,7 @@ func TestBuildModelMountPath(t *testing.T) {
 			userID:          nil,
 			targetModelID:   targetModelID,
 			targetVersionID: targetVersionID,
-			expectedPath:    "/data/model_targets/" + targetModelID.String() + "/" + targetVersionID.String(),
+			expectedPath:    "/data/models/" + targetModelID.String() + "/" + targetVersionID.String(),
 			expectedError:   false,
 		},
 		{
@@ -45,7 +45,7 @@ func TestBuildModelMountPath(t *testing.T) {
 			userID:          nil,
 			targetModelID:   targetModelID,
 			targetVersionID: targetVersionID,
-			expectedPath:    "/data/model_targets/0/" + orgID.String() + "/" + targetModelID.String() + "/" + targetVersionID.String(),
+			expectedPath:    "/data/models/1/" + orgID.String() + "/" + targetModelID.String() + "/" + targetVersionID.String(),
 			expectedError:   false,
 		},
 		{
@@ -55,7 +55,7 @@ func TestBuildModelMountPath(t *testing.T) {
 			userID:          nil,
 			targetModelID:   targetModelID,
 			targetVersionID: targetVersionID,
-			expectedPath:    "/data/model_targets/0/" + orgID.String() + "/" + projID.String() + "/" + targetModelID.String() + "/" + targetVersionID.String(),
+			expectedPath:    "/data/models/1/" + orgID.String() + "/" + projID.String() + "/" + targetModelID.String() + "/" + targetVersionID.String(),
 			expectedError:   false,
 		},
 		{
@@ -65,7 +65,7 @@ func TestBuildModelMountPath(t *testing.T) {
 			userID:          &userID,
 			targetModelID:   targetModelID,
 			targetVersionID: targetVersionID,
-			expectedPath:    "/data/model_targets/0/" + orgID.String() + "/" + projID.String() + "/12345/" + targetModelID.String() + "/" + targetVersionID.String(),
+			expectedPath:    "/data/models/1/" + orgID.String() + "/" + projID.String() + "/12345/" + targetModelID.String() + "/" + targetVersionID.String(),
 			expectedError:   false,
 		},
 		{
@@ -128,7 +128,7 @@ func TestBuildPlatformModelMountPath(t *testing.T) {
 	path, err := BuildPlatformModelMountPath(targetModelID, targetVersionID)
 
 	require.NoError(t, err)
-	expected := "/data/model_targets/" + targetModelID.String() + "/" + targetVersionID.String()
+	expected := "/data/models/" + targetModelID.String() + "/" + targetVersionID.String()
 	assert.Equal(t, expected, path)
 }
 
@@ -140,7 +140,7 @@ func TestBuildOrganizationModelMountPath(t *testing.T) {
 	path, err := BuildOrganizationModelMountPath(orgID, targetModelID, targetVersionID)
 
 	require.NoError(t, err)
-	expected := "/data/model_targets/0/" + orgID.String() + "/" + targetModelID.String() + "/" + targetVersionID.String()
+	expected := "/data/models/1/" + orgID.String() + "/" + targetModelID.String() + "/" + targetVersionID.String()
 	assert.Equal(t, expected, path)
 }
 
@@ -153,7 +153,7 @@ func TestBuildProjectModelMountPath(t *testing.T) {
 	path, err := BuildProjectModelMountPath(orgID, projID, targetModelID, targetVersionID)
 
 	require.NoError(t, err)
-	expected := "/data/model_targets/0/" + orgID.String() + "/" + projID.String() + "/" + targetModelID.String() + "/" + targetVersionID.String()
+	expected := "/data/models/1/" + orgID.String() + "/" + projID.String() + "/" + targetModelID.String() + "/" + targetVersionID.String()
 	assert.Equal(t, expected, path)
 }
 
@@ -167,7 +167,7 @@ func TestBuildPrivateModelMountPath(t *testing.T) {
 	path, err := BuildPrivateModelMountPath(orgID, projID, targetModelID, targetVersionID, userID)
 
 	require.NoError(t, err)
-	expected := "/data/model_targets/0/" + orgID.String() + "/" + projID.String() + "/67890/" + targetModelID.String() + "/" + targetVersionID.String()
+	expected := "/data/models/1/" + orgID.String() + "/" + projID.String() + "/67890/" + targetModelID.String() + "/" + targetVersionID.String()
 	assert.Equal(t, expected, path)
 }
 
@@ -223,7 +223,7 @@ func TestPathFormat(t *testing.T) {
 				orgID := types.NewUUID()
 				return BuildOrganizationModelMountPath(orgID, targetModelID, targetVersionID)
 			},
-			expectedSegments: 6, // data/model_targets/0/orgID/modelID/versionID
+			expectedSegments: 6, // data/models/1/orgID/modelID/versionID
 		},
 		{
 			name: "项目级路径",
@@ -232,7 +232,7 @@ func TestPathFormat(t *testing.T) {
 				projID := types.NewUUID()
 				return BuildProjectModelMountPath(orgID, projID, targetModelID, targetVersionID)
 			},
-			expectedSegments: 7, // data/model_targets/0/orgID/projID/modelID/versionID
+			expectedSegments: 7, // data/models/1/orgID/projID/modelID/versionID
 		},
 		{
 			name: "私人路径",
@@ -241,7 +241,7 @@ func TestPathFormat(t *testing.T) {
 				projID := types.NewUUID()
 				return BuildPrivateModelMountPath(orgID, projID, targetModelID, targetVersionID, 123)
 			},
-			expectedSegments: 8, // data/model_targets/0/orgID/projID/userID/modelID/versionID
+			expectedSegments: 8, // data/models/1/orgID/projID/userID/modelID/versionID
 		},
 	}
 
@@ -259,13 +259,44 @@ func TestPathFormat(t *testing.T) {
 
 			// 检查固定前缀
 			assert.Equal(t, "data", segments[0], "第一段应为data")
-			assert.Equal(t, "model_targets", segments[1], "第二段应为model_targets")
+			assert.Equal(t, "models", segments[1], "第二段应为models")
 			if len(segments) > 2 {
-				// 对于非平台级路径，第三段应为cluster ID "0"
+				// 对于非平台级路径，第三段应为cluster ID "1"
 				if tt.expectedSegments > 4 {
-					assert.Equal(t, "0", segments[2], "第三段应为0")
+					assert.Equal(t, "1", segments[2], "第三段应为1")
 				}
 			}
+		})
+	}
+}
+
+func TestImportMethodConstants(t *testing.T) {
+	// 测试导入方法常量值是否正确
+	tests := []struct {
+		name     string
+		method   types.ImportMethod
+		expected string
+	}{
+		{
+			name:     "DOWNLOAD method",
+			method:   types.ImportMethodDownload,
+			expected: "DOWNLOAD",
+		},
+		{
+			name:     "MANUAL_UPLOAD method",
+			method:   types.ImportMethodManualUpload,
+			expected: "MANUAL_UPLOAD",
+		},
+		{
+			name:     "SAVE_AS method",
+			method:   types.ImportMethodSaveAs,
+			expected: "SAVE_AS",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.expected, string(tt.method))
 		})
 	}
 }

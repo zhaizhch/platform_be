@@ -2,7 +2,6 @@
 package api
 
 import (
-	"fmt"
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
@@ -38,6 +37,9 @@ type ModelType = types.ModelType
 
 // Language 支持的语言
 type Language = types.Language
+
+// Usage 模型用途
+type Usage = types.Usage
 
 // ModelState 模型状态
 type ModelState = types.ModelState
@@ -79,7 +81,7 @@ type Model struct {
 	ID               string                 `json:"id"`                // 模型唯一标识符
 	Name             string                 `json:"name"`              // 模型名称
 	Type             ModelType              `json:"type"`              // 模型类型
-	Usage            string                 `json:"usage"`             // 模型用途
+	Usage            Usage                  `json:"usage"`             // 模型用途
 	Language         Language               `json:"language"`          // 支持的语言
 	CreatorID        int64                  `json:"creator_id"`        // 创建者用户ID
 	CreatorName      string                 `json:"creator_name"`      // 创建者用户名称
@@ -175,7 +177,7 @@ type ModelRevisionSource struct {
 type ModelInfo struct {
 	Name     string    `json:"name"            validate:"required,min=2,max=100"` // 模型名称，必填，2-100字符
 	Type     ModelType `json:"type"            validate:"required"`               // 模型类型，必填
-	Usage    string    `json:"usage"           validate:"required,min=1,max=50"`  // 模型用途，必填，1-50字符
+	Usage    Usage     `json:"usage"           validate:"required"`               // 模型用途，必填
 	Language Language  `json:"language"        validate:"required"`               // 支持的主要语言，必填
 	// ClusterID、OrganizationID、ProjectID由服务端从context中获取，不接受客户端输入
 	Frameworks    []string               `json:"frameworks"`                                   // 支持的框架列表
@@ -197,16 +199,16 @@ type ModelInfo struct {
 //
 // 导入方式说明:
 // - Download: 从外部平台下载，使用SourceVersion指定版本
-// - ManualUpload: 手动复制本地文件，使用FileMountPath指定路径
+// - ManualUpload: 手动复制本地文件，FileMountPath由服务端自动生成
 // - SaveAs: 基于现有版本另存，使用SaveAsStoragePath指定源路径
 type RevisionInfo struct {
-	Name          string       `json:"name"                  validate:"required,min=1,max=32"` // 版本名称，必填，1-32字符
-	Description   *string      `json:"description"           validate:"omitempty,max=1000"`    // 版本描述，可选，最大1000字符
-	ImportMethod  ImportMethod `json:"import_method"         validate:"required"`              // 导入方式，必填
-	FileMountPath string       `json:"file_mount_path"       validate:"omitempty,max=500"`     // 文件挂载路径，最大500字符
-	Readme        *string      `json:"readme"                validate:"omitempty,min=1"`       // 版本说明文档，可选
+	Name         string       `json:"name"                  validate:"required,min=1,max=32"` // 版本名称，必填，1-32字符
+	Description  *string      `json:"description"           validate:"omitempty,max=1000"`    // 版本描述，可选，最大1000字符
+	ImportMethod ImportMethod `json:"import_method"         validate:"required"`              // 导入方式，必填
+	Readme       *string      `json:"readme"                validate:"omitempty,min=1"`       // 版本说明文档，可选
 	// Files字段由服务端管理，不接受客户端输入
 	// TotalSize字段由服务端计算，不接受客户端输入
+	// FileMountPath字段由服务端自动生成，不接受客户端输入
 	ExtraInfo           map[string]interface{} `json:"extra_info"`                                                                                  // 扩展元数据
 	SourceVersion       *string                `json:"source_version"        validate:"omitempty,max=100"`                                          // 来源版本标识，可选，最大100字符
 	SaveAsStoragePath   string                 `json:"saveas_storage_path"   validate:"omitempty,max=500"`                                          // 另存为源路径，最大500字符
@@ -242,7 +244,7 @@ type CreateModelResponse struct {
 // Note: Readme is handled by separate UpdateModelRevisionReadme
 type UpdateModelInfo struct {
 	Name        string                 `json:"name"        validate:"omitempty,min=2,max=100"`
-	Usage       string                 `json:"usage"       validate:"omitempty,min=1,max=50"`
+	Usage       Usage                  `json:"usage"`
 	Language    Language               `json:"language"`
 	Frameworks  []string               `json:"frameworks"`
 	Description *string                `json:"description" validate:"omitempty,max=1000"`
@@ -269,19 +271,20 @@ type ListModelsRequest struct {
 
 	IncludeRevisions bool `json:"include_revisions,omitempty"`
 	// 移除单值查询字段，统一使用多值查询
-	Names            []string    `json:"names,omitempty"`             // 模型名称列表（支持模糊匹配）
-	Types            []ModelType `json:"types,omitempty"`             // 模型类型列表
-	States           []string    `json:"states,omitempty"`            // 模型状态列表
-	Builtin          *bool       `json:"builtin,omitempty"`           // 是否内置模型
-	Recommended      *bool       `json:"recommended,omitempty"`       // 是否推荐模型
-	ClusterName      *string     `json:"cluster_name,omitempty"`      // 集群名称
-	OrganizationName *string     `json:"organization_name,omitempty"` // 组织名称
-	ProjectName      *string     `json:"project_name,omitempty"`      // 项目名称
-	OwnerName        *string     `json:"owner_name,omitempty"`        // 拥有者名称
-	Frameworks       []string    `json:"frameworks,omitempty"`        // 框架列表
-	OwnerTypes       []OwnerType `json:"ownertypes,omitempty"`        // 属主类型列表
-	Languages        []Language  `json:"languages,omitempty"`         // 语言列表
-	Usages           []string    `json:"usages,omitempty"`            // 用途列表
+	Names          []string    `json:"names,omitempty"`           // 模型名称列表（支持模糊匹配）
+	Types          []ModelType `json:"types,omitempty"`           // 模型类型列表
+	States         []string    `json:"states,omitempty"`          // 模型状态列表
+	Builtin        *bool       `json:"builtin,omitempty"`         // 是否内置模型
+	Recommended    *bool       `json:"recommended,omitempty"`     // 是否推荐模型
+	ClusterID      *string     `json:"cluster_id,omitempty"`      // 集群ID
+	OrganizationID *string     `json:"organization_id,omitempty"` // 组织ID
+	ProjectID      *string     `json:"project_id,omitempty"`      // 项目ID
+	OwnerID        *int64      `json:"owner_id,omitempty"`        // 拥有者ID
+	CreatorID      *int64      `json:"creator_id,omitempty"`      // 创建者ID
+	Frameworks     []string    `json:"frameworks,omitempty"`      // 框架列表
+	OwnerTypes     []OwnerType `json:"ownertypes,omitempty"`      // 属主类型列表
+	Languages      []Language  `json:"languages,omitempty"`       // 语言列表
+	Usages         []Usage     `json:"usages,omitempty"`          // 用途列表
 
 	// 用户信息和权限相关字段
 	UserInfo          map[string]string `json:"user_info,omitempty"`           // 用户信息
@@ -327,16 +330,28 @@ type GetModelResponse struct {
 }
 
 // GetModelStatisticsRequest 模型统计请求
-// TODO use ModelUnit as parameter
 type GetModelStatisticsRequest struct {
+	// 分页参数
+	Paging *pbcommon.PagingRequest `json:"paging,omitempty"` // 分页请求参数
+
 	Scope   string  `json:"scope"    validate:"required,oneof=platform organization project user"`
 	ScopeID *string `json:"scope_id" validate:"omitempty,uuid"`
 }
 
 // GetModelStatisticsResponse 模型统计响应
 type GetModelStatisticsResponse struct {
-	Counts map[string]int32 `json:"counts"`
-	Total  int32            `json:"total"`
+	// 分页信息
+	Paging *pbcommon.PagingInfo `json:"paging"` // 分页信息，包含总数、当前页等
+
+	Models []*Model `json:"models"`
+	Total  int64    `json:"total"`
+}
+
+// PagingInfo 分页信息
+type PagingInfo struct {
+	PageSize int32 `json:"page_size"` // 每页大小
+	Page     int32 `json:"page"`      // 页码，从1开始
+	Total    int64 `json:"total"`     // 总记录数
 }
 
 // JobFile 作业文件信息
@@ -399,46 +414,13 @@ type ModelUnitInfo struct {
 	Name string     `json:"name"` // 模型或版本的名称
 }
 
-// GetModelUnitWithIDsRequest 根据ID列表获取模型和版本信息的请求
-type GetModelUnitWithIDsRequest struct {
+// BatchGetModelUnitWithIDsRequest 根据ID列表获取模型和版本信息的请求
+type BatchGetModelUnitWithIDsRequest struct {
 	ModelUnits []*ModelUnit `json:"model_units" validate:"required,min=1,max=100"` // 模型单元列表，必填，最多100个
 }
 
-// GetModelUnitWithIDsResponse 根据ID列表获取模型和版本信息的响应
-type GetModelUnitWithIDsResponse struct {
+// BatchGetModelUnitWithIDsResponse 根据ID列表获取模型和版本信息的响应
+type BatchGetModelUnitWithIDsResponse struct {
 	ModelUnits map[string]*ModelUnitInfo `json:"model_units"` // 成功查询到的模型单元信息映射，key为ID字符串
 	BadIDs     []types.UUID              `json:"bad_ids"`     // 查询失败的ID列表
-}
-
-// ValidateRevisionInfoByImportMethod 根据导入方式验证版本信息
-// 这是API层的验证，用于在请求到达业务层之前进行完整的参数检查
-func ValidateRevisionInfoByImportMethod(revision *RevisionInfo) error {
-	if revision == nil {
-		return fmt.Errorf("revision info is required")
-	}
-
-	switch revision.ImportMethod {
-	case types.ImportMethodDownload:
-		// 下载方式：SaveAsStoragePath 应为空
-		if revision.SaveAsStoragePath != "" {
-			return fmt.Errorf("saveas_storage_path should be empty for download import method")
-		}
-
-	case types.ImportMethodSaveAs:
-		// 另存为方式：SaveAsStoragePath 必填
-		if revision.SaveAsStoragePath == "" {
-			return fmt.Errorf("saveas_storage_path is required for save-as import method")
-		}
-
-	case types.ImportMethodManualUpload:
-		// 手动复制方式：SaveAsStoragePath 应为空
-		if revision.SaveAsStoragePath != "" {
-			return fmt.Errorf("saveas_storage_path should be empty for manual upload import method")
-		}
-
-	default:
-		return fmt.Errorf("unsupported import method: %v", revision.ImportMethod)
-	}
-
-	return nil
 }

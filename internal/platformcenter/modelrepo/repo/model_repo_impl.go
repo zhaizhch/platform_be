@@ -7,10 +7,10 @@ import (
 	"strings"
 
 	"gitlab.bjuci.io/platform-be/internal/api"
+	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
 
-	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
 
@@ -70,14 +70,14 @@ func (r *modelRepoImpl) CreateModel(
 	}
 
 	// 调试日志：记录创建请求的详细信息
-	zap.S().Debugf("CreateModel called with entity: %+v", model)
-	zap.S().Debugf("Frameworks JSON: %s", string(model.Frameworks))
-	zap.S().Debugf("Specs JSON: %s", string(model.Specs))
-	zap.S().Debugf("ExtraInfo JSON: %s", string(model.ExtraInfo))
-	zap.S().Debugf("Entity ID: %s", model.ID.String())
-	zap.S().Debugf("ClusterID: %v", model.ClusterID)
-	zap.S().Debugf("OrganizationID: %v", model.OrganizationID)
-	zap.S().Debugf("ProjectID: %v", model.ProjectID)
+	trace.GetLogger(ctx).Debugf("CreateModel called with entity: %+v", model)
+	trace.GetLogger(ctx).Debugf("Frameworks JSON: %s", string(model.Frameworks))
+	trace.GetLogger(ctx).Debugf("Specs JSON: %s", string(model.Specs))
+	trace.GetLogger(ctx).Debugf("ExtraInfo JSON: %s", string(model.ExtraInfo))
+	trace.GetLogger(ctx).Debugf("Entity ID: %s", model.ID.String())
+	trace.GetLogger(ctx).Debugf("ClusterID: %v", model.ClusterID)
+	trace.GetLogger(ctx).Debugf("OrganizationID: %v", model.OrganizationID)
+	trace.GetLogger(ctx).Debugf("ProjectID: %v", model.ProjectID)
 
 	// 事务处理：使用传入的事务或默认数据库连接
 	db := tx
@@ -86,9 +86,9 @@ func (r *modelRepoImpl) CreateModel(
 	}
 
 	// 执行数据库插入操作
-	zap.S().Debug("About to call GORM Create...")
+	trace.GetLogger(ctx).Debug("About to call GORM Create...")
 	if err := db.WithContext(ctx).Create(model).Error; err != nil {
-		zap.S().Debugf("GORM Create failed: %v", err)
+		trace.GetLogger(ctx).Debugf("GORM Create failed: %v", err)
 
 		// 提供更详细的错误信息，帮助定位具体的问题字段
 		if strings.Contains(err.Error(), "invalid input value") {
@@ -254,24 +254,47 @@ func buildNameLikeCondition(names []string) string {
 
 // applyQueryConditions 应用查询条件到GORM查询对象
 // 将条件map中的各种过滤条件应用到查询对象上
-func (r *modelRepoImpl) applyQueryConditions(query *gorm.DB, conditions map[string]interface{}) *gorm.DB {
-	for key, value := range conditions {
-		query = r.applySingleCondition(query, key, value)
+func (r *modelRepoImpl) applyQueryConditions(
+	ctx context.Context,
+	query *gorm.DB,
+	conditions map[string]interface{},
+) *gorm.DB {
+	// 检查是否存在基于名称的条件，这些应该在业务层处理
+	nameBasedConditions := []string{"owner_name", "creator_name", "organization_name", "project_name", "cluster_name"}
+	for _, key := range nameBasedConditions {
+		if value, exists := conditions[key]; exists && value != nil {
+			// 记录警告日志，这些条件应该在业务层处理
+			trace.GetLogger(ctx).
+				Warnw("Name-based filtering should be handled in business layer", "key", key, "value", value)
+			// 从条件中删除这些基于名称的过滤条件
+			delete(conditions, key)
+		}
 	}
+
+	// 处理所有其他条件
+	for key, value := range conditions {
+		if value != nil {
+			query = r.applySingleCondition(ctx, query, key, value)
+		}
+	}
+
 	return query
 }
 
 // applySingleCondition 应用单个查询条件
-func (r *modelRepoImpl) applySingleCondition(query *gorm.DB, key string, value interface{}) *gorm.DB {
+func (r *modelRepoImpl) applySingleCondition(
+	ctx context.Context,
+	query *gorm.DB,
+	key string,
+	value interface{},
+) *gorm.DB {
 	if value == nil {
 		return query
 	}
 
 	switch key {
-	case "organization_id":
-		return query.Where("organization_id = ?", value)
-	case "project_id":
-		return query.Where("project_id = ?", value)
+	case "organization_id", "project_id":
+		return r.applyUUIDCondition(ctx, query, key, value)
 	case "builtin":
 		return query.Where("builtin = ?", value)
 	case "recommended":
@@ -280,9 +303,67 @@ func (r *modelRepoImpl) applySingleCondition(query *gorm.DB, key string, value i
 		return r.applyAvailableCondition(query, value)
 	case "cluster_id":
 		return query.Where("cluster_id = ?", value)
+	case "owner_id":
+		return query.Where("owner_id = ?", value)
+	case "creator_id":
+		return query.Where("creator_id = ?", value)
+	case "scope_condition":
+		// 第一层过滤器：scope conditions，以"或"的形式组织各级模型
+		if scopeConditionStr, ok := value.(string); ok && scopeConditionStr != "" {
+			trace.GetLogger(ctx).Debugw("Applying scope condition", "condition", scopeConditionStr)
+			return query.Where(scopeConditionStr)
+		}
+		trace.GetLogger(ctx).Warnw("Invalid or empty scope condition", "value", value, "type", fmt.Sprintf("%T", value))
+		return query
+	case "private_model_condition":
+		// 私人模型权限控制条件
+		if privateModelConditionStr, ok := value.(string); ok && privateModelConditionStr != "" {
+			trace.GetLogger(ctx).Debugw("Applying private model condition", "condition", privateModelConditionStr)
+			return query.Where(privateModelConditionStr)
+		}
+		trace.GetLogger(ctx).
+			Warnw("Invalid or empty private model condition", "value", value, "type", fmt.Sprintf("%T", value))
+		return query
 	default:
-		return r.applyMultiValueCondition(query, key, value)
+		return r.applyMultiValueCondition(ctx, query, key, value)
 	}
+}
+
+// applyUUIDCondition 应用UUID条件（organization_id, project_id）
+func (r *modelRepoImpl) applyUUIDCondition(
+	ctx context.Context,
+	query *gorm.DB,
+	key string,
+	value interface{},
+) *gorm.DB {
+	trace.GetLogger(ctx).
+		Debugw("Processing UUID filter", "key", key, "value", value, "type", fmt.Sprintf("%T", value))
+
+	switch v := value.(type) {
+	case []types.UUID:
+		if len(v) > 0 {
+			// 将UUID数组转换为字符串数组
+			uuidStrings := make([]string, len(v))
+			for i, uuid := range v {
+				uuidStrings[i] = uuid.String()
+			}
+			trace.GetLogger(ctx).Debugw("Using UUID IN clause", "key", key, "uuids", uuidStrings)
+			return query.Where(key+" IN ?", uuidStrings)
+		}
+	case types.UUID:
+		trace.GetLogger(ctx).Debugw("Using UUID = clause", "key", key, "uuid", v.String())
+		return query.Where(key+" = ?", v.String())
+	case string:
+		if v == "" {
+			trace.GetLogger(ctx).Warnw("Empty string for UUID, skipping condition", "key", key)
+			return query
+		}
+		trace.GetLogger(ctx).Debugw("Using UUID = clause with string", "key", key, "uuid", v)
+		return query.Where(key+" = ?", v)
+	default:
+		trace.GetLogger(ctx).Warnw("Unhandled UUID value type", "key", key, "value", value, "type", fmt.Sprintf("%T", value))
+	}
+	return query
 }
 
 // applyAvailableCondition 应用可用性条件
@@ -295,39 +376,71 @@ func (r *modelRepoImpl) applyAvailableCondition(query *gorm.DB, value interface{
 }
 
 // applyMultiValueCondition 应用多值查询条件
-func (r *modelRepoImpl) applyMultiValueCondition(query *gorm.DB, key string, value interface{}) *gorm.DB {
+func (r *modelRepoImpl) applyMultiValueCondition(
+	ctx context.Context,
+	query *gorm.DB,
+	key string,
+	value interface{},
+) *gorm.DB {
 	values, ok := value.([]string)
 	if !ok || len(values) == 0 {
 		return query
 	}
 
-	return r.applyStringArrayCondition(query, key, values)
+	return r.applyStringArrayCondition(ctx, query, key, values)
 }
 
 // applyStringArrayCondition 应用字符串数组条件
-func (r *modelRepoImpl) applyStringArrayCondition(query *gorm.DB, key string, values []string) *gorm.DB {
+func (r *modelRepoImpl) applyStringArrayCondition(
+	ctx context.Context,
+	query *gorm.DB,
+	key string,
+	values []string,
+) *gorm.DB {
 	switch key {
 	case "types":
-		zap.S().Debugw("ListModels: processing types condition", "types", values)
+		trace.GetLogger(ctx).Debugw("ListModels: processing types condition", "types", values)
 		return query.Where("type IN ?", values)
 	case "names":
-		zap.S().Debugw("ListModels: processing names condition", "names", values)
+		trace.GetLogger(ctx).Debugw("ListModels: processing names condition", "names", values)
 		return query.Where(buildNameLikeCondition(values))
 	case "languages":
-		zap.S().Debugw("ListModels: processing languages condition", "languages", values)
+		trace.GetLogger(ctx).Debugw("ListModels: processing languages condition", "languages", values)
 		return query.Where("language IN ?", values)
 	case "states":
-		zap.S().Debugw("ListModels: processing states condition", "states", values)
+		trace.GetLogger(ctx).Debugw("ListModels: processing states condition", "states", values)
 		return query.Where("state IN ?", values)
 	case "usages":
-		zap.S().Debugw("ListModels: adding usage filter", "usages", values)
+		trace.GetLogger(ctx).Debugw("ListModels: adding usage filter", "usages", values)
 		return query.Where("usage IN ?", values)
-	case "visible_org_ids":
-		zap.S().Debugw("ListModels: processing visible org IDs condition", "visible_org_ids", values)
-		return query.Where("organization_id IN ?", values)
-	case "visible_project_ids":
-		zap.S().Debugw("ListModels: processing visible project IDs condition", "visible_project_ids", values)
-		return query.Where("project_id IN ?", values)
+	// case "visible_org_ids":
+	// 	zap.S().Debugw("ListModels: processing visible org IDs condition", "visible_org_ids", values)
+	// 	return query.Where("organization_id IN ?", values)
+	// case "visible_project_ids":
+	// 	zap.S().Debugw("ListModels: processing visible project IDs condition", "visible_project_ids", values)
+	// 	return query.Where("project_id IN ?", values)
+	case "ownertypes":
+		trace.GetLogger(ctx).Debugw("ListModels: processing owner types condition", "ownertypes", values)
+		// 将字符串类型的owner types转换为对应的整数值
+		ownerTypeInts := make([]int32, 0, len(values))
+		for _, value := range values {
+			switch strings.ToUpper(value) {
+			case "USER", "PERSONAL":
+				ownerTypeInts = append(ownerTypeInts, 1) // OwnerTypeUser
+			case "PROJECT":
+				ownerTypeInts = append(ownerTypeInts, 2) // OwnerTypeProject
+			case "ORGANIZATION":
+				ownerTypeInts = append(ownerTypeInts, 3) // OwnerTypeOrganization
+			case "PLATFORM":
+				ownerTypeInts = append(ownerTypeInts, 4) // OwnerTypePlatform
+			default:
+				trace.GetLogger(ctx).Warnw("Unknown owner type", "value", value)
+			}
+		}
+		if len(ownerTypeInts) > 0 {
+			return query.Where("owner_type IN ?", ownerTypeInts)
+		}
+		return query
 	default:
 		return query
 	}
@@ -353,7 +466,6 @@ func (r *modelRepoImpl) applySorting(query *gorm.DB, sort, order string) *gorm.D
 		validSorts := map[string]string{
 			"CREATED_AT": types.DefaultSortField,
 			"UPDATED_AT": types.UpdatedAt,
-			"fork_count": "fork_count", // TODO 需要参考JM接口
 		}
 		if dbField, ok := validSorts[sort]; ok {
 			orderDirection := types.SortOrderDesc
@@ -398,7 +510,7 @@ func (r *modelRepoImpl) applySorting(query *gorm.DB, sort, order string) *gorm.D
 func (r *modelRepoImpl) ListModels(
 	ctx context.Context,
 	tx *gorm.DB,
-	conditions map[string]interface{},
+	scopeConditions interface{}, filterConditions map[string]interface{},
 	pageNo, pageSize int32,
 	sort, order string,
 ) ([]*domain.ModelEntity, int64, error) {
@@ -411,8 +523,13 @@ func (r *modelRepoImpl) ListModels(
 	// 构建基础查询对象
 	query := db.WithContext(ctx).Model(&domain.ModelEntity{})
 
-	// 应用查询条件
-	query = r.applyQueryConditions(query, conditions)
+	// TODO: 临时禁用所有过滤条件，等权限API实现后再恢复
+	// 先应用scope conditions（权限范围条件）
+	// query = r.applyScopeConditions(query, scopeConditions)
+	_ = scopeConditions
+
+	// 再应用filter conditions（业务过滤条件）
+	query = r.applyQueryConditions(ctx, query, filterConditions)
 
 	// 统计符合条件的记录总数
 	var total int64
@@ -433,6 +550,99 @@ func (r *modelRepoImpl) ListModels(
 	}
 
 	return models, total, nil
+}
+
+// applyScopeConditions 应用权限范围条件
+// 专门处理统一的权限范围条件，包括IncludePlatform, VisibleOrgIDs, VisibleProjectIDs, OwnerID等
+// 这些条件用于控制用户可见的数据范围
+//
+//nolint:unused // TODO: 临时禁用权限检查，等getProjectIDsByOrganization实现后, applyScopeConditions才可用
+func (r *modelRepoImpl) applyScopeConditions(
+	ctx context.Context,
+	query *gorm.DB,
+	scopeConditions interface{},
+) *gorm.DB {
+	if scopeConditions == nil {
+		return query
+	}
+
+	// 使用类型断言获取ScopeConditions结构体
+	scope, ok := scopeConditions.(*types.ScopeConditions)
+	if !ok {
+		trace.GetLogger(ctx).Warnw("Invalid scope conditions type", "type", fmt.Sprintf("%T", scopeConditions))
+		return query
+	}
+
+	trace.GetLogger(ctx).Debugw("Applying scope conditions", "scope", scope)
+	trace.GetLogger(ctx).
+		Infof("Scope conditions details: IncludePlatform=%v, VisibleOrgIDs=%v, VisibleProjectIDs=%v, OwnerID=%v",
+			scope.IncludePlatform, scope.VisibleOrgIDs, scope.VisibleProjectIDs, scope.OwnerID)
+
+	// 构建不同的查询条件
+	var conditions []string
+	var args []interface{}
+
+	// 1. 平台级共享模型查询条件 (queryPlatform)
+	if scope.IncludePlatform {
+		// 平台级模型：ownertype为平台级共享，且organization_id和project_id都为空
+		conditions = append(conditions, "(owner_type = ? AND organization_id IS NULL AND project_id IS NULL)")
+		args = append(args, types.OwnerTypePlatform.String())
+	}
+
+	// 2. 组织级共享模型查询条件 (queryOrganization)
+	if len(scope.VisibleOrgIDs) > 0 {
+		// 组织级模型：ownertype为组织共享，且organization_id在可见列表中
+		conditions = append(conditions, "(owner_type = ? AND organization_id IN ?)")
+		args = append(args, types.OwnerTypeOrganization.String(), scope.VisibleOrgIDs)
+	}
+
+	// 3. 项目级共享模型查询条件 (queryProject)
+	if len(scope.VisibleProjectIDs) > 0 {
+		// 项目级模型：ownertype为项目共享，且project_id在可见列表中
+		conditions = append(conditions, "(owner_type = ? AND project_id IN ?)")
+		args = append(args, types.OwnerTypeProject.String(), scope.VisibleProjectIDs)
+	}
+
+	// 4. 私人模型查询条件 (queryPersonal)
+	// 只有当有可见的项目或组织时，才添加私人模型查询条件
+	if len(scope.VisibleProjectIDs) > 0 || len(scope.VisibleOrgIDs) > 0 {
+		personalCondition := "(owner_type = ?"
+		personalArgs := []interface{}{types.OwnerTypeUser.String()}
+
+		// 添加项目ID条件
+		if len(scope.VisibleProjectIDs) > 0 {
+			personalCondition += " AND project_id IN ?"
+			personalArgs = append(personalArgs, scope.VisibleProjectIDs)
+		}
+
+		// 添加组织ID条件
+		if len(scope.VisibleOrgIDs) > 0 {
+			personalCondition += " AND organization_id IN ?"
+			personalArgs = append(personalArgs, scope.VisibleOrgIDs)
+		}
+
+		// 如果有OwnerID限制，添加owner_id条件
+		if scope.OwnerID != nil {
+			personalCondition += " AND owner_id = ?"
+			personalArgs = append(personalArgs, *scope.OwnerID)
+		}
+
+		personalCondition += ")"
+		conditions = append(conditions, personalCondition)
+		args = append(args, personalArgs...)
+	}
+
+	// 如果有任何条件，使用OR连接所有条件
+	if len(conditions) > 0 {
+		whereClause := "(" + strings.Join(conditions, " OR ") + ")"
+		trace.GetLogger(ctx).Infof("Final scope conditions: %s, args: %v", whereClause, args)
+		query = query.Where(whereClause, args...)
+	} else {
+		trace.GetLogger(ctx).Warnw("No scope conditions applied - this may cause issues")
+		// 不要返回nil，而是返回原始query，让后续的filter conditions处理
+	}
+
+	return query
 }
 
 // GetModelByName 根据名称获取模型 - 数据库查询操作

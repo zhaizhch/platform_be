@@ -5,12 +5,12 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
+	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/modelrepo"
 
-	"go.uber.org/zap"
 	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -54,20 +54,21 @@ func (s *ModelRepoService) ListModelRevisions(
 		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
 	}
 
-	userID, orgUUID, projectUUID, _ := types.GetHeaderInfo(header)
+	userID, orgUUID, projectUUID, traceID := types.GetHeaderInfo(header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+
+	// 转换UUID为字符串
+	orgID := orgUUID.String()
+	projectID := projectUUID.String()
+
+	trace.GetLogger(ctx).Infof("ListModelRevisions: userID=%d, orgID=%s, projectID=%s, modelID=%s",
+		userID, orgID, projectID, req.ModelId)
 
 	// 第三步：基本权限检查
 	// 在handler层进行基本权限验证，快速屏蔽非授权操作
 	if err := checkModelPermission(userID, orgUUID, projectUUID, types.ModelPermissionView); err != nil {
 		return nil, err
 	}
-
-	// 转换UUID为字符串
-	orgID := orgUUID.String()
-	projectID := projectUUID.String()
-
-	zap.S().Infof("ListModelRevisions: userID=%d, orgID=%s, projectID=%s, modelID=%s",
-		userID, orgID, projectID, req.ModelId)
 
 	// 第四步：协议转换
 	// 将 gRPC protobuf 请求转换为内部 API 层请求结构
@@ -175,20 +176,21 @@ func (s *ModelRepoService) CreateModelRevision(
 		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
 	}
 
-	userID, orgUUID, projectUUID, _ := types.GetHeaderInfo(header)
+	userID, orgUUID, projectUUID, traceID := types.GetHeaderInfo(header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+
+	// 转换UUID为字符串
+	orgID := orgUUID.String()
+	projectID := projectUUID.String()
+
+	trace.GetLogger(ctx).Infof("CreateModelRevision: userID=%d, orgID=%s, projectID=%s, modelID=%s, revisionName=%s",
+		userID, orgID, projectID, req.ModelId, req.RevisionInfo.Name)
 
 	// 第三步：基本权限检查
 	// 在handler层进行基本权限验证，快速屏蔽非授权操作
 	if err := checkModelPermission(userID, orgUUID, projectUUID, types.ModelPermissionCreate); err != nil {
 		return nil, err
 	}
-
-	// 转换UUID为字符串
-	orgID := orgUUID.String()
-	projectID := projectUUID.String()
-
-	zap.S().Infof("CreateModelRevision: userID=%d, orgID=%s, projectID=%s, modelID=%s, revisionName=%s",
-		userID, orgID, projectID, req.ModelId, req.RevisionInfo.Name)
 
 	// 第四步：协议转换
 	// 将 gRPC protobuf 请求转换为内部 API 层请求结构
@@ -200,14 +202,16 @@ func (s *ModelRepoService) CreateModelRevision(
 	apiReq := &api.CreateModelRevisionRequest{
 		ModelID: req.ModelId,
 		Revision: &api.RevisionInfo{
-			Name:              req.RevisionInfo.Name,
-			Description:       descPtr,
-			ImportMethod:      convertPBImportMethodToAPI(req.RevisionInfo.ImportMethod),
-			FileMountPath:     req.RevisionInfo.FileMountPath,
-			Readme:            req.RevisionInfo.Readme,
-			ExtraInfo:         req.RevisionInfo.ExtraInfo.AsMap(),
-			SourceVersion:     req.RevisionInfo.SourceVersion,
-			SaveAsStoragePath: req.RevisionInfo.SaveasStoragePath,
+			Name:         req.RevisionInfo.Name,
+			Description:  descPtr,
+			ImportMethod: convertPBImportMethodToAPI(req.RevisionInfo.ImportMethod),
+			// FileMountPath字段已删除，由服务端自动生成
+			Readme:              req.RevisionInfo.Readme,
+			ExtraInfo:           req.RevisionInfo.ExtraInfo.AsMap(),
+			SourceVersion:       req.RevisionInfo.SourceVersion,
+			SaveAsStoragePath:   req.RevisionInfo.SaveasStoragePath,
+			UploadEstimatedSize: req.RevisionInfo.UploadEstimatedSize,
+			UploadModelID:       req.RevisionInfo.UploadModelId,
 		},
 	}
 
@@ -273,20 +277,21 @@ func (s *ModelRepoService) RedownloadRevision(
 		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
 	}
 
-	userID, orgUUID, projectUUID, _ := types.GetHeaderInfo(header)
+	userID, orgUUID, projectUUID, traceID := types.GetHeaderInfo(header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+
+	// 转换UUID为字符串
+	orgID := orgUUID.String()
+	projectID := projectUUID.String()
+
+	trace.GetLogger(ctx).Infof("RedownloadRevision: userID=%d, orgID=%s, projectID=%s, modelID=%s, revisionID=%s",
+		userID, orgID, projectID, req.ModelId, req.RevisionId)
 
 	// 第三步：基本权限检查
 	// 在handler层进行基本权限验证，快速屏蔽非授权操作
 	if err := checkModelPermission(userID, orgUUID, projectUUID, types.ModelPermissionModify); err != nil {
 		return nil, err
 	}
-
-	// 转换UUID为字符串
-	orgID := orgUUID.String()
-	projectID := projectUUID.String()
-
-	zap.S().Infof("RedownloadRevision: userID=%d, orgID=%s, projectID=%s, modelID=%s, revisionID=%s",
-		userID, orgID, projectID, req.ModelId, req.RevisionId)
 
 	// 第四步：协议转换
 	// 将 gRPC protobuf 请求转换为内部 API 层请求结构
@@ -351,20 +356,21 @@ func (s *ModelRepoService) GetModelRevision(
 		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
 	}
 
-	userID, orgUUID, projectUUID, _ := types.GetHeaderInfo(header)
+	userID, orgUUID, projectUUID, traceID := types.GetHeaderInfo(header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+
+	// 转换UUID为字符串
+	orgID := orgUUID.String()
+	projectID := projectUUID.String()
+
+	trace.GetLogger(ctx).Infof("GetModelRevision: userID=%d, orgID=%s, projectID=%s, modelID=%s, revisionID=%s",
+		userID, orgID, projectID, req.ModelId, req.RevisionId)
 
 	// 第三步：基本权限检查
 	// 在handler层进行基本权限验证，快速屏蔽非授权操作
 	if err := checkModelPermission(userID, orgUUID, projectUUID, types.ModelPermissionView); err != nil {
 		return nil, err
 	}
-
-	// 转换UUID为字符串
-	orgID := orgUUID.String()
-	projectID := projectUUID.String()
-
-	zap.S().Infof("GetModelRevision: userID=%d, orgID=%s, projectID=%s, modelID=%s, revisionID=%s",
-		userID, orgID, projectID, req.ModelId, req.RevisionId)
 
 	// 第四步：协议转换
 	// 将 gRPC protobuf 请求转换为内部 API 层请求结构
@@ -458,7 +464,18 @@ func (s *ModelRepoService) BatchDeleteModelRevisions(
 		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
 	}
 
-	userID, orgUUID, projectUUID, _ := types.GetHeaderInfo(header)
+	userID, orgUUID, projectUUID, traceID := types.GetHeaderInfo(header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+
+	// 转换UUID为字符串
+	orgID := orgUUID.String()
+	projectID := projectUUID.String()
+
+	trace.GetLogger(ctx).
+		Infof("BatchDeleteModelRevisions: userID=%d, orgID=%s, projectID=%s, modelID=%s, revisionCount=%d",
+			userID, orgID, projectID, req.ModelId, len(req.RevisionIds))
+
+	// 删除模型不需要检查组织和项目状态是不是active
 
 	// 权限检查
 	if err := checkModelPermission(userID, orgUUID, projectUUID, types.ModelPermissionDelete); err != nil {
@@ -533,7 +550,21 @@ func (s *ModelRepoService) ShareModelRevision(
 		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
 	}
 
-	userID, orgUUID, projectUUID, _ := types.GetHeaderInfo(header)
+	userID, orgUUID, projectUUID, traceID := types.GetHeaderInfo(header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+
+	// 转换UUID为字符串
+	orgID := orgUUID.String()
+	projectID := projectUUID.String()
+
+	trace.GetLogger(ctx).
+		Infof("ShareModelRevision: userID=%d, orgID=%s, projectID=%s, modelID=%s, revisionID=%s, shareScope=%v",
+			userID, orgID, projectID, req.ModelId, req.RevisionId, req.ShareScope)
+
+	// 检查源组织和项目状态必须是active
+	if err := checkOrgUnitActive(s.revisionBusiness.GetDB(), orgUUID, projectUUID); err != nil {
+		return nil, err
+	}
 
 	// 分享源区域的权限检查
 	if err := checkModelPermission(userID, orgUUID, projectUUID, types.ModelPermissionShare); err != nil {
@@ -583,6 +614,10 @@ func (s *ModelRepoService) ShareModelRevision(
 		if err != nil {
 			return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid organization id: %v", err)
 		}
+		// 检查目标组织状态必须是active
+		if err := checkOrgUnitActive(s.revisionBusiness.GetDB(), targetOrgUUID, types.UUID{}); err != nil {
+			return nil, err
+		}
 		// 检查在目标组织内是否有创建模型的权限
 		if err := checkModelPermission(userID, targetOrgUUID, types.UUID{}, types.ModelPermissionCreate); err != nil {
 			return nil, err
@@ -595,6 +630,10 @@ func (s *ModelRepoService) ShareModelRevision(
 		targetProjectUUID, err := types.ParseUUID(*scopeIDPtr)
 		if err != nil {
 			return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid project id: %v", err)
+		}
+		// 检查目标项目状态必须是active
+		if err := checkOrgUnitActive(s.revisionBusiness.GetDB(), types.UUID{}, targetProjectUUID); err != nil {
+			return nil, err
 		}
 		// 检查在目标项目内是否有创建模型的权限
 		if err := checkModelPermission(userID, types.UUID{}, targetProjectUUID, types.ModelPermissionCreate); err != nil {
@@ -611,7 +650,7 @@ func (s *ModelRepoService) ShareModelRevision(
 		apiModelInfo = &api.ModelInfo{
 			Name:          req.ModelInfo.Name,
 			Type:          convertPBModelTypeToAPI(req.ModelInfo.Type),
-			Usage:         req.ModelInfo.Usage,
+			Usage:         convertPBUsageToAPI(req.ModelInfo.Usage),
 			Language:      convertPBLanguageToAPI(req.ModelInfo.Language),
 			Frameworks:    req.ModelInfo.Frameworks,
 			Description:   req.ModelInfo.Description,
@@ -692,19 +731,26 @@ func (s *ModelRepoService) UpdateModelRevisionReadme(
 		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
 	}
 
-	userID, orgUUID, projectUUID, _ := types.GetHeaderInfo(header)
-
-	// 权限检查
-	if err := checkModelPermission(userID, orgUUID, projectUUID, types.ModelPermissionModify); err != nil {
-		return nil, err
-	}
+	userID, orgUUID, projectUUID, traceID := types.GetHeaderInfo(header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 
 	// 转换UUID为字符串
 	orgID := orgUUID.String()
 	projectID := projectUUID.String()
 
-	zap.S().Infof("UpdateModelRevisionReadme: userID=%d, orgID=%s, projectID=%s, modelID=%s, revisionID=%s",
-		userID, orgID, projectID, req.ModelId, req.RevisionId)
+	trace.GetLogger(ctx).
+		Infof("UpdateModelRevisionReadme: userID=%d, orgID=%s, projectID=%s, modelID=%s, revisionID=%s",
+			userID, orgID, projectID, req.ModelId, req.RevisionId)
+
+	// 检查组织和项目状态必须是active
+	if err := checkOrgUnitActive(s.revisionBusiness.GetDB(), orgUUID, projectUUID); err != nil {
+		return nil, err
+	}
+
+	// 权限检查
+	if err := checkModelPermission(userID, orgUUID, projectUUID, types.ModelPermissionModify); err != nil {
+		return nil, err
+	}
 
 	// 第三步：协议转换
 	// 将 gRPC protobuf 请求转换为内部 API 层请求结构
@@ -720,7 +766,7 @@ func (s *ModelRepoService) UpdateModelRevisionReadme(
 	// 调用业务逻辑层进行模型版本README更新
 	err := s.revisionBusiness.UpdateModelRevisionReadme(ctx, apiReq)
 	if err != nil {
-		zap.S().Errorf("UpdateModelRevisionReadme failed: %v", err)
+		trace.GetLogger(ctx).Errorf("UpdateModelRevisionReadme failed: %v", err)
 		// 检查是否已经是RPC Error
 		if errors.IsRPCError(err) {
 			return nil, err
@@ -733,12 +779,200 @@ func (s *ModelRepoService) UpdateModelRevisionReadme(
 		)
 	}
 
-	zap.S().
+	trace.GetLogger(ctx).
 		Infof("UpdateModelRevisionReadme completed successfully for modelID=%s, revisionID=%s", req.ModelId, req.RevisionId)
 
 	// 第五步：响应转换
 	// 返回成功响应
 	return &common.SuccessResponse{
 		Id: "", // 更新操作不需要返回新的ID
+	}, nil
+}
+
+// BatchGetModelRevisionQuotaUsages 获取模型版本配额占用情况
+// 获取全量模型版本配额占用情况，用于配额管理和监控
+//
+// 业务流程:
+// 1. 参数验证 - 验证请求参数的完整性和有效性
+// 2. 权限检查 - 验证用户权限
+// 3. 业务处理 - 调用业务逻辑层获取配额占用情况
+// 4. 响应转换 - 将业务层响应转换为 gRPC protobuf 响应格式
+//
+// 参数:
+//   - ctx: 请求上下文，包含用户认证信息和超时控制
+//   - req: gRPC 获取模型版本配额占用情况请求
+//
+// 返回:
+//   - *pb.BatchGetModelRevisionQuotaUsagesResponse: 配额占用情况响应
+//   - error: 操作失败时的错误信息
+func (s *ModelRepoService) BatchGetModelRevisionQuotaUsages(
+	ctx context.Context,
+	req *pb.BatchGetModelRevisionQuotaUsagesRequest,
+) (*pb.BatchGetModelRevisionQuotaUsagesResponse, error) {
+	// 第一步：参数验证
+	// 确保请求参数的完整性，防止空指针异常
+	if req == nil {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "request cannot be empty")
+	}
+
+	// 将请求头写入上下文，供业务层通过 HeaderFromContext 获取
+	if req.Header != nil {
+		ctx = types.WithHeader(ctx, req.Header)
+	} else {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "header is required")
+	}
+
+	// 第二步：使用GetHeaderInfo一步解析用户信息、组织ID和项目ID
+	header, ok := types.HeaderFromContext(ctx)
+	if !ok {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
+	}
+
+	userID, orgUUID, projectUUID, traceID := types.GetHeaderInfo(header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+
+	// 转换UUID为字符串
+	orgID := orgUUID.String()
+	projectID := projectUUID.String()
+
+	trace.GetLogger(ctx).Infof("BatchGetModelRevisionQuotaUsages: userID=%d, orgID=%s, projectID=%s",
+		userID, orgID, projectID)
+
+	// 第三步：基本权限检查
+	// 在handler层进行基本权限验证，快速屏蔽非授权操作
+	if err := checkModelPermission(userID, orgUUID, projectUUID, types.ModelPermissionView); err != nil {
+		return nil, err
+	}
+
+	// 第四步：业务处理
+	// 调用业务逻辑层获取模型版本配额占用情况
+	// 业务层负责数据查询、数据转换等核心逻辑
+	apiResp, err := s.revisionBusiness.BatchGetModelRevisionQuotaUsages(ctx)
+	if err != nil {
+		// 检查是否已经是RPC Error
+		if errors.IsRPCError(err) {
+			return nil, err
+		}
+		// 如果不是RPC Error，包装成RPC Error
+		return nil, errors.NewRPCErrorf(
+			codes.ModelRepoFailOnDBOperations,
+			"failed to get model revision quota usage: %v",
+			err,
+		)
+	}
+
+	// 第五步：响应转换
+	// 将业务层响应转换为 gRPC protobuf 响应格式
+	pbQuotaUsages := make([]*pb.ModelRevisionQuotaUsage, len(apiResp.QuotaUsages))
+	for i, usage := range apiResp.QuotaUsages {
+		pbQuotaUsages[i] = &pb.ModelRevisionQuotaUsage{
+			RevisionId:     usage.RevisionID,
+			ModelId:        usage.ModelID,
+			OrganizationId: usage.OrganizationID,
+			ProjectId:      usage.ProjectID,
+			OwnerId:        usage.OwnerID,
+			OwnerType:      usage.OwnerType,
+			TotalSize:      usage.TotalSize,
+		}
+	}
+
+	return &pb.BatchGetModelRevisionQuotaUsagesResponse{
+		QuotaUsages: pbQuotaUsages,
+	}, nil
+}
+
+// BatchGetModelRevisionPaths 批量查询模型版本路径信息
+// 根据版本ID列表批量查询模型版本的基本信息，包括模型ID、版本ID和文件挂载路径
+//
+// 业务流程:
+// 1. 参数验证 - 验证请求参数的完整性和有效性
+// 2. 权限检查 - 验证用户权限
+// 3. 协议转换 - 将 gRPC protobuf 请求转换为内部 API 层请求
+// 4. 业务处理 - 调用业务逻辑层进行批量查询
+// 5. 响应转换 - 将业务层响应转换为 gRPC protobuf 响应格式
+//
+// 参数:
+//   - ctx: 请求上下文，包含用户认证信息和超时控制
+//   - req: gRPC 批量查询模型版本路径请求，包含版本ID列表
+//
+// 返回:
+//   - *pb.BatchGetModelRevisionPathsResponse: 批量查询响应，包含版本信息列表和未找到的ID列表
+//   - error: 操作失败时的错误信息
+func (s *ModelRepoService) BatchGetModelRevisionPaths(
+	ctx context.Context,
+	req *pb.BatchGetModelRevisionPathsRequest,
+) (*pb.BatchGetModelRevisionPathsResponse, error) {
+	// 第一步：参数验证
+	// 确保请求参数的完整性，防止空指针异常
+	if req == nil {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "request cannot be empty")
+	}
+
+	// 将请求头写入上下文，供业务层通过 HeaderFromContext 获取
+	if req.Header != nil {
+		ctx = types.WithHeader(ctx, req.Header)
+	} else {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "header is required")
+	}
+
+	// 第二步：使用GetHeaderInfo一步解析用户信息、组织ID和项目ID
+	header, ok := types.HeaderFromContext(ctx)
+	if !ok {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
+	}
+
+	userID, orgUUID, projectUUID, traceID := types.GetHeaderInfo(header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+
+	// 转换UUID为字符串
+	orgID := orgUUID.String()
+	projectID := projectUUID.String()
+
+	trace.GetLogger(ctx).Infof("BatchGetModelRevisionPaths: userID=%d, orgID=%s, projectID=%s, revisionCount=%d",
+		userID, orgID, projectID, len(req.RevisionIds))
+
+	// 第三步：基本权限检查
+	// 在handler层进行基本权限验证，快速屏蔽非授权操作 // TODO: 未来是检查service的apikey
+	if err := checkModelPermission(userID, orgUUID, projectUUID, types.ModelPermissionView); err != nil {
+		return nil, err
+	}
+
+	// 第四步：协议转换
+	// 将 gRPC protobuf 请求转换为内部 API 层请求结构
+	apiReq := &api.BatchGetModelRevisionPathsRequest{
+		RevisionIDs: req.RevisionIds,
+	}
+
+	// 第五步：业务处理
+	// 调用业务逻辑层进行批量查询
+	// 业务层负责数据查询、数据转换等核心逻辑
+	apiResp, err := s.revisionBusiness.BatchGetModelRevisionPaths(ctx, apiReq)
+	if err != nil {
+		// 检查是否已经是RPC Error
+		if errors.IsRPCError(err) {
+			return nil, err
+		}
+		// 如果不是RPC Error，包装成RPC Error
+		return nil, errors.NewRPCErrorf(
+			codes.ModelRepoRevisionGetFailed,
+			"failed to batch get model revisions: %v",
+			err,
+		)
+	}
+
+	// 第六步：响应转换
+	// 将业务层响应转换为 gRPC protobuf 响应格式
+	pbRevisionInfos := make([]*pb.ModelRevisionPathInfo, len(apiResp.RevisionInfos))
+	for i, info := range apiResp.RevisionInfos {
+		pbRevisionInfos[i] = &pb.ModelRevisionPathInfo{
+			RevisionId:    info.RevisionID,
+			ModelId:       info.ModelID,
+			FileMountPath: info.FileMountPath,
+		}
+	}
+
+	return &pb.BatchGetModelRevisionPathsResponse{
+		RevisionInfos: pbRevisionInfos,
+		NotFoundIds:   apiResp.NotFoundIDs,
 	}, nil
 }

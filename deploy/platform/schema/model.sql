@@ -64,7 +64,7 @@ CREATE TABLE IF NOT EXISTS model_revisions (
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP, -- Record last update time
     deleted_at TIMESTAMP WITH TIME ZONE, -- Soft delete timestamp, NULL means not deleted
     state VARCHAR(50) NOT NULL CHECK (state IN ('IMPORTING', 'AVAILABLE', 'UNAVAILABLE')), -- Revision state: IMPORTING(importing), AVAILABLE(available), UNAVAILABLE(unavailable)
-    import_method VARCHAR(50) NOT NULL CHECK (import_method IN ('DOWNLOAD', 'ManualUpload', 'SaveAs')), -- Import method: DOWNLOAD(download from external), ManualUpload(manual upload), SaveAs(save as)
+    import_method VARCHAR(50) NOT NULL CHECK (import_method IN ('DOWNLOAD', 'MANUAL_UPLOAD', 'SAVE_AS')), -- Import method: DOWNLOAD(download from external), MANUAL_UPLOAD(manual upload), SAVE_AS(save as)
     source_id UUID NOT NULL, -- Associated revision source ID
     file_mount_path VARCHAR(255), -- Mount path, access path in container
     saveas_storage_path VARCHAR(255), -- Save as storage path

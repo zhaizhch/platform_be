@@ -81,7 +81,7 @@ func IsOrgUnitActive(db *gorm.DB, orgUnit OrgUnit) (bool, error) {
 			return false, nil
 		}
 		// project is active, query its organization
-		orgUnit.Type = string(apicommon.Project)
+		orgUnit.Type = apicommon.Organization
 		orgUnit.ID = projectInfo[0].OrganizationID
 		fallthrough
 	case string(apicommon.Organization):

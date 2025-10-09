@@ -4,6 +4,7 @@
 package mapper
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -31,7 +32,7 @@ func TestModelMapper_ToEntity(t *testing.T) {
 				ID:             "550e8400-e29b-41d4-a716-446655440000",
 				Name:           "test-model",
 				Type:           types.ModelTypeLLM,
-				Usage:          "test usage",
+				Usage:          types.UsageTextGeneration,
 				Language:       types.LanguageEN,
 				ClusterID:      stringPtr("550e8400-e29b-41d4-a716-446655440001"),
 				OrganizationID: stringPtr("550e8400-e29b-41d4-a716-446655440002"),
@@ -70,6 +71,30 @@ func TestModelMapper_ToEntity(t *testing.T) {
 			wantErr: true,
 			errMsg:  "invalid organization ID format",
 		},
+		{
+			name: "model with name fields",
+			apiModel: &api.Model{
+				ID:               "550e8400-e29b-41d4-a716-446655440000",
+				Name:             "test-model",
+				Type:             types.ModelTypeLLM,
+				Usage:            types.UsageTextGeneration,
+				Language:         types.LanguageEN,
+				CreatorID:        12345,
+				CreatorName:      "Test Creator",
+				ClusterID:        stringPtr("550e8400-e29b-41d4-a716-446655440001"),
+				ClusterName:      "Test Cluster",
+				OrganizationID:   stringPtr("550e8400-e29b-41d4-a716-446655440002"),
+				OrganizationName: "Test Organization",
+				ProjectID:        stringPtr("550e8400-e29b-41d4-a716-446655440003"),
+				ProjectName:      "Test Project",
+				OwnerID:          int64Ptr(67890),
+				OwnerName:        "Test Owner",
+				OwnerType:        types.OwnerTypeUser,
+				CreatedAt:        time.Now(),
+				UpdatedAt:        time.Now(),
+			},
+			wantErr: false,
+		},
 	}
 
 	mapper := &ModelMapper{}
@@ -91,8 +116,12 @@ func TestModelMapper_ToEntity(t *testing.T) {
 				// Verify field mapping correctness
 				assert.Equal(t, tt.apiModel.Name, entity.Name)
 				assert.Equal(t, string(tt.apiModel.Type), entity.Type)
-				assert.Equal(t, tt.apiModel.Usage, entity.Usage)
+				assert.Equal(t, string(tt.apiModel.Usage), entity.Usage)
 				assert.Equal(t, string(tt.apiModel.Language), entity.Language)
+
+				// Verify basic field mapping (name fields are handled at API layer, not domain layer)
+				// Name fields like CreatorName, OrganizationName, etc. are populated by the business layer
+				// and are not stored in the domain entity
 			}
 		})
 	}
@@ -113,14 +142,14 @@ func TestModelMapper_ToAPI(t *testing.T) {
 		},
 		Name:           "test-model",
 		Type:           string(types.ModelTypeLLM),
-		Usage:          "test usage",
+		Usage:          string(types.UsageTextGeneration),
 		Language:       string(types.LanguageEN),
 		ClusterID:      &uuid2,
 		OrganizationID: &uuid3,
 	}
 
 	mapper := &ModelMapper{}
-	apiModel, err := mapper.ToAPI(entity)
+	apiModel, err := mapper.ToAPI(context.Background(), entity)
 	require.NoError(t, err)
 
 	// Verify successful conversion and field mapping
@@ -128,7 +157,7 @@ func TestModelMapper_ToAPI(t *testing.T) {
 	assert.Equal(t, entity.ID.String(), apiModel.ID) // UUID to string conversion
 	assert.Equal(t, entity.Name, apiModel.Name)
 	assert.Equal(t, types.ModelType(entity.Type), apiModel.Type) // String to enum conversion
-	assert.Equal(t, entity.Usage, apiModel.Usage)
+	assert.Equal(t, types.Usage(entity.Usage), apiModel.Usage)
 	assert.Equal(t, types.Language(entity.Language), apiModel.Language)       // String to enum conversion
 	assert.Equal(t, entity.ClusterID.String(), *apiModel.ClusterID)           // UUID to string conversion
 	assert.Equal(t, entity.OrganizationID.String(), *apiModel.OrganizationID) // Optional UUID field
@@ -149,7 +178,7 @@ func TestModelMapper_CreateRequestToEntity(t *testing.T) {
 				ModelInfo: &api.ModelInfo{
 					Name:       "test-model",
 					Type:       types.ModelTypeLLM,
-					Usage:      "test usage",
+					Usage:      types.UsageTextGeneration,
 					Language:   types.LanguageEN,
 					Frameworks: []string{"pytorch", "tensorflow"},
 					Readme:     stringPtr("Test model readme"), // 现在是可选字段
@@ -174,7 +203,11 @@ func TestModelMapper_CreateRequestToEntity(t *testing.T) {
 	}
 
 	mapper := &ModelMapper{}
-	header := &common.Header{} // 使用空header进行测试
+	header := &common.Header{
+		User: &common.User{
+			Id: 12345, // 设置用户ID
+		},
+	}
 
 	// Test different create request scenarios
 	for _, tt := range tests {
@@ -276,7 +309,7 @@ func TestModelMapper_ToAPIList(t *testing.T) {
 	}
 
 	mapper := &ModelMapper{}
-	apiModels, err := mapper.ToAPIList(entities)
+	apiModels, err := mapper.ToAPIList(context.Background(), entities)
 	require.NoError(t, err)
 
 	require.Len(t, apiModels, 2)
@@ -288,4 +321,8 @@ func TestModelMapper_ToAPIList(t *testing.T) {
 // Used in tests to create optional string field values
 func stringPtr(s string) *string {
 	return &s
+}
+
+func int64Ptr(i int64) *int64 {
+	return &i
 }

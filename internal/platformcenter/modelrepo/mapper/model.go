@@ -8,30 +8,35 @@
 package mapper
 
 import (
+	"context"
 	"encoding/json"
 	"time"
 
 	internalapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
+	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
-	"go.uber.org/zap"
 	"gorm.io/datatypes"
 )
 
 // ModelMapper is responsible for model-related data conversion
 // Provides bidirectional conversion functionality between API layer Model and Domain layer ModelEntity
-type ModelMapper struct{}
+type ModelMapper struct {
+	jsonUtils *JSONConversionUtils
+}
 
 // NewModelMapper creates a new model mapper instance
 // Returns:
 //   - *ModelMapper: new model mapper instance
 func NewModelMapper() *ModelMapper {
-	return &ModelMapper{}
+	return &ModelMapper{
+		jsonUtils: NewJSONConversionUtils(),
+	}
 }
 
 // ToEntity converts API layer Model to Domain layer ModelEntity
@@ -55,7 +60,7 @@ func (m *ModelMapper) ToEntity(apiModel *api.Model) (*domain.ModelEntity, error)
 	entity := &domain.ModelEntity{
 		Name:        apiModel.Name,
 		Type:        string(apiModel.Type),
-		Usage:       apiModel.Usage,
+		Usage:       string(apiModel.Usage),
 		Language:    string(apiModel.Language),
 		CreatorID:   apiModel.CreatorID,
 		Builtin:     apiModel.Builtin,
@@ -187,39 +192,205 @@ func (m *ModelMapper) setJSONFields(entity *domain.ModelEntity, apiModel *api.Mo
 	return nil
 }
 
-// ToAPI converts Domain layer ModelEntity to API layer Model
+// convertFrameworksFromJSON converts Frameworks JSON field from entity to API model
 // Parameters:
-//   - entity: Domain layer ModelEntity object, can be nil
+//   - ctx: context for logging and tracing
+//   - entity: source domain entity
 //
 // Returns:
-//   - *api.Model: converted API layer Model object
-//   - error: errors during conversion, mainly JSON deserialization errors
-func (m *ModelMapper) ToAPI(entity *domain.ModelEntity) (*api.Model, error) {
-	if entity == nil {
-		return nil, nil
-	}
+//   - []string: converted frameworks array
+//   - error: if JSON unmarshaling fails
+func (m *ModelMapper) convertFrameworksFromJSON(ctx context.Context, entity *domain.ModelEntity) ([]string, error) {
+	logger := trace.GetLogger(ctx)
 
-	// Convert Frameworks from datatypes.JSON to []string
 	var frameworks []string
 	if len(entity.Frameworks) > 0 && string(entity.Frameworks) != "null" {
+		logger.Debugw("Unmarshaling frameworks JSON", "frameworks_data", string(entity.Frameworks))
 		if err := json.Unmarshal(entity.Frameworks, &frameworks); err != nil {
+			logger.Errorw(
+				"Failed to unmarshal frameworks JSON",
+				"error",
+				err,
+				"frameworks_data",
+				string(entity.Frameworks),
+			)
 			return nil, errors.NewRPCErrorf(
 				codes.ModelRepoMapperToAPIFailed,
 				"failed to unmarshal frameworks: %v",
 				err,
 			)
 		}
+		logger.Debugw("Successfully unmarshaled frameworks", "frameworks_count", len(frameworks))
 	} else {
 		frameworks = []string{}
+		logger.Debug("No frameworks data found, using empty array")
 	}
 
+	return frameworks, nil
+}
+
+// convertOptionalUUIDFields converts optional UUID fields from entity to API model
+// Parameters:
+//   - ctx: context for logging and tracing
+//   - entity: source domain entity
+//   - apiModel: target API model object
+func (m *ModelMapper) convertOptionalUUIDFields(
+	ctx context.Context,
+	entity *domain.ModelEntity,
+	apiModel *api.Model,
+) {
+	logger := trace.GetLogger(ctx)
+
+	// Convert ClusterID
+	if entity.ClusterID != nil {
+		clusterIDStr := entity.ClusterID.String()
+		apiModel.ClusterID = &clusterIDStr
+		logger.Debugw("ModelMapper.convertOptionalUUIDFields: Set ClusterID", "cluster_id", clusterIDStr)
+	}
+
+	// Convert OrganizationID
+	if entity.OrganizationID != nil {
+		orgIDStr := entity.OrganizationID.String()
+		apiModel.OrganizationID = &orgIDStr
+		logger.Debugw("ModelMapper.convertOptionalUUIDFields: Set OrganizationID", "organization_id", orgIDStr)
+	}
+
+	// Convert ProjectID
+	if entity.ProjectID != nil {
+		projIDStr := entity.ProjectID.String()
+		apiModel.ProjectID = &projIDStr
+		logger.Debugw("ModelMapper.convertOptionalUUIDFields: Set ProjectID", "project_id", projIDStr)
+	}
+}
+
+// convertOptionalStringFields converts optional string fields from entity to API model
+// Parameters:
+//   - ctx: context for logging and tracing
+//   - entity: source domain entity
+//   - apiModel: target API model object
+func (m *ModelMapper) convertOptionalStringFields(
+	ctx context.Context,
+	entity *domain.ModelEntity,
+	apiModel *api.Model,
+) {
+	logger := trace.GetLogger(ctx)
+
+	// Convert Description
+	if entity.Description != nil {
+		apiModel.Description = *entity.Description
+		logger.Debugw("ModelMapper.convertOptionalStringFields: Set Description", "description", *entity.Description)
+	}
+
+	// Convert SourceWebsite
+	if entity.SourceWebsite != nil {
+		apiModel.SourceWebsite = api.SourceWebsite(*entity.SourceWebsite)
+		logger.Debugw(
+			"ModelMapper.convertOptionalStringFields: Set SourceWebsite",
+			"source_website",
+			*entity.SourceWebsite,
+		)
+	}
+
+	// Convert SourceModelID
+	if entity.SourceModelID != nil {
+		apiModel.SourceModelID = *entity.SourceModelID
+		logger.Debugw(
+			"ModelMapper.convertOptionalStringFields: Set SourceModelID",
+			"source_model_id",
+			*entity.SourceModelID,
+		)
+	}
+}
+
+// convertSpecsJSON converts Specs JSON field from entity to API model
+// Parameters:
+//   - ctx: context for logging and tracing
+//   - entity: source domain entity
+//   - apiModel: target API model object
+//
+// Returns:
+//   - error: if JSON unmarshaling fails
+func (m *ModelMapper) convertSpecsJSON(
+	ctx context.Context,
+	entity *domain.ModelEntity,
+	apiModel *api.Model,
+) error {
+	logger := trace.GetLogger(ctx)
+
+	if len(entity.Specs) > 0 {
+		logger.Debugw("Unmarshaling specs JSON", "specs_data", string(entity.Specs))
+		var specs api.ModelSpecs
+		if err := json.Unmarshal(entity.Specs, &specs); err != nil {
+			logger.Errorw("Failed to unmarshal specs JSON", "error", err, "specs_data", string(entity.Specs))
+			return err
+		}
+		logger.Debug("Successfully unmarshaled specs")
+		apiModel.Specs = &specs
+	} else {
+		logger.Debug("No specs data found")
+	}
+
+	return nil
+}
+
+// convertExtraInfoJSON converts ExtraInfo JSON field from entity to API model
+// Parameters:
+//   - ctx: context for logging and tracing
+//   - entity: source domain entity
+//   - apiModel: target API model object
+//
+// Returns:
+//   - error: if JSON unmarshaling fails
+func (m *ModelMapper) convertExtraInfoJSON(
+	ctx context.Context,
+	entity *domain.ModelEntity,
+	apiModel *api.Model,
+) error {
+	extraInfo, err := m.jsonUtils.ConvertJSONToMapSimple(ctx, entity.ExtraInfo, entity.ID.String(), "extra_info")
+	if err != nil {
+		return err
+	}
+
+	if extraInfo != nil {
+		apiModel.ExtraInfo = extraInfo
+	}
+
+	return nil
+}
+
+// ToAPI converts Domain layer ModelEntity to API layer Model
+// Parameters:
+//   - ctx: context for logging and tracing
+//   - entity: Domain layer ModelEntity object, can be nil
+//
+// Returns:
+//   - *api.Model: converted API layer Model object
+//   - error: errors during conversion, mainly JSON deserialization errors
+func (m *ModelMapper) ToAPI(ctx context.Context, entity *domain.ModelEntity) (*api.Model, error) {
+	logger := trace.GetLogger(ctx)
+	logger.Info("Starting model entity to API conversion")
+
+	if entity == nil {
+		logger.Debug("Entity is nil, returning nil")
+		return nil, nil
+	}
+
+	logger.Debugw("Converting model entity to API", "model_id", entity.ID.String(), "model_name", entity.Name)
+
+	// Convert Frameworks from datatypes.JSON to []string
+	frameworks, err := m.convertFrameworksFromJSON(ctx, entity)
+	if err != nil {
+		return nil, err
+	}
+
+	// Create API model with basic fields
 	apiModel := &api.Model{
 		ID:          entity.ID.String(),
 		CreatedAt:   entity.CreatedAt,
 		UpdatedAt:   entity.UpdatedAt,
 		Name:        entity.Name,
 		Type:        api.ModelType(entity.Type),
-		Usage:       entity.Usage,
+		Usage:       api.Usage(entity.Usage),
 		Language:    api.Language(entity.Language),
 		CreatorID:   entity.CreatorID,
 		Builtin:     entity.Builtin,
@@ -231,48 +402,28 @@ func (m *ModelMapper) ToAPI(entity *domain.ModelEntity) (*api.Model, error) {
 	}
 
 	// Convert optional UUID fields
-	if entity.ClusterID != nil {
-		clusterIDStr := entity.ClusterID.String()
-		apiModel.ClusterID = &clusterIDStr
-	}
-	if entity.OrganizationID != nil {
-		orgIDStr := entity.OrganizationID.String()
-		apiModel.OrganizationID = &orgIDStr
-	}
-	if entity.ProjectID != nil {
-		projIDStr := entity.ProjectID.String()
-		apiModel.ProjectID = &projIDStr
-	}
+	m.convertOptionalUUIDFields(ctx, entity, apiModel)
 
 	// Convert optional string fields
-	if entity.Description != nil {
-		apiModel.Description = *entity.Description
-	}
-	if entity.SourceWebsite != nil {
-		apiModel.SourceWebsite = api.SourceWebsite(*entity.SourceWebsite)
-	}
-	if entity.SourceModelID != nil {
-		apiModel.SourceModelID = *entity.SourceModelID
+	m.convertOptionalStringFields(ctx, entity, apiModel)
+
+	// Convert Specs JSON
+	if err := m.convertSpecsJSON(ctx, entity, apiModel); err != nil {
+		return nil, err
 	}
 
-	// Convert Specs
-	if len(entity.Specs) > 0 {
-		var specs api.ModelSpecs
-		if err := json.Unmarshal(entity.Specs, &specs); err != nil {
-			return nil, err
-		}
-		apiModel.Specs = &specs
+	// Convert ExtraInfo JSON
+	if err := m.convertExtraInfoJSON(ctx, entity, apiModel); err != nil {
+		return nil, err
 	}
 
-	// Convert ExtraInfo
-	if len(entity.ExtraInfo) > 0 {
-		var extraInfo map[string]interface{}
-		if err := json.Unmarshal(entity.ExtraInfo, &extraInfo); err != nil {
-			return nil, err
-		}
-		apiModel.ExtraInfo = extraInfo
-	}
-
+	logger.Infow(
+		"Successfully completed model entity to API conversion",
+		"model_id",
+		entity.ID.String(),
+		"model_name",
+		entity.Name,
+	)
 	return apiModel, nil
 }
 
@@ -302,19 +453,20 @@ func (m *ModelMapper) ToEntityList(apiModels []*api.Model) ([]*domain.ModelEntit
 
 // ToAPIList converts Domain layer ModelEntity list to API layer Model list
 // Parameters:
+//   - ctx: context for logging and tracing
 //   - entities: Domain layer ModelEntity object list, can be nil
 //
 // Returns:
 //   - []*api.Model: converted API layer Model object list
 //   - error: errors during conversion
-func (m *ModelMapper) ToAPIList(entities []*domain.ModelEntity) ([]*api.Model, error) {
+func (m *ModelMapper) ToAPIList(ctx context.Context, entities []*domain.ModelEntity) ([]*api.Model, error) {
 	if entities == nil {
 		return nil, nil
 	}
 
 	apiModels := make([]*api.Model, 0, len(entities))
 	for _, entity := range entities {
-		apiModel, err := m.ToAPI(entity)
+		apiModel, err := m.ToAPI(ctx, entity)
 		if err != nil {
 			return nil, err
 		}
@@ -356,14 +508,12 @@ func (m *ModelMapper) CreateRequestToEntity(
 	}
 
 	// Set ClusterID - required field in database
-	// TODO: This should be extracted from header or context, for now using a default
-	if entity.ClusterID == nil {
-		platformEntityID, err := types.ParseUUID(internalapi.PlatformEntityID)
-		if err != nil {
-			return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid platform entity ID format: %v", err)
-		}
-		entity.ClusterID = &platformEntityID
+	// Always set ClusterID to platform default for shared models
+	platformEntityID, err := types.ParseUUID(internalapi.PlatformEntityID)
+	if err != nil {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid platform entity ID format: %v", err)
 	}
+	entity.ClusterID = &platformEntityID
 
 	// Set optional fields
 	m.setOptionalFields(entity, modelInfo)
@@ -411,7 +561,7 @@ func (m *ModelMapper) createBaseEntity(modelInfo *api.ModelInfo) (*domain.ModelE
 		},
 		Name:       modelInfo.Name,
 		Type:       string(modelInfo.Type),
-		Usage:      modelInfo.Usage,
+		Usage:      string(modelInfo.Usage),
 		Language:   string(modelInfo.Language),
 		Frameworks: frameworksJSON,
 		// Set Readme field - handle both nil and empty string cases
@@ -425,9 +575,7 @@ func (m *ModelMapper) createBaseEntity(modelInfo *api.ModelInfo) (*domain.ModelE
 		State: string(types.ModelStateImporting),
 	}
 
-	zap.S().Debugf("Created entity with Frameworks: %+v", string(entity.Frameworks))
-	zap.S().Debugf("Created entity details: ID=%s, Name=%s, Type=%s, Language=%s, State=%s, Readme length=%d",
-		entity.ID.String(), entity.Name, entity.Type, entity.Language, entity.State, len(entity.Readme))
+	// Debug logging removed - using trace package for logging
 
 	return entity, nil
 }
@@ -453,19 +601,25 @@ func (m *ModelMapper) setHeaderInfo(entity *domain.ModelEntity, header *common.H
 	if !projectID.IsEmpty() {
 		entity.ProjectID = &projectID
 	}
-	if header.GetUser() != nil && header.GetUser().GetId() > 0 {
-		userID := header.GetUser().GetId()
-		entity.CreatorID = userID
-		entity.OwnerID = &userID
-	} else {
-		// 设置默认的创建者ID，避免数据库约束错误
-		entity.CreatorID = 1            // 默认用户ID
-		entity.OwnerID = &[]int64{1}[0] // 默认拥有者ID
+	// 设置创建者ID - 用户信息是必需的
+	if header.GetUser() == nil || header.GetUser().GetId() <= 0 {
+		return errors.NewRPCErrorf(
+			codes.ModelRepoMapperToEntityFailed,
+			"user information is required in header",
+		)
 	}
+	userID := header.GetUser().GetId()
+	entity.CreatorID = userID
 
 	// 设置 OwnerType
 	ownerType := m.determineOwnerTypeAndID(orgID, projectID, header.GetUser().GetId())
 	entity.OwnerType = int32(ownerType)
+
+	// 只有私人模型才设置OwnerID
+	if ownerType == types.OwnerTypeUser && header.GetUser() != nil && header.GetUser().GetId() > 0 {
+		userID := header.GetUser().GetId()
+		entity.OwnerID = &userID
+	}
 
 	return nil
 }
@@ -489,9 +643,9 @@ func (m *ModelMapper) determineOwnerTypeAndID(organizationID, projectID types.UU
 
 // setOptionalFields sets optional string fields
 func (m *ModelMapper) setOptionalFields(entity *domain.ModelEntity, modelInfo *api.ModelInfo) {
-	if modelInfo.Description != "" {
-		entity.Description = &modelInfo.Description
-	}
+	// 总是设置Description字段，即使为空字符串也要设置
+	entity.Description = &modelInfo.Description
+
 	if modelInfo.SourceWebsite != "" {
 		sourceWebsite := string(modelInfo.SourceWebsite)
 		entity.SourceWebsite = &sourceWebsite
@@ -556,7 +710,7 @@ func (m *ModelMapper) UpdateRequestToEntity(req *api.UpdateModelRequest, entity 
 		entity.Name = updateInfo.Name
 	}
 	if updateInfo.Usage != "" {
-		entity.Usage = updateInfo.Usage
+		entity.Usage = string(updateInfo.Usage)
 	}
 	if updateInfo.Language != "" {
 		entity.Language = string(updateInfo.Language)

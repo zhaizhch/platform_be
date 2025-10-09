@@ -1,11 +1,13 @@
 package mapper
 
 import (
+	"context"
 	"encoding/json"
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
+	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
@@ -14,13 +16,17 @@ import (
 // RevisionMapper is responsible for model revision-related data conversion
 // Provides bidirectional conversion functionality between API layer ModelRevision and Domain layer ModelRevisionEntity
 // Mainly handles model revision creation, query and list conversion operations
-type RevisionMapper struct{}
+type RevisionMapper struct {
+	jsonUtils *JSONConversionUtils
+}
 
 // NewRevisionMapper creates a new model revision mapper instance
 // Returns:
-//   - *RevisionMapper: new model revision mapper instance
+// NewRevisionMapper creates a new model revision mapper instance
 func NewRevisionMapper() *RevisionMapper {
-	return &RevisionMapper{}
+	return &RevisionMapper{
+		jsonUtils: NewJSONConversionUtils(),
+	}
 }
 
 // ToEntity converts API layer ModelRevision to Domain layer ModelRevisionEntity
@@ -124,18 +130,143 @@ func (m *RevisionMapper) ToEntity(apiRevision *api.ModelRevision) (*domain.Model
 	return entity, nil
 }
 
+// convertUUIDFields converts UUID fields from entity to API revision
+// Parameters:
+//   - ctx: context for logging and tracing
+//   - entity: source domain entity
+//   - apiRevision: target API revision object
+func (m *RevisionMapper) convertUUIDFields(
+	ctx context.Context,
+	entity *domain.ModelRevisionEntity,
+	apiRevision *api.ModelRevision,
+) {
+	logger := trace.GetLogger(ctx)
+
+	// Convert ModelID
+	if !entity.ModelID.IsEmpty() {
+		apiRevision.ModelID = entity.ModelID.String()
+		logger.Debugf("RevisionMapper.convertUUIDFields: Set ModelID=%s", apiRevision.ModelID)
+	} else {
+		logger.Warnf("RevisionMapper.convertUUIDFields: ModelID is empty for revision %s", entity.ID.String())
+	}
+
+	// Convert SourceID
+	if !entity.SourceID.IsEmpty() {
+		apiRevision.SourceID = entity.SourceID.String()
+		logger.Debugf("RevisionMapper.convertUUIDFields: Set SourceID=%s", apiRevision.SourceID)
+	}
+}
+
+// convertOptionalStringFields converts optional string fields from entity to API revision
+// Parameters:
+//   - ctx: context for logging and tracing
+//   - entity: source domain entity
+//   - apiRevision: target API revision object
+func (m *RevisionMapper) convertOptionalStringFields(
+	ctx context.Context,
+	entity *domain.ModelRevisionEntity,
+	apiRevision *api.ModelRevision,
+) {
+	logger := trace.GetLogger(ctx)
+
+	// Convert FileMountPath
+	if entity.FileMountPath != nil {
+		apiRevision.FileMountPath = *entity.FileMountPath
+		logger.Debugf("RevisionMapper.convertOptionalStringFields: Set FileMountPath=%s", *entity.FileMountPath)
+	}
+
+	// Convert SaveAsStoragePath
+	if entity.SaveAsStoragePath != nil {
+		apiRevision.SaveAsStoragePath = *entity.SaveAsStoragePath
+		logger.Debugf("RevisionMapper.convertOptionalStringFields: Set SaveAsStoragePath=%s", *entity.SaveAsStoragePath)
+	}
+
+	// Convert UploadEstimatedSize
+	if entity.UploadEstimatedSize != nil {
+		apiRevision.UploadEstimatedSize = entity.UploadEstimatedSize
+		logger.Debugf(
+			"RevisionMapper.convertOptionalStringFields: Set UploadEstimatedSize=%d",
+			*entity.UploadEstimatedSize,
+		)
+	}
+
+	// Convert UploadModelID
+	if entity.UploadModelID != nil {
+		apiRevision.UploadModelID = entity.UploadModelID
+		logger.Debugf("RevisionMapper.convertOptionalStringFields: Set UploadModelID=%s", *entity.UploadModelID)
+	}
+}
+
+// convertFilesJSON converts Files JSON field from entity to API revision
+// Parameters:
+//   - ctx: context for logging and tracing
+//   - entity: source domain entity
+//   - apiRevision: target API revision object
+//
+// Returns:
+//   - error: if JSON unmarshaling fails
+func (m *RevisionMapper) convertFilesJSON(
+	ctx context.Context,
+	entity *domain.ModelRevisionEntity,
+	apiRevision *api.ModelRevision,
+) error {
+	files, err := m.jsonUtils.ConvertJSONToMap(ctx, entity.Files, entity.ID.String(), "files", "file_")
+	if err != nil {
+		return err
+	}
+
+	if files != nil {
+		apiRevision.Files = files
+	}
+
+	return nil
+}
+
+// convertExtraInfoJSON converts ExtraInfo JSON field from entity to API revision
+// Parameters:
+//   - ctx: context for logging and tracing
+//   - entity: source domain entity
+//   - apiRevision: target API revision object
+//
+// Returns:
+//   - error: if JSON unmarshaling fails
+func (m *RevisionMapper) convertExtraInfoJSON(
+	ctx context.Context,
+	entity *domain.ModelRevisionEntity,
+	apiRevision *api.ModelRevision,
+) error {
+	extraInfo, err := m.jsonUtils.ConvertJSONToMap(ctx, entity.ExtraInfo, entity.ID.String(), "extra_info", "info_")
+	if err != nil {
+		return err
+	}
+
+	if extraInfo != nil {
+		apiRevision.ExtraInfo = extraInfo
+	}
+
+	return nil
+}
+
 // ToAPI converts Domain layer ModelRevisionEntity to API layer ModelRevision
 // Parameters:
+//   - ctx: context for logging and tracing
 //   - entity: Domain layer ModelRevisionEntity object, can be nil
 //
 // Returns:
 //   - *api.ModelRevision: converted API layer ModelRevision object
 //   - error: errors during conversion, mainly JSON deserialization errors
-func (m *RevisionMapper) ToAPI(entity *domain.ModelRevisionEntity) (*api.ModelRevision, error) {
+func (m *RevisionMapper) ToAPI(ctx context.Context, entity *domain.ModelRevisionEntity) (*api.ModelRevision, error) {
+	logger := trace.GetLogger(ctx)
+
 	if entity == nil {
+		logger.Debugf("RevisionMapper.ToAPI: entity is nil, returning nil")
 		return nil, nil
 	}
 
+	logger.Infof("RevisionMapper.ToAPI: Starting conversion for revision entity ID=%s, Name=%s, ModelID=%s, State=%s",
+		entity.ID.String(), entity.Name, entity.ModelID.String(), entity.State)
+
+	// Create basic API revision structure
 	apiRevision := &api.ModelRevision{
 		ID:           entity.ID.String(),
 		Name:         entity.Name,
@@ -146,54 +277,29 @@ func (m *RevisionMapper) ToAPI(entity *domain.ModelRevisionEntity) (*api.ModelRe
 		State:        api.RevisionState(entity.State),
 		ImportMethod: api.ImportMethod(entity.ImportMethod),
 		Readme:       entity.Readme,
+		TotalSize:    entity.TotalSize,
 	}
 
-	// Convert UUID fields
-	if !entity.ModelID.IsEmpty() {
-		apiRevision.ModelID = entity.ModelID.String()
-	}
-	if !entity.SourceID.IsEmpty() {
-		apiRevision.SourceID = entity.SourceID.String()
+	logger.Infof("RevisionMapper.ToAPI: Created basic API revision structure for ID=%s", apiRevision.ID)
+
+	// Convert UUID fields using helper method
+	m.convertUUIDFields(ctx, entity, apiRevision)
+
+	// Convert optional string fields using helper method
+	m.convertOptionalStringFields(ctx, entity, apiRevision)
+
+	// Convert Files JSON using helper method
+	if err := m.convertFilesJSON(ctx, entity, apiRevision); err != nil {
+		return nil, err
 	}
 
-	// Convert optional string fields
-	if entity.FileMountPath != nil {
-		apiRevision.FileMountPath = *entity.FileMountPath
-	}
-	if entity.SaveAsStoragePath != nil {
-		apiRevision.SaveAsStoragePath = *entity.SaveAsStoragePath
+	// Convert ExtraInfo JSON using helper method
+	if err := m.convertExtraInfoJSON(ctx, entity, apiRevision); err != nil {
+		return nil, err
 	}
 
-	// Convert upload_estimated_size field
-	if entity.UploadEstimatedSize != nil {
-		apiRevision.UploadEstimatedSize = entity.UploadEstimatedSize
-	}
-
-	// Convert upload_model_id field
-	if entity.UploadModelID != nil {
-		apiRevision.UploadModelID = entity.UploadModelID
-	}
-
-	// Convert Files
-	if len(entity.Files) > 0 {
-		var files map[string]interface{}
-		if err := json.Unmarshal(entity.Files, &files); err != nil {
-			return nil, err
-		}
-		apiRevision.Files = files
-	}
-
-	// Convert ExtraInfo
-	if len(entity.ExtraInfo) > 0 {
-		var extraInfo map[string]interface{}
-		if err := json.Unmarshal(entity.ExtraInfo, &extraInfo); err != nil {
-			return nil, err
-		}
-		apiRevision.ExtraInfo = extraInfo
-	}
-
-	// Convert TotalSize field
-	apiRevision.TotalSize = entity.TotalSize
+	logger.Infof("RevisionMapper.ToAPI: Successfully completed conversion for revision ID=%s, Name=%s, ModelID=%s",
+		apiRevision.ID, apiRevision.Name, apiRevision.ModelID)
 
 	return apiRevision, nil
 }
@@ -258,9 +364,7 @@ func (m *RevisionMapper) CreateRequestToEntity(
 	// No need to set user information from header if available
 
 	// Convert optional string fields
-	if revisionInfo.FileMountPath != "" {
-		entity.FileMountPath = &revisionInfo.FileMountPath
-	}
+	// FileMountPath is now generated by the server, not provided by the client
 	if revisionInfo.SaveAsStoragePath != "" {
 		entity.SaveAsStoragePath = &revisionInfo.SaveAsStoragePath
 	}
@@ -321,19 +425,23 @@ func (m *RevisionMapper) ToEntityList(apiRevisions []*api.ModelRevision) ([]*dom
 
 // ToAPIList converts Domain layer ModelRevisionEntity list to API layer ModelRevision list
 // Parameters:
+//   - ctx: context for logging and tracing
 //   - entities: Domain layer ModelRevisionEntity object list, can be nil
 //
 // Returns:
 //   - []*api.ModelRevision: converted API layer ModelRevision object list
 //   - error: errors during conversion
-func (m *RevisionMapper) ToAPIList(entities []*domain.ModelRevisionEntity) ([]*api.ModelRevision, error) {
+func (m *RevisionMapper) ToAPIList(
+	ctx context.Context,
+	entities []*domain.ModelRevisionEntity,
+) ([]*api.ModelRevision, error) {
 	if entities == nil {
 		return nil, nil
 	}
 
 	apiRevisions := make([]*api.ModelRevision, 0, len(entities))
 	for _, entity := range entities {
-		apiRevision, err := m.ToAPI(entity)
+		apiRevision, err := m.ToAPI(ctx, entity)
 		if err != nil {
 			return nil, err
 		}

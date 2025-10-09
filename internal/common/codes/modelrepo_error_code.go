@@ -69,6 +69,11 @@ var (
 	ModelRepoModelGetFailed = Factory.RegisterCode(
 		"130109", "ModelRepoModelGetFailed", codes.Internal, http.StatusInternalServerError)
 
+	// ModelRepoModelNameAlreadyExists model name already exists error
+	// 当模型名称已存在时返回
+	ModelRepoModelNameAlreadyExists = Factory.RegisterCode(
+		"130110", "ModelRepoModelNameAlreadyExists", codes.AlreadyExists, http.StatusConflict)
+
 	// ========================================
 	// ModelRevision 实体相关错误码 (130120-130139)
 	// ========================================
@@ -131,6 +136,11 @@ var (
 	// 当版本分享失败时返回
 	ModelRepoRevisionShareFailed = Factory.RegisterCode(
 		"130131", "ModelRepoRevisionShareFailed", codes.Internal, http.StatusInternalServerError)
+
+	// ModelRepoRevisionNameAlreadyExists revision name already exists error
+	// 当版本名称在模型中已存在时返回
+	ModelRepoRevisionNameAlreadyExists = Factory.RegisterCode(
+		"130132", "ModelRepoRevisionNameAlreadyExists", codes.AlreadyExists, http.StatusConflict)
 
 	// ========================================
 	// ModelRevisionSource 实体相关错误码 (130140-130159)

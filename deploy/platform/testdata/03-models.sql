@@ -2,12 +2,12 @@
 -- 包含13个测试模型，覆盖LLM、EMBEDDING、RERANK、MLLM等类型
 -- 支持HUGGINGFACE和MODELSCOPE两种来源
 -- 包含不同状态：AVAILABLE、IMPORTING、UNAVAILABLE
--- 包含不同导入方法：DOWNLOAD、ManualUpload、SaveAs
+-- 包含不同导入方法：DOWNLOAD、MANUAL_UPLOAD、SAVE_AS
 
 
 INSERT INTO models (
     id, name, type, usage, language, creator_id,
-    builtin, recommended, cluster_id, organization_id, project_id, owner_id,
+    builtin, recommended, cluster_id, organization_id, project_id, owner_id, owner_type,
     frameworks, description, readme, state,
     created_at, updated_at, deleted_at,
     source_website, source_model_id,
@@ -22,10 +22,11 @@ INSERT INTO models (
     1,                    -- creator_id
     true,          -- builtin
     true,      -- recommended
-    '00000000-0000-0000-0000-000000000000'::UUID,            -- cluster_id
+    '00000000-0000-0000-0000-000000000001'::UUID,            -- cluster_id
     NULL,  -- organization_id
     NULL,  -- project_id
     1,                      -- owner_id
+    4,                      -- owner_type (4=PLATFORM)
     '["pytorch", "transformers"]'::JSONB,  -- frameworks
     'Qwen2.5-7B-Instruct是阿里云开发的多语言大语言模型',                 -- description
     E'# Qwen2.5-7B-Instruct
@@ -51,10 +52,11 @@ Qwen2.5-7B-Instruct是阿里云开发的多语言大语言模型',  -- readme
     1,                    -- creator_id
     true,          -- builtin
     true,      -- recommended
-    '00000000-0000-0000-0000-000000000000'::UUID,            -- cluster_id
+    '00000000-0000-0000-0000-000000000001'::UUID,            -- cluster_id
     NULL,  -- organization_id
     NULL,  -- project_id
     1,                      -- owner_id
+    4,                      -- owner_type (4=PLATFORM)
     '["pytorch", "transformers"]'::JSONB,  -- frameworks
     'BGE-M3是多语言文本向量化模型',                 -- description
     E'# BGE-M3
@@ -80,10 +82,11 @@ BGE-M3是多语言文本向量化模型',  -- readme
     1,                    -- creator_id
     true,          -- builtin
     true,      -- recommended
-    '00000000-0000-0000-0000-000000000000'::UUID,            -- cluster_id
+    '00000000-0000-0000-0000-000000000001'::UUID,            -- cluster_id
     NULL,  -- organization_id
     NULL,  -- project_id
     1,                      -- owner_id
+    4,                      -- owner_type (4=PLATFORM)
     '["pytorch", "transformers"]'::JSONB,  -- frameworks
     'BGE-Reranker-v2-M3是轻量级多语言重排序模型',                 -- description
     E'# BGE-Reranker-v2-M3
@@ -130,10 +133,11 @@ Apache-2.0
     1,                    -- creator_id
     true,          -- builtin
     true,      -- recommended
-    '00000000-0000-0000-0000-000000000000'::UUID,            -- cluster_id
+    '00000000-0000-0000-0000-000000000001'::UUID,            -- cluster_id
     NULL,  -- organization_id
     NULL,  -- project_id
     1,                      -- owner_id
+    4,                      -- owner_type (4=PLATFORM)
     '["pytorch", "transformers"]'::JSONB,  -- frameworks
     'Qwen-VL-7B-Instruct是多模态大语言模型',                 -- description
     E'# Qwen-VL-7B-Instruct
@@ -159,10 +163,11 @@ Qwen-VL-7B-Instruct是多模态大语言模型',  -- readme
     1,                    -- creator_id
     true,          -- builtin
     true,      -- recommended
-    '00000000-0000-0000-0000-000000000000'::UUID,            -- cluster_id
+    '00000000-0000-0000-0000-000000000001'::UUID,            -- cluster_id
     NULL,  -- organization_id
     NULL,  -- project_id
     1,                      -- owner_id
+    4,                      -- owner_type (4=PLATFORM)
     '["pytorch", "transformers"]'::JSONB,  -- frameworks
     'Mixtral-8x7B-Instruct是专家混合模型',                 -- description
     E'# Mixtral-8x7B-Instruct-v0.1
@@ -188,10 +193,11 @@ Mixtral-8x7B-Instruct是专家混合模型',  -- readme
     1,                    -- creator_id
     true,          -- builtin
     true,      -- recommended
-    '00000000-0000-0000-0000-000000000000'::UUID,            -- cluster_id
+    '00000000-0000-0000-0000-000000000001'::UUID,            -- cluster_id
     NULL,  -- organization_id
     NULL,  -- project_id
     1,                      -- owner_id
+    4,                      -- owner_type (4=PLATFORM)
     '["pytorch", "transformers"]'::JSONB,  -- frameworks
     'ChatGLM3-6B是智谱AI开发的中文对话大语言模型',                 -- description
     E'# ChatGLM3-6B
@@ -238,10 +244,11 @@ Apache-2.0
     1,                    -- creator_id
     true,          -- builtin
     true,      -- recommended
-    '00000000-0000-0000-0000-000000000000'::UUID,            -- cluster_id
+    '00000000-0000-0000-0000-000000000001'::UUID,            -- cluster_id
     NULL,  -- organization_id
     NULL,  -- project_id
     1,                      -- owner_id
+    4,                      -- owner_type (4=PLATFORM)
     '["pytorch", "transformers"]'::JSONB,  -- frameworks
     'BGE-large-zh-v1.5是专门针对中文优化的文本向量化模型',                 -- description
     E'# BGE-large-zh-v1.5
@@ -288,10 +295,11 @@ Apache-2.0
     1,                    -- creator_id
     true,          -- builtin
     true,      -- recommended
-    '00000000-0000-0000-0000-000000000000'::UUID,            -- cluster_id
+    '00000000-0000-0000-0000-000000000001'::UUID,            -- cluster_id
     NULL,  -- organization_id
     NULL,  -- project_id
     1,                      -- owner_id
+    4,                      -- owner_type (4=PLATFORM)
     '["pytorch", "transformers"]'::JSONB,  -- frameworks
     'CodeLlama-7B-Python是专门用于Python代码生成的编程语言模型',                 -- description
     E'# CodeLlama-7B-Python
@@ -338,10 +346,11 @@ Apache-2.0
     1,                    -- creator_id
     true,          -- builtin
     true,      -- recommended
-    '00000000-0000-0000-0000-000000000000'::UUID,            -- cluster_id
+    '00000000-0000-0000-0000-000000000001'::UUID,            -- cluster_id
     NULL,  -- organization_id
     NULL,  -- project_id
     1,                      -- owner_id
+    4,                      -- owner_type (4=PLATFORM)
     '["pytorch", "transformers"]'::JSONB,  -- frameworks
     'Whisper-Large-v3是OpenAI开发的多语言语音识别模型',                 -- description
     E'# Whisper-Large-v3
@@ -388,10 +397,11 @@ Apache-2.0
     1,                    -- creator_id
     true,          -- builtin
     true,      -- recommended
-    '00000000-0000-0000-0000-000000000000'::UUID,            -- cluster_id
+    '00000000-0000-0000-0000-000000000001'::UUID,            -- cluster_id
     NULL,  -- organization_id
     NULL,  -- project_id
     1,                      -- owner_id
+    4,                      -- owner_type (4=PLATFORM)
     '["pytorch", "transformers"]'::JSONB,  -- frameworks
     'Llama-2-7B-Chat是Meta开发的开源对话大语言模型',                 -- description
     E'# Llama-2-7B-Chat
@@ -438,10 +448,11 @@ Apache-2.0
     1,                    -- creator_id
     true,          -- builtin
     true,      -- recommended
-    '00000000-0000-0000-0000-000000000000'::UUID,            -- cluster_id
+    '00000000-0000-0000-0000-000000000001'::UUID,            -- cluster_id
     NULL,  -- organization_id
     NULL,  -- project_id
     1,                      -- owner_id
+    4,                      -- owner_type (4=PLATFORM)
     '["pytorch", "diffusers"]'::JSONB,  -- frameworks
     'Stable-Diffusion-v1.5是开源的文本到图像生成模型',                 -- description
     E'# Stable-Diffusion-v1.5
@@ -488,10 +499,11 @@ Apache-2.0
     1,                    -- creator_id
     true,          -- builtin
     true,      -- recommended
-    '00000000-0000-0000-0000-000000000000'::UUID,            -- cluster_id
+    '00000000-0000-0000-0000-000000000001'::UUID,            -- cluster_id
     NULL,  -- organization_id
     NULL,  -- project_id
     1,                      -- owner_id
+    4,                      -- owner_type (4=PLATFORM)
     '["pytorch", "transformers"]'::JSONB,  -- frameworks
     'GPT-2-Large是OpenAI开发的大规模语言模型',                 -- description
     E'# GPT-2-Large
@@ -538,10 +550,11 @@ Apache-2.0
     1,                    -- creator_id
     true,          -- builtin
     true,      -- recommended
-    '00000000-0000-0000-0000-000000000000'::UUID,            -- cluster_id
+    '00000000-0000-0000-0000-000000000001'::UUID,            -- cluster_id
     NULL,  -- organization_id
     NULL,  -- project_id
     1,                      -- owner_id
+    4,                      -- owner_type (4=PLATFORM)
     '["pytorch", "transformers"]'::JSONB,  -- frameworks
     'BERT-Large-Uncased是Google开发的大规模预训练语言模型',                 -- description
     E'# BERT-Large-Uncased
@@ -744,7 +757,7 @@ INSERT INTO model_revisions (
     created_at, available_at, updated_at, deleted_at,
     state, import_method, source_id,
     file_mount_path, saveas_storage_path, readme,
-    files, extra_info
+    files, total_size, extra_info
 ) VALUES
 (
     '8b9e3ce1-68ac-4a85-80f7-1df6285d2cc2'::UUID,                    -- id
@@ -758,13 +771,14 @@ INSERT INTO model_revisions (
     'AVAILABLE',                     -- state
     'DOWNLOAD',             -- import_method
     '0d7628a5-91fe-4be1-83a2-1328528b229f'::UUID,           -- source_id
-    'pvc://model-storage:/models/Qwen_Qwen2.5-7B-Instruct/v1.0.0',           -- file_mount_path
+    'hostPath:///data/models/Qwen_Qwen2.5-7B-Instruct/v1.0.0',           -- file_mount_path
     'pvc://model-storage:/models/Qwen_Qwen2.5-7B-Instruct/v1.0.0',       -- saveas_storage_path
     E'# Qwen2.5-7B-Instruct
 
 ## 模型简介
 Qwen2.5-7B-Instruct是阿里云开发的多语言大语言模型',  -- readme
     '[{"name": "model.bin", "size": 4988746311}, {"name": "config.json", "size": 5974}, {"name": "tokenizer.json", "size": 918311}, {"name": "tokenizer_config.json", "size": 4170}]'::JSONB,  -- files
+    4990081366,  -- total_size (4988746311 + 5974 + 918311 + 4170)
     '{"checksum": "2af2bcb7c8c7211e9810ad89cf6e622ffc43efe0e345f4752d92ad78b4c2fd73", "download_url": "https://huggingface.com/Qwen/Qwen2.5-7B-Instruct", "license": "Apache-2.0", "model_size": "7B", "quantization": "none"}'::JSONB  -- extra_info
 ),
 
@@ -780,13 +794,14 @@ Qwen2.5-7B-Instruct是阿里云开发的多语言大语言模型',  -- readme
     'AVAILABLE',                     -- state
     'DOWNLOAD',             -- import_method
     'd87e2374-d7b9-43c2-89c4-d3442a8b20a6'::UUID,           -- source_id
-    'pvc://model-storage:/models/BAAI_bge-m3/v1.0.0',           -- file_mount_path
+    'hostPath:///data/models/BAAI_bge-m3/v1.0.0',           -- file_mount_path
     'pvc://model-storage:/models/BAAI_bge-m3/v1.0.0',       -- saveas_storage_path
     E'# BGE-M3
 
 ## 模型简介
 BGE-M3是多语言文本向量化模型',  -- readme
     '[{"name": "model.bin", "size": 1667610218}, {"name": "config.json", "size": 1150}, {"name": "tokenizer.json", "size": 911737}, {"name": "tokenizer_config.json", "size": 1270}]'::JSONB,  -- files
+    1668523375,  -- total_size (1667610218 + 1150 + 911737 + 1270)
     '{"checksum": "715a21ed9e08a3cd8bdff51d3e1eb57fa65696aea1e0b6aca6deb8aad42f2a7e", "download_url": "https://huggingface.com/BAAI/bge-m3", "license": "Apache-2.0", "model_size": "7B", "quantization": "none"}'::JSONB  -- extra_info
 ),
 
@@ -802,7 +817,7 @@ BGE-M3是多语言文本向量化模型',  -- readme
     'AVAILABLE',                     -- state
     'DOWNLOAD',             -- import_method
     '0ab50bfc-d534-44a8-ba1c-4b3360b571a8'::UUID,           -- source_id
-    'pvc://model-storage:/models/BAAI_bge-reranker-v2-m3/v1.0.0',           -- file_mount_path
+    'hostPath:///data/models/BAAI_bge-reranker-v2-m3/v1.0.0',           -- file_mount_path
     'pvc://model-storage:/models/BAAI_bge-reranker-v2-m3/v1.0.0',       -- saveas_storage_path
     E'# BGE-Reranker-v2-M3
 
@@ -830,6 +845,7 @@ output = model.generate(tokenizer.encode(input_text))
 Apache-2.0
 ',  -- readme
     '[{"name": "model.bin", "size": 5845008706}, {"name": "config.json", "size": 9121}, {"name": "tokenizer.json", "size": 818856}, {"name": "tokenizer_config.json", "size": 1482}]'::JSONB,  -- files
+    5846662965,  -- total_size (5845008706 + 9121 + 818856 + 1482)
     '{"checksum": "95b19ff82303995e8c10a3ecbb668a7cbee3535016a6d1565172a3eddb5de531", "download_url": "https://huggingface.com/BAAI/bge-reranker-v2-m3", "license": "Apache-2.0", "model_size": "7B", "quantization": "none"}'::JSONB  -- extra_info
 ),
 
@@ -852,6 +868,7 @@ Apache-2.0
 ## 模型简介
 Qwen-VL-7B-Instruct是多模态大语言模型',  -- readme
     '[{"name": "model.bin", "size": 9564512275}, {"name": "config.json", "size": 9673}, {"name": "tokenizer.json", "size": 603163}, {"name": "tokenizer_config.json", "size": 2495}]'::JSONB,  -- files
+    9566121606,  -- total_size (9564512275 + 9673 + 603163 + 2495)
     '{"checksum": "610c46b24659d97eea67afca68400e684db9a4bfe8243229f3cb36869d9a9745", "download_url": "https://huggingface.com/Qwen/Qwen-VL-7B-Instruct", "license": "Apache-2.0", "model_size": "7B", "quantization": "none"}'::JSONB  -- extra_info
 ),
 
@@ -874,6 +891,7 @@ Qwen-VL-7B-Instruct是多模态大语言模型',  -- readme
 ## 模型简介
 Mixtral-8x7B-Instruct是专家混合模型',  -- readme
     '[{"name": "model.bin", "size": 4128577766}, {"name": "config.json", "size": 6332}, {"name": "tokenizer.json", "size": 311285}, {"name": "tokenizer_config.json", "size": 1038}]'::JSONB,  -- files
+    4128901421,  -- total_size (4128577766 + 6332 + 311285 + 1038)
     '{"checksum": "c066cf13a373a02787f0f91a08e28214c64283c716b3b8bafb11bd5d06117092", "download_url": "https://huggingface.com/mistralai/Mixtral-8x7B-Instruct-v0.1", "license": "Apache-2.0", "model_size": "7B", "quantization": "none"}'::JSONB  -- extra_info
 ),
 
@@ -917,6 +935,7 @@ output = model.generate(tokenizer.encode(input_text))
 Apache-2.0
 ',  -- readme
     '[{"name": "model.bin", "size": 4798585439}, {"name": "config.json", "size": 1234}, {"name": "tokenizer.json", "size": 397962}, {"name": "tokenizer_config.json", "size": 2039}]'::JSONB,  -- files
+    4799186674,  -- total_size (4798585439 + 1234 + 397962 + 2039)
     '{"checksum": "ac7137c8d20047d41566be7ebd65c18a5790eaad25f7360add3426e3b3698a98", "download_url": "https://modelscope.com/ZhipuAI/chatglm3-6b", "license": "Apache-2.0", "model_size": "7B", "quantization": "none"}'::JSONB  -- extra_info
 ),
 
@@ -960,6 +979,7 @@ output = model.generate(tokenizer.encode(input_text))
 Apache-2.0
 ',  -- readme
     '[{"name": "model.bin", "size": 1875099888}, {"name": "config.json", "size": 5180}, {"name": "tokenizer.json", "size": 542255}, {"name": "tokenizer_config.json", "size": 4620}]'::JSONB,  -- files
+    1876143943,  -- total_size (1875099888 + 5180 + 542255 + 4620)
     '{"checksum": "7451f9cf058c7f2a58de5482d9d330951120f69f6fbd9de0a64c5054e0e6f229", "download_url": "https://modelscope.com/BAAI/bge-large-zh-v1.5", "license": "Apache-2.0", "model_size": "7B", "quantization": "none"}'::JSONB  -- extra_info
 ),
 
@@ -1003,6 +1023,7 @@ output = model.generate(tokenizer.encode(input_text))
 Apache-2.0
 ',  -- readme
     '[{"name": "model.bin", "size": 7276532967}, {"name": "config.json", "size": 6056}, {"name": "tokenizer.json", "size": 791704}, {"name": "tokenizer_config.json", "size": 4858}]'::JSONB,  -- files
+    7277928585,  -- total_size (7276532967 + 6056 + 791704 + 4858)
     '{"checksum": "30bb1acc594763feb0e91ddbebd206e1023a75e837e4bfaa6c42b01eb723061c", "download_url": "https://huggingface.com/codellama/CodeLlama-7b-Python-hf", "license": "Apache-2.0", "model_size": "7B", "quantization": "none"}'::JSONB  -- extra_info
 ),
 
@@ -1016,7 +1037,7 @@ Apache-2.0
     '2025-09-17T09:23:27.286202+00:00'::TIMESTAMP WITH TIME ZONE,  -- updated_at
     NULL,                                     -- deleted_at
     'UNAVAILABLE',                     -- state
-    'ManualUpload',             -- import_method
+    'MANUAL_UPLOAD',             -- import_method
     '60fc77dd-75b9-4cb2-8a99-9782926678c9'::UUID,           -- source_id
     'pvc://model-storage:/models/openai_whisper-large-v3/v1.0.0',           -- file_mount_path
     'pvc://model-storage:/models/openai_whisper-large-v3/v1.0.0',       -- saveas_storage_path
@@ -1046,6 +1067,7 @@ output = model.generate(tokenizer.encode(input_text))
 Apache-2.0
 ',  -- readme
     '[{"name": "model.bin", "size": 9629261099}, {"name": "config.json", "size": 8508}, {"name": "tokenizer.json", "size": 240743}, {"name": "tokenizer_config.json", "size": 3729}]'::JSONB,  -- files
+    9629541079,  -- total_size (9629261099 + 8508 + 240743 + 3729)
     '{"checksum": "fcd6cf784199bc3c2e0ff8411cebf36c5531419576286d6f7ad250dd5297edef", "download_url": "https://huggingface.com/openai/whisper-large-v3", "license": "Apache-2.0", "model_size": "7B", "quantization": "none"}'::JSONB  -- extra_info
 ),
 
@@ -1059,7 +1081,7 @@ Apache-2.0
     '2025-09-17T09:23:07.354973+00:00'::TIMESTAMP WITH TIME ZONE,  -- updated_at
     NULL,                                     -- deleted_at
     'AVAILABLE',                     -- state
-    'ManualUpload',             -- import_method
+    'MANUAL_UPLOAD',             -- import_method
     '3aaada52-0f24-4217-b168-43eed4fa96fa'::UUID,           -- source_id
     'pvc://model-storage:/models/meta-llama_Llama-2-7b-chat-hf/v1.0.0',           -- file_mount_path
     'pvc://model-storage:/models/meta-llama_Llama-2-7b-chat-hf/v1.0.0',       -- saveas_storage_path
@@ -1089,6 +1111,7 @@ output = model.generate(tokenizer.encode(input_text))
 Apache-2.0
 ',  -- readme
     '[{"name": "model.bin", "size": 2238317080}, {"name": "config.json", "size": 9210}, {"name": "tokenizer.json", "size": 169930}, {"name": "tokenizer_config.json", "size": 1403}]'::JSONB,  -- files
+    2238497623,  -- total_size (2238317080 + 9210 + 169930 + 1403)
     '{"checksum": "94cc558d8e868a5d0c553f13b1415c553ca61bf750c3f2a362139b442ab63359", "download_url": "https://huggingface.com/meta-llama/Llama-2-7b-chat-hf", "license": "Apache-2.0", "model_size": "7B", "quantization": "none"}'::JSONB  -- extra_info
 ),
 
@@ -1102,7 +1125,7 @@ Apache-2.0
     '2025-09-17T09:23:16.557473+00:00'::TIMESTAMP WITH TIME ZONE,  -- updated_at
     NULL,                                     -- deleted_at
     'AVAILABLE',                     -- state
-    'SaveAs',             -- import_method
+    'SAVE_AS',             -- import_method
     '9896244e-7465-46a3-8af8-91e7606d60e2'::UUID,           -- source_id
     'pvc://model-storage:/models/runwayml_stable-diffusion-v1-5/v1.0.0',           -- file_mount_path
     'pvc://model-storage:/models/runwayml_stable-diffusion-v1-5/v1.0.0',       -- saveas_storage_path
@@ -1132,6 +1155,7 @@ output = model.generate(tokenizer.encode(input_text))
 Apache-2.0
 ',  -- readme
     '[{"name": "model.bin", "size": 2367497741}, {"name": "config.json", "size": 8628}, {"name": "tokenizer.json", "size": 427009}, {"name": "tokenizer_config.json", "size": 3564}]'::JSONB,  -- files
+    2368332942,  -- total_size (2367497741 + 8628 + 427009 + 3564)
     '{"checksum": "9f14d64ce8bbf691d29469e2a15af772e72713b68ded7aac9bb60b34a7281fdf", "download_url": "https://huggingface.com/runwayml/stable-diffusion-v1-5", "license": "Apache-2.0", "model_size": "7B", "quantization": "none"}'::JSONB  -- extra_info
 ),
 
@@ -1145,7 +1169,7 @@ Apache-2.0
     '2025-09-17T09:23:09.843162+00:00'::TIMESTAMP WITH TIME ZONE,  -- updated_at
     NULL,                                     -- deleted_at
     'IMPORTING',                     -- state
-    'ManualUpload',             -- import_method
+    'MANUAL_UPLOAD',             -- import_method
     '7b39dc97-9e47-4df1-850c-73178a0b9756'::UUID,           -- source_id
     'pvc://model-storage:/models/gpt2-large/v1.0.0',           -- file_mount_path
     'pvc://model-storage:/models/gpt2-large/v1.0.0',       -- saveas_storage_path
@@ -1175,6 +1199,7 @@ output = model.generate(tokenizer.encode(input_text))
 Apache-2.0
 ',  -- readme
     '[{"name": "model.bin", "size": 7065771826}, {"name": "config.json", "size": 7672}, {"name": "tokenizer.json", "size": 398042}, {"name": "tokenizer_config.json", "size": 4237}]'::JSONB,  -- files
+    7066567777,  -- total_size (7065771826 + 7672 + 398042 + 4237)
     '{"checksum": "8926efab9b391cfef8db41dddd936fe6999ca2ef37a174c51f40b77be67fc486", "download_url": "https://huggingface.com/gpt2-large", "license": "Apache-2.0", "model_size": "7B", "quantization": "none"}'::JSONB  -- extra_info
 ),
 
@@ -1218,6 +1243,7 @@ output = model.generate(tokenizer.encode(input_text))
 Apache-2.0
 ',  -- readme
     '[{"name": "model.bin", "size": 5550434707}, {"name": "config.json", "size": 6710}, {"name": "tokenizer.json", "size": 879772}, {"name": "tokenizer_config.json", "size": 4415}]'::JSONB,  -- files
+    5551315604,  -- total_size (5550434707 + 6710 + 879772 + 4415)
     '{"checksum": "852596ccdd1d47b8aef1c83f5b9862d58e4cb366455cb1c2e1d34138f881803c", "download_url": "https://huggingface.com/bert-large-uncased", "license": "Apache-2.0", "model_size": "7B", "quantization": "none"}'::JSONB  -- extra_info
 );
 
@@ -1428,7 +1454,7 @@ INSERT INTO model_revision_jobs (
 -- 插入共享模型数据
 INSERT INTO models (
     id, name, type, usage, language, creator_id,
-    builtin, recommended, cluster_id, organization_id, project_id, owner_id,
+    builtin, recommended, cluster_id, organization_id, project_id, owner_id, owner_type,
     frameworks, description, readme, state,
     created_at, updated_at, deleted_at,
     source_website, source_model_id,
@@ -1443,10 +1469,11 @@ INSERT INTO models (
     3,                    -- creator_id
     false,          -- builtin
     false,      -- recommended
-    '00000000-0000-0000-0000-000000000000'::UUID,            -- cluster_id
+    '00000000-0000-0000-0000-000000000001'::UUID,            -- cluster_id
     'a1b2c3d4-e5f6-4890-abcd-ef1234567890'::UUID,  -- organization_id
     NULL,  -- project_id
     3,                      -- owner_id
+    3,                      -- owner_type (3=ORGANIZATION)
     '["openai", "transformers"]'::JSONB,  -- frameworks
     '组织1共享的GPT-4o-Mini模型，用于组织内所有项目的通用对话任务',                 -- description
     E'# GPT-4o-Mini-Org1
@@ -1471,10 +1498,11 @@ INSERT INTO models (
     3,                    -- creator_id
     false,          -- builtin
     false,      -- recommended
-    '00000000-0000-0000-0000-000000000000'::UUID,            -- cluster_id
+    '00000000-0000-0000-0000-000000000001'::UUID,            -- cluster_id
     'a1b2c3d4-e5f6-4890-abcd-ef1234567890'::UUID,  -- organization_id
     NULL,  -- project_id
     3,                      -- owner_id
+    3,                      -- owner_type (3=ORGANIZATION)
     '["anthropic", "transformers"]'::JSONB,  -- frameworks
     '组织1共享的Claude-3-Haiku模型，用于快速文本理解和生成',                 -- description
     E'# Claude-3-Haiku-Org1
@@ -1499,10 +1527,11 @@ INSERT INTO models (
     4,                    -- creator_id
     false,          -- builtin
     false,      -- recommended
-    '00000000-0000-0000-0000-000000000000'::UUID,            -- cluster_id
+    '00000000-0000-0000-0000-000000000001'::UUID,            -- cluster_id
     'f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6'::UUID,  -- organization_id
     NULL,  -- project_id
     4,                      -- owner_id
+    3,                      -- owner_type (3=ORGANIZATION)
     '["pytorch", "torchvision"]'::JSONB,  -- frameworks
     '组织2共享的ResNet-50模型，用于图像分类任务',                 -- description
     E'# ResNet-50-Org2
@@ -1527,10 +1556,11 @@ INSERT INTO models (
     4,                    -- creator_id
     false,          -- builtin
     false,      -- recommended
-    '00000000-0000-0000-0000-000000000000'::UUID,            -- cluster_id
+    '00000000-0000-0000-0000-000000000001'::UUID,            -- cluster_id
     'f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6'::UUID,  -- organization_id
     NULL,  -- project_id
     4,                      -- owner_id
+    3,                      -- owner_type (3=ORGANIZATION)
     '["pytorch", "transformers"]'::JSONB,  -- frameworks
     '组织2共享的BERT-Base模型，用于文本嵌入和语义理解',                 -- description
     E'# BERT-Base-Org2
@@ -1555,10 +1585,11 @@ INSERT INTO models (
     7,                    -- creator_id
     false,          -- builtin
     false,      -- recommended
-    '00000000-0000-0000-0000-000000000000'::UUID,            -- cluster_id
+    '00000000-0000-0000-0000-000000000001'::UUID,            -- cluster_id
     'a1b2c3d4-e5f6-4890-abcd-ef1234567890'::UUID,  -- organization_id
     'b2c3d4e5-f6a7-4891-bcde-f23456789012'::UUID,  -- project_id
     7,                      -- owner_id
+    1,                      -- owner_type (1=USER)
     '["pytorch", "transformers"]'::JSONB,  -- frameworks
     '组织1项目A专用的Llama-3-8B模型，用于项目内对话和文本生成',                 -- description
     E'# Llama-3-8B-ProjA-Org1
@@ -1583,10 +1614,11 @@ INSERT INTO models (
     8,                    -- creator_id
     false,          -- builtin
     false,      -- recommended
-    '00000000-0000-0000-0000-000000000000'::UUID,            -- cluster_id
+    '00000000-0000-0000-0000-000000000001'::UUID,            -- cluster_id
     'a1b2c3d4-e5f6-4890-abcd-ef1234567890'::UUID,  -- organization_id
     'f6a7b8c9-d0e1-4f23-abcd-ef1234567890'::UUID,  -- project_id
     8,                      -- owner_id
+    1,                      -- owner_type (1=USER)
     '["pytorch", "transformers"]'::JSONB,  -- frameworks
     '组织1项目B专用的ViT-Base模型，用于图像理解和分析',                 -- description
     E'# VIT-Base-ProjB-Org1
@@ -1611,10 +1643,11 @@ INSERT INTO models (
     9,                    -- creator_id
     false,          -- builtin
     false,      -- recommended
-    '00000000-0000-0000-0000-000000000000'::UUID,            -- cluster_id
+    '00000000-0000-0000-0000-000000000001'::UUID,            -- cluster_id
     'f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6'::UUID,  -- organization_id
     '1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7'::UUID,  -- project_id
     9,                      -- owner_id
+    1,                      -- owner_type (1=USER)
     '["pytorch", "transformers"]'::JSONB,  -- frameworks
     '组织2项目A专用的T5-Small模型，用于文本转换和摘要任务',                 -- description
     E'# T5-Small-ProjA-Org2
@@ -1639,10 +1672,11 @@ INSERT INTO models (
     10,                    -- creator_id
     false,          -- builtin
     false,      -- recommended
-    '00000000-0000-0000-0000-000000000000'::UUID,            -- cluster_id
+    '00000000-0000-0000-0000-000000000001'::UUID,            -- cluster_id
     'f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6'::UUID,  -- organization_id
     'a1b2c3d4-e5f6-4789-b0c1-d2e3f4a5b6c7'::UUID,  -- project_id
     10,                      -- owner_id
+    1,                      -- owner_type (1=USER)
     '["pytorch", "transformers"]'::JSONB,  -- frameworks
     '组织2项目B专用的DistilBERT模型，轻量级文本嵌入模型',                 -- description
     E'# DistilBERT-ProjB-Org2
@@ -1763,7 +1797,7 @@ INSERT INTO model_revision_sources (
 -- 插入模型版本数据
 INSERT INTO model_revisions (
     id, name, model_id, description, created_at, available_at, updated_at, deleted_at,
-    state, import_method, source_id, file_mount_path, saveas_storage_path, readme, files, extra_info
+    state, import_method, source_id, file_mount_path, saveas_storage_path, readme, files, total_size, extra_info
 ) VALUES
 (
     '67aa1262-6d1b-4c6f-b416-51f2b75fb924'::UUID,                    -- id
@@ -1796,6 +1830,7 @@ GPT-4o-Mini-Org1的初始版本
 Apache-2.0
 ',  -- readme
     '[{"name": "model.safetensors", "size": 1572864000, "path": "pvc://model-storage:/models/57eabe3c-df7f-4cc1-ba49-18eb75357dca/v1.0.0/model.safetensors", "checksum": "sha256:abcd1234..."}, {"name": "config.json", "size": 1024, "path": "pvc://model-storage:/models/57eabe3c-df7f-4cc1-ba49-18eb75357dca/v1.0.0/config.json", "checksum": "sha256:efgh5678..."}]'::JSONB,      -- files
+    1572865024,  -- total_size (1572864000 + 1024)
     '{"download_size": "1.5GB", "format": "safetensors"}'::JSONB  -- extra_info
 ),
 
@@ -1830,6 +1865,7 @@ Claude-3-Haiku-Org1的初始版本
 Apache-2.0
 ',  -- readme
     '[{"name": "model.safetensors", "size": 1572864000, "path": "pvc://model-storage:/models/6f8d453a-b081-4a34-8d01-0637abca1333/v1.0.0/model.safetensors", "checksum": "sha256:abcd1234..."}, {"name": "config.json", "size": 1024, "path": "pvc://model-storage:/models/6f8d453a-b081-4a34-8d01-0637abca1333/v1.0.0/config.json", "checksum": "sha256:efgh5678..."}]'::JSONB,      -- files
+    1572865024,  -- total_size (1572864000 + 1024)
     '{"download_size": "1.5GB", "format": "safetensors"}'::JSONB  -- extra_info
 ),
 
@@ -1864,6 +1900,7 @@ ResNet-50-Org2的初始版本
 Apache-2.0
 ',  -- readme
     '[{"name": "model.safetensors", "size": 1572864000, "path": "pvc://model-storage:/models/17c5eef4-a701-4313-9d3c-c9a0a786e14d/v1.0.0/model.safetensors", "checksum": "sha256:abcd1234..."}, {"name": "config.json", "size": 1024, "path": "pvc://model-storage:/models/17c5eef4-a701-4313-9d3c-c9a0a786e14d/v1.0.0/config.json", "checksum": "sha256:efgh5678..."}]'::JSONB,      -- files
+    1572865024,  -- total_size (1572864000 + 1024)
     '{"download_size": "1.5GB", "format": "safetensors"}'::JSONB  -- extra_info
 ),
 
@@ -1898,6 +1935,7 @@ BERT-Base-Org2的初始版本
 Apache-2.0
 ',  -- readme
     '[{"name": "model.safetensors", "size": 1572864000, "path": "pvc://model-storage:/models/ef890377-8e9a-40b5-bb9c-d4dd102f45cb/v1.0.0/model.safetensors", "checksum": "sha256:abcd1234..."}, {"name": "config.json", "size": 1024, "path": "pvc://model-storage:/models/ef890377-8e9a-40b5-bb9c-d4dd102f45cb/v1.0.0/config.json", "checksum": "sha256:efgh5678..."}]'::JSONB,      -- files
+    1572865024,  -- total_size (1572864000 + 1024)
     '{"download_size": "1.5GB", "format": "safetensors"}'::JSONB  -- extra_info
 ),
 
@@ -1932,6 +1970,7 @@ Llama-3-8B-ProjA-Org1的初始版本
 Apache-2.0
 ',  -- readme
     '[{"name": "model.safetensors", "size": 1572864000, "path": "pvc://model-storage:/models/6d2d6b08-e7f0-4592-ab1d-82b53497b14f/v1.0.0/model.safetensors", "checksum": "sha256:abcd1234..."}, {"name": "config.json", "size": 1024, "path": "pvc://model-storage:/models/6d2d6b08-e7f0-4592-ab1d-82b53497b14f/v1.0.0/config.json", "checksum": "sha256:efgh5678..."}]'::JSONB,      -- files
+    1572865024,  -- total_size (1572864000 + 1024)
     '{"download_size": "1.5GB", "format": "safetensors"}'::JSONB  -- extra_info
 ),
 
@@ -1966,6 +2005,7 @@ VIT-Base-ProjB-Org1的初始版本
 Apache-2.0
 ',  -- readme
     '[{"name": "model.safetensors", "size": 1572864000, "path": "pvc://model-storage:/models/cff481b5-2738-48f5-84bf-c575e33aa788/v1.0.0/model.safetensors", "checksum": "sha256:abcd1234..."}, {"name": "config.json", "size": 1024, "path": "pvc://model-storage:/models/cff481b5-2738-48f5-84bf-c575e33aa788/v1.0.0/config.json", "checksum": "sha256:efgh5678..."}]'::JSONB,      -- files
+    1572865024,  -- total_size (1572864000 + 1024)
     '{"download_size": "1.5GB", "format": "safetensors"}'::JSONB  -- extra_info
 ),
 
@@ -2000,6 +2040,7 @@ T5-Small-ProjA-Org2的初始版本
 Apache-2.0
 ',  -- readme
     '[{"name": "model.safetensors", "size": 1572864000, "path": "pvc://model-storage:/models/441e87ae-a3e1-45f0-9e20-b5e92f8090c4/v1.0.0/model.safetensors", "checksum": "sha256:abcd1234..."}, {"name": "config.json", "size": 1024, "path": "pvc://model-storage:/models/441e87ae-a3e1-45f0-9e20-b5e92f8090c4/v1.0.0/config.json", "checksum": "sha256:efgh5678..."}]'::JSONB,      -- files
+    1572865024,  -- total_size (1572864000 + 1024)
     '{"download_size": "1.5GB", "format": "safetensors"}'::JSONB  -- extra_info
 ),
 
@@ -2034,6 +2075,7 @@ DistilBERT-ProjB-Org2的初始版本
 Apache-2.0
 ',  -- readme
     '[{"name": "model.safetensors", "size": 1572864000, "path": "pvc://model-storage:/models/e95bc8dc-625b-4476-83e0-f405cbd76599/v1.0.0/model.safetensors", "checksum": "sha256:abcd1234..."}, {"name": "config.json", "size": 1024, "path": "pvc://model-storage:/models/e95bc8dc-625b-4476-83e0-f405cbd76599/v1.0.0/config.json", "checksum": "sha256:efgh5678..."}]'::JSONB,      -- files
+    1572865024,  -- total_size (1572864000 + 1024)
     '{"download_size": "1.5GB", "format": "safetensors"}'::JSONB  -- extra_info
 );
 
@@ -2163,3 +2205,116 @@ INSERT INTO model_revision_jobs (
     NULL                                       -- deleted_at
 );
 
+-- 添加新的测试数据用于redownload测试
+-- 新增一个模型和对应的UNAVAILABLE状态的revision
+
+-- 新增模型：Test Model for Redownload
+INSERT INTO models (
+    id, name, type, usage, language, creator_id,
+    builtin, recommended, cluster_id, organization_id, project_id, owner_id, owner_type,
+    frameworks, description, readme, state,
+    created_at, updated_at, deleted_at,
+    source_website, source_model_id,
+    specs, extra_info
+) VALUES (
+    '550e8400-e29b-41d4-a716-446655440010'::UUID,                    -- id
+    'Test Model for Redownload',                        -- name
+    'LLM',                             -- type
+    '["inference", "training"]',       -- usage
+    'CN_EN',                           -- language
+    1,                                 -- creator_id
+    false,                             -- builtin
+    false,                             -- recommended
+    '00000000-0000-0000-0000-000000000001'::UUID,              -- cluster_id
+    'a1b2c3d4-e5f6-4890-abcd-ef1234567890'::UUID,              -- organization_id
+    'b2c3d4e5-f6a7-4891-bcde-f23456789012'::UUID,              -- project_id
+    1,                                 -- owner_id
+    1,                                 -- owner_type (1=USER)
+    '["pytorch", "transformers"]',     -- frameworks
+    'Test model for redownload functionality testing',  -- description
+    '# Test Model for Redownload
+
+## 模型描述
+这是一个专门用于测试redownload功能的模型。
+
+## 使用方法
+```python
+from transformers import AutoModel, AutoTokenizer
+
+model = AutoModel.from_pretrained("test-model")
+tokenizer = AutoTokenizer.from_pretrained("test-model")
+
+# 使用示例
+input_text = "Hello, world!"
+output = model.generate(tokenizer.encode(input_text))
+```
+
+## 许可证
+MIT
+',  -- readme
+    'AVAILABLE',                       -- state
+    '2025-01-20T10:00:00.000000+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
+    '2025-01-20T10:00:00.000000+00:00'::TIMESTAMP WITH TIME ZONE,  -- updated_at
+    NULL,                                     -- deleted_at
+    'HUGGINGFACE',              -- source_website
+    'test-model-for-redownload',             -- source_model_id
+    '{"model_size": "1B", "quantization": "none"}'::JSONB,  -- specs
+    '{"license": "MIT", "download_url": "https://huggingface.co/test/model"}'::JSONB  -- extra_info
+);
+
+-- 新增模型版本源
+INSERT INTO model_revision_sources (
+    id, source_version, file_storage_path, status,
+    created_at, updated_at, deleted_at,
+    source_website, source_model_id
+) VALUES (
+    '550e8400-e29b-41d4-a716-446655440003'::UUID,                    -- id
+    'main',                        -- source_version
+    'pvc://model-storage:/models/test-model-for-redownload/v1.0.0',           -- file_storage_path
+    'Deleting',                  -- status (删除状态，用于测试redownload)
+    '2025-01-20T10:00:00.000000+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
+    '2025-01-20T10:00:00.000000+00:00'::TIMESTAMP WITH TIME ZONE,  -- updated_at
+    NULL,                                     -- deleted_at
+    'HUGGINGFACE',              -- source_website
+    'test-model-for-redownload'             -- source_model_id
+);
+
+-- 新增模型版本（状态为UNAVAILABLE，用于redownload测试）
+INSERT INTO model_revisions (
+    id, name, model_id, description, created_at, available_at, updated_at, deleted_at,
+    state, import_method, source_id, file_mount_path, saveas_storage_path, readme, files, total_size, extra_info
+) VALUES (
+    '550e8400-e29b-41d4-a716-446655440002'::UUID,                    -- id
+    'v1.0.0',                        -- name
+    '550e8400-e29b-41d4-a716-446655440010'::UUID,              -- model_id
+    'Test model revision for redownload testing',                 -- description
+    '2025-01-20T10:00:00.000000+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
+    NULL,  -- available_at (UNAVAILABLE状态没有可用时间)
+    '2025-01-20T10:00:00.000000+00:00'::TIMESTAMP WITH TIME ZONE,  -- updated_at
+    NULL,                                     -- deleted_at
+    'UNAVAILABLE',                     -- state (专门用于redownload测试)
+    'DOWNLOAD',             -- import_method
+    '550e8400-e29b-41d4-a716-446655440003'::UUID,           -- source_id
+    'pvc://model-storage:/models/test-model-for-redownload/v1.0.0',           -- file_mount_path
+    NULL,       -- saveas_storage_path (为空)
+    E'# Test Model Revision v1.0.0
+
+## 版本描述
+这是专门用于测试redownload功能的模型版本。
+
+## 状态说明
+此版本状态为UNAVAILABLE，用于测试redownload功能。
+
+## 使用方法
+```python
+# 测试redownload功能
+# 此版本应该能够成功进行redownload操作
+```
+
+## 许可证
+MIT
+',  -- readme
+    '{}'::JSONB,  -- files (空文件列表)
+    0,  -- total_size (0字节，因为下载失败)
+    '{"test_purpose": "redownload_testing", "expected_state": "UNAVAILABLE"}'::JSONB  -- extra_info
+);

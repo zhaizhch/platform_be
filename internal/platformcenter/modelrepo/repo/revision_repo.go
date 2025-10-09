@@ -12,6 +12,25 @@ import (
 	"gorm.io/gorm"
 )
 
+// ModelRevisionQuotaUsage 模型版本配额占用情况
+// 用于查询和返回模型版本的配额占用信息
+type ModelRevisionQuotaUsage struct {
+	RevisionID     string `json:"revision_id"`     // 版本ID
+	ModelID        string `json:"model_id"`        // 模型ID
+	OrganizationID string `json:"organization_id"` // 组织ID（如果有）
+	ProjectID      string `json:"project_id"`      // 项目ID（如果有）
+	OwnerID        string `json:"owner_id"`        // 拥有者ID（如果有）
+	OwnerType      string `json:"owner_type"`      // 拥有者类型
+	TotalSize      int64  `json:"total_size"`      // 总大小（字节）
+}
+
+// ModelRevisionPathInfo 模型版本信息（批量查询返回的简化信息）
+type ModelRevisionPathInfo struct {
+	RevisionID    string `json:"revision_id"`     // 版本ID
+	ModelID       string `json:"model_id"`        // 模型ID
+	FileMountPath string `json:"file_mount_path"` // 文件挂载路径
+}
+
 // ModelRevisionRepo 模型版本数据访问接口
 // 定义模型版本相关的所有数据库操作方法
 // 支持版本的创建、查询、更新、删除以及版本间的关系管理
@@ -45,6 +64,23 @@ type ModelRevisionRepo interface {
 		ctx context.Context,
 		tx *gorm.DB,
 		id *types.UUID,
+	) (*domain.ModelRevisionEntity, error)
+
+	// GetModelRevisionByNameAndModelID 根据模型ID和版本名称获取模型版本
+	// 用于验证版本名称在模型内部的唯一性
+	// 参数:
+	//   - ctx: 上下文
+	//   - tx: 数据库连接或事务实例
+	//   - modelID: 模型UUID
+	//   - name: 版本名称
+	// 返回:
+	//   - *domain.ModelRevisionEntity: 查询到的版本实体，如果不存在则返回nil
+	//   - error: 查询失败时的错误信息
+	GetModelRevisionByNameAndModelID(
+		ctx context.Context,
+		tx *gorm.DB,
+		modelID *types.UUID,
+		name string,
 	) (*domain.ModelRevisionEntity, error)
 
 	// UpdateModelRevision 更新模型版本
@@ -160,4 +196,35 @@ type ModelRevisionRepo interface {
 		revisionID types.UUID,
 		status types.RevisionSourceStatus,
 	) error
+
+	// BatchGetModelRevisionQuotaUsages 获取模型版本配额占用情况
+	// 查询所有已分配配额的模型版本的配额占用情况
+	// 参数:
+	//   - ctx: 上下文
+	//   - db: 数据库连接实例
+	//   - conditions: 查询条件
+	// 返回:
+	//   - []*ModelRevisionQuotaUsage: 配额占用情况列表
+	//   - error: 查询失败时的错误信息
+	BatchGetModelRevisionQuotaUsages(
+		ctx context.Context,
+		db *gorm.DB,
+		conditions map[string]interface{},
+	) ([]*ModelRevisionQuotaUsage, error)
+
+	// BatchGetModelRevisionPaths 批量查询模型版本路径信息
+	// 根据版本ID列表批量查询模型版本的基本信息
+	// 参数:
+	//   - ctx: 上下文
+	//   - db: 数据库连接实例
+	//   - revisionIDs: 版本ID列表
+	// 返回:
+	//   - []*ModelRevisionInfo: 版本信息列表
+	//   - []string: 未找到的版本ID列表
+	//   - error: 查询失败时的错误信息
+	BatchGetModelRevisionPaths(
+		ctx context.Context,
+		db *gorm.DB,
+		revisionIDs []string,
+	) ([]*ModelRevisionPathInfo, []string, error)
 }

@@ -108,8 +108,17 @@ enum RevisionState {
   REVISION_IMPORTING = 1;    // 导入中
   REVISION_AVAILABLE = 2;    // 可用
   REVISION_UNAVAILABLE = 3;  // 不可用
+  REVISION_ALLOCATED = 4;    // 已分配（存储配额扣减后）
+  REVISION_DELETING = 5;     // 正在删除
 }
 ```
+
+**状态说明**：
+- `REVISION_IMPORTING`：版本正在导入中，文件下载或复制进行中
+- `REVISION_AVAILABLE`：版本可用，可以正常使用
+- `REVISION_UNAVAILABLE`：版本不可用，可能存在错误或文件损坏
+- `REVISION_ALLOCATED`：版本已分配存储配额，但可能还在处理中
+- `REVISION_DELETING`：版本正在删除中，已标记删除但配额尚未释放
 
 #### 属主类型（OwnerType）
 ```protobuf
@@ -246,7 +255,7 @@ enum OwnerType {
 - **语言约束**：只能是 'EN', 'CN', 'CN_EN', 'OTHERS'
 - **拥有者类型约束**：数据库中使用整数值 1=USER, 2=PROJECT, 3=ORGANIZATION, 4=PLATFORM
 - **模型状态约束**：只能是 'IMPORTING', 'AVAILABLE', 'UNAVAILABLE'，默认为 'UNAVAILABLE'
-- **版本状态约束**：只能是 'IMPORTING', 'AVAILABLE', 'UNAVAILABLE'
+- **版本状态约束**：只能是 'IMPORTING', 'AVAILABLE', 'UNAVAILABLE', 'ALLOCATED', 'DELETING'
 - **导入方法约束**：数据库中使用 'DOWNLOAD', 'ManualUpload', 'SaveAs'
 - **来源网站约束**：只能是 'HUGGINGFACE', 'MODELSCOPE' 或为空
 - **版本源状态约束**：只能是 'Downloading', 'Available'
@@ -367,6 +376,27 @@ POST /api/v2/models/{model_id}/revisions/{revision_id}/share
 ```
 **功能**：将模型版本分享到指定范围，创建新的模型和版本
 
+#### 8. 获取模型版本配额占用情况
+```
+GET /api/v2/model-revisions/quota-usage
+```
+**功能**：获取全量模型版本配额占用情况，返回所有已分配配额的版本信息
+
+**响应结构**：
+- `quota_usages`：配额占用情况列表，每个元素包含：
+  - `revision_id`：版本ID
+  - `model_id`：模型ID
+  - `organization_id`：组织ID（如果有）
+  - `project_id`：项目ID（如果有）
+  - `owner_id`：拥有者ID（如果有）
+  - `owner_type`：拥有者类型
+  - `total_size`：总大小（字节）
+
+**说明**：
+- 只返回状态为 `AVAILABLE`、`ALLOCATED`、`DELETING` 的版本
+- `total_size` 字段单位为字节（bytes）
+- 此接口主要用于配额管理和统计
+
 ### 内部管理接口
 
 #### 1. 删除项目模型
@@ -385,7 +415,7 @@ rpc DeleteUserModelsInProjects(DeleteUserModelsInProjectsRequest) returns (Delet
 
 #### 3. 根据ID获取模型单元信息
 ```
-rpc GetModelUnitWithIDs(GetModelUnitWithIDsRequest) returns (GetModelUnitWithIDsResponse)
+rpc BatchGetModelUnitWithIDs(BatchGetModelUnitWithIDsRequest) returns (BatchGetModelUnitWithIDsResponse)
 ```
 **功能**：根据提供的模型单元ID列表批量获取模型或版本的基本信息
 **说明**：此接口为内部 gRPC 接口，不提供 HTTP 路由
@@ -740,6 +770,7 @@ internal/platformcenter/modelrepo/
 ```
 
 ### 更新记录
+- **v2.3**：新增模型版本配额占用情况查询接口；新增版本状态 `REVISION_ALLOCATED` 和 `REVISION_DELETING`；更新数据库约束支持新状态；添加 localfvt 测试用例
 - **v2.2**：新增版本README更新接口、用户模型删除接口、模型单元查询接口；增强RevisionInfo支持另存为存储路径；JobStatus新增文件总大小字段；移除UpdateModelInfo中的README字段
 - **v2.1**：添加详细的代码注释和架构说明
 - **v2.0**：初始版本，包含 API 设计和业务流程
