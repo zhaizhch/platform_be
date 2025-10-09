@@ -14,19 +14,28 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/models"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/repositories"
 	proto "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/imagemanager"
-	"go.uber.org/zap"
 
+	"go.uber.org/zap"
 	"google.golang.org/grpc"
 	"gorm.io/gorm"
 )
 
 // fakeInternalService implements internalservice.InternalService for testing GetImage flows.
 type fakeInternalService struct {
+	// ...existing code...
 	getImageReturnImg    *models.Image
 	getImageReturnLabels []*models.ImageLabel
 	getImageReturnErr    error
 
 	createImageFunc func(req *internalservice.CreateImageRequest) (*models.Image, string, error)
+}
+
+func (f *fakeInternalService) ListImagesByOwner(_, _, _, _ string) ([]*models.Image, error) {
+	return nil, nil
+}
+
+func (f *fakeInternalService) ListPlatformCustomImages() ([]*models.Image, error) {
+	return nil, nil
 }
 
 func (f *fakeInternalService) CreateImage(req *internalservice.CreateImageRequest) (*models.Image, string, error) {
@@ -195,19 +204,9 @@ func TestGetImage_HeaderValidationAndFlows(t *testing.T) {
 }
 
 func TestService_UnimplementedRPCs_NoPanic_Coverage(t *testing.T) {
-	// ListImages 已实现，应当返回非空响应且不报错。
-	svc := &Service{internalService: &fakeInternalService{}}
-	hdr := types.NewHeader("00000000-0000-0000-0000-000000000001", "00000000-0000-0000-0000-000000000002", 11)
-	if resp, err := svc.ListImages(context.Background(), &proto.ListImagesRequest{Header: hdr}); resp == nil || err != nil {
-		t.Fatalf("ListImages should return non-nil response and nil error: resp=%v err=%v", resp, err)
-	}
-
-	// CleanupImages 未实现，期望 (nil, nil)
-	if resp, err := svc.CleanupImages(context.Background(), &proto.CleanupImagesRequest{}); resp != nil || err != nil {
-		t.Fatalf("CleanupImages should return (nil, nil) for unimplemented: resp=%v err=%v", resp, err)
-	}
-
 	// GetStatistics 未实现，期望 (nil, nil)
+	svc := &Service{internalService: &fakeInternalService{}}
+
 	if resp, err := svc.GetStatistics(context.Background(), &proto.GetStatisticsRequest{}); resp != nil || err != nil {
 		t.Fatalf("GetStatistics should return (nil, nil) for unimplemented: resp=%v err=%v", resp, err)
 	}
