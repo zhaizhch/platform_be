@@ -38,15 +38,19 @@ type ImageRepository interface {
 
 // ImageFilter 表示 List 查询时可使用的筛选条件。
 type ImageFilter struct {
-	Name       string            // 名称模糊匹配
-	Type       models.ImageType  // 镜像类型
-	SourceType models.SourceType // 来源类型
-	UsedFor    models.Bit16      // 用途位掩码
-	Status     models.Status     // 状态
-	OwnerTypes []types.OwnerType // 所有者类型（多值）
-	OwnerIDs   []string          // 所有者 ID（多值）
-	ProjectIDs []types.UUID      // 项目 ID（多值）
-	Labels     []LabelFilter     // 标签过滤条件
+	Name           string            // 名称模糊匹配
+	Type           models.ImageType  // 镜像类型
+	SourceType     models.SourceType // 来源类型
+	UsedFor        models.Bit16      // 用途位掩码
+	Status         models.Status     // 状态
+	OwnerTypes     []types.OwnerType // 所有者类型（多值）
+	OwnerIDs       []string          // 所有者 ID（多值）
+	ProjectIDs     []types.UUID      // 项目 ID（多值）
+	Labels         []LabelFilter     // 标签过滤条件
+	OwnerType      types.OwnerType   // 所有者类型
+	OwnerID        string            // 所有者 ID
+	ProjectID      types.UUID        // 项目 ID
+	OrganizationID types.UUID        // 组织 ID
 }
 
 // LabelFilter 表示基于标签的过滤器，支持 key/value 的匹配。

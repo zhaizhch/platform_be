@@ -313,7 +313,27 @@ func (s *InternalService) handleDelete(_ context.Context, _ []byte, _ clients.Re
 //
 // 返回值:
 // - error: 清理过程中遇到的错误，成功时返回nil
-func (s *InternalService) handleCleanup(_ context.Context, _ []byte, _ clients.RegistryClient) error {
-	// TODO: 实现清理逻辑
+func (s *InternalService) handleCleanup(_ context.Context, payload []byte, registry clients.RegistryClient) error {
+	// 解析清理操作 payload
+	var cleanupPayload struct {
+		ImageID string `json:"image_id"`
+		FQIN    string `json:"fqin"`
+		TraceID string `json:"trace_id"`
+	}
+	if err := json.Unmarshal(payload, &cleanupPayload); err != nil {
+		zap.S().Errorf("Failed to parse cleanup payload: %v", err)
+		return err
+	}
+	logger := zap.S().With("trace_id", cleanupPayload.TraceID)
+	logger.Infof("Starting cleanup operation: image_id=%s, fqin=%s", cleanupPayload.ImageID, cleanupPayload.FQIN)
+
+	// TODO: 鉴权和Quota归还
+
+	// 调用 registry 删除镜像
+	if err := registry.DeleteImage(cleanupPayload.FQIN); err != nil {
+		logger.Errorf("Failed to delete image from Harbor: %v", err)
+		return err
+	}
+	logger.Infof("Image deleted from Harbor successfully: %s", cleanupPayload.FQIN)
 	return nil
 }

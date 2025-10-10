@@ -11,7 +11,7 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/config"
-	"gitlab.bjuci.io/platform-be/internal/common/errors"
+	localerrors "gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/mq"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
@@ -85,7 +85,7 @@ func (h *Service) CreateImage(
 
 	if req.SourceType != "import" {
 		logger.Errorf("invalid source type: %s", req.SourceType)
-		return nil, errors.NewRPCError(
+		return nil, localerrors.NewRPCError(
 			codes.InvalidArguments,
 			"only import source type is supported currently",
 		)
@@ -125,7 +125,7 @@ func (h *Service) CreateImage(
 	image, operationID, err := h.internalService.CreateImage(createReq)
 	if err != nil {
 		logger.Errorf("failed to insert new image to database: %v", err)
-		return nil, errors.NewRPCError(codes.ImageOperationFailed,
+		return nil, localerrors.NewRPCError(codes.ImageOperationFailed,
 			fmt.Sprintf("failed to insert new image to database: %v", err))
 	}
 
@@ -186,9 +186,9 @@ func (h *Service) GetImage(
 		logger.Errorf("failed to get image details: %v", err)
 		// 区分找不到和其它错误
 		if libErrors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, errors.NewRPCError(codes.ImageNotFound, fmt.Sprintf("image not found: %s", req.Id))
+			return nil, localerrors.NewRPCError(codes.ImageNotFound, fmt.Sprintf("image not found: %s", req.Id))
 		}
-		return nil, errors.NewRPCError(
+		return nil, localerrors.NewRPCError(
 			codes.GetImageFailed,
 			fmt.Sprintf("failed to retrieve image details: %v", err),
 		)
@@ -198,7 +198,7 @@ func (h *Service) GetImage(
 	// 使用 utils 中的鉴权辅助函数检查权限
 	if perr := utils.CheckImageOwnerPermission(image, userID, organizationID, projectID); perr != nil {
 		logger.Errorf("permission denied: %v", perr)
-		return nil, errors.NewRPCError(codes.ImagePermissionDenied, perr.Error())
+		return nil, localerrors.NewRPCError(codes.ImagePermissionDenied, perr.Error())
 	}
 
 	pbImage := utils.ToProtoImage(image, labels)
@@ -206,7 +206,7 @@ func (h *Service) GetImage(
 	return &proto.GetImageResponse{Image: pbImage}, nil
 }
 
-// ListImages 处理列出镜像的请求（TODO: 具体实现待完成）。
+// ListImages 处理列出镜像的请求
 func (h *Service) ListImages(
 	ctx context.Context,
 	req *proto.ListImagesRequest,
@@ -269,7 +269,7 @@ func (h *Service) ListImages(
 		// 用户模式下必须提供 projectID 和 organizationID
 		if projectID.IsEmpty() || organizationID.IsEmpty() {
 			logger.Errorf("project ID or organization ID is empty in user mode")
-			return nil, errors.NewRPCError(
+			return nil, localerrors.NewRPCError(
 				codes.InvalidArguments,
 				"project ID or organization ID is empty in user mode",
 			)
@@ -321,7 +321,7 @@ func (h *Service) ListImages(
 	images, total, err := h.internalService.ListImages(filter, offset, int(limit))
 	if err != nil {
 		logger.Errorf("failed to list images: %v", err)
-		return nil, errors.NewRPCError(codes.GetImageFailed, err.Error())
+		return nil, localerrors.NewRPCError(codes.GetImageFailed, err.Error())
 	}
 
 	// 组装响应
@@ -388,14 +388,14 @@ func (h *Service) UpdateImageMetadata(
 	if err != nil {
 		logger.Errorf("failed to get image info: %v", err)
 		if libErrors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, errors.NewRPCError(codes.ImageNotFound, fmt.Sprintf("image not found: %s", req.Id))
+			return nil, localerrors.NewRPCError(codes.ImageNotFound, fmt.Sprintf("image not found: %s", req.Id))
 		}
-		return nil, errors.NewRPCError(codes.GetImageFailed, fmt.Sprintf("failed to get image info: %v", err))
+		return nil, localerrors.NewRPCError(codes.GetImageFailed, fmt.Sprintf("failed to get image info: %v", err))
 	}
 	logger.Info("successfully retrieved image info for update")
 
 	if image.Type == models.Stock { // 平台内置镜像不能被更新
-		return nil, errors.NewRPCError(codes.ImagePermissionDenied, "permission denied")
+		return nil, localerrors.NewRPCError(codes.ImagePermissionDenied, "permission denied")
 	}
 
 	// 鉴权
@@ -403,19 +403,19 @@ func (h *Service) UpdateImageMetadata(
 	case types.OwnerTypeUser:
 		// 普通用户只能更新自己创建的镜像
 		if oID, err := strconv.ParseInt(image.OwnerID, 10, 64); err != nil || oID != userID {
-			return nil, errors.NewRPCError(codes.ImagePermissionDenied, "permission denied")
+			return nil, localerrors.NewRPCError(codes.ImagePermissionDenied, "permission denied")
 		}
 	case types.OwnerTypeProject:
 		// 项目镜像只能被项目管理员更新
 		// TODO: senwang 实现项目管理员权限检查
-		return nil, errors.NewRPCError(codes.ImagePermissionDenied, "permission denied")
+		return nil, localerrors.NewRPCError(codes.ImagePermissionDenied, "permission denied")
 	case types.OwnerTypeOrganization:
 		// 组织镜像只能被组织管理员更新
 		// TODO: senwang 实现组织管理员权限检查
-		return nil, errors.NewRPCError(codes.ImagePermissionDenied, "permission denied")
+		return nil, localerrors.NewRPCError(codes.ImagePermissionDenied, "permission denied")
 	default:
 		// TODO: senwang 平台镜像只能被平台管理员更新
-		return nil, errors.NewRPCError(codes.ImagePermissionDenied, "permission denied")
+		return nil, localerrors.NewRPCError(codes.ImagePermissionDenied, "permission denied")
 	}
 
 	labels := make([]*models.ImageLabel, 0, len(req.Labels))
@@ -429,9 +429,9 @@ func (h *Service) UpdateImageMetadata(
 	if err := h.internalService.UpdateImageMetadata(imageID, req.Description, labels); err != nil {
 		logger.Errorf("failed to update image metadata: %v", err)
 		if libErrors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, errors.NewRPCError(codes.ImageNotFound, fmt.Sprintf("image not found: %s", req.Id))
+			return nil, localerrors.NewRPCError(codes.ImageNotFound, fmt.Sprintf("image not found: %s", req.Id))
 		}
-		return nil, errors.NewRPCError(
+		return nil, localerrors.NewRPCError(
 			codes.ImageOperationFailed,
 			fmt.Sprintf("failed to update image metadata: %v", err),
 		)
@@ -459,7 +459,7 @@ func (h *Service) DeleteImage(
 	operationID, code, err := h.internalService.DeleteImage(imageID)
 	if err != nil {
 		logger.Errorf("failed to delete image with image ID: %s, error: %v", imageID, err)
-		return nil, errors.NewRPCError(code,
+		return nil, localerrors.NewRPCError(code,
 			fmt.Sprintf("failed to delete image with image ID: %s, error: %v", imageID, err))
 	}
 
@@ -486,19 +486,112 @@ func (h *Service) GetImageFQIN(
 	fqin, err := h.internalService.GetFQIN(imageID)
 	if err != nil {
 		logger.Errorf("failed to get image FQIN: %v", err)
-		return nil, errors.NewRPCError(codes.GetFQINFailed, fmt.Sprintf("failed to get image FQIN: %v", err))
+		return nil, localerrors.NewRPCError(codes.GetFQINFailed, fmt.Sprintf("failed to get image FQIN: %v", err))
 	}
 
 	return &proto.GetImageFQINResponse{Fqin: fqin}, nil
 }
 
-// CleanupImages 清理指定范围的镜像（TODO: 具体实现待完成）。
+// CleanupImages 清理指定范围的镜像
 func (h *Service) CleanupImages(
-	_ context.Context,
-	_ *proto.CleanupImagesRequest,
-) (*proto.CleanupImagesResponse, error) {
-	// TODO: 实现清理镜像的逻辑
-	return nil, nil
+	ctx context.Context,
+	req *pbcommon.DeleteWithScopeRequest,
+) (*pbcommon.SuccessResponse, error) {
+	// TODO: 鉴权和Quota归还
+	logger := trace.GetLogger(ctx)
+	scopeType := req.ScopeType
+	scopeID := req.ScopeId
+	isRemoveMember := req.IsRemoveMember
+	userID := req.UserId
+	traceID := func() string {
+		info, ok := trace.GetTraceInfo(ctx)
+		if ok {
+			return info.ID
+		}
+		return ""
+	}()
+
+	var imagesToDelete []*models.Image
+	var err error
+
+	switch scopeType {
+	case pbcommon.ScopeType_SCOPE_PLATFORM:
+		if isRemoveMember {
+			// 平台下仅删除 owner_type=user, owner_id=userID 的镜像
+			imagesToDelete, err = h.internalService.ListImagesByOwner(
+				"user",
+				strconv.FormatInt(userID, 10),
+				"platform",
+				scopeID,
+			)
+		} else {
+			// 删除 type=custom, owner_type=platform 的所有镜像
+			imagesToDelete, err = h.internalService.ListPlatformCustomImages()
+		}
+	case pbcommon.ScopeType_SCOPE_ORGANIZATION:
+		if isRemoveMember {
+			// 组织下仅删除 owner_type=user, owner_id=userID, organization_id=scopeID 的镜像
+			imagesToDelete, err = h.internalService.ListImagesByOwner(
+				"user",
+				strconv.FormatInt(userID, 10),
+				"organization",
+				scopeID,
+			)
+		} else {
+			// 删除 owner_id=scopeID, owner_type=organization 的所有镜像
+			imagesToDelete, err = h.internalService.ListImagesByOwner(
+				"organization",
+				scopeID,
+				"organization",
+				scopeID,
+			)
+		}
+	case pbcommon.ScopeType_SCOPE_PROJECT:
+		if isRemoveMember {
+			// 项目下仅删除 owner_type=user, owner_id=userID, project_id=scopeID 的镜像
+			imagesToDelete, err = h.internalService.ListImagesByOwner(
+				"user",
+				strconv.FormatInt(userID, 10),
+				"project",
+				scopeID,
+			)
+		} else {
+			// 删除 owner_id=scopeID, owner_type=project 的所有镜像
+			imagesToDelete, err = h.internalService.ListImagesByOwner(
+				"project",
+				scopeID,
+				"project",
+				scopeID,
+			)
+		}
+	default:
+		return nil, localerrors.NewRPCError(codes.InvalidArguments, "unsupported scope type")
+	}
+	if err != nil {
+		logger.Errorf("failed to list images for cleanup: %v", err)
+		return nil, localerrors.NewRPCError(codes.ImageOperationFailed, "failed to list images for cleanup")
+	}
+
+	// 删除数据库中的镜像
+	for _, img := range imagesToDelete {
+		_, _, delErr := h.internalService.DeleteImage(img.ID)
+		if delErr != nil {
+			logger.Errorf("failed to delete image %s: %v", img.ID, delErr)
+			// 可以选择继续或直接返回错误，这里继续
+			continue
+		}
+		// 发送 MQ 通知 imageworker
+		cleanupMsg := map[string]interface{}{
+			"image_id":       img.ID.String(),
+			"operation_type": "cleanup",
+			"fqin":           img.Fqin,
+			"trace_id":       traceID,
+		}
+		msgBytes, _ := json.Marshal(cleanupMsg)
+		_ = utils.SendMessage(h.mqClient, msgBytes)
+	}
+
+	return &pbcommon.SuccessResponse{}, nil
 }
 
 // GetStatistics 获取镜像统计信息（TODO: 具体实现待完成）。

@@ -34,6 +34,10 @@ type InternalService interface {
 	SetOperationStatus(operationID string, status models.OpStatus, logger *zap.SugaredLogger) error
 	// GetLabelsForImage 查询指定镜像的所有标签
 	GetLabelsForImage(imageID types.UUID) ([]*models.ImageLabel, error)
+	// 按 ownerType/ownerId/scopeType/scopeId 查询镜像
+	ListImagesByOwner(ownerTypeStr, ownerID, scopeTypeStr, scopeID string) ([]*models.Image, error)
+	// 查询 type=custom, owner_type=platform 的所有镜像
+	ListPlatformCustomImages() ([]*models.Image, error)
 }
 
 // CreateImageRequest 表示创建镜像所需的请求参数。
@@ -276,4 +280,33 @@ func (s *internalService) SetOperationStatus(
 		return err
 	}
 	return nil
+}
+
+// 按 ownerType/ownerId/scopeType/scopeId 查询镜像
+func (s *internalService) ListImagesByOwner(
+	ownerTypeStr, ownerID, scopeTypeStr, scopeID string,
+) ([]*models.Image, error) {
+	filter := &repositories.ImageFilter{}
+	filter.OwnerType = utils.ToModelOwnerType(ownerTypeStr)
+	filter.OwnerID = ownerID
+	// scopeTypeStr: "platform"/"organization"/"project"
+	switch scopeTypeStr {
+	case "platform":
+		// 平台镜像无需额外字段
+	case "organization":
+		filter.OrganizationID, _ = types.ParseUUID(scopeID)
+	case "project":
+		filter.ProjectID, _ = types.ParseUUID(scopeID)
+	}
+	images, _, err := s.ListImages(filter, 0, 10000)
+	return images, err
+}
+
+// 查询 type=custom, owner_type=platform 的所有镜像
+func (s *internalService) ListPlatformCustomImages() ([]*models.Image, error) {
+	filter := &repositories.ImageFilter{}
+	filter.Type = models.Custom
+	filter.OwnerType = utils.ToModelOwnerType("platform")
+	images, _, err := s.ListImages(filter, 0, 10000)
+	return images, err
 }

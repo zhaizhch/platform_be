@@ -196,4 +196,26 @@ class TestImageService:
         assert del_status == 200, f"Expected status 200 for delete, but got {del_status}"
         print(f"✓ Image deleted successfully: {created_image_id}")
 
+        # 5. gRPC CleanupImages 测试
+        print("\n=== gRPC CleanupImages 测试 ===")
+
+        import aipilot.v2.common.pm_delete_pb2 as pm_delete_pb2
+
+        hdr = header_pb2.Header(
+            user=header_pb2.User(id=11),
+            token=auth_headers.get('Authorization', "Basic YWRtaW46YWRtaW4="),
+        )
+
+        cleanup_req = pm_delete_pb2.DeleteWithScopeRequest(
+            header=hdr,
+            scope_type=pm_delete_pb2.ScopeType.SCOPE_PROJECT,
+            scope_id=ORG_ID,
+            is_remove_member=False,
+            user_id=0
+        )
+        # TODO: senwang List API PR 合并之后补充具体测试
+        cleanup_resp = grpc_client.CleanupImages(cleanup_req)
+        assert cleanup_resp is not None, "expected non-nil response from CleanupImages"
+        print("✓ CleanupImages gRPC call succeeded")
+
         print("\n\n✓ Full image lifecycle tests passed")
