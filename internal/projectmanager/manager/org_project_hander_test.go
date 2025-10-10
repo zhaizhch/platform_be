@@ -5,6 +5,7 @@ import (
 	"context"
 	"testing"
 
+	"gitlab.bjuci.io/platform-be/internal/common/client"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
@@ -44,6 +45,7 @@ func (s *OrgProHandlerTestSuite) SetupSuite() {
 	s.pmcManager = PMCManager{
 		pmDBModel:  dbmodelapiserver.NewDBModel(s.DB()),
 		pmcDBModel: dbmodel.NewDBModel(s.DB()),
+		qmcClient:  client.FakeQMInstance,
 	}
 }
 
@@ -75,7 +77,7 @@ func (s *OrgProHandlerTestSuite) TestCreateDeleteOrgUnit() {
 		{
 			request: &pbcenter.CreateOrgUnitRequest{
 				Header:      headerWithAdmin,
-				OrgUnitType: api.ORG_UNIT_TYPE_ORGANIZATIONS,
+				OrgUnitType: api.OrgUnitTypeOrganizations,
 				Name:        "Test-org1",
 				OwnerId:     1,
 				Description: "Test org1",
@@ -85,7 +87,7 @@ func (s *OrgProHandlerTestSuite) TestCreateDeleteOrgUnit() {
 		{
 			request: &pbcenter.CreateOrgUnitRequest{
 				Header:      headerWithAdmin,
-				OrgUnitType: api.ORG_UNIT_TYPE_ORGANIZATIONS,
+				OrgUnitType: api.OrgUnitTypeOrganizations,
 				Name:        "Test-org1",
 				OwnerId:     1,
 				Description: "Test org1",
@@ -112,7 +114,7 @@ func (s *OrgProHandlerTestSuite) TestCreateDeleteOrgUnit() {
 		{
 			request: &pbcenter.CreateOrgUnitRequest{
 				Header:      headerWithAdmin,
-				OrgUnitType: api.ORG_UNIT_TYPE_PROJECTS,
+				OrgUnitType: api.OrgUnitTypeProjects,
 				Name:        "Test-org1-proj1",
 				OwnerId:     1,
 				ParentId:    orgIDs[0].String(),
@@ -122,7 +124,7 @@ func (s *OrgProHandlerTestSuite) TestCreateDeleteOrgUnit() {
 		{
 			request: &pbcenter.CreateOrgUnitRequest{
 				Header:      headerWithAdmin,
-				OrgUnitType: api.ORG_UNIT_TYPE_PROJECTS,
+				OrgUnitType: api.OrgUnitTypeProjects,
 				Name:        "Test-org1-proj2",
 				OwnerId:     1,
 				ParentId:    orgIDs[0].String(),
@@ -132,7 +134,7 @@ func (s *OrgProHandlerTestSuite) TestCreateDeleteOrgUnit() {
 		{
 			request: &pbcenter.CreateOrgUnitRequest{
 				Header:      headerWithAdmin,
-				OrgUnitType: api.ORG_UNIT_TYPE_PROJECTS,
+				OrgUnitType: api.OrgUnitTypeProjects,
 				Name:        "Test-org1-proj3",
 				OwnerId:     0,
 				ParentId:    orgIDs[0].String(),
@@ -155,7 +157,7 @@ func (s *OrgProHandlerTestSuite) TestCreateDeleteOrgUnit() {
 	// delete an organization which has projects
 	_, gotErr := s.pmcManager.DeleteOrgUnit(context.Background(), &pbcenter.DeleteOrgUnitRequest{
 		Header:      headerWithAdmin,
-		OrgUnitType: string(api.ORG_UNIT_TYPE_ORGANIZATIONS),
+		OrgUnitType: string(api.OrgUnitTypeOrganizations),
 		OrgUnitId:   orgIDs[0].String(),
 	})
 	s.NotNil(gotErr)
@@ -163,7 +165,7 @@ func (s *OrgProHandlerTestSuite) TestCreateDeleteOrgUnit() {
 
 	_, gotErr = s.pmcManager.DeleteOrgUnit(context.Background(), &pbcenter.DeleteOrgUnitRequest{
 		Header:      headerWithAdmin,
-		OrgUnitType: string(api.ORG_UNIT_TYPE_PROJECTS),
+		OrgUnitType: string(api.OrgUnitTypeProjects),
 		OrgUnitId:   projectIDs[0].String(),
 	})
 	s.Nil(gotErr)
@@ -173,14 +175,14 @@ func (s *OrgProHandlerTestSuite) TestCreateDeleteOrgUnit() {
 
 	_, gotErr = s.pmcManager.DeleteOrgUnit(context.Background(), &pbcenter.DeleteOrgUnitRequest{
 		Header:      headerWithAdmin,
-		OrgUnitType: string(api.ORG_UNIT_TYPE_PROJECTS),
+		OrgUnitType: string(api.OrgUnitTypeProjects),
 		OrgUnitId:   projectIDs[1].String(),
 	})
 	s.Nil(gotErr)
 
 	_, gotErr = s.pmcManager.DeleteOrgUnit(context.Background(), &pbcenter.DeleteOrgUnitRequest{
 		Header:      headerWithAdmin,
-		OrgUnitType: string(api.ORG_UNIT_TYPE_ORGANIZATIONS),
+		OrgUnitType: string(api.OrgUnitTypeOrganizations),
 		OrgUnitId:   orgIDs[0].String(),
 	})
 	s.NotNil(gotErr)

@@ -80,6 +80,10 @@ func (*UserRelationRoles) TableName() string {
 }
 
 const (
-	ORG_UNIT_TYPE_ORGANIZATIONS = "organizations"
-	ORG_UNIT_TYPE_PROJECTS      = "projects"
+	// OrgUnitTypeOrganizations the "organizations" in URL
+	OrgUnitTypeOrganizations = "organizations"
+	// OrgUnitTypeProjects the "projects" in REST URL
+	OrgUnitTypeProjects = "projects"
+	// OrgUnitTypeQueues the "queues" in REST URL
+	OrgUnitTypeQueues = "queues"
 )

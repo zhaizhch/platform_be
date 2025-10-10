@@ -279,7 +279,7 @@ class TestQuotaGrpcManager:
         assert response.computing_quota_map["V100-1"].accelerator_package.host_mem_mib ==4000
 
         assert response.computing_quota_map["A100-1"].priority_quota_map["high"].accelerator_count ==0
-        assert response.computing_quota_map["A100-1"].priority_quota_map["guaranteed"].accelerator_count ==0
+        assert response.computing_quota_map["A100-1"].priority_quota_map["guaranteed"].accelerator_count ==8
         assert response.computing_quota_map["A100-1"].priority_quota_map["nonguaranteed"].accelerator_count ==0
         assert response.computing_quota_map["A100-1"].accelerator_package.machine_model =="A100-1"
         assert response.computing_quota_map["A100-1"].accelerator_package.accelerator_count ==1
@@ -294,8 +294,8 @@ class TestQuotaGrpcManager:
         assert response.computing_quota_map["A100-2"].accelerator_package.cpu_cores ==60
         assert response.computing_quota_map["A100-2"].accelerator_package.host_mem_mib ==16000
 
-        assert response.storage_quota.development_quota.total_quota ==0
-        assert response.storage_quota.asset_quota.total_quota ==0
+        assert response.storage_quota.development_quota.total_quota ==1000
+        assert response.storage_quota.asset_quota.total_quota ==1000
 
         # update platform storage quota
         update_storage_request = quota_center_pb2.UpdateStorageQuotaRequest(
@@ -459,14 +459,14 @@ class TestQuotaGrpcManager:
         assert response.quota.computing_quota_map["V100-1"].priority_quota_map["nonguaranteed"].accelerator_count == 12
         assert response.quota.computing_quota_map["A100-1"].accelerator_package.machine_model == "A100-1"
         assert response.quota.computing_quota_map["A100-1"].priority_quota_map["high"].accelerator_count == 8
-        assert response.quota.computing_quota_map["A100-1"].priority_quota_map["guaranteed"].accelerator_count == 16
+        assert response.quota.computing_quota_map["A100-1"].priority_quota_map["guaranteed"].accelerator_count == 24
         assert response.quota.computing_quota_map["A100-1"].priority_quota_map["nonguaranteed"].accelerator_count == 8
         assert response.quota.computing_quota_map["A100-2"].accelerator_package.machine_model == "A100-2"
         assert response.quota.computing_quota_map["A100-2"].priority_quota_map["high"].accelerator_count == 8
         assert response.quota.computing_quota_map["A100-2"].priority_quota_map["guaranteed"].accelerator_count == 16
         assert response.quota.computing_quota_map["A100-2"].priority_quota_map["nonguaranteed"].accelerator_count == 8
-        assert response.quota.storage_quota.development_quota.total_quota == 5000
-        assert response.quota.storage_quota.asset_quota.total_quota == 10000
+        assert response.quota.storage_quota.development_quota.total_quota == 6000
+        assert response.quota.storage_quota.asset_quota.total_quota == 11000
         assert response.quota.storage_quota.development_quota.share_quota == 1000
         assert response.quota.storage_quota.asset_quota.share_quota == 2000
         org1 = response.children[0]

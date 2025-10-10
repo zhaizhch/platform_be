@@ -125,9 +125,9 @@ message MemberRoleRequest{
   // they will be ignored when the org_unit_type is "organization" or "remove" operation
 
   //the user's development storage quota
-  int32 development_quota = 3;
+  int64 development_quota = 3;
   //the user's asset storage quota
-  int32 asset_quota = 4;
+  int64 asset_quota = 4;
 }
 
 message ManageMembersRequest{

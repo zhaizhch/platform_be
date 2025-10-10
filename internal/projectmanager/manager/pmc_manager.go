@@ -10,6 +10,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/client"
 	dbmodelapiserver "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/dbmodel"
 	"gitlab.bjuci.io/platform-be/internal/projectmanager/dbmodel"
+	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
 	"go.uber.org/zap"
 	"gorm.io/gorm"
@@ -20,6 +21,8 @@ type PMCManager struct {
 	resourceClient client.ResourceClientOperation
 	pmcDBModel     dbmodel.PMCDBModel
 	pmDBModel      dbmodelapiserver.ProjectManagementDBModel // the DB model for query operations
+
+	qmcClient quotamanager.QuotaManagerServiceClient
 }
 
 var (
@@ -27,12 +30,19 @@ var (
 	pmcManagerInstance *PMCManager
 )
 
-func NewPMCManager(resourceClient client.ResourceClientOperation, db *gorm.DB) *PMCManager {
+// NewPMCManager create the pmc's manager instance
+func NewPMCManager(
+	resourceClient client.ResourceClientOperation,
+	db *gorm.DB,
+	quotaManagerControllerClient quotamanager.QuotaManagerServiceClient,
+) *PMCManager {
 	pmcManagerOnce.Do(func() {
 		pmcManagerInstance = &PMCManager{
 			resourceClient: resourceClient,
 			pmcDBModel:     dbmodel.NewDBModel(db),
 			pmDBModel:      dbmodelapiserver.NewDBModel(db),
+
+			qmcClient: quotaManagerControllerClient,
 		}
 	})
 	return pmcManagerInstance

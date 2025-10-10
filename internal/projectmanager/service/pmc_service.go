@@ -14,6 +14,7 @@ import (
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbcenter "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/projectmanager"
 	pbpmc "gitlab.bjuci.io/platform-be/proto/aipilot/v2/projectmanager"
+	pbqm "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"google.golang.org/grpc"
@@ -31,8 +32,9 @@ type PMCService struct {
 func NewPMCService(
 	components components.PlatformComponents,
 	resourceClient client.ResourceClientOperation,
+	qmcClient pbqm.QuotaManagerServiceClient,
 ) (server.PlatformService, error) {
-	pmcManager := manager.NewPMCManager(resourceClient, components.GetDB())
+	pmcManager := manager.NewPMCManager(resourceClient, components.GetDB(), qmcClient)
 	if pmcManager == nil {
 		panic(fmt.Errorf("failed to create PMCManager instance"))
 	}
