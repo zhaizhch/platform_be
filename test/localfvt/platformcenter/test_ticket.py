@@ -572,3 +572,86 @@ class TestTicketManagerUpdate:
         print("无效动作正确返回400错误")
 
         # TODO: wy: 分别添加管理模式和用户模式下的更新操作
+
+class TestTicketManagerStats:
+    """工单统计功能测试用例"""
+
+    @pytest.mark.smoke
+    def test_get_ticket_stats(self, ctx, platform_auth_headers):
+        """测试获取工单统计数据"""
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
+        client = platformcenter.client(endpoint="restful")
+        project_id = str(uuid.uuid4())
+        org_id = str(uuid.uuid4())
+
+        auth_headers = {
+            **platform_auth_headers["admin"],
+            "Content-Type": "application/json",
+            "Organization-ID": org_id,
+            "Project-ID": project_id,
+        }
+
+        # 1. 先创建一些测试工单以确保有数据可以统计
+        # 创建数据导入工单 (TO_BE_PROCESSED状态)
+        data_ticket = {
+            "title": "Data Import Ticket for Stats",
+            "description": "Test data import ticket for statistics",
+            "type": "DATA_IMPORT",
+            "comment": "用于统计测试的数据导入工单",
+            "data_import_info": {
+                "dataset_id": str(uuid.uuid4()),
+                "version_id": str(uuid.uuid4()),
+                "category": "LLM_FT",
+                "format": "ALPACA_FT",
+                "path": "/test/data/import/stats_test",
+                "size": 1024000
+            }
+        }
+
+        status, _, res_body = client.post("/api/v2/tickets", body=data_ticket, headers=auth_headers)
+        assert status == 200
+        data_ticket_id = res_body.id
+        print(f"创建数据导入工单成功 - ID: {data_ticket_id}")
+
+        # 创建模型导入工单 (TO_BE_PROCESSED状态)
+        model_ticket = {
+            "title": "Model Import Ticket for Stats",
+            "description": "Test model import ticket for statistics",
+            "type": "MODEL_IMPORT",
+            "comment": "用于统计测试的模型导入工单",
+            "model_import_info": {
+                "model_id": str(uuid.uuid4()),
+                "version_id": str(uuid.uuid4()),
+                "path": "/test/model/import/stats_test",
+                "size": 5120000
+            }
+        }
+
+        status, _, res_body = client.post("/api/v2/tickets", body=model_ticket, headers=auth_headers)
+        assert status == 200
+        model_ticket_id = res_body.id
+        print(f"创建模型导入工单成功 - ID: {model_ticket_id}")
+
+        # 2. 获取工单统计数据
+        status, _, stats_res = client.get("/api/v2/tickets/stats", headers=auth_headers)
+        print(f"获取工单统计数据成功: {stats_res}")
+        assert status == 200
+        assert stats_res.total is not None
+        assert stats_res.by_type is not None
+        assert stats_res.by_status is not None
+
+        # 3. 验证统计结果
+        # 验证总数量
+        assert int(stats_res.total) >= 2  # 至少包含我们创建的两个工单
+
+        # 验证按类型统计
+        assert int(stats_res.by_type.DATA_IMPORT) >= 1
+        assert int(stats_res.by_type.MODEL_IMPORT) >= 1
+
+        # 验证按状态统计 (根据需求应该有三类状态: NEW, INTERMEDIATE, FINAL)
+        assert int(stats_res.by_status.NEW) >= 2  # 我们创建的两个工单都是TO_BE_PROCESSED状态
+        # 新创建的工单不会处于中间状态或终态，所以这些值可能为0
+
+        print(f"工单统计结果 - 总数: {stats_res.total}, 按类型: {stats_res.by_type}, 按状态: {stats_res.by_status}")

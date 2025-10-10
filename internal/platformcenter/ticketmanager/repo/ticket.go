@@ -187,3 +187,98 @@ func (ticketRepo *ticketRepo) UpdateTicketStatus(
 		Where("id = ?", ticketID).
 		Updates(updateFields).Error
 }
+
+// CountTicketsByType counts tickets grouped by type with filters
+func (ticketRepo *ticketRepo) CountTicketsByType(
+	ctx context.Context,
+	db *gorm.DB,
+	req *api.CountTicketsParams,
+) (map[string]int64, error) {
+	var results []map[string]interface{}
+	query := db.WithContext(ctx).Model(&api.Ticket{})
+
+	// Apply filters
+	query = ticketRepo.applyCountFilters(query, req)
+
+	// Group by type and count
+	if err := query.Select("type, count(*) as count").Group("type").Find(&results).Error; err != nil {
+		return nil, err
+	}
+
+	// Convert to map
+	countMap := make(map[string]int64)
+	for _, r := range results {
+		if typeVal, ok := r["type"].(string); ok {
+			if countVal, ok := r["count"].(int64); ok {
+				countMap[typeVal] = countVal
+			}
+		}
+	}
+
+	return countMap, nil
+}
+
+// CountTicketsByStatus counts tickets grouped by status with filters
+func (ticketRepo *ticketRepo) CountTicketsByStatus(
+	ctx context.Context,
+	db *gorm.DB,
+	req *api.CountTicketsParams,
+) (map[string]int64, error) {
+	type Result struct {
+		Status string `json:"status"`
+		Count  int64  `json:"count"`
+	}
+
+	var results []Result
+	query := db.WithContext(ctx).Model(&api.Ticket{})
+
+	// Apply filters
+	query = ticketRepo.applyCountFilters(query, req)
+
+	// Group by status and count
+	if err := query.Select("status, count(*) as count").Group("status").Find(&results).Error; err != nil {
+		return nil, err
+	}
+
+	// Categorize statuses according to requirements:
+	// 1. New (新建) - TO_BE_PROCESSED
+	// 2. Intermediate states (中间状态) - PROCESSING, TO_BE_ACCEPTED (aggregated)
+	// 3. Final state (终态) - CLOSE, REJECTED, CANCELED (aggregated)
+	categorizedCountMap := make(map[string]int64)
+	categorizedCountMap["NEW"] = 0          // 新建
+	categorizedCountMap["INTERMEDIATE"] = 0 // 中间状态
+	categorizedCountMap["FINAL"] = 0        // 终态
+
+	for _, r := range results {
+		switch r.Status {
+		case "TO_BE_PROCESSED":
+			categorizedCountMap["NEW"] += r.Count
+		case "PROCESSING", "TO_BE_ACCEPTED":
+			categorizedCountMap["INTERMEDIATE"] += r.Count
+		case "CLOSE", "REJECTED", "CANCELED":
+			categorizedCountMap["FINAL"] += r.Count
+		}
+	}
+
+	return categorizedCountMap, nil
+}
+
+// applyCountFilters applies filter conditions for CountTicketsParams
+func (ticketRepo *ticketRepo) applyCountFilters(query *gorm.DB, req *api.CountTicketsParams) *gorm.DB {
+	// Apply organization_id filter
+	if !req.OrganizationID.IsEmpty() {
+		query = query.Where("organization_id = ?", req.OrganizationID)
+	}
+
+	// Apply project_id filter
+	if !req.ProjectID.IsEmpty() {
+		query = query.Where("project_id = ?", req.ProjectID)
+	}
+
+	// Apply creator_id filter
+	if req.CreatorID > 0 {
+		query = query.Where("creator_id = ?", req.CreatorID)
+	}
+
+	return query
+}

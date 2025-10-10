@@ -1,5 +1,7 @@
 package api
 
+import "gitlab.bjuci.io/platform-be/internal/common/types"
+
 // TicketType represents the type of ticket
 type TicketType string
 
@@ -37,4 +39,18 @@ func (tt TicketType) RequiresVersionID() bool {
 // FromStringTicketType converts string to TicketType
 func FromStringTicketType(s string) TicketType {
 	return TicketType(s)
+}
+
+// CountTicketsParams 工单统计入参（供 business/repo 使用）
+type CountTicketsParams struct {
+	OrganizationID types.UUID
+	ProjectID      types.UUID
+	CreatorID      int64
+}
+
+// TicketStatsResult represents the result of ticket statistics
+type TicketStatsResult struct {
+	Total    int64            `json:"total"`
+	ByType   map[string]int64 `json:"by_type"`
+	ByStatus map[string]int64 `json:"by_status"`
 }

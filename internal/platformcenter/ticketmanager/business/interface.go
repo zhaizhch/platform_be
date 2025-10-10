@@ -21,4 +21,7 @@ type TicketBusiness interface {
 
 	// UpdateTicket update ticket status and add activity log
 	UpdateTicket(ctx context.Context, req *UpdateTicketRequest) error
+
+	// GetTicketStats get ticket statisticss
+	GetTicketStats(ctx context.Context, req *api.CountTicketsParams) (*api.TicketStatsResult, error)
 }
