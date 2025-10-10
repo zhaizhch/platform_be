@@ -173,8 +173,8 @@ func (s *InternalService) getAndValidateOperation(
 	}
 
 	if operation.Status != models.Pending {
-		logger.Warnf("operation is not in pending status, current status: %s", operation.Status)
-		return nil, nil
+		logger.Errorf("operation is not in pending status, current status: %s", operation.Status)
+		return nil, fmt.Errorf("operation is not in pending status, current status: %v", operation.Status)
 	}
 
 	return operation, nil
@@ -298,9 +298,62 @@ func (s *InternalService) handleSave(_ context.Context, _ []byte, _ clients.Regi
 //
 // 返回值:
 // - error: 删除过程中遇到的错误，成功时返回nil
-func (s *InternalService) handleDelete(_ context.Context, _ []byte, _ clients.RegistryClient) error {
-	// TODO: 实现镜像删除逻辑
-	return nil
+func (s *InternalService) handleDelete(_ context.Context, payload []byte, _ clients.RegistryClient) error {
+	// 实现镜像删除逻辑
+	var deletePayload utils.ImageImportMessage
+	if err := json.Unmarshal(payload, &deletePayload); err != nil {
+		return fmt.Errorf("failed to parse delete payload: %w", err)
+	}
+	logger := zap.S().With("trace_id", deletePayload.TraceID)
+	logger.Infof("Starting delete operation: image_id=%s, operation_id=%s, internal_fqin=%s",
+		deletePayload.ImageID,
+		deletePayload.OperationID,
+		deletePayload.InternalFQIN,
+	)
+
+	operation, err := s.getAndValidateOperation(deletePayload.OperationID, logger)
+	if err != nil {
+		return err
+	}
+	if err := s.updateOperationToRunning(operation, logger); err != nil {
+		return err
+	}
+
+	// 创建 registry 客户端
+	registry, err := clients.NewRegistry()
+	if err != nil {
+		operation.Status = models.FailedOp
+		operation.Message = err.Error()
+		operation.CompletedAt = &time.Time{}
+		*operation.CompletedAt = time.Now()
+		if err := s.opRepo.Update(operation); err != nil {
+			logger.Errorf("failed to update operation: %v", err)
+		}
+		logger.Errorf("failed to create registry client: %v", err)
+		return err
+	}
+
+	// 删除镜像
+	if err := registry.DeleteImage(deletePayload.InternalFQIN); err != nil {
+		operation.Status = models.FailedOp
+		operation.Message = err.Error()
+		operation.CompletedAt = &time.Time{}
+		*operation.CompletedAt = time.Now()
+		if err := s.opRepo.Update(operation); err != nil {
+			logger.Errorf("failed to update operation: %v", err)
+		}
+		logger.Errorf("failed to delete image: %v", err)
+		return err
+	}
+	logger.Infof("image deleted successfully: %s", deletePayload.InternalFQIN)
+
+	// 更新镜像状态为 Deleted
+	if err := s.imageRepo.SetStatus(types.MustParseUUID(deletePayload.ImageID), models.Deleted); err != nil {
+		logger.Errorf("failed to set image status: %v", err)
+	}
+
+	// 完成操作
+	return s.completeOperation(operation, logger)
 }
 
 // handleCleanup 处理清理操作的内部函数

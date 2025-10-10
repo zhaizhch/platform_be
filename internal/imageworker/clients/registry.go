@@ -4,10 +4,12 @@ package clients
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"net/url"
 	"os"
 
 	"gitlab.bjuci.io/platform-be/internal/common/config"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/utils"
 
 	"github.com/containers/image/v5/copy"
 	"github.com/containers/image/v5/signature"
@@ -140,10 +142,60 @@ func (r *Registry) CopyImage(externalFQIN, internalFQIN string) error {
 // DeleteImage 实现镜像删除功能（待实现）
 // internalFQIN: 要删除的镜像的完全限定名称
 // 返回: 目前返回未实现错误
-func (r *Registry) DeleteImage(_ string) error {
-	// TODO: 使用containers/image包实现完整的镜像删除逻辑
-	// 需要处理镜像层删除、清单删除等操作
-	return fmt.Errorf("delete image not implemented")
+func (r *Registry) DeleteImage(internalFQIN string) error {
+	// internalFQIN 格式: registry/project/repository:tag
+	ctx := context.Background()
+
+	registry, repository, tag, err := utils.ParseFQIN(internalFQIN)
+	if err != nil {
+		return err
+	}
+
+	manifestURL := fmt.Sprintf("https://%s/v2/%s/manifests/%s", registry, repository, tag)
+	req, err := http.NewRequestWithContext(ctx, "GET", manifestURL, http.NoBody)
+	if err != nil {
+		return fmt.Errorf("failed to create manifest GET request: %w", err)
+	}
+	req.SetBasicAuth(r.internalContext.DockerAuthConfig.Username, r.internalContext.DockerAuthConfig.Password)
+	req.Header.Set("Accept", "application/vnd.docker.distribution.manifest.v2+json")
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("failed to get manifest: %w", err)
+	}
+	defer func() {
+		if err := resp.Body.Close(); err != nil {
+			fmt.Printf("failed to close resp.Body: %v\n", err)
+		}
+	}()
+	if resp.StatusCode != 200 {
+		return fmt.Errorf("failed to get manifest, status: %s", resp.Status)
+	}
+	digest := resp.Header.Get("Docker-Content-Digest")
+	if digest == "" {
+		return fmt.Errorf("manifest digest not found in response")
+	}
+
+	deleteURL := fmt.Sprintf("https://%s/v2/%s/manifests/%s", registry, repository, digest)
+	delReq, err := http.NewRequestWithContext(ctx, "DELETE", deleteURL, http.NoBody)
+	if err != nil {
+		return fmt.Errorf("failed to create manifest DELETE request: %w", err)
+	}
+	delReq.SetBasicAuth(r.internalContext.DockerAuthConfig.Username, r.internalContext.DockerAuthConfig.Password)
+
+	delResp, err := http.DefaultClient.Do(delReq)
+	if err != nil {
+		return fmt.Errorf("failed to delete manifest: %w", err)
+	}
+	defer func() {
+		if err := delResp.Body.Close(); err != nil {
+			fmt.Printf("failed to close delResp.Body: %v\n", err)
+		}
+	}()
+	if delResp.StatusCode != 202 {
+		return fmt.Errorf("failed to delete manifest, status: %s", delResp.Status)
+	}
+	return nil
 }
 
 // NewFakeRegistry 返回 FakeRegistry 实例

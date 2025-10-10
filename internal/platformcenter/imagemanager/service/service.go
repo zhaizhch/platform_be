@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	libErrors "errors"
 	"fmt"
-	"path/filepath"
 	"strconv"
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
@@ -135,7 +134,7 @@ func (h *Service) CreateImage(
 		"operation_id": operationID,
 		"internal_fqin": utils.GenerateFQIN(
 			image.Type,
-			filepath.Join(image.OwnerID, image.Name+":"+image.Tag),
+			image.Fqin,
 			&config.GetConfig().Image,
 		),
 		"external_fqin":  image.SourceFrom,
@@ -463,7 +462,24 @@ func (h *Service) DeleteImage(
 			fmt.Sprintf("failed to delete image with image ID: %s, error: %v", imageID, err))
 	}
 
-	// TODO: senwang 发送消息队列通知，通知镜像删除操作已发起
+	// 发送消息队列通知，通知镜像删除操作已发起
+	// TODO: senwang 定义结构体处理消息
+	payload := map[string]interface{}{
+		"image_id":       req.Id,
+		"operation_id":   operationID,
+		"operation_type": "delete",
+		"trace_id":       traceID,
+	}
+	// 获取 FQIN 并加入 payload
+	fqin, err := h.internalService.GetFQIN(imageID)
+	if err == nil {
+		payload["internal_fqin"] = fqin
+	}
+	message, _ := json.Marshal(payload)
+	err = utils.SendMessage(h.mqClient, message)
+	if err != nil {
+		logger.Errorf("failed to send delete message to mq: %v", err)
+	}
 
 	logger.Infof("successfully initiated delete operation for image ID: %s, operation ID: %s", imageID, operationID)
 	return &proto.DeleteImageResponse{

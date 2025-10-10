@@ -186,15 +186,41 @@ class TestImageService:
 
         print("✓ Full lifecycle test passed: create, get and GetImageFQIN operations succeeded")
 
-        # 5. 删除镜像测试
-        print("\n=== 删除镜像测试 ===")
+
+        # 5. 异步删除镜像测试
+        print("\n=== 异步删除镜像测试 ===")
         delete_url = f"/api/v2/images/{created_image_id}"
         print(f"Sending DELETE request to: {delete_url}")
 
-        del_status, _, _ = client.delete(delete_url, headers=headers)
-
+        del_status, _, del_res_body = client.delete(delete_url, headers=headers)
         assert del_status == 200, f"Expected status 200 for delete, but got {del_status}"
-        print(f"✓ Image deleted successfully: {created_image_id}")
+        assert hasattr(del_res_body, 'operation_id'), "Delete response should contain operation_id"
+        operation_id = del_res_body.operation_id
+        print(f"✓ Delete operation initiated, operation_id: {operation_id}")
+
+        # 轮询镜像状态，等待异步删除完成
+        get_url = f"/api/v2/images/{created_image_id}"
+        image = None
+
+        while elapsed < timeout_seconds:
+            print(f"Polling image status... elapsed {elapsed}s")
+            status_field = getattr(image, 'status', None)
+            if status_field == 'deleted':
+                break
+            time.sleep(poll_interval)
+            elapsed += poll_interval
+            get_status, _, get_res_body = client.get(get_url, headers=headers)
+            assert get_status == 200, f"Expected status 200 while polling get, but got {get_status}"
+            image = get_res_body.image
+
+        print("✓ Polling finished, verifying image status...")
+
+        # 再次获取镜像，确认状态为 deleted
+        get_status, _, get_res_body = client.get(get_url, headers=headers)
+        assert get_status == 200, f"Expected status 200 for get after delete, but got {get_status}"
+        assert hasattr(get_res_body, 'image'), "Get response should contain image object after delete"
+        assert getattr(get_res_body.image, 'status', None) == "deleted", f"Expected image status 'deleted', got {get_res_body.image.status}"
+        print(f"✓ Image deleted asynchronously and status updated: {created_image_id}")
 
         # 5. gRPC CleanupImages 测试
         print("\n=== gRPC CleanupImages 测试 ===")

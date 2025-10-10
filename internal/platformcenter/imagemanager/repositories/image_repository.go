@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"time"
 
+	"gitlab.bjuci.io/platform-be/internal/common/config"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/models"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/utils"
 
 	"gorm.io/gorm"
 )
@@ -294,7 +296,8 @@ func (r *imageRepository) GetFQIN(id types.UUID) (string, error) {
 	if err := r.db.Select("fqin").Where("id = ?", id.String()).First(&image).Error; err != nil {
 		return "", err
 	}
-	return image.Fqin, nil
+	fqin := utils.GenerateFQIN(image.Type, image.Fqin, &config.GetConfig().Image)
+	return fqin, nil
 }
 
 // SetStatus 更新镜像状态，查找镜像并保存新的状态。
