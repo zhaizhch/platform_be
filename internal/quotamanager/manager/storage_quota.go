@@ -493,11 +493,10 @@ func (m *InternalQuotaManager) ListStorageQuotas(ctx context.Context,
 	for _, userID := range req.UserStorageInfoList {
 		userNodeID := node.GetUserStorageID(types.MustParseUUID(userID.ProjectId), userID.UserId)
 		userCapabilityStorageNode := m.storageQuotaCache.GetCapabilityRootNode().FindNodeByID(userNodeID)
+		// 如果某个user的存储配额没找到，则直接跳过
 		if userCapabilityStorageNode == nil {
 			logger.Error("user storage quota node not found", zap.String("userNodeID", userNodeID))
-			return nil, errors.NewRPCErrorf(codes.QueryQuotaErr,
-				"user storage quota node %s not found",
-				userNodeID)
+			continue
 		}
 		reply[userID.UserId] = &pb.UserStorageQuota{
 			DevelopmentStorageQuotaGib: userCapabilityStorageNode.GetQuota().DevelopmentStorageQuota,
