@@ -268,9 +268,16 @@ func (r *imageRepository) List(filter *ImageFilter, offset, limit int) ([]*model
 // listExecute runs the query with pagination and returns images and total count.
 func (r *imageRepository) listExecute(db *gorm.DB, offset, limit int) ([]*models.Image, int, error) {
 	var images []*models.Image
-	if err := db.Offset(offset).Limit(limit).Find(&images).Error; err != nil {
-		return nil, 0, err
+	if offset == 0 && limit == 0 { // 如果offset和limit都为0，表示不分页
+		if err := db.Find(&images).Error; err != nil {
+			return nil, 0, err
+		}
+	} else {
+		if err := db.Offset(offset).Limit(limit).Find(&images).Error; err != nil {
+			return nil, 0, err
+		}
 	}
+
 	var total int64
 	if err := db.Count(&total).Error; err != nil {
 		return nil, 0, err
