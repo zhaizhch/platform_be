@@ -132,6 +132,32 @@ func StatusToString(status State) string {
 	}
 }
 
+// ParseState 函数 将状态名称转状态数字映射
+func ParseState(s string) State {
+	switch s {
+	case "Init":
+		return Init
+	case "Pending":
+		return Pending
+	case "Starting":
+		return Starting
+	case "Scheduling":
+		return Scheduling
+	case "Running":
+		return Running
+	case "Canceling":
+		return Canceling
+	case "Cancelled":
+		return Cancelled
+	case "Succeed":
+		return Succeed
+	case "Failed":
+		return Failed
+	default:
+		return Init
+	}
+}
+
 // RuntimeType is the type of runtime
 type RuntimeType = string
 

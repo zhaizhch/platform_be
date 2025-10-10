@@ -62,7 +62,7 @@ message CreateTrainingsTaskRequest {
   // 训练作业的描述
   string description = 13 [(validate.rules).string = {max_len: 1000}];
 
-  // 训练作业所使用的各类模型,必填字段 （基础模型 奖励模型 策略模型 参考模型 价值模型）
+  // 训练作业所使用的镜像配置
   ResourceIdentifier image = 14 [(validate.rules).message = {required: true}];
 
   // 训练作业所使用的训练脚本和命令

@@ -1,0 +1,55 @@
+syntax = "proto3";
+
+option go_package = "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/batchmanager";
+package aipilot.v2.platformcenter.batchmanager;
+
+import "validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/empty.proto";
+import "google/protobuf/struct.proto";
+
+import "aipilot/v2/common/header.proto";
+import "aipilot/v2/common/response.proto";
+import "aipilot/v2/platformcenter/batchmanager/batch_jobs_message.proto";
+
+// BatchJobsService 批量任务服务管理
+service BatchJobsService {
+
+  // 创建批量任务
+  rpc CreateBatchJob(CreateBatchJobRequest) returns (aipilot.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      post: "/api/v2/batch-jobs"
+      body: "*"
+    };
+  }
+
+  // 获取批量任务详情
+  rpc GetBatchJob(BatchJobDetailRequest) returns (BatchJobDetailResponse) {
+    option (google.api.http) = {
+      get: "/api/v2/batch-jobs/{job_id}"
+    };
+  }
+
+  // 获取批量任务列表
+  rpc ListBatchJobs(ListBatchJobsRequest) returns (ListBatchJobsResponse) {
+    option (google.api.http) = {
+      get: "/api/v2/batch-jobs"
+    };
+  }
+
+  // 删除批量任务
+  rpc DeleteBatchJob(DeleteBatchJobRequest) returns (DeleteBatchJobResponse) {
+    option (google.api.http) = {
+      post: "/api/v2/batch-jobs/delete"
+      body: "*"
+    };
+  }
+
+  // 取消批量任务
+  rpc CancelBatchJob(CancelBatchJobRequest) returns (CancelBatchJobResponse) {
+    option (google.api.http) = {
+      post: "/api/v2/batch-jobs/cancel"
+      body: "*"
+    };
+  }
+}

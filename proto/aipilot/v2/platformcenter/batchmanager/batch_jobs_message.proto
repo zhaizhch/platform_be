@@ -1,0 +1,271 @@
+syntax = "proto3";
+
+option go_package = "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/batchmanager";
+package aipilot.v2.platformcenter.batchmanager;
+
+import "validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/struct.proto";
+
+import "aipilot/v2/common/header.proto";
+import "aipilot/v2/common/paging.proto";
+import "aipilot/v2/platformcenter/trainmanager/train_message.proto";
+import "aipilot/v2/common/quota_meta.proto";
+
+
+// CreateBatchJobRequest 创建批量任务请求
+message CreateBatchJobRequest {
+  // 请求头信息
+  aipilot.v2.common.Header header = 1;
+
+  // 批量作业的名称,必填字段
+  string job_name = 11 [(validate.rules).string = {min_len: 1, max_len: 255}];
+
+  // 批量作业的描述
+  string description = 12 [(validate.rules).string = {max_len: 1000}];
+
+  // 任务类型, 当前支持类型: infer_offline (离线推理)
+  string job_type = 13 [(validate.rules).string = {min_len: 1, max_len: 100}];
+
+  // 路径配置
+  PathConfig path_config = 14;
+
+  // 训练作业所使用的训练和测试数据集配置
+  aipilot.v2.platformcenter.trainmanager.TrainDataset datasets_config = 15;
+
+  // 训练作业所使用的各类模型 （基础模型 奖励模型 策略模型 参考模型 价值模型）
+  repeated aipilot.v2.platformcenter.trainmanager.ResourceIdentifier model_config = 16;
+
+  // 训练作业所使用的镜像配置
+  aipilot.v2.platformcenter.trainmanager.ResourceIdentifier image_config = 17;
+
+  // 运行时相关 脚本/命令/环境变量
+  aipilot.v2.platformcenter.trainmanager.RuntimeConfig runtime_config = 18 [(validate.rules).message = {required: true}];
+
+  // 使用map存储不同类型的资源节点
+  map<string, aipilot.v2.common.ComputingQuotaItem>  resource_config = 19;
+
+  // 其他配置 (预留字段，用于存放当前未定义的配置信息)
+  // google.protobuf.Struct extra_config = 20;
+}
+
+// PathConfig 路径配置
+message PathConfig {
+  // 输入数据目录位置
+  string input_path = 1 [(validate.rules).string = {min_len: 1, max_len: 511}];
+
+  // 输出数据目录位置
+  string output_path = 2 [(validate.rules).string = {min_len: 1, max_len: 511}];
+}
+
+// BatchJobDetailResponse 批量任务详情响应
+message BatchJobDetailResponse {
+  // 批量任务的创建时间
+  string created_at = 1;
+
+  // 批量任务的更新时间
+  string updated_at = 2;
+
+  // 任务开始时间
+  string start_time = 3;
+
+  // 任务结束时间
+  string end_time = 4;
+
+  // 批量任务的用户ID
+  int64 user_id = 5;
+
+  // 用户名称
+  string user_name = 6;
+
+  // 批量任务所属的项目ID
+  string project_id = 7;
+
+  // 项目名称
+  string project_name = 8;
+
+  // 组织id
+  string organization_id = 9;
+
+  // 组织名称
+  string organization_name = 10;
+
+  // 批量服务名称
+  string job_name = 11;
+
+  // 服务描述
+  string description = 12;
+
+  // 任务类型, 当前支持类型: infer_offline (离线推理)
+  string job_type = 13;
+
+  // 路径配置
+  PathConfig path_config = 14;
+
+  // 训练作业所使用的训练和测试数据集配置
+  aipilot.v2.platformcenter.trainmanager.TrainDataset datasets_config = 15;
+
+  // 训练作业所使用的各类模型
+  repeated aipilot.v2.platformcenter.trainmanager.ResourceIdentifier model_config = 16;
+
+  // 训练作业所使用的镜像配置
+  aipilot.v2.platformcenter.trainmanager.ResourceIdentifier image_config = 17;
+
+  // 运行时信息
+  aipilot.v2.platformcenter.trainmanager.RuntimeConfig runtime_config = 18;
+
+  // resource相关
+  map<string, aipilot.v2.common.ComputingQuotaItem> resource_config = 19;
+
+  // 批量服务当前状态
+  string status = 20;
+
+  // 作业的结果消息
+  string msg = 21;
+
+  // 队列ID
+  string queue_id = 22;
+
+  // 队列名称
+  string queue_name = 23;
+
+  // job id
+  string job_id = 24;
+}
+
+// BatchJobDetailRequest 获取批量任务详情请求
+message BatchJobDetailRequest {
+  // 请求头信息
+  aipilot.v2.common.Header header = 1;
+
+  // 批量任务ID
+  string job_id = 11 [(validate.rules).string = {uuid: true}];
+}
+
+
+// ListBatchJobsRequest 批量任务列表请求
+message ListBatchJobsRequest {
+  // 请求头信息
+  aipilot.v2.common.Header header = 1;
+  // 分页信息
+  aipilot.v2.common.PagingRequest paging = 2;
+
+  // 任务名称
+  string job_name = 11 [(validate.rules).string = {max_len: 255}];
+
+  // 任务状态
+  repeated string status = 12 [(validate.rules).repeated = {max_items: 10}];
+
+  // 任务类型
+  string job_type = 13 [(validate.rules).string = {max_len: 63}];
+
+  // 优先级
+  string priority = 14 [(validate.rules).string = {max_len: 31}];
+
+  // 队列
+  string queue_id = 15 [(validate.rules).string = {max_len: 63}];
+}
+
+// ListBatchJobsResponse 批量任务列表响应
+message ListBatchJobsResponse {
+  // 分页信息
+  aipilot.v2.common.PagingInfo paging = 1;
+
+  // 批量任务列表
+  repeated BatchJobListResponse job_list = 2;
+}
+
+// BatchJobDetailResponse 批量任务详情响应
+message BatchJobListResponse {
+  // 批量任务的创建时间
+  string created_at = 1;
+
+  // 批量任务的更新时间
+  string updated_at = 2;
+
+  // 任务开始时间
+  string start_time = 3;
+
+  // 任务结束时间
+  string end_time = 4;
+
+  // 批量任务的用户ID
+  int64 user_id = 5;
+
+  // 用户名称
+  string user_name = 6;
+
+  // 批量任务所属的项目ID
+  string project_id = 7;
+
+  // 项目名称
+  string project_name = 8;
+
+  // 组织id
+  string organization_id = 9;
+
+  // 组织名称
+  string organization_name = 10;
+
+  // 批量服务名称
+  string job_name = 11;
+
+  // 任务类型, 当前支持类型: infer_offline (离线推理)
+  string job_type = 12;
+
+  // 批量服务当前状态
+  string status = 13;
+
+  // 队列ID
+  string queue_id = 14;
+
+  // 队列名称
+  string queue_name = 15;
+
+  // job id
+  string job_id = 16;
+}
+
+
+// CancelBatchJobRequest 取消批量任务请求
+message CancelBatchJobRequest {
+  // 请求头信息
+  aipilot.v2.common.Header header = 1;
+
+  // 批量任务ID列表
+  repeated string job_ids = 11 [(validate.rules).repeated = {min_items: 1, max_items: 100, items: {string: {uuid: true}}}];
+}
+
+// CancelBatchJobResponse 取消批量任务响应
+message CancelBatchJobResponse {
+  // 操作结果
+  bool success = 1;
+  // 失败的任务ID列表
+  repeated string failed_job_ids = 2;
+}
+
+// DeleteBatchJobRequest 删除批量任务请求
+message DeleteBatchJobRequest {
+  // 请求头信息
+  aipilot.v2.common.Header header = 1;
+
+  // 批量任务ID列表
+  repeated string job_ids = 11 [(validate.rules).repeated = {min_items: 1, max_items: 100, items: {string: {uuid: true}}}];
+}
+
+// DeleteBatchJobResponse 删除批量任务响应
+message DeleteBatchJobResponse {
+  // 操作结果
+  bool success = 1;
+  // 失败的任务ID列表
+  repeated string failed_job_ids = 2;
+}
+
+// DeleteBatchJobByIDRequest 通过ID删除单个批量任务请求
+message DeleteBatchJobByIDRequest {
+  // 请求头信息
+  aipilot.v2.common.Header header = 1;
+  
+  // 任务ID
+  string job_id = 2 [(validate.rules).string = {uuid: true}];
+}
