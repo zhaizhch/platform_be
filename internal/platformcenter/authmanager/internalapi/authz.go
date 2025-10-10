@@ -1,0 +1,211 @@
+package internalapi
+
+import (
+	"fmt"
+	"slices"
+
+	apicommon "gitlab.bjuci.io/platform-be/internal/api"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/dbmodel"
+	apipm "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
+
+	"gorm.io/gorm"
+)
+
+// this file defines some common permission check related functions that can be used by
+// other modules in platform-center API server
+
+// VerifyPermissionItem the permission item to verify, which includes the org-unit to check the permissions against
+// and the permission ids list
+// To get the permission's id, caller can get from the PermissionIDMap (iam_vars.go) with the PlatformPermission enum
+type VerifyPermissionItem struct {
+	// the target to verify the permissions against
+	OrgUnit apipm.OrgUnit
+	// the permission ids to check
+	PermissionIDs []int64
+}
+
+// LackedPermissionItem the lacked permission item which includes the org-unit and permission ids list and names list
+type LackedPermissionItem struct {
+	OrgUnit         apipm.OrgUnit
+	Permissions     []int64
+	PermissionNames []string
+}
+
+// VerifyPermissions verify if the user has the specified permissions
+// input params:
+//   - inManagementMode: specify whether check the user's permissions in management mode
+//   - failOnNonActive:  specify to "true" when caller want to treat the user do NOT have the permissions when the
+//     user is not active in the org-unit or org-unit is not active.
+//
+// return values:
+// - bool: return true when the user has all the provided permissions
+// - error: return error when failed to verify permissions
+// - []api.LackedPermissionItem: when the user lacks some permissions, return the lacked permission list
+func VerifyPermissions(
+	db *gorm.DB,
+	userID int64,
+	verifyPermissionList []VerifyPermissionItem,
+	inManagementMode bool,
+	failOnNonActive bool,
+) (bool, []*LackedPermissionItem, error) {
+	if db == nil || userID <= 0 || len(verifyPermissionList) == 0 {
+		return false, nil, fmt.Errorf("bad parameter, the db / userID / permissionList cannot be nil or empty")
+	}
+
+	lackedItems := make([]*LackedPermissionItem, 0, len(verifyPermissionList))
+	for _, permission := range verifyPermissionList {
+		if failOnNonActive {
+			active, err := apipm.IsOrgUnitActive(db, permission.OrgUnit)
+			if err != nil {
+				return false, nil, fmt.Errorf("failed on quering status of %s %v: %w",
+					permission.OrgUnit.Type, permission.OrgUnit.ID, err)
+			}
+			if !active {
+				// treat as no permission when the org-unit is inactive
+				lackedItems = append(lackedItems, &LackedPermissionItem{
+					OrgUnit:         permission.OrgUnit,
+					Permissions:     permission.PermissionIDs,
+					PermissionNames: getPermissionNamesFromIDs(permission.PermissionIDs),
+				})
+				continue
+			}
+		}
+		pass, lackedPermssions, err := verifyPermissionsOnOrgUnit(
+			db, userID, permission.OrgUnit, permission.PermissionIDs, inManagementMode)
+		if err != nil {
+			return false, nil, fmt.Errorf("failed on permissions query for user %d on %s %v: %w",
+				userID, permission.OrgUnit.Type, permission.OrgUnit.ID, err)
+		}
+		if !pass {
+			lackedItems = append(lackedItems, lackedPermssions)
+		}
+	}
+
+	if len(lackedItems) == 0 {
+		return true, nil, nil
+	}
+
+	return false, lackedItems, nil
+}
+
+// GetOrgUnitsUserHasPermission query the organizations and projects that the user has the specified permission
+// input param:
+//   - permissionID: the permission ID to check. To get the permission's id, caller can get from the
+//     PermissionIDMap (iam_vars.go) with the PlatformPermission enum
+//
+// return values:
+// - []OrgUnit: the list of organization ids and project ids that the user has the permission
+func GetOrgUnitsUserHasPermission(
+	db *gorm.DB,
+	userID int64,
+	permissionID int64,
+	inManagementMode bool,
+) ([]*apipm.OrgUnit, error) {
+	// get the roles which has the permission
+	roleIDs := getRolesHasPermission(permissionID)
+	if len(roleIDs) == 0 {
+		return nil, nil
+	}
+
+	if !inManagementMode {
+		// replace the management roles to correspond normal user roles
+		roleIDs = replaceManageRolesToNormalRoles(roleIDs)
+	}
+
+	orgUnits, err := apipm.GetUserOrgUnitsAsRole(db, userID, roleIDs)
+	if err != nil {
+		return nil, err
+	}
+
+	return orgUnits, nil
+}
+
+func verifyPermissionsOnOrgUnit(
+	db *gorm.DB,
+	userID int64,
+	orgUnit apipm.OrgUnit,
+	permissionList []int64,
+	inManagementMode bool,
+) (bool, *LackedPermissionItem, error) {
+	iamDB := dbmodel.NewIAMDB()
+	// get user's role ids in the orgUnit
+	roleIDs, err := iamDB.GetUserRoleList(db, userID, orgUnit.Type, orgUnit.ID)
+	if err != nil {
+		return false, nil, fmt.Errorf("fails on roles query: %w", err)
+	}
+
+	if len(roleIDs) == 0 {
+		return false, &LackedPermissionItem{
+			OrgUnit:         orgUnit,
+			Permissions:     permissionList,
+			PermissionNames: getPermissionNamesFromIDs(permissionList),
+		}, nil
+	}
+
+	if !inManagementMode {
+		// replace the management roles to correspond normal user roles
+		roleIDs = replaceManageRolesToNormalRoles(roleIDs)
+	}
+
+	// build the map of user's permission ids
+	permissionsMap := make(map[int64]bool)
+	for _, roleID := range roleIDs {
+		permissions := apicommon.RolePermissionsMap[roleID]
+		for _, permission := range permissions {
+			permissionsMap[permission] = true
+		}
+	}
+	// loop each permission to check and fill the lacked permission ids
+	lackedPermissionIDs := make([]int64, 0, len(permissionList))
+	for _, permissionIDToCheck := range permissionList {
+		if _, exist := permissionsMap[permissionIDToCheck]; !exist {
+			lackedPermissionIDs = append(lackedPermissionIDs, permissionIDToCheck)
+		}
+	}
+
+	if len(lackedPermissionIDs) != 0 {
+		return false, &LackedPermissionItem{
+			OrgUnit:         orgUnit,
+			Permissions:     lackedPermissionIDs,
+			PermissionNames: getPermissionNamesFromIDs(lackedPermissionIDs),
+		}, nil
+	}
+
+	return true, nil, nil
+}
+
+// replaceManageRolesToNormalRoles replace the management role to correspond normal user role
+func replaceManageRolesToNormalRoles(roleIDs []int64) []int64 {
+	resultRoleIDs := make([]int64, 0, len(roleIDs))
+	for _, roleID := range roleIDs {
+		switch roleID {
+		case apicommon.RoleIdMap[apicommon.PlatformRoleAdmin]:
+			continue
+		case apicommon.RoleIdMap[apicommon.OrganizationRoleAdmin]:
+			resultRoleIDs = append(resultRoleIDs, apicommon.RoleIdMap[apicommon.OrganizationRoleUser])
+		case apicommon.RoleIdMap[apicommon.ProjectRoleAdmin]:
+			resultRoleIDs = append(resultRoleIDs, apicommon.RoleIdMap[apicommon.ProjectRoleUser])
+		default:
+			resultRoleIDs = append(resultRoleIDs, roleID)
+		}
+	}
+	return resultRoleIDs
+}
+
+func getPermissionNamesFromIDs(permissionIDs []int64) []string {
+	permissionNames := make([]string, len(permissionIDs))
+	for index, permissionID := range permissionIDs {
+		permissionNames[index] = apicommon.PermissionInfoMap[permissionID].Name
+	}
+	return permissionNames
+}
+
+func getRolesHasPermission(permissionID int64) []int64 {
+	roleIDs := make([]int64, 0, len(apicommon.RolePermissionsMap))
+	for roleID, rolePermissions := range apicommon.RolePermissionsMap {
+		if slices.Contains(rolePermissions, permissionID) {
+			roleIDs = append(roleIDs, roleID)
+		}
+	}
+	return roleIDs
+}

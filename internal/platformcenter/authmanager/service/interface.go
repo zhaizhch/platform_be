@@ -14,7 +14,7 @@ type IAMService interface {
 	// CheckUserPass check user's password and return user's info if succeed
 	CheckUserPass(username, password string) (*api.User, *iamapi.AuthErr)
 	GetAllRoles() ([]*pb.RoleBasicInfo, error)
-	LoadBuildInRoles() error
+	LoadBuildInRolePermissions() error
 }
 
 type iamService struct {

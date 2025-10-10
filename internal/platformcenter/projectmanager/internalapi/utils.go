@@ -8,21 +8,21 @@ import (
 
 // EqualOrgUnitSlice verify if the two OrgUnit slice contain exact same elements
 // the order of elements is insensitive
-func EqualOrgUnitSlice(a, b []OrgUnit) bool {
+func EqualOrgUnitSlice(a, b []*OrgUnit) bool {
 	if len(a) != len(b) {
 		return false
 	}
 
 	counts := make(map[OrgUnit]int, len(a))
 	for _, t := range a {
-		counts[t]++
+		counts[*t]++
 	}
 
 	for _, t := range b {
-		if counts[t] <= 0 {
+		if counts[*t] <= 0 {
 			return false
 		}
-		counts[t]--
+		counts[*t]--
 	}
 
 	return true

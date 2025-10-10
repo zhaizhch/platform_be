@@ -496,3 +496,58 @@ func GetUserLocatedOrgUnitTree(
 	}
 	return nil, fmt.Errorf("bad db or userID parameter")
 }
+
+// GetUserOrgUnitsAsRole get the organizations and projects list in
+// which the specified user located and with specified roles
+func GetUserOrgUnitsAsRole(
+	db *gorm.DB,
+	userID int64,
+	roleIDs []int64,
+) ([]*OrgUnit, error) {
+	if db != nil && userID > 0 && len(roleIDs) > 0 {
+		var orgUnits []*OrgUnit
+		dbModel := dbmodel.NewDBModel(db)
+
+		userOrganizations, _, err := dbModel.GetUserLocatedOrganizations(userID, &api.UserInOrgUnitQuery{
+			Paging: types.Paging{
+				Page:     -1,
+				PageSize: -1,
+			},
+			UserAsRoles: roleIDs,
+		}, false)
+		if err != nil {
+			return nil, fmt.Errorf("failed on query user %d located organizations: %w", userID, err)
+		}
+		if len(userOrganizations) > 0 {
+			orgUnits = make([]*OrgUnit, len(userOrganizations))
+			for index, userOrganization := range userOrganizations {
+				orgUnits[index] = &OrgUnit{
+					Type: apicommon.Organization,
+					ID:   userOrganization.ID,
+				}
+			}
+		}
+
+		userProjects, _, err := dbModel.GetUserLocatedProjects(userID, &api.UserInOrgUnitQuery{
+			Paging: types.Paging{
+				Page:     -1,
+				PageSize: -1,
+			},
+			UserAsRoles: roleIDs,
+		}, false)
+		if err != nil {
+			return nil, fmt.Errorf("failed on query user %d located projects: %w", userID, err)
+		}
+		if len(userProjects) > 0 {
+			for _, userProject := range userProjects {
+				orgUnits = append(orgUnits, &OrgUnit{
+					Type: apicommon.Project,
+					ID:   userProject.ID,
+				})
+			}
+		}
+
+		return orgUnits, nil
+	}
+	return nil, fmt.Errorf("bad db or userID or roleIDs parameter")
+}

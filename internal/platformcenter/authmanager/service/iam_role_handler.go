@@ -36,8 +36,8 @@ func (iams *iamService) GetAllRoles() ([]*pb.RoleBasicInfo, error) {
 	return result, nil
 }
 
-// LoadBuildInUsersAndRoles load the build-in oles during startup stage
-func (iams *iamService) LoadBuildInRoles() error {
+// LoadBuildInUsersAndRoles load the build-in roles during startup stage
+func (iams *iamService) LoadBuildInRolePermissions() error {
 	rolesInDB, err := iams.GetAllRoles()
 	if err != nil {
 		return fmt.Errorf("failed to get all roles: %w", err)
@@ -52,5 +52,35 @@ func (iams *iamService) LoadBuildInRoles() error {
 			}
 		}
 	}
+
+	permissions, err := iams.IAMDB.GetPermissionList(iams.DB, nil)
+	if err != nil {
+		return fmt.Errorf("failed to get all permissions: %w", err)
+	}
+	// fill the permissions in global params
+	for _, permissionInDB := range permissions {
+		commonapi.PermissionInfoMap[permissionInDB.ID] = &pb.PermissionInfo{
+			Id:          permissionInDB.ID,
+			Name:        permissionInDB.Name,
+			DisplayName: permissionInDB.DisplayName,
+			Description: permissionInDB.Description,
+		}
+		// fill the map from PlatformPermission to actual id in DB
+		for permissionIDKey := range commonapi.PermissionNameMap {
+			if permissionInDB.Name == permissionIDKey.String() {
+				commonapi.PermissionIDMap[permissionIDKey] = permissionInDB.ID
+			}
+		}
+	}
+
+	// fill the permission ids for all roles
+	for roleID := range commonapi.RoleInfoMap {
+		permissionIDs, err := iams.IAMDB.GetRolePermissions(iams.DB, roleID)
+		if err != nil {
+			return fmt.Errorf("failed to get role permissions: %w", err)
+		}
+		commonapi.RolePermissionsMap[roleID] = permissionIDs
+	}
+
 	return nil
 }

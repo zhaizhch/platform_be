@@ -26,3 +26,34 @@ CREATE TABLE IF NOT EXISTS roles (
                        deleted_at TIMESTAMP,
                        UNIQUE (name)
 );
+CREATE INDEX IF NOT EXISTS idx_roles_name ON roles (name) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_roles_type ON roles (role_type) WHERE deleted_at IS NULL;
+
+
+CREATE TABLE IF NOT EXISTS permissions(
+    id BIGSERIAL PRIMARY KEY,
+    name varchar(63) NOT NULL,
+    "display_name" varchar(127),
+    "description" TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    deleted_at TIMESTAMP,
+    UNIQUE (name)
+);
+CREATE INDEX IF NOT EXISTS idx_permissions_name ON permissions (name) WHERE deleted_at IS NULL;
+
+CREATE TABLE IF NOT EXISTS role_permissions (
+    id BIGSERIAL PRIMARY KEY,
+    role_id BIGINT NOT NULL REFERENCES roles(id) ON DELETE CASCADE,
+    permission_id BIGINT NOT NULL REFERENCES permissions(id) ON DELETE CASCADE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    deleted_at TIMESTAMP,
+    UNIQUE (role_id, permission_id)
+);
+CREATE INDEX IF NOT EXISTS idx_role_permissions_roleid ON role_permissions(role_id) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_role_permissions_ermissionid  ON role_permissions(permission_id) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_role_permissions_roleid_permissionid ON role_permissions(role_id, permission_id) WHERE deleted_at IS NULL;
+
+
+

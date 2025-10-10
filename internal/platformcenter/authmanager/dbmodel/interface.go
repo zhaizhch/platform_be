@@ -3,6 +3,7 @@ package dbmodel
 
 import (
 	apicommon "gitlab.bjuci.io/platform-be/internal/api"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
 
 	"gorm.io/gorm"
@@ -18,6 +19,14 @@ type IAMDB interface {
 		users []*apicommon.SimplifiedUserInfo, err error)
 
 	GetRoleList(db *gorm.DB, queryParam *api.RoleQuery) ([]*api.Role, int64, error)
+	GetUserRoleList(
+		db *gorm.DB,
+		userID int64,
+		peerType string,
+		peerID types.UUID,
+	) ([]int64, error)
+	GetPermissionList(db *gorm.DB, queryParam *api.PermissionQuery) (permissions []*api.Permission, err error)
+	GetRolePermissions(db *gorm.DB, roleID int64) ([]int64, error)
 }
 
 type iamDB struct{}

@@ -20,7 +20,7 @@ func Init(db *gorm.DB) error {
 	}
 
 	iamSrv = service.New(db)
-	if err := iamSrv.LoadBuildInRoles(); err != nil {
+	if err := iamSrv.LoadBuildInRolePermissions(); err != nil {
 		return err
 	}
 
