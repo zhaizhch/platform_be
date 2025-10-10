@@ -126,7 +126,7 @@ message DeleteQuotaRequest{ // 删除配额请求
     string entity_id = 11[(validate.rules).string = {uuid: true, ignore_empty: false}]; // 实体id;
     aipilot.v2.common.UserStorageInfo user_info = 12;
   }
-  string entity_type = 13[ (validate.rules).string = {in : [ "platform", "organization", "project", "queue" ]} ];
+  string entity_type = 13[ (validate.rules).string = {in : [ "platform", "organization", "project", "queue", "user" ]} ];
   string organization_id = 14 [(validate.rules).string = {uuid: true, ignore_empty: true}]; // 组织ID
   bool delete_computing_quota = 15; // 是否删除计算配额
   bool delete_storage_quota = 16; // 是否删除存储配额

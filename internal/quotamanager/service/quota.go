@@ -165,8 +165,8 @@ func (s *QuotaManagerService) DeleteQuota(ctx context.Context,
 	req *pb.DeleteQuotaRequest,
 ) (*emptypb.Empty, error) {
 	// 收到请求就把它加入到retry里面，然后一直重试
-	if (req.EntityType == string(commonapi.Project) || req.EntityType == string(commonapi.Queue) ||
-		req.EntityType == string(commonapi.User)) &&
+	if (req.EntityType == commonapi.Project ||
+		req.EntityType == commonapi.User) &&
 		req.OrganizationId == "" {
 		return nil, errors.NewRPCError(codes.InvalidArguments,
 			"organization_id is required when entity_type is project or queue")
@@ -181,15 +181,15 @@ func (s *QuotaManagerService) ListQuotaTree(ctx context.Context,
 ) (*pbcenter.ListQuotaResponse, error) {
 	// validate query params
 	if req.EntityType != "" &&
-		req.EntityType != string(commonapi.Platform) &&
-		req.EntityType != string(commonapi.Organization) {
+		req.EntityType != commonapi.Platform &&
+		req.EntityType != commonapi.Organization {
 		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid entity_type: %v", req.EntityType)
 	}
-	if req.EntityType != string(commonapi.Platform) && req.EntityId == "" {
+	if (req.EntityType != commonapi.Platform && req.EntityType != "") && req.EntityId == "" {
 		return nil, errors.NewRPCError(codes.InvalidArguments,
 			"entity_id is required when entity_type is not platform")
 	}
-	if req.EntityType == string(commonapi.Platform) {
+	if req.EntityType == commonapi.Platform {
 		req.EntityId = commonapi.PlatformEntityID
 	}
 	return s.manager.ListQuotaTree(ctx, req)

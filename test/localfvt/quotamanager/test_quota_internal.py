@@ -322,6 +322,7 @@ class TestQuotaGrpcManager:
         assert response.storage_quota.asset_quota.total_quota == 800
 
 
+    @pytest.mark.smoke
     def test_user_storage_quota(self, ctx):
         platformcenter = ctx.grpc_server("PlatformCenter")
         platformcenter.start()
@@ -391,6 +392,115 @@ class TestQuotaGrpcManager:
         assert len(response.storage_quota_map) == 1
         assert response.storage_quota_map[5].development_storage_quota_gib== 50
         assert response.storage_quota_map[5].asset_storage_quota_gib== 100
+
+        # put storage quota usage
+        put_request = quota_manager_pb2.StorageQuotaUsageRequest(
+            storage_quota_usage_list =[
+                quota_meta_pb2.StorageQuotaUsage(
+                    user_info=quota_meta_pb2.UserStorageInfo(
+                        user_id=5,
+                        project_id=project_id,
+                    ),
+                    asset_type="data",
+                    asset_id=str(uuid.uuid4()),
+                    usage_gib=50,
+                ),
+                quota_meta_pb2.StorageQuotaUsage(
+                    user_info=quota_meta_pb2.UserStorageInfo(
+                        user_id=5,
+                        project_id=project_id,
+                    ),
+                    asset_type="image",
+                    asset_id=str(uuid.uuid4()),
+                    usage_gib=50,
+                ),
+                quota_meta_pb2.StorageQuotaUsage(
+                    user_info=quota_meta_pb2.UserStorageInfo(
+                        user_id=5,
+                        project_id=project_id,
+                    ),
+                    asset_type="model",
+                    asset_id=str(uuid.uuid4()),
+                    usage_gib=50,
+                ),
+            ]
+        )
+        response = grpc_client.PutStorageQuotaUsage(put_request)
+        assert len(response.items) == 3, str(response)
+        assert getattr(response.items[0], "pass") is True
+        assert getattr(response.items[1], "pass") is True
+        assert getattr(response.items[2], "pass") is False
+
+        # delete quota
+        delete_request = quota_manager_pb2.DeleteQuotaRequest(
+            user_info=quota_meta_pb2.UserStorageInfo(
+                user_id=5,
+                project_id=project_id,
+            ),
+            entity_type = "user",
+            organization_id="a1b2c3d4-e5f6-4890-abcd-ef1234567890",
+            delete_computing_quota = True,
+            delete_storage_quota = True,
+        )
+        response = grpc_client.DeleteQuota(delete_request)
+        assert type(response).__name__ == 'Empty', str(response)
+
+        # 查询该用户的存储配额
+        time.sleep(2)
+        response = grpc_client.ListUserStorageQuota(request)
+        assert len(response.storage_quota_map) == 0
+
+        # list quota tree
+        list_request = quota_center_pb2.GetQuotaRequest()
+        response = grpc_client.ListQuotaTree(list_request)
+        print(response)
+        assert response.entity_type == "platform"
+        assert len(response.children) == 2
+        assert response.quota.computing_quota_map["V100-1"].accelerator_package.machine_model == "V100-1"
+        assert response.quota.computing_quota_map["V100-1"].priority_quota_map["high"].accelerator_count == 12
+        assert response.quota.computing_quota_map["V100-1"].priority_quota_map["guaranteed"].accelerator_count == 24
+        assert response.quota.computing_quota_map["V100-1"].priority_quota_map["nonguaranteed"].accelerator_count == 12
+        assert response.quota.computing_quota_map["A100-1"].accelerator_package.machine_model == "A100-1"
+        assert response.quota.computing_quota_map["A100-1"].priority_quota_map["high"].accelerator_count == 8
+        assert response.quota.computing_quota_map["A100-1"].priority_quota_map["guaranteed"].accelerator_count == 16
+        assert response.quota.computing_quota_map["A100-1"].priority_quota_map["nonguaranteed"].accelerator_count == 8
+        assert response.quota.computing_quota_map["A100-2"].accelerator_package.machine_model == "A100-2"
+        assert response.quota.computing_quota_map["A100-2"].priority_quota_map["high"].accelerator_count == 8
+        assert response.quota.computing_quota_map["A100-2"].priority_quota_map["guaranteed"].accelerator_count == 16
+        assert response.quota.computing_quota_map["A100-2"].priority_quota_map["nonguaranteed"].accelerator_count == 8
+        assert response.quota.storage_quota.development_quota.total_quota == 5000
+        assert response.quota.storage_quota.asset_quota.total_quota == 10000
+        assert response.quota.storage_quota.development_quota.share_quota == 1000
+        assert response.quota.storage_quota.asset_quota.share_quota == 2000
+        org1 = response.children[0]
+        assert org1.entity_type == "organization"
+        assert len(org1.children) == 2
+        org2 = response.children[1]
+        assert org2.entity_type == "organization"
+        assert len(org2.children) == 2
+        proj1 = org1.children[0]
+        assert proj1.entity_type == "project"
+        assert len(proj1.children) == 0
+        # 如果参数不为空，则返回两层的数据
+        list_request2 = quota_center_pb2.GetQuotaRequest(
+            entity_type="platform",
+        )
+        response = grpc_client.ListQuotaTree(list_request2)
+        assert response.entity_type == "platform"
+        assert len(response.children) == 2
+        assert len(response.children[0].children) == 0
+        assert len(response.children[1].children) == 0
+
+        list_request3 = quota_center_pb2.GetQuotaRequest(
+            entity_type="organization",
+            entity_id="a1b2c3d4-e5f6-4890-abcd-ef1234567890"
+        )
+        response = grpc_client.ListQuotaTree(list_request3)
+        assert response.entity_type == "organization"
+        assert len(response.children) == 2
+
+
+
 
     @pytest.mark.smoke
     def test_list_computing_quota(self,ctx):

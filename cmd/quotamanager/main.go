@@ -119,5 +119,6 @@ func main() {
 		"service-port", args.ServicePort,
 		"monitor-port", args.MonitorPort,
 	).Info("start arguments")
+	quotaServer.Init()
 	quotaServer.Serve()
 }
