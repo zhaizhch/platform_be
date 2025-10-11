@@ -6,10 +6,13 @@ import (
 	api2 "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
 	"gitlab.bjuci.io/platform-be/internal/quotamanager/cache/node"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbcenter "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
+
+	"go.uber.org/zap"
 )
 
 // ListQuotaTree 列出配额树.
@@ -30,6 +33,7 @@ func (m *InternalQuotaManager) ListQuotaTree(ctx context.Context,
 		entityIntType := api2.EntityStringToIntMap[api2.EntityType(request.EntityType)] + 1
 		response = m.buildQuotaTreeResponse(ctx, computingNode, nil, entityIntType)
 	}
+	m.updateQuotaTreeEntityInfo(response)
 	return response, nil
 }
 
@@ -49,12 +53,9 @@ func (m *InternalQuotaManager) buildQuotaTreeResponse(ctx context.Context,
 		return nil
 	}
 	// 1. 获取实体的基本信息和计算配额信息
-	// TODO:zhaizhicheng 从PM处获取entityname和entitystatus
-	var entityName, entityStatus string
 	response := &pbcenter.ListQuotaResponse{
-		EntityName:   entityName,
-		EntityStatus: entityStatus,
-		EntityType:   string(api2.EntityIntToStringMap[computingQuotaNode.GetEntityIntType()]),
+		EntityType: api2.EntityIntToStringMap[computingQuotaNode.GetEntityIntType()],
+		EntityId:   computingQuotaNode.GetID().String(),
 		Quota: &pbcenter.QuotaResponse{
 			ComputingQuotaMap: computingQuotaNode.GetQuota().ToPbComputingQuota(),
 		},
@@ -110,4 +111,54 @@ func (m *InternalQuotaManager) buildQuotaTreeResponse(ctx context.Context,
 	}
 	logger.Infof("build quota tree response: %v", wholeResponse)
 	return wholeResponse
+}
+
+func (m *InternalQuotaManager) updateQuotaTreeEntityInfo(quotaTree *pbcenter.ListQuotaResponse) {
+	var orgUnits []*internalapi.OrgUnit
+	orgUnits = getOrgUnits(quotaTree, orgUnits)
+	if len(orgUnits) == 0 {
+		return
+	}
+	orgUnitMap, badIDs, err := internalapi.GetOrgUnitsWithIDs(m.db, orgUnits, false)
+	if err != nil || len(badIDs) > 0 {
+		zap.S().Errorf("get org units from pm failed: err=%v, badIDs=%v", err, badIDs)
+	}
+	updateEntityNameAndStatus(quotaTree, orgUnitMap)
+}
+
+func getOrgUnits(quotaTree *pbcenter.ListQuotaResponse,
+	orgUnits []*internalapi.OrgUnit,
+) []*internalapi.OrgUnit {
+	if quotaTree == nil {
+		return orgUnits
+	}
+	if quotaTree.EntityType == api2.EntityIntToStringMap[api2.EntityIntOrganization] ||
+		quotaTree.EntityType == api2.EntityIntToStringMap[api2.EntityIntProject] {
+		orgUnits = append(orgUnits, &internalapi.OrgUnit{
+			Type: quotaTree.EntityType,
+			ID:   types.MustParseUUIDContainEmptyStr(quotaTree.EntityId),
+		})
+	}
+	for _, child := range quotaTree.Children {
+		orgUnits = getOrgUnits(child, orgUnits)
+	}
+	return orgUnits
+}
+
+func updateEntityNameAndStatus(quotaTree *pbcenter.ListQuotaResponse,
+	orgUnitMap map[string]*internalapi.OrgUnitInTree,
+) {
+	if quotaTree == nil {
+		return
+	}
+	if orgUnit, exists := orgUnitMap[quotaTree.EntityId]; exists {
+		quotaTree.EntityName = orgUnit.Name
+		quotaTree.EntityStatus = orgUnit.Status
+	} else if quotaTree.EntityType != api2.Platform { // TODO: 平台名称和状态后续从配置表获取
+		zap.S().Errorf("cannot find related related entity: entityID=%s, entityType: %s",
+			quotaTree.EntityId, quotaTree.EntityType)
+	}
+	for _, child := range quotaTree.Children {
+		updateEntityNameAndStatus(child, orgUnitMap)
+	}
 }

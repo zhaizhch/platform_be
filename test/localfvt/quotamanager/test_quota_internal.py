@@ -472,11 +472,17 @@ class TestQuotaGrpcManager:
         org1 = response.children[0]
         assert org1.entity_type == "organization"
         assert len(org1.children) == 2
+        assert org1.entity_name == "组织1" or org1.entity_name == "组织2" # 顺序不确定
+        assert org1.entity_status == "active"
         org2 = response.children[1]
         assert org2.entity_type == "organization"
+        assert org2.entity_name == "组织1" or org2.entity_name == "组织2" # 顺序不确定
+        assert org2.entity_status == "active"
         assert len(org2.children) == 2
         proj1 = org1.children[0]
         assert proj1.entity_type == "project"
+        assert proj1.entity_name == "项目A" or proj1.entity_name == "项目B" # 顺序不确定
+        assert proj1.entity_status == "active"
         assert len(proj1.children) == 0
         # 如果参数不为空，则返回两层的数据
         list_request2 = quota_center_pb2.GetQuotaRequest(
@@ -495,9 +501,6 @@ class TestQuotaGrpcManager:
         response = grpc_client.ListQuotaTree(list_request3)
         assert response.entity_type == "organization"
         assert len(response.children) == 2
-
-
-
 
     @pytest.mark.smoke
     def test_list_computing_quota(self,ctx):
