@@ -108,7 +108,7 @@ CREATE TABLE IF NOT EXISTS user_relation_roles (
     id UUID PRIMARY KEY,
     -- 由于所有业务逻辑删除目前均为软删，ON DELETE CASCADE在业务逻辑执中不起实际作用
     user_peer_relation_id UUID NOT NULL REFERENCES user_peer_relations(id) ON DELETE CASCADE,
-    role_id BIGINT NOT NULL REFERENCES roles(id),
+    role_id BIGINT NOT NULL REFERENCES roles(id) ON DELETE CASCADE,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     deleted_at TIMESTAMP,

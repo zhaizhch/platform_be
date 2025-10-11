@@ -6,22 +6,125 @@ from test.localfvt.utils import header
 
 class TestQuotaManager:
 
-    @pytest.mark.skip(reason="create quota is not supported yet")
-    def test_quota_service(self, ctx):
+    @pytest.mark.smoke
+    def test_quota(self, ctx):
         """ quota Manager external RESTful verify test """
         platformcenter = ctx.grpc_server("PlatformCenter")
         ctx.start_all()
-
         client = platformcenter.client(endpoint="restful")
 
-        project_id = 1  # Assuming a project ID is required for the request
-        req_body = {"entity_type": "project",
-                    "entity_id": project_id}
-
+        # get project quota
+        project_id = "b2c3d4e5-f6a7-4891-bcde-f23456789012"
         basic_auth_header = header.get_basic_auth_header("admin","admin")
-        status, _, res_body = client.post("/api/v2/quota", body=req_body, headers=basic_auth_header)
-        print(res_body)
+        status, _, res_body = client.get(f"/api/v2/quota?entity_type=project&entity_id={project_id}", headers=basic_auth_header)
         assert status == 200
+        assert vars(vars(res_body.quota.computing_quota_map)["A100-1"].priority_quota_map)["high"].accelerator_count == 8
+        assert vars(vars(res_body.quota.computing_quota_map)["A100-1"].priority_quota_map)["guaranteed"].accelerator_count == 16
+        assert vars(vars(res_body.quota.computing_quota_map)["A100-1"].priority_quota_map)["nonguaranteed"].accelerator_count == 8
+        # get platform quota, don;t need entity_id
+        status, _, res_body = client.get(f"/api/v2/quota?entity_type=platform", headers=basic_auth_header)
+        assert status == 200
+        assert vars(vars(res_body.quota.computing_quota_map)["A100-1"].priority_quota_map)["high"].accelerator_count == 8
+        assert vars(vars(res_body.quota.computing_quota_map)["A100-1"].priority_quota_map)["guaranteed"].accelerator_count == 16
+        assert vars(vars(res_body.quota.computing_quota_map)["A100-1"].priority_quota_map)["nonguaranteed"].accelerator_count == 8
+        assert res_body.quota.storage_quota.development_quota.total_quota == "5000"
+        assert res_body.quota.storage_quota.asset_quota.total_quota == "10000"
+        # get queue's quota
+        queue_id = "c3d4e5f6-a7b8-4901-cdef-345678901234"
+        status, _, res_body = client.get(f"/api/v2/quota?entity_type=queue&entity_id={queue_id}", headers=basic_auth_header)
+        assert status == 200
+        assert vars(vars(res_body.quota.computing_quota_map)["A100-1"].priority_quota_map)["high"].accelerator_count == 8
+        assert vars(vars(res_body.quota.computing_quota_map)["A100-1"].priority_quota_map)["guaranteed"].accelerator_count == 16
+        assert vars(vars(res_body.quota.computing_quota_map)["A100-1"].priority_quota_map)["nonguaranteed"].accelerator_count == 8
+        # update queue's computing quota
+        req_body= {
+            "entity_type": "queue",
+            "entity_id": "c3d4e5f6-a7b8-4901-cdef-345678901234",
+            "computing_quota_items": [
+                {
+                    "priority": "high",
+                    "resource_spec": {
+                        "machine_model": "A100-1",
+                        "cpu_cores": 240,
+                        "host_mem_mib": 64000,
+                        "accelerator_count": 8
+                    }
+                },
+                {
+                    "priority": "guaranteed",
+                    "resource_spec": {
+                        "machine_model": "A100-1",
+                        "cpu_cores": 240,
+                        "host_mem_mib": 64000,
+                        "accelerator_count": 8
+                    }
+                },
+                {
+                    "priority": "nonguaranteed",
+                    "resource_spec": {
+                        "machine_model": "A100-1",
+                        "cpu_cores": 240,
+                        "host_mem_mib": 64000,
+                        "accelerator_count": 8
+                    }
+                },
+            ]
+        }
+        status, _, res_body = client.put("/api/v2/computing_quota", body=req_body, headers=basic_auth_header)
+        assert status == 200
+
+        # 验证是否修改成功
+        status, _, res_body = client.get(f"/api/v2/quota?entity_type=queue&entity_id={queue_id}", headers=basic_auth_header)
+        assert status == 200
+        assert vars(vars(res_body.quota.computing_quota_map)["A100-1"].priority_quota_map)["high"].accelerator_count == 8
+        assert vars(vars(res_body.quota.computing_quota_map)["A100-1"].priority_quota_map)["guaranteed"].accelerator_count == 8 # 这里被修改为了8
+        assert vars(vars(res_body.quota.computing_quota_map)["A100-1"].priority_quota_map)["nonguaranteed"].accelerator_count == 8
+
+        # update platform storage quota
+        req_body= {
+            "entity_type": "platform",
+            "storage_quota": {
+                "development_quota": {
+                    "total_quota": 6000,
+                    "share_quota": 2000
+                },
+                "asset_quota": {
+                    "total_quota": 12000,
+                    "share_quota": 3000
+                }
+            }
+        }
+        status, _, res_body = client.put("/api/v2/storage_quota", body=req_body, headers=basic_auth_header)
+        assert status == 200
+        # verify
+        status, _, res_body = client.get(f"/api/v2/quota?entity_type=platform", headers=basic_auth_header)
+        assert status == 200
+        assert res_body.quota.storage_quota.development_quota.total_quota == "6000" # 修改之前是5000
+        assert res_body.quota.storage_quota.asset_quota.total_quota == "12000" # 修改之前是10000
+
+        # get available quota
+        status, _, res_body = client.get("/api/v2/available_quota?entity_type=platform", headers=basic_auth_header)
+        assert status == 200
+        assert vars(res_body.computing_quota_map)["A100-1"].accelerator_package.machine_model == "A100-1"
+        assert vars(res_body.computing_quota_map)["A100-1"].accelerator_package.accelerator_count == 1
+        assert vars(res_body.computing_quota_map)["A100-1"].accelerator_package.cpu_cores == 30
+        assert vars(res_body.computing_quota_map)["A100-1"].accelerator_package.host_mem_mib == "8000"
+        assert res_body.storage_quota.asset_quota.total_quota == "1000"
+
+        # list quota tree
+        status, _, res_body = client.get("/api/v2/quota/tree", headers=basic_auth_header)
+        assert status == 200
+        assert res_body.entity_type == "platform"
+        assert vars(vars(res_body.quota.computing_quota_map)["A100-1"].priority_quota_map)["high"].accelerator_count == 8
+        assert len(res_body.children) == 2
+        assert res_body.children[0].entity_type == "organization"
+        assert len(res_body.children[0].children) == 2
+        assert res_body.children[0].children[0].entity_type == "project"
+
+        #  查询套餐
+        status, _, res_body = client.get("/api/v2/accelerator_package",  headers=basic_auth_header)
+        assert status == 200
+        assert len(res_body.items) == 3
 
     @pytest.mark.smoke
     def test_list_physical_machines(self, ctx):
@@ -39,7 +142,6 @@ class TestQuotaManager:
 
         basic_auth_header = header.get_basic_auth_header("admin","admin")
         status, _, res_body = client.get("/api/v2/physical_machine_model",  headers=basic_auth_header)
-        print(res_body)
         assert status == 200
 
         req_body= {
@@ -51,10 +153,8 @@ class TestQuotaManager:
             ],
         }
         status, _, res_body = client.put("/api/v2/physical_machine_model", body=req_body,  headers=basic_auth_header)
-        print(res_body)
         assert status == 200
 
         status, _, res_body = client.get("/api/v2/physical_machine_model",  headers=basic_auth_header)
-        print(res_body)
         assert status == 200
         assert res_body.items[0].machine_count==11
