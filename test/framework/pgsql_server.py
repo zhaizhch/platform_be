@@ -213,9 +213,9 @@ class PgsqlDatabase(instance.Instance, instance.Resetable):
         fk_infos = self.execute(query_sql)
         for fk_info in fk_infos:
             for_table_name, ref_table_name = fk_info
-            if for_table_name not in deps:
-                deps[for_table_name] = set()
-            deps[for_table_name].add(ref_table_name)
+            if ref_table_name not in deps:
+                deps[ref_table_name] = set()
+            deps[ref_table_name].add(for_table_name)
 
         query_sql = """SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'"""
         result = self.execute(query_sql)
