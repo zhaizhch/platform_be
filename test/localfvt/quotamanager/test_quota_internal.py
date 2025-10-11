@@ -199,7 +199,6 @@ class TestQuotaGrpcManager:
 
         basic_auth_header = header.get_basic_auth_header("admin","admin")
         status, _, res_body = client.get(f"/api/v2/quota?entity_type=queue&entity_id={queue_id}", headers=basic_auth_header)
-        print(res_body)
         assert status == 200
         assert vars(vars(res_body.quota.computing_quota_map)["A100-1"].priority_quota_map)["high"].accelerator_count == 8
         assert vars(vars(res_body.quota.computing_quota_map)["A100-1"].priority_quota_map)["guaranteed"].accelerator_count == 16
@@ -249,7 +248,6 @@ class TestQuotaGrpcManager:
         assert response.id == queue_id, str(response)
 
         status, _, res_body = client.get(f"/api/v2/quota?entity_type=queue&entity_id={queue_id}", headers=basic_auth_header)
-        print(res_body)
         assert status == 200
         assert vars(vars(res_body.quota.computing_quota_map)["A100-1"].priority_quota_map)["high"].accelerator_count == 8
         assert vars(vars(res_body.quota.computing_quota_map)["A100-1"].priority_quota_map)["guaranteed"].accelerator_count == 8
@@ -453,7 +451,6 @@ class TestQuotaGrpcManager:
         # list quota tree
         list_request = quota_center_pb2.GetQuotaRequest()
         response = grpc_client.ListQuotaTree(list_request)
-        print(response)
         assert response.entity_type == "platform"
         assert len(response.children) == 2
         assert response.quota.computing_quota_map["V100-1"].accelerator_package.machine_model == "V100-1"
@@ -524,7 +521,6 @@ class TestQuotaGrpcManager:
 
         response = grpc_client.ListComputingQuota(request)
         assert response is not None, str(response)
-        print(response)
         assert response.entity_quota_map["c3d4e5f6-a7b8-4901-cdef-345678901234"] is not None, str(response)
         assert response.entity_quota_map["c3d4e5f6-a7b8-4901-cdef-345678901234"].quota.computing_quota_map["A100-1"].priority_quota_map["high"].accelerator_count == 8
         assert response.entity_quota_map["c3d4e5f6-a7b8-4901-cdef-345678901234"].quota.computing_quota_map["A100-1"].priority_quota_map["high"].cpu_cores == 240
