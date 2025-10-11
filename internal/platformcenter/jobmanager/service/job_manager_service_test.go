@@ -11,7 +11,9 @@ import (
 	"testing"
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
+	"gitlab.bjuci.io/platform-be/internal/common/controller/framework"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
+	"gitlab.bjuci.io/platform-be/internal/common/retryhandler"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/cache"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/service"
@@ -28,6 +30,7 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	k8sapps "k8s.io/api/apps/v1"
 	k8score "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/util/wait"
 )
 
 var (
@@ -39,10 +42,16 @@ var (
 func TestMain(m *testing.M) {
 	ctx = context.Background()
 	svc = &JobManagerService{}
+	setupControllers()
 	svc.internalJMClient = setupGRPC()
 
 	exitCode := m.Run()
 	os.Exit(exitCode)
+}
+
+func setupControllers() {
+	_ = retryhandler.GetInstance().Initialize(&framework.ControllerOption{})
+	retryhandler.GetInstance().Run(wait.NeverStop)
 }
 
 func setupGRPC() internalpb.JobManagerServiceClient {
@@ -51,7 +60,7 @@ func setupGRPC() internalpb.JobManagerServiceClient {
 
 	// start server
 	grpcServer := grpc.NewServer(grpc.UnaryInterceptor(grpc_validator.UnaryServerInterceptor()))
-	svc := service.NewJobManagerService()
+	svc := service.NewJobManagerService(nil)
 	internalpb.RegisterJobManagerServiceServer(grpcServer, svc)
 	//nolint:noctx // test
 	listen, err := net.Listen("tcp", ":8090")

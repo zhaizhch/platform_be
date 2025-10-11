@@ -1,14 +1,12 @@
-import time
-import sys
 import uuid
-
+import sys
 import pytest
-
-from test.localfvt.utils import header
 import grpc
 from grpc import StatusCode
+import time
+from test.localfvt.utils import header
 
-class TestJobManager:
+class TestJobGrpcManager:
 
     @pytest.fixture(scope="module")
     def module_data(self):
@@ -78,6 +76,254 @@ class TestJobManager:
                 ]
             )
         }
+
+    @pytest.mark.smoke
+    def test_create_get_list_job(self, ctx, module_data, platform_auth_headers):
+        """ job manager grpc service verify test """
+
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+        jobmanager = ctx.grpc_server("JobManagerServer")
+        jobmanager.start()
+
+        client = platformcenter.client(endpoint="grpc", service="JobManagerService")
+
+        import aipilot.v2.platformcenter.jobmanager.job_pb2 as job_pb2
+        import aipilot.v2.platformcenter.jobmanager.jobmanager_pb2 as jobmanager_pb2
+        import aipilot.v2.common.header_pb2 as header_pb2
+        import aipilot.v2.common.quota_meta_pb2 as quota_meta_pb2
+        import aipilot.v2.common.paging_pb2 as paging_pb2
+
+        header = module_data["header"]
+        job_meta = module_data["job_meta"]
+        job_spec = module_data["job_spec"]
+
+        #  先创建任务
+        request = jobmanager_pb2.CreateJobRequest(
+            header=header,
+            metadata=job_meta,
+            spec=job_spec
+        )
+        response = client.CreateJob(request)
+        assert len(response.id) > 0, str(response)
+        print(f"创建任务成功, jobID: {response.id}")
+
+        # 获取任务
+        job_id = response.id
+        request = jobmanager_pb2.GetJobRequest(
+            header=header,
+            id=job_id
+        )
+        response = client.GetJob(request)
+        assert response.job.metadata.id == job_id
+        assert response.job.status.state == 1  ## 1 == "PENDING"
+        assert response.job.metadata.resource_refs == job_meta.resource_refs
+        assert response.job.spec.job_quota_request_detail.quota_items[0].replica == 2
+        print(f"查询任务成功, jobID: {job_id}, k8sObjects: {response.job.spec.k8s_objects}")
+
+        # 检索任务
+        request = jobmanager_pb2.ListJobsRequest(
+            header=header_pb2.Header(
+                user=header_pb2.User(id=1001),
+                token="Basic YWRtaW46YWRtaW4=",
+            ),
+            paging=paging_pb2.PagingRequest(
+                page_size=1,
+                page=1,
+                sort="created_at",
+                order="desc",
+            ),
+            filters=jobmanager_pb2.JobFilters(
+                owner_id=job_meta.owner_id,
+                job_states=["PENDING"],
+                active_only=False,
+                workload_type=job_meta.workload_type,
+                workload_ids=[job_meta.workload_id],
+                organization_id=job_meta.organization_id,
+                project_id=job_meta.project_id,
+                queue_id=job_meta.queue_id,
+                cluster_id=job_meta.cluster_id,
+                priority=job_meta.priority,
+                ref_resource_id = job_meta.resource_refs[0].resource_id,
+                ref_resource_version_id = job_meta.resource_refs[0].version_id,
+                ids=[job_id],
+            ),
+            return_total=True
+        )
+        response = client.ListJobs(request)
+        assert len(response.jobs) == 1
+        resp_job = response.jobs[0]
+        print(f"检索任务成功, jobID: {resp_job.metadata.id}")
+
+    @pytest.mark.smoke
+    def test_scale_job(self, ctx, module_data):
+        """ job manager grpc service verify test """
+
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+        jobmanager = ctx.grpc_server("JobManagerServer")
+        jobmanager.start()
+
+        client = platformcenter.client(endpoint="grpc", service="JobManagerService")
+
+        import aipilot.v2.platformcenter.jobmanager.job_pb2 as job_pb2
+        import aipilot.v2.platformcenter.jobmanager.jobmanager_pb2 as jobmanager_pb2
+        import aipilot.v2.common.header_pb2 as header_pb2
+        import aipilot.v2.common.quota_meta_pb2 as quota_meta_pb2
+        import aipilot.v2.common.paging_pb2 as paging_pb2
+
+        header = module_data["header"]
+        job_meta = module_data["job_meta"]
+        job_spec = module_data["job_spec"]
+
+        #  先创建任务
+        request = jobmanager_pb2.CreateJobRequest(
+            header=header,
+            metadata=job_meta,
+            spec=job_spec
+        )
+        response = client.CreateJob(request)
+        assert len(response.id) > 0, str(response)
+        print(f"创建任务成功, jobID: {response.id}")
+
+        job_id = response.id
+        #  扩缩容任务
+        request = jobmanager_pb2.ScaleJobRequest(
+            header=header,
+            id=job_id,
+            spec=job_spec
+        )
+        # 注释掉状态迁移校验的情况已测试通过
+        try:
+            response = client.ScaleJob(request)
+        except grpc.RpcError as err:
+            print(f"扩缩容任务报错符合预期：{err}")
+            assert err.code() == StatusCode.FAILED_PRECONDITION
+
+    @pytest.mark.smoke
+    def test_stop_jobs(self, ctx, module_data):
+        """ job manager grpc service verify test """
+
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+        jobmanager = ctx.grpc_server("JobManagerServer")
+        jobmanager.start()
+
+        client = platformcenter.client(endpoint="grpc", service="JobManagerService")
+
+        import aipilot.v2.platformcenter.jobmanager.job_pb2 as job_pb2
+        import aipilot.v2.platformcenter.jobmanager.jobmanager_pb2 as jobmanager_pb2
+        import aipilot.v2.common.header_pb2 as header_pb2
+        import aipilot.v2.common.quota_meta_pb2 as quota_meta_pb2
+        import aipilot.v2.common.paging_pb2 as paging_pb2
+
+        header = module_data["header"]
+        job_meta = module_data["job_meta"]
+        job_spec = module_data["job_spec"]
+
+        #  先创建任务
+        request = jobmanager_pb2.CreateJobRequest(
+            header=header,
+            metadata=job_meta,
+            spec=job_spec
+        )
+        response = client.CreateJob(request)
+        assert len(response.id) > 0, str(response)
+        print(f"创建任务成功, jobID: {response.id}")
+
+        job_id = response.id
+        #  停止任务
+        request = jobmanager_pb2.StopJobsRequest(
+            header=header,
+            ids=[job_id],
+        )
+        response = client.StopJobs(request)
+        assert len(response.succeeded_ids) == 1
+        assert len(response.error.code) == 0
+
+    @pytest.mark.smoke
+    def test_delete_with_scope_jobs(self, ctx, module_data):
+        """ job manager grpc service verify test """
+
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+        jobmanager = ctx.grpc_server("JobManagerServer")
+        jobmanager.start()
+
+        client = platformcenter.client(endpoint="grpc", service="JobManagerService")
+
+        import aipilot.v2.platformcenter.jobmanager.job_pb2 as job_pb2
+        import aipilot.v2.platformcenter.jobmanager.jobmanager_pb2 as jobmanager_pb2
+        import aipilot.v2.common.header_pb2 as header_pb2
+        import aipilot.v2.common.quota_meta_pb2 as quota_meta_pb2
+        import aipilot.v2.common.paging_pb2 as paging_pb2
+        import aipilot.v2.common.scope_pb2 as scope_pb2
+        import aipilot.v2.common.pm_delete_pb2 as pm_delete_pb2 
+
+        header = module_data["header"]
+        job_meta = module_data["job_meta"]
+        job_spec = module_data["job_spec"]
+
+        #  先创建任务
+        request = jobmanager_pb2.CreateJobRequest(
+            header=header,
+            metadata=job_meta,
+            spec=job_spec
+        )
+        response = client.CreateJob(request)
+        assert len(response.id) > 0, str(response)
+        print(f"创建任务成功, jobID: {response.id}")
+
+        #  删除用户时是强制删除
+        request = pm_delete_pb2.DeleteWithScopeRequest(
+            header=header,
+            scope_type=scope_pb2.PROJECT,
+            user_id=1,
+            is_remove_member=True,
+            scope_id=job_meta.project_id
+        )
+        response = client.DeleteWithScope(request)
+        assert type(response).__name__ == 'Empty', str(response)
+
+    @pytest.mark.smoke
+    def test_delete_jobs(self, ctx, module_data):
+        """ job manager grpc service verify test """
+
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+        jobmanager = ctx.grpc_server("JobManagerServer")
+        jobmanager.start()
+
+        client = platformcenter.client(endpoint="grpc", service="JobManagerService")
+
+        import aipilot.v2.platformcenter.jobmanager.job_pb2 as job_pb2
+        import aipilot.v2.platformcenter.jobmanager.jobmanager_pb2 as jobmanager_pb2
+        import aipilot.v2.common.header_pb2 as header_pb2
+        import aipilot.v2.common.quota_meta_pb2 as quota_meta_pb2
+        import aipilot.v2.common.paging_pb2 as paging_pb2
+
+        header = module_data["header"]
+        job_meta = module_data["job_meta"]
+        job_spec = module_data["job_spec"]
+
+        #  先创建任务
+        request = jobmanager_pb2.CreateJobRequest(
+            header=header,
+            metadata=job_meta,
+            spec=job_spec
+        )
+        response = client.CreateJob(request)
+        assert len(response.id) > 0, str(response)
+        print(f"创建任务成功, jobID: {response.id}")
+
+        #  删除任务
+        request = jobmanager_pb2.DeleteJobsRequest(
+            header=header,
+            workload_ids=[job_meta.workload_id]
+        )
+        response = client.DeleteJobs(request)
+        assert len(response.succeeded_ids) == 0
+        assert response.error.reason == "InvalidJobTransition"
 
     @pytest.mark.smoke
     def test_list_hot_models(self, ctx, module_data, platform_auth_headers):

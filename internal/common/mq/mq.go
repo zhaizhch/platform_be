@@ -1,3 +1,4 @@
+// Package mq is the package for implementing platform message queue
 package mq
 
 // PlatformMQ 定义MQ的基本接口
@@ -15,3 +16,8 @@ type PlatformMQ interface {
 	// Cancel 取消监听
 	Cancel(consumerTag string) error
 }
+
+const (
+	// JobQueueName is the name of msg queue for job manager
+	JobQueueName = "job_queue"
+)

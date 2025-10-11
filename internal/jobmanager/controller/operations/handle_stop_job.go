@@ -8,6 +8,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/controller/scheduler"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/resource"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/domain"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/jmutil"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/repo"
 
 	"go.uber.org/zap"
@@ -59,7 +60,7 @@ func (s *stopOpHandler) deleteJob(op *domain.JobOperation) {
 
 	cache.UnsetJob(op.Metadata.Job)
 
-	// todo: jxw: send mq async if deleted
+	jmutil.NotifyJobStateAsync(s.mq, op.Metadata.Job)
 
 	zap.S().Infof("stopOpHandler.finishOp %s ok", op)
 }
@@ -76,10 +77,12 @@ func (s *stopOpHandler) doDeleteJob(op *domain.JobOperation) error {
 	var err error
 
 	oldOpPhase := op.Status.Phase
+	oldState := job.Status.State
 
 	defer func() {
 		if err != nil {
 			op.Status.Phase = oldOpPhase
+			job.Status.State = oldState
 		}
 	}()
 
@@ -88,6 +91,10 @@ func (s *stopOpHandler) doDeleteJob(op *domain.JobOperation) error {
 		op.Status.Phase = domain.OperationPhaseSucceeded
 		if err1 := repo.OpRepo.UpdateOperation(ctx, tx, op); err1 != nil {
 			return err1
+		}
+		job.Status.State = domain.JobStateDeleted
+		if err2 := repo.JobRepo.UpdateJob(ctx, tx, job); err2 != nil {
+			return err2
 		}
 		return repo.JobRepo.DeleteJobs(ctx, tx, []*domain.Job{job})
 	})
@@ -108,7 +115,7 @@ func (s *stopOpHandler) postResourceDeleted(op *domain.JobOperation) {
 		return
 	}
 
-	// todo: jxw: send mq async: stopped
+	jmutil.NotifyJobStateAsync(s.mq, op.Metadata.Job)
 
 	zap.S().Infof("stopOpHandler.postScheduled %s ok", op)
 }

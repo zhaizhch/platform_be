@@ -73,7 +73,7 @@ func (s *scaleOpHandler) postScheduled(op *domain.JobOperation) (ok bool) {
 		return false
 	}
 
-	// todo: jxw: send mq async
+	// 仅操作状态改变，任务状态没变，不发消息
 
 	zap.S().Infof("scaleOpHandler.postScheduled %s ok", op)
 	return true
@@ -95,7 +95,7 @@ func (s *scaleOpHandler) executeAndFinish(op *domain.JobOperation) {
 		return
 	}
 
-	// todo: jxw: send mq async
+	// 仅操作状态改变，任务状态没变，不发消息(在resourceController中发送JobReplica消息)
 
 	zap.S().Infof("scaleOpHandler.doExecution %s ok", op)
 }

@@ -6,9 +6,11 @@ import (
 	"errors"
 	"strings"
 
+	"gitlab.bjuci.io/platform-be/internal/common/mq"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/cache"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/controller/operations"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/domain"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/jmutil"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/repo"
 
 	"gorm.io/gorm"
@@ -31,7 +33,9 @@ type (
 		CompleteJob(ctx context.Context, job *domain.Job, jobFailed bool) error
 	}
 	// JobManager 任务管理器
-	JobManager struct{}
+	JobManager struct {
+		MQ mq.PlatformMQ
+	}
 )
 
 // DeleteJob implements JobManagerInterface.
@@ -64,6 +68,8 @@ func (j *JobManager) deleteJob(ctx context.Context, job *domain.Job) error {
 
 	oldOp := job.Status.LatestOp
 	job.Status.LatestOp = op
+	oldState := job.Status.State
+	job.Status.State = domain.JobStateDeleted
 	if err := repo.DB().Transaction(func(tx *gorm.DB) error {
 		if err1 := repo.OpRepo.AddOperation(ctx, tx, op); err1 != nil {
 			return err1
@@ -74,9 +80,12 @@ func (j *JobManager) deleteJob(ctx context.Context, job *domain.Job) error {
 		return repo.JobRepo.DeleteJobs(ctx, tx, []*domain.Job{job})
 	}); err != nil {
 		job.Status.LatestOp = oldOp
+		job.Status.State = oldState
 	}
 
 	cache.UnsetJob(job)
+
+	jmutil.NotifyJobStateAsync(j.MQ, job)
 
 	return nil
 }

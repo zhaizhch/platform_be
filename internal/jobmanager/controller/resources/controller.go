@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/client"
+	"gitlab.bjuci.io/platform-be/internal/common/components"
 	"gitlab.bjuci.io/platform-be/internal/common/controller/framework"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/controller"
@@ -28,6 +29,7 @@ func init() {
 type resourceController struct {
 	needStart      bool
 	resourceClient client.ResourceClientOperation
+	components     components.PlatformComponents
 
 	handler *resourceHandler
 
@@ -59,6 +61,7 @@ func (rc *resourceController) Initialize(opt *framework.ControllerOption) error 
 		return nil
 	}
 	rc.resourceClient = opt.ResourceClient
+	rc.components = opt.Components
 	rc.handler = newResourceHandler(rc)
 
 	// dependencies

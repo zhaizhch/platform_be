@@ -3,10 +3,12 @@ package resources
 import (
 	"context"
 
+	"gitlab.bjuci.io/platform-be/internal/common/mq"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/manager"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/resource"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/domain"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/jmutil"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/repo"
 
 	gerrors "github.com/pkg/errors"
@@ -27,6 +29,7 @@ type (
 	jobResourceEventBase struct {
 		job      *domain.Job
 		resource k8smeta.Object
+		mq       mq.PlatformMQ
 	}
 )
 
@@ -40,6 +43,10 @@ func (j *jobResourceEventBase) Job() *domain.Job {
 
 func (j *jobResourceEventBase) Resource() k8smeta.Object {
 	return j.resource
+}
+
+func (j *jobResourceEventBase) MQ() mq.PlatformMQ {
+	return j.mq
 }
 
 // 从resourceRepo的各种lister中获取任务下所有k8s资源
@@ -107,8 +114,9 @@ func (j *jobResourceUpdatedEvent) HandleUpdateOthers(newStatus *domain.JobStatus
 		return
 	}
 
+	jmutil.NotifyJobReplicasAsync(j.mq, j.job)
+
 	zap.S().Infof("jobResourceUpdatedEvent update %s readyReplicas %v", j.job, newStatus.ReadyReplicas)
-	// todo: jxw: send mq async
 }
 
 func (j *jobResourceUpdatedEvent) HandleCompleteJobEvent(jobFailed bool) {

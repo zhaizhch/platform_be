@@ -6,6 +6,7 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
+	"gitlab.bjuci.io/platform-be/internal/common/mq"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/cache"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/manager"
@@ -30,9 +31,9 @@ type (
 )
 
 // NewJobManagerService 创建任务管理服务
-func NewJobManagerService() *JobManagerService {
+func NewJobManagerService(mq mq.PlatformMQ) *JobManagerService {
 	return &JobManagerService{
-		manager: &manager.JobManager{},
+		manager: &manager.JobManager{MQ: mq},
 	}
 }
 

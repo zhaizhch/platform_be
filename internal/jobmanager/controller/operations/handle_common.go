@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sync"
 
+	"gitlab.bjuci.io/platform-be/internal/common/mq"
 	"gitlab.bjuci.io/platform-be/internal/common/retryhandler"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/domain"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/repo"
@@ -13,7 +14,9 @@ import (
 )
 
 type (
-	commonOpHandler struct{}
+	commonOpHandler struct {
+		mq mq.PlatformMQ
+	}
 )
 
 // ErrOperationObsolete 任务操作废弃错误

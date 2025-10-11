@@ -126,7 +126,7 @@ func main() {
 
 	initializeOrDie(srv)
 
-	srv.RegisterService(service.NewService(platformConn, qmConn))
+	srv.RegisterService(service.NewService(platformConn, qmConn, srv.GetComponents().GetMQ()))
 
 	srv.Serve()
 }
