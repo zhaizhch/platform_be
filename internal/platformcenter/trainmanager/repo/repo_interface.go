@@ -66,6 +66,16 @@ type TrainServiceRepoInterface interface {
 	// - param: 查询参数（包含过滤条件）
 	// 返回满足条件的总数和错误信息。
 	Count(ctx context.Context, tx *gorm.DB, param *common.TrainServiceQueryParams) (int64, error)
+
+	// BatchUpdateStatus 批量更新状态 进行轻量级更新并检出未成功的任务
+	BatchUpdateStatus(
+		ctx context.Context,
+		tx *gorm.DB,
+		jobs []*entity.TrainDetailEntity,
+	) ([]*entity.TrainDetailEntity, error)
+
+	// BatchDelete 批量删除批量任务(软删除)
+	BatchDelete(ctx context.Context, tx *gorm.DB, jobIDs []types.UUID) ([]types.UUID, error)
 }
 
 // MetricsServiceInterface 接口定义了训练任务指标详情的仓库操作

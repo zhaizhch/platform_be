@@ -3,10 +3,8 @@ package manager
 import (
 	"context"
 	"encoding/json"
-	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/repo"
 
 	"go.uber.org/zap"
 )
@@ -66,11 +64,8 @@ func (m *MsgManager) HandleTrainTaskMessage(ctx context.Context, msg []byte) err
 
 	// 更新训练任务状态
 	trainTask.TrainStatus = message.Status
-	trainTask.Version++ // 乐观锁版本增加
-	trainTask.UpdatedAt = time.Now()
-
-	// 使用乐观锁更新
-	if err := repo.NewTrainServiceRepo().Update(ctx, nil, trainTask); err != nil {
+	// 通过taskMgr更新任务而不是直接调用repo
+	if err := m.taskMgr.UpdateTrainTask(ctx, trainTask); err != nil {
 		zap.S().Errorf("Failed to update train task %s: %v", trainID.String(), err)
 		return err
 	}

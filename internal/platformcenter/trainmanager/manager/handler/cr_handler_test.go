@@ -23,7 +23,7 @@ func TestBuildFineTuneJobCR(t *testing.T) {
 	// 创建测试请求
 	req := &pb.CreateFinetunesTaskRequest{
 		JobType: string(common.JobTypeFinetunes),
-		Name:    "test-finetune",
+		Name:    "test-fine-tune",
 		Model: &pb.ResourceIdentifier{
 			Id:   "model1",
 			Name: "test-model",
@@ -36,7 +36,7 @@ func TestBuildFineTuneJobCR(t *testing.T) {
 	projectID, _ := types.ParseUUID("123e4567-e89b-12d3-a456-426614174001")
 	trainDetail := &entity.TrainDetailEntity{
 		TrainID:   trainID,
-		Name:      "test-finetune",
+		Name:      "test-fine-tune",
 		ProjectID: projectID,
 		UserID:    123,
 		JobType:   string(common.JobTypeFinetunes),
@@ -44,7 +44,7 @@ func TestBuildFineTuneJobCR(t *testing.T) {
 
 	// 由于函数依赖外部文件系统，这里我们只验证函数是否存在明显的逻辑错误
 	// 实际运行会因为缺少模板文件而失败，这是产品代码的问题
-	job, err := BuildFineTuneJobCR(req, trainDetail)
+	job, err := buildFineTuneJobCR(req, trainDetail)
 
 	// 由于缺少模板文件，这里会返回错误，但这不是我们测试关注的重点
 	// 我们关注的是函数逻辑是否正确

@@ -387,3 +387,28 @@ func checkFramework(framework string) error {
 
 	return nil
 }
+
+// checkListParams validates list parameters
+func checkListParams(param *pb.ListTasksRequest, jobType string) error {
+	if param.GetFineTuneParameterStrategy() != "" &&
+		!slices.Contains(common.FineTuneParameterStrategyList, param.GetFineTuneParameterStrategy()) {
+		return fmt.Errorf("[train-api-server] invalid FineTuneParameterStrategy param %v, not allowed",
+			param.GetFineTuneParameterStrategy())
+	}
+
+	if param.GetTrainFramework() != "" &&
+		!slices.Contains(common.TrainFrameworkList, param.GetTrainFramework()) {
+		return fmt.Errorf("[train-api-server] invalid TrainFrameWork param %v, not allowed",
+			param.GetTrainFramework())
+	}
+
+	if jobType == string(common.JobTypeFinetunes) {
+		if param.GetFineTuneType() != "" &&
+			!slices.Contains(common.FineTuneTypeList, param.GetFineTuneType()) {
+			return fmt.Errorf("[train-api-server] invalid FineTuneType param %v, not allowed",
+				param.GetFineTuneType())
+		}
+	}
+
+	return nil
+}
