@@ -555,6 +555,7 @@ func (s *platformCommonServer) GetResourceClient() client.ResourceClientOperatio
 func (s *platformCommonServer) initControllers() {
 	controllerOpt := &framework.ControllerOption{}
 	controllerOpt.ResourceClient = s.resourceClient
+	controllerOpt.Components = s.platformComponents
 	controllerOpt.WorkerNum = s.controllerWorkerNum
 	controllerOpt.SchedulePeriod = s.schedulePeriod
 

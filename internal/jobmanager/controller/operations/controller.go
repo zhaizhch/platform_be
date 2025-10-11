@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/client"
+	"gitlab.bjuci.io/platform-be/internal/common/components"
 	"gitlab.bjuci.io/platform-be/internal/common/controller/framework"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/controller"
@@ -23,6 +24,7 @@ type (
 	opController struct {
 		needStart      bool
 		resourceClient client.ResourceClientOperation
+		components     components.PlatformComponents
 
 		workerNum uint32
 		// queue that need to sync up
@@ -37,16 +39,7 @@ type (
 )
 
 func init() {
-	globalOpController = &opController{
-		typedOpHandlers: map[domain.OperationType]OpHandlerInterface{
-			domain.OperationTypeStart:         &startOpHandler{},
-			domain.OperationTypeScale:         &scaleOpHandler{},
-			domain.OperationTypeStop:          &stopOpHandler{},
-			domain.OperationTypeStopAndDelete: &stopOpHandler{andDelete: true},
-			domain.OperationTypeFail:          &completeOpHandler{CompleteOpType: CompleteOpTypeFail},
-			domain.OperationTypeSucceed:       &completeOpHandler{CompleteOpType: CompleteOpTypeSucceed},
-		},
-	}
+	globalOpController = &opController{}
 
 	err := framework.RegisterController(globalOpController)
 	if err != nil {
@@ -76,6 +69,7 @@ func (rc *opController) Initialize(opt *framework.ControllerOption) error {
 		return nil
 	}
 	rc.resourceClient = opt.ResourceClient
+	rc.components = opt.Components
 
 	controller.InitInformerFactories(opt)
 	resource.InitRepo(opt.ResourceClient,
@@ -92,6 +86,28 @@ func (rc *opController) Initialize(opt *framework.ControllerOption) error {
 			workqueue.DefaultTypedControllerRateLimiter[*domain.JobOperation](),
 		)
 	}
+
+	commonOpHandler := commonOpHandler{mq: rc.components.GetMQ()}
+	rc.typedOpHandlers = map[domain.OperationType]OpHandlerInterface{
+		domain.OperationTypeStart: &startOpHandler{commonOpHandler},
+		domain.OperationTypeScale: &scaleOpHandler{commonOpHandler},
+		domain.OperationTypeStop: &stopOpHandler{
+			commonOpHandler: commonOpHandler,
+		},
+		domain.OperationTypeStopAndDelete: &stopOpHandler{
+			andDelete:       true,
+			commonOpHandler: commonOpHandler,
+		},
+		domain.OperationTypeFail: &completeOpHandler{
+			CompleteOpType:  CompleteOpTypeFail,
+			commonOpHandler: commonOpHandler,
+		},
+		domain.OperationTypeSucceed: &completeOpHandler{
+			CompleteOpType:  CompleteOpTypeSucceed,
+			commonOpHandler: commonOpHandler,
+		},
+	}
+
 	return nil
 }
 

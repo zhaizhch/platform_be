@@ -7,6 +7,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/controller/scheduler"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/resource"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/domain"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/jmutil"
 
 	"go.uber.org/zap"
 )
@@ -56,7 +57,7 @@ func (s *completeOpHandler) postResourceDeletedAndFinish(op *domain.JobOperation
 		return
 	}
 
-	// todo: jxw: send mq async
+	jmutil.NotifyJobStateAsync(s.mq, op.Metadata.Job)
 
 	zap.S().Infof("completeOpHandler.postScheduled %s ok", op)
 }
@@ -103,7 +104,7 @@ func (s *completeOpHandler) execute(op *domain.JobOperation) (ok bool) {
 		return false
 	}
 
-	// todo: jxw: send mq async
+	// 仅操作状态改变，任务状态没变，不发消息
 
 	zap.S().Infof("stopOpHandler.doExecution %s ok", op)
 	return true

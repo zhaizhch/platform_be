@@ -134,6 +134,7 @@ func (rc *resourceHandler) onResourceUpdated(oldObj, newObj interface{}) {
 		jobResourceEventBase: jobResourceEventBase{
 			job:      job,
 			resource: newMetaObj,
+			mq:       rc.controller.components.GetMQ(),
 		},
 	})
 }
@@ -150,6 +151,7 @@ func (rc *resourceHandler) onResourceDeleted(obj interface{}) {
 		jobResourceEventBase: jobResourceEventBase{
 			job:      job,
 			resource: obj.(k8smeta.Object),
+			mq:       rc.controller.components.GetMQ(),
 		},
 	})
 }
@@ -166,6 +168,7 @@ func (rc *resourceHandler) onPodAdded(obj interface{}) {
 		jobResourceEventBase: jobResourceEventBase{
 			job:      job,
 			resource: obj.(k8smeta.Object),
+			mq:       rc.controller.components.GetMQ(),
 		},
 	})
 }
@@ -200,6 +203,7 @@ func (rc *resourceHandler) onPodUpdated(oldObj, newObj interface{}) {
 		jobResourceEventBase: jobResourceEventBase{
 			job:      job,
 			resource: newObj.(k8smeta.Object),
+			mq:       rc.controller.components.GetMQ(),
 		},
 		oldPod: oldObj.(*k8score.Pod),
 	})
@@ -217,6 +221,7 @@ func (rc *resourceHandler) onPodDeleted(obj interface{}) {
 		jobResourceEventBase: jobResourceEventBase{
 			job:      job,
 			resource: obj.(k8smeta.Object),
+			mq:       rc.controller.components.GetMQ(),
 		},
 	})
 }

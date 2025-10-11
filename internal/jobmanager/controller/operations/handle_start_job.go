@@ -7,6 +7,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/controller/scheduler"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/resource"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/domain"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/jmutil"
 
 	"go.uber.org/zap"
 )
@@ -85,7 +86,7 @@ func (s *startOpHandler) postScheduled(op *domain.JobOperation) (ok bool) {
 		return false
 	}
 
-	// todo: jxw: send mq async
+	jmutil.NotifyJobStateAsync(s.mq, op.Metadata.Job)
 
 	zap.S().Infof("startOpHandler.postScheduled %s ok", op)
 	return true
@@ -103,7 +104,7 @@ func (s *startOpHandler) rollBackOp(op *domain.JobOperation, err error) {
 		return
 	}
 
-	// todo: jxw: send mq async
+	jmutil.NotifyJobStateAsync(s.mq, op.Metadata.Job)
 
 	zap.S().Infof("startOpHandler.rollBackOp %s ok", op)
 }
@@ -154,7 +155,8 @@ func (s *startOpHandler) execute(op *domain.JobOperation) {
 		return
 	}
 
-	// todo: jxw: send mq async
+	jmutil.NotifyJobStateAsync(s.mq, op.Metadata.Job)
+
 	zap.S().Infof("startOpHandler.doExecution %s ok", op)
 }
 
@@ -202,7 +204,7 @@ func (s *startOpHandler) postStartedAndFinish(op *domain.JobOperation) {
 		return
 	}
 
-	// todo: jxw: send mq async
+	jmutil.NotifyJobStateAsync(s.mq, op.Metadata.Job)
 
 	zap.S().Infof("startOpHandler.postStarted %s ok", op)
 }

@@ -1,6 +1,7 @@
 package service
 
 import (
+	"gitlab.bjuci.io/platform-be/internal/common/mq"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/jobmanager"
 
@@ -27,9 +28,9 @@ func (s *Service) ServiceName() string {
 }
 
 // NewService create jm internal grpc service.
-func NewService(platformClient *grpc.ClientConn, qmClient *grpc.ClientConn) server.PlatformService {
+func NewService(platformClient *grpc.ClientConn, qmClient *grpc.ClientConn, mq mq.PlatformMQ) server.PlatformService {
 	svc := &Service{
-		JobManagerService: *NewJobManagerService(),
+		JobManagerService: *NewJobManagerService(mq),
 	}
 	if platformClient != nil {
 		svc.PlatformServiceBase.AddDownwardClientConn("platformcenter", platformClient)
