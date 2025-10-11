@@ -11,6 +11,7 @@ import (
 
 	kubeflowv1 "github.com/kubeflow/training-operator/pkg/apis/kubeflow.org/v1"
 	"gopkg.in/yaml.v3"
+	"gorm.io/datatypes"
 )
 
 // SplitTrainID 截取字符串
@@ -126,4 +127,18 @@ func ConvertStringToPyTorchJob(yamlStr string) (*kubeflowv1.PyTorchJob, error) {
 		return nil, fmt.Errorf("convert YAML to PyTorchJob failed: %w", err)
 	}
 	return &job, nil
+}
+
+// ConvertToJSON 将任意对象转换为datatypes.JSON格式
+func ConvertToJSON(obj interface{}) (datatypes.JSON, error) {
+	if obj == nil {
+		return datatypes.JSON(nil), nil
+	}
+
+	jsonBytes, err := json.Marshal(obj)
+	if err != nil {
+		return datatypes.JSON(nil), err
+	}
+
+	return jsonBytes, nil
 }

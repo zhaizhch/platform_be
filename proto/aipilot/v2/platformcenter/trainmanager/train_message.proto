@@ -265,6 +265,21 @@ message QueryTaskRequest {
   string train_id = 11 [(validate.rules).string = {uuid: true}];
 }
 
+// BatchCancel/BatchDelete 批量删除取消批量任务请求
+message BatchCancelDeleteRequest {
+  aipilot.v2.common.Header header = 1;
+
+  // 训练任务ID列表
+  repeated string train_ids = 11 [(validate.rules).repeated = {min_items: 1, max_items: 100, items: {string: {uuid: true}}}];
+}
+
+// BatchCancelDeleteResponse 批量删除取消批量任务响应
+message BatchCancelDeleteResponse {
+  // 操作结果
+  bool success = 1;
+  // 失败的任务ID列表
+  repeated string failed_job_ids = 2;
+}
 
 // GetTaskDetailResponse 获取训练任务详情响应
 message GetTaskDetailResponse {
@@ -375,25 +390,25 @@ message ListTasksRequest {
   aipilot.v2.common.PagingRequest paging = 11;
 
   // 训练任务名称
-  string name = 12 [(validate.rules).string = {max_len: 255}];
+  string name = 12 [(validate.rules).string = {max_len: 255,ignore_empty: true}];
 
   // 训练任务状态
   repeated string job_status = 13;
 
   // 训练模式,微调必填：pretrain（预训练）, sft（有监督微调）
-  string fine_tune_type = 14 [(validate.rules).string = {min_len: 1, max_len: 50}];
+  string fine_tune_type = 14 [(validate.rules).string = {min_len: 1, max_len: 50,ignore_empty: true}];
 
   // 参数策略,可选值: full（全量）, lora, qlora
-  string fine_tune_parameter_strategy = 15 [(validate.rules).string = {max_len: 50}];
+  string fine_tune_parameter_strategy = 15 [(validate.rules).string = {max_len: 50,ignore_empty: true}];
 
   // 训练框架
-  string train_framework = 16 [(validate.rules).string = {min_len: 1, max_len: 50}];
+  string train_framework = 16 [(validate.rules).string = {min_len: 1, max_len: 50,ignore_empty: true}];
 
   // 队列ID
-  string queue_id = 17 [(validate.rules).string = {uuid: true}];
+  string queue_id = 17 [(validate.rules).string = {uuid: true,ignore_empty: true}];
 
   // 任务优先级
-  string priority = 18 [(validate.rules).string = {max_len: 50}];
+  string priority = 18 [(validate.rules).string = {max_len: 50,ignore_empty: true}];
 }
 
 

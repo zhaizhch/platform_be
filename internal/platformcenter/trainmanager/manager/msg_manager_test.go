@@ -47,6 +47,9 @@ func (m *MockTrainTaskManagerInterface) ListTasks(
 	params *common.TrainServiceQueryParams,
 ) ([]*entity.TrainDetailEntity, int64, error) {
 	args := m.Called(ctx, params)
+	if args.Get(0) == nil {
+		return nil, 0, args.Error(2)
+	}
 	return args.Get(0).([]*entity.TrainDetailEntity), args.Get(1).(int64), args.Error(2)
 }
 
@@ -68,6 +71,25 @@ func (m *MockTrainTaskManagerInterface) AddTrainTask(ctx context.Context, task *
 func (m *MockTrainTaskManagerInterface) UpdateTrainTask(ctx context.Context, task *entity.TrainDetailEntity) error {
 	args := m.Called(ctx, task)
 	return args.Error(0)
+}
+
+func (m *MockTrainTaskManagerInterface) BatchUpdateStatus(
+	ctx context.Context,
+	jobs []*entity.TrainDetailEntity,
+) ([]*entity.TrainDetailEntity, error) {
+	args := m.Called(ctx, jobs)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).([]*entity.TrainDetailEntity), args.Error(1)
+}
+
+func (m *MockTrainTaskManagerInterface) BatchDelete(ctx context.Context, jobIDs []types.UUID) ([]types.UUID, error) {
+	args := m.Called(ctx, jobIDs)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).([]types.UUID), args.Error(1)
 }
 
 func (m *MockTrainTaskManagerInterface) CreateMetrics(
@@ -118,6 +140,89 @@ func (m *MockTrainTaskManagerInterface) ConvertToPBTrainList(entity *entity.Trai
 		return nil
 	}
 	return args.Get(0).(*pb.TrainListResponse)
+}
+
+func (m *MockTrainTaskManagerInterface) BuildListTasksParams(
+	req *pb.ListTasksRequest,
+	userID int64,
+	jobType common.JobType,
+	projectList []types.UUID,
+) common.TrainServiceQueryParams {
+	args := m.Called(req, userID, jobType, projectList)
+	return args.Get(0).(common.TrainServiceQueryParams)
+}
+
+func (m *MockTrainTaskManagerInterface) FilterTasksForDelete(
+	ctx context.Context,
+	trainIDs []types.UUID,
+	userID int64,
+	permissions []string,
+	inManagementMode bool,
+) (allowedJobIDs []types.UUID, failedJobIDs []string, failedReasons []string, err error) {
+	args := m.Called(ctx, trainIDs, userID, permissions, inManagementMode)
+	if args.Get(0) == nil {
+		return args.Get(1).([]types.UUID), args.Get(2).([]string), args.Get(3).([]string), args.Error(4)
+	}
+	return args.Get(0).([]types.UUID), args.Get(1).([]string), args.Get(2).([]string), args.Error(3)
+}
+
+func (m *MockTrainTaskManagerInterface) FilterTasksForCancel(
+	ctx context.Context,
+	trainIDs []types.UUID,
+	userID int64,
+	permissions []string,
+	inManagementMode bool,
+) (allowedTasks []*entity.TrainDetailEntity, failedJobIDs []string, failedReasons []string, err error) {
+	args := m.Called(ctx, trainIDs, userID, permissions, inManagementMode)
+	if args.Get(0) == nil {
+		return nil, args.Get(1).([]string), args.Get(2).([]string), args.Error(3)
+	}
+	return args.Get(0).([]*entity.TrainDetailEntity), args.Get(1).([]string), args.Get(2).([]string), args.Error(3)
+}
+
+func (m *MockTrainTaskManagerInterface) CheckCancelPermission(permissions []string) bool {
+	args := m.Called(permissions)
+	return args.Bool(0)
+}
+
+func (m *MockTrainTaskManagerInterface) IsTaskInFinalState(status int32) bool {
+	args := m.Called(status)
+	return args.Bool(0)
+}
+
+func (m *MockTrainTaskManagerInterface) PrepareTasksForCancel(
+	tasks []*entity.TrainDetailEntity,
+) []*entity.TrainDetailEntity {
+	args := m.Called(tasks)
+	if args.Get(0) == nil {
+		return nil
+	}
+	return args.Get(0).([]*entity.TrainDetailEntity)
+}
+
+func (m *MockTrainTaskManagerInterface) CheckTrainResource(ctx context.Context) error {
+	args := m.Called(ctx)
+	return args.Error(0)
+}
+
+func (m *MockTrainTaskManagerInterface) BuildEntityFromFineTuneRequest(
+	req *pb.CreateFinetunesTaskRequest,
+) *entity.TrainDetailEntity {
+	args := m.Called(req)
+	if args.Get(0) == nil {
+		return nil
+	}
+	return args.Get(0).(*entity.TrainDetailEntity)
+}
+
+func (m *MockTrainTaskManagerInterface) BuildEntityFromTrainRequest(
+	req *pb.CreateTrainingsTaskRequest,
+) *entity.TrainDetailEntity {
+	args := m.Called(req)
+	if args.Get(0) == nil {
+		return nil
+	}
+	return args.Get(0).(*entity.TrainDetailEntity)
 }
 
 func TestNewMsgManager(t *testing.T) {
@@ -267,12 +372,11 @@ func TestMsgManager_HandleTrainTaskMessage_SuccessfulUpdate(t *testing.T) {
 		Version:     1,
 	}
 	mockTaskMgr.On("GetTrainDetailLite", mock.Anything, trainID).Return(trainTask, nil)
+	mockTaskMgr.On("UpdateTrainTask", mock.Anything, trainTask).Return(nil)
 
-	// 由于产品代码存在缺陷，直接调用repo层并传入nil db连接，会导致panic。
-	// 因此，我们不能断言err为nil，而应该断言函数会引发panic。
-	assert.Panics(t, func() {
-		_ = manager.HandleTrainTaskMessage(context.Background(), msg)
-	})
+	err := manager.HandleTrainTaskMessage(context.Background(), msg)
+
+	assert.NoError(t, err)
 	mockTaskMgr.AssertExpectations(t)
 }
 
@@ -296,13 +400,14 @@ func TestMsgManager_HandleTrainTaskMessage_UpdateError(t *testing.T) {
 		TrainStatus: 2, // 数据库状态更低
 		Version:     1,
 	}
+	expectedError := errors.New("update failed")
 	mockTaskMgr.On("GetTrainDetailLite", mock.Anything, trainID).Return(trainTask, nil)
+	mockTaskMgr.On("UpdateTrainTask", mock.Anything, trainTask).Return(expectedError)
 
-	// 同样，由于产品代码的实现缺陷，这里不会返回error，而是会panic。
-	// 因此，测试应关注panic而非错误值。
-	assert.Panics(t, func() {
-		_ = manager.HandleTrainTaskMessage(context.Background(), msg)
-	})
+	err := manager.HandleTrainTaskMessage(context.Background(), msg)
+
+	assert.Error(t, err)
+	assert.Equal(t, expectedError, err)
 	mockTaskMgr.AssertExpectations(t)
 }
 

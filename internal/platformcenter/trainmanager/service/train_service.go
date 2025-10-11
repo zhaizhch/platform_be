@@ -27,10 +27,9 @@ type TrainService struct {
 	taskMgr        manager.TrainTaskManagerInterface
 	trainHandler   *handler.TrainHandler
 	metricsHandler *handler.MetricsHandler
-	checkHandler   *handler.CheckHandler
 	msgManager     *manager.MsgManager
 	mqConsumer     *mq.Consumer
-	*trainPlatformServiceHelper
+	serviceName    string
 }
 
 // HandleTrainTaskMessage 实现TrainTaskMsgHandler接口，处理MQ消息
@@ -53,13 +52,15 @@ func NewTrainService(comp components.PlatformComponents) (server.PlatformService
 	taskMgr := manager.NewTrainTaskManager(comp.GetDB())
 	msgManager := manager.NewMsgManager(taskMgr)
 
+	// 初始化metricsHandler用于训练处理器和自身使用
+	metricsHandler := handler.NewMetricsHandler(taskMgr)
+
 	service := &TrainService{
-		taskMgr:                    taskMgr,
-		trainHandler:               handler.NewTrainHandler(taskMgr, handler.NewMetricsHandler(taskMgr)),
-		metricsHandler:             handler.NewMetricsHandler(taskMgr),
-		msgManager:                 msgManager,
-		checkHandler:               handler.NewCheckHandler(taskMgr),
-		trainPlatformServiceHelper: newTrainPlatformServiceHelper("TrainService"),
+		taskMgr:        taskMgr,
+		trainHandler:   handler.NewTrainHandler(taskMgr, metricsHandler),
+		metricsHandler: metricsHandler,
+		msgManager:     msgManager,
+		serviceName:    "TrainService",
 	}
 
 	// 启动MQ消费者（如果MQ组件可用）
@@ -178,56 +179,52 @@ func (s *TrainService) ListTrainTasks(
 	return s.trainHandler.ListTasks(ctx, req, common.JobTypeTrainings)
 }
 
-// DeleteFineTuneTask 删除微调任务
+// CreateFineTuneTask 创建微调任务
 //
-//	@Summary		删除微调任务
-//	@Description	根据训练ID删除微调任务，仅允许删除处于终态（成功、失败、取消）的任务
-//	@Tags			训练管理
-//	@Accept			json
-//	@Produce		proto
+// @Summary		创建微调任务
+// @Description	创建微调任务
+// @Tags			训练管理
+// @Accept			json
+// @Produce		proto
 //
-//	@Param			request	body		pb.QueryTaskRequest	true	"删除任务请求参数"
+// @Param			request	body		pb.CreateFinetunesTaskRequest	true	"创建微调任务请求参数"
 //
-//	@Success		200		{object}	commonpb.SuccessResponse	"成功删除训练任务"
-//	@Failure		400		{object}	commonpb.SuccessResponse	"请求参数错误"
-//	@Failure		401		{object}	commonpb.SuccessResponse	"未授权访问"
-//	@Failure		403		{object}	commonpb.SuccessResponse	"权限不足"
-//	@Failure		404		{object}	commonpb.SuccessResponse	"任务未找到"
-//	@Failure		409		{object}	commonpb.SuccessResponse	"任务状态冲突，无法删除"
-//	@Failure		500		{object}	commonpb.SuccessResponse	"内部服务器错误"
+// @Success		200		{object}	commonpb.SuccessResponse	"成功创建微调任务"
+// @Failure		400		{object}	commonpb.SuccessResponse	"请求参数错误"
+// @Failure		401		{object}	commonpb.SuccessResponse	"未授权访问"
+// @Failure		403		{object}	commonpb.SuccessResponse	"权限不足"
+// @Failure		500		{object}	commonpb.SuccessResponse	"内部服务器错误"
 //
-//	@Router			/api/v2/finetunes/{train_id} [delete]
-func (s *TrainService) DeleteFineTuneTask(
+// @Router			/api/v2/finetunes [post]
+func (s *TrainService) CreateFineTuneTask(
 	ctx context.Context,
-	req *pb.QueryTaskRequest,
+	req *pb.CreateFinetunesTaskRequest,
 ) (*commonpb.SuccessResponse, error) {
-	return s.trainHandler.DeleteTask(ctx, req, common.JobTypeFinetunes)
+	return s.trainHandler.CreateFineTuneTask(ctx, req, common.JobTypeFinetunes)
 }
 
-// DeleteTrainTask 删除训练任务
+// CreateTrainTask 创建训练任务
 //
-//	@Summary		删除训练任务
-//	@Description	根据训练ID删除训练任务，仅允许删除处于终态（成功、失败、取消）的任务
-//	@Tags			训练管理
-//	@Accept			json
-//	@Produce		proto
+// @Summary		创建训练任务
+// @Description	创建训练任务
+// @Tags			训练管理
+// @Accept			json
+// @Produce		proto
 //
-//	@Param			request	body		pb.QueryTaskRequest	true	"删除任务请求参数"
+// @Param			request	body		pb.CreateTrainingsTaskRequest	true	"创建训练任务请求参数"
 //
-//	@Success		200		{object}	commonpb.SuccessResponse	"成功删除训练任务"
-//	@Failure		400		{object}	commonpb.SuccessResponse	"请求参数错误"
-//	@Failure		401		{object}	commonpb.SuccessResponse	"未授权访问"
-//	@Failure		403		{object}	commonpb.SuccessResponse	"权限不足"
-//	@Failure		404		{object}	commonpb.SuccessResponse	"任务未找到"
-//	@Failure		409		{object}	commonpb.SuccessResponse	"任务状态冲突，无法删除"
-//	@Failure		500		{object}	commonpb.SuccessResponse	"内部服务器错误"
+// @Success		200		{object}	commonpb.SuccessResponse	"成功创建训练任务"
+// @Failure		400		{object}	commonpb.SuccessResponse	"请求参数错误"
+// @Failure		401		{object}	commonpb.SuccessResponse	"未授权访问"
+// @Failure		403		{object}	commonpb.SuccessResponse	"权限不足"
+// @Failure		500		{object}	commonpb.SuccessResponse	"内部服务器错误"
 //
-//	@Router			/api/v2/trainings/{train_id} [delete]
-func (s *TrainService) DeleteTrainTask(
+// @Router			/api/v2/trainings [post]
+func (s *TrainService) CreateTrainTask(
 	ctx context.Context,
-	req *pb.QueryTaskRequest,
+	req *pb.CreateTrainingsTaskRequest,
 ) (*commonpb.SuccessResponse, error) {
-	return s.trainHandler.DeleteTask(ctx, req, common.JobTypeTrainings)
+	return s.trainHandler.CreateTrainTask(ctx, req, common.JobTypeTrainings)
 }
 
 // CancelFineTuneTask 取消微调任务
@@ -279,147 +276,131 @@ func (s *TrainService) CancelTrainTask(
 	ctx context.Context,
 	req *pb.QueryTaskRequest,
 ) (*commonpb.SuccessResponse, error) {
+	// 返回成功响应
 	return s.trainHandler.CancelTask(ctx, req, common.JobTypeTrainings)
 }
 
-// CreateMetrics 创建训练指标
+// DeleteFineTuneTask 删除微调任务
 //
-//	@Summary		创建训练指标
-//	@Description	批量创建训练任务的指标数据
-//	@Tags			训练指标
+//	@Summary		删除微调任务
+//	@Description	根据训练ID删除微调任务，仅允许删除处于终态（成功、失败、取消）的任务
+//	@Tags			训练管理
 //	@Accept			json
 //	@Produce		proto
 //
-//	@Param			request	body		pb.CreateMetricsRequest	true	"创建指标请求参数"
+//	@Param			request	body		pb.QueryTaskRequest	true	"删除任务请求参数"
 //
-//	@Success		200		{object}	commonpb.SuccessResponse	"成功创建训练指标"
+//	@Success		200		{object}	commonpb.SuccessResponse	"成功删除训练任务"
 //	@Failure		400		{object}	commonpb.SuccessResponse	"请求参数错误"
 //	@Failure		401		{object}	commonpb.SuccessResponse	"未授权访问"
 //	@Failure		403		{object}	commonpb.SuccessResponse	"权限不足"
+//	@Failure		404		{object}	commonpb.SuccessResponse	"任务未找到"
+//	@Failure		409		{object}	commonpb.SuccessResponse	"任务状态冲突，无法删除"
 //	@Failure		500		{object}	commonpb.SuccessResponse	"内部服务器错误"
 //
-//	@Router			/api/v2/trainings/metrics [post]
-func (s *TrainService) CreateMetrics(
+//	@Router			/api/v2/finetunes/{train_id} [delete]
+func (s *TrainService) DeleteFineTuneTask(
 	ctx context.Context,
-	req *pb.CreateMetricsRequest,
+	req *pb.QueryTaskRequest,
 ) (*commonpb.SuccessResponse, error) {
-	return s.metricsHandler.CreateMetrics(ctx, req)
+	return s.trainHandler.DeleteTask(ctx, req, common.JobTypeFinetunes)
 }
 
-// GetTrainMetrics 获取训练指标
+// DeleteTrainTask 删除训练任务
 //
-//	@Summary		获取训练指标
-//	@Description	根据训练ID获取训练任务的指标数据
-//	@Tags			训练指标
+//	@Summary		删除训练任务
+//	@Description	根据训练ID删除训练任务，仅允许删除处于终态（成功、失败、取消）的任务
+//	@Tags			训练管理
 //	@Accept			json
 //	@Produce		proto
 //
-//	@Param			request	body		pb.GetTrainMetricsRequest	true	"获取训练指标请求参数"
+//	@Param			request	body		pb.QueryTaskRequest	true	"删除任务请求参数"
 //
-//	@Success		200		{object}	pb.GetTrainMetricsResponse	"成功返回训练指标数据"
-//	@Failure		400		{object}	pb.GetTrainMetricsResponse	"请求参数错误"
-//	@Failure		401		{object}	pb.GetTrainMetricsResponse	"未授权访问"
-//	@Failure		403		{object}	pb.GetTrainMetricsResponse	"权限不足"
-//	@Failure		404		{object}	pb.GetTrainMetricsResponse	"任务未找到"
-//	@Failure		500		{object}	pb.GetTrainMetricsResponse	"内部服务器错误"
+//	@Success		200		{object}	commonpb.SuccessResponse	"成功删除训练任务"
+//	@Failure		400		{object}	commonpb.SuccessResponse	"请求参数错误"
+//	@Failure		401		{object}	commonpb.SuccessResponse	"未授权访问"
+//	@Failure		403		{object}	commonpb.SuccessResponse	"权限不足"
+//	@Failure		404		{object}	commonpb.SuccessResponse	"任务未找到"
+//	@Failure		409		{object}	commonpb.SuccessResponse	"任务状态冲突，无法删除"
+//	@Failure		500		{object}	commonpb.SuccessResponse	"内部服务器错误"
 //
-//	@Router			/api/v2/trainings/{train_id}/metrics [get]
-func (s *TrainService) GetTrainMetrics(
+//	@Router			/api/v2/trainings/{train_id} [delete]
+func (s *TrainService) DeleteTrainTask(
 	ctx context.Context,
-	req *pb.GetTrainMetricsRequest,
-) (*pb.GetTrainMetricsResponse, error) {
-	return s.metricsHandler.GetTrainMetrics(ctx, req)
+	req *pb.QueryTaskRequest,
+) (*commonpb.SuccessResponse, error) {
+	// 返回成功响应
+	return s.trainHandler.DeleteTask(ctx, req, common.JobTypeTrainings)
 }
 
-// GetTrainMetricsByStep 根据步数获取训练指标
+// BatchCancelFineTuneTask 批量取消微调任务
 //
-//	@Summary		根据步数获取训练指标
-//	@Description	根据步数范围获取训练任务的指标数据
-//	@Tags			训练指标
+//	@Summary		批量取消微调任务
+//	@Description	批量取消微调任务，仅允许取消处于非终态的任务
+//	@Tags			训练管理
 //	@Accept			json
 //	@Produce		proto
 //
-//	@Param			request	body		pb.GetTrainMetricsByStepRequest	true	"获取训练指标请求参数"
+//	@Param			request	body		pb.BatchCancelDeleteRequest	true	"批量取消任务请求参数"
 //
-//	@Success		200		{object}	pb.GetTrainMetricsResponse	"成功返回训练指标数据"
-//	@Failure		400		{object}	pb.GetTrainMetricsResponse	"请求参数错误"
-//	@Failure		401		{object}	pb.GetTrainMetricsResponse	"未授权访问"
-//	@Failure		403		{object}	pb.GetTrainMetricsResponse	"权限不足"
-//	@Failure		404		{object}	pb.GetTrainMetricsResponse	"任务未找到"
-//	@Failure		500		{object}	pb.GetTrainMetricsResponse	"内部服务器错误"
+//	@Success		200		{object}	pb.BatchCancelDeleteResponse	"成功批量取消训练任务"
+//	@Failure		400		{object}	pb.BatchCancelDeleteResponse	"请求参数错误"
+//	@Failure		401		{object}	pb.BatchCancelDeleteResponse	"未授权访问"
+//	@Failure		403		{object}	pb.BatchCancelDeleteResponse	"权限不足"
+//	@Failure		404		{object}	pb.BatchCancelDeleteResponse	"任务未找到"
+//	@Failure		409		{object}	pb.BatchCancelDeleteResponse	"任务状态冲突，无法取消"
+//	@Failure		500		{object}	pb.BatchCancelDeleteResponse	"内部服务器错误"
 //
-//	@Router			/api/v2/trainings/{train_id}/metrics/step [get]
-func (s *TrainService) GetTrainMetricsByStep(
+//	@Router			/api/v2/finetunes/cancel [post]
+func (s *TrainService) BatchCancelFineTuneTask(
 	ctx context.Context,
-	req *pb.GetTrainMetricsByStepRequest,
-) (*pb.GetTrainMetricsResponse, error) {
-	return s.metricsHandler.GetTrainMetricsByStep(ctx, req)
+	req *pb.BatchCancelDeleteRequest,
+) (*pb.BatchCancelDeleteResponse, error) {
+	return s.trainHandler.BatchCancelTask(ctx, req, common.JobTypeFinetunes)
 }
 
-// CreateFineTuneTask 创建微调任务
+// BatchCancelTrainTask 批量取消训练任务
 //
-// @Summary		创建微调任务
-// @Description	创建微调任务
-// @Tags			训练管理
-// @Accept			json
-// @Produce		proto
+//	@Summary		批量取消训练任务
+//	@Description	批量取消训练任务，仅允许取消处于非终态的任务
+//	@Tags			训练管理
+//	@Accept			json
+//	@Produce		proto
 //
-// @Param			request	body		pb.CreateFinetunesTaskRequest	true	"创建微调任务请求参数"
+//	@Param			request	body		pb.BatchCancelDeleteRequest	true	"批量取消任务请求参数"
 //
-// @Success		200		{object}	commonpb.SuccessResponse	"成功创建微调任务"
-// @Failure		400		{object}	commonpb.SuccessResponse	"请求参数错误"
-// @Failure		401		{object}	commonpb.SuccessResponse	"未授权访问"
-// @Failure		403		{object}	commonpb.SuccessResponse	"权限不足"
-// @Failure		500		{object}	commonpb.SuccessResponse	"内部服务器错误"
+//	@Success		200		{object}	pb.BatchCancelDeleteResponse	"成功批量取消训练任务"
+//	@Failure		400		{object}	pb.BatchCancelDeleteResponse	"请求参数错误"
+//	@Failure		401		{object}	pb.BatchCancelDeleteResponse	"未授权访问"
+//	@Failure		403		{object}	pb.BatchCancelDeleteResponse	"权限不足"
+//	@Failure		404		{object}	pb.BatchCancelDeleteResponse	"任务未找到"
+//	@Failure		409		{object}	pb.BatchCancelDeleteResponse	"任务状态冲突，无法取消"
+//	@Failure		500		{object}	pb.BatchCancelDeleteResponse	"内部服务器错误"
 //
-// @Router			/api/v2/finetunes [post]
-func (s *TrainService) CreateFineTuneTask(
+//	@Router			/api/v2/trainings/cancel [post]
+func (s *TrainService) BatchCancelTrainTask(
 	ctx context.Context,
-	req *pb.CreateFinetunesTaskRequest,
-) (*commonpb.SuccessResponse, error) {
-	return s.trainHandler.CreateFineTuneTask(ctx, req, common.JobTypeFinetunes)
-}
-
-// CreateTrainTask 创建训练任务
-//
-// @Summary		创建训练任务
-// @Description	创建训练任务
-// @Tags			训练管理
-// @Accept			json
-// @Produce		proto
-//
-// @Param			request	body		pb.CreateTrainingsTaskRequest	true	"创建训练任务请求参数"
-//
-// @Success		200		{object}	commonpb.SuccessResponse	"成功创建训练任务"
-// @Failure		400		{object}	commonpb.SuccessResponse	"请求参数错误"
-// @Failure		401		{object}	commonpb.SuccessResponse	"未授权访问"
-// @Failure		403		{object}	commonpb.SuccessResponse	"权限不足"
-// @Failure		500		{object}	commonpb.SuccessResponse	"内部服务器错误"
-//
-// @Router			/api/v2/trainings [post]
-func (s *TrainService) CreateTrainTask(
-	ctx context.Context,
-	req *pb.CreateTrainingsTaskRequest,
-) (*commonpb.SuccessResponse, error) {
-	return s.trainHandler.CreateTrainTask(ctx, req, common.JobTypeTrainings)
+	req *pb.BatchCancelDeleteRequest,
+) (*pb.BatchCancelDeleteResponse, error) {
+	return s.trainHandler.BatchCancelTask(ctx, req, common.JobTypeTrainings)
 }
 
 // AttachToServer binds the TrainService to the given gRPC server.
 func (s *TrainService) AttachToServer(server *grpc.Server) {
-	s.trainPlatformServiceHelper.AttachToServer(server, s)
+	pb.RegisterTrainServiceServer(server, s)
 }
 
 // GetServiceHandlerRegisterFn returns the function to register the service as a grpc-gateway handler.
 func (s *TrainService) GetServiceHandlerRegisterFn() server.ServiceHandlerRegisterFn {
-	return s.trainPlatformServiceHelper.GetServiceHandlerRegisterFn()
+	return pb.RegisterTrainServiceHandler
 }
 
 // CollectMetrics returns the Prometheus collectors for the service (currently empty).
 func (s *TrainService) CollectMetrics() []prometheus.Collector {
-	return s.trainPlatformServiceHelper.CollectMetrics()
+	return []prometheus.Collector{}
 }
 
 // ServiceName returns the name of the train manager service.
 func (s *TrainService) ServiceName() string {
-	return s.trainPlatformServiceHelper.ServiceName()
+	return s.serviceName
 }

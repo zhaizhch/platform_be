@@ -53,6 +53,14 @@ service TrainService {
     };
   }
 
+  // 批量取消Fine-tune任务
+  rpc BatchCancelFineTuneTask(BatchCancelDeleteRequest) returns (BatchCancelDeleteResponse) {
+    option (google.api.http) = {
+      post: "/api/v2/finetunes/cancel"
+      body: "*"
+    };
+  }
+
   /********************** 训练任务相关 **********************/
   // 创建自由训练任务
   rpc CreateTrainTask(CreateTrainingsTaskRequest) returns (aipilot.v2.common.SuccessResponse) {
@@ -62,31 +70,39 @@ service TrainService {
     };
   }
 
-  // 获取训练任务详情
+  // 获取自由训练任务详情
   rpc GetTrainTask(QueryTaskRequest) returns (GetTaskDetailResponse) {
     option (google.api.http) = {
       get: "/api/v2/trainings/{train_id}"
     };
   }
 
-  // 获取训练任务列表
+  // 获取自由训练任务列表
   rpc ListTrainTasks(ListTasksRequest) returns (ListTasksResponse) {
     option (google.api.http) = {
       get: "/api/v2/trainings"
     };
   }
 
-  // 删除训练任务
+  // 删除自由训练任务
   rpc DeleteTrainTask(QueryTaskRequest) returns (aipilot.v2.common.SuccessResponse) {
     option (google.api.http) = {
       delete: "/api/v2/trainings/{train_id}"
     };
   }
 
-  // 取消训练任务
+  // 取消自由训练任务
   rpc CancelTrainTask(QueryTaskRequest) returns (aipilot.v2.common.SuccessResponse) {
     option (google.api.http) = {
       post: "/api/v2/trainings/{train_id}/cancel"
+      body: "*"
+    };
+  }
+
+  // 批量取消训练任务
+  rpc BatchCancelTrainTask(BatchCancelDeleteRequest) returns (BatchCancelDeleteResponse) {
+    option (google.api.http) = {
+      post: "/api/v2/trainings/cancel"
       body: "*"
     };
   }

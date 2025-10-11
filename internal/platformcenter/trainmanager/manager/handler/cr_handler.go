@@ -31,8 +31,8 @@ func getFactory() (*runtime.FactoryWithAdapter, error) {
 	return factory, factoryErr
 }
 
-// BuildFineTuneJobCR 构建微调任务 使用llamafactory框架 仅有pytorchjob
-func BuildFineTuneJobCR(req *pb.CreateFinetunesTaskRequest,
+// buildFineTuneJobCR 构建微调任务 使用llama factory框架 仅有PyTorchJob
+func buildFineTuneJobCR(req *pb.CreateFinetunesTaskRequest,
 	trainDetail *entity.TrainDetailEntity,
 ) (*kubeflowv1.PyTorchJob, error) {
 	// 获取单例工厂实例

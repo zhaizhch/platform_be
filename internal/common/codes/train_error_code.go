@@ -13,8 +13,8 @@ var (
 	GetTrainDetailFailed = Factory.RegisterCode(
 		"890001",
 		"GetTrainDetailFailed",
-		codes.Unknown,
-		http.StatusInternalServerError)
+		codes.NotFound,
+		http.StatusNotFound)
 
 	// TrainTaskNotDeletable means the train task is not in a deletable state
 	TrainTaskNotDeletable = Factory.RegisterCode(
@@ -56,4 +56,11 @@ var (
 		"CreateTrainTaskFailed",
 		codes.Unknown,
 		http.StatusInternalServerError)
+	// GetTrainListFailed means unexpected error when getting train list
+	GetTrainListFailed = Factory.RegisterCode(
+		"890008",
+		"GetTrainListFailed",
+		codes.NotFound,
+		http.StatusBadRequest,
+	)
 )

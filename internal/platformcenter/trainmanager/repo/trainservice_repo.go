@@ -3,6 +3,7 @@ package repo
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
@@ -34,7 +35,7 @@ func (r *TrainServiceRepo) Delete(ctx context.Context, tx *gorm.DB, task *entity
 		Updates(map[string]interface{}{
 			"deleted_at": gorm.DeletedAt{Time: time.Now(), Valid: true},
 			"version":    task.Version,
-			"updated_at": time.Now(),
+			"updated_at": task.UpdatedAt,
 		})
 
 	if result.Error != nil {
@@ -49,7 +50,6 @@ func (r *TrainServiceRepo) Delete(ctx context.Context, tx *gorm.DB, task *entity
 }
 
 // Update 更新一条训练微调任务记录。
-// todo 需要把更新逻辑前置到manager层
 func (r *TrainServiceRepo) Update(ctx context.Context, tx *gorm.DB, task *entity.TrainDetailEntity) error {
 	// 构建需要更新的字段映射
 	updates := r.buildUpdateFields(task)
@@ -280,6 +280,8 @@ func (r *TrainServiceRepo) applyFilters(query *gorm.DB, param *common.TrainServi
 	// 只有当ProjectList不为空时才应用project_id过滤条件
 	if len(param.ProjectList) > 0 {
 		query = query.Where("project_id IN ?", param.ProjectList)
+	} else {
+		query = query.Where("user_id = ?", param.BaseQueryParams.UserID)
 	}
 
 	// 只有当JobType不为空时才应用job_type过滤条件
@@ -318,4 +320,119 @@ func (r *TrainServiceRepo) applyFilters(query *gorm.DB, param *common.TrainServi
 	}
 
 	return query
+}
+
+// BatchUpdateStatus 批量更新状态 进行轻量级更新并检出未成功的任务
+func (r *TrainServiceRepo) BatchUpdateStatus(
+	ctx context.Context,
+	tx *gorm.DB,
+	jobs []*entity.TrainDetailEntity,
+) ([]*entity.TrainDetailEntity, error) {
+	if len(jobs) == 0 {
+		return nil, nil
+	}
+
+	// 收集所有job的ID和旧版本号
+	trainIDs := make([]types.UUID, len(jobs))
+	oldVersions := make([]int, len(jobs))
+	for i, job := range jobs {
+		trainIDs[i] = job.TrainID
+		oldVersions[i] = job.Version - 1 // 使用旧版本号进行乐观锁检查
+	}
+
+	// 批量更新状态和版本号，使用乐观锁机制
+	result := tx.WithContext(ctx).Model(&entity.TrainDetailEntity{}).
+		Where("train_id IN ? AND version IN ?", trainIDs, oldVersions).
+		Updates(map[string]interface{}{
+			"train_status": gorm.Expr("CASE train_id " + r.buildCaseWhenStatement(jobs, "train_status") + " END"),
+			"version":      gorm.Expr("CASE train_id " + r.buildCaseWhenStatement(jobs, "version") + " END"),
+			"updated_at":   time.Now(),
+		})
+
+	if result.Error != nil {
+		return nil, result.Error
+	}
+
+	// 如果更新的行数小于提供的任务数量，说明有任务因为乐观锁冲突而未被更新
+	if result.RowsAffected < int64(len(jobs)) {
+		// 查询哪些任务仍然具有旧版本号（更新失败）
+		var existingJobs []entity.TrainDetailEntity
+		tx.WithContext(ctx).Model(&entity.TrainDetailEntity{}).
+			Select("train_id, version").
+			Where("train_id IN ?", trainIDs).
+			Where("version IN ?", oldVersions).
+			Find(&existingJobs)
+		// 收集更新失败的任务
+		failedJobs := make([]*entity.TrainDetailEntity, 0, len(existingJobs))
+		for i := range existingJobs {
+			// 找到对应的原始job
+			for _, job := range jobs {
+				if job.TrainID == existingJobs[i].TrainID {
+					failedJobs = append(failedJobs, job)
+					break
+				}
+			}
+		}
+
+		return failedJobs, nil
+	}
+
+	// 所有任务都更新成功
+	return nil, nil
+}
+
+// buildCaseWhenStatement 构建CASE WHEN语句
+func (r *TrainServiceRepo) buildCaseWhenStatement(jobs []*entity.TrainDetailEntity, field string) string {
+	caseWhen := ""
+	for _, job := range jobs {
+		switch field {
+		case "train_status":
+			caseWhen += fmt.Sprintf("WHEN '%s' THEN %d ", job.TrainID.String(), job.TrainStatus)
+		case "version":
+			caseWhen += fmt.Sprintf("WHEN '%s' THEN %d ", job.TrainID.String(), job.Version)
+		}
+	}
+	return caseWhen
+}
+
+// BatchDelete 批量删除任务(软删除)
+func (r *TrainServiceRepo) BatchDelete(ctx context.Context, tx *gorm.DB, jobIDs []types.UUID) ([]types.UUID, error) {
+	// 检查输入参数
+	if len(jobIDs) == 0 {
+		return nil, nil
+	}
+
+	// 使用软删除方式批量删除记录，更新deleted_at字段
+	result := tx.WithContext(ctx).Model(&entity.TrainDetailEntity{}).
+		Where("train_id IN ?", jobIDs).
+		Updates(map[string]interface{}{
+			"deleted_at": gorm.DeletedAt{Time: time.Now(), Valid: true},
+			"updated_at": time.Now(),
+		})
+
+	if result.Error != nil {
+		return nil, result.Error
+	}
+
+	// 检查是否有删除失败的任务
+	// 如果更新的行数小于提供的任务ID数量，说明有任务未找到或已被删除
+	if result.RowsAffected < int64(len(jobIDs)) {
+		// 查询哪些任务仍然存在（未被删除）
+		var existingJobs []entity.TrainDetailEntity
+		tx.WithContext(ctx).Model(&entity.TrainDetailEntity{}).
+			Where("train_id IN ?", jobIDs).
+			Where("deleted_at IS NULL").
+			Find(&existingJobs)
+
+		// 收集未删除成功的任务ID
+		failedTrainIDs := make([]types.UUID, len(existingJobs))
+		for i := range existingJobs {
+			failedTrainIDs[i] = existingJobs[i].TrainID
+		}
+
+		return failedTrainIDs, nil
+	}
+
+	// 所有任务都删除成功
+	return nil, nil
 }
