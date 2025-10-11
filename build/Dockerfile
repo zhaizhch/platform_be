@@ -21,6 +21,9 @@ LABEL name="AI Platform Services" \
       description="The image which contains UCI AI platform services" \
       build_time="${BUILD_TIME}"
 
+# 安装bash用于执行初始化数据库脚本
+RUN apk add --no-cache bash
+
 # 从构建阶段复制二进制文件
 COPY --from=builder /app/output/platform/bin /opt/uci/ai-platform/bin
 COPY --from=builder /app/output/platform/configs /opt/uci/ai-platform/configs
@@ -30,7 +33,7 @@ COPY --from=builder /app/output/platform/template /opt/uci/ai-platform/template
 # 设置环境变量
 ENV PATH="/opt/uci/ai-platform/bin:$PATH"
 
-#WORKDIR /workspace
+WORKDIR /opt/uci/ai-platform
 
 # 暴露端口（按需调整）
 EXPOSE 8080
