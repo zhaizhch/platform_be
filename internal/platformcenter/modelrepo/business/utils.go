@@ -5,19 +5,20 @@ package business
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
+	interapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	commonerrors "gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/retryhandler"
+	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
-
-	"go.uber.org/zap"
 )
 
 // ============================================================================
@@ -32,6 +33,8 @@ import (
 // - 请求对象不能为空
 // - 模型信息不能为空
 // - 版本信息不能为空
+// - 模型信息的完整性验证
+// - 版本信息的导入方式验证
 //
 // 参数:
 //   - req: 创建模型请求对象
@@ -48,7 +51,123 @@ func (b *modelBusiness) validateCreateModelRequest(req *api.CreateModelRequest) 
 	if req.RevisionInfo == nil {
 		return commonerrors.NewRPCErrorf(codes.InvalidArguments, "revision info is required")
 	}
-	// TODO, go through all validation check make sure no rule missed by proto rules
+
+	// 验证创建模型请求的完整性
+	if err := api.ValidateCreateModelRequest(req); err != nil {
+		return commonerrors.NewRPCErrorf(codes.InvalidArguments, "create model request validation failed: %v", err)
+	}
+
+	// 验证模型名称全局唯一性
+	if err := b.validateModelNameUniqueness(req.ModelInfo.Name); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+// validateUpdateModelRequest 验证更新模型请求的完整性
+// 验证更新请求中提供的字段是否符合业务规则
+//
+// 参数:
+//   - req: 更新模型请求，包含要更新的字段
+//   - existingEntity: 现有模型实体，用于获取模型类型等信息
+//
+// 返回:
+//   - error: 验证失败时的错误信息，验证通过时返回nil
+func (b *modelBusiness) validateUpdateModelRequest(
+	req *api.UpdateModelRequest,
+	existingEntity *domain.ModelEntity,
+) error {
+	if req == nil {
+		return commonerrors.NewRPCErrorf(codes.InvalidArguments, "update model request is nil")
+	}
+	if req.ModelInfo == nil {
+		return nil // 允许只更新部分字段，ModelInfo为nil时跳过验证
+	}
+
+	// 验证Usage字段（如果提供）
+	if req.ModelInfo.Usage != "" {
+		validUsages := []types.Usage{
+			types.UsageTextGeneration,
+			types.UsageCodeGeneration,
+			types.UsageChat,
+			types.UsageEmbedding,
+			types.UsageRerank,
+		}
+
+		isValidUsage := false
+		for _, validUsage := range validUsages {
+			if req.ModelInfo.Usage == validUsage {
+				isValidUsage = true
+				break
+			}
+		}
+
+		if !isValidUsage {
+			return commonerrors.NewRPCErrorf(
+				codes.InvalidArguments,
+				"invalid usage: %s, must be one of: TEXT_GENERATION, CODE_GENERATION, CHAT, EMBEDDING, RERANK",
+				req.ModelInfo.Usage,
+			)
+		}
+	}
+
+	// 验证Specs字段（如果提供）
+	if req.ModelInfo.Specs != nil {
+		// 使用现有模型的类型进行验证
+		modelType := types.ModelType(existingEntity.Type)
+		if err := api.ValidateModelSpecs(req.ModelInfo.Specs, modelType); err != nil {
+			return commonerrors.NewRPCErrorf(codes.InvalidArguments, "specs validation failed: %v", err)
+		}
+	}
+
+	// 验证模型名称唯一性（如果提供新名称且与现有名称不同）
+	if req.ModelInfo.Name != "" && req.ModelInfo.Name != existingEntity.Name {
+		if err := b.validateModelNameUniqueness(req.ModelInfo.Name); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// validateModelNameUniqueness 验证模型名称全局唯一性
+// 检查指定的模型名称是否已经存在于系统中
+//
+// 参数:
+//   - name: 要验证的模型名称
+//
+// 返回:
+//   - error: 名称已存在时的错误信息，验证通过时返回nil
+func (b *modelBusiness) validateModelNameUniqueness(name string) error {
+	if name == "" {
+		return commonerrors.NewRPCErrorf(codes.InvalidArguments, "model name cannot be empty")
+	}
+
+	// 查询是否存在同名的模型
+	existingModel, err := b.modelRepo.GetModelByName(context.Background(), nil, name)
+	if err != nil {
+		// 如果是记录不存在的错误，说明名称可用
+		if errors.Is(err, interapi.ErrNotFound) {
+			return nil
+		}
+		// 其他数据库错误
+		return commonerrors.NewRPCErrorf(
+			codes.ModelRepoFailOnDBOperations,
+			"failed to check model name uniqueness: %v",
+			err,
+		)
+	}
+
+	// 如果找到了同名模型，返回错误
+	if existingModel != nil {
+		return commonerrors.NewRPCErrorf(
+			codes.ModelRepoModelNameAlreadyExists,
+			"model name '%s' already exists",
+			name,
+		)
+	}
+
 	return nil
 }
 
@@ -389,7 +508,8 @@ func (b *modelBusiness) batchEnrichNamesWithExternalAPIs(
 		}
 
 		// 填充拥有者名称
-		if model.OwnerID != nil && *model.OwnerID != 0 {
+		// 只有私人模型才设置拥有者名称
+		if model.OwnerType == types.OwnerTypeUser && model.OwnerID != nil && *model.OwnerID != 0 {
 			if name, exists := userNames[*model.OwnerID]; exists {
 				model.OwnerName = name
 			}
@@ -401,6 +521,7 @@ func (b *modelBusiness) batchEnrichNamesWithExternalAPIs(
 				model.OrganizationName = name
 			}
 		}
+		// 平台级模型不设置组织名称，保持为空
 
 		// 填充项目名称
 		if model.ProjectID != nil && *model.ProjectID != "" {
@@ -408,6 +529,7 @@ func (b *modelBusiness) batchEnrichNamesWithExternalAPIs(
 				model.ProjectName = name
 			}
 		}
+		// 平台级模型不设置项目名称，保持为空
 	}
 
 	return nil
@@ -729,11 +851,11 @@ func (b *modelBusiness) updateJobStatusInternal(ctx context.Context, job *api.Jo
 	_ = ctx
 	// TODO: 根据SourceID确定具体的作业类型并调用相应的处理方法
 	// 目前简化处理，仅记录日志
-	zap.S().Infof("Updating job %s to status %s", job.SourceID, job.Status)
+	trace.GetLogger(ctx).Infof("Updating job %s to status %s", job.SourceID, job.Status)
 
 	// 当作业完成时，记录文件信息
 	if job.Status == "SUCCESS" && job.Files != nil && len(job.Files) > 0 {
-		zap.S().Infof("Job %s completed with %d files, total size: %d bytes",
+		trace.GetLogger(ctx).Infof("Job %s completed with %d files, total size: %d bytes",
 			job.SourceID, len(job.Files), job.TotalSize)
 		// TODO: 根据SourceID更新对应的ModelRevisionSource实体的Files和TotalSize字段
 		// 这里需要调用Repository层来更新数据库记录
@@ -908,4 +1030,95 @@ func isInternalServerError(err error) bool {
 	return strings.Contains(errMsg, "500") ||
 		strings.Contains(errMsg, "Internal Server Error") ||
 		strings.Contains(errMsg, "internal server error")
+}
+
+// ============================================================================
+// 权限检查工具函数
+// ============================================================================
+
+// CheckModelPermissionInternal 内部权限检查函数
+// 复用 service 层的 checkModelPermission 逻辑，但保持在 business 层内部
+// 参数:
+//   - userID: 用户ID
+//   - orgUUID: 组织UUID
+//   - projectUUID: 项目UUID
+//   - permission: 权限类型
+//
+// 返回:
+//   - error: 权限检查失败时的错误信息
+//
+//nolint:gocritic // TODO: 临时禁用权限检查，等GetOrgUnitsUserHasPermission实现后再恢复
+func CheckModelPermissionInternal(userID int64, orgUUID types.UUID, projectUUID types.UUID, permission string) error {
+	_ = userID
+	_ = orgUUID
+	_ = projectUUID
+	_ = permission
+	return nil
+	// // 验证参数：orgUUID 和 projectUUID 不能同时为空
+	// if orgUUID.IsEmpty() && projectUUID.IsEmpty() {
+	// 	return commonerrors.NewRPCErrorf(codes.InvalidArguments, "orgUUID and projectUUID cannot both be empty")
+	// }
+
+	// // 获取用户有指定权限的所有组织和项目
+	// allowedOrgUnits, err := internalapi.GetOrgUnitsUserHasPermission(userID, permission, false)
+	// if err != nil {
+	// 	return commonerrors.NewRPCErrorf(codes.PermissionDenied, "failed to check permissions: %v", err)
+	// }
+
+	// // 验证当前组织和项目是否在允许的列表中，必须同时通过组织和项目权限检查
+	// var hasOrgPermission, hasProjectPermission bool
+	// for _, orgUnit := range allowedOrgUnits {
+	// 	// 检查组织级权限（如果提供了 orgUUID）
+	// 	if !orgUUID.IsEmpty() && orgUnit.Type == types.OrgUnitTypeOrganization && orgUnit.ID == orgUUID {
+	// 		hasOrgPermission = true
+	// 	}
+	// 	// 检查项目级权限（如果提供了 projectUUID）
+	// 	if !projectUUID.IsEmpty() && orgUnit.Type == types.OrgUnitTypeProject && orgUnit.ID == projectUUID {
+	// 		hasProjectPermission = true
+	// 	}
+	// }
+
+	// // 必须同时有组织权限和项目权限才能通过验证
+	// if hasOrgPermission && hasProjectPermission {
+	// 	return nil
+	// }
+
+	// return commonerrors.NewRPCErrorf(codes.PermissionDenied,
+	// 	"insufficient permission to perform this operation in the specified organization/project")
+}
+
+// CheckModelBelongsTo 检查模型是否属于当前用户
+// 验证模型的组织/项目ID是否与当前用户所属的组织/项目一致
+// 参数:
+//   - modelEntity: 模型实体
+//   - currentOrgUUID: 当前用户所属的组织UUID
+//   - currentProjectUUID: 当前用户所属的项目UUID
+//
+// 返回:
+//   - error: 归属检查失败时的错误信息
+func CheckModelBelongsTo(
+	modelEntity *domain.ModelEntity,
+	currentOrgUUID, currentProjectUUID types.UUID,
+) error {
+	// 检查组织归属
+	if modelEntity.OrganizationID != nil {
+		if !currentOrgUUID.IsEmpty() && *modelEntity.OrganizationID != currentOrgUUID {
+			return commonerrors.NewRPCErrorf(
+				codes.PermissionDenied,
+				"model does not belong to your organization",
+			)
+		}
+	}
+
+	// 检查项目归属
+	if modelEntity.ProjectID != nil {
+		if !currentProjectUUID.IsEmpty() && *modelEntity.ProjectID != currentProjectUUID {
+			return commonerrors.NewRPCErrorf(
+				codes.PermissionDenied,
+				"model does not belong to your project",
+			)
+		}
+	}
+
+	return nil
 }

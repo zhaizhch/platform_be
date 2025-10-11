@@ -64,7 +64,8 @@ type ModelRepo interface {
 	// 参数:
 	//   - ctx: 上下文
 	//   - tx: 数据库连接或事务实例
-	//   - conditions: 查询条件map
+	//   - scopeConditions: 权限范围条件map（用于权限控制）
+	//   - filterConditions: 业务过滤条件map（用于业务筛选）
 	//   - pageNo: 页码，从1开始
 	//   - pageSize: 每页大小
 	//   - sort: 排序字段
@@ -76,7 +77,7 @@ type ModelRepo interface {
 	ListModels(
 		ctx context.Context,
 		tx *gorm.DB,
-		conditions map[string]interface{},
+		scopeConditions interface{}, filterConditions map[string]interface{},
 		pageNo, pageSize int32,
 		sort, order string,
 	) ([]*domain.ModelEntity, int64, error)

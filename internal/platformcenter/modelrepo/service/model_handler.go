@@ -8,13 +8,12 @@ import (
 	apicommon "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
+	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/modelrepo"
-
-	"go.uber.org/zap"
 )
 
 // ListModels 查询模型列表
@@ -59,7 +58,8 @@ func (s *ModelRepoService) ListModels(ctx context.Context, req *pb.ListModelsReq
 		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
 	}
 
-	userID, orgUUID, projectUUID, _ := types.GetHeaderInfo(header)
+	userID, orgUUID, projectUUID, traceID := types.GetHeaderInfo(header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 
 	// 第三步：基本权限检查
 	// 在handler层进行基本权限验证，快速屏蔽非授权操作
@@ -71,7 +71,7 @@ func (s *ModelRepoService) ListModels(ctx context.Context, req *pb.ListModelsReq
 	orgID := orgUUID.String()
 	projectID := projectUUID.String()
 
-	zap.S().Infof("ListModels: userID=%d, orgID=%s, projectID=%s", userID, orgID, projectID)
+	trace.GetLogger(ctx).Infof("ListModels: userID=%d, orgID=%s, projectID=%s", userID, orgID, projectID)
 
 	// 第四步：协议转换
 	// 将 gRPC protobuf 请求转换为内部 API 层请求结构
@@ -84,19 +84,20 @@ func (s *ModelRepoService) ListModels(ctx context.Context, req *pb.ListModelsReq
 		IncludeRevisions: req.IncludeRevisions,
 
 		// 过滤条件 - 统一使用多值查询
-		Names:            req.Names,
-		Types:            convertModelTypesToAPI(req.Types),
-		States:           req.States,
-		Builtin:          req.Builtin,
-		Recommended:      req.Recommended,
-		ClusterName:      req.ClusterName,
-		OrganizationName: req.OrganizationName,
-		ProjectName:      req.ProjectName,
-		OwnerName:        req.OwnerName,
-		Frameworks:       req.Frameworks,
-		OwnerTypes:       convertOwnerTypesToAPI(req.Ownertypes),
-		Languages:        convertPBLanguagesToAPI(req.Languages),
-		Usages:           req.Usages,
+		Names:          req.Names,
+		Types:          convertModelTypesToAPI(req.Types),
+		States:         req.States,
+		Builtin:        req.Builtin,
+		Recommended:    req.Recommended,
+		ClusterID:      req.ClusterId,
+		OrganizationID: req.OrganizationId,
+		ProjectID:      req.ProjectId,
+		OwnerID:        req.OwnerId,
+		CreatorID:      req.CreatorId,
+		Frameworks:     req.Frameworks,
+		OwnerTypes:     convertOwnerTypesToAPI(req.Ownertypes),
+		Languages:      convertPBLanguagesToAPI(req.Languages),
+		Usages:         convertPBUsagesToAPI(req.Usages),
 
 		// 用户信息和权限相关字段
 		UserInfo:         map[string]string{"id": fmt.Sprintf("%d", userID)},
@@ -192,7 +193,12 @@ func (s *ModelRepoService) CreateModel(
 	}
 
 	// 获取用户ID并进行权限检查
-	userID, orgUUID, projectUUID, _ := types.GetHeaderInfo(header)
+	userID, orgUUID, projectUUID, traceID := types.GetHeaderInfo(header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+
+	trace.GetLogger(ctx).Infof("CreateModel: userID=%d, orgID=%s, projectID=%s, modelName=%s",
+		userID, orgUUID.String(), projectUUID.String(), req.ModelInfo.Name)
+
 	if err := checkModelPermission(userID, orgUUID, projectUUID, types.ModelPermissionCreate); err != nil {
 		return nil, err
 	}
@@ -204,7 +210,7 @@ func (s *ModelRepoService) CreateModel(
 		ModelInfo: &api.ModelInfo{
 			Name:     req.ModelInfo.Name,
 			Type:     convertPBModelTypeToAPI(req.ModelInfo.Type),
-			Usage:    req.ModelInfo.Usage,
+			Usage:    convertPBUsageToAPI(req.ModelInfo.Usage),
 			Language: convertPBLanguageToAPI(req.ModelInfo.Language),
 			// ClusterID、OrganizationID、ProjectID由服务端从context中获取
 			Frameworks:    req.ModelInfo.Frameworks,
@@ -216,15 +222,17 @@ func (s *ModelRepoService) CreateModel(
 			ExtraInfo:     req.ModelInfo.ExtraInfo.AsMap(),
 		},
 		RevisionInfo: &api.RevisionInfo{
-			Name:          req.RevisionInfo.Name,
-			Description:   req.RevisionInfo.Description,
-			ImportMethod:  convertPBImportMethodToAPI(req.RevisionInfo.ImportMethod),
-			FileMountPath: req.RevisionInfo.FileMountPath,
-			Readme:        req.RevisionInfo.Readme,
+			Name:         req.RevisionInfo.Name,
+			Description:  req.RevisionInfo.Description,
+			ImportMethod: convertPBImportMethodToAPI(req.RevisionInfo.ImportMethod),
+			// FileMountPath字段已删除，由服务端自动生成
+			Readme: req.RevisionInfo.Readme,
 			// Files和TotalSize字段由服务端管理，不接受客户端提供的值
-			ExtraInfo:         req.RevisionInfo.ExtraInfo.AsMap(),
-			SourceVersion:     req.RevisionInfo.SourceVersion,
-			SaveAsStoragePath: req.RevisionInfo.SaveasStoragePath,
+			ExtraInfo:           req.RevisionInfo.ExtraInfo.AsMap(),
+			SourceVersion:       req.RevisionInfo.SourceVersion,
+			SaveAsStoragePath:   req.RevisionInfo.SaveasStoragePath,
+			UploadEstimatedSize: req.RevisionInfo.UploadEstimatedSize,
+			UploadModelID:       req.RevisionInfo.UploadModelId,
 		},
 	}
 
@@ -269,7 +277,18 @@ func (s *ModelRepoService) BatchDeleteModels(
 		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
 	}
 
-	userID, orgUUID, projectUUID, _ := types.GetHeaderInfo(header)
+	userID, orgUUID, projectUUID, traceID := types.GetHeaderInfo(header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+
+	// 转换UUID为字符串
+	orgID := orgUUID.String()
+	projectID := projectUUID.String()
+
+	trace.GetLogger(ctx).Infof("BatchDeleteModels: userID=%d, orgID=%s, projectID=%s, modelCount=%d",
+		userID, orgID, projectID, len(req.ModelIds))
+
+	// 删除模型不需要检查组织和项目状态是不是active
+
 	if err := checkModelPermission(userID, orgUUID, projectUUID, types.ModelPermissionDelete); err != nil {
 		return nil, err
 	}
@@ -310,13 +329,14 @@ func (s *ModelRepoService) GetModel(ctx context.Context, req *pb.GetModelRequest
 		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
 	}
 
-	userID, orgUUID, projectUUID, _ := types.GetHeaderInfo(header)
+	userID, orgUUID, projectUUID, traceID := types.GetHeaderInfo(header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 
 	// 转换UUID为字符串
 	orgID := orgUUID.String()
 	projectID := projectUUID.String()
 
-	zap.S().Infof("GetModel: userID=%d, orgID=%s, projectID=%s, modelID=%s, includeRevisions=%v",
+	trace.GetLogger(ctx).Infof("GetModel: userID=%d, orgID=%s, projectID=%s, modelID=%s, includeRevisions=%v",
 		userID, orgID, projectID, req.ModelId, req.IncludeRevisions)
 
 	// 权限检查
@@ -372,7 +392,20 @@ func (s *ModelRepoService) UpdateModel(
 		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
 	}
 
-	userID, orgUUID, projectUUID, _ := types.GetHeaderInfo(header)
+	userID, orgUUID, projectUUID, traceID := types.GetHeaderInfo(header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+
+	// 转换UUID为字符串
+	orgID := orgUUID.String()
+	projectID := projectUUID.String()
+
+	trace.GetLogger(ctx).Infof("UpdateModel: userID=%d, orgID=%s, projectID=%s, modelID=%s",
+		userID, orgID, projectID, req.ModelId)
+
+	// 检查组织和项目状态必须是active
+	if err := checkOrgUnitActive(s.modelBusiness.GetDB(), orgUUID, projectUUID); err != nil {
+		return nil, err
+	}
 
 	// 检查是否为平台管理员
 	isAdminUser, err := isAdmin(userID)
@@ -393,12 +426,20 @@ func (s *ModelRepoService) UpdateModel(
 
 	var apiUpdate *api.UpdateModelInfo
 	if req.ModelInfo != nil {
+		// 处理Description字段：如果客户端传递了description（即使是空字符串），也要设置
+		var description *string
+		if req.ModelInfo.Description != nil {
+			// 客户端明确传递了description字段，使用传递的值（可能是空字符串）
+			description = req.ModelInfo.Description
+		}
+		// 如果客户端没有传递description字段，description保持为nil，表示不更新该字段
+
 		apiUpdate = &api.UpdateModelInfo{
 			Name:        req.ModelInfo.Name,
-			Usage:       req.ModelInfo.Usage,
+			Usage:       convertPBUsageToAPI(req.ModelInfo.Usage),
 			Language:    convertPBLanguageToAPI(req.ModelInfo.Language),
 			Frameworks:  req.ModelInfo.Frameworks,
-			Description: req.ModelInfo.Description,
+			Description: description,
 			Specs:       convertPBModelSpecsToAPI(req.ModelInfo.Specs),
 			ExtraInfo:   req.ModelInfo.ExtraInfo.AsMap(),
 		}
@@ -437,7 +478,20 @@ func (s *ModelRepoService) SetModelRecommend(
 		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
 	}
 
-	userID, orgUUID, projectUUID, _ := types.GetHeaderInfo(header)
+	userID, orgUUID, projectUUID, traceID := types.GetHeaderInfo(header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+
+	// 转换UUID为字符串
+	orgID := orgUUID.String()
+	projectID := projectUUID.String()
+
+	trace.GetLogger(ctx).Infof("SetModelRecommend: userID=%d, orgID=%s, projectID=%s, modelID=%s, recommend=%v",
+		userID, orgID, projectID, req.ModelId, req.Recommend)
+
+	// 检查组织和项目状态必须是active
+	if err := checkOrgUnitActive(s.modelBusiness.GetDB(), orgUUID, projectUUID); err != nil {
+		return nil, err
+	}
 
 	// 权限检查
 	if err := checkModelPermission(userID, orgUUID, projectUUID, types.ModelPermissionModify); err != nil {
@@ -460,6 +514,7 @@ func (s *ModelRepoService) SetModelRecommend(
 }
 
 // GetModelStatistics 统计模型数量
+// 与ListModels的主要区别：统计只关心当前组织或项目下的模型，不包含上级共享模型
 func (s *ModelRepoService) GetModelStatistics(
 	ctx context.Context,
 	req *pb.GetModelStatisticsRequest,
@@ -473,44 +528,37 @@ func (s *ModelRepoService) GetModelStatistics(
 		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "header is required")
 	}
 
-	// 获取用户信息
-	// header, ok := types.HeaderFromContext(ctx) // TODO: 等权限检查恢复后再启用
-	// if !ok {
-	//	return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
-	// }
+	// 获取用户信息进行基本权限检查
+	header, ok := types.HeaderFromContext(ctx)
+	if !ok {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
+	}
 
-	// userID, orgUUID, projectUUID, _ := types.GetHeaderInfo(header) // TODO: 等权限检查恢复后再启用
+	userID, orgUUID, projectUUID, traceID := types.GetHeaderInfo(header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 
-	// 权限检查：获取用户有viewModel权限的所有组织和项目
-	// allowedOrgUnits, err := internalapi.GetOrgUnitsUserHasPermission(userID, types.ModelPermissionView, false)
-	// if err != nil {
-	//	return nil, errors.NewRPCErrorf(codes.PermissionDenied, "failed to check permissions: %v", err)
-	// }
+	// 基本权限检查
+	if err := checkModelPermission(userID, orgUUID, projectUUID, types.ModelPermissionView); err != nil {
+		return nil, err
+	}
 
-	//nolint:gocritic // hasPermission := false
-	// for _, orgUnit := range allowedOrgUnits {
-	//	if (orgUnit.Type == types.OrgUnitTypeOrganization && orgUnit.ID == orgUUID) ||
-	//		(orgUnit.Type == types.OrgUnitTypeProject && orgUnit.ID == projectUUID) {
-	//		hasPermission = true
-	//		break
-	//	}
-	// }
+	trace.GetLogger(ctx).
+		Infof("GetModelStatistics: userID=%d, orgID=%s, projectID=%s", userID, orgUUID.String(), projectUUID.String())
 
-	//	return nil, errors.NewRPCErrorf(
-	//		codes.PermissionDenied,
-	//		"insufficient permission to view models in this organization/project",
-	//	)
-	// }
-
-	// 临时实现：跳过权限检查，直接允许访问
-	// 等GetOrgUnitsUserHasPermission实现后，恢复上面的逻辑
-
+	// 协议转换：将 gRPC protobuf 请求转换为内部 API 层请求结构
 	var scopeIDPtr *string
 	if req.ScopeId != "" {
 		sid := req.ScopeId
 		scopeIDPtr = &sid
 	}
-	apiReq := &api.GetModelStatisticsRequest{Scope: req.Scope, ScopeID: scopeIDPtr}
+	apiReq := &api.GetModelStatisticsRequest{
+		Paging:  convertPBPagingRequestToPB(req.Paging),
+		Scope:   req.Scope,
+		ScopeID: scopeIDPtr,
+	}
+
+	// 业务处理：调用业务逻辑层进行模型统计查询
+	// 业务层负责权限检查、条件构建、数据查询等核心逻辑
 	apiResp, err := s.modelBusiness.GetModelStatistics(ctx, apiReq)
 	if err != nil {
 		// 检查是否已经是RPC Error
@@ -520,10 +568,21 @@ func (s *ModelRepoService) GetModelStatistics(
 		// 如果不是RPC Error，包装成RPC Error
 		return nil, errors.NewRPCErrorf(codes.ModelRepoFailOnDBOperations, "failed to get model statistics: %v", err)
 	}
-	return &pb.GetModelStatisticsResponse{Counts: apiResp.Counts, Total: apiResp.Total}, nil
+
+	// 响应转换：将业务层响应转换为 gRPC protobuf 响应格式
+	pbModels := make([]*pb.Model, len(apiResp.Models))
+	for i, model := range apiResp.Models {
+		pbModels[i] = convertAPIModelToPB(model)
+	}
+
+	return &pb.GetModelStatisticsResponse{
+		Paging: convertAPIPagingInfoToPB(apiResp.Paging), // 分页信息
+		Models: pbModels,                                 // 模型列表数据
+		Total:  apiResp.Total,                            // 模型总数
+	}, nil
 }
 
-// GetModelUnitWithIDs 根据ID列表获取模型和版本信息
+// BatchGetModelUnitWithIDs 根据ID列表获取模型和版本信息
 // 这是一个内部API方法，用于批量查询模型和版本的基本信息
 //
 // 业务流程:
@@ -536,12 +595,12 @@ func (s *ModelRepoService) GetModelStatistics(
 //   - req: 包含模型单元列表的请求
 //
 // 返回:
-//   - *api.GetModelUnitWithIDsResponse: 查询结果响应
+//   - *api.BatchGetModelUnitWithIDsResponse: 查询结果响应
 //   - error: 查询失败时的错误信息
-func (s *ModelRepoService) GetModelUnitWithIDs(
+func (s *ModelRepoService) BatchGetModelUnitWithIDs(
 	ctx context.Context,
-	req *pb.GetModelUnitWithIDsRequest,
-) (*pb.GetModelUnitWithIDsResponse, error) {
+	req *pb.BatchGetModelUnitWithIDsRequest,
+) (*pb.BatchGetModelUnitWithIDsResponse, error) {
 	// 参数验证
 	if req == nil {
 		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "request cannot be empty")
@@ -559,7 +618,15 @@ func (s *ModelRepoService) GetModelUnitWithIDs(
 		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
 	}
 
-	userID, orgUUID, projectUUID, _ := types.GetHeaderInfo(header)
+	userID, orgUUID, projectUUID, traceID := types.GetHeaderInfo(header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+
+	// 转换UUID为字符串
+	orgID := orgUUID.String()
+	projectID := projectUUID.String()
+
+	trace.GetLogger(ctx).Infof("BatchGetModelUnitWithIDs: userID=%d, orgID=%s, projectID=%s, modelUnitsCount=%d",
+		userID, orgID, projectID, len(req.ModelUnits))
 
 	// 权限检查
 	if err := checkModelPermission(userID, orgUUID, projectUUID, types.ModelPermissionView); err != nil {
@@ -567,7 +634,7 @@ func (s *ModelRepoService) GetModelUnitWithIDs(
 	}
 
 	if len(req.ModelUnits) == 0 {
-		return &pb.GetModelUnitWithIDsResponse{
+		return &pb.BatchGetModelUnitWithIDsResponse{
 			ModelUnits: make(map[string]*pb.ModelUnitInfo),
 			BadIds:     nil,
 		}, nil
@@ -579,19 +646,19 @@ func (s *ModelRepoService) GetModelUnitWithIDs(
 	// 记录转换失败的警告日志
 	if len(conversionResult.BadIDs) > 0 {
 		for _, badID := range conversionResult.BadIDs {
-			zap.S().Warnf("Failed to convert ModelUnit with ID %s: invalid UUID format", badID.String())
+			trace.GetLogger(ctx).Warnf("Failed to convert ModelUnit with ID %s: invalid UUID format", badID.String())
 		}
 	}
 
 	// 构建API请求
-	apiReq := &api.GetModelUnitWithIDsRequest{
+	apiReq := &api.BatchGetModelUnitWithIDsRequest{
 		ModelUnits: conversionResult.ValidUnits,
 	}
 
 	// 调用业务逻辑层
-	apiResp, err := s.modelBusiness.GetModelUnitWithIDs(ctx, apiReq)
+	apiResp, err := s.modelBusiness.BatchGetModelUnitWithIDs(ctx, apiReq)
 	if err != nil {
-		zap.S().Errorf("GetModelUnitWithIDs failed: %v", err)
+		trace.GetLogger(ctx).Errorf("BatchGetModelUnitWithIDs failed: %v", err)
 		// 检查是否已经是RPC Error
 		if errors.IsRPCError(err) {
 			return nil, err
@@ -605,7 +672,7 @@ func (s *ModelRepoService) GetModelUnitWithIDs(
 	conversionResult.BadIDs = append(conversionResult.BadIDs, apiResp.BadIDs...)
 
 	// 使用批量转换辅助函数转换API响应为protobuf响应
-	return &pb.GetModelUnitWithIDsResponse{
+	return &pb.BatchGetModelUnitWithIDsResponse{
 		ModelUnits: convertAPIModelUnitInfoMapToPB(apiResp.ModelUnits),
 		BadIds:     convertUUIDSliceToStringSlice(conversionResult.BadIDs),
 	}, nil
@@ -633,7 +700,15 @@ func (s *ModelRepoService) DeleteUserModelsInProjects(
 		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
 	}
 
-	userID, orgUUID, projectUUID, _ := types.GetHeaderInfo(header)
+	userID, orgUUID, projectUUID, traceID := types.GetHeaderInfo(header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+
+	// 转换UUID为字符串
+	orgID := orgUUID.String()
+	projectID := projectUUID.String()
+
+	trace.GetLogger(ctx).Infof("DeleteUserModelsInProjects: userID=%d, orgID=%s, projectID=%s, targetUserID=%d",
+		userID, orgID, projectID, req.UserId)
 
 	// 权限检查：获取用户有deleteModel权限的所有组织和项目
 	allowedOrgUnits, err := internalapi.GetOrgUnitsUserHasPermission(
@@ -642,7 +717,7 @@ func (s *ModelRepoService) DeleteUserModelsInProjects(
 		apicommon.PermissionIDMap[apicommon.PermissionDeleteUserModel],
 		false)
 	if err != nil {
-		zap.S().Debugf("placeholder message to ignore the err before using the real db handle")
+		trace.GetLogger(ctx).Debugf("placeholder message to ignore the err before using the real db handle")
 		// original code: return nil, errors.NewRPCErrorf(codes.PermissionDenied, "failed to check permissions: %v", err)
 	}
 

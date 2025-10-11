@@ -103,11 +103,11 @@ type ModelRevisionEntity struct {
 	// 时间和状态字段
 	AvailableAt *time.Time `json:"available_at" gorm:"column:available_at"` // 版本可用时间，可选
 	// TODO Revision State 可能会扩展包括Job和工单的状态
-	State string `json:"state"        gorm:"column:state;not null;size:50;check:state IN ('IMPORTING', 'AVAILABLE', 'UNAVAILABLE', 'DELETING')"` // 版本状态，限定枚举值
+	State string `json:"state"        gorm:"column:state;not null;size:50;check:state IN ('IMPORTING', 'AVAILABLE', 'UNAVAILABLE', 'ALLOCATED', 'DELETING')"` // 版本状态，限定枚举值
 
 	// 导入相关字段
-	ImportMethod string     `json:"import_method" gorm:"column:import_method;not null;size:50;check:import_method IN ('DOWNLOAD', 'ManualUpload', 'SaveAs')"` // 导入方式，限定枚举值
-	SourceID     types.UUID `json:"source_id"     gorm:"column:source_id;type:uuid;not null"`                                                                 // 版本源ID，必填，外键
+	ImportMethod string     `json:"import_method" gorm:"column:import_method;not null;size:50;check:import_method IN ('DOWNLOAD', 'MANUAL_UPLOAD', 'SAVE_AS')"` // 导入方式，限定枚举值
+	SourceID     types.UUID `json:"source_id"     gorm:"column:source_id;type:uuid;not null"`                                                                   // 版本源ID，必填，外键
 
 	// 路径相关字段
 	FileMountPath     *string `json:"file_mount_path"     gorm:"column:file_mount_path;size:255"`     // 文件挂载路径，可选，最大255字符

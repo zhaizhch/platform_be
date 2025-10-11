@@ -80,3 +80,37 @@ type UpdateModelRevisionReadmeRequest struct {
 type RedownloadRevisionRequest struct {
 	ModelRevisionIdentifier
 }
+
+// ModelRevisionQuotaUsage 模型版本配额占用情况
+type ModelRevisionQuotaUsage struct {
+	RevisionID     string `json:"revision_id"`     // 版本ID
+	ModelID        string `json:"model_id"`        // 模型ID
+	OrganizationID string `json:"organization_id"` // 组织ID（如果有）
+	ProjectID      string `json:"project_id"`      // 项目ID（如果有）
+	OwnerID        string `json:"owner_id"`        // 拥有者ID（如果有）
+	OwnerType      string `json:"owner_type"`      // 拥有者类型
+	TotalSize      int64  `json:"total_size"`      // 总大小（字节）
+}
+
+// BatchGetModelRevisionQuotaUsagesResponse 获取模型版本配额占用情况的响应
+type BatchGetModelRevisionQuotaUsagesResponse struct {
+	QuotaUsages []*ModelRevisionQuotaUsage `json:"quota_usages"` // 配额占用情况列表
+}
+
+// BatchGetModelRevisionPathsRequest 批量查询模型版本路径请求
+type BatchGetModelRevisionPathsRequest struct {
+	RevisionIDs []string `json:"revision_ids" validate:"required,min=1,max=100"`
+}
+
+// BatchGetModelRevisionPathsResponse 批量查询模型版本路径响应
+type BatchGetModelRevisionPathsResponse struct {
+	RevisionInfos []*ModelRevisionPathInfo `json:"revision_infos"` // 版本信息列表
+	NotFoundIDs   []string                 `json:"not_found_ids"`  // 未找到的版本ID列表
+}
+
+// ModelRevisionPathInfo 模型版本信息（批量查询返回的简化信息）
+type ModelRevisionPathInfo struct {
+	RevisionID    string `json:"revision_id"`     // 版本ID
+	ModelID       string `json:"model_id"`        // 模型ID
+	FileMountPath string `json:"file_mount_path"` // 文件挂载路径
+}

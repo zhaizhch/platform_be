@@ -20,6 +20,48 @@ func NewWorkerClient() WorkerClient {
 	return &workerClient{}
 }
 
+// DownloadModel 下载模型
+// 调用worker服务下载指定模型版本
+func (c *workerClient) DownloadModel(
+	ctx context.Context,
+	header *common.Header,
+	modelID, revisionID *types.UUID,
+	importMethod string,
+	sourceInfo map[string]interface{},
+) error {
+	_ = ctx
+	_ = header
+	_ = sourceInfo
+	zap.S().
+		Infof("Calling worker service to download model: modelID=%s, revisionID=%s, importMethod=%s",
+			modelID.String(), revisionID.String(), importMethod)
+
+	// TODO: 实现实际的gRPC调用
+	// 这里应该调用worker服务的DownloadModel接口
+	// 目前先记录日志，等待worker服务的具体实现
+
+	// TODO: 调用实际的worker服务
+	// client := pb.NewModelServiceClient(c.conn)
+	// req := &pb.DownloadModelRequest{
+	//     Header:        header,
+	//     ModelId:       modelID.String(),
+	//     RevisionId:    revisionID.String(),
+	//     ImportMethod:  importMethod,
+	//     SourceInfo:    sourceInfo,
+	// }
+	// _, err := client.DownloadModel(ctx, req)
+	// if err != nil {
+	//     return fmt.Errorf("failed to call worker service DownloadModel: %w", err)
+	// }
+
+	// 临时实现：只记录日志
+	zap.S().
+		Infof("Worker service download call completed (mock): modelID=%s, revisionID=%s, importMethod=%s",
+			modelID.String(), revisionID.String(), importMethod)
+
+	return nil
+}
+
 // UnmountModel 卸载模型挂载路径
 // 调用worker服务卸载指定版本的挂载路径
 func (c *workerClient) UnmountModel(

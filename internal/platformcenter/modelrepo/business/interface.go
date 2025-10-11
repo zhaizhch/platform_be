@@ -4,6 +4,8 @@ import (
 	"context"
 
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
+
+	"gorm.io/gorm"
 )
 
 // ModelBusiness 模型业务逻辑接口
@@ -44,11 +46,14 @@ type ModelBusiness interface {
 	// UpdateJobStatus 更新作业状态
 	UpdateJobStatus(ctx context.Context, req *api.UpdateJobStatusRequest) error
 
-	// GetModelUnitWithIDs 根据ID列表获取模型和版本信息
-	GetModelUnitWithIDs(
+	// BatchGetModelUnitWithIDs 根据ID列表获取模型和版本信息
+	BatchGetModelUnitWithIDs(
 		ctx context.Context,
-		req *api.GetModelUnitWithIDsRequest,
-	) (*api.GetModelUnitWithIDsResponse, error)
+		req *api.BatchGetModelUnitWithIDsRequest,
+	) (*api.BatchGetModelUnitWithIDsResponse, error)
+
+	// GetDB 获取数据库连接
+	GetDB() *gorm.DB
 }
 
 // ModelRevisionBusiness 模型版本业务逻辑接口
@@ -82,4 +87,16 @@ type ModelRevisionBusiness interface {
 
 	// GetFileStoragePathByModelAndRevision 根据模型ID和版本ID获取文件存储路径
 	GetFileStoragePathByModelAndRevision(ctx context.Context, modelID, revisionID string) (string, error)
+
+	// BatchGetModelRevisionQuotaUsages 获取全量模型版本配额占用情况
+	BatchGetModelRevisionQuotaUsages(ctx context.Context) (*api.BatchGetModelRevisionQuotaUsagesResponse, error)
+
+	// BatchGetModelRevisionPaths 批量查询模型版本路径信息
+	BatchGetModelRevisionPaths(
+		ctx context.Context,
+		req *api.BatchGetModelRevisionPathsRequest,
+	) (*api.BatchGetModelRevisionPathsResponse, error)
+
+	// GetDB 获取数据库连接
+	GetDB() *gorm.DB
 }

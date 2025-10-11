@@ -4,31 +4,63 @@ package types
 type ModelType string
 
 const (
+	// ModelTypeUnspecified 表示未指定的模型类型
 	ModelTypeUnspecified ModelType = "MODEL_TYPE_UNSPECIFIED"
-	ModelTypeLLM         ModelType = "LLM"
-	ModelTypeEmbedding   ModelType = "EMBEDDING"
-	ModelTypeRerank      ModelType = "RERANK"
-	ModelTypeMLLM        ModelType = "MLLM"
+	// ModelTypeLLM 大语言模型类型
+	ModelTypeLLM ModelType = "LLM"
+	// ModelTypeEmbedding 嵌入模型类型
+	ModelTypeEmbedding ModelType = "EMBEDDING"
+	// ModelTypeRerank 重排序模型类型
+	ModelTypeRerank ModelType = "RERANK"
+	// ModelTypeMLLM 多模态大语言模型类型
+	ModelTypeMLLM ModelType = "MLLM"
 )
 
 // Language 语言枚举
 type Language string
 
 const (
+	// LanguageUnspecified 表示未指定的语言
 	LanguageUnspecified Language = "LANGUAGE_UNSPECIFIED"
-	LanguageEN          Language = "EN"
-	LanguageCN          Language = "CN"
-	LanguageCNEN        Language = "CN_EN"
-	LanguageOthers      Language = "OTHERS"
+	// LanguageEN 英语
+	LanguageEN Language = "EN"
+	// LanguageCN 中文
+	LanguageCN Language = "CN"
+	// LanguageCNEN 中英文混合
+	LanguageCNEN Language = "CN_EN"
+	// LanguageOthers 其他语言
+	LanguageOthers Language = "OTHERS"
+)
+
+// Usage 模型用途枚举
+type Usage string
+
+const (
+	// UsageUnspecified 表示未指定的模型用途
+	UsageUnspecified Usage = "USAGE_UNSPECIFIED"
+	// UsageTextGeneration 文本生成用途
+	UsageTextGeneration Usage = "TEXT_GENERATION"
+	// UsageCodeGeneration 代码生成用途
+	UsageCodeGeneration Usage = "CODE_GENERATION"
+	// UsageChat 聊天对话用途
+	UsageChat Usage = "CHAT"
+	// UsageEmbedding 嵌入向量用途
+	UsageEmbedding Usage = "EMBEDDING"
+	// UsageRerank 重排序用途
+	UsageRerank Usage = "RERANK"
 )
 
 // ModelState 模型状态枚举
 type ModelState string
 
 const (
+	// ModelStateUnspecified 表示未指定的模型状态
 	ModelStateUnspecified ModelState = "MODEL_STATE_UNSPECIFIED"
-	ModelStateImporting   ModelState = "IMPORTING"
-	ModelStateAvailable   ModelState = "AVAILABLE"
+	// ModelStateImporting 模型正在导入中
+	ModelStateImporting ModelState = "IMPORTING"
+	// ModelStateAvailable 模型可用状态
+	ModelStateAvailable ModelState = "AVAILABLE"
+	// ModelStateUnavailable 模型不可用状态
 	ModelStateUnavailable ModelState = "UNAVAILABLE"
 )
 
@@ -36,9 +68,12 @@ const (
 type SourceWebsite string
 
 const (
+	// SourceWebsiteUnspecified 表示未指定的来源网站
 	SourceWebsiteUnspecified SourceWebsite = "SOURCE_WEBSITE_UNSPECIFIED"
+	// SourceWebsiteHuggingface Hugging Face模型仓库
 	SourceWebsiteHuggingface SourceWebsite = "HUGGINGFACE"
-	SourceWebsiteModelscope  SourceWebsite = "MODELSCOPE"
+	// SourceWebsiteModelscope ModelScope模型仓库
+	SourceWebsiteModelscope SourceWebsite = "MODELSCOPE"
 )
 
 // ImportMethod 导入方法枚举
@@ -67,6 +102,8 @@ const (
 	RevisionStateAvailable RevisionState = "AVAILABLE"
 	// RevisionStateUnavailable 不可用状态
 	RevisionStateUnavailable RevisionState = "UNAVAILABLE"
+	// RevisionStateAllocated 已分配状态（存储配额扣减后）
+	RevisionStateAllocated RevisionState = "ALLOCATED"
 	// RevisionStateDeleting 正在删除状态
 	RevisionStateDeleting RevisionState = "DELETING"
 )
@@ -104,6 +141,27 @@ type ModelSpecs struct {
 	EmbeddingSpecs *EmbeddingSpecs `json:"embedding_specs,omitempty"`
 }
 
+// Location 表示请求的定位级别
+type Location string
+
+const (
+	// LocationPlatform 平台级别
+	LocationPlatform Location = "platform"
+	// LocationOrganization 组织级别
+	LocationOrganization Location = "organization"
+	// LocationProject 项目级别
+	LocationProject Location = "project"
+)
+
+// ScopeConditions 统一的权限范围条件结构体
+// 用于表示用户可见的数据范围，包含平台、组织、项目和所有者信息
+type ScopeConditions struct {
+	IncludePlatform   bool     // 是否包含平台级模型
+	VisibleOrgIDs     []string // 可见的组织ID列表
+	VisibleProjectIDs []string // 可见的项目ID列表
+	OwnerID           *int64   // 所有者ID（非管理模式时使用，管理模式时为nil）
+}
+
 // ============================================================================
 // ModelRepo 相关常量定义
 // ============================================================================
@@ -113,11 +171,11 @@ const (
 	// ModelStorageMountPoint 模型存储挂载点
 	ModelStorageMountPoint = "data"
 	// ModelTargetsDir 模型目标目录（用于模型挂载）
-	ModelTargetsDir = "model_targets"
+	ModelTargetsDir = "models"
 	// ModelSourcesDir 模型源目录（用于模型存储）
-	ModelSourcesDir = "models"
+	ModelSourcesDir = "model_storage"
 	// DefaultClusterID 默认集群ID占位符
-	DefaultClusterID = "0"
+	DefaultClusterID = "1"
 )
 
 // 组织单元类型常量

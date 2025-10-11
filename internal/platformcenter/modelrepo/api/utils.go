@@ -1,0 +1,245 @@
+package api
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+
+	"gitlab.bjuci.io/platform-be/internal/common/types"
+)
+
+// ValidateModelInfo 验证模型信息
+// 根据模型类型和导入方式验证模型信息的完整性
+func ValidateModelInfo(modelInfo *ModelInfo, revisionInfo *RevisionInfo) error {
+	if modelInfo == nil {
+		return fmt.Errorf("model info is required")
+	}
+
+	// 验证usage字段的枚举值
+	if modelInfo.Usage == "" {
+		return fmt.Errorf("usage is required")
+	}
+
+	// 验证usage是否为有效的枚举值
+	validUsages := []types.Usage{
+		types.UsageTextGeneration,
+		types.UsageCodeGeneration,
+		types.UsageChat,
+		types.UsageEmbedding,
+		types.UsageRerank,
+	}
+
+	isValidUsage := false
+	for _, validUsage := range validUsages {
+		if modelInfo.Usage == validUsage {
+			isValidUsage = true
+			break
+		}
+	}
+
+	if !isValidUsage {
+		return fmt.Errorf(
+			"invalid usage: %s, must be one of: TEXT_GENERATION, CODE_GENERATION, CHAT, EMBEDDING, RERANK",
+			modelInfo.Usage,
+		)
+	}
+
+	// 验证sourceWebsite和sourceModelId在download时的必填性
+	if revisionInfo != nil && revisionInfo.ImportMethod == types.ImportMethodDownload {
+		if modelInfo.SourceWebsite == "" {
+			return fmt.Errorf("source_website is required for download import method")
+		}
+		if modelInfo.SourceModelID == "" {
+			return fmt.Errorf("source_model_id is required for download import method")
+		}
+	}
+
+	// 验证specs字段
+	if err := ValidateModelSpecs(modelInfo.Specs, modelInfo.Type); err != nil {
+		return fmt.Errorf("specs validation failed: %w", err)
+	}
+
+	return nil
+}
+
+// ValidateModelSpecs 验证模型规格信息
+// 根据模型类型验证对应的规格信息
+func ValidateModelSpecs(specs *ModelSpecs, modelType ModelType) error {
+	if specs == nil {
+		return nil // specs是可选的
+	}
+
+	switch modelType {
+	case types.ModelTypeLLM:
+		// LLM模型必须只有LLMSpecs，不能有EmbeddingSpecs
+		if specs.EmbeddingSpecs != nil {
+			return fmt.Errorf("embedding_specs is not allowed for LLM models")
+		}
+		if specs.LLMSpecs == nil {
+			return fmt.Errorf("llm_specs is required for LLM models")
+		}
+		if specs.LLMSpecs.MaxContextLength <= 0 {
+			return fmt.Errorf("max_context_length must be positive")
+		}
+		if specs.LLMSpecs.ModelFamily == "" {
+			return fmt.Errorf("model_family is required for LLM models")
+		}
+		// SupportThinking字段是bool类型，不需要"必填"验证
+		// 原因：bool类型的零值是false，表示"不支持思维链推理"，这是有效的业务值
+		// 如果用户明确设置为true，表示支持思维链推理；如果未设置或为false，表示不支持
+
+	case types.ModelTypeEmbedding:
+		// Embedding模型必须只有EmbeddingSpecs，不能有LLMSpecs
+		if specs.LLMSpecs != nil {
+			return fmt.Errorf("llm_specs is not allowed for EMBEDDING models")
+		}
+		if specs.EmbeddingSpecs == nil {
+			return fmt.Errorf("embedding_specs is required for EMBEDDING models")
+		}
+		if specs.EmbeddingSpecs.EmbeddingDimensions <= 0 {
+			return fmt.Errorf("embedding_dimensions must be positive")
+		}
+		if specs.EmbeddingSpecs.EmbeddingTokens <= 0 {
+			return fmt.Errorf("embedding_tokens must be positive")
+		}
+
+	case types.ModelTypeRerank:
+		// RERANK类型暂时不需要特殊的specs验证
+
+	case types.ModelTypeMLLM:
+		// MLLM类型暂时不需要特殊的specs验证
+	}
+
+	return nil
+}
+
+// ValidateRevisionInfoByImportMethod 根据导入方式验证版本信息
+// 这是API层的验证，用于在请求到达业务层之前进行完整的参数检查
+func ValidateRevisionInfoByImportMethod(revision *RevisionInfo) error {
+	if revision == nil {
+		return fmt.Errorf("revision info is required")
+	}
+
+	// 验证ImportMethod的合法性
+	if err := validateImportMethod(revision.ImportMethod); err != nil {
+		return err
+	}
+
+	// 根据导入方式验证相应的字段
+	switch revision.ImportMethod {
+	case types.ImportMethodDownload:
+		// 下载方式：SaveAsStoragePath 应为空
+		if revision.SaveAsStoragePath != "" {
+			return fmt.Errorf("saveas_storage_path should be empty for download import method")
+		}
+
+	case types.ImportMethodSaveAs:
+		// 另存为方式：SaveAsStoragePath 必填
+		if revision.SaveAsStoragePath == "" {
+			return fmt.Errorf("saveas_storage_path is required for save-as import method")
+		}
+
+	case types.ImportMethodManualUpload:
+		// 手动复制方式：SaveAsStoragePath 应为空
+		if revision.SaveAsStoragePath != "" {
+			return fmt.Errorf("saveas_storage_path should be empty for manual upload import method")
+		}
+		// 验证UploadModelID必填且格式正确
+		if revision.UploadModelID == nil || *revision.UploadModelID == "" {
+			return fmt.Errorf("upload_model_id is required for manual upload import method")
+		}
+		if err := validateUploadModelID(*revision.UploadModelID); err != nil {
+			return fmt.Errorf("invalid upload_model_id format: %w", err)
+		}
+		// 验证UploadEstimatedSize必填且为正数
+		if revision.UploadEstimatedSize == nil {
+			return fmt.Errorf("upload_estimated_size is required for manual upload import method")
+		}
+		if *revision.UploadEstimatedSize <= 0 {
+			return fmt.Errorf("upload_estimated_size must be positive for manual upload import method")
+		}
+	}
+
+	return nil
+}
+
+// validateImportMethod 验证导入方法的合法性
+// 统一的ImportMethod验证逻辑，避免重复代码
+func validateImportMethod(importMethod ImportMethod) error {
+	validMethods := []ImportMethod{
+		types.ImportMethodDownload,
+		types.ImportMethodSaveAs,
+		types.ImportMethodManualUpload,
+	}
+
+	for _, validMethod := range validMethods {
+		if importMethod == validMethod {
+			return nil
+		}
+	}
+
+	return fmt.Errorf("unsupported import method: %v, must be one of: DOWNLOAD, SAVE_AS, MANUAL_UPLOAD", importMethod)
+}
+
+// validateUploadModelID 验证UploadModelID的格式
+// 格式要求：xx/xx，其中xx为字母、数字、下划线、连字符的组合
+func validateUploadModelID(uploadModelID string) error {
+	if uploadModelID == "" {
+		return fmt.Errorf("upload_model_id cannot be empty")
+	}
+
+	// 检查格式：必须包含一个斜杠，且斜杠前后都有内容
+	parts := strings.Split(uploadModelID, "/")
+	if len(parts) != 2 {
+		return fmt.Errorf("upload_model_id must be in format 'xx/xx'")
+	}
+
+	// 验证斜杠前后的部分都不为空
+	if parts[0] == "" || parts[1] == "" {
+		return fmt.Errorf("upload_model_id cannot have empty parts, format should be 'xx/xx'")
+	}
+
+	// 验证每个部分只包含允许的字符：字母、数字、下划线、连字符、点号
+	validPattern := `^[a-zA-Z0-9._-]+$`
+	matched, err := regexp.MatchString(validPattern, parts[0])
+	if err != nil || !matched {
+		return fmt.Errorf(
+			"upload_model_id first part contains invalid characters, only letters, numbers, underscores, hyphens, and dots are allowed",
+		)
+	}
+
+	matched, err = regexp.MatchString(validPattern, parts[1])
+	if err != nil || !matched {
+		return fmt.Errorf(
+			"upload_model_id second part contains invalid characters, only letters, numbers, underscores, hyphens, and dots are allowed",
+		)
+	}
+
+	return nil
+}
+
+// ValidateCreateModelRequest 验证创建模型请求的完整性
+// 整合了模型信息、版本信息和导入方式的验证
+func ValidateCreateModelRequest(req *CreateModelRequest) error {
+	if req == nil {
+		return fmt.Errorf("create model request is required")
+	}
+	if req.ModelInfo == nil {
+		return fmt.Errorf("model info is required")
+	}
+	if req.RevisionInfo == nil {
+		return fmt.Errorf("revision info is required")
+	}
+
+	// 验证模型信息
+	if err := ValidateModelInfo(req.ModelInfo, req.RevisionInfo); err != nil {
+		return fmt.Errorf("model info validation failed: %w", err)
+	}
+
+	// 验证版本信息
+	if err := ValidateRevisionInfoByImportMethod(req.RevisionInfo); err != nil {
+		return fmt.Errorf("revision info validation failed: %w", err)
+	}
+
+	return nil
+}

@@ -97,7 +97,7 @@ class PgsqlServer(instance.Instance):
 
     def stop(self):
         """ stop the pgsql server. """
-        if self._container is None:
+        if not hasattr(self, '_container') or self._container is None:
             return
 
         try:
@@ -285,8 +285,14 @@ class PgsqlDatabase(instance.Instance, instance.Resetable):
                     try:
                         cursor.execute(content)
                     except pgsql_conn.errors.DatabaseError as err:
-                        logging.warning(f"Failed to execute SQL file {sql_file}: {err}")
-                        new_remains.append((sql_file, err))
+                        # 检查是否是重复键值错误
+                        if "duplicate key value violates unique constraint" in str(err):
+                            logging.warning(f"Duplicate key constraint violation in {sql_file}, skipping: {err}")
+                            # 对于重复键值错误，我们跳过这个文件，不重试
+                            continue
+                        else:
+                            logging.warning(f"Failed to execute SQL file {sql_file}: {err}")
+                            new_remains.append((sql_file, err))
                     except pgsql_conn.Error:
                         cnx.close()
                         raise

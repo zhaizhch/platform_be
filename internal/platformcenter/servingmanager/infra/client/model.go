@@ -93,7 +93,7 @@ func (c *realExternalClient) GetModelAndRevision(
 	}
 
 	// 添加模型的基本属性
-	modelInfo.Attributes["usage"] = resp.Model.Usage
+	modelInfo.Attributes["usage"] = resp.Model.Usage.String()
 	modelInfo.Attributes["language"] = resp.Model.Language.String()
 	// FIXME - 模型的接口目前有BUG， 直接生成一个storage_path，使得流程可以走下去
 	modelInfo.Attributes["storage_path"] = "pvc://model-storage:/models/Qwen_Qwen2.5-7B-Instruct/v1.0.0"

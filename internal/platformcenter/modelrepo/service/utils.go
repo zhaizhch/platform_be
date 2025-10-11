@@ -8,11 +8,13 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/modelrepo"
 
 	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
+	"gorm.io/gorm"
 )
 
 // ==================== 类型转换辅助函数 ====================
@@ -31,6 +33,8 @@ func convertPBModelTypeToAPI(pbType pb.ModelType) api.ModelType {
 		return types.ModelTypeRerank
 	case pb.ModelType_MLLM:
 		return types.ModelTypeMLLM
+	case pb.ModelType_MODEL_TYPE_UNSPECIFIED:
+		return types.ModelTypeUnspecified
 	default:
 		return types.ModelTypeLLM // 默认值
 	}
@@ -51,6 +55,26 @@ func convertPBLanguageToAPI(pbLang pb.Language) api.Language {
 		return types.LanguageOthers
 	default:
 		return types.LanguageCNEN // 默认值
+	}
+}
+
+// convertPBUsageToAPI 转换模型用途
+// 将 gRPC protobuf 定义的模型用途转换为内部 API 类型
+// 支持的用途：文本生成、代码生成、聊天、嵌入、重排序
+func convertPBUsageToAPI(pbUsage pb.Usage) api.Usage {
+	switch pbUsage {
+	case pb.Usage_USAGE_TEXT_GENERATION:
+		return types.UsageTextGeneration
+	case pb.Usage_USAGE_CODE_GENERATION:
+		return types.UsageCodeGeneration
+	case pb.Usage_USAGE_CHAT:
+		return types.UsageChat
+	case pb.Usage_USAGE_EMBEDDING:
+		return types.UsageEmbedding
+	case pb.Usage_USAGE_RERANK:
+		return types.UsageRerank
+	default:
+		return types.UsageTextGeneration // 默认值
 	}
 }
 
@@ -119,13 +143,36 @@ func convertAPIRevisionToPB(apiRevision *api.ModelRevision) *pb.ModelRevision {
 	if apiRevision == nil {
 		return nil
 	}
+
+	// 转换时间戳
+	var availableAt *timestamppb.Timestamp
+	if apiRevision.AvailableAt != nil {
+		availableAt = timestamppb.New(*apiRevision.AvailableAt)
+	}
+
+	// 转换files和extra_info为structpb
+	filesStruct, _ := structpb.NewStruct(apiRevision.Files)
+	extraInfoStruct, _ := structpb.NewStruct(apiRevision.ExtraInfo)
+
 	return &pb.ModelRevision{
-		Id:          apiRevision.ID,
-		Name:        apiRevision.Name,
-		Description: apiRevision.Description,
-		State:       convertAPIRevisionStateToPB(apiRevision.State),
-		CreatedAt:   timestamppb.New(apiRevision.CreatedAt),
-		UpdatedAt:   timestamppb.New(apiRevision.UpdatedAt),
+		Id:                  apiRevision.ID,
+		Name:                apiRevision.Name,
+		ModelId:             apiRevision.ModelID,
+		Description:         apiRevision.Description,
+		CreatedAt:           timestamppb.New(apiRevision.CreatedAt),
+		AvailableAt:         availableAt,
+		UpdatedAt:           timestamppb.New(apiRevision.UpdatedAt),
+		State:               convertAPIRevisionStateToPB(apiRevision.State),
+		ImportMethod:        convertAPIImportMethodToPB(apiRevision.ImportMethod),
+		SourceId:            apiRevision.SourceID,
+		FileMountPath:       apiRevision.FileMountPath,
+		SaveasStoragePath:   apiRevision.SaveAsStoragePath,
+		Readme:              apiRevision.Readme,
+		Files:               filesStruct,
+		ExtraInfo:           extraInfoStruct,
+		TotalSize:           apiRevision.TotalSize,
+		UploadEstimatedSize: apiRevision.UploadEstimatedSize,
+		UploadModelId:       apiRevision.UploadModelID,
 	}
 }
 
@@ -145,6 +192,8 @@ func convertAPIRevisionStateToPB(state api.RevisionState) pb.RevisionState {
 		return pb.RevisionState_REVISION_AVAILABLE
 	case types.RevisionStateUnavailable:
 		return pb.RevisionState_REVISION_UNAVAILABLE
+	case types.RevisionStateAllocated:
+		return pb.RevisionState_REVISION_ALLOCATED
 	case types.RevisionStateDeleting:
 		return pb.RevisionState_REVISION_DELETING
 	default:
@@ -171,6 +220,39 @@ func convertAPIModelTypeToPB(apiType api.ModelType) pb.ModelType {
 // 使用 protobuf 枚举值映射进行转换
 func convertAPILanguageToPB(apiLanguage api.Language) pb.Language {
 	return pb.Language(pb.Language_value[string(apiLanguage)])
+}
+
+// convertAPIUsageToPB 转换模型用途
+// 将内部 API 模型用途转换为 gRPC protobuf 模型用途
+// 支持从TEXT_GENERATION, CHAT等格式转换为USAGE_TEXT_GENERATION, USAGE_CHAT等格式
+func convertAPIUsageToPB(apiUsage api.Usage) pb.Usage {
+	switch apiUsage {
+	case types.UsageTextGeneration:
+		return pb.Usage_USAGE_TEXT_GENERATION
+	case types.UsageCodeGeneration:
+		return pb.Usage_USAGE_CODE_GENERATION
+	case types.UsageChat:
+		return pb.Usage_USAGE_CHAT
+	case types.UsageEmbedding:
+		return pb.Usage_USAGE_EMBEDDING
+	case types.UsageRerank:
+		return pb.Usage_USAGE_RERANK
+	default:
+		return pb.Usage_USAGE_UNSPECIFIED
+	}
+}
+
+// convertPBUsagesToAPI 转换模型用途列表
+// 将 gRPC protobuf 定义的模型用途列表转换为内部 API 类型
+func convertPBUsagesToAPI(pbUsages []pb.Usage) []api.Usage {
+	if pbUsages == nil {
+		return nil
+	}
+	apiUsages := make([]api.Usage, len(pbUsages))
+	for i, pbUsage := range pbUsages {
+		apiUsages[i] = convertPBUsageToAPI(pbUsage)
+	}
+	return apiUsages
 }
 
 // convertAPISpecsToPB 转换模型规格
@@ -263,29 +345,35 @@ func convertAPIModelToPB(apiModel *api.Model) *pb.Model {
 	}
 
 	return &pb.Model{
-		Id:             apiModel.ID,
-		Name:           apiModel.Name,
-		Type:           convertAPIModelTypeToPB(apiModel.Type),
-		Usage:          apiModel.Usage,
-		Language:       convertAPILanguageToPB(apiModel.Language),
-		CreatorId:      apiModel.CreatorID,
-		Builtin:        apiModel.Builtin,
-		Recommended:    apiModel.Recommended,
-		ClusterId:      util.DerefString(apiModel.ClusterID),
-		OrganizationId: util.DerefString(apiModel.OrganizationID),
-		ProjectId:      util.DerefString(apiModel.ProjectID),
-		OwnerId:        util.DerefInt64(apiModel.OwnerID),
-		Frameworks:     apiModel.Frameworks,
-		Description:    apiModel.Description,
-		Readme:         apiModel.Readme,
-		State:          convertAPIModelStateToPB(apiModel.State),
-		CreatedAt:      timestamppb.New(apiModel.CreatedAt),
-		UpdatedAt:      timestamppb.New(apiModel.UpdatedAt),
-		SourceWebsite:  convertAPISourceWebsiteToPB(apiModel.SourceWebsite),
-		SourceModelId:  apiModel.SourceModelID,
-		Specs:          pbSpecs,
-		ExtraInfo:      convertMapToStruct(apiModel.ExtraInfo),
-		Revisions:      pbRevisions,
+		Id:               apiModel.ID,
+		Name:             apiModel.Name,
+		Type:             convertAPIModelTypeToPB(apiModel.Type),
+		Usage:            convertAPIUsageToPB(apiModel.Usage),
+		Language:         convertAPILanguageToPB(apiModel.Language),
+		CreatorId:        apiModel.CreatorID,
+		CreatorName:      apiModel.CreatorName,
+		Builtin:          apiModel.Builtin,
+		Recommended:      apiModel.Recommended,
+		ClusterId:        util.DerefString(apiModel.ClusterID),
+		ClusterName:      apiModel.ClusterName,
+		OrganizationId:   util.DerefString(apiModel.OrganizationID),
+		OrganizationName: apiModel.OrganizationName,
+		ProjectId:        util.DerefString(apiModel.ProjectID),
+		ProjectName:      apiModel.ProjectName,
+		OwnerId:          util.DerefInt64(apiModel.OwnerID),
+		OwnerName:        apiModel.OwnerName,
+		Ownertype:        convertAPIOwnerTypeToPB(apiModel.OwnerType),
+		Frameworks:       apiModel.Frameworks,
+		Description:      apiModel.Description,
+		Readme:           apiModel.Readme,
+		State:            convertAPIModelStateToPB(apiModel.State),
+		CreatedAt:        timestamppb.New(apiModel.CreatedAt),
+		UpdatedAt:        timestamppb.New(apiModel.UpdatedAt),
+		SourceWebsite:    convertAPISourceWebsiteToPB(apiModel.SourceWebsite),
+		SourceModelId:    apiModel.SourceModelID,
+		Specs:            pbSpecs,
+		ExtraInfo:        convertMapToStruct(apiModel.ExtraInfo),
+		Revisions:        pbRevisions,
 	}
 }
 
@@ -354,6 +442,23 @@ func convertPBOwnerTypeToAPI(pbOwnerType pb.OwnerType) api.OwnerType {
 	}
 }
 
+// convertAPIOwnerTypeToPB 转换属主类型
+// 将内部 API 属主类型转换为 gRPC protobuf 属主类型
+func convertAPIOwnerTypeToPB(apiOwnerType api.OwnerType) pb.OwnerType {
+	switch apiOwnerType {
+	case types.OwnerTypeUser:
+		return pb.OwnerType_USER
+	case types.OwnerTypeProject:
+		return pb.OwnerType_PROJECT
+	case types.OwnerTypeOrganization:
+		return pb.OwnerType_ORGANIZATION
+	case types.OwnerTypePlatform:
+		return pb.OwnerType_PLATFORM
+	default:
+		return pb.OwnerType_OWNER_TYPE_UNSPECIFIED // 默认值
+	}
+}
+
 // convertAPIPagingInfoToPB 转换分页信息
 // 将内部 API 分页信息转换为 gRPC protobuf 分页信息
 func convertAPIPagingInfoToPB(apiPaging *common.PagingInfo) *common.PagingInfo {
@@ -419,7 +524,7 @@ type ModelUnitConversionResult struct {
 // 返回值:
 //   - *ModelUnitConversionResult: 转换结果，包含成功转换的单元和失败的ID列表
 //
-// 使用场景: 主要用于 GetModelUnitWithIDs 等需要批量处理且容错的场景
+// 使用场景: 主要用于 BatchGetModelUnitWithIDs 等需要批量处理且容错的场景
 func convertPBModelUnitsToAPI(pbUnits []*pb.ModelUnit) *ModelUnitConversionResult {
 	result := &ModelUnitConversionResult{
 		ValidUnits: make([]*api.ModelUnit, 0, len(pbUnits)),
@@ -668,16 +773,21 @@ func checkModelPermission(userID int64, orgUUID types.UUID, projectUUID types.UU
 	//	return errors.NewRPCErrorf(codes.PermissionDenied, "failed to check permissions: %v", err)
 	// }
 
-	//nolint:gocritic // 验证当前组织和项目是否在允许的列表中
+	//nolint:gocritic // 验证当前组织和项目是否在允许的列表中，必须同时通过组织和项目权限检查
+	// var hasOrgPermission, hasProjectPermission bool
 	// for _, orgUnit := range allowedOrgUnits {
 	//	// 检查组织级权限（如果提供了 orgUUID）
 	//	if !orgUUID.IsEmpty() && orgUnit.Type == types.OrgUnitTypeOrganization && orgUnit.ID == orgUUID {
-	//		return nil // 有组织级权限
+	//		hasOrgPermission = true
 	//	}
 	//	// 检查项目级权限（如果提供了 projectUUID）
 	//	if !projectUUID.IsEmpty() && orgUnit.Type == types.OrgUnitTypeProject && orgUnit.ID == projectUUID {
-	//		return nil // 有项目级权限
+	//		hasProjectPermission = true
 	//	}
+	// }
+	// // 必须同时有组织权限和项目权限才能通过验证
+	// if hasOrgPermission && hasProjectPermission {
+	//	return nil
 	// }
 
 	// return errors.NewRPCErrorf(codes.PermissionDenied,
@@ -738,4 +848,53 @@ func isAdmin(userID int64) (bool, error) {
 	}
 
 	return false, nil
+}
+
+// checkOrgUnitActive 检查组织单元（组织或项目）是否处于活跃状态
+// 根据提供的组织ID和项目ID，智能判断需要检查的组织单元类型
+//
+// 参数:
+//   - db: 数据库连接
+//   - orgUUID: 组织UUID，如果为空则只检查项目
+//   - projectUUID: 项目UUID，如果为空则只检查组织
+//
+// 返回:
+//   - error: 如果组织单元不活跃或检查失败，返回相应错误
+func checkOrgUnitActive(db *gorm.DB, orgUUID, projectUUID types.UUID) error {
+	// 如果项目ID存在，优先检查项目状态（项目状态会递归检查其父组织）
+	if !projectUUID.IsEmpty() {
+		pass, err := internalapi.IsOrgUnitActive(
+			db,
+			internalapi.OrgUnit{
+				Type: string(types.OrgUnitTypeProject),
+				ID:   projectUUID,
+			})
+		if err != nil {
+			return errors.NewRPCErrorf(codes.FailOnDBOperations, "failed to check project status: %v", err)
+		}
+		if !pass {
+			return errors.NewRPCErrorf(codes.InactiveUserOrOrgUnit, "project or its parent organization is inactive")
+		}
+		return nil
+	}
+
+	// 如果只有组织ID，检查组织状态
+	if !orgUUID.IsEmpty() {
+		pass, err := internalapi.IsOrgUnitActive(
+			db,
+			internalapi.OrgUnit{
+				Type: string(types.OrgUnitTypeOrganization),
+				ID:   orgUUID,
+			})
+		if err != nil {
+			return errors.NewRPCErrorf(codes.FailOnDBOperations, "failed to check organization status: %v", err)
+		}
+		if !pass {
+			return errors.NewRPCErrorf(codes.InactiveUserOrOrgUnit, "organization is inactive")
+		}
+		return nil
+	}
+
+	// 如果组织ID和项目ID都为空，返回错误
+	return errors.NewRPCErrorf(codes.InvalidArguments, "both organization ID and project ID are empty")
 }

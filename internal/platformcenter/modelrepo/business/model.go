@@ -7,12 +7,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strconv"
 	"time"
 
 	interapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	commonerrors "gitlab.bjuci.io/platform-be/internal/common/errors"
+	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
@@ -22,7 +22,6 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/repo"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
-	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
 
@@ -302,6 +301,29 @@ func (b *modelBusiness) createRevisionEntity(
 	revisionEntity.ID = types.NewUUID()
 	revisionEntity.ModelID = modelID
 
+	// 从上下文中获取用户信息来生成挂载路径
+	header, ok := types.HeaderFromContext(ctx)
+	if !ok {
+		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
+	}
+
+	userID, orgUUID, projectUUID, _ := types.GetHeaderInfo(header)
+
+	// 根据不同的共享级别生成FileMountPath
+	mountPath, mountPathErr := b.generateMountPath(orgUUID, projectUUID, userID, modelID, revisionEntity.ID)
+
+	if mountPathErr != nil {
+		return nil, commonerrors.NewRPCErrorf(
+			codes.ModelRepoFailOnDBOperations,
+			"failed to build mount path: %v",
+			mountPathErr,
+		)
+	}
+
+	// 设置FileMountPath
+	revisionEntity.FileMountPath = &mountPath
+	trace.GetLogger(ctx).Debugf("Generated FileMountPath: %s", mountPath)
+
 	// 创建版本源实体，用于记录版本的来源和状态信息
 	sourceEntity, err := b.createRevisionSource(req)
 	if err != nil {
@@ -311,7 +333,7 @@ func (b *modelBusiness) createRevisionEntity(
 			err,
 		)
 	}
-	zap.S().Debugf("Creating source entity in model.go with ID: %s", sourceEntity.ID.String())
+	trace.GetLogger(ctx).Debugf("Creating source entity in model.go with ID: %s", sourceEntity.ID.String())
 
 	// 先持久化版本源实体
 	if dbErr := tx.Create(sourceEntity).Error; dbErr != nil {
@@ -321,11 +343,11 @@ func (b *modelBusiness) createRevisionEntity(
 			dbErr,
 		)
 	}
-	zap.S().Debugf("Source entity created successfully in model.go with ID: %s", sourceEntity.ID.String())
+	trace.GetLogger(ctx).Debugf("Source entity created successfully in model.go with ID: %s", sourceEntity.ID.String())
 
 	// 建立版本与版本源的关联关系
 	revisionEntity.SourceID = sourceEntity.ID
-	zap.S().Debugf("Set revisionEntity.SourceID to: %s in model.go", revisionEntity.SourceID.String())
+	trace.GetLogger(ctx).Debugf("Set revisionEntity.SourceID to: %s in model.go", revisionEntity.SourceID.String())
 
 	// 调用Repository层持久化版本实体
 	createdRevision, err := b.revisionRepo.CreateModelRevision(ctx, tx, revisionEntity)
@@ -344,6 +366,43 @@ func (b *modelBusiness) createRevisionEntity(
 		)
 	}
 	return createdRevision, nil
+}
+
+// generateMountPath 根据共享级别生成挂载路径
+func (b *modelBusiness) generateMountPath(
+	orgUUID, projectUUID types.UUID,
+	userID int64,
+	modelID, revisionID types.UUID,
+) (string, error) {
+	// 检查UUID是否为空（零值）
+	orgUUIDEmpty := orgUUID == types.UUID{}
+	projectUUIDEmpty := projectUUID == types.UUID{}
+
+	if orgUUIDEmpty && projectUUIDEmpty {
+		// 平台级共享模型
+		return BuildPlatformModelMountPath(modelID, revisionID)
+	}
+	if !orgUUIDEmpty && projectUUIDEmpty {
+		// 组织级共享模型
+		return BuildOrganizationModelMountPath(orgUUID, modelID, revisionID)
+	}
+	if !orgUUIDEmpty && !projectUUIDEmpty && userID == 0 {
+		// 项目级共享模型
+		return BuildProjectModelMountPath(orgUUID, projectUUID, modelID, revisionID)
+	}
+	if !orgUUIDEmpty && !projectUUIDEmpty && userID != 0 {
+		// 私人模型
+		return BuildPrivateModelMountPath(orgUUID, projectUUID, modelID, revisionID, userID)
+	}
+	if !orgUUIDEmpty && !projectUUIDEmpty {
+		// 默认使用项目级共享模型
+		return BuildProjectModelMountPath(orgUUID, projectUUID, modelID, revisionID)
+	}
+
+	return "", commonerrors.NewRPCErrorf(
+		codes.ModelRepoFailOnDBOperations,
+		"invalid organization and project information for mount path generation",
+	)
 }
 
 // createRevisionSource 创建版本源实体
@@ -439,6 +498,9 @@ func (b *modelBusiness) createRevisionSource(
 //
 
 func (b *modelBusiness) GetModel(ctx context.Context, req *api.GetModelRequest) (*api.GetModelResponse, error) {
+	logger := trace.GetLogger(ctx)
+	logger.Infof("GetModel called with ModelID: %s, IncludeRevisions: %v", req.ModelID, req.IncludeRevisions)
+
 	if req == nil {
 		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "get model request is nil")
 	}
@@ -450,6 +512,7 @@ func (b *modelBusiness) GetModel(ctx context.Context, req *api.GetModelRequest) 
 	// 解析UUID
 	uuid, parseErr := types.ParseUUID(req.ModelID)
 	if parseErr != nil {
+		logger.Errorf("Failed to parse model UUID: %s, error: %v", req.ModelID, parseErr)
 		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "invalid model id: %v", parseErr)
 	}
 
@@ -457,9 +520,12 @@ func (b *modelBusiness) GetModel(ctx context.Context, req *api.GetModelRequest) 
 
 	// 在事务中执行所有数据库操作，确保数据一致性
 	txErr := b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		logger.Infof("Starting transaction for GetModel with UUID: %s", uuid.String())
+
 		// 获取模型
 		entity, getModelErr := b.modelRepo.GetModelByID(ctx, tx, &uuid)
 		if getModelErr != nil {
+			logger.Errorf("Failed to get model by ID %s: %v", uuid.String(), getModelErr)
 			// 检查是否是哨兵错误
 			if errors.Is(getModelErr, interapi.ErrNotFound) {
 				return commonerrors.NewRPCErrorf(codes.ModelRepoModelNotFound, "model not found")
@@ -473,11 +539,14 @@ func (b *modelBusiness) GetModel(ctx context.Context, req *api.GetModelRequest) 
 			return commonerrors.NewRPCErrorf(codes.ModelRepoFailOnDBOperations, "failed to get model: %v", getModelErr)
 		}
 
+		logger.Infof("Successfully retrieved model entity: ID=%s, Name=%s", entity.ID.String(), entity.Name)
+
 		// TODO: 验证模型属于当前组织或项目
 
 		// 将Domain实体转换为API响应
-		apiModel, mapperErr := b.modelMapper.ToAPI(entity)
+		apiModel, mapperErr := b.modelMapper.ToAPI(ctx, entity)
 		if mapperErr != nil {
+			logger.Errorf("Failed to convert model entity to API: %v", mapperErr)
 			return commonerrors.NewRPCErrorf(
 				codes.ModelRepoMapperToAPIFailed,
 				"failed to convert entity to api: %v",
@@ -485,8 +554,11 @@ func (b *modelBusiness) GetModel(ctx context.Context, req *api.GetModelRequest) 
 			)
 		}
 
+		logger.Infof("Successfully converted model entity to API: ID=%s", apiModel.ID)
+
 		// 补全mapper未处理的字段
 		if enrichErr := b.enrichModelWithAdditionalInfo(ctx, apiModel); enrichErr != nil {
+			logger.Errorf("Failed to enrich model with additional info: %v", enrichErr)
 			return commonerrors.NewRPCErrorf(
 				codes.ModelRepoFailOnDBOperations,
 				"failed to enrich model with additional info: %v",
@@ -496,41 +568,69 @@ func (b *modelBusiness) GetModel(ctx context.Context, req *api.GetModelRequest) 
 
 		// 如果需要包含版本信息，则查询模型的所有版本
 		if req.IncludeRevisions {
+			logger.Infof("IncludeRevisions is true, starting to query revisions for model %s", req.ModelID)
+
 			// 查询模型的所有版本
 			listReq := &api.ListModelRevisionsRequest{
 				ModelID: req.ModelID,
 			}
-			zap.S().Infof("DEBUG: Getting revisions for model %s", req.ModelID)
+			logger.Infof("Created ListModelRevisionsRequest: ModelID=%s", listReq.ModelID)
+
 			revisionEntities, listRevisionsErr := b.revisionRepo.ListModelRevisions(ctx, tx, listReq)
 			if listRevisionsErr != nil {
 				// 版本查询失败不应该影响模型基本信息的返回，记录警告日志
-				zap.S().Warnf("Failed to get revisions for model %s: %v", req.ModelID, listRevisionsErr)
+				logger.Errorf("Failed to get revisions for model %s: %v", req.ModelID, listRevisionsErr)
+				logger.Warnf("Revision query failed but continuing with model response")
 			} else {
-				zap.S().Infof("DEBUG: Found %d revision entities for model %s", len(revisionEntities), req.ModelID)
+				logger.Infof("Successfully retrieved %d revision entities for model %s", len(revisionEntities), req.ModelID)
+
+				if len(revisionEntities) == 0 {
+					logger.Warnf("No revision entities found for model %s - this might indicate a data issue", req.ModelID)
+				}
+
 				// 转换版本实体为API格式
-				apiRevisions := make([]*api.ModelRevision, len(revisionEntities))
+				apiRevisions := make([]*api.ModelRevision, 0, len(revisionEntities))
 				for i, revisionEntity := range revisionEntities {
-					apiRevision, revisionMapperErr := b.revisionMapper.ToAPI(revisionEntity)
+					logger.Infof("Processing revision entity %d: ID=%s, Name=%s, State=%s",
+						i, revisionEntity.ID.String(), revisionEntity.Name, revisionEntity.State)
+
+					apiRevision, revisionMapperErr := b.revisionMapper.ToAPI(ctx, revisionEntity)
 					if revisionMapperErr != nil {
-						zap.S().Warnf("Failed to convert revision entity to API for revision %s: %v",
+						logger.Errorf("Failed to convert revision entity to API for revision %s: %v",
 							revisionEntity.ID.String(), revisionMapperErr)
 						continue
 					}
-					apiRevisions[i] = apiRevision
+
+					logger.Infof("Successfully converted revision entity to API: ID=%s, Name=%s",
+						apiRevision.ID, apiRevision.Name)
+					apiRevisions = append(apiRevisions, apiRevision)
 				}
+
 				apiModel.Revisions = apiRevisions
-				zap.S().Infof("DEBUG: Set %d API revisions for model %s", len(apiRevisions), req.ModelID)
+				logger.Infof("Successfully set %d API revisions for model %s (original entities: %d)",
+					len(apiRevisions), req.ModelID, len(revisionEntities))
+
+				if len(apiRevisions) != len(revisionEntities) {
+					logger.Warnf("Mismatch between revision entities (%d) and API revisions (%d) - some conversions failed",
+						len(revisionEntities), len(apiRevisions))
+				}
 			}
+		} else {
+			logger.Infof("IncludeRevisions is false, skipping revision query")
 		}
 
 		response = &api.GetModelResponse{
 			Model: apiModel,
 		}
 
+		logger.Infof("Successfully created GetModelResponse with model ID: %s, revisions count: %d",
+			apiModel.ID, len(apiModel.Revisions))
+
 		return nil
 	})
 
 	if txErr != nil {
+		logger.Errorf("Transaction failed for GetModel: %v", txErr)
 		return nil, commonerrors.NewRPCErrorf(
 			codes.ModelRepoFailOnDBOperations,
 			"transaction failed: %v",
@@ -538,6 +638,7 @@ func (b *modelBusiness) GetModel(ctx context.Context, req *api.GetModelRequest) 
 		)
 	}
 
+	logger.Infof("GetModel completed successfully for model %s", req.ModelID)
 	return response, nil
 }
 
@@ -587,7 +688,34 @@ func (b *modelBusiness) UpdateModel(ctx context.Context, req *api.UpdateModelReq
 			)
 		}
 
-		// TODO: 验证模型属于当前组织或项目
+		// 获取用户信息和管理模式
+		header, ok := types.HeaderFromContext(ctx)
+		if !ok {
+			return commonerrors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
+		}
+		userID, currentOrgUUID, currentProjectUUID, _ := types.GetHeaderInfo(header)
+		inManagementMode := false
+		if header.Context != nil {
+			inManagementMode = header.Context.InManagementMode
+		}
+
+		// 检查模型更新权限
+		if inManagementMode {
+			// 管理模式：使用权限检查函数
+			if err := CheckModelPermissionInternal(userID, *existingEntity.OrganizationID, *existingEntity.ProjectID, types.ModelPermissionModify); err != nil {
+				return err
+			}
+		} else {
+			// 非管理模式：检查模型是否属于当前用户
+			if err := CheckModelBelongsTo(existingEntity, currentOrgUUID, currentProjectUUID); err != nil {
+				return err
+			}
+		}
+
+		// 验证更新请求的完整性
+		if err := b.validateUpdateModelRequest(req, existingEntity); err != nil {
+			return err
+		}
 
 		// 应用更新请求到现有实体
 		if mapErr := b.modelMapper.UpdateRequestToEntity(req, existingEntity); mapErr != nil {
@@ -766,108 +894,80 @@ func (b *modelBusiness) ListModels(ctx context.Context, req *api.ListModelsReque
 		req = &api.ListModelsRequest{}
 	}
 
-	// 第一步：权限控制 - 获取用户可见的组织和项目ID列表
-	// 从请求中获取用户信息
-	userInfo := req.UserInfo
-	currentOrgID := req.CurrentOrgID
-	currentProjectID := req.CurrentProjectID
-
-	// 获取用户可见的组织和项目ID列表
-	var visibleOrgIDs []string
-	var visibleProjectIDs []string
-
-	// 如果用户信息存在，获取用户权限
-	if userInfo != nil && userInfo["id"] != "" {
-		// 解析用户ID为int64类型
-		userIDStr := userInfo["id"]
-		userID, parseUserIDErr := strconv.ParseInt(userIDStr, 10, 64)
-		if parseUserIDErr != nil {
-			return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "invalid user id: %v", parseUserIDErr)
-		}
-
-		// 判断用户是否为管理员
-		// 从用户信息中获取管理员状态，如果没有则默认为false
-		isAdmin := false
-		if adminStr, exists := userInfo["is_admin"]; exists {
-			isAdmin = adminStr == "true"
-		}
-
-		// 根据用户身份确定inManageMode
-		inManageMode := isAdmin
-
-		// TODO: 调用auth接口获取用户身份信息和可见的组织/项目ID列表
-		// 这里需要根据用户身份和权限，获取用户可以访问的组织和项目列表
-		// 获取用户有指定权限的所有组织和项目，使用view权限
-
-		allowedOrgUnits, permissionCheckErr := internalapi.GetOrgUnitsUserHasPermission(
-			nil,
-			userID,
-			interapi.PermissionIDMap[interapi.PermissionViewUserModel],
-			inManageMode,
-		)
-		if permissionCheckErr != nil {
-			zap.S().Debugf("placeholder message to ignore the err before using the real db handle")
-			/* orginial code:
-			return nil, commonerrors.NewRPCErrorf(
-				codes.PermissionDenied,
-				"failed to check permissions: %v",
-				permissionCheckErr,
-			)
-			*/
-		}
-
-		// 按组织和项目ID筛选可见的组织和项目
-		for _, orgUnit := range allowedOrgUnits {
-			switch orgUnit.Type {
-			case types.OrgUnitTypeOrganization:
-				visibleOrgIDs = append(visibleOrgIDs, orgUnit.ID.String())
-			case types.OrgUnitTypeProject:
-				visibleProjectIDs = append(visibleProjectIDs, orgUnit.ID.String())
-			}
-		}
-
-		// 临时实现：使用当前组织和项目ID作为可见列表
-		// 在实际实现中，这里应该是从auth服务获取的完整权限列表
-		if currentOrgID != "" {
-			visibleOrgIDs = []string{currentOrgID}
-		}
-		if currentProjectID != "" {
-			visibleProjectIDs = []string{currentProjectID}
-		}
-
-		// 记录权限信息用于调试
-		zap.S().Infof("User %s permissions - visible orgs: %v, visible projects: %v",
-			userInfo["id"], visibleOrgIDs, visibleProjectIDs)
-	} else {
-		// 如果没有用户信息，记录警告但继续执行（可能是匿名访问或系统调用）
-		zap.S().Warn("No user info found in request, proceeding without permission filtering")
+	// 从header context中获取inManagementMode
+	header, ok := types.HeaderFromContext(ctx)
+	if !ok {
+		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
 	}
 
+	userID, orgUUID, projectUUID, _ := types.GetHeaderInfo(header)
+	inManagementMode := false
+	if header.Context != nil {
+		inManagementMode = header.Context.InManagementMode
+	}
+
+	// 确定当前请求的Location级别
+	location := b.determineLocation(ctx, orgUUID, projectUUID)
+	trace.GetLogger(ctx).Infof("ListModels: location=%s, inManagementMode=%v, userID=%d, orgID=%s, projectID=%s",
+		location, inManagementMode, userID, orgUUID.String(), projectUUID.String())
+
+	// 第一步：根据Location和inManagementMode检查权限
+	err := b.checkPermissions(ctx, location, inManagementMode, userID, orgUUID, projectUUID)
+	if err != nil {
+		return nil, commonerrors.NewRPCErrorf(
+			codes.PermissionDenied,
+			"failed to check permissions: %v",
+			err,
+		)
+	}
+
+	// 第二步：根据权限检查结果构建scope conditions
+	scopeConditions, err := b.buildScopeConditions(ctx, location, inManagementMode, userID, orgUUID, projectUUID)
+	if err != nil {
+		return nil, commonerrors.NewRPCErrorf(
+			codes.ModelRepoModelListFailed,
+			"failed to build scope conditions: %v",
+			err,
+		)
+	}
+
+	trace.GetLogger(ctx).Infof("ListModels: scope conditions: %+v", scopeConditions)
+
 	// 构建查询条件
-	conditions := make(map[string]interface{})
-	var warnings []string
+	filterConditions := make(map[string]interface{})
 
-	// 范围条件：organization_name 和 project_name 处理
-	// 如果两个都设置了，优先使用范围更细的 project_name
-	if req.ProjectName != nil && *req.ProjectName != "" {
-		conditions["project_name"] = *req.ProjectName
+	// 范围条件：organization_id 和 project_id 处理
+	// 如果两个都设置了，优先使用范围更细的 project_id
+	if req.ProjectID != nil && *req.ProjectID != "" {
+		// 直接使用 project_id 进行过滤
+		filterConditions["project_id"] = *req.ProjectID
 
-		// 如果同时设置了 organization_name，给出警告
-		if req.OrganizationName != nil && *req.OrganizationName != "" {
-			warnings = append(warnings, "organization_name is ignored because project_name is specified")
+		// 如果同时设置了 organization_id，给出警告
+		if req.OrganizationID != nil && *req.OrganizationID != "" {
+			// 打印警告日志
+			trace.GetLogger(ctx).Warnw("organization_id is ignored because project_id is specified",
+				"organization_id", *req.OrganizationID,
+				"project_id", *req.ProjectID)
 		}
-	} else if req.OrganizationName != nil && *req.OrganizationName != "" {
-		conditions["organization_name"] = *req.OrganizationName
+	} else if req.OrganizationID != nil && *req.OrganizationID != "" {
+		// 直接使用 organization_id 进行过滤
+		filterConditions["organization_id"] = *req.OrganizationID
 	}
 	// 如果都不传，则为平台范围内查看（不添加条件）
 
-	// 处理其他名字过滤条件
-	if req.ClusterName != nil && *req.ClusterName != "" {
-		conditions["cluster_name"] = *req.ClusterName
+	// 处理其他ID过滤条件
+	if req.ClusterID != nil && *req.ClusterID != "" {
+		filterConditions["cluster_id"] = *req.ClusterID
 	}
 
-	if req.OwnerName != nil && *req.OwnerName != "" {
-		conditions["owner_name"] = *req.OwnerName
+	// 处理 OwnerID 过滤条件 - 直接使用 owner_id 进行过滤
+	if req.OwnerID != nil && *req.OwnerID > 0 {
+		filterConditions["owner_id"] = *req.OwnerID
+	}
+
+	// 处理 CreatorID 过滤条件 - 直接使用 creator_id 进行过滤
+	if req.CreatorID != nil && *req.CreatorID > 0 {
+		filterConditions["creator_id"] = *req.CreatorID
 	}
 
 	// 处理多值查询参数 - Types，枚举类型
@@ -875,13 +975,21 @@ func (b *modelBusiness) ListModels(ctx context.Context, req *api.ListModelsReque
 		// 将 ModelType 转换为字符串数组
 		var typeStrings []string
 		for _, t := range req.Types {
+			// 如果包含 MODEL_TYPE_UNSPECIFIED，则不添加类型过滤条件
+			if t == types.ModelTypeUnspecified {
+				trace.GetLogger(ctx).Infof("ListModels business: MODEL_TYPE_UNSPECIFIED found, skipping type filter")
+				break
+			}
 			typeStrings = append(typeStrings, string(t))
 		}
-		// 使用统一的处理方法
-		processedTypes := b.processMultiValueStrings(typeStrings)
-		if len(processedTypes) > 0 {
-			conditions["types"] = processedTypes
-			zap.S().Infof("ListModels business: adding model type filter conditions: %v", processedTypes)
+		// 只有在没有UNSPECIFIED类型时才添加过滤条件
+		if len(typeStrings) > 0 {
+			processedTypes := b.processMultiValueStrings(typeStrings)
+			if len(processedTypes) > 0 {
+				filterConditions["types"] = processedTypes
+				trace.GetLogger(ctx).
+					Infof("ListModels business: adding model type filter conditions: %v", processedTypes)
+			}
 		}
 	}
 
@@ -890,18 +998,18 @@ func (b *modelBusiness) ListModels(ctx context.Context, req *api.ListModelsReque
 		// 处理每个名称字符串，将可能包含逗号的字符串拆分成数组
 		processedNames := b.processMultiValueStrings(req.Names)
 		if len(processedNames) > 0 {
-			conditions["names"] = processedNames
-			zap.S().Infof("ListModels business: adding model name filter conditions: %v", processedNames)
+			filterConditions["names"] = processedNames
+			trace.GetLogger(ctx).Infof("ListModels business: adding model name filter conditions: %v", processedNames)
 		}
 	}
 
 	// 布尔值过滤条件
 	if req.Builtin != nil {
-		conditions["builtin"] = *req.Builtin
+		filterConditions["builtin"] = *req.Builtin
 	}
 
 	if req.Recommended != nil {
-		conditions["recommended"] = *req.Recommended
+		filterConditions["recommended"] = *req.Recommended
 	}
 
 	// 处理多值查询参数 - Languages，枚举类型
@@ -914,8 +1022,9 @@ func (b *modelBusiness) ListModels(ctx context.Context, req *api.ListModelsReque
 		// 使用统一的处理方法
 		processedLanguages := b.processMultiValueStrings(languageStrings)
 		if len(processedLanguages) > 0 {
-			conditions["languages"] = processedLanguages
-			zap.S().Infof("ListModels business: adding model language filter conditions: %v", processedLanguages)
+			filterConditions["languages"] = processedLanguages
+			trace.GetLogger(ctx).
+				Infof("ListModels business: adding model language filter conditions: %v", processedLanguages)
 		}
 	}
 
@@ -924,38 +1033,57 @@ func (b *modelBusiness) ListModels(ctx context.Context, req *api.ListModelsReque
 		// 使用统一的处理方法
 		processedStates := b.processMultiValueStrings(req.States)
 		if len(processedStates) > 0 {
-			conditions["states"] = processedStates
-			zap.S().Infof("ListModels business: adding model state filter conditions: %v", processedStates)
+			filterConditions["states"] = processedStates
+			trace.GetLogger(ctx).Infof("ListModels business: adding model state filter conditions: %v", processedStates)
 		}
 	}
 
 	// 处理多值查询参数 - Usages
 	if len(req.Usages) > 0 {
+		// 将Usage枚举转换为字符串数组
+		usageStrings := make([]string, len(req.Usages))
+		for i, usage := range req.Usages {
+			usageStrings[i] = string(usage)
+		}
 		// 处理每个usage字符串，将可能包含逗号的字符串拆分成数组
-		processedUsages := b.processMultiValueStrings(req.Usages)
+		processedUsages := b.processMultiValueStrings(usageStrings)
 		if len(processedUsages) > 0 {
-			conditions["usages"] = processedUsages
-			zap.S().Infof("ListModels business: adding usage filter conditions: %v", processedUsages)
+			filterConditions["usages"] = processedUsages
+			trace.GetLogger(ctx).Infof("ListModels business: adding usage filter conditions: %v", processedUsages)
 		}
 	}
 
-	// 第二步：添加权限过滤条件
-	// 将获取的可见组织和项目ID列表传递给repo层进行过滤
-	if len(visibleOrgIDs) > 0 {
-		conditions["visible_org_ids"] = visibleOrgIDs
-		zap.S().Infof("ListModels: adding visible org IDs filter: %v", visibleOrgIDs)
-	}
-
-	if len(visibleProjectIDs) > 0 {
-		conditions["visible_project_ids"] = visibleProjectIDs
-		zap.S().Infof("ListModels: adding visible project IDs filter: %v", visibleProjectIDs)
+	// 处理多值查询参数 - OwnerTypes，枚举类型
+	if len(req.OwnerTypes) > 0 {
+		// 将OwnerType枚举转换为字符串数组
+		ownerTypeStrings := make([]string, len(req.OwnerTypes))
+		for i, ownerType := range req.OwnerTypes {
+			ownerTypeStrings[i] = string(ownerType)
+		}
+		// 使用统一的处理方法
+		processedOwnerTypes := b.processMultiValueStrings(ownerTypeStrings)
+		if len(processedOwnerTypes) > 0 {
+			filterConditions["ownertypes"] = processedOwnerTypes
+			trace.GetLogger(ctx).
+				Infof("ListModels business: adding owner type filter conditions: %v", processedOwnerTypes)
+		}
 	}
 
 	// 处理分页参数
 	pageNo, pageSize, sort, order := b.processPagingParams(req.Paging)
 
 	// 调用Repository层列出模型
-	entities, total, listModelsErr := b.modelRepo.ListModels(ctx, b.db, conditions, pageNo, pageSize, sort, order)
+	// 将scope conditions和filter conditions分别传给repo层，由repo层处理"与"操作
+	entities, total, listModelsErr := b.modelRepo.ListModels(
+		ctx,
+		b.db,
+		scopeConditions,
+		filterConditions,
+		pageNo,
+		pageSize,
+		sort,
+		order,
+	)
 	if listModelsErr != nil {
 		return nil, commonerrors.NewRPCErrorf(
 			codes.ModelRepoFailOnDBOperations,
@@ -965,7 +1093,7 @@ func (b *modelBusiness) ListModels(ctx context.Context, req *api.ListModelsReque
 	}
 
 	// 将Domain实体列表转换为API响应
-	apiModels, mapperErr := b.modelMapper.ToAPIList(entities)
+	apiModels, mapperErr := b.modelMapper.ToAPIList(ctx, entities)
 	if mapperErr != nil {
 		return nil, commonerrors.NewRPCErrorf(
 			codes.ModelRepoMapperToAPIFailed,
@@ -983,10 +1111,36 @@ func (b *modelBusiness) ListModels(ctx context.Context, req *api.ListModelsReque
 		)
 	}
 
-	// // 如果需要包含版本信息
-	// if req.IncludeRevisions {
-	// 	// TODO: 加载每个模型的版本信息
-	// }
+	// 如果需要包含版本信息
+	if req.IncludeRevisions {
+		// 为每个模型加载版本信息
+		for _, model := range apiModels {
+			// 查询模型的所有版本
+			listReq := &api.ListModelRevisionsRequest{
+				ModelID: model.ID,
+			}
+
+			revisionEntities, listRevisionsErr := b.revisionRepo.ListModelRevisions(ctx, b.db, listReq)
+			if listRevisionsErr != nil {
+				trace.GetLogger(ctx).Warnf("Failed to get revisions for model %s: %v", model.ID, listRevisionsErr)
+				continue
+			}
+
+			// 转换版本实体为API格式
+			apiRevisions := make([]*api.ModelRevision, 0, len(revisionEntities))
+			for _, revisionEntity := range revisionEntities {
+				apiRevision, revisionMapperErr := b.revisionMapper.ToAPI(ctx, revisionEntity)
+				if revisionMapperErr != nil {
+					trace.GetLogger(ctx).Warnf("Failed to convert revision entity to API for revision %s: %v",
+						revisionEntity.ID.String(), revisionMapperErr)
+					continue
+				}
+				apiRevisions = append(apiRevisions, apiRevision)
+			}
+
+			model.Revisions = apiRevisions
+		}
+	}
 
 	response := &api.ListModelsResponse{
 		Models: apiModels,
@@ -997,12 +1151,12 @@ func (b *modelBusiness) ListModels(ctx context.Context, req *api.ListModelsReque
 		},
 	}
 
-	// 如果有警告信息，添加到响应中
-	if len(warnings) > 0 {
-		// TODO: 将警告信息添加到响应中，需要在API响应结构中添加warnings字段
-		// response.Warnings = warnings
-		zap.S().Warnf("ListModels warnings: %v", warnings)
-	}
+	// // 如果有警告信息，添加到响应中
+	// if len(warnings) > 0 {
+	// 	// TODO: 将警告信息添加到响应中，需要在API响应结构中添加warnings字段
+	// 	// response.Warnings = warnings
+	// 	zap.S().Warnf("ListModels warnings: %v", warnings)
+	// }
 
 	return response, nil
 }
@@ -1056,7 +1210,7 @@ func (b *modelBusiness) DeleteUserModelsInProjects(
 	// 5. 收集删除结果和失败信息
 
 	// 简单实现：返回成功响应，实际删除逻辑待后续实现
-	zap.S().Infof("DeleteUserModelsInProjects: userID=%d, projectIDs=%v, force=%v (简单实现，待完善)",
+	trace.GetLogger(ctx).Infof("DeleteUserModelsInProjects: userID=%d, projectIDs=%v, force=%v (简单实现，待完善)",
 		req.UserID, req.ProjectIDs, force)
 
 	// 模拟删除结果
@@ -1116,7 +1270,29 @@ func (b *modelBusiness) SetModelRecommend(ctx context.Context, req *api.SetModel
 			)
 		}
 
-		// TODO: 验证模型属于当前组织或项目
+		// 获取用户信息和管理模式
+		header, ok := types.HeaderFromContext(ctx)
+		if !ok {
+			return commonerrors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
+		}
+		userID, currentOrgUUID, currentProjectUUID, _ := types.GetHeaderInfo(header)
+		inManagementMode := false
+		if header.Context != nil {
+			inManagementMode = header.Context.InManagementMode
+		}
+
+		// 检查模型更新权限
+		if inManagementMode {
+			// 管理模式：使用权限检查函数
+			if err := CheckModelPermissionInternal(userID, *existingEntity.OrganizationID, *existingEntity.ProjectID, types.ModelPermissionModify); err != nil {
+				return err
+			}
+		} else {
+			// 非管理模式：检查模型是否属于当前用户
+			if err := CheckModelBelongsTo(existingEntity, currentOrgUUID, currentProjectUUID); err != nil {
+				return err
+			}
+		}
 
 		// 更新推荐状态
 		existingEntity.Recommended = req.Recommend
@@ -1153,7 +1329,7 @@ func (b *modelBusiness) SetModelRecommend(ctx context.Context, req *api.SetModel
 }
 
 // GetModelStatistics 获取模型统计信息
-// 获取模型相关的统计数据，如总数、分类统计、使用情况等
+// 与ListModels的主要区别：统计只关心当前组织或项目下的模型，不包含上级共享模型
 // 参数:
 //   - ctx: 上下文
 //   - req: 统计查询请求，可包含统计维度和过滤条件
@@ -1169,47 +1345,93 @@ func (b *modelBusiness) GetModelStatistics(
 		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "get model statistics request is nil")
 	}
 
-	// 构建统计查询条件
-	conditions := make(map[string]interface{})
-
-	// 获取用户信息进行权限过滤
-	userInfo := getUserInfoFromContext(ctx)
-	currentOrgID := getCurrentOrgIDFromContext(ctx)
-	currentProjectID := getCurrentProjectIDFromContext(ctx)
-
-	// 添加权限过滤条件
-	if userInfo != nil && userInfo["id"] != "" {
-		// TODO: 调用auth接口获取用户可见的组织和项目ID列表
-		// 临时实现：使用当前组织和项目ID
-		if currentOrgID != "" {
-			conditions["visible_org_ids"] = []string{currentOrgID}
-		}
-		if currentProjectID != "" {
-			conditions["visible_project_ids"] = []string{currentProjectID}
-		}
+	// 从header context中获取inManagementMode
+	header, ok := types.HeaderFromContext(ctx)
+	if !ok {
+		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
 	}
 
-	// 添加范围过滤条件
-	// TODO: 根据实际需求添加范围过滤
-
-	// 调用Repository层获取model基本信息，不能直接统计
-	// stats, err := b.modelRepo.GetModelStatistics(ctx, b.db, conditions)
-	// if err != nil {
-	// 	return nil, commonerrors.NewRPCErrorf(
-	// 		codes.ModelRepoFailOnDBOperations,
-	// 		"failed to get model statistics: %v",
-	// 		err,
-	// 	)
-	// }
-
-	// TODO 统计各类数据，再次确认需求
-	// 临时返回空统计
-	stats := &api.GetModelStatisticsResponse{
-		Counts: make(map[string]int32),
-		Total:  0,
+	userID, orgUUID, projectUUID, _ := types.GetHeaderInfo(header)
+	inManagementMode := false
+	if header.Context != nil {
+		inManagementMode = header.Context.InManagementMode
 	}
 
-	return stats, nil
+	// 确定当前请求的Location级别
+	location := b.determineLocation(ctx, orgUUID, projectUUID)
+	trace.GetLogger(ctx).
+		Infof("GetModelStatistics: location=%s, inManagementMode=%v, userID=%d, orgID=%s, projectID=%s",
+			location, inManagementMode, userID, orgUUID.String(), projectUUID.String())
+
+	// 第一步：根据Location和inManagementMode检查权限
+	err := b.checkPermissions(ctx, location, inManagementMode, userID, orgUUID, projectUUID)
+	if err != nil {
+		return nil, commonerrors.NewRPCErrorf(
+			codes.PermissionDenied,
+			"failed to check permissions: %v",
+			err,
+		)
+	}
+
+	// 第二步：根据权限检查结果构建scope conditions
+	// 注意：统计的scope conditions与ListModels不同，不包含上级共享模型
+	scopeConditions, err := b.buildStatisticsScopeConditions(
+		ctx,
+		location,
+		inManagementMode,
+		userID,
+		orgUUID,
+		projectUUID,
+	)
+	if err != nil {
+		return nil, commonerrors.NewRPCErrorf(
+			codes.ModelRepoFailOnDBOperations,
+			"failed to build scope conditions: %v",
+			err,
+		)
+	}
+
+	trace.GetLogger(ctx).Infof("GetModelStatistics: scope conditions: %+v", scopeConditions)
+
+	// 处理分页参数
+	pageNo, pageSize, sort, order := b.processPagingParams(req.Paging)
+
+	// 调用Repository层获取模型列表和统计信息
+	entities, total, err := b.modelRepo.ListModels(ctx, b.db, scopeConditions, nil, pageNo, pageSize, sort, order)
+	if err != nil {
+		return nil, commonerrors.NewRPCErrorf(
+			codes.ModelRepoFailOnDBOperations,
+			"failed to get model statistics: %v",
+			err,
+		)
+	}
+
+	// 将Domain实体列表转换为API响应
+	models := make([]*api.Model, len(entities))
+	for i, entity := range entities {
+		model, err := b.modelMapper.ToAPI(ctx, entity)
+		if err != nil {
+			return nil, commonerrors.NewRPCErrorf(
+				codes.ModelRepoMapperToAPIFailed,
+				"failed to convert model entity to API: %v",
+				err,
+			)
+		}
+		models[i] = model
+	}
+
+	// 构建分页信息
+	pagingInfo := &common.PagingInfo{
+		PageSize: pageSize,
+		Page:     pageNo,
+		Total:    total,
+	}
+
+	return &api.GetModelStatisticsResponse{
+		Paging: pagingInfo,
+		Models: models,
+		Total:  total,
+	}, nil
 }
 
 // DeleteProjectModels 删除项目下的模型
@@ -1294,7 +1516,7 @@ func (b *modelBusiness) DeleteProjectModels(
 	}, nil
 }
 
-// GetModelUnitWithIDs 根据ID列表获取模型和版本信息
+// BatchGetModelUnitWithIDs 根据ID列表获取模型和版本信息
 // 参考GetOrgUnitsWithIDs的实现模式
 //
 // 参数:
@@ -1302,18 +1524,18 @@ func (b *modelBusiness) DeleteProjectModels(
 //   - req: 包含模型单元列表的请求
 //
 // 返回:
-//   - *api.GetModelUnitWithIDsResponse: 成功查询到的模型单元信息映射和查询失败的ID列表
+//   - *api.BatchGetModelUnitWithIDsResponse: 成功查询到的模型单元信息映射和查询失败的ID列表
 //   - error: 错误信息
-func (b *modelBusiness) GetModelUnitWithIDs(
+func (b *modelBusiness) BatchGetModelUnitWithIDs(
 	ctx context.Context,
-	req *api.GetModelUnitWithIDsRequest,
-) (*api.GetModelUnitWithIDsResponse, error) {
+	req *api.BatchGetModelUnitWithIDsRequest,
+) (*api.BatchGetModelUnitWithIDsResponse, error) {
 	if b.db == nil {
 		return nil, fmt.Errorf("database connection is nil")
 	}
 
 	if len(req.ModelUnits) == 0 {
-		return &api.GetModelUnitWithIDsResponse{
+		return &api.BatchGetModelUnitWithIDsResponse{
 			ModelUnits: make(map[string]*api.ModelUnitInfo),
 			BadIDs:     nil,
 		}, nil
@@ -1339,7 +1561,7 @@ func (b *modelBusiness) GetModelUnitWithIDs(
 					// 模型不存在，跳过
 					continue
 				}
-				zap.S().Warnf("Failed to get model %s: %v", modelID.String(), err)
+				trace.GetLogger(ctx).Warnf("Failed to get model %s: %v", modelID.String(), err)
 				continue
 			}
 			result[modelID.String()] = &api.ModelUnitInfo{
@@ -1359,7 +1581,7 @@ func (b *modelBusiness) GetModelUnitWithIDs(
 					// 版本不存在，跳过
 					continue
 				}
-				zap.S().Warnf("Failed to get revision %s: %v", revisionID.String(), err)
+				trace.GetLogger(ctx).Warnf("Failed to get revision %s: %v", revisionID.String(), err)
 				continue
 			}
 			result[revisionID.String()] = &api.ModelUnitInfo{
@@ -1373,8 +1595,506 @@ func (b *modelBusiness) GetModelUnitWithIDs(
 	// 获取查询失败的ID列表
 	badIDs := b.getModelUnitLackedIDs(allSourceIDs, result)
 
-	return &api.GetModelUnitWithIDsResponse{
+	return &api.BatchGetModelUnitWithIDsResponse{
 		ModelUnits: result,
 		BadIDs:     badIDs,
 	}, nil
+}
+
+// determineLocation 根据orgID和projectID确定当前请求的Location级别
+func (b *modelBusiness) determineLocation(ctx context.Context, orgID, projectID types.UUID) types.Location {
+	// 项目级别：必须有projectID，且orgID也应该存在（项目属于组织）
+	if !projectID.IsEmpty() {
+		if !orgID.IsEmpty() {
+			return types.LocationProject
+		}
+		// 如果只有projectID没有orgID，这是异常情况，但为了兼容性，仍然返回项目级别
+		trace.GetLogger(ctx).Warnf("Project %s exists but no organization ID provided", projectID.String())
+		return types.LocationProject
+	}
+
+	// 组织级别：只有orgID，没有projectID
+	if !orgID.IsEmpty() {
+		return types.LocationOrganization
+	}
+
+	// 平台级别：既没有orgID也没有projectID
+	return types.LocationPlatform
+}
+
+// checkPermissions 根据Location和inManagementMode检查权限
+func (b *modelBusiness) checkPermissions(
+	ctx context.Context,
+	location types.Location,
+	inManagementMode bool,
+	userID int64,
+	orgID, projectID types.UUID,
+) error {
+	switch location {
+	case types.LocationProject:
+		// 项目级别：检查用户在当前项目的权限
+		return b.checkProjectPermissions(ctx, inManagementMode, userID, orgID, projectID)
+
+	case types.LocationOrganization:
+		// 组织级别：检查用户在当前组织的权限
+		return b.checkOrganizationPermissions(ctx, inManagementMode, userID, orgID)
+
+	case types.LocationPlatform:
+		// 平台级别：检查用户的平台权限
+		return b.checkPlatformPermissions(ctx, inManagementMode, userID)
+
+	default:
+		return fmt.Errorf("unknown location: %s", location)
+	}
+}
+
+// buildScopeConditions 根据权限检查结果拼装scope conditions
+func (b *modelBusiness) buildScopeConditions(
+	ctx context.Context,
+	location types.Location,
+	inManagementMode bool,
+	userID int64,
+	orgID, projectID types.UUID,
+) (*types.ScopeConditions, error) {
+	switch location {
+	case types.LocationProject:
+		// 项目级别：构建项目级别的scope conditions
+		return b.buildProjectScopeConditions(ctx, inManagementMode, userID, orgID, projectID)
+
+	case types.LocationOrganization:
+		// 组织级别：构建组织级别的scope conditions
+		return b.buildOrganizationScopeConditions(ctx, inManagementMode, userID, orgID)
+
+	case types.LocationPlatform:
+		// 平台级别：构建平台级别的scope conditions
+		return b.buildPlatformScopeConditions(ctx, inManagementMode, userID)
+
+	default:
+		return nil, fmt.Errorf("unknown location: %s", location)
+	}
+}
+
+// checkProjectPermissions 检查项目级别的权限
+//
+//nolint:gocritic // TODO: 临时禁用权限检查，等GetOrgUnitsUserHasPermission实现后再恢复
+func (b *modelBusiness) checkProjectPermissions(
+	ctx context.Context,
+	inManagementMode bool,
+	userID int64,
+	orgID, projectID types.UUID,
+) error {
+	_ = ctx
+	_ = inManagementMode
+	_ = userID
+	_ = orgID
+	_ = projectID
+	// 项目级别权限检查
+	// permission := interapi.PermissionIDMap[interapi.PermissionViewSharedModel]
+
+	// TODO: 临时禁用权限检查，等GetOrgUnitsUserHasPermission实现后再恢复
+	// 检查用户在当前项目的权限
+	// allowedOrgUnits, err := internalapi.GetOrgUnitsUserHasPermission(b.db, userID, permission, inManagementMode)
+	// if err != nil {
+	// 	return fmt.Errorf("failed to check project permission: %w", err)
+	// }
+
+	// // 验证当前项目是否在允许的列表中
+	// // 项目级别需要同时验证组织权限和项目权限
+	// hasOrgPermission := false
+	// hasProjectPermission := false
+
+	// for _, orgUnit := range allowedOrgUnits {
+	// 	if orgUnit.Type == types.OrgUnitTypeOrganization && orgUnit.ID == orgID {
+	// 		hasOrgPermission = true
+	// 	}
+	// 	if orgUnit.Type == types.OrgUnitTypeProject && orgUnit.ID == projectID {
+	// 		hasProjectPermission = true
+	// 	}
+	// }
+
+	// // 项目级别需要同时有组织权限和项目权限
+	// if !hasOrgPermission {
+	// 	return commonerrors.NewRPCErrorf(codes.PermissionDenied, "no permission in organization %s", orgID.String())
+	// }
+	// if !hasProjectPermission {
+	// 	return commonerrors.NewRPCErrorf(codes.PermissionDenied, "no permission in project %s", projectID.String())
+	// }
+
+	return nil
+}
+
+// buildProjectScopeConditions 构建项目级别的scope conditions
+func (b *modelBusiness) buildProjectScopeConditions(
+	ctx context.Context,
+	inManagementMode bool,
+	userID int64,
+	orgID, projectID types.UUID,
+) (*types.ScopeConditions, error) {
+	_ = ctx
+	result := &types.ScopeConditions{
+		IncludePlatform:   true, // 项目级别包含平台级模型
+		VisibleOrgIDs:     []string{},
+		VisibleProjectIDs: []string{},
+		OwnerID:           nil,
+	}
+
+	// 项目级别可见范围：
+	// - 平台共享模型（所有用户可见）
+	// - 当前组织共享模型
+	// - 当前项目共享模型
+	// - 如果是管理模式：项目所有私人模型
+	// - 如果是非管理模式：只能看到owner是当前用户的模型
+
+	// 添加组织ID（用于组织共享模型）
+	if !orgID.IsEmpty() {
+		result.VisibleOrgIDs = append(result.VisibleOrgIDs, orgID.String())
+	}
+
+	// 添加项目ID（用于项目共享模型和私人模型）
+	if !projectID.IsEmpty() {
+		result.VisibleProjectIDs = append(result.VisibleProjectIDs, projectID.String())
+	}
+
+	// 如果不是管理模式，添加owner限制
+	if !inManagementMode {
+		result.OwnerID = &userID
+	}
+
+	trace.GetLogger(ctx).Infof("Project scope result: %+v, inManagementMode=%v", result, inManagementMode)
+
+	return result, nil
+}
+
+// checkOrganizationPermissions 检查组织级别的权限
+//
+//nolint:gocritic // TODO: 临时禁用权限检查，等GetOrgUnitsUserHasPermission实现后再恢复
+func (b *modelBusiness) checkOrganizationPermissions(
+	ctx context.Context,
+	inManagementMode bool,
+	userID int64,
+	orgID types.UUID,
+) error {
+	_ = ctx
+	_ = inManagementMode
+	_ = userID
+	_ = orgID
+	// 组织级别权限检查
+	// permission := interapi.PermissionIDMap[interapi.PermissionViewSharedModel]
+
+	// TODO: 临时禁用权限检查，等GetOrgUnitsUserHasPermission实现后再恢复
+	// 检查用户在当前组织的权限
+	// allowedOrgUnits, err := internalapi.GetOrgUnitsUserHasPermission(b.db, userID, permission, inManagementMode)
+	// if err != nil {
+	// 	return fmt.Errorf("failed to check organization permission: %w", err)
+	// }
+
+	// // 验证当前组织是否在允许的列表中
+	// hasPermission := false
+	// for _, orgUnit := range allowedOrgUnits {
+	// 	if orgUnit.Type == types.OrgUnitTypeOrganization && orgUnit.ID == orgID {
+	// 		hasPermission = true
+	// 		break
+	// 	}
+	// }
+	// if !hasPermission {
+	// 	return commonerrors.NewRPCErrorf(codes.PermissionDenied, "no permission in organization")
+	// }
+
+	return nil
+}
+
+// buildOrganizationScopeConditions 构建组织级别的scope conditions
+func (b *modelBusiness) buildOrganizationScopeConditions(
+	ctx context.Context,
+	inManagementMode bool,
+	userID int64,
+	orgID types.UUID,
+) (*types.ScopeConditions, error) {
+	result := &types.ScopeConditions{
+		IncludePlatform:   true, // 组织级别包含平台级模型
+		VisibleOrgIDs:     []string{},
+		VisibleProjectIDs: []string{},
+		OwnerID:           nil,
+	}
+
+	// 获取组织下的所有项目ID
+	projectIDs, err := b.getProjectIDsByOrganization(ctx, orgID)
+	if err != nil {
+		trace.GetLogger(ctx).Warnf("Failed to get projects in organization %s: %v", orgID.String(), err)
+		// 即使获取项目列表失败，也继续执行，只是项目范围可能不完整
+	}
+
+	// 组织级别可见范围：
+	// - 平台共享模型（所有用户可见）
+	// - 当前组织共享模型
+	// - 组织下各项目的所有项目级共享模型
+	// - 如果是管理模式：组织下所有项目的所有私人模型
+	// - 如果是非管理模式：只能看到所有项目下owner是当前用户的模型
+
+	// 添加组织ID
+	result.VisibleOrgIDs = append(result.VisibleOrgIDs, orgID.String())
+
+	// 添加组织下的所有项目ID
+	result.VisibleProjectIDs = append(result.VisibleProjectIDs, projectIDs...)
+
+	// 如果不是管理模式，添加owner限制
+	if !inManagementMode {
+		result.OwnerID = &userID
+	}
+
+	trace.GetLogger(ctx).Infof("Organization scope result: %+v, inManagementMode=%v", result, inManagementMode)
+
+	return result, nil
+}
+
+// checkPlatformPermissions 检查平台级别的权限
+func (b *modelBusiness) checkPlatformPermissions(
+	ctx context.Context,
+	inManagementMode bool,
+	userID int64,
+) error {
+	_ = ctx
+	_ = inManagementMode
+	_ = userID
+	// 平台级别权限检查
+	// 检查用户是否有平台权限
+	// TODO： 检查是否有为平台级角色：inManagementMode 为true：平台管理员； inManagementMode 为false：平台用户
+
+	return nil
+}
+
+// buildPlatformScopeConditions 构建平台级别的scope conditions
+func (b *modelBusiness) buildPlatformScopeConditions(
+	ctx context.Context,
+	inManagementMode bool,
+	userID int64,
+) (*types.ScopeConditions, error) {
+	result := &types.ScopeConditions{
+		IncludePlatform:   true, // 平台级别包含平台级模型
+		VisibleOrgIDs:     []string{},
+		VisibleProjectIDs: []string{},
+		OwnerID:           nil,
+	}
+	_ = ctx
+
+	// 平台级别权限检查
+	permission := interapi.PermissionIDMap[interapi.PermissionViewSharedModel]
+
+	// 检查用户是否有平台权限
+	allowedOrgUnits, err := internalapi.GetOrgUnitsUserHasPermission(b.db, userID, permission, inManagementMode)
+	if err != nil {
+		return nil, fmt.Errorf("failed to check platform permission: %w", err)
+	}
+
+	// 平台级别可见范围：
+	// - 所有可见项目和可见组织下的共享模型
+	// - 如果是管理模式：可以看到所有私有模型
+	// - 如果是非管理模式：只能看到owner是当前用户的模型
+
+	for _, orgUnit := range allowedOrgUnits {
+		switch orgUnit.Type {
+		case types.OrgUnitTypeOrganization:
+			result.VisibleOrgIDs = append(result.VisibleOrgIDs, orgUnit.ID.String())
+		case types.OrgUnitTypeProject:
+			result.VisibleProjectIDs = append(result.VisibleProjectIDs, orgUnit.ID.String())
+		}
+	}
+
+	// 如果不是管理模式，添加owner限制
+	if !inManagementMode {
+		result.OwnerID = &userID
+	}
+
+	trace.GetLogger(ctx).Infof("Platform scope result: %+v, inManagementMode=%v", result, inManagementMode)
+
+	return result, nil
+}
+
+// buildStatisticsScopeConditions 构建统计专用的scope conditions
+// 与ListModels的buildScopeConditions主要区别：
+// - 统计不包含上级共享模型（平台级、组织级），只统计当前组织或项目下的模型
+// - 私人模型的处理逻辑与ListModels一致
+func (b *modelBusiness) buildStatisticsScopeConditions(
+	ctx context.Context,
+	location types.Location,
+	inManagementMode bool,
+	userID int64,
+	orgID, projectID types.UUID,
+) (*types.ScopeConditions, error) {
+	switch location {
+	case types.LocationProject:
+		// 项目级别：构建项目级别的统计scope conditions
+		return b.buildProjectStatisticsScopeConditions(ctx, inManagementMode, userID, projectID)
+
+	case types.LocationOrganization:
+		// 组织级别：构建组织级别的统计scope conditions
+		return b.buildOrganizationStatisticsScopeConditions(ctx, inManagementMode, userID, orgID)
+
+	case types.LocationPlatform:
+		// 平台级别：构建平台级别的统计scope conditions
+		return b.buildPlatformStatisticsScopeConditions(ctx, inManagementMode, userID)
+
+	default:
+		return nil, fmt.Errorf("unknown location: %s", location)
+	}
+}
+
+// buildProjectStatisticsScopeConditions 构建项目级别的统计scope conditions
+// 项目级别统计范围：
+// - 当前项目共享模型
+// - 如果是管理模式：项目所有私人模型
+// - 如果是非管理模式：只能看到owner是当前用户的模型
+// 注意：不包含平台级和组织级共享模型
+func (b *modelBusiness) buildProjectStatisticsScopeConditions(
+	ctx context.Context,
+	inManagementMode bool,
+	userID int64,
+	projectID types.UUID,
+) (*types.ScopeConditions, error) {
+	_ = ctx
+	result := &types.ScopeConditions{
+		IncludePlatform:   false, // 统计不包含平台级模型
+		VisibleOrgIDs:     []string{},
+		VisibleProjectIDs: []string{},
+		OwnerID:           nil,
+	}
+
+	// 项目级别统计范围：
+	// - 当前项目共享模型
+	// - 如果是管理模式：项目所有私人模型
+	// - 如果是非管理模式：只能看到owner是当前用户的模型
+
+	// 添加项目ID（用于项目共享模型和私人模型）
+	if !projectID.IsEmpty() {
+		result.VisibleProjectIDs = append(result.VisibleProjectIDs, projectID.String())
+	}
+
+	// 如果不是管理模式，添加owner限制
+	if !inManagementMode {
+		result.OwnerID = &userID
+	}
+
+	trace.GetLogger(ctx).Infof("Project statistics scope result: %+v, inManagementMode=%v", result, inManagementMode)
+
+	return result, nil
+}
+
+// buildOrganizationStatisticsScopeConditions 构建组织级别的统计scope conditions
+// 组织级别统计范围：
+// - 当前组织共享模型
+// - 组织下各项目的所有项目级共享模型
+// - 如果是管理模式：组织下所有项目的所有私人模型
+// - 如果是非管理模式：只能看到所有项目下owner是当前用户的模型
+// 注意：不包含平台级共享模型
+func (b *modelBusiness) buildOrganizationStatisticsScopeConditions(
+	ctx context.Context,
+	inManagementMode bool,
+	userID int64,
+	orgID types.UUID,
+) (*types.ScopeConditions, error) {
+	result := &types.ScopeConditions{
+		IncludePlatform:   false, // 统计不包含平台级模型
+		VisibleOrgIDs:     []string{},
+		VisibleProjectIDs: []string{},
+		OwnerID:           nil,
+	}
+
+	// 获取组织下的所有项目ID
+	projectIDs, err := b.getProjectIDsByOrganization(ctx, orgID)
+	if err != nil {
+		trace.GetLogger(ctx).Warnf("Failed to get projects in organization %s: %v", orgID.String(), err)
+		// 即使获取项目列表失败，也继续执行，只是项目范围可能不完整
+	}
+
+	// 组织级别统计范围：
+	// - 当前组织共享模型
+	// - 组织下各项目的所有项目级共享模型
+	// - 如果是管理模式：组织下所有项目的所有私人模型
+	// - 如果是非管理模式：只能看到所有项目下owner是当前用户的模型
+
+	// 添加组织ID
+	result.VisibleOrgIDs = append(result.VisibleOrgIDs, orgID.String())
+
+	// 添加组织下的所有项目ID
+	result.VisibleProjectIDs = append(result.VisibleProjectIDs, projectIDs...)
+
+	// 如果不是管理模式，添加owner限制
+	if !inManagementMode {
+		result.OwnerID = &userID
+	}
+
+	trace.GetLogger(ctx).
+		Infof("Organization statistics scope result: %+v, inManagementMode=%v", result, inManagementMode)
+
+	return result, nil
+}
+
+// buildPlatformStatisticsScopeConditions 构建平台级别的统计scope conditions
+// 平台级别统计范围：
+// - 所有可见项目和可见组织下的共享模型
+// - 如果是管理模式：可以看到所有私有模型
+// - 如果是非管理模式：只能看到owner是当前用户的模型
+// 注意：不包含平台级共享模型
+func (b *modelBusiness) buildPlatformStatisticsScopeConditions(
+	ctx context.Context,
+	inManagementMode bool,
+	userID int64,
+) (*types.ScopeConditions, error) {
+	_ = ctx
+	result := &types.ScopeConditions{
+		IncludePlatform:   false, // 统计不包含平台级模型
+		VisibleOrgIDs:     []string{},
+		VisibleProjectIDs: []string{},
+		OwnerID:           nil,
+	}
+
+	// 平台级别权限检查
+	permission := interapi.PermissionIDMap[interapi.PermissionViewSharedModel]
+
+	// 检查用户是否有平台权限
+	allowedOrgUnits, err := internalapi.GetOrgUnitsUserHasPermission(b.db, userID, permission, inManagementMode)
+	if err != nil {
+		return nil, fmt.Errorf("failed to check platform permission: %w", err)
+	}
+
+	// 平台级别统计范围：
+	// - 所有可见项目和可见组织下的共享模型
+	// - 如果是管理模式：可以看到所有私有模型
+	// - 如果是非管理模式：只能看到owner是当前用户的模型
+
+	for _, orgUnit := range allowedOrgUnits {
+		switch orgUnit.Type {
+		case types.OrgUnitTypeOrganization:
+			result.VisibleOrgIDs = append(result.VisibleOrgIDs, orgUnit.ID.String())
+		case types.OrgUnitTypeProject:
+			result.VisibleProjectIDs = append(result.VisibleProjectIDs, orgUnit.ID.String())
+		}
+	}
+
+	// 如果不是管理模式，添加owner限制
+	if !inManagementMode {
+		result.OwnerID = &userID
+	}
+
+	trace.GetLogger(ctx).Infof("Platform statistics scope result: %+v, inManagementMode=%v", result, inManagementMode)
+
+	return result, nil
+}
+
+// getProjectIDsByOrganization 获取组织下的所有项目ID
+//
+//nolint:unparam // TODO: 临时禁用参数检查，等getProjectIDsByOrganization实现后再返回实际值
+func (b *modelBusiness) getProjectIDsByOrganization(ctx context.Context, orgID types.UUID) ([]string, error) {
+	// TODO: 实现获取组织下项目列表的逻辑
+	// 这里需要调用项目管理服务或直接查询数据库
+	// 暂时返回空列表，避免编译错误
+	_ = ctx
+	_ = orgID
+	trace.GetLogger(ctx).Warnf("getProjectIDsByOrganization not implemented yet for orgID: %s", orgID.String())
+	return []string{}, nil
+}
+
+// GetDB 获取数据库连接
+func (b *modelBusiness) GetDB() *gorm.DB {
+	return b.db
 }

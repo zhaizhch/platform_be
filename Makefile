@@ -125,7 +125,7 @@ REGISTRY_TOKEN ?= demo
 
 local: lint ut pack_bins localfvt-smoke ## for local test
 
-citest: lint ut pack_bins localfvt-all ## For ci test
+citest: clean lint ut pack_bins localfvt-all ## For ci test
 
 ut: deps ut-nodeps ## Run unit tests
 

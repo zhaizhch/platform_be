@@ -6,12 +6,12 @@ import (
 	"fmt"
 
 	"gitlab.bjuci.io/platform-be/internal/api"
+	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	modelrepoapi "gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/debug"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
 
-	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
 
@@ -44,43 +44,43 @@ func (r *modelRevisionRepoImpl) CreateModelRevision(
 	}
 
 	// 记录实体详细信息
-	debug.LogModelRevisionEntity(revision)
+	debug.LogModelRevisionEntity(ctx, revision)
 
 	// 验证实体
-	if err := debug.ValidateModelRevisionForCreation(revision); err != nil {
-		zap.S().Debugf("Validation failed: %v", err)
+	if err := debug.ValidateModelRevisionForCreation(ctx, revision); err != nil {
+		trace.GetLogger(ctx).Debugf("Validation failed: %v", err)
 		return nil, fmt.Errorf("%w: %w", api.ErrValidation, err)
 	}
 
 	// 检查ModelID对应的模型是否存在
 	var modelExists bool
 	if err := db.WithContext(ctx).Model(&domain.ModelEntity{}).Select("count(*) > 0").Where("id = ?", revision.ModelID).Find(&modelExists).Error; err != nil {
-		zap.S().Debugf("Failed to check model existence: %v", err)
+		trace.GetLogger(ctx).Debugf("Failed to check model existence: %v", err)
 		return nil, fmt.Errorf("failed to check model existence: %w", err)
 	}
 	if !modelExists {
-		zap.S().Debugf("Model with ID %s does not exist", revision.ModelID.String())
+		trace.GetLogger(ctx).Debugf("Model with ID %s does not exist", revision.ModelID.String())
 		return nil, fmt.Errorf("model with id %s does not exist", revision.ModelID.String())
 	}
 
 	// 检查SourceID对应的源是否存在
 	var sourceExists bool
 	if err := db.WithContext(ctx).Model(&domain.ModelRevisionSourceEntity{}).Select("count(*) > 0").Where("id = ?", revision.SourceID).Find(&sourceExists).Error; err != nil {
-		zap.S().Debugf("Failed to check source existence: %v", err)
+		trace.GetLogger(ctx).Debugf("Failed to check source existence: %v", err)
 		return nil, fmt.Errorf("failed to check source existence: %w", err)
 	}
 	if !sourceExists {
-		zap.S().Debugf("Source with ID %s does not exist", revision.SourceID.String())
+		trace.GetLogger(ctx).Debugf("Source with ID %s does not exist", revision.SourceID.String())
 		return nil, fmt.Errorf("source with id %s does not exist", revision.SourceID.String())
 	}
 
 	// 执行创建操作
 	if err := db.WithContext(ctx).Create(revision).Error; err != nil {
-		zap.S().Debugf("Failed to create model revision: %v", err)
+		trace.GetLogger(ctx).Debugf("Failed to create model revision: %v", err)
 		return nil, fmt.Errorf("failed to create model revision: %w", err)
 	}
 
-	zap.S().Debugf("Successfully created model revision with ID: %s", revision.ID.String())
+	trace.GetLogger(ctx).Debugf("Successfully created model revision with ID: %s", revision.ID.String())
 	return revision, nil
 }
 
@@ -105,6 +105,36 @@ func (r *modelRevisionRepoImpl) GetModelRevisionByID(
 			return nil, api.ErrNotFound
 		}
 		return nil, fmt.Errorf("failed to get revision by id: %w", err)
+	}
+
+	return &revision, nil
+}
+
+// GetModelRevisionByNameAndModelID 根据模型ID和版本名称获取模型版本
+func (r *modelRevisionRepoImpl) GetModelRevisionByNameAndModelID(
+	ctx context.Context,
+	tx *gorm.DB,
+	modelID *types.UUID,
+	name string,
+) (*domain.ModelRevisionEntity, error) {
+	if modelID == nil {
+		return nil, fmt.Errorf("%w: model id is nil", api.ErrValidation)
+	}
+	if name == "" {
+		return nil, fmt.Errorf("%w: revision name is empty", api.ErrValidation)
+	}
+
+	db := tx
+	if db == nil {
+		db = r.db
+	}
+
+	var revision domain.ModelRevisionEntity
+	if err := db.WithContext(ctx).Where("model_id = ? AND name = ?", modelID, name).First(&revision).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, api.ErrNotFound
+		}
+		return nil, fmt.Errorf("failed to get revision by name and model id: %w", err)
 	}
 
 	return &revision, nil
@@ -322,4 +352,94 @@ func (r *modelRevisionRepoImpl) GetLatestModelRevision(
 	}
 
 	return &revision, nil
+}
+
+// BatchGetModelRevisionQuotaUsages 获取模型版本配额占用情况
+func (r *modelRevisionRepoImpl) BatchGetModelRevisionQuotaUsages(
+	ctx context.Context,
+	db *gorm.DB,
+	conditions map[string]interface{},
+) ([]*ModelRevisionQuotaUsage, error) {
+	if db == nil {
+		db = r.db
+	}
+
+	// 构建查询SQL，关联模型表和版本表
+	query := db.WithContext(ctx).
+		Table("model_revisions mr").
+		Select(`
+			mr.id as revision_id,
+			mr.model_id,
+			m.organization_id,
+			m.project_id,
+			m.owner_id,
+			m.owner_type,
+			mr.total_size::bigint as total_size
+		`).
+		Joins("LEFT JOIN models m ON mr.model_id = m.id").
+		Where("mr.state IN ?", conditions["states"])
+
+	// 添加其他过滤条件
+	if orgID, exists := conditions["organization_id"]; exists {
+		query = query.Where("m.organization_id = ?", orgID)
+	}
+	if projectID, exists := conditions["project_id"]; exists {
+		query = query.Where("m.project_id = ?", projectID)
+	}
+	if ownerID, exists := conditions["owner_id"]; exists {
+		query = query.Where("m.owner_id = ?", ownerID)
+	}
+	if ownerType, exists := conditions["owner_type"]; exists {
+		query = query.Where("m.owner_type = ?", ownerType)
+	}
+
+	// 执行查询
+	var quotaUsages []*ModelRevisionQuotaUsage
+	if err := query.Find(&quotaUsages).Error; err != nil {
+		return nil, fmt.Errorf("failed to get model revision quota usage: %w", err)
+	}
+
+	return quotaUsages, nil
+}
+
+// BatchGetModelRevisionPaths 批量查询模型版本路径信息
+func (r *modelRevisionRepoImpl) BatchGetModelRevisionPaths(
+	ctx context.Context,
+	db *gorm.DB,
+	revisionIDs []string,
+) ([]*ModelRevisionPathInfo, []string, error) {
+	if db == nil {
+		db = r.db
+	}
+
+	if len(revisionIDs) == 0 {
+		return []*ModelRevisionPathInfo{}, []string{}, nil
+	}
+
+	// 构建查询SQL，只查询需要的字段
+	query := db.WithContext(ctx).
+		Table("model_revisions").
+		Select("id as revision_id, model_id, file_mount_path").
+		Where("id IN ?", revisionIDs)
+
+	// 执行查询
+	var revisionInfos []*ModelRevisionPathInfo
+	if err := query.Find(&revisionInfos).Error; err != nil {
+		return nil, nil, fmt.Errorf("failed to batch get model revision paths: %w", err)
+	}
+
+	// 找出未找到的版本ID
+	foundIDs := make(map[string]bool)
+	for _, info := range revisionInfos {
+		foundIDs[info.RevisionID] = true
+	}
+
+	var notFoundIDs []string
+	for _, id := range revisionIDs {
+		if !foundIDs[id] {
+			notFoundIDs = append(notFoundIDs, id)
+		}
+	}
+
+	return revisionInfos, notFoundIDs, nil
 }

@@ -1,16 +1,17 @@
 package debug
 
 import (
+	"context"
+
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
+	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
-
-	"go.uber.org/zap"
 )
 
 // ValidateModelRevisionForCreation 验证模型版本实体是否可以创建
-func ValidateModelRevisionForCreation(e *domain.ModelRevisionEntity) error {
-	zap.S().Debug("Validating ModelRevisionEntity for creation")
+func ValidateModelRevisionForCreation(ctx context.Context, e *domain.ModelRevisionEntity) error {
+	trace.GetLogger(ctx).Debug("Validating ModelRevisionEntity for creation")
 
 	if e.Name == "" {
 		return errors.NewRPCErrorf(codes.InvalidArguments, "name is required")
@@ -32,6 +33,6 @@ func ValidateModelRevisionForCreation(e *domain.ModelRevisionEntity) error {
 		return errors.NewRPCErrorf(codes.InvalidArguments, "import_method is required")
 	}
 
-	zap.S().Debug("ModelRevisionEntity validation passed")
+	trace.GetLogger(ctx).Debug("ModelRevisionEntity validation passed")
 	return nil
 }
