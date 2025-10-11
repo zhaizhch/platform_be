@@ -51,15 +51,20 @@ service ImageService {
     };
   }
 
+  // 获取镜像统计信息
+  rpc GetStatistics(GetStatisticsRequest) returns (GetStatisticsResponse) {
+    option (google.api.http) = {
+      post: "/api/v2/images/statistics"
+      body: "*"
+    };
+  }
+
   // 以下为内部接口，不暴露给用户
   // 获取包含FQIN的镜像详情
   rpc GetImageFQIN(GetImageFQINRequest) returns (GetImageFQINResponse) {}
 
   // 清空指定范围的镜像
   rpc CleanupImages(aipilot.v2.common.DeleteWithScopeRequest) returns (aipilot.v2.common.SuccessResponse) {}
-
-  // 获取镜像统计信息
-  rpc GetStatistics(GetStatisticsRequest) returns (GetStatisticsResponse) {}
 }
 
 // 镜像标签
@@ -380,11 +385,17 @@ message GetStatisticsRequest {
   aipilot.v2.common.Header header = 1; // HTTP请求头
 
   string target_id = 11; // 目标ID
-  string target_type = 12; // 目标层级，可以是project, organization, platform
+  string target_type = 12 [(validate.rules).string = {
+    in: [
+      "project",
+      "organization",
+      "platform"
+    ]
+  }]; // 目标层级，可以是project, organization, platform
 }
 
 // 镜像统计响应
 message GetStatisticsResponse {
-  int32 total = 1; // 总镜像数
+  int32 shared_images = 1; // 共享镜像数
   int32 my_images = 2; // 我的镜像数
 }

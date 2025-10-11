@@ -203,15 +203,6 @@ func TestGetImage_HeaderValidationAndFlows(t *testing.T) {
 	}
 }
 
-func TestService_UnimplementedRPCs_NoPanic_Coverage(t *testing.T) {
-	// GetStatistics 未实现，期望 (nil, nil)
-	svc := &Service{internalService: &fakeInternalService{}}
-
-	if resp, err := svc.GetStatistics(context.Background(), &proto.GetStatisticsRequest{}); resp != nil || err != nil {
-		t.Fatalf("GetStatistics should return (nil, nil) for unimplemented: resp=%v err=%v", resp, err)
-	}
-}
-
 func TestNewService_ErrorBranches(t *testing.T) {
 	// restore originals after test
 	origNewImageRepo := newImageRepository
