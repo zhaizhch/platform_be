@@ -1231,13 +1231,15 @@ func (b *modelBusiness) DeleteUserModelsInProjects(
 
 		// 3. 标记模型状态为 deleting
 		if len(modelIDs) > 0 {
-			modelFailures, markModelErr := b.modelRepo.BatchMarkModelsAsState(ctx, tx, modelIDs, types.ModelStateDeleting)
+			modelFailures, markModelErr := b.modelRepo.BatchMarkModelsAsState(
+				ctx, tx, modelIDs, types.ModelStateDeleting)
 			if markModelErr != nil {
 				return fmt.Errorf("failed to mark models as deleting: %w", markModelErr)
 			}
 			// 记录模型标记失败的情况
 			if len(modelFailures) > 0 {
-				trace.GetLogger(ctx).Warnf("DeleteUserModelsInProjects: failed to mark %d models as deleting", len(modelFailures))
+				trace.GetLogger(ctx).
+					Warnf("DeleteUserModelsInProjects: failed to mark %d models as deleting", len(modelFailures))
 			}
 		}
 
@@ -1251,7 +1253,6 @@ func (b *modelBusiness) DeleteUserModelsInProjects(
 
 		return nil
 	})
-
 	if err != nil {
 		return nil, commonerrors.NewRPCErrorf(
 			codes.ModelRepoFailOnDBOperations,
@@ -1263,7 +1264,8 @@ func (b *modelBusiness) DeleteUserModelsInProjects(
 	// 第二阶段：删除版本文件（通过 worker）
 	if len(revisionIDs) > 0 {
 		// TODO: 调用 worker 删除版本文件 (unmount revision link)
-		trace.GetLogger(ctx).Infof("DeleteUserModelsInProjects: TODO - call worker to delete revision files, revisionIDs=%v", revisionIDs)
+		trace.GetLogger(ctx).
+			Infof("DeleteUserModelsInProjects: TODO - call worker to delete revision files, revisionIDs=%v", revisionIDs)
 	}
 
 	// 第三阶段：删除数据库记录
@@ -1274,7 +1276,8 @@ func (b *modelBusiness) DeleteUserModelsInProjects(
 
 		// 1. 先删除 model_revision_jobs 记录（避免外键约束冲突）
 		if len(revisionIDs) > 0 {
-			trace.GetLogger(ctx).Infof("DeleteUserModelsInProjects: Step 1 - Deleting model_revision_jobs for revisions")
+			trace.GetLogger(ctx).
+				Infof("DeleteUserModelsInProjects: Step 1 - Deleting model_revision_jobs for revisions")
 			jobFailures, jobDeleteErr := b.jobRepo.BatchDeleteJobsByRevisionIDs(ctx, tx, revisionIDs)
 			if jobDeleteErr != nil {
 				trace.GetLogger(ctx).Errorf("DeleteUserModelsInProjects: failed to delete jobs: %v", jobDeleteErr)
@@ -1311,6 +1314,7 @@ func (b *modelBusiness) DeleteUserModelsInProjects(
 		trace.GetLogger(ctx).Infof("DeleteUserModelsInProjects: Step 3 - Processing orphaned sources")
 		var orphanErr error
 		orphanedSourceIDs, orphanErr = b.revisionRepo.GetOrphanedSourceIDs(ctx, tx)
+		//nolint:nestif // 业务逻辑复杂，需要多层嵌套处理孤儿源数据
 		if orphanErr != nil {
 			trace.GetLogger(ctx).Errorf("DeleteUserModelsInProjects: failed to get orphaned sources: %v", orphanErr)
 			// 不返回错误，继续删除模型
@@ -1347,7 +1351,6 @@ func (b *modelBusiness) DeleteUserModelsInProjects(
 		trace.GetLogger(ctx).Infof("DeleteUserModelsInProjects: Database deletion phase completed")
 		return nil // 即使部分删除失败，也不回滚整个事务
 	})
-
 	if err != nil {
 		return nil, commonerrors.NewRPCErrorf(
 			codes.ModelRepoFailOnDBOperations,
@@ -1364,19 +1367,23 @@ func (b *modelBusiness) DeleteUserModelsInProjects(
 	// 使用全局的 orphanedSourceIDs，避免并发问题
 	if len(orphanedSourceIDs) > 0 {
 		// TODO: 调用 worker 删除 source 文件
-		trace.GetLogger(ctx).Infof("DeleteUserModelsInProjects: TODO - call worker to delete source files, sourceIDs=%v", orphanedSourceIDs)
+		trace.GetLogger(ctx).
+			Infof("DeleteUserModelsInProjects: TODO - call worker to delete source files, sourceIDs=%v", orphanedSourceIDs)
 	}
 
 	// 第六阶段：删除 source 数据库记录
 	// 使用全局的 orphanedSourceIDs，避免并发问题
+	//nolint:nestif // 业务逻辑复杂，需要多层嵌套处理孤儿源数据删除
 	if len(orphanedSourceIDs) > 0 {
-		trace.GetLogger(ctx).Infof("DeleteUserModelsInProjects: Step 6 - Deleting orphaned sources: %v", orphanedSourceIDs)
+		trace.GetLogger(ctx).
+			Infof("DeleteUserModelsInProjects: Step 6 - Deleting orphaned sources: %v", orphanedSourceIDs)
 		err = b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 			// 1. 先删除相关的 model_revision_jobs 记录（避免外键约束冲突）
 			trace.GetLogger(ctx).Infof("DeleteUserModelsInProjects: Step 6.1 - Deleting jobs for orphaned sources")
 			jobFailures, jobDeleteErr := b.jobRepo.BatchDeleteJobsBySourceIDs(ctx, tx, orphanedSourceIDs)
 			if jobDeleteErr != nil {
-				trace.GetLogger(ctx).Errorf("DeleteUserModelsInProjects: failed to delete jobs for orphaned sources: %v", jobDeleteErr)
+				trace.GetLogger(ctx).
+					Errorf("DeleteUserModelsInProjects: failed to delete jobs for orphaned sources: %v", jobDeleteErr)
 				allFailures = append(allFailures, jobFailures...)
 				allSuccess = false
 			} else {

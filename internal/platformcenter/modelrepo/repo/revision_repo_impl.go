@@ -494,7 +494,6 @@ func (r *modelRevisionRepoImpl) BatchMarkRevisionsAsState(
 		Table("model_revisions").
 		Where("id IN ?", revisionIDs).
 		Update("state", state).Error
-
 	if err != nil {
 		return fmt.Errorf("failed to mark revisions as state %v: %w", state, err)
 	}
@@ -552,7 +551,6 @@ func (r *modelRevisionRepoImpl) BatchMarkSourcesAsState(
 		Table("model_revision_sources").
 		Where("id IN ?", sourceIDs).
 		Update("status", string(state)).Error
-
 	if err != nil {
 		return fmt.Errorf("failed to mark sources as state %s: %w", state, err)
 	}

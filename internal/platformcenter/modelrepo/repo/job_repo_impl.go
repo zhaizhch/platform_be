@@ -116,7 +116,6 @@ func (r *modelRevisionJobRepoImpl) GetSourceIDsByRevisionIDs(
 		Select("DISTINCT source_id").
 		Where("id IN ?", revisionIDs).
 		Pluck("source_id", &sourceIDs).Error
-
 	if err != nil {
 		return nil, fmt.Errorf("failed to get source IDs by revision IDs: %w", err)
 	}
