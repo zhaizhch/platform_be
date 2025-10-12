@@ -536,7 +536,7 @@ func (r *modelRevisionRepoImpl) BatchMarkSourcesAsState(
 	ctx context.Context,
 	tx *gorm.DB,
 	sourceIDs []string,
-	state string,
+	state types.RevisionSourceStatus,
 ) error {
 	if len(sourceIDs) == 0 {
 		return nil
@@ -551,7 +551,7 @@ func (r *modelRevisionRepoImpl) BatchMarkSourcesAsState(
 	err := db.WithContext(ctx).
 		Table("model_revision_sources").
 		Where("id IN ?", sourceIDs).
-		Update("status", state).Error
+		Update("status", string(state)).Error
 
 	if err != nil {
 		return fmt.Errorf("failed to mark sources as state %s: %w", state, err)

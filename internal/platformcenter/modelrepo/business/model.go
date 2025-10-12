@@ -29,18 +29,20 @@ import (
 // 实现ModelBusiness接口，提供模型相关的所有业务操作
 // ModelBusinessImpl 模型业务逻辑实现
 type modelBusiness struct {
-	modelRepo      repo.ModelRepo         // 模型数据访问层接口
-	revisionRepo   repo.ModelRevisionRepo // 模型版本数据访问层接口
-	modelMapper    *mapper.ModelMapper    // 模型数据映射器，负责API和Domain实体之间的转换
-	revisionMapper *mapper.RevisionMapper // 版本数据映射器，负责API和Domain实体之间的转换
-	db             *gorm.DB               // 数据库连接实例，用于事务管理
-	workerClient   clients.WorkerClient   // Worker客户端，用于调用模型下载等异步任务
+	modelRepo      repo.ModelRepo            // 模型数据访问层接口
+	revisionRepo   repo.ModelRevisionRepo    // 模型版本数据访问层接口
+	jobRepo        repo.ModelRevisionJobRepo // 模型版本任务数据访问层接口
+	modelMapper    *mapper.ModelMapper       // 模型数据映射器，负责API和Domain实体之间的转换
+	revisionMapper *mapper.RevisionMapper    // 版本数据映射器，负责API和Domain实体之间的转换
+	db             *gorm.DB                  // 数据库连接实例，用于事务管理
+	workerClient   clients.WorkerClient      // Worker客户端，用于调用模型下载等异步任务
 }
 
 // NewModelBusiness 创建模型业务逻辑实例
 // 参数:
 //   - modelRepo: 模型数据访问层接口
 //   - revisionRepo: 模型版本数据访问层接口
+//   - jobRepo: 模型版本任务数据访问层接口
 //   - modelMapper: 模型数据映射器
 //   - revisionMapper: 版本数据映射器
 //   - db: GORM数据库连接实例
@@ -51,6 +53,7 @@ type modelBusiness struct {
 func NewModelBusiness(
 	modelRepo repo.ModelRepo,
 	revisionRepo repo.ModelRevisionRepo,
+	jobRepo repo.ModelRevisionJobRepo,
 	modelMapper *mapper.ModelMapper,
 	revisionMapper *mapper.RevisionMapper,
 	db *gorm.DB,
@@ -59,6 +62,7 @@ func NewModelBusiness(
 	return &modelBusiness{
 		modelRepo:      modelRepo,
 		revisionRepo:   revisionRepo,
+		jobRepo:        jobRepo,
 		modelMapper:    modelMapper,
 		revisionMapper: revisionMapper,
 		db:             db,
@@ -1271,28 +1275,16 @@ func (b *modelBusiness) DeleteUserModelsInProjects(
 		// 1. 先删除 model_revision_jobs 记录（避免外键约束冲突）
 		if len(revisionIDs) > 0 {
 			trace.GetLogger(ctx).Infof("DeleteUserModelsInProjects: Step 1 - Deleting model_revision_jobs for revisions")
-			// 查询这些 revision 对应的 source_id
-			var sourceIDs []string
-			sourceQuery := tx.WithContext(ctx).
-				Table("model_revisions").
-				Select("DISTINCT source_id").
-				Where("id IN ?", revisionIDs)
-
-			if err := sourceQuery.Pluck("source_id", &sourceIDs).Error; err != nil {
-				trace.GetLogger(ctx).Errorf("DeleteUserModelsInProjects: failed to get source IDs: %v", err)
+			jobFailures, jobDeleteErr := b.jobRepo.BatchDeleteJobsByRevisionIDs(ctx, tx, revisionIDs)
+			if jobDeleteErr != nil {
+				trace.GetLogger(ctx).Errorf("DeleteUserModelsInProjects: failed to delete jobs: %v", jobDeleteErr)
+				allFailures = append(allFailures, jobFailures...)
+				allSuccess = false
 			} else {
-				trace.GetLogger(ctx).Infof("DeleteUserModelsInProjects: Found source IDs: %v", sourceIDs)
-				// 删除相关的 jobs
-				if len(sourceIDs) > 0 {
-					jobDeleteErr := tx.WithContext(ctx).
-						Table("model_revision_jobs").
-						Where("source_id IN ?", sourceIDs).
-						Delete(&struct{}{}).Error
-					if jobDeleteErr != nil {
-						trace.GetLogger(ctx).Errorf("DeleteUserModelsInProjects: failed to delete jobs: %v", jobDeleteErr)
-					} else {
-						trace.GetLogger(ctx).Infof("DeleteUserModelsInProjects: Successfully deleted jobs for sources: %v", sourceIDs)
-					}
+				trace.GetLogger(ctx).Infof("DeleteUserModelsInProjects: Successfully deleted jobs for revisions")
+				allFailures = append(allFailures, jobFailures...)
+				if len(jobFailures) > 0 {
+					allSuccess = false
 				}
 			}
 		}
@@ -1325,20 +1317,8 @@ func (b *modelBusiness) DeleteUserModelsInProjects(
 		} else {
 			trace.GetLogger(ctx).Infof("DeleteUserModelsInProjects: Found %d orphaned sources: %v", len(orphanedSourceIDs), orphanedSourceIDs)
 			if len(orphanedSourceIDs) > 0 {
-				// 先删除这些 source 相关的 jobs 记录
-				trace.GetLogger(ctx).Infof("DeleteUserModelsInProjects: Step 3.1 - Deleting jobs for orphaned sources")
-				jobDeleteErr := tx.WithContext(ctx).
-					Table("model_revision_jobs").
-					Where("source_id IN ?", orphanedSourceIDs).
-					Delete(&struct{}{}).Error
-				if jobDeleteErr != nil {
-					trace.GetLogger(ctx).Errorf("DeleteUserModelsInProjects: failed to delete jobs for orphaned sources: %v", jobDeleteErr)
-				} else {
-					trace.GetLogger(ctx).Infof("DeleteUserModelsInProjects: Successfully deleted jobs for orphaned sources")
-				}
-
-				// 然后标记 source 为 deleting
-				markSourceErr := b.revisionRepo.BatchMarkSourcesAsState(ctx, tx, orphanedSourceIDs, "deleting")
+				// 只标记 source 为 deleting，不删除 job（job 在真正删除 source 时删除）
+				markSourceErr := b.revisionRepo.BatchMarkSourcesAsState(ctx, tx, orphanedSourceIDs, types.RevisionSourceStatusDeleting)
 				if markSourceErr != nil {
 					trace.GetLogger(ctx).Errorf("DeleteUserModelsInProjects: failed to mark orphaned sources as deleting: %v", markSourceErr)
 					// 不返回错误，继续删除模型
@@ -1392,16 +1372,19 @@ func (b *modelBusiness) DeleteUserModelsInProjects(
 	if len(orphanedSourceIDs) > 0 {
 		trace.GetLogger(ctx).Infof("DeleteUserModelsInProjects: Step 6 - Deleting orphaned sources: %v", orphanedSourceIDs)
 		err = b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-			// 1. 先删除相关的 model_revision_jobs 记录
+			// 1. 先删除相关的 model_revision_jobs 记录（避免外键约束冲突）
 			trace.GetLogger(ctx).Infof("DeleteUserModelsInProjects: Step 6.1 - Deleting jobs for orphaned sources")
-			jobDeleteErr := tx.WithContext(ctx).
-				Table("model_revision_jobs").
-				Where("source_id IN ?", orphanedSourceIDs).
-				Delete(&struct{}{}).Error
+			jobFailures, jobDeleteErr := b.jobRepo.BatchDeleteJobsBySourceIDs(ctx, tx, orphanedSourceIDs)
 			if jobDeleteErr != nil {
 				trace.GetLogger(ctx).Errorf("DeleteUserModelsInProjects: failed to delete jobs for orphaned sources: %v", jobDeleteErr)
+				allFailures = append(allFailures, jobFailures...)
+				allSuccess = false
 			} else {
 				trace.GetLogger(ctx).Infof("DeleteUserModelsInProjects: Successfully deleted jobs for orphaned sources")
+				allFailures = append(allFailures, jobFailures...)
+				if len(jobFailures) > 0 {
+					allSuccess = false
+				}
 			}
 
 			// 2. 批量删除 source 记录

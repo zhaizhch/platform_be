@@ -285,7 +285,7 @@ type ModelRevisionRepo interface {
 		ctx context.Context,
 		tx *gorm.DB,
 		sourceIDs []string,
-		state string,
+		state types.RevisionSourceStatus,
 	) error
 
 	// BatchDeleteSources 批量删除 source
