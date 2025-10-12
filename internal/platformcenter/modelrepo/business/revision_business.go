@@ -1048,69 +1048,65 @@ func (b *modelRevisionBusiness) RedownloadRevision(ctx context.Context, req *api
 		)
 	}
 
-	// // 在事务中执行重新下载操作
-	// txErr := b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-	// 	// 1. 更新版本状态为IMPORTING
-	// 	updateStateErr := b.revisionRepo.UpdateRevisionState(
-	// 		ctx,
-	// 		tx,
-	// 		revisionUUID,
-	// 		types.RevisionStateImporting,
-	// 	)
-	// 	if updateStateErr != nil {
-	// 		return errors.NewRPCErrorf(
-	// 			codes.ModelRepoFailOnDBOperations,
-	// 			"failed to update revision state to IMPORTING: %v",
-	// 			updateStateErr,
-	// 		)
-	// 	}
-	//
-	// 	// 2. 更新版本源状态为DOWNLOADING（如果存在）
-	// 	// 注意：这里假设版本源状态也需要更新，具体状态值需要根据实际业务逻辑确定
-	// 	updateSourceStatusErr := b.revisionRepo.UpdateRevisionSourceStatus(
-	// 		ctx,
-	// 		tx,
-	// 		revisionUUID,
-	// 		types.RevisionSourceStatusDownloading, // 假设这个状态存在
-	// 	)
-	// 	if updateSourceStatusErr != nil {
-	// 		// 如果更新源状态失败，记录警告但不中断流程
-	// 		trace.GetLogger(ctx).Warnf("failed to update revision source status: %v", updateSourceStatusErr)
-	// 	}
-	//
-	// 	// 3. 调用workerClient进行下载
-	// 	// 这里需要根据实际的worker服务接口来实现下载逻辑
-	// 	// TODO: 取消注释并实现实际的worker客户端调用
-	// 	// workerClientErr := b.workerClient.DownloadModel(ctx, header, &modelUUID, &revisionUUID, entity.ImportMethod, sourceInfo)
-	// 	// if workerClientErr != nil {
-	// 	// 	// 如果worker调用失败，需要回滚状态
-	// 	// 	rollbackErr := b.revisionRepo.UpdateRevisionState(
-	// 	// 		ctx,
-	// 	// 		tx,
-	// 	// 		revisionUUID,
-	// 	// 		types.RevisionStateUnavailable,
-	// 	// 	)
-	// 	// 	if rollbackErr != nil {
-	// 	// 		trace.GetLogger(ctx).Errorf("failed to rollback revision state: %v", rollbackErr)
-	// 	// 	}
-	// 	// 	return errors.NewRPCErrorf(
-	// 	// 		codes.ModelRepoFailOnDBOperations,
-	// 	// 		"failed to call worker client for download: %v",
-	// 	// 		workerClientErr,
-	// 	// 	)
-	// 	// }
-	//
-	// 	// 临时实现：记录日志并模拟成功调用
-	// 	// 实际实现时应该取消注释下面的代码并实现worker客户端调用
-	// 	trace.GetLogger(ctx).Infof("TODO: Calling worker client for download - modelID=%s, revisionID=%s, importMethod=%s",
-	// 		modelUUID.String(), revisionUUID.String(), entity.ImportMethod)
-	//
-	// 	return nil
-	// })
-	//
-	// if txErr != nil {
-	// 	return txErr
-	// }
+	// 在事务中执行重新下载操作
+	txErr := b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// 1. 更新版本状态为IMPORTING
+		updateStateErr := b.revisionRepo.UpdateRevisionState(
+			ctx,
+			tx,
+			revisionUUID,
+			types.RevisionStateImporting,
+		)
+		if updateStateErr != nil {
+			return errors.NewRPCErrorf(
+				codes.ModelRepoFailOnDBOperations,
+				"failed to update revision state to IMPORTING: %v",
+				updateStateErr,
+			)
+		}
+
+		// 2. 根据版本状态变化更新模型状态
+		// 使用专门的函数来处理模型状态更新逻辑
+		updateModelStateErr := b.updateModelStateBasedOnRevisions(ctx, tx, modelUUID)
+		if updateModelStateErr != nil {
+			// 如果更新模型状态失败，记录警告但不中断流程
+			trace.GetLogger(ctx).Warnf("failed to update model state based on revisions: %v", updateModelStateErr)
+		}
+
+		// 3. 调用workerClient进行下载
+		// 这里需要根据实际的worker服务接口来实现下载逻辑
+		// TODO: 取消注释并实现实际的worker客户端调用
+		// workerClientErr := b.workerClient.DownloadModel(ctx, header, &modelUUID, &revisionUUID, entity.ImportMethod, sourceInfo)
+		// if workerClientErr != nil {
+		// 	// 如果worker调用失败，需要回滚状态
+		// 	rollbackErr := b.revisionRepo.UpdateRevisionState(
+		// 		ctx,
+		// 		tx,
+		// 		revisionUUID,
+		// 		types.RevisionStateUnavailable,
+		// 	)
+		// 	if rollbackErr != nil {
+		// 		trace.GetLogger(ctx).Errorf("failed to rollback revision state: %v", rollbackErr)
+		// 	}
+		// 	return errors.NewRPCErrorf(
+		// 		codes.ModelRepoFailOnDBOperations,
+		// 		"failed to call worker client for download: %v",
+		// 		workerClientErr,
+		// 	)
+		// }
+
+		// 临时实现：记录日志并模拟成功调用
+		// 实际实现时应该取消注释下面的代码并实现worker客户端调用
+		trace.GetLogger(ctx).
+			Infof("TODO: Calling worker client for download - modelID=%s, revisionID=%s, importMethod=%s",
+				modelUUID.String(), revisionUUID.String(), entity.ImportMethod)
+
+		return nil
+	})
+
+	if txErr != nil {
+		return txErr
+	}
 
 	trace.GetLogger(ctx).Infof("RedownloadRevision completed successfully: modelID=%s, revisionID=%s",
 		req.ModelID, req.RevisionID)
@@ -1413,4 +1409,92 @@ func (b *modelRevisionBusiness) BatchGetModelRevisionPaths(
 // GetDB 获取数据库连接
 func (b *modelRevisionBusiness) GetDB() *gorm.DB {
 	return b.db
+}
+
+// updateModelStateBasedOnRevisions 根据模型的所有版本状态更新模型状态
+// 这个函数实现了版本状态和模型状态的关系逻辑
+//
+// 状态关系规则:
+// 1. 如果模型有任何一个版本是AVAILABLE → 模型状态应该是AVAILABLE
+// 2. 如果没有AVAILABLE，模型有任何一个版本是IMPORTING → 模型状态应该是IMPORTING
+// 3. 如果没有AVAILABLE和IMPORTING，模型有任何版本是UNAVAILABLE → 模型状态应该是UNAVAILABLE
+// 4. 如果模型所有版本都是DELETING → 模型状态应该是DELETING
+//
+// 参数:
+//   - ctx: 上下文
+//   - tx: 数据库事务
+//   - modelID: 模型ID
+//
+// 返回:
+//   - error: 更新失败时的错误信息
+func (b *modelRevisionBusiness) updateModelStateBasedOnRevisions(
+	ctx context.Context,
+	tx *gorm.DB,
+	modelID types.UUID,
+) error {
+	// 通过repo层获取模型的所有版本状态
+	revisionStates, err := b.revisionRepo.GetModelRevisionStates(ctx, tx, modelID)
+	if err != nil {
+		return fmt.Errorf("failed to get revision states: %w", err)
+	}
+
+	// 如果没有版本，保持模型当前状态不变
+	if len(revisionStates) == 0 {
+		trace.GetLogger(ctx).Infof("no active revisions found for model %s, keeping current model state", modelID)
+		return nil
+	}
+
+	// 根据版本状态确定模型状态
+	var newModelState types.ModelState
+
+	// 统计各种状态的版本数量
+	hasAvailable := false
+	hasImporting := false
+	hasUnavailable := false
+	hasDeleting := false
+	deletingCount := 0
+	totalCount := len(revisionStates)
+
+	for _, state := range revisionStates {
+		switch state {
+		case string(types.RevisionStateAvailable):
+			hasAvailable = true
+		case string(types.RevisionStateImporting):
+			hasImporting = true
+		case string(types.RevisionStateUnavailable):
+			hasUnavailable = true
+		case string(types.RevisionStateDeleting):
+			hasDeleting = true
+			deletingCount++
+		}
+	}
+
+	// 按新规则确定模型状态
+	// 1. 如果有任何版本是AVAILABLE → 模型状态是AVAILABLE
+	if hasAvailable {
+		newModelState = types.ModelStateAvailable
+	} else if hasImporting {
+		// 2. 如果没有AVAILABLE，有IMPORTING → 模型状态是IMPORTING
+		newModelState = types.ModelStateImporting
+	} else if hasUnavailable {
+		// 3. 如果没有AVAILABLE和IMPORTING，有UNAVAILABLE → 模型状态是UNAVAILABLE
+		newModelState = types.ModelStateUnavailable
+	} else if hasDeleting && deletingCount == totalCount {
+		// 4. 如果所有版本都是DELETING → 模型状态是DELETING
+		newModelState = types.ModelStateDeleting
+	} else {
+		// 默认状态
+		newModelState = types.ModelStateUnavailable
+	}
+
+	// 通过repo层更新模型状态
+	err = b.modelRepo.UpdateModelState(ctx, tx, modelID, newModelState)
+	if err != nil {
+		return fmt.Errorf("failed to update model state to %s: %w", newModelState, err)
+	}
+
+	trace.GetLogger(ctx).Infof("updated model %s state to %s based on revision states: %v",
+		modelID, newModelState, revisionStates)
+
+	return nil
 }

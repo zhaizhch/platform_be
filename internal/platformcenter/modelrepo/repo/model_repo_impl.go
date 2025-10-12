@@ -807,3 +807,31 @@ func (r *modelRepoImpl) BatchMarkModelsAsState(
 
 	return failures, nil
 }
+
+// UpdateModelState 更新单个模型状态
+func (r *modelRepoImpl) UpdateModelState(
+	ctx context.Context,
+	tx *gorm.DB,
+	modelID types.UUID,
+	state types.ModelState,
+) error {
+	db := tx
+	if db == nil {
+		db = r.db
+	}
+
+	result := db.WithContext(ctx).
+		Model(&domain.ModelEntity{}).
+		Where("id = ?", modelID).
+		Update("state", string(state))
+
+	if result.Error != nil {
+		return fmt.Errorf("failed to update model state to %s: %w", state, result.Error)
+	}
+
+	if result.RowsAffected == 0 {
+		return fmt.Errorf("no model found for model_id: %s", modelID)
+	}
+
+	return nil
+}

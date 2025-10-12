@@ -142,4 +142,20 @@ type ModelRepo interface {
 		modelIDs []string,
 		state types.ModelState,
 	) ([]*api.DeleteFailureItem, error)
+
+	// UpdateModelState 更新单个模型状态
+	// 在事务中更新指定模型的状态
+	// 参数:
+	//   - ctx: 上下文
+	//   - tx: 数据库连接或事务实例
+	//   - modelID: 模型ID
+	//   - state: 目标状态
+	// 返回:
+	//   - error: 更新失败时的错误信息
+	UpdateModelState(
+		ctx context.Context,
+		tx *gorm.DB,
+		modelID types.UUID,
+		state types.ModelState,
+	) error
 }

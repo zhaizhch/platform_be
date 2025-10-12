@@ -169,35 +169,6 @@ func (r *modelRevisionRepoImpl) UpdateRevisionState(
 	return nil
 }
 
-// UpdateRevisionSourceStatus 更新模型版本源状态
-func (r *modelRevisionRepoImpl) UpdateRevisionSourceStatus(
-	ctx context.Context,
-	tx *gorm.DB,
-	revisionID types.UUID,
-	status types.RevisionSourceStatus,
-) error {
-	db := tx
-	if db == nil {
-		db = r.db
-	}
-
-	// 直接使用GORM更新revision source状态
-	result := db.WithContext(ctx).
-		Model(&domain.ModelRevisionSourceEntity{}).
-		Where("revision_id = ?", revisionID).
-		Update("status", status)
-
-	if result.Error != nil {
-		return fmt.Errorf("failed to update revision source status: %w", result.Error)
-	}
-
-	if result.RowsAffected == 0 {
-		return fmt.Errorf("no revision source found for revision_id: %s", revisionID)
-	}
-
-	return nil
-}
-
 // GetFileStoragePathByModelAndRevision 根据模型ID和版本ID获取文件存储路径
 func (r *modelRevisionRepoImpl) GetFileStoragePathByModelAndRevision(
 	ctx context.Context,
@@ -638,4 +609,27 @@ func (r *modelRevisionRepoImpl) BatchDeleteModelRevisions(
 	}
 
 	return failures, nil
+}
+
+// GetModelRevisionStates 获取模型的所有版本状态
+func (r *modelRevisionRepoImpl) GetModelRevisionStates(
+	ctx context.Context,
+	tx *gorm.DB,
+	modelID types.UUID,
+) ([]string, error) {
+	db := tx
+	if db == nil {
+		db = r.db
+	}
+
+	var revisionStates []string
+	err := db.WithContext(ctx).
+		Model(&domain.ModelRevisionEntity{}).
+		Where("model_id = ? AND state != ?", modelID, types.RevisionStateDeleting).
+		Pluck("state", &revisionStates).Error
+	if err != nil {
+		return nil, fmt.Errorf("failed to get revision states: %w", err)
+	}
+
+	return revisionStates, nil
 }
