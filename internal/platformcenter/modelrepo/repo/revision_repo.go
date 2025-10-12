@@ -227,4 +227,94 @@ type ModelRevisionRepo interface {
 		db *gorm.DB,
 		revisionIDs []string,
 	) ([]*ModelRevisionPathInfo, []string, error)
+
+	// BatchGetRevisionsByModelIDs 根据模型ID列表批量查询版本ID
+	// 用于删除用户模型时，根据模型ID列表获取所有相关的版本ID
+	// 参数:
+	//   - ctx: 上下文
+	//   - tx: 数据库连接或事务实例
+	//   - modelIDs: 模型ID列表
+	// 返回:
+	//   - []string: 版本ID列表
+	//   - error: 查询失败时的错误信息
+	BatchGetRevisionsByModelIDs(
+		ctx context.Context,
+		tx *gorm.DB,
+		modelIDs []string,
+	) ([]string, error)
+
+	// BatchMarkRevisionsAsState 批量标记版本状态
+	// 用于分阶段删除，批量更新版本状态为指定状态
+	// 参数:
+	//   - ctx: 上下文
+	//   - tx: 数据库连接或事务实例
+	//   - revisionIDs: 版本ID列表
+	//   - state: 目标状态
+	// 返回:
+	//   - error: 标记失败时的错误信息
+	BatchMarkRevisionsAsState(
+		ctx context.Context,
+		tx *gorm.DB,
+		revisionIDs []string,
+		state types.RevisionState,
+	) error
+
+	// GetOrphanedSourceIDs 查询孤立的 source ID
+	// 通过将未删除的 revision 和 source 按 SourceID 做 join，找到孤立的 source
+	// 参数:
+	//   - ctx: 上下文
+	//   - tx: 数据库连接或事务实例
+	// 返回:
+	//   - []string: 孤立的 source ID 列表
+	//   - error: 查询失败时的错误信息
+	GetOrphanedSourceIDs(
+		ctx context.Context,
+		tx *gorm.DB,
+	) ([]string, error)
+
+	// BatchMarkSourcesAsState 批量标记 source 状态
+	// 用于分阶段删除，批量更新 source 状态为指定状态
+	// 参数:
+	//   - ctx: 上下文
+	//   - tx: 数据库连接或事务实例
+	//   - sourceIDs: source ID 列表
+	//   - state: 目标状态
+	// 返回:
+	//   - error: 标记失败时的错误信息
+	BatchMarkSourcesAsState(
+		ctx context.Context,
+		tx *gorm.DB,
+		sourceIDs []string,
+		state string,
+	) error
+
+	// BatchDeleteSources 批量删除 source
+	// 在事务中批量删除指定的 source ID 列表
+	// 参数:
+	//   - ctx: 上下文
+	//   - tx: 数据库连接或事务实例
+	//   - sourceIDs: 要删除的 source ID 列表
+	// 返回:
+	//   - []*api.DeleteFailureItem: 删除失败的 source 详情列表
+	//   - error: 批量删除失败时的错误信息
+	BatchDeleteSources(
+		ctx context.Context,
+		tx *gorm.DB,
+		sourceIDs []string,
+	) ([]*api.DeleteFailureItem, error)
+
+	// BatchDeleteModelRevisions 批量删除模型版本
+	// 在事务中批量删除指定的版本ID列表
+	// 参数:
+	//   - ctx: 上下文
+	//   - tx: 数据库连接或事务实例
+	//   - revisionIDs: 要删除的版本ID列表
+	// 返回:
+	//   - []*api.DeleteFailureItem: 删除失败的版本详情列表
+	//   - error: 批量删除失败时的错误信息
+	BatchDeleteModelRevisions(
+		ctx context.Context,
+		tx *gorm.DB,
+		revisionIDs []string,
+	) ([]*api.DeleteFailureItem, error)
 }

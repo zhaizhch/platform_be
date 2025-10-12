@@ -241,7 +241,6 @@ message DeleteUserModelsInProjectsRequest {
   aipilot.v2.common.Header header = 1 [(validate.rules).message.required = true];
   repeated string project_ids = 11 [(validate.rules).repeated = {min_items: 1, max_items: 100, items: {string: {uuid: true}}}]; // 项目ID列表，1-100个UUID
   int64 user_id = 12 [(validate.rules).int64.gt = 0]; // 用户ID，必须大于0
-  bool force = 13; // 是否强制删除
 }
 
 // 删除用户在项目中的模型响应

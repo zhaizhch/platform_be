@@ -62,6 +62,8 @@ const (
 	ModelStateAvailable ModelState = "AVAILABLE"
 	// ModelStateUnavailable 模型不可用状态
 	ModelStateUnavailable ModelState = "UNAVAILABLE"
+	// ModelStateDeleting 模型正在删除状态
+	ModelStateDeleting ModelState = "DELETING"
 )
 
 // SourceWebsite 来源网站枚举

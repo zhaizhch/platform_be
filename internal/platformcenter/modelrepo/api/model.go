@@ -393,7 +393,6 @@ type DeleteProjectModelsResponse struct {
 type DeleteUserModelsInProjectsRequest struct {
 	ProjectIDs []string `json:"project_ids" validate:"required,min=1,max=100"` // 项目ID列表，必填，最多100个
 	UserID     int64    `json:"user_id"     validate:"required,gt=0"`          // 用户ID，必填
-	Force      bool     `json:"force"`                                         // 是否强制删除
 }
 
 // DeleteUserModelsInProjectsResponse 删除用户在项目列表中的所有模型响应
