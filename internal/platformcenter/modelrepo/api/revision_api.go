@@ -56,12 +56,12 @@ type BatchDeleteModelRevisionsResponse struct {
 // ShareModelRevisionRequest 分享模型版本请求
 type ShareModelRevisionRequest struct {
 	ModelRevisionIdentifier
-	ShareScope          string     `json:"share_scope"          validate:"omitempty,oneof=public organization project"`
-	ScopeID             *string    `json:"scope_id"             validate:"omitempty,uuid"`
-	Description         *string    `json:"description"`
-	ModelInfo           *ModelInfo `json:"model_info"           validate:"omitempty"`
-	RevisionName        *string    `json:"revision_name"        validate:"omitempty,min=1,max=32"`
-	RevisionDescription *string    `json:"revision_description" validate:"omitempty,max=1000"`
+	ShareScope          string          `json:"share_scope"          validate:"omitempty,oneof=public organization project"`
+	ScopeID             *string         `json:"scope_id"             validate:"omitempty,uuid"`
+	Description         *string         `json:"description"`
+	ModelInfo           *ShareModelInfo `json:"model_info"           validate:"omitempty"`
+	RevisionName        *string         `json:"revision_name"        validate:"omitempty,min=1,max=32"`
+	RevisionDescription *string         `json:"revision_description" validate:"omitempty,max=1000"`
 }
 
 // ShareModelRevisionResponse 分享模型版本响应

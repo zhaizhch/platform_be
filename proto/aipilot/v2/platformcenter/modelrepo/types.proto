@@ -214,6 +214,14 @@ message ModelInfo {
   google.protobuf.Struct extra_info = 14 [(validate.rules).message = {skip: true}]; // 扩展元数据（可选）
 }
 
+// 分享模型时的简化模型信息
+// 用于分享模型时，大部分字段从源模型自动复制，用户只需要提供需要自定义的字段
+message ShareModelInfo {
+  optional string name = 1 [(validate.rules).string = {min_len: 2, max_len: 100, pattern: "^[\\p{Han}a-zA-Z0-9._-]+$"}]; // 模型名称，可选覆盖
+  optional string description = 2 [(validate.rules).string = {max_len: 1000}]; // 模型描述，可选覆盖
+  optional string readme = 3 [(validate.rules).string = {min_len: 1}]; // 模型说明文档，可选覆盖
+}
+
 // 创建版本时的版本信息
 message RevisionInfo {
   string name = 1 [(validate.rules).string = {min_len: 1, max_len: 32, pattern: "^[a-zA-Z0-9._]+$"}]; // 版本名称

@@ -214,6 +214,10 @@ const (
 	ShareScopeOrganization = "organization"
 	// ShareScopeProject 项目分享
 	ShareScopeProject = "project"
+	// ShareScopeUser 用户分享
+	ShareScopeUser = "user"
+	// ShareScopeUnknown 未知分享
+	ShareScopeUnknown = "unknown"
 )
 
 // 文件和存储限制常量

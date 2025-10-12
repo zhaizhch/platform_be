@@ -196,7 +196,7 @@ message ShareModelRevisionRequest {
   optional string description = 15 [(validate.rules).string = {max_len: 1000}]; // 分享描述，为以后需要管理员接受时留接口
   
   // 新模型信息（分享时创建新模型）
-  ModelInfo model_info = 16 [(validate.rules).message.required = true]; // 新模型的基本信息，必填
+  ShareModelInfo model_info = 16; // 新模型的基本信息，可选，大部分字段从源模型自动复制
   
   // 新版本信息（可重新命名版本）
   optional string revision_name = 17 [(validate.rules).string = {min_len: 1, max_len: 255, pattern: "^[a-zA-Z0-9._]+$"}]; // 新版本名称，不填则使用原版本名称

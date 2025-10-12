@@ -775,27 +775,60 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 
 	// TODO: 验证模型版本权限属于当前组织或项目
 
+	// 验证版本状态 - 只有available状态的版本才能分享
+	if sourceRevision.State != string(types.RevisionStateAvailable) {
+		tx.Rollback()
+		return nil, errors.NewRPCErrorf(
+			codes.InvalidArguments,
+			"only available revisions can be shared, current revision state is %s",
+			sourceRevision.State,
+		)
+	}
+
+	// 验证分享范围规则
+	if err := b.validateShareScopeRules(sourceModel, req.ShareScope, req.ScopeID); err != nil {
+		tx.Rollback()
+		return nil, err
+	}
+
 	// 2. 创建新模型
-	var newModelInfo *api.ModelInfo
+	// 首先从源模型复制所有信息作为基础
+	sourceModelAPI, convertSourceModelErr := b.modelMapper.ToAPI(ctx, sourceModel)
+	if convertSourceModelErr != nil {
+		tx.Rollback()
+		return nil, errors.NewRPCErrorf(
+			codes.ModelRepoRevisionShareFailed,
+			"failed to convert source model to API: %v",
+			convertSourceModelErr,
+		)
+	}
+
+	// 创建新模型信息，默认从源模型复制所有字段
+	newModelInfo := &api.ModelInfo{
+		Name:          sourceModelAPI.Name,
+		Type:          sourceModelAPI.Type,
+		Usage:         sourceModelAPI.Usage,
+		Language:      sourceModelAPI.Language,
+		Frameworks:    sourceModelAPI.Frameworks,
+		Readme:        &sourceModelAPI.Readme,
+		SourceWebsite: sourceModelAPI.SourceWebsite, // 保留原始来源网站
+		Description:   sourceModelAPI.Description,
+		Specs:         sourceModelAPI.Specs,
+		ExtraInfo:     sourceModelAPI.ExtraInfo,
+	}
+
+	// 如果请求中提供了模型信息，则覆盖相应字段
 	if req.ModelInfo != nil {
-		// 使用请求中提供的模型信息
-		newModelInfo = req.ModelInfo
-	} else {
-		// 使用源模型信息作为基础
-		sourceModelAPI, convertSourceModelErr := b.modelMapper.ToAPI(ctx, sourceModel)
-		if convertSourceModelErr != nil {
-			tx.Rollback()
-			return nil, errors.NewRPCErrorf(codes.ModelRepoRevisionShareFailed, "failed to convert source model to API: %v", convertSourceModelErr)
+		if req.ModelInfo.Name != "" {
+			newModelInfo.Name = req.ModelInfo.Name
 		}
-		// 从API Model创建ModelInfo
-		newModelInfo = &api.ModelInfo{
-			Name:       sourceModelAPI.Name,
-			Type:       sourceModelAPI.Type,
-			Usage:      sourceModelAPI.Usage,
-			Language:   sourceModelAPI.Language,
-			Frameworks: sourceModelAPI.Frameworks,
-			Readme:     &sourceModelAPI.Readme, // Readme字段现在是*string类型
+		if req.ModelInfo.Description != "" {
+			newModelInfo.Description = req.ModelInfo.Description
 		}
+		if req.ModelInfo.Readme != nil {
+			newModelInfo.Readme = req.ModelInfo.Readme
+		}
+		// 其他字段保持从源模型复制的值
 	}
 
 	// 设置源模型ID，标记这是一个分享的模型
@@ -843,12 +876,19 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "header is required")
 	}
 
-	// 根据分享范围设置 domain 实体的 OwnerType 和 OwnerID
+	// 根据分享范围设置 domain 实体的 OwnerType 和相关ID字段
 	switch req.ShareScope {
 	case types.ShareScopeOrganization:
 		if req.ScopeID != nil {
 			// 组织级别分享
 			newModelEntity.OwnerType = int32(types.OwnerTypeOrganization)
+			// 设置组织ID
+			orgID, parseOrgIDErr := types.ParseUUID(*req.ScopeID)
+			if parseOrgIDErr != nil {
+				tx.Rollback()
+				return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid organization id: %v", parseOrgIDErr)
+			}
+			newModelEntity.OrganizationID = &orgID
 		} else {
 			tx.Rollback()
 			return nil, errors.NewRPCErrorf(codes.InvalidArguments, "scope_id is required for organization share")
@@ -857,6 +897,13 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 		if req.ScopeID != nil {
 			// 项目级别分享
 			newModelEntity.OwnerType = int32(types.OwnerTypeProject)
+			// 设置项目ID
+			projectID, parseProjectIDErr := types.ParseUUID(*req.ScopeID)
+			if parseProjectIDErr != nil {
+				tx.Rollback()
+				return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid project id: %v", parseProjectIDErr)
+			}
+			newModelEntity.ProjectID = &projectID
 		} else {
 			tx.Rollback()
 			return nil, errors.NewRPCErrorf(codes.InvalidArguments, "scope_id is required for project share")
@@ -864,6 +911,7 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 	case types.ShareScopePublic:
 		// 公开分享，设置为平台级别
 		newModelEntity.OwnerType = int32(types.OwnerTypePlatform)
+		// 平台级别分享不需要设置OrganizationID和ProjectID
 	default:
 		// 不支持的分享范围，私人用户不可以作为分享目标
 		tx.Rollback()
@@ -1497,4 +1545,152 @@ func (b *modelRevisionBusiness) updateModelStateBasedOnRevisions(
 		modelID, newModelState, revisionStates)
 
 	return nil
+}
+
+// validateShareScopeRules 验证分享范围规则
+// 规则：
+// 1. 源空间和目标空间不能相同
+// 2. 只能往更大的范围分享（平台 > 组织 > 项目）
+// 3. 平台共享模型不能分享
+// 4. 组织共享模型不能往项目层级分享
+func (b *modelRevisionBusiness) validateShareScopeRules(
+	sourceModel *domain.ModelEntity,
+	targetShareScope string,
+	targetScopeID *string,
+) error {
+	// 确定源模型的分享范围
+	sourceScope := b.determineSourceModelScope(sourceModel)
+
+	// 确定目标分享范围
+	targetScope := b.determineTargetShareScope(targetShareScope)
+
+	// 规则1: 源空间和目标空间不能相同
+	if b.isSameScope(sourceModel, targetShareScope, targetScopeID) {
+		return errors.NewRPCErrorf(
+			codes.InvalidArguments,
+			"cannot share to the same scope: source and target scopes are identical",
+		)
+	}
+
+	// 规则2: 平台级别模型不能分享
+	if sourceScope == types.ShareScopePublic {
+		return errors.NewRPCErrorf(
+			codes.InvalidArguments,
+			"platform level models cannot be shared",
+		)
+	}
+
+	// 规则3: 任何模型不能分享到用户级别
+	if targetScope == types.ShareScopeUser {
+		return errors.NewRPCErrorf(
+			codes.InvalidArguments,
+			"models cannot be shared to user level",
+		)
+	}
+
+	// 规则4: 只能往更大的范围分享
+	if !b.isValidShareDirection(sourceScope, targetScope) {
+		return errors.NewRPCErrorf(
+			codes.InvalidArguments,
+			"invalid share direction: cannot share from %s to %s. Only sharing to larger scopes is allowed",
+			sourceScope, targetScope,
+		)
+	}
+
+	return nil
+}
+
+// determineSourceModelScope 确定源模型的分享范围
+func (b *modelRevisionBusiness) determineSourceModelScope(sourceModel *domain.ModelEntity) string {
+	// 根据OwnerType和ID字段确定源模型的分享范围
+	switch sourceModel.OwnerType {
+	case int32(types.OwnerTypePlatform):
+		return types.ShareScopePublic // 平台级别对应公开分享
+	case int32(types.OwnerTypeOrganization):
+		return types.ShareScopeOrganization
+	case int32(types.OwnerTypeProject):
+		return types.ShareScopeProject
+	case int32(types.OwnerTypeUser):
+		return types.ShareScopeUser
+	default:
+		return types.ShareScopeUnknown
+	}
+}
+
+// determineTargetShareScope 确定目标分享范围
+func (b *modelRevisionBusiness) determineTargetShareScope(shareScope string) string {
+	switch shareScope {
+	case types.ShareScopePublic:
+		return types.ShareScopePublic
+	case types.ShareScopeOrganization:
+		return types.ShareScopeOrganization
+	case types.ShareScopeProject:
+		return types.ShareScopeProject
+	default:
+		return types.ShareScopeUnknown
+	}
+}
+
+// isValidShareDirection 验证分享方向是否有效
+// 有效的分享方向：user -> project -> organization -> platform
+// 注意：用户级别不是有效的分享目标，只能作为源
+func (b *modelRevisionBusiness) isValidShareDirection(sourceScope, targetScope string) bool {
+	// 定义分享范围层级（数字越大，范围越大）
+	// 用户级别只能作为源，不能作为目标
+	scopeLevels := map[string]int{
+		types.ShareScopeUser:         1,
+		types.ShareScopeProject:      2,
+		types.ShareScopeOrganization: 3,
+		types.ShareScopePublic:       4,
+	}
+
+	sourceLevel, sourceExists := scopeLevels[sourceScope]
+	targetLevel, targetExists := scopeLevels[targetScope]
+
+	// 如果范围未知，不允许分享
+	if !sourceExists || !targetExists {
+		return false
+	}
+
+	// 目标范围必须大于源范围
+	return targetLevel > sourceLevel
+}
+
+// isSameScope 判断源模型和目标分享范围是否相同
+// 通过比较具体的组织ID、项目ID来判断，而不是仅仅比较分享级别
+func (b *modelRevisionBusiness) isSameScope(
+	sourceModel *domain.ModelEntity,
+	targetShareScope string,
+	targetScopeID *string,
+) bool {
+	// 如果目标分享范围是公开分享，源模型也必须是平台级别
+	if targetShareScope == types.ShareScopePublic {
+		return sourceModel.OwnerType == int32(types.OwnerTypePlatform)
+	}
+
+	// 如果目标分享范围是组织级别
+	if targetShareScope == types.ShareScopeOrganization {
+		// 源模型必须是组织级别，且组织ID相同
+		if sourceModel.OwnerType != int32(types.OwnerTypeOrganization) {
+			return false
+		}
+		if targetScopeID == nil || sourceModel.OrganizationID == nil {
+			return false
+		}
+		return sourceModel.OrganizationID.String() == *targetScopeID
+	}
+
+	// 如果目标分享范围是项目级别
+	if targetShareScope == types.ShareScopeProject {
+		// 源模型必须是项目级别，且项目ID相同
+		if sourceModel.OwnerType != int32(types.OwnerTypeProject) {
+			return false
+		}
+		if targetScopeID == nil || sourceModel.ProjectID == nil {
+			return false
+		}
+		return sourceModel.ProjectID.String() == *targetScopeID
+	}
+
+	return false
 }

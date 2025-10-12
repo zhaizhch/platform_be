@@ -7,6 +7,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/modelrepo"
@@ -645,20 +646,12 @@ func (s *ModelRepoService) ShareModelRevision(
 	}
 
 	// 3) 新模型信息（model_info）
-	var apiModelInfo *api.ModelInfo
+	var apiModelInfo *api.ShareModelInfo
 	if req.ModelInfo != nil {
-		apiModelInfo = &api.ModelInfo{
-			Name:          req.ModelInfo.Name,
-			Type:          convertPBModelTypeToAPI(req.ModelInfo.Type),
-			Usage:         convertPBUsageToAPI(req.ModelInfo.Usage),
-			Language:      convertPBLanguageToAPI(req.ModelInfo.Language),
-			Frameworks:    req.ModelInfo.Frameworks,
-			Description:   req.ModelInfo.Description,
-			Readme:        req.ModelInfo.Readme,
-			SourceWebsite: convertPBSourceWebsiteToAPI(req.ModelInfo.SourceWebsite),
-			SourceModelID: req.ModelInfo.SourceModelId,
-			Specs:         convertPBModelSpecsToAPI(req.ModelInfo.Specs),
-			ExtraInfo:     req.ModelInfo.ExtraInfo.AsMap(),
+		apiModelInfo = &api.ShareModelInfo{
+			Name:        util.DerefString(req.ModelInfo.Name),
+			Description: util.DerefString(req.ModelInfo.Description),
+			Readme:      req.ModelInfo.Readme,
 		}
 	}
 
