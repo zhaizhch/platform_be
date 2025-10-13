@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/domain"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
 	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
@@ -14,7 +13,7 @@ import (
 
 // SubmitJobRequest parameters for submitting a serving task
 type SubmitJobRequest struct {
-	K8sObjects domain.WrappedK8sObjects
+	K8sObjects types.WrappedK8sObjects
 	Task       *api.ServingTaskPO
 }
 
@@ -109,7 +108,7 @@ func buildJobQuotaRequest(demand *api.ServingResourceDemand, instanceCount int32
 }
 
 // buildWrappedK8sObjects 将domain.WrappedK8sObjects转换为protobuf WrappedK8sObject列表
-func buildWrappedK8sObjects(objs domain.WrappedK8sObjects) []*pb.WrappedK8SObject {
+func buildWrappedK8sObjects(objs types.WrappedK8sObjects) []*pb.WrappedK8SObject {
 	if len(objs) == 0 {
 		return nil
 	}

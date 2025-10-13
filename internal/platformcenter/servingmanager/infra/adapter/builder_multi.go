@@ -4,7 +4,7 @@ import (
 	"fmt"
 
 	"gitlab.bjuci.io/platform-be/internal/common/runtime"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/domain"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 
 	orchestration "github.com/vllm-project/aibrix/api/orchestration/v1alpha1"
 	"go.uber.org/zap"
@@ -23,7 +23,7 @@ func NewMultiNodeBuilder(factory *runtime.FactoryWithAdapter) *MultiNodeBuilder 
 }
 
 // BuildObjects creates all k8s objects needed for a multi-node serving task.
-func (a *MultiNodeBuilder) BuildObjects(ctx *ServingContext) ([]domain.WrappedK8sObject, error) {
+func (a *MultiNodeBuilder) BuildObjects(ctx *ServingContext) ([]types.WrappedK8sObject, error) {
 	// 构建模板参数
 	params, err := a.buildTemplateParams(ctx)
 	if err != nil {
@@ -86,12 +86,12 @@ func (a *MultiNodeBuilder) BuildObjects(ctx *ServingContext) ([]domain.WrappedK8
 	RayCluster.Spec.Replicas = &ctx.Task.DesiredReplicas
 
 	// FIXME: 打印RayCluster JSON (测试完删除)
-	_ = printObjectJSON(RayCluster, domain.JobK8sObjectTypeRayClusterFleet)
+	_ = printObjectJSON(RayCluster, types.JobK8sObjectTypeRayClusterFleet)
 
 	// Crucial对象构建完毕
-	k8sObjs := []domain.WrappedK8sObject{
+	k8sObjs := []types.WrappedK8sObject{
 		{
-			Type:      domain.JobK8sObjectTypeRayClusterFleet,
+			Type:      types.JobK8sObjectTypeRayClusterFleet,
 			IsCrucial: true,
 			K8sObject: RayCluster,
 		},
@@ -99,8 +99,8 @@ func (a *MultiNodeBuilder) BuildObjects(ctx *ServingContext) ([]domain.WrappedK8
 
 	// 构建Service
 	svc := BuildService(RayCluster.Namespace, RayCluster.Name, servedModelName(ctx.Task))
-	k8sObjs = append(k8sObjs, domain.WrappedK8sObject{
-		Type:      domain.JobK8sObjectTypeService,
+	k8sObjs = append(k8sObjs, types.WrappedK8sObject{
+		Type:      types.JobK8sObjectTypeService,
 		IsCrucial: false,
 		K8sObject: svc,
 	})

@@ -48,7 +48,7 @@ func (s *JobManagerService) CreateJob(ctx context.Context, req *pb.CreateJobRequ
 func validateJobSpecAPI(api *pb.JobSpec) error {
 	crucialObjCount := 0
 	for _, k8sObjAPI := range api.K8SObjects {
-		if _, err := domain.NewWrappedK8sObject(domain.JobK8sObjectType(k8sObjAPI.Type.String()), k8sObjAPI.IsCrucial, k8sObjAPI.K8SObject); err != nil {
+		if _, err := types.NewWrappedK8sObject(types.JobK8sObjectType(k8sObjAPI.Type.String()), k8sObjAPI.IsCrucial, k8sObjAPI.K8SObject); err != nil {
 			return gerrors.Errorf("validate WrappedK8sObject<%v> failed:%v", k8sObjAPI.Type.String(), err)
 		}
 		if k8sObjAPI.IsCrucial {

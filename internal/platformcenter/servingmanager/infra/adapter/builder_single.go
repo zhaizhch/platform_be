@@ -4,7 +4,7 @@ import (
 	"fmt"
 
 	"gitlab.bjuci.io/platform-be/internal/common/runtime"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/domain"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 
 	k8sapps "k8s.io/api/apps/v1"
 )
@@ -22,7 +22,7 @@ func NewSingleNodeBuilder(factory *runtime.FactoryWithAdapter) *SingleNodeBuilde
 }
 
 // BuildObjects creates all k8s objects needed for a single-node serving task.
-func (a *SingleNodeBuilder) BuildObjects(ctx *ServingContext) ([]domain.WrappedK8sObject, error) {
+func (a *SingleNodeBuilder) BuildObjects(ctx *ServingContext) ([]types.WrappedK8sObject, error) {
 	// 构建模板参数
 	params, err := a.buildTemplateParams(ctx)
 	if err != nil {
@@ -70,12 +70,12 @@ func (a *SingleNodeBuilder) BuildObjects(ctx *ServingContext) ([]domain.WrappedK
 	deployment.Spec.Replicas = &ctx.Task.DesiredReplicas
 
 	// FIXME: 打印deployment JSON (测试完删除)
-	_ = printObjectJSON(deployment, domain.JobK8sObjectTypeDeployment)
+	_ = printObjectJSON(deployment, types.JobK8sObjectTypeDeployment)
 
 	// Crucial对象构建完毕
-	k8sObjs := []domain.WrappedK8sObject{
+	k8sObjs := []types.WrappedK8sObject{
 		{
-			Type:      domain.JobK8sObjectTypeDeployment,
+			Type:      types.JobK8sObjectTypeDeployment,
 			IsCrucial: true,
 			K8sObject: deployment,
 		},
@@ -83,8 +83,8 @@ func (a *SingleNodeBuilder) BuildObjects(ctx *ServingContext) ([]domain.WrappedK
 
 	// 构建Service
 	svc := BuildService(deployment.Namespace, deployment.Name, servedModelName(ctx.Task))
-	k8sObjs = append(k8sObjs, domain.WrappedK8sObject{
-		Type:      domain.JobK8sObjectTypeService,
+	k8sObjs = append(k8sObjs, types.WrappedK8sObject{
+		Type:      types.JobK8sObjectTypeService,
 		IsCrucial: false,
 		K8sObject: svc,
 	})

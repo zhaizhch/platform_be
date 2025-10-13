@@ -147,10 +147,10 @@ func JobAPI(req *pb.CreateJobRequest) *domain.Job {
 
 // JobSpecAPI converts JobSpecAPI
 func JobSpecAPI(specAPI *pb.JobSpec) domain.JobSpec {
-	k8sObjects := domain.WrappedK8sObjects{}
+	k8sObjects := types.WrappedK8sObjects{}
 	for _, k8sObjAPI := range specAPI.K8SObjects {
-		obj := domain.MustNewWrappedK8sObject(
-			domain.JobK8sObjectType(k8sObjAPI.Type.String()),
+		obj := types.MustNewWrappedK8sObject(
+			types.JobK8sObjectType(k8sObjAPI.Type.String()),
 			k8sObjAPI.IsCrucial,
 			k8sObjAPI.K8SObject,
 		)

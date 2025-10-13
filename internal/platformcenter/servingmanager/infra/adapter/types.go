@@ -7,7 +7,6 @@ import (
 	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/runtime"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/domain"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/runtimemanager"
 )
@@ -101,7 +100,7 @@ func (c *ServingContext) GetComputingResourceSpec(role string) *commonapi.Comput
 // ServingTaskBuilder is implemented by each deploy mode.
 type ServingTaskBuilder interface {
 	// BuildObjects returns all k8s objects needed for this task.
-	BuildObjects(ctx *ServingContext) ([]domain.WrappedK8sObject, error)
+	BuildObjects(ctx *ServingContext) ([]types.WrappedK8sObject, error)
 }
 
 // NewBuilder creates a new builder for the given task.

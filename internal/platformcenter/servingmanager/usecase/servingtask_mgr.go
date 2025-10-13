@@ -12,7 +12,6 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/runtime"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/domain"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/runtimemanager/api/helper"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/infra/adapter"
@@ -888,7 +887,7 @@ func (s *servingTaskMgr) buildK8sObjects(
 	runtimeDef *runtimemanager.RuntimeDefinition,
 	resourceMap *types.AcceleratorResourceMap,
 	task *api.ServingTaskPO,
-) ([]domain.WrappedK8sObject, error) {
+) ([]types.WrappedK8sObject, error) {
 	// 创建CR构建器
 	builder, adapterCtx, err := adapter.NewBuilder(s.factory, runtimeDef.GetDefinition(), resourceMap, task)
 	if err != nil {
