@@ -1,14 +1,20 @@
 package util
 
 import (
+	"crypto/aes"
+	"crypto/cipher"
 	"crypto/md5"
+	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"fmt"
+	"io"
 	"strings"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 
 	"golang.org/x/crypto/bcrypt"
+	aead "golang.org/x/crypto/chacha20poly1305"
 )
 
 const BCRYPT_COST = 12
@@ -56,4 +62,96 @@ func DerefInt64(i *int64) int64 {
 		return 0
 	}
 	return *i
+}
+
+// EncryptAesCTR return aes Encrypted ciphertext
+func EncryptAesCTR(plaintext, key []byte) (string, error) {
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return "", err
+	}
+
+	// IV长度必须等于block大小（16字节）
+	iv := make([]byte, aes.BlockSize)
+	if _, err := io.ReadFull(rand.Reader, iv); err != nil {
+		return "", err
+	}
+
+	stream := cipher.NewCTR(block, iv)
+	ciphertext := make([]byte, len(plaintext))
+	stream.XORKeyStream(ciphertext, plaintext)
+
+	// 将IV和密文拼接返回
+	iv = append(iv, ciphertext...)
+	return base64.StdEncoding.EncodeToString(iv), nil
+}
+
+// DecryptAesCTR return aes decrypted plaintext.
+func DecryptAesCTR(ciphertext string, key []byte) (string, error) {
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return "", err
+	}
+
+	cipherBytes, err := base64.StdEncoding.DecodeString(ciphertext)
+	if err != nil {
+		return "", err
+	}
+
+	if len(cipherBytes) < aes.BlockSize {
+		return "", fmt.Errorf("密文过短")
+	}
+
+	iv := cipherBytes[:aes.BlockSize]
+	cipherBytes = cipherBytes[aes.BlockSize:]
+
+	stream := cipher.NewCTR(block, iv)
+	plaintext := make([]byte, len(cipherBytes))
+	stream.XORKeyStream(plaintext, cipherBytes)
+
+	return string(plaintext), nil
+}
+
+// EncryptAeadCTR aead对称加密
+func EncryptAeadCTR(plaintext string, key []byte) (cipher string, base64Nonce string, err error) {
+	// 创建AEAD实例
+	cipherAead, err := aead.New(key)
+	if err != nil {
+		return "", "", err
+	}
+
+	// 生成随机nonce(12字节)
+	nonce := make([]byte, cipherAead.NonceSize())
+	if _, err := rand.Read(nonce); err != nil {
+		return "", "", err
+	}
+
+	ciphertext := cipherAead.Seal(nil, nonce, []byte(plaintext), nil)
+	return base64.StdEncoding.EncodeToString(ciphertext), base64.StdEncoding.EncodeToString(nonce), nil
+}
+
+// DecryptAeadCTR aead解密
+func DecryptAeadCTR(ciphertext, nonce string, key []byte) (string, error) {
+	// 创建AEAD实例
+	cipherAead, err := aead.New(key)
+	if err != nil {
+		panic(err)
+	}
+
+	cipherBytes, err := base64.StdEncoding.DecodeString(ciphertext)
+	if err != nil {
+		return "", err
+	}
+
+	nonceBytes, err := base64.StdEncoding.DecodeString(nonce)
+	if err != nil {
+		return "", err
+	}
+
+	dst, err := cipherAead.Open(nil, nonceBytes, cipherBytes, nil)
+	if err != nil {
+		return "", err
+	}
+
+	return string(dst), nil
 }

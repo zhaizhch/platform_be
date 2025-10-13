@@ -6,6 +6,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager"
 	batchsvc "gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/service"
+	cloudssvc "gitlab.bjuci.io/platform-be/internal/platformcenter/cloudstoragemanager/service"
 	datasvc "gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/service"
 	imgsvc "gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/service"
 	jmsvc "gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/service"
@@ -94,6 +95,12 @@ func BuildServices(platformServer server.PlatformServer, args *Arguments) ([]ser
 		return nil, errors.NewRPCError(codes.CreateServiceError, "failed to create batch jobs manager service")
 	}
 
+	cloudStorageManagerService, err := cloudssvc.NewService(platformServer.GetComponents())
+	if err != nil {
+		zap.S().Errorf("failed to create cloud-storage manager service: %v", err)
+		return nil, errors.NewRPCError(codes.CreateServiceError, "failed to create cloud-storage manager service")
+	}
+
 	services := []server.PlatformService{
 		quotaManagerService,
 		jobManagerService,
@@ -106,6 +113,7 @@ func BuildServices(platformServer server.PlatformServer, args *Arguments) ([]ser
 		datasetManagerService,
 		trainService,
 		batchJobsService,
+		cloudStorageManagerService,
 	}
 	return services, nil
 }

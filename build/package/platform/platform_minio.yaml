@@ -1,0 +1,16 @@
+name: PlatformMinio
+kind: minio-server
+meta:
+  hostname: localhost
+  port: 9000
+  consolePort: 9090
+  username: admin
+  password: your_secure_password
+  image: "hub.bjuci.io/library/minio:RELEASE.2025-04-22T22-12-26Z"
+localfvt:
+  scope: session
+  patches:
+    - action: allocate-port
+      target: meta.port
+    - action: allocate-port
+      target: meta.consolePort

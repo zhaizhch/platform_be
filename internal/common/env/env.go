@@ -62,3 +62,8 @@ func GetEnvRequired(key string) string {
 	}
 	return value
 }
+
+// GetEnvAipilotAEADKey 获取必需的环境变量`AIPILOT_AEAD_KEY`，如果不存在则panic
+func GetEnvAipilotAEADKey() string {
+	return GetEnvRequired("AIPILOT_AEAD_KEY")
+}
