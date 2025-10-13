@@ -29,4 +29,16 @@ var (
 	PermissionDenied = Factory.RegisterCode("990010", "PermissionDenied", codes.PermissionDenied, http.StatusForbidden)
 	// Unimplemented means the method is not implemented by now
 	Unimplemented = Factory.RegisterCode("990011", "Unimplemented", codes.Internal, http.StatusInternalServerError)
+	// FailGetProjectOrOrganization failed to get the organization or project info in the inceptor
+	FailGetProjectOrOrganization = Factory.RegisterCode(
+		"990012",
+		"FailGetProjectOrOrganization",
+		codes.Internal,
+		http.StatusInternalServerError)
+	// BadProjectOrOrganizationID means the project or organization id is invalid
+	BadProjectOrOrganizationID = Factory.RegisterCode(
+		"990013",
+		"BadProjectOrOrganizationID",
+		codes.InvalidArgument,
+		http.StatusBadRequest)
 )

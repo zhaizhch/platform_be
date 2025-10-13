@@ -57,7 +57,7 @@ func VerifyPermissions(
 		if failOnNonActive {
 			active, err := apipm.IsOrgUnitActive(db, permission.OrgUnit)
 			if err != nil {
-				return false, nil, fmt.Errorf("failed on quering status of %s %v: %w",
+				return false, nil, fmt.Errorf("failed on querying status of %s %v: %w",
 					permission.OrgUnit.Type, permission.OrgUnit.ID, err)
 			}
 			if !active {
@@ -70,14 +70,14 @@ func VerifyPermissions(
 				continue
 			}
 		}
-		pass, lackedPermssions, err := verifyPermissionsOnOrgUnit(
+		pass, lackedPermissions, err := verifyPermissionsOnOrgUnit(
 			db, userID, permission.OrgUnit, permission.PermissionIDs, inManagementMode)
 		if err != nil {
 			return false, nil, fmt.Errorf("failed on permissions query for user %d on %s %v: %w",
 				userID, permission.OrgUnit.Type, permission.OrgUnit.ID, err)
 		}
 		if !pass {
-			lackedItems = append(lackedItems, lackedPermssions)
+			lackedItems = append(lackedItems, lackedPermissions)
 		}
 	}
 
@@ -101,7 +101,7 @@ func GetOrgUnitsUserHasPermission(
 	permissionID int64,
 	inManagementMode bool,
 ) ([]*apipm.OrgUnit, error) {
-	// get the roles which has the permission
+	// get the roles which have the permission
 	roleIDs := getRolesHasPermission(permissionID)
 	if len(roleIDs) == 0 {
 		return nil, nil

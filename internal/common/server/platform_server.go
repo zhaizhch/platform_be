@@ -32,6 +32,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/interceptor/authn"
 	"gitlab.bjuci.io/platform-be/internal/common/interceptor/errorhandling"
 	"gitlab.bjuci.io/platform-be/internal/common/interceptor/metadata2pb"
+	"gitlab.bjuci.io/platform-be/internal/common/interceptor/orgunit"
 	"gitlab.bjuci.io/platform-be/internal/common/interceptor/recovery"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 
@@ -363,6 +364,9 @@ func (s *platformCommonServer) initializeGrpcServer() error {
 		// authentication
 		interceptors = append(interceptors, authn.UnaryServerInterceptor(zap.S(), authFunc))
 	}
+
+	// check and set organization / project info of header
+	interceptors = append(interceptors, orgunit.UnaryServerInterceptor(s.GetComponents().GetDB()))
 
 	grpcServer := grpc.NewServer(
 		grpc.UnaryInterceptor(grpc_middleware.ChainUnaryServer(interceptors...)),

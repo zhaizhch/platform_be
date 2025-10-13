@@ -16,9 +16,9 @@ class TestBatchJobService:
 
         # Prepare test data
         db = ctx.pgsql_database("PlatformPgsqlDB")
-        project_id = str(uuid.uuid4())
+        project_id="b2c3d4e5-f6a7-4891-bcde-f23456789012"
         job_id = str(uuid.uuid4())
-        organization = str(uuid.uuid4())
+        organization = "a1b2c3d4-e5f6-4890-abcd-ef1234567890"
         user_id = 1
 
         # Insert test batch job data with deleted_at as NULL
@@ -78,9 +78,9 @@ class TestBatchJobService:
 
         # Prepare test data
         db = ctx.pgsql_database("PlatformPgsqlDB")
-        project_id = str(uuid.uuid4())
+        project_id="b2c3d4e5-f6a7-4891-bcde-f23456789012"
         job_id = str(uuid.uuid4())
-        organization = str(uuid.uuid4())
+        organization = "a1b2c3d4-e5f6-4890-abcd-ef1234567890"
         user_id = 1
 
         # Insert test batch job data with deleted_at NOT NULL
@@ -136,9 +136,9 @@ class TestBatchJobService:
 
         # Prepare test data
         db = ctx.pgsql_database("PlatformPgsqlDB")
-        project_id = str(uuid.uuid4())
+        project_id="b2c3d4e5-f6a7-4891-bcde-f23456789012"
         job_id = str(uuid.uuid4())
-        organization = str(uuid.uuid4())
+        organization = "a1b2c3d4-e5f6-4890-abcd-ef1234567890"
         user_id = 1
 
         # Insert test batch job data with non-final state (running state = 1)
@@ -215,9 +215,9 @@ class TestBatchJobService:
 
         # Prepare test data
         db = ctx.pgsql_database("PlatformPgsqlDB")
-        project_id = str(uuid.uuid4())
+        project_id="b2c3d4e5-f6a7-4891-bcde-f23456789012"
         job_id = str(uuid.uuid4())
-        organization = str(uuid.uuid4())
+        organization = "a1b2c3d4-e5f6-4890-abcd-ef1234567890"
         user_id = 1
 
         # Insert test batch job data with non-final state (running state = 1)
@@ -283,9 +283,9 @@ class TestBatchJobService:
 
         # Prepare test data
         db = ctx.pgsql_database("PlatformPgsqlDB")
-        project_id = str(uuid.uuid4())
+        project_id="b2c3d4e5-f6a7-4891-bcde-f23456789012"
         job_id = str(uuid.uuid4())
-        organization = str(uuid.uuid4())
+        organization = "a1b2c3d4-e5f6-4890-abcd-ef1234567890"
         user_id = 1
 
         # Insert test batch job data with final state (completed state = 3)
@@ -354,8 +354,8 @@ class TestBatchJobService:
 
         # Prepare test data
         db = ctx.pgsql_database("PlatformPgsqlDB")
-        project_id = str(uuid.uuid4())
-        organization = str(uuid.uuid4())
+        project_id="b2c3d4e5-f6a7-4891-bcde-f23456789012"
+        organization = "a1b2c3d4-e5f6-4890-abcd-ef1234567890"
         user_id = 1
 
         # Insert test batch job data - all with user_id=1
