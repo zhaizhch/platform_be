@@ -11,6 +11,7 @@ import (
 	commonerrors "gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	datasetapi "gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/business"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
@@ -65,8 +66,146 @@ func (s *DatasetManagerService) ListDatasets(
 	ctx context.Context,
 	request *pb.ListDatasetsRequest,
 ) (*pb.ListDatasetsResponse, error) {
-	_, _ = ctx, request
-	return nil, commonerrors.NewRPCError(codes.Unimplemented, "method ListDatasets not implemented")
+	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+
+	// Build filter parameters
+	filter, err := s.buildDatasetListFilter(request)
+	if err != nil {
+		return nil, err
+	}
+
+	// Handle paging - use default values if paging is nil
+	paging := types.NewPagingFromRequest(request.Paging)
+	logger.Debugf("request to list datasets: filter=%+v, paging=%+v", filter, paging)
+
+	// 3. TODO: 鉴权
+
+	// 4. Call business layer to list datasets
+	datasets, total, err := s.datasetManager.ListDatasets(ctx, request.Header, paging, filter)
+	if err != nil {
+		logger.Error(err)
+		return nil, s.handleBusinessError(ctx, err)
+	}
+
+	// 5. Convert result to response
+	response := &pb.ListDatasetsResponse{
+		Paging: &pbcommon.PagingInfo{
+			Page:     paging.Page,
+			PageSize: paging.PageSize,
+			Total:    total,
+		},
+		DatasetItems: make([]*pb.DatasetListItem, len(*datasets)),
+	}
+
+	// Convert each dataset item
+	for i := range *datasets {
+		item := &(*datasets)[i] // Get a pointer to avoid copying
+		response.DatasetItems[i] = &pb.DatasetListItem{
+			Id:               item.ID.String(),
+			Name:             item.Name,
+			CreatorId:        item.CreatorID,
+			CreatorName:      item.CreatorName,
+			OrganizationId:   item.OrganizationID.String(),
+			OrganizationName: item.OrganizationName,
+			ProjectId:        item.ProjectID.String(),
+			ProjectName:      item.ProjectName,
+			Ownership:        pbcommon.Ownership(pbcommon.Ownership_value[item.Ownership]),
+			Category:         pb.DatasetCategory(pb.DatasetCategory_value[item.Category]),
+			Format:           pb.DatasetFormat(pb.DatasetFormat_value[item.Format]),
+			Purpose:          pbcommon.WorkloadType(pbcommon.WorkloadType_value[item.Purpose]),
+			CreatedAt:        item.CreatedAt,
+			UpdatedAt:        item.UpdatedAt,
+			AvailableAt:      item.AvailableAt,
+			Available:        item.Available,
+		}
+	}
+
+	return response, nil
+}
+
+// buildDatasetListFilter builds the filter parameters for dataset listing based on request
+func (s *DatasetManagerService) buildDatasetListFilter(
+	request *pb.ListDatasetsRequest,
+) (*datasetapi.DatasetFilter, error) {
+	filter := &datasetapi.DatasetFilter{}
+
+	// 设置当前操作的组织结构上下文: 组织/项目ID (平台则都为空)
+	if err := setDatasetListScopeInfo(filter, request.Header); err != nil {
+		return nil, err
+	}
+
+	// Set ListTypeFilter and TabTypeFilter
+	filter.ListTypeFilter = datasetapi.ListTypeFilter(request.ListType) // 区分工作台还是资产中心
+	filter.TabTypeFilter = datasetapi.TabTypeFilter(request.TabType)
+
+	// Basic filters
+	if request.Name != "" {
+		filter.Name = &request.Name
+	}
+
+	// Convert category enums to strings
+	if len(request.Category) > 0 {
+		categories := make([]string, len(request.Category))
+		for i, cat := range request.Category {
+			categories[i] = cat.String()
+		}
+		filter.Category = categories
+	}
+
+	// Convert format enums to strings
+	if len(request.Format) > 0 {
+		formats := make([]string, len(request.Format))
+		for i, format := range request.Format {
+			formats[i] = format.String()
+		}
+		filter.Format = formats
+	}
+
+	// Handle availability filter
+	switch request.Availability {
+	case pb.AvailabilityFilter_AVAILABLE:
+		available := true
+		filter.Available = &available
+	case pb.AvailabilityFilter_UNAVAILABLE:
+		available := false
+		filter.Available = &available
+	}
+
+	return filter, nil
+}
+
+// setDatasetListScopeInfo sets the scope type and related IDs based on the request header for listing.
+func setDatasetListScopeInfo(params *datasetapi.DatasetFilter, header *pbcommon.Header) error {
+	// For listing, we don't need to set scope info in the filter directly
+	// The ownership filtering is handled by the ListType and TabType logic
+	orgID, projID, scopeType, err := setOrgAndProjectIDs(header)
+	if err != nil {
+		return err
+	}
+
+	params.ScopeType = scopeType
+	params.OrganizationID = orgID
+	params.ProjectID = projID
+
+	if !header.Context.InManagementMode && params.TabTypeFilter != datasetapi.TabTypeFilterShare {
+		// 非管理模式，且非共享tab页，仅展示普通用户个人数据
+		if header.User != nil && header.User.Id > 0 {
+			params.OwnerID = header.User.Id
+		}
+	}
+
+	switch scopeType {
+	case types.OwnerTypeOrganization:
+		// 组织共享，添加当前组织id
+		params.VisibleOrgs = []types.UUID{orgID}
+	case types.OwnerTypeProject:
+		// 项目共享，添加当前项目id
+		params.VisibleProjects = []types.UUID{projID}
+	}
+
+	return nil
 }
 
 // GetDataset retrieves a specific dataset by ID
@@ -197,58 +336,156 @@ func (s *DatasetManagerService) DeleteDatasetCallback(
 	}, nil
 }
 
+// buildDatasetCountParams builds the parameters for dataset counting operation.
+func buildDatasetCountParams(
+	req *pb.CountByScopeRequest,
+) (*datasetapi.DatasetCountParams, error) {
+	param := &datasetapi.DatasetCountParams{}
+
+	// 设置当前操作的组织结构上下文: 组织/项目ID (平台则都为空)
+	if err := setDatasetCountScopeInfo(param, req.Header); err != nil {
+		return nil, err
+	}
+
+	// 设置用户过滤
+	param.OwnerID = req.Header.User.Id // 普通用户仅查询自己
+
+	return param, nil
+}
+
+// setDatasetCountScopeInfo sets the scope type and related IDs based on the request header.
+func setDatasetCountScopeInfo(params *datasetapi.DatasetCountParams, header *pbcommon.Header) error {
+	orgID, projID, scopeType, err := setOrgAndProjectIDs(header)
+	if err != nil {
+		return err
+	}
+
+	params.ScopeType = scopeType
+	params.OrganizationID = orgID
+	params.ProjectID = projID
+
+	switch scopeType {
+	case types.OwnerTypeOrganization:
+		// 组织范围，添加组织id
+		params.VisibleOrgs = []types.UUID{orgID}
+	case types.OwnerTypeProject:
+		// 项目范围，添加项目id
+		params.VisibleProjects = []types.UUID{projID}
+	}
+
+	return nil
+}
+
+// setOrgAndProjectIDs sets organization and project IDs from header and determines scope type.
+func setOrgAndProjectIDs(header *pbcommon.Header) (orgID, projID types.UUID, scopeType types.OwnerType, err error) {
+	orgID, projID, err = types.ExtractOrgAndProjectIDs(header)
+	if err != nil {
+		return types.UUID{}, types.UUID{}, types.OwnerTypePlatform, err
+	}
+
+	scopeType = types.OwnerTypePlatform
+	if !orgID.IsEmpty() {
+		scopeType = types.OwnerTypeOrganization
+	}
+	if !projID.IsEmpty() {
+		scopeType = types.OwnerTypeProject
+	}
+
+	return orgID, projID, scopeType, nil
+}
+
 // CountDatasets counts datasets by scope
 func (s *DatasetManagerService) CountDatasets(
 	ctx context.Context,
 	request *pb.CountByScopeRequest,
 ) (*pb.CountDatasetsResponse, error) {
-	_, _ = ctx, request
-	return nil, commonerrors.NewRPCError(codes.Unimplemented, "method CountDatasets not implemented")
+	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+
+	// 解析请求对象
+	param, err := buildDatasetCountParams(request)
+	if err != nil {
+		logger.Error(err)
+		return nil, err
+	}
+
+	logger.Debugf("request to count datasets: %+v", param)
+	// 3. TODO: 鉴权
+
+	// 4. Call business layer to count datasets
+	countResult, err := s.datasetManager.CountDatasets(ctx, param)
+	if err != nil {
+		logger.Error(err)
+		return nil, s.handleBusinessError(ctx, err)
+	}
+
+	// 5. Convert result to response
+	resp := &pb.CountDatasetsResponse{
+		Stats: make(map[string]int64, len(countResult.Stats)),
+		Total: countResult.Total,
+	}
+
+	for k, v := range countResult.Stats {
+		resp.Stats[k] = v
+	}
+
+	return resp, nil
 }
 
 // DeleteScopedDataset deletes all datasets within a specified scope
 func (s *DatasetManagerService) DeleteScopedDataset(
 	ctx context.Context,
-	request *pb.DeleteScopedDatasetRequest,
-) (*pb.DeleteScopedDatasetResponse, error) {
-	_, _ = ctx, request
-	return nil, commonerrors.NewRPCError(codes.Unimplemented, "method DeleteScopedDataset not implemented")
+	req *pbcommon.DeleteWithScopeRequest,
+) (*pbcommon.SuccessResponse, error) {
+	userID, _, _, traceID := types.GetHeaderInfo(req.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+
+	logger.Infof(
+		"request to delete scoped datasets: scopeType=%d, scopeID=%s, isRemoveMember=%v, userID=%d",
+		req.ScopeType, req.ScopeId, req.IsRemoveMember, req.UserId,
+	)
+
+	// 1. 解析参数
+	scopeType := types.OwnerType(req.ScopeType)
+	scopeID := types.MustParseUUIDContainEmptyStr(req.ScopeId)
+	if scopeType != types.OwnerTypePlatform && scopeType != types.OwnerTypeOrganization &&
+		scopeType != types.OwnerTypeProject {
+		return nil, commonerrors.NewRPCError(codes.InvalidArguments, "invalid scope type")
+	}
+	if scopeID.IsEmpty() && scopeType != types.OwnerTypeUser {
+		return nil, commonerrors.NewRPCError(codes.InvalidArguments, "invalid scope ID format")
+	}
+	if req.UserId <= 0 {
+		if req.IsRemoveMember || scopeType == types.OwnerTypeUser {
+			return nil, commonerrors.NewRPCError(codes.InvalidArguments, "invalid user ID")
+		}
+	}
+
+	// TODO: wy 权限检查
+
+	// 2. 调用业务层将范围内的数据集标记为删除状态
+	err := s.datasetManager.DeleteScopedDataset(
+		ctx,
+		scopeType,
+		scopeID,
+		req.IsRemoveMember,
+		req.UserId,
+	)
+	if err != nil {
+		logger.Errorf("failed to mark scoped datasets as deleting: %v", err)
+		return nil, s.handleBusinessError(ctx, err)
+	}
+
+	// 返回成功
+	logger.Infof("successfully marked scoped datasets as deleting")
+	return &pbcommon.SuccessResponse{}, nil
 }
 
 // handleBusinessError converts business layer errors to appropriate RPC errors
 func (s *DatasetManagerService) handleBusinessError(ctx context.Context, err error) error {
-	if err == nil {
-		return nil
-	}
-
-	// Get logger from context
-	logger := trace.GetLogger(ctx)
-
-	// Handle specific business errors
-	switch {
-	case errors.Is(err, api.ErrNotFound):
-		logger.Infof("Dataset not found error: %v", err)
-		return commonerrors.NewRPCErrorf(codes.DatasetNotFound, "%s", err.Error())
-	case errors.Is(err, api.ErrValidation):
-		logger.Infof("Validation error: %v", err)
-		return commonerrors.NewRPCErrorf(codes.InvalidArguments, "%s", err.Error())
-	case errors.Is(err, api.ErrPermissionDenied):
-		logger.Infof("Permission denied error: %v", err)
-		return commonerrors.NewRPCErrorf(codes.PermissionDenied, "%s", err.Error())
-	case errors.Is(err, api.ErrUnauthenticated):
-		logger.Infof("Unauthenticated error: %v", err)
-		return commonerrors.NewRPCErrorf(codes.Unauthenticated, "%s", err.Error())
-	case errors.Is(err, api.ErrAlreadyExists):
-		logger.Infof("Dataset already exists error: %v", err)
-		return commonerrors.NewRPCErrorf(codes.DatasetAlreadyExists, "%s", err.Error())
-	case errors.Is(err, api.ErrInternal):
-		logger.Errorf("Internal error: %v", err)
-		return commonerrors.NewRPCErrorf(codes.UnknownInternalError, "internal server error")
-	default:
-		// For unknown errors, return as internal error without exposing details
-		logger.Errorf("Unknown error type: %v, returning internal error", err)
-		return commonerrors.NewRPCErrorf(codes.UnknownInternalError, "internal server error")
-	}
+	return handleDatasetError(ctx, err)
 }
 
 // handleGetDatasetError 处理获取数据集时的错误

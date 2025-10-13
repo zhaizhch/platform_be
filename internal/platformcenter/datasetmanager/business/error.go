@@ -1,3 +1,4 @@
+// Package business provides error definitions for the dataset manager business layer.
 package business
 
 import (

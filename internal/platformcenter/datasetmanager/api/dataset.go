@@ -19,6 +19,7 @@ type Dataset struct {
 	OrganizationID types.UUID            `json:"organization_id" gorm:"type:uuid"`
 	ProjectID      types.UUID            `json:"project_id"      gorm:"type:uuid"`
 	OwnerID        int64                 `json:"owner_id"        gorm:"not null"`
+	OwnerType      types.OwnerType       `json:"owner_type"      gorm:"not null"` // 1 个人 2 项目共享 3 组织共享 4 平台共享
 	Description    *string               `json:"description"     gorm:"type:text"`
 	Category       types.DatasetCategory `json:"category"        gorm:"not null;size:255"`
 	Format         types.DatasetFormat   `json:"format"          gorm:"not null;size:255"`

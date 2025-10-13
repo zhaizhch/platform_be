@@ -15,11 +15,18 @@ func CompleteUpload(
 	h *commonpb.Header,
 	datasetID types.UUID,
 	versionID types.UUID,
+	sourceID types.UUID,
 ) (*CompleteUploadResponse, error) {
 	// TODO wy:待实现
-	_, _, _, _ = ctx, h, datasetID, versionID // 等待实际实现
-
-	return nil, nil
+	_, _, _, _, _ = ctx, h, datasetID, versionID, sourceID
+	// 返回一个fake的结果用于测试
+	return &CompleteUploadResponse{
+		Status:      "success",
+		FileCount:   10,
+		TotalSize:   1024000, // 1MB
+		StoragePath: "/fake/storage/path/" + versionID.String(),
+		SoftLink:    "/fake/soft/link/" + versionID.String(),
+	}, nil
 }
 
 // UploadFiles uploads dataset files based on the provided request information

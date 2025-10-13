@@ -5,6 +5,7 @@ package aipilot.v2.platformcenter.datasetmanager;
 
 import "google/api/annotations.proto";
 import "aipilot/v2/common/response.proto";
+import "aipilot/v2/common/pm_delete.proto";
 import "aipilot/v2/platformcenter/datasetmanager/dataset_message.proto";
 import "aipilot/v2/platformcenter/datasetmanager/job_message.proto";
 
@@ -52,7 +53,7 @@ service DatasetManagerService {
   }
 
   // 清空指定范围的数据集（内部接口）
-  rpc DeleteScopedDataset(DeleteScopedDatasetRequest) returns (DeleteScopedDatasetResponse) {}
+  rpc DeleteScopedDataset(aipilot.v2.common.DeleteWithScopeRequest) returns (aipilot.v2.common.SuccessResponse) {}
 
     // 上传版本文件（来自 Nginx 等网关的临时文件）
     // Header:
@@ -145,6 +146,13 @@ service DatasetManagerService {
         get: "/api/v2/datasets/{dataset_id}/versions/{version_id}/checkUploadPrerequisites"
       };
     }
+
+  // 获取数据集版本配额占用情况
+  rpc GetDatasetVersionQuotaUsage(GetDatasetVersionQuotaUsageRequest) returns (GetDatasetVersionQuotaUsageResponse) {
+    option (google.api.http) = {
+      get: "/api/v2/datasets/versions/quotaUsage"
+    };
+  }
 
     //任务相关接口定义
     // 创建预处理任务

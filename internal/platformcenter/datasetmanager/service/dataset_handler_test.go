@@ -28,8 +28,8 @@ func (m *MockDatasetManager) CreateDataset(ctx context.Context, header *pbcommon
 }
 
 // Add placeholder methods to satisfy the DatasetManager interface
-func (m *MockDatasetManager) ListDatasets(ctx context.Context, paging types.Paging, filter *api.DatasetFilter) (*[]business.DatasetListItem, int64, error) {
-	_, _, _ = ctx, paging, filter
+func (m *MockDatasetManager) ListDatasets(ctx context.Context, header *pbcommon.Header, paging types.Paging, filter *api.DatasetFilter) (*[]business.DatasetListItem, int64, error) {
+	_, _, _, _ = ctx, header, paging, filter
 	return nil, 0, nil
 }
 
@@ -53,13 +53,24 @@ func (m *MockDatasetManager) DeleteDatasetCallback(ctx context.Context, datasetI
 	return nil
 }
 
-func (m *MockDatasetManager) CountDatasets(ctx context.Context, scopeType string, scopeID string) (*api.DatasetCountResult, error) {
-	_, _, _ = ctx, scopeType, scopeID
+func (m *MockDatasetManager) CountDatasets(ctx context.Context, params *api.DatasetCountParams) (*api.DatasetCountResult, error) {
+	_, _ = ctx, params
 	return nil, nil
 }
 
-func (m *MockDatasetManager) DeleteScopedDataset(ctx context.Context, scopeType string, scopeID string) (*api.ScopedDeletionResult, error) {
-	_, _, _ = ctx, scopeType, scopeID
+func (m *MockDatasetManager) DeleteScopedDataset(ctx context.Context, scopeType types.OwnerType, scopeID types.UUID, isRemoveMember bool, userID int64) error {
+	_, _, _, _, _ = ctx, scopeType, scopeID, isRemoveMember, userID
+	return nil
+}
+
+func (m *MockDatasetManager) GetScopedDatasets(
+	ctx context.Context,
+	scopeType types.OwnerType,
+	scopeID types.UUID,
+	isRemoveMember bool,
+	userID int64,
+) ([]*api.Dataset, error) {
+	_, _, _, _, _ = ctx, scopeType, scopeID, isRemoveMember, userID
 	return nil, nil
 }
 

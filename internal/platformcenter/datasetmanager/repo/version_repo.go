@@ -106,8 +106,8 @@ func (r *DatasetVersionRepository) BatchGet(
 	// 只查询AVAILABLE状态的版本
 	query = query.Where("status = ?", types.DatasetVersionStateAvailable)
 
-	// 执行查询
-	if err := query.Find(&versions).Error; err != nil {
+	// 选择特定字段并转换类型
+	if err := query.Select("id, dataset_id, status, storage_path").Find(&versions).Error; err != nil {
 		return nil, err
 	}
 
@@ -134,4 +134,136 @@ func (r *DatasetVersionRepository) CountBySourceID(
 	var count int64
 	err := tx.WithContext(ctx).Model(&api.DatasetVersion{}).Where("source_id = ?", sourceID).Count(&count).Error
 	return count, err
+}
+
+// CountBySourceIDExcludingVersions 统计引用指定源ID的版本数量，但排除指定的版本ID列表
+func (r *DatasetVersionRepository) CountBySourceIDExcludingVersions(
+	ctx context.Context,
+	tx *gorm.DB,
+	sourceID types.UUID,
+	excludedVersionIDs map[types.UUID]bool,
+) (int64, error) {
+	var count int64
+
+	// Build a slice of excluded IDs for the query
+	excludedIDs := make([]types.UUID, 0, len(excludedVersionIDs))
+	for id := range excludedVersionIDs {
+		excludedIDs = append(excludedIDs, id)
+	}
+
+	// Count versions that reference this source but are not in the excluded list
+	err := tx.WithContext(ctx).Model(&api.DatasetVersion{}).
+		Where("source_id = ?", sourceID).
+		Where("id NOT IN ?", excludedIDs).
+		Count(&count).Error
+	return count, err
+}
+
+// BatchCountSourceRefs 批量统计多个源ID的引用数量，排除指定的版本ID列表
+func (r *DatasetVersionRepository) BatchCountSourceRefs(
+	ctx context.Context,
+	tx *gorm.DB,
+	versions []*api.DatasetVersion,
+	excludedVersionIDs map[types.UUID]bool,
+) (map[types.UUID]int64, error) {
+	result := make(map[types.UUID]int64)
+
+	if len(versions) == 0 {
+		return result, nil
+	}
+
+	// Build a slice of excluded IDs for the query
+	excludedIDs := make([]types.UUID, 0, len(excludedVersionIDs))
+	for id := range excludedVersionIDs {
+		excludedIDs = append(excludedIDs, id)
+	}
+
+	// Build a slice of source IDs to check
+	sourceIDs := make([]types.UUID, len(versions))
+	sourceIDToVersion := make(map[types.UUID]*api.DatasetVersion)
+	for i, version := range versions {
+		sourceIDs[i] = version.SourceID
+		sourceIDToVersion[version.SourceID] = version
+	}
+
+	// Use raw SQL to batch count references for all source IDs
+	// This is more efficient than querying each source ID individually
+	type SourceCount struct {
+		SourceID types.UUID `gorm:"column:source_id"`
+		Count    int64      `gorm:"column:count"`
+	}
+
+	var counts []SourceCount
+	query := `
+		SELECT source_id, COUNT(*) as count 
+		FROM dataset_version
+		WHERE source_id IN ? AND id NOT IN ? 
+		GROUP BY source_id`
+
+	err := tx.WithContext(ctx).Raw(query, sourceIDs, excludedIDs).Scan(&counts).Error
+	if err != nil {
+		return nil, err
+	}
+
+	// Populate result map
+	for _, count := range counts {
+		result[count.SourceID] = count.Count
+	}
+
+	// For source IDs with no references, explicitly set count to 0
+	for _, version := range versions {
+		if _, exists := result[version.SourceID]; !exists {
+			result[version.SourceID] = 0
+		}
+	}
+
+	return result, nil
+}
+
+// BatchUpdateStatusToDeleting 批量更新版本状态为删除中
+func (r *DatasetVersionRepository) BatchUpdateStatusToDeleting(
+	ctx context.Context,
+	tx *gorm.DB,
+	versionIDs []types.UUID,
+) error {
+	if len(versionIDs) == 0 {
+		return nil
+	}
+
+	return tx.WithContext(ctx).Model(&api.DatasetVersion{}).
+		Where("id IN ?", versionIDs).
+		Update("status", types.DatasetVersionStateDeleting).Error
+}
+
+// GetVersionsWithDatasetInfoByStatuses 根据状态列表获取版本列表及所属数据集信息
+func (r *DatasetVersionRepository) GetVersionsWithDatasetInfoByStatuses(
+	ctx context.Context,
+	tx *gorm.DB,
+	statuses []types.DatasetVersionState,
+) ([]*api.VersionWithDatasetInfo, error) {
+	var versions []*api.VersionWithDatasetInfo
+	// TODO：wy 区分quota扣减的是用户输入的size还是真实的size
+	query := tx.WithContext(ctx).
+		Table("dataset_version").
+		Select(`dataset_version.id, 
+		dataset_version.dataset_id,
+		dataset_version.total_size_bytes, 
+		dataset.organization_id, 
+	    dataset.project_id,
+		dataset.owner_id,
+		dataset.owner_type`).
+		Joins("LEFT JOIN dataset ON dataset_version.dataset_id = dataset.id").
+		Where("dataset_version.deleted_at IS NULL")
+
+	// Add status filter if provided
+	if len(statuses) > 0 {
+		query = query.Where("dataset_version.status IN ?", statuses)
+	}
+
+	// Execute query
+	if err := query.Find(&versions).Error; err != nil {
+		return nil, err
+	}
+
+	return versions, nil
 }

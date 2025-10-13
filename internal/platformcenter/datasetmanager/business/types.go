@@ -72,16 +72,17 @@ type DatasetDetailResult struct {
 
 // DatasetVersionListItem 数据集版本摘要
 type DatasetVersionListItem struct {
-	ID           types.UUID `json:"id"`
-	DatasetID    types.UUID `json:"dataset_id"`
-	Name         string     `json:"name"`
-	TotalSize    int64      `json:"total_size"`
-	CreatedAt    string     `json:"created_at"`
-	AvailableAt  string     `json:"available_at"`
-	UpdatedAt    string     `json:"updated_at"`
-	Status       string     `json:"status"`
-	ImportMethod string     `json:"import_method"`
-	StoragePath  string     `json:"storage_path"`
+	ID             types.UUID                `json:"id"`
+	DatasetID      types.UUID                `json:"dataset_id"`
+	Name           string                    `json:"name"`
+	InputSizeBytes int64                     `json:"input_size_bytes"`
+	TotalSizeBytes *int64                    `json:"total_size_bytes"`
+	CreatedAt      string                    `json:"created_at"`
+	AvailableAt    string                    `json:"available_at"`
+	UpdatedAt      string                    `json:"updated_at"`
+	Status         types.DatasetVersionState `json:"status"`
+	ImportMethod   types.DatasetImportMethod `json:"import_method"`
+	StoragePath    string                    `json:"storage_path"`
 }
 
 // DatasetUpdateInfo 数据集更新信息
@@ -128,4 +129,16 @@ type UploadRequest struct {
 	OriginalFileName string
 	FileName         string
 	FileSizeBytes    int32 // 文件大小
+}
+
+// DatasetVersionQuotaUsage 数据集版本配额使用情况
+type DatasetVersionQuotaUsage struct {
+	DatasetID      string                    `json:"dataset_id"`
+	VersionID      string                    `json:"version_id"`
+	OrganizationID string                    `json:"organization_id"`
+	ProjectID      string                    `json:"project_id"`
+	OwnerID        int64                     `json:"owner_id"`
+	OwnerType      types.OwnerType           `json:"owner_type"`
+	TotalSize      int64                     `json:"total_size"`
+	Status         types.DatasetVersionState `json:"status"`
 }

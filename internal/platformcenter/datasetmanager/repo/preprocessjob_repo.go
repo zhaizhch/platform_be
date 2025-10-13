@@ -32,15 +32,73 @@ func (r *PreprocessJobRepository) GetByID(ctx context.Context, tx *gorm.DB, id t
 	return &preprocessJob, nil
 }
 
+// BatchGetByID 根据ID列表批量获取预处理任务
+func (r *PreprocessJobRepository) BatchGetByID(
+	ctx context.Context,
+	tx *gorm.DB,
+	ids []types.UUID,
+) ([]*api.PreprocessJob, error) {
+	if len(ids) == 0 {
+		return []*api.PreprocessJob{}, nil
+	}
+
+	var preprocessJobs []*api.PreprocessJob
+	err := tx.WithContext(ctx).Where("id IN ?", ids).Find(&preprocessJobs).Error
+	if err != nil {
+		return nil, err
+	}
+	return preprocessJobs, nil
+}
+
 // List 获取预处理任务列表
 func (r *PreprocessJobRepository) List(
 	ctx context.Context,
 	tx *gorm.DB,
 	params *api.PreprocessJobQueryParams,
 ) ([]*api.PreprocessJob, int64, error) {
-	// TODO: 实现获取预处理任务列表逻辑
-	_, _, _ = ctx, tx, params
-	return nil, 0, nil
+	query := tx.WithContext(ctx).Model(&api.PreprocessJob{})
+
+	// Apply filters based on params
+	if !params.OrganizationID.IsEmpty() {
+		query = query.Where("organization_id = ?", params.OrganizationID)
+	}
+
+	if !params.ProjectID.IsEmpty() {
+		query = query.Where("project_id = ?", params.ProjectID)
+	}
+
+	if params.CreatorID != 0 {
+		query = query.Where("creator_id = ?", params.CreatorID)
+	}
+
+	if params.Name != "" {
+		query = query.Where("name LIKE ?", "%"+params.Name+"%")
+	}
+
+	if len(params.Statuses) > 0 {
+		query = query.Where("status IN ?", params.Statuses)
+	}
+
+	query = query.Order(params.Sort + " " + params.Order)
+
+	// Get total count before pagination
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+
+	// Apply pagination
+	if params.Page > 0 && params.PageSize > 0 {
+		offset := (params.Page - 1) * params.PageSize
+		query = query.Offset(int(offset)).Limit(int(params.PageSize))
+	}
+
+	var preprocessJobs []*api.PreprocessJob
+	if err := query.Find(&preprocessJobs).Error; err != nil {
+		return nil, 0, err
+	}
+
+	return preprocessJobs, total, nil
 }
 
 // Update 更新预处理任务
@@ -63,9 +121,22 @@ func (r *PreprocessJobRepository) BatchDelete(
 	tx *gorm.DB,
 	ids []types.UUID,
 ) (*api.BatchOperationResult, error) {
-	// TODO: 实现批量删除预处理任务逻辑
-	_, _, _ = ctx, tx, ids
-	return nil, nil
+	result := &api.BatchOperationResult{
+		AllSuccess: true,
+		Failures:   make(map[string]string),
+	}
+
+	// Delete all preprocess jobs with the given IDs
+	if err := tx.WithContext(ctx).Where("id IN ?", ids).Delete(&api.PreprocessJob{}).Error; err != nil {
+		// If there's an error, mark all as failed
+		result.AllSuccess = false
+		for _, id := range ids {
+			result.Failures[id.String()] = err.Error()
+		}
+		return result, err
+	}
+
+	return result, nil
 }
 
 // BatchUpdateStatus 批量更新预处理任务状态
@@ -75,9 +146,70 @@ func (r *PreprocessJobRepository) BatchUpdateStatus(
 	ids []types.UUID,
 	status types.State,
 ) (*api.BatchOperationResult, error) {
-	// TODO: 实现批量更新预处理任务状态逻辑
-	_, _, _, _ = ctx, tx, ids, status
-	return nil, nil
+	if len(ids) == 0 {
+		return nil, nil
+	}
+
+	result := &api.BatchOperationResult{
+		AllSuccess: true,
+		Failures:   make(map[string]string),
+	}
+
+	// Update each preprocess job individually to check RowsAffected
+	for _, id := range ids {
+		updateResult := tx.WithContext(ctx).Model(&api.PreprocessJob{}).Where("id = ?", id).Update("status", status)
+		if err := updateResult.Error; err != nil {
+			result.Failures[id.String()] = err.Error()
+			result.AllSuccess = false
+			continue
+		}
+
+		// Check if any rows were affected
+		if updateResult.RowsAffected == 0 {
+			result.Failures[id.String()] = "record not found or no changes made"
+			result.AllSuccess = false
+		}
+	}
+
+	return result, nil
+}
+
+// Count 统计预处理任务数量
+func (r *PreprocessJobRepository) Count(
+	ctx context.Context,
+	tx *gorm.DB,
+	params *api.PreprocessCountParams,
+) (int64, error) {
+	// 构建查询
+	query := tx.WithContext(ctx).Model(&api.PreprocessJob{})
+
+	// 根据scope类型和ID进行过滤
+	switch params.ScopeType {
+	case types.OwnerTypeProject:
+		// 项目范围：只统计指定项目下的任务
+		query = query.Where("project_id = ?", params.ProjectID)
+	case types.OwnerTypeOrganization:
+		// 组织范围：只统计指定组织下的任务
+		query = query.Where("organization_id = ?", params.OrganizationID)
+	case types.OwnerTypePlatform:
+		// 平台范围：不进行组织/项目过滤（统计所有任务）
+		// 注意：在实际实现中，可能需要根据用户权限进行过滤
+	default:
+		// 默认情况：不进行组织/项目过滤
+	}
+
+	// 如果指定了所有者ID，则只统计该用户创建的任务
+	if params.OwnerID > 0 {
+		query = query.Where("creator_id = ?", params.OwnerID)
+	}
+
+	// 执行计数查询
+	var count int64
+	if err := query.Count(&count).Error; err != nil {
+		return 0, err
+	}
+
+	return count, nil
 }
 
 // CountByScope 按范围统计预处理任务

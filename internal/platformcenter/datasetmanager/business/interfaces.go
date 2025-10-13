@@ -1,3 +1,4 @@
+// Package business provides interfaces for the dataset manager business layer.
 package business
 
 import (
@@ -6,7 +7,20 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
 )
+
+// PreprocessJobCreationRequest encapsulates all parameters needed for creating a preprocess job
+type PreprocessJobCreationRequest struct {
+	UserID            int64
+	OrgID             types.UUID
+	ProjID            types.UUID
+	OriginalDatasetID types.UUID
+	OriginalVersionID types.UUID
+	Request           *pb.CreatePreprocessJobRequest
+	DatasetManager    DatasetManager
+	VersionManager    DatasetVersionManager
+}
 
 // DatasetCreationResult 数据集创建结果
 type DatasetCreationResult struct {
@@ -25,7 +39,12 @@ type DatasetManager interface {
 	) (*DatasetCreationResult, error)
 
 	// ListDatasets 列出数据集
-	ListDatasets(ctx context.Context, paging types.Paging, filter *api.DatasetFilter) (*[]DatasetListItem, int64, error)
+	ListDatasets(
+		ctx context.Context,
+		header *pbcommon.Header,
+		paging types.Paging,
+		filter *api.DatasetFilter,
+	) (*[]DatasetListItem, int64, error)
 
 	// GetDataset 获取数据集详情
 	GetDataset(ctx context.Context, datasetID types.UUID, includeVersions bool) (*DatasetDetailResult, error)
@@ -45,10 +64,25 @@ type DatasetManager interface {
 	DeleteDatasetCallback(ctx context.Context, datasetID types.UUID, versionID types.UUID) error
 
 	// CountDatasets 统计数据集
-	CountDatasets(ctx context.Context, scopeType string, scopeID string) (*api.DatasetCountResult, error)
+	CountDatasets(ctx context.Context, params *api.DatasetCountParams) (*api.DatasetCountResult, error)
 
 	// DeleteScopedDataset 删除指定范围内的数据集
-	DeleteScopedDataset(ctx context.Context, scopeType string, scopeID string) (*api.ScopedDeletionResult, error)
+	DeleteScopedDataset(
+		ctx context.Context,
+		scopeType types.OwnerType,
+		scopeID types.UUID,
+		isRemoveMember bool,
+		userID int64,
+	) error
+
+	// GetScopedDatasets 获取指定范围内的数据集
+	GetScopedDatasets(
+		ctx context.Context,
+		scopeType types.OwnerType,
+		scopeID types.UUID,
+		isRemoveMember bool,
+		userID int64,
+	) ([]*api.Dataset, error)
 }
 
 // DatasetVersionManager 定义数据集版本管理的业务接口
@@ -78,8 +112,9 @@ type DatasetVersionManager interface {
 	// BatchDeleteVersions 批量删除版本
 	BatchDeleteVersions(
 		ctx context.Context,
-		datasetID string,
-		versionIDs []string,
+		header *pbcommon.Header,
+		datasetID types.UUID,
+		versionIDs []types.UUID,
 		force bool,
 	) (*api.BatchDeletionResult, error)
 
@@ -129,12 +164,35 @@ type DatasetVersionManager interface {
 		versionID types.UUID,
 		fileSize int64,
 	) (bool, error)
+
+	CategorizeVersionsByReferenceCount(
+		ctx context.Context,
+		versions []*api.DatasetVersion,
+		versionIDs []types.UUID,
+	) (versionsToDeleteFiles []*api.DatasetVersion, versionsToDeleteLinks []*api.DatasetVersion, err error)
+
+	UpdateVersionsToDeletingState(
+		ctx context.Context,
+		versionIDs []types.UUID,
+	) error
+
+	// GetDatasetVersionQuotaUsage 获取数据集版本配额使用情况
+	GetDatasetVersionQuotaUsage(
+		ctx context.Context,
+		header *pbcommon.Header,
+	) ([]*DatasetVersionQuotaUsage, error)
 }
 
 // PreprocessJobManager 定义预处理任务管理的业务接口
 type PreprocessJobManager interface {
 	// CreatePreprocessJob 创建预处理任务
 	CreatePreprocessJob(ctx context.Context, req *api.PreprocessJob) (*JobCreationResult, error)
+
+	// CreatePreprocessJobWithVersion 创建预处理任务和新版本
+	CreatePreprocessJobWithVersion(
+		ctx context.Context,
+		req *PreprocessJobCreationRequest,
+	) (*JobCreationResult, error)
 
 	// GetPreprocessJob 获取预处理任务详情
 	GetPreprocessJob(
@@ -147,11 +205,19 @@ type PreprocessJobManager interface {
 	ListPreprocessJobs(ctx context.Context, req *api.PreprocessJobQueryParams) ([]*PreprocessJobListItem, int64, error)
 
 	// BatchCancelPreprocess 批量取消预处理任务
-	BatchCancelPreprocess(ctx context.Context, ids []types.UUID) (*api.BatchOperationResult, error)
+	BatchCancelPreprocess(
+		ctx context.Context,
+		header *pbcommon.Header,
+		ids []types.UUID,
+	) (*api.BatchOperationResult, error)
 
 	// BatchDeletePreprocess 批量删除预处理任务
-	BatchDeletePreprocess(ctx context.Context, ids []types.UUID) (*api.BatchOperationResult, error)
+	BatchDeletePreprocess(
+		ctx context.Context,
+		header *pbcommon.Header,
+		ids []types.UUID,
+	) (*api.BatchOperationResult, error)
 
 	// CountPreprocessJobs 按数量统计scope内的预处理任务
-	CountPreprocessJobs(ctx context.Context, scopeType string, scopeID string) (map[string]int32, error)
+	CountPreprocessJobs(ctx context.Context, req *api.PreprocessCountParams) (map[string]int64, error)
 }

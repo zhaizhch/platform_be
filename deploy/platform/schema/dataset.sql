@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS dataset (
     organization_id UUID, -- 组织ID
     project_id UUID, -- 项目ID
     owner_id BIGINT, -- 数据集所有者用户ID，所有权可以转移
+    owner_type SMALLINT NOT NULL,  -- 所有者类型：1=user 2=project 3=organization 4=platform
     description TEXT, -- 数据集描述信息
     category VARCHAR (255) NOT NULL, -- 数据集分类 LLM_FT/OTHERS
     format VARCHAR (255) NOT NULL, -- 数据集格式 当category为LLM_FT时，format支持ALPACA_FT/SHAREGPT_FT/OPENAI_FT;当category为OTHERS时,format为OTHERS

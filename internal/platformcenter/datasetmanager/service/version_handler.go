@@ -183,8 +183,55 @@ func (s *DatasetManagerService) BatchDeleteVersions(
 	ctx context.Context,
 	request *pb.BatchDeleteVersionsRequest,
 ) (*pb.BatchDeleteVersionsResponse, error) {
-	_, _ = ctx, request
-	return nil, commonerrors.NewRPCError(codes.Unimplemented, "method BatchDeleteVersions not implemented")
+	if err := types.ValidateHeader(request.Header, true, true, false, true); err != nil {
+		return nil, err
+	}
+
+	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+
+	// Log the incoming request for debugging and auditing
+	logger.Infof("BatchDeleteVersions request received: dataset_id=%s, version_count=%d, force=%v",
+		request.GetDatasetId(), len(request.VersionId), request.GetForce())
+
+	// TODO: wy 添加权限检查
+
+	datasetID := types.MustParseUUID(request.GetDatasetId())
+	versionIDs := request.GetVersionId()
+
+	// Convert version IDs to UUIDs
+	uuidVersionIDs := make([]types.UUID, len(versionIDs))
+	for i, versionID := range versionIDs {
+		uuidVersionIDs[i] = types.MustParseUUID(versionID)
+	}
+
+	// Call business layer to batch delete versions
+	result, err := s.versionManager.BatchDeleteVersions(
+		ctx,
+		request.Header,
+		datasetID,
+		uuidVersionIDs,
+		request.GetForce(),
+	)
+	if err != nil {
+		logger.Errorf("Failed to batch delete versions: %v", err)
+		return nil, s.handleBusinessError(ctx, err)
+	}
+
+	// Convert to protobuf response format
+	pbFailures := make([]*pb.DeleteFailureItem, len(result.Failures))
+	for i, failure := range result.Failures {
+		pbFailures[i] = &pb.DeleteFailureItem{
+			Id:      failure.ID,
+			Message: failure.Message,
+		}
+	}
+
+	return &pb.BatchDeleteVersionsResponse{
+		AllSuccess: result.AllSuccess,
+		Failures:   pbFailures,
+	}, nil
 }
 
 // ListVersions lists all versions of a dataset
@@ -192,9 +239,41 @@ func (s *DatasetManagerService) ListVersions(
 	ctx context.Context,
 	request *pb.ListVersionsRequest,
 ) (*pb.ListVersionsResponse, error) {
-	_, _ = ctx, request
+	// Validate and extract header information
+	if err := types.ValidateHeader(request.Header, true, false, false, false); err != nil {
+		return nil, err
+	}
 
-	return nil, commonerrors.NewRPCError(codes.Unimplemented, "method ListVersions not implemented")
+	// 使用GetHeaderInfo一步解析用户信息、组织ID和项目ID
+	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+	logger.Infof("ListVersions request received for user %d, dataset_id=%s", userID, request.DatasetId)
+
+	// TODO:wy 添加权限检查
+
+	// 调用业务逻辑层进行版本列表查询
+	pagingRequest := types.NewPagingFromRequest(request.Paging)
+	versions, total, err := s.versionManager.ListVersions(ctx, types.MustParseUUID(request.DatasetId), pagingRequest)
+	if err != nil {
+		logger.Errorf("Failed to list versions: %v", err)
+		return nil, s.handleBusinessError(ctx, err)
+	}
+
+	// 将业务层响应转换为 gRPC protobuf 响应格式
+	pbVersions := make([]*pb.DatasetVersionListItem, len(*versions))
+	for i := range *versions {
+		pbVersions[i] = convertDatasetVersionListItemToPB(&(*versions)[i])
+	}
+
+	return &pb.ListVersionsResponse{
+		Paging: &pbcommon.PagingInfo{
+			Page:     pagingRequest.Page,
+			PageSize: pagingRequest.PageSize,
+			Total:    int64(total),
+		},
+		VersionItems: pbVersions,
+	}, nil
 }
 
 // BatchGetVersions retrieves multiple versions in batch
@@ -229,12 +308,12 @@ func (s *DatasetManagerService) BatchGetVersions(
 
 	// Convert to protobuf response format
 	pbVersions := make([]*pb.DatasetVersionBasic, len(versions))
-	for i, version := range versions {
+	for i := range versions {
 		pbVersions[i] = &pb.DatasetVersionBasic{
-			Id:          version.ID,
-			DatasetId:   version.DatasetID,
-			Status:      version.Status,
-			StoragePath: version.StoragePath,
+			Id:          versions[i].ID,
+			DatasetId:   versions[i].DatasetID,
+			Status:      versions[i].Status,
+			StoragePath: versions[i].StoragePath,
 		}
 	}
 
@@ -248,8 +327,27 @@ func (s *DatasetManagerService) VersionComplete(
 	ctx context.Context,
 	request *pb.VersionCompleteRequest,
 ) (*pbcommon.SuccessResponse, error) {
-	_, _ = ctx, request
-	return nil, commonerrors.NewRPCError(codes.Unimplemented, "method VersionComplete not implemented")
+	if err := types.ValidateHeader(request.Header, true, false, false, false); err != nil {
+		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "invalid request header: %v", err)
+	}
+
+	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+	// Parse UUIDs
+	datasetUUID := types.MustParseUUID(request.DatasetId)
+	versionUUID := types.MustParseUUID(request.VersionId)
+
+	logger.Infof("VersionComplete request received: dataset_id=%s, version_id=%s",
+		request.DatasetId, request.VersionId)
+
+	// Call business layer to handle the version completion
+	if err := s.versionManager.VersionComplete(ctx, request.Header, datasetUUID, versionUUID); err != nil {
+		logger.Errorf("Failed to complete version: %v", err)
+		return nil, err
+	}
+
+	return &pbcommon.SuccessResponse{Id: request.VersionId}, nil
 }
 
 // DeleteTempFiles deletes temporary files
@@ -369,7 +467,8 @@ func (s *DatasetManagerService) ListVersionFiles(
 
 	// Convert to protobuf response format
 	pbFiles := make([]*pb.FileInfo, len(*files))
-	for i, file := range *files {
+	for i := range *files {
+		file := &(*files)[i]
 		pbFiles[i] = &pb.FileInfo{
 			Name:       file.Name,
 			Size:       file.Size,
@@ -426,6 +525,47 @@ func (s *DatasetManagerService) CheckUploadPrerequisites(
 
 	return &pbcommon.BooleanResponse{
 		Pass: passed,
+	}, nil
+}
+
+// GetDatasetVersionQuotaUsage 获取数据集版本配额使用情况
+// 根据请求获取当前系统中已经分配配额的版本使用情况
+func (s *DatasetManagerService) GetDatasetVersionQuotaUsage(
+	ctx context.Context,
+	req *pb.GetDatasetVersionQuotaUsageRequest,
+) (*pb.GetDatasetVersionQuotaUsageResponse, error) {
+	userID, _, _, traceID := types.GetHeaderInfo(req.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+	logger.Infof("GetDatasetVersionQuotaUsage request received for user %d", userID)
+
+	// TODO: wy 鉴权
+
+	// Call business layer to get quota usage
+	quotaUsages, err := s.versionManager.GetDatasetVersionQuotaUsage(ctx, req.Header)
+	if err != nil {
+		logger.Errorf("Failed to get dataset version quota usage: %v", err)
+		return nil, s.handleBusinessError(ctx, err)
+	}
+
+	// Convert to protobuf response format
+	pbQuotaUsages := make([]*pb.DatasetVersionQuotaUsage, len(quotaUsages))
+	for i, usage := range quotaUsages {
+		pbUsage := &pb.DatasetVersionQuotaUsage{
+			DatasetId:      usage.DatasetID,
+			VersionId:      usage.VersionID,
+			OrganizationId: usage.OrganizationID,
+			ProjectId:      usage.ProjectID,
+			OwnerId:        usage.OwnerID,
+			OwnerType:      convertOwnerTypeToProto(usage.OwnerType),
+			TotalSize:      usage.TotalSize,
+		}
+
+		pbQuotaUsages[i] = pbUsage
+	}
+
+	return &pb.GetDatasetVersionQuotaUsageResponse{
+		QuotaUsages: pbQuotaUsages,
 	}, nil
 }
 
