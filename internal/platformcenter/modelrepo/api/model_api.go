@@ -189,6 +189,19 @@ type ModelInfo struct {
 	ExtraInfo     map[string]interface{} `json:"extra_info"`                                   // 扩展元数据
 }
 
+// ShareModelInfo 分享模型时的简化模型信息
+// 用于分享模型时，大部分字段从源模型自动复制，用户只需要提供需要自定义的字段
+//
+// 设计原则:
+// - 默认从源模型复制所有信息
+// - 只允许用户覆盖少数关键字段
+// - 简化用户输入，提高易用性
+type ShareModelInfo struct {
+	Name        string  `json:"name"        validate:"omitempty,min=2,max=100"` // 模型名称，可选覆盖
+	Description string  `json:"description" validate:"omitempty,max=1000"`      // 模型描述，可选覆盖
+	Readme      *string `json:"readme"      validate:"omitempty,min=1"`         // 模型说明文档，可选覆盖
+}
+
 // RevisionInfo 创建版本时的版本信息
 // 包含模型特定版本的详细信息和导入配置
 //
@@ -393,7 +406,6 @@ type DeleteProjectModelsResponse struct {
 type DeleteUserModelsInProjectsRequest struct {
 	ProjectIDs []string `json:"project_ids" validate:"required,min=1,max=100"` // 项目ID列表，必填，最多100个
 	UserID     int64    `json:"user_id"     validate:"required,gt=0"`          // 用户ID，必填
-	Force      bool     `json:"force"`                                         // 是否强制删除
 }
 
 // DeleteUserModelsInProjectsResponse 删除用户在项目列表中的所有模型响应

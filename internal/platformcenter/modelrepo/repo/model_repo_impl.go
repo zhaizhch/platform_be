@@ -9,6 +9,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	modelrepoapi "gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
 
 	"gorm.io/gorm"
@@ -690,4 +691,147 @@ func (r *modelRepoImpl) GetModelByName(ctx context.Context, tx *gorm.DB, name st
 	}
 
 	return &model, nil
+}
+
+// BatchGetUserModelsInProjects 批量查询用户在指定项目中的所有模型
+// 用于删除用户模型时的批量查询，获取所有需要删除的模型ID
+func (r *modelRepoImpl) BatchGetUserModelsInProjects(
+	ctx context.Context,
+	tx *gorm.DB,
+	userID int64,
+	projectIDs []string,
+) ([]string, error) {
+	// 事务处理：使用传入的事务或默认数据库连接
+	db := tx
+	if db == nil {
+		db = r.db
+	}
+
+	if len(projectIDs) == 0 {
+		return []string{}, nil
+	}
+
+	// 查询用户在指定项目中的所有模型ID
+	var modelIDs []string
+	modelQuery := db.WithContext(ctx).
+		Table("models").
+		Select("id").
+		Where("owner_id = ? AND project_id IN ?", userID, projectIDs)
+
+	if err := modelQuery.Pluck("id", &modelIDs).Error; err != nil {
+		return nil, fmt.Errorf("failed to get user model IDs: %w", err)
+	}
+
+	return modelIDs, nil
+}
+
+// BatchDeleteModels 批量删除模型
+func (r *modelRepoImpl) BatchDeleteModels(
+	ctx context.Context,
+	tx *gorm.DB,
+	modelIDs []string,
+) ([]*modelrepoapi.DeleteFailureItem, error) {
+	if len(modelIDs) == 0 {
+		return []*modelrepoapi.DeleteFailureItem{}, nil
+	}
+
+	var failures []*modelrepoapi.DeleteFailureItem
+	db := tx
+	if db == nil {
+		db = r.db
+	}
+
+	// 在给定事务中批量删除模型（不创建新事务）
+	for _, modelID := range modelIDs {
+		// 解析模型ID
+		modelUUID, parseErr := types.ParseUUID(modelID)
+		if parseErr != nil {
+			failures = append(failures, &modelrepoapi.DeleteFailureItem{
+				ID:           modelID,
+				ErrorMessage: fmt.Sprintf("invalid model ID: %v", parseErr),
+			})
+			continue
+		}
+
+		// 直接调用 modelRepo 删除模型
+		if deleteErr := r.DeleteModel(ctx, db, &modelUUID); deleteErr != nil {
+			failures = append(failures, &modelrepoapi.DeleteFailureItem{
+				ID:           modelID,
+				ErrorMessage: deleteErr.Error(),
+			})
+		}
+	}
+
+	return failures, nil
+}
+
+// BatchMarkModelsAsState 批量标记模型状态
+func (r *modelRepoImpl) BatchMarkModelsAsState(
+	ctx context.Context,
+	tx *gorm.DB,
+	modelIDs []string,
+	state types.ModelState,
+) ([]*modelrepoapi.DeleteFailureItem, error) {
+	if len(modelIDs) == 0 {
+		return []*modelrepoapi.DeleteFailureItem{}, nil
+	}
+
+	var failures []*modelrepoapi.DeleteFailureItem
+	db := tx
+	if db == nil {
+		db = r.db
+	}
+
+	// 在给定事务中批量更新模型状态（不创建新事务）
+	for _, modelID := range modelIDs {
+		// 解析模型ID
+		modelUUID, parseErr := types.ParseUUID(modelID)
+		if parseErr != nil {
+			failures = append(failures, &modelrepoapi.DeleteFailureItem{
+				ID:           modelID,
+				ErrorMessage: fmt.Sprintf("invalid model ID: %v", parseErr),
+			})
+			continue
+		}
+
+		// 更新模型状态
+		if updateErr := db.WithContext(ctx).Model(&domain.ModelEntity{}).
+			Where("id = ?", modelUUID).
+			Update("state", string(state)).Error; updateErr != nil {
+			failures = append(failures, &modelrepoapi.DeleteFailureItem{
+				ID:           modelID,
+				ErrorMessage: fmt.Sprintf("failed to mark model as %s: %v", state, updateErr),
+			})
+		}
+	}
+
+	return failures, nil
+}
+
+// UpdateModelState 更新单个模型状态
+func (r *modelRepoImpl) UpdateModelState(
+	ctx context.Context,
+	tx *gorm.DB,
+	modelID types.UUID,
+	state types.ModelState,
+) error {
+	db := tx
+	if db == nil {
+		db = r.db
+	}
+
+	result := db.WithContext(ctx).
+		Model(&domain.ModelEntity{}).
+		Where("id = ?", modelID).
+		Update("state", string(state))
+
+	if result.Error != nil {
+		return fmt.Errorf("failed to update model state to %s: %w", state, result.Error)
+	}
+
+	if result.RowsAffected == 0 {
+		return fmt.Errorf("no model found for model_id: %s", modelID)
+	}
+
+	return nil
 }

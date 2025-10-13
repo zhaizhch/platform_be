@@ -7,6 +7,7 @@ import (
 	"context"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
 
 	"gorm.io/gorm"
@@ -92,4 +93,69 @@ type ModelRepo interface {
 	//   - *domain.ModelEntity: 查询到的模型实体，如果不存在则返回nil
 	//   - error: 查询失败时的错误信息
 	GetModelByName(ctx context.Context, tx *gorm.DB, name string) (*domain.ModelEntity, error)
+
+	// BatchGetUserModelsInProjects 批量查询用户在指定项目中的所有模型
+	// 用于删除用户模型时的批量查询，获取所有需要删除的模型ID
+	// 参数:
+	//   - ctx: 上下文
+	//   - tx: 数据库连接或事务实例
+	//   - userID: 用户ID
+	//   - projectIDs: 项目ID列表
+	// 返回:
+	//   - []string: 模型ID列表
+	//   - error: 查询失败时的错误信息
+	BatchGetUserModelsInProjects(
+		ctx context.Context,
+		tx *gorm.DB,
+		userID int64,
+		projectIDs []string,
+	) ([]string, error)
+
+	// BatchDeleteModels 批量删除模型
+	// 在事务中批量删除指定的模型ID列表
+	// 参数:
+	//   - ctx: 上下文
+	//   - tx: 数据库连接或事务实例
+	//   - modelIDs: 要删除的模型ID列表
+	// 返回:
+	//   - []*api.DeleteFailureItem: 删除失败的模型详情列表
+	//   - error: 批量删除失败时的错误信息
+	BatchDeleteModels(
+		ctx context.Context,
+		tx *gorm.DB,
+		modelIDs []string,
+	) ([]*api.DeleteFailureItem, error)
+
+	// BatchMarkModelsAsState 批量标记模型状态
+	// 在事务中批量更新指定模型的状态
+	// 参数:
+	//   - ctx: 上下文
+	//   - tx: 数据库连接或事务实例
+	//   - modelIDs: 要更新状态的模型ID列表
+	//   - state: 目标状态
+	// 返回:
+	//   - []*api.DeleteFailureItem: 更新失败的模型详情列表
+	//   - error: 批量更新失败时的错误信息
+	BatchMarkModelsAsState(
+		ctx context.Context,
+		tx *gorm.DB,
+		modelIDs []string,
+		state types.ModelState,
+	) ([]*api.DeleteFailureItem, error)
+
+	// UpdateModelState 更新单个模型状态
+	// 在事务中更新指定模型的状态
+	// 参数:
+	//   - ctx: 上下文
+	//   - tx: 数据库连接或事务实例
+	//   - modelID: 模型ID
+	//   - state: 目标状态
+	// 返回:
+	//   - error: 更新失败时的错误信息
+	UpdateModelState(
+		ctx context.Context,
+		tx *gorm.DB,
+		modelID types.UUID,
+		state types.ModelState,
+	) error
 }

@@ -38,6 +38,7 @@ func NewModelRepoService(comp components.PlatformComponents) (server.PlatformSer
 	// 创建共享的依赖实例
 	modelRepo := repo.NewModelRepo(db)
 	modelRevisionRepo := repo.NewModelRevisionRepo(db)
+	jobRepo := repo.NewModelRevisionJobRepo(db)
 	modelMapper := mapper.NewModelMapper()
 	revisionMapper := mapper.NewRevisionMapper()
 
@@ -48,6 +49,7 @@ func NewModelRepoService(comp components.PlatformComponents) (server.PlatformSer
 	modelBusiness := business.NewModelBusiness(
 		modelRepo,
 		modelRevisionRepo,
+		jobRepo,
 		modelMapper,
 		revisionMapper,
 		db,

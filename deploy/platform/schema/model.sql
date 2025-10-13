@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS models (
     frameworks JSONB NOT NULL DEFAULT '[]', -- List of supported frameworks
     description TEXT, -- Model description
     readme TEXT NOT NULL, -- Model documentation
-    state VARCHAR(50) NOT NULL DEFAULT 'UNAVAILABLE' CHECK (state IN ('IMPORTING', 'AVAILABLE', 'UNAVAILABLE')), -- Model state: IMPORTING(importing), AVAILABLE(available), UNAVAILABLE(unavailable)
+    state VARCHAR(50) NOT NULL DEFAULT 'UNAVAILABLE' CHECK (state IN ('IMPORTING', 'AVAILABLE', 'UNAVAILABLE', 'DELETING')), -- Model state: IMPORTING(importing), AVAILABLE(available), UNAVAILABLE(unavailable), DELETING(deleting)
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP, -- Record creation time
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP, -- Record last update time
     deleted_at TIMESTAMP WITH TIME ZONE, -- Soft delete timestamp, NULL means not deleted
@@ -63,7 +63,7 @@ CREATE TABLE IF NOT EXISTS model_revisions (
     available_at TIMESTAMP WITH TIME ZONE, -- Revision available time
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP, -- Record last update time
     deleted_at TIMESTAMP WITH TIME ZONE, -- Soft delete timestamp, NULL means not deleted
-    state VARCHAR(50) NOT NULL CHECK (state IN ('IMPORTING', 'AVAILABLE', 'UNAVAILABLE')), -- Revision state: IMPORTING(importing), AVAILABLE(available), UNAVAILABLE(unavailable)
+    state VARCHAR(50) NOT NULL CHECK (state IN ('IMPORTING', 'AVAILABLE', 'UNAVAILABLE', 'DELETING')), -- Revision state: IMPORTING(importing), AVAILABLE(available), UNAVAILABLE(unavailable), DELETING(deleting)
     import_method VARCHAR(50) NOT NULL CHECK (import_method IN ('DOWNLOAD', 'MANUAL_UPLOAD', 'SAVE_AS')), -- Import method: DOWNLOAD(download from external), MANUAL_UPLOAD(manual upload), SAVE_AS(save as)
     source_id UUID NOT NULL, -- Associated revision source ID
     file_mount_path VARCHAR(255), -- Mount path, access path in container

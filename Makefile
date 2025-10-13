@@ -184,7 +184,7 @@ pack_bins: cmd ## Packing all platform binaries
 	tar -cf ${OUTDIR}/bins.tar -C ${OUTDIR}/platform .
 
 # LocalFVT test configuration
-PYTEST_CMD = venv/bin/python -m pytest
+PYTEST_CMD = venv/bin/python -m pytest -v -s
 PYTEST_LINUX = ${PYTEST_CMD} .
 PYTEST_MAC = ${PYTEST_CMD} -c pytest.arm64.ini .
 

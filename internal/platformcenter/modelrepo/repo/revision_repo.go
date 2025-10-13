@@ -181,22 +181,6 @@ type ModelRevisionRepo interface {
 		state types.RevisionState,
 	) error
 
-	// UpdateRevisionSourceStatus 更新模型版本源状态
-	// 直接更新数据库中版本源记录的状态字段
-	// 参数:
-	//   - ctx: 上下文
-	//   - tx: 数据库连接或事务实例
-	//   - revisionID: 版本的UUID
-	//   - status: 新的版本源状态
-	// 返回:
-	//   - error: 更新失败时的错误信息
-	UpdateRevisionSourceStatus(
-		ctx context.Context,
-		tx *gorm.DB,
-		revisionID types.UUID,
-		status types.RevisionSourceStatus,
-	) error
-
 	// BatchGetModelRevisionQuotaUsages 获取模型版本配额占用情况
 	// 查询所有已分配配额的模型版本的配额占用情况
 	// 参数:
@@ -227,4 +211,109 @@ type ModelRevisionRepo interface {
 		db *gorm.DB,
 		revisionIDs []string,
 	) ([]*ModelRevisionPathInfo, []string, error)
+
+	// BatchGetRevisionsByModelIDs 根据模型ID列表批量查询版本ID
+	// 用于删除用户模型时，根据模型ID列表获取所有相关的版本ID
+	// 参数:
+	//   - ctx: 上下文
+	//   - tx: 数据库连接或事务实例
+	//   - modelIDs: 模型ID列表
+	// 返回:
+	//   - []string: 版本ID列表
+	//   - error: 查询失败时的错误信息
+	BatchGetRevisionsByModelIDs(
+		ctx context.Context,
+		tx *gorm.DB,
+		modelIDs []string,
+	) ([]string, error)
+
+	// BatchMarkRevisionsAsState 批量标记版本状态
+	// 用于分阶段删除，批量更新版本状态为指定状态
+	// 参数:
+	//   - ctx: 上下文
+	//   - tx: 数据库连接或事务实例
+	//   - revisionIDs: 版本ID列表
+	//   - state: 目标状态
+	// 返回:
+	//   - error: 标记失败时的错误信息
+	BatchMarkRevisionsAsState(
+		ctx context.Context,
+		tx *gorm.DB,
+		revisionIDs []string,
+		state types.RevisionState,
+	) error
+
+	// GetOrphanedSourceIDs 查询孤立的 source ID
+	// 通过将未删除的 revision 和 source 按 SourceID 做 join，找到孤立的 source
+	// 参数:
+	//   - ctx: 上下文
+	//   - tx: 数据库连接或事务实例
+	// 返回:
+	//   - []string: 孤立的 source ID 列表
+	//   - error: 查询失败时的错误信息
+	GetOrphanedSourceIDs(
+		ctx context.Context,
+		tx *gorm.DB,
+	) ([]string, error)
+
+	// BatchMarkSourcesAsState 批量标记 source 状态
+	// 用于分阶段删除，批量更新 source 状态为指定状态
+	// 参数:
+	//   - ctx: 上下文
+	//   - tx: 数据库连接或事务实例
+	//   - sourceIDs: source ID 列表
+	//   - state: 目标状态
+	// 返回:
+	//   - error: 标记失败时的错误信息
+	BatchMarkSourcesAsState(
+		ctx context.Context,
+		tx *gorm.DB,
+		sourceIDs []string,
+		state types.RevisionSourceStatus,
+	) error
+
+	// BatchDeleteSources 批量删除 source
+	// 在事务中批量删除指定的 source ID 列表
+	// 参数:
+	//   - ctx: 上下文
+	//   - tx: 数据库连接或事务实例
+	//   - sourceIDs: 要删除的 source ID 列表
+	// 返回:
+	//   - []*api.DeleteFailureItem: 删除失败的 source 详情列表
+	//   - error: 批量删除失败时的错误信息
+	BatchDeleteSources(
+		ctx context.Context,
+		tx *gorm.DB,
+		sourceIDs []string,
+	) ([]*api.DeleteFailureItem, error)
+
+	// BatchDeleteModelRevisions 批量删除模型版本
+	// 在事务中批量删除指定的版本ID列表
+	// 参数:
+	//   - ctx: 上下文
+	//   - tx: 数据库连接或事务实例
+	//   - revisionIDs: 要删除的版本ID列表
+	// 返回:
+	//   - []*api.DeleteFailureItem: 删除失败的版本详情列表
+	//   - error: 批量删除失败时的错误信息
+	BatchDeleteModelRevisions(
+		ctx context.Context,
+		tx *gorm.DB,
+		revisionIDs []string,
+	) ([]*api.DeleteFailureItem, error)
+
+	// GetModelRevisionStates 获取模型的所有版本状态
+	// 查询指定模型的所有活跃版本的状态
+	// 参数:
+	//   - ctx: 上下文
+	//   - tx: 数据库连接或事务实例
+	//   - modelID: 模型ID
+	// 返回:
+	//   - []string: 版本状态列表
+	//   - error: 查询失败时的错误信息
+	GetModelRevisionStates(
+		ctx context.Context,
+		tx *gorm.DB,
+		modelID types.UUID,
+	) ([]string, error)
 }

@@ -169,35 +169,6 @@ func (r *modelRevisionRepoImpl) UpdateRevisionState(
 	return nil
 }
 
-// UpdateRevisionSourceStatus 更新模型版本源状态
-func (r *modelRevisionRepoImpl) UpdateRevisionSourceStatus(
-	ctx context.Context,
-	tx *gorm.DB,
-	revisionID types.UUID,
-	status types.RevisionSourceStatus,
-) error {
-	db := tx
-	if db == nil {
-		db = r.db
-	}
-
-	// 直接使用GORM更新revision source状态
-	result := db.WithContext(ctx).
-		Model(&domain.ModelRevisionSourceEntity{}).
-		Where("revision_id = ?", revisionID).
-		Update("status", status)
-
-	if result.Error != nil {
-		return fmt.Errorf("failed to update revision source status: %w", result.Error)
-	}
-
-	if result.RowsAffected == 0 {
-		return fmt.Errorf("no revision source found for revision_id: %s", revisionID)
-	}
-
-	return nil
-}
-
 // GetFileStoragePathByModelAndRevision 根据模型ID和版本ID获取文件存储路径
 func (r *modelRevisionRepoImpl) GetFileStoragePathByModelAndRevision(
 	ctx context.Context,
@@ -442,4 +413,223 @@ func (r *modelRevisionRepoImpl) BatchGetModelRevisionPaths(
 	}
 
 	return revisionInfos, notFoundIDs, nil
+}
+
+// BatchGetRevisionsByModelIDs 根据模型ID列表批量查询版本ID
+func (r *modelRevisionRepoImpl) BatchGetRevisionsByModelIDs(
+	ctx context.Context,
+	tx *gorm.DB,
+	modelIDs []string,
+) ([]string, error) {
+	if len(modelIDs) == 0 {
+		return []string{}, nil
+	}
+
+	db := tx
+	if db == nil {
+		db = r.db
+	}
+
+	// 查询这些模型的所有版本ID
+	var revisionIDs []string
+	revisionQuery := db.WithContext(ctx).
+		Table("model_revisions").
+		Select("id").
+		Where("model_id IN ?", modelIDs)
+
+	if err := revisionQuery.Pluck("id", &revisionIDs).Error; err != nil {
+		return nil, fmt.Errorf("failed to get model revision IDs: %w", err)
+	}
+
+	return revisionIDs, nil
+}
+
+// BatchMarkRevisionsAsState 批量标记版本状态
+func (r *modelRevisionRepoImpl) BatchMarkRevisionsAsState(
+	ctx context.Context,
+	tx *gorm.DB,
+	revisionIDs []string,
+	state types.RevisionState,
+) error {
+	if len(revisionIDs) == 0 {
+		return nil
+	}
+
+	db := tx
+	if db == nil {
+		db = r.db
+	}
+
+	// 批量更新版本状态为指定状态
+	err := db.WithContext(ctx).
+		Table("model_revisions").
+		Where("id IN ?", revisionIDs).
+		Update("state", state).Error
+	if err != nil {
+		return fmt.Errorf("failed to mark revisions as state %v: %w", state, err)
+	}
+
+	return nil
+}
+
+// GetOrphanedSourceIDs 查询孤立的 source ID
+func (r *modelRevisionRepoImpl) GetOrphanedSourceIDs(
+	ctx context.Context,
+	tx *gorm.DB,
+) ([]string, error) {
+	db := tx
+	if db == nil {
+		db = r.db
+	}
+
+	// 通过 LEFT JOIN 查询孤立的 source
+	// 查找在 source 表中存在但在未删除的 revision 表中不存在的 source
+	var orphanedSourceIDs []string
+
+	query := `
+		SELECT s.id 
+		FROM model_revision_sources s 
+		LEFT JOIN model_revisions mr ON s.id = mr.source_id AND mr.state != ?
+		WHERE mr.source_id IS NULL
+	`
+
+	err := db.WithContext(ctx).Raw(query, types.RevisionStateDeleting).Scan(&orphanedSourceIDs).Error
+	if err != nil {
+		return nil, fmt.Errorf("failed to get orphaned source IDs: %w", err)
+	}
+
+	return orphanedSourceIDs, nil
+}
+
+// BatchMarkSourcesAsState 批量标记 source 状态
+func (r *modelRevisionRepoImpl) BatchMarkSourcesAsState(
+	ctx context.Context,
+	tx *gorm.DB,
+	sourceIDs []string,
+	state types.RevisionSourceStatus,
+) error {
+	if len(sourceIDs) == 0 {
+		return nil
+	}
+
+	db := tx
+	if db == nil {
+		db = r.db
+	}
+
+	// 批量更新 source 状态为指定状态
+	err := db.WithContext(ctx).
+		Table("model_revision_sources").
+		Where("id IN ?", sourceIDs).
+		Update("status", string(state)).Error
+	if err != nil {
+		return fmt.Errorf("failed to mark sources as state %s: %w", state, err)
+	}
+
+	return nil
+}
+
+// BatchDeleteSources 批量删除 source
+func (r *modelRevisionRepoImpl) BatchDeleteSources(
+	ctx context.Context,
+	tx *gorm.DB,
+	sourceIDs []string,
+) ([]*modelrepoapi.DeleteFailureItem, error) {
+	if len(sourceIDs) == 0 {
+		return []*modelrepoapi.DeleteFailureItem{}, nil
+	}
+
+	var failures []*modelrepoapi.DeleteFailureItem
+	db := tx
+	if db == nil {
+		db = r.db
+	}
+
+	// 在给定事务中批量删除 source（不创建新事务）
+	for _, sourceID := range sourceIDs {
+		// 解析 source ID
+		sourceUUID, parseErr := types.ParseUUID(sourceID)
+		if parseErr != nil {
+			failures = append(failures, &modelrepoapi.DeleteFailureItem{
+				ID:           sourceID,
+				ErrorMessage: fmt.Sprintf("invalid source ID: %v", parseErr),
+			})
+			continue
+		}
+
+		// 直接删除 source 记录
+		if deleteErr := db.WithContext(ctx).Table("model_revision_sources").Where("id = ?", sourceUUID).Delete(&struct {
+			ID types.UUID `gorm:"primaryKey"`
+		}{ID: sourceUUID}).Error; deleteErr != nil {
+			failures = append(failures, &modelrepoapi.DeleteFailureItem{
+				ID:           sourceID,
+				ErrorMessage: deleteErr.Error(),
+			})
+		}
+	}
+
+	return failures, nil
+}
+
+// BatchDeleteModelRevisions 批量删除模型版本
+func (r *modelRevisionRepoImpl) BatchDeleteModelRevisions(
+	ctx context.Context,
+	tx *gorm.DB,
+	revisionIDs []string,
+) ([]*modelrepoapi.DeleteFailureItem, error) {
+	if len(revisionIDs) == 0 {
+		return []*modelrepoapi.DeleteFailureItem{}, nil
+	}
+
+	var failures []*modelrepoapi.DeleteFailureItem
+	db := tx
+	if db == nil {
+		db = r.db
+	}
+
+	// 在给定事务中批量删除版本（不创建新事务）
+	for _, revisionID := range revisionIDs {
+		// 解析版本ID
+		revisionUUID, parseErr := types.ParseUUID(revisionID)
+		if parseErr != nil {
+			failures = append(failures, &modelrepoapi.DeleteFailureItem{
+				ID:           revisionID,
+				ErrorMessage: fmt.Sprintf("invalid revision ID: %v", parseErr),
+			})
+			continue
+		}
+
+		// 调用单个删除方法
+		if deleteErr := r.DeleteModelRevision(ctx, db, &revisionUUID); deleteErr != nil {
+			failures = append(failures, &modelrepoapi.DeleteFailureItem{
+				ID:           revisionID,
+				ErrorMessage: deleteErr.Error(),
+			})
+		}
+	}
+
+	return failures, nil
+}
+
+// GetModelRevisionStates 获取模型的所有版本状态
+func (r *modelRevisionRepoImpl) GetModelRevisionStates(
+	ctx context.Context,
+	tx *gorm.DB,
+	modelID types.UUID,
+) ([]string, error) {
+	db := tx
+	if db == nil {
+		db = r.db
+	}
+
+	var revisionStates []string
+	err := db.WithContext(ctx).
+		Model(&domain.ModelRevisionEntity{}).
+		Where("model_id = ? AND state != ?", modelID, types.RevisionStateDeleting).
+		Pluck("state", &revisionStates).Error
+	if err != nil {
+		return nil, fmt.Errorf("failed to get revision states: %w", err)
+	}
+
+	return revisionStates, nil
 }

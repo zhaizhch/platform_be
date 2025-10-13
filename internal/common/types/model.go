@@ -62,6 +62,8 @@ const (
 	ModelStateAvailable ModelState = "AVAILABLE"
 	// ModelStateUnavailable 模型不可用状态
 	ModelStateUnavailable ModelState = "UNAVAILABLE"
+	// ModelStateDeleting 模型正在删除状态
+	ModelStateDeleting ModelState = "DELETING"
 )
 
 // SourceWebsite 来源网站枚举
@@ -212,6 +214,10 @@ const (
 	ShareScopeOrganization = "organization"
 	// ShareScopeProject 项目分享
 	ShareScopeProject = "project"
+	// ShareScopeUser 用户分享
+	ShareScopeUser = "user"
+	// ShareScopeUnknown 未知分享
+	ShareScopeUnknown = "unknown"
 )
 
 // 文件和存储限制常量

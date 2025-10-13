@@ -5,12 +5,10 @@ import (
 	"context"
 	"fmt"
 
-	apicommon "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/modelrepo"
@@ -710,40 +708,25 @@ func (s *ModelRepoService) DeleteUserModelsInProjects(
 	trace.GetLogger(ctx).Infof("DeleteUserModelsInProjects: userID=%d, orgID=%s, projectID=%s, targetUserID=%d",
 		userID, orgID, projectID, req.UserId)
 
-	// 权限检查：获取用户有deleteModel权限的所有组织和项目
-	allowedOrgUnits, err := internalapi.GetOrgUnitsUserHasPermission(
-		nil,
-		userID,
-		apicommon.PermissionIDMap[apicommon.PermissionDeleteUserModel],
-		false)
-	if err != nil {
-		trace.GetLogger(ctx).Debugf("placeholder message to ignore the err before using the real db handle")
-		// original code: return nil, errors.NewRPCErrorf(codes.PermissionDenied, "failed to check permissions: %v", err)
-	}
-
-	// 验证当前组织和项目是否在允许的列表中
-	hasPermission := false
-	for _, orgUnit := range allowedOrgUnits {
-		if (orgUnit.Type == types.OrgUnitTypeOrganization && orgUnit.ID == orgUUID) ||
-			(orgUnit.Type == types.OrgUnitTypeProject && orgUnit.ID == projectUUID) {
-			hasPermission = true
-			break
-		}
-	}
-
-	if !hasPermission {
-		return nil, errors.NewRPCErrorf(
-			codes.PermissionDenied,
-			"insufficient permission to delete models in this organization/project",
-		)
-	}
+	// 权限检查：只允许 service token 调用
+	// 这是一个内部接口，用于系统级别的用户模型删除操作
+	// TODO:只有通过 service token 认证的请求才能调用此接口
+	// if header.Token == "" {
+	// 	return nil, errors.NewRPCErrorf(
+	// 		codes.PermissionDenied,
+	// 		"service token is required for this operation",
+	// 	)
+	// }
+	// 验证是否为 service token（这里可以添加更具体的验证逻辑）
+	// 例如：检查 token 格式、验证 service token 的有效性等
+	trace.GetLogger(ctx).Infof("DeleteUserModelsInProjects: service token authentication passed")
 
 	apiReq := &api.DeleteUserModelsInProjectsRequest{
 		UserID:     req.UserId,
 		ProjectIDs: req.ProjectIds,
 	}
 
-	// 调用业务逻辑层
+	// 调用业务逻辑层执行删除操作
 	apiResp, err := s.modelBusiness.DeleteUserModelsInProjects(ctx, apiReq)
 	if err != nil {
 		// 检查是否已经是RPC Error

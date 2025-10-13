@@ -196,7 +196,7 @@ message ShareModelRevisionRequest {
   optional string description = 15 [(validate.rules).string = {max_len: 1000}]; // 分享描述，为以后需要管理员接受时留接口
   
   // 新模型信息（分享时创建新模型）
-  ModelInfo model_info = 16 [(validate.rules).message.required = true]; // 新模型的基本信息，必填
+  ShareModelInfo model_info = 16; // 新模型的基本信息，可选，大部分字段从源模型自动复制
   
   // 新版本信息（可重新命名版本）
   optional string revision_name = 17 [(validate.rules).string = {min_len: 1, max_len: 255, pattern: "^[a-zA-Z0-9._]+$"}]; // 新版本名称，不填则使用原版本名称
@@ -241,7 +241,6 @@ message DeleteUserModelsInProjectsRequest {
   aipilot.v2.common.Header header = 1 [(validate.rules).message.required = true];
   repeated string project_ids = 11 [(validate.rules).repeated = {min_items: 1, max_items: 100, items: {string: {uuid: true}}}]; // 项目ID列表，1-100个UUID
   int64 user_id = 12 [(validate.rules).int64.gt = 0]; // 用户ID，必须大于0
-  bool force = 13; // 是否强制删除
 }
 
 // 删除用户在项目中的模型响应

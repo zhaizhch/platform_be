@@ -19,98 +19,6 @@ class TestModelRepo:
 
     @pytest.mark.smoke
     @pytest.mark.regression
-    def test_get_model_revision_quota_usage(self, ctx):
-        """测试获取模型版本配额占用情况接口"""
-        try:
-            print("Starting BatchGetModelRevisionQuotaUsages test...")
-
-            # 构建认证头
-            basic_auth_header = header.get_basic_auth_header("admin", "admin")
-
-            # 添加组织ID和项目ID到header
-            request_header = header.get_request_header(
-                organization="a1b2c3d4-e5f6-4890-abcd-ef1234567890",
-                project="b2c3d4e5-f6a7-4891-bcde-f23456789012"
-            )
-
-            # 合并认证头和请求头
-            full_header = {**basic_auth_header, **request_header}
-
-            # 获取PlatformCenter服务器的HTTP客户端并启动服务
-            print("Getting PlatformCenter server...")
-            platform_server = ctx.grpc_server("PlatformCenter")
-            print(f"Platform server: {platform_server}")
-
-            # 启动 PlatformCenter 服务
-            print("Starting PlatformCenter service...")
-            platform_server.start()
-            print("PlatformCenter service started successfully")
-
-            print("Getting HTTP client...")
-            client = platform_server.client(endpoint="restful")
-            print("HTTP client obtained successfully")
-
-            # 测试获取模型版本配额占用情况
-            print("\n=== Test: Get Model Revision Quota Usage ===")
-            status, _, body = client.get(
-                "/api/v2/model-revisions/quota-usage",
-                headers=full_header
-            )
-
-            print(f"Status: {status}")
-            print(f"Body: {body}")
-
-            # 验证响应状态
-            assert status == 200, (
-                f"Expected 200 but got {status}. Response: {body}"
-            )
-
-            # 验证响应结构
-            assert body is not None, "Response body should not be None"
-            assert hasattr(body, 'quota_usages'), "Response should have quota_usages field"
-            assert isinstance(body.quota_usages, list), "quota_usages should be a list"
-
-            print(f"Found {len(body.quota_usages)} quota usage records")
-
-            # 验证每个配额占用记录的结构 - 只需要验证每个revision有total_size
-            for i, usage in enumerate(body.quota_usages):
-                print(f"Quota usage {i+1}: {usage}")
-
-                # 验证必要字段
-                assert hasattr(usage, 'revision_id'), f"Quota usage {i+1} should have revision_id"
-                assert hasattr(usage, 'model_id'), f"Quota usage {i+1} should have model_id"
-                assert hasattr(usage, 'total_size'), f"Quota usage {i+1} should have total_size"
-
-                # 验证字段类型
-                assert isinstance(usage.revision_id, str), f"revision_id should be string, got {type(usage.revision_id)}"
-                assert isinstance(usage.model_id, str), f"model_id should be string, got {type(usage.model_id)}"
-                # total_size可能是int或str类型（JSON序列化大整数时可能转为字符串）
-                assert isinstance(usage.total_size, (int, str)), f"total_size should be int or str, got {type(usage.total_size)}"
-
-                # 验证total_size非负，单位字节
-                if isinstance(usage.total_size, str):
-                    try:
-                        total_size_int = int(usage.total_size)
-                        assert total_size_int >= 0, f"total_size should be non-negative, got {total_size_int}"
-                    except ValueError:
-                        assert False, f"total_size string should be convertible to int, got {usage.total_size}"
-                else:
-                    assert usage.total_size >= 0, f"total_size should be non-negative, got {usage.total_size}"
-
-                # 打印基本信息
-                print(f"  - Revision ID: {usage.revision_id}")
-                print(f"  - Model ID: {usage.model_id}")
-                print(f"  - Total Size: {usage.total_size} bytes")
-
-            print("✓ BatchGetModelRevisionQuotaUsages test passed")
-
-        except Exception as e:
-            print(f"BatchGetModelRevisionQuotaUsages test failed with exception: {e}")
-            traceback.print_exc()
-            raise
-
-    @pytest.mark.smoke
-    @pytest.mark.regression
     def test_model_repo_comprehensive(self, ctx):
         """综合测试ModelRepo服务的所有功能"""
         try:
@@ -150,7 +58,17 @@ class TestModelRepo:
             )
 
             print(f"Status: {status}")
-            print(f"Body: {body}")
+            if body is not None:
+                if hasattr(body, 'models') and isinstance(body.models, list):
+                    print(f"Body: Found {len(body.models)} models")
+                elif hasattr(body, 'revisions') and isinstance(body.revisions, list):
+                    print(f"Body: Found {len(body.revisions)} revisions")
+                elif hasattr(body, 'quota_usages') and isinstance(body.quota_usages, list):
+                    print(f"Body: Found {len(body.quota_usages)} quota usage records")
+                else:
+                    print(f"Body: {type(body).__name__} response")
+            else:
+                print("Body: None")
 
             assert status in [200, 201, 204], (
                 f"Expected 200, 201 or 204 but got {status}. Response: {body}"
@@ -207,7 +125,17 @@ class TestModelRepo:
             )
 
             print(f"Status: {status}")
-            print(f"Body: {body}")
+            if body is not None:
+                if hasattr(body, 'models') and isinstance(body.models, list):
+                    print(f"Body: Found {len(body.models)} models")
+                elif hasattr(body, 'revisions') and isinstance(body.revisions, list):
+                    print(f"Body: Found {len(body.revisions)} revisions")
+                elif hasattr(body, 'quota_usages') and isinstance(body.quota_usages, list):
+                    print(f"Body: Found {len(body.quota_usages)} quota usage records")
+                else:
+                    print(f"Body: {type(body).__name__} response")
+            else:
+                print("Body: None")
 
             assert status in [200, 201, 204], (
                 f"Expected 200, 201 or 204 but got {status}. Response: {body}"
@@ -283,7 +211,17 @@ class TestModelRepo:
             )
 
             print(f"Status: {status}")
-            print(f"Body: {body}")
+            if body is not None:
+                if hasattr(body, 'models') and isinstance(body.models, list):
+                    print(f"Body: Found {len(body.models)} models")
+                elif hasattr(body, 'revisions') and isinstance(body.revisions, list):
+                    print(f"Body: Found {len(body.revisions)} revisions")
+                elif hasattr(body, 'quota_usages') and isinstance(body.quota_usages, list):
+                    print(f"Body: Found {len(body.quota_usages)} quota usage records")
+                else:
+                    print(f"Body: {type(body).__name__} response")
+            else:
+                print("Body: None")
 
             assert status in [200, 201, 204], (
                 f"Expected 200, 201 or 204 but got {status}. Response: {body}"
@@ -318,7 +256,17 @@ class TestModelRepo:
             )
 
             print(f"Status: {status}")
-            print(f"Body: {body}")
+            if body is not None:
+                if hasattr(body, 'models') and isinstance(body.models, list):
+                    print(f"Body: Found {len(body.models)} models")
+                elif hasattr(body, 'revisions') and isinstance(body.revisions, list):
+                    print(f"Body: Found {len(body.revisions)} revisions")
+                elif hasattr(body, 'quota_usages') and isinstance(body.quota_usages, list):
+                    print(f"Body: Found {len(body.quota_usages)} quota usage records")
+                else:
+                    print(f"Body: {type(body).__name__} response")
+            else:
+                print("Body: None")
 
             assert status in [200, 201, 204], (
                 f"Expected 200, 201 or 204 but got {status}. Response: {body}"
@@ -341,7 +289,17 @@ class TestModelRepo:
             )
 
             print(f"Status: {status}")
-            print(f"Body: {body}")
+            if body is not None:
+                if hasattr(body, 'models') and isinstance(body.models, list):
+                    print(f"Body: Found {len(body.models)} models")
+                elif hasattr(body, 'revisions') and isinstance(body.revisions, list):
+                    print(f"Body: Found {len(body.revisions)} revisions")
+                elif hasattr(body, 'quota_usages') and isinstance(body.quota_usages, list):
+                    print(f"Body: Found {len(body.quota_usages)} quota usage records")
+                else:
+                    print(f"Body: {type(body).__name__} response")
+            else:
+                print("Body: None")
 
             assert status in [200, 201, 204], (
                 f"Expected 200, 201 or 204 but got {status}. Response: {body}"
@@ -364,7 +322,17 @@ class TestModelRepo:
             )
 
             print(f"Status: {status}")
-            print(f"Body: {body}")
+            if body is not None:
+                if hasattr(body, 'models') and isinstance(body.models, list):
+                    print(f"Body: Found {len(body.models)} models")
+                elif hasattr(body, 'revisions') and isinstance(body.revisions, list):
+                    print(f"Body: Found {len(body.revisions)} revisions")
+                elif hasattr(body, 'quota_usages') and isinstance(body.quota_usages, list):
+                    print(f"Body: Found {len(body.quota_usages)} quota usage records")
+                else:
+                    print(f"Body: {type(body).__name__} response")
+            else:
+                print("Body: None")
 
             assert status in [200, 201, 204], (
                 f"Expected 200, 201 or 204 but got {status}. Response: {body}"
@@ -408,7 +376,17 @@ class TestModelRepo:
             )
 
             print(f"Status: {status}")
-            print(f"Body: {body}")
+            if body is not None:
+                if hasattr(body, 'models') and isinstance(body.models, list):
+                    print(f"Body: Found {len(body.models)} models")
+                elif hasattr(body, 'revisions') and isinstance(body.revisions, list):
+                    print(f"Body: Found {len(body.revisions)} revisions")
+                elif hasattr(body, 'quota_usages') and isinstance(body.quota_usages, list):
+                    print(f"Body: Found {len(body.quota_usages)} quota usage records")
+                else:
+                    print(f"Body: {type(body).__name__} response")
+            else:
+                print("Body: None")
 
             assert status in [200, 201, 204], (
                 f"Expected 200, 201 or 204 but got {status}. Response: {body}"
@@ -434,7 +412,17 @@ class TestModelRepo:
             )
 
             print(f"Status: {status}")
-            print(f"Body: {body}")
+            if body is not None:
+                if hasattr(body, 'models') and isinstance(body.models, list):
+                    print(f"Body: Found {len(body.models)} models")
+                elif hasattr(body, 'revisions') and isinstance(body.revisions, list):
+                    print(f"Body: Found {len(body.revisions)} revisions")
+                elif hasattr(body, 'quota_usages') and isinstance(body.quota_usages, list):
+                    print(f"Body: Found {len(body.quota_usages)} quota usage records")
+                else:
+                    print(f"Body: {type(body).__name__} response")
+            else:
+                print("Body: None")
 
             assert status in [200, 201, 204], (
                 f"Expected 200, 201 or 204 but got {status}. Response: {body}"
@@ -465,7 +453,17 @@ class TestModelRepo:
             )
 
             print(f"Status: {status}")
-            print(f"Body: {body}")
+            if body is not None:
+                if hasattr(body, 'models') and isinstance(body.models, list):
+                    print(f"Body: Found {len(body.models)} models")
+                elif hasattr(body, 'revisions') and isinstance(body.revisions, list):
+                    print(f"Body: Found {len(body.revisions)} revisions")
+                elif hasattr(body, 'quota_usages') and isinstance(body.quota_usages, list):
+                    print(f"Body: Found {len(body.quota_usages)} quota usage records")
+                else:
+                    print(f"Body: {type(body).__name__} response")
+            else:
+                print("Body: None")
 
             assert status in [200, 201, 204], (
                 f"Expected 200, 201 or 204 but got {status}. Response: {body}"
@@ -492,7 +490,17 @@ class TestModelRepo:
             )
 
             print(f"Status: {status}")
-            print(f"Body: {body}")
+            if body is not None:
+                if hasattr(body, 'models') and isinstance(body.models, list):
+                    print(f"Body: Found {len(body.models)} models")
+                elif hasattr(body, 'revisions') and isinstance(body.revisions, list):
+                    print(f"Body: Found {len(body.revisions)} revisions")
+                elif hasattr(body, 'quota_usages') and isinstance(body.quota_usages, list):
+                    print(f"Body: Found {len(body.quota_usages)} quota usage records")
+                else:
+                    print(f"Body: {type(body).__name__} response")
+            else:
+                print("Body: None")
 
             assert status in [200, 201, 204], (
                 f"Expected 200, 201 or 204 but got {status}. Response: {body}"
@@ -519,7 +527,17 @@ class TestModelRepo:
             )
 
             print(f"Status: {status}")
-            print(f"Body: {body}")
+            if body is not None:
+                if hasattr(body, 'models') and isinstance(body.models, list):
+                    print(f"Body: Found {len(body.models)} models")
+                elif hasattr(body, 'revisions') and isinstance(body.revisions, list):
+                    print(f"Body: Found {len(body.revisions)} revisions")
+                elif hasattr(body, 'quota_usages') and isinstance(body.quota_usages, list):
+                    print(f"Body: Found {len(body.quota_usages)} quota usage records")
+                else:
+                    print(f"Body: {type(body).__name__} response")
+            else:
+                print("Body: None")
 
             assert status in [200, 201, 204], (
                 f"Expected 200, 201 or 204 but got {status}. Response: {body}"
@@ -595,7 +613,13 @@ class TestModelRepo:
                 print(f"Response Status: {status}")
                 print(f"Response Headers: {headers_resp}")
                 print(f"Response Body Type: {type(body)}")
-                print(f"Response Body: {body}")
+                if body is not None:
+                    if hasattr(body, 'models') and isinstance(body.models, list):
+                        print(f"Response Body: Found {len(body.models)} models")
+                    else:
+                        print(f"Response Body: {type(body).__name__} response")
+                else:
+                    print("Response Body: None")
 
                 # 详细分析响应体结构
                 if body is not None:
@@ -668,7 +692,13 @@ class TestModelRepo:
 
             print(f"Request URL: /api/v2/models/{model_id}")
             print(f"Response Status: {status}")
-            print(f"Response Body: {body}")
+            if body is not None:
+                if hasattr(body, 'models') and isinstance(body.models, list):
+                    print(f"Response Body: Found {len(body.models)} models")
+                else:
+                    print(f"Response Body: {type(body).__name__} response")
+            else:
+                print("Response Body: None")
 
             if status == 200 and body is not None and hasattr(body, 'model'):
                 model = body.model
@@ -725,7 +755,17 @@ class TestModelRepo:
             )
 
             print(f"Status: {status}")
-            print(f"Body: {body}")
+            if body is not None:
+                if hasattr(body, 'models') and isinstance(body.models, list):
+                    print(f"Body: Found {len(body.models)} models")
+                elif hasattr(body, 'revisions') and isinstance(body.revisions, list):
+                    print(f"Body: Found {len(body.revisions)} revisions")
+                elif hasattr(body, 'quota_usages') and isinstance(body.quota_usages, list):
+                    print(f"Body: Found {len(body.quota_usages)} quota usage records")
+                else:
+                    print(f"Body: {type(body).__name__} response")
+            else:
+                print("Body: None")
 
             # 处理权限错误，在测试环境中这是预期的
             if status == 403:
@@ -760,7 +800,17 @@ class TestModelRepo:
             )
 
             print(f"Status: {status}")
-            print(f"Body: {body}")
+            if body is not None:
+                if hasattr(body, 'models') and isinstance(body.models, list):
+                    print(f"Body: Found {len(body.models)} models")
+                elif hasattr(body, 'revisions') and isinstance(body.revisions, list):
+                    print(f"Body: Found {len(body.revisions)} revisions")
+                elif hasattr(body, 'quota_usages') and isinstance(body.quota_usages, list):
+                    print(f"Body: Found {len(body.quota_usages)} quota usage records")
+                else:
+                    print(f"Body: {type(body).__name__} response")
+            else:
+                print("Body: None")
 
             assert status in [200, 201, 204], (
                 f"Expected 200, 201 or 204 but got {status}. Response: {body}"
@@ -789,7 +839,17 @@ class TestModelRepo:
             )
 
             print(f"Status: {status}")
-            print(f"Body: {body}")
+            if body is not None:
+                if hasattr(body, 'models') and isinstance(body.models, list):
+                    print(f"Body: Found {len(body.models)} models")
+                elif hasattr(body, 'revisions') and isinstance(body.revisions, list):
+                    print(f"Body: Found {len(body.revisions)} revisions")
+                elif hasattr(body, 'quota_usages') and isinstance(body.quota_usages, list):
+                    print(f"Body: Found {len(body.quota_usages)} quota usage records")
+                else:
+                    print(f"Body: {type(body).__name__} response")
+            else:
+                print("Body: None")
 
             assert status in [200, 201, 204], (
                 f"Expected 200, 201 or 204 but got {status}. Response: {body}"
@@ -818,7 +878,17 @@ class TestModelRepo:
             )
 
             print(f"Status: {status}")
-            print(f"Body: {body}")
+            if body is not None:
+                if hasattr(body, 'models') and isinstance(body.models, list):
+                    print(f"Body: Found {len(body.models)} models")
+                elif hasattr(body, 'revisions') and isinstance(body.revisions, list):
+                    print(f"Body: Found {len(body.revisions)} revisions")
+                elif hasattr(body, 'quota_usages') and isinstance(body.quota_usages, list):
+                    print(f"Body: Found {len(body.quota_usages)} quota usage records")
+                else:
+                    print(f"Body: {type(body).__name__} response")
+            else:
+                print("Body: None")
 
             assert status in [200, 201, 204], (
                 f"Expected 200, 201 or 204 but got {status}. Response: {body}"
@@ -847,7 +917,17 @@ class TestModelRepo:
             )
 
             print(f"Status: {status}")
-            print(f"Body: {body}")
+            if body is not None:
+                if hasattr(body, 'models') and isinstance(body.models, list):
+                    print(f"Body: Found {len(body.models)} models")
+                elif hasattr(body, 'revisions') and isinstance(body.revisions, list):
+                    print(f"Body: Found {len(body.revisions)} revisions")
+                elif hasattr(body, 'quota_usages') and isinstance(body.quota_usages, list):
+                    print(f"Body: Found {len(body.quota_usages)} quota usage records")
+                else:
+                    print(f"Body: {type(body).__name__} response")
+            else:
+                print("Body: None")
 
             assert status in [200, 201, 204], (
                 f"Expected 200, 201 or 204 but got {status}. Response: {body}"
@@ -876,7 +956,17 @@ class TestModelRepo:
             )
 
             print(f"Status: {status}")
-            print(f"Body: {body}")
+            if body is not None:
+                if hasattr(body, 'models') and isinstance(body.models, list):
+                    print(f"Body: Found {len(body.models)} models")
+                elif hasattr(body, 'revisions') and isinstance(body.revisions, list):
+                    print(f"Body: Found {len(body.revisions)} revisions")
+                elif hasattr(body, 'quota_usages') and isinstance(body.quota_usages, list):
+                    print(f"Body: Found {len(body.quota_usages)} quota usage records")
+                else:
+                    print(f"Body: {type(body).__name__} response")
+            else:
+                print("Body: None")
 
             assert status in [200, 201, 204], (
                 f"Expected 200, 201 or 204 but got {status}. Response: {body}"
@@ -905,7 +995,17 @@ class TestModelRepo:
             )
 
             print(f"Status: {status}")
-            print(f"Body: {body}")
+            if body is not None:
+                if hasattr(body, 'models') and isinstance(body.models, list):
+                    print(f"Body: Found {len(body.models)} models")
+                elif hasattr(body, 'revisions') and isinstance(body.revisions, list):
+                    print(f"Body: Found {len(body.revisions)} revisions")
+                elif hasattr(body, 'quota_usages') and isinstance(body.quota_usages, list):
+                    print(f"Body: Found {len(body.quota_usages)} quota usage records")
+                else:
+                    print(f"Body: {type(body).__name__} response")
+            else:
+                print("Body: None")
 
             assert status in [200, 201, 204], (
                 f"Expected 200, 201 or 204 but got {status}. Response: {body}"
@@ -934,7 +1034,17 @@ class TestModelRepo:
             )
 
             print(f"Status: {status}")
-            print(f"Body: {body}")
+            if body is not None:
+                if hasattr(body, 'models') and isinstance(body.models, list):
+                    print(f"Body: Found {len(body.models)} models")
+                elif hasattr(body, 'revisions') and isinstance(body.revisions, list):
+                    print(f"Body: Found {len(body.revisions)} revisions")
+                elif hasattr(body, 'quota_usages') and isinstance(body.quota_usages, list):
+                    print(f"Body: Found {len(body.quota_usages)} quota usage records")
+                else:
+                    print(f"Body: {type(body).__name__} response")
+            else:
+                print("Body: None")
 
             assert status in [200, 201, 204], (
                 f"Expected 200, 201 or 204 but got {status}. Response: {body}"
@@ -964,7 +1074,17 @@ class TestModelRepo:
             )
 
             print(f"Status: {status}")
-            print(f"Body: {body}")
+            if body is not None:
+                if hasattr(body, 'models') and isinstance(body.models, list):
+                    print(f"Body: Found {len(body.models)} models")
+                elif hasattr(body, 'revisions') and isinstance(body.revisions, list):
+                    print(f"Body: Found {len(body.revisions)} revisions")
+                elif hasattr(body, 'quota_usages') and isinstance(body.quota_usages, list):
+                    print(f"Body: Found {len(body.quota_usages)} quota usage records")
+                else:
+                    print(f"Body: {type(body).__name__} response")
+            else:
+                print("Body: None")
 
             assert status in [200, 201, 204], (
                 f"Expected 200, 201 or 204 but got {status}. Response: {body}"
@@ -993,7 +1113,17 @@ class TestModelRepo:
             )
 
             print(f"Status: {status}")
-            print(f"Body: {body}")
+            if body is not None:
+                if hasattr(body, 'models') and isinstance(body.models, list):
+                    print(f"Body: Found {len(body.models)} models")
+                elif hasattr(body, 'revisions') and isinstance(body.revisions, list):
+                    print(f"Body: Found {len(body.revisions)} revisions")
+                elif hasattr(body, 'quota_usages') and isinstance(body.quota_usages, list):
+                    print(f"Body: Found {len(body.quota_usages)} quota usage records")
+                else:
+                    print(f"Body: {type(body).__name__} response")
+            else:
+                print("Body: None")
 
             assert status in [200, 201, 204], (
                 f"Expected 200, 201 or 204 but got {status}. Response: {body}"
@@ -1022,7 +1152,17 @@ class TestModelRepo:
             )
 
             print(f"Status: {status}")
-            print(f"Body: {body}")
+            if body is not None:
+                if hasattr(body, 'models') and isinstance(body.models, list):
+                    print(f"Body: Found {len(body.models)} models")
+                elif hasattr(body, 'revisions') and isinstance(body.revisions, list):
+                    print(f"Body: Found {len(body.revisions)} revisions")
+                elif hasattr(body, 'quota_usages') and isinstance(body.quota_usages, list):
+                    print(f"Body: Found {len(body.quota_usages)} quota usage records")
+                else:
+                    print(f"Body: {type(body).__name__} response")
+            else:
+                print("Body: None")
 
             assert status in [200, 201, 204], (
                 f"Expected 200, 201 or 204 but got {status}. Response: {body}"
@@ -1103,7 +1243,17 @@ class TestModelRepo:
             )
 
             print(f"Status: {status}")
-            print(f"Body: {body}")
+            if body is not None:
+                if hasattr(body, 'models') and isinstance(body.models, list):
+                    print(f"Body: Found {len(body.models)} models")
+                elif hasattr(body, 'revisions') and isinstance(body.revisions, list):
+                    print(f"Body: Found {len(body.revisions)} revisions")
+                elif hasattr(body, 'quota_usages') and isinstance(body.quota_usages, list):
+                    print(f"Body: Found {len(body.quota_usages)} quota usage records")
+                else:
+                    print(f"Body: {type(body).__name__} response")
+            else:
+                print("Body: None")
 
             # 验证响应状态
             assert status in [200, 201, 204], (
@@ -1119,11 +1269,14 @@ class TestModelRepo:
                     print(f"Found {len(body.revision_infos)} revision infos")
                     
                     # 验证每个版本信息的结构
-                    for revision_info in body.revision_infos:
+                    for i, revision_info in enumerate(body.revision_infos):
                         assert hasattr(revision_info, 'revision_id'), "revision_info missing revision_id"
                         assert hasattr(revision_info, 'model_id'), "revision_info missing model_id"
                         assert hasattr(revision_info, 'file_mount_path'), "revision_info missing file_mount_path"
-                        print(f"Revision: {revision_info.revision_id}, Model: {revision_info.model_id}, Path: {revision_info.file_mount_path}")
+                        if i < 3:  # 只打印前3个版本的简要信息
+                            print(f"Revision {i+1}: {revision_info.revision_id[:8]}... -> {revision_info.file_mount_path}")
+                        elif i == 3:
+                            print(f"... and {len(body.revision_infos) - 3} more revision paths")
                 
                 # 检查未找到的版本ID
                 if hasattr(body, 'not_found_ids'):
@@ -1188,7 +1341,17 @@ class TestModelRepo:
             )
 
             print(f"Status: {status}")
-            print(f"Body: {body}")
+            if body is not None:
+                if hasattr(body, 'models') and isinstance(body.models, list):
+                    print(f"Body: Found {len(body.models)} models")
+                elif hasattr(body, 'revisions') and isinstance(body.revisions, list):
+                    print(f"Body: Found {len(body.revisions)} revisions")
+                elif hasattr(body, 'quota_usages') and isinstance(body.quota_usages, list):
+                    print(f"Body: Found {len(body.quota_usages)} quota usage records")
+                else:
+                    print(f"Body: {type(body).__name__} response")
+            else:
+                print("Body: None")
 
             # 处理可能的权限错误
             if status == 403:
@@ -1201,7 +1364,13 @@ class TestModelRepo:
                     headers=full_header
                 )
                 print(f"Retry Status: {status}")
-                print(f"Retry Body: {body}")
+                if body is not None:
+                    if hasattr(body, 'models') and isinstance(body.models, list):
+                        print(f"Retry Body: Found {len(body.models)} models")
+                    else:
+                        print(f"Retry Body: {type(body).__name__} response")
+                else:
+                    print("Retry Body: None")
 
             if status == 200:
                 assert body is not None
@@ -1210,9 +1379,12 @@ class TestModelRepo:
                     print(f"Found {len(body.models)} models")
                     
                     # 简单验证模型结构
-                    for model in body.models:
+                    for i, model in enumerate(body.models):
                         if hasattr(model, 'owner_type'):
-                            print(f"Model {getattr(model, 'name', 'unknown')}: owner_type={model.owner_type}")
+                            if i < 3:  # 只打印前3个模型的简要信息
+                                print(f"Model {i+1}: {getattr(model, 'name', 'unknown')} (owner_type={model.owner_type})")
+                            elif i == 3:
+                                print(f"... and {len(body.models) - 3} more models")
                 else:
                     print("Response structure not as expected")
             else:
@@ -1228,7 +1400,17 @@ class TestModelRepo:
             )
 
             print(f"Status: {status}")
-            print(f"Body: {body}")
+            if body is not None:
+                if hasattr(body, 'models') and isinstance(body.models, list):
+                    print(f"Body: Found {len(body.models)} models")
+                elif hasattr(body, 'revisions') and isinstance(body.revisions, list):
+                    print(f"Body: Found {len(body.revisions)} revisions")
+                elif hasattr(body, 'quota_usages') and isinstance(body.quota_usages, list):
+                    print(f"Body: Found {len(body.quota_usages)} quota usage records")
+                else:
+                    print(f"Body: {type(body).__name__} response")
+            else:
+                print("Body: None")
 
             if status == 200:
                 assert body is not None
@@ -1261,10 +1443,13 @@ class TestModelRepo:
         """
         print(f"Validating {len(models)} models for scope: {expected_scope}")
         
-        for model in models:
+        for i, model in enumerate(models):
             if hasattr(model, 'owner_type'):
                 owner_type = model.owner_type
-                print(f"Model {getattr(model, 'name', 'unknown')}: owner_type={owner_type}")
+                if i < 3:  # 只打印前3个模型的简要信息
+                    print(f"Model {i+1}: {getattr(model, 'name', 'unknown')} (owner_type={owner_type})")
+                elif i == 3:
+                    print(f"... and {len(models) - 3} more models")
                 
                 # 验证模型类型是否符合权限范围（测试环境中放宽限制）
                 if expected_scope == "platform":
@@ -1356,7 +1541,17 @@ class TestModelRepo:
                 )
                 
                 print(f"Status: {status}")
-                print(f"Body: {body}")
+                if body is not None:
+                    if hasattr(body, 'models') and isinstance(body.models, list):
+                        print(f"Body: Found {len(body.models)} models")
+                    elif hasattr(body, 'revisions') and isinstance(body.revisions, list):
+                        print(f"Body: Found {len(body.revisions)} revisions")
+                    elif hasattr(body, 'quota_usages') and isinstance(body.quota_usages, list):
+                        print(f"Body: Found {len(body.quota_usages)} quota usage records")
+                    else:
+                        print(f"Body: {type(body).__name__} response")
+                else:
+                    print("Body: None")
                 
                 # 处理可能的权限错误
                 if status == 403:
@@ -1370,9 +1565,12 @@ class TestModelRepo:
                         print(f"Found {len(body.models)} models with owner_type={owner_type}")
                         
                         # 验证所有返回的模型都是指定类型
-                        for model in body.models:
+                        for i, model in enumerate(body.models):
                             if hasattr(model, 'owner_type'):
-                                print(f"✓ Model {getattr(model, 'name', 'unknown')}: owner_type={model.owner_type}")
+                                if i < 3:  # 只打印前3个模型的简要信息
+                                    print(f"✓ Model {i+1}: {getattr(model, 'name', 'unknown')} (owner_type={model.owner_type})")
+                                elif i == 3:
+                                    print(f"... and {len(body.models) - 3} more models")
                     else:
                         print("Response structure not as expected")
                 else:
@@ -1390,7 +1588,17 @@ class TestModelRepo:
             )
             
             print(f"Status: {status}")
-            print(f"Body: {body}")
+            if body is not None:
+                if hasattr(body, 'models') and isinstance(body.models, list):
+                    print(f"Body: Found {len(body.models)} models")
+                elif hasattr(body, 'revisions') and isinstance(body.revisions, list):
+                    print(f"Body: Found {len(body.revisions)} revisions")
+                elif hasattr(body, 'quota_usages') and isinstance(body.quota_usages, list):
+                    print(f"Body: Found {len(body.quota_usages)} quota usage records")
+                else:
+                    print(f"Body: {type(body).__name__} response")
+            else:
+                print("Body: None")
             
             if status in [200, 201, 204]:
                 assert body is not None
@@ -1399,9 +1607,12 @@ class TestModelRepo:
                     print(f"Found {len(body.models)} models with combined owner types")
                     
                     # 验证所有返回的模型都是指定类型之一
-                    for model in body.models:
+                    for i, model in enumerate(body.models):
                         if hasattr(model, 'owner_type'):
-                            print(f"✓ Model {getattr(model, 'name', 'unknown')}: owner_type={model.owner_type}")
+                            if i < 3:  # 只打印前3个模型的简要信息
+                                print(f"✓ Model {i+1}: {getattr(model, 'name', 'unknown')} (owner_type={model.owner_type})")
+                            elif i == 3:
+                                print(f"... and {len(body.models) - 3} more models")
                 else:
                     print("Response structure not as expected")
             else:
@@ -1413,5 +1624,285 @@ class TestModelRepo:
 
         except Exception as e:
             print(f"Error in test_list_models_owner_type_filtering_simple: {e}")
+            traceback.print_exc()
+            raise
+
+
+    @pytest.mark.smoke
+    @pytest.mark.regression
+    def test_get_model_revision_quota_usage(self, ctx):
+        """测试获取模型版本配额占用情况接口"""
+        try:
+            print("Starting BatchGetModelRevisionQuotaUsages test...")
+
+            # 构建认证头
+            basic_auth_header = header.get_basic_auth_header("admin", "admin")
+
+            # 添加组织ID和项目ID到header
+            request_header = header.get_request_header(
+                organization="a1b2c3d4-e5f6-4890-abcd-ef1234567890",
+                project="b2c3d4e5-f6a7-4891-bcde-f23456789012"
+            )
+
+            # 合并认证头和请求头
+            full_header = {**basic_auth_header, **request_header}
+
+            # 获取PlatformCenter服务器的HTTP客户端并启动服务
+            print("Getting PlatformCenter server...")
+            platform_server = ctx.grpc_server("PlatformCenter")
+            print(f"Platform server: {platform_server}")
+
+            # 启动 PlatformCenter 服务
+            print("Starting PlatformCenter service...")
+            platform_server.start()
+            print("PlatformCenter service started successfully")
+
+            print("Getting HTTP client...")
+            client = platform_server.client(endpoint="restful")
+            print("HTTP client obtained successfully")
+
+            # 测试获取模型版本配额占用情况
+            print("\n=== Test: Get Model Revision Quota Usage ===")
+            status, _, body = client.get(
+                "/api/v2/model-revisions/quota-usage",
+                headers=full_header
+            )
+
+            print(f"Status: {status}")
+            if body is not None:
+                if hasattr(body, 'models') and isinstance(body.models, list):
+                    print(f"Body: Found {len(body.models)} models")
+                elif hasattr(body, 'revisions') and isinstance(body.revisions, list):
+                    print(f"Body: Found {len(body.revisions)} revisions")
+                elif hasattr(body, 'quota_usages') and isinstance(body.quota_usages, list):
+                    print(f"Body: Found {len(body.quota_usages)} quota usage records")
+                else:
+                    print(f"Body: {type(body).__name__} response")
+            else:
+                print("Body: None")
+
+            # 验证响应状态
+            assert status == 200, (
+                f"Expected 200 but got {status}. Response: {body}"
+            )
+
+            # 验证响应结构
+            assert body is not None, "Response body should not be None"
+            assert hasattr(body, 'quota_usages'), "Response should have quota_usages field"
+            assert isinstance(body.quota_usages, list), "quota_usages should be a list"
+
+            print(f"Found {len(body.quota_usages)} quota usage records")
+
+            # 验证每个配额占用记录的结构 - 只需要验证每个revision有total_size
+            for i, usage in enumerate(body.quota_usages):
+                # 验证必要字段
+                assert hasattr(usage, 'revision_id'), f"Quota usage {i+1} should have revision_id"
+                assert hasattr(usage, 'model_id'), f"Quota usage {i+1} should have model_id"
+                assert hasattr(usage, 'total_size'), f"Quota usage {i+1} should have total_size"
+
+                # 验证字段类型
+                assert isinstance(usage.revision_id, str), f"revision_id should be string, got {type(usage.revision_id)}"
+                assert isinstance(usage.model_id, str), f"model_id should be string, got {type(usage.model_id)}"
+                # total_size可能是int或str类型（JSON序列化大整数时可能转为字符串）
+                assert isinstance(usage.total_size, (int, str)), f"total_size should be int or str, got {type(usage.total_size)}"
+
+                # 验证total_size非负，单位字节
+                if isinstance(usage.total_size, str):
+                    try:
+                        total_size_int = int(usage.total_size)
+                        assert total_size_int >= 0, f"total_size should be non-negative, got {total_size_int}"
+                    except ValueError:
+                        assert False, f"total_size string should be convertible to int, got {usage.total_size}"
+                else:
+                    assert usage.total_size >= 0, f"total_size should be non-negative, got {usage.total_size}"
+
+                # 只打印汇总信息，不打印每个记录的详情
+                if i < 3:  # 只打印前3个记录的简要信息
+                    print(f"  - Revision {i+1}: {usage.revision_id[:8]}... (Size: {usage.total_size} bytes)")
+                elif i == 3:
+                    print(f"  - ... and {len(body.quota_usages) - 3} more quota usage records")
+
+            print("✓ BatchGetModelRevisionQuotaUsages test passed")
+
+        except Exception as e:
+            print(f"BatchGetModelRevisionQuotaUsages test failed with exception: {e}")
+            traceback.print_exc()
+            raise
+
+
+    @pytest.mark.smoke
+    @pytest.mark.regression
+    def test_delete_user_models_in_projects(self, ctx):
+        """测试DeleteUserModelsInProjects接口
+    
+        基于03-models.sql中的测试数据，测试删除用户在指定项目中的模型功能
+        """
+        try:
+            print("Starting DeleteUserModelsInProjects test...")
+
+            # 获取PlatformCenter服务器的gRPC客户端并启动服务
+            print("Getting PlatformCenter server...")
+            platform_server = ctx.grpc_server("PlatformCenter")
+            print(f"Platform server: {platform_server}")
+
+            # 启动 PlatformCenter 服务
+            print("Starting PlatformCenter service...")
+            platform_server.start()
+            print("PlatformCenter service started successfully")
+
+            print("Getting gRPC client...")
+            client = platform_server.client(endpoint="grpc", service="ModelService")
+            print("gRPC client obtained successfully")
+
+            # 导入必要的 protobuf 模块
+            import aipilot.v2.platformcenter.modelrepo.messages_pb2 as messages_pb2
+            import aipilot.v2.common.header_pb2 as header_pb2
+
+            # 构建请求头 - 使用 Basic 认证
+            request_header = header_pb2.Header(
+                user=header_pb2.User(id=1),  # admin用户
+                token="Basic YWRtaW46YWRtaW4=",  # admin:admin的base64编码
+                context=header_pb2.Context(
+                    organization_id="a1b2c3d4-e5f6-4890-abcd-ef1234567890",
+                    project_id="b2c3d4e5-f6a7-4891-bcde-f23456789012"
+                )
+            )
+
+            # 测试1: 删除用户7在项目b2c3d4e5-f6a7-4891-bcde-f23456789012中的模型
+            print("\n=== Test 1: Delete User 7 Models in Project ===")
+            request = messages_pb2.DeleteUserModelsInProjectsRequest(
+                header=request_header,
+                user_id=7,
+                project_ids=["b2c3d4e5-f6a7-4891-bcde-f23456789012"]
+            )
+
+            print(f"Request: user_id={request.user_id}, project_ids={request.project_ids}")
+            
+            # 调用 gRPC 接口
+            response = client.DeleteUserModelsInProjects(request)
+            
+            print(f"Response: all_success={response.all_success}")
+            print(f"Response: failures count={len(response.failures)}")
+            
+            if response.failures:
+                for i, failure in enumerate(response.failures):
+                    if i < 3:  # 只打印前3个失败记录
+                        print(f"  - Failure {i+1}: {failure.id[:8]}... - {failure.error_message}")
+                    elif i == 3:
+                        print(f"  - ... and {len(response.failures) - 3} more failures")
+                        break
+
+            # 验证响应
+            assert hasattr(response, 'all_success'), "Response should have all_success field"
+            assert hasattr(response, 'failures'), "Response should have failures field"
+            
+            # 检查failures字段类型 - 可能是protobuf的repeated字段
+            print(f"Response type: {type(response)}")
+            print(f"All success: {response.all_success}")
+            print(f"Failures type: {type(response.failures)}")
+            print(f"Failures value: {response.failures}")
+            
+            # 对于protobuf的repeated字段，使用hasattr检查
+            if hasattr(response.failures, '__iter__'):
+                failures_list = list(response.failures)
+                print(f"Failures as list: {failures_list}")
+            else:
+                print(f"Failures is not iterable: {response.failures}")
+            
+            print("✓ Test 1: Delete User 7 Models in Project completed")
+
+            # 测试2: 删除用户8在多个项目中的模型
+            print("\n=== Test 2: Delete User 8 Models in Multiple Projects ===")
+            request = messages_pb2.DeleteUserModelsInProjectsRequest(
+                header=request_header,
+                user_id=8,
+                project_ids=[
+                    "f6a7b8c9-d0e1-4f23-abcd-ef1234567890",
+                    "1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
+                ]
+            )
+
+            print(f"Request: user_id={request.user_id}, project_ids={request.project_ids}")
+            
+            # 调用 gRPC 接口
+            response = client.DeleteUserModelsInProjects(request)
+            
+            print(f"Response: all_success={response.all_success}")
+            print(f"Response: failures count={len(response.failures)}")
+            
+            if response.failures:
+                for i, failure in enumerate(response.failures):
+                    if i < 3:  # 只打印前3个失败记录
+                        print(f"  - Failure {i+1}: {failure.id[:8]}... - {failure.error_message}")
+                    elif i == 3:
+                        print(f"  - ... and {len(response.failures) - 3} more failures")
+                        break
+
+            # 验证响应
+            assert hasattr(response, 'all_success'), "Response should have all_success field"
+            assert hasattr(response, 'failures'), "Response should have failures field"
+            
+            # 检查failures字段类型 - 可能是protobuf的repeated字段
+            print(f"Test 2 - Response type: {type(response)}")
+            print(f"Test 2 - All success: {response.all_success}")
+            print(f"Test 2 - Failures type: {type(response.failures)}")
+            print(f"Test 2 - Failures value: {response.failures}")
+            
+            # 对于protobuf的repeated字段，使用hasattr检查
+            if hasattr(response.failures, '__iter__'):
+                failures_list = list(response.failures)
+                print(f"Test 2 - Failures as list: {failures_list}")
+            else:
+                print(f"Test 2 - Failures is not iterable: {response.failures}")
+            
+            print("✓ Test 2: Delete User 8 Models in Multiple Projects completed")
+
+            # 测试3: 删除不存在的用户模型（应该返回空结果）
+            print("\n=== Test 3: Delete Non-existent User Models ===")
+            request = messages_pb2.DeleteUserModelsInProjectsRequest(
+                header=request_header,
+                user_id=999,  # 不存在的用户ID
+                project_ids=["b2c3d4e5-f6a7-4891-bcde-f23456789012"]
+            )
+
+            print(f"Request: user_id={request.user_id}, project_ids={request.project_ids}")
+            
+            # 调用 gRPC 接口
+            response = client.DeleteUserModelsInProjects(request)
+            
+            print(f"Response: all_success={response.all_success}")
+            print(f"Response: failures count={len(response.failures)}")
+            
+            if response.failures:
+                for i, failure in enumerate(response.failures):
+                    if i < 3:  # 只打印前3个失败记录
+                        print(f"  - Failure {i+1}: {failure.id[:8]}... - {failure.error_message}")
+                    elif i == 3:
+                        print(f"  - ... and {len(response.failures) - 3} more failures")
+                        break
+
+            # 验证响应
+            assert hasattr(response, 'all_success'), "Response should have all_success field"
+            assert hasattr(response, 'failures'), "Response should have failures field"
+            
+            # 检查failures字段类型 - 可能是protobuf的repeated字段
+            print(f"Test 3 - Response type: {type(response)}")
+            print(f"Test 3 - All success: {response.all_success}")
+            print(f"Test 3 - Failures type: {type(response.failures)}")
+            print(f"Test 3 - Failures value: {response.failures}")
+            
+            # 对于protobuf的repeated字段，使用hasattr检查
+            if hasattr(response.failures, '__iter__'):
+                failures_list = list(response.failures)
+                print(f"Test 3 - Failures as list: {failures_list}")
+            else:
+                print(f"Test 3 - Failures is not iterable: {response.failures}")
+            
+            print("✓ Test 3: Delete Non-existent User Models completed")
+
+            print("\n=== All DeleteUserModelsInProjects tests completed! ===")
+
+        except Exception as e:
+            print(f"DeleteUserModelsInProjects test failed with exception: {e}")
             traceback.print_exc()
             raise

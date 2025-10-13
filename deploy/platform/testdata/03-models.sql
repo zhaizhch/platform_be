@@ -2252,7 +2252,7 @@ output = model.generate(tokenizer.encode(input_text))
 ## 许可证
 MIT
 ',  -- readme
-    'AVAILABLE',                       -- state
+    'UNAVAILABLE',                     -- state (专门用于redownload测试)
     '2025-01-20T10:00:00.000000+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
     '2025-01-20T10:00:00.000000+00:00'::TIMESTAMP WITH TIME ZONE,  -- updated_at
     NULL,                                     -- deleted_at
