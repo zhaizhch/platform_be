@@ -1693,3 +1693,650 @@ func (vm *versionManager) cleanupDirectories(
 	// TODO: wy Implement DeleteDirectories worker client call
 	log.Infof("Would call workerclient.DeleteDirectories to cleanup directories")
 }
+
+// FileSizeCallback handles the file size statistics callback from worker
+// Updates version status to QuotaPending, then calls quotamanager to deduct quota
+func (vm *versionManager) FileSizeCallback(
+	ctx context.Context,
+	request *FileSizeCallbackRequest,
+) error {
+	logger := trace.GetLogger(ctx)
+
+	datasetID := request.DatasetID
+	versionID := request.VersionID
+
+	// The Type is already DatasetImportMethod
+	importMethod := request.Type
+
+	logger.Infof("Handling file size callback for dataset %s, version %s, type %s, total size %d",
+		datasetID.String(), versionID.String(), importMethod, request.TotalSize)
+
+	// Get version to update status
+	version, err := vm.versionRepo.GetByID(ctx, vm.db, versionID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return NewErrNotFound("version", versionID.String())
+		}
+		return NewErrInternal(fmt.Errorf("failed to get version: %w", err))
+	}
+
+	// Verify that the version belongs to the dataset
+	if version.DatasetID != datasetID {
+		return NewErrValidation("version", "version does not belong to the specified dataset")
+	}
+
+	// Update version size and status to QuotaPending
+	version.TotalSizeBytes = &request.TotalSize
+	version.Status = types.DatasetVersionStateQuotaPending
+	version.StoragePath = request.StoragePath
+	if err := vm.versionRepo.Update(ctx, vm.db, version); err != nil {
+		return NewErrInternal(err)
+	}
+
+	// TODO: wy Call quotamanager to deduct quota
+
+	// Determine final status based on type and size
+	var finalStatus types.DatasetVersionState
+	switch importMethod {
+	case types.DatasetImportMethodManualUpload:
+		// For manual_copy type: if size > 0, update status to Available
+		if request.TotalSize > 0 {
+			finalStatus = types.DatasetVersionStateAvailable
+		} else {
+			finalStatus = types.DatasetVersionStateCompleteFailed
+		}
+	case types.DatasetImportMethodPreprocess:
+		//  For preprocess type: always update status to CompleteFailed, since only failed job version go this way
+		finalStatus = types.DatasetVersionStateCompleteFailed
+	default:
+		finalStatus = types.DatasetVersionStateCompleteFailed
+	}
+
+	// Update version status to final state
+	version.Status = finalStatus
+	if err := vm.versionRepo.Update(ctx, vm.db, version); err != nil {
+		return NewErrInternal(err)
+	}
+
+	logger.Infof("File size callback processed successfully for dataset %s, version %s. Final status: %s",
+		datasetID.String(), versionID.String(), finalStatus)
+
+	return nil
+}
+
+// handleImportMethod handles different import methods and returns the created version ID
+func (vm *versionManager) handleImportMethod(
+	ctx context.Context,
+	header *pbcommon.Header,
+	datasetID types.UUID,
+	requestVersion *api.DatasetVersion,
+) (*types.UUID, error) {
+	switch requestVersion.ImportMethod {
+	case types.DatasetImportMethodSaveAs:
+		return vm.handleSaveAsImport(ctx, header, datasetID, requestVersion)
+	case types.DatasetImportMethodManualUpload:
+		// Handle manual copy import method
+		versionID, err := vm.handleManualCopyImport(ctx, header, datasetID, requestVersion)
+		if err != nil {
+			return nil, err
+		}
+		return versionID, nil
+	case types.DatasetImportMethodUpload:
+		// These methods create database records directly
+		return vm.createVersionRecord(ctx, datasetID, requestVersion)
+	default:
+		return nil, NewErrValidation(
+			"import_method",
+			fmt.Sprintf("unsupported import method: %s", requestVersion.ImportMethod),
+		)
+	}
+}
+
+// createVersionRecord creates version record in database for UPLOAD import methods
+func (vm *versionManager) createVersionRecord(
+	ctx context.Context,
+	datasetID types.UUID,
+	requestVersion *api.DatasetVersion,
+) (*types.UUID, error) {
+	log := trace.GetLogger(ctx)
+
+	var versionID types.UUID
+	err := vm.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Create a version source record
+		versionSource := &api.DatasetVersionSource{
+			FileStoragePath: "",
+		}
+		if err := vm.versionSourceRepo.Create(ctx, tx, versionSource); err != nil {
+			log.Errorf("Failed to create version source: %v", err)
+			return NewErrInternal(fmt.Errorf("failed to create version source: %w", err))
+		}
+
+		// Create a new version record
+		newVersion := &api.DatasetVersion{
+			DatasetID:      datasetID,
+			Name:           requestVersion.Name,
+			Description:    requestVersion.Description,
+			InputSizeBytes: requestVersion.InputSizeBytes,
+			Status:         types.DatasetVersionStateEmpty, // Set to empty state
+			ImportMethod:   requestVersion.ImportMethod,
+			StoragePath:    requestVersion.StoragePath,
+			SourceID:       versionSource.ID,
+		}
+
+		// Create version record
+		if err := vm.versionRepo.Create(ctx, tx, newVersion); err != nil {
+			// Check for unique constraint violation
+			if errors.Is(err, gorm.ErrDuplicatedKey) {
+				log.Errorf("Unique constraint violation when creating dataset version: %v", err)
+				return NewErrAlreadyExists("dataset version")
+			}
+			log.Errorf("Failed to create version: %v", err)
+			return NewErrInternal(fmt.Errorf("failed to create version: %w", err))
+		}
+
+		versionID = newVersion.ID
+		return nil
+	})
+	if err != nil {
+		log.Errorf("Transaction failed: %v", err)
+		return nil, err
+	}
+
+	log.Infof(
+		"Version record created successfully for import method %s: version_id=%s",
+		requestVersion.ImportMethod,
+		versionID,
+	)
+	return &versionID, nil
+}
+
+// handleSaveAsImport handles SAVE_AS import method workflow
+func (vm *versionManager) handleSaveAsImport(
+	ctx context.Context,
+	header *pbcommon.Header,
+	datasetID types.UUID,
+	requestVersion *api.DatasetVersion,
+) (*types.UUID, error) {
+	log := trace.GetLogger(ctx)
+	log.Infof("Starting SAVE_AS import workflow for dataset %s", datasetID.String())
+
+	// Validate storage path for SAVE_AS
+	if requestVersion.SaveasStoragePath == "" {
+		return nil, NewErrValidation("saveas_storage_path", "saveas_storage_path is required for SAVE_AS import method")
+	}
+
+	// Get directory size from source path
+	dirSizeResp, err := vm.getDirectorySize(ctx, header, requestVersion.SaveasStoragePath)
+	if err != nil {
+		return nil, err
+	}
+
+	// Create data directories
+	createDirResp, sourceID, versionID, err := vm.createDataDirectories(ctx, header, datasetID, log)
+	if err != nil {
+		return nil, err
+	}
+
+	// Create version and version source in database
+	versionID, version, err := vm.createSaveAsVersion(
+		ctx,
+		datasetID,
+		requestVersion,
+		dirSizeResp,
+		createDirResp,
+		sourceID,
+		versionID,
+		log,
+	)
+	if err != nil {
+		vm.cleanupDirectories(ctx, header, createDirResp.StoragePath, createDirResp.SoftLinkPath)
+		return nil, err
+	}
+
+	// Handle quota deduction
+	if err := vm.handleSaveAsQuota(ctx, header, version, dirSizeResp, log); err != nil {
+		vm.cleanupVersionAndDirectories(ctx, header, version, createDirResp.StoragePath, createDirResp.SoftLinkPath)
+		return nil, err
+	}
+
+	// Complete the saveas process
+	if err := vm.completeSaveAsProcess(ctx, version, requestVersion, createDirResp, dirSizeResp, log); err != nil {
+		return nil, err
+	}
+
+	log.Infof("Version %s SAVE_AS workflow completed successfully, status: AVAILABLE", versionID.String())
+	return &versionID, nil
+}
+
+// getDirectorySize gets the directory size from the source path
+func (vm *versionManager) getDirectorySize(
+	ctx context.Context,
+	header *pbcommon.Header,
+	storagePath string,
+) (*workerclient.DirectorySizeResult, error) {
+	log := trace.GetLogger(ctx)
+	log.Infof("Step 1: Getting directory size from source path: %s", storagePath)
+	dirSizeResp, err := workerclient.GetDirectorySize(ctx, header, storagePath)
+	if err != nil {
+		log.Errorf("Failed to get directory size: %v", err)
+		return nil, NewErrInternal(fmt.Errorf("failed to get directory size: %w", err))
+	}
+
+	log.Infof("Directory size obtained: %d bytes, %d files", dirSizeResp.TotalSize, dirSizeResp.FileCount)
+	return dirSizeResp, nil
+}
+
+// createDataDirectories creates data directory and soft link directory
+func (vm *versionManager) createDataDirectories(
+	ctx context.Context,
+	header *pbcommon.Header,
+	datasetID types.UUID,
+	log *zap.SugaredLogger,
+) (createDirResp *workerclient.CreateDirectoryResult, sourceID types.UUID, versionID types.UUID, err error) {
+	// Call worker to create data directory and soft link directory (fake)
+	sourceID = types.NewUUID()
+	versionID = types.NewUUID()
+	userID, orgUUID, projectUUID, _ := types.GetHeaderInfo(header)
+
+	// Convert userID to string properly
+	userIDStr := strconv.FormatInt(userID, 10)
+	softLinkRelativePath := fmt.Sprintf(
+		"/%s/%s/%s/%s/%s",
+		orgUUID.String(),
+		projectUUID.String(),
+		userIDStr,
+		datasetID.String(),
+		versionID.String(),
+	)
+
+	log.Infof("Step 2: Creating data directory and soft link directory")
+	createDirResp, err = workerclient.CreateDataDirectories(ctx, header, sourceID, softLinkRelativePath)
+	if err != nil {
+		log.Errorf("Failed to create data directories: %v", err)
+		return nil, types.UUID{}, types.UUID{}, NewErrInternal(fmt.Errorf("failed to create data directories: %w", err))
+	}
+
+	log.Infof(
+		"Data directories created successfully: data_path=%s, softlink_path=%s",
+		createDirResp.StoragePath,
+		createDirResp.SoftLinkPath,
+	)
+
+	return createDirResp, sourceID, versionID, nil
+}
+
+// createSaveAsVersion creates version and version source in database
+func (vm *versionManager) createSaveAsVersion(
+	ctx context.Context,
+	datasetID types.UUID,
+	requestVersion *api.DatasetVersion,
+	dirSizeResp *workerclient.DirectorySizeResult,
+	createDirResp *workerclient.CreateDirectoryResult,
+	sourceID types.UUID,
+	versionID types.UUID,
+	log *zap.SugaredLogger,
+) (createdVersionID types.UUID, version *api.DatasetVersion, err error) {
+	targetDataPath := createDirResp.StoragePath
+
+	// Create version and versionSource in database first
+	err = vm.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Create a version source record
+		versionSource := &api.DatasetVersionSource{
+			BaseModel: types.BaseModel{
+				ID:        sourceID,
+				CreatedAt: time.Now(),
+				UpdatedAt: time.Now(),
+			},
+			FileStoragePath: targetDataPath,
+		}
+		if err := vm.versionSourceRepo.Create(ctx, tx, versionSource); err != nil {
+			log.Errorf("Failed to create version source: %v", err)
+			return NewErrInternal(fmt.Errorf("failed to create version source: %w", err))
+		}
+
+		// Create a new version record
+		newVersion := &api.DatasetVersion{
+			BaseModel: types.BaseModel{
+				ID:        versionID,
+				CreatedAt: time.Now(),
+				UpdatedAt: time.Now(),
+			},
+			DatasetID:         datasetID,
+			Name:              requestVersion.Name,
+			Description:       requestVersion.Description,
+			TotalSizeBytes:    &dirSizeResp.TotalSize,
+			Status:            types.DatasetVersionStateQuotaPending,
+			ImportMethod:      requestVersion.ImportMethod,
+			StoragePath:       createDirResp.SoftLinkPath,
+			SourceID:          versionSource.ID,
+			SaveasStoragePath: requestVersion.SaveasStoragePath,
+		}
+
+		// Create version record
+		if err := vm.versionRepo.Create(ctx, tx, newVersion); err != nil {
+			// Check for unique constraint violation
+			if errors.Is(err, gorm.ErrDuplicatedKey) {
+				log.Errorf("Unique constraint violation when creating dataset version: %v", err)
+				return NewErrAlreadyExists("dataset version")
+			}
+			log.Errorf("Failed to create version: %v", err)
+			return NewErrInternal(fmt.Errorf("failed to create version: %w", err))
+		}
+
+		// Update the versionID variable with the created version's ID
+		versionID = newVersion.ID
+		return nil
+	})
+	if err != nil {
+		log.Errorf("Transaction failed: %v", err)
+		return types.UUID{}, nil, err
+	}
+
+	log.Infof("Version record created successfully: version_id=%s", versionID)
+
+	// Get the created version for further processing
+	version, err = vm.versionRepo.GetByID(ctx, vm.db, versionID)
+	if err != nil {
+		log.Errorf("Failed to get created version: %v", err)
+		return types.UUID{}, nil, NewErrInternal(fmt.Errorf("failed to get created version: %w", err))
+	}
+
+	createdVersionID = versionID
+	return createdVersionID, version, nil
+}
+
+// handleSaveAsQuota handles quota deduction for SAVE_AS import
+func (vm *versionManager) handleSaveAsQuota(
+	ctx context.Context,
+	header *pbcommon.Header,
+	version *api.DatasetVersion,
+	dirSizeResp *workerclient.DirectorySizeResult,
+	log *zap.SugaredLogger,
+) error {
+	// Call quota manager (fake) to deduct quota
+	log.Infof("Step 4: Calling quota manager to deduct quota")
+	quotaSuccess, err := qmclient.QuotaDeduction(ctx, header, version.ID, dirSizeResp.TotalSize, false)
+	if err != nil {
+		log.Errorf("Quota deduction failed: %v", err)
+		return NewErrInternal(fmt.Errorf("quota deduction failed: %w", err))
+	}
+
+	if !quotaSuccess {
+		log.Errorf("Quota deduction failed for version %s", version.ID.String())
+		return NewErrQuotaNotEnough("insufficient storage quota")
+	}
+
+	// Update status to EMPTY after successful quota deduction
+	log.Infof("Step 5: Updating status to EMPTY after successful quota deduction")
+	version.Status = types.DatasetVersionStateEmpty
+	if err := vm.versionRepo.Update(ctx, vm.db, version); err != nil {
+		log.Errorf("Failed to update version status to empty: %v", err)
+		return NewErrInternal(fmt.Errorf("failed to update version status to empty: %w", err))
+	}
+
+	log.Infof("Version %s quota deduction successful, status updated to EMPTY", version.ID.String())
+	return nil
+}
+
+// completeSaveAsProcess completes the saveas process
+func (vm *versionManager) completeSaveAsProcess(
+	ctx context.Context,
+	version *api.DatasetVersion,
+	requestVersion *api.DatasetVersion,
+	createDirResp *workerclient.CreateDirectoryResult,
+	dirSizeResp *workerclient.DirectorySizeResult,
+	log *zap.SugaredLogger,
+) error {
+	targetDataPath := createDirResp.StoragePath
+
+	// Call worker to saveas data (fake)
+	log.Infof("Calling worker to saveas data from %s to %s", requestVersion.StoragePath, targetDataPath)
+
+	// TODO: wy Implement SaveAsData worker client call
+	saveAsResp := &workerclient.CompleteUploadResponse{
+		Status:      "success",
+		TotalSize:   dirSizeResp.TotalSize,
+		FileCount:   dirSizeResp.FileCount,
+		StoragePath: targetDataPath,
+		SoftLink:    createDirResp.SoftLinkPath,
+	}
+
+	// Log the saveAsResp object for debugging
+	log.Infof("Get worker saveAsResp: %+v", saveAsResp)
+
+	if saveAsResp.Status != "success" {
+		log.Errorf("Worker returned error status for saveas: %s", saveAsResp.Status)
+		// Update status to COMPLETE_FAILED
+		version.Status = types.DatasetVersionStateCompleteFailed
+		if updateErr := vm.versionRepo.Update(ctx, vm.db, version); updateErr != nil {
+			log.Errorf("Failed to update version status to complete failed: %v", updateErr)
+		}
+		return NewErrInternal(fmt.Errorf("worker saveas operation failed with status: %s", saveAsResp.Status))
+	}
+
+	// Update status to AVAILABLE after successful saveas
+	log.Infof("Step 7: Updating status to AVAILABLE after successful saveas")
+	version.Status = types.DatasetVersionStateAvailable
+	if err := vm.versionRepo.Update(ctx, vm.db, version); err != nil {
+		log.Errorf("Failed to update version status to available: %v", err)
+		return NewErrInternal(fmt.Errorf("failed to update version status to available: %w", err))
+	}
+
+	return nil
+}
+
+// handleManualCopyImport handles MANUAL_UPLOAD import method workflow
+func (vm *versionManager) handleManualCopyImport(
+	ctx context.Context,
+	header *pbcommon.Header,
+	datasetID types.UUID,
+	requestVersion *api.DatasetVersion,
+) (*types.UUID, error) {
+	log := trace.GetLogger(ctx)
+	log.Infof("Starting MANUAL_UPLOAD import workflow for dataset %s", datasetID.String())
+
+	// Create data directories
+	createDirResp, sourceID, _, err := vm.createDataDirectories(ctx, header, datasetID, log)
+	if err != nil {
+		return nil, err
+	}
+
+	// Create version and version source in database
+	createdVersionID, version, err := vm.createManualCopyVersion(
+		ctx,
+		datasetID,
+		requestVersion,
+		createDirResp,
+		sourceID,
+		log,
+	)
+	if err != nil {
+		vm.cleanupDirectories(ctx, header, createDirResp.StoragePath, createDirResp.SoftLinkPath)
+		return nil, err
+	}
+
+	// Handle quota deduction
+	if err := vm.handleManualCopyQuota(ctx, header, version, createdVersionID); err != nil {
+		vm.cleanupVersionAndDirectories(ctx, header, version, createDirResp.StoragePath, createDirResp.SoftLinkPath)
+		return nil, err
+	}
+
+	// Handle ticket processing
+	if err := vm.handleManualCopyTicket(ctx, version, createdVersionID, log); err != nil {
+		return nil, err
+	}
+
+	log.Infof("Version %s MANUAL_UPLOAD workflow completed successfully, status: EMPTY", createdVersionID.String())
+	return &createdVersionID, nil
+}
+
+// createManualCopyVersion creates version and version source in database for manual copy
+func (vm *versionManager) createManualCopyVersion(
+	ctx context.Context,
+	datasetID types.UUID,
+	requestVersion *api.DatasetVersion,
+	createDirResp *workerclient.CreateDirectoryResult,
+	sourceID types.UUID,
+	log *zap.SugaredLogger,
+) (createdVersionID types.UUID, version *api.DatasetVersion, err error) {
+	targetDataPath := createDirResp.StoragePath
+
+	// Create version and versionSource in database first
+	var versionID types.UUID
+	err = vm.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Create a version source record
+		versionSource := &api.DatasetVersionSource{
+			BaseModel: types.BaseModel{
+				ID:        sourceID,
+				CreatedAt: time.Now(),
+				UpdatedAt: time.Now(),
+			},
+			FileStoragePath: targetDataPath,
+		}
+		if err := vm.versionSourceRepo.Create(ctx, tx, versionSource); err != nil {
+			log.Errorf("Failed to create version source: %v", err)
+			return NewErrInternal(fmt.Errorf("failed to create version source: %w", err))
+		}
+
+		// Create a new version record
+		newVersion := &api.DatasetVersion{
+			DatasetID:      datasetID,
+			Name:           requestVersion.Name,
+			Description:    requestVersion.Description,
+			InputSizeBytes: requestVersion.InputSizeBytes,
+			Status:         types.DatasetVersionStateQuotaPending,
+			ImportMethod:   requestVersion.ImportMethod,
+			StoragePath:    createDirResp.SoftLinkPath,
+			SourceID:       versionSource.ID,
+		}
+
+		// Create version record
+		if err := vm.versionRepo.Create(ctx, tx, newVersion); err != nil {
+			// Check for unique constraint violation
+			if errors.Is(err, gorm.ErrDuplicatedKey) {
+				log.Errorf("Unique constraint violation when creating dataset version: %v", err)
+				return NewErrAlreadyExists("dataset version")
+			}
+			log.Errorf("Failed to create version: %v", err)
+			return NewErrInternal(fmt.Errorf("failed to create version: %w", err))
+		}
+
+		// Update the versionID variable with the created version's ID
+		versionID = newVersion.ID
+		return nil
+	})
+	if err != nil {
+		log.Errorf("Transaction failed: %v", err)
+		return types.UUID{}, nil, err
+	}
+
+	log.Infof("Version record created successfully: version_id=%s", versionID)
+
+	// Get the created version for further processing
+	version, err = vm.versionRepo.GetByID(ctx, vm.db, versionID)
+	if err != nil {
+		log.Errorf("Failed to get created version: %v", err)
+		return types.UUID{}, nil, NewErrInternal(fmt.Errorf("failed to get created version: %w", err))
+	}
+
+	createdVersionID = versionID
+	return createdVersionID, version, nil
+}
+
+// handleManualCopyQuota handles quota deduction for manual copy import
+func (vm *versionManager) handleManualCopyQuota(
+	ctx context.Context,
+	header *pbcommon.Header,
+	version *api.DatasetVersion,
+	createdVersionID types.UUID,
+) error {
+	log := trace.GetLogger(ctx)
+	// Call quota manager (fake) to deduct quota
+	log.Infof("Calling quota manager to deduct quota")
+	// For manual copy, we'll use a placeholder size of 0 since we don't know the actual size yet
+	quotaSuccess, err := qmclient.QuotaDeduction(ctx, header, version.ID, 0, false)
+	if err != nil {
+		log.Errorf("Quota deduction failed: %v", err)
+		return NewErrInternal(fmt.Errorf("quota deduction failed: %w", err))
+	}
+
+	if !quotaSuccess {
+		log.Errorf("Quota deduction failed for version %s", createdVersionID.String())
+		return NewErrQuotaNotEnough("insufficient storage quota")
+	}
+
+	log.Infof("Updating status to Ticket_PENDING after successful quota deduction")
+	version.Status = types.DatasetVersionStateTicketPending
+	if err := vm.versionRepo.Update(ctx, vm.db, version); err != nil {
+		log.Errorf("Failed to update version status to ticket pending: %v", err)
+		return NewErrInternal(fmt.Errorf("failed to update version status to quota pending: %w", err))
+	}
+
+	log.Infof("Version %s quota deduction successful, status updated to QUOTA_PENDING", createdVersionID.String())
+	return nil
+}
+
+// handleManualCopyTicket handles ticket processing for manual copy import
+func (vm *versionManager) handleManualCopyTicket(
+	ctx context.Context,
+	version *api.DatasetVersion,
+	createdVersionID types.UUID,
+	log *zap.SugaredLogger,
+) error {
+	// TODO: wy call ticket manager to create ticket
+	ticketSuccess := true
+
+	if !ticketSuccess {
+		log.Errorf("Ticket processing failed for version %s", createdVersionID.String())
+		// Update status to COMPLETE_FAILED
+		version.Status = types.DatasetVersionStateCompleteFailed
+		if updateErr := vm.versionRepo.Update(ctx, vm.db, version); updateErr != nil {
+			log.Errorf("Failed to update version status to complete failed: %v", updateErr)
+		}
+		return NewErrInternal(fmt.Errorf("ticket processing failed for version %s", createdVersionID.String()))
+	}
+
+	// Update status to EMPTY after successful ticket processing
+	log.Infof("Step 6: Updating status to EMPTY after successful ticket processing")
+	version.Status = types.DatasetVersionStateEmpty
+	if err := vm.versionRepo.Update(ctx, vm.db, version); err != nil {
+		log.Errorf("Failed to update version status to empty: %v", err)
+		return NewErrInternal(fmt.Errorf("failed to update version status to empty: %w", err))
+	}
+
+	return nil
+}
+
+// cleanupVersionAndDirectories cleans up version record and directories when quota deduction fails
+func (vm *versionManager) cleanupVersionAndDirectories(
+	ctx context.Context,
+	header *pbcommon.Header,
+	version *api.DatasetVersion,
+	dataPath string,
+	softLinkPath string,
+) {
+	log := trace.GetLogger(ctx)
+
+	// Delete version from database
+	if deleteErr := vm.versionRepo.Delete(ctx, vm.db, version.ID); deleteErr != nil {
+		log.Errorf("Failed to delete version after quota deduction failure: %v", deleteErr)
+	}
+
+	// Clean up directories
+	vm.cleanupDirectories(ctx, header, dataPath, softLinkPath)
+}
+
+// cleanupDirectories cleans up created directories
+func (vm *versionManager) cleanupDirectories(
+	ctx context.Context,
+	header *pbcommon.Header,
+	dataPath string,
+	softLinkPath string,
+) {
+	log := trace.GetLogger(ctx)
+	_ = header
+	log.Infof("Cleaning up directories: data_path=%s, softlink_path=%s", dataPath, softLinkPath)
+
+	// TODO: wy Implement DeleteDirectories worker client call
+	log.Infof("Would call workerclient.DeleteDirectories to cleanup directories")
+}
