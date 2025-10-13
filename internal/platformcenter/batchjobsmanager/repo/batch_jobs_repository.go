@@ -11,31 +11,31 @@ import (
 	"gorm.io/gorm"
 )
 
-// batchJobsRepo 批量任务数据访问实现
+// batchJobsRepo 批处理任务数据访问实现
 type batchJobsRepo struct {
 	db *gorm.DB
 }
 
-// NewBatchJobsRepo 创建批量任务数据访问实例
+// NewBatchJobsRepo 创建批处理任务数据访问实例
 func NewBatchJobsRepo(db *gorm.DB) BatchJobsRepo {
 	return &batchJobsRepo{
 		db: db,
 	}
 }
 
-// Create 创建批量任务
+// Create 创建批处理任务
 func (r *batchJobsRepo) Create(ctx context.Context, job *entity.BatchJobsEntity) error {
 	return r.db.WithContext(ctx).Create(job).Error
 }
 
-// GetByID 根据ID获取批量任务详情
+// GetByID 根据ID获取批处理任务详情
 func (r *batchJobsRepo) GetByID(ctx context.Context, jobID types.UUID) (*entity.BatchJobsEntity, error) {
 	var job entity.BatchJobsEntity
 	err := r.db.WithContext(ctx).Where("job_id = ?", jobID).Where("deleted_at IS NULL").First(&job).Error
 	return &job, err
 }
 
-// GetByIDLite 根据ID获取批量任务的轻量级详情，只包含少量必要信息
+// GetByIDLite 根据ID获取批处理任务的轻量级详情，只包含少量必要信息
 func (r *batchJobsRepo) GetByIDLite(ctx context.Context, jobID types.UUID) (*entity.BatchJobsEntity, error) {
 	var job entity.BatchJobsEntity
 	err := r.db.WithContext(ctx).Model(&entity.BatchJobsEntity{}).
@@ -128,7 +128,7 @@ func (r *batchJobsRepo) addStatusFieldsToUpdate(updates map[string]interface{}, 
 	}
 }
 
-// Update 更新批量任务
+// Update 更新批处理任务
 func (r *batchJobsRepo) Update(ctx context.Context, job *entity.BatchJobsEntity) error {
 	// 构建需要更新的字段映射
 	updates := r.buildUpdateFields(job)
@@ -170,6 +170,17 @@ func (r *batchJobsRepo) BatchUpdateStatus(
 		if job.Status != 0 {
 			updates["status"] = job.Status
 		}
+
+		// 如果有运行结果也一并更新
+		if len(job.RunResult) > 0 {
+			updates["run_result"] = job.RunResult
+		}
+
+		// 如果有消息也一并更新
+		if job.Msg != "" {
+			updates["msg"] = job.Msg
+		}
+
 		// 添加更新时间和版本号
 		updates["updated_at"] = time.Now()
 		updates["version"] = job.Version
@@ -196,7 +207,7 @@ func (r *batchJobsRepo) BatchUpdateStatus(
 	return failedJobs, nil
 }
 
-// Delete 删除批量任务(软删除)
+// Delete 删除批处理任务(软删除)
 func (r *batchJobsRepo) Delete(ctx context.Context, jobID types.UUID) error {
 	// 使用软删除方式删除记录，更新deleted_at字段
 	result := r.db.WithContext(ctx).Model(&entity.BatchJobsEntity{}).
@@ -209,13 +220,13 @@ func (r *batchJobsRepo) Delete(ctx context.Context, jobID types.UUID) error {
 	return result.Error
 }
 
-// BatchDelete 批量删除批量任务(软删除)
+// BatchDelete 批量删除批处理任务(软删除)
 func (r *batchJobsRepo) BatchDelete(ctx context.Context, jobIDs []types.UUID) ([]types.UUID, error) {
 	if len(jobIDs) == 0 {
 		return nil, nil
 	}
 
-	// 使用软删除方式批量删除记录，更新deleted_at字段
+	// 使用软删除方式批处理删除记录，更新deleted_at字段
 	result := r.db.WithContext(ctx).Model(&entity.BatchJobsEntity{}).
 		Where("job_id IN ?", jobIDs).
 		Updates(map[string]interface{}{
@@ -250,7 +261,7 @@ func (r *batchJobsRepo) BatchDelete(ctx context.Context, jobIDs []types.UUID) ([
 	return nil, nil
 }
 
-// List 查询批量任务列表
+// List 查询批处理任务列表
 func (r *batchJobsRepo) List(
 	ctx context.Context,
 	param *data.BatchJobListQueryParams,

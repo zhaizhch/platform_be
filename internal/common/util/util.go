@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"strings"
@@ -15,6 +16,7 @@ import (
 
 	"golang.org/x/crypto/bcrypt"
 	aead "golang.org/x/crypto/chacha20poly1305"
+	"gorm.io/datatypes"
 )
 
 const BCRYPT_COST = 12
@@ -62,6 +64,20 @@ func DerefInt64(i *int64) int64 {
 		return 0
 	}
 	return *i
+}
+
+// ConvertToJSON 将任意对象转换为datatypes.JSON格式
+func ConvertToJSON(obj interface{}) (datatypes.JSON, error) {
+	if obj == nil {
+		return datatypes.JSON(nil), nil
+	}
+
+	jsonBytes, err := json.Marshal(obj)
+	if err != nil {
+		return datatypes.JSON(nil), err
+	}
+
+	return jsonBytes, nil
 }
 
 // EncryptAesCTR return aes Encrypted ciphertext

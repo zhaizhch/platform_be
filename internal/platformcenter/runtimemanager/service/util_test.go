@@ -168,7 +168,7 @@ func TestUpdateCondaFields(t *testing.T) {
 
 		update := &pb.RuntimeSpec{
 			CondaHome: "/new/conda",
-			// CondaEnvname is not set, should not be updated
+			// CondaEnv is not set, should not be updated
 		}
 
 		updateCondaFields(update, def)

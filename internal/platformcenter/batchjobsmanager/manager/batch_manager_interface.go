@@ -1,4 +1,4 @@
-// Package manager 定义批量任务管理接口
+// Package manager 定义批处理任务管理接口
 package manager
 
 import (
@@ -9,12 +9,12 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/entity"
 )
 
-// BatchJobsManagerInterface 定义批量任务管理接口
+// BatchJobsManagerInterface 定义批处理任务管理接口
 type BatchJobsManagerInterface interface {
-	// GetBatchJobDetail 根据ID获取批量任务详情
+	// GetBatchJobDetail 根据ID获取批处理任务详情
 	GetBatchJobDetail(ctx context.Context, jobID types.UUID) (*entity.BatchJobsEntity, error)
 
-	// GetBatchJobDetailLite 根据ID获取批量任务的轻量级详情，只包含状态和版本信息
+	// GetBatchJobDetailLite 根据ID获取批处理任务的轻量级详情，只包含状态和版本信息
 	GetBatchJobDetailLite(ctx context.Context, jobID types.UUID) (*entity.BatchJobsEntity, error)
 
 	// ListBatchJobs 根据条件获取任务列表
@@ -23,18 +23,18 @@ type BatchJobsManagerInterface interface {
 		params *data.BatchJobListQueryParams,
 	) ([]*entity.BatchJobsEntity, int64, error)
 
-	// DeleteBatchJob 根据ID删除批量任务
+	// DeleteBatchJob 根据ID删除批处理任务
 	DeleteBatchJob(ctx context.Context, job *entity.BatchJobsEntity) error
 
-	// BatchDeleteBatchJobs 批量删除批量任务
+	// BatchDeleteBatchJobs 批量删除批处理任务
 	BatchDeleteBatchJobs(ctx context.Context, jobs []*entity.BatchJobsEntity) ([]string, error)
 
-	// AddBatchJob 添加批量任务
+	// AddBatchJob 添加批处理任务
 	AddBatchJob(ctx context.Context, job *entity.BatchJobsEntity) error
 
-	// UpdateBatchJob 更新批量任务
+	// UpdateBatchJob 更新批处理任务
 	UpdateBatchJob(ctx context.Context, job *entity.BatchJobsEntity) error
 
-	// BatchUpdateBatchJobs 批量更新批量任务
+	// BatchUpdateBatchJobs 批量更新批处理任务
 	BatchUpdateBatchJobs(ctx context.Context, jobs []*entity.BatchJobsEntity, status int32) ([]string, error)
 }
