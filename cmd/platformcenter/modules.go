@@ -83,16 +83,10 @@ func BuildServices(platformServer server.PlatformServer, args *Arguments) ([]ser
 		return nil, errors.NewRPCError(codes.CreateServiceError, "failed to create dataset manager service")
 	}
 
-	trainService, err := trainsvc.NewTrainService(platformServer.GetComponents())
+	// 创建训练和批处理服务
+	trainService, batchJobsService, err := createTrainAndBatchServices(platformServer, args)
 	if err != nil {
-		zap.S().Errorf("failed to create train manager service: %v", err)
-		return nil, errors.NewRPCError(codes.CreateServiceError, "failed to create train manager service")
-	}
-
-	batchJobsService, err := batchsvc.NewBatchService(platformServer.GetComponents())
-	if err != nil {
-		zap.S().Errorf("failed to create batch jobs manager service: %v", err)
-		return nil, errors.NewRPCError(codes.CreateServiceError, "failed to create batch jobs manager service")
+		return nil, err
 	}
 
 	cloudStorageManagerService, err := cloudssvc.NewService(platformServer.GetComponents())
@@ -116,4 +110,25 @@ func BuildServices(platformServer server.PlatformServer, args *Arguments) ([]ser
 		cloudStorageManagerService,
 	}
 	return services, nil
+}
+
+// createTrainAndBatchServices 创建训练和批处理服务
+func createTrainAndBatchServices(platformServer server.PlatformServer,
+	args *Arguments,
+) (server.PlatformService, server.PlatformService, error) {
+	trainService, err := trainsvc.NewTrainService(platformServer.GetComponents(),
+		args.QuotaManagerEndpoint, args.ServicePort)
+	if err != nil {
+		zap.S().Errorf("failed to create train manager service: %v", err)
+		return nil, nil, errors.NewRPCError(codes.CreateServiceError, "failed to create train manager service")
+	}
+
+	batchJobsService, err := batchsvc.NewBatchService(platformServer.GetComponents(),
+		args.QuotaManagerEndpoint, args.ServicePort)
+	if err != nil {
+		zap.S().Errorf("failed to create batch jobs manager service: %v", err)
+		return nil, nil, errors.NewRPCError(codes.CreateServiceError, "failed to create batch jobs manager service")
+	}
+
+	return trainService, batchJobsService, nil
 }

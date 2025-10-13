@@ -2,7 +2,6 @@
 package handler
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -139,8 +138,11 @@ func checkCode(codeConfig *pb.TrainCodeConfig) error {
 	return nil
 }
 
-// checkExternalResource validates external resource parameters
-// 调用外部接口 确认模型/数据集/项目状态/quota可用性/runtime
-func checkExternalResource(_ context.Context) error {
+// checkListParams validates list parameters
+func checkListParams(param *pb.ListBatchJobsRequest) error {
+	if !slices.Contains(data.BatchJobTypeList, param.GetJobType()) {
+		return errors.New("invalid job type")
+	}
+
 	return nil
 }

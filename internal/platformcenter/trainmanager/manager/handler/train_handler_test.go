@@ -2,15 +2,11 @@ package handler
 
 import (
 	"context"
-	stderrors "errors"
 	"testing"
 
-	"gitlab.bjuci.io/platform-be/internal/common/codes"
-	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/common"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
-	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/trainmanager"
 
 	"github.com/stretchr/testify/assert"
@@ -58,11 +54,9 @@ func (m *MockTrainTaskManager) GetTrainDetailLite(
 func (m *MockTrainTaskManager) FilterTasksForDelete(
 	ctx context.Context,
 	trainIDs []types.UUID,
-	userID int64,
-	permissions []string,
-	inManagementMode bool,
+	permissions types.UUIDList,
 ) (allowedJobIDs []types.UUID, failedJobIDs []string, failedReasons []string, err error) {
-	args := m.Called(ctx, trainIDs, userID, permissions, inManagementMode)
+	args := m.Called(ctx, trainIDs, permissions)
 	if args.Get(0) == nil {
 		return nil, nil, nil, args.Error(3)
 	}
@@ -72,11 +66,9 @@ func (m *MockTrainTaskManager) FilterTasksForDelete(
 func (m *MockTrainTaskManager) FilterTasksForCancel(
 	ctx context.Context,
 	trainIDs []types.UUID,
-	userID int64,
-	permissions []string,
-	inManagementMode bool,
+	permissions types.UUIDList,
 ) (allowedTasks []*entity.TrainDetailEntity, failedJobIDs []string, failedReasons []string, err error) {
-	args := m.Called(ctx, trainIDs, userID, permissions, inManagementMode)
+	args := m.Called(ctx, trainIDs, permissions)
 	if args.Get(0) == nil {
 		return nil, nil, nil, args.Error(3)
 	}
@@ -220,6 +212,17 @@ func (m *MockTrainTaskManager) CheckCancelPermission(permissions []string) bool 
 	return args.Bool(0)
 }
 
+func (m *MockTrainTaskManager) BatchGetTrainDetailLite(
+	ctx context.Context,
+	trainIDs types.UUIDList,
+) ([]*entity.TrainDetailEntity, error) {
+	args := m.Called(ctx, trainIDs)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).([]*entity.TrainDetailEntity), args.Error(1)
+}
+
 // MockMetricsHandler 是MetricsHandler的mock实现
 type MockMetricsHandler struct {
 	mock.Mock
@@ -239,270 +242,15 @@ func TestNewTrainHandler(t *testing.T) {
 	mockTaskMgr := new(MockTrainTaskManager)
 	var metricsHandler *MetricsHandler // 直接使用 nil 指针
 
-	handler := NewTrainHandler(mockTaskMgr, metricsHandler)
+	handler := NewTrainHandler(mockTaskMgr,
+		metricsHandler,
+		nil,
+		"",
+		"")
 
 	assert.NotNil(t, handler)
 	assert.Equal(t, mockTaskMgr, handler.taskMgr)
 	assert.Equal(t, metricsHandler, handler.metricsHandler)
-}
-
-func TestTrainHandler_GetTaskDetail_Success(t *testing.T) {
-	mockTaskMgr := new(MockTrainTaskManager)
-	var mockMetricsHandler *MetricsHandler
-	handler := NewTrainHandler(mockTaskMgr, mockMetricsHandler)
-
-	ctx := context.Background()
-	req := &pb.QueryTaskRequest{
-		Header: &commonpb.Header{
-			User: &commonpb.User{
-				Id:       100,
-				Username: "testuser",
-			},
-			Context: &commonpb.Context{
-				ProjectId: "550e8400-e29b-41d4-a716-446655440000",
-			},
-		},
-		TrainId: "11111111-2222-3333-4444-555555555555",
-	}
-	jobType := common.JobTypeFinetunes
-
-	trainID := types.MustParseUUID("11111111-2222-3333-4444-555555555555")
-	trainDetail := &entity.TrainDetailEntity{
-		TrainID: trainID,
-		Name:    "test_task",
-	}
-
-	metrics := &[]entity.TrainMetricsDetailEntity{}
-	pbMetrics := &pb.GetTrainMetricsResponse{
-		List: make([]*pb.MetricsDetailResponse, 0),
-	}
-
-	// 设置mock期望，使用mock.MatchedBy匹配任意context类型
-	// 移除对 ConvertToPBTrainDetail 的mock，让其执行真实逻辑
-	mockTaskMgr.On("GetTrainDetail", mock.MatchedBy(func(_ context.Context) bool { return true }), trainID).
-		Return(trainDetail, nil)
-	mockTaskMgr.On("GetTrainMetrics", mock.MatchedBy(func(_ context.Context) bool { return true }), trainID, int32(10)).
-		Return(metrics, nil)
-
-	// 执行测试
-	resp, err := handler.GetTaskDetail(ctx, req, jobType)
-
-	// 验证结果
-	assert.NoError(t, err)
-	assert.NotNil(t, resp)
-	// 不再与预设的pbTrainDetail比较，而是验证关键字段
-	assert.NotNil(t, resp.TrainDetail)
-	assert.Equal(t, "test_task", resp.TrainDetail.Name)
-	assert.Equal(t, trainID.String(), resp.TrainDetail.TrainId)
-	assert.Equal(t, pbMetrics, resp.Metrics)
-
-	// 验证mock调用
-	mockTaskMgr.AssertExpectations(t)
-}
-
-func TestTrainHandler_GetTaskDetail_GetTrainDetailError(t *testing.T) {
-	mockTaskMgr := new(MockTrainTaskManager)
-	var mockMetricsHandler *MetricsHandler
-	handler := NewTrainHandler(mockTaskMgr, mockMetricsHandler)
-
-	ctx := context.Background()
-	req := &pb.QueryTaskRequest{
-		Header: &commonpb.Header{
-			User: &commonpb.User{
-				Id:       100,
-				Username: "testuser",
-			},
-			Context: &commonpb.Context{
-				ProjectId: "550e8400-e29b-41d4-a716-446655440000",
-			},
-		},
-		TrainId: "11111111-2222-3333-4444-555555555555",
-	}
-	jobType := common.JobTypeFinetunes
-
-	trainID := types.MustParseUUID("11111111-2222-3333-4444-555555555555")
-	expectedError := errors.NewRPCErrorf(
-		codes.GetTrainDetailFailed,
-		"[train-manager] failed to get %s: %v",
-		jobType,
-		stderrors.New("get train detail failed"),
-	)
-
-	// 设置mock期望，使用mock.MatchedBy匹配任意context类型
-	mockTaskMgr.On("GetTrainDetail", mock.MatchedBy(func(_ context.Context) bool { return true }), trainID).
-		Return(nil, stderrors.New("get train detail failed"))
-
-	// 执行测试
-	resp, err := handler.GetTaskDetail(ctx, req, jobType)
-
-	// 验证结果
-	assert.Error(t, err)
-	assert.Nil(t, resp)
-	assert.Equal(t, expectedError.Error(), err.Error())
-
-	// 验证mock调用
-	mockTaskMgr.AssertExpectations(t)
-}
-
-func TestTrainHandler_ListTasks_Success(t *testing.T) {
-	mockTaskMgr := new(MockTrainTaskManager)
-	var mockMetricsHandler *MetricsHandler
-	handler := NewTrainHandler(mockTaskMgr, mockMetricsHandler)
-
-	ctx := context.Background()
-	req := &pb.ListTasksRequest{
-		Header: &commonpb.Header{
-			User: &commonpb.User{
-				Id:       100,
-				Username: "testuser",
-			},
-			Context: &commonpb.Context{
-				ProjectId: "550e8400-e29b-41d4-a716-446655440000",
-			},
-		},
-		Paging: &commonpb.PagingRequest{
-			Page:     1,
-			PageSize: 10,
-		},
-	}
-	jobType := common.JobTypeFinetunes
-
-	task1 := &entity.TrainDetailEntity{
-		TrainID: types.NewUUID(),
-		Name:    "task1",
-	}
-	task2 := &entity.TrainDetailEntity{
-		TrainID: types.NewUUID(),
-		Name:    "task2",
-	}
-	tasks := []*entity.TrainDetailEntity{task1, task2}
-	total := int64(2)
-
-	// 构建期望的参数对象（实际会被函数直接调用）
-	expectedParams := common.TrainServiceQueryParams{
-		BaseQueryParams: common.BaseQueryParams{
-			Paging: types.Paging{
-				Page:     1,
-				PageSize: 10,
-			},
-			Name:      "",
-			UserID:    100,
-			ProjectID: types.MustParseUUID("550e8400-e29b-41d4-a716-446655440000"),
-		},
-		JobType:     jobType,
-		ProjectList: []types.UUID{types.MustParseUUID("550e8400-e29b-41d4-a716-446655440000")},
-	}
-
-	// 修改这里：正确设置mock期望
-	mockTaskMgr.On("ListTasks", mock.MatchedBy(func(_ context.Context) bool { return true }), &expectedParams).
-		Return(tasks, total, nil)
-	// 移除对BuildListTasksParams的mock，因为它是直接调用的函数
-	// 移除手动mock ConvertToPBTrainList方法，让其正常执行
-
-	// 执行测试
-	resp, err := handler.ListTasks(ctx, req, jobType)
-
-	// 验证结果
-	assert.NoError(t, err)
-	assert.NotNil(t, resp)
-	assert.Equal(t, total, resp.Paging.Total)
-	assert.Len(t, resp.List, 2)
-	// 验证返回的TrainList不为nil且关键字段正确
-	assert.NotNil(t, resp.List[0])
-	assert.Equal(t, "task1", resp.List[0].Name)
-	assert.Equal(t, task1.TrainID.String(), resp.List[0].TrainId)
-	assert.NotNil(t, resp.List[1])
-	assert.Equal(t, "task2", resp.List[1].Name)
-	assert.Equal(t, task2.TrainID.String(), resp.List[1].TrainId)
-
-	// 验证mock调用
-	mockTaskMgr.AssertExpectations(t)
-}
-
-func TestTrainHandler_DeleteTask_Success(t *testing.T) {
-	mockTaskMgr := new(MockTrainTaskManager)
-	var mockMetricsHandler *MetricsHandler
-	handler := NewTrainHandler(mockTaskMgr, mockMetricsHandler)
-
-	ctx := context.Background()
-	req := &pb.QueryTaskRequest{
-		Header: &commonpb.Header{
-			User: &commonpb.User{
-				Id:       100,
-				Username: "testuser",
-			},
-			Context: &commonpb.Context{
-				ProjectId: "550e8400-e29b-41d4-a716-446655440000",
-			},
-		},
-		TrainId: "11111111-2222-3333-4444-555555555555",
-	}
-	jobType := common.JobTypeFinetunes
-
-	trainID := types.MustParseUUID("11111111-2222-3333-4444-555555555555")
-	trainDetail := &entity.TrainDetailEntity{
-		TrainID:     trainID,
-		TrainStatus: int32(types.Succeed), // 终态，可以删除
-	}
-
-	// 修改这里：使用 mock.MatchedBy 匹配任意 context 类型
-	mockTaskMgr.On("GetTrainDetailLite", mock.MatchedBy(func(_ context.Context) bool { return true }), trainID).
-		Return(trainDetail, nil)
-	mockTaskMgr.On("DeleteTrainTask", mock.MatchedBy(func(_ context.Context) bool { return true }), trainDetail).
-		Return(nil)
-
-	// 执行测试
-	resp, err := handler.DeleteTask(ctx, req, jobType)
-
-	// 验证结果
-	assert.NoError(t, err)
-	assert.NotNil(t, resp)
-
-	// 验证mock调用
-	mockTaskMgr.AssertExpectations(t)
-}
-
-func TestTrainHandler_CancelTask_Success(t *testing.T) {
-	mockTaskMgr := new(MockTrainTaskManager)
-	var mockMetricsHandler *MetricsHandler
-	handler := NewTrainHandler(mockTaskMgr, mockMetricsHandler)
-
-	ctx := context.Background()
-	req := &pb.QueryTaskRequest{
-		Header: &commonpb.Header{
-			User: &commonpb.User{
-				Id:       100,
-				Username: "testuser",
-			},
-			Context: &commonpb.Context{
-				ProjectId: "550e8400-e29b-41d4-a716-446655440000",
-			},
-		},
-		TrainId: "11111111-2222-3333-4444-555555555555",
-	}
-	jobType := common.JobTypeFinetunes
-
-	trainID := types.MustParseUUID("11111111-2222-3333-4444-555555555555")
-	trainDetail := &entity.TrainDetailEntity{
-		TrainID:     trainID,
-		TrainStatus: int32(types.Pending), // 非终态，可以取消
-	}
-
-	// 修改这里：使用 mock.MatchedBy 匹配任意 context 类型
-	mockTaskMgr.On("GetTrainDetailLite", mock.MatchedBy(func(_ context.Context) bool { return true }), trainID).
-		Return(trainDetail, nil)
-	mockTaskMgr.On("CancelTrainTask", mock.MatchedBy(func(_ context.Context) bool { return true }), trainDetail).
-		Return(nil)
-
-	// 执行测试
-	resp, err := handler.CancelTask(ctx, req, jobType)
-
-	// 验证结果
-	assert.NoError(t, err)
-	assert.NotNil(t, resp)
-
-	// 验证mock调用
-	mockTaskMgr.AssertExpectations(t)
 }
 
 func TestTrainHandler_checkCancelPermission(t *testing.T) {

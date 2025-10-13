@@ -45,7 +45,7 @@ func TestConsumer_Start(t *testing.T) {
 
 	consumer := NewConsumer(mockMQClient, mockHandler, queueName)
 
-	mockMQClient.On("Consume", queueName, mock.AnythingOfType("func([]uint8) error"), mock.AnythingOfType("[]*mq.ConsumptionOptions")).Return(nil)
+	mockMQClient.On("ConsumeTopic", queueName, mq.RoutingKeyJobManagerTraining, mock.AnythingOfType("func([]uint8) error"), mock.AnythingOfType("[]*mq.ConsumptionOptions")).Return(nil)
 
 	err := consumer.Start()
 
@@ -61,7 +61,7 @@ func TestConsumer_Start_Error(t *testing.T) {
 	consumer := NewConsumer(mockMQClient, mockHandler, queueName)
 
 	expectedError := errors.New("consume failed")
-	mockMQClient.On("Consume", queueName, mock.AnythingOfType("func([]uint8) error"), mock.AnythingOfType("[]*mq.ConsumptionOptions")).Return(expectedError)
+	mockMQClient.On("ConsumeTopic", queueName, mq.RoutingKeyJobManagerTraining, mock.AnythingOfType("func([]uint8) error"), mock.AnythingOfType("[]*mq.ConsumptionOptions")).Return(expectedError)
 
 	err := consumer.Start()
 
@@ -123,7 +123,7 @@ func TestRegisterTrainTaskConsumer(t *testing.T) {
 	mockHandler := new(MockTrainTaskMsgHandler)
 	queueName := "test-queue"
 
-	mockMQClient.On("Consume", queueName, mock.AnythingOfType("func([]uint8) error"), mock.AnythingOfType("[]*mq.ConsumptionOptions")).Return(nil)
+	mockMQClient.On("ConsumeTopic", queueName, mq.RoutingKeyJobManagerTraining, mock.AnythingOfType("func([]uint8) error"), mock.AnythingOfType("[]*mq.ConsumptionOptions")).Return(nil)
 
 	consumer, err := RegisterTrainTaskConsumer(queueName, mockMQClient, mockHandler)
 
@@ -138,7 +138,7 @@ func TestRegisterTrainTaskConsumer_Error(t *testing.T) {
 	queueName := "test-queue"
 
 	expectedError := errors.New("consume failed")
-	mockMQClient.On("Consume", queueName, mock.AnythingOfType("func([]uint8) error"), mock.AnythingOfType("[]*mq.ConsumptionOptions")).Return(expectedError)
+	mockMQClient.On("ConsumeTopic", queueName, mq.RoutingKeyJobManagerTraining, mock.AnythingOfType("func([]uint8) error"), mock.AnythingOfType("[]*mq.ConsumptionOptions")).Return(expectedError)
 
 	consumer, err := RegisterTrainTaskConsumer(queueName, mockMQClient, mockHandler)
 

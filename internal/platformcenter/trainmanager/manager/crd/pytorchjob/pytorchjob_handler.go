@@ -94,14 +94,6 @@ func buildConfigEnvVars(trainConfig *config.TrainConfig) []corev1.EnvVar {
 	return crd.BuildConfigEnvVars(trainConfig)
 }
 
-// buildRDMAEnvVars 构建RDMA环境变量
-func buildRDMAEnvVars(
-	trainConfig *config.TrainConfig,
-	trainDetail *entity.TrainDetailEntity,
-) []corev1.EnvVar {
-	return crd.BuildRDMAEnvVars(trainConfig, trainDetail)
-}
-
 // buildEnv sets environment variables
 func buildEnv(
 	jobContainer *corev1.Container,
@@ -128,11 +120,8 @@ func buildEnv(
 	// DL_WORK_DIR -- the path which contains the user code
 	jobContainer.Env = append(jobContainer.Env, corev1.EnvVar{
 		Name:  "DL_WORK_DIR",
-		Value: common.ModelResultWorkspacePath + trainDetail.TrainResultsConfig.ModelRevision.SourceName,
+		Value: common.ModelResultWorkspacePath + trainDetail.TrainResults.ModelRevisions[0].SourceName,
 	})
-
-	// 添加RDMA环境变量
-	jobContainer.Env = append(jobContainer.Env, buildRDMAEnvVars(trainConfig, trainDetail)...)
 
 	return nil
 }

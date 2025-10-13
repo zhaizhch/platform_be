@@ -41,6 +41,15 @@ func (m *MockBatchJobsRepo) GetByIDLite(ctx context.Context, jobID types.UUID) (
 	return args.Get(0).(*entity.BatchJobsEntity), args.Error(1)
 }
 
+// 添加缺失的BatchGetJobsLite方法
+func (m *MockBatchJobsRepo) BatchGetJobsLite(ctx context.Context, jobIDs []types.UUID) ([]*entity.BatchJobsEntity, error) {
+	args := m.Called(ctx, jobIDs)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).([]*entity.BatchJobsEntity), args.Error(1)
+}
+
 func (m *MockBatchJobsRepo) Update(ctx context.Context, job *entity.BatchJobsEntity) error {
 	args := m.Called(ctx, job)
 	return args.Error(0)

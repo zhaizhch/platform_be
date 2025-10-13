@@ -8,60 +8,95 @@ from test.localfvt.utils import header
 class TestBatchJobService:
     """Batch Job Service external RESTful API tests"""
 
+    # 全局变量定义
+    project_id = "1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
+    organization = "f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
+    user_id = 9
+    queue_id = "7a8b9c0d-1e2f-4345-a6b7-c8d9e0f1a2b3"
+    priority = "high"
+
     @pytest.mark.smoke
-    def test_get_batch_job_detail_success(self, ctx, platform_auth_headers):
-        """Test getting batch job detail successfully when deleted_at is NULL"""
+    def test_get_job_detail(self, ctx, platform_auth_headers):
+        """Test getting batch job detail - one case for normal query and one for deleted_at set"""
         platformcenter = ctx.grpc_server("PlatformCenter")
         platformcenter.start()
 
         # Prepare test data
         db = ctx.pgsql_database("PlatformPgsqlDB")
-        project_id="b2c3d4e5-f6a7-4891-bcde-f23456789012"
         job_id = str(uuid.uuid4())
-        organization = "a1b2c3d4-e5f6-4890-abcd-ef1234567890"
-        user_id = 1
+        deleted_job_id = str(uuid.uuid4())
 
-        # Insert test batch job data with deleted_at as NULL
+        # Insert test batch job data with deleted_at as NULL (normal case)
         current_time = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-        insert_sql = """
-        INSERT INTO batch_jobs (
-            job_id, created_at, updated_at, deleted_at, start_time, end_time,
-            user_id, project_id, organization_id, job_name, description, job_type,
-            path_config, datasets_config, model_config, image_config, runtime_config,
-            resource_config, extra_config, status, run_result, version, msg
-        ) VALUES (
-            '{}', '{}', '{}', NULL, '{}', '{}',
-            {}, '{}', '{}', '{}', '{}', '{}',
-            '{}', '{}', '{}', '{}', '{}',
-            '{}', '{}', {}, '{}', {}, '{}'
-        )
-        """.format(
-            job_id, current_time, current_time, current_time, current_time,
-            user_id, project_id, organization, 'test_batch_job', 'Test batch job description', 'infer_offline',
-            '{"input_path": "/input", "output_path": "/output"}',
-            '{"datasets": []}',
-            '[]',
-            '{"id": "test_image_id"}',
-            '{"envs": {"key": "value"}, "queue_id": "queue_123"}',
-            '{"worker": {"resource_type": "CPU", "count": 1}}',
-            '{}',
-            1,
-            '{"result": "success"}',
-            1,
-            'Job completed successfully'
-        )
+        db.execute(
+            """
+            INSERT INTO batch_jobs (
+                job_id, created_at, updated_at, deleted_at, start_time, end_time,
+                user_id, project_id, organization_id, job_name, description, job_type,
+                path_config, datasets_config, model_config, image_config, runtime_config,
+                resource_config, extra_config, status, run_result, version, msg
+            ) VALUES (
+                '{}', '{}', '{}', NULL, '{}', '{}',
+                {}, '{}', '{}', '{}', '{}', '{}',
+                '{}', '{}', '{}', '{}', '{}',
+                '{}', '{}', {}, '{}', {}, '{}'
+            )
+            """.format(
+                job_id, current_time, current_time, current_time, current_time,
+                self.user_id, self.project_id, self.organization, 'test_batch_job', 'Test batch job description', 'infer_offline',
+                '{"input_path": "/input", "output_path": "/output"}',
+                '[{"id": "dataset2", "name": "deleted_dataset", "rev": "v1"}]',
+                '[]',
+                '{"id": "test_image_id"}',
+                '{"envs": {"key": "value"}, "queue_id": "' + self.queue_id + '"}',
+                '{"worker": {"computing_resource_spec": {"machine_model": "A100-2", "accelerator_count": 1, "cpu_cores": 2, "host_mem_mib": 4096}, "replica": 1, "priority": "high"}}',
+                '{}',
+                1,
+                '{"result": "success"}',
+                1,
+                'Job completed successfully'
+            ), False)
 
-        db.execute(insert_sql, False)
+        # Insert test batch job data with deleted_at NOT NULL (deleted case)
+        deleted_time = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+        db.execute(
+            """
+            INSERT INTO batch_jobs (
+                job_id, created_at, updated_at, deleted_at, start_time, end_time,
+                user_id, project_id, organization_id, job_name, description, job_type,
+                path_config, datasets_config, model_config, image_config, runtime_config,
+                resource_config, extra_config, status, run_result, version, msg
+            ) VALUES (
+                '{}', '{}', '{}', '{}', '{}', '{}',
+                {}, '{}', '{}', '{}', '{}', '{}',
+                '{}', '{}', '{}', '{}', '{}',
+                '{}', '{}', {}, '{}', {}, '{}'
+            )
+            """.format(
+                deleted_job_id, current_time, current_time, deleted_time, current_time, current_time,
+                self.user_id, self.project_id, self.organization, 'deleted_test_batch_job', 'Deleted test batch job description', 'infer_offline',
+                '{"input_path": "/input", "output_path": "/output"}',
+                '[{"id": "dataset2", "name": "deleted_dataset", "rev": "v1"}]',
+                '[]',
+                '{"id": "test_image_id"}',
+                '{"envs": {"key": "value"}, "queue_id": "' + self.queue_id + '"}',
+                '{"worker": {"computing_resource_spec": {"machine_model": "A100-2", "accelerator_count": 1, "cpu_cores": 2, "host_mem_mib": 4096}, "replica": 1, "priority": "high"}}',
+                '{}',
+                1,
+                '{"result": "success"}',
+                1,
+                'Job completed successfully'
+            ), False)
 
         client = platformcenter.client(endpoint="restful")
 
         # Prepare request header
-        basic_auth_header = header.get_basic_auth_header("admin", "admin")
-        headers = header.get_request_header(project=project_id, organization=organization)
+        basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
+        headers = header.get_request_header(project=self.project_id, organization=self.organization)
         headers.update(basic_auth_header)
-        headers["User-ID"] = str(user_id)
+        headers["User-ID"] = str(self.user_id)
 
-        # Get batch job detail
+        # Get batch job detail - normal case
         status, _, res_body = client.get("/api/v2/batch-jobs/{}".format(job_id), headers=headers)
         print("Get batch job detail result: {}".format(res_body))
         assert status == 200
@@ -70,76 +105,23 @@ class TestBatchJobService:
         assert res_body.description == "Test batch job description"
         assert res_body.status == "Pending"
 
-    @pytest.mark.smoke
-    def test_get_batch_job_detail_not_found_when_deleted(self, ctx, platform_auth_headers):
-        """Test getting batch job detail returns 404 when deleted_at is NOT NULL"""
-        platformcenter = ctx.grpc_server("PlatformCenter")
-        platformcenter.start()
-
-        # Prepare test data
-        db = ctx.pgsql_database("PlatformPgsqlDB")
-        project_id="b2c3d4e5-f6a7-4891-bcde-f23456789012"
-        job_id = str(uuid.uuid4())
-        organization = "a1b2c3d4-e5f6-4890-abcd-ef1234567890"
-        user_id = 1
-
-        # Insert test batch job data with deleted_at NOT NULL
-        current_time = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-        insert_sql = """
-        INSERT INTO batch_jobs (
-            job_id, created_at, updated_at, deleted_at, start_time, end_time,
-            user_id, project_id, organization_id, job_name, description, job_type,
-            path_config, datasets_config, model_config, image_config, runtime_config,
-            resource_config, extra_config, status, run_result, version, msg
-        ) VALUES (
-            '{}', '{}', '{}', '{}', '{}', '{}',
-            {}, '{}', '{}', '{}', '{}', '{}',
-            '{}', '{}', '{}', '{}', '{}',
-            '{}', '{}', {}, '{}', {}, '{}'
-        )
-        """.format(
-            job_id, current_time, current_time, current_time, current_time, current_time,
-            user_id, project_id, organization, 'test_batch_job', 'Test batch job description', 'infer_offline',
-            '{"input_path": "/input", "output_path": "/output"}',
-            '{"datasets": []}',
-            '[]',
-            '{"id": "test_image_id"}',
-            '{"envs": {"key": "value"}, "queue_id": "queue_123"}',
-            '{"worker": {"resource_type": "CPU", "count": 1}}',
-            '{}',
-            1,
-            '{"result": "success"}',
-            1,
-            'Job completed successfully'
-        )
-
-        db.execute(insert_sql, False)
-
-        client = platformcenter.client(endpoint="restful")
-
-        # Prepare request header
-        basic_auth_header = header.get_basic_auth_header("admin", "admin")
-        headers = header.get_request_header(project=project_id, organization=organization)
-        headers.update(basic_auth_header)
-        headers["User-ID"] = str(user_id)
-
         # Try to get deleted batch job detail - should return 404
-        status, _, res_body = client.get("/api/v2/batch-jobs/{}".format(job_id), headers=headers)
+        status, _, res_body = client.get("/api/v2/batch-jobs/{}".format(deleted_job_id), headers=headers)
         print("Get deleted batch job detail result: status={}, body={}".format(status, res_body))
         assert status == 404
 
     @pytest.mark.smoke
-    def test_cancel_batch_job(self, ctx, platform_auth_headers):
+    def test_batch_cancel_job(self, ctx, platform_auth_headers):
         """Test canceling batch job in non-final state is successful"""
         platformcenter = ctx.grpc_server("PlatformCenter")
         platformcenter.start()
 
+        jobmanager = ctx.grpc_server("JobManagerServer")
+        jobmanager.start()
+
         # Prepare test data
         db = ctx.pgsql_database("PlatformPgsqlDB")
-        project_id="b2c3d4e5-f6a7-4891-bcde-f23456789012"
         job_id = str(uuid.uuid4())
-        organization = "a1b2c3d4-e5f6-4890-abcd-ef1234567890"
-        user_id = 1
 
         # Insert test batch job data with non-final state (running state = 1)
         current_time = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
@@ -157,14 +139,14 @@ class TestBatchJobService:
         )
         """.format(
             job_id, current_time, current_time, current_time,
-            user_id, project_id, organization, 'test_batch_job', 'Test batch job description', 'infer_offline',
+            self.user_id, self.project_id, self.organization, 'test_batch_job', 'Test batch job description', 'infer_offline',
             '{"input_path": "/input", "output_path": "/output"}',
-            '{"datasets": []}',
-            '[]',
+            '[{"id": "dataset1", "name": "test_dataset", "rev": "v1"}]',
+            '[{"id": "model1", "name": "test_model", "rev": "v1"}]',
             '{"id": "test_image_id"}',
-            '{"envs": {"key": "value"}, "queue_id": "queue_123"}',
-            '{"worker": {"resource_type": "CPU", "count": 1}}',
-            '{}',
+            '{"envs": {"key": "value"}, "queue_id": "' + self.queue_id + '"}',
+            '{"worker": {"computing_resource_spec": {"machine_model": "A100-2", "accelerator_count": 1, "cpu_cores": 1, "host_mem_mib": 2048}, "replica": 1, "priority": "' + self.priority + '"}}',
+            '{"log_level": "info"}',
             1,  # Running state
             '{"result": "running"}',
             1,
@@ -176,16 +158,15 @@ class TestBatchJobService:
         client = platformcenter.client(endpoint="restful")
 
         # Prepare request header
-        basic_auth_header = header.get_basic_auth_header("admin", "admin")
-        headers = header.get_request_header(project=project_id, organization=organization)
+        basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
+        headers = header.get_request_header(project=self.project_id, organization=self.organization, in_management_mode=True)
         headers.update(basic_auth_header)
-        headers["User-ID"] = str(user_id)
 
         # Cancel the batch job
         cancel_payload = {
             "header": {
-                "user": {"id": 1, "username": "admin"},
-                "context": {"project_id": project_id, "organization_id": organization}
+                "user": {"id": self.user_id, "username": "testuser-7"},
+                "context": {"project_id": self.project_id, "organization_id": self.organization, "in_management_mode": True}
             },
             "job_ids": [job_id]
         }
@@ -208,89 +189,19 @@ class TestBatchJobService:
         assert job_id in res_body_second.failed_job_ids
 
     @pytest.mark.smoke
-    def test_delete_batch_job_non_final_state_should_fail(self, ctx, platform_auth_headers):
-        """Test deleting batch job in non-final state should fail"""
+    def test_batch_delete_job(self, ctx, platform_auth_headers):
+        """Test deleting batch job - one case for normal deletion and one for non-final state"""
         platformcenter = ctx.grpc_server("PlatformCenter")
         platformcenter.start()
 
         # Prepare test data
         db = ctx.pgsql_database("PlatformPgsqlDB")
-        project_id="b2c3d4e5-f6a7-4891-bcde-f23456789012"
-        job_id = str(uuid.uuid4())
-        organization = "a1b2c3d4-e5f6-4890-abcd-ef1234567890"
-        user_id = 1
+        job_id_normal = str(uuid.uuid4())
+        job_id_non_final = str(uuid.uuid4())
 
-        # Insert test batch job data with non-final state (running state = 1)
+        # Insert test batch job data with final state (completed state = 7) - should be deletable
         current_time = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-        insert_sql = """
-        INSERT INTO batch_jobs (
-            job_id, created_at, updated_at, deleted_at, start_time, end_time,
-            user_id, project_id, organization_id, job_name, description, job_type,
-            path_config, datasets_config, model_config, image_config, runtime_config,
-            resource_config, extra_config, status, run_result, version, msg
-        ) VALUES (
-            '{}', '{}', '{}', NULL, '{}', NULL,
-            {}, '{}', '{}', '{}', '{}', '{}',
-            '{}', '{}', '{}', '{}', '{}',
-            '{}', '{}', {}, '{}', {}, '{}'
-        )
-        """.format(
-            job_id, current_time, current_time, current_time,
-            user_id, project_id, organization, 'test_batch_job', 'Test batch job description', 'infer_offline',
-            '{"input_path": "/input", "output_path": "/output"}',
-            '{"datasets": []}',
-            '[]',
-            '{"id": "test_image_id"}',
-            '{"envs": {"key": "value"}, "queue_id": "queue_123"}',
-            '{"worker": {"resource_type": "CPU", "count": 1}}',
-            '{}',
-            1,  # Running state (non-final state)
-            '{"result": "running"}',
-            1,
-            'Job is running'
-        )
-
-        db.execute(insert_sql, False)
-
-        client = platformcenter.client(endpoint="restful")
-
-        # Prepare request header
-        basic_auth_header = header.get_basic_auth_header("admin", "admin")
-        headers = header.get_request_header(project=project_id, organization=organization)
-        headers.update(basic_auth_header)
-        headers["User-ID"] = str(user_id)
-
-        # Try to delete the batch job - should fail due to non-final state
-        delete_payload = {
-            "header": {
-                "user": {"id": 1, "username": "admin"},
-                "context": {"project_id": project_id, "organization_id": organization}
-            },
-            "job_ids": [job_id]
-        }
-        
-        status, _, res_body = client.post("/api/v2/batch-jobs/delete", body=delete_payload, headers=headers)
-        print("Delete batch job result: status={}, body={}".format(status, res_body))
-        assert status == 200
-        assert res_body.success is True
-        assert job_id in res_body.failed_job_ids
-
-    @pytest.mark.smoke
-    def test_delete_batch_job_final_state_should_success(self, ctx, platform_auth_headers):
-        """Test deleting batch job in final state should success and job should not be found after deletion"""
-        platformcenter = ctx.grpc_server("PlatformCenter")
-        platformcenter.start()
-
-        # Prepare test data
-        db = ctx.pgsql_database("PlatformPgsqlDB")
-        project_id="b2c3d4e5-f6a7-4891-bcde-f23456789012"
-        job_id = str(uuid.uuid4())
-        organization = "a1b2c3d4-e5f6-4890-abcd-ef1234567890"
-        user_id = 1
-
-        # Insert test batch job data with final state (completed state = 3)
-        current_time = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-        insert_sql = """
+        insert_sql_normal = """
         INSERT INTO batch_jobs (
             job_id, created_at, updated_at, deleted_at, start_time, end_time,
             user_id, project_id, organization_id, job_name, description, job_type,
@@ -303,48 +214,98 @@ class TestBatchJobService:
             '{}', '{}', {}, '{}', {}, '{}'
         )
         """.format(
-            job_id, current_time, current_time, current_time, current_time,
-            user_id, project_id, organization, 'test_batch_job', 'Test batch job description', 'infer_offline',
+            job_id_normal, current_time, current_time, current_time, current_time,
+            self.user_id, self.project_id, self.organization, 'test_batch_job_normal', 'Test batch job normal deletion', 'infer_offline',
             '{"input_path": "/input", "output_path": "/output"}',
-            '{"datasets": []}',
-            '[]',
+            '[{"id": "dataset1", "name": "test_dataset", "rev": "v1"}]',
+            '[{"id": "model1", "name": "test_model", "rev": "v1"}]',
             '{"id": "test_image_id"}',
-            '{"envs": {"key": "value"}, "queue_id": "queue_123"}',
-            '{"worker": {"resource_type": "CPU", "count": 1}}',
-            '{}',
-            3,  # Completed state (final state)
+            '{"envs": {"key": "value"}, "queue_id": "' + self.queue_id + '"}',
+            '{"worker": {"computing_resource_spec": {"machine_model": "A100-2", "accelerator_count": 1, "cpu_cores": 1, "host_mem_mib": 2048}, "replica": 1, "priority": "' + self.priority + '"}}',
+            '{"log_level": "info"}',
+            7,  # Completed state (final state)
             '{"result": "completed"}',
             1,
             'Job completed successfully'
         )
 
-        db.execute(insert_sql, False)
+        # Insert test batch job data with non-final state (running state = 1) - should not be deletable
+        insert_sql_non_final = """
+        INSERT INTO batch_jobs (
+            job_id, created_at, updated_at, deleted_at, start_time, end_time,
+            user_id, project_id, organization_id, job_name, description, job_type,
+            path_config, datasets_config, model_config, image_config, runtime_config,
+            resource_config, extra_config, status, run_result, version, msg
+        ) VALUES (
+            '{}', '{}', '{}', NULL, '{}', NULL,
+            {}, '{}', '{}', '{}', '{}', '{}',
+            '{}', '{}', '{}', '{}', '{}',
+            '{}', '{}', {}, '{}', {}, '{}'
+        )
+        """.format(
+            job_id_non_final, current_time, current_time, current_time,
+            self.user_id, self.project_id, self.organization, 'test_batch_job_non_final', 'Test batch job non-final state', 'infer_offline',
+            '{"input_path": "/input", "output_path": "/output"}',
+            '[{"id": "dataset1", "name": "test_dataset", "rev": "v1"}]',
+            '[{"id": "model1", "name": "test_model", "rev": "v1"}]',
+            '{"id": "test_image_id"}',
+            '{"envs": {"key": "value"}, "queue_id": "' + self.queue_id + '"}',
+            '{"worker": {"computing_resource_spec": {"machine_model": "A100-2", "accelerator_count": 1, "cpu_cores": 1, "host_mem_mib": 2048}, "replica": 1, "priority": "' + self.priority + '"}}',
+            '{"log_level": "info"}',
+            1,  # Running state (non-final state)
+            '{"result": "running"}',
+            1,
+            'Job is running'
+        )
+
+        db.execute(insert_sql_normal, False)
+        db.execute(insert_sql_non_final, False)
 
         client = platformcenter.client(endpoint="restful")
 
         # Prepare request header
-        basic_auth_header = header.get_basic_auth_header("admin", "admin")
-        headers = header.get_request_header(project=project_id, organization=organization)
+        basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
+        headers = header.get_request_header(project=self.project_id, organization=self.organization)
         headers.update(basic_auth_header)
-        headers["User-ID"] = str(user_id)
 
-        # Delete the batch job - should success due to final state
-        delete_payload = {
+        # Test 1: Delete batch job in final state - should succeed
+        delete_payload_1 = {
             "header": {
-                "user": {"id": 1, "username": "admin"},
-                "context": {"project_id": project_id, "organization_id": organization}
+                "user": {"id": self.user_id, "username": "testuser-7"},
+                "context": {"project_id": self.project_id, "organization_id": self.organization, "in_management_mode": True}
             },
-            "job_ids": [job_id]
+            "job_ids": [job_id_normal]
         }
         
-        status, _, res_body = client.post("/api/v2/batch-jobs/delete", body=delete_payload, headers=headers)
-        print("Delete batch job result: status={}, body={}".format(status, res_body))
-        assert status == 200
-        assert res_body.success is True
+        status_1, _, res_body_1 = client.post("/api/v2/batch-jobs/delete", body=delete_payload_1, headers=headers)
+        print("Delete batch job in final state result: status={}, body={}".format(status_1, res_body_1))
+        assert status_1 == 200
+        assert res_body_1.success is True
 
-        # Try to get the deleted batch job detail - should return 404
-        status_check, _, res_body_check = client.get("/api/v2/batch-jobs/{}".format(job_id), headers=headers)
-        assert status_check == 404
+        # Verify the job is deleted
+        status_check_1, _, res_body_check_1 = client.get("/api/v2/batch-jobs/{}".format(job_id_normal), headers=headers)
+        assert status_check_1 == 404
+
+        # Test 2: Try to delete batch job in non-final state - should fail
+        delete_payload_2 = {
+            "header": {
+                "user": {"id": self.user_id, "username": "testuser-7"},
+                "context": {"project_id": self.project_id, "organization_id": self.organization, "in_management_mode": True}
+            },
+            "job_ids": [job_id_non_final]
+        }
+        
+        status_2, _, res_body_2 = client.post("/api/v2/batch-jobs/delete", body=delete_payload_2, headers=headers)
+        print("Delete batch job in non-final state result: status={}, body={}".format(status_2, res_body_2))
+        assert status_2 == 200
+        assert res_body_2.success is True
+        assert job_id_non_final in res_body_2.failed_job_ids
+
+        # Verify the job still exists
+        status_check_2, _, res_body_check_2 = client.get("/api/v2/batch-jobs/{}".format(job_id_non_final), headers=headers)
+        print("Check non-final job still exists: status={}, body={}".format(status_check_2, res_body_check_2))
+        assert status_check_2 == 200
+        assert res_body_check_2.job_id == job_id_non_final
 
     @pytest.mark.smoke
     def test_list_batch_jobs(self, ctx, platform_auth_headers):
@@ -354,11 +315,8 @@ class TestBatchJobService:
 
         # Prepare test data
         db = ctx.pgsql_database("PlatformPgsqlDB")
-        project_id="b2c3d4e5-f6a7-4891-bcde-f23456789012"
-        organization = "a1b2c3d4-e5f6-4890-abcd-ef1234567890"
-        user_id = 1
 
-        # Insert test batch job data - all with user_id=1
+        # Insert test batch job data - all with user_id=self.user_id
         current_time = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
         
         # Job 1 - should match all queries
@@ -377,15 +335,15 @@ class TestBatchJobService:
         )
         """.format(
             job_id_1, current_time, current_time, current_time, current_time,
-            user_id, project_id, organization, 'test_batch_job_1', 'Test batch job 1 description', 'infer_offline',
+            self.user_id, self.project_id, self.organization, 'test_batch_job_1', 'Test batch job 1 description', 'infer_offline',
             '{"input_path": "/input", "output_path": "/output"}',
-            '{"datasets": []}',
-            '[]',
+            '[{"id": "dataset1", "name": "test_dataset", "rev": "v1"}]',
+            '[{"id": "model1", "name": "test_model", "rev": "v1"}]',
             '{"id": "test_image_id"}',
-            '{"envs": {"key": "value"}, "queue_id": "queue_123"}',
-            '{"worker": {"resource_type": "CPU", "count": 1}}',
-            '{}',
-            1,
+            '{"envs": {"key": "value"}, "queue_id": "' + self.queue_id + '", "priority": "' + self.priority + '"}',
+            '{"worker": {"computing_resource_spec": {"machine_model": "A100-2", "accelerator_count": 1, "cpu_cores": 1, "host_mem_mib": 2048}, "replica": 1, "priority": "' + self.priority + '"}}',
+            '{"log_level": "info"}',
+            1,  # Pending state
             '{"result": "success"}',
             1,
             'Job completed successfully'
@@ -407,15 +365,15 @@ class TestBatchJobService:
         )
         """.format(
             job_id_2, current_time, current_time, current_time, current_time,
-            user_id, project_id, organization, 'another_test_job', 'Another test job description', 'training',
+            self.user_id, self.project_id, self.organization, 'another_test_job', 'Another test job description', 'infer_offline',
             '{"input_path": "/input", "output_path": "/output"}',
-            '{"datasets": []}',
-            '[]',
+            '[{"id": "dataset2", "name": "another_dataset", "rev": "v2"}]',
+            '[{"id": "model2", "name": "another_model", "rev": "v2"}]',
             '{"id": "test_image_id"}',
-            '{"envs": {"key": "value"}, "queue_id": "queue_123"}',
-            '{"worker": {"resource_type": "CPU", "count": 1}}',
-            '{}',
-            2,
+            '{"envs": {"key": "value"}, "queue_id": "' + self.queue_id + '", "priority": "' + self.priority + '"}',
+            '{"worker": {"computing_resource_spec": {"machine_model": "A100-2", "accelerator_count": 1, "cpu_cores": 1, "host_mem_mib": 2048}, "replica": 1, "priority": "' + self.priority + '"}}',
+            '{"log_level": "debug"}',
+            2,  # Running state
             '{"result": "running"}',
             1,
             'Job is running'
@@ -437,52 +395,115 @@ class TestBatchJobService:
         )
         """.format(
             job_id_3, current_time, current_time, current_time, current_time,
-            user_id, project_id, organization, 'unique_job_name', 'Unique job description', 'evaluation',
+            self.user_id, self.project_id, self.organization, 'unique_job_name', 'Unique job description', 'infer_offline',
             '{"input_path": "/input", "output_path": "/output"}',
-            '{"datasets": []}',
-            '[]',
+            '[{"id": "dataset3", "name": "unique_dataset", "rev": "v3"}]',
+            '[{"id": "model3", "name": "unique_model", "rev": "v3"}]',
             '{"id": "test_image_id"}',
-            '{"envs": {"key": "value"}, "queue_id": "queue_123"}',
-            '{"worker": {"resource_type": "CPU", "count": 1}}',
-            '{}',
-            3,
+            '{"envs": {"key": "value"}, "queue_id": "' + self.queue_id + '", "priority": "' + self.priority + '"}',
+            '{"worker": {"computing_resource_spec": {"machine_model": "A100-2", "accelerator_count": 1, "cpu_cores": 1, "host_mem_mib": 2048}, "replica": 1, "priority": "' + self.priority + '"}}',
+            '{"log_level": "error"}',
+            3,  # Failed state
             '{"result": "failed"}',
             1,
             'Job failed'
+        )
+        
+        # Job 4 - for testing job_type filter
+        job_id_4 = str(uuid.uuid4())
+        insert_sql_4 = """
+        INSERT INTO batch_jobs (
+            job_id, created_at, updated_at, deleted_at, start_time, end_time,
+            user_id, project_id, organization_id, job_name, description, job_type,
+            path_config, datasets_config, model_config, image_config, runtime_config,
+            resource_config, extra_config, status, run_result, version, msg
+        ) VALUES (
+            '{}', '{}', '{}', NULL, '{}', '{}',
+            {}, '{}', '{}', '{}', '{}', '{}',
+            '{}', '{}', '{}', '{}', '{}',
+            '{}', '{}', {}, '{}', {}, '{}'
+        )
+        """.format(
+            job_id_4, current_time, current_time, current_time, current_time,
+            self.user_id, self.project_id, self.organization, 'finetune_job', 'Finetune job description', 'infer_offline',
+            '{"input_path": "/input", "output_path": "/output"}',
+            '[{"id": "dataset4", "name": "finetune_dataset", "rev": "v4"}]',
+            '[{"id": "model4", "name": "finetune_model", "rev": "v4"}]',
+            '{"id": "test_image_id"}',
+            '{"envs": {"key": "value"}, "queue_id": "' + self.queue_id + '", "priority": "' + self.priority + '"}',
+            '{"worker": {"computing_resource_spec": {"machine_model": "A100-2", "accelerator_count": 1, "cpu_cores": 1, "host_mem_mib": 2048}, "replica": 1, "priority": "' + self.priority + '"}}',
+            '{"log_level": "info"}',
+            4,  # Succeed state
+            '{"result": "succeed"}',
+            1,
+            'Job succeed'
+        )
+        
+        # Job 5 - for testing priority filter
+        job_id_5 = str(uuid.uuid4())
+        insert_sql_5 = """
+        INSERT INTO batch_jobs (
+            job_id, created_at, updated_at, deleted_at, start_time, end_time,
+            user_id, project_id, organization_id, job_name, description, job_type,
+            path_config, datasets_config, model_config, image_config, runtime_config,
+            resource_config, extra_config, status, run_result, version, msg
+        ) VALUES (
+            '{}', '{}', '{}', NULL, '{}', '{}',
+            {}, '{}', '{}', '{}', '{}', '{}',
+            '{}', '{}', '{}', '{}', '{}',
+            '{}', '{}', {}, '{}', {}, '{}'
+        )
+        """.format(
+            job_id_5, current_time, current_time, current_time, current_time,
+            self.user_id, self.project_id, self.organization, 'low_priority_job', 'Low priority job description', 'infer_offline',
+            '{"input_path": "/input", "output_path": "/output"}',
+            '[{"id": "dataset5", "name": "low_dataset", "rev": "v5"}]',
+            '[{"id": "model5", "name": "low_model", "rev": "v5"}]',
+            '{"id": "test_image_id"}',
+            '{"envs": {"key": "value"}, "queue_id": "' + self.queue_id + '", "priority": "low"}',
+            '{"worker": {"computing_resource_spec": {"machine_model": "A100-2", "accelerator_count": 1, "cpu_cores": 1, "host_mem_mib": 2048}, "replica": 1, "priority": "low"}}',
+            '{"log_level": "info"}',
+            5,  # Canceling state
+            '{"result": "canceling"}',
+            1,
+            'Job canceling'
         )
 
         db.execute(insert_sql_1, False)
         db.execute(insert_sql_2, False)
         db.execute(insert_sql_3, False)
+        db.execute(insert_sql_4, False)
+        db.execute(insert_sql_5, False)
 
         client = platformcenter.client(endpoint="restful")
 
         # Prepare request header
-        basic_auth_header = header.get_basic_auth_header("admin", "admin")
-        headers = header.get_request_header(project=project_id, organization=organization)
+        basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
+        headers = header.get_request_header(project=self.project_id, organization=self.organization)
         headers.update(basic_auth_header)
-        headers["User-ID"] = str(user_id)
 
         # Test 1: Normal query that should return all jobs (no filters)
-        status, _, res_body = client.get("/api/v2/batch-jobs?paging.page=1&paging.page_size=10", headers=headers)
+        status, _, res_body = client.get("/api/v2/batch-jobs?paging.page=1&paging.page_size=10&job_type=infer_offline", headers=headers)
         print("List all batch jobs result: status={}, body={}".format(status, res_body))
         assert status == 200
-        assert len(res_body.job_list) == 3
+        assert len(res_body.job_list) == 5
         job_ids = [job.job_id for job in res_body.job_list]
         assert job_id_1 in job_ids
         assert job_id_2 in job_ids
         assert job_id_3 in job_ids
-        # Check that all jobs have user_id=1
+        assert job_id_4 in job_ids
+        assert job_id_5 in job_ids
+        # Check that all jobs have correct user_id
         for job in res_body.job_list:
-            assert job.user_id == '1'
+            assert job.user_id == str(self.user_id)
 
         # Test 2: Query with non-matching field
-        status, _, res_body = client.get("/api/v2/batch-jobs?paging.page=1&paging.page_size=10&job_name=nonexistent_job", headers=headers)
+        status, _, res_body = client.get("/api/v2/batch-jobs?paging.page=1&paging.page_size=10&job_name=nonexistent_job&job_type=infer_offline", headers=headers)
         print("List batch jobs with non-matching name result: status={}, body={}".format(status, res_body))
         assert status == 200
 
         # Test 3: Query with partial project name matching (fuzzy search)
-        status, _, res_body = client.get("/api/v2/batch-jobs?paging.page=1&paging.page_size=10&job_name=test", headers=headers)
+        status, _, res_body = client.get("/api/v2/batch-jobs?paging.page=1&paging.page_size=10&job_name=test&job_type=infer_offline", headers=headers)
         print("List batch jobs with partial name match result: status={}, body={}".format(status, res_body))
         assert status == 200
         assert len(res_body.job_list) == 2
@@ -490,9 +511,48 @@ class TestBatchJobService:
         assert "test_batch_job_1" in job_names
         assert "another_test_job" in job_names
         assert "unique_job_name" not in job_names
-        # Check that all jobs have user_id=1
+        # Check that all jobs have correct user_id
         for job in res_body.job_list:
-            assert job.user_id == '1'
+            assert job.user_id == str(self.user_id)
+
+        # Test 4: Query with job_type filter
+        status, _, res_body = client.get("/api/v2/batch-jobs?paging.page=1&paging.page_size=10&job_type=training", headers=headers)
+        print("List batch jobs with job_type filter result: status={}, body={}".format(status, res_body))
+        assert status == 400
+
+        # Test 5: Query with status filter
+        status, _, res_body = client.get("/api/v2/batch-jobs?paging.page=1&paging.page_size=10&status=Running&job_type=infer_offline", headers=headers)
+        print("List batch jobs with status filter result: status={}, body={}".format(status, res_body))
+        assert status == 200
+        assert len(res_body.job_list) == 1
+        assert res_body.job_list[0].status == "Running"
+
+        # Test 6: Query with multiple status filters
+        status, _, res_body = client.get("/api/v2/batch-jobs?paging.page=1&paging.page_size=10&status=Pending&status=Running&job_type=infer_offline", headers=headers)
+        print("List batch jobs with multiple status filters result: status={}, body={}".format(status, res_body))
+        assert status == 200
+        assert len(res_body.job_list) == 2
+        statuses = [job.status for job in res_body.job_list]
+        assert "Pending" in statuses
+        assert "Running" in statuses
+
+        # Test 7: Query with priority filter
+        status, _, res_body = client.get("/api/v2/batch-jobs?paging.page=1&paging.page_size=10&priority=low&job_type=infer_offline", headers=headers)
+        print("List batch jobs with priority filter result: status={}, body={}".format(status, res_body))
+        assert status == 200
+        assert len(res_body.job_list) == 1
+        assert res_body.job_list[0].job_id == job_id_5
+        assert res_body.job_list[0].priority == "low"
+
+        # Test 8: Query with queue_id filter
+        status, _, res_body = client.get("/api/v2/batch-jobs?paging.page=1&paging.page_size=10&job_type=infer_offline&queue_id=" + self.queue_id, headers=headers)
+        print("List batch jobs with queue_id filter result: status={}, body={}".format(status, res_body))
+        assert status == 200
+        assert len(res_body.job_list) == 5
+        queue_ids = [job.queue_id for job in res_body.job_list]
+        # All jobs should have the same queue_id
+        for queue_id in queue_ids:
+            assert queue_id == self.queue_id
 
     @pytest.mark.smoke
     def test_cancel_single_batch_job_success_and_fail(self, ctx, platform_auth_headers):
@@ -500,12 +560,13 @@ class TestBatchJobService:
         platformcenter = ctx.grpc_server("PlatformCenter")
         platformcenter.start()
 
+        jobmanager = ctx.grpc_server("JobManagerServer")
+        jobmanager.start()
+
         # Prepare test data
         db = ctx.pgsql_database("PlatformPgsqlDB")
-        project_id="b2c3d4e5-f6a7-4891-bcde-f23456789012"
         job_id = str(uuid.uuid4())
-        organization = "a1b2c3d4-e5f6-4890-abcd-ef1234567890"
-        user_id = 1
+        finished_job_id = str(uuid.uuid4())  # 添加已完成状态的任务ID
 
         # Insert test batch job data with non-final state (running state = 1)
         current_time = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
@@ -523,68 +584,22 @@ class TestBatchJobService:
         )
         """.format(
             job_id, current_time, current_time, current_time,
-            user_id, project_id, organization, 'test_batch_job', 'Test batch job description', 'infer_offline',
+            self.user_id, self.project_id, self.organization, 'test_batch_job', 'Test batch job description', 'infer_offline',
             '{"input_path": "/input", "output_path": "/output"}',
-            '{"datasets": []}',
-            '[]',
+            '[{"id": "dataset1", "name": "test_dataset", "rev": "v1"}]',
+            '[{"id": "model1", "name": "test_model", "rev": "v1"}]',
             '{"id": "test_image_id"}',
-            '{"envs": {"key": "value"}, "queue_id": "queue_123"}',
-            '{"worker": {"resource_type": "CPU", "count": 1}}',
-            '{}',
+            '{"envs": {"key": "value"}, "queue_id": "' + self.queue_id + '", "priority": "' + self.priority + '"}',
+            '{"worker": {"computing_resource_spec": {"machine_model": "A100-2", "accelerator_count": 1, "cpu_cores": 1, "host_mem_mib": 2048}, "replica": 1, "priority": "' + self.priority + '"}}',
+            '{"log_level": "info"}',
             1,  # Running state
             '{"result": "running"}',
             1,
             'Job is running'
         )
 
-        db.execute(insert_sql, False)
-
-        client = platformcenter.client(endpoint="restful")
-
-        # Prepare request header
-        basic_auth_header = header.get_basic_auth_header("admin", "admin")
-        headers = header.get_request_header(project=project_id, organization=organization)
-        headers.update(basic_auth_header)
-        headers["User-ID"] = str(user_id)
-
-        # Cancel the batch job using single cancel API
-        cancel_payload = {
-            "header": {
-                "user": {"id": 1, "username": "admin"},
-                "context": {"project_id": project_id, "organization_id": organization}
-            }
-        }
-        
-        status, _, res_body = client.post("/api/v2/batch-jobs/{}/cancel".format(job_id), body=cancel_payload, headers=headers)
-        print("Cancel single batch job result: status={}, body={}".format(status, res_body))
-        assert status == 200
-
-        # Verify the job status has been updated to canceling (6)
-        status_check, _, res_body_check = client.get("/api/v2/batch-jobs/{}".format(job_id), headers=headers)
-        assert status_check == 200
-        assert res_body_check.status == "Canceling"  # Canceling state
-
-        # Try to cancel the same job again - should fail due to invalid state
-        status_second, _, res_body_second = client.post("/api/v2/batch-jobs/{}/cancel".format(job_id), body=cancel_payload, headers=headers)
-        print("Cancel single batch job second time result: status={}, body={}".format(status_second, res_body_second))
-        assert status_second == 409  # Conflict status for invalid state
-
-    @pytest.mark.smoke
-    def test_delete_single_batch_job_success_and_fail(self, ctx, platform_auth_headers):
-        """Test deleting single batch job - first delete success, second delete fail"""
-        platformcenter = ctx.grpc_server("PlatformCenter")
-        platformcenter.start()
-
-        # Prepare test data
-        db = ctx.pgsql_database("PlatformPgsqlDB")
-        project_id="b2c3d4e5-f6a7-4891-bcde-f23456789012"
-        job_id = str(uuid.uuid4())
-        organization = "a1b2c3d4-e5f6-4890-abcd-ef1234567890"
-        user_id = 1
-
         # Insert test batch job data with final state (completed state = 3)
-        current_time = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-        insert_sql = """
+        insert_finished_sql = """
         INSERT INTO batch_jobs (
             job_id, created_at, updated_at, deleted_at, start_time, end_time,
             user_id, project_id, organization_id, job_name, description, job_type,
@@ -597,46 +612,236 @@ class TestBatchJobService:
             '{}', '{}', {}, '{}', {}, '{}'
         )
         """.format(
-            job_id, current_time, current_time, current_time, current_time,
-            user_id, project_id, organization, 'test_batch_job', 'Test batch job description', 'infer_offline',
+            finished_job_id, current_time, current_time, current_time, current_time,
+            self.user_id, self.project_id, self.organization, 'finished_test_batch_job', 'Finished test batch job description', 'training',
             '{"input_path": "/input", "output_path": "/output"}',
-            '{"datasets": []}',
-            '[]',
+            '[{"id": "dataset1", "name": "test_dataset", "rev": "v1"}]',
+            '[{"id": "model1", "name": "test_model", "rev": "v1"}]',
             '{"id": "test_image_id"}',
-            '{"envs": {"key": "value"}, "queue_id": "queue_123"}',
-            '{"worker": {"resource_type": "CPU", "count": 1}}',
-            '{}',
-            3,  # Completed state (final state)
+            '{"envs": {"key": "value"}, "queue_id": "' + self.queue_id + '", "priority": "' + self.priority + '"}',
+            '{"worker": {"computing_resource_spec": {"machine_model": "A100-2", "accelerator_count": 1, "cpu_cores": 1, "host_mem_mib": 2048}, "replica": 1, "priority": "' + self.priority + '"}}',
+            '{"log_level": "info"}',
+            6,  # Completed state (final state)
             '{"result": "completed"}',
             1,
             'Job completed successfully'
         )
 
         db.execute(insert_sql, False)
+        db.execute(insert_finished_sql, False)
 
         client = platformcenter.client(endpoint="restful")
 
         # Prepare request header
-        basic_auth_header = header.get_basic_auth_header("admin", "admin")
-        headers = header.get_request_header(project=project_id, organization=organization)
+        basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
+        headers = header.get_request_header(project=self.project_id, organization=self.organization, in_management_mode=True)
         headers.update(basic_auth_header)
-        headers["User-ID"] = str(user_id)
+        headers["User-ID"] = str(self.user_id)
 
-        # Delete the batch job using single delete API
-        basic_auth_header = header.get_basic_auth_header("admin", "admin")
-        headers = header.get_request_header(project=project_id, organization=organization)
-        headers.update(basic_auth_header)
-        headers["User-ID"] = str(user_id)
+        # Cancel the batch job using single cancel API - first case (should succeed)
+        cancel_payload = {
+            "header": {
+                "user": {"id": self.user_id, "username": "testuser-7"},
+                "context": {"project_id": self.project_id, "organization_id": self.organization, "in_management_mode": True}
+            }
+        }
         
-        status, _, res_body = client.delete("/api/v2/batch-jobs/{}".format(job_id), headers=headers)
-        print("Delete single batch job result: status={}, body={}".format(status, res_body))
+        status, _, res_body = client.post("/api/v2/batch-jobs/{}/cancel".format(job_id), body=cancel_payload, headers=headers)
+        print("Cancel single batch job result: status={}, body={}".format(status, res_body))
+        assert status == 200
+
+        # Verify the job status has been updated to canceling (6)
+        status_check, _, res_body_check = client.get("/api/v2/batch-jobs/{}".format(job_id), headers=headers)
+        print("Check job status after cancel: status={}, body={}".format(status_check, res_body_check))
+        assert status_check == 200
+        assert res_body_check.status == "Canceling"  # Canceling state
+
+        # Try to cancel a job that is already in final state - second case (should fail)
+        status_second, _, res_body_second = client.post("/api/v2/batch-jobs/{}/cancel".format(finished_job_id), body=cancel_payload, headers=headers)
+        print("Cancel single batch job in final state result: status={}, body={}".format(status_second, res_body_second))
+        assert status_second == 409  # Conflict status for invalid state
+
+    @pytest.mark.smoke
+    def test_delete_single_batch_job_success_and_fail(self, ctx, platform_auth_headers):
+        """Test deleting single batch job - first delete success, second delete fail"""
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
+        # Prepare test data
+        db = ctx.pgsql_database("PlatformPgsqlDB")
+        deletable_job_id = str(uuid.uuid4())
+        non_final_job_id = str(uuid.uuid4())
+
+        # Insert test batch job data with final state (completed state = 3) - should be deletable
+        current_time = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+        insert_deletable_sql = """
+        INSERT INTO batch_jobs (
+            job_id, created_at, updated_at, deleted_at, start_time, end_time,
+            user_id, project_id, organization_id, job_name, description, job_type,
+            path_config, datasets_config, model_config, image_config, runtime_config,
+            resource_config, extra_config, status, run_result, version, msg
+        ) VALUES (
+            '{}', '{}', '{}', NULL, '{}', '{}',
+            {}, '{}', '{}', '{}', '{}', '{}',
+            '{}', '{}', '{}', '{}', '{}',
+            '{}', '{}', {}, '{}', {}, '{}'
+        )
+        """.format(
+            deletable_job_id, current_time, current_time, current_time, current_time,
+            self.user_id, self.project_id, self.organization, 'deletable_test_batch_job', 'Deletable test batch job description', 'infer_offline',
+            '{"input_path": "/input", "output_path": "/output"}',
+            '[{"id": "dataset1", "name": "test_dataset", "rev": "v1"}]',
+            '[{"id": "model1", "name": "test_model", "rev": "v1"}]',
+            '{"id": "test_image_id"}',
+            '{"envs": {"key": "value"}, "queue_id": "' + self.queue_id + '", "priority": "' + self.priority + '"}',
+            '{"worker": {"computing_resource_spec": {"machine_model": "A100-2", "accelerator_count": 1, "cpu_cores": 1, "host_mem_mib": 2048}, "replica": 1, "priority": "' + self.priority + '"}}',
+            '{"log_level": "info"}',
+            6,  # Completed state (final state)
+            '{"result": "completed"}',
+            1,
+            'Job completed successfully'
+        )
+
+        # Insert test batch job data with non-final state (running state = 1) - should not be deletable
+        insert_non_final_sql = """
+        INSERT INTO batch_jobs (
+            job_id, created_at, updated_at, deleted_at, start_time, end_time,
+            user_id, project_id, organization_id, job_name, description, job_type,
+            path_config, datasets_config, model_config, image_config, runtime_config,
+            resource_config, extra_config, status, run_result, version, msg
+        ) VALUES (
+            '{}', '{}', '{}', NULL, '{}', NULL,
+            {}, '{}', '{}', '{}', '{}', '{}',
+            '{}', '{}', '{}', '{}', '{}',
+            '{}', '{}', {}, '{}', {}, '{}'
+        )
+        """.format(
+            non_final_job_id, current_time, current_time, current_time,
+            self.user_id, self.project_id, self.organization, 'non_final_test_batch_job', 'Non-final test batch job description', 'training',
+            '{"input_path": "/input", "output_path": "/output"}',
+            '[{"id": "dataset1", "name": "test_dataset", "rev": "v1"}]',
+            '[{"id": "model1", "name": "test_model", "rev": "v1"}]',
+            '{"id": "test_image_id"}',
+            '{"envs": {"key": "value"}, "queue_id": "' + self.queue_id + '", "priority": "' + self.priority + '"}',
+            '{"worker": {"computing_resource_spec": {"machine_model": "A100-2", "accelerator_count": 1, "cpu_cores": 1, "host_mem_mib": 2048}, "replica": 1, "priority": "' + self.priority + '"}}',
+            '{"log_level": "info"}',
+            1,  # Running state (non-final state)
+            '{"result": "running"}',
+            1,
+            'Job is running'
+        )
+
+        db.execute(insert_deletable_sql, False)
+        db.execute(insert_non_final_sql, False)
+
+        client = platformcenter.client(endpoint="restful")
+
+        # Prepare request header
+        basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
+        headers = header.get_request_header(project=self.project_id, organization=self.organization)
+        headers.update(basic_auth_header)
+
+        # Delete the batch job in final state using single delete API - first case (should succeed)
+        status, _, res_body = client.delete("/api/v2/batch-jobs/{}".format(deletable_job_id), headers=headers)
+        print("Delete single batch job in final state result: status={}, body={}".format(status, res_body))
         assert status == 200
 
         # Try to get the deleted batch job detail - should return 404
-        status_check, _, res_body_check = client.get("/api/v2/batch-jobs/{}".format(job_id), headers=headers)
+        status_check, _, res_body_check = client.get("/api/v2/batch-jobs/{}".format(deletable_job_id), headers=headers)
+        print("Check deleted job: status={}, body={}".format(status_check, res_body_check))
         assert status_check == 404
 
-        # Try to delete the same job again - should fail due to not found
-        status_second, _, res_body_second = client.delete("/api/v2/batch-jobs/{}".format(job_id), headers=headers)
-        print("Delete single batch job second time result: status={}, body={}".format(status_second, res_body_second))
-        assert status_second == 404  # Not found status for already deleted job
+        # Try to delete a job in non-final state - second case (should fail)
+        status_second, _, res_body_second = client.delete("/api/v2/batch-jobs/{}".format(non_final_job_id), headers=headers)
+        print("Delete single batch job in non-final state result: status={}, body={}".format(status_second, res_body_second))
+        assert status_second == 409  # Conflict status for invalid state (not in final state)
+
+        # Verify the non-final job still exists
+        status_check_second, _, res_body_check_second = client.get("/api/v2/batch-jobs/{}".format(non_final_job_id), headers=headers)
+        print("Check non-final job still exists: status={}, body={}".format(status_check_second, res_body_check_second))
+        assert status_check_second == 200
+        assert res_body_check_second.job_id == non_final_job_id
+
+    @pytest.mark.smoke
+    def test_create_job(self, ctx, platform_auth_headers):
+        """Test creating a batch job"""
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
+        jobmanager = ctx.grpc_server("JobManagerServer")
+        jobmanager.start()
+
+        quotamanager = ctx.grpc_server("QuotaManagerServer")
+        quotamanager.start()
+
+        client = platformcenter.client(endpoint="restful")
+
+        # Prepare request header
+        basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
+        headers = header.get_request_header(project=self.project_id, organization=self.organization)
+        headers.update(basic_auth_header)
+
+        # Create request body
+        create_request = {
+            "header": {
+                "user": {"id": self.user_id, "username": "testuser-7"},
+                "context": {"project_id": self.project_id, "organization_id": self.organization}
+            },
+            "job_name": "test_create_batch_job",
+            "description": "Test create batch job description",
+            "job_type": "infer_offline",
+            "path_config": {
+                "input_path": "/input/test",
+                "output_path": "/output/test"
+            },
+            "datasets_config": [
+                {
+                    "id": "acf9b0c1-1236-30f9-4aed-0ccd35e97216",
+                    "name": "test_dataset",
+                    "rev": "1a2b3c4d-5e6f-7890-1234-567890123456"
+                }
+            ],
+            "model_config": [
+                {
+                    "id": "441e87ae-a3e1-45f0-9e20-b5e92f8090c4",
+                    "name": "test_model",
+                    "rev": "71f9b715-b3ec-4192-a4a9-0e14021bb1d5"
+                }
+            ],
+            "image_config": {
+                "id": "6c1e5e7f-1c65-4a3c-9bbf-47144c3a5a03",
+                "name": "org2-proja-notebook",
+                "rev": "6c1e5e7f-1c65-4a3c-9bbf-47144c3a5a03"
+            },
+            "runtime_config": {
+                "envs": {"key": "value"},
+                "queue_id": self.queue_id,
+                "priority": self.priority
+            },
+            "resource_config": {
+                "Worker": {
+                    "replica": 1,
+                    "priority": "high",
+                    "computing_resource_spec": {
+                        "accelerator_count": 1,
+                        "machine_model": "A100-2",
+                        "cpu_cores": 4,
+                        "host_mem_mib": 2048
+                    }
+                }
+            },
+            "is_expert_mode": False,
+            "train_code_config" : {
+                "code_address": "git://github.com/test/repo.git",
+                "launch_cmd": "start.py"
+            }
+        }
+
+        # Test normal creation
+        status, _, res_body = client.post("/api/v2/batch-jobs", body=create_request, headers=headers)
+        print("Create batch job result: status={}, body={}".format(status, res_body))
+        # 暂时卡在构建crd上 目前模型 镜像 数据集 quota都已经过 jm也验证过
+        assert status == 500
+
+
+

@@ -115,22 +115,19 @@ type Config struct { //nolint // legacy
 
 // TrainConfig 训练服务配置
 type TrainConfig struct {
-	Basic   BasicConfig   `mapstructure:"basic"       validate:"required"`
-	Service ServiceConfig `mapstructure:"service"     validate:"required"`
-	Pod     PodConfig     `mapstructure:"pod"         validate:"required"`
-	RDMA    RDMAConfig    `mapstructure:"enable_rdma" validate:"required"`
+	Basic   BasicConfig   `mapstructure:"basic"   validate:"required"`
+	Service ServiceConfig `mapstructure:"service" validate:"required"`
+	Pod     PodConfig     `mapstructure:"pod"     validate:"required"`
+	RDMA    RDMAConfig    `mapstructure:"rdma"    validate:"required"`
+	Runtime RuntimeConfig `mapstructure:"runtime" validate:"required"`
 }
 
 // BasicConfig 训练服务基础配置
 type BasicConfig struct {
-	StartURL           string `mapstructure:"start_url"            validate:"required"`
-	GatewayURL         string `mapstructure:"gateway_url"          validate:"required"`
-	GatewayInternalURL string `mapstructure:"gateway_internal_url" validate:"required"`
-	Root               string `mapstructure:"root"                 validate:"required"`
-	MetricsURL         string `mapstructure:"metrics_url"          validate:"required"`
-	SimNtPath          string `mapstructure:"sim_nt_path"          validate:"required"`
-	Mode               string `mapstructure:"mode"                 validate:"required"`
-	DeleteMode         string `mapstructure:"delete_mode"          validate:"required"`
+	Root       string `mapstructure:"root"        validate:"required"`
+	MetricsURL string `mapstructure:"metrics_url" validate:"required"`
+	SimNtPath  string `mapstructure:"sim_nt_path" validate:"required"`
+	Mode       string `mapstructure:"mode"        validate:"required"`
 }
 
 // ServiceConfig 训练服务配置
@@ -149,6 +146,13 @@ type RDMAConfig struct {
 	Resource string            `mapstructure:"rdma_resource"`
 	Unit     int32             `mapstructure:"rdma_unit"`
 	Devices  map[string]string `mapstructure:"rdma_devices"`
+}
+
+// RuntimeConfig 运行时配置
+type RuntimeConfig struct {
+	NvidiaGPU      string `mapstructure:"nvidia_gpu"  validate:"required"`
+	WithoutGPU     string `mapstructure:"without_gpu" validate:"required"`
+	WithTianShuGPU string `mapstructure:"tianshu_gpu" validate:"required"`
 }
 
 // InferCenterConfig 推理中心配置

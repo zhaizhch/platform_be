@@ -15,17 +15,55 @@ import (
 )
 
 var (
-	factoryOnce sync.Once
-	factory     *runtime.FactoryWithAdapter
-	factoryErr  error
+	factoryOnce  sync.Once
+	factory      *runtime.FactoryWithAdapter
+	batchAdapter *BatchJobAdapter
+	factoryErr   error
 )
 
 // getFactory 获取单例工厂实例
-func getFactory() (*runtime.FactoryWithAdapter, error) {
+func getFactory() (*runtime.FactoryWithAdapter, *BatchJobAdapter, error) {
 	factoryOnce.Do(func() {
-		factory, factoryErr = runtime.NewFactoryWithAdapter("../../template")
+		batchAdapter = NewBatchJobAdapter()
+		factory, factoryErr = runtime.NewFactoryWithAdapter("../../../../../template")
+		factory.RegisterAdapter(batchAdapter.GetResourceType(), batchAdapter)
 	})
-	return factory, factoryErr
+	return factory, batchAdapter, factoryErr
+}
+
+// BatchJobAdapter 实现了CRAdapter接口，用于构建训练任务对象
+type BatchJobAdapter struct{}
+
+// NewBatchJobAdapter 创建新的TrainingAdapter实例
+func NewBatchJobAdapter() *BatchJobAdapter {
+	return &BatchJobAdapter{}
+}
+
+// BuildCR 根据模版渲染结果构建训练对象
+func (ta *BatchJobAdapter) BuildCR(templateBytes []byte, params map[string]any) (any, error) {
+	// 根据job_type参数确定要构建的对象类型
+	jobType, _ := params["job_type"].(string)
+	zap.S().Debugf("Building %s job CR with params: %+v", jobType, params)
+
+	return templateBytes, nil
+}
+
+// GetResourceType 返回此适配器处理的资源类型
+func (ta *BatchJobAdapter) GetResourceType() string {
+	return "batchJob"
+}
+
+// ValidateParams 验证参数是否符合要求
+func (ta *BatchJobAdapter) ValidateParams(params map[string]any) error {
+	required := []string{"train_id", "project_id", "user_id"}
+
+	for _, field := range required {
+		if _, exists := params[field]; !exists {
+			return fmt.Errorf("missing required parameter: %s", field)
+		}
+	}
+
+	return nil
 }
 
 // BuildBatchJobCR 构建BatchJob的CR
@@ -33,7 +71,7 @@ func BuildBatchJobCR(req *pb.CreateBatchJobRequest,
 	result *entity.BatchJobsEntity,
 ) (*kubeflowv1.PyTorchJob, error) {
 	// 获取单例工厂实例
-	factory, err := getFactory()
+	factory, adapter, err := getFactory()
 	if err != nil {
 		zap.S().Errorf("Failed to create factory: %v", err)
 		return nil, err
@@ -51,7 +89,7 @@ func BuildBatchJobCR(req *pb.CreateBatchJobRequest,
 	}
 
 	// 构建模版
-	job, err := factory.GenerateCR("batch-job/batch_job_default", req.JobType, batchJobParams)
+	job, err := factory.GenerateCR("batch-job/batch_job_default", adapter.GetResourceType(), batchJobParams)
 	if err != nil {
 		zap.S().Errorf("Failed to generate job CR: %v", err)
 		return nil, err

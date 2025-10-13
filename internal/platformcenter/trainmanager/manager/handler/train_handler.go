@@ -4,34 +4,70 @@ package handler
 import (
 	"context"
 
+	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
-	"gitlab.bjuci.io/platform-be/internal/common/trace"
+	"gitlab.bjuci.io/platform-be/internal/common/grpcdial"
+	"gitlab.bjuci.io/platform-be/internal/common/interceptor/timeout"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/common/util"
+	project "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/common"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/infra/external"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/manager"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/manager/errorutil"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/trainutils"
 	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	pbdataset "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
+	pbimage "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/imagemanager"
+	pbjm "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
+	pbmodel "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/modelrepo"
+	pbruntime "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/runtimemanager"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/trainmanager"
+	pbquota "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
+	kubeflowv1 "github.com/kubeflow/training-operator/pkg/apis/kubeflow.org/v1"
 	"go.uber.org/zap"
+	"google.golang.org/grpc"
+	"gorm.io/gorm"
 )
 
 // TrainHandler 处理训练任务相关的业务逻辑
 type TrainHandler struct {
 	taskMgr        manager.TrainTaskManagerInterface
 	metricsHandler *MetricsHandler
+	db             *gorm.DB
+
+	// 添加需要调用的其他服务的gRPC客户端
+	quotaClient   pbquota.QuotaManagerServiceClient
+	datasetClient pbdataset.DatasetManagerServiceClient
+	imageClient   pbimage.ImageServiceClient
+	modelClient   pbmodel.ModelServiceClient
+	runtimeClient pbruntime.RuntimeServiceClient
+	jmClient      pbjm.JobManagerServiceClient
 }
 
 // NewTrainHandler 创建一个新的训练任务处理器实例
-func NewTrainHandler(taskMgr manager.TrainTaskManagerInterface, metricsHandler *MetricsHandler) *TrainHandler {
-	return &TrainHandler{
+func NewTrainHandler(
+	taskMgr manager.TrainTaskManagerInterface,
+	metricsHandler *MetricsHandler,
+	db *gorm.DB,
+	qmEndpoint string,
+	commonEndpoint string,
+) *TrainHandler {
+	handler := &TrainHandler{
 		taskMgr:        taskMgr,
 		metricsHandler: metricsHandler,
+		db:             db,
 	}
+	handler.InitGRPCClients(qmEndpoint, commonEndpoint)
+
+	return handler
+}
+
+// GetJobManagerClient 获取JobManager客户端
+func (h *TrainHandler) GetJobManagerClient() pbjm.JobManagerServiceClient {
+	return h.jmClient
 }
 
 // GetTaskDetail 获取训练任务详情
@@ -40,23 +76,25 @@ func (h *TrainHandler) GetTaskDetail(
 	req *pb.QueryTaskRequest,
 	jobType common.JobType,
 ) (*pb.GetTaskDetailResponse, error) {
-	// 1, 校验并解析请求对象，获得项目ID
-	if err := types.ValidateHeader(req.Header, true, true, false, true); err != nil {
+	// 1 & 2, 校验并解析请求对象，同时进行权限验证
+	checkResult, err := manager.CheckHeaderAndManagementPermissions(
+		ctx,
+		h.db,
+		req.Header,
+		jobType,
+	)
+	if err != nil {
 		return nil, err
 	}
-
-	userID, _, _, traceID := types.GetHeaderInfo(req.Header)
-	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-	zap.S().Debugf("request to get %s: %v", jobType, req.GetTrainId())
-
-	// 2，对project进行通用鉴权
-	_, err := external.CheckAuth(ctx)
-	if err != nil {
-		zap.S().Errorf("check auth failed: %v", err)
-		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "permission denied")
-	}
-	_id := types.MustParseUUID(req.GetTrainId())
+	ctx = checkResult.Context
+	logger := checkResult.Logger
+	logger.Infof(
+		"[train-service] user: %d begin to GetTaskDetail : %s ",
+		req.GetHeader().GetUser().GetId(),
+		req.TrainId,
+	)
 	// 3，获取指定对象，并检查主属性
+	_id := types.MustParseUUID(req.GetTrainId())
 	_task, err := h.taskMgr.GetTrainDetail(ctx, _id)
 	if err != nil {
 		return nil, errorutil.HandleDBError(err, string(jobType))
@@ -64,18 +102,22 @@ func (h *TrainHandler) GetTaskDetail(
 	// 3.2 获取metrics详情
 	metrics, err := h.taskMgr.GetTrainMetrics(ctx, _task.TrainID, 10)
 	if err != nil {
-		zap.S().Warnf("get train metrics failed: %v", err)
+		logger.Warnf("get train metrics failed: %v", err)
 	}
 	var metricsResponse *pb.GetTrainMetricsResponse
 	if metrics != nil {
 		metricsResponse, err = h.metricsHandler.MetricsDataHandler(metrics)
 		if err != nil {
-			zap.S().Warnf("metrics data handle failed: %v", err)
+			logger.Warnf("metrics data handle failed: %v", err)
 		}
 	}
-
+	logger.Debugf("[train-service] get train origin data : %v", _task)
 	// 4，转换DTO并返回
-	detail := manager.ConvertToPBTrainDetail(_task)
+	detail, err := manager.ConvertToPBTrainDetail(ctx, _task, h.db)
+	if err != nil {
+		return nil, err
+	}
+	logger.Infof("[train-service] get train detail success: %v", detail.TrainId)
 	return &pb.GetTaskDetailResponse{
 		TrainId:     detail.TrainId,
 		TrainDetail: detail,
@@ -89,37 +131,35 @@ func (h *TrainHandler) ListTasks(
 	req *pb.ListTasksRequest,
 	jobType common.JobType,
 ) (*pb.ListTasksResponse, error) {
-	// 0 参数校验
+	// 1. 校验并解析请求对象，同时进行权限验证
+	checkResult, err := manager.CheckHeaderAndListPermissions(
+		ctx,
+		h.db,
+		req.Header,
+		jobType,
+	)
+	if err != nil {
+		return nil, err
+	}
+	ctx = checkResult.Context
+	logger := checkResult.Logger
+	projectIDList := checkResult.ProjectIDList
+	logger.Infof(
+		"[train-service] %d begin to ListTasks : %s ",
+		req.GetHeader().GetUser().GetId(),
+		req.Header.GetTrace().Id,
+	)
+
+	// 2. 参数校验
 	if err := checkListParams(req, string(jobType)); err != nil {
-		zap.S().Errorf("check list params failed: %v", err)
+		logger.Errorf("check list params failed: %v", err)
 		return nil, errors.NewRPCError(codes.InvalidParams, err.Error())
 	}
 
-	// 1, 校验并解析请求对象，获得项目ID
-	if err := types.ValidateHeader(req.Header, true, true, false, true); err != nil {
-		return nil, err
-	}
-
-	userID, _, _, traceID := types.GetHeaderInfo(req.Header)
-	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-	zap.S().Debugf("request to list %s: %v", jobType, req.JobStatus)
-
-	// 2，对project进行通用鉴权
-	_, err := external.CheckAuth(ctx)
-	if err != nil {
-		zap.S().Errorf("check auth failed: %v", err)
-		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "permission denied")
-	}
-
-	projectList, err := external.GetUserInfo(ctx)
-	if err != nil {
-		zap.S().Errorf("get user info failed: %v", err)
-		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "permission denied")
-	}
-
 	// 3，构建查询参数
-	params := manager.BuildListTasksParams(req, userID, jobType, projectList)
+	params := manager.BuildListTasksParams(req, checkResult.UserID, jobType, projectIDList)
 
+	logger.Debugf("[train-service] list tasks query params: %v", params)
 	// 4，查询任务列表
 	tasks, total, err := h.taskMgr.ListTasks(ctx, &params)
 	if err != nil {
@@ -127,12 +167,40 @@ func (h *TrainHandler) ListTasks(
 		total = 0
 	}
 
-	// 5，转换为PB格式并返回
-	list := make([]*pb.TrainListResponse, 0, len(tasks))
-	for _, task := range tasks {
-		list = append(list, manager.ConvertToPBTrainList(task))
+	logger.Debugf("[train-service] list tasks origin data: %v", tasks)
+	if len(tasks) == 0 {
+		logger.Infof("list tasks return empty: %s", req.Header.GetTrace().Id)
+		return &pb.ListTasksResponse{
+			Paging: &commonpb.PagingInfo{
+				Page:     req.Paging.GetPage(),
+				PageSize: req.Paging.GetPageSize(),
+				Total:    0,
+			},
+			List: []*pb.TrainListResponse{},
+		}, nil
 	}
 
+	// 5，转换为PB格式并返回
+	list := make([]*pb.TrainListResponse, 0, len(tasks))
+	orgUnitList := make([]*project.OrgUnit, 0)
+	userIDList := make([]int64, 0)
+	for _, task := range tasks {
+		listEach, userID, orgUnits := manager.ConvertToPBTrainList(task)
+		if listEach == nil {
+			continue
+		}
+		list = append(list, listEach)
+		orgUnitList = append(orgUnitList, orgUnits...)
+		userIDList = append(userIDList, userID)
+	}
+
+	// 6 获取各种name 填充list
+	list, err = manager.FillAllNames(ctx, h.db, list, userIDList, orgUnitList)
+	if err != nil {
+		return nil, err
+	}
+
+	logger.Infof("list tasks success: %s", req.Header.GetTrace().Id)
 	return &pb.ListTasksResponse{
 		Paging: &commonpb.PagingInfo{
 			Page:     req.Paging.GetPage(),
@@ -149,20 +217,26 @@ func (h *TrainHandler) BatchDeleteTask(
 	req *pb.BatchCancelDeleteRequest,
 	jobType common.JobType,
 ) (*pb.BatchCancelDeleteResponse, error) {
-	// 1, 校验并解析请求对象，获得项目ID
-	if err := types.ValidateHeader(req.Header, true, true, false, true); err != nil {
+	// 1. 校验并解析请求对象，同时进行权限验证
+	// 1.1 必须要管理员模式才能进行操作
+	if !req.GetHeader().GetContext().GetInManagementMode() {
+		return nil, errors.NewRPCError(codes.TrainNotInManagementMode, "you are not allowed to batch cancel tasks")
+	}
+	// 1.2 需要先获取允许列表 然后进行过滤 前端已经做了类似的事但是API仍然要严格过滤
+	checkResult, err := manager.CheckHeaderAndListPermissions(
+		ctx,
+		h.db,
+		req.Header,
+		jobType,
+	)
+	if err != nil {
 		return nil, err
 	}
-	userID, _, _, traceID := types.GetHeaderInfo(req.Header)
-	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-	zap.S().Infof("request to DeleteTask %s: %v", jobType, req.GetTrainIds())
+	ctx = checkResult.Context
+	logger := checkResult.Logger
+	projectIDList := checkResult.ProjectIDList
 
-	// 2，对project进行通用鉴权
-	permissions, err := external.CheckAuth(ctx)
-	if err != nil {
-		zap.S().Errorf("check auth failed: %v", err)
-		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "permission denied")
-	}
+	logger.Infof("[train-service] %d request to BatchDeleteTask %s: %v", checkResult.UserID, jobType, req.GetTrainIds())
 	// 解析训练任务ID列表
 	trainIDs := make([]types.UUID, 0, len(req.GetTrainIds()))
 	for _, id := range req.GetTrainIds() {
@@ -173,9 +247,7 @@ func (h *TrainHandler) BatchDeleteTask(
 	allowJobIDs, failedJobIDs, failedReasons, err := h.taskMgr.FilterTasksForDelete(
 		ctx,
 		trainIDs,
-		userID,
-		permissions,
-		req.Header.Context.InManagementMode,
+		projectIDList,
 	)
 	if err != nil {
 		return nil, errors.NewRPCErrorf(codes.TrainTaskNotDeletable, "failed to filter tasks for delete: %v", err)
@@ -200,7 +272,7 @@ func (h *TrainHandler) BatchDeleteTask(
 		failedJobIDs = append(failedJobIDs, failedTask.String())
 	}
 
-	zap.S().Infof("tasks %s with IDs %v deleted successfully", jobType, trainIDs)
+	logger.Infof("[train-service] tasks %s with IDs %v batchDeleted successfully", jobType, trainIDs)
 	return &pb.BatchCancelDeleteResponse{
 		Success:      len(failedJobIDs) == 0,
 		FailedJobIds: failedJobIDs,
@@ -213,20 +285,30 @@ func (h *TrainHandler) BatchCancelTask(
 	req *pb.BatchCancelDeleteRequest,
 	jobType common.JobType,
 ) (*pb.BatchCancelDeleteResponse, error) {
-	// 1, 校验并解析请求对象，获得项目ID
-	if err := types.ValidateHeader(req.Header, true, true, false, true); err != nil {
+	// 1. 校验并解析请求对象，同时进行权限验证
+	// 1.1 必须要管理员模式才能进行操作
+	if !req.GetHeader().GetContext().GetInManagementMode() {
+		return nil, errors.NewRPCError(codes.TrainNotInManagementMode, "you are not allowed to batch cancel tasks")
+	}
+	// 1.2 需要先获取允许列表 然后进行过滤 前端已经做了类似的事但是API仍然要严格过滤
+	checkResult, err := manager.CheckHeaderAndListPermissions(
+		ctx,
+		h.db,
+		req.Header,
+		jobType,
+	)
+	if err != nil {
 		return nil, err
 	}
-	userID, _, _, traceID := types.GetHeaderInfo(req.Header)
-	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-	zap.S().Infof("request to cancel %s: %v", jobType, req.GetTrainIds())
+	ctx = checkResult.Context
+	logger := checkResult.Logger
+	projectIDList := checkResult.ProjectIDList
+	logger.Infof(
+		"[train-service] %d begin to BatchCancelTask : %s ",
+		req.GetHeader().GetUser().GetId(),
+		req.Header.GetTrace().Id,
+	)
 
-	// 2，对project进行通用鉴权
-	permissions, err := external.CheckAuth(ctx)
-	if err != nil {
-		zap.S().Errorf("check auth failed: %v", err)
-		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "permission denied")
-	}
 	// 解析训练任务ID列表
 	trainIDs := make([]types.UUID, 0, len(req.GetTrainIds()))
 	for _, id := range req.GetTrainIds() {
@@ -237,9 +319,7 @@ func (h *TrainHandler) BatchCancelTask(
 	tasks, failedJobIDs, failedReasons, err := h.taskMgr.FilterTasksForCancel(
 		ctx,
 		trainIDs,
-		userID,
-		permissions,
-		req.Header.Context.InManagementMode,
+		projectIDList,
 	)
 	if err != nil {
 		return nil, errors.NewRPCErrorf(codes.TrainTaskNotCancellable, "failed to filter tasks for cancel: %v", err)
@@ -253,7 +333,11 @@ func (h *TrainHandler) BatchCancelTask(
 	}
 
 	// 4. 调用jobManager 进行取消JOB
-	if err := external.CancelJob(ctx, trainIDs); err != nil {
+	resp, err := external.StopJobs(ctx, req.GetHeader(), trainIDs, h.jmClient)
+	if err != nil {
+		return nil, errors.NewRPCErrorf(codes.UnknownInternalError, "failed to cancel job: %v", err)
+	}
+	if resp.GetError() != nil {
 		return nil, errors.NewRPCErrorf(codes.TrainTaskNotCancellable, "failed to cancel job: %v", err)
 	}
 
@@ -266,11 +350,11 @@ func (h *TrainHandler) BatchCancelTask(
 		return nil, errorutil.HandleDBError(err, string(jobType))
 	}
 
-	// 将取消失败的任务ID添加到失败列表中
+	// 7. 将取消失败的任务ID添加到失败列表中
 	for _, failedTask := range failedTasks {
 		failedJobIDs = append(failedJobIDs, failedTask.TrainID.String())
 	}
-	zap.S().Infof("tasks %s with IDs %v cancelled successfully", jobType, trainIDs)
+	logger.Infof("[train-service] tasks %s with IDs %v batcjCancelled successfully", jobType, trainIDs)
 
 	return &pb.BatchCancelDeleteResponse{
 		Success:      len(failedJobIDs) == 0,
@@ -284,20 +368,19 @@ func (h *TrainHandler) DeleteTask(
 	req *pb.QueryTaskRequest,
 	jobType common.JobType,
 ) (*commonpb.SuccessResponse, error) {
-	// 1, 校验并解析请求对象，获得项目ID
-	if err := types.ValidateHeader(req.Header, true, true, false, true); err != nil {
+	// 1 & 2, 校验并解析请求对象，同时进行权限验证
+	checkResult, err := manager.CheckHeaderAndManagementPermissions(
+		ctx,
+		h.db,
+		req.Header,
+		jobType,
+	)
+	if err != nil {
 		return nil, err
 	}
-	userID, _, _, traceID := types.GetHeaderInfo(req.Header)
-	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-	zap.S().Infof("request to delete %s: %v", jobType, req.GetTrainId())
-
-	// 2，对project进行通用鉴权
-	_, err := external.CheckAuth(ctx)
-	if err != nil {
-		zap.S().Errorf("check auth failed: %v", err)
-		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "permission denied")
-	}
+	ctx = checkResult.Context
+	logger := checkResult.Logger
+	logger.Infof("[train-service] %d begin to DeleteTask : %s ", req.GetHeader().GetUser().GetId(), req.GetTrainId())
 
 	// 3. 获取训练任务实体
 	trainEntity, err := h.taskMgr.GetTrainDetailLite(ctx, types.MustParseUUID(req.GetTrainId()))
@@ -317,7 +400,7 @@ func (h *TrainHandler) DeleteTask(
 		return nil, errorutil.HandleDBError(err, string(jobType))
 	}
 
-	zap.S().Infof("tasks %s with IDs %v deleted successfully", jobType, traceID)
+	logger.Infof("tasks %s with IDs %v deleted successfully", jobType, req.GetTrainId())
 	return &commonpb.SuccessResponse{}, nil
 }
 
@@ -327,20 +410,19 @@ func (h *TrainHandler) CancelTask(
 	req *pb.QueryTaskRequest,
 	jobType common.JobType,
 ) (*commonpb.SuccessResponse, error) {
-	// 1, 校验并解析请求对象，获得项目ID
-	if err := types.ValidateHeader(req.Header, true, true, false, true); err != nil {
+	// 1 & 2, 校验并解析请求对象，同时进行权限验证
+	checkResult, err := manager.CheckHeaderAndManagementPermissions(
+		ctx,
+		h.db,
+		req.Header,
+		jobType,
+	)
+	if err != nil {
 		return nil, err
 	}
-	userID, _, _, traceID := types.GetHeaderInfo(req.Header)
-	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-	zap.S().Infof("request to cancel %s: %v", jobType, req.GetTrainId())
-
-	// 2，对project进行通用鉴权
-	_, err := external.CheckAuth(ctx)
-	if err != nil {
-		zap.S().Errorf("check auth failed: %v", err)
-		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "permission denied")
-	}
+	ctx = checkResult.Context
+	logger := checkResult.Logger
+	logger.Infof("[train-service] %d begin to CancelTask : %s ", req.GetHeader().GetUser().GetId(), req.GetTrainId())
 
 	// 3. 获取训练任务实体
 	trainEntity, err := h.taskMgr.GetTrainDetailLite(ctx, types.MustParseUUID(req.GetTrainId()))
@@ -359,7 +441,7 @@ func (h *TrainHandler) CancelTask(
 		return nil, errorutil.HandleDBError(err, string(jobType))
 	}
 
-	zap.S().Infof("tasks %s with IDs %v cancel successfully", jobType, traceID)
+	logger.Infof("tasks %s with IDs %v cancel successfully", jobType, req.GetTrainId())
 	return &commonpb.SuccessResponse{}, nil
 }
 
@@ -369,47 +451,82 @@ func (h *TrainHandler) CreateFineTuneTask(
 	req *pb.CreateFinetunesTaskRequest,
 	jobType common.JobType,
 ) (*commonpb.SuccessResponse, error) {
-	// 1 进行头部校验及权限检查
-	if err := checkHeaderAndPermission(ctx, req.Header, jobType); err != nil {
+	// 1, 校验并解析请求对象，同时进行权限验证
+	checkResult, err := manager.CheckHeaderAndCreatePermissions(
+		ctx,
+		h.db,
+		req.Header,
+		types.MustParseUUID(req.GetRuntimeConfig().GetQueueId()),
+		jobType,
+	)
+	if err != nil {
 		return nil, err
 	}
+	ctx = checkResult.Context
+	logger := checkResult.Logger
+	logger.Infof(
+		"[train-service] %d begin to CreateFineTuneTask : %s ",
+		req.GetHeader().GetUser().GetId(),
+		req.GetHeader().GetTrace().Id,
+	)
+
 	// 2 进行参数检查
 	if err := CheckFineTuneParameters(req); err != nil {
+		logger.Errorf("[train-service] check train param failed: %v", err)
 		return nil, errors.NewRPCErrorf(codes.CreateTrainParamError, "failed to create %s: %v", jobType, err)
 	}
-	// 3 调用外部接口 确认模型，数据集，项目状态，quota可用性 调用runtime 调用获取secret
+	// 3 调用外部接口 确认模型，数据集，quota可用性 调用runtime 调用获取secret
 	trainID := types.NewUUID()
+	trainEntity := manager.BuildEntityFromFineTuneRequest(req)
+	trainEntity.TrainID = trainID
 	var token string
-	if err := manager.CheckTrainResource(ctx); err != nil {
+	if trainEntity, err = h.CheckFineTuneResource(ctx, req, trainEntity); err != nil {
+		logger.Errorf("[train-service] check train resource failed: %v", err)
 		return nil, err
 	}
-	// 3.1 生成secret
+	// todo 3.1 生成secret
 	if err := external.GenerateSecret(ctx); err != nil {
 		return nil, err
 	}
 	// 3.2 查询runtime
-	// todo runtime信息填充
-	if err := external.GetRuntime(ctx); err != nil {
+	runtimeResp, err := external.GetRuntime(ctx,
+		req.GetHeader(),
+		req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.PyTorchJobReplicaTypeWorker)],
+		h.runtimeClient)
+	if err != nil {
 		return nil, err
 	}
+	// 通过runtimeResp构建entity.runResult.runtime
+	trainEntity.TrainResults.RuntimeInfo = api.RuntimeImage{
+		ID:           runtimeResp.GetId(),
+		Name:         runtimeResp.GetName(),
+		Image:        runtimeResp.GetDefinition().GetImage(),
+		Launcher:     runtimeResp.GetDefinition().GetLauncher(),
+		Envs:         runtimeResp.GetDefinition().Envs,
+		CondaEnvname: runtimeResp.GetDefinition().GetCondaEnvname(),
+		CondaHome:    runtimeResp.GetDefinition().GetCondaHome(),
+	}
+	trainEntity.TrainResults.Location = trainEntity.TrainResults.ModelRevisions[0].StoragePath + "/result/"
 
 	// 4 构建实体 落盘init状态
-	trainEntity := manager.BuildEntityFromFineTuneRequest(req)
-	trainEntity.TrainID = trainID
 	trainEntity.Token = token
+
 	// 4.1 组装yaml
 	pytorchJob, err := buildFineTuneJobCR(req, trainEntity)
 	if err != nil {
+		logger.Errorf("[train-service] build fine tune job cr failed: %v", err)
 		return nil, errors.NewRPCErrorf(codes.CreateTrainTaskFailed, "failed to create %s: %v", jobType, err)
 	}
-	trainEntity.TrainResultsConfig.Yaml, _ = trainutils.ConvertToJSON(pytorchJob)
-	trainEntity.TrainResults, _ = trainutils.ConvertToJSON(trainEntity.TrainResultsConfig)
+	logger.Debugf("generate job crd : %+v", pytorchJob)
+	trainEntity.TrainResults.Yaml, _ = util.ConvertToJSON(pytorchJob)
+
 	// 4.2 进行落盘入库
 	if err := h.taskMgr.AddTrainTask(ctx, trainEntity); err != nil {
 		return nil, errorutil.HandleDBError(err, string(jobType))
 	}
 	// 5 调用JM创建任务 如成功 更新状态为Start
-	if _, err := external.SubmitJob(ctx); err != nil {
+	if _, err := external.CreateFineTuneJob(ctx, req, trainEntity, h.jmClient); err != nil {
+		logger.Errorf("[train-service] submit job failed: %v", err)
 		return nil, errors.NewRPCErrorf(codes.CreateTrainTaskFailed, "failed to create %s: %v", jobType, err)
 	}
 	// 6 返回成功
@@ -417,6 +534,7 @@ func (h *TrainHandler) CreateFineTuneTask(
 	if err := h.taskMgr.UpdateTrainTask(ctx, trainEntity); err != nil {
 		return nil, errorutil.HandleDBError(err, string(jobType))
 	}
+	logger.Infof("[train-service] task %s with ID %v created successfully", jobType, trainID)
 
 	return &commonpb.SuccessResponse{}, nil
 }
@@ -427,40 +545,60 @@ func (h *TrainHandler) CreateTrainTask(
 	req *pb.CreateTrainingsTaskRequest,
 	jobType common.JobType,
 ) (*commonpb.SuccessResponse, error) {
-	// 1 进行头部校验及权限检查
-	if err := checkHeaderAndPermission(ctx, req.Header, jobType); err != nil {
+	// 1, 校验并解析请求对象，同时进行权限验证
+	checkResult, err := manager.CheckHeaderAndCreatePermissions(
+		ctx,
+		h.db,
+		req.Header,
+		types.MustParseUUID(req.GetRuntimeConfig().GetQueueId()),
+		jobType,
+	)
+	if err != nil {
 		return nil, err
 	}
+	ctx = checkResult.Context
+	logger := checkResult.Logger
+	logger.Infof(
+		"[train-service] %d begin to CreateTrainTask : %s ",
+		req.GetHeader().GetUser().GetId(),
+		req.GetHeader().GetTrace().Id,
+	)
 
 	// 2 进行参数检查
 	if err := CheckTrainParameters(req); err != nil {
-		return nil, err
+		logger.Errorf("[train-service] check train param failed: %v", err)
+		return nil, errors.NewRPCErrorf(codes.CreateTrainParamError, " [train-service] failed to create train: %v", err)
 	}
-	// 3 调用外部接口 确认模型，数据集，项目状态，quota可用性 调用runtime 调用获取secret
+	// 3 调用外部接口 确认模型，数据集 镜像，quota可用性 调用获取secret
 	trainID := types.NewUUID()
-	var token string
-	if err := manager.CheckTrainResource(ctx); err != nil {
-		return nil, err
-	}
-	// 3.1 生成secret 未来可用
-
-	// 4 构建实体 落盘init状态
 	trainEntity := manager.BuildEntityFromTrainRequest(req)
 	trainEntity.TrainID = trainID
+	var token string
+	trainEntity, err = h.CheckTrainResource(ctx, req, trainEntity)
+	if err != nil {
+		logger.Errorf("[train-service] check train resource failed: %v", err)
+		return nil, err
+	}
+	trainEntity.TrainResults.Location = trainEntity.TrainResults.ModelRevisions[0].StoragePath + "/result/"
+
+	// 3.1 生成secret 未来可用
 	trainEntity.Token = token
+	// 4 构建实体 落盘init状态
 	// 4.1 组装yaml
-	pytorchJob, err := BuildTrainJobCR(req, trainEntity)
+	job, err := BuildTrainJobCR(req, trainEntity)
 	if err != nil {
 		return nil, errors.NewRPCErrorf(codes.CreateTrainTaskFailed, "failed to create %s: %v", jobType, err)
 	}
-	trainEntity.TrainResultsConfig.Yaml, _ = trainutils.ConvertToJSON(pytorchJob)
-	trainEntity.TrainResults, _ = trainutils.ConvertToJSON(trainEntity.TrainResultsConfig)
+	logger.Debugf("generate job crd : %+v", job)
+	trainEntity.TrainResults.Yaml, _ = util.ConvertToJSON(job)
+
 	// 4.2 进行落盘入库
 	if err := h.taskMgr.AddTrainTask(ctx, trainEntity); err != nil {
 		return nil, errorutil.HandleDBError(err, string(jobType))
 	}
 	// 5 调用JM创建任务 如成功 更新状态为Start
-	if _, err := external.SubmitJob(ctx); err != nil {
+	if _, err := external.CreateTrainingJob(ctx, req, trainEntity, h.jmClient); err != nil {
+		logger.Errorf("[train-service] submit job failed: %v", err)
 		return nil, errors.NewRPCErrorf(codes.CreateTrainTaskFailed, "failed to create %s: %v", jobType, err)
 	}
 	// 6 返回成功
@@ -468,26 +606,180 @@ func (h *TrainHandler) CreateTrainTask(
 	if err := h.taskMgr.UpdateTrainTask(ctx, trainEntity); err != nil {
 		return nil, errorutil.HandleDBError(err, string(jobType))
 	}
+	logger.Infof("[train-service] task %s with ID %v created successfully", jobType, trainID)
 
 	return &commonpb.SuccessResponse{}, nil
 }
 
-func checkHeaderAndPermission(ctx context.Context, header *commonpb.Header, jobType common.JobType) error {
-	// 1, 校验并解析请求对象，获得项目ID
-	if err := types.ValidateHeader(header, true, true, false, true); err != nil {
-		return err
-	}
-
-	userID, _, _, traceID := types.GetHeaderInfo(header)
-	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-	zap.S().Debugf("request to create %s", jobType)
-
-	// 2，对project进行通用鉴权
-	_, err := external.CheckAuth(ctx)
+// CheckFineTuneResource 检查微调涉及资源是否可用
+// 包括模型、数据集、配额
+func (h *TrainHandler) CheckFineTuneResource(
+	ctx context.Context,
+	req *pb.CreateFinetunesTaskRequest,
+	trainEntity *entity.TrainDetailEntity,
+) (*entity.TrainDetailEntity, error) {
+	// 模型
+	models := []*pb.ResourceIdentifier{req.GetModel()}
+	modelResponse, err := external.CheckModelStatus(ctx, req.GetHeader(), models, h.modelClient)
 	if err != nil {
-		zap.S().Errorf("check auth failed: %v", err)
-		return err
+		zap.S().Errorf("check model status failed: %v", err)
+		return nil, err
+	}
+	trainEntity.TrainResults.ModelRevisions = make([]api.ModelRevision, 1)
+	trainEntity.TrainResults.ModelRevisions[0] = api.ModelRevision{
+		ModelID:     modelResponse.GetRevisionInfos()[0].ModelId,
+		SourceName:  modelResponse.GetRevisionInfos()[0].SourceName,
+		State:       modelResponse.GetRevisionInfos()[0].State,
+		StoragePath: modelResponse.GetRevisionInfos()[0].FileMountPath,
+	}
+	zap.S().Infof("[train-service] model status check pass: %s", trainEntity.TrainID)
+
+	// 数据集
+	datasetResponse, err := external.CheckDatasetStatus(ctx, req.GetHeader(), req.GetTrainDatasets(), h.datasetClient)
+	if err != nil {
+		return nil, err
+	}
+	array := make([]api.DatasetVersion, len(req.GetTrainDatasets().GetDatasets()))
+	for i, dataset := range datasetResponse.GetVersionsBasic() {
+		array[i] = api.DatasetVersion{
+			DatasetID:   dataset.GetDatasetId(),
+			StoragePath: dataset.GetStoragePath(),
+			VersionID:   dataset.GetId(),
+		}
+	}
+	trainEntity.TrainResults.DatasetVersionInfo = array
+	zap.S().Infof("[train-service] dataset status check pass: %s", trainEntity.TrainID)
+
+	// quota
+	resp, err := external.PreCheckQuota(
+		ctx,
+		req.GetHeader(),
+		req.GetRuntimeConfig().QueueId,
+		req.GetRuntimeConfig().Priority,
+		[]*commonpb.ComputingQuotaItem{
+			req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.PyTorchJobReplicaTypeWorker)],
+		},
+		h.quotaClient,
+	)
+	if err != nil {
+		zap.S().Errorf("pre check quota failed: %v", err)
+		return nil, err
 	}
 
-	return nil
+	if !resp.GetPass() {
+		zap.S().Errorf("pre check quota failed: %v", err)
+		return nil, errors.NewRPCErrorf(codes.QuotaNotEnough, "%s", "quota not enough")
+	}
+	zap.S().Infof("[train-service] quota check pass: %s", trainEntity.TrainID)
+
+	return trainEntity, nil
+}
+
+// CheckTrainResource 检查训练涉及资源是否可用
+// 包括模型、数据集、镜像、配额
+func (h *TrainHandler) CheckTrainResource(
+	ctx context.Context,
+	req *pb.CreateTrainingsTaskRequest,
+	trainEntity *entity.TrainDetailEntity,
+) (*entity.TrainDetailEntity, error) {
+	// 模型
+	if req.GetModel() != nil && len(req.GetModel()) > 0 {
+		modelResponse, err := external.CheckModelStatus(ctx, req.GetHeader(), req.GetModel(), h.modelClient)
+		if err != nil {
+			zap.S().Errorf("check model status failed: %v", err)
+			return nil, err
+		}
+		modelArray := make([]api.ModelRevision, len(req.GetModel()))
+		for i, model := range modelResponse.GetRevisionInfos() {
+			modelArray[i] = api.ModelRevision{
+				ModelID:     model.GetModelId(),
+				SourceName:  model.GetSourceName(),
+				State:       model.GetState(),
+				StoragePath: model.GetFileMountPath(),
+			}
+		}
+		trainEntity.TrainResults.ModelRevisions = modelArray
+	}
+	// 数据集
+	if req.GetTrainDatasets() != nil && len(req.GetTrainDatasets().GetDatasets()) > 0 {
+		datasetResponse, err := external.CheckDatasetStatus(
+			ctx,
+			req.GetHeader(),
+			req.GetTrainDatasets(),
+			h.datasetClient,
+		)
+		if err != nil {
+			return nil, err
+		}
+		array := make([]api.DatasetVersion, len(req.GetTrainDatasets().GetDatasets()))
+		for i, dataset := range datasetResponse.GetVersionsBasic() {
+			array[i] = api.DatasetVersion{
+				DatasetID:   dataset.GetDatasetId(),
+				StoragePath: dataset.GetStoragePath(),
+				VersionID:   dataset.GetId(),
+			}
+		}
+		trainEntity.TrainResults.DatasetVersionInfo = array
+	}
+
+	// 镜像
+	imageResponse, err := external.CheckImageStatus(ctx, req.GetHeader(), req.GetImage(), h.imageClient)
+	if err != nil {
+		return nil, err
+	}
+	trainEntity.TrainResults.RuntimeInfo = api.RuntimeImage{
+		ID:       req.GetImage().GetId(),
+		Name:     req.GetImage().GetName(),
+		Image:    imageResponse.Fqin,
+		Launcher: req.GetTrainCode().GetLaunchCmd(),
+	}
+
+	// 将 req.GetRuntimeConfig().GetResourceGroups()这个map的value转换成[]*commonpb.ComputingQuotaItem
+	resourceGroups := make([]*commonpb.ComputingQuotaItem, 0, len(req.GetRuntimeConfig().GetResourceGroups()))
+	for _, item := range req.GetRuntimeConfig().GetResourceGroups() {
+		resourceGroups = append(resourceGroups, item)
+	}
+
+	// quota
+	resp, err := external.PreCheckQuota(ctx,
+		req.GetHeader(),
+		req.GetRuntimeConfig().QueueId,
+		req.GetRuntimeConfig().Priority,
+		resourceGroups,
+		h.quotaClient)
+	if err != nil {
+		return nil, err
+	}
+
+	if !resp.GetPass() {
+		return nil, errors.NewRPCErrorf(codes.QuotaNotEnough, "%s", "quota not enough")
+	}
+
+	return trainEntity, nil
+}
+
+// InitGRPCClients 初始化所有gRPC客户端
+func (h *TrainHandler) InitGRPCClients(qmEndpoint, commonEndpoint string) {
+	// 初始化dataset manager gRPC客户端
+	commonConn, err := grpc.NewClient(
+		commonEndpoint,
+		grpcdial.Options(grpcdial.SetOptionParams(timeout.InfinityTimeout))...)
+	if err != nil {
+		zap.S().Errorf("dataset service connect err: %v, commonEndpoint: %v", err, commonEndpoint)
+	} else {
+		h.datasetClient = pbdataset.NewDatasetManagerServiceClient(commonConn)
+		h.imageClient = pbimage.NewImageServiceClient(commonConn)
+		h.modelClient = pbmodel.NewModelServiceClient(commonConn)
+		h.runtimeClient = pbruntime.NewRuntimeServiceClient(commonConn)
+		h.jmClient = pbjm.NewJobManagerServiceClient(commonConn)
+	}
+	// 初始化quota manager gRPC客户端
+	quotaConn, err := grpc.NewClient(
+		qmEndpoint,
+		grpcdial.Options(grpcdial.SetOptionParams(timeout.InfinityTimeout))...)
+	if err != nil {
+		zap.S().Errorf("quota service connect err: %v, endPoint: %v", err, qmEndpoint)
+	} else {
+		h.quotaClient = pbquota.NewQuotaManagerServiceClient(quotaConn)
+	}
 }

@@ -63,4 +63,22 @@ var (
 		codes.NotFound,
 		http.StatusBadRequest,
 	)
+	TrainExternalServiceError = Factory.RegisterCode(
+		"890009",
+		"ExternalServiceError",
+		codes.Unknown,
+		http.StatusServiceUnavailable,
+	)
+	TrainNotInManagementMode = Factory.RegisterCode(
+		"890010",
+		"TrainNotInManagementMode",
+		codes.PermissionDenied,
+		http.StatusForbidden,
+	)
+	TrainFailedWithQueue = Factory.RegisterCode(
+		"890011",
+		"TrainFailedWithQueue",
+		codes.InvalidArgument,
+		http.StatusUnprocessableEntity,
+	)
 )

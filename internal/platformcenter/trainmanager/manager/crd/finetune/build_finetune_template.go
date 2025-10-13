@@ -2,7 +2,6 @@
 package finetune
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -14,6 +13,7 @@ import (
 
 	kubeflowv1 "github.com/kubeflow/training-operator/pkg/apis/kubeflow.org/v1"
 	"go.uber.org/zap"
+	"sigs.k8s.io/yaml"
 )
 
 // buildMasterReplicaSpec 构建Master副本规范
@@ -72,7 +72,7 @@ func buildWorkerReplicaSpec(job *kubeflowv1.PyTorchJob, req *pb.CreateFinetunesT
 		return fmt.Errorf("failed to set Worker container: %w", err)
 	}
 
-	*job.Spec.PyTorchReplicaSpecs["Worker"].Replicas = req.GetRuntimeConfig().GetWorker().GetReplica() - 1
+	*job.Spec.PyTorchReplicaSpecs["Worker"].Replicas = req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.PyTorchJobReplicaTypeWorker)].GetReplica() - 1
 
 	if err := buildEnv(&job.Spec.PyTorchReplicaSpecs["Worker"].Template.Spec.Containers[0], req, "worker", trainConfig, trainDetail); err != nil {
 		zap.S().Errorf("[Kubeflow Template] Failed to set Worker environment variables: %v", err)
@@ -108,13 +108,14 @@ func BuildPyTorchJobTemplate(req *pb.CreateFinetunesTaskRequest,
 
 	// 1 Get Template and config
 	var job kubeflowv1.PyTorchJob
-	// Convert originJob (any) to []byte for json.Unmarshal
+	// Convert originJob (any) to []byte for yaml.Unmarshal
+	zap.S().Debugf("[Kubeflow Template] originJob: %+v", originJob)
 	jobBytes, ok := originJob.([]byte)
 	if !ok {
 		zap.S().Error("[Kubeflow Template] Failed to convert originJob to []byte")
 		return nil, fmt.Errorf("failed to convert originJob to []byte")
 	}
-	if err := json.Unmarshal(jobBytes, &job); err != nil {
+	if err := yaml.Unmarshal(jobBytes, &job); err != nil {
 		zap.S().Errorf("[Kubeflow Template] Failed to parse template file: %v", err)
 		return nil, fmt.Errorf("failed to parse template file: %w", err)
 	}
@@ -122,7 +123,6 @@ func BuildPyTorchJobTemplate(req *pb.CreateFinetunesTaskRequest,
 	// 2 获取配置
 	trainConfig := trainutils.GetTrainConfig()
 	// Set basic metadata
-
 	// 3 Fill ObjectMeta basic info
 	job.Name = fmt.Sprintf("ft-%s", trainDetail.TrainID)
 	job.Namespace = trainConfig.Pod.Namespace
@@ -142,9 +142,8 @@ func BuildPyTorchJobTemplate(req *pb.CreateFinetunesTaskRequest,
 	}
 
 	// 5 Overall strategy - if workerNum =1, only master exists
-	if req.GetRuntimeConfig().GetWorker().GetReplica() == 1 {
+	if req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.PyTorchJobReplicaTypeMaster)] == nil {
 		job.Spec.PyTorchReplicaSpecs["Master"] = nil
-		*job.Spec.PyTorchReplicaSpecs["Worker"].Replicas = req.GetRuntimeConfig().GetWorker().GetReplica()
 	}
 
 	return &job, nil

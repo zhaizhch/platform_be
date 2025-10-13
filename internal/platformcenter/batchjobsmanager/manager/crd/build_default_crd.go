@@ -2,7 +2,6 @@
 package crd
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -13,6 +12,7 @@ import (
 
 	kubeflowv1 "github.com/kubeflow/training-operator/pkg/apis/kubeflow.org/v1"
 	"go.uber.org/zap"
+	"sigs.k8s.io/yaml"
 )
 
 // BuildTrainPyTorchJobTemplate builds PyTorchJob template
@@ -34,7 +34,7 @@ func BuildTrainPyTorchJobTemplate(req *pb.CreateBatchJobRequest,
 		zap.S().Error("[Kubeflow Template] Failed to convert originJob to []byte")
 		return nil, fmt.Errorf("failed to convert originJob to []byte")
 	}
-	if err := json.Unmarshal(jobBytes, &job); err != nil {
+	if err := yaml.Unmarshal(jobBytes, &job); err != nil {
 		zap.S().Errorf("[Kubeflow Template] Failed to parse template file: %v", err)
 		return nil, fmt.Errorf("failed to parse template file: %w", err)
 	}
@@ -130,7 +130,7 @@ func buildReplicaSpec(
 		*templateSpec.Replicas = req.GetResourceConfig()[role].GetReplica()
 	}
 
-	if err := buildEnv(&templateSpec.Template.Spec.Containers[0], req, role, trainConfig, batchJob); err != nil {
+	if err := buildEnv(&templateSpec.Template.Spec.Containers[0], req, role, batchJob); err != nil {
 		zap.S().Errorf("[Kubeflow Template] Failed to set %s environment variables: %v", role, err)
 		return fmt.Errorf("failed to set %s environment variables: %w", role, err)
 	}

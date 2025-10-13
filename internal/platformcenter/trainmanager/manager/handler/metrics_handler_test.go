@@ -13,7 +13,7 @@ import (
 
 func TestNewMetricsHandler(t *testing.T) {
 	// 创建一个空的处理器，因为我们无法直接mock接口
-	handler := NewMetricsHandler(nil)
+	handler := NewMetricsHandler(nil, nil)
 
 	assert.NotNil(t, handler)
 	assert.Nil(t, handler.taskMgr)

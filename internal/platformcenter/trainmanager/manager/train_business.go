@@ -3,19 +3,159 @@ package manager
 
 import (
 	"context"
+	"slices"
 	"strconv"
 
+	"gitlab.bjuci.io/platform-be/internal/api"
+	"gitlab.bjuci.io/platform-be/internal/common/codes"
+	"gitlab.bjuci.io/platform-be/internal/common/errors"
+	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	project "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/common"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/infra/external"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/trainutils"
+	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/trainmanager"
 
 	v1 "github.com/kubeflow/training-operator/pkg/apis/kubeflow.org/v1"
 	"go.uber.org/zap"
-	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/types/known/structpb"
+	"gorm.io/gorm"
 )
+
+// CheckHeaderAndCreatePermissions 验证请求头部并检查管理权限
+func CheckHeaderAndCreatePermissions(
+	ctx context.Context,
+	db *gorm.DB,
+	header *commonpb.Header,
+	queueID types.UUID,
+	jobType common.JobType,
+) (*api.HeaderAndPermissionCheckResult, error) {
+	// 1. 校验并解析请求对象，获得项目ID
+	if err := types.ValidateHeader(header, true, true, false, true); err != nil {
+		return nil, err
+	}
+
+	userID, _, _, traceID := types.GetHeaderInfo(header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+	logger.Debugf("request to process %s: %v", jobType, traceID)
+
+	// 查看详情 单独删除/取消 创建 都走该逻辑
+	permissionCode := api.PermissionViewProjectMeta
+
+	// 2. 对project/queue 进行鉴权 判断是否可以使用该队列
+	queueName, err := external.CheckQueueWithParentID(db,
+		types.MustParseUUID(header.GetContext().GetProjectId()),
+		queueID)
+	if err != nil {
+		logger.Errorf("check auth failed: %v", err)
+		return nil, errors.NewRPCErrorf(codes.TrainFailedWithQueue, "auth service occurs error")
+	}
+
+	// 3. 对project/user 进行鉴权
+	allowManage, err := external.CheckManagementPermissions(db, header, permissionCode)
+	if err != nil {
+		logger.Errorf("check auth failed: %v", err)
+		return nil, errors.NewRPCErrorf(codes.TrainExternalServiceError, "auth service occurs error")
+	}
+	if !allowManage {
+		logger.Errorf("check auth failed: %v", err)
+		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "permission denied or project is frozen")
+	}
+
+	return &api.HeaderAndPermissionCheckResult{
+		Context:     ctx,
+		Logger:      logger,
+		UserID:      userID,
+		TraceID:     traceID,
+		QueueName:   queueName,
+		AllowManage: allowManage,
+	}, nil
+}
+
+// CheckHeaderAndManagementPermissions 验证请求头部并检查管理权限
+func CheckHeaderAndManagementPermissions(
+	ctx context.Context,
+	db *gorm.DB,
+	header *commonpb.Header,
+	jobType common.JobType,
+) (*api.HeaderAndPermissionCheckResult, error) {
+	// 1. 校验并解析请求对象，获得项目ID
+	if err := types.ValidateHeader(header, true, true, false, true); err != nil {
+		return nil, err
+	}
+
+	userID, _, _, traceID := types.GetHeaderInfo(header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+	logger.Debugf("request to process %s: %v", jobType, traceID)
+
+	// 查看详情 单独删除/取消 创建 都走该逻辑
+	permissionCode := api.PermissionViewProjectMeta
+	if header.GetContext().GetInManagementMode() {
+		permissionCode = api.PermissionViewUserTask
+	}
+
+	// 2. 对project进行通用鉴权
+	allowManage, err := external.CheckManagementPermissions(db, header, permissionCode)
+	if err != nil {
+		logger.Errorf("check auth failed: %v", err)
+		return nil, errors.NewRPCErrorf(codes.TrainExternalServiceError, "auth service occurs error")
+	}
+	if !allowManage {
+		logger.Errorf("check auth failed: %v", err)
+		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "permission denied or project is frozen")
+	}
+
+	return &api.HeaderAndPermissionCheckResult{
+		Context:     ctx,
+		Logger:      logger,
+		UserID:      userID,
+		TraceID:     traceID,
+		AllowManage: allowManage,
+	}, nil
+}
+
+// CheckHeaderAndListPermissions 验证请求头部并检查普通权限
+func CheckHeaderAndListPermissions(
+	ctx context.Context,
+	db *gorm.DB,
+	header *commonpb.Header,
+	jobType common.JobType,
+) (*api.HeaderAndPermissionCheckResult, error) {
+	// 1. 校验并解析请求对象，获得项目ID
+	if err := types.ValidateHeader(header, true, true, false, true); err != nil {
+		return nil, err
+	}
+
+	userID, _, _, traceID := types.GetHeaderInfo(header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+	logger.Debugf("%d request to process %s: %v", userID, jobType, traceID)
+
+	// 列表 批量删除/取消 使用该逻辑
+	permissionCode := api.PermissionViewProjectMeta
+	if header.GetContext().GetInManagementMode() {
+		permissionCode = api.PermissionViewUserTask
+	}
+
+	// 2. 对用户进行所拥有的权限进行的获取
+	projectList, err := external.CheckListPermissionsAndGetOrg(db, header, permissionCode)
+	if err != nil {
+		logger.Errorf("check auth failed: %v", err)
+		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "permission denied")
+	}
+
+	return &api.HeaderAndPermissionCheckResult{
+		Context:       ctx,
+		Logger:        logger,
+		UserID:        userID,
+		ProjectIDList: projectList,
+		TraceID:       traceID,
+	}, nil
+}
 
 // BuildListTasksParams 构建任务列表查询参数
 func BuildListTasksParams(
@@ -57,6 +197,11 @@ func BuildListTasksParams(
 		params.QueueID = types.MustParseUUID(req.GetQueueId())
 	}
 
+	// 处理优先级
+	if req.GetPriority() != "" {
+		params.Priority = req.GetPriority()
+	}
+
 	// 处理状态列表
 	if len(req.JobStatus) > 0 {
 		states := make([]int, 0, len(req.JobStatus))
@@ -79,12 +224,11 @@ func BuildListTasksParams(
 }
 
 // FilterTasksForDelete 筛选可删除的任务
+// 当前 批量模式仅限在管理员模式下进行
 func (m *TrainTaskManager) FilterTasksForDelete(
 	ctx context.Context,
 	trainIDs []types.UUID,
-	userID int64,
-	permissions []string,
-	inManagementMode bool,
+	allowProjectIDs types.UUIDList,
 ) (allowedJobIDs []types.UUID, failedJobIDs []string, failedReasons []string, err error) {
 	// 获取指定对象，并检查主属性
 	allowJobIDs := make([]types.UUID, 0, len(trainIDs))
@@ -101,30 +245,12 @@ func (m *TrainTaskManager) FilterTasksForDelete(
 			continue
 		}
 
-		// 检查是否为管理员模式
-		if !inManagementMode {
-			if userID != task.UserID {
-				zap.S().Warnf("user does not have permission to get train task: %v", trainID)
-				failedJobIDs = append(failedJobIDs, trainID.String())
-				failedReasons = append(failedReasons, "permission denied")
-				continue
-			}
-		}
-
-		// 在管理员模式下，不需要检查用户权限；在普通模式下需要检查用户权限
-		if !inManagementMode && task.UserID != userID {
-			// 用户ID不匹配，检查权限数组
-			hasDeletePermission := CheckCancelPermission(permissions)
-			if !hasDeletePermission {
-				zap.S().
-					Warnf("user does not have permission to delete this task. user ID: %v, task owner ID: %v", userID, task.UserID)
-				failedJobIDs = append(failedJobIDs, trainID.String())
-				failedReasons = append(failedReasons, "permission denied")
-				continue
-			}
-			// 如果具有删除权限，则允许继续执行
+		if slices.Contains(allowProjectIDs, task.ProjectID) {
 			zap.S().
-				Debugf("user has permission to delete task. user ID: %v, task owner ID: %v", userID, task.UserID)
+				Warnf("task is not in project, cannot delete. task project ID: %v, allow project IDs: %v", task.ProjectID, allowProjectIDs)
+			failedJobIDs = append(failedJobIDs, trainID.String())
+			failedReasons = append(failedReasons, "task is not in project")
+			continue
 		}
 
 		// 终态定义：Succeeded 成功, Failed 失败, Canceled 已取消
@@ -143,12 +269,11 @@ func (m *TrainTaskManager) FilterTasksForDelete(
 }
 
 // FilterTasksForCancel 筛选可取消的任务
+// 当前 批量模式仅限在管理员模式下进行
 func (m *TrainTaskManager) FilterTasksForCancel(
 	ctx context.Context,
 	trainIDs []types.UUID,
-	userID int64,
-	permissions []string,
-	inManagementMode bool,
+	allowProjectIDs types.UUIDList,
 ) (allowedTasks []*entity.TrainDetailEntity, failedJobIDs []string, failedReasons []string, err error) {
 	// 获取指定对象，并检查
 	tasks := make([]*entity.TrainDetailEntity, 0, len(trainIDs))
@@ -164,30 +289,13 @@ func (m *TrainTaskManager) FilterTasksForCancel(
 			continue
 		}
 
-		// 检查任务状态及权限，仅允许取消处于非终态的任务
-		// 检查用户ID是否匹配以及权限 如果用户ID匹配，则一定有权限修改 如果用户ID不匹配，需要检查是否具有特殊权限
-		if !inManagementMode {
-			if userID != task.UserID {
-				zap.S().Warnf("user does not have permission to get train task: %v", trainID)
-				failedJobIDs = append(failedJobIDs, trainID.String())
-				failedReasons = append(failedReasons, "permission denied")
-				continue
-			}
-		}
-
-		// 在管理员模式下，不需要检查用户权限；在普通模式下需要检查用户权限
-		if task.UserID != userID {
-			hasCancelPermission := CheckCancelPermission(permissions)
-			if !hasCancelPermission {
-				zap.S().
-					Warnf("user does not have permission to cancel this task. user ID: %v, task owner ID: %v", userID, task.UserID)
-				failedJobIDs = append(failedJobIDs, trainID.String())
-				failedReasons = append(failedReasons, "permission denied")
-				continue
-			}
-
-			// 如果permissions为空或者具有取消权限，则允许继续
-			zap.S().Debugf("user has permission to cancel task. user ID: %v, task owner ID: %v", userID, task.UserID)
+		// 检查项目ID是否匹配
+		if !slices.Contains(allowProjectIDs, task.ProjectID) {
+			zap.S().
+				Warnf("task is not in project, cannot cancel. task project ID: %v, allow project IDs: %v", task.ProjectID, allowProjectIDs)
+			failedJobIDs = append(failedJobIDs, trainID.String())
+			failedReasons = append(failedReasons, "task is not in project")
+			continue
 		}
 
 		// 终态定义：Succeeded 成功, Failed 失败, Canceled 已取消
@@ -232,24 +340,6 @@ func PrepareTasksForCancel(tasks []*entity.TrainDetailEntity) []*entity.TrainDet
 	return taskEntities
 }
 
-// CheckTrainResource 检查训练涉及资源是否可用
-func CheckTrainResource(ctx context.Context) error {
-	if err := external.GetModelStatus(ctx); err != nil {
-		return err
-	}
-	if err := external.GetDatasetStatus(ctx); err != nil {
-		return err
-	}
-	if err := external.PreCheckQuota(ctx); err != nil {
-		return err
-	}
-	if err := external.CheckProjectStatus(ctx); err != nil {
-		return err
-	}
-
-	return nil
-}
-
 // BuildEntityFromFineTuneRequest 从CreateFinetunesTaskRequest构建TrainDetailEntity
 func BuildEntityFromFineTuneRequest(
 	req *pb.CreateFinetunesTaskRequest,
@@ -261,7 +351,7 @@ func BuildEntityFromFineTuneRequest(
 		ProjectID:                 types.MustParseUUIDContainEmptyStr(req.GetHeader().GetContext().GetProjectId()),
 		OrganizationID:            types.MustParseUUIDContainEmptyStr(req.GetHeader().GetContext().GetOrganizationId()),
 		JobType:                   string(common.JobTypeFinetunes),
-		TrainFramework:            v1.PyTorchJobKind, // 需要从req中获取训练框架
+		TrainFramework:            v1.PyTorchJobKind, // 默认使用PyTorch框架
 		FineTuneType:              req.FineTuneType,
 		FineTuneParameterStrategy: req.FineTuneParameterStrategy,
 		TrainStatus:               int32(types.Init),
@@ -269,18 +359,91 @@ func BuildEntityFromFineTuneRequest(
 		RetryCount:                0,
 	}
 
-	// 将ResourceIdentifier转换为JSON格式存储
-	if model, err := trainutils.ConvertToJSON(req.GetModel()); err == nil {
-		result.Model = model
+	// 直接赋值结构体，无需JSON转换
+	if req.GetModel() != nil {
+		result.Model = api.ResourceIdentifier{
+			ID:   req.GetModel().GetId(),
+			Name: req.GetModel().GetName(),
+			Rev:  req.GetModel().GetRev(),
+		}
 	}
-	if trainDatasets, err := trainutils.ConvertToJSON(req.GetTrainDatasets()); err == nil {
-		result.TrainDatasets = trainDatasets
+
+	if req.GetTrainDatasets() != nil {
+		datasets := make([]*api.ResourceIdentifier, 0)
+		for _, ds := range req.GetTrainDatasets().GetDatasets() {
+			datasets = append(datasets, &api.ResourceIdentifier{
+				ID:   ds.GetId(),
+				Name: ds.GetName(),
+				Rev:  ds.GetRev(),
+			})
+		}
+		result.TrainDatasets = entity.TrainDataset{
+			Datasets: datasets,
+			ValSize:  req.GetTrainDatasets().GetValSize(),
+		}
 	}
-	if hyperParameters, err := trainutils.ConvertToJSON(req.GetHyperParameters()); err == nil {
-		result.HyperParameters = hyperParameters
+	if req.GetHyperParameters() != nil {
+		result.HyperParameters = entity.HyperParameters{
+			Epochs:                    req.GetHyperParameters().GetEpochs(),
+			LearningRate:              req.GetHyperParameters().GetLearningRate(),
+			BatchSize:                 req.GetHyperParameters().GetBatchSize(),
+			MaxSamples:                req.GetHyperParameters().GetMaxSamples(),
+			WarmupSteps:               req.GetHyperParameters().GetWarmupSteps(),
+			MaxSeqLength:              req.GetHyperParameters().GetMaxSeqLength(),
+			MaxGradNorm:               req.GetHyperParameters().GetMaxGradNorm(),
+			GradientAccumulationSteps: req.GetHyperParameters().GetGradientAccumulationSteps(),
+			OptimizationMethod:        req.GetHyperParameters().GetOptimizationMethod(),
+			LoggingSteps:              req.GetHyperParameters().GetLoggingSteps(),
+			SaveSteps:                 req.GetHyperParameters().GetSaveSteps(),
+			ExtraParams:               req.GetHyperParameters().GetExtraParams().AsMap(),
+			AccelerateMode:            req.GetHyperParameters().GetAccelerateMode(),
+		}
+		// 处理LoraParameters
+		if req.GetHyperParameters().GetLoraParams() != nil {
+			result.HyperParameters.LoraParams = &entity.LoraParameters{
+				LoraRank:         req.GetHyperParameters().GetLoraParams().GetLoraRank(),
+				LoraAlpha:        req.GetHyperParameters().GetLoraParams().GetLoraAlpha(),
+				LoraDropout:      req.GetHyperParameters().GetLoraParams().GetLoraDropout(),
+				LoraTarget:       req.GetHyperParameters().GetLoraParams().GetLoraTarget(),
+				AdditionalTarget: req.GetHyperParameters().GetLoraParams().GetAdditionalTarget(),
+			}
+		}
+		// 处理ZeroOptimizationConfig
+		if req.GetHyperParameters().GetDeepspeedConfig() != nil {
+			deepspeedConfig := req.GetHyperParameters().GetDeepspeedConfig()
+			result.HyperParameters.DeepspeedConfig = &entity.ZeroOptimizationConfig{
+				Stage:               deepspeedConfig.GetStage(),
+				AllgatherPartitions: deepspeedConfig.GetAllgatherPartitions(),
+				AllgatherBucketSize: deepspeedConfig.GetAllgatherBucketSize(),
+				OverlapComm:         deepspeedConfig.GetOverlapComm(),
+				ReduceScatter:       deepspeedConfig.GetReduceScatter(),
+				ReduceBucketSize:    deepspeedConfig.GetReduceBucketSize(),
+				ContiguousGradients: deepspeedConfig.GetContiguousGradients(),
+				RoundRobinGradients: deepspeedConfig.GetRoundRobinGradients(),
+			}
+
+			// 处理OffloadOptimizerConfig
+			if deepspeedConfig.GetOffloadOptimizer() != nil {
+				offloadOptimizer := deepspeedConfig.GetOffloadOptimizer()
+				result.HyperParameters.DeepspeedConfig.OffloadOptimizer = &entity.OffloadOptimizerConfig{
+					Device:    offloadOptimizer.GetDevice(),
+					PinMemory: offloadOptimizer.GetPinMemory(),
+				}
+			}
+		}
 	}
-	if runtimeConfig, err := trainutils.ConvertToJSON(req.GetRuntimeConfig()); err == nil {
-		result.RuntimeConfig = runtimeConfig
+	if req.GetRuntimeConfig() != nil {
+		result.RuntimeConfig = entity.TrainingRuntimeConfig{
+			QueueID:  types.MustParseUUIDContainEmptyStr(req.GetRuntimeConfig().GetQueueId()),
+			Priority: req.GetRuntimeConfig().GetPriority(),
+			Strategy: req.GetRuntimeConfig().GetStrategy(),
+			Envs:     req.GetRuntimeConfig().GetEnvs(),
+		}
+
+		// 处理ResourceGroups
+		if req.GetRuntimeConfig().GetResourceGroups() != nil {
+			result.RuntimeConfig.ResourceGroups = req.GetRuntimeConfig().GetResourceGroups()
+		}
 	}
 
 	return &result
@@ -301,99 +464,210 @@ func BuildEntityFromTrainRequest(req *pb.CreateTrainingsTaskRequest) *entity.Tra
 		RetryCount:     0,
 	}
 
-	// 将ResourceIdentifier转换为JSON格式存储
-	if model, err := trainutils.ConvertToJSON(req.GetModel()); err == nil {
-		result.Model = model
+	// 直接赋值结构体，无需JSON转换
+	if req.GetImage() != nil {
+		result.Model = api.ResourceIdentifier{
+			ID:   req.GetImage().GetId(),
+			Name: req.GetImage().GetName(),
+			Rev:  req.GetImage().GetRev(),
+		}
 	}
-	if trainDatasets, err := trainutils.ConvertToJSON(req.GetTrainDatasets()); err == nil {
-		result.TrainDatasets = trainDatasets
+
+	if req.GetTrainDatasets() != nil {
+		datasets := make([]*api.ResourceIdentifier, 0)
+		for _, ds := range req.GetTrainDatasets().GetDatasets() {
+			datasets = append(datasets, &api.ResourceIdentifier{
+				ID:   ds.GetId(),
+				Name: ds.GetName(),
+				Rev:  ds.GetRev(),
+			})
+		}
+		result.TrainDatasets = entity.TrainDataset{
+			Datasets: datasets,
+			ValSize:  req.GetTrainDatasets().GetValSize(),
+		}
 	}
-	if runtimeConfig, err := trainutils.ConvertToJSON(req.GetRuntimeConfig()); err == nil {
-		result.RuntimeConfig = runtimeConfig
+
+	if req.GetRuntimeConfig() != nil {
+		result.RuntimeConfig = entity.TrainingRuntimeConfig{
+			QueueID:  types.MustParseUUIDContainEmptyStr(req.GetRuntimeConfig().GetQueueId()),
+			Priority: req.GetRuntimeConfig().GetPriority(),
+			Strategy: req.GetRuntimeConfig().GetStrategy(),
+			Envs:     req.GetRuntimeConfig().GetEnvs(),
+		}
+
+		// 处理ResourceGroups
+		if req.GetRuntimeConfig().GetResourceGroups() != nil {
+			result.RuntimeConfig.ResourceGroups = req.GetRuntimeConfig().GetResourceGroups()
+		}
 	}
 
 	return &result
 }
 
 // ConvertToPBTrainDetail 将TrainDetailEntity转换为PB格式的TrainDetailResponse
-func ConvertToPBTrainDetail(entity *entity.TrainDetailEntity) *pb.TrainDetailResponse {
-	if entity == nil {
-		return nil
+func ConvertToPBTrainDetail(ctx context.Context,
+	detailEntity *entity.TrainDetailEntity,
+	db *gorm.DB,
+) (*pb.TrainDetailResponse, error) {
+	if detailEntity == nil {
+		return nil, errors.NewRPCErrorf(codes.GetTrainDetailFailed, "train detail not found")
 	}
 
-	// 简单字段映射
+	// 初始化变量
+	var names map[int64]string
+	var otherNamesMap map[string]*project.OrgUnitInTree
+	var err error
+
+	names, err = external.GetNamesByUserIDs(ctx, db, []int64{detailEntity.UserID})
+	if err != nil {
+		zap.S().Errorf("[TrainDetail] failed to get user name: %v", err)
+		return nil, errors.NewRPCErrorf(
+			codes.TrainExternalServiceError,
+			"%s",
+			"auth service occurs error:"+err.Error(),
+		)
+	}
+
+	// 合并三个append操作为一个
+	queryArray := []*project.OrgUnit{
+		{
+			ID:   detailEntity.ProjectID,
+			Type: api.Project,
+		},
+		{
+			ID:   detailEntity.OrganizationID,
+			Type: api.Organization,
+		},
+		{
+			ID:   detailEntity.RuntimeConfig.QueueID,
+			Type: api.Queue,
+		},
+	}
+
+	otherNamesMap, err = external.GetNamesByTypeIDs(ctx, db, queryArray)
+	if err != nil {
+		zap.S().Errorf("[TrainDetail] failed to get other names: %v", err)
+		return nil, errors.NewRPCErrorf(
+			codes.TrainExternalServiceError,
+			"%s",
+			"auth service occurs error:"+err.Error(),
+		)
+	}
+
+	// 字段映射
 	detail := &pb.TrainDetailResponse{
-		Id:                entity.ID,
-		CreatedAt:         entity.CreatedAt.String(),
-		UpdatedAt:         entity.UpdatedAt.String(),
-		UserId:            entity.UserID,
-		ProjectId:         entity.ProjectID.String(),
-		JobType:           entity.JobType,
-		TrainFramework:    entity.TrainFramework,
-		Name:              entity.Name,
-		TrainId:           entity.TrainID.String(),
-		TrainType:         entity.FineTuneType,
-		ParameterStrategy: entity.FineTuneParameterStrategy,
-		Description:       entity.Description,
-		TrainStatus:       types.StatusToString(types.State(entity.TrainStatus)),
-		TrainMsg:          entity.TrainMsg,
+		Id:                detailEntity.ID,
+		CreatedAt:         detailEntity.CreatedAt.String(),
+		UpdatedAt:         detailEntity.UpdatedAt.String(),
+		UserId:            detailEntity.UserID,
+		UserName:          names[detailEntity.UserID],
+		ProjectId:         detailEntity.ProjectID.String(),
+		ProjectName:       otherNamesMap[detailEntity.ProjectID.String()].Name,
+		OrganizationId:    detailEntity.OrganizationID.String(),
+		OrganizationName:  otherNamesMap[detailEntity.OrganizationID.String()].Name,
+		JobType:           detailEntity.JobType,
+		TrainFramework:    detailEntity.TrainFramework,
+		Name:              detailEntity.Name,
+		TrainId:           detailEntity.TrainID.String(),
+		ParameterStrategy: detailEntity.FineTuneParameterStrategy,
+		Description:       detailEntity.Description,
+		TrainStatus:       types.StatusToString(types.State(detailEntity.TrainStatus)),
+		TrainMsg:          detailEntity.TrainMsg,
+		QueueId:           detailEntity.RuntimeConfig.QueueID.String(),
+		QueueName:         otherNamesMap[detailEntity.RuntimeConfig.QueueID.String()].Name,
+		Priority:          detailEntity.RuntimeConfig.Priority,
+	}
+
+	// 微调任务特有字段处理
+	if detailEntity.JobType == string(common.JobTypeFinetunes) {
+		detail.ParameterStrategy = detailEntity.FineTuneParameterStrategy
+		detail.TrainType = detailEntity.FineTuneType
 	}
 
 	// 处理时间字段
-	handleTimeFields(entity, detail)
+	handleTimeFields(detailEntity, detail)
 
-	// 处理复杂JSON字段
-	handleJSONFields(entity, detail)
+	// 处理复杂字段
+	handleStructFields(detailEntity, detail)
 
-	return detail
+	return detail, nil
 }
 
 // ConvertToPBTrainList 将TrainDetailEntity转换为PB格式的TrainListResponse
-func ConvertToPBTrainList(entity *entity.TrainDetailEntity) *pb.TrainListResponse {
-	if entity == nil {
-		return nil
+func ConvertToPBTrainList(detailEntity *entity.TrainDetailEntity) (*pb.TrainListResponse, int64, []*project.OrgUnit) {
+	if detailEntity == nil {
+		return nil, -1, nil
 	}
 
 	// 简单字段映射
 	list := &pb.TrainListResponse{
-		Id:                entity.ID,
-		CreatedAt:         entity.CreatedAt.String(),
-		UserId:            entity.UserID,
-		ProjectId:         entity.ProjectID.String(),
-		OrganizationId:    entity.OrganizationID.String(),
-		JobType:           entity.JobType,
-		Name:              entity.Name,
-		TrainId:           entity.TrainID.String(),
-		TrainType:         entity.FineTuneType,
-		ParameterStrategy: entity.FineTuneParameterStrategy,
-		TrainStatus:       types.StatusToString(types.State(entity.TrainStatus)),
+		Id:                detailEntity.ID,
+		CreatedAt:         detailEntity.CreatedAt.String(),
+		UserId:            detailEntity.UserID,
+		ProjectId:         detailEntity.ProjectID.String(),
+		OrganizationId:    detailEntity.OrganizationID.String(),
+		JobType:           detailEntity.JobType,
+		Name:              detailEntity.Name,
+		TrainId:           detailEntity.TrainID.String(),
+		TrainType:         detailEntity.FineTuneType,
+		ParameterStrategy: detailEntity.FineTuneParameterStrategy,
+		TrainStatus:       types.StatusToString(types.State(detailEntity.TrainStatus)),
+		QueueId:           detailEntity.RuntimeConfig.QueueID.String(),
+		Priority:          detailEntity.RuntimeConfig.Priority,
+		Location:          detailEntity.TrainResults.Location,
 	}
 
 	// 处理时间字段
-	if entity.BeginTime != nil {
-		list.BeginTime = entity.BeginTime.String()
+	if detailEntity.BeginTime != nil {
+		list.BeginTime = detailEntity.BeginTime.String()
 	}
-	if entity.EndTime != nil {
-		list.EndTime = entity.EndTime.String()
+	if detailEntity.EndTime != nil {
+		list.EndTime = detailEntity.EndTime.String()
 	}
 
 	// 处理复杂字段: Model
-	if len(entity.Model) > 0 {
-		model := &pb.ResourceIdentifier{}
-		if err := protojson.Unmarshal(entity.Model, model); err == nil {
-			list.Model = model
+	if detailEntity.Model.ID != "" || detailEntity.Model.Name != "" || detailEntity.Model.Rev != "" {
+		list.Model = &pb.ResourceIdentifier{
+			Id:   detailEntity.Model.ID,
+			Name: detailEntity.Model.Name,
+			Rev:  detailEntity.Model.Rev,
 		}
 	}
 
 	// 处理复杂字段: TrainDatasets
-	if len(entity.TrainDatasets) > 0 {
-		trainDataset := &pb.TrainDataset{}
-		if err := protojson.Unmarshal(entity.TrainDatasets, trainDataset); err == nil {
-			list.TrainDatasets = trainDataset
+	if len(detailEntity.TrainDatasets.Datasets) > 0 || detailEntity.TrainDatasets.ValSize != 0 {
+		datasets := make([]*pb.ResourceIdentifier, 0)
+		for _, ds := range detailEntity.TrainDatasets.Datasets {
+			datasets = append(datasets, &pb.ResourceIdentifier{
+				Id:   ds.ID,
+				Name: ds.Name,
+				Rev:  ds.Rev,
+			})
+		}
+		list.TrainDatasets = &pb.TrainDataset{
+			Datasets: datasets,
+			ValSize:  detailEntity.TrainDatasets.ValSize,
 		}
 	}
 
-	return list
+	// 合并三个append操作为一个
+	queryArray := []*project.OrgUnit{
+		{
+			ID:   detailEntity.ProjectID,
+			Type: api.Project,
+		},
+		{
+			ID:   detailEntity.OrganizationID,
+			Type: api.Organization,
+		},
+		{
+			ID:   detailEntity.RuntimeConfig.QueueID,
+			Type: api.Queue,
+		},
+	}
+
+	return list, detailEntity.UserID, queryArray
 }
 
 // handleTimeFields 处理时间字段
@@ -406,45 +680,218 @@ func handleTimeFields(entity *entity.TrainDetailEntity, detail *pb.TrainDetailRe
 	}
 }
 
-// handleJSONFields 处理JSON格式的复杂字段
-func handleJSONFields(entity *entity.TrainDetailEntity, detail *pb.TrainDetailResponse) {
+// handleStructFields 处理结构体格式的复杂字段
+func handleStructFields(entity *entity.TrainDetailEntity, detail *pb.TrainDetailResponse) {
+	// 处理复杂字段: Model
+	handleModelField(entity, detail)
+
 	// 处理复杂字段: TrainDatasets
-	if len(entity.TrainDatasets) > 0 {
-		trainDataset := &pb.TrainDataset{}
-		if err := protojson.Unmarshal(entity.TrainDatasets, trainDataset); err == nil {
-			detail.TrainDatasets = trainDataset
-		}
-	}
+	handleTrainDatasetsField(entity, detail)
 
 	// 处理复杂字段: HyperParameters
-	if len(entity.HyperParameters) > 0 {
-		hyperParams := &pb.HyperParameters{}
-		if err := protojson.Unmarshal(entity.HyperParameters, hyperParams); err == nil {
-			detail.HyperParameters = hyperParams
-		}
-	}
-
-	// 处理复杂字段: TrainCode
-	if len(entity.TrainCode) > 0 {
-		trainCode := &pb.TrainCodeConfig{}
-		if err := protojson.Unmarshal(entity.TrainCode, trainCode); err == nil {
-			detail.TrainCode = trainCode
-		}
-	}
+	handleHyperParametersField(entity, detail)
 
 	// 处理复杂字段: RuntimeConfig
-	if len(entity.RuntimeConfig) > 0 {
-		runtimeConfig := &pb.RuntimeConfig{}
-		if err := protojson.Unmarshal(entity.RuntimeConfig, runtimeConfig); err == nil {
-			detail.RuntimeConfig = runtimeConfig
+	handleRuntimeConfigField(entity, detail)
+
+	// 处理trainCode
+	handleTrainCodeField(entity, detail)
+}
+
+// handleModelField 处理模型字段
+func handleModelField(entity *entity.TrainDetailEntity, detail *pb.TrainDetailResponse) {
+	if entity.Model.ID != "" || entity.Model.Name != "" || entity.Model.Rev != "" {
+		detail.Model = &pb.ResourceIdentifier{
+			Id:   entity.Model.ID,
+			Name: entity.Model.Name,
+			Rev:  entity.Model.Rev,
+		}
+	}
+}
+
+// handleTrainDatasetsField 处理训练数据集字段
+func handleTrainDatasetsField(entity *entity.TrainDetailEntity, detail *pb.TrainDetailResponse) {
+	if len(entity.TrainDatasets.Datasets) > 0 || entity.TrainDatasets.ValSize != 0 {
+		datasets := make([]*pb.ResourceIdentifier, 0)
+		for _, ds := range entity.TrainDatasets.Datasets {
+			datasets = append(datasets, &pb.ResourceIdentifier{
+				Id:   ds.ID,
+				Name: ds.Name,
+				Rev:  ds.Rev,
+			})
+		}
+		detail.TrainDatasets = &pb.TrainDataset{
+			Datasets: datasets,
+			ValSize:  entity.TrainDatasets.ValSize,
+		}
+	}
+}
+
+// handleHyperParametersField 处理超参数字段
+func handleHyperParametersField(entity *entity.TrainDetailEntity, detail *pb.TrainDetailResponse) {
+	if !hasHyperParameters(entity) {
+		return
+	}
+
+	detail.HyperParameters = buildHyperParameters(entity)
+
+	// 处理LoraParameters
+	handleLoraParameters(entity, detail)
+
+	// 处理ZeroOptimizationConfig
+	handleZeroOptimizationConfig(entity, detail)
+
+	// 处理ExtraParams
+	handleHyperExtraParams(entity, detail)
+}
+
+// hasHyperParameters 检查是否存在超参数
+func hasHyperParameters(entity *entity.TrainDetailEntity) bool {
+	hp := entity.HyperParameters
+	return hp.Epochs != 0 || hp.LearningRate != 0 || hp.BatchSize != 0 ||
+		hp.MaxSamples != 0 || hp.WarmupSteps != 0 || hp.MaxSeqLength != 0 ||
+		hp.MaxGradNorm != 0 || hp.GradientAccumulationSteps != 0 ||
+		hp.OptimizationMethod != "" || hp.LoggingSteps != 0 || hp.SaveSteps != 0 ||
+		hp.LoraParams != nil || len(hp.ExtraParams) > 0 ||
+		hp.DeepspeedConfig != nil || hp.AccelerateMode != ""
+}
+
+// buildHyperParameters 构建超参数对象
+func buildHyperParameters(entity *entity.TrainDetailEntity) *pb.HyperParameters {
+	return &pb.HyperParameters{
+		Epochs:                    entity.HyperParameters.Epochs,
+		LearningRate:              entity.HyperParameters.LearningRate,
+		BatchSize:                 entity.HyperParameters.BatchSize,
+		MaxSamples:                entity.HyperParameters.MaxSamples,
+		WarmupSteps:               entity.HyperParameters.WarmupSteps,
+		MaxSeqLength:              entity.HyperParameters.MaxSeqLength,
+		MaxGradNorm:               entity.HyperParameters.MaxGradNorm,
+		GradientAccumulationSteps: entity.HyperParameters.GradientAccumulationSteps,
+		OptimizationMethod:        entity.HyperParameters.OptimizationMethod,
+		LoggingSteps:              entity.HyperParameters.LoggingSteps,
+		SaveSteps:                 entity.HyperParameters.SaveSteps,
+		AccelerateMode:            entity.HyperParameters.AccelerateMode,
+	}
+}
+
+// handleLoraParameters 处理Lora参数
+func handleLoraParameters(entity *entity.TrainDetailEntity, detail *pb.TrainDetailResponse) {
+	if entity.HyperParameters.LoraParams != nil {
+		detail.HyperParameters.LoraParams = &pb.LoraParameters{
+			LoraRank:         entity.HyperParameters.LoraParams.LoraRank,
+			LoraAlpha:        entity.HyperParameters.LoraParams.LoraAlpha,
+			LoraDropout:      entity.HyperParameters.LoraParams.LoraDropout,
+			LoraTarget:       entity.HyperParameters.LoraParams.LoraTarget,
+			AdditionalTarget: entity.HyperParameters.LoraParams.AdditionalTarget,
+		}
+	}
+}
+
+// handleZeroOptimizationConfig 处理零优化配置
+func handleZeroOptimizationConfig(entity *entity.TrainDetailEntity, detail *pb.TrainDetailResponse) {
+	if entity.HyperParameters.DeepspeedConfig != nil {
+		detail.HyperParameters.DeepspeedConfig = &pb.ZeroOptimizationConfig{
+			Stage:               entity.HyperParameters.DeepspeedConfig.Stage,
+			AllgatherPartitions: entity.HyperParameters.DeepspeedConfig.AllgatherPartitions,
+			AllgatherBucketSize: entity.HyperParameters.DeepspeedConfig.AllgatherBucketSize,
+			OverlapComm:         entity.HyperParameters.DeepspeedConfig.OverlapComm,
+			ReduceScatter:       entity.HyperParameters.DeepspeedConfig.ReduceScatter,
+			ReduceBucketSize:    entity.HyperParameters.DeepspeedConfig.ReduceBucketSize,
+			ContiguousGradients: entity.HyperParameters.DeepspeedConfig.ContiguousGradients,
+			RoundRobinGradients: entity.HyperParameters.DeepspeedConfig.RoundRobinGradients,
+		}
+
+		// 处理OffloadOptimizerConfig
+		if entity.HyperParameters.DeepspeedConfig.OffloadOptimizer != nil {
+			detail.HyperParameters.DeepspeedConfig.OffloadOptimizer = &pb.OffloadOptimizerConfig{
+				Device:    entity.HyperParameters.DeepspeedConfig.OffloadOptimizer.Device,
+				PinMemory: entity.HyperParameters.DeepspeedConfig.OffloadOptimizer.PinMemory,
+			}
+		}
+	}
+}
+
+// handleHyperExtraParams 处理超参数额外参数
+func handleHyperExtraParams(entity *entity.TrainDetailEntity, detail *pb.TrainDetailResponse) {
+	if len(entity.HyperParameters.ExtraParams) > 0 {
+		extraParamsStruct, err := structpb.NewStruct(entity.HyperParameters.ExtraParams)
+		if err == nil {
+			detail.HyperParameters.ExtraParams = extraParamsStruct
+		}
+	}
+}
+
+// handleRuntimeConfigField 处理运行时配置字段
+func handleRuntimeConfigField(entity *entity.TrainDetailEntity, detail *pb.TrainDetailResponse) {
+	if entity.RuntimeConfig.QueueID.String() != "" || entity.RuntimeConfig.Priority != "" ||
+		entity.RuntimeConfig.Strategy != "" || len(entity.RuntimeConfig.Envs) > 0 ||
+		len(entity.RuntimeConfig.ResourceGroups) > 0 {
+		detail.RuntimeConfig = &pb.TrainingRuntimeConfig{
+			QueueId:  entity.RuntimeConfig.QueueID.String(),
+			Priority: entity.RuntimeConfig.Priority,
+			Strategy: entity.RuntimeConfig.Strategy,
+			Envs:     entity.RuntimeConfig.Envs,
+		}
+
+		// 处理ResourceGroups
+		if entity.RuntimeConfig.ResourceGroups != nil {
+			detail.RuntimeConfig.ResourceGroups = entity.RuntimeConfig.ResourceGroups
+		}
+	}
+}
+
+// handleTrainCodeField 处理训练代码字段
+func handleTrainCodeField(entity *entity.TrainDetailEntity, detail *pb.TrainDetailResponse) {
+	if entity.TrainCode.CodeAddress != "" || len(entity.TrainCode.ExtraParams) > 0 ||
+		entity.TrainCode.LaunchCmd != "" {
+		detail.TrainCode = &pb.TrainCodeConfig{
+			CodeAddress: entity.TrainCode.CodeAddress,
+			LaunchCmd:   entity.TrainCode.LaunchCmd,
+		}
+
+		// 处理ExtraParams
+		if len(entity.TrainCode.ExtraParams) > 0 {
+			extraParamsStruct, err := structpb.NewStruct(entity.TrainCode.ExtraParams)
+			if err == nil {
+				detail.TrainCode.ExtraParams = extraParamsStruct
+			}
+		}
+	}
+}
+
+// FillAllNames 给列表填充各种名称
+func FillAllNames(ctx context.Context,
+	db *gorm.DB,
+	list []*pb.TrainListResponse,
+	userIDList []int64,
+	orgList []*project.OrgUnit,
+) ([]*pb.TrainListResponse, error) {
+	names, err := external.GetNamesByUserIDs(ctx, db, userIDList)
+	if err != nil {
+		zap.S().Errorf("[TrainDetail] failed to get user name: %v", err)
+		return nil, errors.NewRPCErrorf(codes.TrainExternalServiceError, "%s", "auth service occurs error:"+err.Error())
+	}
+
+	otherNamesMap, err := external.GetNamesByTypeIDs(ctx, db, orgList)
+	if err != nil {
+		zap.S().Errorf("[TrainDetail] failed to get other names: %v", err)
+		return nil, errors.NewRPCErrorf(codes.TrainExternalServiceError, "%s", "auth service occurs error:"+err.Error())
+	}
+
+	for i, item := range list {
+		if item.UserId != 0 {
+			list[i].UserName = names[item.UserId]
+		}
+		if item.ProjectName != "" {
+			list[i].ProjectName = otherNamesMap[item.ProjectId].Name
+		}
+		if item.OrganizationName != "" {
+			list[i].OrganizationName = otherNamesMap[item.OrganizationId].Name
+		}
+		if item.QueueId != "" {
+			list[i].QueueName = otherNamesMap[item.QueueId].Name
 		}
 	}
 
-	// 处理复杂字段: TrainResults
-	if len(entity.TrainResults) > 0 {
-		trainResults := &pb.TrainResults{}
-		if err := protojson.Unmarshal(entity.TrainResults, trainResults); err == nil {
-			detail.TrainResults = trainResults
-		}
-	}
+	return list, nil
 }

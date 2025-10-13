@@ -36,6 +36,7 @@ func (m *BatchJobsManager) GetBatchJobDetail(ctx context.Context, jobID types.UU
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, api.ErrNotFound
 		}
+		zap.S().Errorf("failed to get batch job detail: %v", err)
 		return nil, api.ErrInternal
 	}
 
@@ -54,10 +55,26 @@ func (m *BatchJobsManager) GetBatchJobDetailLite(
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, api.ErrNotFound
 		}
-		return nil, api.ErrInternal
+		zap.S().Errorf("failed to get batch job detail lite: %v", err)
 	}
 
 	return job, nil
+}
+
+// BatchGetJobsLite 根据ID列表批量获取批处理任务的轻量级详情
+func (m *BatchJobsManager) BatchGetJobsLite(
+	ctx context.Context,
+	jobIDs []types.UUID,
+) ([]*entity.BatchJobsEntity, error) {
+	// 批量获取任务详情
+	jobs, err := m.batchRepo.BatchGetJobsLite(ctx, jobIDs)
+	if err != nil {
+		// 处理数据库错误
+		zap.S().Errorf("failed to get batch job detail lite: %v", err)
+		return nil, api.ErrInternal
+	}
+
+	return jobs, nil
 }
 
 // ListBatchJobs 根据条件获取任务列表的通用方法
@@ -68,7 +85,9 @@ func (m *BatchJobsManager) ListBatchJobs(
 	jobs, count, err := m.batchRepo.List(ctx, params)
 	if err != nil {
 		// 处理数据库错误
-		return nil, 0, api.ErrInternal
+		zap.S().Errorf("failed to list batch jobs: %v", err)
+
+		return nil, 0, nil
 	}
 
 	return jobs, count, nil
@@ -82,6 +101,8 @@ func (m *BatchJobsManager) DeleteBatchJob(ctx context.Context, job *entity.Batch
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return api.ErrNotFound
 		}
+
+		zap.S().Errorf("failed to delete batch job: %v", err)
 		return api.ErrInternal
 	}
 

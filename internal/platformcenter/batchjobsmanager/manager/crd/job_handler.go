@@ -6,7 +6,6 @@ import (
 	"strings"
 	"time"
 
-	"gitlab.bjuci.io/platform-be/internal/common/config"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/data"
@@ -139,11 +138,11 @@ func buildModelAndDatasets(jobVolumes *[]corev1.Volume, jobVolumesMounts *[]core
 // buildModelVolumesAndMounts builds model volumes and mounts for multiple models in batch jobs
 func buildModelVolumesAndMounts(batchJob *entity.BatchJobsEntity) ([]corev1.Volume, []corev1.VolumeMount, error) {
 	// Pre-allocate slices with known capacity
-	modelVolumes := make([]corev1.Volume, 0, len(batchJob.RunResultConfig.ModelRevisions))
-	modelVolumeMounts := make([]corev1.VolumeMount, 0, len(batchJob.RunResultConfig.ModelRevisions))
+	modelVolumes := make([]corev1.Volume, 0, len(batchJob.RunResult.ModelRevisions))
+	modelVolumeMounts := make([]corev1.VolumeMount, 0, len(batchJob.RunResult.ModelRevisions))
 
 	// Handle multiple models - iterate through all models in TrainResultsConfig
-	for i, modelRevision := range batchJob.RunResultConfig.ModelRevisions {
+	for i, modelRevision := range batchJob.RunResult.ModelRevisions {
 		volumeName := fmt.Sprintf("%s-%d", types.ModelVolumeName, i)
 		mountPath := types.ModelWorkspacePath + modelRevision.SourceName
 
@@ -175,16 +174,16 @@ func buildModelResultVolumeAndMount(
 		zap.S().Error("[Batch Job] batchJob is nil")
 		return nil, nil, fmt.Errorf("batchJob is nil")
 	}
-	if batchJob.RunResultConfig.Location == "" {
-		zap.S().Error("[Batch Job] batchJob.RunResultConfig.Location is empty")
-		return nil, nil, fmt.Errorf("batchJob.RunResultConfig.Location is empty")
+	if batchJob.RunResult.Location == "" {
+		zap.S().Error("[Batch Job] batchJob.RunResult.Location is empty")
+		return nil, nil, fmt.Errorf("batchJob.RunResult.Location is empty")
 	}
 	if root == "" {
 		zap.S().Error("[Batch Job] root is empty")
 		return nil, nil, fmt.Errorf("root is empty")
 	}
 
-	protocolName, _, _, err := util.ParsePVCUri(batchJob.RunResultConfig.ModelRevision.StoragePath)
+	protocolName, _, _, err := util.ParsePVCUri(batchJob.RunResult.ModelRevision.StoragePath)
 	if err != nil {
 		zap.S().Error("[Batch Job] Failed to parse pvcUri", zap.Error(err))
 		return nil, nil, fmt.Errorf("failed to parse pvcUri: %w", err)
@@ -198,7 +197,7 @@ func buildModelResultVolumeAndMount(
 			Name: types.ModelResultVolumeName,
 			VolumeSource: corev1.VolumeSource{
 				HostPath: &corev1.HostPathVolumeSource{
-					Path: root + types.JobOutputPath + batchJob.RunResultConfig.Location,
+					Path: root + types.JobOutputPath + batchJob.RunResult.Location,
 					Type: new(corev1.HostPathType),
 				},
 			},
@@ -207,13 +206,13 @@ func buildModelResultVolumeAndMount(
 
 		modelStorageVolumeMount = corev1.VolumeMount{
 			Name:      types.ModelResultVolumeName,
-			MountPath: types.ModelResultWorkspacePath + batchJob.RunResultConfig.ModelRevision.SourceName,
+			MountPath: types.ModelResultWorkspacePath + batchJob.RunResult.ModelRevision.SourceName,
 		}
 	} else {
 		modelStorageVolume, modelStorageVolumeMount, err = buildStorageVolumeAndMount(
 			types.ModelResultVolumeName,
-			types.ModelResultWorkspacePath+batchJob.RunResultConfig.ModelRevision.SourceName,
-			batchJob.RunResultConfig.ModelRevision.StoragePath+"/"+batchJob.RunResultConfig.Location,
+			types.ModelResultWorkspacePath+batchJob.RunResult.ModelRevision.SourceName,
+			batchJob.RunResult.ModelRevision.StoragePath+"/"+batchJob.RunResult.Location,
 			false, // model results are writable
 		)
 		if err != nil {
@@ -236,12 +235,12 @@ func buildDatasetsVolumeAndMount(jobVolumes *[]corev1.Volume, jobVolumesMounts *
 
 	// Datasets are optional and support multiple datasets
 	// If no datasets provided, return early
-	if len(batchJob.RunResultConfig.DatasetVersionInfo) == 0 {
+	if len(batchJob.RunResult.DatasetVersionInfo) == 0 {
 		return jobVolumes, jobVolumesMounts, nil
 	}
 
 	protocolName, pvcName, _, err := util.ParsePVCUri(
-		batchJob.RunResultConfig.DatasetVersionInfo[0].StoragePath,
+		batchJob.RunResult.DatasetVersionInfo[0].StoragePath,
 	)
 	if err != nil {
 		zap.S().Error("[Kubeflow Template] Failed to parse pvcUri", zap.Error(err))
@@ -259,7 +258,7 @@ func buildDatasetsVolumeAndMount(jobVolumes *[]corev1.Volume, jobVolumesMounts *
 		}
 		*jobVolumes = append(*jobVolumes, datasetVolume)
 
-		for _, dataset := range batchJob.RunResultConfig.DatasetVersionInfo {
+		for _, dataset := range batchJob.RunResult.DatasetVersionInfo {
 			_, _, subPath, err := util.ParsePVCUri(dataset.StoragePath)
 			if err != nil {
 				zap.S().Error("[Batch Job] Failed to parse pvcUri", zap.Error(err))
@@ -275,7 +274,7 @@ func buildDatasetsVolumeAndMount(jobVolumes *[]corev1.Volume, jobVolumesMounts *
 		}
 	} else if protocolName == types.StorageProtocolHostPath {
 		// Handle multiple datasets with HostPath
-		for i, datasetInfo := range batchJob.RunResultConfig.DatasetVersionInfo {
+		for i, datasetInfo := range batchJob.RunResult.DatasetVersionInfo {
 			volumeName := fmt.Sprintf("%s-%d", types.DatasetsVolumeName, i)
 
 			datasetVolume := corev1.Volume{
@@ -290,7 +289,7 @@ func buildDatasetsVolumeAndMount(jobVolumes *[]corev1.Volume, jobVolumesMounts *
 			*datasetVolume.VolumeSource.HostPath.Type = corev1.HostPathDirectoryOrCreate
 			*jobVolumes = append(*jobVolumes, datasetVolume)
 
-			for _, datasetInfo := range batchJob.RunResultConfig.DatasetVersionInfo {
+			for _, datasetInfo := range batchJob.RunResult.DatasetVersionInfo {
 				_, _, subPath, err := util.ParsePVCUri(datasetInfo.StoragePath)
 				if err != nil {
 					zap.S().Error("[Kubeflow Template] Failed to parse pvcUri", zap.Error(err))
@@ -315,13 +314,13 @@ func buildContainers(jobContainer *corev1.Container, trainDetail *entity.BatchJo
 		zap.S().Error("[Batch Job] trainDetail is nil")
 		return fmt.Errorf("trainDetail is nil")
 	}
-	if trainDetail.RunResultConfig.RuntimeInfo.Image == "" {
+	if trainDetail.RunResult.RuntimeInfo.Image == "" {
 		zap.S().Error("[Kubeflow Template] req.Image is empty")
 		return fmt.Errorf("req.Image is empty")
 	}
 
-	jobContainer.Image = trainDetail.RunResultConfig.RuntimeInfo.Image
-	jobContainer.Command = []string{trainDetail.RunResultConfig.RuntimeInfo.Launcher}
+	jobContainer.Image = trainDetail.RunResult.RuntimeInfo.Image
+	jobContainer.Command = []string{trainDetail.RunResult.RuntimeInfo.Launcher}
 
 	return nil
 }
@@ -331,7 +330,6 @@ func buildEnv(
 	jobContainer *corev1.Container,
 	req *pb.CreateBatchJobRequest,
 	role string,
-	trainConfig *config.TrainConfig,
 	trainDetail *entity.BatchJobsEntity,
 ) error {
 	if req == nil {
@@ -347,11 +345,8 @@ func buildEnv(
 	// DL_WORK_DIR -- the path which contains the user code
 	jobContainer.Env = append(jobContainer.Env, corev1.EnvVar{
 		Name:  "DL_WORK_DIR",
-		Value: types.ModelResultWorkspacePath + trainDetail.RunResultConfig.ModelRevision.SourceName,
+		Value: types.ModelResultWorkspacePath + trainDetail.RunResult.ModelRevision.SourceName,
 	})
-
-	// 添加RDMA环境变量
-	jobContainer.Env = append(jobContainer.Env, buildRDMAEnvVars(trainConfig, trainDetail)...)
 
 	return nil
 }
@@ -421,7 +416,7 @@ func buildJobParamsEnvVars(
 	envVars = append(envVars, []corev1.EnvVar{
 		{
 			Name:  "DL_USER_CMD",
-			Value: trainDetail.RunResultConfig.RuntimeInfo.Launcher,
+			Value: trainDetail.RunResult.RuntimeInfo.Launcher,
 		},
 		{
 			Name:  "DL_TRAIN_CODE",
@@ -437,21 +432,4 @@ func buildJobParamsEnvVars(
 	}...)
 
 	return envVars
-}
-
-// buildRDMAEnvVars builds RDMA environment variables for batch jobs
-func buildRDMAEnvVars(
-	trainConfig *config.TrainConfig,
-	trainDetail *entity.BatchJobsEntity,
-) []corev1.EnvVar {
-	return []corev1.EnvVar{
-		{
-			Name:  "NCCL_IB_DISABLE",
-			Value: "0",
-		},
-		{
-			Name:  "NCCL_IB_HCA",
-			Value: trainConfig.RDMA.Devices[fmt.Sprintf("rdma_devices.%s", strings.ToLower(trainDetail.RunResultConfig.RuntimeInfo.GPUResource.Name))],
-		},
-	}
 }

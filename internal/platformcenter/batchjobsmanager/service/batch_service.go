@@ -3,8 +3,11 @@ package service
 
 import (
 	"context"
+	"strconv"
+	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/components"
+	"gitlab.bjuci.io/platform-be/internal/common/redis"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/manager"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/manager/handler"
@@ -12,6 +15,7 @@ import (
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/batchmanager"
 
 	"github.com/prometheus/client_golang/prometheus"
+	"go.uber.org/zap"
 	"google.golang.org/grpc"
 )
 
@@ -21,16 +25,59 @@ type BatchService struct {
 	pb.UnimplementedBatchJobsServiceServer
 
 	batchHandler *handler.BatchHandler
+	failoverMgr  *FailoverManager
 }
 
 // NewBatchService 创建 BatchService 实例
-func NewBatchService(comp components.PlatformComponents) (server.PlatformService, error) {
+func NewBatchService(comp components.PlatformComponents,
+	qmEndpoint string,
+	port int,
+) (server.PlatformService, error) {
 	// 从components中获取gorm.DB实例并初始化manager
+	db := comp.GetDB()
 	batchManager := manager.NewBatchJobsManager(comp.GetDB())
 
 	service := &BatchService{
-		batchHandler: handler.NewBatchHandler(batchManager),
+		batchHandler: handler.NewBatchHandler(batchManager, db, qmEndpoint, "localhost:"+strconv.Itoa(port)),
 	}
+
+	// 初始化故障转移管理器
+	service.failoverMgr = NewFailoverManager(service, comp)
+
+	// 启动一个goroutine来执行故障转移逻辑
+	go func() {
+		// 等待服务完全启动，改为基于Redis连接健康检查的等待机制
+		ctx := context.Background()
+		// 使用公共的Redis等待函数
+		err := redis.WaitForRedis(ctx,
+			service.failoverMgr.FailoverManager.RedisClient, 30*time.Second, 1*time.Second)
+		if err != nil {
+			zap.S().Warnf("Failed to wait for Redis connection to be ready for failover: %v", err)
+			return
+		}
+
+		// 获取分布式锁
+		lockKey := "batch_job_service_failover_lock"
+		locked, err := service.failoverMgr.AcquireLock(ctx, lockKey, 10*time.Minute) // 10分钟过期时间
+		if err != nil {
+			zap.S().Errorf("Failed to acquire failover lock: %v", err)
+			return
+		}
+
+		if !locked {
+			zap.S().Info("Another instance is handling failover, skipping")
+			return
+		}
+
+		// 执行同步非终态任务的逻辑
+		err = service.failoverMgr.SyncNonTerminalJobs(ctx)
+		if err != nil {
+			zap.S().Errorf("Failed to sync non-terminal jobs: %v", err)
+			return
+		}
+
+		zap.S().Info("Successfully completed failover process")
+	}()
 
 	return service, nil
 }

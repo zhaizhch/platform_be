@@ -13,6 +13,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"gorm.io/gorm"
 )
 
 // MockTrainTaskManagerInterface 是 TrainTaskManagerInterface 的模拟实现
@@ -40,6 +41,17 @@ func (m *MockTrainTaskManagerInterface) GetTrainDetailLite(
 		return nil, args.Error(1)
 	}
 	return args.Get(0).(*entity.TrainDetailEntity), args.Error(1)
+}
+
+func (m *MockTrainTaskManagerInterface) BatchGetTrainDetailLite(
+	ctx context.Context,
+	trainIDs types.UUIDList,
+) ([]*entity.TrainDetailEntity, error) {
+	args := m.Called(ctx, trainIDs)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).([]*entity.TrainDetailEntity), args.Error(1)
 }
 
 func (m *MockTrainTaskManagerInterface) ListTasks(
@@ -155,11 +167,9 @@ func (m *MockTrainTaskManagerInterface) BuildListTasksParams(
 func (m *MockTrainTaskManagerInterface) FilterTasksForDelete(
 	ctx context.Context,
 	trainIDs []types.UUID,
-	userID int64,
-	permissions []string,
-	inManagementMode bool,
+	permissions types.UUIDList,
 ) (allowedJobIDs []types.UUID, failedJobIDs []string, failedReasons []string, err error) {
-	args := m.Called(ctx, trainIDs, userID, permissions, inManagementMode)
+	args := m.Called(ctx, trainIDs, permissions)
 	if args.Get(0) == nil {
 		return args.Get(1).([]types.UUID), args.Get(2).([]string), args.Get(3).([]string), args.Error(4)
 	}
@@ -169,11 +179,9 @@ func (m *MockTrainTaskManagerInterface) FilterTasksForDelete(
 func (m *MockTrainTaskManagerInterface) FilterTasksForCancel(
 	ctx context.Context,
 	trainIDs []types.UUID,
-	userID int64,
-	permissions []string,
-	inManagementMode bool,
+	permissions types.UUIDList,
 ) (allowedTasks []*entity.TrainDetailEntity, failedJobIDs []string, failedReasons []string, err error) {
-	args := m.Called(ctx, trainIDs, userID, permissions, inManagementMode)
+	args := m.Called(ctx, trainIDs, permissions)
 	if args.Get(0) == nil {
 		return nil, args.Get(1).([]string), args.Get(2).([]string), args.Error(3)
 	}
@@ -223,6 +231,12 @@ func (m *MockTrainTaskManagerInterface) BuildEntityFromTrainRequest(
 		return nil
 	}
 	return args.Get(0).(*entity.TrainDetailEntity)
+}
+
+// GetDB 返回数据库引用
+func (m *MockTrainTaskManagerInterface) GetDB() *gorm.DB {
+	args := m.Called()
+	return args.Get(0).(*gorm.DB)
 }
 
 func TestNewMsgManager(t *testing.T) {

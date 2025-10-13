@@ -27,10 +27,5 @@ type BatchJobListQueryParams struct {
 	ProjectList     []types.UUID    // projectID 的列表
 	StartTime       *time.Time      // 训练记录时间
 	BeginTime       *time.Time      // 训练开始时间
-}
-
-// BatchJobTypeList 批处理作业类型列表
-var BatchJobTypeList = []string{
-	// 离线推理
-	"infer-offline",
+	QueueID         types.UUID      // 队列ID
 }

@@ -8,6 +8,14 @@ from test.localfvt.utils import header
 class TestTrainManager:
     """Train Manager external RESTful API tests"""
 
+    # 全局变量定义
+    project_id = "1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
+    organization = "f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
+    user_id = 9
+    queue_id = "7a8b9c0d-1e2f-4345-a6b7-c8d9e0f1a2b3"
+    priority = "high"
+
+    # 获取任务详情 1 正向 2 设置delete_at 验证获取不到
     @pytest.mark.smoke
     def test_get_finetune_task(self, ctx, platform_auth_headers):
         """Test getting a specific fine-tune task"""
@@ -16,9 +24,7 @@ class TestTrainManager:
 
         # 准备测试数据
         db = ctx.pgsql_database("PlatformPgsqlDB")
-        project_id="1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
         train_id = str(uuid.uuid4())
-        organization = "f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
 
         # 插入完整的测试训练任务数据
         current_time = datetime.now(timezone.utc)
@@ -34,21 +40,22 @@ class TestTrainManager:
                 retry_count, train_msg, created_at, updated_at
             ) VALUES (
                 '{}', 'test_task_detail', 'Test task description',
-                '{}', '{}', 1, '{}', '{}', 'fine_tuning',
+                '{}', '{}', {}, '{}', '{}', 'fine_tuning',
                 'pytorch', 'sft', 'lora',
                 '{{"id": "model1", "name": "test_model", "rev": "v1"}}',
                 '{{"datasets": [{{"id": "dataset1", "name": "test_dataset", "rev": "v1"}}], "val_size": 10}}',
                 '{{"epochs": 3, "learning_rate": 0.001}}',
                 '{{"code_address": "/path/to/code", "launch_cmd": "python train.py"}}',
-                '{{"worker": {{"computing_resource_spec": {{"cpu_cores": 4, "host_mem_mib": 8192}}}}}}',
-                '{{"queue_id": "queue1"}}',
+                '{{"worker": {{"computing_resource_spec": {{"cpu_cores": 4, "host_mem_mib": 8192}}}}, "queue_id": "{}", "priority": "{}", "strategy": "single"}}',
+                '{{"location": "/path/to/results"}}',
                 '{{"location": "/path/to/results"}}',
                 1, 'retry_context_info', 'auth_token', 1, 0,
                 'Training in progress', '{}', '{}'
             )
             """.format(
                 train_id, current_time, current_time,
-                project_id, organization,
+                self.user_id, self.project_id, self.organization,
+                self.queue_id, self.priority,
                 current_time, current_time
             ), False)
 
@@ -66,31 +73,31 @@ class TestTrainManager:
                 retry_count, train_msg, created_at, updated_at, deleted_at
             ) VALUES (
                 '{}', 'deleted_test_task', 'Deleted test task description',
-                '{}', '{}', 1, '{}', '{}', 'fine_tuning',
+                '{}', '{}',{}, '{}', '{}', 'fine_tuning',
                 'pytorch', 'sft', 'lora',
                 '{{"id": "model2", "name": "deleted_model", "rev": "v1"}}',
                 '{{"datasets": [{{"id": "dataset2", "name": "deleted_dataset", "rev": "v1"}}], "val_size": 20}}',
                 '{{"epochs": 5, "learning_rate": 0.002}}',
                 '{{"code_address": "/path/to/deleted_code", "launch_cmd": "python deleted_train.py"}}',
-                '{{"worker": {{"computing_resource_spec": {{"cpu_cores": 2, "host_mem_mib": 4096}}}}}}',
-                '{{"queue_id": "queue2"}}',
+                '{{"worker": {{"computing_resource_spec": {{"cpu_cores": 2, "host_mem_mib": 4096}}}}, "queue_id": "{}", "priority": "{}", "strategy": "single"}}',
+                '{{"location": "/path/to/deleted_results"}}',
                 '{{"location": "/path/to/deleted_results"}}',
                 5, 'deleted_retry_context', 'deleted_token', 1, 0,
                 'Task deleted', '{}', '{}', '{}'
             )
             """.format(
                 deleted_train_id, current_time, current_time,
-                project_id, organization,
+                self.user_id, self.project_id, self.organization,
+                self.queue_id, self.priority,
                 current_time, current_time, current_time
             ), False)
 
         client = platformcenter.client(endpoint="restful")
 
         # 准备请求头
-        basic_auth_header = header.get_basic_auth_header("admin", "admin")
-        headers = header.get_request_header(project=project_id, organization=organization)
+        basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
+        headers = header.get_request_header(project=self.project_id, organization=self.organization)
         headers.update(basic_auth_header)
-        headers["User-ID"] = "1"
 
         # 获取特定微调任务详情
         status, _, res_body = client.get("/api/v2/finetunes/{}".format(train_id),
@@ -109,61 +116,71 @@ class TestTrainManager:
         assert status == 404
         assert hasattr(res_body, 'reason') and res_body.reason == 'GetTrainDetailFailed'
 
+    # 创建任务
     @pytest.mark.smoke
     def test_create_finetune_task(self, ctx, platform_auth_headers):
         """Test creating a fine-tune task"""
+
         platformcenter = ctx.grpc_server("PlatformCenter")
         platformcenter.start()
 
+        jobmanager = ctx.grpc_server("JobManagerServer")
+        jobmanager.start()
+
+        quotamanager = ctx.grpc_server("QuotaManagerServer")
+        quotamanager.start()
+
         # 准备测试数据
         db = ctx.pgsql_database("PlatformPgsqlDB")
-        project_id="1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
-        organization = "f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
         model_id = str(uuid.uuid4())
         dataset_id = str(uuid.uuid4())
         
         client = platformcenter.client(endpoint="restful")
 
         # 准备请求头
-        basic_auth_header = header.get_basic_auth_header("admin", "admin")
-        headers = header.get_request_header(project=project_id, organization=organization)
+        basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
+        headers = header.get_request_header(project=self.project_id, organization=self.organization)
         headers.update(basic_auth_header)
-        headers["User-ID"] = "1"
+        headers["User-ID"] = str(self.user_id)
 
         # 正常创建微调任务
         create_request = {
             "header": {
-                "user": {"id": 1, "username": "admin"},
-                "context": {"project_id": project_id, "organization_id": organization}
+                "user": {"id": self.user_id, "username": "testuser-7"},
+                "context": {"project_id": self.project_id, "organization_id": self.organization}
             },
             "fine_tune_type": "sft",
             "name": "test_finetune_task",
             "description": "Test fine-tune task description",
             "model": {
-                "id": model_id,
+                "id": "441e87ae-a3e1-45f0-9e20-b5e92f8090c4",
                 "name": "test_model",
-                "rev": "v1"
+                "rev": "71f9b715-b3ec-4192-a4a9-0e14021bb1d5"
             },
             "train_datasets": {
                 "datasets": [
                     {
-                        "id": dataset_id,
+                        "id": "acf9b0c1-1236-30f9-4aed-0ccd35e97216",
                         "name": "test_dataset",
-                        "rev": "v1"
+                        "rev": "1a2b3c4d-5e6f-7890-1234-567890123456"
                     }
                 ],
                 "val_size": 10
             },
             "runtime_config": {
-                "basic_runtime": {
-                    "queue_id": str(uuid.uuid4())
-                },
+                "queue_id": self.queue_id,
+                "priority": self.priority,
                 "strategy": "single",
-                "worker": {
-                    "replica": 1,
-                    "computing_resource_spec": {
-                        "accelerator_count": 1,
-                        "machine_model": "nvidia-a10"
+                "resource_groups": {
+                    "Worker": {
+                        "replica": 1,
+                        "priority": "low",
+                        "computing_resource_spec": {
+                            "accelerator_count": 1,
+                            "machine_model": "A100-2",
+                            "cpu_cores": 4,
+                            "host_mem_mib": 2048
+                        }
                     }
                 }
             },
@@ -185,29 +202,7 @@ class TestTrainManager:
             },
             "job_type": "finetunes"
         }
-        
-#         status, _, res_body = client.post("/api/v2/finetunes", body=create_request, headers=headers)
-#         print("创建微调任务响应状态码: {}".format(status))
-#         print("创建微调任务响应体: {}".format(res_body))
-#
-#         # 验证创建成功
-#         assert status == 200
-#         assert res_body.success == True
-#
-#         # 验证任务已插入数据库
-#         # 查询数据库确认任务已创建
-#         db_result = db.execute_and_fetchall(
-#             "SELECT * FROM train_detail WHERE name = 'test_finetune_task' AND project_id = '{}'".format(project_id))
-#         assert len(db_result) == 1
-#         assert db_result[0]['name'] == 'test_finetune_task'
-#         assert db_result[0]['job_type'] == 'finetunes'
-#         assert db_result[0]['train_framework'] == 'PyTorchJob'
-#         assert db_result[0]['fine_tune_type'] == 'sft'
-#         assert db_result[0]['fine_tune_parameter_strategy'] == 'lora'
-#         assert db_result[0]['user_id'] == 1
-#         assert db_result[0]['project_id'] == project_id
-#         assert db_result[0]['organization_id'] == organization
-        
+
         # 测试参数错误情况1: 缺少必填字段name
         invalid_request1 = create_request.copy()
         invalid_request1.pop("name")
@@ -254,6 +249,16 @@ class TestTrainManager:
         # 验证返回错误码
         assert status == 400
 
+        # 测试参数错误情况6: 验证是否能够走通
+        # 目前jm和qm 无法连接 其他都已经走通
+        invalid_request6 = create_request.copy()
+        status, _, res_body = client.post("/api/v2/finetunes", body=invalid_request6, headers=headers)
+        # 验证返回错误码
+        print("验证走通: {}".format(status))
+        print("验证走通: {}".format(res_body))
+        assert status == 200
+
+    # 列表
     @pytest.mark.smoke
     def test_list_finetune_tasks(self, ctx, platform_auth_headers):
         """Test listing fine-tune tasks"""
@@ -262,10 +267,8 @@ class TestTrainManager:
 
         # 准备测试数据
         db = ctx.pgsql_database("PlatformPgsqlDB")
-        project_id="1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
         train_id1 = str(uuid.uuid4())
         train_id2 = str(uuid.uuid4())
-        organization = "f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
         
         # 插入完整的测试训练任务数据
         current_time = datetime.now(timezone.utc)
@@ -281,21 +284,22 @@ class TestTrainManager:
                 retry_count, train_msg, created_at, updated_at
             ) VALUES (
                 '{}', 'test_task_1', 'Test task 1 description',
-                '{}', '{}', 1, '{}', '{}', 'fine_tuning',
+                '{}', '{}', {}, '{}', '{}', 'finetunes',
                 'pytorch', 'sft', 'lora',
                 '{{"id": "model1", "name": "test_model", "rev": "v1"}}',
                 '{{"datasets": [{{"id": "dataset1", "name": "test_dataset", "rev": "v1"}}], "val_size": 10}}',
                 '{{"epochs": 3, "learning_rate": 0.001}}',
                 '{{"code_address": "/path/to/code", "launch_cmd": "python train.py"}}',
-                '{{"worker": {{"computing_resource_spec": {{"cpu_cores": 4, "host_mem_mib": 8192}}}}}}',
-                '{{"queue_id": "queue1"}}',
+                '{{"worker": {{"computing_resource_spec": {{"cpu_cores": 4, "host_mem_mib": 8192}}}}, "queue_id": "{}", "priority": "{}", "strategy": "single"}}',
+                '{{"location": "/path/to/results"}}',
                 '{{"location": "/path/to/results"}}',
                 1, 'retry_context_info', 'auth_token', 1, 0,
                 'Training in progress', '{}', '{}'
             )
             """.format(
                 train_id1, current_time, current_time,
-                project_id, organization,
+                self.user_id, self.project_id, self.organization,
+                self.queue_id, self.priority,
                 current_time, current_time
             ), False)
         
@@ -311,31 +315,32 @@ class TestTrainManager:
                 retry_count, train_msg, created_at, updated_at
             ) VALUES (
                 '{}', 'test_task_2', 'Test task 2 description',
-                '{}', '{}', 1, '{}', '{}', 'fine_tuning',
+                '{}', '{}', {}, '{}', '{}', 'finetunes',
                 'pytorch', 'sft', 'lora',
                 '{{"id": "model2", "name": "test_model2", "rev": "v1"}}',
                 '{{"datasets": [{{"id": "dataset2", "name": "test_dataset2", "rev": "v1"}}], "val_size": 20}}',
                 '{{"epochs": 5, "learning_rate": 0.002}}',
                 '{{"code_address": "/path/to/code2", "launch_cmd": "python train2.py"}}',
-                '{{"worker": {{"computing_resource_spec": {{"cpu_cores": 2, "host_mem_mib": 4096}}}}}}',
-                '{{"queue_id": "queue2"}}',
+                '{{"worker": {{"computing_resource_spec": {{"cpu_cores": 2, "host_mem_mib": 4096}}}}, "queue_id": "{}", "priority": "{}", "strategy": "single"}}',
+                '{{"location": "/path/to/results2"}}',
                 '{{"location": "/path/to/results2"}}',
                 2, 'retry_context_info2', 'auth_token2', 1, 0,
                 'Training in progress 2', '{}', '{}'
             )
             """.format(
                 train_id2, current_time, current_time,
-                project_id, organization,
+                self.user_id, self.project_id, self.organization,
+                self.queue_id, self.priority,
                 current_time, current_time
             ), False)
 
         client = platformcenter.client(endpoint="restful")
 
         # 准备请求头
-        basic_auth_header = header.get_basic_auth_header("admin", "admin")
-        headers = header.get_request_header(project=project_id, organization=organization)
+        basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
+        headers = header.get_request_header(project=self.project_id, organization=self.organization)
         headers.update(basic_auth_header)
-        headers["User-ID"] = "1"
+        headers["User-ID"] = str(self.user_id)
 
         # 获取微调任务列表 - 使用最简单的请求，不传递任何参数
         status, result, res_body = client.get("/api/v2/finetunes?paging.page=1&paging.page_size=10",
@@ -363,17 +368,19 @@ class TestTrainManager:
         # 验证返回错误码而不是500
         assert status == 200
 
+    # 批量取消
     @pytest.mark.smoke
     def test_batch_cancel_finetune_task(self, ctx, platform_auth_headers):
         """Test canceling a fine-tune task"""
         platformcenter = ctx.grpc_server("PlatformCenter")
         platformcenter.start()
 
+        jobmanager = ctx.grpc_server("JobManagerServer")
+        jobmanager.start()
+
         # 准备测试数据
         db = ctx.pgsql_database("PlatformPgsqlDB")
-        project_id="1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
         train_id = str(uuid.uuid4())
-        organization = "f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
         
         current_time = datetime.now(timezone.utc)
 
@@ -390,38 +397,38 @@ class TestTrainManager:
                 retry_count, train_msg, created_at, updated_at, deleted_at
             ) VALUES (
                 '{}', 'test_task_cancel', 'Test task for canceling description',
-                '{}', '{}', 1, '{}', '{}', 'fine_tuning',
+                '{}', '{}', {}, '{}', '{}', 'fine_tuning',
                 'pytorch', 'sft', 'lora',
                 '{{"id": "model1", "name": "test_model", "rev": "v1"}}',
                 '{{"datasets": [{{"id": "dataset1", "name": "test_dataset", "rev": "v1"}}], "val_size": 10}}',
                 '{{"epochs": 3, "learning_rate": 0.001}}',
                 '{{"code_address": "/path/to/code", "launch_cmd": "python train.py"}}',
-                '{{"worker": {{"computing_resource_spec": {{"cpu_cores": 4, "host_mem_mib": 8192}}}}}}',
-                '{{"queue_id": "queue1"}}',
+                '{{"worker": {{"computing_resource_spec": {{"cpu_cores": 4, "host_mem_mib": 8192}}}}, "queue_id": "{}", "priority": "{}", "strategy": "single"}}',
+                '{{"location": "/path/to/results"}}',
                 '{{"location": "/path/to/results"}}',
                 4, 'retry_context_info', 'auth_token', 1, 0,
                 'Training in progress', '{}', '{}', NULL
             )
             """.format(
                 train_id, current_time, current_time,
-                project_id, organization,
+                self.user_id, self.project_id, self.organization,
+                self.queue_id, self.priority,
                 current_time, current_time
             ), False)
 
         client = platformcenter.client(endpoint="restful")
 
         # 准备请求头
-        basic_auth_header = header.get_basic_auth_header("admin", "admin")
-        headers = header.get_request_header(project=project_id, organization=organization)
+        basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
+        headers = header.get_request_header(project=self.project_id, organization=self.organization, in_management_mode=True)
         headers.update(basic_auth_header)
-        headers["User-ID"] = "1"
 
         # 取消特定微调任务
         url = "/api/v2/finetunes/cancel"
         cancel_request = {
             "header": {
-                "user": {"id": 1, "username": "admin"},
-                "context": {"project_id": project_id, "organization_id": organization}
+                "user": {"id": self.user_id, "username": "testuser-7"},
+                "context": {"project_id": self.project_id, "organization_id": self.organization, "in_management_mode": True}
             },
             "train_ids": [train_id]
         }
@@ -451,6 +458,7 @@ class TestTrainManager:
         # 验证再次取消失败（取消中的任务不能再次取消）
         assert status == 409 and hasattr(res_body, 'reason') and 'TrainTaskNotCancellable' in str(res_body)
 
+    # 批量删除
     @pytest.mark.smoke
     def test_batch_delete_finetune(self, ctx, platform_auth_headers):
         """Test deleting a fine-tune task that is in final state (Failed)"""
@@ -459,10 +467,8 @@ class TestTrainManager:
 
         # 准备测试数据
         db = ctx.pgsql_database("PlatformPgsqlDB")
-        project_id="1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
         train_id_final = str(uuid.uuid4())  # 终态任务
         train_id_init = str(uuid.uuid4())   # 初始化状态任务
-        organization = "f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
         
         current_time = datetime.now(timezone.utc)
 
@@ -479,21 +485,22 @@ class TestTrainManager:
                 retry_count, train_msg, created_at, updated_at, deleted_at
             ) VALUES (
                 '{}', 'test_task_delete_final', 'Test task for deleting in final state description',
-                '{}', '{}', 1, '{}', '{}', 'fine_tuning',
+                '{}', '{}', {}, '{}', '{}', 'fine_tuning',
                 'pytorch', 'sft', 'lora',
                 '{{"id": "model1", "name": "test_model", "rev": "v1"}}',
                 '{{"datasets": [{{"id": "dataset1", "name": "test_dataset", "rev": "v1"}}], "val_size": 10}}',
                 '{{"epochs": 3, "learning_rate": 0.001}}',
                 '{{"code_address": "/path/to/code", "launch_cmd": "python train.py"}}',
-                '{{"worker": {{"computing_resource_spec": {{"cpu_cores": 4, "host_mem_mib": 8192}}}}}}',
-                '{{"queue_id": "queue1"}}',
+                '{{"worker": {{"computing_resource_spec": {{"cpu_cores": 4, "host_mem_mib": 8192}}}}, "queue_id": "{}", "priority": "{}", "strategy": "single"}}',
+                '{{"location": "/path/to/results"}}',
                 '{{"location": "/path/to/results"}}',
                 8, 'retry_context_info', 'auth_token', 1, 0,
                 'Task failed', '{}', '{}', NULL
             )
             """.format(
                 train_id_final, current_time, current_time,
-                project_id, organization,
+                self.user_id, self.project_id, self.organization,
+                self.queue_id, self.priority,
                 current_time, current_time
             ), False)
             
@@ -510,38 +517,38 @@ class TestTrainManager:
                 retry_count, train_msg, created_at, updated_at, deleted_at
             ) VALUES (
                 '{}', 'test_task_delete_init', 'Test task for deleting in init state description',
-                '{}', '{}', 1, '{}', '{}', 'fine_tuning',
+                '{}', '{}', {}, '{}', '{}', 'fine_tuning',
                 'pytorch', 'sft', 'lora',
                 '{{"id": "model1", "name": "test_model", "rev": "v1"}}',
                 '{{"datasets": [{{"id": "dataset1", "name": "test_dataset", "rev": "v1"}}], "val_size": 10}}',
                 '{{"epochs": 3, "learning_rate": 0.001}}',
                 '{{"code_address": "/path/to/code", "launch_cmd": "python train.py"}}',
-                '{{"worker": {{"computing_resource_spec": {{"cpu_cores": 4, "host_mem_mib": 8192}}}}}}',
-                '{{"queue_id": "queue1"}}',
+                '{{"worker": {{"computing_resource_spec": {{"cpu_cores": 4, "host_mem_mib": 8192}}}}, "queue_id": "{}", "priority": "{}", "strategy": "single"}}',
+                '{{"location": "/path/to/results"}}',
                 '{{"location": "/path/to/results"}}',
                 0, 'retry_context_info', 'auth_token', 1, 0,
                 'Task initialized', '{}', '{}', NULL
             )
             """.format(
                 train_id_init, current_time, current_time,
-                project_id, organization,
+                self.user_id, self.project_id, self.organization,
+                self.queue_id, self.priority,
                 current_time, current_time
             ), False)
 
         client = platformcenter.client(endpoint="restful")
 
         # 准备请求头
-        basic_auth_header = header.get_basic_auth_header("admin", "admin")
-        headers = header.get_request_header(project=project_id, organization=organization)
+        basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
+        headers = header.get_request_header(project=self.project_id, organization=self.organization, in_management_mode=True)
         headers.update(basic_auth_header)
-        headers["User-ID"] = "1"
 
         # 尝试删除处于初始化状态的任务（应该失败）
         url_init = "/api/v2/finetunes/{}".format(train_id_init)
         delete_request_init = {
             "header": {
-                "user": {"id": 1, "username": "admin"},
-                "context": {"project_id": project_id, "organization_id": organization}
+                "user": {"id": self.user_id, "username": "testuser-7"},
+                "context": {"project_id": self.project_id, "organization_id": self.organization, "in_management_mode": True}
             }
 
         }
@@ -567,8 +574,8 @@ class TestTrainManager:
         url_final = "/api/v2/finetunes/{}".format(train_id_final)
         delete_request_final = {
             "header": {
-                "user": {"id": 1, "username": "admin"},
-                "context": {"project_id": project_id, "organization_id": organization}
+                "user": {"id": self.user_id, "username": "testuser-7"},
+                "context": {"project_id": self.project_id, "organization_id": self.organization}
             }
         }
         status_final, _, res_body_final = client.delete(url_final, body=delete_request_final, headers=headers)
@@ -586,6 +593,7 @@ class TestTrainManager:
 
         assert get_status_final == 404
 
+    # 单个取消
     @pytest.mark.smoke
     def test_single_cancel_finetune_task(self, ctx, platform_auth_headers):
         """Test canceling a fine-tune task via single cancel API"""
@@ -594,9 +602,7 @@ class TestTrainManager:
 
         # 准备测试数据
         db = ctx.pgsql_database("PlatformPgsqlDB")
-        project_id="1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
         train_id = str(uuid.uuid4())
-        organization = "f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
         
         current_time = datetime.now(timezone.utc)
 
@@ -613,38 +619,39 @@ class TestTrainManager:
                 retry_count, train_msg, created_at, updated_at, deleted_at
             ) VALUES (
                 '{}', 'test_task_single_cancel', 'Test task for single canceling description',
-                '{}', '{}', 1, '{}', '{}', 'fine_tuning',
+                '{}', '{}', {}, '{}', '{}', 'fine_tuning',
                 'pytorch', 'sft', 'lora',
                 '{{"id": "model1", "name": "test_model", "rev": "v1"}}',
                 '{{"datasets": [{{"id": "dataset1", "name": "test_dataset", "rev": "v1"}}], "val_size": 10}}',
                 '{{"epochs": 3, "learning_rate": 0.001}}',
                 '{{"code_address": "/path/to/code", "launch_cmd": "python train.py"}}',
-                '{{"worker": {{"computing_resource_spec": {{"cpu_cores": 4, "host_mem_mib": 8192}}}}}}',
-                '{{"queue_id": "queue1"}}',
+                '{{"worker": {{"computing_resource_spec": {{"cpu_cores": 4, "host_mem_mib": 8192}}}}, "queue_id": "{}", "priority": "{}", "strategy": "single"}}',
+                '{{"location": "/path/to/results"}}',
                 '{{"location": "/path/to/results"}}',
                 4, 'retry_context_info', 'auth_token', 1, 0,
                 'Training in progress', '{}', '{}', NULL
             )
             """.format(
                 train_id, current_time, current_time,
-                project_id, organization,
+                self.user_id, self.project_id, self.organization,
+                self.queue_id, self.priority,
                 current_time, current_time
             ), False)
 
         client = platformcenter.client(endpoint="restful")
 
         # 准备请求头
-        basic_auth_header = header.get_basic_auth_header("admin", "admin")
-        headers = header.get_request_header(project=project_id, organization=organization)
+        basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
+        headers = header.get_request_header(project=self.project_id, organization=self.organization)
         headers.update(basic_auth_header)
-        headers["User-ID"] = "1"
+        headers["User-ID"] = str(self.user_id)
 
         # 正常取消特定微调任务
         url = "/api/v2/finetunes/{}/cancel".format(train_id)
         cancel_request = {
             "header": {
-                "user": {"id": 1, "username": "admin"},
-                "context": {"project_id": project_id, "organization_id": organization}
+                "user": {"id": self.user_id, "username": "testuser-7"},
+                "context": {"project_id": self.project_id, "organization_id": self.organization}
             }
         }
         status, _, res_body = client.post(url, body=cancel_request, headers=headers)
@@ -671,3 +678,120 @@ class TestTrainManager:
         
         # 验证再次取消失败（取消中的任务不能再次取消）
         assert status == 409 and hasattr(res_body, 'reason') and 'TrainTaskNotCancellable' in str(res_body)
+
+    # 创建自由训练任务
+    @pytest.mark.smoke
+    def test_create_free_train(self, ctx, platform_auth_headers):
+        """Test creating a free training task"""
+
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
+        jobmanager = ctx.grpc_server("JobManagerServer")
+        jobmanager.start()
+
+        quotamanager = ctx.grpc_server("QuotaManagerServer")
+        quotamanager.start()
+
+        # 准备测试数据
+        db = ctx.pgsql_database("PlatformPgsqlDB")
+
+        client = platformcenter.client(endpoint="restful")
+
+        # 准备请求头
+        basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
+        headers = header.get_request_header(project=self.project_id, organization=self.organization)
+        headers.update(basic_auth_header)
+
+        # 正常创建自由训练任务
+        create_request = {
+            "header": {
+                "user": {"id": self.user_id, "username": "testuser-7"},
+                "context": {"project_id": self.project_id, "organization_id": self.organization}
+            },
+            "job_type": "trainings",
+            "name": "test_free_train_task",
+            "description": "Test free train task description",
+            "train_framework": "PyTorchJob",
+            "image": {
+                "id": "6c1e5e7f-1c65-4a3c-9bbf-47144c3a5a03",
+                "name": "org2-proja-notebook",
+                "rev": "6c1e5e7f-1c65-4a3c-9bbf-47144c3a5a03"
+            },
+            "model": [
+                {
+                    "id": "441e87ae-a3e1-45f0-9e20-b5e92f8090c4",
+                    "name": "test_model",
+                    "rev": "71f9b715-b3ec-4192-a4a9-0e14021bb1d5"
+                }
+            ],
+            "train_datasets": {
+                "datasets": [
+                    {
+                        "id": "acf9b0c1-1236-30f9-4aed-0ccd35e97216",
+                        "name": "test_dataset",
+                        "rev": "1a2b3c4d-5e6f-7890-1234-567890123456"
+                    }
+                ],
+                "val_size": 10
+            },
+            "runtime_config": {
+                "queue_id": self.queue_id,
+                "priority": self.priority,
+                "strategy": "single",
+                "resource_groups": {
+                    "Worker": {
+                        "replica": 1,
+                        "priority": "low",
+                        "computing_resource_spec": {
+                            "accelerator_count": 1,
+                            "machine_model": "A100-2",
+                            "cpu_cores": 4,
+                            "host_mem_mib": 2048
+                        }
+                    }
+                }
+            }
+        }
+
+        # 测试正常创建自由训练任务
+        status, _, res_body = client.post("/api/v2/trainings", body=create_request, headers=headers)
+        print("创建自由训练任务响应状态码: {}".format(status))
+        print("创建自由训练任务响应体: {}".format(res_body))
+        assert status == 200
+
+        # 测试参数错误情况1: 缺少必填字段name
+        invalid_request1 = create_request.copy()
+        invalid_request1.pop("name")
+        status, _, res_body = client.post("/api/v2/trainings", body=invalid_request1, headers=headers)
+        print("缺少必填字段name的响应状态码: {}".format(status))
+        print("缺少必填字段name的响应体: {}".format(res_body))
+        # 验证返回错误码
+        assert status == 400
+
+        # 测试参数错误情况2: 缺少必填字段image
+        invalid_request2 = create_request.copy()
+        invalid_request2.pop("image")
+        status, _, res_body = client.post("/api/v2/trainings", body=invalid_request2, headers=headers)
+        print("缺少必填字段image的响应状态码: {}".format(status))
+        print("缺少必填字段image的响应体: {}".format(res_body))
+        # 验证返回错误码
+        assert status == 400
+
+        # 测试参数错误情况3: 无效的job_type
+        invalid_request3 = create_request.copy()
+        invalid_request3["job_type"] = "invalid_job_type"
+        status, _, res_body = client.post("/api/v2/trainings", body=invalid_request3, headers=headers)
+        print("无效的job_type的响应状态码: {}".format(status))
+        print("无效的job_type的响应体: {}".format(res_body))
+        # 验证返回错误码
+        assert status == 400
+
+        # 测试参数错误情况4: 缺少必填字段train_framework
+        invalid_request4 = create_request.copy()
+        invalid_request4.pop("train_framework")
+        status, _, res_body = client.post("/api/v2/trainings", body=invalid_request4, headers=headers)
+        print("缺少必填字段train_framework的响应状态码: {}".format(status))
+        print("缺少必填字段train_framework的响应体: {}".format(res_body))
+        # 验证返回错误码
+        assert status == 400

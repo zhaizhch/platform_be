@@ -11,4 +11,13 @@ const (
 
 	// BatchJobRuntimeType 任务运行时类型
 	BatchJobRuntimeType = "batch-job"
+
+	// JobWorkSpacePath 训练任务工作空间路径
+	JobWorkSpacePath = "/workspace/"
 )
+
+// BatchJobTypeList 批处理作业类型列表
+var BatchJobTypeList = []string{
+	// 离线推理
+	"infer_offline",
+}

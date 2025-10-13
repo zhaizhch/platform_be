@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"time"
 
+	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/common"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
 
+	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
 
@@ -62,6 +64,7 @@ func (r *TrainServiceRepo) Update(ctx context.Context, tx *gorm.DB, task *entity
 	// 执行更新操作
 	result := tx.WithContext(ctx).Model(&entity.TrainDetailEntity{}).
 		Where("train_id = ? AND version = ?", task.TrainID, task.Version-1).
+		Where("deleted_at IS NULL").
 		Updates(updates)
 
 	if result.RowsAffected == 0 {
@@ -132,27 +135,100 @@ func (r *TrainServiceRepo) addRelationFieldsToUpdate(updates map[string]interfac
 
 // addConfigFieldsToUpdate 添加配置字段到更新映射
 func (r *TrainServiceRepo) addConfigFieldsToUpdate(updates map[string]interface{}, task *entity.TrainDetailEntity) {
-	if task.Model != nil {
+	// 对于实现了driver.Valuer接口的结构体类型，仅在非零值时添加到更新映射中
+	// 避免GetLite等只获取部分字段的方法导致其他字段被清空
+
+	// 检查Model字段是否为非零值
+	if !isResourceIdentifierZero(task.Model) {
 		updates["model"] = task.Model
 	}
-	if task.TrainDatasets != nil {
+
+	// 检查TrainDatasets字段是否为非零值
+	if !isTrainDatasetZero(task.TrainDatasets) {
 		updates["train_datasets"] = task.TrainDatasets
 	}
-	if task.HyperParameters != nil {
+
+	// 检查HyperParameters字段是否为非零值
+	if !isHyperParametersZero(&task.HyperParameters) {
 		updates["hyper_parameters"] = task.HyperParameters
 	}
-	if task.TrainCode != nil {
+
+	// 检查TrainCode字段是否为非零值
+	if !isTrainCodeConfigZero(task.TrainCode) {
 		updates["train_code"] = task.TrainCode
 	}
-	if task.RuntimeConfig != nil {
+
+	// 检查RuntimeConfig字段是否为非零值
+	if !isTrainingRuntimeConfigZero(task.RuntimeConfig) {
 		updates["runtime_config"] = task.RuntimeConfig
 	}
-	if task.SchedulingConfig != nil {
+
+	// 检查SchedulingConfig字段是否为非零值
+	if !isSchedulingConfigZero(task.SchedulingConfig) {
 		updates["scheduling_config"] = task.SchedulingConfig
 	}
-	if task.TrainResults != nil {
+
+	// 检查TrainResults字段是否为非零值
+	if !isTrainResultsZero(&task.TrainResults) {
 		updates["train_results"] = task.TrainResults
 	}
+}
+
+// isResourceIdentifierZero 检查ResourceIdentifier是否为零值
+func isResourceIdentifierZero(ri api.ResourceIdentifier) bool {
+	return ri.ID == "" && ri.Name == "" && ri.Rev == ""
+}
+
+// isTrainDatasetZero 检查TrainDataset是否为零值
+func isTrainDatasetZero(td entity.TrainDataset) bool {
+	return len(td.Datasets) == 0 && td.ValSize == 0
+}
+
+// isHyperParametersZero 检查HyperParameters是否为零值
+func isHyperParametersZero(hp *entity.HyperParameters) bool {
+	return hp.Epochs == 0 && hp.LearningRate == 0 && hp.BatchSize == 0 && hp.MaxSamples == 0 &&
+		hp.WarmupSteps == 0 && hp.MaxSeqLength == 0 && hp.MaxGradNorm == 0 &&
+		hp.GradientAccumulationSteps == 0 && hp.OptimizationMethod == "" &&
+		hp.LoraParams == nil && hp.LoggingSteps == 0 && hp.SaveSteps == 0 &&
+		len(hp.ExtraParams) == 0 && hp.DeepspeedConfig == nil && hp.AccelerateMode == ""
+}
+
+// isTrainCodeConfigZero 检查TrainCodeConfig是否为零值
+func isTrainCodeConfigZero(tcc entity.TrainCodeConfig) bool {
+	return tcc.CodeAddress == "" && tcc.LaunchCmd == "" && len(tcc.ExtraParams) == 0
+}
+
+// isTrainingRuntimeConfigZero 检查TrainingRuntimeConfig是否为零值
+func isTrainingRuntimeConfigZero(trc entity.TrainingRuntimeConfig) bool {
+	return len(trc.Envs) == 0 &&
+		trc.QueueID.String() == "" &&
+		trc.Priority == "" &&
+		trc.Strategy == "" &&
+		len(trc.ResourceGroups) == 0
+}
+
+// isSchedulingConfigZero 检查SchedulingConfig是否为零值
+func isSchedulingConfigZero(sc entity.SchedulingConfig) bool {
+	return sc.Strategy == "" && sc.MaxRetries == 0 && sc.Timeout == 0 && len(sc.ExtraParams) == 0
+}
+
+// isTrainResultsZero 检查TrainResults是否为零
+func isTrainResultsZero(tr *entity.TrainResults) bool {
+	return tr.Location == "" &&
+		len(tr.ModelRevisions) == 0 &&
+		len(tr.DatasetVersionInfo) == 0 && isRuntimeImageZero(&tr.RuntimeInfo) &&
+		tr.Yaml == nil && isTaskKeyInfoZero(&tr.TaskKeyInfo)
+}
+
+// isRuntimeImageZero 检查RuntimeImage是否为零值
+func isRuntimeImageZero(ri *api.RuntimeImage) bool {
+	return ri.Name == "" && ri.ID == "" && ri.Image == "" && ri.Launcher == "" &&
+		len(ri.Envs) == 0 && ri.CondaHome == "" && ri.CondaEnvname == ""
+}
+
+// isTaskKeyInfoZero 检查TaskKeyInfo是否为零值
+func isTaskKeyInfoZero(tki *entity.TaskKeyInfo) bool {
+	return tki.ID == "" && tki.TaskAPIKey == ""
 }
 
 // addStatusFieldsToUpdate 添加状态和版本字段到更新映射
@@ -203,11 +279,29 @@ func (r *TrainServiceRepo) GetLite(
 	if err := tx.WithContext(ctx).Model(&entity.TrainDetailEntity{}).
 		Where("train_id = ?", trainID).
 		Where("deleted_at IS NULL").
-		Select("train_id, user_id, train_status, version").
+		Select("train_id, user_id, project_id, organization_id, train_status, version").
 		First(&task).Error; err != nil {
 		return nil, err
 	}
 	return &task, nil
+}
+
+// BatchGetLite 根据主键ID列表批量查询任务的轻量级详情，只包含少量必要信息。
+func (r *TrainServiceRepo) BatchGetLite(
+	ctx context.Context,
+	tx *gorm.DB,
+	ids []types.UUID,
+) ([]*entity.TrainDetailEntity, error) {
+	var tasks []*entity.TrainDetailEntity
+	if err := tx.WithContext(ctx).Model(&entity.TrainDetailEntity{}).
+		Where("train_id IN ?", ids).
+		Where("deleted_at IS NULL").
+		Select("train_id, user_id, train_status, project_id, organization_id, version").
+		Find(&tasks).Error; err != nil {
+		return nil, err
+	}
+
+	return tasks, nil
 }
 
 // List 按过滤条件、分页与排序查询任务列表。
@@ -226,6 +320,7 @@ func (r *TrainServiceRepo) List(
 
 	// 获取总数
 	if err := query.Count(&total).Error; err != nil {
+		zap.S().Errorf("failed to count train tasks: %v", err)
 		return nil, 0, err
 	}
 
@@ -249,6 +344,7 @@ func (r *TrainServiceRepo) List(
 
 	// 执行查询
 	if err := query.Find(&tasks).Error; err != nil {
+		zap.S().Errorf("failed to list train tasks: %v", err)
 		return nil, 0, err
 	}
 
@@ -278,7 +374,7 @@ func (r *TrainServiceRepo) Count(
 // applyFilters 应用查询过滤条件
 func (r *TrainServiceRepo) applyFilters(query *gorm.DB, param *common.TrainServiceQueryParams) *gorm.DB {
 	// 只有当ProjectList不为空时才应用project_id过滤条件
-	if len(param.ProjectList) > 0 {
+	if param.ProjectList != nil && len(param.ProjectList) > 0 {
 		query = query.Where("project_id IN ?", param.ProjectList)
 	} else {
 		query = query.Where("user_id = ?", param.BaseQueryParams.UserID)
@@ -303,10 +399,10 @@ func (r *TrainServiceRepo) applyFilters(query *gorm.DB, param *common.TrainServi
 	}
 	if !param.QueueID.IsEmpty() {
 		// queue_id 存储在 runtime_config JSON 字段中，需要使用 JSON 查询
-		query = query.Where("JSON_EXTRACT(runtime_config, '$.queue_id') = ?", param.QueueID)
+		query = query.Where("runtime_config->>'queue_id' = ?", param.QueueID.String())
 	}
 	if param.Priority != "" {
-		query = query.Where("JSON_EXTRACT(runtime_config, '$.priority') = ?", param.Priority)
+		query = query.Where("runtime_config->>'priority' = ?", param.Priority)
 	}
 
 	// Name模糊查询
@@ -315,7 +411,7 @@ func (r *TrainServiceRepo) applyFilters(query *gorm.DB, param *common.TrainServi
 	}
 
 	// States组合查询
-	if len(param.BaseQueryParams.States) > 0 {
+	if param.BaseQueryParams.States != nil && len(param.BaseQueryParams.States) > 0 {
 		query = query.Where("train_status IN ?", param.BaseQueryParams.States)
 	}
 
@@ -343,6 +439,7 @@ func (r *TrainServiceRepo) BatchUpdateStatus(
 	// 批量更新状态和版本号，使用乐观锁机制
 	result := tx.WithContext(ctx).Model(&entity.TrainDetailEntity{}).
 		Where("train_id IN ? AND version IN ?", trainIDs, oldVersions).
+		Where("deleted_at IS NULL").
 		Updates(map[string]interface{}{
 			"train_status": gorm.Expr("CASE train_id " + r.buildCaseWhenStatement(jobs, "train_status") + " END"),
 			"version":      gorm.Expr("CASE train_id " + r.buildCaseWhenStatement(jobs, "version") + " END"),
