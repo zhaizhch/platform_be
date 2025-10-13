@@ -22,6 +22,64 @@ import (
 )
 
 // ============================================================================
+// 模型名字唯一性错误处理工具函数
+// ============================================================================
+
+// HandleModelNameUniquenessError 处理模型名字唯一性约束错误
+// 解析数据库唯一约束错误，返回友好的业务错误信息
+//
+// 支持的约束类型:
+// - idx_models_platform_unique: 平台级模型名字唯一性
+// - idx_models_organization_unique: 组织级模型名字唯一性
+// - idx_models_project_unique: 项目级模型名字唯一性
+// - idx_models_user_unique: 用户级模型名字唯一性
+//
+// 参数:
+//   - err: 数据库返回的错误
+//   - modelName: 模型名称
+//
+// 返回:
+//   - error: 解析后的业务错误，如果不是唯一约束错误则返回nil
+func HandleModelNameUniquenessError(err error, modelName string) error {
+	if err == nil {
+		return nil
+	}
+
+	errStr := strings.ToLower(err.Error())
+
+	// 检查是否是唯一约束冲突
+	switch {
+	case strings.Contains(errStr, "idx_models_platform_unique"):
+		return commonerrors.NewRPCErrorf(
+			codes.ModelRepoModelNameAlreadyExists,
+			"model name '%s' already exists in platform scope",
+			modelName,
+		)
+	case strings.Contains(errStr, "idx_models_organization_unique"):
+		return commonerrors.NewRPCErrorf(
+			codes.ModelRepoModelNameAlreadyExists,
+			"model name '%s' already exists in organization scope",
+			modelName,
+		)
+	case strings.Contains(errStr, "idx_models_project_unique"):
+		return commonerrors.NewRPCErrorf(
+			codes.ModelRepoModelNameAlreadyExists,
+			"model name '%s' already exists in project scope",
+			modelName,
+		)
+	case strings.Contains(errStr, "idx_models_user_unique"):
+		return commonerrors.NewRPCErrorf(
+			codes.ModelRepoModelNameAlreadyExists,
+			"model name '%s' already exists in user scope",
+			modelName,
+		)
+	}
+
+	// 如果不是唯一约束错误，返回nil让上层处理
+	return nil
+}
+
+// ============================================================================
 // 模型创建工具函数
 // ============================================================================
 

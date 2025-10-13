@@ -116,6 +116,23 @@ CREATE INDEX IF NOT EXISTS idx_models_owner_id ON models(owner_id) WHERE deleted
 CREATE INDEX IF NOT EXISTS idx_models_owner_type ON models(owner_type) WHERE deleted_at IS NULL; -- Index for owner type filtering
 CREATE INDEX IF NOT EXISTS idx_models_frameworks ON models USING GIN(frameworks) WHERE deleted_at IS NULL; -- GIN index for efficient array containment queries
 
+-- 添加唯一索引确保模型名字的唯一性
+-- 平台级模型：cluster_id + name 唯一
+CREATE UNIQUE INDEX IF NOT EXISTS idx_models_platform_unique ON models (cluster_id, name) 
+WHERE deleted_at IS NULL AND owner_type = 4;
+
+-- 组织级模型：cluster_id + organization_id + name 唯一
+CREATE UNIQUE INDEX IF NOT EXISTS idx_models_organization_unique ON models (cluster_id, organization_id, name) 
+WHERE deleted_at IS NULL AND owner_type = 3;
+
+-- 项目级模型：cluster_id + organization_id + project_id + name 唯一
+CREATE UNIQUE INDEX IF NOT EXISTS idx_models_project_unique ON models (cluster_id, organization_id, project_id, name) 
+WHERE deleted_at IS NULL AND owner_type = 2;
+
+-- 用户级模型：cluster_id + organization_id + project_id + owner_id + name 唯一
+CREATE UNIQUE INDEX IF NOT EXISTS idx_models_user_unique ON models (cluster_id, organization_id, project_id, owner_id, name) 
+WHERE deleted_at IS NULL AND owner_type = 1;
+
 -- Indexes for model_revisions table
 -- Support version management and state-based queries
 CREATE INDEX IF NOT EXISTS idx_revisions_deleted_at ON model_revisions(deleted_at);

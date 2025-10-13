@@ -241,6 +241,11 @@ func (b *modelBusiness) createModelEntity(
 	// 调用Repository层持久化模型实体
 	createdModel, err := b.modelRepo.CreateModel(ctx, tx, modelEntity)
 	if err != nil {
+		// 检查是否是唯一约束冲突
+		if err := HandleModelNameUniquenessError(err, modelEntity.Name); err != nil {
+			return nil, err
+		}
+
 		// 检查是否是哨兵错误
 		if errors.Is(err, interapi.ErrValidation) {
 			return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "validation failed: %v", err)

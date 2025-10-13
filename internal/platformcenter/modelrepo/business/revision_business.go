@@ -29,6 +29,7 @@ type modelRevisionBusiness struct {
 	modelMapper    *mapper.ModelMapper
 	db             *gorm.DB
 	workerClient   clients.WorkerClient
+	externalClient clients.ExternalClient
 }
 
 // NewModelRevisionBusiness 创建模型版本业务逻辑实例
@@ -39,6 +40,7 @@ type modelRevisionBusiness struct {
 //   - modelMapper: 模型数据映射器
 //   - db: GORM数据库连接实例
 //   - workerClient: Worker客户端，用于文件操作
+//   - externalClient: 外部服务客户端，用于访问ProjectManager和IAM服务
 //
 // 返回:
 //   - ModelRevisionBusiness: 模型版本业务逻辑接口实现
@@ -49,6 +51,7 @@ func NewModelRevisionBusiness(
 	modelMapper *mapper.ModelMapper,
 	db *gorm.DB,
 	workerClient clients.WorkerClient,
+	externalClient clients.ExternalClient,
 ) ModelRevisionBusiness {
 	return &modelRevisionBusiness{
 		revisionRepo:   revisionRepo,
@@ -57,6 +60,7 @@ func NewModelRevisionBusiness(
 		modelMapper:    modelMapper,
 		db:             db,
 		workerClient:   workerClient,
+		externalClient: externalClient,
 	}
 }
 
@@ -159,6 +163,14 @@ func (b *modelRevisionBusiness) CreateModelRevision(
 			codes.ModelRepoFailOnDBOperations,
 			"failed to get model information: %v",
 			err,
+		)
+	}
+
+	// 检查是否是共享模型，共享模型不能创建新版本
+	if modelEntity.SourceModelID != nil && *modelEntity.SourceModelID != "" {
+		return nil, errors.NewRPCErrorf(
+			codes.InvalidArguments,
+			"shared models cannot create new revisions",
 		)
 	}
 
@@ -834,6 +846,14 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 	// 设置源模型ID，标记这是一个分享的模型
 	newModelInfo.SourceModelID = req.ModelID
 
+	// 设置ClusterID - 分享模型需要设置集群ID
+	platformEntityID, err := types.ParseUUID(interapi.PlatformEntityID)
+	if err != nil {
+		tx.Rollback()
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid platform entity ID format: %v", err)
+	}
+	platformEntityIDStr := platformEntityID.String()
+
 	// 创建完整的Model对象用于转换
 	// 安全处理Readme字段，避免空指针解引用
 	var readme string
@@ -842,12 +862,24 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 	}
 
 	newModel := &api.Model{
-		Name:       newModelInfo.Name,
-		Type:       newModelInfo.Type,
-		Usage:      newModelInfo.Usage,
-		Language:   newModelInfo.Language,
-		Frameworks: newModelInfo.Frameworks,
-		Readme:     readme, // 安全解引用*string为string
+		Name:        newModelInfo.Name,
+		Type:        newModelInfo.Type,
+		Usage:       newModelInfo.Usage,
+		Language:    newModelInfo.Language,
+		Frameworks:  newModelInfo.Frameworks,
+		Description: newModelInfo.Description,
+		State:       types.ModelStateAvailable, // 分享模型初始状态为AVAILABLE
+		Builtin:     false,
+		Recommended: false,
+		ClusterID:   &platformEntityIDStr,
+		// 分享模型的OwnerID应该为空（共享模型没有个人拥有者）
+		// OwnerID: nil, // 共享模型没有个人拥有者
+		// OwnerType 将在后面根据分享范围设置
+		SourceWebsite: newModelInfo.SourceWebsite,
+		SourceModelID: newModelInfo.SourceModelID,
+		Specs:         newModelInfo.Specs,
+		ExtraInfo:     newModelInfo.ExtraInfo,
+		Readme:        readme, // 安全解引用*string为string
 	}
 
 	// 转换为Domain实体并创建新模型
@@ -862,19 +894,7 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 	}
 
 	// 设置ClusterID - 分享模型需要设置集群ID
-	platformEntityID, err := types.ParseUUID(interapi.PlatformEntityID)
-	if err != nil {
-		tx.Rollback()
-		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid platform entity ID format: %v", err)
-	}
 	newModelEntity.ClusterID = &platformEntityID
-
-	// 从上下文获取用户信息
-	header, ok := types.HeaderFromContext(ctx)
-	if !ok || header == nil {
-		tx.Rollback()
-		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "header is required")
-	}
 
 	// 根据分享范围设置 domain 实体的 OwnerType 和相关ID字段
 	switch req.ShareScope {
@@ -904,6 +924,20 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 				return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid project id: %v", parseProjectIDErr)
 			}
 			newModelEntity.ProjectID = &projectID
+			// 项目级别分享需要设置OrganizationID（通过ExternalClient获取）
+			projects, err := b.externalClient.GetProjectsWithIDs(ctx, []types.UUID{projectID})
+			if err != nil {
+				tx.Rollback()
+				return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get project organization: %v", err)
+			}
+			if len(projects) == 0 {
+				tx.Rollback()
+				return nil, errors.NewRPCErrorf(codes.InvalidArguments, "project not found: %s", projectID.String())
+			}
+			// 从项目信息中获取组织ID
+			if !projects[0].ParentID.IsEmpty() {
+				newModelEntity.OrganizationID = &projects[0].ParentID
+			}
 		} else {
 			tx.Rollback()
 			return nil, errors.NewRPCErrorf(codes.InvalidArguments, "scope_id is required for project share")
@@ -921,6 +955,10 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 	createdModel, createModelErr := b.modelRepo.CreateModel(ctx, tx, newModelEntity)
 	if createModelErr != nil {
 		tx.Rollback()
+		// 检查是否是唯一约束冲突
+		if uniquenessErr := HandleModelNameUniquenessError(createModelErr, newModelEntity.Name); uniquenessErr != nil {
+			return nil, uniquenessErr
+		}
 		return nil, errors.NewRPCErrorf(
 			codes.ModelRepoModelCreateFailed,
 			"failed to create new model: %v",
@@ -939,25 +977,44 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 		)
 	}
 
-	// 复制源版本信息
+	// 获取当前时间作为创建时间
+	now := time.Now()
+
+	// 复制源版本信息，确保所有字段都被正确设置
 	newRevision := &domain.ModelRevisionEntity{
 		BaseModel: types.BaseModel{
 			ID:        newRevisionID,
-			CreatedAt: time.Now(),
-			UpdatedAt: time.Now(),
+			CreatedAt: now, // 使用当前时间作为创建时间
+			UpdatedAt: now, // 使用当前时间作为更新时间
 		},
-		ModelID:           createdModel.ID,
-		Name:              sourceRevision.Name,
-		Description:       sourceRevision.Description,
-		State:             sourceRevision.State,
-		ImportMethod:      sourceRevision.ImportMethod,
+		// 基本信息字段（必填）
+		ModelID:     createdModel.ID,
+		Name:        sourceRevision.Name,
+		Description: sourceRevision.Description,
+
+		// 时间和状态字段
+		AvailableAt: &now, // 分享模型版本创建时立即可用
+		State:       sourceRevision.State,
+
+		// 导入相关字段（必填）
+		ImportMethod: sourceRevision.ImportMethod,
+		SourceID:     sourceRevision.SourceID,
+
+		// 路径相关字段（可选）
 		FileMountPath:     sourceRevision.FileMountPath,
-		Readme:            sourceRevision.Readme,
-		Files:             sourceRevision.Files,
-		ExtraInfo:         sourceRevision.ExtraInfo,
 		SaveAsStoragePath: sourceRevision.SaveAsStoragePath,
-		AvailableAt:       sourceRevision.AvailableAt,
-		SourceID:          sourceRevision.SourceID, // 复制源版本的SourceID
+
+		// 文件和存储字段（必填）
+		Readme:    sourceRevision.Readme,
+		Files:     sourceRevision.Files,
+		TotalSize: sourceRevision.TotalSize, // 复制源版本的TotalSize
+
+		// 上传相关字段（可选）
+		UploadEstimatedSize: sourceRevision.UploadEstimatedSize,
+		UploadModelID:       sourceRevision.UploadModelID,
+
+		// JSON存储字段
+		ExtraInfo: sourceRevision.ExtraInfo,
 	}
 
 	// 如果请求中指定了新的版本名称或描述，使用新的值
