@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"time"
 
 	apicommon "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
@@ -136,6 +137,7 @@ func (m *PMCManager) callQMCreateQuota(
 				break
 			}
 			retryCount++
+			time.Sleep(time.Millisecond * 100)
 		}
 		return rpcErr
 	}
@@ -358,6 +360,7 @@ func (m *PMCManager) AddMembers(ctx context.Context, request *pbcenter.ManageMem
 				break
 			}
 			retryCount++
+			time.Sleep(time.Millisecond * 100)
 		}
 		return nil, rpcErr
 	}
