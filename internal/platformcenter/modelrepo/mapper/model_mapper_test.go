@@ -326,3 +326,169 @@ func stringPtr(s string) *string {
 func int64Ptr(i int64) *int64 {
 	return &i
 }
+
+// TestModelMapper_ConvertSpecsJSON tests the conversion of specs JSON data
+// Validates that different types of model specifications are correctly parsed
+func TestModelMapper_ConvertSpecsJSON(t *testing.T) {
+	tests := []struct {
+		name           string
+		specsJSON      string
+		expectedType   string
+		expectedFields map[string]interface{}
+	}{
+		{
+			name:         "LLM model specs",
+			specsJSON:    `{"LlmContextLength": 32768, "LlmModelFamily": "Qwen", "Is_infer_model": true}`,
+			expectedType: "LLMSpecs",
+			expectedFields: map[string]interface{}{
+				"LlmContextLength": float64(32768),
+				"LlmModelFamily":   "Qwen",
+				"Is_infer_model":   true,
+			},
+		},
+		{
+			name:         "Embedding model specs",
+			specsJSON:    `{"EmbeddingDimensions": 1024, "EmbeddingTokens": 8192}`,
+			expectedType: "EmbeddingSpecs",
+			expectedFields: map[string]interface{}{
+				"EmbeddingDimensions": float64(1024),
+				"EmbeddingTokens":     float64(8192),
+			},
+		},
+		{
+			name:         "Image model specs",
+			specsJSON:    `{"ImageModel": "ViT", "MaxImageSize": 224, "PatchSize": 16}`,
+			expectedType: "OtherSpecs",
+			expectedFields: map[string]interface{}{
+				"ImageModel":   "ViT",
+				"MaxImageSize": float64(224),
+				"PatchSize":    float64(16),
+			},
+		},
+		{
+			name:         "Audio model specs",
+			specsJSON:    `{"AudioModel": "Whisper", "MaxAudioLength": 30, "SupportedLanguages": 99}`,
+			expectedType: "OtherSpecs",
+			expectedFields: map[string]interface{}{
+				"AudioModel":         "Whisper",
+				"MaxAudioLength":     float64(30),
+				"SupportedLanguages": float64(99),
+			},
+		},
+		{
+			name:         "Custom model specs",
+			specsJSON:    `{"CustomField1": "value1", "CustomField2": 123, "CustomField3": true}`,
+			expectedType: "OtherSpecs",
+			expectedFields: map[string]interface{}{
+				"CustomField1": "value1",
+				"CustomField2": float64(123),
+				"CustomField3": true,
+			},
+		},
+		{
+			name:           "Empty specs",
+			specsJSON:      `{}`,
+			expectedType:   "OtherSpecs",
+			expectedFields: map[string]interface{}{},
+		},
+	}
+
+	mapper := &ModelMapper{}
+	ctx := context.Background()
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Create a test entity with specs JSON
+			entity := &domain.ModelEntity{
+				BaseModel: types.BaseModel{
+					ID:        types.MustParseUUID("550e8400-e29b-41d4-a716-446655440000"),
+					CreatedAt: time.Now(),
+					UpdatedAt: time.Now(),
+				},
+				Name:  "test-model",
+				Type:  string(types.ModelTypeLLM),
+				Specs: []byte(tt.specsJSON),
+			}
+
+			// Create API model
+			apiModel := &api.Model{}
+
+			// Test the convertSpecsJSON function
+			err := mapper.convertSpecsJSON(ctx, entity, apiModel)
+			require.NoError(t, err)
+
+			// Verify specs were parsed correctly
+			require.NotNil(t, apiModel.Specs)
+
+			switch tt.expectedType {
+			case "LLMSpecs":
+				require.NotNil(t, apiModel.Specs.LLMSpecs)
+				assert.Equal(t, int32(tt.expectedFields["LlmContextLength"].(float64)), apiModel.Specs.LLMSpecs.MaxContextLength)
+				assert.Equal(t, tt.expectedFields["LlmModelFamily"], apiModel.Specs.LLMSpecs.ModelFamily)
+				assert.Nil(t, apiModel.Specs.EmbeddingSpecs)
+				assert.Nil(t, apiModel.Specs.OtherSpecs)
+
+			case "EmbeddingSpecs":
+				require.NotNil(t, apiModel.Specs.EmbeddingSpecs)
+				assert.Equal(t, int32(tt.expectedFields["EmbeddingDimensions"].(float64)), apiModel.Specs.EmbeddingSpecs.EmbeddingDimensions)
+				assert.Equal(t, int32(tt.expectedFields["EmbeddingTokens"].(float64)), apiModel.Specs.EmbeddingSpecs.EmbeddingTokens)
+				assert.Nil(t, apiModel.Specs.LLMSpecs)
+				assert.Nil(t, apiModel.Specs.OtherSpecs)
+
+			case "OtherSpecs":
+				require.NotNil(t, apiModel.Specs.OtherSpecs)
+				assert.Equal(t, tt.expectedFields, apiModel.Specs.OtherSpecs)
+				assert.Nil(t, apiModel.Specs.LLMSpecs)
+				assert.Nil(t, apiModel.Specs.EmbeddingSpecs)
+			}
+		})
+	}
+}
+
+// TestModelMapper_ConvertSpecsJSON_Empty tests the handling of empty specs
+func TestModelMapper_ConvertSpecsJSON_Empty(t *testing.T) {
+	mapper := &ModelMapper{}
+	ctx := context.Background()
+
+	// Test with empty specs
+	entity := &domain.ModelEntity{
+		BaseModel: types.BaseModel{
+			ID:        types.MustParseUUID("550e8400-e29b-41d4-a716-446655440000"),
+			CreatedAt: time.Now(),
+			UpdatedAt: time.Now(),
+		},
+		Name:  "test-model",
+		Type:  string(types.ModelTypeLLM),
+		Specs: []byte{}, // Empty specs
+	}
+
+	apiModel := &api.Model{}
+	err := mapper.convertSpecsJSON(ctx, entity, apiModel)
+	require.NoError(t, err)
+
+	// Should not set specs when empty
+	assert.Nil(t, apiModel.Specs)
+}
+
+// TestModelMapper_ConvertSpecsJSON_InvalidJSON tests the handling of invalid JSON
+func TestModelMapper_ConvertSpecsJSON_InvalidJSON(t *testing.T) {
+	mapper := &ModelMapper{}
+	ctx := context.Background()
+
+	// Test with invalid JSON
+	entity := &domain.ModelEntity{
+		BaseModel: types.BaseModel{
+			ID:        types.MustParseUUID("550e8400-e29b-41d4-a716-446655440000"),
+			CreatedAt: time.Now(),
+			UpdatedAt: time.Now(),
+		},
+		Name:  "test-model",
+		Type:  string(types.ModelTypeLLM),
+		Specs: []byte(`{"invalid": json}`), // Invalid JSON
+	}
+
+	apiModel := &api.Model{}
+	err := mapper.convertSpecsJSON(ctx, entity, apiModel)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "invalid character")
+}

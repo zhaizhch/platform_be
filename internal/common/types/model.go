@@ -141,6 +141,8 @@ const (
 type ModelSpecs struct {
 	LLMSpecs       *LLMSpecs       `json:"llm_specs,omitempty"`
 	EmbeddingSpecs *EmbeddingSpecs `json:"embedding_specs,omitempty"`
+	// 其他类型的模型规格，使用通用map存储
+	OtherSpecs map[string]interface{} `json:"other_specs,omitempty"`
 }
 
 // Location 表示请求的定位级别

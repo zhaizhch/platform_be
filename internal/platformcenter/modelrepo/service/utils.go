@@ -263,19 +263,44 @@ func convertPBUsagesToAPI(pbUsages []pb.Usage) []api.Usage {
 //
 // 返回值:
 //   - *pb.ModelSpecs: protobuf 模型规格，如果输入为 nil 则返回 nil
-//
-// 注意: 当前为简化实现，返回空的ModelSpecs结构
-// TODO: 根据实际业务需要实现完整的转换逻辑，包括:
-//   - LLM规格转换 (MaxContextLength, ModelFamily, SupportThinking)
-//   - Embedding规格转换 (EmbeddingDimensions, EmbeddingTokens)
-//   - 其他模型类型的规格转换
 func convertAPISpecsToPB(apiSpecs *api.ModelSpecs) *pb.ModelSpecs {
 	if apiSpecs == nil {
 		return nil
 	}
-	// 简化实现，返回空的ModelSpecs
-	// TODO: 根据实际需要实现完整的转换逻辑
-	return &pb.ModelSpecs{}
+
+	pbSpecs := &pb.ModelSpecs{}
+
+	// 转换LLM规格
+	if apiSpecs.LLMSpecs != nil {
+		pbSpecs.Specs = &pb.ModelSpecs_LlmSpecs{
+			LlmSpecs: &pb.LLMSpecs{
+				MaxContextLength: apiSpecs.LLMSpecs.MaxContextLength,
+				ModelFamily:      apiSpecs.LLMSpecs.ModelFamily,
+				SupportThinking:  apiSpecs.LLMSpecs.SupportThinking,
+			},
+		}
+	}
+
+	// 转换Embedding规格
+	if apiSpecs.EmbeddingSpecs != nil {
+		pbSpecs.Specs = &pb.ModelSpecs_EmbeddingSpecs{
+			EmbeddingSpecs: &pb.EmbeddingSpecs{
+				EmbeddingDimensions: apiSpecs.EmbeddingSpecs.EmbeddingDimensions,
+				EmbeddingTokens:     apiSpecs.EmbeddingSpecs.EmbeddingTokens,
+			},
+		}
+	}
+
+	// 转换其他规格（如果存在）
+	//
+	//nolint:revive // TODO: 后续根据需要扩展
+	if len(apiSpecs.OtherSpecs) > 0 {
+		// 对于其他规格，我们将其转换为protobuf的Struct类型
+		// 注意：这里需要根据实际的protobuf定义来实现
+		// 目前先保持为空，后续可以根据需要扩展
+	}
+
+	return pbSpecs
 }
 
 // convertMapToStruct 转换map到protobuf Struct

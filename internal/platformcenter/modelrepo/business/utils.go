@@ -22,6 +22,47 @@ import (
 )
 
 // ============================================================================
+// 模型版本创建权限检查工具函数
+// ============================================================================
+
+// CanCreateRevision 检查模型是否可以创建新版本
+// 规则：
+// 1. 用户级模型（私有模型）可以创建新版本
+// 2. 共享模型不能创建新版本
+// 3. 特例：unavailable的内置模型可以创建新版本
+//
+// 参数:
+//   - modelEntity: 模型实体
+//
+// 返回:
+//   - bool: true表示可以创建新版本，false表示不能创建
+//   - error: 如果不能创建，返回相应的错误信息
+func CanCreateRevision(modelEntity *domain.ModelEntity) (bool, error) {
+	if modelEntity == nil {
+		return false, commonerrors.NewRPCErrorf(
+			codes.InvalidArguments,
+			"model entity cannot be nil",
+		)
+	}
+
+	// 用户级模型可以创建新版本
+	if modelEntity.OwnerType == int32(types.OwnerTypeUser) {
+		return true, nil
+	}
+
+	// 检查是否是unavailable的内置模型（特例）
+	if modelEntity.Builtin && modelEntity.State == string(types.ModelStateUnavailable) {
+		return true, nil
+	}
+
+	// 其他共享模型不能创建新版本
+	return false, commonerrors.NewRPCErrorf(
+		codes.ModelRepoRevisionShareNotAllowed,
+		"shared models cannot create new revisions",
+	)
+}
+
+// ============================================================================
 // 模型名字唯一性错误处理工具函数
 // ============================================================================
 

@@ -166,10 +166,14 @@ func (b *modelRevisionBusiness) CreateModelRevision(
 		)
 	}
 
-	// 检查是否是共享模型，共享模型不能创建新版本
-	if modelEntity.SourceModelID != nil && *modelEntity.SourceModelID != "" {
+	// 检查模型是否可以创建新版本
+	canCreate, err := CanCreateRevision(modelEntity)
+	if err != nil {
+		return nil, err
+	}
+	if !canCreate {
 		return nil, errors.NewRPCErrorf(
-			codes.InvalidArguments,
+			codes.ModelRepoRevisionShareNotAllowed,
 			"shared models cannot create new revisions",
 		)
 	}
@@ -824,6 +828,7 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 		Frameworks:    sourceModelAPI.Frameworks,
 		Readme:        &sourceModelAPI.Readme,
 		SourceWebsite: sourceModelAPI.SourceWebsite, // 保留原始来源网站
+		SourceModelID: sourceModelAPI.SourceModelID, // 继承原模型的SourceModelID
 		Description:   sourceModelAPI.Description,
 		Specs:         sourceModelAPI.Specs,
 		ExtraInfo:     sourceModelAPI.ExtraInfo,
@@ -842,9 +847,6 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 		}
 		// 其他字段保持从源模型复制的值
 	}
-
-	// 设置源模型ID，标记这是一个分享的模型
-	newModelInfo.SourceModelID = req.ModelID
 
 	// 设置ClusterID - 分享模型需要设置集群ID
 	platformEntityID, err := types.ParseUUID(interapi.PlatformEntityID)
@@ -1403,6 +1405,23 @@ func (b *modelRevisionBusiness) UpdateModelRevisionReadme(
 		return errors.NewRPCErrorf(codes.UnknownInternalError, "failed to update model revision: %v", updateRevisionErr)
 	}
 
+	// 检查当前revision是否为模型的最新版本，如果是则同步更新模型的readme
+	latestRevision, getLatestErr := b.revisionRepo.GetLatestModelRevision(ctx, b.db, &modelUUID)
+	if getLatestErr != nil {
+		// 如果获取最新版本失败，记录错误但不影响revision更新
+		trace.GetLogger(ctx).Warnf("failed to get latest revision for model %s: %v", modelUUID, getLatestErr)
+	} else if latestRevision != nil && latestRevision.ID == revisionUUID {
+		// 当前revision是最新版本，同步更新模型的readme
+		modelEntity.Readme = existingRevision.Readme
+		_, updateModelErr := b.modelRepo.UpdateModel(ctx, b.db, modelEntity)
+		if updateModelErr != nil {
+			// 如果模型readme更新失败，记录错误但不影响revision更新
+			trace.GetLogger(ctx).Warnf("failed to sync model readme for model %s: %v", modelUUID, updateModelErr)
+		} else {
+			trace.GetLogger(ctx).Infof("successfully synced model readme for model %s from latest revision %s", modelUUID, revisionUUID)
+		}
+	}
+
 	return nil
 }
 
@@ -1624,7 +1643,7 @@ func (b *modelRevisionBusiness) validateShareScopeRules(
 	// 规则1: 源空间和目标空间不能相同
 	if b.isSameScope(sourceModel, targetShareScope, targetScopeID) {
 		return errors.NewRPCErrorf(
-			codes.InvalidArguments,
+			codes.ModelRepoRevisionShareScopeInvalid,
 			"cannot share to the same scope: source and target scopes are identical",
 		)
 	}
@@ -1632,7 +1651,7 @@ func (b *modelRevisionBusiness) validateShareScopeRules(
 	// 规则2: 平台级别模型不能分享
 	if sourceScope == types.ShareScopePublic {
 		return errors.NewRPCErrorf(
-			codes.InvalidArguments,
+			codes.ModelRepoRevisionShareNotAllowed,
 			"platform level models cannot be shared",
 		)
 	}
@@ -1640,7 +1659,7 @@ func (b *modelRevisionBusiness) validateShareScopeRules(
 	// 规则3: 任何模型不能分享到用户级别
 	if targetScope == types.ShareScopeUser {
 		return errors.NewRPCErrorf(
-			codes.InvalidArguments,
+			codes.ModelRepoRevisionShareNotAllowed,
 			"models cannot be shared to user level",
 		)
 	}
@@ -1648,7 +1667,7 @@ func (b *modelRevisionBusiness) validateShareScopeRules(
 	// 规则4: 只能往更大的范围分享
 	if !b.isValidShareDirection(sourceScope, targetScope) {
 		return errors.NewRPCErrorf(
-			codes.InvalidArguments,
+			codes.ModelRepoRevisionShareDirectionInvalid,
 			"invalid share direction: cannot share from %s to %s. Only sharing to larger scopes is allowed",
 			sourceScope, targetScope,
 		)

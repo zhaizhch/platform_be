@@ -235,6 +235,15 @@ func (b *modelBusiness) createModelEntity(
 		)
 	}
 
+	// 验证创建的模型必须是私有模型
+	if modelEntity.OwnerType != int32(types.OwnerTypeUser) {
+		return nil, commonerrors.NewRPCErrorf(
+			codes.InvalidArguments,
+			"only private models can be created directly, got owner type: %d",
+			modelEntity.OwnerType,
+		)
+	}
+
 	// 为模型生成唯一标识符
 	modelEntity.ID = types.NewUUID()
 
