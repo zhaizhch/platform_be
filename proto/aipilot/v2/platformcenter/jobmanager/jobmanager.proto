@@ -32,6 +32,8 @@ service JobManagerService {
   rpc ListJobs(ListJobsRequest) returns (ListJobsResponse);
   // DeleteWithScope 范围删除任务
   rpc DeleteWithScope(aipilot.v2.common.DeleteWithScopeRequest) returns (google.protobuf.Empty);
+  // UpdateJobForTest 更新任务的状态，发送任务事件mq，仅用于负责服务的localfvt测试
+  rpc UpdateJobForTest(UpdateJobForTestRequest) returns (google.protobuf.Empty);
  
   /* Pod related APIs */
   // ListPods 查询Pod
@@ -247,4 +249,16 @@ message ModelAndCount {
   string model_id = 1;
   // 引用次数——有多少个任务(包括已经软删除的)引用了该模型
   int32 ref_count = 2;
+}
+
+// UpdateJobForTestRequest 更新任务状态(测试用)请求
+message UpdateJobForTestRequest {
+  aipilot.v2.common.Header header = 1;
+
+  // 任务id，uuid, 不可空
+  string id = 11 [(validate.rules).string = {uuid : true}];
+  // 新的任务状态，可选
+  optional aipilot.v2.common.JobState job_state = 12 [(validate.rules).enum = { defined_only: true, not_in: [0] }];
+  // 新的任务复本数，可选
+  optional int32 ready_replicas = 13 [(validate.rules).int32.gte = 1];
 }

@@ -12,6 +12,15 @@ import (
 
 type fakeJMCService struct{}
 
+// UpdateJobForTest implements jobmanager.JobManagerServiceClient.
+func (f *fakeJMCService) UpdateJobForTest(
+	_ context.Context,
+	_ *jobmanager.UpdateJobForTestRequest,
+	_ ...grpc.CallOption,
+) (*emptypb.Empty, error) {
+	panic("unimplemented")
+}
+
 // GetPodLog implements jobmanager.JobManagerServiceClient.
 func (f *fakeJMCService) GetPodLog(
 	_ context.Context,

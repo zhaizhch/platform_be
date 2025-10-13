@@ -404,3 +404,20 @@ func (s *JobManagerService) deleteUserJobs(
 
 	return nil
 }
+
+// UpdateJobForTest implements jobmanager.JobManagerServiceServer.
+func (s *JobManagerService) UpdateJobForTest(ctx context.Context,
+	req *pb.UpdateJobForTestRequest,
+) (*emptypb.Empty, error) {
+	if _, err := s.internalJMClient.UpdateJobForTest(ctx, req); err != nil {
+		zap.S().Errorf("UpdateJobForTest jobID<%v> failed: %v", req.Id, err)
+		return &emptypb.Empty{}, err
+	}
+	zap.S().Infof("UpdateJobForTest jobID<%v>", req.Id)
+	if req.JobState == nil && req.ReadyReplicas == nil {
+		zap.S().Errorf("UpdateJobForTest jobID<%v> failed: empty new jobState and readyReplicas", req.Id)
+		return &emptypb.Empty{}, gerrors.New("empty new jobState and readyReplicas")
+	}
+	zap.S().Infof("UpdateJobForTest jobID<%v>", req.Id)
+	return &emptypb.Empty{}, nil
+}
