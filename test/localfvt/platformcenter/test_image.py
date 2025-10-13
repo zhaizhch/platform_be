@@ -2,8 +2,8 @@
 import pytest
 import time
 
-ORG_ID = "0198cc42-c677-7928-a767-5b6839c261fc"
-PROJECT_ID = "1198cc42-c677-7928-a767-5b6839c261fc"
+ORG_ID = "a1b2c3d4-e5f6-4890-abcd-ef1234567890"
+PROJECT_ID = "f6a7b8c9-d0e1-4f23-abcd-ef1234567890"
 SOURCE_IMAGE = "hub.bjuci.io/library/hello-world:latest"
 
 def _build_headers(auth_headers):

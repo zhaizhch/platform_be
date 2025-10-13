@@ -31,7 +31,7 @@ class TestTicketManagerCreate:
         }
 
         basic_auth_header = header.get_basic_auth_header("admin","admin")
-        headers = header.get_request_header(project=str(uuid.uuid4()),organization=str(uuid.uuid4()))
+        headers = header.get_request_header(project="1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7",organization="f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6")
         headers.update(basic_auth_header)
 
         status, _, res_body = client.post("/api/v2/tickets", body=data_import_ticket, headers=headers)
@@ -64,7 +64,7 @@ class TestTicketManagerCreate:
         }
 
         basic_auth_header = header.get_basic_auth_header("admin","admin")
-        headers = header.get_request_header(project=str(uuid.uuid4()),organization=str(uuid.uuid4()))
+        headers = header.get_request_header(project="1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7",organization="f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6")
         headers.update(basic_auth_header)
 
         status, _, base_res = client.post("/api/v2/tickets", body=base_ticket, headers=headers)
@@ -117,7 +117,7 @@ class TestTicketManagerCreate:
         }
 
         basic_auth_header = header.get_basic_auth_header("admin","admin")
-        headers = header.get_request_header(project=str(uuid.uuid4()),organization=str(uuid.uuid4()))
+        headers = header.get_request_header(project="1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7",organization="f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6")
         headers.update(basic_auth_header)
 
         status, _, res_body = client.post("/api/v2/tickets", body=model_import_ticket, headers=headers)
@@ -154,7 +154,7 @@ class TestTicketManagerCreate:
         }
 
         basic_auth_header = header.get_basic_auth_header("admin","admin")
-        headers = header.get_request_header(project=str(uuid.uuid4()),organization=str(uuid.uuid4()))
+        headers = header.get_request_header(project="1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7",organization="f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6")
         headers.update(basic_auth_header)
 
         status, _, first_res = client.post("/api/v2/tickets", body=first_ticket, headers=headers)
@@ -196,8 +196,8 @@ class TestTicketManagerList:
         client = platformcenter.client(endpoint="restful")
         
         # 先创建一些测试工单
-        project_id = str(uuid.uuid4())
-        org_id = str(uuid.uuid4())
+        project_id="1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
+        org_id="f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
         
         # 创建数据导入工单
         data_import_ticket = {
@@ -299,8 +299,8 @@ class TestTicketManagerList:
         client = platformcenter.client(endpoint="restful")
         
         # 先创建测试数据
-        project_id = str(uuid.uuid4())
-        org_id = str(uuid.uuid4())
+        project_id="1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
+        org_id="f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
         
         # 创建多个工单用于分页测试
         basic_auth_header = header.get_basic_auth_header("admin", "admin")
@@ -359,11 +359,11 @@ class TestTicketManagerList:
         client = platformcenter.client(endpoint="restful")
         
         # 创建测试数据
-        pro_id = "11111111-1111-1111-1111-111111111111"  # 使用固定的项目ID
+        pro_id = "1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"  # 使用固定的项目ID
         
         # 创建属于指定组织的工单
         basic_auth_header = header.get_basic_auth_header("admin", "admin")
-        headers = header.get_request_header(project=pro_id, organization=str(uuid.uuid4()))
+        headers = header.get_request_header(project=pro_id, organization="f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6")
         headers.update(basic_auth_header)
         
         ticket_data = {
@@ -391,7 +391,7 @@ class TestTicketManagerList:
         assert res_body.tickets is not None
         # 验证返回的工单都属于指定项目
         for ticket in res_body.tickets:
-            assert ticket.project_id == "11111111-1111-1111-1111-111111111111"
+            assert ticket.project_id == "1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
         print(f"查询到 {len(res_body.tickets)} 个属于指定组织的工单")
 
     @pytest.mark.smoke
@@ -403,8 +403,8 @@ class TestTicketManagerList:
         client = platformcenter.client(endpoint="restful")
         
         # 先创建测试数据
-        project_id = str(uuid.uuid4())
-        org_id = str(uuid.uuid4())
+        project_id="1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
+        org_id="f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
         
         # 创建数据导入类型且为待处理状态的工单
         basic_auth_header = header.get_basic_auth_header("admin", "admin")
@@ -451,8 +451,8 @@ class TestTicketManagerGetByID:
         platformcenter.start()
 
         client = platformcenter.client(endpoint="restful")
-        project_id = str(uuid.uuid4())
-        org_id = str(uuid.uuid4())
+        project_id="1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
+        org_id="f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
 
         # 准备请求头
         auth_headers = platform_auth_headers["admin"]
@@ -523,8 +523,8 @@ class TestTicketManagerUpdate:
         platformcenter.start()
 
         client = platformcenter.client(endpoint="restful")
-        project_id = str(uuid.uuid4())
-        org_id = str(uuid.uuid4())
+        project_id="1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
+        org_id="f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
 
         auth_headers = platform_auth_headers["admin"]
         headers = {
@@ -583,8 +583,8 @@ class TestTicketManagerStats:
         platformcenter.start()
 
         client = platformcenter.client(endpoint="restful")
-        project_id = str(uuid.uuid4())
-        org_id = str(uuid.uuid4())
+        project_id="1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
+        org_id="f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
 
         auth_headers = {
             **platform_auth_headers["admin"],

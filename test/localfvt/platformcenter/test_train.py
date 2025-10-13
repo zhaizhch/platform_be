@@ -16,10 +16,10 @@ class TestTrainManager:
 
         # 准备测试数据
         db = ctx.pgsql_database("PlatformPgsqlDB")
-        project_id = str(uuid.uuid4())
+        project_id="1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
         train_id = str(uuid.uuid4())
-        organization = str(uuid.uuid4())
-        
+        organization = "f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
+
         # 插入完整的测试训练任务数据
         current_time = datetime.now(timezone.utc)
         db.execute(
@@ -117,8 +117,8 @@ class TestTrainManager:
 
         # 准备测试数据
         db = ctx.pgsql_database("PlatformPgsqlDB")
-        project_id = str(uuid.uuid4())
-        organization = str(uuid.uuid4())
+        project_id="1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
+        organization = "f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
         model_id = str(uuid.uuid4())
         dataset_id = str(uuid.uuid4())
         
@@ -262,10 +262,10 @@ class TestTrainManager:
 
         # 准备测试数据
         db = ctx.pgsql_database("PlatformPgsqlDB")
-        project_id = str(uuid.uuid4())
+        project_id="1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
         train_id1 = str(uuid.uuid4())
         train_id2 = str(uuid.uuid4())
-        organization = str(uuid.uuid4())
+        organization = "f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
         
         # 插入完整的测试训练任务数据
         current_time = datetime.now(timezone.utc)
@@ -371,9 +371,9 @@ class TestTrainManager:
 
         # 准备测试数据
         db = ctx.pgsql_database("PlatformPgsqlDB")
-        project_id = str(uuid.uuid4())
+        project_id="1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
         train_id = str(uuid.uuid4())
-        organization = str(uuid.uuid4())
+        organization = "f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
         
         current_time = datetime.now(timezone.utc)
 
@@ -459,10 +459,10 @@ class TestTrainManager:
 
         # 准备测试数据
         db = ctx.pgsql_database("PlatformPgsqlDB")
-        project_id = str(uuid.uuid4())
+        project_id="1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
         train_id_final = str(uuid.uuid4())  # 终态任务
         train_id_init = str(uuid.uuid4())   # 初始化状态任务
-        organization = str(uuid.uuid4())
+        organization = "f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
         
         current_time = datetime.now(timezone.utc)
 
@@ -594,9 +594,9 @@ class TestTrainManager:
 
         # 准备测试数据
         db = ctx.pgsql_database("PlatformPgsqlDB")
-        project_id = str(uuid.uuid4())
+        project_id="1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
         train_id = str(uuid.uuid4())
-        organization = str(uuid.uuid4())
+        organization = "f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
         
         current_time = datetime.now(timezone.utc)
 

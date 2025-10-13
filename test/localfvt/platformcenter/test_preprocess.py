@@ -1,8 +1,8 @@
 import pytest
 import uuid
 
-ORG_ID = "0198cc42-c677-7928-a767-5b6839c261fc"
-PROJECT_ID = "1198cc42-c677-7928-a767-5b6839c261fc"
+ORG_ID = "a1b2c3d4-e5f6-4890-abcd-ef1234567890"
+PROJECT_ID = "f6a7b8c9-d0e1-4f23-abcd-ef1234567890"
 
 class TestPreprocessManager:
     """Preprocess Manager external RESTful API tests"""
@@ -15,12 +15,12 @@ class TestPreprocessManager:
 
         # 准备测试数据
         db = ctx.pgsql_database("PlatformPgsqlDB")
-        project_id = str(uuid.uuid4())
+        project_id="1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
         dataset_id = str(uuid.uuid4())
         version_id = str(uuid.uuid4())
         target_version_id = str(uuid.uuid4())
         cluster_id = str(uuid.uuid4())
-        organization_id = str(uuid.uuid4())
+        organization_id = "f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
         queue_id = str(uuid.uuid4())
         job_id = str(uuid.uuid4())
         
