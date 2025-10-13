@@ -12,10 +12,10 @@ import "aipilot/v2/common/header.proto";
 import "aipilot/v2/common/response.proto";
 import "aipilot/v2/platformcenter/batchmanager/batch_jobs_message.proto";
 
-// BatchJobsService 批量任务服务管理
+// BatchJobsService 批处理任务服务管理
 service BatchJobsService {
 
-  // 创建批量任务
+  // 创建批处理任务
   rpc CreateBatchJob(CreateBatchJobRequest) returns (aipilot.v2.common.SuccessResponse) {
     option (google.api.http) = {
       post: "/api/v2/batch-jobs"
@@ -23,32 +23,47 @@ service BatchJobsService {
     };
   }
 
-  // 获取批量任务详情
+  // 获取批处理任务详情
   rpc GetBatchJob(BatchJobDetailRequest) returns (BatchJobDetailResponse) {
     option (google.api.http) = {
       get: "/api/v2/batch-jobs/{job_id}"
     };
   }
 
-  // 获取批量任务列表
+  // 获取批处理任务列表
   rpc ListBatchJobs(ListBatchJobsRequest) returns (ListBatchJobsResponse) {
     option (google.api.http) = {
       get: "/api/v2/batch-jobs"
     };
   }
 
-  // 删除批量任务
-  rpc DeleteBatchJob(DeleteBatchJobRequest) returns (DeleteBatchJobResponse) {
+  // 批量删除批处理任务
+  rpc BatchDeleteBatchJob(BatchDealBatchJobRequest) returns (BatchDealBatchJobResponse) {
     option (google.api.http) = {
       post: "/api/v2/batch-jobs/delete"
       body: "*"
     };
   }
 
-  // 取消批量任务
-  rpc CancelBatchJob(CancelBatchJobRequest) returns (CancelBatchJobResponse) {
+  // 批量取消批处理任务
+  rpc BatchCancelBatchJob(BatchDealBatchJobRequest) returns (BatchDealBatchJobResponse) {
     option (google.api.http) = {
       post: "/api/v2/batch-jobs/cancel"
+      body: "*"
+    };
+  }
+
+  // 删除单个批处理任务
+  rpc DeleteBatchJob(DealBatchJobRequest) returns (aipilot.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      delete: "/api/v2/batch-jobs/{job_id}"
+    };
+  }
+
+  // 取消单个批处理任务
+  rpc CancelBatchJob(DealBatchJobRequest) returns (aipilot.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      post: "/api/v2/batch-jobs/{job_id}/cancel"
       body: "*"
     };
   }

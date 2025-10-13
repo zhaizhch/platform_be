@@ -1,4 +1,4 @@
-// Package service 实现批量任务管理服务
+// Package service 实现批处理任务管理服务
 package service
 
 import (
@@ -15,7 +15,7 @@ import (
 	"google.golang.org/grpc"
 )
 
-// BatchService 批量任务服务
+// BatchService 批处理任务服务
 type BatchService struct {
 	server.PlatformServiceBase
 	pb.UnimplementedBatchJobsServiceServer
@@ -35,17 +35,17 @@ func NewBatchService(comp components.PlatformComponents) (server.PlatformService
 	return service, nil
 }
 
-// GetBatchJob 获取批量任务详情
+// GetBatchJob 获取批处理任务详情
 //
-//	@Summary		获取批量任务详情
-//	@Description	根据任务ID获取批量任务的详细信息
-//	@Tags			批量任务管理
+//	@Summary		获取批处理任务详情
+//	@Description	根据任务ID获取批处理任务的详细信息
+//	@Tags			批处理任务管理
 //	@Accept			json
 //	@Produce		proto
 //
 //	@Param			request	body		pb.BatchJobDetailRequest	true	"查询任务请求参数"
 //
-//	@Success		200		{object}	pb.BatchJobDetailResponse	"成功返回批量任务详情"
+//	@Success		200		{object}	pb.BatchJobDetailResponse	"成功返回批处理任务详情"
 //	@Failure		400		{object}	pb.BatchJobDetailResponse	"请求参数错误"
 //	@Failure		401		{object}	pb.BatchJobDetailResponse	"未授权访问"
 //	@Failure		403		{object}	pb.BatchJobDetailResponse	"权限不足"
@@ -60,17 +60,17 @@ func (s *BatchService) GetBatchJob(
 	return s.batchHandler.GetBatchJobDetail(ctx, req)
 }
 
-// ListBatchJobs 获取批量任务列表
+// ListBatchJobs 获取批处理任务列表
 //
-//	@Summary		获取批量任务列表
-//	@Description	根据过滤条件获取批量任务列表
-//	@Tags			批量任务管理
+//	@Summary		获取批处理任务列表
+//	@Description	根据过滤条件获取批处理任务列表
+//	@Tags			批处理任务管理
 //	@Accept			json
 //	@Produce		proto
 //
 //	@Param			request	query		pb.ListBatchJobsRequest	true	"查询任务列表请求参数"
 //
-//	@Success		200		{object}	pb.ListBatchJobsResponse	"成功返回批量任务列表"
+//	@Success		200		{object}	pb.ListBatchJobsResponse	"成功返回批处理任务列表"
 //	@Failure		400		{object}	pb.ListBatchJobsResponse	"请求参数错误"
 //	@Failure		401		{object}	pb.ListBatchJobsResponse	"未授权访问"
 //	@Failure		403		{object}	pb.ListBatchJobsResponse	"权限不足"
@@ -84,69 +84,122 @@ func (s *BatchService) ListBatchJobs(
 	return s.batchHandler.ListBatchJobs(ctx, req)
 }
 
-// DeleteBatchJob 删除批量任务
+// BatchDeleteBatchJob 批量删除批处理任务
 //
-//	@Summary		删除批量任务
-//	@Description	根据任务ID删除批量任务，仅允许删除处于终态（成功、失败、取消）的任务
-//	@Tags			批量任务管理
+//	@Summary		删除批处理任务
+//	@Description	根据任务ID删除批处理任务，仅允许删除处于终态（成功、失败、取消）的任务
+//	@Tags			批处理任务管理
 //	@Accept			json
 //	@Produce		proto
 //
-//	@Param			request	body		pb.DeleteBatchJobRequest	true	"删除任务请求参数"
+//	@Param			request	body		pb.BatchDealBatchJobRequest	true	"删除任务请求参数"
 //
-//	@Success		200		{object}	SuccessResponse	"成功删除批量任务"
-//	@Failure		400		{object}	SuccessResponse	"请求参数错误"
-//	@Failure		401		{object}	SuccessResponse	"未授权访问"
-//	@Failure		403		{object}	SuccessResponse	"权限不足"
-//	@Failure		404		{object}	SuccessResponse	"任务未找到"
-//	@Failure		409		{object}	SuccessResponse	"任务状态冲突，无法删除"
-//	@Failure		500		{object}	SuccessResponse	"内部服务器错误"
+//	@Success		200		{object}	pb.BatchDealBatchJobResponse	"成功删除批处理任务"
+//	@Failure		400		{object}	pb.BatchDealBatchJobResponse	"请求参数错误"
+//	@Failure		401		{object}	pb.BatchDealBatchJobResponse	"未授权访问"
+//	@Failure		403		{object}	pb.BatchDealBatchJobResponse	"权限不足"
+//	@Failure		404		{object}	pb.BatchDealBatchJobResponse	"任务未找到"
+//	@Failure		409		{object}	pb.BatchDealBatchJobResponse	"任务状态冲突，无法删除"
+//	@Failure		500		{object}	pb.BatchDealBatchJobResponse	"内部服务器错误"
 //
 //	@Router			/api/v2/batch-jobs/delete [post]
+func (s *BatchService) BatchDeleteBatchJob(
+	ctx context.Context,
+	req *pb.BatchDealBatchJobRequest,
+) (*pb.BatchDealBatchJobResponse, error) {
+	return s.batchHandler.BatchDeleteBatchJob(ctx, req)
+}
+
+// BatchCancelBatchJob 批量取消批处理任务
+//
+//	@Summary		取消批处理任务
+//	@Description	根据任务ID取消批处理任务，仅允许取消处于非终态的任务
+//	@Tags			批处理任务管理
+//	@Accept			json
+//	@Produce		proto
+//
+//	@Param			request	body		pb.BatchDealBatchJobRequest	true	"取消任务请求参数"
+//
+//	@Success		200		{object}	pb.BatchDealBatchJobResponse	"成功取消批处理任务"
+//	@Failure		400		{object}	pb.BatchDealBatchJobResponse	"请求参数错误"
+//	@Failure		401		{object}	pb.BatchDealBatchJobResponse	"未授权访问"
+//	@Failure		403		{object}	pb.BatchDealBatchJobResponse	"权限不足"
+//	@Failure		404		{object}	pb.BatchDealBatchJobResponse	"任务未找到"
+//	@Failure		409		{object}	pb.BatchDealBatchJobResponse	"任务状态冲突，无法取消"
+//	@Failure		500		{object}	pb.BatchDealBatchJobResponse	"内部服务器错误"
+//
+//	@Router			/api/v2/batch-jobs/cancel [post]
+func (s *BatchService) BatchCancelBatchJob(
+	ctx context.Context,
+	req *pb.BatchDealBatchJobRequest,
+) (*pb.BatchDealBatchJobResponse, error) {
+	return s.batchHandler.BatchCancelBatchJob(ctx, req)
+}
+
+// DeleteBatchJob 删除单个批处理任务
+//
+//	@Summary		删除单个批处理任务
+//	@Description	根据任务ID删除单个批处理任务，仅允许删除处于终态（成功、失败、取消）的任务
+//	@Tags			批处理任务管理
+//	@Accept			json
+//	@Produce		proto
+//
+//	@Param			job_id	path		string	true	"任务ID"
+//
+//	@Success		200		{object}	commonpb.SuccessResponse	"成功删除批处理任务"
+//	@Failure		400		{object}	commonpb.SuccessResponse	"请求参数错误"
+//	@Failure		401		{object}	commonpb.SuccessResponse	"未授权访问"
+//	@Failure		403		{object}	commonpb.SuccessResponse	"权限不足"
+//	@Failure		404		{object}	commonpb.SuccessResponse	"任务未找到"
+//	@Failure		409		{object}	commonpb.SuccessResponse	"任务状态冲突，无法删除"
+//	@Failure		500		{object}	commonpb.SuccessResponse	"内部服务器错误"
+//
+//	@Router			/api/v2/batch-jobs/{job_id} [delete]
 func (s *BatchService) DeleteBatchJob(
 	ctx context.Context,
-	req *pb.DeleteBatchJobRequest,
-) (*pb.DeleteBatchJobResponse, error) {
+	req *pb.DealBatchJobRequest,
+) (*commonpb.SuccessResponse, error) {
 	return s.batchHandler.DeleteBatchJob(ctx, req)
 }
 
-// CancelBatchJob 取消批量任务
+// CancelBatchJob 取消单个批处理任务
 //
-//	@Summary		取消批量任务
-//	@Description	根据任务ID取消批量任务，仅允许取消处于非终态的任务
-//	@Tags			批量任务管理
+//	@Summary		取消单个批处理任务
+//	@Description	根据任务ID取消单个批处理任务，仅允许取消处于非终态的任务
+//	@Tags			批处理任务管理
 //	@Accept			json
 //	@Produce		proto
 //
-//	@Param			request	body		pb.CancelBatchJobRequest	true	"取消任务请求参数"
+//	@Param			job_id	path		string	true	"任务ID"
+//	@Param			request	body		pb.DealBatchJobRequest	true	"取消任务请求参数"
 //
-//	@Success		200		{object}	SuccessResponse	"成功取消批量任务"
-//	@Failure		400		{object}	SuccessResponse	"请求参数错误"
-//	@Failure		401		{object}	SuccessResponse	"未授权访问"
-//	@Failure		403		{object}	SuccessResponse	"权限不足"
-//	@Failure		404		{object}	SuccessResponse	"任务未找到"
-//	@Failure		409		{object}	SuccessResponse	"任务状态冲突，无法取消"
-//	@Failure		500		{object}	SuccessResponse	"内部服务器错误"
+//	@Success		200		{object}	commonpb.SuccessResponse	"成功取消批处理任务"
+//	@Failure		400		{object}	commonpb.SuccessResponse	"请求参数错误"
+//	@Failure		401		{object}	commonpb.SuccessResponse	"未授权访问"
+//	@Failure		403		{object}	commonpb.SuccessResponse	"权限不足"
+//	@Failure		404		{object}	commonpb.SuccessResponse	"任务未找到"
+//	@Failure		409		{object}	commonpb.SuccessResponse	"任务状态冲突，无法取消"
+//	@Failure		500		{object}	commonpb.SuccessResponse	"内部服务器错误"
 //
 //	@Router			/api/v2/batch-jobs/{job_id}/cancel [post]
 func (s *BatchService) CancelBatchJob(
 	ctx context.Context,
-	req *pb.CancelBatchJobRequest,
-) (*pb.CancelBatchJobResponse, error) {
+	req *pb.DealBatchJobRequest,
+) (*commonpb.SuccessResponse, error) {
 	return s.batchHandler.CancelBatchJob(ctx, req)
 }
 
-// CreateBatchJob 创建批量任务
+// CreateBatchJob 创建批处理任务
 //
-// @Summary		创建批量任务
-// @Description	创建批量任务
-// @Tags			批量任务管理
+// @Summary		创建批处理任务
+// @Description	创建批处理任务
+// @Tags			批处理任务管理
 // @Accept			json
 // @Produce		proto
 //
-// @Param			request	body		pb.CreateBatchJobRequest	true	"创建批量任务请求参数"
+// @Param			request	body		pb.CreateBatchJobRequest	true	"创建批处理任务请求参数"
 //
-// @Success		200		{object}	SuccessResponse	"成功创建批量任务"
+// @Success		200		{object}	SuccessResponse	"成功创建批处理任务"
 // @Failure		400		{object}	SuccessResponse	"请求参数错误"
 // @Failure		401		{object}	SuccessResponse	"未授权访问"
 // @Failure		403		{object}	SuccessResponse	"权限不足"

@@ -11,13 +11,13 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/data"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/entity"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/infra/external"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/manager"
 	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/batchmanager"
-	trainpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/trainmanager"
 
 	"go.uber.org/zap"
 )
@@ -62,17 +62,8 @@ func (h *BatchHandler) GetBatchJobDetail(
 	_task, err := h.batchManager.GetBatchJobDetail(ctx, _jobID)
 	if err != nil {
 		zap.S().Errorf("get batch job detail failed: %v", err)
-		var errorCode codes.ErrorCode
-		switch {
-		case stderrors.Is(err, api.ErrNotFound):
-			errorCode = codes.JobNotFound
-		case stderrors.Is(err, api.ErrPermissionDenied):
-			errorCode = codes.PermissionDenied
-		default:
-			errorCode = codes.GetTrainDetailFailed
-		}
 
-		return nil, errors.NewRPCErrorf(errorCode, "failed to get batch job: %v", err)
+		return nil, dealManagerError(err)
 	}
 
 	// 4，检查是否为管理员模式
@@ -118,7 +109,7 @@ func (h *BatchHandler) ListBatchJobs(
 	tasks, total, err := h.batchManager.ListBatchJobs(ctx, &params)
 	if err != nil {
 		zap.S().Errorf("list batch jobs failed: %v", err)
-		return nil, errors.NewRPCErrorf(codes.GetTrainDetailFailed, "failed to list batch jobs: %v", err)
+		return nil, dealManagerError(err)
 	}
 
 	// 5，转换为响应对象
@@ -143,8 +134,98 @@ func (h *BatchHandler) ListBatchJobs(
 // DeleteBatchJob 删除批量任务
 func (h *BatchHandler) DeleteBatchJob(
 	ctx context.Context,
-	req *pb.DeleteBatchJobRequest,
-) (*pb.DeleteBatchJobResponse, error) {
+	req *pb.DealBatchJobRequest,
+) (*commonpb.SuccessResponse, error) {
+	// 1, 校验并解析请求对象，获得项目ID
+	if err := types.ValidateHeader(req.Header, true, true, false, true); err != nil {
+		return nil, err
+	}
+
+	userID, _, _, traceID := types.GetHeaderInfo(req.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+
+	zap.S().Debugf("request to delete batch jobs: %v", req.GetJobId())
+
+	// 2，对project进行通用鉴权
+	_, err := external.CheckAuth(ctx)
+	if err != nil {
+		zap.S().Errorf("check auth failed: %v", err)
+		return nil, err
+	}
+
+	// 3 状态检查
+	batchJob, err := h.batchManager.GetBatchJobDetailLite(ctx, types.MustParseUUID(req.GetJobId()))
+	if err != nil {
+		zap.S().Errorf("get batch job detail failed: %v", err)
+		return nil, dealManagerError(err)
+	}
+
+	if !h.isBatchJobInFinalState(batchJob.Status) {
+		zap.S().Warnf("batch job is not in final state: %v", req.GetJobId())
+		return nil, errors.NewRPCErrorf(codes.BatchJobStatusConflict, "batch job is not in final state")
+	}
+
+	// 4. 调用 manager 批量删除任务
+	err = h.batchManager.DeleteBatchJob(ctx, batchJob)
+	if err != nil {
+		zap.S().Errorf("delete batch job failed: %v", err)
+		return nil, dealManagerError(err)
+	}
+
+	return &commonpb.SuccessResponse{}, nil
+}
+
+// CancelBatchJob 取消批量任务
+func (h *BatchHandler) CancelBatchJob(
+	ctx context.Context,
+	req *pb.DealBatchJobRequest,
+) (*commonpb.SuccessResponse, error) {
+	// 1, 校验并解析请求对象，获得项目ID
+	if err := types.ValidateHeader(req.Header, true, true, false, true); err != nil {
+		return nil, err
+	}
+
+	userID, _, _, traceID := types.GetHeaderInfo(req.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+
+	zap.S().Debugf("request to cancel batch jobs: %v", req.GetJobId())
+
+	// 2，对project进行通用鉴权
+	_, err := external.CheckAuth(ctx)
+	if err != nil {
+		zap.S().Errorf("check auth failed: %v", err)
+		return nil, err
+	}
+
+	// 3 状态检查
+	batchJob, err := h.batchManager.GetBatchJobDetailLite(ctx, types.MustParseUUID(req.GetJobId()))
+	if err != nil {
+		zap.S().Errorf("get batch job detail failed: %v", err)
+
+		return nil, dealManagerError(err)
+	}
+
+	if h.isBatchJobInFinalState(batchJob.Status) || batchJob.Status == int32(types.Canceling) {
+		zap.S().Warnf("batch job is in final state: %v or canceling ", req.GetJobId())
+		return nil, errors.NewRPCErrorf(codes.BatchJobStatusConflict, "batch job is in final state")
+	}
+
+	// 4. 调用 manager 批量删除任务
+	batchJob.Status = int32(types.Canceling)
+	err = h.batchManager.UpdateBatchJob(ctx, batchJob)
+	if err != nil {
+		zap.S().Errorf("cancel batch job failed: %v", err)
+		return nil, dealManagerError(err)
+	}
+
+	return &commonpb.SuccessResponse{}, nil
+}
+
+// BatchDeleteBatchJob 批量删除批量任务
+func (h *BatchHandler) BatchDeleteBatchJob(
+	ctx context.Context,
+	req *pb.BatchDealBatchJobRequest,
+) (*pb.BatchDealBatchJobResponse, error) {
 	// 1, 校验并解析请求对象，获得项目ID
 	if err := types.ValidateHeader(req.Header, true, true, false, true); err != nil {
 		return nil, err
@@ -188,7 +269,7 @@ func (h *BatchHandler) DeleteBatchJob(
 		deleteFailedJobIDs, err = h.batchManager.BatchDeleteBatchJobs(ctx, validTasks)
 		if err != nil {
 			zap.S().Errorf("batch delete jobs failed: %v", err)
-			return nil, errors.NewRPCErrorf(codes.TrainTaskNotDeletable, "failed to batch delete jobs: %v", err)
+			return nil, dealManagerError(err)
 		}
 	}
 
@@ -200,7 +281,7 @@ func (h *BatchHandler) DeleteBatchJob(
 		zap.S().Warnf("some jobs failed to delete: %v", allFailedJobIDs)
 	}
 
-	return &pb.DeleteBatchJobResponse{
+	return &pb.BatchDealBatchJobResponse{
 		Success:      true,
 		FailedJobIds: allFailedJobIDs,
 	}, nil
@@ -214,16 +295,7 @@ func (h *BatchHandler) getBatchJobDetails(ctx context.Context, jobIDs []types.UU
 		if err != nil {
 			// 处理错误并直接返回错误信息
 			zap.S().Errorf("get batch job detail failed: %v", err)
-			var errorCode codes.ErrorCode
-			switch {
-			case stderrors.Is(err, api.ErrNotFound):
-				errorCode = codes.InvalidArguments
-			case stderrors.Is(err, api.ErrPermissionDenied):
-				errorCode = codes.PermissionDenied
-			default:
-				errorCode = codes.GetTrainDetailFailed
-			}
-			return nil, errors.NewRPCErrorf(errorCode, "failed to get batch job: %v", err)
+			return nil, dealManagerError(err)
 		}
 		tasks = append(tasks, task)
 	}
@@ -231,7 +303,9 @@ func (h *BatchHandler) getBatchJobDetails(ctx context.Context, jobIDs []types.UU
 }
 
 // checkBatchJobPermissions 检查是否为管理员模式并验证权限
-func (h *BatchHandler) checkBatchJobPermissions(req *pb.DeleteBatchJobRequest, tasks []*entity.BatchJobsEntity) error {
+func (h *BatchHandler) checkBatchJobPermissions(req *pb.BatchDealBatchJobRequest,
+	tasks []*entity.BatchJobsEntity,
+) error {
 	if !req.Header.Context.InManagementMode {
 		for _, task := range tasks {
 			if req.Header.User.Id != task.UserID {
@@ -289,11 +363,11 @@ func (h *BatchHandler) validateBatchJobsForDeletion(
 	return failedJobIDs, validTasks
 }
 
-// CancelBatchJob 取消批量任务
-func (h *BatchHandler) CancelBatchJob(
+// BatchCancelBatchJob 批量取消批量任务
+func (h *BatchHandler) BatchCancelBatchJob(
 	ctx context.Context,
-	req *pb.CancelBatchJobRequest,
-) (*pb.CancelBatchJobResponse, error) {
+	req *pb.BatchDealBatchJobRequest,
+) (*pb.BatchDealBatchJobResponse, error) {
 	// 1, 校验并解析请求对象，获得项目ID
 	if err := types.ValidateHeader(req.Header, true, true, false, true); err != nil {
 		return nil, err
@@ -319,7 +393,7 @@ func (h *BatchHandler) CancelBatchJob(
 	// 3，批量获取任务对象
 	tasks, err := h.getBatchJobDetails(ctx, jobIDs)
 	if err != nil {
-		return nil, err
+		return nil, dealManagerError(err)
 	}
 
 	// 4. 检查任务状态及权限
@@ -335,7 +409,7 @@ func (h *BatchHandler) CancelBatchJob(
 		failedJobIDs, err = h.batchManager.BatchUpdateBatchJobs(ctx, validTasks, int32(types.Canceling))
 		if err != nil {
 			zap.S().Errorf("batch cancel jobs failed: %v", err)
-			return nil, errors.NewRPCErrorf(codes.TrainTaskNotCancellable, "failed to batch cancel jobs: %v", err)
+			return nil, dealManagerError(err)
 		}
 	}
 
@@ -344,7 +418,7 @@ func (h *BatchHandler) CancelBatchJob(
 		zap.S().Warnf("some jobs failed to cancel: %v", failedJobIDs)
 	}
 
-	return &pb.CancelBatchJobResponse{
+	return &pb.BatchDealBatchJobResponse{
 		Success:      true,
 		FailedJobIds: failedJobIDs,
 	}, nil
@@ -352,7 +426,7 @@ func (h *BatchHandler) CancelBatchJob(
 
 // validateBatchJobsForCancellation 检查任务状态及权限
 func (h *BatchHandler) validateBatchJobsForCancellation(
-	req *pb.CancelBatchJobRequest,
+	req *pb.BatchDealBatchJobRequest,
 	tasks []*entity.BatchJobsEntity,
 	userID int64,
 	permissions []string,
@@ -425,11 +499,53 @@ func (h *BatchHandler) cancelBatchJobs(ctx context.Context, validTasks []*entity
 
 // CreateBatchJob 创建批量任务
 func (h *BatchHandler) CreateBatchJob(
-	_ context.Context,
-	_ *pb.CreateBatchJobRequest,
+	ctx context.Context,
+	req *pb.CreateBatchJobRequest,
 ) (*commonpb.SuccessResponse, error) {
-	// TODO: 实现创建批量任务的逻辑
-	return nil, nil
+	// 1 进行头部校验及权限检查
+	if err := checkHeaderAndPermission(ctx, req.Header); err != nil {
+		return nil, err
+	}
+
+	// 2 进行参数检查
+	if err := checkBatchJobParameters(req); err != nil {
+		return nil, err
+	}
+	// 3 调用外部接口 确认模型/数据集/项目状态/quota可用性/runtime
+	jobID := types.NewUUID()
+	if err := checkExternalResource(ctx); err != nil {
+		zap.S().Errorf("check train resource failed: %v", err)
+		return nil, err
+	}
+	// 4 构建实体 落盘init状态
+	batchJobEntity := buildEntityFromRequest(req, jobID)
+	// 4.1 组装yaml
+	batchJob, err := BuildBatchJobCR(req, batchJobEntity)
+	if err != nil {
+		zap.S().Errorf("build fine tune job cr failed: %v", err)
+		return nil, errors.NewRPCErrorf(codes.CreateTrainTaskFailed, "failed to create %s: %v", req.GetJobType(), err)
+	}
+	batchJobEntity.RunResultConfig.Yaml, _ = util.ConvertToJSON(batchJob)
+	batchJobEntity.RunResult, _ = util.ConvertToJSON(batchJobEntity.RunResultConfig)
+	// 4.2 进行落盘入库
+	if err := h.batchManager.AddBatchJob(ctx, batchJobEntity); err != nil {
+		zap.S().Errorf("create train task failed: %v", err)
+		return nil, dealManagerError(err)
+	}
+	// 5 调用JM创建任务 如成功 更新状态为Start
+	if _, err := external.SubmitJob(ctx); err != nil {
+		zap.S().Errorf("submit job failed: %v", err)
+		return nil, errors.NewRPCErrorf(codes.CreateTrainTaskFailed, "failed to create %s: %v", req.GetJobType(), err)
+	}
+	// 6 返回成功
+	zap.S().Infof("task %s with ID %v created successfully", req.GetJobType(), jobID)
+	batchJobEntity.Status = int32(types.Pending)
+	if err := h.batchManager.UpdateBatchJob(ctx, batchJobEntity); err != nil {
+		zap.S().Errorf("update train task failed: %v", err)
+		return nil, dealManagerError(err)
+	}
+
+	return &commonpb.SuccessResponse{}, nil
 }
 
 // convertToPBBatchJobDetail 转换BatchJobsEntity为BatchJobDetailResponse
@@ -448,16 +564,16 @@ func (h *BatchHandler) convertToPBBatchJobDetail(job *entity.BatchJobsEntity) *p
 	pathConfig := &pb.PathConfig{}
 	_ = json.Unmarshal(job.PathConfig, pathConfig)
 
-	datasetsConfig := &trainpb.TrainDataset{}
-	_ = json.Unmarshal(job.DatasetsConfig, datasetsConfig)
+	datasetsConfig := make([]*pb.ResourceIdentifier, 0)
+	_ = json.Unmarshal(job.DatasetsConfig, &datasetsConfig)
 
-	modelConfigs := make([]*trainpb.ResourceIdentifier, 0)
+	modelConfigs := make([]*pb.ResourceIdentifier, 0)
 	_ = json.Unmarshal(job.ModelConfig, &modelConfigs)
 
-	imageConfig := &trainpb.ResourceIdentifier{}
+	imageConfig := &pb.ResourceIdentifier{}
 	_ = json.Unmarshal(job.ImageConfig, imageConfig)
 
-	runtimeConfig := &trainpb.RuntimeConfig{}
+	runtimeConfig := &pb.RuntimeConfig{}
 	_ = json.Unmarshal(job.RuntimeConfig, runtimeConfig)
 
 	resourceConfig := make(map[string]*commonpb.ComputingQuotaItem)
@@ -575,4 +691,73 @@ func (h *BatchHandler) checkCancelPermission(permissions []string) bool {
 		}
 	}
 	return false
+}
+
+// checkHeaderAndPermission 检查请求头和权限
+func checkHeaderAndPermission(ctx context.Context, header *commonpb.Header) error {
+	// 1, 校验并解析请求对象，获得项目ID
+	if err := types.ValidateHeader(header, true, true, false, true); err != nil {
+		return err
+	}
+
+	userID, _, _, traceID := types.GetHeaderInfo(header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+
+	// 2，对project进行通用鉴权
+	_, err := external.CheckAuth(ctx)
+	if err != nil {
+		zap.S().Errorf("check auth failed: %v", err)
+		return err
+	}
+
+	return nil
+}
+
+// buildEntityFromRequest 构建BatchJobsEntity
+func buildEntityFromRequest(req *pb.CreateBatchJobRequest, jobID types.UUID) *entity.BatchJobsEntity {
+	result := entity.BatchJobsEntity{
+		JobID:          jobID,
+		UserID:         req.GetHeader().GetUser().GetId(),
+		ProjectID:      types.MustParseUUIDContainEmptyStr(req.GetHeader().GetContext().GetProjectId()),
+		OrganizationID: types.MustParseUUIDContainEmptyStr(req.GetHeader().GetContext().GetOrganizationId()),
+		JobName:        req.GetJobName(),
+		Description:    req.GetDescription(),
+		JobType:        req.JobType,
+		Status:         int32(types.Init),
+		Version:        1,
+	}
+	// json格式相关字段转换
+	if pathConfig, err := util.ConvertToJSON(req.GetPathConfig()); err == nil {
+		result.PathConfig = pathConfig
+	}
+	if datasetsConfig, err := util.ConvertToJSON(req.GetDatasetsConfig()); err == nil {
+		result.DatasetsConfig = datasetsConfig
+	}
+	if modelConfigs, err := util.ConvertToJSON(req.GetModelConfig()); err == nil {
+		result.ModelConfig = modelConfigs
+	}
+	if imageConfig, err := util.ConvertToJSON(req.GetImageConfig()); err == nil {
+		result.ImageConfig = imageConfig
+	}
+	if runtimeConfig, err := util.ConvertToJSON(req.GetRuntimeConfig()); err == nil {
+		result.RuntimeConfig = runtimeConfig
+	}
+	if resourceConfig, err := util.ConvertToJSON(req.GetResourceConfig()); err == nil {
+		result.ResourceConfig = resourceConfig
+	}
+
+	return &result
+}
+
+// dealManagerError 处理manager返回的错误
+func dealManagerError(err error) error {
+	var errorCode codes.ErrorCode
+	switch {
+	case stderrors.Is(err, api.ErrNotFound):
+		errorCode = codes.BatchJobNotFound
+	default:
+		errorCode = codes.BatchJobDBInternalError
+	}
+
+	return errors.NewRPCErrorf(errorCode, "failed to get batch job: %v", err)
 }
