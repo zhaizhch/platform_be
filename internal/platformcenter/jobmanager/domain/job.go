@@ -65,7 +65,7 @@ type (
 	// JobSpec 任务规格
 	JobSpec struct {
 		// K8sObjects k8s对象列表
-		K8sObjects WrappedK8sObjects `gorm:"type:jsonb"`
+		K8sObjects types.WrappedK8sObjects `gorm:"type:jsonb"`
 		// JobQuotaRequestDetail 任务配额申请详情
 		JobQuotaRequestDetail JobQuotaRequest `gorm:"type:jsonb"`
 	}
@@ -251,7 +251,7 @@ func (job *Job) Transitable(newOp *JobOperation) bool {
 }
 
 // CrucialObject 返回任务规格中的核心资源对象
-func (spec *JobSpec) CrucialObject() *WrappedK8sObject {
+func (spec *JobSpec) CrucialObject() *types.WrappedK8sObject {
 	for i := range spec.K8sObjects {
 		if spec.K8sObjects[i].IsCrucial {
 			return &spec.K8sObjects[i]

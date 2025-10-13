@@ -4,7 +4,7 @@ import (
 	"fmt"
 
 	"gitlab.bjuci.io/platform-be/internal/common/runtime"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/domain"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 
 	orchestration "github.com/vllm-project/aibrix/api/orchestration/v1alpha1"
 )
@@ -22,7 +22,7 @@ func NewPDSeparationBuilder(factory *runtime.FactoryWithAdapter) *PDSeparationBu
 }
 
 // BuildObjects creates all k8s objects needed for a P/D separated serving task.
-func (a *PDSeparationBuilder) BuildObjects(ctx *ServingContext) ([]domain.WrappedK8sObject, error) {
+func (a *PDSeparationBuilder) BuildObjects(ctx *ServingContext) ([]types.WrappedK8sObject, error) {
 	// 构建模板参数
 	params, err := a.buildTemplateParams(ctx)
 	if err != nil {
@@ -85,12 +85,12 @@ func (a *PDSeparationBuilder) BuildObjects(ctx *ServingContext) ([]domain.Wrappe
 	StormService.Spec.Replicas = &ctx.Task.DesiredReplicas
 
 	// FIXME: 打印StormService JSON (测试完删除)
-	_ = printObjectJSON(StormService, domain.JobK8sObjectTypeStormService)
+	_ = printObjectJSON(StormService, types.JobK8sObjectTypeStormService)
 
 	// Crucial对象构建完毕
-	k8sObjs := []domain.WrappedK8sObject{
+	k8sObjs := []types.WrappedK8sObject{
 		{
-			Type:      domain.JobK8sObjectTypeStormService,
+			Type:      types.JobK8sObjectTypeStormService,
 			IsCrucial: true,
 			K8sObject: StormService,
 		},
@@ -98,8 +98,8 @@ func (a *PDSeparationBuilder) BuildObjects(ctx *ServingContext) ([]domain.Wrappe
 
 	// 构建Service
 	svc := BuildService(StormService.Namespace, StormService.Name, servedModelName(ctx.Task))
-	k8sObjs = append(k8sObjs, domain.WrappedK8sObject{
-		Type:      domain.JobK8sObjectTypeService,
+	k8sObjs = append(k8sObjs, types.WrappedK8sObject{
+		Type:      types.JobK8sObjectTypeService,
 		IsCrucial: false,
 		K8sObject: svc,
 	})
