@@ -190,7 +190,7 @@ deploy_files() {
         local file_description="$description: $filename"
 
         if execute_sql_file "$file" "$file_description"; then
-            ((success_count++))
+            ((++success_count))
         else
             failed_files+=("$file")
         fi
