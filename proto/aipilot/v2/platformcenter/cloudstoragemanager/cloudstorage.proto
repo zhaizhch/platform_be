@@ -24,38 +24,39 @@ service CloudStorageService {
   }
 
   // 获取minio服务的用户token
-  rpc GetUserToken(GetUserTokenRequest) returns (GetUserTokenResponse) {
+  rpc GetToken(GetTokenRequest) returns (GetTokenResponse) {
     option (google.api.http) = {
-      get: "/api/v2/cloudstorage/user/token"
+      get: "/api/v2/cloudstorage/token"
     };
   }
 }
 
 message GetUserRequest {
   aipilot.v2.common.Header header= 1;
-  string jwt_token = 11;  //平台IAM权限token
 }
 
 message GetUserResponse {
   string status = 1;        //用户的账号状态, activated/unactivated/activating：已激活/未激活/激活中
   string redirect_url = 2 [json_name = "redirectUrl"]; ;  //minio云盘的console链接
+  string token = 3; //授权token
 }
 
 message CreateUserRequest {
   aipilot.v2.common.Header header= 1;
-  string jwt_token = 11;  //平台IAM权限token
 }
 
 message CreateUserResponse {
   string status = 1;        //用户的账号状态, activated/unactivated/activating：已激活/未激活/激活中
   string redirect_url = 2 [json_name = "redirectUrl"]; ;  //minio云盘的console链接
+  string token = 3; //授权token
 }
 
-message GetUserTokenRequest {
+message GetTokenRequest {
   aipilot.v2.common.Header header= 1;
-  string jwt_token = 11;  //平台IAM权限token
 }
 
-message GetUserTokenResponse {
-  string token = 1;       //minio服务接口token
+message GetTokenResponse {
+  string session_token = 1;       //minio服务接口token
+  string access_key_id = 2; 
+  string secret_access_key = 3;
 }

@@ -317,6 +317,13 @@ class Context:
 
         return inst
 
+    def minio_server(self, name):
+        """ return a minio server instance """
+        inst = self.get_instance_as_kind(name, "minio-server")
+        assert inst is not None
+
+        return inst
+
     def start_all(self, checkHealth=True):
         """ start all the servers """
         for _, inst in self._instances.items():
