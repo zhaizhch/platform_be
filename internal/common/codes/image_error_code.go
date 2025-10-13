@@ -84,4 +84,18 @@ var (
 		codes.Internal,
 		http.StatusInternalServerError,
 	)
+	// ImageShareFailed failed to share image
+	ImageShareFailed = Factory.RegisterCode(
+		"090112",
+		"ImageShareFailed",
+		codes.Internal,
+		http.StatusInternalServerError,
+	)
+	// ImageAlreadyExists image already exists
+	ImageAlreadyExists = Factory.RegisterCode(
+		"090113",
+		"ImageAlreadyExists",
+		codes.AlreadyExists,
+		http.StatusConflict,
+	)
 )

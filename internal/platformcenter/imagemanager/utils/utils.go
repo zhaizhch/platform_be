@@ -24,6 +24,35 @@ type ImageImportMessage struct {
 	TraceID       string `json:"trace_id"`
 }
 
+// ImageShareMessage 定义了镜像分享（share）消息的结构。
+// 专用于分享操作的消息载荷，避免与导入消息混用。
+type ImageShareMessage struct {
+	OriginImageID string `json:"origin_image_id"`
+	NewImageID    string `json:"new_image_id"`
+	OriginFQIN    string `json:"origin_fqin"`
+	NewFQIN       string `json:"new_fqin"`
+	OperationID   string `json:"operation_id"`
+	OperationType string `json:"operation_type"`
+	TraceID       string `json:"trace_id"`
+}
+
+// ImageDeleteMessage 用于镜像删除操作的消息结构体
+type ImageDeleteMessage struct {
+	ImageID       string `json:"image_id"`
+	OperationID   string `json:"operation_id"`
+	InternalFQIN  string `json:"internal_fqin"`
+	OperationType string `json:"operation_type"`
+	TraceID       string `json:"trace_id"`
+}
+
+// ImageCleanupMessage 用于镜像清理操作的消息结构体
+type ImageCleanupMessage struct {
+	ImageID       string `json:"image_id"`
+	FQIN          string `json:"fqin"`
+	OperationType string `json:"operation_type"`
+	TraceID       string `json:"trace_id"`
+}
+
 // ToProtoImage 将内部 models.Image 与标签列表转换为 protobuf 定义的 Image。
 //   - 对可选字段（如 ClusterID/ProjectID/OrganizationID/DeletedAt）做了 nil 校验，
 //     以防止运行时解引用空指针导致 panic。
@@ -319,8 +348,11 @@ func StrconvParseIntSafe(s string) (int64, error) {
 
 // GenerateRepoName 根据ownerType及ID生成镜像的Repository name
 func GenerateRepoName(ownerType types.OwnerType, ownerID string, imageName string, imageTag string) string {
-	if ownerType == types.OwnerTypeUser {
+	switch ownerType {
+	case types.OwnerTypeUser:
 		return fmt.Sprintf("user-%s/%s:%s", ownerID, imageName, imageTag)
+	case types.OwnerTypePlatform:
+		return fmt.Sprintf("%s:%s", imageName, imageTag)
 	}
 	return fmt.Sprintf("%s/%s:%s", ownerID, imageName, imageTag)
 }

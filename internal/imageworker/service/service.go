@@ -129,45 +129,37 @@ func (s *Service) startMessageQueueDaemon() {
 
 // processMessage 处理从消息队列接收到的消息
 func (s *Service) processMessage(msg []byte) error {
-	// 解析消息为 ImageImportMessage 结构体（当前只处理 import 操作）
-	var message utils.ImageImportMessage
-
-	if err := json.Unmarshal(msg, &message); err != nil {
-		zap.S().Errorf("Failed to parse message: %v", err)
+	// 先解析 operation_type 再分支处理具体消息类型
+	var op struct {
+		OperationType string `json:"operation_type"`
+	}
+	if err := json.Unmarshal(msg, &op); err != nil {
+		zap.S().Errorf("Failed to parse message operation_type: %v", err)
 		return err
 	}
 
-	// 根据操作类型调用相应的处理函数
-	payload := map[string]interface{}{
-		"image_id":      message.ImageID,
-		"operation_id":  message.OperationID,
-		"internal_fqin": message.InternalFQIN,
-		"external_fqin": message.ExternalFQIN,
-		"trace_id":      message.TraceID,
-	}
-	payloadBytes, err := json.Marshal(payload)
-	if err != nil {
-		zap.S().Errorf("Failed to marshal payload: %v", err)
-		return err
-	}
 	ctx := context.Background()
-	switch message.OperationType {
+
+	switch op.OperationType {
 	case "import":
-		err = s.internalService.HandleOperation(ctx, internalservice.OperationImport, payloadBytes)
-		if err != nil {
+		if err := s.internalService.HandleOperation(ctx, internalservice.OperationImport, msg); err != nil {
 			zap.S().Errorf("Failed to handle import operation: %v", err)
 			return err
 		}
+	case "share":
+		if err := s.internalService.HandleOperation(ctx, internalservice.OperationShare, msg); err != nil {
+			zap.S().Errorf("Failed to handle share operation: %v", err)
+			return err
+		}
 	case "delete":
-		err = s.internalService.HandleOperation(ctx, internalservice.OperationDelete, payloadBytes)
+		err := s.internalService.HandleOperation(ctx, internalservice.OperationDelete, msg)
 		if err != nil {
 			zap.S().Errorf("Failed to handle delete operation: %v", err)
 			return err
 		}
 	default:
-		zap.S().Warnf("Unknown operation type: %s", message.OperationType)
+		zap.S().Warnf("Unknown operation type: %s", op.OperationType)
 	}
-
 	return nil
 }
 

@@ -2,7 +2,7 @@
 INSERT INTO images (
     id, name, tag, description, type, size,
     used_for, source_type, status, creator_id,
-    owner_id, owner_type, project_id,
+    owner_id, owner_type,
     fqin, created_at, updated_at
 ) VALUES
 (
@@ -18,7 +18,6 @@ INSERT INTO images (
     1,
     '11111111-1111-1111-1111-111111111111',
     4,
-    '11111111-1111-1111-1111-111111111111',
     'aipilot-runtime-dl-rt25.1-py3.12:1.6.0-amd64',
     CURRENT_TIMESTAMP,
     CURRENT_TIMESTAMP
@@ -43,7 +42,7 @@ INSERT INTO image_labels (image_id, key, value) VALUES
 INSERT INTO images (
     id, name, tag, description, type, size,
     used_for, source_type, status, creator_id,
-    owner_id, owner_type, project_id,
+    owner_id, owner_type,
     fqin, created_at, updated_at
 ) VALUES
 (
@@ -59,7 +58,6 @@ INSERT INTO images (
     1,
     '11111111-1111-1111-1111-111111111111',
     4,
-    '11111111-1111-1111-1111-111111111111',
     'aipilot-runtime-vllm-cpu-rt25.1-py3.12:1.6.0-amd64',
     CURRENT_TIMESTAMP,
     CURRENT_TIMESTAMP
@@ -84,7 +82,7 @@ INSERT INTO image_labels (image_id, key, value) VALUES
 INSERT INTO images (
     id, name, tag, description, type, size,
     used_for, source_type, status, creator_id,
-    owner_id, owner_type, project_id,
+    owner_id, owner_type,
     fqin, created_at, updated_at
 ) VALUES
 (
@@ -100,7 +98,6 @@ INSERT INTO images (
     1,
     '11111111-1111-1111-1111-111111111111',
     4,
-    '11111111-1111-1111-1111-111111111111',
     'aipilot-runtime-vllm-rt25.1-py3.12:1.6.0-amd64',
     CURRENT_TIMESTAMP,
     CURRENT_TIMESTAMP
@@ -125,7 +122,7 @@ INSERT INTO image_labels (image_id, key, value) VALUES
 INSERT INTO images (
     id, name, tag, description, type, size,
     used_for, source_type, status, creator_id,
-    owner_id, owner_type, project_id,
+    owner_id, owner_type,
     fqin, created_at, updated_at
 ) VALUES
 (
@@ -141,7 +138,6 @@ INSERT INTO images (
     1,
     '11111111-1111-1111-1111-111111111111',
     4,
-    '11111111-1111-1111-1111-111111111111',
     'mr-bi150-4.2.0-x86-ubuntu20.04-py3.10-poc-llm-finetune:v1.3',
     CURRENT_TIMESTAMP,
     CURRENT_TIMESTAMP
@@ -166,7 +162,7 @@ INSERT INTO image_labels (image_id, key, value) VALUES
 INSERT INTO images (
     id, name, tag, description, type, size,
     used_for, source_type, status, creator_id,
-    owner_id, owner_type, project_id,
+    owner_id, owner_type,
     fqin, created_at, updated_at
 ) VALUES
 (
@@ -182,7 +178,6 @@ INSERT INTO images (
     1,
     '11111111-1111-1111-1111-111111111111',
     4,
-    '11111111-1111-1111-1111-111111111111',
     'mr-bi150-4.2.0-x86-ubuntu20.04-py3.10-customer-qwen3:v1.0',
     CURRENT_TIMESTAMP,
     CURRENT_TIMESTAMP

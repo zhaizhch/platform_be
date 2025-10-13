@@ -38,6 +38,14 @@ type InternalService interface {
 	ListImagesByOwner(ownerTypeStr, ownerID, scopeTypeStr, scopeID string) ([]*models.Image, error)
 	// 查询 type=custom, owner_type=platform 的所有镜像
 	ListPlatformCustomImages() ([]*models.Image, error)
+	// ExistsByFQIN 检查指定FQIN是否存在
+	ExistsByFQIN(fqin string) (bool, error)
+	// CreateImageFromShare 复制镜像并创建操作
+	CreateImageFromShare(
+		newImage *models.Image,
+		labels []*models.ImageLabel,
+		originID types.UUID,
+	) (*models.Image, string, error)
 }
 
 // CreateImageRequest 表示创建镜像所需的请求参数。
@@ -61,6 +69,57 @@ type CreateImageRequest struct {
 type internalService struct {
 	imageRepo repositories.ImageRepository
 	opRepo    repositories.OperationRepository
+}
+
+// ExistsByFQIN 检查指定 FQIN 是否已存在镜像。
+func (s *internalService) ExistsByFQIN(fqin string) (bool, error) {
+	return s.imageRepo.ExistsByFQIN(fqin)
+}
+
+// CreateImageFromShare 复制镜像元数据并创建新镜像及操作记录。
+func (s *internalService) CreateImageFromShare(
+	newImage *models.Image,
+	labels []*models.ImageLabel,
+	originID types.UUID,
+) (*models.Image, string, error) {
+	newImage.Type = models.Custom
+	newImage.Status = models.Copying
+	newImage.SourceType = models.Copy
+	newImage.SourceFrom = originID.String()
+
+	// 创建操作记录
+	operation := &models.ImageOperation{
+		ID:            types.NewUUID(),
+		TargetID:      newImage.ID,
+		TargetType:    models.ImageTarget,
+		OperationType: models.CopyOp,
+		Status:        models.Pending,
+		CreatorID:     newImage.CreatorID,
+		CreatedAt:     time.Now(),
+	}
+
+	tx := s.imageRepo.Begin()
+	if err := tx.Create(newImage).Error; err != nil {
+		tx.Rollback()
+		return nil, "", err
+	}
+	for _, label := range labels {
+		label.ImageID = newImage.ID
+	}
+	if len(labels) > 0 {
+		if err := tx.Create(&labels).Error; err != nil {
+			tx.Rollback()
+			return nil, "", err
+		}
+	}
+	if err := tx.Create(operation).Error; err != nil {
+		tx.Rollback()
+		return nil, "", err
+	}
+	if err := tx.Commit().Error; err != nil {
+		return nil, "", err
+	}
+	return newImage, operation.ID.String(), nil
 }
 
 // NewInternalService 创建 InternalService 实例，需要传入 image/label/operation 三个仓库实现，均不能为空。
@@ -113,7 +172,7 @@ func (s *internalService) CreateImage(req *CreateImageRequest) (*models.Image, s
 		TargetID:      image.ID,
 		TargetType:    models.ImageTarget,
 		OperationType: models.ImportOp,
-		Status:        models.Initialized,
+		Status:        models.Pending,
 		CreatorID:     req.CreatorID,
 		CreatedAt:     time.Now(),
 	}
@@ -289,6 +348,7 @@ func (s *internalService) ListImagesByOwner(
 	filter := &repositories.ImageFilter{}
 	filter.OwnerType = utils.ToModelOwnerType(ownerTypeStr)
 	filter.OwnerID = ownerID
+	filter.Type = models.Custom // 只清理自定义镜像
 	// scopeTypeStr: "platform"/"organization"/"project"
 	switch scopeTypeStr {
 	case "platform":
@@ -298,7 +358,7 @@ func (s *internalService) ListImagesByOwner(
 	case "project":
 		filter.ProjectID, _ = types.ParseUUID(scopeID)
 	}
-	images, _, err := s.ListImages(filter, 0, 10000)
+	images, _, err := s.ListImages(filter, 0, 0)
 	return images, err
 }
 

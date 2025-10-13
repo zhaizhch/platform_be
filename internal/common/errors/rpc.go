@@ -5,6 +5,8 @@ import (
 	"fmt"
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
+
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // RPCError RPC错误
@@ -64,4 +66,20 @@ func ErrorCode(err error) *codes.ErrorCode {
 		return &rpcErr.ErrorCode
 	}
 	return nil
+}
+
+// IsUniqueConstraintViolation 检查错误是否为 PostgreSQL 唯一性约束违反
+func IsUniqueConstraintViolation(err error) bool {
+	if err == nil {
+		return false
+	}
+
+	// 使用 errors.As 递归地解包错误链，查找底层的 *pgconn.PgError
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		// PostgreSQL 唯一性约束违反的错误码是 "23505"
+		return pgErr.Code == "23505"
+	}
+
+	return false
 }

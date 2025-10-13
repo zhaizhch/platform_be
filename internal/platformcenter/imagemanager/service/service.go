@@ -97,6 +97,19 @@ func (h *Service) CreateImage(
 		req.Tag,
 	)
 
+	// 检查镜像是否已存在
+	newRepoName := utils.GenerateRepoName(types.OwnerTypeUser, strconv.FormatInt(userID, 10), req.Name, req.Tag)
+
+	// 检查 repo 名是否已存在（DB 中的 Fqin 存的是 repo 名）
+	if exist, err := h.internalService.ExistsByFQIN(newRepoName); err != nil {
+		return nil, localerrors.NewRPCError(
+			codes.ImageOperationFailed,
+			fmt.Sprintf("failed to check FQIN existence: %v", err),
+		)
+	} else if exist {
+		return nil, localerrors.NewRPCError(codes.ImageAlreadyExists, "image already exists in the target")
+	}
+
 	createReq := &internalservice.CreateImageRequest{
 		Name:           req.Name,
 		Tag:            req.Tag,
@@ -123,20 +136,25 @@ func (h *Service) CreateImage(
 	// 在数据库中创建镜像记录和操作记录
 	image, operationID, err := h.internalService.CreateImage(createReq)
 	if err != nil {
+		if localerrors.IsUniqueConstraintViolation(err) {
+			logger.Errorf("image already exists: %v", err)
+			return nil, localerrors.NewRPCError(codes.ImageAlreadyExists, "image already exists in the target")
+		}
 		logger.Errorf("failed to insert new image to database: %v", err)
 		return nil, localerrors.NewRPCError(codes.ImageOperationFailed,
 			fmt.Sprintf("failed to insert new image to database: %v", err))
 	}
 
 	// 发送消息给Worker，开始异步导入镜像
+	internalFqin := utils.GenerateFQIN(
+		image.Type,
+		utils.GenerateRepoName(image.OwnerType, image.OwnerID, image.Name, image.Tag),
+		&config.GetConfig().Image,
+	)
 	payload := map[string]interface{}{
-		"image_id":     image.ID.String(),
-		"operation_id": operationID,
-		"internal_fqin": utils.GenerateFQIN(
-			image.Type,
-			image.Fqin,
-			&config.GetConfig().Image,
-		),
+		"image_id":       image.ID.String(),
+		"operation_id":   operationID,
+		"internal_fqin":  internalFqin,
 		"external_fqin":  image.SourceFrom,
 		"operation_type": "import",
 		"trace_id":       traceID,
@@ -149,15 +167,77 @@ func (h *Service) CreateImage(
 		logger.Errorf("failed to send message to mq: %v", err)
 	}
 
-	// 设置operation状态为Pending，等待Worker处理，Worker会处理状态更新失败的情况
-	if err := h.internalService.SetOperationStatus(operationID, models.Pending, logger); err != nil {
-		logger.Errorf("failed to update operation to pending: %v", err)
-	}
-
 	return &proto.CreateImageResponse{
 		Id:          image.ID.String(),
 		OperationId: operationID,
 	}, nil
+}
+
+// ShareImage 处理 ShareImage RPC 请求，实现镜像分享功能。
+func (h *Service) ShareImage(
+	ctx context.Context,
+	req *proto.ShareImageRequest,
+) (*proto.ShareImageResponse, error) {
+	// 设置 trace 信息，便于链路追踪
+	userID, _, _, traceID := types.GetHeaderInfo(req.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	// TODO: 校验用户是否在目标项目/组织
+
+	logger := trace.GetLogger(ctx)
+	logger.Infof("received a request to share image with ID: %s", req.Id)
+
+	// TODO: senwang 校验ownership
+
+	// 获取原镜像
+	originID := types.MustParseUUID(req.Id)
+	originImage, originLabels, err := h.internalService.GetImage(originID)
+	if err != nil {
+		logger.Errorf("failed to get image details: %v", err)
+		if libErrors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, localerrors.NewRPCError(codes.ImageNotFound, fmt.Sprintf("image not found: %s", req.Id))
+		}
+		return nil, localerrors.NewRPCError(
+			codes.ImageShareFailed,
+			fmt.Sprintf("failed to retrieve image details: %v", err),
+		)
+	}
+
+	// 计算新镜像的名称、标签与仓库名
+	name, tag := resolveNameTag(req, originImage)
+	newRepoName := utils.GenerateRepoName(utils.ToModelOwnerType(req.OwnerType), req.OwnerId, name, tag)
+
+	// 检查 repo 名是否已存在（DB 中的 Fqin 存的是 repo 名）
+	if exist, err := h.internalService.ExistsByFQIN(newRepoName); err != nil {
+		return nil, localerrors.NewRPCError(
+			codes.ImageOperationFailed,
+			fmt.Sprintf("failed to check FQIN existence: %v", err),
+		)
+	} else if exist {
+		return nil, localerrors.NewRPCError(codes.ImageAlreadyExists, "image already exists in the target")
+	}
+
+	// 合并标签
+	newLabels := mergeLabels(originLabels, req.Labels)
+
+	// 构造新镜像对象
+	newImage := buildSharedImage(originImage, name, tag, newRepoName, req)
+
+	// 创建镜像和操作记录
+	image, operationID, err := h.internalService.CreateImageFromShare(newImage, newLabels, originID)
+	if err != nil {
+		if localerrors.IsUniqueConstraintViolation(err) {
+			return nil, localerrors.NewRPCError(codes.ImageAlreadyExists, "image already exists in the target")
+		}
+		return nil, localerrors.NewRPCError(
+			codes.ImageOperationFailed,
+			fmt.Sprintf("failed to create shared image: %v", err),
+		)
+	}
+
+	// MQ 通知 imageworker 复制镜像内容
+	h.sendShareMessage(ctx, originImage, newImage, originID, operationID, traceID)
+
+	return &proto.ShareImageResponse{Id: image.ID.String()}, nil
 }
 
 // GetImage 处理 GetImage 请求，返回镜像详情和标签列表。
@@ -277,7 +357,6 @@ func (h *Service) ListImages(
 		filter.ProjectIDs = append(
 			filter.ProjectIDs,
 			projectID,
-			types.MustParseUUID(utils.ProjectIDOfPlatformImages),
 		)
 		filter.OwnerIDs = append(
 			filter.OwnerIDs,
@@ -442,7 +521,7 @@ func (h *Service) UpdateImageMetadata(
 	}, nil
 }
 
-// DeleteImage 删除镜像（TODO: 具体实现待完成）。
+// DeleteImage 删除镜像
 func (h *Service) DeleteImage(
 	ctx context.Context,
 	req *proto.DeleteImageRequest,
@@ -463,19 +542,15 @@ func (h *Service) DeleteImage(
 	}
 
 	// 发送消息队列通知，通知镜像删除操作已发起
-	// TODO: senwang 定义结构体处理消息
-	payload := map[string]interface{}{
-		"image_id":       req.Id,
-		"operation_id":   operationID,
-		"operation_type": "delete",
-		"trace_id":       traceID,
+	fqin, _ := h.internalService.GetFQIN(imageID)
+	deleteMsg := utils.ImageDeleteMessage{
+		ImageID:       req.Id,
+		OperationID:   operationID,
+		InternalFQIN:  fqin,
+		OperationType: "delete",
+		TraceID:       traceID,
 	}
-	// 获取 FQIN 并加入 payload
-	fqin, err := h.internalService.GetFQIN(imageID)
-	if err == nil {
-		payload["internal_fqin"] = fqin
-	}
-	message, _ := json.Marshal(payload)
+	message, _ := json.Marshal(deleteMsg)
 	err = utils.SendMessage(h.mqClient, message)
 	if err != nil {
 		logger.Errorf("failed to send delete message to mq: %v", err)
@@ -519,13 +594,7 @@ func (h *Service) CleanupImages(
 	scopeID := req.ScopeId
 	isRemoveMember := req.IsRemoveMember
 	userID := req.UserId
-	traceID := func() string {
-		info, ok := trace.GetTraceInfo(ctx)
-		if ok {
-			return info.ID
-		}
-		return ""
-	}()
+	traceID := types.NewUUID().String()
 
 	var imagesToDelete []*models.Image
 	var err error
@@ -590,21 +659,27 @@ func (h *Service) CleanupImages(
 
 	// 删除数据库中的镜像
 	for _, img := range imagesToDelete {
-		_, _, delErr := h.internalService.DeleteImage(img.ID)
+		operationID, code, delErr := h.internalService.DeleteImage(img.ID)
 		if delErr != nil {
-			logger.Errorf("failed to delete image %s: %v", img.ID, delErr)
-			// 可以选择继续或直接返回错误，这里继续
-			continue
+			logger.Errorf("failed to delete image with image ID: %s, error: %v", img.ID, delErr)
+			return nil, localerrors.NewRPCError(code,
+				fmt.Sprintf("failed to delete image with image ID: %s, error: %v", img.ID, delErr))
 		}
 		// 发送 MQ 通知 imageworker
-		cleanupMsg := map[string]interface{}{
-			"image_id":       img.ID.String(),
-			"operation_type": "cleanup",
-			"fqin":           img.Fqin,
-			"trace_id":       traceID,
+		// 发送消息队列通知，通知镜像删除操作已发起
+		fqin, _ := h.internalService.GetFQIN(img.ID)
+		deleteMsg := utils.ImageDeleteMessage{
+			ImageID:       img.ID.String(),
+			OperationID:   operationID,
+			InternalFQIN:  fqin,
+			OperationType: "delete",
+			TraceID:       traceID,
 		}
-		msgBytes, _ := json.Marshal(cleanupMsg)
-		_ = utils.SendMessage(h.mqClient, msgBytes)
+		message, _ := json.Marshal(deleteMsg)
+		err = utils.SendMessage(h.mqClient, message)
+		if err != nil {
+			logger.Errorf("failed to send delete message to mq: %v", err)
+		}
 	}
 
 	return &pbcommon.SuccessResponse{}, nil
@@ -695,4 +770,95 @@ func (h *Service) ServiceName() string {
 // GetServiceHandlerRegisterFn 返回用于将服务绑定到 grpc-gateway 的注册函数。
 func (h *Service) GetServiceHandlerRegisterFn() server.ServiceHandlerRegisterFn {
 	return proto.RegisterImageServiceHandler
+}
+
+// resolveNameTag 解析分享请求中的 name 与 tag，若为空则回退到原镜像的值。
+func resolveNameTag(req *proto.ShareImageRequest, originImage *models.Image) (name string, tag string) {
+	name = req.Name
+	if name == "" {
+		name = originImage.Name
+	}
+	tag = req.Tag
+	if tag == "" {
+		tag = originImage.Tag
+	}
+	return name, tag
+}
+
+// mergeLabels 将原标签与请求中的覆盖标签合并；值为空表示删除该键。
+func mergeLabels(originLabels []*models.ImageLabel, override []*proto.ImageLabel) []*models.ImageLabel {
+	labelMap := make(map[string]string)
+	for _, l := range originLabels {
+		labelMap[l.Key] = l.Value
+	}
+	for _, l := range override {
+		if l.Value == "" {
+			delete(labelMap, l.Key)
+		} else {
+			labelMap[l.Key] = l.Value
+		}
+	}
+	newLabels := make([]*models.ImageLabel, 0, len(labelMap))
+	for k, v := range labelMap {
+		newLabels = append(newLabels, &models.ImageLabel{Key: k, Value: v})
+	}
+	return newLabels
+}
+
+// buildSharedImage 基于原镜像与分享请求构造新的镜像对象。
+func buildSharedImage(
+	originImage *models.Image,
+	name string,
+	tag string,
+	newRepoName string,
+	req *proto.ShareImageRequest,
+) *models.Image {
+	newImage := originImage.Clone()
+	newImage.OwnerType = utils.ToModelOwnerType(req.OwnerType)
+	newImage.OwnerID = req.OwnerId
+	newImage.Name = name
+	newImage.Tag = tag
+	newImage.Fqin = newRepoName // 使用新的 repo 名避免唯一约束冲突
+	if req.Description != "" {
+		newImage.Description = req.Description
+	}
+	if req.OwnerType == "platform" {
+		newImage.OwnerID = utils.OwnerIDOfPlatformImages
+	}
+	return newImage
+}
+
+// sendShareMessage 通过 MQ 通知 imageworker 执行分享（复制）操作。
+func (h *Service) sendShareMessage(
+	ctx context.Context,
+	originImage *models.Image,
+	newImage *models.Image,
+	originID types.UUID,
+	operationID string,
+	traceID string,
+) {
+	originFqin := utils.GenerateFQIN(
+		originImage.Type,
+		originImage.Fqin,
+		&config.GetConfig().Image,
+	)
+	newFullFqin := utils.GenerateFQIN(
+		newImage.Type,
+		newImage.Fqin,
+		&config.GetConfig().Image,
+	)
+
+	shareMsg := utils.ImageShareMessage{
+		OriginImageID: originID.String(),
+		NewImageID:    newImage.ID.String(),
+		OriginFQIN:    originFqin,
+		NewFQIN:       newFullFqin,
+		OperationID:   operationID,
+		OperationType: "share",
+		TraceID:       traceID,
+	}
+	message, _ := json.Marshal(shareMsg)
+	if err := utils.SendMessage(h.mqClient, message); err != nil {
+		trace.GetLogger(ctx).Errorf("failed to send share message to mq: %v", err)
+	}
 }

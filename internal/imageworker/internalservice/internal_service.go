@@ -22,20 +22,13 @@ import (
 // 用于标识不同的异步操作类型
 type OperationType string
 
+// OperationImport represents an image import operation type.
 const (
-	// OperationImport 表示镜像导入操作
-	OperationImport OperationType = "import"
-
-	// OperationSave 表示镜像保存操作
-	OperationSave OperationType = "save"
-
-	// OperationDelete 表示镜像删除操作
-	OperationDelete OperationType = "delete"
-
-	// OperationCleanup 表示清理操作
+	OperationImport  OperationType = "import"
+	OperationSave    OperationType = "save"
+	OperationDelete  OperationType = "delete"
 	OperationCleanup OperationType = "cleanup"
-
-	// TODO: 添加更多操作类型
+	OperationShare   OperationType = "share"
 )
 
 // InternalService 内部操作服务结构体
@@ -104,12 +97,40 @@ func (s *InternalService) HandleOperation(ctx context.Context, opType OperationT
 		return s.handleSave(ctx, payload, registry)
 	case OperationDelete:
 		return s.handleDelete(ctx, payload, registry)
-	case OperationCleanup:
-		return s.handleCleanup(ctx, payload, registry)
+	case OperationShare:
+		return s.handleShare(ctx, payload, registry)
 	default:
-		// TODO: 处理未知操作类型
 		return nil
 	}
+}
+
+// handleShare 处理镜像分享（物理复制）操作
+func (s *InternalService) handleShare(_ context.Context, payload []byte, registry clients.RegistryClient) error {
+	var sharePayload utils.ImageShareMessage
+	if err := json.Unmarshal(payload, &sharePayload); err != nil {
+		return fmt.Errorf("failed to parse share payload: %w", err)
+	}
+	logger := zap.S().With("trace_id", sharePayload.TraceID)
+
+	operation, err := s.getAndValidateOperation(sharePayload.OperationID, logger)
+	if err != nil {
+		return err
+	}
+
+	if err := s.updateOperationToRunning(operation, logger); err != nil {
+		return err
+	}
+
+	// 物理复制镜像
+	if err := registry.CopyImage(sharePayload.OriginFQIN, sharePayload.NewFQIN); err != nil {
+		logger.Errorf("failed to copy image for share: %v", err)
+		_ = s.imageRepo.SetStatus(types.MustParseUUID(sharePayload.NewImageID), models.Failed)
+		return fmt.Errorf("failed to copy image for share: %w", err)
+	}
+	// 更新新镜像状态为Active
+	_ = s.imageRepo.SetStatus(types.MustParseUUID(sharePayload.NewImageID), models.Active)
+	logger.Infof("image shared successfully: %s -> %s", sharePayload.OriginFQIN, sharePayload.NewFQIN)
+	return s.completeOperation(operation, logger)
 }
 
 // handleImport 处理镜像导入操作的内部函数
@@ -300,7 +321,7 @@ func (s *InternalService) handleSave(_ context.Context, _ []byte, _ clients.Regi
 // - error: 删除过程中遇到的错误，成功时返回nil
 func (s *InternalService) handleDelete(_ context.Context, payload []byte, _ clients.RegistryClient) error {
 	// 实现镜像删除逻辑
-	var deletePayload utils.ImageImportMessage
+	var deletePayload utils.ImageDeleteMessage
 	if err := json.Unmarshal(payload, &deletePayload); err != nil {
 		return fmt.Errorf("failed to parse delete payload: %w", err)
 	}
@@ -354,39 +375,4 @@ func (s *InternalService) handleDelete(_ context.Context, payload []byte, _ clie
 
 	// 完成操作
 	return s.completeOperation(operation, logger)
-}
-
-// handleCleanup 处理清理操作的内部函数
-// TODO: 实现清理逻辑
-//
-// 参数:
-// - ctx: 上下文对象
-// - payload: JSON格式的清理操作负载数据
-// - registry: registry客户端实例
-//
-// 返回值:
-// - error: 清理过程中遇到的错误，成功时返回nil
-func (s *InternalService) handleCleanup(_ context.Context, payload []byte, registry clients.RegistryClient) error {
-	// 解析清理操作 payload
-	var cleanupPayload struct {
-		ImageID string `json:"image_id"`
-		FQIN    string `json:"fqin"`
-		TraceID string `json:"trace_id"`
-	}
-	if err := json.Unmarshal(payload, &cleanupPayload); err != nil {
-		zap.S().Errorf("Failed to parse cleanup payload: %v", err)
-		return err
-	}
-	logger := zap.S().With("trace_id", cleanupPayload.TraceID)
-	logger.Infof("Starting cleanup operation: image_id=%s, fqin=%s", cleanupPayload.ImageID, cleanupPayload.FQIN)
-
-	// TODO: 鉴权和Quota归还
-
-	// 调用 registry 删除镜像
-	if err := registry.DeleteImage(cleanupPayload.FQIN); err != nil {
-		logger.Errorf("Failed to delete image from Harbor: %v", err)
-		return err
-	}
-	logger.Infof("Image deleted from Harbor successfully: %s", cleanupPayload.FQIN)
-	return nil
 }
