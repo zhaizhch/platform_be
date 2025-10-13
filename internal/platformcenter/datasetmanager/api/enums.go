@@ -137,3 +137,55 @@ func DatasetFormatFromString(s string) DatasetFormat {
 	}
 	return DatasetFormatUnspecified
 }
+
+// ListTypeFilter 列表类型筛选
+type ListTypeFilter int32
+
+const (
+	// ListTypeFilterUnspecified 未指定
+	ListTypeFilterUnspecified ListTypeFilter = iota
+	// ListTypeFilterWork 工作台
+	ListTypeFilterWork
+	// ListTypeFilterAsset 资产中心
+	ListTypeFilterAsset
+)
+
+// TabTypeFilter tab类型筛选
+type TabTypeFilter int32
+
+const (
+	// TabTypeFilterUnspecified 未指定
+	TabTypeFilterUnspecified TabTypeFilter = iota
+	// TabTypeFilterShare 共享资产tab查看
+	TabTypeFilterShare
+	// TabTypeFilterPersonal 私有资产tab查看
+	TabTypeFilterPersonal
+)
+
+// String method for ListTypeFilter to provide string representation
+func (l ListTypeFilter) String() string {
+	switch l {
+	case ListTypeFilterUnspecified:
+		return "UNSPECIFIED"
+	case ListTypeFilterWork:
+		return "WORK"
+	case ListTypeFilterAsset:
+		return "ASSET"
+	default:
+		return "WORK"
+	}
+}
+
+// String method for TabTypeFilter to provide string representation
+func (t TabTypeFilter) String() string {
+	switch t {
+	case TabTypeFilterUnspecified:
+		return "UNSPECIFIED"
+	case TabTypeFilterShare:
+		return "SHARE"
+	case TabTypeFilterPersonal:
+		return "PERSONAL"
+	default:
+		return "SHARE"
+	}
+}

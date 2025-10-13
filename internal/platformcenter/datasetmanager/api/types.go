@@ -13,12 +13,24 @@ type DatasetFilter struct {
 	Format     []string `json:"format"`
 	Available  *bool    `json:"available"`
 	Ownerships []string `json:"ownerships"`
+
+	ScopeType      types.OwnerType
+	OrganizationID types.UUID
+	ProjectID      types.UUID
+
+	VisibleOrgs     []types.UUID
+	VisibleProjects []types.UUID
+
+	OwnerID int64
+
+	ListTypeFilter ListTypeFilter // 区分工作台还是资产中心
+	TabTypeFilter  TabTypeFilter  // 区分查看共享tab还是个人tab
 }
 
 // DatasetCountResult 数据集统计结果
 type DatasetCountResult struct {
-	Stats map[string]int32 `json:"stats"`
-	Total int32            `json:"total"`
+	Stats map[string]int64 `json:"stats"`
+	Total int64            `json:"total"`
 }
 
 // ScopedDeletionResult 范围删除结果
@@ -75,6 +87,18 @@ type DatasetVersionListItem struct {
 	StoragePath  string     `json:"storage_path"`
 }
 
+// DatasetCountParams 数据集统计参数
+type DatasetCountParams struct {
+	ScopeType      types.OwnerType
+	OrganizationID types.UUID
+	ProjectID      types.UUID
+
+	VisibleOrgs     []types.UUID
+	VisibleProjects []types.UUID
+
+	OwnerID int64
+}
+
 // FileInfo 文件信息
 type FileInfo struct {
 	Name       string    `json:"name"`
@@ -88,9 +112,33 @@ type FileInfo struct {
 type PreprocessJobQueryParams struct {
 	types.Paging
 
-	OrganizationID types.UUID // 任务所属组织
-	ProjectID      types.UUID // 任务所属项目
-	CreatorID      int64      // 创建者ID
-	Name           string     `json:"name"`     // 任务名称过滤
-	Statuses       []string   `json:"statuses"` // 状态过滤
+	OrganizationID types.UUID    // 任务所属组织
+	ProjectID      types.UUID    // 任务所属项目
+	CreatorID      int64         // 创建者ID
+	Name           string        `json:"name"`     // 任务名称过滤
+	Statuses       []types.State `json:"statuses"` // 状态过滤
+}
+
+// PreprocessCountParams parameters for count preprocess jobs
+type PreprocessCountParams struct {
+	OrganizationID types.UUID
+	ProjectID      types.UUID
+	OwnerID        int64
+	ScopeType      types.OwnerType
+}
+
+// VersionWithDatasetInfo 版本及数据集信息
+type VersionWithDatasetInfo struct {
+	// Version fields
+	VersionID      string                    `json:"version_id"       gorm:"column:id"`
+	DatasetID      string                    `json:"dataset_id"       gorm:"column:dataset_id"`
+	Name           string                    `json:"name"             gorm:"column:name"`
+	TotalSizeBytes int64                     `json:"total_size_bytes" gorm:"column:total_size_bytes"`
+	Status         types.DatasetVersionState `json:"status"           gorm:"column:status"`
+
+	// Dataset fields
+	OrganizationID string          `json:"organization_id" gorm:"column:organization_id"`
+	ProjectID      string          `json:"project_id"      gorm:"column:project_id"`
+	OwnerID        int64           `json:"owner_id"        gorm:"column:owner_id"`
+	OwnerType      types.OwnerType `json:"owner_type"      gorm:"column:owner_type"`
 }

@@ -9,10 +9,12 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/iamclient"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/repo"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
@@ -26,15 +28,17 @@ type datasetManager struct {
 	datasetRepo       repo.DatasetRepoInterface
 	versionRepo       repo.DatasetVersionRepoInterface
 	versionSourceRepo repo.DatasetVersionSourceRepoInterface
+	versionManager    DatasetVersionManager
 }
 
 // NewDatasetManager 创建数据集管理业务实例
-func NewDatasetManager(db *gorm.DB) DatasetManager {
+func NewDatasetManager(db *gorm.DB, versionManager DatasetVersionManager) DatasetManager {
 	return &datasetManager{
 		db:                db,
 		datasetRepo:       repo.NewDatasetRepository(),
 		versionRepo:       repo.NewDatasetVersionRepository(),
 		versionSourceRepo: repo.NewDatasetVersionSourceRepository(),
+		versionManager:    versionManager,
 	}
 }
 
@@ -143,16 +147,99 @@ func (dm *datasetManager) CreateDataset(
 // ListDatasets 列出数据集
 func (dm *datasetManager) ListDatasets(
 	ctx context.Context,
+	header *pbcommon.Header,
 	paging types.Paging,
 	filter *api.DatasetFilter,
 ) (*[]DatasetListItem, int64, error) {
-	// TODO: 实现列出数据集的业务逻辑
-	// 1. 权限检查
-	// 2. 根据过滤条件查询数据集
-	// 3. 处理分页
-	// 4. 返回结果
-	_, _, _ = ctx, paging, filter
-	return nil, 0, nil
+	log := trace.GetLogger(ctx)
+	log.Infof("ListDatasets called with paging: %+v, filter: %+v", paging, filter)
+	mgmtMode := header.GetContext().InManagementMode
+
+	// 管理员模式列表
+	if mgmtMode {
+		return dm.listDatasetsInManagementMode(ctx, paging, filter)
+	}
+
+	// Check if we're in Workbench mode
+	switch filter.ListTypeFilter {
+	case api.ListTypeFilterWork: // 工作台模式
+		// Update params with visible organizations and projects based on scope type
+		updatedListParams, err := dm.updateDatasetListParams(ctx, filter)
+		if err != nil {
+			return nil, 0, NewErrInternal(fmt.Errorf("failed to update dataset count params: %w", err))
+		}
+
+		// Check which tab is selected
+		switch filter.TabTypeFilter {
+		case api.TabTypeFilterShare: // SHARE = 1
+			// Workbench mode with Shared tab - list shared datasets
+			datasets, total, err := dm.datasetRepo.ListSharedByScopeWithParams(ctx, dm.db, paging, updatedListParams)
+			if err != nil {
+				return nil, 0, NewErrInternal(fmt.Errorf("failed to list shared datasets: %w", err))
+			}
+
+			// Convert datasets to DatasetListItem
+			items := make([]DatasetListItem, len(datasets))
+			for i, dataset := range datasets {
+				items[i] = convertDatasetToDatasetListItem(dataset)
+			}
+
+			return &items, int64(total), nil
+		case api.TabTypeFilterPersonal:
+			// Workbench mode with Personal tab - list personal datasets
+			datasets, total, err := dm.datasetRepo.ListPersonalByScopeWithParams(ctx, dm.db, paging, updatedListParams)
+			if err != nil {
+				return nil, 0, NewErrInternal(fmt.Errorf("failed to list personal datasets: %w", err))
+			}
+
+			// Convert datasets to DatasetListItem
+			items := make([]DatasetListItem, len(datasets))
+			for i, dataset := range datasets {
+				items[i] = convertDatasetToDatasetListItem(dataset)
+			}
+
+			return &items, int64(total), nil
+		default:
+			return nil, 0, NewErrValidation("tab_type_filter", "unsupported tab type filter")
+		}
+	case api.ListTypeFilterAsset: // 资产中心模式
+		// Asset Center mode - non-management mode
+		return dm.listDatasetsInAssetCenter(ctx, paging, filter)
+	default:
+		return nil, 0, NewErrValidation("list_type_filter", "unsupported list type filter")
+	}
+}
+
+// convertDatasetToDatasetListItem converts an api.Dataset to a DatasetListItem
+func convertDatasetToDatasetListItem(dataset *api.Dataset) DatasetListItem {
+	item := DatasetListItem{
+		ID:               dataset.ID,
+		Name:             dataset.Name,
+		CreatorID:        dataset.CreatorID,
+		CreatorName:      "", // TODO: Get creator name from user service
+		OrganizationID:   dataset.OrganizationID,
+		OrganizationName: "", // TODO: Get organization name from org service
+		ProjectID:        dataset.ProjectID,
+		ProjectName:      "", // TODO: Get project name from project service
+		Category:         string(dataset.Category),
+		Format:           string(dataset.Format),
+		Purpose:          string(dataset.Purpose),
+		CreatedAt:        dataset.CreatedAt.Format(time.RFC3339),
+		UpdatedAt:        dataset.UpdatedAt.Format(time.RFC3339),
+		AvailableAt:      getTimeString(dataset.AvailableAt),
+		Available:        dataset.AvailableAt != nil,
+		Ownership:        types.OwnerTypeStringMap[dataset.OwnerType],
+	}
+
+	return item
+}
+
+// getTimeString converts a time pointer to a string, returning empty string if nil
+func getTimeString(t *time.Time) string {
+	if t == nil {
+		return ""
+	}
+	return t.Format(time.RFC3339)
 }
 
 func (dm *datasetManager) UpdateDataset(
@@ -302,30 +389,361 @@ func (dm *datasetManager) DeleteDataset(ctx context.Context, datasetID types.UUI
 // CountDatasets 统计数据集
 func (dm *datasetManager) CountDatasets(
 	ctx context.Context,
-	scopeType string,
-	scopeID string,
+	params *api.DatasetCountParams,
 ) (*api.DatasetCountResult, error) {
-	// TODO: 实现统计数据集的业务逻辑
-	// 1. 权限检查
-	// 2. 根据scopeType和scopeID统计数据集
-	// 3. 返回统计结果
-	_, _, _ = ctx, scopeType, scopeID
-	return nil, nil
+	// Update params with visible organizations and projects based on scope type
+	updatedParams, err := dm.updateDatasetCountParams(ctx, params)
+	if err != nil {
+		return nil, NewErrInternal(fmt.Errorf("failed to update dataset count params: %w", err))
+	}
+
+	result := &api.DatasetCountResult{
+		Stats: make(map[string]int64),
+	}
+
+	// Count shared datasets based on scope type
+	sharedCount, err := dm.datasetRepo.CountSharedByScopeWithParams(ctx, dm.db, updatedParams)
+	if err != nil {
+		return nil, NewErrInternal(fmt.Errorf("failed to count shared datasets: %w", err))
+	}
+
+	// Count personal datasets
+	personalCount, err := dm.datasetRepo.CountPersonalByScopeWithParams(ctx, dm.db, updatedParams)
+	if err != nil {
+		return nil, NewErrInternal(fmt.Errorf("failed to count personal datasets: %w", err))
+	}
+
+	result.Stats["shared"] = sharedCount
+	result.Stats["personal"] = personalCount
+	result.Total = sharedCount + personalCount
+
+	return result, nil
+}
+
+// updateDatasetParams updates the params with visible organizations and projects based on scope type
+func (dm *datasetManager) updateDatasetParams(
+	ctx context.Context,
+	scopeType types.OwnerType,
+	ownerID int64,
+	visibleOrgs []types.UUID,
+	visibleProjects []types.UUID,
+) (updatedVisibleOrgs []types.UUID, updatedVisibleProjects []types.UUID, err error) {
+	updatedVisibleOrgs = make([]types.UUID, 0)
+	updatedVisibleProjects = make([]types.UUID, 0)
+
+	switch scopeType {
+	case types.OwnerTypePlatform:
+		// For platform scope, get all accessible organizations and projects for the user
+		visibleOrgs, err := iamclient.GetVisibleOrganizationsForUser(ctx, ownerID)
+		if err != nil {
+			return nil, nil, fmt.Errorf("failed to get visible organizations: %w", err)
+		}
+		updatedVisibleOrgs = append(updatedVisibleOrgs, visibleOrgs...)
+
+		visibleProjects, err := iamclient.GetVisibleProjectsForUser(ctx, ownerID)
+		if err != nil {
+			return nil, nil, fmt.Errorf("failed to get visible projects: %w", err)
+		}
+		updatedVisibleProjects = append(updatedVisibleProjects, visibleProjects...)
+
+	case types.OwnerTypeOrganization:
+		// For organization scope, use the provided visible orgs and get all accessible projects within those orgs
+		updatedVisibleOrgs = append(updatedVisibleOrgs, visibleOrgs...)
+
+		visibleProjects, err := iamclient.GetVisibleProjectsForUserInOrgs(ctx, ownerID, visibleOrgs)
+		if err != nil {
+			return nil, nil, fmt.Errorf("failed to get visible projects in organizations: %w", err)
+		}
+		updatedVisibleProjects = append(updatedVisibleProjects, visibleProjects...)
+
+	case types.OwnerTypeProject:
+		// For project scope, use the provided visible projects
+		updatedVisibleProjects = append(updatedVisibleProjects, visibleProjects...)
+
+	default:
+		// For unsupported scope types, return empty params
+		return updatedVisibleOrgs, updatedVisibleProjects, nil
+	}
+
+	return updatedVisibleOrgs, updatedVisibleProjects, nil
+}
+
+// updateDatasetCountParams updates the params with visible organizations and projects based on scope type
+func (dm *datasetManager) updateDatasetCountParams(
+	ctx context.Context,
+	params *api.DatasetCountParams,
+) (*api.DatasetCountParams, error) {
+	updatedVisibleOrgs, updatedVisibleProjects, err := dm.updateDatasetParams(
+		ctx,
+		params.ScopeType,
+		params.OwnerID,
+		params.VisibleOrgs,
+		params.VisibleProjects,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	updatedParams := &api.DatasetCountParams{
+		ScopeType:       params.ScopeType,
+		OwnerID:         params.OwnerID,
+		VisibleOrgs:     updatedVisibleOrgs,
+		VisibleProjects: updatedVisibleProjects,
+	}
+
+	return updatedParams, nil
+}
+
+// updateDatasetListParams updates the params with visible organizations and projects based on scope type
+func (dm *datasetManager) updateDatasetListParams(
+	ctx context.Context,
+	params *api.DatasetFilter,
+) (*api.DatasetFilter, error) {
+	updatedVisibleOrgs, updatedVisibleProjects, err := dm.updateDatasetParams(
+		ctx,
+		params.ScopeType,
+		params.OwnerID,
+		params.VisibleOrgs,
+		params.VisibleProjects,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	updatedParams := &api.DatasetFilter{
+		ScopeType:       params.ScopeType,
+		OwnerID:         params.OwnerID,
+		VisibleOrgs:     updatedVisibleOrgs,
+		VisibleProjects: updatedVisibleProjects,
+	}
+
+	return updatedParams, nil
+}
+
+// listDatasetsInAssetCenter lists datasets in asset center mode
+func (dm *datasetManager) listDatasetsInAssetCenter(
+	ctx context.Context,
+	paging types.Paging,
+	filter *api.DatasetFilter,
+) (*[]DatasetListItem, int64, error) {
+	log := trace.GetLogger(ctx)
+	log.Debugf("listDatasetsInAssetCenter called with filter: %+v", filter)
+
+	// Get organization ID for this project (fake implementation for now)
+	orgID := iamclient.GetOrganizationIDForProject(ctx, filter.ProjectID)
+
+	// Create params for asset center
+	assetParams := &api.DatasetFilter{
+		OwnerID:         filter.OwnerID,
+		ProjectID:       filter.ProjectID,
+		VisibleProjects: []types.UUID{filter.ProjectID}, // Only this project
+		ScopeType:       types.OwnerTypePlatform,        // 资产中心，需要展示平台共享+组织共享+项目共享，类似工作台的平台级别的展示，只是项目和组织范围不同
+	}
+
+	if !orgID.IsEmpty() {
+		assetParams.VisibleOrgs = []types.UUID{orgID}
+	}
+
+	// Check which tab is selected
+	switch filter.TabTypeFilter {
+	case api.TabTypeFilterShare: // SHARE = 1
+		// Asset Center mode with Shared tab - list all shared datasets
+		// This includes platform shared, organization shared, and project shared datasets
+		datasets, total, err := dm.datasetRepo.ListSharedByScopeWithParams(ctx, dm.db, paging, assetParams)
+		if err != nil {
+			return nil, 0, NewErrInternal(fmt.Errorf("failed to list shared datasets for asset center: %w", err))
+		}
+
+		// Convert datasets to DatasetListItem
+		items := make([]DatasetListItem, len(datasets))
+		for i, dataset := range datasets {
+			items[i] = convertDatasetToDatasetListItem(dataset)
+		}
+
+		return &items, int64(total), nil
+	case api.TabTypeFilterPersonal: // PERSONAL = 2
+		// Asset Center mode with Personal tab - list personal datasets for this project only
+		datasets, total, err := dm.datasetRepo.ListPersonalByScopeWithParams(ctx, dm.db, paging, assetParams)
+		if err != nil {
+			return nil, 0, NewErrInternal(fmt.Errorf("failed to list personal datasets for asset center: %w", err))
+		}
+
+		// Convert datasets to DatasetListItem
+		items := make([]DatasetListItem, len(datasets))
+		for i, dataset := range datasets {
+			items[i] = convertDatasetToDatasetListItem(dataset)
+		}
+
+		return &items, int64(total), nil
+	default:
+		return nil, 0, NewErrValidation("tab_type_filter", "unsupported tab type filter")
+	}
+}
+
+// listDatasetsInManagementMode lists datasets in management mode
+func (dm *datasetManager) listDatasetsInManagementMode(
+	ctx context.Context,
+	paging types.Paging,
+	filter *api.DatasetFilter,
+) (*[]DatasetListItem, int64, error) {
+	log := trace.GetLogger(ctx)
+	log.Debugf("listDatasetsInManagementMode called with filter: %+v", filter)
+
+	// Create filter for management mode
+	mgmtFilter := &api.DatasetFilter{
+		OwnerID:         filter.OwnerID,
+		ScopeType:       filter.ScopeType,
+		OrganizationID:  filter.OrganizationID,
+		ProjectID:       filter.ProjectID,
+		VisibleOrgs:     filter.VisibleOrgs,
+		VisibleProjects: filter.VisibleProjects,
+	}
+
+	// Management mode filtering based on scope type
+	switch filter.ScopeType {
+	case types.OwnerTypePlatform:
+		// Platform level - only list platform shared datasets (owner_type = 4)
+		mgmtFilter.Ownerships = []string{"PLATFORM"}
+	case types.OwnerTypeOrganization:
+		// Organization level - only list project datasets for the passed organization
+		// Filter by the organization and project ID passed in
+		mgmtFilter.Ownerships = []string{"ORGANIZATION"}
+		mgmtFilter.OrganizationID = filter.OrganizationID
+	case types.OwnerTypeProject:
+		// Project level - differentiate between shared and personal
+		mgmtFilter.ProjectID = filter.ProjectID
+		switch filter.TabTypeFilter {
+		case api.TabTypeFilterShare: // SHARE = 1
+			// Show shared datasets for this project
+			mgmtFilter.Ownerships = []string{"PROJECT"}
+		case api.TabTypeFilterPersonal: // PERSONAL = 2
+			// Show personal datasets for this project
+			mgmtFilter.Ownerships = []string{"PERSONAL"}
+		default:
+			return nil, 0, NewErrValidation("tab_type_filter", "unsupported tab type filter")
+		}
+	default:
+		return nil, 0, NewErrValidation("scope_type", "unsupported scope type")
+	}
+
+	// Use the general List method with our management filter
+	datasets, total, err := dm.datasetRepo.List(ctx, dm.db, paging, mgmtFilter)
+	if err != nil {
+		return nil, 0, NewErrInternal(fmt.Errorf("failed to list datasets in management mode: %w", err))
+	}
+
+	// Convert datasets to DatasetListItem
+	items := make([]DatasetListItem, len(datasets))
+	for i, dataset := range datasets {
+		items[i] = convertDatasetToDatasetListItem(dataset)
+	}
+
+	return &items, int64(total), nil
 }
 
 // DeleteScopedDataset 删除指定范围内的数据集
+// 用于处理三种清理场景：
+// 1. 彻底删除用户 - 删除指定用户的所有数据集
+// 2. 从组织单元删除用户成员 - 删除用户在指定组织/项目中的数据集
+// 3. 彻底删除组织单元 - 删除指定组织/项目中的所有数据集
 func (dm *datasetManager) DeleteScopedDataset(
 	ctx context.Context,
-	scopeType string,
-	scopeID string,
-) (*api.ScopedDeletionResult, error) {
-	// TODO: 实现删除指定范围内数据集的业务逻辑
-	// 1. 权限检查
-	// 2. 根据scopeType和scopeID查找所有相关数据集
-	// 3. 执行删除操作(内部调用接口，清空数据集和预处理任务)
-	// 4. 返回删除结果
-	_, _, _ = ctx, scopeType, scopeID
-	return nil, nil
+	scopeType types.OwnerType,
+	scopeID types.UUID,
+	isRemoveMember bool,
+	userID int64,
+) error {
+	logger := trace.GetLogger(ctx)
+	logger.Infof(
+		"delete scoped datasets: scopeType=%d, scopeID=%s, isRemoveMember=%v, userID=%d",
+		scopeType, scopeID, isRemoveMember, userID,
+	)
+
+	// Get all datasets in the scope
+	datasets, err := dm.datasetRepo.GetByScope(ctx, dm.db, scopeType, scopeID, isRemoveMember, userID)
+	if err != nil {
+		logger.Errorf("Failed to get datasets by scope: %v", err)
+		return NewErrInternal(fmt.Errorf("failed to get datasets by scope: %w", err))
+	}
+
+	logger.Infof("Found %d datasets to process in scope", len(datasets))
+
+	// Define versionIDs outside the loop
+	var versionIDs []types.UUID
+	var versionsArray []*api.DatasetVersion
+
+	// For each dataset, collect all version IDs and delete them using the version manager
+	for _, dataset := range datasets {
+		// Get all versions for this dataset
+		versions, _, err := dm.versionRepo.GetByDatasetID(ctx, dm.db, dataset.ID, types.Paging{})
+		if err != nil {
+			logger.Errorf("Failed to get versions for dataset %s: %v", dataset.ID, err)
+			continue // Continue with other datasets
+		}
+
+		// Collect version IDs
+		for _, version := range versions {
+			versionIDs = append(versionIDs, version.ID)
+			versionsArray = append(versionsArray, version)
+		}
+	}
+
+	// If there are versions, delete them using the version manager
+	if len(versionIDs) > 0 {
+		logger.Infof("Deleting %d versions", len(versionIDs))
+
+		// Update all versions to deleting state in a batch
+		if err := dm.versionManager.UpdateVersionsToDeletingState(ctx, versionIDs); err != nil {
+			return err
+		}
+
+		// Categorize versions based on source reference counts
+		versionsToDeleteFiles, versionsToDeleteLinks, err := dm.versionManager.CategorizeVersionsByReferenceCount(
+			ctx,
+			versionsArray,
+			versionIDs,
+		)
+		if err != nil {
+			return err
+		}
+
+		// Log information about what will be deleted
+		logger.Infof("DeleteScopedDataset initiated: %d versions to delete files, %d versions to delete links",
+			len(versionsToDeleteFiles), len(versionsToDeleteLinks))
+
+	}
+
+	logger.Infof("Successfully deleted datasets by scope")
+	return nil
+}
+
+// GetScopedDatasets 获取指定范围内的数据集
+// 用于处理三种场景：
+// 1. 获取指定用户的所有数据集
+// 2. 获取用户在指定组织/项目中的数据集
+// 3. 获取指定组织/项目中的所有数据集
+func (dm *datasetManager) GetScopedDatasets(
+	ctx context.Context,
+	scopeType types.OwnerType,
+	scopeID types.UUID,
+	isRemoveMember bool,
+	userID int64,
+) ([]*api.Dataset, error) {
+	logger := trace.GetLogger(ctx)
+	logger.Infof(
+		"get scoped datasets: scopeType=%d, scopeID=%s, isRemoveMember=%v, userID=%d",
+		scopeType, scopeID, isRemoveMember, userID,
+	)
+
+	// Call repository to get datasets by scope
+	datasets, err := dm.datasetRepo.GetByScope(ctx, dm.db, scopeType, scopeID, isRemoveMember, userID)
+	if err != nil {
+		logger.Errorf("Failed to get datasets by scope: %v", err)
+		return nil, NewErrInternal(fmt.Errorf("failed to get datasets by scope: %w", err))
+	}
+
+	logger.Infof("Found %d datasets in scope", len(datasets))
+	return datasets, nil
 }
 
 // DeleteDatasetCallback 删除数据集回调处理

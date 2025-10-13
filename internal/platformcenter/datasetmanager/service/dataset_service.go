@@ -30,9 +30,10 @@ func NewDatasetManagerService(comp components.PlatformComponents) (server.Platfo
 		return nil, fmt.Errorf("DB instance is nil")
 	}
 
+	versionManager := business.NewVersionManager(comp.GetDB())
 	svc := &DatasetManagerService{
-		datasetManager:       business.NewDatasetManager(comp.GetDB()),
-		versionManager:       business.NewVersionManager(comp.GetDB()),
+		datasetManager:       business.NewDatasetManager(comp.GetDB(), versionManager),
+		versionManager:       versionManager,
 		preprocessJobManager: business.NewPreprocessJobManager(comp.GetDB()),
 	}
 	return svc, nil

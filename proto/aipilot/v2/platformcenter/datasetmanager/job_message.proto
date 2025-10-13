@@ -112,5 +112,5 @@ message FailureItem {
 
 // ScopedCountPreprocessResponse 预处理任务统计响应
 message ScopedCountPreprocessResponse {
-  map<string, int32> stats = 1; // 统计项和统计值的映射，key为统计项名称，value为统计值
+  map<string, int64> stats = 1; // 统计项和统计值的映射，key为统计项名称，value为统计值
 }

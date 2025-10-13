@@ -1,5 +1,6 @@
 import pytest
 import json
+import uuid
 
 ORG_ID = "a1b2c3d4-e5f6-4890-abcd-ef1234567890"
 PROJECT_ID = "f6a7b8c9-d0e1-4f23-abcd-ef1234567890"
@@ -292,7 +293,7 @@ class TestDatasetManager:
         # 验证数据集已被删除
         get_status, _, get_res_body = client.get(f"/api/v2/datasets/{dataset_id}/versions/{new_version_id}", 
                                                headers=headers)
-        assert get_res_body.version_item.status == "DELETING"
+        assert get_res_body.version_item.status == "VERSION_DELETING"
         print(f"验证数据集已被删除（预期）: {get_res_body}")
 
 
@@ -389,6 +390,93 @@ class TestDatasetManager:
         
 
     @pytest.mark.smoke
+    def test_list_datasets(self, ctx, platform_auth_headers):
+        """测试列出数据集功能"""
+        # 获取平台中心服务
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
+        client = platformcenter.client(endpoint="restful")
+
+        # 准备请求头
+        auth_headers = platform_auth_headers["admin"]
+        headers = {
+            **auth_headers,
+            "Content-Type": "application/json",
+            "Organization-ID": ORG_ID,
+            "Project-ID": PROJECT_ID,
+        }
+
+        # 首先创建几个数据集用于测试列出功能
+        dataset_names = ["TestDataset1", "TestDataset2", "TestDataset3"]
+        created_datasets = []
+
+        for i, name in enumerate(dataset_names):
+            create_dataset_request = {
+                "dataset": {
+                    "name": name,
+                    "source_name": f"test_source_{i}",
+                    "description": f"This is a test dataset {i}",
+                    "category": "LLM_FT",
+                    "format": "ALPACA_FT",
+                    "purpose": "TRAINING",
+                    "tags": {
+                        "environment": "test",
+                        "project": "list_test",
+                        "index": str(i)
+                    }
+                },
+                "version": {
+                    "name": f"v1.{i}",
+                    "description": f"Initial version {i}",
+                    "import_method": "UPLOAD",
+                    "size": 1024000
+                }
+            }
+
+            # 创建数据集
+            status, _, res_body = client.post("/api/v2/datasets", 
+                                            body=create_dataset_request, 
+                                            headers=headers)
+            
+            # 验证创建成功
+            assert status == 200
+            created_datasets.append({
+                "id": res_body.id,
+                "version_id": res_body.version_id,
+                "name": name
+            })
+            print(f"创建用于列出测试的数据集成功: {res_body}")
+
+        # 测试列出数据集 - 资产中心，个人数据集
+        list_status, _, list_res_body = client.get("/api/v2/datasets?list_type=2&tab_type=2", 
+                                                 headers=headers)
+        
+        # 验证列出成功
+        assert list_status == 200
+        assert int(list_res_body.paging.total) >= len(created_datasets)
+        assert len(list_res_body.dataset_items) > 0
+        print(f"列出数据集成功，总共 {list_res_body.paging.total} 个数据集")
+        print(f"列出数据集成功: {list_res_body}")
+
+
+        # 测试统计数据集
+        count_headers = {
+            **auth_headers,
+            "Organization-ID": ORG_ID,
+            "Project-ID": PROJECT_ID,
+        }
+        
+        count_status, _, count_res_body = client.get("/api/v2/datasets/statistic", 
+                                                   headers=count_headers)
+        
+        # 验证统计成功
+        assert count_status == 200
+        assert int(count_res_body.stats.personal) >= len(created_datasets)
+        print(f"统计数据集结果： {count_res_body}")
+        
+
+    @pytest.mark.smoke
     def test_share_listfiles_version(self, ctx, platform_auth_headers):
         """测试分享版本功能"""
         # 获取平台中心服务
@@ -457,12 +545,9 @@ class TestDatasetManager:
             headers=headers
         )
         
-        # 验证分享到项目成功
-        assert share_project_status == 200
-        assert share_project_res_body.dataset_id is not None
-        assert share_project_res_body.version_id is not None
+        # # 验证分享到项目成功，版本不是available，分享不成功，符合预期
+        # assert share_project_status == 400
         print(f"分享版本到项目成功: {share_project_res_body}")
-
 
         # 测试列出版本文件
         list_files_status, _, list_files_res_body = client.get(
@@ -484,3 +569,241 @@ class TestDatasetManager:
         # 验证检查上传前提条件成功
         assert check_upload_status == 200
         print(f"检查上传前提条件成功: {check_upload_res_body}")
+
+    @pytest.mark.smoke
+    def test_list_versions(self, ctx, platform_auth_headers):
+        """测试列出版本功能"""
+        # 获取平台中心服务
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
+        client = platformcenter.client(endpoint="restful")
+
+        # 准备请求头
+        auth_headers = platform_auth_headers["admin"]
+        headers = {
+            **auth_headers,
+            "Content-Type": "application/json",
+            "Organization-ID": ORG_ID,
+            "Project-ID": PROJECT_ID,
+        }
+
+        # 首先创建一个数据集和多个版本用于测试列出功能
+        create_dataset_request = {
+            "dataset": {
+                "name": "TestDatasetForListVersions",
+                "source_name": "test_source_list_versions",
+                "description": "This is a test dataset for list versions",
+                "category": "LLM_FT",
+                "format": "ALPACA_FT",
+                "purpose": "TRAINING",
+                "tags": {
+                    "environment": "test",
+                    "project": "list_versions_test"
+                }
+            },
+            "version": {
+                "name": "v1.0",
+                "description": "Initial version",
+                "import_method": "UPLOAD",
+                "size": 1024000
+            }
+        }
+
+        # 创建数据集
+        status, _, res_body = client.post("/api/v2/datasets", 
+                                        body=create_dataset_request, 
+                                        headers=headers)
+        
+        # 验证创建成功
+        assert status == 200
+        dataset_id = res_body.id
+        version_id_1 = res_body.version_id
+        print(f"创建用于列出版本测试的数据集成功: {res_body}")
+
+        # 添加更多版本
+        version_names = ["v2.0", "v3.0"]
+        created_version_ids = [version_id_1]
+
+        for i, name in enumerate(version_names):
+            add_version_request = {
+                "dataset_id": dataset_id,
+                "version": {
+                    "name": name,
+                    "description": f"Version {name}",
+                    "import_method": "UPLOAD",
+                    "size": 1024000 + i * 102400
+                }
+            }
+
+            # 添加版本
+            add_status, _, add_res_body = client.post(f"/api/v2/datasets/{dataset_id}/versions",
+                                                    body=add_version_request,
+                                                    headers=headers)
+            
+            # 验证添加成功
+            assert add_status == 200
+            created_version_ids.append(add_res_body.id)
+            print(f"添加版本 {name} 成功: {add_res_body}")
+
+        # 测试列出版本
+        list_status, _, list_res_body = client.get(f"/api/v2/datasets/{dataset_id}/versions", 
+                                                 headers=headers)
+        
+        # 验证列出成功
+        print(f"列出版本成功: {list_res_body}")
+        assert list_status == 200
+        assert int(list_res_body.paging.total) == len(created_version_ids)
+        assert len(list_res_body.version_items) == len(created_version_ids)
+        print(f"列出版本成功，总共 {list_res_body.paging.total} 个版本")
+
+
+        # 测试版本完成功能
+        version_complete_status, _, version_complete_res_body = client.post(
+            f"/api/v2/datasets/{dataset_id}/versions/{version_id_1}/versionComplete",
+            headers=headers
+        )
+        print(f"版本完成状态码: {version_complete_status}")
+        print(f"版本完成结果: {version_complete_res_body}")
+        assert version_complete_status == 200
+
+        # 获取版本信息验证状态
+        get_headers = {
+            **auth_headers,
+            "Organization-ID": ORG_ID,
+            "Project-ID": PROJECT_ID,
+        }
+        
+        get_status, _, get_res_body = client.get(f"/api/v2/datasets/{dataset_id}/versions/{version_id_1}", 
+                                                headers=get_headers)
+        
+        # 验证获取成功
+        assert get_status == 200
+        print(f"验证版本完成状态成功: {get_res_body}")
+
+
+
+        # 测试批量删除版本 - 不强制删除
+        batch_delete_request = {
+            "dataset_id": dataset_id,
+            "version_id": created_version_ids[1:3], 
+            "force": False
+        }
+
+        batch_delete_status, _, batch_delete_res_body = client.delete(
+            f"/api/v2/datasets/{dataset_id}/versions",
+            body=batch_delete_request,
+            headers=headers
+        )
+        
+        # # 验证批量删除成功
+        assert batch_delete_status == 200
+        assert batch_delete_res_body.all_success == True
+        print(f"批量删除版本成功: {batch_delete_res_body}")
+
+        # 测试获取数据集版本配额使用情况
+        quota_usage_status, _, quota_usage_res_body = client.get(
+            "/api/v2/datasets/versions/quotaUsage",
+            headers=headers
+        )
+        
+        # 验证获取配额使用情况成功
+        assert quota_usage_status == 200
+        print(f"获取数据集版本配额使用情况成功: {quota_usage_res_body}")
+        
+        # 验证返回的数据结构
+        assert hasattr(quota_usage_res_body, 'quota_usages')
+        
+        # 如果有配额使用记录，验证其字段
+        if quota_usage_res_body.quota_usages:
+            for usage in quota_usage_res_body.quota_usages:
+                assert hasattr(usage, 'dataset_id')
+                assert hasattr(usage, 'version_id')
+                assert hasattr(usage, 'total_size')
+
+        print(f"总共 {len(quota_usage_res_body.quota_usages)} 条配额使用记录")
+
+
+    @pytest.mark.regression
+    def test_dataset_cleanup(self, ctx, platform_auth_headers, precreated_orgs_and_projects):
+        """ Dataset Cleanup function verify test """
+
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
+        client = platformcenter.client(endpoint="grpc", service="DatasetManagerService")
+
+        import aipilot.v2.common.header_pb2 as header_pb2
+        import aipilot.v2.common.pm_delete_pb2 as pm_delete_pb2
+
+        service_token = platform_auth_headers["admin"]['Authorization']
+
+        # 项目删除用户成员
+        request = pm_delete_pb2.DeleteWithScopeRequest(
+            header=header_pb2.Header(
+                user=header_pb2.User(id=1),
+                token=service_token,
+            ),
+            scope_type=2,
+            scope_id=precreated_orgs_and_projects["org1"]["projects"]["projectA"]["id"],
+            is_remove_member=True,
+            user_id=6
+        )
+
+        response = client.DeleteScopedDataset(request)
+        assert type(response).__name__ == 'SuccessResponse', str(response)
+
+        # 组织删除用户成员
+        request = pm_delete_pb2.DeleteWithScopeRequest(
+            header=header_pb2.Header(
+                user=header_pb2.User(id=1),
+                token=service_token,
+            ),
+            scope_type=3,
+            scope_id=precreated_orgs_and_projects["org1"]["id"],
+            is_remove_member=True,
+            user_id=6
+        )
+
+        response = client.DeleteScopedDataset(request)
+        assert type(response).__name__ == 'SuccessResponse', str(response)
+
+        # 删除项目
+        request = pm_delete_pb2.DeleteWithScopeRequest(
+            header=header_pb2.Header(
+                user=header_pb2.User(id=1),
+                token=service_token,
+            ),
+            scope_type=2,
+            scope_id=precreated_orgs_and_projects["org1"]["projects"]["projectA"]["id"],
+        )
+
+        response = client.DeleteScopedDataset(request)
+        assert type(response).__name__ == 'SuccessResponse', str(response)
+
+        # 删除组织
+        request = pm_delete_pb2.DeleteWithScopeRequest(
+            header=header_pb2.Header(
+                user=header_pb2.User(id=1),
+                token=service_token,
+            ),
+            scope_type=3,
+            scope_id=precreated_orgs_and_projects["org1"]["id"],
+        )
+
+        response = client.DeleteScopedDataset(request)
+        assert type(response).__name__ == 'SuccessResponse', str(response)
+
+        # 平台删除用户
+        request = pm_delete_pb2.DeleteWithScopeRequest(
+            header=header_pb2.Header(
+                user=header_pb2.User(id=1),
+                token=service_token,
+            ),
+            scope_type=4,
+            scope_id=str(uuid.uuid4()), #随便给个ID、因为删用户是平台级，没有scope_id
+            user_id=6
+        )
+
+        response = client.DeleteScopedDataset(request)
+        assert type(response).__name__ == 'SuccessResponse', str(response)

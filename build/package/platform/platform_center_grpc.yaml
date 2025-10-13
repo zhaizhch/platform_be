@@ -21,7 +21,7 @@ exposes:
       - name: ImageService
         pystub: aipilot.v2.platformcenter.imagemanager.image_pb2_grpc:ImageServiceStub
       - name: DatasetManagerService
-        pystub: aipilot.v2.platformcenter.ticketmanager.ticket_pb2_grpc:DatasetManagerServiceStub
+        pystub: aipilot.v2.platformcenter.datasetmanager.dataset_pb2_grpc:DatasetManagerServiceStub
       - name: ModelService
         pystub: aipilot.v2.platformcenter.modelrepo.service_pb2_grpc:ModelServiceStub
   restful:

@@ -31,11 +31,37 @@ type DatasetRepoInterface interface {
 	// Delete 删除数据集
 	Delete(ctx context.Context, tx *gorm.DB, id types.UUID) error
 
-	// CountByScope 按范围统计数据集
-	CountByScope(ctx context.Context, tx *gorm.DB, scopeType, scopeID string) (*api.DatasetCountResult, error)
+	// CountSharedByScopeWithParams 按参数范围统计共享数据集
+	CountSharedByScopeWithParams(ctx context.Context, tx *gorm.DB, params *api.DatasetCountParams) (int64, error)
 
-	// DeleteByScope 按范围删除数据集
-	DeleteByScope(ctx context.Context, tx *gorm.DB, scopeType, scopeID string) (*api.ScopedDeletionResult, error)
+	// ListSharedByScopeWithParams 按参数范围列出共享数据集
+	ListSharedByScopeWithParams(
+		ctx context.Context,
+		tx *gorm.DB,
+		paging types.Paging,
+		params *api.DatasetFilter,
+	) ([]*api.Dataset, int, error)
+
+	// CountPersonalByScopeWithParams 按参数范围统计个人数据集
+	CountPersonalByScopeWithParams(ctx context.Context, tx *gorm.DB, params *api.DatasetCountParams) (int64, error)
+
+	// ListPersonalByScopeWithParams 按参数范围列出个人数据集
+	ListPersonalByScopeWithParams(
+		ctx context.Context,
+		tx *gorm.DB,
+		paging types.Paging,
+		params *api.DatasetFilter,
+	) ([]*api.Dataset, int, error)
+
+	// GetByScope 按范围获取数据集
+	GetByScope(
+		ctx context.Context,
+		tx *gorm.DB,
+		scopeType types.OwnerType,
+		scopeID types.UUID,
+		isRemoveMember bool,
+		userID int64,
+	) ([]*api.Dataset, error)
 }
 
 // DatasetVersionRepoInterface 定义数据集版本数据访问接口
@@ -75,9 +101,35 @@ type DatasetVersionRepoInterface interface {
 
 	// CountBySourceID 统计引用指定源ID的版本数量
 	CountBySourceID(ctx context.Context, tx *gorm.DB, sourceID types.UUID) (int64, error)
+
+	// CountBySourceIDExcludingVersions 统计引用指定源ID的版本数量，但排除指定的版本ID列表
+	CountBySourceIDExcludingVersions(
+		ctx context.Context,
+		tx *gorm.DB,
+		sourceID types.UUID,
+		excludedVersionIDs map[types.UUID]bool,
+	) (int64, error)
+
+	// BatchCountSourceRefs 批量统计多个源ID的引用数量，排除指定的版本ID列表
+	BatchCountSourceRefs(
+		ctx context.Context,
+		tx *gorm.DB,
+		versions []*api.DatasetVersion,
+		excludedVersionIDs map[types.UUID]bool,
+	) (map[types.UUID]int64, error)
+
+	// BatchUpdateStatusToDeleting 批量更新版本状态为删除中
+	BatchUpdateStatusToDeleting(ctx context.Context, tx *gorm.DB, versionIDs []types.UUID) error
+
+	// GetVersionsWithDatasetInfoByStatuses 根据状态列表获取版本列表及所属数据集信息
+	GetVersionsWithDatasetInfoByStatuses(
+		ctx context.Context,
+		tx *gorm.DB,
+		statuses []types.DatasetVersionState,
+	) ([]*api.VersionWithDatasetInfo, error)
 }
 
-// DatasetVersionSourceRepoInterface 定义数据集版本源数据访问接口
+// DatasetVersionSourceRepoInterface 数据集版本源仓库接口
 type DatasetVersionSourceRepoInterface interface {
 	// Create 创建版本源
 	Create(ctx context.Context, tx *gorm.DB, source *api.DatasetVersionSource) error
@@ -100,6 +152,17 @@ type PreprocessJobRepoInterface interface {
 	// GetByID 根据ID获取预处理任务
 	GetByID(ctx context.Context, tx *gorm.DB, id types.UUID) (*api.PreprocessJob, error)
 
+	// BatchGetByID 根据ID列表批量获取预处理任务
+	BatchGetByID(ctx context.Context, tx *gorm.DB, ids []types.UUID) ([]*api.PreprocessJob, error)
+
+	// BatchUpdateStatus 批量更新预处理任务状态
+	BatchUpdateStatus(
+		ctx context.Context,
+		tx *gorm.DB,
+		ids []types.UUID,
+		status types.State,
+	) (*api.BatchOperationResult, error)
+
 	// List 获取预处理任务列表
 	List(ctx context.Context, tx *gorm.DB, params *api.PreprocessJobQueryParams) ([]*api.PreprocessJob, int64, error)
 
@@ -112,14 +175,6 @@ type PreprocessJobRepoInterface interface {
 	// BatchDelete 批量删除预处理任务
 	BatchDelete(ctx context.Context, tx *gorm.DB, ids []types.UUID) (*api.BatchOperationResult, error)
 
-	// BatchUpdateStatus 批量更新预处理任务状态
-	BatchUpdateStatus(
-		ctx context.Context,
-		tx *gorm.DB,
-		ids []types.UUID,
-		status types.State,
-	) (*api.BatchOperationResult, error)
-
-	// CountByScope 按范围统计预处理任务
-	CountByScope(ctx context.Context, tx *gorm.DB, scopeType string, scopeID string) (map[string]int32, error)
+	// Count 统计预处理任务数量
+	Count(ctx context.Context, tx *gorm.DB, params *api.PreprocessCountParams) (int64, error)
 }

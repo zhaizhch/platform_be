@@ -20,3 +20,13 @@ enum DatasetFormat {
   OPENAI_FT = 3;  // 当DatasetCategory为LLM_FT时，数据格式为OPENAI_FT
   FMT_OTHERS = 4; // 当DatasetCategory为CAT_OTHERS时
 }
+
+// 版本状态
+enum DatasetVersionStatus {
+  DATASET_VERSION_STATUS_UNSPECIFIED = 0;
+  VERSION_EMPTY = 1;
+  VERSION_UPLOADING = 2;
+  VERSION_AVAILABLE = 3;
+  VERSION_COMPLETE_FAILED = 4;
+  VERSION_DELETING = 5;
+}

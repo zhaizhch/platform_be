@@ -30,6 +30,20 @@ enum AvailabilityFilter {
   BOTH        = 3; // 可用 + 不可用
 }
 
+// list类型筛选
+enum ListTypeFilter {
+  LISTTYPE_FILTER_UNSPECIFIED = 0; // 未指定
+  WORK   = 1; // 工作台
+  ASSET = 2; // 资产中心
+}
+
+// tab类型筛选
+enum TabTypeFilter {
+  TAB_TYPE_UNSPECIFIED = 0; // 未指定
+  SHARE = 1; // 共享资产tab查看
+  PERSONAL = 2; // 私有资产tab查看
+}
+
 // 数据集信息
 message DatasetInfo {
   string name = 1 [(validate.rules).string = {min_len: 2, max_len: 100, pattern: "^[\\p{Han}a-zA-Z0-9._-]+$"}]; // 数据集名称
@@ -76,8 +90,10 @@ message ListDatasetsRequest {
   AvailabilityFilter availability = 14; // 可用性筛选：AVAILABLE/UNAVAILABLE/BOTH
   aipilot.v2.common.Ownership ownerships = 15;    // 属主类型列表（个人、项目、组织、平台）
 
-  // 暂不使用
-  bool include_versions = 16; // 是否包含版本信息，默认false
+  bool include_versions = 16; // 暂不使用，是否包含版本信息，默认false
+
+  ListTypeFilter list_type = 17 [(validate.rules).enum = {defined_only: true, not_in: [0]}]; // 列表类型，工作台还是资产中心
+  TabTypeFilter tab_type = 18 [(validate.rules).enum = {defined_only: true, not_in: [0]}]; // 用户查看的tab类型，共享还是个人tab页　
 }
 
 // 列出数据集响应
@@ -136,14 +152,13 @@ message DatasetVersionListItem {
   string dataset_id = 2; // 数据集ID
   string name = 3; // 版本名称
   int64 input_size_bytes = 4; // 输入大小
-  int64 total_size_bytes = 5; // 实际总大小
+  optional int64 total_size_bytes = 5; // 实际总大小
   string created_at = 6; // 创建时间
   string available_at = 7; // 可用时间
   string updated_at = 8; // 更新时间
-  string status = 9; // 状态
+  DatasetVersionStatus status = 9; // 状态
   ImportMethod import_method = 10; // 导入方式
   string storage_path = 11; // 存储路径
-  
 }
 
 // 更新数据集请求
@@ -166,17 +181,12 @@ message DeleteDatasetRequest {
 // CountByScopeRequest 指定范围内的相关资源统计请求
 message CountByScopeRequest {
   aipilot.v2.common.Header header= 1;
-
-  aipilot.v2.common.Ownership scope_type = 11 [
-  (validate.rules).enum = { defined_only: true, not_in: [0] } // 平台、组织、项目、个人
-  ];
-  string scope_id = 12 [(validate.rules).string = {uuid: true, ignore_empty: true}]; // 范围ID（当scope不为platform时必填）
 }
 
 // CountDatasetsResponse  数据集统计结果
 message CountDatasetsResponse {
-  map<string, int32> stats = 1; // 各类型数据集总数
-  int32 total = 2; // 所有类型数据集的总数
+  map<string, int64> stats = 1; // 各类型数据集总数
+  int64 total = 2; // 所有类型数据集的总数
 }
 
 // DeleteScopedDatasetRequest 指定范围内的数据集清空请求
@@ -375,4 +385,25 @@ message DeleteDatasetCallbackRequest {
 message DeleteDatasetCallbackResponse {
   string dataset_id = 1; // 删除的数据集ID
   string version_id = 2; // 删除的版本ID
+}
+
+// 获取数据集版本配额占用情况请求
+message GetDatasetVersionQuotaUsageRequest {
+  aipilot.v2.common.Header header = 1 [(validate.rules).message.required = true];
+}
+
+// 数据集版本配额占用情况
+message DatasetVersionQuotaUsage {
+  string dataset_id = 1; // 数据集ID
+  string version_id = 2; // 版本ID
+  string organization_id = 3; // 组织ID（如果有）
+  string project_id = 4; // 项目ID（如果有）
+  int64 owner_id = 5; // 拥有者ID（如果有）
+  aipilot.v2.common.Ownership owner_type = 6; // 拥有者类型
+  int64 total_size = 7; // 总大小（字节）
+}
+
+// 获取模型版本配额占用情况响应
+message GetDatasetVersionQuotaUsageResponse {
+  repeated DatasetVersionQuotaUsage quota_usages = 1; // 配额占用情况列表
 }

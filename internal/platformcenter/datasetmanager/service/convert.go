@@ -125,6 +125,7 @@ func convertDatasetModel(request *pb.CreateDatasetRequest) (*api.Dataset, error)
 		Format:     convertDatasetFormat(request.Dataset.Format),
 		Purpose:    convertPurposeFromPB(request.Dataset.Purpose),
 		SourceName: request.Dataset.SourceName,
+		OwnerType:  types.OwnerTypeUser,
 	}
 
 	// Set header information
@@ -243,6 +244,7 @@ func convertDatasetResultToProto(result *business.DatasetDetailResult, includeVe
 			ProjectId:      result.Dataset.ProjectID.String(),
 			CreatedAt:      result.Dataset.CreatedAt.Format(time.RFC3339),
 			UpdatedAt:      result.Dataset.UpdatedAt.Format(time.RFC3339),
+			Ownership:      convertOwnerTypeToProto(result.Dataset.OwnerType),
 		},
 		SourceName: result.Dataset.SourceName,
 	}
@@ -279,10 +281,10 @@ func convertDatasetResultToProto(result *business.DatasetDetailResult, includeVe
 				DatasetId:      version.DatasetID.String(),
 				Name:           version.Name,
 				InputSizeBytes: version.InputSizeBytes,
-				TotalSizeBytes: *version.TotalSizeBytes,
+				TotalSizeBytes: version.TotalSizeBytes,
 				CreatedAt:      version.CreatedAt.Format(time.RFC3339),
 				UpdatedAt:      version.UpdatedAt.Format(time.RFC3339),
-				Status:         string(version.Status),
+				Status:         convertDatasetVersionStatusToProto(version.Status),
 				ImportMethod:   convertImportMethodToProto(version.ImportMethod),
 				StoragePath:    version.StoragePath,
 			}
@@ -297,6 +299,24 @@ func convertDatasetResultToProto(result *business.DatasetDetailResult, includeVe
 	return response, nil
 }
 
+// convertDatasetVersionStatusToProto converts types.DatasetVersionState to pb.DatasetVersionStatus
+func convertDatasetVersionStatusToProto(status types.DatasetVersionState) pb.DatasetVersionStatus {
+	switch status {
+	case types.DatasetVersionStateEmpty:
+		return pb.DatasetVersionStatus_VERSION_EMPTY
+	case types.DatasetVersionStateUploading:
+		return pb.DatasetVersionStatus_VERSION_UPLOADING
+	case types.DatasetVersionStateDeleting:
+		return pb.DatasetVersionStatus_VERSION_DELETING
+	case types.DatasetVersionStateAvailable:
+		return pb.DatasetVersionStatus_VERSION_AVAILABLE
+	case types.DatasetVersionStateCompleteFailed:
+		return pb.DatasetVersionStatus_VERSION_COMPLETE_FAILED
+	default:
+		return pb.DatasetVersionStatus_VERSION_EMPTY
+	}
+}
+
 // convertDatasetVersionToProto converts a DatasetVersion to a protobuf DatasetVersion response
 func convertDatasetVersionToProto(version *api.DatasetVersion) *pb.DatasetVersion {
 	if version == nil {
@@ -309,10 +329,10 @@ func convertDatasetVersionToProto(version *api.DatasetVersion) *pb.DatasetVersio
 			DatasetId:      version.DatasetID.String(),
 			Name:           version.Name,
 			InputSizeBytes: version.InputSizeBytes,
-			TotalSizeBytes: *version.TotalSizeBytes,
+			TotalSizeBytes: version.TotalSizeBytes,
 			CreatedAt:      version.CreatedAt.Format(time.RFC3339),
 			UpdatedAt:      version.UpdatedAt.Format(time.RFC3339),
-			Status:         string(version.Status),
+			Status:         convertDatasetVersionStatusToProto(version.Status),
 			ImportMethod:   convertImportMethodToProto(version.ImportMethod),
 			StoragePath:    version.StoragePath,
 		},
@@ -386,7 +406,7 @@ func convertPurposeFromPB(purpose pbcommon.WorkloadType) types.WorkloadType {
 	case pbcommon.WorkloadType_DS_PREPROCESS:
 		return types.WorkloadTypeDsPreprocess
 	case pbcommon.WorkloadType_DISTRIBUTED_INFER:
-		return types.WorkloadTypeDistributdInfer
+		return types.WorkloadTypeDistributedInfer
 	case pbcommon.WorkloadType_BATCH_INFER:
 		return types.WorkloadTypeBatchInfer
 	default:
@@ -413,4 +433,81 @@ func convertAddVersionRequest(request *pb.AddVersionRequest) *api.DatasetVersion
 	// TODO: wy 对于手动复制导入方式，需要传comment到工单系统
 
 	return version
+}
+
+// convertPreprocessJobListItemToProto 转换预处理任务列表项为protobuf格式
+func (s *DatasetManagerService) convertPreprocessJobListItemToProto(
+	item *business.PreprocessJobListItem,
+) *pb.PreprocessJobListItem {
+	return &pb.PreprocessJobListItem{
+		PreprocessId:       item.ID.String(),
+		Name:               item.Name,
+		CreatedAt:          item.CreatedAt.Format(time.RFC3339),
+		CreatorId:          item.CreatorID,
+		OrganizationId:     item.OrganizationID.String(),
+		OrganizationName:   item.OrganizationName,
+		ProjectId:          item.ProjectID.String(),
+		ProjectName:        item.ProjectName,
+		DatasetId:          item.DatasetID.String(),
+		DatasetName:        item.DatasetName,
+		VersionId:          item.VersionID.String(),
+		VersionName:        item.VersionName,
+		TargetVersionId:    item.TargetVersionID.String(),
+		TargetVersionName:  item.TargetVersionName,
+		Status:             types.StatusToString(item.Status),
+		EstimatedSizeBytes: item.InputSizeBytes,
+		ActualSizeBytes: func() int64 {
+			if item.TotalSizeBytes != nil {
+				return *item.TotalSizeBytes
+			}
+			return 0
+		}(),
+		StartedAt: func() string {
+			if item.StartedAt != nil {
+				return item.StartedAt.Format(time.RFC3339)
+			}
+			return ""
+		}(),
+		CompletedAt: func() string {
+			if item.CompletedAt != nil {
+				return item.CompletedAt.Format(time.RFC3339)
+			}
+			return ""
+		}(),
+	}
+}
+
+// convertOwnerTypeToProto converts types.OwnerType to pbcommon.Ownership
+func convertOwnerTypeToProto(ownerType types.OwnerType) pbcommon.Ownership {
+	switch ownerType {
+	case types.OwnerTypeUser:
+		return pbcommon.Ownership_PERSONAL
+	case types.OwnerTypeProject:
+		return pbcommon.Ownership_PROJECT
+	case types.OwnerTypeOrganization:
+		return pbcommon.Ownership_ORGANIZATION
+	case types.OwnerTypePlatform:
+		return pbcommon.Ownership_PLATFORM
+	default:
+		return pbcommon.Ownership_OWNERSHIP_UNSPECIFIED
+	}
+}
+
+// convertDatasetVersionListItemToPB converts a business layer DatasetVersionListItem to protobuf format
+func convertDatasetVersionListItemToPB(version *business.DatasetVersionListItem) *pb.DatasetVersionListItem {
+	// Convert ImportMethod string to enum
+
+	return &pb.DatasetVersionListItem{
+		Id:             version.ID.String(),
+		DatasetId:      version.DatasetID.String(),
+		Name:           version.Name,
+		InputSizeBytes: version.InputSizeBytes,
+		TotalSizeBytes: version.TotalSizeBytes,
+		CreatedAt:      version.CreatedAt,
+		AvailableAt:    version.AvailableAt,
+		UpdatedAt:      version.UpdatedAt,
+		Status:         convertDatasetVersionStatusToProto(version.Status),
+		ImportMethod:   convertImportMethodToProto(version.ImportMethod),
+		StoragePath:    version.StoragePath,
+	}
 }

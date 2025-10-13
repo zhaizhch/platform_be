@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
@@ -14,6 +15,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/repo"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
+	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
 
@@ -345,17 +347,226 @@ func (vm *versionManager) UpdateVersion(
 // BatchDeleteVersions 批量删除版本
 func (vm *versionManager) BatchDeleteVersions(
 	ctx context.Context,
-	datasetID string,
-	versionIDs []string,
+	header *pbcommon.Header,
+	datasetID types.UUID,
+	versionIDs []types.UUID,
 	force bool,
 ) (*api.BatchDeletionResult, error) {
-	// TODO: 实现批量删除版本的业务逻辑
-	// 1. 权限检查
-	// 2. 检查是否可以安全删除
-	// 3. 执行批量删除操作
-	// 4. 返回结果
-	_, _, _, _ = ctx, datasetID, versionIDs, force
-	return nil, nil
+	logger := trace.GetLogger(ctx)
+	logger.Infof(
+		"Starting batch deletion for dataset %s with %d versions, force=%t",
+		datasetID.String(),
+		len(versionIDs),
+		force,
+	)
+
+	// Get dataset to check ownership
+	dataset, err := vm.datasetRepo.GetByID(ctx, vm.db, datasetID)
+	if err != nil {
+		return vm.handleDatasetError(logger, datasetID, err)
+	}
+
+	// Check user permissions
+	if err := vm.checkUserPermissions(logger, header, dataset, datasetID); err != nil {
+		return nil, err
+	}
+
+	logger.Debugf("User %d has permission to delete dataset %s", header.GetUser().GetId(), datasetID.String())
+
+	// Get all versions to verify they belong to the dataset and check their status
+	versions, failures := vm.getAndValidateVersions(ctx, logger, versionIDs, datasetID)
+
+	// If there are failures, return them
+	if len(failures) > 0 {
+		logger.Warnf("Batch deletion encountered %d failures", len(failures))
+		return &api.BatchDeletionResult{
+			AllSuccess: false,
+			Failures:   failures,
+		}, nil
+	}
+
+	// Update all versions to deleting state in a batch
+	if err := vm.UpdateVersionsToDeletingState(ctx, versionIDs); err != nil {
+		return nil, err
+	}
+
+	// Categorize versions based on source reference counts
+	versionsToDeleteFiles, versionsToDeleteLinks, err := vm.CategorizeVersionsByReferenceCount(
+		ctx,
+		versions,
+		versionIDs,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	// Log information about what will be deleted
+	logger.Infof("Batch deletion initiated for dataset %s: %d versions to delete files, %d versions to delete links",
+		datasetID, len(versionsToDeleteFiles), len(versionsToDeleteLinks))
+
+	// TODO: wy Call worker to asynchronously delete files for versions in versionsToDeleteFiles
+
+	logger.Infof("Batch deletion preparation completed successfully for dataset %s", datasetID.String())
+	return &api.BatchDeletionResult{
+		AllSuccess: true,
+		Failures:   []*api.DeleteFailureItem{},
+	}, nil
+}
+
+// handleDatasetError handles errors when getting dataset
+func (vm *versionManager) handleDatasetError(
+	logger *zap.SugaredLogger,
+	datasetID types.UUID,
+	err error,
+) (*api.BatchDeletionResult, error) {
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		logger.Warnf("Dataset %s not found during batch deletion", datasetID.String())
+		return nil, NewErrNotFound("dataset", datasetID.String())
+	}
+	logger.Errorf("Failed to get dataset %s: %v", datasetID.String(), err)
+	return nil, NewErrInternal(err)
+}
+
+// checkUserPermissions checks if the user has permission to delete the dataset
+func (vm *versionManager) checkUserPermissions(
+	logger *zap.SugaredLogger,
+	header *pbcommon.Header,
+	dataset *api.Dataset,
+	datasetID types.UUID,
+) error {
+	// TODO: wy 权限检查 - 检查用户是否有权限删除此数据集
+	// For now, we'll assume the user has permission
+
+	// TODO: wy force为false，调jm接口检查引用，有引用返回失败
+	// TODO: wy 检查不同importmethod的数据集版本状态，预处理任务为终态，saveas为终态，
+	// 否则目录下还有文件增加的可能，无法真正实现删除
+	userID := header.GetUser().GetId()
+	if dataset.OwnerID != userID {
+		logger.Errorf(
+			"Permission denied for user %d to delete dataset %s owned by %d",
+			userID,
+			datasetID.String(),
+			dataset.OwnerID,
+		)
+		return NewErrPermissionDenied("dataset", strconv.FormatInt(userID, 10))
+	}
+	return nil
+}
+
+// getAndValidateVersions gets and validates versions
+func (vm *versionManager) getAndValidateVersions(
+	ctx context.Context,
+	logger *zap.SugaredLogger,
+	versionIDs []types.UUID,
+	datasetID types.UUID,
+) ([]*api.DatasetVersion, []*api.DeleteFailureItem) {
+	versions := make([]*api.DatasetVersion, len(versionIDs))
+	failures := make([]*api.DeleteFailureItem, 0)
+
+	for i, versionID := range versionIDs {
+		version, err := vm.versionRepo.GetByID(ctx, vm.db, versionID)
+		if err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				logger.Warnf("Version %s not found during batch deletion", versionID.String())
+				failures = append(failures, &api.DeleteFailureItem{
+					ID:      versionID.String(),
+					Message: "version not found",
+				})
+				continue
+			}
+			logger.Errorf("Failed to get version %s: %v", versionID.String(), err)
+			failures = append(failures, &api.DeleteFailureItem{
+				ID:      versionID.String(),
+				Message: fmt.Sprintf("failed to get version: %v", err),
+			})
+			continue
+		}
+
+		// Verify that the version belongs to the dataset
+		if version.DatasetID != datasetID {
+			logger.Errorf("Version %s does not belong to dataset %s", versionID.String(), datasetID.String())
+			failures = append(failures, &api.DeleteFailureItem{
+				ID:      versionID.String(),
+				Message: "version does not belong to the specified dataset",
+			})
+			continue
+		}
+
+		versions[i] = version
+	}
+
+	return versions, failures
+}
+
+// UpdateVersionsToDeletingState updates all versions to deleting state in a batch
+func (vm *versionManager) UpdateVersionsToDeletingState(
+	ctx context.Context,
+	versionIDs []types.UUID,
+) error {
+	logger := trace.GetLogger(ctx)
+	logger.Debugf("Updating %d versions to deleting state", len(versionIDs))
+	// First, update all versions to deleting state in a batch
+	err := vm.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Update all versions status to deleting in a single query using the repository method
+		if err := vm.versionRepo.BatchUpdateStatusToDeleting(ctx, tx, versionIDs); err != nil {
+			logger.Errorf("Failed to update versions status to deleting: %v", err)
+			return NewErrInternal(fmt.Errorf("failed to update versions status: %w", err))
+		}
+		logger.Debugf("Successfully updated %d versions to deleting state", len(versionIDs))
+		return nil
+	})
+	if err != nil {
+		logger.Errorf("Transaction failed during version status update: %v", err)
+		return err
+	}
+	return nil
+}
+
+// CategorizeVersionsByReferenceCount categorizes versions based on source reference counts
+func (vm *versionManager) CategorizeVersionsByReferenceCount(
+	ctx context.Context,
+	versions []*api.DatasetVersion,
+	versionIDs []types.UUID,
+) (versionsToDeleteFiles []*api.DatasetVersion, versionsToDeleteLinks []*api.DatasetVersion, err error) {
+	logger := trace.GetLogger(ctx)
+	// Also check which versions need file deletion and which only need link deletion
+	versionsToDeleteFiles = make([]*api.DatasetVersion, 0)
+	versionsToDeleteLinks = make([]*api.DatasetVersion, 0)
+
+	// Create a map of version IDs being deleted for quick lookup
+	versionIDsToDelete := make(map[types.UUID]bool)
+	for _, versionID := range versionIDs {
+		versionIDsToDelete[versionID] = true
+	}
+
+	logger.Debugf("Counting source references for %d versions", len(versions))
+	// Now batch count source references for all versions being deleted
+	sourceReferences, err := vm.versionRepo.BatchCountSourceRefs(ctx, vm.db, versions, versionIDsToDelete)
+	if err != nil {
+		logger.Errorf("Failed to count source references: %v", err)
+		return nil, nil, NewErrInternal(fmt.Errorf("failed to count source references: %w", err))
+	}
+	logger.Debugf("Found source references for %d versions", len(sourceReferences))
+
+	// Categorize versions based on source reference counts
+	for _, version := range versions {
+		count, exists := sourceReferences[version.SourceID]
+		if !exists {
+			count = 0
+		}
+
+		// If no other versions reference this source (count is 0), we need to delete the files
+		// If other versions reference this source (count > 0), we only need to delete the link
+		if count == 0 {
+			versionsToDeleteFiles = append(versionsToDeleteFiles, version)
+			logger.Debugf("Version %s will have files deleted (no other references)", version.ID.String())
+		} else {
+			versionsToDeleteLinks = append(versionsToDeleteLinks, version)
+			logger.Debugf("Version %s will have only links deleted (%d other references)", version.ID.String(), count)
+		}
+	}
+
+	return versionsToDeleteFiles, versionsToDeleteLinks, nil
 }
 
 // ListVersions 列出版本
@@ -364,13 +575,39 @@ func (vm *versionManager) ListVersions(
 	datasetID types.UUID,
 	paging types.Paging,
 ) (*[]DatasetVersionListItem, int, error) {
-	// TODO: 实现列出版本的业务逻辑
-	// 1. 权限检查
-	// 2. 根据数据集ID查询版本列表
-	// 3. 处理分页
-	// 4. 返回结果
-	_, _, _ = ctx, datasetID, paging
-	return nil, 0, nil
+	// 调用仓库层获取版本列表
+	versions, total, err := vm.versionRepo.GetByDatasetID(ctx, vm.db, datasetID, paging)
+	if err != nil {
+		return nil, 0, NewErrInternal(fmt.Errorf("failed to list versions: %w", err))
+	}
+
+	// TODO: wy 权限检查
+
+	// 转换为业务层响应格式
+	versionList := make([]DatasetVersionListItem, len(versions))
+	for i, version := range versions {
+		// 处理可空字段
+		availableAt := ""
+		if version.AvailableAt != nil {
+			availableAt = version.AvailableAt.Format(time.RFC3339)
+		}
+
+		versionList[i] = DatasetVersionListItem{
+			ID:             version.ID,
+			DatasetID:      version.DatasetID,
+			Name:           version.Name,
+			InputSizeBytes: version.InputSizeBytes,
+			TotalSizeBytes: version.TotalSizeBytes,
+			CreatedAt:      version.CreatedAt.Format(time.RFC3339),
+			AvailableAt:    availableAt,
+			UpdatedAt:      version.UpdatedAt.Format(time.RFC3339),
+			Status:         version.Status,
+			ImportMethod:   version.ImportMethod,
+			StoragePath:    version.StoragePath,
+		}
+	}
+
+	return &versionList, int(total), nil
 }
 
 // BatchGetVersions 批量获取版本
@@ -393,18 +630,171 @@ func (vm *versionManager) BatchGetVersions(
 	return versions, nil
 }
 
-// VersionComplete 版本完成
 func (vm *versionManager) VersionComplete(
 	ctx context.Context,
 	header *pbcommon.Header,
 	datasetID types.UUID,
 	versionID types.UUID,
 ) error {
-	// TODO: 实现版本完成的业务逻辑
-	// 1. 权限检查
-	// 2. 验证版本状态
-	// 3. 更新版本状态为完成
-	_, _, _, _ = ctx, header, datasetID, versionID
+	logger := trace.GetLogger(ctx)
+	logger.Infof("Starting version complete for dataset %s with version %s", datasetID.String(), versionID.String())
+
+	// Get dataset and version with ownership validation
+	_, version, err := vm.getDatasetAndVersion(ctx, header, datasetID, versionID)
+	if err != nil {
+		return err
+	}
+
+	// Check if version is already in final state
+	if vm.isVersionInFinalState(version) {
+		return nil
+	}
+
+	// Set version status to completing
+	if err := vm.setVersionStatusToCompleting(ctx, version); err != nil {
+		return err
+	}
+
+	// Call worker to handle completion
+	result, err := workerclient.CompleteUpload(ctx, header, datasetID, versionID, version.SourceID)
+	if err != nil {
+		return vm.handleWorkerCompletionFailure(ctx, logger, version, err)
+	}
+
+	// Update version information in a transaction
+	if err := vm.updateVersionInfoInTransaction(ctx, version, result); err != nil {
+		return err
+	}
+
+	// Handle quota deduction
+	if err := vm.handleQuotaDeduction(ctx, header, versionID, result); err != nil {
+		return err
+	}
+
+	// Update version status to Available
+	version.Status = types.DatasetVersionStateAvailable
+	if err := vm.versionRepo.Update(ctx, vm.db, version); err != nil {
+		return NewErrInternal(err)
+	}
+
+	return nil
+}
+
+// getDatasetAndVersion retrieves dataset and version with ownership validation
+func (vm *versionManager) getDatasetAndVersion(
+	ctx context.Context,
+	header *pbcommon.Header,
+	datasetID types.UUID,
+	versionID types.UUID,
+) (*api.Dataset, *api.DatasetVersion, error) {
+	// Get dataset to check ownership and permissions
+	dataset, err := vm.datasetRepo.GetByID(ctx, vm.db, datasetID)
+	if err != nil {
+		return nil, nil, NewErrNotFound("dataset", datasetID.String())
+	}
+
+	// Check ownership - user must be the owner of the dataset
+	if dataset.OwnerID != header.User.Id {
+		return nil, nil, NewErrPermissionDenied(
+			"user is not the owner of this dataset",
+			fmt.Sprintf("%d", header.User.Id),
+		)
+	}
+
+	// Get version to check status
+	version, err := vm.versionRepo.GetByID(ctx, vm.db, versionID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil, NewErrNotFound("version", versionID.String())
+		}
+		return nil, nil, NewErrInternal(fmt.Errorf("failed to get version: %w", err))
+	}
+
+	// Verify that the version belongs to the dataset
+	if version.DatasetID != datasetID {
+		return nil, nil, NewErrValidation("version", "version does not belong to the specified dataset")
+	}
+
+	return dataset, version, nil
+}
+
+// isVersionInFinalState checks if a version is already in a final state
+func (vm *versionManager) isVersionInFinalState(version *api.DatasetVersion) bool {
+	return version.Status == types.DatasetVersionStateAvailable ||
+		version.Status == types.DatasetVersionStateCompleteFailed
+}
+
+// setVersionStatusToCompleting updates the version status to completing
+func (vm *versionManager) setVersionStatusToCompleting(ctx context.Context, version *api.DatasetVersion) error {
+	// Set version status to completing
+	// TODO: wy 卡在completing状态，依靠failover恢复
+	version.Status = types.DatasetVersionStateCompleting
+	if err := vm.versionRepo.Update(ctx, vm.db, version); err != nil {
+		return NewErrInternal(fmt.Errorf("failed to update version status to completing: %w", err))
+	}
+	return nil
+}
+
+// handleWorkerCompletionFailure handles failures during worker completion
+func (vm *versionManager) handleWorkerCompletionFailure(
+	ctx context.Context,
+	logger *zap.SugaredLogger,
+	version *api.DatasetVersion,
+	err error,
+) error {
+	// Update version status on failure without transaction since we're only updating one table
+	version.Status = types.DatasetVersionStateCompleteFailed
+	if updateErr := vm.versionRepo.Update(ctx, vm.db, version); updateErr != nil {
+		logger.Warnf("Failed to update version status after complete failure: %v", updateErr)
+		return NewErrInternal(fmt.Errorf("failed to update version status: %w", updateErr))
+	}
+
+	return NewErrInternal(fmt.Errorf("failed to call worker complete version upload: %w", err))
+}
+
+// updateVersionInfoInTransaction updates version information in a transaction
+func (vm *versionManager) updateVersionInfoInTransaction(
+	ctx context.Context,
+	version *api.DatasetVersion,
+	result *workerclient.CompleteUploadResponse,
+) error {
+	// TODO: wy 系统卡在DatasetVersionStateQuotaPending状态依靠failover处理
+	// Update version information (including size) and status in a transaction
+	if txErr := vm.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Update version size and status to QuotaPending
+		version.TotalSizeBytes = &result.TotalSize
+		version.Status = types.DatasetVersionStateQuotaPending
+		version.StoragePath = result.SoftLink
+		if err := vm.versionRepo.Update(ctx, tx, version); err != nil {
+			return err
+		}
+
+		// Get version source and update storage path
+		versionSource, err := vm.versionSourceRepo.GetByID(ctx, tx, version.SourceID)
+		if err != nil {
+			return err
+		}
+		versionSource.FileStoragePath = result.StoragePath
+		return vm.versionSourceRepo.Update(ctx, tx, versionSource)
+	}); txErr != nil {
+		return NewErrInternal(txErr)
+	}
+	return nil
+}
+
+// handleQuotaDeduction handles quota deduction after version completion
+func (vm *versionManager) handleQuotaDeduction(
+	ctx context.Context,
+	header *pbcommon.Header,
+	versionID types.UUID,
+	result *workerclient.CompleteUploadResponse,
+) error {
+	// TODO: wy 调用quotamanager进行配额校正，retryhandler中一直retry直到成功，并更新数据库为available
+	if res, err := qmclient.QuotaDeduction(ctx, header, versionID, result.TotalSize, true); err != nil {
+		_ = res
+
+		return NewErrInternal(err)
+	}
 	return nil
 }
 
@@ -523,14 +913,19 @@ func (vm *versionManager) ShareVersion(
 		return nil, err
 	}
 
-	// TODO: wy check auth
+	// TODO: wy check auth, 目标project的status
 	_ = header
+
+	// 非可用状态版本不允许分享
+	if originalVersion.Status != types.DatasetVersionStateAvailable {
+		return nil, NewErrValidation("version", "version status is not available")
+	}
 
 	// Create new dataset based on the original one
 	newDataset := vm.createSharedDataset(originalDataset, options)
 
 	// Create new version based on the original one
-	newVersion := vm.createSharedVersion(newDataset.ID, originalVersion, options)
+	newVersion := vm.createSharedVersion(originalVersion, options)
 
 	// Use transaction to ensure data consistency, status to be QuotaPending
 	err = vm.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -545,6 +940,7 @@ func (vm *versionManager) ShareVersion(
 		}
 
 		// Create new version
+		newVersion.DatasetID = newDataset.ID
 		if err := vm.versionRepo.Create(ctx, tx, newVersion); err != nil {
 			if errors.Is(err, gorm.ErrDuplicatedKey) {
 				log.Errorf("Unique constraint violation when creating shared version: %v", err)
@@ -607,6 +1003,7 @@ func (vm *versionManager) createSharedDataset(
 ) *api.Dataset {
 	newDataset := &api.Dataset{
 		Name:           options.Name,
+		Description:    originalDataset.Description,
 		CreatorID:      originalDataset.CreatorID,
 		ClusterID:      originalDataset.ClusterID,
 		OrganizationID: originalDataset.OrganizationID,
@@ -635,6 +1032,7 @@ func (vm *versionManager) setDatasetOwnership(newDataset, originalDataset *api.D
 	switch options.ScopeType {
 	case types.OwnerTypeProject:
 		// 如果scope_type是project，需要复制项目ID和组织ID
+		newDataset.OwnerType = types.OwnerTypeProject
 		// scope_id应该是项目ID
 		if options.ScopeID != "" {
 			newDataset.ProjectID = types.MustParseUUID(options.ScopeID)
@@ -643,6 +1041,7 @@ func (vm *versionManager) setDatasetOwnership(newDataset, originalDataset *api.D
 		newDataset.OrganizationID = originalDataset.OrganizationID
 	case types.OwnerTypeOrganization:
 		// 如果scope_type是organization，需要复制组织ID
+		newDataset.OwnerType = types.OwnerTypeOrganization
 		// scope_id应该是组织ID
 		if options.ScopeID != "" {
 			newDataset.OrganizationID = types.MustParseUUID(options.ScopeID)
@@ -652,10 +1051,12 @@ func (vm *versionManager) setDatasetOwnership(newDataset, originalDataset *api.D
 	case types.OwnerTypePlatform:
 		// 如果scope_type是platform，需要复制平台ID
 		// 对于平台范围，组织ID和项目ID都设置为空
+		newDataset.OwnerType = types.OwnerTypePlatform
 		newDataset.OrganizationID = types.UUID{}
 		newDataset.ProjectID = types.UUID{}
 	default:
 		// 默认情况下，保持原数据集的组织ID和项目ID
+		newDataset.OwnerType = originalDataset.OwnerType
 		newDataset.OrganizationID = originalDataset.OrganizationID
 		newDataset.ProjectID = originalDataset.ProjectID
 	}
@@ -663,13 +1064,12 @@ func (vm *versionManager) setDatasetOwnership(newDataset, originalDataset *api.D
 
 // createSharedVersion creates a new version for sharing based on the original version and options
 func (vm *versionManager) createSharedVersion(
-	datasetID types.UUID,
 	originalVersion *api.DatasetVersion,
 	options *ShareVersionOptions,
 ) *api.DatasetVersion {
 	newVersion := &api.DatasetVersion{
-		DatasetID:      datasetID,
 		Name:           options.VersionName,
+		Description:    originalVersion.Description,
 		InputSizeBytes: originalVersion.InputSizeBytes,
 		Status:         types.DatasetVersionStateQuotaPending,
 		ImportMethod:   originalVersion.ImportMethod,
@@ -683,4 +1083,40 @@ func (vm *versionManager) createSharedVersion(
 	}
 
 	return newVersion
+}
+
+// GetDatasetVersionQuotaUsage 获取数据集版本配额使用情况
+func (vm *versionManager) GetDatasetVersionQuotaUsage(
+	ctx context.Context,
+	header *pbcommon.Header,
+) ([]*DatasetVersionQuotaUsage, error) {
+	_ = header
+	// Get versions with AVAILABLE and DELETING statuses along with dataset info
+	// TODO: wy 添加更多状态
+	statuses := []types.DatasetVersionState{
+		types.DatasetVersionStateAvailable,
+		types.DatasetVersionStateDeleting,
+	}
+
+	versionsWithDatasetInfo, err := vm.versionRepo.GetVersionsWithDatasetInfoByStatuses(ctx, vm.db, statuses)
+	if err != nil {
+		return nil, NewErrInternal(fmt.Errorf("failed to get versions with dataset info by statuses: %w", err))
+	}
+
+	// Convert to quota usage items
+	quotaUsages := make([]*DatasetVersionQuotaUsage, len(versionsWithDatasetInfo))
+	for i, versionWithDataset := range versionsWithDatasetInfo {
+		quotaUsages[i] = &DatasetVersionQuotaUsage{
+			DatasetID:      versionWithDataset.DatasetID,
+			VersionID:      versionWithDataset.VersionID,
+			OrganizationID: versionWithDataset.OrganizationID,
+			ProjectID:      versionWithDataset.ProjectID,
+			OwnerID:        versionWithDataset.OwnerID,
+			OwnerType:      versionWithDataset.OwnerType,
+			TotalSize:      versionWithDataset.TotalSizeBytes,
+			Status:         versionWithDataset.Status,
+		}
+	}
+
+	return quotaUsages, nil
 }

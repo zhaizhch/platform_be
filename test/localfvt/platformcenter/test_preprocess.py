@@ -1,5 +1,6 @@
 import pytest
 import uuid
+import json
 
 ORG_ID = "a1b2c3d4-e5f6-4890-abcd-ef1234567890"
 PROJECT_ID = "f6a7b8c9-d0e1-4f23-abcd-ef1234567890"
@@ -8,34 +9,10 @@ class TestPreprocessManager:
     """Preprocess Manager external RESTful API tests"""
 
     @pytest.mark.smoke
-    def test_get_preprocess_job_success(self, ctx, platform_auth_headers):
+    def test_basic_preprocess_job_success(self, ctx, platform_auth_headers):
         """Test getting a specific preprocess job successfully"""
         platformcenter = ctx.grpc_server("PlatformCenter")
         platformcenter.start()
-
-        # 准备测试数据
-        db = ctx.pgsql_database("PlatformPgsqlDB")
-        project_id="1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
-        dataset_id = str(uuid.uuid4())
-        version_id = str(uuid.uuid4())
-        target_version_id = str(uuid.uuid4())
-        cluster_id = str(uuid.uuid4())
-        organization_id = "f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
-        queue_id = str(uuid.uuid4())
-        job_id = str(uuid.uuid4())
-        
-        # 插入测试预处理任务数据
-        db.execute(
-            "INSERT INTO preprocess_job (id, name, created_at, updated_at, started_at, completed_at, "
-            "creator_id, cluster_id, organization_id, project_id, dataset_id, version_id, target_version_id, "
-            "status, category, format, purpose, computing_quota_item, queue_id, input_size_bytes, "
-            "total_size_bytes, job_status, preprocess_msg) "
-            "VALUES ('{}', 'test_preprocess_job', NOW(), NOW(), NOW(), NOW(), "
-            "1, '{}', '{}', '{}', '{}', '{}', '{}', "
-            "0, 'LLM_FT', 'ALPACA_FT', 'TRAINING', "
-            "'{{\"computing_resource_spec\": {{\"machine_model\": \"A100\", \"accelerator_count\": 8, \"cpu_cores\": 32, \"host_mem_mib\": 128000}}, \"replica\": 1, \"priority\": \"high\"}}', "
-            "'{}', 2147483648, 4294967296, 'COMPLETED', 'Preprocessing completed successfully')".format(
-                job_id, cluster_id, organization_id, project_id, dataset_id, version_id, target_version_id, queue_id), False)
 
         client = platformcenter.client(endpoint="restful")
 
@@ -48,21 +25,89 @@ class TestPreprocessManager:
             "Project-ID": PROJECT_ID,
         }
 
+
+        # 创建数据集请求
+        create_dataset_request = {
+            "dataset": {
+                "name": "TestDataset",
+                "source_name": "test_source",
+                "description": "This is a test dataset",
+                "category": "LLM_FT",
+                "format": "ALPACA_FT",
+                "purpose": "TRAINING",
+                "tags": {
+                    "environment": "test",
+                    "project": "dataset_test"
+                }
+            },
+            "version": {
+                "name": "v1.0",
+                "description": "Initial version",
+                "import_method": "UPLOAD",
+                "size": 1024000
+            }
+        }
+
+        # 禁止打印敏感信息
+        print_headers = {**headers, "Authorization": "Basic *********"}
+
+        # 打印格式化请求头
+        print("\nRequest Headers:")
+        print(json.dumps(print_headers, indent=4, ensure_ascii=False, sort_keys=True))
+
+        # 创建数据集
+        status, _, res_body = client.post("/api/v2/datasets", 
+                                        body=create_dataset_request, 
+                                        headers=headers)
+        
+        # 验证创建成功
+        assert status == 200
+        dataset_id = res_body.id
+        version_id = res_body.version_id
+        print(f"创建数据集成功: {res_body}")
+
+        queue_id = "58f715d3-7a89-700e-0c58-b44138324336"
+        # 创建预处理任务
+        create_request = {
+            "dataset_id": dataset_id,
+            "version_id": version_id,
+            "computing_quota": {
+                "computing_resource_spec": {
+                    "machine_model": "A100",
+                    "accelerator_count": 8,
+                    "cpu_cores": 32,
+                    "host_mem_mib": 128000
+                },
+                "replica": 1,
+                "priority": "high"
+            },
+            "queue_id": queue_id,
+            "size_bytes": 4096,
+            "version_name": "newversion",
+            "job_name": "preprocess"
+        }
+
+        # 创建预处理任务
+        status, _, res_body = client.post("/api/v2/datasets/preprocessing", 
+                                        headers=headers, 
+                                        body=json.dumps(create_request))
+        print(res_body)
+        assert status == 200
+        job_id = res_body.id
+        target_version_id = res_body.version_id
+
         # 获取特定预处理任务详情
         status, _, res_body = client.get("/api/v2/datasets/preprocessing/{}".format(job_id), 
                                        headers=headers)
         print("获取预处理任务详情结果: {}".format(res_body))
         assert status == 200
         assert res_body.preprocess_job_list_item.preprocess_id == job_id
-        assert res_body.preprocess_job_list_item.name == "test_preprocess_job"
-        assert res_body.preprocess_job_list_item.status == "Init"
+        assert res_body.preprocess_job_list_item.name == "preprocess"
+        assert res_body.preprocess_job_list_item.status == "Pending"
         assert res_body.category == "LLM_FT"
         assert res_body.format == "ALPACA_FT"
         assert res_body.preprocess_job_list_item.creator_id == "1"
-        assert res_body.preprocess_job_list_item.estimated_size_bytes == "2147483648"
-        assert res_body.preprocess_job_list_item.actual_size_bytes == "4294967296"
-        assert res_body.job_status == "COMPLETED"
-        assert res_body.preprocess_msg == "Preprocessing completed successfully"
+        assert res_body.preprocess_job_list_item.estimated_size_bytes == "4096"
         # 验证计算资源配额项
         assert res_body.computing_quota is not None
         assert res_body.queue_id == queue_id
@@ -84,3 +129,43 @@ class TestPreprocessManager:
         print("获取格式错误的预处理任务详情结果: 状态码={}, 响应体={}".format(status, res_body))
         # 验证返回400状态码（错误的请求）
         assert status == 400
+
+        # 获取预处理任务列表
+        status, _, res_body = client.get("/api/v2/datasets/preprocessing", 
+                                       headers=headers)
+        print("获取预处理任务列表结果: {}".format(res_body))
+        assert status == 200
+        assert len(res_body.jobs) >= 1
+        assert int(res_body.paging.total) >= 1
+
+        # 统计预处理任务
+        status, _, res_body = client.get("/api/v2/datasets/preprocessing/statistic", 
+                                       headers=headers)
+        print("统计预处理任务结果: {}".format(res_body))
+        assert status == 200
+        assert int(res_body.stats.total) >= 1
+
+        # 批量取消预处理任务
+        cancel_request = {
+            "preprocess_id": [job_id]
+        }
+
+        status, _, res_body = client.post("/api/v2/datasets/preprocessing/cancel", 
+                                        headers=headers, 
+                                        body=json.dumps(cancel_request))
+        print("批量取消预处理任务结果: {}".format(res_body))
+        assert status == 200
+        assert res_body.all_success is True
+
+
+        # 批量删除预处理任务
+        # 将job_id作为查询参数直接放在URL中
+        delete_url = "/api/v2/datasets/preprocessing?preprocess_id={}".format(job_id)
+        
+        status, _, res_body = client.delete(delete_url, 
+                                          headers=headers)
+        print("批量删除预处理任务结果: {}".format(res_body))
+        print("状态码: {}".format(status))
+        assert status == 200
+        # 状态不满足，不支持删除
+        assert len(res_body.failures) >= 1

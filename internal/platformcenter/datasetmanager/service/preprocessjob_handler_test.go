@@ -36,6 +36,18 @@ func (m *MockPreprocessJobManager) CreatePreprocessJob(
 	return args.Get(0).(*business.JobCreationResult), args.Error(1)
 }
 
+// 添加缺失的方法
+func (m *MockPreprocessJobManager) CreatePreprocessJobWithVersion(
+	ctx context.Context,
+	req *business.PreprocessJobCreationRequest,
+) (*business.JobCreationResult, error) {
+	args := m.Called(ctx, req)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).(*business.JobCreationResult), args.Error(1)
+}
+
 func (m *MockPreprocessJobManager) GetPreprocessJob(
 	ctx context.Context,
 	header *commonpb.Header,
@@ -59,8 +71,10 @@ func (m *MockPreprocessJobManager) ListPreprocessJobs(
 
 func (m *MockPreprocessJobManager) BatchCancelPreprocess(
 	ctx context.Context,
+	header *commonpb.Header,
 	ids []types.UUID,
 ) (*api.BatchOperationResult, error) {
+	_ = header
 	args := m.Called(ctx, ids)
 	if args.Get(0) == nil {
 		return nil, args.Error(1)
@@ -70,8 +84,10 @@ func (m *MockPreprocessJobManager) BatchCancelPreprocess(
 
 func (m *MockPreprocessJobManager) BatchDeletePreprocess(
 	ctx context.Context,
+	header *commonpb.Header,
 	ids []types.UUID,
 ) (*api.BatchOperationResult, error) {
+	_ = header
 	args := m.Called(ctx, ids)
 	if args.Get(0) == nil {
 		return nil, args.Error(1)
@@ -81,11 +97,10 @@ func (m *MockPreprocessJobManager) BatchDeletePreprocess(
 
 func (m *MockPreprocessJobManager) CountPreprocessJobs(
 	ctx context.Context,
-	scopeType string,
-	scopeID string,
-) (map[string]int32, error) {
-	args := m.Called(ctx, scopeType, scopeID)
-	return args.Get(0).(map[string]int32), args.Error(1)
+	params *api.PreprocessCountParams,
+) (map[string]int64, error) {
+	args := m.Called(ctx, params)
+	return args.Get(0).(map[string]int64), args.Error(1)
 }
 
 type PreprocessJobHandlerSuite struct {
