@@ -79,18 +79,38 @@ type IAMClient interface {
 		scopeType types.OwnerType,
 	) (orgs, projs map[types.UUID]string, err error)
 
-	// GetNamesByUserIds 获取取用户ID列表对应的用户名称列表 （TODO - 还未讨论清楚）
+	// CheckQueueWithParentID 检查队列是否属于指定项目, 并返回队列名称
+	//
+	// 该接口用于获取当前用户在指定项目下的队列信息，包括队列名称。
+	//
+	// 参数：
+	// - ctx context.Context：上下文，用于传递请求信息和超时控制
+	// - h *common.Header：请求头信息，包含用户身份和组织上下文
+	// - project_id types.UUID：项目ID
+	// - queue_id types.UUID：队列ID
+	//
+	// 返回值：
+	// - queue_name string：队列名称
+	// - err error：获取失败时的错误信息
+	CheckQueueWithParentID(
+		ctx context.Context,
+		h *common.Header,
+		projectID types.UUID,
+		queueID types.UUID,
+	) (string, error)
+
+	// GetNamesByUserIDs 获取取用户ID列表对应的用户名称列表
 	//
 	// 该接口用于获取用户名称列表。（这是一个内部调用，不需要鉴权, 普通用户应该也可以查看共享资产的创建者名字）
 	//
 	// 参数：
 	// - ctx context.Context：上下文，用于传递请求信息和超时控制
-	// - userIds []int64：用户ID列表
+	// - userIDs []int64：用户ID列表
 	//
 	// 返回值：
 	// - names map[int64]string：所有用户ID和对应名称的映射
 	// - err error：获取失败时的错误信息
-	// GetNamesByUserIds(ctx context.Context, userIds []int64) (names map[int64]string, err error)
+	GetNamesByUserIDs(ctx context.Context, userIDs []int64) (names map[int64]string, err error)
 }
 
 // JobManagerClient Job & Quota Manager 服务客户端接口

@@ -2,14 +2,14 @@ package client
 
 import (
 	"context"
-	"fmt"
 
 	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
+	authz "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
+	apipm "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
@@ -18,77 +18,84 @@ import (
 
 // ModePermissions 定义模式权限结构
 type ModePermissions struct {
-	UserMode       string // 用户模式下的权限
-	ManagementMode string // 管理模式下的权限
+	UserMode        commonapi.PlatformPermission // 用户模式下的权限
+	ManagementMode  commonapi.PlatformPermission // 管理模式下的权限
+	FailOnNonActive bool
 }
 
 // 定义动作和IAM权限映射表，支持用户模式和管理模式的不同权限
 var actionToPermissionMap = map[string]ModePermissions{
 	"CreateTask": {
-		UserMode:       "ViewProjectMeta",
-		ManagementMode: "",
+		UserMode:        commonapi.PermissionUseQueueQuota,
+		ManagementMode:  0,
+		FailOnNonActive: true,
 	},
 	"ViewTask": {
-		UserMode:       "ViewProjectMeta",
-		ManagementMode: "ViewUserTask",
+		UserMode:       commonapi.PermissionViewProjectMeta,
+		ManagementMode: commonapi.PermissionViewUserTask,
 	},
 	"ModifyTask": {
-		UserMode:       "ViewProjectMeta",
-		ManagementMode: "",
+		UserMode:        commonapi.PermissionUseQueueQuota,
+		ManagementMode:  0,
+		FailOnNonActive: true,
 	},
 	"StartTask": {
-		UserMode:       "ViewProjectMeta",
-		ManagementMode: "",
+		UserMode:        commonapi.PermissionUseQueueQuota,
+		ManagementMode:  0,
+		FailOnNonActive: true,
 	},
 	"ScaleTask": {
-		UserMode:       "ViewProjectMeta",
-		ManagementMode: "",
+		UserMode:        commonapi.PermissionUseQueueQuota,
+		ManagementMode:  0,
+		FailOnNonActive: true,
 	},
 	"StopTask": {
-		UserMode:       "ViewProjectMeta",
-		ManagementMode: "OperateUserTask",
+		UserMode:       commonapi.PermissionViewProjectMeta,
+		ManagementMode: commonapi.PermissionOperateUserTask,
 	},
 	"DeleteTask": {
-		UserMode:       "ViewProjectMeta",
-		ManagementMode: "OperateUserTask",
+		UserMode:       commonapi.PermissionViewProjectMeta,
+		ManagementMode: commonapi.PermissionOperateUserTask,
 	},
 	"PublishTask": {
-		UserMode:       "ViewProjectMeta",
-		ManagementMode: "",
+		UserMode:        commonapi.PermissionViewProjectMeta,
+		ManagementMode:  0,
+		FailOnNonActive: true,
 	},
 	"CreateService": {
-		UserMode:       "CreateSharedInferenceService",
-		ManagementMode: "",
+		UserMode:        commonapi.PermissionCreateSharedInferenceService,
+		ManagementMode:  0,
+		FailOnNonActive: true,
 	},
 	"ViewService": {
-		UserMode:       "ViewSharedInferenceService",
-		ManagementMode: "ViewSharedInferenceService",
+		UserMode:       commonapi.PermissionViewSharedInferenceService,
+		ManagementMode: commonapi.PermissionViewSharedInferenceService,
 	},
 	"ModifyService": {
-		UserMode:       "",
-		ManagementMode: "ModifySharedInferenceServiceMeta",
+		UserMode:       0,
+		ManagementMode: commonapi.PermissionModifySharedInferenceServiceMeta,
 	},
 	"DeleteService": {
-		UserMode:       "",
-		ManagementMode: "DeleteSharedInferenceService",
+		UserMode:       0,
+		ManagementMode: commonapi.PermissionDeleteSharedInferenceService,
 	},
 }
 
 // getPermissionForAction 根据动作和模式获取对应权限
 // 返回值：
-// - string：对应的权限名称，如果动作不存在则返回空字符串
-// - bool：是否找到对应的动作权限配置
-func getPermissionForAction(action string, inManagementMode bool) (string, bool) {
+// - commonapi.PlatformPermission：对应的权限名称，如果动作不存在则返回0
+// - bool：是否校验组织单元的active状态
+func getPermissionForAction(action string, inManagementMode bool) (commonapi.PlatformPermission, bool) {
 	permissions, exists := actionToPermissionMap[action]
 	if !exists {
-		return "", false
+		return 0, false
 	}
 
 	if inManagementMode {
-		return permissions.ManagementMode, true
+		return permissions.ManagementMode, permissions.FailOnNonActive
 	}
 
-	return permissions.UserMode, true
+	return permissions.UserMode, permissions.FailOnNonActive
 }
 
 // CheckAuth 检查用户在当前组织单元中对指定操作的权限
@@ -100,22 +107,76 @@ func getPermissionForAction(action string, inManagementMode bool) (string, bool)
 // 参数：
 // - ctx context.Context：上下文，用于传递请求信息和超时控制
 // - h *common.Header：请求头信息，包含用户身份和组织上下文
+// - db *gorm.DB：数据库实例
 // - action string：要检查的操作名称（如 "CreateTask", "ViewTask", "DeleteTask"）
 // - queueID *types.UUID：队列ID，不空时检查队列级别权限
 //
 // 返回值：
 // - error：如果用户有权限则返回 nil；如果无权限或检查失败则返回相应错误
-func CheckAuth(ctx context.Context, h *common.Header, action string, queueID *types.UUID) error {
+func CheckAuth(ctx context.Context, h *common.Header, db *gorm.DB, action string, queueID *types.UUID) error {
 	// 根据动作和模式获取对应的权限
-	permission, exists := getPermissionForAction(action, h.Context.InManagementMode)
-	if !exists {
-		// 如果找不到对应的权限配置，返回错误
-		return errors.NewRPCError(codes.UnknownInternalError, fmt.Sprintf("not found the permission for %s", action))
+	mode := h.GetContext().InManagementMode
+	permission, failOnNonActive := getPermissionForAction(action, mode)
+	if permission == 0 {
+		// 如果权限为0，则权限验证错误
+		return errors.NewRPCErrorf(codes.PermissionDenied,
+			"the operation  %s is not supported in this mode (management = %v)", action, mode)
 	}
 
-	// TODO - 调用IAM的接口验证权限，并在需要时转换错误返回
-	// 这里应该调用实际的IAM服务来验证用户是否具有指定的权限
-	_, _, _ = ctx, queueID, permission // 暂时忽略权限参数，等待实际实现
+	logger := trace.GetLogger(ctx)
+	// 构建权限验证项
+	permissions := make([]authz.VerifyPermissionItem, 0)
+
+	// 如果提供了队列ID，则检查队列级别的权限
+	if queueID != nil && !queueID.IsEmpty() {
+		logger.Debugf("[AuthManager] verify permission on Queue %s", queueID)
+		permissions = append(permissions, authz.VerifyPermissionItem{
+			OrgUnit: apipm.OrgUnit{
+				Type: commonapi.Queue,
+				ID:   *queueID,
+			},
+			PermissionIDs: []int64{commonapi.PermissionIDMap[permission]},
+		})
+	} else {
+		// 否则检查项目或组织级别的权限
+		context := h.GetContext()
+
+		// 如果提供了项目ID，则检查项目级别的权限
+		if context.GetProjectId() != "" {
+			projectID := types.MustParseUUID(context.GetProjectId())
+			logger.Debugf("[AuthManager] verify permission on Project %s", projectID)
+			permissions = append(permissions, authz.VerifyPermissionItem{
+				OrgUnit: apipm.OrgUnit{
+					Type: commonapi.Project,
+					ID:   projectID,
+				},
+				PermissionIDs: []int64{commonapi.PermissionIDMap[permission]},
+			})
+		} else {
+			// 如果都没有提供，则检查平台级别的权限
+			return errors.NewRPCErrorf(codes.PermissionDenied,
+				"the operation  %s is not supported in non-project scope (management = %v)", action, mode)
+		}
+	}
+
+	// 调用IAM的接口验证权限
+	hasPermission, lackedItems, err := authz.VerifyPermissions(db, h.GetUser().Id, permissions, mode, failOnNonActive)
+	if err != nil {
+		return errors.NewRPCErrorf(codes.PermissionDenied, "failed to verify permissions: %v", err)
+	}
+
+	// 如果没有权限，返回相应的错误
+	if !hasPermission {
+		if len(lackedItems) > 0 {
+			lackedItem := lackedItems[0]
+			return errors.NewRPCErrorf(codes.PermissionDenied,
+				"user lacks permission %s on %s %s",
+				lackedItem.PermissionNames[0], lackedItem.OrgUnit.Type, lackedItem.OrgUnit.ID)
+		}
+		return errors.NewRPCError(codes.PermissionDenied, "user lacks required permissions")
+	}
+
+	logger.Debug("[AuthManager] verify permission successfully")
 	return nil
 }
 
@@ -138,101 +199,19 @@ func CheckPublishAuth(ctx context.Context, h *common.Header, action string, para
 	return nil
 }
 
-// collectProjectsFromChildren 从子节点中收集项目信息
-func collectProjectsFromChildren(children []*internalapi.OrgUnitInTree, projs map[types.UUID]string) {
-	const projectType = string(commonapi.Project)
-	for _, child := range children {
-		if child.Type == projectType {
-			projs[child.ID] = child.Name
-		}
-	}
-}
-
-// processOrganizationScope 处理组织模式下的数据收集
-func processOrganizationScope(
-	orgUnitTree []*internalapi.OrgUnitInTree,
-	h *common.Header,
-) (orgs, projs map[types.UUID]string, err error) {
-	currentOrgID := types.MustParseUUIDContainEmptyStr(h.Context.OrganizationId)
-	if currentOrgID.IsEmpty() {
-		return nil, nil, fmt.Errorf("organization ID is not provided in header context")
-	}
-
-	// 预分配容量
-	orgs = make(map[types.UUID]string, 1)
-	projs = make(map[types.UUID]string)
-
-	// 查找匹配的组织并收集其项目
-	for _, orgUnit := range orgUnitTree {
-		if orgUnit.ID == currentOrgID {
-			orgs[orgUnit.ID] = orgUnit.Name
-			collectProjectsFromChildren(orgUnit.Children, projs)
-			break
-		}
-	}
-
-	return orgs, projs, nil
-}
-
-// processPlatformScope 处理平台模式下的数据收集
-func processPlatformScope(orgUnitTree []*internalapi.OrgUnitInTree) (orgs, projs map[types.UUID]string) {
-	// 提前计算总项目数量以优化内存分配
-	totalProjects := 0
-	for _, orgUnit := range orgUnitTree {
-		totalProjects += len(orgUnit.Children)
-	}
-
-	// 预分配精确容量
-	orgs = make(map[types.UUID]string, len(orgUnitTree))
-	projs = make(map[types.UUID]string, totalProjects)
-
-	// 收集所有组织和项目
-	for _, orgUnit := range orgUnitTree {
-		orgs[orgUnit.ID] = orgUnit.Name
-		collectProjectsFromChildren(orgUnit.Children, projs)
-	}
-
-	return orgs, projs
-}
-
-// GetOrgUnitUserTree 获取用户或管理员模式下的组织单元树结构
-//
-// 该接口用于获取当前用户在用户或管理员模式下可见的组织和项目信息。
-// 返回的数据仅包含用户有权限访问的组织和项目，遵循最小权限原则。
-//
-// 参数：
-// - ctx context.Context：上下文，用于传递请求信息和超时控制
-// - h *common.Header：请求头信息，包含用户身份和组织上下文
-// - scopeType types.OwnerType：指定获取组织信息范围
-//
-// 返回值：
-// - orgs map[types.UUID]string：组织ID到组织名称的映射
-// - projs map[types.UUID]string：项目ID到项目名称的映射
-// - err error：获取失败时的错误信息
-func GetOrgUnitUserTree(
-	ctx context.Context,
-	h *common.Header,
-	db *gorm.DB,
-	scopeType types.OwnerType,
-) (orgs, projs map[types.UUID]string, err error) {
-	if db == nil || h == nil || h.User == nil || h.Context == nil {
-		return nil, nil, fmt.Errorf("input parameters are invalid")
-	}
-
+// GetNamesByUserIDs 根据用户ID列表获取用户名称
+func GetNamesByUserIDs(ctx context.Context, db *gorm.DB, userIDs []int64) (names map[int64]string, err error) {
 	logger := trace.GetLogger(ctx)
-	logger.Debug("fetch OrgUnit tree from project manager")
-
-	orgUnitTree, err := internalapi.GetUserLocatedOrgUnitTree(db, h.User.Id, true, false, h.Context.InManagementMode)
+	logger.Debugf("[AuthManager] fetch names on User IDs: %v", userIDs)
+	result, err := authz.GetUsersSimplifiedInfo(db, userIDs, false)
 	if err != nil {
-		logger.Errorf("failed to fetch OrgUnit tree: %v", err)
-		return nil, nil, err
+		logger.Errorf("[AuthManager] failed to fetch names on User: %v", err)
+		return nil, err
 	}
 
-	// 根据scopeType决定处理逻辑
-	if scopeType == types.OwnerTypeOrganization {
-		return processOrganizationScope(orgUnitTree, h)
+	names = make(map[int64]string)
+	for _, user := range result {
+		names[user.ID] = user.DisplayName
 	}
-
-	orgs, projs = processPlatformScope(orgUnitTree)
-	return orgs, projs, nil
+	return names, err
 }

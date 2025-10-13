@@ -162,6 +162,7 @@ type ServingTaskInfo struct {
 	OngoingStatus   int32      `gorm:"column:ongoing_status"        json:"ongoing_status"`       // 操作中状态
 	// 下面字段为查询的冗余字段，查询时填充
 	QueueID      types.UUID `gorm:"-"                            json:"queue_id"`      // 队列ID（从resources JSON中提取，查询时填充）
+	QueueName    string     `gorm:"-"                            json:"queue_name"`    // 队列名字（从resources JSON中提取，查询时填充）
 	Priority     string     `gorm:"-"                            json:"priority"`      // 任务优先级（从resources JSON中提取，查询时填充）
 	HealthStatus int32      `gorm:"-"                            json:"health_status"` // 健康状态（从infer_serving_instances表关联查询获取）
 }
@@ -269,8 +270,9 @@ func (s *ServingScaleInfo) IsZero() bool {
 
 // ServingResourceDemand 服务资源需求定义
 type ServingResourceDemand struct {
-	QueueID  types.UUID `json:"queue_id"`
-	Priority string     `json:"priority"`
+	QueueID   types.UUID `json:"queue_id"`
+	QueueName string     `json:"queue_name"`
+	Priority  string     `json:"priority"`
 	// 只会有一个不为 nil
 	Resource *InstanceResourceDemand   `json:"resource,omitempty"`
 	Roleset  *PDInstanceResourceDemand `json:"roleset,omitempty"`

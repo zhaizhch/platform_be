@@ -43,6 +43,17 @@ type FakeExternalClient struct {
 	ModelInfo     *api.ModelInfo // GetModelAndRevision 返回的模型信息
 	GetModelError error          // GetModelAndRevision 返回的错误
 
+	// CheckQueueWithParentID 相关配置
+	CheckQueueWithParentIDResult string // CheckQueueWithParentID 返回的队列名称
+	CheckQueueWithParentIDError  error  // CheckQueueWithParentID 返回的错误
+
+	// StopJobs 相关配置
+	StopJobsError error // StopJobs 返回的错误
+
+	// GetNamesByUserIDs 相关配置
+	GetNamesByUserIDsResult map[int64]string // GetNamesByUserIDs 返回的结果
+	GetNamesByUserIDsError  error            // GetNamesByUserIDs 返回的错误
+
 	// 调用追踪（用于验证调用是否正确）
 	CheckAuthCalls                  []CheckAuthCall                  // CheckAuth 的调用记录
 	CheckPublishAuthCalls           []CheckPublishAuthCall           // CheckPublishAuth 的调用记录
@@ -53,6 +64,9 @@ type FakeExternalClient struct {
 	StopJobCalls                    []StopJobCall                    // StopJob 的调用记录
 	GetModelCalls                   []GetModelCall                   // GetModelAndRevision 的调用记录
 	GetAcceleratorResourceMetaCalls []GetAcceleratorResourceMetaCall // GetAcceleratorResourceMeta 的调用记录
+	CheckQueueWithParentIDCalls     []CheckQueueWithParentIDCall     // CheckQueueWithParentID 的调用记录
+	StopJobsCalls                   []StopJobsCall                   // StopJobs 的调用记录
+	GetNamesByUserIDsCalls          []GetNamesByUserIDsCall          // GetNamesByUserIDs 的调用记录
 }
 
 // CheckAuthCall 调用记录结构体定义
@@ -119,6 +133,24 @@ type GetAcceleratorResourceMetaCall struct {
 	MachineModel string
 }
 
+// CheckQueueWithParentIDCall 调用记录结构体定义
+type CheckQueueWithParentIDCall struct {
+	Header    *common.Header
+	ProjectID types.UUID
+	QueueID   types.UUID
+}
+
+// StopJobsCall 调用记录结构体定义
+type StopJobsCall struct {
+	Header *common.Header
+	JobReq *pb.StopJobsRequest
+}
+
+// GetNamesByUserIDsCall 调用记录结构体定义
+type GetNamesByUserIDsCall struct {
+	UserIDs []int64
+}
+
 // NewFakeExternalClient 创建新的 Fake 外部服务客户端实例
 //
 // 返回一个用于测试的 Fake 客户端，可以通过配置其字段来控制各种测试场景。
@@ -147,6 +179,7 @@ func NewFakeExternalClient() *FakeExternalClient {
 			Type:       "LLM",
 			ServedName: "Qwen3-32B",
 		},
+		GetNamesByUserIDsResult: make(map[int64]string), // 初始化GetNamesByUserIDsResult
 
 		// 初始化调用记录切片
 		CheckAuthCalls:                  make([]CheckAuthCall, 0),
@@ -158,6 +191,9 @@ func NewFakeExternalClient() *FakeExternalClient {
 		StopJobCalls:                    make([]StopJobCall, 0),
 		GetModelCalls:                   make([]GetModelCall, 0),
 		GetAcceleratorResourceMetaCalls: make([]GetAcceleratorResourceMetaCall, 0),
+		CheckQueueWithParentIDCalls:     make([]CheckQueueWithParentIDCall, 0),
+		StopJobsCalls:                   make([]StopJobsCall, 0),
+		GetNamesByUserIDsCalls:          make([]GetNamesByUserIDsCall, 0),
 	}
 }
 
@@ -222,6 +258,28 @@ func (f *FakeExternalClient) GetOrgUnitUserTree(
 	}
 
 	return f.UserTreeOrgs, f.UserTreeProjs, nil
+}
+
+// CheckQueueWithParentID 检查队列是否属于指定项目（Fake 实现）
+func (f *FakeExternalClient) CheckQueueWithParentID(
+	_ context.Context,
+	h *common.Header,
+	projectID types.UUID,
+	queueID types.UUID,
+) (string, error) {
+	// 记录调用
+	f.CheckQueueWithParentIDCalls = append(f.CheckQueueWithParentIDCalls, CheckQueueWithParentIDCall{
+		Header:    h,
+		ProjectID: projectID,
+		QueueID:   queueID,
+	})
+
+	// 返回配置的错误或结果
+	if f.CheckQueueWithParentIDError != nil {
+		return "", f.CheckQueueWithParentIDError
+	}
+
+	return f.CheckQueueWithParentIDResult, nil
 }
 
 // ===========================================
@@ -325,6 +383,28 @@ func (f *FakeExternalClient) StopJob(
 	return nil
 }
 
+// StopJobs 停止任务（Fake 实现）
+func (f *FakeExternalClient) StopJobs(
+	_ context.Context,
+	h *common.Header,
+	jobReq *pb.StopJobsRequest,
+) (*common.BatchResponse, error) {
+	// 记录调用
+	f.StopJobsCalls = append(f.StopJobsCalls, StopJobsCall{
+		Header: h,
+		JobReq: jobReq,
+	})
+
+	// 返回配置的错误
+	if f.StopJobsError != nil {
+		return nil, f.StopJobsError
+	}
+
+	return &common.BatchResponse{
+		SucceededIds: jobReq.Ids,
+	}, nil
+}
+
 // ScaleJob 扩缩容任务（Fake 实现）
 func (f *FakeExternalClient) ScaleJob(
 	_ context.Context,
@@ -365,6 +445,34 @@ func (f *FakeExternalClient) GetModelAndRevision(
 	return f.ModelInfo, nil
 }
 
+// GetNamesByUserIDs 获取用户ID列表对应的用户名称列表（Fake 实现）
+func (f *FakeExternalClient) GetNamesByUserIDs(
+	_ context.Context,
+	userIDs []int64,
+) (map[int64]string, error) {
+	// 记录调用
+	f.GetNamesByUserIDsCalls = append(f.GetNamesByUserIDsCalls, GetNamesByUserIDsCall{
+		UserIDs: userIDs,
+	})
+
+	// 返回配置的错误或结果
+	if f.GetNamesByUserIDsError != nil {
+		return nil, f.GetNamesByUserIDsError
+	}
+
+	// 如果配置了返回结果，则返回配置的结果
+	if f.GetNamesByUserIDsResult != nil {
+		return f.GetNamesByUserIDsResult, nil
+	}
+
+	// 默认返回一些测试数据
+	result := make(map[int64]string)
+	for _, id := range userIDs {
+		result[id] = fmt.Sprintf("user_%d", id)
+	}
+	return result, nil
+}
+
 // ===========================================
 // 测试辅助方法
 // ===========================================
@@ -381,6 +489,12 @@ func (f *FakeExternalClient) Reset() {
 	f.PreCheckQuotaError = nil
 	f.SubmitJobError = nil
 	f.GetModelError = nil
+	f.CheckQueueWithParentIDError = nil
+	f.StopJobsError = nil
+	f.GetNamesByUserIDsError = nil
+
+	// 重置结果配置
+	f.GetNamesByUserIDsResult = make(map[int64]string) // 重置GetNamesByUserIDsResult
 
 	// 清空调用记录
 	f.CheckAuthCalls = f.CheckAuthCalls[:0]
@@ -391,6 +505,9 @@ func (f *FakeExternalClient) Reset() {
 	f.StopJobCalls = f.StopJobCalls[:0]
 	f.GetModelCalls = f.GetModelCalls[:0]
 	f.GetAcceleratorResourceMetaCalls = f.GetAcceleratorResourceMetaCalls[:0]
+	f.CheckQueueWithParentIDCalls = f.CheckQueueWithParentIDCalls[:0]
+	f.StopJobsCalls = f.StopJobsCalls[:0]
+	f.GetNamesByUserIDsCalls = f.GetNamesByUserIDsCalls[:0]
 }
 
 // GetCallCount 获取指定方法的调用次数
@@ -420,6 +537,12 @@ func (f *FakeExternalClient) GetCallCount(method string) int {
 		return len(f.GetModelCalls)
 	case "GetAcceleratorResourceMeta":
 		return len(f.GetAcceleratorResourceMetaCalls)
+	case "CheckQueueWithParentID":
+		return len(f.CheckQueueWithParentIDCalls)
+	case "StopJobs":
+		return len(f.StopJobsCalls)
+	case "GetNamesByUserIDs":
+		return len(f.GetNamesByUserIDsCalls)
 	default:
 		return 0
 	}

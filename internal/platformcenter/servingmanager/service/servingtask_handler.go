@@ -35,11 +35,7 @@ func (s *Service) CreateServingTask(
 		return nil, err
 	}
 
-	userID, orgID, _, traceID := types.GetHeaderInfo(req.Header)
-	// FIXME: 临时处理，临时使用随机的orgID
-	if orgID.IsEmpty() {
-		req.Header.Context.OrganizationId = types.NewUUID().String()
-	}
+	userID, _, projID, traceID := types.GetHeaderInfo(req.Header)
 
 	task := buildServingTaskCreateParams(req)
 
@@ -53,7 +49,15 @@ func (s *Service) CreateServingTask(
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
 	// 2，对project/queue进行通用鉴权
-	err := s.client.CheckAuth(ctx, req.Header, "CreateTask", &task.Resources.QueueID)
+	queueID := task.Resources.QueueID
+	queueName, err := s.client.CheckQueueWithParentID(ctx, req.Header, projID, queueID)
+	if err != nil {
+		logger.Error(err)
+		return nil, errors.NewRPCErrorf(codes.ServingTaskFailedWithQueue, "failed to create serving task: %v", err)
+	}
+	task.Resources.QueueName = queueName
+
+	err = s.client.CheckAuth(ctx, req.Header, "CreateTask", &queueID)
 	if err != nil {
 		logger.Error(err)
 
@@ -108,7 +112,7 @@ func (s *Service) ListServingTask(
 
 	// 2，鉴权 (如果指定了项目，则需要先鉴权， 保证visible projects列表的正确性)
 	if !params.ProjectID.IsEmpty() {
-		err = s.client.CheckAuth(ctx, req.Header, "ViewTask", &params.ProjectID)
+		err = s.client.CheckAuth(ctx, req.Header, "ViewTask", nil)
 		if err != nil {
 			logger.Errorf("failed to check auth: %v", err)
 			return nil, err
@@ -309,7 +313,7 @@ func (s *Service) UpdateServingTask(
 		return nil, err
 	}
 
-	userID, _, _, traceID := types.GetHeaderInfo(req.Header)
+	userID, _, projID, traceID := types.GetHeaderInfo(req.Header)
 	// 设置trace id到上下文中
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 
@@ -334,15 +338,17 @@ func (s *Service) UpdateServingTask(
 		)
 	}
 	// 3，对project/queue进行通用操作鉴权
-	var queueID *types.UUID
-	if update.Resources != nil {
-		queueID = &update.Resources.QueueID
-	}
-
-	err = s.client.CheckAuth(ctx, req.Header, "ModifyTask", queueID)
+	queueID := update.Resources.QueueID
+	queueName, err := s.client.CheckQueueWithParentID(ctx, req.Header, projID, queueID)
 	if err != nil {
 		logger.Error(err)
+		return nil, errors.NewRPCErrorf(codes.ServingTaskFailedWithQueue, "failed to update serving task: %v", err)
+	}
+	update.Resources.QueueName = queueName
 
+	err = s.client.CheckAuth(ctx, req.Header, "ModifyTask", &queueID)
+	if err != nil {
+		logger.Error(err)
 		return nil, err
 	}
 	// 仅当任务处于未部署或部署失败时允许编辑

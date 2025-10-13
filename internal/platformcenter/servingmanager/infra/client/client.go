@@ -201,7 +201,7 @@ func (c *realExternalClient) CheckAuth(
 	queueID *types.UUID,
 ) error {
 	// 直接调用现有函数，不需要修改 iamclient 包
-	return CheckAuth(ctx, h, action, queueID)
+	return CheckAuth(ctx, h, c.db, action, queueID)
 }
 
 // CheckPublishAuth 检查用户发布权限
@@ -223,4 +223,22 @@ func (c *realExternalClient) GetOrgUnitUserTree(
 ) (orgs, projs map[types.UUID]string, err error) {
 	// 直接调用现有函数
 	return GetOrgUnitUserTree(ctx, h, c.db, scopeType)
+}
+
+// CheckQueueWithParentID 检查队列ID是否属于指定项目
+func (c *realExternalClient) CheckQueueWithParentID(
+	ctx context.Context,
+	h *common.Header,
+	projectID types.UUID,
+	queueID types.UUID,
+) (string, error) {
+	return CheckQueueWithParentID(ctx, h, c.db, projectID, queueID)
+}
+
+// GetNamesByUserIDs 获取用户ID对应的用户名
+func (c *realExternalClient) GetNamesByUserIDs(
+	ctx context.Context,
+	userIDs []int64,
+) (map[int64]string, error) {
+	return GetNamesByUserIDs(ctx, c.db, userIDs)
 }
