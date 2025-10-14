@@ -91,7 +91,7 @@ class MinioServer(instance.Instance, instance.Startable, instance.Resetable):
                 image=self._image,
                 name=self._container_name,
                 # remove=True,  # 容器停止后自动删除
-                ports={'9000/tcp': 9000, '9090/tcp': 9090},
+                ports={'9000/tcp': self._port, '9090/tcp': self._console_port},
                 tmpfs={'/data': 'size=128m'},  # 128MB内存临时存储
                 labels=labels, environment=envs, detach=True,
                 command='server /data --address ":9000" --console-address ":9090"')
