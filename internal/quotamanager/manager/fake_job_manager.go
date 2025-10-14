@@ -18,6 +18,14 @@ type FakeJobManager struct {
 	*mock.Mock
 }
 
+// UpdateJobForTest implements jobmanager.JobManagerServiceClient.
+func (f *FakeJobManager) UpdateJobForTest(_ context.Context,
+	_ *pbjob.UpdateJobForTestRequest,
+	_ ...grpc.CallOption,
+) (*emptypb.Empty, error) {
+	panic("unimplemented")
+}
+
 // DeleteWithScope implements jobmanager.JobManagerServiceClient.
 func (f *FakeJobManager) DeleteWithScope(ctx context.Context, //nolint // fake func
 	in *common.DeleteWithScopeRequest, //nolint // fake func

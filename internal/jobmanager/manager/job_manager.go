@@ -31,6 +31,8 @@ type (
 		// CompleteJob 完成任务，指k8s中的pods进入complete阶段，须完成一些处理事项
 		// jobFailed 为true，表示pod以Failed的状态结束执行；为false，表示pod正常结束执行
 		CompleteJob(ctx context.Context, job *domain.Job, jobFailed bool) error
+		// UpdateJobForTest 更新任务状态(测试用)
+		UpdateJobForTest(ctx context.Context, job *domain.Job, newState *domain.JobState, newReplicas *int32) error
 	}
 	// JobManager 任务管理器
 	JobManager struct {
@@ -168,6 +170,40 @@ func (j *JobManager) insertOperation(ctx context.Context, job *domain.Job, op *d
 		oldOp.Status.Phase = domain.OperationPhaseObsolete
 	}
 	operations.HandleJobOperation(op)
+	return nil
+}
+
+// UpdateJobForTest implements JobManagerInterface.
+func (j *JobManager) UpdateJobForTest(ctx context.Context,
+	job *domain.Job,
+	newState *domain.JobState,
+	newReplicas *int32,
+) error {
+	job.Lock.Lock()
+	defer job.Lock.Unlock()
+
+	oldStatus := job.Status
+	if err := repo.DB().Transaction(func(tx *gorm.DB) error {
+		if newState != nil {
+			job.Status.State = *newState
+		}
+		if newReplicas != nil {
+			job.Status.ReadyReplicas = *newReplicas
+		}
+		if err := repo.JobRepo.UpdateJob(ctx, tx, job); err != nil {
+			return err
+		}
+		return nil
+	}); err != nil {
+		job.Status = oldStatus
+		return err
+	}
+	if newState != nil {
+		jmutil.NotifyJobStateAsync(j.MQ, job)
+	}
+	if newReplicas != nil {
+		jmutil.NotifyJobReplicasAsync(j.MQ, job)
+	}
 	return nil
 }
 

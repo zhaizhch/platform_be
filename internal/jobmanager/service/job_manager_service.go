@@ -171,4 +171,23 @@ func (j *JobManagerService) ScaleJob(ctx context.Context, req *pb.ScaleJobReques
 	return &emptypb.Empty{}, nil
 }
 
+// UpdateJobForTest implements jobmanager.JobManagerServiceServer.
+func (j *JobManagerService) UpdateJobForTest(ctx context.Context,
+	req *pb.UpdateJobForTestRequest,
+) (*emptypb.Empty, error) {
+	job := cache.GetJob(types.MustParseUUID(req.Id))
+	if job == nil {
+		zap.S().Errorf("UpdateJobForTest %s failed: job not found", job)
+		return nil, errors.NewRPCErrorf(codes.JobNotFound, "UpdateJobForTest %s failed: job not found", job)
+	}
+
+	var newJobState *domain.JobState
+	if req.JobState != nil {
+		tmpState := domain.JobState(req.JobState.String())
+		newJobState = &tmpState
+	}
+
+	return &emptypb.Empty{}, j.manager.UpdateJobForTest(ctx, job, newJobState, req.ReadyReplicas)
+}
+
 var _ internalpb.JobManagerServiceServer = new(JobManagerService)
