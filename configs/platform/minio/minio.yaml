@@ -1,0 +1,6 @@
+minio:
+  hostname: localhost
+  port: 9000
+  consolePort: 9090
+  username: admin
+  password: your_secure_password

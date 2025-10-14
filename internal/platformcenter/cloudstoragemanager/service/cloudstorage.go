@@ -62,17 +62,17 @@ type CloudStorageManagerService struct {
 
 // NewService create a CloudStorageManagerService
 func NewService(comp components.PlatformComponents) (server.PlatformService, error) {
-	aeadkey := env.GetEnvAipilotAEADKey()
-	endpoint := env.GetEnvRequired(EnvKeyMinioEndpoint)
-	browserURL := env.GetEnvRequired(EnvKeyMinioBrowser)
-	minioRootUser := env.GetEnvRequired(EnvKeyMinioRootUser)
-	minioRootPasswd := env.GetEnvRequired("MINIO_ROOT_PASSWORD")
-	keybytes, err := base64.StdEncoding.DecodeString(aeadkey)
+	keybytes, err := base64.StdEncoding.DecodeString(env.GetEnvAipilotAEADKey())
 	if err != nil {
 		return nil, fmt.Errorf("invalid aes key, base64 decode key failed. error: %w", err)
 	}
 
-	offline, err := minio.New(endpoint, minioRootUser, minioRootPasswd).IsOffline()
+	minioConfig := comp.GetConfig().Minio
+
+	endpoint := fmt.Sprintf("%s:%d", minioConfig.Hostname, minioConfig.Port)
+	browserURL := fmt.Sprintf("http://%s:%d/browser", minioConfig.Hostname, minioConfig.ConsolePort)
+
+	offline, err := minio.New(endpoint, minioConfig.UserName, minioConfig.Password).IsOffline()
 	if err != nil {
 		return nil, fmt.Errorf("[%s] %w", endpoint, err)
 	} else if offline {
@@ -84,8 +84,8 @@ func NewService(comp components.PlatformComponents) (server.PlatformService, err
 		aeadkey:         keybytes,
 		endpoint:        endpoint,
 		consoleURL:      browserURL,
-		minioRootUser:   minioRootUser,
-		minioRootPasswd: minioRootPasswd,
+		minioRootUser:   minioConfig.UserName,
+		minioRootPasswd: minioConfig.Password,
 	}, nil
 }
 

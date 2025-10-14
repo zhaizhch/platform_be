@@ -104,6 +104,7 @@ type Configuration struct {
 	Image       ImageConfig       `mapstructure:"image"`
 	Train       TrainConfig       `mapstructure:"train"`
 	InferCenter InferCenterConfig `mapstructure:"infercenter"`
+	Minio       MinioConfig       `mapstructure:"minio"`
 }
 
 // Config is the global Configuration of the app.
@@ -161,4 +162,13 @@ type InferCenterConfig struct {
 		RenewDeadline time.Duration `mapstructure:"renewDeadline"`
 		RetryPeriod   time.Duration `mapstructure:"retryPeriod"`
 	} `mapstructure:"leaderElection"`
+}
+
+// MinioConfig minio配置
+type MinioConfig struct {
+	Hostname    string `mapstructure:"hostname"`
+	Port        int    `mapstructure:"port"`
+	ConsolePort int    `mapstructure:"consolePort"`
+	UserName    string `mapstructure:"username"`
+	Password    string `mapstructure:"password"`
 }

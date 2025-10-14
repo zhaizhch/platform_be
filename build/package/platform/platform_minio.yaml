@@ -7,6 +7,18 @@ meta:
   username: admin
   password: your_secure_password
   image: "hub.bjuci.io/library/minio:RELEASE.2025-04-22T22-12-26Z"
+  exposes:
+    client-conf:
+      kind: yaml-file
+      path: configs/minio/minio.yaml
+      content:
+        minio:
+          hostname: ${meta.hostname}
+          port: ${meta.port}
+          consolePort: ${meta.consolePort}
+          username: ${meta.username}
+          password: ${meta.password}
+
 localfvt:
   scope: session
   patches:
