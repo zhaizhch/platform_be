@@ -136,7 +136,7 @@ func (s *RestSvcTestSuite) TestCreateOrgUnit() {
 
 	_, gotErr := s.pmSrv.CreateOrgUnit(context.Background(), &pb.CreateOrgUnitRequest{
 		Header:      headerWithAdmin,
-		OrgUnitType: api.ORG_UNIT_TYPE_ORGANIZATIONS,
+		OrgUnitType: api.OrgUnitTypeOrganizations,
 		ParentId:    "",
 	})
 	s.Equal(nil, gotErr)
@@ -152,7 +152,7 @@ func (s *RestSvcTestSuite) TestCreateOrgUnit() {
 		{
 			request: &pb.CreateOrgUnitRequest{
 				Header:      headerWithAdmin,
-				OrgUnitType: api.ORG_UNIT_TYPE_PROJECTS,
+				OrgUnitType: api.OrgUnitTypeProjects,
 				ParentId:    s.organizationIDs[0].String(),
 			},
 			expectErrCode: nil,
@@ -161,7 +161,7 @@ func (s *RestSvcTestSuite) TestCreateOrgUnit() {
 		{
 			request: &pb.CreateOrgUnitRequest{
 				Header:      headerWithAdmin,
-				OrgUnitType: api.ORG_UNIT_TYPE_PROJECTS,
+				OrgUnitType: api.OrgUnitTypeProjects,
 				ParentId:    "",
 			},
 			expectErrCode: &codes.FailCreateProject,
@@ -271,7 +271,7 @@ func (s *RestSvcTestSuite) TestDelete() {
 		{
 			request: &pb.DeleteOrgUnitRequest{
 				Header:      headerWithAdmin,
-				OrgUnitType: api.ORG_UNIT_TYPE_ORGANIZATIONS,
+				OrgUnitType: api.OrgUnitTypeOrganizations,
 				OrgUnitId:   testDeleteOrganizations[0].ID.String(),
 			},
 			expectErrCode: nil,
@@ -279,7 +279,7 @@ func (s *RestSvcTestSuite) TestDelete() {
 		{
 			request: &pb.DeleteOrgUnitRequest{
 				Header:      headerWithAdmin,
-				OrgUnitType: api.ORG_UNIT_TYPE_ORGANIZATIONS,
+				OrgUnitType: api.OrgUnitTypeOrganizations,
 				OrgUnitId:   testDeleteOrganizations[1].ID.String(),
 			},
 			expectErrCode: nil,
@@ -287,7 +287,7 @@ func (s *RestSvcTestSuite) TestDelete() {
 		{
 			request: &pb.DeleteOrgUnitRequest{
 				Header:      headerWithAdmin,
-				OrgUnitType: api.ORG_UNIT_TYPE_ORGANIZATIONS,
+				OrgUnitType: api.OrgUnitTypeOrganizations,
 				OrgUnitId:   testDeleteOrganizations[2].ID.String(),
 			},
 			expectErrCode: &codes.FailDeleteOnStatusFailure,
@@ -295,7 +295,7 @@ func (s *RestSvcTestSuite) TestDelete() {
 		{
 			request: &pb.DeleteOrgUnitRequest{
 				Header:      headerWithAdmin,
-				OrgUnitType: api.ORG_UNIT_TYPE_PROJECTS,
+				OrgUnitType: api.OrgUnitTypeProjects,
 				OrgUnitId:   testDeleteProjects[0].ID.String(),
 			},
 			expectErrCode: nil,
@@ -303,7 +303,7 @@ func (s *RestSvcTestSuite) TestDelete() {
 		{
 			request: &pb.DeleteOrgUnitRequest{
 				Header:      headerWithAdmin,
-				OrgUnitType: api.ORG_UNIT_TYPE_PROJECTS,
+				OrgUnitType: api.OrgUnitTypeProjects,
 				OrgUnitId:   testDeleteProjects[1].ID.String(),
 			},
 			expectErrCode: nil,
@@ -311,7 +311,7 @@ func (s *RestSvcTestSuite) TestDelete() {
 		{
 			request: &pb.DeleteOrgUnitRequest{
 				Header:      headerWithAdmin,
-				OrgUnitType: api.ORG_UNIT_TYPE_PROJECTS,
+				OrgUnitType: api.OrgUnitTypeProjects,
 				OrgUnitId:   testDeleteProjects[2].ID.String(),
 			},
 			expectErrCode: &codes.FailDeleteOnStatusFailure,

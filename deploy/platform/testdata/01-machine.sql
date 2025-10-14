@@ -1,6 +1,6 @@
 -- 创建几条机型数据
 INSERT INTO physical_machine (cluster_id, machine_model, machine_count, accelerator_resource_name, accelerator_model, accelerator_count, cpu_cores, host_mem_mib, device_mem_gib, cpu_cores_limit, host_mem_mib_limit, creator_id, device_memory_name, device_memory_unit) VALUES
-('a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', 'A100-1', 2, 'nvidia.com/a100-1', 'A100', 8, 256, 65536, 40, 240, 65000, 1001, NULL, NULL),
+('a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', 'A100-1', 3, 'nvidia.com/a100-1', 'A100', 8, 256, 65536, 40, 240, 65000, 1001, NULL, NULL),
 ('a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', 'A100-2', 2, 'nvidia.com/a100-2', 'A100', 8, 512, 131072, 80, 480, 130000, 1001, NULL, NULL),
 ('a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', 'V100-1', 3, 'nvidia.com/gpu', 'V100', 8, 128, 32768, 32, 120, 32500, 1001, NULL, NULL);
 -- 创建quota_package数据
@@ -67,7 +67,7 @@ INSERT INTO quota_computing_item (id, quota_id, priority, machine_model, acceler
 ('018f4e7c-3c80-7000-8000-123456789001', '018f4e7c-3c4a-7000-8000-123456789001', 'high', 'A100-1', 8, 240, 64000, 1001),
 ('018f4e7c-3c81-7000-8000-123456789002', '018f4e7c-3c4a-7000-8000-123456789001', 'high', 'A100-2', 8, 480, 128000, 1001),
 ('018f4e7c-3c82-7000-8000-123456789003', '018f4e7c-3c4a-7000-8000-123456789001', 'high', 'V100-1', 12, 180, 48000, 1001),
-('018f4e7c-3c83-7000-8000-123456789004', '018f4e7c-3c4a-7000-8000-123456789001', 'guaranteed', 'A100-1', 16, 480, 128000, 1001),
+('018f4e7c-3c83-7000-8000-123456789004', '018f4e7c-3c4a-7000-8000-123456789001', 'guaranteed', 'A100-1', 24, 720, 192000, 1001),
 ('018f4e7c-3c84-7000-8000-123456789005', '018f4e7c-3c4a-7000-8000-123456789001', 'guaranteed', 'A100-2', 16, 960, 256000, 1001),
 ('018f4e7c-3c85-7000-8000-123456789006', '018f4e7c-3c4a-7000-8000-123456789001', 'guaranteed', 'V100-1', 24, 360, 96000, 1001),
 ('018f4e7c-3c86-7000-8000-123456789007', '018f4e7c-3c4a-7000-8000-123456789001', 'nonguaranteed', 'A100-1', 8, 240, 64000, 1001),
@@ -159,8 +159,8 @@ INSERT INTO quota_computing_item (id, quota_id, priority, machine_model, acceler
 -- 存储配额相关明细表
 INSERT INTO quota_storage_item (id, organization_id, project_id, user_id, storage_quota_gib, owner_type, owner_id, storage_quota_type, creator_id) VALUES
     -- 平台级别的存储配额
-('018f4e7c-3e00-7000-8000-123456789001', NULL, NULL, NULL, 10000, 'platform', '00000000-0000-0000-0000-000000000001', 'asset', 1001),
-('018f4e7c-3e01-7000-8000-123456789002', NULL, NULL, NULL, 5000, 'platform', '00000000-0000-0000-0000-000000000001', 'development', 1001),
+('018f4e7c-3e00-7000-8000-123456789001', NULL, NULL, NULL, 11000, 'platform', '00000000-0000-0000-0000-000000000001', 'asset', 1001),
+('018f4e7c-3e01-7000-8000-123456789002', NULL, NULL, NULL, 6000, 'platform', '00000000-0000-0000-0000-000000000001', 'development', 1001),
 ('018f4e7c-3e02-7000-8000-123456789003', NULL, NULL, NULL, 2000, 'platform', '00000000-0000-0000-0000-000000000001', 'asset_share', 1001),
 ('018f4e7c-3e03-7000-8000-123456789004', NULL, NULL, NULL, 1000, 'platform', '00000000-0000-0000-0000-000000000001', 'development_share', 1001),
 

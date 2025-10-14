@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"gitlab.bjuci.io/platform-be/internal/common/client"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
@@ -38,6 +39,7 @@ func (s *QueueHandlerTestSuite) SetupSuite() {
 	s.pmcManager = PMCManager{
 		pmDBModel:  dbmodelapiserver.NewDBModel(s.DB()),
 		pmcDBModel: dbmodel.NewDBModel(s.DB()),
+		qmcClient:  client.FakeQMInstance,
 	}
 }
 
@@ -60,7 +62,7 @@ func (s *QueueHandlerTestSuite) TestCreateDeleteQueue() {
 	}{
 		request: &pbcenter.CreateOrgUnitRequest{
 			Header:      headerWithAdmin,
-			OrgUnitType: api.ORG_UNIT_TYPE_ORGANIZATIONS,
+			OrgUnitType: api.OrgUnitTypeOrganizations,
 			Name:        "Test-org2",
 			OwnerId:     1,
 			Description: "Test org2",
@@ -83,7 +85,7 @@ func (s *QueueHandlerTestSuite) TestCreateDeleteQueue() {
 	}{
 		request: &pbcenter.CreateOrgUnitRequest{
 			Header:      headerWithAdmin,
-			OrgUnitType: api.ORG_UNIT_TYPE_PROJECTS,
+			OrgUnitType: api.OrgUnitTypeProjects,
 			Name:        "Test-org2-proj1",
 			OwnerId:     1,
 			ParentId:    orgID.String(),

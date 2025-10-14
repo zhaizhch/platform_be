@@ -104,7 +104,7 @@ func (s *PlatformPMService) CreateOrgUnit(
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
 
-	if request.OrgUnitType == api.ORG_UNIT_TYPE_PROJECTS {
+	if request.OrgUnitType == api.OrgUnitTypeProjects {
 		// when creating project, must specify parentId
 		if request.ParentId == "" {
 			logger.Errorf("failed to create project due to orgnizaiton id is not specified")
@@ -518,7 +518,7 @@ func validateMemberCount(req *pb.ManageMembersRequest) error {
 		// update member - only support add one once
 		return errors.New("only one member can be updated at a time")
 	case req.Operation == apicommon.AddMemberOperation &&
-		req.OrgUnitType == api.ORG_UNIT_TYPE_PROJECTS &&
+		req.OrgUnitType == api.OrgUnitTypeProjects &&
 		len(req.MemberRolesList) != 1:
 		// add member into project -  only support add one once
 		return errors.New("only one member can be added to project at a time")

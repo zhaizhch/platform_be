@@ -15,6 +15,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/projectmanager/dbmodel"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbcenter "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/projectmanager"
+	pbqm "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
 
 	"gorm.io/gorm"
 )
@@ -40,8 +41,6 @@ func (m *PMCManager) CreateQueue(
 	}
 	err := m.pmcDBModel.CreateQueue(&queue)
 	if err != nil {
-		// todo - call QM to delete the quota and volcano queue
-
 		logger.Errorf("failed to create queue %v: %s", queue, err)
 
 		if errors.Is(err, gorm.ErrDuplicatedKey) {
@@ -51,6 +50,33 @@ func (m *PMCManager) CreateQueue(
 		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
 			fmt.Sprintf("failed on create queue DB operations, detail: %s", err))
 	}
+	_, rpcErr := m.qmcClient.CreateQuota(ctx, &pbqm.CreateQuotaRequest{
+		Header: request.Header,
+		EntityQuota: &pbqm.EntityQuota{
+			EntityType: apicommon.Queue,
+			EntityId:   queue.ID.String(),
+			QuotaInfo: &pbcommon.QuotaInfo{
+				ComputingQuotaItemList: []*pbcommon.ComputingQuotaRequestItem{request.ComputingQuota},
+			},
+			ProjectId: request.ProjectId,
+		},
+	})
+	if rpcErr != nil {
+		logger.Errorf("failed to create quota for newly created queue: %s", rpcErr)
+
+		// delete the created queue
+		// TODO - lxj move the failed queue to async delete after that code is merged
+		retryCount := 0
+		for retryCount < 3 {
+			err := m.pmcDBModel.DeleteQueue(queue.ID)
+			if err == nil {
+				break
+			}
+			retryCount++
+		}
+		return nil, rpcErr
+	}
+
 	return &pbcommon.SuccessResponse{Id: queue.ID.String()}, nil
 }
 

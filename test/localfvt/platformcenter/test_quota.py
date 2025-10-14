@@ -25,10 +25,10 @@ class TestQuotaManager:
         status, _, res_body = client.get(f"/api/v2/quota?entity_type=platform", headers=basic_auth_header)
         assert status == 200
         assert vars(vars(res_body.quota.computing_quota_map)["A100-1"].priority_quota_map)["high"].accelerator_count == 8
-        assert vars(vars(res_body.quota.computing_quota_map)["A100-1"].priority_quota_map)["guaranteed"].accelerator_count == 16
+        assert vars(vars(res_body.quota.computing_quota_map)["A100-1"].priority_quota_map)["guaranteed"].accelerator_count == 24
         assert vars(vars(res_body.quota.computing_quota_map)["A100-1"].priority_quota_map)["nonguaranteed"].accelerator_count == 8
-        assert res_body.quota.storage_quota.development_quota.total_quota == "5000"
-        assert res_body.quota.storage_quota.asset_quota.total_quota == "10000"
+        assert res_body.quota.storage_quota.development_quota.total_quota == "6000"
+        assert res_body.quota.storage_quota.asset_quota.total_quota == "11000"
         # get queue's quota
         queue_id = "c3d4e5f6-a7b8-4901-cdef-345678901234"
         status, _, res_body = client.get(f"/api/v2/quota?entity_type=queue&entity_id={queue_id}", headers=basic_auth_header)

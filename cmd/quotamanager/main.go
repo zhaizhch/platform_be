@@ -2,6 +2,7 @@ package main
 
 import (
 	"flag"
+	"strconv"
 
 	"gitlab.bjuci.io/platform-be/internal/common/client"
 	"gitlab.bjuci.io/platform-be/internal/common/grpcdial"
@@ -13,6 +14,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/storagemanager/filesystem/local"
 	"gitlab.bjuci.io/platform-be/internal/storagemanager/filesystem/mock"
 	pbjob "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
+	pbqm "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
@@ -110,7 +112,18 @@ func main() {
 		args.FakeK8SClient,
 	)
 
-	pmcService, _ := pmcsrv.NewPMCService(quotaServer.GetComponents(), quotaServer.GetResourceClient())
+	conn, err = grpc.NewClient(
+		"localhost:"+strconv.Itoa(args.ServicePort),
+		grpcdial.GrpcDialOptions(grpcdial.SetGrpcDialOptionParams(timeout.InfinityTimeout))...)
+	if err != nil {
+		zap.S().Panic("failed to connect to internal quota manager controller with port %s: %v",
+			args.ServicePort, err)
+	}
+	qmcClient := pbqm.NewQuotaManagerServiceClient(conn)
+	pmcService, _ := pmcsrv.NewPMCService(quotaServer.GetComponents(),
+		quotaServer.GetResourceClient(),
+		qmcClient,
+	)
 
 	quotaServer.RegisterService(quotaService)
 	quotaServer.RegisterService(pmcService)

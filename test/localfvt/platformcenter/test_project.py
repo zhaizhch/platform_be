@@ -10,6 +10,7 @@ class TestProjectManager:
         """ Project Manager management portal related RESTful test """
         pmc = ctx.grpc_server("QuotaManagerServer")
         platformcenter = ctx.grpc_server("PlatformCenter")
+        jm = ctx.grpc_server("JobManagerServer")
         platformcenter.start()
         pmc.start()
 
@@ -26,10 +27,10 @@ class TestProjectManager:
             "computingQuotaItemList": [
                 {
                     "resourceSpec":{
-                        "machineModel":"A100",
+                        "machineModel":"A100-1",
                         "acceleratorCount":1,
                         "cpuCores":4,
-                        "hostMemMib": 8000
+                        "hostMemMib": 2000
                     },
                     "priority": "guaranteed"
                 }
@@ -92,10 +93,10 @@ class TestProjectManager:
                 {
                     "resourceSpec":
                     {
-                        "machineModel":"A100",
+                        "machineModel":"A100-1",
                         "acceleratorCount":1,
                         "cpuCores":1,
-                        "hostMemMib": 2000
+                        "hostMemMib": 1000
                     },
                     "priority": "guaranteed"
                 }
@@ -128,10 +129,10 @@ class TestProjectManager:
             "description": "test-org1-project1-queue1 in test-org1-project1",
             "computingQuota": {
                 "resourceSpec":{
-                    "machineModel":"fake-model",
+                    "machineModel":"A100-1",
                     "acceleratorCount":1,
                     "cpuCores":1,
-                    "hostMemMib": 2000
+                    "hostMemMib": 1000
                 },
                 "priority": "guaranteed"
             }
@@ -259,7 +260,9 @@ class TestProjectManager:
            "member_roles_list": [
                 {
                    "user_id": 2,
-                   "role_id_list": [6]
+                   "role_id_list": [6],
+                   "developmentQuota": 5,
+                   "assetQuota": 2
                 }
            ]
         }
@@ -280,7 +283,9 @@ class TestProjectManager:
            "member_roles_list": [
                 {
                    "user_id": 2,
-                   "role_id_list": [7,8]
+                   "role_id_list": [7,8],
+                   "developmentQuota": 6,
+                   "assetQuota": 4
                 }
            ]
         }

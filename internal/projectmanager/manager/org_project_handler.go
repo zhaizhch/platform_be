@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"time"
 
 	apicommon "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
@@ -16,8 +17,10 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/projectmanager/dbmodel"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbcenter "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/projectmanager"
+	pbqm "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/projectmanager"
 
+	"go.uber.org/zap"
 	"golang.org/x/exp/slices"
 	"gorm.io/gorm"
 )
@@ -31,59 +34,114 @@ func (m *PMCManager) CreateOrgUnit(
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
 
-	if request.OrgUnitType == api.ORG_UNIT_TYPE_ORGANIZATIONS {
-		// todo - call QM to create quota and volcano queue
-
-		// create organization in DB
-		organization := api.Organization{
-			Name:        request.Name,
-			Creator:     request.Header.User.Id,
-			Owner:       request.OwnerId,
-			Description: request.Description,
-			Status:      apicommon.ACTIVE,
-		}
-		err := m.pmcDBModel.CreateOrganization(&organization)
+	orgUnitID := ""
+	var err error
+	if request.OrgUnitType == api.OrgUnitTypeOrganizations {
+		orgUnitID, err = m.createOrganizationInDB(request, logger)
 		if err != nil {
-			// todo - call QM to delete the quota and volcano queue
-
-			logger.Errorf("failed to create organization %v: %s", organization, err)
-
-			if errors.Is(err, gorm.ErrDuplicatedKey) {
-				return nil, errorrpc.NewRPCError(codes.FailCreateOrganization, "same organization name already existed")
-			}
-
-			return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
-				fmt.Sprintf("failed on DB operations, detail: %s", err))
+			return nil, err
 		}
-		return &pbcommon.SuccessResponse{Id: organization.ID.String()}, nil
-
 	} else {
-		// todo - call QM to create quota and volcano queue
-
-		// create the project in DB
-		project := api.Project{
-			Name:           request.Name,
-			Creator:        request.Header.User.Id,
-			Owner:          request.OwnerId,
-			Description:    request.Description,
-			Status:         apicommon.ACTIVE,
-			OrganizationID: types.MustParseUUID(request.ParentId),
-		}
-		err := m.pmcDBModel.CreateProject(&project)
+		orgUnitID, err = m.createProjectInDB(request, logger)
 		if err != nil {
-			// todo - call QM to delete the quota and volcano queue
+			return nil, err
+		}
+	}
 
-			if errors.Is(err, gorm.ErrDuplicatedKey) {
-				return nil, errorrpc.NewRPCError(codes.FailCreateProject,
-					fmt.Sprintf("same project name already existed in the organization %v", project.OrganizationID))
-			}
+	createQuotaReq := &pbqm.CreateQuotaRequest{
+		Header:      request.Header,
+		EntityQuota: buildEntityQuota(request, orgUnitID),
+	}
 
-			return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
-				fmt.Sprintf("failed on DB operations, detail: %s", err))
+	rpcErr := m.callQMCreateQuota(ctx, createQuotaReq, logger)
+	if rpcErr != nil {
+		return nil, rpcErr
+	}
+
+	return &pbcommon.SuccessResponse{Id: orgUnitID}, nil
+}
+
+func (m *PMCManager) createOrganizationInDB(
+	request *pbcenter.CreateOrgUnitRequest,
+	logger *zap.SugaredLogger,
+) (string, error) {
+	// create organization in DB
+	organization := api.Organization{
+		Name:        request.Name,
+		Creator:     request.Header.User.Id,
+		Owner:       request.OwnerId,
+		Description: request.Description,
+		Status:      apicommon.ACTIVE,
+	}
+	err := m.pmcDBModel.CreateOrganization(&organization)
+	if err != nil {
+		logger.Errorf("failed to create organization %v: %s", organization, err)
+		if errors.Is(err, gorm.ErrDuplicatedKey) {
+			return "", errorrpc.NewRPCError(codes.FailCreateOrganization, "same organization name already existed")
 		}
 
-		return &pbcommon.SuccessResponse{Id: project.ID.String()}, nil
+		return "", errorrpc.NewRPCError(codes.FailOnDBOperations,
+			fmt.Sprintf("failed on DB operations, detail: %s", err))
 	}
+	return organization.ID.String(), nil
+}
+
+func (m *PMCManager) createProjectInDB(
+	request *pbcenter.CreateOrgUnitRequest,
+	logger *zap.SugaredLogger,
+) (string, error) {
+	// create the project in DB
+	project := api.Project{
+		Name:           request.Name,
+		Creator:        request.Header.User.Id,
+		Owner:          request.OwnerId,
+		Description:    request.Description,
+		Status:         apicommon.ACTIVE,
+		OrganizationID: types.MustParseUUID(request.ParentId),
+	}
+	err := m.pmcDBModel.CreateProject(&project)
+	if err != nil {
+		logger.Errorf("failed to create project %v: %s", project, err)
+		if errors.Is(err, gorm.ErrDuplicatedKey) {
+			return "", errorrpc.NewRPCError(codes.FailCreateProject,
+				fmt.Sprintf("same project name already existed in the organization %v", project.OrganizationID))
+		}
+
+		return "", errorrpc.NewRPCError(codes.FailOnDBOperations,
+			fmt.Sprintf("failed on DB operations, detail: %s", err))
+	}
+	return project.ID.String(), nil
+}
+
+func (m *PMCManager) callQMCreateQuota(
+	ctx context.Context,
+	request *pbqm.CreateQuotaRequest,
+	logger *zap.SugaredLogger,
+) error {
+	_, rpcErr := m.qmcClient.CreateQuota(ctx, request)
+	if rpcErr != nil {
+		logger.Errorf("failed to create quota for %s %s: %s",
+			request.EntityQuota.EntityType, request.EntityQuota.EntityId, rpcErr)
+
+		// delete the created organization / project
+		// TODO - lxj move the failed org-unit to async delete after that code is merged
+		retryCount := 0
+		var err error
+		for retryCount < 3 {
+			if request.EntityQuota.EntityType == apicommon.Organization {
+				err = m.pmcDBModel.DeleteOrganization(types.MustParseUUIDContainEmptyStr(request.EntityQuota.EntityId))
+			} else {
+				err = m.pmcDBModel.DeleteProject(types.MustParseUUIDContainEmptyStr(request.EntityQuota.EntityId))
+			}
+			if err == nil {
+				break
+			}
+			retryCount++
+			time.Sleep(time.Millisecond * 100)
+		}
+		return rpcErr
+	}
+	return nil
 }
 
 // DeleteOrgUnit delete an organization or project
@@ -95,7 +153,7 @@ func (m *PMCManager) DeleteOrgUnit(
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 
 	orgUnitID := types.MustParseUUID(request.OrgUnitId)
-	if request.OrgUnitType == api.ORG_UNIT_TYPE_ORGANIZATIONS {
+	if request.OrgUnitType == api.OrgUnitTypeOrganizations {
 		return m.DeleteOrganization(ctx, orgUnitID)
 	}
 	return m.DeleteProject(ctx, orgUnitID)
@@ -207,13 +265,12 @@ func (m *PMCManager) AddMembers(ctx context.Context, request *pbcenter.ManageMem
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
 
-	// todo lxj - call QM to add the storage quota firstly
-
 	orgUnitID := types.MustParseUUID(request.OrgUnitId)
 	failedUserIDs := make([]int64, 0, len(request.MemberRolesList))
 	addMemberParam := &dbmodel.AddMemberParam{}
 	orgUnitType := apicommon.Project
-	if request.OrgUnitType == api.ORG_UNIT_TYPE_ORGANIZATIONS {
+	orgUnitParentID := ""
+	if request.OrgUnitType == api.OrgUnitTypeOrganizations {
 		orgUnitType = apicommon.Organization
 	} else {
 		// get project's organization
@@ -229,6 +286,7 @@ func (m *PMCManager) AddMembers(ctx context.Context, request *pbcenter.ManageMem
 			AncestorOrgUnits: ancestorOrgUnits,
 			MemberStatus:     []string{apicommon.ACTIVE},
 		}
+		orgUnitParentID = ancestorOrgUnits[0].ID.String()
 	}
 	containUserErr := false
 	// add members one by one and record the failed users
@@ -250,8 +308,6 @@ func (m *PMCManager) AddMembers(ctx context.Context, request *pbcenter.ManageMem
 	}
 
 	if len(failedUserIDs) > 0 {
-		// todo lxj - call QM to remove the failed users' storage quota
-
 		// failed to add part users
 		if len(failedUserIDs) != len(request.MemberRolesList) {
 			if containUserErr {
@@ -279,6 +335,36 @@ func (m *PMCManager) AddMembers(ctx context.Context, request *pbcenter.ManageMem
 		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
 			"failed to add all users due to failed DB operation")
 	}
+
+	if orgUnitType == apicommon.Organization {
+		return &pbcommon.SuccessResponse{}, nil
+	}
+
+	// Call QM to add user's storage quota, currently only one user is supported
+	addMemberInfo := request.MemberRolesList[0]
+	_, rpcErr := m.qmcClient.SaveUserStorageQuota(ctx, &pbqm.UserStorageQuotaRequest{
+		Header:           request.Header,
+		UserStorageQuota: buildUserStorageQuota(request, orgUnitParentID),
+	})
+	if rpcErr != nil {
+		logger.Errorf("failed to create storage quota for newly added member %d in %s %v: %s",
+			addMemberInfo.UserId,
+			request.OrgUnitType,
+			request.OrgUnitId,
+			rpcErr)
+
+		retryCount := 0
+		for retryCount < 3 {
+			err := m.pmcDBModel.RemoveMember(orgUnitType, orgUnitID, addMemberInfo)
+			if err == nil {
+				break
+			}
+			retryCount++
+			time.Sleep(time.Millisecond * 100)
+		}
+		return nil, rpcErr
+	}
+
 	return &pbcommon.SuccessResponse{}, nil
 }
 
@@ -292,7 +378,7 @@ func (m *PMCManager) RemoveMembers(ctx context.Context, request *pbcenter.Manage
 	logger := trace.GetLogger(ctx)
 
 	orgUnitType := apicommon.Project
-	if request.OrgUnitType == api.ORG_UNIT_TYPE_ORGANIZATIONS {
+	if request.OrgUnitType == api.OrgUnitTypeOrganizations {
 		orgUnitType = apicommon.Organization
 	}
 
@@ -378,7 +464,7 @@ func (m *PMCManager) UpdateMember(ctx context.Context, request *pbcenter.ManageM
 
 	orgUnitID := types.MustParseUUID(request.OrgUnitId)
 	orgUnitType := apicommon.Project
-	if request.OrgUnitType == api.ORG_UNIT_TYPE_ORGANIZATIONS {
+	if request.OrgUnitType == api.OrgUnitTypeOrganizations {
 		orgUnitType = apicommon.Organization
 	}
 
@@ -398,8 +484,33 @@ func (m *PMCManager) UpdateMember(ctx context.Context, request *pbcenter.ManageM
 			fmt.Sprintf("failed on update member role DB operations: %s", err))
 	}
 
-	// todo - lxj call QM to update user's storage quota for project member update;
+	if orgUnitType == apicommon.Organization {
+		return &pbcommon.SuccessResponse{}, nil
+	}
+
+	// get project's organization
+	ancestorOrgUnits, err := internalapi.GetAncestorOrgUnits(m.pmDBModel.GetDB(), &internalapi.OrgUnit{
+		Type: apicommon.Project,
+		ID:   orgUnitID,
+	})
+	if err != nil {
+		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations, err.Error())
+	}
+
 	// if failed on quota update, returns related failure but do not rollback the updated roles anymore
+	_, err = m.qmcClient.SaveUserStorageQuota(ctx, &pbqm.UserStorageQuotaRequest{
+		Header:           request.Header,
+		UserStorageQuota: buildUserStorageQuota(request, ancestorOrgUnits[0].ID.String()),
+	})
+	if err != nil {
+		logger.Errorf("failed to update storage quota for updated member %d in %s %v: %s",
+			memberRole.UserId,
+			request.OrgUnitType,
+			request.OrgUnitId,
+			err)
+
+		return nil, err
+	}
 
 	return &pbcommon.SuccessResponse{}, nil
 }
@@ -504,13 +615,13 @@ func (m *PMCManager) UpdateOrgUnit(
 
 	var err error
 	switch request.OrgUnitType {
-	case api.ORG_UNIT_TYPE_ORGANIZATIONS:
+	case api.OrgUnitTypeOrganizations:
 		err = m.pmcDBModel.UpdateOrganization(types.MustParseUUIDContainEmptyStr(request.OrgUnitId),
 			map[dbmodel.OrgUnitCommonColumn]interface{}{
 				dbmodel.Owner:       request.OwnerId,
 				dbmodel.Description: request.Description,
 			})
-	case api.ORG_UNIT_TYPE_PROJECTS:
+	case api.OrgUnitTypeProjects:
 		err = m.pmcDBModel.UpdateProject(types.MustParseUUIDContainEmptyStr(request.OrgUnitId),
 			map[dbmodel.OrgUnitCommonColumn]interface{}{
 				dbmodel.Owner:       request.OwnerId,
