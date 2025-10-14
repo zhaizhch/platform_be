@@ -113,11 +113,30 @@ func (b *modelBusiness) CreateModel(
 		return nil, validateErr
 	}
 
-	// 2: 提取请求头信息
+	// 2: 提取请求头信息并验证模型名称在项目层面的唯一性
 	// 从上下文中提取用户认证信息，用于设置创建者ID等字段
 	header, ok := types.HeaderFromContext(ctx)
 	if !ok {
 		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
+	}
+	if header == nil || header.Context == nil {
+		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "missing user context information")
+	}
+
+	// 验证模型名称在项目层面的唯一性
+	projectID := header.Context.ProjectId
+	if projectID == "" {
+		return nil, commonerrors.NewRPCErrorf(
+			codes.InvalidArguments,
+			"project_id is required for model name uniqueness check",
+		)
+	}
+	if err := b.validateModelNameUniquenessInProject(ctx, projectID, req.ModelInfo.Name); err != nil {
+		return nil, commonerrors.NewRPCErrorf(
+			codes.ModelRepoModelNameAlreadyExists,
+			"model name already exists in project: %v",
+			err,
+		)
 	}
 
 	var response *api.CreateModelResponse
@@ -342,6 +361,13 @@ func (b *modelBusiness) createRevisionEntity(
 	revisionEntity.FileMountPath = &mountPath
 	trace.GetLogger(ctx).Debugf("Generated FileMountPath: %s", mountPath)
 
+	// 验证版本名称在模型内的唯一性
+	if revisionEntity.Name != "" {
+		if err := validateRevisionNameUniqueness(ctx, b.revisionRepo, b.db, modelID, revisionEntity.Name); err != nil {
+			return nil, err
+		}
+	}
+
 	// 创建版本源实体，用于记录版本的来源和状态信息
 	sourceEntity, err := b.createRevisionSource(req)
 	if err != nil {
@@ -469,6 +495,17 @@ func (b *modelBusiness) createRevisionSource(
 		// TODO 未指定版本时，获取最新的commit id作为版本号，需要调用worker的Python sdk获取
 		latestCommitID := "latestCommitId"
 		sourceEntity.SourceVersion = &latestCommitID
+	}
+
+	// 设置源网站和源模型ID（仅在下载方式时设置）
+	if req.RevisionInfo.ImportMethod == types.ImportMethodDownload && req.ModelInfo != nil {
+		if req.ModelInfo.SourceWebsite != "" {
+			sourceWebsite := string(req.ModelInfo.SourceWebsite)
+			sourceEntity.SourceWebsite = &sourceWebsite
+		}
+		if req.ModelInfo.SourceModelID != "" {
+			sourceEntity.SourceModelID = &req.ModelInfo.SourceModelID
+		}
 	}
 
 	// 根据导入方法设置初始状态和文件存储路径

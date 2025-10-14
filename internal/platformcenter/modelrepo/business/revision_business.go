@@ -86,7 +86,7 @@ func (b *modelRevisionBusiness) CreateModelRevision(
 
 	// 验证版本名称在模型内部唯一性
 	if req.Revision != nil && req.Revision.Name != "" {
-		if err := b.validateRevisionNameUniqueness(ctx, modelUUID, req.Revision.Name); err != nil {
+		if err := validateRevisionNameUniqueness(ctx, b.revisionRepo, b.db, modelUUID, req.Revision.Name); err != nil {
 			return nil, err
 		}
 	}
@@ -234,52 +234,6 @@ func (b *modelRevisionBusiness) CreateModelRevision(
 	return &api.CreateModelRevisionResponse{
 		RevisionID: entity.ID.String(),
 	}, nil
-}
-
-// validateRevisionNameUniqueness 验证版本名称在模型内部唯一性
-// 检查指定的版本名称是否已经存在于指定模型中
-//
-// 参数:
-//   - ctx: 上下文
-//   - modelID: 模型UUID
-//   - name: 要验证的版本名称
-//
-// 返回:
-//   - error: 名称已存在时的错误信息，验证通过时返回nil
-func (b *modelRevisionBusiness) validateRevisionNameUniqueness(
-	ctx context.Context,
-	modelID types.UUID,
-	name string,
-) error {
-	if name == "" {
-		return errors.NewRPCErrorf(codes.InvalidArguments, "revision name cannot be empty")
-	}
-
-	// 查询是否存在同名的版本
-	existingRevision, err := b.revisionRepo.GetModelRevisionByNameAndModelID(ctx, b.db, &modelID, name)
-	if err != nil {
-		// 如果是记录不存在的错误，说明名称可用
-		if stderrors.Is(err, interapi.ErrNotFound) {
-			return nil
-		}
-		// 其他数据库错误
-		return errors.NewRPCErrorf(
-			codes.ModelRepoFailOnDBOperations,
-			"failed to check revision name uniqueness: %v",
-			err,
-		)
-	}
-
-	// 如果找到了同名版本，返回错误
-	if existingRevision != nil {
-		return errors.NewRPCErrorf(
-			codes.ModelRepoRevisionNameAlreadyExists,
-			"revision name '%s' already exists in model",
-			name,
-		)
-	}
-
-	return nil
 }
 
 // generateMountPathFromModel 根据模型实体生成挂载路径
@@ -1041,6 +995,11 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 	// 如果请求中指定了新的版本名称或描述，使用新的值
 	if req.RevisionName != nil {
 		newRevision.Name = *req.RevisionName
+		// 验证新版本名称在目标模型中的唯一性
+		if err := validateRevisionNameUniqueness(ctx, b.revisionRepo, b.db, createdModel.ID, newRevision.Name); err != nil {
+			tx.Rollback()
+			return nil, err
+		}
 	}
 	if req.RevisionDescription != nil {
 		newRevision.Description = req.RevisionDescription
@@ -1313,7 +1272,7 @@ func (b *modelRevisionBusiness) createRevisionSourceFromRequest(
 	case types.ImportMethodManualUpload:
 		// 手动复制方式：使用 BuildUploadModelStoragePath
 		sourceEntity.FileStoragePath = BuildUploadModelStoragePath(sourceEntity.ID)
-		sourceEntity.Status = "SomeStatusFromTicketManagerFromCommon" // TODO update to ticket status
+		sourceEntity.Status = string(types.RevisionSourceStatusDownloading) // 暂时使用下载状态
 	}
 
 	// 设置版本信息

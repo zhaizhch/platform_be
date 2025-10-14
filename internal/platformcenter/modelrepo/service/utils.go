@@ -88,7 +88,7 @@ func convertPBSourceWebsiteToAPI(pbWebsite pb.SourceWebsite) api.SourceWebsite {
 	case pb.SourceWebsite_MODELSCOPE:
 		return types.SourceWebsiteModelscope
 	default:
-		return types.SourceWebsiteModelscope // 默认使用ModelScope
+		return "" // 未指定时返回空字符串，符合数据库约束
 	}
 }
 

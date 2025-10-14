@@ -18,7 +18,10 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/repo"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+
+	"gorm.io/gorm"
 )
 
 // ============================================================================
@@ -156,11 +159,6 @@ func (b *modelBusiness) validateCreateModelRequest(req *api.CreateModelRequest) 
 		return commonerrors.NewRPCErrorf(codes.InvalidArguments, "create model request validation failed: %v", err)
 	}
 
-	// 验证模型名称全局唯一性
-	if err := b.validateModelNameUniqueness(req.ModelInfo.Name); err != nil {
-		return err
-	}
-
 	return nil
 }
 
@@ -222,7 +220,7 @@ func (b *modelBusiness) validateUpdateModelRequest(
 
 	// 验证模型名称唯一性（如果提供新名称且与现有名称不同）
 	if req.ModelInfo.Name != "" && req.ModelInfo.Name != existingEntity.Name {
-		if err := b.validateModelNameUniqueness(req.ModelInfo.Name); err != nil {
+		if err := b.validateModelNameUniquenessInProject(context.Background(), existingEntity.ProjectID.String(), req.ModelInfo.Name); err != nil {
 			return err
 		}
 	}
@@ -263,6 +261,107 @@ func (b *modelBusiness) validateModelNameUniqueness(name string) error {
 		return commonerrors.NewRPCErrorf(
 			codes.ModelRepoModelNameAlreadyExists,
 			"model name '%s' already exists",
+			name,
+		)
+	}
+
+	return nil
+}
+
+// validateModelNameUniquenessInProject 验证模型名称在项目层面的唯一性
+// 检查指定的模型名称是否已经在指定项目中存在
+// 用于创建模型时的项目内唯一性检查
+//
+// 参数:
+//   - ctx: 上下文，用于数据库查询
+//   - projectID: 项目ID
+//   - name: 要验证的模型名称
+//
+// 返回:
+//   - error: 名称已存在时的错误信息，验证通过时返回nil
+func (b *modelBusiness) validateModelNameUniquenessInProject(ctx context.Context, projectID string, name string) error {
+	if name == "" {
+		return commonerrors.NewRPCErrorf(codes.InvalidArguments, "model name cannot be empty")
+	}
+
+	if projectID == "" {
+		return commonerrors.NewRPCErrorf(
+			codes.InvalidArguments,
+			"project_id is required for model name uniqueness check",
+		)
+	}
+
+	// 查询是否存在同名的模型（在项目范围内）
+	existingModel, err := b.modelRepo.GetModelByNameAndProject(ctx, nil, name, projectID)
+	if err != nil {
+		// 如果是记录不存在的错误，说明名称可用
+		if errors.Is(err, interapi.ErrNotFound) {
+			return nil
+		}
+		// 其他数据库错误
+		return commonerrors.NewRPCErrorf(
+			codes.ModelRepoFailOnDBOperations,
+			"failed to check model name uniqueness in project: %v",
+			err,
+		)
+	}
+
+	// 如果找到了同名模型，返回错误
+	if existingModel != nil {
+		return commonerrors.NewRPCErrorf(
+			codes.ModelRepoModelNameAlreadyExists,
+			"model name '%s' already exists in project",
+			name,
+		)
+	}
+
+	return nil
+}
+
+// validateRevisionNameUniqueness 验证版本名称在模型内的唯一性
+// 检查指定的版本名称是否已经在指定模型中存在
+// 这是一个通用工具函数，可以被 modelBusiness 和 modelRevisionBusiness 使用
+//
+// 参数:
+//   - ctx: 上下文，用于数据库查询
+//   - revisionRepo: 版本数据访问层接口
+//   - db: 数据库连接
+//   - modelID: 模型ID
+//   - name: 要验证的版本名称
+//
+// 返回:
+//   - error: 名称已存在时的错误信息，验证通过时返回nil
+func validateRevisionNameUniqueness(
+	ctx context.Context,
+	revisionRepo repo.ModelRevisionRepo,
+	db *gorm.DB,
+	modelID types.UUID,
+	name string,
+) error {
+	if name == "" {
+		return commonerrors.NewRPCErrorf(codes.InvalidArguments, "revision name cannot be empty")
+	}
+
+	// 查询是否存在同名的版本
+	existingRevision, err := revisionRepo.GetModelRevisionByNameAndModelID(ctx, db, &modelID, name)
+	if err != nil {
+		// 如果是记录不存在的错误，说明名称可用
+		if errors.Is(err, interapi.ErrNotFound) {
+			return nil
+		}
+		// 其他数据库错误
+		return commonerrors.NewRPCErrorf(
+			codes.ModelRepoFailOnDBOperations,
+			"failed to check revision name uniqueness: %v",
+			err,
+		)
+	}
+
+	// 如果找到了同名版本，返回错误
+	if existingRevision != nil {
+		return commonerrors.NewRPCErrorf(
+			codes.ModelRepoRevisionNameAlreadyExists,
+			"revision name '%s' already exists in model",
 			name,
 		)
 	}

@@ -141,6 +141,12 @@ CREATE INDEX IF NOT EXISTS idx_revisions_state ON model_revisions(state) WHERE d
 CREATE INDEX IF NOT EXISTS idx_revisions_source_id ON model_revisions(source_id) WHERE deleted_at IS NULL; -- Foreign key optimization
 CREATE INDEX IF NOT EXISTS idx_revisions_model_state ON model_revisions(model_id, state, deleted_at); -- Composite index for complex queries combining model ID, state, and soft delete
 
+-- Unique constraint for revision name within each model
+-- Ensures that revision names are unique within each model (excluding soft-deleted records)
+CREATE UNIQUE INDEX IF NOT EXISTS idx_revisions_model_name_unique 
+ON model_revisions (model_id, name) 
+WHERE deleted_at IS NULL;
+
 -- Indexes for model_revision_sources table
 -- Optimize source tracking and external integration queries
 CREATE INDEX IF NOT EXISTS idx_sources_status ON model_revision_sources(status) WHERE deleted_at IS NULL; -- Essential for download status monitoring
