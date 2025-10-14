@@ -1284,13 +1284,14 @@ func (b *modelRevisionBusiness) createRevisionSourceFromRequest(
 		}
 
 		// 构建下载存储路径
-		if revision.SourceVersion == nil || *revision.SourceVersion == "" {
-			return nil, errors.NewRPCErrorf(
-				codes.ModelRepoFailOnDBOperations,
-				"source_version is missing in revision data",
-			)
+		// 设置源版本标识符（如git tag、版本号等）
+		var sourceVersion string
+		if revision.SourceVersion != nil && *revision.SourceVersion != "" {
+			sourceVersion = *revision.SourceVersion
+		} else {
+			// 用户未填写时先留空，等worker获取后再更新
+			sourceVersion = ""
 		}
-		sourceVersion := *revision.SourceVersion
 
 		if modelEntity.SourceModelID == nil || *modelEntity.SourceModelID == "" {
 			return nil, errors.NewRPCErrorf(
@@ -1300,7 +1301,10 @@ func (b *modelRevisionBusiness) createRevisionSourceFromRequest(
 		}
 		sourceModelID := *modelEntity.SourceModelID
 
-		sourceEntity.FileStoragePath = BuildDownloadModelStoragePath(sourceModelID, sourceVersion)
+		// 如果sourceVersion为空，暂时不设置存储路径，等worker获取版本信息后再更新
+		if sourceVersion != "" {
+			sourceEntity.FileStoragePath = BuildDownloadModelStoragePath(sourceModelID, sourceVersion)
+		}
 		sourceEntity.Status = string(types.RevisionSourceStatusDownloading)
 	case types.ImportMethodSaveAs:
 		// 另存为方式：使用 BuildUploadModelStoragePath
@@ -1313,9 +1317,10 @@ func (b *modelRevisionBusiness) createRevisionSourceFromRequest(
 	}
 
 	// 设置版本信息
-	if revision.SourceVersion != nil {
+	if revision.SourceVersion != nil && *revision.SourceVersion != "" {
 		sourceEntity.SourceVersion = revision.SourceVersion
 	}
+	// 用户未填写时先留空，等worker获取后再更新
 
 	// Files和TotalSize字段已从API中移除，现在由服务端管理
 	// 设置默认值

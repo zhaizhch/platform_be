@@ -46,10 +46,10 @@ func ValidateModelInfo(modelInfo *ModelInfo, revisionInfo *RevisionInfo) error {
 
 	// 验证sourceWebsite和sourceModelId在download时的必填性
 	if revisionInfo != nil && revisionInfo.ImportMethod == types.ImportMethodDownload {
-		if modelInfo.SourceWebsite == "" {
+		if modelInfo.SourceWebsite == "" || modelInfo.SourceWebsite == types.SourceWebsiteUnspecified {
 			return fmt.Errorf("source_website is required for download import method")
 		}
-		if modelInfo.SourceModelID == "" {
+		if strings.TrimSpace(modelInfo.SourceModelID) == "" {
 			return fmt.Errorf("source_model_id is required for download import method")
 		}
 	}
