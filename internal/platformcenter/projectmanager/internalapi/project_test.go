@@ -183,27 +183,27 @@ func (s *ProjectTestSuite) InitTestData() {
 	userRolesInRelations := []pmapi.UserRelationRoles{
 		{
 			UserPeerRelationID: userPeerRelation[0].ID,
-			RoleId:             apicommon.RoleIdMap[apicommon.OrganizationRoleUser],
+			RoleID:             apicommon.RoleIdMap[apicommon.OrganizationRoleUser],
 		},
 		{
 			UserPeerRelationID: userPeerRelation[1].ID,
-			RoleId:             apicommon.RoleIdMap[apicommon.ProjectRoleAdmin],
+			RoleID:             apicommon.RoleIdMap[apicommon.ProjectRoleAdmin],
 		},
 		{
 			UserPeerRelationID: userPeerRelation[3].ID,
-			RoleId:             apicommon.RoleIdMap[apicommon.OrganizationRoleAdmin],
+			RoleID:             apicommon.RoleIdMap[apicommon.OrganizationRoleAdmin],
 		},
 		{
 			UserPeerRelationID: userPeerRelation[4].ID,
-			RoleId:             apicommon.RoleIdMap[apicommon.OrganizationRoleAdmin],
+			RoleID:             apicommon.RoleIdMap[apicommon.OrganizationRoleAdmin],
 		},
 		{
 			UserPeerRelationID: userPeerRelation[5].ID,
-			RoleId:             apicommon.RoleIdMap[apicommon.ProjectRoleAdmin],
+			RoleID:             apicommon.RoleIdMap[apicommon.ProjectRoleAdmin],
 		},
 		{
 			UserPeerRelationID: userPeerRelation[7].ID,
-			RoleId:             apicommon.RoleIdMap[apicommon.ProjectRoleUser],
+			RoleID:             apicommon.RoleIdMap[apicommon.ProjectRoleUser],
 		},
 	}
 	s.DB().CreateInBatches(&userRolesInRelations, len(userRolesInRelations))

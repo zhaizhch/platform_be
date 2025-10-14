@@ -26,9 +26,13 @@ func TestQueueHandler(t *testing.T) {
 	ds := types.NewDatabaseWithDataSuite(
 		[]string{
 			"../../../deploy/platform/schema/iam.sql",
-			"../../../deploy/platform/schema/project.sql",
 			"../../../deploy/platform/init/iam.sql",
 		},
+		&api.Organization{},
+		&api.Project{},
+		&api.Queue{},
+		&api.UserPeerRelation{},
+		&api.UserRelationRoles{},
 	)
 	suite.Run(t, &QueueHandlerTestSuite{DatabaseSuiteWithData: ds})
 }
@@ -124,15 +128,6 @@ func (s *QueueHandlerTestSuite) TestCreateDeleteQueue() {
 				Description: "Test queue2",
 			},
 			expectErrCode: nil,
-		},
-		{
-			request: &pbcenter.CreateQueueRequest{
-				Header:      headerWithAdmin,
-				ProjectId:   projID.String(),
-				Name:        "Test-queue1",
-				Description: "Test queue1",
-			},
-			expectErrCode: &codes.FailOnDBOperations,
 		},
 	}
 

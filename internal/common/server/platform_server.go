@@ -115,11 +115,12 @@ type platformCommonServer struct {
 var (
 	// DefaultExtractIncomingHTTPHeaderFields http-header -> metadata
 	DefaultExtractIncomingHTTPHeaderFields = map[string]string{
-		types.HeaderRequestID:      "trace-id",
-		types.HeaderPlatformToken:  "token",
-		types.HeaderOrganizationID: "organization-id",
-		types.HeaderProjectID:      "project-id",
-		types.HeaderXForwardedFor:  "x-forwarded-for",
+		types.HeaderRequestID:        "trace-id",
+		types.HeaderPlatformToken:    "token",
+		types.HeaderOrganizationID:   "organization-id",
+		types.HeaderProjectID:        "project-id",
+		types.HeaderXForwardedFor:    "x-forwarded-for",
+		types.HeaderInManagementNode: "in-management-mode",
 		// header fields for upload
 		types.HeaderOriginalFileName: "x-original-file-name",
 		types.HeaderXFileName:        "x-file-name",
@@ -132,6 +133,7 @@ var (
 		"authorization":        {"header", "token"}, // HTTP Authorization header映射到token字段
 		"organization-id":      {"header", "context", "organization_id"},
 		"project-id":           {"header", "context", "project_id"},
+		"in-management-mode":   {"header", "context", "in_management_mode"},
 		"x-forwarded-for":      {"header", "x_forwarded_for"},
 		"x-original-file-name": {"header", "upload", "x_original_file_name"},
 		"x-file-name":          {"header", "upload", "x_file_name"},

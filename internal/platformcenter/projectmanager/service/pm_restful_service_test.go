@@ -30,9 +30,13 @@ func TestRestSvc(t *testing.T) {
 	ds := types.NewDatabaseWithDataSuite(
 		[]string{
 			"../../../../deploy/platform/schema/iam.sql",
-			"../../../../deploy/platform/schema/project.sql",
 			"../../../../deploy/platform/init/iam.sql",
 		},
+		&api.Organization{},
+		&api.Project{},
+		&api.Queue{},
+		&api.UserPeerRelation{},
+		&api.UserRelationRoles{},
 	)
 	suite.Run(t, &RestSvcTestSuite{DatabaseSuiteWithData: ds})
 }

@@ -25,9 +25,13 @@ type MemberSuite struct {
 func TestOrgMember(t *testing.T) {
 	s := types.NewDatabaseWithDataSuite([]string{
 		"../../../deploy/platform/schema/iam.sql",
-		"../../../deploy/platform/schema/project.sql",
 		"../../../deploy/platform/init/iam.sql",
-	})
+	},
+		&api.Organization{},
+		&api.Project{},
+		&api.Queue{},
+		&api.UserPeerRelation{},
+		&api.UserRelationRoles{})
 
 	suite.Run(t, &MemberSuite{DatabaseSuiteWithData: s})
 }

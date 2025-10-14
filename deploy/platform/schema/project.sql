@@ -4,7 +4,7 @@
 
 -- 组织表
 CREATE TABLE IF NOT EXISTS organizations (
-    id UUID PRIMARY KEY,
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     name VARCHAR(255) NOT NULL UNIQUE,
     creator BIGINT NOT NULL,
     owner BIGINT NOT NULL,
@@ -26,7 +26,7 @@ CREATE INDEX IF NOT EXISTS idx_organization_deleted ON organizations (status) WH
 
 -- 项目表
 CREATE TABLE IF NOT EXISTS projects (
-    id UUID PRIMARY KEY,
+    id UUID PRIMARY KEY  DEFAULT gen_random_uuid(),
     organization_id UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
     -- name组织内唯一
     name VARCHAR(255) NOT NULL,
@@ -52,7 +52,7 @@ CREATE INDEX IF NOT EXISTS idx_project_deleted ON projects (status) WHERE delete
 
 -- 队列表
 CREATE TABLE IF NOT EXISTS queues (
-    id UUID PRIMARY KEY,
+    id UUID PRIMARY KEY  DEFAULT gen_random_uuid(),
     -- 由于所有业务逻辑删除目前均为软删，ON DELETE CASCADE在业务逻辑执中不起实际作用
     project_id UUID NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
     -- queue name项目内唯一
@@ -72,7 +72,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_name_project_deleted ON queues (name,proje
 
 -- 用户与所在组织/项目/队列关系表
 CREATE TABLE IF NOT EXISTS user_peer_relations (
-    id UUID PRIMARY KEY,
+    id UUID PRIMARY KEY  DEFAULT gen_random_uuid(),
     -- 由于所有业务逻辑删除目前均为软删，ON DELETE CASCADE在业务逻辑执中不起实际作用
     user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     peer_type VARCHAR(127) NOT NULL,
@@ -105,7 +105,7 @@ CREATE INDEX IF NOT EXISTS idx_status_deleted ON user_peer_relations (status) WH
 -- 用户在关系中的角色，由于一个用户可在同一个组织/项目中有多个role, 因此分拆出该表;
 -- 此表总是和user_peer_relations一起使用
 CREATE TABLE IF NOT EXISTS user_relation_roles (
-    id UUID PRIMARY KEY,
+    id UUID PRIMARY KEY  DEFAULT gen_random_uuid(),
     -- 由于所有业务逻辑删除目前均为软删，ON DELETE CASCADE在业务逻辑执中不起实际作用
     user_peer_relation_id UUID NOT NULL REFERENCES user_peer_relations(id) ON DELETE CASCADE,
     role_id BIGINT NOT NULL REFERENCES roles(id) ON DELETE CASCADE,

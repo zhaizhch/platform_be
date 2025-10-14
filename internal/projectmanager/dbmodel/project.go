@@ -32,7 +32,7 @@ func (dbm *pmcDBModel) CreateProject(project *api.Project) error {
 		// set the owner as the ProjectAdmin
 		userRoleInRelation := &api.UserRelationRoles{
 			UserPeerRelationID: userProjRelation.ID,
-			RoleId:             apicommon.RoleIdMap[apicommon.ProjectRoleAdmin],
+			RoleID:             apicommon.RoleIdMap[apicommon.ProjectRoleAdmin],
 		}
 		if err := tx.Create(userRoleInRelation).Error; err != nil {
 			return fmt.Errorf("failed to create user role in relation: %w", err)

@@ -23,7 +23,7 @@ type ProjectQuery struct {
 	types.Paging
 	CommonQueryParam
 
-	//query projects with organization id
+	// query projects with organization id
 	OrganizationId types.UUID
 }
 
@@ -31,7 +31,7 @@ type QueueQuery struct {
 	types.Paging
 	CommonQueryParam
 
-	//query queues with project id
+	// query queues with project id
 	ProjectId types.UUID
 }
 

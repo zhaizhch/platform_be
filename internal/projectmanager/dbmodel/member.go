@@ -53,7 +53,7 @@ func (dbm *pmcDBModel) UpdateMemberRole(
 		for i, roleID := range roleIDs {
 			newRelationRoles[i] = api.UserRelationRoles{
 				UserPeerRelationID: userPeerRelation.ID,
-				RoleId:             roleID,
+				RoleID:             roleID,
 			}
 		}
 
@@ -153,7 +153,7 @@ func (dbm *pmcDBModel) AddMember(orgUnitType apicommon.EntityType,
 			// add user's role
 			userRoleInRelation := &api.UserRelationRoles{
 				UserPeerRelationID: userOrgRelation.ID,
-				RoleId:             roleID,
+				RoleID:             roleID,
 			}
 			if err := tx.Create(userRoleInRelation).Error; err != nil {
 				return err
@@ -286,11 +286,11 @@ func (dbm *pmcDBModel) updateOwnerRoles(
 	}
 	userRoleInRelation := &api.UserRelationRoles{
 		UserPeerRelationID: userOrgRelation.ID,
-		RoleId:             roleID,
+		RoleID:             roleID,
 	}
 	if err := tx.
 		Where("user_peer_relation_id = ? AND role_id = ?",
-			userRoleInRelation.UserPeerRelationID, userRoleInRelation.RoleId).
+			userRoleInRelation.UserPeerRelationID, userRoleInRelation.RoleID).
 		FirstOrCreate(userRoleInRelation).Error; err != nil {
 		return fmt.Errorf("failed to add user's role in %s %v: %w", orgUnitType, orgUnitID, err)
 	}

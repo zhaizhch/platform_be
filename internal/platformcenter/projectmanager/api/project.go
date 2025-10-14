@@ -8,12 +8,12 @@ import (
 type Organization struct {
 	types.BaseModel
 
-	Name                string `gorm:"type:varchar(255);not null" json:"name"`
-	Creator             int64  `gorm:"type:bigint;not null" json:"creator"`
-	Owner               int64  `gorm:"type:bigint;not null" json:"owner"`
+	Name                string `gorm:"type:varchar(255);unique;not null"   json:"name"`
+	Creator             int64  `gorm:"type:bigint;not null"                json:"creator"`
+	Owner               int64  `gorm:"type:bigint;not null"                json:"owner"`
 	KeepStorageOnDelete bool   `gorm:"type:boolean;not null;default:false" json:"keepStorageOnDelete"`
-	Description         string `gorm:"type:text" json:"description,omitempty"`
-	Status              string `gorm:"type:varchar(63);not null" json:"status"`
+	Description         string `gorm:"type:text"                           json:"description,omitempty"`
+	Status              string `gorm:"type:varchar(63);not null"           json:"status"`
 }
 
 func (*Organization) TableName() string {
@@ -24,13 +24,13 @@ func (*Organization) TableName() string {
 type Project struct {
 	types.BaseModel
 
-	Name                string     `gorm:"type:varchar(255);not null" json:"name"`
-	Creator             int64      `gorm:"type:bigint;not null" json:"creator"`
-	Owner               int64      `gorm:"type:bigint;not null" json:"owner"`
+	Name                string     `gorm:"type:varchar(255);not null"          json:"name"`
+	Creator             int64      `gorm:"type:bigint;not null"                json:"creator"`
+	Owner               int64      `gorm:"type:bigint;not null"                json:"owner"`
 	KeepStorageOnDelete bool       `gorm:"type:boolean;not null;default:false" json:"keepStorageOnDelete"`
-	Description         string     `gorm:"type:text" json:"description,omitempty"`
-	Status              string     `gorm:"type:varchar(63);not null" json:"status"`
-	OrganizationID      types.UUID `gorm:"type:uuid;not null" json:"organizationId"`
+	Description         string     `gorm:"type:text"                           json:"description,omitempty"`
+	Status              string     `gorm:"type:varchar(63);not null"           json:"status"`
+	OrganizationID      types.UUID `gorm:"type:uuid;not null"                  json:"organizationId"`
 }
 
 func (*Project) TableName() string {
@@ -42,10 +42,10 @@ type Queue struct {
 	types.BaseModel
 
 	Name        string     `gorm:"type:varchar(255);not null" json:"name"`
-	Creator     int64      `gorm:"type:bigint;not null" json:"creator"`
-	Description string     `gorm:"type:text" json:"description,omitempty"`
-	Status      string     `gorm:"type:varchar(63);not null" json:"status"`
-	ProjectID   types.UUID `gorm:"type:uuid;not null" json:"projectId"`
+	Creator     int64      `gorm:"type:bigint;not null"       json:"creator"`
+	Description string     `gorm:"type:text"                  json:"description,omitempty"`
+	Status      string     `gorm:"type:varchar(63);not null"  json:"status"`
+	ProjectID   types.UUID `gorm:"type:uuid;not null"         json:"projectId"`
 }
 
 func (*Queue) TableName() string {
@@ -56,11 +56,11 @@ func (*Queue) TableName() string {
 type UserPeerRelation struct {
 	types.BaseModel
 
-	UserID              int64      `gorm:"not null" json:"userId"`
-	PeerType            string     `gorm:"type:varchar(127);not null" json:"peerType"`
-	PeerID              types.UUID `gorm:"type:uuid;not null" json:"peerId"`
-	Status              string     `gorm:"type:varchar(63);not null" json:"status"`
-	KeepStorageOnDelete bool       `gorm:"type:boolean;not null;default:false" json:"keepStorageOnDelete"`
+	UserID              int64      `gorm:"uniqueIndex:idx_user_peer_unique;not null"                   json:"userId"`
+	PeerType            string     `gorm:"type:varchar(127);uniqueIndex:idx_user_peer_unique;not null" json:"peerType"`
+	PeerID              types.UUID `gorm:"type:uuid;uniqueIndex:idx_user_peer_unique;not null"         json:"peerId"`
+	Status              string     `gorm:"type:varchar(63);not null"                                   json:"status"`
+	KeepStorageOnDelete bool       `gorm:"type:boolean;not null;default:false"                         json:"keepStorageOnDelete"`
 }
 
 func (*UserPeerRelation) TableName() string {
@@ -71,8 +71,8 @@ func (*UserPeerRelation) TableName() string {
 type UserRelationRoles struct {
 	types.BaseModel
 
-	UserPeerRelationID types.UUID `gorm:"type:uuid;not null" json:"userPeerRelationId"`
-	RoleId             int64      `gorm:"not null" json:"roleId"`
+	UserPeerRelationID types.UUID `gorm:"type:uuid;uniqueIndex:idx_user_peer_role_unique;not null" json:"userPeerRelationId"`
+	RoleID             int64      `gorm:"uniqueIndex:idx_user_peer_role_unique;not null"           json:"roleId"`
 }
 
 func (*UserRelationRoles) TableName() string {
