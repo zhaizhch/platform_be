@@ -421,24 +421,31 @@ func (r *modelRepoImpl) applyStringArrayCondition(
 	// 	zap.S().Debugw("ListModels: processing visible project IDs condition", "visible_project_ids", values)
 	// 	return query.Where("project_id IN ?", values)
 	case "ownertypes":
-		trace.GetLogger(ctx).Debugw("ListModels: processing owner types condition", "ownertypes", values)
+		trace.GetLogger(ctx).Infof("Repository Layer: Processing ownertypes - Input values: %v", values)
 		// 将字符串类型的owner types转换为对应的整数值
 		ownerTypeInts := make([]int32, 0, len(values))
-		for _, value := range values {
+		for i, value := range values {
+			trace.GetLogger(ctx).Infof("Repository Layer: Converting ownertype[%d]: %s", i, value)
 			switch strings.ToUpper(value) {
 			case "USER", "PERSONAL":
 				ownerTypeInts = append(ownerTypeInts, 1) // OwnerTypeUser
+				trace.GetLogger(ctx).Infof("Repository Layer: Mapped %s -> 1 (USER)", value)
 			case "PROJECT":
 				ownerTypeInts = append(ownerTypeInts, 2) // OwnerTypeProject
+				trace.GetLogger(ctx).Infof("Repository Layer: Mapped %s -> 2 (PROJECT)", value)
 			case "ORGANIZATION":
 				ownerTypeInts = append(ownerTypeInts, 3) // OwnerTypeOrganization
+				trace.GetLogger(ctx).Infof("Repository Layer: Mapped %s -> 3 (ORGANIZATION)", value)
 			case "PLATFORM":
 				ownerTypeInts = append(ownerTypeInts, 4) // OwnerTypePlatform
+				trace.GetLogger(ctx).Infof("Repository Layer: Mapped %s -> 4 (PLATFORM)", value)
 			default:
-				trace.GetLogger(ctx).Warnw("Unknown owner type", "value", value)
+				trace.GetLogger(ctx).Warnf("Repository Layer: Unknown owner type: %s", value)
 			}
 		}
+		trace.GetLogger(ctx).Infof("Repository Layer: Final ownerTypeInts: %v", ownerTypeInts)
 		if len(ownerTypeInts) > 0 {
+			trace.GetLogger(ctx).Infof("Repository Layer: Applying WHERE owner_type IN (%v)", ownerTypeInts)
 			return query.Where("owner_type IN ?", ownerTypeInts)
 		}
 		return query
@@ -688,6 +695,62 @@ func (r *modelRepoImpl) GetModelByName(ctx context.Context, tx *gorm.DB, name st
 			return nil, api.ErrNotFound // 记录不存在，返回明确的错误类型
 		}
 		return nil, fmt.Errorf("failed to get model by name: %w", err)
+	}
+
+	return &model, nil
+}
+
+// GetModelByNameAndProject 根据名称和项目ID获取模型
+// 通过模型名称和项目ID从数据库中查询单个模型记录
+//
+// 业务逻辑:
+// 1. 参数验证：检查模型名称和项目ID是否为空
+// 2. 事务处理：使用传入的事务或默认数据库连接
+// 3. 数据查询：使用GORM的First方法按名称和项目ID查询记录
+// 4. 错误处理：区分记录不存在和其他数据库错误
+//
+// 参数:
+//   - ctx: 上下文对象，用于超时控制和取消操作
+//   - tx: 数据库连接或事务实例，支持事务中调用
+//   - name: 要查询的模型名称
+//   - projectID: 项目ID
+//
+// 返回:
+//   - *domain.ModelEntity: 查询到的模型实体，记录不存在时返回nil
+//   - error: 查询失败时的错误信息，记录不存在时返回nil
+//
+// 注意事项:
+// - 记录不存在时返回(nil, nil)，不视为错误
+// - 支持在事务中调用，保证数据一致性
+// - 模型名称在项目内应该是唯一的，查询结果应该只有一条记录
+func (r *modelRepoImpl) GetModelByNameAndProject(
+	ctx context.Context,
+	tx *gorm.DB,
+	name string,
+	projectID string,
+) (*domain.ModelEntity, error) {
+	// 参数验证
+	if name == "" {
+		return nil, fmt.Errorf("%w: model name is empty", api.ErrValidation)
+	}
+	if projectID == "" {
+		return nil, fmt.Errorf("%w: project ID is empty", api.ErrValidation)
+	}
+
+	// 事务处理：使用传入的事务或默认数据库连接
+	db := tx
+	if db == nil {
+		db = r.db
+	}
+
+	// 执行数据库查询操作
+	var model domain.ModelEntity
+	if err := db.WithContext(ctx).Where("name = ? AND project_id = ?", name, projectID).First(&model).Error; err != nil {
+		// 区分记录不存在和其他数据库错误
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, api.ErrNotFound // 记录不存在，返回明确的错误类型
+		}
+		return nil, fmt.Errorf("failed to get model by name and project: %w", err)
 	}
 
 	return &model, nil

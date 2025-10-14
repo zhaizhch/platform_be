@@ -29,6 +29,7 @@ type modelRevisionBusiness struct {
 	modelMapper    *mapper.ModelMapper
 	db             *gorm.DB
 	workerClient   clients.WorkerClient
+	externalClient clients.ExternalClient
 }
 
 // NewModelRevisionBusiness 创建模型版本业务逻辑实例
@@ -39,6 +40,7 @@ type modelRevisionBusiness struct {
 //   - modelMapper: 模型数据映射器
 //   - db: GORM数据库连接实例
 //   - workerClient: Worker客户端，用于文件操作
+//   - externalClient: 外部服务客户端，用于访问ProjectManager和IAM服务
 //
 // 返回:
 //   - ModelRevisionBusiness: 模型版本业务逻辑接口实现
@@ -49,6 +51,7 @@ func NewModelRevisionBusiness(
 	modelMapper *mapper.ModelMapper,
 	db *gorm.DB,
 	workerClient clients.WorkerClient,
+	externalClient clients.ExternalClient,
 ) ModelRevisionBusiness {
 	return &modelRevisionBusiness{
 		revisionRepo:   revisionRepo,
@@ -57,6 +60,7 @@ func NewModelRevisionBusiness(
 		modelMapper:    modelMapper,
 		db:             db,
 		workerClient:   workerClient,
+		externalClient: externalClient,
 	}
 }
 
@@ -82,7 +86,7 @@ func (b *modelRevisionBusiness) CreateModelRevision(
 
 	// 验证版本名称在模型内部唯一性
 	if req.Revision != nil && req.Revision.Name != "" {
-		if err := b.validateRevisionNameUniqueness(ctx, modelUUID, req.Revision.Name); err != nil {
+		if err := validateRevisionNameUniqueness(ctx, b.revisionRepo, b.db, modelUUID, req.Revision.Name); err != nil {
 			return nil, err
 		}
 	}
@@ -162,6 +166,18 @@ func (b *modelRevisionBusiness) CreateModelRevision(
 		)
 	}
 
+	// 检查模型是否可以创建新版本
+	canCreate, err := CanCreateRevision(modelEntity)
+	if err != nil {
+		return nil, err
+	}
+	if !canCreate {
+		return nil, errors.NewRPCErrorf(
+			codes.ModelRepoRevisionShareNotAllowed,
+			"shared models cannot create new revisions",
+		)
+	}
+
 	// 根据模型的归属关系生成FileMountPath
 	mountPath, mountPathErr := b.generateMountPathFromModel(modelEntity, modelUUID, entity.ID)
 	if mountPathErr != nil {
@@ -218,52 +234,6 @@ func (b *modelRevisionBusiness) CreateModelRevision(
 	return &api.CreateModelRevisionResponse{
 		RevisionID: entity.ID.String(),
 	}, nil
-}
-
-// validateRevisionNameUniqueness 验证版本名称在模型内部唯一性
-// 检查指定的版本名称是否已经存在于指定模型中
-//
-// 参数:
-//   - ctx: 上下文
-//   - modelID: 模型UUID
-//   - name: 要验证的版本名称
-//
-// 返回:
-//   - error: 名称已存在时的错误信息，验证通过时返回nil
-func (b *modelRevisionBusiness) validateRevisionNameUniqueness(
-	ctx context.Context,
-	modelID types.UUID,
-	name string,
-) error {
-	if name == "" {
-		return errors.NewRPCErrorf(codes.InvalidArguments, "revision name cannot be empty")
-	}
-
-	// 查询是否存在同名的版本
-	existingRevision, err := b.revisionRepo.GetModelRevisionByNameAndModelID(ctx, b.db, &modelID, name)
-	if err != nil {
-		// 如果是记录不存在的错误，说明名称可用
-		if stderrors.Is(err, interapi.ErrNotFound) {
-			return nil
-		}
-		// 其他数据库错误
-		return errors.NewRPCErrorf(
-			codes.ModelRepoFailOnDBOperations,
-			"failed to check revision name uniqueness: %v",
-			err,
-		)
-	}
-
-	// 如果找到了同名版本，返回错误
-	if existingRevision != nil {
-		return errors.NewRPCErrorf(
-			codes.ModelRepoRevisionNameAlreadyExists,
-			"revision name '%s' already exists in model",
-			name,
-		)
-	}
-
-	return nil
 }
 
 // generateMountPathFromModel 根据模型实体生成挂载路径
@@ -812,6 +782,7 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 		Frameworks:    sourceModelAPI.Frameworks,
 		Readme:        &sourceModelAPI.Readme,
 		SourceWebsite: sourceModelAPI.SourceWebsite, // 保留原始来源网站
+		SourceModelID: sourceModelAPI.SourceModelID, // 继承原模型的SourceModelID
 		Description:   sourceModelAPI.Description,
 		Specs:         sourceModelAPI.Specs,
 		ExtraInfo:     sourceModelAPI.ExtraInfo,
@@ -831,8 +802,13 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 		// 其他字段保持从源模型复制的值
 	}
 
-	// 设置源模型ID，标记这是一个分享的模型
-	newModelInfo.SourceModelID = req.ModelID
+	// 设置ClusterID - 分享模型需要设置集群ID
+	platformEntityID, err := types.ParseUUID(interapi.PlatformEntityID)
+	if err != nil {
+		tx.Rollback()
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid platform entity ID format: %v", err)
+	}
+	platformEntityIDStr := platformEntityID.String()
 
 	// 创建完整的Model对象用于转换
 	// 安全处理Readme字段，避免空指针解引用
@@ -841,13 +817,44 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 		readme = *newModelInfo.Readme
 	}
 
+	// 根据分享范围预先设置OwnerType
+	var ownerType api.OwnerType
+	switch req.ShareScope {
+	case types.ShareScopeOrganization:
+		ownerType = types.OwnerTypeOrganization
+	case types.ShareScopeProject:
+		ownerType = types.OwnerTypeProject
+	case types.ShareScopePublic:
+		ownerType = types.OwnerTypePlatform
+	default:
+		// 不支持的分享范围，这里不应该到达
+		tx.Rollback()
+		return nil, errors.NewRPCErrorf(
+			codes.ModelRepoRevisionShareScopeInvalid,
+			"unsupported share scope: %s",
+			req.ShareScope,
+		)
+	}
+
 	newModel := &api.Model{
-		Name:       newModelInfo.Name,
-		Type:       newModelInfo.Type,
-		Usage:      newModelInfo.Usage,
-		Language:   newModelInfo.Language,
-		Frameworks: newModelInfo.Frameworks,
-		Readme:     readme, // 安全解引用*string为string
+		Name:        newModelInfo.Name,
+		Type:        newModelInfo.Type,
+		Usage:       newModelInfo.Usage,
+		Language:    newModelInfo.Language,
+		Frameworks:  newModelInfo.Frameworks,
+		Description: newModelInfo.Description,
+		State:       types.ModelStateAvailable, // 分享模型初始状态为AVAILABLE
+		Builtin:     false,
+		Recommended: false,
+		ClusterID:   &platformEntityIDStr,
+		OwnerType:   ownerType, // 设置OwnerType字段
+		// 分享模型的OwnerID应该为空（共享模型没有个人拥有者）
+		// OwnerID: nil, // 共享模型没有个人拥有者
+		SourceWebsite: newModelInfo.SourceWebsite,
+		SourceModelID: newModelInfo.SourceModelID,
+		Specs:         newModelInfo.Specs,
+		ExtraInfo:     newModelInfo.ExtraInfo,
+		Readme:        readme, // 安全解引用*string为string
 	}
 
 	// 转换为Domain实体并创建新模型
@@ -862,19 +869,7 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 	}
 
 	// 设置ClusterID - 分享模型需要设置集群ID
-	platformEntityID, err := types.ParseUUID(interapi.PlatformEntityID)
-	if err != nil {
-		tx.Rollback()
-		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid platform entity ID format: %v", err)
-	}
 	newModelEntity.ClusterID = &platformEntityID
-
-	// 从上下文获取用户信息
-	header, ok := types.HeaderFromContext(ctx)
-	if !ok || header == nil {
-		tx.Rollback()
-		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "header is required")
-	}
 
 	// 根据分享范围设置 domain 实体的 OwnerType 和相关ID字段
 	switch req.ShareScope {
@@ -904,6 +899,20 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 				return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid project id: %v", parseProjectIDErr)
 			}
 			newModelEntity.ProjectID = &projectID
+			// 项目级别分享需要设置OrganizationID（通过ExternalClient获取）
+			projects, err := b.externalClient.GetProjectsWithIDs(ctx, []types.UUID{projectID})
+			if err != nil {
+				tx.Rollback()
+				return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get project organization: %v", err)
+			}
+			if len(projects) == 0 {
+				tx.Rollback()
+				return nil, errors.NewRPCErrorf(codes.InvalidArguments, "project not found: %s", projectID.String())
+			}
+			// 从项目信息中获取组织ID
+			if !projects[0].ParentID.IsEmpty() {
+				newModelEntity.OrganizationID = &projects[0].ParentID
+			}
 		} else {
 			tx.Rollback()
 			return nil, errors.NewRPCErrorf(codes.InvalidArguments, "scope_id is required for project share")
@@ -921,6 +930,10 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 	createdModel, createModelErr := b.modelRepo.CreateModel(ctx, tx, newModelEntity)
 	if createModelErr != nil {
 		tx.Rollback()
+		// 检查是否是唯一约束冲突
+		if uniquenessErr := HandleModelNameUniquenessError(createModelErr, newModelEntity.Name); uniquenessErr != nil {
+			return nil, uniquenessErr
+		}
 		return nil, errors.NewRPCErrorf(
 			codes.ModelRepoModelCreateFailed,
 			"failed to create new model: %v",
@@ -939,30 +952,54 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 		)
 	}
 
-	// 复制源版本信息
+	// 获取当前时间作为创建时间
+	now := time.Now()
+
+	// 复制源版本信息，确保所有字段都被正确设置
 	newRevision := &domain.ModelRevisionEntity{
 		BaseModel: types.BaseModel{
 			ID:        newRevisionID,
-			CreatedAt: time.Now(),
-			UpdatedAt: time.Now(),
+			CreatedAt: now, // 使用当前时间作为创建时间
+			UpdatedAt: now, // 使用当前时间作为更新时间
 		},
-		ModelID:           createdModel.ID,
-		Name:              sourceRevision.Name,
-		Description:       sourceRevision.Description,
-		State:             sourceRevision.State,
-		ImportMethod:      sourceRevision.ImportMethod,
+		// 基本信息字段（必填）
+		ModelID:     createdModel.ID,
+		Name:        sourceRevision.Name,
+		Description: sourceRevision.Description,
+
+		// 时间和状态字段
+		AvailableAt: &now, // 分享模型版本创建时立即可用
+		State:       sourceRevision.State,
+
+		// 导入相关字段（必填）
+		ImportMethod: sourceRevision.ImportMethod,
+		SourceID:     sourceRevision.SourceID,
+
+		// 路径相关字段（可选）
 		FileMountPath:     sourceRevision.FileMountPath,
-		Readme:            sourceRevision.Readme,
-		Files:             sourceRevision.Files,
-		ExtraInfo:         sourceRevision.ExtraInfo,
 		SaveAsStoragePath: sourceRevision.SaveAsStoragePath,
-		AvailableAt:       sourceRevision.AvailableAt,
-		SourceID:          sourceRevision.SourceID, // 复制源版本的SourceID
+
+		// 文件和存储字段（必填）
+		Readme:    sourceRevision.Readme,
+		Files:     sourceRevision.Files,
+		TotalSize: sourceRevision.TotalSize, // 复制源版本的TotalSize
+
+		// 上传相关字段（可选）
+		UploadEstimatedSize: sourceRevision.UploadEstimatedSize,
+		UploadModelID:       sourceRevision.UploadModelID,
+
+		// JSON存储字段
+		ExtraInfo: sourceRevision.ExtraInfo,
 	}
 
 	// 如果请求中指定了新的版本名称或描述，使用新的值
 	if req.RevisionName != nil {
 		newRevision.Name = *req.RevisionName
+		// 验证新版本名称在目标模型中的唯一性
+		if err := validateRevisionNameUniqueness(ctx, b.revisionRepo, b.db, createdModel.ID, newRevision.Name); err != nil {
+			tx.Rollback()
+			return nil, err
+		}
 	}
 	if req.RevisionDescription != nil {
 		newRevision.Description = req.RevisionDescription
@@ -1206,13 +1243,14 @@ func (b *modelRevisionBusiness) createRevisionSourceFromRequest(
 		}
 
 		// 构建下载存储路径
-		if revision.SourceVersion == nil || *revision.SourceVersion == "" {
-			return nil, errors.NewRPCErrorf(
-				codes.ModelRepoFailOnDBOperations,
-				"source_version is missing in revision data",
-			)
+		// 设置源版本标识符（如git tag、版本号等）
+		var sourceVersion string
+		if revision.SourceVersion != nil && *revision.SourceVersion != "" {
+			sourceVersion = *revision.SourceVersion
+		} else {
+			// 用户未填写时先留空，等worker获取后再更新
+			sourceVersion = ""
 		}
-		sourceVersion := *revision.SourceVersion
 
 		if modelEntity.SourceModelID == nil || *modelEntity.SourceModelID == "" {
 			return nil, errors.NewRPCErrorf(
@@ -1222,7 +1260,10 @@ func (b *modelRevisionBusiness) createRevisionSourceFromRequest(
 		}
 		sourceModelID := *modelEntity.SourceModelID
 
-		sourceEntity.FileStoragePath = BuildDownloadModelStoragePath(sourceModelID, sourceVersion)
+		// 如果sourceVersion为空，暂时不设置存储路径，等worker获取版本信息后再更新
+		if sourceVersion != "" {
+			sourceEntity.FileStoragePath = BuildDownloadModelStoragePath(sourceModelID, sourceVersion)
+		}
 		sourceEntity.Status = string(types.RevisionSourceStatusDownloading)
 	case types.ImportMethodSaveAs:
 		// 另存为方式：使用 BuildUploadModelStoragePath
@@ -1231,13 +1272,14 @@ func (b *modelRevisionBusiness) createRevisionSourceFromRequest(
 	case types.ImportMethodManualUpload:
 		// 手动复制方式：使用 BuildUploadModelStoragePath
 		sourceEntity.FileStoragePath = BuildUploadModelStoragePath(sourceEntity.ID)
-		sourceEntity.Status = "SomeStatusFromTicketManagerFromCommon" // TODO update to ticket status
+		sourceEntity.Status = string(types.RevisionSourceStatusDownloading) // 暂时使用下载状态
 	}
 
 	// 设置版本信息
-	if revision.SourceVersion != nil {
+	if revision.SourceVersion != nil && *revision.SourceVersion != "" {
 		sourceEntity.SourceVersion = revision.SourceVersion
 	}
+	// 用户未填写时先留空，等worker获取后再更新
 
 	// Files和TotalSize字段已从API中移除，现在由服务端管理
 	// 设置默认值
@@ -1346,6 +1388,23 @@ func (b *modelRevisionBusiness) UpdateModelRevisionReadme(
 		return errors.NewRPCErrorf(codes.UnknownInternalError, "failed to update model revision: %v", updateRevisionErr)
 	}
 
+	// 检查当前revision是否为模型的最新版本，如果是则同步更新模型的readme
+	latestRevision, getLatestErr := b.revisionRepo.GetLatestModelRevision(ctx, b.db, &modelUUID)
+	if getLatestErr != nil {
+		// 如果获取最新版本失败，记录错误但不影响revision更新
+		trace.GetLogger(ctx).Warnf("failed to get latest revision for model %s: %v", modelUUID, getLatestErr)
+	} else if latestRevision != nil && latestRevision.ID == revisionUUID {
+		// 当前revision是最新版本，同步更新模型的readme
+		modelEntity.Readme = existingRevision.Readme
+		_, updateModelErr := b.modelRepo.UpdateModel(ctx, b.db, modelEntity)
+		if updateModelErr != nil {
+			// 如果模型readme更新失败，记录错误但不影响revision更新
+			trace.GetLogger(ctx).Warnf("failed to sync model readme for model %s: %v", modelUUID, updateModelErr)
+		} else {
+			trace.GetLogger(ctx).Infof("successfully synced model readme for model %s from latest revision %s", modelUUID, revisionUUID)
+		}
+	}
+
 	return nil
 }
 
@@ -1414,14 +1473,14 @@ func (b *modelRevisionBusiness) BatchGetModelRevisionQuotaUsages(
 //   - req: 批量查询请求，包含版本ID列表
 //
 // 返回:
-//   - *api.BatchGetModelRevisionPathsResponse: 批量查询响应，包含版本信息列表和未找到的ID列表
+//   - *api.BatchGetModelRevisionInfoResponse: 批量查询响应，包含版本信息列表和未找到的ID列表
 //   - error: 查询失败时的错误信息
-func (b *modelRevisionBusiness) BatchGetModelRevisionPaths(
+func (b *modelRevisionBusiness) BatchGetModelRevisionInfo(
 	ctx context.Context,
-	req *api.BatchGetModelRevisionPathsRequest,
-) (*api.BatchGetModelRevisionPathsResponse, error) {
+	req *api.BatchGetModelRevisionInfoRequest,
+) (*api.BatchGetModelRevisionInfoResponse, error) {
 	if req == nil {
-		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "batch get model revision paths request is nil")
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "batch get model revision info request is nil")
 	}
 
 	if len(req.RevisionIDs) == 0 {
@@ -1429,26 +1488,28 @@ func (b *modelRevisionBusiness) BatchGetModelRevisionPaths(
 	}
 
 	// 调用Repository层进行批量查询
-	revisionInfos, notFoundIDs, err := b.revisionRepo.BatchGetModelRevisionPaths(ctx, b.db, req.RevisionIDs)
+	revisionInfos, notFoundIDs, err := b.revisionRepo.BatchGetModelRevisionInfo(ctx, b.db, req.RevisionIDs)
 	if err != nil {
 		return nil, errors.NewRPCErrorf(
 			codes.ModelRepoRevisionGetFailed,
-			"failed to batch get model revision paths: %v",
+			"failed to batch get model revision info: %v",
 			err,
 		)
 	}
 
 	// 转换为API响应格式
-	apiRevisionInfos := make([]*api.ModelRevisionPathInfo, len(revisionInfos))
+	apiRevisionInfos := make([]*api.ModelRevisionInfo, len(revisionInfos))
 	for i, info := range revisionInfos {
-		apiRevisionInfos[i] = &api.ModelRevisionPathInfo{
+		apiRevisionInfos[i] = &api.ModelRevisionInfo{
 			RevisionID:    info.RevisionID,
 			ModelID:       info.ModelID,
 			FileMountPath: info.FileMountPath,
+			State:         info.State,
+			SourceName:    info.SourceName,
 		}
 	}
 
-	return &api.BatchGetModelRevisionPathsResponse{
+	return &api.BatchGetModelRevisionInfoResponse{
 		RevisionInfos: apiRevisionInfos,
 		NotFoundIDs:   notFoundIDs,
 	}, nil
@@ -1567,7 +1628,7 @@ func (b *modelRevisionBusiness) validateShareScopeRules(
 	// 规则1: 源空间和目标空间不能相同
 	if b.isSameScope(sourceModel, targetShareScope, targetScopeID) {
 		return errors.NewRPCErrorf(
-			codes.InvalidArguments,
+			codes.ModelRepoRevisionShareScopeInvalid,
 			"cannot share to the same scope: source and target scopes are identical",
 		)
 	}
@@ -1575,7 +1636,7 @@ func (b *modelRevisionBusiness) validateShareScopeRules(
 	// 规则2: 平台级别模型不能分享
 	if sourceScope == types.ShareScopePublic {
 		return errors.NewRPCErrorf(
-			codes.InvalidArguments,
+			codes.ModelRepoRevisionShareNotAllowed,
 			"platform level models cannot be shared",
 		)
 	}
@@ -1583,7 +1644,7 @@ func (b *modelRevisionBusiness) validateShareScopeRules(
 	// 规则3: 任何模型不能分享到用户级别
 	if targetScope == types.ShareScopeUser {
 		return errors.NewRPCErrorf(
-			codes.InvalidArguments,
+			codes.ModelRepoRevisionShareNotAllowed,
 			"models cannot be shared to user level",
 		)
 	}
@@ -1591,7 +1652,7 @@ func (b *modelRevisionBusiness) validateShareScopeRules(
 	// 规则4: 只能往更大的范围分享
 	if !b.isValidShareDirection(sourceScope, targetScope) {
 		return errors.NewRPCErrorf(
-			codes.InvalidArguments,
+			codes.ModelRepoRevisionShareDirectionInvalid,
 			"invalid share direction: cannot share from %s to %s. Only sharing to larger scopes is allowed",
 			sourceScope, targetScope,
 		)

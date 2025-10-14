@@ -142,6 +142,21 @@ var (
 	ModelRepoRevisionNameAlreadyExists = Factory.RegisterCode(
 		"130132", "ModelRepoRevisionNameAlreadyExists", codes.AlreadyExists, http.StatusConflict)
 
+	// ModelRepoRevisionShareScopeInvalid revision share scope invalid error
+	// 当模型版本分享范围不符合规则时返回
+	ModelRepoRevisionShareScopeInvalid = Factory.RegisterCode(
+		"130111", "ModelRepoRevisionShareScopeInvalid", codes.FailedPrecondition, http.StatusPreconditionFailed)
+
+	// ModelRepoRevisionShareDirectionInvalid revision share direction invalid error
+	// 当模型版本分享方向不符合规则时返回（如从组织分享到项目）
+	ModelRepoRevisionShareDirectionInvalid = Factory.RegisterCode(
+		"130112", "ModelRepoRevisionShareDirectionInvalid", codes.FailedPrecondition, http.StatusPreconditionFailed)
+
+	// ModelRepoRevisionShareNotAllowed revision share not allowed error
+	// 当模型版本不允许分享时返回（如平台级模型不能分享）
+	ModelRepoRevisionShareNotAllowed = Factory.RegisterCode(
+		"130113", "ModelRepoRevisionShareNotAllowed", codes.FailedPrecondition, http.StatusPreconditionFailed)
+
 	// ========================================
 	// ModelRevisionSource 实体相关错误码 (130140-130159)
 	// ========================================

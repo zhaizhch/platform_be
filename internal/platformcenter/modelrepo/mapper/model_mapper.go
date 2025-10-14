@@ -319,11 +319,81 @@ func (m *ModelMapper) convertSpecsJSON(
 
 	if len(entity.Specs) > 0 {
 		logger.Debugw("Unmarshaling specs JSON", "specs_data", string(entity.Specs))
-		var specs api.ModelSpecs
-		if err := json.Unmarshal(entity.Specs, &specs); err != nil {
-			logger.Errorw("Failed to unmarshal specs JSON", "error", err, "specs_data", string(entity.Specs))
+
+		// 首先尝试解析为通用map
+		var rawSpecs map[string]interface{}
+		if err := json.Unmarshal(entity.Specs, &rawSpecs); err != nil {
+			logger.Errorw("Failed to unmarshal specs JSON as map", "error", err, "specs_data", string(entity.Specs))
 			return err
 		}
+
+		// 创建ModelSpecs结构
+		specs := api.ModelSpecs{}
+
+		// 检查是否为LLM规格（需要关键字段）
+		if hasLLMKey := rawSpecs["LlmContextLength"]; hasLLMKey != nil {
+			llmSpecs := &api.LLMSpecs{}
+			hasValidLLM := false
+
+			// 安全转换并验证MaxContextLength
+			if contextLength, ok := rawSpecs["LlmContextLength"].(float64); ok && contextLength > 0 {
+				if contextLength <= 2147483647 { // int32最大值
+					llmSpecs.MaxContextLength = int32(contextLength)
+					hasValidLLM = true
+				}
+			}
+
+			// 安全转换ModelFamily
+			if modelFamily, ok := rawSpecs["LlmModelFamily"].(string); ok && modelFamily != "" {
+				llmSpecs.ModelFamily = modelFamily
+			}
+
+			// 注意：Is_infer_model 和 SupportThinking 是不同的概念
+			// 这里应该根据实际业务需求决定映射关系
+			if supportThinking, ok := rawSpecs["SupportThinking"].(bool); ok {
+				llmSpecs.SupportThinking = supportThinking
+			} else if isInferModel, ok := rawSpecs["Is_infer_model"].(bool); ok {
+				// 临时映射，但应该明确业务含义
+				llmSpecs.SupportThinking = isInferModel
+			}
+
+			// 只有包含有效数据时才设置LLMSpecs
+			if hasValidLLM {
+				specs.LLMSpecs = llmSpecs
+			}
+		}
+
+		// 检查是否为Embedding规格（需要关键字段）
+		if hasEmbeddingKey := rawSpecs["EmbeddingDimensions"]; hasEmbeddingKey != nil {
+			embeddingSpecs := &api.EmbeddingSpecs{}
+			hasValidEmbedding := false
+
+			// 安全转换并验证EmbeddingDimensions
+			if dimensions, ok := rawSpecs["EmbeddingDimensions"].(float64); ok && dimensions > 0 {
+				if dimensions <= 2147483647 { // int32最大值
+					embeddingSpecs.EmbeddingDimensions = int32(dimensions)
+					hasValidEmbedding = true
+				}
+			}
+
+			// 安全转换EmbeddingTokens
+			if tokens, ok := rawSpecs["EmbeddingTokens"].(float64); ok && tokens > 0 {
+				if tokens <= 2147483647 { // int32最大值
+					embeddingSpecs.EmbeddingTokens = int32(tokens)
+				}
+			}
+
+			// 只有包含有效数据时才设置EmbeddingSpecs
+			if hasValidEmbedding {
+				specs.EmbeddingSpecs = embeddingSpecs
+			}
+		}
+
+		// 如果既不是有效的LLM也不是有效的Embedding规格，存储为其他规格
+		if specs.LLMSpecs == nil && specs.EmbeddingSpecs == nil {
+			specs.OtherSpecs = rawSpecs
+		}
+
 		logger.Debug("Successfully unmarshaled specs")
 		apiModel.Specs = &specs
 	} else {
@@ -396,6 +466,7 @@ func (m *ModelMapper) ToAPI(ctx context.Context, entity *domain.ModelEntity) (*a
 		Builtin:     entity.Builtin,
 		Recommended: entity.Recommended,
 		OwnerID:     entity.OwnerID,
+		OwnerType:   api.OwnerType(entity.OwnerType), // 设置OwnerType字段
 		Frameworks:  frameworks,
 		Readme:      entity.Readme,
 		State:       api.ModelState(entity.State),
@@ -626,17 +697,25 @@ func (m *ModelMapper) setHeaderInfo(entity *domain.ModelEntity, header *common.H
 
 // determineOwnerTypeAndID 根据组织ID、项目ID和用户ID确定拥有者类型和ID
 func (m *ModelMapper) determineOwnerTypeAndID(organizationID, projectID types.UUID, userID int64) types.OwnerType {
-	// 优先级：项目 > 组织 > 用户 > 平台  // TODO: 这里需要根据实际情况调整
-	if !projectID.IsEmpty() {
-		// 项目级别的模型，OwnerType 为 PROJECT
-		return types.OwnerTypeProject
-	} else if !organizationID.IsEmpty() {
-		// 组织级别的模型，OwnerType 为 ORGANIZATION
-		return types.OwnerTypeOrganization
-	} else if userID > 0 {
-		// 个人模型，OwnerType 为 USER
+	// 私有模型：同时有组织ID、项目ID和用户ID
+	if !organizationID.IsEmpty() && !projectID.IsEmpty() && userID > 0 {
+		// 私有模型，OwnerType 为 USER
 		return types.OwnerTypeUser
 	}
+
+	// 项目级共享模型：有组织ID和项目ID，但没有用户ID
+	if !organizationID.IsEmpty() && !projectID.IsEmpty() && userID == 0 {
+		// 项目级共享模型，OwnerType 为 PROJECT
+		return types.OwnerTypeProject
+	}
+
+	// 组织级共享模型：只有组织ID
+	if !organizationID.IsEmpty() && projectID.IsEmpty() {
+		// 组织级共享模型，OwnerType 为 ORGANIZATION
+		return types.OwnerTypeOrganization
+	}
+
+	// 平台级模型：都没有
 	// 平台级别的模型，OwnerType 为 Platform
 	return types.OwnerTypePlatform
 }

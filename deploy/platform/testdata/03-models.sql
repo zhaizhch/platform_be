@@ -2318,3 +2318,111 @@ MIT
     0,  -- total_size (0字节，因为下载失败)
     '{"test_purpose": "redownload_testing", "expected_state": "UNAVAILABLE"}'::JSONB  -- extra_info
 );
+
+-- 添加PROJECT类型的测试数据
+INSERT INTO models (
+    id, name, type, usage, language, creator_id,
+    builtin, recommended, cluster_id, organization_id, project_id, owner_id, owner_type,
+    frameworks, description, readme, state,
+    created_at, updated_at, deleted_at,
+    source_website, source_model_id,
+    specs, extra_info
+) VALUES (
+    '550e8400-e29b-41d4-a716-446655440011'::UUID,                    -- id
+    'Project Shared Model A',                        -- name
+    'MLLM',                             -- type
+    '["inference", "training"]',       -- usage
+    'CN_EN',                           -- language
+    1,                                 -- creator_id
+    false,                             -- builtin
+    false,                             -- recommended
+    '00000000-0000-0000-0000-000000000001'::UUID,              -- cluster_id
+    'a1b2c3d4-e5f6-4890-abcd-ef1234567890'::UUID,              -- organization_id
+    'b2c3d4e5-f6a7-4891-bcde-f23456789012'::UUID,              -- project_id
+    1,                                 -- owner_id
+    2,                                 -- owner_type (2=PROJECT)
+    '["pytorch", "transformers"]',     -- frameworks
+    'Project level shared model for testing ownertype filtering',  -- description
+    '# Project Shared Model A
+
+## 模型描述
+这是一个项目级别的共享模型，用于测试ownertype筛选功能。
+
+## 使用方法
+```python
+from transformers import AutoModel, AutoTokenizer
+
+model = AutoModel.from_pretrained("project-shared-model-a")
+tokenizer = AutoTokenizer.from_pretrained("project-shared-model-a")
+
+# 使用示例
+input_text = "Hello, world!"
+output = model.generate(tokenizer.encode(input_text))
+```
+
+## 许可证
+MIT
+',  -- readme
+    'AVAILABLE',                     -- state
+    '2025-01-20T10:00:00.000000+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
+    '2025-01-20T10:00:00.000000+00:00'::TIMESTAMP WITH TIME ZONE,  -- updated_at
+    NULL,                                     -- deleted_at
+    'HUGGINGFACE',              -- source_website
+    'project-shared-model-a',             -- source_model_id
+    '{"model_size": "1B", "quantization": "none"}'::JSONB,  -- specs
+    '{"license": "MIT", "download_url": "https://huggingface.co/project/model"}'::JSONB  -- extra_info
+);
+
+-- 添加另一个PROJECT类型的测试数据
+INSERT INTO models (
+    id, name, type, usage, language, creator_id,
+    builtin, recommended, cluster_id, organization_id, project_id, owner_id, owner_type,
+    frameworks, description, readme, state,
+    created_at, updated_at, deleted_at,
+    source_website, source_model_id,
+    specs, extra_info
+) VALUES (
+    '550e8400-e29b-41d4-a716-446655440012'::UUID,                    -- id
+    'Project Shared Model B',                        -- name
+    'MLLM',                             -- type
+    '["inference", "training"]',       -- usage
+    'CN_EN',                           -- language
+    1,                                 -- creator_id
+    false,                             -- builtin
+    false,                             -- recommended
+    '00000000-0000-0000-0000-000000000001'::UUID,              -- cluster_id
+    'a1b2c3d4-e5f6-4890-abcd-ef1234567890'::UUID,              -- organization_id
+    'f6a7b8c9-d0e1-4f23-abcd-ef1234567890'::UUID,              -- project_id
+    1,                                 -- owner_id
+    2,                                 -- owner_type (2=PROJECT)
+    '["pytorch", "transformers"]',     -- frameworks
+    'Another project level shared model for testing ownertype filtering',  -- description
+    '# Project Shared Model B
+
+## 模型描述
+这是另一个项目级别的共享模型，用于测试ownertype筛选功能。
+
+## 使用方法
+```python
+from transformers import AutoModel, AutoTokenizer
+
+model = AutoModel.from_pretrained("project-shared-model-b")
+tokenizer = AutoTokenizer.from_pretrained("project-shared-model-b")
+
+# 使用示例
+input_text = "Hello, world!"
+output = model.generate(tokenizer.encode(input_text))
+```
+
+## 许可证
+MIT
+',  -- readme
+    'AVAILABLE',                     -- state
+    '2025-01-20T10:00:00.000000+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
+    '2025-01-20T10:00:00.000000+00:00'::TIMESTAMP WITH TIME ZONE,  -- updated_at
+    NULL,                                     -- deleted_at
+    'HUGGINGFACE',              -- source_website
+    'project-shared-model-b',             -- source_model_id
+    '{"model_size": "1B", "quantization": "none"}'::JSONB,  -- specs
+    '{"license": "MIT", "download_url": "https://huggingface.co/project/model-b"}'::JSONB  -- extra_info
+);

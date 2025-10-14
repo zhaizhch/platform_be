@@ -373,30 +373,41 @@ func (r *modelRevisionRepoImpl) BatchGetModelRevisionQuotaUsages(
 	return quotaUsages, nil
 }
 
-// BatchGetModelRevisionPaths 批量查询模型版本路径信息
-func (r *modelRevisionRepoImpl) BatchGetModelRevisionPaths(
+// BatchGetModelRevisionInfo 批量查询模型版本信息
+func (r *modelRevisionRepoImpl) BatchGetModelRevisionInfo(
 	ctx context.Context,
 	db *gorm.DB,
 	revisionIDs []string,
-) ([]*ModelRevisionPathInfo, []string, error) {
+) ([]*ModelRevisionInfo, []string, error) {
 	if db == nil {
 		db = r.db
 	}
 
 	if len(revisionIDs) == 0 {
-		return []*ModelRevisionPathInfo{}, []string{}, nil
+		return []*ModelRevisionInfo{}, []string{}, nil
 	}
 
-	// 构建查询SQL，只查询需要的字段
+	// 构建查询SQL，查询需要的字段，包括状态和源名称
 	query := db.WithContext(ctx).
-		Table("model_revisions").
-		Select("id as revision_id, model_id, file_mount_path").
-		Where("id IN ?", revisionIDs)
+		Table("model_revisions mr").
+		Select(`
+			mr.id as revision_id, 
+			mr.model_id, 
+			mr.file_mount_path,
+			mr.state,
+			CASE 
+				WHEN mr.import_method = 'DOWNLOAD' THEN mrs.source_model_id
+				WHEN mr.import_method = 'MANUAL_UPLOAD' THEN mr.upload_model_id
+				ELSE NULL
+			END as source_name
+		`).
+		Joins("LEFT JOIN model_revision_sources mrs ON mr.source_id = mrs.id").
+		Where("mr.id IN ?", revisionIDs)
 
 	// 执行查询
-	var revisionInfos []*ModelRevisionPathInfo
+	var revisionInfos []*ModelRevisionInfo
 	if err := query.Find(&revisionInfos).Error; err != nil {
-		return nil, nil, fmt.Errorf("failed to batch get model revision paths: %w", err)
+		return nil, nil, fmt.Errorf("failed to batch get model revision info: %w", err)
 	}
 
 	// 找出未找到的版本ID

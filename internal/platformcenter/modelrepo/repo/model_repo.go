@@ -94,6 +94,23 @@ type ModelRepo interface {
 	//   - error: 查询失败时的错误信息
 	GetModelByName(ctx context.Context, tx *gorm.DB, name string) (*domain.ModelEntity, error)
 
+	// GetModelByNameAndProject 根据名称和项目ID获取模型
+	// 根据模型名称和项目ID查询模型信息，用于项目内名称唯一性检查
+	// 参数:
+	//   - ctx: 上下文
+	//   - tx: 数据库连接或事务实例
+	//   - name: 模型名称
+	//   - projectID: 项目ID
+	// 返回:
+	//   - *domain.ModelEntity: 查询到的模型实体，如果不存在则返回nil
+	//   - error: 查询失败时的错误信息
+	GetModelByNameAndProject(
+		ctx context.Context,
+		tx *gorm.DB,
+		name string,
+		projectID string,
+	) (*domain.ModelEntity, error)
+
 	// BatchGetUserModelsInProjects 批量查询用户在指定项目中的所有模型
 	// 用于删除用户模型时的批量查询，获取所有需要删除的模型ID
 	// 参数:

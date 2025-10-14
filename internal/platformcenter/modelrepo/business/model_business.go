@@ -113,11 +113,30 @@ func (b *modelBusiness) CreateModel(
 		return nil, validateErr
 	}
 
-	// 2: 提取请求头信息
+	// 2: 提取请求头信息并验证模型名称在项目层面的唯一性
 	// 从上下文中提取用户认证信息，用于设置创建者ID等字段
 	header, ok := types.HeaderFromContext(ctx)
 	if !ok {
 		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
+	}
+	if header == nil || header.Context == nil {
+		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "missing user context information")
+	}
+
+	// 验证模型名称在项目层面的唯一性
+	projectID := header.Context.ProjectId
+	if projectID == "" {
+		return nil, commonerrors.NewRPCErrorf(
+			codes.InvalidArguments,
+			"project_id is required for model name uniqueness check",
+		)
+	}
+	if err := b.validateModelNameUniquenessInProject(ctx, projectID, req.ModelInfo.Name); err != nil {
+		return nil, commonerrors.NewRPCErrorf(
+			codes.ModelRepoModelNameAlreadyExists,
+			"model name already exists in project: %v",
+			err,
+		)
 	}
 
 	var response *api.CreateModelResponse
@@ -235,12 +254,26 @@ func (b *modelBusiness) createModelEntity(
 		)
 	}
 
+	// 验证创建的模型必须是私有模型
+	if modelEntity.OwnerType != int32(types.OwnerTypeUser) {
+		return nil, commonerrors.NewRPCErrorf(
+			codes.InvalidArguments,
+			"only private models can be created directly, got owner type: %d",
+			modelEntity.OwnerType,
+		)
+	}
+
 	// 为模型生成唯一标识符
 	modelEntity.ID = types.NewUUID()
 
 	// 调用Repository层持久化模型实体
 	createdModel, err := b.modelRepo.CreateModel(ctx, tx, modelEntity)
 	if err != nil {
+		// 检查是否是唯一约束冲突
+		if err := HandleModelNameUniquenessError(err, modelEntity.Name); err != nil {
+			return nil, err
+		}
+
 		// 检查是否是哨兵错误
 		if errors.Is(err, interapi.ErrValidation) {
 			return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "validation failed: %v", err)
@@ -327,6 +360,13 @@ func (b *modelBusiness) createRevisionEntity(
 	// 设置FileMountPath
 	revisionEntity.FileMountPath = &mountPath
 	trace.GetLogger(ctx).Debugf("Generated FileMountPath: %s", mountPath)
+
+	// 验证版本名称在模型内的唯一性
+	if revisionEntity.Name != "" {
+		if err := validateRevisionNameUniqueness(ctx, b.revisionRepo, b.db, modelID, revisionEntity.Name); err != nil {
+			return nil, err
+		}
+	}
 
 	// 创建版本源实体，用于记录版本的来源和状态信息
 	sourceEntity, err := b.createRevisionSource(req)
@@ -455,6 +495,17 @@ func (b *modelBusiness) createRevisionSource(
 		// TODO 未指定版本时，获取最新的commit id作为版本号，需要调用worker的Python sdk获取
 		latestCommitID := "latestCommitId"
 		sourceEntity.SourceVersion = &latestCommitID
+	}
+
+	// 设置源网站和源模型ID（仅在下载方式时设置）
+	if req.RevisionInfo.ImportMethod == types.ImportMethodDownload && req.ModelInfo != nil {
+		if req.ModelInfo.SourceWebsite != "" {
+			sourceWebsite := string(req.ModelInfo.SourceWebsite)
+			sourceEntity.SourceWebsite = &sourceWebsite
+		}
+		if req.ModelInfo.SourceModelID != "" {
+			sourceEntity.SourceModelID = &req.ModelInfo.SourceModelID
+		}
 	}
 
 	// 根据导入方法设置初始状态和文件存储路径
@@ -1059,17 +1110,26 @@ func (b *modelBusiness) ListModels(ctx context.Context, req *api.ListModelsReque
 
 	// 处理多值查询参数 - OwnerTypes，枚举类型
 	if len(req.OwnerTypes) > 0 {
+		trace.GetLogger(ctx).Infof("Business Layer: Processing OwnerTypes - Input req.OwnerTypes: %v", req.OwnerTypes)
 		// 将OwnerType枚举转换为字符串数组
 		ownerTypeStrings := make([]string, len(req.OwnerTypes))
 		for i, ownerType := range req.OwnerTypes {
-			ownerTypeStrings[i] = string(ownerType)
+			ownerTypeStrings[i] = ownerType.String() // 将OwnerType枚举转换为字符串, fix bug: 枚举类型不能直接转换为字符串
+			trace.GetLogger(ctx).Infof(
+				"Business Layer: Converting OwnerType[%d]: %v -> %s",
+				i,
+				ownerType,
+				ownerTypeStrings[i],
+			)
 		}
+		trace.GetLogger(ctx).Infof("Business Layer: OwnerType strings after conversion: %v", ownerTypeStrings)
 		// 使用统一的处理方法
 		processedOwnerTypes := b.processMultiValueStrings(ownerTypeStrings)
+		trace.GetLogger(ctx).Infof("Business Layer: OwnerTypes after processMultiValueStrings: %v", processedOwnerTypes)
 		if len(processedOwnerTypes) > 0 {
 			filterConditions["ownertypes"] = processedOwnerTypes
 			trace.GetLogger(ctx).
-				Infof("ListModels business: adding owner type filter conditions: %v", processedOwnerTypes)
+				Infof("Business Layer: Final filterConditions[\"ownertypes\"]: %v", filterConditions["ownertypes"])
 		}
 	}
 

@@ -97,20 +97,22 @@ type BatchGetModelRevisionQuotaUsagesResponse struct {
 	QuotaUsages []*ModelRevisionQuotaUsage `json:"quota_usages"` // 配额占用情况列表
 }
 
-// BatchGetModelRevisionPathsRequest 批量查询模型版本路径请求
-type BatchGetModelRevisionPathsRequest struct {
+// BatchGetModelRevisionInfoRequest 批量查询模型版本信息请求
+type BatchGetModelRevisionInfoRequest struct {
 	RevisionIDs []string `json:"revision_ids" validate:"required,min=1,max=100"`
 }
 
-// BatchGetModelRevisionPathsResponse 批量查询模型版本路径响应
-type BatchGetModelRevisionPathsResponse struct {
-	RevisionInfos []*ModelRevisionPathInfo `json:"revision_infos"` // 版本信息列表
-	NotFoundIDs   []string                 `json:"not_found_ids"`  // 未找到的版本ID列表
+// BatchGetModelRevisionInfoResponse 批量查询模型版本信息响应
+type BatchGetModelRevisionInfoResponse struct {
+	RevisionInfos []*ModelRevisionInfo `json:"revision_infos"` // 版本信息列表
+	NotFoundIDs   []string             `json:"not_found_ids"`  // 未找到的版本ID列表
 }
 
-// ModelRevisionPathInfo 模型版本信息（批量查询返回的简化信息）
-type ModelRevisionPathInfo struct {
+// ModelRevisionInfo 模型版本信息（批量查询返回的详细信息）
+type ModelRevisionInfo struct {
 	RevisionID    string `json:"revision_id"`     // 版本ID
 	ModelID       string `json:"model_id"`        // 模型ID
 	FileMountPath string `json:"file_mount_path"` // 文件挂载路径
+	State         string `json:"state"`           // 版本状态
+	SourceName    string `json:"source_name"`     // 源名称（source_model_id 或 upload_model_id）
 }

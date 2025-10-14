@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -297,6 +298,128 @@ func TestImportMethodConstants(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			assert.Equal(t, tt.expected, string(tt.method))
+		})
+	}
+}
+
+// TestCanCreateRevision 测试模型是否可以创建新版本
+func TestCanCreateRevision(t *testing.T) {
+	tests := []struct {
+		name          string
+		modelEntity   *domain.ModelEntity
+		expectedCan   bool
+		expectedError bool
+		description   string
+	}{
+		{
+			name: "用户级模型可以创建新版本",
+			modelEntity: &domain.ModelEntity{
+				OwnerType: int32(types.OwnerTypeUser),
+				Builtin:   false,
+				State:     string(types.ModelStateAvailable),
+			},
+			expectedCan:   true,
+			expectedError: false,
+			description:   "用户级模型（私有模型）可以创建新版本",
+		},
+		{
+			name: "项目级共享模型不能创建新版本",
+			modelEntity: &domain.ModelEntity{
+				OwnerType: int32(types.OwnerTypeProject),
+				Builtin:   false,
+				State:     string(types.ModelStateAvailable),
+			},
+			expectedCan:   false,
+			expectedError: true,
+			description:   "项目级共享模型不能创建新版本",
+		},
+		{
+			name: "组织级共享模型不能创建新版本",
+			modelEntity: &domain.ModelEntity{
+				OwnerType: int32(types.OwnerTypeOrganization),
+				Builtin:   false,
+				State:     string(types.ModelStateAvailable),
+			},
+			expectedCan:   false,
+			expectedError: true,
+			description:   "组织级共享模型不能创建新版本",
+		},
+		{
+			name: "平台级共享模型不能创建新版本",
+			modelEntity: &domain.ModelEntity{
+				OwnerType: int32(types.OwnerTypePlatform),
+				Builtin:   false,
+				State:     string(types.ModelStateAvailable),
+			},
+			expectedCan:   false,
+			expectedError: true,
+			description:   "平台级共享模型不能创建新版本",
+		},
+		{
+			name: "unavailable的内置模型可以创建新版本",
+			modelEntity: &domain.ModelEntity{
+				OwnerType: int32(types.OwnerTypePlatform),
+				Builtin:   true,
+				State:     string(types.ModelStateUnavailable),
+			},
+			expectedCan:   true,
+			expectedError: false,
+			description:   "unavailable的内置模型可以创建新版本（特例）",
+		},
+		{
+			name: "available的内置模型不能创建新版本",
+			modelEntity: &domain.ModelEntity{
+				OwnerType: int32(types.OwnerTypePlatform),
+				Builtin:   true,
+				State:     string(types.ModelStateAvailable),
+			},
+			expectedCan:   false,
+			expectedError: true,
+			description:   "available的内置模型不能创建新版本",
+		},
+		{
+			name: "unavailable的非内置模型不能创建新版本",
+			modelEntity: &domain.ModelEntity{
+				OwnerType: int32(types.OwnerTypePlatform),
+				Builtin:   false,
+				State:     string(types.ModelStateUnavailable),
+			},
+			expectedCan:   false,
+			expectedError: true,
+			description:   "unavailable的非内置模型不能创建新版本",
+		},
+		{
+			name: "importing状态的内置模型不能创建新版本",
+			modelEntity: &domain.ModelEntity{
+				OwnerType: int32(types.OwnerTypePlatform),
+				Builtin:   true,
+				State:     string(types.ModelStateImporting),
+			},
+			expectedCan:   false,
+			expectedError: true,
+			description:   "importing状态的内置模型不能创建新版本",
+		},
+		{
+			name:          "nil模型实体返回错误",
+			modelEntity:   nil,
+			expectedCan:   false,
+			expectedError: true,
+			description:   "nil模型实体应该返回错误",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			canCreate, err := CanCreateRevision(tt.modelEntity)
+
+			assert.Equal(t, tt.expectedCan, canCreate, tt.description)
+			assert.Equal(t, tt.expectedError, err != nil, tt.description)
+
+			if tt.expectedError {
+				assert.NotNil(t, err, "expected error but got nil")
+			} else {
+				assert.Nil(t, err, "expected no error but got: %v", err)
+			}
 		})
 	}
 }

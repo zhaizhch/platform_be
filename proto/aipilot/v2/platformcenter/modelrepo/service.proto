@@ -141,10 +141,10 @@ service ModelService {
     };
   }
   
-  // 批量查询模型版本路径信息
-  rpc BatchGetModelRevisionPaths(BatchGetModelRevisionPathsRequest) returns (BatchGetModelRevisionPathsResponse) {
+  // 批量查询模型版本信息
+  rpc BatchGetModelRevisionInfo(BatchGetModelRevisionInfoRequest) returns (BatchGetModelRevisionInfoResponse) {
     option (google.api.http) = {
-      post: "/api/v2/model-revisions:batchGetPaths"
+      post: "/api/v2/model-revisions:batchGetInfo"
       body: "*"
     };
   }

@@ -18,8 +18,110 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/repo"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+
+	"gorm.io/gorm"
 )
+
+// ============================================================================
+// 模型版本创建权限检查工具函数
+// ============================================================================
+
+// CanCreateRevision 检查模型是否可以创建新版本
+// 规则：
+// 1. 用户级模型（私有模型）可以创建新版本
+// 2. 共享模型不能创建新版本
+// 3. 特例：unavailable的内置模型可以创建新版本
+//
+// 参数:
+//   - modelEntity: 模型实体
+//
+// 返回:
+//   - bool: true表示可以创建新版本，false表示不能创建
+//   - error: 如果不能创建，返回相应的错误信息
+func CanCreateRevision(modelEntity *domain.ModelEntity) (bool, error) {
+	if modelEntity == nil {
+		return false, commonerrors.NewRPCErrorf(
+			codes.InvalidArguments,
+			"model entity cannot be nil",
+		)
+	}
+
+	// 用户级模型可以创建新版本
+	if modelEntity.OwnerType == int32(types.OwnerTypeUser) {
+		return true, nil
+	}
+
+	// 检查是否是unavailable的内置模型（特例）
+	if modelEntity.Builtin && modelEntity.State == string(types.ModelStateUnavailable) {
+		return true, nil
+	}
+
+	// 其他共享模型不能创建新版本
+	return false, commonerrors.NewRPCErrorf(
+		codes.ModelRepoRevisionShareNotAllowed,
+		"shared models cannot create new revisions",
+	)
+}
+
+// ============================================================================
+// 模型名字唯一性错误处理工具函数
+// ============================================================================
+
+// HandleModelNameUniquenessError 处理模型名字唯一性约束错误
+// 解析数据库唯一约束错误，返回友好的业务错误信息
+//
+// 支持的约束类型:
+// - idx_models_platform_unique: 平台级模型名字唯一性
+// - idx_models_organization_unique: 组织级模型名字唯一性
+// - idx_models_project_unique: 项目级模型名字唯一性
+// - idx_models_user_unique: 用户级模型名字唯一性
+//
+// 参数:
+//   - err: 数据库返回的错误
+//   - modelName: 模型名称
+//
+// 返回:
+//   - error: 解析后的业务错误，如果不是唯一约束错误则返回nil
+func HandleModelNameUniquenessError(err error, modelName string) error {
+	if err == nil {
+		return nil
+	}
+
+	errStr := strings.ToLower(err.Error())
+
+	// 检查是否是唯一约束冲突
+	switch {
+	case strings.Contains(errStr, "idx_models_platform_unique"):
+		return commonerrors.NewRPCErrorf(
+			codes.ModelRepoModelNameAlreadyExists,
+			"model name '%s' already exists in platform scope",
+			modelName,
+		)
+	case strings.Contains(errStr, "idx_models_organization_unique"):
+		return commonerrors.NewRPCErrorf(
+			codes.ModelRepoModelNameAlreadyExists,
+			"model name '%s' already exists in organization scope",
+			modelName,
+		)
+	case strings.Contains(errStr, "idx_models_project_unique"):
+		return commonerrors.NewRPCErrorf(
+			codes.ModelRepoModelNameAlreadyExists,
+			"model name '%s' already exists in project scope",
+			modelName,
+		)
+	case strings.Contains(errStr, "idx_models_user_unique"):
+		return commonerrors.NewRPCErrorf(
+			codes.ModelRepoModelNameAlreadyExists,
+			"model name '%s' already exists in user scope",
+			modelName,
+		)
+	}
+
+	// 如果不是唯一约束错误，返回nil让上层处理
+	return nil
+}
 
 // ============================================================================
 // 模型创建工具函数
@@ -55,11 +157,6 @@ func (b *modelBusiness) validateCreateModelRequest(req *api.CreateModelRequest) 
 	// 验证创建模型请求的完整性
 	if err := api.ValidateCreateModelRequest(req); err != nil {
 		return commonerrors.NewRPCErrorf(codes.InvalidArguments, "create model request validation failed: %v", err)
-	}
-
-	// 验证模型名称全局唯一性
-	if err := b.validateModelNameUniqueness(req.ModelInfo.Name); err != nil {
-		return err
 	}
 
 	return nil
@@ -123,7 +220,7 @@ func (b *modelBusiness) validateUpdateModelRequest(
 
 	// 验证模型名称唯一性（如果提供新名称且与现有名称不同）
 	if req.ModelInfo.Name != "" && req.ModelInfo.Name != existingEntity.Name {
-		if err := b.validateModelNameUniqueness(req.ModelInfo.Name); err != nil {
+		if err := b.validateModelNameUniquenessInProject(context.Background(), existingEntity.ProjectID.String(), req.ModelInfo.Name); err != nil {
 			return err
 		}
 	}
@@ -164,6 +261,107 @@ func (b *modelBusiness) validateModelNameUniqueness(name string) error {
 		return commonerrors.NewRPCErrorf(
 			codes.ModelRepoModelNameAlreadyExists,
 			"model name '%s' already exists",
+			name,
+		)
+	}
+
+	return nil
+}
+
+// validateModelNameUniquenessInProject 验证模型名称在项目层面的唯一性
+// 检查指定的模型名称是否已经在指定项目中存在
+// 用于创建模型时的项目内唯一性检查
+//
+// 参数:
+//   - ctx: 上下文，用于数据库查询
+//   - projectID: 项目ID
+//   - name: 要验证的模型名称
+//
+// 返回:
+//   - error: 名称已存在时的错误信息，验证通过时返回nil
+func (b *modelBusiness) validateModelNameUniquenessInProject(ctx context.Context, projectID string, name string) error {
+	if name == "" {
+		return commonerrors.NewRPCErrorf(codes.InvalidArguments, "model name cannot be empty")
+	}
+
+	if projectID == "" {
+		return commonerrors.NewRPCErrorf(
+			codes.InvalidArguments,
+			"project_id is required for model name uniqueness check",
+		)
+	}
+
+	// 查询是否存在同名的模型（在项目范围内）
+	existingModel, err := b.modelRepo.GetModelByNameAndProject(ctx, nil, name, projectID)
+	if err != nil {
+		// 如果是记录不存在的错误，说明名称可用
+		if errors.Is(err, interapi.ErrNotFound) {
+			return nil
+		}
+		// 其他数据库错误
+		return commonerrors.NewRPCErrorf(
+			codes.ModelRepoFailOnDBOperations,
+			"failed to check model name uniqueness in project: %v",
+			err,
+		)
+	}
+
+	// 如果找到了同名模型，返回错误
+	if existingModel != nil {
+		return commonerrors.NewRPCErrorf(
+			codes.ModelRepoModelNameAlreadyExists,
+			"model name '%s' already exists in project",
+			name,
+		)
+	}
+
+	return nil
+}
+
+// validateRevisionNameUniqueness 验证版本名称在模型内的唯一性
+// 检查指定的版本名称是否已经在指定模型中存在
+// 这是一个通用工具函数，可以被 modelBusiness 和 modelRevisionBusiness 使用
+//
+// 参数:
+//   - ctx: 上下文，用于数据库查询
+//   - revisionRepo: 版本数据访问层接口
+//   - db: 数据库连接
+//   - modelID: 模型ID
+//   - name: 要验证的版本名称
+//
+// 返回:
+//   - error: 名称已存在时的错误信息，验证通过时返回nil
+func validateRevisionNameUniqueness(
+	ctx context.Context,
+	revisionRepo repo.ModelRevisionRepo,
+	db *gorm.DB,
+	modelID types.UUID,
+	name string,
+) error {
+	if name == "" {
+		return commonerrors.NewRPCErrorf(codes.InvalidArguments, "revision name cannot be empty")
+	}
+
+	// 查询是否存在同名的版本
+	existingRevision, err := revisionRepo.GetModelRevisionByNameAndModelID(ctx, db, &modelID, name)
+	if err != nil {
+		// 如果是记录不存在的错误，说明名称可用
+		if errors.Is(err, interapi.ErrNotFound) {
+			return nil
+		}
+		// 其他数据库错误
+		return commonerrors.NewRPCErrorf(
+			codes.ModelRepoFailOnDBOperations,
+			"failed to check revision name uniqueness: %v",
+			err,
+		)
+	}
+
+	// 如果找到了同名版本，返回错误
+	if existingRevision != nil {
+		return commonerrors.NewRPCErrorf(
+			codes.ModelRepoRevisionNameAlreadyExists,
+			"revision name '%s' already exists in model",
 			name,
 		)
 	}
@@ -376,7 +574,16 @@ func (b *modelBusiness) processMultiValueStrings(values []string) []string {
 // - 只有project id和organization id有值时为OwnerTypeProject
 // - 只有organization id有值时为OwnerTypeOrganization
 // - 所有都为空时为OwnerTypePlatform
+//
+// 注意：此函数只用于从数据库实体转换到API模型时的ownertype计算
+// 对于分享模型，ownertype已经在数据库中正确设置，不应该被重新计算
 func (b *modelBusiness) calculateOwnerType(apiModel *api.Model) {
+	// 如果ownertype已经设置，说明是从数据库查询出来的，不需要重新计算
+	// 这避免了覆盖分享模型时正确设置的ownertype
+	if apiModel.OwnerType != 0 {
+		return
+	}
+
 	hasOwnerID := apiModel.OwnerID != nil && *apiModel.OwnerID != 0
 	hasProjectID := apiModel.ProjectID != nil && *apiModel.ProjectID != ""
 	hasOrganizationID := apiModel.OrganizationID != nil && *apiModel.OrganizationID != ""
@@ -438,9 +645,13 @@ func (b *modelBusiness) batchEnrichModelsWithAdditionalInfo(
 		return fmt.Errorf("failed to enrich names: %w", err)
 	}
 
-	// 2. 计算所有模型的OwnerType
+	// 2. 计算所有模型的OwnerType（仅对OwnerType为0的模型进行计算）
 	for _, model := range apiModels {
-		b.calculateOwnerType(model)
+		// 只有当OwnerType为0时（即未设置时）才进行计算
+		// 对于从数据库查询出来的模型，OwnerType已经在数据库中正确设置，不应该被重新计算
+		if model.OwnerType == 0 {
+			b.calculateOwnerType(model)
+		}
 	}
 
 	return nil

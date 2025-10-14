@@ -42,8 +42,9 @@ func NewModelRepoService(comp components.PlatformComponents) (server.PlatformSer
 	modelMapper := mapper.NewModelMapper()
 	revisionMapper := mapper.NewRevisionMapper()
 
-	// 创建worker客户端
+	// 创建客户端
 	workerClient := clients.NewWorkerClient()
+	externalClient := clients.NewExternalClient(db)
 
 	// 使用依赖注入创建业务逻辑层实例
 	modelBusiness := business.NewModelBusiness(
@@ -63,6 +64,7 @@ func NewModelRepoService(comp components.PlatformComponents) (server.PlatformSer
 		modelMapper,
 		db,
 		workerClient,
+		externalClient,
 	)
 
 	return &ModelRepoService{

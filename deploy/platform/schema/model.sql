@@ -116,6 +116,23 @@ CREATE INDEX IF NOT EXISTS idx_models_owner_id ON models(owner_id) WHERE deleted
 CREATE INDEX IF NOT EXISTS idx_models_owner_type ON models(owner_type) WHERE deleted_at IS NULL; -- Index for owner type filtering
 CREATE INDEX IF NOT EXISTS idx_models_frameworks ON models USING GIN(frameworks) WHERE deleted_at IS NULL; -- GIN index for efficient array containment queries
 
+-- 添加唯一索引确保模型名字的唯一性
+-- 平台级模型：cluster_id + name 唯一
+CREATE UNIQUE INDEX IF NOT EXISTS idx_models_platform_unique ON models (cluster_id, name) 
+WHERE deleted_at IS NULL AND owner_type = 4;
+
+-- 组织级模型：cluster_id + organization_id + name 唯一
+CREATE UNIQUE INDEX IF NOT EXISTS idx_models_organization_unique ON models (cluster_id, organization_id, name) 
+WHERE deleted_at IS NULL AND owner_type = 3;
+
+-- 项目级模型：cluster_id + organization_id + project_id + name 唯一
+CREATE UNIQUE INDEX IF NOT EXISTS idx_models_project_unique ON models (cluster_id, organization_id, project_id, name) 
+WHERE deleted_at IS NULL AND owner_type = 2;
+
+-- 用户级模型：cluster_id + organization_id + project_id + owner_id + name 唯一
+CREATE UNIQUE INDEX IF NOT EXISTS idx_models_user_unique ON models (cluster_id, organization_id, project_id, owner_id, name) 
+WHERE deleted_at IS NULL AND owner_type = 1;
+
 -- Indexes for model_revisions table
 -- Support version management and state-based queries
 CREATE INDEX IF NOT EXISTS idx_revisions_deleted_at ON model_revisions(deleted_at);
@@ -123,6 +140,12 @@ CREATE INDEX IF NOT EXISTS idx_revisions_name ON model_revisions(name) WHERE del
 CREATE INDEX IF NOT EXISTS idx_revisions_state ON model_revisions(state) WHERE deleted_at IS NULL; -- Critical for filtering by revision status
 CREATE INDEX IF NOT EXISTS idx_revisions_source_id ON model_revisions(source_id) WHERE deleted_at IS NULL; -- Foreign key optimization
 CREATE INDEX IF NOT EXISTS idx_revisions_model_state ON model_revisions(model_id, state, deleted_at); -- Composite index for complex queries combining model ID, state, and soft delete
+
+-- Unique constraint for revision name within each model
+-- Ensures that revision names are unique within each model (excluding soft-deleted records)
+CREATE UNIQUE INDEX IF NOT EXISTS idx_revisions_model_name_unique 
+ON model_revisions (model_id, name) 
+WHERE deleted_at IS NULL;
 
 -- Indexes for model_revision_sources table
 -- Optimize source tracking and external integration queries
