@@ -154,3 +154,9 @@ type FileSizeCallbackRequest struct {
 	DeletedFiles   []string                  `json:"deleted_files,omitempty"`   // 仅manual_upload方式使用
 	Timestamp      string                    `json:"timestamp"`
 }
+
+// PreprocessJobLite 预处理任务精简信息
+type PreprocessJobLite struct {
+	ID     types.UUID  `json:"id" gorm:"type:uuid"`
+	Status types.State `json:"status" gorm:"type:smallint"`
+}

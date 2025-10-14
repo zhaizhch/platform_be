@@ -309,6 +309,33 @@ func (pm *preprocessJobManager) CreatePreprocessJob(
 	return result, nil
 }
 
+// GetPreprocessJobLite 获取预处理任务信息
+func (pm *preprocessJobManager) GetPreprocessJobLite(
+	ctx context.Context,
+	preprocessID types.UUID,
+) (*api.PreprocessJob, error) {
+	// 从数据库中获取预处理任务信息
+	preprocessJob, err := pm.preprocessRepo.GetByID(ctx, pm.db, preprocessID)
+	if err != nil {
+		return nil, err
+	}
+
+	return preprocessJob, nil
+}
+
+// UpdatePreprocessJob 更新预处理任务
+func (pm *preprocessJobManager) UpdatePreprocessJob(
+	ctx context.Context,
+	job *api.PreprocessJob,
+) error {
+	// 更新预处理任务
+	if err := pm.preprocessRepo.Update(ctx, pm.db, job); err != nil {
+		return NewErrInternal(err)
+	}
+
+	return nil
+}
+
 // GetPreprocessJob 获取预处理任务详情
 func (pm *preprocessJobManager) GetPreprocessJob(
 	ctx context.Context,
@@ -322,12 +349,11 @@ func (pm *preprocessJobManager) GetPreprocessJob(
 		return nil, err
 	}
 
-	// 如果非管理员，需要检查属主
+	// If not in management mode, check ownership
 	mgmtMode := header.GetContext().InManagementMode
 	if !mgmtMode && preprocessJob.CreatorID != header.GetUser().Id {
-		// 返回无权限
+		// Return permission denied
 		logger.Errorf("you are not allowed to get preprocess job owned by others, management mode: %v", mgmtMode)
-
 		return nil, api2.ErrPermissionDenied
 	}
 

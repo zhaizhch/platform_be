@@ -203,6 +203,18 @@ type PreprocessJobManager interface {
 		preprocessID types.UUID,
 	) (*PreprocessJobWithNames, error)
 
+	// GetPreprocessJobLite 获取预处理任务详情（无权限检查）
+	GetPreprocessJobLite(
+		ctx context.Context,
+		preprocessID types.UUID,
+	) (*api.PreprocessJob, error)
+
+	// UpdatePreprocessJob 更新预处理任务
+	UpdatePreprocessJob(
+		ctx context.Context,
+		job *api.PreprocessJob,
+	) error
+
 	// ListPreprocessJobs 获取预处理任务列表
 	ListPreprocessJobs(ctx context.Context, req *api.PreprocessJobQueryParams) ([]*PreprocessJobListItem, int64, error)
 

@@ -61,6 +61,25 @@ func (m *MockPreprocessJobManager) GetPreprocessJob(
 	return args.Get(0).(*business.PreprocessJobWithNames), args.Error(1)
 }
 
+func (m *MockPreprocessJobManager) GetPreprocessJobLite(
+	ctx context.Context,
+	preprocessID types.UUID,
+) (*api.PreprocessJob, error) {
+	args := m.Called(ctx, preprocessID)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).(*api.PreprocessJob), args.Error(1)
+}
+
+func (m *MockPreprocessJobManager) UpdatePreprocessJob(
+	ctx context.Context,
+	job *api.PreprocessJob,
+) error {
+	args := m.Called(ctx, job)
+	return args.Error(0)
+}
+
 func (m *MockPreprocessJobManager) ListPreprocessJobs(
 	ctx context.Context,
 	req *api.PreprocessJobQueryParams,
