@@ -863,6 +863,25 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 		readme = *newModelInfo.Readme
 	}
 
+	// 根据分享范围预先设置OwnerType
+	var ownerType api.OwnerType
+	switch req.ShareScope {
+	case types.ShareScopeOrganization:
+		ownerType = types.OwnerTypeOrganization
+	case types.ShareScopeProject:
+		ownerType = types.OwnerTypeProject
+	case types.ShareScopePublic:
+		ownerType = types.OwnerTypePlatform
+	default:
+		// 不支持的分享范围，这里不应该到达
+		tx.Rollback()
+		return nil, errors.NewRPCErrorf(
+			codes.ModelRepoRevisionShareScopeInvalid,
+			"unsupported share scope: %s",
+			req.ShareScope,
+		)
+	}
+
 	newModel := &api.Model{
 		Name:        newModelInfo.Name,
 		Type:        newModelInfo.Type,
@@ -874,9 +893,9 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 		Builtin:     false,
 		Recommended: false,
 		ClusterID:   &platformEntityIDStr,
+		OwnerType:   ownerType, // 设置OwnerType字段
 		// 分享模型的OwnerID应该为空（共享模型没有个人拥有者）
 		// OwnerID: nil, // 共享模型没有个人拥有者
-		// OwnerType 将在后面根据分享范围设置
 		SourceWebsite: newModelInfo.SourceWebsite,
 		SourceModelID: newModelInfo.SourceModelID,
 		Specs:         newModelInfo.Specs,

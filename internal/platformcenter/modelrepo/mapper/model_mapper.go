@@ -466,6 +466,7 @@ func (m *ModelMapper) ToAPI(ctx context.Context, entity *domain.ModelEntity) (*a
 		Builtin:     entity.Builtin,
 		Recommended: entity.Recommended,
 		OwnerID:     entity.OwnerID,
+		OwnerType:   api.OwnerType(entity.OwnerType), // 设置OwnerType字段
 		Frameworks:  frameworks,
 		Readme:      entity.Readme,
 		State:       api.ModelState(entity.State),

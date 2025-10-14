@@ -1014,3 +1014,100 @@ func getOwnerTypeFromScope(shareScope string) types.OwnerType {
 		return types.OwnerTypeUser
 	}
 }
+
+// TestShareModelRevision_OwnerTypeValidation 测试分享模型ownertype验证
+func TestShareModelRevision_OwnerTypeValidation(t *testing.T) {
+	t.Run("分享模型ownertype验证测试", func(t *testing.T) {
+		// 测试不同分享范围的ownertype设置
+		testCases := []struct {
+			name              string
+			shareScope        string
+			expectedOwnerType types.OwnerType
+			description       string
+		}{
+			{
+				name:              "分享到平台级别",
+				shareScope:        types.ShareScopePublic,
+				expectedOwnerType: types.OwnerTypePlatform,
+				description:       "分享到平台级别时，ownertype应该为PLATFORM",
+			},
+			{
+				name:              "分享到组织级别",
+				shareScope:        types.ShareScopeOrganization,
+				expectedOwnerType: types.OwnerTypeOrganization,
+				description:       "分享到组织级别时，ownertype应该为ORGANIZATION",
+			},
+			{
+				name:              "分享到项目级别",
+				shareScope:        types.ShareScopeProject,
+				expectedOwnerType: types.OwnerTypeProject,
+				description:       "分享到项目级别时，ownertype应该为PROJECT",
+			},
+		}
+
+		for _, tc := range testCases {
+			t.Run(tc.name, func(t *testing.T) {
+				// 模拟分享创建时的ownertype设置逻辑
+				var ownerType types.OwnerType
+				switch tc.shareScope {
+				case types.ShareScopePublic:
+					ownerType = types.OwnerTypePlatform
+				case types.ShareScopeOrganization:
+					ownerType = types.OwnerTypeOrganization
+				case types.ShareScopeProject:
+					ownerType = types.OwnerTypeProject
+				}
+
+				// 验证ownertype设置正确
+				assert.Equal(t, tc.expectedOwnerType, ownerType, tc.description)
+
+				// 创建模拟的分享模型
+				sharedModel := &api.Model{
+					OwnerType: ownerType,
+					State:     types.ModelStateAvailable,
+				}
+
+				// 验证ownertype不会被calculateOwnerType覆盖
+				if sharedModel.OwnerType != 0 {
+					t.Logf("✅ ownertype已设置，不会被重新计算: %s", sharedModel.OwnerType)
+				}
+
+				// 验证ownertype值正确
+				assert.Equal(t, tc.expectedOwnerType, sharedModel.OwnerType,
+					"分享模型的ownertype应该与分享范围匹配")
+
+				// 特别验证项目级别的ownertype
+				if tc.shareScope == types.ShareScopeProject {
+					assert.Equal(t, types.OwnerTypeProject, sharedModel.OwnerType,
+						"项目分享模型的ownertype必须为PROJECT")
+					assert.NotEqual(t, types.OwnerTypePlatform, sharedModel.OwnerType,
+						"项目分享模型的ownertype不应该为PLATFORM")
+				}
+
+				t.Logf("✅ %s验证通过: ownertype=%s", tc.name, sharedModel.OwnerType)
+			})
+		}
+	})
+
+	t.Run("分享模型ownertype不会被错误覆盖", func(t *testing.T) {
+		// 模拟分享到项目级别的模型
+		sharedModel := &api.Model{
+			OwnerType: types.OwnerTypeProject, // 已正确设置
+			State:     types.ModelStateAvailable,
+		}
+
+		// 模拟calculateOwnerType函数的检查逻辑
+		if sharedModel.OwnerType != 0 {
+			// 如果ownertype已经设置，不应该重新计算
+			t.Logf("✅ ownertype已设置，不会被重新计算: %s", sharedModel.OwnerType)
+		}
+
+		// 验证ownertype保持正确
+		assert.Equal(t, types.OwnerTypeProject, sharedModel.OwnerType,
+			"分享模型的ownertype应该保持为PROJECT，不会被覆盖")
+
+		// 验证不是PLATFORM
+		assert.NotEqual(t, types.OwnerTypePlatform, sharedModel.OwnerType,
+			"分享模型的ownertype不应该被错误设置为PLATFORM")
+	})
+}

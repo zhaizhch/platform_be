@@ -475,7 +475,16 @@ func (b *modelBusiness) processMultiValueStrings(values []string) []string {
 // - 只有project id和organization id有值时为OwnerTypeProject
 // - 只有organization id有值时为OwnerTypeOrganization
 // - 所有都为空时为OwnerTypePlatform
+//
+// 注意：此函数只用于从数据库实体转换到API模型时的ownertype计算
+// 对于分享模型，ownertype已经在数据库中正确设置，不应该被重新计算
 func (b *modelBusiness) calculateOwnerType(apiModel *api.Model) {
+	// 如果ownertype已经设置，说明是从数据库查询出来的，不需要重新计算
+	// 这避免了覆盖分享模型时正确设置的ownertype
+	if apiModel.OwnerType != 0 {
+		return
+	}
+
 	hasOwnerID := apiModel.OwnerID != nil && *apiModel.OwnerID != 0
 	hasProjectID := apiModel.ProjectID != nil && *apiModel.ProjectID != ""
 	hasOrganizationID := apiModel.OrganizationID != nil && *apiModel.OrganizationID != ""
@@ -537,9 +546,13 @@ func (b *modelBusiness) batchEnrichModelsWithAdditionalInfo(
 		return fmt.Errorf("failed to enrich names: %w", err)
 	}
 
-	// 2. 计算所有模型的OwnerType
+	// 2. 计算所有模型的OwnerType（仅对OwnerType为0的模型进行计算）
 	for _, model := range apiModels {
-		b.calculateOwnerType(model)
+		// 只有当OwnerType为0时（即未设置时）才进行计算
+		// 对于从数据库查询出来的模型，OwnerType已经在数据库中正确设置，不应该被重新计算
+		if model.OwnerType == 0 {
+			b.calculateOwnerType(model)
+		}
 	}
 
 	return nil

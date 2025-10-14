@@ -561,6 +561,268 @@ class TestModelRepo:
 
     @pytest.mark.smoke
     @pytest.mark.regression
+    def test_share_model_revision_with_owner_type_validation(self, ctx):
+        """测试分享模型版本功能，并验证ownerType设置正确"""
+        try:
+            print("Starting share model revision test with owner type validation...")
+
+            # 构建认证头
+            basic_auth_header = header.get_basic_auth_header("admin", "admin")
+
+            # 添加组织ID和项目ID到header
+            request_header = header.get_request_header(
+                organization="a1b2c3d4-e5f6-4890-abcd-ef1234567890",
+                project="b2c3d4e5-f6a7-4891-bcde-f23456789012"
+            )
+
+            # 合并认证头和请求头
+            full_header = {**basic_auth_header, **request_header}
+
+            # 获取PlatformCenter服务器的HTTP客户端并启动服务
+            print("Getting PlatformCenter server...")
+            platform_server = ctx.grpc_server("PlatformCenter")
+            print(f"Platform server: {platform_server}")
+
+            # 启动 PlatformCenter 服务
+            print("Starting PlatformCenter service...")
+            platform_server.start()
+            print("PlatformCenter service started successfully")
+
+            print("Getting HTTP client...")
+            client = platform_server.client(endpoint="restful")
+            print(f"HTTP client: {client}")
+
+            # 使用指定的模型和版本ID进行分享测试
+            source_model_id = "cff481b5-2738-48f5-84bf-c575e33aa788"  # 指定的模型ID
+            source_revision_id = "6c2353cc-7b83-4ed7-9260-52578288b0e4"  # 指定的版本ID
+
+            # 测试1: 分享到项目级别
+            print("\n=== Test 1: Share Model to Project Level ===")
+            share_request = {
+                "share_scope": "project",
+                "scope_id": "b2c3d4e5-f6a7-4891-bcde-f23456789012",
+                "model_info": {
+                    "name": "shared-model-project",
+                    "description": "Model shared to project level"
+                }
+            }
+
+            status, _, body = client.post(
+                f"/api/v2/models/{source_model_id}/revisions/{source_revision_id}/share",
+                body=share_request,
+                headers=full_header
+            )
+
+            print(f"Share to project status: {status}")
+            if body is not None:
+                print(f"Share response: {body}")
+            else:
+                print("Share response: None")
+
+            # 验证分享成功
+            assert status in [200, 201], f"Expected 200 or 201, got {status}. Response: {body}"
+
+            if status in [200, 201]:
+                # 获取分享后的模型信息
+                shared_model_id = getattr(body, 'model_id', None)
+                if shared_model_id:
+                    print(f"Shared model ID: {shared_model_id}")
+                    
+                    # 获取分享后的模型详情
+                    get_status, _, get_body = client.get(
+                        f"/api/v2/models/{shared_model_id}",
+                        headers=full_header
+                    )
+                    
+                    print(f"Get shared model status: {get_status}")
+                    if get_status == 200 and get_body is not None:
+                        if hasattr(get_body, 'model'):
+                            model = get_body.model
+                            print(f"Shared model owner_type: {getattr(model, 'owner_type', 'NOT_FOUND')}")
+                            
+                            # 验证ownerType为PROJECT
+                            assert hasattr(model, 'ownertype'), "Shared model should have ownertype field"
+                            assert model.ownertype == "PROJECT", f"Expected ownertype=PROJECT, got {model.ownertype}"
+                            print("✓ Project level share owner_type validation passed")
+                        else:
+                            print("Warning: Response structure not as expected")
+                    else:
+                        print(f"Warning: Failed to get shared model details, status: {get_status}")
+                else:
+                    print("Warning: No model_id in share response")
+
+            # 测试2: 分享到组织级别
+            print("\n=== Test 2: Share Model to Organization Level ===")
+            share_request = {
+                "share_scope": "organization",
+                "scope_id": "a1b2c3d4-e5f6-4890-abcd-ef1234567890",
+                "model_info": {
+                    "name": "shared-model-organization",
+                    "description": "Model shared to organization level"
+                }
+            }
+
+            status, _, body = client.post(
+                f"/api/v2/models/{source_model_id}/revisions/{source_revision_id}/share",
+                body=share_request,
+                headers=full_header
+            )
+
+            print(f"Share to organization status: {status}")
+            if body is not None:
+                print(f"Share response: {body}")
+            else:
+                print("Share response: None")
+
+            # 验证分享成功
+            assert status in [200, 201], f"Expected 200 or 201, got {status}. Response: {body}"
+
+            if status in [200, 201]:
+                # 获取分享后的模型信息
+                shared_model_id = getattr(body, 'model_id', None)
+                if shared_model_id:
+                    print(f"Shared model ID: {shared_model_id}")
+                    
+                    # 获取分享后的模型详情
+                    get_status, _, get_body = client.get(
+                        f"/api/v2/models/{shared_model_id}",
+                        headers=full_header
+                    )
+                    
+                    print(f"Get shared model status: {get_status}")
+                    if get_status == 200 and get_body is not None:
+                        if hasattr(get_body, 'model'):
+                            model = get_body.model
+                            print(f"Shared model ownertype: {getattr(model, 'ownertype', 'NOT_FOUND')}")
+                            
+                            # 验证ownerType为ORGANIZATION
+                            assert hasattr(model, 'ownertype'), "Shared model should have ownertype field"
+                            assert model.ownertype == "ORGANIZATION", f"Expected ownertype=ORGANIZATION, got {model.ownertype}"
+                            print("✓ Organization level share ownertype validation passed")
+                        else:
+                            print("Warning: Response structure not as expected")
+                    else:
+                        print(f"Warning: Failed to get shared model details, status: {get_status}")
+                else:
+                    print("Warning: No model_id in share response")
+
+            # 测试3: 分享到平台级别
+            print("\n=== Test 3: Share Model to Platform Level ===")
+            share_request = {
+                "share_scope": "public",
+                "model_info": {
+                    "name": "shared-model-platform",
+                    "description": "Model shared to platform level"
+                }
+            }
+
+            status, _, body = client.post(
+                f"/api/v2/models/{source_model_id}/revisions/{source_revision_id}/share",
+                body=share_request,
+                headers=full_header
+            )
+
+            print(f"Share to platform status: {status}")
+            if body is not None:
+                print(f"Share response: {body}")
+            else:
+                print("Share response: None")
+
+            # 验证分享成功
+            assert status in [200, 201], f"Expected 200 or 201, got {status}. Response: {body}"
+
+            if status in [200, 201]:
+                # 获取分享后的模型信息
+                shared_model_id = getattr(body, 'model_id', None)
+                if shared_model_id:
+                    print(f"Shared model ID: {shared_model_id}")
+                    
+                    # 获取分享后的模型详情
+                    get_status, _, get_body = client.get(
+                        f"/api/v2/models/{shared_model_id}",
+                        headers=full_header
+                    )
+                    
+                    print(f"Get shared model status: {get_status}")
+                    if get_status == 200 and get_body is not None:
+                        if hasattr(get_body, 'model'):
+                            model = get_body.model
+                            print(f"Shared model ownertype: {getattr(model, 'ownertype', 'NOT_FOUND')}")
+                            
+                            # 验证ownerType为PLATFORM
+                            assert hasattr(model, 'ownertype'), "Shared model should have ownertype field"
+                            assert model.ownertype == "PLATFORM", f"Expected ownertype=PLATFORM, got {model.ownertype}"
+                            print("✓ Platform level share ownertype validation passed")
+                        else:
+                            print("Warning: Response structure not as expected")
+                    else:
+                        print(f"Warning: Failed to get shared model details, status: {get_status}")
+                else:
+                    print("Warning: No model_id in share response")
+
+            # 测试4: 验证分享模型列表筛选功能
+            print("\n=== Test 4: Verify Shared Model List Filtering ===")
+            
+            # 测试按PROJECT类型筛选
+            status, _, body = client.get(
+                "/api/v2/models?page=1&page_size=10&ownertypes=PROJECT",
+                headers=full_header
+            )
+            
+            print(f"Filter by PROJECT status: {status}")
+            if status == 200 and body is not None and hasattr(body, 'models'):
+                print(f"Found {len(body.models)} PROJECT models")
+                # 验证所有返回的模型都是PROJECT类型
+                for model in body.models:
+                    if hasattr(model, 'owner_type'):
+                        assert model.owner_type == "PROJECT", f"Expected owner_type=PROJECT, got {model.owner_type}"
+                print("✓ PROJECT filtering validation passed")
+            else:
+                print(f"Warning: PROJECT filtering failed or returned unexpected structure")
+
+            # 测试按ORGANIZATION类型筛选
+            status, _, body = client.get(
+                "/api/v2/models?page=1&page_size=10&ownertypes=ORGANIZATION",
+                headers=full_header
+            )
+            
+            print(f"Filter by ORGANIZATION status: {status}")
+            if status == 200 and body is not None and hasattr(body, 'models'):
+                print(f"Found {len(body.models)} ORGANIZATION models")
+                # 验证所有返回的模型都是ORGANIZATION类型
+                for model in body.models:
+                    if hasattr(model, 'owner_type'):
+                        assert model.owner_type == "ORGANIZATION", f"Expected owner_type=ORGANIZATION, got {model.owner_type}"
+                print("✓ ORGANIZATION filtering validation passed")
+            else:
+                print(f"Warning: ORGANIZATION filtering failed or returned unexpected structure")
+
+            # 测试按PLATFORM类型筛选
+            status, _, body = client.get(
+                "/api/v2/models?page=1&page_size=10&ownertypes=PLATFORM",
+                headers=full_header
+            )
+            
+            print(f"Filter by PLATFORM status: {status}")
+            if status == 200 and body is not None and hasattr(body, 'models'):
+                print(f"Found {len(body.models)} PLATFORM models")
+                # 验证所有返回的模型都是PLATFORM类型
+                for model in body.models:
+                    if hasattr(model, 'owner_type'):
+                        assert model.owner_type == "PLATFORM", f"Expected owner_type=PLATFORM, got {model.owner_type}"
+                print("✓ PLATFORM filtering validation passed")
+            else:
+                print(f"Warning: PLATFORM filtering failed or returned unexpected structure")
+
+            print("\n=== All share model revision tests with owner type validation completed! ===")
+
+        except Exception as e:
+            print(f"Share model revision test failed with exception: {e}")
+            traceback.print_exc()
+            raise
+
+    @pytest.mark.smoke
+    @pytest.mark.regression
     def test_get_model_with_revisions_debug(self, ctx):
         """专门测试获取模型详情时 include_revisions=true 的场景，用于调试 revision 为空的问题"""
         try:
@@ -1394,33 +1656,122 @@ class TestModelRepo:
 
             # 测试2: 测试OwnerType过滤
             print("\n=== Test 2: OwnerType Filtering ===")
+            
+            # 测试2.1: 筛选PLATFORM类型的模型
+            print("\n--- Test 2.1: Filter PLATFORM models ---")
             status, _, body = client.get(
                 "/api/v2/models?page=1&page_size=10&ownertypes=PLATFORM",
                 headers=full_header
             )
 
             print(f"Status: {status}")
-            if body is not None:
-                if hasattr(body, 'models') and isinstance(body.models, list):
-                    print(f"Body: Found {len(body.models)} models")
-                elif hasattr(body, 'revisions') and isinstance(body.revisions, list):
-                    print(f"Body: Found {len(body.revisions)} revisions")
-                elif hasattr(body, 'quota_usages') and isinstance(body.quota_usages, list):
-                    print(f"Body: Found {len(body.quota_usages)} quota usage records")
-                else:
-                    print(f"Body: {type(body).__name__} response")
+            if status == 200 and body is not None and hasattr(body, 'models'):
+                assert isinstance(body.models, list)
+                print(f"Found {len(body.models)} PLATFORM models")
+                
+                # 验证所有返回的模型都是PLATFORM类型
+                assert len(body.models) > 0, "Should have PLATFORM models in test data"
+                for model in body.models:
+                    if hasattr(model, 'ownertype'):
+                        assert model.ownertype == "PLATFORM", f"Expected PLATFORM, got {model.ownertype}"
+                        print(f"✓ Model {getattr(model, 'name', 'unknown')} has correct ownertype: {model.ownertype}")
+                    else:
+                        print(f"Warning: Model {getattr(model, 'name', 'unknown')} missing ownertype field")
             else:
-                print("Body: None")
+                print(f"PLATFORM filtering failed with status {status}")
 
-            if status == 200:
-                assert body is not None
-                if hasattr(body, 'models'):
-                    assert isinstance(body.models, list)
-                    print(f"Found {len(body.models)} PLATFORM models")
-                else:
-                    print("Response structure not as expected")
+            # 测试2.2: 筛选USER类型的模型
+            print("\n--- Test 2.2: Filter USER models ---")
+            status, _, body = client.get(
+                "/api/v2/models?page=1&page_size=10&ownertypes=USER",
+                headers=full_header
+            )
+
+            print(f"Status: {status}")
+            if status == 200 and body is not None and hasattr(body, 'models'):
+                assert isinstance(body.models, list)
+                print(f"Found {len(body.models)} USER models")
+                
+                # 验证所有返回的模型都是USER类型
+                assert len(body.models) > 0, "Should have USER models in test data"
+                for model in body.models:
+                    if hasattr(model, 'ownertype'):
+                        assert model.ownertype == "USER", f"Expected USER, got {model.ownertype}"
+                        print(f"✓ Model {getattr(model, 'name', 'unknown')} has correct ownertype: {model.ownertype}")
+                    else:
+                        print(f"Warning: Model {getattr(model, 'name', 'unknown')} missing ownertype field")
             else:
-                print(f"OwnerType filtering failed with status {status}, but this may be expected in test environment")
+                print(f"USER filtering failed with status {status}")
+
+            # 测试2.3: 筛选PROJECT类型的模型
+            print("\n--- Test 2.3: Filter PROJECT models ---")
+            status, _, body = client.get(
+                "/api/v2/models?page=1&page_size=10&ownertypes=PROJECT",
+                headers=full_header
+            )
+
+            print(f"Status: {status}")
+            if status == 200 and body is not None and hasattr(body, 'models'):
+                assert isinstance(body.models, list)
+                print(f"Found {len(body.models)} PROJECT models")
+                
+                # 验证所有返回的模型都是PROJECT类型
+                assert len(body.models) > 0, "Should have PROJECT models in test data"
+                for model in body.models:
+                    if hasattr(model, 'ownertype'):
+                        assert model.ownertype == "PROJECT", f"Expected PROJECT, got {model.ownertype}"
+                        print(f"✓ Model {getattr(model, 'name', 'unknown')} has correct ownertype: {model.ownertype}")
+                    else:
+                        print(f"Warning: Model {getattr(model, 'name', 'unknown')} missing ownertype field")
+            else:
+                print(f"PROJECT filtering failed with status {status}")
+
+            # 测试2.4: 筛选ORGANIZATION类型的模型
+            print("\n--- Test 2.4: Filter ORGANIZATION models ---")
+            status, _, body = client.get(
+                "/api/v2/models?page=1&page_size=10&ownertypes=ORGANIZATION",
+                headers=full_header
+            )
+
+            print(f"Status: {status}")
+            if status == 200 and body is not None and hasattr(body, 'models'):
+                assert isinstance(body.models, list)
+                print(f"Found {len(body.models)} ORGANIZATION models")
+                
+                # 验证所有返回的模型都是ORGANIZATION类型
+                assert len(body.models) > 0, "Should have ORGANIZATION models in test data"
+                for model in body.models:
+                    if hasattr(model, 'ownertype'):
+                        assert model.ownertype == "ORGANIZATION", f"Expected ORGANIZATION, got {model.ownertype}"
+                        print(f"✓ Model {getattr(model, 'name', 'unknown')} has correct ownertype: {model.ownertype}")
+                    else:
+                        print(f"Warning: Model {getattr(model, 'name', 'unknown')} missing ownertype field")
+            else:
+                print(f"ORGANIZATION filtering failed with status {status}")
+
+            # 测试2.5: 多类型筛选
+            print("\n--- Test 2.5: Filter multiple ownertypes (USER,PROJECT) ---")
+            status, _, body = client.get(
+                "/api/v2/models?page=1&page_size=10&ownertypes=USER,PROJECT",
+                headers=full_header
+            )
+
+            print(f"Status: {status}")
+            if status == 200 and body is not None and hasattr(body, 'models'):
+                assert isinstance(body.models, list)
+                print(f"Found {len(body.models)} USER or PROJECT models")
+                
+                # 验证所有返回的模型都是USER或PROJECT类型
+                assert len(body.models) > 0, "Should have USER or PROJECT models in test data"
+                valid_types = {"USER", "PROJECT"}
+                for model in body.models:
+                    if hasattr(model, 'ownertype'):
+                        assert model.ownertype in valid_types, f"Expected USER or PROJECT, got {model.ownertype}"
+                        print(f"✓ Model {getattr(model, 'name', 'unknown')} has correct ownertype: {model.ownertype}")
+                    else:
+                        print(f"Warning: Model {getattr(model, 'name', 'unknown')} missing ownertype field")
+            else:
+                print(f"Multi-type filtering failed with status {status}")
 
             print("✓ OwnerType filtering test completed")
 

@@ -1073,17 +1073,26 @@ func (b *modelBusiness) ListModels(ctx context.Context, req *api.ListModelsReque
 
 	// 处理多值查询参数 - OwnerTypes，枚举类型
 	if len(req.OwnerTypes) > 0 {
+		trace.GetLogger(ctx).Infof("Business Layer: Processing OwnerTypes - Input req.OwnerTypes: %v", req.OwnerTypes)
 		// 将OwnerType枚举转换为字符串数组
 		ownerTypeStrings := make([]string, len(req.OwnerTypes))
 		for i, ownerType := range req.OwnerTypes {
-			ownerTypeStrings[i] = string(ownerType)
+			ownerTypeStrings[i] = ownerType.String() // 将OwnerType枚举转换为字符串, fix bug: 枚举类型不能直接转换为字符串
+			trace.GetLogger(ctx).Infof(
+				"Business Layer: Converting OwnerType[%d]: %v -> %s",
+				i,
+				ownerType,
+				ownerTypeStrings[i],
+			)
 		}
+		trace.GetLogger(ctx).Infof("Business Layer: OwnerType strings after conversion: %v", ownerTypeStrings)
 		// 使用统一的处理方法
 		processedOwnerTypes := b.processMultiValueStrings(ownerTypeStrings)
+		trace.GetLogger(ctx).Infof("Business Layer: OwnerTypes after processMultiValueStrings: %v", processedOwnerTypes)
 		if len(processedOwnerTypes) > 0 {
 			filterConditions["ownertypes"] = processedOwnerTypes
 			trace.GetLogger(ctx).
-				Infof("ListModels business: adding owner type filter conditions: %v", processedOwnerTypes)
+				Infof("Business Layer: Final filterConditions[\"ownertypes\"]: %v", filterConditions["ownertypes"])
 		}
 	}
 

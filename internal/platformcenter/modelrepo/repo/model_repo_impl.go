@@ -421,24 +421,31 @@ func (r *modelRepoImpl) applyStringArrayCondition(
 	// 	zap.S().Debugw("ListModels: processing visible project IDs condition", "visible_project_ids", values)
 	// 	return query.Where("project_id IN ?", values)
 	case "ownertypes":
-		trace.GetLogger(ctx).Debugw("ListModels: processing owner types condition", "ownertypes", values)
+		trace.GetLogger(ctx).Infof("Repository Layer: Processing ownertypes - Input values: %v", values)
 		// 将字符串类型的owner types转换为对应的整数值
 		ownerTypeInts := make([]int32, 0, len(values))
-		for _, value := range values {
+		for i, value := range values {
+			trace.GetLogger(ctx).Infof("Repository Layer: Converting ownertype[%d]: %s", i, value)
 			switch strings.ToUpper(value) {
 			case "USER", "PERSONAL":
 				ownerTypeInts = append(ownerTypeInts, 1) // OwnerTypeUser
+				trace.GetLogger(ctx).Infof("Repository Layer: Mapped %s -> 1 (USER)", value)
 			case "PROJECT":
 				ownerTypeInts = append(ownerTypeInts, 2) // OwnerTypeProject
+				trace.GetLogger(ctx).Infof("Repository Layer: Mapped %s -> 2 (PROJECT)", value)
 			case "ORGANIZATION":
 				ownerTypeInts = append(ownerTypeInts, 3) // OwnerTypeOrganization
+				trace.GetLogger(ctx).Infof("Repository Layer: Mapped %s -> 3 (ORGANIZATION)", value)
 			case "PLATFORM":
 				ownerTypeInts = append(ownerTypeInts, 4) // OwnerTypePlatform
+				trace.GetLogger(ctx).Infof("Repository Layer: Mapped %s -> 4 (PLATFORM)", value)
 			default:
-				trace.GetLogger(ctx).Warnw("Unknown owner type", "value", value)
+				trace.GetLogger(ctx).Warnf("Repository Layer: Unknown owner type: %s", value)
 			}
 		}
+		trace.GetLogger(ctx).Infof("Repository Layer: Final ownerTypeInts: %v", ownerTypeInts)
 		if len(ownerTypeInts) > 0 {
+			trace.GetLogger(ctx).Infof("Repository Layer: Applying WHERE owner_type IN (%v)", ownerTypeInts)
 			return query.Where("owner_type IN ?", ownerTypeInts)
 		}
 		return query
