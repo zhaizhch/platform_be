@@ -2285,7 +2285,7 @@ func (vm *versionManager) handleManualCopyTicket(
 ) error {
 	// TODO: wy call ticket manager to create ticket
 	ticketSuccess := true
-
+	// TODO: wy add retry for create ticket
 	if !ticketSuccess {
 		log.Errorf("Ticket processing failed for version %s", createdVersionID.String())
 		// Update status to COMPLETE_FAILED
