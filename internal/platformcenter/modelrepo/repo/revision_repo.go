@@ -25,10 +25,12 @@ type ModelRevisionQuotaUsage struct {
 }
 
 // ModelRevisionPathInfo 模型版本信息（批量查询返回的简化信息）
-type ModelRevisionPathInfo struct {
+type ModelRevisionInfo struct {
 	RevisionID    string `json:"revision_id"`     // 版本ID
 	ModelID       string `json:"model_id"`        // 模型ID
 	FileMountPath string `json:"file_mount_path"` // 文件挂载路径
+	State         string `json:"state"`           // 版本状态
+	SourceName    string `json:"source_name"`     // 源名称（source_model_id 或 upload_model_id）
 }
 
 // ModelRevisionRepo 模型版本数据访问接口
@@ -196,8 +198,8 @@ type ModelRevisionRepo interface {
 		conditions map[string]interface{},
 	) ([]*ModelRevisionQuotaUsage, error)
 
-	// BatchGetModelRevisionPaths 批量查询模型版本路径信息
-	// 根据版本ID列表批量查询模型版本的基本信息
+	// BatchGetModelRevisionInfo 批量查询模型版本信息
+	// 根据版本ID列表批量查询模型版本的详细信息，包括路径、状态和源名称
 	// 参数:
 	//   - ctx: 上下文
 	//   - db: 数据库连接实例
@@ -206,11 +208,11 @@ type ModelRevisionRepo interface {
 	//   - []*ModelRevisionInfo: 版本信息列表
 	//   - []string: 未找到的版本ID列表
 	//   - error: 查询失败时的错误信息
-	BatchGetModelRevisionPaths(
+	BatchGetModelRevisionInfo(
 		ctx context.Context,
 		db *gorm.DB,
 		revisionIDs []string,
-	) ([]*ModelRevisionPathInfo, []string, error)
+	) ([]*ModelRevisionInfo, []string, error)
 
 	// BatchGetRevisionsByModelIDs 根据模型ID列表批量查询版本ID
 	// 用于删除用户模型时，根据模型ID列表获取所有相关的版本ID

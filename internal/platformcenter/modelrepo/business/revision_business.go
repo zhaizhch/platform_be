@@ -1473,14 +1473,14 @@ func (b *modelRevisionBusiness) BatchGetModelRevisionQuotaUsages(
 //   - req: 批量查询请求，包含版本ID列表
 //
 // 返回:
-//   - *api.BatchGetModelRevisionPathsResponse: 批量查询响应，包含版本信息列表和未找到的ID列表
+//   - *api.BatchGetModelRevisionInfoResponse: 批量查询响应，包含版本信息列表和未找到的ID列表
 //   - error: 查询失败时的错误信息
-func (b *modelRevisionBusiness) BatchGetModelRevisionPaths(
+func (b *modelRevisionBusiness) BatchGetModelRevisionInfo(
 	ctx context.Context,
-	req *api.BatchGetModelRevisionPathsRequest,
-) (*api.BatchGetModelRevisionPathsResponse, error) {
+	req *api.BatchGetModelRevisionInfoRequest,
+) (*api.BatchGetModelRevisionInfoResponse, error) {
 	if req == nil {
-		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "batch get model revision paths request is nil")
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "batch get model revision info request is nil")
 	}
 
 	if len(req.RevisionIDs) == 0 {
@@ -1488,26 +1488,28 @@ func (b *modelRevisionBusiness) BatchGetModelRevisionPaths(
 	}
 
 	// 调用Repository层进行批量查询
-	revisionInfos, notFoundIDs, err := b.revisionRepo.BatchGetModelRevisionPaths(ctx, b.db, req.RevisionIDs)
+	revisionInfos, notFoundIDs, err := b.revisionRepo.BatchGetModelRevisionInfo(ctx, b.db, req.RevisionIDs)
 	if err != nil {
 		return nil, errors.NewRPCErrorf(
 			codes.ModelRepoRevisionGetFailed,
-			"failed to batch get model revision paths: %v",
+			"failed to batch get model revision info: %v",
 			err,
 		)
 	}
 
 	// 转换为API响应格式
-	apiRevisionInfos := make([]*api.ModelRevisionPathInfo, len(revisionInfos))
+	apiRevisionInfos := make([]*api.ModelRevisionInfo, len(revisionInfos))
 	for i, info := range revisionInfos {
-		apiRevisionInfos[i] = &api.ModelRevisionPathInfo{
+		apiRevisionInfos[i] = &api.ModelRevisionInfo{
 			RevisionID:    info.RevisionID,
 			ModelID:       info.ModelID,
 			FileMountPath: info.FileMountPath,
+			State:         info.State,
+			SourceName:    info.SourceName,
 		}
 	}
 
-	return &api.BatchGetModelRevisionPathsResponse{
+	return &api.BatchGetModelRevisionInfoResponse{
 		RevisionInfos: apiRevisionInfos,
 		NotFoundIDs:   notFoundIDs,
 	}, nil

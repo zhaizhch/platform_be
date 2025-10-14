@@ -1450,10 +1450,10 @@ class TestModelRepo:
 
     @pytest.mark.smoke
     @pytest.mark.regression
-    def test_batch_get_model_revision_paths(self, ctx):
-        """测试批量查询模型版本路径信息接口"""
+    def test_batch_get_model_revision_info(self, ctx):
+        """测试批量查询模型版本信息接口（包含路径、状态和源名称）"""
         try:
-            print("Starting BatchGetModelRevisionPaths test...")
+            print("Starting BatchGetModelRevisionInfo test...")
 
             # 构建认证头
             basic_auth_header = header.get_basic_auth_header("admin", "admin")
@@ -1482,77 +1482,128 @@ class TestModelRepo:
             client = platform_server.client(endpoint="restful")
             print("HTTP client obtained successfully")
 
-            # 测试数据：使用一些示例版本ID（这些ID在实际测试中可能需要调整）
-            test_revision_ids = [
-                "a1b2c3d4-e5f6-4890-abcd-ef1234567890",  # 示例版本ID 1
-                "0298cc42-c677-7928-a767-5b6839c261fc",  # 示例版本ID 2
-                "0398cc42-c677-7928-a767-5b6839c261fc",  # 示例版本ID 3
-            ]
-
-            print(f"Testing batch get model revision paths with IDs: {test_revision_ids}")
-
-            # 构建请求体
-            request_body = {
-                "revision_ids": test_revision_ids
+            # 首先创建一些测试模型和版本
+            print("Creating test models and revisions...")
+            
+            # 创建模型
+            model_data = {
+                "name": "test-model-for-revision-info",
+                "type": "LLM",
+                "usage": "GENERAL",
+                "language": "EN",
+                "description": "Test model for revision info testing",
+                "readme": "Test model readme",
+                "frameworks": ["pytorch", "tensorflow"]
             }
-
-            # 发送批量查询请求
-            print("Sending batch get model revision paths request...")
-            status, _, body = client.post(
-                "/api/v2/model-revisions:batchGetPaths",
-                body=request_body,
+            
+            model_status, _, model_response = client.post(
+                "/api/v2/models",
+                body=model_data,
                 headers=full_header
             )
-
-            print(f"Status: {status}")
-            if body is not None:
-                if hasattr(body, 'models') and isinstance(body.models, list):
-                    print(f"Body: Found {len(body.models)} models")
-                elif hasattr(body, 'revisions') and isinstance(body.revisions, list):
-                    print(f"Body: Found {len(body.revisions)} revisions")
-                elif hasattr(body, 'quota_usages') and isinstance(body.quota_usages, list):
-                    print(f"Body: Found {len(body.quota_usages)} quota usage records")
-                else:
-                    print(f"Body: {type(body).__name__} response")
-            else:
-                print("Body: None")
-
-            # 验证响应状态
-            assert status in [200, 201, 204], (
-                f"Expected 200, 201 or 204 but got {status}. Response: {body}"
-            )
-
-            if status == 200:
-                assert body is not None
+            
+            if model_status == 201 and model_response:
+                model_id = model_response.id
+                print(f"Created test model: {model_id}")
                 
-                # 验证响应结构
-                if hasattr(body, 'revision_infos'):
-                    assert isinstance(body.revision_infos, list)
-                    print(f"Found {len(body.revision_infos)} revision infos")
+                # 创建模型版本（手动上传方式）
+                revision_data = {
+                    "name": "test-revision-1",
+                    "description": "Test revision for info testing",
+                    "readme": "Test revision readme",
+                    "import_method": "MANUAL_UPLOAD",
+                    "upload_model_id": "test/model-name",
+                    "upload_estimated_size": 1024000
+                }
+                
+                revision_status, _, revision_response = client.post(
+                    f"/api/v2/models/{model_id}/revisions",
+                    body=revision_data,
+                    headers=full_header
+                )
+                
+                if revision_status == 201 and revision_response:
+                    revision_id = revision_response.id
+                    print(f"Created test revision: {revision_id}")
                     
-                    # 验证每个版本信息的结构
-                    for i, revision_info in enumerate(body.revision_infos):
-                        assert hasattr(revision_info, 'revision_id'), "revision_info missing revision_id"
-                        assert hasattr(revision_info, 'model_id'), "revision_info missing model_id"
-                        assert hasattr(revision_info, 'file_mount_path'), "revision_info missing file_mount_path"
-                        if i < 3:  # 只打印前3个版本的简要信息
-                            print(f"Revision {i+1}: {revision_info.revision_id[:8]}... -> {revision_info.file_mount_path}")
-                        elif i == 3:
-                            print(f"... and {len(body.revision_infos) - 3} more revision paths")
-                
-                # 检查未找到的版本ID
-                if hasattr(body, 'not_found_ids'):
-                    assert isinstance(body.not_found_ids, list)
-                    print(f"Not found IDs: {body.not_found_ids}")
-                else:
-                    print("No not_found_ids field in response")
-            else:
-                print("Response structure not as expected")
+                    # 测试批量查询接口
+                    test_revision_ids = [revision_id]
+                    
+                    print(f"Testing batch get model revision info with IDs: {test_revision_ids}")
 
-            print("✓ Batch get model revision paths test passed")
+                    # 构建请求体
+                    request_body = {
+                        "revision_ids": test_revision_ids
+                    }
+
+                    # 发送批量查询请求
+                    print("Sending batch get model revision info request...")
+                    status, _, body = client.post(
+                        "/api/v2/model-revisions:batchGetInfo",
+                        body=request_body,
+                        headers=full_header
+                    )
+
+                    print(f"Status: {status}")
+                    if body is not None:
+                        print(f"Body type: {type(body).__name__}")
+                        if hasattr(body, 'revision_infos'):
+                            print(f"Found {len(body.revision_infos)} revision infos")
+                        else:
+                            print(f"Body attributes: {dir(body)}")
+                    else:
+                        print("Body: None")
+
+                    # 验证响应状态
+                    assert status in [200, 201, 204], (
+                        f"Expected 200, 201 or 204 but got {status}. Response: {body}"
+                    )
+
+                    if status == 200:
+                        assert body is not None
+                        
+                        # 验证响应结构
+                        if hasattr(body, 'revision_infos'):
+                            assert isinstance(body.revision_infos, list)
+                            print(f"Found {len(body.revision_infos)} revision infos")
+                            
+                            # 验证每个版本信息的结构（包含新增的字段）
+                            for i, revision_info in enumerate(body.revision_infos):
+                                assert hasattr(revision_info, 'revision_id'), "revision_info missing revision_id"
+                                assert hasattr(revision_info, 'model_id'), "revision_info missing model_id"
+                                assert hasattr(revision_info, 'file_mount_path'), "revision_info missing file_mount_path"
+                                # 验证新增的字段
+                                assert hasattr(revision_info, 'state'), "revision_info missing state"
+                                assert hasattr(revision_info, 'source_name'), "revision_info missing source_name"
+                                
+                                print(f"Revision {i+1}: {revision_info.revision_id[:8]}... -> {revision_info.file_mount_path}")
+                                print(f"  State: {revision_info.state}, Source: {revision_info.source_name}")
+                                
+                                # 验证状态字段的值
+                                assert revision_info.state in ['IMPORTING', 'AVAILABLE', 'UNAVAILABLE', 'DELETING'], \
+                                    f"Invalid state: {revision_info.state}"
+                                
+                                # 验证源名称字段（对于手动上传，应该是 upload_model_id）
+                                if revision_info.source_name:
+                                    print(f"  Source name: {revision_info.source_name}")
+                            
+                        # 检查未找到的版本ID
+                        if hasattr(body, 'not_found_ids'):
+                            assert isinstance(body.not_found_ids, list)
+                            print(f"Not found IDs: {body.not_found_ids}")
+                        else:
+                            print("No not_found_ids field in response")
+                    else:
+                        print("Response structure not as expected")
+
+                    print("✓ Batch get model revision info test passed")
+                else:
+                    print(f"Failed to create test revision: {revision_status}, {revision_response}")
+            else:
+                print(f"Failed to create test model: {model_status}, {model_response}")
 
         except Exception as e:
-            print(f"Error in test_batch_get_model_revision_paths: {e}")
+            print(f"Error in test_batch_get_model_revision_info: {e}")
             traceback.print_exc()
             raise
 

@@ -889,12 +889,12 @@ func (s *ModelRepoService) BatchGetModelRevisionQuotaUsages(
 //   - req: gRPC 批量查询模型版本路径请求，包含版本ID列表
 //
 // 返回:
-//   - *pb.BatchGetModelRevisionPathsResponse: 批量查询响应，包含版本信息列表和未找到的ID列表
+//   - *pb.BatchGetModelRevisionInfoResponse: 批量查询响应，包含版本信息列表和未找到的ID列表
 //   - error: 操作失败时的错误信息
-func (s *ModelRepoService) BatchGetModelRevisionPaths(
+func (s *ModelRepoService) BatchGetModelRevisionInfo(
 	ctx context.Context,
-	req *pb.BatchGetModelRevisionPathsRequest,
-) (*pb.BatchGetModelRevisionPathsResponse, error) {
+	req *pb.BatchGetModelRevisionInfoRequest,
+) (*pb.BatchGetModelRevisionInfoResponse, error) {
 	// 第一步：参数验证
 	// 确保请求参数的完整性，防止空指针异常
 	if req == nil {
@@ -921,7 +921,7 @@ func (s *ModelRepoService) BatchGetModelRevisionPaths(
 	orgID := orgUUID.String()
 	projectID := projectUUID.String()
 
-	trace.GetLogger(ctx).Infof("BatchGetModelRevisionPaths: userID=%d, orgID=%s, projectID=%s, revisionCount=%d",
+	trace.GetLogger(ctx).Infof("BatchGetModelRevisionInfo: userID=%d, orgID=%s, projectID=%s, revisionCount=%d",
 		userID, orgID, projectID, len(req.RevisionIds))
 
 	// 第三步：基本权限检查
@@ -932,14 +932,14 @@ func (s *ModelRepoService) BatchGetModelRevisionPaths(
 
 	// 第四步：协议转换
 	// 将 gRPC protobuf 请求转换为内部 API 层请求结构
-	apiReq := &api.BatchGetModelRevisionPathsRequest{
+	apiReq := &api.BatchGetModelRevisionInfoRequest{
 		RevisionIDs: req.RevisionIds,
 	}
 
 	// 第五步：业务处理
 	// 调用业务逻辑层进行批量查询
 	// 业务层负责数据查询、数据转换等核心逻辑
-	apiResp, err := s.revisionBusiness.BatchGetModelRevisionPaths(ctx, apiReq)
+	apiResp, err := s.revisionBusiness.BatchGetModelRevisionInfo(ctx, apiReq)
 	if err != nil {
 		// 检查是否已经是RPC Error
 		if errors.IsRPCError(err) {
@@ -955,16 +955,18 @@ func (s *ModelRepoService) BatchGetModelRevisionPaths(
 
 	// 第六步：响应转换
 	// 将业务层响应转换为 gRPC protobuf 响应格式
-	pbRevisionInfos := make([]*pb.ModelRevisionPathInfo, len(apiResp.RevisionInfos))
+	pbRevisionInfos := make([]*pb.ModelRevisionInfo, len(apiResp.RevisionInfos))
 	for i, info := range apiResp.RevisionInfos {
-		pbRevisionInfos[i] = &pb.ModelRevisionPathInfo{
+		pbRevisionInfos[i] = &pb.ModelRevisionInfo{
 			RevisionId:    info.RevisionID,
 			ModelId:       info.ModelID,
 			FileMountPath: info.FileMountPath,
+			State:         info.State,
+			SourceName:    info.SourceName,
 		}
 	}
 
-	return &pb.BatchGetModelRevisionPathsResponse{
+	return &pb.BatchGetModelRevisionInfoResponse{
 		RevisionInfos: pbRevisionInfos,
 		NotFoundIds:   apiResp.NotFoundIDs,
 	}, nil

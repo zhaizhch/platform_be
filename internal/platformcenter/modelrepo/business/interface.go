@@ -91,11 +91,11 @@ type ModelRevisionBusiness interface {
 	// BatchGetModelRevisionQuotaUsages 获取全量模型版本配额占用情况
 	BatchGetModelRevisionQuotaUsages(ctx context.Context) (*api.BatchGetModelRevisionQuotaUsagesResponse, error)
 
-	// BatchGetModelRevisionPaths 批量查询模型版本路径信息
-	BatchGetModelRevisionPaths(
+	// BatchGetModelRevisionInfo 批量查询模型版本信息
+	BatchGetModelRevisionInfo(
 		ctx context.Context,
-		req *api.BatchGetModelRevisionPathsRequest,
-	) (*api.BatchGetModelRevisionPathsResponse, error)
+		req *api.BatchGetModelRevisionInfoRequest,
+	) (*api.BatchGetModelRevisionInfoResponse, error)
 
 	// GetDB 获取数据库连接
 	GetDB() *gorm.DB
