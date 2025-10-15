@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"fmt"
 
 	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/client"
@@ -101,12 +100,17 @@ func (s *QuotaManagerService) UpdateStorageQuota(ctx context.Context, req *pbcen
 }
 
 // PreCheckJobQuota pre-checks the job quota for a given request.
-func (s *QuotaManagerService) PreCheckJobQuota(ctx context.Context, req *pb.PreCheckQuotaRequest) (*pbcommon.BooleanResponse, error) {
+func (s *QuotaManagerService) PreCheckJobQuota(ctx context.Context,
+	req *pb.PreCheckQuotaRequest,
+) (*pb.PrecheckResponse, error) {
 	err := s.manager.PreCheckJobQuota(ctx, req)
-	if err != nil {
-		return &pbcommon.BooleanResponse{Pass: false}, errors.NewRPCError(codes.QuotaPreCheckErr, fmt.Sprintf("quota precheck error: %v", err))
+	if err == nil {
+		return &pb.PrecheckResponse{Pass: true}, nil
 	}
-	return &pbcommon.BooleanResponse{Pass: true}, nil
+	if errors.IsError(err, codes.QuotaPreCheckFailed) {
+		return &pb.PrecheckResponse{Pass: false, Message: err.Error()}, nil
+	}
+	return nil, errors.NewRPCErrorf(codes.QuotaPreCheckErr, "pre-check job quota failed: %v", err)
 }
 
 // PutJobQuota Checks if quota is enough and deducts the job quota for a given request.

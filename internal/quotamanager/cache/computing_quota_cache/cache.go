@@ -246,24 +246,30 @@ func (qc *ComputingQuotaCache) preCheck(consumer *ConsumerInfo) (pass bool, err 
 		physicalMachine, DBErr := qc.GetPhysicalMachine(machineModel)
 		if DBErr != nil {
 			zap.S().Errorf("PreCheck GetPhysicalMachine failed, err: %v", DBErr)
-			return false, fmt.Errorf("PreCheck GetPhysicalMachine failed: %w", DBErr)
+			return false, errors.NewRPCError(codes.PhysicalMachineQueryErr, DBErr.Error())
 		}
 		if resource.ComputingResourceSpec.AcceleratorCount > physicalMachine.AcceleratorCount {
-			zap.S().Errorf("PreCheck the requested acceleratorCount exceeds the per-node physical limit for machine model %s, requested: %d, available: %d",
+			zap.S().Errorf("PreCheck the requested acceleratorCount exceeds the per-node physical limit for "+
+				"machine model %s, requested: %d, available: %d",
 				machineModel, resource.ComputingResourceSpec.AcceleratorCount, physicalMachine.AcceleratorCount)
-			return false, fmt.Errorf("the requested acceleratorCount exceeds the per-node physical limit. machineModel %s, requested: %d, available: %d",
+			return false, errors.NewRPCErrorf(codes.QuotaPreCheckFailed, "the requested acceleratorCount "+
+				"exceeds the per-node physical limit. machineModel %s, requested: %d, available: %d",
 				machineModel, resource.ComputingResourceSpec.AcceleratorCount, physicalMachine.AcceleratorCount)
 		}
 		if resource.ComputingResourceSpec.CpuCores > physicalMachine.CpuCoresLimit {
-			zap.S().Errorf("PreCheck the requested CpuCores exceeds the per-node physical limit for machine model %s, requested: %d, available: %d",
+			zap.S().Errorf("PreCheck the requested CpuCores exceeds the per-node physical limit for "+
+				"machine model %s, requested: %d, available: %d",
 				machineModel, resource.ComputingResourceSpec.CpuCores, physicalMachine.CpuCoresLimit)
-			return false, fmt.Errorf("the requested CpuCores exceeds the per-node physical limit for machine model %s, requested: %d, available: %d",
+			return false, errors.NewRPCErrorf(codes.QuotaPreCheckFailed, "the requested CpuCores exceeds"+
+				" the per-node physical limit for machine model %s, requested: %d, available: %d",
 				machineModel, resource.ComputingResourceSpec.CpuCores, physicalMachine.CpuCoresLimit)
 		}
 		if resource.ComputingResourceSpec.HostMemMib > int64(physicalMachine.HostMemMibLimit) {
-			zap.S().Errorf("PreCheck the requested HostMemMib exceeds the per-node physical limit for machine model %s, requested: %d, available: %d",
+			zap.S().Errorf("PreCheck the requested HostMemMib exceeds the per-node physical limit for "+
+				"machine model %s, requested: %d, available: %d",
 				machineModel, resource.ComputingResourceSpec.HostMemMib, physicalMachine.HostMemMibLimit)
-			return false, fmt.Errorf("the requested HostMemMib exceeds the per-node physical limit for machine model %s, requested: %d, available: %d",
+			return false, errors.NewRPCErrorf(codes.QuotaPreCheckFailed, "the requested HostMemMib exceeds "+
+				"the per-node physical limit for machine model %s, requested: %d, available: %d",
 				machineModel, resource.ComputingResourceSpec.HostMemMib, physicalMachine.HostMemMibLimit)
 		}
 	}
@@ -289,24 +295,29 @@ func (qc *ComputingQuotaCache) preCheck(consumer *ConsumerInfo) (pass bool, err 
 		capabilityMachineQuota, exist := capabilityQuota[resource.MachineModel]
 		if !exist {
 			zap.S().Errorf("PreCheck no available quota found for machine model: %s, priority: %s", resource.MachineModel, resource.Priority)
-			return false, fmt.Errorf("no available quota found for machine model: %s, priority: %s", resource.MachineModel, resource.Priority)
+			return false, errors.NewRPCErrorf(codes.QueryQuotaErr, "no available quota found for "+
+				"machine model: %s, priority: %s", resource.MachineModel, resource.Priority)
 		}
 		if resource.AcceleratorCount > capabilityMachineQuota.AcceleratorCount {
 			zap.S().Errorf("the requested AcceleratorCount exceeds the queue's capability quota. machine model %s, priority: %s, requested: %d, available: %d",
 				resource.MachineModel, resource.Priority, resource.AcceleratorCount, capabilityMachineQuota.AcceleratorCount)
-			return false, fmt.Errorf("the requested AcceleratorCount exceeds the queue's capability quota. machine model %s, priority: %s, requested: %d, available: %d",
-				resource.MachineModel, resource.Priority, resource.AcceleratorCount, capabilityMachineQuota.AcceleratorCount)
+			return false, errors.NewRPCErrorf(codes.QuotaPreCheckFailed, "the requested AcceleratorCount"+
+				" exceeds the queue's capability quota. machine model %s, priority: %s, requested: %d, available: %d",
+				resource.MachineModel, resource.Priority, resource.AcceleratorCount,
+				capabilityMachineQuota.AcceleratorCount)
 		}
 		if resource.CpuCores > capabilityMachineQuota.CpuCores {
 			zap.S().Errorf("PreCheck the requested CpuCores exceeds the queue's capability quota. machine model %s, priority: %s, requested: %d, available: %d",
 				resource.MachineModel, resource.Priority, resource.CpuCores, capabilityMachineQuota.CpuCores)
-			return false, fmt.Errorf("the requested CpuCores exceeds the queue's capability quota. machine model %s, priority: %s, requested: %d, available: %d",
+			return false, errors.NewRPCErrorf(codes.QuotaPreCheckFailed, "the requested CpuCores exceeds "+
+				"the queue's capability quota. machine model %s, priority: %s, requested: %d, available: %d",
 				resource.MachineModel, resource.Priority, resource.CpuCores, capabilityMachineQuota.CpuCores)
 		}
 		if resource.HostMemMiB > capabilityMachineQuota.HostMemMiB {
 			zap.S().Errorf("PreCheck the requested HostMemMiB exceeds the queue's capability quota. machine model %s, priority: %s, requested: %d, available: %d",
 				resource.MachineModel, resource.Priority, resource.HostMemMiB, capabilityMachineQuota.HostMemMiB)
-			return false, fmt.Errorf("the requested HostMemMiB exceeds the queue's capability quota. machine model %s, priority: %s, requested: %d, available: %d",
+			return false, errors.NewRPCErrorf(codes.QuotaPreCheckFailed, "the requested HostMemMiB "+
+				"exceeds the queue's capability quota. machine model %s, priority: %s, requested: %d, available: %d",
 				resource.MachineModel, resource.Priority, resource.HostMemMiB, capabilityMachineQuota.HostMemMiB)
 		}
 	}
@@ -353,7 +364,7 @@ func (qc *ComputingQuotaCache) PutJobQuota(job *pbcommon.JobQuotaRequestDetail) 
 	delta := api.SubComputingQuotaMap(newConsumer.CalculateComputingQuota(), oldConsumer.CalculateComputingQuota())
 	if passPreCheck, errPreCheck := qc.preCheck(newConsumer); !passPreCheck {
 		zap.S().Errorf("AllocateQuota PreCheck failed.%w", errPreCheck)
-		return errors.NewRPCError(codes.QuotaPreCheckErr, fmt.Sprintf("AllocateQuota PreCheck failed: %v", errPreCheck))
+		return errPreCheck
 	}
 
 	err = qc.canBeAllocated(delta, newConsumer.QuotaID, newConsumer.Priority)

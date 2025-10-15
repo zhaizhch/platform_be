@@ -48,4 +48,7 @@ var (
 	// StorageQuotaDBUpdateErr storage quota db update error
 	StorageQuotaDBUpdateErr = Factory.RegisterCode("010017", "StorageQuotaDBUpdateErr",
 		codes.Internal, http.StatusInternalServerError)
+	// QuotaPreCheckFailed pre check Failed
+	QuotaPreCheckFailed = Factory.RegisterCode("010018", "QuotaPreCheckFailed",
+		codes.Internal, http.StatusInternalServerError)
 )
