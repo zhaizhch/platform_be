@@ -90,9 +90,6 @@ class GlobalContext:
         sys.path.insert(0, str(workroot.joinpath("output/pb2_py")))
 
     def _join_all_session(self):
-        if not self._is_owner:
-            return
-
         workers_dir = self._cwd.joinpath("workers")
 
         all_acquired = False
@@ -109,6 +106,15 @@ class GlobalContext:
                 time.sleep(0.5)
 
     def destroy(self):
+        if self._is_owner:
+            self._destroy_owner()
+        else:
+            self._destroy_not_owner()
+    
+    def _destroy_owner(self):
+        self._lock.release()
+        self._join_all_session()
+
         # 清理所有 baseenv 中的实例
         for _, benv in self._baseenvs.items():
             for _, inst in benv._instances.items():
@@ -118,8 +124,16 @@ class GlobalContext:
                     print(f"Warning: Failed to destroy instance {inst}: {e}")
             benv._instances = {}
 
+        if self._prev_syspath is not None:
+            import sys
+            sys.path = self._prev_syspath
+    
+    def _destroy_not_owner(self):
+        # 清理所有 baseenv 中的实例
+        for _, benv in self._baseenvs.items():
+            benv._instances = {}
+
         self._lock.release()
-        self._join_all_session()
 
         if self._prev_syspath is not None:
             import sys

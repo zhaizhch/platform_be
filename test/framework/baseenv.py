@@ -14,11 +14,6 @@ class BaseEnv:
 
         self._instances = {}
 
-    def __del__(self):
-        for _, inst in self._instances.items():
-            inst.destroy()
-        self._instances = {}
-
     def create_as_owner(self, packages: List[pathlib.Path]):
         """ The first process who do the actual work. """
         for filepath in packages:

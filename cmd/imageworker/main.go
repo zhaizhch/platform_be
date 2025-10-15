@@ -55,7 +55,7 @@ func main() {
 	opts.EnableComponentDB = true
 	opts.EnableComponentRedis = false
 	opts.EnableComponentMQ = true
-	opts.EnableGateway = true
+	opts.EnableGateway = false
 	opts.DisablePanicRecovery = false
 
 	srv, err := server.NewPlatformServer(opts)
