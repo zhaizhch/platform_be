@@ -8,15 +8,30 @@ import (
 
 var (
 	// UnknownInternalError means unexpected error
-	UnknownInternalError = Factory.RegisterCode("990001", "UnknownInternalError", codes.Unknown, http.StatusInternalServerError)
+	UnknownInternalError = Factory.RegisterCode(
+		"990001",
+		"UnknownInternalError",
+		codes.Unknown,
+		http.StatusInternalServerError,
+	)
 	// Unauthenticated means the request is unauthenticated
 	Unauthenticated = Factory.RegisterCode("990002", "Unauthenticated", codes.Unauthenticated, http.StatusUnauthorized)
 	// InvalidArguments is a bad request
 	InvalidArguments = Factory.RegisterCode("990003", "InvalidArguments", codes.InvalidArgument, http.StatusBadRequest)
 	// DBConnectionFailed DB connection failed.
-	DBConnectionFailed = Factory.RegisterCode("990004", "DBConnectionFailed", codes.Internal, http.StatusInternalServerError)
+	DBConnectionFailed = Factory.RegisterCode(
+		"990004",
+		"DBConnectionFailed",
+		codes.Internal,
+		http.StatusInternalServerError,
+	)
 	// MissProjectOrOrganizationID miss project/organization id
-	MissProjectOrOrganizationID = Factory.RegisterCode("990005", "MissProjectOrOrganizationID", codes.InvalidArgument, http.StatusBadRequest)
+	MissProjectOrOrganizationID = Factory.RegisterCode(
+		"990005",
+		"MissProjectOrOrganizationID",
+		codes.InvalidArgument,
+		http.StatusBadRequest,
+	)
 	// InvalidHeaders invalid headers
 	InvalidHeaders = Factory.RegisterCode("990006", "InvalidHeaders", codes.InvalidArgument, http.StatusBadRequest)
 	// ConnectError connection error
@@ -24,7 +39,12 @@ var (
 	// ForwardError forward error
 	ForwardError = Factory.RegisterCode("990008", "ForwardError", codes.Internal, http.StatusInternalServerError)
 	// CreateServiceError create service error
-	CreateServiceError = Factory.RegisterCode("990009", "CreateServiceError", codes.Internal, http.StatusInternalServerError)
+	CreateServiceError = Factory.RegisterCode(
+		"990009",
+		"CreateServiceError",
+		codes.Internal,
+		http.StatusInternalServerError,
+	)
 	// PermissionDenied means the request is denied without required permissions
 	PermissionDenied = Factory.RegisterCode("990010", "PermissionDenied", codes.PermissionDenied, http.StatusForbidden)
 	// Unimplemented means the method is not implemented by now

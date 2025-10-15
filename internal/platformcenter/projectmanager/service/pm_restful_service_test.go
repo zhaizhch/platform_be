@@ -4,10 +4,13 @@ import (
 	"context"
 	"testing"
 
+	apicommon "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	iamapi "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
+	iaminternal "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/service"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/dbmodel"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
@@ -24,14 +27,24 @@ type RestSvcTestSuite struct {
 	organizationIDs [3]types.UUID
 	projectIDs      [3]types.UUID
 	queueIDs        [3]types.UUID
+
+	testData       *iaminternal.TestData
+	origOrgIDs     []types.UUID
+	origProjectIDs []types.UUID
+	origQueueDs    []types.UUID
+
+	headerWithAdmin *common.Header
 }
 
 func TestRestSvc(t *testing.T) {
 	ds := types.NewDatabaseWithDataSuite(
 		[]string{
-			"../../../../deploy/platform/schema/iam.sql",
 			"../../../../deploy/platform/init/iam.sql",
 		},
+		&iamapi.User{},
+		&iamapi.Role{},
+		&iamapi.Permission{},
+		&iamapi.RolePermission{},
 		&api.Organization{},
 		&api.Project{},
 		&api.Queue{},
@@ -50,13 +63,10 @@ func (s *RestSvcTestSuite) SetupSuite() {
 	}
 }
 
-func (s *RestSvcTestSuite) SetupTest() {
-	_ = s.DB().Migrator().DropTable(&iamapi.User{}, &api.Organization{}, &api.Project{}, &api.Queue{})
-	s.DatabaseSuiteWithData.SetupTest()
-}
-
 func (s *RestSvcTestSuite) BeforeTest(suiteName, testName string) {
 	s.DatabaseSuiteWithData.BeforeTest(suiteName, testName)
+	iamService := service.New(s.DB())
+	_ = iamService.LoadBuildInRolePermissions()
 	s.InitTestData()
 }
 
@@ -65,6 +75,25 @@ func (s *RestSvcTestSuite) InitTestData() {
 		s.organizationIDs[i] = types.NewUUID()
 		s.projectIDs[i] = types.NewUUID()
 		s.queueIDs[i] = types.NewUUID()
+	}
+
+	s.testData = iaminternal.InitAndGetTestData(s.DB())
+	s.origOrgIDs, s.origProjectIDs, s.origQueueDs = s.testData.GetIDs()
+
+	s.headerWithAdmin = &common.Header{
+		User: &common.User{
+			Id:       1,
+			Username: "admin",
+		},
+	}
+}
+
+func getHeaderOfUser(userID int64, userName string) *common.Header {
+	return &common.Header{
+		User: &common.User{
+			Id:       userID,
+			Username: userName,
+		},
 	}
 }
 
@@ -131,17 +160,10 @@ func (s *RestSvcTestSuite) CreateTestProject() {
 }
 
 func (s *RestSvcTestSuite) TestCreateOrgUnit() {
-	headerWithAdmin := &common.Header{
-		User: &common.User{
-			Id:       1,
-			Username: "admin",
-		},
-	}
-
 	_, gotErr := s.pmSrv.CreateOrgUnit(context.Background(), &pb.CreateOrgUnitRequest{
-		Header:      headerWithAdmin,
+		Header:      s.headerWithAdmin,
 		OrgUnitType: api.OrgUnitTypeOrganizations,
-		ParentId:    "",
+		ParentId:    apicommon.PlatformEntityID,
 	})
 	s.Equal(nil, gotErr)
 
@@ -155,21 +177,44 @@ func (s *RestSvcTestSuite) TestCreateOrgUnit() {
 	}{
 		{
 			request: &pb.CreateOrgUnitRequest{
-				Header:      headerWithAdmin,
+				Header:      s.headerWithAdmin,
 				OrgUnitType: api.OrgUnitTypeProjects,
 				ParentId:    s.organizationIDs[0].String(),
 			},
 			expectErrCode: nil,
 		},
-
 		{
 			request: &pb.CreateOrgUnitRequest{
-				Header:      headerWithAdmin,
+				Header:      s.headerWithAdmin,
 				OrgUnitType: api.OrgUnitTypeProjects,
 				ParentId:    "",
 			},
 			expectErrCode: &codes.FailCreateProject,
 			expectErrMsg:  "organization id must be specified",
+		},
+		{
+			request: &pb.CreateOrgUnitRequest{
+				Header:      getHeaderOfUser(3, "testuser-1"),
+				OrgUnitType: api.OrgUnitTypeProjects,
+				ParentId:    s.origOrgIDs[0].String(),
+			},
+			expectErrCode: nil,
+		},
+		{
+			request: &pb.CreateOrgUnitRequest{
+				Header:      getHeaderOfUser(3, "testuser-1"),
+				OrgUnitType: api.OrgUnitTypeProjects,
+				ParentId:    s.organizationIDs[0].String(),
+			},
+			expectErrCode: &codes.NoPermission,
+		},
+		{
+			request: &pb.CreateOrgUnitRequest{
+				Header:      getHeaderOfUser(5, "testuser-2"),
+				OrgUnitType: api.OrgUnitTypeProjects,
+				ParentId:    s.organizationIDs[0].String(),
+			},
+			expectErrCode: &codes.NoPermission,
 		},
 	}
 
@@ -261,20 +306,13 @@ func (s *RestSvcTestSuite) TestDelete() {
 	s.DB().CreateInBatches(&testDeleteProjects, len(testDeleteProjects))
 	s.DB().CreateInBatches(&testDeleteQueues, len(testDeleteQueues))
 
-	headerWithAdmin := &common.Header{
-		User: &common.User{
-			Id:       1,
-			Username: "admin",
-		},
-	}
-
 	tests := []struct {
 		request       *pb.DeleteOrgUnitRequest
 		expectErrCode *codes.ErrorCode
 	}{
 		{
 			request: &pb.DeleteOrgUnitRequest{
-				Header:      headerWithAdmin,
+				Header:      s.headerWithAdmin,
 				OrgUnitType: api.OrgUnitTypeOrganizations,
 				OrgUnitId:   testDeleteOrganizations[0].ID.String(),
 			},
@@ -282,7 +320,7 @@ func (s *RestSvcTestSuite) TestDelete() {
 		},
 		{
 			request: &pb.DeleteOrgUnitRequest{
-				Header:      headerWithAdmin,
+				Header:      s.headerWithAdmin,
 				OrgUnitType: api.OrgUnitTypeOrganizations,
 				OrgUnitId:   testDeleteOrganizations[1].ID.String(),
 			},
@@ -290,7 +328,7 @@ func (s *RestSvcTestSuite) TestDelete() {
 		},
 		{
 			request: &pb.DeleteOrgUnitRequest{
-				Header:      headerWithAdmin,
+				Header:      s.headerWithAdmin,
 				OrgUnitType: api.OrgUnitTypeOrganizations,
 				OrgUnitId:   testDeleteOrganizations[2].ID.String(),
 			},
@@ -298,7 +336,7 @@ func (s *RestSvcTestSuite) TestDelete() {
 		},
 		{
 			request: &pb.DeleteOrgUnitRequest{
-				Header:      headerWithAdmin,
+				Header:      s.headerWithAdmin,
 				OrgUnitType: api.OrgUnitTypeProjects,
 				OrgUnitId:   testDeleteProjects[0].ID.String(),
 			},
@@ -306,7 +344,7 @@ func (s *RestSvcTestSuite) TestDelete() {
 		},
 		{
 			request: &pb.DeleteOrgUnitRequest{
-				Header:      headerWithAdmin,
+				Header:      s.headerWithAdmin,
 				OrgUnitType: api.OrgUnitTypeProjects,
 				OrgUnitId:   testDeleteProjects[1].ID.String(),
 			},
@@ -314,11 +352,27 @@ func (s *RestSvcTestSuite) TestDelete() {
 		},
 		{
 			request: &pb.DeleteOrgUnitRequest{
-				Header:      headerWithAdmin,
+				Header:      s.headerWithAdmin,
 				OrgUnitType: api.OrgUnitTypeProjects,
 				OrgUnitId:   testDeleteProjects[2].ID.String(),
 			},
 			expectErrCode: &codes.FailDeleteOnStatusFailure,
+		},
+		{
+			request: &pb.DeleteOrgUnitRequest{
+				Header:      getHeaderOfUser(9, "testuser-7"),
+				OrgUnitType: api.OrgUnitTypeProjects,
+				OrgUnitId:   s.origProjectIDs[3].String(),
+			},
+			expectErrCode: nil,
+		},
+		{
+			request: &pb.DeleteOrgUnitRequest{
+				Header:      getHeaderOfUser(11, "testuser-9"),
+				OrgUnitType: api.OrgUnitTypeProjects,
+				OrgUnitId:   s.origProjectIDs[3].String(),
+			},
+			expectErrCode: &codes.NoPermission,
 		},
 	}
 
@@ -333,24 +387,52 @@ func (s *RestSvcTestSuite) TestDelete() {
 	}{
 		{
 			request: &pb.DeleteQueueRequest{
-				Header:  headerWithAdmin,
+				Header:  s.headerWithAdmin,
 				QueueId: testDeleteQueues[0].ID.String(),
 			},
 			expectErrCode: nil,
 		},
 		{
 			request: &pb.DeleteQueueRequest{
-				Header:  headerWithAdmin,
+				Header:  s.headerWithAdmin,
 				QueueId: testDeleteQueues[1].ID.String(),
 			},
 			expectErrCode: nil,
 		},
 		{
 			request: &pb.DeleteQueueRequest{
-				Header:  headerWithAdmin,
+				Header:  s.headerWithAdmin,
 				QueueId: testDeleteQueues[2].ID.String(),
 			},
 			expectErrCode: &codes.FailDeleteOnStatusFailure,
+		},
+		{
+			request: &pb.DeleteQueueRequest{
+				Header:  getHeaderOfUser(5, "testuser-3"),
+				QueueId: s.origQueueDs[0].String(),
+			},
+			expectErrCode: nil,
+		},
+		{
+			request: &pb.DeleteQueueRequest{
+				Header:  getHeaderOfUser(3, "testuser-1"),
+				QueueId: s.origQueueDs[0].String(),
+			},
+			expectErrCode: nil,
+		},
+		{
+			request: &pb.DeleteQueueRequest{
+				Header:  getHeaderOfUser(6, "testuser-4"),
+				QueueId: s.origQueueDs[0].String(),
+			},
+			expectErrCode: &codes.NoPermission,
+		},
+		{
+			request: &pb.DeleteQueueRequest{
+				Header:  getHeaderOfUser(6, "testuser-4"),
+				QueueId: s.origQueueDs[1].String(),
+			},
+			expectErrCode: nil,
 		},
 	}
 	for _, test := range tests2 {
@@ -363,13 +445,6 @@ func (s *RestSvcTestSuite) TestCreateQueue() {
 	// need create project for followed queue create testing
 	s.CreateTestProject()
 
-	headerWithAdmin := &common.Header{
-		User: &common.User{
-			Id:       1,
-			Username: "admin",
-		},
-	}
-
 	tests := []struct {
 		request       *pb.CreateQueueRequest
 		expectErrCode *codes.ErrorCode
@@ -377,26 +452,39 @@ func (s *RestSvcTestSuite) TestCreateQueue() {
 	}{
 		{
 			request: &pb.CreateQueueRequest{
-				Header:    headerWithAdmin,
+				Header:    s.headerWithAdmin,
 				ProjectId: s.projectIDs[0].String(),
 			},
 			expectErrCode: nil,
 		},
 		{
 			request: &pb.CreateQueueRequest{
-				Header:    headerWithAdmin,
+				Header:    s.headerWithAdmin,
 				ProjectId: s.projectIDs[1].String(),
 			},
 			expectErrCode: &codes.InactiveUserOrOrgUnit,
 		},
 		{
 			request: &pb.CreateQueueRequest{
-				Header:    headerWithAdmin,
+				Header:    s.headerWithAdmin,
 				ProjectId: s.projectIDs[2].String(),
 			},
 			expectErrCode: &codes.InactiveUserOrOrgUnit,
 		},
-		// todo - add permission related cases
+		{
+			request: &pb.CreateQueueRequest{
+				Header:    getHeaderOfUser(5, "testuser-3"),
+				ProjectId: s.origProjectIDs[0].String(),
+			},
+			expectErrCode: nil,
+		},
+		{
+			request: &pb.CreateQueueRequest{
+				Header:    getHeaderOfUser(6, "testuser-4"),
+				ProjectId: s.origProjectIDs[0].String(),
+			},
+			expectErrCode: &codes.NoPermission,
+		},
 	}
 
 	for _, test := range tests {
@@ -405,5 +493,140 @@ func (s *RestSvcTestSuite) TestCreateQueue() {
 		if test.expectErrCode != nil {
 			s.ErrorContains(gotErr, test.expectErrMsg)
 		}
+	}
+}
+
+func (s *RestSvcTestSuite) TestModifyOrganization() {
+	tests := []struct {
+		request       *pb.UpdateOrgUnitRequest
+		expectErrCode *codes.ErrorCode
+	}{
+		{
+			request: &pb.UpdateOrgUnitRequest{
+				Header:      s.headerWithAdmin,
+				OrgUnitType: api.OrgUnitTypeOrganizations,
+				OrgUnitId:   s.origOrgIDs[0].String(),
+				Description: "update description and owner",
+				OwnerId:     5,
+			},
+			expectErrCode: nil,
+		},
+
+		{
+			request: &pb.UpdateOrgUnitRequest{
+				Header:      getHeaderOfUser(3, "testuser-1"),
+				OrgUnitType: api.OrgUnitTypeOrganizations,
+				OrgUnitId:   s.origOrgIDs[0].String(),
+				Description: "update description and owner",
+				OwnerId:     5,
+			},
+			expectErrCode: nil,
+		},
+		{
+			request: &pb.UpdateOrgUnitRequest{
+				Header:      getHeaderOfUser(5, "testuser-3"),
+				OrgUnitType: api.OrgUnitTypeOrganizations,
+				OrgUnitId:   s.origOrgIDs[0].String(),
+				Description: "update description and owner",
+				OwnerId:     5,
+			},
+			expectErrCode: &codes.NoPermission,
+		},
+	}
+
+	for _, test := range tests {
+		_, gotErr := s.pmSrv.UpdateOrgUnit(context.Background(), test.request)
+		s.Equal(test.expectErrCode, errors.ErrorCode(gotErr))
+	}
+}
+
+func (s *RestSvcTestSuite) TestModifyProject() {
+	tests := []struct {
+		request       *pb.UpdateOrgUnitRequest
+		expectErrCode *codes.ErrorCode
+	}{
+		{
+			request: &pb.UpdateOrgUnitRequest{
+				Header:      s.headerWithAdmin,
+				OrgUnitType: api.OrgUnitTypeProjects,
+				OrgUnitId:   s.origProjectIDs[0].String(),
+				Description: "update description and owner",
+				OwnerId:     5,
+			},
+			expectErrCode: nil,
+		},
+
+		{
+			request: &pb.UpdateOrgUnitRequest{
+				Header:      getHeaderOfUser(3, "testuser-1"),
+				OrgUnitType: api.OrgUnitTypeProjects,
+				OrgUnitId:   s.origProjectIDs[0].String(),
+				Description: "update description and owner",
+				OwnerId:     5,
+			},
+			expectErrCode: nil,
+		},
+		{
+			request: &pb.UpdateOrgUnitRequest{
+				Header:      getHeaderOfUser(5, "testuser-3"),
+				OrgUnitType: api.OrgUnitTypeProjects,
+				OrgUnitId:   s.origProjectIDs[0].String(),
+				Description: "update description and owner",
+				OwnerId:     5,
+			},
+			expectErrCode: nil,
+		},
+		{
+			request: &pb.UpdateOrgUnitRequest{
+				Header:      getHeaderOfUser(5, "testuser-3"),
+				OrgUnitType: api.OrgUnitTypeProjects,
+				OrgUnitId:   s.origProjectIDs[0].String(),
+				Description: "update description and owner",
+				OwnerId:     6,
+			},
+			expectErrCode: nil,
+		},
+	}
+
+	for _, test := range tests {
+		_, gotErr := s.pmSrv.UpdateOrgUnit(context.Background(), test.request)
+		s.Equal(test.expectErrCode, errors.ErrorCode(gotErr))
+	}
+}
+
+func (s *RestSvcTestSuite) TestFreezeOrgUnits() {
+	tests := []struct {
+		request       *pb.FreezeUnFreezeRequest
+		expectErrCode *codes.ErrorCode
+	}{
+		{
+			request: &pb.FreezeUnFreezeRequest{
+				Header:      s.headerWithAdmin,
+				OrgUnitType: api.OrgUnitTypeOrganizations,
+				OrgUnitId:   s.origOrgIDs[0].String(),
+			},
+			expectErrCode: nil,
+		},
+		{
+			request: &pb.FreezeUnFreezeRequest{
+				Header:      getHeaderOfUser(3, "testuser-1"),
+				OrgUnitType: api.OrgUnitTypeProjects,
+				OrgUnitId:   s.origProjectIDs[0].String(),
+			},
+			expectErrCode: nil,
+		},
+		{
+			request: &pb.FreezeUnFreezeRequest{
+				Header:      getHeaderOfUser(5, "testuser-3"),
+				OrgUnitType: api.OrgUnitTypeProjects,
+				OrgUnitId:   s.origProjectIDs[0].String(),
+			},
+			expectErrCode: nil,
+		},
+	}
+
+	for _, test := range tests {
+		_, gotErr := s.pmSrv.Freeze(context.Background(), test.request)
+		s.Equal(test.expectErrCode, errors.ErrorCode(gotErr))
 	}
 }

@@ -14,6 +14,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	iaminternal "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/dbmodel"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
@@ -99,7 +100,7 @@ const (
 func (s *PlatformPMService) CreateOrgUnit(
 	ctx context.Context,
 	request *pb.CreateOrgUnitRequest,
-) (reply *common.SuccessResponse, err error) {
+) (*common.SuccessResponse, error) {
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
@@ -116,7 +117,7 @@ func (s *PlatformPMService) CreateOrgUnit(
 		pass, err := internalapi.IsOrgUnitActive(
 			s.pmDBModel.GetDB(),
 			internalapi.OrgUnit{
-				Type: string(apicommon.Organization),
+				Type: apicommon.Organization,
 				ID:   types.MustParseUUID(request.ParentId),
 			})
 		if err != nil {
@@ -133,6 +134,42 @@ func (s *PlatformPMService) CreateOrgUnit(
 		}
 	}
 
+	// do permission check
+	if !isGlobalAdmin(s.pmDBModel.GetDB(), userID) {
+		permissionItem := &permissionItemInternal{
+			UserID:           userID,
+			InManagementMode: true,
+			FailOnNoneActive: false,
+		}
+		if request.OrgUnitType == api.OrgUnitTypeProjects {
+			permissionItem.OrgUnit = &internalapi.OrgUnit{
+				Type: apicommon.Organization,
+				ID:   types.MustParseUUID(request.ParentId),
+			}
+			permissionItem.Permissions = []apicommon.PlatformPermission{
+				apicommon.PermissionCreateProject,
+			}
+			permissionItem.Operation = "create project"
+		} else {
+			permissionItem.OrgUnit = &internalapi.OrgUnit{
+				Type: apicommon.Platform,
+				ID:   types.MustParseUUID(apicommon.PlatformEntityID),
+			}
+			permissionItem.Permissions = []apicommon.PlatformPermission{
+				apicommon.PermissionCreateOrganization,
+			}
+			permissionItem.Operation = "create organization"
+		}
+
+		err := verifyPermissionInternal(
+			s.pmDBModel.GetDB(),
+			logger,
+			permissionItem)
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	return s.PMCClient.CreateOrgUnit(ctx, request)
 }
 
@@ -140,7 +177,7 @@ func (s *PlatformPMService) CreateOrgUnit(
 func (s *PlatformPMService) UpdateOrgUnit(
 	ctx context.Context,
 	request *pb.UpdateOrgUnitRequest,
-) (reply *common.SuccessResponse, err error) {
+) (*common.SuccessResponse, error) {
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
@@ -148,7 +185,38 @@ func (s *PlatformPMService) UpdateOrgUnit(
 	orgUnitType := ConvertOrgUnitType(request.OrgUnitType)
 	orgUnitID := types.MustParseUUID(request.OrgUnitId)
 
-	// TODO - lxj add permission check logic
+	if !isGlobalAdmin(s.pmDBModel.GetDB(), userID) {
+		// do permission check for update meta (do not includes permission check for owner change which will be
+		// covered in checkOwnerOnChange)
+		permissionItem := &permissionItemInternal{
+			UserID: userID,
+			OrgUnit: &internalapi.OrgUnit{
+				Type: orgUnitType,
+				ID:   orgUnitID,
+			},
+			InManagementMode: true,
+			FailOnNoneActive: false,
+		}
+		if orgUnitType == apicommon.Project {
+			permissionItem.Operation = "update project"
+			permissionItem.Permissions = []apicommon.PlatformPermission{
+				apicommon.PermissionModifyProjectMeta,
+			}
+		} else {
+			permissionItem.Operation = "update organization"
+			permissionItem.Permissions = []apicommon.PlatformPermission{
+				apicommon.PermissionModifyOrganizationMeta,
+			}
+		}
+
+		err := verifyPermissionInternal(
+			s.pmDBModel.GetDB(),
+			logger,
+			permissionItem)
+		if err != nil {
+			return nil, err
+		}
+	}
 
 	if err := s.checkOwnerOnChange(orgUnitType, orgUnitID, request.OwnerId, userID, logger); err != nil {
 		return nil, err
@@ -168,7 +236,36 @@ func (s *PlatformPMService) Freeze(
 	orgUnitType := ConvertOrgUnitType(request.OrgUnitType)
 	orgUnitID := types.MustParseUUID(request.OrgUnitId)
 
-	// TODO - add permission check logic
+	// do permission check for freeze organization / project
+	if !isGlobalAdmin(s.pmDBModel.GetDB(), userID) {
+		permissionItem := &permissionItemInternal{
+			UserID:           userID,
+			InManagementMode: true,
+			FailOnNoneActive: false,
+		}
+		if orgUnitType == apicommon.Project {
+			permissionItem.Operation = "freeze project"
+			permissionItem.Permissions = []apicommon.PlatformPermission{
+				apicommon.PermissionFreezeProject,
+			}
+		} else {
+			permissionItem.Operation = "freeze organization"
+			permissionItem.Permissions = []apicommon.PlatformPermission{
+				apicommon.PermissionFreezeOrganization,
+			}
+		}
+		err = verifyPermissionOnParent(
+			s.pmDBModel.GetDB(),
+			logger,
+			&internalapi.OrgUnit{
+				Type: orgUnitType,
+				ID:   orgUnitID,
+			},
+			permissionItem)
+		if err != nil {
+			return nil, err
+		}
+	}
 
 	status, err := s.preCheckOrgUnitStatus(
 		orgUnitType,
@@ -188,7 +285,7 @@ func (s *PlatformPMService) Freeze(
 
 	return s.PMCClient.FreezeUnfreeze(ctx, &pbpmc.FreezeUnFreezeRequest{
 		Header:      request.Header,
-		OrgUnitType: string(orgUnitType),
+		OrgUnitType: orgUnitType,
 		OrgUnitId:   orgUnitID.String(),
 		Operation:   "freeze",
 	})
@@ -206,7 +303,36 @@ func (s *PlatformPMService) Unfreeze(
 	orgUnitType := ConvertOrgUnitType(request.OrgUnitType)
 	orgUnitID := types.MustParseUUID(request.OrgUnitId)
 
-	// TODO - add permission check logic
+	// do permission check for freeze organization / project
+	if !isGlobalAdmin(s.pmDBModel.GetDB(), userID) {
+		permissionItem := &permissionItemInternal{
+			UserID:           userID,
+			InManagementMode: true,
+			FailOnNoneActive: false,
+		}
+		if orgUnitType == apicommon.Project {
+			permissionItem.Operation = "unfreeze project"
+			permissionItem.Permissions = []apicommon.PlatformPermission{
+				apicommon.PermissionUnfreezeProject,
+			}
+		} else {
+			permissionItem.Operation = "unfreeze organization"
+			permissionItem.Permissions = []apicommon.PlatformPermission{
+				apicommon.PermissionUnfreezeOrganization,
+			}
+		}
+		err = verifyPermissionOnParent(
+			s.pmDBModel.GetDB(),
+			logger,
+			&internalapi.OrgUnit{
+				Type: orgUnitType,
+				ID:   orgUnitID,
+			},
+			permissionItem)
+		if err != nil {
+			return nil, err
+		}
+	}
 
 	status, err := s.preCheckOrgUnitStatus(
 		orgUnitType,
@@ -254,6 +380,30 @@ func (s *PlatformPMService) ManageMembers(ctx context.Context, request *pb.Manag
 	orgUnitType := ConvertOrgUnitType(request.OrgUnitType)
 	orgUnitID := types.MustParseUUID(request.OrgUnitId)
 
+	if !isGlobalAdmin(s.pmDBModel.GetDB(), userID) {
+		// do permission check
+		permissionItem := &permissionItemInternal{
+			UserID: userID,
+			OrgUnit: &internalapi.OrgUnit{
+				Type: orgUnitType,
+				ID:   orgUnitID,
+			},
+			Operation: "manage members",
+			Permissions: []apicommon.PlatformPermission{
+				apicommon.PermissionManageMember,
+			},
+			InManagementMode: true,
+			FailOnNoneActive: false,
+		}
+		err := verifyPermissionInternal(
+			s.pmDBModel.GetDB(),
+			logger,
+			permissionItem)
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	if err := validateMemberCount(request); err != nil {
 		logger.Errorf("validateMemberCount fails: %s", err)
 		return nil, errorrpc.NewRPCError(codes.InvalidParams, err.Error())
@@ -289,8 +439,6 @@ func (s *PlatformPMService) ManageMembers(ctx context.Context, request *pb.Manag
 		}
 	}
 
-	// TODO lxj - add permission check logic
-
 	return s.PMCClient.ManageMembers(ctx, request)
 }
 
@@ -306,7 +454,36 @@ func (s *PlatformPMService) DeleteOrgUnit(
 	orgUnitType := ConvertOrgUnitType(request.OrgUnitType)
 	orgUnitID := types.MustParseUUID(request.OrgUnitId)
 
-	// TODO - add permission check logic
+	if !isGlobalAdmin(s.pmDBModel.GetDB(), userID) {
+		permissionItem := &permissionItemInternal{
+			UserID:           userID,
+			InManagementMode: true,
+			FailOnNoneActive: false,
+		}
+		if request.OrgUnitType == api.OrgUnitTypeProjects {
+			permissionItem.Permissions = []apicommon.PlatformPermission{
+				apicommon.PermissionDeleteProject,
+			}
+			permissionItem.Operation = "delete project"
+		} else {
+			permissionItem.Permissions = []apicommon.PlatformPermission{
+				apicommon.PermissionDeleteOrganization,
+			}
+			permissionItem.Operation = "delete organization"
+		}
+
+		err := verifyPermissionOnParent(
+			s.pmDBModel.GetDB(),
+			logger,
+			&internalapi.OrgUnit{
+				Type: orgUnitType,
+				ID:   orgUnitID,
+			},
+			permissionItem)
+		if err != nil {
+			return nil, err
+		}
+	}
 
 	// check the delete organization/project's status at API server side firstly
 	_, err := s.preCheckOrgUnitStatus(
@@ -332,6 +509,29 @@ func (s *PlatformPMService) CreateQueue(ctx context.Context, request *pb.CreateQ
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
 
+	if !isGlobalAdmin(s.pmDBModel.GetDB(), userID) {
+		permissionItem := &permissionItemInternal{
+			UserID: userID,
+			OrgUnit: &internalapi.OrgUnit{
+				Type: apicommon.Project,
+				ID:   types.MustParseUUID(request.ProjectId),
+			},
+			Permissions: []apicommon.PlatformPermission{
+				apicommon.PermissionCreateQueue,
+			},
+			Operation:        "create queue",
+			InManagementMode: true,
+			FailOnNoneActive: false,
+		}
+		err := verifyPermissionInternal(
+			s.pmDBModel.GetDB(),
+			logger,
+			permissionItem)
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	// check if the project (including its ancestors) is active
 	pass, err := internalapi.IsOrgUnitActive(
 		s.pmDBModel.GetDB(),
@@ -353,8 +553,6 @@ func (s *PlatformPMService) CreateQueue(ctx context.Context, request *pb.CreateQ
 		return nil, errorrpc.NewRPCError(codes.InactiveUserOrOrgUnit, errMsg)
 	}
 
-	// TODO - add permission check logic
-
 	return s.PMCClient.CreateQueue(ctx, request)
 }
 
@@ -362,8 +560,34 @@ func (s *PlatformPMService) CreateQueue(ctx context.Context, request *pb.CreateQ
 func (s *PlatformPMService) UpdateQueue(
 	ctx context.Context,
 	request *pb.UpdateQueueRequest,
-) (reply *common.SuccessResponse, err error) {
-	// TODO - lxj add permission check logic
+) (*common.SuccessResponse, error) {
+	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+
+	if !isGlobalAdmin(s.pmDBModel.GetDB(), userID) {
+		permissionItem := &permissionItemInternal{
+			UserID: userID,
+			OrgUnit: &internalapi.OrgUnit{
+				Type: apicommon.Queue,
+				ID:   types.MustParseUUID(request.QueueId),
+			},
+			Permissions: []apicommon.PlatformPermission{
+				apicommon.PermissionModifyQueue,
+			},
+			Operation:        "update queue",
+			InManagementMode: true,
+			FailOnNoneActive: false,
+		}
+		err := verifyPermissionInternal(
+			s.pmDBModel.GetDB(),
+			logger,
+			permissionItem)
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	return s.PMCClient.UpdateQueue(ctx, request)
 }
 
@@ -386,7 +610,29 @@ func (s *PlatformPMService) ManageQueueMembers(
 
 	queueID := types.MustParseUUID(request.QueueId)
 
-	// TODO lxj - add permission check logic
+	if !isGlobalAdmin(s.pmDBModel.GetDB(), userID) {
+		// do permission check
+		permissionItem := &permissionItemInternal{
+			UserID: userID,
+			OrgUnit: &internalapi.OrgUnit{
+				Type: apicommon.Queue,
+				ID:   queueID,
+			},
+			Operation: "manage members",
+			Permissions: []apicommon.PlatformPermission{
+				apicommon.PermissionManageMember,
+			},
+			InManagementMode: true,
+			FailOnNoneActive: false,
+		}
+		err := verifyPermissionInternal(
+			s.pmDBModel.GetDB(),
+			logger,
+			permissionItem)
+		if err != nil {
+			return nil, err
+		}
+	}
 
 	var err error
 	if request.Operation == apicommon.RemoveMemberOperation {
@@ -425,7 +671,28 @@ func (s *PlatformPMService) FreezeQueue(
 
 	queueID := types.MustParseUUID(request.QueueId)
 
-	// TODO - add permission check logic
+	if !isGlobalAdmin(s.pmDBModel.GetDB(), userID) {
+		permissionItem := &permissionItemInternal{
+			UserID: userID,
+			Permissions: []apicommon.PlatformPermission{
+				apicommon.PermissionFreezeQueue,
+			},
+			Operation:        "freeze queue",
+			InManagementMode: true,
+			FailOnNoneActive: false,
+		}
+		err = verifyPermissionOnParent(
+			s.pmDBModel.GetDB(),
+			logger,
+			&internalapi.OrgUnit{
+				Type: apicommon.Queue,
+				ID:   queueID,
+			},
+			permissionItem)
+		if err != nil {
+			return nil, err
+		}
+	}
 
 	status, err := s.preCheckOrgUnitStatus(
 		apicommon.Queue,
@@ -461,7 +728,28 @@ func (s *PlatformPMService) UnfreezeQueue(
 
 	queueID := types.MustParseUUID(request.QueueId)
 
-	// TODO - add permission check logic
+	if !isGlobalAdmin(s.pmDBModel.GetDB(), userID) {
+		permissionItem := &permissionItemInternal{
+			UserID: userID,
+			Permissions: []apicommon.PlatformPermission{
+				apicommon.PermissionUnfreezeQueue,
+			},
+			Operation:        "unfreeze queue",
+			InManagementMode: true,
+			FailOnNoneActive: false,
+		}
+		err = verifyPermissionOnParent(
+			s.pmDBModel.GetDB(),
+			logger,
+			&internalapi.OrgUnit{
+				Type: apicommon.Queue,
+				ID:   queueID,
+			},
+			permissionItem)
+		if err != nil {
+			return nil, err
+		}
+	}
 
 	status, err := s.preCheckOrgUnitStatus(
 		apicommon.Queue,
@@ -496,7 +784,29 @@ func (s *PlatformPMService) DeleteQueue(
 	logger := trace.GetLogger(ctx)
 
 	queueID := types.MustParseUUID(request.QueueId)
-	// TODO - add permission check logic
+
+	if !isGlobalAdmin(s.pmDBModel.GetDB(), userID) {
+		permissionItem := &permissionItemInternal{
+			UserID: userID,
+			Permissions: []apicommon.PlatformPermission{
+				apicommon.PermissionDeleteQueue,
+			},
+			Operation:        "delete queue",
+			InManagementMode: true,
+			FailOnNoneActive: false,
+		}
+		err := verifyPermissionOnParent(
+			s.pmDBModel.GetDB(),
+			logger,
+			&internalapi.OrgUnit{
+				Type: apicommon.Queue,
+				ID:   queueID,
+			},
+			permissionItem)
+		if err != nil {
+			return nil, err
+		}
+	}
 
 	// check the delete queue's status at API server side firstly
 	_, err := s.preCheckOrgUnitStatus(
@@ -614,16 +924,45 @@ func (s *PlatformPMService) checkOwnerOnChange(
 	}
 
 	if orgUnit.OwnerID != newOwnerID && userID != orgUnit.OwnerID {
-		// todo - lxj check permission for parent org-unit and update isAllowed accordingly
 		logger.Debugf("owner is changed, old owner %d new owner %d current user %d",
 			orgUnit.OwnerID, newOwnerID, userID)
+
+		// do permission check for owner update
+		permissionItem := &permissionItemInternal{
+			UserID:           userID,
+			Operation:        "update owner",
+			InManagementMode: true,
+			FailOnNoneActive: false,
+		}
+		// for updating organization's owner, need permission to manage global users
+		if orgUnitType == apicommon.Organization {
+			permissionItem.Permissions = []apicommon.PlatformPermission{
+				apicommon.PermissionManageUserRole,
+			}
+		} else {
+			// for updating project's owner, need permission to manage members
+			permissionItem.Permissions = []apicommon.PlatformPermission{
+				apicommon.PermissionManageMember,
+			}
+		}
+		err = verifyPermissionOnParent(
+			s.pmDBModel.GetDB(),
+			logger,
+			&internalapi.OrgUnit{
+				Type: orgUnitType,
+				ID:   orgUnitID,
+			},
+			permissionItem)
+		if err != nil {
+			return err
+		}
 	}
 
-	parentOrgUnitType := getParentOrgUnitType(orgUnitType)
+	parentOrgUnitType := internalapi.GetParentOrgUnitType(orgUnitType)
 	parentOrgUnitID := orgUnit.ParentID
 
 	if parentOrgUnitType == apicommon.Organization {
-		_, err := s.pmDBModel.GetMemberRelation(string(parentOrgUnitType), parentOrgUnitID, newOwnerID)
+		_, err = s.pmDBModel.GetMemberRelation(parentOrgUnitType, parentOrgUnitID, newOwnerID)
 		if err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				errMsg := fmt.Sprintf("the new owner %d is not a member of organization %s",
@@ -637,7 +976,26 @@ func (s *PlatformPMService) checkOwnerOnChange(
 			return errorrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
 		}
 	}
-	// todo - lxj query the platform user when change organization's owner
+
+	// when change organization's owner, check if it is a valid user on the platform
+	userMap, err := iaminternal.GetUsersSimplifiedInfo(
+		s.pmDBModel.GetDB(),
+		[]int64{
+			newOwnerID,
+		},
+		false,
+	)
+	if err != nil {
+		errMsg := fmt.Sprintf("failed to query the new owner %d: %s", newOwnerID, err)
+		logger.Error(errMsg)
+		return errorrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
+	}
+	if userMap == nil || len(userMap) == 0 {
+		errMsg := fmt.Sprintf("the new owner %d is not a valid user on the platform",
+			newOwnerID)
+		logger.Error(errMsg)
+		return errorrpc.NewRPCError(codes.InvalidParams, errMsg)
+	}
 
 	return nil
 }

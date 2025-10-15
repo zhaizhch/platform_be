@@ -12,6 +12,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	iamapi "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/projectmanager"
 
@@ -209,7 +210,8 @@ func (s *PlatformPMService) GetAndCheckInStatus(
 		}
 
 		// set parent type and id then query parent in the next round
-		queryOrgUnitType = getParentOrgUnitType(queryOrgUnitType)
+
+		queryOrgUnitType = internalapi.GetParentOrgUnitType(queryOrgUnitType)
 		queryOrgUnitID = orgUnit.ParentID
 	}
 

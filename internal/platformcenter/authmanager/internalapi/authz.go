@@ -31,6 +31,33 @@ type LackedPermissionItem struct {
 	PermissionNames []string
 }
 
+var inheritablePermissions = []apicommon.PlatformPermission{
+	apicommon.PermissionViewUser,
+	apicommon.PermissionViewRole,
+	apicommon.PermissionManageUserRole,
+	apicommon.PermissionViewMember,
+	apicommon.PermissionManageMember,
+	apicommon.PermissionViewOrganization,
+	apicommon.PermissionViewOrganizationMeta,
+	apicommon.PermissionModifyOrganizationMeta,
+	apicommon.PermissionViewProjectMeta,
+	apicommon.PermissionViewProject,
+	apicommon.PermissionCreateProject,
+	apicommon.PermissionModifyProjectMeta,
+	apicommon.PermissionFreezeProject,
+	apicommon.PermissionUnfreezeProject,
+	apicommon.PermissionDeleteProject,
+	apicommon.PermissionModifyProjectQuota,
+	apicommon.PermissionViewQueue,
+	apicommon.PermissionCreateQueue,
+	apicommon.PermissionModifyQueue,
+	apicommon.PermissionFreezeQueue,
+	apicommon.PermissionUnfreezeQueue,
+	apicommon.PermissionDeleteQueue,
+	apicommon.PermissionModifyQueueQuota,
+	apicommon.PermissionViewAnalytics,
+}
+
 // VerifyPermissions verify if the user has the specified permissions
 // input params:
 //   - inManagementMode: specify whether check the user's permissions in management mode
@@ -70,14 +97,18 @@ func VerifyPermissions(
 				continue
 			}
 		}
-		pass, lackedPermissions, err := verifyPermissionsOnOrgUnit(
+		pass, lackedPermissionIDs, err := verifyPermissionsOnOrgUnit(
 			db, userID, permission.OrgUnit, permission.PermissionIDs, inManagementMode)
 		if err != nil {
 			return false, nil, fmt.Errorf("failed on permissions query for user %d on %s %v: %w",
 				userID, permission.OrgUnit.Type, permission.OrgUnit.ID, err)
 		}
 		if !pass {
-			lackedItems = append(lackedItems, lackedPermissions)
+			lackedItems = append(lackedItems, &LackedPermissionItem{
+				OrgUnit:         permission.OrgUnit,
+				Permissions:     lackedPermissionIDs,
+				PermissionNames: getPermissionNamesFromIDs(lackedPermissionIDs),
+			})
 		}
 	}
 
@@ -120,26 +151,49 @@ func GetOrgUnitsUserHasPermission(
 	return orgUnits, nil
 }
 
+// GetUserRolesInOrgUnit get a specified user's role ids in specified org-unit
+//   - input params:
+//     orgUnit: support platform / organization / project /queue
+func GetUserRolesInOrgUnit(
+	db *gorm.DB,
+	userID int64,
+	orgUnit apipm.OrgUnit,
+) ([]int64, error) {
+	iamDB := dbmodel.NewIAMDB()
+	roleIDs, err := iamDB.GetUserRoleList(db, userID, orgUnit.Type, orgUnit.ID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query roles: %w", err)
+	}
+	return roleIDs, nil
+}
+
 func verifyPermissionsOnOrgUnit(
 	db *gorm.DB,
 	userID int64,
 	orgUnit apipm.OrgUnit,
 	permissionList []int64,
 	inManagementMode bool,
-) (bool, *LackedPermissionItem, error) {
+) (bool, []int64, error) {
 	iamDB := dbmodel.NewIAMDB()
+	lackedPermissionIDs := make([]int64, 0, len(permissionList))
+
 	// get user's role ids in the orgUnit
 	roleIDs, err := iamDB.GetUserRoleList(db, userID, orgUnit.Type, orgUnit.ID)
 	if err != nil {
-		return false, nil, fmt.Errorf("fails on roles query: %w", err)
+		return false, nil, fmt.Errorf("failed to query roles: %w", err)
 	}
 
+	pass := false
 	if len(roleIDs) == 0 {
-		return false, &LackedPermissionItem{
-			OrgUnit:         orgUnit,
-			Permissions:     permissionList,
-			PermissionNames: getPermissionNamesFromIDs(permissionList),
-		}, nil
+		if orgUnit.Type == apicommon.Platform {
+			return false, permissionList, nil
+		}
+
+		// when the user doesn't have the permission on the specified org-unit,
+		// try to check if the user has it on the parent org-unit
+		pass, lackedPermissionIDs, err = getAndCheckPermissionsOnParent(
+			db, userID, orgUnit, permissionList, inManagementMode)
+		return pass, lackedPermissionIDs, err
 	}
 
 	if !inManagementMode {
@@ -156,19 +210,22 @@ func verifyPermissionsOnOrgUnit(
 		}
 	}
 	// loop each permission to check and fill the lacked permission ids
-	lackedPermissionIDs := make([]int64, 0, len(permissionList))
 	for _, permissionIDToCheck := range permissionList {
 		if _, exist := permissionsMap[permissionIDToCheck]; !exist {
 			lackedPermissionIDs = append(lackedPermissionIDs, permissionIDToCheck)
 		}
 	}
 
-	if len(lackedPermissionIDs) != 0 {
-		return false, &LackedPermissionItem{
-			OrgUnit:         orgUnit,
-			Permissions:     lackedPermissionIDs,
-			PermissionNames: getPermissionNamesFromIDs(lackedPermissionIDs),
-		}, nil
+	if len(lackedPermissionIDs) != 0 && orgUnit.Type != apicommon.Platform {
+		// when the user lacks some permissions on the specified org-unit,
+		// try to check if the user has them on the parent org-unit
+		pass, lackedPermissionIDs, err = getAndCheckPermissionsOnParent(
+			db, userID, orgUnit, lackedPermissionIDs, inManagementMode)
+		return pass, lackedPermissionIDs, err
+	}
+
+	if len(lackedPermissionIDs) > 0 {
+		return false, lackedPermissionIDs, nil
 	}
 
 	return true, nil, nil
@@ -208,4 +265,49 @@ func getRolesHasPermission(permissionID int64) []int64 {
 		}
 	}
 	return roleIDs
+}
+
+// getAndCheckPermissionsOnParent
+// For the permission which is inheritable from parent org-unit, when it is not on an org-unit,
+// check whether it is on its parent org-unit.
+func getAndCheckPermissionsOnParent(
+	db *gorm.DB,
+	userID int64,
+	orgUnit apipm.OrgUnit,
+	permissionList []int64,
+	inManagementMode bool,
+) (pass bool, lackedPermissionIDs []int64, err error) {
+	lackedPermissionIDs = make([]int64, 0, len(permissionList))
+	permissionListToCheck := make([]int64, 0, len(permissionList))
+	for _, permissionID := range permissionList {
+		// for permission which cannot be inherited from parent, do not need check on parent org-unit
+		if !slices.Contains(inheritablePermissions, apicommon.GetPermissionFromID(permissionID)) {
+			lackedPermissionIDs = append(lackedPermissionIDs, permissionID)
+			continue
+		}
+		permissionListToCheck = append(permissionListToCheck, permissionID)
+	}
+
+	if len(permissionListToCheck) == 0 {
+		return false, permissionList, nil
+	}
+
+	parentOrgUnit, _ := apipm.GetParentOrgUnit(db, &orgUnit)
+	if parentOrgUnit == nil {
+		return false, permissionList, nil
+	}
+	// check the permissions on parent org-unit
+	pass, lackedPermissionsOnParent, err := verifyPermissionsOnOrgUnit(
+		db, userID, *parentOrgUnit, permissionListToCheck, inManagementMode)
+	if err != nil {
+		return false, nil, err
+	}
+	if !pass {
+		lackedPermissionIDs = append(lackedPermissionIDs, lackedPermissionsOnParent...)
+	}
+	if len(lackedPermissionIDs) != 0 {
+		return false, lackedPermissionIDs, nil
+	}
+
+	return true, nil, nil
 }
