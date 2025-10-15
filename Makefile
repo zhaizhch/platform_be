@@ -26,9 +26,9 @@ EINFO = \033[0m
 
 LOCAL_GOCACHE=${WORKROOT}/.cache/go-build
 GO = GOCACHE=${LOCAL_GOCACHE} $(shell which go)
-GOLINT = $(shell which golangci-lint) run --build-tags "${ALL_BUILD_TAGS}"
+GOLINT = $(shell which golangci-lint) run --allow-parallel-runners --build-tags "${ALL_BUILD_TAGS}"
 GOBUILD = ${GO} build -tags "${BUILD_TAGS}"
-GOTEST = ${GO} test -cover -tags "${ALL_BUILD_TAGS}"
+GOTEST = ${GO} test -p 4 -cover -tags "${ALL_BUILD_TAGS}"
 
 ifdef GITLAB_TOKEN
 REMOTE_COMMITID := $(shell GIT_SSL_NO_VERIFY=true git ls-remote --heads "https://oauth2:${GITLAB_TOKEN}@gitlab.bjuci.io/ai-platform/platform-be.git" refs/heads/main 2>/dev/null | cut -f 1 || echo "")
