@@ -590,7 +590,8 @@ Apache-2.0
     'bert-large-uncased',             -- source_model_id
     '{"EmbeddingDimensions": 1024, "EmbeddingTokens": 512}'::JSONB,    -- specs
     '{"input_example": [{"role": "user", "content": "\u8bf7\u4ecb\u7ecd\u4e00\u4e0b\u8fd9\u4e2a\u6a21\u578b\u7684\u529f\u80fd"}], "tags": ["test", "demo", "production-ready"], "version": "v1.0.0", "author": "Platform Team", "created_date": "2024-01-01"}'::JSONB  -- extra_info
-);
+)
+ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO model_revision_sources (
     id, source_website, source_model_id, source_version,
@@ -750,7 +751,8 @@ INSERT INTO model_revision_sources (
     NULL,                                     -- deleted_at
     'Available',                     -- status
     'pvc://model-storage:/models/bert-large-uncased/v1.0.0'           -- file_storage_path
-);
+)
+ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO model_revisions (
     id, name, model_id, description,
@@ -1245,7 +1247,8 @@ Apache-2.0
     '[{"name": "model.bin", "size": 5550434707}, {"name": "config.json", "size": 6710}, {"name": "tokenizer.json", "size": 879772}, {"name": "tokenizer_config.json", "size": 4415}]'::JSONB,  -- files
     5551315604,  -- total_size (5550434707 + 6710 + 879772 + 4415)
     '{"checksum": "852596ccdd1d47b8aef1c83f5b9862d58e4cb366455cb1c2e1d34138f881803c", "download_url": "https://huggingface.com/bert-large-uncased", "license": "Apache-2.0", "model_size": "7B", "quantization": "none"}'::JSONB  -- extra_info
-);
+)
+ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO model_revision_jobs (
     id, pid, status, source_id,
@@ -1446,7 +1449,8 @@ INSERT INTO model_revision_jobs (
     '2025-09-17T09:21:40.358419+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
     '2025-09-17T09:23:57.578779+00:00'::TIMESTAMP WITH TIME ZONE,  -- updated_at
     NULL                                       -- deleted_at
-);
+)
+ON CONFLICT (id) DO NOTHING;
 
 -- 组织共享和项目共享模型数据
 -- 基于deploy/platform/testdata/00-base.sql中的组织和项目结构
@@ -1690,7 +1694,8 @@ INSERT INTO models (
     'distilbert-base-uncased',             -- source_model_id
     '{"EmbeddingDimensions": 768, "EmbeddingTokens": 512}'::JSONB,    -- specs
     '{"tags": ["shared", "test"], "version": "v1.0.0", "author": "Platform Team", "created_date": "2024-01-01"}'::JSONB  -- extra_info
-);
+)
+ON CONFLICT (id) DO NOTHING;
 
 -- 插入模型版本源数据
 -- 插入模型版本源数据
@@ -1792,7 +1797,8 @@ INSERT INTO model_revision_sources (
     NULL,                                     -- deleted_at
     'Available',                      -- status
     'pvc://model-storage:/models/distilbert_projb_org2/v1.0.0'           -- file_storage_path
-);
+)
+ON CONFLICT (id) DO NOTHING;
 
 -- 插入模型版本数据
 INSERT INTO model_revisions (
@@ -2077,7 +2083,8 @@ Apache-2.0
     '[{"name": "model.safetensors", "size": 1572864000, "path": "pvc://model-storage:/models/e95bc8dc-625b-4476-83e0-f405cbd76599/v1.0.0/model.safetensors", "checksum": "sha256:abcd1234..."}, {"name": "config.json", "size": 1024, "path": "pvc://model-storage:/models/e95bc8dc-625b-4476-83e0-f405cbd76599/v1.0.0/config.json", "checksum": "sha256:efgh5678..."}]'::JSONB,      -- files
     1572865024,  -- total_size (1572864000 + 1024)
     '{"download_size": "1.5GB", "format": "safetensors"}'::JSONB  -- extra_info
-);
+)
+ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO model_revision_jobs (
     id, pid, status, source_id,
@@ -2203,7 +2210,8 @@ INSERT INTO model_revision_jobs (
     '2025-09-19T03:10:06.622849+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
     '2025-09-19T03:10:06.622849+00:00'::TIMESTAMP WITH TIME ZONE,  -- updated_at
     NULL                                       -- deleted_at
-);
+)
+ON CONFLICT (id) DO NOTHING;
 
 -- 添加新的测试数据用于redownload测试
 -- 新增一个模型和对应的UNAVAILABLE状态的revision
@@ -2260,7 +2268,8 @@ MIT
     'test-model-for-redownload',             -- source_model_id
     '{"model_size": "1B", "quantization": "none"}'::JSONB,  -- specs
     '{"license": "MIT", "download_url": "https://huggingface.co/test/model"}'::JSONB  -- extra_info
-);
+)
+ON CONFLICT (id) DO NOTHING;
 
 -- 新增模型版本源
 INSERT INTO model_revision_sources (
@@ -2277,7 +2286,8 @@ INSERT INTO model_revision_sources (
     NULL,                                     -- deleted_at
     'HUGGINGFACE',              -- source_website
     'test-model-for-redownload'             -- source_model_id
-);
+)
+ON CONFLICT (id) DO NOTHING;
 
 -- 新增模型版本（状态为UNAVAILABLE，用于redownload测试）
 INSERT INTO model_revisions (
@@ -2317,7 +2327,8 @@ MIT
     '{}'::JSONB,  -- files (空文件列表)
     0,  -- total_size (0字节，因为下载失败)
     '{"test_purpose": "redownload_testing", "expected_state": "UNAVAILABLE"}'::JSONB  -- extra_info
-);
+)
+ON CONFLICT (id) DO NOTHING;
 
 -- 添加PROJECT类型的测试数据
 INSERT INTO models (
@@ -2371,7 +2382,8 @@ MIT
     'project-shared-model-a',             -- source_model_id
     '{"model_size": "1B", "quantization": "none"}'::JSONB,  -- specs
     '{"license": "MIT", "download_url": "https://huggingface.co/project/model"}'::JSONB  -- extra_info
-);
+)
+ON CONFLICT (id) DO NOTHING;
 
 -- 添加另一个PROJECT类型的测试数据
 INSERT INTO models (
@@ -2425,4 +2437,5 @@ MIT
     'project-shared-model-b',             -- source_model_id
     '{"model_size": "1B", "quantization": "none"}'::JSONB,  -- specs
     '{"license": "MIT", "download_url": "https://huggingface.co/project/model-b"}'::JSONB  -- extra_info
-);
+)
+ON CONFLICT (id) DO NOTHING;
