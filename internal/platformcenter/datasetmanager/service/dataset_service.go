@@ -28,12 +28,6 @@ type DatasetManagerService struct {
 	pb.UnimplementedDatasetManagerServiceServer
 }
 
-// // HandlePreprocessJobMessage 实现PreprocessJobMsgHandler接口，处理MQ消息
-// func (s *DatasetManagerService) HandlePreprocessJobMessage(ctx context.Context, msg []byte) error {
-// 	// 委托给msgManager处理具体逻辑
-// 	return s.msgManager.HandlePreprocessJobMessage(ctx, msg)
-// }
-
 // Stop 停止服务，包括停止MQ消费者
 func (s *DatasetManagerService) Stop() error {
 	if s.mqConsumer != nil {
@@ -50,13 +44,11 @@ func NewDatasetManagerService(comp components.PlatformComponents) (server.Platfo
 
 	versionManager := business.NewVersionManager(comp.GetDB())
 	preprocessJobManager := business.NewPreprocessJobManager(comp.GetDB())
-	// msgManager := manager.NewMsgManager(preprocessJobManager)
 
 	svc := &DatasetManagerService{
 		datasetManager:       business.NewDatasetManager(comp.GetDB(), versionManager),
 		versionManager:       versionManager,
 		preprocessJobManager: preprocessJobManager,
-		// msgManager:           msgManager,
 	}
 
 	// 启动MQ消费者（如果MQ组件可用）

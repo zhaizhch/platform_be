@@ -54,9 +54,13 @@ func (s *DatasetManagerService) CreatePreprocessJob(
 		ProjID:            projID,
 		OriginalDatasetID: originalDatasetID,
 		OriginalVersionID: originalVersionID,
-		Request:           request,
-		DatasetManager:    s.datasetManager,
-		VersionManager:    s.versionManager,
+		// Extracted fields from Request
+		VersionName:    request.VersionName,
+		ComputingQuota: request.ComputingQuota,
+		QueueID:        request.QueueId,
+		JobName:        request.JobName,
+		Description:    request.Description,
+		SizeBytes:      request.SizeBytes,
 	}
 
 	// 4. 调用业务层创建预处理任务

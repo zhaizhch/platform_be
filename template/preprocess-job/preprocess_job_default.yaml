@@ -1,0 +1,59 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: preprocess-{{.preprocess_id}}
+  namespace: aipilot
+  labels:
+    aipilot-role: batch-job-workload
+    aipilot.bjuci.io/id: {{.preprocess_id}}
+    aipilot.bjuci.io/project: {{.project_id}}
+    aipilot.bjuci.io/user: "{{.user_id}}"
+    aipilot.bjuci.io/runtime-type: data-preprocessing
+spec:
+  backoffLimit: 1
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        aipilot.bjuci.io/role: preprocess-workload
+        aipilot.bjuci.io/id: {{.preprocess_id}}
+        aipilot.bjuci.io/project: {{.project_id}}
+        aipilot.bjuci.io/user: "{{.user_id}}"
+        aipilot.bjuci.io/runtime-type: data-preprocessing
+    spec:
+      schedulerName: volcano
+      automountServiceAccountToken: false
+      serviceAccountName: default
+      restartPolicy: OnFailure
+      containers:
+      - name: preprocessor
+        image: hub.bjuci.io/dev/aipilot-dataset-worker:0.1.0-amd64
+        imagePullPolicy: Always
+        command: ["python dataset-worker-py/processors/factory.py"]
+        env:
+        - name: INPUT_PATH
+          value: "{{.input_path}}"
+        - name: OUTPUT_PATH
+          value: "{{.output_path}}"
+        - name: SOFT_LINK_PATH
+          value: "{{.soft_link_path}}"
+        - name: SIZE_PATH
+          value: "/temp-output/preprocess/{{.preprocess_id}}"
+        - name: FORMAT
+          value: "{{.format}}"
+        - name: CPU_CORES
+          value: "{{.cpu_cores}}"
+        resources:
+          requests:
+            cpu: "{{.cpu_cores}}"
+            memory: "{{.memory_gb}}Gi"
+          limits:
+            cpu: "{{.cpu_cores}}"
+            memory: "{{.memory_gb}}Gi"
+        volumeMounts:
+        - name: nfs-volume
+          mountPath: /mnt/uci-dataset-worker/
+      volumes:
+      - name: nfs-volume
+        persistentVolumeClaim:
+          claimName: aipilot-data-pvc

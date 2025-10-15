@@ -53,6 +53,7 @@ CREATE TABLE IF NOT EXISTS dataset_version_source (
 CREATE TABLE IF NOT EXISTS preprocess_job (
     id UUID PRIMARY KEY, -- 预处理任务唯一标识符
     name VARCHAR (100) NOT NULL, -- 预处理任务名称
+    description TEXT, -- 预处理描述信息
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP, -- 任务创建时间
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP, -- 任务更新时间
     deleted_at TIMESTAMP WITH TIME ZONE DEFAULT NULL, -- 任务删除时间，软删除标记

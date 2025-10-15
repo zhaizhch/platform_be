@@ -7,20 +7,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
-	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
 )
-
-// PreprocessJobCreationRequest encapsulates all parameters needed for creating a preprocess job
-type PreprocessJobCreationRequest struct {
-	UserID            int64
-	OrgID             types.UUID
-	ProjID            types.UUID
-	OriginalDatasetID types.UUID
-	OriginalVersionID types.UUID
-	Request           *pb.CreatePreprocessJobRequest
-	DatasetManager    DatasetManager
-	VersionManager    DatasetVersionManager
-}
 
 // DatasetCreationResult 数据集创建结果
 type DatasetCreationResult struct {
@@ -183,6 +170,14 @@ type DatasetVersionManager interface {
 
 	// FileSizeCallback 文件大小统计回调处理
 	FileSizeCallback(ctx context.Context, request *FileSizeCallbackRequest) error
+
+	// HandlePreprocessJobStatusUpdate 处理预处理任务状态更新
+	HandlePreprocessJobStatusUpdate(
+		ctx context.Context,
+		header *pbcommon.Header,
+		version *api.DatasetVersion,
+		jobStatus types.State,
+	) error
 }
 
 // PreprocessJobManager 定义预处理任务管理的业务接口

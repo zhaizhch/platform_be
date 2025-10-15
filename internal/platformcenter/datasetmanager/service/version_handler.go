@@ -565,41 +565,6 @@ func (s *DatasetManagerService) FileSizeCallback(
 	}, nil
 }
 
-// FileSizeCallback is called by worker after file size statistics are completed
-// worker完成目录大小统计后，回调apiserver
-func (s *DatasetManagerService) FileSizeCallback(
-	ctx context.Context,
-	request *pb.FileSizeCallbackRequest,
-) (*pbcommon.SuccessResponse, error) {
-	logger := trace.GetLogger(ctx)
-
-	// Convert protobuf request to api request
-	fileSizeRequest := &business.FileSizeCallbackRequest{
-		DatasetID:      types.MustParseUUID(request.DatasetId),
-		VersionID:      types.MustParseUUID(request.VersionId),
-		StoragePath:    request.StoragePath,
-		Type:           types.DatasetImportMethod(request.Type),
-		TotalSize:      request.TotalSize,
-		ExpectedFormat: request.ExpectedFormat,
-		DeletedFiles:   request.DeletedFiles,
-		Timestamp:      request.Timestamp,
-	}
-
-	logger.Infof("Handling file size callback for dataset: %s, version: %s, type: %s",
-		request.DatasetId, request.VersionId, request.Type.String())
-
-	// Call business layer to handle the file size callback
-	if err := s.versionManager.FileSizeCallback(ctx, fileSizeRequest); err != nil {
-		logger.Errorf("Failed to handle file size callback: %v", err)
-		return nil, s.handleBusinessError(ctx, err)
-	}
-
-	logger.Infof("File size callback processed successfully for dataset: %s", request.DatasetId)
-	return &pbcommon.SuccessResponse{
-		Id: request.VersionId,
-	}, nil
-}
-
 // handleCheckUploadError converts upload authorization errors to appropriate RPC errors
 // This function is specifically designed to handle errors from CheckUploadPrerequisites
 func (s *DatasetManagerService) handleCheckUploadError(ctx context.Context, err error) error {
