@@ -40,6 +40,6 @@ type Permission struct {
 // RolePermission the struct for role_permissions table
 type RolePermission struct {
 	types.BaseModelIntID
-	RoleID       int64 `gorm:"not null" json:"roleId"`
-	PermissionID int64 `gorm:"not null" json:"permissionId"`
+	RoleID       int64 `gorm:"uniqueIndex:idx_user_role_permission_unique;not null" json:"roleId"`
+	PermissionID int64 `gorm:"uniqueIndex:idx_user_role_permission_unique;not null" json:"permissionId"`
 }

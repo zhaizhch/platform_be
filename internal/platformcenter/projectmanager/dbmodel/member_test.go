@@ -148,27 +148,27 @@ func (s *OrgMemberSuite) InitTestData() {
 	testUserRelationRoles := []api.UserRelationRoles{
 		{
 			UserPeerRelationID: testUserInOrgUnits[0].ID,
-			RoleId:             commonapi.RoleIdMap[commonapi.OrganizationRoleAdmin],
+			RoleID:             commonapi.RoleIdMap[commonapi.OrganizationRoleAdmin],
 		},
 		{
 			UserPeerRelationID: testUserInOrgUnits[1].ID,
-			RoleId:             commonapi.RoleIdMap[commonapi.ProjectRoleAdmin],
+			RoleID:             commonapi.RoleIdMap[commonapi.ProjectRoleAdmin],
 		},
 		{
 			UserPeerRelationID: testUserInOrgUnits[2].ID,
-			RoleId:             commonapi.RoleIdMap[commonapi.ProjectRoleUser],
+			RoleID:             commonapi.RoleIdMap[commonapi.ProjectRoleUser],
 		},
 		{
 			UserPeerRelationID: testUserInOrgUnits[2].ID,
-			RoleId:             commonapi.RoleIdMap[commonapi.ProjectRoleAnalyst],
+			RoleID:             commonapi.RoleIdMap[commonapi.ProjectRoleAnalyst],
 		},
 		{
 			UserPeerRelationID: testUserInOrgUnits[3].ID,
-			RoleId:             commonapi.RoleIdMap[commonapi.OrganizationRoleUser],
+			RoleID:             commonapi.RoleIdMap[commonapi.OrganizationRoleUser],
 		},
 		{
 			UserPeerRelationID: testUserInOrgUnits[4].ID,
-			RoleId:             commonapi.RoleIdMap[commonapi.OrganizationRoleUser],
+			RoleID:             commonapi.RoleIdMap[commonapi.OrganizationRoleUser],
 		},
 	}
 	db.CreateInBatches(&testUserRelationRoles, 10)

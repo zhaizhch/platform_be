@@ -246,3 +246,16 @@ FROM roles AS r
 WHERE r.name IN ('PlatformReportingAnalyst','OrganizationReportingAnalyst','ProjectReportingAnalyst')
   AND p.name = 'ViewAnalytics'
 ON CONFLICT (role_id, permission_id) DO NOTHING;
+
+-- 为build-in admin设置角色
+INSERT INTO user_peer_relations (user_id, peer_type, peer_id, status) VALUES
+    (1, 'platform', '00000000-0000-0000-0000-000000000001', 'active')
+ON CONFLICT (user_id, peer_type,peer_id) DO NOTHING;
+
+INSERT INTO user_relation_roles (user_peer_relation_id, role_id)
+SELECT up.id, r.id
+FROM user_peer_relations as up
+         CROSS JOIN roles AS r
+WHERE up.user_id = 1 AND up.peer_id = '00000000-0000-0000-0000-000000000001'
+    AND r.name = 'Admin'
+ON CONFLICT (user_peer_relation_id, role_id) DO NOTHING;

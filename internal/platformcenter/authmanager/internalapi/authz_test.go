@@ -6,7 +6,9 @@ import (
 
 	api "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	iamapi "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/service"
+	pmapi "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
 
 	"github.com/stretchr/testify/suite"
@@ -14,18 +16,26 @@ import (
 
 type AuthzTestSuite struct {
 	*types.DatabaseSuiteWithData
-	organizationIDs [2]types.UUID
-	projectIDs      [4]types.UUID
+
+	testData        *TestData
+	organizationIDs []types.UUID
+	projectIDs      []types.UUID
 }
 
 func TestAuthz(t *testing.T) {
 	ds := types.NewDatabaseWithDataSuite(
 		[]string{
-			"../../../../deploy/platform/schema/iam.sql",
-			"../../../../deploy/platform/schema/project.sql",
 			"../../../../deploy/platform/init/iam.sql",
-			"../../../../deploy/platform/testdata/00-base.sql",
 		},
+		&iamapi.User{},
+		&iamapi.Role{},
+		&iamapi.Permission{},
+		&iamapi.RolePermission{},
+		&pmapi.Organization{},
+		&pmapi.Project{},
+		&pmapi.Queue{},
+		&pmapi.UserPeerRelation{},
+		&pmapi.UserRelationRoles{},
 	)
 	suite.Run(t, &AuthzTestSuite{DatabaseSuiteWithData: ds})
 }
@@ -39,12 +49,8 @@ func (s *AuthzTestSuite) BeforeTest(suiteName, testName string) {
 
 // InitTestData initialize the test data using the data created in 00-base.sql
 func (s *AuthzTestSuite) InitTestData() {
-	s.organizationIDs[0] = types.MustParseUUID("a1b2c3d4-e5f6-4890-abcd-ef1234567890")
-	s.organizationIDs[1] = types.MustParseUUID("f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6")
-	s.projectIDs[0] = types.MustParseUUID("b2c3d4e5-f6a7-4891-bcde-f23456789012")
-	s.projectIDs[1] = types.MustParseUUID("f6a7b8c9-d0e1-4f23-abcd-ef1234567890")
-	s.projectIDs[2] = types.MustParseUUID("1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7")
-	s.projectIDs[3] = types.MustParseUUID("a1b2c3d4-e5f6-4789-b0c1-d2e3f4a5b6c7")
+	s.testData = InitAndGetTestData(s.DB())
+	s.organizationIDs, s.projectIDs = s.testData.getIDs()
 }
 
 func (s *AuthzTestSuite) TestVerifyPermissionsPositive() {

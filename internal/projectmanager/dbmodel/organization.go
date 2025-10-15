@@ -32,7 +32,7 @@ func (dbm *pmcDBModel) CreateOrganization(organization *api.Organization) error 
 		// set the owner as the OrganizationAdmin
 		userRoleInRelation := &api.UserRelationRoles{
 			UserPeerRelationID: userOrgRelation.ID,
-			RoleId:             apicommon.RoleIdMap[apicommon.OrganizationRoleAdmin],
+			RoleID:             apicommon.RoleIdMap[apicommon.OrganizationRoleAdmin],
 		}
 		if err := tx.Create(userRoleInRelation).Error; err != nil {
 			return fmt.Errorf("failed to create user role in relation: %w", err)

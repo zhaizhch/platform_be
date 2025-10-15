@@ -101,7 +101,7 @@ func (iamdb *iamDB) GetUserRoleList(
 		Where("up.user_id=? AND up.peer_type = ? AND up.deleted_at IS NULL",
 			userID, peerType)
 	if peerType != apicommon.Platform {
-		tx = tx.Where("up.peer_id = ?", peerID.UUID())
+		tx = tx.Where("up.peer_id = ?", peerID)
 	}
 	if err := tx.Scan(&roleIDs).
 		Error; err != nil {

@@ -8,11 +8,12 @@ import (
 
 // name of http headers
 const (
-	HeaderRequestID      = "X-Request-ID"
-	HeaderPlatformToken  = "Authorization"
-	HeaderXForwardedFor  = "X-Forwarded-For"
-	HeaderOrganizationID = "Organization-ID"
-	HeaderProjectID      = "Project-ID"
+	HeaderRequestID        = "X-Request-ID"
+	HeaderPlatformToken    = "Authorization"
+	HeaderXForwardedFor    = "X-Forwarded-For"
+	HeaderOrganizationID   = "Organization-ID"
+	HeaderProjectID        = "Project-ID"
+	HeaderInManagementNode = "In-Management-Node"
 	// name of http headers for upload
 	HeaderOriginalFileName = "X-Original-File-Name"
 	HeaderXFileName        = "X-File-Name"
