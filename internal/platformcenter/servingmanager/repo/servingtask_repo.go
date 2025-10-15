@@ -173,6 +173,7 @@ func (r *ServingTaskRepo) List(
 			s.model_info,
 			s.ongoing_status,
 			COALESCE(s.resources->>'queue_id', '') as queue_id,
+			COALESCE(s.resources->>'queue_name', '') as queue_name,
 			COALESCE(s.resources->>'priority', '') as priority,
 			COALESCE(i.health_status, 0) as health_status
 		`).

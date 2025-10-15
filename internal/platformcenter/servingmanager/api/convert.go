@@ -316,6 +316,10 @@ func (s *ServingTaskInfo) ToDTO() *pb.ServingTaskInfo {
 	if s.ModelInfo != nil {
 		taskInfo.Model = s.ModelInfo.ToDTO()
 	}
+	if s.QueueName != "" {
+		taskInfo.QueueName = s.QueueName
+	}
+
 	return taskInfo
 }
 

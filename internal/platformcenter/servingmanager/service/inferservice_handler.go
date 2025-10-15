@@ -150,6 +150,8 @@ func (s *Service) UpdateInferenceService(
 	logger := trace.GetLogger(ctx)
 	logger.Debugf("request to update inference service: %v", req.GetId())
 	// 2，对操作进行通用鉴权 (普通用户这一步就被拦截)
+	// FIXME: 强制设置管理模式, 拦截器实现后删除
+	req.Header.GetContext().InManagementMode = true
 	err := s.client.CheckAuth(ctx, req.Header, "ModifyService", nil)
 	if err != nil {
 		logger.Error(err)
@@ -201,6 +203,8 @@ func (s *Service) DeleteInferenceService(
 	logger := trace.GetLogger(ctx)
 	logger.Debugf("request to delete inference service: %v", req.GetId())
 	// 2，对操作进行通用鉴权
+	// FIXME: 强制设置管理模式, 拦截器实现后删除
+	req.Header.GetContext().InManagementMode = true
 	err := s.client.CheckAuth(ctx, req.Header, "DeleteService", nil)
 	if err != nil {
 		logger.Error(err)

@@ -1,0 +1,151 @@
+package client
+
+import (
+	"context"
+	"fmt"
+
+	commonapi "gitlab.bjuci.io/platform-be/internal/api"
+	"gitlab.bjuci.io/platform-be/internal/common/trace"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
+	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+
+	"gorm.io/gorm"
+)
+
+// collectProjectsFromChildren 从子节点中收集项目信息
+func collectProjectsFromChildren(children []*internalapi.OrgUnitInTree, projs map[types.UUID]string) {
+	for _, child := range children {
+		if child.Type == commonapi.Project {
+			projs[child.ID] = child.Name
+		}
+	}
+}
+
+// processOrganizationScope 处理组织模式下的数据收集
+func processOrganizationScope(
+	orgUnitTree []*internalapi.OrgUnitInTree,
+	h *common.Header,
+) (orgs, projs map[types.UUID]string, err error) {
+	currentOrgID := types.MustParseUUIDContainEmptyStr(h.Context.OrganizationId)
+	if currentOrgID.IsEmpty() {
+		return nil, nil, fmt.Errorf("organization ID is not provided in header context")
+	}
+
+	// 预分配容量
+	orgs = make(map[types.UUID]string, 1)
+	projs = make(map[types.UUID]string)
+
+	// 查找匹配的组织并收集其项目
+	for _, orgUnit := range orgUnitTree {
+		if orgUnit.ID == currentOrgID {
+			orgs[orgUnit.ID] = orgUnit.Name
+			collectProjectsFromChildren(orgUnit.Children, projs)
+			break
+		}
+	}
+
+	return orgs, projs, nil
+}
+
+// processPlatformScope 处理平台模式下的数据收集
+func processPlatformScope(orgUnitTree []*internalapi.OrgUnitInTree) (orgs, projs map[types.UUID]string) {
+	// 提前计算总项目数量以优化内存分配
+	totalProjects := 0
+	for _, orgUnit := range orgUnitTree {
+		totalProjects += len(orgUnit.Children)
+	}
+
+	// 预分配精确容量
+	orgs = make(map[types.UUID]string, len(orgUnitTree))
+	projs = make(map[types.UUID]string, totalProjects)
+
+	// 收集所有组织和项目
+	for _, orgUnit := range orgUnitTree {
+		orgs[orgUnit.ID] = orgUnit.Name
+		collectProjectsFromChildren(orgUnit.Children, projs)
+	}
+
+	return orgs, projs
+}
+
+// GetOrgUnitUserTree 获取用户或管理员模式下的组织单元树结构
+//
+// 该接口用于获取当前用户在用户或管理员模式下可见的组织和项目信息。
+// 返回的数据仅包含用户有权限访问的组织和项目，遵循最小权限原则。
+//
+// 参数：
+// - ctx context.Context：上下文，用于传递请求信息和超时控制
+// - h *common.Header：请求头信息，包含用户身份和组织上下文
+// - scopeType types.OwnerType：指定获取组织信息范围
+//
+// 返回值：
+// - orgs map[types.UUID]string：组织ID到组织名称的映射
+// - projs map[types.UUID]string：项目ID到项目名称的映射
+// - err error：获取失败时的错误信息
+func GetOrgUnitUserTree(
+	ctx context.Context,
+	h *common.Header,
+	db *gorm.DB,
+	scopeType types.OwnerType,
+) (orgs, projs map[types.UUID]string, err error) {
+	if db == nil || h == nil || h.User == nil || h.Context == nil {
+		return nil, nil, fmt.Errorf("input parameters are invalid")
+	}
+
+	logger := trace.GetLogger(ctx)
+	logger.Debug("[ProjectManager] fetch OrgUnit tree from project manager")
+
+	orgUnitTree, err := internalapi.GetUserLocatedOrgUnitTree(db, h.User.Id, true, false, h.Context.InManagementMode)
+	if err != nil {
+		logger.Errorf("[ProjectManager] failed to fetch OrgUnit tree: %v", err)
+		return nil, nil, err
+	}
+
+	// 根据scopeType决定处理逻辑
+	if scopeType == types.OwnerTypeOrganization {
+		return processOrganizationScope(orgUnitTree, h)
+	}
+
+	orgs, projs = processPlatformScope(orgUnitTree)
+	return orgs, projs, nil
+}
+
+// CheckQueueWithParentID 检查队列ID对应的组织单元的父级组织单元ID
+func CheckQueueWithParentID(
+	ctx context.Context,
+	h *common.Header,
+	db *gorm.DB,
+	projectID types.UUID,
+	queueID types.UUID,
+) (string, error) {
+	if db == nil || queueID.IsEmpty() || h == nil || h.Context == nil {
+		return "", fmt.Errorf("input parameters are invalid")
+	}
+
+	logger := trace.GetLogger(ctx)
+	logger.Debugf("[ProjectManager] fetch Queue %s information", queueID)
+
+	orgUnitMap, badIDs, err := internalapi.GetOrgUnitsWithIDs(db, []*internalapi.OrgUnit{
+		{
+			Type: commonapi.Queue,
+			ID:   queueID,
+		},
+	}, true)
+	if err != nil {
+		logger.Errorf("[ProjectManager] failed to fetch Queue %s information: %v", queueID, err)
+		return "", fmt.Errorf("queue %s not available: %w", queueID, err)
+	}
+
+	if len(orgUnitMap) == 0 {
+		return "", fmt.Errorf("queue %s not found, badIDs: %v", queueID, badIDs)
+	}
+
+	orgUnit := orgUnitMap[queueID.String()]
+	if orgUnit.Parent == nil || orgUnit.Parent.ID != projectID {
+		return "", fmt.Errorf("queue %s has no parent or parent is not project %s", queueID, projectID)
+	}
+
+	logger.Debugf("[ProjectManager] fetch Queue %s information: %s", queueID, orgUnit.Name)
+	return orgUnit.Name, nil // Return the name of the queue organization unit
+}

@@ -482,6 +482,9 @@ func (s *servingTaskMgr) GetServingTaskPO(
 
 		return nil, api.ErrPermissionDenied
 	}
+	if po.Resources != nil && po.Resources.QueueName != "" {
+		po.QueueName = po.Resources.QueueName
+	}
 
 	return po, nil
 }
@@ -501,18 +504,19 @@ func (s *servingTaskMgr) GetServingTask(
 	if err != nil {
 		return nil, NewErrInternal(err)
 	}
-
-	if err = s.fillNames(ctx, header, []*ServingTask{task}); err != nil {
-		return nil, NewErrInternal(err)
+	task.Organization = header.GetContext().OrganizationName
+	task.Project = header.GetContext().ProjectName
+	names, err := s.client.GetNamesByUserIDs(ctx, []int64{po.CreatorID})
+	if err != nil {
+		logger := trace.GetLogger(ctx)
+		logger.Errorw("failed to get names for user", "user_id", po.CreatorID, "error", err)
+		// 忽略获取名字的错误
+	}
+	if len(names) > 0 {
+		task.Creator = names[0]
 	}
 
 	return task, nil
-}
-
-// fillNames 填充task中对应ID的名字(用户/组织/项目/队列)
-func (s *servingTaskMgr) fillNames(ctx context.Context, header *common.Header, task []*ServingTask) error {
-	_, _, _ = ctx, header, task // satisfy linter, reserved for future use
-	return nil
 }
 
 // DeleteServingTask 删除指定ID的推理任务。

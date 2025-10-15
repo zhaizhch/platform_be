@@ -147,6 +147,13 @@ var (
 		codes.FailedPrecondition,
 		http.StatusConflict,
 	)
+	// ServingTaskFailedWithQueue failed to create/update serving task as invalid queue
+	ServingTaskFailedWithQueue = Factory.RegisterCode(
+		"100126",
+		"ServingTaskFailedWithQueue",
+		codes.InvalidArgument,
+		http.StatusUnprocessableEntity,
+	)
 
 	// InferServiceNotFound inference service not found
 	InferServiceNotFound = Factory.RegisterCode("100131", "InferServiceNotFound", codes.NotFound, http.StatusNotFound)

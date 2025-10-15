@@ -37,9 +37,13 @@ class TestServingManager:
         status, _, res_body = client.post("/api/v2/onlineinference", headers=headers,
             body=serving_test_task_template("serving_task", queue_id=queue_id))
         assert status == 200, f"创建在线推理任务失败, 响应: {res_body}"
-        status, _, svc_body = client.get(f"/api/v2/inferenceservices/{res_body.id}", headers=headers)
-        assert status == 200, f"获取在线推理服务失败, 响应: {svc_body}"
+        status, _, res_body = client.get(f"/api/v2/onlineinference/{res_body.id}", headers=headers)
+        assert status == 200, f"创建在线推理任务失败, 响应: {res_body}"
         print(f"创建在线推理成功: {res_body}")
+        assert res_body.task.queue_name == "queue112"
+
+        status, _, svc_body = client.get(f"/api/v2/inferenceservices/{res_body.task.id}", headers=headers)
+        assert status == 200, f"获取在线推理服务失败, 响应: {svc_body}"
         print(f"默认推理资产: {svc_body}")
 
         # 创建多实例单机在线推理任务 - 使用 high 优先级
@@ -48,7 +52,9 @@ class TestServingManager:
                 desired_replicas=3,
                 queue_id=queue_id, priority="high"))
         assert status == 200, f"创建多实例在线推理任务失败, 响应: {res_body}"
-        print(f"创建多实例在线推理成功: {res_body}")
+        status, _, res_body = client.get(f"/api/v2/onlineinference/{res_body.id}", headers=headers)
+        assert status == 200, f"创建在线推理任务失败, 响应: {res_body}"
+        print(f"创建在线推理成功: {res_body}")
 
         # 创建单机CPU在线推理任务 - 使用 low 优先级
         status, _, res_body = client.post("/api/v2/onlineinference", headers=headers,
@@ -56,7 +62,9 @@ class TestServingManager:
                 deploy_mode=1, gpus=0,
                 queue_id=queue_id, priority="low"))
         assert status == 200, f"创建CPU在线推理任务失败, 响应: {res_body}"
-        print(f"创建CPU在线推理成功: {res_body}")
+        status, _, res_body = client.get(f"/api/v2/onlineinference/{res_body.id}", headers=headers)
+        assert status == 200, f"创建在线推理任务失败, 响应: {res_body}"
+        print(f"创建在线推理成功: {res_body}")
 
         # 创建多机在线推理任务 - 使用 high 优先级和指定队列
         status, _, res_body = client.post("/api/v2/onlineinference", headers=headers,
@@ -78,14 +86,18 @@ class TestServingManager:
                 )
             )
         assert status == 200, f"创建多机在线推理任务失败, 响应: {res_body}"
-        print(f"创建多机在线推理任务成功: {res_body}")
+        status, _, res_body = client.get(f"/api/v2/onlineinference/{res_body.id}", headers=headers)
+        assert status == 200, f"创建在线推理任务失败, 响应: {res_body}"
+        print(f"创建在线推理成功: {res_body}")
 
         # 创建池模式PD分离在线推理任务 - 使用指定队列和优先级
         status, _, res_body = client.post("/api/v2/onlineinference", headers=headers,
             body=serving_test_task_template_xpyd("serving_task_xpyd",
                 queue_id=queue_id, priority="medium"))
         assert status == 200, f"创建池模式PD分离在线推理任务失败, 响应: {res_body}"
-        print(f"创建池模式PD分离在线推理任务: {res_body}")
+        status, _, res_body = client.get(f"/api/v2/onlineinference/{res_body.id}", headers=headers)
+        assert status == 200, f"创建池模式PD分离在线推理任务失败, 响应: {res_body}"
+        print(f"创建池模式PD分离在线推理任务成功: {res_body}")
 
         status, _, res_body = client.post("/api/v2/onlineinference",
             body=serving_test_task_template("@test_serving_task",
@@ -96,6 +108,7 @@ class TestServingManager:
         # 获得在线推理任务列表，并解析得到id， 再循环启动它们
         status, _, res_body = client.get("/api/v2/onlineinference?deploy_mode=4", headers=headers)
         assert status == 200, f"查询在线推理列表失败, 响应: {res_body}"
+        print(f"在线推理列表: {res_body.list}")
         for task in res_body.list:
             status, _, res_body = client.post(f"/api/v2/onlineinference/{task.id}/start", headers=headers)
             assert status == 200, f"启动在线推理任务失败: {res_body}"
@@ -583,14 +596,13 @@ class TestServingManager:
 
         client = infercenter.client(endpoint="restful")
 
-        project = precreated_orgs_and_projects["org1"]["projects"]["projectA"]["id"]
-        organization = precreated_orgs_and_projects["org1"]["id"]
+        organization, project, queue_id = get_queue_info("queue122", precreated_orgs_and_projects)
         headers = get_request_header(project=project, organization=organization)
         # 使用testuser-5创建任务，因为他同时在两个项目里
         headers.update(platform_auth_headers["testuser-5"])
 
         # 创建一个在线推理任务
-        serving_id = self._help_creating_task_with_instance(ctx, client, headers, serving_test_task_template)
+        serving_id = self._help_creating_task_with_instance(ctx, client, headers, queue_id, serving_test_task_template)
 
         # 测试发布服务（项目范围）
         publish_data = {
@@ -605,7 +617,7 @@ class TestServingManager:
         print(f"发布推理服务成功: {res_body}")
 
         # 创建第二个任务用于组织级发布测试
-        serving_id_org = self._help_creating_task_with_instance(ctx, client, headers, serving_test_task_template)
+        serving_id_org = self._help_creating_task_with_instance(ctx, client, headers, queue_id, serving_test_task_template)
         publish_data_org = {
             "name": "test-publish-service-org",
             "description": "测试发布的推理服务（组织级）",
@@ -635,11 +647,10 @@ class TestServingManager:
         assert status == 400, f"缺少必要参数应该返回400, 实际状态码: {status}"
         print(f"参数验证正确返回400错误: {status}")
 
-        # 测试发布未部署的任务（应该失败）
-        status, _, res_body = client.post("/api/v2/onlineinference", body=serving_test_task_template("undeployed_task"), headers=headers)
+        status, _, res_body = client.post("/api/v2/onlineinference", body=serving_test_task_template("undeployed_task", queue_id=queue_id), headers=headers)
         assert status == 200
         undeployed_id = res_body.id
-
+        # 测试发布未部署的任务（应该失败）
         status, _, res_body = client.post(f"/api/v2/onlineinference/{undeployed_id}/publish", body=publish_data, headers=headers)
         assert status == 409, f"发布未部署任务应该返回冲突错误，实际状态码: {status}"
         print(f"发布未部署任务正确返回冲突错误: {status}")
@@ -647,9 +658,9 @@ class TestServingManager:
         print("\n✅ 发布服务测试全部通过！")
 
     # 不添加装饰器: 本函数不作为单独用例执行，仅用于其他case调用
-    def _help_creating_task_with_instance(self, ctx, client, headers, serving_test_task_template):
+    def _help_creating_task_with_instance(self, ctx, client, headers, queue_id, serving_test_task_template):
         # 1. 创建一个在线推理任务
-        status, _, res_body = client.post("/api/v2/onlineinference", body=serving_test_task_template("serving_task"), headers=headers)
+        status, _, res_body = client.post("/api/v2/onlineinference", body=serving_test_task_template("serving_task", queue_id=queue_id), headers=headers)
         assert status == 200
         serving_id = res_body.id
 
@@ -693,14 +704,12 @@ class TestServingManager:
 
         client = infercenter.client(endpoint="restful")
 
-        project = precreated_orgs_and_projects["org1"]["projects"]["projectA"]["id"]
-        organization = precreated_orgs_and_projects["org1"]["id"]
-
+        organization, project, queue_id = get_queue_info("queue121", precreated_orgs_and_projects)
         headers = get_request_header(project=project, organization=organization)
         headers.update(platform_auth_headers["testuser-4"])
 
         # 创建一个在线推理任务
-        serving_id = self._help_creating_task_with_instance(ctx, client, headers, serving_test_task_template)
+        serving_id = self._help_creating_task_with_instance(ctx, client, headers, queue_id, serving_test_task_template)
 
         # 测试发布服务（项目范围）
         publish_data = {
@@ -734,6 +743,7 @@ class TestServingManager:
             "name": "test-publish-service-updated",
             "description": ""
         }
+        # TODO - 现在管理模式拦截器没法设置上 (后续增加header)
         status, _, res_body = client.post(f"/api/v2/inferenceservices/{infer_id}", body=update_data, headers=headers)
         assert status == 200, f"修改发布服务失败, 响应: {res_body}"
 
