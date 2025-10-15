@@ -2,8 +2,6 @@
 package statemachine
 
 import (
-	"fmt"
-
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 
 	"go.uber.org/zap"
@@ -147,6 +145,7 @@ func New[E EventTypeInterface, S StateInterface](r Ruleset[E, S], s Stater[E, S]
 }
 
 func (m Machine[E, S]) doTransition(event Event[E, S]) error {
+	// 在状态转换开始时立即获取锁，确保整个转换过程的原子性
 	m.Subject.Acquire()
 	defer m.Subject.Release()
 
@@ -156,8 +155,14 @@ func (m Machine[E, S]) doTransition(event Event[E, S]) error {
 
 	rule, ok := m.Rules[eventType]
 	if !ok {
-		return fmt.Errorf("unregister event type<%v> for %T ID<%v>", eventType, stater, ID)
+		currentState := stater.CurrentState()
+		return NewTransitionError(TransitionErrorTypeUnregisteredEvent,
+			eventType,
+			currentState, currentState, // 使用当前状态作为占位符
+			ID.String(),
+		)
 	}
+
 	enterState := stater.CurrentState()
 	if rule.VerifyEnterState(enterState) {
 		exitState, err := event.Execute()
@@ -168,12 +173,18 @@ func (m Machine[E, S]) doTransition(event Event[E, S]) error {
 			stater.SetState(exitState)
 			return event.Post()
 		}
-		return fmt.Errorf("invalid exit state<%v>, enter state<%v>, event type<%v> for %T ID<%v>",
-			exitState, enterState, eventType, stater, ID)
+		return NewTransitionError(TransitionErrorTypeInvalidExitState,
+			eventType,
+			enterState, exitState,
+			ID.String(),
+		)
 	}
 
-	return fmt.Errorf("invalid enter state<%v>, event type<%v> for %T ID<%v>",
-		enterState, eventType, stater, ID)
+	return NewTransitionError(TransitionErrorTypeInvalidEnterState,
+		eventType,
+		enterState, enterState, // 使用当前状态作为占位符
+		ID.String(),
+	)
 }
 
 // Transition attempts to move the Subject to the Goal state.

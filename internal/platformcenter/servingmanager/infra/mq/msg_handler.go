@@ -3,8 +3,11 @@ package mq
 
 import (
 	"context"
+	"fmt"
 	"sync"
+	"time"
 
+	"gitlab.bjuci.io/platform-be/internal/common/config"
 	"gitlab.bjuci.io/platform-be/internal/common/mq"
 
 	"go.uber.org/zap"
@@ -17,24 +20,34 @@ type ServingTaskMsgHandler interface {
 
 // Consumer MQ消费者管理器
 type Consumer struct {
-	mqClient  mq.PlatformMQ
-	handler   ServingTaskMsgHandler
-	queueName string
-	isRunning bool
-	mu        sync.RWMutex
-	ctx       context.Context
-	cancel    context.CancelFunc
+	mqClient      mq.PlatformMQ
+	handler       ServingTaskMsgHandler
+	queueName     string
+	workerNum     int
+	prefetchCount int
+	isRunning     bool
+	mu            sync.RWMutex
+	ctx           context.Context
+	cancel        context.CancelFunc
 }
 
 // NewConsumer 创建MQ消费者
-func NewConsumer(mqClient mq.PlatformMQ, handler ServingTaskMsgHandler, queueName string) *Consumer {
+func NewConsumer(
+	mqClient mq.PlatformMQ,
+	handler ServingTaskMsgHandler,
+	queueName string,
+	workerNum int,
+	prefetchCount int,
+) *Consumer {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Consumer{
-		mqClient:  mqClient,
-		handler:   handler,
-		queueName: queueName,
-		ctx:       ctx,
-		cancel:    cancel,
+		mqClient:      mqClient,
+		handler:       handler,
+		queueName:     queueName,
+		workerNum:     workerNum,
+		prefetchCount: prefetchCount,
+		ctx:           ctx,
+		cancel:        cancel,
 	}
 }
 
@@ -47,27 +60,46 @@ func (c *Consumer) Start() error {
 		return nil
 	}
 
-	err := c.mqClient.Consume(c.queueName, c.messageHandler)
+	// 创建消费选项，支持多worker并行处理
+	options := &mq.ConsumptionOptions{
+		Mode:             mq.ParallelMode,
+		Concurrency:      c.workerNum,
+		PrefetchCount:    c.prefetchCount, // 使用配置的预取数量
+		MaxRetries:       3,
+		RetryDelay:       1000,
+		MultiProcessMode: false, // 单进程多worker模式
+	}
+
+	// 优化预取数量
+	options.OptimizePrefetchCount()
+
+	err := c.mqClient.ConsumeTopic(
+		c.queueName,
+		mq.RoutingKeyJobManagerInfer,
+		c.messageHandler,
+		options,
+	)
 	if err != nil {
 		return err
 	}
 
 	c.isRunning = true
-	zap.S().Infof("MQ consumer started for queue: %s", c.queueName)
+	zap.S().Infof("MQ consumer started for queue: %s with %d workers", c.queueName, c.workerNum)
 	return nil
 }
 
 // Stop 停止MQ消费者
 func (c *Consumer) Stop() error {
 	c.mu.Lock()
-	defer c.mu.Unlock()
-
 	if !c.isRunning {
+		c.mu.Unlock()
 		return nil
 	}
-
-	c.cancel()
 	c.isRunning = false
+	c.mu.Unlock()
+
+	// 在锁外执行cancel，避免在锁内调用可能阻塞的操作
+	c.cancel()
 	zap.S().Infof("MQ consumer stopped for queue: %s", c.queueName)
 	return nil
 }
@@ -81,12 +113,42 @@ func (c *Consumer) IsRunning() bool {
 
 // messageHandler 内部消息处理函数
 func (c *Consumer) messageHandler(msg []byte) error {
+	// 检查上下文是否已取消
 	select {
 	case <-c.ctx.Done():
 		return c.ctx.Err()
 	default:
-		// 调用注入的handler处理消息
-		return c.handler.HandleServingTaskMessage(c.ctx, msg)
+	}
+
+	// 从配置读取超时时间
+	cfg := config.GetConfig()
+	timeoutSeconds := cfg.InferCenter.MQConsumer.MessageTimeout
+	if timeoutSeconds <= 0 {
+		timeoutSeconds = 30 // 默认30秒
+	}
+
+	// 创建带超时的上下文，避免消息处理阻塞太久
+	ctx, cancel := context.WithTimeout(c.ctx, time.Duration(timeoutSeconds)*time.Second)
+	defer cancel()
+
+	// 使用goroutine处理消息，避免阻塞MQ消费者
+	done := make(chan error, 1)
+	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				zap.S().Errorw("Message handler panic recovered", "panic", r)
+				done <- fmt.Errorf("message handler panic: %v", r)
+			}
+		}()
+		done <- c.handler.HandleServingTaskMessage(ctx, msg)
+	}()
+
+	// 等待处理完成或超时
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		return fmt.Errorf("message processing timeout after %ds: %w", timeoutSeconds, ctx.Err())
 	}
 }
 
@@ -96,18 +158,55 @@ var (
 	consumerMu     sync.RWMutex
 )
 
-// RegisterServingTaskConsumer 注册ServingTask消费者
-func RegisterServingTaskConsumer(queueName string, mqClient mq.PlatformMQ, handler ServingTaskMsgHandler) error {
-	consumerMu.Lock()
-	defer consumerMu.Unlock()
-
-	// 如果已有消费者在运行，先停止
+// RegisterServingTaskConsumer 注册ServingTask消费者，从配置文件读取worker数量
+func RegisterServingTaskConsumer(
+	queueName string,
+	mqClient mq.PlatformMQ,
+	handler ServingTaskMsgHandler,
+) error {
+	// 先检查是否有运行中的消费者，避免锁嵌套
+	var oldConsumer *Consumer
+	consumerMu.RLock()
 	if globalConsumer != nil && globalConsumer.IsRunning() {
-		_ = globalConsumer.Stop()
+		oldConsumer = globalConsumer
+	}
+	consumerMu.RUnlock()
+
+	// 如果有旧消费者，先停止它（在锁外执行，避免死锁）
+	if oldConsumer != nil {
+		_ = oldConsumer.Stop()
 	}
 
-	globalConsumer = NewConsumer(mqClient, handler, queueName)
-	return globalConsumer.Start()
+	// 从infer配置读取worker数量
+	cfg := config.GetConfig()
+	workerNum := cfg.InferCenter.MQConsumer.WorkerNum
+	if workerNum <= 0 {
+		workerNum = 1 // 默认至少1个worker
+	}
+
+	// 从配置读取预取数量，如果未设置则使用默认值
+	prefetchCount := cfg.InferCenter.MQConsumer.PrefetchCount
+	if prefetchCount <= 0 {
+		prefetchCount = workerNum * 2 // 默认预取数量为worker数的2倍
+	}
+
+	zap.S().
+		Infof("Starting MQ consumer with %d workers and %d prefetch count from infer config", workerNum, prefetchCount)
+
+	// 创建新消费者
+	newConsumer := NewConsumer(mqClient, handler, queueName, workerNum, prefetchCount)
+
+	// 启动新消费者
+	if err := newConsumer.Start(); err != nil {
+		return err
+	}
+
+	// 更新全局消费者引用
+	consumerMu.Lock()
+	globalConsumer = newConsumer
+	consumerMu.Unlock()
+
+	return nil
 }
 
 // StopServingTaskConsumer 停止ServingTask消费者

@@ -162,6 +162,19 @@ type InferCenterConfig struct {
 		RenewDeadline time.Duration `mapstructure:"renewDeadline"`
 		RetryPeriod   time.Duration `mapstructure:"retryPeriod"`
 	} `mapstructure:"leaderElection"`
+	DataRecovery struct {
+		SyncTimeout time.Duration `mapstructure:"syncTimeout"`
+		PageSize    int32         `mapstructure:"pageSize"`
+		MQConsumer  struct {
+			MaxRetries    int           `mapstructure:"maxRetries"`
+			RetryInterval time.Duration `mapstructure:"retryInterval"`
+		} `mapstructure:"mqConsumer"`
+	} `mapstructure:"dataRecovery"`
+	MQConsumer struct {
+		WorkerNum      int `mapstructure:"workerNum"`
+		PrefetchCount  int `mapstructure:"prefetchCount"`
+		MessageTimeout int `mapstructure:"messageTimeout"`
+	} `mapstructure:"mqConsumer"`
 }
 
 // MinioConfig minio配置

@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	pbjm "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
 )
 
 // BaseQueryParams base parameters for querying items
@@ -31,6 +32,14 @@ type ServingTaskQueryParams struct {
 	ScopeType types.OwnerType
 	// 普通用户因为增加了用户过滤，所以为了简化可以不需要设置此参数
 	VisibleProjects []types.UUID
+}
+
+// ServingTaskRecoverQuery parameters for recovery-time queries
+// Use OnlyWithJobID to fetch tasks that already have JobID set.
+// Provide IDs to batch fetch specific tasks regardless of JobID.
+type ServingTaskRecoverQuery struct {
+	OnlyWithJobID bool
+	IDs           []types.UUID
 }
 
 // DebugString returns a human-readable string for logging. Only non-empty fields are included.
@@ -188,4 +197,13 @@ func (p *InferServiceReportParams) GetOwnerID() int64 {
 // GetProjectID 实现 VisibilityParams 接口
 func (p *InferServiceReportParams) GetProjectID() types.UUID {
 	return types.UUID{} // ReportParams 没有 ProjectID
+}
+
+// PostProcessTaskStateChangeParams 任务状态变更后置处理参数
+type PostProcessTaskStateChangeParams struct {
+	TaskID    types.UUID
+	JobID     string
+	State     ServingTaskState     // 新的任务状态
+	Ongoing   ServingOngoingStatus // 新的进行中状态
+	JobStatus *pbjm.JobStatus
 }

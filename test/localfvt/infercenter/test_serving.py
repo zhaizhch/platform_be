@@ -532,20 +532,43 @@ class TestServingManager:
         print(f"启动在线推理任务成功")
         job_id = result.task.job_id
 
-        # 因为没有MQ通知，需要改数据库表的状态
+        import aipilot.v2.common.header_pb2 as header_pb2
+        import aipilot.v2.common.workload_pb2 as workload_pb2
+        import aipilot.v2.platformcenter.jobmanager.jobmanager_pb2 as jobmanager_pb2
+        pc_client = platformcenter.client(endpoint="grpc", service="JobManagerService")
+        request = jobmanager_pb2.UpdateJobForTestRequest(
+            header=header_pb2.Header(
+                user=header_pb2.User(id=6),
+                token=headers['Authorization'],
+            ),
+            id=job_id,
+            job_state=workload_pb2.JobState.PENDING,
+        )
+        # 调用JM的内部接口，触发一系列的MQ事件
+        pc_client.UpdateJobForTest(request)
+        request.job_state = workload_pb2.JobState.SCHEDULED
+        pc_client.UpdateJobForTest(request)
+        request.job_state = workload_pb2.JobState.STARTING
+        pc_client.UpdateJobForTest(request)
+        request.job_state = workload_pb2.JobState.RUNNING
+        response = pc_client.UpdateJobForTest(request)
+        assert type(response).__name__ == 'Empty', str(response)
+        time.sleep(3)
+
+        # 因为JM不能真正处理ops，需要改数据库表的状态
         db = ctx.pgsql_database("PlatformPgsqlDB")
-         # 更新任务状态为已部署
-        db.execute(f"UPDATE infer_serving SET state = 4 WHERE id = '{task_id}'", False)
+        #db.execute(f"UPDATE job_operations SET phase = 'OP_SUCCEEDED'", False)
+
 
         # 扩容在线推理任务
         status, _, result = client.post(f"/api/v2/onlineinference/{task_id}/scale", headers=headers, body={"demand": {"replicas": 2}})
         # JM 目前无法启动job， 所以这里会返回500
         assert status == 500, f"扩容在线推理任务失败: {result}"
+
         status, _, result = client.get(
             f"/api/v2/onlineinference/{task_id}",
             headers=headers
         )
-
         assert status == 200, f"查询在线推理任务失败: {result}"
         assert result.task.state == 4 or result.task.state == 5, f"扩容在线推理任务失败: {result}"
 
@@ -555,6 +578,7 @@ class TestServingManager:
         status, _, result = client.post(f"/api/v2/onlineinference/{task_id}/cancel_scale", headers=headers)
         # JM 目前无法启动job， 所以这里会返回500
         assert status == 500, f"取消扩容在线推理任务失败: {result}"
+
         status, _, result = client.get(
             f"/api/v2/onlineinference/{task_id}",
             headers=headers

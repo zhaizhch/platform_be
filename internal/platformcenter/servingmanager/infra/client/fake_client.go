@@ -38,6 +38,9 @@ type FakeExternalClient struct {
 	ScaleJobError       error       // ScaleJob 返回的错误
 	GetJobResult        *pb.Job     // GetJob 返回的任务详情
 	GetJobError         error       // GetJob 返回的错误
+	ListJobsResult      []*pb.Job   // ListJobs 返回的任务列表
+	ListJobsNextPage    int32       // ListJobs 返回的下一页页码
+	ListJobsError       error       // ListJobs 返回的错误
 
 	// ModelRepo 相关配置
 	ModelInfo     *api.ModelInfo // GetModelAndRevision 返回的模型信息
@@ -67,6 +70,7 @@ type FakeExternalClient struct {
 	CheckQueueWithParentIDCalls     []CheckQueueWithParentIDCall     // CheckQueueWithParentID 的调用记录
 	StopJobsCalls                   []StopJobsCall                   // StopJobs 的调用记录
 	GetNamesByUserIDsCalls          []GetNamesByUserIDsCall          // GetNamesByUserIDs 的调用记录
+	ListJobsCalls                   []ListJobsCall                   // ListJobs 的调用记录
 }
 
 // CheckAuthCall 调用记录结构体定义
@@ -103,7 +107,6 @@ type SubmitJobCall struct {
 type GetJobCall struct {
 	Header *common.Header
 	JobID  *types.UUID
-	TaskID *types.UUID
 }
 
 // StopJobCall 调用记录结构体定义
@@ -149,6 +152,13 @@ type StopJobsCall struct {
 // GetNamesByUserIDsCall 调用记录结构体定义
 type GetNamesByUserIDsCall struct {
 	UserIDs []int64
+}
+
+// ListJobsCall 调用记录结构体定义
+type ListJobsCall struct {
+	Header   *common.Header
+	PageSize int32
+	Page     int32
 }
 
 // NewFakeExternalClient 创建新的 Fake 外部服务客户端实例
@@ -350,13 +360,11 @@ func (f *FakeExternalClient) GetJob(
 	_ context.Context,
 	h *common.Header,
 	jobID *types.UUID,
-	taskID *types.UUID,
 ) (*pb.Job, error) {
 	// 记录调用
 	f.GetJobCalls = append(f.GetJobCalls, GetJobCall{
 		Header: h,
 		JobID:  jobID,
-		TaskID: taskID,
 	})
 
 	if f.GetJobError != nil {
@@ -381,6 +389,75 @@ func (f *FakeExternalClient) StopJob(
 	})
 
 	return nil
+}
+
+// ListJobs 查询任务列表（Fake 实现）
+func (f *FakeExternalClient) ListJobs(
+	_ context.Context,
+	h *common.Header,
+	pageSize int32,
+	page int32,
+) ([]*pb.Job, int64, error) {
+	// 记录调用
+	f.ListJobsCalls = append(f.ListJobsCalls, ListJobsCall{
+		Header:   h,
+		PageSize: pageSize,
+		Page:     page,
+	})
+
+	if f.ListJobsError != nil {
+		return nil, 0, f.ListJobsError
+	}
+
+	// 模拟分页逻辑：如果设置了分页结果，则根据page返回相应页的数据
+	if len(f.ListJobsResult) > 0 {
+		jobs, _, _ := f.simulatePagination(pageSize, page)
+		var total int64
+		if page <= 1 {
+			total = int64(len(f.ListJobsResult)) // 模拟总数
+		}
+		return jobs, total, nil
+	}
+
+	var total int64
+	if page <= 1 {
+		total = int64(len(f.ListJobsResult)) // 模拟总数
+	}
+	return f.ListJobsResult, total, nil
+}
+
+// simulatePagination 模拟分页逻辑
+//
+//nolint:unparam // fake func
+func (f *FakeExternalClient) simulatePagination(pageSize int32, page int32) ([]*pb.Job, int32, error) {
+	// 处理页码：0表示第一页，转换为1
+	currentPage := page
+	if currentPage <= 0 {
+		currentPage = 1
+	}
+
+	// 计算分页
+	startIndex := (currentPage - 1) * pageSize
+	endIndex := startIndex + pageSize
+
+	if int(startIndex) >= len(f.ListJobsResult) {
+		// 超出范围，返回空结果
+		return []*pb.Job{}, 0, nil
+	}
+
+	if int(endIndex) > len(f.ListJobsResult) {
+		endIndex = int32(len(f.ListJobsResult))
+	}
+
+	pageJobs := f.ListJobsResult[startIndex:endIndex]
+
+	// 生成下一页页码
+	nextPage := int32(0)
+	if int(endIndex) < len(f.ListJobsResult) {
+		nextPage = currentPage + 1
+	}
+
+	return pageJobs, nextPage, nil
 }
 
 // StopJobs 停止任务（Fake 实现）

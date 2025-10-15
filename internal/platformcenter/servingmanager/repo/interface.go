@@ -70,6 +70,14 @@ type ServingTaskRepoInterface interface {
 	// - param: 统计参数（OrgIDs, ProjIDs, QueueIDs, OwnerID, States）
 	// 返回：map[string]int64（状态名称 -> 数量）、错误信息。
 	ReportCountsByState(ctx context.Context, tx *gorm.DB, param *api.ServingTaskReportParams) (map[string]int64, error)
+
+	// UpdateStatus 更新任务的状态相关字段
+	// - ctx: 上下文
+	// - tx: 事务/DB句柄
+	// - taskID: 任务ID
+	// - updates: 需要更新的字段映射
+	// 返回错误信息。
+	UpdateStatus(ctx context.Context, tx *gorm.DB, taskID types.UUID, updates map[string]interface{}) error
 }
 
 // InferServiceRepoInterface 发布服务仓库接口
@@ -201,4 +209,13 @@ type ServingInstanceRepoInterface interface {
 	// - id: 实例ID
 	// 返回实例对象和错误信息。
 	GetForUpdate(ctx context.Context, tx *gorm.DB, id types.UUID) (*api.ServingInstancePO, error)
+
+	// UpdateStatus 更新实例的状态相关字段
+	// 这个方法专门用于状态变更，只更新指定的字段，不影响其他字段
+	// - ctx: 上下文
+	// - tx: 事务/DB句柄
+	// - servingID: 推理任务ID
+	// - updates: 需要更新的字段映射
+	// 返回错误信息。
+	UpdateStatus(ctx context.Context, tx *gorm.DB, servingID types.UUID, updates map[string]interface{}) error
 }

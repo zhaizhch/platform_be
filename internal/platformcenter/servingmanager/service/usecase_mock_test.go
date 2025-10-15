@@ -7,6 +7,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/usecase"
 	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	pbjm "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
 
 	"github.com/stretchr/testify/mock"
 )
@@ -40,6 +41,14 @@ func (m *MockServingTaskUsecase) ListServingTask(
 		return nil, args.Get(1).(int64), args.Error(2)
 	}
 	return args.Get(0).([]*usecase.ServingTaskListItem), args.Get(1).(int64), args.Error(2)
+}
+
+func (m *MockServingTaskUsecase) GetTasksForRecover(ctx context.Context, arg *api.ServingTaskRecoverQuery) ([]*api.ServingTaskPO, error) {
+	args := m.Called(ctx, arg)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).([]*api.ServingTaskPO), args.Error(1)
 }
 
 func (m *MockServingTaskUsecase) GetServingTaskPO(
@@ -161,6 +170,26 @@ func (m *MockServingTaskUsecase) UpdateServingInstance(
 
 func (m *MockServingTaskUsecase) DeleteServingInstance(ctx context.Context, servingID types.UUID) error {
 	args := m.Called(ctx, servingID)
+	return args.Error(0)
+}
+
+func (m *MockServingTaskUsecase) ExecuteTaskStateChange(ctx context.Context, event *commonpb.JobEvent, currentState string) (string, *pbjm.JobStatus, error) {
+	args := m.Called(ctx, event, currentState)
+	return args.Get(0).(string), args.Get(1).(*pbjm.JobStatus), args.Error(2)
+}
+
+func (m *MockServingTaskUsecase) PostProcessTaskStateChange(ctx context.Context, params *api.PostProcessTaskStateChangeParams) error {
+	args := m.Called(ctx, params)
+	return args.Error(0)
+}
+
+func (m *MockServingTaskUsecase) HandleJobReplicasChanged(ctx context.Context, event *commonpb.JobEvent) error {
+	args := m.Called(ctx, event)
+	return args.Error(0)
+}
+
+func (m *MockServingTaskUsecase) ClearJobForTasks(ctx context.Context, tasks map[string]*api.ServingTaskPO) error {
+	args := m.Called(ctx, tasks)
 	return args.Error(0)
 }
 

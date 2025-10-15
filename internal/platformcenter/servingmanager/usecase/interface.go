@@ -7,6 +7,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	pbjm "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
 )
 
 // ServingTaskUsecase define the interface of Serving Task manager
@@ -21,6 +22,8 @@ type ServingTaskUsecase interface {
 		header *common.Header,
 		params *api.ServingTaskQueryParams,
 	) ([]*ServingTaskListItem, int64, error)
+	// GetTasksForRecover 恢复流程查询（OnlyWithJobID 或 指定IDs）
+	GetTasksForRecover(ctx context.Context, arg *api.ServingTaskRecoverQuery) ([]*api.ServingTaskPO, error)
 	// GetServingTaskPO 获取指定ID的推理任务数据库对象
 	GetServingTaskPO(ctx context.Context, header *common.Header, id types.UUID) (*api.ServingTaskPO, error)
 	// GetServingTask 获取指定ID的推理任务详情
@@ -55,6 +58,19 @@ type ServingTaskUsecase interface {
 	UpdateServingInstance(ctx context.Context, servingID types.UUID, instance *api.ServingInstancePO) error
 	// DeleteServingInstance 删除推理任务运行时实例记录（任务停止时调用）
 	DeleteServingInstance(ctx context.Context, servingID types.UUID) error
+
+	// ExecuteTaskStateChange 执行任务状态变更逻辑
+	ExecuteTaskStateChange(
+		ctx context.Context,
+		event *common.JobEvent,
+		currentState string,
+	) (string, *pbjm.JobStatus, error)
+	// PostProcessTaskStateChange 执行任务状态变更后置处理
+	PostProcessTaskStateChange(ctx context.Context, params *api.PostProcessTaskStateChangeParams) error
+	// HandleJobReplicasChanged 处理任务副本数变更事件
+	HandleJobReplicasChanged(ctx context.Context, event *common.JobEvent) error
+	// ClearJobForTasks 清理指定任务的JobID，更新状态为未部署，并清理实例记录
+	ClearJobForTasks(ctx context.Context, tasks map[string]*api.ServingTaskPO) error
 }
 
 // InferServiceUsecase define the interface of Inference Service manager

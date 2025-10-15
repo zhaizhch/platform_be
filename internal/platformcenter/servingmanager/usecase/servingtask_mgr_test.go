@@ -70,6 +70,11 @@ func (m *MockServingTaskRepo) ReportCountsByState(ctx context.Context, tx *gorm.
 	return args.Get(0).(map[string]int64), args.Error(1)
 }
 
+func (m *MockServingTaskRepo) UpdateStatus(ctx context.Context, tx *gorm.DB, taskID types.UUID, updates map[string]interface{}) error {
+	args := m.Called(ctx, tx, taskID, updates)
+	return args.Error(0)
+}
+
 func TestServingTaskMgr_ReportScopedServingTasks(t *testing.T) {
 	tests := []struct {
 		name        string

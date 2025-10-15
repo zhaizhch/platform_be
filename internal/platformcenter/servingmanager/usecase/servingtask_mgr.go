@@ -12,12 +12,15 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/runtime"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/runtimemanager/api/helper"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/infra/adapter"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/infra/client"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/infra/fsm"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/repo"
-	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	pbjm "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/runtimemanager"
 
 	lru "github.com/hashicorp/golang-lru/v2"
@@ -65,13 +68,7 @@ func (s *servingTaskMgr) InitResourceMap(ctx context.Context) error {
 	}
 
 	// 2. 获取QM的资源元信息(所有带加速卡的资源)
-	// 从环境变量获取service token
-	header := &common.Header{
-		Token: env.GetServiceTokenWithPrefix(),
-		Context: &common.Context{
-			InManagementMode: true,
-		},
-	}
+	header := util.CreateServiceHeader()
 	metaMap, err := s.client.GetAcceleratorResourceMeta(ctx, header, "")
 	if err == nil {
 		// 添加资源元信息到LRU缓存，不超过缓存大小限制
@@ -367,7 +364,7 @@ func (s *servingTaskMgr) CreateServingTask(ctx context.Context, task *api.Servin
 // getVisibleProjectsForScope 根据查询范围获取可见项目列表和实体名称映射
 func (s *servingTaskMgr) getVisibleProjectsForScope(
 	ctx context.Context,
-	header *common.Header,
+	header *commonpb.Header,
 	params *api.ServingTaskQueryParams,
 ) ([]types.UUID, commonapi.EntityNameMap, error) {
 	entityNames, err := getVisibleOrgAndProjects(
@@ -390,7 +387,7 @@ func (s *servingTaskMgr) getVisibleProjectsForScope(
 // ListServingTask 查询推理任务列表，支持分页和多条件过滤，返回任务列表和总数
 func (s *servingTaskMgr) ListServingTask(
 	ctx context.Context,
-	header *common.Header,
+	header *commonpb.Header,
 	params *api.ServingTaskQueryParams,
 ) ([]*ServingTaskListItem, int64, error) {
 	// 参数都有保证，仅做防御性校验
@@ -458,7 +455,7 @@ func (s *servingTaskMgr) ListServingTask(
 // GetServingTaskPO 获取指定ID的推理任务详情的数据库对象
 func (s *servingTaskMgr) GetServingTaskPO(
 	ctx context.Context,
-	header *common.Header,
+	header *commonpb.Header,
 	id types.UUID,
 ) (*api.ServingTaskPO, error) {
 	if header == nil || header.GetContext() == nil || header.GetUser() == nil {
@@ -498,7 +495,7 @@ func (s *servingTaskMgr) GetServingTaskPO(
 // GetServingTask 获取指定ID的推理任务详情（包括关联名字信息）
 func (s *servingTaskMgr) GetServingTask(
 	ctx context.Context,
-	header *common.Header,
+	header *commonpb.Header,
 	id types.UUID,
 ) (*ServingTask, error) {
 	po, err := s.GetServingTaskPO(ctx, header, id)
@@ -671,7 +668,7 @@ func (s *servingTaskMgr) UpdateServingTask(ctx context.Context, id types.UUID, u
 
 // scaleServingTask 对指定ID的推理任务进行扩缩容
 // 目前JM的scale接口需要调用方生成完整的CR对象（包括辅助对象，如service等与scale无关的对象）
-func (s *servingTaskMgr) scaleServingTask(ctx context.Context, header *common.Header, task *api.ServingTaskPO) error {
+func (s *servingTaskMgr) scaleServingTask(ctx context.Context, header *commonpb.Header, task *api.ServingTaskPO) error {
 	logger := trace.GetLogger(ctx).With(zap.String("task_id", task.ID.String()))
 
 	// 1. 验证任务状态和运行时配置
@@ -704,7 +701,7 @@ func (s *servingTaskMgr) scaleServingTask(ctx context.Context, header *common.He
 }
 
 // ScaleServingTask 对指定ID的推理任务进行扩缩容
-func (s *servingTaskMgr) ScaleServingTask(ctx context.Context, header *common.Header, task *api.ServingTaskPO) error {
+func (s *servingTaskMgr) ScaleServingTask(ctx context.Context, header *commonpb.Header, task *api.ServingTaskPO) error {
 	logger := trace.GetLogger(ctx).With(zap.String("task_id", task.ID.String()))
 	logger.Infof("starting to scale serving task")
 
@@ -733,7 +730,7 @@ func (s *servingTaskMgr) ScaleServingTask(ctx context.Context, header *common.He
 // 目前JM没有canele scale接口，只能通过scale到上一次的配置来实现取消
 func (s *servingTaskMgr) CancelScaleServingTask(
 	ctx context.Context,
-	header *common.Header,
+	header *commonpb.Header,
 	task *api.ServingTaskPO,
 ) error {
 	logger := trace.GetLogger(ctx).With(zap.String("task_id", task.ID.String()))
@@ -761,7 +758,7 @@ func (s *servingTaskMgr) CancelScaleServingTask(
 }
 
 // StartServingTask 启动指定的推理任务
-func (s *servingTaskMgr) StartServingTask(ctx context.Context, header *common.Header, task *api.ServingTaskPO) error {
+func (s *servingTaskMgr) StartServingTask(ctx context.Context, header *commonpb.Header, task *api.ServingTaskPO) error {
 	logger := trace.GetLogger(ctx)
 	logger.Infof("starting serving task %v", task.ID)
 
@@ -837,7 +834,7 @@ func (s *servingTaskMgr) StartServingTask(ctx context.Context, header *common.He
 // buildResourceMap 构建加速卡资源元信息映射
 func (s *servingTaskMgr) buildResourceMap(
 	ctx context.Context,
-	header *common.Header,
+	header *commonpb.Header,
 	mmodels []string,
 ) (types.AcceleratorResourceMap, error) {
 	resourceMap := types.AcceleratorResourceMap{}
@@ -859,7 +856,7 @@ func (s *servingTaskMgr) buildResourceMap(
 // getOrFetchResourceMeta 从缓存获取或从QM获取资源元信息
 func (s *servingTaskMgr) getOrFetchResourceMeta(
 	ctx context.Context,
-	_ *common.Header,
+	_ *commonpb.Header,
 	mmodel string,
 ) (*types.AcceleratorResourceMeta, error) {
 	// 先从缓存获取
@@ -868,9 +865,9 @@ func (s *servingTaskMgr) getOrFetchResourceMeta(
 	}
 
 	// 缓存未命中，从QM获取 (只能使用service token)
-	newHeader := &common.Header{
+	newHeader := &commonpb.Header{
 		Token: env.GetServiceTokenWithPrefix(),
-		Context: &common.Context{
+		Context: &commonpb.Context{
 			InManagementMode: true,
 		},
 	}
@@ -1045,7 +1042,7 @@ func (s *servingTaskMgr) updateTaskStateInTx(
 }
 
 // StopServingTask 停止指定的推理任务
-func (s *servingTaskMgr) StopServingTask(ctx context.Context, header *common.Header, task *api.ServingTaskPO) error {
+func (s *servingTaskMgr) StopServingTask(ctx context.Context, header *commonpb.Header, task *api.ServingTaskPO) error {
 	logger := trace.GetLogger(ctx)
 	logger.Infof("stopping serving task %v", task.ID)
 
@@ -1303,11 +1300,230 @@ func (s *servingTaskMgr) ReportScopedServingTasks(
 		return nil, api.NewErrInternalWithMessage("nil report params")
 	}
 
-	// 使用新的高效方法一次性获取所有状态统计
 	stats, err := s.taskRepo.ReportCountsByState(ctx, s.db, param)
 	if err != nil {
 		return nil, api.NewErrInternal(err)
 	}
 
 	return stats, nil
+}
+
+// ExecuteTaskStateChange 执行任务状态变更逻辑
+func (s *servingTaskMgr) ExecuteTaskStateChange(
+	ctx context.Context,
+	event *commonpb.JobEvent,
+	currentState string,
+) (string, *pbjm.JobStatus, error) {
+	zap.S().Infow("Executing task state change",
+		"jobId", event.JobId,
+		"workloadId", event.WorkloadId,
+		"jobState", event.GetJobState().String(),
+		"currentState", currentState,
+	)
+
+	// 特殊处理DELETE事件：不需要查询JM，直接设置状态
+	if event.GetJobState() == commonpb.JobState_DELETED {
+		zap.S().Infow("Handling DELETE event, skipping JM query",
+			"jobId", event.JobId,
+			"workloadId", event.WorkloadId,
+		)
+
+		// 对于DELETE事件，直接使用状态推断函数，不传入JobStatus
+		newState, err := fsm.InferNewStateFromJobStatus(currentState, event.GetJobState(), nil)
+		if err != nil {
+			return "", nil, api.NewErrInternal(err)
+		}
+
+		// 返回一个空的JobStatus，因为DELETE事件不需要JobStatus信息
+		return newState, nil, nil
+	}
+
+	header := util.CreateServiceHeader()
+	jobID := types.MustParseUUID(event.JobId) // 这里不会失败，因为已经检查过ID的合法性
+	job, err := s.client.GetJob(ctx, header, &jobID)
+	if err != nil {
+		return "", nil, api.NewErrInternal(err)
+	}
+	// 如果获取的job为nil，则返回错误
+	if job == nil || job.Status == nil {
+		return "", nil, api.NewErrInternalWithMessage("failed to get job from JM")
+	}
+
+	// 使用状态推断函数根据当前状态、JobState和JobStatus推断新状态
+	newState, err := fsm.InferNewStateFromJobStatus(currentState, event.GetJobState(), job.Status)
+	if err != nil {
+		return "", nil, api.NewErrInternal(err)
+	}
+
+	return newState, job.Status, nil
+}
+
+// PostProcessTaskStateChange 执行任务状态变更后置处理
+func (s *servingTaskMgr) PostProcessTaskStateChange(
+	ctx context.Context,
+	params *api.PostProcessTaskStateChangeParams,
+) error {
+	zap.S().Infow("Post-processing task state change",
+		"taskId", params.TaskID,
+		"jobId", params.JobID,
+		"newState", params.State,
+		"ongoing", params.Ongoing,
+	)
+
+	// 1. 直接使用解析后的状态
+	newState := params.State
+	newOngoingStatus := params.Ongoing
+
+	// 2. 准备task表的更新数据
+	taskUpdates := map[string]interface{}{
+		"state":          int32(newState),
+		"ongoing_status": int32(newOngoingStatus),
+	}
+
+	// 3. 处理JobStatus相关逻辑
+	var instanceUpdates map[string]interface{}
+	var shouldDeleteInstance bool
+
+	if params.JobStatus != nil {
+		// 正常情况：有JobStatus，更新job_id和instance信息
+		taskUpdates["job_id"] = params.JobID
+		instanceUpdates = map[string]interface{}{
+			"actual_replicas": params.JobStatus.ReadyReplicas,
+			"state_reason":    params.JobStatus.StateReason,
+		}
+	} else {
+		// DELETE事件：JobStatus为nil，需要清理job_id并删除instance
+		zap.S().Infow("DELETE event detected, clearing job_id and deleting instance",
+			"taskId", params.TaskID,
+		)
+		taskUpdates["job_id"] = nil // 清理job_id
+		shouldDeleteInstance = true
+	}
+
+	// 4. 使用事务同时更新两个表
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		// 更新task状态
+		if err := s.taskRepo.UpdateStatus(ctx, tx, params.TaskID, taskUpdates); err != nil {
+			return fmt.Errorf("failed to update task status: %w", err)
+		}
+
+		// 处理instance相关操作
+		if shouldDeleteInstance {
+			// DELETE事件：删除instance记录
+			if err := s.instanceRepo.DeleteByServingID(ctx, tx, params.TaskID); err != nil {
+				return fmt.Errorf("failed to delete instance: %w", err)
+			}
+		} else if len(instanceUpdates) > 0 {
+			// 正常情况：更新instance状态
+			if err := s.instanceRepo.UpdateStatus(ctx, tx, params.TaskID, instanceUpdates); err != nil {
+				return fmt.Errorf("failed to update instance status: %w", err)
+			}
+		}
+
+		return nil
+	})
+}
+
+// HandleJobReplicasChanged 处理任务副本数变更事件
+func (s *servingTaskMgr) HandleJobReplicasChanged(ctx context.Context, event *commonpb.JobEvent) error {
+	logger := trace.GetLogger(ctx)
+	// TODO - 后续等JM实现P/D分离的通知
+	logger.Infow(
+		"Handling job replicas changed",
+		"jobId",
+		event.JobId,
+		"workloadId",
+		event.WorkloadId,
+		"readyReplicas",
+		event.GetReadyReplicas(),
+	)
+
+	// 将workloadID转换为UUID
+	servingID := types.MustParseUUID(event.WorkloadId)
+	// 获取ready replicas数量
+	readyReplicas := event.GetReadyReplicas()
+	// 更新instance的actual_replicas
+	updates := map[string]interface{}{
+		"actual_replicas": readyReplicas,
+	}
+
+	err := s.instanceRepo.UpdateStatus(ctx, s.db, servingID, updates)
+	if err != nil {
+		logger.Errorw("Failed to update instance actual replicas",
+			"servingId", servingID, "readyReplicas", readyReplicas, "error", err)
+		return fmt.Errorf("failed to update instance actual replicas: %w", err)
+	}
+
+	logger.Infow("Successfully updated instance actual replicas",
+		"servingId", servingID, "actualReplicas", readyReplicas)
+
+	return nil
+}
+
+// GetTasksForRecover 获取所有数据库中的推理任务，用于恢复流程，可以指定ID列表或只查询有JobID的任务
+func (s *servingTaskMgr) GetTasksForRecover(
+	ctx context.Context,
+	arg *api.ServingTaskRecoverQuery,
+) ([]*api.ServingTaskPO, error) {
+	logger := trace.GetLogger(ctx)
+	var tasks []*api.ServingTaskPO
+	db := s.db.WithContext(ctx)
+
+	// 如果只查询有JobID的任务，则直接查询
+	if arg.OnlyWithJobID {
+		logger.Info("[recover] Fetching tasks with JobID from database")
+		if err := db.Where("job_id IS NOT NULL").Find(&tasks).Error; err != nil {
+			logger.Errorw("Failed to get tasks with JobID from database", "error", err)
+			return nil, api.NewErrInternal(err)
+		}
+		return tasks, nil
+	}
+
+	if len(arg.IDs) > 0 {
+		logger.Debugw("fetching serving tasks by IDs", "count", len(arg.IDs))
+		if err := db.Where("id IN ?", arg.IDs).Find(&tasks).Error; err != nil {
+			return nil, api.NewErrInternal(err)
+		}
+		return tasks, nil
+	}
+
+	// 默认返回空
+	return []*api.ServingTaskPO{}, nil
+}
+
+// ClearJobForTasks 清理任务的JobID和状态为未部署，并清理实例记录
+func (s *servingTaskMgr) ClearJobForTasks(ctx context.Context, tasks map[string]*api.ServingTaskPO) error {
+	logger := trace.GetLogger(ctx)
+	logger.Infow("[recover] Clearing JobID for tasks", "count", len(tasks))
+
+	return executeInTx(ctx, s.db, func(tx *gorm.DB) error {
+		for taskIDStr, task := range tasks {
+			// 解析taskID字符串为UUID
+			taskID, err := types.ParseUUID(taskIDStr)
+			if err != nil {
+				logger.Errorw("[recover] Failed to parse task ID", "taskID", taskIDStr, "error", err)
+				return fmt.Errorf("failed to parse task ID %s: %w", taskIDStr, err)
+			}
+
+			// 1. 清理job id，更新状态为未部署
+			updates := map[string]interface{}{
+				"job_id":         types.UUID{},
+				"state":          api.ServingTaskStateNotDeployed,
+				"ongoing_status": api.ServingOngoingStatusUnknown,
+			}
+			if err := s.taskRepo.UpdateStatus(ctx, tx, taskID, updates); err != nil {
+				logger.Errorw("[recover] Failed to update task status", "taskID", taskID, "error", err)
+				return fmt.Errorf("failed to update task status for %s: %w", taskID, err)
+			}
+
+			// 2. 清理instance记录
+			if err := s.instanceRepo.DeleteByServingID(ctx, tx, taskID); err != nil {
+				logger.Errorw("[recover] Failed to delete instances", "taskID", taskID, "error", err)
+				return fmt.Errorf("failed to delete instances for %s: %w", taskID, err)
+			}
+
+			logger.Debugw("[recover] Cleared job and instances for task", "taskID", taskID, "taskName", task.Name)
+		}
+		return nil
+	})
 }
