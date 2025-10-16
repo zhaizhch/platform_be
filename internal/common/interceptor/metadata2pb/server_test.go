@@ -50,4 +50,10 @@ func TestUpdateProtobufMessageFieldDynamiclly(t *testing.T) {
 			assert.Equal(t, test.expected, request.Header.Trace.Id)
 		})
 	}
+	request := pbcenter.CreateQuotaRequest{
+		Header: &pbcommon.Header{},
+	}
+	updateMessage(&request, []string{"header", "context", "in_management_mode"}, "true")
+	assert.NotNil(t, request.Header.Context)
+	assert.Equal(t, true, request.Header.Context.InManagementMode)
 }

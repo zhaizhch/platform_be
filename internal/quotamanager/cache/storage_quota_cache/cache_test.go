@@ -45,18 +45,18 @@ func (suite *CacheSuite) TestStorageQuotaCache() {
 	// test sum used storage quota
 	usedNode := node.BuildUsedStorageQuotaNode(api2.PlatformEntityID)
 	// empty used storage detail, should be 0
-	sumUsedStorageQuota(usedNode)
+	SumUsedStorageQuota(usedNode)
 	suite.Equal(int64(0), usedNode.GetQuota().AssetStorageUsed)
 	// image type used storage detail, should be 100
 	usedNode.GetQuota().AssetStorageDetail["image"] = make(map[types.UUID]int64)
 	usedNode.GetQuota().AssetStorageDetail["image"][types.NewUUID()] = 100
-	sumUsedStorageQuota(usedNode)
+	SumUsedStorageQuota(usedNode)
 	// image 200 and model 100, should be 300
 	suite.Equal(int64(100), usedNode.GetQuota().AssetStorageUsed)
 	usedNode.GetQuota().AssetStorageDetail["image"][types.NewUUID()] = 100
 	usedNode.GetQuota().AssetStorageDetail["model"] = make(map[types.UUID]int64)
 	usedNode.GetQuota().AssetStorageDetail["model"][types.NewUUID()] = 100
-	sumUsedStorageQuota(usedNode)
+	SumUsedStorageQuota(usedNode)
 	suite.Equal(int64(300), usedNode.GetQuota().AssetStorageUsed)
 }
 
@@ -116,7 +116,7 @@ func (suite *CacheSuite) TestBuildUsedStorageParentNode() {
 	suite.Equal(int64(0), userUsedNode.GetQuota().AssetStorageUsed)
 	userUsedNode.GetQuota().AssetStorageDetail["image"] = make(map[types.UUID]int64)
 	userUsedNode.GetQuota().AssetStorageDetail["image"][types.NewUUID()] = 100
-	sumUsedStorageQuota(userUsedNode)
+	SumUsedStorageQuota(userUsedNode)
 	suite.Equal(int64(100), userUsedNode.GetQuota().AssetStorageUsed)
 	// don't do anything if the user node already exists in the used node tree
 	suite.cache.buildUsedNodeByCapabilityNode(userNode)

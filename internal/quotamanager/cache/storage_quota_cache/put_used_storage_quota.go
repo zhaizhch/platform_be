@@ -105,7 +105,7 @@ func (c *StorageQuotaCache) checkUsedStorage(request *pbcommon.StorageQuotaUsage
 func (c *StorageQuotaCache) updateUsedStorageQuota(request *pbcommon.StorageQuotaUsage,
 	usedNode *node.TreeNode[*node.UsedStorageQuota, string],
 ) {
-	defer sumUsedStorageQuota(usedNode) // defer is LIFO, so unlock will execute after sumUsedStorageQuota
+	defer SumUsedStorageQuota(usedNode) // defer is LIFO, so unlock will execute after SumUsedStorageQuota
 	quota := usedNode.GetQuota()
 	// if usage is 0, delete the asset id from the detail map
 	if request.GetUsageGib() == 0 {
@@ -146,9 +146,9 @@ func (c *StorageQuotaCache) buildUsedNodeByCapabilityNode(capabilityNode *node.T
 	}
 }
 
-// sumUsedStorageQuota calculates the total used asset storage quota for the given node by assetStorageDetail
+// SumUsedStorageQuota calculates the total used asset storage quota for the given node by assetStorageDetail
 // and updates the AssetStorageUsed field in the node's quota.
-func sumUsedStorageQuota(node *node.TreeNode[*node.UsedStorageQuota, string]) {
+func SumUsedStorageQuota(node *node.TreeNode[*node.UsedStorageQuota, string]) {
 	var assetQuotaUsed int64
 	for _, assets := range node.GetQuota().AssetStorageDetail {
 		for _, asset := range assets {

@@ -3,10 +3,12 @@ package manager
 import (
 	"context"
 	"testing"
+	"time"
 
 	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/client"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/models"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/manager"
 	cache "gitlab.bjuci.io/platform-be/internal/quotamanager/cache/computing_quota_cache"
@@ -16,6 +18,7 @@ import (
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
 
 	"github.com/stretchr/testify/suite"
+	"go.uber.org/zap"
 )
 
 type StorageQuotaFailoverSuite struct {
@@ -32,6 +35,7 @@ func TestStorageQuotaFailover(t *testing.T) {
 			&api.QuotaComputingItem{},
 			&api.QuotaOwnerBinding{},
 			&api.QuotaStorageItem{},
+			&models.Image{},
 		),
 	}
 	suite.Run(t, s)
@@ -117,10 +121,77 @@ func (suite *StorageQuotaFailoverSuite) prepareData() {
 		AssetStorageQuotaGib:       200,
 	})
 	suite.Nil(err)
+	//
+	// create image to make sure the image table is not empty
+	projectID := types.MustParseUUID("00000000-0000-0000-0000-000000000003")
+	organizationID := types.MustParseUUID("00000000-0000-0000-0000-000000000002")
+	image := &models.Image{
+		ID:             types.MustParseUUID("40000000-0000-0000-0000-000000000010"),
+		Fqin:           "registry.test.com/test/image:latest/1",
+		OwnerID:        "1001",
+		OwnerType:      types.OwnerTypeUser,
+		Status:         models.Active,
+		Type:           models.Custom,
+		ProjectID:      &projectID,
+		OrganizationID: &organizationID,
+		UsedFor:        models.Bit16(1011),
+		CreatedAt:      time.Now(),
+		UpdatedAt:      time.Now(),
+		Size:           1024 * 1024 * 1024, // 1GB
+	}
+	err = suite.DB().Create(image).Error
+	suite.Nil(err)
+	image = &models.Image{
+		ID:             types.MustParseUUID("40000000-0000-0000-0000-000000000011"),
+		Fqin:           "registry.test.com/test/image:latest/2",
+		OwnerID:        projectID.String(),
+		OwnerType:      types.OwnerTypeProject,
+		Status:         models.Active,
+		Type:           models.Custom,
+		ProjectID:      &projectID,
+		OrganizationID: &organizationID,
+		UsedFor:        models.Bit16(1011),
+		CreatedAt:      time.Now(),
+		UpdatedAt:      time.Now(),
+		Size:           1024 * 1024 * 1024, // 1GB
+	}
+	err = suite.DB().Create(image).Error
+	suite.Nil(err)
+	image = &models.Image{
+		ID:             types.MustParseUUID("40000000-0000-0000-0000-000000000012"),
+		Fqin:           "registry.test.com/test/image:latest/3",
+		OwnerID:        organizationID.String(),
+		OwnerType:      types.OwnerTypeOrganization,
+		Status:         models.Active,
+		Type:           models.Custom,
+		OrganizationID: &organizationID,
+		UsedFor:        models.Bit16(1011),
+		CreatedAt:      time.Now(),
+		UpdatedAt:      time.Now(),
+		Size:           1024 * 1024 * 1024, // 1GB
+	}
+	err = suite.DB().Create(image).Error
+	suite.Nil(err)
+	image = &models.Image{
+		ID:        types.MustParseUUID("40000000-0000-0000-0000-000000000013"),
+		Fqin:      "registry.test.com/test/image:latest/4",
+		OwnerID:   commonapi.PlatformEntityID,
+		OwnerType: types.OwnerTypePlatform,
+		Status:    models.Active,
+		Type:      models.Custom,
+		CreatedAt: time.Now(),
+		UsedFor:   models.Bit16(1011),
+		UpdatedAt: time.Now(),
+		Size:      1024 * 1024 * 1024, // 1GB
+	}
+	err = suite.DB().Create(image).Error
+	suite.Nil(err)
 }
 
 func (suite *StorageQuotaFailoverSuite) TestRestoreStorageQuotaFromFailover() {
 	suite.prepareData()
+	logger, _ := zap.NewDevelopment()
+	zap.ReplaceGlobals(logger)
 	suite.manager.RestoreStorageQuotaFromFailover()
 	rootNode := suite.manager.storageQuotaCache.GetCapabilityRootNode()
 	suite.NotNil(rootNode)

@@ -102,6 +102,12 @@ const (
 	TiB_UNIT = "TiB"
 )
 
+// BytesToGiB 将字节转换为 GiB (1 GiB = 1024 * 1024 * 1024 字节)
+func BytesToGiB(bytes int64) int64 {
+	const bytesInGiB = 1024 * 1024 * 1024
+	return bytes / bytesInGiB
+}
+
 // QuotaSetting holds core params to add/update directory quota
 type QuotaSetting struct {
 	MaxSize  int64  `json:"maxsize"`  // 最大容量（非负整数，0表示无限制）

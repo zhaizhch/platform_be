@@ -94,6 +94,9 @@ func (b *Bit16) Scan(value interface{}) error {
 
 		*b = Bit16(num)
 		return nil
+	case int64:
+		*b = Bit16(v) //nolint // assuming the int64 value fits into 16 bits
+		return nil
 	default:
 		return fmt.Errorf("unsupported type for Bit16: %T", value)
 	}
@@ -120,7 +123,7 @@ type ImageLabel struct {
 
 // Image 镜像表结构体，包含平台镜像的所有元数据字段。
 type Image struct {
-	ID             types.UUID      `gorm:"type:uuid;primary_key;default"`              // 镜像唯一标识 UUID
+	ID             types.UUID      `gorm:"type:uuid;primary_key"`                      // 镜像唯一标识 UUID
 	Name           string          `gorm:"type:varchar(255);not null"`                 // 镜像名称（小写字母/数字/分隔符）
 	Tag            string          `gorm:"type:varchar(128);not null"`                 // 镜像标签
 	Description    string          `gorm:"type:text"`                                  // 镜像描述
