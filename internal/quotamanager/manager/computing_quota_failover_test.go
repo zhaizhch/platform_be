@@ -110,7 +110,7 @@ func (suite *ComputingQuotaManagerSuite) prepareDBData() {
 }
 
 func (suite *ComputingQuotaManagerSuite) createVolcanoQueue(queueNumber int) {
-	deserve, capability := buildResourceSpec(&pb.EntityQuota{
+	deserve, capability := suite.manager.buildResourceSpec(&pb.EntityQuota{
 		QuotaInfo: &pbcommon.QuotaInfo{
 			QuotaId: queueQuotaID.String(),
 			ComputingQuotaItemList: []*pbcommon.ComputingQuotaRequestItem{

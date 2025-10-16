@@ -217,7 +217,7 @@ func (m *InternalQuotaManager) checkQueue(ctx context.Context,
 	}
 	queueID := node.GetID()
 	volcanoQueue, exists := volcanoQueues[queueID]
-	deserved, capability := buildResourceSpec(node.GetQuota().ToPbEntityQuota())
+	deserved, capability := m.buildResourceSpec(node.GetQuota().ToPbEntityQuota())
 	if !exists {
 		logger.Panicf("volcano queue doesn't exist for entityID: %s", queueID)
 		return errors.NewRPCErrorf(codes.VolcanoQueueNotExistErr,

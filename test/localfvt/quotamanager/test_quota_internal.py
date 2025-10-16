@@ -31,7 +31,7 @@ class TestQuotaGrpcManager:
                     computing_quota_item_list=[
                         quota_meta_pb2.ComputingQuotaRequestItem(
                             resource_spec=quota_meta_pb2.ComputingResourceSpec(
-                                machine_model="A100",
+                                machine_model="A100-1",
                                 accelerator_count=1000,
                                 cpu_cores=2000,
                                 host_mem_mib=2048,
@@ -40,7 +40,7 @@ class TestQuotaGrpcManager:
                         ),
                         quota_meta_pb2.ComputingQuotaRequestItem(
                             resource_spec=quota_meta_pb2.ComputingResourceSpec(
-                                machine_model="A100",
+                                machine_model="A100-1",
                                 accelerator_count=3000,
                                 cpu_cores=4000,
                                 host_mem_mib=6144,

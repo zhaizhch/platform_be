@@ -57,11 +57,11 @@ func Add(addend1, addend2 *ResourceSpec) ResourceSpec {
 }
 
 // AddPbResourceSpec add a new kind of machineModel resourceSpec
-func (r *ResourceSpec) AddPbResourceSpec(resourceSpec *pbcommon.ComputingResourceSpec) {
+func (r *ResourceSpec) AddPbResourceSpec(resourceSpec *pbcommon.ComputingResourceSpec, resourceName v1.ResourceName) {
 	r.Cpu += int(resourceSpec.CpuCores)
 	r.MemoryMibs += resourceSpec.HostMemMib
 	r.Gpu = append(r.Gpu, GPURes{
-		Name:  v1.ResourceName(resourceSpec.MachineModel),
+		Name:  resourceName,
 		Cores: int(resourceSpec.AcceleratorCount),
 	})
 }
