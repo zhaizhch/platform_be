@@ -16,5 +16,6 @@ CREATE TABLE IF NOT EXISTS physical_machine (
                                   host_mem_mib_limit BIGINT,
                                   creator_id BIGINT NOT NULL,
                                   device_memory_name VARCHAR(255),
-                                  device_memory_unit INTEGER
+                                  device_memory_unit INTEGER,
+                                  vendor VARCHAR(255)
 );

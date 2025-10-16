@@ -134,10 +134,6 @@ class TestQuotaManager:
         quotamanager = ctx.grpc_server("QuotaManagerServer")
         quotamanager.start()
 
-        db = ctx.pgsql_database("PlatformPgsqlDB")
-        db.execute("insert into physical_machine ( cluster_id, creator_id, machine_model, cpu_cores_limit, host_mem_mib_limit, accelerator_count, machine_count)"
-                   " values ('e0f58273-ff1f-48a8-afce-682f08037c7d',1001,'A100', 220, 1900, 8, 10)", False)
-
         client = platformcenter.client(endpoint="restful")
 
         basic_auth_header = header.get_basic_auth_header("admin","admin")
@@ -147,7 +143,7 @@ class TestQuotaManager:
         req_body= {
             "physical_machine_model_list":[
                 {
-                    "machine_model": "A100",
+                    "machine_model": "A100-1",
                     "machine_count": 11
                 },
             ],
@@ -157,4 +153,8 @@ class TestQuotaManager:
 
         status, _, res_body = client.get("/api/v2/physical_machine_model",  headers=basic_auth_header)
         assert status == 200
-        assert res_body.items[0].machine_count==11
+        assert len(res_body.items)==3
+        for item in res_body.items:
+            if item.resource_detail.resource_spec.machine_model=="A100-1":
+                assert item.machine_count==11
+            assert item.resource_detail.vendor =="nvidia"
