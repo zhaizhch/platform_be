@@ -83,7 +83,7 @@ func NewPlatformComponents(config *internalConfig.Configuration, opts *Options) 
 // InitDB init database
 func InitDB(config *internalConfig.DBConfig) (*gorm.DB, error) {
 	dsn := fmt.Sprintf(
-		"host=%s port=%s user=%s password=%s dbname=%s sslmode=disable TimeZone=Asia/Shanghai",
+		"host=%s port=%s user=%s password=%s dbname=%s sslmode=disable",
 		config.Host, config.Port, config.User, config.Password, config.DBName,
 	)
 	gormConfig := &gorm.Config{
