@@ -112,7 +112,8 @@ func JobStatus(status *domain.JobStatus) *pb.JobStatus {
 	latestOp := status.LatestOp
 	if latestOp != nil && latestOp.Spec.Type == domain.OperationTypeScale && !latestOp.Finished() {
 		ongoingScaleOp = &pb.JobScaleOperation{
-			Phase: pb.JobOperationPhase(pb.JobOperationPhase_value[string(latestOp.Spec.Type)]),
+			Phase:     pb.JobOperationPhase(pb.JobOperationPhase_value[string(latestOp.Status.Phase)]),
+			Scheduled: latestOp.Status.Scheduled,
 		}
 	}
 	pbStatus := &pb.JobStatus{

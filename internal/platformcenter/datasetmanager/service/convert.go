@@ -409,8 +409,6 @@ func convertPurposeFromPB(purpose pbcommon.WorkloadType) types.WorkloadType {
 		return types.WorkloadTypeInfer
 	case pbcommon.WorkloadType_DS_PREPROCESS:
 		return types.WorkloadTypeDsPreprocess
-	case pbcommon.WorkloadType_DISTRIBUTED_INFER:
-		return types.WorkloadTypeDistributedInfer
 	case pbcommon.WorkloadType_BATCH_INFER:
 		return types.WorkloadTypeBatchInfer
 	default:

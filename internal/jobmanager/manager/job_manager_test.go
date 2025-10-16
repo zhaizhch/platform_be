@@ -91,7 +91,7 @@ func basicJobAPI() *pb.Job {
 	return &pb.Job{
 		Metadata: &pb.JobMeta{
 			Id:             types.NewUUID().String(),
-			WorkloadType:   commonpb.WorkloadType_DISTRIBUTED_INFER,
+			WorkloadType:   commonpb.WorkloadType_INFER,
 			WorkloadId:     types.NewUUID().String(),
 			Priority:       types.High,
 			OrganizationId: types.NewUUID().String(),

@@ -7,6 +7,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/controller/scheduler"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/resource"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/domain"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/jmutil"
 
 	"go.uber.org/zap"
 )
@@ -73,7 +74,7 @@ func (s *scaleOpHandler) postScheduled(op *domain.JobOperation) (ok bool) {
 		return false
 	}
 
-	// 仅操作状态改变，任务状态没变，不发消息
+	jmutil.NotifyJobStateAsync(s.mq, op.Metadata.Job)
 
 	zap.S().Infof("scaleOpHandler.postScheduled %s ok", op)
 	return true
@@ -95,7 +96,7 @@ func (s *scaleOpHandler) executeAndFinish(op *domain.JobOperation) {
 		return
 	}
 
-	// 仅操作状态改变，任务状态没变，不发消息(在resourceController中发送JobReplica消息)
+	jmutil.NotifyJobStateAsync(s.mq, op.Metadata.Job)
 
 	zap.S().Infof("scaleOpHandler.doExecution %s ok", op)
 }

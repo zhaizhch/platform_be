@@ -15,8 +15,6 @@ enum WorkloadType {
   INFER = 2;
   // 数据集预处理
   DS_PREPROCESS = 3;
-  // 分布式推理
-  DISTRIBUTED_INFER = 4;
   // 批量推理
   BATCH_INFER = 5;
 }
