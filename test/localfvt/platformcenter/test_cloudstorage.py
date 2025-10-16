@@ -4,6 +4,7 @@ from test.localfvt.utils import header
 
 class TestCloudStorageManager:
 
+    @pytest.mark.smoke
     @pytest.mark.skip
     def test_get_create_user_token(self, ctx):
         """ cloud-storage Manager external RESTful verify test """
