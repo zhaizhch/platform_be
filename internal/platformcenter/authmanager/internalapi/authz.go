@@ -81,7 +81,7 @@ func VerifyPermissions(
 
 	lackedItems := make([]*LackedPermissionItem, 0, len(verifyPermissionList))
 	for _, permission := range verifyPermissionList {
-		if failOnNonActive {
+		if failOnNonActive && permission.OrgUnit.Type != apicommon.Platform {
 			active, err := apipm.IsOrgUnitActive(db, permission.OrgUnit)
 			if err != nil {
 				return false, nil, fmt.Errorf("failed on querying status of %s %v: %w",

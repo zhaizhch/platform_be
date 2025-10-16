@@ -20,6 +20,7 @@ type AuthzTestSuite struct {
 	testData        *TestData
 	organizationIDs []types.UUID
 	projectIDs      []types.UUID
+	queueDs         []types.UUID
 }
 
 func TestAuthz(t *testing.T) {
@@ -50,7 +51,7 @@ func (s *AuthzTestSuite) BeforeTest(suiteName, testName string) {
 // InitTestData initialize the test data using the data created in 00-base.sql
 func (s *AuthzTestSuite) InitTestData() {
 	s.testData = InitAndGetTestData(s.DB())
-	s.organizationIDs, s.projectIDs, _ = s.testData.GetIDs()
+	s.organizationIDs, s.projectIDs, s.queueDs = s.testData.GetIDs()
 }
 
 func (s *AuthzTestSuite) TestVerifyPermissionsPositive() {
@@ -60,6 +61,7 @@ func (s *AuthzTestSuite) TestVerifyPermissionsPositive() {
 		permissionList         []VerifyPermissionItem
 		expectLackedPermission []LackedPermissionItem
 		inManagementMode       bool
+		failOnNonActive        bool
 	}{
 		{
 			name:   "verify testuser-7 permission on organization and project",
@@ -176,11 +178,76 @@ func (s *AuthzTestSuite) TestVerifyPermissionsPositive() {
 			},
 			inManagementMode: true,
 		},
+		{
+			name:   "verify testuser-1 permission on project",
+			userID: 3,
+			permissionList: []VerifyPermissionItem{
+				{
+					OrgUnit: internalapi.OrgUnit{Type: "project", ID: s.projectIDs[0]},
+					PermissionIDs: []int64{
+						api.PermissionIDMap[api.PermissionViewProject],
+					},
+				},
+			},
+			inManagementMode: true,
+		},
+		{
+			name:   "verify admin permission on queue",
+			userID: 3,
+			permissionList: []VerifyPermissionItem{
+				{
+					OrgUnit: internalapi.OrgUnit{Type: "queue", ID: s.queueDs[0]},
+					PermissionIDs: []int64{
+						api.PermissionIDMap[api.PermissionViewQueue],
+					},
+				},
+			},
+			inManagementMode: true,
+		},
+		{
+			name:   "verify admin permission on platform",
+			userID: 1,
+			permissionList: []VerifyPermissionItem{
+				{
+					OrgUnit: internalapi.OrgUnit{Type: "platform", ID: api.GetPlatformID()},
+					PermissionIDs: []int64{
+						api.PermissionIDMap[api.PermissionViewPlatform],
+						api.PermissionIDMap[api.PermissionModifyPlatform],
+					},
+				},
+			},
+			inManagementMode: true,
+			failOnNonActive:  true,
+		},
+		{
+			name:   "verify admin permission on platform in non-management model",
+			userID: 1,
+			permissionList: []VerifyPermissionItem{
+				{
+					OrgUnit: internalapi.OrgUnit{Type: "platform", ID: api.GetPlatformID()},
+					PermissionIDs: []int64{
+						api.PermissionIDMap[api.PermissionViewPlatform],
+						api.PermissionIDMap[api.PermissionModifyPlatform],
+					},
+				},
+			},
+			inManagementMode: false,
+			failOnNonActive:  true,
+			expectLackedPermission: []LackedPermissionItem{
+				{
+					OrgUnit: internalapi.OrgUnit{Type: "platform", ID: api.GetPlatformID()},
+					Permissions: []int64{
+						api.PermissionIDMap[api.PermissionViewPlatform],
+						api.PermissionIDMap[api.PermissionModifyPlatform],
+					},
+				},
+			},
+		},
 	}
 
 	for _, tt := range tests {
 		pass, gotLackedItems, gotErr := VerifyPermissions(
-			s.DB(), tt.userID, tt.permissionList, tt.inManagementMode, false)
+			s.DB(), tt.userID, tt.permissionList, tt.inManagementMode, tt.failOnNonActive)
 		s.Assert().Equal(len(tt.expectLackedPermission) == 0, pass)
 		s.Assert().Equal(nil, gotErr)
 		s.Assert().Equal(len(tt.expectLackedPermission), len(gotLackedItems))
