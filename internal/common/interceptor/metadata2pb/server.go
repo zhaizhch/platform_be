@@ -18,7 +18,6 @@ func updateMessage(req interface{}, fields []string, value string) {
 	protoMessage := req.(protoreflect.ProtoMessage)
 	currMessage := protoMessage.ProtoReflect()
 
-	zap.S().Infof("Processing fields %v with value '%s'", fields, value)
 	for i, fieldName := range fields {
 		currDesc := currMessage.Descriptor()
 		fieldDesc := currDesc.Fields().ByTextName(fieldName)
@@ -29,8 +28,9 @@ func updateMessage(req interface{}, fields []string, value string) {
 		}
 		if i == len(fields)-1 {
 			// Only string and int types are supported
-			if fieldDesc.Kind() != protoreflect.StringKind && fieldDesc.Kind() != protoreflect.Int32Kind {
-				zap.S().Error("fields is NOT string and int types, request was dropped")
+			if fieldDesc.Kind() != protoreflect.StringKind && fieldDesc.Kind() != protoreflect.Int32Kind &&
+				fieldDesc.Kind() != protoreflect.BoolKind {
+				zap.S().Error("fields is NOT string, bool or int types, request was dropped")
 				continue
 			}
 			if len(value) > 0 {
@@ -39,7 +39,6 @@ func updateMessage(req interface{}, fields []string, value string) {
 				switch fieldDesc.Kind() {
 				case protoreflect.StringKind:
 					reflectValue = protoreflect.ValueOfString(value)
-					zap.S().Infof("Successfully set string field %s to value '%s'", fieldName, value)
 
 				case protoreflect.Int32Kind:
 					// 将字符串转换为 int32
@@ -49,10 +48,15 @@ func updateMessage(req interface{}, fields []string, value string) {
 						continue
 					}
 					reflectValue = protoreflect.ValueOfInt32(int32(intValue))
-					zap.S().Infof("Successfully set int field %s to value %d", fieldName, intValue)
+				case protoreflect.BoolKind:
+					boolValue, err := strconv.ParseBool(value)
+					if err != nil {
+						zap.S().Errorf("Failed to convert value '%s' to bool for field %s: %v", value, fieldName, err)
+						continue
+					}
+					reflectValue = protoreflect.ValueOfBool(boolValue)
 				}
 				currMessage.Set(fieldDesc, reflectValue)
-				zap.S().Infof("Successfully set field %s to value '%s'", fieldName, value)
 			}
 		} else {
 			// Ensure the nested message field is initialized before accessing it
@@ -60,7 +64,6 @@ func updateMessage(req interface{}, fields []string, value string) {
 				// Create a new message instance for this field
 				newMessage := currMessage.NewField(fieldDesc)
 				currMessage.Set(fieldDesc, newMessage)
-				zap.S().Infof("Initialized nested field: %s", fieldName)
 			}
 			currMessage = currMessage.Mutable(fieldDesc).Message()
 		}
@@ -77,8 +80,6 @@ func updateRequestHeaderInterceptor(ctx context.Context, req interface{}, info *
 		zap.S().Warnf("No metadata found in context for method: %s", info.FullMethod)
 		return nil, fmt.Errorf("get metadata failed")
 	}
-
-	zap.S().Infof("Metadata in context for method %s: %+v", info.FullMethod, md)
 
 	for key, fields := range metadataFieldsMapping {
 		values := md.Get(key)

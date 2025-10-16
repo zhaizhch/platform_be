@@ -3,6 +3,7 @@ package manager
 import (
 	"errors"
 	"os"
+	"strconv"
 
 	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/retryhandler"
@@ -10,6 +11,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/dbmodel"
 	"gitlab.bjuci.io/platform-be/internal/quotamanager/cache/node"
+	storagequotacache "gitlab.bjuci.io/platform-be/internal/quotamanager/cache/storage_quota_cache"
 
 	"go.uber.org/zap"
 )
@@ -118,8 +120,64 @@ func groupStorageQuotaByOwner(storageQuotas []*api.QuotaStorageItem) map[string]
 }
 
 func (m *InternalQuotaManager) restoreUsedStorageQuotaNode() error {
+	// 构建一颗和capabilityQuotaTree一样结构的usedQuotaTree
+	m.buildUsedStorageQuotaTree(m.storageQuotaCache.GetCapabilityRootNode())
+
 	// AI 资产模块提供internal api。信息包括组织、项目、用户、属主类型、属主大小、reversion ID、所扣减配额的大小
+	imageInfos, err := commonapi.GetImageQuotaUsage(m.db)
+	if err != nil {
+		zap.S().Errorf("failed to get image quota usage: %v", err)
+		return err
+	}
+	for _, img := range imageInfos.ActiveImages {
+		var nodeID string
+		// user storage or public storage
+		// user storage id = projectID_userID
+		// public storage id = ownerID_public
+		if img.OwnerType == types.OwnerTypeUser.String() {
+			userID, parsErr := strconv.ParseInt(img.OwnerID, 10, 64)
+			if parsErr != nil {
+				zap.S().Panicf("unable to parse owner id %s: %v", img.OwnerID, parsErr)
+			}
+			nodeID = node.GetUserStorageID(types.MustParseUUID(img.ProjectID), userID)
+		} else {
+			nodeID = node.GetPublicStorageID(img.OwnerID)
+		}
+		usedStorageNode := m.storageQuotaCache.GetUsedRootNode().FindNodeByID(nodeID)
+		if usedStorageNode == nil {
+			zap.S().Panicf("used storage node %s not found", nodeID)
+		}
+		if usedStorageNode.GetQuota().AssetStorageDetail[node.AssetTypeImage] == nil {
+			usedStorageNode.GetQuota().AssetStorageDetail[node.AssetTypeImage] = make(map[types.UUID]int64)
+		}
+		usedStorageNode.GetQuota().
+			AssetStorageDetail[node.AssetTypeImage][types.MustParseUUID(img.ID)] = commonapi.BytesToGiB(img.Size)
+		storagequotacache.SumUsedStorageQuota(usedStorageNode)
+	}
+	// 打印used quota tree
+	m.storageQuotaCache.GetUsedRootNode().PrintTree(0)
 	return nil
+}
+
+func (m *InternalQuotaManager) buildUsedStorageQuotaTree(capabilityNode *node.TreeNode[*node.StorageQuota, string],
+) {
+	if capabilityNode == nil {
+		return
+	}
+	usedNode := node.BuildUsedStorageQuotaNode(capabilityNode.GetID())
+	if capabilityNode.GetEntityIntType() == commonapi.EntityIntPlatform {
+		// 根节点
+		m.storageQuotaCache.SetUsedRootNode(usedNode)
+	} else {
+		parentUsedQuotaNode := m.storageQuotaCache.GetUsedRootNode().FindNodeByID(capabilityNode.GetParent().GetID())
+		if parentUsedQuotaNode == nil {
+			zap.S().Panicf("parent used quota node %s not found", capabilityNode.GetParent().GetID())
+		}
+		parentUsedQuotaNode.AddChild(usedNode)
+	}
+	for _, child := range capabilityNode.GetChildren() {
+		m.buildUsedStorageQuotaTree(child)
+	}
 }
 
 // syncStorageQuotaWithFilesystem 同步存储配额到文件系统

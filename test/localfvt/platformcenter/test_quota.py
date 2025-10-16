@@ -10,7 +10,9 @@ class TestQuotaManager:
     def test_quota(self, ctx):
         """ quota Manager external RESTful verify test """
         platformcenter = ctx.grpc_server("PlatformCenter")
-        ctx.start_all()
+        platformcenter.start()
+        quotamanager = ctx.grpc_server("QuotaManagerServer")
+        quotamanager.start()
         client = platformcenter.client(endpoint="restful")
 
         # get project quota
