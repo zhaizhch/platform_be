@@ -50,7 +50,7 @@ func (s *AuthzTestSuite) BeforeTest(suiteName, testName string) {
 // InitTestData initialize the test data using the data created in 00-base.sql
 func (s *AuthzTestSuite) InitTestData() {
 	s.testData = InitAndGetTestData(s.DB())
-	s.organizationIDs, s.projectIDs = s.testData.getIDs()
+	s.organizationIDs, s.projectIDs, _ = s.testData.GetIDs()
 }
 
 func (s *AuthzTestSuite) TestVerifyPermissionsPositive() {
@@ -61,7 +61,6 @@ func (s *AuthzTestSuite) TestVerifyPermissionsPositive() {
 		expectLackedPermission []LackedPermissionItem
 		inManagementMode       bool
 	}{
-		// TODO - add more test case after the tested API is implemented
 		{
 			name:   "verify testuser-7 permission on organization and project",
 			userID: 9,
@@ -75,6 +74,9 @@ func (s *AuthzTestSuite) TestVerifyPermissionsPositive() {
 						api.PermissionIDMap[api.PermissionDeleteProject],
 						api.PermissionIDMap[api.PermissionFreezeProject],
 						api.PermissionIDMap[api.PermissionUnfreezeProject],
+						api.PermissionIDMap[api.PermissionFreezeOrganization],
+						api.PermissionIDMap[api.PermissionUnfreezeOrganization],
+						api.PermissionIDMap[api.PermissionDeleteOrganization],
 					},
 				},
 				{
@@ -82,6 +84,16 @@ func (s *AuthzTestSuite) TestVerifyPermissionsPositive() {
 					PermissionIDs: []int64{
 						api.PermissionIDMap[api.PermissionViewProjectMeta],
 						api.PermissionIDMap[api.PermissionViewProject],
+					},
+				},
+			},
+			expectLackedPermission: []LackedPermissionItem{
+				{
+					OrgUnit: internalapi.OrgUnit{Type: "organization", ID: s.organizationIDs[1]},
+					Permissions: []int64{
+						api.PermissionIDMap[api.PermissionFreezeOrganization],
+						api.PermissionIDMap[api.PermissionUnfreezeOrganization],
+						api.PermissionIDMap[api.PermissionDeleteOrganization],
 					},
 				},
 			},

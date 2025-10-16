@@ -1,14 +1,22 @@
 package service
 
 import (
+	"fmt"
 	"slices"
 	"time"
 
 	apicommon "gitlab.bjuci.io/platform-be/internal/api"
+	"gitlab.bjuci.io/platform-be/internal/common/codes"
+	errorrpc "gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	iaminternal "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/authmanager"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/projectmanager"
+
+	"go.uber.org/zap"
+	"gorm.io/gorm"
 )
 
 func ConvertOrganizationInfoList(orgList []*api.OrganizationInfo) []*pb.OrgUnitInfo {
@@ -144,19 +152,6 @@ func ConvertOrgUnitType(orgUnitType string) apicommon.EntityType {
 	return apicommon.Project
 }
 
-func getParentOrgUnitType(orgUnitType apicommon.EntityType) apicommon.EntityType {
-	switch orgUnitType {
-	case apicommon.Organization:
-		return apicommon.Platform
-	case apicommon.Project:
-		return apicommon.Organization
-	case apicommon.Queue:
-		return apicommon.Project
-	default:
-		return ""
-	}
-}
-
 // BuildUserQueueInfo build the pb.UserQueueInfo from user queue list and user queue's computing quota list
 func BuildUserQueueInfo(userQueues []*api.UserQueue) []*pb.UserQueueInfo {
 	result := make([]*pb.UserQueueInfo, len(userQueues))
@@ -290,4 +285,100 @@ func fillUserInfo(orgProjList []*pb.UserOrganizationProjectList, userInfo map[in
 		}
 	}
 	return
+}
+
+type permissionItemInternal struct {
+	UserID           int64
+	OrgUnit          *internalapi.OrgUnit
+	Operation        string
+	Permissions      []apicommon.PlatformPermission
+	InManagementMode bool
+	FailOnNoneActive bool
+}
+
+func verifyPermissionInternal(
+	db *gorm.DB,
+	logger *zap.SugaredLogger,
+	permissionItem *permissionItemInternal,
+) error {
+	permissionIDs := make([]int64, len(permissionItem.Permissions))
+	for index, permission := range permissionItem.Permissions {
+		permissionIDs[index] = apicommon.PermissionIDMap[permission]
+	}
+	isAllowed, lackedPermissions, err := iaminternal.VerifyPermissions(
+		db,
+		permissionItem.UserID,
+		[]iaminternal.VerifyPermissionItem{
+			{
+				OrgUnit:       *permissionItem.OrgUnit,
+				PermissionIDs: permissionIDs,
+			},
+		},
+		permissionItem.InManagementMode, permissionItem.FailOnNoneActive)
+	if err != nil {
+		logger.Errorf("Failed to verify permissions for user %d on %s %v: %s",
+			permissionItem.UserID,
+			permissionItem.OrgUnit.Type,
+			permissionItem.OrgUnit.ID,
+			err.Error())
+
+		return errorrpc.NewRPCError(codes.FailCheckPermissions,
+			fmt.Sprintf("failed on permission check for operation %s", permissionItem.Operation))
+
+	}
+	if !isAllowed {
+		logger.Infof("User %d doesn't have specified permissions %v on %s %v, lacked permissions: %v",
+			permissionItem.UserID,
+			permissionItem.Permissions,
+			permissionItem.OrgUnit.Type,
+			permissionItem.OrgUnit.ID,
+			lackedPermissions,
+		)
+		lackedPermissionsNames := []string{}
+		for _, lackedPermission := range lackedPermissions {
+			lackedPermissionsNames = append(lackedPermissionsNames, lackedPermission.PermissionNames...)
+		}
+		return errorrpc.NewRPCError(codes.NoPermission,
+			fmt.Sprintf("user %d doesn't have permissions '%v'", permissionItem.UserID, lackedPermissionsNames))
+
+	}
+	return nil
+}
+
+func verifyPermissionOnParent(
+	db *gorm.DB,
+	logger *zap.SugaredLogger,
+	orgUnit *internalapi.OrgUnit,
+	permissionItem *permissionItemInternal,
+) error {
+	orgUnit, err := internalapi.GetParentOrgUnit(db, orgUnit)
+	if err != nil {
+		return errorrpc.NewRPCError(codes.FailCheckPermissions, err.Error())
+	}
+	permissionItem.OrgUnit = orgUnit
+	err = verifyPermissionInternal(
+		db,
+		logger,
+		permissionItem)
+	if err != nil {
+		return err
+	}
+	return nil
+}
+
+func isGlobalAdmin(db *gorm.DB, userID int64) bool {
+	roleIDs, err := iaminternal.GetUserRolesInOrgUnit(
+		db,
+		userID,
+		internalapi.OrgUnit{
+			Type: apicommon.Platform,
+			ID:   apicommon.GetPlatformID(),
+		})
+	if err != nil {
+		return false
+	}
+	if len(roleIDs) == 0 || !slices.Contains(roleIDs, apicommon.RoleIdMap[apicommon.PlatformRoleAdmin]) {
+		return false
+	}
+	return true
 }

@@ -1,7 +1,6 @@
 package api
 
 import (
-	"fmt"
 	"os"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
@@ -13,17 +12,20 @@ const (
 	PLATFORM_ID_ENV = "PLATFORM_ID"
 )
 
-func GetPlatformID() (types.UUID, error) {
-	platformIDStr := os.Getenv(PLATFORM_ID_ENV)
-	if platformIDStr == "" {
-		return types.UUID{}, fmt.Errorf("platform id environment variable %s must be set", PlatformQueueName)
-	}
+// GetPlatformID return platform ID of UUID format
+func GetPlatformID() types.UUID {
+	if platformID.IsEmpty() {
+		platformIDStr := os.Getenv(PLATFORM_ID_ENV)
+		if platformIDStr == "" {
+			// use the hard-coded ID now
+			platformIDStr = PlatformEntityID
+		}
 
-	var err error
-	platformID, err = types.ParseUUID(platformIDStr)
-	if err != nil {
-		return types.UUID{}, fmt.Errorf("failed to parse platform id %s: %s", platformIDStr, err.Error())
+		var err error
+		platformID, err = types.ParseUUID(platformIDStr)
+		if err != nil {
+			panic("failed to parse platform id")
+		}
 	}
-
-	return platformID, nil
+	return platformID
 }

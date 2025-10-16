@@ -17,12 +17,7 @@ const (
 )
 
 func GetPlatformQueueName() (string, error) {
-	id, err := GetPlatformID()
-	if err != nil {
-		//todo - return error after we had the env
-		id = types.NewUUID()
-		//return "", err
-	}
+	id := GetPlatformID()
 	return id.String(), nil
 }
 

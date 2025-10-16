@@ -118,6 +118,7 @@ WHERE r.name = 'Admin'
     AND (
     -- 角色和用户管理权限
         p.name LIKE '%User' OR
+        p.name = 'ManageUserRole' OR
     -- 平台管理权限
         p.name LIKE '%Platform' OR
     -- 组织管理权限

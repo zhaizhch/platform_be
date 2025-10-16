@@ -1,9 +1,12 @@
 package internalapi
 
 import (
+	"fmt"
+
 	apicommon "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
+	"gorm.io/gorm"
 )
 
 // EqualOrgUnitSlice verify if the two OrgUnit slice contain exact same elements
@@ -334,4 +337,49 @@ func getLackedIds(sourceIds []types.UUID, resultList []*api.SimplifiedOrgUnitInf
 	}
 
 	return lackedIds
+}
+
+// GetParentOrgUnitType get parent orgunit's type
+func GetParentOrgUnitType(orgUnitType apicommon.EntityType) apicommon.EntityType {
+	switch orgUnitType {
+	case apicommon.Organization:
+		return apicommon.Platform
+	case apicommon.Project:
+		return apicommon.Organization
+	case apicommon.Queue:
+		return apicommon.Project
+	default:
+		return ""
+	}
+}
+
+// GetParentOrgUnit get an orgunit's parent
+func GetParentOrgUnit(
+	db *gorm.DB,
+	orgUnit *OrgUnit,
+) (*OrgUnit, error) {
+	if orgUnit.Type == apicommon.Platform {
+		return nil, fmt.Errorf("cannot get parent of platform type")
+	}
+	parentType := GetParentOrgUnitType(orgUnit.Type)
+	if parentType == apicommon.Platform {
+		// parent type is platform, set platform id
+		return &OrgUnit{
+			Type: apicommon.Platform,
+			ID:   apicommon.GetPlatformID(),
+		}, nil
+	}
+
+	ancestorOrgUnits, err := GetAncestorOrgUnits(db, &OrgUnit{
+		Type: orgUnit.Type,
+		ID:   orgUnit.ID,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to query ancestors of %s %v", orgUnit.Type, orgUnit.ID)
+	}
+
+	return &OrgUnit{
+		Type: parentType,
+		ID:   ancestorOrgUnits[0].ID,
+	}, nil
 }

@@ -286,6 +286,17 @@ func (r PlatformPermission) String() string {
 	return ""
 }
 
+// GetPermissionFromID get PlatformPerssion of specified id
+func GetPermissionFromID(id int64) PlatformPermission {
+	for permission, pid := range PermissionIDMap {
+		if id == pid {
+			return permission
+		}
+	}
+
+	return PermissionUnspecified
+}
+
 // PermissionIDMap the map to permission's actual id in DB
 var PermissionIDMap = map[PlatformPermission]int64{}
 

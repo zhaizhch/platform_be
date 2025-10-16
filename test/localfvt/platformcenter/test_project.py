@@ -22,7 +22,7 @@ class TestProjectManager:
         # 创建组织 - 该case将到达controller端处理
         create_org_body = {
             "name": "test-org1",
-            "ownerId": 1,
+            "ownerId": 3,
             "description": "fvt test organization-1",
             "computingQuotaItemList": [
                 {
@@ -70,8 +70,8 @@ class TestProjectManager:
         assert res_body.org_unit_list[0].creator.user_id == '1'
         assert res_body.org_unit_list[0].creator.display_name == 'admin'
         assert res_body.org_unit_list[0].owner.user_id == str(create_org_body['ownerId'])
-        assert res_body.org_unit_list[0].owner.display_name == 'admin'
-        assert res_body.org_unit_list[0].owner.email == 'admin@test.com'
+        assert res_body.org_unit_list[0].owner.display_name == '测试用户1'
+        assert res_body.org_unit_list[0].owner.email == 'testuser-1@test.com'
         assert res_body.org_unit_list[0].status == 'active'
 
 
@@ -86,7 +86,7 @@ class TestProjectManager:
         print(f"✅ [2] 在组织test-org1中创建项目test-org1-project1：")
         create_project_body = {
             "name": "test-org1-project1",
-            "ownerId": 1,
+            "ownerId": 3,
             "description": "test-org1-project1 in organization test-org1",
             "parentId": organizationID,
             "computingQuotaItemList": [
@@ -116,7 +116,7 @@ class TestProjectManager:
             }
         }
 
-        status, _, res_body = client.post("/api/v2/org-units/projects", body=create_project_body, headers=platform_auth_headers["admin"])
+        status, _, res_body = client.post("/api/v2/org-units/projects", body=create_project_body, headers=platform_auth_headers["testuser-1"])
         assert status == 200
         print(f"创建项目成功: {res_body}")
         projectID = res_body.id
@@ -138,7 +138,7 @@ class TestProjectManager:
             }
         }
 
-        status, _, res_body = client.post(f"/api/v2/projects/{projectID}/queue", body=create_queue_body, headers=platform_auth_headers["admin"])
+        status, _, res_body = client.post(f"/api/v2/projects/{projectID}/queue", body=create_queue_body, headers=platform_auth_headers["testuser-1"])
         assert status == 200
         print(f"创建队列成功: {res_body}")
         queueID = res_body.id
@@ -180,7 +180,7 @@ class TestProjectManager:
         assert status == 200
         print(f"查询组织成员成功: {res_body}")
         assert len(res_body.member_roles_list) == 1
-        assert res_body.member_roles_list[0].user_info.user_id == '1'
+        assert res_body.member_roles_list[0].user_info.user_id == '3'
         assert res_body.member_roles_list[0].is_owner == True
         assert len(res_body.member_roles_list[0].role_list) == 1
         assert res_body.member_roles_list[0].role_list[0].name == "OrganizationAdmin"
@@ -196,7 +196,7 @@ class TestProjectManager:
             ]
         }
 
-        status, _, res_body = client.post(f"/api/v2/org-units/organizations/{organizationID}/members", body=add_member_body, headers=platform_auth_headers["admin"])
+        status, _, res_body = client.post(f"/api/v2/org-units/organizations/{organizationID}/members", body=add_member_body, headers=platform_auth_headers["testuser-1"])
         assert status == 200
 
         status, _, res_body = client.get(f"/api/v2/org-units/organizations/{organizationID}/members", headers=platform_auth_headers["admin"])
@@ -213,7 +213,7 @@ class TestProjectManager:
            "operation": "modify",
            "member_roles_list": [
                 {
-                   "user_id": 1,
+                   "user_id": 3,
                    "role_id_list": [2]
                 }
            ]
@@ -249,7 +249,7 @@ class TestProjectManager:
         assert status == 200
         print(f"查询项目成员成功: {res_body}")
         assert len(res_body.member_roles_list) == 1
-        assert res_body.member_roles_list[0].user_info.user_id == '1'
+        assert res_body.member_roles_list[0].user_info.user_id == '3'
         assert res_body.member_roles_list[0].is_owner == True
         assert len(res_body.member_roles_list[0].role_list) == 1
         assert res_body.member_roles_list[0].role_list[0].name == "ProjectAdmin"
@@ -266,7 +266,7 @@ class TestProjectManager:
                 }
            ]
         }
-        status, _, res_body = client.post(f"/api/v2/org-units/projects/{projectID}/members", body=add_member_body, headers=platform_auth_headers["admin"])
+        status, _, res_body = client.post(f"/api/v2/org-units/projects/{projectID}/members", body=add_member_body, headers=platform_auth_headers["testuser-1"])
         assert status == 200
 
         status, _, res_body = client.get(f"/api/v2/org-units/projects/{projectID}/members", headers=platform_auth_headers["admin"])
@@ -289,7 +289,7 @@ class TestProjectManager:
                 }
            ]
         }
-        status, _, res_body = client.post(f"/api/v2/org-units/projects/{projectID}/members", body=modify_member_body, headers=platform_auth_headers["admin"])
+        status, _, res_body = client.post(f"/api/v2/org-units/projects/{projectID}/members", body=modify_member_body, headers=platform_auth_headers["guest"])
         assert status == 200
         status, _, res_body = client.get(f"/api/v2/org-units/projects/{projectID}/members", headers=platform_auth_headers["admin"])
         assert status == 200
@@ -303,7 +303,7 @@ class TestProjectManager:
 
         print(f"✅ [7] 查询,创建,修改队列成员")
         # 查询队列成员, 新创建的队列无成员
-        status, _, res_body = client.get(f"/api/v2/projects/{projectID}/queues/{queueID}/members", headers=platform_auth_headers["admin"])
+        status, _, res_body = client.get(f"/api/v2/projects/{projectID}/queues/{queueID}/members", headers=platform_auth_headers["testuser-1"])
         assert status == 200
 
         # 新增队列成员
@@ -311,7 +311,7 @@ class TestProjectManager:
             "operation":"add",
             "member_list":[
                 {
-                    "user_id":1
+                    "user_id":3
                 },
                 {
                     "user_id":2,
@@ -319,7 +319,7 @@ class TestProjectManager:
                 }
              ]
         }
-        status, _, res_body = client.post(f"/api/v2/projects/{projectID}/queues/{queueID}/members", body=add_member_body, headers=platform_auth_headers["admin"])
+        status, _, res_body = client.post(f"/api/v2/projects/{projectID}/queues/{queueID}/members", body=add_member_body, headers=platform_auth_headers["guest"])
         assert status == 200
 
         status, _, res_body = client.get(f"/api/v2/projects/{projectID}/queues/{queueID}/members", headers=platform_auth_headers["admin"])
@@ -328,7 +328,7 @@ class TestProjectManager:
         assert len(res_body.member_list) == 2
         assert res_body.member_list[0].user_info.user_id == '2'
         assert res_body.member_list[0].is_privileged_user == True
-        assert res_body.member_list[1].user_info.user_id == '1'
+        assert res_body.member_list[1].user_info.user_id == '3'
 
         # 修改队列成员
         modify_member_body = {
@@ -340,7 +340,7 @@ class TestProjectManager:
                 }
              ]
         }
-        status, _, res_body = client.post(f"/api/v2/projects/{projectID}/queues/{queueID}/members", body=modify_member_body, headers=platform_auth_headers["admin"])
+        status, _, res_body = client.post(f"/api/v2/projects/{projectID}/queues/{queueID}/members", body=modify_member_body, headers=platform_auth_headers["testuser-1"])
         assert status == 200
 
         status, _, res_body = client.get(f"/api/v2/projects/{projectID}/queues/{queueID}/members", headers=platform_auth_headers["admin"])
@@ -353,7 +353,7 @@ class TestProjectManager:
 
         print(f"✅ [8] 删除队列")
         # 删除队列
-        status, _, res_body = client.delete(f"/api/v2/projects/{projectID}/queues/{queueID}", headers=platform_auth_headers["admin"])
+        status, _, res_body = client.delete(f"/api/v2/projects/{projectID}/queues/{queueID}", headers=platform_auth_headers["guest"])
         assert status == 200
         print("删除队列成功")
 
@@ -366,7 +366,7 @@ class TestProjectManager:
 
         print(f"✅ [9] 删除项目")
         # 删除项目
-        status, _, res_body = client.delete(f"/api/v2/org-units/projects/{projectID}", headers=platform_auth_headers["admin"])
+        status, _, res_body = client.delete(f"/api/v2/org-units/projects/{projectID}", headers=platform_auth_headers["guest"])
         assert status == 200
         print("删除项目成功")
 
