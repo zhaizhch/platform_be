@@ -190,7 +190,7 @@ deploy_files() {
         local file_description="$description: $filename"
 
         if execute_sql_file "$file" "$file_description"; then
-            ((++success_count))
+            ((success_count+=1))
         else
             failed_files+=("$file")
         fi
@@ -204,7 +204,7 @@ deploy_files() {
 
         local retry_count=0
         while [[ ${#failed_files[@]} -gt 0 && $retry_count -lt $MAX_RETRIES ]]; do
-            ((retry_count++))
+            ((retry_count+=1))
             log_info "第 $((retry_count + 1)) 轮重试..."
 
             local still_failed=()
@@ -213,7 +213,7 @@ deploy_files() {
                 local file_description="${description}重试: $filename"
 
                 if execute_sql_file "$file" "$file_description" "$retry_count"; then
-                    ((success_count++))
+                    ((success_count+=1))
                     log_success "重试成功: $filename"
                 else
                     still_failed+=("$file")
@@ -289,7 +289,7 @@ verify_deployment() {
 
         if [[ "$count" == "1" ]]; then
             log_success "表 $table 存在"
-            ((existing_tables++))
+            ((existing_tables+=1))
         else
             log_warning "表 $table 不存在或无法访问"
             missing_tables+=("$table")

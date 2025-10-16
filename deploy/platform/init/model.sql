@@ -188,4 +188,5 @@ INSERT INTO models (
         ],
         "api_usage": "支持 compute_score(query, passage) 接口，返回相关性分数；可用于RAG、搜索、问答等场景"
     }'::JSONB                                            -- extra_info
-);
+)
+ON CONFLICT (id) DO NOTHING;

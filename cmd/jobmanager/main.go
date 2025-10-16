@@ -82,6 +82,7 @@ func main() {
 	opts.ServicePort = args.ServicePort
 	opts.MonitorPort = args.MonitorPort
 	opts.EnableComponentDB = true
+	opts.EnableComponentMQ = true
 	opts.WorkerNum = uint32(args.WorkerNum)
 	opts.SchedulePeriod = args.SchedulePeriod
 	opts.ConfigPath = args.ConfigPath

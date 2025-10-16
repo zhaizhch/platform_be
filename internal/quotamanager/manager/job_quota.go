@@ -76,7 +76,7 @@ func (m *InternalQuotaManager) PutJobQuota(ctx context.Context,
 		if err != nil {
 			logger.Errorf("put job(%v) quota failed, err: %v", job.JobId, err)
 			message = err.Error()
-			if errors.IsError(err, codes.QuotaPreCheckErr) {
+			if errors.IsError(err, codes.QuotaPreCheckFailed) {
 				result = pb.Result_PRECHECK_FAILED
 			} else {
 				result = pb.Result_FAILED

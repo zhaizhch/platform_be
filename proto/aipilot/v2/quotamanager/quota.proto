@@ -26,8 +26,7 @@ service QuotaManagerService{
   rpc UpdateStorageQuota(platformcenter.quotamanager.UpdateStorageQuotaRequest)
       returns (aipilot.v2.common.SuccessResponse){}
   // 预检测job的资源申请是否合规
-  rpc PreCheckJobQuota(PreCheckQuotaRequest)
-      returns (aipilot.v2.common.BooleanResponse){}
+  rpc PreCheckJobQuota(PreCheckQuotaRequest) returns (PrecheckResponse){}
   // 提供给job-manager，申请或者释放job的资源
   rpc PutJobQuota(JobQuotaRequest)
       returns (JobQuotaResponse){}
@@ -140,4 +139,10 @@ message ListComputingQuotaRequest{ // 列举配额请求
 
 message ListComputingQuotaResponse{ // 列举配额响应
   map<string, aipilot.v2.platformcenter.quotamanager.QuotaDetail>  entity_quota_map = 1; //多个实体的配额信息
+}
+
+// 配额预检测响应
+message PrecheckResponse {
+  bool pass = 1;// 是否通过预检查
+  string message = 2;// 预检查结果的详细信息
 }

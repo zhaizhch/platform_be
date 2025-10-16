@@ -566,8 +566,8 @@ func (suite *QuotaManagerSuite) TestPutJobQuota() {
 			//job2 申请的资源超过单机限制
 		} else if r.QueueId == queueID2.String() {
 			suite.Equal(pb.Result_PRECHECK_FAILED, r.Result)
-			suite.Contains(r.Message, "QuotaPreCheckErr(010007): AllocateQuota PreCheck failed: the requested "+
-				"acceleratorCount exceeds the per-node physical limit. machineModel A100, requested: 10, available: 8")
+			suite.Contains(r.Message, "QuotaPreCheckFailed(010018): the requested acceleratorCount exceeds "+
+				"the per-node physical limit. machineModel A100, requested: 10, available: 8")
 			// job4 申请的资源超过剩余配额，队列中共有8个，job3在上面已经申请了6个，job4再申请6个，超出剩余配额4个
 		} else if r.QueueId == queueID3.String() {
 			suite.Equal(pb.Result_FAILED, r.Result)
