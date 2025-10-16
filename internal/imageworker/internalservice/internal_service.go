@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/internal/imageworker/clients"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/clients"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/models"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/repositories"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/utils"

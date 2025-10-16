@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strconv"
 
+	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/config"
 	localerrors "gitlab.bjuci.io/platform-be/internal/common/errors"
@@ -15,6 +16,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/clients"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/internalservice"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/models"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/repositories"
@@ -34,6 +36,7 @@ type Service struct {
 
 	internalService internalservice.InternalService // 处理镜像相关的业务逻辑
 	mqClient        mq.PlatformMQ                   // 消息队列客户端
+	iamClient       IAMPermissionChecker            // IAM 客户端，用于权限检查
 }
 
 // constructor variables for easier testing (can be overridden by tests)
@@ -41,7 +44,13 @@ var (
 	newImageRepository     = repositories.NewImageRepository
 	newOperationRepository = repositories.NewOperationRepository
 	newInternalService     = internalservice.NewInternalService
+	newIAMClient           = func(db *gorm.DB) IAMPermissionChecker { return clients.NewIAMClient(db) }
 )
+
+// IAMPermissionChecker 定义 IAM 权限校验所需的方法，便于测试替换。
+type IAMPermissionChecker interface {
+	IsProjectMember(userID int64, projectID types.UUID, failOnNonActive bool) (bool, error)
+}
 
 // NewService 创建 Service 实例，负责构建 repository 和 internalservice 的依赖。
 // 传入的 db 用于创建 repository，如果任何 repository 构建失败则返回错误。
@@ -54,6 +63,7 @@ func NewService(db *gorm.DB, mq mq.PlatformMQ) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
+	iamClient := newIAMClient(db)
 	internalService, err := newInternalService(imageRepo, opRepo)
 	if err != nil {
 		return nil, err
@@ -61,6 +71,7 @@ func NewService(db *gorm.DB, mq mq.PlatformMQ) (*Service, error) {
 	return &Service{
 		internalService: internalService,
 		mqClient:        mq,
+		iamClient:       iamClient,
 	}, nil
 }
 
@@ -74,13 +85,17 @@ func (h *Service) CreateImage(
 	}
 
 	userID, organizationID, projectID, traceID := types.GetHeaderInfo(req.Header)
-
-	// TODO: 验证用户是否有ViewProjectMeta权限
-	// TODO: senwang 验证用户的配额是否满足
-	// TODO: senwang 检查项目和组织是否冻结
-
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
+
+	if h.iamClient != nil {
+		if res, err := h.iamClient.IsProjectMember(userID, projectID, true); !res || err != nil {
+			logger.Errorf("user %d is not a member of project %s or IAM check failed: %v", userID, projectID, err)
+			return nil, localerrors.NewRPCError(codes.ImagePermissionDenied, "permission denied")
+		}
+	}
+
+	// TODO: senwang 验证用户的配额是否满足
 
 	if req.SourceType != "import" {
 		logger.Errorf("invalid source type: %s", req.SourceType)
@@ -363,7 +378,7 @@ func (h *Service) ListImages(
 			strconv.FormatInt(userID, 10),
 			projectID.String(),
 			organizationID.String(),
-			utils.OwnerIDOfPlatformImages,
+			api.PlatformEntityID,
 		)
 	case "console":
 		if !projectID.IsEmpty() { // 选中项目
@@ -381,7 +396,7 @@ func (h *Service) ListImages(
 			filter.OwnerIDs = []string{strconv.FormatInt(userID, 10)}
 			// TODO: senwang filter.OwnerIDs = append(filter.OwnerIDs, 所有用户所在所有项目的项目ID)
 			// TODO: senwang filter.OwnerIDs = append(filter.OwnerIDs, 所有用户所在所有组织的组织ID)
-			filter.OwnerIDs = append(filter.OwnerIDs, utils.OwnerIDOfPlatformImages) // 平台镜像
+			filter.OwnerIDs = append(filter.OwnerIDs, api.PlatformEntityID) // 平台镜像
 		}
 	case "admin":
 		if !projectID.IsEmpty() { // 选中项目
@@ -534,7 +549,7 @@ func (h *Service) DeleteImage(
 
 	// TODO: senwang 鉴权
 
-	operationID, code, err := h.internalService.DeleteImage(imageID)
+	operationID, code, err := h.internalService.DeleteImage(imageID, false)
 	if err != nil {
 		logger.Errorf("failed to delete image with image ID: %s, error: %v", imageID, err)
 		return nil, localerrors.NewRPCError(code,
@@ -659,7 +674,7 @@ func (h *Service) CleanupImages(
 
 	// 删除数据库中的镜像
 	for _, img := range imagesToDelete {
-		operationID, code, delErr := h.internalService.DeleteImage(img.ID)
+		operationID, code, delErr := h.internalService.DeleteImage(img.ID, true)
 		if delErr != nil {
 			logger.Errorf("failed to delete image with image ID: %s, error: %v", img.ID, delErr)
 			return nil, localerrors.NewRPCError(code,
@@ -726,7 +741,7 @@ func (h *Service) GetStatistics(
 		filter.OwnerIDs = []string{strconv.FormatInt(userID, 10)}
 		// TODO: senwang filter.OwnerIDs = append(filter.OwnerIDs, 所有用户所在所有项目的项目ID)
 		// TODO: senwang filter.OwnerIDs = append(filter.OwnerIDs, 所有用户所在所有组织的组织ID)
-		filter.OwnerIDs = append(filter.OwnerIDs, utils.OwnerIDOfPlatformImages)
+		filter.OwnerIDs = append(filter.OwnerIDs, api.PlatformEntityID)
 	default:
 		return nil, localerrors.NewRPCError(codes.InvalidArguments, "invalid target_type")
 	}
@@ -823,7 +838,7 @@ func buildSharedImage(
 		newImage.Description = req.Description
 	}
 	if req.OwnerType == "platform" {
-		newImage.OwnerID = utils.OwnerIDOfPlatformImages
+		newImage.OwnerID = api.PlatformEntityID
 	}
 	return newImage
 }
