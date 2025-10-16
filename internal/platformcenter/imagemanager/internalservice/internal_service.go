@@ -24,8 +24,8 @@ type InternalService interface {
 	ListImages(filter *repositories.ImageFilter, offset, limit int) ([]*models.Image, int, error)
 	// UpdateImageMetadata 更新镜像的描述与标签。
 	UpdateImageMetadata(id types.UUID, description *string, labels []*models.ImageLabel) error
-	// DeleteImage 删除镜像，返回异步操作 ID 或错误。
-	DeleteImage(id types.UUID) (string, codes.ErrorCode, error)
+	// DeleteImage 删除镜像，force 为 true 时跳过状态检查，返回异步操作 ID 或错误。
+	DeleteImage(id types.UUID, force bool) (string, codes.ErrorCode, error)
 	// GetFQIN 返回镜像的 FQIN 字符串。
 	GetFQIN(id types.UUID) (string, error)
 	// SetImageStatus 设置镜像状态
@@ -251,18 +251,18 @@ func (s *internalService) UpdateImageMetadata(id types.UUID, description *string
 }
 
 // DeleteImage 删除镜像
-func (s *internalService) DeleteImage(id types.UUID) (string, codes.ErrorCode, error) {
+func (s *internalService) DeleteImage(id types.UUID, force bool) (string, codes.ErrorCode, error) {
 	image, err := s.imageRepo.GetByID(id)
 	if err != nil {
 		return "", codes.ImageNotFound, err
 	}
 
-	if image.Status != models.Active && image.Status != models.Failed {
-		return "", codes.ImageNotInActiveOrFailedState, errors.New("image not in active or failed state")
-	}
-
 	if image.Type != models.Custom {
 		return "", codes.ImageNotCustom, errors.New("only custom images can be deleted")
+	}
+
+	if !force && image.Status != models.Active && image.Status != models.Failed {
+		return "", codes.ImageNotInActiveOrFailedState, errors.New("image not in active or failed state")
 	}
 
 	// 创建删除操作

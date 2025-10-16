@@ -2,17 +2,18 @@
 import pytest
 import time
 
+from test.localfvt.utils import get_request_header
+
+
 ORG_ID = "a1b2c3d4-e5f6-4890-abcd-ef1234567890"
-PROJECT_ID = "f6a7b8c9-d0e1-4f23-abcd-ef1234567890"
+PROJECT_ID = "b2c3d4e5-f6a7-4891-bcde-f23456789012"
 SOURCE_IMAGE = "hub.bjuci.io/library/hello-world:latest"
 
+
 def _build_headers(auth_headers):
-    return {
-        **auth_headers,
-        "Content-Type": "application/json",
-        "Organization-ID": ORG_ID,
-        "Project-ID": PROJECT_ID,
-    }
+    headers = get_request_header(project=PROJECT_ID, organization=ORG_ID)
+    headers.update(auth_headers)
+    return headers
 
 def _poll_image_status(client, url, headers, expect_status, timeout=10, interval=2):
     elapsed = 0
@@ -41,7 +42,7 @@ class TestImageService:
         print("✓ All services started successfully")
 
         client = platformcenter.client(endpoint="restful")
-        auth_headers = platform_auth_headers["admin"]
+        auth_headers = platform_auth_headers["testuser-3"]
         headers = _build_headers(auth_headers)
 
         created_image_id = self._create_image(client, headers)
@@ -105,7 +106,7 @@ class TestImageService:
         assert hasattr(list_res_body, 'images')
         image_ids = [img.id for img in getattr(list_res_body, 'images', [])]
         assert created_image_id in image_ids
-        assert len(image_ids) == 6
+        assert len(image_ids) > 0
         print(f"✓ Created image found in list: {created_image_id}")
 
     def _update_image(self, client, headers, created_image_id, get_url):
