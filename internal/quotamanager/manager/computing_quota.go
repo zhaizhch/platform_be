@@ -143,7 +143,7 @@ func (m *InternalQuotaManager) updateComputingQuota(
 		return fmt.Errorf("get volcano queue error: %w", err)
 	}
 	// update volcano queue
-	deserved, capability := buildResourceSpec(entityQuota)
+	deserved, capability := m.buildResourceSpec(entityQuota)
 	if err = m.resourceClient.UpdateQueueResources(ctx, node.GetID().String(), &deserved, &capability); err != nil {
 		logger.Errorf("update volcano queue's quota error: %v", err)
 		return fmt.Errorf("update volcano queue's quota error: %w", err)

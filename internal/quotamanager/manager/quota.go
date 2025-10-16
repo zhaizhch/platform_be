@@ -113,7 +113,7 @@ func (m *InternalQuotaManager) CreateQuota(ctx context.Context, request *pbcente
 	if request.EntityQuota.EntityType == string(commonapi.Platform) {
 		parentQueueName = "root"
 	}
-	deserved, capability := buildResourceSpec(request.EntityQuota)
+	deserved, capability := m.buildResourceSpec(request.EntityQuota)
 	annotations := buildAnnotations(request.EntityQuota.EntityType, request.EntityQuota.EntityName)
 	if err = m.resourceClient.CreateQueue(ctx, &client.VolcanoQueueSpec{
 		Name:            request.EntityQuota.EntityId,

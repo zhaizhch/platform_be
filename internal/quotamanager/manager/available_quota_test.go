@@ -32,6 +32,7 @@ func TestAvailableQuota(t *testing.T) {
 			&api.QuotaOwnerBinding{},
 			&api.QuotaStorageItem{},
 			&api.QuotaPackage{},
+			&api.PhysicalMachine{},
 		),
 	}
 	suite.Run(t, s)
@@ -55,6 +56,19 @@ func (suite *AvailableQuotaSuite) TearDownSuite() {
 }
 
 func (suite *AvailableQuotaSuite) prepareData() {
+	// build physical machine
+	physicalMachines := []*api.PhysicalMachine{
+		{
+			MachineModel:            "A100",
+			AcceleratorResourceName: "nvidia.com/gpu",
+		},
+		{
+			MachineModel:            "V100",
+			AcceleratorResourceName: "nvidia.com/gpu",
+		},
+	}
+	err := suite.DB().Model(&physicalMachines).Create(&physicalMachines).Error
+	suite.Nil(err)
 	// create platform quota
 	createQuotaRequest := &pbcenter.CreateQuotaRequest{
 		Header: &pbcommon.Header{
@@ -125,7 +139,7 @@ func (suite *AvailableQuotaSuite) prepareData() {
 			PlatformId: types.MustParseUUID("00000000-0000-0000-0000-000000000001").String(),
 		},
 	}
-	_, err := suite.manager.CreateQuota(context.Background(), createQuotaRequest)
+	_, err = suite.manager.CreateQuota(context.Background(), createQuotaRequest)
 	suite.Nil(err)
 	// create organization quota
 	createQuotaRequest = &pbcenter.CreateQuotaRequest{

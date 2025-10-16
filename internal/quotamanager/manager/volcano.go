@@ -10,11 +10,13 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
 	pbcenter "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
 
+	"go.uber.org/zap"
+	"k8s.io/api/core/v1"
 	"volcano.sh/apis/pkg/apis/scheduling/v1beta1"
 )
 
 // buildResourceSpec builds the deserved and capability resource specifications from the computing quota list.
-func buildResourceSpec(entityQuota *pbcenter.EntityQuota,
+func (m *InternalQuotaManager) buildResourceSpec(entityQuota *pbcenter.EntityQuota,
 ) (deserved client.ResourceSpec, capability client.ResourceSpec) {
 	if entityQuota == nil || entityQuota.QuotaInfo == nil || len(entityQuota.QuotaInfo.ComputingQuotaItemList) == 0 {
 		return
@@ -23,11 +25,17 @@ func buildResourceSpec(entityQuota *pbcenter.EntityQuota,
 	guaranteed := &client.ResourceSpec{}
 	nonguaranteed := &client.ResourceSpec{}
 	for _, quota := range computingQuotaList {
+		physicalMachine, err := m.computingQuotaCache.GetPhysicalMachine(quota.ResourceSpec.MachineModel)
+		if err != nil {
+			zap.S().Panicf("cannot find physical machine in cache: model=%s, err=%v",
+				quota.ResourceSpec.MachineModel, err)
+		}
 		switch quota.Priority {
 		case api.NonGuaranteed:
-			nonguaranteed.AddPbResourceSpec(quota.ResourceSpec)
+			nonguaranteed.AddPbResourceSpec(quota.ResourceSpec,
+				v1.ResourceName(physicalMachine.AcceleratorResourceName))
 		case api.Guaranteed:
-			guaranteed.AddPbResourceSpec(quota.ResourceSpec)
+			guaranteed.AddPbResourceSpec(quota.ResourceSpec, v1.ResourceName(physicalMachine.AcceleratorResourceName))
 		}
 	}
 	deserved = *guaranteed

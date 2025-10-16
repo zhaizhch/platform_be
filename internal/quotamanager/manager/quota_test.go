@@ -60,7 +60,40 @@ func (suite *QuotaManagerSuite) TearDownSuite() {
 	suite.DatabaseSuite.TearDownSuite()
 }
 
+func (suite *QuotaManagerSuite) prepareData() {
+	// build physical machine
+	physicalMachines := []*api.PhysicalMachine{
+		{
+			MachineModel:            "A100",
+			MachineCount:            100,
+			AcceleratorResourceName: "nvidia.com/gpu",
+			AcceleratorModel:        "A100",
+			AcceleratorCount:        8,
+			CPUCores:                160,
+			HostMemMiB:              1600,
+			CpuCoresLimit:           160,
+			HostMemMibLimit:         1600,
+			CreatorID:               1001,
+		},
+		{
+			MachineModel:            "V100",
+			MachineCount:            100,
+			AcceleratorResourceName: "nvidia.com/gpu",
+			AcceleratorModel:        "V100",
+			AcceleratorCount:        8,
+			CPUCores:                160,
+			HostMemMiB:              1600,
+			CpuCoresLimit:           160,
+			HostMemMibLimit:         1600,
+			CreatorID:               1001,
+		},
+	}
+	err := suite.DB().CreateInBatches(physicalMachines, 10).Error
+	suite.Nil(err)
+}
+
 func (suite *QuotaManagerSuite) TestCreateQuota() {
+	suite.prepareData()
 	// create platform quota
 	_, err := suite.manager.CreateQuota(context.Background(), &pbcenter.CreateQuotaRequest{
 		Header: &pbcommon.Header{
@@ -277,6 +310,7 @@ func (suite *QuotaManagerSuite) TestCreateQuota() {
 }
 
 func (suite *QuotaManagerSuite) TestCreatePlatform() {
+	suite.prepareData()
 	// create platform quota
 	_, err := suite.manager.CreateQuota(context.Background(), &pbcenter.CreateQuotaRequest{
 		Header: &pbcommon.Header{
@@ -302,22 +336,7 @@ func (suite *QuotaManagerSuite) TestCreatePlatform() {
 }
 
 func (suite *QuotaManagerSuite) TestPutJobQuota() {
-	physicalMachines := []*api.PhysicalMachine{
-		&api.PhysicalMachine{
-			MachineModel:            "A100",
-			MachineCount:            100,
-			AcceleratorResourceName: "nvidia.com/gpu",
-			AcceleratorModel:        "A100",
-			AcceleratorCount:        8,
-			CPUCores:                160,
-			HostMemMiB:              1600,
-			CpuCoresLimit:           160,
-			HostMemMibLimit:         1600,
-			CreatorID:               1001,
-		},
-	}
-	err := suite.DB().CreateInBatches(physicalMachines, 10).Error
-	suite.Nil(err)
+	suite.prepareData()
 
 	queueID1 := types.NewUUID()
 	quotaID1 := types.NewUUID()
@@ -478,7 +497,7 @@ func (suite *QuotaManagerSuite) TestPutJobQuota() {
 		Priority: api.High,
 	}
 
-	err = suite.DB().Create(&api.QuotaOwnerBinding{
+	err := suite.DB().Create(&api.QuotaOwnerBinding{
 		BaseModel: types.BaseModel{ID: types.NewUUID()},
 		QuotaID:   quotaID1,
 		OwnerID:   queueID1,
