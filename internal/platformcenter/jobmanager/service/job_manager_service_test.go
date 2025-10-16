@@ -150,7 +150,7 @@ func basicJobSpecAPI(meta *pb.JobMeta) *pb.JobSpec {
 func basicJobMetaAPI() *pb.JobMeta {
 	return &pb.JobMeta{
 		Id:             types.NewUUID().String(),
-		WorkloadType:   commonpb.WorkloadType_DISTRIBUTED_INFER,
+		WorkloadType:   commonpb.WorkloadType_INFER,
 		WorkloadId:     types.NewUUID().String(),
 		Priority:       types.High,
 		ClusterId:      types.NewUUID().String(),
@@ -491,4 +491,32 @@ func TestListJobs_Paging(t *testing.T) {
 	}})
 	assert.Nil(t, err)
 	assert.Equal(t, 0, len(resp.Jobs))
+}
+
+func TestGetJob_OngoingScaleOp(t *testing.T) {
+	setupDB(t)
+
+	// 构造数据
+	job := createOneJob(t)
+	updateJobFunc(t, job.ID, func(job *domain.Job) {
+		job.Status.State = domain.JobStateRunning
+	})
+	updateOpFunc(t, job.Status.LatestOpID, func(op *domain.JobOperation) {
+		op.Spec.Type = domain.OperationTypeScale
+		op.Status.Phase = domain.OperationPhaseReceived
+		op.Status.Scheduled = true
+	})
+
+	// 执行测试方法
+	jobAPI, err := svc.GetJob(ctx, &pb.GetJobRequest{
+		Id: job.ID.String(),
+	})
+	assert.Nil(t, err)
+
+	// 验证结果
+	ongoingScaleOp := &pb.JobScaleOperation{
+		Phase:     pb.JobOperationPhase_OP_RECEIVED,
+		Scheduled: true,
+	}
+	assert.True(t, reflect.DeepEqual(ongoingScaleOp, jobAPI.Job.Status.OngoingScaleOp))
 }

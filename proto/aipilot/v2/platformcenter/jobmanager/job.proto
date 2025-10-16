@@ -181,4 +181,5 @@ message JobScaleOperation {
   // 扩缩容操作的期望复本数，废弃
   // 上游inferService已经自行存储了恢复Cancel之前的spec，不再需要此字段
   // int32 desired_replicas = 2;
+  bool scheduled = 3;
 }

@@ -16,8 +16,3 @@ type PlatformMQ interface {
 	// Cancel 取消监听
 	Cancel(consumerTag string) error
 }
-
-const (
-	// JobQueueName is the name of msg queue for job manager
-	JobQueueName = "job_queue"
-)

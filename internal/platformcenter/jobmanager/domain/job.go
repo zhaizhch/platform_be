@@ -105,7 +105,6 @@ const (
 	WorkloadTypeTraining         WorkloadType = "TRAINING"
 	WorkloadTypeInfer            WorkloadType = "INFER"
 	WorkloadTypeDsPreprocess     WorkloadType = "DS_PREPROCESS"
-	WorkloadTypeDistributedInfer WorkloadType = "DISTRIBUTED_INFER"
 	WorkloadTypeBatchInfer       WorkloadType = "BATCH_INFER"
 )
 
@@ -119,7 +118,6 @@ const (
 // ScalableWorkloadTypes 可扩缩容的负载类型
 var ScalableWorkloadTypes = []WorkloadType{
 	WorkloadTypeInfer,
-	WorkloadTypeDistributedInfer,
 }
 
 // JobState 集合

@@ -76,8 +76,6 @@ const (
 	WorkloadTypeInfer WorkloadType = "INFER"
 	// WorkloadTypeDsPreprocess 数据集预处理负载
 	WorkloadTypeDsPreprocess WorkloadType = "DS_PREPROCESS"
-	// WorkloadTypeDistributedInfer 分布式推理负载
-	WorkloadTypeDistributedInfer WorkloadType = "DISTRIBUTED_INFER"
 	// WorkloadTypeBatchInfer 批量推理负载
 	WorkloadTypeBatchInfer WorkloadType = "BATCH_INFER"
 )

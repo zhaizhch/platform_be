@@ -34,9 +34,22 @@ func sendJobEvent(mqClient mq.PlatformMQ, event *commonpb.JobEvent) error {
 	if err != nil {
 		return err
 	}
+
+	routingKey := ""
+	switch event.WorkloadType {
+	case commonpb.WorkloadType_INFER:
+		routingKey = mq.RoutingKeyJobManagerInfer
+	case commonpb.WorkloadType_TRAINING:
+		routingKey = mq.RoutingKeyJobManagerTraining
+	case commonpb.WorkloadType_BATCH_INFER:
+		routingKey = mq.RoutingKeyJobManagerOfflineInfer
+	case commonpb.WorkloadType_DS_PREPROCESS:
+		routingKey = mq.RoutingKeyJobManagerDatasetPreprocess
+	}
+
 	err = mqClient.Publish(
-		"",
-		mq.JobQueueName,
+		mq.DefaultTopicExchangeName,
+		routingKey,
 		msgBytes,
 	)
 
