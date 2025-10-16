@@ -78,6 +78,72 @@ class TestDatasetManager:
         print(f"创建重复数据集失败（预期）: {res_body2}")
 
 
+        # 使用SAVE_AS方式添加新版本
+        add_version_request = {
+            "version": {
+                "name": "v2saveas",
+                "description": "Version created with SAVE_AS method",
+                "import_method": 4,
+                "saveas_storage_path": "pvc://batch:/test/data/saveas_source_path",
+                "size": 2048000
+            }
+        }
+
+        # 添加版本
+        status, _, res_body = client.post(f"/api/v2/datasets/{dataset_id}/versions",
+                                        body=add_version_request,
+                                        headers=headers)
+        
+        # 验证添加版本成功
+        assert status == 200
+        new_version_id = res_body.id
+        assert new_version_id is not None
+        print(f"使用SAVE_AS方式添加版本成功: {res_body}")
+
+        # 验证新版本存在
+        get_status, _, get_res_body = client.get(f"/api/v2/datasets/{dataset_id}/versions/{new_version_id}", 
+                                               headers=headers)
+        
+        # 验证获取成功
+        assert get_status == 200
+        assert get_res_body.version_item.id == new_version_id
+        assert get_res_body.version_item.name == "v2saveas"
+        assert get_res_body.version_item.import_method == "SAVE_AS"
+        print(f"验证SAVE_AS版本成功: {get_res_body}")
+
+        # 使用MANUAL_UPLOAD方式添加新版本
+        add_version_request = {
+            "version": {
+                "name": "v2manual",
+                "description": "Version created with MANUAL_UPLOAD method",
+                "import_method": 2,
+                "size": 3072000,
+                "comment": "Manual upload test comment"
+            }
+        }
+
+        # 添加版本
+        status, _, res_body = client.post(f"/api/v2/datasets/{dataset_id}/versions",
+                                        body=add_version_request,
+                                        headers=headers)
+        
+        # 验证添加版本成功
+        assert status == 200
+        new_version_id = res_body.id
+        assert new_version_id is not None
+        print(f"使用MANUAL_UPLOAD方式添加版本成功: {res_body}")
+
+        # 验证新版本存在
+        get_status, _, get_res_body = client.get(f"/api/v2/datasets/{dataset_id}/versions/{new_version_id}", 
+                                               headers=headers)
+        
+        # 验证获取成功
+        assert get_status == 200
+        assert get_res_body.version_item.id == new_version_id
+        assert get_res_body.version_item.name == "v2manual"
+        assert get_res_body.version_item.import_method == "MANUAL_UPLOAD"
+        print(f"验证MANUAL_UPLOAD版本成功: {get_res_body}")
+
        
         # 获取数据集
         get_headers = {
@@ -700,29 +766,6 @@ class TestDatasetManager:
         assert batch_delete_status == 200
         assert batch_delete_res_body.all_success == True
         print(f"批量删除版本成功: {batch_delete_res_body}")
-
-        # 测试获取数据集版本配额使用情况
-        quota_usage_status, _, quota_usage_res_body = client.get(
-            "/api/v2/datasets/versions/quotaUsage",
-            headers=headers
-        )
-        
-        # 验证获取配额使用情况成功
-        assert quota_usage_status == 200
-        print(f"获取数据集版本配额使用情况成功: {quota_usage_res_body}")
-        
-        # 验证返回的数据结构
-        assert hasattr(quota_usage_res_body, 'quota_usages')
-        
-        # 如果有配额使用记录，验证其字段
-        if quota_usage_res_body.quota_usages:
-            for usage in quota_usage_res_body.quota_usages:
-                assert hasattr(usage, 'dataset_id')
-                assert hasattr(usage, 'version_id')
-                assert hasattr(usage, 'total_size')
-
-        print(f"总共 {len(quota_usage_res_body.quota_usages)} 条配额使用记录")
-
 
     @pytest.mark.regression
     def test_dataset_cleanup(self, ctx, platform_auth_headers, precreated_orgs_and_projects):

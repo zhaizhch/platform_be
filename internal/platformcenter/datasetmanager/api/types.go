@@ -69,6 +69,8 @@ type BatchOperationResult struct {
 type DatasetVersionBasic struct {
 	ID          string `json:"id"`           // 版本ID
 	DatasetID   string `json:"dataset_id"`   // 数据集ID
+	DatasetName string `json:"dataset_name"` // 数据集名称
+	VersionName string `json:"version_name"` // 版本名称
 	Status      string `json:"status"`       // 状态
 	StoragePath string `json:"storage_path"` // 存储路径
 }

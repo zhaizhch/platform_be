@@ -89,7 +89,7 @@ func (s *DatasetManagerService) AddVersion(
 	}
 
 	// Add version through business layer
-	id, err := s.versionManager.AddVersion(ctx, types.MustParseUUID(request.DatasetId), version)
+	id, err := s.versionManager.AddVersion(ctx, request.Header, types.MustParseUUID(request.DatasetId), version)
 	if err != nil {
 		logger.Errorf("Business layer failed to add version: %v", err)
 		return nil, s.handleBusinessError(ctx, err)
@@ -314,6 +314,8 @@ func (s *DatasetManagerService) BatchGetVersions(
 			DatasetId:   versions[i].DatasetID,
 			Status:      versions[i].Status,
 			StoragePath: versions[i].StoragePath,
+			DatasetName: versions[i].DatasetName,
+			VersionName: versions[i].VersionName,
 		}
 	}
 
@@ -528,44 +530,38 @@ func (s *DatasetManagerService) CheckUploadPrerequisites(
 	}, nil
 }
 
-// GetDatasetVersionQuotaUsage 获取数据集版本配额使用情况
-// 根据请求获取当前系统中已经分配配额的版本使用情况
-func (s *DatasetManagerService) GetDatasetVersionQuotaUsage(
+// FileSizeCallback is called by worker after file size statistics are completed
+// worker完成目录大小统计后，回调apiserver
+func (s *DatasetManagerService) FileSizeCallback(
 	ctx context.Context,
-	req *pb.GetDatasetVersionQuotaUsageRequest,
-) (*pb.GetDatasetVersionQuotaUsageResponse, error) {
-	userID, _, _, traceID := types.GetHeaderInfo(req.Header)
-	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	request *pb.FileSizeCallbackRequest,
+) (*pbcommon.SuccessResponse, error) {
 	logger := trace.GetLogger(ctx)
-	logger.Infof("GetDatasetVersionQuotaUsage request received for user %d", userID)
 
-	// TODO: wy 鉴权
+	// Convert protobuf request to api request
+	fileSizeRequest := &business.FileSizeCallbackRequest{
+		DatasetID:      types.MustParseUUID(request.DatasetId),
+		VersionID:      types.MustParseUUID(request.VersionId),
+		StoragePath:    request.StoragePath,
+		Type:           types.DatasetImportMethod(request.Type),
+		TotalSize:      request.TotalSize,
+		ExpectedFormat: request.ExpectedFormat,
+		DeletedFiles:   request.DeletedFiles,
+		Timestamp:      request.Timestamp,
+	}
 
-	// Call business layer to get quota usage
-	quotaUsages, err := s.versionManager.GetDatasetVersionQuotaUsage(ctx, req.Header)
-	if err != nil {
-		logger.Errorf("Failed to get dataset version quota usage: %v", err)
+	logger.Infof("Handling file size callback for dataset: %s, version: %s, type: %s",
+		request.DatasetId, request.VersionId, request.Type.String())
+
+	// Call business layer to handle the file size callback
+	if err := s.versionManager.FileSizeCallback(ctx, fileSizeRequest); err != nil {
+		logger.Errorf("Failed to handle file size callback: %v", err)
 		return nil, s.handleBusinessError(ctx, err)
 	}
 
-	// Convert to protobuf response format
-	pbQuotaUsages := make([]*pb.DatasetVersionQuotaUsage, len(quotaUsages))
-	for i, usage := range quotaUsages {
-		pbUsage := &pb.DatasetVersionQuotaUsage{
-			DatasetId:      usage.DatasetID,
-			VersionId:      usage.VersionID,
-			OrganizationId: usage.OrganizationID,
-			ProjectId:      usage.ProjectID,
-			OwnerId:        usage.OwnerID,
-			OwnerType:      convertOwnerTypeToProto(usage.OwnerType),
-			TotalSize:      usage.TotalSize,
-		}
-
-		pbQuotaUsages[i] = pbUsage
-	}
-
-	return &pb.GetDatasetVersionQuotaUsageResponse{
-		QuotaUsages: pbQuotaUsages,
+	logger.Infof("File size callback processed successfully for dataset: %s", request.DatasetId)
+	return &pbcommon.SuccessResponse{
+		Id: request.VersionId,
 	}, nil
 }
 

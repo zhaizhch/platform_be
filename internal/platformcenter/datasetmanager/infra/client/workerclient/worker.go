@@ -44,3 +44,47 @@ func UploadFiles(
 
 	return nil, nil
 }
+
+// GetDirectorySize gets the size information of a directory including file count and total size.
+// It returns a DirectorySizeResult with the file count, total size and file list.
+func GetDirectorySize(
+	ctx context.Context,
+	h *commonpb.Header,
+	storagePath string,
+) (*DirectorySizeResult, error) {
+	// TODO wy:添加调用逻辑
+	_, _, _ = ctx, h, storagePath // 等待实际实现
+
+	// 返回一个fake的结果用于测试
+	return &DirectorySizeResult{
+		FileCount: 1,
+		TotalSize: 102400, // 100KB
+		Files: FileList{
+			&FileInfo{
+				Name:       "file1.txt",
+				Type:       FileTypeFile,
+				Size:       102400, // 100KB
+				CreatedAt:  "2023-01-01T00:00:00Z",
+				ModifiedAt: "2023-01-01T00:00:00Z",
+			},
+		},
+	}, nil
+}
+
+// CreateDataDirectories creates data directories for dataset storage.
+// It takes a source ID and soft link path and returns the storage path and soft link path.
+func CreateDataDirectories(
+	ctx context.Context,
+	h *commonpb.Header,
+	sourceID types.UUID,
+	softLinkPath string,
+) (*CreateDirectoryResult, error) {
+	// TODO wy:添加调用逻辑
+	_, _, _, _ = ctx, h, sourceID, softLinkPath // 等待实际实现
+
+	// 返回一个fake的结果用于测试
+	return &CreateDirectoryResult{
+		StoragePath:  "/fake/storage/path/" + sourceID.String(),
+		SoftLinkPath: softLinkPath,
+	}, nil
+}

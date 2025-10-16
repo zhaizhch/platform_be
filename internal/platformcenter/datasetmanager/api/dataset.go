@@ -39,17 +39,18 @@ func (Dataset) TableName() string {
 type DatasetVersion struct {
 	types.BaseModel
 
-	DatasetID      types.UUID                `json:"dataset_id"       gorm:"not null;type:uuid"`
-	Name           string                    `json:"name"             gorm:"not null;size:255"`
-	Description    *string                   `json:"description"      gorm:"type:text"`
-	TotalSizeBytes *int64                    `json:"total_size_bytes" gorm:"default:null"`
-	InputSizeBytes int64                     `json:"input_size_bytes" gorm:"default:0"`
-	AvailableAt    *time.Time                `json:"available_at"     gorm:"type:timestamp with time zone"`
-	Status         types.DatasetVersionState `json:"status"           gorm:"not null;size:50"`
-	ImportMethod   types.DatasetImportMethod `json:"import_method"    gorm:"not null;size:50"`
-	SourceID       types.UUID                `json:"source_id"        gorm:"type:uuid"`
-	StoragePath    string                    `json:"storage_path"     gorm:"size:500"`
-	ExtraInfo      datatypes.JSON            `json:"extra_info"       gorm:"type:jsonb"`
+	DatasetID         types.UUID                `json:"dataset_id"          gorm:"not null;type:uuid"`
+	Name              string                    `json:"name"                gorm:"not null;size:255"`
+	Description       *string                   `json:"description"         gorm:"type:text"`
+	TotalSizeBytes    *int64                    `json:"total_size_bytes"    gorm:"default:null"`
+	InputSizeBytes    int64                     `json:"input_size_bytes"    gorm:"default:0"`
+	AvailableAt       *time.Time                `json:"available_at"        gorm:"type:timestamp with time zone"`
+	Status            types.DatasetVersionState `json:"status"              gorm:"not null;size:50"`
+	ImportMethod      types.DatasetImportMethod `json:"import_method"       gorm:"not null;size:50"`
+	SourceID          types.UUID                `json:"source_id"           gorm:"type:uuid"`
+	StoragePath       string                    `json:"storage_path"        gorm:"size:500"`
+	ExtraInfo         datatypes.JSON            `json:"extra_info"          gorm:"type:jsonb"`
+	SaveasStoragePath string                    `json:"saveas_storage_path" gorm:"size:500"`
 }
 
 // TableName returns the table name for DatasetVersion model

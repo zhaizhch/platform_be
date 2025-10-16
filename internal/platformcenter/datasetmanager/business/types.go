@@ -142,3 +142,15 @@ type DatasetVersionQuotaUsage struct {
 	TotalSize      int64                     `json:"total_size"`
 	Status         types.DatasetVersionState `json:"status"`
 }
+
+// FileSizeCallbackRequest 文件大小统计回调请求
+type FileSizeCallbackRequest struct {
+	DatasetID      types.UUID                `json:"dataset_id"`
+	VersionID      types.UUID                `json:"version_id"`
+	StoragePath    string                    `json:"storage_path"`
+	Type           types.DatasetImportMethod `json:"type"` // "MANUAL_UPLOAD" or "PREPROCESS"
+	TotalSize      int64                     `json:"total_size"`
+	ExpectedFormat string                    `json:"expected_format,omitempty"` // 仅manual_upload方式使用
+	DeletedFiles   []string                  `json:"deleted_files,omitempty"`   // 仅manual_upload方式使用
+	Timestamp      string                    `json:"timestamp"`
+}

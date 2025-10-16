@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS dataset_version (
     import_method VARCHAR (50) NOT NULL, -- 导入方法 ManualUpload/Upload/Preprocess
     source_id UUID, -- 数据集版本来源ID,为dataset_version_source的id，表示文件物理存储路径
     storage_path VARCHAR (500), -- 存储路径(软链接路径)
+    saveas_storage_path VARCHAR(255), -- Save as storage path
     extra_info JSONB -- 额外信息，JSON格式存储
 );
 
