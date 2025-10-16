@@ -6,10 +6,8 @@ import (
 	"fmt"
 	"strings"
 
-	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	modelrepoapi "gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
 
 	"gorm.io/gorm"
@@ -67,7 +65,7 @@ func (r *modelRepoImpl) CreateModel(
 ) (*domain.ModelEntity, error) {
 	// 参数验证
 	if model == nil {
-		return nil, fmt.Errorf("%w: model entity is nil", api.ErrInternal)
+		return nil, fmt.Errorf("%w: model entity is nil", domain.ErrEntityNil)
 	}
 
 	// 调试日志：记录创建请求的详细信息
@@ -132,7 +130,7 @@ func (r *modelRepoImpl) CreateModel(
 func (r *modelRepoImpl) GetModelByID(ctx context.Context, tx *gorm.DB, id *types.UUID) (*domain.ModelEntity, error) {
 	// 参数验证
 	if id == nil {
-		return nil, fmt.Errorf("%w: model id is nil", api.ErrInternal)
+		return nil, fmt.Errorf("%w: model id is nil", domain.ErrEntityNil)
 	}
 
 	// 事务处理：使用传入的事务或默认数据库连接
@@ -146,7 +144,7 @@ func (r *modelRepoImpl) GetModelByID(ctx context.Context, tx *gorm.DB, id *types
 	if err := db.WithContext(ctx).Where("id = ?", id).First(&model).Error; err != nil {
 		// 区分记录不存在和其他数据库错误
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, api.ErrNotFound // 记录不存在，返回明确的错误类型
+			return nil, domain.ErrEntityNotFound // 记录不存在，返回明确的错误类型
 		}
 		return nil, fmt.Errorf("failed to get model by id: %w", err)
 	}
@@ -183,7 +181,7 @@ func (r *modelRepoImpl) UpdateModel(
 ) (*domain.ModelEntity, error) {
 	// 参数验证
 	if model == nil {
-		return nil, fmt.Errorf("%w: model entity is nil", api.ErrInternal)
+		return nil, fmt.Errorf("%w: model entity is nil", domain.ErrEntityNil)
 	}
 
 	// 事务处理：使用传入的事务或默认数据库连接
@@ -224,7 +222,7 @@ func (r *modelRepoImpl) UpdateModel(
 func (r *modelRepoImpl) DeleteModel(ctx context.Context, tx *gorm.DB, id *types.UUID) error {
 	// 参数验证
 	if id == nil {
-		return fmt.Errorf("%w: model id is nil", api.ErrValidation)
+		return fmt.Errorf("%w: model id is nil", domain.ErrInvalidParameter)
 	}
 
 	// 事务处理：使用传入的事务或默认数据库连接
@@ -678,7 +676,7 @@ func (r *modelRepoImpl) applyScopeConditions(
 func (r *modelRepoImpl) GetModelByName(ctx context.Context, tx *gorm.DB, name string) (*domain.ModelEntity, error) {
 	// 参数验证
 	if name == "" {
-		return nil, fmt.Errorf("%w: model name is empty", api.ErrValidation)
+		return nil, fmt.Errorf("%w: model name is empty", domain.ErrInvalidParameter)
 	}
 
 	// 事务处理：使用传入的事务或默认数据库连接
@@ -692,7 +690,7 @@ func (r *modelRepoImpl) GetModelByName(ctx context.Context, tx *gorm.DB, name st
 	if err := db.WithContext(ctx).Where("name = ?", name).First(&model).Error; err != nil {
 		// 区分记录不存在和其他数据库错误
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, api.ErrNotFound // 记录不存在，返回明确的错误类型
+			return nil, domain.ErrEntityNotFound // 记录不存在，返回明确的错误类型
 		}
 		return nil, fmt.Errorf("failed to get model by name: %w", err)
 	}
@@ -731,10 +729,10 @@ func (r *modelRepoImpl) GetModelByNameAndProject(
 ) (*domain.ModelEntity, error) {
 	// 参数验证
 	if name == "" {
-		return nil, fmt.Errorf("%w: model name is empty", api.ErrValidation)
+		return nil, fmt.Errorf("%w: model name is empty", domain.ErrInvalidParameter)
 	}
 	if projectID == "" {
-		return nil, fmt.Errorf("%w: project ID is empty", api.ErrValidation)
+		return nil, fmt.Errorf("%w: project ID is empty", domain.ErrInvalidParameter)
 	}
 
 	// 事务处理：使用传入的事务或默认数据库连接
@@ -748,7 +746,7 @@ func (r *modelRepoImpl) GetModelByNameAndProject(
 	if err := db.WithContext(ctx).Where("name = ? AND project_id = ?", name, projectID).First(&model).Error; err != nil {
 		// 区分记录不存在和其他数据库错误
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, api.ErrNotFound // 记录不存在，返回明确的错误类型
+			return nil, domain.ErrEntityNotFound // 记录不存在，返回明确的错误类型
 		}
 		return nil, fmt.Errorf("failed to get model by name and project: %w", err)
 	}
@@ -793,12 +791,12 @@ func (r *modelRepoImpl) BatchDeleteModels(
 	ctx context.Context,
 	tx *gorm.DB,
 	modelIDs []string,
-) ([]*modelrepoapi.DeleteFailureItem, error) {
+) ([]*domain.DeleteFailureItem, error) {
 	if len(modelIDs) == 0 {
-		return []*modelrepoapi.DeleteFailureItem{}, nil
+		return []*domain.DeleteFailureItem{}, nil
 	}
 
-	var failures []*modelrepoapi.DeleteFailureItem
+	var failures []*domain.DeleteFailureItem
 	db := tx
 	if db == nil {
 		db = r.db
@@ -809,7 +807,7 @@ func (r *modelRepoImpl) BatchDeleteModels(
 		// 解析模型ID
 		modelUUID, parseErr := types.ParseUUID(modelID)
 		if parseErr != nil {
-			failures = append(failures, &modelrepoapi.DeleteFailureItem{
+			failures = append(failures, &domain.DeleteFailureItem{
 				ID:           modelID,
 				ErrorMessage: fmt.Sprintf("invalid model ID: %v", parseErr),
 			})
@@ -818,7 +816,7 @@ func (r *modelRepoImpl) BatchDeleteModels(
 
 		// 直接调用 modelRepo 删除模型
 		if deleteErr := r.DeleteModel(ctx, db, &modelUUID); deleteErr != nil {
-			failures = append(failures, &modelrepoapi.DeleteFailureItem{
+			failures = append(failures, &domain.DeleteFailureItem{
 				ID:           modelID,
 				ErrorMessage: deleteErr.Error(),
 			})
@@ -834,12 +832,12 @@ func (r *modelRepoImpl) BatchMarkModelsAsState(
 	tx *gorm.DB,
 	modelIDs []string,
 	state types.ModelState,
-) ([]*modelrepoapi.DeleteFailureItem, error) {
+) ([]*domain.DeleteFailureItem, error) {
 	if len(modelIDs) == 0 {
-		return []*modelrepoapi.DeleteFailureItem{}, nil
+		return []*domain.DeleteFailureItem{}, nil
 	}
 
-	var failures []*modelrepoapi.DeleteFailureItem
+	var failures []*domain.DeleteFailureItem
 	db := tx
 	if db == nil {
 		db = r.db
@@ -850,7 +848,7 @@ func (r *modelRepoImpl) BatchMarkModelsAsState(
 		// 解析模型ID
 		modelUUID, parseErr := types.ParseUUID(modelID)
 		if parseErr != nil {
-			failures = append(failures, &modelrepoapi.DeleteFailureItem{
+			failures = append(failures, &domain.DeleteFailureItem{
 				ID:           modelID,
 				ErrorMessage: fmt.Sprintf("invalid model ID: %v", parseErr),
 			})
@@ -861,7 +859,7 @@ func (r *modelRepoImpl) BatchMarkModelsAsState(
 		if updateErr := db.WithContext(ctx).Model(&domain.ModelEntity{}).
 			Where("id = ?", modelUUID).
 			Update("state", string(state)).Error; updateErr != nil {
-			failures = append(failures, &modelrepoapi.DeleteFailureItem{
+			failures = append(failures, &domain.DeleteFailureItem{
 				ID:           modelID,
 				ErrorMessage: fmt.Sprintf("failed to mark model as %s: %v", state, updateErr),
 			})

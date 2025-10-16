@@ -88,41 +88,18 @@ enum RevisionState {
 // 核心消息定义
 // ========================================
 
-// LLM 模型规格信息
-message LLMSpecs {
-  // LLM 模型的上下文窗口大小
-  // 对于 LLM 模型，表示单次推理能处理的最大 token 数量
-  // 例如：GPT-3.5 为 4096，GPT-4 为 8192
-  int32 max_context_length = 1;
-  
-  // 模型的架构系列
-  // 用于标识模型的基础架构，便于分类和管理
-  // 例如：GPT、BERT、LLaMA、Baichuan 等
-  string model_family = 2;
-  
-  // 是否支持思维链推理
-  bool support_thinking = 3;
-}
-
-// Embedding 模型规格信息
-message EmbeddingSpecs {
-  // 嵌入向量维度，表示生成的向量维度大小
-  int32 embedding_dimensions = 1;
-  
-  // 支持的最大 token 数量，表示单次能处理的最大文本长度
-  int32 embedding_tokens = 2;
-}
 
 // 模型规格信息
-// 使用 oneof 确保 LLM 和 Embedding 参数互斥
+// 直接包含LLM或Embedding的字段，而不是嵌套对象
 message ModelSpecs {
-  oneof specs {
-    // LLM 模型规格
-    LLMSpecs llm_specs = 1;
-    
-    // Embedding 模型规格
-    EmbeddingSpecs embedding_specs = 2;
-  }
+  // LLM相关字段
+  int32 max_context_length = 1; // 上下文窗口大小
+  string model_family = 2; // 模型架构系列
+  bool support_thinking = 3; // 是否支持思维链推理
+  
+  // Embedding相关字段
+  int32 embedding_dimensions = 4; // 嵌入向量维度
+  int32 embedding_tokens = 5; // 支持的最大token数量
 }
 
 // 模型基本信息

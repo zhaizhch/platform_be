@@ -5,10 +5,8 @@ import (
 	"errors"
 	"fmt"
 
-	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	modelrepoapi "gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/debug"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
 
@@ -34,7 +32,7 @@ func (r *modelRevisionRepoImpl) CreateModelRevision(
 	revision *domain.ModelRevisionEntity,
 ) (*domain.ModelRevisionEntity, error) {
 	if revision == nil {
-		return nil, fmt.Errorf("%w: revision entity is nil", api.ErrInternal)
+		return nil, fmt.Errorf("%w: revision entity is nil", domain.ErrEntityNil)
 	}
 
 	// 使用传入的事务或默认数据库连接
@@ -49,7 +47,7 @@ func (r *modelRevisionRepoImpl) CreateModelRevision(
 	// 验证实体
 	if err := debug.ValidateModelRevisionForCreation(ctx, revision); err != nil {
 		trace.GetLogger(ctx).Debugf("Validation failed: %v", err)
-		return nil, fmt.Errorf("%w: %w", api.ErrValidation, err)
+		return nil, fmt.Errorf("%w: %w", domain.ErrInvalidParameter, err)
 	}
 
 	// 检查ModelID对应的模型是否存在
@@ -91,7 +89,7 @@ func (r *modelRevisionRepoImpl) GetModelRevisionByID(
 	id *types.UUID,
 ) (*domain.ModelRevisionEntity, error) {
 	if id == nil {
-		return nil, fmt.Errorf("%w: revision id is nil", api.ErrValidation)
+		return nil, fmt.Errorf("%w: revision id is nil", domain.ErrInvalidParameter)
 	}
 
 	db := tx
@@ -102,7 +100,7 @@ func (r *modelRevisionRepoImpl) GetModelRevisionByID(
 	var revision domain.ModelRevisionEntity
 	if err := db.WithContext(ctx).Where("id = ?", id).First(&revision).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, api.ErrNotFound
+			return nil, domain.ErrEntityNotFound
 		}
 		return nil, fmt.Errorf("failed to get revision by id: %w", err)
 	}
@@ -118,10 +116,10 @@ func (r *modelRevisionRepoImpl) GetModelRevisionByNameAndModelID(
 	name string,
 ) (*domain.ModelRevisionEntity, error) {
 	if modelID == nil {
-		return nil, fmt.Errorf("%w: model id is nil", api.ErrValidation)
+		return nil, fmt.Errorf("%w: model id is nil", domain.ErrInvalidParameter)
 	}
 	if name == "" {
-		return nil, fmt.Errorf("%w: revision name is empty", api.ErrValidation)
+		return nil, fmt.Errorf("%w: revision name is empty", domain.ErrInvalidParameter)
 	}
 
 	db := tx
@@ -132,7 +130,7 @@ func (r *modelRevisionRepoImpl) GetModelRevisionByNameAndModelID(
 	var revision domain.ModelRevisionEntity
 	if err := db.WithContext(ctx).Where("model_id = ? AND name = ?", modelID, name).First(&revision).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, api.ErrNotFound
+			return nil, domain.ErrEntityNotFound
 		}
 		return nil, fmt.Errorf("failed to get revision by name and model id: %w", err)
 	}
@@ -184,7 +182,7 @@ func (r *modelRevisionRepoImpl) GetFileStoragePathByModelAndRevision(
 	var revision domain.ModelRevisionEntity
 	if err := db.WithContext(ctx).Where("model_id = ? AND id = ?", modelID, revisionID).First(&revision).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return "", fmt.Errorf("%w: model revision not found", api.ErrNotFound)
+			return "", fmt.Errorf("%w: model revision not found", domain.ErrEntityNotFound)
 		}
 		return "", fmt.Errorf("failed to get model revision: %w", err)
 	}
@@ -193,7 +191,7 @@ func (r *modelRevisionRepoImpl) GetFileStoragePathByModelAndRevision(
 	var source domain.ModelRevisionSourceEntity
 	if err := db.WithContext(ctx).Where("id = ?", revision.SourceID).First(&source).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return "", fmt.Errorf("%w: model revision source not found", api.ErrNotFound)
+			return "", fmt.Errorf("%w: model revision source not found", domain.ErrEntityNotFound)
 		}
 		return "", fmt.Errorf("failed to get model revision source: %w", err)
 	}
@@ -208,7 +206,7 @@ func (r *modelRevisionRepoImpl) UpdateModelRevision(
 	revision *domain.ModelRevisionEntity,
 ) (*domain.ModelRevisionEntity, error) {
 	if revision == nil {
-		return nil, fmt.Errorf("%w: revision entity is nil", api.ErrInternal)
+		return nil, fmt.Errorf("%w: revision entity is nil", domain.ErrEntityNil)
 	}
 
 	db := tx
@@ -226,7 +224,7 @@ func (r *modelRevisionRepoImpl) UpdateModelRevision(
 // DeleteModelRevision 删除模型版本
 func (r *modelRevisionRepoImpl) DeleteModelRevision(ctx context.Context, tx *gorm.DB, id *types.UUID) error {
 	if id == nil {
-		return fmt.Errorf("%w: revision id is nil", api.ErrValidation)
+		return fmt.Errorf("%w: revision id is nil", domain.ErrInvalidParameter)
 	}
 
 	db := tx
@@ -245,20 +243,11 @@ func (r *modelRevisionRepoImpl) DeleteModelRevision(ctx context.Context, tx *gor
 func (r *modelRevisionRepoImpl) ListModelRevisions(
 	ctx context.Context,
 	tx *gorm.DB,
-	req *modelrepoapi.ListModelRevisionsRequest,
+	modelID *types.UUID,
+	paging *domain.PagingRequest,
 ) ([]*domain.ModelRevisionEntity, error) {
-	if req == nil {
-		return nil, fmt.Errorf("%w: request is nil", api.ErrValidation)
-	}
-
-	if req.ModelID == "" {
-		return nil, fmt.Errorf("%w: model id is required", api.ErrValidation)
-	}
-
-	// 解析ModelID
-	modelUUID, err := types.ParseUUID(req.ModelID)
-	if err != nil {
-		return nil, fmt.Errorf("%w: invalid model id: %w", api.ErrValidation, err)
+	if modelID == nil {
+		return nil, fmt.Errorf("%w: model id is required", domain.ErrInvalidParameter)
 	}
 
 	db := tx
@@ -267,16 +256,16 @@ func (r *modelRevisionRepoImpl) ListModelRevisions(
 	}
 
 	// 构建查询 - 使用GORM的软删除机制
-	query := db.WithContext(ctx).Where("model_id = ?", modelUUID)
+	query := db.WithContext(ctx).Where("model_id = ?", modelID)
 
 	// 应用分页
-	if req.Paging != nil {
-		if req.Paging.Page > 1 && req.Paging.PageSize > 0 {
-			offset := (req.Paging.Page - 1) * req.Paging.PageSize
+	if paging != nil {
+		if paging.Page > 1 && paging.PageSize > 0 {
+			offset := (paging.Page - 1) * paging.PageSize
 			query = query.Offset(int(offset))
 		}
-		if req.Paging.PageSize > 0 {
-			query = query.Limit(int(req.Paging.PageSize))
+		if paging.PageSize > 0 {
+			query = query.Limit(int(paging.PageSize))
 		}
 	}
 
@@ -290,7 +279,7 @@ func (r *modelRevisionRepoImpl) ListModelRevisions(
 	}
 
 	// 添加调试日志
-	fmt.Printf("DEBUG: ListModelRevisions for model %s, found %d revisions\n", modelUUID.String(), len(revisions))
+	fmt.Printf("DEBUG: ListModelRevisions for model %s, found %d revisions\n", modelID.String(), len(revisions))
 	for i, rev := range revisions {
 		fmt.Printf("DEBUG: Revision %d: ID=%s, Name=%s, State=%s, DeletedAt=%v\n",
 			i, rev.ID.String(), rev.Name, rev.State, rev.DeletedAt)
@@ -306,7 +295,7 @@ func (r *modelRevisionRepoImpl) GetLatestModelRevision(
 	modelID *types.UUID,
 ) (*domain.ModelRevisionEntity, error) {
 	if modelID == nil {
-		return nil, fmt.Errorf("%w: model id is nil", api.ErrValidation)
+		return nil, fmt.Errorf("%w: model id is nil", domain.ErrInvalidParameter)
 	}
 
 	db := tx
@@ -317,7 +306,7 @@ func (r *modelRevisionRepoImpl) GetLatestModelRevision(
 	var revision domain.ModelRevisionEntity
 	if err := db.WithContext(ctx).Where("model_id = ?", modelID).Order("created_at DESC").First(&revision).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, api.ErrNotFound
+			return nil, domain.ErrEntityNotFound
 		}
 		return nil, fmt.Errorf("failed to get latest revision: %w", err)
 	}
@@ -330,7 +319,7 @@ func (r *modelRevisionRepoImpl) BatchGetModelRevisionQuotaUsages(
 	ctx context.Context,
 	db *gorm.DB,
 	conditions map[string]interface{},
-) ([]*ModelRevisionQuotaUsage, error) {
+) ([]*domain.ModelRevisionQuotaUsage, error) {
 	if db == nil {
 		db = r.db
 	}
@@ -365,7 +354,7 @@ func (r *modelRevisionRepoImpl) BatchGetModelRevisionQuotaUsages(
 	}
 
 	// 执行查询
-	var quotaUsages []*ModelRevisionQuotaUsage
+	var quotaUsages []*domain.ModelRevisionQuotaUsage
 	if err := query.Find(&quotaUsages).Error; err != nil {
 		return nil, fmt.Errorf("failed to get model revision quota usage: %w", err)
 	}
@@ -373,24 +362,42 @@ func (r *modelRevisionRepoImpl) BatchGetModelRevisionQuotaUsages(
 	return quotaUsages, nil
 }
 
-// BatchGetModelRevisionInfo 批量查询模型版本信息
-func (r *modelRevisionRepoImpl) BatchGetModelRevisionInfo(
+// BatchPreCheckRevisionInfo 批量查询模型版本信息
+func (r *modelRevisionRepoImpl) BatchPreCheckRevisionInfo(
 	ctx context.Context,
 	db *gorm.DB,
 	revisionIDs []string,
-) ([]*ModelRevisionInfo, []string, error) {
+	includeModel bool,
+) ([]*domain.ModelRevisionInfo, error) {
 	if db == nil {
 		db = r.db
 	}
 
 	if len(revisionIDs) == 0 {
-		return []*ModelRevisionInfo{}, []string{}, nil
+		return []*domain.ModelRevisionInfo{}, nil
 	}
 
-	// 构建查询SQL，查询需要的字段，包括状态和源名称
-	query := db.WithContext(ctx).
-		Table("model_revisions mr").
-		Select(`
+	// 构建基础查询SQL
+	var selectFields string
+	if includeModel {
+		// 包含模型信息时，需要 JOIN models 表
+		selectFields = `
+			mr.id as revision_id, 
+			mr.model_id, 
+			mr.file_mount_path,
+			mr.state,
+			CASE 
+				WHEN mr.import_method = 'DOWNLOAD' THEN mrs.source_model_id
+				WHEN mr.import_method = 'MANUAL_UPLOAD' THEN mr.upload_model_id
+				ELSE NULL
+			END as source_name,
+			m.usage as model_usage,
+			m.language as model_language,
+			m.specs as model_specs
+		`
+	} else {
+		// 不包含模型信息时，只查询版本信息
+		selectFields = `
 			mr.id as revision_id, 
 			mr.model_id, 
 			mr.file_mount_path,
@@ -400,30 +407,33 @@ func (r *modelRevisionRepoImpl) BatchGetModelRevisionInfo(
 				WHEN mr.import_method = 'MANUAL_UPLOAD' THEN mr.upload_model_id
 				ELSE NULL
 			END as source_name
-		`).
-		Joins("LEFT JOIN model_revision_sources mrs ON mr.source_id = mrs.id").
-		Where("mr.id IN ?", revisionIDs)
+		`
+	}
+
+	// 构建查询
+	query := db.WithContext(ctx).
+		Table("model_revisions mr").
+		Select(selectFields).
+		Joins("LEFT JOIN model_revision_sources mrs ON mr.source_id = mrs.id")
+
+	if includeModel {
+		query = query.Joins("LEFT JOIN models m ON mr.model_id = m.id")
+	}
+
+	query = query.Where("mr.id IN ?", revisionIDs)
 
 	// 执行查询
-	var revisionInfos []*ModelRevisionInfo
+	var revisionInfos []*domain.ModelRevisionInfo
 	if err := query.Find(&revisionInfos).Error; err != nil {
-		return nil, nil, fmt.Errorf("failed to batch get model revision info: %w", err)
+		return nil, fmt.Errorf("failed to batch get model revision info: %w", err)
 	}
 
-	// 找出未找到的版本ID
-	foundIDs := make(map[string]bool)
-	for _, info := range revisionInfos {
-		foundIDs[info.RevisionID] = true
+	// 验证是否所有请求的版本ID都找到了
+	if len(revisionInfos) != len(revisionIDs) {
+		return nil, fmt.Errorf("not all revision IDs found: expected %d, got %d", len(revisionIDs), len(revisionInfos))
 	}
 
-	var notFoundIDs []string
-	for _, id := range revisionIDs {
-		if !foundIDs[id] {
-			notFoundIDs = append(notFoundIDs, id)
-		}
-	}
-
-	return revisionInfos, notFoundIDs, nil
+	return revisionInfos, nil
 }
 
 // BatchGetRevisionsByModelIDs 根据模型ID列表批量查询版本ID
@@ -545,12 +555,12 @@ func (r *modelRevisionRepoImpl) BatchDeleteSources(
 	ctx context.Context,
 	tx *gorm.DB,
 	sourceIDs []string,
-) ([]*modelrepoapi.DeleteFailureItem, error) {
+) ([]*domain.DeleteFailureItem, error) {
 	if len(sourceIDs) == 0 {
-		return []*modelrepoapi.DeleteFailureItem{}, nil
+		return []*domain.DeleteFailureItem{}, nil
 	}
 
-	var failures []*modelrepoapi.DeleteFailureItem
+	var failures []*domain.DeleteFailureItem
 	db := tx
 	if db == nil {
 		db = r.db
@@ -561,7 +571,7 @@ func (r *modelRevisionRepoImpl) BatchDeleteSources(
 		// 解析 source ID
 		sourceUUID, parseErr := types.ParseUUID(sourceID)
 		if parseErr != nil {
-			failures = append(failures, &modelrepoapi.DeleteFailureItem{
+			failures = append(failures, &domain.DeleteFailureItem{
 				ID:           sourceID,
 				ErrorMessage: fmt.Sprintf("invalid source ID: %v", parseErr),
 			})
@@ -572,7 +582,7 @@ func (r *modelRevisionRepoImpl) BatchDeleteSources(
 		if deleteErr := db.WithContext(ctx).Table("model_revision_sources").Where("id = ?", sourceUUID).Delete(&struct {
 			ID types.UUID `gorm:"primaryKey"`
 		}{ID: sourceUUID}).Error; deleteErr != nil {
-			failures = append(failures, &modelrepoapi.DeleteFailureItem{
+			failures = append(failures, &domain.DeleteFailureItem{
 				ID:           sourceID,
 				ErrorMessage: deleteErr.Error(),
 			})
@@ -587,12 +597,12 @@ func (r *modelRevisionRepoImpl) BatchDeleteModelRevisions(
 	ctx context.Context,
 	tx *gorm.DB,
 	revisionIDs []string,
-) ([]*modelrepoapi.DeleteFailureItem, error) {
+) ([]*domain.DeleteFailureItem, error) {
 	if len(revisionIDs) == 0 {
-		return []*modelrepoapi.DeleteFailureItem{}, nil
+		return []*domain.DeleteFailureItem{}, nil
 	}
 
-	var failures []*modelrepoapi.DeleteFailureItem
+	var failures []*domain.DeleteFailureItem
 	db := tx
 	if db == nil {
 		db = r.db
@@ -603,7 +613,7 @@ func (r *modelRevisionRepoImpl) BatchDeleteModelRevisions(
 		// 解析版本ID
 		revisionUUID, parseErr := types.ParseUUID(revisionID)
 		if parseErr != nil {
-			failures = append(failures, &modelrepoapi.DeleteFailureItem{
+			failures = append(failures, &domain.DeleteFailureItem{
 				ID:           revisionID,
 				ErrorMessage: fmt.Sprintf("invalid revision ID: %v", parseErr),
 			})
@@ -612,7 +622,7 @@ func (r *modelRevisionRepoImpl) BatchDeleteModelRevisions(
 
 		// 调用单个删除方法
 		if deleteErr := r.DeleteModelRevision(ctx, db, &revisionUUID); deleteErr != nil {
-			failures = append(failures, &modelrepoapi.DeleteFailureItem{
+			failures = append(failures, &domain.DeleteFailureItem{
 				ID:           revisionID,
 				ErrorMessage: deleteErr.Error(),
 			})
@@ -643,4 +653,153 @@ func (r *modelRevisionRepoImpl) GetModelRevisionStates(
 	}
 
 	return revisionStates, nil
+}
+
+// GetModelIDsByRevisionIDs 根据版本ID列表获取对应的模型ID列表
+func (r *modelRevisionRepoImpl) GetModelIDsByRevisionIDs(
+	ctx context.Context,
+	db *gorm.DB,
+	revisionIDs []string,
+) ([]types.UUID, error) {
+	if len(revisionIDs) == 0 {
+		return []types.UUID{}, nil
+	}
+
+	// 解析版本ID为UUID
+	revisionUUIDs := make([]types.UUID, 0, len(revisionIDs))
+	for _, revisionID := range revisionIDs {
+		revisionUUID, err := types.ParseUUID(revisionID)
+		if err != nil {
+			return nil, fmt.Errorf("invalid revision id format: %s, error: %w", revisionID, err)
+		}
+		revisionUUIDs = append(revisionUUIDs, revisionUUID)
+	}
+
+	// 构建查询条件
+	query := db.WithContext(ctx).
+		Model(&domain.ModelRevisionEntity{}).
+		Select("DISTINCT model_id").
+		Where("id IN ?", revisionUUIDs)
+
+	var modelIDs []types.UUID
+	if err := query.Pluck("model_id", &modelIDs).Error; err != nil {
+		return nil, fmt.Errorf("failed to get model IDs for revisions: %w", err)
+	}
+
+	// 验证是否所有版本都找到了对应的模型
+	// 由于使用了DISTINCT，模型ID数量可能少于版本ID数量（同一模型的多个版本）
+	// 但我们需要确保所有版本都存在，所以先查询所有版本对应的模型ID（不使用DISTINCT）
+	var allModelIDs []types.UUID
+	allQuery := db.WithContext(ctx).
+		Model(&domain.ModelRevisionEntity{}).
+		Select("model_id").
+		Where("id IN ?", revisionUUIDs)
+
+	if err := allQuery.Pluck("model_id", &allModelIDs).Error; err != nil {
+		return nil, fmt.Errorf("failed to verify all revisions exist: %w", err)
+	}
+
+	// 验证所有版本都存在（数量应该相等）
+	if len(allModelIDs) != len(revisionUUIDs) {
+		return nil, fmt.Errorf(
+			"some revisions not found: expected %d, got %d model IDs",
+			len(revisionUUIDs),
+			len(allModelIDs),
+		)
+	}
+
+	return modelIDs, nil
+}
+
+// GetModelInfosInGroupByRevisionIDs 根据版本ID列表获取按OwnerType分类的模型信息
+func (r *modelRevisionRepoImpl) GetModelInfosInGroupByRevisionIDs(
+	ctx context.Context,
+	db *gorm.DB,
+	revisionIDs []string,
+) (*domain.ModelInfosByOwnerType, error) {
+	if len(revisionIDs) == 0 {
+		return &domain.ModelInfosByOwnerType{
+			UserModels:         []domain.ModelOwnershipInfo{},
+			ProjectModels:      []domain.ModelOwnershipInfo{},
+			OrganizationModels: []domain.ModelOwnershipInfo{},
+			PlatformModels:     []domain.ModelOwnershipInfo{},
+		}, nil
+	}
+
+	revisionUUIDs := make([]types.UUID, 0, len(revisionIDs))
+	for _, revisionID := range revisionIDs {
+		revisionUUID, err := types.ParseUUID(revisionID)
+		if err != nil {
+			return nil, fmt.Errorf("invalid revision id format: %s, error: %w", revisionID, err)
+		}
+		revisionUUIDs = append(revisionUUIDs, revisionUUID)
+	}
+
+	// 查询版本对应的模型信息，包括模型ID、组织ID、项目ID、所有者ID和所有者类型
+	var results []struct {
+		ModelID   types.UUID  `gorm:"column:model_id"`
+		OrgID     *types.UUID `gorm:"column:org_id"`
+		ProjectID *types.UUID `gorm:"column:project_id"`
+		OwnerID   *int64      `gorm:"column:owner_id"`
+		OwnerType int32       `gorm:"column:owner_type"`
+	}
+
+	query := db.WithContext(ctx).
+		Table("model_revisions mr").
+		Select(`
+			mr.model_id,
+			m.organization_id as org_id,
+			m.project_id,
+			m.owner_id,
+			m.owner_type
+		`).
+		Joins("LEFT JOIN models m ON mr.model_id = m.id").
+		Where("mr.id IN ?", revisionUUIDs)
+
+	if err := query.Find(&results).Error; err != nil {
+		return nil, fmt.Errorf("failed to get model infos for revisions: %w", err)
+	}
+
+	// 验证所有版本都存在
+	if len(results) != len(revisionUUIDs) {
+		return nil, fmt.Errorf(
+			"some revisions not found: expected %d, got %d model infos",
+			len(revisionUUIDs),
+			len(results),
+		)
+	}
+
+	// 按OwnerType分类
+	result := &domain.ModelInfosByOwnerType{
+		UserModels:         []domain.ModelOwnershipInfo{},
+		ProjectModels:      []domain.ModelOwnershipInfo{},
+		OrganizationModels: []domain.ModelOwnershipInfo{},
+		PlatformModels:     []domain.ModelOwnershipInfo{},
+	}
+
+	for _, row := range results {
+		modelInfo := domain.ModelOwnershipInfo{
+			ModelID:   row.ModelID,
+			OrgID:     row.OrgID,
+			ProjectID: row.ProjectID,
+			OwnerID:   row.OwnerID,
+		}
+
+		switch types.OwnerType(row.OwnerType) {
+		case types.OwnerTypeUser:
+			result.UserModels = append(result.UserModels, modelInfo)
+		case types.OwnerTypeProject:
+			result.ProjectModels = append(result.ProjectModels, modelInfo)
+		case types.OwnerTypeOrganization:
+			result.OrganizationModels = append(result.OrganizationModels, modelInfo)
+		case types.OwnerTypePlatform:
+			result.PlatformModels = append(result.PlatformModels, modelInfo)
+		default:
+			// 未知的OwnerType，记录警告但继续处理
+			// 可以考虑将其归类到用户模型中
+			result.UserModels = append(result.UserModels, modelInfo)
+		}
+	}
+
+	return result, nil
 }

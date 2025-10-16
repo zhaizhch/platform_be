@@ -338,58 +338,56 @@ func TestModelMapper_ConvertSpecsJSON(t *testing.T) {
 	}{
 		{
 			name:         "LLM model specs",
-			specsJSON:    `{"LlmContextLength": 32768, "LlmModelFamily": "Qwen", "Is_infer_model": true}`,
-			expectedType: "LLMSpecs",
+			specsJSON:    `{"max_context_length": 32768, "model_family": "Qwen", "support_thinking": true}`,
+			expectedType: "LLM",
 			expectedFields: map[string]interface{}{
-				"LlmContextLength": float64(32768),
-				"LlmModelFamily":   "Qwen",
-				"Is_infer_model":   true,
+				"max_context_length": float64(32768),
+				"model_family":       "Qwen",
+				"support_thinking":   true,
+			},
+		},
+		{
+			name:         "MLLM model specs (using LLM parameters)",
+			specsJSON:    `{"max_context_length": 16384, "model_family": "GPT-4V", "support_thinking": true}`,
+			expectedType: "LLM",
+			expectedFields: map[string]interface{}{
+				"max_context_length": float64(16384),
+				"model_family":       "GPT-4V",
+				"support_thinking":   true,
 			},
 		},
 		{
 			name:         "Embedding model specs",
-			specsJSON:    `{"EmbeddingDimensions": 1024, "EmbeddingTokens": 8192}`,
-			expectedType: "EmbeddingSpecs",
+			specsJSON:    `{"embedding_dimensions": 1024, "embedding_tokens": 8192}`,
+			expectedType: "Embedding",
 			expectedFields: map[string]interface{}{
-				"EmbeddingDimensions": float64(1024),
-				"EmbeddingTokens":     float64(8192),
+				"embedding_dimensions": float64(1024),
+				"embedding_tokens":     float64(8192),
 			},
 		},
 		{
-			name:         "Image model specs",
-			specsJSON:    `{"ImageModel": "ViT", "MaxImageSize": 224, "PatchSize": 16}`,
-			expectedType: "OtherSpecs",
-			expectedFields: map[string]interface{}{
-				"ImageModel":   "ViT",
-				"MaxImageSize": float64(224),
-				"PatchSize":    float64(16),
-			},
+			name:           "Image model specs - 不再支持OtherSpecs",
+			specsJSON:      `{"ImageModel": "ViT", "MaxImageSize": 224, "PatchSize": 16}`,
+			expectedType:   "None",
+			expectedFields: nil,
 		},
 		{
-			name:         "Audio model specs",
-			specsJSON:    `{"AudioModel": "Whisper", "MaxAudioLength": 30, "SupportedLanguages": 99}`,
-			expectedType: "OtherSpecs",
-			expectedFields: map[string]interface{}{
-				"AudioModel":         "Whisper",
-				"MaxAudioLength":     float64(30),
-				"SupportedLanguages": float64(99),
-			},
+			name:           "Audio model specs - 不再支持OtherSpecs",
+			specsJSON:      `{"AudioModel": "Whisper", "MaxAudioLength": 30, "SupportedLanguages": 99}`,
+			expectedType:   "None",
+			expectedFields: nil,
 		},
 		{
-			name:         "Custom model specs",
-			specsJSON:    `{"CustomField1": "value1", "CustomField2": 123, "CustomField3": true}`,
-			expectedType: "OtherSpecs",
-			expectedFields: map[string]interface{}{
-				"CustomField1": "value1",
-				"CustomField2": float64(123),
-				"CustomField3": true,
-			},
+			name:           "Custom model specs - 不再支持OtherSpecs",
+			specsJSON:      `{"CustomField1": "value1", "CustomField2": 123, "CustomField3": true}`,
+			expectedType:   "None",
+			expectedFields: nil,
 		},
 		{
-			name:           "Empty specs",
+			name:           "Empty specs - 不再支持OtherSpecs",
 			specsJSON:      `{}`,
-			expectedType:   "OtherSpecs",
-			expectedFields: map[string]interface{}{},
+			expectedType:   "None",
+			expectedFields: nil,
 		},
 	}
 
@@ -421,25 +419,43 @@ func TestModelMapper_ConvertSpecsJSON(t *testing.T) {
 			require.NotNil(t, apiModel.Specs)
 
 			switch tt.expectedType {
-			case "LLMSpecs":
-				require.NotNil(t, apiModel.Specs.LLMSpecs)
-				assert.Equal(t, int32(tt.expectedFields["LlmContextLength"].(float64)), apiModel.Specs.LLMSpecs.MaxContextLength)
-				assert.Equal(t, tt.expectedFields["LlmModelFamily"], apiModel.Specs.LLMSpecs.ModelFamily)
-				assert.Nil(t, apiModel.Specs.EmbeddingSpecs)
-				assert.Nil(t, apiModel.Specs.OtherSpecs)
+			case "LLM":
+				require.NotNil(t, apiModel.Specs)
+				assert.Equal(
+					t,
+					int32(tt.expectedFields["max_context_length"].(float64)),
+					apiModel.Specs.MaxContextLength,
+				)
+				assert.Equal(t, tt.expectedFields["model_family"], apiModel.Specs.ModelFamily)
+				assert.Equal(t, tt.expectedFields["support_thinking"], apiModel.Specs.SupportThinking)
+				// 验证Embedding字段为空
+				assert.Equal(t, int32(0), apiModel.Specs.EmbeddingDimensions)
+				assert.Equal(t, int32(0), apiModel.Specs.EmbeddingTokens)
 
-			case "EmbeddingSpecs":
-				require.NotNil(t, apiModel.Specs.EmbeddingSpecs)
-				assert.Equal(t, int32(tt.expectedFields["EmbeddingDimensions"].(float64)), apiModel.Specs.EmbeddingSpecs.EmbeddingDimensions)
-				assert.Equal(t, int32(tt.expectedFields["EmbeddingTokens"].(float64)), apiModel.Specs.EmbeddingSpecs.EmbeddingTokens)
-				assert.Nil(t, apiModel.Specs.LLMSpecs)
-				assert.Nil(t, apiModel.Specs.OtherSpecs)
+			case "Embedding":
+				require.NotNil(t, apiModel.Specs)
+				assert.Equal(
+					t,
+					int32(tt.expectedFields["embedding_dimensions"].(float64)),
+					apiModel.Specs.EmbeddingDimensions,
+				)
+				assert.Equal(
+					t,
+					int32(tt.expectedFields["embedding_tokens"].(float64)),
+					apiModel.Specs.EmbeddingTokens,
+				)
+				// 验证LLM字段为空
+				assert.Equal(t, int32(0), apiModel.Specs.MaxContextLength)
+				assert.Equal(t, "", apiModel.Specs.ModelFamily)
+				assert.Equal(t, false, apiModel.Specs.SupportThinking)
 
-			case "OtherSpecs":
-				require.NotNil(t, apiModel.Specs.OtherSpecs)
-				assert.Equal(t, tt.expectedFields, apiModel.Specs.OtherSpecs)
-				assert.Nil(t, apiModel.Specs.LLMSpecs)
-				assert.Nil(t, apiModel.Specs.EmbeddingSpecs)
+			case "None":
+				// 不再支持OtherSpecs，所有字段都应该为空值
+				assert.Equal(t, int32(0), apiModel.Specs.MaxContextLength)
+				assert.Equal(t, "", apiModel.Specs.ModelFamily)
+				assert.Equal(t, false, apiModel.Specs.SupportThinking)
+				assert.Equal(t, int32(0), apiModel.Specs.EmbeddingDimensions)
+				assert.Equal(t, int32(0), apiModel.Specs.EmbeddingTokens)
 			}
 		})
 	}

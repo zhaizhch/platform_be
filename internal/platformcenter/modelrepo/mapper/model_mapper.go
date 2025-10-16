@@ -320,82 +320,25 @@ func (m *ModelMapper) convertSpecsJSON(
 	if len(entity.Specs) > 0 {
 		logger.Debugw("Unmarshaling specs JSON", "specs_data", string(entity.Specs))
 
-		// 首先尝试解析为通用map
-		var rawSpecs map[string]interface{}
-		if err := json.Unmarshal(entity.Specs, &rawSpecs); err != nil {
-			logger.Errorw("Failed to unmarshal specs JSON as map", "error", err, "specs_data", string(entity.Specs))
+		// 首先解析为Domain层的ModelSpecs结构
+		var domainSpecs domain.ModelSpecs
+		if err := json.Unmarshal(entity.Specs, &domainSpecs); err != nil {
+			logger.Errorw(
+				"Failed to unmarshal specs JSON to domain structure",
+				"error",
+				err,
+				"specs_data",
+				string(entity.Specs),
+			)
 			return err
 		}
 
-		// 创建ModelSpecs结构
-		specs := api.ModelSpecs{}
+		// 使用SpecsConverter进行结构化转换
+		specsConverter := NewSpecsConverter()
+		apiSpecs := specsConverter.DomainToAPI(&domainSpecs)
 
-		// 检查是否为LLM规格（需要关键字段）
-		if hasLLMKey := rawSpecs["LlmContextLength"]; hasLLMKey != nil {
-			llmSpecs := &api.LLMSpecs{}
-			hasValidLLM := false
-
-			// 安全转换并验证MaxContextLength
-			if contextLength, ok := rawSpecs["LlmContextLength"].(float64); ok && contextLength > 0 {
-				if contextLength <= 2147483647 { // int32最大值
-					llmSpecs.MaxContextLength = int32(contextLength)
-					hasValidLLM = true
-				}
-			}
-
-			// 安全转换ModelFamily
-			if modelFamily, ok := rawSpecs["LlmModelFamily"].(string); ok && modelFamily != "" {
-				llmSpecs.ModelFamily = modelFamily
-			}
-
-			// 注意：Is_infer_model 和 SupportThinking 是不同的概念
-			// 这里应该根据实际业务需求决定映射关系
-			if supportThinking, ok := rawSpecs["SupportThinking"].(bool); ok {
-				llmSpecs.SupportThinking = supportThinking
-			} else if isInferModel, ok := rawSpecs["Is_infer_model"].(bool); ok {
-				// 临时映射，但应该明确业务含义
-				llmSpecs.SupportThinking = isInferModel
-			}
-
-			// 只有包含有效数据时才设置LLMSpecs
-			if hasValidLLM {
-				specs.LLMSpecs = llmSpecs
-			}
-		}
-
-		// 检查是否为Embedding规格（需要关键字段）
-		if hasEmbeddingKey := rawSpecs["EmbeddingDimensions"]; hasEmbeddingKey != nil {
-			embeddingSpecs := &api.EmbeddingSpecs{}
-			hasValidEmbedding := false
-
-			// 安全转换并验证EmbeddingDimensions
-			if dimensions, ok := rawSpecs["EmbeddingDimensions"].(float64); ok && dimensions > 0 {
-				if dimensions <= 2147483647 { // int32最大值
-					embeddingSpecs.EmbeddingDimensions = int32(dimensions)
-					hasValidEmbedding = true
-				}
-			}
-
-			// 安全转换EmbeddingTokens
-			if tokens, ok := rawSpecs["EmbeddingTokens"].(float64); ok && tokens > 0 {
-				if tokens <= 2147483647 { // int32最大值
-					embeddingSpecs.EmbeddingTokens = int32(tokens)
-				}
-			}
-
-			// 只有包含有效数据时才设置EmbeddingSpecs
-			if hasValidEmbedding {
-				specs.EmbeddingSpecs = embeddingSpecs
-			}
-		}
-
-		// 如果既不是有效的LLM也不是有效的Embedding规格，存储为其他规格
-		if specs.LLMSpecs == nil && specs.EmbeddingSpecs == nil {
-			specs.OtherSpecs = rawSpecs
-		}
-
-		logger.Debug("Successfully unmarshaled specs")
-		apiModel.Specs = &specs
+		logger.Debug("Successfully converted specs using SpecsConverter")
+		apiModel.Specs = apiSpecs
 	} else {
 		logger.Debug("No specs data found")
 	}

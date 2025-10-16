@@ -110,19 +110,6 @@ const (
 	RevisionStateDeleting RevisionState = "DELETING"
 )
 
-// LLMSpecs 大语言模型规格
-type LLMSpecs struct {
-	MaxContextLength int32  `json:"max_context_length"` // 上下文窗口大小
-	ModelFamily      string `json:"model_family"`       // 模型架构系列
-	SupportThinking  bool   `json:"support_thinking"`   // 是否支持思维链推理
-}
-
-// EmbeddingSpecs 嵌入模型规格
-type EmbeddingSpecs struct {
-	EmbeddingDimensions int32 `json:"embedding_dimensions"` // 嵌入向量维度
-	EmbeddingTokens     int32 `json:"embedding_tokens"`     // 支持的最大token数量
-}
-
 // RevisionSourceStatus 版本源状态枚举
 type RevisionSourceStatus string
 
@@ -136,14 +123,6 @@ const (
 	// RevisionSourceStatusDeleting 正在删除状态
 	RevisionSourceStatusDeleting RevisionSourceStatus = "Deleting"
 )
-
-// ModelSpecs 模型规格信息
-type ModelSpecs struct {
-	LLMSpecs       *LLMSpecs       `json:"llm_specs,omitempty"`
-	EmbeddingSpecs *EmbeddingSpecs `json:"embedding_specs,omitempty"`
-	// 其他类型的模型规格，使用通用map存储
-	OtherSpecs map[string]interface{} `json:"other_specs,omitempty"`
-}
 
 // Location 表示请求的定位级别
 type Location string

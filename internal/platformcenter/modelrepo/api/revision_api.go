@@ -1,6 +1,7 @@
 package api
 
 import (
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 )
 
@@ -81,38 +82,23 @@ type RedownloadRevisionRequest struct {
 	ModelRevisionIdentifier
 }
 
-// ModelRevisionQuotaUsage 模型版本配额占用情况
-type ModelRevisionQuotaUsage struct {
-	RevisionID     string `json:"revision_id"`     // 版本ID
-	ModelID        string `json:"model_id"`        // 模型ID
-	OrganizationID string `json:"organization_id"` // 组织ID（如果有）
-	ProjectID      string `json:"project_id"`      // 项目ID（如果有）
-	OwnerID        string `json:"owner_id"`        // 拥有者ID（如果有）
-	OwnerType      string `json:"owner_type"`      // 拥有者类型
-	TotalSize      int64  `json:"total_size"`      // 总大小（字节）
-}
+// 使用 domain 层的统一定义，避免重复定义
+// ModelRevisionQuotaUsage 现在在 domain 层定义
 
 // BatchGetModelRevisionQuotaUsagesResponse 获取模型版本配额占用情况的响应
+// API层定义，用于业务逻辑层的响应
 type BatchGetModelRevisionQuotaUsagesResponse struct {
-	QuotaUsages []*ModelRevisionQuotaUsage `json:"quota_usages"` // 配额占用情况列表
+	QuotaUsages []*domain.ModelRevisionQuotaUsage `json:"quota_usages"` // 配额占用情况列表
 }
 
-// BatchGetModelRevisionInfoRequest 批量查询模型版本信息请求
-type BatchGetModelRevisionInfoRequest struct {
-	RevisionIDs []string `json:"revision_ids" validate:"required,min=1,max=100"`
+// BatchPreCheckRevisionInfoRequest 批量查询模型版本信息请求
+type BatchPreCheckRevisionInfoRequest struct {
+	RevisionIDs  []string `json:"revision_ids"  validate:"required,min=1,max=100"`
+	IncludeModel bool     `json:"include_model"` // 是否包含模型信息
 }
 
-// BatchGetModelRevisionInfoResponse 批量查询模型版本信息响应
-type BatchGetModelRevisionInfoResponse struct {
-	RevisionInfos []*ModelRevisionInfo `json:"revision_infos"` // 版本信息列表
-	NotFoundIDs   []string             `json:"not_found_ids"`  // 未找到的版本ID列表
-}
-
-// ModelRevisionInfo 模型版本信息（批量查询返回的详细信息）
-type ModelRevisionInfo struct {
-	RevisionID    string `json:"revision_id"`     // 版本ID
-	ModelID       string `json:"model_id"`        // 模型ID
-	FileMountPath string `json:"file_mount_path"` // 文件挂载路径
-	State         string `json:"state"`           // 版本状态
-	SourceName    string `json:"source_name"`     // 源名称（source_model_id 或 upload_model_id）
+// BatchPreCheckRevisionInfoResponse 批量查询模型版本信息响应
+type BatchPreCheckRevisionInfoResponse struct {
+	RevisionInfos []*domain.ModelRevisionInfo `json:"revision_infos"` // 版本信息列表
+	Success       bool                        `json:"success"`        // 查询是否成功
 }

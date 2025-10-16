@@ -7,7 +7,6 @@ import (
 	"context"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
 
 	"gorm.io/gorm"
@@ -135,13 +134,13 @@ type ModelRepo interface {
 	//   - tx: 数据库连接或事务实例
 	//   - modelIDs: 要删除的模型ID列表
 	// 返回:
-	//   - []*api.DeleteFailureItem: 删除失败的模型详情列表
+	//   - []*domain.DeleteFailureItem: 删除失败的模型详情列表
 	//   - error: 批量删除失败时的错误信息
 	BatchDeleteModels(
 		ctx context.Context,
 		tx *gorm.DB,
 		modelIDs []string,
-	) ([]*api.DeleteFailureItem, error)
+	) ([]*domain.DeleteFailureItem, error)
 
 	// BatchMarkModelsAsState 批量标记模型状态
 	// 在事务中批量更新指定模型的状态
@@ -151,14 +150,14 @@ type ModelRepo interface {
 	//   - modelIDs: 要更新状态的模型ID列表
 	//   - state: 目标状态
 	// 返回:
-	//   - []*api.DeleteFailureItem: 更新失败的模型详情列表
+	//   - []*domain.DeleteFailureItem: 更新失败的模型详情列表
 	//   - error: 批量更新失败时的错误信息
 	BatchMarkModelsAsState(
 		ctx context.Context,
 		tx *gorm.DB,
 		modelIDs []string,
 		state types.ModelState,
-	) ([]*api.DeleteFailureItem, error)
+	) ([]*domain.DeleteFailureItem, error)
 
 	// UpdateModelState 更新单个模型状态
 	// 在事务中更新指定模型的状态

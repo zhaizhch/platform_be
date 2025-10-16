@@ -39,7 +39,7 @@ Qwen2.5-7B-Instruct是阿里云开发的多语言大语言模型',  -- readme
     NULL,                                     -- deleted_at
     'HUGGINGFACE',              -- source_website
     'Qwen/Qwen2.5-7B-Instruct',             -- source_model_id
-    '{"LlmContextLength": 32768, "LlmModelFamily": "Qwen", "Is_infer_model": true}'::JSONB,    -- specs
+    '{"max_context_length": 32768, "model_family": "Qwen", "support_thinking": true}'::JSONB,    -- specs
     '{"input_example": [{"role": "user", "content": "\u8bf7\u4ecb\u7ecd\u4e00\u4e0b\u8fd9\u4e2a\u6a21\u578b\u7684\u529f\u80fd"}], "tags": ["test", "demo", "production-ready"], "version": "v1.0.0", "author": "Platform Team", "created_date": "2024-01-01"}'::JSONB  -- extra_info
 ),
 
@@ -69,7 +69,7 @@ BGE-M3是多语言文本向量化模型',  -- readme
     NULL,                                     -- deleted_at
     'HUGGINGFACE',              -- source_website
     'BAAI/bge-m3',             -- source_model_id
-    '{"EmbeddingDimensions": 1024, "EmbeddingTokens": 8192}'::JSONB,    -- specs
+    '{"embedding_dimensions": 1024, "embedding_tokens": 8192}'::JSONB,    -- specs
     '{"input_example": [{"role": "user", "content": "\u8bf7\u4ecb\u7ecd\u4e00\u4e0b\u8fd9\u4e2a\u6a21\u578b\u7684\u529f\u80fd"}], "tags": ["test", "demo", "production-ready"], "version": "v1.0.0", "author": "Platform Team", "created_date": "2024-01-01"}'::JSONB  -- extra_info
 ),
 
@@ -120,7 +120,7 @@ Apache-2.0
     NULL,                                     -- deleted_at
     'HUGGINGFACE',              -- source_website
     'BAAI/bge-reranker-v2-m3',             -- source_model_id
-    '{"MaxSequenceLength": 4096, "ScoreRange": [0, 1]}'::JSONB,    -- specs
+    '{}'::JSONB,    -- specs (RERANK类型不再支持specs)
     '{"input_example": [{"role": "user", "content": "\u8bf7\u4ecb\u7ecd\u4e00\u4e0b\u8fd9\u4e2a\u6a21\u578b\u7684\u529f\u80fd"}], "tags": ["test", "demo", "production-ready"], "version": "v1.0.0", "author": "Platform Team", "created_date": "2024-01-01"}'::JSONB  -- extra_info
 ),
 
@@ -150,7 +150,7 @@ Qwen-VL-7B-Instruct是多模态大语言模型',  -- readme
     NULL,                                     -- deleted_at
     'HUGGINGFACE',              -- source_website
     'Qwen/Qwen-VL-7B-Instruct',             -- source_model_id
-    '{"VisionModel": "CLIP", "LanguageModel": "Qwen", "MaxImageSize": 1024}'::JSONB,    -- specs
+    '{"max_context_length": 8192, "model_family": "Qwen-VL", "support_thinking": true}'::JSONB,    -- specs
     '{"input_example": [{"role": "user", "content": "\u8bf7\u4ecb\u7ecd\u4e00\u4e0b\u8fd9\u4e2a\u6a21\u578b\u7684\u529f\u80fd"}], "tags": ["test", "demo", "production-ready"], "version": "v1.0.0", "author": "Platform Team", "created_date": "2024-01-01"}'::JSONB  -- extra_info
 ),
 
@@ -180,7 +180,7 @@ Mixtral-8x7B-Instruct是专家混合模型',  -- readme
     NULL,                                     -- deleted_at
     'HUGGINGFACE',              -- source_website
     'mistralai/Mixtral-8x7B-Instruct-v0.1',             -- source_model_id
-    '{"NumExperts": 8, "TopK": 2, "ExpertCapacity": 1000}'::JSONB,    -- specs
+    '{"max_context_length": 32768, "model_family": "Mixtral", "support_thinking": false}'::JSONB,    -- specs
     '{"input_example": [{"role": "user", "content": "\u8bf7\u4ecb\u7ecd\u4e00\u4e0b\u8fd9\u4e2a\u6a21\u578b\u7684\u529f\u80fd"}], "tags": ["test", "demo", "production-ready"], "version": "v1.0.0", "author": "Platform Team", "created_date": "2024-01-01"}'::JSONB  -- extra_info
 ),
 
@@ -231,7 +231,7 @@ Apache-2.0
     NULL,                                     -- deleted_at
     'MODELSCOPE',              -- source_website
     'ZhipuAI/chatglm3-6b',             -- source_model_id
-    '{"LlmContextLength": 8192, "LlmModelFamily": "ChatGLM", "Is_infer_model": true}'::JSONB,    -- specs
+    '{"max_context_length": 8192, "model_family": "ChatGLM", "support_thinking": true}'::JSONB,    -- specs
     '{"input_example": [{"role": "user", "content": "\u8bf7\u4ecb\u7ecd\u4e00\u4e0b\u8fd9\u4e2a\u6a21\u578b\u7684\u529f\u80fd"}], "tags": ["test", "demo", "production-ready"], "version": "v1.0.0", "author": "Platform Team", "created_date": "2024-01-01"}'::JSONB  -- extra_info
 ),
 
@@ -282,7 +282,7 @@ Apache-2.0
     NULL,                                     -- deleted_at
     'MODELSCOPE',              -- source_website
     'BAAI/bge-large-zh-v1.5',             -- source_model_id
-    '{"EmbeddingDimensions": 1024, "EmbeddingTokens": 512}'::JSONB,    -- specs
+    '{"embedding_dimensions": 1024, "embedding_tokens": 512}'::JSONB,    -- specs
     '{"input_example": [{"role": "user", "content": "\u8bf7\u4ecb\u7ecd\u4e00\u4e0b\u8fd9\u4e2a\u6a21\u578b\u7684\u529f\u80fd"}], "tags": ["test", "demo", "production-ready"], "version": "v1.0.0", "author": "Platform Team", "created_date": "2024-01-01"}'::JSONB  -- extra_info
 ),
 
@@ -333,7 +333,7 @@ Apache-2.0
     NULL,                                     -- deleted_at
     'HUGGINGFACE',              -- source_website
     'codellama/CodeLlama-7b-Python-hf',             -- source_model_id
-    '{"LlmContextLength": 16384, "LlmModelFamily": "CodeLlama", "Is_infer_model": true}'::JSONB,    -- specs
+    '{"max_context_length": 16384, "model_family": "CodeLlama", "support_thinking": true}'::JSONB,    -- specs
     '{"input_example": [{"role": "user", "content": "\u8bf7\u4ecb\u7ecd\u4e00\u4e0b\u8fd9\u4e2a\u6a21\u578b\u7684\u529f\u80fd"}], "tags": ["test", "demo", "production-ready"], "version": "v1.0.0", "author": "Platform Team", "created_date": "2024-01-01"}'::JSONB  -- extra_info
 ),
 
@@ -384,7 +384,7 @@ Apache-2.0
     NULL,                                     -- deleted_at
     'HUGGINGFACE',              -- source_website
     'openai/whisper-large-v3',             -- source_model_id
-    '{"AudioModel": "Whisper", "MaxAudioLength": 30, "SupportedLanguages": 99}'::JSONB,    -- specs
+    '{"max_context_length": 448, "model_family": "Whisper", "support_thinking": false}'::JSONB,    -- specs
     '{"input_example": [{"role": "user", "content": "\u8bf7\u4ecb\u7ecd\u4e00\u4e0b\u8fd9\u4e2a\u6a21\u578b\u7684\u529f\u80fd"}], "tags": ["test", "demo", "production-ready"], "version": "v1.0.0", "author": "Platform Team", "created_date": "2024-01-01"}'::JSONB  -- extra_info
 ),
 
@@ -435,7 +435,7 @@ Apache-2.0
     NULL,                                     -- deleted_at
     'HUGGINGFACE',              -- source_website
     'meta-llama/Llama-2-7b-chat-hf',             -- source_model_id
-    '{"LlmContextLength": 4096, "LlmModelFamily": "Llama", "Is_infer_model": true}'::JSONB,    -- specs
+    '{"max_context_length": 4096, "model_family": "Llama", "support_thinking": true}'::JSONB,    -- specs
     '{"input_example": [{"role": "user", "content": "\u8bf7\u4ecb\u7ecd\u4e00\u4e0b\u8fd9\u4e2a\u6a21\u578b\u7684\u529f\u80fd"}], "tags": ["test", "demo", "production-ready"], "version": "v1.0.0", "author": "Platform Team", "created_date": "2024-01-01"}'::JSONB  -- extra_info
 ),
 
@@ -486,7 +486,7 @@ Apache-2.0
     NULL,                                     -- deleted_at
     'HUGGINGFACE',              -- source_website
     'runwayml/stable-diffusion-v1-5',             -- source_model_id
-    '{"ImageModel": "StableDiffusion", "MaxImageSize": 512, "Steps": 50}'::JSONB,    -- specs
+    '{"max_context_length": 77, "model_family": "StableDiffusion", "support_thinking": false}'::JSONB,    -- specs
     '{"input_example": [{"role": "user", "content": "\u8bf7\u4ecb\u7ecd\u4e00\u4e0b\u8fd9\u4e2a\u6a21\u578b\u7684\u529f\u80fd"}], "tags": ["test", "demo", "production-ready"], "version": "v1.0.0", "author": "Platform Team", "created_date": "2024-01-01"}'::JSONB  -- extra_info
 ),
 
@@ -537,7 +537,7 @@ Apache-2.0
     NULL,                                     -- deleted_at
     'HUGGINGFACE',              -- source_website
     'gpt2-large',             -- source_model_id
-    '{"LlmContextLength": 1024, "LlmModelFamily": "GPT", "Is_infer_model": true}'::JSONB,    -- specs
+    '{"max_context_length": 1024, "model_family": "GPT", "support_thinking": true}'::JSONB,    -- specs
     '{"input_example": [{"role": "user", "content": "\u8bf7\u4ecb\u7ecd\u4e00\u4e0b\u8fd9\u4e2a\u6a21\u578b\u7684\u529f\u80fd"}], "tags": ["test", "demo", "production-ready"], "version": "v1.0.0", "author": "Platform Team", "created_date": "2024-01-01"}'::JSONB  -- extra_info
 ),
 
@@ -588,7 +588,7 @@ Apache-2.0
     NULL,                                     -- deleted_at
     'HUGGINGFACE',              -- source_website
     'bert-large-uncased',             -- source_model_id
-    '{"EmbeddingDimensions": 1024, "EmbeddingTokens": 512}'::JSONB,    -- specs
+    '{"embedding_dimensions": 1024, "embedding_tokens": 512}'::JSONB,    -- specs
     '{"input_example": [{"role": "user", "content": "\u8bf7\u4ecb\u7ecd\u4e00\u4e0b\u8fd9\u4e2a\u6a21\u578b\u7684\u529f\u80fd"}], "tags": ["test", "demo", "production-ready"], "version": "v1.0.0", "author": "Platform Team", "created_date": "2024-01-01"}'::JSONB  -- extra_info
 )
 ON CONFLICT (id) DO NOTHING;
@@ -1489,7 +1489,7 @@ INSERT INTO models (
     NULL,  -- deleted_at
     'HUGGINGFACE',              -- source_website
     'openai/gpt-4o-mini',             -- source_model_id
-    '{"LlmContextLength": 128000, "LlmModelFamily": "GPT", "Is_infer_model": true}'::JSONB,    -- specs
+    '{"max_context_length": 128000, "model_family": "GPT", "support_thinking": true}'::JSONB,    -- specs
     '{"tags": ["shared", "test"], "version": "v1.0.0", "author": "Platform Team", "created_date": "2024-01-01"}'::JSONB  -- extra_info
 ),
 
@@ -1518,7 +1518,7 @@ INSERT INTO models (
     NULL,  -- deleted_at
     'HUGGINGFACE',              -- source_website
     'anthropic/claude-3-haiku',             -- source_model_id
-    '{"LlmContextLength": 200000, "LlmModelFamily": "Claude", "Is_infer_model": true}'::JSONB,    -- specs
+    '{"max_context_length": 200000, "model_family": "Claude", "support_thinking": true}'::JSONB,    -- specs
     '{"tags": ["shared", "test"], "version": "v1.0.0", "author": "Platform Team", "created_date": "2024-01-01"}'::JSONB  -- extra_info
 ),
 
@@ -1547,7 +1547,7 @@ INSERT INTO models (
     NULL,  -- deleted_at
     'HUGGINGFACE',              -- source_website
     'microsoft/resnet-50',             -- source_model_id
-    '{"ImageModel": "ResNet", "MaxImageSize": 224, "Classes": 1000}'::JSONB,    -- specs
+    '{"max_context_length": 224, "model_family": "ResNet", "support_thinking": false}'::JSONB,    -- specs
     '{"tags": ["shared", "test"], "version": "v1.0.0", "author": "Platform Team", "created_date": "2024-01-01"}'::JSONB  -- extra_info
 ),
 
@@ -1576,7 +1576,7 @@ INSERT INTO models (
     NULL,  -- deleted_at
     'HUGGINGFACE',              -- source_website
     'bert-base-uncased',             -- source_model_id
-    '{"EmbeddingDimensions": 768, "EmbeddingTokens": 512}'::JSONB,    -- specs
+    '{"embedding_dimensions": 768, "embedding_tokens": 512}'::JSONB,    -- specs
     '{"tags": ["shared", "test"], "version": "v1.0.0", "author": "Platform Team", "created_date": "2024-01-01"}'::JSONB  -- extra_info
 ),
 
@@ -1605,7 +1605,7 @@ INSERT INTO models (
     NULL,  -- deleted_at
     'HUGGINGFACE',              -- source_website
     'meta-llama/Llama-3-8b',             -- source_model_id
-    '{"LlmContextLength": 8192, "LlmModelFamily": "Llama", "Is_infer_model": true}'::JSONB,    -- specs
+    '{"max_context_length": 8192, "model_family": "Llama", "support_thinking": true}'::JSONB,    -- specs
     '{"tags": ["shared", "test"], "version": "v1.0.0", "author": "Platform Team", "created_date": "2024-01-01"}'::JSONB  -- extra_info
 ),
 
@@ -1634,7 +1634,7 @@ INSERT INTO models (
     NULL,  -- deleted_at
     'HUGGINGFACE',              -- source_website
     'google/vit-base-patch16-224',             -- source_model_id
-    '{"ImageModel": "ViT", "MaxImageSize": 224, "PatchSize": 16}'::JSONB,    -- specs
+    '{"max_context_length": 8192, "model_family": "ViT", "support_thinking": true}'::JSONB,    -- specs
     '{"tags": ["shared", "test"], "version": "v1.0.0", "author": "Platform Team", "created_date": "2024-01-01"}'::JSONB  -- extra_info
 ),
 
@@ -1663,7 +1663,7 @@ INSERT INTO models (
     NULL,  -- deleted_at
     'HUGGINGFACE',              -- source_website
     't5-small',             -- source_model_id
-    '{"LlmContextLength": 512, "LlmModelFamily": "T5", "Is_infer_model": true}'::JSONB,    -- specs
+    '{"max_context_length": 512, "model_family": "T5", "support_thinking": true}'::JSONB,    -- specs
     '{"tags": ["shared", "test"], "version": "v1.0.0", "author": "Platform Team", "created_date": "2024-01-01"}'::JSONB  -- extra_info
 ),
 
@@ -1692,7 +1692,7 @@ INSERT INTO models (
     NULL,  -- deleted_at
     'HUGGINGFACE',              -- source_website
     'distilbert-base-uncased',             -- source_model_id
-    '{"EmbeddingDimensions": 768, "EmbeddingTokens": 512}'::JSONB,    -- specs
+    '{"embedding_dimensions": 768, "embedding_tokens": 512}'::JSONB,    -- specs
     '{"tags": ["shared", "test"], "version": "v1.0.0", "author": "Platform Team", "created_date": "2024-01-01"}'::JSONB  -- extra_info
 )
 ON CONFLICT (id) DO NOTHING;

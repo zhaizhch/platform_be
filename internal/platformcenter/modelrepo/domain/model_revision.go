@@ -52,9 +52,9 @@ type ModelEntity struct {
 	ProjectID      *types.UUID `json:"project_id"      gorm:"type:uuid"` // 所属项目ID，可选
 
 	// 技术信息字段
-	Frameworks  datatypes.JSON `json:"frameworks,omitempty" gorm:"column:frameworks;type:jsonb"` // 支持的算法框架，JSON格式
-	Description *string        `json:"description"          gorm:"type:text"`                    // 模型描述，可选，文本类型
-	Readme      string         `json:"readme"               gorm:"not null;type:text"`           // 模型说明文档，必填，文本类型
+	Frameworks  datatypes.JSON `json:"frameworks"  gorm:"column:frameworks;type:jsonb"` // 支持的算法框架，JSON格式
+	Description *string        `json:"description" gorm:"type:text"`                    // 模型描述，可选，文本类型
+	Readme      string         `json:"readme"      gorm:"not null;type:text"`           // 模型说明文档，必填，文本类型
 
 	// 状态和来源字段
 	State         string  `json:"state"           gorm:"not null;size:50;default:'UNAVAILABLE';check:state IN ('IMPORTING', 'AVAILABLE', 'UNAVAILABLE')"`                // 模型状态，限定枚举值
@@ -231,4 +231,35 @@ type ModelRevisionJobEntity struct {
 // 实现gorm的Tabler接口，指定表名为"model_revision_jobs"
 func (mrj *ModelRevisionJobEntity) TableName() string {
 	return "model_revision_jobs"
+}
+
+// DeleteFailureItem 删除失败项
+type DeleteFailureItem struct {
+	ID           string `json:"id"`
+	ErrorMessage string `json:"error_message"`
+}
+
+// PagingRequest 分页请求参数
+// 用于repo层的分页查询，避免直接依赖api层结构体
+type PagingRequest struct {
+	Page     int32 `json:"page"`      // 页码，从1开始
+	PageSize int32 `json:"page_size"` // 每页大小
+}
+
+// ModelOwnershipInfo 模型所有权信息
+// 包含模型的基本信息和所有权相关信息
+type ModelOwnershipInfo struct {
+	ModelID   types.UUID  `json:"model_id"`   // 模型ID
+	OrgID     *types.UUID `json:"org_id"`     // 组织ID（可为空）
+	ProjectID *types.UUID `json:"project_id"` // 项目ID（可为空）
+	OwnerID   *int64      `json:"owner_id"`   // 所有者ID（可为空）
+}
+
+// ModelInfosByOwnerType 按OwnerType分类的模型信息
+// 用于权限检查和批量操作，将模型按所有权类型分组
+type ModelInfosByOwnerType struct {
+	UserModels         []ModelOwnershipInfo `json:"user_models"`         // 用户模型
+	ProjectModels      []ModelOwnershipInfo `json:"project_models"`      // 项目模型
+	OrganizationModels []ModelOwnershipInfo `json:"organization_models"` // 组织模型
+	PlatformModels     []ModelOwnershipInfo `json:"platform_models"`     // 平台模型
 }

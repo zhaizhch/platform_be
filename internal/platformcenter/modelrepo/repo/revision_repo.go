@@ -6,32 +6,13 @@ import (
 	"context"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
 
 	"gorm.io/gorm"
 )
 
-// ModelRevisionQuotaUsage 模型版本配额占用情况
-// 用于查询和返回模型版本的配额占用信息
-type ModelRevisionQuotaUsage struct {
-	RevisionID     string `json:"revision_id"`     // 版本ID
-	ModelID        string `json:"model_id"`        // 模型ID
-	OrganizationID string `json:"organization_id"` // 组织ID（如果有）
-	ProjectID      string `json:"project_id"`      // 项目ID（如果有）
-	OwnerID        string `json:"owner_id"`        // 拥有者ID（如果有）
-	OwnerType      string `json:"owner_type"`      // 拥有者类型
-	TotalSize      int64  `json:"total_size"`      // 总大小（字节）
-}
-
-// ModelRevisionPathInfo 模型版本信息（批量查询返回的简化信息）
-type ModelRevisionInfo struct {
-	RevisionID    string `json:"revision_id"`     // 版本ID
-	ModelID       string `json:"model_id"`        // 模型ID
-	FileMountPath string `json:"file_mount_path"` // 文件挂载路径
-	State         string `json:"state"`           // 版本状态
-	SourceName    string `json:"source_name"`     // 源名称（source_model_id 或 upload_model_id）
-}
+// 使用 domain 层的统一定义，避免重复定义
+// ModelRevisionInfo 现在在 domain 层定义
 
 // ModelRevisionRepo 模型版本数据访问接口
 // 定义模型版本相关的所有数据库操作方法
@@ -115,14 +96,16 @@ type ModelRevisionRepo interface {
 	// 参数:
 	//   - ctx: 上下文
 	//   - tx: 数据库连接或事务实例
-	//   - req: 列表查询请求，包含模型ID、状态过滤和分页参数
+	//   - modelID: 模型ID
+	//   - paging: 分页参数（可选）
 	// 返回:
 	//   - []*domain.ModelRevisionEntity: 版本实体列表
 	//   - error: 查询失败时的错误信息
 	ListModelRevisions(
 		ctx context.Context,
 		tx *gorm.DB,
-		req *api.ListModelRevisionsRequest,
+		modelID *types.UUID,
+		paging *domain.PagingRequest,
 	) ([]*domain.ModelRevisionEntity, error)
 
 	// // GetModelRevisionsByModelID 根据模型ID获取版本列表
@@ -190,29 +173,60 @@ type ModelRevisionRepo interface {
 	//   - db: 数据库连接实例
 	//   - conditions: 查询条件
 	// 返回:
-	//   - []*ModelRevisionQuotaUsage: 配额占用情况列表
+	//   - []*domain.ModelRevisionQuotaUsage: 配额占用情况列表
 	//   - error: 查询失败时的错误信息
 	BatchGetModelRevisionQuotaUsages(
 		ctx context.Context,
 		db *gorm.DB,
 		conditions map[string]interface{},
-	) ([]*ModelRevisionQuotaUsage, error)
+	) ([]*domain.ModelRevisionQuotaUsage, error)
 
-	// BatchGetModelRevisionInfo 批量查询模型版本信息
+	// BatchPreCheckRevisionInfo 批量查询模型版本信息
 	// 根据版本ID列表批量查询模型版本的详细信息，包括路径、状态和源名称
 	// 参数:
 	//   - ctx: 上下文
 	//   - db: 数据库连接实例
 	//   - revisionIDs: 版本ID列表
+	//   - includeModel: 是否包含模型信息（usage, language, specs）
 	// 返回:
-	//   - []*ModelRevisionInfo: 版本信息列表
-	//   - []string: 未找到的版本ID列表
+	//   - []*domain.ModelRevisionInfo: 版本信息列表
 	//   - error: 查询失败时的错误信息
-	BatchGetModelRevisionInfo(
+	BatchPreCheckRevisionInfo(
 		ctx context.Context,
 		db *gorm.DB,
 		revisionIDs []string,
-	) ([]*ModelRevisionInfo, []string, error)
+		includeModel bool,
+	) ([]*domain.ModelRevisionInfo, error)
+
+	// GetModelIDsByRevisionIDs 根据版本ID列表获取对应的模型ID列表
+	// 用于权限检查，批量查询版本对应的模型ID
+	// 参数:
+	//   - ctx: 上下文
+	//   - db: 数据库连接实例
+	//   - revisionIDs: 版本ID列表
+	// 返回:
+	//   - []types.UUID: 模型ID列表
+	//   - error: 查询失败时的错误信息
+	GetModelIDsByRevisionIDs(
+		ctx context.Context,
+		db *gorm.DB,
+		revisionIDs []string,
+	) ([]types.UUID, error)
+
+	// GetModelInfosInGroupByRevisionIDs 根据版本ID列表获取按OwnerType分类的模型信息
+	// 用于权限检查，批量查询版本对应的模型信息并按所有者类型分组
+	// 参数:
+	//   - ctx: 上下文
+	//   - db: 数据库连接实例
+	//   - revisionIDs: 版本ID列表
+	// 返回:
+	//   - *domain.ModelInfosByOwnerType: 按OwnerType分类的模型信息
+	//   - error: 查询失败时的错误信息
+	GetModelInfosInGroupByRevisionIDs(
+		ctx context.Context,
+		db *gorm.DB,
+		revisionIDs []string,
+	) (*domain.ModelInfosByOwnerType, error)
 
 	// BatchGetRevisionsByModelIDs 根据模型ID列表批量查询版本ID
 	// 用于删除用户模型时，根据模型ID列表获取所有相关的版本ID
@@ -281,13 +295,13 @@ type ModelRevisionRepo interface {
 	//   - tx: 数据库连接或事务实例
 	//   - sourceIDs: 要删除的 source ID 列表
 	// 返回:
-	//   - []*api.DeleteFailureItem: 删除失败的 source 详情列表
+	//   - []*domain.DeleteFailureItem: 删除失败的 source 详情列表
 	//   - error: 批量删除失败时的错误信息
 	BatchDeleteSources(
 		ctx context.Context,
 		tx *gorm.DB,
 		sourceIDs []string,
-	) ([]*api.DeleteFailureItem, error)
+	) ([]*domain.DeleteFailureItem, error)
 
 	// BatchDeleteModelRevisions 批量删除模型版本
 	// 在事务中批量删除指定的版本ID列表
@@ -296,13 +310,13 @@ type ModelRevisionRepo interface {
 	//   - tx: 数据库连接或事务实例
 	//   - revisionIDs: 要删除的版本ID列表
 	// 返回:
-	//   - []*api.DeleteFailureItem: 删除失败的版本详情列表
+	//   - []*domain.DeleteFailureItem: 删除失败的版本详情列表
 	//   - error: 批量删除失败时的错误信息
 	BatchDeleteModelRevisions(
 		ctx context.Context,
 		tx *gorm.DB,
 		revisionIDs []string,
-	) ([]*api.DeleteFailureItem, error)
+	) ([]*domain.DeleteFailureItem, error)
 
 	// GetModelRevisionStates 获取模型的所有版本状态
 	// 查询指定模型的所有活跃版本的状态

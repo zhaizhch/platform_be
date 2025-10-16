@@ -283,15 +283,16 @@ message BatchGetModelRevisionQuotaUsagesResponse {
 }
 
 // 批量查询模型版本信息请求
-message BatchGetModelRevisionInfoRequest {
+message BatchPreCheckRevisionInfoRequest {
   aipilot.v2.common.Header header = 1 [(validate.rules).message.required = true];
   repeated string revision_ids = 2 [(validate.rules).repeated = {min_items: 1, max_items: 100, items: {string: {uuid: true}}}]; // 版本ID列表，1-100个UUID
+  bool include_model = 3; // 是否包含模型信息（usage, language, specs）
 }
 
 // 批量查询模型版本信息响应
-message BatchGetModelRevisionInfoResponse {
+message BatchPreCheckRevisionInfoResponse {
   repeated ModelRevisionInfo revision_infos = 1; // 版本信息列表
-  repeated string not_found_ids = 2; // 未找到的版本ID列表
+  bool success = 2; // 查询是否成功
 }
 
 // 模型版本信息（批量查询返回的详细信息）
@@ -301,4 +302,8 @@ message ModelRevisionInfo {
   string file_mount_path = 3; // 文件挂载路径
   string state = 4; // 版本状态
   string source_name = 5; // 源名称（source_model_id 或 upload_model_id）
+  // 以下字段仅在 include_model=true 时返回
+  string model_usage = 6; // 模型用途
+  string model_language = 7; // 模型语言
+  ModelSpecs model_specs = 8; // 模型规格信息
 }

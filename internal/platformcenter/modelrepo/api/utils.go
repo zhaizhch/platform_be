@@ -71,43 +71,49 @@ func ValidateModelSpecs(specs *ModelSpecs, modelType ModelType) error {
 
 	switch modelType {
 	case types.ModelTypeLLM:
-		// LLM模型必须只有LLMSpecs，不能有EmbeddingSpecs
-		if specs.EmbeddingSpecs != nil {
-			return fmt.Errorf("embedding_specs is not allowed for LLM models")
-		}
-		if specs.LLMSpecs == nil {
-			return fmt.Errorf("llm_specs is required for LLM models")
-		}
-		if specs.LLMSpecs.MaxContextLength <= 0 {
+		// LLM模型必须包含LLM相关字段，不能有Embedding相关字段
+		if specs.MaxContextLength <= 0 {
 			return fmt.Errorf("max_context_length must be positive")
 		}
-		if specs.LLMSpecs.ModelFamily == "" {
+		if specs.ModelFamily == "" {
 			return fmt.Errorf("model_family is required for LLM models")
+		}
+		if specs.EmbeddingDimensions > 0 || specs.EmbeddingTokens > 0 {
+			return fmt.Errorf("embedding fields are not allowed for LLM models")
 		}
 		// SupportThinking字段是bool类型，不需要"必填"验证
 		// 原因：bool类型的零值是false，表示"不支持思维链推理"，这是有效的业务值
 		// 如果用户明确设置为true，表示支持思维链推理；如果未设置或为false，表示不支持
 
 	case types.ModelTypeEmbedding:
-		// Embedding模型必须只有EmbeddingSpecs，不能有LLMSpecs
-		if specs.LLMSpecs != nil {
-			return fmt.Errorf("llm_specs is not allowed for EMBEDDING models")
-		}
-		if specs.EmbeddingSpecs == nil {
-			return fmt.Errorf("embedding_specs is required for EMBEDDING models")
-		}
-		if specs.EmbeddingSpecs.EmbeddingDimensions <= 0 {
+		// Embedding模型必须包含Embedding相关字段，不能有LLM相关字段
+		if specs.EmbeddingDimensions <= 0 {
 			return fmt.Errorf("embedding_dimensions must be positive")
 		}
-		if specs.EmbeddingSpecs.EmbeddingTokens <= 0 {
+		if specs.EmbeddingTokens <= 0 {
 			return fmt.Errorf("embedding_tokens must be positive")
+		}
+		if specs.MaxContextLength > 0 || specs.ModelFamily != "" || specs.SupportThinking {
+			return fmt.Errorf("llm fields are not allowed for EMBEDDING models")
 		}
 
 	case types.ModelTypeRerank:
 		// RERANK类型暂时不需要特殊的specs验证
 
 	case types.ModelTypeMLLM:
-		// MLLM类型暂时不需要特殊的specs验证
+		// MLLM类型使用与LLM相同的验证逻辑
+		if specs.MaxContextLength <= 0 {
+			return fmt.Errorf("max_context_length must be positive")
+		}
+		if specs.ModelFamily == "" {
+			return fmt.Errorf("model_family is required for MLLM models")
+		}
+		if specs.EmbeddingDimensions > 0 || specs.EmbeddingTokens > 0 {
+			return fmt.Errorf("embedding fields are not allowed for MLLM models")
+		}
+		// SupportThinking字段是bool类型，不需要"必填"验证
+		// 原因：bool类型的零值是false，表示"不支持思维链推理"，这是有效的业务值
+		// 如果用户明确设置为true，表示支持思维链推理；如果未设置或为false，表示不支持
 	}
 
 	return nil
