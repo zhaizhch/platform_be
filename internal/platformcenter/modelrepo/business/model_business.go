@@ -9,12 +9,10 @@ import (
 	"fmt"
 	"time"
 
-	interapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	commonerrors "gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/infra/clients"
@@ -275,10 +273,10 @@ func (b *modelBusiness) createModelEntity(
 		}
 
 		// 检查是否是哨兵错误
-		if errors.Is(err, interapi.ErrValidation) {
+		if errors.Is(err, domain.ErrInvalidParameter) {
 			return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "validation failed: %v", err)
 		}
-		if errors.Is(err, interapi.ErrInternal) {
+		if errors.Is(err, domain.ErrEntityNil) {
 			return nil, commonerrors.NewRPCErrorf(codes.ModelRepoFailOnDBOperations, "internal error: %v", err)
 		}
 		return nil, commonerrors.NewRPCErrorf(
@@ -397,10 +395,10 @@ func (b *modelBusiness) createRevisionEntity(
 	createdRevision, err := b.revisionRepo.CreateModelRevision(ctx, tx, revisionEntity)
 	if err != nil {
 		// 检查是否是哨兵错误
-		if errors.Is(err, interapi.ErrValidation) {
+		if errors.Is(err, domain.ErrInvalidParameter) {
 			return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "validation failed: %v", err)
 		}
-		if errors.Is(err, interapi.ErrInternal) {
+		if errors.Is(err, domain.ErrEntityNil) {
 			return nil, commonerrors.NewRPCErrorf(codes.ModelRepoFailOnDBOperations, "internal error: %v", err)
 		}
 		return nil, commonerrors.NewRPCErrorf(
@@ -582,13 +580,13 @@ func (b *modelBusiness) GetModel(ctx context.Context, req *api.GetModelRequest) 
 		if getModelErr != nil {
 			logger.Errorf("Failed to get model by ID %s: %v", uuid.String(), getModelErr)
 			// 检查是否是哨兵错误
-			if errors.Is(getModelErr, interapi.ErrNotFound) {
+			if errors.Is(getModelErr, domain.ErrEntityNotFound) {
 				return commonerrors.NewRPCErrorf(codes.ModelRepoModelNotFound, "model not found")
 			}
-			if errors.Is(getModelErr, interapi.ErrValidation) {
+			if errors.Is(getModelErr, domain.ErrInvalidParameter) {
 				return commonerrors.NewRPCErrorf(codes.InvalidArguments, "validation failed: %v", getModelErr)
 			}
-			if errors.Is(getModelErr, interapi.ErrInternal) {
+			if errors.Is(getModelErr, domain.ErrEntityNil) {
 				return commonerrors.NewRPCErrorf(codes.ModelRepoFailOnDBOperations, "internal error: %v", getModelErr)
 			}
 			return commonerrors.NewRPCErrorf(codes.ModelRepoFailOnDBOperations, "failed to get model: %v", getModelErr)
@@ -625,49 +623,50 @@ func (b *modelBusiness) GetModel(ctx context.Context, req *api.GetModelRequest) 
 		if req.IncludeRevisions {
 			logger.Infof("IncludeRevisions is true, starting to query revisions for model %s", req.ModelID)
 
-			// 查询模型的所有版本
-			listReq := &api.ListModelRevisionsRequest{
-				ModelID: req.ModelID,
-			}
-			logger.Infof("Created ListModelRevisionsRequest: ModelID=%s", listReq.ModelID)
-
-			revisionEntities, listRevisionsErr := b.revisionRepo.ListModelRevisions(ctx, tx, listReq)
-			if listRevisionsErr != nil {
-				// 版本查询失败不应该影响模型基本信息的返回，记录警告日志
-				logger.Errorf("Failed to get revisions for model %s: %v", req.ModelID, listRevisionsErr)
-				logger.Warnf("Revision query failed but continuing with model response")
+			// 解析模型ID
+			modelUUID, parseErr := types.ParseUUID(req.ModelID)
+			if parseErr != nil {
+				logger.Errorf("Failed to parse model ID %s: %v", req.ModelID, parseErr)
+				logger.Warnf("Model ID parsing failed but continuing with model response")
 			} else {
-				logger.Infof("Successfully retrieved %d revision entities for model %s", len(revisionEntities), req.ModelID)
+				// 查询模型的所有版本
+				revisionEntities, listRevisionsErr := b.revisionRepo.ListModelRevisions(ctx, tx, &modelUUID, nil)
+				if listRevisionsErr != nil {
+					// 版本查询失败不应该影响模型基本信息的返回，记录警告日志
+					logger.Errorf("Failed to get revisions for model %s: %v", req.ModelID, listRevisionsErr)
+					logger.Warnf("Revision query failed but continuing with model response")
+				} else {
+					logger.Infof("Successfully retrieved %d revision entities for model %s", len(revisionEntities), req.ModelID)
 
-				if len(revisionEntities) == 0 {
-					logger.Warnf("No revision entities found for model %s - this might indicate a data issue", req.ModelID)
-				}
-
-				// 转换版本实体为API格式
-				apiRevisions := make([]*api.ModelRevision, 0, len(revisionEntities))
-				for i, revisionEntity := range revisionEntities {
-					logger.Infof("Processing revision entity %d: ID=%s, Name=%s, State=%s",
-						i, revisionEntity.ID.String(), revisionEntity.Name, revisionEntity.State)
-
-					apiRevision, revisionMapperErr := b.revisionMapper.ToAPI(ctx, revisionEntity)
-					if revisionMapperErr != nil {
-						logger.Errorf("Failed to convert revision entity to API for revision %s: %v",
-							revisionEntity.ID.String(), revisionMapperErr)
-						continue
+					if len(revisionEntities) == 0 {
+						logger.Warnf("No revision entities found for model %s - this might indicate a data issue", req.ModelID)
 					}
 
-					logger.Infof("Successfully converted revision entity to API: ID=%s, Name=%s",
-						apiRevision.ID, apiRevision.Name)
-					apiRevisions = append(apiRevisions, apiRevision)
-				}
+					// 转换版本实体为API格式
+					apiRevisions := make([]*api.ModelRevision, 0, len(revisionEntities))
+					for i, revisionEntity := range revisionEntities {
+						logger.Infof("Processing revision entity %d: ID=%s, Name=%s, State=%s",
+							i, revisionEntity.ID.String(), revisionEntity.Name, revisionEntity.State)
 
-				apiModel.Revisions = apiRevisions
-				logger.Infof("Successfully set %d API revisions for model %s (original entities: %d)",
-					len(apiRevisions), req.ModelID, len(revisionEntities))
+						apiRevision, revisionMapperErr := b.revisionMapper.ToAPI(ctx, revisionEntity)
+						if revisionMapperErr != nil {
+							logger.Errorf("Failed to convert revision entity to API for revision %s: %v",
+								revisionEntity.ID.String(), revisionMapperErr)
+							continue
+						}
 
-				if len(apiRevisions) != len(revisionEntities) {
-					logger.Warnf("Mismatch between revision entities (%d) and API revisions (%d) - some conversions failed",
-						len(revisionEntities), len(apiRevisions))
+						logger.Infof("Successfully converted revision entity to API: ID=%s, Name=%s",
+							apiRevision.ID, apiRevision.Name)
+						apiRevisions = append(apiRevisions, apiRevision)
+					}
+
+					apiModel.Revisions = apiRevisions
+					logger.Infof("Successfully set %d API revisions for model %s (original entities: %d)",
+						len(apiRevisions), req.ModelID, len(revisionEntities))
+					if len(apiRevisions) != len(revisionEntities) {
+						logger.Warnf("Number of API revisions (%d) does not match number of revision entities (%d)",
+							len(apiRevisions), len(revisionEntities))
+					}
 				}
 			}
 		} else {
@@ -727,13 +726,13 @@ func (b *modelBusiness) UpdateModel(ctx context.Context, req *api.UpdateModelReq
 		existingEntity, getModelErr := b.modelRepo.GetModelByID(ctx, tx, &uuid)
 		if getModelErr != nil {
 			// 检查是否是哨兵错误
-			if errors.Is(getModelErr, interapi.ErrNotFound) {
+			if errors.Is(getModelErr, domain.ErrEntityNotFound) {
 				return commonerrors.NewRPCErrorf(codes.ModelRepoModelNotFound, "model not found")
 			}
-			if errors.Is(getModelErr, interapi.ErrValidation) {
+			if errors.Is(getModelErr, domain.ErrInvalidParameter) {
 				return commonerrors.NewRPCErrorf(codes.InvalidArguments, "validation failed: %v", getModelErr)
 			}
-			if errors.Is(getModelErr, interapi.ErrInternal) {
+			if errors.Is(getModelErr, domain.ErrEntityNil) {
 				return commonerrors.NewRPCErrorf(codes.ModelRepoFailOnDBOperations, "internal error: %v", getModelErr)
 			}
 			return commonerrors.NewRPCErrorf(
@@ -785,10 +784,10 @@ func (b *modelBusiness) UpdateModel(ctx context.Context, req *api.UpdateModelReq
 		_, updateErr := b.modelRepo.UpdateModel(ctx, tx, existingEntity)
 		if updateErr != nil {
 			// 检查是否是哨兵错误
-			if errors.Is(updateErr, interapi.ErrValidation) {
+			if errors.Is(updateErr, domain.ErrInvalidParameter) {
 				return commonerrors.NewRPCErrorf(codes.InvalidArguments, "validation failed: %v", updateErr)
 			}
-			if errors.Is(updateErr, interapi.ErrInternal) {
+			if errors.Is(updateErr, domain.ErrEntityNil) {
 				return commonerrors.NewRPCErrorf(codes.ModelRepoFailOnDBOperations, "internal error: %v", updateErr)
 			}
 			return commonerrors.NewRPCErrorf(codes.ModelRepoModelUpdateFailed, "failed to update model: %v", updateErr)
@@ -886,13 +885,13 @@ func (b *modelBusiness) deleteModelInTransaction(ctx context.Context, tx *gorm.D
 	existingEntity, getModelErr := b.modelRepo.GetModelByID(ctx, tx, &uuid)
 	if getModelErr != nil {
 		// 检查是否是哨兵错误
-		if errors.Is(getModelErr, interapi.ErrNotFound) {
+		if errors.Is(getModelErr, domain.ErrEntityNotFound) {
 			return commonerrors.NewRPCErrorf(codes.ModelRepoModelNotFound, "model not found")
 		}
-		if errors.Is(getModelErr, interapi.ErrValidation) {
+		if errors.Is(getModelErr, domain.ErrInvalidParameter) {
 			return commonerrors.NewRPCErrorf(codes.InvalidArguments, "validation failed: %v", getModelErr)
 		}
-		if errors.Is(getModelErr, interapi.ErrInternal) {
+		if errors.Is(getModelErr, domain.ErrEntityNil) {
 			return commonerrors.NewRPCErrorf(codes.ModelRepoFailOnDBOperations, "internal error: %v", getModelErr)
 		}
 		return commonerrors.NewRPCErrorf(
@@ -907,7 +906,7 @@ func (b *modelBusiness) deleteModelInTransaction(ctx context.Context, tx *gorm.D
 
 	// 验证模型没有revision，如果有revision则不允许删除
 	latestRevision, getRevisionErr := b.revisionRepo.GetLatestModelRevision(ctx, tx, &uuid)
-	if getRevisionErr != nil && !errors.Is(getRevisionErr, interapi.ErrNotFound) {
+	if getRevisionErr != nil && !errors.Is(getRevisionErr, domain.ErrEntityNotFound) {
 		return commonerrors.NewRPCErrorf(
 			codes.ModelRepoFailOnDBOperations,
 			"failed to check model revisions: %v",
@@ -921,10 +920,10 @@ func (b *modelBusiness) deleteModelInTransaction(ctx context.Context, tx *gorm.D
 	// 调用Repository层删除模型
 	if deleteErr := b.modelRepo.DeleteModel(ctx, tx, &uuid); deleteErr != nil {
 		// 检查是否是哨兵错误
-		if errors.Is(deleteErr, interapi.ErrValidation) {
+		if errors.Is(deleteErr, domain.ErrInvalidParameter) {
 			return commonerrors.NewRPCErrorf(codes.InvalidArguments, "validation failed: %v", deleteErr)
 		}
-		if errors.Is(deleteErr, interapi.ErrInternal) {
+		if errors.Is(deleteErr, domain.ErrEntityNil) {
 			return commonerrors.NewRPCErrorf(codes.ModelRepoFailOnDBOperations, "internal error: %v", deleteErr)
 		}
 		return commonerrors.NewRPCErrorf(codes.ModelRepoModelDeleteFailed, "failed to delete model: %v", deleteErr)
@@ -962,12 +961,20 @@ func (b *modelBusiness) ListModels(ctx context.Context, req *api.ListModelsReque
 	}
 
 	// 确定当前请求的Location级别
-	location := b.determineLocation(ctx, orgUUID, projectUUID)
+	location := determineLocation(ctx, orgUUID, projectUUID)
 	trace.GetLogger(ctx).Infof("ListModels: location=%s, inManagementMode=%v, userID=%d, orgID=%s, projectID=%s",
 		location, inManagementMode, userID, orgUUID.String(), projectUUID.String())
 
 	// 第一步：根据Location和inManagementMode检查权限
-	err := b.checkPermissions(ctx, location, inManagementMode, userID, orgUUID, projectUUID)
+	err := checkModelPermissionBasedOnLocation(
+		ctx,
+		location,
+		inManagementMode,
+		userID,
+		orgUUID,
+		projectUUID,
+		types.ModelPermissionView,
+	)
 	if err != nil {
 		return nil, commonerrors.NewRPCErrorf(
 			codes.PermissionDenied,
@@ -977,7 +984,7 @@ func (b *modelBusiness) ListModels(ctx context.Context, req *api.ListModelsReque
 	}
 
 	// 第二步：根据权限检查结果构建scope conditions
-	scopeConditions, err := b.buildScopeConditions(ctx, location, inManagementMode, userID, orgUUID, projectUUID)
+	scopeConditions, err := buildScopeConditions(ctx, location, inManagementMode, userID, orgUUID, projectUUID, b.db)
 	if err != nil {
 		return nil, commonerrors.NewRPCErrorf(
 			codes.ModelRepoModelListFailed,
@@ -1179,12 +1186,15 @@ func (b *modelBusiness) ListModels(ctx context.Context, req *api.ListModelsReque
 	if req.IncludeRevisions {
 		// 为每个模型加载版本信息
 		for _, model := range apiModels {
-			// 查询模型的所有版本
-			listReq := &api.ListModelRevisionsRequest{
-				ModelID: model.ID,
+			// 解析模型ID
+			modelUUID, parseErr := types.ParseUUID(model.ID)
+			if parseErr != nil {
+				trace.GetLogger(ctx).Warnf("Failed to parse model ID %s: %v", model.ID, parseErr)
+				continue
 			}
 
-			revisionEntities, listRevisionsErr := b.revisionRepo.ListModelRevisions(ctx, b.db, listReq)
+			// 查询模型的所有版本
+			revisionEntities, listRevisionsErr := b.revisionRepo.ListModelRevisions(ctx, b.db, &modelUUID, nil)
 			if listRevisionsErr != nil {
 				trace.GetLogger(ctx).Warnf("Failed to get revisions for model %s: %v", model.ID, listRevisionsErr)
 				continue
@@ -1358,12 +1368,12 @@ func (b *modelBusiness) DeleteUserModelsInProjects(
 			revisionFailures, deleteErr := b.revisionRepo.BatchDeleteModelRevisions(ctx, tx, revisionIDs)
 			if deleteErr != nil {
 				trace.GetLogger(ctx).Errorf("DeleteUserModelsInProjects: failed to delete revisions: %v", deleteErr)
-				allFailures = append(allFailures, revisionFailures...)
+				allFailures = append(allFailures, b.revisionMapper.ToAPIDeleteFailureItems(revisionFailures)...)
 				allSuccess = false
 				// 不返回错误，继续删除模型
 			} else {
 				trace.GetLogger(ctx).Infof("DeleteUserModelsInProjects: Successfully deleted %d revisions", len(revisionIDs))
-				allFailures = append(allFailures, revisionFailures...)
+				allFailures = append(allFailures, b.revisionMapper.ToAPIDeleteFailureItems(revisionFailures)...)
 				if len(revisionFailures) > 0 {
 					allSuccess = false
 				}
@@ -1397,12 +1407,14 @@ func (b *modelBusiness) DeleteUserModelsInProjects(
 		modelFailures, deleteErr := b.modelRepo.BatchDeleteModels(ctx, tx, modelIDs)
 		if deleteErr != nil {
 			trace.GetLogger(ctx).Errorf("DeleteUserModelsInProjects: failed to delete models: %v", deleteErr)
-			allFailures = append(allFailures, modelFailures...)
+			// 使用 mapper 转换 domain.DeleteFailureItem 为 api.DeleteFailureItem
+			allFailures = append(allFailures, b.revisionMapper.ToAPIDeleteFailureItems(modelFailures)...)
 			allSuccess = false
 			// 不返回错误，让事务继续
 		} else {
 			trace.GetLogger(ctx).Infof("DeleteUserModelsInProjects: Successfully deleted %d models", len(modelIDs))
-			allFailures = append(allFailures, modelFailures...)
+			// 使用 mapper 转换 domain.DeleteFailureItem 为 api.DeleteFailureItem
+			allFailures = append(allFailures, b.revisionMapper.ToAPIDeleteFailureItems(modelFailures)...)
 			if len(modelFailures) > 0 {
 				allSuccess = false
 			}
@@ -1459,10 +1471,10 @@ func (b *modelBusiness) DeleteUserModelsInProjects(
 			sourceFailures, deleteSourceErr := b.revisionRepo.BatchDeleteSources(ctx, tx, orphanedSourceIDs)
 			if deleteSourceErr != nil {
 				trace.GetLogger(ctx).Errorf("DeleteUserModelsInProjects: failed to delete sources: %v", deleteSourceErr)
-				allFailures = append(allFailures, sourceFailures...)
+				allFailures = append(allFailures, b.revisionMapper.ToAPIDeleteFailureItems(sourceFailures)...)
 				allSuccess = false
 			} else {
-				allFailures = append(allFailures, sourceFailures...)
+				allFailures = append(allFailures, b.revisionMapper.ToAPIDeleteFailureItems(sourceFailures)...)
 				if len(sourceFailures) > 0 {
 					allSuccess = false
 				}
@@ -1518,13 +1530,13 @@ func (b *modelBusiness) SetModelRecommend(ctx context.Context, req *api.SetModel
 		existingEntity, getModelErr := b.modelRepo.GetModelByID(ctx, tx, &uuid)
 		if getModelErr != nil {
 			// 检查是否是哨兵错误
-			if errors.Is(getModelErr, interapi.ErrNotFound) {
+			if errors.Is(getModelErr, domain.ErrEntityNotFound) {
 				return commonerrors.NewRPCErrorf(codes.ModelRepoModelNotFound, "model not found")
 			}
-			if errors.Is(getModelErr, interapi.ErrValidation) {
+			if errors.Is(getModelErr, domain.ErrInvalidParameter) {
 				return commonerrors.NewRPCErrorf(codes.InvalidArguments, "validation failed: %v", getModelErr)
 			}
-			if errors.Is(getModelErr, interapi.ErrInternal) {
+			if errors.Is(getModelErr, domain.ErrEntityNil) {
 				return commonerrors.NewRPCErrorf(codes.ModelRepoFailOnDBOperations, "internal error: %v", getModelErr)
 			}
 			return commonerrors.NewRPCErrorf(
@@ -1565,10 +1577,10 @@ func (b *modelBusiness) SetModelRecommend(ctx context.Context, req *api.SetModel
 		_, updateErr := b.modelRepo.UpdateModel(ctx, tx, existingEntity)
 		if updateErr != nil {
 			// 检查是否是哨兵错误
-			if errors.Is(updateErr, interapi.ErrValidation) {
+			if errors.Is(updateErr, domain.ErrInvalidParameter) {
 				return commonerrors.NewRPCErrorf(codes.InvalidArguments, "validation failed: %v", updateErr)
 			}
-			if errors.Is(updateErr, interapi.ErrInternal) {
+			if errors.Is(updateErr, domain.ErrEntityNil) {
 				return commonerrors.NewRPCErrorf(codes.ModelRepoFailOnDBOperations, "internal error: %v", updateErr)
 			}
 			return commonerrors.NewRPCErrorf(
@@ -1622,13 +1634,21 @@ func (b *modelBusiness) GetModelStatistics(
 	}
 
 	// 确定当前请求的Location级别
-	location := b.determineLocation(ctx, orgUUID, projectUUID)
+	location := determineLocation(ctx, orgUUID, projectUUID)
 	trace.GetLogger(ctx).
 		Infof("GetModelStatistics: location=%s, inManagementMode=%v, userID=%d, orgID=%s, projectID=%s",
 			location, inManagementMode, userID, orgUUID.String(), projectUUID.String())
 
 	// 第一步：根据Location和inManagementMode检查权限
-	err := b.checkPermissions(ctx, location, inManagementMode, userID, orgUUID, projectUUID)
+	err := checkModelPermissionBasedOnLocation(
+		ctx,
+		location,
+		inManagementMode,
+		userID,
+		orgUUID,
+		projectUUID,
+		types.ModelPermissionView,
+	)
 	if err != nil {
 		return nil, commonerrors.NewRPCErrorf(
 			codes.PermissionDenied,
@@ -1639,13 +1659,14 @@ func (b *modelBusiness) GetModelStatistics(
 
 	// 第二步：根据权限检查结果构建scope conditions
 	// 注意：统计的scope conditions与ListModels不同，不包含上级共享模型
-	scopeConditions, err := b.buildStatisticsScopeConditions(
+	scopeConditions, err := buildStatisticsScopeConditions(
 		ctx,
 		location,
 		inManagementMode,
 		userID,
 		orgUUID,
 		projectUUID,
+		b.db,
 	)
 	if err != nil {
 		return nil, commonerrors.NewRPCErrorf(
@@ -1821,7 +1842,7 @@ func (b *modelBusiness) BatchGetModelUnitWithIDs(
 		for _, modelID := range modelIDs {
 			model, err := b.modelRepo.GetModelByID(ctx, b.db, &modelID)
 			if err != nil {
-				if errors.Is(err, interapi.ErrNotFound) {
+				if errors.Is(err, domain.ErrEntityNotFound) {
 					// 模型不存在，跳过
 					continue
 				}
@@ -1841,7 +1862,7 @@ func (b *modelBusiness) BatchGetModelUnitWithIDs(
 		for _, revisionID := range revisionIDs {
 			revision, err := b.revisionRepo.GetModelRevisionByID(ctx, b.db, &revisionID)
 			if err != nil {
-				if errors.Is(err, interapi.ErrNotFound) {
+				if errors.Is(err, domain.ErrEntityNotFound) {
 					// 版本不存在，跳过
 					continue
 				}
@@ -1863,499 +1884,6 @@ func (b *modelBusiness) BatchGetModelUnitWithIDs(
 		ModelUnits: result,
 		BadIDs:     badIDs,
 	}, nil
-}
-
-// determineLocation 根据orgID和projectID确定当前请求的Location级别
-func (b *modelBusiness) determineLocation(ctx context.Context, orgID, projectID types.UUID) types.Location {
-	// 项目级别：必须有projectID，且orgID也应该存在（项目属于组织）
-	if !projectID.IsEmpty() {
-		if !orgID.IsEmpty() {
-			return types.LocationProject
-		}
-		// 如果只有projectID没有orgID，这是异常情况，但为了兼容性，仍然返回项目级别
-		trace.GetLogger(ctx).Warnf("Project %s exists but no organization ID provided", projectID.String())
-		return types.LocationProject
-	}
-
-	// 组织级别：只有orgID，没有projectID
-	if !orgID.IsEmpty() {
-		return types.LocationOrganization
-	}
-
-	// 平台级别：既没有orgID也没有projectID
-	return types.LocationPlatform
-}
-
-// checkPermissions 根据Location和inManagementMode检查权限
-func (b *modelBusiness) checkPermissions(
-	ctx context.Context,
-	location types.Location,
-	inManagementMode bool,
-	userID int64,
-	orgID, projectID types.UUID,
-) error {
-	switch location {
-	case types.LocationProject:
-		// 项目级别：检查用户在当前项目的权限
-		return b.checkProjectPermissions(ctx, inManagementMode, userID, orgID, projectID)
-
-	case types.LocationOrganization:
-		// 组织级别：检查用户在当前组织的权限
-		return b.checkOrganizationPermissions(ctx, inManagementMode, userID, orgID)
-
-	case types.LocationPlatform:
-		// 平台级别：检查用户的平台权限
-		return b.checkPlatformPermissions(ctx, inManagementMode, userID)
-
-	default:
-		return fmt.Errorf("unknown location: %s", location)
-	}
-}
-
-// buildScopeConditions 根据权限检查结果拼装scope conditions
-func (b *modelBusiness) buildScopeConditions(
-	ctx context.Context,
-	location types.Location,
-	inManagementMode bool,
-	userID int64,
-	orgID, projectID types.UUID,
-) (*types.ScopeConditions, error) {
-	switch location {
-	case types.LocationProject:
-		// 项目级别：构建项目级别的scope conditions
-		return b.buildProjectScopeConditions(ctx, inManagementMode, userID, orgID, projectID)
-
-	case types.LocationOrganization:
-		// 组织级别：构建组织级别的scope conditions
-		return b.buildOrganizationScopeConditions(ctx, inManagementMode, userID, orgID)
-
-	case types.LocationPlatform:
-		// 平台级别：构建平台级别的scope conditions
-		return b.buildPlatformScopeConditions(ctx, inManagementMode, userID)
-
-	default:
-		return nil, fmt.Errorf("unknown location: %s", location)
-	}
-}
-
-// checkProjectPermissions 检查项目级别的权限
-//
-//nolint:gocritic // TODO: 临时禁用权限检查，等GetOrgUnitsUserHasPermission实现后再恢复
-func (b *modelBusiness) checkProjectPermissions(
-	ctx context.Context,
-	inManagementMode bool,
-	userID int64,
-	orgID, projectID types.UUID,
-) error {
-	_ = ctx
-	_ = inManagementMode
-	_ = userID
-	_ = orgID
-	_ = projectID
-	// 项目级别权限检查
-	// permission := interapi.PermissionIDMap[interapi.PermissionViewSharedModel]
-
-	// TODO: 临时禁用权限检查，等GetOrgUnitsUserHasPermission实现后再恢复
-	// 检查用户在当前项目的权限
-	// allowedOrgUnits, err := internalapi.GetOrgUnitsUserHasPermission(b.db, userID, permission, inManagementMode)
-	// if err != nil {
-	// 	return fmt.Errorf("failed to check project permission: %w", err)
-	// }
-
-	// // 验证当前项目是否在允许的列表中
-	// // 项目级别需要同时验证组织权限和项目权限
-	// hasOrgPermission := false
-	// hasProjectPermission := false
-
-	// for _, orgUnit := range allowedOrgUnits {
-	// 	if orgUnit.Type == types.OrgUnitTypeOrganization && orgUnit.ID == orgID {
-	// 		hasOrgPermission = true
-	// 	}
-	// 	if orgUnit.Type == types.OrgUnitTypeProject && orgUnit.ID == projectID {
-	// 		hasProjectPermission = true
-	// 	}
-	// }
-
-	// // 项目级别需要同时有组织权限和项目权限
-	// if !hasOrgPermission {
-	// 	return commonerrors.NewRPCErrorf(codes.PermissionDenied, "no permission in organization %s", orgID.String())
-	// }
-	// if !hasProjectPermission {
-	// 	return commonerrors.NewRPCErrorf(codes.PermissionDenied, "no permission in project %s", projectID.String())
-	// }
-
-	return nil
-}
-
-// buildProjectScopeConditions 构建项目级别的scope conditions
-func (b *modelBusiness) buildProjectScopeConditions(
-	ctx context.Context,
-	inManagementMode bool,
-	userID int64,
-	orgID, projectID types.UUID,
-) (*types.ScopeConditions, error) {
-	_ = ctx
-	result := &types.ScopeConditions{
-		IncludePlatform:   true, // 项目级别包含平台级模型
-		VisibleOrgIDs:     []string{},
-		VisibleProjectIDs: []string{},
-		OwnerID:           nil,
-	}
-
-	// 项目级别可见范围：
-	// - 平台共享模型（所有用户可见）
-	// - 当前组织共享模型
-	// - 当前项目共享模型
-	// - 如果是管理模式：项目所有私人模型
-	// - 如果是非管理模式：只能看到owner是当前用户的模型
-
-	// 添加组织ID（用于组织共享模型）
-	if !orgID.IsEmpty() {
-		result.VisibleOrgIDs = append(result.VisibleOrgIDs, orgID.String())
-	}
-
-	// 添加项目ID（用于项目共享模型和私人模型）
-	if !projectID.IsEmpty() {
-		result.VisibleProjectIDs = append(result.VisibleProjectIDs, projectID.String())
-	}
-
-	// 如果不是管理模式，添加owner限制
-	if !inManagementMode {
-		result.OwnerID = &userID
-	}
-
-	trace.GetLogger(ctx).Infof("Project scope result: %+v, inManagementMode=%v", result, inManagementMode)
-
-	return result, nil
-}
-
-// checkOrganizationPermissions 检查组织级别的权限
-//
-//nolint:gocritic // TODO: 临时禁用权限检查，等GetOrgUnitsUserHasPermission实现后再恢复
-func (b *modelBusiness) checkOrganizationPermissions(
-	ctx context.Context,
-	inManagementMode bool,
-	userID int64,
-	orgID types.UUID,
-) error {
-	_ = ctx
-	_ = inManagementMode
-	_ = userID
-	_ = orgID
-	// 组织级别权限检查
-	// permission := interapi.PermissionIDMap[interapi.PermissionViewSharedModel]
-
-	// TODO: 临时禁用权限检查，等GetOrgUnitsUserHasPermission实现后再恢复
-	// 检查用户在当前组织的权限
-	// allowedOrgUnits, err := internalapi.GetOrgUnitsUserHasPermission(b.db, userID, permission, inManagementMode)
-	// if err != nil {
-	// 	return fmt.Errorf("failed to check organization permission: %w", err)
-	// }
-
-	// // 验证当前组织是否在允许的列表中
-	// hasPermission := false
-	// for _, orgUnit := range allowedOrgUnits {
-	// 	if orgUnit.Type == types.OrgUnitTypeOrganization && orgUnit.ID == orgID {
-	// 		hasPermission = true
-	// 		break
-	// 	}
-	// }
-	// if !hasPermission {
-	// 	return commonerrors.NewRPCErrorf(codes.PermissionDenied, "no permission in organization")
-	// }
-
-	return nil
-}
-
-// buildOrganizationScopeConditions 构建组织级别的scope conditions
-func (b *modelBusiness) buildOrganizationScopeConditions(
-	ctx context.Context,
-	inManagementMode bool,
-	userID int64,
-	orgID types.UUID,
-) (*types.ScopeConditions, error) {
-	result := &types.ScopeConditions{
-		IncludePlatform:   true, // 组织级别包含平台级模型
-		VisibleOrgIDs:     []string{},
-		VisibleProjectIDs: []string{},
-		OwnerID:           nil,
-	}
-
-	// 获取组织下的所有项目ID
-	projectIDs, err := b.getProjectIDsByOrganization(ctx, orgID)
-	if err != nil {
-		trace.GetLogger(ctx).Warnf("Failed to get projects in organization %s: %v", orgID.String(), err)
-		// 即使获取项目列表失败，也继续执行，只是项目范围可能不完整
-	}
-
-	// 组织级别可见范围：
-	// - 平台共享模型（所有用户可见）
-	// - 当前组织共享模型
-	// - 组织下各项目的所有项目级共享模型
-	// - 如果是管理模式：组织下所有项目的所有私人模型
-	// - 如果是非管理模式：只能看到所有项目下owner是当前用户的模型
-
-	// 添加组织ID
-	result.VisibleOrgIDs = append(result.VisibleOrgIDs, orgID.String())
-
-	// 添加组织下的所有项目ID
-	result.VisibleProjectIDs = append(result.VisibleProjectIDs, projectIDs...)
-
-	// 如果不是管理模式，添加owner限制
-	if !inManagementMode {
-		result.OwnerID = &userID
-	}
-
-	trace.GetLogger(ctx).Infof("Organization scope result: %+v, inManagementMode=%v", result, inManagementMode)
-
-	return result, nil
-}
-
-// checkPlatformPermissions 检查平台级别的权限
-func (b *modelBusiness) checkPlatformPermissions(
-	ctx context.Context,
-	inManagementMode bool,
-	userID int64,
-) error {
-	_ = ctx
-	_ = inManagementMode
-	_ = userID
-	// 平台级别权限检查
-	// 检查用户是否有平台权限
-	// TODO： 检查是否有为平台级角色：inManagementMode 为true：平台管理员； inManagementMode 为false：平台用户
-
-	return nil
-}
-
-// buildPlatformScopeConditions 构建平台级别的scope conditions
-func (b *modelBusiness) buildPlatformScopeConditions(
-	ctx context.Context,
-	inManagementMode bool,
-	userID int64,
-) (*types.ScopeConditions, error) {
-	result := &types.ScopeConditions{
-		IncludePlatform:   true, // 平台级别包含平台级模型
-		VisibleOrgIDs:     []string{},
-		VisibleProjectIDs: []string{},
-		OwnerID:           nil,
-	}
-	_ = ctx
-
-	// 平台级别权限检查
-	permission := interapi.PermissionIDMap[interapi.PermissionViewSharedModel]
-
-	// 检查用户是否有平台权限
-	allowedOrgUnits, err := internalapi.GetOrgUnitsUserHasPermission(b.db, userID, permission, inManagementMode)
-	if err != nil {
-		return nil, fmt.Errorf("failed to check platform permission: %w", err)
-	}
-
-	// 平台级别可见范围：
-	// - 所有可见项目和可见组织下的共享模型
-	// - 如果是管理模式：可以看到所有私有模型
-	// - 如果是非管理模式：只能看到owner是当前用户的模型
-
-	for _, orgUnit := range allowedOrgUnits {
-		switch orgUnit.Type {
-		case types.OrgUnitTypeOrganization:
-			result.VisibleOrgIDs = append(result.VisibleOrgIDs, orgUnit.ID.String())
-		case types.OrgUnitTypeProject:
-			result.VisibleProjectIDs = append(result.VisibleProjectIDs, orgUnit.ID.String())
-		}
-	}
-
-	// 如果不是管理模式，添加owner限制
-	if !inManagementMode {
-		result.OwnerID = &userID
-	}
-
-	trace.GetLogger(ctx).Infof("Platform scope result: %+v, inManagementMode=%v", result, inManagementMode)
-
-	return result, nil
-}
-
-// buildStatisticsScopeConditions 构建统计专用的scope conditions
-// 与ListModels的buildScopeConditions主要区别：
-// - 统计不包含上级共享模型（平台级、组织级），只统计当前组织或项目下的模型
-// - 私人模型的处理逻辑与ListModels一致
-func (b *modelBusiness) buildStatisticsScopeConditions(
-	ctx context.Context,
-	location types.Location,
-	inManagementMode bool,
-	userID int64,
-	orgID, projectID types.UUID,
-) (*types.ScopeConditions, error) {
-	switch location {
-	case types.LocationProject:
-		// 项目级别：构建项目级别的统计scope conditions
-		return b.buildProjectStatisticsScopeConditions(ctx, inManagementMode, userID, projectID)
-
-	case types.LocationOrganization:
-		// 组织级别：构建组织级别的统计scope conditions
-		return b.buildOrganizationStatisticsScopeConditions(ctx, inManagementMode, userID, orgID)
-
-	case types.LocationPlatform:
-		// 平台级别：构建平台级别的统计scope conditions
-		return b.buildPlatformStatisticsScopeConditions(ctx, inManagementMode, userID)
-
-	default:
-		return nil, fmt.Errorf("unknown location: %s", location)
-	}
-}
-
-// buildProjectStatisticsScopeConditions 构建项目级别的统计scope conditions
-// 项目级别统计范围：
-// - 当前项目共享模型
-// - 如果是管理模式：项目所有私人模型
-// - 如果是非管理模式：只能看到owner是当前用户的模型
-// 注意：不包含平台级和组织级共享模型
-func (b *modelBusiness) buildProjectStatisticsScopeConditions(
-	ctx context.Context,
-	inManagementMode bool,
-	userID int64,
-	projectID types.UUID,
-) (*types.ScopeConditions, error) {
-	_ = ctx
-	result := &types.ScopeConditions{
-		IncludePlatform:   false, // 统计不包含平台级模型
-		VisibleOrgIDs:     []string{},
-		VisibleProjectIDs: []string{},
-		OwnerID:           nil,
-	}
-
-	// 项目级别统计范围：
-	// - 当前项目共享模型
-	// - 如果是管理模式：项目所有私人模型
-	// - 如果是非管理模式：只能看到owner是当前用户的模型
-
-	// 添加项目ID（用于项目共享模型和私人模型）
-	if !projectID.IsEmpty() {
-		result.VisibleProjectIDs = append(result.VisibleProjectIDs, projectID.String())
-	}
-
-	// 如果不是管理模式，添加owner限制
-	if !inManagementMode {
-		result.OwnerID = &userID
-	}
-
-	trace.GetLogger(ctx).Infof("Project statistics scope result: %+v, inManagementMode=%v", result, inManagementMode)
-
-	return result, nil
-}
-
-// buildOrganizationStatisticsScopeConditions 构建组织级别的统计scope conditions
-// 组织级别统计范围：
-// - 当前组织共享模型
-// - 组织下各项目的所有项目级共享模型
-// - 如果是管理模式：组织下所有项目的所有私人模型
-// - 如果是非管理模式：只能看到所有项目下owner是当前用户的模型
-// 注意：不包含平台级共享模型
-func (b *modelBusiness) buildOrganizationStatisticsScopeConditions(
-	ctx context.Context,
-	inManagementMode bool,
-	userID int64,
-	orgID types.UUID,
-) (*types.ScopeConditions, error) {
-	result := &types.ScopeConditions{
-		IncludePlatform:   false, // 统计不包含平台级模型
-		VisibleOrgIDs:     []string{},
-		VisibleProjectIDs: []string{},
-		OwnerID:           nil,
-	}
-
-	// 获取组织下的所有项目ID
-	projectIDs, err := b.getProjectIDsByOrganization(ctx, orgID)
-	if err != nil {
-		trace.GetLogger(ctx).Warnf("Failed to get projects in organization %s: %v", orgID.String(), err)
-		// 即使获取项目列表失败，也继续执行，只是项目范围可能不完整
-	}
-
-	// 组织级别统计范围：
-	// - 当前组织共享模型
-	// - 组织下各项目的所有项目级共享模型
-	// - 如果是管理模式：组织下所有项目的所有私人模型
-	// - 如果是非管理模式：只能看到所有项目下owner是当前用户的模型
-
-	// 添加组织ID
-	result.VisibleOrgIDs = append(result.VisibleOrgIDs, orgID.String())
-
-	// 添加组织下的所有项目ID
-	result.VisibleProjectIDs = append(result.VisibleProjectIDs, projectIDs...)
-
-	// 如果不是管理模式，添加owner限制
-	if !inManagementMode {
-		result.OwnerID = &userID
-	}
-
-	trace.GetLogger(ctx).
-		Infof("Organization statistics scope result: %+v, inManagementMode=%v", result, inManagementMode)
-
-	return result, nil
-}
-
-// buildPlatformStatisticsScopeConditions 构建平台级别的统计scope conditions
-// 平台级别统计范围：
-// - 所有可见项目和可见组织下的共享模型
-// - 如果是管理模式：可以看到所有私有模型
-// - 如果是非管理模式：只能看到owner是当前用户的模型
-// 注意：不包含平台级共享模型
-func (b *modelBusiness) buildPlatformStatisticsScopeConditions(
-	ctx context.Context,
-	inManagementMode bool,
-	userID int64,
-) (*types.ScopeConditions, error) {
-	_ = ctx
-	result := &types.ScopeConditions{
-		IncludePlatform:   false, // 统计不包含平台级模型
-		VisibleOrgIDs:     []string{},
-		VisibleProjectIDs: []string{},
-		OwnerID:           nil,
-	}
-
-	// 平台级别权限检查
-	permission := interapi.PermissionIDMap[interapi.PermissionViewSharedModel]
-
-	// 检查用户是否有平台权限
-	allowedOrgUnits, err := internalapi.GetOrgUnitsUserHasPermission(b.db, userID, permission, inManagementMode)
-	if err != nil {
-		return nil, fmt.Errorf("failed to check platform permission: %w", err)
-	}
-
-	// 平台级别统计范围：
-	// - 所有可见项目和可见组织下的共享模型
-	// - 如果是管理模式：可以看到所有私有模型
-	// - 如果是非管理模式：只能看到owner是当前用户的模型
-
-	for _, orgUnit := range allowedOrgUnits {
-		switch orgUnit.Type {
-		case types.OrgUnitTypeOrganization:
-			result.VisibleOrgIDs = append(result.VisibleOrgIDs, orgUnit.ID.String())
-		case types.OrgUnitTypeProject:
-			result.VisibleProjectIDs = append(result.VisibleProjectIDs, orgUnit.ID.String())
-		}
-	}
-
-	// 如果不是管理模式，添加owner限制
-	if !inManagementMode {
-		result.OwnerID = &userID
-	}
-
-	trace.GetLogger(ctx).Infof("Platform statistics scope result: %+v, inManagementMode=%v", result, inManagementMode)
-
-	return result, nil
-}
-
-// getProjectIDsByOrganization 获取组织下的所有项目ID
-//
-//nolint:unparam // TODO: 临时禁用参数检查，等getProjectIDsByOrganization实现后再返回实际值
-func (b *modelBusiness) getProjectIDsByOrganization(ctx context.Context, orgID types.UUID) ([]string, error) {
-	// TODO: 实现获取组织下项目列表的逻辑
-	// 这里需要调用项目管理服务或直接查询数据库
-	// 暂时返回空列表，避免编译错误
-	_ = ctx
-	_ = orgID
-	trace.GetLogger(ctx).Warnf("getProjectIDsByOrganization not implemented yet for orgID: %s", orgID.String())
-	return []string{}, nil
 }
 
 // GetDB 获取数据库连接

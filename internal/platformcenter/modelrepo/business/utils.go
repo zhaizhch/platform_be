@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	interapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	commonerrors "gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/retryhandler"
@@ -228,46 +227,6 @@ func (b *modelBusiness) validateUpdateModelRequest(
 	return nil
 }
 
-// validateModelNameUniqueness 验证模型名称全局唯一性
-// 检查指定的模型名称是否已经存在于系统中
-//
-// 参数:
-//   - name: 要验证的模型名称
-//
-// 返回:
-//   - error: 名称已存在时的错误信息，验证通过时返回nil
-func (b *modelBusiness) validateModelNameUniqueness(name string) error {
-	if name == "" {
-		return commonerrors.NewRPCErrorf(codes.InvalidArguments, "model name cannot be empty")
-	}
-
-	// 查询是否存在同名的模型
-	existingModel, err := b.modelRepo.GetModelByName(context.Background(), nil, name)
-	if err != nil {
-		// 如果是记录不存在的错误，说明名称可用
-		if errors.Is(err, interapi.ErrNotFound) {
-			return nil
-		}
-		// 其他数据库错误
-		return commonerrors.NewRPCErrorf(
-			codes.ModelRepoFailOnDBOperations,
-			"failed to check model name uniqueness: %v",
-			err,
-		)
-	}
-
-	// 如果找到了同名模型，返回错误
-	if existingModel != nil {
-		return commonerrors.NewRPCErrorf(
-			codes.ModelRepoModelNameAlreadyExists,
-			"model name '%s' already exists",
-			name,
-		)
-	}
-
-	return nil
-}
-
 // validateModelNameUniquenessInProject 验证模型名称在项目层面的唯一性
 // 检查指定的模型名称是否已经在指定项目中存在
 // 用于创建模型时的项目内唯一性检查
@@ -295,7 +254,7 @@ func (b *modelBusiness) validateModelNameUniquenessInProject(ctx context.Context
 	existingModel, err := b.modelRepo.GetModelByNameAndProject(ctx, nil, name, projectID)
 	if err != nil {
 		// 如果是记录不存在的错误，说明名称可用
-		if errors.Is(err, interapi.ErrNotFound) {
+		if errors.Is(err, domain.ErrEntityNotFound) {
 			return nil
 		}
 		// 其他数据库错误
@@ -346,7 +305,7 @@ func validateRevisionNameUniqueness(
 	existingRevision, err := revisionRepo.GetModelRevisionByNameAndModelID(ctx, db, &modelID, name)
 	if err != nil {
 		// 如果是记录不存在的错误，说明名称可用
-		if errors.Is(err, interapi.ErrNotFound) {
+		if errors.Is(err, domain.ErrEntityNotFound) {
 			return nil
 		}
 		// 其他数据库错误
@@ -1108,17 +1067,6 @@ func getUserInfoFromContext(ctx context.Context) map[string]string {
 	return userInfo
 }
 
-// getCurrentOrgIDFromContext 从上下文中获取当前组织ID
-func getCurrentOrgIDFromContext(ctx context.Context) string {
-	// 从上下文中获取Header信息
-	header, ok := types.HeaderFromContext(ctx)
-	if !ok || header == nil || header.Context == nil {
-		return ""
-	}
-
-	return header.Context.OrganizationId
-}
-
 // getCurrentProjectIDFromContext 从上下文中获取当前项目ID
 func getCurrentProjectIDFromContext(ctx context.Context) string {
 	// 从上下文中获取Header信息
@@ -1241,95 +1189,4 @@ func isInternalServerError(err error) bool {
 	return strings.Contains(errMsg, "500") ||
 		strings.Contains(errMsg, "Internal Server Error") ||
 		strings.Contains(errMsg, "internal server error")
-}
-
-// ============================================================================
-// 权限检查工具函数
-// ============================================================================
-
-// CheckModelPermissionInternal 内部权限检查函数
-// 复用 service 层的 checkModelPermission 逻辑，但保持在 business 层内部
-// 参数:
-//   - userID: 用户ID
-//   - orgUUID: 组织UUID
-//   - projectUUID: 项目UUID
-//   - permission: 权限类型
-//
-// 返回:
-//   - error: 权限检查失败时的错误信息
-//
-//nolint:gocritic // TODO: 临时禁用权限检查，等GetOrgUnitsUserHasPermission实现后再恢复
-func CheckModelPermissionInternal(userID int64, orgUUID types.UUID, projectUUID types.UUID, permission string) error {
-	_ = userID
-	_ = orgUUID
-	_ = projectUUID
-	_ = permission
-	return nil
-	// // 验证参数：orgUUID 和 projectUUID 不能同时为空
-	// if orgUUID.IsEmpty() && projectUUID.IsEmpty() {
-	// 	return commonerrors.NewRPCErrorf(codes.InvalidArguments, "orgUUID and projectUUID cannot both be empty")
-	// }
-
-	// // 获取用户有指定权限的所有组织和项目
-	// allowedOrgUnits, err := internalapi.GetOrgUnitsUserHasPermission(userID, permission, false)
-	// if err != nil {
-	// 	return commonerrors.NewRPCErrorf(codes.PermissionDenied, "failed to check permissions: %v", err)
-	// }
-
-	// // 验证当前组织和项目是否在允许的列表中，必须同时通过组织和项目权限检查
-	// var hasOrgPermission, hasProjectPermission bool
-	// for _, orgUnit := range allowedOrgUnits {
-	// 	// 检查组织级权限（如果提供了 orgUUID）
-	// 	if !orgUUID.IsEmpty() && orgUnit.Type == types.OrgUnitTypeOrganization && orgUnit.ID == orgUUID {
-	// 		hasOrgPermission = true
-	// 	}
-	// 	// 检查项目级权限（如果提供了 projectUUID）
-	// 	if !projectUUID.IsEmpty() && orgUnit.Type == types.OrgUnitTypeProject && orgUnit.ID == projectUUID {
-	// 		hasProjectPermission = true
-	// 	}
-	// }
-
-	// // 必须同时有组织权限和项目权限才能通过验证
-	// if hasOrgPermission && hasProjectPermission {
-	// 	return nil
-	// }
-
-	// return commonerrors.NewRPCErrorf(codes.PermissionDenied,
-	// 	"insufficient permission to perform this operation in the specified organization/project")
-}
-
-// CheckModelBelongsTo 检查模型是否属于当前用户
-// 验证模型的组织/项目ID是否与当前用户所属的组织/项目一致
-// 参数:
-//   - modelEntity: 模型实体
-//   - currentOrgUUID: 当前用户所属的组织UUID
-//   - currentProjectUUID: 当前用户所属的项目UUID
-//
-// 返回:
-//   - error: 归属检查失败时的错误信息
-func CheckModelBelongsTo(
-	modelEntity *domain.ModelEntity,
-	currentOrgUUID, currentProjectUUID types.UUID,
-) error {
-	// 检查组织归属
-	if modelEntity.OrganizationID != nil {
-		if !currentOrgUUID.IsEmpty() && *modelEntity.OrganizationID != currentOrgUUID {
-			return commonerrors.NewRPCErrorf(
-				codes.PermissionDenied,
-				"model does not belong to your organization",
-			)
-		}
-	}
-
-	// 检查项目归属
-	if modelEntity.ProjectID != nil {
-		if !currentProjectUUID.IsEmpty() && *modelEntity.ProjectID != currentProjectUUID {
-			return commonerrors.NewRPCErrorf(
-				codes.PermissionDenied,
-				"model does not belong to your project",
-			)
-		}
-	}
-
-	return nil
 }

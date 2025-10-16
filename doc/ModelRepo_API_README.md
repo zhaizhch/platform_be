@@ -139,16 +139,21 @@ enum OwnerType {
 ### 核心数据结构
 
 #### 模型规格（ModelSpecs）
-存储模型的技术规格信息，使用 oneof 确保不同类型模型的参数互斥：
+存储模型的技术规格信息，统一包含所有类型模型的参数：
 
-**LLM 规格（LLMSpecs）**：
+**LLM 相关字段**：
 - `max_context_length`：上下文窗口大小，表示单次推理能处理的最大 token 数量
 - `model_family`：模型的架构系列，用于标识模型的基础架构（如 GPT、BERT、LLaMA、Baichuan 等）
 - `support_thinking`：是否支持思维链推理
 
-**Embedding 规格（EmbeddingSpecs）**：
+**Embedding 相关字段**：
 - `embedding_dimensions`：嵌入向量维度，表示生成的向量维度大小
 - `embedding_tokens`：支持的最大 token 数量，表示单次能处理的最大文本长度
+
+**使用说明**：
+- 对于 LLM 模型，只使用 LLM 相关字段，Embedding 字段为空
+- 对于 Embedding 模型，只使用 Embedding 相关字段，LLM 字段为空
+- 所有字段都使用 `omitempty` 标签，未设置的字段不会出现在 JSON 响应中
 
 #### 模型（Model）
 模型的完整信息结构，包含：

@@ -111,17 +111,21 @@ func mergeModelSpecsToAttributes(attributes map[string]string, pbSpecs *pbcenter
 		return
 	}
 
-	switch specs := pbSpecs.Specs.(type) {
-	case *pbcenter.ModelSpecs_LlmSpecs:
-		if specs.LlmSpecs != nil {
-			attributes["max_context_length"] = fmt.Sprintf("%d", specs.LlmSpecs.MaxContextLength)
-			attributes["model_family"] = specs.LlmSpecs.ModelFamily
-			attributes["support_thinking"] = fmt.Sprintf("%t", specs.LlmSpecs.SupportThinking)
-		}
-	case *pbcenter.ModelSpecs_EmbeddingSpecs:
-		if specs.EmbeddingSpecs != nil {
-			attributes["embedding_dimensions"] = fmt.Sprintf("%d", specs.EmbeddingSpecs.EmbeddingDimensions)
-			attributes["embedding_tokens"] = fmt.Sprintf("%d", specs.EmbeddingSpecs.EmbeddingTokens)
-		}
+	// LLM相关字段
+	if pbSpecs.MaxContextLength > 0 {
+		attributes["max_context_length"] = fmt.Sprintf("%d", pbSpecs.MaxContextLength)
+	}
+	if pbSpecs.ModelFamily != "" {
+		attributes["model_family"] = pbSpecs.ModelFamily
+	}
+	// SupportThinking 是布尔值，false 也是有效值，所以总是赋值
+	attributes["support_thinking"] = fmt.Sprintf("%t", pbSpecs.SupportThinking)
+
+	// Embedding相关字段
+	if pbSpecs.EmbeddingDimensions > 0 {
+		attributes["embedding_dimensions"] = fmt.Sprintf("%d", pbSpecs.EmbeddingDimensions)
+	}
+	if pbSpecs.EmbeddingTokens > 0 {
+		attributes["embedding_tokens"] = fmt.Sprintf("%d", pbSpecs.EmbeddingTokens)
 	}
 }

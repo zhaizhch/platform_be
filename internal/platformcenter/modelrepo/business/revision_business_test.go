@@ -820,7 +820,7 @@ func TestShareModelRevision_FieldCompleteness(t *testing.T) {
 				UpdatedAt:     time.Now(),
 				SourceWebsite: types.SourceWebsite("HUGGINGFACE"),
 				SourceModelID: "source-model-123",
-				Specs:         &types.ModelSpecs{},
+				Specs:         &api.ModelSpecs{},
 				ExtraInfo:     map[string]interface{}{},
 				Revisions: []*api.ModelRevision{
 					{
@@ -980,7 +980,7 @@ func TestShareModelRevision_OwnerIDFieldPresence(t *testing.T) {
 			UpdatedAt:     time.Now(),
 			SourceWebsite: types.SourceWebsite("HUGGINGFACE"),
 			SourceModelID: "source-model-123",
-			Specs:         &types.ModelSpecs{},
+			Specs:         &api.ModelSpecs{},
 			ExtraInfo:     map[string]interface{}{},
 		}
 

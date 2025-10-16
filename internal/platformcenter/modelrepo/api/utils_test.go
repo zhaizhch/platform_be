@@ -395,3 +395,167 @@ func TestValidateModelInfo_NonDownloadMethods(t *testing.T) {
 		})
 	}
 }
+
+// TestValidateModelSpecs 测试模型规格验证逻辑
+func TestValidateModelSpecs(t *testing.T) {
+	tests := []struct {
+		name        string
+		specs       *ModelSpecs
+		modelType   ModelType
+		expectError bool
+		errorMsg    string
+		description string
+	}{
+		{
+			name:        "nil specs应该通过",
+			specs:       nil,
+			modelType:   types.ModelTypeLLM,
+			expectError: false,
+			description: "nil specs应该通过验证",
+		},
+		{
+			name:        "空specs应该失败",
+			specs:       &ModelSpecs{},
+			modelType:   types.ModelTypeLLM,
+			expectError: true,
+			errorMsg:    "max_context_length must be positive",
+			description: "空specs对于LLM模型应该失败验证",
+		},
+		{
+			name: "LLM模型有效的specs",
+			specs: &ModelSpecs{
+				MaxContextLength: 32768,
+				ModelFamily:      "Qwen",
+				SupportThinking:  true,
+			},
+			modelType:   types.ModelTypeLLM,
+			expectError: false,
+			description: "LLM模型包含有效的LLM字段",
+		},
+		{
+			name: "MLLM模型有效的specs（使用LLM参数）",
+			specs: &ModelSpecs{
+				MaxContextLength: 16384,
+				ModelFamily:      "GPT-4V",
+				SupportThinking:  false,
+			},
+			modelType:   types.ModelTypeMLLM,
+			expectError: false,
+			description: "MLLM模型使用LLM参数应该通过验证",
+		},
+		{
+			name: "MLLM模型包含Embedding字段（不允许）",
+			specs: &ModelSpecs{
+				MaxContextLength:    16384,
+				ModelFamily:         "GPT-4V",
+				EmbeddingDimensions: 1024,
+				EmbeddingTokens:     8192,
+			},
+			modelType:   types.ModelTypeMLLM,
+			expectError: true,
+			errorMsg:    "embedding fields are not allowed for MLLM models",
+			description: "MLLM模型不应该包含Embedding字段",
+		},
+		{
+			name: "MLLM模型MaxContextLength为0但提供了其他字段",
+			specs: &ModelSpecs{
+				MaxContextLength: 0,
+				ModelFamily:      "GPT-4V",
+			},
+			modelType:   types.ModelTypeMLLM,
+			expectError: true,
+			errorMsg:    "max_context_length must be positive",
+			description: "MLLM模型如果提供了字段，MaxContextLength必须为正数",
+		},
+		{
+			name: "MLLM模型ModelFamily为空但提供了其他字段",
+			specs: &ModelSpecs{
+				MaxContextLength: 16384,
+				ModelFamily:      "",
+			},
+			modelType:   types.ModelTypeMLLM,
+			expectError: true,
+			errorMsg:    "model_family is required for MLLM models",
+			description: "MLLM模型如果提供了字段，ModelFamily不能为空",
+		},
+		{
+			name: "LLM模型包含Embedding字段（不允许）",
+			specs: &ModelSpecs{
+				MaxContextLength:    32768,
+				ModelFamily:         "Qwen",
+				EmbeddingDimensions: 1024,
+				EmbeddingTokens:     8192,
+			},
+			modelType:   types.ModelTypeLLM,
+			expectError: true,
+			errorMsg:    "embedding fields are not allowed for LLM models",
+			description: "LLM模型不应该包含Embedding字段",
+		},
+		{
+			name: "Embedding模型有效的specs",
+			specs: &ModelSpecs{
+				EmbeddingDimensions: 1024,
+				EmbeddingTokens:     8192,
+			},
+			modelType:   types.ModelTypeEmbedding,
+			expectError: false,
+			description: "Embedding模型包含有效的Embedding字段",
+		},
+		{
+			name: "Embedding模型包含LLM字段（不允许）",
+			specs: &ModelSpecs{
+				MaxContextLength:    32768,
+				ModelFamily:         "Qwen",
+				EmbeddingDimensions: 1024,
+				EmbeddingTokens:     8192,
+			},
+			modelType:   types.ModelTypeEmbedding,
+			expectError: true,
+			errorMsg:    "llm fields are not allowed for EMBEDDING models",
+			description: "Embedding模型不应该包含LLM字段",
+		},
+		{
+			name: "Embedding模型EmbeddingDimensions为0但提供了其他字段",
+			specs: &ModelSpecs{
+				EmbeddingDimensions: 0,
+				EmbeddingTokens:     8192,
+			},
+			modelType:   types.ModelTypeEmbedding,
+			expectError: true,
+			errorMsg:    "embedding_dimensions must be positive",
+			description: "Embedding模型如果提供了字段，EmbeddingDimensions必须为正数",
+		},
+		{
+			name: "Embedding模型EmbeddingTokens为0但提供了其他字段",
+			specs: &ModelSpecs{
+				EmbeddingDimensions: 1024,
+				EmbeddingTokens:     0,
+			},
+			modelType:   types.ModelTypeEmbedding,
+			expectError: true,
+			errorMsg:    "embedding_tokens must be positive",
+			description: "Embedding模型如果提供了字段，EmbeddingTokens必须为正数",
+		},
+		{
+			name:        "RERANK模型不需要specs验证",
+			specs:       &ModelSpecs{},
+			modelType:   types.ModelTypeRerank,
+			expectError: false,
+			description: "RERANK模型不需要特殊的specs验证",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := ValidateModelSpecs(tt.specs, tt.modelType)
+			if tt.expectError {
+				assert.Error(t, err)
+				if tt.errorMsg != "" {
+					assert.Contains(t, err.Error(), tt.errorMsg)
+				}
+			} else {
+				assert.NoError(t, err)
+			}
+		})
+	}
+}

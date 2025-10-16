@@ -11,6 +11,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
+	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 )
 
 // RevisionMapper is responsible for model revision-related data conversion
@@ -468,4 +469,59 @@ func (m *RevisionMapper) UpdateRevisionReadmeRequestToEntity(
 
 	// Auto-update modification timestamp
 	entity.UpdatedAt = time.Now()
+}
+
+// ToDomainPagingRequest 将API层的分页请求转换为domain层的分页请求
+// 参数:
+//   - apiPaging: API层的分页请求，可以为nil
+//
+// 返回:
+//   - *domain.PagingRequest: domain层的分页请求，如果输入为nil则返回nil
+func (m *RevisionMapper) ToDomainPagingRequest(apiPaging *pbcommon.PagingRequest) *domain.PagingRequest {
+	if apiPaging == nil {
+		return nil
+	}
+
+	return &domain.PagingRequest{
+		Page:     apiPaging.Page,
+		PageSize: apiPaging.PageSize,
+	}
+}
+
+// ToAPIDeleteFailureItem 将domain层的DeleteFailureItem转换为modelrepo/api层的DeleteFailureItem
+// 参数:
+//   - domainItem: domain层的DeleteFailureItem对象
+//
+// 返回:
+//   - *api.DeleteFailureItem: modelrepo/api层的DeleteFailureItem对象
+func (m *RevisionMapper) ToAPIDeleteFailureItem(domainItem *domain.DeleteFailureItem) *api.DeleteFailureItem {
+	if domainItem == nil {
+		return nil
+	}
+
+	return &api.DeleteFailureItem{
+		ID:           domainItem.ID,
+		ErrorMessage: domainItem.ErrorMessage,
+	}
+}
+
+// ToAPIDeleteFailureItems 将domain层的DeleteFailureItem列表转换为modelrepo/api层的DeleteFailureItem列表
+// 参数:
+//   - domainItems: domain层的DeleteFailureItem列表
+//
+// 返回:
+//   - []*api.DeleteFailureItem: modelrepo/api层的DeleteFailureItem列表
+func (m *RevisionMapper) ToAPIDeleteFailureItems(domainItems []*domain.DeleteFailureItem) []*api.DeleteFailureItem {
+	if len(domainItems) == 0 {
+		return []*api.DeleteFailureItem{}
+	}
+
+	apiItems := make([]*api.DeleteFailureItem, 0, len(domainItems))
+	for _, domainItem := range domainItems {
+		if apiItem := m.ToAPIDeleteFailureItem(domainItem); apiItem != nil {
+			apiItems = append(apiItems, apiItem)
+		}
+	}
+
+	return apiItems
 }

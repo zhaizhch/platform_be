@@ -56,14 +56,19 @@ type RevisionState = types.RevisionState
 // OwnerType 属主类型
 type OwnerType = types.OwnerType
 
-// LLMSpecs LLM模型规格信息
-type LLMSpecs = types.LLMSpecs
 
-// EmbeddingSpecs Embedding模型规格信息
-type EmbeddingSpecs = types.EmbeddingSpecs
+// ModelSpecs 模型规格信息 - API层定义
+// 直接包含LLM或Embedding的字段，而不是嵌套对象
+type ModelSpecs struct {
+	// LLM相关字段
+	MaxContextLength int32  `json:"max_context_length,omitempty"` // 上下文窗口大小
+	ModelFamily      string `json:"model_family,omitempty"`       // 模型架构系列
+	SupportThinking  bool   `json:"support_thinking,omitempty"`   // 是否支持思维链推理
 
-// ModelSpecs 模型规格信息
-type ModelSpecs = types.ModelSpecs
+	// Embedding相关字段
+	EmbeddingDimensions int32 `json:"embedding_dimensions,omitempty"` // 嵌入向量维度
+	EmbeddingTokens     int32 `json:"embedding_tokens,omitempty"`     // 支持的最大token数量
+}
 
 // Model 模型实体
 // 表示平台中的一个完整模型，包含模型的基本信息和所有版本

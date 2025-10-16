@@ -298,7 +298,7 @@ func (b *modelRevisionBusiness) GetModelRevision(
 	// 调用Repository层获取模型版本
 	entity, getRevisionErr := b.revisionRepo.GetModelRevisionByID(ctx, b.db, &revisionUUID)
 	if getRevisionErr != nil {
-		if stderrors.Is(getRevisionErr, interapi.ErrNotFound) {
+		if stderrors.Is(getRevisionErr, domain.ErrEntityNotFound) {
 			return nil, errors.NewRPCErrorf(codes.ModelRepoRevisionNotFound, "model revision not found")
 		}
 		return nil, errors.NewRPCErrorf(
@@ -344,8 +344,17 @@ func (b *modelRevisionBusiness) ListModelRevisions(
 		req = &api.ListModelRevisionsRequest{}
 	}
 
+	// 解析模型ID
+	modelUUID, parseErr := types.ParseUUID(req.ModelID)
+	if parseErr != nil {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid model id: %v", parseErr)
+	}
+
+	// 转换分页参数
+	paging := b.revisionMapper.ToDomainPagingRequest(req.Paging)
+
 	// 调用Repository层列出模型版本
-	entities, listRevisionsErr := b.revisionRepo.ListModelRevisions(ctx, b.db, req)
+	entities, listRevisionsErr := b.revisionRepo.ListModelRevisions(ctx, b.db, &modelUUID, paging)
 	if listRevisionsErr != nil {
 		return nil, errors.NewRPCErrorf(
 			codes.ModelRepoRevisionListFailed,
@@ -719,7 +728,7 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 	sourceModel, getSourceModelErr := b.modelRepo.GetModelByID(ctx, tx, &sourceModelID)
 	if getSourceModelErr != nil {
 		tx.Rollback()
-		if stderrors.Is(getSourceModelErr, interapi.ErrNotFound) {
+		if stderrors.Is(getSourceModelErr, domain.ErrEntityNotFound) {
 			return nil, errors.NewRPCErrorf(codes.ModelRepoModelNotFound, "source model not found")
 		}
 		return nil, errors.NewRPCErrorf(
@@ -733,7 +742,7 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 	sourceRevision, getSourceRevisionErr := b.revisionRepo.GetModelRevisionByID(ctx, tx, &sourceRevisionID)
 	if getSourceRevisionErr != nil {
 		tx.Rollback()
-		if stderrors.Is(getSourceRevisionErr, interapi.ErrNotFound) {
+		if stderrors.Is(getSourceRevisionErr, domain.ErrEntityNotFound) {
 			return nil, errors.NewRPCErrorf(codes.ModelRepoRevisionNotFound, "source revision not found")
 		}
 		return nil, errors.NewRPCErrorf(
@@ -786,6 +795,19 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 		Description:   sourceModelAPI.Description,
 		Specs:         sourceModelAPI.Specs,
 		ExtraInfo:     sourceModelAPI.ExtraInfo,
+	}
+
+	// Debug: 记录从源模型复制的Specs信息
+	trace.GetLogger(ctx).Debugw("Copied specs from source model",
+		"SourceModelAPI.Specs", sourceModelAPI.Specs,
+		"NewModelInfo.Specs", newModelInfo.Specs)
+	if sourceModelAPI.Specs != nil {
+		trace.GetLogger(ctx).Debugw("Source model specs details",
+			"MaxContextLength", sourceModelAPI.Specs.MaxContextLength,
+			"ModelFamily", sourceModelAPI.Specs.ModelFamily,
+			"SupportThinking", sourceModelAPI.Specs.SupportThinking,
+			"EmbeddingDimensions", sourceModelAPI.Specs.EmbeddingDimensions,
+			"EmbeddingTokens", sourceModelAPI.Specs.EmbeddingTokens)
 	}
 
 	// 如果请求中提供了模型信息，则覆盖相应字段
@@ -870,6 +892,24 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 
 	// 设置ClusterID - 分享模型需要设置集群ID
 	newModelEntity.ClusterID = &platformEntityID
+
+	// 验证新模型的Specs - 确保分享后的模型规格信息有效
+	trace.GetLogger(ctx).
+		Infof("Validating model specs for shared model: Type=%s, Specs=%+v", newModelInfo.Type, newModelInfo.Specs)
+	if newModelInfo.Specs != nil {
+		trace.GetLogger(ctx).
+			Infof("Model specs details: MaxContextLength=%d, ModelFamily=%s, SupportThinking=%t, EmbeddingDimensions=%d, EmbeddingTokens=%d",
+				newModelInfo.Specs.MaxContextLength, newModelInfo.Specs.ModelFamily, newModelInfo.Specs.SupportThinking,
+				newModelInfo.Specs.EmbeddingDimensions, newModelInfo.Specs.EmbeddingTokens)
+	}
+	if err := api.ValidateModelSpecs(newModelInfo.Specs, newModelInfo.Type); err != nil {
+		tx.Rollback()
+		return nil, errors.NewRPCErrorf(
+			codes.InvalidParams,
+			"invalid model specs for shared model: %v",
+			err,
+		)
+	}
 
 	// 根据分享范围设置 domain 实体的 OwnerType 和相关ID字段
 	switch req.ShareScope {
@@ -1057,7 +1097,7 @@ func (b *modelRevisionBusiness) RedownloadRevision(ctx context.Context, req *api
 	// 检查模型版本是否存在
 	entity, getRevisionErr := b.revisionRepo.GetModelRevisionByID(ctx, b.db, &revisionUUID)
 	if getRevisionErr != nil {
-		if stderrors.Is(getRevisionErr, interapi.ErrNotFound) {
+		if stderrors.Is(getRevisionErr, domain.ErrEntityNotFound) {
 			return errors.NewRPCErrorf(codes.ModelRepoRevisionNotFound, "model revision not found")
 		}
 		return errors.NewRPCErrorf(
@@ -1091,7 +1131,7 @@ func (b *modelRevisionBusiness) RedownloadRevision(ctx context.Context, req *api
 	// 获取模型信息以进行权限检查
 	modelEntity, getModelErr := b.modelRepo.GetModelByID(ctx, b.db, &modelUUID)
 	if getModelErr != nil {
-		if stderrors.Is(getModelErr, interapi.ErrNotFound) {
+		if stderrors.Is(getModelErr, domain.ErrEntityNotFound) {
 			return errors.NewRPCErrorf(codes.ModelRepoModelNotFound, "model not found")
 		}
 		return errors.NewRPCErrorf(codes.ModelRepoFailOnDBOperations, "failed to get model: %v", getModelErr)
@@ -1236,7 +1276,7 @@ func (b *modelRevisionBusiness) createRevisionSourceFromRequest(
 		// 获取模型信息
 		modelEntity, getModelErr := b.modelRepo.GetModelByID(ctx, b.db, &modelUUID)
 		if getModelErr != nil {
-			if stderrors.Is(getModelErr, interapi.ErrNotFound) {
+			if stderrors.Is(getModelErr, domain.ErrEntityNotFound) {
 				return nil, errors.NewRPCErrorf(codes.ModelRepoModelNotFound, "model not found")
 			}
 			return nil, errors.NewRPCErrorf(codes.ModelRepoFailOnDBOperations, "failed to get model: %v", getModelErr)
@@ -1346,7 +1386,7 @@ func (b *modelRevisionBusiness) UpdateModelRevisionReadme(
 	// 获取现有的模型版本
 	existingRevision, getRevisionErr := b.revisionRepo.GetModelRevisionByID(ctx, b.db, &revisionUUID)
 	if getRevisionErr != nil {
-		if stderrors.Is(getRevisionErr, interapi.ErrNotFound) {
+		if stderrors.Is(getRevisionErr, domain.ErrEntityNotFound) {
 			return errors.NewRPCErrorf(codes.ModelRepoRevisionNotFound, "model revision not found")
 		}
 		return errors.NewRPCErrorf(codes.UnknownInternalError, "failed to get model revision: %v", getRevisionErr)
@@ -1360,7 +1400,7 @@ func (b *modelRevisionBusiness) UpdateModelRevisionReadme(
 	// 获取模型信息以进行权限检查
 	modelEntity, getModelErr := b.modelRepo.GetModelByID(ctx, b.db, &modelUUID)
 	if getModelErr != nil {
-		if stderrors.Is(getModelErr, interapi.ErrNotFound) {
+		if stderrors.Is(getModelErr, domain.ErrEntityNotFound) {
 			return errors.NewRPCErrorf(codes.ModelRepoModelNotFound, "model not found")
 		}
 		return errors.NewRPCErrorf(codes.ModelRepoFailOnDBOperations, "failed to get model: %v", getModelErr)
@@ -1440,22 +1480,9 @@ func (b *modelRevisionBusiness) BatchGetModelRevisionQuotaUsages(
 		)
 	}
 
-	// 转换为API响应格式
-	apiQuotaUsages := make([]*api.ModelRevisionQuotaUsage, 0, len(quotaUsages))
-	for _, usage := range quotaUsages {
-		apiQuotaUsages = append(apiQuotaUsages, &api.ModelRevisionQuotaUsage{
-			RevisionID:     usage.RevisionID,
-			ModelID:        usage.ModelID,
-			OrganizationID: usage.OrganizationID,
-			ProjectID:      usage.ProjectID,
-			OwnerID:        usage.OwnerID,
-			OwnerType:      usage.OwnerType,
-			TotalSize:      usage.TotalSize,
-		})
-	}
-
+	// 直接返回，无需转换（因为都是 domain.ModelRevisionQuotaUsage 类型）
 	return &api.BatchGetModelRevisionQuotaUsagesResponse{
-		QuotaUsages: apiQuotaUsages,
+		QuotaUsages: quotaUsages,
 	}, nil
 }
 
@@ -1473,12 +1500,12 @@ func (b *modelRevisionBusiness) BatchGetModelRevisionQuotaUsages(
 //   - req: 批量查询请求，包含版本ID列表
 //
 // 返回:
-//   - *api.BatchGetModelRevisionInfoResponse: 批量查询响应，包含版本信息列表和未找到的ID列表
+//   - *api.BatchPreCheckRevisionInfoResponse: 批量查询响应，包含版本信息列表和未找到的ID列表
 //   - error: 查询失败时的错误信息
-func (b *modelRevisionBusiness) BatchGetModelRevisionInfo(
+func (b *modelRevisionBusiness) BatchPreCheckRevisionInfo(
 	ctx context.Context,
-	req *api.BatchGetModelRevisionInfoRequest,
-) (*api.BatchGetModelRevisionInfoResponse, error) {
+	req *api.BatchPreCheckRevisionInfoRequest,
+) (*api.BatchPreCheckRevisionInfoResponse, error) {
 	if req == nil {
 		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "batch get model revision info request is nil")
 	}
@@ -1487,31 +1514,100 @@ func (b *modelRevisionBusiness) BatchGetModelRevisionInfo(
 		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "revision ids list is empty")
 	}
 
-	// 调用Repository层进行批量查询
-	revisionInfos, notFoundIDs, err := b.revisionRepo.BatchGetModelRevisionInfo(ctx, b.db, req.RevisionIDs)
+	// 获取用户信息进行权限检查
+	header, ok := types.HeaderFromContext(ctx)
+	if !ok {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
+	}
+
+	userID, orgUUID, projectUUID, traceID := types.GetHeaderInfo(header)
+
+	// 设置trace信息
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+
+	trace.GetLogger(ctx).Infof("BatchPreCheckRevisionInfo: userID=%d, orgID=%s, projectID=%s, revisionCount=%d",
+		userID, orgUUID.String(), projectUUID.String(), len(req.RevisionIDs))
+
+	// 先获取版本对应的模型信息（按OwnerType分类）
+	modelInfosByOwnerType, err := b.revisionRepo.GetModelInfosInGroupByRevisionIDs(ctx, b.db, req.RevisionIDs)
 	if err != nil {
+		trace.GetLogger(ctx).Errorf("Failed to get model infos for revisions: %v", err)
 		return nil, errors.NewRPCErrorf(
-			codes.ModelRepoRevisionGetFailed,
-			"failed to batch get model revision info: %v",
+			codes.ModelRepoFailOnDBOperations,
+			"failed to get model infos for revisions: %v",
 			err,
 		)
 	}
 
-	// 转换为API响应格式
-	apiRevisionInfos := make([]*api.ModelRevisionInfo, len(revisionInfos))
+	totalModels := len(modelInfosByOwnerType.UserModels) + len(modelInfosByOwnerType.ProjectModels) +
+		len(modelInfosByOwnerType.OrganizationModels) + len(modelInfosByOwnerType.PlatformModels)
+	trace.GetLogger(ctx).Infof("Found %d models for %d revisions (User:%d, Project:%d, Org:%d, Platform:%d)",
+		totalModels, len(req.RevisionIDs),
+		len(modelInfosByOwnerType.UserModels), len(modelInfosByOwnerType.ProjectModels),
+		len(modelInfosByOwnerType.OrganizationModels), len(modelInfosByOwnerType.PlatformModels))
+
+	// 按不同OwnerType批量检查权限
+	if err := batchCheckModelPermissionsBasedOnOwnertype(ctx, modelInfosByOwnerType, userID, orgUUID, projectUUID, types.ModelPermissionView); err != nil {
+		trace.GetLogger(ctx).Errorf("Permission check failed: %v", err)
+		return nil, err
+	}
+
+	trace.GetLogger(ctx).Infof("Permission check passed for %d models", totalModels)
+
+	// 调用Repository层进行批量查询
+	revisionInfos, err := b.revisionRepo.BatchPreCheckRevisionInfo(ctx, b.db, req.RevisionIDs, req.IncludeModel)
+	if err != nil {
+		return nil, errors.NewRPCErrorf(
+			codes.ModelRepoRevisionGetFailed,
+			"failed to batch precheck model revision info: %v",
+			err,
+		)
+	}
+
+	// 检查所有版本状态，如果有任意个不是Available，则返回失败
+	var unavailableRevisions []string
+	var unavailableDetails []string
+	for _, info := range revisionInfos {
+		if info.State != string(types.RevisionStateAvailable) {
+			unavailableRevisions = append(unavailableRevisions, info.RevisionID)
+			unavailableDetails = append(
+				unavailableDetails,
+				fmt.Sprintf("RevisionID=%s, State=%s", info.RevisionID, info.State),
+			)
+		}
+	}
+
+	// 如果有不可用的版本，返回失败
+	if len(unavailableRevisions) > 0 {
+		trace.GetLogger(ctx).Warnf("Precheck failed: %d revisions are not available", len(unavailableRevisions))
+		trace.GetLogger(ctx).Warnf("Unavailable revision IDs: %v", unavailableRevisions)
+		trace.GetLogger(ctx).Warnf("Unavailable revision details: %v", unavailableDetails)
+		return &api.BatchPreCheckRevisionInfoResponse{
+			RevisionInfos: []*domain.ModelRevisionInfo{},
+			Success:       false,
+		}, nil
+	}
+
+	trace.GetLogger(ctx).Infof("All %d revisions are available, precheck passed", len(revisionInfos))
+
+	// 直接返回，无需转换（因为都是 domain.ModelRevisionInfo 类型）
+	apiRevisionInfos := make([]*domain.ModelRevisionInfo, len(revisionInfos))
 	for i, info := range revisionInfos {
-		apiRevisionInfos[i] = &api.ModelRevisionInfo{
+		apiRevisionInfos[i] = &domain.ModelRevisionInfo{
 			RevisionID:    info.RevisionID,
 			ModelID:       info.ModelID,
 			FileMountPath: info.FileMountPath,
 			State:         info.State,
 			SourceName:    info.SourceName,
+			ModelUsage:    info.ModelUsage,
+			ModelLanguage: info.ModelLanguage,
+			ModelSpecs:    info.ModelSpecs,
 		}
 	}
 
-	return &api.BatchGetModelRevisionInfoResponse{
+	return &api.BatchPreCheckRevisionInfoResponse{
 		RevisionInfos: apiRevisionInfos,
-		NotFoundIDs:   notFoundIDs,
+		Success:       true,
 	}, nil
 }
 

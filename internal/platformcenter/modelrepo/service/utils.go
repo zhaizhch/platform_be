@@ -116,24 +116,12 @@ func convertPBModelSpecsToAPI(pbSpecs *pb.ModelSpecs) *api.ModelSpecs {
 
 	apiSpecs := &api.ModelSpecs{}
 
-	// 根据protobuf的oneof字段转换
-	switch specs := pbSpecs.GetSpecs().(type) {
-	case *pb.ModelSpecs_LlmSpecs:
-		if specs.LlmSpecs != nil {
-			apiSpecs.LLMSpecs = &api.LLMSpecs{
-				MaxContextLength: specs.LlmSpecs.MaxContextLength,
-				ModelFamily:      specs.LlmSpecs.ModelFamily,
-				SupportThinking:  specs.LlmSpecs.SupportThinking,
-			}
-		}
-	case *pb.ModelSpecs_EmbeddingSpecs:
-		if specs.EmbeddingSpecs != nil {
-			apiSpecs.EmbeddingSpecs = &api.EmbeddingSpecs{
-				EmbeddingDimensions: specs.EmbeddingSpecs.EmbeddingDimensions,
-				EmbeddingTokens:     specs.EmbeddingSpecs.EmbeddingTokens,
-			}
-		}
-	}
+	// 直接映射扁平结构的字段
+	apiSpecs.MaxContextLength = pbSpecs.MaxContextLength
+	apiSpecs.ModelFamily = pbSpecs.ModelFamily
+	apiSpecs.SupportThinking = pbSpecs.SupportThinking
+	apiSpecs.EmbeddingDimensions = pbSpecs.EmbeddingDimensions
+	apiSpecs.EmbeddingTokens = pbSpecs.EmbeddingTokens
 
 	return apiSpecs
 }
@@ -270,35 +258,12 @@ func convertAPISpecsToPB(apiSpecs *api.ModelSpecs) *pb.ModelSpecs {
 
 	pbSpecs := &pb.ModelSpecs{}
 
-	// 转换LLM规格
-	if apiSpecs.LLMSpecs != nil {
-		pbSpecs.Specs = &pb.ModelSpecs_LlmSpecs{
-			LlmSpecs: &pb.LLMSpecs{
-				MaxContextLength: apiSpecs.LLMSpecs.MaxContextLength,
-				ModelFamily:      apiSpecs.LLMSpecs.ModelFamily,
-				SupportThinking:  apiSpecs.LLMSpecs.SupportThinking,
-			},
-		}
-	}
-
-	// 转换Embedding规格
-	if apiSpecs.EmbeddingSpecs != nil {
-		pbSpecs.Specs = &pb.ModelSpecs_EmbeddingSpecs{
-			EmbeddingSpecs: &pb.EmbeddingSpecs{
-				EmbeddingDimensions: apiSpecs.EmbeddingSpecs.EmbeddingDimensions,
-				EmbeddingTokens:     apiSpecs.EmbeddingSpecs.EmbeddingTokens,
-			},
-		}
-	}
-
-	// 转换其他规格（如果存在）
-	//
-	//nolint:revive // TODO: 后续根据需要扩展
-	if len(apiSpecs.OtherSpecs) > 0 {
-		// 对于其他规格，我们将其转换为protobuf的Struct类型
-		// 注意：这里需要根据实际的protobuf定义来实现
-		// 目前先保持为空，后续可以根据需要扩展
-	}
+	// 直接映射扁平结构的字段
+	pbSpecs.MaxContextLength = apiSpecs.MaxContextLength
+	pbSpecs.ModelFamily = apiSpecs.ModelFamily
+	pbSpecs.SupportThinking = apiSpecs.SupportThinking
+	pbSpecs.EmbeddingDimensions = apiSpecs.EmbeddingDimensions
+	pbSpecs.EmbeddingTokens = apiSpecs.EmbeddingTokens
 
 	return pbSpecs
 }
