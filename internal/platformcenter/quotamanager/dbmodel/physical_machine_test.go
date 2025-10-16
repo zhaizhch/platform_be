@@ -45,6 +45,7 @@ func (suite *PhysicalMachineSuite) TestSaveAndListPhysicalMachines() {
 			AcceleratorResourceName: "gpu1",
 			AcceleratorModel:        "nvidia-a100",
 			MachineCount:            1, // 添加初始机器数量
+			Vendor:                  "nvidia",
 		},
 		{
 			BaseModel: types.BaseModel{
@@ -55,6 +56,7 @@ func (suite *PhysicalMachineSuite) TestSaveAndListPhysicalMachines() {
 			AcceleratorResourceName: "gpu2",
 			AcceleratorModel:        "nvidia-v100",
 			MachineCount:            2, // 添加初始机器数量
+			Vendor:                  "nvidia",
 		},
 	}
 
@@ -97,6 +99,7 @@ func (suite *PhysicalMachineSuite) TestSaveAndListPhysicalMachines() {
 		assert.Len(suite.T(), machines, 1)
 		for _, machine := range machines {
 			assert.Equal(suite.T(), "model1", machine.MachineModel)
+			assert.Equal(suite.T(), "nvidia", machine.Vendor)
 		}
 	})
 

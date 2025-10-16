@@ -18,6 +18,7 @@ type PhysicalMachine struct {
 	CreatorID               int64      `gorm:"column:creator_id" json:"creator_id"`
 	DeviceMemoryName        string     `gorm:"column:device_memory_name" json:"device_memory_name"`
 	DeviceMemoryUnit        int64      `gorm:"column:device_memory_unit" json:"device_memory_unit"`
+	Vendor                  string     `gorm:"column:vendor" json:"vendor"`
 }
 
 func (pm *PhysicalMachine) TableName() string {

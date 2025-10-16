@@ -36,6 +36,7 @@ func (qm *QuotaManager) ListPhysicalMachineModel(ctx context.Context, request *p
 				AcceleratorResourceName: pm.AcceleratorResourceName,
 				DeviceMemResourceName:   pm.DeviceMemoryName,
 				DeviceMemUnitMib:        pm.DeviceMemoryUnit,
+				Vendor:                  pm.Vendor,
 			},
 			AcceleratorModel: pm.AcceleratorModel,
 			MachineCount:     pm.MachineCount,
