@@ -178,6 +178,8 @@ func convertImportMethod(pbImportMethod pb.ImportMethod) types.DatasetImportMeth
 		return types.DatasetImportMethodManualUpload
 	case pb.ImportMethod_PREPROCESS:
 		return types.DatasetImportMethodPreprocess
+	case pb.ImportMethod_SAVE_AS:
+		return types.DatasetImportMethodSaveAs
 	default:
 		return types.DatasetImportMethodUnspecified
 	}
@@ -192,6 +194,8 @@ func convertImportMethodToProto(importMethod types.DatasetImportMethod) pb.Impor
 		return pb.ImportMethod_MANUAL_UPLOAD
 	case types.DatasetImportMethodPreprocess:
 		return pb.ImportMethod_PREPROCESS
+	case types.DatasetImportMethodSaveAs:
+		return pb.ImportMethod_SAVE_AS
 	default:
 		return pb.ImportMethod_IMPORT_METHOD_UNSPECIFIED
 	}
@@ -428,6 +432,11 @@ func convertAddVersionRequest(request *pb.AddVersionRequest) *api.DatasetVersion
 	// Set optional description
 	if desc := request.Version.Description; desc != "" {
 		version.Description = &desc
+	}
+
+	// For SAVE_AS import method, set the storage path to the saveas_storage_path
+	if request.Version.ImportMethod == pb.ImportMethod_SAVE_AS {
+		version.SaveasStoragePath = request.Version.SaveasStoragePath
 	}
 
 	// TODO: wy 对于手动复制导入方式，需要传comment到工单系统

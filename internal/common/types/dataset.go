@@ -26,6 +26,8 @@ const (
 	DatasetImportMethodManualUpload DatasetImportMethod = "MANUAL_UPLOAD"
 	// DatasetImportMethodPreprocess 预处理导入方式
 	DatasetImportMethodPreprocess DatasetImportMethod = "PREPROCESS"
+	// DatasetImportMethodSaveAs 另存为导入方式
+	DatasetImportMethodSaveAs DatasetImportMethod = "SAVE_AS"
 )
 
 // DatasetVersionState 数据集版本状态枚举
@@ -46,6 +48,8 @@ const (
 	DatasetVersionStateCompleteFailed DatasetVersionState = "COMPLETE_FAILED"
 	// DatasetVersionStateQuotaPending 配额处理中状态
 	DatasetVersionStateQuotaPending DatasetVersionState = "QUOTA_PENDING"
+	// DatasetVersionStateTicketPending 工单待创建状态
+	DatasetVersionStateTicketPending DatasetVersionState = "TICKET_PENDING"
 	// DatasetVersionStateQuotaApplyFailed 配额申请失败状态
 	DatasetVersionStateQuotaApplyFailed DatasetVersionState = "QUOTA_APPLY_FAILED"
 	// DatasetVersionStateQuotaDeductionFailed 配额扣减失败状态

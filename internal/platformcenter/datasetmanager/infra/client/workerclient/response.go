@@ -1,5 +1,15 @@
 package workerclient
 
+// FileType represents the type of a file system object
+type FileType string
+
+const (
+	// FileTypeFile represents a regular file
+	FileTypeFile FileType = "file"
+	// FileTypeDirectory represents a directory
+	FileTypeDirectory FileType = "directory"
+)
+
 // CompleteUploadResponse 完成上传的响应结构
 type CompleteUploadResponse struct {
 	Status      string `json:"status"`
@@ -35,6 +45,8 @@ type FileList []*FileInfo
 type FileInfo struct {
 	// 文件名
 	Name string `json:"name"        binding:"required" example:"example.json"`
+	// 文件类型（文件或目录）
+	Type FileType `json:"type"        binding:"required" example:"file"`
 	// 文件大小（字节）
 	Size int64 `json:"size"        binding:"required" example:"1024"`
 	// 文件创建时间
@@ -47,4 +59,32 @@ type FileInfo struct {
 type InvalidFile struct {
 	Name  string `json:"name"`  // 文件名
 	Error string `json:"error"` // 错误信息
+}
+
+// DirectorySizeResponse 目录大小统计响应
+type DirectorySizeResponse struct {
+	Status    string `json:"status"`     // 状态：success/failed
+	TotalSize int64  `json:"total_size"` // 总大小(bytes)
+	FileCount int64  `json:"file_count"` // 文件数量
+}
+
+// SaveAsDataResponse 另存为数据复制响应
+type SaveAsDataResponse struct {
+	Status      string `json:"status"`       // 状态：success/failed
+	TotalSize   int64  `json:"total_size"`   // 总大小(bytes)
+	FileCount   int64  `json:"file_count"`   // 文件数量
+	StoragePath string `json:"storage_path"` // 目标存储路径
+}
+
+// DirectorySizeResult 获取指定目录大小
+type DirectorySizeResult struct {
+	FileCount int64    `json:"file_count"`
+	TotalSize int64    `json:"total_size"`
+	Files     FileList `json:"files"` // 文件列表
+}
+
+// CreateDirectoryResult 创建目录结果
+type CreateDirectoryResult struct {
+	StoragePath  string `json:"storage_path"`
+	SoftLinkPath string `json:"soft_link_path"`
 }

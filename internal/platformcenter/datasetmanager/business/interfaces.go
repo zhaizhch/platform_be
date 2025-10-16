@@ -91,7 +91,12 @@ type DatasetVersionManager interface {
 	UploadVersionFile(ctx context.Context, header *pbcommon.Header, req *UploadRequest) error
 
 	// AddVersion 添加版本
-	AddVersion(ctx context.Context, datasetID types.UUID, version *api.DatasetVersion) (id *types.UUID, err error)
+	AddVersion(
+		ctx context.Context,
+		header *pbcommon.Header,
+		datasetID types.UUID,
+		version *api.DatasetVersion,
+	) (id *types.UUID, err error)
 
 	// GetVersion 获取版本详情
 	GetVersion(
@@ -176,11 +181,8 @@ type DatasetVersionManager interface {
 		versionIDs []types.UUID,
 	) error
 
-	// GetDatasetVersionQuotaUsage 获取数据集版本配额使用情况
-	GetDatasetVersionQuotaUsage(
-		ctx context.Context,
-		header *pbcommon.Header,
-	) ([]*DatasetVersionQuotaUsage, error)
+	// FileSizeCallback 文件大小统计回调处理
+	FileSizeCallback(ctx context.Context, request *FileSizeCallbackRequest) error
 }
 
 // PreprocessJobManager 定义预处理任务管理的业务接口

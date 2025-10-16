@@ -97,17 +97,22 @@ func (r *DatasetVersionRepository) BatchGet(
 ) ([]*api.DatasetVersionBasic, error) {
 	var versions []*api.DatasetVersionBasic
 
-	// 构建查询
-	query := tx.WithContext(ctx).Model(&api.DatasetVersion{})
+	// 构建查询，通过JOIN获取dataset表中的name字段
+	query := tx.WithContext(ctx).
+		Table("dataset_version").
+		Select(`dataset_version.id,
+			dataset_version.dataset_id,
+			dataset_version.status,
+			dataset_version.storage_path,
+			dataset_version.name as version_name,
+			dataset.name as dataset_name`).
+		Joins("LEFT JOIN dataset ON dataset_version.dataset_id = dataset.id").
+		Where("dataset_version.id IN ?", versionIDs).
+		Where("dataset_version.status = ?", types.DatasetVersionStateAvailable).
+		Where("dataset_version.deleted_at IS NULL")
 
-	// 添加ID过滤条件
-	query = query.Where("id IN ?", versionIDs)
-
-	// 只查询AVAILABLE状态的版本
-	query = query.Where("status = ?", types.DatasetVersionStateAvailable)
-
-	// 选择特定字段并转换类型
-	if err := query.Select("id, dataset_id, status, storage_path").Find(&versions).Error; err != nil {
+	// 执行查询
+	if err := query.Find(&versions).Error; err != nil {
 		return nil, err
 	}
 

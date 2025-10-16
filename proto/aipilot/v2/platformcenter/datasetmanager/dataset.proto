@@ -109,12 +109,8 @@ service DatasetManagerService {
     };
   }
 
-      // 批量获取版本
-    rpc BatchGetVersions(BatchGetVersionsRequest) returns (BatchGetVersionsResponse){
-        option (google.api.http) = {
-      get: "/api/v2/datasets/versions"
-    };
-  }
+    // 批量获取版本
+    rpc BatchGetVersions(BatchGetVersionsRequest) returns (BatchGetVersionsResponse){}
 
     // 版本完成
     rpc VersionComplete(VersionCompleteRequest) returns (aipilot.v2.common.SuccessResponse){
@@ -146,13 +142,6 @@ service DatasetManagerService {
         get: "/api/v2/datasets/{dataset_id}/versions/{version_id}/checkUploadPrerequisites"
       };
     }
-
-  // 获取数据集版本配额占用情况
-  rpc GetDatasetVersionQuotaUsage(GetDatasetVersionQuotaUsageRequest) returns (GetDatasetVersionQuotaUsageResponse) {
-    option (google.api.http) = {
-      get: "/api/v2/datasets/versions/quotaUsage"
-    };
-  }
 
     //任务相关接口定义
     // 创建预处理任务
@@ -201,5 +190,8 @@ service DatasetManagerService {
 
     // 删除数据集回调（内部接口，由worker调用）
   rpc DeleteDatasetCallback(DeleteDatasetCallbackRequest) returns (DeleteDatasetCallbackResponse) {}
-  
+
+  // 目录大小统计完成后回调（内部接口，由worker调用）
+  rpc FileSizeCallback(FileSizeCallbackRequest) returns (aipilot.v2.common.SuccessResponse) {}
+    
 }

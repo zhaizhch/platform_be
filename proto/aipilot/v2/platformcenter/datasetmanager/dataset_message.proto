@@ -19,6 +19,7 @@ enum ImportMethod {
   UPLOAD = 1;     // 上传
   MANUAL_UPLOAD = 2;  // 手动复制
   PREPROCESS = 3;      // 预处理
+  SAVE_AS = 4; // 保存
 }
 
 
@@ -62,6 +63,7 @@ message VersionInfo {
   ImportMethod import_method = 3; // 数据导入方式
   int64 size = 4; // 导入文件版本大小 (Bytes)，人工复制导入方式需要
   string comment = 5; // 导入文件备注信息，人工复制导入方式需要 
+  string saveas_storage_path = 6 [(validate.rules).string = {max_len: 500, ignore_empty: true}]; // 源存储路径，SaveAs创建
 }
 
 
@@ -144,6 +146,8 @@ message DatasetVersionBasic {
   string dataset_id = 2; // 数据集id
   string status = 3; // 版本状态
   string storage_path = 4; // 版本存储路径
+  string dataset_name = 5; // 数据集名称
+  string version_name = 6; // 版本名称
 }
 
 // 数据集版本摘要
@@ -387,23 +391,19 @@ message DeleteDatasetCallbackResponse {
   string version_id = 2; // 删除的版本ID
 }
 
-// 获取数据集版本配额占用情况请求
-message GetDatasetVersionQuotaUsageRequest {
-  aipilot.v2.common.Header header = 1 [(validate.rules).message.required = true];
-}
-
-// 数据集版本配额占用情况
-message DatasetVersionQuotaUsage {
-  string dataset_id = 1; // 数据集ID
-  string version_id = 2; // 版本ID
-  string organization_id = 3; // 组织ID（如果有）
-  string project_id = 4; // 项目ID（如果有）
-  int64 owner_id = 5; // 拥有者ID（如果有）
-  aipilot.v2.common.Ownership owner_type = 6; // 拥有者类型
-  int64 total_size = 7; // 总大小（字节）
-}
-
-// 获取模型版本配额占用情况响应
-message GetDatasetVersionQuotaUsageResponse {
-  repeated DatasetVersionQuotaUsage quota_usages = 1; // 配额占用情况列表
+// 文件大小统计回调请求
+message FileSizeCallbackRequest {
+  aipilot.v2.common.Header header = 1; // HTTP请求头
+  
+  string dataset_id = 11 [(validate.rules).string = {uuid: true}]; // 数据集ID
+  string version_id = 12 [(validate.rules).string = {uuid: true}]; // 版本ID
+  string storage_path = 13; // 存储路径
+  
+  ImportMethod type = 14 [(validate.rules).enum = {defined_only: true}]; // 导入方式类型
+  
+  int64 total_size = 15; // 总大小
+  string expected_format = 16; // 期望格式（仅manual_upload方式使用）
+  repeated string deleted_files = 17; // 删除的文件列表（仅manual_upload方式使用）
+  
+  string timestamp = 18; // 时间戳
 }
