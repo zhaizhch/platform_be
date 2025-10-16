@@ -66,7 +66,7 @@ func (fqm *FakeQMClient) UpdateStorageQuota(ctx context.Context, in *quotamanage
 	return nil, nil
 }
 
-func (fqm *FakeQMClient) PreCheckJobQuota(ctx context.Context, in *qmpb.PreCheckQuotaRequest, opts ...grpc.CallOption) (*pbcommon.BooleanResponse, error) {
+func (fqm *FakeQMClient) PreCheckJobQuota(ctx context.Context, in *qmpb.PreCheckQuotaRequest, opts ...grpc.CallOption) (*qmpb.PrecheckResponse, error) { //nolint // fake func
 	return nil, nil
 }
 
