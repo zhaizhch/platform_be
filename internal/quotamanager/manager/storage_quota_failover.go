@@ -8,6 +8,7 @@ import (
 	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/retryhandler"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	imageapi "gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/dbmodel"
 	"gitlab.bjuci.io/platform-be/internal/quotamanager/cache/node"
@@ -124,7 +125,7 @@ func (m *InternalQuotaManager) restoreUsedStorageQuotaNode() error {
 	m.buildUsedStorageQuotaTree(m.storageQuotaCache.GetCapabilityRootNode())
 
 	// AI 资产模块提供internal api。信息包括组织、项目、用户、属主类型、属主大小、reversion ID、所扣减配额的大小
-	imageInfos, err := commonapi.GetImageQuotaUsage(m.db)
+	imageInfos, err := imageapi.GetImageQuotaUsage(m.db)
 	if err != nil {
 		zap.S().Errorf("failed to get image quota usage: %v", err)
 		return err

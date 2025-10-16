@@ -1,4 +1,4 @@
-// Package api 定义了镜像管理模块的对外 API 接口
+// Package api 定义了镜像管理模块提供给其他模块访问的 函数 API 接口
 package api
 
 import (
