@@ -3,11 +3,13 @@ package service
 import (
 	"context"
 
+	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/grpcdial"
 	"gitlab.bjuci.io/platform-be/internal/common/interceptor/timeout"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/manager"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbcenter "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
@@ -27,6 +29,7 @@ type QuotaManagerService struct {
 
 	quotaClient  pb.QuotaManagerServiceClient
 	quotaManager *manager.QuotaManager
+	db           *gorm.DB
 }
 
 // NewQuotaManagerService  create a new quota-manager service
@@ -39,6 +42,7 @@ func NewQuotaManagerService(quotaEndpoint string, db *gorm.DB) (server.PlatformS
 	svc := &QuotaManagerService{
 		quotaManager: manager.NewQuotaManager(db),
 		quotaClient:  pb.NewQuotaManagerServiceClient(conn),
+		db:           db,
 	}
 	svc.AddDownwardClientConn("quota-manager", conn)
 	return svc, nil
@@ -68,7 +72,12 @@ func (s *QuotaManagerService) GetServiceHandlerRegisterFn() server.ServiceHandle
 func (s *QuotaManagerService) GetQuota(ctx context.Context,
 	request *pbcenter.GetQuotaRequest,
 ) (reply *pbcenter.QuotaDetail, err error) {
-	//TODO: 鉴权操作
+	// 鉴权操作，只有管理员拥有权限
+	if !s.auth(request.GetHeader(), types.MustParseUUIDContainEmptyStr(request.EntityId),
+		request.EntityType, ViewAction) {
+		return nil, errors.NewRPCErrorf(codes.PermissionDenied,
+			"user has no permission to view %s", request.EntityType)
+	}
 	return s.quotaManager.GetQuota(ctx, request)
 }
 
@@ -76,7 +85,12 @@ func (s *QuotaManagerService) GetQuota(ctx context.Context,
 func (s *QuotaManagerService) ListPhysicalMachineModel(ctx context.Context,
 	request *pbcenter.ListPhysicalMachineModelRequest,
 ) (reply *pbcenter.ListPhysicalMachineModelResponse, err error) {
-	// TODO: 鉴权操作
+	// 只有平台管理员拥有这个权限
+	if request.MachineModel == "" &&
+		!s.auth(request.GetHeader(), types.UUID{}, api.Platform, ViewAction) {
+		return nil, errors.NewRPCErrorf(codes.PermissionDenied,
+			"user has no permission to list physicalMachineModel")
+	}
 	reply, err = s.quotaManager.ListPhysicalMachineModel(ctx, request)
 	if err != nil {
 		return nil, errors.NewRPCErrorf(codes.PhysicalMachineQueryErr, "list physical machine model failed: %v", err)
@@ -88,7 +102,7 @@ func (s *QuotaManagerService) ListPhysicalMachineModel(ctx context.Context,
 func (s *QuotaManagerService) ListAcceleratorPackage(ctx context.Context,
 	request *pbcenter.ListAcceleratorPackageRequest,
 ) (reply *pbcenter.ListAcceleratorPackageResponse, err error) {
-	// TODO: 鉴权操作
+	// 平台成员拥有权限，只要authn过的都是平台成员，无需鉴权
 	reply, err = s.quotaManager.ListAcceleratorPackage(ctx, request)
 	if err != nil {
 		return nil, errors.NewRPCErrorf(codes.AcceleratorPackageQueryErr, "list accelerator package failed: %v", err)
@@ -105,7 +119,11 @@ func (s *QuotaManagerService) UpdateQuota(ctx context.Context, req *pbcenter.Upd
 func (s *QuotaManagerService) UpdateComputingQuota(ctx context.Context,
 	req *pbcenter.UpdateComputingQuotaRequest,
 ) (*pbcommon.SuccessResponse, error) {
-	// TODO: zhaizhicheng 鉴权操作，只有管理员有权限修改
+	// 鉴权操作，只有相应的管理员拥有权限
+	if !s.auth(req.GetHeader(), types.MustParseUUIDContainEmptyStr(req.EntityId), req.EntityType, EditAction) {
+		return nil, errors.NewRPCErrorf(codes.PermissionDenied,
+			"user has no permission to edit %s's computing quota", req.EntityType)
+	}
 	return s.quotaClient.UpdateComputingQuota(ctx, req)
 }
 
@@ -113,7 +131,11 @@ func (s *QuotaManagerService) UpdateComputingQuota(ctx context.Context,
 func (s *QuotaManagerService) UpdateStorageQuota(ctx context.Context,
 	req *pbcenter.UpdateStorageQuotaRequest,
 ) (*pbcommon.SuccessResponse, error) {
-	// TODO: zhaizhicheng 鉴权操作，只有管理员有权限修改
+	// 鉴权操作，只有相应的管理员拥有权限
+	if !s.auth(req.GetHeader(), types.MustParseUUIDContainEmptyStr(req.EntityId), req.EntityType, EditAction) {
+		return nil, errors.NewRPCErrorf(codes.PermissionDenied,
+			"user has no permission to edit %s's storage quota", req.EntityType)
+	}
 	return s.quotaClient.UpdateStorageQuota(ctx, req)
 }
 
@@ -121,7 +143,11 @@ func (s *QuotaManagerService) UpdateStorageQuota(ctx context.Context,
 func (s *QuotaManagerService) UpdatePhysicalMachineModel(ctx context.Context,
 	req *pbcenter.UpdatePhysicalMachineModelRequest,
 ) (*emptypb.Empty, error) {
-	//TODO: 鉴权操作
+	// 鉴权操作， 只有平台管理员拥有这个权限
+	if !s.auth(req.GetHeader(), types.UUID{}, api.Platform, ViewAction) {
+		return nil, errors.NewRPCErrorf(codes.PermissionDenied,
+			"user has no permission to list physicalMachineModel")
+	}
 	return s.quotaClient.UpdatePhysicalMachineModel(ctx, req)
 }
 
@@ -129,7 +155,10 @@ func (s *QuotaManagerService) UpdatePhysicalMachineModel(ctx context.Context,
 func (s *QuotaManagerService) SaveUserStorageQuota(ctx context.Context,
 	req *pbcenter.UserStorageQuotaRequest,
 ) (*emptypb.Empty, error) {
-	// TODO: 鉴权操作 各级管理员可以调整/创建用户的存储配额
+	if !s.auth(req.GetHeader(), types.MustParseUUID(req.UserStorageQuota.ProjectId), api.User, EditAction) {
+		return nil, errors.NewRPCErrorf(codes.PermissionDenied,
+			"user has no permission to edit user's storage quota")
+	}
 	return s.quotaClient.SaveUserStorageQuota(ctx, req)
 }
 
@@ -137,7 +166,11 @@ func (s *QuotaManagerService) SaveUserStorageQuota(ctx context.Context,
 func (s *QuotaManagerService) GetAvailableQuota(ctx context.Context,
 	request *pbcenter.GetQuotaRequest,
 ) (*pbcenter.QuotaResponse, error) {
-	// TODO: zhaizhicheng 鉴权 只有管理员拥有权限，在创建/修改实体前查询可用配额
+	if !s.auth(request.GetHeader(), types.MustParseUUIDContainEmptyStr(request.EntityId),
+		request.EntityType, ViewAction) {
+		return nil, errors.NewRPCErrorf(codes.PermissionDenied,
+			"user has no permission to view %s", request.EntityType)
+	}
 	return s.quotaClient.GetAvailableQuota(ctx, request)
 }
 
@@ -145,6 +178,10 @@ func (s *QuotaManagerService) GetAvailableQuota(ctx context.Context,
 func (s *QuotaManagerService) ListQuotaTree(ctx context.Context,
 	req *pbcenter.GetQuotaRequest,
 ) (*pbcenter.ListQuotaResponse, error) {
-	// TODO: zhaizhicheng 鉴权 只有管理员拥有权限
+	// 鉴权操作， 只有平台管理员拥有这个权限
+	if !s.auth(req.GetHeader(), types.UUID{}, api.Platform, ViewAction) {
+		return nil, errors.NewRPCErrorf(codes.PermissionDenied,
+			"user has no permission to list physicalMachineModel")
+	}
 	return s.quotaClient.ListQuotaTree(ctx, req)
 }
