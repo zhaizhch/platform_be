@@ -42,7 +42,7 @@ func (s *inferServiceMgr) ListInferService(
 ) ([]*InferService, int64, error) {
 	// 参数都有保证，仅做防御性校验
 	if header == nil || header.Context == nil || params == nil {
-		return nil, 0, NewErrInternalWithMessage("invalid header which is nil or contains nil object")
+		return nil, 0, api.NewErrInternalWithMessage("invalid header which is nil or contains nil object")
 	}
 
 	logger := trace.GetLogger(ctx)
@@ -54,7 +54,7 @@ func (s *inferServiceMgr) ListInferService(
 		params.OrganizationID, params.ProjectID,
 	)
 	if err != nil {
-		return nil, 0, NewErrInternal(err)
+		return nil, 0, api.NewErrInternal(err)
 	}
 	visibleProjects := extractVisibleEntites(entityNames[commonapi.EntityIntProject])
 	params.VisibleProjects = visibleProjects
@@ -68,7 +68,7 @@ func (s *inferServiceMgr) ListInferService(
 	logger.Debugf("start fetching infer service list from DB...")
 	_list, total, err := s.svcRepo.List(ctx, s.db, params)
 	if err != nil {
-		return nil, 0, NewErrInternal(err)
+		return nil, 0, api.NewErrInternal(err)
 	}
 
 	_len := len(_list)
@@ -137,7 +137,7 @@ func (s *inferServiceMgr) processStaleInferService(
 ) (*InferServiceDetail, error) {
 	inferService, err := inferServiceToSchema(svc)
 	if err != nil {
-		return nil, NewErrInternal(err)
+		return nil, api.NewErrInternal(err)
 	}
 
 	// 为过期服务设置默认健康状态（未知）
@@ -163,7 +163,7 @@ func (s *inferServiceMgr) processActiveInferService(
 	// 构建InferServiceDetail对象
 	inferService, err := inferServiceToSchema(svc)
 	if err != nil {
-		return nil, NewErrInternal(err)
+		return nil, api.NewErrInternal(err)
 	}
 
 	detail := &InferServiceDetail{
@@ -194,7 +194,7 @@ func (s *inferServiceMgr) GetInferService(
 	id types.UUID,
 ) (*InferServiceDetail, error) {
 	if header == nil || header.GetContext() == nil || header.GetUser() == nil {
-		return nil, NewErrInternalWithMessage("invalid header which is nil or contains nil object")
+		return nil, api.NewErrInternalWithMessage("invalid header which is nil or contains nil object")
 	}
 
 	logger := trace.GetLogger(ctx)
@@ -204,10 +204,10 @@ func (s *inferServiceMgr) GetInferService(
 	svc, err := s.svcRepo.Get(ctx, s.db, id)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, NewErrNotFound("inference service", id.String())
+			return nil, api.NewErrNotFound("inference service", id.String())
 		}
 
-		return nil, NewErrInternal(err)
+		return nil, api.NewErrInternal(err)
 	}
 
 	// 2. 权限检查
@@ -231,7 +231,7 @@ func (s *inferServiceMgr) GetInferService(
 			return s.processStaleInferService(ctx, header, svc)
 		}
 
-		return nil, NewErrInternal(err)
+		return nil, api.NewErrInternal(err)
 	}
 
 	return s.processActiveInferService(ctx, header, svc, task)
@@ -270,10 +270,10 @@ func (s *inferServiceMgr) UpdateInferService(
 		if err != nil {
 			// 接口层并没有预先检测， 这里需要返回404
 			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return NewErrNotFound("inference service", id.String())
+				return api.NewErrNotFound("inference service", id.String())
 			}
 
-			return NewErrInternal(err)
+			return api.NewErrInternal(err)
 		}
 
 		// 2. 检查服务是否可编辑
@@ -293,7 +293,7 @@ func (s *inferServiceMgr) UpdateInferService(
 
 		// 3. 更新服务本身
 		if err := s.svcRepo.Update(ctx, tx, svc); err != nil {
-			return NewErrInternal(err)
+			return api.NewErrInternal(err)
 		}
 
 		logger.Infof("updated inference service: %v", id)
@@ -312,10 +312,10 @@ func (s *inferServiceMgr) DeleteInferService(ctx context.Context, id types.UUID)
 		if err != nil {
 			// 接口层并没有预先检测， 这里需要返回404
 			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return NewErrNotFound("inference service", id.String())
+				return api.NewErrNotFound("inference service", id.String())
 			}
 
-			return NewErrInternal(err)
+			return api.NewErrInternal(err)
 		}
 
 		// 2. 检查任务状态是否可删除
@@ -325,7 +325,7 @@ func (s *inferServiceMgr) DeleteInferService(ctx context.Context, id types.UUID)
 
 		// 3. 删除任务本身
 		if err := s.svcRepo.Delete(ctx, tx, svc); err != nil {
-			return NewErrInternal(err)
+			return api.NewErrInternal(err)
 		}
 
 		logger.Infof("deleted inference service: %v", id)
@@ -354,7 +354,7 @@ func (s *inferServiceMgr) DeleteScopedInferService(
 	// 直接调用repo层进行删除，不需要事务
 	if err := s.svcRepo.DeleteByScope(ctx, s.db, scopeType, scopeID, isRemoveMember, userID); err != nil {
 		logger.Errorf("failed to delete scoped inference services: %v", err)
-		return NewErrInternal(err)
+		return api.NewErrInternal(err)
 	}
 
 	logger.Infof("deleted scoped inference services successfully")
@@ -367,12 +367,12 @@ func (s *inferServiceMgr) ReportScopedInferServices(
 	param *api.InferServiceReportParams,
 ) (map[string]int64, error) {
 	if param == nil {
-		return nil, NewErrInternalWithMessage("nil report params")
+		return nil, api.NewErrInternalWithMessage("nil report params")
 	}
 
 	ownerCount, scopeCount, err := s.svcRepo.ReportCounts(ctx, s.db, param)
 	if err != nil {
-		return nil, NewErrInternal(err)
+		return nil, api.NewErrInternal(err)
 	}
 
 	stats := map[string]int64{

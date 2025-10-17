@@ -3,7 +3,6 @@ package client
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
@@ -56,12 +55,7 @@ func (c *realExternalClient) GetAcceleratorResourceMeta(
 				DeviceMemResourceName:   item.ResourceDetail.DeviceMemResourceName,
 				RDMASharedCount:         item.ResourceDetail.RdmaSharedCount,
 				DeviceMemUnitMiB:        int32(item.ResourceDetail.DeviceMemUnitMib), //nolint:gosec // 单设备显存大小
-			}
-			// FIXME - 需要根据资源元信息中的vendor来设置 (QM后续会加入数据库)
-			if strings.HasPrefix(item.ResourceDetail.AcceleratorResourceName, types.AccelVendorIluvatar) {
-				resourceMeta.AcceleratorVendor = types.AccelVendorIluvatar
-			} else {
-				resourceMeta.AcceleratorVendor = types.AccelVendorNvidia
+				AcceleratorVendor:       item.ResourceDetail.Vendor,
 			}
 
 			result[item.ResourceDetail.ResourceSpec.MachineModel] = resourceMeta

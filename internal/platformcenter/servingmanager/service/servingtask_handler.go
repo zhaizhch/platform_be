@@ -57,13 +57,11 @@ func (s *Service) CreateServingTask(
 	}
 	task.Resources.QueueName = queueName
 
-	err = s.client.CheckAuth(ctx, req.Header, "CreateTask", &queueID)
+	err = s.client.CheckAuth(ctx, req.Header, getActionForPriority("CreateTask", task.Resources.Priority), &queueID)
 	if err != nil {
 		logger.Error(err)
-
 		return nil, err
 	}
-
 	// 通过context传递header信息，避免创建临时对象
 	ctx = types.WithHeader(ctx, req.Header)
 	_id, err := s.taskMgr.CreateServingTask(ctx, task)
@@ -346,7 +344,7 @@ func (s *Service) UpdateServingTask(
 	}
 	update.Resources.QueueName = queueName
 
-	err = s.client.CheckAuth(ctx, req.Header, "ModifyTask", &queueID)
+	err = s.client.CheckAuth(ctx, req.Header, getActionForPriority("ModifyTask", update.Resources.Priority), &queueID)
 	if err != nil {
 		logger.Error(err)
 		return nil, err
@@ -408,7 +406,8 @@ func (s *Service) ScaleServingTask(
 	}
 
 	// 3. 对队列进行补充鉴权
-	err = s.client.CheckAuth(ctx, req.Header, "ScaleTask", &_task.Resources.QueueID)
+	err = s.client.CheckAuth(ctx, req.Header, getActionForPriority("ScaleTask", _task.Resources.Priority),
+		&_task.Resources.QueueID)
 	if err != nil {
 		logger.Error(err)
 		return nil, err
@@ -479,7 +478,8 @@ func (s *Service) CancelScaleServingTask(
 	}
 
 	// 3. 对队列进行鉴权 (取消和扩缩容是同一种权限)
-	err = s.client.CheckAuth(ctx, req.Header, "ScaleTask", &_task.Resources.QueueID)
+	err = s.client.CheckAuth(ctx, req.Header, getActionForPriority("ScaleTask", _task.Resources.Priority),
+		&_task.Resources.QueueID)
 	if err != nil {
 		logger.Error(err)
 		return nil, err
@@ -550,7 +550,12 @@ func (s *Service) StartServingTask(
 	}
 
 	// 3，对队列进行补充鉴权
-	err = s.client.CheckAuth(ctx, req.Header, "StartTask", &_task.Resources.QueueID)
+	err = s.client.CheckAuth(
+		ctx,
+		req.Header,
+		getActionForPriority("StartTask", _task.Resources.Priority),
+		&_task.Resources.QueueID,
+	)
 	if err != nil {
 		logger.Errorf("failed to check auth for queue %v: %v", _task.Resources.QueueID, err)
 		return nil, err
@@ -1121,4 +1126,11 @@ func convertToServingDeployModes(modes []int32) []api.ServingDeployMode {
 		result = append(result, api.ServingDeployMode(m))
 	}
 	return result
+}
+
+func getActionForPriority(action string, priority types.JobPriority) string {
+	if priority == types.High {
+		return action + ".Privileged"
+	}
+	return action
 }
