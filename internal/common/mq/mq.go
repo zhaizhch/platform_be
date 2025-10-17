@@ -15,4 +15,6 @@ type PlatformMQ interface {
 	IsClosed() bool
 	// Cancel 取消监听
 	Cancel(consumerTag string) error
+	// BindQueue 绑定队列
+	BindQueue(queueName, routingKey string) error
 }

@@ -17,6 +17,12 @@ func NewFakePlatformMQ() PlatformMQ {
 	return fmq
 }
 
+// BindQueue implements PlatformMQ.
+func (f *FakePlatformMQ) BindQueue(_ string, _ string) error {
+	// Fake implementation does nothing
+	return nil
+}
+
 // Cancel implements PlatformMQ.
 func (f *FakePlatformMQ) Cancel(_ string) error {
 	return nil

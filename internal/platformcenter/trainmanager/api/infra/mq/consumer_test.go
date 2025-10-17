@@ -44,6 +44,11 @@ func (m *MockMQClient) Cancel(consumerTag string) error {
 	return args.Error(0)
 }
 
+func (m *MockMQClient) BindQueue(queueName, routingKey string) error {
+	args := m.Called(queueName, routingKey)
+	return args.Error(0)
+}
+
 // MockTrainTaskMsgHandler 模拟消息处理器
 type MockTrainTaskMsgHandler struct {
 	mock.Mock
