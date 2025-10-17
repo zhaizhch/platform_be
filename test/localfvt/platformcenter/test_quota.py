@@ -18,6 +18,7 @@ class TestQuotaManager:
         # get project quota
         project_id = "b2c3d4e5-f6a7-4891-bcde-f23456789012"
         basic_auth_header = header.get_basic_auth_header("admin","admin")
+        basic_auth_header["In-Management-Node"] = True
         status, _, res_body = client.get(f"/api/v2/quota?entity_type=project&entity_id={project_id}", headers=basic_auth_header)
         assert status == 200
         assert vars(vars(res_body.quota.computing_quota_map)["A100-1"].priority_quota_map)["high"].accelerator_count == 8
@@ -139,6 +140,7 @@ class TestQuotaManager:
         client = platformcenter.client(endpoint="restful")
 
         basic_auth_header = header.get_basic_auth_header("admin","admin")
+        basic_auth_header["In-Management-Node"] = True
         status, _, res_body = client.get("/api/v2/physical_machine_model",  headers=basic_auth_header)
         assert status == 200
 
