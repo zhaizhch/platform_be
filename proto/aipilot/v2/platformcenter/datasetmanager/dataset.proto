@@ -137,9 +137,9 @@ service DatasetManagerService {
   }
 
   // 检查上传版本文件的权限和存储配额
-    rpc CheckUploadPrerequisites(UploadVersionFileRequest) returns (aipilot.v2.common.BooleanResponse) {
+    rpc CheckUploadPrerequisites(CheckUploadRequest) returns (aipilot.v2.common.BooleanResponse) {
       option (google.api.http) = {
-        get: "/api/v2/datasets/{dataset_id}/versions/{version_id}/checkUploadPrerequisites"
+        get: "/api/v2/datasets/checkUploadPrerequisites"
       };
     }
 

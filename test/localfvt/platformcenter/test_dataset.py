@@ -627,9 +627,16 @@ class TestDatasetManager:
 
 
          # 测试检查上传前提条件
+        checkheaders = {
+            **auth_headers,
+            "Content-Type": "application/json",
+            "Organization-ID": ORG_ID,
+            "Project-ID": PROJECT_ID,
+            "X-Original-URI": f"/api/v2/datasets/{dataset_id}/versions/{version_id}/upload"
+        }
         check_upload_status, _, check_upload_res_body = client.get(
-            f"/api/v2/datasets/{dataset_id}/versions/{version_id}/checkUploadPrerequisites",
-            headers=headers
+            f"/api/v2/datasets/checkUploadPrerequisites",
+            headers=checkheaders
         )
         
         # 验证检查上传前提条件成功

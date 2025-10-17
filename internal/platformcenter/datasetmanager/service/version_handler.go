@@ -3,6 +3,8 @@ package service
 import (
 	"context"
 	stderrors "errors"
+	"fmt"
+	"strings"
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/api"
@@ -494,18 +496,29 @@ func (s *DatasetManagerService) ListVersionFiles(
 // CheckUploadPrerequisites check upload auth and storage quota
 func (s *DatasetManagerService) CheckUploadPrerequisites(
 	ctx context.Context,
-	request *pb.UploadVersionFileRequest,
+	request *pb.CheckUploadRequest,
 ) (*pbcommon.BooleanResponse, error) {
 	// Validate and extract header information
 	if err := types.ValidateHeader(request.Header, true, false, true, true); err != nil {
 		return nil, err
 	}
 
+	// Parse datasetId and versionId from XOriginalUri header
+	datasetID, versionID, err := parseDatasetAndVersionFromURI(request.Header.Upload.XOriginalUri)
+	if err != nil {
+		return nil, commonerrors.NewRPCErrorf(
+			codes.InvalidArguments,
+			"failed to parse datasetId and versionId from XOriginalUri: %v",
+			err,
+		)
+	}
+
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
+
 	logger.Infof("CheckUploadPrerequisites request received for user %d, dataset_id=%s, version_id=%s",
-		userID, request.DatasetId, request.VersionId)
+		userID, datasetID.String(), versionID.String())
 
 	// TODO: wy 检查权限和project状态
 
@@ -516,8 +529,8 @@ func (s *DatasetManagerService) CheckUploadPrerequisites(
 	passed, err := s.versionManager.CheckUploadPrerequisites(
 		ctx,
 		request.Header,
-		types.MustParseUUID(request.DatasetId),
-		types.MustParseUUID(request.VersionId),
+		*datasetID,
+		*versionID,
 		fileSize,
 	)
 	if err != nil {
@@ -528,6 +541,44 @@ func (s *DatasetManagerService) CheckUploadPrerequisites(
 	return &pbcommon.BooleanResponse{
 		Pass: passed,
 	}, nil
+}
+
+// parseDatasetAndVersionFromURI parses the XOriginalUri to extract and validate datasetId and versionId
+func parseDatasetAndVersionFromURI(xOriginalURI string) (datasetID *types.UUID, versionID *types.UUID, err error) {
+	// Expected format: /api/v2/datasets/{datasetId}/versions/{versionId}/upload
+	// Example: /api/v2/datasets/019980bf-a55b-7aba-8c13-c88a87d6164f/versions/019980bf-a55e-7e30-b2d1-919834c3e3e0/upload
+
+	// Split the URI by "/"
+	parts := strings.Split(xOriginalURI, "/")
+
+	// We expect at least 8 parts for a valid URI:
+	// [0]"" [1]"api" [2]"v2" [3]"datasets" [4]{datasetId} [5]"versions" [6]{versionId} [7]"upload"
+	if len(parts) < 8 {
+		return nil, nil, fmt.Errorf("invalid URI format: %s", xOriginalURI)
+	}
+
+	// Check that we have the expected path structure
+	if parts[1] != "api" || parts[2] != "v2" || parts[3] != "datasets" || parts[5] != "versions" ||
+		parts[7] != "upload" {
+		return nil, nil, fmt.Errorf("invalid URI structure: %s", xOriginalURI)
+	}
+
+	// Extract datasetId and versionId
+	datasetIDStr := parts[4]
+	versionIDStr := parts[6]
+
+	// Validate that both IDs are valid UUIDs
+	datasetUUID, err := types.ParseUUID(datasetIDStr)
+	if err != nil {
+		return nil, nil, fmt.Errorf("invalid datasetId format: %s, error: %w", datasetIDStr, err)
+	}
+
+	versionUUID, err := types.ParseUUID(versionIDStr)
+	if err != nil {
+		return nil, nil, fmt.Errorf("invalid versionId format: %s, error: %w", versionIDStr, err)
+	}
+
+	return &datasetUUID, &versionUUID, nil
 }
 
 // FileSizeCallback is called by worker after file size statistics are completed

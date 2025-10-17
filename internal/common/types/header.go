@@ -18,6 +18,7 @@ const (
 	HeaderOriginalFileName = "X-Original-File-Name"
 	HeaderXFileName        = "X-File-Name"
 	HeaderXFileSizeBytes   = "X-File-Size-Bytes"
+	HeaderXOriginalURI     = "X-Original-URI"
 )
 
 // HeaderParam struct
