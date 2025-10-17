@@ -244,3 +244,23 @@ type PreprocessK8sJobCreationContext struct {
 	OutputPath        string
 	SoftLinkPath      string
 }
+
+// BriefDatasetListItem 简化版数据集列表项（带版本信息）
+type BriefDatasetListItem struct {
+	ID             string                        `json:"id"`
+	Name           string                        `json:"name"`
+	ProjectID      string                        `json:"project_id"`
+	OrganizationID string                        `json:"organization_id"`
+	Category       string                        `json:"category"`
+	Format         string                        `json:"format"`
+	Purpose        string                        `json:"purpose"`
+	ScopeType      string                        `json:"scope_type"`
+	VersionItems   []BriefDatasetVersionListItem `json:"version_items"`
+}
+
+// BriefDatasetVersionListItem 简化版数据集版本摘要
+type BriefDatasetVersionListItem struct {
+	ID     string                    `json:"id"`
+	Name   string                    `json:"name"`
+	Status types.DatasetVersionState `json:"status"`
+}

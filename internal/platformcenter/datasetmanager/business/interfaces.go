@@ -7,6 +7,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
 )
 
 // DatasetCreationResult 数据集创建结果
@@ -32,6 +33,14 @@ type DatasetManager interface {
 		paging types.Paging,
 		filter *api.DatasetFilter,
 	) (*[]DatasetListItem, int64, error)
+
+	// ListBriefDatasetsWithVersions 列出简化版数据集（带全量版本信息，训练时UI选择数据集用）
+	ListBriefDatasetsWithVersions(
+		ctx context.Context,
+		header *pbcommon.Header,
+		tabType pb.TabTypeFilter,
+		category pb.DatasetCategory,
+	) (*[]BriefDatasetListItem, int64, error)
 
 	// GetDataset 获取数据集详情
 	GetDataset(ctx context.Context, datasetID types.UUID, includeVersions bool) (*DatasetDetailResult, error)

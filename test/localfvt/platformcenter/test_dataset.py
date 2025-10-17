@@ -111,6 +111,41 @@ class TestDatasetManager:
         assert get_res_body.version_item.import_method == "SAVE_AS"
         print(f"验证SAVE_AS版本成功: {get_res_body}")
 
+        #=========================================================================
+        # 测试列出简化版数据集及版本 - 个人tab
+        list_status, _, list_res_body = client.get("/api/v2/datasetsBrief?tab_type=2&category=1", 
+                                                 headers=headers)
+        
+        # 验证列出成功
+        assert list_status == 200
+        print(f"列出简化版数据集及版本成功，总共 {len(list_res_body.dataset_items)} 个数据集")
+        
+        # 验证返回的数据结构
+        for dataset_item in list_res_body.dataset_items:
+            assert dataset_item.id is not None
+            assert dataset_item.name is not None
+            assert dataset_item.project_id is not None
+            assert dataset_item.organization_id is not None
+            assert dataset_item.category is not None
+            assert dataset_item.format is not None
+            assert dataset_item.purpose is not None
+            # 验证每个数据集都有版本信息
+            assert len(dataset_item.version_items) > 0
+            for version_item in dataset_item.version_items:
+                assert version_item.id is not None
+                assert version_item.name is not None
+                assert version_item.status is not None
+                
+        print(f"验证简化版数据集及版本列表结构成功: {list_res_body}")
+
+        # 测试列出简化版数据集及版本 - 共享tab
+        list_status_share, _, list_res_body_share = client.get("/api/v2/datasetsBrief?tab_type=1&category=LLM_FT", 
+                                                            headers=headers)
+        
+        # 验证列出成功
+        assert list_status_share == 200
+        print(f"列出共享tab简化版数据集及版本成功")
+
         # 使用MANUAL_UPLOAD方式添加新版本
         add_version_request = {
             "version": {

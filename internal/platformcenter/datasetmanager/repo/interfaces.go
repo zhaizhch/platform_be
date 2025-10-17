@@ -127,6 +127,13 @@ type DatasetVersionRepoInterface interface {
 		tx *gorm.DB,
 		statuses []types.DatasetVersionState,
 	) ([]*api.VersionWithDatasetInfo, error)
+
+	// GetAvailableVersionsByDatasetID 根据数据集ID获取可用版本列表
+	GetAvailableVersionsByDatasetID(
+		ctx context.Context,
+		tx *gorm.DB,
+		datasetID types.UUID,
+	) ([]*api.DatasetVersion, error)
 }
 
 // DatasetVersionSourceRepoInterface 数据集版本源仓库接口
