@@ -24,6 +24,7 @@ import (
 
 	"github.com/minio/minio-go/v7/pkg/credentials"
 	"github.com/prometheus/client_golang/prometheus"
+	"go.uber.org/zap"
 	"google.golang.org/grpc"
 	"gorm.io/gorm"
 )
@@ -37,15 +38,6 @@ const (
 	UserStatusActivating = "activating"
 	// UserStatusActivateFail 激活失败
 	UserStatusActivateFail = "activate_fail"
-
-	// EnvKeyMinioRootUser minio root账户名称
-	EnvKeyMinioRootUser = "MINIO_ROOT_USER"
-	// EnvKeyMinioEndpoint minio api地址
-	EnvKeyMinioEndpoint = "MINIO_ENDPOINT"
-	// EnvKeyMinioBrowser minio console browser页地址
-	EnvKeyMinioBrowser = "MINIO_BROWSER"
-	// EnvKeyAeadKey aead对称加密key
-	EnvKeyAeadKey = "AEAD_KEY"
 )
 
 // CloudStorageManagerService 网盘管理服务
@@ -74,9 +66,9 @@ func NewService(comp components.PlatformComponents) (server.PlatformService, err
 
 	offline, err := minio.New(endpoint, minioConfig.UserName, minioConfig.Password).IsOffline()
 	if err != nil {
-		return nil, fmt.Errorf("[%s] %w", endpoint, err)
+		zap.S().Errorf("minio.IsOffline failed: [%s] [%v]", endpoint, err)
 	} else if offline {
-		return nil, fmt.Errorf("minio is offline")
+		zap.S().Errorf("minio Offline: [%s]", endpoint)
 	}
 
 	return &CloudStorageManagerService{
@@ -193,13 +185,12 @@ func (s *CloudStorageManagerService) newCreateUserResponse(useRepo *domain.UserR
 
 // CreateUser create minio policy/bucket/user and db record
 func (s *CloudStorageManagerService) CreateUser(
-	ctx context.Context,
+	_ context.Context,
 	req *pb.CreateUserRequest,
 ) (*pb.CreateUserResponse, error) {
-	logger := trace.GetLogger(ctx)
 	userRepo, err := s.CreateUserDbRecord(req.Header.User.Id)
 	if err != nil {
-		logger.Errorf("CreateUserDbRecord failed: %v", err)
+		zap.S().Errorf("CreateUserDbRecord failed: userid[%d] %v", req.Header.User.Id, err)
 		return nil, err
 	} else if userRepo.DbUser.Status == UserStatusActivated { // 已激活，用户直接跳转
 		return s.newCreateUserResponse(userRepo)
@@ -207,6 +198,7 @@ func (s *CloudStorageManagerService) CreateUser(
 
 	ulock, locked := mlock.NewLock(userRepo.DbUser.S3username, 20*time.Second).Lock()
 	if !locked {
+		zap.S().Errorf("lock user failed: userid[%d]", req.Header.User.Id)
 		return s.newCreateUserResponse(userRepo.SetStatus(UserStatusActivating))
 	}
 	defer ulock.Unlock()
@@ -227,21 +219,24 @@ func (s *CloudStorageManagerService) CreateUser(
 	}
 
 	if err = userRepo.UpdateWithOptimisticLock(s.db, values); err != nil {
-		logger.Errorf("UpdateWithOptimisticLock failed: %v, %#v", err, values)
+		zap.S().Errorf("UpdateWithOptimisticLock failed: user[%s] %v, %#v", req.Header.User.Username, err, values)
 		return nil, errors.NewRPCErrorf(codes.FailOnDBOperations, "create ing, update fail [%v]", err)
 	}
 
 	passwd, err := util.DecryptAeadCTR(userRepo.UserInfo.EncryptPassword, userRepo.UserInfo.PasswordNonce, s.aeadkey)
 	if err != nil {
+		zap.S().Errorf("DecryptAeadCTR failed: user[%s] %v", req.Header.User.Username, err)
 		return nil, errors.NewRPCError(codes.UnknownInternalError, err.Error())
 	}
 
 	if err = minio.New(s.endpoint, s.minioRootUser, s.minioRootPasswd).CreateUser(userRepo.DbUser.S3username, passwd); err != nil {
+		zap.S().Errorf("CreateUser failed: user[%s] %v", req.Header.User.Username, err)
 		_ = userRepo.UpdateWithOptimisticLock(s.db, mapinter.MapStrInter{key.Status: UserStatusActivateFail})
 		return nil, errors.NewRPCError(codes.UnknownInternalError, err.Error())
 	}
 
 	if err = userRepo.UpdateWithOptimisticLock(s.db, mapinter.MapStrInter{key.Status: UserStatusActivated}); err != nil {
+		zap.S().Errorf("UpdateWithOptimisticLock failed: user[%s] %v", req.Header.User.Username, err)
 		return nil, errors.NewRPCErrorf(codes.FailOnDBOperations, "create ok, update fail [%v]", err)
 	}
 
