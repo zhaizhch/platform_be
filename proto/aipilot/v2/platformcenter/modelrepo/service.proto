@@ -7,6 +7,7 @@ import "google/api/annotations.proto";
 import "google/protobuf/empty.proto";
 
 import "aipilot/v2/common/response.proto";
+import "aipilot/v2/common/pm_delete.proto";
 import "aipilot/v2/platformcenter/modelrepo/messages.proto";
 
 // ========================================
@@ -122,11 +123,9 @@ service ModelService {
     };
   }
   
-  // 删除项目下的模型
-  rpc DeleteProjectModels(DeleteProjectModelsRequest) returns (DeleteProjectModelsResponse);
+  // 根据作用域删除模型
+  rpc DeleteWithScope(aipilot.v2.common.DeleteWithScopeRequest) returns (aipilot.v2.common.BooleanResponse);
   
-  // 删除用户在项目中的模型
-  rpc DeleteUserModelsInProjects(DeleteUserModelsInProjectsRequest) returns (DeleteUserModelsInProjectsResponse);
   
   // 根据ID获取模型单元信息
   rpc BatchGetModelUnitWithIDs(BatchGetModelUnitWithIDsRequest) returns (BatchGetModelUnitWithIDsResponse);
@@ -135,11 +134,7 @@ service ModelService {
   rpc UpdateJobStatus(UpdateJobStatusRequest) returns (aipilot.v2.common.SuccessResponse);
   
   // 获取模型版本配额占用情况
-  rpc BatchGetModelRevisionQuotaUsages(BatchGetModelRevisionQuotaUsagesRequest) returns (BatchGetModelRevisionQuotaUsagesResponse) {
-    option (google.api.http) = {
-      get: "/api/v2/model-revisions/quota-usage"
-    };
-  }
+  rpc BatchGetModelRevisionQuotaUsages(BatchGetModelRevisionQuotaUsagesRequest) returns (BatchGetModelRevisionQuotaUsagesResponse);
   
   // 批量查询模型版本信息
   rpc BatchPreCheckRevisionInfo(BatchPreCheckRevisionInfoRequest) returns (BatchPreCheckRevisionInfoResponse) {

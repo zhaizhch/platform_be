@@ -286,8 +286,9 @@ enum OwnerType {
 
 #### 1. 查询模型列表
 ```
-GET /api/v2/models
+rpc ListModels(ListModelsRequest) returns (ListModelsResponse)
 ```
+**HTTP路由**：`GET /api/v2/models`
 **功能**：分页查询模型列表，支持多种过滤条件和排序
 
 **查询参数**：
@@ -297,95 +298,116 @@ GET /api/v2/models
 
 #### 2. 创建模型
 ```
-POST /api/v2/models
+rpc CreateModel(CreateModelRequest) returns (CreateModelResponse)
 ```
+**HTTP路由**：`POST /api/v2/models`
 **功能**：创建新模型并同时创建首个版本
 
 **请求体**：包含模型基本信息和首个版本信息
 
 #### 3. 获取模型详情
 ```
-GET /api/v2/models/{model_id}
+rpc GetModel(GetModelRequest) returns (GetModelResponse)
 ```
+**HTTP路由**：`GET /api/v2/models/{model_id}`
 **功能**：获取指定模型的详细信息
 
 **选项**：可选择是否包含版本列表
 
 #### 4. 更新模型
 ```
-PUT /api/v2/models/{model_id}
+rpc UpdateModel(UpdateModelRequest) returns (aipilot.v2.common.SuccessResponse)
 ```
+**HTTP路由**：`PUT /api/v2/models/{model_id}`
 **功能**：更新模型的基本信息（所有字段可选）
 
 #### 5. 批量删除模型
 ```
-POST /api/v2/models:batchDelete
+rpc BatchDeleteModels(BatchDeleteModelsRequest) returns (BatchDeleteModelsResponse)
 ```
+**HTTP路由**：`POST /api/v2/models:batchDelete`
 **功能**：批量删除多个模型（最多50个）
 
 #### 6. 设置推荐状态
 ```
-PUT /api/v2/models/{model_id}/recommend
+rpc SetModelRecommend(SetModelRecommendRequest) returns (aipilot.v2.common.SuccessResponse)
 ```
+**HTTP路由**：`PUT /api/v2/models/{model_id}/recommend`
 **功能**：设置或取消模型的推荐状态
 
 #### 7. 模型统计
 ```
-GET /api/v2/models/statistic
+rpc GetModelStatistics(GetModelStatisticsRequest) returns (GetModelStatisticsResponse)
 ```
+**HTTP路由**：`GET /api/v2/models/statistic`
 **功能**：获取不同范围内的模型数量统计
+
+#### 8. 根据作用域删除模型
+```
+rpc DeleteWithScope(aipilot.v2.common.DeleteWithScopeRequest) returns (aipilot.v2.common.BooleanResponse)
+```
+**功能**：根据作用域（平台、组织、项目）删除模型，支持删除指定用户的模型
+**说明**：此接口为内部 gRPC 接口，不提供 HTTP 路由
 
 ### 版本管理接口
 
 #### 1. 查询版本列表
 ```
-GET /api/v2/models/{model_id}/revisions
+rpc ListModelRevisions(ListModelRevisionsRequest) returns (ListModelRevisionsResponse)
 ```
+**HTTP路由**：`GET /api/v2/models/{model_id}/revisions`
 **功能**：获取指定模型的所有版本列表
 
 #### 2. 创建版本
 ```
-POST /api/v2/models/{model_id}/revisions
+rpc CreateModelRevision(CreateModelRevisionRequest) returns (CreateModelRevisionResponse)
 ```
+**HTTP路由**：`POST /api/v2/models/{model_id}/revisions`
 **功能**：为指定模型创建新版本
 
 #### 3. 获取版本详情
 ```
-GET /api/v2/models/{model_id}/revisions/{revision_id}
+rpc GetModelRevision(GetModelRevisionRequest) returns (GetModelRevisionResponse)
 ```
+**HTTP路由**：`GET /api/v2/models/{model_id}/revisions/{revision_id}`
 **功能**：获取指定版本的详细信息
 
 #### 4. 重新下载版本
 ```
-POST /api/v2/models/{model_id}/revisions/{revision_id}
+rpc RedownloadRevision(RedownloadRevisionRequest) returns (aipilot.v2.common.SuccessResponse)
 ```
+**HTTP路由**：`POST /api/v2/models/{model_id}/revisions/{revision_id}`
 **功能**：重新下载指定版本的文件
 
 #### 5. 批量删除版本
 ```
-POST /api/v2/models/{model_id}/revisions:batchDelete
+rpc BatchDeleteModelRevisions(BatchDeleteModelRevisionsRequest) returns (BatchDeleteModelRevisionsResponse)
 ```
+**HTTP路由**：`POST /api/v2/models/{model_id}/revisions:batchDelete`
 **功能**：批量删除指定模型的多个版本
 
 #### 6. 更新版本README
 ```
-PUT /api/v2/models/{model_id}/revisions/{revision_id}/readme
+rpc UpdateModelRevisionReadme(UpdateModelRevisionReadmeRequest) returns (aipilot.v2.common.SuccessResponse)
 ```
+**HTTP路由**：`PUT /api/v2/models/{model_id}/revisions/{revision_id}/readme`
 **功能**：更新指定版本的README文档内容
 
 **请求体**：包含新的README内容（最大100KB）
 
 #### 7. 分享版本
 ```
-POST /api/v2/models/{model_id}/revisions/{revision_id}/share
+rpc ShareModelRevision(ShareModelRevisionRequest) returns (ShareModelRevisionResponse)
 ```
+**HTTP路由**：`POST /api/v2/models/{model_id}/revisions/{revision_id}/share`
 **功能**：将模型版本分享到指定范围，创建新的模型和版本
 
 #### 8. 获取模型版本配额占用情况
 ```
-GET /api/v2/model-revisions/quota-usage
+rpc BatchGetModelRevisionQuotaUsages(BatchGetModelRevisionQuotaUsagesRequest) returns (BatchGetModelRevisionQuotaUsagesResponse)
 ```
 **功能**：获取全量模型版本配额占用情况，返回所有已分配配额的版本信息
+**说明**：此接口为内部 gRPC 接口，不提供 HTTP 路由
 
 **响应结构**：
 - `quota_usages`：配额占用情况列表，每个元素包含：
@@ -402,35 +424,42 @@ GET /api/v2/model-revisions/quota-usage
 - `total_size` 字段单位为字节（bytes）
 - 此接口主要用于配额管理和统计
 
+#### 9. 批量查询模型版本信息
+```
+rpc BatchPreCheckRevisionInfo(BatchPreCheckRevisionInfoRequest) returns (BatchPreCheckRevisionInfoResponse)
+```
+**HTTP路由**：`POST /api/v2/model-revisions:batchGetInfo`
+**功能**：根据版本ID列表批量查询模型版本的基本信息，包括模型ID、版本ID和文件挂载路径
+
 ### 内部管理接口
 
-#### 1. 删除项目模型
-```
-rpc DeleteProjectModels(DeleteProjectModelsRequest) returns (DeleteProjectModelsResponse)
-```
-**功能**：删除指定项目下的所有模型
-**说明**：此接口为内部 gRPC 接口，不提供 HTTP 路由
-
-#### 2. 删除用户在项目中的模型
-```
-rpc DeleteUserModelsInProjects(DeleteUserModelsInProjectsRequest) returns (DeleteUserModelsInProjectsResponse)
-```
-**功能**：删除指定用户在多个项目中的所有模型
-**说明**：此接口为内部 gRPC 接口，不提供 HTTP 路由
-
-#### 3. 根据ID获取模型单元信息
+#### 1. 根据ID获取模型单元信息
 ```
 rpc BatchGetModelUnitWithIDs(BatchGetModelUnitWithIDsRequest) returns (BatchGetModelUnitWithIDsResponse)
 ```
 **功能**：根据提供的模型单元ID列表批量获取模型或版本的基本信息
 **说明**：此接口为内部 gRPC 接口，不提供 HTTP 路由
 
-#### 4. 更新作业状态
+#### 2. 更新作业状态
 ```
 rpc UpdateJobStatus(UpdateJobStatusRequest) returns (aipilot.v2.common.SuccessResponse)
 ```
 **功能**：批量更新模型导入作业的状态
 **说明**：此接口为内部 gRPC 接口，不提供 HTTP 路由
+
+#### 3. 获取模型版本配额占用情况
+```
+rpc BatchGetModelRevisionQuotaUsages(BatchGetModelRevisionQuotaUsagesRequest) returns (BatchGetModelRevisionQuotaUsagesResponse)
+```
+**功能**：获取全量模型版本配额占用情况，用于配额管理和监控
+**说明**：此接口为内部 gRPC 接口，不提供 HTTP 路由
+
+#### 4. 批量查询模型版本信息
+```
+rpc BatchPreCheckRevisionInfo(BatchPreCheckRevisionInfoRequest) returns (BatchPreCheckRevisionInfoResponse)
+```
+**功能**：根据版本ID列表批量查询模型版本的基本信息，包括模型ID、版本ID和文件挂载路径
+**HTTP路由**：`POST /api/v2/model-revisions:batchGetInfo`
 
 ## 代码架构设计
 
@@ -775,6 +804,8 @@ internal/platformcenter/modelrepo/
 ```
 
 ### 更新记录
+- **v2.5**：移除DeleteWithScope和BatchGetModelRevisionQuotaUsages的HTTP路由，将其标记为内部gRPC接口；更新相关文档说明
+- **v2.4**：补全API接口文档，新增所有gRPC接口定义和HTTP路由映射；新增批量查询模型版本信息接口；完善内部管理接口文档；清理废弃的DeleteProjectModels和DeleteUserModelsInProjects接口
 - **v2.3**：新增模型版本配额占用情况查询接口；新增版本状态 `REVISION_ALLOCATED` 和 `REVISION_DELETING`；更新数据库约束支持新状态；添加 localfvt 测试用例
 - **v2.2**：新增版本README更新接口、用户模型删除接口、模型单元查询接口；增强RevisionInfo支持另存为存储路径；JobStatus新增文件总大小字段；移除UpdateModelInfo中的README字段
 - **v2.1**：添加详细的代码注释和架构说明

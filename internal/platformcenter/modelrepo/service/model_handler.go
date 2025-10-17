@@ -676,82 +676,181 @@ func (s *ModelRepoService) BatchGetModelUnitWithIDs(
 	}, nil
 }
 
-// DeleteUserModelsInProjects 删除用户在指定项目列表中的所有模型
-func (s *ModelRepoService) DeleteUserModelsInProjects(
+// DeleteWithScope 根据作用域删除模型
+// 这是一个通用的删除接口，支持按平台、组织、项目作用域删除模型
+//
+// 业务流程:
+// 1. 参数验证 - 验证请求参数的完整性和有效性
+// 2. 权限校验 - 检查用户是否有权限执行删除操作
+// 3. 协议转换 - 将 gRPC protobuf 请求转换为内部 API 层请求
+// 4. 业务处理 - 调用业务逻辑层进行模型删除
+// 5. 响应转换 - 将业务层响应转换为 gRPC protobuf 响应
+//
+// 支持的删除模式:
+// - 删除指定作用域下的所有模型（is_remove_member=false）
+// - 删除指定用户在指定作用域下的模型（is_remove_member=true）
+//
+// 参数:
+//   - ctx: 请求上下文，包含用户认证信息和超时控制
+//   - req: gRPC 删除模型请求，包含作用域信息和删除模式
+//
+// 返回:
+//   - *common.BooleanResponse: 删除结果响应
+//   - error: 删除失败时的错误信息
+func (s *ModelRepoService) DeleteWithScope(
 	ctx context.Context,
-	req *pb.DeleteUserModelsInProjectsRequest,
-) (*pb.DeleteUserModelsInProjectsResponse, error) {
+	req *common.DeleteWithScopeRequest,
+) (*common.BooleanResponse, error) {
 	// 参数验证
+	if err := s.validateDeleteWithScopeRequest(req); err != nil {
+		return nil, err
+	}
+
+	// 权限校验
+	if err := s.checkDeleteWithScopePermissions(ctx); err != nil {
+		return nil, err
+	}
+
+	// 构建business层参数
+	ownerType, organizationID, projectID, userID, err := s.buildDeleteWithScopeParams(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+
+	// 调用business层
+	success, err := s.executeDeleteWithScope(ctx, ownerType, organizationID, projectID, req.IsRemoveMember, userID)
+	if err != nil {
+		return nil, err
+	}
+
+	// 响应转换
+	return s.buildDeleteWithScopeResponse(ctx, success), nil
+}
+
+// validateDeleteWithScopeRequest 验证删除请求参数
+func (s *ModelRepoService) validateDeleteWithScopeRequest(req *common.DeleteWithScopeRequest) error {
 	if req == nil {
-		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "request cannot be empty")
+		return errors.NewRPCErrorf(codes.InvalidArguments, "request cannot be empty")
 	}
 
-	if req.Header != nil {
-		ctx = types.WithHeader(ctx, req.Header)
-	} else {
-		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "header is required")
+	// scope_type只能是platform / organization / project
+	if req.ScopeType != common.ScopeType_SCOPE_PLATFORM &&
+		req.ScopeType != common.ScopeType_SCOPE_ORGANIZATION &&
+		req.ScopeType != common.ScopeType_SCOPE_PROJECT {
+		return errors.NewRPCErrorf(
+			codes.InvalidArguments,
+			"scope_type must be platform, organization, or project for model delete",
+		)
 	}
 
-	// 获取用户信息
-	header, ok := types.HeaderFromContext(ctx)
-	if !ok {
-		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
+	// 如果is_remove_member是false，scope_type不可以是platform
+	if !req.IsRemoveMember && req.ScopeType == common.ScopeType_SCOPE_PLATFORM {
+		return errors.NewRPCErrorf(
+			codes.InvalidArguments,
+			"scope_type cannot be platform when is_remove_member is false for model delete",
+		)
 	}
 
-	userID, orgUUID, projectUUID, traceID := types.GetHeaderInfo(header)
-	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-
-	// 转换UUID为字符串
-	orgID := orgUUID.String()
-	projectID := projectUUID.String()
-
-	trace.GetLogger(ctx).Infof("DeleteUserModelsInProjects: userID=%d, orgID=%s, projectID=%s, targetUserID=%d",
-		userID, orgID, projectID, req.UserId)
-
-	// 权限检查：只允许 service token 调用
-	// 这是一个内部接口，用于系统级别的用户模型删除操作
-	// TODO:只有通过 service token 认证的请求才能调用此接口
-	// if header.Token == "" {
-	// 	return nil, errors.NewRPCErrorf(
-	// 		codes.PermissionDenied,
-	// 		"service token is required for this operation",
-	// 	)
-	// }
-	// 验证是否为 service token（这里可以添加更具体的验证逻辑）
-	// 例如：检查 token 格式、验证 service token 的有效性等
-	trace.GetLogger(ctx).Infof("DeleteUserModelsInProjects: service token authentication passed")
-
-	apiReq := &api.DeleteUserModelsInProjectsRequest{
-		UserID:     req.UserId,
-		ProjectIDs: req.ProjectIds,
+	// 如果is_remove_member是true，user_id必须提供
+	if req.IsRemoveMember && req.UserId <= 0 {
+		return errors.NewRPCErrorf(
+			codes.InvalidArguments,
+			"user_id is required when is_remove_member is true for model delete",
+		)
 	}
 
-	// 调用业务逻辑层执行删除操作
-	apiResp, err := s.modelBusiness.DeleteUserModelsInProjects(ctx, apiReq)
+	return nil
+}
+
+// checkDeleteWithScopePermissions 检查删除权限
+//
+//nolint:unparam // TODO: 实现实际的权限校验逻辑
+func (s *ModelRepoService) checkDeleteWithScopePermissions(ctx context.Context) error {
+	_ = ctx // 暂时未使用，待实现权限校验逻辑
+	// TODO: 完成service key的权限校验
+	trace.GetLogger(ctx).Infof("checkDeleteWithScopePermissions: TODO - implement service key permission check")
+	return nil
+}
+
+// buildDeleteWithScopeParams 构建删除参数
+func (s *ModelRepoService) buildDeleteWithScopeParams(
+	ctx context.Context,
+	req *common.DeleteWithScopeRequest,
+) (ownerType types.OwnerType, organizationID *types.UUID, projectID *types.UUID, userID *int64, err error) {
+	switch req.ScopeType {
+	case common.ScopeType_SCOPE_PLATFORM:
+		ownerType = types.OwnerTypePlatform
+		trace.GetLogger(ctx).Debugf("buildDeleteWithScopeParams: set ownerType to PLATFORM")
+	case common.ScopeType_SCOPE_ORGANIZATION:
+		ownerType = types.OwnerTypeOrganization
+		trace.GetLogger(ctx).Debugf("buildDeleteWithScopeParams: set ownerType to ORGANIZATION")
+		orgUUID, err := types.ParseUUID(req.ScopeId)
+		if err != nil {
+			return 0, nil, nil, nil, errors.NewRPCErrorf(
+				codes.InvalidArguments,
+				"invalid organization ID format: %v",
+				err,
+			)
+		}
+		organizationID = &orgUUID
+		trace.GetLogger(ctx).Debugf("buildDeleteWithScopeParams: parsed organizationID=%s", organizationID.String())
+	case common.ScopeType_SCOPE_PROJECT:
+		ownerType = types.OwnerTypeProject
+		trace.GetLogger(ctx).Debugf("buildDeleteWithScopeParams: set ownerType to PROJECT")
+		projectUUID, err := types.ParseUUID(req.ScopeId)
+		if err != nil {
+			return 0, nil, nil, nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid project ID format: %v", err)
+		}
+		projectID = &projectUUID
+		trace.GetLogger(ctx).Debugf("buildDeleteWithScopeParams: parsed projectID=%s", projectID.String())
+	}
+
+	// 如果is_remove_member是true，传入user_id
+	if req.IsRemoveMember {
+		userID = &req.UserId
+		trace.GetLogger(ctx).Debugf("buildDeleteWithScopeParams: set userID=%d", *userID)
+	}
+
+	return ownerType, organizationID, projectID, userID, nil
+}
+
+// executeDeleteWithScope 执行删除操作
+func (s *ModelRepoService) executeDeleteWithScope(
+	ctx context.Context,
+	ownerType types.OwnerType,
+	organizationID *types.UUID,
+	projectID *types.UUID,
+	isRemoveMember bool,
+	userID *int64,
+) (bool, error) {
+	success, err := s.modelBusiness.DeleteWithScope(
+		ctx,
+		ownerType,
+		organizationID,
+		projectID,
+		isRemoveMember,
+		userID,
+	)
 	if err != nil {
 		// 检查是否已经是RPC Error
 		if errors.IsRPCError(err) {
-			return nil, err
+			return false, err
 		}
 		// 如果不是RPC Error，包装成RPC Error
-		return nil, errors.NewRPCErrorf(
+		return false, errors.NewRPCErrorf(
 			codes.ModelRepoModelDeleteFailed,
-			"failed to delete user models in projects: %v",
+			"failed to delete models with scope: %v",
 			err,
 		)
 	}
 
-	// 转换响应
-	pbFailures := make([]*pb.DeleteFailureItem, len(apiResp.Failures))
-	for i, f := range apiResp.Failures {
-		pbFailures[i] = &pb.DeleteFailureItem{
-			Id:           f.ID,
-			ErrorMessage: f.ErrorMessage,
-		}
-	}
+	return success, nil
+}
 
-	return &pb.DeleteUserModelsInProjectsResponse{
-		AllSuccess: apiResp.AllSuccess,
-		Failures:   pbFailures,
-	}, nil
+// buildDeleteWithScopeResponse 构建删除响应
+func (s *ModelRepoService) buildDeleteWithScopeResponse(ctx context.Context, success bool) *common.BooleanResponse {
+	trace.GetLogger(ctx).Infof("buildDeleteWithScopeResponse: deletion completed, success=%t", success)
+	return &common.BooleanResponse{
+		Pass: success,
+	}
 }

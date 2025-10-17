@@ -116,7 +116,7 @@ type ModelRepo interface {
 	//   - ctx: 上下文
 	//   - tx: 数据库连接或事务实例
 	//   - userID: 用户ID
-	//   - projectIDs: 项目ID列表
+	//   - projectIDs: 项目ID列表（UUID格式）
 	// 返回:
 	//   - []string: 模型ID列表
 	//   - error: 查询失败时的错误信息
@@ -124,7 +124,69 @@ type ModelRepo interface {
 		ctx context.Context,
 		tx *gorm.DB,
 		userID int64,
-		projectIDs []string,
+		projectIDs []types.UUID,
+	) ([]string, error)
+
+	// BatchGetModelsInProjects 批量查询指定项目中的所有模型
+	// 用于删除项目所有模型时的批量查询，获取所有需要删除的模型ID
+	// 参数:
+	//   - ctx: 上下文
+	//   - tx: 数据库连接或事务实例
+	//   - projectIDs: 项目ID列表（UUID格式）
+	// 返回:
+	//   - []string: 模型ID列表
+	//   - error: 查询失败时的错误信息
+	BatchGetModelsInProjects(
+		ctx context.Context,
+		tx *gorm.DB,
+		projectIDs []types.UUID,
+	) ([]string, error)
+
+	// BatchGetUserModelsInOrgs 批量查询用户在指定组织中的所有模型
+	// 用于删除用户模型时的批量查询，获取所有需要删除的模型ID
+	// 参数:
+	//   - ctx: 上下文
+	//   - tx: 数据库连接或事务实例
+	//   - userID: 用户ID
+	//   - orgIDs: 组织ID列表（UUID格式）
+	// 返回:
+	//   - []string: 模型ID列表
+	//   - error: 查询失败时的错误信息
+	BatchGetUserModelsInOrgs(
+		ctx context.Context,
+		tx *gorm.DB,
+		userID int64,
+		orgIDs []types.UUID,
+	) ([]string, error)
+
+	// BatchGetModelsInOrgs 批量查询指定组织中的所有模型
+	// 用于删除组织所有模型时的批量查询，获取所有需要删除的模型ID
+	// 参数:
+	//   - ctx: 上下文
+	//   - tx: 数据库连接或事务实例
+	//   - orgIDs: 组织ID列表（UUID格式）
+	// 返回:
+	//   - []string: 模型ID列表
+	//   - error: 查询失败时的错误信息
+	BatchGetModelsInOrgs(
+		ctx context.Context,
+		tx *gorm.DB,
+		orgIDs []types.UUID,
+	) ([]string, error)
+
+	// BatchGetUserAllModels 批量查询用户的所有模型
+	// 用于删除用户所有模型时的批量查询，获取所有需要删除的模型ID
+	// 参数:
+	//   - ctx: 上下文
+	//   - tx: 数据库连接或事务实例
+	//   - userID: 用户ID
+	// 返回:
+	//   - []string: 模型ID列表
+	//   - error: 查询失败时的错误信息
+	BatchGetUserAllModels(
+		ctx context.Context,
+		tx *gorm.DB,
+		userID int64,
 	) ([]string, error)
 
 	// BatchDeleteModels 批量删除模型

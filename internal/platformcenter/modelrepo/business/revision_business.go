@@ -481,14 +481,14 @@ func (b *modelRevisionBusiness) DeleteModelRevision(ctx context.Context, id stri
 			)
 		}
 
-		// 4.4: 检查是否为最后一个挂载点，如果是则删除 source 文件
-		if b.isLastMountPoint(ctx, revision) {
-			if deleteSourceErr := b.deleteSourceFiles(ctx, revision); deleteSourceErr != nil {
-				trace.GetLogger(ctx).Warnw("failed to delete source files, but continuing with revision deletion",
-					"revision_id", id,
-					"error", deleteSourceErr)
-				// 不返回错误，继续删除流程
-			}
+		// 4.4: 处理孤儿源数据 - 标记没有 revision 的 source 为 deleting
+		trace.GetLogger(ctx).Infof("DeleteModelRevision: Step 4.4 - Processing orphaned sources")
+		orphanedSourceIDs, orphanErr := b.revisionRepo.GetOrphanedSourceIDs(ctx, tx)
+		if orphanErr != nil {
+			trace.GetLogger(ctx).Errorf("DeleteModelRevision: failed to get orphaned sources: %v", orphanErr)
+			// 不返回错误，继续删除流程
+		} else {
+			b.processOrphanedSourcesInRevision(ctx, tx, orphanedSourceIDs)
 		}
 
 		// 4.5: 删除版本记录
@@ -508,15 +508,15 @@ func (b *modelRevisionBusiness) DeleteModelRevision(ctx context.Context, id stri
 		// 2. 根据模型的所有者类型（组织/项目/用户）释放对应配额
 		// 3. 更新配额使用情况统计
 		// 4. 记录配额释放日志
+		trace.GetLogger(ctx).Infof("DeleteModelRevision: TODO - release quota for revision %s", id)
 		// if quotaReleaseErr := b.releaseQuota(ctx, tx, revision, model); quotaReleaseErr != nil {
-		//     zap.L().Warn("failed to release quota, but continuing with revision deletion",
-		//         zap.String("revision_id", id),
-		//         zap.Error(quotaReleaseErr))
+		//     trace.GetLogger(ctx).Warnf("failed to release quota, but continuing with revision deletion: %v", quotaReleaseErr)
 		//     // 配额释放失败不应该阻止删除流程，只记录警告
 		// }
 
 		// 4.7: 如果是最后一个版本，删除模型
 		if shouldDeleteModel {
+			trace.GetLogger(ctx).Infof("DeleteModelRevision: Step 4.7 - Deleting model (last revision)")
 			if deleteModelErr := b.modelRepo.DeleteModel(ctx, tx, &revision.ModelID); deleteModelErr != nil {
 				return errors.NewRPCErrorf(
 					codes.ModelRepoModelDeleteFailed,
@@ -524,6 +524,7 @@ func (b *modelRevisionBusiness) DeleteModelRevision(ctx context.Context, id stri
 					deleteModelErr,
 				)
 			}
+			trace.GetLogger(ctx).Infof("DeleteModelRevision: Successfully deleted model %s", revision.ModelID.String())
 		}
 
 		return nil
@@ -532,6 +533,23 @@ func (b *modelRevisionBusiness) DeleteModelRevision(ctx context.Context, id stri
 	if txErr != nil {
 		return txErr
 	}
+
+	// 第五阶段：删除源文件（参考batchDeleteModelsInProjects）
+	trace.GetLogger(ctx).Infof("DeleteModelRevision: Step 5 - Deleting source files for revision %s", id)
+	if deleteSourceErr := b.deleteSourceFiles(ctx, revision); deleteSourceErr != nil {
+		trace.GetLogger(ctx).Warnw("failed to delete source files, but continuing with revision deletion",
+			"revision_id", id,
+			"error", deleteSourceErr)
+		// 不返回错误，继续删除流程
+	} else {
+		trace.GetLogger(ctx).Infof("DeleteModelRevision: Successfully deleted source files for revision %s", id)
+	}
+
+	// 第六阶段：删除源数据库记录（参考batchDeleteModelsInProjects）
+	// 注意：这里需要处理孤儿源数据的最终删除
+	// 由于孤儿源数据在事务中已经标记为deleting，这里需要最终删除
+	// TODO: 实现孤儿源数据的最终删除逻辑
+	trace.GetLogger(ctx).Infof("DeleteModelRevision: TODO - implement final deletion of orphaned sources")
 
 	trace.GetLogger(ctx).Infow("model revision deleted successfully",
 		"revision_id", id,
@@ -1851,4 +1869,33 @@ func (b *modelRevisionBusiness) isSameScope(
 	}
 
 	return false
+}
+
+// processOrphanedSourcesInRevision 处理版本删除中的孤儿源数据
+func (b *modelRevisionBusiness) processOrphanedSourcesInRevision(
+	ctx context.Context,
+	tx *gorm.DB,
+	orphanedSourceIDs []string,
+) {
+	trace.GetLogger(ctx).
+		Infof("processOrphanedSourcesInRevision: Found %d orphaned sources: %v", len(orphanedSourceIDs), orphanedSourceIDs)
+	if len(orphanedSourceIDs) == 0 {
+		return
+	}
+
+	// 只标记 source 为 deleting，不删除 job（job 在真正删除 source 时删除）
+	markSourceErr := b.revisionRepo.BatchMarkSourcesAsState(
+		ctx,
+		tx,
+		orphanedSourceIDs,
+		types.RevisionSourceStatusDeleting,
+	)
+	if markSourceErr != nil {
+		trace.GetLogger(ctx).
+			Errorf("processOrphanedSourcesInRevision: failed to mark orphaned sources as deleting: %v", markSourceErr)
+
+		// 不返回错误，继续删除流程
+	} else {
+		trace.GetLogger(ctx).Infof("processOrphanedSourcesInRevision: marked %d orphaned sources as deleting", len(orphanedSourceIDs))
+	}
 }

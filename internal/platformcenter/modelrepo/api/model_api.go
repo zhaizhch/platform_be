@@ -56,7 +56,6 @@ type RevisionState = types.RevisionState
 // OwnerType 属主类型
 type OwnerType = types.OwnerType
 
-
 // ModelSpecs 模型规格信息 - API层定义
 // 直接包含LLM或Embedding的字段，而不是嵌套对象
 type ModelSpecs struct {
@@ -396,26 +395,17 @@ type UpdateJobStatusRequest struct {
 	Jobs []*JobStatus `json:"jobs" validate:"required,min=1"`
 }
 
-// DeleteProjectModelsRequest 删除项目下的模型请求
-type DeleteProjectModelsRequest struct {
-	ProjectID string `json:"project_id" validate:"required,uuid"`
-	Force     bool   `json:"force"`
+// DeleteWithScopeRequest 根据作用域删除模型请求
+type DeleteWithScopeRequest struct {
+	ScopeType      string `json:"scope_type"       validate:"required,oneof=platform organization project"` // 作用域类型
+	ScopeID        string `json:"scope_id"         validate:"required,uuid"`                                // 作用域ID
+	IsRemoveMember bool   `json:"is_remove_member"`                                                         // 是否删除成员
+	UserID         *int64 `json:"user_id"          validate:"omitempty,gt=0"`                               // 用户ID（当is_remove_member为true时必填）
 }
 
-// DeleteProjectModelsResponse 删除项目下的模型响应
-type DeleteProjectModelsResponse struct {
-	BatchOperationResponse
-}
-
-// DeleteUserModelsInProjectsRequest 删除用户在项目列表中的所有模型请求
-type DeleteUserModelsInProjectsRequest struct {
-	ProjectIDs []string `json:"project_ids" validate:"required,min=1,max=100"` // 项目ID列表，必填，最多100个
-	UserID     int64    `json:"user_id"     validate:"required,gt=0"`          // 用户ID，必填
-}
-
-// DeleteUserModelsInProjectsResponse 删除用户在项目列表中的所有模型响应
-type DeleteUserModelsInProjectsResponse struct {
-	BatchOperationResponse
+// DeleteWithScopeResponse 根据作用域删除模型响应
+type DeleteWithScopeResponse struct {
+	Success bool `json:"success"` // 删除是否成功
 }
 
 // ModelUnit 模型单元结构体，用于表示模型或版本的基本信息
