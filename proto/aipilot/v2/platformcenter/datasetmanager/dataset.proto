@@ -24,12 +24,21 @@ service DatasetManagerService {
       get: "/api/v2/datasets"
     };
   }
+  
+  // 获取简化版数据集列表（带全量版本信息，训练时UI选择数据集用）
+  rpc ListBriefDatasetsWithVersions (ListBriefDatasetsRequest) returns (ListBriefDatasetsResponse){
+      option (google.api.http) = {
+      get: "/api/v2/datasetsBrief"
+    };
+  }
+  
   // 获取单个数据集
   rpc GetDataset (GetDatasetRequest) returns (Dataset){
         option (google.api.http) = {
       get: "/api/v2/datasets/{dataset_id}"
     };
   }
+  
   // 更新数据集
   rpc UpdateDataset (UpdateDatasetRequest) returns (aipilot.v2.common.SuccessResponse){
       option (google.api.http) = {

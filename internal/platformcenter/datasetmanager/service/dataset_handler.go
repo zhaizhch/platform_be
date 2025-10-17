@@ -208,6 +208,70 @@ func setDatasetListScopeInfo(params *datasetapi.DatasetFilter, header *pbcommon.
 	return nil
 }
 
+// ListBriefDatasetsWithVersions lists brief datasets with available versions for training UI selection
+func (s *DatasetManagerService) ListBriefDatasetsWithVersions(
+	ctx context.Context,
+	request *pb.ListBriefDatasetsRequest,
+) (*pb.ListBriefDatasetsResponse, error) {
+	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+
+	logger.Debugf(
+		"request to list brief datasets with versions: tab_type=%v, category=%v",
+		request.GetTabType(),
+		request.GetCategory(),
+	)
+
+	// Call business layer to list brief datasets with versions
+	datasets, total, err := s.datasetManager.ListBriefDatasetsWithVersions(
+		ctx,
+		request.Header,
+		request.GetTabType(),
+		request.GetCategory(),
+	)
+	if err != nil {
+		logger.Error(err)
+		return nil, s.handleBusinessError(ctx, err)
+	}
+
+	// Convert result to response
+	response := &pb.ListBriefDatasetsResponse{
+		DatasetItems: make([]*pb.BriefDatasetListItem, len(*datasets)),
+	}
+
+	// Convert each dataset item
+	for i := range *datasets {
+		item := &(*datasets)[i] // Get a pointer to avoid copying
+		versionItems := make([]*pb.BriefDatasetVersionListItem, len(item.VersionItems))
+		for j, version := range item.VersionItems {
+			versionItems[j] = &pb.BriefDatasetVersionListItem{
+				Id:     version.ID,
+				Name:   version.Name,
+				Status: convertDatasetVersionStatusToProto(version.Status),
+				// Status: pb.DatasetVersionStatus(pb.DatasetVersionStatus_value[version.Status]),
+			}
+		}
+
+		response.DatasetItems[i] = &pb.BriefDatasetListItem{
+			Id:             item.ID,
+			Name:           item.Name,
+			ProjectId:      item.ProjectID,
+			OrganizationId: item.OrganizationID,
+			Category:       pb.DatasetCategory(pb.DatasetCategory_value[item.Category]),
+			Format:         pb.DatasetFormat(pb.DatasetFormat_value[item.Format]),
+			Purpose:        pbcommon.WorkloadType(pbcommon.WorkloadType_value[item.Purpose]),
+			ScopeType:      pbcommon.Ownership(pbcommon.Ownership_value[item.ScopeType]),
+			VersionItems:   versionItems,
+		}
+	}
+
+	// Add total count to response (for compatibility with paging info if needed in future)
+	_ = total
+
+	return response, nil
+}
+
 // GetDataset retrieves a specific dataset by ID
 func (s *DatasetManagerService) GetDataset(ctx context.Context, request *pb.GetDatasetRequest) (*pb.Dataset, error) {
 	// 校验并解析请求对象

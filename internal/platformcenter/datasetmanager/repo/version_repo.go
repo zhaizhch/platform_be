@@ -240,6 +240,27 @@ func (r *DatasetVersionRepository) BatchUpdateStatusToDeleting(
 		Update("status", types.DatasetVersionStateDeleting).Error
 }
 
+// GetAvailableVersionsByDatasetID 根据数据集ID获取可用版本列表
+func (r *DatasetVersionRepository) GetAvailableVersionsByDatasetID(
+	ctx context.Context,
+	tx *gorm.DB,
+	datasetID types.UUID,
+) ([]*api.DatasetVersion, error) {
+	var versions []*api.DatasetVersion
+
+	// Query for available versions of the dataset, only selecting the fields we need
+	query := tx.WithContext(ctx).Model(&api.DatasetVersion{}).
+		Select("id", "name", "status").
+		Where("dataset_id = ? AND status = ? AND deleted_at IS NULL", datasetID, types.DatasetVersionStateAvailable)
+
+	// Execute query
+	if err := query.Find(&versions).Error; err != nil {
+		return nil, err
+	}
+
+	return versions, nil
+}
+
 // GetVersionsWithDatasetInfoByStatuses 根据状态列表获取版本列表及所属数据集信息
 func (r *DatasetVersionRepository) GetVersionsWithDatasetInfoByStatuses(
 	ctx context.Context,

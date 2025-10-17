@@ -74,6 +74,17 @@ func (m *MockDatasetManager) GetScopedDatasets(
 	return nil, nil
 }
 
+// Add the missing method to satisfy the DatasetManager interface
+func (m *MockDatasetManager) ListBriefDatasetsWithVersions(
+	ctx context.Context,
+	header *pbcommon.Header,
+	tabType pb.TabTypeFilter,
+	category pb.DatasetCategory,
+) (*[]business.BriefDatasetListItem, int64, error) {
+	_, _, _, _ = ctx, header, tabType, category
+	return nil, 0, nil
+}
+
 func TestDatasetManagerService_CreateDataset(t *testing.T) {
 	// Create mock dataset manager
 	mockDatasetManager := new(MockDatasetManager)

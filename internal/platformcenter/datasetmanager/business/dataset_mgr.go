@@ -17,6 +17,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/iamclient"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/repo"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
 
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
@@ -836,4 +837,97 @@ func (dm *datasetManager) cleanupDatasetIfEmpty(ctx context.Context, datasetID t
 	}
 
 	return nil
+}
+
+// ListBriefDatasetsWithVersions 列出简化版数据集（带全量版本信息，训练时UI选择数据集用）
+func (dm *datasetManager) ListBriefDatasetsWithVersions(
+	ctx context.Context,
+	header *pbcommon.Header,
+	tabType pb.TabTypeFilter,
+	category pb.DatasetCategory,
+) (*[]BriefDatasetListItem, int64, error) {
+	log := trace.GetLogger(ctx)
+	log.Debugf("ListBriefDatasetsWithVersions called with tabType: %v, category: %v", tabType, category)
+
+	// Build filter parameters similar to listDatasetsInAssetCenter
+	filter := &api.DatasetFilter{
+		OwnerID:         header.User.Id,
+		ProjectID:       types.MustParseUUID(header.Context.ProjectId),
+		VisibleProjects: []types.UUID{types.MustParseUUID(header.Context.ProjectId)},
+		ScopeType:       types.OwnerTypePlatform, // Asset center mode
+		TabTypeFilter:   api.TabTypeFilter(tabType),
+	}
+
+	// Get organization ID for this project
+	orgID := iamclient.GetOrganizationIDForProject(ctx, filter.ProjectID)
+	if !orgID.IsEmpty() {
+		filter.VisibleOrgs = []types.UUID{orgID}
+	}
+
+	// Add category filter if specified
+	if category != pb.DatasetCategory_DATASET_CATEGORY_UNSPECIFIED {
+		categoryStr := category.String()
+		filter.Category = []string{categoryStr}
+	}
+
+	// Use a default paging to get all datasets (we'll adjust this if needed)
+	paging := types.Paging{}
+
+	// Get datasets based on tab type
+	var datasets []*api.Dataset
+	var total int
+	var err error
+
+	switch tabType {
+	case pb.TabTypeFilter_SHARE: // Shared tab
+		// List all shared datasets (platform, organization, project shared)
+		datasets, total, err = dm.datasetRepo.ListSharedByScopeWithParams(ctx, dm.db, paging, filter)
+		if err != nil {
+			return nil, 0, NewErrInternal(fmt.Errorf("failed to list shared datasets: %w", err))
+		}
+	case pb.TabTypeFilter_PERSONAL: // Personal tab
+		// List personal datasets for this project only
+		datasets, total, err = dm.datasetRepo.ListPersonalByScopeWithParams(ctx, dm.db, paging, filter)
+		if err != nil {
+			return nil, 0, NewErrInternal(fmt.Errorf("failed to list personal datasets: %w", err))
+		}
+	default:
+		return nil, 0, NewErrValidation("tab_type", "unsupported tab type")
+	}
+
+	// Convert datasets to brief dataset list items with available versions
+	items := make([]BriefDatasetListItem, len(datasets))
+	for i, dataset := range datasets {
+		// Get all available versions for this dataset
+		versions, err := dm.versionRepo.GetAvailableVersionsByDatasetID(ctx, dm.db, dataset.ID)
+		if err != nil {
+			return nil, 0, NewErrInternal(
+				fmt.Errorf("failed to get available versions for dataset %s: %w", dataset.ID.String(), err),
+			)
+		}
+
+		// Convert versions to brief version items
+		versionItems := make([]BriefDatasetVersionListItem, len(versions))
+		for j, version := range versions {
+			versionItems[j] = BriefDatasetVersionListItem{
+				ID:     version.ID.String(),
+				Name:   version.Name,
+				Status: version.Status,
+			}
+		}
+
+		items[i] = BriefDatasetListItem{
+			ID:             dataset.ID.String(),
+			Name:           dataset.Name,
+			ProjectID:      dataset.ProjectID.String(),
+			OrganizationID: dataset.OrganizationID.String(),
+			Category:       string(dataset.Category),
+			Format:         string(dataset.Format),
+			Purpose:        string(dataset.Purpose),
+			ScopeType:      types.OwnerTypeStringMap[dataset.OwnerType],
+			VersionItems:   versionItems,
+		}
+	}
+
+	return &items, int64(total), nil
 }
