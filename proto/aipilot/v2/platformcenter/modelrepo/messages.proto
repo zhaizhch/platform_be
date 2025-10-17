@@ -303,7 +303,8 @@ message ModelRevisionInfo {
   string state = 4; // 版本状态
   string source_name = 5; // 源名称（source_model_id 或 upload_model_id）
   // 以下字段仅在 include_model=true 时返回
-  string model_usage = 6; // 模型用途
-  string model_language = 7; // 模型语言
-  ModelSpecs model_specs = 8; // 模型规格信息
+  string model_type = 6; // 模型类型
+  string model_usage = 7; // 模型用途
+  string model_language = 8; // 模型语言
+  ModelSpecs model_specs = 9; // 模型规格信息
 }
