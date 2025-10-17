@@ -49,6 +49,11 @@ func (m *MockMQClient) BindQueue(queueName, routingKey string) error {
 	return args.Error(0)
 }
 
+func (m *MockMQClient) ConsumeTopic(queueName, routingKey string, handler func([]byte) error) error {
+	args := m.Called(queueName, routingKey, handler)
+	return args.Error(0)
+}
+
 // MockTrainTaskMsgHandler 模拟消息处理器
 type MockTrainTaskMsgHandler struct {
 	mock.Mock

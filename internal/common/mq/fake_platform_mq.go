@@ -17,6 +17,12 @@ func NewFakePlatformMQ() PlatformMQ {
 	return fmq
 }
 
+// ConsumeTopic implements PlatformMQ.
+func (f *FakePlatformMQ) ConsumeTopic(_ string, _ string, handler func([]byte) error) error {
+	// Fake implementation just calls Consume
+	return f.Consume("", handler)
+}
+
 // BindQueue implements PlatformMQ.
 func (f *FakePlatformMQ) BindQueue(_ string, _ string) error {
 	// Fake implementation does nothing

@@ -257,14 +257,62 @@ func (r *RabbitMQ) PublishMessage(exchange, routingKey string, message []byte) e
 	return nil
 }
 
+// ConsumeTopic 声明队列、绑定到Topic Exchange并开始消费
+func (r *RabbitMQ) ConsumeTopic(queueName, routingKey string, handler func([]byte) error) error {
+	if r.IsClosed() {
+		return fmt.Errorf("consume topic failed: mq is closed")
+	}
+
+	// 1. 声明队列（如果不存在则创建）
+	_, err := r.channel.QueueDeclare(
+		queueName, // name
+		true,      // durable
+		false,     // delete when unused
+		false,     // exclusive
+		false,     // no-wait
+		nil,       // arguments
+	)
+	if err != nil {
+		return fmt.Errorf("failed to declare queue: %w", err)
+	}
+
+	// 2. 绑定队列到Topic Exchange
+	err = r.channel.QueueBind(
+		queueName,      // queue name
+		routingKey,     // routing key
+		r.exchangeName, // exchange
+		false,          // no-wait
+		nil,            // arguments
+	)
+	if err != nil {
+		return fmt.Errorf("failed to bind queue: %w", err)
+	}
+
+	// 3. 开始消费消息
+	return r.Consume(queueName, handler)
+}
+
 // BindQueue 将队列绑定到exchange
 func (r *RabbitMQ) BindQueue(queueName, routingKey string) error {
 	if r.IsClosed() {
 		return fmt.Errorf("bind failed: mq is closed")
 	}
 
-	// 将队列绑定到Topic Exchange
-	err := r.channel.QueueBind(
+	// 1. 先声明队列（如果不存在则创建）
+	_, err := r.channel.QueueDeclare(
+		queueName, // name
+		true,      // durable
+		false,     // delete when unused
+		false,     // exclusive
+		false,     // no-wait
+		nil,       // arguments
+	)
+	if err != nil {
+		return fmt.Errorf("failed to declare queue: %w", err)
+	}
+
+	// 2. 将队列绑定到Topic Exchange
+	err = r.channel.QueueBind(
 		queueName,      // queue name
 		routingKey,     // routing key
 		r.exchangeName, // exchange
@@ -317,19 +365,25 @@ messageHandler := func(message []byte) error {
 }
 
 // 5. 开始消费消息
-// 注意：使用Topic模式时，需要先调用BindQueue方法绑定队列到exchange
+// 方式1：使用 ConsumeTopic 方法（推荐）- 自动处理声明、绑定、消费
 queueName := "test-queue"
 routingKey := "training.*.request" // 使用通配符匹配多种消息类型
-err := mq.BindQueue(queueName, routingKey)
-if err != nil {
-	log.Fatal("Failed to bind queue:", err)
-}
 
-consumerTag, err := mq.Consume(queueName, messageHandler)
+err := mq.ConsumeTopic(queueName, routingKey, messageHandler)
 if err != nil {
-    log.Fatal("Failed to start consuming:", err)
+    log.Fatal("Failed to start topic consuming:", err)
 }
-fmt.Printf("Started consuming messages from queue: %s with consumer tag: %s\n", queueName, consumerTag)
+fmt.Printf("Started consuming messages from queue: %s with routing key: %s\n", queueName, routingKey)
+
+// 方式2：手动步骤（如果需要更细粒度的控制）
+// err := mq.BindQueue(queueName, routingKey)  // 会自动声明队列并绑定
+// if err != nil {
+//     log.Fatal("Failed to bind queue:", err)
+// }
+// err = mq.Consume(queueName, messageHandler)
+// if err != nil {
+//     log.Fatal("Failed to start consuming:", err)
+// }
 */
 func (r *RabbitMQ) Consume(queueName string, handler func([]byte) error) error {
 	if r.IsClosed() {
