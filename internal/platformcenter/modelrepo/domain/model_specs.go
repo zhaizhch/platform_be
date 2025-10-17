@@ -5,11 +5,11 @@ package domain
 // 直接包含LLM或Embedding的字段，而不是嵌套对象
 type ModelSpecs struct {
 	// LLM相关字段
-	MaxContextLength int32  `json:"max_context_length,omitempty"` // 上下文窗口大小
-	ModelFamily      string `json:"model_family,omitempty"`       // 模型架构系列
-	SupportThinking  bool   `json:"support_thinking,omitempty"`   // 是否支持思维链推理
+	MaxContextLength int32  `json:"max_context_length,omitempty" gorm:"column:max_context_length"` // 上下文窗口大小
+	ModelFamily      string `json:"model_family,omitempty"       gorm:"column:model_family"`       // 模型架构系列
+	SupportThinking  bool   `json:"support_thinking,omitempty"   gorm:"column:support_thinking"`   // 是否支持思维链推理
 
 	// Embedding相关字段
-	EmbeddingDimensions int32 `json:"embedding_dimensions,omitempty"` // 嵌入向量维度
-	EmbeddingTokens     int32 `json:"embedding_tokens,omitempty"`     // 支持的最大token数量
+	EmbeddingDimensions int32 `json:"embedding_dimensions,omitempty" gorm:"column:embedding_dimensions"` // 嵌入向量维度
+	EmbeddingTokens     int32 `json:"embedding_tokens,omitempty"     gorm:"column:embedding_tokens"`     // 支持的最大token数量
 }

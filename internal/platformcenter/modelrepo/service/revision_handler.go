@@ -986,6 +986,7 @@ func (s *ModelRepoService) BatchPreCheckRevisionInfo(
 			FileMountPath: info.FileMountPath,
 			State:         info.State,
 			SourceName:    info.SourceName,
+			ModelType:     info.ModelType,
 			ModelUsage:    info.ModelUsage,
 			ModelLanguage: info.ModelLanguage,
 			ModelSpecs:    pbModelSpecs,

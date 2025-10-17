@@ -1451,6 +1451,232 @@ class TestModelRepo:
 
     @pytest.mark.smoke
     @pytest.mark.regression
+    def test_batch_pre_check_revision_info_model_type_and_specs(self, ctx):
+        """测试BatchPreCheckRevisionInfo接口的模型类型和规格信息功能
+        
+        验证：
+        - 模型类型字段正确返回
+        - JSON规格信息正确解析
+        - 不同模型类型的规格信息正确显示
+        """
+        try:
+            print("=" * 80)
+            print("Starting BatchPreCheckRevisionInfo Model Type and Specs test...")
+            print("=" * 80)
+
+            # 构建认证头
+            basic_auth_header = header.get_basic_auth_header("admin", "admin")
+            request_header = header.get_request_header(
+                organization="a1b2c3d4-e5f6-4890-abcd-ef1234567890",
+                project="b2c3d4e5-f6a7-4891-bcde-f23456789012"
+            )
+            full_header = {**basic_auth_header, **request_header}
+            full_header["Content-Type"] = "application/json"
+
+            # 获取PlatformCenter服务器
+            platform_server = ctx.grpc_server("PlatformCenter")
+            platform_server.start()
+            client = platform_server.client(endpoint="restful")
+
+            # 创建测试模型和版本
+            test_revisions = []
+            
+            # 创建 LLM 模型（带规格信息）
+            print("\n--- Creating LLM Model with Specs ---")
+            llm_model_data = {
+                "name": "test-llm-model-with-specs",
+                "type": "LLM",
+                "usage": "GENERAL",
+                "language": "EN",
+                "description": "Test LLM model with specifications",
+                "readme": "Test LLM model readme",
+                "frameworks": ["pytorch", "transformers"],
+                "specs": {
+                    "max_context_length": 4096,
+                    "model_family": "transformer",
+                    "support_thinking": True
+                }
+            }
+            
+            llm_model_status, _, llm_model_response = client.post(
+                "/api/v2/models",
+                body=llm_model_data,
+                headers=full_header
+            )
+            
+            if llm_model_status == 201 and llm_model_response:
+                llm_model_id = llm_model_response.id
+                print(f"✓ Created LLM model: {llm_model_id}")
+                
+                # 创建 LLM 模型版本
+                llm_revision_data = {
+                    "name": "llm-revision-with-specs",
+                    "description": "Test LLM revision with specs",
+                    "readme": "Test LLM revision readme",
+                    "import_method": "MANUAL_UPLOAD",
+                    "upload_model_id": "test/llm-model-name",
+                    "upload_estimated_size": 2048000
+                }
+                
+                llm_revision_status, _, llm_revision_response = client.post(
+                    f"/api/v2/models/{llm_model_id}/revisions",
+                    body=llm_revision_data,
+                    headers=full_header
+                )
+                
+                if llm_revision_status == 201 and llm_revision_response:
+                    llm_revision_id = llm_revision_response.id
+                    test_revisions.append({"id": llm_revision_id, "model_id": llm_model_id, "type": "LLM"})
+                    print(f"✓ Created LLM revision: {llm_revision_id}")
+                else:
+                    print(f"✗ Failed to create LLM revision: {llm_revision_status}")
+            else:
+                print(f"✗ Failed to create LLM model: {llm_model_status}")
+
+            # 创建 Embedding 模型（带规格信息）
+            print("\n--- Creating Embedding Model with Specs ---")
+            embedding_model_data = {
+                "name": "test-embedding-model-with-specs",
+                "type": "EMBEDDING",
+                "usage": "TEXT_EMBEDDING",
+                "language": "CN_EN",
+                "description": "Test Embedding model with specifications",
+                "readme": "Test Embedding model readme",
+                "frameworks": ["sentence-transformers", "pytorch"],
+                "specs": {
+                    "embedding_dimensions": 768,
+                    "embedding_tokens": 512
+                }
+            }
+            
+            embedding_model_status, _, embedding_model_response = client.post(
+                "/api/v2/models",
+                body=embedding_model_data,
+                headers=full_header
+            )
+            
+            if embedding_model_status == 201 and embedding_model_response:
+                embedding_model_id = embedding_model_response.id
+                print(f"✓ Created Embedding model: {embedding_model_id}")
+                
+                # 创建 Embedding 模型版本
+                embedding_revision_data = {
+                    "name": "embedding-revision-with-specs",
+                    "description": "Test Embedding revision with specs",
+                    "readme": "Test Embedding revision readme",
+                    "import_method": "MANUAL_UPLOAD",
+                    "upload_model_id": "test/embedding-model-name",
+                    "upload_estimated_size": 512000
+                }
+                
+                embedding_revision_status, _, embedding_revision_response = client.post(
+                    f"/api/v2/models/{embedding_model_id}/revisions",
+                    body=embedding_revision_data,
+                    headers=full_header
+                )
+                
+                if embedding_revision_status == 201 and embedding_revision_response:
+                    embedding_revision_id = embedding_revision_response.id
+                    test_revisions.append({"id": embedding_revision_id, "model_id": embedding_model_id, "type": "EMBEDDING"})
+                    print(f"✓ Created Embedding revision: {embedding_revision_id}")
+                else:
+                    print(f"✗ Failed to create Embedding revision: {embedding_revision_status}")
+            else:
+                print(f"✗ Failed to create Embedding model: {embedding_model_status}")
+
+            # 测试批量查询接口
+            if test_revisions:
+                print("\n" + "=" * 60)
+                print("Testing BatchPreCheckRevisionInfo with Model Type and Specs")
+                print("=" * 60)
+                
+                test_revision_ids = [rev["id"] for rev in test_revisions]
+                print(f"Test revision IDs: {test_revision_ids}")
+                
+                request_body = {
+                    "revision_ids": test_revision_ids,
+                    "include_model": True
+                }
+                
+                print(f"Request body: {request_body}")
+                
+                status, _, body = client.post(
+                    "/api/v2/model-revisions:batchGetInfo",
+                    body=request_body,
+                    headers=full_header
+                )
+                
+                print(f"Response status: {status}")
+                print(f"Response type: {type(body).__name__}")
+                
+                # 验证响应
+                assert status == 200, f"Expected 200 but got {status}. Response: {body}"
+                assert body is not None, "Response body should not be None"
+                assert hasattr(body, 'revision_infos'), "Response should have revision_infos field"
+                assert hasattr(body, 'success'), "Response should have success field"
+                
+                print(f"Success: {body.success}")
+                print(f"Number of revision infos: {len(body.revision_infos)}")
+                
+                # 验证每个版本信息
+                for i, revision_info in enumerate(body.revision_infos):
+                    expected_type = test_revisions[i]['type']
+                    print(f"\n--- {expected_type} Revision Info {i+1} ---")
+                    print(f"Revision ID: {revision_info.revision_id}")
+                    print(f"Model ID: {revision_info.model_id}")
+                    print(f"Model Type: {revision_info.model_type}")
+                    print(f"Model Usage: {revision_info.model_usage}")
+                    print(f"Model Language: {revision_info.model_language}")
+                    print(f"Model Specs: {revision_info.model_specs}")
+                    
+                    # 验证基本字段
+                    assert hasattr(revision_info, 'revision_id'), "Missing revision_id"
+                    assert hasattr(revision_info, 'model_id'), "Missing model_id"
+                    assert hasattr(revision_info, 'model_type'), "Missing model_type"
+                    assert hasattr(revision_info, 'model_usage'), "Missing model_usage"
+                    assert hasattr(revision_info, 'model_language'), "Missing model_language"
+                    assert hasattr(revision_info, 'model_specs'), "Missing model_specs"
+                    
+                    # 验证模型类型
+                    assert revision_info.model_type == expected_type, f"Expected model_type {expected_type}, got {revision_info.model_type}"
+                    
+                    # 验证模型规格信息
+                    assert revision_info.model_specs is not None, "Model specs should not be None"
+                    
+                    if expected_type == "LLM":
+                        # 验证 LLM 规格信息
+                        assert hasattr(revision_info.model_specs, 'max_context_length'), "Missing max_context_length in LLM specs"
+                        assert hasattr(revision_info.model_specs, 'model_family'), "Missing model_family in LLM specs"
+                        assert hasattr(revision_info.model_specs, 'support_thinking'), "Missing support_thinking in LLM specs"
+                        print(f"  LLM Specs - Max Context Length: {revision_info.model_specs.max_context_length}")
+                        print(f"  LLM Specs - Model Family: {revision_info.model_specs.model_family}")
+                        print(f"  LLM Specs - Support Thinking: {revision_info.model_specs.support_thinking}")
+                        
+                    elif expected_type == "EMBEDDING":
+                        # 验证 Embedding 规格信息
+                        assert hasattr(revision_info.model_specs, 'embedding_dimensions'), "Missing embedding_dimensions in Embedding specs"
+                        assert hasattr(revision_info.model_specs, 'embedding_tokens'), "Missing embedding_tokens in Embedding specs"
+                        print(f"  Embedding Specs - Dimensions: {revision_info.model_specs.embedding_dimensions}")
+                        print(f"  Embedding Specs - Tokens: {revision_info.model_specs.embedding_tokens}")
+                    
+                    print(f"✓ {expected_type} revision validation passed")
+                
+                print("✓ Model type and specs test passed")
+            else:
+                print("✗ No test revisions created, skipping test")
+                
+            print("\n" + "=" * 60)
+            print("Model Type and Specs test completed!")
+            print("=" * 60)
+
+        except Exception as e:
+            print(f"Error in test_batch_pre_check_revision_info_model_type_and_specs: {e}")
+            import traceback
+            traceback.print_exc()
+            raise
+
+    @pytest.mark.smoke
+    @pytest.mark.regression
     def test_batch_pre_check_revision_info_comprehensive(self, ctx):
         """测试批量查询模型版本信息接口（包含路径、状态和源名称）- 综合测试LLM和Embedding模型"""
         try:
@@ -1667,15 +1893,18 @@ class TestModelRepo:
                         f"Invalid state: {revision_info.state}"
                     
                     # 验证模型信息字段（include_model=True 时应该存在）
+                    print(f"Model Type: {revision_info.model_type}")
                     print(f"Model Usage: {revision_info.model_usage}")
                     print(f"Model Language: {revision_info.model_language}")
                     print(f"Model Specs: {revision_info.model_specs}")
                     
+                    assert hasattr(revision_info, 'model_type'), "Missing model_type"
                     assert hasattr(revision_info, 'model_usage'), "Missing model_usage"
                     assert hasattr(revision_info, 'model_language'), "Missing model_language"
                     assert hasattr(revision_info, 'model_specs'), "Missing model_specs"
                     
                     # 验证模型信息不为空
+                    assert revision_info.model_type != "", "model_type should not be empty"
                     assert revision_info.model_usage != "", "model_usage should not be empty"
                     assert revision_info.model_language != "", "model_language should not be empty"
                     # model_specs 可能为空字符串，这是允许的
@@ -2070,6 +2299,7 @@ class TestModelRepo:
                         print(f"File Mount Path: {revision_info.file_mount_path}")
                         print(f"State: {revision_info.state}")
                         print(f"Source Name: {revision_info.source_name}")
+                        print(f"Model Type: {revision_info.model_type}")
                         print(f"Model Usage: {revision_info.model_usage}")
                         print(f"Model Language: {revision_info.model_language}")
                         print(f"Model Specs: {revision_info.model_specs}")
@@ -2082,13 +2312,19 @@ class TestModelRepo:
                         assert hasattr(revision_info, 'source_name'), "Missing source_name"
                         
                         # 验证模型信息字段
+                        assert hasattr(revision_info, 'model_type'), "Missing model_type"
                         assert hasattr(revision_info, 'model_usage'), "Missing model_usage"
                         assert hasattr(revision_info, 'model_language'), "Missing model_language"
                         assert hasattr(revision_info, 'model_specs'), "Missing model_specs"
                         
                         # 验证模型信息不为空
+                        assert revision_info.model_type != "", "model_type should not be empty"
                         assert revision_info.model_usage != "", "model_usage should not be empty"
                         assert revision_info.model_language != "", "model_language should not be empty"
+                        
+                        # 验证模型类型与预期一致
+                        expected_type = created_revisions[i]['type']
+                        assert revision_info.model_type == expected_type, f"Expected model_type {expected_type}, got {revision_info.model_type}"
                         
                         print(f"✓ {created_revisions[i]['type']} revision validation passed")
                     

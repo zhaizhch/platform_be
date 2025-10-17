@@ -334,7 +334,7 @@ func (r *modelRevisionRepoImpl) BatchGetModelRevisionQuotaUsages(
 			m.project_id,
 			m.owner_id,
 			m.owner_type,
-			mr.total_size::bigint as total_size
+			CAST(mr.total_size AS BIGINT) as total_size
 		`).
 		Joins("LEFT JOIN models m ON mr.model_id = m.id").
 		Where("mr.state IN ?", conditions["states"])
@@ -391,6 +391,7 @@ func (r *modelRevisionRepoImpl) BatchPreCheckRevisionInfo(
 				WHEN mr.import_method = 'MANUAL_UPLOAD' THEN mr.upload_model_id
 				ELSE NULL
 			END as source_name,
+			m.type as model_type,
 			m.usage as model_usage,
 			m.language as model_language,
 			m.specs as model_specs
