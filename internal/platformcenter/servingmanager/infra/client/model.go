@@ -30,102 +30,92 @@ func (c *realExternalClient) GetModelAndRevision(
 	model, revision *types.UUID,
 ) (*api.ModelInfo, error) {
 	if c.platformConn == nil {
-		return nil, fmt.Errorf("platform connection is not available")
+		return nil, api.NewErrInternalWithMessage("platform connection is not available")
 	}
 
 	mrClient := pbcenter.NewModelServiceClient(c.platformConn)
 
-	req := &pbcenter.GetModelRequest{
-		Header:           h,
-		ModelId:          model.String(),
-		IncludeRevisions: true,
+	req := &pbcenter.BatchPreCheckRevisionInfoRequest{
+		Header:       h,
+		RevisionIds:  []string{revision.String()},
+		IncludeModel: true,
 	}
 	logger := trace.GetLogger(ctx)
-	logger.Debugw("[ModelRepo] get model revision", "model", model, "revision", revision)
-	resp, err := mrClient.GetModel(ctx, req)
+	logger.Debugw("[ModelRepo] precheck model revision", "model", model, "revision", revision)
+	resp, err := mrClient.BatchPreCheckRevisionInfo(ctx, req)
 	if err != nil {
-		logger.Errorw("[ModelRepo] failed to get model revision", "error", err)
-		return nil, err
+		logger.Errorw("[ModelRepo] failed to precheck model revision", "error", err)
+		return nil, api.NewErrInternal(err)
 	}
 
-	// 检查响应是否包含模型信息
-	if resp.Model == nil || resp.Model.Revisions == nil {
-		err = fmt.Errorf("model not found or no revisions")
-		logger.Errorw("[ModelRepo] failed to get model revision", "error", err)
-		return nil, err
+	if !resp.Success {
+		// 没有权限或者版本不可用， 对应4xx错误
+		logger.Errorw("[ModelRepo] failed to precheck model revision", "error", "no available or no permission")
+		return nil, api.NewErrValidation("revision", "no available or no permission")
 	}
 
 	// 查找指定的版本
-	var targetRevision *pbcenter.ModelRevision
-	for _, rev := range resp.Model.Revisions {
+	var targetRevision *pbcenter.ModelRevisionInfo
+	for _, rev := range resp.RevisionInfos {
 		logger.Debugw("[ModelRepo] revision", "revision", rev)
-		if rev.Id == revision.String() {
+		if rev.RevisionId == revision.String() && rev.ModelId == model.String() {
 			targetRevision = rev
 			break
 		}
 	}
-	// FIXME - 模型的接口目前有BUG， 直接生成一个revision，使得流程可以走下去
-	if targetRevision == nil {
-		targetRevision = &pbcenter.ModelRevision{
-			State: pbcenter.RevisionState_REVISION_AVAILABLE,
-		}
-	}
 
 	if targetRevision == nil {
-		err = fmt.Errorf("revision not found for model")
+		err = fmt.Errorf("revision not found for model: %s, revision: %s", model.String(), revision.String())
 		logger.Errorw("[ModelRepo] failed to get model revision", "error", err)
-		return nil, err
-	}
-	// 要判断revison是否可用
-	if targetRevision.State != pbcenter.RevisionState_REVISION_AVAILABLE {
-		err = fmt.Errorf("revision is not available")
-		logger.Errorw("[ModelRepo] failed to get model revision", "error", err)
-		return nil, err
-	}
-
-	// 构建 ModelInfo 对象
-	modelInfo := &api.ModelInfo{
-		ID:         *model,
-		Revision:   *revision,
-		Type:       resp.Model.Type.String(),
-		ServedName: resp.Model.SourceModelId,
-		Attributes: make(map[string]string),
+		return nil, api.NewErrValidation("revision", "not found for model")
 	}
 
 	// 添加模型的基本属性
-	modelInfo.Attributes["usage"] = resp.Model.Usage.String()
-	modelInfo.Attributes["language"] = resp.Model.Language.String()
-	// FIXME - 模型的接口目前有BUG， 直接生成一个storage_path，使得流程可以走下去
-	modelInfo.Attributes["storage_path"] = "pvc://model-storage:/models/Qwen_Qwen2.5-7B-Instruct/v1.0.0"
+	attributes := make(map[string]string)
+	mergeModelSpecsToAttributes(attributes, targetRevision)
+	logger.Debugw("[ModelRepo] get model revision success", "modelInfo", attributes)
 
-	// 合并模型规格信息到Attributes中
-	mergeModelSpecsToAttributes(modelInfo.Attributes, resp.Model.Specs)
-	logger.Debugw("[ModelRepo] get model revision success", "modelInfo", modelInfo)
-
-	return modelInfo, nil
+	return &api.ModelInfo{
+		ID:         *model,
+		Revision:   *revision,
+		ServedName: targetRevision.SourceName,
+		Type:       targetRevision.ModelType,
+		Attributes: attributes,
+	}, nil
 }
 
 // mergeModelSpecsToAttributes 将ModelSpecs中的属性合并到Attributes map中
-func mergeModelSpecsToAttributes(attributes map[string]string, pbSpecs *pbcenter.ModelSpecs) {
-	if pbSpecs == nil {
+func mergeModelSpecsToAttributes(attributes map[string]string, revision *pbcenter.ModelRevisionInfo) {
+	if revision == nil {
+		return
+	}
+	attributes["usage"] = revision.ModelUsage
+	attributes["language"] = revision.ModelLanguage
+	attributes["storage_path"] = revision.FileMountPath
+
+	if revision.ModelSpecs == nil {
 		return
 	}
 
 	// LLM相关字段
-	if pbSpecs.MaxContextLength > 0 {
-		attributes["max_context_length"] = fmt.Sprintf("%d", pbSpecs.MaxContextLength)
+	if revision.ModelType == string(types.ModelTypeLLM) {
+		if revision.ModelSpecs.GetSupportThinking() {
+			attributes["support_thinking"] = fmt.Sprintf("%t", revision.ModelSpecs.GetSupportThinking())
+		}
 	}
-	if pbSpecs.ModelFamily != "" {
-		attributes["model_family"] = pbSpecs.ModelFamily
+
+	if revision.ModelSpecs.GetMaxContextLength() > 0 {
+		attributes["max_context_length"] = fmt.Sprintf("%d", revision.ModelSpecs.GetMaxContextLength())
 	}
-	// SupportThinking 是布尔值，false 也是有效值，所以总是赋值
-	attributes["support_thinking"] = fmt.Sprintf("%t", pbSpecs.SupportThinking)
+	if revision.ModelSpecs.GetModelFamily() != "" {
+		attributes["model_family"] = revision.ModelSpecs.GetModelFamily()
+	}
 
 	// Embedding相关字段
-	if pbSpecs.EmbeddingDimensions > 0 {
-		attributes["embedding_dimensions"] = fmt.Sprintf("%d", pbSpecs.EmbeddingDimensions)
+	if revision.ModelSpecs.GetEmbeddingDimensions() > 0 {
+		attributes["embedding_dimensions"] = fmt.Sprintf("%d", revision.ModelSpecs.GetEmbeddingDimensions())
 	}
-	if pbSpecs.EmbeddingTokens > 0 {
-		attributes["embedding_tokens"] = fmt.Sprintf("%d", pbSpecs.EmbeddingTokens)
+	if revision.ModelSpecs.GetEmbeddingTokens() > 0 {
+		attributes["embedding_tokens"] = fmt.Sprintf("%d", revision.ModelSpecs.GetEmbeddingTokens())
 	}
 }

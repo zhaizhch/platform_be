@@ -110,32 +110,32 @@ func (s *servingTaskMgr) validateAndComplete(ctx context.Context, task *api.Serv
 func (s *servingTaskMgr) preCheckModel(ctx context.Context, task *api.ServingTaskPO) error {
 	// 1. 参数校验 - 使用更具体的错误类型
 	if task == nil {
-		return NewErrInternalWithMessage("task cannot be nil")
+		return api.NewErrInternalWithMessage("task cannot be nil")
 	}
 
 	if task.ModelInfo == nil {
-		return NewErrValidation("modelInfo", "model info cannot be nil")
+		return api.NewErrValidation("modelInfo", "model info cannot be nil")
 	}
 
 	if task.ModelInfo.ID.IsEmpty() || task.ModelInfo.Revision.IsEmpty() {
-		return NewErrValidation("modelInfo", "model ID and revision cannot be empty")
+		return api.NewErrValidation("modelInfo", "model ID and revision cannot be empty")
 	}
 
 	// 2. 客户端校验 - 使用更具体的错误类型
 	if s.client == nil {
-		return NewErrInternalWithMessage("external client not initialized")
+		return api.NewErrInternalWithMessage("external client not initialized")
 	}
 
 	// 3. 获取header - 添加错误处理
 	header, ok := types.HeaderFromContext(ctx)
 	if !ok {
-		return NewErrInternalWithMessage("header not found in context")
+		return api.NewErrInternalWithMessage("header not found in context")
 	}
 
 	// 4. 查询模型信息 - 直接传递指针，避免不必要的变量
 	modelInfo, err := s.client.GetModelAndRevision(ctx, header, &task.ModelInfo.ID, &task.ModelInfo.Revision)
 	if err != nil {
-		return fmt.Errorf("%w: failed to get model info: %w", api.ErrValidation, err)
+		return err
 	}
 
 	// 5. 处理 ServedName：从原始字符串中提取最后一个/之后的内容，拼接task UUID
@@ -203,25 +203,28 @@ func (s *servingTaskMgr) validateRuntime(
 	}
 
 	if runtime == nil || runtime.Definition == nil {
-		return nil, NewErrValidation(
+		return nil, api.NewErrValidation(
 			"runtime",
 			fmt.Sprintf("runtime %s not found or definition is nil", config.RuntimeName),
 		)
 	}
 
 	if runtime.RuntimeType != types.RuntimeTypeInfer {
-		return nil, NewErrValidation(
+		return nil, api.NewErrValidation(
 			"runtime",
 			fmt.Sprintf("runtime %s is not an inference runtime", config.RuntimeName),
 		)
 	}
 
 	if config.RuntimeImage == "" && runtime.Definition.GetImage() == "" {
-		return nil, NewErrValidation("runtime", fmt.Sprintf("runtime %s image is empty", config.RuntimeName))
+		return nil, api.NewErrValidation("runtime", fmt.Sprintf("runtime %s image is empty", config.RuntimeName))
 	}
 
 	if config.UserLauncher == "" && runtime.Definition.GetLauncher() == "" {
-		return nil, NewErrValidation("runtime", fmt.Sprintf("runtime %s user launcher is empty", config.RuntimeName))
+		return nil, api.NewErrValidation(
+			"runtime",
+			fmt.Sprintf("runtime %s user launcher is empty", config.RuntimeName),
+		)
 	}
 
 	return runtime, nil
@@ -230,12 +233,12 @@ func (s *servingTaskMgr) validateRuntime(
 // preCheckRuntime 校验运行时定义和资源配置的匹配性
 func (s *servingTaskMgr) preCheckRuntime(ctx context.Context, task *api.ServingTaskPO) error {
 	if task == nil {
-		return NewErrInternalWithMessage("task cannot be nil")
+		return api.NewErrInternalWithMessage("task cannot be nil")
 	}
 
 	// 校验部署模式是否在有效范围内
 	if !s.isSupportedDeployMode(task.DeployMode) {
-		return NewErrValidation("deployMode", fmt.Sprintf("unsupported deploy mode: %d", task.DeployMode))
+		return api.NewErrValidation("deployMode", fmt.Sprintf("unsupported deploy mode: %d", task.DeployMode))
 	}
 
 	// 校验部署模式与资源配置的匹配性
@@ -246,22 +249,22 @@ func (s *servingTaskMgr) preCheckRuntime(ctx context.Context, task *api.ServingT
 
 	// 2. 客户端校验 - 使用更具体的错误类型
 	if s.client == nil {
-		return NewErrInternalWithMessage("external client not initialized")
+		return api.NewErrInternalWithMessage("external client not initialized")
 	}
 
 	// 3. 获取header - 添加错误处理
 	header, ok := types.HeaderFromContext(ctx)
 	if !ok {
-		return NewErrInternalWithMessage("header not found in context")
+		return api.NewErrInternalWithMessage("header not found in context")
 	}
 
 	// 调用QM校验用户资源配置是否满足
 	ok, err = s.client.PreCheckQuota(ctx, header, task.Resources, task.DesiredReplicas)
 	if err != nil {
-		return NewErrInternal(err)
+		return api.NewErrInternal(err)
 	}
 	if !ok {
-		return NewErrValidation("quota", "quota check failed")
+		return api.NewErrValidation("quota", "quota check failed")
 	}
 
 	// 从缓存获取加速卡型号，如果缓存没命中，从QM获取并缓存
@@ -322,7 +325,7 @@ func (s *servingTaskMgr) CreateServingTask(ctx context.Context, task *api.Servin
 	err = executeInTx(ctx, s.db, func(tx *gorm.DB) error {
 		// 2.1 插入 serving_task 表
 		if err := s.taskRepo.Add(ctx, tx, task); err != nil {
-			return NewErrInternal(err)
+			return api.NewErrInternal(err)
 		}
 		logger.Infof("inserted serving task: %v", task.ID)
 
@@ -345,7 +348,7 @@ func (s *servingTaskMgr) CreateServingTask(ctx context.Context, task *api.Servin
 
 		// 2.3 插入 inference_service 表
 		if err := s.svcRepo.Add(ctx, tx, service); err != nil {
-			return NewErrInternal(err)
+			return api.NewErrInternal(err)
 		}
 		logger.Infof("inserted inference service: %v", service.ID)
 
@@ -389,7 +392,7 @@ func (s *servingTaskMgr) ListServingTask(
 ) ([]*ServingTaskListItem, int64, error) {
 	// 参数都有保证，仅做防御性校验
 	if header == nil || header.Context == nil || header.User == nil || params == nil {
-		return nil, 0, NewErrInternalWithMessage("invalid header which is nil or contains nil object")
+		return nil, 0, api.NewErrInternalWithMessage("invalid header which is nil or contains nil object")
 	}
 
 	logger := trace.GetLogger(ctx)
@@ -397,7 +400,7 @@ func (s *servingTaskMgr) ListServingTask(
 	// 1. 获取可见组织和项目列表（可用于后面补充名字信息）
 	visibleProjects, entityNames, err := s.getVisibleProjectsForScope(ctx, header, params)
 	if err != nil {
-		return nil, 0, NewErrInternal(err)
+		return nil, 0, api.NewErrInternal(err)
 	}
 
 	// 如果没有任何可见项目，返回空结果
@@ -409,7 +412,7 @@ func (s *servingTaskMgr) ListServingTask(
 	logger.Debugf("start fetching serving task list from DB...")
 	_list, total, err := s.taskRepo.List(ctx, s.db, params)
 	if err != nil {
-		return nil, 0, NewErrInternal(err)
+		return nil, 0, api.NewErrInternal(err)
 	}
 
 	_len := len(_list)
@@ -456,7 +459,7 @@ func (s *servingTaskMgr) GetServingTaskPO(
 	id types.UUID,
 ) (*api.ServingTaskPO, error) {
 	if header == nil || header.GetContext() == nil || header.GetUser() == nil {
-		return nil, NewErrInternalWithMessage("invalid header which is nil or contains nil object")
+		return nil, api.NewErrInternalWithMessage("invalid header which is nil or contains nil object")
 	}
 
 	logger := trace.GetLogger(ctx)
@@ -465,13 +468,13 @@ func (s *servingTaskMgr) GetServingTaskPO(
 	po, err := s.taskRepo.GetWithInstance(ctx, s.db, id)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, NewErrNotFound("serving task", id.String())
+			return nil, api.NewErrNotFound("serving task", id.String())
 		}
 
-		return nil, NewErrInternal(err)
+		return nil, api.NewErrInternal(err)
 	}
 	if po == nil {
-		return nil, NewErrNotFound("serving task", id.String())
+		return nil, api.NewErrNotFound("serving task", id.String())
 	}
 	logger.Debugf("serving task from DB: %s", po)
 	// 如果非管理员，需要检查属主
@@ -502,7 +505,7 @@ func (s *servingTaskMgr) GetServingTask(
 
 	task, err := servingTaskToSchema(po)
 	if err != nil {
-		return nil, NewErrInternal(err)
+		return nil, api.NewErrInternal(err)
 	}
 	task.Organization = header.GetContext().OrganizationName
 	task.Project = header.GetContext().ProjectName
@@ -555,31 +558,31 @@ func (s *servingTaskMgr) DeleteServingTask(ctx context.Context, id types.UUID) e
 				return nil // 视为成功，直接返回
 			}
 
-			return NewErrInternal(err)
+			return api.NewErrInternal(err)
 		}
 
 		// 2. 检查任务状态是否可删除
 		taskState := api.ServingTaskState(task.State)
 		if taskState != api.ServingTaskStateNotDeployed && taskState != api.ServingTaskStateDeployFailed {
-			return NewErrNotDeletable("ServingTask", id.String(), taskState.String())
+			return api.NewErrNotDeletable("ServingTask", id.String(), taskState.String())
 		}
 
 		// 3. 删除关联的资产记录
 		logger.Infof("delete associated service asset for serving task: %v", id)
 		if err := s.svcRepo.DeleteByServingTask(ctx, tx, id); err != nil {
-			return NewErrInternal(err)
+			return api.NewErrInternal(err)
 		}
 
 		// 4. 删除关联的实例记录（如果存在）
 		logger.Infof("delete associated runtime instance for serving task: %v", id)
 
 		if err := s.instanceRepo.DeleteByServingID(ctx, tx, id); err != nil {
-			return NewErrInternal(err)
+			return api.NewErrInternal(err)
 		}
 
 		// 5. 删除任务本身
 		if err := s.taskRepo.Delete(ctx, tx, task); err != nil {
-			return NewErrInternal(err)
+			return api.NewErrInternal(err)
 		}
 
 		logger.Infof("deleted serving task: %v", id)
@@ -635,12 +638,12 @@ func (s *servingTaskMgr) UpdateServingTask(ctx context.Context, id types.UUID, u
 				return api.ErrNotFound
 			}
 
-			return NewErrInternal(err)
+			return api.NewErrInternal(err)
 		}
 
 		// 2. 检查Epoch， 如果变化说明有并发的编辑操作
 		if update.Epoch != task.Epoch {
-			return NewErrEpochChanged("ServingTask", id.String(), task.Epoch)
+			return api.NewErrEpochChanged("ServingTask", id.String(), task.Epoch)
 		}
 
 		update.Epoch++
@@ -648,13 +651,13 @@ func (s *servingTaskMgr) UpdateServingTask(ctx context.Context, id types.UUID, u
 		// 3. 检查任务状态是否可编辑
 		taskState := api.ServingTaskState(task.State)
 		if taskState != api.ServingTaskStateNotDeployed && taskState != api.ServingTaskStateDeployFailed {
-			return NewErrNotUpdatable("ServingTask", id.String(), taskState.String())
+			return api.NewErrNotUpdatable("ServingTask", id.String(), taskState.String())
 		}
 
 		// 4. 执行数据库更新
 		if err := s.taskRepo.Update(ctx, tx, task); err != nil {
 			// TODO - 检查唯一性约束错误
-			return NewErrInternal(err)
+			return api.NewErrInternal(err)
 		}
 
 		logger.Infof("updated serving task: %v", id)
@@ -707,7 +710,7 @@ func (s *servingTaskMgr) ScaleServingTask(ctx context.Context, header *common.He
 
 	if err := s.scaleServingTask(ctx, header, task); err != nil {
 		logger.Errorf("failed to scale serving task: %v", err)
-		return NewErrJMRejected(err)
+		return api.NewErrJMRejected(err)
 	}
 
 	logger.Infof("serving task scaling is accepted by job manager")
@@ -738,7 +741,7 @@ func (s *servingTaskMgr) CancelScaleServingTask(
 
 	if err := s.scaleServingTask(ctx, header, task); err != nil {
 		logger.Errorf("failed to scale serving task: %v", err)
-		return NewErrJMRejected(err)
+		return api.NewErrJMRejected(err)
 	}
 
 	logger.Infof("serving task scaling is accepted by job manager")
@@ -818,7 +821,7 @@ func (s *servingTaskMgr) StartServingTask(ctx context.Context, header *common.He
 				// 所以这里尽管是失败， 对用户仍然返回成功
 				return nil
 			}
-			return NewErrJMRejected(err)
+			return api.NewErrJMRejected(err)
 		}
 		logger.Infof("successfully sent serving task %v deploying to job manager", task.ID)
 	} else {
@@ -864,7 +867,7 @@ func (s *servingTaskMgr) getOrFetchResourceMeta(
 	// 缓存未命中，从QM获取
 	metaMap, err := s.client.GetAcceleratorResourceMeta(ctx, header, mmodel)
 	if err != nil {
-		return nil, NewErrInternal(err)
+		return nil, api.NewErrInternal(err)
 	}
 
 	meta := metaMap[mmodel]
@@ -895,13 +898,13 @@ func (s *servingTaskMgr) buildK8sObjects(
 	// 创建CR构建器
 	builder, adapterCtx, err := adapter.NewBuilder(s.factory, runtimeDef.GetDefinition(), resourceMap, task)
 	if err != nil {
-		return nil, NewErrInternal(err)
+		return nil, api.NewErrInternal(err)
 	}
 
 	// 生成K8s对象
 	k8sObjects, err := builder.BuildObjects(adapterCtx)
 	if err != nil {
-		return nil, NewErrInternal(err)
+		return nil, api.NewErrInternal(err)
 	}
 
 	return k8sObjects, nil
@@ -920,7 +923,7 @@ func (s *servingTaskMgr) updateTaskStateToDeploying(
 		// 获取并锁定任务记录（行级别锁）
 		existingTask, err := s.taskRepo.GetForUpdate(ctx, tx, task.ID)
 		if err != nil {
-			return NewErrInternal(err)
+			return api.NewErrInternal(err)
 		}
 
 		// 检查是否已经有 jobID
@@ -942,7 +945,7 @@ func (s *servingTaskMgr) updateTaskStateToDeploying(
 				"request_epoch", task.Epoch,
 				"target_state", api.ServingTaskStateDeploying)
 			updatedTask = existingTask
-			return NewErrConflict("task is being edited by other, retry later")
+			return api.NewErrConflict("task is being edited by other, retry later")
 		}
 
 		// 生成新的jobID
@@ -957,7 +960,7 @@ func (s *servingTaskMgr) updateTaskStateToDeploying(
 
 		// 保存更新
 		if err := s.taskRepo.Update(ctx, tx, existingTask); err != nil {
-			return NewErrInternal(err)
+			return api.NewErrInternal(err)
 		}
 
 		updatedTask = existingTask
@@ -1001,7 +1004,7 @@ func (s *servingTaskMgr) updateTaskStateInTx(
 	// 获取并锁定任务记录
 	existingTask, err := s.taskRepo.GetForUpdate(ctx, tx, task.ID)
 	if err != nil {
-		return NewErrInternal(err)
+		return api.NewErrInternal(err)
 	}
 
 	// 检查Epoch，如果变化说明有并发操作，不更新，等待MQ通知
@@ -1026,7 +1029,7 @@ func (s *servingTaskMgr) updateTaskStateInTx(
 
 	// 保存更新 (TODO - 后续优化只改动部分字段)
 	if err := s.taskRepo.Update(ctx, tx, existingTask); err != nil {
-		return NewErrInternal(err)
+		return api.NewErrInternal(err)
 	}
 
 	return nil
@@ -1046,7 +1049,7 @@ func (s *servingTaskMgr) StopServingTask(ctx context.Context, header *common.Hea
 	)
 	if err != nil {
 		logger.Errorf("failed to stop job for %v: %v", task.ID, err)
-		return NewErrJMRejected(err)
+		return api.NewErrJMRejected(err)
 	}
 
 	// 2. 更新任务状态为停止中 (先用数据库行级锁)
@@ -1054,7 +1057,7 @@ func (s *servingTaskMgr) StopServingTask(ctx context.Context, header *common.Hea
 		// 获取并锁定任务记录
 		existingTask, err := s.taskRepo.GetForUpdate(ctx, tx, task.ID)
 		if err != nil {
-			return NewErrInternal(err)
+			return api.NewErrInternal(err)
 		}
 
 		// 检查Epoch， 如果变化说明有并发操作，不更新，等待MQ通知
@@ -1072,7 +1075,7 @@ func (s *servingTaskMgr) StopServingTask(ctx context.Context, header *common.Hea
 
 			// 保存更新 （后续优化只改动部分字段）
 			if err := s.taskRepo.Update(ctx, tx, existingTask); err != nil {
-				return NewErrInternal(err)
+				return api.NewErrInternal(err)
 			}
 		}
 
@@ -1104,7 +1107,7 @@ func (s *servingTaskMgr) PublishServingTask(
 			return nil, api.ErrNotFound
 		}
 
-		return nil, NewErrInternal(err)
+		return nil, api.NewErrInternal(err)
 	}
 
 	// 2 检查任务状态是否可发布
@@ -1142,12 +1145,12 @@ func (s *servingTaskMgr) PublishServingTask(
 	if err := s.svcRepo.Add(ctx, s.db, servicePO); err != nil {
 		// 检测repo层返回的约束冲突错误
 		if errors.Is(err, repo.ErrConstraintViolation) {
-			return nil, NewErrConflict(
+			return nil, api.NewErrConflict(
 				"publishing failed due to constraint violation: task already published to this scope or service name already exists",
 			)
 		}
 
-		return nil, NewErrInternal(err)
+		return nil, api.NewErrInternal(err)
 	}
 
 	logger.Infof("published serving task %v as service %v", id, servicePO.ID)
@@ -1173,7 +1176,7 @@ func (s *servingTaskMgr) CreateServingInstance(
 
 	return executeInTx(ctx, s.db, func(tx *gorm.DB) error {
 		if err := s.instanceRepo.Add(ctx, tx, instance); err != nil {
-			return NewErrInternal(err)
+			return api.NewErrInternal(err)
 		}
 
 		logger.Infof("created serving instance: %v", instance.ID)
@@ -1197,10 +1200,10 @@ func (s *servingTaskMgr) UpdateServingInstance(
 		existingInstance, err := s.instanceRepo.GetByServingID(ctx, tx, servingID)
 		if err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return NewErrNotFound("serving instance", servingID.String())
+				return api.NewErrNotFound("serving instance", servingID.String())
 			}
 
-			return NewErrInternal(err)
+			return api.NewErrInternal(err)
 		}
 
 		// 更新实例信息
@@ -1208,7 +1211,7 @@ func (s *servingTaskMgr) UpdateServingInstance(
 		instance.InferServingID = servingID
 
 		if err := s.instanceRepo.Update(ctx, tx, instance); err != nil {
-			return NewErrInternal(err)
+			return api.NewErrInternal(err)
 		}
 
 		logger.Infof("updated serving instance: %v", instance.ID)
@@ -1225,7 +1228,7 @@ func (s *servingTaskMgr) DeleteServingInstance(ctx context.Context, servingID ty
 
 	return executeInTx(ctx, s.db, func(tx *gorm.DB) error {
 		if err := s.instanceRepo.DeleteByServingID(ctx, tx, servingID); err != nil {
-			return NewErrInternal(err)
+			return api.NewErrInternal(err)
 		}
 
 		logger.Infof("deleted serving instance for task: %v", servingID)
@@ -1239,18 +1242,18 @@ func (s *servingTaskMgr) validateTaskForOperation(
 	task *api.ServingTaskPO,
 ) ([]string, *runtimemanager.RuntimeDefinition, error) {
 	if task == nil {
-		return nil, nil, NewErrInternalWithMessage("task cannot be nil")
+		return nil, nil, api.NewErrInternalWithMessage("task cannot be nil")
 	}
 
 	// 检查必要配置
 	if task.ServingConfig == nil {
 		// 只有改数据库才可能出现这种情况, 所以是5xx错误
-		return nil, nil, NewErrInternalWithMessage("serving config is required")
+		return nil, nil, api.NewErrInternalWithMessage("serving config is required")
 	}
 
 	if task.Resources == nil {
 		// 只有改数据库才可能出现这种情况, 所以是5xx错误
-		return nil, nil, NewErrInternalWithMessage("resource configuration is required")
+		return nil, nil, api.NewErrInternalWithMessage("resource configuration is required")
 	}
 
 	// 如果使用了加速卡， 还需要获取加速卡资源元信息
@@ -1259,14 +1262,14 @@ func (s *servingTaskMgr) validateTaskForOperation(
 	case api.ServingDeployModeSingle, api.ServingDeployModeMulti:
 		mmodel := task.Resources.Resource.AcceleratorMachineModel()
 		if mmodel == "" {
-			return nil, nil, NewErrInternalWithMessage("not accelerator configured in resource demand")
+			return nil, nil, api.NewErrInternalWithMessage("not accelerator configured in resource demand")
 		}
 		mmodels = append(mmodels, mmodel)
 
 	case api.ServingDeployModeXpYdPool:
 		_mmodels, err := task.Resources.Roleset.AcceleratorMachineModel()
 		if err != nil {
-			return nil, nil, NewErrInternal(err)
+			return nil, nil, api.NewErrInternal(err)
 		}
 		mmodels = append(mmodels, _mmodels...)
 	default:
@@ -1288,13 +1291,13 @@ func (s *servingTaskMgr) ReportScopedServingTasks(
 	param *api.ServingTaskReportParams,
 ) (map[string]int64, error) {
 	if param == nil {
-		return nil, NewErrInternalWithMessage("nil report params")
+		return nil, api.NewErrInternalWithMessage("nil report params")
 	}
 
 	// 使用新的高效方法一次性获取所有状态统计
 	stats, err := s.taskRepo.ReportCountsByState(ctx, s.db, param)
 	if err != nil {
-		return nil, NewErrInternal(err)
+		return nil, api.NewErrInternal(err)
 	}
 
 	return stats, nil

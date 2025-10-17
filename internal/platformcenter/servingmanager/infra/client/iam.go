@@ -30,6 +30,11 @@ var actionToPermissionMap = map[string]ModePermissions{
 		ManagementMode:  0,
 		FailOnNonActive: true,
 	},
+	"CreateTask.Privileged": {
+		UserMode:        commonapi.PermissionUseQueueHighPriorityQuota,
+		ManagementMode:  0,
+		FailOnNonActive: true,
+	},
 	"ViewTask": {
 		UserMode:       commonapi.PermissionViewProjectMeta,
 		ManagementMode: commonapi.PermissionViewUserTask,
@@ -39,13 +44,28 @@ var actionToPermissionMap = map[string]ModePermissions{
 		ManagementMode:  0,
 		FailOnNonActive: true,
 	},
+	"ModifyTask.Privileged": {
+		UserMode:        commonapi.PermissionUseQueueHighPriorityQuota,
+		ManagementMode:  0,
+		FailOnNonActive: true,
+	},
 	"StartTask": {
 		UserMode:        commonapi.PermissionUseQueueQuota,
 		ManagementMode:  0,
 		FailOnNonActive: true,
 	},
+	"StartTask.Privileged": {
+		UserMode:        commonapi.PermissionUseQueueHighPriorityQuota,
+		ManagementMode:  0,
+		FailOnNonActive: true,
+	},
 	"ScaleTask": {
 		UserMode:        commonapi.PermissionUseQueueQuota,
+		ManagementMode:  0,
+		FailOnNonActive: true,
+	},
+	"ScaleTask.Privileged": {
+		UserMode:        commonapi.PermissionUseQueueHighPriorityQuota,
 		ManagementMode:  0,
 		FailOnNonActive: true,
 	},

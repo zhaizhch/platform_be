@@ -1,22 +1,5 @@
 package api
 
-import (
-	"errors"
-)
-
-// --- 哨兵错误 (Sentinel Errors) ---
-// These are the "root" errors, used for checking with errors.Is().
-var (
-	ErrNotFound         = errors.New("not found")
-	ErrPermissionDenied = errors.New("permission denied")
-	ErrConflict         = errors.New("conflict or stale data")
-	ErrValidation       = errors.New("validation failed")
-	ErrInvalidData      = errors.New("invalid data in database field")
-	ErrInternal         = errors.New("internal error")
-	ErrJMRejected       = errors.New("task rejected by JM")
-	ErrCommitAfterJM    = errors.New("failed to update task status after JM accepted")
-)
-
 // InferServiceState 推理服务状态
 // 数值会被保存为 int，与持久化模型中的 state 字段兼容
 // 注意：如需变更数值，请同时评估与存量数据、前后端协议的兼容性
