@@ -5,10 +5,6 @@ meta:
     grpc: 7080
     restful: 80
   env:
-    MINIO_ROOT_USER: "admin"
-    MINIO_ROOT_PASSWORD: "your_secure_password"
-    MINIO_ENDPOINT: "localhost:9000"
-    MINIO_BROWSER: "http://localhost:9090/browser"
     AIPILOT_AEAD_KEY: "WPv2z86jiMGSnC3+rA//r6zJYnqswKNqcfByoTI82bo="
 
 exposes:

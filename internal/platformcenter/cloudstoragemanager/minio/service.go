@@ -9,6 +9,7 @@ import (
 	"github.com/minio/madmin-go/v4"
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
+	"go.uber.org/zap"
 )
 
 // DefaultQuota 网盘默认配额
@@ -59,33 +60,40 @@ func (t *Service) CreateUser(user, passwd string) error {
 
 	creds := credentials.NewStaticV4(t.credVal.AccessKeyID, t.credVal.SecretAccessKey, t.credVal.SessionToken)
 	if t.adminCli, err = madmin.NewWithOptions(t.endpoint, &madmin.Options{Creds: creds}); err != nil {
+		zap.S().Errorf("minio.NewWithOptions: [%s], %v", t.endpoint, err)
 		return err
 	}
 
 	if exists, err := t.minioCli.BucketExists(context.Background(), user); err != nil {
+		zap.S().Errorf("minio.BucketExists: [%s]bucketname:[%s], %v", t.endpoint, user, err)
 		return err
 	} else if !exists {
 		if err := t.minioCli.MakeBucket(context.Background(), user, minio.MakeBucketOptions{}); err != nil {
+			zap.S().Errorf("minio.MakeBucket: [%s]bucketname:[%s], %v", t.endpoint, user, err)
 			return err
 		}
 	}
 
 	if err := t.adminCli.SetBucketQuota(context.Background(), user, &madmin.BucketQuota{Size: DefaultQuota, Type: madmin.HardQuota}); err != nil {
+		zap.S().Errorf("minio.SetBucketQuota: [%s]bucketname:[%s], %v", t.endpoint, user, err)
 		return err
 	}
 
 	if _, err := t.adminCli.InfoCannedPolicy(context.Background(), user); err != nil {
 		if err := t.adminCli.AddCannedPolicy(context.Background(), user, []byte(getUserPolicy(user))); err != nil {
+			zap.S().Errorf("minio.AddCannedPolicy: [%s]policy:[%s], %v", t.endpoint, user, err)
 			return err
 		}
 	}
 
 	if err := t.adminCli.SetUser(context.Background(), user, passwd, madmin.AccountEnabled); err != nil {
+		zap.S().Errorf("minio.SetUser: [%s]user:[%s], %v", t.endpoint, user, err)
 		return err
 	}
 
 	uinfo, err := t.adminCli.GetUserInfo(context.Background(), user)
 	if err != nil {
+		zap.S().Errorf("minio.GetUserInfo: [%s]user:[%s], %v", t.endpoint, user, err)
 		return err
 	}
 
@@ -94,6 +102,9 @@ func (t *Service) CreateUser(user, passwd string) error {
 			context.Background(),
 			madmin.PolicyAssociationReq{Policies: []string{user}, User: user},
 		)
+		if err != nil {
+			zap.S().Errorf("minio.AttachPolicy: [%s]user:[%s], %v", t.endpoint, user, err)
+		}
 	}
 
 	return err
