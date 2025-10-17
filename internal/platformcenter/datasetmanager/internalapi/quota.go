@@ -60,7 +60,7 @@ func GetDatasetVersionQuotaUsage(db *gorm.DB) (DatasetVersionQuotaUsageResult, e
 			OrganizationID: versionWithDataset.OrganizationID,
 			ProjectID:      versionWithDataset.ProjectID,
 			OwnerID:        versionWithDataset.OwnerID,
-			OwnerType:      string(versionWithDataset.OwnerType),
+			OwnerType:      versionWithDataset.OwnerType.String(),
 			TotalSize:      versionWithDataset.TotalSizeBytes,
 			Status:         string(versionWithDataset.Status),
 		})

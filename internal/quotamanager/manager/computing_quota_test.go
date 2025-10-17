@@ -7,6 +7,7 @@ import (
 	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/client"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	api2 "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/dbmodel"
 	cache "gitlab.bjuci.io/platform-be/internal/quotamanager/cache/computing_quota_cache"
@@ -34,6 +35,8 @@ func TestComputingQuotaManager(t *testing.T) {
 			&api.QuotaStorageItem{},
 			&api.QuotaPackage{},
 			&api.PhysicalMachine{},
+			&api2.Project{},
+			&api2.Organization{},
 		),
 	}
 	suite.Run(t, s)

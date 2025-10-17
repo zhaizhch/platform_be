@@ -1,6 +1,7 @@
 package manager
 
 import (
+	"context"
 	"errors"
 	"os"
 	"strconv"
@@ -8,7 +9,9 @@ import (
 	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/retryhandler"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	datainternalapi "gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/internalapi"
 	imageapi "gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/api"
+	modelinternalapi "gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/dbmodel"
 	"gitlab.bjuci.io/platform-be/internal/quotamanager/cache/node"
@@ -125,6 +128,24 @@ func (m *InternalQuotaManager) restoreUsedStorageQuotaNode() error {
 	m.buildUsedStorageQuotaTree(m.storageQuotaCache.GetCapabilityRootNode())
 
 	// AI 资产模块提供internal api。信息包括组织、项目、用户、属主类型、属主大小、reversion ID、所扣减配额的大小
+	err := m.restoreImageUsedStorageQuota()
+	if err != nil {
+		return err
+	}
+	err = m.restoreDataUsedStorageQuota()
+	if err != nil {
+		return err
+	}
+	err = m.restoreModelUsedStorageQuota()
+	if err != nil {
+		return err
+	}
+	// 打印used quota tree
+	m.storageQuotaCache.GetUsedRootNode().PrintTree(0)
+	return nil
+}
+
+func (m *InternalQuotaManager) restoreImageUsedStorageQuota() error {
 	imageInfos, err := imageapi.GetImageQuotaUsage(m.db)
 	if err != nil {
 		zap.S().Errorf("failed to get image quota usage: %v", err)
@@ -155,9 +176,89 @@ func (m *InternalQuotaManager) restoreUsedStorageQuotaNode() error {
 			AssetStorageDetail[node.AssetTypeImage][types.MustParseUUID(img.ID)] = commonapi.BytesToGiB(img.Size)
 		storagequotacache.SumUsedStorageQuota(usedStorageNode)
 	}
-	// 打印used quota tree
-	m.storageQuotaCache.GetUsedRootNode().PrintTree(0)
 	return nil
+}
+
+func (m *InternalQuotaManager) restoreDataUsedStorageQuota() error {
+	dataInfos, err := datainternalapi.GetDatasetVersionQuotaUsage(m.db)
+	if err != nil {
+		zap.S().Errorf("failed to get dataset version quota usage: %v", err)
+		return err
+	}
+	for _, data := range dataInfos.ActiveVersions {
+		nodeID := getNodeID(data.OwnerType, data.ProjectID, data.OrganizationID, data.OwnerID)
+		usedStorageNode := m.storageQuotaCache.GetUsedRootNode().FindNodeByID(nodeID)
+		if usedStorageNode == nil {
+			zap.S().Panicf("used storage node %s not found", nodeID)
+		}
+		if usedStorageNode.GetQuota().AssetStorageDetail[node.AssetTypeData] == nil {
+			usedStorageNode.GetQuota().AssetStorageDetail[node.AssetTypeData] = make(map[types.UUID]int64)
+		}
+		usedStorageNode.GetQuota().AssetStorageDetail[node.AssetTypeData][types.MustParseUUID(data.
+			VersionID)] = commonapi.BytesToGiB(data.TotalSize)
+		storagequotacache.SumUsedStorageQuota(usedStorageNode)
+	}
+	return nil
+}
+
+func (m *InternalQuotaManager) restoreModelUsedStorageQuota() error {
+	modelInfos, err := modelinternalapi.BatchGetModelRevisionQuotaUsages(context.Background(), m.db)
+	if err != nil {
+		zap.S().Errorf("failed to get model revision quota usage: %v", err)
+		return err
+	}
+	for _, model := range modelInfos.QuotaUsages {
+		var projectID, organizationID string
+		var userID int64
+		if model.ProjectID != nil {
+			projectID = *model.ProjectID
+		}
+		if model.OrganizationID != nil {
+			organizationID = *model.OrganizationID
+		}
+		ownerType, parseErr := strconv.ParseInt(model.OwnerType, 10, 32)
+		if parseErr != nil {
+			zap.S().Panicf("unable to parse owner type %s: %v", model.OwnerType, parseErr)
+		}
+		if types.OwnerType(ownerType).String() == types.OwnerTypeUser.String() && model.OwnerID != nil {
+			userID, parseErr = strconv.ParseInt(*model.OwnerID, 10, 64)
+			if parseErr != nil {
+				zap.S().Panicf("unable to parse owner id %s: %v", *model.OwnerID, parseErr)
+			}
+		}
+		nodeID := getNodeID(types.OwnerType(ownerType).String(), projectID, organizationID, userID)
+		usedStorageNode := m.storageQuotaCache.GetUsedRootNode().FindNodeByID(nodeID)
+		if usedStorageNode == nil {
+			zap.S().Panicf("used storage node %s not found", nodeID)
+		}
+		if usedStorageNode.GetQuota().AssetStorageDetail[node.AssetTypeModel] == nil {
+			usedStorageNode.GetQuota().AssetStorageDetail[node.AssetTypeModel] = make(map[types.UUID]int64)
+		}
+		usedStorageNode.GetQuota().AssetStorageDetail[node.AssetTypeModel][types.MustParseUUID(model.
+			RevisionID)] = commonapi.BytesToGiB(model.TotalSize)
+		storagequotacache.SumUsedStorageQuota(usedStorageNode)
+	}
+	return nil
+}
+
+func getNodeID(ownerType, projectID, organizationID string, ownerID int64) string {
+	// user storage or public storage
+	// user storage id = projectID_userID
+	// public storage id = ownerID_public
+	var nodeID string
+	switch ownerType {
+	case types.OwnerTypeUser.String():
+		nodeID = node.GetUserStorageID(types.MustParseUUID(projectID), ownerID)
+	case types.OwnerTypeProject.String():
+		nodeID = node.GetPublicStorageID(projectID)
+	case types.OwnerTypeOrganization.String():
+		nodeID = node.GetPublicStorageID(organizationID)
+	case types.OwnerTypePlatform.String():
+		nodeID = node.GetPublicStorageID(commonapi.PlatformEntityID)
+	default:
+		zap.S().Panicf("unknown owner type %s", ownerType)
+	}
+	return nodeID
 }
 
 func (m *InternalQuotaManager) buildUsedStorageQuotaTree(capabilityNode *node.TreeNode[*node.StorageQuota, string],
