@@ -8,7 +8,9 @@ import (
 	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/client"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	dataapi "gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/models"
+	modelapi "gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/manager"
 	cache "gitlab.bjuci.io/platform-be/internal/quotamanager/cache/computing_quota_cache"
@@ -36,6 +38,10 @@ func TestStorageQuotaFailover(t *testing.T) {
 			&api.QuotaOwnerBinding{},
 			&api.QuotaStorageItem{},
 			&models.Image{},
+			&dataapi.Dataset{},
+			&dataapi.DatasetVersion{},
+			&modelapi.ModelEntity{},
+			&modelapi.ModelRevisionEntity{},
 		),
 	}
 	suite.Run(t, s)
