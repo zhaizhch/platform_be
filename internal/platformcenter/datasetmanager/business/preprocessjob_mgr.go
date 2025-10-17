@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	api2 "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
+	pathutils "gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/pathutils"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/repo"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
@@ -22,6 +24,7 @@ type preprocessJobManager struct {
 	preprocessRepo    repo.PreprocessJobRepoInterface
 	versionRepo       repo.DatasetVersionRepoInterface
 	versionSourceRepo repo.DatasetVersionSourceRepoInterface
+	datasetRepo       repo.DatasetRepoInterface
 }
 
 // NewPreprocessJobManager 创建预处理任务管理业务实例
@@ -31,6 +34,7 @@ func NewPreprocessJobManager(db *gorm.DB) PreprocessJobManager {
 		preprocessRepo:    repo.NewPreprocessJobRepository(),
 		versionRepo:       repo.NewDatasetVersionRepository(),
 		versionSourceRepo: repo.NewDatasetVersionSourceRepository(),
+		datasetRepo:       repo.NewDatasetRepository(),
 	}
 }
 
@@ -54,14 +58,63 @@ func (pm *preprocessJobManager) CreatePreprocessJobWithVersion(
 
 	inputSizeBytes := pm.calculateInputSizeBytes(req, originalVersion)
 
-	// 3. 在同一个事务中创建新版本和预处理任务
-	newVersionID, preprocessJobID, err := pm.createVersionAndJobInTransaction(
-		ctx,
-		req,
-		originalDataset,
-		originalVersion,
-		inputSizeBytes,
+	// Build the K8s job object
+	sourceID := types.NewUUID()
+	preprocessJobID := types.NewUUID()
+	// 获取输入路径（预处理前版本的存储路径）
+	inputPath := originalVersion.StoragePath
+
+	// 生成目标存储路径
+	outputPath := pathutils.GenerateTargetStoragePath(sourceID)
+
+	// 生成软链接路径
+	softLinkPath := pathutils.GenerateSoftLinkPath(
+		req.OrgID,
+		req.ProjID,
+		req.UserID,
+		req.OriginalDatasetID,
+		req.OriginalVersionID,
 	)
+
+	// Build the K8s job context and create the job
+	jobCtx := &PreprocessK8sJobCreationContext{
+		Ctx:               ctx,
+		OrgID:             req.OrgID,
+		ProjID:            req.ProjID,
+		UserID:            req.UserID,
+		OriginalDatasetID: req.OriginalDatasetID,
+		OriginalVersionID: req.OriginalVersionID,
+		ComputingQuota:    req.ComputingQuota,
+		OriginalDataset:   originalDataset,
+		OriginalVersion:   originalVersion,
+		PreprocessJobID:   preprocessJobID,
+		SourceID:          sourceID,
+		InputPath:         inputPath,
+		OutputPath:        outputPath,
+		SoftLinkPath:      softLinkPath,
+	}
+	job, buildErr := BuildPreprocessK8sJob(ctx, jobCtx)
+	if buildErr != nil {
+		logger := trace.GetLogger(ctx)
+		logger.Errorf("Failed to build K8s job for preprocess job %s: %v", preprocessJobID, buildErr)
+		return nil, NewErrInternal(fmt.Errorf("failed to build K8s job: %w", buildErr))
+	}
+	_ = job
+
+	// 3. 在同一个事务中创建新版本和预处理任务
+	ctxc := &PreprocessJobCreationContext{
+		Ctx:             ctx,
+		Req:             req,
+		OriginalDataset: originalDataset,
+		OriginalVersion: originalVersion,
+		InputSizeBytes:  inputSizeBytes,
+		PreprocessJobID: preprocessJobID,
+		SourceID:        sourceID,
+		InputPath:       inputPath,
+		OutputPath:      outputPath,
+		SoftLinkPath:    softLinkPath,
+	}
+	newVersionID, err := pm.createVersionAndJobInTransaction(ctxc)
 	if err != nil {
 		logger.Errorf("Failed to create preprocess job in transaction: %v", err)
 		return nil, err
@@ -92,14 +145,27 @@ func (pm *preprocessJobManager) getOriginalDatasetAndVersion(
 	ctx context.Context,
 	req *PreprocessJobCreationRequest,
 ) (*DatasetDetailResult, *api.DatasetVersion, error) {
-	originalDataset, err := req.DatasetManager.GetDataset(ctx, req.OriginalDatasetID, false)
+	// 直接从数据集仓库获取数据集
+	dataset, err := pm.datasetRepo.GetByID(ctx, pm.db, req.OriginalDatasetID)
 	if err != nil {
-		return nil, nil, err
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil, NewErrNotFound("dataset", req.OriginalDatasetID.String())
+		}
+		return nil, nil, NewErrInternal(err)
 	}
 
-	originalVersion, err := req.VersionManager.GetVersion(ctx, req.OriginalDatasetID, req.OriginalVersionID)
+	// 构建DatasetDetailResult结构
+	originalDataset := &DatasetDetailResult{
+		Dataset: dataset,
+	}
+
+	// 直接从版本仓库获取版本
+	originalVersion, err := pm.versionRepo.GetByID(ctx, pm.db, req.OriginalVersionID)
 	if err != nil {
-		return nil, nil, err
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil, NewErrNotFound("version", req.OriginalVersionID.String())
+		}
+		return nil, nil, NewErrInternal(err)
 	}
 
 	return originalDataset, originalVersion, nil
@@ -122,42 +188,56 @@ func (pm *preprocessJobManager) calculateInputSizeBytes(
 	originalVersion *api.DatasetVersion,
 ) (inputSizeBytes int64) {
 	inputSizeBytes = *originalVersion.TotalSizeBytes
-	if req.Request.SizeBytes != 0 {
-		inputSizeBytes = req.Request.SizeBytes
+	if req.SizeBytes != 0 {
+		inputSizeBytes = req.SizeBytes
 	}
 	return inputSizeBytes
 }
 
 // createVersionAndJobInTransaction 在事务中创建新版本和预处理任务
 func (pm *preprocessJobManager) createVersionAndJobInTransaction(
-	ctx context.Context,
-	req *PreprocessJobCreationRequest,
-	originalDataset *DatasetDetailResult,
-	originalVersion *api.DatasetVersion,
-	inputSizeBytes int64,
-) (newVersionID types.UUID, preprocessJobID types.UUID, err error) {
+	ctxc *PreprocessJobCreationContext,
+) (newVersionID types.UUID, err error) {
 	err = pm.db.Transaction(func(tx *gorm.DB) error {
 		// 创建version source
-		versionSource, err := pm.createVersionSource(ctx, tx)
+		vsctx := &VersionSourceCreationContext{
+			Ctx:        ctxc.Ctx,
+			Tx:         tx,
+			SourceID:   ctxc.SourceID,
+			OutputPath: ctxc.OutputPath,
+		}
+		versionSource, err := pm.createVersionSource(vsctx)
 		if err != nil {
 			return err
 		}
 
 		// 创建新版本
-		newVersionID, err = pm.createVersion(ctx, tx, req, originalDataset, originalVersion, versionSource)
+		vctx := &VersionCreationContext{
+			Ctx:             ctxc.Ctx,
+			Tx:              tx,
+			Req:             ctxc.Req,
+			OriginalDataset: ctxc.OriginalDataset,
+			OriginalVersion: ctxc.OriginalVersion,
+			VersionSource:   versionSource,
+			SoftLink:        ctxc.SoftLinkPath,
+			InputSizeBytes:  ctxc.InputSizeBytes,
+		}
+		newVersionID, err = pm.createVersion(vctx)
 		if err != nil {
 			return err
 		}
 
 		// 创建预处理任务
-		preprocessJobID, err = pm.createPreprocessJobInTransaction(
-			ctx,
-			tx,
-			req,
-			originalDataset,
-			newVersionID,
-			inputSizeBytes,
-		)
+		ptx := &PreprocessJobCreationTxContext{
+			Ctx:             ctxc.Ctx,
+			Tx:              tx,
+			Req:             ctxc.Req,
+			OriginalDataset: ctxc.OriginalDataset,
+			NewVersionID:    newVersionID,
+			PreprocessJobID: ctxc.PreprocessJobID,
+			InputSizeBytes:  ctxc.InputSizeBytes,
+		}
+		_, _, err = pm.createPreprocessJobInTransaction(ptx)
 		if err != nil {
 			return err
 		}
@@ -165,19 +245,23 @@ func (pm *preprocessJobManager) createVersionAndJobInTransaction(
 		return nil
 	})
 
-	return newVersionID, preprocessJobID, err
+	return newVersionID, err
 }
 
 // createVersionSource 创建版本源
 func (pm *preprocessJobManager) createVersionSource(
-	ctx context.Context,
-	tx *gorm.DB,
+	vsctx *VersionSourceCreationContext,
 ) (*api.DatasetVersionSource, error) {
-	logger := trace.GetLogger(ctx)
+	logger := trace.GetLogger(vsctx.Ctx)
 	versionSource := &api.DatasetVersionSource{
-		FileStoragePath: "",
+		BaseModel: types.BaseModel{
+			ID:        vsctx.SourceID,
+			CreatedAt: time.Now(),
+			UpdatedAt: time.Now(),
+		},
+		FileStoragePath: vsctx.OutputPath,
 	}
-	if err := pm.versionSourceRepo.Create(ctx, tx, versionSource); err != nil {
+	if err := pm.versionSourceRepo.Create(vsctx.Ctx, vsctx.Tx, versionSource); err != nil {
 		logger.Errorf("Failed to create version source: %v", err)
 		return nil, NewErrInternal(fmt.Errorf("failed to create version source: %w", err))
 	}
@@ -186,30 +270,24 @@ func (pm *preprocessJobManager) createVersionSource(
 
 // createVersion 创建新版本
 func (pm *preprocessJobManager) createVersion(
-	ctx context.Context,
-	tx *gorm.DB,
-	req *PreprocessJobCreationRequest,
-	originalDataset *DatasetDetailResult,
-	originalVersion *api.DatasetVersion,
-	versionSource *api.DatasetVersionSource,
+	vctx *VersionCreationContext,
 ) (types.UUID, error) {
-	logger := trace.GetLogger(ctx)
-	_ = originalDataset
+	logger := trace.GetLogger(vctx.Ctx)
+	_ = vctx.OriginalDataset
 	newVersion := &api.DatasetVersion{
-		DatasetID:      req.OriginalDatasetID,
-		Name:           req.Request.VersionName,
-		Description:    originalVersion.Description,
-		TotalSizeBytes: originalVersion.TotalSizeBytes,
-		InputSizeBytes: originalVersion.InputSizeBytes,
+		DatasetID:      vctx.Req.OriginalDatasetID,
+		Name:           vctx.Req.VersionName,
+		Description:    vctx.OriginalVersion.Description,
+		InputSizeBytes: vctx.InputSizeBytes,
 		Status:         types.DatasetVersionStateEmpty, // 新版本初始状态为EMPTY
 		ImportMethod:   types.DatasetImportMethodPreprocess,
-		SourceID:       versionSource.ID,
-		StoragePath:    "",
-		ExtraInfo:      originalVersion.ExtraInfo,
+		SourceID:       vctx.VersionSource.ID,
+		StoragePath:    vctx.SoftLink,
+		ExtraInfo:      vctx.OriginalVersion.ExtraInfo,
 	}
 
 	// Create version record
-	if err := pm.versionRepo.Create(ctx, tx, newVersion); err != nil {
+	if err := pm.versionRepo.Create(vctx.Ctx, vctx.Tx, newVersion); err != nil {
 		// Check for unique constraint violation
 		if errors.Is(err, gorm.ErrDuplicatedKey) {
 			logger.Errorf("Unique constraint violation when creating dataset version: %v", err)
@@ -224,51 +302,55 @@ func (pm *preprocessJobManager) createVersion(
 
 // createPreprocessJobInTransaction 在事务中创建预处理任务
 func (pm *preprocessJobManager) createPreprocessJobInTransaction(
-	ctx context.Context,
-	tx *gorm.DB,
-	req *PreprocessJobCreationRequest,
-	originalDataset *DatasetDetailResult,
-	newVersionID types.UUID,
-	inputSizeBytes int64,
-) (types.UUID, error) {
-	_ = tx
+	ptx *PreprocessJobCreationTxContext,
+) (*api.PreprocessJob, *types.UUID, error) {
+	_ = ptx.Tx
 	// 准备计算配额
-	computingQuotaBytes, err := json.Marshal(req.Request.ComputingQuota)
+	computingQuotaBytes, err := json.Marshal(ptx.Req.ComputingQuota)
 	if err != nil {
-		return types.UUID{}, NewErrValidation("computing_quota", "failed to marshal computing quota")
+		return nil, nil, NewErrValidation("computing_quota", "failed to marshal computing quota")
 	}
 
 	// 解析队列ID
-	queueID, err := types.ParseUUID(req.Request.QueueId)
+	queueID, err := types.ParseUUID(ptx.Req.QueueID)
 	if err != nil {
-		return types.UUID{}, NewErrValidation("queue_id", "invalid queue_id format")
+		return nil, nil, NewErrValidation("queue_id", "invalid queue_id format")
 	}
 
 	// 创建预处理任务
 	preprocessJob := &api.PreprocessJob{
-		Name:               req.Request.JobName,
-		CreatorID:          req.UserID,
-		OrganizationID:     req.OrgID,
-		ProjectID:          req.ProjID,
-		ClusterID:          originalDataset.Dataset.ClusterID,
-		DatasetID:          req.OriginalDatasetID,
-		VersionID:          req.OriginalVersionID,
-		TargetVersionID:    newVersionID,
-		Category:           api.DatasetCategory(originalDataset.Dataset.Category),
-		Format:             api.DatasetFormat(originalDataset.Dataset.Format),
-		Purpose:            string(originalDataset.Dataset.Purpose),
+		BaseModel: types.BaseModel{
+			ID:        ptx.PreprocessJobID,
+			CreatedAt: time.Now(),
+			UpdatedAt: time.Now(),
+		},
+		Name:               ptx.Req.JobName,
+		CreatorID:          ptx.Req.UserID,
+		OrganizationID:     ptx.Req.OrgID,
+		ProjectID:          ptx.Req.ProjID,
+		ClusterID:          ptx.OriginalDataset.Dataset.ClusterID,
+		DatasetID:          ptx.Req.OriginalDatasetID,
+		VersionID:          ptx.Req.OriginalVersionID,
+		TargetVersionID:    ptx.NewVersionID,
+		Category:           api.DatasetCategory(ptx.OriginalDataset.Dataset.Category),
+		Format:             api.DatasetFormat(ptx.OriginalDataset.Dataset.Format),
+		Purpose:            string(ptx.OriginalDataset.Dataset.Purpose),
 		Status:             types.Init, // 初始状态为Init
 		ComputingQuotaItem: computingQuotaBytes,
 		QueueID:            queueID,
-		InputSizeBytes:     inputSizeBytes, // Use the correct inputSizeBytes value
+		InputSizeBytes:     ptx.InputSizeBytes, // Use the correct inputSizeBytes value
+		Description:        &ptx.Req.Description,
 	}
 
-	createdResult, err := pm.CreatePreprocessJob(ctx, preprocessJob)
+	createdResult, err := pm.CreatePreprocessJob(ptx.Ctx, preprocessJob)
 	if err != nil {
-		return types.UUID{}, NewErrInternal(fmt.Errorf("failed to create preprocess job: %w", err))
+		return nil, nil, NewErrInternal(fmt.Errorf("failed to create preprocess job: %w", err))
 	}
 
-	return createdResult.ID, nil
+	// Set the ID from the created result
+	preprocessJob.ID = createdResult.ID
+
+	return preprocessJob, &createdResult.ID, nil
 }
 
 // updateJobStatusToPending 更新预处理任务状态为Pending
@@ -309,6 +391,33 @@ func (pm *preprocessJobManager) CreatePreprocessJob(
 	return result, nil
 }
 
+// GetPreprocessJobLite 获取预处理任务信息
+func (pm *preprocessJobManager) GetPreprocessJobLite(
+	ctx context.Context,
+	preprocessID types.UUID,
+) (*api.PreprocessJob, error) {
+	// 从数据库中获取预处理任务信息
+	preprocessJob, err := pm.preprocessRepo.GetByID(ctx, pm.db, preprocessID)
+	if err != nil {
+		return nil, err
+	}
+
+	return preprocessJob, nil
+}
+
+// UpdatePreprocessJob 更新预处理任务
+func (pm *preprocessJobManager) UpdatePreprocessJob(
+	ctx context.Context,
+	job *api.PreprocessJob,
+) error {
+	// 更新预处理任务
+	if err := pm.preprocessRepo.Update(ctx, pm.db, job); err != nil {
+		return NewErrInternal(err)
+	}
+
+	return nil
+}
+
 // GetPreprocessJob 获取预处理任务详情
 func (pm *preprocessJobManager) GetPreprocessJob(
 	ctx context.Context,
@@ -322,12 +431,11 @@ func (pm *preprocessJobManager) GetPreprocessJob(
 		return nil, err
 	}
 
-	// 如果非管理员，需要检查属主
+	// If not in management mode, check ownership
 	mgmtMode := header.GetContext().InManagementMode
 	if !mgmtMode && preprocessJob.CreatorID != header.GetUser().Id {
-		// 返回无权限
+		// Return permission denied
 		logger.Errorf("you are not allowed to get preprocess job owned by others, management mode: %v", mgmtMode)
-
 		return nil, api2.ErrPermissionDenied
 	}
 

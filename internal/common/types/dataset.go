@@ -58,6 +58,10 @@ const (
 	DatasetVersionStateDeleting DatasetVersionState = "DELETING"
 	// DatasetVersionStateFilesDeleted 文件已删除状态
 	DatasetVersionStateFilesDeleted DatasetVersionState = "FILES_DELETED"
+	// DatasetVersionStatePreprocessFailed 预处理失败状态
+	DatasetVersionStatePreprocessFailed DatasetVersionState = "PREPROCESS_FAILED"
+	// DatasetVersionStatePreprocessComplete 预处理完成状态
+	DatasetVersionStatePreprocessComplete DatasetVersionState = "PREPROCESS_COMPLETE"
 )
 
 // DatasetCategory 数据集分类枚举

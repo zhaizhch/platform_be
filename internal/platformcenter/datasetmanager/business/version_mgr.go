@@ -336,7 +336,7 @@ func (vm *versionManager) BatchDeleteVersions(
 	logger.Debugf("User %d has permission to delete dataset %s", header.GetUser().GetId(), datasetID.String())
 
 	// Get all versions to verify they belong to the dataset and check their status
-	versions, failures := vm.getAndValidateVersions(ctx, logger, versionIDs, datasetID)
+	versions, failures := vm.getAndValidateVersions(ctx, versionIDs, datasetID)
 
 	// If there are failures, return them
 	if len(failures) > 0 {
@@ -418,10 +418,10 @@ func (vm *versionManager) checkUserPermissions(
 // getAndValidateVersions gets and validates versions
 func (vm *versionManager) getAndValidateVersions(
 	ctx context.Context,
-	logger *zap.SugaredLogger,
 	versionIDs []types.UUID,
 	datasetID types.UUID,
 ) ([]*api.DatasetVersion, []*api.DeleteFailureItem) {
+	logger := trace.GetLogger(ctx)
 	versions := make([]*api.DatasetVersion, len(versionIDs))
 	failures := make([]*api.DeleteFailureItem, 0)
 
@@ -620,7 +620,7 @@ func (vm *versionManager) VersionComplete(
 	// Call worker to handle completion
 	result, err := workerclient.CompleteUpload(ctx, header, datasetID, versionID, version.SourceID)
 	if err != nil {
-		return vm.handleWorkerCompletionFailure(ctx, logger, version, err)
+		return vm.handleWorkerCompletionFailure(ctx, version, err)
 	}
 
 	// Update version information in a transaction
@@ -700,10 +700,10 @@ func (vm *versionManager) setVersionStatusToCompleting(ctx context.Context, vers
 // handleWorkerCompletionFailure handles failures during worker completion
 func (vm *versionManager) handleWorkerCompletionFailure(
 	ctx context.Context,
-	logger *zap.SugaredLogger,
 	version *api.DatasetVersion,
 	err error,
 ) error {
+	logger := trace.GetLogger(ctx)
 	// Update version status on failure without transaction since we're only updating one table
 	version.Status = types.DatasetVersionStateCompleteFailed
 	if updateErr := vm.versionRepo.Update(ctx, vm.db, version); updateErr != nil {
@@ -1225,7 +1225,7 @@ func (vm *versionManager) handleSaveAsImport(
 	}
 
 	// Create data directories
-	createDirResp, sourceID, versionID, err := vm.createDataDirectories(ctx, header, datasetID, log)
+	createDirResp, sourceID, versionID, err := vm.createDataDirectories(ctx, header, datasetID)
 	if err != nil {
 		return nil, err
 	}
@@ -1239,7 +1239,6 @@ func (vm *versionManager) handleSaveAsImport(
 		createDirResp,
 		sourceID,
 		versionID,
-		log,
 	)
 	if err != nil {
 		vm.cleanupDirectories(ctx, header, createDirResp.StoragePath, createDirResp.SoftLinkPath)
@@ -1247,13 +1246,13 @@ func (vm *versionManager) handleSaveAsImport(
 	}
 
 	// Handle quota deduction
-	if err := vm.handleSaveAsQuota(ctx, header, version, dirSizeResp, log); err != nil {
+	if err := vm.handleSaveAsQuota(ctx, header, version, dirSizeResp); err != nil {
 		vm.cleanupVersionAndDirectories(ctx, header, version, createDirResp.StoragePath, createDirResp.SoftLinkPath)
 		return nil, err
 	}
 
 	// Complete the save as process
-	if err := vm.completeSaveAsProcess(ctx, version, requestVersion, createDirResp, dirSizeResp, log); err != nil {
+	if err := vm.completeSaveAsProcess(ctx, version, requestVersion, createDirResp, dirSizeResp); err != nil {
 		return nil, err
 	}
 
@@ -1284,8 +1283,8 @@ func (vm *versionManager) createDataDirectories(
 	ctx context.Context,
 	header *pbcommon.Header,
 	datasetID types.UUID,
-	log *zap.SugaredLogger,
 ) (createDirResp *workerclient.CreateDirectoryResult, sourceID types.UUID, versionID types.UUID, err error) {
+	log := trace.GetLogger(ctx)
 	// Call worker to create data directory and soft link directory (fake)
 	sourceID = types.NewUUID()
 	versionID = types.NewUUID()
@@ -1327,8 +1326,8 @@ func (vm *versionManager) createSaveAsVersion(
 	createDirResp *workerclient.CreateDirectoryResult,
 	sourceID types.UUID,
 	versionID types.UUID,
-	log *zap.SugaredLogger,
 ) (createdVersionID types.UUID, version *api.DatasetVersion, err error) {
+	log := trace.GetLogger(ctx)
 	targetDataPath := createDirResp.StoragePath
 
 	// Create version and versionSource in database first
@@ -1404,8 +1403,8 @@ func (vm *versionManager) handleSaveAsQuota(
 	header *pbcommon.Header,
 	version *api.DatasetVersion,
 	dirSizeResp *workerclient.DirectorySizeResult,
-	log *zap.SugaredLogger,
 ) error {
+	log := trace.GetLogger(ctx)
 	// Call quota manager (fake) to deduct quota
 	log.Infof("Step 4: Calling quota manager to deduct quota")
 	quotaSuccess, err := qmclient.QuotaDeduction(ctx, header, version.ID, dirSizeResp.TotalSize, false)
@@ -1438,8 +1437,8 @@ func (vm *versionManager) completeSaveAsProcess(
 	requestVersion *api.DatasetVersion,
 	createDirResp *workerclient.CreateDirectoryResult,
 	dirSizeResp *workerclient.DirectorySizeResult,
-	log *zap.SugaredLogger,
 ) error {
+	log := trace.GetLogger(ctx)
 	targetDataPath := createDirResp.StoragePath
 
 	// Call worker to saveas data (fake)
@@ -1489,7 +1488,7 @@ func (vm *versionManager) handleManualCopyImport(
 	log.Infof("Starting MANUAL_UPLOAD import workflow for dataset %s", datasetID.String())
 
 	// Create data directories
-	createDirResp, sourceID, _, err := vm.createDataDirectories(ctx, header, datasetID, log)
+	createDirResp, sourceID, _, err := vm.createDataDirectories(ctx, header, datasetID)
 	if err != nil {
 		return nil, err
 	}
@@ -1501,7 +1500,6 @@ func (vm *versionManager) handleManualCopyImport(
 		requestVersion,
 		createDirResp,
 		sourceID,
-		log,
 	)
 	if err != nil {
 		vm.cleanupDirectories(ctx, header, createDirResp.StoragePath, createDirResp.SoftLinkPath)
@@ -1515,7 +1513,7 @@ func (vm *versionManager) handleManualCopyImport(
 	}
 
 	// Handle ticket processing
-	if err := vm.handleManualCopyTicket(ctx, version, createdVersionID, log); err != nil {
+	if err := vm.handleManualCopyTicket(ctx, version, createdVersionID); err != nil {
 		return nil, err
 	}
 
@@ -1530,8 +1528,8 @@ func (vm *versionManager) createManualCopyVersion(
 	requestVersion *api.DatasetVersion,
 	createDirResp *workerclient.CreateDirectoryResult,
 	sourceID types.UUID,
-	log *zap.SugaredLogger,
 ) (createdVersionID types.UUID, version *api.DatasetVersion, err error) {
+	log := trace.GetLogger(ctx)
 	targetDataPath := createDirResp.StoragePath
 
 	// Create version and versionSource in database first
@@ -1634,8 +1632,8 @@ func (vm *versionManager) handleManualCopyTicket(
 	ctx context.Context,
 	version *api.DatasetVersion,
 	createdVersionID types.UUID,
-	log *zap.SugaredLogger,
 ) error {
+	log := trace.GetLogger(ctx)
 	// TODO: wy call ticket manager to create ticket
 	ticketSuccess := true
 	// TODO: wy add retry for create ticket
@@ -1692,4 +1690,156 @@ func (vm *versionManager) cleanupDirectories(
 
 	// TODO: wy Implement DeleteDirectories worker client call
 	log.Infof("Would call workerclient.DeleteDirectories to cleanup directories")
+}
+
+// HandlePreprocessJobStatusUpdate handles preprocessing job status updates and version state transitions
+func (vm *versionManager) HandlePreprocessJobStatusUpdate(
+	ctx context.Context,
+	header *pbcommon.Header,
+	version *api.DatasetVersion,
+	jobStatus types.State,
+) error {
+	log := trace.GetLogger(ctx)
+
+	// Only process if version is in EMPTY state
+	if version.Status != types.DatasetVersionStateEmpty {
+		log.Debugf("Version %s is not in EMPTY state, current status: %s, skipping preprocess status update",
+			version.ID.String(), version.Status)
+		return nil
+	}
+
+	// Handle failed or canceled job states
+	if jobStatus == types.Failed || jobStatus == types.Cancelled {
+		return vm.handlePreprocessJobFailure(ctx, version)
+	}
+
+	// Handle successful job state
+	if jobStatus == types.Succeed {
+		return vm.handlePreprocessJobSuccess(ctx, header, version)
+	}
+
+	return nil
+}
+
+// handlePreprocessJobFailure handles failed or canceled preprocessing jobs
+func (vm *versionManager) handlePreprocessJobFailure(
+	ctx context.Context,
+	version *api.DatasetVersion,
+) error {
+	log := trace.GetLogger(ctx)
+	log.Infof("Preprocess job %s failed or canceled, updating version %s status to PREPROCESS_FAILED",
+		version.ID.String(), version.ID.String())
+	version.Status = types.DatasetVersionStatePreprocessFailed
+	if err := vm.versionRepo.Update(ctx, vm.db, version); err != nil {
+		log.Errorf("Failed to update version status to preprocess failed: %v", err)
+		return NewErrInternal(fmt.Errorf("failed to update version status to preprocess failed: %w", err))
+	}
+	return nil
+}
+
+// handlePreprocessJobSuccess handles successful preprocessing jobs
+func (vm *versionManager) handlePreprocessJobSuccess(
+	ctx context.Context,
+	header *pbcommon.Header,
+	version *api.DatasetVersion,
+) error {
+	log := trace.GetLogger(ctx)
+	log.Infof("Preprocess job %s succeeded, updating version %s status to PREPROCESS_COMPLETE",
+		version.ID.String(), version.ID.String())
+	version.Status = types.DatasetVersionStatePreprocessComplete
+	if err := vm.versionRepo.Update(ctx, vm.db, version); err != nil {
+		log.Errorf("Failed to update version status to preprocess complete: %v", err)
+		return NewErrInternal(fmt.Errorf("failed to update version status to preprocess complete: %w", err))
+	}
+
+	// Fake call worker to get directory size
+	dirSizeResp, err := vm.getDirectorySize(ctx, header, version.StoragePath)
+	if err != nil {
+		return vm.handleDirectorySizeError(ctx, version, err)
+	}
+
+	// Handle quota deduction similar to handleSaveAsQuota
+	if err := vm.handlePreprocessQuota(ctx, header, version, dirSizeResp); err != nil {
+		// Quota handling failed, status already updated in handlePreprocessQuota
+		return err
+	}
+
+	// Complete the preprocess process similar to completeSaveAsProcess
+	if err := vm.completePreprocessProcess(ctx, version, dirSizeResp); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+// handleDirectorySizeError handles errors when getting directory size
+func (vm *versionManager) handleDirectorySizeError(
+	ctx context.Context,
+	version *api.DatasetVersion,
+	err error,
+) error {
+	log := trace.GetLogger(ctx)
+	log.Errorf("Failed to get directory size for version %s: %v", version.ID.String(), err)
+	// Update status to PREPROCESS_FAILED if we can't get directory size
+	version.Status = types.DatasetVersionStatePreprocessFailed
+	if updateErr := vm.versionRepo.Update(ctx, vm.db, version); updateErr != nil {
+		log.Errorf("Failed to update version status to preprocess failed: %v", updateErr)
+	}
+	return err
+}
+
+// handlePreprocessQuota handles quota deduction for preprocessing jobs
+func (vm *versionManager) handlePreprocessQuota(
+	ctx context.Context,
+	header *pbcommon.Header,
+	version *api.DatasetVersion,
+	dirSizeResp *workerclient.DirectorySizeResult,
+) error {
+	log := trace.GetLogger(ctx)
+	// Call quota manager (fake) to deduct quota
+	log.Infof("Calling quota manager to deduct quota for preprocess job")
+	quotaSuccess, err := qmclient.QuotaDeduction(ctx, header, version.ID, dirSizeResp.TotalSize, false)
+	if err != nil {
+		log.Errorf("Quota deduction failed: %v", err)
+		// Update status to COMPLETE_FAILED
+		version.Status = types.DatasetVersionStateCompleteFailed
+		if updateErr := vm.versionRepo.Update(ctx, vm.db, version); updateErr != nil {
+			log.Errorf("Failed to update version status to preprocess failed: %v", updateErr)
+		}
+		return NewErrInternal(fmt.Errorf("quota deduction failed: %w", err))
+	}
+
+	if !quotaSuccess {
+		log.Errorf("Quota deduction failed for version %s", version.ID.String())
+		// Update status to COMPLETE_FAILED
+		version.Status = types.DatasetVersionStateCompleteFailed
+		if updateErr := vm.versionRepo.Update(ctx, vm.db, version); updateErr != nil {
+			log.Errorf("Failed to update version status to preprocess failed: %v", updateErr)
+		}
+		return NewErrQuotaNotEnough("insufficient storage quota")
+	}
+
+	log.Infof("Version %s quota deduction successful", version.ID.String())
+	return nil
+}
+
+// completePreprocessProcess completes the preprocess process
+func (vm *versionManager) completePreprocessProcess(
+	ctx context.Context,
+	version *api.DatasetVersion,
+	dirSizeResp *workerclient.DirectorySizeResult,
+) error {
+	log := trace.GetLogger(ctx)
+	// Update version with actual size
+	version.TotalSizeBytes = &dirSizeResp.TotalSize
+
+	// Update status to AVAILABLE after successful quota deduction and size update
+	log.Infof("Updating status to AVAILABLE after successful preprocess")
+	version.Status = types.DatasetVersionStateAvailable
+	if err := vm.versionRepo.Update(ctx, vm.db, version); err != nil {
+		log.Errorf("Failed to update version status to available: %v", err)
+		return NewErrInternal(fmt.Errorf("failed to update version status to available: %w", err))
+	}
+
+	return nil
 }

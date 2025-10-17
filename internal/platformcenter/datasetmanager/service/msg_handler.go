@@ -1,0 +1,113 @@
+package service
+
+import (
+	"context"
+	"encoding/json"
+
+	"gitlab.bjuci.io/platform-be/internal/common/trace"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
+	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+)
+
+// HandlePreprocessJobMessage 实现PreprocessJobMsgHandler接口，处理MQ消息
+func (s *DatasetManagerService) HandlePreprocessJobMessage(ctx context.Context, msg []byte) error {
+	log := trace.GetLogger(ctx)
+	// 解析消息
+	var message struct {
+		WorkloadID string `json:"workload_id"`
+		Status     int32  `json:"workload_status"`
+	}
+
+	if err := json.Unmarshal(msg, &message); err != nil {
+		log.Errorf("Failed to unmarshal MQ message: %v", err)
+		return err
+	}
+
+	// 从数据库查询预处理任务
+	jobID, err := types.ParseUUID(message.WorkloadID)
+	if err != nil {
+		log.Errorf("Failed to parse workload_id as UUID: %v", err)
+		return err
+	}
+
+	// 使用lite函数查询预处理任务
+	preprocessJob, err := s.preprocessJobManager.GetPreprocessJobLite(ctx, jobID)
+	if err != nil {
+		log.Errorf("Failed to get preprocess job with ID %s: %v", jobID.String(), err)
+		return err
+	}
+
+	// 检查预处理任务状态是否已经是终态
+	if IsFinalState(preprocessJob.Status) {
+		log.Infof(
+			"Preprocess job %s is already in final state %d, skipping update",
+			jobID.String(),
+			preprocessJob.Status,
+		)
+		return nil
+	}
+
+	// 只有消息体中的状态大于数据库中的状态才进行更新
+	if types.State(message.Status) <= preprocessJob.Status {
+		log.Infof("Message status %d is not greater than current status %d for preprocess job %s, skipping update",
+			message.Status, preprocessJob.Status, jobID.String())
+		return nil
+	}
+
+	// 更新预处理任务状态
+	preprocessJob.Status = types.State(message.Status)
+	// 通过jobMgr更新任务而不是直接调用repo
+	if err := s.preprocessJobManager.UpdatePreprocessJob(ctx, preprocessJob); err != nil {
+		log.Errorf("Failed to update preprocess job %s: %v", jobID.String(), err)
+		return err
+	}
+
+	// Handle preprocessing job status update for the associated version
+	if IsFinalState(preprocessJob.Status) {
+		// Get the associated version
+		version, err := s.versionManager.GetVersion(ctx, preprocessJob.DatasetID, preprocessJob.TargetVersionID)
+		if err != nil {
+			log.Errorf("Failed to get version %s for preprocess job %s: %v",
+				preprocessJob.TargetVersionID.String(), jobID.String(), err)
+			// We don't return an error here as the job status update was successful
+		} else {
+			// Handle version status update based on job status
+			// We need to create a fake header for the version manager call
+			// TODO: wy 添加系统token，给worker发送请求鉴权用
+			header := &pbcommon.Header{
+				User: &pbcommon.User{
+					Id: preprocessJob.CreatorID,
+				},
+			}
+			// TODO: wy 对于update db失败的case，添加retry handler，
+			if err := s.versionManager.HandlePreprocessJobStatusUpdate(ctx, header, version, preprocessJob.Status); err != nil {
+				log.Errorf("Failed to handle preprocess job status update for version %s: %v",
+					version.ID.String(), err)
+				return err
+			}
+		}
+	}
+
+	log.Infof("Successfully updated preprocess job %s status from %d to %d",
+		jobID.String(), preprocessJob.Status, message.Status)
+
+	return nil
+}
+
+// IsFinalState 检查预处理任务状态是否为终态
+// 终态包括: Succeeded(7), Failed(8), Canceled(6)
+func IsFinalState(status types.State) bool {
+	return status == types.Succeed ||
+		status == types.Failed ||
+		status == types.Cancelled
+}
+
+// IsVersionInFinalOrDeletingState checks if a version is in final state or deleting state
+func IsVersionInFinalOrDeletingState(version *api.DatasetVersion) bool {
+	return version.Status == types.DatasetVersionStateAvailable ||
+		version.Status == types.DatasetVersionStateCompleteFailed ||
+		version.Status == types.DatasetVersionStateDeleting ||
+		version.Status == types.DatasetVersionStatePreprocessComplete ||
+		version.Status == types.DatasetVersionStatePreprocessFailed
+}

@@ -1,10 +1,14 @@
 package business
 
 import (
+	"context"
+
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
+	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
 	"gorm.io/datatypes"
+	"gorm.io/gorm"
 )
 
 // ShareVersionResult 分享版本结果
@@ -153,4 +157,90 @@ type FileSizeCallbackRequest struct {
 	ExpectedFormat string                    `json:"expected_format,omitempty"` // 仅manual_upload方式使用
 	DeletedFiles   []string                  `json:"deleted_files,omitempty"`   // 仅manual_upload方式使用
 	Timestamp      string                    `json:"timestamp"`
+}
+
+// PreprocessJobLite 预处理任务精简信息
+type PreprocessJobLite struct {
+	ID     types.UUID  `json:"id"     gorm:"type:uuid"`
+	Status types.State `json:"status" gorm:"type:smallint"`
+}
+
+// PreprocessJobCreationContext encapsulates context and parameters for creating a preprocess job and version
+type PreprocessJobCreationContext struct {
+	Ctx             context.Context
+	Req             *PreprocessJobCreationRequest
+	OriginalDataset *DatasetDetailResult
+	OriginalVersion *api.DatasetVersion
+	InputSizeBytes  int64
+	PreprocessJobID types.UUID
+	SourceID        types.UUID
+	InputPath       string
+	OutputPath      string
+	SoftLinkPath    string
+}
+
+// VersionCreationContext encapsulates context and parameters for creating a dataset version
+type VersionCreationContext struct {
+	Ctx             context.Context
+	Tx              *gorm.DB
+	Req             *PreprocessJobCreationRequest
+	OriginalDataset *DatasetDetailResult
+	OriginalVersion *api.DatasetVersion
+	VersionSource   *api.DatasetVersionSource
+	SoftLink        string
+	InputSizeBytes  int64
+}
+
+// PreprocessJobCreationTxContext encapsulates context and parameters for creating a preprocess job within a transaction
+type PreprocessJobCreationTxContext struct {
+	Ctx             context.Context
+	Tx              *gorm.DB
+	Req             *PreprocessJobCreationRequest
+	OriginalDataset *DatasetDetailResult
+	NewVersionID    types.UUID
+	PreprocessJobID types.UUID
+	InputSizeBytes  int64
+}
+
+// VersionSourceCreationContext encapsulates context and parameters for creating a version source
+type VersionSourceCreationContext struct {
+	Ctx        context.Context
+	Tx         *gorm.DB
+	SourceID   types.UUID
+	OutputPath string
+}
+
+// PreprocessJobCreationRequest contains all the information needed to create a preprocess job
+type PreprocessJobCreationRequest struct {
+	UserID            int64
+	OrgID             types.UUID
+	ProjID            types.UUID
+	OriginalDatasetID types.UUID
+	OriginalVersionID types.UUID
+	// Extracted fields from Request
+	VersionName    string
+	ComputingQuota *pbcommon.ComputingQuotaItem
+	QueueID        string
+	JobName        string
+	Description    string
+	SizeBytes      int64
+}
+
+// PreprocessK8sJobCreationContext encapsulates all parameters needed for building a preprocess K8s job
+type PreprocessK8sJobCreationContext struct {
+	Ctx context.Context
+	// Extracted fields from Req
+	OrgID             types.UUID
+	ProjID            types.UUID
+	UserID            int64
+	OriginalDatasetID types.UUID
+	OriginalVersionID types.UUID
+	ComputingQuota    *pbcommon.ComputingQuotaItem
+	OriginalDataset   *DatasetDetailResult
+	OriginalVersion   *api.DatasetVersion
+	PreprocessJobID   types.UUID
+	SourceID          types.UUID
+	InputPath         string
+	OutputPath        string
+	SoftLinkPath      string
 }
