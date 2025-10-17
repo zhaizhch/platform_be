@@ -244,6 +244,11 @@ message UploadVersionFileRequest {
   string version_id = 12[(validate.rules).string = { uuid: true }]; // 版本ID
 }
 
+// 上传前权限和quota检测
+message CheckUploadRequest {
+  aipilot.v2.common.Header header = 1;
+}
+
 // 获取数据集版本请求
 message GetVersionRequest {
     aipilot.v2.common.Header header = 1;

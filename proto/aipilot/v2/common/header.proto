@@ -55,4 +55,5 @@ message Upload {
   string x_original_file_name = 1 [(validate.rules).string = {max_len: 512}];  // X-Original-File-Name 原始文件名
   string x_file_name     = 2 [(validate.rules).string = {max_len: 1024}]; // X-File-Name nginx保存的临时文件路径
   optional int32 x_file_size_bytes     = 3 [(validate.rules).int32 = {gt: 0, lte: 1073741824}]; // X-File-Size-Bytes 文件大小，最大1GB
+  string x_original_uri  = 4 [(validate.rules).string = {max_len: 1024}];
 }
