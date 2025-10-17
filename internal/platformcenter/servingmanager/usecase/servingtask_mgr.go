@@ -68,6 +68,9 @@ func (s *servingTaskMgr) InitResourceMap(ctx context.Context) error {
 	// 从环境变量获取service token
 	header := &common.Header{
 		Token: env.GetServiceTokenWithPrefix(),
+		Context: &common.Context{
+			InManagementMode: true,
+		},
 	}
 	metaMap, err := s.client.GetAcceleratorResourceMeta(ctx, header, "")
 	if err == nil {
@@ -856,7 +859,7 @@ func (s *servingTaskMgr) buildResourceMap(
 // getOrFetchResourceMeta 从缓存获取或从QM获取资源元信息
 func (s *servingTaskMgr) getOrFetchResourceMeta(
 	ctx context.Context,
-	header *common.Header,
+	_ *common.Header,
 	mmodel string,
 ) (*types.AcceleratorResourceMeta, error) {
 	// 先从缓存获取
@@ -864,8 +867,14 @@ func (s *servingTaskMgr) getOrFetchResourceMeta(
 		return meta, nil
 	}
 
-	// 缓存未命中，从QM获取
-	metaMap, err := s.client.GetAcceleratorResourceMeta(ctx, header, mmodel)
+	// 缓存未命中，从QM获取 (只能使用service token)
+	newHeader := &common.Header{
+		Token: env.GetServiceTokenWithPrefix(),
+		Context: &common.Context{
+			InManagementMode: true,
+		},
+	}
+	metaMap, err := s.client.GetAcceleratorResourceMeta(ctx, newHeader, mmodel)
 	if err != nil {
 		return nil, api.NewErrInternal(err)
 	}

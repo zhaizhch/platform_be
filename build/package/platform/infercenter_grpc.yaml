@@ -6,7 +6,7 @@ meta:
     restful: 22112
   # 环境变量配置
   env:
-    SERVICE_TOKEN: "dGVzdHVzZXItMzp0ZXN0dXNlci0z"
+    SERVICE_TOKEN: "YWRtaW46YWRtaW4="
 
 exposes:
   grpc:
