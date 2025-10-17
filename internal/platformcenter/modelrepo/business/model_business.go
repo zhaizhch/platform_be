@@ -1235,39 +1235,303 @@ func (b *modelBusiness) ListModels(ctx context.Context, req *api.ListModelsReque
 	return response, nil
 }
 
-// DeleteUserModelsInProjects 删除用户在指定项目列表中的所有模型
-// 在 modelBusiness 中直接处理模型和版本操作
-// 处理逻辑：
-// 1. 批量查询所有要删除的模型ID和版本ID
-// 2. 批量删除所有版本（直接使用 revisionRepo）
-// 3. 批量删除所有模型
+// queryAndMarkDeletingInScope 根据范围查询模型并标记为删除状态
+// 统一的查询和标记逻辑，支持不同范围级别的删除操作
 //
 // 参数:
 //   - ctx: 上下文
-//   - req: 删除用户项目模型请求，包含项目ID列表和用户ID
+//   - tx: 数据库事务
+//   - location: 删除范围类型（platform/organization/project）
+//   - scopeIDs: 范围ID列表（根据location类型不同）
+//   - isRemoveMember: 是否删除特定用户的模型
+//   - userID: 用户ID（当isRemoveMember为true时必填）
 //
 // 返回:
-//   - *api.DeleteUserModelsInProjectsResponse: 删除结果响应
-//   - error: 删除失败时的错误信息
-func (b *modelBusiness) DeleteUserModelsInProjects(
+//   - modelIDs: 要删除的模型ID列表
+//   - revisionIDs: 要删除的版本ID列表
+//   - error: 查询失败时的错误信息
+func (b *modelBusiness) queryAndMarkDeletingInScope(
 	ctx context.Context,
-	req *api.DeleteUserModelsInProjectsRequest,
-) (*api.DeleteUserModelsInProjectsResponse, error) {
-	if req == nil {
-		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "delete user models in projects request is nil")
+	tx *gorm.DB,
+	location types.Location,
+	scopeIDs []types.UUID,
+	isRemoveMember bool,
+	userID *int64,
+) (modelIDs []string, revisionIDs []string, err error) {
+	// 参数验证
+	if err := b.validateScopeDeletionParams(location, scopeIDs, isRemoveMember, userID); err != nil {
+		return nil, nil, err
 	}
 
-	if len(req.ProjectIDs) == 0 {
-		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "project ids list is empty")
+	// 查询模型ID
+	modelIDs, err = b.queryModelsInScope(ctx, tx, location, scopeIDs, isRemoveMember, userID)
+	if err != nil {
+		return nil, nil, err
 	}
 
-	if req.UserID <= 0 {
-		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "user id is invalid")
+	if len(modelIDs) == 0 {
+		return []string{}, []string{}, nil
 	}
 
-	trace.GetLogger(ctx).Infof("DeleteUserModelsInProjects: userID=%d, projectIDs=%v ",
-		req.UserID, req.ProjectIDs)
+	// 查询版本ID并标记删除
+	revisionIDs, err = b.queryRevisionsAndMarkDeleting(ctx, tx, modelIDs)
+	if err != nil {
+		return nil, nil, err
+	}
 
+	return modelIDs, revisionIDs, nil
+}
+
+// validateScopeDeletionParams 验证作用域删除参数
+func (b *modelBusiness) validateScopeDeletionParams(
+	location types.Location,
+	scopeIDs []types.UUID,
+	isRemoveMember bool,
+	userID *int64,
+) error {
+	// 平台级别的删除不需要scopeIDs，其他级别需要
+	if location != types.LocationPlatform && len(scopeIDs) == 0 {
+		return commonerrors.NewRPCErrorf(codes.InvalidArguments, "scope ids list is empty")
+	}
+
+	// 如果isRemoveMember为true，userID必须提供
+	if isRemoveMember {
+		if userID == nil || *userID <= 0 {
+			return commonerrors.NewRPCErrorf(
+				codes.InvalidArguments,
+				"user id is required when isRemoveMember is true",
+			)
+		}
+	}
+
+	return nil
+}
+
+// queryModelsInScope 根据作用域查询模型ID
+func (b *modelBusiness) queryModelsInScope(
+	ctx context.Context,
+	tx *gorm.DB,
+	location types.Location,
+	scopeIDs []types.UUID,
+	isRemoveMember bool,
+	userID *int64,
+) ([]string, error) {
+	// 构建安全的日志信息
+	var userIDStr string
+	if userID != nil {
+		userIDStr = fmt.Sprintf("%d", *userID)
+	} else {
+		userIDStr = "nil"
+	}
+
+	trace.GetLogger(ctx).Infof("queryModelsInScope: location=%s, isRemoveMember=%t, userID=%s, scopeIDs=%v",
+		location, isRemoveMember, userIDStr, scopeIDs)
+
+	// 根据location和isRemoveMember参数决定查询策略
+	switch location {
+	case types.LocationProject:
+		return b.queryProjectModels(ctx, tx, scopeIDs, isRemoveMember, userID)
+	case types.LocationOrganization:
+		return b.queryOrganizationModels(ctx, tx, scopeIDs, isRemoveMember, userID)
+	case types.LocationPlatform:
+		return b.queryPlatformModels(ctx, tx, isRemoveMember, userID)
+	default:
+		return nil, commonerrors.NewRPCErrorf(
+			codes.InvalidArguments,
+			"unsupported location type: %s",
+			location,
+		)
+	}
+}
+
+// queryProjectModels 查询项目模型
+func (b *modelBusiness) queryProjectModels(
+	ctx context.Context,
+	tx *gorm.DB,
+	scopeIDs []types.UUID,
+	isRemoveMember bool,
+	userID *int64,
+) ([]string, error) {
+	if isRemoveMember {
+		return b.modelRepo.BatchGetUserModelsInProjects(ctx, tx, *userID, scopeIDs)
+	}
+	return b.modelRepo.BatchGetModelsInProjects(ctx, tx, scopeIDs)
+}
+
+// queryOrganizationModels 查询组织模型
+func (b *modelBusiness) queryOrganizationModels(
+	ctx context.Context,
+	tx *gorm.DB,
+	scopeIDs []types.UUID,
+	isRemoveMember bool,
+	userID *int64,
+) ([]string, error) {
+	if isRemoveMember {
+		return b.modelRepo.BatchGetUserModelsInOrgs(ctx, tx, *userID, scopeIDs)
+	}
+	return b.modelRepo.BatchGetModelsInOrgs(ctx, tx, scopeIDs)
+}
+
+// queryPlatformModels 查询平台模型
+func (b *modelBusiness) queryPlatformModels(
+	ctx context.Context,
+	tx *gorm.DB,
+	isRemoveMember bool,
+	userID *int64,
+) ([]string, error) {
+	if isRemoveMember {
+		return b.modelRepo.BatchGetUserAllModels(ctx, tx, *userID)
+	}
+	// 平台级别暂不支持删除所有模型，需要明确指定组织或项目
+	return nil, commonerrors.NewRPCErrorf(
+		codes.InvalidArguments,
+		"platform level deletion without user scope is not supported",
+	)
+}
+
+// queryRevisionsAndMarkDeleting 查询版本并标记删除
+func (b *modelBusiness) queryRevisionsAndMarkDeleting(
+	ctx context.Context,
+	tx *gorm.DB,
+	modelIDs []string,
+) ([]string, error) {
+	// 根据模型ID列表查询所有版本ID
+	revisionIDs, err := b.revisionRepo.BatchGetRevisionsByModelIDs(ctx, tx, modelIDs)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get model revisions: %w", err)
+	}
+
+	trace.GetLogger(ctx).Infof("queryRevisionsAndMarkDeleting: found %d models and %d revisions to delete",
+		len(modelIDs), len(revisionIDs))
+
+	// 标记模型状态为 deleting
+	if err := b.markModelsAsDeleting(ctx, tx, modelIDs); err != nil {
+		return nil, err
+	}
+
+	// 标记版本状态为 deleting
+	if err := b.markRevisionsAsDeleting(ctx, tx, revisionIDs); err != nil {
+		return nil, err
+	}
+
+	return revisionIDs, nil
+}
+
+// markModelsAsDeleting 标记模型为删除状态
+func (b *modelBusiness) markModelsAsDeleting(ctx context.Context, tx *gorm.DB, modelIDs []string) error {
+	if len(modelIDs) == 0 {
+		return nil
+	}
+
+	modelFailures, err := b.modelRepo.BatchMarkModelsAsState(ctx, tx, modelIDs, types.ModelStateDeleting)
+	if err != nil {
+		return fmt.Errorf("failed to mark models as deleting: %w", err)
+	}
+
+	if len(modelFailures) > 0 {
+		trace.GetLogger(ctx).Warnf("markModelsAsDeleting: failed to mark %d models as deleting", len(modelFailures))
+	}
+
+	return nil
+}
+
+// markRevisionsAsDeleting 标记版本为删除状态
+func (b *modelBusiness) markRevisionsAsDeleting(ctx context.Context, tx *gorm.DB, revisionIDs []string) error {
+	if len(revisionIDs) == 0 {
+		return nil
+	}
+
+	if err := b.revisionRepo.BatchMarkRevisionsAsState(ctx, tx, revisionIDs, types.RevisionStateDeleting); err != nil {
+		return fmt.Errorf("failed to mark revisions as deleting: %w", err)
+	}
+
+	return nil
+}
+
+// deleteRevisionFiles 删除版本文件
+// 调用worker删除版本相关的文件
+//
+// 参数:
+//   - ctx: 上下文
+//   - revisionIDs: 要删除的版本ID列表
+//
+// 返回:
+//   - error: 删除失败时的错误信息
+//
+//nolint:unparam // TODO: 实现实际的worker调用
+func (b *modelBusiness) deleteRevisionFiles(ctx context.Context, revisionIDs []string) error {
+	_ = ctx
+	_ = revisionIDs
+	if len(revisionIDs) == 0 {
+		return nil
+	}
+
+	// TODO: 调用 worker 删除版本文件 (unmount revision link)
+	trace.GetLogger(ctx).
+		Infof("deleteRevisionFiles: TODO - call worker to delete revision files, revisionIDs=%v", revisionIDs)
+	return nil
+}
+
+// deleteSourceFiles 删除源文件
+// 调用worker删除源相关的文件
+//
+// 参数:
+//   - ctx: 上下文
+//   - sourceIDs: 要删除的源ID列表
+//
+// 返回:
+//   - error: 删除失败时的错误信息
+//
+//nolint:unparam // TODO: 实现实际的worker调用
+func (b *modelBusiness) deleteSourceFiles(ctx context.Context, sourceIDs []string) error {
+	_ = ctx
+	_ = sourceIDs
+	// TODO: 调用 worker 删除源文件
+	trace.GetLogger(ctx).Infof("deleteSourceFiles: TODO - call worker to delete source files, sourceIDs=%v", sourceIDs)
+	return nil
+}
+
+// releaseQuota 释放配额
+// 调用配额接口释放相关配额
+//
+// 参数:
+//   - ctx: 上下文
+//   - userID: 用户ID
+//
+// 返回:
+//   - error: 释放失败时的错误信息
+//
+//nolint:unparam // TODO: 实现实际的worker调用
+func (b *modelBusiness) releaseQuota(ctx context.Context, userID *int64) error {
+	if userID == nil {
+		return nil
+	}
+
+	// TODO: 调用配额接口释放配额
+	trace.GetLogger(ctx).Infof("releaseQuota: TODO - release quota for userID=%d", *userID)
+	return nil
+}
+
+// batchDeleteModelsInScope 通用的批量删除函数，支持不同范围的删除操作
+// 统一的删除逻辑，支持项目、组织、平台级别的删除
+//
+// 参数:
+//   - ctx: 上下文
+//   - location: 删除范围类型（platform/organization/project）
+//   - scopeIDs: 范围ID列表（根据location类型不同）
+//   - isRemoveMember: 是否删除特定用户的模型
+//   - userID: 用户ID（当isRemoveMember为true时必填）
+//
+// 返回:
+//   - *api.BatchOperationResponse: 删除结果响应
+//   - error: 删除失败时的错误信息
+func (b *modelBusiness) batchDeleteModelsInScope(
+	ctx context.Context,
+	location types.Location,
+	scopeIDs []types.UUID,
+	isRemoveMember bool,
+	userID *int64,
+) (*api.BatchOperationResponse, error) {
 	// 分阶段删除：查询 -> 标记状态 -> 删除文件 -> 删除数据库记录
 	var allFailures []*api.DeleteFailureItem
 	allSuccess := true
@@ -1276,152 +1540,126 @@ func (b *modelBusiness) DeleteUserModelsInProjects(
 	var orphanedSourceIDs []string // 全局的孤立 source ID 列表，避免并发问题
 
 	// 第一阶段：查询并标记状态
-	err := b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// 1. 批量查询所有要删除的模型ID
+	modelIDs, revisionIDs, err := b.queryAndMarkDeletingPhase(ctx, location, scopeIDs, isRemoveMember, userID)
+	if err != nil {
+		return nil, err
+	}
+
+	if len(modelIDs) == 0 {
+		return &api.BatchOperationResponse{AllSuccess: true, Failures: []*api.DeleteFailureItem{}}, nil
+	}
+
+	// 第二阶段：删除版本文件
+	if err := b.deleteRevisionFilesPhase(ctx, revisionIDs); err != nil {
+		return nil, err
+	}
+
+	// 第三阶段：删除数据库记录
+	orphanedSourceIDs, err = b.deleteDatabaseRecordsPhase(ctx, modelIDs, revisionIDs, &allFailures, &allSuccess)
+	if err != nil {
+		return nil, err
+	}
+
+	// 第四阶段：释放配额
+	if err := b.releaseQuotaPhase(ctx, userID); err != nil {
+		return nil, err
+	}
+
+	// 第五阶段：删除源文件
+	if err := b.deleteSourceFilesPhase(ctx, orphanedSourceIDs); err != nil {
+		return nil, err
+	}
+
+	// 第六阶段：删除源数据库记录
+	if err := b.deleteSourceDatabasePhase(ctx, orphanedSourceIDs, &allFailures, &allSuccess); err != nil {
+		// 不返回错误，因为这是最后的清理步骤
+		trace.GetLogger(ctx).Errorf("batchDeleteModelsInScope: failed to delete source records: %v", err)
+	}
+
+	return b.buildBatchOperationResponse(ctx, location, isRemoveMember, userID, allSuccess, allFailures), nil
+}
+
+// queryAndMarkDeletingPhase 查询并标记删除阶段
+func (b *modelBusiness) queryAndMarkDeletingPhase(
+	ctx context.Context,
+	location types.Location,
+	scopeIDs []types.UUID,
+	isRemoveMember bool,
+	userID *int64,
+) (modelIDs []string, revisionIDs []string, err error) {
+	err = b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var queryErr error
-		modelIDs, queryErr = b.modelRepo.BatchGetUserModelsInProjects(ctx, tx, req.UserID, req.ProjectIDs)
-		if queryErr != nil {
-			return fmt.Errorf("failed to get user models: %w", queryErr)
-		}
-
-		if len(modelIDs) == 0 {
-			trace.GetLogger(ctx).Infof("DeleteUserModelsInProjects: userID=%d, no models found to delete",
-				req.UserID)
-			return nil // 没有模型需要删除，直接返回成功
-		}
-
-		// 2. 根据模型ID列表查询所有版本ID
-		revisionIDs, queryErr = b.revisionRepo.BatchGetRevisionsByModelIDs(ctx, tx, modelIDs)
-		if queryErr != nil {
-			return fmt.Errorf("failed to get model revisions: %w", queryErr)
-		}
-
-		trace.GetLogger(ctx).Infof("DeleteUserModelsInProjects: userID=%d, found %d models and %d revisions to delete",
-			req.UserID, len(modelIDs), len(revisionIDs))
-
-		// 3. 标记模型状态为 deleting
-		if len(modelIDs) > 0 {
-			modelFailures, markModelErr := b.modelRepo.BatchMarkModelsAsState(
-				ctx, tx, modelIDs, types.ModelStateDeleting)
-			if markModelErr != nil {
-				return fmt.Errorf("failed to mark models as deleting: %w", markModelErr)
-			}
-			// 记录模型标记失败的情况
-			if len(modelFailures) > 0 {
-				trace.GetLogger(ctx).
-					Warnf("DeleteUserModelsInProjects: failed to mark %d models as deleting", len(modelFailures))
-			}
-		}
-
-		// 4. 标记版本状态为 deleting（而不是直接删除）
-		if len(revisionIDs) > 0 {
-			markErr := b.revisionRepo.BatchMarkRevisionsAsState(ctx, tx, revisionIDs, types.RevisionStateDeleting)
-			if markErr != nil {
-				return fmt.Errorf("failed to mark revisions as deleting: %w", markErr)
-			}
-		}
-
-		return nil
+		modelIDs, revisionIDs, queryErr = b.queryAndMarkDeletingInScope(
+			ctx, tx, location, scopeIDs, isRemoveMember, userID)
+		return queryErr
 	})
 	if err != nil {
-		return nil, commonerrors.NewRPCErrorf(
+		return nil, nil, commonerrors.NewRPCErrorf(
 			codes.ModelRepoFailOnDBOperations,
 			"failed to mark revisions for deletion: %v",
 			err,
 		)
 	}
 
-	// 第二阶段：删除版本文件（通过 worker）
-	if len(revisionIDs) > 0 {
-		// TODO: 调用 worker 删除版本文件 (unmount revision link)
-		trace.GetLogger(ctx).
-			Infof("DeleteUserModelsInProjects: TODO - call worker to delete revision files, revisionIDs=%v", revisionIDs)
+	return modelIDs, revisionIDs, nil
+}
+
+// deleteRevisionFilesPhase 删除版本文件阶段
+func (b *modelBusiness) deleteRevisionFilesPhase(ctx context.Context, revisionIDs []string) error {
+	if len(revisionIDs) == 0 {
+		return nil
 	}
 
-	// 第三阶段：删除数据库记录
-	err = b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		trace.GetLogger(ctx).Infof("DeleteUserModelsInProjects: Starting database deletion phase")
-		trace.GetLogger(ctx).Infof("DeleteUserModelsInProjects: modelIDs to delete: %v", modelIDs)
-		trace.GetLogger(ctx).Infof("DeleteUserModelsInProjects: revisionIDs to delete: %v", revisionIDs)
+	if err := b.deleteRevisionFiles(ctx, revisionIDs); err != nil {
+		return commonerrors.NewRPCErrorf(
+			codes.ModelRepoFailOnDBOperations,
+			"failed to delete revision files: %v",
+			err,
+		)
+	}
 
-		// 1. 先删除 model_revision_jobs 记录（避免外键约束冲突）
-		if len(revisionIDs) > 0 {
-			trace.GetLogger(ctx).
-				Infof("DeleteUserModelsInProjects: Step 1 - Deleting model_revision_jobs for revisions")
-			jobFailures, jobDeleteErr := b.jobRepo.BatchDeleteJobsByRevisionIDs(ctx, tx, revisionIDs)
-			if jobDeleteErr != nil {
-				trace.GetLogger(ctx).Errorf("DeleteUserModelsInProjects: failed to delete jobs: %v", jobDeleteErr)
-				allFailures = append(allFailures, jobFailures...)
-				allSuccess = false
-			} else {
-				trace.GetLogger(ctx).Infof("DeleteUserModelsInProjects: Successfully deleted jobs for revisions")
-				allFailures = append(allFailures, jobFailures...)
-				if len(jobFailures) > 0 {
-					allSuccess = false
-				}
-			}
+	return nil
+}
+
+// deleteDatabaseRecordsPhase 删除数据库记录阶段
+func (b *modelBusiness) deleteDatabaseRecordsPhase(
+	ctx context.Context,
+	modelIDs []string,
+	revisionIDs []string,
+	allFailures *[]*api.DeleteFailureItem,
+	allSuccess *bool,
+) ([]string, error) {
+	var orphanedSourceIDs []string
+
+	err := b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		trace.GetLogger(ctx).Infof("deleteDatabaseRecordsPhase: Starting database deletion phase")
+		trace.GetLogger(ctx).Infof("deleteDatabaseRecordsPhase: modelIDs to delete: %v", modelIDs)
+		trace.GetLogger(ctx).Infof("deleteDatabaseRecordsPhase: revisionIDs to delete: %v", revisionIDs)
+
+		// 1. 删除作业记录
+		if err := b.deleteJobsForRevisions(ctx, tx, revisionIDs, allFailures, allSuccess); err != nil {
+			return err
 		}
 
 		// 2. 删除版本记录
-		if len(revisionIDs) > 0 {
-			trace.GetLogger(ctx).Infof("DeleteUserModelsInProjects: Step 2 - Deleting model_revisions")
-			revisionFailures, deleteErr := b.revisionRepo.BatchDeleteModelRevisions(ctx, tx, revisionIDs)
-			if deleteErr != nil {
-				trace.GetLogger(ctx).Errorf("DeleteUserModelsInProjects: failed to delete revisions: %v", deleteErr)
-				allFailures = append(allFailures, b.revisionMapper.ToAPIDeleteFailureItems(revisionFailures)...)
-				allSuccess = false
-				// 不返回错误，继续删除模型
-			} else {
-				trace.GetLogger(ctx).Infof("DeleteUserModelsInProjects: Successfully deleted %d revisions", len(revisionIDs))
-				allFailures = append(allFailures, b.revisionMapper.ToAPIDeleteFailureItems(revisionFailures)...)
-				if len(revisionFailures) > 0 {
-					allSuccess = false
-				}
-			}
+		if err := b.deleteRevisionRecords(ctx, tx, revisionIDs, allFailures, allSuccess); err != nil {
+			return err
 		}
 
-		// 3. 处理 source 表：标记没有 revision 的 source 为 deleting
-		trace.GetLogger(ctx).Infof("DeleteUserModelsInProjects: Step 3 - Processing orphaned sources")
-		var orphanErr error
-		orphanedSourceIDs, orphanErr = b.revisionRepo.GetOrphanedSourceIDs(ctx, tx)
-		//nolint:nestif // 业务逻辑复杂，需要多层嵌套处理孤儿源数据
-		if orphanErr != nil {
-			trace.GetLogger(ctx).Errorf("DeleteUserModelsInProjects: failed to get orphaned sources: %v", orphanErr)
-			// 不返回错误，继续删除模型
-		} else {
-			trace.GetLogger(ctx).Infof("DeleteUserModelsInProjects: Found %d orphaned sources: %v", len(orphanedSourceIDs), orphanedSourceIDs)
-			if len(orphanedSourceIDs) > 0 {
-				// 只标记 source 为 deleting，不删除 job（job 在真正删除 source 时删除）
-				markSourceErr := b.revisionRepo.BatchMarkSourcesAsState(ctx, tx, orphanedSourceIDs, types.RevisionSourceStatusDeleting)
-				if markSourceErr != nil {
-					trace.GetLogger(ctx).Errorf("DeleteUserModelsInProjects: failed to mark orphaned sources as deleting: %v", markSourceErr)
-					// 不返回错误，继续删除模型
-				} else {
-					trace.GetLogger(ctx).Infof("DeleteUserModelsInProjects: marked %d orphaned sources as deleting", len(orphanedSourceIDs))
-				}
-			}
+		// 3. 处理孤儿源数据
+		var err error
+		orphanedSourceIDs, err = b.processOrphanedSources(ctx, tx)
+		if err != nil {
+			trace.GetLogger(ctx).Errorf("deleteDatabaseRecordsPhase: failed to process orphaned sources: %v", err)
 		}
 
 		// 4. 删除模型记录
-		trace.GetLogger(ctx).Infof("DeleteUserModelsInProjects: Step 4 - Deleting models")
-		modelFailures, deleteErr := b.modelRepo.BatchDeleteModels(ctx, tx, modelIDs)
-		if deleteErr != nil {
-			trace.GetLogger(ctx).Errorf("DeleteUserModelsInProjects: failed to delete models: %v", deleteErr)
-			// 使用 mapper 转换 domain.DeleteFailureItem 为 api.DeleteFailureItem
-			allFailures = append(allFailures, b.revisionMapper.ToAPIDeleteFailureItems(modelFailures)...)
-			allSuccess = false
-			// 不返回错误，让事务继续
-		} else {
-			trace.GetLogger(ctx).Infof("DeleteUserModelsInProjects: Successfully deleted %d models", len(modelIDs))
-			// 使用 mapper 转换 domain.DeleteFailureItem 为 api.DeleteFailureItem
-			allFailures = append(allFailures, b.revisionMapper.ToAPIDeleteFailureItems(modelFailures)...)
-			if len(modelFailures) > 0 {
-				allSuccess = false
-			}
+		if err := b.deleteModelRecords(ctx, tx, modelIDs, allFailures, allSuccess); err != nil {
+			return err
 		}
 
-		trace.GetLogger(ctx).Infof("DeleteUserModelsInProjects: Database deletion phase completed")
-		return nil // 即使部分删除失败，也不回滚整个事务
+		trace.GetLogger(ctx).Infof("deleteDatabaseRecordsPhase: Database deletion phase completed")
+		return nil
 	})
 	if err != nil {
 		return nil, commonerrors.NewRPCErrorf(
@@ -1431,74 +1669,257 @@ func (b *modelBusiness) DeleteUserModelsInProjects(
 		)
 	}
 
-	// 第四阶段：释放配额
-	// TODO: 调用配额接口释放配额
-	trace.GetLogger(ctx).Infof("DeleteUserModelsInProjects: TODO - release quota for userID=%d", req.UserID)
+	return orphanedSourceIDs, nil
+}
 
-	// 第五阶段：删除 source 文件
-	// 使用全局的 orphanedSourceIDs，避免并发问题
-	if len(orphanedSourceIDs) > 0 {
-		// TODO: 调用 worker 删除 source 文件
-		trace.GetLogger(ctx).
-			Infof("DeleteUserModelsInProjects: TODO - call worker to delete source files, sourceIDs=%v", orphanedSourceIDs)
+// deleteJobsForRevisions 删除版本相关的作业记录
+func (b *modelBusiness) deleteJobsForRevisions(
+	ctx context.Context,
+	tx *gorm.DB,
+	revisionIDs []string,
+	allFailures *[]*api.DeleteFailureItem,
+	allSuccess *bool,
+) error {
+	if len(revisionIDs) == 0 {
+		return nil
 	}
 
-	// 第六阶段：删除 source 数据库记录
-	// 使用全局的 orphanedSourceIDs，避免并发问题
-	//nolint:nestif // 业务逻辑复杂，需要多层嵌套处理孤儿源数据删除
-	if len(orphanedSourceIDs) > 0 {
-		trace.GetLogger(ctx).
-			Infof("DeleteUserModelsInProjects: Step 6 - Deleting orphaned sources: %v", orphanedSourceIDs)
-		err = b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-			// 1. 先删除相关的 model_revision_jobs 记录（避免外键约束冲突）
-			trace.GetLogger(ctx).Infof("DeleteUserModelsInProjects: Step 6.1 - Deleting jobs for orphaned sources")
-			jobFailures, jobDeleteErr := b.jobRepo.BatchDeleteJobsBySourceIDs(ctx, tx, orphanedSourceIDs)
-			if jobDeleteErr != nil {
-				trace.GetLogger(ctx).
-					Errorf("DeleteUserModelsInProjects: failed to delete jobs for orphaned sources: %v", jobDeleteErr)
-				allFailures = append(allFailures, jobFailures...)
-				allSuccess = false
-			} else {
-				trace.GetLogger(ctx).Infof("DeleteUserModelsInProjects: Successfully deleted jobs for orphaned sources")
-				allFailures = append(allFailures, jobFailures...)
-				if len(jobFailures) > 0 {
-					allSuccess = false
-				}
-			}
-
-			// 2. 批量删除 source 记录
-			trace.GetLogger(ctx).Infof("DeleteUserModelsInProjects: Step 6.2 - Deleting orphaned source records")
-			sourceFailures, deleteSourceErr := b.revisionRepo.BatchDeleteSources(ctx, tx, orphanedSourceIDs)
-			if deleteSourceErr != nil {
-				trace.GetLogger(ctx).Errorf("DeleteUserModelsInProjects: failed to delete sources: %v", deleteSourceErr)
-				allFailures = append(allFailures, b.revisionMapper.ToAPIDeleteFailureItems(sourceFailures)...)
-				allSuccess = false
-			} else {
-				allFailures = append(allFailures, b.revisionMapper.ToAPIDeleteFailureItems(sourceFailures)...)
-				if len(sourceFailures) > 0 {
-					allSuccess = false
-				}
-				trace.GetLogger(ctx).Infof("DeleteUserModelsInProjects: Successfully deleted %d source records", len(orphanedSourceIDs))
-			}
-
-			return nil
-		})
-	}
-
+	trace.GetLogger(ctx).Infof("deleteJobsForRevisions: Deleting model_revision_jobs for revisions")
+	jobFailures, err := b.jobRepo.BatchDeleteJobsByRevisionIDs(ctx, tx, revisionIDs)
 	if err != nil {
-		trace.GetLogger(ctx).Errorf("DeleteUserModelsInProjects: failed to delete source records: %v", err)
-		// 不返回错误，因为这是最后的清理步骤
+		trace.GetLogger(ctx).Errorf("deleteJobsForRevisions: failed to delete jobs: %v", err)
+		*allFailures = append(*allFailures, jobFailures...)
+		*allSuccess = false
+		return err
 	}
 
-	trace.GetLogger(ctx).Infof("DeleteUserModelsInProjects: userID=%d, allSuccess=%v, failureCount=%d (删除完成)",
-		req.UserID, allSuccess, len(allFailures))
+	trace.GetLogger(ctx).Infof("deleteJobsForRevisions: Successfully deleted jobs for revisions")
+	*allFailures = append(*allFailures, jobFailures...)
+	if len(jobFailures) > 0 {
+		*allSuccess = false
+	}
 
-	return &api.DeleteUserModelsInProjectsResponse{
-		BatchOperationResponse: api.BatchOperationResponse{
-			AllSuccess: allSuccess,
-			Failures:   allFailures,
-		},
-	}, nil
+	return nil
+}
+
+// deleteRevisionRecords 删除版本记录
+func (b *modelBusiness) deleteRevisionRecords(
+	ctx context.Context,
+	tx *gorm.DB,
+	revisionIDs []string,
+	allFailures *[]*api.DeleteFailureItem,
+	allSuccess *bool,
+) error {
+	if len(revisionIDs) == 0 {
+		return nil
+	}
+
+	trace.GetLogger(ctx).Infof("deleteRevisionRecords: Deleting model_revisions")
+	revisionFailures, err := b.revisionRepo.BatchDeleteModelRevisions(ctx, tx, revisionIDs)
+	if err != nil {
+		trace.GetLogger(ctx).Errorf("deleteRevisionRecords: failed to delete revisions: %v", err)
+		*allFailures = append(*allFailures, b.revisionMapper.ToAPIDeleteFailureItems(revisionFailures)...)
+		*allSuccess = false
+		return err
+	}
+
+	trace.GetLogger(ctx).Infof("deleteRevisionRecords: Successfully deleted %d revisions", len(revisionIDs))
+	*allFailures = append(*allFailures, b.revisionMapper.ToAPIDeleteFailureItems(revisionFailures)...)
+	if len(revisionFailures) > 0 {
+		*allSuccess = false
+	}
+
+	return nil
+}
+
+// processOrphanedSources 处理孤儿源数据
+func (b *modelBusiness) processOrphanedSources(ctx context.Context, tx *gorm.DB) ([]string, error) {
+	trace.GetLogger(ctx).Infof("processOrphanedSources: Processing orphaned sources")
+	orphanedSourceIDs, err := b.revisionRepo.GetOrphanedSourceIDs(ctx, tx)
+	if err != nil {
+		trace.GetLogger(ctx).Errorf("processOrphanedSources: failed to get orphaned sources: %v", err)
+		return nil, err
+	}
+
+	trace.GetLogger(ctx).
+		Infof("processOrphanedSources: Found %d orphaned sources: %v", len(orphanedSourceIDs), orphanedSourceIDs)
+	if len(orphanedSourceIDs) > 0 {
+		markSourceErr := b.revisionRepo.BatchMarkSourcesAsState(
+			ctx,
+			tx,
+			orphanedSourceIDs,
+			types.RevisionSourceStatusDeleting,
+		)
+		if markSourceErr != nil {
+			trace.GetLogger(ctx).
+				Errorf("processOrphanedSources: failed to mark orphaned sources as deleting: %v", markSourceErr)
+			return orphanedSourceIDs, markSourceErr
+		}
+		trace.GetLogger(ctx).
+			Infof("processOrphanedSources: marked %d orphaned sources as deleting", len(orphanedSourceIDs))
+	}
+
+	return orphanedSourceIDs, nil
+}
+
+// deleteModelRecords 删除模型记录
+func (b *modelBusiness) deleteModelRecords(
+	ctx context.Context,
+	tx *gorm.DB,
+	modelIDs []string,
+	allFailures *[]*api.DeleteFailureItem,
+	allSuccess *bool,
+) error {
+	trace.GetLogger(ctx).Infof("deleteModelRecords: Deleting models")
+	modelFailures, err := b.modelRepo.BatchDeleteModels(ctx, tx, modelIDs)
+	if err != nil {
+		trace.GetLogger(ctx).Errorf("deleteModelRecords: failed to delete models: %v", err)
+		*allFailures = append(*allFailures, b.revisionMapper.ToAPIDeleteFailureItems(modelFailures)...)
+		*allSuccess = false
+		return err
+	}
+
+	trace.GetLogger(ctx).Infof("deleteModelRecords: Successfully deleted %d models", len(modelIDs))
+	*allFailures = append(*allFailures, b.revisionMapper.ToAPIDeleteFailureItems(modelFailures)...)
+	if len(modelFailures) > 0 {
+		*allSuccess = false
+	}
+
+	return nil
+}
+
+// releaseQuotaPhase 释放配额阶段
+func (b *modelBusiness) releaseQuotaPhase(ctx context.Context, userID *int64) error {
+	if err := b.releaseQuota(ctx, userID); err != nil {
+		return commonerrors.NewRPCErrorf(
+			codes.ModelRepoFailOnDBOperations,
+			"failed to release quota: %v",
+			err,
+		)
+	}
+	return nil
+}
+
+// deleteSourceFilesPhase 删除源文件阶段
+func (b *modelBusiness) deleteSourceFilesPhase(ctx context.Context, orphanedSourceIDs []string) error {
+	if len(orphanedSourceIDs) == 0 {
+		return nil
+	}
+
+	if err := b.deleteSourceFiles(ctx, orphanedSourceIDs); err != nil {
+		return commonerrors.NewRPCErrorf(
+			codes.ModelRepoFailOnDBOperations,
+			"failed to delete source files: %v",
+			err,
+		)
+	}
+	return nil
+}
+
+// deleteSourceDatabasePhase 删除源数据库记录阶段
+func (b *modelBusiness) deleteSourceDatabasePhase(
+	ctx context.Context,
+	orphanedSourceIDs []string,
+	allFailures *[]*api.DeleteFailureItem,
+	allSuccess *bool,
+) error {
+	if len(orphanedSourceIDs) == 0 {
+		return nil
+	}
+
+	trace.GetLogger(ctx).Infof("deleteSourceDatabasePhase: Deleting orphaned sources: %v", orphanedSourceIDs)
+	return b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// 1. 删除相关的作业记录
+		if err := b.deleteJobsForSources(ctx, tx, orphanedSourceIDs, allFailures, allSuccess); err != nil {
+			return err
+		}
+
+		// 2. 删除源记录
+		if err := b.deleteSourceRecords(ctx, tx, orphanedSourceIDs, allFailures, allSuccess); err != nil {
+			return err
+		}
+
+		return nil
+	})
+}
+
+// deleteJobsForSources 删除源相关的作业记录
+func (b *modelBusiness) deleteJobsForSources(
+	ctx context.Context,
+	tx *gorm.DB,
+	orphanedSourceIDs []string,
+	allFailures *[]*api.DeleteFailureItem,
+	allSuccess *bool,
+) error {
+	trace.GetLogger(ctx).Infof("deleteJobsForSources: Deleting jobs for orphaned sources")
+	jobFailures, err := b.jobRepo.BatchDeleteJobsBySourceIDs(ctx, tx, orphanedSourceIDs)
+	if err != nil {
+		trace.GetLogger(ctx).Errorf("deleteJobsForSources: failed to delete jobs for orphaned sources: %v", err)
+		*allFailures = append(*allFailures, jobFailures...)
+		*allSuccess = false
+		return err
+	}
+
+	trace.GetLogger(ctx).Infof("deleteJobsForSources: Successfully deleted jobs for orphaned sources")
+	*allFailures = append(*allFailures, jobFailures...)
+	if len(jobFailures) > 0 {
+		*allSuccess = false
+	}
+
+	return nil
+}
+
+// deleteSourceRecords 删除源记录
+func (b *modelBusiness) deleteSourceRecords(
+	ctx context.Context,
+	tx *gorm.DB,
+	orphanedSourceIDs []string,
+	allFailures *[]*api.DeleteFailureItem,
+	allSuccess *bool,
+) error {
+	trace.GetLogger(ctx).Infof("deleteSourceRecords: Deleting orphaned source records")
+	sourceFailures, err := b.revisionRepo.BatchDeleteSources(ctx, tx, orphanedSourceIDs)
+	if err != nil {
+		trace.GetLogger(ctx).Errorf("deleteSourceRecords: failed to delete sources: %v", err)
+		*allFailures = append(*allFailures, b.revisionMapper.ToAPIDeleteFailureItems(sourceFailures)...)
+		*allSuccess = false
+		return err
+	}
+
+	*allFailures = append(*allFailures, b.revisionMapper.ToAPIDeleteFailureItems(sourceFailures)...)
+	if len(sourceFailures) > 0 {
+		*allSuccess = false
+	}
+	trace.GetLogger(ctx).Infof("deleteSourceRecords: Successfully deleted %d source records", len(orphanedSourceIDs))
+
+	return nil
+}
+
+// buildBatchOperationResponse 构建批量操作响应
+func (b *modelBusiness) buildBatchOperationResponse(
+	ctx context.Context,
+	location types.Location,
+	isRemoveMember bool,
+	userID *int64,
+	allSuccess bool,
+	allFailures []*api.DeleteFailureItem,
+) *api.BatchOperationResponse {
+	// 构建安全的日志信息
+	var userIDStr string
+	if userID != nil {
+		userIDStr = fmt.Sprintf("%d", *userID)
+	} else {
+		userIDStr = "nil"
+	}
+
+	trace.GetLogger(ctx).
+		Infof("buildBatchOperationResponse: location=%s, isRemoveMember=%t, userID=%s, allSuccess=%v, failureCount=%d (删除完成)",
+			location, isRemoveMember, userIDStr, allSuccess, len(allFailures))
+
+	return &api.BatchOperationResponse{
+		AllSuccess: allSuccess,
+		Failures:   allFailures,
+	}
 }
 
 // SetModelRecommend 设置模型推荐状态
@@ -1719,88 +2140,6 @@ func (b *modelBusiness) GetModelStatistics(
 	}, nil
 }
 
-// DeleteProjectModels 删除项目下的模型
-// 删除指定项目下的所有模型，通常在项目删除时调用
-// 参数:
-//   - ctx: 上下文
-//   - req: 删除项目模型请求，包含项目ID
-//
-// 返回:
-//   - *api.DeleteProjectModelsResponse: 删除结果响应
-//   - error: 删除失败时的错误信息
-func (b *modelBusiness) DeleteProjectModels(
-	ctx context.Context,
-	req *api.DeleteProjectModelsRequest,
-) (*api.DeleteProjectModelsResponse, error) {
-	if req == nil {
-		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "delete project models request is nil")
-	}
-
-	if req.ProjectID == "" {
-		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "project id is empty")
-	}
-
-	// 获取用户信息进行权限校验
-	userInfo := getUserInfoFromContext(ctx)
-	currentProjectID := getCurrentProjectIDFromContext(ctx)
-
-	// 添加权限校验
-	if userInfo == nil || userInfo["id"] == "" {
-		return nil, commonerrors.NewRPCErrorf(codes.Unauthenticated, "user authentication required")
-	}
-
-	// TODO: 调用auth接口验证用户是否有删除该项目模型的权限
-	// 临时实现：检查用户是否属于该项目
-	if currentProjectID != req.ProjectID {
-		return nil, commonerrors.NewRPCErrorf(
-			codes.PermissionDenied,
-			"insufficient permissions to delete models in this project",
-		)
-	}
-
-	// 先查询项目下的所有模型
-	listReq := &api.ListModelsRequest{
-		// TODO: 根据项目ID过滤模型
-	}
-
-	listResp, err := b.ListModels(ctx, listReq)
-	if err != nil {
-		return nil, commonerrors.NewRPCErrorf(
-			codes.ModelRepoFailOnDBOperations,
-			"failed to list models in project: %v",
-			err,
-		)
-	}
-
-	// 批量删除模型
-	modelIDs := make([]string, 0, len(listResp.Models))
-	for _, model := range listResp.Models {
-		modelIDs = append(modelIDs, model.ID)
-	}
-
-	if len(modelIDs) == 0 {
-		return &api.DeleteProjectModelsResponse{
-			BatchOperationResponse: api.BatchOperationResponse{
-				AllSuccess: true,
-				Failures:   []*api.DeleteFailureItem{},
-			},
-		}, nil
-	}
-
-	batchReq := &api.BatchDeleteModelsRequest{
-		ModelIDs: modelIDs,
-	}
-
-	batchResp, err := b.BatchDeleteModels(ctx, batchReq)
-	if err != nil {
-		return nil, err
-	}
-
-	return &api.DeleteProjectModelsResponse{
-		BatchOperationResponse: batchResp.BatchOperationResponse,
-	}, nil
-}
-
 // BatchGetModelUnitWithIDs 根据ID列表获取模型和版本信息
 // 参考GetOrgUnitsWithIDs的实现模式
 //
@@ -1815,10 +2154,6 @@ func (b *modelBusiness) BatchGetModelUnitWithIDs(
 	ctx context.Context,
 	req *api.BatchGetModelUnitWithIDsRequest,
 ) (*api.BatchGetModelUnitWithIDsResponse, error) {
-	if b.db == nil {
-		return nil, fmt.Errorf("database connection is nil")
-	}
-
 	if len(req.ModelUnits) == 0 {
 		return &api.BatchGetModelUnitWithIDsResponse{
 			ModelUnits: make(map[string]*api.ModelUnitInfo),
@@ -1884,6 +2219,104 @@ func (b *modelBusiness) BatchGetModelUnitWithIDs(
 		ModelUnits: result,
 		BadIDs:     badIDs,
 	}, nil
+}
+
+// DeleteWithScope 根据作用域删除模型
+// 这是一个通用的删除接口，支持按平台、组织、项目作用域删除模型
+//
+// 业务逻辑流程:
+// 1. 参数验证 - 确保请求参数的完整性
+// 2. 根据作用域类型和删除模式确定删除策略
+// 3. 调用相应的删除方法执行删除操作
+// 4. 返回删除结果
+//
+// 支持的删除模式:
+// - 删除指定作用域下的所有模型（isRemoveMember=false）
+// - 删除指定用户在指定作用域下的模型（isRemoveMember=true）
+//
+// 参数:
+//   - ctx: 请求上下文，包含用户认证信息和超时控制
+//   - ownerType: 所有者类型（平台、组织、项目）
+//   - organizationID: 组织ID（当ownerType为组织时必填）
+//   - projectID: 项目ID（当ownerType为项目时必填）
+//   - isRemoveMember: 是否删除特定用户的模型
+//   - userID: 用户ID（当isRemoveMember为true时必填）
+//
+// 返回:
+//   - bool: 删除是否成功
+//   - error: 删除失败时的错误信息
+func (b *modelBusiness) DeleteWithScope(
+	ctx context.Context,
+	ownerType types.OwnerType,
+	organizationID *types.UUID,
+	projectID *types.UUID,
+	isRemoveMember bool,
+	userID *int64,
+) (bool, error) {
+	// 根据作用域类型和删除模式调用统一的删除方法
+	switch ownerType {
+	case types.OwnerTypePlatform:
+		if isRemoveMember {
+			if userID == nil {
+				return false, commonerrors.NewRPCErrorf(
+					codes.InvalidArguments,
+					"user ID is required when removing member from platform",
+				)
+			}
+			// 删除用户在平台下的模型 - 使用平台级别删除
+			deleteResp, err := b.batchDeleteModelsInScope(ctx, types.LocationPlatform, nil, isRemoveMember, userID)
+			if err != nil {
+				return false, err
+			}
+			return deleteResp.AllSuccess, nil
+		}
+		// 平台级别不支持删除所有模型（已在handler层验证）
+		return false, commonerrors.NewRPCErrorf(
+			codes.InvalidArguments,
+			"platform scope does not support deleting all models",
+		)
+	case types.OwnerTypeOrganization:
+		if organizationID == nil {
+			return false, commonerrors.NewRPCErrorf(
+				codes.InvalidArguments,
+				"organization ID is required for organization scope",
+			)
+		}
+		// 删除组织下的模型 - 使用组织级别删除
+		deleteResp, err := b.batchDeleteModelsInScope(
+			ctx,
+			types.LocationOrganization,
+			[]types.UUID{*organizationID},
+			isRemoveMember,
+			userID,
+		)
+		if err != nil {
+			return false, err
+		}
+		return deleteResp.AllSuccess, nil
+	case types.OwnerTypeProject:
+		if projectID == nil {
+			return false, commonerrors.NewRPCErrorf(codes.InvalidArguments, "project ID is required for project scope")
+		}
+		// 删除项目下的模型 - 使用项目级别删除
+		deleteResp, err := b.batchDeleteModelsInScope(
+			ctx,
+			types.LocationProject,
+			[]types.UUID{*projectID},
+			isRemoveMember,
+			userID,
+		)
+		if err != nil {
+			return false, err
+		}
+		return deleteResp.AllSuccess, nil
+	default:
+		return false, commonerrors.NewRPCErrorf(
+			codes.InvalidArguments,
+			"unsupported owner type: %s",
+			ownerType.String(),
+		)
+	}
 }
 
 // GetDB 获取数据库连接

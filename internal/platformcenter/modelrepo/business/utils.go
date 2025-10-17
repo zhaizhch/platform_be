@@ -1035,62 +1035,8 @@ func (b *modelBusiness) updateJobStatusInternal(ctx context.Context, job *api.Jo
 }
 
 // ============================================================================
-// 上下文工具函数
-// ============================================================================
-
-// getUserInfoFromContext 从上下文中获取用户信息
-// 返回包含用户ID等信息的map
-func getUserInfoFromContext(ctx context.Context) map[string]string {
-	// 从上下文中获取Header信息
-	header, ok := types.HeaderFromContext(ctx)
-	if !ok || header == nil {
-		return map[string]string{}
-	}
-
-	// 从Header中提取用户信息
-	if header.User == nil {
-		return map[string]string{}
-	}
-
-	userInfo := map[string]string{
-		"id":       fmt.Sprintf("%d", header.User.Id),
-		"username": header.User.Username,
-	}
-
-	// 添加管理模式信息
-	if header.Context != nil {
-		userInfo["inManagementMode"] = fmt.Sprintf("%t", header.Context.InManagementMode)
-	} else {
-		userInfo["inManagementMode"] = "false"
-	}
-
-	return userInfo
-}
-
-// getCurrentProjectIDFromContext 从上下文中获取当前项目ID
-func getCurrentProjectIDFromContext(ctx context.Context) string {
-	// 从上下文中获取Header信息
-	header, ok := types.HeaderFromContext(ctx)
-	if !ok || header == nil || header.Context == nil {
-		return ""
-	}
-
-	return header.Context.ProjectId
-}
-
-// ============================================================================
 // 其他工具函数
 // ============================================================================
-
-// // fakeValidationPlaceholder 占位函数，用于验证enrichment输入参数
-// // 返回业务格式错误以避免函数总是返回nil的警告
-// // TODO: 当第三方服务集成完成后，可以移除此占位函数
-// func (b *modelBusiness) fakeValidationPlaceholder(input interface{}) error {
-// 	if input == nil {
-// 		return commonerrors.NewRPCErrorf(codes.InvalidArguments, "enrichment input cannot be nil")
-// 	}
-// 	return nil
-// }
 
 // getModelUnitSeparateLists 将模型单元按类型分组
 // 参考getSeparateLists函数的实现

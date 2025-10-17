@@ -3,6 +3,7 @@ package business
 import (
 	"context"
 
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
 
 	"gorm.io/gorm"
@@ -31,18 +32,6 @@ type ModelBusiness interface {
 	// GetModelStatistics 获取模型统计信息
 	GetModelStatistics(ctx context.Context, req *api.GetModelStatisticsRequest) (*api.GetModelStatisticsResponse, error)
 
-	// DeleteProjectModels 删除项目下的模型
-	DeleteProjectModels(
-		ctx context.Context,
-		req *api.DeleteProjectModelsRequest,
-	) (*api.DeleteProjectModelsResponse, error)
-
-	// DeleteUserModelsInProjects 删除用户在项目列表中的所有模型
-	DeleteUserModelsInProjects(
-		ctx context.Context,
-		req *api.DeleteUserModelsInProjectsRequest,
-	) (*api.DeleteUserModelsInProjectsResponse, error)
-
 	// UpdateJobStatus 更新作业状态
 	UpdateJobStatus(ctx context.Context, req *api.UpdateJobStatusRequest) error
 
@@ -51,6 +40,16 @@ type ModelBusiness interface {
 		ctx context.Context,
 		req *api.BatchGetModelUnitWithIDsRequest,
 	) (*api.BatchGetModelUnitWithIDsResponse, error)
+
+	// DeleteWithScope 根据作用域删除模型
+	DeleteWithScope(
+		ctx context.Context,
+		ownerType types.OwnerType,
+		organizationID *types.UUID,
+		projectID *types.UUID,
+		isRemoveMember bool,
+		userID *int64,
+	) (bool, error)
 
 	// GetDB 获取数据库连接
 	GetDB() *gorm.DB

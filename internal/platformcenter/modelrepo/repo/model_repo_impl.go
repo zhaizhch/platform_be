@@ -760,7 +760,29 @@ func (r *modelRepoImpl) BatchGetUserModelsInProjects(
 	ctx context.Context,
 	tx *gorm.DB,
 	userID int64,
-	projectIDs []string,
+	projectIDs []types.UUID,
+) ([]string, error) {
+	return r.batchGetModelsInProjects(ctx, tx, projectIDs, userID, true)
+}
+
+// BatchGetModelsInProjects 批量查询指定项目中的所有模型
+// 用于删除项目所有模型时的批量查询，获取所有需要删除的模型ID
+func (r *modelRepoImpl) BatchGetModelsInProjects(
+	ctx context.Context,
+	tx *gorm.DB,
+	projectIDs []types.UUID,
+) ([]string, error) {
+	return r.batchGetModelsInProjects(ctx, tx, projectIDs, 0, false)
+}
+
+// batchGetModelsInProjects 批量查询项目中的模型（私有辅助方法）
+// 统一的查询逻辑，支持按用户过滤或查询所有模型
+func (r *modelRepoImpl) batchGetModelsInProjects(
+	ctx context.Context,
+	tx *gorm.DB,
+	projectIDs []types.UUID,
+	userID int64,
+	isUserMember bool,
 ) ([]string, error) {
 	// 事务处理：使用传入的事务或默认数据库连接
 	db := tx
@@ -772,15 +794,109 @@ func (r *modelRepoImpl) BatchGetUserModelsInProjects(
 		return []string{}, nil
 	}
 
-	// 查询用户在指定项目中的所有模型ID
-	var modelIDs []string
-	modelQuery := db.WithContext(ctx).
-		Table("models").
-		Select("id").
-		Where("owner_id = ? AND project_id IN ?", userID, projectIDs)
+	// 构建查询条件
+	query := db.WithContext(ctx).Table("models").Select("id")
 
-	if err := modelQuery.Pluck("id", &modelIDs).Error; err != nil {
-		return nil, fmt.Errorf("failed to get user model IDs: %w", err)
+	if isUserMember {
+		// 查询特定用户的模型
+		query = query.Where("owner_id = ? AND project_id IN ?", userID, projectIDs)
+	} else {
+		// 查询所有模型
+		query = query.Where("project_id IN ?", projectIDs)
+	}
+
+	// 执行查询
+	var modelIDs []string
+	if err := query.Pluck("id", &modelIDs).Error; err != nil {
+		return nil, fmt.Errorf("failed to get model IDs: %w", err)
+	}
+
+	return modelIDs, nil
+}
+
+// BatchGetUserModelsInOrgs 批量查询用户在指定组织中的所有模型
+// 用于删除用户模型时的批量查询，获取所有需要删除的模型ID
+func (r *modelRepoImpl) BatchGetUserModelsInOrgs(
+	ctx context.Context,
+	tx *gorm.DB,
+	userID int64,
+	orgIDs []types.UUID,
+) ([]string, error) {
+	return r.batchGetModelsInOrgs(ctx, tx, orgIDs, userID, true)
+}
+
+// BatchGetModelsInOrgs 批量查询指定组织中的所有模型
+// 用于删除组织所有模型时的批量查询，获取所有需要删除的模型ID
+func (r *modelRepoImpl) BatchGetModelsInOrgs(
+	ctx context.Context,
+	tx *gorm.DB,
+	orgIDs []types.UUID,
+) ([]string, error) {
+	return r.batchGetModelsInOrgs(ctx, tx, orgIDs, 0, false)
+}
+
+// BatchGetUserAllModels 批量查询用户的所有模型
+// 用于删除用户所有模型时的批量查询，获取所有需要删除的模型ID
+func (r *modelRepoImpl) BatchGetUserAllModels(
+	ctx context.Context,
+	tx *gorm.DB,
+	userID int64,
+) ([]string, error) {
+	// 事务处理：使用传入的事务或默认数据库连接
+	db := tx
+	if db == nil {
+		db = r.db
+	}
+
+	// 构建查询条件
+	query := db.WithContext(ctx).Table("models").Select("id")
+
+	// 查询特定用户的所有模型
+	query = query.Where("owner_id = ?", userID)
+
+	// 执行查询
+	var modelIDs []string
+	if err := query.Pluck("id", &modelIDs).Error; err != nil {
+		return nil, fmt.Errorf("failed to get user all model IDs: %w", err)
+	}
+
+	return modelIDs, nil
+}
+
+// batchGetModelsInOrgs 批量查询组织中的模型（私有辅助方法）
+// 统一的查询逻辑，支持按用户过滤或查询所有模型
+func (r *modelRepoImpl) batchGetModelsInOrgs(
+	ctx context.Context,
+	tx *gorm.DB,
+	orgIDs []types.UUID,
+	userID int64,
+	isUserMember bool,
+) ([]string, error) {
+	// 事务处理：使用传入的事务或默认数据库连接
+	db := tx
+	if db == nil {
+		db = r.db
+	}
+
+	if len(orgIDs) == 0 {
+		return []string{}, nil
+	}
+
+	// 构建查询条件
+	query := db.WithContext(ctx).Table("models").Select("id")
+
+	if isUserMember {
+		// 查询特定用户的模型
+		query = query.Where("owner_id = ? AND organization_id IN ?", userID, orgIDs)
+	} else {
+		// 查询所有模型
+		query = query.Where("organization_id IN ?", orgIDs)
+	}
+
+	// 执行查询
+	var modelIDs []string
+	if err := query.Pluck("id", &modelIDs).Error; err != nil {
+		return nil, fmt.Errorf("failed to get model IDs in organizations: %w", err)
 	}
 
 	return modelIDs, nil

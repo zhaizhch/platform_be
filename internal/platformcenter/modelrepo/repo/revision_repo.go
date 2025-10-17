@@ -108,21 +108,6 @@ type ModelRevisionRepo interface {
 		paging *domain.PagingRequest,
 	) ([]*domain.ModelRevisionEntity, error)
 
-	// // GetModelRevisionsByModelID 根据模型ID获取版本列表
-	// // 查询指定模型的所有版本，按创建时间倒序排列
-	// // 参数:
-	// //   - ctx: 上下文
-	// //   - tx: 数据库连接或事务实例
-	// //   - modelID: 模型的UUID
-	// // 返回:
-	// //   - []*domain.ModelRevisionEntity: 该模型的所有版本列表
-	// //   - error: 查询失败时的错误信息
-	// GetModelRevisionsByModelID(
-	// 	ctx context.Context,
-	// 	tx *gorm.DB,
-	// 	modelID *types.UUID,
-	// ) ([]*domain.ModelRevisionEntity, error)
-
 	// GetLatestModelRevision 获取模型的最新版本
 	// 查询指定模型的最新版本（按创建时间排序的第一个）
 	// 参数:

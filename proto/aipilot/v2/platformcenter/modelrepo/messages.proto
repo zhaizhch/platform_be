@@ -209,12 +209,6 @@ message ShareModelRevisionResponse {
   string revision_id = 2; // 分享后创建的新版本ID
 }
 
-// 删除项目下的模型请求
-message DeleteProjectModelsRequest {
-  aipilot.v2.common.Header header = 1 [(validate.rules).message.required = true];
-  string project_id = 11 [(validate.rules).string = {uuid: true}]; // 项目ID
-  bool force = 12; // 是否强制删除，默认为true
-}
 
 // 更新模型版本README请求
 message UpdateModelRevisionReadmeRequest {
@@ -224,11 +218,6 @@ message UpdateModelRevisionReadmeRequest {
   string readme = 13 [(validate.rules).string = {max_len: 100000}]; // README内容，最大100KB
 }
 
-// 删除项目下的模型响应
-message DeleteProjectModelsResponse {
-  bool all_success = 1; // 是否全部删除成功
-  repeated DeleteFailureItem failures = 2; // 删除失败的详情列表
-}
 
 // 更新作业状态请求
 message UpdateJobStatusRequest {
@@ -236,18 +225,7 @@ message UpdateJobStatusRequest {
   repeated JobStatus jobs = 11 [(validate.rules).repeated = {min_items: 1, max_items: 100}]; // 作业状态列表，1-100个
 }
 
-// 删除用户在项目中的模型请求
-message DeleteUserModelsInProjectsRequest {
-  aipilot.v2.common.Header header = 1 [(validate.rules).message.required = true];
-  repeated string project_ids = 11 [(validate.rules).repeated = {min_items: 1, max_items: 100, items: {string: {uuid: true}}}]; // 项目ID列表，1-100个UUID
-  int64 user_id = 12 [(validate.rules).int64.gt = 0]; // 用户ID，必须大于0
-}
 
-// 删除用户在项目中的模型响应
-message DeleteUserModelsInProjectsResponse {
-  bool all_success = 1; // 是否全部删除成功
-  repeated DeleteFailureItem failures = 2; // 删除失败的详情列表
-}
 
 // 根据ID获取模型单元请求
 message BatchGetModelUnitWithIDsRequest {
