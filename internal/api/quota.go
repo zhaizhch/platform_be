@@ -2,6 +2,7 @@ package api
 
 import pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
+// ComputingResourceSpec represents the basic specifications of the computing resource.
 type ComputingResourceSpec struct {
 	// MachineModel represents the type of machine model used in quota management.
 	MachineModel string `json:"machine_model"`
@@ -13,6 +14,7 @@ type ComputingResourceSpec struct {
 	HostMemMiB int64 `json:"host_mem_mib"`
 }
 
+// ComputingResourceDetail represents the detailed information of the computing resource.
 type ComputingResourceDetail struct {
 	// ComputingResourceSpec contains the basic specifications of the computing resource.
 	ComputingResourceSpec
@@ -30,6 +32,7 @@ type ComputingResourceDetail struct {
 	DeviceMemUnitMiB int32 `json:"device_mem_unit_mib"`
 }
 
+// ComputingQuotaItem represents the computing quota item.
 type ComputingQuotaItem struct {
 	// ComputingResourceSpec contains the basic specifications of the computing resource.
 	ComputingResourceSpec
@@ -41,6 +44,7 @@ type ComputingQuotaItem struct {
 	Priority string `json:"priority,omitempty"`
 }
 
+// ComputingQuotaRequestItem represents the computing quota request item.
 type ComputingQuotaRequestItem struct {
 	// MachineModel is the type of machine model used in quota management.
 	MachineModel string `json:"machine_model"`
@@ -54,7 +58,7 @@ type ComputingQuotaRequestItem struct {
 	Priority string `json:"priority"`
 }
 
-// StorageQuotaDetail represents storage quota details including asset and development quotas and shares.
+// StorageQuotaDetail represents the storage quota details including asset and development quotas and shares.
 type StorageQuotaDetail struct {
 	// AssetQuota is the total storage quota for assets.
 	AssetQuota int64
@@ -84,22 +88,26 @@ func (s *StorageQuotaDetail) ToPbStorageQuota() *pbcommon.StorageQuota {
 }
 
 const (
-	_         = iota
+	_ = iota
+	// KiB is the size of 1 KiB
 	KiB int64 = 1 << (10 * iota)
+	// MiB is the size of 1 MiB
 	MiB
+	// GiB is the size of 1 GiB
 	GiB
+	// TiB is the size of 1 TiB
 	TiB
 )
 
 const (
 	// GiB_UNIT Storage's size unit is GiB
-	GiB_UNIT = "GiB"
+	GiB_UNIT = "GiB" //nolint:revive // var-naming: don't use underscores in Go names
 	// KiB_UNIT Storage's size unit is KiB
-	KiB_UNIT = "KiB"
+	KiB_UNIT = "KiB" //nolint:revive // var-naming: don't use underscores in Go names
 	// MiB_UNIT Storage's size unit is MiB
-	MiB_UNIT = "MiB"
+	MiB_UNIT = "MiB" //nolint:revive // var-naming: don't use underscores in Go names
 	// TiB_UNIT Storage's size unit is TiB
-	TiB_UNIT = "TiB"
+	TiB_UNIT = "TiB" //nolint:revive // var-naming: don't use underscores in Go names
 )
 
 // BytesToGiB 将字节转换为 GiB (1 GiB = 1024 * 1024 * 1024 字节)
