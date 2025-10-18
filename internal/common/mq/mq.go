@@ -7,6 +7,8 @@ type PlatformMQ interface {
 	Publish(exchange, routingKey string, message []byte) error
 	// Consume 监听消息并重试
 	Consume(queueName string, handler func([]byte) error) error
+	// ConsumeTopic 声明队列、绑定到Topic Exchange并开始消费
+	ConsumeTopic(queueName, routingKey string, handler func([]byte) error) error
 	// Close 关闭MQ连接
 	Close() error
 	// Reconnect 重连MQ
