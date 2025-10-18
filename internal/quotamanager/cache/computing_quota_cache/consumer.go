@@ -28,7 +28,10 @@ func (info *ConsumerInfo) CalculateComputingQuota() api.ComputingQuotaMap {
 	}
 	for _, resource := range info.AggregatedRequestedResources {
 		if _, exists := res[resource.MachineModel]; !exists {
-			res[resource.MachineModel] = api.NewQuotaDetailByMachineModelAndPriority(resource.MachineModel, resource.Priority)
+			res[resource.MachineModel] = api.NewQuotaDetailByMachineModelAndPriority(
+				resource.MachineModel,
+				resource.Priority,
+			)
 		}
 		res[resource.MachineModel].Add(resource)
 	}

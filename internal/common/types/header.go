@@ -89,8 +89,8 @@ func GetHeaderInfo(in *common.Header) (userID int64, organization, projectID UUI
 		userID = in.GetUser().GetId()
 	}
 
-	//token info
-	//trace info
+	// token info
+	// trace info
 	traceID, _ = GetTraceInfo(in)
 	return userID, organization, projectID, traceID
 }

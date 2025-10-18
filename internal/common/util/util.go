@@ -41,7 +41,7 @@ func EncodeMd5(source string) string {
 func BcryptHash(source string) (string, error) {
 	hashedBytes, err := bcrypt.GenerateFromPassword([]byte(source), BCRYPT_COST)
 	if err != nil {
-		return "", fmt.Errorf("failed to hash source string, error: %v", err)
+		return "", fmt.Errorf("failed to hash source string, error: %w", err)
 	}
 	return string(hashedBytes), nil
 }

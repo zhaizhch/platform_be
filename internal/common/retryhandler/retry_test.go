@@ -47,7 +47,8 @@ func TestDefaultRetry(t *testing.T) {
 		return fmt.Errorf("connect failed")
 	}),
 	)
-	//time.Sleep(10 * time.Minute)
+	//nolint:gocritic  // keep commented code for reference
+	// time.Sleep(10 * time.Minute)
 }
 
 type Calc struct {
@@ -110,7 +111,7 @@ func TestIsNotRetryErr(t *testing.T) {
 	wg := sync.WaitGroup{}
 	wg.Add(1)
 	AddReq(Apply(func() error {
-		//wg.Add(1)
+		// wg.Add(1)
 		zap.S().Errorf("retryableFunc error")
 		return fmt.Errorf("connect failed")
 	},

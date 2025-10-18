@@ -56,7 +56,12 @@ func parseArguments() (args arguments) {
 	flag.StringVar(&args.KubeConfig, "kube-config", "", "k8s cluster configuration")
 
 	flag.BoolVar(&args.FakeK8SClient, "fake-k8s-client", false, "quota manager with fake k8s client environment")
-	flag.BoolVar(&args.FakeCenterComponentClient, "fake-center-client", false, "quota manager with fake center client environment")
+	flag.BoolVar(
+		&args.FakeCenterComponentClient,
+		"fake-center-client",
+		false,
+		"quota manager with fake center client environment",
+	)
 	flag.BoolVar(&args.MockFileSystem, "mock-file-system", false,
 		"quota manager with fake filesystem environment")
 	flag.StringVar(&args.HostRoot, "host-root", "", "host root path for file system")

@@ -3,9 +3,9 @@ package manager
 import (
 	"context"
 
-	"gorm.io/gorm"
-
 	pbcenter "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
+
+	"gorm.io/gorm"
 )
 
 // QuotaManagerInterface 配额管理器接口,对外提供配额相关服务，供quota-manager grpc服务调用

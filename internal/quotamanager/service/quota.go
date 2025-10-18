@@ -60,8 +60,12 @@ func (s *QuotaManagerService) ServiceName() string {
 	return "QuotaManagerService"
 }
 
-func (s *QuotaManagerService) CreateQuota(ctx context.Context, request *pbcenter.CreateQuotaRequest) (reply *pbcommon.SuccessResponse, err error) {
-	//TODO 权限校验 && 参数检查
+// CreateQuota creates a new quota
+func (s *QuotaManagerService) CreateQuota(
+	ctx context.Context,
+	request *pbcenter.CreateQuotaRequest,
+) (reply *pbcommon.SuccessResponse, err error) {
+	// TODO 权限校验 && 参数检查
 	quotaIDStr, err := s.manager.CreateQuota(ctx, request)
 	if err != nil {
 		return nil, err
@@ -72,7 +76,12 @@ func (s *QuotaManagerService) CreateQuota(ctx context.Context, request *pbcenter
 }
 
 // UpdateQuota updates the quota for a given entity.
-func (s *QuotaManagerService) UpdateQuota(ctx context.Context, req *pbcenter.UpdateQuotaRequest) (*pbcommon.SuccessResponse, error) {
+func (s *QuotaManagerService) UpdateQuota(
+	ctx context.Context,
+	req *pbcenter.UpdateQuotaRequest,
+) (*pbcommon.SuccessResponse, error) {
+	_ = ctx
+	_ = req
 	// TODO 权限校验 && 参数检查
 	// 1. 是否一个卡型只出现一次
 	// 2. 是否保障型资源大于等于高优资源
@@ -80,7 +89,10 @@ func (s *QuotaManagerService) UpdateQuota(ctx context.Context, req *pbcenter.Upd
 }
 
 // UpdateComputingQuota updates the computing quota for a given entity.
-func (s *QuotaManagerService) UpdateComputingQuota(ctx context.Context, req *pbcenter.UpdateComputingQuotaRequest) (*pbcommon.SuccessResponse, error) {
+func (s *QuotaManagerService) UpdateComputingQuota(
+	ctx context.Context,
+	req *pbcenter.UpdateComputingQuotaRequest,
+) (*pbcommon.SuccessResponse, error) {
 	err := s.manager.UpdateComputingQuota(ctx, req)
 	if err != nil {
 		return nil, errors.NewRPCErrorf(codes.QuotaUpdateErr, "update computing quota failed: %v", err)
@@ -89,7 +101,10 @@ func (s *QuotaManagerService) UpdateComputingQuota(ctx context.Context, req *pbc
 }
 
 // UpdateStorageQuota updates the storage quota for a given entity.
-func (s *QuotaManagerService) UpdateStorageQuota(ctx context.Context, req *pbcenter.UpdateStorageQuotaRequest) (*pbcommon.SuccessResponse, error) {
+func (s *QuotaManagerService) UpdateStorageQuota(
+	ctx context.Context,
+	req *pbcenter.UpdateStorageQuotaRequest,
+) (*pbcommon.SuccessResponse, error) {
 	err := s.manager.UpdateStorageQuota(ctx, req)
 	if err != nil {
 		return nil, errors.NewRPCErrorf(codes.StorageQuotaUpdateErr, "update storage quota failed: %v", err)
@@ -130,7 +145,10 @@ func (s *QuotaManagerService) SaveUserStorageQuota(ctx context.Context, //nolint
 }
 
 // UpdatePhysicalMachineModel updates the physical machine model for a given request.only can update the machine count
-func (s *QuotaManagerService) UpdatePhysicalMachineModel(ctx context.Context, req *pbcenter.UpdatePhysicalMachineModelRequest) (*emptypb.Empty, error) {
+func (s *QuotaManagerService) UpdatePhysicalMachineModel(
+	ctx context.Context,
+	req *pbcenter.UpdatePhysicalMachineModelRequest,
+) (*emptypb.Empty, error) {
 	err := s.manager.UpdatePhysicalMachine(ctx, req)
 	if err != nil {
 		return nil, errors.NewRPCErrorf(codes.PhysicalMachineUpdateErr, "update physical machine model failed: %v", err)

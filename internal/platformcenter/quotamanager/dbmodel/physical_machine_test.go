@@ -163,7 +163,8 @@ func (suite *PhysicalMachineSuite) TestSaveAndListPhysicalMachines() {
 		for _, updateMachine := range updateMachines {
 			machines, err := suite.accessor.ListPhysicalMachines(suite.DB(), updateMachine.MachineModel, types.Paging{})
 			assert.NoError(suite.T(), err)
-			//assert.Len(suite.T(), machines, 1)
+			//nolint:gocritic  // keep commented code for reference
+			// assert.Len(suite.T(), machines, 1)
 			assert.Equal(suite.T(), updateMachine.MachineCount, machines[0].MachineCount)
 		}
 	})

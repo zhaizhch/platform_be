@@ -217,14 +217,14 @@ func (suite *AvailableQuotaSuite) TestAvailableQuota() {
 			PackageModel:     "A100",
 			MachineModel:     "A100",
 			AcceleratorCount: 1,
-			CPUCores:         16,
+			CpuCores:         16,
 			HostMemMib:       160,
 		},
 		{
 			PackageModel:     "V100",
 			MachineModel:     "V100",
 			AcceleratorCount: 1,
-			CPUCores:         32,
+			CpuCores:         32,
 			HostMemMib:       320,
 		},
 	}

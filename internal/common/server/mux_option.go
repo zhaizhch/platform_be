@@ -43,7 +43,14 @@ func (s *platformCommonServer) exportMetaToHeader(key string) (string, bool) {
 }
 
 // handleHttpError: expose customized http status
-func (s *platformCommonServer) handleHTTPError(ctx context.Context, mux *runtime.ServeMux, marshaler runtime.Marshaler, w http.ResponseWriter, r *http.Request, err error) {
+func (s *platformCommonServer) handleHTTPError(
+	ctx context.Context,
+	mux *runtime.ServeMux,
+	marshaler runtime.Marshaler,
+	w http.ResponseWriter,
+	r *http.Request,
+	err error,
+) {
 	st, ok := status.FromError(err)
 	if !ok {
 		runtime.DefaultHTTPErrorHandler(ctx, mux, marshaler, w, r, err)
@@ -75,7 +82,16 @@ func (s *platformCommonServer) handleHTTPError(ctx context.Context, mux *runtime
 		}
 	 	```
 */
-func (s *platformCommonServer) writeHTTPResponse(ctx context.Context, mux *runtime.ServeMux, marshaler runtime.Marshaler, w http.ResponseWriter, httpStatus int, response interface{}) bool {
+func (s *platformCommonServer) writeHTTPResponse(
+	ctx context.Context,
+	mux *runtime.ServeMux,
+	marshaler runtime.Marshaler,
+	w http.ResponseWriter,
+	httpStatus int,
+	response interface{},
+) bool {
+	_ = mux
+
 	// 1. prepare response
 	// prepare response header
 	md, ok := runtime.ServerMetadataFromContext(ctx)

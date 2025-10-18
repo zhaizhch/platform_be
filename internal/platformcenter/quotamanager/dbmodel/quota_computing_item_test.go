@@ -118,5 +118,4 @@ func (suite *QuotaItemSuite) TestQuotaItem() {
 	quotaItemList, err = suite.accessor.ListComputeQuotaItems(suite.DB(), &QuotaQueryParams{})
 	suite.Nil(err)
 	suite.Equal(0, len(quotaItemList))
-
 }

@@ -1,9 +1,9 @@
 package dbmodel
 
 import (
-	"gorm.io/gorm"
-
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
+
+	"gorm.io/gorm"
 )
 
 // CreateQuota defines a method to create a new quota in the database

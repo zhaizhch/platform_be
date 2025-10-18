@@ -57,19 +57,22 @@ func (s *PlatformAuthService) GetServiceHandlerRegisterFn() server.ServiceHandle
 // GetAuthToken function.
 // get the JWT or APIKey based on request
 // only JWT is supported now
-func (s *PlatformAuthService) GetAuthToken(ctx context.Context, request *pb.GetTokenRequest) (reply *pb.UserToken, err error) {
-
+func (s *PlatformAuthService) GetAuthToken(
+	ctx context.Context,
+	request *pb.GetTokenRequest,
+) (reply *pb.UserToken, err error) {
+	_ = ctx
 	respType := request.ResponseType
 	if respType == "" {
-		//by default, generate JWT
+		// by default, generate JWT
 		respType = authn.JWTToken
 	}
 
-	//get the valid seconds from specified string
-	//when validSeconds=0, will use default value
+	// get the valid seconds from specified string
+	// when validSeconds=0, will use default value
 	validSeconds := 0
 	if request.ValidPeriod != "" {
-		//GetValidSeconds will return formatted rpc error
+		// GetValidSeconds will return formatted rpc error
 		seconds, err := authn.GetValidSeconds(request.ValidPeriod)
 		if err != nil {
 			return nil, errors.NewRPCError(codes.BadValidPeriod, fmt.Sprintf("detail: %s", err.Error()))
@@ -79,7 +82,7 @@ func (s *PlatformAuthService) GetAuthToken(ctx context.Context, request *pb.GetT
 
 	switch respType {
 	case authn.APIKey:
-		//TODO - lxj add APIKey part
+		// TODO - lxj add APIKey part
 	case authn.JWTToken:
 		token, expire, err := auth.GetJWT(request.Header.User.Id, request.Header.User.Username, validSeconds)
 		if err != nil {
@@ -105,32 +108,62 @@ func (s *PlatformAuthService) RefreshToken(ctx context.Context, in *common.Heade
 }
 
 // DeleteAPIKey
-func (s *PlatformAuthService) DeleteAPIKey(ctx context.Context, in *pb.DeleteAPIKeyRequest) (*common.SuccessResponse, error) {
+func (s *PlatformAuthService) DeleteAPIKey(
+	ctx context.Context,
+	in *pb.DeleteAPIKeyRequest,
+) (*common.SuccessResponse, error) {
+	_ = ctx
+	_ = in
 	return &common.SuccessResponse{}, nil
 }
 
 // CreateTaskAPIKey
-func (s *PlatformAuthService) CreateTaskAPIKey(ctx context.Context, in *pb.CreateTaskAPIKeyRequest) (*pb.TaskAPIKeyResponse, error) {
+func (s *PlatformAuthService) CreateTaskAPIKey(
+	ctx context.Context,
+	in *pb.CreateTaskAPIKeyRequest,
+) (*pb.TaskAPIKeyResponse, error) {
+	_ = ctx
+	_ = in
 	return &pb.TaskAPIKeyResponse{}, nil
 }
 
 // DeleteTaskAPIKey
-func (s *PlatformAuthService) DeleteTaskAPIKey(ctx context.Context, in *pb.DeleteTaskAPIKeyRequest) (*common.SuccessResponse, error) {
+func (s *PlatformAuthService) DeleteTaskAPIKey(
+	ctx context.Context,
+	in *pb.DeleteTaskAPIKeyRequest,
+) (*common.SuccessResponse, error) {
+	_ = ctx
+	_ = in
 	return &common.SuccessResponse{}, nil
 }
 
 // GetTaskAPIKey
-func (s *PlatformAuthService) GetTaskAPIKey(ctx context.Context, in *pb.GetTaskAPIKeyRequest) (*pb.TaskAPIKeyResponse, error) {
+func (s *PlatformAuthService) GetTaskAPIKey(
+	ctx context.Context,
+	in *pb.GetTaskAPIKeyRequest,
+) (*pb.TaskAPIKeyResponse, error) {
+	_ = ctx
+	_ = in
 	return &pb.TaskAPIKeyResponse{}, nil
 }
 
 // VerifyPermissions
-func (s *PlatformAuthService) VerifyPermissions(ctx context.Context, in *pb.VerifyPermissionsRequest) (*pb.VerifyPermissionsResponse, error) {
+func (s *PlatformAuthService) VerifyPermissions(
+	ctx context.Context,
+	in *pb.VerifyPermissionsRequest,
+) (*pb.VerifyPermissionsResponse, error) {
+	_ = ctx
+	_ = in
 	return &pb.VerifyPermissionsResponse{}, nil
 }
 
 // GetPermissions
-func (s *PlatformAuthService) GetPermissions(ctx context.Context, in *pb.GetPermissionsRequest) (*pb.PermissionInfoList, error) {
+func (s *PlatformAuthService) GetPermissions(
+	ctx context.Context,
+	in *pb.GetPermissionsRequest,
+) (*pb.PermissionInfoList, error) {
+	_ = ctx
+	_ = in
 	return &pb.PermissionInfoList{}, nil
 }
 
@@ -140,7 +173,12 @@ func (s *PlatformAuthService) GetRoles(ctx context.Context, in *pb.GetRolesReque
 }
 
 // GetRolePermissions
-func (s *PlatformAuthService) GetRolePermissions(ctx context.Context, in *pb.GetRolePermissionRequest) (*pb.PermissionInfoList, error) {
+func (s *PlatformAuthService) GetRolePermissions(
+	ctx context.Context,
+	in *pb.GetRolePermissionRequest,
+) (*pb.PermissionInfoList, error) {
+	_ = ctx
+	_ = in
 	return &pb.PermissionInfoList{}, nil
 }
 
@@ -150,7 +188,12 @@ func (s *PlatformAuthService) CreateUser(ctx context.Context, in *pb.CreateUserR
 }
 
 // GetUserList
-func (s *PlatformAuthService) GetUserList(ctx context.Context, in *pb.GetUserListRequest) (*pb.UserBasicInfoList, error) {
+func (s *PlatformAuthService) GetUserList(
+	ctx context.Context,
+	in *pb.GetUserListRequest,
+) (*pb.UserBasicInfoList, error) {
+	_ = ctx
+	_ = in
 	return &pb.UserBasicInfoList{}, nil
 }
 
@@ -160,16 +203,31 @@ func (s *PlatformAuthService) GetUser(ctx context.Context, in *pb.GetUserRequest
 }
 
 // UpdateUser
-func (s *PlatformAuthService) UpdateUser(ctx context.Context, in *pb.UpdateUserRequest) (*common.SuccessResponse, error) {
+func (s *PlatformAuthService) UpdateUser(
+	ctx context.Context,
+	in *pb.UpdateUserRequest,
+) (*common.SuccessResponse, error) {
+	_ = ctx
+	_ = in
 	return &common.SuccessResponse{}, nil
 }
 
 // UpdateUserGlobalRole
-func (s *PlatformAuthService) UpdateUserGlobalRole(ctx context.Context, in *pb.UpdateUserRolesRequest) (*common.SuccessResponse, error) {
+func (s *PlatformAuthService) UpdateUserGlobalRole(
+	ctx context.Context,
+	in *pb.UpdateUserRolesRequest,
+) (*common.SuccessResponse, error) {
+	_ = ctx
+	_ = in
 	return &common.SuccessResponse{}, nil
 }
 
 // DeleteUser
-func (s *PlatformAuthService) DeleteUser(ctx context.Context, in *pb.DeleteUserRequest) (*common.SuccessResponse, error) {
+func (s *PlatformAuthService) DeleteUser(
+	ctx context.Context,
+	in *pb.DeleteUserRequest,
+) (*common.SuccessResponse, error) {
+	_ = ctx
+	_ = in
 	return &common.SuccessResponse{}, nil
 }

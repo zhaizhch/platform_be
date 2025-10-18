@@ -21,7 +21,7 @@ const (
 	OrganizationShare DirectoryType = "organization_share" // 组织共享目录
 	ProjectShare      DirectoryType = "project_share"      // 项目共享目录
 	User              DirectoryType = "user"               // 用户目录
-	//TODO: 其他类型目录 eg： datasets, models, personal, etc.
+	// TODO: 其他类型目录 eg： datasets, models, personal, etc.
 )
 
 // GenerateDirectoryPath func

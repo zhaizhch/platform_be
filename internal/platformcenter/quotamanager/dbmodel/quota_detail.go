@@ -3,9 +3,9 @@ package dbmodel
 import (
 	"strings"
 
-	"gorm.io/gorm"
-
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
+
+	"gorm.io/gorm"
 )
 
 // ListQuotaDetailByOwner list quota item and rel quota owner binding by owner_id and owner_type
@@ -54,9 +54,12 @@ func (q *quotaAccessor) ListQuotaDetailByOwner(tx *gorm.DB,
 
 // SumQuotaDetail sum quota item by owner_id and owner_type
 // It aggregates the quota items based on priority and machine model, returning the total counts for each
-func (q *quotaAccessor) SumQuotaDetail(db *gorm.DB, params *QuotaQueryParams) (items api.ComputingQuotaItemList, err error) {
+func (q *quotaAccessor) SumQuotaDetail(
+	db *gorm.DB,
+	params *QuotaQueryParams,
+) (items api.ComputingQuotaItemList, err error) {
 	var conditions []string
-	var args = []interface{}{}
+	args := []interface{}{}
 
 	if params.EntityType != "" {
 		conditions = append(conditions, " b.owner_type = ?")

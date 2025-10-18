@@ -72,7 +72,7 @@ func (cqm ComputingQuotaMap) IsZero() bool {
 
 // IsEqual checks if the current ComputingQuotaMap is equal to another ComputingQuotaMap.
 func (cqm ComputingQuotaMap) IsEqual(comparator ComputingQuotaMap) bool {
-	//查看 cqm 是否包含 comparator 的所有 machineModel，并且资源值相等
+	// 查看 cqm 是否包含 comparator 的所有 machineModel，并且资源值相等
 	if len(cqm) != len(comparator) {
 		return false
 	}

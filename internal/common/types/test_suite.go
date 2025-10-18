@@ -4,6 +4,7 @@ package types
 
 import (
 	_ "github.com/ncruces/go-sqlite3/embed"
+
 	sqlite "github.com/ncruces/go-sqlite3/gormlite"
 	"github.com/stretchr/testify/suite"
 	"gorm.io/gorm"

@@ -34,7 +34,9 @@ type QuotaManagerService struct {
 
 // NewQuotaManagerService  create a new quota-manager service
 func NewQuotaManagerService(quotaEndpoint string, db *gorm.DB) (server.PlatformServiceWithGateway, error) {
-	conn, err := grpc.NewClient(quotaEndpoint, grpcdial.GrpcDialOptions(grpcdial.SetGrpcDialOptionParams(timeout.InfinityTimeout))...)
+	conn, err := grpc.NewClient(
+		quotaEndpoint,
+		grpcdial.GrpcDialOptions(grpcdial.SetGrpcDialOptionParams(timeout.InfinityTimeout))...)
 	if err != nil {
 		return nil, errors.NewRPCErrorf(codes.ConnectError,
 			"quota service connect err: %v, endpoint: %v", err, quotaEndpoint)
@@ -111,7 +113,12 @@ func (s *QuotaManagerService) ListAcceleratorPackage(ctx context.Context,
 }
 
 // UpdateQuota updates the quota for a given entity.
-func (s *QuotaManagerService) UpdateQuota(ctx context.Context, req *pbcenter.UpdateQuotaRequest) (*pbcommon.SuccessResponse, error) { //nolint // not implemented yet
+func (s *QuotaManagerService) UpdateQuota(
+	ctx context.Context,
+	req *pbcenter.UpdateQuotaRequest,
+) (*pbcommon.SuccessResponse, error) {
+	_ = ctx
+	_ = req
 	return nil, nil
 }
 

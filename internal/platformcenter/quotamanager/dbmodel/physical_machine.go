@@ -15,7 +15,11 @@ func (q *quotaAccessor) UpdatePhysicalMachines(db *gorm.DB, physicalMachineList 
 }
 
 // ListPhysicalMachines defines a method to list physical machines based on the machine model
-func (q *quotaAccessor) ListPhysicalMachines(db *gorm.DB, machineModel string, paging types.Paging) ([]*api.PhysicalMachine, error) {
+func (q *quotaAccessor) ListPhysicalMachines(
+	db *gorm.DB,
+	machineModel string,
+	paging types.Paging,
+) ([]*api.PhysicalMachine, error) {
 	var physicalMachines []*api.PhysicalMachine
 	query := db.Model(&api.PhysicalMachine{})
 	if machineModel != "" {

@@ -19,8 +19,10 @@ import (
 
 var _ Cache = (*ComputingQuotaCache)(nil)
 
-var instance Cache
-var once sync.Once
+var (
+	instance Cache
+	once     sync.Once
+)
 
 func init() {
 	once.Do(func() {
@@ -97,8 +99,8 @@ func (qc *ComputingQuotaCache) GetTotalQuota() api.QPComputingQuotaMap {
 
 // UpdateTotalQuotaOfQueue update one queue's totalQuota by quotaID
 func (qc *ComputingQuotaCache) UpdateTotalQuotaOfQueue(quotaID types.QuotaID, resource api.PriorityComputingQuotaMap) {
-	qc.Lock()         //nolint
-	defer qc.Unlock() //nolint
+	qc.Lock()
+	defer qc.Unlock()
 	qc.setTotalQuota(quotaID, resource)
 }
 
@@ -112,8 +114,8 @@ func (qc *ComputingQuotaCache) DeleteQuotaByID(quotaID types.QuotaID) {
 
 // SetActiveConsumers sets the active consumers map and updates the used quota accordingly.
 func (qc *ComputingQuotaCache) SetActiveConsumers(consumers map[types.QuotaID]map[types.JobID]*ConsumerInfo) {
-	qc.Lock()         // nolint
-	defer qc.Unlock() // nolint
+	qc.Lock()
+	defer qc.Unlock()
 	qc.activeJobs = consumers
 	qc.updateUsedQuota()
 }
@@ -181,10 +183,10 @@ func (qc *ComputingQuotaCache) updateUsedQuotaByQuotaID(quotaID types.QuotaID) {
 			// 高优任务占用高优资源和保障型资源
 			quotaPriorityList = append(quotaPriorityList, api.High, api.Guaranteed)
 		} else if consumer.Priority == types.Medium {
-			//中优任务占用保障型资源
+			// 中优任务占用保障型资源
 			quotaPriorityList = append(quotaPriorityList, api.Guaranteed)
 		} else {
-			//低优任务占用非保障型资源
+			// 低优任务占用非保障型资源
 			quotaPriorityList = append(quotaPriorityList, api.NonGuaranteed)
 		}
 		for _, priority := range quotaPriorityList {
@@ -219,7 +221,11 @@ func (qc *ComputingQuotaCache) GetUsedQuota() api.QPComputingQuotaMap {
 }
 
 // canBeAllocated check if given consumer can be allocated totalQuota
-func (qc *ComputingQuotaCache) canBeAllocated(quotaRequest api.ComputingQuotaMap, quotaID types.UUID, priority types.JobPriority) (err error) {
+func (qc *ComputingQuotaCache) canBeAllocated(
+	quotaRequest api.ComputingQuotaMap,
+	quotaID types.UUID,
+	priority types.JobPriority,
+) (err error) {
 	/* 1. calculate used
 	   2. calculate available totalQuota
 	   3. compare requested resource with available totalQuota
@@ -278,8 +284,13 @@ func (qc *ComputingQuotaCache) preCheck(consumer *ConsumerInfo) (pass bool, err 
 		totalQuota := qc.totalQuota.DeepCopy()
 		quota, exists := totalQuota[consumer.QuotaID]
 		if !exists {
-			zap.S().Errorf("PreCheck no total quota found for quotaID: %s, priority: %s", consumer.QuotaID, resource.Priority)
-			return false, fmt.Errorf("no total quota found for quotaID: %s, priority: %s", consumer.QuotaID, resource.Priority)
+			zap.S().
+				Errorf("PreCheck no total quota found for quotaID: %s, priority: %s", consumer.QuotaID, resource.Priority)
+			return false, fmt.Errorf(
+				"no total quota found for quotaID: %s, priority: %s",
+				consumer.QuotaID,
+				resource.Priority,
+			)
 		}
 		var capabilityQuota api.ComputingQuotaMap
 		if consumer.Priority == types.High {
@@ -294,28 +305,32 @@ func (qc *ComputingQuotaCache) preCheck(consumer *ConsumerInfo) (pass bool, err 
 		}
 		capabilityMachineQuota, exist := capabilityQuota[resource.MachineModel]
 		if !exist {
-			zap.S().Errorf("PreCheck no available quota found for machine model: %s, priority: %s", resource.MachineModel, resource.Priority)
+			zap.S().
+				Errorf("PreCheck no available quota found for machine model: %s, priority: %s", resource.MachineModel, resource.Priority)
 			return false, errors.NewRPCErrorf(codes.QueryQuotaErr, "no available quota found for "+
 				"machine model: %s, priority: %s", resource.MachineModel, resource.Priority)
 		}
 		if resource.AcceleratorCount > capabilityMachineQuota.AcceleratorCount {
-			zap.S().Errorf("the requested AcceleratorCount exceeds the queue's capability quota. machine model %s, priority: %s, requested: %d, available: %d",
-				resource.MachineModel, resource.Priority, resource.AcceleratorCount, capabilityMachineQuota.AcceleratorCount)
+			zap.S().
+				Errorf("the requested AcceleratorCount exceeds the queue's capability quota. machine model %s, priority: %s, requested: %d, available: %d",
+					resource.MachineModel, resource.Priority, resource.AcceleratorCount, capabilityMachineQuota.AcceleratorCount)
 			return false, errors.NewRPCErrorf(codes.QuotaPreCheckFailed, "the requested AcceleratorCount"+
 				" exceeds the queue's capability quota. machine model %s, priority: %s, requested: %d, available: %d",
 				resource.MachineModel, resource.Priority, resource.AcceleratorCount,
 				capabilityMachineQuota.AcceleratorCount)
 		}
 		if resource.CpuCores > capabilityMachineQuota.CpuCores {
-			zap.S().Errorf("PreCheck the requested CpuCores exceeds the queue's capability quota. machine model %s, priority: %s, requested: %d, available: %d",
-				resource.MachineModel, resource.Priority, resource.CpuCores, capabilityMachineQuota.CpuCores)
+			zap.S().
+				Errorf("PreCheck the requested CpuCores exceeds the queue's capability quota. machine model %s, priority: %s, requested: %d, available: %d",
+					resource.MachineModel, resource.Priority, resource.CpuCores, capabilityMachineQuota.CpuCores)
 			return false, errors.NewRPCErrorf(codes.QuotaPreCheckFailed, "the requested CpuCores exceeds "+
 				"the queue's capability quota. machine model %s, priority: %s, requested: %d, available: %d",
 				resource.MachineModel, resource.Priority, resource.CpuCores, capabilityMachineQuota.CpuCores)
 		}
 		if resource.HostMemMiB > capabilityMachineQuota.HostMemMiB {
-			zap.S().Errorf("PreCheck the requested HostMemMiB exceeds the queue's capability quota. machine model %s, priority: %s, requested: %d, available: %d",
-				resource.MachineModel, resource.Priority, resource.HostMemMiB, capabilityMachineQuota.HostMemMiB)
+			zap.S().
+				Errorf("PreCheck the requested HostMemMiB exceeds the queue's capability quota. machine model %s, priority: %s, requested: %d, available: %d",
+					resource.MachineModel, resource.Priority, resource.HostMemMiB, capabilityMachineQuota.HostMemMiB)
 			return false, errors.NewRPCErrorf(codes.QuotaPreCheckFailed, "the requested HostMemMiB "+
 				"exceeds the queue's capability quota. machine model %s, priority: %s, requested: %d, available: %d",
 				resource.MachineModel, resource.Priority, resource.HostMemMiB, capabilityMachineQuota.HostMemMiB)
@@ -368,7 +383,6 @@ func (qc *ComputingQuotaCache) PutJobQuota(job *pbcommon.JobQuotaRequestDetail) 
 	}
 
 	err = qc.canBeAllocated(delta, newConsumer.QuotaID, newConsumer.Priority)
-
 	if err != nil {
 		return errors.NewRPCError(codes.QuotaNotEnough, fmt.Sprintf("insufficient quota to start job(%v), err: %v",
 			newConsumer.ConsumerID, err))

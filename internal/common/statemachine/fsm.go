@@ -171,7 +171,6 @@ func (m Machine[E, S]) doTransition(event Event[E, S]) error {
 
 	return fmt.Errorf("invalid enter state<%v>, event type<%v> for %T ID<%v>",
 		enterState, eventType, stater, ID)
-
 }
 
 // Transition attempts to move the Subject to the Goal state.

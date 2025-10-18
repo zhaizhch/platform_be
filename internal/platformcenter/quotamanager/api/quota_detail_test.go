@@ -201,7 +201,6 @@ func (suite *QuotaDetailSuite) TestDeepCopy() {
 	suite.Equal(original.OwnerType, now.OwnerType)
 	suite.Equal(original.OrganizationID, now.OrganizationID)
 	suite.Equal(original.ProjectID, now.ProjectID)
-
 }
 
 func (suite *QuotaDetailSuite) TestHasEnoughResource() {
@@ -275,7 +274,6 @@ func (suite *QuotaDetailSuite) TestHasEnoughResource() {
 	ok, e = qd.HasEnoughResource(request)
 	suite.True(ok)
 	suite.Nil(e)
-
 }
 
 func (suite *QuotaDetailSuite) TestIsEqual() {
@@ -352,12 +350,11 @@ func (suite *QuotaDetailSuite) TestPbQuotaItemToQuotaDetail() {
 	suite.Equal(int32(8), detail.CpuCores)
 	suite.Equal("A100", detail.MachineModel)
 	suite.Equal("high", detail.Priority)
-
 }
 
 func (suite *QuotaDetailSuite) TestPbQuotaItemsToQuotaDetails() {
 	quotaItems := []*pbcommon.ComputingQuotaItem{
-		&pbcommon.ComputingQuotaItem{
+		{
 			ComputingResourceSpec: &pbcommon.ComputingResourceSpec{
 				MachineModel:     "A100",
 				CpuCores:         4,
@@ -365,7 +362,7 @@ func (suite *QuotaDetailSuite) TestPbQuotaItemsToQuotaDetails() {
 				AcceleratorCount: 2,
 			},
 		},
-		&pbcommon.ComputingQuotaItem{
+		{
 			ComputingResourceSpec: &pbcommon.ComputingResourceSpec{
 				MachineModel:     "A100",
 				CpuCores:         2,

@@ -57,8 +57,18 @@ func parseArguments() (args arguments) {
 	flag.StringVar(&args.KubeConfig, "kube-config", "", "k8s cluster configuration")
 
 	flag.BoolVar(&args.FakeK8SClient, "fake-k8s-client", false, "job master with fake k8s client environment")
-	flag.BoolVar(&args.FakeCenterComponentClient, "fake-center-client", false, "job master with fake center client environment")
-	flag.BoolVar(&args.FakeQuotaManagerClient, "fake-qm-client", false, "job master with fake quota manager client environment")
+	flag.BoolVar(
+		&args.FakeCenterComponentClient,
+		"fake-center-client",
+		false,
+		"job master with fake center client environment",
+	)
+	flag.BoolVar(
+		&args.FakeQuotaManagerClient,
+		"fake-qm-client",
+		false,
+		"job master with fake quota manager client environment",
+	)
 	flag.UintVar(&args.WorkerNum, "worker-num", 3, "Worker num of controller")
 
 	flag.DurationVar(&args.SchedulePeriod, "schedule-period", time.Second, "The period between each scheduling cycle")

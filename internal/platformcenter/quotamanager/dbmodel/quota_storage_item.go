@@ -1,12 +1,12 @@
 package dbmodel
 
 import (
-	"gorm.io/gorm"
-
 	api2 "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
+
+	"gorm.io/gorm"
 )
 
 // StorageQuotaQueryParam defines the parameters for querying storage quotas

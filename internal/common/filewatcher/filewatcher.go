@@ -2,9 +2,9 @@ package filewatcher
 
 import (
 	"os"
+	"path/filepath"
 
 	"github.com/fsnotify/fsnotify"
-	"path/filepath"
 )
 
 // FileWatcher is an interface watching the underlying OS file path.

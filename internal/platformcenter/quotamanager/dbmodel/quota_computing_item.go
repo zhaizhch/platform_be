@@ -1,11 +1,11 @@
 package dbmodel
 
 import (
-	"gorm.io/gorm"
-
 	api2 "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
+
+	"gorm.io/gorm"
 )
 
 // BaseQueryParams base parameters for querying quota items
@@ -35,7 +35,10 @@ func (q *quotaAccessor) CreateComputeQuotaItems(db *gorm.DB, quotaItems []*api.Q
 }
 
 // ListComputeQuotaItems defines the method to list computing quota items based on various parameters
-func (q *quotaAccessor) ListComputeQuotaItems(db *gorm.DB, params *QuotaQueryParams) (quotaItems []*api.QuotaComputingItem, err error) {
+func (q *quotaAccessor) ListComputeQuotaItems(
+	db *gorm.DB,
+	params *QuotaQueryParams,
+) (quotaItems []*api.QuotaComputingItem, err error) {
 	query := db.Model(&api.QuotaComputingItem{})
 	if !params.QuotaID.IsEmpty() {
 		query = query.Where("quota_id = ?", params.QuotaID)

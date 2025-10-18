@@ -44,7 +44,7 @@ func ValidateAuth(checkInfo types.CheckTokenInfo) (*types.TokenUser, error) {
 		return tokenUser, nil
 
 	case AuthzAPIKey:
-		//TODO - lxj
+		// TODO - lxj
 	case AuthzUserPass:
 		// CheckUserPass will return formated RPC error
 		return CheckUserPass(iamSrv, splitToken[1])

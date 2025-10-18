@@ -31,7 +31,7 @@ func JWTInit() error {
 	configInstance := config.GetConfig()
 
 	if configInstance.Token.JWTDefaultExpire > 0 {
-		//use config value if defined
+		// use config value if defined
 		TokenValidTimePeriod = time.Second * time.Duration(configInstance.Token.JWTDefaultExpire)
 	}
 
@@ -70,11 +70,11 @@ func GetSignKey(conf *config.AuthConf) string {
 func GetJWT(userId int64, username string, validSeconds int) (string, int64, error) {
 	expire := time.Now().Add(TokenValidTimePeriod)
 	if validSeconds > 0 {
-		//get expire time
+		// get expire time
 		expire = time.Now().Add(time.Second * time.Duration(validSeconds))
 	}
 
-	//the user claims to be included in JWT
+	// the user claims to be included in JWT
 	c := userClaims{
 		userId,
 		username,
@@ -86,7 +86,7 @@ func GetJWT(userId int64, username string, validSeconds int) (string, int64, err
 
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, c)
 
-	//Sign with Key and get the singed token
+	// Sign with Key and get the singed token
 	tokenSigned, err := token.SignedString([]byte(SignKey))
 	if err != nil {
 		return "", 0, err
@@ -96,14 +96,14 @@ func GetJWT(userId int64, username string, validSeconds int) (string, int64, err
 
 // ParseJWT parse the provided JWT token and return the contained user info
 func ParseJWT(jwtToken string) (*types.TokenUser, error) {
-	//validate the signature and parse the claims in token
+	// validate the signature and parse the claims in token
 	token, err := jwt.ParseWithClaims(jwtToken, &userClaims{}, func(token *jwt.Token) (interface{}, error) {
 		return []byte(SignKey), nil
 	})
 	if err != nil {
-		return nil, fmt.Errorf("failed to validate the JWT token, detail: %v", err)
+		return nil, fmt.Errorf("failed to validate the JWT token, detail: %w", err)
 	}
-	//check the token valid or not
+	// check the token valid or not
 	if claims, ok := token.Claims.(*userClaims); ok && token.Valid {
 		return &types.TokenUser{
 			ID:       claims.UserId,

@@ -91,7 +91,8 @@ func TestMachineTransition(t *testing.T) {
 	rules.AddRule(&Rule[EventType, types.State]{
 		Event:     LaunchJob,
 		Originals: []types.State{types.Pending, types.Cancelled},
-		Exits:     []types.State{types.Running}})
+		Exits:     []types.State{types.Running},
+	})
 
 	someThing := Thing{
 		State:     types.Pending,

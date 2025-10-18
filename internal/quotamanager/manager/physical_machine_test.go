@@ -17,7 +17,7 @@ func (suite *QuotaManagerSuite) preparePhysicalMachineData() {
 			MachineModel:            "A100-1",
 			AcceleratorModel:        "A100",
 			AcceleratorCount:        8,
-			CPUCores:                64,
+			CpuCores:                64,
 			HostMemMiB:              512000,
 			DeviceMemoryName:        "GPU_MEM",
 			DeviceMemoryUnit:        40960,
@@ -32,7 +32,7 @@ func (suite *QuotaManagerSuite) preparePhysicalMachineData() {
 			MachineModel:            "V100-1",
 			AcceleratorModel:        "V100",
 			AcceleratorCount:        4,
-			CPUCores:                32,
+			CpuCores:                32,
 			HostMemMiB:              256000,
 			DeviceMemoryName:        "GPU_MEM",
 			DeviceMemoryUnit:        16384,
@@ -48,37 +48,42 @@ func (suite *QuotaManagerSuite) preparePhysicalMachineData() {
 func (suite *QuotaManagerSuite) TestPhysicalMachine() {
 	suite.preparePhysicalMachineData()
 	// 场景一，查询指定机型的物理资源
-	result, err := suite.externalManager.ListPhysicalMachineModel(context.Background(), &pb.ListPhysicalMachineModelRequest{
-		MachineModel: "A100-1",
-	})
+	result, err := suite.externalManager.ListPhysicalMachineModel(
+		context.Background(),
+		&pb.ListPhysicalMachineModelRequest{
+			MachineModel: "A100-1",
+		},
+	)
 	suite.Nil(err)
 	suite.Equal(1, len(result.Items))
 	suite.Equal("A100-1", result.Items[0].ResourceDetail.ResourceSpec.MachineModel)
 	// 场景二，更新物理资源的机器数量
 	err = suite.manager.UpdatePhysicalMachine(context.Background(), &pb.UpdatePhysicalMachineModelRequest{
 		PhysicalMachineModelList: []*pb.UpdatePhysicalMachineDetail{
-			&pb.UpdatePhysicalMachineDetail{
+			{
 				MachineModel: "A100-1",
 				MachineCount: 20,
 			},
 		},
 	})
 	suite.Nil(err)
-	result, err = suite.externalManager.ListPhysicalMachineModel(context.Background(), &pb.ListPhysicalMachineModelRequest{
-		MachineModel: "A100-1",
-	})
+	result, err = suite.externalManager.ListPhysicalMachineModel(
+		context.Background(),
+		&pb.ListPhysicalMachineModelRequest{
+			MachineModel: "A100-1",
+		},
+	)
 	suite.Nil(err)
 	suite.Equal(1, len(result.Items))
 	suite.Equal(int32(20), result.Items[0].MachineCount)
 	// 场景三，更新不存在的物理资源
 	err = suite.manager.UpdatePhysicalMachine(context.Background(), &pb.UpdatePhysicalMachineModelRequest{
 		PhysicalMachineModelList: []*pb.UpdatePhysicalMachineDetail{
-			&pb.UpdatePhysicalMachineDetail{
+			{
 				MachineModel: "A100-2",
 			},
 		},
 	})
 	suite.NotNil(err)
 	suite.Contains(err.Error(), "not exists")
-
 }
