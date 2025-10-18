@@ -42,7 +42,7 @@ func TestUpdateProtobufMessageFieldDynamiclly(t *testing.T) {
 			request := pbcenter.CreateQuotaRequest{
 				Header: &pbcommon.Header{Trace: &pbcommon.Trace{}},
 			}
-			if len(test.originValue) > 0 {
+			if test.originValue != "" {
 				request.Header.Trace = &pbcommon.Trace{Id: test.originValue}
 			}
 			updateMessage(&request, []string{"header", "trace", "id"}, test.setValue)

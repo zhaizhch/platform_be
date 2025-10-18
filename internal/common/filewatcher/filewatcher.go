@@ -1,3 +1,4 @@
+// Package filewatcher provides file system watching functionality.
 package filewatcher
 
 import (
@@ -25,7 +26,7 @@ func NewFileWatcher(path string) (FileWatcher, error) {
 		return nil, err
 	}
 
-	err = filepath.WalkDir(path, func(path string, d os.DirEntry, err error) error {
+	err = filepath.WalkDir(path, func(path string, _ os.DirEntry, err error) error {
 		if err != nil {
 			// 忽略无法访问的目录（如权限问题），继续遍历其他内容
 			return nil

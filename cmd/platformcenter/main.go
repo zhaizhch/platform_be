@@ -35,7 +35,7 @@ func main() {
 	// 配置HTTP header到gRPC请求字段的映射，确保认证信息正确传递
 	opts.ExtractIncomingMetadataFields = server.DefaultExtractIncomingMetadataFields
 
-	platformServer, err := server.NewPlatformServer(opts)
+	platformServer, err := server.NewPlatformServer(&opts)
 	if err != nil {
 		panic(err)
 	}

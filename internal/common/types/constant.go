@@ -1,3 +1,6 @@
+// Package types defines the types for the common use.
+//
+//nolint:revive // types is a meaningful package name for type definitions
 package types
 
 import (
@@ -184,10 +187,14 @@ const (
 type OwnerType int32
 
 const (
-	OwnerTypeUser         OwnerType = iota + 1 // 用户
-	OwnerTypeProject                           // 项目
-	OwnerTypeOrganization                      // 组织
-	OwnerTypePlatform                          // 平台
+	// OwnerTypeUser represents user owner type
+	OwnerTypeUser OwnerType = iota + 1 // 用户
+	// OwnerTypeProject represents project owner type
+	OwnerTypeProject // 项目
+	// OwnerTypeOrganization represents organization owner type
+	OwnerTypeOrganization // 组织
+	// OwnerTypePlatform represents platform owner type
+	OwnerTypePlatform // 平台
 )
 
 // OwnerTypeStringMap 所有者类型到字符串的映射

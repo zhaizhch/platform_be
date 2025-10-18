@@ -1,3 +1,4 @@
+// Package client provides Kubernetes client configuration utilities.
 package client
 
 import (
@@ -21,11 +22,11 @@ type ResourceClientOptions struct {
 }
 
 // BuildConfig builds kube rest config with the given options.
-func BuildConfig(opt ResourceClientOptions) (*rest.Config, error) {
+func BuildConfig(opt *ResourceClientOptions) (*rest.Config, error) {
 	var cfg *rest.Config
 	var err error
 
-	if len(opt.Master) == 0 && len(opt.KubeConfig) == 0 {
+	if opt.Master == "" && opt.KubeConfig == "" {
 		cfg, err = rest.InClusterConfig()
 	} else {
 		cfg, err = clientcmd.BuildConfigFromFlags(opt.Master, opt.KubeConfig)

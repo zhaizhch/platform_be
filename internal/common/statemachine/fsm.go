@@ -1,3 +1,4 @@
+// Package statemachine provides a finite state machine implementation.
 package statemachine
 
 import (
@@ -8,10 +9,12 @@ import (
 	"go.uber.org/zap"
 )
 
+// EventTypeInterface is the interface for the event type.
 type EventTypeInterface interface {
 	~int32 | ~string | ~int
 }
 
+// StateInterface is the interface for the state type.
 type StateInterface interface {
 	~int32 | ~string | ~int
 }

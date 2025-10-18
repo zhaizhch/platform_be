@@ -14,6 +14,7 @@ import (
 
 var iamSrv service.IAMService
 
+// Init initializes the authentication module with database connection.
 func Init(db *gorm.DB) error {
 	if err := auth.JWTInit(); err != nil {
 		return err

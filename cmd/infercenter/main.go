@@ -143,7 +143,7 @@ func createConnectionOrDie(copts *client.ResourceClientOptions) *grpc.ClientConn
 		platformConn, err = grpc.NewClient(
 			copts.CenterEndpoint,
 			append(
-				grpcdial.GrpcDialOptions(grpcdial.SetGrpcDialOptionParams(timeout.InfinityTimeout)),
+				grpcdial.Options(grpcdial.SetOptionParams(timeout.InfinityTimeout)),
 				grpc.WithDefaultServiceConfig(svcConfig),
 			)...,
 		)
@@ -191,7 +191,7 @@ func main() {
 	}
 	platformConn := createConnectionOrDie(opts.ResourceClientOptions)
 
-	infercenter, err := server.NewPlatformServer(opts)
+	infercenter, err := server.NewPlatformServer(&opts)
 	if err != nil {
 		panic(err)
 	}

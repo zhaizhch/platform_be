@@ -1,3 +1,4 @@
+// Package errors provides the RPC error definitions.
 package errors
 
 import (
@@ -53,12 +54,14 @@ func IsRPCError(err error) bool {
 	return errors.As(err, &rpcErr) && rpcErr != nil
 }
 
+// AsRPCError convert the error to RPCError
 func AsRPCError(err error) *RPCError {
 	var rpcErr *RPCError
 	errors.As(err, &rpcErr)
 	return rpcErr
 }
 
+// ErrorCode get the error code from the error
 func ErrorCode(err error) *codes.ErrorCode {
 	var rpcErr *RPCError
 	errors.As(err, &rpcErr)

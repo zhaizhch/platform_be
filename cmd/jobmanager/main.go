@@ -125,7 +125,7 @@ func main() {
 		Burst:          100,
 	}
 
-	srv, err := server.NewPlatformServer(opts)
+	srv, err := server.NewPlatformServer(&opts)
 	if err != nil {
 		zap.S().Panic(err)
 	}
@@ -156,7 +156,7 @@ func createConnectionOrDie(arg arguments) (*grpc.ClientConn, *grpc.ClientConn) {
 	} else {
 		platformConn, err = grpc.NewClient(
 			arg.CenterEndpoint,
-			grpcdial.GrpcDialOptions(grpcdial.SetGrpcDialOptionParams(timeout.InfinityTimeout))...)
+			grpcdial.Options(grpcdial.SetOptionParams(timeout.InfinityTimeout))...)
 		if err != nil {
 			zap.S().Panic("failed to connect to center(%s): %v",
 				arg.CenterEndpoint, err)
@@ -168,7 +168,7 @@ func createConnectionOrDie(arg arguments) (*grpc.ClientConn, *grpc.ClientConn) {
 	} else {
 		qmConn, err = grpc.NewClient(
 			arg.QuotaManagerEndpoint,
-			grpcdial.GrpcDialOptions(grpcdial.SetGrpcDialOptionParams(timeout.InfinityTimeout))...)
+			grpcdial.Options(grpcdial.SetOptionParams(timeout.InfinityTimeout))...)
 		if err != nil {
 			zap.S().Panic("failed to connect to internal quota manager(%s): %v",
 				arg.QuotaManagerEndpoint, err)

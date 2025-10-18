@@ -1,3 +1,4 @@
+// Package errorhandling provides error handling interceptors for gRPC services.
 package errorhandling
 
 import (

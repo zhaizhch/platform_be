@@ -38,12 +38,14 @@ func (frc *FakeResourceClient) GetKubeClient() kubernetes.Interface {
 	return nil
 }
 
+// GetVolcanoClient get volcano client
 func (frc *FakeResourceClient) GetVolcanoClient() vcclientset.Interface {
 	return nil
 }
 
 // CreateQueue create volcano queue
 func (frc *FakeResourceClient) CreateQueue(ctx context.Context, queueSpec *VolcanoQueueSpec) error {
+	_, _ = ctx, queueSpec
 	return nil
 }
 
@@ -59,16 +61,19 @@ func (frc *FakeResourceClient) UpdateQueueResources(
 	updatedDeserved *ResourceSpec,
 	updatedCapability *ResourceSpec,
 ) error {
+	_, _, _, _ = ctx, queueName, updatedDeserved, updatedCapability
 	return nil
 }
 
 // UpdateQueue update a volcano queue
-func (frc *FakeResourceClient) UpdateQueue(ctx context.Context, queue *v1beta1.Queue) error { //nolint // fake func
+func (frc *FakeResourceClient) UpdateQueue(ctx context.Context, queue *v1beta1.Queue) error {
+	_, _ = ctx, queue
 	return nil
 }
 
 // DeleteQueue delete a volcano queue
 func (frc *FakeResourceClient) DeleteQueue(ctx context.Context, queueName string, failOnNotExist bool) error {
+	_, _, _ = ctx, queueName, failOnNotExist
 	return nil
 }
 
@@ -78,9 +83,7 @@ func (frc *FakeResourceClient) GetQueue(
 	queueName string,
 	failOnNotExist bool,
 ) (*v1beta1.Queue, error) {
-	_ = ctx
-	_ = queueName
-	_ = failOnNotExist
+	_, _, _ = ctx, queueName, failOnNotExist
 	return &v1beta1.Queue{}, nil
 }
 

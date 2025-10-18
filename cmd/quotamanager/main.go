@@ -90,7 +90,7 @@ func main() {
 		FakeCenter:     args.FakeCenterComponentClient,
 	}
 
-	quotaServer, err := server.NewPlatformServer(opts)
+	quotaServer, err := server.NewPlatformServer(&opts)
 	if err != nil {
 		panic(err)
 	}
@@ -103,7 +103,7 @@ func main() {
 	}
 
 	conn, err := grpc.NewClient(args.CenterEndpoint,
-		grpcdial.GrpcDialOptions(grpcdial.SetGrpcDialOptionParams(timeout.InfinityTimeout))...)
+		grpcdial.Options(grpcdial.SetOptionParams(timeout.InfinityTimeout))...)
 	zap.S().Debugf("grpc client created: grpc center endpoint: %s", args.CenterEndpoint)
 	if err != nil {
 		zap.S().Panicf("Failed to create grpc client: %v", err)
@@ -119,7 +119,7 @@ func main() {
 
 	conn, err = grpc.NewClient(
 		"localhost:"+strconv.Itoa(args.ServicePort),
-		grpcdial.GrpcDialOptions(grpcdial.SetGrpcDialOptionParams(timeout.InfinityTimeout))...)
+		grpcdial.Options(grpcdial.SetOptionParams(timeout.InfinityTimeout))...)
 	if err != nil {
 		zap.S().Panic("failed to connect to internal quota manager controller with port %s: %v",
 			args.ServicePort, err)

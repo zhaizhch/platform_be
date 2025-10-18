@@ -1,3 +1,4 @@
+// Package accesslogging provides a function to extract fields from request.
 package accesslogging
 
 import (
@@ -5,11 +6,13 @@ import (
 )
 
 // ExtractFields extract fields from request
-func ExtractFields(fullMethod string, req interface{}) map[string]interface{} {
+func ExtractFields(_ string, req interface{}) map[string]interface{} {
 	fields := make(map[string]interface{})
-	if getter, ok := req.(interface { // extractor for platform
+
+	switch getter := req.(type) {
+	case interface { // extractor for Header
 		GetHeader() *common.Header
-	}); ok {
+	}:
 		header := getter.GetHeader()
 		if header == nil {
 			return fields
@@ -17,13 +20,14 @@ func ExtractFields(fullMethod string, req interface{}) map[string]interface{} {
 		if trace := header.Trace; trace != nil {
 			fields["trace.id"] = trace.Id
 		}
-	} else if getter, ok := req.(interface { // extractor for demo
+	case interface { // extractor for Trace
 		GetTrace() *common.Trace
-	}); ok {
+	}:
 		trace := getter.GetTrace()
 		if trace != nil {
 			fields["trace.id"] = trace.Id
 		}
 	}
+
 	return fields
 }

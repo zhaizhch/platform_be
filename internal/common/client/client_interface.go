@@ -54,7 +54,7 @@ func NewResourceClientOrDie(clientOpt *ResourceClientOptions) ResourceClientOper
 		rc = &FakeResourceClient{}
 		zap.S().Infof("Initialize fake client")
 	} else {
-		cfg, err := BuildConfig(*clientOpt)
+		cfg, err := BuildConfig(clientOpt)
 		if err != nil {
 			zap.S().Panic(err)
 		}

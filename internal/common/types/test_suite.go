@@ -3,7 +3,7 @@
 package types
 
 import (
-	_ "github.com/ncruces/go-sqlite3/embed"
+	_ "github.com/ncruces/go-sqlite3/embed" // import sqlite3 driver
 
 	sqlite "github.com/ncruces/go-sqlite3/gormlite"
 	"github.com/stretchr/testify/suite"
@@ -56,6 +56,7 @@ func (suite *DatabaseSuite) SetupTest() {
 func (suite *DatabaseSuite) TearDownSuite() {
 }
 
+// DB returns the database instance
 func (suite *DatabaseSuite) DB() *gorm.DB {
 	return suite.db
 }

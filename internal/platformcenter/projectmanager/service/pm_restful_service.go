@@ -44,7 +44,7 @@ type PlatformPMService struct {
 func NewPlatformPMService(pmcEndpoint string, components components.PlatformComponents) (*PlatformPMService, error) {
 	conn, err := grpc.NewClient(
 		pmcEndpoint,
-		grpcdial.GrpcDialOptions(grpcdial.SetGrpcDialOptionParams(timeout.InfinityTimeout))...)
+		grpcdial.Options(grpcdial.SetOptionParams(timeout.InfinityTimeout))...)
 	if err != nil {
 		return nil, errorrpc.NewRPCErrorf(codes.ConnectError,
 			"project manager controller service connect err: %v, endpoint: %v", err, pmcEndpoint)

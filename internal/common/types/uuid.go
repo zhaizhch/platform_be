@@ -8,9 +8,10 @@ import (
 	"gorm.io/gorm/schema"
 )
 
-// UUID is the primary key for database table
 type (
-	UUID     uuid.UUID
+	// UUID is the primary key for database table
+	UUID uuid.UUID
+	// UUIDList represents a list of UUIDs
 	UUIDList []UUID
 )
 
@@ -70,7 +71,7 @@ func MustParseUUIDList(s []string) (ids []UUID) {
 
 // MustParseUUIDContainEmptyStr if str is "", return UUID, else MustParseUUID
 func MustParseUUIDContainEmptyStr(s string) (id UUID) {
-	if len(s) == 0 {
+	if s == "" {
 		return UUID{}
 	}
 	return MustParseUUID(s)
@@ -131,7 +132,7 @@ func (id UUID) String() string {
 }
 
 // GormDBDataType returns database data type to gorm
-func (id UUID) GormDBDataType(db *gorm.DB, field *schema.Field) string {
+func (id UUID) GormDBDataType(_ *gorm.DB, _ *schema.Field) string {
 	return "binary(16)"
 }
 
@@ -143,6 +144,7 @@ func (list UUIDList) StringList() (s []string) {
 	return s
 }
 
+// Contain checks if the UUID list contains the given UUID
 func (list UUIDList) Contain(id UUID) bool {
 	for _, uid := range list {
 		if uid == id {

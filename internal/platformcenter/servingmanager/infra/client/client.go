@@ -134,7 +134,7 @@ func (c *realExternalClient) doReconnect() {
 	// 建立新连接
 	conn, err := grpc.NewClient(
 		c.qmEndpoint,
-		grpcdial.GrpcDialOptions(grpcdial.SetGrpcDialOptionParams(timeout.InfinityTimeout))...)
+		grpcdial.Options(grpcdial.SetOptionParams(timeout.InfinityTimeout))...)
 	if err != nil {
 		zap.S().Errorf("failed to connect to quota manager(%s): %v", c.qmEndpoint, err)
 		return

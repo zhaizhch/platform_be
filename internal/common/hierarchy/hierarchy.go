@@ -1,3 +1,4 @@
+// Package hierarchy provides the hierarchy for the storage.
 package hierarchy
 
 import (
@@ -9,18 +10,26 @@ import (
 )
 
 const (
-	PUBLIC    = "public"
-	SHARE     = "share"
+	// PUBLIC represents the public directory name
+	PUBLIC = "public"
+	// SHARE represents the share directory name
+	SHARE = "share"
+	// WORKSPACE represents the workspace directory name
 	WORKSPACE = "workspace"
 )
 
+// DirectoryType represents the type of directory in the storage hierarchy
 type DirectoryType string
 
 const (
-	PlatformShare     DirectoryType = "platform_share"     // 平台共享目录
+	// PlatformShare represents platform shared directory
+	PlatformShare DirectoryType = "platform_share" // 平台共享目录
+	// OrganizationShare represents organization shared directory
 	OrganizationShare DirectoryType = "organization_share" // 组织共享目录
-	ProjectShare      DirectoryType = "project_share"      // 项目共享目录
-	User              DirectoryType = "user"               // 用户目录
+	// ProjectShare represents project shared directory
+	ProjectShare DirectoryType = "project_share" // 项目共享目录
+	// User represents user directory
+	User DirectoryType = "user" // 用户目录
 	// TODO: 其他类型目录 eg： datasets, models, personal, etc.
 )
 
@@ -86,11 +95,11 @@ func GenerateContainerPath(directoryType DirectoryType, userName string) string 
 	sep := string(filepath.Separator)
 	switch directoryType {
 	case PlatformShare:
-		return filepath.Join(sep, WORKSPACE, SHARE, string(api2.Platform))
+		return filepath.Join(sep, WORKSPACE, SHARE, api2.Platform)
 	case OrganizationShare:
-		return filepath.Join(sep, WORKSPACE, SHARE, string(api2.Organization))
+		return filepath.Join(sep, WORKSPACE, SHARE, api2.Organization)
 	case ProjectShare:
-		return filepath.Join(sep, WORKSPACE, SHARE, string(api2.Project))
+		return filepath.Join(sep, WORKSPACE, SHARE, api2.Project)
 	case User:
 		return filepath.Join(sep, WORKSPACE, userName)
 	}

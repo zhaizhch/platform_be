@@ -14,8 +14,8 @@ import (
 // HTTPStatusConverterFunc convert a app error code into HTTP error code.
 type HTTPStatusConverterFunc func(code string) (httpStatus int)
 
-// extractMetaFromHeader: extract rpc metadata from http headers
-func (s *platformCommonServer) extractMetaFromHeader(ctx context.Context, request *http.Request) metadata.MD {
+// extractMetaFromHeader extracts rpc metadata from http headers.
+func (s *platformCommonServer) extractMetaFromHeader(_ context.Context, request *http.Request) metadata.MD {
 	keptMeta := make(map[string]string)
 	if s.extractIncomingHTTPHeaderFields != nil {
 		for source, target := range s.extractIncomingHTTPHeaderFields {
@@ -34,7 +34,7 @@ func (s *platformCommonServer) extractMetaFromHeader(ctx context.Context, reques
 	return metadata.New(keptMeta)
 }
 
-// exportMetaToHeader: export rpc metadata to http header
+// exportMetaToHeader exports rpc metadata to http header.
 func (s *platformCommonServer) exportMetaToHeader(key string) (string, bool) {
 	if target, exists := s.exportOutgoingMetadataFields[key]; exists {
 		return target, true
@@ -42,7 +42,7 @@ func (s *platformCommonServer) exportMetaToHeader(key string) (string, bool) {
 	return key, false // ignore
 }
 
-// handleHttpError: expose customized http status
+// handleHttpError exposes customized http status.
 func (s *platformCommonServer) handleHTTPError(
 	ctx context.Context,
 	mux *runtime.ServeMux,
@@ -68,7 +68,7 @@ func (s *platformCommonServer) handleHTTPError(
 }
 
 /*
-	 writeHttpResponse: write error response
+	 writeHttpResponse writes error response
 	 example:
 	 	```
 		HTTP/1.1 400 Bad Request

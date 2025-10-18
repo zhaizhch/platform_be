@@ -1,3 +1,4 @@
+// Package recovery provides panic recovery interceptors for gRPC services.
 package recovery
 
 import (
@@ -18,7 +19,7 @@ import (
 // UnaryServerInterceptor returns a new unary server interceptor for panic recovery.
 func UnaryServerInterceptor(log *zap.SugaredLogger, printStackTrace bool) grpc.UnaryServerInterceptor {
 	recoveryHandlerFunc := BuildRecoveryHandlerFunc(log)
-	return func(ctx context.Context, req interface{}, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (_ interface{}, err error) {
+	return func(ctx context.Context, req interface{}, _ *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (_ interface{}, err error) {
 		panicked := true // to avoid `panic(nil)` which will return nil when recover
 
 		defer func() {
@@ -39,6 +40,7 @@ func UnaryServerInterceptor(log *zap.SugaredLogger, printStackTrace bool) grpc.U
 	}
 }
 
+// BuildRecoveryHandlerFunc creates a recovery handler function for panic recovery.
 func BuildRecoveryHandlerFunc(log *zap.SugaredLogger) grpc_recovery.RecoveryHandlerFuncContext {
 	return func(ctx context.Context, p interface{}) (err error) {
 		log.With(ctxzap.Extract(ctx)).Errorf("panic recovered: %v", p)

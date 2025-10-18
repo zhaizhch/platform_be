@@ -1,3 +1,4 @@
+// Package retryhandler provides a retry mechanism for handling failed operations.
 package retryhandler
 
 import (
@@ -5,6 +6,7 @@ import (
 	"time"
 )
 
+// Apply creates a new retry configuration with the given function and options.
 func Apply(retryableFunc RetryableFunc, opts ...Option) *Config {
 	// default
 	config := newDefaultRetryConfig()
@@ -20,7 +22,7 @@ func Apply(retryableFunc RetryableFunc, opts ...Option) *Config {
 func newDefaultRetryConfig() *Config {
 	return &Config{
 		attempts:     10,
-		onRetry:      func(n int, err error) {},
+		onRetry:      func(_ int, _ error) {},
 		retryIf:      IsRecoverable,
 		afterFail:    func() error { return nil },
 		key:          time.Now().String(),

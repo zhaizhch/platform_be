@@ -33,7 +33,7 @@ func NewService(
 ) (server.PlatformServiceWithGateway, error) {
 	jmConn, err := grpc.NewClient(
 		jmEndpoint,
-		grpcdial.GrpcDialOptions(grpcdial.SetGrpcDialOptionParams(timeout.InfinityTimeout))...)
+		grpcdial.Options(grpcdial.SetOptionParams(timeout.InfinityTimeout))...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to connect to internal job-manager(%s): %w", jmEndpoint, err)
 	}

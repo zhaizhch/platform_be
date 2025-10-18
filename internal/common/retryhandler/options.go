@@ -19,6 +19,7 @@ type BeforeExecFunc func()
 // AfterSucceedFunc func()error
 type AfterSucceedFunc func()
 
+// Config represents the configuration for a retry operation.
 type Config struct {
 	attempts      int
 	onRetry       OnRetryFunc
@@ -34,7 +35,7 @@ type Config struct {
 // Option represents an option for retry.
 type Option func(*Config)
 
-func emptyOption(c *Config) {}
+func emptyOption(_ *Config) {}
 
 // Attempts set count of retry. Setting to 0 will retry until the retried function succeeds.
 // default is 10
@@ -99,6 +100,7 @@ func RetryIf(retryIf RetryIfFunc) Option {
 	}
 }
 
+// AfterFail sets the callback function to be called after a retry operation fails.
 func AfterFail(afterFail AfterFailFunc) Option {
 	if afterFail == nil {
 		return emptyOption
@@ -108,6 +110,7 @@ func AfterFail(afterFail AfterFailFunc) Option {
 	}
 }
 
+// AfterSucceed sets the callback function to be called after a retry operation succeeds.
 func AfterSucceed(afterSucceed AfterSucceedFunc) Option {
 	if afterSucceed == nil {
 		return emptyOption
@@ -117,6 +120,7 @@ func AfterSucceed(afterSucceed AfterSucceedFunc) Option {
 	}
 }
 
+// BeforeExec sets the callback function to be called before executing a retry operation.
 func BeforeExec(beforeExec BeforeExecFunc) Option {
 	if beforeExec == nil {
 		return emptyOption
@@ -126,12 +130,14 @@ func BeforeExec(beforeExec BeforeExecFunc) Option {
 	}
 }
 
+// Key sets the unique key for the retry operation.
 func Key(key string) Option {
 	return func(c *Config) {
 		c.key = key
 	}
 }
 
+// Type sets the retry type for the operation.
 func Type(t RetryType) Option {
 	return func(c *Config) {
 		c.retryType = t

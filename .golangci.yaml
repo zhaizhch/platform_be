@@ -60,6 +60,7 @@ linters:
       disabled-checks:
         - ifElseChain
         - octalLiteral
+        - unnamedResult
     gocyclo:
       min-complexity: 15 # 保持15作为平衡点，可根据团队反馈调整
     nolintlint:
@@ -71,24 +72,30 @@ linters:
 
   exclusions:
     rules:
-      - path: '(.+)_test\.go'
+      - path: '(.+)_test\.go|(.+)_mock\.go|fake_.*\.go'
         linters:
-          - gosec     # 测试代码中允许存在一些不安全的写法（如写死的key）
-          - funlen    # 测试函数可能会很长
-          - gomnd     # 测试中经常使用 magic number
-          - goconst   # 测试中的字符串无需强制为常量
-          - bodyclose # 测试中的 http response body 可能无需关闭
-          - errcheck  # 测试中可以忽略某些错误
+          - gosec     # 测试/fake/mock代码中允许存在一些不安全的写法（如写死的key）
+          - funlen    # 测试/fake/mock函数可能会很长
+          - gomnd     # 测试/fake/mock中经常使用 magic number
+          - goconst   # 测试/fake/mock中的字符串无需强制为常量
+          - bodyclose # 测试/fake/mock中的 http response body 可能无需关闭
+          - errcheck  # 测试/fake/mock中可以忽略某些错误
           - golines
           - dupl
           - gocyclo
+      - path: 'internal/common/types/test_.*\.go'
+        linters:
+          - revive
+        text: 'var-naming: avoid meaningless package names'
+      - path: 'internal/common/codes/.*\.go'
+        linters:
+          - dupl      # 错误代码定义文件允许重复代码模式
 
     paths:
       - vendor/
       - testdata/
       - ".*\\.gen\\.go$"
       - "zz_generated.*\\.go$"
-      #- ".*_test\\.go$"
 
     presets:
       - legacy
