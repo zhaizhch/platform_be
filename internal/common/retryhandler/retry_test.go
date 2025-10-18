@@ -12,7 +12,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/wait"
 )
 
-func TestRetry(t *testing.T) {
+func TestRetry(_ *testing.T) {
 	_ = GetInstance().Initialize(&framework.ControllerOption{})
 	GetInstance().Run(wait.NeverStop)
 	wg := sync.WaitGroup{}
@@ -40,7 +40,7 @@ func TestRetry(t *testing.T) {
 	wg.Wait()
 }
 
-func TestDefaultRetry(t *testing.T) {
+func TestDefaultRetry(_ *testing.T) {
 	_ = GetInstance().Initialize(&framework.ControllerOption{})
 	GetInstance().Run(wait.NeverStop)
 	AddReq(Apply(func() error {
@@ -72,7 +72,7 @@ func (r *Retry) GreaterThanTen() error {
 	return nil
 }
 
-func TestStructRetry(t *testing.T) {
+func TestStructRetry(_ *testing.T) {
 	_ = GetInstance().Initialize(&framework.ControllerOption{})
 	GetInstance().Run(wait.NeverStop)
 	r := Retry{c: Calc{a: 1, b: 2}}
@@ -87,7 +87,7 @@ func TestStructRetry(t *testing.T) {
 		RetryIf(func(err error) bool {
 			return err != nil
 		}),
-		OnRetry(func(attempt int, err error) {
+		OnRetry(func(_ int, _ error) {
 			r.c.b *= 2
 			r.c.a *= 2
 			wg.Done()
@@ -105,7 +105,7 @@ func TestStructRetry(t *testing.T) {
 	wg.Wait()
 }
 
-func TestIsNotRetryErr(t *testing.T) {
+func TestIsNotRetryErr(_ *testing.T) {
 	_ = GetInstance().Initialize(&framework.ControllerOption{})
 	GetInstance().Run(wait.NeverStop)
 	wg := sync.WaitGroup{}
@@ -120,9 +120,9 @@ func TestIsNotRetryErr(t *testing.T) {
 		RetryIf(func(err error) bool {
 			return !strings.Contains(err.Error(), "connect")
 		}),
-		OnRetry(func(attempt int, err error) {
+		OnRetry(func(_ int, err error) {
 			defer wg.Done()
-			fmt.Printf("Attempt %d failed: %s\n", attempt, err)
+			fmt.Printf("Attempt failed: %s\n", err)
 		}),
 		AfterFail(func() error {
 			defer wg.Done()

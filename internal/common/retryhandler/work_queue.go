@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/controller/framework"
+	"gitlab.bjuci.io/platform-be/internal/common/util"
 
 	"go.uber.org/zap"
 	"golang.org/x/time/rate"
@@ -43,7 +44,8 @@ func (eh *RetryHandler) Name() string {
 
 var once sync.Once
 
-func (eh *RetryHandler) DoInitialize(opt *framework.ControllerOption) {
+// DoInitialize initializes the retry handler with the given controller options.
+func (eh *RetryHandler) DoInitialize(_ *framework.ControllerOption) {
 	eh.workerCount = defaultWorkerCount
 	eh.queueList = make([]workqueue.TypedRateLimitingInterface[*Config], eh.workerCount)
 	for i := 0; i < eh.workerCount; i++ {
@@ -99,37 +101,48 @@ func (eh *RetryHandler) processNextReq(count int) bool {
 	c.beforeExec()
 	err := c.retryableFunc()
 	if err != nil {
-		if !c.retryIf(err) {
-			zap.S().Errorf("Fail to handle %+v(%+v), and err isn't retryable. err: %v", c.retryType, c.key, err)
-			err = c.afterFail()
-			if err != nil {
-				zap.S().Errorf("Call back faild for %+v(%+v), err: %v", c.retryType, c.key, err)
-			}
-			queue.Forget(c)
-			return true
-		}
-		zap.S().Errorf("Fail to handle %+v(%+v), err: %v", c.retryType, c.key, err)
-		c.onRetry(queue.NumRequeues(c), err)
-		if c.attempts <= 0 || queue.NumRequeues(c) < c.attempts-1 {
-			zap.S().Infof("Requeue %v(%v), attempt: %v", c.retryType, c.key, queue.NumRequeues(c))
-			queue.AddRateLimited(c)
-			return true
-		} else {
-			zap.S().Infof("Beyond max_retry_count for %+v(%+v), start fail callback...", c.retryType, c.key)
-			err = c.afterFail()
-			if err != nil {
-				zap.S().Errorf("Call back faild for %+v(%+v), err: %v", c.retryType, c.key, err)
-			}
-		}
-	} else {
-		c.afterSucceed()
-		zap.S().Infof("Success handle retry item %+v(%+v)", c.retryType, c.key)
+		eh.handleRetryError(c, queue, err)
+		return true
 	}
+
+	c.afterSucceed()
+	zap.S().Infof("Success handle retry item %+v(%+v)", c.retryType, c.key)
 
 	// If no error, forget it.
 	queue.Forget(c)
 
 	return true
+}
+
+func (eh *RetryHandler) handleRetryError(
+	c *Config,
+	queue workqueue.TypedRateLimitingInterface[*Config],
+	err error,
+) {
+	if !c.retryIf(err) {
+		zap.S().Errorf("Fail to handle %+v(%+v), and err isn't retryable. err: %v", c.retryType, c.key, err)
+		err = c.afterFail()
+		if err != nil {
+			zap.S().Errorf("Call back faild for %+v(%+v), err: %v", c.retryType, c.key, err)
+		}
+		queue.Forget(c)
+		return
+	}
+
+	zap.S().Errorf("Fail to handle %+v(%+v), err: %v", c.retryType, c.key, err)
+	c.onRetry(queue.NumRequeues(c), err)
+	if c.attempts <= 0 || queue.NumRequeues(c) < c.attempts-1 {
+		zap.S().Infof("Requeue %v(%v), attempt: %v", c.retryType, c.key, queue.NumRequeues(c))
+		queue.AddRateLimited(c)
+		return
+	}
+
+	zap.S().Infof("Beyond max_retry_count for %+v(%+v), start fail callback...", c.retryType, c.key)
+	err = c.afterFail()
+	if err != nil {
+		zap.S().Errorf("Call back faild for %+v(%+v), err: %v", c.retryType, c.key, err)
+	}
+	queue.Forget(c)
 }
 
 func (eh *RetryHandler) getWorkerQueue(key string) workqueue.TypedRateLimitingInterface[*Config] {
@@ -144,7 +157,8 @@ func (eh *RetryHandler) getWorkerQueue(key string) workqueue.TypedRateLimitingIn
 
 	val = hashVal.Sum32()
 
-	queue := eh.queueList[val%uint32(eh.workerCount)]
+	queueCount := util.SafeIntToUint32(len(eh.queueList))
+	queue := eh.queueList[val%queueCount]
 
 	return queue
 }
