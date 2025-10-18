@@ -1,3 +1,4 @@
+// Package authn provides authentication interceptors for gRPC services.
 package authn
 
 import (
@@ -60,7 +61,7 @@ func UnaryServerInterceptor(log *zap.SugaredLogger, authFunc AuthFunc) grpc.Unar
 		}
 
 		token := header.GetToken()
-		if len(token) == 0 {
+		if token == "" {
 			return nil, errors.NewRPCErrorf(codes.Unauthenticated, "request.header.token is required")
 		}
 		// auth

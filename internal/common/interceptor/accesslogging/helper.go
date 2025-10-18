@@ -17,6 +17,6 @@ func DurationToField(duration time.Duration) zapcore.Field {
 }
 
 // ServerPayloadLoggingDecider decides whether to log the server-side request/response payloads
-func ServerPayloadLoggingDecider(ctx context.Context, fullMethodName string, servingObject interface{}) bool {
+func ServerPayloadLoggingDecider(_ context.Context, _ string, _ interface{}) bool {
 	return true
 }

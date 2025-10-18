@@ -5,6 +5,7 @@ import (
 	"strconv"
 )
 
+// GetValidSeconds converts a time string (e.g., "30m", "2h", "1d") to seconds.
 func GetValidSeconds(validTime string) (int, error) {
 	validSeconds := 0
 	endChar := validTime[len(validTime)-1]
@@ -14,17 +15,11 @@ func GetValidSeconds(validTime string) (int, error) {
 	}
 
 	switch endChar {
-	case 'd':
-		fallthrough
-	case 'D':
+	case 'd', 'D':
 		validSeconds = number * 60 * 60 * 24
-	case 'h':
-		fallthrough
-	case 'H':
+	case 'h', 'H':
 		validSeconds = number * 60 * 60
-	case 'm':
-		fallthrough
-	case 'M':
+	case 'm', 'M':
 		validSeconds = number * 60
 	default:
 		return 0, errors.New("invalid format for valid time")

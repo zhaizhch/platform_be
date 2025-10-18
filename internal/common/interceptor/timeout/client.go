@@ -1,3 +1,4 @@
+// Package timeout provides timeout interceptors for gRPC services.
 package timeout
 
 import (

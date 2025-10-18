@@ -1,3 +1,4 @@
+// Package metadata2pb provides interceptors for converting gRPC metadata to protobuf message fields.
 package metadata2pb
 
 import (
@@ -27,37 +28,7 @@ func updateMessage(req interface{}, fields []string, value string) {
 			return
 		}
 		if i == len(fields)-1 {
-			// Only string and int types are supported
-			if fieldDesc.Kind() != protoreflect.StringKind && fieldDesc.Kind() != protoreflect.Int32Kind &&
-				fieldDesc.Kind() != protoreflect.BoolKind {
-				zap.S().Error("fields is NOT string, bool or int types, request was dropped")
-				continue
-			}
-			if len(value) > 0 {
-				var reflectValue protoreflect.Value
-
-				switch fieldDesc.Kind() {
-				case protoreflect.StringKind:
-					reflectValue = protoreflect.ValueOfString(value)
-
-				case protoreflect.Int32Kind:
-					// 将字符串转换为 int32
-					intValue, err := strconv.ParseInt(value, 10, 32)
-					if err != nil {
-						zap.S().Errorf("Failed to convert value '%s' to int for field %s: %v", value, fieldName, err)
-						continue
-					}
-					reflectValue = protoreflect.ValueOfInt32(int32(intValue))
-				case protoreflect.BoolKind:
-					boolValue, err := strconv.ParseBool(value)
-					if err != nil {
-						zap.S().Errorf("Failed to convert value '%s' to bool for field %s: %v", value, fieldName, err)
-						continue
-					}
-					reflectValue = protoreflect.ValueOfBool(boolValue)
-				}
-				currMessage.Set(fieldDesc, reflectValue)
-			}
+			setFieldValue(currMessage, fieldDesc, fieldName, value)
 		} else {
 			// Ensure the nested message field is initialized before accessing it
 			if !currMessage.Has(fieldDesc) {
@@ -68,6 +39,42 @@ func updateMessage(req interface{}, fields []string, value string) {
 			currMessage = currMessage.Mutable(fieldDesc).Message()
 		}
 	}
+}
+
+func setFieldValue(currMessage protoreflect.Message, fieldDesc protoreflect.FieldDescriptor, fieldName, value string) {
+	// Only string and int types are supported
+	if fieldDesc.Kind() != protoreflect.StringKind && fieldDesc.Kind() != protoreflect.Int32Kind &&
+		fieldDesc.Kind() != protoreflect.BoolKind {
+		zap.S().Error("fields is NOT string, bool or int types, request was dropped")
+		return
+	}
+	if value == "" {
+		return
+	}
+
+	var reflectValue protoreflect.Value
+
+	switch fieldDesc.Kind() {
+	case protoreflect.StringKind:
+		reflectValue = protoreflect.ValueOfString(value)
+
+	case protoreflect.Int32Kind:
+		// 将字符串转换为 int32
+		intValue, err := strconv.ParseInt(value, 10, 32)
+		if err != nil {
+			zap.S().Errorf("Failed to convert value '%s' to int for field %s: %v", value, fieldName, err)
+			return
+		}
+		reflectValue = protoreflect.ValueOfInt32(int32(intValue))
+	case protoreflect.BoolKind:
+		boolValue, err := strconv.ParseBool(value)
+		if err != nil {
+			zap.S().Errorf("Failed to convert value '%s' to bool for field %s: %v", value, fieldName, err)
+			return
+		}
+		reflectValue = protoreflect.ValueOfBool(boolValue)
+	}
+	currMessage.Set(fieldDesc, reflectValue)
 }
 
 func updateRequestHeaderInterceptor(

@@ -37,31 +37,31 @@ func (suite *AuthMiddlewareTestSuite) TestAuth() {
 	tests := []struct {
 		name     string
 		userName string
-		userId   int64
+		userID   int64
 		token    string
 	}{
 		{
 			name:     "test admin basic token",
 			userName: "admin",
-			userId:   int64(1),
+			userID:   int64(1),
 			token:    "Basic " + adminBase64Str,
 		},
 		{
 			name:     "test admin bearer token",
 			userName: "admin",
-			userId:   int64(1),
+			userID:   int64(1),
 			token:    "Bearer " + adminJWTStr,
 		},
 		{
 			name:     "test guest basic token",
 			userName: "guest",
-			userId:   int64(2),
+			userID:   int64(2),
 			token:    "Basic " + guestBase64Str,
 		},
 		{
 			name:     "test guest bearer token",
 			userName: "guest",
-			userId:   int64(2),
+			userID:   int64(2),
 			token:    "Bearer " + guestJWTStr,
 		},
 	}
@@ -72,7 +72,7 @@ func (suite *AuthMiddlewareTestSuite) TestAuth() {
 		})
 		suite.Nil(err)
 		suite.Assert().Equal(tt.userName, user.Username)
-		suite.Assert().Equal(tt.userId, user.ID)
+		suite.Assert().Equal(tt.userID, user.ID)
 	}
 }
 
