@@ -52,7 +52,7 @@ func (m *InternalQuotaManager) GetAvailableQuota(ctx context.Context,
 		availableComputingQuota.AcceleratorPackage = &pbcommon.ComputingResourceSpec{
 			MachineModel:     machineModel,
 			AcceleratorCount: quotaPackage.AcceleratorCount,
-			CpuCores:         quotaPackage.CPUCores,
+			CpuCores:         quotaPackage.CpuCores,
 			HostMemMib:       quotaPackage.HostMemMib,
 		}
 	}

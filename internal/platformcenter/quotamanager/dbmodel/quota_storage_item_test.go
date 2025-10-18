@@ -324,7 +324,6 @@ func (suite *StorageQuotaSuite) TestStorageQuota() {
 			suite.Nil(err) // 删除不存在的记录应该返回nil而不是错误
 		})
 	})
-
 }
 
 func (suite *StorageQuotaSuite) CreateQuotaStorageItem(storageQuotas []*api.QuotaStorageItem) {
@@ -341,5 +340,4 @@ func (suite *StorageQuotaSuite) CreateQuotaStorageItem(storageQuotas []*api.Quot
 			suite.True(reflect.DeepEqual(storageQuotas[i], quota))
 		}
 	})
-
 }

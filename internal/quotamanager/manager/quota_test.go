@@ -4,9 +4,6 @@ import (
 	"context"
 	"testing"
 
-	"github.com/stretchr/testify/suite"
-	"google.golang.org/protobuf/proto"
-
 	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/client"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
@@ -21,6 +18,9 @@ import (
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbcenter "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
+
+	"github.com/stretchr/testify/suite"
+	"google.golang.org/protobuf/proto"
 )
 
 type QuotaManagerSuite struct {
@@ -69,7 +69,7 @@ func (suite *QuotaManagerSuite) prepareData() {
 			AcceleratorResourceName: "nvidia.com/gpu",
 			AcceleratorModel:        "A100",
 			AcceleratorCount:        8,
-			CPUCores:                160,
+			CpuCores:                160,
 			HostMemMiB:              1600,
 			CpuCoresLimit:           160,
 			HostMemMibLimit:         1600,
@@ -81,7 +81,7 @@ func (suite *QuotaManagerSuite) prepareData() {
 			AcceleratorResourceName: "nvidia.com/gpu",
 			AcceleratorModel:        "V100",
 			AcceleratorCount:        8,
-			CPUCores:                160,
+			CpuCores:                160,
 			HostMemMiB:              1600,
 			CpuCoresLimit:           160,
 			HostMemMibLimit:         1600,
@@ -332,7 +332,6 @@ func (suite *QuotaManagerSuite) TestCreatePlatform() {
 	suite.Nil(err)
 	suite.NotNil(platformQuota)
 	suite.T().Logf("platformQuota: %v", platformQuota)
-
 }
 
 func (suite *QuotaManagerSuite) TestPutJobQuota() {
@@ -432,7 +431,7 @@ func (suite *QuotaManagerSuite) TestPutJobQuota() {
 
 	job1 := &pbcommon.JobQuotaRequestDetail{
 		QuotaItems: []*pbcommon.ComputingQuotaItem{
-			&pbcommon.ComputingQuotaItem{
+			{
 				ComputingResourceSpec: &pbcommon.ComputingResourceSpec{
 					MachineModel:     "A100",
 					AcceleratorCount: 1,
@@ -450,7 +449,7 @@ func (suite *QuotaManagerSuite) TestPutJobQuota() {
 
 	job2 := &pbcommon.JobQuotaRequestDetail{
 		QuotaItems: []*pbcommon.ComputingQuotaItem{
-			&pbcommon.ComputingQuotaItem{
+			{
 				ComputingResourceSpec: &pbcommon.ComputingResourceSpec{
 					MachineModel:     "A100",
 					AcceleratorCount: 10,
@@ -468,7 +467,7 @@ func (suite *QuotaManagerSuite) TestPutJobQuota() {
 
 	job3 := &pbcommon.JobQuotaRequestDetail{
 		QuotaItems: []*pbcommon.ComputingQuotaItem{
-			&pbcommon.ComputingQuotaItem{
+			{
 				ComputingResourceSpec: &pbcommon.ComputingResourceSpec{
 					MachineModel:     "A100",
 					AcceleratorCount: 1,
@@ -582,7 +581,7 @@ func (suite *QuotaManagerSuite) TestPutJobQuota() {
 		suite.T().Logf("reply of job: %v", reply)
 		if r.QueueId == queueID1.String() {
 			suite.Equal(pb.Result_SUCCESS, r.Result)
-			//job2 申请的资源超过单机限制
+			// job2 申请的资源超过单机限制
 		} else if r.QueueId == queueID2.String() {
 			suite.Equal(pb.Result_PRECHECK_FAILED, r.Result)
 			suite.Contains(r.Message, "QuotaPreCheckFailed(010018): the requested acceleratorCount exceeds "+

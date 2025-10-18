@@ -60,7 +60,10 @@ func NewInternalQuotaManager(db *gorm.DB,
 }
 
 // CreateQuota create related quota when create a new entity.
-func (m *InternalQuotaManager) CreateQuota(ctx context.Context, request *pbcenter.CreateQuotaRequest) (quotaIDStr string, err error) {
+func (m *InternalQuotaManager) CreateQuota(
+	ctx context.Context,
+	request *pbcenter.CreateQuotaRequest,
+) (quotaIDStr string, err error) {
 	// Check if parent entity's quota is enough
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
@@ -239,7 +242,8 @@ func (m *InternalQuotaManager) updateCache(request *pbcenter.CreateQuotaRequest,
 // 获取 quotaID 如果请求中包含 quotaID，则使用该 ID，否则生成一个新的 UUID。
 func (m *InternalQuotaManager) getQuotaID(request *pbcenter.CreateQuotaRequest) types.UUID {
 	quotaID := types.NewUUID()
-	if request.EntityQuota != nil && request.EntityQuota.QuotaInfo != nil && request.EntityQuota.QuotaInfo.QuotaId != "" {
+	if request.EntityQuota != nil && request.EntityQuota.QuotaInfo != nil &&
+		request.EntityQuota.QuotaInfo.QuotaId != "" {
 		if !types.MustParseUUID(request.EntityQuota.QuotaInfo.QuotaId).IsEmpty() {
 			quotaID = types.MustParseUUID(request.EntityQuota.QuotaInfo.QuotaId)
 		}
@@ -258,7 +262,11 @@ func (m *InternalQuotaManager) buildQuotaStruct(quotaID types.UUID, userID int64
 }
 
 // 组装 QuotaComputingItem 列表
-func (m *InternalQuotaManager) buildQuotaComputingItems(request *pbcenter.CreateQuotaRequest, quotaID types.UUID, userID int64) []*api.QuotaComputingItem {
+func (m *InternalQuotaManager) buildQuotaComputingItems(
+	request *pbcenter.CreateQuotaRequest,
+	quotaID types.UUID,
+	userID int64,
+) []*api.QuotaComputingItem {
 	var items []*api.QuotaComputingItem
 	if request.EntityQuota.QuotaInfo != nil {
 		for _, quotaMeta := range request.EntityQuota.QuotaInfo.ComputingQuotaItemList {
@@ -277,7 +285,12 @@ func (m *InternalQuotaManager) buildQuotaComputingItems(request *pbcenter.Create
 }
 
 // 组装 QuotaOwnerBinding
-func (m *InternalQuotaManager) buildQuotaOwnerBinding(request *pbcenter.CreateQuotaRequest, quotaID types.UUID, userID int64, organizationID, projectID types.UUID) *api.QuotaOwnerBinding {
+func (m *InternalQuotaManager) buildQuotaOwnerBinding(
+	request *pbcenter.CreateQuotaRequest,
+	quotaID types.UUID,
+	userID int64,
+	organizationID, projectID types.UUID,
+) *api.QuotaOwnerBinding {
 	if request.EntityQuota.QuotaInfo != nil {
 		return &api.QuotaOwnerBinding{
 			CreatorID:      userID,
@@ -292,7 +305,11 @@ func (m *InternalQuotaManager) buildQuotaOwnerBinding(request *pbcenter.CreateQu
 }
 
 // 组装 StorageQuota 列表
-func (m *InternalQuotaManager) buildStorageQuotas(request *pbcenter.CreateQuotaRequest, userID int64, organizationID, projectID types.UUID) []*api.QuotaStorageItem {
+func (m *InternalQuotaManager) buildStorageQuotas(
+	request *pbcenter.CreateQuotaRequest,
+	userID int64,
+	organizationID, projectID types.UUID,
+) []*api.QuotaStorageItem {
 	var storageQuotas []*api.QuotaStorageItem
 	var developmentStorageQuota, developmentShareStorageQuota, assetStorageQuota, assetShareStorageQuota int64
 	if request.EntityQuota.QuotaInfo != nil && request.EntityQuota.QuotaInfo.StorageQuota != nil {
@@ -364,8 +381,9 @@ func (m *InternalQuotaManager) checkQuota(ctx context.Context, request *pbcenter
 	}
 	// check if the parent entity quota is enough for the request
 	if err = hasSufficientResources(parentEntityQuota.Available, request.EntityQuota); err != nil {
-		zap.S().Errorf("parent entity quota is not enough, err: %+v, parent-entity available Quota: %+v,request quota: %+v",
-			err, parentEntityQuota.Available, request)
+		zap.S().
+			Errorf("parent entity quota is not enough, err: %+v, parent-entity available Quota: %+v,request quota: %+v",
+				err, parentEntityQuota.Available, request)
 		return err
 	}
 	return nil
@@ -373,7 +391,7 @@ func (m *InternalQuotaManager) checkQuota(ctx context.Context, request *pbcenter
 
 // hasSufficientResources checks if the parent entity has sufficient resources for the child entity's request.
 func hasSufficientResources(parentAvailable *pbcenter.QuotaResponse, childRequest *pbcenter.EntityQuota) error {
-	//parentAvailableQuota has enough computing quota for childRequest
+	// parentAvailableQuota has enough computing quota for childRequest
 	parentAvailableQuota := api.PbQuotaResponseToPriorityComputingQuotaMap(parentAvailable)
 	childRequestQuota := api.PbEntityQuotaToPriorityComputingQuotaMap(childRequest)
 	if err := parentAvailableQuota.HasEnoughQuota(childRequestQuota); err != nil {
@@ -403,8 +421,11 @@ func hasSufficientResources(parentAvailable *pbcenter.QuotaResponse, childReques
 		}
 	}
 	if parentAvailableStorageQuota.DevelopmentQuota.TotalQuota < childRequestStorageQuota.DevelopmentQuota.TotalQuota {
-		return fmt.Errorf("development storage quota not enough, need %d, but only %d",
-			childRequestStorageQuota.DevelopmentQuota.TotalQuota, parentAvailableStorageQuota.DevelopmentQuota.TotalQuota)
+		return fmt.Errorf(
+			"development storage quota not enough, need %d, but only %d",
+			childRequestStorageQuota.DevelopmentQuota.TotalQuota,
+			parentAvailableStorageQuota.DevelopmentQuota.TotalQuota,
+		)
 	}
 	if parentAvailableStorageQuota.AssetQuota.TotalQuota < childRequestStorageQuota.AssetQuota.TotalQuota {
 		return fmt.Errorf("asset storage quota not enough, need %d, but only %d",
@@ -414,7 +435,9 @@ func hasSufficientResources(parentAvailable *pbcenter.QuotaResponse, childReques
 }
 
 // buildParentEntityQueryParam builds the parent entity type and ID based on the request's entity type.
-func buildParentEntityQueryParam(request *pbcenter.CreateQuotaRequest) (parentEntityType commonapi.EntityType, parentEntityID types.UUID) {
+func buildParentEntityQueryParam(
+	request *pbcenter.CreateQuotaRequest,
+) (parentEntityType commonapi.EntityType, parentEntityID types.UUID) {
 	switch request.EntityQuota.EntityType {
 	case string(commonapi.Organization):
 		parentEntityType = commonapi.Platform

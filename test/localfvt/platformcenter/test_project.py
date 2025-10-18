@@ -22,27 +22,27 @@ class TestProjectManager:
         # 创建组织 - 该case将到达controller端处理
         create_org_body = {
             "name": "test-org1",
-            "ownerId": 3,
+            "owner_id": 3,
             "description": "fvt test organization-1",
-            "computingQuotaItemList": [
+            "computing_quota_item_list": [
                 {
-                    "resourceSpec":{
-                        "machineModel":"A100-1",
-                        "acceleratorCount":1,
-                        "cpuCores":4,
-                        "hostMemMib": 2000
+                    "resource_spec":{
+                        "machine_model":"A100-1",
+                        "accelerator_count":1,
+                        "cpu_cores":4,
+                        "host_mem_mib": 2000
                     },
                     "priority": "guaranteed"
                 }
             ],
-            "storageQuota":{
-                "developmentQuota":{
-                    "totalQuota": 20,
-                    "shareQuota": 5
+            "storage_quota":{
+                "development_quota":{
+                    "total_quota": 20,
+                    "share_quota": 5
                 },
-                "assetQuota":{
-                    "totalQuota": 10,
-                    "shareQuota": 2
+                "asset_quota":{
+                    "total_quota": 10,
+                    "share_quota": 2
                 }
             }
         }
@@ -69,7 +69,7 @@ class TestProjectManager:
         assert res_body.org_unit_list[0].name == create_org_body['name']
         assert res_body.org_unit_list[0].creator.user_id == '1'
         assert res_body.org_unit_list[0].creator.display_name == 'admin'
-        assert res_body.org_unit_list[0].owner.user_id == str(create_org_body['ownerId'])
+        assert res_body.org_unit_list[0].owner.user_id == str(create_org_body['owner_id'])
         assert res_body.org_unit_list[0].owner.display_name == '测试用户1'
         assert res_body.org_unit_list[0].owner.email == 'testuser-1@test.com'
         assert res_body.org_unit_list[0].status == 'active'
@@ -86,32 +86,32 @@ class TestProjectManager:
         print(f"✅ [2] 在组织test-org1中创建项目test-org1-project1：")
         create_project_body = {
             "name": "test-org1-project1",
-            "ownerId": 3,
+            "owner_id": 3,
             "description": "test-org1-project1 in organization test-org1",
-            "parentId": organizationID,
-            "computingQuotaItemList": [
+            "parent_id": organizationID,
+            "computing_quota_item_list": [
                 {
-                    "resourceSpec":
+                    "resource_spec":
                     {
-                        "machineModel":"A100-1",
-                        "acceleratorCount":1,
-                        "cpuCores":1,
-                        "hostMemMib": 1000
+                        "machine_model":"A100-1",
+                        "accelerator_count":1,
+                        "cpu_cores":1,
+                        "host_mem_mib": 1000
                     },
                     "priority": "guaranteed"
                 }
             ],
-            "storageQuota":
+            "storage_quota":
             {
-                "developmentQuota":
+                "development_quota":
                 {
-                    "totalQuota": 10,
-                    "shareQuota": 3
+                    "total_quota": 10,
+                    "share_quota": 3
                 },
-                "assetQuota":
+                "asset_quota":
                 {
-                    "totalQuota": 5,
-                    "shareQuota": 1
+                    "total_quota": 5,
+                    "share_quota": 1
                 }
             }
         }
@@ -127,12 +127,12 @@ class TestProjectManager:
         create_queue_body = {
             "name": "test-org1-project1-queue1",
             "description": "test-org1-project1-queue1 in test-org1-project1",
-            "computingQuota": {
-                "resourceSpec":{
-                    "machineModel":"A100-1",
-                    "acceleratorCount":1,
-                    "cpuCores":1,
-                    "hostMemMib": 1000
+            "computing_quota": {
+                "resource_spec":{
+                    "machine_model":"A100-1",
+                    "accelerator_count":1,
+                    "cpu_cores":1,
+                    "host_mem_mib": 1000
                 },
                 "priority": "guaranteed"
             }
@@ -146,7 +146,7 @@ class TestProjectManager:
 
         print(f"✅ [4] 查询已创建的项目和队列")
         # 查询组织中的项目列表
-        status, _, res_body = client.get(f"/api/v2/org-units/projects?parentId={organizationID}", headers=platform_auth_headers["admin"])
+        status, _, res_body = client.get(f"/api/v2/org-units/projects?parent_id={organizationID}", headers=platform_auth_headers["admin"])
         assert status == 200
         assert res_body.org_unit_list[0].id == projectID
         print("验证根据组织ID查询项目成功")
@@ -261,8 +261,8 @@ class TestProjectManager:
                 {
                    "user_id": 2,
                    "role_id_list": [6],
-                   "developmentQuota": 5,
-                   "assetQuota": 2
+                   "development_quota": 5,
+                   "asset_quota": 2
                 }
            ]
         }
@@ -284,8 +284,8 @@ class TestProjectManager:
                 {
                    "user_id": 2,
                    "role_id_list": [7,8],
-                   "developmentQuota": 6,
-                   "assetQuota": 4
+                   "development_quota": 6,
+                   "asset_quota": 4
                 }
            ]
         }

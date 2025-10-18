@@ -1,9 +1,9 @@
 package dbmodel
 
 import (
-	"gorm.io/gorm"
-
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
+
+	"gorm.io/gorm"
 )
 
 // CreateQuotaOwnerBinding defines a method to create a new quota owner binding in the database
@@ -15,7 +15,10 @@ func (q *quotaAccessor) CreateQuotaOwnerBinding(db *gorm.DB, quotaOwnerBinding *
 }
 
 // ListQuotaOwnerBindings defines a method to list quota owner bindings based on various parameters
-func (q *quotaAccessor) ListQuotaOwnerBindings(db *gorm.DB, params *QuotaQueryParams) (quotaOwnerBindings []*api.QuotaOwnerBinding, err error) {
+func (q *quotaAccessor) ListQuotaOwnerBindings(
+	db *gorm.DB,
+	params *QuotaQueryParams,
+) (quotaOwnerBindings []*api.QuotaOwnerBinding, err error) {
 	query := db.Model(&api.QuotaOwnerBinding{})
 	if !params.QuotaID.IsEmpty() {
 		query = query.Where("quota_id = ?", params.QuotaID)

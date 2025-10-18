@@ -114,5 +114,4 @@ func (suite *QuotaOwnerBindingSuite) TestQuotaOwnerBinding() {
 	quotaOwnerBindings8, err := suite.accessor.ListQuotaOwnerBindings(suite.DB(), &QuotaQueryParams{})
 	suite.Nil(err)
 	suite.Equal(1, len(quotaOwnerBindings8))
-
 }

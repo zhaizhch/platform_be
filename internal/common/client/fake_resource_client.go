@@ -73,7 +73,14 @@ func (frc *FakeResourceClient) DeleteQueue(ctx context.Context, queueName string
 }
 
 // GetQueue query a volcano queue
-func (frc *FakeResourceClient) GetQueue(ctx context.Context, queueName string, failOnNotExist bool) (*v1beta1.Queue, error) {
+func (frc *FakeResourceClient) GetQueue(
+	ctx context.Context,
+	queueName string,
+	failOnNotExist bool,
+) (*v1beta1.Queue, error) {
+	_ = ctx
+	_ = queueName
+	_ = failOnNotExist
 	return &v1beta1.Queue{}, nil
 }
 

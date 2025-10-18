@@ -14,8 +14,11 @@ import (
 	"k8s.io/client-go/util/workqueue"
 )
 
-var defaultWorkerCount = 8
-var DefaultWorkPeriod = 5 * time.Second
+var (
+	defaultWorkerCount = 8
+	// DefaultWorkPeriod is the default work period
+	DefaultWorkPeriod = 5 * time.Second
+)
 
 var instance *RetryHandler
 
@@ -120,7 +123,7 @@ func (eh *RetryHandler) processNextReq(count int) bool {
 		}
 	} else {
 		c.afterSucceed()
-		zap.S().Infof("Sucess handle retry item %+v(%+v)", c.retryType, c.key)
+		zap.S().Infof("Success handle retry item %+v(%+v)", c.retryType, c.key)
 	}
 
 	// If no error, forget it.

@@ -9,8 +9,10 @@ import (
 )
 
 // UUID is the primary key for database table
-type UUID uuid.UUID
-type UUIDList []UUID
+type (
+	UUID     uuid.UUID
+	UUIDList []UUID
+)
 
 // NewUUID creates a new random UUID or panics
 func NewUUID() (id UUID) {

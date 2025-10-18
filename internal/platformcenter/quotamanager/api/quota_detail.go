@@ -84,8 +84,13 @@ func (qd *ComputingQuotaDetail) DeepCopy() *ComputingQuotaDetail {
 // HasEnoughResource check request resource
 func (qd *ComputingQuotaDetail) HasEnoughResource(request *ComputingQuotaDetail) (bool, error) {
 	if qd.MachineModel != request.MachineModel || qd.Priority != request.Priority {
-		return false, fmt.Errorf("machine model or priority mismatch: available=%v request=%v available priority=%v request priority=%v",
-			qd.MachineModel, request.MachineModel, qd.Priority, request.Priority)
+		return false, fmt.Errorf(
+			"machine model or priority mismatch: available=%v request=%v available priority=%v request priority=%v",
+			qd.MachineModel,
+			request.MachineModel,
+			qd.Priority,
+			request.Priority,
+		)
 	}
 	if request.AcceleratorCount > qd.AcceleratorCount {
 		return false, fmt.Errorf("insufficient AcceleratorCount. available=%v request:%v",

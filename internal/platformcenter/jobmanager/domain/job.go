@@ -102,10 +102,10 @@ type (
 
 // Workloads 负载类型常量
 const (
-	WorkloadTypeTraining         WorkloadType = "TRAINING"
-	WorkloadTypeInfer            WorkloadType = "INFER"
-	WorkloadTypeDsPreprocess     WorkloadType = "DS_PREPROCESS"
-	WorkloadTypeBatchInfer       WorkloadType = "BATCH_INFER"
+	WorkloadTypeTraining     WorkloadType = "TRAINING"
+	WorkloadTypeInfer        WorkloadType = "INFER"
+	WorkloadTypeDsPreprocess WorkloadType = "DS_PREPROCESS"
+	WorkloadTypeBatchInfer   WorkloadType = "BATCH_INFER"
 )
 
 // Priorities 任务优先级常量

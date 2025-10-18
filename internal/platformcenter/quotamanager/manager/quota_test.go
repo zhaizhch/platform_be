@@ -50,20 +50,20 @@ func (suite *QuotaManagerSuite) prepareData() {
 	project2QuotaID := types.NewUUID()
 
 	quotaOwnerBindings := []*api.QuotaOwnerBinding{
-		&api.QuotaOwnerBinding{
+		{
 			QuotaID:        organizationQuotaID,
 			OwnerID:        organizationID,
 			OwnerType:      "organization",
 			OrganizationID: organizationID,
 		},
-		&api.QuotaOwnerBinding{
+		{
 			QuotaID:        project1QuotaID,
 			OwnerID:        project1ID,
 			OwnerType:      "project",
 			OrganizationID: organizationID,
 			ProjectID:      project1ID,
 		},
-		&api.QuotaOwnerBinding{
+		{
 			QuotaID:        project2QuotaID,
 			OwnerID:        project2ID,
 			OwnerType:      "project",
@@ -76,7 +76,7 @@ func (suite *QuotaManagerSuite) prepareData() {
 
 	quotaComputingItems := []*api.QuotaComputingItem{
 		// organization quota
-		&api.QuotaComputingItem{
+		{
 			QuotaID:          organizationQuotaID,
 			Priority:         api.High,
 			MachineModel:     "A100",
@@ -84,7 +84,7 @@ func (suite *QuotaManagerSuite) prepareData() {
 			CpuCores:         32,
 			HostMemMiB:       256000,
 		},
-		&api.QuotaComputingItem{
+		{
 			QuotaID:          organizationQuotaID,
 			Priority:         api.Guaranteed,
 			MachineModel:     "A100",
@@ -92,7 +92,7 @@ func (suite *QuotaManagerSuite) prepareData() {
 			CpuCores:         64,
 			HostMemMiB:       512000,
 		},
-		&api.QuotaComputingItem{
+		{
 			QuotaID:          organizationQuotaID,
 			Priority:         api.NonGuaranteed,
 			MachineModel:     "A100",
@@ -100,7 +100,7 @@ func (suite *QuotaManagerSuite) prepareData() {
 			CpuCores:         32,
 			HostMemMiB:       256000,
 		},
-		&api.QuotaComputingItem{
+		{
 			QuotaID:          organizationQuotaID,
 			Priority:         api.High,
 			MachineModel:     "V100",
@@ -109,7 +109,7 @@ func (suite *QuotaManagerSuite) prepareData() {
 			HostMemMiB:       256000,
 		},
 		// project1 quota
-		&api.QuotaComputingItem{
+		{
 			QuotaID:          project1QuotaID,
 			Priority:         api.High,
 			MachineModel:     "A100",
@@ -117,7 +117,7 @@ func (suite *QuotaManagerSuite) prepareData() {
 			CpuCores:         16,
 			HostMemMiB:       128000,
 		},
-		&api.QuotaComputingItem{
+		{
 			QuotaID:          project1QuotaID,
 			Priority:         api.Guaranteed,
 			MachineModel:     "A100",
@@ -125,7 +125,7 @@ func (suite *QuotaManagerSuite) prepareData() {
 			CpuCores:         28,
 			HostMemMiB:       224000,
 		},
-		&api.QuotaComputingItem{
+		{
 			QuotaID:          project1QuotaID,
 			Priority:         api.NonGuaranteed,
 			MachineModel:     "A100",
@@ -133,7 +133,7 @@ func (suite *QuotaManagerSuite) prepareData() {
 			CpuCores:         8,
 			HostMemMiB:       64000,
 		},
-		&api.QuotaComputingItem{
+		{
 			QuotaID:          project1QuotaID,
 			Priority:         api.High,
 			MachineModel:     "V100",
@@ -142,7 +142,7 @@ func (suite *QuotaManagerSuite) prepareData() {
 			HostMemMiB:       192000,
 		},
 		// project2 quota
-		&api.QuotaComputingItem{
+		{
 			QuotaID:          project2QuotaID,
 			Priority:         api.High,
 			MachineModel:     "A100",
@@ -150,7 +150,7 @@ func (suite *QuotaManagerSuite) prepareData() {
 			CpuCores:         16,
 			HostMemMiB:       128000,
 		},
-		&api.QuotaComputingItem{
+		{
 			QuotaID:          project2QuotaID,
 			Priority:         api.Guaranteed,
 			MachineModel:     "A100",
@@ -158,7 +158,7 @@ func (suite *QuotaManagerSuite) prepareData() {
 			CpuCores:         32,
 			HostMemMiB:       256000,
 		},
-		&api.QuotaComputingItem{
+		{
 			QuotaID:          project2QuotaID,
 			Priority:         api.NonGuaranteed,
 			MachineModel:     "A100",
@@ -172,7 +172,7 @@ func (suite *QuotaManagerSuite) prepareData() {
 	suite.Nil(err)
 	quotaStorageItems := []*api.QuotaStorageItem{
 		// organization storage quota
-		&api.QuotaStorageItem{
+		{
 			OrganizationID:   organizationID,
 			StorageQuotaGiB:  500,
 			OwnerType:        string(api2.Organization),
@@ -180,7 +180,7 @@ func (suite *QuotaManagerSuite) prepareData() {
 			StorageQuotaType: string(api.StorageQuotaTypeDevelopment),
 			CreatorID:        0,
 		},
-		&api.QuotaStorageItem{
+		{
 			OrganizationID:   organizationID,
 			StorageQuotaGiB:  200,
 			OwnerType:        string(api2.Organization),
@@ -189,7 +189,7 @@ func (suite *QuotaManagerSuite) prepareData() {
 			CreatorID:        0,
 		},
 		// project1 storage quota
-		&api.QuotaStorageItem{
+		{
 			OrganizationID:   organizationID,
 			ProjectID:        project1ID,
 			StorageQuotaGiB:  100,
@@ -198,7 +198,7 @@ func (suite *QuotaManagerSuite) prepareData() {
 			StorageQuotaType: string(api.StorageQuotaTypeDevelopment),
 			CreatorID:        0,
 		},
-		&api.QuotaStorageItem{
+		{
 			OrganizationID:   organizationID,
 			ProjectID:        project1ID,
 			StorageQuotaGiB:  50,
@@ -208,7 +208,7 @@ func (suite *QuotaManagerSuite) prepareData() {
 			CreatorID:        0,
 		},
 		// project2 storage quota
-		&api.QuotaStorageItem{
+		{
 			OrganizationID:   organizationID,
 			ProjectID:        project2ID,
 			StorageQuotaGiB:  96,
@@ -217,7 +217,7 @@ func (suite *QuotaManagerSuite) prepareData() {
 			StorageQuotaType: string(api.StorageQuotaTypeDevelopment),
 			CreatorID:        0,
 		},
-		&api.QuotaStorageItem{
+		{
 			OrganizationID:   organizationID,
 			ProjectID:        project2ID,
 			StorageQuotaGiB:  38,
@@ -229,7 +229,6 @@ func (suite *QuotaManagerSuite) prepareData() {
 	}
 	err = suite.DB().CreateInBatches(quotaStorageItems, 100).Error
 	suite.Nil(err)
-
 }
 
 func (suite *QuotaManagerSuite) TestGetQuota() {

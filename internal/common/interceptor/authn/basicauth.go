@@ -16,7 +16,7 @@ import (
 // CheckUserPass decode the Basic type authorization, check the user and password against the iam service
 // It will return the formated RPC error and won't need caller to generate
 func CheckUserPass(iamSrv service.IAMService, b64UserPass string) (*types.TokenUser, error) {
-	//decode with base64
+	// decode with base64
 	userPass, err := base64.StdEncoding.DecodeString(b64UserPass)
 	if err != nil {
 		err := fmt.Errorf("fail to decode user and password string with error '%s'", err.Error())
@@ -25,7 +25,7 @@ func CheckUserPass(iamSrv service.IAMService, b64UserPass string) (*types.TokenU
 		return nil, errors.NewRPCErrorf(codes.InvalidBasicToken, "invalid basic token: %v", err)
 	}
 
-	//decoded string should be with format user:pass
+	// decoded string should be with format user:pass
 	splitStrs := strings.Split(string(userPass), ":")
 	if len(splitStrs) != 2 {
 		err := fmt.Errorf("decoded user and password is with invalid format")

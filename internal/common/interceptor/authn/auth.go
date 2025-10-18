@@ -45,12 +45,18 @@ func UnaryServerInterceptor(log *zap.SugaredLogger, authFunc AuthFunc) grpc.Unar
 
 		headerGetter, ok := req.(headerGetter)
 		if !ok {
-			return nil, errors.NewRPCErrorf(codes.Unauthenticated, "request message must have common header: platform.v1.common.Header")
+			return nil, errors.NewRPCErrorf(
+				codes.Unauthenticated,
+				"request message must have common header: platform.v1.common.Header",
+			)
 		}
 
 		header := headerGetter.GetHeader()
 		if header == nil {
-			return nil, errors.NewRPCErrorf(codes.Unauthenticated, "request.header must be initialized in request message ")
+			return nil, errors.NewRPCErrorf(
+				codes.Unauthenticated,
+				"request.header must be initialized in request message ",
+			)
 		}
 
 		token := header.GetToken()
@@ -75,7 +81,11 @@ func UnaryServerInterceptor(log *zap.SugaredLogger, authFunc AuthFunc) grpc.Unar
 		{
 			err := grpc.SendHeader(ctx, metadata.Pairs("token", user.NewToken))
 			if err != nil {
-				return nil, errors.NewRPCErrorf(codes.UnknownInternalError, "failed to append response grpc header: %v", err)
+				return nil, errors.NewRPCErrorf(
+					codes.UnknownInternalError,
+					"failed to append response grpc header: %v",
+					err,
+				)
 			}
 		}
 		return resp, err

@@ -16,17 +16,17 @@ import (
 )
 
 type GPURes struct {
-	//gpuName specify the gpu's resource name in volcano resource. Like: nvidia.com/gpu
+	// gpuName specify the gpu's resource name in volcano resource. Like: nvidia.com/gpu
 	Name  v1.ResourceName
 	Cores int
 }
 
 // ResourceSpec define resource type and values used in volcano's resource spec
 type ResourceSpec struct {
-	//for platform/organization/project levels' queue, there might multiple gpu card types
-	//for the same gpu card type, the value is the sum value from multiple quotas
+	// for platform/organization/project levels' queue, there might multiple gpu card types
+	// for the same gpu card type, the value is the sum value from multiple quotas
 	Gpu []GPURes
-	//for platform/organization/project levels' queue, the cpu and memory are the sum value from multiple quotas
+	// for platform/organization/project levels' queue, the cpu and memory are the sum value from multiple quotas
 	Cpu        int
 	MemoryMibs int64
 }
@@ -82,10 +82,10 @@ func (r *ResourceSpec) IsEqual(v v1.ResourceList) bool {
 
 // VolcanoQueueSpec define values used in volcano's queue spec
 type VolcanoQueueSpec struct {
-	//project manager will use uuid string of organization/project/queue as the name
+	// project manager will use uuid string of organization/project/queue as the name
 	Name            string
 	ParentQueueName string
-	//project manager will add name of organization/project/queue as the annotations
+	// project manager will add name of organization/project/queue as the annotations
 	Annotations map[string]string
 	Reclaimable bool
 	Deserved    ResourceSpec
@@ -118,7 +118,7 @@ func (rc *resourceClient) CreateQueue(ctx context.Context, queueSpec *VolcanoQue
 
 	_, err := rc.GetQueueClient().Create(ctx, queue, metav1.CreateOptions{})
 	if err != nil {
-		return fmt.Errorf("failed to create queue: %v", err)
+		return fmt.Errorf("failed to create queue: %w", err)
 	}
 
 	return nil
@@ -141,7 +141,7 @@ func (rc *resourceClient) UpdateQueueResources(
 	// query the queue from volcano
 	currentQueue, err := rc.GetQueue(ctx, queueName, true)
 	if err != nil {
-		return fmt.Errorf("failed to get queue: %v", err)
+		return fmt.Errorf("failed to get queue: %w", err)
 	}
 
 	// update the queue's deserved and capability values
@@ -155,7 +155,7 @@ func (rc *resourceClient) UpdateQueueResources(
 	// call volcano to do the update
 	_, err = rc.GetQueueClient().Update(ctx, currentQueue, metav1.UpdateOptions{})
 	if err != nil {
-		return fmt.Errorf("failed to update queue %s: %v", queueName, err)
+		return fmt.Errorf("failed to update queue %s: %w", queueName, err)
 	}
 
 	return nil
@@ -183,7 +183,7 @@ func (rc *resourceClient) DeleteQueue(ctx context.Context, queueName string, fai
 		if !failOnNotExist && errors.IsNotFound(err) {
 			return nil
 		}
-		return fmt.Errorf("failed to delete queue: %v", err)
+		return fmt.Errorf("failed to delete queue: %w", err)
 	}
 
 	return nil
@@ -204,7 +204,7 @@ func (rc *resourceClient) GetQueue(ctx context.Context, queueName string, failOn
 			return nil, nil
 		}
 
-		return nil, fmt.Errorf("failed to get queue: %v", err)
+		return nil, fmt.Errorf("failed to get queue: %w", err)
 	}
 
 	return queue, nil

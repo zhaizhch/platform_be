@@ -12,7 +12,11 @@ import (
 )
 
 // UpdatePhysicalMachine update physical machine's machine_count by machine_model
-func (m *InternalQuotaManager) UpdatePhysicalMachine(ctx context.Context, request *pb.UpdatePhysicalMachineModelRequest) error {
+func (m *InternalQuotaManager) UpdatePhysicalMachine(
+	ctx context.Context,
+	request *pb.UpdatePhysicalMachineModelRequest,
+) error {
+	_ = ctx
 	// 获取数据库中的原始数据并转换成map
 	physicalMachines, err := m.accessor.ListPhysicalMachines(m.db, "", types.Paging{})
 	if err != nil {

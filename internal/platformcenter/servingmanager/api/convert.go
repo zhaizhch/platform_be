@@ -97,7 +97,7 @@ func buildComputingResourceSpec(spec *pb_common.ComputingResourceSpec) *commonap
 	return &commonapi.ComputingResourceSpec{
 		MachineModel:     spec.MachineModel,
 		AcceleratorCount: spec.AcceleratorCount,
-		CPUCores:         spec.CpuCores,
+		CpuCores:         spec.CpuCores,
 		HostMemMiB:       spec.HostMemMib,
 	}
 }
@@ -110,7 +110,7 @@ func ComputingResourceSpecToDTO(spec *commonapi.ComputingResourceSpec) *pb_commo
 	return &pb_common.ComputingResourceSpec{
 		MachineModel:     spec.MachineModel,
 		AcceleratorCount: spec.AcceleratorCount,
-		CpuCores:         spec.CPUCores,
+		CpuCores:         spec.CpuCores,
 		HostMemMib:       spec.HostMemMiB,
 	}
 }

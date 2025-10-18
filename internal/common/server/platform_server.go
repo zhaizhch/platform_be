@@ -12,17 +12,6 @@ import (
 	"syscall"
 	"time"
 
-	grpc_middleware "github.com/grpc-ecosystem/go-grpc-middleware"
-	grpc_zap "github.com/grpc-ecosystem/go-grpc-middleware/logging/zap"
-	grpc_ctxtags "github.com/grpc-ecosystem/go-grpc-middleware/tags"
-	grpc_validator "github.com/grpc-ecosystem/go-grpc-middleware/validator"
-	grpc_prometheus "github.com/grpc-ecosystem/go-grpc-prometheus"
-	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
-	"github.com/prometheus/client_golang/prometheus"
-	"github.com/prometheus/client_golang/prometheus/collectors"
-	"github.com/prometheus/client_golang/prometheus/promhttp"
-	"google.golang.org/protobuf/encoding/protojson"
-
 	"gitlab.bjuci.io/platform-be/internal/common/client"
 	platformcodes "gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/components"
@@ -36,6 +25,15 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/interceptor/recovery"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 
+	grpc_middleware "github.com/grpc-ecosystem/go-grpc-middleware"
+	grpc_zap "github.com/grpc-ecosystem/go-grpc-middleware/logging/zap"
+	grpc_ctxtags "github.com/grpc-ecosystem/go-grpc-middleware/tags"
+	grpc_validator "github.com/grpc-ecosystem/go-grpc-middleware/validator"
+	grpc_prometheus "github.com/grpc-ecosystem/go-grpc-prometheus"
+	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/collectors"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"golang.org/x/sync/errgroup"
@@ -43,6 +41,7 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/reflection"
+	"google.golang.org/protobuf/encoding/protojson"
 	"sigs.k8s.io/controller-runtime/pkg/manager/signals"
 )
 
@@ -310,7 +309,7 @@ func (s *platformCommonServer) Init() {
 
 func (s *platformCommonServer) initializePlatformComponents() error {
 	if len(s.configPath) == 0 {
-		//初始化空的platformComponents
+		// 初始化空的platformComponents
 		s.platformComponents, _ = components.NewPlatformComponents(nil, nil)
 		return nil
 	}
@@ -337,7 +336,6 @@ func (s *platformCommonServer) initializePlatformComponents() error {
 }
 
 func (s *platformCommonServer) initializeGrpcServer() error {
-
 	interceptors := []grpc.UnaryServerInterceptor{}
 
 	interceptors = append(interceptors, []grpc.UnaryServerInterceptor{

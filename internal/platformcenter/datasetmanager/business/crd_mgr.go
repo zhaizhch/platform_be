@@ -73,9 +73,9 @@ func getCPUCountFromRequest(computingQuota *pbcommon.ComputingQuotaItem) int {
 	// 从请求中解析CPU核数，如果未指定则默认为1
 	if computingQuota != nil && computingQuota.ComputingResourceSpec != nil {
 		// 获取CPU核心数
-		cpuCores := int(computingQuota.ComputingResourceSpec.CpuCores)
-		if cpuCores > 0 {
-			return cpuCores
+		CpuCores := int(computingQuota.ComputingResourceSpec.CpuCores) //nolint:revive // protobuf field name
+		if CpuCores > 0 {
+			return CpuCores
 		}
 	}
 
@@ -88,10 +88,10 @@ func buildPreprocessJobParams(
 	ctxc *PreprocessK8sJobCreationContext,
 ) map[string]any {
 	// 从请求中获取CPU核数
-	cpuCores := getCPUCountFromRequest(ctxc.ComputingQuota)
+	CpuCores := getCPUCountFromRequest(ctxc.ComputingQuota) //nolint:revive // protobuf field name
 
 	// 计算内存（基于CPU核数，每核1GB）
-	memoryGB := cpuCores
+	memoryGB := CpuCores
 
 	// 构建参数映射
 	params := map[string]any{
@@ -107,7 +107,7 @@ func buildPreprocessJobParams(
 		"format":          string(ctxc.OriginalDataset.Dataset.Format),
 		"category":        string(ctxc.OriginalDataset.Dataset.Category),
 		"purpose":         ctxc.OriginalDataset.Dataset.Purpose,
-		"cpu_cores":       fmt.Sprintf("%d", cpuCores),
+		"cpu_cores":       fmt.Sprintf("%d", CpuCores),
 		"memory_gb":       fmt.Sprintf("%d", memoryGB),
 	}
 

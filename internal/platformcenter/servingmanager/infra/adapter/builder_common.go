@@ -252,11 +252,11 @@ func addRuntimeResources(ctx *ServingContext, c *k8score.Container, role string)
 	// 设置基础资源请求和限制
 	c.Resources = k8score.ResourceRequirements{
 		Requests: k8score.ResourceList{
-			k8score.ResourceCPU:    resource.MustParse(fmt.Sprintf("%dm", rtRes.CPUCores*1000)),
+			k8score.ResourceCPU:    resource.MustParse(fmt.Sprintf("%dm", rtRes.CpuCores*1000)),
 			k8score.ResourceMemory: resource.MustParse(fmt.Sprintf("%dGi", rtRes.HostMemMiB/1024)),
 		},
 		Limits: k8score.ResourceList{
-			k8score.ResourceCPU:    resource.MustParse(fmt.Sprintf("%dm", rtRes.CPUCores*1000)),
+			k8score.ResourceCPU:    resource.MustParse(fmt.Sprintf("%dm", rtRes.CpuCores*1000)),
 			k8score.ResourceMemory: resource.MustParse(fmt.Sprintf("%dGi", rtRes.HostMemMiB/1024)),
 		},
 	}

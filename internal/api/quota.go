@@ -7,8 +7,8 @@ type ComputingResourceSpec struct {
 	MachineModel string `json:"machine_model"`
 	// AcceleratorCount is the number of accelerators, unit: card.
 	AcceleratorCount int32 `json:"accelerator_count"`
-	// CPUCores is the number of CPU cores.
-	CPUCores int32 `json:"cpu_cores"`
+	// CpuCores is the number of CPU cores.
+	CpuCores int32 `json:"cpu_cores"` //nolint:revive // protobuf generated field name
 	// HostMemMiB is the host memory in MiB.
 	HostMemMiB int64 `json:"host_mem_mib"`
 }
@@ -20,7 +20,7 @@ type ComputingResourceDetail struct {
 	SharedHostMemMiB int32 `json:"shared_host_mem_mib"`
 	// AcceleratorModel is the model of the accelerator.eg. NVIDIA A100.
 	AcceleratorResourceName string `json:"accelerator_resource_name"`
-	//RDMASharedCount is the number of the RDMA resource.
+	// RDMASharedCount is the number of the RDMA resource.
 	RDMASharedCount int32 `json:"rdma_shared_count"`
 	// DeviceMemGiB is the device memory in GiB.
 	DeviceMemGiB int32 `json:"device_mem_gib"`
@@ -46,8 +46,8 @@ type ComputingQuotaRequestItem struct {
 	MachineModel string `json:"machine_model"`
 	// AcceleratorCount is the number of accelerators, unit: card.
 	AcceleratorCount int32 `json:"accelerator_count"`
-	// CPUCores is the number of CPU cores.
-	CPUCores int32 `json:"cpu_cores"`
+	// CpuCores is the number of CPU cores.
+	CpuCores int32 `json:"cpu_cores"` //nolint:revive // protobuf generated field name
 	// HostMemMiB is the host memory in MiB.
 	HostMemMiB int64 `json:"host_mem_mib"`
 	// Priority is the priority of the resource request, e.g., high/medium/low.

@@ -13,7 +13,11 @@ import (
 )
 
 // ListAcceleratorPackage lists accelerator packages based on the request parameters.
-func (qm *QuotaManager) ListAcceleratorPackage(ctx context.Context, request *pb.ListAcceleratorPackageRequest) (reply *pb.ListAcceleratorPackageResponse, err error) {
+func (qm *QuotaManager) ListAcceleratorPackage(
+	ctx context.Context,
+	request *pb.ListAcceleratorPackageRequest,
+) (reply *pb.ListAcceleratorPackageResponse, err error) {
+	_ = ctx
 	// query quota packages based on the request parameters
 	acceleratorPackageList, err := qm.accessor.ListQuotaPackages(qm.db, &dbmodel.QuotaPackageQueryParam{
 		PackageModel: request.GetPackageModel(),
@@ -34,7 +38,7 @@ func (qm *QuotaManager) ListAcceleratorPackage(ctx context.Context, request *pb.
 			ResourceSpec: &pbcommon.ComputingResourceSpec{
 				MachineModel:     ap.MachineModel,
 				AcceleratorCount: ap.AcceleratorCount,
-				CpuCores:         ap.CPUCores,
+				CpuCores:         ap.CpuCores,
 				HostMemMib:       ap.HostMemMib,
 			},
 		})

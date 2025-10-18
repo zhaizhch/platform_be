@@ -1,10 +1,10 @@
 package dbmodel
 
 import (
-	"gorm.io/gorm"
-
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
+
+	"gorm.io/gorm"
 )
 
 type QuotaAccessor interface {
@@ -24,7 +24,7 @@ type QuotaAccessor interface {
 	// DeleteComputeQuotaItems deletes computing quota items based on various parameters
 	DeleteComputeQuotaItems(db *gorm.DB, params *QuotaQueryParams) error
 
-	//relationship
+	// relationship
 	// CreateQuotaOwnerBinding creates a new quota owner binding in the database
 	CreateQuotaOwnerBinding(db *gorm.DB, quotaOwnerBinding *api.QuotaOwnerBinding) error
 	// ListQuotaOwnerBindings lists quota owner bindings based on various parameters
@@ -55,8 +55,7 @@ type QuotaAccessor interface {
 	// SumQuotaDetail sums quota item by owner_id and owner_type
 	SumQuotaDetail(db *gorm.DB, params *QuotaQueryParams) (items api.ComputingQuotaItemList, err error)
 }
-type quotaAccessor struct {
-}
+type quotaAccessor struct{}
 
 // NewQuotaAccessor creates a new instance of QuotaAccessor
 func NewQuotaAccessor() QuotaAccessor {

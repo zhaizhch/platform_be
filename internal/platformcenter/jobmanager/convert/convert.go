@@ -77,7 +77,7 @@ func JobQuotaRequest(req *domain.JobQuotaRequest) *commonpb.JobQuotaRequestDetai
 			ComputingResourceSpec: &commonpb.ComputingResourceSpec{
 				MachineModel:     item.ComputingResourceSpec.MachineModel,
 				AcceleratorCount: item.ComputingResourceSpec.AcceleratorCount,
-				CpuCores:         item.ComputingResourceSpec.CPUCores,
+				CpuCores:         item.ComputingResourceSpec.CpuCores,
 				HostMemMib:       item.ComputingResourceSpec.HostMemMiB,
 			},
 		})
@@ -205,7 +205,7 @@ func JobQuotaRequestAPI(req *commonpb.JobQuotaRequestDetail) domain.JobQuotaRequ
 			ComputingResourceSpec: api.ComputingResourceSpec{
 				MachineModel:     itemAPI.ComputingResourceSpec.MachineModel,
 				AcceleratorCount: itemAPI.ComputingResourceSpec.AcceleratorCount,
-				CPUCores:         itemAPI.ComputingResourceSpec.CpuCores,
+				CpuCores:         itemAPI.ComputingResourceSpec.CpuCores,
 				HostMemMiB:       itemAPI.ComputingResourceSpec.HostMemMib,
 			},
 		})

@@ -41,25 +41,25 @@ func (suite *ComputingQuotaCacheSuite) TearDownSuite() {
 
 func (suite *ComputingQuotaCacheSuite) TestCache() {
 	physicalMachines := []*api.PhysicalMachine{
-		&api.PhysicalMachine{
+		{
 			MachineModel:            "A100",
 			MachineCount:            100,
 			AcceleratorResourceName: "nvidia.com/gpu",
 			AcceleratorModel:        "A100",
 			AcceleratorCount:        8,
-			CPUCores:                160,
+			CpuCores:                160,
 			HostMemMiB:              1600,
 			CpuCoresLimit:           160,
 			HostMemMibLimit:         1600,
 			CreatorID:               1001,
 		},
-		&api.PhysicalMachine{
+		{
 			MachineModel:            "V100",
 			MachineCount:            100,
 			AcceleratorResourceName: "nvidia.com/gpu",
 			AcceleratorModel:        "V100",
 			AcceleratorCount:        8,
-			CPUCores:                160,
+			CpuCores:                160,
 			HostMemMiB:              1600,
 			CpuCoresLimit:           160,
 			HostMemMibLimit:         1600,
@@ -148,7 +148,7 @@ func (suite *ComputingQuotaCacheSuite) TestCache() {
 
 	job := &pbcommon.JobQuotaRequestDetail{
 		QuotaItems: []*pbcommon.ComputingQuotaItem{
-			&pbcommon.ComputingQuotaItem{
+			{
 				ComputingResourceSpec: &pbcommon.ComputingResourceSpec{
 					MachineModel:     "A100",
 					AcceleratorCount: 1,
@@ -220,11 +220,11 @@ func (suite *ComputingQuotaCacheSuite) TestCache() {
 	suite.NoError(err)
 	usedQuota = suite.cache.GetUsedQuota()
 	suite.Equal(true, reflect.DeepEqual(api.PriorityComputingQuotaMap{}, usedQuota[quotaID]))
-	//TODO: some func for failover
+	// TODO: some func for failover
 
 	job2 := &pbcommon.JobQuotaRequestDetail{
 		QuotaItems: []*pbcommon.ComputingQuotaItem{
-			&pbcommon.ComputingQuotaItem{
+			{
 				ComputingResourceSpec: &pbcommon.ComputingResourceSpec{
 					MachineModel:     "A100",
 					AcceleratorCount: 10,
@@ -240,7 +240,10 @@ func (suite *ComputingQuotaCacheSuite) TestCache() {
 	}
 	_, err = suite.cache.PreCheck(PbJobRequestToConsumerInfo(job2, quotaID))
 	suite.NotNil(err)
-	suite.Equal(true, strings.Contains(err.Error(), "the requested acceleratorCount exceeds the per-node physical limit."))
+	suite.Equal(
+		true,
+		strings.Contains(err.Error(), "the requested acceleratorCount exceeds the per-node physical limit."),
+	)
 	job2.QuotaItems[0].ComputingResourceSpec.MachineModel = "A100-fake"
 	_, err = suite.cache.PreCheck(PbJobRequestToConsumerInfo(job2, quotaID))
 	suite.NotNil(err)
@@ -251,7 +254,10 @@ func (suite *ComputingQuotaCacheSuite) TestCache() {
 	job2.QuotaItems[0].ComputingResourceSpec.AcceleratorCount = 1
 	_, err = suite.cache.PreCheck(PbJobRequestToConsumerInfo(job2, quotaID))
 	suite.NotNil(err)
-	suite.Equal(true, strings.Contains(err.Error(), "the requested AcceleratorCount exceeds the queue's capability quota."))
+	suite.Equal(
+		true,
+		strings.Contains(err.Error(), "the requested AcceleratorCount exceeds the queue's capability quota."),
+	)
 
 	p, err := suite.cache.GetPhysicalMachine("A100")
 	suite.Nil(err)

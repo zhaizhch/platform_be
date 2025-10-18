@@ -20,7 +20,7 @@ type AuthMiddlewareTestSuite struct {
 func TestAuth(t *testing.T) {
 	ds := types.NewDatabaseWithDataSuite([]string{"../../../../deploy/platform/init/iam.sql"}, &iamapi.User{})
 
-	//set the JWT sign key via env
+	// set the JWT sign key via env
 	_ = os.Setenv("JWT_SIGN_KEY", generateHS256Key())
 
 	suite.Run(t, &AuthMiddlewareTestSuite{DatabaseSuiteWithData: ds})
@@ -74,7 +74,6 @@ func (suite *AuthMiddlewareTestSuite) TestAuth() {
 		suite.Assert().Equal(tt.userName, user.Username)
 		suite.Assert().Equal(tt.userId, user.ID)
 	}
-
 }
 
 func generateHS256Key() string {

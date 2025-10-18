@@ -33,9 +33,16 @@ func NewQuotaManager(db *gorm.DB) *QuotaManager {
 }
 
 // GetQuota 获取配额详情
-func (qm *QuotaManager) GetQuota(ctx context.Context, request *pbcenter.GetQuotaRequest) (reply *pbcenter.QuotaDetail, err error) {
+func (qm *QuotaManager) GetQuota(
+	ctx context.Context,
+	request *pbcenter.GetQuotaRequest,
+) (reply *pbcenter.QuotaDetail, err error) {
+	_ = ctx
 	// 获取计算配额
-	sumQuotaInfo, err := qm.getComputingQuotaDetail(commonapi.EntityType(request.EntityType), types.MustParseUUIDContainEmptyStr(request.EntityId))
+	sumQuotaInfo, err := qm.getComputingQuotaDetail(
+		request.EntityType,
+		types.MustParseUUIDContainEmptyStr(request.EntityId),
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -56,7 +63,10 @@ func (qm *QuotaManager) GetQuota(ctx context.Context, request *pbcenter.GetQuota
 		// 队列不支持存储配额查询
 		return quotaDetail, nil
 	}
-	storageQuotaInfo, err := qm.getStorageQuotaDetail(commonapi.EntityType(request.EntityType), types.MustParseUUIDContainEmptyStr(request.EntityId))
+	storageQuotaInfo, err := qm.getStorageQuotaDetail(
+		request.EntityType,
+		types.MustParseUUIDContainEmptyStr(request.EntityId),
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -67,7 +77,10 @@ func (qm *QuotaManager) GetQuota(ctx context.Context, request *pbcenter.GetQuota
 }
 
 // getComputingQuotaDetail 获取计算配额详情
-func (qm *QuotaManager) getComputingQuotaDetail(entityType commonapi.EntityType, entityID types.UUID) (quotaInfo api.ComputingQuota, err error) {
+func (qm *QuotaManager) getComputingQuotaDetail(
+	entityType commonapi.EntityType,
+	entityID types.UUID,
+) (quotaInfo api.ComputingQuota, err error) {
 	// 查询总配额
 	totalQuota, err := qm.accessor.ListQuotaDetailByOwner(qm.db, &dbmodel.QuotaQueryParams{
 		BaseQueryParams: dbmodel.BaseQueryParams{
@@ -77,7 +90,10 @@ func (qm *QuotaManager) getComputingQuotaDetail(entityType commonapi.EntityType,
 	})
 	if err != nil {
 		zap.S().Errorf("list quota detail by owner error: %v", err)
-		return quotaInfo, errors.NewRPCError(codes.QueryQuotaErr, fmt.Sprintf("list quota detail by owner error: %v", err))
+		return quotaInfo, errors.NewRPCError(
+			codes.QueryQuotaErr,
+			fmt.Sprintf("list quota detail by owner error: %v", err),
+		)
 	}
 	// 查询已用配额
 	var usedQuota api.ComputingQuotaItemList
@@ -100,7 +116,10 @@ func (qm *QuotaManager) getComputingQuotaDetail(entityType commonapi.EntityType,
 }
 
 // getStorageQuotaDetail 获取存储配额详情
-func (qm *QuotaManager) getStorageQuotaDetail(entityType commonapi.EntityType, entityID types.UUID) (storageQuota api.StorageQuota, err error) {
+func (qm *QuotaManager) getStorageQuotaDetail(
+	entityType commonapi.EntityType,
+	entityID types.UUID,
+) (storageQuota api.StorageQuota, err error) {
 	// 查询存储分配配额
 	storageQuotas, err := qm.accessor.ListStorageQuotas(qm.db, &dbmodel.StorageQuotaQueryParam{
 		BaseQueryParams: dbmodel.BaseQueryParams{
@@ -161,7 +180,10 @@ func bucketUsedStorageQuota(storageQuotas []*api.QuotaStorageItem, sumStorageQuo
 }
 
 // getAvailableStorageQuota AvailableStorageQuota = TotalStorageQuota - UsedStorageQuota
-func getAvailableStorageQuota(total commonapi.StorageQuotaDetail, used commonapi.StorageQuotaDetail) commonapi.StorageQuotaDetail {
+func getAvailableStorageQuota(
+	total commonapi.StorageQuotaDetail,
+	used commonapi.StorageQuotaDetail,
+) commonapi.StorageQuotaDetail {
 	return commonapi.StorageQuotaDetail{
 		AssetQuota:   total.AssetQuota - used.AssetQuota,
 		DevelopQuota: total.DevelopQuota - used.DevelopQuota,

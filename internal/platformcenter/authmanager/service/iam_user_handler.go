@@ -3,6 +3,7 @@ package service
 import (
 	"errors"
 	"fmt"
+
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/util"
 	iamapi "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
@@ -15,7 +16,7 @@ import (
 func (iams *iamService) CheckUserPass(username, password string) (*iamapi.User, *iamapi.AuthErr) {
 	userInfo, err := iams.IAMDB.GetUser(iams.DB, username)
 	if err != nil {
-		//for user not exist case, will return different http statuscode
+		// for user not exist case, will return different http statuscode
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, &iamapi.AuthErr{
 				ErrorCode:   codes.AuthFailOnUserNotExist,
@@ -28,7 +29,7 @@ func (iams *iamService) CheckUserPass(username, password string) (*iamapi.User, 
 		}
 	}
 
-	//check password
+	// check password
 	if err := util.VerifyBcryptHashedString(userInfo.Password, password); err != nil {
 		zap.S().Errorf("password of user %s is incorrect, error: %v", username, err)
 

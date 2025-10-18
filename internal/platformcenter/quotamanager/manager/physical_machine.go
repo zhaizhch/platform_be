@@ -12,7 +12,11 @@ import (
 )
 
 // ListPhysicalMachineModel list physical machine model
-func (qm *QuotaManager) ListPhysicalMachineModel(ctx context.Context, request *pb.ListPhysicalMachineModelRequest) (reply *pb.ListPhysicalMachineModelResponse, err error) {
+func (qm *QuotaManager) ListPhysicalMachineModel(
+	ctx context.Context,
+	request *pb.ListPhysicalMachineModelRequest,
+) (reply *pb.ListPhysicalMachineModelResponse, err error) {
+	_ = ctx
 	paging := types.NewPagingFromRequest(request.GetPaging())
 	physicalMachineList, err := qm.accessor.ListPhysicalMachines(qm.db, request.GetMachineModel(), paging)
 	if err != nil {
@@ -29,7 +33,7 @@ func (qm *QuotaManager) ListPhysicalMachineModel(ctx context.Context, request *p
 				ResourceSpec: &pbcommon.ComputingResourceSpec{
 					MachineModel:     pm.MachineModel,
 					AcceleratorCount: pm.AcceleratorCount,
-					CpuCores:         pm.CPUCores,
+					CpuCores:         pm.CpuCores,
 					HostMemMib:       pm.HostMemMiB,
 				},
 				DeviceMemGib:            pm.DeviceMemGiB,

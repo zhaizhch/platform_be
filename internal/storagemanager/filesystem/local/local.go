@@ -28,7 +28,7 @@ func (b *Local) getAbsPath(path string) string {
 // CreateDirectory create directory function
 func (b *Local) CreateDirectory(path string) error {
 	abs := b.getAbsPath(path)
-	return os.Mkdir(abs, 0755)
+	return os.Mkdir(abs, 0o755)
 }
 
 // RemoveDirectory remove directory func
