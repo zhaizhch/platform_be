@@ -2,6 +2,10 @@ version: "2"
 run:
   timeout: 10m
   concurrency: 4
+  build-tags:
+    - exclude_graphdriver_btrfs
+    - containers_image_openpgp
+    - test
 
 linters:
   default: none

@@ -16,11 +16,13 @@ const (
 	QueueName = "aipilot/queue-name"
 )
 
+// GetPlatformQueueName returns the platform queue name
 func GetPlatformQueueName() (string, error) {
 	id := GetPlatformID()
 	return id.String(), nil
 }
 
+// GetPlatformQueueAnnotation returns the platform queue annotation
 func GetPlatformQueueAnnotation() map[string]string {
 	return map[string]string{
 		"platform-name": types.Namespace + "/" + PlatformQueueName,

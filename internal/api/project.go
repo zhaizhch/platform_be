@@ -1,8 +1,11 @@
 package api
 
 const (
-	ACTIVE   = "active"
-	FROZEN   = "frozen"
+	// ACTIVE is the active status
+	ACTIVE = "active"
+	// FROZEN is the frozen status
+	FROZEN = "frozen"
+	// DELETING is the deleting status
 	DELETING = "deleting"
 )
 

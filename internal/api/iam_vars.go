@@ -2,19 +2,31 @@ package api
 
 import pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/authmanager"
 
+// PlatformRole is the role of the platform
 type PlatformRole int
 
 const (
+	// RoleUnspecified is the unspecified role
 	RoleUnspecified PlatformRole = iota
+	// PlatformRoleAdmin is the admin role of the platform
 	PlatformRoleAdmin
+	// PlatformRoleAnalyst is the analyst role of the platform
 	PlatformRoleAnalyst
+	// OrganizationRoleAdmin is the admin role of the organization
 	OrganizationRoleAdmin
+	// OrganizationRoleUser is the user role of the organization
 	OrganizationRoleUser
+	// OrganizationRoleAnalyst is the analyst role of the organization
 	OrganizationRoleAnalyst
+	// ProjectRoleAdmin is the admin role of the project
 	ProjectRoleAdmin
+	// ProjectRoleUser is the user role of the project
 	ProjectRoleUser
+	// ProjectRoleAnalyst is the analyst role of the project
 	ProjectRoleAnalyst
+	// QueueUser is the user role of the queue
 	QueueUser
+	// QueuePrivilegedUser is the privileged user role of the queue
 	QueuePrivilegedUser
 )
 
@@ -47,7 +59,7 @@ func (r PlatformRole) String() string {
 
 // RoleIdMap the map to role's actual id in DB
 // this data is updated during api server starting up stage
-var RoleIdMap = map[PlatformRole]int64{
+var RoleIdMap = map[PlatformRole]int64{ //nolint:revive // the name is fine
 	PlatformRoleAdmin:       1,
 	PlatformRoleAnalyst:     2,
 	OrganizationRoleAdmin:   3,

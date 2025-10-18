@@ -1,21 +1,19 @@
+// Package api provides common API functions for the platform.
 package api
 
 import (
-	"os"
-
+	"gitlab.bjuci.io/platform-be/internal/common/env"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 )
 
+// platformID is the platform ID of UUID format
 var platformID types.UUID
-
-const (
-	PLATFORM_ID_ENV = "PLATFORM_ID"
-)
 
 // GetPlatformID return platform ID of UUID format
 func GetPlatformID() types.UUID {
 	if platformID.IsEmpty() {
-		platformIDStr := os.Getenv(PLATFORM_ID_ENV)
+		platformIDStr := env.GetEnv("PLATFORM_ID")
+
 		if platformIDStr == "" {
 			// use the hard-coded ID now
 			platformIDStr = PlatformEntityID
