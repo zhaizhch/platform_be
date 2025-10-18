@@ -58,17 +58,17 @@ func (suite *HierarchySuite) TestGenerateDirectoryPath() {
 func (suite *HierarchySuite) TestGenerateContainerPath() {
 	// 平台共享目录
 	path := GenerateContainerPath(PlatformShare, "alice")
-	expected := filepath.Join(string(filepath.Separator), WORKSPACE, SHARE, string(api2.Platform))
+	expected := filepath.Join(string(filepath.Separator), WORKSPACE, SHARE, api2.Platform)
 	suite.Equal(expected, path)
 
 	// 组织共享目录
 	path = GenerateContainerPath(OrganizationShare, "bob")
-	expected = filepath.Join(string(filepath.Separator), WORKSPACE, SHARE, string(api2.Organization))
+	expected = filepath.Join(string(filepath.Separator), WORKSPACE, SHARE, api2.Organization)
 	suite.Equal(expected, path)
 
 	// 项目共享目录
 	path = GenerateContainerPath(ProjectShare, "carol")
-	expected = filepath.Join(string(filepath.Separator), WORKSPACE, SHARE, string(api2.Project))
+	expected = filepath.Join(string(filepath.Separator), WORKSPACE, SHARE, api2.Project)
 	suite.Equal(expected, path)
 
 	// 用户目录

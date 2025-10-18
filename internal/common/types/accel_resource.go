@@ -1,4 +1,3 @@
-// Package types defines the types for the common use.
 package types
 
 // AcceleratorResourceMeta is the metadata of the accelerator k8s resource.

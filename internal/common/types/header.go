@@ -58,15 +58,15 @@ func ValidateHeader(header *common.Header, uid, username, org, proj bool) error 
 	if uid && (u == nil || u.Id <= 0) {
 		return errors.NewRPCError(codes.InvalidArguments, "header.user.id is required")
 	}
-	if username && (u == nil || len(u.Username) == 0) {
+	if username && (u == nil || u.Username == "") {
 		return errors.NewRPCError(codes.InvalidArguments, "header.user.username is required")
 	}
 
 	c := header.Context
-	if org && (c == nil || len(c.OrganizationId) == 0) {
+	if org && (c == nil || c.OrganizationId == "") {
 		return errors.NewRPCError(codes.InvalidArguments, "header.context.organization_id is required")
 	}
-	if proj && (c == nil || len(c.ProjectId) == 0) {
+	if proj && (c == nil || c.ProjectId == "") {
 		return errors.NewRPCError(codes.InvalidArguments, "header.context.project_id is required")
 	}
 	return nil
@@ -133,14 +133,14 @@ func ExtractOrgAndProjectIDs(in *common.Header) (orgID, projectID UUID, err erro
 func GetTraceInfo(in *common.Header) (traceID string, debug bool) {
 	debug = false
 	if in.Trace != nil {
-		if len(in.GetTrace().GetId()) != 0 {
+		if in.GetTrace().GetId() != "" {
 			traceID = in.GetTrace().GetId()
 		}
 		if in.GetTrace().GetDebug() {
 			debug = true
 		}
 	}
-	if len(traceID) == 0 {
+	if traceID == "" {
 		traceID = NewUUID().String()
 	}
 	return traceID, debug

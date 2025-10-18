@@ -1,3 +1,4 @@
+// Package framework provides the framework for the controllers.
 package framework
 
 import (

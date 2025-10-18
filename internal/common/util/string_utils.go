@@ -1,4 +1,3 @@
-// Package util contains utility functions for various common tasks.
 package util
 
 import (

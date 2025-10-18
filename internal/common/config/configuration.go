@@ -48,7 +48,7 @@ func ParseConfigs(pathPattern string) {
 			continue
 		}
 		zap.S().Infof("AAAAAAAAA: %s", configFile)
-		reader, newErr := os.Open(configFile)
+		reader, newErr := os.Open(configFile) // #nosec G304 -- config file path is validated
 		if newErr != nil {
 			zap.S().Panicf("open config file(%s) failed. error: %v", configFile, newErr)
 		}

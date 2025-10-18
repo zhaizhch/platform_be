@@ -1,3 +1,4 @@
+// Package server provides a common implementation of a running grpc server.
 package server
 
 import (
@@ -308,7 +309,7 @@ func (s *platformCommonServer) Init() {
 }
 
 func (s *platformCommonServer) initializePlatformComponents() error {
-	if len(s.configPath) == 0 {
+	if s.configPath == "" {
 		// 初始化空的platformComponents
 		s.platformComponents, _ = components.NewPlatformComponents(nil, nil)
 		return nil

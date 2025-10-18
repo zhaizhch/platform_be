@@ -1,3 +1,4 @@
+// Package hierarchy provides the hierarchy for the storage.
 package hierarchy
 
 import (
@@ -86,11 +87,11 @@ func GenerateContainerPath(directoryType DirectoryType, userName string) string 
 	sep := string(filepath.Separator)
 	switch directoryType {
 	case PlatformShare:
-		return filepath.Join(sep, WORKSPACE, SHARE, string(api2.Platform))
+		return filepath.Join(sep, WORKSPACE, SHARE, api2.Platform)
 	case OrganizationShare:
-		return filepath.Join(sep, WORKSPACE, SHARE, string(api2.Organization))
+		return filepath.Join(sep, WORKSPACE, SHARE, api2.Organization)
 	case ProjectShare:
-		return filepath.Join(sep, WORKSPACE, SHARE, string(api2.Project))
+		return filepath.Join(sep, WORKSPACE, SHARE, api2.Project)
 	case User:
 		return filepath.Join(sep, WORKSPACE, userName)
 	}

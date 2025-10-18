@@ -9,9 +9,9 @@ import (
 // BaseModel is the common fields of database model
 type BaseModel struct {
 	ID        UUID           `gorm:"column:id;primaryKey;" json:"id"`
-	CreatedAt time.Time      `gorm:"column:created_at;"    json:"createdAt,omitempty"`
-	UpdatedAt time.Time      `gorm:"column:updated_at;"    json:"updatedAt,omitempty"`
-	DeletedAt gorm.DeletedAt `gorm:"column:deleted_at;"    json:"deletedAt,omitempty"`
+	CreatedAt time.Time      `gorm:"column:created_at;"    json:"created_at,omitempty"`
+	UpdatedAt time.Time      `gorm:"column:updated_at;"    json:"updated_at,omitempty"`
+	DeletedAt gorm.DeletedAt `gorm:"column:deleted_at;"    json:"deleted_at,omitempty"`
 }
 
 // NewBaseModel creates BaseModel
@@ -20,7 +20,7 @@ func NewBaseModel(id UUID) BaseModel {
 }
 
 // BeforeCreate hook which will be called before create
-func (m *BaseModel) BeforeCreate(tx *gorm.DB) (err error) {
+func (m *BaseModel) BeforeCreate(_ *gorm.DB) (err error) {
 	if m == nil {
 		return nil
 	}
@@ -39,9 +39,9 @@ func (m *BaseModel) HasDeleted() bool {
 // BaseModelIntID is the common fields of database model which id is int type
 type BaseModelIntID struct {
 	ID        int64          `gorm:"column:id;primaryKey;autoIncrement;" json:"id"`
-	CreatedAt time.Time      `gorm:"column:created_at;"                  json:"createdAt,omitempty"`
-	UpdatedAt time.Time      `gorm:"column:updated_at;"                  json:"updatedAt,omitempty"`
-	DeletedAt gorm.DeletedAt `gorm:"column:deleted_at;"                  json:"deletedAt,omitempty"`
+	CreatedAt time.Time      `gorm:"column:created_at;"                  json:"created_at,omitempty"`
+	UpdatedAt time.Time      `gorm:"column:updated_at;"                  json:"updated_at,omitempty"`
+	DeletedAt gorm.DeletedAt `gorm:"column:deleted_at;"                  json:"deleted_at,omitempty"`
 }
 
 // ColumnName defines common column name

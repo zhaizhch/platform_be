@@ -41,7 +41,7 @@ func (suite *BaseModelSuite) TestBaseModel() {
 	assert.NotEqual(t, UUID{}.String(), user.ID)
 	assert.NotNil(t, user.CreatedAt)
 	assert.NotNil(t, user.UpdatedAt)
-	uodated_at := user.UpdatedAt
+	updatedAt := user.UpdatedAt
 	assert.Equal(t, false, user.DeletedAt.Valid)
 	t.Logf("created: %#v", user)
 
@@ -51,7 +51,7 @@ func (suite *BaseModelSuite) TestBaseModel() {
 	assert.Nil(t, err)
 	assert.Equal(t, "lisi", user.Name)
 	assert.NotNil(t, user.UpdatedAt)
-	assert.NotEqual(t, uodated_at, user.UpdatedAt)
+	assert.NotEqual(t, updatedAt, user.UpdatedAt)
 	assert.Equal(t, false, user.DeletedAt.Valid)
 	t.Logf("updated: %#v", user)
 

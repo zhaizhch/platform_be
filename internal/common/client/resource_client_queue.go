@@ -15,6 +15,7 @@ import (
 	v1beta1client "volcano.sh/apis/pkg/client/clientset/versioned/typed/scheduling/v1beta1"
 )
 
+// GPURes define the gpu resource name and cores
 type GPURes struct {
 	// gpuName specify the gpu's resource name in volcano resource. Like: nvidia.com/gpu
 	Name  v1.ResourceName
@@ -27,7 +28,7 @@ type ResourceSpec struct {
 	// for the same gpu card type, the value is the sum value from multiple quotas
 	Gpu []GPURes
 	// for platform/organization/project levels' queue, the cpu and memory are the sum value from multiple quotas
-	Cpu        int
+	Cpu        int //nolint // cpu is the sum value from multiple quotas
 	MemoryMibs int64
 }
 

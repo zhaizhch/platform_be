@@ -95,7 +95,7 @@ func (p Paging) LimitOrDefault(limit int) int {
 
 // SortOrDefault get (default) value of sort
 func (p Paging) SortOrDefault(sort string) string {
-	if len(p.Sort) > 0 {
+	if p.Sort != "" {
 		sort = p.Sort
 	}
 	return strcase.ToSnake(sort)
@@ -103,7 +103,7 @@ func (p Paging) SortOrDefault(sort string) string {
 
 // OrderOrDefault get (default) value of order
 func (p Paging) OrderOrDefault(order string) string {
-	if len(p.Order) > 0 {
+	if p.Order != "" {
 		order = p.Order
 	}
 	return strings.ToUpper(order)
