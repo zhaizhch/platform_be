@@ -125,7 +125,7 @@ func main() {
 		Burst:          100,
 	}
 
-	srv, err := server.NewPlatformServer(opts)
+	srv, err := server.NewPlatformServer(&opts)
 	if err != nil {
 		zap.S().Panic(err)
 	}

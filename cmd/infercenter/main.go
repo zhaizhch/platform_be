@@ -191,7 +191,7 @@ func main() {
 	}
 	platformConn := createConnectionOrDie(opts.ResourceClientOptions)
 
-	infercenter, err := server.NewPlatformServer(opts)
+	infercenter, err := server.NewPlatformServer(&opts)
 	if err != nil {
 		panic(err)
 	}

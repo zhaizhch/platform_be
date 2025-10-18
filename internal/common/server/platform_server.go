@@ -223,7 +223,7 @@ func (opts *Options) checkValid() error {
 }
 
 // NewPlatformServer is the suggested method to create an PlatformServer instance.
-func NewPlatformServer(opts Options) (PlatformServer, error) {
+func NewPlatformServer(opts *Options) (PlatformServer, error) {
 	opts.defaulting()
 	err := opts.checkValid()
 	if err != nil {
@@ -392,8 +392,9 @@ func (s *platformCommonServer) initializeMonitorServer() {
 
 	// Create a HTTP server for prometheus.
 	s.monitorServer = &http.Server{
-		Handler: promhttp.HandlerFor(s.prometheusRegistry, promhttp.HandlerOpts{}),
-		Addr:    fmt.Sprintf("0.0.0.0:%d", s.monitorPort),
+		Handler:           promhttp.HandlerFor(s.prometheusRegistry, promhttp.HandlerOpts{}),
+		Addr:              fmt.Sprintf("0.0.0.0:%d", s.monitorPort),
+		ReadHeaderTimeout: 30 * time.Second,
 	}
 }
 
@@ -425,7 +426,8 @@ func (s *platformCommonServer) waitServerTerminate(ctx context.Context) {
 		err := s.group.Wait()
 		if err != nil {
 			zap.S().Errorf("shutdown group failed: %v", err)
-			os.Exit(2)
+			// Use panic instead of os.Exit to allow defer functions to run
+			panic(fmt.Sprintf("shutdown group failed: %v", err))
 		}
 	}
 
@@ -465,53 +467,7 @@ func (s *platformCommonServer) startServers(ctx context.Context, listen net.List
 	})
 
 	if s.enableGateway {
-		// Create a client connection to the gRPC server we just started
-		// This is where the gRPC-Gateway proxies the requests
-		grpcAddr := fmt.Sprintf("127.0.0.1:%d", s.servicePort)
-		conn, err := grpc.NewClient(grpcAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
-		if err != nil {
-			zap.S().Errorf("failed to dial grpc server: %v", err)
-		}
-
-		// grpc-gateway server mux
-		// 创建自定义序列化器
-		jsonPb := &runtime.JSONPb{
-			MarshalOptions: protojson.MarshalOptions{
-				UseProtoNames: true, // 使用 proto 文件中定义的蛇形字段名
-			},
-		}
-		gwmux := runtime.NewServeMux(
-			runtime.WithMarshalerOption(runtime.MIMEWildcard, jsonPb),
-			runtime.WithMetadata(s.extractMetaFromHeader),
-			runtime.WithErrorHandler(s.handleHTTPError),
-			runtime.WithOutgoingHeaderMatcher(s.exportMetaToHeader),
-		)
-		for _, service := range s.services {
-			if gatewayedService, ok := service.(PlatformServiceWithGateway); ok {
-				fn := gatewayedService.GetServiceHandlerRegisterFn()
-				err := fn(context.Background(), gwmux, conn)
-				if err != nil {
-					zap.S().Fatalf("Failed to register gateway: %v", err)
-				}
-			}
-		}
-
-		// http server for gateway
-		gatewayAddr := fmt.Sprintf(":%d", s.gatewayPort)
-		s.gatewayServer = &http.Server{
-			Addr:    gatewayAddr,
-			Handler: gwmux,
-		}
-
-		zap.S().Infof("Serving gRPC-Gateway on http://0.0.0.0:%d\n", s.gatewayPort)
-
-		s.group.Go(func() error {
-			err := s.gatewayServer.ListenAndServe()
-			if err != nil {
-				zap.S().Fatalf("grpc server start failed: %v", err)
-			}
-			return err
-		})
+		s.startGateway(ctx)
 	}
 
 	for i := range s.runners {
@@ -526,9 +482,62 @@ func (s *platformCommonServer) startServers(ctx context.Context, listen net.List
 	return ctx
 }
 
+func (s *platformCommonServer) startGateway(_ context.Context) {
+	// Create a client connection to the gRPC server we just started
+	// This is where the gRPC-Gateway proxies the requests
+	grpcAddr := fmt.Sprintf("127.0.0.1:%d", s.servicePort)
+	conn, err := grpc.NewClient(grpcAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		zap.S().Errorf("failed to dial grpc server: %v", err)
+		return
+	}
+
+	// grpc-gateway server mux
+	// 创建自定义序列化器
+	jsonPb := &runtime.JSONPb{
+		MarshalOptions: protojson.MarshalOptions{
+			UseProtoNames: true, // 使用 proto 文件中定义的蛇形字段名
+		},
+	}
+	gwmux := runtime.NewServeMux(
+		runtime.WithMarshalerOption(runtime.MIMEWildcard, jsonPb),
+		runtime.WithMetadata(s.extractMetaFromHeader),
+		runtime.WithErrorHandler(s.handleHTTPError),
+		runtime.WithOutgoingHeaderMatcher(s.exportMetaToHeader),
+	)
+	for _, service := range s.services {
+		if gatewayedService, ok := service.(PlatformServiceWithGateway); ok {
+			fn := gatewayedService.GetServiceHandlerRegisterFn()
+			err := fn(context.Background(), gwmux, conn)
+			if err != nil {
+				zap.S().Fatalf("Failed to register gateway: %v", err)
+			}
+		}
+	}
+
+	// http server for gateway
+	gatewayAddr := fmt.Sprintf(":%d", s.gatewayPort)
+	s.gatewayServer = &http.Server{
+		Addr:              gatewayAddr,
+		Handler:           gwmux,
+		ReadHeaderTimeout: 30 * time.Second,
+	}
+
+	zap.S().Infof("Serving gRPC-Gateway on http://0.0.0.0:%d\n", s.gatewayPort)
+
+	s.group.Go(func() error {
+		err := s.gatewayServer.ListenAndServe()
+		if err != nil {
+			zap.S().Fatalf("grpc server start failed: %v", err)
+		}
+		return err
+	})
+}
+
 func (s *platformCommonServer) Serve() {
 	listenAddr := fmt.Sprintf(":%d", s.servicePort)
-	listen, err := net.Listen("tcp", listenAddr)
+	lc := &net.ListenConfig{}
+	listen, err := lc.Listen(context.Background(), "tcp", listenAddr)
 	if err != nil {
 		zap.S().Fatalf("failed to listen:%v", s.servicePort)
 	}

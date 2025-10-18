@@ -92,9 +92,7 @@ func InitLogger(svcName string, logLevel zapcore.Level) *zap.Logger {
 	wholeLevelEnableFunc := InitLoggerHandler(encoder, svcName, InfoLog, wholeLevelEnablerFunc, false)
 	errorFileCore := InitLoggerHandler(encoder, svcName, ErrorLog, higherLevelEnablerFunc, false)
 	stdInfo := InitLoggerHandler(encoder, svcName, InfoLog, stdLevelEnablerFunc, true)
-	coreArr = append(coreArr, wholeLevelEnableFunc)
-	coreArr = append(coreArr, errorFileCore)
-	coreArr = append(coreArr, stdInfo)
+	coreArr = append(coreArr, wholeLevelEnableFunc, errorFileCore, stdInfo)
 	logger := zap.New(zapcore.NewTee(coreArr...), zap.AddCaller())
 	zap.ReplaceGlobals(logger)
 

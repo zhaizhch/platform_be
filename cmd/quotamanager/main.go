@@ -90,7 +90,7 @@ func main() {
 		FakeCenter:     args.FakeCenterComponentClient,
 	}
 
-	quotaServer, err := server.NewPlatformServer(opts)
+	quotaServer, err := server.NewPlatformServer(&opts)
 	if err != nil {
 		panic(err)
 	}
