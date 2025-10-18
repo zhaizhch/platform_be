@@ -6,8 +6,8 @@ package util
 import (
 	"crypto/aes"
 	"crypto/cipher"
-	"crypto/md5"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -35,11 +35,17 @@ func FetchJobUUIDFromName(name string) (types.JobID, error) {
 	return types.ParseUUID(name[index+16 : length])
 }
 
-// EncodeMd5 encode the source string to md5
-func EncodeMd5(source string) string {
-	h := md5.New()
+// EncodeSha256 encode the source string to sha256
+func EncodeSha256(source string) string {
+	h := sha256.New()
 	h.Write([]byte(source))
 	return hex.EncodeToString(h.Sum(nil))
+}
+
+// EncodeMd5 encode the source string to md5 (deprecated: use EncodeSha256 instead)
+// Deprecated: MD5 is cryptographically weak. Use EncodeSha256 for new code.
+func EncodeMd5(source string) string {
+	return EncodeSha256(source)
 }
 
 // BcryptHash hash the source string with bcrypt

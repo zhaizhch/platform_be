@@ -1,3 +1,4 @@
+// Package grpcdial provides gRPC dial options and configuration.
 package grpcdial
 
 import (
@@ -10,15 +11,15 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 )
 
-// GrpcDialOptionParams grpc dial option config
-type GrpcDialOptionParams struct {
+// OptionParams grpc dial option config
+type OptionParams struct {
 	EnableTimeout bool
 	Duration      time.Duration
 }
 
-// SetGrpcDialOptionParams set grpc dial option
-func SetGrpcDialOptionParams(duration time.Duration) GrpcDialOptionParams {
-	param := GrpcDialOptionParams{}
+// SetOptionParams set grpc dial option
+func SetOptionParams(duration time.Duration) OptionParams {
+	param := OptionParams{}
 	if duration > 0 {
 		param.EnableTimeout = true
 		param.Duration = duration
@@ -26,8 +27,8 @@ func SetGrpcDialOptionParams(duration time.Duration) GrpcDialOptionParams {
 	return param
 }
 
-// GrpcDialOptions grpc dial option
-func GrpcDialOptions(params GrpcDialOptionParams) []grpc.DialOption {
+// Options grpc dial option
+func Options(params OptionParams) []grpc.DialOption {
 	var unaryClientInterceptor []grpc.UnaryClientInterceptor
 	dialOptionList := []grpc.DialOption{
 		grpc.WithTransportCredentials(insecure.NewCredentials()),

@@ -24,7 +24,7 @@ const (
 )
 
 type Thing struct {
-	sync.Mutex
+	mu           sync.Mutex
 	State        types.State
 	ID           types.UUID
 	StateMachine *Machine[EventType, types.State]
@@ -48,12 +48,12 @@ func (t *Thing) SetState(state types.State) {
 
 // Lock func
 func (t *Thing) Acquire() {
-	t.Mutex.Lock()
+	t.mu.Lock()
 }
 
 // UnLock func
 func (t *Thing) Release() {
-	t.Mutex.Unlock()
+	t.mu.Unlock()
 }
 
 // InitializeStateMachine func

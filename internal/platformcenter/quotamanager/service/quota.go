@@ -36,7 +36,7 @@ type QuotaManagerService struct {
 func NewQuotaManagerService(quotaEndpoint string, db *gorm.DB) (server.PlatformServiceWithGateway, error) {
 	conn, err := grpc.NewClient(
 		quotaEndpoint,
-		grpcdial.GrpcDialOptions(grpcdial.SetGrpcDialOptionParams(timeout.InfinityTimeout))...)
+		grpcdial.Options(grpcdial.SetOptionParams(timeout.InfinityTimeout))...)
 	if err != nil {
 		return nil, errors.NewRPCErrorf(codes.ConnectError,
 			"quota service connect err: %v, endpoint: %v", err, quotaEndpoint)

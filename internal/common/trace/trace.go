@@ -36,20 +36,25 @@ func GetLogger(ctx context.Context) *zap.SugaredLogger {
 
 	if value := ctx.Value(traceInfoKey); value != nil {
 		if info, ok := value.(TraceInfo); ok {
-			fields := make([]interface{}, 0, 2)
-			if info.ID != "" {
-				fields = append(fields, zap.String("trace_id", info.ID))
-			}
-
-			// 使用 zap.Int64，并且只在 User ID 有效时（>0）才添加到日志中
-			if info.User > 0 {
-				fields = append(fields, zap.Int64("user_id", info.User))
-			}
-
-			if len(fields) > 0 {
-				logger = logger.With(fields...)
-			}
+			logger = addTraceFieldsToLogger(logger, info)
 		}
+	}
+	return logger
+}
+
+func addTraceFieldsToLogger(logger *zap.SugaredLogger, info TraceInfo) *zap.SugaredLogger {
+	fields := make([]interface{}, 0, 2)
+	if info.ID != "" {
+		fields = append(fields, zap.String("trace_id", info.ID))
+	}
+
+	// 使用 zap.Int64，并且只在 User ID 有效时（>0）才添加到日志中
+	if info.User > 0 {
+		fields = append(fields, zap.Int64("user_id", info.User))
+	}
+
+	if len(fields) > 0 {
+		logger = logger.With(fields...)
 	}
 	return logger
 }
