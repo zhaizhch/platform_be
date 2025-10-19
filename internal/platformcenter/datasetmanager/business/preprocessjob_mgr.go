@@ -9,6 +9,7 @@ import (
 
 	api2 "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/check"
+	"gitlab.bjuci.io/platform-be/internal/common/offlinejob"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
@@ -48,6 +49,7 @@ func NewPreprocessJobManager(db *gorm.DB, jobClient pbjm.JobManagerServiceClient
 // CreatePreprocessJobWithVersion creates a preprocess job along with a new version in a transaction
 func (pm *preprocessJobManager) CreatePreprocessJobWithVersion(
 	ctx context.Context,
+	header *pbcommon.Header,
 	req *PreprocessJobCreationRequest,
 ) (*JobCreationResult, error) {
 	logger := trace.GetLogger(ctx)
@@ -92,6 +94,7 @@ func (pm *preprocessJobManager) CreatePreprocessJobWithVersion(
 		OriginalDatasetID: req.OriginalDatasetID,
 		OriginalVersionID: req.OriginalVersionID,
 		ComputingQuota:    req.ComputingQuota,
+		QueueID:           req.QueueID,
 		OriginalDataset:   originalDataset,
 		OriginalVersion:   originalVersion,
 		PreprocessJobID:   preprocessJobID,
@@ -106,9 +109,31 @@ func (pm *preprocessJobManager) CreatePreprocessJobWithVersion(
 		logger.Errorf("Failed to build K8s job for preprocess job %s: %v", preprocessJobID, buildErr)
 		return nil, NewErrInternal(fmt.Errorf("failed to build K8s job: %w", buildErr))
 	}
-	_ = jobItem
 
-	// 3. 在同一个事务中创建新版本和预处理任务
+	// 生成新的版本ID
+	newVersionID := types.NewUUID()
+
+	// 3. Call JobManager to create the preprocess job
+	jobCtxForClient := job.PreprocessJobContext{
+		OrgID:             req.OrgID,
+		ProjID:            req.ProjID,
+		UserID:            req.UserID,
+		OriginalDatasetID: req.OriginalDatasetID,
+		OriginalVersionID: req.OriginalVersionID,
+		ComputingQuota:    req.ComputingQuota,
+		QueueID:           req.QueueID,
+		PreprocessJobID:   preprocessJobID,
+		SizeBytes:         req.SizeBytes,
+		NewVersionID:      newVersionID,
+	}
+
+	resp, err := job.CreatePreprocessJob(ctx, header, jobCtxForClient, jobItem, pm.jobClient)
+	if err != nil {
+		logger.Errorf("Failed to create preprocess job via JobManager: %v", err)
+		return nil, err
+	}
+
+	// 4. 在同一个事务中创建新版本和预处理任务
 	ctxt := &PreprocessJobCreationContext{
 		Ctx:             ctx,
 		Req:             req,
@@ -121,29 +146,27 @@ func (pm *preprocessJobManager) CreatePreprocessJobWithVersion(
 		OutputPath:      outputPath,
 		SoftLinkPath:    softLinkPath,
 	}
-	newVersionID, err := pm.createVersionAndJobInTransaction(ctxt)
+
+	err = pm.createVersionAndJobInTransaction(ctxt, newVersionID)
 	if err != nil {
 		logger.Errorf("Failed to create preprocess job in transaction: %v", err)
 		return nil, err
 	}
 
-	// TODO: wy 实际实现中应该调用JM服务
-	logger.Infof("Fake calling JM for preprocess job %s", preprocessJobID)
-
-	// 4. 更新预处理任务状态为Pending
+	// 5. 更新预处理任务状态为Pending
 	if err := pm.updateJobStatusToPending(ctx, preprocessJobID); err != nil {
 		logger.Errorf("Failed to update preprocess job status to pending: %v", err)
 		return nil, err
 	}
 
-	// 5. 返回响应
+	// 6. 返回响应
 	result := &JobCreationResult{
 		ID:        preprocessJobID,
 		VersionID: newVersionID,
 	}
 
-	logger.Infof("Successfully created preprocess job %s for new version %s",
-		preprocessJobID, newVersionID)
+	logger.Infof("Successfully created preprocess job %s for new version %s, JobManager job ID: %s",
+		preprocessJobID, newVersionID, resp.GetId())
 	return result, nil
 }
 
@@ -204,8 +227,9 @@ func (pm *preprocessJobManager) calculateInputSizeBytes(
 // createVersionAndJobInTransaction 在事务中创建新版本和预处理任务
 func (pm *preprocessJobManager) createVersionAndJobInTransaction(
 	ctxt *PreprocessJobCreationContext,
-) (newVersionID types.UUID, err error) {
-	err = pm.db.Transaction(func(tx *gorm.DB) error {
+	newVersionID types.UUID,
+) error {
+	return pm.db.Transaction(func(tx *gorm.DB) error {
 		// 创建version source
 		vsCtx := &VersionSourceCreationContext{
 			Ctx:        ctxt.Ctx,
@@ -229,7 +253,8 @@ func (pm *preprocessJobManager) createVersionAndJobInTransaction(
 			SoftLink:        ctxt.SoftLinkPath,
 			InputSizeBytes:  ctxt.InputSizeBytes,
 		}
-		newVersionID, err = pm.createVersion(verCtx)
+		// 使用传入的newVersionID创建版本
+		err = pm.createVersionWithID(verCtx, newVersionID)
 		if err != nil {
 			return err
 		}
@@ -251,8 +276,6 @@ func (pm *preprocessJobManager) createVersionAndJobInTransaction(
 
 		return nil
 	})
-
-	return newVersionID, err
 }
 
 // createVersionSource 创建版本源
@@ -307,6 +330,44 @@ func (pm *preprocessJobManager) createVersion(
 	return newVersion.ID, nil
 }
 
+// createVersionWithID 使用指定ID创建新版本
+func (pm *preprocessJobManager) createVersionWithID(
+	verCtx *VersionCreationContext,
+	versionID types.UUID,
+) error {
+	logger := trace.GetLogger(verCtx.Ctx)
+	_ = verCtx.OriginalDataset
+	newVersion := &api.DatasetVersion{
+		BaseModel: types.BaseModel{
+			ID:        versionID,
+			CreatedAt: time.Now(),
+			UpdatedAt: time.Now(),
+		},
+		DatasetID:      verCtx.Req.OriginalDatasetID,
+		Name:           verCtx.Req.VersionName,
+		Description:    verCtx.OriginalVersion.Description,
+		InputSizeBytes: verCtx.InputSizeBytes,
+		Status:         types.DatasetVersionStateEmpty, // 新版本初始状态为EMPTY
+		ImportMethod:   types.DatasetImportMethodPreprocess,
+		SourceID:       verCtx.VersionSource.ID,
+		StoragePath:    verCtx.SoftLink,
+		ExtraInfo:      verCtx.OriginalVersion.ExtraInfo,
+	}
+
+	// Create version record
+	if err := pm.versionRepo.Create(verCtx.Ctx, verCtx.Tx, newVersion); err != nil {
+		// Check for unique constraint violation
+		if errors.Is(err, gorm.ErrDuplicatedKey) {
+			logger.Errorf("Unique constraint violation when creating dataset version: %v", err)
+			return NewErrAlreadyExists("dataset version")
+		}
+		logger.Errorf("Failed to create version: %v", err)
+		return NewErrInternal(fmt.Errorf("failed to create version: %w", err))
+	}
+
+	return nil
+}
+
 // createPreprocessJobInTransaction 在事务中创建预处理任务
 func (pm *preprocessJobManager) createPreprocessJobInTransaction(
 	ptx *PreprocessJobCreationTxContext,
@@ -319,10 +380,7 @@ func (pm *preprocessJobManager) createPreprocessJobInTransaction(
 	}
 
 	// 解析队列ID
-	queueID, err := types.ParseUUID(ptx.Req.QueueID)
-	if err != nil {
-		return nil, nil, NewErrValidation("queue_id", "invalid queue_id format")
-	}
+	queueID := ptx.Req.QueueID
 
 	// 创建预处理任务
 	preprocessJob := &api.PreprocessJob{
@@ -815,7 +873,7 @@ func (pm *preprocessJobManager) BatchCancelPreprocess(
 	// In a real implementation, this would call the job manager service to cancel the jobs
 	if len(validTasks) > 0 {
 		logger.Infof("Calling fake JM to batch cancel preprocess jobs, count: %d", len(validTasks))
-		resp, err := job.StopJobs(ctx, header, validTasks, pm.jobClient)
+		resp, err := offlinejob.StopJobs(ctx, header, validTasks, pm.jobClient)
 		if err != nil {
 			logger.Errorf("Failed to cancel batch job: %v", err)
 			return nil, err

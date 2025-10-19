@@ -18,11 +18,14 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/auth"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/job"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/workerclient"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/repo"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/utils"
 	projectAPI "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
+	pbjob "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
 
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
@@ -35,16 +38,22 @@ type datasetManager struct {
 	versionRepo       repo.DatasetVersionRepoInterface
 	versionSourceRepo repo.DatasetVersionSourceRepoInterface
 	versionManager    DatasetVersionManager
+	jobManagerClient  pbjob.JobManagerServiceClient
 }
 
 // NewDatasetManager 创建数据集管理业务实例
-func NewDatasetManager(db *gorm.DB, versionManager DatasetVersionManager) DatasetManager {
+func NewDatasetManager(
+	db *gorm.DB,
+	versionManager DatasetVersionManager,
+	jobManagerClient pbjob.JobManagerServiceClient,
+) DatasetManager {
 	return &datasetManager{
 		db:                db,
 		datasetRepo:       repo.NewDatasetRepository(),
 		versionRepo:       repo.NewDatasetVersionRepository(),
 		versionSourceRepo: repo.NewDatasetVersionSourceRepository(),
 		versionManager:    versionManager,
+		jobManagerClient:  jobManagerClient,
 	}
 }
 
@@ -912,13 +921,23 @@ func (dm *datasetManager) DeleteDataset(
 		return err
 	}
 
-	// TODO: wy force为false，调jm接口检查引用，有引用返回失败
-	// TODO: wy 检查不同importmethod的数据集版本状态，预处理任务为终态，saveas为终态，
-	// 否则目录下还有文件增加的可能，无法真正实现删除
+	if !force {
+		hasReference, err := dm.checkDatasetReference(ctx, header, datasetID)
+		if err != nil {
+			return NewErrInternal(fmt.Errorf("failed to check dataset reference: %w", err))
+		}
+		if hasReference {
+			return NewErrValidation("dataset_in_use", "dataset is referenced by jobs and cannot be deleted")
+		}
+	}
 
 	// Get all versions for this dataset
 	versions, total, err := dm.getDatasetVersions(ctx, datasetID)
 	if err != nil {
+		return err
+	}
+
+	if err := dm.checkDatasetVersionStatuses(ctx, versions); err != nil {
 		return err
 	}
 
@@ -996,6 +1015,28 @@ func (dm *datasetManager) getDatasetVersions(
 	}
 
 	return versions, int(total), nil
+}
+
+// checkDatasetVersionStatuses checks dataset version statuses
+func (dm *datasetManager) checkDatasetVersionStatuses(
+	ctx context.Context,
+	versions []*api.DatasetVersion,
+) error {
+	_ = ctx
+	// Check each version's status
+	for _, version := range versions {
+		// For SAVE_AS import method, check if they are in final state
+		switch version.ImportMethod {
+		case types.DatasetImportMethodSaveAs:
+			// SAVE_AS tasks should be in final state
+			if !utils.IsSaveAsTaskInFinalState(version.Status) {
+				return NewErrValidation("version_status",
+					fmt.Sprintf("version %s SAVE_AS task is not in final state", version.ID.String()))
+			}
+		}
+	}
+
+	return nil
 }
 
 // categorizeVersionsByReferenceCount categorizes versions based on reference count to determine deletion strategy
@@ -1176,10 +1217,64 @@ func (dm *datasetManager) updateDatasetCountParams(
 		return nil, err
 	}
 
+	// Update the params with the new visible organizations and projects
 	params.VisibleOrgs = updatedVisibleOrgs
 	params.VisibleProjects = updatedVisibleProjects
 
 	return params, nil
+}
+
+// checkDatasetReference checks if a dataset is referenced by any jobs using ListJobs
+func (dm *datasetManager) checkDatasetReference(
+	ctx context.Context,
+	header *pbcommon.Header,
+	datasetID types.UUID,
+) (bool, error) {
+	logger := trace.GetLogger(ctx)
+
+	// 构造请求头
+	requestHeader := &pbcommon.Header{
+		Token: header.Token,
+		Context: &pbcommon.Context{
+			InManagementMode: header.Context.GetInManagementMode(),
+		},
+		User: header.User,
+	}
+
+	// 构造分页参数，只需要检查是否存在引用
+	paging := &pbcommon.PagingRequest{
+		Page:     1,
+		PageSize: 1,
+	}
+
+	// 构造筛选条件
+	// 使用数据集ID作为引用资源ID来检查是否有任务引用此数据集
+	refResourceID := datasetID.String()
+
+	// 调用job包中的ListJobs函数
+	resp, err := job.ListJobs(
+		ctx,
+		requestHeader,
+		paging,
+		&refResourceID,
+		nil, // refResourceVersionID设为nil
+		dm.jobManagerClient,
+	)
+	if err != nil {
+		logger.Error("Failed to list jobs when checking dataset reference",
+			"error", err,
+			"dataset_id", datasetID.String(),
+		)
+		return false, err
+	}
+
+	// 如果返回的jobs数量大于0，说明有引用
+	hasReference := len(resp.Jobs) > 0
+	if hasReference {
+		logger.Infof("Dataset %s is referenced by %d jobs", datasetID.String(), len(resp.Jobs))
+	}
+
+	return hasReference, nil
 }
 
 // updateDatasetListParams updates the params with visible organizations and projects based on scope type

@@ -10,10 +10,13 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/job"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/qmclient"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/ticketclient"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/ticketclient"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/workerclient"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/repo"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/utils"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbtm "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/ticketmanager"
 	pbqm "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
@@ -29,6 +32,7 @@ type versionManager struct {
 	versionSourceRepo repo.DatasetVersionSourceRepoInterface
 	quotaClient       pbqm.QuotaManagerServiceClient
 	ticketClient      pbtm.TicketManagerServiceClient
+	workerClient      *workerclient.WorkerClient
 }
 
 // NewVersionManager 创建数据集版本管理业务实例
@@ -44,6 +48,7 @@ func NewVersionManager(
 		datasetRepo:       repo.NewDatasetRepository(),
 		versionRepo:       repo.NewDatasetVersionRepository(),
 		versionSourceRepo: repo.NewDatasetVersionSourceRepository(),
+		workerClient:      workerclient.NewWorkerClient(""),
 	}
 }
 
@@ -329,6 +334,32 @@ func (vm *versionManager) ListVersionFiles(
 	return &fileList, total, nil
 }
 
+// checkVersionReference checks if a version is referenced by any jobs using ListJobs
+func (vm *versionManager) checkVersionReference(
+	ctx context.Context,
+	header *pbcommon.Header,
+	datasetID types.UUID,
+	versionID types.UUID,
+) (bool, error) {
+	// 构造请求头
+	requestHeader := &pbcommon.Header{
+		Token: header.Token,
+		Context: &pbcommon.Context{
+			InManagementMode: header.Context.GetInManagementMode(),
+		},
+		User: header.User,
+	}
+
+	// 调用job包中的CheckVersionReference函数
+	return job.CheckVersionReference(
+		ctx,
+		requestHeader,
+		datasetID.String(),
+		versionID.String(),
+		vm.jobManagerClient,
+	)
+}
+
 // UpdateVersion 更新版本
 func (vm *versionManager) UpdateVersion(
 	ctx context.Context,
@@ -543,6 +574,18 @@ func (vm *versionManager) getAndValidateVersions(
 				ID:      versionID.String(),
 				Message: "version does not belong to the specified dataset",
 			})
+			continue
+		}
+		// For SAVE_AS import method, check if they are in final state
+		if version.ImportMethod == types.DatasetImportMethodSaveAs {
+			// SAVE_AS tasks should be in final state
+			if !utils.IsSaveAsTaskInFinalState(version.Status) {
+				failures = append(failures, &api.DeleteFailureItem{
+					ID:      versionID.String(),
+					Message: fmt.Sprintf("version %s SAVE_AS task is not in final state", version.ID.String()),
+				})
+				logger.Warnf("version %s SAVE_AS task is not in final state", version.ID.String())
+			}
 			continue
 		}
 
@@ -1468,6 +1511,7 @@ func (vm *versionManager) handleSaveAsImport(
 
 	// Create data directories
 	createDirResp, sourceID, versionID, err := vm.CreateDataDirectories(ctx, header, datasetID)
+	createDirResp, sourceID, versionID, err := vm.CreateDataDirectories(ctx, header, datasetID)
 	if err != nil {
 		return nil, err
 	}
@@ -1484,16 +1528,19 @@ func (vm *versionManager) handleSaveAsImport(
 	)
 	if err != nil {
 		vm.CleanupDirectories(ctx, header, createDirResp.StoragePath, createDirResp.SoftLinkPath)
+		vm.CleanupDirectories(ctx, header, createDirResp.StoragePath, createDirResp.SoftLinkPath)
 		return nil, err
 	}
 
 	// Handle quota deduction
+	if err := vm.HandleSaveAsQuota(ctx, header, version, dirSizeResp); err != nil {
 	if err := vm.HandleSaveAsQuota(ctx, header, version, dirSizeResp); err != nil {
 		vm.cleanupVersionAndDirectories(ctx, header, version, createDirResp.StoragePath, createDirResp.SoftLinkPath)
 		return nil, err
 	}
 
 	// Complete the save as process
+	if err := vm.CompleteSaveAsProcess(ctx, version, requestVersion, createDirResp, dirSizeResp); err != nil {
 	if err := vm.CompleteSaveAsProcess(ctx, version, requestVersion, createDirResp, dirSizeResp); err != nil {
 		return nil, err
 	}
@@ -1523,16 +1570,24 @@ func (vm *versionManager) getDirectorySize(
 // CreateDataDirectories creates data directories for dataset storage.
 // It returns the storage path and soft link path.
 func (vm *versionManager) CreateDataDirectories(
+// CreateDataDirectories creates data directories for dataset storage.
+// It returns the storage path and soft link path.
+func (vm *versionManager) CreateDataDirectories(
 	ctx context.Context,
 	header *pbcommon.Header,
 	datasetID types.UUID,
+) (*workerclient.CreateDirectoryResult, types.UUID, types.UUID, error) {
 ) (*workerclient.CreateDirectoryResult, types.UUID, types.UUID, error) {
 	log := trace.GetLogger(ctx)
 	sourceID := types.NewUUID()
 	versionID := types.NewUUID()
 
+	sourceID := types.NewUUID()
+	versionID := types.NewUUID()
+
 	userID, orgUUID, projectUUID, _ := types.GetHeaderInfo(header)
 	userIDStr := strconv.FormatInt(userID, 10)
+
 
 	softLinkRelativePath := fmt.Sprintf(
 		"/%s/%s/%s/%s/%s",
@@ -1545,6 +1600,7 @@ func (vm *versionManager) CreateDataDirectories(
 
 	log.Infof("Step 2: Creating data directory and soft link directory")
 	createDirResp, err := workerclient.CreateDataDirectoriesWithProvider(ctx, header, sourceID, softLinkRelativePath)
+	createDirResp, err := vm.workerClient.CreateDataDirectories(ctx, header, sourceID, softLinkRelativePath)
 	if err != nil {
 		log.Errorf("Failed to create data directories: %v", err)
 		return nil, types.UUID{}, types.UUID{}, NewErrInternal(fmt.Errorf("failed to create data directories: %w", err))
@@ -1641,6 +1697,8 @@ func (vm *versionManager) createSaveAsVersion(
 
 // HandleSaveAsQuota handles quota deduction for SAVE_AS import
 func (vm *versionManager) HandleSaveAsQuota(
+// HandleSaveAsQuota handles quota deduction for SAVE_AS import
+func (vm *versionManager) HandleSaveAsQuota(
 	ctx context.Context,
 	header *pbcommon.Header,
 	version *api.DatasetVersion,
@@ -1673,6 +1731,8 @@ func (vm *versionManager) HandleSaveAsQuota(
 }
 
 // CompleteSaveAsProcess completes the save as process
+func (vm *versionManager) CompleteSaveAsProcess(
+// completeSaveAsProcess completes the saveas process
 func (vm *versionManager) CompleteSaveAsProcess(
 	ctx context.Context,
 	version *api.DatasetVersion,
@@ -1755,6 +1815,7 @@ func (vm *versionManager) handleManualCopyImport(
 
 	// Create data directories
 	createDirResp, sourceID, _, err := vm.CreateDataDirectories(ctx, header, datasetID)
+	createDirResp, sourceID, _, err := vm.CreateDataDirectories(ctx, header, datasetID)
 	if err != nil {
 		return nil, err
 	}
@@ -1769,10 +1830,12 @@ func (vm *versionManager) handleManualCopyImport(
 	)
 	if err != nil {
 		vm.CleanupDirectories(ctx, header, createDirResp.StoragePath, createDirResp.SoftLinkPath)
+		vm.CleanupDirectories(ctx, header, createDirResp.StoragePath, createDirResp.SoftLinkPath)
 		return nil, err
 	}
 
 	// Handle quota deduction
+	if err := vm.HandleManualCopyQuota(ctx, header, version, createdVersionID); err != nil {
 	if err := vm.HandleManualCopyQuota(ctx, header, version, createdVersionID); err != nil {
 		vm.cleanupVersionAndDirectories(ctx, header, version, createDirResp.StoragePath, createDirResp.SoftLinkPath)
 		return nil, err
@@ -1780,6 +1843,7 @@ func (vm *versionManager) handleManualCopyImport(
 
 	// Handle ticket processing
 	if err := vm.HandleManualCopyTicket(ctx, header, version, createdVersionID, comment, createDirResp); err != nil {
+	if err := vm.HandleManualCopyTicket(ctx, header, version, createdVersionID); err != nil {
 		return nil, err
 	}
 
@@ -1862,6 +1926,8 @@ func (vm *versionManager) createManualCopyVersion(
 
 // HandleManualCopyQuota handles quota deduction for manual copy import
 func (vm *versionManager) HandleManualCopyQuota(
+// HandleManualCopyQuota handles quota deduction for manual copy import
+func (vm *versionManager) HandleManualCopyQuota(
 	ctx context.Context,
 	header *pbcommon.Header,
 	version *api.DatasetVersion,
@@ -1893,6 +1959,14 @@ func (vm *versionManager) HandleManualCopyQuota(
 	_ = storageQuotaUsageList
 	// Check if the quota update was successful
 	quotaSuccess := true
+	// Call quota manager (fake) to deduct quota
+	log.Infof("Calling quota manager to deduct quota")
+	// For manual copy, we'll use a placeholder size of 0 since we don't know the actual size yet
+	quotaSuccess, err := qmclient.QuotaDeduction(ctx, header, version.ID, version.InputSizeBytes, false)
+	if err != nil {
+		log.Errorf("Quota deduction failed: %v", err)
+		return NewErrInternal(fmt.Errorf("quota deduction failed: %w", err))
+	}
 
 	if !quotaSuccess {
 		log.Errorf("Quota deduction failed for version %s", createdVersionID.String())
@@ -1912,7 +1986,10 @@ func (vm *versionManager) HandleManualCopyQuota(
 
 // HandleManualCopyTicket handles ticket processing for manual copy import
 func (vm *versionManager) HandleManualCopyTicket(
+// HandleManualCopyTicket handles ticket processing for manual copy import
+func (vm *versionManager) HandleManualCopyTicket(
 	ctx context.Context,
+	header *pbcommon.Header,
 	header *pbcommon.Header,
 	version *api.DatasetVersion,
 	createdVersionID types.UUID,
@@ -1966,6 +2043,41 @@ func (vm *versionManager) HandleManualCopyTicket(
 		log.Errorf("Ticket creation failed for version %s: %v", createdVersionID.String(), err)
 	}
 
+
+	// Get dataset to extract necessary information for ticket creation
+	dataset, err := vm.datasetRepo.GetByID(ctx, vm.db, version.DatasetID)
+	if err != nil {
+		log.Errorf("Failed to get dataset for ticket creation: %v", err)
+		return NewErrInternal(fmt.Errorf("failed to get dataset: %w", err))
+	}
+
+	// Format the current date as YYYYMMDD
+	currentTime := time.Now()
+	dateStr := currentTime.Format("20060102")
+
+	// Create ticket title in the format: DATA_IMPORT_{版本名称}_{日期}_SYSTEM
+	ticketTitle := fmt.Sprintf("DATA_IMPORT_%s_%s_SYSTEM", version.Name, dateStr)
+
+	// Call ticket manager to create data import ticket
+	ticketID, err := ticketclient.CreateDataImportTicket(
+		ctx,
+		header,
+		ticketTitle,
+		fmt.Sprintf("Manual upload of dataset version %s", createdVersionID.String()),
+		dataset.ID,
+		createdVersionID,
+		string(dataset.Category),
+		string(dataset.Format),
+		version.StoragePath,
+		version.InputSizeBytes,
+		nil, // No comment for now
+	)
+
+	ticketSuccess := err == nil
+	if ticketID != "" {
+		ticketSuccess = true
+	}
+
 	// TODO: wy add retry for create ticket
 	if !ticketSuccess {
 		log.Errorf("Ticket processing failed for version %s", createdVersionID.String())
@@ -2005,8 +2117,11 @@ func (vm *versionManager) cleanupVersionAndDirectories(
 
 	// Clean up directories
 	vm.CleanupDirectories(ctx, header, dataPath, softLinkPath)
+	vm.CleanupDirectories(ctx, header, dataPath, softLinkPath)
 }
 
+// CleanupDirectories cleans up created directories
+func (vm *versionManager) CleanupDirectories(
 // CleanupDirectories cleans up created directories
 func (vm *versionManager) CleanupDirectories(
 	ctx context.Context,
@@ -2019,6 +2134,12 @@ func (vm *versionManager) CleanupDirectories(
 
 	// Call the worker client to cleanup directories
 	if err := workerclient.CleanUpDirectoriesWithProvider(ctx, header, dataPath, softLinkPath); err != nil {
+		log.Errorf("Failed to cleanup directories: %v", err)
+		// We log the error but don't return it as this is a cleanup operation
+		// and we don't want to fail the main operation because of cleanup failure
+	}
+	// Call the worker client to cleanup directories
+	if err := vm.workerClient.CleanUpDirectories(ctx, header, dataPath, softLinkPath); err != nil {
 		log.Errorf("Failed to cleanup directories: %v", err)
 		// We log the error but don't return it as this is a cleanup operation
 		// and we don't want to fail the main operation because of cleanup failure

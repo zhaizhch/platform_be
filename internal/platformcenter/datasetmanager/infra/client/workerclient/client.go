@@ -367,3 +367,189 @@ func (c *WorkerClient) ListFiles(
 
 	return &listFilesResponse, nil
 }
+
+package workerclient
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"time"
+
+	"gitlab.bjuci.io/platform-be/internal/common/env"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
+	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+)
+
+// Fake is a constant that determines whether to use fake responses
+// When set to true, the functions will return fake responses instead of making actual HTTP calls
+var Fake = true
+
+// WorkerClient represents a client for communicating with the worker service
+type WorkerClient struct {
+	baseURL    string
+	httpClient *http.Client
+}
+
+// NewWorkerClient creates a new WorkerClient instance
+func NewWorkerClient(baseURL string) *WorkerClient {
+	// If no base URL is provided, try to get it from environment variables
+	if baseURL == "" {
+		baseURL = env.GetEnvOrDefault("WORKER_SERVICE_URL", "http://localhost:8081")
+	}
+
+	return &WorkerClient{
+		baseURL: baseURL,
+		httpClient: &http.Client{
+			Timeout: 30 * time.Second,
+		},
+	}
+}
+
+// CreateDataDirectories creates data directories for dataset storage via HTTP POST request
+func (c *WorkerClient) CreateDataDirectories(
+	ctx context.Context,
+	h *commonpb.Header,
+	sourceID types.UUID,
+	softLinkPath string,
+) (*CreateDirectoryResult, error) {
+	// If Fake is true, return a fake response
+	if Fake {
+		return &CreateDirectoryResult{
+			StoragePath:  fmt.Sprintf("pvc://dataset-worker-pvc:platform-assets/datasets/%s", sourceID.String()),
+			SoftLinkPath: softLinkPath,
+		}, nil
+	}
+
+	// Prepare the request payload
+	requestData := CreateDataDirRequest{
+		SourceID:     sourceID.String(),
+		SoftLinkPath: softLinkPath,
+	}
+
+	// Marshal the request data to JSON
+	jsonData, err := json.Marshal(requestData)
+	if err != nil {
+		return nil, fmt.Errorf("failed to marshal request data: %w", err)
+	}
+
+	// Create the HTTP request
+	url := fmt.Sprintf("%s/internalapi/v2/datasets/createDataDir", c.baseURL)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewBuffer(jsonData))
+	if err != nil {
+		return nil, fmt.Errorf("failed to create HTTP request: %w", err)
+	}
+
+	// Set headers
+	req.Header.Set("Content-Type", "application/json")
+
+	// Add any headers from the commonpb.Header if needed
+	if h != nil {
+		// Add specific headers from h if required
+		// This is where you would map fields from h to HTTP headers if needed
+	}
+
+	// Execute the HTTP request
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("failed to execute HTTP request: %w", err)
+	}
+	defer resp.Body.Close()
+
+	// Read the response body
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read response body: %w", err)
+	}
+
+	// Check for non-success status codes
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("request failed with status %d: %s", resp.StatusCode, string(body))
+	}
+
+	// Unmarshal the response
+	var result CreateDirectoryResult
+	if err := json.Unmarshal(body, &result); err != nil {
+		return nil, fmt.Errorf("failed to unmarshal response: %w", err)
+	}
+
+	return &result, nil
+}
+
+// CleanUpDirectories cleans up data directories via HTTP POST request
+func (c *WorkerClient) CleanUpDirectories(
+	ctx context.Context,
+	h *commonpb.Header,
+	dataPath string,
+	softLinkPath string,
+) error {
+	// If Fake is true, return nil (success) without making actual HTTP call
+	if Fake {
+		return nil
+	}
+
+	// Prepare the request payload
+	requestData := CleanUpDataDirRequest{
+		DataPath:     dataPath,
+		SoftLinkPath: softLinkPath,
+	}
+
+	// Marshal the request data to JSON
+	jsonData, err := json.Marshal(requestData)
+	if err != nil {
+		return fmt.Errorf("failed to marshal request data: %w", err)
+	}
+
+	// Create the HTTP request
+	url := fmt.Sprintf("%s/internalapi/v2/datasets/cleanupDataDir", c.baseURL)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewBuffer(jsonData))
+	if err != nil {
+		return fmt.Errorf("failed to create HTTP request: %w", err)
+	}
+
+	// Set headers
+	req.Header.Set("Content-Type", "application/json")
+
+	// Add any headers from the commonpb.Header if needed
+	if h != nil {
+		// Add specific headers from h if required
+		// This is where you would map fields from h to HTTP headers if needed
+	}
+
+	// Execute the HTTP request
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("failed to execute HTTP request: %w", err)
+	}
+	defer resp.Body.Close()
+
+	// Read the response body
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return fmt.Errorf("failed to read response body: %w", err)
+	}
+
+	// Check for non-success status codes
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("request failed with status %d: %s", resp.StatusCode, string(body))
+	}
+
+	// For cleanup operations, we typically don't expect a response body,
+	// but if there is one and it indicates an error, we should handle it
+	if len(body) > 0 {
+		var result map[string]interface{}
+		if err := json.Unmarshal(body, &result); err == nil {
+			if status, ok := result["status"]; ok && status == "error" {
+				if message, ok := result["message"]; ok {
+					return fmt.Errorf("cleanup failed: %s", message)
+				}
+				return fmt.Errorf("cleanup failed with status: %s", status)
+			}
+		}
+	}
+
+	return nil
+}
