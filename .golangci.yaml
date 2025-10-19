@@ -87,7 +87,7 @@ linters:
           - golines
           - dupl
           - gocyclo
-      - path: 'internal/common/types/test_.*\.go'
+      - path: 'internal/common/(types|util)/.*\.go'
         linters:
           - revive
         text: 'var-naming: avoid meaningless package names'

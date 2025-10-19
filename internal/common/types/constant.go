@@ -1,6 +1,4 @@
 // Package types defines the types for the common use.
-//
-//nolint:revive // types is a meaningful package name for type definitions
 package types
 
 import (
@@ -41,8 +39,6 @@ const (
 	JobIDLabel = JobHeadLabel + "id"
 	// JobWorkloadIDLabel is job workload ID label
 	JobWorkloadIDLabel = JobHeadLabel + "workload-id"
-	// JobQuotaIDLabel is job quota ID label
-	// JobQuotaIDLabel = JobHeadLabel + "quota-id"
 	// JobPriorityLabel is job priority label
 	JobPriorityLabel = JobHeadLabel + "priority"
 	// JobQueueIDLabel is job queue ID label

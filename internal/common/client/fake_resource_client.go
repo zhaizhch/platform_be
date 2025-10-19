@@ -88,6 +88,7 @@ func (frc *FakeResourceClient) GetQueue(
 }
 
 // ListQueue list volcano queues
-func (frc *FakeResourceClient) ListQueue(ctx context.Context) ([]v1beta1.Queue, error) { //nolint // fake func
+func (frc *FakeResourceClient) ListQueue(ctx context.Context) ([]v1beta1.Queue, error) {
+	_ = ctx
 	return frc.QueueList, nil
 }

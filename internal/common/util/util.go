@@ -1,6 +1,4 @@
 // Package util contains utility functions for various common tasks.
-//
-//nolint:revive // util is a meaningful package name for common utilities
 package util
 
 import (
@@ -22,9 +20,10 @@ import (
 	"gorm.io/datatypes"
 )
 
-const BCRYPT_COST = 12
+// bcryptCost is the cost of bcrypt for bcrypt hash
+const bcryptCost = 12
 
-// FetchJobUUIDFromName func TODO: change parse method later
+// FetchJobUUIDFromName fetches the job UUID from the job name
 func FetchJobUUIDFromName(name string) (types.JobID, error) {
 	length := len(name)
 	index := strings.Index(name, "-")
@@ -50,7 +49,7 @@ func EncodeMd5(source string) string {
 
 // BcryptHash hash the source string with bcrypt
 func BcryptHash(source string) (string, error) {
-	hashedBytes, err := bcrypt.GenerateFromPassword([]byte(source), BCRYPT_COST)
+	hashedBytes, err := bcrypt.GenerateFromPassword([]byte(source), bcryptCost)
 	if err != nil {
 		return "", fmt.Errorf("failed to hash source string, error: %w", err)
 	}

@@ -1,4 +1,3 @@
-//nolint:revive // util is a meaningful package name for common utilities
 package util
 
 import (
