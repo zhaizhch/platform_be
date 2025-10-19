@@ -29,6 +29,7 @@ type versionManager struct {
 	versionSourceRepo repo.DatasetVersionSourceRepoInterface
 	quotaClient       pbqm.QuotaManagerServiceClient
 	ticketClient      pbtm.TicketManagerServiceClient
+	workerClient      *workerclient.WorkerClient
 }
 
 // NewVersionManager 创建数据集版本管理业务实例
@@ -44,6 +45,7 @@ func NewVersionManager(
 		datasetRepo:       repo.NewDatasetRepository(),
 		versionRepo:       repo.NewDatasetVersionRepository(),
 		versionSourceRepo: repo.NewDatasetVersionSourceRepository(),
+		workerClient:      workerclient.NewWorkerClient(""),
 	}
 }
 
@@ -2167,6 +2169,13 @@ func (vm *versionManager) HandleManualCopyQuota(
 			Enforce:    false,
 			Precheck:   false,
 		},
+	// Call quota manager (fake) to deduct quota
+	log.Infof("Calling quota manager to deduct quota")
+	// For manual copy, we'll use a placeholder size of 0 since we don't know the actual size yet
+	quotaSuccess, err := qmclient.QuotaDeduction(ctx, header, version.ID, version.InputSizeBytes, false)
+	if err != nil {
+		log.Errorf("Quota deduction failed: %v", err)
+		return NewErrInternal(fmt.Errorf("quota deduction failed: %w", err))
 	}
 
 	// Call quota manager to update storage quota usage
@@ -2246,8 +2255,16 @@ func (vm *versionManager) HandleManualCopyTicket(
 	// Call ticket manager to create data import ticket
 	ticketID, err := ticketclient.CreateDataImportTicket(
 		ctx,
-		req,
-		vm.ticketClient,
+		header,
+		ticketTitle,
+		fmt.Sprintf("Manual upload of dataset version %s", createdVersionID.String()),
+		dataset.ID,
+		createdVersionID,
+		string(dataset.Category),
+		string(dataset.Format),
+		version.StoragePath,
+		version.InputSizeBytes,
+		nil, // No comment for now
 	)
 
 	ticketSuccess := err == nil

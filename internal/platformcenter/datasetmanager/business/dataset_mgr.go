@@ -54,8 +54,6 @@ func NewDatasetManager(
 		quotaClient:       quotaClient,
 	}
 }
-
-// GetDataset 获取数据集详情
 func (dm *datasetManager) GetDataset(
 	ctx context.Context,
 	header *pbcommon.Header,
@@ -340,7 +338,6 @@ func (dm *datasetManager) handleSaveAsImport(
 ) (*types.UUID, error) {
 	log := trace.GetLogger(ctx)
 	log.Infof("Starting SAVE_AS import workflow for dataset: %s", dataset.Name)
-
 	// Validate storage path for SAVE_AS
 	if requestVersion.SaveasStoragePath == "" {
 		return nil, NewErrValidation("saveas_storage_path", "saveas_storage_path is required for SAVE_AS import method")
@@ -534,6 +531,27 @@ func (dm *datasetManager) createSaveAsDatasetAndVersion(
 		return nil
 	})
 }
+
+// 	if err != nil {
+// 		dm.versionManager.CleanupDirectories(ctx, header, createDirResp.StoragePath, createDirResp.SoftLinkPath)
+// 		log.Errorf("Transaction failed: %v", err)
+// 		return nil, err
+// 	}
+
+// 	// Handle quota deduction
+// 	if err := dm.versionManager.HandleSaveAsQuota(ctx, header, requestVersion, dirSizeResp); err != nil {
+// 		dm.cleanupDBAndDirectories(ctx, header, requestVersion, datasetID, createDirResp.StoragePath, createDirResp.SoftLinkPath)
+// 		return nil, err
+// 	}
+
+// 	// Complete the save as process
+// 	if err := dm.versionManager.CompleteSaveAsProcess(ctx, requestVersion, requestVersion, createDirResp, dirSizeResp); err != nil {
+// 		return nil, err
+// 	}
+
+// 	log.Infof("Version record created successfully for SAVE_AS method: version_id=%s", versionID)
+// 	return &versionID, nil
+// }
 
 // cleanupVersionAndDirectories cleans up version record and directories when quota deduction fails
 func (dm *datasetManager) cleanupDBAndDirectories(
