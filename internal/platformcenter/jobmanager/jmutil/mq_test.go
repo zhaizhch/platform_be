@@ -37,7 +37,7 @@ func setupControllers() {
 }
 
 func setupMQ() {
-	testMQ = mq.NewFakePlatformMQ()
+	testMQ = mq.NewFakeMQ()
 }
 
 func oneJobWithStatus() *domain.Job {

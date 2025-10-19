@@ -5,54 +5,13 @@ import (
 	"errors"
 	"testing"
 
+	"gitlab.bjuci.io/platform-be/internal/common/mq"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 )
 
-// MockMQClient 模拟MQ客户端
-type MockMQClient struct {
-	mock.Mock
-}
-
-func (m *MockMQClient) Publish(exchange, routingKey string, message []byte) error {
-	args := m.Called(exchange, routingKey, message)
-	return args.Error(0)
-}
-
-func (m *MockMQClient) Consume(queueName string, handler func([]byte) error) error {
-	args := m.Called(queueName, handler)
-	return args.Error(0)
-}
-
-func (m *MockMQClient) Close() error {
-	args := m.Called()
-	return args.Error(0)
-}
-
-func (m *MockMQClient) Reconnect() error {
-	args := m.Called()
-	return args.Error(0)
-}
-
-func (m *MockMQClient) IsClosed() bool {
-	args := m.Called()
-	return args.Bool(0)
-}
-
-func (m *MockMQClient) Cancel(consumerTag string) error {
-	args := m.Called(consumerTag)
-	return args.Error(0)
-}
-
-func (m *MockMQClient) BindQueue(queueName, routingKey string) error {
-	args := m.Called(queueName, routingKey)
-	return args.Error(0)
-}
-
-func (m *MockMQClient) ConsumeTopic(queueName, routingKey string, handler func([]byte) error) error {
-	args := m.Called(queueName, routingKey, handler)
-	return args.Error(0)
-}
+// 使用common/mq包中的MockPlatformMQ
 
 // MockTrainTaskMsgHandler 模拟消息处理器
 type MockTrainTaskMsgHandler struct {
@@ -65,7 +24,7 @@ func (m *MockTrainTaskMsgHandler) HandleTrainTaskMessage(ctx context.Context, ms
 }
 
 func TestNewConsumer(t *testing.T) {
-	mockMQClient := new(MockMQClient)
+	mockMQClient := mq.NewMockPlatformMQ()
 	mockHandler := new(MockTrainTaskMsgHandler)
 	queueName := "test-queue"
 
@@ -80,13 +39,13 @@ func TestNewConsumer(t *testing.T) {
 }
 
 func TestConsumer_Start(t *testing.T) {
-	mockMQClient := new(MockMQClient)
+	mockMQClient := mq.NewMockPlatformMQ()
 	mockHandler := new(MockTrainTaskMsgHandler)
 	queueName := "test-queue"
 
 	consumer := NewConsumer(mockMQClient, mockHandler, queueName)
 
-	mockMQClient.On("Consume", queueName, mock.AnythingOfType("func([]uint8) error")).Return(nil)
+	mockMQClient.On("Consume", queueName, mock.AnythingOfType("func([]uint8) error"), mock.AnythingOfType("[]*mq.ConsumptionOptions")).Return(nil)
 
 	err := consumer.Start()
 
@@ -95,14 +54,14 @@ func TestConsumer_Start(t *testing.T) {
 }
 
 func TestConsumer_Start_Error(t *testing.T) {
-	mockMQClient := new(MockMQClient)
+	mockMQClient := mq.NewMockPlatformMQ()
 	mockHandler := new(MockTrainTaskMsgHandler)
 	queueName := "test-queue"
 
 	consumer := NewConsumer(mockMQClient, mockHandler, queueName)
 
 	expectedError := errors.New("consume failed")
-	mockMQClient.On("Consume", queueName, mock.AnythingOfType("func([]uint8) error")).Return(expectedError)
+	mockMQClient.On("Consume", queueName, mock.AnythingOfType("func([]uint8) error"), mock.AnythingOfType("[]*mq.ConsumptionOptions")).Return(expectedError)
 
 	err := consumer.Start()
 
@@ -112,7 +71,7 @@ func TestConsumer_Start_Error(t *testing.T) {
 }
 
 func TestConsumer_Stop(t *testing.T) {
-	mockMQClient := new(MockMQClient)
+	mockMQClient := mq.NewMockPlatformMQ()
 	mockHandler := new(MockTrainTaskMsgHandler)
 	queueName := "test-queue"
 
@@ -126,7 +85,7 @@ func TestConsumer_Stop(t *testing.T) {
 }
 
 func TestConsumer_MessageHandler(t *testing.T) {
-	mockMQClient := new(MockMQClient)
+	mockMQClient := mq.NewMockPlatformMQ()
 	mockHandler := new(MockTrainTaskMsgHandler)
 	queueName := "test-queue"
 
@@ -142,7 +101,7 @@ func TestConsumer_MessageHandler(t *testing.T) {
 }
 
 func TestConsumer_MessageHandler_Error(t *testing.T) {
-	mockMQClient := new(MockMQClient)
+	mockMQClient := mq.NewMockPlatformMQ()
 	mockHandler := new(MockTrainTaskMsgHandler)
 	queueName := "test-queue"
 
@@ -160,11 +119,11 @@ func TestConsumer_MessageHandler_Error(t *testing.T) {
 }
 
 func TestRegisterTrainTaskConsumer(t *testing.T) {
-	mockMQClient := new(MockMQClient)
+	mockMQClient := mq.NewMockPlatformMQ()
 	mockHandler := new(MockTrainTaskMsgHandler)
 	queueName := "test-queue"
 
-	mockMQClient.On("Consume", queueName, mock.AnythingOfType("func([]uint8) error")).Return(nil)
+	mockMQClient.On("Consume", queueName, mock.AnythingOfType("func([]uint8) error"), mock.AnythingOfType("[]*mq.ConsumptionOptions")).Return(nil)
 
 	consumer, err := RegisterTrainTaskConsumer(queueName, mockMQClient, mockHandler)
 
@@ -174,12 +133,12 @@ func TestRegisterTrainTaskConsumer(t *testing.T) {
 }
 
 func TestRegisterTrainTaskConsumer_Error(t *testing.T) {
-	mockMQClient := new(MockMQClient)
+	mockMQClient := mq.NewMockPlatformMQ()
 	mockHandler := new(MockTrainTaskMsgHandler)
 	queueName := "test-queue"
 
 	expectedError := errors.New("consume failed")
-	mockMQClient.On("Consume", queueName, mock.AnythingOfType("func([]uint8) error")).Return(expectedError)
+	mockMQClient.On("Consume", queueName, mock.AnythingOfType("func([]uint8) error"), mock.AnythingOfType("[]*mq.ConsumptionOptions")).Return(expectedError)
 
 	consumer, err := RegisterTrainTaskConsumer(queueName, mockMQClient, mockHandler)
 

@@ -258,7 +258,26 @@ func (r *RabbitMQ) PublishMessage(exchange, routingKey string, message []byte) e
 }
 
 // ConsumeTopic 声明队列、绑定到Topic Exchange并开始消费
-func (r *RabbitMQ) ConsumeTopic(queueName, routingKey string, handler func([]byte) error) error {
+func (r *RabbitMQ) ConsumeTopic(
+	queueName, routingKey string,
+	handler func([]byte) error,
+	options ...*mq.ConsumptionOptions,
+) error {
+	var opts *mq.ConsumptionOptions
+	if len(options) > 0 && options[0] != nil {
+		opts = options[0]
+	} else {
+		opts = mq.DefaultConsumptionOptions()
+	}
+	return r.consumeTopicWithOptions(queueName, routingKey, handler, opts)
+}
+
+// consumeTopicWithOptions 使用自定义选项声明队列、绑定到Topic Exchange并开始消费（内部方法）
+func (r *RabbitMQ) consumeTopicWithOptions(
+	queueName, routingKey string,
+	handler func([]byte) error,
+	options *mq.ConsumptionOptions,
+) error {
 	if r.IsClosed() {
 		return fmt.Errorf("consume topic failed: mq is closed")
 	}
@@ -289,7 +308,7 @@ func (r *RabbitMQ) ConsumeTopic(queueName, routingKey string, handler func([]byt
 	}
 
 	// 3. 开始消费消息
-	return r.Consume(queueName, handler)
+	return r.consumeWithOptions(queueName, handler, options)
 }
 
 // BindQueue 将队列绑定到exchange
@@ -327,67 +346,58 @@ func (r *RabbitMQ) BindQueue(queueName, routingKey string) error {
 }
 
 // Consume 从 RabbitMQ 消费消息
+func (r *RabbitMQ) Consume(queueName string, handler func([]byte) error, options ...*mq.ConsumptionOptions) error {
+	var opts *mq.ConsumptionOptions
+	if len(options) > 0 && options[0] != nil {
+		opts = options[0]
+	} else {
+		opts = mq.DefaultConsumptionOptions()
+	}
+	return r.consumeWithOptions(queueName, handler, opts)
+}
+
+// ConsumeWithOptions 使用自定义选项从 RabbitMQ 消费消息
 /*
 	 使用范例:
 
-// 1. 初始化配置
-cfg := &config.Configuration{
-    // ... 配置项
+// 1. 串行消费（默认模式）
+serialOptions := &mq.ConsumptionOptions{
+    Mode: mq.SerialMode,
 }
+err := mq.ConsumeWithOptions("queue", handler, serialOptions)
 
-// 2. 初始化平台组件
-opts := &components.Options{
-    EnableMQ: true,
-    // 其他选项根据需要设置
+// 2. 并行消费
+parallelOptions := &mq.ConsumptionOptions{
+    Mode:          mq.ParallelMode,
+    Concurrency:   5,  // 5个并发worker
+    PrefetchCount: 10, // 预取10条消息
+    MaxRetries:    3,
+    RetryDelay:    1000,
 }
-platformComponents, err := components.NewPlatformComponents(cfg, opts)
-if err != nil {
-    log.Fatal("Failed to initialize platform components:", err)
+err := mq.ConsumeWithOptions("queue", handler, parallelOptions)
+
+// 3. 高并发消费（适合CPU密集型任务）
+highConcurrencyOptions := &mq.ConsumptionOptions{
+    Mode:          mq.ParallelMode,
+    Concurrency:   20,
+    PrefetchCount: 50,
+    MaxRetries:    5,
+    RetryDelay:    500,
 }
-
-// 3. 获取 MQ 实例
-mq := platformComponents.GetMQ()
-
-// 4. 定义消息处理函数
-messageHandler := func(message []byte) error {
-    fmt.Printf("Processing message: %s\n", string(message))
-
-    // 模拟处理时间
-    time.Sleep(1 * time.Second)
-
-    // 模拟处理可能的错误
-    if string(message) == "error" {
-        return fmt.Errorf("simulated processing error")
-    }
-
-    fmt.Println("Message processed successfully")
-    return nil
-}
-
-// 5. 开始消费消息
-// 方式1：使用 ConsumeTopic 方法（推荐）- 自动处理声明、绑定、消费
-queueName := "test-queue"
-routingKey := "training.*.request" // 使用通配符匹配多种消息类型
-
-err := mq.ConsumeTopic(queueName, routingKey, messageHandler)
-if err != nil {
-    log.Fatal("Failed to start topic consuming:", err)
-}
-fmt.Printf("Started consuming messages from queue: %s with routing key: %s\n", queueName, routingKey)
-
-// 方式2：手动步骤（如果需要更细粒度的控制）
-// err := mq.BindQueue(queueName, routingKey)  // 会自动声明队列并绑定
-// if err != nil {
-//     log.Fatal("Failed to bind queue:", err)
-// }
-// err = mq.Consume(queueName, messageHandler)
-// if err != nil {
-//     log.Fatal("Failed to start consuming:", err)
-// }
+err := mq.ConsumeWithOptions("queue", handler, highConcurrencyOptions)
 */
-func (r *RabbitMQ) Consume(queueName string, handler func([]byte) error) error {
+func (r *RabbitMQ) consumeWithOptions(
+	queueName string,
+	handler func([]byte) error,
+	options *mq.ConsumptionOptions,
+) error {
 	if r.IsClosed() {
 		return fmt.Errorf("consume failed: mq is closed")
+	}
+
+	// 使用默认选项
+	if options == nil {
+		options = mq.DefaultConsumptionOptions()
 	}
 
 	// 声明队列（如果不存在则创建）
@@ -401,6 +411,14 @@ func (r *RabbitMQ) Consume(queueName string, handler func([]byte) error) error {
 	)
 	if err != nil {
 		return fmt.Errorf("failed to declare queue: %w", err)
+	}
+
+	// 设置预取数量
+	if options.PrefetchCount > 0 {
+		err = r.channel.Qos(options.PrefetchCount, 0, false)
+		if err != nil {
+			return fmt.Errorf("failed to set QoS: %w", err)
+		}
 	}
 
 	uuidTag, err := types.NewRandomUUID()
@@ -430,7 +448,25 @@ func (r *RabbitMQ) Consume(queueName string, handler func([]byte) error) error {
 	r.consumers[consumerTag] = stopChan
 	r.mu.Unlock()
 
-	// 启动 goroutine 处理消息
+	// 根据消费模式选择处理方式
+	if options.Mode == mq.SerialMode {
+		r.startSerialConsumer(messages, handler, consumerTag, stopChan, options)
+	} else {
+		r.startParallelConsumer(messages, handler, consumerTag, stopChan, options)
+	}
+
+	return nil
+}
+
+// startSerialConsumer 启动串行消费者
+func (r *RabbitMQ) startSerialConsumer(
+	messages <-chan amqp.Delivery,
+	handler func([]byte) error,
+	consumerTag string,
+	stopChan chan struct{},
+	options *mq.ConsumptionOptions,
+) {
+	zap.S().Infof("startSerialConsumer: %s, %v", consumerTag, options)
 	go func() {
 		for {
 			select {
@@ -439,51 +475,109 @@ func (r *RabbitMQ) Consume(queueName string, handler func([]byte) error) error {
 					// 消息通道已关闭
 					return
 				}
-
-				// 获取重试次数
-				var retryCount int
-				if msg.Headers != nil {
-					if rc, ok := msg.Headers["x-retry-count"].(int32); ok {
-						retryCount = int(rc)
-					}
-				}
-
-				// 处理消息
-				err := handler(msg.Body)
-				if err == nil {
-					// 处理成功，发送 ACK
-					if ackErr := msg.Ack(false); ackErr != nil {
-						zap.S().Errorf("Failed to acknowledge message: %v", ackErr)
-					}
-					continue
-				}
-
-				// 处理失败
-				if retryCount < r.maxRetries {
-					// 重试逻辑
-					r.handleMessageRetry(&msg, retryCount)
-				} else {
-					// 超过最大重试次数，记录日志并发送 NACK 不重新入队
-					zap.S().Errorf("Message failed after max retries: %v (message body: %s)", err, string(msg.Body))
-					if nackErr := msg.Nack(false, false); nackErr != nil {
-						zap.S().Errorf("Failed to nack message: %v", nackErr)
-					}
-				}
+				r.processMessage(&msg, handler, options)
 
 			case <-stopChan:
 				// 收到停止信号，退出消费者循环
-				zap.S().Infof("Consumer %s stopped", consumerTag)
+				zap.S().Infof("Serial consumer %s stopped", consumerTag)
 				return
 			}
 		}
 	}()
-
-	return nil
 }
 
-// handleMessageRetry 处理消息重试逻辑
-func (r *RabbitMQ) handleMessageRetry(msg *amqp.Delivery, retryCount int) {
+// startParallelConsumer 启动并行消费者
+func (r *RabbitMQ) startParallelConsumer(
+	messages <-chan amqp.Delivery,
+	handler func([]byte) error,
+	consumerTag string,
+	stopChan chan struct{},
+	options *mq.ConsumptionOptions,
+) {
+	// 创建工作池
+	workers := options.Concurrency
+	if workers <= 0 {
+		workers = 1
+	}
+
+	zap.S().Infof("startParallelConsumer: %s, %v", consumerTag, options)
+	// 启动多个worker goroutine
+	for i := 0; i < workers; i++ {
+		go func(workerID int) {
+			for {
+				select {
+				case msg, ok := <-messages:
+					if !ok {
+						// 消息通道已关闭
+						return
+					}
+					r.processMessage(&msg, handler, options)
+
+				case <-stopChan:
+					// 收到停止信号，退出worker
+					zap.S().Infof("Parallel consumer worker %d-%s stopped", workerID, consumerTag)
+					return
+				}
+			}
+		}(i)
+	}
+}
+
+// processMessage 处理单条消息
+func (r *RabbitMQ) processMessage(msg *amqp.Delivery, handler func([]byte) error, options *mq.ConsumptionOptions) {
+	// 获取重试次数
+	var retryCount int
+	if msg.Headers != nil {
+		if rc, ok := msg.Headers["x-retry-count"].(int32); ok {
+			retryCount = int(rc)
+		}
+	}
+
+	// 处理消息
+	err := handler(msg.Body)
+	if err == nil {
+		// 处理成功，发送 ACK
+		if ackErr := msg.Ack(false); ackErr != nil {
+			zap.S().Errorf("Failed to acknowledge message: %v", ackErr)
+		}
+		return
+	}
+
+	// 处理失败
+	maxRetries := options.MaxRetries
+	if maxRetries <= 0 {
+		maxRetries = r.maxRetries
+	}
+
+	if retryCount < maxRetries {
+		// 重试逻辑
+		r.handleMessageRetryWithDelay(msg, retryCount, options.RetryDelay)
+	} else {
+		// 超过最大重试次数，记录日志并发送 NACK 不重新入队
+		zap.S().Errorf("Message failed after max retries: %v (message body: %s)", err, string(msg.Body))
+		if nackErr := msg.Nack(false, false); nackErr != nil {
+			zap.S().Errorf("Failed to nack message: %v", nackErr)
+		}
+	}
+}
+
+// handleMessageRetryWithDelay 处理消息重试逻辑（带延迟）
+func (r *RabbitMQ) handleMessageRetryWithDelay(msg *amqp.Delivery, retryCount int, delayMs int) {
 	msg.Headers["x-retry-count"] = retryCount + 1
+
+	// 如果需要延迟，启动goroutine处理
+	if delayMs > 0 {
+		go func() {
+			time.Sleep(time.Duration(delayMs) * time.Millisecond)
+			r.republishMessage(msg)
+		}()
+	} else {
+		r.republishMessage(msg)
+	}
+}
+
+// republishMessage 重新发布消息
+func (r *RabbitMQ) republishMessage(msg *amqp.Delivery) {
 	err := r.channel.Publish(
 		r.exchangeName, // 使用Topic Exchange
 		msg.RoutingKey, // 保持原始Routing Key

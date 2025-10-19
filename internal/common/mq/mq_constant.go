@@ -1,4 +1,3 @@
-// Package mq provides the constants for MQ
 package mq
 
 const (
