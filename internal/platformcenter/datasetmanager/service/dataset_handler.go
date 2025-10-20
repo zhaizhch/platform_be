@@ -66,6 +66,10 @@ func (s *DatasetManagerService) CreateDataset(
 	}
 
 	result, err = s.datasetManager.CreateDataset(ctx, request.Header, dataset, version, request.Version.Comment)
+<<<<<<< HEAD
+=======
+
+>>>>>>> ddde170f (feat: add client for ticket)
 	if err != nil {
 		logger.Errorf("Failed to create dataset: %v", err)
 		return nil, s.handleBusinessError(ctx, err)

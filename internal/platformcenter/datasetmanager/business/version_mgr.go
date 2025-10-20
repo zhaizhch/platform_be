@@ -2174,8 +2174,20 @@ func (vm *versionManager) HandleManualCopyQuota(
 	// For manual copy, we'll use a placeholder size of 0 since we don't know the actual size yet
 	quotaSuccess, err := qmclient.QuotaDeduction(ctx, header, version.ID, version.InputSizeBytes, false)
 	if err != nil {
-		log.Errorf("Quota deduction failed: %v", err)
-		return NewErrInternal(fmt.Errorf("quota deduction failed: %w", err))
+		log.Errorf("Storage quota usage update failed: %v", err)
+		return NewErrInternal(fmt.Errorf("storage quota usage update failed: %w", err))
+	}
+
+	// Check if the quota update was successful
+	quotaSuccess := true
+	if len(response.Items) > 0 {
+		for _, item := range response.Items {
+			if !item.Pass {
+				quotaSuccess = false
+				log.Errorf("Quota check failed for asset %s: %s", item.AssetId, item.Message)
+				break
+			}
+		}
 	}
 
 	// Call quota manager to update storage quota usage
@@ -2257,14 +2269,14 @@ func (vm *versionManager) HandleManualCopyTicket(
 		ctx,
 		header,
 		ticketTitle,
-		fmt.Sprintf("Manual upload of dataset version %s", createdVersionID.String()),
+		comment,
 		dataset.ID,
 		createdVersionID,
 		string(dataset.Category),
 		string(dataset.Format),
 		version.StoragePath,
 		version.InputSizeBytes,
-		nil, // No comment for now
+		nil, // No additional comment for now
 	)
 
 	ticketSuccess := err == nil
