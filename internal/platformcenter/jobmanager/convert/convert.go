@@ -14,11 +14,11 @@ import (
 )
 
 // Job converts job
-func Job(job *domain.Job) *pb.Job {
+func Job(job *domain.Job, excludeSpec bool) *pb.Job {
 	return &pb.Job{
 		Metadata: JobMeta(&job.BaseModel, &job.Metadata),
 		Status:   JobStatus(&job.Status),
-		Spec:     JobSpec(&job.Spec),
+		Spec:     JobSpec(&job.Spec, excludeSpec),
 	}
 }
 
@@ -91,18 +91,13 @@ func JobQuotaRequest(req *domain.JobQuotaRequest) *commonpb.JobQuotaRequestDetai
 }
 
 // JobSpec converts JobSpec
-func JobSpec(spec *domain.JobSpec) *pb.JobSpec {
-	k8sObjsAPI := make([]*pb.WrappedK8SObject, 0)
-	for _, obj := range spec.K8sObjects {
-		k8sObjsAPI = append(k8sObjsAPI, &pb.WrappedK8SObject{
-			Type:      pb.JobK8SObjectType(pb.JobK8SObjectType_value[string(obj.Type)]),
-			IsCrucial: obj.IsCrucial,
-			K8SObject: obj.K8sObjectBytes,
-		})
+func JobSpec(spec *domain.JobSpec, excludeSpec bool) *pb.JobSpec {
+	var quotaDetail *commonpb.JobQuotaRequestDetail
+	if !excludeSpec {
+		quotaDetail = JobQuotaRequest(&spec.JobQuotaRequestDetail)
 	}
 	return &pb.JobSpec{
-		K8SObjects:            k8sObjsAPI,
-		JobQuotaRequestDetail: JobQuotaRequest(&spec.JobQuotaRequestDetail),
+		JobQuotaRequestDetail: quotaDetail,
 	}
 }
 
