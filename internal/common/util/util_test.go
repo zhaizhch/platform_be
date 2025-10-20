@@ -1,11 +1,9 @@
-package util_test
+package util
 
 import (
 	"crypto/rand"
 	"encoding/base64"
 	"testing"
-
-	"gitlab.bjuci.io/platform-be/internal/common/util"
 
 	xxaead "golang.org/x/crypto/chacha20poly1305"
 )
@@ -16,12 +14,12 @@ var (
 )
 
 func TestEncryptAesCTR(t *testing.T) {
-	actualCiphertext, err := util.EncryptAesCTR([]byte(plaintext), aeskey)
+	actualCiphertext, err := EncryptAesCTR([]byte(plaintext), aeskey)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	plaintext2, err := util.DecryptAesCTR(actualCiphertext, aeskey)
+	plaintext2, err := DecryptAesCTR(actualCiphertext, aeskey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,12 +38,12 @@ func TestEncryptAeadCTR(t *testing.T) {
 		panic(err)
 	}
 
-	actualCiphertext, nonce, err := util.EncryptAeadCTR(plaintext, key)
+	actualCiphertext, nonce, err := EncryptAeadCTR(plaintext, key)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	plaintext2, err := util.DecryptAeadCTR(actualCiphertext, nonce, key)
+	plaintext2, err := DecryptAeadCTR(actualCiphertext, nonce, key)
 	if err != nil {
 		t.Fatal(err)
 	}
