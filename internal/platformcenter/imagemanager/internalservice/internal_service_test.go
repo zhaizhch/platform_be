@@ -26,8 +26,8 @@ var (
 	labelsErrID = types.MustParseUUID("00000000-0000-0000-0000-000000000003")
 )
 
-func (f *fakeImageRepo) Create(image *models.Image) error { return nil }
-func (f *fakeImageRepo) Update(image *models.Image) error { return nil }
+func (f *fakeImageRepo) Create(_ *models.Image) error { return nil }
+func (f *fakeImageRepo) Update(_ *models.Image) error { return nil }
 func (f *fakeImageRepo) SoftDelete(id types.UUID) error {
 	if id.IsEmpty() {
 		return errors.New("id is empty")
@@ -60,7 +60,7 @@ func (f *fakeImageRepo) GetFQIN(id types.UUID) (string, error) {
 	return "", errors.New("not found")
 }
 
-func (f *fakeImageRepo) UpsertLabelsForImage(imageID types.UUID, labels []*models.ImageLabel) error {
+func (f *fakeImageRepo) UpsertLabelsForImage(imageID types.UUID, _ []*models.ImageLabel) error {
 	if imageID.IsEmpty() {
 		return errors.New("image ID is required")
 	}
@@ -89,9 +89,9 @@ func (f *fakeImageRepo) SetStatus(_ types.UUID, _ models.Status) error { return 
 // fakeOpRepo implements repositories.OperationRepository for tests.
 type fakeOpRepo struct{}
 
-func (f *fakeOpRepo) Create(op *models.ImageOperation) error { return nil }
-func (f *fakeOpRepo) Update(op *models.ImageOperation) error { return nil }
-func (f *fakeOpRepo) GetByID(id string) (*models.ImageOperation, error) {
+func (f *fakeOpRepo) Create(_ *models.ImageOperation) error { return nil }
+func (f *fakeOpRepo) Update(_ *models.ImageOperation) error { return nil }
+func (f *fakeOpRepo) GetByID(_ string) (*models.ImageOperation, error) {
 	return nil, errors.New("not found")
 }
 func (f *fakeOpRepo) SetStatus(_ string, _ models.OpStatus) error { return nil }

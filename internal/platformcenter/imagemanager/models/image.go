@@ -1,4 +1,4 @@
-// models 包定义了平台镜像管理相关的数据结构。
+// Package models 包定义了平台镜像管理相关的数据结构
 package models
 
 import (
@@ -17,18 +17,24 @@ import (
 type ImageType int
 
 const (
-	Stock  ImageType = iota + 1 // 平台内置镜像
-	Custom                      // 自定义镜像
+	// Stock 表示平台内置镜像
+	Stock ImageType = iota + 1
+	// Custom 表示用户自定义镜像
+	Custom
 )
 
 // SourceType 镜像来源类型：导入、构建、保存、复制
 type SourceType int
 
 const (
-	Import SourceType = iota + 1 // 导入
-	Build                        // 构建
-	Save                         // 保存
-	Copy                         // 复制
+	// Import 表示从外部或内部 Registry 导入的镜像
+	Import SourceType = iota + 1
+	// Build 表示在平台内部构建的镜像
+	Build
+	// Save 表示从运行中的工作负载保存的镜像
+	Save
+	// Copy 表示分享而来的镜像
+	Copy
 )
 
 // Status 镜像状态
@@ -60,7 +66,7 @@ const (
 // Bit16 表示 16 位的用途位掩码
 type Bit16 uint16
 
-// 实现 sql.Scanner 接口：从数据库读取时转换
+// Scan 实现 sql.Scanner 接口：从数据库读取时转换
 func (b *Bit16) Scan(value interface{}) error {
 	if value == nil {
 		return errors.New("cannot scan nil into Bit16")

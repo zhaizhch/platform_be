@@ -12,7 +12,7 @@ option go_package = "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter
 
 // 镜像管理服务
 service ImageService {
-  // 从第三方Registry导入镜像
+  // 创建镜像，目前只支持从第三方或者私有镜像仓库导入镜像
   rpc CreateImage(CreateImageRequest) returns (CreateImageResponse) {
     option (google.api.http) = {
       post: "/api/v2/images"
@@ -25,12 +25,12 @@ service ImageService {
     option (google.api.http) = {get: "/api/v2/images/{id}"};
   }
 
-  // 列出镜像
+  // 获取镜像列表
   rpc ListImages(ListImagesRequest) returns (ListImagesResponse) {
     option (google.api.http) = {get: "/api/v2/images"};
   }
 
-  // 更新镜像元数据
+  // 更新镜像描述信息或者标签(Labels)
   rpc UpdateImageMetadata(UpdateImageMetadataRequest) returns (UpdateImageMetadataResponse) {
     option (google.api.http) = {
       patch: "/api/v2/images/{id}"
@@ -60,39 +60,40 @@ service ImageService {
   }
 
   // 以下为内部接口，不暴露给用户
-  // 获取包含FQIN的镜像详情
+
+  // 获取镜像FQIN（内部接口）
   rpc GetImageFQIN(GetImageFQINRequest) returns (GetImageFQINResponse) {}
 
-  // 清空指定范围的镜像
+  // 清空指定范围的镜像（内部接口）
   rpc CleanupImages(aipilot.v2.common.DeleteWithScopeRequest) returns (aipilot.v2.common.SuccessResponse) {}
 }
 
-// 镜像标签
+// 镜像标签（Label）信息（以键值对形式描述镜像附加属性）
 message ImageLabel {
-  string key = 1;
-  string value = 2;
+  string key = 1; // 标签键，用于唯一标识标签项
+  string value = 2; // 标签值，对应标签键的具体内容，更新时允许为空字符串表示删除
 }
 
-// 镜像列表返回的镜像信息
+// 获取镜像列表时返回的镜像信息（用于列表页分页展示）
 message Img {
-  string id = 1; // 平台内唯一标识
+  string id = 1; // 镜像在平台内的唯一标识 ID（UUID）
   string name = 2 [(validate.rules).string = {
     min_len: 1
     max_len: 255
     pattern: "^[a-z0-9_.-]+$"
-  }]; // 镜像名称
+  }]; // 镜像名称（支持小写字母、数字及_.-）
   string tag = 3 [(validate.rules).string = {
     min_len: 1
     max_len: 128
     pattern: "^[a-zA-Z0-9_.-]+$"
-  }]; // 镜像标签
+  }]; // 镜像 Tag（用于区分镜像版本）
   string type = 4 [(validate.rules).string = {
     in: [
       "stock",
       "custom"
     ]
-  }]; // 类型：stock 或 custom
-  int64 size = 5; // 镜像大小（B）
+  }]; // 镜像类型：stock 表示平台内置镜像，custom 表示自定义镜像
+  int64 size = 5; // 镜像大小（单位：字节）
   repeated string used_for = 6 [(validate.rules).repeated.items.string = {
     in: [
       "inference",
@@ -101,7 +102,7 @@ message Img {
       "development",
       "common"
     ]
-  }]; // 用途：inference/training/data_preprocess/development/common
+  }]; // 用途：表示镜像可用于推理（inference）、训练（training）、数据预处理（data_preprocess）、开发（development）或通用（common）场景
   string status = 7 [(validate.rules).string = {
     in: [
       "importing",
@@ -112,12 +113,12 @@ message Img {
       "deleted",
       "failed"
     ]
-  }]; // 状态
-  repeated ImageLabel labels = 8; // 标签列表
-  string creator_name = 9; // 创建者名称
-  int64 creator_id = 10; // 创建者ID
-  string owner_id = 11; // 所有者ID
-  string owner_name = 12; // 所有者名称
+  }]; // 镜像状态：导入中（importing）/保存中（saving）/构建中（building）/可用（active）/删除中（deleting）/已删除（deleted）/失败（failed）
+  repeated ImageLabel labels = 8; // 标签（Label）列表，描述镜像的自定义属性
+  string creator_name = 9; // 创建该镜像的用户名称
+  int64 creator_id = 10; // 创建该镜像的用户 ID
+  string owner_id = 11; // 镜像所有者（可能是用户、项目、组织或者平台）ID
+  string owner_name = 12; // 镜像所有者名称
   string owner_type = 13 [(validate.rules).string = {
     in: [
       "user",
@@ -125,45 +126,45 @@ message Img {
       "organization",
       "platform"
     ]
-  }]; // 所有者类型：user/project/organization/platform
-  string cluster_id = 14; // 集群ID
-  string project_id = 15; // 项目ID
-  string project_name = 16; // 项目名称
-  string organization_id = 17; // 组织ID
-  string organization_name = 18; // 组织名称
+  }]; // 镜像所有者类型，可以是用户（user）、项目（project）、组织（organization）或者平台（platform）
+  string cluster_id = 14; // 镜像所在的平台 ID
+  string project_id = 15; // 镜像所在的项目 ID
+  string project_name = 16; // 镜像所在的项目名称
+  string organization_id = 17; // 镜像所在的组织 ID
+  string organization_name = 18; // 镜像所在的组织名称
   string source_type = 19 [(validate.rules).string = {
     in: [
       "import",
       "build",
       "save"
     ]
-  }]; // 来源类型：import/build/save
-  string created_at = 20; // 创建时间
-  string updated_at = 21; // 更新时间
-  string deleted_at = 22; // 删除时间
+  }]; // 镜像来源类型：import 表示导入，build 表示构建，save 表示保存
+  string created_at = 20; // 镜像创建时间（ISO8601 字符串）
+  string updated_at = 21; // 镜像最近更新时间（ISO8601 字符串）
+  string deleted_at = 22; // 镜像被删除时间（ISO8601 字符串，未删除则为空）
 }
 
-// 获取镜像详情返回的镜像信息
+// 获取镜像详情时返回的镜像信息（包含完整元数据）
 message Image {
-  string id = 1; // 平台内唯一标识
+  string id = 1; // 镜像在平台内的唯一标识 ID
   string name = 2 [(validate.rules).string = {
     min_len: 1
     max_len: 255
     pattern: "^[a-z0-9_.-]+$"
-  }]; // 镜像名称
+  }]; // 镜像名称（支持小写字母、数字及_.-）
   string tag = 3 [(validate.rules).string = {
     min_len: 1
     max_len: 128
     pattern: "^[a-zA-Z0-9_.-]+$"
-  }]; // 镜像标签
-  string description = 4 [(validate.rules).string = {max_len: 255}]; // 镜像描述
+  }]; // 镜像标签 Tag（用于区分同名镜像的不同版本）
+  string description = 4 [(validate.rules).string = {max_len: 255}]; // 镜像描述信息（可选，限制 255 字符）
   string type = 5 [(validate.rules).string = {
     in: [
       "stock",
       "custom"
     ]
-  }]; // 类型：stock 或 custom
-  int64 size = 6; // 镜像大小（B）
+  }]; // 镜像类型：stock 表示平台内置镜像，custom 表示自定义镜像
+  int64 size = 6; // 镜像大小（单位：字节）
   repeated string used_for = 7 [(validate.rules).repeated.items.string = {
     in: [
       "inference",
@@ -172,7 +173,7 @@ message Image {
       "development",
       "common"
     ]
-  }]; // 用途：inference/training/data_preprocess/development/common
+  }]; // 用途：标识镜像支持的业务场景，如推理（inference）、训练（training）、数据预处理（data_preprocess）、开发（development）或通用（common）
   string status = 8 [(validate.rules).string = {
     in: [
       "importing",
@@ -183,12 +184,12 @@ message Image {
       "deleted",
       "failed"
     ]
-  }]; // 状态
-  repeated ImageLabel labels = 9; // 标签列表
-  string creator_name = 10; // 创建者名称
-  int64 creator_id = 11; // 创建者ID
-  string owner_id = 12; // 所有者ID
-  string owner_name = 13; // 所有者名称
+  }]; // 状态：导入中（importing）/保存中（saving）/构建中（building）/可用（active）/删除中（deleting）/已删除（deleted）/失败（failed）
+  repeated ImageLabel labels = 9; // 标签列表，包含镜像的自定义键值属性
+  string creator_name = 10; // 创建该镜像的用户名称
+  int64 creator_id = 11; // 创建该镜像的用户 ID
+  string owner_id = 12; // 镜像所有者的（用户/项目/组织/平台）ID
+  string owner_name = 13; // 镜像所有者名称
   string owner_type = 14 [(validate.rules).string = {
     in: [
       "user",
@@ -196,46 +197,49 @@ message Image {
       "organization",
       "platform"
     ]
-  }]; // 所有者类型：user/project/organization/platform
-  string cluster_id = 15; // 集群ID
-  string project_id = 16; // 项目ID
-  string project_name = 17; // 项目名称
-  string organization_id = 18; // 组织ID
-  string organization_name = 19; // 组织名称
+  }]; // 镜像所有者类型：user、project、organization 或 platform
+  string cluster_id = 15; // 镜像所在的平台 ID
+  string project_id = 16; // 镜像所属的项目 ID
+  string project_name = 17; // 镜像所属的项目名称
+  string organization_id = 18; // 镜像所属的组织 ID
+  string organization_name = 19; // 镜像所属的组织名称
   string source_type = 20 [(validate.rules).string = {
     in: [
       "import",
       "build",
       "save"
     ]
-  }]; // 来源类型：import/build/save
-  string from = 21; // 来源镜像的UUID或FQIN
-  string message = 22; // 镜像状态为failed时的错误信息
-  string created_at = 23; // 创建时间
-  string updated_at = 24; // 更新时间
-  string deleted_at = 25; // 删除时间
+  }]; // 来源类型：import 表示导入，build 表示构建，save 表示保存
+  string from = 21; // 来源镜像的 UUID 或 FQIN（用于追溯）
+  string message = 22; // 当镜像状态为 failed 时的失败原因描述
+  string created_at = 23; // 镜像创建时间（ISO8601 字符串）
+  string updated_at = 24; // 镜像最近更新时间（ISO8601 字符串）
+  string deleted_at = 25; // 镜像被删除时间（ISO8601 字符串，未删除则为空）
 }
 
-// FQIN
+// FQIN（Fully Qualified Image Name，镜像在仓库中的完整定位信息）
 message ImageFQIN {
-  string fqin = 1; // 镜像FQIN，格式为：{Registry}/{项目名}/{镜像名}:{标签}
+  string fqin = 1; // 镜像 FQIN，格式：{Registry}/{项目名}/{镜像名}:{标签}
 }
 
+// 创建镜像请求（目前只支持导入自定义镜像）
 message CreateImageRequest {
-  aipilot.v2.common.Header header = 1; // HTTP请求头
-  aipilot.v2.common.PagingRequest paging = 2; // 分页信息
+  aipilot.v2.common.Header header = 1 [(validate.rules).message = {required: true}]; // HTTP 请求头，包含用户、组织、项目等上下文
 
   string name = 11 [(validate.rules).string = {
     min_len: 1
     max_len: 255
     pattern: "^[a-z0-9_.-]+$"
-  }]; // 镜像名
+  }]; // 镜像名称，平台中的镜像唯一名
   string tag = 12 [(validate.rules).string = {
     min_len: 1
     max_len: 128
     pattern: "^[a-zA-Z0-9_.-]+$"
-  }]; // 镜像Tag
-  string from = 13; // 源镜像FQIN或者是Workspace UUID
+  }]; // 镜像标签 Tag，用于标识版本
+  string from = 13 [(validate.rules).string = {
+    max_len: 512
+    ignore_empty: true
+  }]; // 源镜像 FQIN（导入来源）
   repeated string used_for = 14 [(validate.rules).repeated.items.string = {
     in: [
       "inference",
@@ -244,40 +248,53 @@ message CreateImageRequest {
       "development",
       "common"
     ]
-  }]; // 用途：inference/training/data_preprocess/development/common
-  string description = 15 [(validate.rules).string = {max_len: 255}]; // 镜像描述
-  repeated ImageLabel labels = 16; // 镜像标签
+  }]; // 镜像用途列表，表明镜像适用的业务场景，可以是推理（inference）、训练（training）、数据预处理（data_preprocess）、开发（development）或通用（common）
+  string description = 15 [(validate.rules).string = {max_len: 255}]; // 镜像描述信息，帮助使用者了解镜像内容
+  repeated ImageLabel labels = 16 [(validate.rules).repeated = {
+    items: {
+      message: {required: true}
+    }
+  }]; // 自定义标签列表
   string source_type = 17 [(validate.rules).string = {
     in: [
       "import",
       "build",
       "save"
     ]
-  }]; // 镜像来源
+  }]; // 镜像来源类型：导入（import）、构建（build）或保存（save）
 }
 
-// 创建镜像响应
+// 创建镜像响应（返回异步导入任务信息）
 message CreateImageResponse {
-  string id = 1; // 镜像ID
-  string operation_id = 2; // 异步操作ID
+  string id = 1; // 新创建镜像的ID
+  string operation_id = 2; // 后台异步导入任务 ID（为更加复杂的功能预留接口如进度查询）
 }
 
 // 获取镜像请求
 message GetImageRequest {
-  aipilot.v2.common.Header header = 1; // HTTP请求头
-  string id = 11; // 镜像ID
+  aipilot.v2.common.Header header = 1 [(validate.rules).message = {required: true}]; // HTTP 请求头，携带鉴权与上下文信息
+  string id = 11 [(validate.rules).string = {uuid: true}]; // 镜像 ID，需为有效的 UUID
 }
 
 // 获取镜像响应
 message GetImageResponse {
-  Image image = 1; // 镜像详情
+  Image image = 1; // 镜像详情信息，包含镜像元数据及标签
 }
 
 // 标签过滤条件定义
 message LabelFilter {
-  string key = 1; // 必须指定标签键
-  string value = 2; // 可选值，当匹配模式为 EXACT 时有效
-  LabelMatchType match = 3; // 匹配模式（必须显式指定）
+  string key = 1 [(validate.rules).string = {
+    min_len: 1
+    max_len: 128
+  }]; // 必须指定标签键
+  string value = 2 [(validate.rules).string = {
+    max_len: 128
+    ignore_empty: true
+  }]; // 可选值，当匹配模式为 EXACT 时有效
+  LabelMatchType match = 3 [(validate.rules).enum = {
+    defined_only: true
+    not_in: [0]
+  }]; // 匹配模式（必须显式指定）
 }
 
 // 标签匹配模式枚举
@@ -287,20 +304,62 @@ enum LabelMatchType {
   LABEL_MATCH_TYPE_EXACT = 2; // 精确匹配 Key 和 Value
 }
 
-// 列出镜像请求
+// 获取镜像列表请求
 message ListImagesRequest {
-  aipilot.v2.common.Header header = 1; // HTTP请求头
-  aipilot.v2.common.PagingRequest paging = 2; // 分页信息
+  aipilot.v2.common.Header header = 1 [(validate.rules).message = {required: true}]; // HTTP 请求头，提供调用者身份与访问范围
+  aipilot.v2.common.PagingRequest paging = 2 [(validate.rules).message = {required: false}]; // 分页信息，可选的分页条件
 
   // 可选过滤条件，从Query中获取
-  string name = 11; // 根据镜像名筛选
-  string type = 12; // 根据镜像类型筛选
-  string source_type = 13; // 根据镜像来源筛选
-  string used_for = 14; // 根据镜像用途筛选
-  string status = 15; // 根据镜像状态筛选
-  repeated LabelFilter labels = 16; // 根据标签筛选
+  string name = 11 [(validate.rules).string = {
+    min_len: 1
+    max_len: 255
+    pattern: "^[a-z0-9_.-]+$"
+    ignore_empty: true
+  }]; // 按镜像名称筛选
+  string type = 12 [(validate.rules).string = {
+    in: [
+      "stock",
+      "custom"
+    ]
+    ignore_empty: true
+  }]; // 按镜像类型筛选：stock 或 custom
+  string source_type = 13 [(validate.rules).string = {
+    in: [
+      "import",
+      "build",
+      "save"
+    ]
+    ignore_empty: true
+  }]; // 按镜像来源筛选：导入、构建或保存
+  string used_for = 14 [(validate.rules).string = {
+    in: [
+      "inference",
+      "training",
+      "data_preprocess",
+      "development",
+      "common"
+    ]
+    ignore_empty: true
+  }]; // 按镜像用途筛选对应业务场景，可选值包括推理（inference）、训练（training）、数据预处理（data_preprocess）、开发（development）或通用（common）
+  string status = 15 [(validate.rules).string = {
+    in: [
+      "importing",
+      "saving",
+      "building",
+      "active",
+      "deleting",
+      "deleted",
+      "failed"
+    ]
+    ignore_empty: true
+  }]; // 按镜像状态筛选，可选值包括：导入中（importing）/保存中（saving）/构建中（building）/可用（active）/删除中（deleting）/已删除（deleted）/失败（failed）
+  repeated LabelFilter labels = 16 [(validate.rules).repeated = {
+    items: {
+      message: {required: true}
+    }
+  }]; // 按标签键值组合筛选镜像
 
-  // 模式，从Query中获取
+  // 接口查询模式
   // 用户模式下，列出镜像的范围如下，在此范围下执行上面的过滤条件：
   // - 项目下用户个人镜像，即OwnerID为用户ID、OwnerType为user的镜像且ProjectID为Header中的ProjectID的镜像
   // - 项目共享镜像，即OwnerID为Header中的ProjectID、OwnerType为project的镜像
@@ -314,88 +373,125 @@ message ListImagesRequest {
   // - 如果Header中指定了ProjectID，且用户为该项目的管理员，则列出该项目下的所有镜像
   // - 如果Header中未指定ProjectID，指定了OrganizationID，且用户为该组织的管理员，则列出该组织下的所有组织共享镜像
   // - 如果Header中未指定ProjectID和OrganizationID，且用户为平台管理员，则列出所有的平台共享镜像
-  string mode = 17; // 模式：user(用户模式)、console(控制台模式)、admin(管理员模式)，默认user
+  string mode = 17 [(validate.rules).string = {
+    in: [
+      "user",
+      "console",
+      "admin"
+    ]
+    ignore_empty: true
+  }]; // 接口查询模式：user 用户视角（项目中）、console 个人工作台视角、admin 管理员工作台视角，默认 user
 }
 
 // 列出镜像响应
 message ListImagesResponse {
-  aipilot.v2.common.PagingInfo paging = 1; // 分页信息
-  repeated Img images = 2; // 镜像列表
+  aipilot.v2.common.PagingInfo paging = 1; // 分页信息（包含总数、页数等）
+  repeated Img images = 2; // 镜像列表数据集
 }
 
-// 更新镜像元数据请求
+// 更新镜像描述或者标签（Label）请求
 message UpdateImageMetadataRequest {
-  aipilot.v2.common.Header header = 1; // HTTP请求头
-  string id = 11; // 镜像ID
-  optional string description = 12; // 镜像描述
-  repeated ImageLabel labels = 13; // 镜像标签
+  aipilot.v2.common.Header header = 1 [(validate.rules).message = {required: true}]; // HTTP 请求头，包含调用方上下文
+  string id = 11 [(validate.rules).string = {uuid: true}]; // 待更新镜像的 ID
+  optional string description = 12 [(validate.rules).string = {
+    max_len: 255
+    ignore_empty: true
+  }]; // 新的镜像描述信息（可选）
+  repeated ImageLabel labels = 13; // 更新后的镜像标签集合（可选）
 }
 
 // 更新镜像元数据响应
 message UpdateImageMetadataResponse {
-  string id = 1; // 更新后的镜像信息
+  string id = 1; // 已成功更新的镜像 ID
 }
 
 // 删除镜像请求
 message DeleteImageRequest {
-  aipilot.v2.common.Header header = 1; // HTTP请求头
-  string id = 11; // 镜像ID
+  aipilot.v2.common.Header header = 1 [(validate.rules).message = {required: true}]; // HTTP 请求头，包含执行删除操作的身份信息
+  string id = 11 [(validate.rules).string = {uuid: true}]; // 待删除镜像的 ID
 }
 
 // 删除镜像响应
 message DeleteImageResponse {
-  string id = 1; // 已删除镜像ID
-  string operation_id = 2; // 异步操作ID
+  string id = 1; // 已删除镜像的ID
+  string operation_id = 2; // 关联的异步删除任务 ID，便于后续查询
 }
 
-// 分享镜像请求
+// 分享镜像请求（生成目标所有者可见的新镜像）
 message ShareImageRequest {
-  aipilot.v2.common.Header header = 1; // HTTP请求头
-  string id = 11; // 镜像ID
-  string owner_type = 12; // 目标所有者类型
-  string owner_id = 13; // 目标所有者ID
-  string name = 14; // 分享后的镜像名称
-  string tag = 15; // 分享后的镜像Tag
-  string description = 16; // 分享后的镜像描述
-  repeated ImageLabel labels = 17; // 分享后的镜像标签
+  aipilot.v2.common.Header header = 1 [(validate.rules).message = {required: true}]; // HTTP 请求头，包含发起分享的主体信息
+  string id = 11 [(validate.rules).string = {uuid: true}]; // 被分享的源镜像 ID
+  string owner_type = 12 [(validate.rules).string = {
+    in: [
+      "user",
+      "project",
+      "organization",
+      "platform"
+    ]
+  }]; // 目标所有者类型：user/project/organization/platform
+  string owner_id = 13 [(validate.rules).string = {
+    min_len: 1
+    max_len: 64
+  }]; // 目标所有者 ID
+  string name = 14 [(validate.rules).string = {
+    min_len: 1
+    max_len: 255
+    pattern: "^[a-z0-9_.-]+$"
+    ignore_empty: true
+  }]; // 分享后镜像名称（为空则沿用原镜像名称）
+  string tag = 15 [(validate.rules).string = {
+    min_len: 1
+    max_len: 128
+    pattern: "^[a-zA-Z0-9_.-]+$"
+    ignore_empty: true
+  }]; // 分享后镜像 Tag（为空则沿用原镜像 Tag）
+  string description = 16 [(validate.rules).string = {
+    max_len: 255
+    ignore_empty: true
+  }]; // 分享后镜像描述信息（为空则沿用原镜像描述信息）
+  repeated ImageLabel labels = 17 [(validate.rules).repeated = {
+    items: {
+      message: {required: true}
+    }
+  }]; // 分享后镜像的标签列表（为空则沿用原镜像标签列表）
 }
 
 // 分享镜像响应
 message ShareImageResponse {
-  string id = 1; // 新镜像ID
+  string id = 1; // 分享后生成的新镜像 ID
 }
 
-// 获取镜像FQIN请求
+// 获取镜像 FQIN 请求
 message GetImageFQINRequest {
-  aipilot.v2.common.Header header = 1; // HTTP请求头
+  aipilot.v2.common.Header header = 1 [(validate.rules).message = {required: true}]; // HTTP 请求头，包含调用者上下文
 
-  string id = 11; // 镜像ID
-  string user_id = 12; // 用户ID
-  string project_id = 13; // 项目ID
-  string organization_id = 14; // 组织ID
+  string id = 11 [(validate.rules).string = {uuid: true}]; // 目标镜像 ID，用于查询 FQIN
 }
 
-// 镜像FQIN响应
+// 镜像 FQIN 响应
 message GetImageFQINResponse {
-  string fqin = 1; // 镜像FQIN，格式为：{Registry}/{项目名}/{镜像名}:{标签}
+  string fqin = 1; // 镜像 FQIN 字符串，格式：{Registry}/{项目名}/{镜像名}:{标签}
 }
 
 // 获取镜像统计请求
 message GetStatisticsRequest {
-  aipilot.v2.common.Header header = 1; // HTTP请求头
+  aipilot.v2.common.Header header = 1 [(validate.rules).message = {required: true}]; // HTTP 请求头，包含统计范围所需的上下文信息
 
-  string target_id = 11; // 目标ID
+  string target_id = 11 [(validate.rules).string = {
+    uuid: true
+    ignore_empty: true
+  }]; // 目标标识 ID（项目或组织），当 target_type 为 project/organization 时必填
   string target_type = 12 [(validate.rules).string = {
     in: [
       "project",
       "organization",
       "platform"
     ]
-  }]; // 目标层级，可以是project, organization, platform
+  }]; // 统计范围，可选为：项目（project）/组织（organization）/平台（platform）
 }
 
 // 镜像统计响应
 message GetStatisticsResponse {
-  int32 shared_images = 1; // 共享镜像数
-  int32 my_images = 2; // 我的镜像数
+  int32 shared_images = 1; // 可访问的共享镜像数量
+  int32 my_images = 2; // 当前用户创建的镜像数量
 }
