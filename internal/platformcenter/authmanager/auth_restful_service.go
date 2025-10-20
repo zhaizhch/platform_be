@@ -3,6 +3,7 @@ package authmanager
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/auth"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
@@ -10,6 +11,8 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/interceptor/authn"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
+	"gitlab.bjuci.io/platform-be/internal/common/trace"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/service"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/authmanager"
@@ -197,9 +200,38 @@ func (s *PlatformAuthService) GetUserList(
 	return &pb.UserBasicInfoList{}, nil
 }
 
-// GetUser
-func (s *PlatformAuthService) GetUser(ctx context.Context, in *pb.GetUserRequest) (*pb.UserDetailInfo, error) {
-	return &pb.UserDetailInfo{}, nil
+// GetUser get a specified user with roles
+func (s *PlatformAuthService) GetUser(
+	ctx context.Context,
+	request *pb.GetUserRequest,
+) (*pb.UserDetailInfo, error) {
+	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+
+	userDetail, err := s.iamService.GetUserDetail(request.UserId)
+	if err != nil {
+		logger.Errorf("failed to get user detail: %v", err)
+		return nil, err
+	}
+
+	roleNames := make([]string, len(userDetail.UserRoleIDs))
+	rolesInfo := getRoleInfoFromIDs(userDetail.UserRoleIDs)
+	for i, roleInfo := range rolesInfo {
+		roleNames[i] = roleInfo.RoleName
+	}
+
+	return &pb.UserDetailInfo{
+		UserId:             userDetail.UserBasicInfo.ID,
+		UserName:           userDetail.UserBasicInfo.Username,
+		DisplayName:        userDetail.UserBasicInfo.DisplayName,
+		Phone:              userDetail.UserBasicInfo.Phone,
+		Email:              userDetail.UserBasicInfo.Email,
+		CreatedAt:          userDetail.UserBasicInfo.CreatedAt.Format(time.RFC3339),
+		UpdatedAt:          userDetail.UserBasicInfo.UpdatedAt.Format(time.RFC3339),
+		GlobalRoleIdList:   userDetail.UserRoleIDs,
+		GlobalRoleNameList: roleNames,
+	}, nil
 }
 
 // UpdateUser

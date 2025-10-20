@@ -64,4 +64,7 @@ var (
 	)
 	// NoPermission user does not have enough permissions
 	NoPermission = Factory.RegisterCode("070131", "Unauthorized", codes.PermissionDenied, http.StatusForbidden)
+
+	// UserNotExist user does not exist
+	UserNotExist = Factory.RegisterCode("070150", "UserNotExist", codes.NotFound, http.StatusNotFound)
 )

@@ -747,7 +747,7 @@ class TestServingManager:
         status, _, res_body = client.post(f"/api/v2/inferenceservices/{infer_id}", body=update_data, headers=headers)
         assert status == 403, f"普通用户修改发布服务应该返回403, 响应: {res_body}"
 
-        headers["In-Management-Node"] = True
+        headers["In-Management-Mode"] = True
         status, _, res_body = client.post(f"/api/v2/inferenceservices/{infer_id}", body=update_data, headers=headers)
         assert status == 200, f"修改发布服务失败, 响应: {res_body}"
 

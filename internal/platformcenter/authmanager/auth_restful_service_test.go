@@ -58,3 +58,28 @@ func (suite *AuthTestSuite) TestAuth() {
 	suite.Assert().NotEqual(resp.JwtToken, "")
 	suite.Assert().GreaterOrEqual(resp.ExpiredTime, time.Now().Unix()+8*60*60)
 }
+
+/*
+func (suite *AuthTestSuite) TestUser() {
+	platformSrv := PlatformAuthService{
+		iamService: service.New(suite.DB()),
+	}
+
+	req := &pb.GetUserRequest{
+		Header: &common.Header{
+			User: &common.User{
+				Id:       1,
+				Username: "admin",
+			},
+		},
+		UserId: 1,
+	}
+
+	resp, err := platformSrv.GetUser(context.Background(), req)
+	log.Printf("resp %v", resp)
+	suite.Nil(err)
+	suite.Assert().Equal(resp.UserName, "admin")
+	suite.Assert().Equal(resp.GlobalRoleIdList[0], 1)
+	suite.Assert().Equal(resp.GlobalRoleNameList[0], "Admin")
+}
+*/
