@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/bytedance/gopkg/util/logger"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	projectAPI "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
@@ -161,6 +162,64 @@ func (b *ticketBusiness) ListTickets(
 
 	// Collect user IDs and organization units
 	userIDs, orgUnits := b.collectUserAndOrgInfo(tickets)
+	// Collect user IDs for batch fetching user names
+	userIDs := make(map[int64]bool)
+	orgUnits := make([]*projectAPI.OrgUnit, 0)
+
+	// Collect unique user IDs and organization units
+	for _, ticket := range tickets {
+		userIDs[ticket.CreatorID] = true
+		// AdminOperatorID is 0 when not set
+		if ticket.AdminOperatorID != 0 {
+			userIDs[ticket.AdminOperatorID] = true
+		}
+		if !ticket.OrganizationID.IsEmpty() {
+			orgUnits = append(orgUnits, &projectAPI.OrgUnit{
+				Type: "organization",
+				ID:   ticket.OrganizationID,
+			})
+		}
+		if !ticket.ProjectID.IsEmpty() {
+			orgUnits = append(orgUnits, &projectAPI.OrgUnit{
+				Type: "project",
+				ID:   ticket.ProjectID,
+			})
+		}
+	}
+
+	// Batch fetch user names
+	userNames := make(map[int64]string)
+	if len(userIDs) > 0 {
+		userIDList := make([]int64, 0, len(userIDs))
+		for id := range userIDs {
+			userIDList = append(userIDList, id)
+		}
+		names, err := iam.GetNamesByUserIDs(ctx, b.db, userIDList)
+		if err != nil {
+			// Log error but continue with empty names
+			logger := trace.GetLogger(ctx)
+			logger.Errorw("failed to get user names", "error", err)
+		} else {
+			for id, name := range names {
+				userNames[id] = name
+			}
+		}
+	}
+
+	// Batch fetch organization and project names
+	orgUnitNames := make(map[string]string)
+	if len(orgUnits) > 0 {
+		orgUnitMap, err := iam.GetNamesByTypeIDs(ctx, b.db, orgUnits)
+		if err != nil {
+			// Log error but continue with empty names
+			logger := trace.GetLogger(ctx)
+			logger.Errorw("failed to get org unit names", "error", err)
+		} else {
+			for id, orgUnit := range orgUnitMap {
+				orgUnitNames[id] = orgUnit.Name
+			}
+		}
+	}
 
 	// Batch fetch user names
 	userNames := b.fetchUserNames(ctx, userIDs)
@@ -425,6 +484,19 @@ func (b *ticketBusiness) fetchUserDetails(
 		if err != nil {
 			// Log error but continue with empty names
 			logger := trace.GetLogger(ctx)
+	// Convert map keys to slice for batch fetching
+	userIDList := make([]int64, 0, len(userIDs))
+	for id := range userIDs {
+		userIDList = append(userIDList, id)
+	}
+
+	// Batch fetch user names
+	userNames := make(map[int64]string)
+	userEmails := make(map[int64]string)
+	if len(userIDList) > 0 {
+		simplifiedUsers, err := iam.GetUsersSimplifiedInfo(ctx, b.db, userIDList)
+		if err != nil {
+			// Log error but continue with empty names
 			logger.Errorw("failed to get user info", "error", err)
 		} else {
 			for id, user := range simplifiedUsers {
@@ -445,6 +517,20 @@ func (b *ticketBusiness) buildTicketDetail(
 	userEmails map[int64]string,
 	orgUnitNames map[string]string,
 ) *BizTicketDetail {
+	// Batch fetch organization and project names
+	orgUnitNames := make(map[string]string)
+	if len(orgUnits) > 0 {
+		orgUnitMap, err := iam.GetNamesByTypeIDs(ctx, b.db, orgUnits)
+		if err != nil {
+			// Log error but continue with empty names
+			logger.Errorw("failed to get org unit names", "error", err)
+		} else {
+			for id, orgUnit := range orgUnitMap {
+				orgUnitNames[id] = orgUnit.Name
+			}
+		}
+	}
+
 	// Get creator info
 	creatorName := ""
 	creatorEmail := ""
@@ -769,6 +855,64 @@ func (b *ticketBusiness) handleCancelOrFailOperation(
 				fmt.Sprintf("version is in %s state, cannot cancel or reject", versionStatus))
 		}
 	}
+		if err := b.triggerSyncVersionComplete(ctx, header, currentTicket, versionID); err != nil {
+			logger.Errorf("Failed to trigger sync version completion for ticket %s: %v", req.TicketID.String(), err)
+			return NewErrInternal(fmt.Errorf("failed to trigger version completion: %w", err))
+		}
+	}
+
+	// Call dataset interface for version update status operation
+	// This should only be done for complete action on data import tickets
+	if req.Action == TicketActionComplete && ticketType == api.TicketTypeDataImport {
+		// Parse the version ID
+		versionUUID := types.MustParseUUID(versionID)
+
+		// Extract dataset ID from ticket extra info
+		var extraInfo pb.DataImportResponseInfo
+		if err := protojson.Unmarshal(currentTicket.ExtraInfo, &extraInfo); err != nil {
+			return fmt.Errorf("failed to unmarshal extra_info for data import ticket: %w", err)
+		}
+		datasetUUID := types.MustParseUUID(extraInfo.DatasetId)
+
+		// Call the dataset manager service to update version status
+		if err := dmclient.VersionUpdateStatus(ctx, header, datasetUUID, versionUUID, b.datasetClient); err != nil {
+			logger.Errorf("Failed to trigger version update status for ticket %s: %v", req.TicketID.String(), err)
+			return NewErrInternal(fmt.Errorf("failed to trigger version update status: %w", err))
+		}
+	}
+
+	// For cancel or acceptance fail actions, check version status
+	// If version is in calculating or quota pending state, do not allow the operation
+	if (req.Action == TicketActionCancel || req.Action == TicketActionAcceptanceFail) &&
+		ticketType == api.TicketTypeDataImport {
+		// Parse the version ID
+		versionUUID := types.MustParseUUID(versionID)
+
+		// Extract dataset ID from ticket extra info
+		var extraInfo pb.DataImportResponseInfo
+		if err := protojson.Unmarshal(currentTicket.ExtraInfo, &extraInfo); err != nil {
+			return fmt.Errorf("failed to unmarshal extra_info for data import ticket: %w", err)
+		}
+		datasetUUID := types.MustParseUUID(extraInfo.DatasetId)
+
+		// Get the version information
+		versionInfo, err := dmclient.GetVersion(ctx, header, datasetUUID, versionUUID, b.datasetClient)
+		if err != nil {
+			logger.Errorf("Failed to get version info for ticket %s: %v", req.TicketID.String(), err)
+			return NewErrInternal(fmt.Errorf("failed to get version info: %w", err))
+		}
+
+		// Check if version is in calculating or quota pending state
+		if versionInfo.VersionItem != nil {
+			versionStatus := types.DatasetVersionState(versionInfo.VersionItem.Status)
+			if versionStatus == types.DatasetVersionStateCalculating ||
+				versionStatus == types.DatasetVersionStateQuotaPending {
+				return NewErrValidation("version_status",
+					fmt.Sprintf("version is in %s state, cannot cancel or reject", versionStatus))
+			}
+		}
+	}
+
 	return nil
 }
 

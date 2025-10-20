@@ -10,6 +10,30 @@ import (
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
 )
 
+// DefaultDatasetManagerPort is the default port for the dataset manager service
+const DefaultDatasetManagerPort = 21111
+
+// datasetManagerPort holds the port for the dataset manager service
+// This can be set at application startup
+var datasetManagerPort = DefaultDatasetManagerPort
+
+// SetDatasetManagerPort sets the port for the dataset manager service
+func SetDatasetManagerPort(port int) {
+	datasetManagerPort = port
+}
+
+// // DMClient is the client for interacting with dataset manager service
+// type DMClient struct {
+// 	conn *grpc.ClientConn
+// }
+
+// // NewDMClient creates a new DMClient instance
+// func NewDMClient(conn *grpc.ClientConn) *DMClient {
+// 	return &DMClient{
+// 		conn: conn,
+// 	}
+// }
+
 // VersionComplete calls the VersionComplete RPC method on the dataset manager service
 // Parameters:
 //   - ctx: context for the operation
@@ -58,6 +82,7 @@ func VersionUpdateStatus(
 	versionID types.UUID,
 	datasetClient pb.DatasetManagerServiceClient,
 ) error {
+
 	// Prepare the request
 	request := &pb.VersionCompleteRequest{
 		Header:    h,
@@ -106,3 +131,14 @@ func GetVersion(
 
 	return response, nil
 }
+
+// // CreateDMConnection creates a new gRPC connection to the dataset manager service
+// func CreateDMConnection() (*grpc.ClientConn, error) {
+// 	conn, err := grpc.NewClient(
+// 		"localhost:"+strconv.Itoa(datasetManagerPort),
+// 		grpcdial.Options(grpcdial.SetOptionParams(timeout.InfinityTimeout))...)
+// 	if err != nil {
+// 		return nil, err
+// 	}
+// 	return conn, nil
+// }
