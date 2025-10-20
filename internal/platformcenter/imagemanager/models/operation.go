@@ -1,4 +1,4 @@
-// models 包定义了平台镜像管理相关的数据结构。
+// Package models 包定义了平台镜像管理相关的数据结构
 package models
 
 import (
@@ -11,33 +11,48 @@ import (
 type TargetType int
 
 const (
-	ImageTarget        TargetType = iota + 1 // 目标为镜像
-	ProjectTarget                            // 目标为项目
-	OrganizationTarget                       // 目标为组织
-	PlatformTarget                           // 目标为平台
+	// ImageTarget represents a target image.
+	ImageTarget TargetType = iota + 1
+	// ProjectTarget represents a target project scope.
+	ProjectTarget
+	// OrganizationTarget represents a target organization scope.
+	OrganizationTarget
+	// PlatformTarget represents the platform scope.
+	PlatformTarget
 )
 
 // OperationType 操作类型：导入/构建/保存/复制/删除/清理等。
 type OperationType int
 
 const (
-	ImportOp OperationType = iota + 1 // 导入操作
-	BuildOp                           // 构建操作
-	SaveOp                            // 保存操作
-	CopyOp                            // 复制操作
-	DeleteOp                          // 删除操作
-	CleanOp                           // 清理操作
+	// ImportOp represents an import operation.
+	ImportOp OperationType = iota + 1
+	// BuildOp represents a build operation.
+	BuildOp
+	// SaveOp represents a save operation.
+	SaveOp
+	// CopyOp represents a copy operation.
+	CopyOp
+	// DeleteOp represents a delete operation.
+	DeleteOp
+	// CleanOp represents a cleanup operation.
+	CleanOp
 )
 
 // OpStatus 操作状态：初始化、等待、运行、成功、失败。
 type OpStatus int
 
 const (
-	Initialized OpStatus = iota // 初始化（0）
-	Pending                     // 等待中
-	Running                     // 运行中
-	Success                     // 成功
-	FailedOp                    // 失败
+	// Initialized marks a newly created operation.
+	Initialized OpStatus = iota
+	// Pending marks an operation waiting to run.
+	Pending
+	// Running marks an operation in progress.
+	Running
+	// Success marks a completed and successful operation.
+	Success
+	// FailedOp marks an operation that terminated with errors.
+	FailedOp
 )
 
 // ImageOperation 表示对镜像/范围执行的异步操作记录。

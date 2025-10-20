@@ -1,4 +1,4 @@
-// repositories 包提供与镜像相关的数据持久化仓库实现。
+// Package repositories 包提供与镜像相关的数据持久化仓库实现
 package repositories
 
 import (

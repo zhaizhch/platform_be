@@ -88,11 +88,8 @@ func (h *Service) CreateImage(
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
 
-	if h.iamClient != nil {
-		if res, err := h.iamClient.IsProjectMember(userID, projectID, true); !res || err != nil {
-			logger.Errorf("user %d is not a member of project %s or IAM check failed: %v", userID, projectID, err)
-			return nil, localerrors.NewRPCError(codes.ImagePermissionDenied, "permission denied")
-		}
+	if err := h.ensureProjectMembership(ctx, userID, projectID); err != nil {
+		return nil, err
 	}
 
 	// TODO: senwang 验证用户的配额是否满足
@@ -125,28 +122,7 @@ func (h *Service) CreateImage(
 		return nil, localerrors.NewRPCError(codes.ImageAlreadyExists, "image already exists in the target")
 	}
 
-	createReq := &internalservice.CreateImageRequest{
-		Name:           req.Name,
-		Tag:            req.Tag,
-		From:           req.From,
-		UsedFor:        req.UsedFor,
-		Description:    req.Description,
-		SourceType:     utils.ToModelSourceType(req.SourceType),
-		CreatorID:      userID,
-		OwnerID:        strconv.FormatInt(userID, 10),
-		OwnerType:      utils.ToModelOwnerType("user"), // 只允许普通用户创建镜像
-		ProjectID:      projectID,
-		OrganizationID: organizationID,
-		ClusterID:      types.UUID{},
-		Labels:         make([]*models.ImageLabel, 0, len(req.Labels)),
-	}
-
-	for _, pbLabel := range req.Labels {
-		createReq.Labels = append(createReq.Labels, &models.ImageLabel{
-			Key:   pbLabel.Key,
-			Value: pbLabel.Value,
-		})
-	}
+	createReq := buildCreateImageRequest(req, userID, organizationID, projectID)
 
 	// 在数据库中创建镜像记录和操作记录
 	image, operationID, err := h.internalService.CreateImage(createReq)
@@ -161,26 +137,7 @@ func (h *Service) CreateImage(
 	}
 
 	// 发送消息给Worker，开始异步导入镜像
-	internalFqin := utils.GenerateFQIN(
-		image.Type,
-		utils.GenerateRepoName(image.OwnerType, image.OwnerID, image.Name, image.Tag),
-		&config.GetConfig().Image,
-	)
-	payload := map[string]interface{}{
-		"image_id":       image.ID.String(),
-		"operation_id":   operationID,
-		"internal_fqin":  internalFqin,
-		"external_fqin":  image.SourceFrom,
-		"operation_type": "import",
-		"trace_id":       traceID,
-	}
-
-	// 发送消息给Worker，开始异步导入镜像，Worker会处理消息未发送成功的情况
-	message, _ := json.Marshal(payload)
-	err = utils.SendMessage(h.mqClient, message)
-	if err != nil {
-		logger.Errorf("failed to send message to mq: %v", err)
-	}
+	h.publishImportMessage(ctx, image, operationID, traceID)
 
 	return &proto.CreateImageResponse{
 		Id:          image.ID.String(),
@@ -309,108 +266,18 @@ func (h *Service) ListImages(
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
 
-	// 构造分页参数（PagingRequest: page_size, page）
-	var limit int32 = 20
-	var page int32 = 1
-	if req.Paging != nil {
-		if req.Paging.PageSize > 0 {
-			limit = req.Paging.PageSize
-		}
-		if req.Paging.Page > 0 {
-			page = req.Paging.Page
-		}
-	}
-	offset := int((page - 1) * limit)
+	limit, page, offset := resolvePaging(req.Paging)
+	filter := buildImageFilterFromRequest(req)
 
-	// 构造过滤条件
-	filter := &repositories.ImageFilter{}
-	if req.Name != "" {
-		filter.Name = req.Name
-	}
-	if req.Type != "" {
-		filter.Type = utils.ToModelImageType(req.Type)
-	}
-	if req.SourceType != "" {
-		filter.SourceType = utils.ToModelSourceType(req.SourceType)
-	}
-	if req.UsedFor != "" {
-		filter.UsedFor = utils.ToModelUsedFor([]string{req.UsedFor})
-	}
-	if req.Status != "" {
-		filter.Status = utils.ToModelStatus(req.Status)
-	}
-
-	// 标签过滤
-	for _, lf := range req.Labels {
-		match := repositories.Exists
-		if lf.Match == proto.LabelMatchType_LABEL_MATCH_TYPE_EXACT {
-			match = repositories.Exact
-		}
-		filter.Labels = append(filter.Labels, repositories.LabelFilter{
-			Key:   lf.Key,
-			Value: lf.Value,
-			Match: match,
-		})
-	}
-
-	// 模式分流（多范围合并，分页/过滤在数据库层面）
 	mode := req.Mode
 	if mode == "" {
 		mode = "user"
 	}
-	switch mode {
-	case "user":
-		// 用户模式下必须提供 projectID 和 organizationID
-		if projectID.IsEmpty() || organizationID.IsEmpty() {
-			logger.Errorf("project ID or organization ID is empty in user mode")
-			return nil, localerrors.NewRPCError(
-				codes.InvalidArguments,
-				"project ID or organization ID is empty in user mode",
-			)
-		}
-		// 用户模式下，合并所有可见范围
-		filter.ProjectIDs = append(
-			filter.ProjectIDs,
-			projectID,
-		)
-		filter.OwnerIDs = append(
-			filter.OwnerIDs,
-			strconv.FormatInt(userID, 10),
-			projectID.String(),
-			organizationID.String(),
-			api.PlatformEntityID,
-		)
-	case "console":
-		if !projectID.IsEmpty() { // 选中项目
-			filter.OwnerTypes = []types.OwnerType{types.OwnerTypeUser, types.OwnerTypeProject}
-			filter.ProjectIDs = []types.UUID{projectID}
-			filter.OwnerIDs = []string{strconv.FormatInt(userID, 10)}
-			filter.OwnerIDs = append(filter.OwnerIDs, projectID.String())
-		} else if !organizationID.IsEmpty() { // 选中组织
-			filter.OwnerTypes = []types.OwnerType{types.OwnerTypeUser, types.OwnerTypeProject, types.OwnerTypeOrganization}
-			filter.OwnerIDs = []string{strconv.FormatInt(userID, 10)}
-			// TODO: senwang filter.OwnerIDs = append(filter.OwnerIDs, 所有用户所在项目的项目ID)
-			filter.OwnerIDs = append(filter.OwnerIDs, organizationID.String())
-		} else { // 选中平台
-			filter.OwnerTypes = []types.OwnerType{types.OwnerTypeUser, types.OwnerTypeProject, types.OwnerTypeOrganization, types.OwnerTypePlatform}
-			filter.OwnerIDs = []string{strconv.FormatInt(userID, 10)}
-			// TODO: senwang filter.OwnerIDs = append(filter.OwnerIDs, 所有用户所在所有项目的项目ID)
-			// TODO: senwang filter.OwnerIDs = append(filter.OwnerIDs, 所有用户所在所有组织的组织ID)
-			filter.OwnerIDs = append(filter.OwnerIDs, api.PlatformEntityID) // 平台镜像
-		}
-	case "admin":
-		if !projectID.IsEmpty() { // 选中项目
-			filter.OwnerTypes = []types.OwnerType{types.OwnerTypeUser, types.OwnerTypeProject}
-			filter.ProjectIDs = append(filter.ProjectIDs, projectID)
-		} else if !organizationID.IsEmpty() { // 选中组织
-			filter.OwnerTypes = []types.OwnerType{types.OwnerTypeOrganization}
-			filter.OwnerIDs = append(filter.OwnerIDs, organizationID.String())
-		} else { // 选中平台
-			filter.OwnerTypes = []types.OwnerType{types.OwnerTypePlatform}
-		}
+	if err := applyListModeFilters(filter, mode, userID, projectID, organizationID); err != nil {
+		logger.Errorf("failed to apply list mode %s: %v", mode, err)
+		return nil, err
 	}
 
-	// 调用 internal_service 层
 	images, total, err := h.internalService.ListImages(filter, offset, int(limit))
 	if err != nil {
 		logger.Errorf("failed to list images: %v", err)
@@ -785,6 +652,185 @@ func (h *Service) ServiceName() string {
 // GetServiceHandlerRegisterFn 返回用于将服务绑定到 grpc-gateway 的注册函数。
 func (h *Service) GetServiceHandlerRegisterFn() server.ServiceHandlerRegisterFn {
 	return proto.RegisterImageServiceHandler
+}
+
+func (h *Service) ensureProjectMembership(ctx context.Context, userID int64, projectID types.UUID) error {
+	if h.iamClient == nil {
+		return nil
+	}
+	ok, err := h.iamClient.IsProjectMember(userID, projectID, true)
+	if !ok || err != nil {
+		trace.GetLogger(ctx).Errorf(
+			"user %d is not a member of project %s or IAM check failed: %v",
+			userID,
+			projectID,
+			err,
+		)
+		return localerrors.NewRPCError(codes.ImagePermissionDenied, "permission denied")
+	}
+	return nil
+}
+
+func buildCreateImageRequest(
+	req *proto.CreateImageRequest,
+	userID int64,
+	organizationID types.UUID,
+	projectID types.UUID,
+) *internalservice.CreateImageRequest {
+	return &internalservice.CreateImageRequest{
+		Name:           req.Name,
+		Tag:            req.Tag,
+		From:           req.From,
+		UsedFor:        req.UsedFor,
+		Description:    req.Description,
+		Labels:         convertProtoLabels(req.Labels),
+		SourceType:     utils.ToModelSourceType(req.SourceType),
+		CreatorID:      userID,
+		OwnerID:        strconv.FormatInt(userID, 10),
+		OwnerType:      utils.ToModelOwnerType("user"),
+		ProjectID:      projectID,
+		OrganizationID: organizationID,
+		ClusterID:      types.UUID{},
+	}
+}
+
+func convertProtoLabels(labels []*proto.ImageLabel) []*models.ImageLabel {
+	if len(labels) == 0 {
+		return nil
+	}
+	converted := make([]*models.ImageLabel, 0, len(labels))
+	for _, label := range labels {
+		if label == nil {
+			continue
+		}
+		converted = append(converted, &models.ImageLabel{Key: label.Key, Value: label.Value})
+	}
+	return converted
+}
+
+func (h *Service) publishImportMessage(
+	ctx context.Context,
+	image *models.Image,
+	operationID string,
+	traceID string,
+) {
+	internalFqin := utils.GenerateFQIN(
+		image.Type,
+		utils.GenerateRepoName(image.OwnerType, image.OwnerID, image.Name, image.Tag),
+		&config.GetConfig().Image,
+	)
+	payload := map[string]interface{}{
+		"image_id":       image.ID.String(),
+		"operation_id":   operationID,
+		"internal_fqin":  internalFqin,
+		"external_fqin":  image.SourceFrom,
+		"operation_type": "import",
+		"trace_id":       traceID,
+	}
+	message, _ := json.Marshal(payload)
+	if err := utils.SendMessage(h.mqClient, message); err != nil {
+		trace.GetLogger(ctx).Errorf("failed to send message to mq: %v", err)
+	}
+}
+
+func resolvePaging(paging *pbcommon.PagingRequest) (limit int32, page int32, offset int) {
+	limit = 20
+	page = 1
+	if paging != nil {
+		if paging.PageSize > 0 {
+			limit = paging.PageSize
+		}
+		if paging.Page > 0 {
+			page = paging.Page
+		}
+	}
+	offset = int((page - 1) * limit)
+	return limit, page, offset
+}
+
+func buildImageFilterFromRequest(req *proto.ListImagesRequest) *repositories.ImageFilter {
+	filter := &repositories.ImageFilter{}
+	if req.Name != "" {
+		filter.Name = req.Name
+	}
+	if req.Type != "" {
+		filter.Type = utils.ToModelImageType(req.Type)
+	}
+	if req.SourceType != "" {
+		filter.SourceType = utils.ToModelSourceType(req.SourceType)
+	}
+	if req.UsedFor != "" {
+		filter.UsedFor = utils.ToModelUsedFor([]string{req.UsedFor})
+	}
+	if req.Status != "" {
+		filter.Status = utils.ToModelStatus(req.Status)
+	}
+	for _, lf := range req.Labels {
+		match := repositories.Exists
+		if lf.Match == proto.LabelMatchType_LABEL_MATCH_TYPE_EXACT {
+			match = repositories.Exact
+		}
+		filter.Labels = append(filter.Labels, repositories.LabelFilter{
+			Key:   lf.Key,
+			Value: lf.Value,
+			Match: match,
+		})
+	}
+	return filter
+}
+
+func applyListModeFilters(
+	filter *repositories.ImageFilter,
+	mode string,
+	userID int64,
+	projectID types.UUID,
+	organizationID types.UUID,
+) error {
+	switch mode {
+	case "console":
+		if !projectID.IsEmpty() {
+			filter.OwnerTypes = []types.OwnerType{types.OwnerTypeUser, types.OwnerTypeProject}
+			filter.ProjectIDs = []types.UUID{projectID}
+			filter.OwnerIDs = []string{strconv.FormatInt(userID, 10), projectID.String()}
+		} else if !organizationID.IsEmpty() {
+			filter.OwnerTypes = []types.OwnerType{types.OwnerTypeUser, types.OwnerTypeProject, types.OwnerTypeOrganization}
+			filter.OwnerIDs = []string{strconv.FormatInt(userID, 10)}
+			// TODO: senwang filter.OwnerIDs = append(filter.OwnerIDs, 所有用户所在项目的项目ID)
+			filter.OwnerIDs = append(filter.OwnerIDs, organizationID.String())
+		} else {
+			filter.OwnerTypes = []types.OwnerType{types.OwnerTypeUser, types.OwnerTypeProject, types.OwnerTypeOrganization, types.OwnerTypePlatform}
+			filter.OwnerIDs = []string{strconv.FormatInt(userID, 10)}
+			// TODO: senwang filter.OwnerIDs = append(filter.OwnerIDs, 所有用户所在所有项目的项目ID)
+			// TODO: senwang filter.OwnerIDs = append(filter.OwnerIDs, 所有用户所在所有组织的组织ID)
+			filter.OwnerIDs = append(filter.OwnerIDs, api.PlatformEntityID)
+		}
+	case "admin":
+		if !projectID.IsEmpty() {
+			filter.OwnerTypes = []types.OwnerType{types.OwnerTypeUser, types.OwnerTypeProject}
+			filter.ProjectIDs = append(filter.ProjectIDs, projectID)
+		} else if !organizationID.IsEmpty() {
+			filter.OwnerTypes = []types.OwnerType{types.OwnerTypeOrganization}
+			filter.OwnerIDs = append(filter.OwnerIDs, organizationID.String())
+		} else {
+			filter.OwnerTypes = []types.OwnerType{types.OwnerTypePlatform}
+		}
+	default: // user mode
+		if projectID.IsEmpty() || organizationID.IsEmpty() {
+			return localerrors.NewRPCError(
+				codes.InvalidArguments,
+				"project ID or organization ID is empty in user mode",
+			)
+		}
+		filter.ProjectIDs = append(filter.ProjectIDs, projectID)
+		filter.OwnerIDs = append(
+			filter.OwnerIDs,
+			strconv.FormatInt(userID, 10),
+			projectID.String(),
+			organizationID.String(),
+			api.PlatformEntityID,
+		)
+	}
+	return nil
 }
 
 // resolveNameTag 解析分享请求中的 name 与 tag，若为空则回退到原镜像的值。

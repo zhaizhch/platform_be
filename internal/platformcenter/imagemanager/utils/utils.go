@@ -1,3 +1,4 @@
+//revive:disable-next-line var-naming
 package utils
 
 import (
@@ -98,9 +99,9 @@ func ToProtoImage(image *models.Image, labels []*models.ImageLabel) *proto.Image
 	// 转换镜像类型枚举为字符串
 	switch image.Type {
 	case models.Stock:
-		pbImage.Type = "stock"
+		pbImage.Type = ImageTypeStock
 	case models.Custom:
-		pbImage.Type = "custom"
+		pbImage.Type = ImageTypeCustom
 	}
 
 	// 转换镜像状态为字符串（可根据需要补全更多状态映射）
@@ -289,9 +290,9 @@ func ToModelUsedFor(usedFor []string) models.Bit16 {
 // ToModelImageType 将 proto 字符串类型转换为 models.ImageType
 func ToModelImageType(t string) models.ImageType {
 	switch t {
-	case "stock":
+	case ImageTypeStock:
 		return models.Stock
-	case "custom":
+	case ImageTypeCustom:
 		return models.Custom
 	default:
 		return models.Custom
@@ -302,11 +303,11 @@ func ToModelImageType(t string) models.ImageType {
 func ToProtoImageType(t models.ImageType) string {
 	switch t {
 	case models.Stock:
-		return "stock"
+		return ImageTypeStock
 	case models.Custom:
-		return "custom"
+		return ImageTypeCustom
 	default:
-		return "custom"
+		return ImageTypeCustom
 	}
 }
 
