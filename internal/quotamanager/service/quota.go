@@ -60,12 +60,18 @@ func (s *QuotaManagerService) ServiceName() string {
 	return "QuotaManagerService"
 }
 
+func validateRequest(entityType, entityID string) error {
+	if entityType == "" || (entityID == "" && entityType != commonapi.Platform) {
+		return errors.NewRPCErrorf(codes.InvalidArguments, "entity_type and entity_id cannot be empty")
+	}
+	return nil
+}
+
 // CreateQuota creates a new quota
 func (s *QuotaManagerService) CreateQuota(
 	ctx context.Context,
 	request *pbcenter.CreateQuotaRequest,
 ) (reply *pbcommon.SuccessResponse, err error) {
-	// TODO 权限校验 && 参数检查
 	quotaIDStr, err := s.manager.CreateQuota(ctx, request)
 	if err != nil {
 		return nil, err
@@ -93,6 +99,9 @@ func (s *QuotaManagerService) UpdateComputingQuota(
 	ctx context.Context,
 	req *pbcenter.UpdateComputingQuotaRequest,
 ) (*pbcommon.SuccessResponse, error) {
+	if err := validateRequest(req.EntityType, req.EntityId); err != nil {
+		return nil, err
+	}
 	err := s.manager.UpdateComputingQuota(ctx, req)
 	if err != nil {
 		return nil, errors.NewRPCErrorf(codes.QuotaUpdateErr, "update computing quota failed: %v", err)
@@ -105,6 +114,9 @@ func (s *QuotaManagerService) UpdateStorageQuota(
 	ctx context.Context,
 	req *pbcenter.UpdateStorageQuotaRequest,
 ) (*pbcommon.SuccessResponse, error) {
+	if err := validateRequest(req.EntityType, req.EntityId); err != nil {
+		return nil, err
+	}
 	err := s.manager.UpdateStorageQuota(ctx, req)
 	if err != nil {
 		return nil, errors.NewRPCErrorf(codes.StorageQuotaUpdateErr, "update storage quota failed: %v", err)
@@ -167,10 +179,8 @@ func (s *QuotaManagerService) PutStorageQuotaUsage(ctx context.Context,
 func (s *QuotaManagerService) GetAvailableQuota(ctx context.Context,
 	request *pbcenter.GetQuotaRequest,
 ) (*pbcenter.QuotaResponse, error) {
-	// validate check
-	if request.EntityType != string(commonapi.Platform) && request.EntityId == "" {
-		return nil, errors.NewRPCError(codes.InvalidArguments,
-			"entity_id is required when entity_type is not platform")
+	if err := validateRequest(request.EntityType, request.EntityId); err != nil {
+		return nil, err
 	}
 	return s.manager.GetAvailableQuota(ctx, request)
 }
