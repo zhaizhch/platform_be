@@ -18,8 +18,7 @@ import (
 )
 
 var (
-	ctx    context.Context
-	testMQ mq.PlatformMQ
+	ctx context.Context
 )
 
 // 全局初始化
@@ -36,8 +35,9 @@ func setupControllers() {
 	retryhandler.GetInstance().Run(wait.NeverStop)
 }
 
-func setupMQ() {
-	testMQ = mq.NewFakeMQ()
+func setupMQ() mq.PlatformMQ {
+	testMQ := mq.NewFakeMQ()
+	return testMQ
 }
 
 func oneJobWithStatus() *domain.Job {
@@ -55,7 +55,7 @@ func oneJobWithStatus() *domain.Job {
 }
 
 func TestNotifyJobStateAsync(t *testing.T) {
-	setupMQ()
+	testMQ := setupMQ()
 	NotifyJobStateAsync(testMQ, oneJobWithStatus())
 	assertF := func(event *commonpb.JobEvent) bool {
 		return *event.JobState == commonpb.JobState_STARTING
@@ -68,7 +68,7 @@ func TestNotifyJobStateAsync(t *testing.T) {
 }
 
 func TestNotifyJobState(t *testing.T) {
-	setupMQ()
+	testMQ := setupMQ()
 	defer testMQ.Close()
 
 	assertF := func(event *commonpb.JobEvent) bool {
@@ -91,7 +91,7 @@ func consumeTestJobMsg(t *testing.T, msg []byte, assertF func(event *commonpb.Jo
 }
 
 func TestNotifyJobReplicasAsync(t *testing.T) {
-	setupMQ()
+	testMQ := setupMQ()
 	NotifyJobReplicasAsync(testMQ, oneJobWithStatus())
 	assertF := func(event *commonpb.JobEvent) bool {
 		return *event.ReadyReplicas == 3
@@ -104,7 +104,7 @@ func TestNotifyJobReplicasAsync(t *testing.T) {
 }
 
 func TestNotifyJobReplicas(t *testing.T) {
-	setupMQ()
+	testMQ := setupMQ()
 	defer testMQ.Close()
 
 	assertF := func(event *commonpb.JobEvent) bool {
