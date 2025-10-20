@@ -273,7 +273,13 @@ func TestScaleJob_Scalable(t *testing.T) {
 	})
 
 	// 执行测试方法
-	_, err := svc.ScaleJob(ctx, &pb.ScaleJobRequest{Id: job.ID.UUID().String(), Spec: basicJobSpecAPI(convert.JobMeta(&job.BaseModel, &job.Metadata))})
+	_, err := svc.ScaleJob(
+		ctx,
+		&pb.ScaleJobRequest{
+			Id:   job.ID.UUID().String(),
+			Spec: basicJobSpecAPI(convert.JobMeta(&job.BaseModel, &job.Metadata)),
+		},
+	)
 
 	// 验证结果
 	assert.True(t, errors.IsError(err, codes.ScaleJobNotAllowed))
@@ -368,7 +374,12 @@ func TestDeletesJob(t *testing.T) {
 	job2 := createOneDeletableJob(t)
 
 	// 执行测试方法
-	resp, err := svc.DeleteJobs(ctx, &pb.DeleteJobsRequest{WorkloadIds: []string{job1.Metadata.WorkloadID.String(), job2.Metadata.WorkloadID.String()}})
+	resp, err := svc.DeleteJobs(
+		ctx,
+		&pb.DeleteJobsRequest{
+			WorkloadIds: []string{job1.Metadata.WorkloadID.String(), job2.Metadata.WorkloadID.String()},
+		},
+	)
 	_, err1 := svc.GetJob(ctx, &pb.GetJobRequest{Id: job1.ID.String()})
 	_, err2 := svc.GetJob(ctx, &pb.GetJobRequest{Id: job2.ID.String()})
 
@@ -433,7 +444,7 @@ func TestListJobs_Filters(t *testing.T) {
 	setupDB(t)
 
 	job := createOneJob(t)
-	jobAPI := convert.Job(job)
+	jobAPI := convert.Job(job, true)
 
 	// 执行测试方法
 	resp, err := svc.ListJobs(ctx, &pb.ListJobsRequest{Filters: &pb.JobFilters{
@@ -454,6 +465,34 @@ func TestListJobs_Filters(t *testing.T) {
 	// 验证结果
 	assert.Nil(t, err)
 	assert.Equal(t, 1, len(resp.Jobs))
+}
+
+func TestListJobs_ExcludeSpec(t *testing.T) {
+	setupDB(t)
+
+	job := createOneJob(t)
+	jobAPI := convert.Job(job, false)
+
+	// 执行测试方法
+	resp1, err1 := svc.ListJobs(ctx, &pb.ListJobsRequest{})
+	resp2, err2 := svc.ListJobs(ctx, &pb.ListJobsRequest{ExcludeQuotaReq: true})
+
+	// 验证结果
+	assert.Nil(t, err1)
+	assert.Nil(t, err2)
+	assert.NotNil(t, resp1.Jobs[0].Spec.JobQuotaRequestDetail)
+	assert.True(
+		t,
+		reflect.DeepEqual(jobAPI.Spec.JobQuotaRequestDetail, resp1.Jobs[0].Spec.JobQuotaRequestDetail),
+		resp1.Jobs[0].Spec.JobQuotaRequestDetail,
+	)
+	assert.True(
+		t,
+		reflect.DeepEqual(jobAPI.Spec.JobQuotaRequestDetail, resp1.Jobs[0].Spec.JobQuotaRequestDetail),
+		jobAPI.Spec.JobQuotaRequestDetail,
+	)
+
+	assert.Nil(t, resp2.Jobs[0].Spec.JobQuotaRequestDetail)
 }
 
 func TestListJobs_Paging(t *testing.T) {

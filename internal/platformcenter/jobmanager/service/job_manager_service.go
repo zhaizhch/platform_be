@@ -120,7 +120,7 @@ func (s *JobManagerService) GetJob(ctx context.Context, req *pb.GetJobRequest) (
 		}
 		return nil, errors.NewRPCErrorf(codes.GetJobFailed, "GetJob failed: %v", err)
 	}
-	jobAPI := convert.Job(job)
+	jobAPI := convert.Job(job, false)
 	zap.S().Infof("GetJob<%v>", job.ID)
 
 	return &pb.GetJobResponse{
@@ -152,7 +152,7 @@ func (s *JobManagerService) ListJobs(ctx context.Context, req *pb.ListJobsReques
 	}
 	jobsAPI := make([]*pb.Job, len(jobs))
 	for i := range jobs {
-		jobsAPI[i] = convert.Job(jobs[i])
+		jobsAPI[i] = convert.Job(jobs[i], req.ExcludeQuotaReq)
 	}
 	return &pb.ListJobsResponse{
 		Jobs:       jobsAPI,

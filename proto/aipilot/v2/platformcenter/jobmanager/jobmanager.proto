@@ -127,6 +127,8 @@ message ListJobsRequest {
   optional JobFilters filters = 11;
   // 是否返回命中记录总数
   bool return_total = 12;
+  // 是否不返回QuotaDetails
+  bool exclude_quota_req = 13;
 }
 
 // JobFilters 任务过滤器，过滤条件之间是与的关系
