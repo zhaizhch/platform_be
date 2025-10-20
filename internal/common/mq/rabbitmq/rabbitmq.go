@@ -366,11 +366,11 @@ serialOptions := &mq.ConsumptionOptions{
 }
 err := mq.ConsumeWithOptions("queue", handler, serialOptions)
 
-// 2. 并行消费
+// 2. 并行消费（单进程模式）
 parallelOptions := &mq.ConsumptionOptions{
     Mode:          mq.ParallelMode,
     Concurrency:   5,  // 5个并发worker
-    PrefetchCount: 10, // 预取10条消息
+    PrefetchCount: 10, // 预取10条消息（自动优化为Concurrency*2）
     MaxRetries:    3,
     RetryDelay:    1000,
 }
@@ -385,6 +385,17 @@ highConcurrencyOptions := &mq.ConsumptionOptions{
     RetryDelay:    500,
 }
 err := mq.ConsumeWithOptions("queue", handler, highConcurrencyOptions)
+
+// 4. 多进程消费（多个进程同时消费同一队列）
+multiProcessOptions := &mq.ConsumptionOptions{
+    Mode:             mq.ParallelMode,
+    Concurrency:      5,
+    MultiProcessMode: true, // 启用多进程模式
+    // PrefetchCount会自动优化为Concurrency（5），确保消息在进程间均匀分发
+    MaxRetries:       3,
+    RetryDelay:       1000,
+}
+err := mq.ConsumeWithOptions("queue", handler, multiProcessOptions)
 */
 func (r *RabbitMQ) consumeWithOptions(
 	queueName string,
@@ -400,6 +411,9 @@ func (r *RabbitMQ) consumeWithOptions(
 		options = mq.DefaultConsumptionOptions()
 	}
 
+	// 优化预取数量设置
+	options.OptimizePrefetchCount()
+
 	// 声明队列（如果不存在则创建）
 	_, err := r.channel.QueueDeclare(
 		queueName, // name
@@ -414,11 +428,9 @@ func (r *RabbitMQ) consumeWithOptions(
 	}
 
 	// 设置预取数量
-	if options.PrefetchCount > 0 {
-		err = r.channel.Qos(options.PrefetchCount, 0, false)
-		if err != nil {
-			return fmt.Errorf("failed to set QoS: %w", err)
-		}
+	err = r.channel.Qos(options.PrefetchCount, 0, false)
+	if err != nil {
+		return fmt.Errorf("failed to set QoS: %w", err)
 	}
 
 	uuidTag, err := types.NewRandomUUID()

@@ -69,16 +69,18 @@ func TestNotifyJobStateAsync(t *testing.T) {
 
 func TestNotifyJobState(t *testing.T) {
 	setupMQ()
-	err := NotifyJobState(testMQ, oneJobWithStatus())
-	assert.Nil(t, err)
+	defer testMQ.Close()
+
 	assertF := func(event *commonpb.JobEvent) bool {
 		return *event.JobState == commonpb.JobState_STARTING
 	}
 	testMQ.Consume("", func(b []byte) error {
 		consumeTestJobMsg(t, b, assertF)
-		_ = testMQ.Close()
 		return nil
 	})
+
+	err := NotifyJobState(testMQ, oneJobWithStatus())
+	assert.Nil(t, err)
 }
 
 func consumeTestJobMsg(t *testing.T, msg []byte, assertF func(event *commonpb.JobEvent) bool) {
@@ -103,14 +105,16 @@ func TestNotifyJobReplicasAsync(t *testing.T) {
 
 func TestNotifyJobReplicas(t *testing.T) {
 	setupMQ()
-	err := NotifyJobReplicas(testMQ, oneJobWithStatus())
-	assert.Nil(t, err)
+	defer testMQ.Close()
+
 	assertF := func(event *commonpb.JobEvent) bool {
 		return *event.ReadyReplicas == 3
 	}
 	testMQ.Consume("", func(b []byte) error {
 		consumeTestJobMsg(t, b, assertF)
-		_ = testMQ.Close()
 		return nil
 	})
+
+	err := NotifyJobReplicas(testMQ, oneJobWithStatus())
+	assert.Nil(t, err)
 }

@@ -181,7 +181,7 @@ func TestConsumptionOptions(t *testing.T) {
 				defaultOpts := mq.DefaultConsumptionOptions()
 				assert.Equal(t, mq.SerialMode, defaultOpts.Mode)
 				assert.Equal(t, 1, defaultOpts.Concurrency)
-				assert.Equal(t, 0, defaultOpts.PrefetchCount)
+				assert.Equal(t, 1, defaultOpts.PrefetchCount)
 				assert.Equal(t, 3, defaultOpts.MaxRetries)
 				assert.Equal(t, 1000, defaultOpts.RetryDelay)
 			} else {
