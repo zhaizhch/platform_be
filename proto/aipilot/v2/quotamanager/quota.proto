@@ -62,7 +62,8 @@ message JobQuotaRequest{ // job的资源申请请求
   aipilot.v2.common.Header header = 1;
 
   // job related resource
-  repeated aipilot.v2.common.JobQuotaRequestDetail job_quota_detail_list = 11; //多个job的资源申请详情
+  repeated aipilot.v2.common.JobQuotaRequestDetail job_quota_detail_list =
+      11[ (validate.rules).repeated .min_items = 1 ]; //多个job的资源申请详情
 }
 
 // 单个任务申请配额的结果
@@ -87,7 +88,7 @@ message JobQuotaResponse{ // job的资源申请响应
 message StorageQuotaUsageRequest{ // 用户存储配额请求
   aipilot.v2.common.Header header = 1;
 
-  repeated aipilot.v2.common.StorageQuotaUsage storage_quota_usage_list = 11; //多个用户存储配额使用详情
+  repeated aipilot.v2.common.StorageQuotaUsage storage_quota_usage_list = 11[ (validate.rules).repeated .min_items = 1 ]; //多个用户存储配额使用详情
 }
 
 message StorageQuotaResponseDetail{ // 用户存储配额响应

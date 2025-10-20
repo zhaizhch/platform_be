@@ -70,10 +70,20 @@ func (s *QuotaManagerService) GetServiceHandlerRegisterFn() server.ServiceHandle
 	return pbcenter.RegisterQuotaManagerServiceHandler
 }
 
+func validateRequest(entityType, entityID string) error {
+	if entityType == "" || (entityID == "" && entityType != api.Platform) {
+		return errors.NewRPCErrorf(codes.InvalidArguments, "entity_type and entity_id cannot be empty")
+	}
+	return nil
+}
+
 // GetQuota returns the quota details for a given entity.
 func (s *QuotaManagerService) GetQuota(ctx context.Context,
 	request *pbcenter.GetQuotaRequest,
 ) (reply *pbcenter.QuotaDetail, err error) {
+	if err := validateRequest(request.EntityType, request.EntityId); err != nil {
+		return nil, err
+	}
 	// 鉴权操作，只有管理员拥有权限
 	if !s.auth(request.GetHeader(), types.MustParseUUIDContainEmptyStr(request.EntityId),
 		request.EntityType, ViewAction) {
@@ -126,6 +136,9 @@ func (s *QuotaManagerService) UpdateQuota(
 func (s *QuotaManagerService) UpdateComputingQuota(ctx context.Context,
 	req *pbcenter.UpdateComputingQuotaRequest,
 ) (*pbcommon.SuccessResponse, error) {
+	if err := validateRequest(req.EntityType, req.EntityId); err != nil {
+		return nil, err
+	}
 	// 鉴权操作，只有相应的管理员拥有权限
 	if !s.auth(req.GetHeader(), types.MustParseUUIDContainEmptyStr(req.EntityId), req.EntityType, EditAction) {
 		return nil, errors.NewRPCErrorf(codes.PermissionDenied,
@@ -139,6 +152,9 @@ func (s *QuotaManagerService) UpdateStorageQuota(ctx context.Context,
 	req *pbcenter.UpdateStorageQuotaRequest,
 ) (*pbcommon.SuccessResponse, error) {
 	// 鉴权操作，只有相应的管理员拥有权限
+	if err := validateRequest(req.EntityType, req.EntityId); err != nil {
+		return nil, err
+	}
 	if !s.auth(req.GetHeader(), types.MustParseUUIDContainEmptyStr(req.EntityId), req.EntityType, EditAction) {
 		return nil, errors.NewRPCErrorf(codes.PermissionDenied,
 			"user has no permission to edit %s's storage quota", req.EntityType)
@@ -173,6 +189,9 @@ func (s *QuotaManagerService) SaveUserStorageQuota(ctx context.Context,
 func (s *QuotaManagerService) GetAvailableQuota(ctx context.Context,
 	request *pbcenter.GetQuotaRequest,
 ) (*pbcenter.QuotaResponse, error) {
+	if err := validateRequest(request.EntityType, request.EntityId); err != nil {
+		return nil, err
+	}
 	if !s.auth(request.GetHeader(), types.MustParseUUIDContainEmptyStr(request.EntityId),
 		request.EntityType, ViewAction) {
 		return nil, errors.NewRPCErrorf(codes.PermissionDenied,
