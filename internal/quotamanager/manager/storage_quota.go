@@ -37,12 +37,12 @@ func (m *InternalQuotaManager) UpdateStorageQuota(ctx context.Context,
 	logger.Info("update storage quota", zap.String("entityID", entityID))
 	// 1.1 check total storage quota
 	totalQuota := node.StorageQuota{
-		AssetStorageQuota:       request.StorageQuota.AssetQuota.TotalQuota,
-		DevelopmentStorageQuota: request.StorageQuota.DevelopmentQuota.TotalQuota,
+		AssetStorageQuotaGiB:       request.StorageQuota.AssetQuota.TotalQuota,
+		DevelopmentStorageQuotaGiB: request.StorageQuota.DevelopmentQuota.TotalQuota,
 	}
 	publicQuota := node.StorageQuota{
-		AssetStorageQuota:       request.StorageQuota.AssetQuota.ShareQuota,
-		DevelopmentStorageQuota: request.StorageQuota.DevelopmentQuota.ShareQuota,
+		AssetStorageQuotaGiB:       request.StorageQuota.AssetQuota.ShareQuota,
+		DevelopmentStorageQuotaGiB: request.StorageQuota.DevelopmentQuota.ShareQuota,
 	}
 	// 1.2 get current node and lock it and its relatives
 	capabilityNode := m.storageQuotaCache.GetCapabilityRootNode().FindNodeByID(entityID)
@@ -110,14 +110,14 @@ func (m *InternalQuotaManager) checkParentStorageQuota(
 		return fmt.Errorf("get parent available storage quota failed, entityID: %s, err: %w", entityID, err)
 	}
 	// parent's available quota + current currentNode's quota should be >= new quota
-	if parentAvailableQuota.AssetStorageQuota+currentNode.GetQuota().AssetStorageQuota < newQuota.AssetStorageQuota {
+	if parentAvailableQuota.AssetStorageQuotaGiB+currentNode.GetQuota().AssetStorageQuotaGiB < newQuota.AssetStorageQuotaGiB {
 		zap.S().Error("new asset storage quota exceeds parent's available asset storage quota",
 			zap.String("entityID", entityID))
 		return fmt.Errorf("new asset storage quota exceeds parent's available asset storage quota, entityID: %s",
 			entityID)
 	}
-	if parentAvailableQuota.DevelopmentStorageQuota+currentNode.GetQuota().DevelopmentStorageQuota <
-		newQuota.DevelopmentStorageQuota {
+	if parentAvailableQuota.DevelopmentStorageQuotaGiB+currentNode.GetQuota().DevelopmentStorageQuotaGiB <
+		newQuota.DevelopmentStorageQuotaGiB {
 		zap.S().Error("new development storage quota exceeds parent's available development storage quota",
 			zap.String("entityID", entityID))
 		return fmt.Errorf("new development storage quota exceeds parent's available development storage quota,"+
@@ -143,8 +143,8 @@ func (m *InternalQuotaManager) GetAvailableStorageQuota(parentEntityID, currentE
 	}
 	// subtract children's quota
 	for _, child := range capabilityNode.GetChildren() {
-		availableStorageQuota.AssetStorageQuota -= child.GetQuota().AssetStorageQuota
-		availableStorageQuota.DevelopmentStorageQuota -= child.GetQuota().DevelopmentStorageQuota
+		availableStorageQuota.AssetStorageQuotaGiB -= child.GetQuota().AssetStorageQuotaGiB
+		availableStorageQuota.DevelopmentStorageQuotaGiB -= child.GetQuota().DevelopmentStorageQuotaGiB
 	}
 	return availableStorageQuota, nil
 }
@@ -160,19 +160,19 @@ func (m *InternalQuotaManager) checkChildStorageQuota(
 	for _, childNode := range currentNode.GetChildren() {
 		// if child is public node, we should use new publicQuota instead of child's quota
 		if node.IsPublicStorageID(childNode.GetID()) {
-			newQuota.AssetStorageQuota -= publicQuota.AssetStorageQuota
-			newQuota.DevelopmentStorageQuota -= publicQuota.DevelopmentStorageQuota
+			newQuota.AssetStorageQuotaGiB -= publicQuota.AssetStorageQuotaGiB
+			newQuota.DevelopmentStorageQuotaGiB -= publicQuota.DevelopmentStorageQuotaGiB
 		} else {
-			newQuota.AssetStorageQuota -= childNode.GetQuota().AssetStorageQuota
-			newQuota.DevelopmentStorageQuota -= childNode.GetQuota().DevelopmentStorageQuota
+			newQuota.AssetStorageQuotaGiB -= childNode.GetQuota().AssetStorageQuotaGiB
+			newQuota.DevelopmentStorageQuotaGiB -= childNode.GetQuota().DevelopmentStorageQuotaGiB
 		}
-		if newQuota.AssetStorageQuota < 0 {
+		if newQuota.AssetStorageQuotaGiB < 0 {
 			zap.S().Error("new asset storage quota is less than sum of children's asset storage quota",
 				zap.String("entityID", entityID))
 			return fmt.Errorf("new asset storage quota is less than sum of children's asset storage quota, "+
 				"entityID: %s", entityID)
 		}
-		if newQuota.DevelopmentStorageQuota < 0 {
+		if newQuota.DevelopmentStorageQuotaGiB < 0 {
 			zap.S().Error("new development storage quota is less than sum of children's development storage "+
 				"quota", zap.String("entityID", entityID))
 			return fmt.Errorf("new development storage quota is less than sum of children's development s"+
@@ -193,7 +193,7 @@ func (m *InternalQuotaManager) checkChildStorageQuota(
 			return nil
 		}
 		// usedNode only has asset storage used, don't care about development storage used
-		if newQuota.AssetStorageQuota < usedNode.GetQuota().AssetStorageUsed {
+		if commonapi.GiBToBytes(newQuota.AssetStorageQuotaGiB) < usedNode.GetQuota().AssetStorageUsedBytes {
 			zap.S().Error("new asset storage quota is less than used asset storage quota",
 				zap.String("entityID", entityID))
 			return fmt.Errorf("new asset storage quota is less than used asset storage quota, "+
@@ -214,15 +214,15 @@ func (m *InternalQuotaManager) updateStorageQuota(
 	}
 	// update cache
 	currentNode.SetQuota(&node.StorageQuota{
-		AssetStorageQuota:       request.StorageQuota.AssetQuota.TotalQuota,
-		DevelopmentStorageQuota: request.StorageQuota.DevelopmentQuota.TotalQuota,
+		AssetStorageQuotaGiB:       request.StorageQuota.AssetQuota.TotalQuota,
+		DevelopmentStorageQuotaGiB: request.StorageQuota.DevelopmentQuota.TotalQuota,
 	})
 	childPublicID := node.GetPublicStorageID(entityID)
 	childPublicNode := currentNode.FindNodeByID(childPublicID)
 	// update public node quota
 	childPublicNode.SetQuota(&node.StorageQuota{
-		AssetStorageQuota:       request.StorageQuota.AssetQuota.ShareQuota,
-		DevelopmentStorageQuota: request.StorageQuota.DevelopmentQuota.ShareQuota,
+		AssetStorageQuotaGiB:       request.StorageQuota.AssetQuota.ShareQuota,
+		DevelopmentStorageQuotaGiB: request.StorageQuota.DevelopmentQuota.ShareQuota,
 	})
 	return nil
 }
@@ -298,27 +298,27 @@ func (m *InternalQuotaManager) SaveUserStorageQuota(request *pbcenter.UserStorag
 	var originalDevelopmentQuota int64
 	for _, child := range parentNode.GetChildren() {
 		if child.GetID() == userID {
-			originalDevelopmentQuota = child.GetQuota().DevelopmentStorageQuota
+			originalDevelopmentQuota = child.GetQuota().DevelopmentStorageQuotaGiB
 			continue
 		}
-		parentCapabilityQuota.AssetStorageQuota -= child.GetQuota().AssetStorageQuota
-		parentCapabilityQuota.DevelopmentStorageQuota -= child.GetQuota().DevelopmentStorageQuota
+		parentCapabilityQuota.AssetStorageQuotaGiB -= child.GetQuota().AssetStorageQuotaGiB
+		parentCapabilityQuota.DevelopmentStorageQuotaGiB -= child.GetQuota().DevelopmentStorageQuotaGiB
 	}
-	if parentCapabilityQuota.AssetStorageQuota < request.AssetStorageQuotaGib {
+	if parentCapabilityQuota.AssetStorageQuotaGiB < request.AssetStorageQuotaGib {
 		return fmt.Errorf(
 			"user's asset storage quota exceeds parent's available asset storage quota, userID: %s", userID)
 	}
-	if parentCapabilityQuota.DevelopmentStorageQuota < request.DevelopmentStorageQuotaGib {
+	if parentCapabilityQuota.DevelopmentStorageQuotaGiB < request.DevelopmentStorageQuotaGib {
 		return fmt.Errorf(
 			"user's development storage quota exceeds parent's available development storage quota, "+
 				"userID: %s", userID)
 	}
 	// 4. check if less than used quota
 	if usedNode != nil {
-		if request.AssetStorageQuotaGib < usedNode.GetQuota().AssetStorageUsed {
+		if commonapi.GiBToBytes(request.AssetStorageQuotaGib) < usedNode.GetQuota().AssetStorageUsedBytes {
 			return fmt.Errorf(
 				"user's asset storage used exceeds user's asset storage quota, userID: %s, used: %v, quota: %v",
-				userID, usedNode.GetQuota().AssetStorageUsed, request.AssetStorageQuotaGib)
+				userID, usedNode.GetQuota().AssetStorageUsedBytes, commonapi.GiBToBytes(request.AssetStorageQuotaGib))
 		}
 	}
 
@@ -366,8 +366,8 @@ func (m *InternalQuotaManager) SaveUserStorageQuota(request *pbcenter.UserStorag
 			userID,
 			commonapi.EntityIntUser,
 			&node.StorageQuota{
-				AssetStorageQuota:       request.AssetStorageQuotaGib,
-				DevelopmentStorageQuota: request.DevelopmentStorageQuotaGib,
+				AssetStorageQuotaGiB:       request.AssetStorageQuotaGib,
+				DevelopmentStorageQuotaGiB: request.DevelopmentStorageQuotaGib,
 			},
 		)
 		chileNode.Lock() // parentNode.UnlockRelatedNode will unlock it
@@ -392,8 +392,8 @@ func (m *InternalQuotaManager) SaveUserStorageQuota(request *pbcenter.UserStorag
 		}
 		// update user's storage quota in cache
 		currentNode.SetQuota(&node.StorageQuota{
-			AssetStorageQuota:       request.AssetStorageQuotaGib,
-			DevelopmentStorageQuota: request.DevelopmentStorageQuotaGib,
+			AssetStorageQuotaGiB:       request.AssetStorageQuotaGib,
+			DevelopmentStorageQuotaGiB: request.DevelopmentStorageQuotaGib,
 		})
 	}
 	return nil
@@ -499,8 +499,8 @@ func (m *InternalQuotaManager) ListStorageQuotas(ctx context.Context,
 			continue
 		}
 		reply[userID.UserId] = &pb.UserStorageQuota{
-			DevelopmentStorageQuotaGib: userCapabilityStorageNode.GetQuota().DevelopmentStorageQuota,
-			AssetStorageQuotaGib:       userCapabilityStorageNode.GetQuota().AssetStorageQuota,
+			DevelopmentStorageQuotaGib: userCapabilityStorageNode.GetQuota().DevelopmentStorageQuotaGiB,
+			AssetStorageQuotaGib:       userCapabilityStorageNode.GetQuota().AssetStorageQuotaGiB,
 		}
 	}
 	return &pb.ListStorageQuotaResponse{

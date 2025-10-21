@@ -3,6 +3,7 @@ package storagequotacache
 import (
 	"fmt"
 
+	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/quotamanager/cache/node"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
@@ -72,7 +73,7 @@ func (c *StorageQuotaCache) checkUsedStorage(request *pbcommon.StorageQuotaUsage
 	nodeID string,
 	capabilityNode *node.TreeNode[*node.StorageQuota, string],
 ) error {
-	if request.Enforce || request.UsageGib == 0 {
+	if request.Enforce || request.UsageBytes == 0 {
 		return nil
 	}
 	// get used node from cache, if used node is nil, create a new one with zero used storage quota
@@ -85,16 +86,17 @@ func (c *StorageQuotaCache) checkUsedStorage(request *pbcommon.StorageQuotaUsage
 	}
 	// 查询该资产是否已经存在于usedNode中，存在则获取其已经使用的quota值
 	// 如果不存在，则表示该资产是新创建的，已经使用的quota值为0
-	var assetUsedQuota int64
+	var assetUsed int64
 	if assets, exist := currentUsedNode.GetQuota().AssetStorageDetail[request.AssetType]; exist {
 		if asset, assetExist := assets[types.MustParseUUID(request.GetAssetId())]; assetExist {
-			assetUsedQuota = asset
+			assetUsed = asset
 		}
 	}
 	// capability node's asset storage quota - current used asset storage quota < asset delta quota, return error
 	// 每次资产模块传递过来的都是全量quota，之前可能已经扣减过部分，所以这里需要计算delta值。
-	if (capabilityNode.GetQuota().AssetStorageQuota - currentUsedNode.GetQuota().AssetStorageUsed) <
-		(request.GetUsageGib() - assetUsedQuota) {
+	if (commonapi.GiBToBytes(capabilityNode.GetQuota().AssetStorageQuotaGiB) -
+		currentUsedNode.GetQuota().AssetStorageUsedBytes) <
+		(request.GetUsageBytes() - assetUsed) {
 		zap.S().Errorf("Storage quota not enough for node %s", nodeID)
 		return fmt.Errorf("insufficient asset storage quota for node %s", nodeID)
 	}
@@ -108,13 +110,13 @@ func (c *StorageQuotaCache) updateUsedStorageQuota(request *pbcommon.StorageQuot
 	defer SumUsedStorageQuota(usedNode) // defer is LIFO, so unlock will execute after SumUsedStorageQuota
 	quota := usedNode.GetQuota()
 	// if usage is 0, delete the asset id from the detail map
-	if request.GetUsageGib() == 0 {
+	if request.GetUsageBytes() == 0 {
 		delete(quota.AssetStorageDetail[request.GetAssetType()], types.MustParseUUID(request.GetAssetId()))
 	} else {
 		if quota.AssetStorageDetail[request.GetAssetType()] == nil {
 			quota.AssetStorageDetail[request.GetAssetType()] = make(map[types.UUID]int64)
 		}
-		quota.AssetStorageDetail[request.GetAssetType()][types.MustParseUUID(request.GetAssetId())] = request.GetUsageGib()
+		quota.AssetStorageDetail[request.GetAssetType()][types.MustParseUUID(request.GetAssetId())] = request.GetUsageBytes()
 	}
 }
 
@@ -147,7 +149,7 @@ func (c *StorageQuotaCache) buildUsedNodeByCapabilityNode(capabilityNode *node.T
 }
 
 // SumUsedStorageQuota calculates the total used asset storage quota for the given node by assetStorageDetail
-// and updates the AssetStorageUsed field in the node's quota.
+// and updates the AssetStorageUsedBytes field in the node's quota.
 func SumUsedStorageQuota(node *node.TreeNode[*node.UsedStorageQuota, string]) {
 	var assetQuotaUsed int64
 	for _, assets := range node.GetQuota().AssetStorageDetail {
@@ -155,5 +157,5 @@ func SumUsedStorageQuota(node *node.TreeNode[*node.UsedStorageQuota, string]) {
 			assetQuotaUsed += asset
 		}
 	}
-	node.GetQuota().AssetStorageUsed = assetQuotaUsed
+	node.GetQuota().AssetStorageUsedBytes = assetQuotaUsed
 }

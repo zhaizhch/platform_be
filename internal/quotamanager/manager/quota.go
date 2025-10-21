@@ -209,8 +209,8 @@ func (m *InternalQuotaManager) updateCache(request *pbcenter.CreateQuotaRequest,
 	storageNode := node.BuildStorageNode(request.EntityQuota.EntityId,
 		commonapi.EntityStringToIntMap[request.EntityQuota.EntityType],
 		&node.StorageQuota{
-			AssetStorageQuota:       storageQuota.AssetQuota.TotalQuota,
-			DevelopmentStorageQuota: storageQuota.DevelopmentQuota.TotalQuota,
+			AssetStorageQuotaGiB:       storageQuota.AssetQuota.TotalQuota,
+			DevelopmentStorageQuotaGiB: storageQuota.DevelopmentQuota.TotalQuota,
 		})
 	publicID := node.GetPublicStorageID(request.EntityQuota.EntityId)
 	publicEntityType := commonapi.EntityStringToIntMap[request.EntityQuota.EntityType] + 1
@@ -221,8 +221,8 @@ func (m *InternalQuotaManager) updateCache(request *pbcenter.CreateQuotaRequest,
 	storagePublicNode := node.BuildStorageNode(publicID,
 		publicEntityType,
 		&node.StorageQuota{
-			AssetStorageQuota:       storageQuota.AssetQuota.ShareQuota,
-			DevelopmentStorageQuota: storageQuota.DevelopmentQuota.ShareQuota,
+			AssetStorageQuotaGiB:       storageQuota.AssetQuota.ShareQuota,
+			DevelopmentStorageQuotaGiB: storageQuota.DevelopmentQuota.ShareQuota,
 		})
 	// 将公共存储容量节点作为子节点添加到实体存储容量节点下
 	storageNode.AddChild(storagePublicNode)

@@ -22,8 +22,10 @@ func init() {
 type StorageQuotaCache struct { //nolint //structcheck
 	sync.RWMutex
 
+	// capabilityNode 保存的是配额信息，单位为GiB
 	capabilityNode *node.TreeNode[*node.StorageQuota, string]
-	usedNode       *node.TreeNode[*node.UsedStorageQuota, string]
+	// userNode 保存的是资产已使用量，单位是bytes
+	usedNode *node.TreeNode[*node.UsedStorageQuota, string]
 }
 
 // newCache creates a new instance of ComputingQuotaCache.

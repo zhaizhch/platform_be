@@ -91,8 +91,8 @@ message StorageQuotaUsage{ // 用户存储配额请求
   string asset_type = 3 [(validate.rules).string = {in : [ "data", "model", "image" ], ignore_empty: false}];
   // 资产ID
   string asset_id = 4 [(validate.rules).string = {uuid: true, ignore_empty: false}];
-  // 使用的存储配额，单位：GiB
-  int64 usage_gib = 5 [(validate.rules).int64 = {gte : 0}];
+  // 使用的存储配额，单位：bytes
+  int64 usage_bytes = 5 [(validate.rules).int64 = {gte : 0}];
   // 是否强制更新存储配额使用信息
   bool enforce = 6;
   // 只做检测，不执行实际扣减

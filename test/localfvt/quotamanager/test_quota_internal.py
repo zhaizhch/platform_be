@@ -142,7 +142,7 @@ class TestQuotaGrpcManager:
                         ),
                         asset_type="data",
                         asset_id=str(uuid.uuid4()),
-                        usage_gib=200,
+                        usage_bytes=200,
                     )
                 )
             ]
@@ -403,7 +403,7 @@ class TestQuotaGrpcManager:
                     ),
                     asset_type="data",
                     asset_id=str(uuid.uuid4()),
-                    usage_gib=50,
+                    usage_bytes=50 * 1024 *1024 * 1024,
                 ),
                 quota_meta_pb2.StorageQuotaUsage(
                     user_info=quota_meta_pb2.UserStorageInfo(
@@ -412,7 +412,7 @@ class TestQuotaGrpcManager:
                     ),
                     asset_type="image",
                     asset_id=str(uuid.uuid4()),
-                    usage_gib=50,
+                    usage_bytes=50* 1024 *1024 * 1024,
                 ),
                 quota_meta_pb2.StorageQuotaUsage(
                     user_info=quota_meta_pb2.UserStorageInfo(
@@ -421,14 +421,14 @@ class TestQuotaGrpcManager:
                     ),
                     asset_type="model",
                     asset_id=str(uuid.uuid4()),
-                    usage_gib=50,
+                    usage_bytes=50* 1024 *1024 * 1024,
                 ),
             ]
         )
         response = grpc_client.PutStorageQuotaUsage(put_request)
         assert len(response.items) == 3, str(response)
         assert getattr(response.items[0], "pass") is True
-        assert getattr(response.items[1], "pass") is True
+        assert getattr(response.items[1], "pass") is False # image init data used 14336000
         assert getattr(response.items[2], "pass") is False
 
         # delete quota
