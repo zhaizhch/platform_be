@@ -25,13 +25,13 @@ func (suite *QuotaManagerSuite) TestUpdateStorageQuota() {
 			StorageQuotaGiB:  1000,
 			OwnerType:        "platform",
 			OwnerID:          api2.PlatformEntityID,
-			StorageQuotaType: string(api.StorageQuotaTypeAsset),
+			StorageQuotaType: api.StorageQuotaTypeAsset,
 		},
 		{
 			StorageQuotaGiB:  1000,
 			OwnerType:        "platform",
 			OwnerID:          api2.PlatformEntityID,
-			StorageQuotaType: string(api.StorageQuotaTypeDevelopment),
+			StorageQuotaType: api.StorageQuotaTypeDevelopment,
 		},
 	}
 	err := suite.manager.accessor.SaveStorageQuotas(suite.DB(), storageItems)
@@ -47,13 +47,13 @@ func (suite *QuotaManagerSuite) TestUpdateStorageQuota() {
 			StorageQuotaGiB:  200,
 			OwnerType:        "platform",
 			OwnerID:          api2.PlatformEntityID,
-			StorageQuotaType: string(api.StorageQuotaTypeAssetShare),
+			StorageQuotaType: api.StorageQuotaTypeAssetShare,
 		},
 		{
 			StorageQuotaGiB:  200,
 			OwnerType:        "platform",
 			OwnerID:          api2.PlatformEntityID,
-			StorageQuotaType: string(api.StorageQuotaTypeDevelopmentShare),
+			StorageQuotaType: api.StorageQuotaTypeDevelopmentShare,
 		},
 	}
 	err = suite.manager.accessor.SaveStorageQuotas(suite.DB(), storageItems)
@@ -70,13 +70,13 @@ func (suite *QuotaManagerSuite) TestUpdateStorageQuota() {
 			StorageQuotaGiB:  500,
 			OwnerType:        "organization",
 			OwnerID:          organizationID,
-			StorageQuotaType: string(api.StorageQuotaTypeAsset),
+			StorageQuotaType: api.StorageQuotaTypeAsset,
 		},
 		{
 			StorageQuotaGiB:  500,
 			OwnerType:        "organization",
 			OwnerID:          organizationID,
-			StorageQuotaType: string(api.StorageQuotaTypeDevelopment),
+			StorageQuotaType: api.StorageQuotaTypeDevelopment,
 		},
 	}
 	err = suite.manager.accessor.SaveStorageQuotas(suite.DB(), storageItems)
@@ -92,13 +92,13 @@ func (suite *QuotaManagerSuite) TestUpdateStorageQuota() {
 			StorageQuotaGiB:  100,
 			OwnerType:        "organization",
 			OwnerID:          organizationID,
-			StorageQuotaType: string(api.StorageQuotaTypeAssetShare),
+			StorageQuotaType: api.StorageQuotaTypeAssetShare,
 		},
 		{
 			StorageQuotaGiB:  100,
 			OwnerType:        "organization",
 			OwnerID:          organizationID,
-			StorageQuotaType: string(api.StorageQuotaTypeDevelopmentShare),
+			StorageQuotaType: api.StorageQuotaTypeDevelopmentShare,
 		},
 	}
 	err = suite.manager.accessor.SaveStorageQuotas(suite.DB(), storageItems)
@@ -163,13 +163,13 @@ func (suite *QuotaManagerSuite) TestUpdateStorageQuota() {
 	suite.Nil(err)
 	suite.Len(storageItems, 4)
 	for _, item := range storageItems {
-		if item.StorageQuotaType == string(api.StorageQuotaTypeAsset) {
+		if item.StorageQuotaType == api.StorageQuotaTypeAsset {
 			suite.Equal(int64(800), item.StorageQuotaGiB)
-		} else if item.StorageQuotaType == string(api.StorageQuotaTypeDevelopment) {
+		} else if item.StorageQuotaType == api.StorageQuotaTypeDevelopment {
 			suite.Equal(int64(800), item.StorageQuotaGiB)
-		} else if item.StorageQuotaType == string(api.StorageQuotaTypeAssetShare) {
+		} else if item.StorageQuotaType == api.StorageQuotaTypeAssetShare {
 			suite.Equal(int64(200), item.StorageQuotaGiB)
-		} else if item.StorageQuotaType == string(api.StorageQuotaTypeDevelopmentShare) {
+		} else if item.StorageQuotaType == api.StorageQuotaTypeDevelopmentShare {
 			suite.Equal(int64(200), item.StorageQuotaGiB)
 		} else {
 			suite.Fail("unexpected storage quota type")
@@ -237,13 +237,13 @@ func (suite *QuotaManagerSuite) TestUpdateStorageQuota() {
 			StorageQuotaGiB:  600,
 			OwnerType:        "project",
 			OwnerID:          projectID,
-			StorageQuotaType: string(api.StorageQuotaTypeAsset),
+			StorageQuotaType: api.StorageQuotaTypeAsset,
 		},
 		{
 			StorageQuotaGiB:  600,
 			OwnerType:        "project",
 			OwnerID:          projectID,
-			StorageQuotaType: string(api.StorageQuotaTypeDevelopment),
+			StorageQuotaType: api.StorageQuotaTypeDevelopment,
 		},
 	}
 	err = suite.manager.accessor.SaveStorageQuotas(suite.DB(), storageItems)
@@ -259,13 +259,13 @@ func (suite *QuotaManagerSuite) TestUpdateStorageQuota() {
 			StorageQuotaGiB:  100,
 			OwnerType:        "project",
 			OwnerID:          projectID,
-			StorageQuotaType: string(api.StorageQuotaTypeAssetShare),
+			StorageQuotaType: api.StorageQuotaTypeAssetShare,
 		},
 		{
 			StorageQuotaGiB:  100,
 			OwnerType:        "project",
 			OwnerID:          projectID,
-			StorageQuotaType: string(api.StorageQuotaTypeDevelopmentShare),
+			StorageQuotaType: api.StorageQuotaTypeDevelopmentShare,
 		},
 	}
 	err = suite.manager.accessor.SaveStorageQuotas(suite.DB(), storageItems)

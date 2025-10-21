@@ -47,8 +47,8 @@ func (suite *StorageQuotaSuite) TestStorageQuota() {
 			OrganizationID:   orgID,
 			ProjectID:        projectID,
 			OwnerID:          strconv.Itoa(1001),
-			OwnerType:        string(api2.User),
-			StorageQuotaType: string(api.StorageQuotaTypeAsset),
+			OwnerType:        api2.User,
+			StorageQuotaType: api.StorageQuotaTypeAsset,
 			UserID:           1001,
 			StorageQuotaGiB:  1, // 1GB
 		},
@@ -59,8 +59,8 @@ func (suite *StorageQuotaSuite) TestStorageQuota() {
 			OrganizationID:   orgID,
 			ProjectID:        projectID,
 			OwnerID:          entityID.String(),
-			OwnerType:        string(api2.Project),
-			StorageQuotaType: string(api.StorageQuotaTypeAssetShare),
+			OwnerType:        api2.Project,
+			StorageQuotaType: api.StorageQuotaTypeAssetShare,
 			UserID:           1002,
 			StorageQuotaGiB:  2, // 2GB
 		},
@@ -111,7 +111,7 @@ func (suite *StorageQuotaSuite) TestStorageQuota() {
 		})
 		suite.Nil(err)
 		suite.Equal(1, len(quotaList))
-		suite.Equal(string(api2.User), quotaList[0].OwnerType)
+		suite.Equal(api2.User, quotaList[0].OwnerType)
 	})
 
 	// 测试按存储配额类型查询
@@ -121,7 +121,7 @@ func (suite *StorageQuotaSuite) TestStorageQuota() {
 		})
 		suite.Nil(err)
 		suite.Equal(1, len(quotaList))
-		suite.Equal(string(api.StorageQuotaTypeAsset), quotaList[0].StorageQuotaType)
+		suite.Equal(api.StorageQuotaTypeAsset, quotaList[0].StorageQuotaType)
 	})
 
 	// 测试按用户ID查询

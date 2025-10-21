@@ -63,7 +63,7 @@ func (suite *QuotaDetailSuite) TestAdd() {
 	suite.Equal(int64(20), addend1.QuotaComputingItem.HostMemMiB)
 	suite.Equal(int32(2), addend1.QuotaComputingItem.CpuCores)
 
-	var addend3 *ComputingQuotaDetail = nil
+	var addend3 *ComputingQuotaDetail
 	addend1.Add(addend3)
 	suite.Equal(int32(2), addend1.AcceleratorCount)
 	suite.Equal(int64(20), addend1.HostMemMiB)
@@ -125,13 +125,13 @@ func (suite *QuotaDetailSuite) TestSub() {
 	suite.Equal(int64(10), subtrahend1.QuotaComputingItem.HostMemMiB)
 	suite.Equal(int32(1), subtrahend1.QuotaComputingItem.CpuCores)
 
-	var subtrahend3 *ComputingQuotaDetail = nil
+	var subtrahend3 *ComputingQuotaDetail
 	subtrahend1.Sub(subtrahend3)
 	suite.Equal(int32(1), subtrahend1.QuotaComputingItem.AcceleratorCount)
 	suite.Equal(int64(10), subtrahend1.QuotaComputingItem.HostMemMiB)
 	suite.Equal(int32(1), subtrahend1.QuotaComputingItem.CpuCores)
 
-	var subtrahend4 *ComputingQuotaDetail = &ComputingQuotaDetail{
+	subtrahend4 := &ComputingQuotaDetail{
 		QuotaComputingItem: QuotaComputingItem{
 			AcceleratorCount: 1,
 			HostMemMiB:       10,
@@ -146,7 +146,7 @@ func (suite *QuotaDetailSuite) TestSub() {
 	suite.Equal(int64(10), subtrahend1.QuotaComputingItem.HostMemMiB)
 	suite.Equal(int32(1), subtrahend1.QuotaComputingItem.CpuCores)
 
-	var subtrahend5 *ComputingQuotaDetail = &ComputingQuotaDetail{
+	subtrahend5 := &ComputingQuotaDetail{
 		QuotaComputingItem: QuotaComputingItem{
 			AcceleratorCount: 1,
 			HostMemMiB:       10,

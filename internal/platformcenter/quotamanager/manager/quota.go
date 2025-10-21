@@ -59,7 +59,7 @@ func (qm *QuotaManager) GetQuota(
 	}
 
 	// 获取存储配额
-	if request.EntityType == string(commonapi.Queue) {
+	if request.EntityType == commonapi.Queue {
 		// 队列不支持存储配额查询
 		return quotaDetail, nil
 	}
@@ -110,9 +110,9 @@ func (qm *QuotaManager) getComputingQuotaDetail(
 		Total: totalQuota.ToPriorityComputingResourceMap(),
 		Used:  usedQuota.ToPriorityComputingResourceMap(),
 	}
-	// available = total - used
+	// available 等于 total 减去 used
 	quotaInfo.Available = api.SubPriorityComputingResourceMap(quotaInfo.Total, quotaInfo.Used)
-	return
+	return quotaInfo, err
 }
 
 // getStorageQuotaDetail 获取存储配额详情
@@ -152,15 +152,15 @@ func (qm *QuotaManager) getStorageQuotaDetail(
 func bucketStorageQuota(storageQuotas []*api.QuotaStorageItem, sumStorageQuota *api.StorageQuota) {
 	for _, storageQuota := range storageQuotas {
 		switch storageQuota.StorageQuotaType {
-		case string(api.StorageQuotaTypeAsset):
+		case api.StorageQuotaTypeAsset:
 			sumStorageQuota.Total.AssetQuota += storageQuota.StorageQuotaGiB
-		case string(api.StorageQuotaTypeDevelopment):
+		case api.StorageQuotaTypeDevelopment:
 			sumStorageQuota.Total.DevelopQuota += storageQuota.StorageQuotaGiB
-		case string(api.StorageQuotaTypeAssetShare):
+		case api.StorageQuotaTypeAssetShare:
 			sumStorageQuota.Total.AssetShare += storageQuota.StorageQuotaGiB
 			// shared storage is a part of total storage
 			sumStorageQuota.Used.AssetQuota += storageQuota.StorageQuotaGiB
-		case string(api.StorageQuotaTypeDevelopmentShare):
+		case api.StorageQuotaTypeDevelopmentShare:
 			sumStorageQuota.Total.DevelopShare += storageQuota.StorageQuotaGiB
 			// shared storage is a part of total storage
 			sumStorageQuota.Used.DevelopQuota += storageQuota.StorageQuotaGiB
@@ -171,9 +171,9 @@ func bucketStorageQuota(storageQuotas []*api.QuotaStorageItem, sumStorageQuota *
 // bucketUsedStorageQuota 将subEntity中的存储配额按照StorageQuotaType分类, 加到相对应的UsedStorageQuota中
 func bucketUsedStorageQuota(storageQuotas []*api.QuotaStorageItem, sumStorageQuota *api.StorageQuota) {
 	for _, storageQuota := range storageQuotas {
-		if storageQuota.StorageQuotaType == string(api.StorageQuotaTypeAsset) {
+		if storageQuota.StorageQuotaType == api.StorageQuotaTypeAsset {
 			sumStorageQuota.Used.AssetQuota += storageQuota.StorageQuotaGiB
-		} else if storageQuota.StorageQuotaType == string(api.StorageQuotaTypeDevelopment) {
+		} else if storageQuota.StorageQuotaType == api.StorageQuotaTypeDevelopment {
 			sumStorageQuota.Used.DevelopQuota += storageQuota.StorageQuotaGiB
 		}
 	}

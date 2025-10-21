@@ -1,4 +1,5 @@
-package computing_quota_cache
+// Package computingquotacache computing quota related cache
+package computingquotacache
 
 import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"

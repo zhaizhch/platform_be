@@ -140,7 +140,7 @@ func (suite *ComputingQuotaManagerSuite) prepareData() {
 					},
 				},
 			},
-			EntityType: string(commonapi.Platform),
+			EntityType: commonapi.Platform,
 			EntityId:   types.MustParseUUID("00000000-0000-0000-0000-000000000001").String(),
 			PlatformId: types.MustParseUUID("00000000-0000-0000-0000-000000000001").String(),
 		},
@@ -148,7 +148,7 @@ func (suite *ComputingQuotaManagerSuite) prepareData() {
 	_, err = suite.manager.CreateQuota(context.Background(), createQuotaRequest)
 	suite.Nil(err)
 	// create organization quot
-	createQuotaRequest.EntityQuota.EntityType = string(commonapi.Organization)
+	createQuotaRequest.EntityQuota.EntityType = commonapi.Organization
 	createQuotaRequest.EntityQuota.QuotaInfo.QuotaId = types.MustParseUUID("20000000-0000-0000-0000-000000000002").String()
 	createQuotaRequest.EntityQuota.EntityId = types.MustParseUUID("00000000-0000-0000-0000-000000000002").String()
 	createQuotaRequest.EntityQuota.OrganizationId = types.MustParseUUID("00000000-0000-0000-0000-000000000002").String()
@@ -156,7 +156,7 @@ func (suite *ComputingQuotaManagerSuite) prepareData() {
 	_, err = suite.manager.CreateQuota(context.Background(), createQuotaRequest)
 	suite.Nil(err)
 	// create project quota
-	createQuotaRequest.EntityQuota.EntityType = string(commonapi.Project)
+	createQuotaRequest.EntityQuota.EntityType = commonapi.Project
 	createQuotaRequest.EntityQuota.QuotaInfo.QuotaId = types.MustParseUUID("30000000-0000-0000-0000-000000000003").String()
 	createQuotaRequest.EntityQuota.EntityId = types.MustParseUUID("00000000-0000-0000-0000-000000000003").String()
 	createQuotaRequest.EntityQuota.ProjectId = types.MustParseUUID("00000000-0000-0000-0000-000000000003").String()
@@ -193,7 +193,7 @@ func (suite *ComputingQuotaManagerSuite) prepareData() {
 					},
 				},
 			},
-			EntityType:     string(commonapi.Queue),
+			EntityType:     commonapi.Queue,
 			EntityId:       types.MustParseUUID("00000000-0000-0000-0000-000000000004").String(),
 			ProjectId:      types.MustParseUUID("00000000-0000-0000-0000-000000000003").String(),
 			QueueId:        types.MustParseUUID("00000000-0000-0000-0000-000000000004").String(),
@@ -281,7 +281,7 @@ func (suite *ComputingQuotaManagerSuite) TestUpdateComputingQuota() {
 				Id: 1001,
 			},
 		},
-		EntityType: string(commonapi.Project),
+		EntityType: commonapi.Project,
 		EntityId:   types.MustParseUUID("00000000-0000-0000-0000-000000000003").String(),
 		ComputingQuotaItems: []*pbcommon.ComputingQuotaRequestItem{
 			{
@@ -325,7 +325,7 @@ func (suite *ComputingQuotaManagerSuite) TestUpdateComputingQuota() {
 	err := suite.manager.UpdateComputingQuota(context.Background(), updateRequest)
 	suite.Nil(err)
 	quota, err := suite.manager.centerManager.GetQuota(context.Background(), &pb.GetQuotaRequest{
-		EntityType: string(commonapi.Project),
+		EntityType: commonapi.Project,
 		EntityId:   "00000000-0000-0000-0000-000000000003",
 	})
 	suite.Nil(err)
@@ -350,7 +350,7 @@ func (suite *ComputingQuotaManagerSuite) TestUpdateComputingQuota() {
 				Id: 1001,
 			},
 		},
-		EntityType: string(commonapi.Project),
+		EntityType: commonapi.Project,
 		EntityId:   types.MustParseUUID("00000000-0000-0000-0000-000000000003").String(),
 		ComputingQuotaItems: []*pbcommon.ComputingQuotaRequestItem{
 			{
@@ -384,7 +384,7 @@ func (suite *ComputingQuotaManagerSuite) TestUpdateComputingQuota() {
 	})
 	suite.Nil(err)
 	quota, err = suite.manager.centerManager.GetQuota(context.Background(), &pb.GetQuotaRequest{
-		EntityType: string(commonapi.Project),
+		EntityType: commonapi.Project,
 		EntityId:   "00000000-0000-0000-0000-000000000003",
 	})
 	suite.Nil(err)
@@ -407,7 +407,7 @@ func (suite *ComputingQuotaManagerSuite) TestUpdateComputingQuota() {
 	err = suite.manager.UpdateComputingQuota(context.Background(), updateRequest)
 	suite.Nil(err)
 	quota, err = suite.manager.centerManager.GetQuota(context.Background(), &pb.GetQuotaRequest{
-		EntityType: string(commonapi.Project),
+		EntityType: commonapi.Project,
 		EntityId:   "00000000-0000-0000-0000-000000000003",
 	})
 	suite.Nil(err)
@@ -433,7 +433,7 @@ func (suite *ComputingQuotaManagerSuite) TestUpdateComputingQuota() {
 				Id: 1001,
 			},
 		},
-		EntityType: string(commonapi.Project),
+		EntityType: commonapi.Project,
 		EntityId:   types.MustParseUUID("00000000-0000-0000-0000-000000000003").String(),
 		ComputingQuotaItems: []*pbcommon.ComputingQuotaRequestItem{
 			{
@@ -456,7 +456,7 @@ func (suite *ComputingQuotaManagerSuite) TestUpdateComputingQuota() {
 				Id: 1001,
 			},
 		},
-		EntityType: string(commonapi.Project),
+		EntityType: commonapi.Project,
 		EntityId:   types.MustParseUUID("00000000-0000-0000-0000-000000000003").String(),
 		ComputingQuotaItems: []*pbcommon.ComputingQuotaRequestItem{
 			{
@@ -481,7 +481,7 @@ func (suite *ComputingQuotaManagerSuite) TestUpdateComputingQuota() {
 				Id: 1001,
 			},
 		},
-		EntityType: string(commonapi.Queue),
+		EntityType: commonapi.Queue,
 		EntityId:   types.MustParseUUID("00000000-0000-0000-0000-000000000004").String(),
 		ComputingQuotaItems: []*pbcommon.ComputingQuotaRequestItem{
 			{
@@ -512,7 +512,7 @@ func (suite *ComputingQuotaManagerSuite) TestUpdateComputingQuota() {
 				Id: 1001,
 			},
 		},
-		EntityType: string(commonapi.Queue),
+		EntityType: commonapi.Queue,
 		EntityId:   types.MustParseUUID("00000000-0000-0000-0000-000000000004").String(),
 		ComputingQuotaItems: []*pbcommon.ComputingQuotaRequestItem{
 			{
@@ -537,13 +537,13 @@ func (suite *ComputingQuotaManagerSuite) TestUpdateComputingQuota() {
 				Id: 1001,
 			},
 		},
-		EntityType:          string(commonapi.Queue),
+		EntityType:          commonapi.Queue,
 		EntityId:            types.MustParseUUID("00000000-0000-0000-0000-000000000004").String(),
 		ComputingQuotaItems: []*pbcommon.ComputingQuotaRequestItem{},
 	})
 	suite.Nil(err)
 	queueQuota, err := suite.manager.centerManager.GetQuota(context.Background(), &pb.GetQuotaRequest{
-		EntityType: string(commonapi.Queue),
+		EntityType: commonapi.Queue,
 		EntityId:   types.MustParseUUID("00000000-0000-0000-0000-000000000004").String(),
 	})
 	suite.Nil(err)
@@ -558,7 +558,7 @@ func (suite *ComputingQuotaManagerSuite) TestUpdateComputingQuota() {
 				Id: 1001,
 			},
 		},
-		EntityType:          string(commonapi.Project),
+		EntityType:          commonapi.Project,
 		EntityId:            types.MustParseUUID("00000000-0000-0000-0000-000000000003").String(),
 		ComputingQuotaItems: []*pbcommon.ComputingQuotaRequestItem{},
 	})

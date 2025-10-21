@@ -48,13 +48,13 @@ func (m *InternalQuotaManager) buildResourceSpec(entityQuota *pbcenter.EntityQuo
 func buildAnnotations(entityType, entityName string) map[string]string {
 	var key string
 	switch entityType {
-	case string(commonapi.Platform):
+	case commonapi.Platform:
 		return nil
-	case string(commonapi.Organization):
+	case commonapi.Organization:
 		key = commonapi.OrganizationName
-	case string(commonapi.Project):
+	case commonapi.Project:
 		key = commonapi.ProjectName
-	case string(commonapi.Queue):
+	case commonapi.Queue:
 		key = commonapi.QueueName
 	}
 	return map[string]string{key: entityName}

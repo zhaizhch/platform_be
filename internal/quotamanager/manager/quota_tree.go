@@ -30,7 +30,7 @@ func (m *InternalQuotaManager) ListQuotaTree(ctx context.Context,
 	} else {
 		computingNode := m.computingQuotaCache.GetQuotaRootNode().
 			FindNodeByID(types.MustParseUUIDContainEmptyStr(request.EntityId))
-		entityIntType := api2.EntityStringToIntMap[api2.EntityType(request.EntityType)] + 1
+		entityIntType := api2.EntityStringToIntMap[request.EntityType] + 1
 		response = m.buildQuotaTreeResponse(ctx, computingNode, nil, entityIntType)
 	}
 	m.updateQuotaTreeEntityInfo(response)

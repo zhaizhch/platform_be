@@ -150,14 +150,14 @@ func (suite *QuotaManagerSuite) TestCreateQuota() {
 					},
 				},
 			},
-			EntityType: string(commonapi.Platform),
+			EntityType: commonapi.Platform,
 			EntityId:   types.MustParseUUID("00000000-0000-0000-0000-000000000001").String(),
 			EntityName: "platform",
 		},
 	})
 	suite.Nil(err)
 	quotaList, err := suite.externalManager.GetQuota(context.Background(), &pbcenter.GetQuotaRequest{
-		EntityType: string(commonapi.Platform),
+		EntityType: commonapi.Platform,
 		EntityId:   types.MustParseUUID("00000000-0000-0000-0000-000000000001").String(),
 	})
 	suite.Nil(err)
@@ -250,7 +250,7 @@ func (suite *QuotaManagerSuite) TestCreateQuota() {
 					},
 				},
 			},
-			EntityType:       string(commonapi.Organization),
+			EntityType:       commonapi.Organization,
 			EntityId:         types.MustParseUUID("00000000-0000-0000-0000-000000000002").String(),
 			PlatformId:       types.MustParseUUID("00000000-0000-0000-0000-000000000001").String(),
 			OrganizationId:   types.MustParseUUID("00000000-0000-0000-0000-000000000002").String(),
@@ -277,7 +277,7 @@ func (suite *QuotaManagerSuite) TestCreateQuota() {
 					},
 				},
 			},
-			EntityType:       string(commonapi.Organization),
+			EntityType:       commonapi.Organization,
 			EntityId:         types.MustParseUUID("00000000-0000-0000-0000-000000000003").String(),
 			OrganizationId:   types.MustParseUUID("00000000-0000-0000-0000-000000000003").String(),
 			OrganizationName: "Test Organization2",
@@ -299,7 +299,7 @@ func (suite *QuotaManagerSuite) TestCreateQuota() {
 					},
 				},
 			},
-			EntityType:       string(commonapi.Organization),
+			EntityType:       commonapi.Organization,
 			EntityId:         types.MustParseUUID("00000000-0000-0000-0000-000000000004").String(),
 			OrganizationId:   types.MustParseUUID("00000000-0000-0000-0000-000000000004").String(),
 			OrganizationName: "Test Organization3",
@@ -319,14 +319,14 @@ func (suite *QuotaManagerSuite) TestCreatePlatform() {
 			},
 		},
 		EntityQuota: &pbcenter.EntityQuota{
-			EntityType: string(commonapi.Platform),
+			EntityType: commonapi.Platform,
 			EntityId:   types.MustParseUUID("00000000-0000-0000-0000-000000000001").String(),
 		},
 	})
 	suite.Nil(err)
 
 	platformQuota, err := suite.manager.centerManager.GetQuota(context.Background(), &pbcenter.GetQuotaRequest{
-		EntityType: string(commonapi.Platform),
+		EntityType: commonapi.Platform,
 		EntityId:   types.MustParseUUID("00000000-0000-0000-0000-000000000001").String(),
 	})
 	suite.Nil(err)

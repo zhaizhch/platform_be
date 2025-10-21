@@ -1,4 +1,5 @@
-package computing_quota_cache
+// Package computingquotacache computing quota related cache
+package computingquotacache
 
 import (
 	"fmt"
@@ -31,7 +32,7 @@ func init() {
 }
 
 // ComputingQuotaCache is a Cache for computing quota management.
-type ComputingQuotaCache struct {
+type ComputingQuotaCache struct { //nolint // embed sync.RWMutes
 	sync.RWMutex // read-write lock
 
 	db       *gorm.DB              // gorm db
@@ -215,8 +216,8 @@ func (qc *ComputingQuotaCache) updateUsedQuotaByQuotaID(quotaID types.QuotaID) {
 
 // GetUsedQuota get deep copied of c.usedQuota
 func (qc *ComputingQuotaCache) GetUsedQuota() api.QPComputingQuotaMap {
-	qc.RLock()         //nolint
-	defer qc.RUnlock() //nolint
+	qc.RLock()
+	defer qc.RUnlock()
 	return qc.usedQuota.DeepCopy()
 }
 
@@ -341,14 +342,13 @@ func (qc *ComputingQuotaCache) preCheck(consumer *ConsumerInfo) (pass bool, err 
 
 // CalculateAvailableQuota calculate available-totalQuota
 func CalculateAvailableQuota(total, used api.PriorityComputingQuotaMap) api.PriorityComputingQuotaMap {
-	// 高优可用 = 高优总量 - 高优已用
-	// 保障型可用 = 保障型总量 - 保障型已用
-	// 非保障型可用 = 非保障型总量 - 非保障型已用 + 保障型可用
+	// 高优可用 等于 高优总量 减去 高优已用
+	// 保障型可用 等于 保障型总量 减去 保障型已用
+	// 非保障型可用 等于 非保障型总量 减去 非保障型已用 加上 保障型可用
 	if len(total) == 0 {
 		return nil
 	}
-	available := make(api.PriorityComputingQuotaMap, 3) //nolint
-	available = total.DeepCopy()
+	available := total.DeepCopy()
 	available.Sub(used)
 	available = available.SumGuaranteedAndNonGuaranteedQuota()
 	return available
@@ -370,12 +370,12 @@ func (qc *ComputingQuotaCache) PutJobQuota(job *pbcommon.JobQuotaRequestDetail) 
 		qc.deleteConsumer(newConsumer)
 		return nil
 	}
-	// oldConsumer = newConsumer
+	// oldConsumer 等于 newConsumer
 	if exist && oldConsumer.CalculateComputingQuota().IsEqual(newConsumer.CalculateComputingQuota()) {
 		zap.S().Errorf("this consumer's requested resource don't change. comsumerID: %v", newConsumer.ConsumerID)
 		return nil
 	}
-	// oldConsumer > newConsumer || oldConsumer < newConsumer || oldConsumer == nil
+	// oldConsumer 大于 newConsumer or oldConsumer 小于 newConsumer or oldConsumer 等于 nil
 	delta := api.SubComputingQuotaMap(newConsumer.CalculateComputingQuota(), oldConsumer.CalculateComputingQuota())
 	if passPreCheck, errPreCheck := qc.preCheck(newConsumer); !passPreCheck {
 		zap.S().Errorf("AllocateQuota PreCheck failed.%w", errPreCheck)

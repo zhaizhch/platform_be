@@ -29,7 +29,7 @@ func (m *InternalQuotaManager) UpdatePhysicalMachine(
 	}
 	// 遍历请求中的数据，更新对应的机器数量
 	// 如果请求中的机器型号在数据库中不存在，则返回错误
-	var updateMachineModes []*api.PhysicalMachine
+	updateMachineModes := make([]*api.PhysicalMachine, 0)
 	for _, physicalMachine := range request.GetPhysicalMachineModelList() {
 		target, exists := physicalMachineMap[physicalMachine.MachineModel]
 		if !exists {

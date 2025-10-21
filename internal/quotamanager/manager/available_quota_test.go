@@ -134,7 +134,7 @@ func (suite *AvailableQuotaSuite) prepareData() {
 					},
 				},
 			},
-			EntityType: string(apicommon.Platform),
+			EntityType: apicommon.Platform,
 			EntityId:   types.MustParseUUID("00000000-0000-0000-0000-000000000001").String(),
 			PlatformId: types.MustParseUUID("00000000-0000-0000-0000-000000000001").String(),
 		},
@@ -197,7 +197,7 @@ func (suite *AvailableQuotaSuite) prepareData() {
 					},
 				},
 			},
-			EntityType:       string(apicommon.Organization),
+			EntityType:       apicommon.Organization,
 			EntityId:         types.MustParseUUID("00000000-0000-0000-0000-000000000002").String(),
 			PlatformId:       types.MustParseUUID("00000000-0000-0000-0000-000000000001").String(),
 			OrganizationId:   types.MustParseUUID("00000000-0000-0000-0000-000000000002").String(),
@@ -232,7 +232,7 @@ func (suite *AvailableQuotaSuite) TestAvailableQuota() {
 	suite.Nil(err)
 	// 场景一，查询A100-1机型的可用资源
 	availableQuota, err := suite.manager.GetAvailableQuota(context.Background(), &pbcenter.GetQuotaRequest{
-		EntityType: string(apicommon.Platform),
+		EntityType: apicommon.Platform,
 		EntityId:   apicommon.PlatformEntityID,
 	})
 	suite.Nil(err)

@@ -93,7 +93,7 @@ func (m *InternalQuotaManager) restoreQuotaNode(ctx context.Context) error {
 				computingQuotaItems = append(computingQuotaItems, &item.QuotaComputingItem)
 			}
 			currentNode := node.BuildComputingQuotaNode(items[0].OwnerID, quotaID,
-				commonapi.EntityStringToIntMap[commonapi.EntityType(items[0].OwnerType)],
+				commonapi.EntityStringToIntMap[items[0].OwnerType],
 				computingQuotaItems)
 			if entityType == commonapi.Platform {
 				m.computingQuotaCache.SetQuotaRootNode(currentNode)
