@@ -198,8 +198,7 @@ func (s *QuotaManagerService) DeleteQuota(ctx context.Context,
 	req *pb.DeleteQuotaRequest,
 ) (*emptypb.Empty, error) {
 	// 收到请求就把它加入到retry里面，然后一直重试
-	if (req.EntityType == commonapi.Project ||
-		req.EntityType == commonapi.User) &&
+	if req.EntityType == commonapi.Project &&
 		req.OrganizationId == "" {
 		return nil, errors.NewRPCError(codes.InvalidArguments,
 			"organization_id is required when entity_type is project or queue")
