@@ -91,12 +91,12 @@ func (m *InternalQuotaManager) buildQuotaTreeResponse(ctx context.Context,
 	defer storagePublicQuotaNode.Unlock()
 	response.Quota.StorageQuota = &pbcommon.StorageQuota{
 		DevelopmentQuota: &pbcommon.StorageQuotaMeta{
-			TotalQuota: storageQuotaNode.GetQuota().DevelopmentStorageQuota,
-			ShareQuota: storagePublicQuotaNode.GetQuota().DevelopmentStorageQuota,
+			TotalQuota: storageQuotaNode.GetQuota().DevelopmentStorageQuotaGiB,
+			ShareQuota: storagePublicQuotaNode.GetQuota().DevelopmentStorageQuotaGiB,
 		},
 		AssetQuota: &pbcommon.StorageQuotaMeta{
-			TotalQuota: storageQuotaNode.GetQuota().AssetStorageQuota,
-			ShareQuota: storagePublicQuotaNode.GetQuota().AssetStorageQuota,
+			TotalQuota: storageQuotaNode.GetQuota().AssetStorageQuotaGiB,
+			ShareQuota: storagePublicQuotaNode.GetQuota().AssetStorageQuotaGiB,
 		},
 	}
 

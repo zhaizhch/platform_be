@@ -54,9 +54,9 @@ func (m *InternalQuotaManager) restoreStorageQuotaNode() error {
 			for _, item := range items {
 				if item.StorageQuotaType == api.StorageQuotaTypeAsset ||
 					item.StorageQuotaType == api.StorageQuotaTypeAssetShare {
-					quota.AssetStorageQuota += item.StorageQuotaGiB
+					quota.AssetStorageQuotaGiB += item.StorageQuotaGiB
 				} else {
-					quota.DevelopmentStorageQuota += item.StorageQuotaGiB
+					quota.DevelopmentStorageQuotaGiB += item.StorageQuotaGiB
 				}
 			}
 			currentNode := node.BuildStorageNode(entityID, commonapi.EntityStringToIntMap[entityType], quota)
@@ -173,7 +173,7 @@ func (m *InternalQuotaManager) restoreImageUsedStorageQuota() error {
 			usedStorageNode.GetQuota().AssetStorageDetail[node.AssetTypeImage] = make(map[types.UUID]int64)
 		}
 		usedStorageNode.GetQuota().
-			AssetStorageDetail[node.AssetTypeImage][types.MustParseUUID(img.ID)] = commonapi.BytesToGiB(img.Size)
+			AssetStorageDetail[node.AssetTypeImage][types.MustParseUUID(img.ID)] = img.Size
 		storagequotacache.SumUsedStorageQuota(usedStorageNode)
 	}
 	return nil
@@ -195,7 +195,7 @@ func (m *InternalQuotaManager) restoreDataUsedStorageQuota() error {
 			usedStorageNode.GetQuota().AssetStorageDetail[node.AssetTypeData] = make(map[types.UUID]int64)
 		}
 		usedStorageNode.GetQuota().AssetStorageDetail[node.AssetTypeData][types.MustParseUUID(data.
-			VersionID)] = commonapi.BytesToGiB(data.TotalSize)
+			VersionID)] = data.TotalSize
 		storagequotacache.SumUsedStorageQuota(usedStorageNode)
 	}
 	return nil
@@ -235,7 +235,7 @@ func (m *InternalQuotaManager) restoreModelUsedStorageQuota() error {
 			usedStorageNode.GetQuota().AssetStorageDetail[node.AssetTypeModel] = make(map[types.UUID]int64)
 		}
 		usedStorageNode.GetQuota().AssetStorageDetail[node.AssetTypeModel][types.MustParseUUID(model.
-			RevisionID)] = commonapi.BytesToGiB(model.TotalSize)
+			RevisionID)] = model.TotalSize
 		storagequotacache.SumUsedStorageQuota(usedStorageNode)
 	}
 	return nil
@@ -307,11 +307,11 @@ func (m *InternalQuotaManager) syncStorageQuotaWithFilesystem() error {
 			// check quota; local filesystem不支持配额，设置为-1， 不做检测
 			// 如果配额不一致，更新
 			// 只有叶子节点拥有enforce quota
-			if dirNode.Quota >= 0 && storageNode.GetQuota().AssetStorageQuota != dirNode.Quota {
+			if dirNode.Quota >= 0 && storageNode.GetQuota().AssetStorageQuotaGiB != dirNode.Quota {
 				// enforce quota
 				retryhandler.AddReq(retryhandler.Apply(func() error {
 					return m.fileSystem.SetDirectoryQuota(dirNode.Path, &commonapi.QuotaSetting{
-						MaxSize:  storageNode.GetQuota().AssetStorageQuota,
+						MaxSize:  storageNode.GetQuota().AssetStorageQuotaGiB,
 						SizeType: commonapi.GiB_UNIT,
 						Soft:     false,
 					})

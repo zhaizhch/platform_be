@@ -46,8 +46,8 @@ func (suite *ComputingQuotaManagerSuite) TestDeleteQuota() {
 	nodeID := node.GetUserStorageID(types.MustParseUUID("00000000-0000-0000-0000-000000000003"), 1001)
 	userStorageNode := suite.manager.storageQuotaCache.GetCapabilityRootNode().FindNodeByID(nodeID)
 	suite.NotNil(userStorageNode)
-	suite.Equal(int64(20), userStorageNode.GetQuota().DevelopmentStorageQuota)
-	suite.Equal(int64(30), userStorageNode.GetQuota().AssetStorageQuota)
+	suite.Equal(int64(20), userStorageNode.GetQuota().DevelopmentStorageQuotaGiB)
+	suite.Equal(int64(30), userStorageNode.GetQuota().AssetStorageQuotaGiB)
 	// 场景0 删除用户的存储配额
 	suite.manager.DeleteQuota(context.Background(), &pb.DeleteQuotaRequest{
 		EntityType: commonapi.User,

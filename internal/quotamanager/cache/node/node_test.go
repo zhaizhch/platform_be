@@ -37,15 +37,15 @@ func (suite *NodeSuite) TearDownSuite() {
 func (suite *NodeSuite) TestNode() {
 	// build root storage node
 	storageRootNode := BuildStorageNode(api2.PlatformEntityID, api2.EntityIntPlatform, &StorageQuota{
-		AssetStorageQuota:       1000,
-		DevelopmentStorageQuota: 1000,
+		AssetStorageQuotaGiB:       1000,
+		DevelopmentStorageQuotaGiB: 1000,
 	})
 	suite.storageNode = storageRootNode
 	// add child organization node
 	organizationID := "00000000-0000-0000-0000-000000000002"
 	organizationStorageNode := BuildStorageNode(organizationID, api2.EntityIntOrganization, &StorageQuota{
-		AssetStorageQuota:       500,
-		DevelopmentStorageQuota: 500,
+		AssetStorageQuotaGiB:       500,
+		DevelopmentStorageQuotaGiB: 500,
 	})
 	suite.storageNode.AddChild(organizationStorageNode)
 	// get platform storage node
@@ -53,26 +53,26 @@ func (suite *NodeSuite) TestNode() {
 	suite.Equal(api2.PlatformEntityID, currentNode.id)
 	suite.Equal(int(api2.EntityIntPlatform), currentNode.entityIntType)
 	suite.Equal(&StorageQuota{
-		AssetStorageQuota:       1000,
-		DevelopmentStorageQuota: 1000,
+		AssetStorageQuotaGiB:       1000,
+		DevelopmentStorageQuotaGiB: 1000,
 	}, currentNode.quota)
 	// get organization storage node
 	currentNode = suite.storageNode.FindNodeByID(organizationID)
 	suite.Equal(organizationID, currentNode.id)
 	suite.Equal(int(api2.EntityIntOrganization), currentNode.entityIntType)
 	suite.Equal(&StorageQuota{
-		AssetStorageQuota:       500,
-		DevelopmentStorageQuota: 500,
+		AssetStorageQuotaGiB:       500,
+		DevelopmentStorageQuotaGiB: 500,
 	}, currentNode.quota)
 	// set quota
 	currentNode.SetQuota(&StorageQuota{
-		AssetStorageQuota:       300,
-		DevelopmentStorageQuota: 200,
+		AssetStorageQuotaGiB:       300,
+		DevelopmentStorageQuotaGiB: 200,
 	})
 	currentNewNode := suite.storageNode.FindNodeByID(organizationID)
 	suite.Equal(&StorageQuota{
-		AssetStorageQuota:       300,
-		DevelopmentStorageQuota: 200,
+		AssetStorageQuotaGiB:       300,
+		DevelopmentStorageQuotaGiB: 200,
 	}, currentNewNode.quota)
 	// set lock and unlock
 	currentNewNode.LockNodeAndRelatives()

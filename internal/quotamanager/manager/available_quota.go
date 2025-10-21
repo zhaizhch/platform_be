@@ -66,16 +66,16 @@ func (m *InternalQuotaManager) GetAvailableQuota(ctx context.Context,
 	// 可用配额 等于 总配额 减去 已分配配额
 	storageAvailableQuota := *(storageNode.GetQuota())
 	for _, child := range storageNode.GetChildren() {
-		storageAvailableQuota.AssetStorageQuota -= child.GetQuota().AssetStorageQuota
-		storageAvailableQuota.DevelopmentStorageQuota -= child.GetQuota().DevelopmentStorageQuota
+		storageAvailableQuota.AssetStorageQuotaGiB -= child.GetQuota().AssetStorageQuotaGiB
+		storageAvailableQuota.DevelopmentStorageQuotaGiB -= child.GetQuota().DevelopmentStorageQuotaGiB
 	}
 	// 共享存储配额不能超过总配额
 	reply.StorageQuota = &pbcommon.StorageQuota{
 		DevelopmentQuota: &pbcommon.StorageQuotaMeta{
-			TotalQuota: storageAvailableQuota.DevelopmentStorageQuota,
+			TotalQuota: storageAvailableQuota.DevelopmentStorageQuotaGiB,
 		},
 		AssetQuota: &pbcommon.StorageQuotaMeta{
-			TotalQuota: storageAvailableQuota.AssetStorageQuota,
+			TotalQuota: storageAvailableQuota.AssetStorageQuotaGiB,
 		},
 	}
 	logger.Infof("GetAvailableQuota reply: %v", reply)

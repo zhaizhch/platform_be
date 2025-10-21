@@ -12,8 +12,8 @@ import (
 
 // StorageQuota represents storage quota details for different categories.
 type StorageQuota struct {
-	AssetStorageQuota       int64
-	DevelopmentStorageQuota int64
+	AssetStorageQuotaGiB       int64
+	DevelopmentStorageQuotaGiB int64
 }
 
 // BuildStorageNode creates a new tree node for storage quota management.
@@ -44,8 +44,8 @@ const (
 // UsedStorageQuota represents the used storage quota details.
 // only has asset storage used, don't care about development storage used
 type UsedStorageQuota struct {
-	AssetStorageUsed   int64                              // the total used storage for asset
-	AssetStorageDetail map[AssetType]map[types.UUID]int64 // the detail used storage for asset by type and id
+	AssetStorageUsedBytes int64                              // the total used storage for asset, (bytes)
+	AssetStorageDetail    map[AssetType]map[types.UUID]int64 // the detail used storage for asset by type and id
 }
 
 // BuildUsedStorageQuotaNode creates a new instance of UsedStorageQuotaNode with quota is zero.
@@ -53,8 +53,8 @@ func BuildUsedStorageQuotaNode(id string) *TreeNode[*UsedStorageQuota, string] {
 	usedStorageNode := &TreeNode[*UsedStorageQuota, string]{}
 	usedStorageNode.SetID(id)
 	usedStorageNode.SetQuota(&UsedStorageQuota{
-		AssetStorageUsed:   0,
-		AssetStorageDetail: make(map[AssetType]map[types.UUID]int64),
+		AssetStorageUsedBytes: 0,
+		AssetStorageDetail:    make(map[AssetType]map[types.UUID]int64),
 	})
 	return usedStorageNode
 }

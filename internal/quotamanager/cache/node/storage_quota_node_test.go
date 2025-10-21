@@ -24,8 +24,8 @@ func (suite *NodeSuite) TestUtil() {
 
 	// test BuildStorageNode
 	originalQuota := &StorageQuota{
-		AssetStorageQuota:       500,
-		DevelopmentStorageQuota: 300,
+		AssetStorageQuotaGiB:       500,
+		DevelopmentStorageQuotaGiB: 300,
 	}
 	storageNode := BuildStorageNode(entityID, api2.EntityIntOrganization, originalQuota)
 	suite.Equal(entityID, storageNode.id)

@@ -1,6 +1,12 @@
 package api
 
-import pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+import (
+	"math"
+
+	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+
+	"go.uber.org/zap"
+)
 
 // ComputingResourceSpec represents the basic specifications of the computing resource.
 type ComputingResourceSpec struct {
@@ -112,8 +118,16 @@ const (
 
 // BytesToGiB 将字节转换为 GiB (1 GiB = 1024 * 1024 * 1024 字节)
 func BytesToGiB(bytes int64) int64 {
-	const bytesInGiB = 1024 * 1024 * 1024
-	return bytes / bytesInGiB
+	return bytes / GiB
+}
+
+// GiBToBytes 将GiB转换成bytes
+func GiBToBytes(gib int64) int64 {
+	// 检查是否会发生溢出
+	if gib > (math.MaxInt64 >> 30) {
+		zap.S().Panicf("gib too big: %d", gib)
+	}
+	return gib * GiB
 }
 
 // QuotaSetting holds core params to add/update directory quota

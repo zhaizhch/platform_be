@@ -16,8 +16,8 @@ import (
 func (suite *QuotaManagerSuite) TestUpdateStorageQuota() {
 	// build root storage node
 	storageRootNode := node.BuildStorageNode(api2.PlatformEntityID, api2.EntityIntPlatform, &node.StorageQuota{
-		AssetStorageQuota:       1000,
-		DevelopmentStorageQuota: 1000,
+		AssetStorageQuotaGiB:       1000,
+		DevelopmentStorageQuotaGiB: 1000,
 	})
 	suite.manager.storageQuotaCache.SetCapabilityRootNode(storageRootNode)
 	storageItems := []*api.QuotaStorageItem{
@@ -38,8 +38,8 @@ func (suite *QuotaManagerSuite) TestUpdateStorageQuota() {
 	suite.Nil(err)
 	// add platform public node
 	publicStorageNode := node.BuildStorageNode(node.GetPublicStorageID(api2.PlatformEntityID), api2.EntityIntOrganization, &node.StorageQuota{
-		AssetStorageQuota:       200,
-		DevelopmentStorageQuota: 200,
+		AssetStorageQuotaGiB:       200,
+		DevelopmentStorageQuotaGiB: 200,
 	})
 	suite.manager.storageQuotaCache.GetCapabilityRootNode().AddChild(publicStorageNode)
 	storageItems = []*api.QuotaStorageItem{
@@ -61,8 +61,8 @@ func (suite *QuotaManagerSuite) TestUpdateStorageQuota() {
 	// add child organization node
 	organizationID := "00000000-0000-0000-0000-000000000002"
 	organizationStorageNode := node.BuildStorageNode(organizationID, api2.EntityIntOrganization, &node.StorageQuota{
-		AssetStorageQuota:       500,
-		DevelopmentStorageQuota: 500,
+		AssetStorageQuotaGiB:       500,
+		DevelopmentStorageQuotaGiB: 500,
 	})
 	suite.manager.storageQuotaCache.GetCapabilityRootNode().AddChild(organizationStorageNode)
 	storageItems = []*api.QuotaStorageItem{
@@ -83,8 +83,8 @@ func (suite *QuotaManagerSuite) TestUpdateStorageQuota() {
 	suite.Nil(err)
 	// add organization public node
 	organizationPublicStorageNode := node.BuildStorageNode(node.GetPublicStorageID(organizationID), api2.EntityIntProject, &node.StorageQuota{
-		AssetStorageQuota:       100,
-		DevelopmentStorageQuota: 100,
+		AssetStorageQuotaGiB:       100,
+		DevelopmentStorageQuotaGiB: 100,
 	})
 	suite.manager.storageQuotaCache.GetCapabilityRootNode().FindNodeByID(organizationID).AddChild(organizationPublicStorageNode)
 	storageItems = []*api.QuotaStorageItem{
@@ -108,14 +108,14 @@ func (suite *QuotaManagerSuite) TestUpdateStorageQuota() {
 	organizationNode := suite.manager.storageQuotaCache.GetCapabilityRootNode().FindNodeByID(organizationID)
 	suite.NotNil(organizationNode)
 	suite.Equal(&node.StorageQuota{
-		AssetStorageQuota:       500,
-		DevelopmentStorageQuota: 500,
+		AssetStorageQuotaGiB:       500,
+		DevelopmentStorageQuotaGiB: 500,
 	}, organizationNode.GetQuota())
 	publicNode := organizationNode.FindNodeByID(node.GetPublicStorageID(organizationID))
 	suite.NotNil(publicNode)
 	suite.Equal(&node.StorageQuota{
-		AssetStorageQuota:       100,
-		DevelopmentStorageQuota: 100,
+		AssetStorageQuotaGiB:       100,
+		DevelopmentStorageQuotaGiB: 100,
 	}, publicNode.GetQuota())
 
 	suite.manager.storageQuotaCache.GetCapabilityRootNode().PrintTree(0)
@@ -179,14 +179,14 @@ func (suite *QuotaManagerSuite) TestUpdateStorageQuota() {
 	organizationNode = suite.manager.storageQuotaCache.GetCapabilityRootNode().FindNodeByID(organizationID)
 	suite.NotNil(organizationNode)
 	suite.Equal(&node.StorageQuota{
-		AssetStorageQuota:       800,
-		DevelopmentStorageQuota: 800,
+		AssetStorageQuotaGiB:       800,
+		DevelopmentStorageQuotaGiB: 800,
 	}, organizationNode.GetQuota())
 	publicNode = organizationNode.FindNodeByID(node.GetPublicStorageID(organizationID))
 	suite.NotNil(publicNode)
 	suite.Equal(&node.StorageQuota{
-		AssetStorageQuota:       200,
-		DevelopmentStorageQuota: 200,
+		AssetStorageQuotaGiB:       200,
+		DevelopmentStorageQuotaGiB: 200,
 	}, publicNode.GetQuota())
 
 	// update organization public storage quota, quota exceed parent's
@@ -228,8 +228,8 @@ func (suite *QuotaManagerSuite) TestUpdateStorageQuota() {
 	// create project storage node and save project storage quota
 	projectID := "00000000-0000-0000-0000-000000000003"
 	projectStorageNode := node.BuildStorageNode(projectID, api2.EntityIntProject, &node.StorageQuota{
-		AssetStorageQuota:       600,
-		DevelopmentStorageQuota: 600,
+		AssetStorageQuotaGiB:       600,
+		DevelopmentStorageQuotaGiB: 600,
 	})
 	suite.manager.storageQuotaCache.GetCapabilityRootNode().FindNodeByID(organizationID).AddChild(projectStorageNode)
 	storageItems = []*api.QuotaStorageItem{
@@ -250,8 +250,8 @@ func (suite *QuotaManagerSuite) TestUpdateStorageQuota() {
 	suite.Nil(err)
 	// create project public storage quota
 	projectPublicStorageNode := node.BuildStorageNode(node.GetPublicStorageID(projectID), api2.EntityIntProject, &node.StorageQuota{
-		AssetStorageQuota:       100,
-		DevelopmentStorageQuota: 100,
+		AssetStorageQuotaGiB:       100,
+		DevelopmentStorageQuotaGiB: 100,
 	})
 	suite.manager.storageQuotaCache.GetCapabilityRootNode().FindNodeByID(projectID).AddChild(projectPublicStorageNode)
 	storageItems = []*api.QuotaStorageItem{
@@ -315,10 +315,10 @@ func (suite *QuotaManagerSuite) TestUpdateStorageQuota() {
 				ProjectId: projectID,
 			},
 		},
-		AssetType: "data",
-		AssetId:   types.NewUUID().String(),
-		UsageGib:  200,
-		Enforce:   false,
+		AssetType:  "data",
+		AssetId:    types.NewUUID().String(),
+		UsageBytes: 200 * api2.GiB,
+		Enforce:    false,
 	})
 	suite.Nil(err)
 	err = suite.manager.SaveUserStorageQuota(&pb.UserStorageQuota{
@@ -346,10 +346,10 @@ func (suite *QuotaManagerSuite) TestUpdateStorageQuota() {
 				ProjectId: projectID,
 			},
 		},
-		AssetType: "data",
-		AssetId:   types.NewUUID().String(),
-		UsageGib:  20,
-		Enforce:   false,
+		AssetType:  "data",
+		AssetId:    types.NewUUID().String(),
+		UsageBytes: 20 * api2.GiB,
+		Enforce:    false,
 	})
 	suite.NotNil(err)
 	suite.Contains(err.Error(), "insufficient asset storage quota for node")

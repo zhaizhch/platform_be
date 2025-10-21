@@ -46,52 +46,52 @@ func (suite *CacheSuite) TestStorageQuotaCache() {
 	usedNode := node.BuildUsedStorageQuotaNode(api2.PlatformEntityID)
 	// empty used storage detail, should be 0
 	SumUsedStorageQuota(usedNode)
-	suite.Equal(int64(0), usedNode.GetQuota().AssetStorageUsed)
+	suite.Equal(int64(0), usedNode.GetQuota().AssetStorageUsedBytes)
 	// image type used storage detail, should be 100
 	usedNode.GetQuota().AssetStorageDetail["image"] = make(map[types.UUID]int64)
-	usedNode.GetQuota().AssetStorageDetail["image"][types.NewUUID()] = 100
+	usedNode.GetQuota().AssetStorageDetail["image"][types.NewUUID()] = 100 * api2.GiB
 	SumUsedStorageQuota(usedNode)
 	// image 200 and model 100, should be 300
-	suite.Equal(int64(100), usedNode.GetQuota().AssetStorageUsed)
-	usedNode.GetQuota().AssetStorageDetail["image"][types.NewUUID()] = 100
+	suite.Equal(100*api2.GiB, usedNode.GetQuota().AssetStorageUsedBytes)
+	usedNode.GetQuota().AssetStorageDetail["image"][types.NewUUID()] = 100 * api2.GiB
 	usedNode.GetQuota().AssetStorageDetail["model"] = make(map[types.UUID]int64)
-	usedNode.GetQuota().AssetStorageDetail["model"][types.NewUUID()] = 100
+	usedNode.GetQuota().AssetStorageDetail["model"][types.NewUUID()] = 100 * api2.GiB
 	SumUsedStorageQuota(usedNode)
-	suite.Equal(int64(300), usedNode.GetQuota().AssetStorageUsed)
+	suite.Equal(300*api2.GiB, usedNode.GetQuota().AssetStorageUsedBytes)
 }
 
 func (suite *CacheSuite) prepareCapabilityTree() {
 	suite.cache = &StorageQuotaCache{}
 	suite.cache.SetCapabilityRootNode(node.BuildStorageNode(api2.PlatformEntityID, api2.EntityIntPlatform, &node.StorageQuota{
-		AssetStorageQuota:       100,
-		DevelopmentStorageQuota: 100,
+		AssetStorageQuotaGiB:       100,
+		DevelopmentStorageQuotaGiB: 100,
 	}))
 	suite.cache.GetCapabilityRootNode().AddChild(node.BuildStorageNode(node.GetPublicStorageID(api2.PlatformEntityID), api2.EntityIntOrganization, &node.StorageQuota{
-		AssetStorageQuota:       80,
-		DevelopmentStorageQuota: 80,
+		AssetStorageQuotaGiB:       80,
+		DevelopmentStorageQuotaGiB: 80,
 	}))
 
 	suite.cache.GetCapabilityRootNode().AddChild(node.BuildStorageNode(organizationID, api2.EntityIntOrganization, &node.StorageQuota{
-		AssetStorageQuota:       80,
-		DevelopmentStorageQuota: 80,
+		AssetStorageQuotaGiB:       80,
+		DevelopmentStorageQuotaGiB: 80,
 	}))
 	suite.cache.GetCapabilityRootNode().FindNodeByID(organizationID).AddChild(node.BuildStorageNode(node.GetPublicStorageID(organizationID), api2.EntityIntOrganization, &node.StorageQuota{
-		AssetStorageQuota:       50,
-		DevelopmentStorageQuota: 50,
+		AssetStorageQuotaGiB:       50,
+		DevelopmentStorageQuotaGiB: 50,
 	}))
 
 	suite.cache.GetCapabilityRootNode().FindNodeByID(organizationID).AddChild(node.BuildStorageNode(projectID, api2.EntityIntProject, &node.StorageQuota{
-		AssetStorageQuota:       30,
-		DevelopmentStorageQuota: 30,
+		AssetStorageQuotaGiB:       30,
+		DevelopmentStorageQuotaGiB: 30,
 	}))
 	suite.cache.GetCapabilityRootNode().FindNodeByID(projectID).AddChild(node.BuildStorageNode(node.GetPublicStorageID(projectID), api2.EntityIntUser, &node.StorageQuota{
-		AssetStorageQuota:       10,
-		DevelopmentStorageQuota: 10,
+		AssetStorageQuotaGiB:       10,
+		DevelopmentStorageQuotaGiB: 10,
 	}))
 
 	suite.cache.GetCapabilityRootNode().FindNodeByID(projectID).AddChild(node.BuildStorageNode(userStorageID, api2.EntityIntProject, &node.StorageQuota{
-		AssetStorageQuota:       10,
-		DevelopmentStorageQuota: 10,
+		AssetStorageQuotaGiB:       10,
+		DevelopmentStorageQuotaGiB: 10,
 	}))
 }
 
@@ -113,15 +113,15 @@ func (suite *CacheSuite) TestBuildUsedStorageParentNode() {
 	suite.Equal(node.GetUserStorageID(types.MustParseUUID(projectID), 1001), projectUsedNode.GetChildren()[0].GetID())
 	userUsedNode := projectUsedNode.GetChildren()[0]
 	suite.Equal(userStorageID, userUsedNode.GetID())
-	suite.Equal(int64(0), userUsedNode.GetQuota().AssetStorageUsed)
+	suite.Equal(0*api2.GiB, userUsedNode.GetQuota().AssetStorageUsedBytes)
 	userUsedNode.GetQuota().AssetStorageDetail["image"] = make(map[types.UUID]int64)
-	userUsedNode.GetQuota().AssetStorageDetail["image"][types.NewUUID()] = 100
+	userUsedNode.GetQuota().AssetStorageDetail["image"][types.NewUUID()] = 100 * api2.GiB
 	SumUsedStorageQuota(userUsedNode)
-	suite.Equal(int64(100), userUsedNode.GetQuota().AssetStorageUsed)
+	suite.Equal(100*api2.GiB, userUsedNode.GetQuota().AssetStorageUsedBytes)
 	// don't do anything if the user node already exists in the used node tree
 	suite.cache.buildUsedNodeByCapabilityNode(userNode)
 	userUsedNodeNew := suite.cache.usedNode.FindNodeByID(userStorageID)
-	suite.Equal(int64(100), userUsedNodeNew.GetQuota().AssetStorageUsed)
+	suite.Equal(100*api2.GiB, userUsedNodeNew.GetQuota().AssetStorageUsedBytes)
 }
 
 func (suite *CacheSuite) TestPutStorageUsage() {
@@ -136,10 +136,10 @@ func (suite *CacheSuite) TestPutStorageUsage() {
 				ProjectId: projectID,
 			},
 		},
-		AssetType: "data",
-		AssetId:   dataID.String(),
-		UsageGib:  8,
-		Enforce:   false,
+		AssetType:  "data",
+		AssetId:    dataID.String(),
+		UsageBytes: 8 * api2.GiB,
+		Enforce:    false,
 	})
 	suite.Nil(err)
 	// case 2, scale to used 10 GiB, should be ok
@@ -150,10 +150,10 @@ func (suite *CacheSuite) TestPutStorageUsage() {
 				ProjectId: projectID,
 			},
 		},
-		AssetType: "data",
-		AssetId:   dataID.String(),
-		UsageGib:  10,
-		Enforce:   false,
+		AssetType:  "data",
+		AssetId:    dataID.String(),
+		UsageBytes: 10 * api2.GiB,
+		Enforce:    false,
 	})
 	suite.Nil(err)
 	// case 3, used 12 GiB, should be rejected
@@ -164,10 +164,10 @@ func (suite *CacheSuite) TestPutStorageUsage() {
 				ProjectId: projectID,
 			},
 		},
-		AssetType: "data",
-		AssetId:   dataID.String(),
-		UsageGib:  12,
-		Enforce:   false,
+		AssetType:  "data",
+		AssetId:    dataID.String(),
+		UsageBytes: 12 * api2.GiB,
+		Enforce:    false,
 	})
 	suite.NotNil(err)
 	suite.Contains(err.Error(), "insufficient asset storage quota for node")
@@ -179,15 +179,15 @@ func (suite *CacheSuite) TestPutStorageUsage() {
 				ProjectId: projectID,
 			},
 		},
-		AssetType: "data",
-		AssetId:   dataID.String(),
-		UsageGib:  15,
-		Enforce:   true,
+		AssetType:  "data",
+		AssetId:    dataID.String(),
+		UsageBytes: 15 * api2.GiB,
+		Enforce:    true,
 	})
 	suite.Nil(err)
 	usedNode := suite.cache.GetUsedRootNode().FindNodeByID(userStorageID)
 	suite.NotNil(usedNode)
-	suite.Equal(int64(15), usedNode.GetQuota().AssetStorageUsed)
+	suite.Equal(15*api2.GiB, usedNode.GetQuota().AssetStorageUsedBytes)
 	// case 5, used 0 Gib, should be ok and the data in cache should be deleted. usage is 0, the quota is released
 	err = suite.cache.PutUsedStorageQuota(&pbcommon.StorageQuotaUsage{
 		EntityOrUserInfo: &pbcommon.StorageQuotaUsage_UserInfo{
@@ -196,10 +196,10 @@ func (suite *CacheSuite) TestPutStorageUsage() {
 				ProjectId: projectID,
 			},
 		},
-		AssetType: "data",
-		AssetId:   dataID.String(),
-		UsageGib:  0,
-		Enforce:   false,
+		AssetType:  "data",
+		AssetId:    dataID.String(),
+		UsageBytes: 0,
+		Enforce:    false,
 	})
 	suite.Nil(err)
 	usedNode = suite.cache.GetUsedRootNode().FindNodeByID(userStorageID)
@@ -214,10 +214,10 @@ func (suite *CacheSuite) TestPutStorageUsage() {
 				ProjectId: projectID,
 			},
 		},
-		AssetType: "data",
-		AssetId:   dataID.String(),
-		UsageGib:  2,
-		Enforce:   false,
+		AssetType:  "data",
+		AssetId:    dataID.String(),
+		UsageBytes: 2 * api2.GiB,
+		Enforce:    false,
 	})
 	suite.Nil(err)
 	imageID1 := types.NewUUID().String()
@@ -228,10 +228,10 @@ func (suite *CacheSuite) TestPutStorageUsage() {
 				ProjectId: projectID,
 			},
 		},
-		AssetType: "image",
-		AssetId:   imageID1,
-		UsageGib:  1,
-		Enforce:   false,
+		AssetType:  "image",
+		AssetId:    imageID1,
+		UsageBytes: 1 * api2.GiB,
+		Enforce:    false,
 	})
 	suite.Nil(err)
 	imageID2 := types.NewUUID().String()
@@ -242,15 +242,15 @@ func (suite *CacheSuite) TestPutStorageUsage() {
 				ProjectId: projectID,
 			},
 		},
-		AssetType: "image",
-		AssetId:   imageID2,
-		UsageGib:  5,
-		Enforce:   false,
+		AssetType:  "image",
+		AssetId:    imageID2,
+		UsageBytes: 5 * api2.GiB,
+		Enforce:    false,
 	})
 	suite.Nil(err)
 	usedNode = suite.cache.GetUsedRootNode().FindNodeByID(userStorageID)
 	suite.NotNil(usedNode)
-	suite.Equal(int64(8), usedNode.GetQuota().AssetStorageUsed)
+	suite.Equal(8*api2.GiB, usedNode.GetQuota().AssetStorageUsedBytes)
 	// case 7: 如果归还后所占用的存储配额仍然大于他所拥有的存储配额，也允许归还成功。归还不做配额检测
 	err = suite.cache.PutUsedStorageQuota(&pbcommon.StorageQuotaUsage{
 		EntityOrUserInfo: &pbcommon.StorageQuotaUsage_UserInfo{
@@ -259,10 +259,10 @@ func (suite *CacheSuite) TestPutStorageUsage() {
 				ProjectId: projectID,
 			},
 		},
-		AssetType: "data",
-		AssetId:   dataID.String(),
-		UsageGib:  2,
-		Enforce:   false,
+		AssetType:  "data",
+		AssetId:    dataID.String(),
+		UsageBytes: 2 * api2.GiB,
+		Enforce:    false,
 	})
 	suite.Nil(err)
 	err = suite.cache.PutUsedStorageQuota(&pbcommon.StorageQuotaUsage{
@@ -272,10 +272,10 @@ func (suite *CacheSuite) TestPutStorageUsage() {
 				ProjectId: projectID,
 			},
 		},
-		AssetType: "image",
-		AssetId:   imageID1,
-		UsageGib:  11,
-		Enforce:   true,
+		AssetType:  "image",
+		AssetId:    imageID1,
+		UsageBytes: 11 * api2.GiB,
+		Enforce:    true,
 	})
 	suite.Nil(err)
 	err = suite.cache.PutUsedStorageQuota(&pbcommon.StorageQuotaUsage{
@@ -285,10 +285,10 @@ func (suite *CacheSuite) TestPutStorageUsage() {
 				ProjectId: projectID,
 			},
 		},
-		AssetType: "data",
-		AssetId:   dataID.String(),
-		UsageGib:  0,
-		Enforce:   false,
+		AssetType:  "data",
+		AssetId:    dataID.String(),
+		UsageBytes: 0,
+		Enforce:    false,
 	})
 	suite.Nil(err)
 	// case 8. public scenario
@@ -296,10 +296,10 @@ func (suite *CacheSuite) TestPutStorageUsage() {
 		EntityOrUserInfo: &pbcommon.StorageQuotaUsage_EntityId{
 			EntityId: projectID,
 		},
-		AssetType: "data",
-		AssetId:   dataID.String(),
-		UsageGib:  5,
-		Enforce:   false,
+		AssetType:  "data",
+		AssetId:    dataID.String(),
+		UsageBytes: 5 * api2.GiB,
+		Enforce:    false,
 	})
 	suite.Nil(err)
 	// case 9. public scenario, release the data asset storage quota exceed the capability, should be failed
@@ -307,10 +307,10 @@ func (suite *CacheSuite) TestPutStorageUsage() {
 		EntityOrUserInfo: &pbcommon.StorageQuotaUsage_EntityId{
 			EntityId: projectID,
 		},
-		AssetType: "data",
-		AssetId:   types.NewUUID().String(),
-		UsageGib:  6,
-		Enforce:   false,
+		AssetType:  "data",
+		AssetId:    types.NewUUID().String(),
+		UsageBytes: 6 * api2.GiB,
+		Enforce:    false,
 	})
 	suite.NotNil(err)
 	suite.Contains(err.Error(), "insufficient asset storage quota for node")
@@ -319,10 +319,10 @@ func (suite *CacheSuite) TestPutStorageUsage() {
 		EntityOrUserInfo: &pbcommon.StorageQuotaUsage_EntityId{
 			EntityId: projectID,
 		},
-		AssetType: "data",
-		AssetId:   dataID.String(),
-		UsageGib:  0,
-		Enforce:   false,
+		AssetType:  "data",
+		AssetId:    dataID.String(),
+		UsageBytes: 0,
+		Enforce:    false,
 	})
 	suite.Nil(err)
 	// case 11. public scenario, release the data asset storage quota to zero again, should be ok
@@ -330,10 +330,10 @@ func (suite *CacheSuite) TestPutStorageUsage() {
 		EntityOrUserInfo: &pbcommon.StorageQuotaUsage_EntityId{
 			EntityId: projectID,
 		},
-		AssetType: "data",
-		AssetId:   dataID.String(),
-		UsageGib:  0,
-		Enforce:   false,
+		AssetType:  "data",
+		AssetId:    dataID.String(),
+		UsageBytes: 0,
+		Enforce:    false,
 	})
 	suite.Nil(err)
 	// case 12. precheck scenario, used 7 GiB, should be rejected
@@ -344,11 +344,11 @@ func (suite *CacheSuite) TestPutStorageUsage() {
 				ProjectId: projectID,
 			},
 		},
-		AssetType: "image",
-		AssetId:   imageID1,
-		UsageGib:  5,
-		Enforce:   false,
-		Precheck:  true,
+		AssetType:  "image",
+		AssetId:    imageID1,
+		UsageBytes: 5 * api2.GiB,
+		Enforce:    false,
+		Precheck:   true,
 	})
 	suite.Nil(err)
 	// case 13. precheck scenario, used 11 GiB, should be rejected
@@ -359,15 +359,15 @@ func (suite *CacheSuite) TestPutStorageUsage() {
 				ProjectId: projectID,
 			},
 		},
-		AssetType: "image",
-		AssetId:   imageID1,
-		UsageGib:  9,
-		Enforce:   false,
-		Precheck:  true,
+		AssetType:  "image",
+		AssetId:    imageID1,
+		UsageBytes: 9 * api2.GiB,
+		Enforce:    false,
+		Precheck:   true,
 	})
 	suite.NotNil(err)
 	usedStorageQuota := suite.cache.GetUsedRootNode().FindNodeByID(userStorageID)
 	suite.NotNil(usedStorageQuota)
 	// image1 = 11 image2 = 5, total 16
-	suite.Equal(int64(16), usedStorageQuota.GetQuota().AssetStorageUsed)
+	suite.Equal(16*api2.GiB, usedStorageQuota.GetQuota().AssetStorageUsedBytes)
 }

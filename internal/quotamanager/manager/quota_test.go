@@ -188,12 +188,12 @@ func (suite *QuotaManagerSuite) TestCreateQuota() {
 	suite.NotNil(storageNode)
 	suite.Equal(commonapi.EntityStringToIntMap[commonapi.Platform], storageNode.GetEntityIntType())
 	suite.Equal("00000000-0000-0000-0000-000000000001", storageNode.GetID())
-	suite.Equal(int64(500), storageNode.GetQuota().DevelopmentStorageQuota)
-	suite.Equal(int64(2000), storageNode.GetQuota().AssetStorageQuota)
+	suite.Equal(int64(500), storageNode.GetQuota().DevelopmentStorageQuotaGiB)
+	suite.Equal(int64(2000), storageNode.GetQuota().AssetStorageQuotaGiB)
 	publicStorageNode := storageNode.FindNodeByID(node2.GetPublicStorageID("00000000-0000-0000-0000-000000000001"))
 	suite.NotNil(publicStorageNode)
-	suite.Equal(int64(0), publicStorageNode.GetQuota().DevelopmentStorageQuota)
-	suite.Equal(int64(0), publicStorageNode.GetQuota().AssetStorageQuota)
+	suite.Equal(int64(0), publicStorageNode.GetQuota().DevelopmentStorageQuotaGiB)
+	suite.Equal(int64(0), publicStorageNode.GetQuota().AssetStorageQuotaGiB)
 	// create organization quota
 	_, err = suite.manager.CreateQuota(context.Background(), &pbcenter.CreateQuotaRequest{
 		Header: &pbcommon.Header{
@@ -421,7 +421,7 @@ func (suite *QuotaManagerSuite) TestPutJobQuota() {
 	userID := int64(1001)
 	entityID := node2.GetUserStorageID(projectID, userID)
 	storageNode := node2.BuildStorageNode(entityID, commonapi.EntityIntUser, &node2.StorageQuota{
-		AssetStorageQuota: 200,
+		AssetStorageQuotaGiB: 200,
 	})
 	if suite.manager.storageQuotaCache.GetCapabilityRootNode() != nil {
 		suite.manager.storageQuotaCache.GetCapabilityRootNode().AddChild(storageNode)
@@ -485,11 +485,11 @@ func (suite *QuotaManagerSuite) TestPutJobQuota() {
 					ProjectId: projectID.String(),
 				},
 			},
-			AssetType: "data",
-			AssetId:   types.NewUUID().String(),
-			UsageGib:  100,
-			Enforce:   false,
-			Precheck:  false,
+			AssetType:  "data",
+			AssetId:    types.NewUUID().String(),
+			UsageBytes: 100 * commonapi.GiB,
+			Enforce:    false,
+			Precheck:   false,
 		},
 		QueueId:  queueID3.String(),
 		JobId:    types.NewUUID().String(),
@@ -536,7 +536,7 @@ func (suite *QuotaManagerSuite) TestPutJobQuota() {
 	// test computing quota is enough but storage quota is not enough, storage quota scale from 100 to 300, but only have 200
 	newJob3 := proto.Clone(job3).(*pbcommon.JobQuotaRequestDetail)
 	newJob3.QuotaItems[0].Replica = 2
-	newJob3.StorageQuotaUsages.UsageGib = 300
+	newJob3.StorageQuotaUsages.UsageBytes = 300 * commonapi.GiB
 	reply, err = suite.manager.PutJobQuota(context.Background(), &pb.JobQuotaRequest{
 		JobQuotaDetailList: []*pbcommon.JobQuotaRequestDetail{
 			newJob3,
@@ -554,7 +554,7 @@ func (suite *QuotaManagerSuite) TestPutJobQuota() {
 	job5 := proto.Clone(job3).(*pbcommon.JobQuotaRequestDetail)
 	job5.JobId = types.NewUUID().String()
 	job5.QuotaItems[0].Replica = 2
-	job5.StorageQuotaUsages.UsageGib = 300
+	job5.StorageQuotaUsages.UsageBytes = 300 * commonapi.GiB
 	reply, err = suite.manager.PutJobQuota(context.Background(), &pb.JobQuotaRequest{
 		JobQuotaDetailList: []*pbcommon.JobQuotaRequestDetail{
 			job5,
