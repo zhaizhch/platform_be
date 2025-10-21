@@ -8,6 +8,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/convert"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/domain"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/jmutil"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/repo"
 	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	internalpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/jobmanager"
@@ -130,7 +131,10 @@ func (s *JobManagerService) GetJob(ctx context.Context, req *pb.GetJobRequest) (
 
 // GetPodLog implements jobmanager.JobManagerServiceServer.
 func (s *JobManagerService) GetPodLog(ctx context.Context, req *pb.GetPodLogRequest) (*pb.GetPodLogResponse, error) {
-	// todo: 解析Header，校验&traceID
+	if err := jmutil.CheckViewPodAuth(ctx, req.Header, s.db); err != nil {
+		zap.S().Errorf("GetPodLog %s failed: %v", req.Name, err)
+		return nil, err
+	}
 
 	resp, err := s.internalJMClient.GetPodLog(ctx, req)
 	if err != nil {
@@ -174,7 +178,10 @@ func buildPagingInfo(pagingReq *commonpb.PagingRequest, total *int64) *commonpb.
 
 // ListPods implements jobmanager.JobManagerServiceServer.
 func (s *JobManagerService) ListPods(ctx context.Context, req *pb.ListPodsRequest) (*pb.ListPodsResponse, error) {
-	// todo: 解析Header，鉴权&traceID
+	if err := jmutil.CheckViewPodAuth(ctx, req.Header, s.db); err != nil {
+		zap.S().Errorf("ListPods failed: %v", err)
+		return nil, err
+	}
 
 	pods, total, err := repo.PodRepo.ListPods(ctx, s.db, req)
 	if err != nil {

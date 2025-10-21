@@ -155,6 +155,62 @@ func (op *JobOperation) Requeue() {
 	op.bindingQueue.Add(op)
 }
 
+// TransitableToStart 可转移到Start操作
+// 当前操作作为任务的latestOp时，下一个操作是否可以为Start操作
+func (op *JobOperation) TransitableToStart() bool {
+	return op.Spec.Type == OperationTypeEmpty
+}
+
+// TransitableToScale 可转移到Scale操作
+// 当前操作作为任务的latestOp时，下一个操作是否可以为Scale操作
+func (op *JobOperation) TransitableToScale() bool {
+	// start完成 或 scale
+	return (op.Spec.Type == OperationTypeStart &&
+		op.Status.Phase == OperationPhaseSucceeded) ||
+		op.Spec.Type == OperationTypeScale
+}
+
+// TransitableToStop 可转移到Stop操作
+// 当前操作作为任务的latestOp时，下一个操作是否可以为Stop操作
+func (op *JobOperation) TransitableToStop() bool {
+	// start 或 scale
+	return op.Spec.Type == OperationTypeStart ||
+		op.Spec.Type == OperationTypeScale
+}
+
+// TransitableToSucceed 可转移到Succeed操作
+// 当前操作作为任务的latestOp时，下一个操作是否可以为Succeed操作
+func (op *JobOperation) TransitableToSucceed() bool {
+	// start 或 scale
+	return op.Spec.Type == OperationTypeStart ||
+		op.Spec.Type == OperationTypeScale
+}
+
+// TransitableToFail 可转移到Fail操作
+// 当前操作作为任务的latestOp时，下一个操作是否可以为Fail操作
+func (op *JobOperation) TransitableToFail() bool {
+	// start 或 scale
+	return op.Spec.Type == OperationTypeStart ||
+		op.Spec.Type == OperationTypeScale
+}
+
+// TransitableToDelete 可转移到Delete操作
+// 当前操作作为任务的latestOp时，下一个操作是否可以为Delete操作
+func (op *JobOperation) TransitableToDelete() bool {
+	// stop/succeed/fail完成
+	return (op.Spec.Type == OperationTypeStop ||
+		op.Spec.Type == OperationTypeSucceed ||
+		op.Spec.Type == OperationTypeFail) &&
+		op.Status.Phase == OperationPhaseSucceeded
+}
+
+// TransitableToStopAndDelete 可转移到StopAndDelete操作
+// 当前操作作为任务的latestOp时，下一个操作是否可以为StopAndDelete操作
+func (op *JobOperation) TransitableToStopAndDelete() bool {
+	// StopAndDelete是个强制删除的操作，所有其他类型的操作都可以转移到此，不重复操作即可
+	return op.Spec.Type != OperationTypeStopAndDelete
+}
+
 // NewOperation create op
 func NewOperation(spec *OperationSpec, job *Job) *JobOperation {
 	op := &JobOperation{

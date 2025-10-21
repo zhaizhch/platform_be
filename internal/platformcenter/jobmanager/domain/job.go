@@ -186,18 +186,11 @@ func (job *Job) Scalable() bool {
 	return false
 }
 
-func (job *Job) latestOpType() OperationType {
+func (job *Job) latestOp() *JobOperation {
 	if job.Status.LatestOp == nil {
-		return OperationTypeEmpty
+		return &JobOperation{Spec: OperationSpec{Type: OperationTypeEmpty}}
 	}
-	return job.Status.LatestOp.Spec.Type
-}
-
-func (job *Job) latestOpPhase() OperationPhase {
-	if job.Status.LatestOp == nil {
-		return OperationPhaseUnknwon
-	}
-	return job.Status.LatestOp.Status.Phase
+	return job.Status.LatestOp
 }
 
 // ErrInvalidJobTransition 非法任务状态转移错误
@@ -210,39 +203,23 @@ var ErrInvalidJobTransition = errors.New("invalid job transition")
 // scale操作 -> scale, stop, succeed, fail操作
 // stop, succeed, fail操作
 func (job *Job) Transitable(newOp *JobOperation) bool {
-	oldOpType := job.latestOpType()
-	oldOpPhase := job.latestOpPhase()
-	newOpType := newOp.Spec.Type
+	op := job.latestOp()
 
-	switch newOpType {
+	switch newOp.Spec.Type {
 	case OperationTypeStart:
-		return oldOpType == OperationTypeEmpty
+		return op.TransitableToStart()
 	case OperationTypeScale:
-		// start完成 或 scale
-		return (oldOpType == OperationTypeStart &&
-			oldOpPhase == OperationPhaseSucceeded) ||
-			oldOpType == OperationTypeScale
+		return op.TransitableToScale()
 	case OperationTypeStop:
-		// start 或 scale
-		return oldOpType == OperationTypeStart ||
-			oldOpType == OperationTypeScale
+		return op.TransitableToStop()
 	case OperationTypeSucceed:
-		// start 或 scale
-		return oldOpType == OperationTypeStart ||
-			oldOpType == OperationTypeScale
+		return op.TransitableToSucceed()
 	case OperationTypeFail:
-		// start 或 scale
-		return oldOpType == OperationTypeStart ||
-			oldOpType == OperationTypeScale
+		return op.TransitableToFail()
 	case OperationTypeDelete:
-		// stop/succeed/fail完成
-		return (oldOpType == OperationTypeStop ||
-			oldOpType == OperationTypeSucceed ||
-			oldOpType == OperationTypeFail) &&
-			oldOpPhase == OperationPhaseSucceeded
+		return op.TransitableToDelete()
 	case OperationTypeStopAndDelete:
-		// 不重复操作即可
-		return oldOpType != OperationTypeStopAndDelete
+		return op.TransitableToStopAndDelete()
 	default:
 		panic("invalid new latestOp type")
 	}

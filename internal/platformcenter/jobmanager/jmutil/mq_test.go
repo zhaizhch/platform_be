@@ -17,9 +17,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/wait"
 )
 
-var (
-	ctx context.Context
-)
+var ctx context.Context
 
 // 全局初始化
 func TestMain(m *testing.M) {
