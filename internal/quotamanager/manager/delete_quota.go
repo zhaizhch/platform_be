@@ -106,23 +106,69 @@ func (m *InternalQuotaManager) deleteStorageQuota(request *pb.DeleteQuotaRequest
 	if !request.DeleteStorageQuota || request.EntityType == commonapi.Queue {
 		return
 	}
-	var nodeID string
-	var entityID string
 	if request.EntityType == commonapi.User {
-		nodeID = node.GetUserStorageID(types.MustParseUUID(request.GetUserInfo().GetProjectId()),
-			request.GetUserInfo().GetUserId())
-		entityID = strconv.FormatInt(request.GetUserInfo().GetUserId(), 10)
+		projectID := types.MustParseUUIDContainEmptyStr(request.GetUserInfo().GetProjectId())
+		organizationID := types.MustParseUUIDContainEmptyStr(request.GetUserInfo().GetOrganizationId())
+		// 根据条件查询相关的用户存储，有可能是删除平台下、组织下、项目下的某个用户
+		userStorageItems, err := m.accessor.ListStorageQuotas(m.db, &dbmodel.StorageQuotaQueryParam{
+			UserID: request.GetUserInfo().GetUserId(),
+			BaseQueryParams: dbmodel.BaseQueryParams{
+				OrganizationID: organizationID,
+				ProjectID:      projectID,
+				EntityType:     commonapi.User,
+			},
+		})
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			logger.Errorf("ListStorageQuotas failed when delete user, err: %v", err)
+		}
+		for _, item := range userStorageItems {
+			// 每个用户都会有development storage 和asset storage，只处理一个就可以
+			if item.StorageQuotaType == api.StorageQuotaTypeDevelopment {
+				continue
+			}
+			m.deleteStorageQuotaByNodeID(commonapi.User, "", item.OrganizationID.String(),
+				item.ProjectID.String(), item.UserID, logger)
+		}
 	} else {
-		nodeID = request.GetEntityId()
-		entityID = request.GetEntityId()
+		entityID := request.GetEntityId()
+		var organizationID, projectID string
+		switch request.EntityType {
+		case commonapi.Organization:
+			organizationID = request.GetEntityId()
+		case commonapi.Project:
+			organizationID = request.OrganizationId
+			projectID = request.GetEntityId()
+		}
+		m.deleteStorageQuotaByNodeID(request.EntityType, entityID, organizationID, projectID, 0, logger)
 	}
+}
+
+// 根据相关参数删除存储相关的数据库、文件系统文件夹、内存
+// 如果entityType为User，则不用填写entityID，如果不是，则不用填userID
+func (m *InternalQuotaManager) deleteStorageQuotaByNodeID(entityType,
+	entityID string,
+	organizationID string,
+	projectID string,
+	userID int64,
+	logger *zap.SugaredLogger,
+) {
+	var nodeID string
 	retryhandler.AddReq(retryhandler.Apply(func() error {
+		// 0. prepare data
+		if entityType == commonapi.User {
+			nodeID = node.GetUserStorageID(types.MustParseUUID(projectID), userID)
+			entityID = strconv.FormatInt(userID, 10)
+		} else {
+			nodeID = entityID
+		}
 		// 1 数据库操作
 		// 删除quota-storage-item
 		err := m.accessor.DeleteStorageQuotas(m.db, &dbmodel.StorageQuotaQueryParam{
 			BaseQueryParams: dbmodel.BaseQueryParams{
-				EntityType:  request.EntityType,
-				EntityIDStr: entityID,
+				EntityType:     entityType,
+				EntityIDStr:    entityID,
+				ProjectID:      types.MustParseUUIDContainEmptyStr(projectID),
+				OrganizationID: types.MustParseUUIDContainEmptyStr(organizationID),
 			},
 		})
 		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
@@ -130,22 +176,10 @@ func (m *InternalQuotaManager) deleteStorageQuota(request *pb.DeleteQuotaRequest
 			return err
 		}
 		// 2 文件系统操作，如果传入项目的相关信息，则认为项目的整个目录都给删除，包括公共目录、项目下所有用户的目录。以此类推
-		var organizationID, projectID string
-		var userID int64
-		switch request.EntityType {
-		case commonapi.Organization:
-			organizationID = request.GetEntityId()
-		case commonapi.Project:
-			organizationID = request.OrganizationId
-			projectID = request.GetEntityId()
-		case commonapi.User:
-			organizationID = request.OrganizationId
-			projectID = request.GetUserInfo().GetProjectId()
-			userID = request.GetUserInfo().GetUserId()
-		}
 		err = m.fileSystem.RemoveDirectory(
 			hierarchy.GenerateDirectoryPath(api.StorageQuotaTypeDevelopment, organizationID, projectID, userID))
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			logger.Errorf("DeleteStorageQuota failed, directory, err: %v", err)
 			return err
 		}
 		// 3 cache操作

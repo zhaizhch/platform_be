@@ -116,6 +116,13 @@ message ListStorageQuotaResponse{ // 查询用户存储配额响应
   map<int64, UserStorageQuota> storage_quota_map = 1;// 用户存储配额映射，key为用户ID，value为用户存储配额信息
 }
 
+// 如果项目ID不为空，则删除该项目下的用户，否则如果组织ID不为空，则删除组织下的用户，如果都为空，则删除平台下的用户。
+message DeleteUserStorageInfo{// AI资产存储的用户信息，包括用户ID和项目ID等信息
+  int64 user_id = 1 [(validate.rules).int64 = {gt : 1}]; // 用户ID
+  string project_id = 2 [(validate.rules).string = {uuid: true, ignore_empty: true}]; // 项目ID
+  string organization_id = 3[(validate.rules).string = {uuid: true, ignore_empty: true}]; // 组织ID
+}
+
 message DeleteQuotaRequest{ // 删除配额请求
   aipilot.v2.common.Header header= 1;
 
@@ -124,7 +131,7 @@ message DeleteQuotaRequest{ // 删除配额请求
   //用户info 或 entityID。用户存储配额就传入用户数据，平台组织项目队列就填entityID
   oneof entity_or_user_info {
     string entity_id = 11[(validate.rules).string = {uuid: true, ignore_empty: false}]; // 实体id;
-    aipilot.v2.common.UserStorageInfo user_info = 12;
+    DeleteUserStorageInfo user_info = 12;
   }
   string entity_type = 13[ (validate.rules).string = {in : [ "platform", "organization", "project", "queue", "user" ]} ];
   string organization_id = 14 [(validate.rules).string = {uuid: true, ignore_empty: true}]; // 组织ID

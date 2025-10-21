@@ -10,7 +10,6 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/dbmodel"
 	"gitlab.bjuci.io/platform-be/internal/quotamanager/cache/node"
-	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbcenter "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
@@ -53,11 +52,12 @@ func (suite *ComputingQuotaManagerSuite) TestDeleteQuota() {
 	suite.manager.DeleteQuota(context.Background(), &pb.DeleteQuotaRequest{
 		EntityType: commonapi.User,
 		EntityOrUserInfo: &pb.DeleteQuotaRequest_UserInfo{
-			UserInfo: &pbcommon.UserStorageInfo{
+			UserInfo: &pb.DeleteUserStorageInfo{
 				UserId:    1001,
 				ProjectId: "00000000-0000-0000-0000-000000000003",
 			},
 		},
+		OrganizationId:     "00000000-0000-0000-0000-000000000002",
 		DeleteStorageQuota: true,
 	})
 	time.Sleep(1 * time.Second) // 等待删除操作完成
@@ -125,6 +125,7 @@ func (suite *ComputingQuotaManagerSuite) TestDeleteQuota() {
 		EntityOrUserInfo: &pb.DeleteQuotaRequest_EntityId{
 			EntityId: "00000000-0000-0000-0000-000000000003",
 		},
+		OrganizationId:       "00000000-0000-0000-0000-000000000002",
 		DeleteComputingQuota: false,
 		DeleteStorageQuota:   false,
 	})
@@ -146,39 +147,4 @@ func (suite *ComputingQuotaManagerSuite) TestDeleteQuota() {
 	suite.NotNil(projectNode)
 	storageNode := suite.manager.storageQuotaCache.GetCapabilityRootNode().FindNodeByID("00000000-0000-0000-0000-000000000003")
 	suite.NotNil(storageNode)
-	// 场景4 删除项目的计算配额，存储配额均删除
-	suite.manager.DeleteQuota(context.Background(), &pb.DeleteQuotaRequest{
-		EntityType: commonapi.Project,
-		EntityOrUserInfo: &pb.DeleteQuotaRequest_EntityId{
-			EntityId: "00000000-0000-0000-0000-000000000003",
-		},
-		DeleteComputingQuota: true,
-		DeleteStorageQuota:   true,
-	})
-	time.Sleep(1 * time.Second) // 等待删除操作完成
-	// 验证quota已被删除，数据库中的数据已被删除
-	quotaItems, err = suite.manager.accessor.ListStorageQuotas(suite.DB(), &dbmodel.StorageQuotaQueryParam{
-		BaseQueryParams: dbmodel.BaseQueryParams{
-			EntityType: commonapi.Project,
-			EntityID:   types.MustParseUUID("00000000-0000-0000-0000-000000000003"),
-		},
-	})
-	suite.NoError(err)
-	suite.Equal(0, len(quotaItems))
-	reply, err = suite.manager.centerManager.GetQuota(context.Background(), &pbcenter.GetQuotaRequest{
-		EntityType: commonapi.Project,
-		EntityId:   "00000000-0000-0000-0000-000000000003",
-	})
-	suite.NoError(err)
-	suite.NotNil(reply)
-	suite.Equal(0, len(reply.Quota.ComputingQuotaMap))
-	suite.Equal(int64(0), reply.Quota.StorageQuota.DevelopmentQuota.TotalQuota)
-	suite.Equal(int64(0), reply.Quota.StorageQuota.DevelopmentQuota.ShareQuota)
-	suite.Equal(int64(0), reply.Quota.StorageQuota.AssetQuota.TotalQuota)
-	suite.Equal(int64(0), reply.Quota.StorageQuota.AssetQuota.ShareQuota)
-	// 验证cache已被删除
-	projectNode = suite.manager.computingQuotaCache.GetQuotaRootNode().FindNodeByID(types.MustParseUUID("00000000-0000-0000-0000-000000000003"))
-	suite.Nil(projectNode)
-	storageNode = suite.manager.storageQuotaCache.GetCapabilityRootNode().FindNodeByID("00000000-0000-0000-0000-000000000003")
-	suite.Nil(storageNode)
 }

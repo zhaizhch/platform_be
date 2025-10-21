@@ -433,7 +433,7 @@ class TestQuotaGrpcManager:
 
         # delete quota
         delete_request = quota_manager_pb2.DeleteQuotaRequest(
-            user_info=quota_meta_pb2.UserStorageInfo(
+            user_info=quota_manager_pb2.DeleteUserStorageInfo(
                 user_id=5,
                 project_id=project_id,
             ),
@@ -449,6 +449,47 @@ class TestQuotaGrpcManager:
         time.sleep(2)
         response = grpc_client.ListUserStorageQuota(request)
         assert len(response.storage_quota_map) == 0
+
+        # 删除组织下的用户
+        request1 = quota_manager_pb2.ListStorageQuotaRequest(
+            user_storage_info_list=[
+                quota_meta_pb2.UserStorageInfo(
+                    user_id=10,
+                    project_id="1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7",
+                ),
+            ]
+        )
+        response = grpc_client.ListUserStorageQuota(request1)
+        assert len(response.storage_quota_map) == 1
+        request2 = quota_manager_pb2.ListStorageQuotaRequest(
+            user_storage_info_list=[
+                quota_meta_pb2.UserStorageInfo(
+                    user_id=10,
+                    project_id="a1b2c3d4-e5f6-4789-b0c1-d2e3f4a5b6c7",
+                ),
+            ]
+        )
+        response = grpc_client.ListUserStorageQuota(request2)
+        assert len(response.storage_quota_map) == 1
+
+
+        delete_request = quota_manager_pb2.DeleteQuotaRequest(
+            user_info=quota_manager_pb2.DeleteUserStorageInfo(
+                user_id=10,
+                organization_id="f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6",
+            ),
+            entity_type = "user",
+            delete_computing_quota = True,
+            delete_storage_quota = True,
+        )
+        response = grpc_client.DeleteQuota(delete_request)
+        assert type(response).__name__ == 'Empty', str(response)
+        time.sleep(2)
+        response = grpc_client.ListUserStorageQuota(request1)
+        assert len(response.storage_quota_map) == 0
+        response = grpc_client.ListUserStorageQuota(request2)
+        assert len(response.storage_quota_map) == 0
+
 
         # list quota tree
         list_request = quota_center_pb2.GetQuotaRequest()
