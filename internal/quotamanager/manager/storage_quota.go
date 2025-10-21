@@ -237,7 +237,7 @@ func (m *InternalQuotaManager) updateStorageQuotaInDB(entityType string,
 		// get storage quota list by entityID
 		storageQuotaList, err := m.accessor.ListStorageQuotas(tx, &dbmodel.StorageQuotaQueryParam{
 			BaseQueryParams: dbmodel.BaseQueryParams{
-				EntityType:  commonapi.EntityType(entityType),
+				EntityType:  entityType,
 				EntityIDStr: entityID,
 			},
 		})
@@ -249,13 +249,13 @@ func (m *InternalQuotaManager) updateStorageQuotaInDB(entityType string,
 		// update storage quota items
 		for _, storageQuota := range storageQuotaList {
 			switch storageQuota.StorageQuotaType {
-			case string(api.StorageQuotaTypeDevelopment):
+			case api.StorageQuotaTypeDevelopment:
 				storageQuota.StorageQuotaGiB = storageQuotaInfo.DevelopmentQuota.TotalQuota
-			case string(api.StorageQuotaTypeAsset):
+			case api.StorageQuotaTypeAsset:
 				storageQuota.StorageQuotaGiB = storageQuotaInfo.AssetQuota.TotalQuota
-			case string(api.StorageQuotaTypeDevelopmentShare):
+			case api.StorageQuotaTypeDevelopmentShare:
 				storageQuota.StorageQuotaGiB = storageQuotaInfo.DevelopmentQuota.ShareQuota
-			case string(api.StorageQuotaTypeAssetShare):
+			case api.StorageQuotaTypeAssetShare:
 				storageQuota.StorageQuotaGiB = storageQuotaInfo.AssetQuota.ShareQuota
 			}
 		}
@@ -330,7 +330,7 @@ func (m *InternalQuotaManager) SaveUserStorageQuota(request *pbcenter.UserStorag
 	// rollback
 	defer m.handleUserStorageQuotaRollback(err, path, originalDevelopmentQuota)
 	currentNode := parentNode.FindNodeByID(userID)
-	if currentNode == nil {
+	if currentNode == nil { //nolint // complexity
 		// first create user's storage quota in db
 		// 4.1 create directory in filesystem
 		if err := m.createUserDirectoryWithQuota(path, request.DevelopmentStorageQuotaGib, true); err != nil {
@@ -343,18 +343,18 @@ func (m *InternalQuotaManager) SaveUserStorageQuota(request *pbcenter.UserStorag
 				ProjectID:        types.MustParseUUID(request.ProjectId),
 				UserID:           request.UserId,
 				StorageQuotaGiB:  request.AssetStorageQuotaGib,
-				OwnerType:        string(commonapi.User),
+				OwnerType:        commonapi.User,
 				OwnerID:          strconv.FormatInt(request.UserId, 10),
-				StorageQuotaType: string(api.StorageQuotaTypeAsset),
+				StorageQuotaType: api.StorageQuotaTypeAsset,
 			},
 			{
 				OrganizationID:   types.MustParseUUID(request.OrganizationId),
 				ProjectID:        types.MustParseUUID(request.ProjectId),
 				UserID:           request.UserId,
 				StorageQuotaGiB:  request.DevelopmentStorageQuotaGib,
-				OwnerType:        string(commonapi.User),
+				OwnerType:        commonapi.User,
 				OwnerID:          strconv.FormatInt(request.UserId, 10),
-				StorageQuotaType: string(api.StorageQuotaTypeDevelopment),
+				StorageQuotaType: api.StorageQuotaTypeDevelopment,
 			},
 		}
 		if err = m.accessor.SaveStorageQuotas(m.db, userStorageQuotaList); err != nil {

@@ -95,7 +95,7 @@ func (m *InternalQuotaManager) checkParentQuota(
 ) error {
 	// parent's available quota + original quota >= new quota
 	// if entityType is platform, skip this step. platform don't have parent
-	if entityType == string(api2.Platform) {
+	if entityType == api2.Platform {
 		return nil
 	}
 	// compare
@@ -111,7 +111,7 @@ func (m *InternalQuotaManager) checkChildrenUsedQuota(
 	entityType string,
 ) error {
 	// if entityType is queue, need to consider active job's used quota
-	if entityType == string(api2.Queue) {
+	if entityType == api2.Queue {
 		capabilityQuota := newQuota.SumGuaranteedAndNonGuaranteedQuota()
 		jobRealUsedQuota := childUsedQuota.SumGuaranteedAndNonGuaranteedQuota()
 

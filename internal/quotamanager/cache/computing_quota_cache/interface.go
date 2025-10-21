@@ -1,4 +1,5 @@
-package computing_quota_cache
+// Package computingquotacache computing quota related cache
+package computingquotacache
 
 import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
@@ -10,6 +11,7 @@ import (
 	"gorm.io/gorm"
 )
 
+// Cache computing quota cache interface
 type Cache interface {
 	// Initialize DB
 	Initialize(db *gorm.DB, accessor dbmodel.QuotaAccessor)

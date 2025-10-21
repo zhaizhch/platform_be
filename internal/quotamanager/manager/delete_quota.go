@@ -36,7 +36,7 @@ func (m *InternalQuotaManager) DeleteQuota(ctx context.Context, request *pb.Dele
 }
 
 func (m *InternalQuotaManager) deleteComputingQuota(request *pb.DeleteQuotaRequest, logger *zap.SugaredLogger) {
-	if !request.DeleteComputingQuota || request.EntityType == string(commonapi.User) {
+	if !request.DeleteComputingQuota || request.EntityType == commonapi.User {
 		return
 	}
 	retryhandler.AddReq(retryhandler.Apply(func() error {
@@ -89,7 +89,7 @@ func (m *InternalQuotaManager) deleteComputingQuota(request *pb.DeleteQuotaReque
 			defer computingNode.UnlockNodeAndRelatives()
 			computingNode.GetParent().RemoveChild(computingNode)
 		}
-		if request.EntityType == string(commonapi.Queue) {
+		if request.EntityType == commonapi.Queue {
 			// 删除totalQuota和usedQuota
 			m.computingQuotaCache.DeleteQuotaByID(types.MustParseUUID(quotaID))
 		}
@@ -103,12 +103,12 @@ func (m *InternalQuotaManager) deleteComputingQuota(request *pb.DeleteQuotaReque
 
 func (m *InternalQuotaManager) deleteStorageQuota(request *pb.DeleteQuotaRequest, logger *zap.SugaredLogger) {
 	// 队列没有存储配额
-	if !request.DeleteStorageQuota || request.EntityType == string(commonapi.Queue) {
+	if !request.DeleteStorageQuota || request.EntityType == commonapi.Queue {
 		return
 	}
 	var nodeID string
 	var entityID string
-	if request.EntityType == string(commonapi.User) {
+	if request.EntityType == commonapi.User {
 		nodeID = node.GetUserStorageID(types.MustParseUUID(request.GetUserInfo().GetProjectId()),
 			request.GetUserInfo().GetUserId())
 		entityID = strconv.FormatInt(request.GetUserInfo().GetUserId(), 10)
@@ -121,7 +121,7 @@ func (m *InternalQuotaManager) deleteStorageQuota(request *pb.DeleteQuotaRequest
 		// 删除quota-storage-item
 		err := m.accessor.DeleteStorageQuotas(m.db, &dbmodel.StorageQuotaQueryParam{
 			BaseQueryParams: dbmodel.BaseQueryParams{
-				EntityType:  commonapi.EntityType(request.EntityType),
+				EntityType:  request.EntityType,
 				EntityIDStr: entityID,
 			},
 		})
@@ -133,12 +133,12 @@ func (m *InternalQuotaManager) deleteStorageQuota(request *pb.DeleteQuotaRequest
 		var organizationID, projectID string
 		var userID int64
 		switch request.EntityType {
-		case string(commonapi.Organization):
+		case commonapi.Organization:
 			organizationID = request.GetEntityId()
-		case string(commonapi.Project):
+		case commonapi.Project:
 			organizationID = request.OrganizationId
 			projectID = request.GetEntityId()
-		case string(commonapi.User):
+		case commonapi.User:
 			organizationID = request.OrganizationId
 			projectID = request.GetUserInfo().GetProjectId()
 			userID = request.GetUserInfo().GetUserId()

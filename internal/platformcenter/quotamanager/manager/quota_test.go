@@ -175,17 +175,17 @@ func (suite *QuotaManagerSuite) prepareData() {
 		{
 			OrganizationID:   organizationID,
 			StorageQuotaGiB:  500,
-			OwnerType:        string(api2.Organization),
+			OwnerType:        api2.Organization,
 			OwnerID:          organizationID.String(),
-			StorageQuotaType: string(api.StorageQuotaTypeDevelopment),
+			StorageQuotaType: api.StorageQuotaTypeDevelopment,
 			CreatorID:        0,
 		},
 		{
 			OrganizationID:   organizationID,
 			StorageQuotaGiB:  200,
-			OwnerType:        string(api2.Organization),
+			OwnerType:        api2.Organization,
 			OwnerID:          organizationID.String(),
-			StorageQuotaType: string(api.StorageQuotaTypeDevelopmentShare),
+			StorageQuotaType: api.StorageQuotaTypeDevelopmentShare,
 			CreatorID:        0,
 		},
 		// project1 storage quota
@@ -193,18 +193,18 @@ func (suite *QuotaManagerSuite) prepareData() {
 			OrganizationID:   organizationID,
 			ProjectID:        project1ID,
 			StorageQuotaGiB:  100,
-			OwnerType:        string(api2.Project),
+			OwnerType:        api2.Project,
 			OwnerID:          project1ID.String(),
-			StorageQuotaType: string(api.StorageQuotaTypeDevelopment),
+			StorageQuotaType: api.StorageQuotaTypeDevelopment,
 			CreatorID:        0,
 		},
 		{
 			OrganizationID:   organizationID,
 			ProjectID:        project1ID,
 			StorageQuotaGiB:  50,
-			OwnerType:        string(api2.Project),
+			OwnerType:        api2.Project,
 			OwnerID:          project1ID.String(),
-			StorageQuotaType: string(api.StorageQuotaTypeDevelopmentShare),
+			StorageQuotaType: api.StorageQuotaTypeDevelopmentShare,
 			CreatorID:        0,
 		},
 		// project2 storage quota
@@ -212,18 +212,18 @@ func (suite *QuotaManagerSuite) prepareData() {
 			OrganizationID:   organizationID,
 			ProjectID:        project2ID,
 			StorageQuotaGiB:  96,
-			OwnerType:        string(api2.Project),
+			OwnerType:        api2.Project,
 			OwnerID:          project2ID.String(),
-			StorageQuotaType: string(api.StorageQuotaTypeDevelopment),
+			StorageQuotaType: api.StorageQuotaTypeDevelopment,
 			CreatorID:        0,
 		},
 		{
 			OrganizationID:   organizationID,
 			ProjectID:        project2ID,
 			StorageQuotaGiB:  38,
-			OwnerType:        string(api2.Project),
+			OwnerType:        api2.Project,
 			OwnerID:          project2ID.String(),
-			StorageQuotaType: string(api.StorageQuotaTypeDevelopmentShare),
+			StorageQuotaType: api.StorageQuotaTypeDevelopmentShare,
 			CreatorID:        0,
 		},
 	}
@@ -236,7 +236,7 @@ func (suite *QuotaManagerSuite) TestGetQuota() {
 
 	// 测试场景1：查询组织的配额详情
 	res, err := suite.manager.GetQuota(context.Background(), &pb.GetQuotaRequest{
-		EntityType: string(api2.Organization),
+		EntityType: api2.Organization,
 		EntityId:   organizationID.String(),
 	})
 	suite.Nil(err)

@@ -1,7 +1,9 @@
+// Package api of quota
 package api
 
 import "gitlab.bjuci.io/platform-be/internal/common/types"
 
+// PhysicalMachine related db struct
 type PhysicalMachine struct {
 	types.BaseModel
 	ClusterID               types.UUID `gorm:"column:cluster_id"                json:"cluster_id"`
@@ -21,10 +23,12 @@ type PhysicalMachine struct {
 	Vendor                  string     `gorm:"column:vendor"                    json:"vendor"`
 }
 
+// TableName func
 func (pm *PhysicalMachine) TableName() string {
 	return "physical_machine"
 }
 
+// QuotaPackage related db struct
 type QuotaPackage struct {
 	types.BaseModel
 	PackageModel     string `gorm:"column:package_model"     json:"package_model"`
@@ -35,6 +39,7 @@ type QuotaPackage struct {
 	CreatorID        int64  `gorm:"column:creator_id"        json:"creator_id"`
 }
 
+// TableName func
 func (qp *QuotaPackage) TableName() string {
 	return "quota_package"
 }

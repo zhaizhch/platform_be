@@ -1,3 +1,4 @@
+// Package dbmodel db related code of quota
 package dbmodel
 
 import (
@@ -7,6 +8,7 @@ import (
 	"gorm.io/gorm"
 )
 
+// QuotaAccessor db related interface
 type QuotaAccessor interface {
 	// quota
 	// CreateQuota  create a new quota in the database

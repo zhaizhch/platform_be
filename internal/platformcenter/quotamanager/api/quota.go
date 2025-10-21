@@ -4,15 +4,18 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 )
 
+// Quota related db struct
 type Quota struct {
 	types.BaseModel `      json:",inline"`
 	CreatorID       int64 `json:"creator_id" gorm:"column:creator_id"`
 }
 
+// TableName func
 func (q *Quota) TableName() string {
 	return "quota"
 }
 
+// QuotaComputingItem db related struct
 type QuotaComputingItem struct {
 	types.BaseModel
 	QuotaID          types.UUID `gorm:"column:quota_id"          json:"quota_id"`
@@ -24,10 +27,12 @@ type QuotaComputingItem struct {
 	CreatorID        int64      `gorm:"column:creator_id"        json:"creator_id"`
 }
 
+// TableName func
 func (qi *QuotaComputingItem) TableName() string {
 	return "quota_computing_item"
 }
 
+// QuotaOwnerBinding struct of related db
 type QuotaOwnerBinding struct {
 	types.BaseModel
 	QuotaID        types.UUID `gorm:"column:quota_id"        json:"quota_id"`
@@ -39,10 +44,12 @@ type QuotaOwnerBinding struct {
 	CreatorID      int64      `gorm:"column:creator_id"      json:"creator_id"`
 }
 
+// TableName func
 func (r *QuotaOwnerBinding) TableName() string {
 	return "quota_owner_binding"
 }
 
+// QuotaStorageItem related struct
 type QuotaStorageItem struct {
 	types.BaseModel
 	OrganizationID   types.UUID `gorm:"column:organization_id"    json:"organization_id"`
@@ -55,6 +62,7 @@ type QuotaStorageItem struct {
 	CreatorID        int64      `gorm:"column:creator_id"         json:"creator_id"`
 }
 
+// TableName func
 func (s *QuotaStorageItem) TableName() string {
 	return "quota_storage_item"
 }

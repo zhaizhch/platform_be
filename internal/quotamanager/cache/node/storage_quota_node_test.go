@@ -29,6 +29,6 @@ func (suite *NodeSuite) TestUtil() {
 	}
 	storageNode := BuildStorageNode(entityID, api2.EntityIntOrganization, originalQuota)
 	suite.Equal(entityID, storageNode.id)
-	suite.Equal(int(api2.EntityIntOrganization), int(storageNode.entityIntType))
+	suite.Equal(int(api2.EntityIntOrganization), storageNode.entityIntType)
 	suite.Equal(originalQuota, storageNode.quota)
 }

@@ -51,7 +51,7 @@ func (suite *ComputingQuotaManagerSuite) TestDeleteQuota() {
 	suite.Equal(int64(30), userStorageNode.GetQuota().AssetStorageQuota)
 	// 场景0 删除用户的存储配额
 	suite.manager.DeleteQuota(context.Background(), &pb.DeleteQuotaRequest{
-		EntityType: string(commonapi.User),
+		EntityType: commonapi.User,
 		EntityOrUserInfo: &pb.DeleteQuotaRequest_UserInfo{
 			UserInfo: &pbcommon.UserStorageInfo{
 				UserId:    1001,
@@ -75,7 +75,7 @@ func (suite *ComputingQuotaManagerSuite) TestDeleteQuota() {
 	suite.Nil(userStorageNode)
 	// 场景1 删除队列。计算配额，存储配额均不删除
 	suite.manager.DeleteQuota(context.Background(), &pb.DeleteQuotaRequest{
-		EntityType: string(commonapi.Queue),
+		EntityType: commonapi.Queue,
 		EntityOrUserInfo: &pb.DeleteQuotaRequest_EntityId{
 			EntityId: "00000000-0000-0000-0000-000000000004",
 		},
@@ -83,7 +83,7 @@ func (suite *ComputingQuotaManagerSuite) TestDeleteQuota() {
 		DeleteStorageQuota:   false,
 	})
 	reply, err := suite.manager.centerManager.GetQuota(context.Background(), &pbcenter.GetQuotaRequest{
-		EntityType: string(commonapi.Queue),
+		EntityType: commonapi.Queue,
 		EntityId:   "00000000-0000-0000-0000-000000000004",
 	})
 	suite.NoError(err)
@@ -98,7 +98,7 @@ func (suite *ComputingQuotaManagerSuite) TestDeleteQuota() {
 	suite.NotNil(queueNode)
 	// 场景2 删除队列的计算配额，存储配额均删除（队列没有存储配额）
 	suite.manager.DeleteQuota(context.Background(), &pb.DeleteQuotaRequest{
-		EntityType: string(commonapi.Queue),
+		EntityType: commonapi.Queue,
 		EntityOrUserInfo: &pb.DeleteQuotaRequest_EntityId{
 			EntityId: "00000000-0000-0000-0000-000000000004",
 		},
@@ -108,7 +108,7 @@ func (suite *ComputingQuotaManagerSuite) TestDeleteQuota() {
 	time.Sleep(1 * time.Second) // 等待删除操作完成
 	// 验证quota已被删除，数据库中的数据已被删除
 	reply, err = suite.manager.centerManager.GetQuota(context.Background(), &pbcenter.GetQuotaRequest{
-		EntityType: string(commonapi.Queue),
+		EntityType: commonapi.Queue,
 		EntityId:   "00000000-0000-0000-0000-000000000004",
 	})
 	suite.NoError(err)
@@ -121,7 +121,7 @@ func (suite *ComputingQuotaManagerSuite) TestDeleteQuota() {
 	suite.Nil(queueNode)
 	// 场景3 删除项目的计算配额，存储配额均不删除
 	suite.manager.DeleteQuota(context.Background(), &pb.DeleteQuotaRequest{
-		EntityType: string(commonapi.Project),
+		EntityType: commonapi.Project,
 		EntityOrUserInfo: &pb.DeleteQuotaRequest_EntityId{
 			EntityId: "00000000-0000-0000-0000-000000000003",
 		},
@@ -129,7 +129,7 @@ func (suite *ComputingQuotaManagerSuite) TestDeleteQuota() {
 		DeleteStorageQuota:   false,
 	})
 	reply, err = suite.manager.centerManager.GetQuota(context.Background(), &pbcenter.GetQuotaRequest{
-		EntityType: string(commonapi.Project),
+		EntityType: commonapi.Project,
 		EntityId:   "00000000-0000-0000-0000-000000000003",
 	})
 	suite.NoError(err)
@@ -148,7 +148,7 @@ func (suite *ComputingQuotaManagerSuite) TestDeleteQuota() {
 	suite.NotNil(storageNode)
 	// 场景4 删除项目的计算配额，存储配额均删除
 	suite.manager.DeleteQuota(context.Background(), &pb.DeleteQuotaRequest{
-		EntityType: string(commonapi.Project),
+		EntityType: commonapi.Project,
 		EntityOrUserInfo: &pb.DeleteQuotaRequest_EntityId{
 			EntityId: "00000000-0000-0000-0000-000000000003",
 		},
@@ -159,14 +159,14 @@ func (suite *ComputingQuotaManagerSuite) TestDeleteQuota() {
 	// 验证quota已被删除，数据库中的数据已被删除
 	quotaItems, err = suite.manager.accessor.ListStorageQuotas(suite.DB(), &dbmodel.StorageQuotaQueryParam{
 		BaseQueryParams: dbmodel.BaseQueryParams{
-			EntityType: commonapi.EntityType(string(commonapi.Project)),
+			EntityType: commonapi.Project,
 			EntityID:   types.MustParseUUID("00000000-0000-0000-0000-000000000003"),
 		},
 	})
 	suite.NoError(err)
 	suite.Equal(0, len(quotaItems))
 	reply, err = suite.manager.centerManager.GetQuota(context.Background(), &pbcenter.GetQuotaRequest{
-		EntityType: string(commonapi.Project),
+		EntityType: commonapi.Project,
 		EntityId:   "00000000-0000-0000-0000-000000000003",
 	})
 	suite.NoError(err)

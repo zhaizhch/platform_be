@@ -36,25 +36,25 @@ func (suite *ComputingQuotaManagerSuite) TestListQuotaTree() {
 	platform, _ := suite.manager.ListQuotaTree(context.Background(), &pbcenter.GetQuotaRequest{})
 	suite.NotNil(platform)
 	suite.T().Logf("whole: %v", platform)
-	suite.Equal(string(api2.Platform), platform.EntityType)
+	suite.Equal(api2.Platform, platform.EntityType)
 	suite.equalWholeValue(platform)
 	suite.NotNil(platform.Children[0].Children)
 	suite.Nil(platform.Children[0].Children[0].Children)
 	platformQuota, _ := suite.manager.ListQuotaTree(context.Background(), &pbcenter.GetQuotaRequest{
-		EntityType: string(api2.Platform),
+		EntityType: api2.Platform,
 		EntityId:   api2.PlatformEntityID,
 	})
 	suite.NotNil(platformQuota)
-	suite.Equal(string(api2.Platform), platformQuota.EntityType)
+	suite.Equal(api2.Platform, platformQuota.EntityType)
 	suite.equalWholeValue(platformQuota)
 	suite.NotNil(platformQuota.Children)
 	suite.Nil(platformQuota.Children[0].Children)
 	organizationQuota, _ := suite.manager.ListQuotaTree(context.Background(), &pbcenter.GetQuotaRequest{
-		EntityType: string(api2.Organization),
+		EntityType: api2.Organization,
 		EntityId:   "00000000-0000-0000-0000-000000000002",
 	})
 	suite.NotNil(organizationQuota)
-	suite.Equal(string(api2.Organization), organizationQuota.EntityType)
+	suite.Equal(api2.Organization, organizationQuota.EntityType)
 	suite.equalWholeValue(organizationQuota)
 	suite.NotNil(organizationQuota.Children)
 	suite.Nil(organizationQuota.Children[0].Children)

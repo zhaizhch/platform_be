@@ -74,20 +74,20 @@ func (suite *ComputingQuotaManagerSuite) prepareDBData() {
 		{
 			QuotaID:   platformQuotaID,
 			OwnerID:   types.MustParseUUID("00000000-0000-0000-0000-000000000001"),
-			OwnerType: string(commonapi.Platform),
+			OwnerType: commonapi.Platform,
 			CreatorID: userID,
 		},
 		{
 			QuotaID:        organizationQuotaID,
 			OwnerID:        types.MustParseUUID("00000000-0000-0000-0000-000000000002"),
-			OwnerType:      string(commonapi.Organization),
+			OwnerType:      commonapi.Organization,
 			OrganizationID: types.MustParseUUID("00000000-0000-0000-0000-000000000002"),
 			CreatorID:      userID,
 		},
 		{
 			QuotaID:        projectQuotaID,
 			OwnerID:        types.MustParseUUID("00000000-0000-0000-0000-000000000003"),
-			OwnerType:      string(commonapi.Project),
+			OwnerType:      commonapi.Project,
 			OrganizationID: types.MustParseUUID("00000000-0000-0000-0000-000000000002"),
 			ProjectID:      types.MustParseUUID("00000000-0000-0000-0000-000000000003"),
 			CreatorID:      userID,
@@ -95,7 +95,7 @@ func (suite *ComputingQuotaManagerSuite) prepareDBData() {
 		{
 			QuotaID:        queueQuotaID,
 			OwnerID:        types.MustParseUUID("00000000-0000-0000-0000-000000000004"),
-			OwnerType:      string(commonapi.Queue),
+			OwnerType:      commonapi.Queue,
 			OrganizationID: types.MustParseUUID("00000000-0000-0000-0000-000000000002"),
 			ProjectID:      types.MustParseUUID("00000000-0000-0000-0000-000000000003"),
 			QueueID:        types.MustParseUUID("00000000-0000-0000-0000-000000000004"),

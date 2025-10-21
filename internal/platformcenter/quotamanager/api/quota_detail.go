@@ -12,7 +12,7 @@ import (
 // including the specific quota item and its owner binding.
 type ComputingQuotaDetail struct {
 	QuotaComputingItem
-	QuotaOwnerBinding //nolint:govet
+	QuotaOwnerBinding //nolint // govet
 }
 
 // NewQuotaDetailByMachineModelAndPriority creates a new ComputingQuotaDetail with the specified machine model and priority.
@@ -193,7 +193,7 @@ func GroupQuotaItemByQuotaID(items QuotaDetailList) map[types.QuotaID]QuotaDetai
 func GroupQuotaItemByEntityType(items QuotaDetailList) map[commonapi.EntityType]map[types.QuotaID]QuotaDetailList {
 	reply := make(map[commonapi.EntityType]map[types.QuotaID]QuotaDetailList, 4)
 	for _, item := range items {
-		entityType := commonapi.EntityType(item.OwnerType)
+		entityType := item.OwnerType
 		if _, ok := reply[entityType]; !ok {
 			reply[entityType] = make(map[types.QuotaID]QuotaDetailList, len(items))
 		}
