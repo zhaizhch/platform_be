@@ -13,6 +13,8 @@ import (
 type IAMDB interface {
 	// GetUser get user info
 	GetUser(db *gorm.DB, username string) (*api.User, error)
+	// GetUserByID get user info by ids
+	GetUsersByID(db *gorm.DB, ids []int64) ([]*api.User, error)
 	// CreateUser add user
 	CreateUser(db *gorm.DB, user *api.User) error
 	UserListByIDs(db *gorm.DB, userIDs []int64, skipDeletedUsers bool) (
@@ -25,6 +27,7 @@ type IAMDB interface {
 		peerType string,
 		peerID types.UUID,
 	) ([]int64, error)
+	GetUserRoleListWithoutScope(db *gorm.DB, userID int64) ([]int64, error)
 	GetPermissionList(db *gorm.DB, queryParam *api.PermissionQuery) (permissions []*api.Permission, err error)
 	GetRolePermissions(db *gorm.DB, roleID int64) ([]int64, error)
 }

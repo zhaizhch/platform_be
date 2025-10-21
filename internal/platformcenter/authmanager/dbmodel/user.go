@@ -30,6 +30,19 @@ func (iamdb *iamDB) GetUser(db *gorm.DB, username string) (*api.User, error) {
 	return user, nil
 }
 
+// GetUsersByID query the user with provided ids
+func (iamdb *iamDB) GetUsersByID(db *gorm.DB, ids []int64) ([]*api.User, error) {
+	var users []*api.User
+	tx := db.Find(&users, "id IN ?", ids)
+	if err := tx.Error; err != nil {
+		zap.S().Errorf("failed to check user with ids %v, error: %v", ids, err.Error())
+
+		return nil, err
+	}
+
+	return users, nil
+}
+
 // CreateUser create a new user
 func (iamdb *iamDB) CreateUser(db *gorm.DB, user *api.User) error {
 	user.Password, _ = util.BcryptHash(user.Password)

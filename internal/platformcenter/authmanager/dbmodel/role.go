@@ -109,3 +109,20 @@ func (iamdb *iamDB) GetUserRoleList(
 	}
 	return roleIDs, nil
 }
+
+func (iamdb *iamDB) GetUserRoleListWithoutScope(
+	db *gorm.DB,
+	userID int64,
+) ([]int64, error) {
+	var roleIDs []int64
+	tx := db.Model(&pmapi.UserRelationRoles{}).
+		Select(`DISTINCT user_relation_roles.role_id`).
+		Joins("inner join user_peer_relations as up on up.id = user_relation_roles.user_peer_relation_id").
+		Where("up.user_id=? AND up.deleted_at IS NULL",
+			userID)
+	if err := tx.Scan(&roleIDs).
+		Error; err != nil {
+		return nil, err
+	}
+	return roleIDs, nil
+}

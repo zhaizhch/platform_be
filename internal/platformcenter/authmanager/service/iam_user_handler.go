@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
+	errorsrpc "gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/util"
 	iamapi "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
 
@@ -40,4 +41,27 @@ func (iams *iamService) CheckUserPass(username, password string) (*iamapi.User, 
 	}
 
 	return userInfo, nil
+}
+
+func (iams *iamService) GetUserDetail(userID int64) (*iamapi.UserDetailResponse, error) {
+	users, err := iams.IAMDB.GetUsersByID(iams.DB, []int64{userID})
+	if err != nil {
+		return nil, errorsrpc.NewRPCError(codes.FailOnDBOperations,
+			fmt.Sprintf("failed on query user with ID DB operations, detail: %s", err))
+	}
+	if len(users) == 0 {
+		return nil, errorsrpc.NewRPCError(codes.UserNotExist,
+			fmt.Sprintf("user %d does not exist", userID))
+	}
+
+	roleIDs, err := iams.IAMDB.GetUserRoleListWithoutScope(iams.DB, userID)
+	if err != nil {
+		return nil, errorsrpc.NewRPCError(codes.FailOnDBOperations,
+			fmt.Sprintf("failed on query user roles operations, detail: %s", err))
+	}
+
+	return &iamapi.UserDetailResponse{
+		UserBasicInfo: *users[0],
+		UserRoleIDs:   roleIDs,
+	}, nil
 }

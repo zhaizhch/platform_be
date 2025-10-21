@@ -13,7 +13,7 @@ const (
 	HeaderXForwardedFor    = "X-Forwarded-For"
 	HeaderOrganizationID   = "Organization-ID"
 	HeaderProjectID        = "Project-ID"
-	HeaderInManagementNode = "In-Management-Node"
+	HeaderInManagementMode = "In-Management-Mode"
 	// name of http headers for upload
 	HeaderOriginalFileName = "X-Original-File-Name"
 	HeaderXFileName        = "X-File-Name"

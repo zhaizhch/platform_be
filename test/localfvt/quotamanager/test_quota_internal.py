@@ -198,7 +198,7 @@ class TestQuotaGrpcManager:
         queue_id = "c3d4e5f6-a7b8-4901-cdef-345678901234"
 
         basic_auth_header = header.get_basic_auth_header("admin","admin")
-        basic_auth_header["In-Management-Node"] = True
+        basic_auth_header["In-Management-Mode"] = True
         status, _, res_body = client.get(f"/api/v2/quota?entity_type=queue&entity_id={queue_id}", headers=basic_auth_header)
         assert status == 200
         assert vars(vars(res_body.quota.computing_quota_map)["A100-1"].priority_quota_map)["high"].accelerator_count == 8
@@ -375,7 +375,7 @@ class TestQuotaGrpcManager:
         }
 
         basic_auth_header = header.get_basic_auth_header("admin","admin")
-        basic_auth_header["In-Management-Node"] = True
+        basic_auth_header["In-Management-Mode"] = True
         status, _, res_body =client.post("/api/v2/storage_quota", update_request, headers=basic_auth_header)
         assert status == 200, str(res_body)
 

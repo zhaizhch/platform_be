@@ -65,8 +65,10 @@ func UnaryServerInterceptor(db *gorm.DB) grpc.UnaryServerInterceptor {
 
 		organizationID := headerCtx.GetOrganizationId()
 		projectID := headerCtx.GetProjectId()
+		InManagementMode := headerCtx.GetInManagementMode()
 		loggerWithTrace.Debugf("organizationID in header.context: %v", organizationID)
 		loggerWithTrace.Debugf("projectID in header.context: %v", projectID)
+		loggerWithTrace.Debugf("InManagementMode in header.context: %v", InManagementMode)
 
 		if organizationID != "" || projectID != "" {
 			organizationName, projectName, rpcErr := orgProjHandlerFunc(loggerWithTrace, projectID, organizationID)

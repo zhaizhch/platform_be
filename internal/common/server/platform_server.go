@@ -120,7 +120,7 @@ var (
 		types.HeaderOrganizationID:   "organization-id",
 		types.HeaderProjectID:        "project-id",
 		types.HeaderXForwardedFor:    "x-forwarded-for",
-		types.HeaderInManagementNode: "in-management-mode",
+		types.HeaderInManagementMode: "in-management-mode",
 		// header fields for upload
 		types.HeaderOriginalFileName: "x-original-file-name",
 		types.HeaderXFileName:        "x-file-name",
