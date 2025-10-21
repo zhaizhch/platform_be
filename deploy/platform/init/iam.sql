@@ -172,6 +172,7 @@ WHERE r.name = 'OrganizationNormalUser'
   AND (
     -- 组织共享资源查看权限
         p.name LIKE 'ViewShared%' OR
+        p.name LIKE 'CreateShared%' OR
     -- 组织查看权限
         p.name IN ('ViewOrganizationMeta')
     )
@@ -216,6 +217,7 @@ WHERE r.name = 'ProjectNormalUser'
   AND (
     -- 项目共享资源查看权限
         p.name LIKE 'ViewShared%' OR
+        p.name LIKE 'CreateShared%' OR
     -- 项目查看权限
         p.name IN ('ViewProjectMeta')
     )

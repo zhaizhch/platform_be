@@ -551,3 +551,62 @@ func GetUserOrgUnitsAsRole(
 	}
 	return nil, fmt.Errorf("bad db or userID or roleIDs parameter")
 }
+
+// GetFullOrgUnitTree the internal API for QM to do recovery once fails over
+func GetFullOrgUnitTree(db *gorm.DB) ([]*OrgUnitInTree, error) {
+	dbModel := dbmodel.NewDBModel(db)
+
+	allOrganizations, _, err := dbModel.GetOrganizationList(&api.OrganizationQuery{})
+	if err != nil {
+		return nil, fmt.Errorf("failed on query all organizations: %w", err)
+	}
+	if len(allOrganizations) == 0 {
+		return []*OrgUnitInTree{}, nil
+	}
+
+	organizations := make([]*api.Organization, len(allOrganizations))
+	for index, organizationInfo := range allOrganizations {
+		organizations[index] = &api.Organization{
+			BaseModel: types.BaseModel{ID: organizationInfo.ID},
+			Name:      organizationInfo.Name,
+			Status:    organizationInfo.Status,
+		}
+	}
+
+	allProjects, _, err := dbModel.GetProjectList(&api.ProjectQuery{})
+	if err != nil {
+		return nil, fmt.Errorf("failed on query all projects: %w", err)
+	}
+	if len(allProjects) > 0 {
+		projects := make([]*api.Project, len(allProjects))
+		for index, projectInfo := range allProjects {
+			projects[index] = &api.Project{
+				BaseModel:      types.BaseModel{ID: projectInfo.ID},
+				Name:           projectInfo.Name,
+				Status:         projectInfo.Status,
+				OrganizationID: projectInfo.OrganizationID,
+			}
+		}
+
+		allQueues, _, err := dbModel.GetQueueList(&api.QueueQuery{})
+		if err != nil {
+			return nil, fmt.Errorf("failed on query all queues: %w", err)
+		}
+		queues := make([]*api.Queue, len(allQueues))
+		if len(allQueues) > 0 {
+			for index, queueInfo := range allQueues {
+				queues[index] = &api.Queue{
+					BaseModel: types.BaseModel{ID: queueInfo.ID},
+					Name:      queueInfo.Name,
+					Status:    queueInfo.Status,
+					ProjectID: queueInfo.ProjectId,
+				}
+			}
+		}
+		result := ConvertToOrgUnitInTree(projects, organizations, queues, true)
+		return result, nil
+	}
+
+	result := ConvertToOrgUnitInTree([]*api.Project{}, organizations, []*api.Queue{}, true)
+	return result, nil
+}

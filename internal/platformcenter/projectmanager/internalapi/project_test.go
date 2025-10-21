@@ -688,3 +688,32 @@ func (s *ProjectTestSuite) TestGetUserLocatedOrgUnitTree() {
 		)
 	}
 }
+
+func (s *ProjectTestSuite) TestGetFullOrgUnitTree() {
+	tests := []struct {
+		name                 string
+		expectedOrgUnitsInfo []*OrgUnitInTree
+	}{
+		{
+			name: "get full tree structure",
+			expectedOrgUnitsInfo: []*OrgUnitInTree{
+				s.unitMap[s.organizationIDs[0].String()],
+				s.unitMap[s.organizationIDs[1].String()],
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		gotOrgUnits, gotErr := GetFullOrgUnitTree(
+			s.DB(),
+		)
+		s.Assert().Equal(nil, gotErr)
+		s.Assert().True(
+			EqualOrgUnitInTreeMap(
+				OrgUnitInTreeSliceToMap(tt.expectedOrgUnitsInfo),
+				OrgUnitInTreeSliceToMap(gotOrgUnits),
+				false,
+				true),
+		)
+	}
+}
