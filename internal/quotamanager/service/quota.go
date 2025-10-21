@@ -183,6 +183,9 @@ func (s *QuotaManagerService) GetAvailableQuota(ctx context.Context,
 	if err := validateRequest(request.EntityType, request.EntityId); err != nil {
 		return nil, err
 	}
+	if request.EntityType == commonapi.Queue {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "cannot get queue's available quota")
+	}
 	return s.manager.GetAvailableQuota(ctx, request)
 }
 
@@ -222,7 +225,7 @@ func (s *QuotaManagerService) ListQuotaTree(ctx context.Context,
 			"entity_id is required when entity_type is not platform")
 	}
 	if req.EntityType == commonapi.Platform {
-		req.EntityId = commonapi.PlatformEntityID
+		req.EntityId = commonapi.GetPlatformID().String()
 	}
 	return s.manager.ListQuotaTree(ctx, req)
 }

@@ -441,7 +441,7 @@ func buildParentEntityQueryParam(
 	switch request.EntityQuota.EntityType {
 	case commonapi.Organization:
 		parentEntityType = commonapi.Platform
-		parentEntityID = types.MustParseUUID(commonapi.PlatformEntityID)
+		parentEntityID = commonapi.GetPlatformID()
 	case commonapi.Project:
 		parentEntityType = commonapi.Organization
 		parentEntityID = types.MustParseUUID(request.EntityQuota.OrganizationId)

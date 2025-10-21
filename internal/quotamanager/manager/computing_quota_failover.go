@@ -101,7 +101,7 @@ func (m *InternalQuotaManager) restoreQuotaNode(ctx context.Context) error {
 				var parentNodeID types.UUID
 				switch entityType {
 				case commonapi.Organization:
-					parentNodeID = types.MustParseUUID(commonapi.PlatformEntityID)
+					parentNodeID = commonapi.GetPlatformID()
 				case commonapi.Project:
 					parentNodeID = items[0].OrganizationID
 				case commonapi.Queue:

@@ -42,7 +42,7 @@ func (suite *ComputingQuotaManagerSuite) TestListQuotaTree() {
 	suite.Nil(platform.Children[0].Children[0].Children)
 	platformQuota, _ := suite.manager.ListQuotaTree(context.Background(), &pbcenter.GetQuotaRequest{
 		EntityType: api2.Platform,
-		EntityId:   api2.PlatformEntityID,
+		EntityId:   api2.GetPlatformID().String(),
 	})
 	suite.NotNil(platformQuota)
 	suite.Equal(api2.Platform, platformQuota.EntityType)

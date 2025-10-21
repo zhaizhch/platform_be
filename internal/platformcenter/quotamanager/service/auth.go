@@ -57,7 +57,7 @@ func (s *QuotaManagerService) getOrgUnit(entityID types.UUID,
 	action string,
 ) (apipm.OrgUnit, error) {
 	if entityType == api.Platform {
-		entityID = types.MustParseUUID(api.PlatformEntityID)
+		entityID = api.GetPlatformID()
 	}
 	// 如果是查看项目/组织/平台的配额，则直接使用该实体作为权限检查的org-unit
 	// 如果是修改项目/组织的配额，则使用该实体的上级作为权限检查的org-unit
@@ -101,7 +101,7 @@ func (s *QuotaManagerService) auth(header *pbcommon.Header,
 	userID := header.GetUser().GetId()
 	inManagementMode := header.GetContext().InManagementMode
 	if entityType == api.Platform {
-		entityID = types.MustParseUUID(api.PlatformEntityID)
+		entityID = api.GetPlatformID()
 	}
 	orgUnit, err := s.getOrgUnit(entityID, entityType, action)
 	if err != nil {

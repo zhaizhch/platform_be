@@ -27,7 +27,7 @@ func (m *InternalQuotaManager) GetAvailableQuota(ctx context.Context,
 	// 1. get available computing quota by cache
 	entityID := types.MustParseUUIDContainEmptyStr(request.EntityId)
 	if request.EntityType == commonapi.Platform {
-		entityID = types.MustParseUUID(commonapi.PlatformEntityID)
+		entityID = commonapi.GetPlatformID()
 	}
 	computingNode := m.computingQuotaCache.GetQuotaRootNode().FindNodeByID(entityID)
 	if computingNode == nil {

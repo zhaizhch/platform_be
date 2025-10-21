@@ -32,7 +32,7 @@ func (m *InternalQuotaManager) UpdateStorageQuota(ctx context.Context,
 	logger := trace.GetLogger(ctx)
 	entityID := request.GetEntityId()
 	if request.EntityType == commonapi.Platform {
-		entityID = commonapi.PlatformEntityID
+		entityID = commonapi.GetPlatformID().String()
 	}
 	logger.Info("update storage quota", zap.String("entityID", entityID))
 	// 1.1 check total storage quota

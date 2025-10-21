@@ -43,7 +43,7 @@ func (suite *CacheSuite) TearDownSuite() {
 
 func (suite *CacheSuite) TestStorageQuotaCache() {
 	// test sum used storage quota
-	usedNode := node.BuildUsedStorageQuotaNode(api2.PlatformEntityID)
+	usedNode := node.BuildUsedStorageQuotaNode(api2.GetPlatformID().String())
 	// empty used storage detail, should be 0
 	SumUsedStorageQuota(usedNode)
 	suite.Equal(int64(0), usedNode.GetQuota().AssetStorageUsedBytes)
@@ -62,11 +62,11 @@ func (suite *CacheSuite) TestStorageQuotaCache() {
 
 func (suite *CacheSuite) prepareCapabilityTree() {
 	suite.cache = &StorageQuotaCache{}
-	suite.cache.SetCapabilityRootNode(node.BuildStorageNode(api2.PlatformEntityID, api2.EntityIntPlatform, &node.StorageQuota{
+	suite.cache.SetCapabilityRootNode(node.BuildStorageNode(api2.GetPlatformID().String(), api2.EntityIntPlatform, &node.StorageQuota{
 		AssetStorageQuotaGiB:       100,
 		DevelopmentStorageQuotaGiB: 100,
 	}))
-	suite.cache.GetCapabilityRootNode().AddChild(node.BuildStorageNode(node.GetPublicStorageID(api2.PlatformEntityID), api2.EntityIntOrganization, &node.StorageQuota{
+	suite.cache.GetCapabilityRootNode().AddChild(node.BuildStorageNode(node.GetPublicStorageID(api2.GetPlatformID().String()), api2.EntityIntOrganization, &node.StorageQuota{
 		AssetStorageQuotaGiB:       80,
 		DevelopmentStorageQuotaGiB: 80,
 	}))
@@ -102,7 +102,7 @@ func (suite *CacheSuite) TestBuildUsedStorageParentNode() {
 	suite.cache.buildUsedNodeByCapabilityNode(userNode)
 	usedRootNode := suite.cache.GetUsedRootNode()
 	suite.NotNil(usedRootNode)
-	suite.Equal(api2.PlatformEntityID, usedRootNode.GetID())
+	suite.Equal(api2.GetPlatformID().String(), usedRootNode.GetID())
 	suite.Equal(1, len(usedRootNode.GetChildren()))
 	organizationUsedNode := usedRootNode.FindNodeByID(organizationID)
 	suite.Equal(organizationID, organizationUsedNode.GetID())
