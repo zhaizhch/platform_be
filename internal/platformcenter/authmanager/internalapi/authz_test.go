@@ -267,7 +267,6 @@ func (s *AuthzTestSuite) TestGetTargetsUserHasPermissionPositive() {
 		inManagementMode bool
 		expectedTargets  []*internalapi.OrgUnit
 	}{
-		// TODO - add more test case after the tested API is implemented
 		{
 			name:             "get org-units that testuser-3 has ViewSharedDataset permission",
 			userID:           5,
@@ -312,6 +311,18 @@ func (s *AuthzTestSuite) TestGetTargetsUserHasPermissionPositive() {
 				{
 					Type: "project",
 					ID:   s.projectIDs[1],
+				},
+			},
+		},
+		{
+			name:             "get org-units that testuser-7 has ViewProject permission",
+			userID:           9,
+			permissionID:     api.PermissionIDMap[api.PermissionViewProjectMeta],
+			inManagementMode: false,
+			expectedTargets: []*internalapi.OrgUnit{
+				{
+					Type: "project",
+					ID:   s.projectIDs[2],
 				},
 			},
 		},
