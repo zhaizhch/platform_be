@@ -83,7 +83,7 @@ func convertPBUsageToAPI(pbUsage pb.Usage) api.Usage {
 // 支持的来源网站：HuggingFace、ModelScope
 func convertPBSourceWebsiteToAPI(pbWebsite pb.SourceWebsite) api.SourceWebsite {
 	switch pbWebsite {
-	case pb.SourceWebsite_HUGGINGFACE:
+	case pb.SourceWebsite_HUGGINGFACE_MIRROR:
 		return types.SourceWebsiteHuggingface
 	case pb.SourceWebsite_MODELSCOPE:
 		return types.SourceWebsiteModelscope

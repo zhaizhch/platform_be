@@ -58,7 +58,7 @@ type ModelEntity struct {
 
 	// 状态和来源字段
 	State         string  `json:"state"           gorm:"not null;size:50;default:'UNAVAILABLE';check:state IN ('IMPORTING', 'AVAILABLE', 'UNAVAILABLE')"`                // 模型状态，限定枚举值
-	SourceWebsite *string `json:"source_website"  gorm:"size:50;check:source_website IS NULL OR source_website = '' OR source_website IN ('HUGGINGFACE', 'MODELSCOPE')"` // 来源网站，限定枚举值
+	SourceWebsite *string `json:"source_website"  gorm:"size:50;check:source_website IS NULL OR source_website = '' OR source_website IN ('HUGGINGFACE_MIRROR', 'MODELSCOPE')"` // 来源网站，限定枚举值
 	SourceModelID *string `json:"source_model_id" gorm:"size:255"`                                                                                                       // 来源平台的模型ID，可选
 
 	// JSON存储字段

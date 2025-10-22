@@ -677,8 +677,7 @@ func (b *modelBusiness) batchEnrichNamesWithExternalAPIs(
 			}
 		}
 
-		// 填充拥有者名称
-		// 只有私人模型才设置拥有者名称
+		// 填充拥有者名称，owner type为user时，owner id不为0时，填充拥有者名称
 		if model.OwnerType == types.OwnerTypeUser && model.OwnerID != nil && *model.OwnerID != 0 {
 			if name, exists := userNames[*model.OwnerID]; exists {
 				model.OwnerName = name

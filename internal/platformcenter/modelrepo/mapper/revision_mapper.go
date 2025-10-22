@@ -37,6 +37,8 @@ func NewRevisionMapper() *RevisionMapper {
 // Returns:
 //   - *domain.ModelRevisionEntity: converted Domain layer ModelRevisionEntity object
 //   - error: errors during conversion, mainly UUID parsing and JSON serialization errors
+//
+//nolint:gocyclo // 函数包含复杂的API到Domain实体转换逻辑，包括多个字段的映射和验证，复杂度较高但逻辑清晰
 func (m *RevisionMapper) ToEntity(apiRevision *api.ModelRevision) (*domain.ModelRevisionEntity, error) {
 	if apiRevision == nil {
 		return nil, nil

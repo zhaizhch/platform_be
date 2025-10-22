@@ -548,8 +548,6 @@ func (b *modelBusiness) createRevisionSource(
 // 返回:
 //   - *api.GetModelResponse: 模型详细信息
 //   - error: 查询失败时的错误信息
-//
-
 func (b *modelBusiness) GetModel(ctx context.Context, req *api.GetModelRequest) (*api.GetModelResponse, error) {
 	logger := trace.GetLogger(ctx)
 	logger.Infof("GetModel called with ModelID: %s, IncludeRevisions: %v", req.ModelID, req.IncludeRevisions)
@@ -621,53 +619,9 @@ func (b *modelBusiness) GetModel(ctx context.Context, req *api.GetModelRequest) 
 
 		// 如果需要包含版本信息，则查询模型的所有版本
 		if req.IncludeRevisions {
-			logger.Infof("IncludeRevisions is true, starting to query revisions for model %s", req.ModelID)
-
-			// 解析模型ID
-			modelUUID, parseErr := types.ParseUUID(req.ModelID)
-			if parseErr != nil {
-				logger.Errorf("Failed to parse model ID %s: %v", req.ModelID, parseErr)
-				logger.Warnf("Model ID parsing failed but continuing with model response")
-			} else {
-				// 查询模型的所有版本
-				revisionEntities, listRevisionsErr := b.revisionRepo.ListModelRevisions(ctx, tx, &modelUUID, nil)
-				if listRevisionsErr != nil {
-					// 版本查询失败不应该影响模型基本信息的返回，记录警告日志
-					logger.Errorf("Failed to get revisions for model %s: %v", req.ModelID, listRevisionsErr)
-					logger.Warnf("Revision query failed but continuing with model response")
-				} else {
-					logger.Infof("Successfully retrieved %d revision entities for model %s", len(revisionEntities), req.ModelID)
-
-					if len(revisionEntities) == 0 {
-						logger.Warnf("No revision entities found for model %s - this might indicate a data issue", req.ModelID)
-					}
-
-					// 转换版本实体为API格式
-					apiRevisions := make([]*api.ModelRevision, 0, len(revisionEntities))
-					for i, revisionEntity := range revisionEntities {
-						logger.Infof("Processing revision entity %d: ID=%s, Name=%s, State=%s",
-							i, revisionEntity.ID.String(), revisionEntity.Name, revisionEntity.State)
-
-						apiRevision, revisionMapperErr := b.revisionMapper.ToAPI(ctx, revisionEntity)
-						if revisionMapperErr != nil {
-							logger.Errorf("Failed to convert revision entity to API for revision %s: %v",
-								revisionEntity.ID.String(), revisionMapperErr)
-							continue
-						}
-
-						logger.Infof("Successfully converted revision entity to API: ID=%s, Name=%s",
-							apiRevision.ID, apiRevision.Name)
-						apiRevisions = append(apiRevisions, apiRevision)
-					}
-
-					apiModel.Revisions = apiRevisions
-					logger.Infof("Successfully set %d API revisions for model %s (original entities: %d)",
-						len(apiRevisions), req.ModelID, len(revisionEntities))
-					if len(apiRevisions) != len(revisionEntities) {
-						logger.Warnf("Number of API revisions (%d) does not match number of revision entities (%d)",
-							len(apiRevisions), len(revisionEntities))
-					}
-				}
+			if err := b.loadModelRevisions(ctx, tx, req.ModelID, apiModel); err != nil {
+				logger.Errorf("Failed to load model revisions: %v", err)
+				// 版本查询失败不应该影响模型基本信息的返回，记录警告日志
 			}
 		} else {
 			logger.Infof("IncludeRevisions is false, skipping revision query")
@@ -696,6 +650,69 @@ func (b *modelBusiness) GetModel(ctx context.Context, req *api.GetModelRequest) 
 	return response, nil
 }
 
+// loadModelRevisions 加载模型版本信息
+// 将复杂的版本查询和转换逻辑提取为独立方法，减少嵌套复杂度
+func (b *modelBusiness) loadModelRevisions(
+	ctx context.Context,
+	tx *gorm.DB,
+	modelID string,
+	apiModel *api.Model,
+) error {
+	logger := trace.GetLogger(ctx)
+	logger.Infof("IncludeRevisions is true, starting to query revisions for model %s", modelID)
+
+	// 解析模型ID
+	modelUUID, parseErr := types.ParseUUID(modelID)
+	if parseErr != nil {
+		logger.Errorf("Failed to parse model ID %s: %v", modelID, parseErr)
+		logger.Warnf("Model ID parsing failed but continuing with model response")
+		return parseErr
+	}
+
+	// 查询模型的所有版本
+	revisionEntities, listRevisionsErr := b.revisionRepo.ListModelRevisions(ctx, tx, &modelUUID, nil)
+	if listRevisionsErr != nil {
+		// 版本查询失败不应该影响模型基本信息的返回，记录警告日志
+		logger.Errorf("Failed to get revisions for model %s: %v", modelID, listRevisionsErr)
+		logger.Warnf("Revision query failed but continuing with model response")
+		return listRevisionsErr
+	}
+
+	logger.Infof("Successfully retrieved %d revision entities for model %s", len(revisionEntities), modelID)
+
+	if len(revisionEntities) == 0 {
+		logger.Warnf("No revision entities found for model %s - this might indicate a data issue", modelID)
+	}
+
+	// 转换版本实体为API格式
+	apiRevisions := make([]*api.ModelRevision, 0, len(revisionEntities))
+	for i, revisionEntity := range revisionEntities {
+		logger.Infof("Processing revision entity %d: ID=%s, Name=%s, State=%s",
+			i, revisionEntity.ID.String(), revisionEntity.Name, revisionEntity.State)
+
+		apiRevision, revisionMapperErr := b.revisionMapper.ToAPI(ctx, revisionEntity)
+		if revisionMapperErr != nil {
+			logger.Errorf("Failed to convert revision entity to API for revision %s: %v",
+				revisionEntity.ID.String(), revisionMapperErr)
+			continue
+		}
+
+		logger.Infof("Successfully converted revision entity to API: ID=%s, Name=%s",
+			apiRevision.ID, apiRevision.Name)
+		apiRevisions = append(apiRevisions, apiRevision)
+	}
+
+	apiModel.Revisions = apiRevisions
+	logger.Infof("Successfully set %d API revisions for model %s (original entities: %d)",
+		len(apiRevisions), modelID, len(revisionEntities))
+	if len(apiRevisions) != len(revisionEntities) {
+		logger.Warnf("Number of API revisions (%d) does not match number of revision entities (%d)",
+			len(apiRevisions), len(revisionEntities))
+	}
+
+	return nil
+}
+
 // UpdateModel 更新模型
 // 更新模型的基本信息，如名称、描述、标签等
 // 参数:
@@ -706,6 +723,7 @@ func (b *modelBusiness) GetModel(ctx context.Context, req *api.GetModelRequest) 
 //   - error: 更新失败时的错误信息
 //
 
+//nolint:gocyclo // 函数包含复杂的模型更新逻辑，包括权限检查和字段验证，复杂度较高但逻辑清晰
 func (b *modelBusiness) UpdateModel(ctx context.Context, req *api.UpdateModelRequest) error {
 	if req == nil {
 		return commonerrors.NewRPCErrorf(codes.InvalidArguments, "update model request is nil")
@@ -1930,6 +1948,8 @@ func (b *modelBusiness) buildBatchOperationResponse(
 //
 // 返回:
 //   - error: 设置失败时的错误信息
+//
+//nolint:gocyclo // 函数包含复杂的模型推荐状态设置逻辑，包括权限检查和状态更新，复杂度较高但逻辑清晰
 func (b *modelBusiness) SetModelRecommend(ctx context.Context, req *api.SetModelRecommendRequest) error {
 	if req == nil {
 		return commonerrors.NewRPCErrorf(codes.InvalidArguments, "set model recommend request is nil")

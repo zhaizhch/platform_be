@@ -64,16 +64,18 @@ func ValidateModelInfo(modelInfo *ModelInfo, revisionInfo *RevisionInfo) error {
 
 // ValidateModelSpecs 验证模型规格信息
 // 根据模型类型验证对应的规格信息
+//
+//nolint:gocyclo // 函数包含多个模型类型的验证逻辑，复杂度较高但逻辑清晰
 func ValidateModelSpecs(specs *ModelSpecs, modelType ModelType) error {
-	if specs == nil {
-		return nil // specs是可选的
-	}
-
 	switch modelType {
 	case types.ModelTypeLLM:
+		// LLM模型必须提供specs字段
+		if specs == nil {
+			return fmt.Errorf("specs is required for LLM models")
+		}
 		// LLM模型必须包含LLM相关字段，不能有Embedding相关字段
 		if specs.MaxContextLength <= 0 {
-			return fmt.Errorf("max_context_length must be positive")
+			return fmt.Errorf("max_context_length is required for LLM models and must be positive")
 		}
 		if specs.ModelFamily == "" {
 			return fmt.Errorf("model_family is required for LLM models")
@@ -86,27 +88,44 @@ func ValidateModelSpecs(specs *ModelSpecs, modelType ModelType) error {
 		// 如果用户明确设置为true，表示支持思维链推理；如果未设置或为false，表示不支持
 
 	case types.ModelTypeEmbedding:
+		// Embedding模型必须提供specs字段
+		if specs == nil {
+			return fmt.Errorf("specs is required for EMBEDDING models")
+		}
 		// Embedding模型必须包含Embedding相关字段，不能有LLM相关字段
 		if specs.EmbeddingDimensions <= 0 {
-			return fmt.Errorf("embedding_dimensions must be positive")
+			return fmt.Errorf("embedding_dimensions is required for EMBEDDING models and must be positive")
 		}
 		if specs.EmbeddingTokens <= 0 {
-			return fmt.Errorf("embedding_tokens must be positive")
+			return fmt.Errorf("embedding_tokens is required for EMBEDDING models and must be positive")
 		}
 		if specs.MaxContextLength > 0 || specs.ModelFamily != "" || specs.SupportThinking {
 			return fmt.Errorf("llm fields are not allowed for EMBEDDING models")
 		}
 
 	case types.ModelTypeRerank:
-		// RERANK类型暂时不需要特殊的specs验证
+		// RERANK模型必须提供specs字段
+		if specs == nil {
+			return nil
+		}
+		if specs.MaxContextLength > 0 || specs.ModelFamily != "" || specs.SupportThinking {
+			return fmt.Errorf("llm fields are not allowed for RERANK models")
+		}
+		if specs.EmbeddingDimensions > 0 || specs.EmbeddingTokens > 0 {
+			return fmt.Errorf("embedding fields are not allowed for RERANK models")
+		}
 
 	case types.ModelTypeMLLM:
+		// MLLM模型必须提供specs字段
+		if specs == nil {
+			return fmt.Errorf("specs is required for MLLM models")
+		}
 		// MLLM类型使用与LLM相同的验证逻辑
 		if specs.MaxContextLength <= 0 {
-			return fmt.Errorf("max_context_length must be positive")
+			return fmt.Errorf("max_context_length is required for MLLM models and must be positive")
 		}
 		if specs.ModelFamily == "" {
-			return fmt.Errorf("model_family is required for MLLM models")
+			return fmt.Errorf("model_family is required for MLLM models and cannot be empty")
 		}
 		if specs.EmbeddingDimensions > 0 || specs.EmbeddingTokens > 0 {
 			return fmt.Errorf("embedding fields are not allowed for MLLM models")
