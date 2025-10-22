@@ -37,6 +37,7 @@ func TestQuotaManager(t *testing.T) {
 			&api.QuotaComputingItem{},
 			&api.QuotaOwnerBinding{},
 			&api.QuotaStorageItem{},
+			&api.QuotaPackage{},
 		),
 	}
 	suite.Run(t, s)
@@ -61,6 +62,25 @@ func (suite *QuotaManagerSuite) TearDownSuite() {
 }
 
 func (suite *QuotaManagerSuite) prepareData() {
+	// 准备加速卡套餐
+	quotaPackage := []*api.QuotaPackage{
+		{
+			PackageModel:     "A100",
+			MachineModel:     "A100",
+			AcceleratorCount: 1,
+			CpuCores:         16,
+			HostMemMib:       160,
+		},
+		{
+			PackageModel:     "V100",
+			MachineModel:     "V100",
+			AcceleratorCount: 1,
+			CpuCores:         32,
+			HostMemMib:       320,
+		},
+	}
+	err := suite.DB().Model(&api.QuotaPackage{}).CreateInBatches(quotaPackage, 2).Error
+	suite.Nil(err)
 	// build physical machine
 	physicalMachines := []*api.PhysicalMachine{
 		{
@@ -88,7 +108,7 @@ func (suite *QuotaManagerSuite) prepareData() {
 			CreatorID:               1001,
 		},
 	}
-	err := suite.DB().CreateInBatches(physicalMachines, 10).Error
+	err = suite.DB().CreateInBatches(physicalMachines, 10).Error
 	suite.Nil(err)
 }
 

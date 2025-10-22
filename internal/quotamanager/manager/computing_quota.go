@@ -27,15 +27,21 @@ func (m *InternalQuotaManager) UpdateComputingQuota(
 	logger := trace.GetLogger(ctx)
 	logger.Infof("start update computing quota: entityType=%s, entityID=%s", req.EntityType, req.EntityId)
 	// 0. prepare related quota data
+	var entityID types.UUID
+	if req.EntityType == api2.Platform {
+		entityID = api2.GetPlatformID()
+	} else {
+		entityID = types.MustParseUUID(req.EntityId)
+	}
 	entityQuota := &pbcenter.EntityQuota{
 		QuotaInfo: &pbcommon.QuotaInfo{
 			ComputingQuotaItemList: req.ComputingQuotaItems,
 		},
 	}
 	newQuota := api.PbEntityQuotaToPriorityComputingQuotaMap(entityQuota)
-	quotaNode := m.computingQuotaCache.GetQuotaRootNode().FindNodeByID(types.MustParseUUID(req.EntityId))
+	quotaNode := m.computingQuotaCache.GetQuotaRootNode().FindNodeByID(entityID)
 	if quotaNode == nil {
-		logger.Panicf("cannot find quota node in cache: entityID=%s", req.EntityId)
+		logger.Panicf("cannot find quota node in cache: entityID=%s", entityID.String())
 	}
 	// lock node and its parents and children
 	quotaNode.LockNodeAndRelatives()
@@ -69,11 +75,13 @@ func (m *InternalQuotaManager) getUpdateRelatedQuotaInfo(
 	// get original quota
 	originalQuota = node.GetQuota()
 	// get parent's available quota
-	parentNode := node.GetParent()
-	parentQuota := parentNode.GetQuota()
-	parentAvailableQuota = parentQuota.DeepCopy()
-	for _, quotaNode := range parentNode.GetChildren() {
-		parentAvailableQuota.Sub(quotaNode.GetQuota())
+	if node.GetEntityIntType() != api2.EntityIntPlatform {
+		parentNode := node.GetParent()
+		parentQuota := parentNode.GetQuota()
+		parentAvailableQuota = parentQuota.DeepCopy()
+		for _, quotaNode := range parentNode.GetChildren() {
+			parentAvailableQuota.Sub(quotaNode.GetQuota())
+		}
 	}
 	// get children's used quota
 	childUsedQuota = make(api.PriorityComputingQuotaMap)
@@ -124,7 +132,6 @@ func (m *InternalQuotaManager) checkChildrenUsedQuota(
 	if err := newQuota.HasEnoughQuota(childUsedQuota); err != nil {
 		return fmt.Errorf("children's used quota exceed the new quota: %w", err)
 	}
-
 	return nil
 }
 

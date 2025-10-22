@@ -42,6 +42,7 @@ func TestStorageQuotaFailover(t *testing.T) {
 			&dataapi.DatasetVersion{},
 			&modelapi.ModelEntity{},
 			&modelapi.ModelRevisionEntity{},
+			&api.QuotaPackage{},
 		),
 	}
 	suite.Run(t, s)
@@ -66,6 +67,25 @@ func (suite *StorageQuotaFailoverSuite) TearDownSuite() {
 }
 
 func (suite *StorageQuotaFailoverSuite) prepareData() {
+	// 准备加速卡套餐
+	quotaPackage := []*api.QuotaPackage{
+		{
+			PackageModel:     "A100",
+			MachineModel:     "A100",
+			AcceleratorCount: 1,
+			CpuCores:         16,
+			HostMemMib:       160,
+		},
+		{
+			PackageModel:     "V100",
+			MachineModel:     "V100",
+			AcceleratorCount: 1,
+			CpuCores:         32,
+			HostMemMib:       320,
+		},
+	}
+	err := suite.DB().Model(&api.QuotaPackage{}).CreateInBatches(quotaPackage, 2).Error
+	suite.Nil(err)
 	// create platform quota
 	createQuotaRequest := &pb.CreateQuotaRequest{
 		Header: &pbcommon.Header{
@@ -92,7 +112,7 @@ func (suite *StorageQuotaFailoverSuite) prepareData() {
 			PlatformId: types.MustParseUUID("00000000-0000-0000-0000-000000000001").String(),
 		},
 	}
-	_, err := suite.manager.CreateQuota(context.Background(), createQuotaRequest)
+	_, err = suite.manager.CreateQuota(context.Background(), createQuotaRequest)
 	suite.Nil(err)
 	// create organization quot
 	createQuotaRequest.EntityQuota.EntityType = commonapi.Organization

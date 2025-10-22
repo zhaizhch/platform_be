@@ -563,4 +563,62 @@ func (suite *ComputingQuotaManagerSuite) TestUpdateComputingQuota() {
 		ComputingQuotaItems: []*pbcommon.ComputingQuotaRequestItem{},
 	})
 	suite.Nil(err)
+	// 更新平台的配额
+	err = suite.manager.UpdateComputingQuota(context.Background(), &pb.UpdateComputingQuotaRequest{
+		Header: &pbcommon.Header{
+			User: &pbcommon.User{
+				Id: 1001,
+			},
+		},
+		EntityType: commonapi.Platform,
+		EntityId:   types.MustParseUUID("00000000-0000-0000-0000-000000000001").String(),
+		ComputingQuotaItems: []*pbcommon.ComputingQuotaRequestItem{
+			{
+				ResourceSpec: &pbcommon.ComputingResourceSpec{
+					MachineModel:     "A100",
+					AcceleratorCount: 16,
+					CpuCores:         160,
+					HostMemMib:       1600,
+				},
+				Priority: api.High,
+			},
+			{
+				ResourceSpec: &pbcommon.ComputingResourceSpec{
+					MachineModel:     "A100",
+					AcceleratorCount: 16,
+					CpuCores:         160,
+					HostMemMib:       1600,
+				},
+				Priority: api.Guaranteed,
+			},
+			{
+				ResourceSpec: &pbcommon.ComputingResourceSpec{
+					MachineModel:     "A100",
+					AcceleratorCount: 8,
+					CpuCores:         80,
+					HostMemMib:       800,
+				},
+				Priority: api.NonGuaranteed,
+			},
+			{
+				ResourceSpec: &pbcommon.ComputingResourceSpec{
+					MachineModel:     "V100",
+					AcceleratorCount: 16,
+					CpuCores:         80,
+					HostMemMib:       800,
+				},
+				Priority: api.High,
+			},
+			{
+				ResourceSpec: &pbcommon.ComputingResourceSpec{
+					MachineModel:     "V100",
+					AcceleratorCount: 32,
+					CpuCores:         160,
+					HostMemMib:       1600,
+				},
+				Priority: api.Guaranteed,
+			},
+		},
+	})
+	suite.Nil(err)
 }
