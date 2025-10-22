@@ -64,6 +64,8 @@ func ValidateModelInfo(modelInfo *ModelInfo, revisionInfo *RevisionInfo) error {
 
 // ValidateModelSpecs 验证模型规格信息
 // 根据模型类型验证对应的规格信息
+//
+//nolint:gocyclo // 函数包含多个模型类型的验证逻辑，复杂度较高但逻辑清晰
 func ValidateModelSpecs(specs *ModelSpecs, modelType ModelType) error {
 	switch modelType {
 	case types.ModelTypeLLM:

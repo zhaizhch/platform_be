@@ -532,6 +532,8 @@ func (s *ModelRepoService) BatchDeleteModelRevisions(
 // 返回:
 //   - *pb.ShareModelRevisionResponse: 分享成功响应，包含新创建的模型ID和版本ID
 //   - error: 分享失败时的错误信息
+//
+//nolint:gocyclo,funlen // 函数包含复杂的模型版本分享逻辑，包括权限检查和分享处理，复杂度较高但逻辑清晰
 func (s *ModelRepoService) ShareModelRevision(
 	ctx context.Context,
 	req *pb.ShareModelRevisionRequest,
