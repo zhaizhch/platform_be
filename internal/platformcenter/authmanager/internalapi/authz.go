@@ -139,8 +139,21 @@ func GetOrgUnitsUserHasPermission(
 	}
 
 	if !inManagementMode {
-		// replace the management roles to correspond normal user roles
-		roleIDs = replaceManageRolesToNormalRoles(roleIDs)
+		roleIDsToQuery := make([]int64, 0, len(roleIDs))
+
+		for _, roleID := range roleIDs {
+			// if a management role's correspond normal role has the same permission, then it means the user
+			// also has this permission in non-management mode
+			nonManagementRoleID := replaceManageRolesToNormalRoles([]int64{roleID})
+			if len(nonManagementRoleID) == 1 && slices.Contains(roleIDs, nonManagementRoleID[0]) {
+				roleIDsToQuery = append(roleIDsToQuery, roleID)
+			}
+		}
+		if len(roleIDsToQuery) == 0 {
+			return nil, nil
+		}
+
+		roleIDs = roleIDsToQuery
 	}
 
 	orgUnits, err := apipm.GetUserOrgUnitsAsRole(db, userID, roleIDs)
