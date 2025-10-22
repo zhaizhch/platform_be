@@ -41,7 +41,7 @@ enum ModelState {
 // 模型来源网站
 enum SourceWebsite {
   SOURCE_WEBSITE_UNSPECIFIED = 0;
-  HUGGINGFACE = 1;  // HuggingFace平台
+  HUGGINGFACE_MIRROR = 1;  // HuggingFace镜像平台
   MODELSCOPE = 2;   // ModelScope平台
 }
 

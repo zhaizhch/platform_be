@@ -82,7 +82,7 @@ enum ModelState {
 ```protobuf
 enum SourceWebsite {
   SOURCE_WEBSITE_UNSPECIFIED = 0;
-  HUGGINGFACE = 1;  // HuggingFace平台
+  HUGGINGFACE_MIRROR = 1;  // HuggingFace镜像平台
   MODELSCOPE = 2;   // ModelScope平台
 }
 ```
@@ -262,7 +262,7 @@ enum OwnerType {
 - **模型状态约束**：只能是 'IMPORTING', 'AVAILABLE', 'UNAVAILABLE'，默认为 'UNAVAILABLE'
 - **版本状态约束**：只能是 'IMPORTING', 'AVAILABLE', 'UNAVAILABLE', 'ALLOCATED', 'DELETING'
 - **导入方法约束**：数据库中使用 'DOWNLOAD', 'ManualUpload', 'SaveAs'
-- **来源网站约束**：只能是 'HUGGINGFACE', 'MODELSCOPE' 或为空
+- **来源网站约束**：只能是 'HUGGINGFACE_MIRROR', 'MODELSCOPE' 或为空
 - **版本源状态约束**：只能是 'Downloading', 'Available'
 - **作业状态约束**：只能是 'PENDING', 'RUNNING', 'COMPLETED', 'CANCELED', 'FAILED'
 - **作业类型约束**：只能是 'COPY', 'DOWNLOAD'

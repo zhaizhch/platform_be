@@ -72,8 +72,8 @@ type SourceWebsite string
 const (
 	// SourceWebsiteUnspecified 表示未指定的来源网站
 	SourceWebsiteUnspecified SourceWebsite = "SOURCE_WEBSITE_UNSPECIFIED"
-	// SourceWebsiteHuggingface Hugging Face模型仓库
-	SourceWebsiteHuggingface SourceWebsite = "HUGGINGFACE"
+	// SourceWebsiteHuggingface Hugging Face镜像模型仓库
+	SourceWebsiteHuggingface SourceWebsite = "HUGGINGFACE_MIRROR"
 	// SourceWebsiteModelscope ModelScope模型仓库
 	SourceWebsiteModelscope SourceWebsite = "MODELSCOPE"
 )

@@ -1,6 +1,6 @@
 -- 测试模型数据
 -- 包含13个测试模型，覆盖LLM、EMBEDDING、RERANK、MLLM等类型
--- 支持HUGGINGFACE和MODELSCOPE两种来源
+-- 支持HUGGINGFACE_MIRROR和MODELSCOPE两种来源
 -- 包含不同状态：AVAILABLE、IMPORTING、UNAVAILABLE
 -- 包含不同导入方法：DOWNLOAD、MANUAL_UPLOAD、SAVE_AS
 
@@ -37,7 +37,7 @@ Qwen2.5-7B-Instruct是阿里云开发的多语言大语言模型',  -- readme
     '2025-09-17T09:19:08.950144+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
     '2025-09-17T09:23:52.073848+00:00'::TIMESTAMP WITH TIME ZONE,  -- updated_at
     NULL,                                     -- deleted_at
-    'HUGGINGFACE',              -- source_website
+    'HUGGINGFACE_MIRROR',              -- source_website
     'Qwen/Qwen2.5-7B-Instruct',             -- source_model_id
     '{"max_context_length": 32768, "model_family": "Qwen", "support_thinking": true}'::JSONB,    -- specs
     '{"input_example": [{"role": "user", "content": "\u8bf7\u4ecb\u7ecd\u4e00\u4e0b\u8fd9\u4e2a\u6a21\u578b\u7684\u529f\u80fd"}], "tags": ["test", "demo", "production-ready"], "version": "v1.0.0", "author": "Platform Team", "created_date": "2024-01-01"}'::JSONB  -- extra_info
@@ -67,7 +67,7 @@ BGE-M3是多语言文本向量化模型',  -- readme
     '2025-09-17T09:21:22.992753+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
     '2025-09-17T09:23:22.891437+00:00'::TIMESTAMP WITH TIME ZONE,  -- updated_at
     NULL,                                     -- deleted_at
-    'HUGGINGFACE',              -- source_website
+    'HUGGINGFACE_MIRROR',              -- source_website
     'BAAI/bge-m3',             -- source_model_id
     '{"embedding_dimensions": 1024, "embedding_tokens": 8192}'::JSONB,    -- specs
     '{"input_example": [{"role": "user", "content": "\u8bf7\u4ecb\u7ecd\u4e00\u4e0b\u8fd9\u4e2a\u6a21\u578b\u7684\u529f\u80fd"}], "tags": ["test", "demo", "production-ready"], "version": "v1.0.0", "author": "Platform Team", "created_date": "2024-01-01"}'::JSONB  -- extra_info
@@ -118,7 +118,7 @@ Apache-2.0
     '2025-09-17T09:18:11.792543+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
     '2025-09-17T09:23:13.856168+00:00'::TIMESTAMP WITH TIME ZONE,  -- updated_at
     NULL,                                     -- deleted_at
-    'HUGGINGFACE',              -- source_website
+    'HUGGINGFACE_MIRROR',              -- source_website
     'BAAI/bge-reranker-v2-m3',             -- source_model_id
     '{}'::JSONB,    -- specs (RERANK类型不再支持specs)
     '{"input_example": [{"role": "user", "content": "\u8bf7\u4ecb\u7ecd\u4e00\u4e0b\u8fd9\u4e2a\u6a21\u578b\u7684\u529f\u80fd"}], "tags": ["test", "demo", "production-ready"], "version": "v1.0.0", "author": "Platform Team", "created_date": "2024-01-01"}'::JSONB  -- extra_info
@@ -148,7 +148,7 @@ Qwen-VL-7B-Instruct是多模态大语言模型',  -- readme
     '2025-09-17T09:22:06.756018+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
     '2025-09-17T09:23:54.190041+00:00'::TIMESTAMP WITH TIME ZONE,  -- updated_at
     NULL,                                     -- deleted_at
-    'HUGGINGFACE',              -- source_website
+    'HUGGINGFACE_MIRROR',              -- source_website
     'Qwen/Qwen-VL-7B-Instruct',             -- source_model_id
     '{"max_context_length": 8192, "model_family": "Qwen-VL", "support_thinking": true}'::JSONB,    -- specs
     '{"input_example": [{"role": "user", "content": "\u8bf7\u4ecb\u7ecd\u4e00\u4e0b\u8fd9\u4e2a\u6a21\u578b\u7684\u529f\u80fd"}], "tags": ["test", "demo", "production-ready"], "version": "v1.0.0", "author": "Platform Team", "created_date": "2024-01-01"}'::JSONB  -- extra_info
@@ -178,7 +178,7 @@ Mixtral-8x7B-Instruct是专家混合模型',  -- readme
     '2025-09-17T09:19:23.667186+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
     '2025-09-17T09:23:39.701418+00:00'::TIMESTAMP WITH TIME ZONE,  -- updated_at
     NULL,                                     -- deleted_at
-    'HUGGINGFACE',              -- source_website
+    'HUGGINGFACE_MIRROR',              -- source_website
     'mistralai/Mixtral-8x7B-Instruct-v0.1',             -- source_model_id
     '{"max_context_length": 32768, "model_family": "Mixtral", "support_thinking": false}'::JSONB,    -- specs
     '{"input_example": [{"role": "user", "content": "\u8bf7\u4ecb\u7ecd\u4e00\u4e0b\u8fd9\u4e2a\u6a21\u578b\u7684\u529f\u80fd"}], "tags": ["test", "demo", "production-ready"], "version": "v1.0.0", "author": "Platform Team", "created_date": "2024-01-01"}'::JSONB  -- extra_info
@@ -331,7 +331,7 @@ Apache-2.0
     '2025-09-17T09:21:52.132607+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
     '2025-09-17T09:23:29.914141+00:00'::TIMESTAMP WITH TIME ZONE,  -- updated_at
     NULL,                                     -- deleted_at
-    'HUGGINGFACE',              -- source_website
+    'HUGGINGFACE_MIRROR',              -- source_website
     'codellama/CodeLlama-7b-Python-hf',             -- source_model_id
     '{"max_context_length": 16384, "model_family": "CodeLlama", "support_thinking": true}'::JSONB,    -- specs
     '{"input_example": [{"role": "user", "content": "\u8bf7\u4ecb\u7ecd\u4e00\u4e0b\u8fd9\u4e2a\u6a21\u578b\u7684\u529f\u80fd"}], "tags": ["test", "demo", "production-ready"], "version": "v1.0.0", "author": "Platform Team", "created_date": "2024-01-01"}'::JSONB  -- extra_info
@@ -382,7 +382,7 @@ Apache-2.0
     '2025-09-17T09:18:16.388335+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
     '2025-09-17T09:23:27.286202+00:00'::TIMESTAMP WITH TIME ZONE,  -- updated_at
     NULL,                                     -- deleted_at
-    'HUGGINGFACE',              -- source_website
+    'HUGGINGFACE_MIRROR',              -- source_website
     'openai/whisper-large-v3',             -- source_model_id
     '{"max_context_length": 448, "model_family": "Whisper", "support_thinking": false}'::JSONB,    -- specs
     '{"input_example": [{"role": "user", "content": "\u8bf7\u4ecb\u7ecd\u4e00\u4e0b\u8fd9\u4e2a\u6a21\u578b\u7684\u529f\u80fd"}], "tags": ["test", "demo", "production-ready"], "version": "v1.0.0", "author": "Platform Team", "created_date": "2024-01-01"}'::JSONB  -- extra_info
@@ -433,7 +433,7 @@ Apache-2.0
     '2025-09-17T09:21:52.585526+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
     '2025-09-17T09:23:07.354973+00:00'::TIMESTAMP WITH TIME ZONE,  -- updated_at
     NULL,                                     -- deleted_at
-    'HUGGINGFACE',              -- source_website
+    'HUGGINGFACE_MIRROR',              -- source_website
     'meta-llama/Llama-2-7b-chat-hf',             -- source_model_id
     '{"max_context_length": 4096, "model_family": "Llama", "support_thinking": true}'::JSONB,    -- specs
     '{"input_example": [{"role": "user", "content": "\u8bf7\u4ecb\u7ecd\u4e00\u4e0b\u8fd9\u4e2a\u6a21\u578b\u7684\u529f\u80fd"}], "tags": ["test", "demo", "production-ready"], "version": "v1.0.0", "author": "Platform Team", "created_date": "2024-01-01"}'::JSONB  -- extra_info
@@ -484,7 +484,7 @@ Apache-2.0
     '2025-09-17T09:22:31.096406+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
     '2025-09-17T09:23:16.557473+00:00'::TIMESTAMP WITH TIME ZONE,  -- updated_at
     NULL,                                     -- deleted_at
-    'HUGGINGFACE',              -- source_website
+    'HUGGINGFACE_MIRROR',              -- source_website
     'runwayml/stable-diffusion-v1-5',             -- source_model_id
     '{"max_context_length": 77, "model_family": "StableDiffusion", "support_thinking": false}'::JSONB,    -- specs
     '{"input_example": [{"role": "user", "content": "\u8bf7\u4ecb\u7ecd\u4e00\u4e0b\u8fd9\u4e2a\u6a21\u578b\u7684\u529f\u80fd"}], "tags": ["test", "demo", "production-ready"], "version": "v1.0.0", "author": "Platform Team", "created_date": "2024-01-01"}'::JSONB  -- extra_info
@@ -535,7 +535,7 @@ Apache-2.0
     '2025-09-17T09:22:06.739244+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
     '2025-09-17T09:23:09.843162+00:00'::TIMESTAMP WITH TIME ZONE,  -- updated_at
     NULL,                                     -- deleted_at
-    'HUGGINGFACE',              -- source_website
+    'HUGGINGFACE_MIRROR',              -- source_website
     'gpt2-large',             -- source_model_id
     '{"max_context_length": 1024, "model_family": "GPT", "support_thinking": true}'::JSONB,    -- specs
     '{"input_example": [{"role": "user", "content": "\u8bf7\u4ecb\u7ecd\u4e00\u4e0b\u8fd9\u4e2a\u6a21\u578b\u7684\u529f\u80fd"}], "tags": ["test", "demo", "production-ready"], "version": "v1.0.0", "author": "Platform Team", "created_date": "2024-01-01"}'::JSONB  -- extra_info
@@ -586,7 +586,7 @@ Apache-2.0
     '2025-09-17T09:21:40.358419+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
     '2025-09-17T09:23:57.578779+00:00'::TIMESTAMP WITH TIME ZONE,  -- updated_at
     NULL,                                     -- deleted_at
-    'HUGGINGFACE',              -- source_website
+    'HUGGINGFACE_MIRROR',              -- source_website
     'bert-large-uncased',             -- source_model_id
     '{"embedding_dimensions": 1024, "embedding_tokens": 512}'::JSONB,    -- specs
     '{"input_example": [{"role": "user", "content": "\u8bf7\u4ecb\u7ecd\u4e00\u4e0b\u8fd9\u4e2a\u6a21\u578b\u7684\u529f\u80fd"}], "tags": ["test", "demo", "production-ready"], "version": "v1.0.0", "author": "Platform Team", "created_date": "2024-01-01"}'::JSONB  -- extra_info
@@ -599,7 +599,7 @@ INSERT INTO model_revision_sources (
 ) VALUES
 (
     '0d7628a5-91fe-4be1-83a2-1328528b229f'::UUID,                    -- id
-    'HUGGINGFACE',              -- source_website
+    'HUGGINGFACE_MIRROR',              -- source_website
     'Qwen/Qwen2.5-7B-Instruct',             -- source_model_id
     'v1.0.0',              -- source_version
     '2025-09-17T09:19:08.950144+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
@@ -611,7 +611,7 @@ INSERT INTO model_revision_sources (
 
 (
     'd87e2374-d7b9-43c2-89c4-d3442a8b20a6'::UUID,                    -- id
-    'HUGGINGFACE',              -- source_website
+    'HUGGINGFACE_MIRROR',              -- source_website
     'BAAI/bge-m3',             -- source_model_id
     'v1.0.0',              -- source_version
     '2025-09-17T09:21:22.992753+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
@@ -623,7 +623,7 @@ INSERT INTO model_revision_sources (
 
 (
     '0ab50bfc-d534-44a8-ba1c-4b3360b571a8'::UUID,                    -- id
-    'HUGGINGFACE',              -- source_website
+    'HUGGINGFACE_MIRROR',              -- source_website
     'BAAI/bge-reranker-v2-m3',             -- source_model_id
     'v1.0.0',              -- source_version
     '2025-09-17T09:18:11.792543+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
@@ -635,7 +635,7 @@ INSERT INTO model_revision_sources (
 
 (
     'dfd43fcd-b308-436e-964c-0c513e37cb6e'::UUID,                    -- id
-    'HUGGINGFACE',              -- source_website
+    'HUGGINGFACE_MIRROR',              -- source_website
     'Qwen/Qwen-VL-7B-Instruct',             -- source_model_id
     'v1.0.0',              -- source_version
     '2025-09-17T09:22:06.756018+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
@@ -647,7 +647,7 @@ INSERT INTO model_revision_sources (
 
 (
     '1ac7694e-93a6-4c76-9e75-556fa22bf768'::UUID,                    -- id
-    'HUGGINGFACE',              -- source_website
+    'HUGGINGFACE_MIRROR',              -- source_website
     'mistralai/Mixtral-8x7B-Instruct-v0.1',             -- source_model_id
     'v1.0.0',              -- source_version
     '2025-09-17T09:19:23.667186+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
@@ -683,7 +683,7 @@ INSERT INTO model_revision_sources (
 
 (
     'ac3fc2ee-bff8-49ff-9ba8-17f03bdb765e'::UUID,                    -- id
-    'HUGGINGFACE',              -- source_website
+    'HUGGINGFACE_MIRROR',              -- source_website
     'codellama/CodeLlama-7b-Python-hf',             -- source_model_id
     'v1.0.0',              -- source_version
     '2025-09-17T09:21:52.132607+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
@@ -695,7 +695,7 @@ INSERT INTO model_revision_sources (
 
 (
     '60fc77dd-75b9-4cb2-8a99-9782926678c9'::UUID,                    -- id
-    'HUGGINGFACE',              -- source_website
+    'HUGGINGFACE_MIRROR',              -- source_website
     'openai/whisper-large-v3',             -- source_model_id
     'v1.0.0',              -- source_version
     '2025-09-17T09:18:16.388335+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
@@ -707,7 +707,7 @@ INSERT INTO model_revision_sources (
 
 (
     '3aaada52-0f24-4217-b168-43eed4fa96fa'::UUID,                    -- id
-    'HUGGINGFACE',              -- source_website
+    'HUGGINGFACE_MIRROR',              -- source_website
     'meta-llama/Llama-2-7b-chat-hf',             -- source_model_id
     'v1.0.0',              -- source_version
     '2025-09-17T09:21:52.585526+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
@@ -719,7 +719,7 @@ INSERT INTO model_revision_sources (
 
 (
     '9896244e-7465-46a3-8af8-91e7606d60e2'::UUID,                    -- id
-    'HUGGINGFACE',              -- source_website
+    'HUGGINGFACE_MIRROR',              -- source_website
     'runwayml/stable-diffusion-v1-5',             -- source_model_id
     'v1.0.0',              -- source_version
     '2025-09-17T09:22:31.096406+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
@@ -731,7 +731,7 @@ INSERT INTO model_revision_sources (
 
 (
     '7b39dc97-9e47-4df1-850c-73178a0b9756'::UUID,                    -- id
-    'HUGGINGFACE',              -- source_website
+    'HUGGINGFACE_MIRROR',              -- source_website
     'gpt2-large',             -- source_model_id
     'v1.0.0',              -- source_version
     '2025-09-17T09:22:06.739244+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
@@ -743,7 +743,7 @@ INSERT INTO model_revision_sources (
 
 (
     'b354c949-2dc9-41b8-9502-69385b20cd99'::UUID,                    -- id
-    'HUGGINGFACE',              -- source_website
+    'HUGGINGFACE_MIRROR',              -- source_website
     'bert-large-uncased',             -- source_model_id
     'v1.0.0',              -- source_version
     '2025-09-17T09:21:40.358419+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
@@ -1263,7 +1263,7 @@ INSERT INTO model_revision_jobs (
     '0d7628a5-91fe-4be1-83a2-1328528b229f'::UUID,                -- source_id
     'pvc://model-storage:/models/Qwen_Qwen2.5-7B-Instruct/v1.0.0',              -- file_storage_path
     'DOWNLOAD',                       -- job_type
-    'HUGGINGFACE',                 -- source_website
+    'HUGGINGFACE_MIRROR',                 -- source_website
     'Qwen/Qwen2.5-7B-Instruct',                -- source_model_id
     'pvc://model-storage:/models/Qwen_Qwen2.5-7B-Instruct/v1.0.0',            -- saveas_storage_path
     '2025-09-17T09:19:08.950144+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
@@ -1278,7 +1278,7 @@ INSERT INTO model_revision_jobs (
     'd87e2374-d7b9-43c2-89c4-d3442a8b20a6'::UUID,                -- source_id
     'pvc://model-storage:/models/BAAI_bge-m3/v1.0.0',              -- file_storage_path
     'DOWNLOAD',                       -- job_type
-    'HUGGINGFACE',                 -- source_website
+    'HUGGINGFACE_MIRROR',                 -- source_website
     'BAAI/bge-m3',                -- source_model_id
     'pvc://model-storage:/models/BAAI_bge-m3/v1.0.0',            -- saveas_storage_path
     '2025-09-17T09:21:22.992753+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
@@ -1293,7 +1293,7 @@ INSERT INTO model_revision_jobs (
     '0ab50bfc-d534-44a8-ba1c-4b3360b571a8'::UUID,                -- source_id
     'pvc://model-storage:/models/BAAI_bge-reranker-v2-m3/v1.0.0',              -- file_storage_path
     'DOWNLOAD',                       -- job_type
-    'HUGGINGFACE',                 -- source_website
+    'HUGGINGFACE_MIRROR',                 -- source_website
     'BAAI/bge-reranker-v2-m3',                -- source_model_id
     'pvc://model-storage:/models/BAAI_bge-reranker-v2-m3/v1.0.0',            -- saveas_storage_path
     '2025-09-17T09:18:11.792543+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
@@ -1308,7 +1308,7 @@ INSERT INTO model_revision_jobs (
     'dfd43fcd-b308-436e-964c-0c513e37cb6e'::UUID,                -- source_id
     'pvc://model-storage:/models/Qwen_Qwen-VL-7B-Instruct/v1.0.0',              -- file_storage_path
     'DOWNLOAD',                       -- job_type
-    'HUGGINGFACE',                 -- source_website
+    'HUGGINGFACE_MIRROR',                 -- source_website
     'Qwen/Qwen-VL-7B-Instruct',                -- source_model_id
     'pvc://model-storage:/models/Qwen_Qwen-VL-7B-Instruct/v1.0.0',            -- saveas_storage_path
     '2025-09-17T09:22:06.756018+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
@@ -1323,7 +1323,7 @@ INSERT INTO model_revision_jobs (
     '1ac7694e-93a6-4c76-9e75-556fa22bf768'::UUID,                -- source_id
     'pvc://model-storage:/models/mistralai_Mixtral-8x7B-Instruct-v0.1/v1.0.0',              -- file_storage_path
     'DOWNLOAD',                       -- job_type
-    'HUGGINGFACE',                 -- source_website
+    'HUGGINGFACE_MIRROR',                 -- source_website
     'mistralai/Mixtral-8x7B-Instruct-v0.1',                -- source_model_id
     'pvc://model-storage:/models/mistralai_Mixtral-8x7B-Instruct-v0.1/v1.0.0',            -- saveas_storage_path
     '2025-09-17T09:19:23.667186+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
@@ -1368,7 +1368,7 @@ INSERT INTO model_revision_jobs (
     'ac3fc2ee-bff8-49ff-9ba8-17f03bdb765e'::UUID,                -- source_id
     'pvc://model-storage:/models/codellama_CodeLlama-7b-Python-hf/v1.0.0',              -- file_storage_path
     'DOWNLOAD',                       -- job_type
-    'HUGGINGFACE',                 -- source_website
+    'HUGGINGFACE_MIRROR',                 -- source_website
     'codellama/CodeLlama-7b-Python-hf',                -- source_model_id
     'pvc://model-storage:/models/codellama_CodeLlama-7b-Python-hf/v1.0.0',            -- saveas_storage_path
     '2025-09-17T09:21:52.132607+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
@@ -1383,7 +1383,7 @@ INSERT INTO model_revision_jobs (
     '60fc77dd-75b9-4cb2-8a99-9782926678c9'::UUID,                -- source_id
     'pvc://model-storage:/models/openai_whisper-large-v3/v1.0.0',              -- file_storage_path
     'COPY',                       -- job_type
-    'HUGGINGFACE',                 -- source_website
+    'HUGGINGFACE_MIRROR',                 -- source_website
     'openai/whisper-large-v3',                -- source_model_id
     'pvc://model-storage:/models/openai_whisper-large-v3/v1.0.0',            -- saveas_storage_path
     '2025-09-17T09:18:16.388335+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
@@ -1398,7 +1398,7 @@ INSERT INTO model_revision_jobs (
     '3aaada52-0f24-4217-b168-43eed4fa96fa'::UUID,                -- source_id
     'pvc://model-storage:/models/meta-llama_Llama-2-7b-chat-hf/v1.0.0',              -- file_storage_path
     'COPY',                       -- job_type
-    'HUGGINGFACE',                 -- source_website
+    'HUGGINGFACE_MIRROR',                 -- source_website
     'meta-llama/Llama-2-7b-chat-hf',                -- source_model_id
     'pvc://model-storage:/models/meta-llama_Llama-2-7b-chat-hf/v1.0.0',            -- saveas_storage_path
     '2025-09-17T09:21:52.585526+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
@@ -1413,7 +1413,7 @@ INSERT INTO model_revision_jobs (
     '9896244e-7465-46a3-8af8-91e7606d60e2'::UUID,                -- source_id
     'pvc://model-storage:/models/runwayml_stable-diffusion-v1-5/v1.0.0',              -- file_storage_path
     'COPY',                       -- job_type
-    'HUGGINGFACE',                 -- source_website
+    'HUGGINGFACE_MIRROR',                 -- source_website
     'runwayml/stable-diffusion-v1-5',                -- source_model_id
     'pvc://model-storage:/models/runwayml_stable-diffusion-v1-5/v1.0.0',            -- saveas_storage_path
     '2025-09-17T09:22:31.096406+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
@@ -1428,7 +1428,7 @@ INSERT INTO model_revision_jobs (
     '7b39dc97-9e47-4df1-850c-73178a0b9756'::UUID,                -- source_id
     'pvc://model-storage:/models/gpt2-large/v1.0.0',              -- file_storage_path
     'COPY',                       -- job_type
-    'HUGGINGFACE',                 -- source_website
+    'HUGGINGFACE_MIRROR',                 -- source_website
     'gpt2-large',                -- source_model_id
     'pvc://model-storage:/models/gpt2-large/v1.0.0',            -- saveas_storage_path
     '2025-09-17T09:22:06.739244+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
@@ -1443,7 +1443,7 @@ INSERT INTO model_revision_jobs (
     'b354c949-2dc9-41b8-9502-69385b20cd99'::UUID,                -- source_id
     'pvc://model-storage:/models/bert-large-uncased/v1.0.0',              -- file_storage_path
     'DOWNLOAD',                       -- job_type
-    'HUGGINGFACE',                 -- source_website
+    'HUGGINGFACE_MIRROR',                 -- source_website
     'bert-large-uncased',                -- source_model_id
     'pvc://model-storage:/models/bert-large-uncased/v1.0.0',            -- saveas_storage_path
     '2025-09-17T09:21:40.358419+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
@@ -1487,7 +1487,7 @@ INSERT INTO models (
     '2025-09-19T03:10:06.622149+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
     '2025-09-19T03:10:06.622149+00:00'::TIMESTAMP WITH TIME ZONE,  -- updated_at
     NULL,  -- deleted_at
-    'HUGGINGFACE',              -- source_website
+    'HUGGINGFACE_MIRROR',              -- source_website
     'openai/gpt-4o-mini',             -- source_model_id
     '{"max_context_length": 128000, "model_family": "GPT", "support_thinking": true}'::JSONB,    -- specs
     '{"tags": ["shared", "test"], "version": "v1.0.0", "author": "Platform Team", "created_date": "2024-01-01"}'::JSONB  -- extra_info
@@ -1516,7 +1516,7 @@ INSERT INTO models (
     '2025-09-19T03:10:06.622337+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
     '2025-09-19T03:10:06.622337+00:00'::TIMESTAMP WITH TIME ZONE,  -- updated_at
     NULL,  -- deleted_at
-    'HUGGINGFACE',              -- source_website
+    'HUGGINGFACE_MIRROR',              -- source_website
     'anthropic/claude-3-haiku',             -- source_model_id
     '{"max_context_length": 200000, "model_family": "Claude", "support_thinking": true}'::JSONB,    -- specs
     '{"tags": ["shared", "test"], "version": "v1.0.0", "author": "Platform Team", "created_date": "2024-01-01"}'::JSONB  -- extra_info
@@ -1545,7 +1545,7 @@ INSERT INTO models (
     '2025-09-19T03:10:06.622351+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
     '2025-09-19T03:10:06.622351+00:00'::TIMESTAMP WITH TIME ZONE,  -- updated_at
     NULL,  -- deleted_at
-    'HUGGINGFACE',              -- source_website
+    'HUGGINGFACE_MIRROR',              -- source_website
     'microsoft/resnet-50',             -- source_model_id
     '{"max_context_length": 224, "model_family": "ResNet", "support_thinking": false}'::JSONB,    -- specs
     '{"tags": ["shared", "test"], "version": "v1.0.0", "author": "Platform Team", "created_date": "2024-01-01"}'::JSONB  -- extra_info
@@ -1574,7 +1574,7 @@ INSERT INTO models (
     '2025-09-19T03:10:06.622362+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
     '2025-09-19T03:10:06.622362+00:00'::TIMESTAMP WITH TIME ZONE,  -- updated_at
     NULL,  -- deleted_at
-    'HUGGINGFACE',              -- source_website
+    'HUGGINGFACE_MIRROR',              -- source_website
     'bert-base-uncased',             -- source_model_id
     '{"embedding_dimensions": 768, "embedding_tokens": 512}'::JSONB,    -- specs
     '{"tags": ["shared", "test"], "version": "v1.0.0", "author": "Platform Team", "created_date": "2024-01-01"}'::JSONB  -- extra_info
@@ -1603,7 +1603,7 @@ INSERT INTO models (
     '2025-09-19T03:10:06.622374+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
     '2025-09-19T03:10:06.622374+00:00'::TIMESTAMP WITH TIME ZONE,  -- updated_at
     NULL,  -- deleted_at
-    'HUGGINGFACE',              -- source_website
+    'HUGGINGFACE_MIRROR',              -- source_website
     'meta-llama/Llama-3-8b',             -- source_model_id
     '{"max_context_length": 8192, "model_family": "Llama", "support_thinking": true}'::JSONB,    -- specs
     '{"tags": ["shared", "test"], "version": "v1.0.0", "author": "Platform Team", "created_date": "2024-01-01"}'::JSONB  -- extra_info
@@ -1632,7 +1632,7 @@ INSERT INTO models (
     '2025-09-19T03:10:06.622385+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
     '2025-09-19T03:10:06.622385+00:00'::TIMESTAMP WITH TIME ZONE,  -- updated_at
     NULL,  -- deleted_at
-    'HUGGINGFACE',              -- source_website
+    'HUGGINGFACE_MIRROR',              -- source_website
     'google/vit-base-patch16-224',             -- source_model_id
     '{"max_context_length": 8192, "model_family": "ViT", "support_thinking": true}'::JSONB,    -- specs
     '{"tags": ["shared", "test"], "version": "v1.0.0", "author": "Platform Team", "created_date": "2024-01-01"}'::JSONB  -- extra_info
@@ -1661,7 +1661,7 @@ INSERT INTO models (
     '2025-09-19T03:10:06.622395+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
     '2025-09-19T03:10:06.622395+00:00'::TIMESTAMP WITH TIME ZONE,  -- updated_at
     NULL,  -- deleted_at
-    'HUGGINGFACE',              -- source_website
+    'HUGGINGFACE_MIRROR',              -- source_website
     't5-small',             -- source_model_id
     '{"max_context_length": 512, "model_family": "T5", "support_thinking": true}'::JSONB,    -- specs
     '{"tags": ["shared", "test"], "version": "v1.0.0", "author": "Platform Team", "created_date": "2024-01-01"}'::JSONB  -- extra_info
@@ -1690,7 +1690,7 @@ INSERT INTO models (
     '2025-09-19T03:10:06.622409+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
     '2025-09-19T03:10:06.622409+00:00'::TIMESTAMP WITH TIME ZONE,  -- updated_at
     NULL,  -- deleted_at
-    'HUGGINGFACE',              -- source_website
+    'HUGGINGFACE_MIRROR',              -- source_website
     'distilbert-base-uncased',             -- source_model_id
     '{"embedding_dimensions": 768, "embedding_tokens": 512}'::JSONB,    -- specs
     '{"tags": ["shared", "test"], "version": "v1.0.0", "author": "Platform Team", "created_date": "2024-01-01"}'::JSONB  -- extra_info
@@ -1705,7 +1705,7 @@ INSERT INTO model_revision_sources (
 ) VALUES
 (
     '01836148-807e-4122-8716-d859fa22f6f1'::UUID,                    -- id
-    'HUGGINGFACE',              -- source_website
+    'HUGGINGFACE_MIRROR',              -- source_website
     'chatglm3-6b',             -- source_model_id
     'v1.0.0',        -- source_version
     '2025-09-19T03:10:06.622149+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
@@ -1717,7 +1717,7 @@ INSERT INTO model_revision_sources (
 
 (
     '85aff7d7-b0e8-4688-b628-d78e8f668d7b'::UUID,                    -- id
-    'HUGGINGFACE',              -- source_website
+    'HUGGINGFACE_MIRROR',              -- source_website
     'bge-large-zh-v1.5',             -- source_model_id
     'v1.0.0',        -- source_version
     '2025-09-19T03:10:06.622249+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
@@ -1729,7 +1729,7 @@ INSERT INTO model_revision_sources (
 
 (
     '5b951388-a0a9-4610-8afd-e2a5e904dbff'::UUID,                    -- id
-    'HUGGINGFACE',              -- source_website
+    'HUGGINGFACE_MIRROR',              -- source_website
     'qwen2.5-7b-instruct',             -- source_model_id
     'v1.0.0',        -- source_version
     '2025-09-19T03:10:06.622349+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
@@ -1741,7 +1741,7 @@ INSERT INTO model_revision_sources (
 
 (
     'd6c82754-8eab-4c5b-a805-4039c14082cc'::UUID,                    -- id
-    'HUGGINGFACE',              -- source_website
+    'HUGGINGFACE_MIRROR',              -- source_website
     'bge-large-zh-v1.5',             -- source_model_id
     'v1.0.0',        -- source_version
     '2025-09-19T03:10:06.622449+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
@@ -1753,7 +1753,7 @@ INSERT INTO model_revision_sources (
 
 (
     '06f1fe3a-2393-4006-a8d8-0bf92b710f40'::UUID,                    -- id
-    'HUGGINGFACE',              -- source_website
+    'HUGGINGFACE_MIRROR',              -- source_website
     'chatglm3-6b',             -- source_model_id
     'v1.0.0',        -- source_version
     '2025-09-19T03:10:06.622549+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
@@ -1765,7 +1765,7 @@ INSERT INTO model_revision_sources (
 
 (
     '57f2acfe-b4ce-4099-b6f1-e31dfe227b06'::UUID,                    -- id
-    'HUGGINGFACE',              -- source_website
+    'HUGGINGFACE_MIRROR',              -- source_website
     'bge-large-zh-v1.5',             -- source_model_id
     'v1.0.0',        -- source_version
     '2025-09-19T03:10:06.622649+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
@@ -1777,7 +1777,7 @@ INSERT INTO model_revision_sources (
 
 (
     'cfeda258-1bf2-4481-b741-ea35143c94c0'::UUID,                    -- id
-    'HUGGINGFACE',              -- source_website
+    'HUGGINGFACE_MIRROR',              -- source_website
     'qwen2.5-7b-instruct',             -- source_model_id
     'v1.0.0',        -- source_version
     '2025-09-19T03:10:06.622749+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
@@ -1789,7 +1789,7 @@ INSERT INTO model_revision_sources (
 
 (
     '705a49f3-c7be-46bf-bb83-19d0ca9c2e7d'::UUID,                    -- id
-    'HUGGINGFACE',              -- source_website
+    'HUGGINGFACE_MIRROR',              -- source_website
     'distilbert-base-uncased',             -- source_model_id
     'v1.0.0',        -- source_version
     '2025-09-19T03:10:06.622849+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
@@ -2099,7 +2099,7 @@ INSERT INTO model_revision_jobs (
     '01836148-807e-4122-8716-d859fa22f6f1'::UUID,             -- source_id
     'pvc://model-storage:/models/chatglm3_6b_org1/v1.0.0',              -- file_storage_path
     'DOWNLOAD',                    -- job_type
-    'HUGGINGFACE',                 -- source_website
+    'HUGGINGFACE_MIRROR',                 -- source_website
     'chatglm3',                -- source_model_id
     'pvc://model-storage:/models/chatglm3_6b_org1/v1.0.0',            -- saveas_storage_path
     '2025-09-19T03:10:06.622149+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
@@ -2114,7 +2114,7 @@ INSERT INTO model_revision_jobs (
     '85aff7d7-b0e8-4688-b628-d78e8f668d7b'::UUID,             -- source_id
     'pvc://model-storage:/models/bge_large_zh_v1.5_org1/v1.0.0',              -- file_storage_path
     'DOWNLOAD',                    -- job_type
-    'HUGGINGFACE',                 -- source_website
+    'HUGGINGFACE_MIRROR',                 -- source_website
     'bge',                -- source_model_id
     'pvc://model-storage:/models/bge_large_zh_v1.5_org1/v1.0.0',            -- saveas_storage_path
     '2025-09-19T03:10:06.622249+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
@@ -2129,7 +2129,7 @@ INSERT INTO model_revision_jobs (
     '5b951388-a0a9-4610-8afd-e2a5e904dbff'::UUID,             -- source_id
     'pvc://model-storage:/models/qwen2.5_7b_instruct_org2/v1.0.0',              -- file_storage_path
     'DOWNLOAD',                    -- job_type
-    'HUGGINGFACE',                 -- source_website
+    'HUGGINGFACE_MIRROR',                 -- source_website
     'qwen2.5',                -- source_model_id
     'pvc://model-storage:/models/qwen2.5_7b_instruct_org2/v1.0.0',            -- saveas_storage_path
     '2025-09-19T03:10:06.622349+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
@@ -2144,7 +2144,7 @@ INSERT INTO model_revision_jobs (
     'd6c82754-8eab-4c5b-a805-4039c14082cc'::UUID,             -- source_id
     'pvc://model-storage:/models/bge_large_zh_v1.5_org2/v1.0.0',              -- file_storage_path
     'DOWNLOAD',                    -- job_type
-    'HUGGINGFACE',                 -- source_website
+    'HUGGINGFACE_MIRROR',                 -- source_website
     'bge',                -- source_model_id
     'pvc://model-storage:/models/bge_large_zh_v1.5_org2/v1.0.0',            -- saveas_storage_path
     '2025-09-19T03:10:06.622449+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
@@ -2159,7 +2159,7 @@ INSERT INTO model_revision_jobs (
     '06f1fe3a-2393-4006-a8d8-0bf92b710f40'::UUID,             -- source_id
     'pvc://model-storage:/models/chatglm3_6b_proja_org1/v1.0.0',              -- file_storage_path
     'DOWNLOAD',                    -- job_type
-    'HUGGINGFACE',                 -- source_website
+    'HUGGINGFACE_MIRROR',                 -- source_website
     'chatglm3',                -- source_model_id
     'pvc://model-storage:/models/chatglm3_6b_proja_org1/v1.0.0',            -- saveas_storage_path
     '2025-09-19T03:10:06.622549+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
@@ -2174,7 +2174,7 @@ INSERT INTO model_revision_jobs (
     '57f2acfe-b4ce-4099-b6f1-e31dfe227b06'::UUID,             -- source_id
     'pvc://model-storage:/models/bge_large_zh_v1.5_projb_org1/v1.0.0',              -- file_storage_path
     'DOWNLOAD',                    -- job_type
-    'HUGGINGFACE',                 -- source_website
+    'HUGGINGFACE_MIRROR',                 -- source_website
     'bge',                -- source_model_id
     'pvc://model-storage:/models/bge_large_zh_v1.5_projb_org1/v1.0.0',            -- saveas_storage_path
     '2025-09-19T03:10:06.622649+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
@@ -2189,7 +2189,7 @@ INSERT INTO model_revision_jobs (
     'cfeda258-1bf2-4481-b741-ea35143c94c0'::UUID,             -- source_id
     'pvc://model-storage:/models/qwen2.5_7b_instruct_proja_org2/v1.0.0',              -- file_storage_path
     'DOWNLOAD',                    -- job_type
-    'HUGGINGFACE',                 -- source_website
+    'HUGGINGFACE_MIRROR',                 -- source_website
     'qwen2.5',                -- source_model_id
     'pvc://model-storage:/models/qwen2.5_7b_instruct_proja_org2/v1.0.0',            -- saveas_storage_path
     '2025-09-19T03:10:06.622749+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
@@ -2204,7 +2204,7 @@ INSERT INTO model_revision_jobs (
     '705a49f3-c7be-46bf-bb83-19d0ca9c2e7d'::UUID,             -- source_id
     'pvc://model-storage:/models/distilbert_projb_org2/v1.0.0',              -- file_storage_path
     'DOWNLOAD',                    -- job_type
-    'HUGGINGFACE',                 -- source_website
+    'HUGGINGFACE_MIRROR',                 -- source_website
     'distilbert',                -- source_model_id
     'pvc://model-storage:/models/distilbert_projb_org2/v1.0.0',            -- saveas_storage_path
     '2025-09-19T03:10:06.622849+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
@@ -2264,7 +2264,7 @@ MIT
     '2025-01-20T10:00:00.000000+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
     '2025-01-20T10:00:00.000000+00:00'::TIMESTAMP WITH TIME ZONE,  -- updated_at
     NULL,                                     -- deleted_at
-    'HUGGINGFACE',              -- source_website
+    'HUGGINGFACE_MIRROR',              -- source_website
     'test-model-for-redownload',             -- source_model_id
     '{"model_size": "1B", "quantization": "none"}'::JSONB,  -- specs
     '{"license": "MIT", "download_url": "https://huggingface.co/test/model"}'::JSONB  -- extra_info
@@ -2284,7 +2284,7 @@ INSERT INTO model_revision_sources (
     '2025-01-20T10:00:00.000000+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
     '2025-01-20T10:00:00.000000+00:00'::TIMESTAMP WITH TIME ZONE,  -- updated_at
     NULL,                                     -- deleted_at
-    'HUGGINGFACE',              -- source_website
+    'HUGGINGFACE_MIRROR',              -- source_website
     'test-model-for-redownload'             -- source_model_id
 )
 ON CONFLICT (id) DO NOTHING;
@@ -2378,7 +2378,7 @@ MIT
     '2025-01-20T10:00:00.000000+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
     '2025-01-20T10:00:00.000000+00:00'::TIMESTAMP WITH TIME ZONE,  -- updated_at
     NULL,                                     -- deleted_at
-    'HUGGINGFACE',              -- source_website
+    'HUGGINGFACE_MIRROR',              -- source_website
     'project-shared-model-a',             -- source_model_id
     '{"model_size": "1B", "quantization": "none"}'::JSONB,  -- specs
     '{"license": "MIT", "download_url": "https://huggingface.co/project/model"}'::JSONB  -- extra_info
@@ -2433,7 +2433,7 @@ MIT
     '2025-01-20T10:00:00.000000+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
     '2025-01-20T10:00:00.000000+00:00'::TIMESTAMP WITH TIME ZONE,  -- updated_at
     NULL,                                     -- deleted_at
-    'HUGGINGFACE',              -- source_website
+    'HUGGINGFACE_MIRROR',              -- source_website
     'project-shared-model-b',             -- source_model_id
     '{"model_size": "1B", "quantization": "none"}'::JSONB,  -- specs
     '{"license": "MIT", "download_url": "https://huggingface.co/project/model-b"}'::JSONB  -- extra_info

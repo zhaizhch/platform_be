@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS models (
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP, -- Record creation time
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP, -- Record last update time
     deleted_at TIMESTAMP WITH TIME ZONE, -- Soft delete timestamp, NULL means not deleted
-    source_website VARCHAR(50) CHECK (source_website IS NULL OR source_website = '' OR source_website IN ('HUGGINGFACE', 'MODELSCOPE')), -- Model source: HUGGINGFACE(HuggingFace platform), MODELSCOPE(ModelScope platform)
+    source_website VARCHAR(50) CHECK (source_website IS NULL OR source_website = '' OR source_website IN ('HUGGINGFACE_MIRROR', 'MODELSCOPE')), -- Model source: HUGGINGFACE_MIRROR(HuggingFace mirror platform), MODELSCOPE(ModelScope platform)
     source_model_id VARCHAR(255), -- External platform model ID for importing models from external platforms
     specs JSONB DEFAULT '{}', -- Model specification information
     extra_info JSONB DEFAULT '{}' -- Model extended metadata, stores additional information in JSON format
