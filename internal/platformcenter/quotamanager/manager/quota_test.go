@@ -24,6 +24,7 @@ func TestQuotaManager(t *testing.T) {
 			&api.QuotaComputingItem{},
 			&api.QuotaOwnerBinding{},
 			&api.QuotaStorageItem{},
+			&api.QuotaPackage{},
 		),
 	}
 	suite.Run(t, s)
@@ -229,6 +230,25 @@ func (suite *QuotaManagerSuite) prepareData() {
 	}
 	err = suite.DB().CreateInBatches(quotaStorageItems, 100).Error
 	suite.Nil(err)
+	// prepare quota package
+	quotaPackage := []*api.QuotaPackage{
+		{
+			PackageModel:     "A100",
+			MachineModel:     "A100",
+			AcceleratorCount: 1,
+			CpuCores:         16,
+			HostMemMib:       160,
+		},
+		{
+			PackageModel:     "V100",
+			MachineModel:     "V100",
+			AcceleratorCount: 1,
+			CpuCores:         32,
+			HostMemMib:       320,
+		},
+	}
+	err = suite.DB().Model(&api.QuotaPackage{}).CreateInBatches(quotaPackage, 2).Error
+	suite.Nil(err)
 }
 
 func (suite *QuotaManagerSuite) TestGetQuota() {
@@ -301,4 +321,11 @@ func (suite *QuotaManagerSuite) TestGetQuota() {
 	suite.Equal(int64(200), res.Quota.StorageQuota.DevelopmentQuota.ShareQuota)
 	suite.Equal(int64(396), res.Used.StorageQuota.DevelopmentQuota.TotalQuota)
 	suite.Equal(int64(104), res.Available.StorageQuota.DevelopmentQuota.TotalQuota)
+
+	suite.Equal(int32(1), res.Quota.ComputingQuotaMap["A100"].AcceleratorPackage.AcceleratorCount)
+	suite.Equal(int32(16), res.Quota.ComputingQuotaMap["A100"].AcceleratorPackage.CpuCores)
+	suite.Equal(int64(160), res.Quota.ComputingQuotaMap["A100"].AcceleratorPackage.HostMemMib)
+	suite.Equal(int32(1), res.Quota.ComputingQuotaMap["V100"].AcceleratorPackage.AcceleratorCount)
+	suite.Equal(int32(32), res.Quota.ComputingQuotaMap["V100"].AcceleratorPackage.CpuCores)
+	suite.Equal(int64(320), res.Quota.ComputingQuotaMap["V100"].AcceleratorPackage.HostMemMib)
 }

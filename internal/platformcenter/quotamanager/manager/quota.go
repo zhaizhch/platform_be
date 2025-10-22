@@ -10,6 +10,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/dbmodel"
+	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbcenter "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
 
 	"go.uber.org/zap"
@@ -57,7 +58,31 @@ func (qm *QuotaManager) GetQuota(
 			ComputingQuotaMap: sumQuotaInfo.Available.ToPbComputingQuota(),
 		},
 	}
-
+	// get quota package info
+	quotaPackageList, err := qm.accessor.ListQuotaPackages(qm.db, &dbmodel.QuotaPackageQueryParam{
+		// 获取所有的配额包
+		Paging: types.Paging{
+			Page: -1,
+		},
+	})
+	if err != nil {
+		return nil, errors.NewRPCErrorf(codes.AcceleratorPackageQueryErr,
+			"list quota package error: %v", err)
+	}
+	quotaPackageMap := make(map[string]*api.QuotaPackage, len(quotaPackageList))
+	for _, quotaPackage := range quotaPackageList {
+		quotaPackageMap[quotaPackage.MachineModel] = quotaPackage
+	}
+	for machineModel, computingQuota := range quotaDetail.Quota.ComputingQuotaMap {
+		if quotaPackage, ok := quotaPackageMap[machineModel]; ok {
+			computingQuota.AcceleratorPackage = &pbcommon.ComputingResourceSpec{
+				MachineModel:     machineModel,
+				AcceleratorCount: quotaPackage.AcceleratorCount,
+				CpuCores:         quotaPackage.CpuCores,
+				HostMemMib:       quotaPackage.HostMemMib,
+			}
+		}
+	}
 	// 获取存储配额
 	if request.EntityType == commonapi.Queue {
 		// 队列不支持存储配额查询

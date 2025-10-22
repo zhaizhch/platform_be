@@ -25,6 +25,10 @@ class TestQuotaManager:
         assert vars(vars(res_body.quota.computing_quota_map)["A100-1"].priority_quota_map)["guaranteed"].accelerator_count == 16
         assert vars(vars(res_body.quota.computing_quota_map)["A100-1"].priority_quota_map)["nonguaranteed"].accelerator_count == 8
         assert res_body.available.storage_quota.development_quota.total_quota == "100"
+        assert vars(res_body.quota.computing_quota_map)["A100-1"].accelerator_package.machine_model == "A100-1"
+        assert vars(res_body.quota.computing_quota_map)["A100-1"].accelerator_package.accelerator_count == 1
+        assert vars(res_body.quota.computing_quota_map)["A100-1"].accelerator_package.cpu_cores == 30
+        assert vars(res_body.quota.computing_quota_map)["A100-1"].accelerator_package.host_mem_mib == "8000"
         # get platform quota, don;t need entity_id
         status, _, res_body = client.get(f"/api/v2/quota?entity_type=platform", headers=basic_auth_header)
         assert status == 200
