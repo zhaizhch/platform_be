@@ -942,6 +942,7 @@ func (pm *preprocessJobManager) BatchDeletePreprocess(
 	ctx context.Context,
 	header *pbcommon.Header,
 	ids []types.UUID,
+	projectIDs []types.UUID,
 ) (*api.BatchOperationResult, error) {
 	logger := trace.GetLogger(ctx)
 

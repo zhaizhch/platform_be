@@ -309,6 +309,7 @@ type PreprocessJobManager interface {
 		ctx context.Context,
 		header *pbcommon.Header,
 		ids []types.UUID,
+		projectIDs []types.UUID,
 	) (*api.BatchOperationResult, error)
 
 	// CountPreprocessJobs 按数量统计scope内的预处理任务
