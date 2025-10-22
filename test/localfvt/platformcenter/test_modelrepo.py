@@ -108,8 +108,12 @@ class TestModelRepo:
                     "frameworks": ["pytorch", "transformers"],
                     "description": "测试用大语言模型",
                     "readme": "# 测试模型\n这是一个用于测试的模型",
-                    "source_website": "HUGGINGFACE",
-                    "source_model_id": "deepseek/deepseek-r1"
+                    "source_website": "HUGGINGFACE_MIRROR",
+                    "source_model_id": "deepseek/deepseek-r1",
+                    "specs": {
+                        "max_context_length": 4096,
+                        "model_family": "DEEPSEEK"
+                    }
                 },
                 "revision_info": {
                     "name": "v1.0.0",
@@ -173,7 +177,11 @@ class TestModelRepo:
                     "language": "CN_EN",
                     "frameworks": ["pytorch"],
                     "description": "手动上传的测试模型",
-                    "readme": "# 手动上传模型\n这是一个手动上传的测试模型"
+                    "readme": "# 手动上传模型\n这是一个手动上传的测试模型",
+                    "specs": {
+                        "max_context_length": 4096,
+                        "model_family": "DEEPSEEK"
+                    }
                 },
                 "revision_info": {
                     "name": "v1.0",
@@ -1729,7 +1737,10 @@ class TestModelRepo:
                 "description": "Test LLM model for revision info testing",
                 "readme": "Test LLM model readme",
                 "frameworks": ["pytorch", "transformers"],
-                "specs": {"model_size": "7B", "architecture": "transformer", "parameters": 7000000000}
+                "specs": {
+                    "max_context_length": 4096,
+                    "model_family": "DEEPSEEK"
+                }
             }
             
             llm_model_status, _, llm_model_response = client.post(
@@ -2403,7 +2414,10 @@ class TestModelRepo:
                 "description": "Test model for status validation",
                 "readme": "Test model readme",
                 "frameworks": ["pytorch"],
-                "specs": {"model_size": "7B", "architecture": "transformer"}
+                "specs": {
+                    "max_context_length": 4096,
+                    "model_family": "DEEPSEEK"
+                }
             }
             
             model_status, _, model_response = client.post(
