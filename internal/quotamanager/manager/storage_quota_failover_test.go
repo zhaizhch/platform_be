@@ -181,7 +181,7 @@ func (suite *StorageQuotaFailoverSuite) prepareData() {
 	image = &models.Image{
 		ID:        types.MustParseUUID("40000000-0000-0000-0000-000000000013"),
 		Fqin:      "registry.test.com/test/image:latest/4",
-		OwnerID:   commonapi.PlatformEntityID,
+		OwnerID:   commonapi.GetPlatformID().String(),
 		OwnerType: types.OwnerTypePlatform,
 		Status:    models.Active,
 		Type:      models.Custom,

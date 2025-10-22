@@ -233,7 +233,7 @@ func (suite *AvailableQuotaSuite) TestAvailableQuota() {
 	// 场景一，查询A100-1机型的可用资源
 	availableQuota, err := suite.manager.GetAvailableQuota(context.Background(), &pbcenter.GetQuotaRequest{
 		EntityType: apicommon.Platform,
-		EntityId:   apicommon.PlatformEntityID,
+		EntityId:   apicommon.GetPlatformID().String(),
 	})
 	suite.Nil(err)
 	suite.T().Logf("availableQuota: %v", availableQuota)

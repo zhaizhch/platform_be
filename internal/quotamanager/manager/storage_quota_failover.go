@@ -68,7 +68,7 @@ func (m *InternalQuotaManager) restoreStorageQuotaNode() error {
 				var parentNodeID types.UUID
 				switch entityType {
 				case commonapi.Organization:
-					parentNodeID = types.MustParseUUID(commonapi.PlatformEntityID)
+					parentNodeID = commonapi.GetPlatformID()
 				case commonapi.Project:
 					parentNodeID = items[0].OrganizationID
 				case commonapi.User:
@@ -254,7 +254,7 @@ func getNodeID(ownerType, projectID, organizationID string, ownerID int64) strin
 	case types.OwnerTypeOrganization.String():
 		nodeID = node.GetPublicStorageID(organizationID)
 	case types.OwnerTypePlatform.String():
-		nodeID = node.GetPublicStorageID(commonapi.PlatformEntityID)
+		nodeID = node.GetPublicStorageID(commonapi.GetPlatformID().String())
 	default:
 		zap.S().Panicf("unknown owner type %s", ownerType)
 	}

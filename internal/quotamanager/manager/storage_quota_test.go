@@ -15,7 +15,7 @@ import (
 
 func (suite *QuotaManagerSuite) TestUpdateStorageQuota() {
 	// build root storage node
-	storageRootNode := node.BuildStorageNode(api2.PlatformEntityID, api2.EntityIntPlatform, &node.StorageQuota{
+	storageRootNode := node.BuildStorageNode(api2.GetPlatformID().String(), api2.EntityIntPlatform, &node.StorageQuota{
 		AssetStorageQuotaGiB:       1000,
 		DevelopmentStorageQuotaGiB: 1000,
 	})
@@ -24,20 +24,20 @@ func (suite *QuotaManagerSuite) TestUpdateStorageQuota() {
 		{
 			StorageQuotaGiB:  1000,
 			OwnerType:        "platform",
-			OwnerID:          api2.PlatformEntityID,
+			OwnerID:          api2.GetPlatformID().String(),
 			StorageQuotaType: api.StorageQuotaTypeAsset,
 		},
 		{
 			StorageQuotaGiB:  1000,
 			OwnerType:        "platform",
-			OwnerID:          api2.PlatformEntityID,
+			OwnerID:          api2.GetPlatformID().String(),
 			StorageQuotaType: api.StorageQuotaTypeDevelopment,
 		},
 	}
 	err := suite.manager.accessor.SaveStorageQuotas(suite.DB(), storageItems)
 	suite.Nil(err)
 	// add platform public node
-	publicStorageNode := node.BuildStorageNode(node.GetPublicStorageID(api2.PlatformEntityID), api2.EntityIntOrganization, &node.StorageQuota{
+	publicStorageNode := node.BuildStorageNode(node.GetPublicStorageID(api2.GetPlatformID().String()), api2.EntityIntOrganization, &node.StorageQuota{
 		AssetStorageQuotaGiB:       200,
 		DevelopmentStorageQuotaGiB: 200,
 	})
@@ -46,13 +46,13 @@ func (suite *QuotaManagerSuite) TestUpdateStorageQuota() {
 		{
 			StorageQuotaGiB:  200,
 			OwnerType:        "platform",
-			OwnerID:          api2.PlatformEntityID,
+			OwnerID:          api2.GetPlatformID().String(),
 			StorageQuotaType: api.StorageQuotaTypeAssetShare,
 		},
 		{
 			StorageQuotaGiB:  200,
 			OwnerType:        "platform",
-			OwnerID:          api2.PlatformEntityID,
+			OwnerID:          api2.GetPlatformID().String(),
 			StorageQuotaType: api.StorageQuotaTypeDevelopmentShare,
 		},
 	}
@@ -122,7 +122,7 @@ func (suite *QuotaManagerSuite) TestUpdateStorageQuota() {
 	// update platform storage quota
 	err = suite.manager.UpdateStorageQuota(context.Background(), &pb.UpdateStorageQuotaRequest{
 		EntityType: api2.Platform,
-		EntityId:   api2.PlatformEntityID,
+		EntityId:   api2.GetPlatformID().String(),
 		StorageQuota: &pbcommon.StorageQuota{
 			DevelopmentQuota: &pbcommon.StorageQuotaMeta{
 				TotalQuota: 1200,
@@ -210,7 +210,7 @@ func (suite *QuotaManagerSuite) TestUpdateStorageQuota() {
 	// update platform storage quota, smaller than children used quota
 	err = suite.manager.UpdateStorageQuota(context.Background(), &pb.UpdateStorageQuotaRequest{
 		EntityType: api2.Platform,
-		EntityId:   api2.PlatformEntityID,
+		EntityId:   api2.GetPlatformID().String(),
 		StorageQuota: &pbcommon.StorageQuota{
 			DevelopmentQuota: &pbcommon.StorageQuotaMeta{
 				TotalQuota: 800,
