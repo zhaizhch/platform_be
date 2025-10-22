@@ -2,38 +2,65 @@ package qmclient
 
 import (
 	"context"
-	"strconv"
 
-	"gitlab.bjuci.io/platform-be/internal/common/grpcdial"
-	"gitlab.bjuci.io/platform-be/internal/common/interceptor/timeout"
 	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	qmpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
-
-	"go.uber.org/zap"
-	"google.golang.org/grpc"
 )
-
-// DefaultQuotaManagerPort is the default port for the quota manager service
-const DefaultQuotaManagerPort = 31111
-
-// quotaManagerPort holds the port for the quota manager service
-// This can be set at application startup
-var quotaManagerPort = DefaultQuotaManagerPort
-
-// SetQuotaManagerPort sets the port for the quota manager service
-func SetQuotaManagerPort(port int) {
-	quotaManagerPort = port
-}
 
 // Fake is a constant that determines whether to use fake responses
 // When set to true, the functions will return fake responses instead of making actual gRPC calls
 var Fake = true
+
+// PreCheckJobQuota pre-checks job quota by calling the quota manager service
+// Parameters:
+//   - ctx: context for the operation
+//   - h: header containing user and request context information
+//   - queueID: the ID of the queue where the job will be scheduled
+//   - quotaItems: list of computing quota items requested by the job
+//   - quotaManagerClient: quota manager service client
+//
+// Returns:
+//   - *qmpb.PrecheckResponse: response from the quota manager service
+//   - error: any error that occurred during the operation
+func PreCheckJobQuota(
+	ctx context.Context,
+	h *commonpb.Header,
+	queueID string,
+	quotaItems []*commonpb.ComputingQuotaItem,
+	quotaManagerClient qmpb.QuotaManagerServiceClient,
+) (*qmpb.PrecheckResponse, error) {
+	// If Fake is true, return a fake response
+	if Fake {
+		return &qmpb.PrecheckResponse{
+			Pass:    true,
+			Message: "Fake quota pre-check passed",
+		}, nil
+	}
+
+	// Prepare the request
+	request := &qmpb.PreCheckQuotaRequest{
+		Header: h,
+		JobQuotaDetail: &commonpb.JobQuotaRequestDetail{
+			QueueId:    queueID,
+			QuotaItems: quotaItems,
+		},
+	}
+
+	// Call the PreCheckJobQuota RPC method
+	response, err := quotaManagerClient.PreCheckJobQuota(ctx, request)
+	if err != nil {
+		return nil, err
+	}
+
+	return response, nil
+}
 
 // PutStorageQuotaUsage updates storage quota usage by calling the quota manager service
 // Parameters:
 //   - ctx: context for the operation
 //   - h: header containing user and request context information
 //   - storageQuotaUsageList: list of storage quota usage information
+//   - quotaManagerClient: quota manager service client
 //
 // Returns:
 //   - *qmpb.StorageQuotaResponse: response from the quota manager service
@@ -42,6 +69,7 @@ func PutStorageQuotaUsage(
 	ctx context.Context,
 	h *commonpb.Header,
 	storageQuotaUsageList []*commonpb.StorageQuotaUsage,
+	quotaManagerClient qmpb.QuotaManagerServiceClient,
 ) (*qmpb.StorageQuotaResponse, error) {
 	// If Fake is true, return a fake response
 	if Fake {
@@ -60,18 +88,6 @@ func PutStorageQuotaUsage(
 		}, nil
 	}
 
-	// Create gRPC connection to quota manager service
-	conn, err := grpc.NewClient(
-		"localhost:"+strconv.Itoa(quotaManagerPort),
-		grpcdial.Options(grpcdial.SetOptionParams(timeout.InfinityTimeout))...)
-	if err != nil {
-		zap.S().Panic("failed to connect to internal quota manager controller with port %s: %v",
-			quotaManagerPort, err)
-	}
-	defer conn.Close()
-
-	qmClient := qmpb.NewQuotaManagerServiceClient(conn)
-
 	// Prepare the request
 	request := &qmpb.StorageQuotaUsageRequest{
 		Header:                h,
@@ -79,7 +95,7 @@ func PutStorageQuotaUsage(
 	}
 
 	// Call the PutStorageQuotaUsage RPC method
-	response, err := qmClient.PutStorageQuotaUsage(ctx, request)
+	response, err := quotaManagerClient.PutStorageQuotaUsage(ctx, request)
 	if err != nil {
 		return nil, err
 	}

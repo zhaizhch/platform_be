@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/bytedance/gopkg/util/logger"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	projectAPI "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
@@ -187,7 +186,11 @@ func (b *ticketBusiness) ListTickets(
 		}
 	}
 
-	// Batch fetch user names
+	return userIDs, orgUnits
+}
+
+// fetchUserNames retrieves user names in batch
+func (b *ticketBusiness) fetchUserNames(ctx context.Context, userIDs map[int64]bool) map[int64]string {
 	userNames := make(map[int64]string)
 	if len(userIDs) > 0 {
 		userIDList := make([]int64, 0, len(userIDs))
@@ -205,8 +208,11 @@ func (b *ticketBusiness) ListTickets(
 			}
 		}
 	}
+	return userNames
+}
 
-	// Batch fetch organization and project names
+// fetchOrgUnitNames retrieves organization and project names in batch
+func (b *ticketBusiness) fetchOrgUnitNames(ctx context.Context, orgUnits []*projectAPI.OrgUnit) map[string]string {
 	orgUnitNames := make(map[string]string)
 	if len(orgUnits) > 0 {
 		orgUnitMap, err := iam.GetNamesByTypeIDs(ctx, b.db, orgUnits)
@@ -220,6 +226,8 @@ func (b *ticketBusiness) ListTickets(
 			}
 		}
 	}
+	return orgUnitNames
+}
 
 	// Batch fetch user names
 	userNames := b.fetchUserNames(ctx, userIDs)
@@ -490,13 +498,25 @@ func (b *ticketBusiness) fetchUserDetails(
 		userIDList = append(userIDList, id)
 	}
 
-	// Batch fetch user names
+// fetchUserDetails retrieves user names and emails in batch
+func (b *ticketBusiness) fetchUserDetails(
+	ctx context.Context,
+	userIDs map[int64]bool,
+) (map[int64]string, map[int64]string) {
 	userNames := make(map[int64]string)
 	userEmails := make(map[int64]string)
-	if len(userIDList) > 0 {
+
+	if len(userIDs) > 0 {
+		// Convert map keys to slice for batch fetching
+		userIDList := make([]int64, 0, len(userIDs))
+		for id := range userIDs {
+			userIDList = append(userIDList, id)
+		}
+
 		simplifiedUsers, err := iam.GetUsersSimplifiedInfo(ctx, b.db, userIDList)
 		if err != nil {
 			// Log error but continue with empty names
+			logger := trace.GetLogger(ctx)
 			logger.Errorw("failed to get user info", "error", err)
 		} else {
 			for id, user := range simplifiedUsers {
@@ -531,6 +551,14 @@ func (b *ticketBusiness) buildTicketDetail(
 		}
 	}
 
+// buildTicketDetail constructs the business layer ticket detail from collected data
+func (b *ticketBusiness) buildTicketDetail(
+	ticket *api.Ticket,
+	logs []*api.TicketLog,
+	userNames map[int64]string,
+	userEmails map[int64]string,
+	orgUnitNames map[string]string,
+) *BizTicketDetail {
 	// Get creator info
 	creatorName := ""
 	creatorEmail := ""
@@ -861,58 +889,98 @@ func (b *ticketBusiness) handleCancelOrFailOperation(
 		}
 	}
 
-	// Call dataset interface for version update status operation
-	// This should only be done for complete action on data import tickets
+	// Handle version update status operation for complete action
 	if req.Action == TicketActionComplete && ticketType == api.TicketTypeDataImport {
-		// Parse the version ID
-		versionUUID := types.MustParseUUID(versionID)
-
-		// Extract dataset ID from ticket extra info
-		var extraInfo pb.DataImportResponseInfo
-		if err := protojson.Unmarshal(currentTicket.ExtraInfo, &extraInfo); err != nil {
-			return fmt.Errorf("failed to unmarshal extra_info for data import ticket: %w", err)
-		}
-		datasetUUID := types.MustParseUUID(extraInfo.DatasetId)
-
-		// Call the dataset manager service to update version status
-		if err := dmclient.VersionUpdateStatus(ctx, header, datasetUUID, versionUUID, b.datasetClient); err != nil {
-			logger.Errorf("Failed to trigger version update status for ticket %s: %v", req.TicketID.String(), err)
-			return NewErrInternal(fmt.Errorf("failed to trigger version update status: %w", err))
-		}
+		return b.handleCompleteOperation(ctx, header, req, currentTicket, versionID)
 	}
 
-	// For cancel or acceptance fail actions, check version status
-	// If version is in calculating or quota pending state, do not allow the operation
+	// Handle cancel or acceptance fail actions with version status checking
 	if (req.Action == TicketActionCancel || req.Action == TicketActionAcceptanceFail) &&
 		ticketType == api.TicketTypeDataImport {
-		// Parse the version ID
-		versionUUID := types.MustParseUUID(versionID)
-
-		// Extract dataset ID from ticket extra info
-		var extraInfo pb.DataImportResponseInfo
-		if err := protojson.Unmarshal(currentTicket.ExtraInfo, &extraInfo); err != nil {
-			return fmt.Errorf("failed to unmarshal extra_info for data import ticket: %w", err)
-		}
-		datasetUUID := types.MustParseUUID(extraInfo.DatasetId)
-
-		// Get the version information
-		versionInfo, err := dmclient.GetVersion(ctx, header, datasetUUID, versionUUID, b.datasetClient)
-		if err != nil {
-			logger.Errorf("Failed to get version info for ticket %s: %v", req.TicketID.String(), err)
-			return NewErrInternal(fmt.Errorf("failed to get version info: %w", err))
-		}
-
-		// Check if version is in calculating or quota pending state
-		if versionInfo.VersionItem != nil {
-			versionStatus := types.DatasetVersionState(versionInfo.VersionItem.Status)
-			if versionStatus == types.DatasetVersionStateCalculating ||
-				versionStatus == types.DatasetVersionStateQuotaPending {
-				return NewErrValidation("version_status",
-					fmt.Sprintf("version is in %s state, cannot cancel or reject", versionStatus))
-			}
-		}
+		return b.handleCancelOrFailOperation(ctx, header, req, currentTicket, versionID)
 	}
 
+	return nil
+}
+
+// handleAcceptancePassOperation handles the acceptance pass operation
+func (b *ticketBusiness) handleAcceptancePassOperation(
+	ctx context.Context,
+	header *pbcommon.Header,
+	req *UpdateTicketRequest,
+	currentTicket *api.Ticket,
+	versionID string,
+) error {
+	logger := trace.GetLogger(ctx)
+	if err := b.triggerSyncVersionComplete(ctx, header, currentTicket, versionID); err != nil {
+		logger.Errorf("Failed to trigger sync version completion for ticket %s: %v", req.TicketID.String(), err)
+		return NewErrInternal(fmt.Errorf("failed to trigger version completion: %w", err))
+	}
+	return nil
+}
+
+// handleCompleteOperation handles the complete operation for data import tickets
+func (b *ticketBusiness) handleCompleteOperation(
+	ctx context.Context,
+	header *pbcommon.Header,
+	req *UpdateTicketRequest,
+	currentTicket *api.Ticket,
+	versionID string,
+) error {
+	logger := trace.GetLogger(ctx)
+	// Parse the version ID
+	versionUUID := types.MustParseUUID(versionID)
+
+	// Extract dataset ID from ticket extra info
+	var extraInfo pb.DataImportResponseInfo
+	if err := protojson.Unmarshal(currentTicket.ExtraInfo, &extraInfo); err != nil {
+		return fmt.Errorf("failed to unmarshal extra_info for data import ticket: %w", err)
+	}
+	datasetUUID := types.MustParseUUID(extraInfo.DatasetId)
+
+	// Call the dataset manager service to update version status
+	if err := dmclient.VersionUpdateStatus(ctx, header, datasetUUID, versionUUID, b.datasetClient); err != nil {
+		logger.Errorf("Failed to trigger version update status for ticket %s: %v", req.TicketID.String(), err)
+		return NewErrInternal(fmt.Errorf("failed to trigger version update status: %w", err))
+	}
+	return nil
+}
+
+// handleCancelOrFailOperation handles cancel or acceptance fail operations with version status checking
+func (b *ticketBusiness) handleCancelOrFailOperation(
+	ctx context.Context,
+	header *pbcommon.Header,
+	req *UpdateTicketRequest,
+	currentTicket *api.Ticket,
+	versionID string,
+) error {
+	logger := trace.GetLogger(ctx)
+	// Parse the version ID
+	versionUUID := types.MustParseUUID(versionID)
+
+	// Extract dataset ID from ticket extra info
+	var extraInfo pb.DataImportResponseInfo
+	if err := protojson.Unmarshal(currentTicket.ExtraInfo, &extraInfo); err != nil {
+		return fmt.Errorf("failed to unmarshal extra_info for data import ticket: %w", err)
+	}
+	datasetUUID := types.MustParseUUID(extraInfo.DatasetId)
+
+	// Get the version information
+	versionInfo, err := dmclient.GetVersion(ctx, header, datasetUUID, versionUUID, b.datasetClient)
+	if err != nil {
+		logger.Errorf("Failed to get version info for ticket %s: %v", req.TicketID.String(), err)
+		return NewErrInternal(fmt.Errorf("failed to get version info: %w", err))
+	}
+
+	// Check if version is in calculating or quota pending state
+	if versionInfo.VersionItem != nil {
+		versionStatus := types.DatasetVersionState(versionInfo.VersionItem.Status)
+		if versionStatus == types.DatasetVersionStateCalculating ||
+			versionStatus == types.DatasetVersionStateQuotaPending {
+			return NewErrValidation("version_status",
+				fmt.Sprintf("version is in %s state, cannot cancel or reject", versionStatus))
+		}
+	}
 	return nil
 }
 

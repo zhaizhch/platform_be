@@ -33,6 +33,8 @@ type versionManager struct {
 	quotaClient       pbqm.QuotaManagerServiceClient
 	ticketClient      pbtm.TicketManagerServiceClient
 	workerClient      *workerclient.WorkerClient
+	quotaClient       pbqm.QuotaManagerServiceClient
+	ticketClient      pbtm.TicketManagerServiceClient
 }
 
 // NewVersionManager 创建数据集版本管理业务实例
@@ -1843,7 +1845,6 @@ func (vm *versionManager) handleManualCopyImport(
 
 	// Handle ticket processing
 	if err := vm.HandleManualCopyTicket(ctx, header, version, createdVersionID, comment, createDirResp); err != nil {
-	if err := vm.HandleManualCopyTicket(ctx, header, version, createdVersionID); err != nil {
 		return nil, err
 	}
 
@@ -1955,9 +1956,6 @@ func (vm *versionManager) HandleManualCopyQuota(
 		},
 	}
 
-	// TODO: wy Call quota manager to update storage quota usage
-	_ = storageQuotaUsageList
-	// Check if the quota update was successful
 	quotaSuccess := true
 	// Call quota manager (fake) to deduct quota
 	log.Infof("Calling quota manager to deduct quota")
@@ -1973,7 +1971,7 @@ func (vm *versionManager) HandleManualCopyQuota(
 
 	// Call quota manager to update storage quota usage
 	log.Infof("Calling quota manager to update storage quota usage")
-	response, err := qmclient.PutStorageQuotaUsage(ctx, header, storageQuotaUsageList)
+	response, err := qmclient.PutStorageQuotaUsage(ctx, header, storageQuotaUsageList, vm.quotaClient)
 	if err != nil {
 		log.Errorf("Storage quota usage update failed: %v", err)
 		return NewErrInternal(fmt.Errorf("storage quota usage update failed: %w", err))
@@ -2007,8 +2005,6 @@ func (vm *versionManager) HandleManualCopyQuota(
 	return nil
 }
 
-// HandleManualCopyTicket handles ticket processing for manual copy import
-func (vm *versionManager) HandleManualCopyTicket(
 // HandleManualCopyTicket handles ticket processing for manual copy import
 func (vm *versionManager) HandleManualCopyTicket(
 	ctx context.Context,
@@ -2084,21 +2080,18 @@ func (vm *versionManager) HandleManualCopyTicket(
 	// Call ticket manager to create data import ticket
 	ticketID, err := ticketclient.CreateDataImportTicket(
 		ctx,
-		header,
-		ticketTitle,
-		comment,
-		dataset.ID,
-		createdVersionID,
-		string(dataset.Category),
-		string(dataset.Format),
-		version.StoragePath,
-		version.InputSizeBytes,
-		nil, // No additional comment for now
+		req,
+		vm.ticketClient,
 	)
 
 	ticketSuccess := err == nil
 	if ticketID != "" {
 		ticketSuccess = true
+	}
+
+	// Log the error information if ticket creation failed
+	if err != nil {
+		log.Errorf("Ticket creation failed for version %s: %v", createdVersionID.String(), err)
 	}
 
 	// TODO: wy add retry for create ticket

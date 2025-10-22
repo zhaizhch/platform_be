@@ -24,10 +24,4 @@ type TicketBusiness interface {
 
 	// GetTicketStats get ticket statisticss
 	GetTicketStats(ctx context.Context, req *api.CountTicketsParams) (*api.TicketStatsResult, error)
-
-	// // CheckProjectViewPermission checks if user has permission to view project
-	// CheckProjectViewPermission(ctx context.Context, userID int64, projectID types.UUID, inManagementMode bool, failOnNonActive bool) error
-
-	// // CheckTicketProcessPermission checks if user has permission to process tickets
-	// CheckTicketProcessPermission(ctx context.Context, userID int64, projectID types.UUID, inManagementMode bool, failOnNonActive bool) error
 }

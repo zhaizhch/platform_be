@@ -12,6 +12,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/business"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/auth"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/qmclient"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
 
@@ -53,6 +54,30 @@ func (s *DatasetManagerService) checkCreatePreprocessPermissions(
 	if !allowManage {
 		logger.Errorf("check auth failed: %v", err)
 		return errors.NewRPCErrorf(codes.PermissionDenied, "permission denied or project is frozen")
+	}
+
+	return nil
+}
+
+// checkJobQuota verifies that sufficient quota is available for the job
+func (s *DatasetManagerService) checkJobQuota(
+	ctx context.Context,
+	logger *zap.SugaredLogger,
+	request *pb.CreatePreprocessJobRequest,
+) error {
+	// Convert ComputingQuota to ComputingQuotaItem array
+	quotaItems := []*pbcommon.ComputingQuotaItem{request.ComputingQuota}
+
+	// Call PreCheckJobQuota to verify quota availability
+	quotaResp, err := qmclient.PreCheckJobQuota(ctx, request.Header, request.QueueId, quotaItems, s.quotaClient)
+	if err != nil {
+		logger.Errorf("Failed to check job quota: %v", err)
+		return errors.NewRPCErrorf(codes.PreprocessJobExternalServiceError, "failed to check job quota: %v", err)
+	}
+
+	if !quotaResp.Pass {
+		logger.Errorf("Job quota check failed: %s", quotaResp.Message)
+		return errors.NewRPCErrorf(codes.QuotaNotEnough, "job quota not enough: %s", quotaResp.Message)
 	}
 
 	return nil
@@ -113,7 +138,10 @@ func (s *DatasetManagerService) CreatePreprocessJob(
 		return nil, err
 	}
 
-	// TODO: wy checkout job quota
+	// Check quota
+	if err := s.checkJobQuota(ctx, logger, request); err != nil {
+		return nil, err
+	}
 
 	// Build preprocess job request
 	preprocessReq := s.buildPreprocessJobRequest(userID, orgID, projID, originalDatasetID, originalVersionID, request)
