@@ -339,8 +339,6 @@ func (dbm *pmDBModel) GetMemberRelation(orgUnitType string, orgUnitID types.UUID
 	if err := tx.Scan(&userRelation).Error; err != nil {
 		return nil, err
 	}
-	if tx.RowsAffected == 0 {
-		return nil, gorm.ErrRecordNotFound
-	}
+
 	return userRelation, nil
 }

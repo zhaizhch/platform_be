@@ -40,15 +40,15 @@ func (s *PlatformPMService) GetQueueList(
 
 	queueInfoList, total, err := s.pmDBModel.GetQueueList(queryParams)
 	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			logger.Infof("no queue is found with query %v", queryParams)
-			return nil, errorsrpc.NewRPCError(codes.ProjectNotExist,
-				"No queue is found with the query condition")
-		}
-
 		errMsg := fmt.Sprintf("failed on queue query DB operations, detail: %s", err)
 		logger.Errorf(errMsg)
 		return nil, errorsrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
+	}
+	if request.QueueId != "" && total == 0 {
+		logger.Infof("no queue is found with query %v", queryParams)
+
+		return nil, errorsrpc.NewRPCError(codes.QueueNotExist,
+			"No queue is found with the query condition")
 	}
 
 	queueInfoListReply := ConvertQueueInfoList(queueInfoList)

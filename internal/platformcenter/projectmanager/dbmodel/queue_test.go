@@ -10,7 +10,6 @@ import (
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/authmanager"
 
 	"github.com/stretchr/testify/suite"
-	"gorm.io/gorm"
 )
 
 var testQueues []*api.Queue
@@ -322,7 +321,7 @@ func (s *QueueTestSuite) TestQueue() {
 				},
 				ProjectId: testProjects[1].ID,
 			},
-			expectedErr:       gorm.ErrRecordNotFound,
+			expectedErr:       nil,
 			expectQueueIDList: nil,
 			expectTotal:       0,
 		},

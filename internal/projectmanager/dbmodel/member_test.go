@@ -378,33 +378,33 @@ func (s *MemberSuite) TestMember() {
 	s.Error(gotErr)
 
 	// remove members
-	gotErr = pmDB.RemoveMember(apicommon.Queue, s.testQueues[0].ID, &pb.MemberRoleRequest{UserId: 1})
+	gotErr = pmDB.RemoveMember(1, apicommon.Queue, []types.UUID{s.testQueues[0].ID})
 	s.Equal(nil, gotErr)
 
-	gotErr = pmDB.RemoveMember(apicommon.Queue, s.testQueues[0].ID, &pb.MemberRoleRequest{UserId: 2})
+	gotErr = pmDB.RemoveMember(2, apicommon.Queue, []types.UUID{s.testQueues[0].ID})
 	s.Equal(nil, gotErr)
 
-	gotErr = pmDB.RemoveMember(apicommon.Queue, s.testQueues[1].ID, &pb.MemberRoleRequest{UserId: 2})
+	gotErr = pmDB.RemoveMember(2, apicommon.Queue, []types.UUID{s.testQueues[1].ID})
 	s.Equal(nil, gotErr)
 
-	gotErr = pmDB.RemoveMember(apicommon.Project, s.testProjects[0].ID, &pb.MemberRoleRequest{UserId: 1})
+	gotErr = pmDB.RemoveMember(1, apicommon.Project, []types.UUID{s.testProjects[0].ID})
 	s.Equal(nil, gotErr)
 
-	gotErr = pmDB.RemoveMember(apicommon.Project, s.testProjects[0].ID, &pb.MemberRoleRequest{UserId: 2})
+	gotErr = pmDB.RemoveMember(2, apicommon.Project, []types.UUID{s.testProjects[0].ID})
 	s.Equal(nil, gotErr)
 
-	gotErr = pmDB.RemoveMember(apicommon.Project, s.testProjects[1].ID, &pb.MemberRoleRequest{UserId: 1})
+	gotErr = pmDB.RemoveMember(1, apicommon.Project, []types.UUID{s.testProjects[1].ID})
 	s.Equal(nil, gotErr)
 
-	gotErr = pmDB.RemoveMember(apicommon.Project, s.testProjects[1].ID, &pb.MemberRoleRequest{UserId: 2})
+	gotErr = pmDB.RemoveMember(2, apicommon.Project, []types.UUID{s.testProjects[1].ID})
 	s.Equal(nil, gotErr)
 
-	gotErr = pmDB.RemoveMember(apicommon.Organization, s.testOrganizations[0].ID, &pb.MemberRoleRequest{UserId: 1})
+	gotErr = pmDB.RemoveMember(1, apicommon.Organization, []types.UUID{s.testOrganizations[0].ID})
 	s.Equal(nil, gotErr)
 
-	gotErr = pmDB.RemoveMember(apicommon.Organization, s.testOrganizations[0].ID, &pb.MemberRoleRequest{UserId: 2})
+	gotErr = pmDB.RemoveMember(2, apicommon.Organization, []types.UUID{s.testOrganizations[0].ID})
 	s.Equal(nil, gotErr)
 
-	gotErr = pmDB.RemoveMember(apicommon.Organization, s.testOrganizations[0].ID, &pb.MemberRoleRequest{UserId: 2})
+	gotErr = pmDB.RemoveMember(2, apicommon.Organization, []types.UUID{s.testOrganizations[0].ID})
 	s.Equal(nil, gotErr)
 }

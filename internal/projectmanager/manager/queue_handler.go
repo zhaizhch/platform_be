@@ -29,8 +29,6 @@ func (m *PMCManager) CreateQueue(
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
 
-	// todo - call QM to create quota and volcano queue
-
 	// create queue in DB
 	queue := api.Queue{
 		Name:        request.Name,
@@ -65,7 +63,6 @@ func (m *PMCManager) CreateQueue(
 		logger.Errorf("failed to create quota for newly created queue: %s", rpcErr)
 
 		// delete the created queue
-		// TODO - lxj move the failed queue to async delete after that code is merged
 		retryCount := 0
 		for retryCount < 3 {
 			err := m.pmcDBModel.DeleteQueue(queue.ID)
@@ -73,6 +70,9 @@ func (m *PMCManager) CreateQueue(
 				break
 			}
 			retryCount++
+		}
+		if retryCount == 3 {
+			m.orgUnitsDelHandler.AddOrgUnitDelItem(apicommon.Queue, queue.ID, false)
 		}
 		return nil, rpcErr
 	}
@@ -106,7 +106,39 @@ func (m *PMCManager) DeleteQueue(
 		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
 	}
 
-	// todo - put the queue into list to do async deleting
+	// call JM to check if there is active jobs
+	numActiveJob, err := m.GetActiveJobInOrgUnit(ctx, apicommon.Queue, queueID)
+	if err != nil {
+		errMsg := fmt.Sprintf("failed to query active jobs in queue %v: %s", queueID, err)
+		logger.Errorf(errMsg)
+
+		return nil, errorrpc.NewRPCError(codes.FailDeleteQueue, errMsg)
+	}
+	if numActiveJob > 0 {
+		errMsg := fmt.Sprintf("there are %d active jobs in queue %v", numActiveJob, queueID)
+		logger.Errorf(errMsg)
+
+		return nil, errorrpc.NewRPCError(codes.FailDeleteQueueWithActiveJob, errMsg)
+	}
+
+	// update status to "deleting", then do async delete
+	if err := m.pmcDBModel.UpdateQueueStatus(
+		queueID,
+		apicommon.DELETING,
+		[]string{apicommon.FROZEN}); err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			errMsg := "failed to update queue to 'deleting' status because the queue is not in frozen status"
+			logger.Errorf(errMsg)
+
+			return nil, errorrpc.NewRPCError(codes.FailDeleteOnStatusFailure, errMsg)
+		}
+
+		errMsg := fmt.Sprintf("failed on update queue status DB operations, detail: %s", err)
+		logger.Errorf(errMsg)
+		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
+	}
+
+	m.orgUnitsDelHandler.AddOrgUnitDelItem(apicommon.Queue, queueID, false)
 
 	return &pbcommon.SuccessResponse{}, nil
 }
@@ -212,7 +244,7 @@ func (m *PMCManager) RemoveQueueMembers(ctx context.Context, request *pbcenter.M
 	// for queue member update, only need update "status"
 	updateColNames := []dbmodel.MemberColumn{dbmodel.Status}
 	var updateColValues []interface{}
-	updateColValues = append(updateColValues, apicommon.FROZEN)
+	updateColValues = append(updateColValues, apicommon.DELETING)
 	for _, member := range request.MemberList {
 		updateMemberParam.UserID = member.UserId
 		if err := m.pmcDBModel.UpdateMember(updateMemberParam, updateColNames, updateColValues); err != nil {
@@ -220,6 +252,9 @@ func (m *PMCManager) RemoveQueueMembers(ctx context.Context, request *pbcenter.M
 			logger.Errorf("failed to remove user %d from queue %v: %s", member.UserId, queueID, err)
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				containUserErr = true
+			} else {
+				// put the member to list to do async deleting
+				m.orgUnitsDelHandler.AddOrgMemberDelItem(apicommon.Queue, queueID, member.UserId, false)
 			}
 		}
 	}
@@ -247,10 +282,6 @@ func (m *PMCManager) RemoveQueueMembers(ctx context.Context, request *pbcenter.M
 		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
 			"failed to remove all users due to failed DB operation")
 	}
-
-	// todo - lxj call JM to query if user has running job
-
-	// todo - lxj put the user into list to do async deleting
 
 	return &pbcommon.SuccessResponse{}, nil
 }

@@ -8,11 +8,19 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/client"
+	"gitlab.bjuci.io/platform-be/internal/common/env"
+	"gitlab.bjuci.io/platform-be/internal/common/server"
 	dbmodelapiserver "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/dbmodel"
 	"gitlab.bjuci.io/platform-be/internal/projectmanager/dbmodel"
+	datapb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
+	imagepb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/imagemanager"
+	jmpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
+	modelpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/modelrepo"
+	inferpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/serving"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
 	"go.uber.org/zap"
+	"google.golang.org/grpc"
 	"gorm.io/gorm"
 	"volcano.sh/apis/pkg/apis/scheduling/v1beta1"
 )
@@ -22,7 +30,18 @@ type PMCManager struct {
 	pmcDBModel     dbmodel.PMCDBModel
 	pmDBModel      dbmodelapiserver.ProjectManagementDBModel // the DB model for query operations
 
-	qmcClient quotamanager.QuotaManagerServiceClient
+	// following two clients are standalone servers, not in platform api-server
+	qmcClient   quotamanager.QuotaManagerServiceClient
+	inferClient inferpb.OnlineInferenceServiceClient
+
+	srvToken string
+
+	jmClient    jmpb.JobManagerServiceClient
+	modelClient modelpb.ModelServiceClient
+	dataClient  datapb.DatasetManagerServiceClient
+	imageClient imagepb.ImageServiceClient
+
+	orgUnitsDelHandler *SafeDeletingHandler
 }
 
 var (
@@ -35,6 +54,8 @@ func NewPMCManager(
 	resourceClient client.ResourceClientOperation,
 	db *gorm.DB,
 	quotaManagerControllerClient quotamanager.QuotaManagerServiceClient,
+	inferClient inferpb.OnlineInferenceServiceClient,
+	centerConn *grpc.ClientConn,
 ) *PMCManager {
 	pmcManagerOnce.Do(func() {
 		pmcManagerInstance = &PMCManager{
@@ -42,8 +63,17 @@ func NewPMCManager(
 			pmcDBModel:     dbmodel.NewDBModel(db),
 			pmDBModel:      dbmodelapiserver.NewDBModel(db),
 
-			qmcClient: quotaManagerControllerClient,
+			srvToken: env.GetServiceTokenWithPrefix(),
+
+			qmcClient:   quotaManagerControllerClient,
+			inferClient: inferClient,
+
+			jmClient:    jmpb.NewJobManagerServiceClient(centerConn),
+			modelClient: modelpb.NewModelServiceClient(centerConn),
+			dataClient:  datapb.NewDatasetManagerServiceClient(centerConn),
+			imageClient: imagepb.NewImageServiceClient(centerConn),
 		}
+		pmcManagerInstance.orgUnitsDelHandler = NewSafeDeletingHandler(pmcManagerInstance)
 	})
 	return pmcManagerInstance
 }
@@ -62,6 +92,11 @@ func (m *PMCManager) Init() {
 			panic(fmt.Sprintf("failed to init project manager controller: %v", err))
 		}
 	}
+}
+
+// GetRunner return the delete handler as runner
+func (m *PMCManager) GetRunner() server.Runner {
+	return m.orgUnitsDelHandler
 }
 
 // CreatePlatformQueue create the platform's correspond volcano queue if not exist with zero values

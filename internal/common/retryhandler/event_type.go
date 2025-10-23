@@ -18,4 +18,9 @@ const (
 	DeleteComputingQuotaRetryType RetryType = 5
 	// DeleteStorageQuotaRetryType = 6
 	DeleteStorageQuotaRetryType RetryType = 6
+
+	// PMDeleteOrgUnit = 10
+	PMDeleteOrgUnit = 10
+	// PMDeleteMemberInOrgUnit = 11
+	PMDeleteMemberInOrgUnit = 11
 )

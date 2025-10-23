@@ -5,8 +5,6 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
-
-	"gorm.io/gorm"
 )
 
 func (dbm *pmDBModel) GetQueueList(queryParams *api.QueueQuery) ([]*api.QueueInfo, int64, error) {
@@ -58,12 +56,7 @@ func (dbm *pmDBModel) GetQueueList(queryParams *api.QueueQuery) ([]*api.QueueInf
 	tx = tx.Order("queues." + getOrderSort(paging))
 
 	var queueInfo []*api.QueueInfo
-	tx = tx.Scan(&queueInfo)
-
-	if !queryParams.ProjectId.IsEmpty() && tx.RowsAffected == 0 {
-		return nil, 0, gorm.ErrRecordNotFound
-	}
-	if err := tx.Error; err != nil {
+	if err := tx.Scan(&queueInfo).Error; err != nil {
 		return nil, 0, err
 	}
 
@@ -82,9 +75,6 @@ func (dbm *pmDBModel) GetQueuesWithIDs(ids []types.UUID) ([]*api.SimplifiedOrgUn
 			Scan(&queues)
 		if err := tx.Error; err != nil {
 			return nil, err
-		}
-		if tx.RowsAffected == 0 {
-			return nil, gorm.ErrRecordNotFound
 		}
 
 		return queues, nil

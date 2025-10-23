@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"time"
 
 	apicommon "gitlab.bjuci.io/platform-be/internal/api"
@@ -124,12 +123,12 @@ func (m *PMCManager) callQMCreateQuota(
 			request.EntityQuota.EntityType, request.EntityQuota.EntityId, rpcErr)
 
 		// delete the created organization / project
-		// TODO - lxj move the failed org-unit to async delete after that code is merged
 		retryCount := 0
 		var err error
 		for retryCount < 3 {
 			if request.EntityQuota.EntityType == apicommon.Organization {
-				err = m.pmcDBModel.DeleteOrganization(types.MustParseUUIDContainEmptyStr(request.EntityQuota.EntityId))
+				err = m.pmcDBModel.DeleteOrganization(types.MustParseUUIDContainEmptyStr(
+					request.EntityQuota.EntityId))
 			} else {
 				err = m.pmcDBModel.DeleteProject(types.MustParseUUIDContainEmptyStr(request.EntityQuota.EntityId))
 			}
@@ -138,6 +137,11 @@ func (m *PMCManager) callQMCreateQuota(
 			}
 			retryCount++
 			time.Sleep(time.Millisecond * 100)
+		}
+		if retryCount == 3 {
+			m.orgUnitsDelHandler.AddOrgUnitDelItem(
+				request.EntityQuota.EntityType,
+				types.MustParseUUID(request.EntityQuota.EntityId), false)
 		}
 		return rpcErr
 	}
@@ -154,15 +158,16 @@ func (m *PMCManager) DeleteOrgUnit(
 
 	orgUnitID := types.MustParseUUID(request.OrgUnitId)
 	if request.OrgUnitType == api.OrgUnitTypeOrganizations {
-		return m.DeleteOrganization(ctx, orgUnitID)
+		return m.DeleteOrganization(ctx, orgUnitID, request.KeepStorage)
 	}
-	return m.DeleteProject(ctx, orgUnitID)
+	return m.DeleteProject(ctx, orgUnitID, request.KeepStorage)
 }
 
 // DeleteOrganization delete an organization with the id
 func (m *PMCManager) DeleteOrganization(
 	ctx context.Context,
 	id types.UUID,
+	keepStorage bool,
 ) (reply *pbcommon.SuccessResponse, err error) {
 	logger := trace.GetLogger(ctx)
 
@@ -190,15 +195,12 @@ func (m *PMCManager) DeleteOrganization(
 			OrganizationId: id,
 			Paging:         types.Paging{PageSize: 1, Page: 1},
 		})
-	log.Printf("got err %v, total %d", err, total)
 	if err != nil {
-		if !errors.Is(err, gorm.ErrRecordNotFound) {
-			errMsg := fmt.Sprintf("failed to query projects in organization %v: %s", id, err)
-			logger.Errorf(errMsg)
+		errMsg := fmt.Sprintf("failed to query projects in organization %v: %s", id, err)
+		logger.Errorf(errMsg)
 
-			return nil, errorrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
-		}
-	} else {
+		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
+	} else if total > 0 {
 		errMsg := fmt.Sprintf("the organization %v has %d projects and cannot be deleted", id, total)
 		logger.Errorf(errMsg)
 
@@ -206,7 +208,6 @@ func (m *PMCManager) DeleteOrganization(
 	}
 
 	// update status to "deleting", then do async delete
-	// freeze the organization
 	if err := m.pmcDBModel.UpdateOrganizationStatus(
 		id,
 		apicommon.DELETING,
@@ -223,13 +224,18 @@ func (m *PMCManager) DeleteOrganization(
 		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
 	}
 
-	// todo - put the organization to list to do async deleting
+	// put the organization to list to do async deleting
+	m.orgUnitsDelHandler.AddOrgUnitDelItem(apicommon.Organization, id, keepStorage)
 
 	return &pbcommon.SuccessResponse{}, nil
 }
 
 // DeleteProject delete a project with the id
-func (m *PMCManager) DeleteProject(ctx context.Context, id types.UUID) (reply *pbcommon.SuccessResponse, err error) {
+func (m *PMCManager) DeleteProject(
+	ctx context.Context,
+	id types.UUID,
+	keepStorage bool,
+) (reply *pbcommon.SuccessResponse, err error) {
 	logger := trace.GetLogger(ctx)
 
 	if err := m.pmcDBModel.UpdateProjectStatus(
@@ -249,9 +255,40 @@ func (m *PMCManager) DeleteProject(ctx context.Context, id types.UUID) (reply *p
 		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
 	}
 
-	// todo - call JM to query if there is running job in the project
+	// call JM to check if there is active jobs
+	numActiveJob, err := m.GetActiveJobInOrgUnit(ctx, apicommon.Project, id)
+	if err != nil {
+		errMsg := fmt.Sprintf("failed to query active jobs in project %v: %s", id, err)
+		logger.Errorf(errMsg)
 
-	// todo - put the project into list to do async deleting
+		return nil, errorrpc.NewRPCError(codes.FailDeleteProject, errMsg)
+	}
+	if numActiveJob > 0 {
+		errMsg := fmt.Sprintf("there are %d active jobs in project %v", numActiveJob, id)
+		logger.Errorf(errMsg)
+
+		return nil, errorrpc.NewRPCError(codes.FailDeleteProjectWithActiveJob, errMsg)
+	}
+
+	// update status to "deleting", then do async delete
+	if err := m.pmcDBModel.UpdateProjectStatus(
+		id,
+		apicommon.DELETING,
+		[]string{apicommon.FROZEN}); err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			errMsg := "failed to update project to 'deleting' status because the project is not in frozen status"
+			logger.Errorf(errMsg)
+
+			return nil, errorrpc.NewRPCError(codes.FailDeleteOnStatusFailure, errMsg)
+		}
+
+		errMsg := fmt.Sprintf("failed on update project status DB operations, detail: %s", err)
+		logger.Errorf(errMsg)
+		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
+	}
+
+	// put the project into list to do async deleting
+	m.orgUnitsDelHandler.AddOrgUnitDelItem(apicommon.Project, id, keepStorage)
 
 	return &pbcommon.SuccessResponse{}, nil
 }
@@ -355,7 +392,7 @@ func (m *PMCManager) AddMembers(ctx context.Context, request *pbcenter.ManageMem
 
 		retryCount := 0
 		for retryCount < 3 {
-			err := m.pmcDBModel.RemoveMember(orgUnitType, orgUnitID, addMemberInfo)
+			err := m.pmcDBModel.RemoveMember(addMemberInfo.UserId, orgUnitType, []types.UUID{orgUnitID})
 			if err == nil {
 				break
 			}
@@ -395,7 +432,7 @@ func (m *PMCManager) RemoveMembers(ctx context.Context, request *pbcenter.Manage
 	// for organization / project member update, need update "status" and "keep_storage_on_delete"
 	updateColNames := []dbmodel.MemberColumn{dbmodel.Status}
 	var updateColValues []interface{}
-	updateColValues = append(updateColValues, apicommon.FROZEN)
+	updateColValues = append(updateColValues, apicommon.DELETING)
 	if request.KeepStorage {
 		updateColNames = append(updateColNames, dbmodel.KeepStorage)
 		updateColValues = append(updateColValues, true)
@@ -408,6 +445,9 @@ func (m *PMCManager) RemoveMembers(ctx context.Context, request *pbcenter.Manage
 				member.UserId, orgUnitType, orgUnitID, err)
 			if errors.Is(err, gorm.ErrRecordNotFound) || errors.Is(err, dbmodel.ErrOperationConstraintFailed) {
 				containUserErr = true
+			} else {
+				// put the member to list to do async deleting
+				m.orgUnitsDelHandler.AddOrgMemberDelItem(orgUnitType, orgUnitID, member.UserId, request.KeepStorage)
 			}
 		}
 	}
@@ -441,8 +481,6 @@ func (m *PMCManager) RemoveMembers(ctx context.Context, request *pbcenter.Manage
 		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
 			"failed to remove all users due to failed DB operation")
 	}
-
-	// todo - lxj put the user into list to do async deleting
 
 	return &pbcommon.SuccessResponse{}, nil
 }
@@ -521,7 +559,7 @@ func (m *PMCManager) Freeze(ctx context.Context, request *pb.FreezeUnFreezeReque
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
 
-	logger.Debug("start freeze %s %v", request.OrgUnitType, request.OrgUnitId)
+	logger.Debugf("start freeze %s %v", request.OrgUnitType, request.OrgUnitId)
 
 	var err error
 	switch request.OrgUnitType {
@@ -566,7 +604,7 @@ func (m *PMCManager) Unfreeze(
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
 
-	logger.Debug("start unfreeze %s %v", request.OrgUnitType, request.OrgUnitId)
+	logger.Debugf("start unfreeze %s %v", request.OrgUnitType, request.OrgUnitId)
 
 	var err error
 	switch request.OrgUnitType {
@@ -611,7 +649,7 @@ func (m *PMCManager) UpdateOrgUnit(
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
 
-	logger.Debug("start update %s %v", request.OrgUnitType, request.OrgUnitId)
+	logger.Debugf("start update %s %v", request.OrgUnitType, request.OrgUnitId)
 
 	var err error
 	switch request.OrgUnitType {

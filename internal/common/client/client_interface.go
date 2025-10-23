@@ -51,8 +51,8 @@ func NewResourceClientOrDie(clientOpt *ResourceClientOptions) ResourceClientOper
 	var rc ResourceClientOperation
 
 	if clientOpt.FakeK8S {
-		rc = &FakeResourceClient{}
 		zap.S().Infof("Initialize fake client")
+		rc = &FakeResourceClient{}
 	} else {
 		cfg, err := BuildConfig(clientOpt)
 		if err != nil {
@@ -75,5 +75,6 @@ func NewResourceClientOrDie(clientOpt *ResourceClientOptions) ResourceClientOper
 			CenterEndpoint:     clientOpt.CenterEndpoint,
 		}
 	}
+
 	return rc
 }

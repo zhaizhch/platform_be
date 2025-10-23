@@ -163,28 +163,83 @@ func (dbm *pmcDBModel) AddMember(orgUnitType apicommon.EntityType,
 	})
 }
 
-// RemoveMember remove one member from the organization / project/ queue
+// RemoveMember remove one member from the organizations / projects/ queues
+// When orgUnitType is "", query based on orgUnitID only
 func (dbm *pmcDBModel) RemoveMember(
+	userID int64,
 	orgUnitType apicommon.EntityType,
-	orgUnitID types.UUID,
-	rmRequest *pb.MemberRoleRequest,
+	orgUnitIDs []types.UUID,
 ) error {
 	return dbm.db.Transaction(func(tx *gorm.DB) error {
 		// remove member's roles in the orgUnit
+		baseQuery := tx.
+			Model(&api.UserPeerRelation{}).
+			Where("peer_id IN ? AND user_id = ?", orgUnitIDs, userID)
+		if orgUnitType != "" {
+			baseQuery = baseQuery.Where("peer_type = ?", orgUnitType)
+		}
+
 		if err := tx.
-			Where("user_peer_relation_id IN (SELECT id FROM user_peer_relations WHERE peer_type = ? AND peer_id = ? AND user_id = ?)",
-				orgUnitType, orgUnitID, rmRequest.UserId).
+			Where("user_peer_relation_id IN (?)",
+				baseQuery.Select("id")).
 			Delete(&api.UserRelationRoles{}).
 			Error; err != nil {
-			return fmt.Errorf("failed to delete users' roles in %s %v: %w", orgUnitType, orgUnitID, err)
+			return fmt.Errorf("failed to delete users' roles in %s %v: %w", orgUnitType, orgUnitIDs, err)
 		}
 
-		if err := tx.Delete(&api.UserPeerRelation{},
-			"peer_type = ? AND peer_id = ? AND user_id = ?",
-			orgUnitType, orgUnitID, rmRequest.UserId).Error; err != nil {
-			return fmt.Errorf("failed to delete user's relation with %s %v: %w", orgUnitType, orgUnitID, err)
+		// remove member's relation with the orgUnit
+		relationDeleteQuery := tx.Model(&api.UserPeerRelation{}).
+			Where("peer_id IN ? AND user_id = ?", orgUnitIDs, userID)
+		if orgUnitType != "" {
+			relationDeleteQuery = relationDeleteQuery.Where("peer_type = ?", orgUnitType)
+		}
+		if err := relationDeleteQuery.Delete(&api.UserPeerRelation{}).Error; err != nil {
+			return fmt.Errorf("failed to delete user's relation with %s %v: %w", orgUnitType, orgUnitIDs, err)
 		}
 
+		return nil
+	})
+}
+
+// RemoveMembersInAllSubs remove one member from the organization / project and all its under projects and queues
+func (dbm *pmcDBModel) RemoveMembersInAllSubs(
+	orgUnitType apicommon.EntityType,
+	orgUnitID types.UUID,
+	userID int64,
+) error {
+	fullPeerIDs := make([]types.UUID, 0)
+	fullPeerIDs = append(fullPeerIDs, orgUnitID)
+
+	return dbm.db.Transaction(func(tx *gorm.DB) error {
+		var projectIDs []types.UUID
+		// if it is removing organization's member, get all projects under this organization
+		if orgUnitType == api.OrgUnitTypeOrganizations {
+			if err := tx.Select("id").
+				Where("projects.organization_id = ?", orgUnitID).
+				Scan(&projectIDs).
+				Error; err != nil {
+				return fmt.Errorf("failed to query projects in organization %v: %w", orgUnitID, err)
+			}
+			fullPeerIDs = append(fullPeerIDs, projectIDs...)
+		} else if orgUnitType == api.OrgUnitTypeProjects {
+			projectIDs = append(projectIDs, orgUnitID)
+		}
+		// when removing organization or project's member, get all queues under this organization / project
+		if len(projectIDs) > 0 {
+			var queueIDs []types.UUID
+			if err := tx.Select("id").
+				Where("queues.project_id IN ?", projectIDs).
+				Scan(&queueIDs).
+				Error; err != nil {
+				return fmt.Errorf("failed to query queues in projects (%v): %w", projectIDs, err)
+			}
+			fullPeerIDs = append(fullPeerIDs, queueIDs...)
+		}
+
+		// remove all members in the orgUnit and all its under orgUnits
+		if err := dbm.RemoveMember(userID, "", fullPeerIDs); err != nil {
+			return err
+		}
 		return nil
 	})
 }

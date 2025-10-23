@@ -27,6 +27,7 @@ commands:
       monitor-port: ${meta.ports.metrics}
       config-path: configs/**/[^.]*.yaml
       center-endpoint: ${PlatformCenter:exposes.grpc}
+      infer-endpoint: ${InferCenter:exposes.grpc}
 
 localfvt:
   scope: case
@@ -43,3 +44,5 @@ localfvt:
         mock-file-system: true
     - action: local-endpoint
       target: commands.start.flags.center-endpoint
+    - action: local-endpoint
+      target: commands.start.flags.infer-endpoint

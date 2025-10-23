@@ -44,7 +44,10 @@ func (s *QueueHandlerTestSuite) SetupSuite() {
 		pmDBModel:  dbmodelapiserver.NewDBModel(s.DB()),
 		pmcDBModel: dbmodel.NewDBModel(s.DB()),
 		qmcClient:  client.FakeQMInstance,
+		jmClient:   client.NewFakeJMClient(),
 	}
+	s.pmcManager.orgUnitsDelHandler = NewSafeDeletingHandler(&s.pmcManager)
+	s.pmcManager.orgUnitsDelHandler.setFakeClients()
 }
 
 func (s *QueueHandlerTestSuite) BeforeTest(suiteName, testName string) {

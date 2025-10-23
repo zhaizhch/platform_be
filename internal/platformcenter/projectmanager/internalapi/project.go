@@ -57,7 +57,7 @@ func IsOrgUnitActive(db *gorm.DB, orgUnit OrgUnit) (bool, error) {
 				Status: []string{apicommon.ACTIVE},
 			},
 		})
-		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		if err != nil {
 			return false, err
 		}
 		if total == 0 {
@@ -124,7 +124,7 @@ func IsUserActiveInActiveOrgUnit(db *gorm.DB, userID int64, orgUnit OrgUnit) (bo
 
 	dbModel := dbmodel.NewDBModel(db)
 	memberRelations, err := dbModel.GetMemberRelation(orgUnit.Type, orgUnit.ID, userID)
-	if err != nil {
+	if err != nil || len(memberRelations) == 0 {
 		return false, err
 	}
 	if memberRelations[0].Status != apicommon.ACTIVE {
