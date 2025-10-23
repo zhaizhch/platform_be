@@ -58,8 +58,8 @@ message StorageQuota { // 存储配额，表示一个实体的存储配额信息
 }
 
 message StorageQuotaMeta { // 存储配额元信息，表示一个实体的存储配额元信息
-  int64 total_quota = 1;  // 总配额，单位：GiB
-  int64 share_quota = 2; // 共享配额，单位：GiB
+  int64 total_quota = 1[(validate.rules).int64 = {gte : 0}];  // 总配额，单位：GiB
+  int64 share_quota = 2[(validate.rules).int64 = {gte : 0}]; // 共享配额，单位：GiB
 }
 
 message QuotaInfo{ // 配额信息，表示一个实体的配额信息，包括计算配额和存储配额

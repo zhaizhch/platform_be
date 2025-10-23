@@ -61,4 +61,7 @@ var (
 	// QuotaPreCheckFailed pre check Failed
 	QuotaPreCheckFailed = Factory.RegisterCode("010018", "QuotaPreCheckFailed",
 		codes.Internal, http.StatusInternalServerError)
+	// DeleteQuotaErr delete quota error
+	DeleteQuotaErr = Factory.RegisterCode("010019", "DeleteQuotaErr",
+		codes.Internal, http.StatusInternalServerError)
 )

@@ -206,7 +206,10 @@ func (s *QuotaManagerService) DeleteQuota(ctx context.Context,
 		return nil, errors.NewRPCError(codes.InvalidArguments,
 			"organization_id is required when entity_type is project or queue")
 	}
-	s.manager.DeleteQuota(ctx, req)
+	err := s.manager.DeleteQuota(ctx, req)
+	if err != nil {
+		return nil, errors.NewRPCErrorf(codes.DeleteQuotaErr, "delete quota failed: %v", err)
+	}
 	return &emptypb.Empty{}, nil
 }
 

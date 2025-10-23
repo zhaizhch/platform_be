@@ -81,6 +81,13 @@ func (s *QuotaManagerService) getOrgUnit(entityID types.UUID,
 			return apipm.OrgUnit{}, fmt.Errorf("getOrgUnit GetOrgUnitsWithIDs failed, badIDs: %v, err: %w",
 				badIDs, err)
 		}
+		// PM那边没有平台相关的结构，所以这里需要特殊处理，否则.Parent会是空
+		if entityType == api.Organization {
+			return apipm.OrgUnit{
+				Type: api.Platform,
+				ID:   api.GetPlatformID(),
+			}, nil
+		}
 		return apipm.OrgUnit{
 			Type: orgUnitMap[entityID.String()].Parent.Type,
 			ID:   orgUnitMap[entityID.String()].Parent.ID,
