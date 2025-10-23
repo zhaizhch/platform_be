@@ -40,8 +40,6 @@ func (m *InternalQuotaManager) RestoreComputingQuotaFromFailover(ctx context.Con
 	if err := m.restoreActiveConsumers(); err != nil {
 		logger.Panicf("failed to restore active consumers: %v", err)
 	}
-	// 3. restore volcano queue
-	// TODO: zhaizhicheng 待PM补充查询queue全列表的function call，然后所有的entityID与quotaOwnerBinding中进行对比，理论上只会出现
 	// quotaOwnerBinding比entityID多的情况
 	logger.Infof("start to restore volcano queue")
 	if err := m.restoreVolcanoQueue(ctx, fakeK8sClient); err != nil {

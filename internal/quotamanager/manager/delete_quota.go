@@ -27,54 +27,68 @@ import (
 删除操作只有project-manager可以调用，因为该接口位grpc接口，不提供restful接口，没有网关暴露。
 数据以数据库中的数据为准，首先删除数据库操作。如果删除失败则一直进行重试，其中找不到数据的失败认为删除成功。
 因为首先删除数据库，所以也没有查询动作会不一致的情况。
+如果删除数据库失败，则返回给PM，PM接收到失败后会进行重试。
+除数据库删除外，其余的删除操作为异步重试操作，确保最终一致性。
 如果删除过程中进程crash，则由failover保证数据一致性。
 */
-func (m *InternalQuotaManager) DeleteQuota(ctx context.Context, request *pb.DeleteQuotaRequest) {
+func (m *InternalQuotaManager) DeleteQuota(ctx context.Context, request *pb.DeleteQuotaRequest) error {
 	logger := trace.GetLogger(ctx)
-	m.deleteComputingQuota(request, logger)
-	m.deleteStorageQuota(request, logger)
+	err := m.deleteComputingQuota(request, logger)
+	if err != nil {
+		return err
+	}
+	err = m.deleteStorageQuota(request, logger)
+	if err != nil {
+		return err
+	}
+	return nil
 }
 
-func (m *InternalQuotaManager) deleteComputingQuota(request *pb.DeleteQuotaRequest, logger *zap.SugaredLogger) {
+func (m *InternalQuotaManager) deleteComputingQuota(request *pb.DeleteQuotaRequest, logger *zap.SugaredLogger) error {
 	if !request.DeleteComputingQuota || request.EntityType == commonapi.User {
-		return
+		return nil
 	}
-	retryhandler.AddReq(retryhandler.Apply(func() error {
-		// 0 数据准备
-		// 0.0 获取quotaID
-		quotaID, err := m.computingQuotaCache.GetQuotaIDByEntityID(request.GetEntityId())
+	// 0 数据准备
+	// 0.0 获取quotaID
+	quotaID, err := m.computingQuotaCache.GetQuotaIDByEntityID(request.GetEntityId())
+	// 没有找到，则认为已经删除
+	if err != nil {
+		logger.Errorf("GetQuotaIDByEntityID failed, err: %v", err)
+		return nil
+	}
+	// 1 删除数据库，没有找到则认为已经删除，不需要重试
+	// transaction 防止删除了quota、computing_quota_item表中的东西，而没有删除quota_owner_binding表中的东西
+	err = m.db.Transaction(func(tx *gorm.DB) error {
+		// 1.1 删除quota
+		err = m.accessor.DeleteQuota(tx, &api.Quota{BaseModel: types.BaseModel{ID: types.MustParseUUID(quotaID)}})
 		if err != nil {
-			logger.Errorf("GetQuotaIDByEntityID failed, err: %v", err)
-			return nil
-		}
-		// 1 删除数据库，没有找到则认为已经删除，不需要重试
-		// transaction 防止删除了quota、computing_quota_item表中的东西，而没有删除quota_owner_binding表中的东西
-		err = m.db.Transaction(func(tx *gorm.DB) error {
-			// 1.1 删除quota
-			err = m.accessor.DeleteQuota(tx, &api.Quota{BaseModel: types.BaseModel{ID: types.MustParseUUID(quotaID)}})
-			if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-				return err
-			}
-			// 1.2 删除quota computing items
-			err = m.accessor.DeleteComputeQuotaItems(tx, &dbmodel.QuotaQueryParams{
-				QuotaID: types.MustParseUUID(quotaID),
-			})
-			if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-				return err
-			}
-			// 1.3 删除quota owner binding
-			err = m.accessor.DeleteQuotaOwnerBinding(tx, &dbmodel.QuotaQueryParams{
-				QuotaID: types.MustParseUUID(quotaID),
-			})
-			if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-				return err
-			}
-			return nil
-		})
-		if err != nil {
-			logger.Errorf("DeleteQuota failed, err: %v", err)
 			return err
 		}
+		// 1.2 删除quota computing items
+		err = m.accessor.DeleteComputeQuotaItems(tx, &dbmodel.QuotaQueryParams{
+			QuotaID: types.MustParseUUID(quotaID),
+		})
+		if err != nil {
+			return err
+		}
+		// 1.3 删除quota owner binding
+		err = m.accessor.DeleteQuotaOwnerBinding(tx, &dbmodel.QuotaQueryParams{
+			QuotaID: types.MustParseUUID(quotaID),
+		})
+		if err != nil {
+			return err
+		}
+		return nil
+	})
+	// 没找到相关的记录，则认为已经删除，不需要重试
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil
+	}
+	if err != nil {
+		logger.Errorf("DeleteQuota failed, err: %v", err)
+		return err
+	}
+	retryhandler.AddReq(retryhandler.Apply(func() error {
 		// 2 volcano queue的操作
 		err = m.resourceClient.DeleteQueue(context.Background(), request.GetEntityId(), false)
 		if err != nil {
@@ -99,12 +113,13 @@ func (m *InternalQuotaManager) deleteComputingQuota(request *pb.DeleteQuotaReque
 		retryhandler.Type(retryhandler.DeleteComputingQuotaRetryType),
 		retryhandler.Attempts(0),
 	))
+	return nil
 }
 
-func (m *InternalQuotaManager) deleteStorageQuota(request *pb.DeleteQuotaRequest, logger *zap.SugaredLogger) {
+func (m *InternalQuotaManager) deleteStorageQuota(request *pb.DeleteQuotaRequest, logger *zap.SugaredLogger) error {
 	// 队列没有存储配额
 	if !request.DeleteStorageQuota || request.EntityType == commonapi.Queue {
-		return
+		return nil
 	}
 	if request.EntityType == commonapi.User {
 		projectID := types.MustParseUUIDContainEmptyStr(request.GetUserInfo().GetProjectId())
@@ -120,14 +135,18 @@ func (m *InternalQuotaManager) deleteStorageQuota(request *pb.DeleteQuotaRequest
 		})
 		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 			logger.Errorf("ListStorageQuotas failed when delete user, err: %v", err)
+			return err
 		}
 		for _, item := range userStorageItems {
 			// 每个用户都会有development storage 和asset storage，只处理一个就可以
 			if item.StorageQuotaType == api.StorageQuotaTypeDevelopment {
 				continue
 			}
-			m.deleteStorageQuotaByNodeID(commonapi.User, "", item.OrganizationID.String(),
+			err = m.deleteStorageQuotaByNodeID(commonapi.User, "", item.OrganizationID.String(),
 				item.ProjectID.String(), item.UserID, logger)
+			if err != nil {
+				return err
+			}
 		}
 	} else {
 		entityID := request.GetEntityId()
@@ -139,8 +158,12 @@ func (m *InternalQuotaManager) deleteStorageQuota(request *pb.DeleteQuotaRequest
 			organizationID = request.OrganizationId
 			projectID = request.GetEntityId()
 		}
-		m.deleteStorageQuotaByNodeID(request.EntityType, entityID, organizationID, projectID, 0, logger)
+		err := m.deleteStorageQuotaByNodeID(request.EntityType, entityID, organizationID, projectID, 0, logger)
+		if err != nil {
+			return err
+		}
 	}
+	return nil
 }
 
 // 根据相关参数删除存储相关的数据库、文件系统文件夹、内存
@@ -151,30 +174,34 @@ func (m *InternalQuotaManager) deleteStorageQuotaByNodeID(entityType,
 	projectID string,
 	userID int64,
 	logger *zap.SugaredLogger,
-) {
+) error {
 	var nodeID string
+	// 0. prepare data
+	if entityType == commonapi.User {
+		nodeID = node.GetUserStorageID(types.MustParseUUID(projectID), userID)
+		entityID = strconv.FormatInt(userID, 10)
+	} else {
+		nodeID = entityID
+	}
+	// 1 数据库操作
+	// 删除quota-storage-item
+	err := m.accessor.DeleteStorageQuotas(m.db, &dbmodel.StorageQuotaQueryParam{
+		BaseQueryParams: dbmodel.BaseQueryParams{
+			EntityType:     entityType,
+			EntityIDStr:    entityID,
+			ProjectID:      types.MustParseUUIDContainEmptyStr(projectID),
+			OrganizationID: types.MustParseUUIDContainEmptyStr(organizationID),
+		},
+	})
+	// 数据库中不存在，则认为已经删除
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil
+	}
+	if err != nil {
+		logger.Errorf("DeleteStorageQuota failed, err: %v", err)
+		return err
+	}
 	retryhandler.AddReq(retryhandler.Apply(func() error {
-		// 0. prepare data
-		if entityType == commonapi.User {
-			nodeID = node.GetUserStorageID(types.MustParseUUID(projectID), userID)
-			entityID = strconv.FormatInt(userID, 10)
-		} else {
-			nodeID = entityID
-		}
-		// 1 数据库操作
-		// 删除quota-storage-item
-		err := m.accessor.DeleteStorageQuotas(m.db, &dbmodel.StorageQuotaQueryParam{
-			BaseQueryParams: dbmodel.BaseQueryParams{
-				EntityType:     entityType,
-				EntityIDStr:    entityID,
-				ProjectID:      types.MustParseUUIDContainEmptyStr(projectID),
-				OrganizationID: types.MustParseUUIDContainEmptyStr(organizationID),
-			},
-		})
-		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-			logger.Errorf("DeleteStorageQuota failed, err: %v", err)
-			return err
-		}
 		// 2 文件系统操作，如果传入项目的相关信息，则认为项目的整个目录都给删除，包括公共目录、项目下所有用户的目录。以此类推
 		err = m.fileSystem.RemoveDirectory(
 			hierarchy.GenerateDirectoryPath(api.StorageQuotaTypeDevelopment, organizationID, projectID, userID))
@@ -205,4 +232,5 @@ func (m *InternalQuotaManager) deleteStorageQuotaByNodeID(entityType,
 		retryhandler.Type(retryhandler.DeleteStorageQuotaRetryType),
 		retryhandler.Attempts(0),
 	))
+	return nil
 }

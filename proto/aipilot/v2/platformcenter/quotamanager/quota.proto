@@ -213,8 +213,8 @@ message UserStorageQuota{ // 用户存储配额，表示一个用户的存储配
   int64  user_id = 1[ (validate.rules).int64 = {gt : 0} ]; // 用户ID
   string project_id = 2[(validate.rules).string = {uuid: true, ignore_empty: false}]; // 项目ID
   string organization_id = 13[(validate.rules).string = {uuid: true, ignore_empty: true}]; // 组织ID
-  int64  development_storage_quota_gib = 3; // 开发存储配额，单位GiB
-  int64  asset_storage_quota_gib = 4; // 资产存储配额，单位GiB
+  int64  development_storage_quota_gib = 3[ (validate.rules).int64 = {gte : 0} ]; // 开发存储配额，单位GiB
+  int64  asset_storage_quota_gib = 4[ (validate.rules).int64 = {gte : 0} ]; // 资产存储配额，单位GiB
 }
 
 message UserStorageQuotaRequest{ // 用户存储配额请求，表示创建或更新用户存储配额

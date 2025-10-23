@@ -246,6 +246,12 @@ func (m *InternalQuotaManager) updateStorageQuotaInDB(entityType string,
 				zap.Error(err))
 			return err
 		}
+		if len(storageQuotaList) == 0 {
+			zap.S().Error("storage quota not found", zap.String("entityID", entityID),
+				zap.String("entityType", entityType))
+			return errors.NewRPCErrorf(codes.QueryQuotaErr, "storage quota not found, entityID: %s, "+
+				"entityType: %s", entityID, entityType)
+		}
 		// update storage quota items
 		for _, storageQuota := range storageQuotaList {
 			switch storageQuota.StorageQuotaType {
@@ -305,10 +311,15 @@ func (m *InternalQuotaManager) SaveUserStorageQuota(request *pbcenter.UserStorag
 		parentCapabilityQuota.DevelopmentStorageQuotaGiB -= child.GetQuota().DevelopmentStorageQuotaGiB
 	}
 	if parentCapabilityQuota.AssetStorageQuotaGiB < request.AssetStorageQuotaGib {
+		zap.S().Errorf("user's asset storage quota(%v) exceeds parent's available asset storage quota(%v), "+
+			"userID: %s", parentCapabilityQuota.AssetStorageQuotaGiB, request.AssetStorageQuotaGib, userID)
 		return fmt.Errorf(
 			"user's asset storage quota exceeds parent's available asset storage quota, userID: %s", userID)
 	}
 	if parentCapabilityQuota.DevelopmentStorageQuotaGiB < request.DevelopmentStorageQuotaGib {
+		zap.S().Errorf("user's development storage quota(%v) exceeds parent's available development "+
+			"storage quota(%v), userID: %s", parentCapabilityQuota.DevelopmentStorageQuotaGiB,
+			request.DevelopmentStorageQuotaGib, userID)
 		return fmt.Errorf(
 			"user's development storage quota exceeds parent's available development storage quota, "+
 				"userID: %s", userID)
@@ -316,6 +327,8 @@ func (m *InternalQuotaManager) SaveUserStorageQuota(request *pbcenter.UserStorag
 	// 4. check if less than used quota
 	if usedNode != nil {
 		if commonapi.GiBToBytes(request.AssetStorageQuotaGib) < usedNode.GetQuota().AssetStorageUsedBytes {
+			zap.S().Errorf("user's asset storage used(%v) exceeds user's asset storage quota(%v), userID: %s",
+				usedNode.GetQuota().AssetStorageUsedBytes, commonapi.GiBToBytes(request.AssetStorageQuotaGib), userID)
 			return fmt.Errorf(
 				"user's asset storage used exceeds user's asset storage quota, userID: %s, used: %v, quota: %v",
 				userID, usedNode.GetQuota().AssetStorageUsedBytes, commonapi.GiBToBytes(request.AssetStorageQuotaGib))
