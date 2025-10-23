@@ -11,6 +11,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/infra/clients"
 
 	"gorm.io/gorm"
 )
@@ -18,6 +19,7 @@ import (
 const (
 	nilString = "nil"
 )
+
 
 // determineLocation 根据orgID和projectID确定当前请求的Location级别
 func determineLocation(ctx context.Context, orgID, projectID types.UUID) types.Location {
@@ -47,20 +49,21 @@ func checkModelPermissionBasedOnLocation(
 	inManagementMode bool,
 	userID int64,
 	orgID, projectID types.UUID,
-	permission string,
+	permission domain.ModelPermission,
+	authClient clients.AuthClient,
 ) error {
 	switch location {
 	case types.LocationProject:
 		// 项目级别：检查用户在当前项目的权限
-		return checkProjectPermissions(ctx, inManagementMode, userID, orgID, projectID, permission)
+		return authClient.CheckProjectPermissions(ctx, inManagementMode, userID, orgID, projectID, permission)
 
 	case types.LocationOrganization:
 		// 组织级别：检查用户在当前组织的权限
-		return checkOrganizationPermissions(ctx, inManagementMode, userID, orgID, permission)
+		return authClient.CheckOrganizationPermissions(ctx, inManagementMode, userID, orgID, permission)
 
 	case types.LocationPlatform:
 		// 平台级别：检查用户的平台权限
-		return checkPlatformPermissions(ctx, inManagementMode, userID, permission)
+		return authClient.CheckPlatformPermissions(ctx, inManagementMode, userID, permission)
 
 	default:
 		return fmt.Errorf("unknown location: %s", location)
@@ -75,6 +78,7 @@ func buildScopeConditions(
 	userID int64,
 	orgID, projectID types.UUID,
 	db *gorm.DB,
+	authClient clients.AuthClient,
 ) (*types.ScopeConditions, error) {
 	switch location {
 	case types.LocationProject:
@@ -83,67 +87,17 @@ func buildScopeConditions(
 
 	case types.LocationOrganization:
 		// 组织级别：构建组织级别的scope conditions
-		return buildOrganizationScopeConditions(ctx, inManagementMode, userID, orgID, db)
+		return buildOrganizationScopeConditions(ctx, inManagementMode, userID, orgID, db, authClient)
 
 	case types.LocationPlatform:
 		// 平台级别：构建平台级别的scope conditions
-		return buildPlatformScopeConditions(ctx, inManagementMode, userID, db)
+		return buildPlatformScopeConditions(ctx, inManagementMode, userID, db, authClient)
 
 	default:
 		return nil, fmt.Errorf("unknown location: %s", location)
 	}
 }
 
-// checkProjectPermissions 检查项目级别的权限
-//
-//nolint:gocritic // TODO: 临时禁用权限检查，等GetOrgUnitsUserHasPermission实现后再恢复
-func checkProjectPermissions(
-	ctx context.Context,
-	inManagementMode bool,
-	userID int64,
-	orgID, projectID types.UUID,
-	permission string,
-) error {
-	_ = ctx
-	_ = inManagementMode
-	_ = userID
-	_ = orgID
-	_ = projectID
-	_ = permission
-	// 项目级别权限检查
-	// permission := interapi.PermissionIDMap[interapi.PermissionViewSharedModel]
-
-	// TODO: 临时禁用权限检查，等GetOrgUnitsUserHasPermission实现后再恢复
-	// 检查用户在当前项目的权限
-	// allowedOrgUnits, err := internalapi.GetOrgUnitsUserHasPermission(b.db, userID, permission, inManagementMode)
-	// if err != nil {
-	// 	return fmt.Errorf("failed to check project permission: %w", err)
-	// }
-
-	// // 验证当前项目是否在允许的列表中
-	// // 项目级别需要同时验证组织权限和项目权限
-	// hasOrgPermission := false
-	// hasProjectPermission := false
-
-	// for _, orgUnit := range allowedOrgUnits {
-	// 	if orgUnit.Type == types.OrgUnitTypeOrganization && orgUnit.ID == orgID {
-	// 		hasOrgPermission = true
-	// 	}
-	// 	if orgUnit.Type == types.OrgUnitTypeProject && orgUnit.ID == projectID {
-	// 		hasProjectPermission = true
-	// 	}
-	// }
-
-	// // 项目级别需要同时有组织权限和项目权限
-	// if !hasOrgPermission {
-	// 	return commonerrors.NewRPCErrorf(codes.PermissionDenied, "no permission in organization %s", orgID.String())
-	// }
-	// if !hasProjectPermission {
-	// 	return commonerrors.NewRPCErrorf(codes.PermissionDenied, "no permission in project %s", projectID.String())
-	// }
-
-	return nil
-}
 
 // buildProjectScopeConditions 构建项目级别的scope conditions
 func buildProjectScopeConditions(
@@ -187,45 +141,6 @@ func buildProjectScopeConditions(
 	return result, nil
 }
 
-// checkOrganizationPermissions 检查组织级别的权限
-//
-//nolint:gocritic // TODO: 临时禁用权限检查，等GetOrgUnitsUserHasPermission实现后再恢复
-func checkOrganizationPermissions(
-	ctx context.Context,
-	inManagementMode bool,
-	userID int64,
-	orgID types.UUID,
-	permission string,
-) error {
-	_ = ctx
-	_ = inManagementMode
-	_ = userID
-	_ = orgID
-	_ = permission
-	// 组织级别权限检查
-	// permission := interapi.PermissionIDMap[interapi.PermissionViewSharedModel]
-
-	// TODO: 临时禁用权限检查，等GetOrgUnitsUserHasPermission实现后再恢复
-	// 检查用户在当前组织的权限
-	// allowedOrgUnits, err := internalapi.GetOrgUnitsUserHasPermission(b.db, userID, permission, inManagementMode)
-	// if err != nil {
-	// 	return fmt.Errorf("failed to check organization permission: %w", err)
-	// }
-
-	// // 验证当前组织是否在允许的列表中
-	// hasPermission := false
-	// for _, orgUnit := range allowedOrgUnits {
-	// 	if orgUnit.Type == types.OrgUnitTypeOrganization && orgUnit.ID == orgID {
-	// 		hasPermission = true
-	// 		break
-	// 	}
-	// }
-	// if !hasPermission {
-	// 	return commonerrors.NewRPCErrorf(codes.PermissionDenied, "no permission in organization")
-	// }
-
-	return nil
-}
 
 // buildOrganizationScopeConditions 构建组织级别的scope conditions
 func buildOrganizationScopeConditions(
@@ -234,6 +149,7 @@ func buildOrganizationScopeConditions(
 	userID int64,
 	orgID types.UUID,
 	db *gorm.DB,
+	authClient clients.AuthClient,
 ) (*types.ScopeConditions, error) {
 	result := &types.ScopeConditions{
 		IncludePlatform:   true, // 组织级别包含平台级模型
@@ -256,11 +172,57 @@ func buildOrganizationScopeConditions(
 	// - 如果是管理模式：组织下所有项目的所有私人模型
 	// - 如果是非管理模式：只能看到所有项目下owner是当前用户的模型
 
-	// 添加组织ID
-	result.VisibleOrgIDs = append(result.VisibleOrgIDs, orgID.String())
+	// 使用 authClient 获取用户有权限的组织和项目
+	if authClient != nil {
+		// 获取用户加入的组织
+		userOrgs, err := authClient.GetUserAccessibleOrganizations(ctx, userID)
+		if err != nil {
+			trace.GetLogger(ctx).Warnf("Failed to get user organizations: %v", err)
+		} else {
+			// 添加用户有权限的组织ID
+			for _, orgUUID := range userOrgs {
+				result.VisibleOrgIDs = append(result.VisibleOrgIDs, orgUUID.String())
+			}
+		}
 
-	// 添加组织下的所有项目ID
-	result.VisibleProjectIDs = append(result.VisibleProjectIDs, projectIDs...)
+		// 获取用户加入的项目
+		userProjects, err := authClient.GetUserAccessibleProjects(ctx, userID)
+		if err != nil {
+			trace.GetLogger(ctx).Warnf("Failed to get user projects: %v", err)
+		} else {
+			// 添加用户有权限的项目ID
+			for _, projectUUID := range userProjects {
+				result.VisibleProjectIDs = append(result.VisibleProjectIDs, projectUUID.String())
+			}
+		}
+	}
+
+	// 添加当前组织ID（如果不在用户权限列表中）
+	orgIDStr := orgID.String()
+	hasOrgID := false
+	for _, visibleOrgID := range result.VisibleOrgIDs {
+		if visibleOrgID == orgIDStr {
+			hasOrgID = true
+			break
+		}
+	}
+	if !hasOrgID {
+		result.VisibleOrgIDs = append(result.VisibleOrgIDs, orgIDStr)
+	}
+
+	// 添加组织下的所有项目ID（如果不在用户权限列表中）
+	for _, projectID := range projectIDs {
+		hasProjectID := false
+		for _, visibleProjectID := range result.VisibleProjectIDs {
+			if visibleProjectID == projectID {
+				hasProjectID = true
+				break
+			}
+		}
+		if !hasProjectID {
+			result.VisibleProjectIDs = append(result.VisibleProjectIDs, projectID)
+		}
+	}
 
 	// 如果不是管理模式，添加owner限制
 	if !inManagementMode {
@@ -272,23 +234,6 @@ func buildOrganizationScopeConditions(
 	return result, nil
 }
 
-// checkPlatformPermissions 检查平台级别的权限
-func checkPlatformPermissions(
-	ctx context.Context,
-	inManagementMode bool,
-	userID int64,
-	permission string,
-) error {
-	_ = ctx
-	_ = inManagementMode
-	_ = userID
-	_ = permission
-	// 平台级别权限检查
-	// 检查用户是否有平台权限
-	// TODO： 检查是否有为平台级角色：inManagementMode 为true：平台管理员； inManagementMode 为false：平台用户
-
-	return nil
-}
 
 // buildPlatformScopeConditions 构建平台级别的scope conditions
 func buildPlatformScopeConditions(
@@ -296,6 +241,7 @@ func buildPlatformScopeConditions(
 	inManagementMode bool,
 	userID int64,
 	db *gorm.DB,
+	authClient clients.AuthClient,
 ) (*types.ScopeConditions, error) {
 	result := &types.ScopeConditions{
 		IncludePlatform:   true, // 平台级别包含平台级模型
@@ -319,12 +265,58 @@ func buildPlatformScopeConditions(
 	// - 如果是管理模式：可以看到所有私有模型
 	// - 如果是非管理模式：只能看到owner是当前用户的模型
 
+	// 使用 authClient 获取用户有权限的组织和项目
+	if authClient != nil {
+		// 获取用户有权限的组织
+		userOrgs, err := authClient.GetUserAccessibleOrganizations(ctx, userID)
+		if err != nil {
+			trace.GetLogger(ctx).Warnf("Failed to get user organizations: %v", err)
+		} else {
+			// 添加用户有权限的组织ID
+			for _, orgUUID := range userOrgs {
+				result.VisibleOrgIDs = append(result.VisibleOrgIDs, orgUUID.String())
+			}
+		}
+
+		// 获取用户有权限的项目
+		userProjects, err := authClient.GetUserAccessibleProjects(ctx, userID)
+		if err != nil {
+			trace.GetLogger(ctx).Warnf("Failed to get user projects: %v", err)
+		} else {
+			// 添加用户有权限的项目ID
+			for _, projectUUID := range userProjects {
+				result.VisibleProjectIDs = append(result.VisibleProjectIDs, projectUUID.String())
+			}
+		}
+	}
+
+	// 保留原有的逻辑作为备用
 	for _, orgUnit := range allowedOrgUnits {
 		switch orgUnit.Type {
 		case types.OrgUnitTypeOrganization:
-			result.VisibleOrgIDs = append(result.VisibleOrgIDs, orgUnit.ID.String())
+			orgIDStr := orgUnit.ID.String()
+			hasOrgID := false
+			for _, visibleOrgID := range result.VisibleOrgIDs {
+				if visibleOrgID == orgIDStr {
+					hasOrgID = true
+					break
+				}
+			}
+			if !hasOrgID {
+				result.VisibleOrgIDs = append(result.VisibleOrgIDs, orgIDStr)
+			}
 		case types.OrgUnitTypeProject:
-			result.VisibleProjectIDs = append(result.VisibleProjectIDs, orgUnit.ID.String())
+			projectIDStr := orgUnit.ID.String()
+			hasProjectID := false
+			for _, visibleProjectID := range result.VisibleProjectIDs {
+				if visibleProjectID == projectIDStr {
+					hasProjectID = true
+					break
+				}
+			}
+			if !hasProjectID {
+				result.VisibleProjectIDs = append(result.VisibleProjectIDs, projectIDStr)
+			}
 		}
 	}
 
@@ -536,7 +528,6 @@ func getProjectIDsByOrganization(ctx context.Context, db *gorm.DB, orgID types.U
 }
 
 // CheckModelPermissionInternal 内部权限检查函数
-// 复用 service 层的 checkModelPermission 逻辑，但保持在 business 层内部
 // 参数:
 //   - userID: 用户ID
 //   - orgUUID: 组织UUID
@@ -547,43 +538,12 @@ func getProjectIDsByOrganization(ctx context.Context, db *gorm.DB, orgID types.U
 //   - error: 权限检查失败时的错误信息
 //
 //nolint:gocritic // TODO: 临时禁用权限检查，等GetOrgUnitsUserHasPermission实现后再恢复
-func CheckModelPermissionInternal(userID int64, orgUUID types.UUID, projectUUID types.UUID, permission string) error {
+func CheckModelPermissionInternal(userID int64, orgUUID types.UUID, projectUUID types.UUID, permission domain.ModelPermission) error {
 	_ = userID
 	_ = orgUUID
 	_ = projectUUID
 	_ = permission
 	return nil
-	// // 验证参数：orgUUID 和 projectUUID 不能同时为空
-	// if orgUUID.IsEmpty() && projectUUID.IsEmpty() {
-	// 	return commonerrors.NewRPCErrorf(codes.InvalidArguments, "orgUUID and projectUUID cannot both be empty")
-	// }
-
-	// // 获取用户有指定权限的所有组织和项目
-	// allowedOrgUnits, err := internalapi.GetOrgUnitsUserHasPermission(userID, permission, false)
-	// if err != nil {
-	// 	return commonerrors.NewRPCErrorf(codes.PermissionDenied, "failed to check permissions: %v", err)
-	// }
-
-	// // 验证当前组织和项目是否在允许的列表中，必须同时通过组织和项目权限检查
-	// var hasOrgPermission, hasProjectPermission bool
-	// for _, orgUnit := range allowedOrgUnits {
-	// 	// 检查组织级权限（如果提供了 orgUUID）
-	// 	if !orgUUID.IsEmpty() && orgUnit.Type == types.OrgUnitTypeOrganization && orgUnit.ID == orgUUID {
-	// 		hasOrgPermission = true
-	// 	}
-	// 	// 检查项目级权限（如果提供了 projectUUID）
-	// 	if !projectUUID.IsEmpty() && orgUnit.Type == types.OrgUnitTypeProject && orgUnit.ID == projectUUID {
-	// 		hasProjectPermission = true
-	// 	}
-	// }
-
-	// // 必须同时有组织权限和项目权限才能通过验证
-	// if hasOrgPermission && hasProjectPermission {
-	// 	return nil
-	// }
-
-	// return commonerrors.NewRPCErrorf(codes.PermissionDenied,
-	// 	"insufficient permission to perform this operation in the specified organization/project")
 }
 
 // CheckModelBelongsTo 检查模型是否属于当前用户
@@ -640,7 +600,8 @@ func batchCheckModelPermissionsBasedOnOwnertype(
 	modelInfosByOwnerType *domain.ModelInfosByOwnerType,
 	userID int64,
 	orgUUID, projectUUID types.UUID,
-	permission string,
+	permission domain.ModelPermission,
+	authClient clients.AuthClient,
 ) error {
 	if modelInfosByOwnerType == nil {
 		trace.GetLogger(ctx).Infof("No model infos to check permissions for")
@@ -670,7 +631,7 @@ func batchCheckModelPermissionsBasedOnOwnertype(
 	if len(modelInfosByOwnerType.ProjectModels) > 0 {
 		trace.GetLogger(ctx).Infof("Checking permissions for %d project models",
 			len(modelInfosByOwnerType.ProjectModels))
-		if err := batchCheckProjectModelPermissions(ctx, modelInfosByOwnerType.ProjectModels, userID, orgUUID, projectUUID, permission); err != nil {
+		if err := batchCheckProjectModelPermissions(ctx, modelInfosByOwnerType.ProjectModels, userID, orgUUID, projectUUID, permission, authClient); err != nil {
 			return err
 		}
 	}
@@ -679,7 +640,7 @@ func batchCheckModelPermissionsBasedOnOwnertype(
 	if len(modelInfosByOwnerType.OrganizationModels) > 0 {
 		trace.GetLogger(ctx).
 			Infof("Checking permissions for %d organization models", len(modelInfosByOwnerType.OrganizationModels))
-		if err := batchCheckOrganizationModelPermissions(ctx, modelInfosByOwnerType.OrganizationModels, userID, orgUUID, permission); err != nil {
+		if err := batchCheckOrganizationModelPermissions(ctx, modelInfosByOwnerType.OrganizationModels, userID, orgUUID, permission, authClient); err != nil {
 			return err
 		}
 	}
@@ -688,7 +649,7 @@ func batchCheckModelPermissionsBasedOnOwnertype(
 	if len(modelInfosByOwnerType.PlatformModels) > 0 {
 		trace.GetLogger(ctx).
 			Infof("Checking permissions for %d platform models", len(modelInfosByOwnerType.PlatformModels))
-		if err := batchCheckPlatformModelPermissions(ctx, modelInfosByOwnerType.PlatformModels, userID, permission); err != nil {
+		if err := batchCheckPlatformModelPermissions(ctx, modelInfosByOwnerType.PlatformModels, userID, permission, authClient); err != nil {
 			return err
 		}
 	}
@@ -735,7 +696,8 @@ func batchCheckProjectModelPermissions(
 	projectModels []domain.ModelOwnershipInfo,
 	userID int64,
 	orgUUID, projectUUID types.UUID,
-	permission string,
+	permission domain.ModelPermission,
+	authClient clients.AuthClient,
 ) error {
 	for i, modelInfo := range projectModels {
 		trace.GetLogger(ctx).Debugf("Checking project model permission %d/%d: modelID=%s, projectID=%s",
@@ -753,8 +715,8 @@ func batchCheckProjectModelPermissions(
 			targetProjectID = *modelInfo.ProjectID
 		}
 
-		// 调用 checkProjectPermissions 检查权限
-		if err := checkProjectPermissions(ctx, false, userID, orgUUID, targetProjectID, permission); err != nil {
+		// 调用 CheckProjectPermissions 检查权限
+		if err := authClient.CheckProjectPermissions(ctx, false, userID, orgUUID, targetProjectID, permission); err != nil {
 			trace.GetLogger(ctx).Errorf("Permission denied for project model %s: %v",
 				modelInfo.ModelID.String(), err)
 			return commonerrors.NewRPCErrorf(
@@ -774,7 +736,8 @@ func batchCheckOrganizationModelPermissions(
 	organizationModels []domain.ModelOwnershipInfo,
 	userID int64,
 	orgUUID types.UUID,
-	permission string,
+	permission domain.ModelPermission,
+	authClient clients.AuthClient,
 ) error {
 	for i, modelInfo := range organizationModels {
 		trace.GetLogger(ctx).Debugf("Checking organization model permission %d/%d: modelID=%s, orgID=%s",
@@ -792,8 +755,8 @@ func batchCheckOrganizationModelPermissions(
 			targetOrgID = *modelInfo.OrgID
 		}
 
-		// 调用 checkOrganizationPermissions 检查权限
-		if err := checkOrganizationPermissions(ctx, false, userID, targetOrgID, permission); err != nil {
+		// 调用 CheckOrganizationPermissions 检查权限
+		if err := authClient.CheckOrganizationPermissions(ctx, false, userID, targetOrgID, permission); err != nil {
 			trace.GetLogger(ctx).Errorf("Permission denied for organization model %s: %v",
 				modelInfo.ModelID.String(), err)
 			return commonerrors.NewRPCErrorf(
@@ -812,14 +775,15 @@ func batchCheckPlatformModelPermissions(
 	ctx context.Context,
 	platformModels []domain.ModelOwnershipInfo,
 	userID int64,
-	permission string,
+	permission domain.ModelPermission,
+	authClient clients.AuthClient,
 ) error {
 	for i, modelInfo := range platformModels {
 		trace.GetLogger(ctx).Debugf("Checking platform model permission %d/%d: modelID=%s",
 			i+1, len(platformModels), modelInfo.ModelID.String())
 
-		// 调用 checkPlatformPermissions 检查权限
-		if err := checkPlatformPermissions(ctx, false, userID, permission); err != nil {
+		// 调用 CheckPlatformPermissions 检查权限
+		if err := authClient.CheckPlatformPermissions(ctx, false, userID, permission); err != nil {
 			trace.GetLogger(ctx).Errorf("Permission denied for platform model %s: %v",
 				modelInfo.ModelID.String(), err)
 			return commonerrors.NewRPCErrorf(

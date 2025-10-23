@@ -3,10 +3,17 @@ package clients
 
 import (
 	"context"
+	"fmt"
 
+	"gitlab.bjuci.io/platform-be/internal/api"
+	"gitlab.bjuci.io/platform-be/internal/common/codes"
+	commonerrors "gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
+	apiauth "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
+	projectapi "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/dbmodel"
+	apipm "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
 
 	"gorm.io/gorm"
 )
@@ -22,7 +29,7 @@ type realExternalClient struct {
 // 确保 realExternalClient 实现了所有子接口
 var (
 	_ ProjectManagerClient = (*realExternalClient)(nil)
-	_ IAMClient            = (*realExternalClient)(nil)
+	_ AuthClient           = (*realExternalClient)(nil)
 )
 
 // NewExternalClient 创建新的外部服务客户端实例
@@ -46,7 +53,7 @@ func NewExternalClient(db *gorm.DB) ExternalClient {
 func (c *realExternalClient) GetProjectsWithIDs(
 	ctx context.Context,
 	projectIDs []types.UUID,
-) ([]*api.SimplifiedOrgUnitInfo, error) {
+) ([]*projectapi.SimplifiedOrgUnitInfo, error) {
 	_ = ctx
 	if len(projectIDs) == 0 {
 		return nil, nil
@@ -60,9 +67,9 @@ func (c *realExternalClient) GetProjectsWithIDs(
 	}
 
 	// 转换为客户端接口格式
-	result := make([]*api.SimplifiedOrgUnitInfo, 0, len(projects))
+	result := make([]*projectapi.SimplifiedOrgUnitInfo, 0, len(projects))
 	for _, project := range projects {
-		result = append(result, &api.SimplifiedOrgUnitInfo{
+		result = append(result, &projectapi.SimplifiedOrgUnitInfo{
 			ID:       project.ID,
 			Name:     project.Name,
 			Status:   project.Status,
@@ -74,8 +81,32 @@ func (c *realExternalClient) GetProjectsWithIDs(
 	return result, nil
 }
 
+// CheckProjectActive 检查项目是否处于活跃状态
+func (c *realExternalClient) CheckProjectActive(ctx context.Context, projectUUID types.UUID) (bool, error) {
+	_ = ctx
+	// 构造项目组织单元
+	orgUnit := apipm.OrgUnit{
+		Type: string(api.Project),
+		ID:   projectUUID,
+	}
+	// 调用 IsOrgUnitActive 检查项目状态
+	return apipm.IsOrgUnitActive(c.db, orgUnit)
+}
+
+// CheckOrganizationActive 检查组织是否处于活跃状态
+func (c *realExternalClient) CheckOrganizationActive(ctx context.Context, organizationUUID types.UUID) (bool, error) {
+	_ = ctx
+	// 构造组织单元
+	orgUnit := apipm.OrgUnit{
+		Type: string(api.Organization),
+		ID:   organizationUUID,
+	}
+	// 调用 IsOrgUnitActive 检查组织状态
+	return apipm.IsOrgUnitActive(c.db, orgUnit)
+}
+
 // ===========================================
-// IAMClient 接口实现
+// AuthClient 接口实现
 // ===========================================
 
 // CheckAuth 检查用户权限
@@ -90,8 +121,268 @@ func (c *realExternalClient) CheckAuth(
 	_ = orgUUID
 	_ = projectUUID
 	_ = permission
-	// TODO: 实现IAM权限检查
-	// 这里应该调用IAM服务来检查用户权限
+	// TODO: 实现Auth权限检查
+	// 这里应该调用Auth服务来检查用户权限
 	// 暂时返回nil，表示权限检查通过
+	return nil
+}
+
+// GetOrgUnitsUserHasPermission 获取用户有指定权限的组织单元列表
+func (c *realExternalClient) GetOrgUnitsUserHasPermission(
+	ctx context.Context,
+	userID int64,
+	permissionID int64,
+	inManagementMode bool,
+) ([]*apipm.OrgUnit, error) {
+	_ = ctx
+	
+	// 直接调用 internalapi.GetOrgUnitsUserHasPermission
+	return apiauth.GetOrgUnitsUserHasPermission(c.db, userID, permissionID, inManagementMode)
+}
+
+// IsProjectMember 检查用户是否是项目成员
+func (c *realExternalClient) IsProjectMember(userID int64, projectID types.UUID, failOnNonActive bool) (bool, error) {
+	// 构造请求参数
+	inManagementMode := false
+	permissions := []apiauth.VerifyPermissionItem{
+		{
+			OrgUnit: apipm.OrgUnit{
+				Type: string(api.Project),
+				ID:   projectID,
+			},
+			PermissionIDs: []int64{
+				api.PermissionIDMap[api.PermissionViewProjectMeta],
+			},
+		},
+	}
+	res, _, err := apiauth.VerifyPermissions(c.db, userID, permissions, inManagementMode, failOnNonActive)
+	return res, err
+}
+
+// IsOrganizationMember 检查用户是否是组织成员
+func (c *realExternalClient) IsOrganizationMember(userID int64, organizationID types.UUID, failOnNonActive bool) (bool, error) {
+	// 构造请求参数
+	inManagementMode := false
+	permissions := []apiauth.VerifyPermissionItem{
+		{
+			OrgUnit: apipm.OrgUnit{
+				Type: string(api.Organization),
+				ID:   organizationID,
+			},
+			PermissionIDs: []int64{
+				api.PermissionIDMap[api.PermissionViewOrganizationMeta],
+			},
+		},
+	}
+	res, _, err := apiauth.VerifyPermissions(c.db, userID, permissions, inManagementMode, failOnNonActive)
+	return res, err
+}
+
+// GetUserOrganizationsWithPermission 获取用户有指定权限的组织列表
+func (c *realExternalClient) GetUserOrganizationsWithPermission(ctx context.Context, userID int64, permission domain.ModelPermission) ([]types.UUID, error) {
+	// 根据权限类型获取权限ID
+	permissionID, found := getPermissionID(permission)
+	if !found {
+		return []types.UUID{}, nil
+	}
+
+	orgUnits, err := c.GetOrgUnitsUserHasPermission(ctx, userID, permissionID, false)
+	if err != nil {
+		return nil, err
+	}
+	
+	// 过滤出组织类型的组织单元
+	var result []types.UUID
+	for _, orgUnit := range orgUnits {
+		if orgUnit.Type == string(api.Organization) {
+			result = append(result, orgUnit.ID)
+		}
+	}
+	return result, nil
+}
+
+// GetUserProjectsWithPermission 获取用户有指定权限的项目列表
+func (c *realExternalClient) GetUserProjectsWithPermission(ctx context.Context, userID int64, permission domain.ModelPermission) ([]types.UUID, error) {
+	// 根据权限类型获取权限ID
+	permissionID, found := getPermissionID(permission)
+	if !found {
+		return []types.UUID{}, nil
+	}
+
+	orgUnits, err := c.GetOrgUnitsUserHasPermission(ctx, userID, permissionID, false)
+	if err != nil {
+		return nil, err
+	}
+	
+	// 过滤出项目类型的组织单元
+	var result []types.UUID
+	for _, orgUnit := range orgUnits {
+		if orgUnit.Type == string(api.Project) {
+			result = append(result, orgUnit.ID)
+		}
+	}
+	return result, nil
+}
+
+// GetUserAccessibleProjects 获取用户可访问的项目列表
+// 这是一个快速接口，固定使用 PermissionViewProjectMeta 权限
+func (c *realExternalClient) GetUserAccessibleProjects(ctx context.Context, userID int64) ([]types.UUID, error) {
+	return c.GetUserProjectsWithPermission(ctx, userID, domain.PermissionViewProjectMeta)
+}
+
+// GetUserAccessibleOrganizations 获取用户可访问的组织列表
+// 这是一个快速接口，固定使用 PermissionViewOrganizationMeta 权限
+func (c *realExternalClient) GetUserAccessibleOrganizations(ctx context.Context, userID int64) ([]types.UUID, error) {
+	return c.GetUserOrganizationsWithPermission(ctx, userID, domain.PermissionViewOrganizationMeta)
+}
+
+// IsPlatformAdmin 检查用户是否为平台管理员
+// 通过调用 GetUserRolesInOrgUnit 获取用户的全局角色，检查是否包含 admin 角色
+func (c *realExternalClient) IsPlatformAdmin(ctx context.Context, userID int64) (bool, error) {
+	// 构造平台级别的组织单元
+	platformOrgUnit := apipm.OrgUnit{
+		Type: "platform",
+		ID:   types.UUID{}, // 平台级别不需要具体的ID
+	}
+
+	// 获取用户在平台级别的角色
+	roles, err := apiauth.GetUserRolesInOrgUnit(c.db, userID, platformOrgUnit)
+	if err != nil {
+		return false, fmt.Errorf("failed to get user roles in platform: %w", err)
+	}
+
+	// 检查是否包含 admin 角色
+	// 使用 RoleIdMap 获取 PlatformRoleAdmin 的角色ID
+	adminRoleID := api.RoleIdMap[api.PlatformRoleAdmin]
+	for _, roleID := range roles {
+		if roleID == adminRoleID {
+			return true, nil
+		}
+	}
+
+	return false, nil
+}
+
+// getPermissionID 根据权限类型获取权限ID
+func getPermissionID(permission domain.ModelPermission) (int64, bool) {
+	switch permission {
+	case domain.PermissionViewSharedModel:
+		return api.PermissionIDMap[api.PermissionViewSharedModel], true
+	case domain.PermissionCreateSharedModel:
+		return api.PermissionIDMap[api.PermissionCreateSharedModel], true
+	case domain.PermissionModifySharedModelMeta:
+		return api.PermissionIDMap[api.PermissionModifySharedModelMeta], true
+	case domain.PermissionDeleteSharedModel:
+		return api.PermissionIDMap[api.PermissionDeleteSharedModel], true
+	case domain.PermissionViewUserModel:
+		return api.PermissionIDMap[api.PermissionViewUserModel], true
+	case domain.PermissionDeleteUserModel:
+		return api.PermissionIDMap[api.PermissionDeleteUserModel], true
+	case domain.PermissionViewProjectMeta:
+		return api.PermissionIDMap[api.PermissionViewProjectMeta], true
+	case domain.PermissionViewOrganizationMeta:
+		return api.PermissionIDMap[api.PermissionViewOrganizationMeta], true
+	default:
+		return 0, false
+	}
+}
+
+// CheckProjectPermissions 检查项目级别的权限
+func (c *realExternalClient) CheckProjectPermissions(
+	ctx context.Context,
+	inManagementMode bool,
+	userID int64,
+	orgID, projectID types.UUID,
+	permission domain.ModelPermission,
+) error {
+	// 根据权限类型获取权限ID
+	permissionID, found := getPermissionID(permission)
+	if !found {
+		// 对于未知权限，跳过检查
+		return nil
+	}
+
+	// 检查用户在当前项目的权限
+	allowedOrgUnits, err := c.GetOrgUnitsUserHasPermission(ctx, userID, permissionID, inManagementMode)
+	if err != nil {
+		return fmt.Errorf("failed to check project permission: %w", err)
+	}
+
+	// 验证当前项目是否在允许的列表中
+	// 项目级别需要同时验证组织权限和项目权限
+	hasOrgPermission := false
+	hasProjectPermission := false
+
+	for _, orgUnit := range allowedOrgUnits {
+		if orgUnit.Type == string(api.Organization) && orgUnit.ID == orgID {
+			hasOrgPermission = true
+		}
+		if orgUnit.Type == string(api.Project) && orgUnit.ID == projectID {
+			hasProjectPermission = true
+		}
+	}
+
+	// 项目级别需要同时有组织权限和项目权限
+	if !hasOrgPermission {
+		return commonerrors.NewRPCErrorf(codes.PermissionDenied, "no permission in organization %s", orgID.String())
+	}
+	if !hasProjectPermission {
+		return commonerrors.NewRPCErrorf(codes.PermissionDenied, "no permission in project %s", projectID.String())
+	}
+
+	return nil
+}
+
+// CheckOrganizationPermissions 检查组织级别的权限
+func (c *realExternalClient) CheckOrganizationPermissions(
+	ctx context.Context,
+	inManagementMode bool,
+	userID int64,
+	orgID types.UUID,
+	permission domain.ModelPermission,
+) error {
+	// 根据权限类型获取权限ID
+	permissionID, found := getPermissionID(permission)
+	if !found {
+		// 对于未知权限，跳过检查
+		return nil
+	}
+
+	// 检查用户在当前组织的权限
+	allowedOrgUnits, err := c.GetOrgUnitsUserHasPermission(ctx, userID, permissionID, inManagementMode)
+	if err != nil {
+		return fmt.Errorf("failed to check organization permission: %w", err)
+	}
+
+	// 验证当前组织是否在允许的列表中
+	hasPermission := false
+	for _, orgUnit := range allowedOrgUnits {
+		if orgUnit.Type == string(api.Organization) && orgUnit.ID == orgID {
+			hasPermission = true
+			break
+		}
+	}
+	if !hasPermission {
+		return commonerrors.NewRPCErrorf(codes.PermissionDenied, "no permission in organization %s", orgID.String())
+	}
+
+	return nil
+}
+
+// CheckPlatformPermissions 检查平台级别的权限
+func (c *realExternalClient) CheckPlatformPermissions(
+	ctx context.Context,
+	inManagementMode bool,
+	userID int64,
+	permission domain.ModelPermission,
+) error {
+	_ = ctx
+	_ = inManagementMode
+	_ = userID
+	_ = permission
+	// 平台级别权限检查
+	// 检查用户是否有平台权限
+	// TODO： 检查是否有为平台级角色：inManagementMode 为true：平台管理员； inManagementMode 为false：平台用户
+
 	return nil
 }

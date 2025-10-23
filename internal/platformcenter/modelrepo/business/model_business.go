@@ -34,6 +34,7 @@ type modelBusiness struct {
 	revisionMapper *mapper.RevisionMapper    // 版本数据映射器，负责API和Domain实体之间的转换
 	db             *gorm.DB                  // 数据库连接实例，用于事务管理
 	workerClient   clients.WorkerClient      // Worker客户端，用于调用模型下载等异步任务
+	authClient     clients.AuthClient        // 权限客户端，用于权限检查
 }
 
 // NewModelBusiness 创建模型业务逻辑实例
@@ -45,6 +46,7 @@ type modelBusiness struct {
 //   - revisionMapper: 版本数据映射器
 //   - db: GORM数据库连接实例
 //   - workerClient: Worker客户端，用于调用模型文件删除等异步任务
+//   - authClient: 权限客户端，用于权限检查
 //
 // 返回:
 //   - ModelBusiness: 模型业务逻辑接口实现
@@ -56,6 +58,7 @@ func NewModelBusiness(
 	revisionMapper *mapper.RevisionMapper,
 	db *gorm.DB,
 	workerClient clients.WorkerClient,
+	authClient clients.AuthClient,
 ) ModelBusiness {
 	return &modelBusiness{
 		modelRepo:      modelRepo,
@@ -65,6 +68,7 @@ func NewModelBusiness(
 		revisionMapper: revisionMapper,
 		db:             db,
 		workerClient:   workerClient,
+		authClient:     authClient,
 	}
 }
 
@@ -774,7 +778,7 @@ func (b *modelBusiness) UpdateModel(ctx context.Context, req *api.UpdateModelReq
 		// 检查模型更新权限
 		if inManagementMode {
 			// 管理模式：使用权限检查函数
-			if err := CheckModelPermissionInternal(userID, *existingEntity.OrganizationID, *existingEntity.ProjectID, types.ModelPermissionModify); err != nil {
+			if err := CheckModelPermissionInternal(userID, *existingEntity.OrganizationID, *existingEntity.ProjectID, domain.PermissionModifySharedModelMeta); err != nil {
 				return err
 			}
 		} else {
@@ -991,7 +995,8 @@ func (b *modelBusiness) ListModels(ctx context.Context, req *api.ListModelsReque
 		userID,
 		orgUUID,
 		projectUUID,
-		types.ModelPermissionView,
+		domain.PermissionViewSharedModel,
+		b.authClient,
 	)
 	if err != nil {
 		return nil, commonerrors.NewRPCErrorf(
@@ -1002,7 +1007,7 @@ func (b *modelBusiness) ListModels(ctx context.Context, req *api.ListModelsReque
 	}
 
 	// 第二步：根据权限检查结果构建scope conditions
-	scopeConditions, err := buildScopeConditions(ctx, location, inManagementMode, userID, orgUUID, projectUUID, b.db)
+	scopeConditions, err := buildScopeConditions(ctx, location, inManagementMode, userID, orgUUID, projectUUID, b.db, b.authClient)
 	if err != nil {
 		return nil, commonerrors.NewRPCErrorf(
 			codes.ModelRepoModelListFailed,
@@ -2001,7 +2006,7 @@ func (b *modelBusiness) SetModelRecommend(ctx context.Context, req *api.SetModel
 		// 检查模型更新权限
 		if inManagementMode {
 			// 管理模式：使用权限检查函数
-			if err := CheckModelPermissionInternal(userID, *existingEntity.OrganizationID, *existingEntity.ProjectID, types.ModelPermissionModify); err != nil {
+			if err := CheckModelPermissionInternal(userID, *existingEntity.OrganizationID, *existingEntity.ProjectID, domain.PermissionModifySharedModelMeta); err != nil {
 				return err
 			}
 		} else {
@@ -2088,7 +2093,8 @@ func (b *modelBusiness) GetModelStatistics(
 		userID,
 		orgUUID,
 		projectUUID,
-		types.ModelPermissionView,
+		domain.PermissionViewSharedModel,
+		b.authClient,
 	)
 	if err != nil {
 		return nil, commonerrors.NewRPCErrorf(

@@ -60,8 +60,8 @@ func (s *ModelRepoService) ListModels(ctx context.Context, req *pb.ListModelsReq
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 
 	// 第三步：基本权限检查
-	// 在handler层进行基本权限验证，快速屏蔽非授权操作
-	if err := checkModelPermission(userID, orgUUID, projectUUID, types.ModelPermissionView); err != nil {
+	// ListModels 允许 orgUUID 和 projectUUID 为空，但需要检查用户是否加入了相应的组织和项目
+	if err := s.checkListModelsPermissions(userID, orgUUID, projectUUID); err != nil {
 		return nil, err
 	}
 
@@ -197,7 +197,9 @@ func (s *ModelRepoService) CreateModel(
 	trace.GetLogger(ctx).Infof("CreateModel: userID=%d, orgID=%s, projectID=%s, modelName=%s",
 		userID, orgUUID.String(), projectUUID.String(), req.ModelInfo.Name)
 
-	if err := checkModelPermission(userID, orgUUID, projectUUID, types.ModelPermissionCreate); err != nil {
+	// 第三步：基本权限检查
+	// CreateModel 需要 orgUUID 和 projectUUID 都不为空，检查用户是否加入了相应的组织和项目
+	if err := s.checkCreateModelPermissions(userID, orgUUID, projectUUID); err != nil {
 		return nil, err
 	}
 
@@ -287,7 +289,8 @@ func (s *ModelRepoService) BatchDeleteModels(
 
 	// 删除模型不需要检查组织和项目状态是不是active
 
-	if err := checkModelPermission(userID, orgUUID, projectUUID, types.ModelPermissionDelete); err != nil {
+	// 权限检查：BatchDeleteModels 需要 orgUUID 和 projectUUID 都不为空
+	if err := s.checkBatchDeleteModelsPermissions(userID, orgUUID, projectUUID); err != nil {
 		return nil, err
 	}
 
@@ -351,8 +354,8 @@ func (s *ModelRepoService) GetModel(ctx context.Context, req *pb.GetModelRequest
 	trace.GetLogger(ctx).Infof("GetModel: userID=%d, orgID=%s, projectID=%s, modelID=%s, includeRevisions=%v",
 		userID, orgID, projectID, req.ModelId, req.IncludeRevisions)
 
-	// 权限检查
-	if err := checkModelPermission(userID, orgUUID, projectUUID, types.ModelPermissionView); err != nil {
+	// 权限检查：GetModel 需要 orgUUID 和 projectUUID 都不为空
+	if err := s.checkGetModelPermissions(userID, orgUUID, projectUUID); err != nil {
 		return nil, err
 	}
 
@@ -415,12 +418,12 @@ func (s *ModelRepoService) UpdateModel(
 		userID, orgID, projectID, req.ModelId)
 
 	// 检查组织和项目状态必须是active
-	if err := checkOrgUnitActive(s.modelBusiness.GetDB(), orgUUID, projectUUID); err != nil {
+	if err := checkOrgUnitActive(ctx, s.projectManagerClient, orgUUID, projectUUID); err != nil {
 		return nil, err
 	}
 
-	// 权限检查
-	if err := checkModelPermission(userID, orgUUID, projectUUID, types.ModelPermissionModify); err != nil {
+	// 权限检查：UpdateModel 需要 orgUUID 和 projectUUID 都不为空
+	if err := s.checkUpdateModelPermissions(userID, orgUUID, projectUUID); err != nil {
 		return nil, err
 	}
 
@@ -489,24 +492,12 @@ func (s *ModelRepoService) SetModelRecommend(
 		userID, orgID, projectID, req.ModelId, req.Recommend)
 
 	// 检查组织和项目状态必须是active
-	if err := checkOrgUnitActive(s.modelBusiness.GetDB(), orgUUID, projectUUID); err != nil {
+	if err := checkOrgUnitActive(ctx, s.projectManagerClient, orgUUID, projectUUID); err != nil {
 		return nil, err
 	}
 
-	// 检查是否为平台管理员
-	isAdminUser, err := isAdmin(userID)
-	if err != nil {
-		return nil, errors.NewRPCErrorf(codes.UnknownInternalError, "failed to check admin permission: %v", err)
-	}
-	if !isAdminUser {
-		return nil, errors.NewRPCErrorf(
-			codes.PermissionDenied,
-			"only platform administrators can set model recommend status",
-		)
-	}
-
-	// 权限检查
-	if err := checkModelPermission(userID, orgUUID, projectUUID, types.ModelPermissionModify); err != nil {
+	// 权限检查：SetModelRecommend 需要检查用户是否为平台管理员
+	if err := s.checkSetModelRecommendPermissions(ctx, userID); err != nil {
 		return nil, err
 	}
 
@@ -549,8 +540,8 @@ func (s *ModelRepoService) GetModelStatistics(
 	userID, orgUUID, projectUUID, traceID := types.GetHeaderInfo(header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 
-	// 基本权限检查
-	if err := checkModelPermission(userID, orgUUID, projectUUID, types.ModelPermissionView); err != nil {
+	// 基本权限检查：GetModelStatistics 允许 orgUUID 和 projectUUID 为空
+	if err := s.checkGetModelStatisticsPermissions(userID, orgUUID, projectUUID); err != nil {
 		return nil, err
 	}
 
@@ -640,8 +631,8 @@ func (s *ModelRepoService) BatchGetModelUnitWithIDs(
 	trace.GetLogger(ctx).Infof("BatchGetModelUnitWithIDs: userID=%d, orgID=%s, projectID=%s, modelUnitsCount=%d",
 		userID, orgID, projectID, len(req.ModelUnits))
 
-	// 权限检查
-	if err := checkModelPermission(userID, orgUUID, projectUUID, types.ModelPermissionView); err != nil {
+	// 权限检查：BatchGetModelUnitWithIDs 允许 orgUUID 和 projectUUID 为空
+	if err := s.checkBatchGetModelUnitWithIDsPermissions(userID, orgUUID, projectUUID); err != nil {
 		return nil, err
 	}
 
@@ -776,15 +767,7 @@ func (s *ModelRepoService) validateDeleteWithScopeRequest(req *common.DeleteWith
 	return nil
 }
 
-// checkDeleteWithScopePermissions 检查删除权限
-//
-//nolint:unparam // TODO: 实现实际的权限校验逻辑
-func (s *ModelRepoService) checkDeleteWithScopePermissions(ctx context.Context) error {
-	_ = ctx // 暂时未使用，待实现权限校验逻辑
-	// TODO: 完成service key的权限校验
-	trace.GetLogger(ctx).Infof("checkDeleteWithScopePermissions: TODO - implement service key permission check")
-	return nil
-}
+
 
 // buildDeleteWithScopeParams 构建删除参数
 func (s *ModelRepoService) buildDeleteWithScopeParams(
@@ -867,4 +850,80 @@ func (s *ModelRepoService) buildDeleteWithScopeResponse(ctx context.Context, suc
 	return &common.BooleanResponse{
 		Pass: success,
 	}
+}
+
+// ==================== 权限检查方法 ====================
+
+// checkListModelsPermissions 检查 ListModels 权限
+// ListModels 允许 orgUUID 和 projectUUID 为空，但需要检查用户是否加入了相应的组织和项目
+func (s *ModelRepoService) checkListModelsPermissions(userID int64, orgUUID, projectUUID types.UUID) error {
+	return s.checkUserMembership(userID, orgUUID, projectUUID, false, false)
+}
+
+// checkCreateModelPermissions 检查 CreateModel 权限
+// CreateModel 需要 orgUUID 和 projectUUID 都不为空，检查用户是否加入了相应的组织和项目
+func (s *ModelRepoService) checkCreateModelPermissions(userID int64, orgUUID, projectUUID types.UUID) error {
+	return s.checkUserMembership(userID, orgUUID, projectUUID, true, true)
+}
+
+// checkBatchDeleteModelsPermissions 检查 BatchDeleteModels 权限
+// BatchDeleteModels 需要 orgUUID 和 projectUUID 都不为空
+func (s *ModelRepoService) checkBatchDeleteModelsPermissions(userID int64, orgUUID, projectUUID types.UUID) error {
+	return s.checkUserMembership(userID, orgUUID, projectUUID, true, true)
+}
+
+// checkGetModelPermissions 检查 GetModel 权限
+// GetModel 需要 orgUUID 和 projectUUID 都不为空
+func (s *ModelRepoService) checkGetModelPermissions(userID int64, orgUUID, projectUUID types.UUID) error {
+	return s.checkUserMembership(userID, orgUUID, projectUUID, true, true)
+}
+
+// checkUpdateModelPermissions 检查 UpdateModel 权限
+// UpdateModel 需要 orgUUID 和 projectUUID 都不为空
+func (s *ModelRepoService) checkUpdateModelPermissions(userID int64, orgUUID, projectUUID types.UUID) error {
+	return s.checkUserMembership(userID, orgUUID, projectUUID, true, true)
+}
+
+// checkSetModelRecommendPermissions 检查 SetModelRecommend 权限
+// SetModelRecommend 需要检查用户是否为平台管理员
+func (s *ModelRepoService) checkSetModelRecommendPermissions(ctx context.Context, userID int64) error {
+	// 检查 userID 不可为空
+	if userID <= 0 {
+		return errors.NewRPCErrorf(codes.InvalidArguments, "userID cannot be empty")
+	}
+
+	// 检查用户是否为平台管理员
+	isAdminUser, err := s.authClient.IsPlatformAdmin(ctx, userID)
+	if err != nil {
+		return errors.NewRPCErrorf(codes.UnknownInternalError, "failed to check admin permission: %v", err)
+	}
+	if !isAdminUser {
+		return errors.NewRPCErrorf(
+			codes.PermissionDenied,
+			"only platform administrators can set model recommend status",
+		)
+	}
+
+	return nil
+}
+
+// checkGetModelStatisticsPermissions 检查 GetModelStatistics 权限
+// GetModelStatistics 允许 orgUUID 和 projectUUID 为空
+func (s *ModelRepoService) checkGetModelStatisticsPermissions(userID int64, orgUUID, projectUUID types.UUID) error {
+	return s.checkUserMembership(userID, orgUUID, projectUUID, false, false)
+}
+
+// checkBatchGetModelUnitWithIDsPermissions 检查 BatchGetModelUnitWithIDs 权限
+// BatchGetModelUnitWithIDs 允许 orgUUID 和 projectUUID 为空
+func (s *ModelRepoService) checkBatchGetModelUnitWithIDsPermissions(userID int64, orgUUID, projectUUID types.UUID) error {
+	return s.checkUserMembership(userID, orgUUID, projectUUID, false, false)
+}
+
+// checkDeleteWithScopePermissions 检查 DeleteWithScope 权限
+// DeleteWithScope 通过 Service key 访问，不关心 orgUUID 和 projectUUID 是否为空
+func (s *ModelRepoService) checkDeleteWithScopePermissions(ctx context.Context) error {
+	_ = ctx // 暂时未使用，待实现权限校验逻辑
+	// TODO: 完成service key的权限校验
+	trace.GetLogger(ctx).Infof("checkDeleteWithScopePermissions: TODO - implement service key permission check")
+	return nil
 }

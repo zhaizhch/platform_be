@@ -15,8 +15,8 @@ import (
 // 该接口封装了对所有外部模块的调用，包括 IAM、JobManager、QuotaManager、ModelRepo 等。
 // 通过统一的接口抽象，便于在测试时使用 Fake 实现，也便于后续扩展和维护。
 type ExternalClient interface {
-	// IAM 相关接口
-	IAMClient
+	// Auth 相关接口
+	AuthClient
 
 	// Job & Quota Manager 相关接口
 	JobManagerClient
@@ -25,10 +25,10 @@ type ExternalClient interface {
 	ModelRepoClient
 }
 
-// IAMClient IAM 服务客户端接口
+// AuthClient Auth 服务客户端接口
 //
 // 提供身份认证和权限管理相关的功能，包括权限检查和组织结构获取。
-type IAMClient interface {
+type AuthClient interface {
 	// CheckAuth 检查用户在当前组织单元中对指定操作的权限
 	//
 	// 该接口用于验证用户是否有权限在指定项目中执行特定操作。

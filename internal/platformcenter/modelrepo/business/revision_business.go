@@ -1111,7 +1111,7 @@ func (b *modelRevisionBusiness) RedownloadRevision(ctx context.Context, req *api
 	// 检查模型版本更新权限
 	if inManagementMode {
 		// 管理模式：使用权限检查函数
-		if err := CheckModelPermissionInternal(userID, *modelEntity.OrganizationID, *modelEntity.ProjectID, types.ModelPermissionModify); err != nil {
+		if err := CheckModelPermissionInternal(userID, *modelEntity.OrganizationID, *modelEntity.ProjectID, domain.PermissionModifySharedModelMeta); err != nil {
 			return err
 		}
 	} else {
@@ -1425,7 +1425,7 @@ func (b *modelRevisionBusiness) UpdateModelRevisionReadme(
 	// 检查模型版本更新权限
 	if inManagementMode {
 		// 管理模式：使用权限检查函数
-		if err := CheckModelPermissionInternal(userID, *modelEntity.OrganizationID, *modelEntity.ProjectID, types.ModelPermissionModify); err != nil {
+		if err := CheckModelPermissionInternal(userID, *modelEntity.OrganizationID, *modelEntity.ProjectID, domain.PermissionModifySharedModelMeta); err != nil {
 			return err
 		}
 	} else {
@@ -1563,7 +1563,7 @@ func (b *modelRevisionBusiness) BatchPreCheckRevisionInfo(
 		len(modelInfosByOwnerType.OrganizationModels), len(modelInfosByOwnerType.PlatformModels))
 
 	// 按不同OwnerType批量检查权限
-	if err := batchCheckModelPermissionsBasedOnOwnertype(ctx, modelInfosByOwnerType, userID, orgUUID, projectUUID, types.ModelPermissionUse); err != nil {
+	if err := batchCheckModelPermissionsBasedOnOwnertype(ctx, modelInfosByOwnerType, userID, orgUUID, projectUUID, domain.PermissionViewSharedModel, b.externalClient); err != nil {
 		trace.GetLogger(ctx).Errorf("Permission check failed: %v", err)
 		return nil, err
 	}
