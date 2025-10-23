@@ -301,10 +301,24 @@ func (s *ModelRepoService) BatchDeleteModels(
 		// 如果不是RPC Error，包装成RPC Error
 		return nil, errors.NewRPCErrorf(codes.ModelRepoModelDeleteFailed, "batch delete models failed: %v", err)
 	}
+
 	pbFailures := make([]*pb.DeleteFailureItem, len(apiResp.Failures))
 	for i, f := range apiResp.Failures {
 		pbFailures[i] = &pb.DeleteFailureItem{Id: f.ID, ErrorMessage: f.ErrorMessage}
 	}
+
+	// 根据删除结果返回合适的响应
+	// 如果全部失败，返回错误而不是成功响应
+	if !apiResp.AllSuccess && len(apiResp.Failures) == len(req.ModelIds) {
+		// 全部删除失败，返回错误
+		return nil, errors.NewRPCErrorf(
+			codes.ModelRepoModelDeleteFailed,
+			"all models failed to delete: %d failures",
+			len(apiResp.Failures),
+		)
+	}
+
+	// 部分成功或全部成功，返回正常响应
 	return &pb.BatchDeleteModelsResponse{AllSuccess: apiResp.AllSuccess, Failures: pbFailures}, nil
 }
 
@@ -405,18 +419,6 @@ func (s *ModelRepoService) UpdateModel(
 		return nil, err
 	}
 
-	// 检查是否为平台管理员
-	isAdminUser, err := isAdmin(userID)
-	if err != nil {
-		return nil, errors.NewRPCErrorf(codes.UnknownInternalError, "failed to check admin permission: %v", err)
-	}
-	if !isAdminUser {
-		return nil, errors.NewRPCErrorf(
-			codes.PermissionDenied,
-			"only platform administrators can set model recommend status",
-		)
-	}
-
 	// 权限检查
 	if err := checkModelPermission(userID, orgUUID, projectUUID, types.ModelPermissionModify); err != nil {
 		return nil, err
@@ -489,6 +491,18 @@ func (s *ModelRepoService) SetModelRecommend(
 	// 检查组织和项目状态必须是active
 	if err := checkOrgUnitActive(s.modelBusiness.GetDB(), orgUUID, projectUUID); err != nil {
 		return nil, err
+	}
+
+	// 检查是否为平台管理员
+	isAdminUser, err := isAdmin(userID)
+	if err != nil {
+		return nil, errors.NewRPCErrorf(codes.UnknownInternalError, "failed to check admin permission: %v", err)
+	}
+	if !isAdminUser {
+		return nil, errors.NewRPCErrorf(
+			codes.PermissionDenied,
+			"only platform administrators can set model recommend status",
+		)
 	}
 
 	// 权限检查
