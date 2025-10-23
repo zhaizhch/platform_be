@@ -13,6 +13,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/projectmanager/manager"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbcenter "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/projectmanager"
+	inferpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/serving"
 	pbpmc "gitlab.bjuci.io/platform-be/proto/aipilot/v2/projectmanager"
 	pbqm "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
@@ -33,8 +34,14 @@ func NewPMCService(
 	components components.PlatformComponents,
 	resourceClient client.ResourceClientOperation,
 	qmcClient pbqm.QuotaManagerServiceClient,
-) (server.PlatformService, error) {
-	pmcManager := manager.NewPMCManager(resourceClient, components.GetDB(), qmcClient)
+	inferClient inferpb.OnlineInferenceServiceClient,
+	conn *grpc.ClientConn,
+) (
+	server.PlatformService,
+	server.Runner,
+	error,
+) {
+	pmcManager := manager.NewPMCManager(resourceClient, components.GetDB(), qmcClient, inferClient, conn)
 	if pmcManager == nil {
 		panic(fmt.Errorf("failed to create PMCManager instance"))
 	}
@@ -42,7 +49,7 @@ func NewPMCService(
 
 	return &PMCService{
 		pmcManager: pmcManager,
-	}, nil
+	}, pmcManager.GetRunner(), nil
 }
 
 // CollectMetrics just empty for now.

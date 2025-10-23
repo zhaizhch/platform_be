@@ -168,6 +168,11 @@ func AddReq(c *Config) {
 	instance.getWorkerQueue(c.key).Add(c)
 }
 
+// RemoveReq func - remove the request and do not retry anymore
+func RemoveReq(c *Config) {
+	instance.getWorkerQueue(c.key).Done(c)
+}
+
 // GetInstance func, just for testing
 func GetInstance() *RetryHandler {
 	return instance

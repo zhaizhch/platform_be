@@ -50,7 +50,10 @@ func (s *OrgProHandlerTestSuite) SetupSuite() {
 		pmDBModel:  dbmodelapiserver.NewDBModel(s.DB()),
 		pmcDBModel: dbmodel.NewDBModel(s.DB()),
 		qmcClient:  client.FakeQMInstance,
+		jmClient:   client.NewFakeJMClient(),
 	}
+	s.pmcManager.orgUnitsDelHandler = NewSafeDeletingHandler(&s.pmcManager)
+	s.pmcManager.orgUnitsDelHandler.setFakeClients()
 }
 
 func (s *OrgProHandlerTestSuite) BeforeTest(suiteName, testName string) {

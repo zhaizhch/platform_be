@@ -183,10 +183,13 @@ func (s *QueueTestSuite) TestCreateQueue() {
 			}
 
 			if test.deleteAfterCreate {
+				var queuesInfo []*api.SimplifiedOrgUnitInfo
 				gotErr := pmcDB.DeleteQueue(test.queue.ID)
 				s.NoError(gotErr)
-				_, gotErr = pmDB.GetQueuesWithIDs([]types.UUID{test.queue.ID})
-				s.Equal(gorm.ErrRecordNotFound, gotErr)
+				queuesInfo, gotErr = pmDB.GetQueuesWithIDs([]types.UUID{test.queue.ID})
+				s.Equal(nil, gotErr)
+				s.Equal(0, len(queuesInfo))
+
 			}
 		}
 	}

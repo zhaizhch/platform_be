@@ -75,4 +75,19 @@ var (
 	// FailModifyMemberOnStatusFailure failed to do update member operation due to the current status is not satisfied
 	FailModifyMemberOnStatusFailure = Factory.RegisterCode(
 		"120122", "FailModifyMemberOnStatusFailure", codes.InvalidArgument, http.StatusBadRequest)
+	// FailDeleteProjectWithActiveJob project has active jobs and cannot be deleted
+	FailDeleteProjectWithActiveJob = Factory.RegisterCode(
+		"120123", "FailDeleteProjectWithActiveJob", codes.InvalidArgument, http.StatusBadRequest)
+	// FailDeleteProject failed to delete project
+	FailDeleteProject = Factory.RegisterCode(
+		"120124", "FailDeleteProject", codes.Internal, http.StatusInternalServerError)
+	// FailDeleteQueueWithActiveJob queue has active jobs and cannot be deleted
+	FailDeleteQueueWithActiveJob = Factory.RegisterCode(
+		"120125", "FailDeleteQueueWithActiveJob", codes.InvalidArgument, http.StatusBadRequest)
+	// FailDeleteQueue  failed to delete queue
+	FailDeleteQueue = Factory.RegisterCode(
+		"120126", "FailDeleteQueue", codes.Internal, http.StatusInternalServerError)
+	// QueueNotExist specified queue does not exist
+	QueueNotExist = Factory.RegisterCode(
+		"120127", "QueueNotExist", codes.NotFound, http.StatusNotFound)
 )

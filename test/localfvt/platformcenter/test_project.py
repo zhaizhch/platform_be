@@ -1,5 +1,6 @@
 import pytest
 from test.localfvt.utils import header
+import time
 
 
 class TestProjectManager:
@@ -8,11 +9,18 @@ class TestProjectManager:
     @pytest.mark.smoke
     def test_pm_management_apis(self, ctx, platform_auth_headers):
         """ Project Manager management portal related RESTful test """
-        pmc = ctx.grpc_server("QuotaManagerServer")
         platformcenter = ctx.grpc_server("PlatformCenter")
-        jm = ctx.grpc_server("JobManagerServer")
         platformcenter.start()
+
+        jm = ctx.grpc_server("JobManagerServer")
+        jm.start()
+
+        pmc = ctx.grpc_server("QuotaManagerServer")
         pmc.start()
+
+        infercenter = ctx.grpc_server("InferCenter")
+        infercenter.start()
+
 
         client = platformcenter.client(endpoint="restful")
 
@@ -360,9 +368,9 @@ class TestProjectManager:
         # 验证队列删除
         status, _, res_body = client.get(f"/api/v2/projects/{projectID}/queues", headers=platform_auth_headers["admin"])
         assert status == 200
-        # todo - 当前到frozen状态，后续需要更新该case
-        assert res_body.queue_info_list[0].status in ["frozen", "deleting"]
-        print("验证队列删除后状态已更新为frozen")
+        # 删除后进入deleting状态
+        assert res_body.queue_info_list[0].status =="deleting"
+        print("验证队列删除后状态已更新为deleting")
 
         print(f"✅ [9] 删除项目")
         # 删除项目
@@ -373,8 +381,8 @@ class TestProjectManager:
         # 验证项目删除
         status, _, res_body = client.get(f"/api/v2/org-units/projects?org_unit_id={projectID}", headers=platform_auth_headers["admin"])
         assert status == 200
-        # todo - 当前到deleting状态，后续需要更新该case
-        assert res_body.org_unit_list[0].status in ["frozen", "deleting"]
+        #  删除后进入deleting状态
+        assert res_body.org_unit_list[0].status =="deleting"
         print("验证项目删除后状态已更新为deleting")
 
         print(f"✅ [10] 删除组织")
@@ -388,6 +396,33 @@ class TestProjectManager:
         assert status == 200
         assert res_body.org_unit_list[0].status=="frozen"
         print("验证组织状态已更新为frozen")
+
+        # 等待5s, 队列成功删除
+        time.sleep(20)
+        status, _, res_body = client.get(f"/api/v2/projects/{projectID}/queues", headers=platform_auth_headers["admin"])
+        assert status == 200
+        assert not hasattr(res_body.page, 'total')
+        print(f"验证队列已成功删除：{res_body}")
+
+        # 项目成功删除
+        status, _, res_body = client.get(f"/api/v2/org-units/projects?org_unit_id={projectID}", headers=platform_auth_headers["admin"])
+        assert status == 404
+        print(f"验证项目已成功删除：{res_body}")
+
+        # 组织为空时删除组织
+        status, _, res_body = client.delete(f"/api/v2/org-units/organizations/{organizationID}", headers=platform_auth_headers["admin"])
+        assert status == 200
+        print("删除组织成功")
+
+        status, _, res_body = client.get(f"/api/v2/org-units/organizations?org_unit_id={organizationID}", headers=platform_auth_headers["admin"])
+        assert status == 200
+        assert res_body.org_unit_list[0].status =="deleting"
+        # 等待5s, 组织成功删除
+        time.sleep(20)
+        status, _, res_body = client.get(f"/api/v2/org-units/organizations?org_unit_id={organizationID}", headers=platform_auth_headers["admin"])
+        assert status == 404
+        print(f"验证组织已成功删除 {res_body}")
+
 
         print(f"=================组织项目队列管理生命周期测试 End =================")
 

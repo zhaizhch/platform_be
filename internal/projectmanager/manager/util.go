@@ -2,6 +2,7 @@ package manager
 
 import (
 	apicommon "gitlab.bjuci.io/platform-be/internal/api"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbcenter "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/projectmanager"
@@ -53,4 +54,19 @@ func getEntityType(orgUnitTypeFromURL string) (entityType string) {
 		entityType = ""
 	}
 	return entityType
+}
+
+// GetPbScopeType return the common.ScopeType from types.ScopeType
+func GetPbScopeType(s types.ScopeType) common.ScopeType {
+	switch s {
+	case types.ScopePlatform:
+		return common.ScopeType_SCOPE_PLATFORM
+	case types.ScopeOrganization:
+		return common.ScopeType_SCOPE_ORGANIZATION
+	case types.ScopeProject:
+		return common.ScopeType_SCOPE_PROJECT
+	case types.ScopeQueue:
+		return common.ScopeType_SCOPE_QUEUE
+	}
+	return common.ScopeType_SCOPE_UNSPECIFIED
 }

@@ -14,6 +14,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/storagemanager/filesystem/local"
 	"gitlab.bjuci.io/platform-be/internal/storagemanager/filesystem/mock"
 	pbjob "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
+	inferpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/serving"
 	pbqm "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
 	"go.uber.org/zap"
@@ -32,6 +33,7 @@ type arguments struct {
 	HostRoot   string
 
 	CenterEndpoint string
+	InferEndpoint  string
 
 	Master     string
 	KubeConfig string
@@ -51,17 +53,16 @@ func parseArguments() (args arguments) {
 	flag.IntVar(&args.LogLevel, "log-level", 0, "level of this server instance's log.")
 
 	flag.StringVar(&args.CenterEndpoint, "center-endpoint", "", "endpoint of center service")
+	flag.StringVar(&args.InferEndpoint, "infer-endpoint", "", "endpoint of inference center")
 
 	flag.StringVar(&args.Master, "kube-master", "", "k8s cluster master address")
 	flag.StringVar(&args.KubeConfig, "kube-config", "", "k8s cluster configuration")
 
 	flag.BoolVar(&args.FakeK8SClient, "fake-k8s-client", false, "quota manager with fake k8s client environment")
-	flag.BoolVar(
-		&args.FakeCenterComponentClient,
+	flag.BoolVar(&args.FakeCenterComponentClient,
 		"fake-center-client",
 		false,
-		"quota manager with fake center client environment",
-	)
+		"quota manager with fake center client environment")
 	flag.BoolVar(&args.MockFileSystem, "mock-file-system", false,
 		"quota manager with fake filesystem environment")
 	flag.StringVar(&args.HostRoot, "host-root", "", "host root path for file system")
@@ -82,12 +83,14 @@ func main() {
 	opts.LogLevel = zapcore.Level(args.LogLevel)
 	opts.EnableComponentDB = true
 
+	platformConn, inferConn := createConnectionOrDie(&args)
 	opts.ResourceClientOptions = &client.ResourceClientOptions{
-		Master:         args.Master,
-		KubeConfig:     args.KubeConfig,
-		FakeK8S:        args.FakeK8SClient,
-		CenterEndpoint: args.CenterEndpoint,
-		FakeCenter:     args.FakeCenterComponentClient,
+		Master:             args.Master,
+		KubeConfig:         args.KubeConfig,
+		FakeK8S:            args.FakeK8SClient,
+		CenterEndpoint:     args.CenterEndpoint,
+		FakeCenter:         args.FakeCenterComponentClient,
+		PlatformCenterConn: platformConn,
 	}
 
 	quotaServer, err := server.NewPlatformServer(&opts)
@@ -102,13 +105,7 @@ func main() {
 		fileSystem = local.NewLocal(args.HostRoot)
 	}
 
-	conn, err := grpc.NewClient(args.CenterEndpoint,
-		grpcdial.Options(grpcdial.SetOptionParams(timeout.InfinityTimeout))...)
-	zap.S().Debugf("grpc client created: grpc center endpoint: %s", args.CenterEndpoint)
-	if err != nil {
-		zap.S().Panicf("Failed to create grpc client: %v", err)
-	}
-	jobClient := pbjob.NewJobManagerServiceClient(conn)
+	jobClient := pbjob.NewJobManagerServiceClient(platformConn)
 
 	quotaService, _ := service.NewQuotaManagerService(quotaServer.GetComponents().GetDB(),
 		fileSystem,
@@ -117,21 +114,28 @@ func main() {
 		args.FakeK8SClient,
 	)
 
-	conn, err = grpc.NewClient(
+	qmConnection, err := grpc.NewClient(
 		"localhost:"+strconv.Itoa(args.ServicePort),
 		grpcdial.Options(grpcdial.SetOptionParams(timeout.InfinityTimeout))...)
 	if err != nil {
 		zap.S().Panic("failed to connect to internal quota manager controller with port %s: %v",
 			args.ServicePort, err)
 	}
-	qmcClient := pbqm.NewQuotaManagerServiceClient(conn)
-	pmcService, _ := pmcsrv.NewPMCService(quotaServer.GetComponents(),
+
+	qmcClient := pbqm.NewQuotaManagerServiceClient(qmConnection)
+	inferClient := inferpb.NewOnlineInferenceServiceClient(inferConn)
+	pmcService, pmcSrvRunner, _ := pmcsrv.NewPMCService(quotaServer.GetComponents(),
 		quotaServer.GetResourceClient(),
 		qmcClient,
+		inferClient,
+		platformConn,
 	)
 
 	quotaServer.RegisterService(quotaService)
 	quotaServer.RegisterService(pmcService)
+	if pmcSrvRunner != nil {
+		quotaServer.AddRunner(pmcSrvRunner)
+	}
 
 	zap.S().With(
 		"service-port", args.ServicePort,
@@ -139,4 +143,32 @@ func main() {
 	).Info("start arguments")
 	quotaServer.Init()
 	quotaServer.Serve()
+}
+
+func createConnectionOrDie(arg *arguments) (*grpc.ClientConn, *grpc.ClientConn) {
+	var platformConn *grpc.ClientConn
+	var inferConn *grpc.ClientConn
+
+	if arg.FakeCenterComponentClient {
+		platformConn = nil
+	} else {
+		var err error
+		platformConn, err = grpc.NewClient(
+			arg.CenterEndpoint,
+			grpcdial.Options(grpcdial.SetOptionParams(timeout.InfinityTimeout))...)
+		if err != nil {
+			zap.S().Panicf("Failed to create grpc client: %v", err)
+		}
+		zap.S().Debugf("grpc client created: grpc center endpoint: %s", arg.CenterEndpoint)
+	}
+
+	inferConn, err := grpc.NewClient(
+		arg.InferEndpoint,
+		grpcdial.Options(grpcdial.SetOptionParams(timeout.InfinityTimeout))...)
+	if err != nil {
+		zap.S().Panicf("Failed to create grpc client: %v", err)
+	}
+	zap.S().Debugf("grpc client created: inference center endpoint: %s", arg.InferEndpoint)
+
+	return platformConn, inferConn
 }
