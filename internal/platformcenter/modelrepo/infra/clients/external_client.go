@@ -292,7 +292,8 @@ func (c *realExternalClient) CheckProjectPermissions(
 	ctx context.Context,
 	inManagementMode bool,
 	userID int64,
-	orgID, projectID types.UUID,
+	orgID *types.UUID,
+	projectID types.UUID,
 	permission domain.ModelPermission,
 ) error {
 	// 根据权限类型获取权限ID
@@ -309,23 +310,25 @@ func (c *realExternalClient) CheckProjectPermissions(
 	}
 
 	// 验证当前项目是否在允许的列表中
-	// 项目级别需要同时验证组织权限和项目权限
-	hasOrgPermission := false
+	hasOrgPermission := true // 默认通过，如果传了orgID才检查
 	hasProjectPermission := false
 
 	for _, orgUnit := range allowedOrgUnits {
-		if orgUnit.Type == string(api.Organization) && orgUnit.ID == orgID {
+		// 如果传了orgID，检查组织权限
+		if orgID != nil && orgUnit.Type == string(api.Organization) && orgUnit.ID == *orgID {
 			hasOrgPermission = true
 		}
+		// 检查项目权限
 		if orgUnit.Type == string(api.Project) && orgUnit.ID == projectID {
 			hasProjectPermission = true
 		}
 	}
 
-	// 项目级别需要同时有组织权限和项目权限
-	if !hasOrgPermission {
+	// 如果传了orgID，需要检查组织权限
+	if orgID != nil && !hasOrgPermission {
 		return commonerrors.NewRPCErrorf(codes.PermissionDenied, "no permission in organization %s", orgID.String())
 	}
+	// 项目权限必须检查
 	if !hasProjectPermission {
 		return commonerrors.NewRPCErrorf(codes.PermissionDenied, "no permission in project %s", projectID.String())
 	}
@@ -365,24 +368,6 @@ func (c *realExternalClient) CheckOrganizationPermissions(
 	if !hasPermission {
 		return commonerrors.NewRPCErrorf(codes.PermissionDenied, "no permission in organization %s", orgID.String())
 	}
-
-	return nil
-}
-
-// CheckPlatformPermissions 检查平台级别的权限
-func (c *realExternalClient) CheckPlatformPermissions(
-	ctx context.Context,
-	inManagementMode bool,
-	userID int64,
-	permission domain.ModelPermission,
-) error {
-	_ = ctx
-	_ = inManagementMode
-	_ = userID
-	_ = permission
-	// 平台级别权限检查
-	// 检查用户是否有平台权限
-	// TODO： 检查是否有为平台级角色：inManagementMode 为true：平台管理员； inManagementMode 为false：平台用户
 
 	return nil
 }

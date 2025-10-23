@@ -207,6 +207,10 @@ func TestModelMapper_CreateRequestToEntity(t *testing.T) {
 		User: &common.User{
 			Id: 12345, // 设置用户ID
 		},
+		Context: &common.Context{
+			OrganizationId: "550e8400-e29b-41d4-a716-446655440002", // 设置组织ID
+			ProjectId:      "550e8400-e29b-41d4-a716-446655440003", // 设置项目ID
+		},
 	}
 
 	// Test different create request scenarios

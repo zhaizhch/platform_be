@@ -202,12 +202,12 @@ type AuthClient interface {
 	//   - ctx: 上下文
 	//   - inManagementMode: 是否在管理模式
 	//   - userID: 用户ID
-	//   - orgID: 组织ID
+	//   - orgID: 组织ID（可选，传了就检查组织权限，不传就不检查）
 	//   - projectID: 项目ID
 	//   - permission: 权限类型
 	// 返回:
 	//   - error: 错误信息，如果成功则为nil
-	CheckProjectPermissions(ctx context.Context, inManagementMode bool, userID int64, orgID, projectID types.UUID, permission domain.ModelPermission) error
+	CheckProjectPermissions(ctx context.Context, inManagementMode bool, userID int64, orgID *types.UUID, projectID types.UUID, permission domain.ModelPermission) error
 
 	// CheckOrganizationPermissions 检查组织级别的权限
 	// 参数:
@@ -220,13 +220,13 @@ type AuthClient interface {
 	//   - error: 错误信息，如果成功则为nil
 	CheckOrganizationPermissions(ctx context.Context, inManagementMode bool, userID int64, orgID types.UUID, permission domain.ModelPermission) error
 
-	// CheckPlatformPermissions 检查平台级别的权限
-	// 参数:
-	//   - ctx: 上下文
-	//   - inManagementMode: 是否在管理模式
-	//   - userID: 用户ID
-	//   - permission: 权限类型
-	// 返回:
-	//   - error: 错误信息，如果成功则为nil
-	CheckPlatformPermissions(ctx context.Context, inManagementMode bool, userID int64, permission domain.ModelPermission) error
+	// // CheckPlatformPermissions 检查平台级别的权限
+	// // 参数:
+	// //   - ctx: 上下文
+	// //   - inManagementMode: 是否在管理模式
+	// //   - userID: 用户ID
+	// //   - permission: 权限类型
+	// // 返回:
+	// //   - error: 错误信息，如果成功则为nil
+	// CheckPlatformPermissions(ctx context.Context, inManagementMode bool, userID int64, permission domain.ModelPermission) error
 }

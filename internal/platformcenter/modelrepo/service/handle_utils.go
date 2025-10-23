@@ -606,46 +606,46 @@ type UserContext struct {
 	OwnerID        string          // 资源所有者ID
 }
 
-// ParseUserContextFromHeader 从 header 中解析用户上下文信息
-// 这是 service 层的通用函数，用于从请求头中提取用户身份和组织信息
-//
-// 功能：
-// 1. 从 header 中提取 user id、organization id、project id
-// 2. 验证 ID 格式的有效性
-// 3. 根据解析结果设置 owner type 和 owner id
-//
-// 参数：
-// - header *common.Header: 请求头信息
-//
-// 返回值：
-// - *UserContext: 解析出的用户上下文信息
-// - error: 解析失败时的错误信息
-func ParseUserContextFromHeader(header *common.Header) (*UserContext, error) {
-	if header == nil {
-		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "header is required")
-	}
+// // ParseUserContextFromHeader 从 header 中解析用户上下文信息
+// // 这是 service 层的通用函数，用于从请求头中提取用户身份和组织信息
+// //
+// // 功能：
+// // 1. 从 header 中提取 user id、organization id、project id
+// // 2. 验证 ID 格式的有效性
+// // 3. 根据解析结果设置 owner type 和 owner id
+// //
+// // 参数：
+// // - header *common.Header: 请求头信息
+// //
+// // 返回值：
+// // - *UserContext: 解析出的用户上下文信息
+// // - error: 解析失败时的错误信息
+// func ParseUserContextFromHeader(header *common.Header) (*UserContext, error) {
+// 	if header == nil {
+// 		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "header is required")
+// 	}
 
-	userContext := &UserContext{}
+// 	userContext := &UserContext{}
 
-	// 解析用户ID
-	if err := parseUserID(header, userContext); err != nil {
-		return nil, err
-	}
+// 	// 解析用户ID
+// 	if err := parseUserID(header, userContext); err != nil {
+// 		return nil, err
+// 	}
 
-	// 解析组织ID和项目ID（可能为空）
-	if err := parseContextIDs(header, userContext); err != nil {
-		return nil, err
-	}
+// 	// 解析组织ID和项目ID（可能为空）
+// 	if err := parseContextIDs(header, userContext); err != nil {
+// 		return nil, err
+// 	}
 
-	// 设置 owner type 和 owner id
-	userContext.OwnerType, userContext.OwnerID = determineOwnerTypeAndID(
-		userContext.UserID,
-		userContext.OrganizationID,
-		userContext.ProjectID,
-	)
+// 	// 设置 owner type 和 owner id
+// 	userContext.OwnerType, userContext.OwnerID = determineOwnerTypeAndID(
+// 		userContext.UserID,
+// 		userContext.OrganizationID,
+// 		userContext.ProjectID,
+// 	)
 
-	return userContext, nil
-}
+// 	return userContext, nil
+// }
 
 // parseUserID 解析用户ID
 func parseUserID(header *common.Header, userContext *UserContext) error {
