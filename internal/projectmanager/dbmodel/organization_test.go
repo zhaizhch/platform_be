@@ -133,7 +133,7 @@ func (s *OrganizationTestSuite) TestOrganization() {
 				var total int64
 				_, total, gotErr = pmDB.GetOrganizationList(&api.OrganizationQuery{
 					CommonQueryParam: api.CommonQueryParam{
-						ID: test.organization.ID,
+						IDs: []types.UUID{test.organization.ID},
 					},
 				})
 				s.Equal(nil, gotErr)

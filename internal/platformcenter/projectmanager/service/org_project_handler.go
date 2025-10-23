@@ -15,8 +15,6 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/projectmanager"
-
-	"go.uber.org/zap"
 )
 
 // this file defines the organization and project related business logic of api-server side
@@ -26,26 +24,46 @@ func (s *PlatformPMService) GetOrgUnitList(
 	ctx context.Context,
 	request *pb.GetOrgUnitListRequest,
 ) (reply *pb.OrgUnitInfoList, err error) {
-	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
-	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-	logger := trace.GetLogger(ctx)
-
 	if request.OrgUnitType == api.OrgUnitTypeOrganizations {
-		return s.getOrganizationList(request, logger)
+		return s.getOrganizationList(ctx, request)
 	}
 
-	return s.getProjectList(request, logger)
+	return s.getProjectList(ctx, request)
 }
 
 func (s *PlatformPMService) getOrganizationList(
+	ctx context.Context,
 	request *pb.GetOrgUnitListRequest,
-	logger *zap.SugaredLogger,
 ) (reply *pb.OrgUnitInfoList, err error) {
-	// todo - do permission check
+	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+	inManagementMode := request.Header.GetContext().GetInManagementMode()
 
 	queryParams := &api.OrganizationQuery{
 		Paging:           types.NewPagingFromRequest(request.Page),
 		CommonQueryParam: api.GetCommonQueryParam(request),
+	}
+
+	// filter the IDs that current user has permission
+	if !isGlobalAdmin(s.pmDBModel.GetDB(), userID) {
+		orgUnitIDList, err := getOrgUnitListUserHasPermission(
+			s.pmDBModel.GetDB(),
+			logger,
+			&orgUnitListPermCheckReq{
+				userID: userID,
+				orgUnit: &internalapi.OrgUnit{
+					Type: apicommon.Organization,
+					ID:   types.MustParseUUIDContainEmptyStr(request.OrgUnitId),
+				},
+				permissionID:     apicommon.PermissionViewOrganizationMeta,
+				inManagementMode: inManagementMode,
+			},
+		)
+		if err != nil {
+			return nil, err
+		}
+		queryParams.CommonQueryParam.IDs = orgUnitIDList
 	}
 
 	organizationInfoList, total, err := s.pmDBModel.GetOrganizationList(queryParams)
@@ -76,14 +94,38 @@ func (s *PlatformPMService) getOrganizationList(
 }
 
 func (s *PlatformPMService) getProjectList(
+	ctx context.Context,
 	request *pb.GetOrgUnitListRequest,
-	logger *zap.SugaredLogger,
 ) (reply *pb.OrgUnitInfoList, err error) {
-	// todo - do permission check
+	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+	inManagementMode := request.Header.GetContext().GetInManagementMode()
+
 	queryParams := &api.ProjectQuery{
 		Paging:           types.NewPagingFromRequest(request.Page),
 		CommonQueryParam: api.GetCommonQueryParam(request),
 		OrganizationID:   types.MustParseUUIDContainEmptyStr(request.ParentId),
+	}
+
+	if !isGlobalAdmin(s.pmDBModel.GetDB(), userID) {
+		orgUnitIDList, err := getOrgUnitListUserHasPermission(
+			s.pmDBModel.GetDB(),
+			logger,
+			&orgUnitListPermCheckReq{
+				userID: userID,
+				orgUnit: &internalapi.OrgUnit{
+					Type: apicommon.Project,
+					ID:   types.MustParseUUIDContainEmptyStr(request.OrgUnitId),
+				},
+				permissionID:     apicommon.PermissionViewProjectMeta,
+				inManagementMode: inManagementMode,
+			},
+		)
+		if err != nil {
+			return nil, err
+		}
+		queryParams.CommonQueryParam.IDs = orgUnitIDList
 	}
 
 	projectInfoList, total, err := s.pmDBModel.GetProjectList(queryParams)
@@ -259,7 +301,9 @@ func (s *PlatformPMService) GetUserProjectListGroupByOrganizations(
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
 
-	// TODO lxj - add permission check logic
+	// do not need permission check as this request will only return organizations&projects
+	// that user locates. If a user locates in an organization / project, then he/she should
+	// be able to list it.
 
 	queryParam := &api.UserInOrgUnitQuery{
 		Paging: types.NewPagingFromRequest(request.Page),

@@ -369,10 +369,12 @@ message GetUserQueueListRequest{
 //UserQueueInfo
 message UserQueueInfo{
   QueueBasicInfo queue_info = 1;
-  //mark if the user is this queue' privileged user
+  // mark if the user is this queue' privileged user
   bool is_privileged_user = 2;
-  //user's available computing quota in current queue
+  // available computing quota in current queue
   repeated aipilot.v2.common.ComputingResourceSpec available_computing_quota = 3;
+  // total computing quota in current queue
+  repeated aipilot.v2.common.ComputingResourceSpec total_computing_quota = 4;
 }
 
 message UserQueueList{

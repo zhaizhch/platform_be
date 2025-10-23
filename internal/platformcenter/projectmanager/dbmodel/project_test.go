@@ -232,7 +232,7 @@ func (s *ProjectTestSuite) TestProject() {
 		{
 			query: api.ProjectQuery{
 				CommonQueryParam: api.CommonQueryParam{
-					ID: testProjects[2].ID,
+					IDs: []types.UUID{testProjects[2].ID},
 				},
 			},
 			expectedIDList: []types.UUID{

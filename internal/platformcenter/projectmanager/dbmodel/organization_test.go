@@ -202,7 +202,7 @@ func (s *OrganizationTestSuite) TestOrganization() {
 		{
 			query: api.OrganizationQuery{
 				CommonQueryParam: api.CommonQueryParam{
-					ID: testOrganizations[2].ID,
+					IDs: []types.UUID{testOrganizations[2].ID},
 				},
 			},
 			expectedIDList: []types.UUID{

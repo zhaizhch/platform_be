@@ -28,8 +28,8 @@ func (dbm *pmDBModel) GetOrganizationList(queryParams *api.OrganizationQuery) ([
 		Joins("LEFT JOIN users as owner ON owner.id = organizations.owner")
 
 	commonQuery := queryParams.CommonQueryParam
-	if !commonQuery.ID.IsEmpty() {
-		tx = tx.Where("organizations.id = ?", commonQuery.ID)
+	if len(commonQuery.IDs) > 0 {
+		tx = tx.Where("organizations.id IN ?", commonQuery.IDs)
 	}
 	if commonQuery.Name != "" {
 		tx = tx.Where("organizations.name like ?", fmt.Sprintf("%%%s%%", commonQuery.Name))

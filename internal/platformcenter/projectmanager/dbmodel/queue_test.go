@@ -244,7 +244,7 @@ func (s *QueueTestSuite) TestQueue() {
 		{
 			query: api.QueueQuery{
 				CommonQueryParam: api.CommonQueryParam{
-					ID: testQueues[2].ID,
+					IDs: []types.UUID{testQueues[2].ID},
 				},
 			},
 			expectQueueIDList: []types.UUID{

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	apicommon "gitlab.bjuci.io/platform-be/internal/api"
+	"gitlab.bjuci.io/platform-be/internal/common/client"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
@@ -59,6 +60,7 @@ func (s *RestSvcTestSuite) SetupSuite() {
 
 	s.pmSrv = PlatformPMService{
 		PMCClient: NewFakePMCClient(),
+		QMCClient: client.FakeQMInstance,
 		pmDBModel: dbmodel.NewDBModel(s.DB()),
 	}
 }
@@ -628,5 +630,162 @@ func (s *RestSvcTestSuite) TestFreezeOrgUnits() {
 	for _, test := range tests {
 		_, gotErr := s.pmSrv.Freeze(context.Background(), test.request)
 		s.Equal(test.expectErrCode, errors.ErrorCode(gotErr))
+	}
+}
+
+func (s *RestSvcTestSuite) TestGetOrgUnits() {
+	tests := []*struct {
+		request         *pb.GetOrgUnitListRequest
+		expectErrCode   *codes.ErrorCode
+		expectResultNum int64
+	}{
+		{
+			request: &pb.GetOrgUnitListRequest{
+				Header:      s.headerWithAdmin,
+				OrgUnitType: api.OrgUnitTypeOrganizations,
+				OrgUnitId:   s.origOrgIDs[0].String(),
+			},
+			expectErrCode:   nil,
+			expectResultNum: 1,
+		},
+		{
+			request: &pb.GetOrgUnitListRequest{
+				Header:      getHeaderOfUser(5, "testuser-3"),
+				OrgUnitType: api.OrgUnitTypeOrganizations,
+				OrgUnitId:   s.origOrgIDs[1].String(),
+			},
+			expectErrCode:   &codes.NoPermission,
+			expectResultNum: 0,
+		},
+		{
+			request: &pb.GetOrgUnitListRequest{
+				Header:      getHeaderOfUser(5, "testuser-3"),
+				OrgUnitType: api.OrgUnitTypeOrganizations,
+			},
+			expectErrCode:   nil,
+			expectResultNum: 1,
+		},
+		{
+			request: &pb.GetOrgUnitListRequest{
+				Header:      getHeaderOfUser(5, "testuser-3"),
+				OrgUnitType: api.OrgUnitTypeProjects,
+			},
+			expectErrCode:   nil,
+			expectResultNum: 1,
+		},
+		{
+			request: &pb.GetOrgUnitListRequest{
+				Header:      getHeaderOfUser(6, "testuser-4"),
+				OrgUnitType: api.OrgUnitTypeProjects,
+			},
+			expectErrCode:   nil,
+			expectResultNum: 2,
+		},
+		{
+			request: &pb.GetOrgUnitListRequest{
+				Header:      getHeaderOfUser(6, "testuser-4"),
+				OrgUnitType: api.OrgUnitTypeProjects,
+			},
+			expectErrCode:   nil,
+			expectResultNum: 2,
+		},
+		{
+			request: &pb.GetOrgUnitListRequest{
+				Header:      getHeaderOfUser(6, "testuser-4"),
+				OrgUnitType: api.OrgUnitTypeProjects,
+				OrgUnitId:   s.origProjectIDs[0].String(),
+			},
+			expectErrCode:   nil,
+			expectResultNum: 1,
+		},
+		{
+			request: &pb.GetOrgUnitListRequest{
+				Header:      getHeaderOfUser(6, "testuser-4"),
+				OrgUnitType: api.OrgUnitTypeProjects,
+				OrgUnitId:   s.origProjectIDs[0].String(),
+				Status:      []string{apicommon.FROZEN},
+			},
+			expectErrCode:   &codes.ProjectNotExist,
+			expectResultNum: 0,
+		},
+	}
+
+	for _, test := range tests {
+		test.request.Header.Context = &common.Context{
+			InManagementMode: true,
+		}
+
+		gotReply, gotErr := s.pmSrv.GetOrgUnitList(context.Background(), test.request)
+		s.Equal(test.expectErrCode, errors.ErrorCode(gotErr))
+		if test.expectErrCode == nil {
+			s.Equal(test.expectResultNum, gotReply.Page.Total)
+		}
+	}
+}
+
+func (s *RestSvcTestSuite) TestGetQueueList() {
+	tests := []*struct {
+		request         *pb.GetQueueListRequest
+		expectErrCode   *codes.ErrorCode
+		expectResultNum int64
+	}{
+		{
+			request: &pb.GetQueueListRequest{
+				Header: s.headerWithAdmin,
+			},
+			expectErrCode:   nil,
+			expectResultNum: 2,
+		},
+
+		{
+			request: &pb.GetQueueListRequest{
+				Header:  s.headerWithAdmin,
+				QueueId: s.origQueueDs[0].String(),
+			},
+			expectErrCode:   nil,
+			expectResultNum: 1,
+		},
+		{
+			request: &pb.GetQueueListRequest{
+				Header: getHeaderOfUser(6, "testuser-4"),
+			},
+			expectErrCode:   nil,
+			expectResultNum: 2,
+		},
+		{
+			request: &pb.GetQueueListRequest{
+				Header:  getHeaderOfUser(6, "testuser-4"),
+				QueueId: s.origQueueDs[0].String(),
+			},
+			expectErrCode:   nil,
+			expectResultNum: 1,
+		},
+		{
+			request: &pb.GetQueueListRequest{
+				Header: getHeaderOfUser(9, "testuser-7"),
+			},
+			expectErrCode:   nil,
+			expectResultNum: 0,
+		},
+		{
+			request: &pb.GetQueueListRequest{
+				Header:  getHeaderOfUser(9, "testuser-7"),
+				QueueId: s.origQueueDs[0].String(),
+			},
+			expectErrCode:   &codes.NoPermission,
+			expectResultNum: 0,
+		},
+	}
+
+	for _, test := range tests {
+		test.request.Header.Context = &common.Context{
+			InManagementMode: true,
+		}
+
+		gotReply, gotErr := s.pmSrv.GetQueueList(context.Background(), test.request)
+		s.Equal(test.expectErrCode, errors.ErrorCode(gotErr))
+		if test.expectErrCode == nil {
+			s.Equal(test.expectResultNum, gotReply.Page.Total)
+		}
 	}
 }

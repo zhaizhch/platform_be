@@ -11,8 +11,12 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
+	apiqm "gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/projectmanager"
+	pbqm "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
+	pbqmc "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
 	"gorm.io/gorm"
 )
@@ -25,17 +29,38 @@ func (s *PlatformPMService) GetQueueList(
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
-
-	// todo - do permission check
+	inManagementMode := request.Header.GetContext().GetInManagementMode()
 
 	queryParams := &api.QueueQuery{
 		Paging: types.NewPagingFromRequest(request.Page),
 		CommonQueryParam: api.CommonQueryParam{
-			ID:     types.MustParseUUIDContainEmptyStr(request.QueueId),
 			Name:   request.Name,
 			Status: request.Status,
 		},
 		ProjectID: types.MustParseUUIDContainEmptyStr(request.ProjectId),
+	}
+	if request.QueueId != "" {
+		queryParams.CommonQueryParam.IDs = []types.UUID{types.MustParseUUID(request.QueueId)}
+	}
+
+	if !isGlobalAdmin(s.pmDBModel.GetDB(), userID) {
+		orgUnitIDList, err := getOrgUnitListUserHasPermission(
+			s.pmDBModel.GetDB(),
+			logger,
+			&orgUnitListPermCheckReq{
+				userID: userID,
+				orgUnit: &internalapi.OrgUnit{
+					Type: apicommon.Queue,
+					ID:   types.MustParseUUIDContainEmptyStr(request.QueueId),
+				},
+				permissionID:     apicommon.PermissionViewQueue,
+				inManagementMode: inManagementMode,
+			},
+		)
+		if err != nil {
+			return nil, err
+		}
+		queryParams.CommonQueryParam.IDs = orgUnitIDList
 	}
 
 	queueInfoList, total, err := s.pmDBModel.GetQueueList(queryParams)
@@ -127,7 +152,9 @@ func (s *PlatformPMService) GetUserQueueList(
 		queryParam.Parents = append(queryParam.Parents, projectID)
 	}
 
-	// TODO lxj - add permission check logic
+	// do not need permission check as this request will only return queues
+	// that the user locates. If a user locates in a queue, then he/she should
+	// be able to list it.
 
 	userQueues, total, err := s.pmDBModel.GetUserLocatedQueues(userID, queryParam, request.ReturnUserRoles)
 	if err != nil {
@@ -139,7 +166,12 @@ func (s *PlatformPMService) GetUserQueueList(
 		return &pb.UserQueueList{}, nil
 	}
 
-	// TODO lxj - call quota manager to get queues' available computing quota data - need confirm the data to show
+	resultQueueInfo := BuildUserQueueInfo(userQueues)
+	err = s.getAndFillQueuesQuota(ctx, request.Header, resultQueueInfo)
+	if err != nil {
+		logger.Errorf("failed on get and fill queues quota: %s", err)
+		return nil, err
+	}
 
 	return &pb.UserQueueList{
 		UserId: userID,
@@ -148,6 +180,59 @@ func (s *PlatformPMService) GetUserQueueList(
 			Page:     queryParam.Page,
 			Total:    total,
 		},
-		QueueInfoList: BuildUserQueueInfo(userQueues),
+		QueueInfoList: resultQueueInfo,
 	}, nil
+}
+
+func (s *PlatformPMService) getAndFillQueuesQuota(
+	ctx context.Context,
+	header *common.Header,
+	queuesInfo []*pb.UserQueueInfo,
+) error {
+	queuesIDs := make([]string, len(queuesInfo))
+	for index, queue := range queuesInfo {
+		queuesIDs[index] = queue.QueueInfo.Id
+	}
+
+	quotaMap, rpcErr := s.QMCClient.ListComputingQuota(ctx, &pbqmc.ListComputingQuotaRequest{
+		Header:    header,
+		EntityIds: queuesIDs,
+	})
+	if rpcErr != nil {
+		return rpcErr
+	}
+
+	for index, queueID := range queuesIDs {
+		queueQuota := quotaMap.EntityQuotaMap[queueID]
+		queueInfo := queuesInfo[index]
+		fillQueueQuota(queueInfo, queueQuota)
+	}
+
+	return nil
+}
+
+func fillQueueQuota(
+	queueInfo *pb.UserQueueInfo,
+	quotaDetail *pbqm.QuotaDetail,
+) {
+	quotaTotal := quotaDetail.Quota
+	quotaAvailable := quotaDetail.Available
+
+	queueInfo.AvailableComputingQuota = make([]*common.ComputingResourceSpec, 3)
+	queueInfo.TotalComputingQuota = make([]*common.ComputingResourceSpec, 3)
+
+	for _, queueQuota := range quotaTotal.ComputingQuotaMap {
+		// for queue, there will be at most one item in quotaTotal.ComputingQuotaMap.
+		// so fill with the first one if it exists. Same for following quotaAvailable.
+		queueInfo.TotalComputingQuota[0] = queueQuota.PriorityQuotaMap[apiqm.High]
+		queueInfo.TotalComputingQuota[1] = queueQuota.PriorityQuotaMap[apiqm.Guaranteed]
+		queueInfo.TotalComputingQuota[2] = queueQuota.PriorityQuotaMap[apiqm.NonGuaranteed]
+	}
+
+	for _, queueQuota := range quotaAvailable.ComputingQuotaMap {
+		queueInfo.AvailableComputingQuota[0] = queueQuota.PriorityQuotaMap[apiqm.High]
+		queueInfo.AvailableComputingQuota[1] = queueQuota.PriorityQuotaMap[apiqm.Guaranteed]
+		queueInfo.AvailableComputingQuota[2] = queueQuota.PriorityQuotaMap[apiqm.NonGuaranteed]
+	}
+	return
 }

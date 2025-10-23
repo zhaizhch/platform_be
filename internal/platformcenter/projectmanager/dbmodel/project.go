@@ -30,8 +30,8 @@ func (dbm *pmDBModel) GetProjectList(queryParams *api.ProjectQuery) ([]*api.Proj
 		tx = tx.Where("projects.organization_id = ?", queryParams.OrganizationID)
 	}
 	commonQuery := queryParams.CommonQueryParam
-	if !commonQuery.ID.IsEmpty() {
-		tx = tx.Where("projects.id = ?", commonQuery.ID)
+	if len(commonQuery.IDs) > 0 {
+		tx = tx.Where("projects.id IN ?", commonQuery.IDs)
 	}
 	if commonQuery.Name != "" {
 		tx = tx.Where("projects.name like ?", fmt.Sprintf("%%%s%%", commonQuery.Name))

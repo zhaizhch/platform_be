@@ -56,7 +56,7 @@ func IsOrgUnitActive(db *gorm.DB, orgUnit OrgUnit) (bool, error) {
 	case apicommon.Queue:
 		queueInfo, total, err := dbModel.GetQueueList(&api.QueueQuery{
 			CommonQueryParam: api.CommonQueryParam{
-				ID:     orgUnit.ID,
+				IDs:    []types.UUID{orgUnit.ID},
 				Status: []string{apicommon.ACTIVE},
 			},
 		})
@@ -73,11 +73,11 @@ func IsOrgUnitActive(db *gorm.DB, orgUnit OrgUnit) (bool, error) {
 	case apicommon.Project:
 		projectInfo, total, err := dbModel.GetProjectList(&api.ProjectQuery{
 			CommonQueryParam: api.CommonQueryParam{
-				ID:     orgUnit.ID,
+				IDs:    []types.UUID{orgUnit.ID},
 				Status: []string{apicommon.ACTIVE},
 			},
 		})
-		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		if err != nil {
 			return false, err
 		}
 		if total == 0 {
@@ -90,11 +90,11 @@ func IsOrgUnitActive(db *gorm.DB, orgUnit OrgUnit) (bool, error) {
 	case apicommon.Organization:
 		_, total, err := dbModel.GetOrganizationList(&api.OrganizationQuery{
 			CommonQueryParam: api.CommonQueryParam{
-				ID:     orgUnit.ID,
+				IDs:    []types.UUID{orgUnit.ID},
 				Status: []string{apicommon.ACTIVE},
 			},
 		})
-		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		if err != nil {
 			return false, err
 		}
 		if total == 0 {
@@ -572,6 +572,25 @@ func GetUserOrgUnitsAsRole(
 				orgUnits = append(orgUnits, &OrgUnit{
 					Type: apicommon.Project,
 					ID:   userProject.ID,
+				})
+			}
+		}
+
+		userQueues, _, err := dbModel.GetUserLocatedQueues(userID, &api.UserInOrgUnitQuery{
+			Paging: types.Paging{
+				Page:     -1,
+				PageSize: -1,
+			},
+			UserAsRoles: roleIDs,
+		}, false)
+		if err != nil {
+			return nil, fmt.Errorf("failed on query user %d located queues: %w", userID, err)
+		}
+		if len(userQueues) > 0 {
+			for _, userQueue := range userQueues {
+				orgUnits = append(orgUnits, &OrgUnit{
+					Type: apicommon.Queue,
+					ID:   userQueue.ID,
 				})
 			}
 		}

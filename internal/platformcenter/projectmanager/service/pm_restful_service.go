@@ -21,6 +21,7 @@ import (
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/projectmanager"
 	pbpmc "gitlab.bjuci.io/platform-be/proto/aipilot/v2/projectmanager"
+	pbqmc "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/redis/go-redis/v9"
@@ -38,6 +39,7 @@ type PlatformPMService struct {
 	pmDBModel dbmodel.ProjectManagementDBModel
 	redis     *redis.Client
 	PMCClient pbpmc.PMCServiceClient
+	QMCClient pbqmc.QuotaManagerServiceClient
 }
 
 // NewPlatformPMService  the project manager service at platform-center
@@ -52,6 +54,7 @@ func NewPlatformPMService(pmcEndpoint string, components components.PlatformComp
 
 	svc := &PlatformPMService{
 		PMCClient: pbpmc.NewPMCServiceClient(conn),
+		QMCClient: pbqmc.NewQuotaManagerServiceClient(conn),
 		redis:     components.GetRedis(),
 		pmDBModel: dbmodel.NewDBModel(components.GetDB()),
 	}
