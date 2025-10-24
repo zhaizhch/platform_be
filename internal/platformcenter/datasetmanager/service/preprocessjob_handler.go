@@ -4,22 +4,15 @@ import (
 	"context"
 	stderrors "errors"
 
-<<<<<<< HEAD
-=======
-	api2 "gitlab.bjuci.io/platform-be/internal/api"
->>>>>>> 3a51b2e9 (feat: add client for job)
 	platformapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
+	"gitlab.bjuci.io/platform-be/internal/common/offlinejob"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/business"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/auth"
-<<<<<<< HEAD
-=======
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/qmclient"
->>>>>>> 3a51b2e9 (feat: add client for job)
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
 
@@ -27,63 +20,27 @@ import (
 	"gorm.io/gorm"
 )
 
-<<<<<<< HEAD
-// checkCreatePreprocessPermissions checks permissions for creating a preprocess job
-func (s *DatasetManagerService) checkCreatePreprocessPermissions(
-=======
 // validateAndParseCreateRequest validates the request and parses header information
 func (s *DatasetManagerService) validateAndParseCreateRequest(
->>>>>>> 3a51b2e9 (feat: add client for job)
 	ctx context.Context,
-	logger *zap.SugaredLogger,
-	userID int64,
-	projID types.UUID,
-	queueID types.UUID,
 	request *pb.CreatePreprocessJobRequest,
-<<<<<<< HEAD
-) error {
-	mgmtMode := false
-	if request.Header.Context != nil {
-		mgmtMode = request.Header.Context.InManagementMode
-=======
 ) (int64, types.UUID, types.UUID, types.UUID, types.UUID, types.UUID, error) {
 	// 1. 校验并解析请求对象
 	if err := types.ValidateHeader(request.Header, true, true, false, true); err != nil {
 		return 0, types.UUID{}, types.UUID{}, types.UUID{}, types.UUID{}, types.UUID{}, err
->>>>>>> 3a51b2e9 (feat: add client for job)
 	}
-	permissionCode := platformapi.PermissionViewProjectMeta
 
-	// 对project/queue 进行鉴权 判断是否可以使用该队列
-	queueName, err := auth.CheckQueueWithParentID(ctx, s.db,
-		projID,
-		queueID)
+	userID, orgID, projID, traceID := types.GetHeaderInfo(request.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+
+	// 2. 获取原始版本信息
+	originalVersionID, err := types.ParseUUID(request.VersionId)
 	if err != nil {
-<<<<<<< HEAD
-		logger.Errorf("check auth failed: %v", err)
-		return errors.NewRPCErrorf(codes.PreprocessFailedWithQueue, "auth service occurs error")
-=======
 		return 0, types.UUID{}, types.UUID{}, types.UUID{}, types.UUID{}, types.UUID{}, errors.NewRPCError(codes.InvalidArguments, "invalid version_id format")
->>>>>>> 3a51b2e9 (feat: add client for job)
 	}
-	_ = queueName // Suppress unused variable warning
 
-	// 对project/user 进行鉴权
-	allowManage, err := auth.CheckPreprocessPermission(ctx, s.db, userID, projID, mgmtMode, permissionCode, true)
+	originalDatasetID, err := types.ParseUUID(request.DatasetId)
 	if err != nil {
-<<<<<<< HEAD
-		logger.Errorf("check auth failed: %v", err)
-		return errors.NewRPCErrorf(codes.PreprocessJobExternalServiceError, "auth service occurs error")
-	}
-	if !allowManage {
-		logger.Errorf("check auth failed: %v", err)
-		return errors.NewRPCErrorf(codes.PermissionDenied, "permission denied or project is frozen")
-	}
-
-	return nil
-}
-
-=======
 		return 0, types.UUID{}, types.UUID{}, types.UUID{}, types.UUID{}, types.UUID{}, errors.NewRPCError(codes.InvalidArguments, "invalid dataset_id format")
 	}
 
@@ -166,31 +123,6 @@ func (s *DatasetManagerService) checkJobQuota(
 	return nil
 }
 
-// checkJobQuota verifies that sufficient quota is available for the job
-func (s *DatasetManagerService) checkJobQuota(
-	ctx context.Context,
-	logger *zap.SugaredLogger,
-	request *pb.CreatePreprocessJobRequest,
-) error {
-	// Convert ComputingQuota to ComputingQuotaItem array
-	quotaItems := []*pbcommon.ComputingQuotaItem{request.ComputingQuota}
-
-	// Call PreCheckJobQuota to verify quota availability
-	quotaResp, err := qmclient.PreCheckJobQuota(ctx, request.Header, request.QueueId, quotaItems)
-	if err != nil {
-		logger.Errorf("Failed to check job quota: %v", err)
-		return errors.NewRPCErrorf(codes.PreprocessJobExternalServiceError, "failed to check job quota: %v", err)
-	}
-
-	if !quotaResp.Pass {
-		logger.Errorf("Job quota check failed: %s", quotaResp.Message)
-		return errors.NewRPCErrorf(codes.QuotaNotEnough, "job quota not enough: %s", quotaResp.Message)
-	}
-
-	return nil
-}
-
->>>>>>> 3a51b2e9 (feat: add client for job)
 // buildPreprocessJobRequest constructs the business layer request
 func (s *DatasetManagerService) buildPreprocessJobRequest(
 	userID int64,
@@ -225,44 +157,17 @@ func (s *DatasetManagerService) CreatePreprocessJob(
 	logger.Infof("CreatePreprocessJob called with dataset_id: %s, version_id: %s",
 		request.DatasetId, request.VersionId)
 
-<<<<<<< HEAD
-	// 1. 校验并解析请求对象
-	if err := types.ValidateHeader(request.Header, true, true, false, true); err != nil {
-		return nil, errors.NewRPCError(codes.InvalidArguments, "invalid request header")
-	}
-
-	userID, orgID, projID, traceID := types.GetHeaderInfo(request.Header)
-	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-
-	// 2. 获取原始版本信息
-	originalVersionID := types.MustParseUUID(request.VersionId)
-
-	originalDatasetID := types.MustParseUUID(request.DatasetId)
-
-	// 解析队列ID
-	queueID := types.MustParseUUID(request.QueueId)
-
-=======
 	// Validate request and parse information
 	userID, orgID, projID, originalDatasetID, originalVersionID, queueID, err := s.validateAndParseCreateRequest(ctx, request)
 	if err != nil {
 		return nil, err
 	}
 
->>>>>>> 3a51b2e9 (feat: add client for job)
 	// Check permissions
 	if err := s.checkCreatePreprocessPermissions(ctx, logger, userID, projID, queueID, request); err != nil {
 		return nil, err
 	}
-
-<<<<<<< HEAD
 	// Check quota
-=======
-	// Check quota
-	if err := s.checkJobQuota(ctx, logger, request); err != nil {
-		return nil, err
-	}
->>>>>>> 3a51b2e9 (feat: add client for job)
 	if err := s.checkJobQuota(ctx, logger, request); err != nil {
 		return nil, err
 	}
@@ -371,17 +276,10 @@ func (s *DatasetManagerService) checkUserProjectPermissions(
 	}
 
 	// 2. Get user's accessible projects
-<<<<<<< HEAD
 	projectIDs, err := auth.GetUserVisibleProjects(ctx, s.db, userID, permissionCode, mgmtMode)
 	if err != nil {
 		logger.Errorf("Failed to get user projects: %v", err)
 		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "failed to retrieve user projects")
-=======
-	projectIDs, err := auth.GetUserProjectsByPermission(ctx, s.db, userID, permissionCode, mgmtMode)
-	if err != nil {
-		logger.Errorf("Failed to get user projects: %v", err)
-		return nil, commonerrors.NewRPCErrorf(codes.PermissionDenied, "failed to retrieve user projects")
->>>>>>> 3a51b2e9 (feat: add client for job)
 	}
 	logger.Infof("User has access to %d projects", len(projectIDs))
 
@@ -397,11 +295,7 @@ func (s *DatasetManagerService) checkUserProjectPermissions(
 		}
 		if !hasAccess {
 			logger.Errorf("User does not have access to project %s", projectID.String())
-<<<<<<< HEAD
 			return nil, errors.NewRPCErrorf(codes.PermissionDenied, "insufficient permissions to view project")
-=======
-			return nil, commonerrors.NewRPCErrorf(codes.PermissionDenied, "insufficient permissions to view project")
->>>>>>> 3a51b2e9 (feat: add client for job)
 		}
 	}
 
@@ -575,17 +469,10 @@ func (s *DatasetManagerService) batchPreprocessJobOperation(
 
 	var projectIDs []types.UUID
 	var err error
-<<<<<<< HEAD
 	projectIDs, err = auth.GetUserVisibleProjects(ctx, s.db, userID, permissionCode, mgmtMode)
 	if err != nil {
 		logger.Errorf("Failed to get user projects: %v", err)
 		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "failed to retrieve user projects")
-=======
-	projectIDs, err = auth.GetUserProjectsByPermission(ctx, s.db, userID, permissionCode, mgmtMode)
-	if err != nil {
-		logger.Errorf("Failed to get user projects: %v", err)
-		return nil, commonerrors.NewRPCErrorf(codes.PermissionDenied, "failed to retrieve user projects")
->>>>>>> 3a51b2e9 (feat: add client for job)
 	}
 	logger.Infof("User has access to %d projects", len(projectIDs))
 
@@ -609,7 +496,7 @@ func (s *DatasetManagerService) batchPreprocessJobOperation(
 	case batchPreprocessJobOpCancel:
 		result, err = s.preprocessJobManager.BatchCancelPreprocess(ctx, request.Header, ids, projectIDs)
 	case batchPreprocessJobOpDelete:
-		result, err = s.preprocessJobManager.BatchDeletePreprocess(ctx, request.Header, ids, projectIDs)
+		result, err = s.preprocessJobManager.BatchDeletePreprocess(ctx, request.Header, ids)
 	default:
 		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "unknown operation type")
 	}

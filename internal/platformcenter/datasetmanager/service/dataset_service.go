@@ -64,6 +64,7 @@ func NewDatasetManagerService(
 	// Create job manager client
 	versionManager := business.NewVersionManager(comp.GetDB())
 
+	// Create job manager client
 	commonEndpoint := "localhost:" + strconv.Itoa(port)
 	commonConn, err := grpc.NewClient(
 		commonEndpoint,

@@ -93,11 +93,9 @@ func (s *DatasetManagerService) AddVersion(
 		mgmtMode = request.Header.Context.InManagementMode
 	}
 	if err := auth.CheckProjectViewPermission(ctx, s.db, userID, projectID, mgmtMode, true); err != nil {
-<<<<<<< HEAD
+
 		return nil, commonerrors.NewRPCErrorf(codes.PermissionDenied, "permission denied: %s", err.Error())
-=======
-		return nil, err
->>>>>>> 3a51b2e9 (feat: add client for job)
+
 	}
 
 	// Convert and validate business model
@@ -375,11 +373,8 @@ func (s *DatasetManagerService) VersionComplete(
 		mgmtMode = request.Header.Context.InManagementMode
 	}
 	if err := auth.CheckProjectViewPermission(ctx, s.db, userID, projectID, mgmtMode, true); err != nil {
-<<<<<<< HEAD
+
 		return nil, commonerrors.NewRPCErrorf(codes.PermissionDenied, "permission denied: %s", err.Error())
-=======
-		return nil, err
->>>>>>> 3a51b2e9 (feat: add client for job)
 	}
 
 	// Parse UUIDs

@@ -338,6 +338,7 @@ func (dm *datasetManager) handleSaveAsImport(
 ) (*types.UUID, error) {
 	log := trace.GetLogger(ctx)
 	log.Infof("Starting SAVE_AS import workflow for dataset: %s", dataset.Name)
+
 	// Validate storage path for SAVE_AS
 	if requestVersion.SaveasStoragePath == "" {
 		return nil, NewErrValidation("saveas_storage_path", "saveas_storage_path is required for SAVE_AS import method")
@@ -927,10 +928,6 @@ func (dm *datasetManager) DeleteDataset(
 		return err
 	}
 
-	// TODO: wy force为false，调jm接口检查引用，有引用返回失败
-	// TODO: wy 检查不同importmethod的数据集版本状态，预处理任务为终态，saveas为终态，
-	// 否则目录下还有文件增加的可能，无法真正实现删除
-
 	// Get all versions for this dataset
 	versions, total, err := dm.getDatasetVersions(ctx, datasetID)
 	if err != nil {
@@ -938,6 +935,87 @@ func (dm *datasetManager) DeleteDataset(
 	}
 
 	logger.Infof("Found %d versions for dataset %s", total, datasetID.String())
+
+	// Categorize versions by reference count
+	versionsToDeleteFiles, versionsToDeleteLinks, err := dm.categorizeVersionsByReferenceCount(ctx, versions)
+	if err != nil {
+		return err
+	}
+
+	// Log information about what will be deleted
+	logger.Infof(
+		"Dataset deletion initiated for dataset %s: versions to delete files for: %d, versions to delete links for: %d",
+		datasetID,
+		len(versionsToDeleteFiles),
+		len(versionsToDeleteLinks),
+	)
+
+	// Call worker to asynchronously delete files for versions
+	if len(versionsToDeleteFiles) > 0 || len(versionsToDeleteLinks) > 0 {
+		if err := dm.deleteDatasetVersionsAsync(ctx, header, versionsToDeleteFiles, versionsToDeleteLinks); err != nil {
+			logger.Errorf("Failed to initiate async deletion for dataset %s: %v", datasetID.String(), err)
+			// Note: We don't return the error here as the dataset records have already been marked for deletion
+			// The actual file cleanup will happen asynchronously
+		}
+	}
+
+	logger.Infof("Completed dataset deletion process for dataset %s", datasetID.String())
+	return nil
+}
+
+// checkDeleteDatasetPermission checks if user has permission to delete the dataset
+func (dm *datasetManager) checkDeleteDatasetPermission(
+	ctx context.Context,
+	header *pbcommon.Header,
+	dataset *api.Dataset,
+) error {
+	logger := trace.GetLogger(ctx)
+
+	// Check permission using the shared utility function
+	if err := CheckDeleteDatasetPermission(ctx, dm.db, header, dataset); err != nil {
+		return err
+	}
+
+	// 检查是否私人数据集
+	userID := header.GetUser().GetId()
+	mgmtMode := header.GetContext().InManagementMode
+
+	if !mgmtMode && dataset.OwnerType == types.OwnerTypeUser && dataset.OwnerID != userID {
+		logger.Errorf(
+			"Permission denied for user %d to delete dataset %s owned by %d",
+			userID,
+			dataset.ID.String(),
+			dataset.OwnerID,
+		)
+		return NewErrPermissionDenied("dataset", strconv.FormatInt(userID, 10))
+	}
+
+	return nil
+}
+
+// getDatasetVersions retrieves all versions for a dataset
+func (dm *datasetManager) getDatasetVersions(
+	ctx context.Context,
+	datasetID types.UUID,
+) ([]*api.DatasetVersion, int, error) {
+	logger := trace.GetLogger(ctx)
+
+	// Get all versions for this dataset
+	versions, total, err := dm.getDatasetVersions(ctx, datasetID)
+	if err != nil {
+		logger.Errorf("Failed to get dataset versions for dataset %s: %v", datasetID.String(), err)
+		return nil, 0, NewErrInternal(fmt.Errorf("failed to get dataset versions: %w", err))
+	}
+
+	return versions, int(total), nil
+}
+
+// categorizeVersionsByReferenceCount categorizes versions based on reference count to determine deletion strategy
+func (dm *datasetManager) categorizeVersionsByReferenceCount(
+	ctx context.Context,
+	versions []*api.DatasetVersion,
+) ([]*api.DatasetVersion, []*api.DatasetVersion, error) {
+	logger := trace.GetLogger(ctx)
 
 	// Categorize versions by reference count
 	versionsToDeleteFiles, versionsToDeleteLinks, err := dm.categorizeVersionsByReferenceCount(ctx, versions)

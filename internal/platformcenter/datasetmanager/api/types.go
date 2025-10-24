@@ -119,7 +119,6 @@ type PreprocessJobQueryParams struct {
 	CreatorID      int64         // 创建者ID
 	Name           string        `json:"name"`     // 任务名称过滤
 	Statuses       []types.State `json:"statuses"` // 状态过滤
-
 }
 
 // PreprocessCountParams parameters for count preprocess jobs

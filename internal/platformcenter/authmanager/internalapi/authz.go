@@ -99,8 +99,6 @@ func VerifyPermissions(
 		}
 		pass, lackedPermissionIDs, err := verifyPermissionsOnOrgUnit(
 			db, userID, permission.OrgUnit, permission.PermissionIDs, inManagementMode)
-		// Log the results of permission verification for debugging and audit
-		fmt.Printf("verifyPermissionsOnOrgUnit result - pass=%v, lackedPermissionIDs=%v, err=%v\n", pass, lackedPermissionIDs, err)
 		if err != nil {
 			return false, nil, fmt.Errorf("failed on permissions query for user %d on %s %v: %w",
 				userID, permission.OrgUnit.Type, permission.OrgUnit.ID, err)

@@ -1,4 +1,5 @@
 // Package iam provides authentication and authorization utilities for ticket management operations.
+<<<<<<< HEAD
 package iam
 
 import (
@@ -225,6 +226,8 @@ func GetUsersSimplifiedInfo(
 	return userInfo, nil
 }
 
+=======
+>>>>>>> 8fa53c69 (feat: add dataset auth)
 package iam
 
 import (
@@ -242,7 +245,13 @@ import (
 )
 
 // CheckProjectViewPermission checks if user has permission to view project metadata
-func CheckProjectViewPermission(ctx context.Context, db *gorm.DB, userID int64, projectID types.UUID, inManagementMode, failOnNonActive bool) error {
+func CheckProjectViewPermission(
+	ctx context.Context,
+	db *gorm.DB,
+	userID int64,
+	projectID types.UUID,
+	inManagementMode, failOnNonActive bool,
+) error {
 	logger := trace.GetLogger(ctx)
 	logger.Infof("Checking project view permission for user %d on project %s", userID, projectID.String())
 
@@ -260,9 +269,20 @@ func CheckProjectViewPermission(ctx context.Context, db *gorm.DB, userID int64, 
 	}
 
 	// Verify permissions
-	hasPermission, lackedItems, err := internalapi.VerifyPermissions(db, userID, permissions, inManagementMode, failOnNonActive)
+	hasPermission, lackedItems, err := internalapi.VerifyPermissions(
+		db,
+		userID,
+		permissions,
+		inManagementMode,
+		failOnNonActive,
+	)
 	if err != nil {
-		logger.Errorf("Failed to verify project view permission for user %d on project %s: %v", userID, projectID.String(), err)
+		logger.Errorf(
+			"Failed to verify project view permission for user %d on project %s: %v",
+			userID,
+			projectID.String(),
+			err,
+		)
 		return fmt.Errorf("failed to verify project view permission: %w", err)
 	}
 
@@ -270,7 +290,13 @@ func CheckProjectViewPermission(ctx context.Context, db *gorm.DB, userID int64, 
 		logger.Errorf("User %d lacks project view permission on project %s", userID, projectID.String())
 		// Log details about what permissions are missing
 		for _, item := range lackedItems {
-			logger.Infof("User %d lacks permissions %v on %s %v", userID, item.PermissionNames, item.OrgUnit.Type, item.OrgUnit.ID)
+			logger.Infof(
+				"User %d lacks permissions %v on %s %v",
+				userID,
+				item.PermissionNames,
+				item.OrgUnit.Type,
+				item.OrgUnit.ID,
+			)
 		}
 		return api.ErrPermissionDenied
 	}
@@ -280,7 +306,13 @@ func CheckProjectViewPermission(ctx context.Context, db *gorm.DB, userID int64, 
 }
 
 // CheckTicketProcessPermission checks if user has permission to process tickets
-func CheckTicketProcessPermission(ctx context.Context, db *gorm.DB, userID int64, inManagementMode bool, failOnNonActive bool) error {
+func CheckTicketProcessPermission(
+	ctx context.Context,
+	db *gorm.DB,
+	userID int64,
+	inManagementMode bool,
+	failOnNonActive bool,
+) error {
 	logger := trace.GetLogger(ctx)
 	logger.Infof("Checking ticket process permission for user %d", userID)
 
@@ -299,7 +331,13 @@ func CheckTicketProcessPermission(ctx context.Context, db *gorm.DB, userID int64
 	}
 
 	// Verify permissions
-	hasPermission, lackedItems, err := internalapi.VerifyPermissions(db, userID, permissions, inManagementMode, failOnNonActive)
+	hasPermission, lackedItems, err := internalapi.VerifyPermissions(
+		db,
+		userID,
+		permissions,
+		inManagementMode,
+		failOnNonActive,
+	)
 	if err != nil {
 		logger.Errorf("Failed to verify ticket process permission for user %d: %v", userID, err)
 		return fmt.Errorf("failed to verify ticket process permission: %w", err)
@@ -309,7 +347,13 @@ func CheckTicketProcessPermission(ctx context.Context, db *gorm.DB, userID int64
 		logger.Errorf("User %d lacks ticket process permission", userID)
 		// Log details about what permissions are missing
 		for _, item := range lackedItems {
-			logger.Infof("User %d lacks permissions %v on %s %v", userID, item.PermissionNames, item.OrgUnit.Type, item.OrgUnit.ID)
+			logger.Infof(
+				"User %d lacks permissions %v on %s %v",
+				userID,
+				item.PermissionNames,
+				item.OrgUnit.Type,
+				item.OrgUnit.ID,
+			)
 		}
 		return api.ErrPermissionDenied
 	}
@@ -319,7 +363,13 @@ func CheckTicketProcessPermission(ctx context.Context, db *gorm.DB, userID int64
 }
 
 // GetUserProjectsByPermission gets all projects that the user has the specified permission on
-func GetUserProjectsByPermission(ctx context.Context, db *gorm.DB, userID int64, permission platformapi.PlatformPermission, inManagementMode bool) (types.UUIDList, error) {
+func GetUserProjectsByPermission(
+	ctx context.Context,
+	db *gorm.DB,
+	userID int64,
+	permission platformapi.PlatformPermission,
+	inManagementMode bool,
+) (types.UUIDList, error) {
 	logger := trace.GetLogger(ctx)
 	logger.Debugf("Getting user projects with permission %s for user %d", permission.String(), userID)
 
@@ -386,7 +436,11 @@ func GetNamesByTypeIDs(ctx context.Context,
 }
 
 // GetUsersSimplifiedInfo gets simplified user information for a list of user IDs
-func GetUsersSimplifiedInfo(ctx context.Context, db *gorm.DB, userIDs []int64) (map[int64]*platformapi.SimplifiedUserInfo, error) {
+func GetUsersSimplifiedInfo(
+	ctx context.Context,
+	db *gorm.DB,
+	userIDs []int64,
+) (map[int64]*platformapi.SimplifiedUserInfo, error) {
 	logger := trace.GetLogger(ctx)
 	logger.Debugf("Getting simplified user info for %d users", len(userIDs))
 

@@ -30,6 +30,8 @@ type versionManager struct {
 	quotaClient       pbqm.QuotaManagerServiceClient
 	ticketClient      pbtm.TicketManagerServiceClient
 	workerClient      *workerclient.WorkerClient
+	quotaClient       pbqm.QuotaManagerServiceClient
+	ticketClient      pbtm.TicketManagerServiceClient
 }
 
 // NewVersionManager 创建数据集版本管理业务实例
@@ -2169,10 +2171,11 @@ func (vm *versionManager) HandleManualCopyQuota(
 			Enforce:    false,
 			Precheck:   false,
 		},
-	// Call quota manager (fake) to deduct quota
-	log.Infof("Calling quota manager to deduct quota")
-	// For manual copy, we'll use a placeholder size of 0 since we don't know the actual size yet
-	quotaSuccess, err := qmclient.QuotaDeduction(ctx, header, version.ID, version.InputSizeBytes, false)
+	}
+
+	// Call quota manager to update storage quota usage
+	log.Infof("Calling quota manager to update storage quota usage")
+	response, err := qmclient.PutStorageQuotaUsage(ctx, header, storageQuotaUsageList, vm.quotaClient)
 	if err != nil {
 		log.Errorf("Storage quota usage update failed: %v", err)
 		return NewErrInternal(fmt.Errorf("storage quota usage update failed: %w", err))
@@ -2267,16 +2270,8 @@ func (vm *versionManager) HandleManualCopyTicket(
 	// Call ticket manager to create data import ticket
 	ticketID, err := ticketclient.CreateDataImportTicket(
 		ctx,
-		header,
-		ticketTitle,
-		comment,
-		dataset.ID,
-		createdVersionID,
-		string(dataset.Category),
-		string(dataset.Format),
-		version.StoragePath,
-		version.InputSizeBytes,
-		nil, // No additional comment for now
+		req,
+		vm.ticketClient,
 	)
 
 	ticketSuccess := err == nil
