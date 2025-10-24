@@ -49,6 +49,13 @@ type TrainServiceRepoInterface interface {
 	// 返回任务对象和错误信息。
 	GetLite(ctx context.Context, tx *gorm.DB, id types.UUID) (*entity.TrainDetailEntity, error)
 
+	// BatchGetLite 根据主键ID列表批量查询任务的轻量级详情，只包含少量必要信息。
+	// - ctx: 上下文
+	// - tx: 事务/DB句柄
+	// - ids: 任务ID列表
+	// 返回任务对象列表和错误信息。
+	BatchGetLite(ctx context.Context, tx *gorm.DB, ids []types.UUID) ([]*entity.TrainDetailEntity, error)
+
 	// List 按过滤条件、分页与排序查询任务列表。
 	// - ctx: 上下文
 	// - tx: 事务/DB句柄

@@ -7,10 +7,9 @@ import (
 
 	commonCodes "gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
-	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/common"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/infra/external"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/manager"
 	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/trainmanager"
@@ -18,17 +17,20 @@ import (
 	"go.uber.org/zap"
 	"google.golang.org/protobuf/types/known/structpb"
 	"gorm.io/datatypes"
+	"gorm.io/gorm"
 )
 
 // MetricsHandler 处理训练指标相关的业务逻辑
 type MetricsHandler struct {
 	taskMgr manager.TrainTaskManagerInterface
+	db      *gorm.DB
 }
 
 // NewMetricsHandler 创建一个新的训练指标处理器实例
-func NewMetricsHandler(taskMgr manager.TrainTaskManagerInterface) *MetricsHandler {
+func NewMetricsHandler(taskMgr manager.TrainTaskManagerInterface, db *gorm.DB) *MetricsHandler {
 	return &MetricsHandler{
 		taskMgr: taskMgr,
+		db:      db,
 	}
 }
 
@@ -37,13 +39,18 @@ func (h *MetricsHandler) CreateMetrics(
 	ctx context.Context,
 	req *pb.CreateMetricsRequest,
 ) (*commonpb.SuccessResponse, error) {
-	// 1, 校验并解析请求对象
-	if err := types.ValidateHeader(req.Header, true, true, false, true); err != nil {
+	// 1 & 2, 校验并解析请求对象，同时进行权限验证
+	checkResult, err := manager.CheckHeaderAndManagementPermissions(
+		ctx,
+		h.db,
+		req.Header,
+		common.JobTypeTrainings,
+	)
+	if err != nil {
 		return nil, err
 	}
-
-	userID, _, _, traceID := types.GetHeaderInfo(req.Header)
-	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	ctx = checkResult.Context
+	logger := checkResult.Logger
 
 	// 2，构建指标实体列表
 	metricsList := make([]entity.TrainMetricsDetailEntity, 0, len(req.Metrics))
@@ -62,7 +69,7 @@ func (h *MetricsHandler) CreateMetrics(
 
 		metricJSONBytes, err := json.Marshal(metricDetail)
 		if err != nil {
-			zap.S().Errorf("marshal metric detail failed: %v", err)
+			logger.Errorf("marshal metric detail failed: %v", err)
 			return nil, errors.NewRPCErrorf(commonCodes.InvalidArguments, "failed to marshal metric detail: %v", err)
 		}
 
@@ -78,7 +85,7 @@ func (h *MetricsHandler) CreateMetrics(
 
 	// 3，调用manager层创建指标
 	if err := h.taskMgr.CreateMetrics(ctx, &metricsList); err != nil {
-		zap.S().Errorf("create metrics failed: %v", err)
+		logger.Errorf("create metrics failed: %v", err)
 		return nil, errors.NewRPCErrorf(commonCodes.CreateMetricsFailed, "failed to create metrics: %v", err)
 	}
 
@@ -91,24 +98,22 @@ func (h *MetricsHandler) GetTrainMetrics(
 	ctx context.Context,
 	req *pb.GetTrainMetricsRequest,
 ) (*pb.GetTrainMetricsResponse, error) {
-	// 1. 校验并解析请求对象
-	if err := types.ValidateHeader(req.Header, true, true, false, true); err != nil {
-		return nil, err
-	}
-
-	userID, _, _, traceID := types.GetHeaderInfo(req.Header)
-	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-	zap.S().Debugf("request to get train metrics: %v", req)
-
-	// 2，对project进行通用鉴权
-	_, err := external.CheckAuth(ctx)
+	// 1 & 2, 校验并解析请求对象，同时进行权限验证
+	// todo 暂时先使用统一的token进行验证
+	checkResult, err := manager.CheckHeaderAndManagementPermissions(
+		ctx,
+		h.db,
+		req.Header,
+		common.JobTypeTrainings,
+	)
 	if err != nil {
-		zap.S().Errorf("check auth failed: %v", err)
 		return nil, err
 	}
+	ctx = checkResult.Context
+	logger := checkResult.Logger
 
 	_id := types.MustParseUUID(req.GetTrainId())
-	zap.S().Infof("starting to get metrics: %v", _id)
+	logger.Infof("starting to get metrics: %v", _id)
 
 	// 3. 解析训练ID
 	trainID := types.MustParseUUID(req.TrainId)
@@ -116,17 +121,17 @@ func (h *MetricsHandler) GetTrainMetrics(
 	// 4. 调用manager层获取指标数据
 	metrics, err := h.taskMgr.GetTrainMetrics(ctx, trainID, req.Limit)
 	if err != nil {
-		zap.S().Errorf("get train metrics failed: %v", err)
+		logger.Errorf("get train metrics failed: %v", err)
 		return nil, errors.NewRPCErrorf(commonCodes.GetTrainMetricsFailed, "failed to get train metrics: %v", err)
 	}
 
 	resp, err := h.MetricsDataHandler(metrics)
 	if err != nil {
-		zap.S().Errorf("metrics data handle failed: %v", err)
+		logger.Errorf("metrics data handle failed: %v", err)
 		return nil, err
 	}
 
-	zap.S().Infof("train metrics retrieved successfully, count: %d", len(resp.List))
+	logger.Infof("train metrics retrieved successfully, count: %d", len(resp.List))
 	return resp, nil
 }
 
@@ -135,24 +140,21 @@ func (h *MetricsHandler) GetTrainMetricsByStep(
 	ctx context.Context,
 	req *pb.GetTrainMetricsByStepRequest,
 ) (*pb.GetTrainMetricsResponse, error) {
-	// 1. 校验并解析请求对象
-	if err := types.ValidateHeader(req.Header, true, true, false, true); err != nil {
-		return nil, err
-	}
-
-	userID, _, _, traceID := types.GetHeaderInfo(req.Header)
-	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-	zap.S().Debugf("request to get train metrics by step: %v", req)
-
-	// 2，对project进行通用鉴权
-	_, err := external.CheckAuth(ctx)
+	// 1 & 2, 校验并解析请求对象，同时进行权限验证
+	checkResult, err := manager.CheckHeaderAndManagementPermissions(
+		ctx,
+		h.db,
+		req.Header,
+		common.JobTypeTrainings,
+	)
 	if err != nil {
-		zap.S().Errorf("check auth failed: %v", err)
 		return nil, err
 	}
+	ctx = checkResult.Context
+	logger := checkResult.Logger
 
 	_id := types.MustParseUUID(req.GetTrainId())
-	zap.S().Infof("starting to get metrics: %v", _id)
+	logger.Infof("starting to get metrics: %v", _id)
 
 	// 3. 解析训练ID
 	trainID := types.MustParseUUID(req.TrainId)
@@ -160,7 +162,7 @@ func (h *MetricsHandler) GetTrainMetricsByStep(
 	// 4. 调用manager层获取指标数据
 	metrics, err := h.taskMgr.GetTrainMetricsByStep(ctx, trainID, req.MinStep, req.MaxStep)
 	if err != nil {
-		zap.S().Errorf("get train metrics by step failed: %v", err)
+		logger.Errorf("get train metrics by step failed: %v", err)
 		return nil, errors.NewRPCErrorf(
 			commonCodes.GetTrainMetricsFailed,
 			"failed to get train metrics by step: %v",
@@ -170,11 +172,11 @@ func (h *MetricsHandler) GetTrainMetricsByStep(
 
 	resp, err := h.MetricsDataHandler(metrics)
 	if err != nil {
-		zap.S().Errorf("metrics data handler failed: %v", err)
+		logger.Errorf("metrics data handler failed: %v", err)
 		return nil, err
 	}
 
-	zap.S().Infof("train metrics by step retrieved successfully, count: %d", len(resp.List))
+	logger.Infof("train metrics by step retrieved successfully, count: %d", len(resp.List))
 	return resp, nil
 }
 

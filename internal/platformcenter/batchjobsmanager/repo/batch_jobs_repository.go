@@ -8,6 +8,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/data"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/entity"
 
+	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
 
@@ -41,9 +42,23 @@ func (r *batchJobsRepo) GetByIDLite(ctx context.Context, jobID types.UUID) (*ent
 	err := r.db.WithContext(ctx).Model(&entity.BatchJobsEntity{}).
 		Where("job_id = ?", jobID).
 		Where("deleted_at IS NULL").
-		Select("job_id, id, user_id, status, version").
+		Select("job_id, id, user_id, project_id, organization_id, status, version").
 		First(&job).Error
 	return &job, err
+}
+
+// BatchGetJobsLite 批量获取批处理任务的轻量级详情
+func (r *batchJobsRepo) BatchGetJobsLite(
+	ctx context.Context,
+	jobIDs []types.UUID,
+) ([]*entity.BatchJobsEntity, error) {
+	var jobs []*entity.BatchJobsEntity
+	err := r.db.WithContext(ctx).Model(&entity.BatchJobsEntity{}).
+		Where("job_id IN ?", jobIDs).
+		Where("deleted_at IS NULL").
+		Select("job_id, id, user_id, project_id, organization_id, status, version").
+		Find(&jobs).Error
+	return jobs, err
 }
 
 // buildUpdateFields 构建需要更新的字段映射
@@ -92,24 +107,37 @@ func (r *batchJobsRepo) addBasicFieldsToUpdate(updates map[string]interface{}, j
 
 // addConfigFieldsToUpdate 添加配置字段到更新映射
 func (r *batchJobsRepo) addConfigFieldsToUpdate(updates map[string]interface{}, job *entity.BatchJobsEntity) {
-	if len(job.PathConfig) > 0 {
+	// PathConfig 是一个结构体，需要检查是否为空值
+	if job.PathConfig.InputPath != "" || job.PathConfig.OutputPath != "" {
 		updates["path_config"] = job.PathConfig
 	}
-	if len(job.DatasetsConfig) > 0 {
+
+	// DatasetsConfig 是一个切片，检查长度是否大于0或者是否被设置为nil
+	if job.DatasetsConfig != nil {
 		updates["datasets_config"] = job.DatasetsConfig
 	}
-	if len(job.ModelConfig) > 0 {
+
+	// ModelConfig 是一个切片，检查长度是否大于0或者是否被设置为nil
+	if job.ModelConfig != nil {
 		updates["model_config"] = job.ModelConfig
 	}
-	if len(job.ImageConfig) > 0 {
+
+	// ImageConfig 是一个结构体，需要检查是否为空值
+	if job.ImageConfig.ID != "" || job.ImageConfig.Name != "" || job.ImageConfig.Rev != "" {
 		updates["image_config"] = job.ImageConfig
 	}
-	if len(job.RuntimeConfig) > 0 {
+
+	// RuntimeConfig 是一个结构体，需要检查是否为空值
+	if job.RuntimeConfig.QueueID.String() != "" || job.RuntimeConfig.Priority != "" || len(job.RuntimeConfig.Envs) > 0 {
 		updates["runtime_config"] = job.RuntimeConfig
 	}
-	if len(job.ResourceConfig) > 0 {
+
+	// ResourceConfig 是一个映射，检查是否为nil或者长度大于0
+	if job.ResourceConfig != nil {
 		updates["resource_config"] = job.ResourceConfig
 	}
+
+	// ExtraConfig 是datatypes.JSON类型，检查是否为nil或者长度大于0
 	if len(job.ExtraConfig) > 0 {
 		updates["extra_config"] = job.ExtraConfig
 	}
@@ -120,7 +148,11 @@ func (r *batchJobsRepo) addStatusFieldsToUpdate(updates map[string]interface{}, 
 	if job.Status != 0 {
 		updates["status"] = job.Status
 	}
-	if len(job.RunResult) > 0 {
+	if job.RunResult.Location != "" || len(job.RunResult.ModelRevisions) > 0 ||
+		len(job.RunResult.DatasetVersionInfo) > 0 ||
+		job.RunResult.ModelRevision.ModelID != "" ||
+		job.RunResult.RuntimeInfo.Name != "" ||
+		job.RunResult.Yaml != nil {
 		updates["run_result"] = job.RunResult
 	}
 	if job.Msg != "" {
@@ -169,16 +201,6 @@ func (r *batchJobsRepo) BatchUpdateStatus(
 		// 只更新状态字段
 		if job.Status != 0 {
 			updates["status"] = job.Status
-		}
-
-		// 如果有运行结果也一并更新
-		if len(job.RunResult) > 0 {
-			updates["run_result"] = job.RunResult
-		}
-
-		// 如果有消息也一并更新
-		if job.Msg != "" {
-			updates["msg"] = job.Msg
 		}
 
 		// 添加更新时间和版本号
@@ -304,7 +326,13 @@ func (r *batchJobsRepo) applyFilters(query *gorm.DB, param *data.BatchJobListQue
 
 	// Priority 优先级查询 (存储在 runtime_config JSON 字段中)
 	if param.Priority != "" {
-		query = query.Where("JSON_EXTRACT(runtime_config, '$.priority') = ?", param.Priority)
+		query = query.Where("runtime_config->>'priority' = ?", param.Priority)
+	}
+
+	// QueueID 队列ID查询
+	if !param.QueueID.IsEmpty() {
+		zap.S().Debugf("Filtering by QueueID: %s", param.QueueID.String())
+		query = query.Where("runtime_config->>'queue_id' = ?", param.QueueID.String())
 	}
 
 	// JobType 任务类型查询

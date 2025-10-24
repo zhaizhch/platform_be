@@ -3,7 +3,6 @@ package manager
 
 import (
 	"context"
-	"database/sql/driver"
 	"errors"
 	"time"
 
@@ -42,10 +41,7 @@ func (m *TrainTaskManager) GetTrainDetail(ctx context.Context, trainID types.UUI
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, api.ErrNotFound // 转换为业务层的"未找到"错误
 		}
-		// 数据库连接错误
-		if errors.Is(err, driver.ErrBadConn) {
-			return nil, api.ErrInternal
-		}
+		zap.S().Errorf("failed to get train task: %v", err)
 		// 其他数据库错误统一返回内部错误
 		return nil, api.ErrInternal
 	}
@@ -63,17 +59,28 @@ func (m *TrainTaskManager) GetTrainDetailLite(
 	if err != nil {
 		// 处理数据库错误，如记录不存在等
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, api.ErrNotFound
+			return nil, api.ErrNotFound // 转换为业务层的"未找到"错误
 		}
-		// 数据库连接错误
-		if errors.Is(err, driver.ErrBadConn) {
-			return nil, api.ErrInternal
-		}
-		// 其他数据库错误统一返回内部错误
+		zap.S().Errorf("failed to get train task lite: %v", err)
 		return nil, api.ErrInternal
 	}
 
 	return task, nil
+}
+
+// BatchGetTrainDetailLite 根据训练ID列表获取训练任务的轻量级详情，封装repo层的BatchGetLite接口
+func (m *TrainTaskManager) BatchGetTrainDetailLite(
+	ctx context.Context,
+	trainIDs types.UUIDList,
+) ([]*entity.TrainDetailEntity, error) {
+	// 从数据库中批量获取训练任务的轻量级详情
+	tasks, err := m.trainRepo.BatchGetLite(ctx, m.db, trainIDs)
+	if err != nil {
+		zap.S().Errorf("failed to batch get train task lite: %v", err)
+		return nil, api.ErrInternal
+	}
+
+	return tasks, nil
 }
 
 // ListTasks 根据条件获取任务列表的通用方法
@@ -83,10 +90,7 @@ func (m *TrainTaskManager) ListTasks(
 ) ([]*entity.TrainDetailEntity, int64, error) {
 	tasks, count, err := m.trainRepo.List(ctx, m.db, params)
 	if err != nil {
-		// 处理数据库错误
-		if errors.Is(err, driver.ErrBadConn) {
-			return nil, 0, api.ErrInternal
-		}
+		zap.S().Errorf("failed to list train tasks: %v", err)
 		// 其他数据库错误统一返回内部错误
 		return nil, 0, api.ErrInternal
 	}
@@ -106,9 +110,7 @@ func (m *TrainTaskManager) DeleteTrainTask(ctx context.Context, task *entity.Tra
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return api.ErrNotFound
 		}
-		if errors.Is(err, driver.ErrBadConn) {
-			return api.ErrInternal
-		}
+		zap.S().Errorf("failed to delete train task: %v", err)
 		// 其他数据库错误统一返回内部错误
 		return api.ErrInternal
 	}
@@ -129,9 +131,7 @@ func (m *TrainTaskManager) CancelTrainTask(ctx context.Context, task *entity.Tra
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return api.ErrNotFound
 		}
-		if errors.Is(err, driver.ErrBadConn) {
-			return api.ErrInternal
-		}
+		zap.S().Errorf("failed to cancel train task: %v", err)
 		// 其他数据库错误统一返回内部错误
 		return api.ErrInternal
 	}
@@ -148,9 +148,7 @@ func (m *TrainTaskManager) AddTrainTask(ctx context.Context, task *entity.TrainD
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return api.ErrNotFound
 		}
-		if errors.Is(err, driver.ErrBadConn) {
-			return api.ErrInternal
-		}
+		zap.S().Errorf("failed to add train task: %v", err)
 		// 其他数据库错误统一返回内部错误
 		return api.ErrInternal
 	}
@@ -170,9 +168,7 @@ func (m *TrainTaskManager) UpdateTrainTask(ctx context.Context, task *entity.Tra
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return api.ErrNotFound
 		}
-		if errors.Is(err, driver.ErrBadConn) {
-			return api.ErrInternal
-		}
+		zap.S().Errorf("failed to update train task: %v", err)
 		// 其他数据库错误统一返回内部错误
 		return api.ErrInternal
 	}
@@ -194,10 +190,7 @@ func (m *TrainTaskManager) BatchUpdateStatus(
 	// 调用仓库层的BatchUpdateStatus方法批量更新任务状态
 	failedJobs, err := m.trainRepo.BatchUpdateStatus(ctx, m.db, jobs)
 	if err != nil {
-		// 处理数据库错误
-		if errors.Is(err, driver.ErrBadConn) {
-			return nil, api.ErrInternal
-		}
+		zap.S().Errorf("failed to batch update train task status: %v", err)
 		// 其他数据库错误统一返回内部错误
 		return nil, api.ErrInternal
 	}
@@ -210,10 +203,7 @@ func (m *TrainTaskManager) BatchDelete(ctx context.Context, jobIDs []types.UUID)
 	// 调用仓库层的BatchDelete方法批量删除任务
 	failedJobIDs, err := m.trainRepo.BatchDelete(ctx, m.db, jobIDs)
 	if err != nil {
-		// 处理数据库错误
-		if errors.Is(err, driver.ErrBadConn) {
-			return nil, api.ErrInternal
-		}
+		zap.S().Errorf("failed to batch delete train tasks: %v", err)
 		// 其他数据库错误统一返回内部错误
 		return nil, api.ErrInternal
 	}
@@ -225,10 +215,7 @@ func (m *TrainTaskManager) BatchDelete(ctx context.Context, jobIDs []types.UUID)
 func (m *TrainTaskManager) CreateMetrics(ctx context.Context, metrics *[]entity.TrainMetricsDetailEntity) error {
 	// 调用仓库层的CreateBatch方法批量创建指标
 	if err := m.metricsRepo.CreateBatch(ctx, m.db, metrics); err != nil {
-		// 处理数据库错误
-		if errors.Is(err, driver.ErrBadConn) {
-			return api.ErrInternal
-		}
+		zap.S().Errorf("failed to create train metrics: %v", err)
 		// 其他数据库错误统一返回内部错误
 		return api.ErrInternal
 	}
@@ -256,9 +243,7 @@ func (m *TrainTaskManager) GetTrainMetrics(
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, api.ErrNotFound
 		}
-		if errors.Is(err, driver.ErrBadConn) {
-			return nil, api.ErrInternal
-		}
+		zap.S().Errorf("failed to get train metrics: %v", err)
 		// 其他数据库错误统一返回内部错误
 		return nil, api.ErrInternal
 	}
@@ -297,9 +282,7 @@ func (m *TrainTaskManager) GetTrainMetricsByStep(
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, api.ErrNotFound
 		}
-		if errors.Is(err, driver.ErrBadConn) {
-			return nil, api.ErrInternal
-		}
+		zap.S().Errorf("failed to get train metrics by step: %v", err)
 		// 其他数据库错误统一返回内部错误
 		return nil, api.ErrInternal
 	}

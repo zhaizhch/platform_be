@@ -9,21 +9,10 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/check"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/common"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/manager"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/trainmanager"
+
+	v1 "github.com/kubeflow/training-operator/pkg/apis/kubeflow.org/v1"
 )
-
-// CheckHandler 处理训练指标相关的业务逻辑
-type CheckHandler struct {
-	taskMgr manager.TrainTaskManagerInterface
-}
-
-// NewCheckHandler creates a new CheckHandler
-func NewCheckHandler(mgr manager.TrainTaskManagerInterface) *CheckHandler {
-	return &CheckHandler{
-		taskMgr: mgr,
-	}
-}
 
 // checkFineTuneType validates fine tune type parameters
 func checkFineTuneType(fineTuneType string) error {
@@ -154,7 +143,7 @@ func checkDataset(datasets *pb.TrainDataset) error {
 	return nil
 }
 
-func checkRunTimeForFineTune(rt *pb.FineTuneRuntimeConfig) error {
+func checkRunTimeForFineTune(rt *pb.TrainingRuntimeConfig) error {
 	if rt == nil {
 		return errors.New("runtime config is empty")
 	}
@@ -163,8 +152,11 @@ func checkRunTimeForFineTune(rt *pb.FineTuneRuntimeConfig) error {
 		return errors.New("invalid strategy")
 	}
 
-	if rt.GetWorker().GetReplica() < 1 {
-		return fmt.Errorf("invalid rt count : %d ", rt.GetWorker().GetReplica())
+	if rt.GetResourceGroups()[string(v1.PyTorchJobReplicaTypeWorker)].GetReplica() < 1 {
+		return fmt.Errorf(
+			"invalid rt count : %d ",
+			rt.GetResourceGroups()[string(v1.PyTorchJobReplicaTypeWorker)].GetReplica(),
+		)
 	}
 
 	return nil

@@ -89,4 +89,11 @@ var (
 		"BatchJobStatusConflict",
 		codes.InvalidArgument,
 		http.StatusConflict)
+
+	BatchJobExternalServiceError = Factory.RegisterCode(
+		"880013",
+		"ExternalServiceError",
+		codes.Unknown,
+		http.StatusServiceUnavailable,
+	)
 )

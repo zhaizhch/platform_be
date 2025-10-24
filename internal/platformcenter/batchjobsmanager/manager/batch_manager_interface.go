@@ -17,6 +17,12 @@ type BatchJobsManagerInterface interface {
 	// GetBatchJobDetailLite 根据ID获取批处理任务的轻量级详情，只包含状态和版本信息
 	GetBatchJobDetailLite(ctx context.Context, jobID types.UUID) (*entity.BatchJobsEntity, error)
 
+	// BatchGetJobsLite 批量获取批处理任务的轻量级详情
+	BatchGetJobsLite(
+		ctx context.Context,
+		jobIDs []types.UUID,
+	) ([]*entity.BatchJobsEntity, error)
+
 	// ListBatchJobs 根据条件获取任务列表
 	ListBatchJobs(
 		ctx context.Context,

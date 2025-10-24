@@ -1,22 +1,30 @@
-basic:
-  starturl: 0.0.0.0:1234
-  gatewayurl: 0.0.0.0:1234
-  gatewayinternalurl: 0.0.0.0:1234
-  root: /workspace
-  metricsurl: 0.0.0.0:1234
-  simntpath: /happy
-  mode: debug # debug or release
-  deletemode: default # default or force
+train:
+  basic:
+    root: /workspace
+    metrics_url: /api/v2/metrics
+    sim_nt_path: /etc/aipilot/train-security
+    mode: debug # debug or release
 
-service:
-  key: 123456
+  service:
+    key: 123456
 
-pod:  
-  namespace: default
-  pvcname: test-pvc
+  pod:  
+    namespace: default
+    pvcname: test-pvc
 
-rdma_resource: test
-rdma_unit: 1
-rdma_devices:
-  NV_H100: "1"
-  BI_V150: "2"
+  rdma:
+    rdma_resource: test
+    rdma_unit: 1
+    rdma_devices:
+      NV_H100: "mlx5_0  mlx5_1  mlx5_2  mlx5_5  mlx5_6  mlx5_7  mlx5_8  mlx5_9"
+      BI_V150: "mlx5_0  mlx5_1"
+    gpu_name:
+      H100: NV_H100
+      V100: BI_V150
+
+  runtime:
+    nvidia_gpu: rt25.2-py3.12-cuda
+    tianshu_gpu: rt25.2-py3.10-tianshu
+    only_cpu: rt25.2-py3.12
+
+  gpu:

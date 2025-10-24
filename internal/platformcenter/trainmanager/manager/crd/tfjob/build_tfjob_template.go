@@ -2,7 +2,6 @@
 package tfjob
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -13,6 +12,7 @@ import (
 
 	kubeflowv1 "github.com/kubeflow/training-operator/pkg/apis/kubeflow.org/v1"
 	"go.uber.org/zap"
+	"sigs.k8s.io/yaml"
 )
 
 // calculateNodeTotal 计算job节点总数
@@ -210,7 +210,7 @@ func BuildTrainTFJobTemplate(req *pb.CreateTrainingsTaskRequest,
 		zap.S().Error("[Kubeflow Template] Failed to convert originJob to []byte")
 		return nil, fmt.Errorf("failed to convert originJob to []byte")
 	}
-	if err := json.Unmarshal(jobBytes, &job); err != nil {
+	if err := yaml.Unmarshal(jobBytes, &job); err != nil {
 		zap.S().Errorf("[Kubeflow Template] Failed to parse template file: %v", err)
 		return nil, fmt.Errorf("failed to parse template file: %w", err)
 	}

@@ -13,9 +13,9 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/config"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/common"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/trainutils"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/trainmanager"
 
 	v1 "github.com/kubeflow/training-operator/pkg/apis/kubeflow.org/v1"
@@ -40,7 +40,7 @@ func buildMetadata(req *pb.CreateFinetunesTaskRequest,
 	metadata.Labels["aipilot.bjuci.io/user"] = strconv.FormatInt(req.GetHeader().GetUser().GetId(), 10)
 	metadata.Labels["aipilot.bjuci.io/train-mode"] = req.RuntimeConfig.Strategy
 	metadata.Labels["aipilot.bjuci.io/train-framework"] = v1.PyTorchJobKind
-	metadata.Labels["aipilot.bjuci.io/model"] = trainDetail.TrainResultsConfig.ModelRevision.SourceName
+	metadata.Labels["aipilot.bjuci.io/model"] = trainDetail.TrainResults.ModelRevisions[0].SourceName
 
 	return metadata
 }
@@ -59,7 +59,11 @@ func buildModelAndDatasets(jobVolumes *[]corev1.Volume, jobVolumesMounts *[]core
 	}
 
 	size := math.Ceil(
-		float64(req.GetRuntimeConfig().GetWorker().GetComputingResourceSpec().GetHostMemMib() / 1024.0 / 2.0),
+		float64(
+			req.GetRuntimeConfig().GetResourceGroups()[string(v1.PyTorchJobReplicaTypeWorker)].GetComputingResourceSpec().
+				GetHostMemMib() /
+				1024.0 / 2.0,
+		),
 	)
 	// 检查并更新或添加dshm volume
 	for i := range *jobVolumes {
@@ -115,8 +119,8 @@ func buildModelAndDatasets(jobVolumes *[]corev1.Volume, jobVolumesMounts *[]core
 
 // buildModelVolumeAndMount builds model volume and mount
 func buildModelVolumeAndMount(trainDetail *entity.TrainDetailEntity) (*corev1.Volume, *corev1.VolumeMount, error) {
-	protocolName, pvcName, subPath, err := trainutils.ParsePVCUri(
-		trainDetail.TrainResultsConfig.ModelRevision.StoragePath,
+	protocolName, pvcName, subPath, err := util.ParsePVCUri(
+		trainDetail.TrainResults.ModelRevisions[0].StoragePath,
 	)
 	if err != nil {
 		zap.S().Error("[Kubeflow Template] Failed to parse pvcUri", zap.Error(err))
@@ -138,7 +142,7 @@ func buildModelVolumeAndMount(trainDetail *entity.TrainDetailEntity) (*corev1.Vo
 
 		modelVolumeMount = corev1.VolumeMount{
 			Name:      common.ModelVolumeName,
-			MountPath: common.ModelWorkspacePath + trainDetail.TrainResultsConfig.ModelRevision.SourceName,
+			MountPath: common.ModelWorkspacePath + trainDetail.TrainResults.ModelRevisions[0].SourceName,
 			SubPath:   subPath,
 			ReadOnly:  true,
 		}
@@ -147,7 +151,7 @@ func buildModelVolumeAndMount(trainDetail *entity.TrainDetailEntity) (*corev1.Vo
 			Name: common.ModelVolumeName,
 			VolumeSource: corev1.VolumeSource{
 				HostPath: &corev1.HostPathVolumeSource{
-					Path: trainDetail.TrainResultsConfig.ModelRevision.StoragePath,
+					Path: trainDetail.TrainResults.ModelRevisions[0].StoragePath,
 					Type: new(corev1.HostPathType),
 				},
 			},
@@ -156,7 +160,7 @@ func buildModelVolumeAndMount(trainDetail *entity.TrainDetailEntity) (*corev1.Vo
 
 		modelVolumeMount = corev1.VolumeMount{
 			Name:      common.ModelVolumeName,
-			MountPath: common.ModelWorkspacePath + trainDetail.TrainResultsConfig.ModelRevision.SourceName,
+			MountPath: common.ModelWorkspacePath + trainDetail.TrainResults.ModelRevisions[0].SourceName,
 			ReadOnly:  true,
 		}
 	}
@@ -173,7 +177,7 @@ func buildModelResultVolumeAndMount(
 		zap.S().Error("[Kubeflow Template] trainDetail is nil")
 		return nil, nil, fmt.Errorf("req is nil")
 	}
-	if trainDetail.TrainResultsConfig.Location == "" {
+	if trainDetail.TrainResults.Location == "" {
 		zap.S().Error("[Kubeflow Template] req.TrainResults.Location is empty")
 		return nil, nil, fmt.Errorf("req.TrainResults.Location is empty")
 	}
@@ -185,7 +189,7 @@ func buildModelResultVolumeAndMount(
 	var modelStorageVolume corev1.Volume
 	var modelStorageVolumeMount corev1.VolumeMount
 
-	protocolName, _, _, err := trainutils.ParsePVCUri(trainDetail.TrainResultsConfig.ModelRevision.StoragePath)
+	protocolName, _, _, err := util.ParsePVCUri(trainDetail.TrainResults.ModelRevisions[0].StoragePath)
 	if err != nil {
 		zap.S().Error("[Kubeflow Template] Failed to parse pvcUri", zap.Error(err))
 		return nil, nil, fmt.Errorf("failed to parse pvcUri: %w", err)
@@ -196,7 +200,7 @@ func buildModelResultVolumeAndMount(
 			Name: common.ModelResultVolumeName,
 			VolumeSource: corev1.VolumeSource{
 				HostPath: &corev1.HostPathVolumeSource{
-					Path: root + common.JobOutputPath + trainDetail.TrainResultsConfig.Location,
+					Path: root + common.JobOutputPath + trainDetail.TrainResults.Location,
 					Type: new(corev1.HostPathType),
 				},
 			},
@@ -205,7 +209,7 @@ func buildModelResultVolumeAndMount(
 
 		modelStorageVolumeMount = corev1.VolumeMount{
 			Name:      common.ModelResultVolumeName,
-			MountPath: common.ModelResultWorkspacePath + trainDetail.TrainResultsConfig.ModelRevision.SourceName,
+			MountPath: common.ModelResultWorkspacePath + trainDetail.TrainResults.ModelRevisions[0].SourceName,
 		}
 	} else {
 		modelStorageVolume = corev1.Volume{
@@ -219,8 +223,8 @@ func buildModelResultVolumeAndMount(
 
 		modelStorageVolumeMount = corev1.VolumeMount{
 			Name:      common.ModelResultVolumeName,
-			MountPath: common.ModelResultWorkspacePath + trainDetail.TrainResultsConfig.ModelRevision.SourceName,
-			SubPath:   trainDetail.TrainResultsConfig.Location,
+			MountPath: common.ModelResultWorkspacePath + trainDetail.TrainResults.ModelRevisions[0].SourceName,
+			SubPath:   trainDetail.TrainResults.Location,
 			ReadOnly:  false,
 		}
 	}
@@ -236,13 +240,13 @@ func buildDatasetsVolumeAndMount(jobVolumes *[]corev1.Volume, jobVolumesMounts *
 		zap.S().Error("[Kubeflow Template] train is nil")
 		return nil, nil, fmt.Errorf("req is nil")
 	}
-	if len(trainDetail.TrainResultsConfig.DatasetVersionInfo) == 0 {
+	if len(trainDetail.TrainResults.DatasetVersionInfo) == 0 {
 		zap.S().Error("[Kubeflow Template] req.DatasetPVC is empty")
 		return nil, nil, fmt.Errorf("req.DatasetPVC is empty")
 	}
 
-	protocolName, pvcName, _, err := trainutils.ParsePVCUri(
-		trainDetail.TrainResultsConfig.DatasetVersionInfo[0].StoragePath,
+	protocolName, pvcName, _, err := util.ParsePVCUri(
+		trainDetail.TrainResults.DatasetVersionInfo[0].StoragePath,
 	)
 	if err != nil {
 		zap.S().Error("[Kubeflow Template] Failed to parse pvcUri", zap.Error(err))
@@ -260,22 +264,22 @@ func buildDatasetsVolumeAndMount(jobVolumes *[]corev1.Volume, jobVolumesMounts *
 		}
 		*jobVolumes = append(*jobVolumes, datasetVolume)
 
-		for _, dataset := range trainDetail.TrainResultsConfig.DatasetVersionInfo {
-			_, _, subPath, err := trainutils.ParsePVCUri(dataset.StoragePath)
+		for _, dataset := range trainDetail.TrainResults.DatasetVersionInfo {
+			_, _, subPath, err := util.ParsePVCUri(dataset.StoragePath)
 			if err != nil {
 				zap.S().Error("[Kubeflow Template] Failed to parse pvcUri", zap.Error(err))
 				return nil, nil, fmt.Errorf("failed to parse pvcUri: %w", err)
 			}
 			datasetVolumeMount := corev1.VolumeMount{
 				Name:      common.DatasetsVolumeName,
-				MountPath: common.DatasetsWorkspacePath + trainutils.TransToBase62(subPath, 8),
+				MountPath: common.DatasetsWorkspacePath + util.TransToBase62(subPath, 8),
 				SubPath:   subPath,
 				ReadOnly:  true,
 			}
 			*jobVolumesMounts = append(*jobVolumesMounts, datasetVolumeMount)
 		}
 	} else if protocolName == common.StorageProtocolHostPath {
-		for _, dataset := range trainDetail.TrainResultsConfig.DatasetVersionInfo {
+		for _, dataset := range trainDetail.TrainResults.DatasetVersionInfo {
 			datasetVolume := corev1.Volume{
 				Name: common.DatasetsVolumeName,
 				VolumeSource: corev1.VolumeSource{
@@ -288,15 +292,15 @@ func buildDatasetsVolumeAndMount(jobVolumes *[]corev1.Volume, jobVolumesMounts *
 			*datasetVolume.VolumeSource.HostPath.Type = corev1.HostPathDirectoryOrCreate
 			*jobVolumes = append(*jobVolumes, datasetVolume)
 
-			for _, dataset := range trainDetail.TrainResultsConfig.DatasetVersionInfo {
-				_, _, subPath, err := trainutils.ParsePVCUri(dataset.StoragePath)
+			for _, dataset := range trainDetail.TrainResults.DatasetVersionInfo {
+				_, _, subPath, err := util.ParsePVCUri(dataset.StoragePath)
 				if err != nil {
 					zap.S().Error("[Kubeflow Template] Failed to parse pvcUri", zap.Error(err))
 					return nil, nil, fmt.Errorf("failed to parse pvcUri: %w", err)
 				}
 				datasetVolumeMount := corev1.VolumeMount{
 					Name:      common.DatasetsVolumeName,
-					MountPath: common.DatasetsWorkspacePath + trainutils.TransToBase62(subPath, 8),
+					MountPath: common.DatasetsWorkspacePath + util.TransToBase62(subPath, 8),
 					ReadOnly:  true,
 				}
 				*jobVolumesMounts = append(*jobVolumesMounts, datasetVolumeMount)
@@ -341,13 +345,13 @@ func buildContainers(jobContainer *corev1.Container, trainDetail *entity.TrainDe
 		zap.S().Error("[Kubeflow Template] req is nil")
 		return fmt.Errorf("req is nil")
 	}
-	if trainDetail.TrainResultsConfig.RuntimeInfo.Image == "" {
+	if trainDetail.TrainResults.RuntimeInfo.Image == "" {
 		zap.S().Error("[Kubeflow Template] req.Image is empty")
 		return fmt.Errorf("req.Image is empty")
 	}
 
-	jobContainer.Image = trainDetail.TrainResultsConfig.RuntimeInfo.Image
-	jobContainer.Command = []string{trainDetail.TrainResultsConfig.RuntimeInfo.Launcher}
+	jobContainer.Image = trainDetail.TrainResults.RuntimeInfo.Image
+	jobContainer.Command = []string{trainDetail.TrainResults.RuntimeInfo.Launcher}
 
 	return nil
 }
@@ -361,7 +365,7 @@ func buildBasicEnvVars(req *pb.CreateFinetunesTaskRequest) []corev1.EnvVar {
 		Value: v1.PyTorchJobKind,
 	})
 
-	if req.RuntimeConfig.Worker.Replica == 0 {
+	if req.GetRuntimeConfig().GetResourceGroups()[string(v1.PyTorchJobReplicaTypeWorker)].Replica == 0 {
 		envVars = append(envVars, corev1.EnvVar{
 			Name:  "DL_JOB_NPROCS",
 			Value: "0",
@@ -373,16 +377,21 @@ func buildBasicEnvVars(req *pb.CreateFinetunesTaskRequest) []corev1.EnvVar {
 			Name: "DL_JOB_NPROCS",
 			Value: fmt.Sprintf(
 				"%d",
-				req.GetRuntimeConfig().GetWorker().GetComputingResourceSpec().GetAcceleratorCount(),
+				req.GetRuntimeConfig().GetResourceGroups()[string(v1.PyTorchJobReplicaTypeWorker)].GetComputingResourceSpec().
+					GetAcceleratorCount(),
 			),
 		},
 		{
-			Name:  "DL_JOB_NNODES",
-			Value: fmt.Sprintf("%d", req.GetRuntimeConfig().GetWorker().GetReplica()),
+			Name: "DL_JOB_NNODES",
+			Value: fmt.Sprintf(
+				"%d",
+				req.GetRuntimeConfig().GetResourceGroups()[string(v1.PyTorchJobReplicaTypeWorker)].GetReplica(),
+			),
 		},
 		{
-			Name:  "DL_JOB_ACCEL",
-			Value: req.GetRuntimeConfig().GetWorker().GetComputingResourceSpec().GetMachineModel(),
+			Name: "DL_JOB_ACCEL",
+			Value: req.GetRuntimeConfig().GetResourceGroups()[string(v1.PyTorchJobReplicaTypeWorker)].GetComputingResourceSpec().
+				GetMachineModel(),
 		},
 	}...)
 
@@ -400,7 +409,7 @@ func buildJobParamsEnvVars(
 	envVars = append(envVars, []corev1.EnvVar{
 		{
 			Name:  "DL_USER_CMD",
-			Value: trainDetail.TrainResultsConfig.RuntimeInfo.Launcher,
+			Value: trainDetail.TrainResults.RuntimeInfo.Launcher,
 		},
 		{
 			Name:  "DL_TRAIN_CODE",
@@ -468,9 +477,9 @@ func buildRuntimeEnvVars(req *pb.CreateFinetunesTaskRequest, trainDetail *entity
 	var envVars []corev1.EnvVar
 
 	// 填充从Runtime拿到的补充环境变量
-	if (req.GetRuntimeConfig().GetBasicRuntime().Envs) != nil &&
-		len(req.GetRuntimeConfig().GetBasicRuntime().Envs) > 0 {
-		for key, value := range req.GetRuntimeConfig().GetBasicRuntime().Envs {
+	if (req.GetRuntimeConfig().Envs) != nil &&
+		len(req.GetRuntimeConfig().Envs) > 0 {
+		for key, value := range req.GetRuntimeConfig().Envs {
 			envVars = append(envVars, corev1.EnvVar{
 				Name:  key,
 				Value: value,
@@ -480,42 +489,21 @@ func buildRuntimeEnvVars(req *pb.CreateFinetunesTaskRequest, trainDetail *entity
 
 	// Runtime 新增两个环境变量
 	// 20250430
-	if trainDetail.TrainResultsConfig.RuntimeInfo.CondaEnvname != "" {
+	if trainDetail.TrainResults.RuntimeInfo.CondaEnvname != "" {
 		envVars = append(envVars, corev1.EnvVar{
 			Name:  "DL_CONDA_ENV_NAME",
-			Value: trainDetail.TrainResultsConfig.RuntimeInfo.CondaEnvname,
+			Value: trainDetail.TrainResults.RuntimeInfo.CondaEnvname,
 		})
 	}
 
-	if trainDetail.TrainResultsConfig.RuntimeInfo.CondaHome != "" {
+	if trainDetail.TrainResults.RuntimeInfo.CondaHome != "" {
 		envVars = append(envVars, corev1.EnvVar{
 			Name:  "DL_CONDA_HOME",
-			Value: trainDetail.TrainResultsConfig.RuntimeInfo.CondaHome,
+			Value: trainDetail.TrainResults.RuntimeInfo.CondaHome,
 		})
 	}
 
 	return envVars
-}
-
-// buildRDMAEnvVars 构建RDMA环境变量
-func buildRDMAEnvVars(
-	req *pb.CreateFinetunesTaskRequest,
-	trainConfig *config.TrainConfig,
-	trainDetail *entity.TrainDetailEntity,
-) []corev1.EnvVar {
-	if req.RuntimeConfig.Strategy == common.DeployStrategyList[1] {
-		return []corev1.EnvVar{
-			{
-				Name:  "NCCL_IB_DISABLE",
-				Value: "0",
-			},
-			{
-				Name:  "NCCL_IB_HCA",
-				Value: trainConfig.RDMA.Devices[fmt.Sprintf("rdma_devices.%s", strings.ToLower(trainDetail.TrainResultsConfig.RuntimeInfo.GPUResource.Name))],
-			},
-		}
-	}
-	return nil
 }
 
 // buildEnv sets environment variables
@@ -550,14 +538,11 @@ func buildEnv(
 	// DL_WORK_DIR -- the path which contains the user code
 	jobContainer.Env = append(jobContainer.Env, corev1.EnvVar{
 		Name:  "DL_WORK_DIR",
-		Value: common.ModelResultWorkspacePath + trainDetail.TrainResultsConfig.ModelRevision.SourceName,
+		Value: common.ModelResultWorkspacePath + trainDetail.TrainResults.ModelRevisions[0].SourceName,
 	})
 
 	// 添加运行时环境变量
 	jobContainer.Env = append(jobContainer.Env, buildRuntimeEnvVars(req, trainDetail)...)
-
-	// 添加RDMA环境变量
-	jobContainer.Env = append(jobContainer.Env, buildRDMAEnvVars(req, trainConfig, trainDetail)...)
 
 	return nil
 }
@@ -604,46 +589,21 @@ func buildDLJobParamsWithBase64(
 	// 保持了原有的模型、结果和数据集信息的处理逻辑
 	// 使用反射自动提取所有超参数
 	hyperParams := make(map[string]interface{})
-	hpValue := reflect.ValueOf(req.HyperParameters)
-	hpType := hpValue.Type()
 
-	for i := range hpValue.NumField() {
-		field := hpType.Field(i)
-		fieldValue := hpValue.Field(i)
-
-		// 跳过非导出字段
-		if field.PkgPath != "" {
-			continue
-		}
-
-		// 处理内联结构体
-		if field.Anonymous || strings.Contains(field.Tag.Get("json"), ",inline") {
-			processInlineStruct(&field, fieldValue, hyperParams)
-			continue
-		}
-
-		// 处理普通字段
-		if !fieldValue.IsZero() {
-			jsonTag := field.Tag.Get("json")
-			if jsonTag == "" {
-				continue
-			}
-			jsonKey := strings.Split(jsonTag, ",")[0]
-			hyperParams[jsonKey] = fieldValue.Interface()
-		}
+	// 检查req和req.HyperParameters是否为nil
+	if req == nil || req.HyperParameters == nil {
+		zap.S().Warn("[Kubeflow Template] req or req.HyperParameters is nil")
+	} else {
+		extractHyperParamsFromRequest(req.HyperParameters, hyperParams)
 	}
 
 	// 合并ExtraParams
-	if req.HyperParameters.ExtraParams != nil {
-		// 将struct pb.Struct转换为map[string]interface{}
-		extraParams := make(map[string]interface{})
-		for k, v := range req.HyperParameters.ExtraParams.Fields {
-			extraParams[k] = v.AsInterface()
-		}
-		maps.Copy(hyperParams, extraParams)
-	}
+	mergeExtraParams(req, hyperParams)
+
 	// 2025-04-15 增加radio
-	hyperParams["val_size"] = req.TrainDatasets.ValSize
+	if req.TrainDatasets != nil {
+		hyperParams["val_size"] = req.TrainDatasets.ValSize
+	}
 	// 2025-04-15 处理 warmup_steps 参数
 	if steps, ok := hyperParams["warmup_steps"].(float64); ok {
 		if steps > 1 {
@@ -660,21 +620,10 @@ func buildDLJobParamsWithBase64(
 		"finetuning_type": trainDetail.FineTuneParameterStrategy,
 		"params":          hyperParams,
 		"pretrain_model": map[string]string{
-			"id":   trainDetail.TrainResultsConfig.ModelRevision.SourceName,
-			"path": common.ModelWorkspacePath + trainDetail.TrainResultsConfig.ModelRevision.SourceName,
+			"id":   trainDetail.TrainResults.ModelRevisions[0].SourceName,
+			"path": common.ModelWorkspacePath + trainDetail.TrainResults.ModelRevisions[0].SourceName,
 		},
-		"datasets": func() map[string]string {
-			datasets := make(map[string]string)
-			for _, dataset := range trainDetail.TrainResultsConfig.DatasetVersionInfo {
-				_, _, datasetSubPath, _ := trainutils.ParsePVCUri(dataset.StoragePath)
-
-				datasets[trainutils.TransToBase62(datasetSubPath, 8)] = common.DatasetsWorkspacePath + trainutils.TransToBase62(
-					datasetSubPath,
-					8,
-				)
-			}
-			return datasets
-		}(),
+		"datasets": buildDatasetsMap(trainDetail),
 	}
 
 	// 转换为JSON字符串
@@ -688,6 +637,68 @@ func buildDLJobParamsWithBase64(
 	return base64Str, nil
 }
 
+// extractHyperParamsFromRequest 从请求中提取超参数
+func extractHyperParamsFromRequest(hyperParams *pb.HyperParameters, target map[string]interface{}) {
+	hpValue := reflect.ValueOf(hyperParams)
+	// 如果是指针，获取指向的元素
+	if hpValue.Kind() == reflect.Ptr {
+		hpValue = hpValue.Elem()
+	}
+	hpType := hpValue.Type()
+
+	for i := range hpValue.NumField() {
+		field := hpType.Field(i)
+		fieldValue := hpValue.Field(i)
+
+		// 跳过非导出字段
+		if field.PkgPath != "" {
+			continue
+		}
+
+		// 处理内联结构体
+		if field.Anonymous || strings.Contains(field.Tag.Get("json"), ",inline") {
+			processInlineStruct(&field, fieldValue, target)
+			continue
+		}
+
+		// 处理普通字段
+		if !fieldValue.IsZero() {
+			jsonTag := field.Tag.Get("json")
+			if jsonTag == "" {
+				continue
+			}
+			jsonKey := strings.Split(jsonTag, ",")[0]
+			target[jsonKey] = fieldValue.Interface()
+		}
+	}
+}
+
+// mergeExtraParams 合并额外参数
+func mergeExtraParams(req *pb.CreateFinetunesTaskRequest, hyperParams map[string]interface{}) {
+	if req.HyperParameters != nil && req.HyperParameters.ExtraParams != nil {
+		// 将struct pb.Struct转换为map[string]interface{}
+		extraParams := make(map[string]interface{})
+		for k, v := range req.HyperParameters.ExtraParams.Fields {
+			extraParams[k] = v.AsInterface()
+		}
+		maps.Copy(hyperParams, extraParams)
+	}
+}
+
+// buildDatasetsMap 构建数据集映射
+func buildDatasetsMap(trainDetail *entity.TrainDetailEntity) map[string]string {
+	datasets := make(map[string]string)
+	for _, dataset := range trainDetail.TrainResults.DatasetVersionInfo {
+		_, _, datasetSubPath, _ := util.ParsePVCUri(dataset.StoragePath)
+
+		datasets[util.TransToBase62(datasetSubPath, 8)] = common.DatasetsWorkspacePath + util.TransToBase62(
+			datasetSubPath,
+			8,
+		)
+	}
+	return datasets
+}
+
 // buildResources 构建资源请求和限制
 func buildResources(
 	jobContainer *corev1.Container,
@@ -699,7 +710,7 @@ func buildResources(
 		zap.S().Error("[Kubeflow Template] req is nil")
 		return fmt.Errorf("req is nil")
 	}
-	workerResources := req.GetRuntimeConfig().GetWorker().GetComputingResourceSpec()
+	workerResources := req.GetRuntimeConfig().ResourceGroups[string(v1.PyTorchJobReplicaTypeWorker)].GetComputingResourceSpec()
 
 	// 设置资源请求和限制
 	jobContainer.Resources = corev1.ResourceRequirements{

@@ -57,6 +57,9 @@ const (
 
 	// JobOutputPath 训练任务结果输出路径
 	JobOutputPath = "/model_result/"
+
+	// JobWorkSpacePath 训练任务工作空间路径
+	JobWorkSpacePath = "/workspace/"
 )
 
 // FineTuneTypeList 微调任务类型列表

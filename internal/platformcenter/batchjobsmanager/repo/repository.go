@@ -20,6 +20,12 @@ type BatchJobsRepo interface {
 	// GetByIDLite 根据ID获取批处理任务的轻量级详情，只包含少量必要信息
 	GetByIDLite(ctx context.Context, jobID types.UUID) (*entity.BatchJobsEntity, error)
 
+	// BatchGetJobsLite 批量获取批处理任务的轻量级详情
+	BatchGetJobsLite(
+		ctx context.Context,
+		jobIDs []types.UUID,
+	) ([]*entity.BatchJobsEntity, error)
+
 	// Update 更新批处理任务
 	Update(ctx context.Context, job *entity.BatchJobsEntity) error
 

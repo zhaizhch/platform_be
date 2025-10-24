@@ -33,7 +33,7 @@ message CreateFinetunesTaskRequest {
   TrainDataset train_datasets = 15 [(validate.rules).message = {required: true}];
 
   // 训练作业的运行环境和资源配置,可选字段
-  FineTuneRuntimeConfig runtime_config = 16;
+  TrainingRuntimeConfig runtime_config = 16;
 
   // 分布训练方式 ddp / deepspeed / fsdp
   string distribution_mode = 17 [(validate.rules).string = {max_len: 50}];
@@ -207,9 +207,8 @@ message OffloadOptimizerConfig {
   bool pin_memory = 2;
 }
 
-
-// RuntimeConfig 运行时配置结构体
-message RuntimeConfig {
+// TrainingRuntimeConfig 微调运行时配置结构体
+message TrainingRuntimeConfig {
   // 环境变量,可选
   map<string, string> envs = 1 [(validate.rules).map = {
     max_pairs: 64,
@@ -219,24 +218,12 @@ message RuntimeConfig {
 
   // 队列ID,必填
   string queue_id = 2 [(validate.rules).string = {uuid: true}];
-}
 
-// FineTuneRuntimeConfig 微调运行时配置结构体
-message FineTuneRuntimeConfig {
-  // 运行时配置
-  RuntimeConfig basic_runtime = 1;
+  // 运行优先级
+  string priority = 3 [ (validate.rules).string = {in : [ "high", "medium", "low" ]} ]; // 优先级，表示任务的优先级
 
-  // 运行策略
-  string strategy = 2 [(validate.rules).string = {min_len: 1, max_len: 50}]; // single, multi-nodes, elastic, hybrid
-
-  // 仅worker节点
-  aipilot.v2.common.ComputingQuotaItem worker = 3;
-}
-
-// TrainingRuntimeConfig 训练运行时配置结构体
-message TrainingRuntimeConfig {
-  // 运行时配置
-  RuntimeConfig basic_runtime = 1;
+  // 运行策略 选填
+  string strategy = 4 [(validate.rules).string = {min_len: 1, max_len: 50, ignore_empty : true}]; // single, multi-nodes, elastic, hybrid
 
   // 使用map存储不同类型的资源节点
   map<string, aipilot.v2.common.ComputingQuotaItem> resource_groups = 5;
@@ -313,8 +300,14 @@ message TrainDetailResponse {
   // 训练作业的用户ID
   int64 user_id = 6;
 
+  // 训练作业的用户名
+  string user_name = 7;
+
   // 训练作业所属的项目ID
   string project_id = 8;
+
+  // 训练作业所属的项目名称
+  string project_name = 9;
 
   // 训练作业的类型,如自由训练、零代码精调等
   string job_type = 10;
@@ -350,18 +343,31 @@ message TrainDetailResponse {
   TrainCodeConfig train_code = 20;
 
   // 训练作业的运行环境和资源配置
-  RuntimeConfig runtime_config = 21;
+  TrainingRuntimeConfig runtime_config = 21;
 
-  // 训练作业的训练结果存放配置
-  TrainResults train_results = 23;
+  // 组织ID
+  string organization_id = 22;
+
+  // 组织名称
+  string organization_name = 23;
 
   // 训练作业的状态
   string train_status = 24;
 
   // 训练结果
   string train_msg = 25;
-}
 
+  // 队列id
+  string queue_id = 26;
+
+  // 队列名称
+  string queue_name = 27;
+
+  // 优先级
+  string priority = 28;
+
+
+}
 
 // TrainCodeConfig 训练作业所使用的训练脚本和命令
 message TrainCodeConfig {
@@ -431,54 +437,63 @@ message TrainListResponse {
   string created_at = 2;
 
   // 训练作业的开始时间
-  string begin_time = 4;
+  string begin_time = 3;
 
   // 训练作业的结束时间
-  string end_time = 5;
+  string end_time = 4;
 
   // 训练作业的用户ID
-  int64 user_id = 6;
+  int64 user_id = 5;
 
   // 训练作业的用户名
-  string user_name = 7;
+  string user_name = 6;
 
   // 训练作业所属的项目ID
-  string project_id = 8;
+  string project_id = 7;
 
   // 训练作业所属的组织ID
-  string organization_id = 9;
+  string organization_id = 8;
 
   // 训练作业的类型,如自由训练、零代码精调等
-  string job_type = 10;
+  string job_type = 9;
 
   // 训练作业的名称
-  string name = 11;
+  string name = 10;
 
   // 训练作业的唯一标识符
-  string train_id = 12;
+  string train_id = 11;
 
   // 训练作业的训练方式,如预训练、微调等
-  string train_type = 13;
+  string train_type = 12;
 
   // 训练作业的参数训练策略,如 FULL、LORA、Freeze、QLORA 等
-  string parameter_strategy = 14;
+  string parameter_strategy = 13;
 
   // 训练作业所使用的基础模型
-  ResourceIdentifier model = 16;
+  ResourceIdentifier model = 14;
 
   // 训练作业所使用的训练和测试数据集配置
-  TrainDataset train_datasets = 17;
+  TrainDataset train_datasets = 15;
 
   // 训练作业的状态
-  string train_status = 18;
+  string train_status = 16;
 
   // 模型存储地址
-  string location = 19;
+  string location = 17;
 
   // 项目名称
-  string project_name = 20;
+  string project_name = 18;
 
   // 组织名称
-  string organization_name = 21;
+  string organization_name = 19;
+
+  // 队列id
+  string queue_id = 20;
+
+  // 队列名称
+  string queue_name = 21;
+
+  // 训练任务优先级
+  string priority = 22;
 }
 

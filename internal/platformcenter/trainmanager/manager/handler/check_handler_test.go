@@ -7,6 +7,7 @@ import (
 	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/trainmanager"
 
+	v1 "github.com/kubeflow/training-operator/pkg/apis/kubeflow.org/v1"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -154,10 +155,12 @@ func TestCheckDataset(t *testing.T) {
 
 func TestCheckRunTimeForFineTune(t *testing.T) {
 	// 测试有效的运行时配置
-	validRuntime := &pb.FineTuneRuntimeConfig{
+	validRuntime := &pb.TrainingRuntimeConfig{
 		Strategy: "single",
-		Worker: &commonpb.ComputingQuotaItem{
-			Replica: 1,
+		ResourceGroups: map[string]*commonpb.ComputingQuotaItem{
+			string(v1.PyTorchJobReplicaTypeWorker): {
+				Replica: 1,
+			},
 		},
 	}
 	err := checkRunTimeForFineTune(validRuntime)
@@ -168,20 +171,24 @@ func TestCheckRunTimeForFineTune(t *testing.T) {
 	assert.Error(t, err, "Expected error for nil runtime config")
 
 	// 测试无效策略
-	invalidStrategyRuntime := &pb.FineTuneRuntimeConfig{
+	invalidStrategyRuntime := &pb.TrainingRuntimeConfig{
 		Strategy: "invalid",
-		Worker: &commonpb.ComputingQuotaItem{
-			Replica: 1,
+		ResourceGroups: map[string]*commonpb.ComputingQuotaItem{
+			"worker": {
+				Replica: 1,
+			},
 		},
 	}
 	err = checkRunTimeForFineTune(invalidStrategyRuntime)
 	assert.Error(t, err, "Expected error for invalid strategy")
 
 	// 测试副本数小于1
-	invalidReplicaRuntime := &pb.FineTuneRuntimeConfig{
+	invalidReplicaRuntime := &pb.TrainingRuntimeConfig{
 		Strategy: "single",
-		Worker: &commonpb.ComputingQuotaItem{
-			Replica: 0,
+		ResourceGroups: map[string]*commonpb.ComputingQuotaItem{
+			"worker": {
+				Replica: 0,
+			},
 		},
 	}
 	err = checkRunTimeForFineTune(invalidReplicaRuntime)
@@ -454,10 +461,12 @@ func TestCheckFineTuneParameters(t *testing.T) {
 			},
 			ValSize: 10,
 		},
-		RuntimeConfig: &pb.FineTuneRuntimeConfig{
+		RuntimeConfig: &pb.TrainingRuntimeConfig{
 			Strategy: "single",
-			Worker: &commonpb.ComputingQuotaItem{
-				Replica: 1,
+			ResourceGroups: map[string]*commonpb.ComputingQuotaItem{
+				string(v1.PyTorchJobReplicaTypeWorker): {
+					Replica: 1,
+				},
 			},
 		},
 		HyperParameters: &pb.HyperParameters{
@@ -496,10 +505,12 @@ func TestCheckFineTuneParameters(t *testing.T) {
 			},
 			ValSize: 10,
 		},
-		RuntimeConfig: &pb.FineTuneRuntimeConfig{
+		RuntimeConfig: &pb.TrainingRuntimeConfig{
 			Strategy: "single",
-			Worker: &commonpb.ComputingQuotaItem{
-				Replica: 1,
+			ResourceGroups: map[string]*commonpb.ComputingQuotaItem{
+				"worker": {
+					Replica: 1,
+				},
 			},
 		},
 		HyperParameters: &pb.HyperParameters{

@@ -13,8 +13,13 @@ import (
 type TrainTaskManagerInterface interface {
 	// GetTrainDetail 获取训练任务详情
 	GetTrainDetail(ctx context.Context, trainID types.UUID) (*entity.TrainDetailEntity, error)
-	// GetTrainDetailLite 获取训练任务详情
+	// GetTrainDetailLite 根据训练ID获取训练任务的轻量级详情
 	GetTrainDetailLite(ctx context.Context, trainID types.UUID) (*entity.TrainDetailEntity, error)
+	// BatchGetTrainDetailLite 批量获取训练任务的轻量级详情
+	BatchGetTrainDetailLite(
+		ctx context.Context,
+		trainIDs types.UUIDList,
+	) ([]*entity.TrainDetailEntity, error)
 	// ListTasks 获取训练任务列表
 	ListTasks(ctx context.Context, params *common.TrainServiceQueryParams) ([]*entity.TrainDetailEntity, int64, error)
 	// DeleteTrainTask 删除训练任务
@@ -29,22 +34,6 @@ type TrainTaskManagerInterface interface {
 	BatchUpdateStatus(ctx context.Context, jobs []*entity.TrainDetailEntity) ([]*entity.TrainDetailEntity, error)
 	// BatchDelete 批量删除训练任务
 	BatchDelete(ctx context.Context, jobIDs []types.UUID) ([]types.UUID, error)
-	// FilterTasksForCancel 筛选可取消的任务
-	FilterTasksForCancel(
-		ctx context.Context,
-		trainIDs []types.UUID,
-		userID int64,
-		permissions []string,
-		inManagementMode bool,
-	) (allowedTasks []*entity.TrainDetailEntity, failedJobIDs []string, failedReasons []string, err error)
-	// FilterTasksForDelete 筛选可删除的任务
-	FilterTasksForDelete(
-		ctx context.Context,
-		trainIDs []types.UUID,
-		userID int64,
-		permissions []string,
-		inManagementMode bool,
-	) (allowedJobIDs []types.UUID, failedJobIDs []string, failedReasons []string, err error)
 
 	// CreateMetrics 创建训练任务指标
 	CreateMetrics(ctx context.Context, metrics *[]entity.TrainMetricsDetailEntity) error
@@ -56,4 +45,17 @@ type TrainTaskManagerInterface interface {
 		trainID types.UUID,
 		minStep, maxStep int32,
 	) (*[]entity.TrainMetricsDetailEntity, error)
+
+	// FilterTasksForCancel 筛选可取消的任务
+	FilterTasksForCancel(
+		ctx context.Context,
+		trainIDs []types.UUID,
+		permissions types.UUIDList,
+	) (allowedTasks []*entity.TrainDetailEntity, failedJobIDs []string, failedReasons []string, err error)
+	// FilterTasksForDelete 筛选可删除的任务
+	FilterTasksForDelete(
+		ctx context.Context,
+		trainIDs []types.UUID,
+		permissions types.UUIDList,
+	) (allowedJobIDs []types.UUID, failedJobIDs []string, failedReasons []string, err error)
 }

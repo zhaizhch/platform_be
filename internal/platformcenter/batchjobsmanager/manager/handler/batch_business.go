@@ -1,0 +1,598 @@
+// Package handler contains the handlers for the batch job service.
+package handler
+
+import (
+	"context"
+	"slices"
+
+	"gitlab.bjuci.io/platform-be/internal/api"
+	"gitlab.bjuci.io/platform-be/internal/common/codes"
+	"gitlab.bjuci.io/platform-be/internal/common/errors"
+	"gitlab.bjuci.io/platform-be/internal/common/trace"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/data"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/entity"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/infra/external"
+	project "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
+	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/batchmanager"
+
+	"go.uber.org/zap"
+	"gorm.io/gorm"
+)
+
+// CheckHeaderAndCreatePermissions 验证请求头部并检查管理权限
+func CheckHeaderAndCreatePermissions(
+	ctx context.Context,
+	db *gorm.DB,
+	header *commonpb.Header,
+	queueID types.UUID,
+	jobType string,
+) (*api.HeaderAndPermissionCheckResult, error) {
+	// 1. 校验并解析请求对象，获得项目ID
+	if err := types.ValidateHeader(header, true, true, false, true); err != nil {
+		return nil, err
+	}
+
+	userID, _, _, traceID := types.GetHeaderInfo(header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+	logger.Debugf("request to process %s: %v", jobType, traceID)
+
+	// 查看详情 单独删除/取消 创建 都走该逻辑
+	permissionCode := api.PermissionViewProjectMeta
+
+	// 2. 对project/queue 进行鉴权 判断是否可以使用该队列
+	queueName, err := external.CheckQueueWithParentID(db,
+		types.MustParseUUID(header.GetContext().GetProjectId()),
+		queueID)
+	if err != nil {
+		logger.Errorf("check auth failed: %v", err)
+		return nil, errors.NewRPCErrorf(codes.TrainFailedWithQueue, "auth service occurs error")
+	}
+
+	// 3. 对project/user 进行鉴权
+	allowManage, err := external.CheckManagementPermissions(db, header, permissionCode)
+	if err != nil {
+		logger.Errorf("check auth failed: %v", err)
+		return nil, errors.NewRPCErrorf(codes.TrainExternalServiceError, "auth service occurs error")
+	}
+	if !allowManage {
+		logger.Errorf("check auth failed: %v", err)
+		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "permission denied or project is frozen")
+	}
+
+	return &api.HeaderAndPermissionCheckResult{
+		Context:     ctx,
+		Logger:      logger,
+		UserID:      userID,
+		TraceID:     traceID,
+		QueueName:   queueName,
+		AllowManage: allowManage,
+	}, nil
+}
+
+// CheckHeaderAndManagementPermissions 验证请求头部并检查管理权限
+func CheckHeaderAndManagementPermissions(
+	ctx context.Context,
+	db *gorm.DB,
+	header *commonpb.Header,
+) (*api.HeaderAndPermissionCheckResult, error) {
+	// 1. 校验并解析请求对象，获得项目ID
+	if err := types.ValidateHeader(header, true, true, false, true); err != nil {
+		return nil, err
+	}
+
+	userID, _, _, traceID := types.GetHeaderInfo(header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+	logger.Debugf("request to process: %v", traceID)
+
+	// 查看详情 单独删除/取消 创建 都走该逻辑
+	permissionCode := api.PermissionViewProjectMeta
+	if header.GetContext().GetInManagementMode() {
+		permissionCode = api.PermissionViewUserTask
+	}
+
+	// 2. 对project进行通用鉴权
+	allowManage, err := external.CheckManagementPermissions(db, header, permissionCode)
+	if err != nil {
+		logger.Errorf("check auth failed: %v", err)
+		return nil, errors.NewRPCErrorf(codes.TrainExternalServiceError, "auth service occurs error")
+	}
+	if !allowManage {
+		logger.Errorf("check auth failed: %v", err)
+		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "permission denied or project is frozen")
+	}
+
+	return &api.HeaderAndPermissionCheckResult{
+		Context:     ctx,
+		Logger:      logger,
+		UserID:      userID,
+		TraceID:     traceID,
+		AllowManage: allowManage,
+	}, nil
+}
+
+// CheckHeaderAndListPermissions 验证请求头部并检查普通权限
+func CheckHeaderAndListPermissions(
+	ctx context.Context,
+	db *gorm.DB,
+	header *commonpb.Header,
+	jobType string,
+) (*api.HeaderAndPermissionCheckResult, error) {
+	// 1. 校验并解析请求对象，获得项目ID
+	if err := types.ValidateHeader(header, true, true, false, true); err != nil {
+		return nil, err
+	}
+
+	userID, _, _, traceID := types.GetHeaderInfo(header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+	logger.Debugf("%d request to process %s: %v", userID, jobType, traceID)
+
+	// 列表 批量删除/取消 使用该逻辑
+	permissionCode := api.PermissionViewProjectMeta
+	if header.GetContext().GetInManagementMode() {
+		permissionCode = api.PermissionViewUserTask
+	}
+
+	// 2. 对用户进行所拥有的权限进行的获取
+	projectList, err := external.CheckListPermissionsAndGetOrg(db, header, permissionCode)
+	if err != nil {
+		logger.Errorf("check auth failed: %v", err)
+		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "permission denied")
+	}
+
+	return &api.HeaderAndPermissionCheckResult{
+		Context:       ctx,
+		Logger:        logger,
+		UserID:        userID,
+		ProjectIDList: projectList,
+		TraceID:       traceID,
+	}, nil
+}
+
+// convertToPBBatchJobDetail 转换BatchJobsEntity为BatchJobDetailResponse
+func (h *BatchHandler) convertToPBBatchJobDetail(ctx context.Context,
+	job *entity.BatchJobsEntity,
+	db *gorm.DB,
+) (*pb.BatchJobDetailResponse, error) {
+	startTime := ""
+	if job.StartTime != nil {
+		startTime = job.StartTime.String()
+	}
+
+	endTime := ""
+	if job.EndTime != nil {
+		endTime = job.EndTime.String()
+	}
+
+	// 初始化变量
+	var names map[int64]string
+	var otherNamesMap map[string]*project.OrgUnitInTree
+	var err error
+
+	names, err = external.GetNamesByUserIDs(ctx, db, []int64{job.UserID})
+	if err != nil {
+		zap.S().Errorf("[TrainDetail] failed to get user name: %v", err)
+		return nil, errors.NewRPCErrorf(
+			codes.BatchJobExternalServiceError,
+			"%s",
+			"auth service occurs error:"+err.Error(),
+		)
+	}
+
+	// 合并三个append操作为一个
+	queryArray := []*project.OrgUnit{
+		{
+			ID:   job.ProjectID,
+			Type: api.Project,
+		},
+		{
+			ID:   job.OrganizationID,
+			Type: api.Organization,
+		},
+		{
+			ID:   job.RuntimeConfig.QueueID,
+			Type: api.Queue,
+		},
+	}
+
+	otherNamesMap, err = external.GetNamesByTypeIDs(ctx, db, queryArray)
+	if err != nil {
+		zap.S().Errorf("[TrainDetail] failed to get other names: %v", err)
+		return nil, errors.NewRPCErrorf(
+			codes.TrainExternalServiceError,
+			"%s",
+			"auth service occurs error:"+err.Error(),
+		)
+	}
+
+	// 解析JSON字段
+	pathConfig := &pb.PathConfig{}
+	handlePathConfigField(job, pathConfig)
+
+	datasetsConfig := make([]*pb.ResourceIdentifier, 0)
+	handleDatasetsConfigField(job, &datasetsConfig)
+
+	modelConfigs := make([]*pb.ResourceIdentifier, 0)
+	handleModelConfigField(job, &modelConfigs)
+
+	imageConfig := &pb.ResourceIdentifier{}
+	handleImageConfigField(job, imageConfig)
+
+	runtimeConfig := &pb.RuntimeConfig{}
+	handleRuntimeConfigField(job, runtimeConfig)
+
+	resourceConfig := make(map[string]*commonpb.ComputingQuotaItem)
+	handleResourceConfigField(job, resourceConfig)
+
+	return &pb.BatchJobDetailResponse{
+		CreatedAt:        job.CreatedAt.String(),
+		UpdatedAt:        job.UpdatedAt.String(),
+		StartTime:        startTime,
+		EndTime:          endTime,
+		UserId:           job.UserID,
+		UserName:         names[job.UserID],
+		JobId:            job.JobID.String(),
+		ProjectId:        job.ProjectID.String(),
+		ProjectName:      otherNamesMap[job.ProjectID.String()].Name,
+		OrganizationId:   job.OrganizationID.String(),
+		OrganizationName: otherNamesMap[job.OrganizationID.String()].Name,
+		JobName:          job.JobName,
+		Description:      job.Description,
+		JobType:          job.JobType,
+		PathConfig:       pathConfig,
+		DatasetsConfig:   datasetsConfig,
+		ModelConfig:      modelConfigs,
+		ImageConfig:      imageConfig,
+		RuntimeConfig:    runtimeConfig,
+		ResourceConfig:   resourceConfig,
+		Status:           types.StatusToString(types.State(job.Status)),
+		Msg:              job.Msg,
+		QueueId:          job.RuntimeConfig.QueueID.String(),
+		QueueName:        otherNamesMap[job.RuntimeConfig.QueueID.String()].Name,
+		Priority:         job.RuntimeConfig.Priority,
+	}, nil
+}
+
+// handlePathConfigField 处理路径配置字段
+func handlePathConfigField(entity *entity.BatchJobsEntity, detail *pb.PathConfig) {
+	if entity.PathConfig.InputPath != "" || entity.PathConfig.OutputPath != "" {
+		detail.InputPath = entity.PathConfig.InputPath
+		detail.OutputPath = entity.PathConfig.OutputPath
+	}
+}
+
+// handleDatasetsConfigField 处理数据集配置字段
+func handleDatasetsConfigField(entity *entity.BatchJobsEntity, detail *[]*pb.ResourceIdentifier) {
+	if len(entity.DatasetsConfig) > 0 {
+		*detail = make([]*pb.ResourceIdentifier, 0, len(entity.DatasetsConfig))
+		for _, ds := range entity.DatasetsConfig {
+			*detail = append(*detail, &pb.ResourceIdentifier{
+				Id:   ds.ID,
+				Name: ds.Name,
+				Rev:  ds.Rev,
+			})
+		}
+	}
+}
+
+// handleModelConfigField 处理模型配置字段
+func handleModelConfigField(entity *entity.BatchJobsEntity, detail *[]*pb.ResourceIdentifier) {
+	if len(entity.ModelConfig) > 0 {
+		*detail = make([]*pb.ResourceIdentifier, 0, len(entity.ModelConfig))
+		for _, model := range entity.ModelConfig {
+			*detail = append(*detail, &pb.ResourceIdentifier{
+				Id:   model.ID,
+				Name: model.Name,
+				Rev:  model.Rev,
+			})
+		}
+	}
+}
+
+// handleImageConfigField 处理镜像配置字段
+func handleImageConfigField(entity *entity.BatchJobsEntity, detail *pb.ResourceIdentifier) {
+	if entity.ImageConfig.ID != "" || entity.ImageConfig.Name != "" || entity.ImageConfig.Rev != "" {
+		detail.Id = entity.ImageConfig.ID
+		detail.Name = entity.ImageConfig.Name
+		detail.Rev = entity.ImageConfig.Rev
+	}
+}
+
+// handleRuntimeConfigField 处理运行时配置字段
+func handleRuntimeConfigField(entity *entity.BatchJobsEntity, detail *pb.RuntimeConfig) {
+	detail.QueueId = entity.RuntimeConfig.QueueID.String()
+	detail.Priority = entity.RuntimeConfig.Priority
+}
+
+// handleResourceConfigField 处理资源配置字段
+func handleResourceConfigField(entity *entity.BatchJobsEntity, detail map[string]*commonpb.ComputingQuotaItem) {
+	if len(entity.ResourceConfig) > 0 {
+		for k, v := range entity.ResourceConfig {
+			detail[k] = v
+		}
+	}
+}
+
+// convertToPBBatchJobList 转换BatchJobsEntity为BatchJobListResponse
+func (h *BatchHandler) convertToPBBatchJobList(
+	job *entity.BatchJobsEntity,
+) (*pb.BatchJobListResponse, int64, []*project.OrgUnit) {
+	startTime := ""
+	if job.StartTime != nil {
+		startTime = job.StartTime.String()
+	}
+
+	endTime := ""
+	if job.EndTime != nil {
+		endTime = job.EndTime.String()
+	}
+
+	// 合并三个append操作为一个
+	queryArray := []*project.OrgUnit{
+		{
+			ID:   job.ProjectID,
+			Type: api.Project,
+		},
+		{
+			ID:   job.OrganizationID,
+			Type: api.Organization,
+		},
+		{
+			ID:   job.RuntimeConfig.QueueID,
+			Type: api.Queue,
+		},
+	}
+
+	return &pb.BatchJobListResponse{
+		CreatedAt:      job.CreatedAt.String(),
+		UpdatedAt:      job.UpdatedAt.String(),
+		StartTime:      startTime,
+		EndTime:        endTime,
+		UserId:         job.UserID,
+		JobId:          job.JobID.String(),
+		ProjectId:      job.ProjectID.String(),
+		OrganizationId: job.OrganizationID.String(),
+		JobName:        job.JobName,
+		JobType:        job.JobType,
+		Status:         types.StatusToString(types.State(job.Status)),
+		QueueId:        job.RuntimeConfig.QueueID.String(),
+		Priority:       job.RuntimeConfig.Priority,
+	}, job.UserID, queryArray
+}
+
+// FillAllNames 给列表填充各种名称
+func FillAllNames(ctx context.Context,
+	db *gorm.DB,
+	list []*pb.BatchJobListResponse,
+	userIDList []int64,
+	orgList []*project.OrgUnit,
+) ([]*pb.BatchJobListResponse, error) {
+	names, err := external.GetNamesByUserIDs(ctx, db, userIDList)
+	if err != nil {
+		zap.S().Errorf("[TrainDetail] failed to get user name: %v", err)
+		return nil, errors.NewRPCErrorf(codes.TrainExternalServiceError, "%s", "auth service occurs error:"+err.Error())
+	}
+
+	otherNamesMap, err := external.GetNamesByTypeIDs(ctx, db, orgList)
+	if err != nil {
+		zap.S().Errorf("[TrainDetail] failed to get other names: %v", err)
+		return nil, errors.NewRPCErrorf(codes.TrainExternalServiceError, "%s", "auth service occurs error:"+err.Error())
+	}
+
+	for i, item := range list {
+		if item.UserId != 0 {
+			list[i].UserName = names[item.UserId]
+		}
+		if item.ProjectName != "" {
+			list[i].ProjectName = otherNamesMap[item.ProjectId].Name
+		}
+		if item.OrganizationName != "" {
+			list[i].OrganizationName = otherNamesMap[item.OrganizationId].Name
+		}
+		if item.QueueId != "" {
+			list[i].QueueName = otherNamesMap[item.QueueId].Name
+		}
+	}
+
+	return list, nil
+}
+
+// buildListBatchJobsParams 构建查询参数
+func (h *BatchHandler) buildListBatchJobsParams(
+	req *pb.ListBatchJobsRequest,
+	userID int64,
+	projectList []types.UUID,
+) data.BatchJobListQueryParams {
+	params := data.BatchJobListQueryParams{
+		BaseQueryParams: data.BaseQueryParams{
+			Paging: types.Paging{
+				Page:     req.Paging.GetPage(),
+				PageSize: req.Paging.GetPageSize(),
+				Sort:     req.Paging.GetSort(),
+				Order:    req.Paging.GetOrder(),
+			},
+			UserID: userID,
+			Name:   req.GetJobName(),
+		},
+		JobType: data.BatchJobsType(req.GetJobType()),
+	}
+
+	// 处理项目ID
+	if req.Header.Context.ProjectId != "" {
+		params.BaseQueryParams.ProjectID = types.MustParseUUID(req.Header.Context.ProjectId)
+	}
+
+	// 处理组织ID
+	if req.Header.Context.OrganizationId != "" {
+		params.BaseQueryParams.OrganizationID = types.MustParseUUID(req.Header.Context.OrganizationId)
+	}
+
+	// 处理队列ID
+	if req.GetQueueId() != "" {
+		params.QueueID = types.MustParseUUID(req.GetQueueId())
+	}
+
+	// 处理优先级
+	if req.GetPriority() != "" {
+		params.Priority = req.GetPriority()
+	}
+
+	// 处理状态列表
+	if len(req.GetStatus()) > 0 {
+		states := make([]int, 0, len(req.GetStatus()))
+		for _, status := range req.GetStatus() {
+			states = append(states, int(types.ParseState(status)))
+		}
+		params.BaseQueryParams.States = states
+	}
+
+	// 处理项目列表 如果项目列表不为空，则只返回指定项目的任务 如果为空 则使用BaseQueryParams中的ProjectID（如果有）
+	if len(projectList) > 0 {
+		params.ProjectList = projectList
+	} else {
+		params.ProjectList = []types.UUID{params.BaseQueryParams.ProjectID}
+	}
+
+	return params
+}
+
+// validateBatchJobsForDeletion 检查用户ID是否匹配及权限，并收集验证失败的任务ID
+func (h *BatchHandler) validateBatchJobsForDeletion(tasks []*entity.BatchJobsEntity,
+	projectList types.UUIDList,
+) ([]string, []*entity.BatchJobsEntity) {
+	failedJobIDs := make([]string, 0)
+	validTasks := make([]*entity.BatchJobsEntity, 0, len(tasks))
+
+	for _, task := range tasks {
+		if !slices.Contains(projectList, task.ProjectID) {
+			failedJobIDs = append(failedJobIDs, task.JobID.String())
+			continue
+		}
+
+		// 检查任务状态，仅允许删除处于终态的任务
+		// 终态定义：Succeeded 成功, Failed 失败, Canceled 已取消
+		if !h.isBatchJobInFinalState(task.Status) {
+			zap.S().Errorf("task is not in final state, cannot delete. current status: %v", task.Status)
+			failedJobIDs = append(failedJobIDs, task.JobID.String())
+			continue
+		}
+
+		// 如果没有失败，则添加到有效任务列表中
+		validTasks = append(validTasks, task)
+	}
+
+	return failedJobIDs, validTasks
+}
+
+// validateBatchJobsForCancellation 检查任务状态及权限
+func (h *BatchHandler) validateBatchJobsForCancellation(
+	tasks []*entity.BatchJobsEntity,
+	projectList types.UUIDList,
+) ([]string, []*entity.BatchJobsEntity) {
+	failedJobIDs := make([]string, 0)
+	validTasks := make([]*entity.BatchJobsEntity, 0, len(tasks))
+
+	for _, task := range tasks {
+		// 检查是否为管理员模式并验证权限
+		if !slices.Contains(projectList, task.ProjectID) {
+			zap.S().Debugf(
+				"user does not have permission to get batch job: %v, %s",
+				projectList,
+				task.ProjectID.String(),
+			)
+			failedJobIDs = append(failedJobIDs, task.JobID.String())
+			continue
+		}
+
+		// 检查用户ID是否匹配以及权限 如果用户ID匹配，则一定有权限修改 如果用户ID不匹配，需要检查是否具有特殊权限
+		// 终态定义：Succeeded 成功, Failed 失败, Canceled 已取消
+		if h.isBatchJobInFinalState(task.Status) || task.Status == int32(types.Canceling) {
+			zap.S().Debugf("task is in final state, cannot cancel. current status: %v", task.Status)
+			failedJobIDs = append(failedJobIDs, task.JobID.String())
+			continue
+		}
+
+		// 如果没有失败，则添加到有效任务列表中
+		validTasks = append(validTasks, task)
+	}
+
+	return failedJobIDs, validTasks
+}
+
+// buildEntityFromRequest 构建BatchJobsEntity
+func buildEntityFromRequest(req *pb.CreateBatchJobRequest, jobID types.UUID) *entity.BatchJobsEntity {
+	result := entity.BatchJobsEntity{
+		JobID:          jobID,
+		UserID:         req.GetHeader().GetUser().GetId(),
+		ProjectID:      types.MustParseUUIDContainEmptyStr(req.GetHeader().GetContext().GetProjectId()),
+		OrganizationID: types.MustParseUUIDContainEmptyStr(req.GetHeader().GetContext().GetOrganizationId()),
+		JobName:        req.GetJobName(),
+		Description:    req.GetDescription(),
+		JobType:        req.JobType,
+		Status:         int32(types.Init),
+		Version:        1,
+	}
+
+	// 处理PathConfig字段
+	if req.GetPathConfig() != nil {
+		result.PathConfig = entity.PathConfig{
+			InputPath:  req.GetPathConfig().GetInputPath(),
+			OutputPath: req.GetPathConfig().GetOutputPath(),
+		}
+	}
+
+	// 处理ModelConfig字段
+	if req.GetModelConfig() != nil {
+		modelConfigs := make([]api.ResourceIdentifier, len(req.GetModelConfig()))
+		for i, modelConfig := range req.GetModelConfig() {
+			modelConfigs[i] = api.ResourceIdentifier{
+				ID:   modelConfig.GetId(),
+				Name: modelConfig.GetName(),
+				Rev:  modelConfig.GetRev(),
+			}
+		}
+		result.ModelConfig = modelConfigs
+	}
+
+	// 处理DatasetsConfig字段
+	if req.GetDatasetsConfig() != nil {
+		datasetConfigs := make([]api.ResourceIdentifier, len(req.GetDatasetsConfig()))
+		for i, datasetConfig := range req.GetDatasetsConfig() {
+			datasetConfigs[i] = api.ResourceIdentifier{
+				ID:   datasetConfig.GetId(),
+				Name: datasetConfig.GetName(),
+				Rev:  datasetConfig.GetRev(),
+			}
+		}
+		result.DatasetsConfig = datasetConfigs
+	}
+
+	// 处理ImageConfig字段
+	if req.GetImageConfig() != nil {
+		result.ImageConfig = api.ResourceIdentifier{
+			ID:   req.GetImageConfig().GetId(),
+			Name: req.GetImageConfig().GetName(),
+			Rev:  req.GetImageConfig().GetRev(),
+		}
+	}
+
+	// 处理RuntimeConfig字段
+	if req.GetRuntimeConfig() != nil {
+		result.RuntimeConfig = entity.BatchRuntimeConfig{
+			Envs:     req.GetRuntimeConfig().GetEnvs(),
+			QueueID:  types.MustParseUUIDContainEmptyStr(req.GetRuntimeConfig().GetQueueId()),
+			Priority: req.GetRuntimeConfig().GetPriority(),
+		}
+	}
+
+	// 处理ResourceConfig字段
+	if req.GetResourceConfig() != nil {
+		result.ResourceConfig = req.GetResourceConfig()
+	}
+
+	return &result
+}

@@ -21,6 +21,7 @@ type Consumer struct {
 	queueName string
 	ctx       context.Context
 	cancel    context.CancelFunc
+	topic     string
 }
 
 // NewConsumer 创建MQ消费者
@@ -32,13 +33,14 @@ func NewConsumer(mqClient mq.PlatformMQ, handler TrainTaskMsgHandler, queueName 
 		queueName: queueName,
 		ctx:       ctx,
 		cancel:    cancel,
+		topic:     mq.RoutingKeyJobManagerTraining,
 	}
 }
 
 // Start 启动MQ消费者
 func (c *Consumer) Start() error {
 	zap.S().Infof("Starting MQ consumer for queue: %s", c.queueName)
-	return c.mqClient.Consume(c.queueName, c.messageHandler)
+	return c.mqClient.ConsumeTopic(c.queueName, c.topic, c.messageHandler)
 }
 
 // Stop 停止MQ消费者

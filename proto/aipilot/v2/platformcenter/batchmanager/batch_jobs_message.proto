@@ -133,6 +133,9 @@ message BatchJobDetailResponse {
 
   // job id
   string job_id = 24;
+
+  // 优先级
+  string priority = 25;
 }
 
 // BatchJobDetailRequest 获取批处理任务详情请求
@@ -153,19 +156,19 @@ message ListBatchJobsRequest {
   aipilot.v2.common.PagingRequest paging = 2;
 
   // 任务名称
-  string job_name = 11 [(validate.rules).string = {max_len: 255}];
+  string job_name = 11 [(validate.rules).string = {max_len: 255, ignore_empty: true}];
 
   // 任务状态
-  repeated string status = 12 [(validate.rules).repeated = {max_items: 10}];
+  repeated string status = 12 [(validate.rules).repeated = {max_items: 10, ignore_empty: true}];
 
   // 任务类型
   string job_type = 13 [(validate.rules).string = {max_len: 63}];
 
   // 优先级
-  string priority = 14 [(validate.rules).string = {max_len: 31}];
+  string priority = 14 [(validate.rules).string = {max_len: 31, ignore_empty: true}];
 
   // 队列
-  string queue_id = 15 [(validate.rules).string = {max_len: 63}];
+  string queue_id = 15 [(validate.rules).string = {max_len: 63, ignore_empty: true}];
 }
 
 // ListBatchJobsResponse 批处理任务列表响应
@@ -226,6 +229,9 @@ message BatchJobListResponse {
 
   // job id
   string job_id = 16;
+
+  // 优先级
+  string priority = 17;
 }
 
 // DealBatchJobRequest 通过ID删除/取消单个批处理任务请求
@@ -244,6 +250,9 @@ message BatchDealBatchJobRequest {
 
   // 批处理任务ID列表
   repeated string job_ids = 11 [(validate.rules).repeated = {min_items: 1, max_items: 100, items: {string: {uuid: true}}}];
+
+  // job类型
+  string job_type = 12 [(validate.rules).string = {max_len: 63}];
 }
 
 // BatchDealBatchJobResponse 批处理处理任务响应
@@ -265,6 +274,9 @@ message RuntimeConfig {
 
   // 队列ID,必填
   string queue_id = 2 [(validate.rules).string = {uuid: true}];
+
+  // 优先级
+  string priority = 3 [ (validate.rules).string = {in : [ "high", "medium", "low" ]} ]; // 优先级，表示任务的优先级
 }
 
 // ResourceIdentifier 资源标识符

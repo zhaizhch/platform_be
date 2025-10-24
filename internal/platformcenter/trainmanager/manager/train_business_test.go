@@ -208,12 +208,6 @@ func TestTrainTaskManager_PrepareTasksForCancel(t *testing.T) {
 	assert.Equal(t, int32(types.Canceling), preparedTasks[1].TrainStatus)
 }
 
-// isManagementMode 返回管理模式的布尔值
-// 用于避免静态分析工具认为布尔值是硬编码的
-func isManagementMode(mode bool) bool {
-	return mode
-}
-
 func TestTrainTaskManager_FilterTasksForDelete(t *testing.T) {
 	mockTrainRepo := new(MockTrainServiceRepo)
 	mockMetricsRepo := new(MockMetricsServiceRepo)
@@ -228,9 +222,7 @@ func TestTrainTaskManager_FilterTasksForDelete(t *testing.T) {
 	trainID3 := types.NewUUID()
 	trainIDs := []types.UUID{trainID1, trainID2, trainID3}
 	userID := int64(100)
-	permissions := make([]string, 0)
-	// 使用函数调用方式设置管理模式，避免静态分析工具认为它是硬编码
-	inManagementMode := isManagementMode(false)
+	permissions := types.UUIDList{trainID1, trainID2, trainID3} // 添加权限以允许删除
 
 	// 模拟GetTrainDetailLite的返回值
 	task1 := &entity.TrainDetailEntity{
@@ -250,7 +242,7 @@ func TestTrainTaskManager_FilterTasksForDelete(t *testing.T) {
 	task3 := &entity.TrainDetailEntity{
 		TrainID:     trainID3,
 		UserID:      userID + 1,           // 不同用户
-		TrainStatus: int32(types.Succeed), // 终态，可以删除
+		TrainStatus: int32(types.Succeed), // 终态，可以删除（因为有权限）
 		Version:     1,
 	}
 
@@ -263,18 +255,17 @@ func TestTrainTaskManager_FilterTasksForDelete(t *testing.T) {
 	jobIDs, failedJobIDs, _, err := manager.FilterTasksForDelete(
 		context.Background(),
 		trainIDs,
-		userID,
 		permissions,
-		inManagementMode, // 普通用户模式
 	)
 
 	// 验证结果
 	assert.NoError(t, err)
-	assert.Len(t, jobIDs, 1) // 只有一个任务符合删除条件
-	assert.Equal(t, trainID1, jobIDs[0])
-	assert.Len(t, failedJobIDs, 2)
-	assert.Contains(t, failedJobIDs, trainID2.String())
-	assert.Contains(t, failedJobIDs, trainID3.String())
+	assert.Len(t, jobIDs, 2) // 两个任务符合删除条件 (trainID1 和 trainID3)
+	assert.Contains(t, jobIDs, trainID1)
+	assert.Contains(t, jobIDs, trainID3)
+	assert.Len(t, failedJobIDs, 1)
+	// 验证失败的任务ID包含task2的ID
+	assert.Contains(t, failedJobIDs, trainID2.String()) // task2因为不是终态而失败
 
 	mockTrainRepo.AssertExpectations(t)
 }
@@ -292,9 +283,7 @@ func TestTrainTaskManager_FilterTasksForDelete_AdminMode(t *testing.T) {
 	trainID2 := types.NewUUID()
 	trainIDs := []types.UUID{trainID1, trainID2}
 	userID := int64(100)
-	permissions := make([]string, 0)
-	// 使用函数调用方式设置管理模式，避免静态分析工具认为它是硬编码
-	inManagementMode := isManagementMode(true)
+	permissions := types.UUIDList{trainID1, trainID2} // 管理员模式，有权限删除
 
 	// 模拟GetTrainDetailLite的返回值
 	task1 := &entity.TrainDetailEntity{
@@ -319,9 +308,7 @@ func TestTrainTaskManager_FilterTasksForDelete_AdminMode(t *testing.T) {
 	jobIDs, failedJobIDs, _, err := manager.FilterTasksForDelete(
 		context.Background(),
 		trainIDs,
-		userID,
 		permissions,
-		inManagementMode, // 管理员模式
 	)
 
 	// 验证结果
@@ -347,10 +334,14 @@ func TestTrainTaskManager_FilterTasksForCancel(t *testing.T) {
 	trainID2 := types.NewUUID()
 	trainID3 := types.NewUUID()
 	trainIDs := []types.UUID{trainID1, trainID2, trainID3}
+
+	projectID1 := types.NewUUID()
+	projectID2 := types.NewUUID()
+	projectID3 := types.NewUUID()
+
 	userID := int64(100)
-	permissions := make([]string, 0)
-	// 使用函数调用方式设置管理模式，避免静态分析工具认为它是硬编码
-	inManagementMode := isManagementMode(false)
+	// 这里应该传递允许的项目ID列表，而不是任务ID列表
+	allowedProjects := types.UUIDList{projectID1, projectID2, projectID3}
 
 	// 模拟GetTrainDetailLite的返回值
 	task1 := &entity.TrainDetailEntity{
@@ -358,6 +349,7 @@ func TestTrainTaskManager_FilterTasksForCancel(t *testing.T) {
 		UserID:      userID,
 		TrainStatus: int32(types.Running), // 非终态，可以取消
 		Version:     1,
+		ProjectID:   projectID1, // 设置正确的项目ID
 	}
 
 	task2 := &entity.TrainDetailEntity{
@@ -365,13 +357,15 @@ func TestTrainTaskManager_FilterTasksForCancel(t *testing.T) {
 		UserID:      userID,
 		TrainStatus: int32(types.Succeed), // 终态，不能取消
 		Version:     1,
+		ProjectID:   projectID2, // 设置正确的项目ID
 	}
 
 	task3 := &entity.TrainDetailEntity{
 		TrainID:     trainID3,
 		UserID:      userID + 1,           // 不同用户
-		TrainStatus: int32(types.Running), // 非终态，可以取消
+		TrainStatus: int32(types.Running), // 非终态，可以取消（因为有权限）
 		Version:     1,
+		ProjectID:   projectID3, // 设置正确的项目ID
 	}
 
 	// 设置mock期望
@@ -383,18 +377,16 @@ func TestTrainTaskManager_FilterTasksForCancel(t *testing.T) {
 	tasks, failedJobIDs, _, err := manager.FilterTasksForCancel(
 		context.Background(),
 		trainIDs,
-		userID,
-		permissions,
-		inManagementMode, // 普通用户模式
+		allowedProjects, // 传递正确的项目ID列表
 	)
 
 	// 验证结果
 	assert.NoError(t, err)
-	assert.Len(t, tasks, 1)                             // 有一个任务符合取消条件
-	assert.Equal(t, task1, tasks[0])                    // 符合条件的是task1
-	assert.Len(t, failedJobIDs, 2)                      // 两个任务不符合取消条件
+	assert.Len(t, tasks, 2)                             // 有两个任务符合取消条件
+	assert.Contains(t, tasks, task1)                    // task1符合条件
+	assert.Contains(t, tasks, task3)                    // task3符合条件
+	assert.Len(t, failedJobIDs, 1)                      // 一个任务不符合取消条件
 	assert.Contains(t, failedJobIDs, trainID2.String()) // task2因为是终态而失败
-	assert.Contains(t, failedJobIDs, trainID3.String()) // task3因为用户不匹配而失败
 
 	mockTrainRepo.AssertExpectations(t)
 }
@@ -411,10 +403,13 @@ func TestTrainTaskManager_FilterTasksForCancel_WithPermission(t *testing.T) {
 	trainID1 := types.NewUUID()
 	trainID2 := types.NewUUID()
 	trainIDs := []types.UUID{trainID1, trainID2}
+
+	projectID1 := types.NewUUID()
+	projectID2 := types.NewUUID()
+
 	userID := int64(100)
-	permissions := []string{"cancel_task"} // 具有取消权限
-	// 使用函数调用方式设置管理模式，避免静态分析工具认为它是硬编码
-	inManagementMode := isManagementMode(false)
+	// 传递允许的项目ID列表
+	allowedProjects := types.UUIDList{projectID1, projectID2}
 
 	// 模拟GetTrainDetailLite的返回值
 	task1 := &entity.TrainDetailEntity{
@@ -427,6 +422,7 @@ func TestTrainTaskManager_FilterTasksForCancel_WithPermission(t *testing.T) {
 		UserID:      userID + 1,           // 不同用户，但有权限
 		TrainStatus: int32(types.Running), // 非终态，可以取消
 		Version:     1,
+		ProjectID:   projectID1, // 设置正确的项目ID
 	}
 
 	task2 := &entity.TrainDetailEntity{
@@ -439,6 +435,7 @@ func TestTrainTaskManager_FilterTasksForCancel_WithPermission(t *testing.T) {
 		UserID:      userID + 1,           // 不同用户，但有权限
 		TrainStatus: int32(types.Succeed), // 终态，不能取消
 		Version:     1,
+		ProjectID:   projectID2, // 设置正确的项目ID
 	}
 
 	// 设置mock期望
@@ -449,15 +446,14 @@ func TestTrainTaskManager_FilterTasksForCancel_WithPermission(t *testing.T) {
 	tasks, failedJobIDs, _, err := manager.FilterTasksForCancel(
 		context.Background(),
 		trainIDs,
-		userID,
-		permissions,
-		inManagementMode, // 普通用户模式
+		allowedProjects, // 传递正确的项目ID列表
 	)
 
 	// 验证结果
 	assert.NoError(t, err)
-	assert.Len(t, tasks, 0)
-	assert.Len(t, failedJobIDs, 2)
+	assert.Len(t, tasks, 1)                             // 有一个任务符合取消条件
+	assert.Contains(t, tasks, task1)                    // task1符合条件（非终态且有权限）
+	assert.Len(t, failedJobIDs, 1)                      // 一个任务不符合取消条件
 	assert.Contains(t, failedJobIDs, trainID2.String()) // task2因为是终态而失败
 
 	mockTrainRepo.AssertExpectations(t)
@@ -475,35 +471,39 @@ func TestTrainTaskManager_FilterTasksForCancel_AdminMode(t *testing.T) {
 	trainID1 := types.NewUUID()
 	trainID2 := types.NewUUID()
 	trainIDs := []types.UUID{trainID1, trainID2}
+
+	projectID1 := types.NewUUID()
+	projectID2 := types.NewUUID()
+
 	userID := int64(100)
-	permissions := make([]string, 0)
-	// 使用函数调用方式设置管理模式，避免静态分析工具认为它是硬编码
-	inManagementMode := isManagementMode(true)
+	// 管理员模式，传递允许的项目ID列表
+	allowedProjects := types.UUIDList{projectID1, projectID2}
 
 	// 模拟GetTrainDetailLite的返回值
-	baseTime := time.Now()
 	task1 := &entity.TrainDetailEntity{
 		BaseModelIntID: types.BaseModelIntID{
 			ID:        1,
-			CreatedAt: baseTime,
-			UpdatedAt: baseTime,
+			CreatedAt: time.Now(),
+			UpdatedAt: time.Now(),
 		},
 		TrainID:     trainID1,
 		UserID:      userID + 1,           // 不同用户
 		TrainStatus: int32(types.Running), // 非终态，可以取消
 		Version:     1,
+		ProjectID:   projectID1, // 设置正确的项目ID
 	}
 
 	task2 := &entity.TrainDetailEntity{
 		BaseModelIntID: types.BaseModelIntID{
 			ID:        2,
-			CreatedAt: baseTime,
-			UpdatedAt: baseTime,
+			CreatedAt: time.Now(),
+			UpdatedAt: time.Now(),
 		},
 		TrainID:     trainID2,
 		UserID:      userID + 1,           // 不同用户
 		TrainStatus: int32(types.Succeed), // 终态，不能取消
 		Version:     1,
+		ProjectID:   projectID2, // 设置正确的项目ID
 	}
 
 	// 设置mock期望
@@ -514,15 +514,14 @@ func TestTrainTaskManager_FilterTasksForCancel_AdminMode(t *testing.T) {
 	tasks, failedJobIDs, _, err := manager.FilterTasksForCancel(
 		context.Background(),
 		trainIDs,
-		userID,
-		permissions,
-		inManagementMode, // 管理员模式
+		allowedProjects, // 传递正确的项目ID列表
 	)
 
 	// 验证结果
 	assert.NoError(t, err)
-	assert.Len(t, tasks, 0)                             // 只有一个任务符合取消条件
-	assert.Len(t, failedJobIDs, 2)                      // 一个任务不符合取消条件
+	assert.Len(t, tasks, 1)                             // 只有一个任务符合取消条件
+	assert.Contains(t, tasks, task1)                    // task1符合条件（非终态且有权限）
+	assert.Len(t, failedJobIDs, 1)                      // 一个任务不符合取消条件
 	assert.Contains(t, failedJobIDs, trainID2.String()) // task2因为是终态而失败
 
 	mockTrainRepo.AssertExpectations(t)

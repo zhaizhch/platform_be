@@ -2,47 +2,430 @@
 package entity
 
 import (
+	"database/sql/driver"
+	"encoding/json"
 	"time"
 
+	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/data"
-
-	"gorm.io/datatypes"
+	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 )
 
 // TrainDetailEntity 训练详情
 type TrainDetailEntity struct {
 	types.BaseModelIntID `gorm:"embedded"` // 包含 id, create_at, update_at, delete_at
 
-	TrainID                   types.UUID              `gorm:"column:train_id"`                     // 训练ID
-	Name                      string                  `gorm:"column:name"`                         // 名字
-	Description               string                  `gorm:"column:description"`                  // 作业描述
-	BeginTime                 *time.Time              `gorm:"column:begin_time"`                   // 训练开始时间
-	EndTime                   *time.Time              `gorm:"column:end_time"`                     // 训练结束时间
-	UserID                    int64                   `gorm:"column:user_id"`                      // 用户ID
-	ProjectID                 types.UUID              `gorm:"column:project_id"`                   // 工作空间标识
-	OrganizationID            types.UUID              `gorm:"column:organization_id"`              // 组织名称
-	JobType                   string                  `gorm:"column:job_type"`                     // 训练任务类型:training/fine_tuning
-	TrainFramework            string                  `gorm:"column:train_framework"`              // 训练框架:PyTorch/TensorFlow/MPI等
-	FineTuneType              string                  `gorm:"column:fine_tune_type"`               // 微调类型:post_pre_train/sft/dpo/spo
-	FineTuneParameterStrategy string                  `gorm:"column:fine_tune_parameter_strategy"` // 参数训练策略:FULL/LORA/Freeze/QLORA
-	Model                     datatypes.JSON          `gorm:"column:model"`                        // 基础模型
-	TrainDatasets             datatypes.JSON          `gorm:"column:train_datasets"`               // 训练和测试数据集配置
-	HyperParameters           datatypes.JSON          `gorm:"column:hyper_parameters"`             // 超参数配置
-	TrainCode                 datatypes.JSON          `gorm:"column:train_code"`                   // 训练脚本和命令
-	RuntimeConfig             datatypes.JSON          `gorm:"column:runtime_config"`               // 运行环境和资源配置
-	SchedulingConfig          datatypes.JSON          `gorm:"column:scheduling_config"`            // 调度参数配置
-	TrainResults              datatypes.JSON          `gorm:"column:train_results"`                // 训练结果存放配置
-	TrainResultsConfig        data.TrainResultsConfig `gorm:"-"`                                   // 训练结果配置 (不存数据库)
-	TrainStatus               int32                   `gorm:"column:train_status"`                 // 训练状态
-	RetryContext              string                  `gorm:"column:retry_context"`                // 重试上下文
-	Token                     string                  `gorm:"column:token"`                        // 用户鉴权token
-	Version                   int                     `gorm:"column:version"`                      // 版本
-	RetryCount                int                     `gorm:"column:retry_count"`                  // 重试次数
-	TrainMsg                  string                  `gorm:"column:train_msg"`                    // 训练结果
+	TrainID                   types.UUID             `gorm:"column:train_id"`                     // 训练ID
+	Name                      string                 `gorm:"column:name"`                         // 名字
+	Description               string                 `gorm:"column:description"`                  // 作业描述
+	BeginTime                 *time.Time             `gorm:"column:begin_time"`                   // 训练开始时间
+	EndTime                   *time.Time             `gorm:"column:end_time"`                     // 训练结束时间
+	UserID                    int64                  `gorm:"column:user_id"`                      // 用户ID
+	ProjectID                 types.UUID             `gorm:"column:project_id"`                   // 工作空间标识
+	OrganizationID            types.UUID             `gorm:"column:organization_id"`              // 组织名称
+	JobType                   string                 `gorm:"column:job_type"`                     // 训练任务类型:training/fine_tuning
+	TrainFramework            string                 `gorm:"column:train_framework"`              // 训练框架:PyTorch/TensorFlow/MPI等
+	FineTuneType              string                 `gorm:"column:fine_tune_type"`               // 微调类型:post_pre_train/sft/dpo/spo
+	FineTuneParameterStrategy string                 `gorm:"column:fine_tune_parameter_strategy"` // 参数训练策略:FULL/LORA/Freeze/QLORA
+	Model                     api.ResourceIdentifier `gorm:"column:model;type:json"`              // 基础模型
+	TrainDatasets             TrainDataset           `gorm:"column:train_datasets;type:json"`     // 训练和测试数据集配置
+	HyperParameters           HyperParameters        `gorm:"column:hyper_parameters;type:json"`   // 超参数配置
+	TrainCode                 TrainCodeConfig        `gorm:"column:train_code;type:json"`         // 训练脚本和命令
+	RuntimeConfig             TrainingRuntimeConfig  `gorm:"column:runtime_config;type:json"`     // 运行环境和资源配置
+	SchedulingConfig          SchedulingConfig       `gorm:"column:scheduling_config;type:json"`  // 调度参数配置
+	TrainResults              TrainResults           `gorm:"column:train_results;type:json"`      // 训练结果存放配置
+	TrainStatus               int32                  `gorm:"column:train_status"`                 // 训练状态
+	RetryContext              string                 `gorm:"column:retry_context"`                // 重试上下文
+	Token                     string                 `gorm:"column:token"`                        // 用户鉴权token
+	Version                   int                    `gorm:"column:version"`                      // 版本
+	RetryCount                int                    `gorm:"column:retry_count"`                  // 重试次数
+	TrainMsg                  string                 `gorm:"column:train_msg"`                    // 训练结果
 }
 
 // TableName 表名设置
 func (TrainDetailEntity) TableName() string {
 	return "train_detail"
+}
+
+// TrainDataset 训练数据集配置结构体
+type TrainDataset struct {
+	// 训练数据集的标识符列表,自由训练可以非必填
+	Datasets []*api.ResourceIdentifier `json:"datasets,omitempty" gorm:"type:json"`
+	// 训练数据集的采样比例,可选
+	ValSize int32 `json:"val_size,omitempty"`
+}
+
+// Value 实现 driver.Valuer 接口，用于将 TrainDataset 序列化为 JSON 存储到数据库
+func (t *TrainDataset) Value() (driver.Value, error) {
+	if len(t.Datasets) == 0 && t.ValSize == 0 {
+		return nil, nil
+	}
+	return json.Marshal(t)
+}
+
+// Scan 实现 sql.Scanner 接口，用于从数据库中读取 JSON 并反序列化为 TrainDataset
+func (t *TrainDataset) Scan(value interface{}) error {
+	if value == nil {
+		*t = TrainDataset{}
+		return nil
+	}
+
+	var bytes []byte
+	switch v := value.(type) {
+	case []byte:
+		bytes = v
+	case string:
+		bytes = []byte(v)
+	default:
+		return nil
+	}
+
+	return json.Unmarshal(bytes, t)
+}
+
+// HyperParameters 超参数配置结构体
+type HyperParameters struct {
+	// 训练的轮数,可选
+	Epochs int32 `json:"epochs,omitempty"`
+	// 学习率,可选
+	LearningRate float64 `json:"learning_rate,omitempty"`
+	// 批次大小,可选
+	BatchSize int32 `json:"batch_size,omitempty"`
+	// 最大样本数,可选
+	MaxSamples int32 `json:"max_samples,omitempty"`
+	// 预热步数,可选
+	WarmupSteps float64 `json:"warmup_steps,omitempty"`
+	// 最大序列长度,可选
+	MaxSeqLength int32 `json:"max_seq_length,omitempty"`
+	// 最大梯度范数,可选
+	MaxGradNorm float64 `json:"max_grad_norm,omitempty"`
+	// 梯度累积步数,可选
+	GradientAccumulationSteps int32 `json:"gradient_accumulation_steps,omitempty"`
+	// 优化方法,可选
+	OptimizationMethod string `json:"optimization_method,omitempty"`
+	// LoRA参数,内联
+	LoraParams *LoraParameters `json:"lora_params,omitempty"`
+	// 日志记录步数,可选
+	LoggingSteps int32 `json:"logging_steps,omitempty"`
+	// 保存步数,可选
+	SaveSteps int32 `json:"save_steps,omitempty"`
+	// 其他自定义参数,以map形式存储
+	ExtraParams map[string]interface{} `json:"extra_params,omitempty"`
+	// Deepspeed配置,可选
+	DeepspeedConfig *ZeroOptimizationConfig `json:"deepspeed_config,omitempty"`
+	// 加速方式 fa2 / unsloth / liger_kernel
+	AccelerateMode string `json:"accelerate_mode,omitempty"`
+}
+
+// isEmpty 检查 HyperParameters 是否为空值
+func (h *HyperParameters) isEmpty() bool {
+	return h.Epochs == 0 && h.LearningRate == 0 && h.BatchSize == 0 && h.MaxSamples == 0 &&
+		h.WarmupSteps == 0 && h.MaxSeqLength == 0 && h.MaxGradNorm == 0 &&
+		h.GradientAccumulationSteps == 0 && h.OptimizationMethod == "" &&
+		h.LoraParams == nil && h.LoggingSteps == 0 && h.SaveSteps == 0 &&
+		len(h.ExtraParams) == 0 && h.DeepspeedConfig == nil && h.AccelerateMode == ""
+}
+
+// Value 实现 driver.Valuer 接口，用于将 HyperParameters 序列化为 JSON 存储到数据库
+func (h *HyperParameters) Value() (driver.Value, error) {
+	// 检查是否为空值
+	if h.isEmpty() {
+		return nil, nil
+	}
+	return json.Marshal(h)
+}
+
+// Scan 实现 sql.Scanner 接口，用于从数据库中读取 JSON 并反序列化为 HyperParameters
+func (h *HyperParameters) Scan(value interface{}) error {
+	if value == nil {
+		*h = HyperParameters{}
+		return nil
+	}
+
+	var bytes []byte
+	switch v := value.(type) {
+	case []byte:
+		bytes = v
+	case string:
+		bytes = []byte(v)
+	default:
+		return nil
+	}
+
+	return json.Unmarshal(bytes, h)
+}
+
+// LoraParameters LoRA参数配置结构体
+type LoraParameters struct {
+	// LoRA的秩,可选
+	LoraRank int32 `json:"lora_rank,omitempty"`
+	// LoRA的alpha值,可选
+	LoraAlpha int32 `json:"lora_alpha,omitempty"`
+	// LoRA的dropout率,可选
+	LoraDropout float64 `json:"lora_dropout,omitempty"`
+	// LoRA的目标模块,可选
+	LoraTarget string `json:"lora_target,omitempty"`
+	// 额外的目标模块,可选
+	AdditionalTarget string `json:"additional_target,omitempty"`
+}
+
+// ZeroOptimizationConfig 零优化配置 DeepSpeed使用
+type ZeroOptimizationConfig struct {
+	// 阶段 stage默认为2
+	Stage int32 `json:"stage,omitempty"`
+	// 是否聚合分区
+	AllgatherPartitions bool `json:"allgather_partitions,omitempty"`
+	// 聚合桶大小
+	AllgatherBucketSize float64 `json:"allgather_bucket_size,omitempty"`
+	// 是否重叠通信
+	OverlapComm bool `json:"overlap_comm,omitempty"`
+	// 是否归约分散
+	ReduceScatter bool `json:"reduce_scatter,omitempty"`
+	// 归约桶大小
+	ReduceBucketSize float64 `json:"reduce_bucket_size,omitempty"`
+	// 是否连续梯度
+	ContiguousGradients bool `json:"contiguous_gradients,omitempty"`
+	// 是否轮询梯度
+	RoundRobinGradients bool `json:"round_robin_gradients,omitempty"`
+	// 新增的 offload_optimizer 子结构
+	OffloadOptimizer *OffloadOptimizerConfig `json:"offload_optimizer,omitempty"`
+}
+
+// OffloadOptimizerConfig 表示 offload_optimizer 的配置结构
+type OffloadOptimizerConfig struct {
+	// 设备类型，例如 "cpu"
+	Device string `json:"device,omitempty"`
+	// 是否固定内存
+	PinMemory bool `json:"pin_memory,omitempty"`
+}
+
+// TrainingRuntimeConfig 微调运行时配置结构体
+type TrainingRuntimeConfig struct {
+	// 环境变量,可选
+	Envs map[string]string `json:"envs,omitempty"`
+	// 队列ID,必填
+	QueueID types.UUID `json:"queue_id,omitempty"`
+	// 运行优先级
+	Priority string `json:"priority,omitempty"`
+	// 运行策略 选填
+	Strategy string `json:"strategy,omitempty"`
+	// 使用map存储不同类型的资源节点
+	ResourceGroups map[string]*commonpb.ComputingQuotaItem `json:"resource_groups,omitempty" gorm:"type:json"`
+}
+
+// Value 实现 driver.Valuer 接口，用于将 TrainingRuntimeConfig 序列化为 JSON 存储到数据库
+func (t *TrainingRuntimeConfig) Value() (driver.Value, error) {
+	// 检查是否为空值
+	if len(t.Envs) == 0 &&
+		t.QueueID.String() == "" &&
+		t.Priority == "" &&
+		t.Strategy == "" &&
+		len(t.ResourceGroups) == 0 {
+		return nil, nil
+	}
+	return json.Marshal(t)
+}
+
+// Scan 实现 sql.Scanner 接口，用于从数据库中读取 JSON 并反序列化为 TrainingRuntimeConfig
+func (t *TrainingRuntimeConfig) Scan(value interface{}) error {
+	if value == nil {
+		*t = TrainingRuntimeConfig{}
+		return nil
+	}
+
+	var bytes []byte
+	switch v := value.(type) {
+	case []byte:
+		bytes = v
+	case string:
+		bytes = []byte(v)
+	default:
+		return nil
+	}
+
+	return json.Unmarshal(bytes, t)
+}
+
+// TrainCodeConfig 训练作业所使用的训练脚本和命令
+type TrainCodeConfig struct {
+	// 训练代码的标识符
+	CodeAddress string `json:"code_address,omitempty"`
+	// 启动命令
+	LaunchCmd string `json:"launch_cmd,omitempty"`
+	// 其他自定义参数,以map形式存储
+	ExtraParams map[string]interface{} `json:"extra_params,omitempty"`
+}
+
+// Value 实现 driver.Valuer 接口，用于将 TrainCodeConfig 序列化为 JSON 存储到数据库
+func (t *TrainCodeConfig) Value() (driver.Value, error) {
+	// 检查是否为空值
+	if t.CodeAddress == "" && t.LaunchCmd == "" && len(t.ExtraParams) == 0 {
+		return nil, nil
+	}
+	return json.Marshal(t)
+}
+
+// Scan 实现 sql.Scanner 接口，用于从数据库中读取 JSON 并反序列化为 TrainCodeConfig
+func (t *TrainCodeConfig) Scan(value interface{}) error {
+	if value == nil {
+		*t = TrainCodeConfig{}
+		return nil
+	}
+
+	var bytes []byte
+	switch v := value.(type) {
+	case []byte:
+		bytes = v
+	case string:
+		bytes = []byte(v)
+	default:
+		return nil
+	}
+
+	return json.Unmarshal(bytes, t)
+}
+
+// SchedulingConfig 调度参数配置
+type SchedulingConfig struct {
+	// 调度策略
+	Strategy string `json:"strategy,omitempty"`
+	// 最大重试次数
+	MaxRetries int32 `json:"max_retries,omitempty"`
+	// 超时时间（秒）
+	Timeout int64 `json:"timeout,omitempty"`
+	// 其他自定义调度参数
+	ExtraParams map[string]interface{} `json:"extra_params,omitempty"`
+}
+
+// Value 实现 driver.Valuer 接口，用于将 SchedulingConfig 序列化为 JSON 存储到数据库
+func (s *SchedulingConfig) Value() (driver.Value, error) {
+	// 检查是否为空值
+	if s.Strategy == "" && s.MaxRetries == 0 && s.Timeout == 0 && len(s.ExtraParams) == 0 {
+		return nil, nil
+	}
+	return json.Marshal(s)
+}
+
+// Scan 实现 sql.Scanner 接口，用于从数据库中读取 JSON 并反序列化为 SchedulingConfig
+func (s *SchedulingConfig) Scan(value interface{}) error {
+	if value == nil {
+		*s = SchedulingConfig{}
+		return nil
+	}
+
+	var bytes []byte
+	switch v := value.(type) {
+	case []byte:
+		bytes = v
+	case string:
+		bytes = []byte(v)
+	default:
+		return nil
+	}
+
+	return json.Unmarshal(bytes, s)
+}
+
+// TrainResults 训练结果配置结构体
+type TrainResults struct {
+	// 结果存储位置,必填
+	Location string `json:"location"`
+	// 模型版本信息,训练任务中可选，支持多个模型
+	ModelRevisions []api.ModelRevision `json:"model_revisions,omitempty" gorm:"type:json"`
+	// 数据集版本信息,必填
+	DatasetVersionInfo []api.DatasetVersion `json:"dataset_version_info"      gorm:"type:json" binding:"required"`
+	// RuntimeInfo 运行时信息,必填
+	RuntimeInfo api.RuntimeImage `json:"runtime_info"                               binding:"required"`
+	// 训练生成的yaml
+	Yaml interface{} `json:"yaml"                                       binding:"required"`
+	// TaskJoBID 任务ID, 选填
+	TaskKeyInfo TaskKeyInfo `json:"task_key_info,omitempty"`
+}
+
+// ModelRevision 模型信息 从模型仓库拿到进行填充
+type ModelRevision struct {
+	// 模型的唯一标识符,必填
+	ModelID string `json:"model_id"`
+	// 模型的名称,必填
+	SourceName string `json:"source_name,omitempty"`
+	// 模型的状态,必填
+	State string `json:"state,omitempty"`
+	// 模型的存储地址,必填
+	StoragePath string `json:"storage_path"`
+}
+
+// DatasetVersion 数据集版本信息 从数据集仓库拿到进行填充
+type DatasetVersion struct {
+	// 数据集的唯一标识符,必填
+	DatasetID string `json:"dataset_id"   binding:"required"`
+	// 数据集的存储,必填
+	StoragePath string `json:"storage_path" binding:"required"`
+	// 数据集的版本 必填
+	VersionID string `json:"version_id"   binding:"required"`
+}
+
+// TaskKeyInfo 任务密钥信息
+type TaskKeyInfo struct {
+	ID         string `json:"id"`
+	TaskAPIKey string `json:"task_api_key"`
+}
+
+// RuntimeImage 运行时镜像结构体
+type RuntimeImage struct {
+	// 模型的名称,必填
+	Name string `json:"name"`
+	// 模型的id,必填
+	ID string `json:"ID"`
+	// 模型的镜像,必填
+	Image string `json:"image"`
+	// 模型的launcher,必填
+	Launcher string `json:"launcher"`
+	// 环境变量 非必填
+	Envs map[string]string `json:"envs,omitempty"`
+	// 其他自定义参数,以map形式存储
+	CondaHome string `json:"conda_home,omitempty"`
+	// 其他自定义参数,以map形式存储
+	CondaEnvname string `json:"conda_envname,omitempty"`
+}
+
+// GPUResource GPU资源结构体
+type GPUResource struct {
+	// GPU类型,可选
+	Type string `json:"type,omitempty"`
+	// Name
+	Name string `json:"name,omitempty"`
+	// CoreType
+	CoreType string `json:"core_type,omitempty"`
+	// MemoryType
+	MemoryType string `json:"memory_type,omitempty"`
+	// memory_unit
+	MemoryUnit int32 `json:"memory_unit,omitempty"`
+}
+
+// Value 实现 driver.Valuer 接口，用于将 TrainResults 序列化为 JSON 存储到数据库
+func (t *TrainResults) Value() (driver.Value, error) {
+	if t.Location == "" {
+		return nil, nil
+	}
+	return json.Marshal(t)
+}
+
+// Scan 实现 sql.Scanner 接口，用于从数据库中读取 JSON 并反序列化为 TrainResults
+func (t *TrainResults) Scan(value interface{}) error {
+	if value == nil {
+		*t = TrainResults{}
+		return nil
+	}
+
+	var bytes []byte
+	switch v := value.(type) {
+	case []byte:
+		bytes = v
+	case string:
+		bytes = []byte(v)
+	default:
+		return nil
+	}
+
+	return json.Unmarshal(bytes, t)
 }

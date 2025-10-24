@@ -182,7 +182,7 @@ func TestValidateRuntimeDefinition(t *testing.T) {
 		{
 			name: "complete runtime definition from JSON",
 			rt: &pb.RuntimeDefinition{
-				Name:        "rt25.1-py3.12-cuda",
+				Name:        "rt25.2-py3.12-cuda",
 				DisplayName: "dl-training_rt25.1-py3.12-cuda",
 				Description: "AI运行时25.1, 提供Python 3.12和CUDA12.4环境上的各种常用的机器/深度学习库和框架",
 				RuntimeType: "dl-training",

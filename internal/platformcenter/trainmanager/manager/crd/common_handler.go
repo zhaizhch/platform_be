@@ -6,13 +6,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
-	"strings"
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/config"
+	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/common"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/trainutils"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/trainmanager"
 
 	"go.uber.org/zap"
@@ -42,12 +41,12 @@ func BuildMetadata(req *pb.CreateTrainingsTaskRequest,
 // BuildModelVolumesAndMounts builds model volumes and mounts for multiple models
 func BuildModelVolumesAndMounts(trainDetail *entity.TrainDetailEntity) ([]corev1.Volume, []corev1.VolumeMount, error) {
 	// Pre-allocate slices with known capacity
-	modelVolumes := make([]corev1.Volume, 0, len(trainDetail.TrainResultsConfig.ModelRevisions))
-	modelVolumeMounts := make([]corev1.VolumeMount, 0, len(trainDetail.TrainResultsConfig.ModelRevisions))
+	modelVolumes := make([]corev1.Volume, 0, len(trainDetail.TrainResults.ModelRevisions))
+	modelVolumeMounts := make([]corev1.VolumeMount, 0, len(trainDetail.TrainResults.ModelRevisions))
 
-	// Handle multiple models - iterate through all models in TrainResultsConfig
-	for i, modelRevision := range trainDetail.TrainResultsConfig.ModelRevisions {
-		protocolName, pvcName, subPath, err := trainutils.ParsePVCUri(modelRevision.StoragePath)
+	// Handle multiple models - iterate through all models in TrainResults
+	for i, modelRevision := range trainDetail.TrainResults.ModelRevisions {
+		protocolName, pvcName, subPath, err := util.ParsePVCUri(modelRevision.StoragePath)
 		if err != nil {
 			zap.S().Error("[Kubeflow Template] Failed to parse pvcUri", zap.Error(err))
 			return nil, nil, fmt.Errorf("failed to parse pvcUri: %w", err)
@@ -108,7 +107,7 @@ func BuildModelResultVolumeAndMount(
 		zap.S().Error("[Kubeflow Template] trainDetail is nil")
 		return nil, nil, fmt.Errorf("req is nil")
 	}
-	if trainDetail.TrainResultsConfig.Location == "" {
+	if trainDetail.TrainResults.Location == "" {
 		zap.S().Error("[Kubeflow Template] req.TrainResults.Location is empty")
 		return nil, nil, fmt.Errorf("req.TrainResults.Location is empty")
 	}
@@ -120,7 +119,7 @@ func BuildModelResultVolumeAndMount(
 	var modelStorageVolume corev1.Volume
 	var modelStorageVolumeMount corev1.VolumeMount
 
-	protocolName, _, _, err := trainutils.ParsePVCUri(trainDetail.TrainResultsConfig.ModelRevision.StoragePath)
+	protocolName, _, _, err := util.ParsePVCUri(trainDetail.TrainResults.ModelRevisions[0].StoragePath)
 	if err != nil {
 		zap.S().Error("[Kubeflow Template] Failed to parse pvcUri", zap.Error(err))
 		return nil, nil, fmt.Errorf("failed to parse pvcUri: %w", err)
@@ -131,7 +130,7 @@ func BuildModelResultVolumeAndMount(
 			Name: common.ModelResultVolumeName,
 			VolumeSource: corev1.VolumeSource{
 				HostPath: &corev1.HostPathVolumeSource{
-					Path: root + common.JobOutputPath + trainDetail.TrainResultsConfig.Location,
+					Path: root + common.JobOutputPath + trainDetail.TrainResults.Location,
 					Type: new(corev1.HostPathType),
 				},
 			},
@@ -140,7 +139,7 @@ func BuildModelResultVolumeAndMount(
 
 		modelStorageVolumeMount = corev1.VolumeMount{
 			Name:      common.ModelResultVolumeName,
-			MountPath: common.ModelResultWorkspacePath + trainDetail.TrainResultsConfig.ModelRevision.SourceName,
+			MountPath: common.ModelResultWorkspacePath + trainDetail.TrainResults.ModelRevisions[0].SourceName,
 		}
 	} else {
 		modelStorageVolume = corev1.Volume{
@@ -154,8 +153,8 @@ func BuildModelResultVolumeAndMount(
 
 		modelStorageVolumeMount = corev1.VolumeMount{
 			Name:      common.ModelResultVolumeName,
-			MountPath: common.ModelResultWorkspacePath + trainDetail.TrainResultsConfig.ModelRevision.SourceName,
-			SubPath:   trainDetail.TrainResultsConfig.Location,
+			MountPath: common.ModelResultWorkspacePath + trainDetail.TrainResults.ModelRevisions[0].SourceName,
+			SubPath:   trainDetail.TrainResults.Location,
 			ReadOnly:  false,
 		}
 	}
@@ -174,12 +173,12 @@ func BuildDatasetsVolumeAndMount(jobVolumes *[]corev1.Volume, jobVolumesMounts *
 
 	// Datasets are optional and support multiple datasets
 	// If no datasets provided, return early
-	if len(trainDetail.TrainResultsConfig.DatasetVersionInfo) == 0 {
+	if len(trainDetail.TrainResults.DatasetVersionInfo) == 0 {
 		return jobVolumes, jobVolumesMounts, nil
 	}
 
-	protocolName, pvcName, _, err := trainutils.ParsePVCUri(
-		trainDetail.TrainResultsConfig.DatasetVersionInfo[0].StoragePath,
+	protocolName, pvcName, _, err := util.ParsePVCUri(
+		trainDetail.TrainResults.DatasetVersionInfo[0].StoragePath,
 	)
 	if err != nil {
 		zap.S().Error("[Kubeflow Template] Failed to parse pvcUri", zap.Error(err))
@@ -197,15 +196,15 @@ func BuildDatasetsVolumeAndMount(jobVolumes *[]corev1.Volume, jobVolumesMounts *
 		}
 		*jobVolumes = append(*jobVolumes, datasetVolume)
 
-		for _, dataset := range trainDetail.TrainResultsConfig.DatasetVersionInfo {
-			_, _, subPath, err := trainutils.ParsePVCUri(dataset.StoragePath)
+		for _, dataset := range trainDetail.TrainResults.DatasetVersionInfo {
+			_, _, subPath, err := util.ParsePVCUri(dataset.StoragePath)
 			if err != nil {
 				zap.S().Error("[Kubeflow Template] Failed to parse pvcUri", zap.Error(err))
 				return nil, nil, fmt.Errorf("failed to parse pvcUri: %w", err)
 			}
 			datasetVolumeMount := corev1.VolumeMount{
 				Name:      common.DatasetsVolumeName,
-				MountPath: common.DatasetsWorkspacePath + trainutils.TransToBase62(subPath, 8),
+				MountPath: common.DatasetsWorkspacePath + util.TransToBase62(subPath, 8),
 				SubPath:   subPath,
 				ReadOnly:  true,
 			}
@@ -213,7 +212,7 @@ func BuildDatasetsVolumeAndMount(jobVolumes *[]corev1.Volume, jobVolumesMounts *
 		}
 	} else if protocolName == common.StorageProtocolHostPath {
 		// Handle multiple datasets with HostPath
-		for i, dataset := range trainDetail.TrainResultsConfig.DatasetVersionInfo {
+		for i, dataset := range trainDetail.TrainResults.DatasetVersionInfo {
 			volumeName := fmt.Sprintf("%s-%d", common.DatasetsVolumeName, i)
 
 			datasetVolume := corev1.Volume{
@@ -228,15 +227,15 @@ func BuildDatasetsVolumeAndMount(jobVolumes *[]corev1.Volume, jobVolumesMounts *
 			*datasetVolume.VolumeSource.HostPath.Type = corev1.HostPathDirectoryOrCreate
 			*jobVolumes = append(*jobVolumes, datasetVolume)
 
-			for _, dataset := range trainDetail.TrainResultsConfig.DatasetVersionInfo {
-				_, _, subPath, err := trainutils.ParsePVCUri(dataset.StoragePath)
+			for _, dataset := range trainDetail.TrainResults.DatasetVersionInfo {
+				_, _, subPath, err := util.ParsePVCUri(dataset.StoragePath)
 				if err != nil {
 					zap.S().Error("[Kubeflow Template] Failed to parse pvcUri", zap.Error(err))
 					return nil, nil, fmt.Errorf("failed to parse pvcUri: %w", err)
 				}
 				datasetVolumeMount := corev1.VolumeMount{
 					Name:      volumeName,
-					MountPath: common.DatasetsWorkspacePath + trainutils.TransToBase62(subPath, 8),
+					MountPath: common.DatasetsWorkspacePath + util.TransToBase62(subPath, 8),
 					ReadOnly:  true,
 				}
 				*jobVolumesMounts = append(*jobVolumesMounts, datasetVolumeMount)
@@ -281,13 +280,13 @@ func BuildContainers(jobContainer *corev1.Container, trainDetail *entity.TrainDe
 		zap.S().Error("[Kubeflow Template] req is nil")
 		return fmt.Errorf("req is nil")
 	}
-	if trainDetail.TrainResultsConfig.RuntimeInfo.Image == "" {
+	if trainDetail.TrainResults.RuntimeInfo.Image == "" {
 		zap.S().Error("[Kubeflow Template] req.Image is empty")
 		return fmt.Errorf("req.Image is empty")
 	}
 
-	jobContainer.Image = trainDetail.TrainResultsConfig.RuntimeInfo.Image
-	jobContainer.Command = []string{trainDetail.TrainResultsConfig.RuntimeInfo.Launcher}
+	jobContainer.Image = trainDetail.TrainResults.RuntimeInfo.Image
+	jobContainer.Command = []string{trainDetail.TrainResults.RuntimeInfo.Launcher}
 
 	return nil
 }
@@ -302,7 +301,7 @@ func BuildJobParamsEnvVars(
 	envVars = append(envVars, []corev1.EnvVar{
 		{
 			Name:  "DL_USER_CMD",
-			Value: trainDetail.TrainResultsConfig.RuntimeInfo.Launcher,
+			Value: trainDetail.TrainResults.RuntimeInfo.Launcher,
 		},
 		{
 			Name:  "DL_TRAIN_CODE",
@@ -340,23 +339,6 @@ func BuildConfigEnvVars(trainConfig *config.TrainConfig) []corev1.EnvVar {
 		{
 			Name:  "DL_SI_MNTPATH",
 			Value: trainConfig.Basic.SimNtPath,
-		},
-	}
-}
-
-// BuildRDMAEnvVars 构建RDMA环境变量
-func BuildRDMAEnvVars(
-	trainConfig *config.TrainConfig,
-	trainDetail *entity.TrainDetailEntity,
-) []corev1.EnvVar {
-	return []corev1.EnvVar{
-		{
-			Name:  "NCCL_IB_DISABLE",
-			Value: "0",
-		},
-		{
-			Name:  "NCCL_IB_HCA",
-			Value: trainConfig.RDMA.Devices[fmt.Sprintf("rdma_devices.%s", strings.ToLower(trainDetail.TrainResultsConfig.RuntimeInfo.GPUResource.Name))],
 		},
 	}
 }
@@ -414,15 +396,15 @@ func BuildDLJobParamsWithBase64(
 	// 构建JSON结构
 	params := map[string]any{
 		"pretrain_model": map[string]string{
-			"id":   trainDetail.TrainResultsConfig.ModelRevision.SourceName,
-			"path": common.ModelWorkspacePath + trainDetail.TrainResultsConfig.ModelRevision.SourceName,
+			"id":   trainDetail.TrainResults.ModelRevisions[0].SourceName,
+			"path": common.ModelWorkspacePath + trainDetail.TrainResults.ModelRevisions[0].SourceName,
 		},
 		"datasets": func() map[string]string {
 			datasets := make(map[string]string)
-			for _, dataset := range trainDetail.TrainResultsConfig.DatasetVersionInfo {
-				_, _, datasetSubPath, _ := trainutils.ParsePVCUri(dataset.StoragePath)
+			for _, dataset := range trainDetail.TrainResults.DatasetVersionInfo {
+				_, _, datasetSubPath, _ := util.ParsePVCUri(dataset.StoragePath)
 
-				datasets[trainutils.TransToBase62(datasetSubPath, 8)] = common.DatasetsWorkspacePath + trainutils.TransToBase62(
+				datasets[util.TransToBase62(datasetSubPath, 8)] = common.DatasetsWorkspacePath + util.TransToBase62(
 					datasetSubPath,
 					8,
 				)

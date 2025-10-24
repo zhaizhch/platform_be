@@ -58,6 +58,18 @@ func (m *MockTrainServiceRepo) GetLite(
 	return args.Get(0).(*entity.TrainDetailEntity), args.Error(1)
 }
 
+func (m *MockTrainServiceRepo) BatchGetLite(
+	ctx context.Context,
+	tx *gorm.DB,
+	ids []types.UUID,
+) ([]*entity.TrainDetailEntity, error) {
+	args := m.Called(ctx, tx, ids)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).([]*entity.TrainDetailEntity), args.Error(1)
+}
+
 func (m *MockTrainServiceRepo) List(
 	ctx context.Context,
 	tx *gorm.DB,
@@ -558,77 +570,6 @@ func TestTrainTaskManager_GetTrainMetricsByStep(t *testing.T) {
 	mockMetricsRepo.AssertExpectations(t)
 }
 
-func TestTrainTaskManager_ConvertToPBTrainDetail(t *testing.T) {
-	mockTrainRepo := new(MockTrainServiceRepo)
-	mockMetricsRepo := new(MockMetricsServiceRepo)
-
-	manager := &TrainTaskManager{
-		trainRepo:   mockTrainRepo,
-		metricsRepo: mockMetricsRepo,
-	}
-	_ = manager // Suppress unused variable warning
-
-	// 测试nil输入
-	result := ConvertToPBTrainDetail(nil)
-	assert.Nil(t, result)
-
-	// 测试正常输入
-	beginTime := time.Now()
-	endTime := beginTime.Add(time.Hour)
-
-	detail := &entity.TrainDetailEntity{
-		BaseModelIntID: types.BaseModelIntID{
-			ID:        1,
-			CreatedAt: time.Now(),
-			UpdatedAt: time.Now(),
-		},
-		UserID:                    100,
-		ProjectID:                 types.NewUUID(),
-		OrganizationID:            types.NewUUID(),
-		JobType:                   "finetune",
-		TrainFramework:            "pytorch",
-		Name:                      "test_task",
-		TrainID:                   types.NewUUID(),
-		FineTuneType:              "sft",
-		FineTuneParameterStrategy: "default",
-		Description:               "test description",
-		TrainStatus:               1,
-		TrainMsg:                  "running",
-		BeginTime:                 &beginTime,
-		EndTime:                   &endTime,
-		Model:                     []byte(`{"id":"model1","name":"test_model"}`),
-		TrainDatasets:             []byte(`{"train":{"id":"dataset1","name":"train_dataset"},"validation":null}`),
-		HyperParameters:           []byte(`{"learning_rate":0.001}`),
-		TrainCode:                 []byte(`{"repo":"test_repo","branch":"main"}`),
-		RuntimeConfig:             []byte(`{"queue_id":"queue1","priority":"high"}`),
-		TrainResults:              []byte(`{"model_path":"/path/to/model"}`),
-		Version:                   1,
-	}
-
-	result = ConvertToPBTrainDetail(detail)
-	assert.NotNil(t, result)
-	assert.Equal(t, detail.ID, result.Id)
-	assert.Equal(t, detail.Name, result.Name)
-	assert.Equal(t, detail.TrainID.String(), result.TrainId)
-	assert.Equal(t, detail.ProjectID.String(), result.ProjectId)
-	assert.Equal(t, detail.JobType, result.JobType)
-	assert.Equal(t, detail.TrainFramework, result.TrainFramework)
-	assert.Equal(t, detail.FineTuneType, result.TrainType)
-	assert.Equal(t, detail.Description, result.Description)
-	assert.Equal(t, detail.TrainMsg, result.TrainMsg)
-	assert.Equal(t, detail.BeginTime.String(), result.BeginTime)
-	assert.Equal(t, detail.EndTime.String(), result.EndTime)
-
-	// 验证基础字段
-	assert.NotEmpty(t, result.CreatedAt)
-	assert.NotEmpty(t, result.UpdatedAt)
-	assert.Equal(t, detail.UserID, result.UserId)
-	assert.Equal(t, types.StatusToString(types.State(detail.TrainStatus)), result.TrainStatus)
-
-	// 注意：由于JSON解析可能失败，我们不强制断言这些字段不为nil
-	// 而是验证方法能正常执行且不panic
-}
-
 func TestTrainTaskManager_ConvertToPBTrainList(t *testing.T) {
 	mockTrainRepo := new(MockTrainServiceRepo)
 	mockMetricsRepo := new(MockMetricsServiceRepo)
@@ -640,7 +581,7 @@ func TestTrainTaskManager_ConvertToPBTrainList(t *testing.T) {
 	_ = manager // Suppress unused variable warning
 
 	// 测试nil输入
-	result := ConvertToPBTrainList(nil)
+	result, _, _ := ConvertToPBTrainList(nil)
 	assert.Nil(t, result)
 
 	// 测试正常输入
@@ -655,7 +596,7 @@ func TestTrainTaskManager_ConvertToPBTrainList(t *testing.T) {
 		UserID:                    100,
 		ProjectID:                 types.NewUUID(),
 		OrganizationID:            types.NewUUID(),
-		JobType:                   "finetune",
+		JobType:                   string(common.JobTypeFinetunes),
 		TrainFramework:            "pytorch",
 		Name:                      "test_task",
 		TrainID:                   types.NewUUID(),
@@ -664,12 +605,24 @@ func TestTrainTaskManager_ConvertToPBTrainList(t *testing.T) {
 		TrainStatus:               1,
 		BeginTime:                 &beginTime,
 		EndTime:                   &endTime,
-		Model:                     []byte(`{"id":"model1","name":"test_model"}`),
-		TrainDatasets:             []byte(`{"train":{"id":"dataset1","name":"train_dataset"},"validation":null}`),
-		Version:                   1,
+		Model: api.ResourceIdentifier{
+			ID:   "model1",
+			Name: "test_model",
+		},
+		TrainDatasets: entity.TrainDataset{
+			ValSize: 10,
+		},
+		RuntimeConfig: entity.TrainingRuntimeConfig{
+			QueueID:  types.NewUUID(),
+			Priority: "high",
+		},
+		TrainResults: entity.TrainResults{
+			Location: "/path/to/model",
+		},
+		Version: 1,
 	}
 
-	result = ConvertToPBTrainList(detail)
+	result, _, _ = ConvertToPBTrainList(detail)
 	assert.NotNil(t, result)
 	assert.Equal(t, detail.ID, result.Id)
 	assert.Equal(t, detail.Name, result.Name)
@@ -686,7 +639,5 @@ func TestTrainTaskManager_ConvertToPBTrainList(t *testing.T) {
 	assert.NotEmpty(t, result.CreatedAt)
 	assert.Equal(t, detail.UserID, result.UserId)
 	assert.Equal(t, types.StatusToString(types.State(detail.TrainStatus)), result.TrainStatus)
-
-	// 注意：由于JSON解析可能失败，我们不强制断言这些字段不为nil
-	// 而是验证方法能正常执行且不panic
+	assert.Equal(t, detail.TrainResults.Location, result.Location)
 }
