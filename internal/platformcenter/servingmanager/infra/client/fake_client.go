@@ -69,6 +69,7 @@ type FakeExternalClient struct {
 	GetAcceleratorResourceMetaCalls []GetAcceleratorResourceMetaCall // GetAcceleratorResourceMeta 的调用记录
 	CheckQueueWithParentIDCalls     []CheckQueueWithParentIDCall     // CheckQueueWithParentID 的调用记录
 	StopJobsCalls                   []StopJobsCall                   // StopJobs 的调用记录
+	DeleteJobsCalls                 []DeleteJobsCall                 // DeleteJobs 的调用记录
 	GetNamesByUserIDsCalls          []GetNamesByUserIDsCall          // GetNamesByUserIDs 的调用记录
 	ListJobsCalls                   []ListJobsCall                   // ListJobs 的调用记录
 }
@@ -147,6 +148,13 @@ type CheckQueueWithParentIDCall struct {
 type StopJobsCall struct {
 	Header *common.Header
 	JobReq *pb.StopJobsRequest
+}
+
+// DeleteJobsCall 调用记录结构体定义
+type DeleteJobsCall struct {
+	Header      *common.Header
+	WorkloadIDs []types.UUID
+	Forced      bool
 }
 
 // GetNamesByUserIDsCall 调用记录结构体定义
@@ -389,6 +397,23 @@ func (f *FakeExternalClient) StopJob(
 	})
 
 	return nil
+}
+
+// DeleteJobs 删除任务（Fake 实现）
+func (f *FakeExternalClient) DeleteJobs(
+	_ context.Context,
+	h *common.Header,
+	workloadIDs []types.UUID,
+	forced bool,
+) (*common.BatchResponse, error) {
+	// 记录调用
+	f.DeleteJobsCalls = append(f.DeleteJobsCalls, DeleteJobsCall{
+		Header:      h,
+		WorkloadIDs: workloadIDs,
+		Forced:      forced,
+	})
+
+	return &common.BatchResponse{}, nil
 }
 
 // ListJobs 查询任务列表（Fake 实现）

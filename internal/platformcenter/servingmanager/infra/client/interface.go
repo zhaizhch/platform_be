@@ -176,6 +176,26 @@ type JobManagerClient interface {
 	// StopJob 停止任务并且删除
 	StopJob(ctx context.Context, h *common.Header, jobID *types.UUID, taskID *types.UUID) error
 
+	// DeleteJobs 删除任务
+	//
+	// 通过调用 JobManager 服务删除任务。
+	//
+	// 参数：
+	// - ctx context.Context：上下文，用于传递请求信息和超时控制
+	// - h *common.Header：请求头信息，包含用户身份和组织上下文
+	// - workloadIDs []types.UUID：负载ID列表
+	// - forced bool：是否强制删除
+	//
+	// 返回值：
+	// - *common.BatchResponse：批量操作结果
+	// - error：如果操作失败则返回相应错误
+	DeleteJobs(
+		ctx context.Context,
+		h *common.Header,
+		workloadIDs []types.UUID,
+		forced bool,
+	) (*common.BatchResponse, error)
+
 	// ListJobs 查询任务列表
 	//
 	// 通过调用 JobManager 服务查询任务列表，支持分页和过滤条件。

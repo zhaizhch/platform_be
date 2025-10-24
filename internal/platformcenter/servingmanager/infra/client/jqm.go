@@ -151,7 +151,7 @@ func (c *realExternalClient) SubmitJob(
 	return &jobReq.Task.JobID, nil
 }
 
-// StopJobs 停止任务并且删除
+// StopJobs 停止任务
 //
 // 通过调用 JobManager 服务停止任务，并返回任务ID。
 //
@@ -287,15 +287,10 @@ func (c *realExternalClient) StopJob(
 	taskID *types.UUID,
 ) error {
 	logger := trace.GetLogger(ctx)
-	req := &pb.StopJobsRequest{
-		Header: h,
-		Ids:    []string{jobID.String()},
-	}
-	_ = taskID // 暂时不使用
+	logger.Debugw("[JobManager] stopping job", "job_id", jobID.String(), "task_id", taskID.String())
 
-	logger.Debugw("[JobManager] stopping job", "job_id", jobID.String())
-
-	_, err := c.StopJobs(ctx, req)
+	// 使用force模式， 不用先stop job
+	_, err := c.DeleteJobs(ctx, h, []types.UUID{*taskID}, true)
 	if err != nil {
 		logger.Errorw("[JobManager] failed to stop job", "job_id", jobID.String(), "error", err)
 		return err
@@ -303,6 +298,49 @@ func (c *realExternalClient) StopJob(
 
 	logger.Infow("[JobManager] job stopped successfully", "job_id", jobID.String())
 	return nil
+}
+
+// DeleteJobs 删除任务
+//
+// 通过调用 JobManager 服务删除任务。
+//
+// 参数：
+// - ctx context.Context：上下文，用于传递请求信息和超时控制
+// - h *common.Header：请求头信息，包含用户身份和组织上下文
+// - workloadIDs []types.UUID：负载ID列表
+// - forced bool：是否强制删除
+//
+// 返回值：
+// - error：如果操作失败则返回相应错误
+func (c *realExternalClient) DeleteJobs(
+	ctx context.Context,
+	h *common.Header,
+	workloadIDs []types.UUID,
+	forced bool,
+) (*common.BatchResponse, error) {
+	// 获取JM客户端
+	logger := trace.GetLogger(ctx)
+	jmClient, err := c.getJMClient()
+	if err != nil {
+		logger.Errorw("[JobManager] failed to get JM client for job delete", "error", err)
+		return nil, err
+	}
+
+	// 转换workloadIDs为字符串数组
+	workloadIDStrs := make([]string, len(workloadIDs))
+	for i, id := range workloadIDs {
+		workloadIDStrs[i] = id.String()
+	}
+
+	req := &pb.DeleteJobsRequest{
+		Header:      h,
+		WorkloadIds: workloadIDStrs,
+		Forced:      forced,
+	}
+
+	logger.Debugw("[JobManager] deleting jobs", "workload_ids", workloadIDStrs, "forced", forced)
+
+	return jmClient.DeleteJobs(ctx, req)
 }
 
 // ListJobs 查询任务列表

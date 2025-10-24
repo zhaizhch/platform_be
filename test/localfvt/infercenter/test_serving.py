@@ -596,6 +596,20 @@ class TestServingManager:
         assert status == 200, f"查询在线推理任务失败: {result}"
         assert result.task.state == 1 or result.task.state == 6, f"停止在线推理任务失败: {result}"
 
+        request.job_state = workload_pb2.JobState.DELETED
+        response = pc_client.UpdateJobForTest(request)
+        assert type(response).__name__ == 'Empty', str(response)
+        time.sleep(3)
+        status, _, result = client.get(
+            f"/api/v2/onlineinference/{task_id}",
+            headers=headers
+        )
+        assert status == 200, f"查询在线推理任务失败: {result}"
+        assert result.task.state == 1, f"停止在线推理任务失败: {result}"
+        assert not hasattr(result.task, 'job_id'), f"停止在线推理任务失败: {result}"
+        assert not hasattr(result.task, 'runtime_instance'), f"停止在线推理任务失败: {result}"
+        print(f"停止在线推理任务成功")
+
     @pytest.mark.smoke
     def test_serving_task_publish(self, ctx, platform_auth_headers, precreated_orgs_and_projects, serving_test_task_template):
         """ Serving Task Publish function verify test """
