@@ -166,6 +166,8 @@ INSERT INTO queues (id, project_id, name, creator, description, status) VALUES
 INSERT INTO user_peer_relations (id, user_id, peer_type, peer_id, status) VALUES
 -- 组织1的owner(testuser-1)
 ('123e4567-e89b-12d3-a456-426614174000', 3, 'organization', 'a1b2c3d4-e5f6-4890-abcd-ef1234567890', 'active'),
+-- 添加admin用户(1)到组织1，作为组织管理员
+('123e4567-e89b-12d3-a456-426614174099', 1, 'organization', 'a1b2c3d4-e5f6-4890-abcd-ef1234567890', 'active'),
 -- 组织1的成员 testuser-3 (组织管理员) 到 testuser-5
 ('223e4567-e89b-12d3-a456-426614174001', 5, 'organization', 'a1b2c3d4-e5f6-4890-abcd-ef1234567890', 'active'),
 ('323e4567-e89b-12d3-a456-426614174002', 6, 'organization', 'a1b2c3d4-e5f6-4890-abcd-ef1234567890', 'active'),
@@ -182,12 +184,17 @@ INSERT INTO user_peer_relations (id, user_id, peer_type, peer_id, status) VALUES
 -- 项目关系
 -- 组织1-项目A的owner (testuser-5)
 ('923e4567-e89b-12d3-a456-426614174008', 7, 'project', 'b2c3d4e5-f6a7-4891-bcde-f23456789012', 'active'),
+-- 添加admin用户(1)到项目A，作为项目管理员
+('923e4567-e89b-12d3-a456-426614174099', 1, 'project', 'b2c3d4e5-f6a7-4891-bcde-f23456789012', 'active'),
 -- 组织1-项目A的成员 testuser-3（项目管理员）到 testuser-4
 ('a23e4567-e89b-12d3-a456-426614174009', 5, 'project', 'b2c3d4e5-f6a7-4891-bcde-f23456789012', 'active'),
 ('b23e4567-e89b-12d3-a456-426614174010', 6, 'project', 'b2c3d4e5-f6a7-4891-bcde-f23456789012', 'active'),
+('f23e4567-e89b-12d3-a456-426614174011', 8, 'project', 'b2c3d4e5-f6a7-4891-bcde-f23456789012', 'active'),
 
 -- 组织1-项目B的owner (testuser-6)
 ('c23e4567-e89b-12d3-a456-426614174011', 8, 'project', 'f6a7b8c9-d0e1-4f23-abcd-ef1234567890', 'active'),
+-- admin用户(1)在项目B中
+('c23e4567-e89b-12d3-a456-426614174099', 1, 'project', 'f6a7b8c9-d0e1-4f23-abcd-ef1234567890', 'active'),
 -- 组织1-项目B的成员 testuser-4（项目管理员） 到 testuser-5
 ('d23e4567-e89b-12d3-a456-426614174012', 6, 'project', 'f6a7b8c9-d0e1-4f23-abcd-ef1234567890', 'active'),
 ('e23e4567-e89b-12d3-a456-426614174013', 7, 'project', 'f6a7b8c9-d0e1-4f23-abcd-ef1234567890', 'active'),
@@ -233,6 +240,8 @@ INSERT INTO user_peer_relations (id, user_id, peer_type, peer_id, status) VALUES
 INSERT INTO user_relation_roles (id, user_peer_relation_id, role_id) VALUES
 -- 组织1的owner(testuser-1) -> OrganizationAdmin (3)
 ('123e4567-e89b-12d3-a456-426614175000', '123e4567-e89b-12d3-a456-426614174000', 3),
+-- admin用户(1)在组织1中 -> OrganizationAdmin (3)
+('123e4567-e89b-12d3-a456-426614175099', '123e4567-e89b-12d3-a456-426614174099', 3),
 -- 组织1的成员 testuser-3 (组织管理员) -> OrganizationAdmin (3)
 ('223e4567-e89b-12d3-a456-426614175001', '223e4567-e89b-12d3-a456-426614174001', 3),
 -- 组织1的成员 testuser-5 -> OrganizationNormalUser (4)
@@ -253,10 +262,14 @@ INSERT INTO user_relation_roles (id, user_peer_relation_id, role_id) VALUES
 
 -- 组织1-项目A的owner (testuser-5) -> ProjectAdmin (6)
 ('923e4567-e89b-12d3-a456-426614175008', '923e4567-e89b-12d3-a456-426614174008', 6),
+-- admin用户(1)在项目A中 -> ProjectAdmin (6)
+('923e4567-e89b-12d3-a456-426614175099', '923e4567-e89b-12d3-a456-426614174099', 6),
 -- 组织1-项目A的成员 testuser-3（项目管理员） -> ProjectAdmin (6)
 ('a23e4567-e89b-12d3-a456-426614175009', 'a23e4567-e89b-12d3-a456-426614174009', 6),
 -- 组织1-项目A的成员 testuser-4 -> ProjectNormalUser (7)
 ('b23e4567-e89b-12d3-a456-426614175010', 'b23e4567-e89b-12d3-a456-426614174010', 7),
+-- 组织1-项目A的成员 testuser-8 -> ProjectNormalUser (7)
+('f23e4567-e89b-12d3-a456-426614175011', 'f23e4567-e89b-12d3-a456-426614174011', 7),
 
 -- 组织1-项目B的owner (testuser-6) -> ProjectAdmin (6)
 ('c23e4567-e89b-12d3-a456-426614175011', 'c23e4567-e89b-12d3-a456-426614174011', 6),
@@ -301,4 +314,6 @@ INSERT INTO user_relation_roles (id, user_peer_relation_id, role_id) VALUES
 ('b23e4567-e89b-12d3-a456-426614175029', 'b23e4567-e89b-12d3-a456-426614174026', 10),
 ('b23e4567-e89b-12d3-a456-426614175030', 'b23e4567-e89b-12d3-a456-426614174027', 10),
 -- 组织2-项目B-queue222 (testuser-10 普通用户 -> QueueUser (9))
-('c23e4567-e89b-12d3-a456-426614175031', 'c23e4567-e89b-12d3-a456-426614174028', 9);
+('c23e4567-e89b-12d3-a456-426614175031', 'c23e4567-e89b-12d3-a456-426614174028', 9),
+-- admin用户(1)在项目B中 -> ProjectAdmin (6)
+('c23e4567-e89b-12d3-a456-426614174099', 'c23e4567-e89b-12d3-a456-426614174099', 6);

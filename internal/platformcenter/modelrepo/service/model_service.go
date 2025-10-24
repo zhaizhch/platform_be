@@ -25,7 +25,7 @@ type ModelRepoService struct {
 	// 业务逻辑依赖
 	modelBusiness    business.ModelBusiness
 	revisionBusiness business.ModelRevisionBusiness
-	
+
 	// 外部客户端
 	authClient           clients.AuthClient
 	projectManagerClient clients.ProjectManagerClient

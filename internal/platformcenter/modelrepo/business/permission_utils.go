@@ -20,7 +20,6 @@ const (
 	nilString = "nil"
 )
 
-
 // determineLocation 根据orgID和projectID确定当前请求的Location级别
 func determineLocation(ctx context.Context, orgID, projectID types.UUID) types.Location {
 	// 项目级别：必须有projectID，且orgID也应该存在（项目属于组织）
@@ -46,14 +45,16 @@ func determineLocation(ctx context.Context, orgID, projectID types.UUID) types.L
 //
 // 函数检查原则：
 // 1. 项目级别 (LocationProject)：
-//    - 管理模式：需要同时具备 ViewSharedModel 和 ViewUserModel 权限
-//    - 非管理模式：只需要 ViewSharedModel 权限
+//   - 管理模式：需要同时具备 ViewSharedModel 和 ViewUserModel 权限
+//   - 非管理模式：只需要 ViewSharedModel 权限
+//
 // 2. 组织级别 (LocationOrganization)：
-//    - 管理模式：需要同时具备 ViewSharedModel 和 ViewUserModel 权限
-//    - 非管理模式：只需要 ViewSharedModel 权限
+//   - 管理模式：需要同时具备 ViewSharedModel 和 ViewUserModel 权限
+//   - 非管理模式：只需要 ViewSharedModel 权限
+//
 // 3. 平台级别 (LocationPlatform)：
-//    - 管理模式：需要平台管理员权限 (IsPlatformAdmin)
-//    - 非管理模式：无权限限制
+//   - 管理模式：需要平台管理员权限 (IsPlatformAdmin)
+//   - 非管理模式：无权限限制
 //
 // 参数:
 //   - ctx: 上下文
@@ -79,16 +80,29 @@ func checkListModelPermissionBasedOnLocation(
 		// 项目级别：检查用户在当前项目的权限
 		if inManagementMode {
 			// 管理模式：需要查看项目下的两个权限
-		// 检查ViewSharedModel权限
-		if err := authClient.CheckProjectPermissions(ctx, inManagementMode, userID, &orgID, projectID, domain.PermissionViewSharedModel); err != nil {
-			return err
+			// 检查ViewSharedModel权限
+			if err := authClient.CheckProjectPermissions(ctx, inManagementMode, userID, &orgID, projectID, domain.PermissionViewSharedModel); err != nil {
+				return err
+			}
+			// 检查ViewUserModel权限
+			return authClient.CheckProjectPermissions(
+				ctx,
+				inManagementMode,
+				userID,
+				&orgID,
+				projectID,
+				domain.PermissionViewUserModel,
+			)
 		}
-		// 检查ViewUserModel权限
-		return authClient.CheckProjectPermissions(ctx, inManagementMode, userID, &orgID, projectID, domain.PermissionViewUserModel)
-	} else {
 		// 非管理模式：只查看ViewSharedModel权限
-		return authClient.CheckProjectPermissions(ctx, inManagementMode, userID, &orgID, projectID, domain.PermissionViewSharedModel)
-		}
+		return authClient.CheckProjectPermissions(
+			ctx,
+			inManagementMode,
+			userID,
+			&orgID,
+			projectID,
+			domain.PermissionViewSharedModel,
+		)
 
 	case types.LocationOrganization:
 		// 组织级别：检查用户在当前组织的权限
@@ -99,11 +113,22 @@ func checkListModelPermissionBasedOnLocation(
 				return err
 			}
 			// 检查ViewUserModel权限
-			return authClient.CheckOrganizationPermissions(ctx, inManagementMode, userID, orgID, domain.PermissionViewUserModel)
-		} else {
-			// 非管理模式：只查看ViewSharedModel权限
-			return authClient.CheckOrganizationPermissions(ctx, inManagementMode, userID, orgID, domain.PermissionViewSharedModel)
+			return authClient.CheckOrganizationPermissions(
+				ctx,
+				inManagementMode,
+				userID,
+				orgID,
+				domain.PermissionViewUserModel,
+			)
 		}
+		// 非管理模式：只查看ViewSharedModel权限
+		return authClient.CheckOrganizationPermissions(
+			ctx,
+			inManagementMode,
+			userID,
+			orgID,
+			domain.PermissionViewSharedModel,
+		)
 
 	case types.LocationPlatform:
 		// 平台级别：检查用户的平台权限
@@ -153,7 +178,6 @@ func buildScopeConditions(
 	}
 }
 
-
 // buildProjectScopeConditions 构建项目级别的scope conditions
 func buildProjectScopeConditions(
 	ctx context.Context,
@@ -195,7 +219,6 @@ func buildProjectScopeConditions(
 
 	return result, nil
 }
-
 
 // buildOrganizationScopeConditions 构建组织级别的scope conditions
 func buildOrganizationScopeConditions(
@@ -288,7 +311,6 @@ func buildOrganizationScopeConditions(
 
 	return result, nil
 }
-
 
 // buildPlatformScopeConditions 构建平台级别的scope conditions
 func buildPlatformScopeConditions(
@@ -582,25 +604,6 @@ func getProjectIDsByOrganization(ctx context.Context, db *gorm.DB, orgID types.U
 	return result, nil
 }
 
-// CheckModelPermissionInternal 内部权限检查函数
-// 参数:
-//   - userID: 用户ID
-//   - orgUUID: 组织UUID
-//   - projectUUID: 项目UUID
-//   - permission: 权限类型
-//
-// 返回:
-//   - error: 权限检查失败时的错误信息
-//
-//nolint:gocritic // TODO: 临时禁用权限检查，等GetOrgUnitsUserHasPermission实现后再恢复
-func CheckModelPermissionInternal(userID int64, orgUUID types.UUID, projectUUID types.UUID, permission domain.ModelPermission) error {
-	_ = userID
-	_ = orgUUID
-	_ = projectUUID
-	_ = permission
-	return nil
-}
-
 // CheckModelBelongsTo 检查模型是否属于当前用户
 // 验证模型的组织/项目ID是否与当前用户所属的组织/项目一致
 // 参数:
@@ -632,7 +635,7 @@ func CheckModelBelongsTo(
 	if err := checkOwnerBelonging(modelEntity, currentUserID, inManagementMode); err != nil {
 		return err
 	}
-	
+
 	return nil
 }
 
@@ -641,14 +644,14 @@ func checkOrganizationBelonging(modelEntity *domain.ModelEntity, currentOrgUUID 
 	if modelEntity.OrganizationID == nil {
 		return nil
 	}
-	
+
 	if !currentOrgUUID.IsEmpty() && *modelEntity.OrganizationID != currentOrgUUID {
 		return commonerrors.NewRPCErrorf(
 			codes.PermissionDenied,
 			"model does not belong to your organization",
 		)
 	}
-	
+
 	return nil
 }
 
@@ -657,14 +660,14 @@ func checkProjectBelonging(modelEntity *domain.ModelEntity, currentProjectUUID t
 	if modelEntity.ProjectID == nil {
 		return nil
 	}
-	
+
 	if !currentProjectUUID.IsEmpty() && *modelEntity.ProjectID != currentProjectUUID {
 		return commonerrors.NewRPCErrorf(
 			codes.PermissionDenied,
 			"model does not belong to your project",
 		)
 	}
-	
+
 	return nil
 }
 
@@ -673,12 +676,12 @@ func checkOwnerBelonging(modelEntity *domain.ModelEntity, currentUserID int64, i
 	if modelEntity.OwnerID == nil {
 		return nil
 	}
-	
+
 	// 如果所有者ID与当前用户ID一致，直接通过
 	if currentUserID != 0 && *modelEntity.OwnerID == currentUserID {
 		return nil
 	}
-	
+
 	// 所有者不匹配时的处理
 	if !inManagementMode {
 		// 非管理模式：必须匹配所有者
@@ -687,7 +690,7 @@ func checkOwnerBelonging(modelEntity *domain.ModelEntity, currentUserID int64, i
 			"model does not belong to you",
 		)
 	}
-	
+
 	// 管理模式：允许访问其他用户的模型
 	return nil
 }
@@ -892,6 +895,8 @@ func batchCheckOrganizationModelPermissions(
 //
 // 返回:
 //   - error: 权限检查失败时的错误信息
+//
+//nolint:funlen // 函数包含复杂的权限检查逻辑，需要处理多种模型类型和权限场景
 func checkModelAccessPermission(
 	ctx context.Context,
 	modelEntity *domain.ModelEntity,
@@ -965,15 +970,15 @@ func checkModelAccessPermission(
 
 		// 管理模式：检查是否有view user model permission
 		if !currentProjectUUID.IsEmpty() {
-		// 优先检查项目权限
-		return authClient.CheckProjectPermissions(
-			ctx,
-			inManagementMode,
-			userID,
-			&currentOrgUUID,
-			currentProjectUUID,
-			domain.PermissionViewUserModel,
-		)
+			// 优先检查项目权限
+			return authClient.CheckProjectPermissions(
+				ctx,
+				inManagementMode,
+				userID,
+				&currentOrgUUID,
+				currentProjectUUID,
+				domain.PermissionViewUserModel,
+			)
 		} else if !currentOrgUUID.IsEmpty() {
 			// 如果没有项目，检查组织权限
 			return authClient.CheckOrganizationPermissions(
@@ -983,25 +988,23 @@ func checkModelAccessPermission(
 				currentOrgUUID,
 				domain.PermissionViewUserModel,
 			)
-		} else {
-			// 如果既没有项目也没有组织，使用平台级权限检查
-			isAdminUser, err := authClient.IsPlatformAdmin(ctx, userID)
-			if err != nil {
-				return commonerrors.NewRPCErrorf(
-					codes.UnknownInternalError,
-					"failed to check platform admin permission: %v",
-					err,
-				)
-			}
-			if !isAdminUser {
-				return commonerrors.NewRPCErrorf(
-					codes.PermissionDenied,
-					"platform admin permission required to view user model",
-				)
-			}
-			return nil
 		}
-		
+		// 如果既没有项目也没有组织，使用平台级权限检查
+		isAdminUser, err := authClient.IsPlatformAdmin(ctx, userID)
+		if err != nil {
+			return commonerrors.NewRPCErrorf(
+				codes.UnknownInternalError,
+				"failed to check platform admin permission: %v",
+				err,
+			)
+		}
+		if !isAdminUser {
+			return commonerrors.NewRPCErrorf(
+				codes.PermissionDenied,
+				"platform admin permission required to view user model",
+			)
+		}
+		return nil
 
 	default:
 		return commonerrors.NewRPCErrorf(
@@ -1129,6 +1132,8 @@ func checkModelUpdatePermission(
 //
 // 返回:
 //   - error: 权限检查失败时的错误信息
+//
+//nolint:gocyclo,funlen // 函数包含复杂的权限检查逻辑，需要处理多种模型类型和权限场景
 func checkModelDeletePermission(
 	ctx context.Context,
 	modelEntity *domain.ModelEntity,
@@ -1216,15 +1221,15 @@ func checkModelDeletePermission(
 
 		// 管理模式：检查是否有delete user model permission
 		if !currentProjectUUID.IsEmpty() {
-		// 优先检查项目权限
-		return authClient.CheckProjectPermissions(
-			ctx,
-			inManagementMode,
-			userID,
-			&currentOrgUUID,
-			currentProjectUUID,
-			domain.PermissionDeleteUserModel,
-		)
+			// 优先检查项目权限
+			return authClient.CheckProjectPermissions(
+				ctx,
+				inManagementMode,
+				userID,
+				&currentOrgUUID,
+				currentProjectUUID,
+				domain.PermissionDeleteUserModel,
+			)
 		} else if !currentOrgUUID.IsEmpty() {
 			// 如果没有项目，检查组织权限
 			return authClient.CheckOrganizationPermissions(
@@ -1234,24 +1239,23 @@ func checkModelDeletePermission(
 				currentOrgUUID,
 				domain.PermissionDeleteUserModel,
 			)
-		} else {
-			// 如果既没有项目也没有组织，使用平台级权限检查
-			isAdminUser, err := authClient.IsPlatformAdmin(ctx, userID)
-			if err != nil {
-				return commonerrors.NewRPCErrorf(
-					codes.UnknownInternalError,
-					"failed to check platform admin permission: %v",
-					err,
-				)
-			}
-			if !isAdminUser {
-				return commonerrors.NewRPCErrorf(
-					codes.PermissionDenied,
-					"platform admin permission required to delete user model",
-				)
-			}
-			return nil
 		}
+		// 如果既没有项目也没有组织，使用平台级权限检查
+		isAdminUser, err := authClient.IsPlatformAdmin(ctx, userID)
+		if err != nil {
+			return commonerrors.NewRPCErrorf(
+				codes.UnknownInternalError,
+				"failed to check platform admin permission: %v",
+				err,
+			)
+		}
+		if !isAdminUser {
+			return commonerrors.NewRPCErrorf(
+				codes.PermissionDenied,
+				"platform admin permission required to delete user model",
+			)
+		}
+		return nil
 
 	default:
 		return commonerrors.NewRPCErrorf(
@@ -1266,7 +1270,7 @@ func checkModelDeletePermission(
 // 根据目标分享范围和源模型类型进行权限检查
 // 参数:
 //   - ctx: 上下文
-//   - targetShareScope: 目标分享范围 
+//   - targetShareScope: 目标分享范围
 //   - targetScopeID: 目标范围ID（组织ID或项目ID）
 //   - userID: 当前用户ID
 
@@ -1282,7 +1286,7 @@ func checkModelShareToRegionPermission(
 	authClient clients.AuthClient,
 ) error {
 	switch targetShareScope {
-	case "public":		
+	case "public":
 		// 检查平台管理员权限
 		isAdminUser, err := authClient.IsPlatformAdmin(ctx, userID)
 		if err != nil {
@@ -1337,7 +1341,6 @@ func checkModelShareToRegionPermission(
 				parseErr,
 			)
 		}
-		
 
 		return authClient.CheckProjectPermissions(
 			ctx,

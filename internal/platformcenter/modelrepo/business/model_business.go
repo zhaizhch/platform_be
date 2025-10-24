@@ -142,7 +142,7 @@ func (b *modelBusiness) CreateModel(
 	}
 
 	// 创建逻辑会保证只创建私人模型，私人模型的创建不需额外检查权限
-	
+
 	var response *api.CreateModelResponse
 
 	// 3: 在事务中执行所有创建操作，确保原子性
@@ -569,7 +569,7 @@ func (b *modelBusiness) GetModel(ctx context.Context, req *api.GetModelRequest) 
 	}
 	userID, currentOrgUUID, currentProjectUUID, traceID := types.GetHeaderInfo(header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-	
+
 	// 获取管理模式标志
 	inManagementMode := false
 	if header.Context != nil {
@@ -620,7 +620,6 @@ func (b *modelBusiness) GetModel(ctx context.Context, req *api.GetModelRequest) 
 		if err := checkModelAccessPermission(ctx, entity, userID, currentOrgUUID, currentProjectUUID, inManagementMode, b.authClient); err != nil {
 			return err
 		}
-
 
 		// 将Domain实体转换为API响应
 		apiModel, mapperErr := b.modelMapper.ToAPI(ctx, entity)
@@ -795,11 +794,8 @@ func (b *modelBusiness) UpdateModel(ctx context.Context, req *api.UpdateModelReq
 		}
 		userID, currentOrgUUID, currentProjectUUID, _ := types.GetHeaderInfo(header)
 		inManagementMode := false
-		if header.Context != nil { // TODO: 这里需要修改为从header中获取inManagementMode
-			inManagementMode = header.Context.InManagementMode
-			trace.GetLogger(ctx).Infof("inManagementMode: %v", inManagementMode)
+		if header.Context != nil {
 			inManagementMode = header.Context.GetInManagementMode()
-			trace.GetLogger(ctx).Infof("header.Context.GetInManagementMode(): %v", header.Context.GetInManagementMode())
 		}
 
 		// 验证模型属于当前组织或项目或个人
@@ -953,13 +949,13 @@ func (b *modelBusiness) deleteModelInTransaction(ctx context.Context, tx *gorm.D
 		return commonerrors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
 	}
 	userID, currentOrgUUID, currentProjectUUID, _ := types.GetHeaderInfo(header)
-	
+
 	// 获取管理模式标志
 	inManagementMode := false
 	if header.Context != nil {
 		inManagementMode = header.Context.GetInManagementMode()
 	}
-	
+
 	if err := CheckModelBelongsTo(existingEntity, userID, currentOrgUUID, currentProjectUUID, inManagementMode); err != nil {
 		return err
 	}
@@ -1022,7 +1018,7 @@ func (b *modelBusiness) ListModels(ctx context.Context, req *api.ListModelsReque
 	userID, orgUUID, projectUUID, _ := types.GetHeaderInfo(header)
 	inManagementMode := false
 	if header.Context != nil {
-		inManagementMode = header.Context.InManagementMode
+		inManagementMode = header.Context.GetInManagementMode()
 	}
 
 	// 确定当前请求的Location级别
@@ -1049,7 +1045,16 @@ func (b *modelBusiness) ListModels(ctx context.Context, req *api.ListModelsReque
 	}
 
 	// 第二步：根据权限检查结果构建scope conditions
-	scopeConditions, err := buildScopeConditions(ctx, location, inManagementMode, userID, orgUUID, projectUUID, b.db, b.authClient)
+	scopeConditions, err := buildScopeConditions(
+		ctx,
+		location,
+		inManagementMode,
+		userID,
+		orgUUID,
+		projectUUID,
+		b.db,
+		b.authClient,
+	)
 	if err != nil {
 		return nil, commonerrors.NewRPCErrorf(
 			codes.ModelRepoModelListFailed,
@@ -2042,7 +2047,7 @@ func (b *modelBusiness) SetModelRecommend(ctx context.Context, req *api.SetModel
 		userID, currentOrgUUID, currentProjectUUID, _ := types.GetHeaderInfo(header)
 		inManagementMode := false
 		if header.Context != nil {
-			inManagementMode = header.Context.InManagementMode
+			inManagementMode = header.Context.GetInManagementMode()
 		}
 
 		// 验证模型属于当前组织或项目或个人
@@ -2112,7 +2117,7 @@ func (b *modelBusiness) GetModelStatistics(
 	userID, orgUUID, projectUUID, _ := types.GetHeaderInfo(header)
 	inManagementMode := false
 	if header.Context != nil {
-		inManagementMode = header.Context.InManagementMode
+		inManagementMode = header.Context.GetInManagementMode()
 	}
 
 	// 确定当前请求的Location级别

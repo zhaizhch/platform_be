@@ -606,132 +606,6 @@ type UserContext struct {
 	OwnerID        string          // 资源所有者ID
 }
 
-// // ParseUserContextFromHeader 从 header 中解析用户上下文信息
-// // 这是 service 层的通用函数，用于从请求头中提取用户身份和组织信息
-// //
-// // 功能：
-// // 1. 从 header 中提取 user id、organization id、project id
-// // 2. 验证 ID 格式的有效性
-// // 3. 根据解析结果设置 owner type 和 owner id
-// //
-// // 参数：
-// // - header *common.Header: 请求头信息
-// //
-// // 返回值：
-// // - *UserContext: 解析出的用户上下文信息
-// // - error: 解析失败时的错误信息
-// func ParseUserContextFromHeader(header *common.Header) (*UserContext, error) {
-// 	if header == nil {
-// 		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "header is required")
-// 	}
-
-// 	userContext := &UserContext{}
-
-// 	// 解析用户ID
-// 	if err := parseUserID(header, userContext); err != nil {
-// 		return nil, err
-// 	}
-
-// 	// 解析组织ID和项目ID（可能为空）
-// 	if err := parseContextIDs(header, userContext); err != nil {
-// 		return nil, err
-// 	}
-
-// 	// 设置 owner type 和 owner id
-// 	userContext.OwnerType, userContext.OwnerID = determineOwnerTypeAndID(
-// 		userContext.UserID,
-// 		userContext.OrganizationID,
-// 		userContext.ProjectID,
-// 	)
-
-// 	return userContext, nil
-// }
-
-// parseUserID 解析用户ID
-func parseUserID(header *common.Header, userContext *UserContext) error {
-	if header.User == nil || header.User.Id == 0 {
-		return errors.NewRPCErrorf(codes.InvalidArguments, "user information is required in header")
-	}
-	userContext.UserID = header.User.Id
-	return nil
-}
-
-// parseContextIDs 解析组织ID和项目ID
-func parseContextIDs(header *common.Header, userContext *UserContext) error {
-	if header.Context == nil {
-		return nil
-	}
-
-	// 解析组织ID
-	if err := parseOrganizationID(header.Context, userContext); err != nil {
-		return err
-	}
-
-	// 解析项目ID
-	return parseProjectID(header.Context, userContext)
-}
-
-// parseOrganizationID 解析组织ID
-func parseOrganizationID(context *common.Context, userContext *UserContext) error {
-	if orgIDStr := context.OrganizationId; orgIDStr != "" {
-		orgID, err := types.ParseUUID(orgIDStr)
-		if err != nil {
-			return errors.NewRPCErrorf(
-				codes.InvalidArguments,
-				"invalid organization ID format: %v", err)
-		}
-		userContext.OrganizationID = orgID
-	}
-	return nil
-}
-
-// parseProjectID 解析项目ID
-func parseProjectID(context *common.Context, userContext *UserContext) error {
-	if projectIDStr := context.ProjectId; projectIDStr != "" {
-		projectID, err := types.ParseUUID(projectIDStr)
-		if err != nil {
-			return errors.NewRPCErrorf(
-				codes.InvalidArguments,
-				"invalid project ID format: %v", err)
-		}
-		userContext.ProjectID = projectID
-	}
-	return nil
-}
-
-// determineOwnerTypeAndID 根据用户信息确定资源所有者类型和ID
-//
-// 优先级规则：
-// 1. 如果有 project id，则为项目级资源 (PROJECT)
-// 2. 如果只有 organization id，则为组织级资源 (ORGANIZATION)
-// 3. 如果都没有，则为个人资源 (PERSONAL)
-//
-// 参数：
-// - userID int64: 用户ID
-// - organizationID types.UUID: 组织ID，可能为空
-// - projectID types.UUID: 项目ID，可能为空
-//
-// 返回值：
-// - types.OwnerType: 资源所有者类型
-// - string: 资源所有者ID
-func determineOwnerTypeAndID(
-	userID int64,
-	organizationID, projectID types.UUID,
-) (ownershipType types.OwnerType, ownerShipID string) {
-	// 如果有项目ID，则为项目级资源
-	if !projectID.IsEmpty() {
-		return types.OwnerTypeProject, projectID.String()
-	}
-
-	// 如果只有组织ID，则为组织级资源
-	if !organizationID.IsEmpty() {
-		return types.OwnerTypeOrganization, organizationID.String()
-	}
-
-	// 否则为个人资源
-	return types.OwnerTypeUser, fmt.Sprintf("%d", userID)
-}
-
 // checkUserMembership 检查用户成员关系
 // 这是一个通用的内部工具函数，用于检查用户是否加入了相应的组织和项目
 //
@@ -744,7 +618,11 @@ func determineOwnerTypeAndID(
 //
 // 返回:
 //   - error: 如果检查失败，返回相应的错误；否则返回nil
-func (s *ModelRepoService) checkUserMembership(userID int64, orgUUID, projectUUID types.UUID, requireOrg, requireProject bool) error {
+func (s *ModelRepoService) checkUserMembership(
+	userID int64,
+	orgUUID, projectUUID types.UUID,
+	requireOrg, requireProject bool,
+) error {
 	// 检查 userID 不可为空
 	if userID <= 0 {
 		return errors.NewRPCErrorf(codes.InvalidArguments, "userID cannot be empty")
@@ -763,7 +641,12 @@ func (s *ModelRepoService) checkUserMembership(userID int64, orgUUID, projectUUI
 			return errors.NewRPCErrorf(codes.PermissionDenied, "failed to check organization membership: %v", err)
 		}
 		if !isOrgMember {
-			return errors.NewRPCErrorf(codes.PermissionDenied, "user %d is not a member of organization %s", userID, orgUUID.String())
+			return errors.NewRPCErrorf(
+				codes.PermissionDenied,
+				"user %d is not a member of organization %s",
+				userID,
+				orgUUID.String(),
+			)
 		}
 	}
 
@@ -780,7 +663,12 @@ func (s *ModelRepoService) checkUserMembership(userID int64, orgUUID, projectUUI
 			return errors.NewRPCErrorf(codes.PermissionDenied, "failed to check project membership: %v", err)
 		}
 		if !isProjectMember {
-			return errors.NewRPCErrorf(codes.PermissionDenied, "user %d is not a member of project %s", userID, projectUUID.String())
+			return errors.NewRPCErrorf(
+				codes.PermissionDenied,
+				"user %d is not a member of project %s",
+				userID,
+				projectUUID.String(),
+			)
 		}
 	}
 
@@ -798,7 +686,11 @@ func (s *ModelRepoService) checkUserMembership(userID int64, orgUUID, projectUUI
 //
 // 返回:
 //   - error: 如果组织单元不活跃或检查失败，返回相应错误
-func checkOrgUnitActive(ctx context.Context, pmClient clients.ProjectManagerClient, orgUUID, projectUUID types.UUID) error {
+func checkOrgUnitActive(
+	ctx context.Context,
+	pmClient clients.ProjectManagerClient,
+	orgUUID, projectUUID types.UUID,
+) error {
 	// 如果项目ID存在，优先检查项目状态（项目状态会递归检查其父组织）
 	if !projectUUID.IsEmpty() {
 		pass, err := pmClient.CheckProjectActive(ctx, projectUUID)

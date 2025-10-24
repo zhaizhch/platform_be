@@ -767,8 +767,6 @@ func (s *ModelRepoService) validateDeleteWithScopeRequest(req *common.DeleteWith
 	return nil
 }
 
-
-
 // buildDeleteWithScopeParams 构建删除参数
 func (s *ModelRepoService) buildDeleteWithScopeParams(
 	ctx context.Context,
@@ -915,14 +913,19 @@ func (s *ModelRepoService) checkGetModelStatisticsPermissions(userID int64, orgU
 
 // checkBatchGetModelUnitWithIDsPermissions 检查 BatchGetModelUnitWithIDs 权限
 // BatchGetModelUnitWithIDs 允许 orgUUID 和 projectUUID 为空
-func (s *ModelRepoService) checkBatchGetModelUnitWithIDsPermissions(userID int64, orgUUID, projectUUID types.UUID) error {
+func (s *ModelRepoService) checkBatchGetModelUnitWithIDsPermissions(
+	userID int64,
+	orgUUID, projectUUID types.UUID,
+) error {
 	return s.checkUserMembership(userID, orgUUID, projectUUID, false, false)
 }
 
 // checkDeleteWithScopePermissions 检查 DeleteWithScope 权限
 // DeleteWithScope 通过 Service key 访问，不关心 orgUUID 和 projectUUID 是否为空
+//
+//nolint:unparam // TODO: 完成service key的权限校验
 func (s *ModelRepoService) checkDeleteWithScopePermissions(ctx context.Context) error {
-	_ = ctx // 暂时未使用，待实现权限校验逻辑
+	_ = ctx // 暂时未使用，待实现权限校验逻辑ß
 	// TODO: 完成service key的权限校验
 	trace.GetLogger(ctx).Infof("checkDeleteWithScopePermissions: TODO - implement service key permission check")
 	return nil

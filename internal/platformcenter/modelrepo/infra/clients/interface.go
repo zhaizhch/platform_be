@@ -125,7 +125,12 @@ type AuthClient interface {
 	// 返回:
 	//   - []*apipm.OrgUnit: 组织单元列表
 	//   - error: 错误信息，如果成功则为nil
-	GetOrgUnitsUserHasPermission(ctx context.Context, userID int64, permissionID int64, inManagementMode bool) ([]*apipm.OrgUnit, error)
+	GetOrgUnitsUserHasPermission(
+		ctx context.Context,
+		userID int64,
+		permissionID int64,
+		inManagementMode bool,
+	) ([]*apipm.OrgUnit, error)
 
 	// IsProjectMember 检查用户是否是项目成员
 	// 参数:
@@ -146,7 +151,7 @@ type AuthClient interface {
 	//   - bool: 是否是组织成员
 	//   - error: 错误信息，如果成功则为nil
 	IsOrganizationMember(userID int64, organizationID types.UUID, failOnNonActive bool) (bool, error)
-	
+
 	// GetUserOrganizationsWithPermission 获取用户有指定权限的组织列表
 	// 参数:
 	//   - ctx: 上下文
@@ -155,7 +160,11 @@ type AuthClient interface {
 	// 返回:
 	//   - []types.UUID: 组织UUID列表
 	//   - error: 错误信息，如果成功则为nil
-	GetUserOrganizationsWithPermission(ctx context.Context, userID int64, permission domain.ModelPermission) ([]types.UUID, error)
+	GetUserOrganizationsWithPermission(
+		ctx context.Context,
+		userID int64,
+		permission domain.ModelPermission,
+	) ([]types.UUID, error)
 
 	// GetUserProjectsWithPermission 获取用户有指定权限的项目列表
 	// 参数:
@@ -165,7 +174,11 @@ type AuthClient interface {
 	// 返回:
 	//   - []types.UUID: 项目UUID列表
 	//   - error: 错误信息，如果成功则为nil
-	GetUserProjectsWithPermission(ctx context.Context, userID int64, permission domain.ModelPermission) ([]types.UUID, error)
+	GetUserProjectsWithPermission(
+		ctx context.Context,
+		userID int64,
+		permission domain.ModelPermission,
+	) ([]types.UUID, error)
 
 	// GetUserAccessibleProjects 获取用户可访问的项目列表
 	// 这是一个快速接口，固定使用 PermissionViewProjectMeta 权限
@@ -207,7 +220,14 @@ type AuthClient interface {
 	//   - permission: 权限类型
 	// 返回:
 	//   - error: 错误信息，如果成功则为nil
-	CheckProjectPermissions(ctx context.Context, inManagementMode bool, userID int64, orgID *types.UUID, projectID types.UUID, permission domain.ModelPermission) error
+	CheckProjectPermissions(
+		ctx context.Context,
+		inManagementMode bool,
+		userID int64,
+		orgID *types.UUID,
+		projectID types.UUID,
+		permission domain.ModelPermission,
+	) error
 
 	// CheckOrganizationPermissions 检查组织级别的权限
 	// 参数:
@@ -218,7 +238,13 @@ type AuthClient interface {
 	//   - permission: 权限类型
 	// 返回:
 	//   - error: 错误信息，如果成功则为nil
-	CheckOrganizationPermissions(ctx context.Context, inManagementMode bool, userID int64, orgID types.UUID, permission domain.ModelPermission) error
+	CheckOrganizationPermissions(
+		ctx context.Context,
+		inManagementMode bool,
+		userID int64,
+		orgID types.UUID,
+		permission domain.ModelPermission,
+	) error
 
 	// // CheckPlatformPermissions 检查平台级别的权限
 	// // 参数:

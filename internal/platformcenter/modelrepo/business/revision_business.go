@@ -85,11 +85,8 @@ func (b *modelRevisionBusiness) CreateModelRevision(
 	}
 	userID, currentOrgUUID, currentProjectUUID, _ := types.GetHeaderInfo(header)
 	inManagementMode := false
-	if header.Context != nil { // TODO: 这里需要修改为从header中获取inManagementMode
-		inManagementMode = header.Context.InManagementMode
-		trace.GetLogger(ctx).Infof("inManagementMode: %v", inManagementMode)
+	if header.Context != nil {
 		inManagementMode = header.Context.GetInManagementMode()
-		trace.GetLogger(ctx).Infof("header.Context.GetInManagementMode(): %v", header.Context.GetInManagementMode())
 	}
 
 	// 解析模型UUID
@@ -323,10 +320,7 @@ func (b *modelRevisionBusiness) GetModelRevision(
 	userID, currentOrgUUID, currentProjectUUID, _ := types.GetHeaderInfo(header)
 	inManagementMode := false
 	if header.Context != nil { // TODO: 这里需要修改为从header中获取inManagementMode
-		inManagementMode = header.Context.InManagementMode
-		trace.GetLogger(ctx).Infof("inManagementMode: %v", inManagementMode)
 		inManagementMode = header.Context.GetInManagementMode()
-		trace.GetLogger(ctx).Infof("header.Context.GetInManagementMode(): %v", header.Context.GetInManagementMode())
 	}
 
 	// 解析UUID
@@ -419,11 +413,8 @@ func (b *modelRevisionBusiness) ListModelRevisions(
 	}
 	userID, currentOrgUUID, currentProjectUUID, _ := types.GetHeaderInfo(header)
 	inManagementMode := false
-	if header.Context != nil { // TODO: 这里需要修改为从header中获取inManagementMode
-		inManagementMode = header.Context.InManagementMode
-		trace.GetLogger(ctx).Infof("inManagementMode: %v", inManagementMode)
+	if header.Context != nil {
 		inManagementMode = header.Context.GetInManagementMode()
-		trace.GetLogger(ctx).Infof("header.Context.GetInManagementMode(): %v", header.Context.GetInManagementMode())
 	}
 
 	// 转换分页参数
@@ -500,10 +491,7 @@ func (b *modelRevisionBusiness) DeleteModelRevision(ctx context.Context, id stri
 	userID, currentOrgUUID, currentProjectUUID, _ := types.GetHeaderInfo(header)
 	inManagementMode := false
 	if header.Context != nil { // TODO: 这里需要修改为从header中获取inManagementMode
-		inManagementMode = header.Context.InManagementMode
-		trace.GetLogger(ctx).Infof("inManagementMode: %v", inManagementMode)
 		inManagementMode = header.Context.GetInManagementMode()
-		trace.GetLogger(ctx).Infof("header.Context.GetInManagementMode(): %v", header.Context.GetInManagementMode())
 	}
 
 	// 解析UUID
@@ -795,10 +783,7 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 	userID, currentOrgUUID, currentProjectUUID, _ := types.GetHeaderInfo(header)
 	inManagementMode := false
 	if header.Context != nil { // TODO: 这里需要修改为从header中获取inManagementMode
-		inManagementMode = header.Context.InManagementMode
-		trace.GetLogger(ctx).Infof("inManagementMode: %v", inManagementMode)
 		inManagementMode = header.Context.GetInManagementMode()
-		trace.GetLogger(ctx).Infof("header.Context.GetInManagementMode(): %v", header.Context.GetInManagementMode())
 	}
 
 	// 验证分享范围
@@ -1227,13 +1212,22 @@ func (b *modelRevisionBusiness) RedownloadRevision(ctx context.Context, req *api
 
 	// 检查版本状态
 	if entity.State == string(types.RevisionStateAvailable) {
-		return errors.NewRPCErrorf(codes.ModelRepoRevisionStateInvalid, "revision is already available, cannot redownload revision")
+		return errors.NewRPCErrorf(
+			codes.ModelRepoRevisionStateInvalid,
+			"revision is already available, cannot redownload revision",
+		)
 	}
 	if entity.State == string(types.RevisionStateImporting) {
-		return errors.NewRPCErrorf(codes.ModelRepoRevisionStateInvalid, "revision is currently importing, cannot redownload revision")
+		return errors.NewRPCErrorf(
+			codes.ModelRepoRevisionStateInvalid,
+			"revision is currently importing, cannot redownload revision",
+		)
 	}
 	if entity.State == string(types.RevisionStateDeleting) {
-		return errors.NewRPCErrorf(codes.ModelRepoRevisionStateInvalid, "revision is currently being deleted, cannot redownload revision")
+		return errors.NewRPCErrorf(
+			codes.ModelRepoRevisionStateInvalid,
+			"revision is currently being deleted, cannot redownload revision",
+		)
 	}
 
 	// 获取用户信息和管理模式
@@ -1244,7 +1238,7 @@ func (b *modelRevisionBusiness) RedownloadRevision(ctx context.Context, req *api
 	userID, currentOrgUUID, currentProjectUUID, _ := types.GetHeaderInfo(header)
 	inManagementMode := false
 	if header.Context != nil {
-		inManagementMode = header.Context.InManagementMode
+		inManagementMode = header.Context.GetInManagementMode()
 	}
 
 	// 获取模型信息以进行权限检查
@@ -1536,7 +1530,7 @@ func (b *modelRevisionBusiness) UpdateModelRevisionReadme(
 	userID, currentOrgUUID, currentProjectUUID, _ := types.GetHeaderInfo(header)
 	inManagementMode := false
 	if header.Context != nil {
-		inManagementMode = header.Context.InManagementMode
+		inManagementMode = header.Context.GetInManagementMode()
 	}
 
 	// 获取现有的模型版本
@@ -1899,7 +1893,8 @@ func (b *modelRevisionBusiness) validateShareScopeRules(
 		return errors.NewRPCErrorf(
 			codes.ModelRepoRevisionShareDirectionInvalid,
 			"invalid share direction: cannot share from %s to %s. Only sharing to same or larger scopes is allowed, and target scope ID must be different from source",
-			sourceScope, targetScope,
+			sourceScope,
+			targetScope,
 		)
 	}
 
@@ -1942,7 +1937,11 @@ func (b *modelRevisionBusiness) determineTargetShareScope(shareScope string) str
 // 可以往平级或更大范围分享，但不能往更小范围分享
 // 如果平级，目标区域ID不能与原模型的ID相同
 // 注意：平台级模型不能被共享，用户级不会作为目标
-func (b *modelRevisionBusiness) isValidShareDirection(sourceScope, targetScope string, sourceModel *domain.ModelEntity, targetScopeID *string) bool {
+func (b *modelRevisionBusiness) isValidShareDirection(
+	sourceScope, targetScope string,
+	sourceModel *domain.ModelEntity,
+	targetScopeID *string,
+) bool {
 	// 定义分享范围层级（数字越大，范围越大）
 	// 用户级别只能作为源，不能作为目标
 	scopeLevels := map[string]int{
@@ -1969,12 +1968,16 @@ func (b *modelRevisionBusiness) isValidShareDirection(sourceScope, targetScope s
 	}
 
 	// 否则，目标范围必须大于源范围
-    return targetLevel > sourceLevel
+	return targetLevel > sourceLevel
 }
 
 // isDifferentScopeID 检查目标区域ID是否与原模型ID不同
 // 用于平级分享时的ID比较
-func (b *modelRevisionBusiness) isDifferentScopeID(sourceModel *domain.ModelEntity, targetScope string, targetScopeID *string) bool {
+func (b *modelRevisionBusiness) isDifferentScopeID(
+	sourceModel *domain.ModelEntity,
+	targetScope string,
+	targetScopeID *string,
+) bool {
 	if targetScopeID == nil {
 		return true // 如果没有目标ID，认为不同
 	}

@@ -628,7 +628,7 @@ func (m *ModelMapper) setHeaderInfo(entity *domain.ModelEntity, header *common.H
 
 	// 设置 OwnerType
 	ownerType := m.determineOwnerTypeAndID(orgID, projectID, header.GetUser().GetId())
-	
+
 	// 创建模型时只允许私人模型
 	if isCreateModel {
 		// 验证是否具备创建私人模型的所有条件
@@ -650,11 +650,11 @@ func (m *ModelMapper) setHeaderInfo(entity *domain.ModelEntity, header *common.H
 				"user_id is required to create private models",
 			)
 		}
-		
+
 		// 强制设置为私人模型
 		ownerType = types.OwnerTypeUser
 	}
-	
+
 	entity.OwnerType = int32(ownerType)
 
 	// 只有私人模型才设置OwnerID
@@ -678,7 +678,7 @@ func (m *ModelMapper) determineOwnerTypeAndID(organizationID, projectID types.UU
 	// 创建模型时只允许私人模型，其他情况返回错误
 	// 注意：这里不直接返回错误，而是在setHeaderInfo中验证
 	// 这样可以保持函数签名不变，不影响其他调用场景
-	
+
 	// 项目级共享模型：有组织ID和项目ID，但没有用户ID
 	if !organizationID.IsEmpty() && !projectID.IsEmpty() && userID == 0 {
 		// 项目级共享模型，OwnerType 为 PROJECT
