@@ -2,8 +2,12 @@ package main
 
 import (
 	"context"
+	"fmt"
+	"os"
 	"sync"
+	"time"
 
+	"gitlab.bjuci.io/platform-be/internal/common/config"
 	"gitlab.bjuci.io/platform-be/internal/common/leaderelection"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/service"
 
@@ -56,9 +60,40 @@ func (m *leaderElectionManager) setLeaderStatus(isLeader bool) {
 	// 根据状态变化执行相应操作
 	if isLeader {
 		// 从备变成主
-		zap.S().Info("Role changed: Follower -> Leader, starting MQ consumer")
-		if err := m.inferService.StartMQConsumer(); err != nil {
-			zap.S().Errorf("Failed to start MQ consumer: %v", err)
+		zap.S().Info("Role changed: Follower -> Leader, starting data reconciliation")
+
+		// 先执行JM数据同步和状态机初始化，确保数据一致性
+		// 设置超时时间，避免同步过程无限期阻塞
+		syncTimeout := m.getSyncTimeout()
+		ctx, cancel := context.WithTimeout(context.Background(), syncTimeout)
+		defer cancel()
+
+		startTime := time.Now()
+		zap.S().Info("[recover] Starting data recovery process for leader node")
+		if err := m.inferService.SyncDataFromJobManager(ctx); err != nil {
+			zap.S().Errorf("Failed to sync JM data and initialize FSM after role change: %v, exiting immediately", err)
+			// 同步失败时，不启动MQ消费者，立刻退出，避免数据不一致
+			go func() {
+				time.Sleep(100 * time.Millisecond) // 给日志时间输出
+				os.Exit(99)
+			}()
+			return
+		}
+		duration := time.Since(startTime)
+		zap.S().Infow("[recover] Data recovery process completed successfully",
+			"duration", duration.String(),
+		)
+
+		// 数据同步完成后，启动MQ消费者
+		zap.S().Info("Starting MQ consumer")
+		if err := m.startMQConsumerWithRetry(); err != nil {
+			zap.S().Errorf("Failed to start MQ consumer after retries: %v, exiting immediately", err)
+			// 启动失败，立刻退出
+			go func() {
+				time.Sleep(100 * time.Millisecond) // 给日志时间输出
+				os.Exit(99)
+			}()
+			return
 		}
 	} else {
 		// 从主变成备
@@ -66,10 +101,72 @@ func (m *leaderElectionManager) setLeaderStatus(isLeader bool) {
 		if err := m.inferService.StopMQConsumer(); err != nil {
 			zap.S().Errorf("Failed to stop MQ consumer: %v", err)
 		}
-		// 发送退出信号
+		// 发送退出信号，确保信号能够发送成功
 		select {
 		case m.shutdownChan <- struct{}{}:
-		default:
+			zap.S().Info("Shutdown signal sent successfully")
+		case <-time.After(5 * time.Second):
+			zap.S().Warn("Failed to send shutdown signal within timeout, forcing exit")
+			// 如果信号发送失败，直接退出
+			go func() {
+				time.Sleep(100 * time.Millisecond) // 给日志时间输出
+				os.Exit(0)
+			}()
 		}
 	}
+}
+
+// getSyncTimeout 获取数据同步超时时间
+func (m *leaderElectionManager) getSyncTimeout() time.Duration {
+	// 从配置中获取超时时间，如果配置不存在则使用默认值
+	cfg := config.GetConfig()
+	if cfg != nil && cfg.InferCenter.DataRecovery.SyncTimeout > 0 {
+		return cfg.InferCenter.DataRecovery.SyncTimeout
+	}
+	// 默认60秒
+	return 60 * time.Second
+}
+
+// getMQConsumerRetryConfig 获取MQ消费者重试配置
+func (m *leaderElectionManager) getMQConsumerRetryConfig() (int, time.Duration) {
+	cfg := config.GetConfig()
+	if cfg != nil {
+		maxRetries := cfg.InferCenter.DataRecovery.MQConsumer.MaxRetries
+		retryInterval := cfg.InferCenter.DataRecovery.MQConsumer.RetryInterval
+		if maxRetries > 0 && retryInterval > 0 {
+			return maxRetries, retryInterval
+		}
+	}
+	// 默认配置：重试6次，间隔5秒
+	return 6, 5 * time.Second
+}
+
+// startMQConsumerWithRetry 启动MQ消费者，使用配置的重试参数
+func (m *leaderElectionManager) startMQConsumerWithRetry() error {
+	maxRetries, retryInterval := m.getMQConsumerRetryConfig()
+
+	for i := 0; i < maxRetries; i++ {
+		zap.S().Infow("Attempting to start MQ consumer", "attempt", i+1, "maxRetries", maxRetries)
+
+		if err := m.inferService.StartMQConsumer(); err != nil {
+			zap.S().Warnw("Failed to start MQ consumer", "attempt", i+1, "error", err)
+
+			// 如果不是最后一次尝试，等待后重试
+			if i < maxRetries-1 {
+				zap.S().Infow("Retrying MQ consumer start", "retryIn", retryInterval.String())
+				time.Sleep(retryInterval)
+				continue
+			}
+
+			// 最后一次尝试失败，返回错误
+			return err
+		}
+
+		// 启动成功
+		zap.S().Info("MQ consumer started successfully")
+		return nil
+	}
+
+	// 这里不应该到达，但为了安全起见
+	return fmt.Errorf("MQ consumer failed to start after %d attempts", maxRetries)
 }

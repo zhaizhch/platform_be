@@ -168,13 +168,30 @@ type JobManagerClient interface {
 	SubmitJob(ctx context.Context, h *common.Header, jobReq *SubmitJobRequest) (*types.UUID, error)
 
 	// GetJob 获取任务详情
-	GetJob(ctx context.Context, h *common.Header, jobID *types.UUID, taskID *types.UUID) (*pb.Job, error)
+	GetJob(ctx context.Context, h *common.Header, jobID *types.UUID) (*pb.Job, error)
 
 	// ScaleJob 扩缩容任务
 	ScaleJob(ctx context.Context, h *common.Header, jobReq *SubmitJobRequest) error
 
 	// StopJob 停止任务并且删除
 	StopJob(ctx context.Context, h *common.Header, jobID *types.UUID, taskID *types.UUID) error
+
+	// ListJobs 查询任务列表
+	//
+	// 通过调用 JobManager 服务查询任务列表，支持分页和过滤条件。
+	// 主要用于主节点启动时同步JM中的推理任务数据。
+	//
+	// 参数：
+	// - ctx context.Context：上下文，用于传递请求信息和超时控制
+	// - h *common.Header：请求头信息，包含用户身份和组织上下文
+	// - pageSize int32：每页大小，默认1000
+	// - page int32：页码，从1开始，0表示第一页
+	//
+	// 返回值：
+	// - []*pb.Job：任务列表
+	// - int64：总记录数，仅在第一次查询时返回
+	// - error：查询失败时的错误信息
+	ListJobs(ctx context.Context, h *common.Header, pageSize int32, page int32) ([]*pb.Job, int64, error)
 }
 
 // ModelRepoClient ModelRepo 服务客户端接口

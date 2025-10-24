@@ -7,3 +7,23 @@ infercenter:
     leaseDuration: 15s
     renewDeadline: 10s
     retryPeriod: 2s
+
+  # 数据恢复配置
+  dataRecovery:
+    # 数据同步超时时间
+    syncTimeout: 60s
+    # JM数据分页大小
+    pageSize: 10000
+    # MQ消费者启动重试配置
+    mqConsumer:
+      maxRetries: 6
+      retryInterval: 5s
+
+  # MQ消费者配置
+  mqConsumer:
+    # 并行worker数量
+    workerNum: 3
+    # 预取消息数量（单节点最好是workerNum的2倍， 如果多节点则设置为workerNum）
+    prefetchCount: 3
+    # 消息处理超时时间（秒）
+    messageTimeout: 30

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
@@ -408,4 +409,48 @@ func (r *ServingTaskRepo) buildVisibilityQuery(
 	}
 
 	return q
+}
+
+// UpdateStatus 更新任务的状态相关字段
+// 这个方法专门用于状态变更，只更新指定的字段，不影响其他字段
+func (r *ServingTaskRepo) UpdateStatus(
+	ctx context.Context,
+	tx *gorm.DB,
+	taskID types.UUID,
+	updates map[string]interface{},
+) error {
+	if tx == nil {
+		return gorm.ErrInvalidDB
+	}
+
+	if taskID.IsEmpty() {
+		return ErrInvalidTask
+	}
+
+	if len(updates) == 0 {
+		return nil // 没有更新内容，直接返回
+	}
+
+	// 自动递增 epoch（如果调用者没有显式设置）
+	if _, exists := updates["epoch"]; !exists {
+		updates["epoch"] = gorm.Expr("epoch + 1")
+	}
+
+	// 确保更新时间戳
+	updates["updated_at"] = time.Now()
+
+	// 执行更新操作，只更新指定的字段
+	err := tx.WithContext(ctx).
+		Model(&api.ServingTaskPO{}).
+		Where("id = ?", taskID).
+		Updates(updates).Error
+	if err != nil {
+		// 使用通用函数检测约束冲突错误
+		if IsConstraintViolation(err) {
+			return ErrConstraintViolation
+		}
+		return err
+	}
+
+	return nil
 }

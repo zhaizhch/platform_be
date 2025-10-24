@@ -2,51 +2,173 @@ package service
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
+	"sync"
+
+	"gitlab.bjuci.io/platform-be/internal/common/statemachine"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
+	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
 	"go.uber.org/zap"
+	"google.golang.org/protobuf/proto"
 )
 
-// HandleServingTaskMessage 处理ServingTask相关的MQ消息
+// jobEventPool 用于复用 JobEvent 对象，减少 GC 压力
+var jobEventPool = sync.Pool{
+	New: func() interface{} {
+		return &commonpb.JobEvent{}
+	},
+}
+
+// HandleServingTaskMessage 处理ServingTask相关的MQ消息（proto格式）
+// 使用对象池优化GC性能，适用于高频消息处理场景
 func (s *Service) HandleServingTaskMessage(ctx context.Context, msg []byte) error {
-	zap.S().Debugf("Processing MQ message: %s", string(msg))
+	// 在高频消息处理场景下，这可以显著减少内存分配和GC停顿
+	event := jobEventPool.Get().(*commonpb.JobEvent)
+	defer jobEventPool.Put(event)
 
-	// 解析消息 （假设是JSON）
-	// TODO: JM有可能发proto的格式
-	var message struct {
-		Type    string          `json:"type"`
-		Payload json.RawMessage `json:"payload"`
+	// 重置对象状态，确保复用安全
+	// 这是关键步骤，防止对象复用时的数据污染
+	event.Reset()
+
+	// 期望消息为 commonpb.JobEvent 的protobuf序列化
+	if err := proto.Unmarshal(msg, event); err != nil {
+		zap.S().Warnw("[MQ] Failed to unmarshal JobEvent proto, ignore the message",
+			"msgSize", len(msg),
+			"error", err,
+		)
+		return nil
 	}
 
-	if err := json.Unmarshal(msg, &message); err != nil {
-		return fmt.Errorf("failed to unmarshal message: %w", err)
-	}
-
-	// 根据消息类型分发处理 （TODO: 待确定，不一定有这么多消息类型）
-	switch message.Type {
-	case "job_deleted":
-		return s.handleJobDeleted(ctx, message.Payload)
-	case "job_status_changed":
-		return s.handleJobStatusChanged(ctx, message.Payload)
+	// 根据事件类型分发处理
+	switch event.Type {
+	case commonpb.JobEventType_STATE:
+		return s.handleJobStateChanged(ctx, event)
+	case commonpb.JobEventType_REPLICAS:
+		return s.handleJobReplicasChanged(ctx, event)
 	default:
-		zap.S().Warnf("Unknown message type: %s", message.Type)
+		zap.S().Warnw("[MQ] Unknown JobEvent type, ignore the message",
+			"type", event.Type,
+		)
 		return nil
 	}
 }
 
-// handleJobDeleted 处理任务删除消息
-func (s *Service) handleJobDeleted(ctx context.Context, payload json.RawMessage) error {
-	zap.S().Infof("Handle job delete message: %s", string(payload))
-	// TODO: 实现具体的业务逻辑
-	_ = ctx
+// handleJobStateChanged 处理任务状态变更事件
+func (s *Service) handleJobStateChanged(ctx context.Context, event *commonpb.JobEvent) error {
+	zap.S().Debugw(
+		"[MQ] Handling serving task state changed",
+		"job", event.JobId,
+		"servingTask", event.WorkloadId,
+		"state", event.GetJobState().String(),
+		"publishedAt", event.GetPublishedAt(),
+	)
+	// 解析事件ID
+	jobID, workloadID, err := s.parseEventIDs(event)
+	if err != nil {
+		return nil // 错误已在parseEventIDs中记录
+	}
+	// 创建或获取ServingTask状态机
+	stater := s.getOrCreateServingTaskStater(ctx, jobID, workloadID)
+
+	// 在Transition前获取当前状态，避免在锁内调用CurrentState()
+	currentState := stater.CurrentState()
+
+	// 创建状态变更事件（使用管理器中的业务处理器）
+	taskStateChange := NewTaskStateChangeEvent(ctx, event, s.taskMgr, stater, currentState)
+
+	// 使用FSM处理状态变化
+	zap.S().Debugw("[MQ] Starting state transition",
+		"job", event.JobId,
+		"servingTask", event.WorkloadId,
+		"currentState", currentState,
+		"targetJobState", event.GetJobState().String(),
+	)
+
+	if err := stater.GetStateMachine().Transition(taskStateChange); err != nil {
+		// 检查是否为状态变迁不允许的错误
+		if statemachine.IsTransitionError(err) {
+			zap.S().Warnw("[MQ] State transition not allowed, ignore the message",
+				"job", event.JobId,
+				"servingTask", event.WorkloadId,
+				"jobState", event.GetJobState(),
+				"error", err,
+			)
+			// 状态变迁不允许的错误通常不需要NACK，直接忽略
+			return nil
+		}
+
+		// 其他类型的错误需要记录并返回错误，这样MQ会重试
+		zap.S().Errorw("[MQ] Failed to transition serving task state",
+			"job", event.JobId,
+			"servingTask", event.WorkloadId,
+			"jobState", event.GetJobState(),
+			"error", err,
+		)
+		return fmt.Errorf("failed to transition serving task state: %w", err)
+	}
+
+	zap.S().Debugw("[MQ] State transition completed successfully",
+		"job", event.JobId,
+		"servingTask", event.WorkloadId,
+		"newState", stater.CurrentState(),
+	)
+
+	// 如果是DELETE事件，需要删除状态机
+	if event.GetJobState() == commonpb.JobState_DELETED {
+		s.deleteStateMachine(jobID)
+	}
+
 	return nil
 }
 
-// handleJobStatusChanged 处理任务状态变更消息
-func (s *Service) handleJobStatusChanged(ctx context.Context, payload json.RawMessage) error {
-	zap.S().Infof("Handle job status changed message: %s", string(payload))
-	// TODO: 实现具体的业务逻辑
-	_ = ctx
-	return nil
+// parseEventIDs 解析事件中的JobID和WorkloadID
+func (s *Service) parseEventIDs(event *commonpb.JobEvent) (types.UUID, types.UUID, error) {
+	jobID, err := types.ParseUUID(event.JobId)
+	if err != nil {
+		zap.S().Warnw("[MQ] Failed to parse jobID, ignore the message",
+			"job", event.JobId,
+			"error", err,
+		)
+		return types.UUID{}, types.UUID{}, err
+	}
+
+	workloadID, err := types.ParseUUID(event.WorkloadId)
+	if err != nil {
+		zap.S().Warnw("[MQ] Failed to parse workloadID, ignore the message",
+			"job", event.JobId,
+			"workload", event.WorkloadId,
+			"error", err,
+		)
+		return types.UUID{}, types.UUID{}, err
+	}
+
+	return jobID, workloadID, nil
+}
+
+// handleJobReplicasChanged 处理任务副本数变更事件
+func (s *Service) handleJobReplicasChanged(ctx context.Context, event *commonpb.JobEvent) error {
+	zap.S().Debugw(
+		"[MQ] Handling serving task replicas changed",
+		"job", event.JobId,
+		"servingTask", event.WorkloadId,
+		"readyReplicas", event.GetReadyReplicas(),
+		"publishedAt", event.GetPublishedAt(),
+	)
+	// 解析事件ID
+	_, _, err := s.parseEventIDs(event)
+	if err != nil {
+		return nil // 错误已在parseEventIDs中记录
+	}
+	// TODO - P/D分离的replica通知，等JM实现
+	if event.ReadyReplicas == nil {
+		zap.S().Warnw("[MQ] Failed to get ready replicas, ignore the message",
+			"job", event.JobId,
+			"workload", event.WorkloadId,
+		)
+		return nil
+	}
+
+	// 调用usecase层处理副本数变更
+	return s.taskMgr.HandleJobReplicasChanged(ctx, event)
 }

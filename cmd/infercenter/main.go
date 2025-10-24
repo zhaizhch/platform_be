@@ -109,6 +109,7 @@ func setupLeaderElection(
 	callbacks := leaderelection.LeaderCallbacks{
 		OnStartedLeading: func(_ context.Context) {
 			zap.S().Infof("Started leading with identity: %s", config.Identity)
+			// setLeaderStatus 内部会处理数据同步和MQ消费者启动
 			leaderMgr.setLeaderStatus(true)
 		},
 		OnStoppedLeading: func() {
@@ -244,11 +245,9 @@ func main() {
 
 	// 在goroutine中监听从主变成备的信号，为了防止脑裂直接退出
 	go func() {
-		select {
-		case <-leaderMgr.shutdownChan:
-			zap.S().Info("Received shutdown signal due to leadership loss, exiting...")
-			os.Exit(0)
-		}
+		<-leaderMgr.shutdownChan
+		zap.S().Info("Received shutdown signal due to leadership loss, exiting...")
+		os.Exit(0)
 	}()
 
 	infercenter.Serve()

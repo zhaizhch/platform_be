@@ -2,6 +2,7 @@ package repo
 
 import (
 	"context"
+	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
@@ -97,4 +98,43 @@ func (r *ServingInstanceRepo) GetForUpdate(
 	id types.UUID,
 ) (*api.ServingInstancePO, error) {
 	return r.get(ctx, tx, id, clause.Locking{Strength: "UPDATE"}) // 传入locking clause
+}
+
+// UpdateStatus 更新实例的状态相关字段
+// 这个方法专门用于状态变更，只更新指定的字段，不影响其他字段
+func (r *ServingInstanceRepo) UpdateStatus(
+	ctx context.Context,
+	tx *gorm.DB,
+	servingID types.UUID,
+	updates map[string]interface{},
+) error {
+	if tx == nil {
+		return gorm.ErrInvalidDB
+	}
+
+	if servingID.IsEmpty() {
+		return ErrInvalidTask
+	}
+
+	if len(updates) == 0 {
+		return nil // 没有更新内容，直接返回
+	}
+
+	// 确保更新时间戳
+	updates["updated_at"] = time.Now()
+
+	// 执行更新操作，只更新指定的字段
+	err := tx.WithContext(ctx).
+		Model(&api.ServingInstancePO{}).
+		Where("infer_serving_id = ?", servingID).
+		Updates(updates).Error
+	if err != nil {
+		// 使用通用函数检测约束冲突错误
+		if IsConstraintViolation(err) {
+			return ErrConstraintViolation
+		}
+		return err
+	}
+
+	return nil
 }

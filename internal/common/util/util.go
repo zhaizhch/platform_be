@@ -13,7 +13,9 @@ import (
 	"io"
 	"strings"
 
+	"gitlab.bjuci.io/platform-be/internal/common/env"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
 	"golang.org/x/crypto/bcrypt"
 	aead "golang.org/x/crypto/chacha20poly1305"
@@ -181,4 +183,15 @@ func DecryptAeadCTR(ciphertext, nonce string, key []byte) (string, error) {
 	}
 
 	return string(dst), nil
+}
+
+// CreateServiceHeader 创建一个用于服务间调用的通用Header
+// 包含服务token和管理模式标识，方便代码重用
+func CreateServiceHeader() *common.Header {
+	return &common.Header{
+		Token: env.GetServiceTokenWithPrefix(),
+		Context: &common.Context{
+			InManagementMode: true,
+		},
+	}
 }

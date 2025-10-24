@@ -245,7 +245,6 @@ func (c *realExternalClient) GetJob(
 	ctx context.Context,
 	h *common.Header,
 	jobID *types.UUID,
-	taskID *types.UUID,
 ) (*pb.Job, error) {
 	// 获取JobManager客户端
 	jmClient, err := c.getJMClient()
@@ -257,7 +256,6 @@ func (c *realExternalClient) GetJob(
 		Header: h,
 		Id:     jobID.String(),
 	}
-	_ = taskID // 暂时不使用 taskID
 
 	logger := trace.GetLogger(ctx)
 	logger.Debugw("[JobManager] getting job", "job_id", jobID.String())
@@ -305,4 +303,85 @@ func (c *realExternalClient) StopJob(
 
 	logger.Infow("[JobManager] job stopped successfully", "job_id", jobID.String())
 	return nil
+}
+
+// ListJobs 查询任务列表
+//
+// 通过调用 JobManager 服务查询任务列表，支持分页和过滤条件。
+// 主要用于主节点启动时同步JM中的推理任务数据。
+//
+// 参数：
+// - ctx context.Context：上下文，用于传递请求信息和超时控制
+// - h *common.Header：请求头信息，包含用户身份和组织上下文
+// - pageSize int32：每页大小，默认1000
+// - page int32：页码，从1开始，0表示第一页
+//
+// 返回值：
+// - []*pb.Job：任务列表
+// - int64：总记录数，仅在第一次查询时返回
+// - error：查询失败时的错误信息
+func (c *realExternalClient) ListJobs(
+	ctx context.Context,
+	h *common.Header,
+	pageSize int32,
+	page int32,
+) ([]*pb.Job, int64, error) {
+	// 获取JobManager客户端
+	jmClient, err := c.getJMClient()
+	if err != nil {
+		return nil, 0, fmt.Errorf("failed to get JobManager client: %w", err)
+	}
+
+	// 设置默认分页大小
+	if pageSize <= 0 {
+		pageSize = 10000
+	}
+
+	// 处理页码：0表示第一页，转换为1
+	currentPage := page
+	if currentPage <= 0 {
+		currentPage = 1
+	}
+
+	// 构建请求
+	req := &pb.ListJobsRequest{
+		Header: h,
+		Paging: &common.PagingRequest{
+			PageSize: pageSize,
+			Page:     currentPage,
+		},
+		Filters: &pb.JobFilters{
+			// 只查询推理类型的任务
+			WorkloadType: func() *common.WorkloadType { t := common.WorkloadType_INFER; return &t }(),
+		},
+		ReturnTotal: currentPage <= 1, // 第一次查询时返回总数
+	}
+
+	logger := trace.GetLogger(ctx)
+	logger.Debugw("[JobManager] fetching inference jobs",
+		"pageSize", pageSize,
+		"currentPage", currentPage,
+		"requestedPage", page,
+	)
+
+	// 调用JobManager服务
+	resp, err := jmClient.ListJobs(ctx, req)
+	if err != nil {
+		logger.Errorw("[JobManager] failed to fetch jobs", "error", err)
+		return nil, 0, err
+	}
+
+	// 获取总数（仅在第一次查询时返回）
+	var total int64
+	if currentPage == 1 && resp.PagingInfo != nil {
+		total = resp.PagingInfo.Total
+	}
+
+	logger.Debugw("[JobManager] fetched inference jobs successfully",
+		"jobCount", len(resp.Jobs),
+		"currentPage", currentPage,
+		"total", total,
+	)
+
+	return resp.Jobs, total, nil
 }

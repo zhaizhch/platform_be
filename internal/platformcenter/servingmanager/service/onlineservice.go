@@ -4,13 +4,16 @@ package service
 import (
 	"context"
 	"fmt"
+	"sync"
 
 	"gitlab.bjuci.io/platform-be/internal/common/components"
 	commonmq "gitlab.bjuci.io/platform-be/internal/common/mq"
 	"gitlab.bjuci.io/platform-be/internal/common/runtime"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/infra/adapter"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/infra/client"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/infra/fsm"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/infra/mq"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/usecase"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/serving"
@@ -21,7 +24,7 @@ import (
 )
 
 // JobMQTopic defines the MQ topic name
-const JobMQTopic string = "JM_MQ_TOPIC" // FIXME placehold，update when JMC is done
+const JobMQTopic string = "serving_task_queue"
 
 // Service is online inference service
 type Service struct {
@@ -35,7 +38,12 @@ type Service struct {
 
 	// cache cache.Cache //redis缓存
 	mqClient commonmq.PlatformMQ
+
+	// 是否是主节点
 	isLeader bool
+	// FSM状态机管理 - 直接管理状态机映射（主节点）
+	staters  map[types.UUID]*fsm.ServingTaskStater
+	fsmMutex sync.RWMutex
 }
 
 // NewService create service for online inference manager
@@ -76,7 +84,9 @@ func NewService(
 		svcMgr:   svcMgr,
 		client:   client,
 		mqClient: comp.GetMQ(),
+		staters:  make(map[types.UUID]*fsm.ServingTaskStater),
 	}
+
 	svc.AddDownwardClientConn("platform-center", platformConn)
 	return svc, nil
 }
@@ -125,9 +135,9 @@ func (s *Service) StartMQConsumer() error {
 	if s.isLeader {
 		// 检查MQ客户端是否可用
 		if s.mqClient == nil {
-			return fmt.Errorf("MQ client is not available")
+			return fmt.Errorf("[leader] MQ client is not available")
 		}
-		// 只有主节点注册MQ消费者
+		// 只有主节点注册MQ消费者，使用配置文件中的worker数量
 		err := mq.RegisterServingTaskConsumer(JobMQTopic, s.mqClient, s)
 		return err
 	}
