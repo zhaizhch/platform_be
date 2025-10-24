@@ -65,7 +65,7 @@ func validateJobSpecAPI(api *pb.JobSpec) error {
 	return nil
 }
 
-func (s *JobManagerService) deleteJobsOfWorkload(ctx context.Context, workloadID string) error {
+func (s *JobManagerService) deleteJobsOfWorkload(ctx context.Context, workloadID string, forced bool) error {
 	jobs, _, err := repo.JobRepo.ListJobs(ctx, s.db, &pb.ListJobsRequest{Filters: &pb.JobFilters{
 		WorkloadIds: []string{workloadID},
 	}})
@@ -75,7 +75,7 @@ func (s *JobManagerService) deleteJobsOfWorkload(ctx context.Context, workloadID
 	}
 
 	for _, job := range jobs {
-		if _, err := s.internalJMClient.DeleteJob(ctx, &internalpb.DeleteJobRequest{Id: job.ID.String()}); err != nil {
+		if _, err := s.internalJMClient.DeleteJob(ctx, &internalpb.DeleteJobRequest{Id: job.ID.String(), Forced: forced}); err != nil {
 			zap.S().Errorf("DeleteJob workload<%s> %s failed: %v", workloadID, job, err)
 			return err
 		}
@@ -97,7 +97,7 @@ func (s *JobManagerService) DeleteJobs(
 	succeededIDs := make([]string, 0)
 
 	for _, id := range req.WorkloadIds {
-		if err = s.deleteJobsOfWorkload(ctx, id); err != nil {
+		if err = s.deleteJobsOfWorkload(ctx, id, req.Forced); err != nil {
 			break
 		}
 		succeededIDs = append(succeededIDs, id)
