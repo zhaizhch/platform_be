@@ -109,24 +109,6 @@ func (c *realExternalClient) CheckOrganizationActive(ctx context.Context, organi
 // AuthClient 接口实现
 // ===========================================
 
-// CheckAuth 检查用户权限
-func (c *realExternalClient) CheckAuth(
-	ctx context.Context,
-	userID int64,
-	orgUUID, projectUUID types.UUID,
-	permission string,
-) error {
-	_ = ctx
-	_ = userID
-	_ = orgUUID
-	_ = projectUUID
-	_ = permission
-	// TODO: 实现Auth权限检查
-	// 这里应该调用Auth服务来检查用户权限
-	// 暂时返回nil，表示权限检查通过
-	return nil
-}
-
 // GetOrgUnitsUserHasPermission 获取用户有指定权限的组织单元列表
 func (c *realExternalClient) GetOrgUnitsUserHasPermission(
 	ctx context.Context,

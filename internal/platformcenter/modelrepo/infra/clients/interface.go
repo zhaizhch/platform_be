@@ -100,21 +100,6 @@ type ProjectManagerClient interface {
 //
 // 提供身份认证和权限管理相关的功能，包括权限检查和组织结构获取。
 type AuthClient interface {
-	// CheckAuth 检查用户在当前组织单元中对指定操作的权限
-	//
-	// 该接口用于验证用户是否有权限在指定项目中执行特定操作。
-	// 通过调用 IAM 服务的接口来验证用户权限，支持细粒度的权限控制。
-	//
-	// 参数：
-	// - ctx context.Context：上下文，用于传递请求信息和超时控制
-	// - userID int64：用户ID
-	// - orgUUID types.UUID：组织UUID，不为空时检查组织级别权限
-	// - projectUUID types.UUID：项目UUID，不为空时检查项目级别权限
-	// - permission string：要检查的权限类型
-	//
-	// 返回值：
-	// - error：如果用户有权限则返回 nil；如果无权限或检查失败则返回相应错误
-	CheckAuth(ctx context.Context, userID int64, orgUUID, projectUUID types.UUID, permission string) error
 
 	// GetOrgUnitsUserHasPermission 获取用户有指定权限的组织单元列表
 	// 参数:
