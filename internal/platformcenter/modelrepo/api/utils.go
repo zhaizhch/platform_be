@@ -159,9 +159,13 @@ func ValidateRevisionInfoByImportMethod(revision *RevisionInfo) error {
 		}
 
 	case types.ImportMethodSaveAs:
-		// 另存为方式：SaveAsStoragePath 必填
+		// 另存为方式：SaveAsStoragePath 必填且格式正确
 		if revision.SaveAsStoragePath == "" {
 			return fmt.Errorf("saveas_storage_path is required for save-as import method")
+		}
+		// 使用path_utils_regex验证路径格式
+		if err := validateSaveAsStoragePath(revision.SaveAsStoragePath); err != nil {
+			return fmt.Errorf("invalid saveas_storage_path format: %w", err)
 		}
 
 	case types.ImportMethodManualUpload:
@@ -267,4 +271,38 @@ func ValidateCreateModelRequest(req *CreateModelRequest) error {
 	}
 
 	return nil
+}
+
+// validateSaveAsStoragePath 验证另存为存储路径格式
+//
+// 使用path_utils_regex进行严格的路径格式验证，确保：
+// 1. 路径格式正确（支持Local Path、HostPath、PVC Path）
+// 2. 路径安全性（防止路径遍历攻击、危险字符等）
+// 3. 路径长度限制
+//
+// 支持的路径格式：
+// - Local Path: /data/models/existing-model
+// - HostPath: hostpath:///data/models:existing-model
+// - PVC Path: pvc://model-storage:existing-model
+//
+// 参数:
+//   - path: 待验证的存储路径
+//
+// 返回:
+//   - error: 验证失败时的错误信息
+func validateSaveAsStoragePath(path string) error {
+	// 使用path_utils_regex进行路径验证
+	pathValidationResult := ValidatePathWithRegex(path)
+	if !pathValidationResult.IsValid {
+		return fmt.Errorf("path validation failed: %s", pathValidationResult.ErrorMsg)
+	}
+
+	// 验证路径类型是否支持
+	switch pathValidationResult.PathType {
+	case PathTypeLocal, PathTypeHostPath, PathTypePVC:
+		// 支持的路径类型
+		return nil
+	default:
+		return fmt.Errorf("unsupported path type: %s", GetPathTypeString(pathValidationResult.PathType))
+	}
 }
