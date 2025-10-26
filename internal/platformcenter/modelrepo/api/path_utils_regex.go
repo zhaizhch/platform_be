@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 )
 
 // ==================== 类型定义 ====================
@@ -51,7 +53,7 @@ type PathValidationResult struct {
 // 安全考虑：
 // - 路径遍历攻击防护：禁止 "../" 和 "..\\" 序列
 // - 危险字符过滤：禁止 "<", ">", "|", "*", "?", "\"", "\\" 等字符
-// - 长度限制：主路径最大4096字符，子路径最大1024字符
+// - 长度限制：主路径最大MaxFilePathLength字符，子路径最大MaxFileSubPathLength字符
 // - Kubernetes命名规范：PVC名称必须符合K8s资源命名要求
 
 /*
@@ -202,7 +204,7 @@ func ValidatePathWithRegex(path string) *PathValidationResult {
 // - 允许字符：字母、数字、斜杠、点、下划线、连字符
 // - 禁止路径遍历攻击（"../" 和 "..\\"）
 // - 禁止危险字符（"<", ">", "|", "*", "?", "\"", "\\"）
-// - 最大长度：4096字符
+// - 最大长度：MaxFilePathLength字符
 //
 // 参数：
 //   - path: 待验证的本地路径字符串
@@ -260,7 +262,7 @@ func validateLocalPathWithRegex(path string) *PathValidationResult {
 // - 主机路径必须是绝对路径（以 "/" 开头）
 // - 子路径是可选的，必须是相对路径（不以 "/" 开头）
 // - 禁止路径遍历攻击和危险字符
-// - 长度限制：主机路径4096字符，子路径1024字符
+// - 长度限制：主机路径MaxFilePathLength字符，子路径MaxFileSubPathLength字符
 //
 // 参数：
 //   - path: 待验证的HostPath字符串
@@ -415,9 +417,9 @@ func validatePathSecurity(path string) error {
 
 	// 安全检查2：长度限制
 	// 限制路径长度，防止缓冲区溢出和系统资源耗尽
-	// 4096字符是大多数文件系统的路径长度限制
-	if len(path) > 4096 {
-		return fmt.Errorf("path too long (max 4096 characters)")
+	// 使用常量定义的最大路径长度限制
+	if len(path) > types.MaxFilePathLength {
+		return fmt.Errorf("path too long (max %d characters)", types.MaxFilePathLength)
 	}
 
 	// 安全检查3：危险字符过滤
@@ -442,7 +444,7 @@ func validatePathSecurity(path string) error {
 //
 // 子路径特点：
 // - 必须是相对路径，不能以 "/" 开头
-// - 长度限制更严格（1024字符）
+// - 长度限制更严格（MaxFileSubPathLength字符）
 // - 同样需要防止路径遍历攻击
 //
 // 参数：
@@ -459,8 +461,8 @@ func validateSubPathSecurity(subPath string) error {
 
 	// 安全检查2：长度限制
 	// 子路径长度限制更严格，防止过长的子路径
-	if len(subPath) > 1024 {
-		return fmt.Errorf("sub-path too long (max 1024 characters)")
+	if len(subPath) > types.MaxFileSubPathLength {
+		return fmt.Errorf("sub-path too long (max %d characters)", types.MaxFileSubPathLength)
 	}
 
 	// 安全检查3：相对路径验证

@@ -236,6 +236,10 @@ const (
 	MaxJobStatusLength = 50
 	// MaxJobTypeLength 任务类型最大长度
 	MaxJobTypeLength = 50
+	// MaxFilePathLength 文件系统路径最大长度
+	MaxFilePathLength = 4096
+	// MaxFileSubPathLength 文件子路径最大长度
+	MaxFileSubPathLength = 1024
 )
 
 // 任务状态常量

@@ -1,7 +1,10 @@
 package api
 
 import (
+	"strings"
 	"testing"
+
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -160,6 +163,28 @@ func TestValidatePathWithRegex(t *testing.T) {
 			expectedValid: false,
 			expectedType:  PathTypePVC,
 			expectedError: "invalid PVC path format",
+		},
+		// 路径长度限制测试
+		{
+			name:          "path too long - exceeds max length",
+			path:          "/" + strings.Repeat("a", types.MaxFilePathLength),
+			expectedValid: false,
+			expectedType:  PathTypeLocal,
+			expectedError: "path too long",
+		},
+		{
+			name:          "hostpath too long - exceeds max length",
+			path:          "hostpath:///" + strings.Repeat("a", types.MaxFilePathLength),
+			expectedValid: false,
+			expectedType:  PathTypeHostPath,
+			expectedError: "path too long",
+		},
+		{
+			name:          "pvc with subpath too long - exceeds max subpath length",
+			path:          "pvc://my-pvc:" + strings.Repeat("a", types.MaxFileSubPathLength+1),
+			expectedValid: false,
+			expectedType:  PathTypePVC,
+			expectedError: "sub-path too long",
 		},
 	}
 
@@ -372,6 +397,62 @@ func TestPVCPathRegex(t *testing.T) {
 				}
 			} else {
 				assert.Len(t, matches, 0, "Should not match")
+			}
+		})
+	}
+}
+
+func TestPathLengthLimits(t *testing.T) {
+	tests := []struct {
+		name        string
+		path        string
+		expectedErr bool
+		errorMsg    string
+	}{
+		{
+			name:        "valid path at max length",
+			path:        "/" + strings.Repeat("a", types.MaxFilePathLength-1),
+			expectedErr: false,
+		},
+		{
+			name:        "path exceeds max length",
+			path:        "/" + strings.Repeat("a", types.MaxFilePathLength),
+			expectedErr: true,
+			errorMsg:    "path too long",
+		},
+		{
+			name:        "valid hostpath at max length",
+			path:        "hostpath:///" + strings.Repeat("a", types.MaxFilePathLength-1),
+			expectedErr: false,
+		},
+		{
+			name:        "hostpath exceeds max length",
+			path:        "hostpath:///" + strings.Repeat("a", types.MaxFilePathLength),
+			expectedErr: true,
+			errorMsg:    "path too long",
+		},
+		{
+			name:        "valid pvc with subpath at max length",
+			path:        "pvc://my-pvc:" + strings.Repeat("a", types.MaxFileSubPathLength-1),
+			expectedErr: false,
+		},
+		{
+			name:        "pvc subpath exceeds max length",
+			path:        "pvc://my-pvc:" + strings.Repeat("a", types.MaxFileSubPathLength+1),
+			expectedErr: true,
+			errorMsg:    "sub-path too long",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := ValidatePathWithRegex(tt.path)
+
+			if tt.expectedErr {
+				assert.False(t, result.IsValid, "Expected path to be invalid")
+				assert.Contains(t, result.ErrorMsg, tt.errorMsg, "Error message should contain expected text")
+			} else {
+				assert.True(t, result.IsValid, "Expected path to be valid")
 			}
 		})
 	}
