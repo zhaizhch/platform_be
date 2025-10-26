@@ -100,7 +100,6 @@ type ProjectManagerClient interface {
 //
 // 提供身份认证和权限管理相关的功能，包括权限检查和组织结构获取。
 type AuthClient interface {
-
 	// GetOrgUnitsUserHasPermission 获取用户有指定权限的组织单元列表
 	// 参数:
 	//   - ctx: 上下文

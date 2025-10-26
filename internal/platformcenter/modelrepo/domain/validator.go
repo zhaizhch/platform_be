@@ -22,9 +22,11 @@ func (ve ValidationError) Error() string {
 
 // FileInfo 文件信息结构体
 type FileInfo struct {
-	Name string `json:"name"` // 文件名
-	Size int64  `json:"size"` // 文件大小（字节）
-	Path string `json:"path"` // 文件路径
+	Path       string `json:"path"        binding:"required"` // 文件路径必填
+	Size       int64  `json:"size"        binding:"required"` // 文件大小必填
+	MD5        string `json:"hash"        binding:"required"` // MD5哈希必填
+	CreatedAt  string `json:"created_at"  binding:"required"` // 创建时间必填
+	ModifiedAt string `json:"modified_at" binding:"required"` // 修改时间必填
 }
 
 // ValidateModelRevisionEntity 验证模型版本实体
@@ -96,6 +98,71 @@ func ValidateTotalSize(totalSize int64) error {
 	return nil
 }
 
+// ValidateFileCount 验证文件数量限制
+func ValidateFileCount(count int) error {
+	if count > types.MaxModelFileCount {
+		return ValidationError{
+			Field:   "files",
+			Message: fmt.Sprintf("file count cannot exceed %d", types.MaxModelFileCount),
+		}
+	}
+	return nil
+}
+
+// ValidateFileSize 验证文件大小
+func ValidateFileSize(size int64, fieldName string) error {
+	if size < 0 {
+		return ValidationError{
+			Field:   fieldName,
+			Message: "file size cannot be negative",
+		}
+	}
+	if size > types.MaxModelFileSize {
+		return ValidationError{
+			Field:   fieldName,
+			Message: fmt.Sprintf("file size cannot exceed %d bytes (10GB)", types.MaxModelFileSize),
+		}
+	}
+	return nil
+}
+
+// ValidateFilePath 验证文件路径
+func ValidateFilePath(path string, fieldName string) error {
+	if path == "" {
+		return ValidationError{
+			Field:   fieldName,
+			Message: "file path cannot be empty",
+		}
+	}
+	return nil
+}
+
+// ValidateMD5Hash 验证MD5哈希格式
+func ValidateMD5Hash(hash string, fieldName string) error {
+	if hash == "" {
+		return ValidationError{
+			Field:   fieldName,
+			Message: "hash cannot be empty",
+		}
+	}
+	if len(hash) != 32 {
+		return ValidationError{
+			Field:   fieldName,
+			Message: "hash must be a 32-character MD5 string",
+		}
+	}
+	// 简单的十六进制字符验证
+	for _, char := range hash {
+		if !((char >= '0' && char <= '9') || (char >= 'a' && char <= 'f') || (char >= 'A' && char <= 'F')) {
+			return ValidationError{
+				Field:   fieldName,
+				Message: "hash must contain only hexadecimal characters",
+			}
+		}
+	}
+	return nil
+}
+
 // ValidateFiles 验证文件列表字段
 func ValidateFiles(filesJSON []byte) error {
 	// 如果为空，使用默认值
@@ -103,38 +170,34 @@ func ValidateFiles(filesJSON []byte) error {
 		return nil
 	}
 
-	// 首先尝试解析为对象格式（新的格式）
+	// 解析为对象格式
 	var filesObj map[string]interface{}
-	if err := json.Unmarshal(filesJSON, &filesObj); err == nil {
-		// 如果是空对象，直接返回成功
-		if len(filesObj) == 0 {
-			return nil
-		}
-		// 对象格式暂时只验证JSON格式，不进行详细验证
-		// TODO: 根据实际的对象结构添加验证逻辑
-		return nil
-	}
-
-	// 如果对象格式解析失败，尝试解析为数组格式（兼容旧格式）
-	var files []FileInfo
-	if err := json.Unmarshal(filesJSON, &files); err != nil {
+	if err := json.Unmarshal(filesJSON, &filesObj); err != nil {
 		return ValidationError{
 			Field:   "files",
 			Message: fmt.Sprintf("invalid JSON format: %v", err),
 		}
 	}
 
+	// 如果是空对象，直接返回成功
+	if len(filesObj) == 0 {
+		return nil
+	}
+
+	// 验证对象格式的文件信息
+	return ValidateFilesObject(filesObj)
+}
+
+// ValidateFilesObject 验证对象格式的文件信息
+func ValidateFilesObject(filesObj map[string]interface{}) error {
 	// 验证文件数量限制
-	if len(files) > types.MaxModelFileCount {
-		return ValidationError{
-			Field:   "files",
-			Message: fmt.Sprintf("file count cannot exceed %d", types.MaxModelFileCount),
-		}
+	if err := ValidateFileCount(len(filesObj)); err != nil {
+		return err
 	}
 
 	// 验证每个文件信息
-	for i, file := range files {
-		if err := ValidateFileInfo(file, i); err != nil {
+	for filePath, fileData := range filesObj {
+		if err := ValidateFileInfoFromObject(filePath, fileData); err != nil {
 			return err
 		}
 	}
@@ -142,45 +205,128 @@ func ValidateFiles(filesJSON []byte) error {
 	return nil
 }
 
-// ValidateFileInfo 验证单个文件信息
-func ValidateFileInfo(file FileInfo, index int) error {
-	// 验证文件名
-	if file.Name == "" {
+// ValidateFileInfoFromObject 从对象中验证单个文件信息
+func ValidateFileInfoFromObject(filePath string, fileData interface{}) error {
+	// 将 fileData 转换为 map[string]interface{}
+	fileMap, ok := fileData.(map[string]interface{})
+	if !ok {
 		return ValidationError{
-			Field:   fmt.Sprintf("files[%d].name", index),
-			Message: "file name cannot be empty",
+			Field:   fmt.Sprintf("files[%s]", filePath),
+			Message: "file data must be an object",
 		}
 	}
 
-	// 验证文件名长度
-	if len(file.Name) > 255 {
-		return ValidationError{
-			Field:   fmt.Sprintf("files[%d].name", index),
-			Message: "file name cannot exceed 255 characters",
+	// 验证必填字段
+	requiredFields := []string{"path", "size", "hash", "created_at", "modified_at"}
+	for _, field := range requiredFields {
+		if _, exists := fileMap[field]; !exists {
+			return ValidationError{
+				Field:   fmt.Sprintf("files[%s].%s", filePath, field),
+				Message: fmt.Sprintf("field '%s' is required", field),
+			}
 		}
+	}
+
+	// 验证 path 字段
+	path, ok := fileMap["path"].(string)
+	if !ok {
+		return ValidationError{
+			Field:   fmt.Sprintf("files[%s].path", filePath),
+			Message: "path must be a string",
+		}
+	}
+	if err := ValidateFilePath(path, fmt.Sprintf("files[%s].path", filePath)); err != nil {
+		return err
+	}
+
+	// 验证 size 字段
+	sizeFloat, ok := fileMap["size"].(float64)
+	if !ok {
+		return ValidationError{
+			Field:   fmt.Sprintf("files[%s].size", filePath),
+			Message: "size must be a number",
+		}
+	}
+	size := int64(sizeFloat)
+	if err := ValidateFileSize(size, fmt.Sprintf("files[%s].size", filePath)); err != nil {
+		return err
+	}
+
+	// 验证 hash 字段
+	hash, ok := fileMap["hash"].(string)
+	if !ok {
+		return ValidationError{
+			Field:   fmt.Sprintf("files[%s].hash", filePath),
+			Message: "hash must be a string",
+		}
+	}
+	if err := ValidateMD5Hash(hash, fmt.Sprintf("files[%s].hash", filePath)); err != nil {
+		return err
+	}
+
+	// 验证 created_at 字段
+	createdAt, ok := fileMap["created_at"].(string)
+	if !ok {
+		return ValidationError{
+			Field:   fmt.Sprintf("files[%s].created_at", filePath),
+			Message: "created_at must be a string",
+		}
+	}
+	if createdAt == "" {
+		return ValidationError{
+			Field:   fmt.Sprintf("files[%s].created_at", filePath),
+			Message: "created_at cannot be empty",
+		}
+	}
+
+	// 验证 modified_at 字段
+	modifiedAt, ok := fileMap["modified_at"].(string)
+	if !ok {
+		return ValidationError{
+			Field:   fmt.Sprintf("files[%s].modified_at", filePath),
+			Message: "modified_at must be a string",
+		}
+	}
+	if modifiedAt == "" {
+		return ValidationError{
+			Field:   fmt.Sprintf("files[%s].modified_at", filePath),
+			Message: "modified_at cannot be empty",
+		}
+	}
+
+	return nil
+}
+
+// ValidateFileInfo 验证 FileInfo 结构体
+func ValidateFileInfo(file FileInfo, index int) error {
+	// 验证文件路径
+	if err := ValidateFilePath(file.Path, fmt.Sprintf("files[%d].path", index)); err != nil {
+		return err
 	}
 
 	// 验证文件大小
-	if file.Size < 0 {
+	if err := ValidateFileSize(file.Size, fmt.Sprintf("files[%d].size", index)); err != nil {
+		return err
+	}
+
+	// 验证 MD5 哈希
+	if err := ValidateMD5Hash(file.MD5, fmt.Sprintf("files[%d].hash", index)); err != nil {
+		return err
+	}
+
+	// 验证创建时间
+	if file.CreatedAt == "" {
 		return ValidationError{
-			Field:   fmt.Sprintf("files[%d].size", index),
-			Message: "file size cannot be negative",
+			Field:   fmt.Sprintf("files[%d].created_at", index),
+			Message: "created_at cannot be empty",
 		}
 	}
 
-	// 设置单个文件大小限制（例如10GB）
-	if file.Size > types.MaxModelFileSize {
+	// 验证修改时间
+	if file.ModifiedAt == "" {
 		return ValidationError{
-			Field:   fmt.Sprintf("files[%d].size", index),
-			Message: fmt.Sprintf("file size cannot exceed %d bytes (10GB)", types.MaxModelFileSize),
-		}
-	}
-
-	// 验证文件路径
-	if file.Path == "" {
-		return ValidationError{
-			Field:   fmt.Sprintf("files[%d].path", index),
-			Message: "file path cannot be empty",
+			Field:   fmt.Sprintf("files[%d].modified_at", index),
+			Message: "modified_at cannot be empty",
 		}
 	}
 
@@ -194,29 +340,43 @@ func ValidateFilesTotalSizeConsistency(filesJSON []byte, totalSize int64) error 
 		return nil
 	}
 
-	// 首先尝试解析为对象格式（新的格式）
+	// 解析为对象格式
 	var filesObj map[string]interface{}
-	if err := json.Unmarshal(filesJSON, &filesObj); err == nil {
-		// 如果是空对象，跳过一致性检查
-		if len(filesObj) == 0 {
-			return nil
-		}
-		// 对象格式暂时跳过一致性检查
-		// TODO: 根据实际的对象结构添加一致性检查逻辑
-		return nil
-	}
-
-	// 如果对象格式解析失败，尝试解析为数组格式（兼容旧格式）
-	var files []FileInfo
-	if err := json.Unmarshal(filesJSON, &files); err != nil {
+	if err := json.Unmarshal(filesJSON, &filesObj); err != nil {
 		// JSON格式错误在ValidateFiles中已经检查过
 		return nil
 	}
 
-	// 计算文件列表中所有文件的总大小
+	// 如果是空对象，跳过一致性检查
+	if len(filesObj) == 0 {
+		return nil
+	}
+
+	// 计算对象格式中所有文件的总大小
+	return ValidateFilesObjectTotalSizeConsistency(filesObj, totalSize)
+}
+
+// ValidateFilesObjectTotalSizeConsistency 验证对象格式文件列表与总大小的一致性
+func ValidateFilesObjectTotalSizeConsistency(filesObj map[string]interface{}, totalSize int64) error {
 	var calculatedTotalSize int64
-	for _, file := range files {
-		calculatedTotalSize += file.Size
+
+	// 遍历对象中的每个文件，计算总大小
+	for _, fileData := range filesObj {
+		fileMap, ok := fileData.(map[string]interface{})
+		if !ok {
+			// 如果文件数据不是对象，跳过（这种情况在ValidateFilesObject中已经检查过）
+			continue
+		}
+
+		// 获取文件大小
+		sizeFloat, ok := fileMap["size"].(float64)
+		if !ok {
+			// 如果size字段不存在或类型错误，跳过（这种情况在ValidateFilesObject中已经检查过）
+			continue
+		}
+
+		size := int64(sizeFloat)
+		calculatedTotalSize += size
 	}
 
 	// 检查一致性（允许小幅度差异，考虑到文件系统的差异）
