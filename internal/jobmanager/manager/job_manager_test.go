@@ -277,9 +277,16 @@ func TestStopJob_Transition(t *testing.T) {
 		job, err = repo.JobRepo.GetJob(ctx, repo.DB(), job.ID)
 		assert.Nil(t, err)
 		err = mng.StopJob(ctx, job)
+		job2, err2 := repo.JobRepo.GetJob(ctx, repo.DB(), job.ID)
+		assert.Nil(t, err2)
 
 		// 验证结果
 		assert.True(t, errors.Is(err, tt.want), tt.name)
+		if tt.want == nil {
+			assert.Equal(t, domain.JobStateStopping, job2.Status.State)
+		} else {
+			assert.Equal(t, job.Status.State, job2.Status.State)
+		}
 	}
 }
 

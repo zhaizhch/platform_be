@@ -95,7 +95,44 @@ func (j *JobManager) deleteJob(ctx context.Context, job *domain.Job) error {
 // StopJob implements JobManagerInterface.
 func (j *JobManager) StopJob(ctx context.Context, job *domain.Job) error {
 	op := domain.NewOperation(&domain.OperationSpec{Type: domain.OperationTypeStop}, job)
-	return j.insertOperation(ctx, job, op)
+
+	job.Lock.Lock()
+	defer job.Lock.Unlock()
+
+	oldOp := job.Status.LatestOp
+	oldState := job.Status.State
+
+	if !job.Transitable(op) {
+		return domain.ErrInvalidJobTransition
+	}
+
+	job.Status.LatestOp = op
+	job.Status.State = domain.JobStateStopping
+	if err := repo.DB().Transaction(func(tx *gorm.DB) error {
+		if err := repo.OpRepo.AddOperation(ctx, tx, op); err != nil {
+			return err
+		}
+		if err := repo.JobRepo.UpdateJob(ctx, tx, job); err != nil {
+			return err
+		}
+		if !oldOp.Finished() {
+			if err := repo.OpRepo.ObsoleteOperation(ctx, tx, oldOp); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		job.Status.LatestOp = oldOp
+		job.Status.State = oldState
+		return err
+	}
+	if !oldOp.Finished() {
+		oldOp.Status.Phase = domain.OperationPhaseObsolete
+	}
+	operations.HandleJobOperation(op)
+	jmutil.NotifyJobStateAsync(j.MQ, job)
+
+	return nil
 }
 
 // CompleteJob implements JobManagerInterface.
