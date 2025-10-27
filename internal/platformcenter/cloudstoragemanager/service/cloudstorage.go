@@ -22,7 +22,6 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/cloudstoragemanager/minio"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/cloudstoragemanager"
 
-	"github.com/minio/minio-go/v7/pkg/credentials"
 	"github.com/prometheus/client_golang/prometheus"
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
@@ -47,9 +46,10 @@ type CloudStorageManagerService struct {
 	db      *gorm.DB
 	aeadkey []byte
 	consoleURL,
-	endpoint,
+	host,
 	minioRootUser,
 	minioRootPasswd string
+	apiPort, consolePort int
 }
 
 // NewService create a CloudStorageManagerService
@@ -60,25 +60,26 @@ func NewService(comp components.PlatformComponents) (server.PlatformService, err
 	}
 
 	minioConfig := comp.GetConfig().Minio
-
-	endpoint := fmt.Sprintf("%s:%d", minioConfig.Hostname, minioConfig.Port)
 	browserURL := fmt.Sprintf("http://%s:%d/browser", minioConfig.Hostname, minioConfig.ConsolePort)
-
-	offline, err := minio.New(endpoint, minioConfig.UserName, minioConfig.Password).IsOffline()
-	if err != nil {
-		zap.S().Errorf("minio.IsOffline failed: [%s] [%v]", endpoint, err)
-	} else if offline {
-		zap.S().Errorf("minio Offline: [%s]", endpoint)
-	}
-
-	return &CloudStorageManagerService{
+	service := &CloudStorageManagerService{
 		db:              comp.GetDB(),
 		aeadkey:         keybytes,
-		endpoint:        endpoint,
+		host:            minioConfig.Hostname,
+		apiPort:         minioConfig.Port,
+		consolePort:     minioConfig.ConsolePort,
 		consoleURL:      browserURL,
 		minioRootUser:   minioConfig.UserName,
 		minioRootPasswd: minioConfig.Password,
-	}, nil
+	}
+
+	offline, err := service.getMinioService(service.minioRootUser, service.minioRootPasswd).IsOffline()
+	if err != nil {
+		zap.S().Errorf("minio.IsOffline failed: [%v]", err)
+	} else if offline {
+		zap.S().Errorf("minio Offline: [%s:%d]", service.host, service.apiPort)
+	}
+
+	return service, nil
 }
 
 // ServiceName returns the service name of AddService.
@@ -115,30 +116,30 @@ func (s *CloudStorageManagerService) GetUser(_ context.Context, req *pb.GetUserR
 	return s.newGetUserResponse(userRepo)
 }
 
-// getMinioCredentialValue return minio credentials.Value
-func (s *CloudStorageManagerService) getMinioCredentialValue(userRepo *domain.UserRepo) (credentials.Value, error) {
-	var cre credentials.Value
+// getMinioConsoleCookie return minio credentials.Value
+func (s *CloudStorageManagerService) getMinioConsoleCookie(userRepo *domain.UserRepo) (string, error) {
+	username := userRepo.DbUser.S3username
 	if userRepo.UserInfo.EncryptPassword == "" {
-		return cre, errors.NewRPCError(codes.UnknownInternalError, "user password is empty")
+		return "", errors.NewRPCError(codes.UnknownInternalError, "user password is empty")
 	}
 
 	if userRepo.UserInfo.PasswordNonce == "" {
-		return cre, errors.NewRPCError(codes.UnknownInternalError, "user password nonce is empty")
+		return "", errors.NewRPCError(codes.UnknownInternalError, "user password nonce is empty")
 	}
 
 	passwd, err := util.DecryptAeadCTR(userRepo.UserInfo.EncryptPassword, userRepo.UserInfo.PasswordNonce, s.aeadkey)
 	if err != nil {
-		return cre, err
+		errmsg := fmt.Sprintf("decrypt user[%s] password failed. error: %v", username, err)
+		return "", errors.NewRPCError(codes.UnknownInternalError, errmsg)
 	}
 
-	cre, err = minio.New(s.endpoint, userRepo.DbUser.S3username, passwd).
-		GetMinioCredential(userRepo.DbUser.S3username, passwd)
+	cookie, err := s.getMinioService(username, passwd).GetLoginCookie(username, passwd)
 	if err != nil {
-		return cre, errors.NewRPCErrorf(codes.UnknownInternalError,
-			"minio create credential fail: [%s][%s][%v]", userRepo.DbUser.S3username, passwd, err)
+		errmsg := fmt.Sprintf("minio.GetLoginCookie failed: [%s] %v", username, err)
+		return "", errors.NewRPCError(codes.UnknownInternalError, errmsg)
 	}
 
-	return cre, nil
+	return cookie, nil
 }
 
 // newGetUserResponse generate *pb.GetUserResponse by user status
@@ -150,11 +151,11 @@ func (s *CloudStorageManagerService) newGetUserResponse(userRepo *domain.UserRep
 	} else {
 		res.Status = userRepo.DbUser.Status
 		if res.Status == UserStatusActivated {
-			val, err := s.getMinioCredentialValue(userRepo)
+			cookie, err := s.getMinioConsoleCookie(userRepo)
 			if err != nil {
-				return nil, errors.NewRPCError(codes.PermissionDenied, err.Error())
+				return nil, err
 			}
-			res.Token = val.SessionToken
+			res.Cookie = cookie
 			res.RedirectUrl = s.consoleURL
 		}
 	}
@@ -171,11 +172,11 @@ func (s *CloudStorageManagerService) newCreateUserResponse(useRepo *domain.UserR
 	} else {
 		res.Status = useRepo.DbUser.Status
 		if res.Status == UserStatusActivated {
-			val, err := s.getMinioCredentialValue(useRepo)
+			cookie, err := s.getMinioConsoleCookie(useRepo)
 			if err != nil {
 				return nil, err
 			}
-			res.Token = val.SessionToken
+			res.Cookie = cookie
 			res.RedirectUrl = s.consoleURL
 		}
 	}
@@ -229,7 +230,7 @@ func (s *CloudStorageManagerService) CreateUser(
 		return nil, errors.NewRPCError(codes.UnknownInternalError, err.Error())
 	}
 
-	if err = minio.New(s.endpoint, s.minioRootUser, s.minioRootPasswd).CreateUser(userRepo.DbUser.S3username, passwd); err != nil {
+	if err = s.getMinioService(s.minioRootUser, s.minioRootPasswd).CreateUser(userRepo.DbUser.S3username, passwd); err != nil {
 		zap.S().Errorf("CreateUser failed: user[%s] %v", req.Header.User.Username, err)
 		_ = userRepo.UpdateWithOptimisticLock(s.db, mapinter.MapStrInter{key.Status: UserStatusActivateFail})
 		return nil, errors.NewRPCError(codes.UnknownInternalError, err.Error())
@@ -300,8 +301,8 @@ func (s *CloudStorageManagerService) GetToken(
 		return nil, errors.NewRPCError(codes.UnknownInternalError, err.Error())
 	}
 
-	creVal, err := minio.New(s.endpoint, s.minioRootUser, s.minioRootPasswd).
-		GetMinioCredential(userRepo.DbUser.S3username, passwd)
+	username := userRepo.DbUser.S3username
+	creVal, err := s.getMinioService(s.minioRootUser, s.minioRootPasswd).CreateAccessKey(username, passwd)
 	if err != nil {
 		logger.Error(err.Error())
 		return nil, errors.NewRPCError(codes.PermissionDenied, err.Error())
@@ -309,7 +310,20 @@ func (s *CloudStorageManagerService) GetToken(
 
 	return &pb.GetTokenResponse{
 		SessionToken:    creVal.SessionToken,
-		AccessKeyId:     creVal.AccessKeyID,
-		SecretAccessKey: creVal.SecretAccessKey,
+		AccessKeyId:     creVal.AccessKey,
+		SecretAccessKey: creVal.SecretKey,
+		Expiration:      creVal.Expiration.Format("2006-01-02 15:04:05"),
 	}, nil
+}
+
+func (s *CloudStorageManagerService) getAPIEndpoint() string {
+	return fmt.Sprintf("%s:%d", s.host, s.apiPort)
+}
+
+func (s *CloudStorageManagerService) getConsoleEndpoint() string {
+	return fmt.Sprintf("%s:%d", s.host, s.consolePort)
+}
+
+func (s *CloudStorageManagerService) getMinioService(user, passwd string) *minio.Service {
+	return minio.New(s.getAPIEndpoint(), s.getConsoleEndpoint(), user, passwd)
 }

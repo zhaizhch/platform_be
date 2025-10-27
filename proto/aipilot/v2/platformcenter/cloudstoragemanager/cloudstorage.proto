@@ -36,9 +36,9 @@ message GetUserRequest {
 }
 
 message GetUserResponse {
-  string status = 1;        //用户的账号状态, activated/unactivated/activating：已激活/未激活/激活中
-  string redirect_url = 2 [json_name = "redirectUrl"]; ;  //minio云盘的console链接
-  string token = 3; //授权token
+  string status = 1;        // 用户的账号状态, activated/unactivated/activating：已激活/未激活/激活中
+  string redirect_url = 2 [json_name = "redirectUrl"]; ;  // minio云盘的console链接
+  string cookie = 3; // login cookie
 }
 
 message CreateUserRequest {
@@ -46,9 +46,9 @@ message CreateUserRequest {
 }
 
 message CreateUserResponse {
-  string status = 1;        //用户的账号状态, activated/unactivated/activating：已激活/未激活/激活中
-  string redirect_url = 2 [json_name = "redirectUrl"]; ;  //minio云盘的console链接
-  string token = 3; //授权token
+  string status = 1;        // 用户的账号状态, activated/unactivated/activating：已激活/未激活/激活中
+  string redirect_url = 2 [json_name = "redirectUrl"]; ;  // minio云盘的console链接
+  string cookie = 3; // 登录cookie
 }
 
 message GetTokenRequest {
@@ -56,7 +56,8 @@ message GetTokenRequest {
 }
 
 message GetTokenResponse {
-  string session_token = 1;       //minio服务接口token
+  string session_token = 1;       // minio服务接口token
   string access_key_id = 2; 
   string secret_access_key = 3;
+  string expiration = 4;
 }
