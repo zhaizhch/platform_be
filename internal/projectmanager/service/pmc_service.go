@@ -1,3 +1,4 @@
+// Package service the project manager controller service
 package service
 
 import (
@@ -135,7 +136,7 @@ func (s *PMCService) UpdateQueue(
 	return s.pmcManager.UpdateQueue(ctx, request)
 }
 
-// ManageQueueMembers
+// ManageQueueMembers API
 func (s *PMCService) ManageQueueMembers(
 	ctx context.Context,
 	request *pbcenter.ManageQueueMembersRequest,
@@ -152,7 +153,7 @@ func (s *PMCService) ManageQueueMembers(
 	}
 }
 
-// DeleteQueue
+// DeleteQueue API
 func (s *PMCService) DeleteQueue(
 	ctx context.Context,
 	request *pbcenter.DeleteQueueRequest,

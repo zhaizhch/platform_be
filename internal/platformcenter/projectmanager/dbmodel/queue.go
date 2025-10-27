@@ -28,13 +28,13 @@ func (dbm *pmDBModel) GetQueueList(queryParams *api.QueueQuery) ([]*api.QueueInf
 		Joins("LEFT JOIN projects p ON p.id = queues.project_id AND p.deleted_at IS NULL").
 		Joins("LEFT JOIN organizations org ON org.id = p.organization_id AND org.deleted_at IS NULL")
 
-	if !queryParams.ProjectId.IsEmpty() {
-		tx = tx.Where("queues.project_id = ?", queryParams.ProjectId)
+	if !queryParams.ProjectID.IsEmpty() {
+		tx = tx.Where("queues.project_id = ?", queryParams.ProjectID)
 	}
 
 	commonQuery := queryParams.CommonQueryParam
-	if !commonQuery.Id.IsEmpty() {
-		tx = tx.Where("queues.id = ?", commonQuery.Id)
+	if !commonQuery.ID.IsEmpty() {
+		tx = tx.Where("queues.id = ?", commonQuery.ID)
 	}
 	if commonQuery.Name != "" {
 		tx = tx.Where("queues.name like ?", fmt.Sprintf("%%%s%%", commonQuery.Name))

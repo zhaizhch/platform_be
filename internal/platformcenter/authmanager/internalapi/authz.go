@@ -249,12 +249,12 @@ func replaceManageRolesToNormalRoles(roleIDs []int64) []int64 {
 	resultRoleIDs := make([]int64, 0, len(roleIDs))
 	for _, roleID := range roleIDs {
 		switch roleID {
-		case apicommon.RoleIdMap[apicommon.PlatformRoleAdmin]:
+		case apicommon.RoleIDMap[apicommon.PlatformRoleAdmin]:
 			continue
-		case apicommon.RoleIdMap[apicommon.OrganizationRoleAdmin]:
-			resultRoleIDs = append(resultRoleIDs, apicommon.RoleIdMap[apicommon.OrganizationRoleUser])
-		case apicommon.RoleIdMap[apicommon.ProjectRoleAdmin]:
-			resultRoleIDs = append(resultRoleIDs, apicommon.RoleIdMap[apicommon.ProjectRoleUser])
+		case apicommon.RoleIDMap[apicommon.OrganizationRoleAdmin]:
+			resultRoleIDs = append(resultRoleIDs, apicommon.RoleIDMap[apicommon.OrganizationRoleUser])
+		case apicommon.RoleIDMap[apicommon.ProjectRoleAdmin]:
+			resultRoleIDs = append(resultRoleIDs, apicommon.RoleIDMap[apicommon.ProjectRoleUser])
 		default:
 			resultRoleIDs = append(resultRoleIDs, roleID)
 		}

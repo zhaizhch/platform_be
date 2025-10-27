@@ -88,7 +88,7 @@ func (s *OrganizationTestSuite) TestOrganization() {
 	db := s.DB()
 	pmDB := NewDBModel(db)
 
-	tests := []struct {
+	tests := []*struct {
 		query           api.OrganizationQuery
 		expectedErr     error
 		expectedIDList  []types.UUID
@@ -202,7 +202,7 @@ func (s *OrganizationTestSuite) TestOrganization() {
 		{
 			query: api.OrganizationQuery{
 				CommonQueryParam: api.CommonQueryParam{
-					Id: testOrganizations[2].ID,
+					ID: testOrganizations[2].ID,
 				},
 			},
 			expectedIDList: []types.UUID{

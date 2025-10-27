@@ -141,9 +141,9 @@ func (c *IAMClient) CanManageImage(userID int64, targetID types.UUID, targetType
 	}
 
 	adminRoleIDs := map[string]int64{
-		api.Platform:     api.RoleIdMap[api.PlatformRoleAdmin],
-		api.Organization: api.RoleIdMap[api.OrganizationRoleAdmin],
-		api.Project:      api.RoleIdMap[api.ProjectRoleAdmin],
+		api.Platform:     api.RoleIDMap[api.PlatformRoleAdmin],
+		api.Organization: api.RoleIDMap[api.OrganizationRoleAdmin],
+		api.Project:      api.RoleIDMap[api.ProjectRoleAdmin],
 	}
 
 	currentOrgUnit := projectAPI.OrgUnit{Type: targetType, ID: targetID}

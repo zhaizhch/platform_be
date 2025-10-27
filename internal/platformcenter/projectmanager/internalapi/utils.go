@@ -134,7 +134,7 @@ func buildOrgProjectTree(organizations []*api.Organization, projects []*api.Proj
 
 	for _, organization := range organizations {
 		orgUnit := &OrgUnitInTree{
-			Type:   string(apicommon.Organization),
+			Type:   apicommon.Organization,
 			ID:     organization.ID,
 			Name:   organization.Name,
 			Status: organization.Status,
@@ -145,7 +145,7 @@ func buildOrgProjectTree(organizations []*api.Organization, projects []*api.Proj
 			orgUnit.Children = make([]*OrgUnitInTree, 0, len(orgProjects))
 			for _, project := range orgProjects {
 				orgUnit.Children = append(orgUnit.Children, &OrgUnitInTree{
-					Type:   string(apicommon.Project),
+					Type:   apicommon.Project,
 					ID:     project.ID,
 					Name:   project.Name,
 					Status: project.Status,
@@ -163,7 +163,7 @@ func buildOrgProjectTree(organizations []*api.Organization, projects []*api.Proj
 	for _, projectNodes := range orgProjMap {
 		for _, projectNode := range projectNodes {
 			result = append(result, &OrgUnitInTree{
-				Type:   string(apicommon.Project),
+				Type:   apicommon.Project,
 				ID:     projectNode.ID,
 				Name:   projectNode.Name,
 				Status: projectNode.Status,
@@ -190,7 +190,7 @@ func addQueuesToTree(orgProjectTree []*OrgUnitInTree, queues []*api.Queue) []*Or
 				projectUnit.Children = make([]*OrgUnitInTree, 0, len(queues))
 				for _, queue := range queues {
 					projectUnit.Children = append(projectUnit.Children, &OrgUnitInTree{
-						Type:   string(apicommon.Queue),
+						Type:   apicommon.Queue,
 						ID:     queue.ID,
 						Name:   queue.Name,
 						Status: queue.Status,
@@ -218,7 +218,7 @@ func buildProjectOrgTree(projects []*api.Project, organizations []*api.Organizat
 	// build from the projects and find each project's organization
 	for _, project := range projects {
 		projectNode := &OrgUnitInTree{
-			Type:   string(apicommon.Project),
+			Type:   apicommon.Project,
 			ID:     project.ID,
 			Name:   project.Name,
 			Status: project.Status,
@@ -227,7 +227,7 @@ func buildProjectOrgTree(projects []*api.Project, organizations []*api.Organizat
 		organization, exists := organizationMap[project.OrganizationID]
 		if exists {
 			projectNode.Parent = &OrgUnitInTree{
-				Type:   string(apicommon.Organization),
+				Type:   apicommon.Organization,
 				ID:     organization.ID,
 				Name:   organization.Name,
 				Status: organization.Status,
@@ -251,7 +251,7 @@ func buildProjectOrgTree(projects []*api.Project, organizations []*api.Organizat
 	for _, organization := range organizationMap {
 		// add the projects which don't have a queue into the tree
 		result = append(result, &OrgUnitInTree{
-			Type:   string(apicommon.Organization),
+			Type:   apicommon.Organization,
 			ID:     organization.ID,
 			Name:   organization.Name,
 			Status: organization.Status,
@@ -275,7 +275,7 @@ func addQueuesToBottomUpTree(projectOrgTree []*OrgUnitInTree, queues []*api.Queu
 	// loop all the queues and add its project as its parent
 	for _, queue := range queues {
 		queueNode := &OrgUnitInTree{
-			Type:   string(apicommon.Queue),
+			Type:   apicommon.Queue,
 			ID:     queue.ID,
 			Name:   queue.Name,
 			Status: queue.Status,
@@ -312,32 +312,32 @@ func getSeparateLists(orgUnits []*OrgUnit) ([]types.UUID, []types.UUID, []types.
 
 	for _, orgUnit := range orgUnits {
 		switch orgUnit.Type {
-		case string(apicommon.Organization):
+		case apicommon.Organization:
 			organizations = append(organizations, orgUnit.ID)
-		case string(apicommon.Project):
+		case apicommon.Project:
 			projects = append(projects, orgUnit.ID)
-		case string(apicommon.Queue):
+		case apicommon.Queue:
 			queues = append(queues, orgUnit.ID)
 		}
 	}
 	return organizations, projects, queues
 }
 
-// getLackedIds get the ids which exist in sourceIds but not in resultList
-func getLackedIds(sourceIds []types.UUID, resultList []*api.SimplifiedOrgUnitInfo) []types.UUID {
-	resultIds := make(map[types.UUID]bool)
+// getLackedIDs get the ids which exist in sourceIDs but not in resultList
+func getLackedIDs(sourceIDs []types.UUID, resultList []*api.SimplifiedOrgUnitInfo) []types.UUID {
+	resultIDs := make(map[types.UUID]bool)
 	for _, item := range resultList {
-		resultIds[item.ID] = true
+		resultIDs[item.ID] = true
 	}
 
-	lackedIds := make([]types.UUID, 0, len(sourceIds))
-	for _, id := range sourceIds {
-		if _, exists := resultIds[id]; !exists {
-			lackedIds = append(lackedIds, id)
+	lackedIDs := make([]types.UUID, 0, len(sourceIDs))
+	for _, id := range sourceIDs {
+		if _, exists := resultIDs[id]; !exists {
+			lackedIDs = append(lackedIDs, id)
 		}
 	}
 
-	return lackedIds
+	return lackedIDs
 }
 
 // GetParentOrgUnitType get parent orgunit's type

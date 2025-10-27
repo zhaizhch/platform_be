@@ -237,34 +237,10 @@ func (s *PlatformPMService) Freeze(
 	orgUnitID := types.MustParseUUID(request.OrgUnitId)
 
 	// do permission check for freeze organization / project
-	if !isGlobalAdmin(s.pmDBModel.GetDB(), userID) {
-		permissionItem := &permissionItemInternal{
-			UserID:           userID,
-			InManagementMode: true,
-			FailOnNoneActive: false,
-		}
-		if orgUnitType == apicommon.Project {
-			permissionItem.Operation = "freeze project"
-			permissionItem.Permissions = []apicommon.PlatformPermission{
-				apicommon.PermissionFreezeProject,
-			}
-		} else {
-			permissionItem.Operation = "freeze organization"
-			permissionItem.Permissions = []apicommon.PlatformPermission{
-				apicommon.PermissionFreezeOrganization,
-			}
-		}
-		err = verifyPermissionOnParent(
-			s.pmDBModel.GetDB(),
-			logger,
-			&internalapi.OrgUnit{
-				Type: orgUnitType,
-				ID:   orgUnitID,
-			},
-			permissionItem)
-		if err != nil {
-			return nil, err
-		}
+	err = freezeUnfreezePermissionCheck(
+		s.pmDBModel.GetDB(), logger, userID, orgUnitType, orgUnitID, "freeze")
+	if err != nil {
+		return nil, err
 	}
 
 	status, err := s.preCheckOrgUnitStatus(
@@ -303,35 +279,11 @@ func (s *PlatformPMService) Unfreeze(
 	orgUnitType := ConvertOrgUnitType(request.OrgUnitType)
 	orgUnitID := types.MustParseUUID(request.OrgUnitId)
 
-	// do permission check for freeze organization / project
-	if !isGlobalAdmin(s.pmDBModel.GetDB(), userID) {
-		permissionItem := &permissionItemInternal{
-			UserID:           userID,
-			InManagementMode: true,
-			FailOnNoneActive: false,
-		}
-		if orgUnitType == apicommon.Project {
-			permissionItem.Operation = "unfreeze project"
-			permissionItem.Permissions = []apicommon.PlatformPermission{
-				apicommon.PermissionUnfreezeProject,
-			}
-		} else {
-			permissionItem.Operation = "unfreeze organization"
-			permissionItem.Permissions = []apicommon.PlatformPermission{
-				apicommon.PermissionUnfreezeOrganization,
-			}
-		}
-		err = verifyPermissionOnParent(
-			s.pmDBModel.GetDB(),
-			logger,
-			&internalapi.OrgUnit{
-				Type: orgUnitType,
-				ID:   orgUnitID,
-			},
-			permissionItem)
-		if err != nil {
-			return nil, err
-		}
+	// do permission check for unfreeze organization / project
+	err = freezeUnfreezePermissionCheck(
+		s.pmDBModel.GetDB(), logger, userID, orgUnitType, orgUnitID, "unfreeze")
+	if err != nil {
+		return nil, err
 	}
 
 	status, err := s.preCheckOrgUnitStatus(
@@ -351,10 +303,60 @@ func (s *PlatformPMService) Unfreeze(
 
 	return s.PMCClient.FreezeUnfreeze(ctx, &pbpmc.FreezeUnFreezeRequest{
 		Header:      request.Header,
-		OrgUnitType: string(orgUnitType),
+		OrgUnitType: orgUnitType,
 		OrgUnitId:   orgUnitID.String(),
 		Operation:   "unfreeze",
 	})
+}
+
+func freezeUnfreezePermissionCheck(
+	db *gorm.DB, logger *zap.SugaredLogger, userID int64, orgUnitType string, orgUnitID types.UUID, operation string,
+) error {
+	// do permission check for freeze / unfreeze organization / project
+	if isGlobalAdmin(db, userID) {
+		return nil
+	}
+	permissionItem := &permissionItemInternal{
+		UserID:           userID,
+		InManagementMode: true,
+		FailOnNoneActive: false,
+		Operation:        operation + " " + orgUnitType,
+	}
+	switch operation {
+	case "freeze":
+		if orgUnitType == apicommon.Project {
+			permissionItem.Permissions = []apicommon.PlatformPermission{
+				apicommon.PermissionFreezeProject,
+			}
+		} else {
+			permissionItem.Permissions = []apicommon.PlatformPermission{
+				apicommon.PermissionFreezeOrganization,
+			}
+		}
+	case "unfreeze":
+		if orgUnitType == apicommon.Project {
+			permissionItem.Permissions = []apicommon.PlatformPermission{
+				apicommon.PermissionUnfreezeProject,
+			}
+		} else {
+			permissionItem.Permissions = []apicommon.PlatformPermission{
+				apicommon.PermissionUnfreezeOrganization,
+			}
+		}
+	}
+	err := verifyPermissionOnParent(
+		db,
+		logger,
+		&internalapi.OrgUnit{
+			Type: orgUnitType,
+			ID:   orgUnitID,
+		},
+		permissionItem)
+	if err != nil {
+		return err
+	}
+
+	return nil
 }
 
 func (s *PlatformPMService) getOrgUnitByType(
@@ -442,7 +444,7 @@ func (s *PlatformPMService) ManageMembers(ctx context.Context, request *pb.Manag
 	return s.PMCClient.ManageMembers(ctx, request)
 }
 
-// DeleteOrgUnit
+// DeleteOrgUnit delete an organization or project
 func (s *PlatformPMService) DeleteOrgUnit(
 	ctx context.Context,
 	request *pb.DeleteOrgUnitRequest,
@@ -536,7 +538,7 @@ func (s *PlatformPMService) CreateQueue(ctx context.Context, request *pb.CreateQ
 	pass, err := internalapi.IsOrgUnitActive(
 		s.pmDBModel.GetDB(),
 		internalapi.OrgUnit{
-			Type: string(apicommon.Project),
+			Type: apicommon.Project,
 			ID:   types.MustParseUUID(request.ProjectId),
 		})
 	if err != nil {
@@ -556,7 +558,7 @@ func (s *PlatformPMService) CreateQueue(ctx context.Context, request *pb.CreateQ
 	return s.PMCClient.CreateQueue(ctx, request)
 }
 
-// UpdateQueue
+// UpdateQueue update a queue's basic info
 func (s *PlatformPMService) UpdateQueue(
 	ctx context.Context,
 	request *pb.UpdateQueueRequest,

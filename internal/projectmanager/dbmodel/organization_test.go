@@ -2,7 +2,6 @@ package dbmodel
 
 import (
 	"errors"
-	"log"
 	"testing"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
@@ -41,7 +40,7 @@ func (s *OrganizationTestSuite) TestOrganization() {
 	pmcDB := NewDBModel(db)
 	pmDB := dbmodelapiserver.NewDBModel(db)
 
-	tests := []struct {
+	tests := []*struct {
 		organization api.Organization
 		expectedErr  error
 	}{
@@ -103,24 +102,19 @@ func (s *OrganizationTestSuite) TestOrganization() {
 		} else {
 			s.NoError(gotErr)
 
-			org, err := pmDB.GetOrganizationsWithIDs([]types.UUID{test.organization.ID})
-			log.Printf("id %v", test.organization.ID)
-			s.Nil(err)
-			s.Equal(1, len(org))
+			var orgUnits []*api.SimplifiedOrgUnitInfo
+			orgUnits, gotErr = pmDB.GetOrganizationsWithIDs([]types.UUID{test.organization.ID})
+			s.Nil(gotErr)
+			s.Equal(1, len(orgUnits))
+			s.Equal(test.organization.Status, orgUnits[0].Status)
 
 			if test.organization.Status == "active" {
-				orgUnits, gotErr := pmDB.GetOrganizationsWithIDs([]types.UUID{test.organization.ID})
-				s.NoError(gotErr)
-				s.Equal("active", orgUnits[0].Status)
 				gotErr = pmcDB.UpdateOrganizationStatus(test.organization.ID, "frozen", []string{"active"})
 				s.NoError(gotErr)
 				orgUnits, gotErr = pmDB.GetOrganizationsWithIDs([]types.UUID{test.organization.ID})
 				s.NoError(gotErr)
 				s.Equal("frozen", orgUnits[0].Status)
 			} else if test.organization.Status == "frozen" {
-				orgUnits, gotErr := pmDB.GetOrganizationsWithIDs([]types.UUID{test.organization.ID})
-				s.NoError(gotErr)
-				s.Equal("frozen", orgUnits[0].Status)
 				gotErr = pmcDB.UpdateOrganizationStatus(test.organization.ID, "frozen", []string{"active"})
 				s.Equal(gorm.ErrRecordNotFound, gotErr)
 				orgUnits, gotErr = pmDB.GetOrganizationsWithIDs([]types.UUID{test.organization.ID})
@@ -129,41 +123,38 @@ func (s *OrganizationTestSuite) TestOrganization() {
 			}
 
 			if !test.organization.ID.IsEmpty() {
-				gotLocatedOrganizations, _, _ := pmDB.GetUserLocatedOrganizations(test.organization.Owner,
-					&api.UserInOrgUnitQuery{
-						Paging: types.NewNoPaging(),
-					}, false)
-				inOrg := false
-				for _, org := range gotLocatedOrganizations {
-					if org.ID == test.organization.ID {
-						inOrg = true
-						break
-					}
-				}
-				s.True(inOrg)
+				s.True(isUserInOrg(pmDB, test.organization.Owner, test.organization.ID))
 
-				gotErr := pmcDB.DeleteOrganization(test.organization.ID)
+				gotErr = pmcDB.DeleteOrganization(test.organization.ID)
 				s.NoError(gotErr)
-				var orgUnits []*api.SimplifiedOrgUnitInfo
 				orgUnits, gotErr = pmDB.GetOrganizationsWithIDs([]types.UUID{test.organization.ID})
 				s.Equal(nil, gotErr)
 				s.Equal(0, len(orgUnits))
 				var total int64
 				_, total, gotErr = pmDB.GetOrganizationList(&api.OrganizationQuery{
 					CommonQueryParam: api.CommonQueryParam{
-						Id: test.organization.ID,
+						ID: test.organization.ID,
 					},
 				})
 				s.Equal(nil, gotErr)
 				s.True(total == 0)
-				gotLocatedOrganizations, _, _ = pmDB.GetUserLocatedOrganizations(test.organization.Owner,
-					&api.UserInOrgUnitQuery{
-						Paging: types.NewNoPaging(),
-					}, false)
-				for _, org := range gotLocatedOrganizations {
-					s.NotEqual(org.ID, test.organization.ID)
-				}
+				s.False(isUserInOrg(pmDB, test.organization.Owner, test.organization.ID))
 			}
 		}
 	}
+}
+
+func isUserInOrg(pmdb dbmodelapiserver.ProjectManagementDBModel, userID int64, orgUnitID types.UUID) bool {
+	gotLocatedOrganizations, _, _ := pmdb.GetUserLocatedOrganizations(userID,
+		&api.UserInOrgUnitQuery{
+			Paging: types.NewNoPaging(),
+		}, false)
+	inOrg := false
+	for _, org := range gotLocatedOrganizations {
+		if org.ID == orgUnitID {
+			inOrg = true
+			break
+		}
+	}
+	return inOrg
 }

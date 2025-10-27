@@ -19,6 +19,7 @@ import (
 	"gorm.io/gorm"
 )
 
+// ConvertOrganizationInfoList convert the api.OrganizationInfo list to pb.OrgUnitInfo list
 func ConvertOrganizationInfoList(orgList []*api.OrganizationInfo) []*pb.OrgUnitInfo {
 	result := make([]*pb.OrgUnitInfo, len(orgList))
 	for i, org := range orgList {
@@ -46,6 +47,7 @@ func ConvertOrganizationInfoList(orgList []*api.OrganizationInfo) []*pb.OrgUnitI
 	return result
 }
 
+// ConvertProjectInfoList convert the api.ProjectInfo list to pb.OrgUnitInfo list
 func ConvertProjectInfoList(projList []*api.ProjectInfo) []*pb.OrgUnitInfo {
 	result := make([]*pb.OrgUnitInfo, len(projList))
 	for i, proj := range projList {
@@ -90,9 +92,9 @@ func ConvertQueueInfoList(queueList []*api.QueueInfo) []*pb.QueueInfo {
 			Status:           queue.Status,
 			CreatedAt:        queue.CreatedAt.Format(time.RFC3339),
 			Description:      queue.Description,
-			ProjectId:        queue.ProjectId.String(),
+			ProjectId:        queue.ProjectID.String(),
 			ProjectName:      queue.ProjectName,
-			OrganizationId:   queue.OrganizationId.String(),
+			OrganizationId:   queue.OrganizationID.String(),
 			OrganizationName: queue.OrganizationName,
 		}
 	}
@@ -126,7 +128,7 @@ func BuildMemberRoleItem(orgUnitInfo *api.SimplifiedOrgUnitInfo, memberInfo *api
 func BuildQueueMemberItem(memberInfo *api.MemberInfo) *pb.QueueMemberItem {
 	isPrivilegedUser := false
 	for _, roleID := range memberInfo.RoleIDs {
-		if apicommon.RoleIdMap[apicommon.QueuePrivilegedUser] == roleID {
+		if apicommon.RoleIDMap[apicommon.QueuePrivilegedUser] == roleID {
 			isPrivilegedUser = true
 			break
 		}
@@ -163,7 +165,7 @@ func BuildUserQueueInfo(userQueues []*api.UserQueue) []*pb.UserQueueInfo {
 				Status: userQueue.Status,
 			},
 		}
-		if slices.Contains(userQueue.RoleIDs, apicommon.RoleIdMap[apicommon.QueuePrivilegedUser]) {
+		if slices.Contains(userQueue.RoleIDs, apicommon.RoleIDMap[apicommon.QueuePrivilegedUser]) {
 			userQueueInfo.IsPrivilegedUser = true
 		}
 
@@ -377,7 +379,7 @@ func isGlobalAdmin(db *gorm.DB, userID int64) bool {
 	if err != nil {
 		return false
 	}
-	if len(roleIDs) == 0 || !slices.Contains(roleIDs, apicommon.RoleIdMap[apicommon.PlatformRoleAdmin]) {
+	if len(roleIDs) == 0 || !slices.Contains(roleIDs, apicommon.RoleIDMap[apicommon.PlatformRoleAdmin]) {
 		return false
 	}
 	return true

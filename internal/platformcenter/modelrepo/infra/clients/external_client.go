@@ -247,8 +247,8 @@ func (c *realExternalClient) IsPlatformAdmin(ctx context.Context, userID int64) 
 	}
 
 	// 检查是否包含 admin 角色
-	// 使用 RoleIdMap 获取 PlatformRoleAdmin 的角色ID
-	adminRoleID := api.RoleIdMap[api.PlatformRoleAdmin]
+	// 使用 RoleIDMap 获取 PlatformRoleAdmin 的角色ID
+	adminRoleID := api.RoleIDMap[api.PlatformRoleAdmin]
 	for _, roleID := range roles {
 		if roleID == adminRoleID {
 			return true, nil

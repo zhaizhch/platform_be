@@ -192,7 +192,7 @@ func (m *PMCManager) DeleteOrganization(
 	// query if there is projects under the organization
 	_, total, err := m.pmDBModel.GetProjectList(
 		&api.ProjectQuery{
-			OrganizationId: id,
+			OrganizationID: id,
 			Paging:         types.Paging{PageSize: 1, Page: 1},
 		})
 	if err != nil {
@@ -312,7 +312,7 @@ func (m *PMCManager) AddMembers(ctx context.Context, request *pbcenter.ManageMem
 	} else {
 		// get project's organization
 		ancestorOrgUnits, err := internalapi.GetAncestorOrgUnits(m.pmDBModel.GetDB(), &internalapi.OrgUnit{
-			Type: string(apicommon.Project),
+			Type: apicommon.Project,
 			ID:   orgUnitID,
 		})
 		if err != nil {
@@ -333,13 +333,11 @@ func (m *PMCManager) AddMembers(ctx context.Context, request *pbcenter.ManageMem
 			logger.Errorf("failed to add user %d into %s %v with roles %v: %s",
 				member.UserId, orgUnitType, orgUnitID, member.RoleIdList, err)
 			failedUserIDs = append(failedUserIDs, member.UserId)
-
 			if errors.Is(err, gorm.ErrDuplicatedKey) || errors.Is(err, dbmodel.ErrOperationConstraintFailed) {
 				containUserErr = true
 			}
 		}
 	}
-
 	if len(failedUserIDs) > 0 {
 		// failed to add part users
 		if len(failedUserIDs) != len(request.MemberRolesList) {
@@ -559,17 +557,17 @@ func (m *PMCManager) Freeze(ctx context.Context, request *pb.FreezeUnFreezeReque
 
 	var err error
 	switch request.OrgUnitType {
-	case string(apicommon.Organization):
+	case apicommon.Organization:
 		err = m.pmcDBModel.UpdateOrganizationStatus(
 			types.MustParseUUIDContainEmptyStr(request.OrgUnitId),
 			apicommon.FROZEN,
 			[]string{apicommon.ACTIVE, apicommon.FROZEN})
-	case string(apicommon.Project):
+	case apicommon.Project:
 		err = m.pmcDBModel.UpdateProjectStatus(
 			types.MustParseUUIDContainEmptyStr(request.OrgUnitId),
 			apicommon.FROZEN,
 			[]string{apicommon.ACTIVE, apicommon.FROZEN})
-	case string(apicommon.Queue):
+	case apicommon.Queue:
 		err = m.pmcDBModel.UpdateQueueStatus(
 			types.MustParseUUIDContainEmptyStr(request.OrgUnitId),
 			apicommon.FROZEN,
@@ -604,17 +602,17 @@ func (m *PMCManager) Unfreeze(
 
 	var err error
 	switch request.OrgUnitType {
-	case string(apicommon.Organization):
+	case apicommon.Organization:
 		err = m.pmcDBModel.UpdateOrganizationStatus(
 			types.MustParseUUIDContainEmptyStr(request.OrgUnitId),
 			apicommon.ACTIVE,
 			[]string{apicommon.FROZEN})
-	case string(apicommon.Project):
+	case apicommon.Project:
 		err = m.pmcDBModel.UpdateProjectStatus(
 			types.MustParseUUIDContainEmptyStr(request.OrgUnitId),
 			apicommon.ACTIVE,
 			[]string{apicommon.FROZEN})
-	case string(apicommon.Queue):
+	case apicommon.Queue:
 		err = m.pmcDBModel.UpdateQueueStatus(
 			types.MustParseUUIDContainEmptyStr(request.OrgUnitId),
 			apicommon.ACTIVE,

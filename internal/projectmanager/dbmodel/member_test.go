@@ -121,16 +121,16 @@ func (s *MemberSuite) TestMember() {
 	pmDB := NewDBModel(db)
 
 	orgUnitOrganization := &internalapi.OrgUnit{
-		Type: string(apicommon.Organization),
+		Type: apicommon.Organization,
 		ID:   s.testOrganizations[0].ID,
 	}
 	orgUnitProjects := []*internalapi.OrgUnit{
 		{
-			Type: string(apicommon.Project),
+			Type: apicommon.Project,
 			ID:   s.testProjects[0].ID,
 		},
 		{
-			Type: string(apicommon.Project),
+			Type: apicommon.Project,
 			ID:   s.testProjects[1].ID,
 		},
 	}
@@ -145,14 +145,14 @@ func (s *MemberSuite) TestMember() {
 	*/
 	gotErr := pmDB.AddMember(apicommon.Organization, s.testOrganizations[0].ID, &pb.MemberRoleRequest{
 		UserId:     1,
-		RoleIdList: []int64{apicommon.RoleIdMap[apicommon.OrganizationRoleAdmin]},
+		RoleIdList: []int64{apicommon.RoleIDMap[apicommon.OrganizationRoleAdmin]},
 	}, nil)
 	s.Equal(nil, gotErr)
 
 	gotErr = pmDB.AddMember(apicommon.Project, s.testProjects[0].ID,
 		&pb.MemberRoleRequest{
 			UserId:     1,
-			RoleIdList: []int64{apicommon.RoleIdMap[apicommon.ProjectRoleAdmin]},
+			RoleIdList: []int64{apicommon.RoleIDMap[apicommon.ProjectRoleAdmin]},
 		},
 		&AddMemberParam{
 			UserID:           1,
@@ -165,7 +165,7 @@ func (s *MemberSuite) TestMember() {
 	gotErr = pmDB.AddMember(apicommon.Project, s.testProjects[1].ID,
 		&pb.MemberRoleRequest{
 			UserId:     1,
-			RoleIdList: []int64{apicommon.RoleIdMap[apicommon.ProjectRoleAdmin]},
+			RoleIdList: []int64{apicommon.RoleIDMap[apicommon.ProjectRoleAdmin]},
 		},
 		&AddMemberParam{
 			UserID:           1,
@@ -177,7 +177,7 @@ func (s *MemberSuite) TestMember() {
 	gotErr = pmDB.AddMember(apicommon.Organization, s.testOrganizations[0].ID,
 		&pb.MemberRoleRequest{
 			UserId:     2,
-			RoleIdList: []int64{apicommon.RoleIdMap[apicommon.OrganizationRoleUser]},
+			RoleIdList: []int64{apicommon.RoleIDMap[apicommon.OrganizationRoleUser]},
 		},
 		nil)
 	s.Equal(nil, gotErr)
@@ -185,7 +185,7 @@ func (s *MemberSuite) TestMember() {
 	gotErr = pmDB.AddMember(apicommon.Project, s.testProjects[0].ID,
 		&pb.MemberRoleRequest{
 			UserId:     2,
-			RoleIdList: []int64{apicommon.RoleIdMap[apicommon.ProjectRoleAdmin]},
+			RoleIdList: []int64{apicommon.RoleIDMap[apicommon.ProjectRoleAdmin]},
 		},
 		&AddMemberParam{
 			UserID:           2,
@@ -197,7 +197,7 @@ func (s *MemberSuite) TestMember() {
 	gotErr = pmDB.AddMember(apicommon.Project, s.testProjects[1].ID,
 		&pb.MemberRoleRequest{
 			UserId:     2,
-			RoleIdList: []int64{apicommon.RoleIdMap[apicommon.ProjectRoleUser], apicommon.RoleIdMap[apicommon.ProjectRoleAnalyst]},
+			RoleIdList: []int64{apicommon.RoleIDMap[apicommon.ProjectRoleUser], apicommon.RoleIDMap[apicommon.ProjectRoleAnalyst]},
 		},
 		&AddMemberParam{
 			UserID:           2,
@@ -209,7 +209,7 @@ func (s *MemberSuite) TestMember() {
 	gotErr = pmDB.AddMember(apicommon.Queue, s.testQueues[0].ID,
 		&pb.MemberRoleRequest{
 			UserId:     1,
-			RoleIdList: []int64{apicommon.RoleIdMap[apicommon.QueuePrivilegedUser]},
+			RoleIdList: []int64{apicommon.RoleIDMap[apicommon.QueuePrivilegedUser]},
 		},
 		&AddMemberParam{
 			UserID:           1,
@@ -221,7 +221,7 @@ func (s *MemberSuite) TestMember() {
 	gotErr = pmDB.AddMember(apicommon.Queue, s.testQueues[0].ID,
 		&pb.MemberRoleRequest{
 			UserId:     2,
-			RoleIdList: []int64{apicommon.RoleIdMap[apicommon.QueueUser]},
+			RoleIdList: []int64{apicommon.RoleIDMap[apicommon.QueueUser]},
 		},
 		&AddMemberParam{
 			UserID:           2,
@@ -233,7 +233,7 @@ func (s *MemberSuite) TestMember() {
 	gotErr = pmDB.AddMember(apicommon.Queue, s.testQueues[1].ID,
 		&pb.MemberRoleRequest{
 			UserId:     2,
-			RoleIdList: []int64{apicommon.RoleIdMap[apicommon.QueuePrivilegedUser]},
+			RoleIdList: []int64{apicommon.RoleIDMap[apicommon.QueuePrivilegedUser]},
 		},
 		&AddMemberParam{
 			UserID:           2,
@@ -245,7 +245,7 @@ func (s *MemberSuite) TestMember() {
 	gotErr = pmDB.AddMember(apicommon.Queue, s.testQueues[1].ID,
 		&pb.MemberRoleRequest{
 			UserId:     3,
-			RoleIdList: []int64{apicommon.RoleIdMap[apicommon.QueuePrivilegedUser]},
+			RoleIdList: []int64{apicommon.RoleIDMap[apicommon.QueuePrivilegedUser]},
 		},
 		&AddMemberParam{
 			UserID:           3,
@@ -257,7 +257,7 @@ func (s *MemberSuite) TestMember() {
 	gotErr = pmDB.AddMember(apicommon.Project, s.testProjects[1].ID,
 		&pb.MemberRoleRequest{
 			UserId:     2,
-			RoleIdList: []int64{apicommon.RoleIdMap[apicommon.ProjectRoleUser], apicommon.RoleIdMap[apicommon.ProjectRoleAnalyst]},
+			RoleIdList: []int64{apicommon.RoleIDMap[apicommon.ProjectRoleUser], apicommon.RoleIDMap[apicommon.ProjectRoleAnalyst]},
 		},
 		&AddMemberParam{
 			UserID:           2,
@@ -269,7 +269,7 @@ func (s *MemberSuite) TestMember() {
 	gotErr = pmDB.AddMember(apicommon.Project, s.testProjects[1].ID,
 		&pb.MemberRoleRequest{
 			UserId:     2,
-			RoleIdList: []int64{apicommon.RoleIdMap[apicommon.ProjectRoleUser]},
+			RoleIdList: []int64{apicommon.RoleIDMap[apicommon.ProjectRoleUser]},
 		},
 		&AddMemberParam{
 			UserID:           2,
@@ -288,43 +288,43 @@ func (s *MemberSuite) TestMember() {
 	*/
 
 	gotErr = pmDB.UpdateMemberRole(apicommon.Queue, s.testQueues[0].ID, 1,
-		[]int64{apicommon.RoleIdMap[apicommon.QueueUser]})
+		[]int64{apicommon.RoleIDMap[apicommon.QueueUser]})
 	s.Equal(nil, gotErr)
 
 	gotErr = pmDB.UpdateMemberRole(apicommon.Queue, s.testQueues[0].ID, 2,
-		[]int64{apicommon.RoleIdMap[apicommon.QueuePrivilegedUser]})
+		[]int64{apicommon.RoleIDMap[apicommon.QueuePrivilegedUser]})
 	s.Equal(nil, gotErr)
 
 	gotErr = pmDB.UpdateMemberRole(apicommon.Project, s.testProjects[0].ID, 2,
-		[]int64{apicommon.RoleIdMap[apicommon.ProjectRoleUser], apicommon.RoleIdMap[apicommon.ProjectRoleAnalyst]})
+		[]int64{apicommon.RoleIDMap[apicommon.ProjectRoleUser], apicommon.RoleIDMap[apicommon.ProjectRoleAnalyst]})
 	s.Equal(nil, gotErr)
 
 	gotErr = pmDB.UpdateMemberRole(apicommon.Project, s.testProjects[0].ID, 2,
-		[]int64{apicommon.RoleIdMap[apicommon.ProjectRoleUser]})
+		[]int64{apicommon.RoleIDMap[apicommon.ProjectRoleUser]})
 	s.Equal(nil, gotErr)
 
 	gotErr = pmDB.UpdateMemberRole(apicommon.Project, s.testProjects[1].ID, 2,
-		[]int64{apicommon.RoleIdMap[apicommon.PlatformRoleAdmin]})
+		[]int64{apicommon.RoleIDMap[apicommon.PlatformRoleAdmin]})
 	s.Equal(nil, gotErr)
 
 	gotErr = pmDB.UpdateMemberRole(apicommon.Project, s.testProjects[0].ID, 1,
-		[]int64{apicommon.RoleIdMap[apicommon.ProjectRoleUser]})
+		[]int64{apicommon.RoleIDMap[apicommon.ProjectRoleUser]})
 	s.ErrorIs(gotErr, ErrOperationConstraintFailed)
 
 	gotErr = pmDB.UpdateMemberRole(apicommon.Organization, s.testOrganizations[0].ID, 1,
-		[]int64{apicommon.RoleIdMap[apicommon.OrganizationRoleAdmin]})
+		[]int64{apicommon.RoleIDMap[apicommon.OrganizationRoleAdmin]})
 	s.ErrorIs(gotErr, ErrOperationConstraintFailed)
 
 	gotErr = pmDB.UpdateMemberRole(apicommon.Organization, types.NewUUID(), 1,
-		[]int64{apicommon.RoleIdMap[apicommon.OrganizationRoleAdmin]})
+		[]int64{apicommon.RoleIDMap[apicommon.OrganizationRoleAdmin]})
 	s.Error(gotErr)
 
 	gotErr = pmDB.UpdateMemberRole(apicommon.Organization, s.testOrganizations[0].ID, 3,
-		[]int64{apicommon.RoleIdMap[apicommon.OrganizationRoleAdmin]})
+		[]int64{apicommon.RoleIDMap[apicommon.OrganizationRoleAdmin]})
 	s.Error(gotErr)
 
 	gotErr = pmDB.UpdateMemberRole(apicommon.Project, types.NewUUID(), 1,
-		[]int64{apicommon.RoleIdMap[apicommon.ProjectRoleAdmin]})
+		[]int64{apicommon.RoleIDMap[apicommon.ProjectRoleAdmin]})
 	s.Error(gotErr)
 
 	var roles []int64

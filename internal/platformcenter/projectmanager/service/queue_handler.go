@@ -31,11 +31,11 @@ func (s *PlatformPMService) GetQueueList(
 	queryParams := &api.QueueQuery{
 		Paging: types.NewPagingFromRequest(request.Page),
 		CommonQueryParam: api.CommonQueryParam{
-			Id:     types.MustParseUUIDContainEmptyStr(request.QueueId),
+			ID:     types.MustParseUUIDContainEmptyStr(request.QueueId),
 			Name:   request.Name,
 			Status: request.Status,
 		},
-		ProjectId: types.MustParseUUIDContainEmptyStr(request.ProjectId),
+		ProjectID: types.MustParseUUIDContainEmptyStr(request.ProjectId),
 	}
 
 	queueInfoList, total, err := s.pmDBModel.GetQueueList(queryParams)
@@ -72,7 +72,7 @@ func (s *PlatformPMService) GetQueueMembers(ctx context.Context, request *pb.Get
 	logger := trace.GetLogger(ctx)
 
 	orgUnitID := types.MustParseUUID(request.QueueId)
-	orgUnitType := string(apicommon.Queue)
+	orgUnitType := apicommon.Queue
 
 	queryParams := &api.MemberQuery{
 		Paging:   types.NewPagingFromRequest(request.Page),
@@ -95,7 +95,7 @@ func (s *PlatformPMService) GetQueueMembers(ctx context.Context, request *pb.Get
 	}
 
 	memberList := make([]*pb.QueueMemberItem, len(memberInfoList))
-	// convert the member list to reply list
+	// convert the member list to the reply list
 	for i, member := range memberInfoList {
 		memberList[i] = BuildQueueMemberItem(member)
 	}

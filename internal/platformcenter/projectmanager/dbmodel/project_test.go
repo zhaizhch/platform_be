@@ -118,7 +118,7 @@ func (s *ProjectTestSuite) TestProject() {
 	db := s.DB()
 	pmDB := NewDBModel(db)
 
-	tests := []struct {
+	tests := []*struct {
 		query           api.ProjectQuery
 		expectedErr     error
 		expectedIDList  []types.UUID
@@ -232,7 +232,7 @@ func (s *ProjectTestSuite) TestProject() {
 		{
 			query: api.ProjectQuery{
 				CommonQueryParam: api.CommonQueryParam{
-					Id: testProjects[2].ID,
+					ID: testProjects[2].ID,
 				},
 			},
 			expectedIDList: []types.UUID{
@@ -282,7 +282,7 @@ func (s *ProjectTestSuite) TestProject() {
 				CommonQueryParam: api.CommonQueryParam{
 					Status: []string{"frozen", "active"},
 				},
-				OrganizationId: testOrganizations[0].ID,
+				OrganizationID: testOrganizations[0].ID,
 			},
 			expectedIDList: []types.UUID{
 				testProjects[1].ID,

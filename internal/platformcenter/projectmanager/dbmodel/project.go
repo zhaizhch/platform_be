@@ -26,12 +26,12 @@ func (dbm *pmDBModel) GetProjectList(queryParams *api.ProjectQuery) ([]*api.Proj
 	tx = tx.Joins("LEFT JOIN users as creator ON creator.id = projects.creator").
 		Joins("LEFT JOIN users as owner ON owner.id = projects.owner")
 
-	if !queryParams.OrganizationId.IsEmpty() {
-		tx = tx.Where("projects.organization_id = ?", queryParams.OrganizationId)
+	if !queryParams.OrganizationID.IsEmpty() {
+		tx = tx.Where("projects.organization_id = ?", queryParams.OrganizationID)
 	}
 	commonQuery := queryParams.CommonQueryParam
-	if !commonQuery.Id.IsEmpty() {
-		tx = tx.Where("projects.id = ?", commonQuery.Id)
+	if !commonQuery.ID.IsEmpty() {
+		tx = tx.Where("projects.id = ?", commonQuery.ID)
 	}
 	if commonQuery.Name != "" {
 		tx = tx.Where("projects.name like ?", fmt.Sprintf("%%%s%%", commonQuery.Name))

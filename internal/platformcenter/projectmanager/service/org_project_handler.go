@@ -83,7 +83,7 @@ func (s *PlatformPMService) getProjectList(
 	queryParams := &api.ProjectQuery{
 		Paging:           types.NewPagingFromRequest(request.Page),
 		CommonQueryParam: api.GetCommonQueryParam(request),
-		OrganizationId:   types.MustParseUUIDContainEmptyStr(request.ParentId),
+		OrganizationID:   types.MustParseUUIDContainEmptyStr(request.ParentId),
 	}
 
 	projectInfoList, total, err := s.pmDBModel.GetProjectList(queryParams)
@@ -120,10 +120,10 @@ func (s *PlatformPMService) GetMembers(ctx context.Context, request *pb.GetMembe
 	orgUnitType := ""
 	orgUnitID := types.MustParseUUID(request.OrgUnitId)
 	if request.OrgUnitType == api.OrgUnitTypeOrganizations {
-		orgUnitType = string(apicommon.Organization)
+		orgUnitType = apicommon.Organization
 		isProject = false
 	} else {
-		orgUnitType = string(apicommon.Project)
+		orgUnitType = apicommon.Project
 	}
 
 	// todo - lxj add permission related check

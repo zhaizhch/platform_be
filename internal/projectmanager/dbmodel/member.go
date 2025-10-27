@@ -82,6 +82,9 @@ func (dbm *pmcDBModel) UpdateMemberRole(
 	})
 }
 
+// AddMember add a member with its roles into the org-unit
+// When the user has been a member with same roles in the org-unit, do nothing; and if the user
+// already existed with different roles, returns error.
 func (dbm *pmcDBModel) AddMember(orgUnitType apicommon.EntityType,
 	orgUnitID types.UUID,
 	addRequest *pb.MemberRoleRequest,
@@ -113,7 +116,7 @@ func (dbm *pmcDBModel) AddMember(orgUnitType apicommon.EntityType,
 		// add user peer relation
 		userOrgRelation := &api.UserPeerRelation{
 			UserID:   addRequest.UserId,
-			PeerType: string(orgUnitType),
+			PeerType: orgUnitType,
 			PeerID:   orgUnitID,
 			Status:   apicommon.ACTIVE,
 		}
@@ -322,7 +325,7 @@ func (dbm *pmcDBModel) updateOwnerRoles(
 	// add new owner into org-unit if it is not in
 	userOrgRelation := &api.UserPeerRelation{
 		UserID:   newOwnerID,
-		PeerType: string(orgUnitType),
+		PeerType: orgUnitType,
 		PeerID:   orgUnitID,
 		Status:   apicommon.ACTIVE,
 	}
@@ -335,9 +338,9 @@ func (dbm *pmcDBModel) updateOwnerRoles(
 	}
 
 	// set the owner as the Admin
-	roleID := apicommon.RoleIdMap[apicommon.ProjectRoleAdmin]
+	roleID := apicommon.RoleIDMap[apicommon.ProjectRoleAdmin]
 	if orgUnitType == apicommon.Organization {
-		roleID = apicommon.RoleIdMap[apicommon.OrganizationRoleAdmin]
+		roleID = apicommon.RoleIDMap[apicommon.OrganizationRoleAdmin]
 	}
 	userRoleInRelation := &api.UserRelationRoles{
 		UserPeerRelationID: userOrgRelation.ID,
@@ -351,9 +354,9 @@ func (dbm *pmcDBModel) updateOwnerRoles(
 	}
 
 	// delete the normal user role if there is
-	roleID = apicommon.RoleIdMap[apicommon.ProjectRoleUser]
+	roleID = apicommon.RoleIDMap[apicommon.ProjectRoleUser]
 	if orgUnitType == apicommon.Organization {
-		roleID = apicommon.RoleIdMap[apicommon.OrganizationRoleUser]
+		roleID = apicommon.RoleIDMap[apicommon.OrganizationRoleUser]
 	}
 	if err := tx.Delete(&api.UserRelationRoles{},
 		"user_peer_relation_id=? and role_id=?",
