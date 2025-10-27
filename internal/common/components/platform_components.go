@@ -9,6 +9,7 @@ import (
 	"time"
 
 	internalConfig "gitlab.bjuci.io/platform-be/internal/common/config"
+	"gitlab.bjuci.io/platform-be/internal/common/env"
 	"gitlab.bjuci.io/platform-be/internal/common/mq"
 	"gitlab.bjuci.io/platform-be/internal/common/mq/rabbitmq"
 
@@ -82,19 +83,13 @@ func NewPlatformComponents(config *internalConfig.Configuration, opts *Options) 
 
 // InitDB init database
 func InitDB(config *internalConfig.DBConfig) (*gorm.DB, error) {
-	fetch := func(name string, fallback string) string {
-		if value, found := os.LookupEnv(name); found {
-			return value
-		}
-		return fallback
-	}
 	dsn := fmt.Sprintf(
 		"host=%s port=%s user=%s password=%s dbname=%s sslmode=disable",
-		fetch("DB_HOST", config.Host),
-		fetch("DB_PORT", config.Port),
-		fetch("DB_USER", config.User),
-		fetch("DB_PASSWORD", config.Password),
-		fetch("DB_NAME", config.DBName),
+		env.GetEnvOrDefault("DB_HOST", config.Host),
+		env.GetEnvOrDefault("DB_PORT", config.Port),
+		env.GetEnvOrDefault("DB_USER", config.User),
+		env.GetEnvOrDefault("DB_PASSWORD", config.Password),
+		env.GetEnvOrDefault("DB_NAME", config.DBName),
 	)
 	gormConfig := &gorm.Config{
 		TranslateError: true, // 开启错误转换，将数据库特定错误转换为GORM内置错误
