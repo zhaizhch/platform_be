@@ -7,7 +7,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 )
 
-// TargetType 操作目标类型：镜像、项目、组织或平台。
+// TargetType 操作目标类型：镜像、项目、组织或平台
 type TargetType int
 
 const (
@@ -21,7 +21,7 @@ const (
 	PlatformTarget
 )
 
-// OperationType 操作类型：导入/构建/保存/复制/删除/清理等。
+// OperationType 操作类型：导入/构建/保存/复制/删除/清理等
 type OperationType int
 
 const (
@@ -39,7 +39,7 @@ const (
 	CleanOp
 )
 
-// OpStatus 操作状态：初始化、等待、运行、成功、失败。
+// OpStatus 操作状态：初始化、等待、运行、成功、失败
 type OpStatus int
 
 const (
@@ -55,7 +55,7 @@ const (
 	FailedOp
 )
 
-// ImageOperation 表示对镜像/范围执行的异步操作记录。
+// ImageOperation 表示对镜像/范围执行的异步操作记录
 type ImageOperation struct {
 	ID            types.UUID    `gorm:"type:uuid;primary_key"`     // 操作ID
 	TargetID      types.UUID    `gorm:"type:uuid;not null"`        // 目标ID（镜像/项目/组织/平台）

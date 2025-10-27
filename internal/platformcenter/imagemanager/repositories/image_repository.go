@@ -1,4 +1,4 @@
-// Package repositories 提供与镜像相关的数据持久化仓库实现。
+// Package repositories 提供与镜像相关的数据持久化仓库实现
 package repositories
 
 import (
@@ -6,31 +6,27 @@ import (
 	"fmt"
 	"time"
 
-	"gitlab.bjuci.io/platform-be/internal/common/config"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/models"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/utils"
 
 	"gorm.io/gorm"
 )
 
-// ImageRepository 定义了对镜像数据的 CRUD 操作接口。
-// 实现方负责与底层数据库（gorm）交互。
+// ImageRepository 定义了对镜像数据的 CRUD 操作接口
+// 实现方负责与底层数据库（gorm）交互
 type ImageRepository interface {
 	Begin() *gorm.DB
-	// Create 插入新的镜像记录，image 不能为 nil，且必须包含必要字段（name/tag）。
+	// Create 插入新的镜像记录，image 不能为 nil，且必须包含必要字段（name/tag）
 	Create(image *models.Image) error
-	// Update 更新已有镜像记录，image 不能为 nil，且必须包含 ID。
+	// Update 更新已有镜像记录，image 不能为 nil，且必须包含 ID
 	Update(image *models.Image) error
-	// SoftDelete 对指定 id 的镜像执行软删除（设置 deleted_at 字段）。
+	// SoftDelete 对指定 id 的镜像执行软删除（设置 deleted_at 字段）
 	SoftDelete(id types.UUID) error
-	// GetByID 根据 id 查询未被软删除的镜像记录。
+	// GetByID 根据 id 查询未被软删除的镜像记录
 	GetByID(id types.UUID) (*models.Image, error)
-	// List 列出镜像，支持基本过滤与分页，返回列表、总数与错误。
+	// List 列出镜像，支持基本过滤与分页，返回列表、总数与错误
 	List(filter *ImageFilter, offset, limit int) ([]*models.Image, int, error)
-	// GetFQIN 仅返回镜像的 FQIN 字段。
-	GetFQIN(id types.UUID) (string, error)
-	// ExistsByFQIN 检查指定 FQIN 的镜像是否存在（未被软删除）。
+	// ExistsByFQIN 检查指定 FQIN 的镜像是否存在（未被软删除）
 	ExistsByFQIN(fqin string) (bool, error)
 	// SetStatus 更新镜像状态（原 utils.SetImageStatus 的下沉实现）
 	SetStatus(id types.UUID, status models.Status) error
@@ -40,7 +36,7 @@ type ImageRepository interface {
 	DeleteLabelsForImage(imageID types.UUID) error
 }
 
-// ImageFilter 表示 List 查询时可使用的筛选条件。
+// ImageFilter 表示 List 查询时可使用的筛选条件
 type ImageFilter struct {
 	Name           string            // 名称模糊匹配
 	Type           models.ImageType  // 镜像类型
@@ -57,7 +53,7 @@ type ImageFilter struct {
 	OrganizationID types.UUID        // 组织 ID
 }
 
-// LabelFilter 表示基于标签的过滤器，支持 key/value 的匹配。
+// LabelFilter 表示基于标签的过滤器，支持 key/value 的匹配
 type LabelFilter struct {
 	Key   string         // 标签键，必填
 	Value string         // 标签值（在 Exact 模式下生效）
@@ -74,12 +70,24 @@ const (
 	Exact
 )
 
-// imageRepository 是 ImageRepository 的 gorm 实现。
+// imageRepository 是 ImageRepository 的 gorm 实现
 type imageRepository struct {
 	db *gorm.DB // gorm DB 实例
 }
 
-// NewImageRepository 创建并返回一个 imageRepository 实例。db 不能为空。
+// NewImageRepository 创建并返回 imageRepository 实例
+// 用于初始化镜像仓库的 gorm 实现
+//
+// 参数:
+// - db: gorm.DB 句柄，不能为空
+//
+// 返回值:
+// - ImageRepository: 构造完成的镜像仓库实现
+// - error: 入参校验失败时返回错误，成功时为 nil
+//
+// 处理流程:
+// 1. 校验 db 是否为 nil
+// 2. 返回 imageRepository 结构体实例
 func NewImageRepository(db *gorm.DB) (ImageRepository, error) {
 	if db == nil {
 		return nil, errors.New("nil gorm.DB passed to NewImageRepository")
@@ -87,8 +95,18 @@ func NewImageRepository(db *gorm.DB) (ImageRepository, error) {
 	return &imageRepository{db: db}, nil
 }
 
-// Create 实现 ImageRepository 接口，插入一条镜像记录。
-// 入参校验：image 不能为空，name/tag 不能为空。
+// Create 插入新的镜像记录
+// 将镜像实体写入数据库
+//
+// 参数:
+// - image: 待创建的镜像模型，不能为空且需包含必填字段
+//
+// 返回值:
+// - error: 插入失败时返回错误，成功时为 nil
+//
+// 处理流程:
+// 1. 校验 image 非空
+// 2. 调用 gorm Create 写入数据库
 func (r *imageRepository) Create(image *models.Image) error {
 	if image == nil {
 		return errors.New("image is nil")
@@ -96,7 +114,18 @@ func (r *imageRepository) Create(image *models.Image) error {
 	return r.db.Create(image).Error
 }
 
-// Update 更新镜像记录，要求 image 和 image.ID 有效。
+// Update 更新镜像记录
+// 支持修改镜像元数据并刷新更新时间
+//
+// 参数:
+// - image: 目标镜像实体，需包含有效 ID
+//
+// 返回值:
+// - error: 更新失败时返回错误，成功时为 nil
+//
+// 处理流程:
+// 1. 校验 image 及其 ID
+// 2. 设置 UpdatedAt 并调用 Save 持久化
 func (r *imageRepository) Update(image *models.Image) error {
 	if image == nil {
 		return errors.New("image is nil")
@@ -108,7 +137,18 @@ func (r *imageRepository) Update(image *models.Image) error {
 	return r.db.Save(image).Error
 }
 
-// SoftDelete 对指定 id 的镜像执行软删除（设置 deleted_at）。
+// SoftDelete 对指定镜像执行软删除
+// 通过设置 deleted_at 字段标记镜像被删除
+//
+// 参数:
+// - id: 目标镜像 ID，不能为空
+//
+// 返回值:
+// - error: 删除失败时返回错误，成功时为 nil
+//
+// 处理流程:
+// 1. 校验镜像 ID
+// 2. 执行带条件的 Delete 更新 deleted_at
 func (r *imageRepository) SoftDelete(id types.UUID) error {
 	if id.IsEmpty() {
 		return errors.New("id is empty")
@@ -116,7 +156,19 @@ func (r *imageRepository) SoftDelete(id types.UUID) error {
 	return r.db.Where("id = ?", id.String()).Delete(&models.Image{}).Error
 }
 
-// GetByID 查询未被软删除的镜像记录。
+// GetByID 查询未被软删除的镜像
+// 根据主键返回镜像详情
+//
+// 参数:
+// - id: 镜像唯一标识
+//
+// 返回值:
+// - *models.Image: 查询得到的镜像实体
+// - error: 查询失败或 ID 非法时返回错误
+//
+// 处理流程:
+// 1. 校验镜像 ID
+// 2. 构造未软删除条件并查询记录
 func (r *imageRepository) GetByID(id types.UUID) (*models.Image, error) {
 	if id.IsEmpty() {
 		return nil, errors.New("id is empty")
@@ -126,7 +178,21 @@ func (r *imageRepository) GetByID(id types.UUID) (*models.Image, error) {
 	return &image, err
 }
 
-// UpsertLabelsForImage 为指定镜像批量插入或更新标签（patch方式）。
+// UpsertLabelsForImage 批量插入或更新镜像标签
+// 以幂等方式维护镜像的标签集合
+//
+// 参数:
+// - imageID: 镜像唯一标识
+// - labels: 需要写入的标签列表
+//
+// 返回值:
+// - error: 操作失败时返回错误，成功时为 nil
+//
+// 处理流程:
+// 1. 校验镜像 ID 并开启事务
+// 2. 查询现有标签建立映射
+// 3. 迭代新标签执行删除、更新或插入
+// 4. 提交事务并返回结果
 func (r *imageRepository) UpsertLabelsForImage(imageID types.UUID, labels []*models.ImageLabel) error {
 	if imageID.IsEmpty() {
 		return errors.New("image ID is required")
@@ -192,7 +258,19 @@ func (r *imageRepository) UpsertLabelsForImage(imageID types.UUID, labels []*mod
 	return tx.Commit().Error
 }
 
-// GetLabelsForImage 查询指定镜像的所有标签。
+// GetLabelsForImage 查询镜像标签列表
+// 返回镜像对应的所有标签
+//
+// 参数:
+// - imageID: 镜像唯一标识
+//
+// 返回值:
+// - []*models.ImageLabel: 标签集合
+// - error: 查询失败时返回错误
+//
+// 处理流程:
+// 1. 校验镜像 ID
+// 2. 使用 gorm 查询镜像标签
 func (r *imageRepository) GetLabelsForImage(imageID types.UUID) ([]*models.ImageLabel, error) {
 	if imageID.IsEmpty() {
 		return nil, errors.New("image ID is required")
@@ -202,7 +280,18 @@ func (r *imageRepository) GetLabelsForImage(imageID types.UUID) ([]*models.Image
 	return labels, err
 }
 
-// DeleteLabelsForImage 删除指定镜像的所有标签。
+// DeleteLabelsForImage 删除镜像的所有标签
+// 清空镜像关联的标签记录
+//
+// 参数:
+// - imageID: 镜像唯一标识
+//
+// 返回值:
+// - error: 删除失败时返回错误
+//
+// 处理流程:
+// 1. 校验镜像 ID
+// 2. 执行按 image_id 过滤的删除操作
 func (r *imageRepository) DeleteLabelsForImage(imageID types.UUID) error {
 	if imageID.IsEmpty() {
 		return errors.New("image ID is required")
@@ -210,7 +299,23 @@ func (r *imageRepository) DeleteLabelsForImage(imageID types.UUID) error {
 	return r.db.Where("image_id = ?", imageID.String()).Delete(&models.ImageLabel{}).Error
 }
 
-// List 列表查询，支持基本过滤与分页。会返回匹配记录列表和总数。
+// List 列表查询镜像
+// 支持多种过滤条件与分页能力
+//
+// 参数:
+// - filter: 查询过滤条件，可为空
+// - offset: 结果集偏移量
+// - limit: 返回条数限制，0 表示不分页
+//
+// 返回值:
+// - []*models.Image: 符合条件的镜像集合
+// - int: 满足条件的镜像总数
+// - error: 查询失败时返回错误
+//
+// 处理流程:
+// 1. 基于基础表构建未软删除查询
+// 2. 逐项应用过滤条件
+// 3. 调用 listExecute 执行查询并返回结果
 func (r *imageRepository) List(filter *ImageFilter, offset, limit int) ([]*models.Image, int, error) { //nolint // TODO item
 	db := r.db.Model(&models.Image{})
 
@@ -236,6 +341,20 @@ func (r *imageRepository) List(filter *ImageFilter, offset, limit int) ([]*model
 	if filter.Status != 0 {
 		db = db.Where("status = ?", filter.Status)
 	}
+	if filter.OwnerType != 0 {
+		db = db.Where("owner_type = ?", filter.OwnerType)
+	}
+	if filter.OwnerID != "" {
+		db = db.Where("owner_id = ?", filter.OwnerID)
+	}
+	if !filter.ProjectID.IsEmpty() {
+		db = db.Where("project_id = ?", filter.ProjectID.String())
+	}
+	if !filter.OrganizationID.IsEmpty() {
+		db = db.Where("organization_id = ?", filter.OrganizationID.String())
+	}
+
+	// 多值过滤
 	if len(filter.OwnerTypes) > 0 {
 		db = db.Where("owner_type IN ?", filter.OwnerTypes)
 	}
@@ -249,6 +368,7 @@ func (r *imageRepository) List(filter *ImageFilter, offset, limit int) ([]*model
 		}
 		db = db.Where("project_id IN ? OR project_id IS NULL", projectIDStrs)
 	}
+
 	// 标签过滤
 	for _, lf := range filter.Labels {
 		if lf.Match == Exists {
@@ -269,7 +389,23 @@ func (r *imageRepository) List(filter *ImageFilter, offset, limit int) ([]*model
 	return r.listExecute(db, offset, limit)
 }
 
-// listExecute runs the query with pagination and returns images and total count.
+// listExecute 执行分页查询
+// 封装列表查询与总数统计的具体执行逻辑
+//
+// 参数:
+// - db: 已包含过滤条件的 gorm 查询
+// - offset: 结果集偏移
+// - limit: 返回条数限制，为 0 时表示全量
+//
+// 返回值:
+// - []*models.Image: 查询得到的镜像集合
+// - int: 满足条件的镜像总数
+// - error: 查询或统计失败时返回错误
+//
+// 处理流程:
+// 1. 根据分页参数执行查询
+// 2. 统计满足条件的总记录数
+// 3. 返回镜像列表与总数
 func (r *imageRepository) listExecute(db *gorm.DB, offset, limit int) ([]*models.Image, int, error) {
 	var images []*models.Image
 	if offset == 0 && limit == 0 { // 如果offset和limit都为0，表示不分页
@@ -289,20 +425,19 @@ func (r *imageRepository) listExecute(db *gorm.DB, offset, limit int) ([]*models
 	return images, int(total), nil
 }
 
-// GetFQIN 仅返回镜像的 FQIN 字段。
-func (r *imageRepository) GetFQIN(id types.UUID) (string, error) {
-	if id.IsEmpty() {
-		return "", errors.New("id is empty")
-	}
-	var image models.Image
-	if err := r.db.Select("fqin").Where("id = ?", id.String()).First(&image).Error; err != nil {
-		return "", err
-	}
-	fqin := utils.GenerateFQIN(image.Type, image.Fqin, &config.GetConfig().Image)
-	return fqin, nil
-}
-
-// ExistsByFQIN 检查指定 FQIN 的镜像是否存在且未被软删除。
+// ExistsByFQIN 检查镜像是否存在
+// 根据 FQIN 判断镜像记录是否有效
+//
+// 参数:
+// - fqin: 镜像唯一仓库名
+//
+// 返回值:
+// - bool: true 表示存在且未软删除
+// - error: 查询失败时返回错误
+//
+// 处理流程:
+// 1. 校验 FQIN 非空
+// 2. 执行原生 SQL 查询是否存在匹配记录
 func (r *imageRepository) ExistsByFQIN(fqin string) (bool, error) {
 	if fqin == "" {
 		return false, errors.New("fqin is empty")
@@ -317,7 +452,20 @@ func (r *imageRepository) ExistsByFQIN(fqin string) (bool, error) {
 	return err == nil && tmp == 1, err
 }
 
-// SetStatus 更新镜像状态，查找镜像并保存新的状态。
+// SetStatus 更新镜像状态
+// 根据 ID 查询镜像并写入新的状态值
+//
+// 参数:
+// - id: 镜像唯一标识
+// - status: 目标状态枚举
+//
+// 返回值:
+// - error: 更新失败时返回错误
+//
+// 处理流程:
+// 1. 校验并查询镜像
+// 2. 更新状态及时间戳，必要时设置删除时间
+// 3. 调用 Update 持久化变更
 func (r *imageRepository) SetStatus(id types.UUID, status models.Status) error {
 	if id.IsEmpty() {
 		return errors.New("id is empty")
@@ -340,6 +488,18 @@ func (r *imageRepository) SetStatus(id types.UUID, status models.Status) error {
 	return nil
 }
 
+// Begin 开启数据库事务
+// 返回基于当前仓库的事务句柄
+//
+// 参数:
+// - 无
+//
+// 返回值:
+// - *gorm.DB: 新开启的事务实例
+//
+// 处理流程:
+// 1. 调用底层 gorm Begin 创建事务
+// 2. 返回事务句柄以供调用方使用
 func (r *imageRepository) Begin() *gorm.DB {
 	return r.db.Begin()
 }

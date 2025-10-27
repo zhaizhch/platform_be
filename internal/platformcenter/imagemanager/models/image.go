@@ -66,7 +66,19 @@ const (
 // Bit16 表示 16 位的用途位掩码
 type Bit16 uint16
 
-// Scan 实现 sql.Scanner 接口：从数据库读取时转换
+// Scan 实现 Bit16 的 sql.Scanner 接口
+// 将数据库读取的字段转换为 Bit16 用途位图
+//
+// 参数:
+// - value: 数据库返回的原始值，支持 []byte/string/int64
+//
+// 返回值:
+// - error: 转换失败时返回错误，成功时为 nil
+//
+// 处理流程:
+// 1. 按类型分支解析字节、字符串或整数
+// 2. 完成转换后写入 Bit16
+// 3. 返回处理结果
 func (b *Bit16) Scan(value interface{}) error {
 	if value == nil {
 		return errors.New("cannot scan nil into Bit16")
@@ -108,18 +120,42 @@ func (b *Bit16) Scan(value interface{}) error {
 	}
 }
 
-// Value 实现 driver.Valuer 接口：写入数据库时转换
+// Value 实现 Bit16 的 driver.Valuer 接口
+// 将 Bit16 编码为数据库可接受的格式
+//
+// 参数:
+// - 无
+//
+// 返回值:
+// - driver.Value: 表示用途位图的二进制字符串
+// - error: 转换失败时返回错误
+//
+// 处理流程:
+// 1. 将 Bit16 转为 uint16
+// 2. 格式化为 16 位二进制字符串
+// 3. 返回结果供数据库写入
 func (b Bit16) Value() (driver.Value, error) {
 	// 返回格式化的二进制字符串，符合 PostgreSQL BIT 格式
 	return fmt.Sprintf("%016b", uint16(b)), nil
 }
 
-// 添加 String 方法以便正确打印
+// String 返回 Bit16 的可读表示
+// 用于日志打印或调试输出
+//
+// 参数:
+// - 无
+//
+// 返回值:
+// - string: 16 位二进制字符串表示
+//
+// 处理流程:
+// 1. 将 Bit16 转换为 uint16
+// 2. 使用 fmt.Sprintf 输出二进制格式
 func (b Bit16) String() string {
 	return fmt.Sprintf("%016b", uint16(b))
 }
 
-// ImageLabel 表示镜像的键值标签。
+// ImageLabel 表示镜像的键值标签
 type ImageLabel struct {
 	ID      uint       `gorm:"primary_key;auto_increment"` // 自增主键
 	ImageID types.UUID `gorm:"type:uuid;not null"`         // 所属镜像 ID (UUID)
@@ -127,7 +163,7 @@ type ImageLabel struct {
 	Value   string     `gorm:"type:varchar(128);not null"` // 标签值
 }
 
-// Image 镜像表结构体，包含平台镜像的所有元数据字段。
+// Image 镜像表结构体，包含平台镜像的所有元数据字段
 type Image struct {
 	ID             types.UUID      `gorm:"type:uuid;primary_key"`                      // 镜像唯一标识 UUID
 	Name           string          `gorm:"type:varchar(255);not null"`                 // 镜像名称（小写字母/数字/分隔符）
@@ -151,7 +187,19 @@ type Image struct {
 	DeletedAt      *time.Time      `gorm:"type:timestamptz"`                           // 删除时间（软删除）
 }
 
-// Clone 返回当前镜像的元数据深拷贝（不带ID/时间等，仅用于新镜像创建）。
+// Clone 复制镜像元数据
+// 用于创建新镜像时复制现有配置
+//
+// 参数:
+// - img: 目标镜像指针，允许为 nil
+//
+// 返回值:
+// - *Image: 克隆后的镜像指针，img 为 nil 时返回 nil
+//
+// 处理流程:
+// 1. 判空后执行浅拷贝
+// 2. 重新生成 ID 并刷新时间字段
+// 3. 清空 DeletedAt，返回克隆结果
 func (img *Image) Clone() *Image {
 	if img == nil {
 		return nil

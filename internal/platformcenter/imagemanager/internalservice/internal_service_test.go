@@ -51,16 +51,6 @@ func (f *fakeImageRepo) List(_ *repositories.ImageFilter, _, _ int) ([]*models.I
 	return nil, 0, errors.New("not implemented yet")
 }
 
-func (f *fakeImageRepo) GetFQIN(id types.UUID) (string, error) {
-	if id.IsEmpty() {
-		return "", errors.New("id is empty")
-	}
-	if id == successID {
-		return "registry/repo:tag", nil
-	}
-	return "", errors.New("not found")
-}
-
 func (f *fakeImageRepo) UpsertLabelsForImage(imageID types.UUID, _ []*models.ImageLabel) error {
 	if imageID.IsEmpty() {
 		return errors.New("image ID is required")
@@ -136,27 +126,6 @@ func TestInternalService_GetImage(t *testing.T) {
 	}
 }
 
-func TestInternalService_GetFQIN(t *testing.T) {
-	imgRepo := &fakeImageRepo{}
-	opRepo := &fakeOpRepo{}
-	svc, err := NewInternalService(imgRepo, opRepo)
-	if err != nil {
-		t.Fatalf("failed to create service: %v", err)
-	}
-
-	if _, err := svc.GetFQIN(types.UUID{}); err == nil {
-		t.Fatalf("expected error for empty id")
-	}
-
-	fqin, err := svc.GetFQIN(successID)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if fqin != "registry/repo:tag" {
-		t.Fatalf("unexpected fqin: %s", fqin)
-	}
-}
-
 func TestInternalService_NotImplementedStubs(t *testing.T) {
 	imgRepo := &fakeImageRepo{}
 	opRepo := &fakeOpRepo{}
@@ -178,19 +147,6 @@ func TestNewInternalService_NilRepos(t *testing.T) {
 	// nil opRepo
 	if _, err := NewInternalService(&fakeImageRepo{}, nil); err == nil {
 		t.Fatalf("expected error when opRepo is nil")
-	}
-}
-
-func TestGetFQIN_NotFound(t *testing.T) {
-	imgRepo := &fakeImageRepo{}
-	opRepo := &fakeOpRepo{}
-	svc, err := NewInternalService(imgRepo, opRepo)
-	if err != nil {
-		t.Fatalf("failed to create service: %v", err)
-	}
-
-	if _, err := svc.GetFQIN(dbErrID); err == nil {
-		t.Fatalf("expected not found error for GetFQIN with dbErrID")
 	}
 }
 
@@ -224,10 +180,6 @@ func (r *sqlmockImageRepo) GetByID(id types.UUID) (*models.Image, error) {
 
 func (r *sqlmockImageRepo) List(_ *repositories.ImageFilter, _, _ int) ([]*models.Image, int, error) {
 	return nil, 0, errors.New("not implemented yet")
-}
-
-func (r *sqlmockImageRepo) GetFQIN(_ types.UUID) (string, error) {
-	return "", errors.New("not implemented")
 }
 
 func (r *sqlmockImageRepo) UpsertLabelsForImage(_ types.UUID, _ []*models.ImageLabel) error {

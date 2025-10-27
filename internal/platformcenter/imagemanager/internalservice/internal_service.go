@@ -1,4 +1,4 @@
-// Package internalservice 包实现了镜像管理的业务逻辑层（internalservice），协调 repository 完成复杂操作。
+// Package internalservice 包实现了镜像管理的业务逻辑层（internalservice），协调 repository 完成复杂操作
 package internalservice
 
 import (
@@ -14,20 +14,18 @@ import (
 	"go.uber.org/zap"
 )
 
-// InternalService 定义了镜像管理对外提供的业务接口。
+// InternalService 定义了镜像管理对外提供的业务接口
 type InternalService interface {
-	// CreateImage 创建镜像，返回 image, operationID(异步操作ID), error。
+	// CreateImage 创建镜像，返回 image, operationID(异步操作ID), error
 	CreateImage(req *CreateImageRequest) (*models.Image, string, error)
-	// GetImage 获取镜像详情及其标签列表。
+	// GetImage 获取镜像详情及其标签列表
 	GetImage(id types.UUID) (*models.Image, []*models.ImageLabel, error)
-	// ListImages 列表查询镜像，支持过滤与分页。
+	// ListImages 列表查询镜像，支持过滤与分页
 	ListImages(filter *repositories.ImageFilter, offset, limit int) ([]*models.Image, int, error)
-	// UpdateImageMetadata 更新镜像的描述与标签。
+	// UpdateImageMetadata 更新镜像的描述与标签
 	UpdateImageMetadata(id types.UUID, description *string, labels []*models.ImageLabel) error
-	// DeleteImage 删除镜像，force 为 true 时跳过状态检查，返回异步操作 ID 或错误。
+	// DeleteImage 删除镜像，force 为 true 时跳过状态检查，返回异步操作 ID 或错误
 	DeleteImage(id types.UUID, force bool) (string, codes.ErrorCode, error)
-	// GetFQIN 返回镜像的 FQIN 字符串。
-	GetFQIN(id types.UUID) (string, error)
 	// SetImageStatus 设置镜像状态
 	SetImageStatus(imageID types.UUID, status models.Status) error
 	// SetOperationStatus 设置操作状态
@@ -48,7 +46,7 @@ type InternalService interface {
 	) (*models.Image, string, error)
 }
 
-// CreateImageRequest 表示创建镜像所需的请求参数。
+// CreateImageRequest 表示创建镜像所需的请求参数
 type CreateImageRequest struct {
 	Name           string               // 镜像名
 	Tag            string               // 镜像 Tag
@@ -65,18 +63,46 @@ type CreateImageRequest struct {
 	ClusterID      types.UUID           // 集群 ID
 }
 
-// internalService 是 InternalService 的实现，持有各个 repository 的依赖。
+// internalService 是 InternalService 的实现，持有各个 repository 的依赖
 type internalService struct {
 	imageRepo repositories.ImageRepository
 	opRepo    repositories.OperationRepository
 }
 
-// ExistsByFQIN 检查指定 FQIN 是否已存在镜像。
+// ExistsByFQIN 检查指定 FQIN 是否已存在镜像
+// 在创建或分享镜像时用于判重
+//
+// 参数:
+// - fqin: 仓库内镜像的唯一识别名
+//
+// 返回值:
+// - bool: true 表示已存在，false 表示不存在
+// - error: 查询过程中出现的错误，成功时返回 nil
+//
+// 处理流程:
+// 1. 调用镜像仓库的存在性查询接口
+// 2. 返回仓库查询结果
 func (s *internalService) ExistsByFQIN(fqin string) (bool, error) {
 	return s.imageRepo.ExistsByFQIN(fqin)
 }
 
-// CreateImageFromShare 复制镜像元数据并创建新镜像及操作记录。
+// CreateImageFromShare 复制镜像元数据并创建新镜像及操作记录
+// 用于镜像分享场景，生成新的镜像记录与复制操作
+//
+// 参数:
+// - newImage: 目标镜像模型，包含复制后的基础属性
+// - labels: 目标镜像的标签列表
+// - originID: 源镜像的唯一标识
+//
+// 返回值:
+// - *models.Image: 创建成功后的镜像实体
+// - string: 生成的异步操作 ID
+// - error: 创建过程中出现的错误，成功时返回 nil
+//
+// 处理流程:
+// 1. 初始化镜像类型、状态及来源信息
+// 2. 构建复制操作记录并开启事务
+// 3. 写入镜像、标签及操作记录后提交事务
 func (s *internalService) CreateImageFromShare(
 	newImage *models.Image,
 	labels []*models.ImageLabel,
@@ -122,7 +148,20 @@ func (s *internalService) CreateImageFromShare(
 	return newImage, operation.ID.String(), nil
 }
 
-// NewInternalService 创建 InternalService 实例，需要传入 image/label/operation 三个仓库实现，均不能为空。
+// NewInternalService 创建 InternalService 实例
+// 组装镜像与操作仓库以供业务逻辑调用
+//
+// 参数:
+// - imageRepo: 镜像仓库实现，负责镜像及标签的持久化
+// - opRepo: 操作仓库实现，负责镜像操作的持久化
+//
+// 返回值:
+// - InternalService: 构造完成的业务服务实例
+// - error: 仓库参数为空时返回错误，成功时为 nil
+//
+// 处理流程:
+// 1. 校验传入仓库是否为空
+// 2. 返回 internalService 的具体实现
 func NewInternalService(
 	imageRepo repositories.ImageRepository,
 	opRepo repositories.OperationRepository,
@@ -137,11 +176,34 @@ func NewInternalService(
 }
 
 // GetLabelsForImage 查询指定镜像的所有标签
+//
+// 参数:
+// - imageID: 镜像唯一标识
+//
+// 返回值:
+// - []*models.ImageLabel: 镜像标签列表
+// - error: 查询过程中产生的错误，成功时返回 nil
+//
+// 处理流程:
+// 1. 直接调用镜像仓库的标签查询接口
 func (s *internalService) GetLabelsForImage(imageID types.UUID) ([]*models.ImageLabel, error) {
 	return s.imageRepo.GetLabelsForImage(imageID)
 }
 
-// CreateImage 创建镜像的业务逻辑。
+// CreateImage 创建镜像及对应的导入操作
+//
+// 参数:
+// - req: 创建镜像所需的字段集合
+//
+// 返回值:
+// - *models.Image: 新建的镜像实体
+// - string: 创建的导入操作 ID
+// - error: 创建过程中产生的错误，成功时返回 nil
+//
+// 处理流程:
+// 1. 构建镜像与导入操作实体
+// 2. 开启数据库事务写入镜像、标签与操作
+// 3. 提交事务并返回结果
 func (s *internalService) CreateImage(req *CreateImageRequest) (*models.Image, string, error) {
 	usedFor := utils.ToModelUsedFor(req.UsedFor)
 
@@ -209,7 +271,20 @@ func (s *internalService) CreateImage(req *CreateImageRequest) (*models.Image, s
 	return image, operation.ID.String(), nil
 }
 
-// GetImage 获取镜像及其标签。
+// GetImage 获取镜像及其标签
+//
+// 参数:
+// - id: 镜像唯一标识
+//
+// 返回值:
+// - *models.Image: 镜像详情
+// - []*models.ImageLabel: 镜像标签列表
+// - error: 查询或校验错误，成功时返回 nil
+//
+// 处理流程:
+// 1. 校验镜像 ID 非空
+// 2. 查询镜像实体与标签列表
+// 3. 返回组合结果
 func (s *internalService) GetImage(id types.UUID) (*models.Image, []*models.ImageLabel, error) {
 	if id.IsEmpty() {
 		return nil, nil, errors.New("image ID is required")
@@ -228,6 +303,19 @@ func (s *internalService) GetImage(id types.UUID) (*models.Image, []*models.Imag
 }
 
 // ListImages 列表查询镜像
+//
+// 参数:
+// - filter: 镜像过滤条件
+// - offset: 查询偏移量
+// - limit: 返回数量上限
+//
+// 返回值:
+// - []*models.Image: 镜像集合
+// - int: 满足条件的镜像总数
+// - error: 查询过程中产生的错误，成功时返回 nil
+//
+// 处理流程:
+// 1. 调用镜像仓库的列表查询
 func (s *internalService) ListImages(
 	filter *repositories.ImageFilter,
 	offset, limit int,
@@ -235,7 +323,19 @@ func (s *internalService) ListImages(
 	return s.imageRepo.List(filter, offset, limit)
 }
 
-// UpdateImageMetadata 更新镜像元数据（描述、标签）。
+// UpdateImageMetadata 更新镜像元数据（描述、标签）
+//
+// 参数:
+// - id: 镜像唯一标识
+// - description: 可选的新描述，为 nil 时保持原值
+// - labels: 需要覆盖写入的标签列表
+//
+// 返回值:
+// - error: 更新过程中产生的错误，成功时返回 nil
+//
+// 处理流程:
+// 1. 查询镜像实体并在必要时更新描述
+// 2. 调用仓库 Upsert 标签集合
 func (s *internalService) UpdateImageMetadata(id types.UUID, description *string, labels []*models.ImageLabel) error {
 	image, err := s.imageRepo.GetByID(id)
 	if err != nil {
@@ -250,7 +350,21 @@ func (s *internalService) UpdateImageMetadata(id types.UUID, description *string
 	return s.imageRepo.UpsertLabelsForImage(id, labels)
 }
 
-// DeleteImage 删除镜像
+// DeleteImage 删除镜像并创建异步删除操作
+//
+// 参数:
+// - id: 目标镜像 ID
+// - force: true 时跳过状态校验直接删除
+//
+// 返回值:
+// - string: 创建的删除操作 ID
+// - codes.ErrorCode: 业务错误码，成功时为空
+// - error: 操作失败时的错误，成功时返回 nil
+//
+// 处理流程:
+// 1. 校验镜像类型与状态是否允许删除
+// 2. 构建删除操作并开启事务
+// 3. 在事务内写入操作、清理标签、更新状态并提交
 func (s *internalService) DeleteImage(id types.UUID, force bool) (string, codes.ErrorCode, error) {
 	image, err := s.imageRepo.GetByID(id)
 	if err != nil {
@@ -313,21 +427,34 @@ func (s *internalService) DeleteImage(id types.UUID, force bool) (string, codes.
 	return operation.ID.String(), codes.ErrorCode{}, nil
 }
 
-// GetFQIN 返回镜像的 FQIN 字符串。
-func (s *internalService) GetFQIN(id types.UUID) (string, error) {
-	fqin, err := s.imageRepo.GetFQIN(id)
-	if err != nil {
-		return "", err
-	}
-	return fqin, nil
-}
-
 // SetImageStatus 设置镜像状态
+//
+// 参数:
+// - imageID: 镜像唯一标识
+// - status: 目标状态枚举
+//
+// 返回值:
+// - error: 更新失败时返回错误，成功时为 nil
+//
+// 处理流程:
+// 1. 调用镜像仓库的状态更新接口
 func (s *internalService) SetImageStatus(imageID types.UUID, status models.Status) error {
 	return s.imageRepo.SetStatus(imageID, status)
 }
 
-// SetOperationStatus 设置操作状态
+// SetOperationStatus 设置镜像操作状态
+//
+// 参数:
+// - operationID: 操作唯一标识
+// - status: 目标操作状态
+// - logger: 日志器，用于记录失败信息
+//
+// 返回值:
+// - error: 更新失败时返回错误，成功时为 nil
+//
+// 处理流程:
+// 1. 调用操作仓库更新状态
+// 2. 如失败则记录错误日志并返回
 func (s *internalService) SetOperationStatus(
 	operationID string,
 	status models.OpStatus,
@@ -341,7 +468,22 @@ func (s *internalService) SetOperationStatus(
 	return nil
 }
 
-// 按 ownerType/ownerId/scopeType/scopeId 查询镜像
+// ListImagesByOwner 按 ownerType/ownerID/scope 查询镜像
+//
+// 参数:
+// - ownerTypeStr: 镜像拥有者类型字符串
+// - ownerID: 镜像拥有者唯一标识
+// - scopeTypeStr: 额外范围限定类型（platform/organization/project）
+// - scopeID: 范围标识，用于组织或项目镜像
+//
+// 返回值:
+// - []*models.Image: 满足条件的镜像集合
+// - error: 查询失败时返回错误，成功时为 nil
+//
+// 处理流程:
+// 1. 构造过滤条件，限定自定义镜像
+// 2. 根据范围类型补充组织或项目过滤
+// 3. 调用 ListImages 返回结果
 func (s *internalService) ListImagesByOwner(
 	ownerTypeStr, ownerID, scopeTypeStr, scopeID string,
 ) ([]*models.Image, error) {
@@ -362,7 +504,18 @@ func (s *internalService) ListImagesByOwner(
 	return images, err
 }
 
-// 查询 type=custom, owner_type=platform 的所有镜像
+// ListPlatformCustomImages 查询平台范围的自定义镜像
+//
+// 参数:
+// - 无
+//
+// 返回值:
+// - []*models.Image: 平台自定义镜像集合
+// - error: 查询过程中产生的错误，成功时为 nil
+//
+// 处理流程:
+// 1. 构造平台范围的过滤条件
+// 2. 调用 ListImages 获取结果
 func (s *internalService) ListPlatformCustomImages() ([]*models.Image, error) {
 	filter := &repositories.ImageFilter{}
 	filter.Type = models.Custom

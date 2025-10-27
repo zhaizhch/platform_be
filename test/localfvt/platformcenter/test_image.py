@@ -3,6 +3,8 @@ import uuid
 import time
 
 import pytest
+import time
+import uuid
 
 from test.localfvt.utils import get_request_header
 
@@ -34,6 +36,7 @@ class TestImageService:
     """Image Service tests"""
 
     @pytest.mark.smoke
+    @pytest.mark.regression
     def test_image_lifecycle_should_succeed(self, ctx, platform_auth_headers):
         """Image Service verification test - full lifecycle"""
         print("\n🚀 Starting image lifecycle test...\n")
@@ -56,7 +59,10 @@ class TestImageService:
         self._get_image_fqin(grpc_client, auth_headers, created_image_id)
         shared_image_id = self._share_image(client, headers, created_image_id)
         self._delete_image(client, headers, created_image_id, get_url)
-        self._cleanup_images(grpc_client, auth_headers)
+
+        # 使用项目管理员凭据执行清理，匹配 testdata/00-base.sql 中的权限配置
+        cleanup_headers = platform_auth_headers["testuser-3"]
+        self._cleanup_images(grpc_client, cleanup_headers)
         self._stat_images(client, headers)
         print("\n✓ Full image lifecycle tests passed\n")
 
@@ -365,3 +371,194 @@ class TestImageService:
         print("✓ Operations progressed to success with 100% progress")
 
         print("\n✅ Image failover test completed successfully\n")
+
+    @pytest.mark.regression
+    def test_image_api_authorization(self, ctx, platform_auth_headers):
+        """Verify image APIs enforce authorization across owner scopes."""
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+        image_worker = ctx.grpc_server("ImageWorker")
+        image_worker.start()
+
+        client = platformcenter.client(endpoint="restful")
+
+        owner_headers = _build_headers(platform_auth_headers["testuser-3"])
+        project_member_headers = _build_headers(platform_auth_headers["testuser-4"])
+        outsider_headers = _build_headers(platform_auth_headers["testuser-7"])
+
+        def _create_image_unique(headers, name_hint):
+            image_name = f"auth-{name_hint}-{uuid.uuid4().hex[:6]}"
+            image_tag = f"v{uuid.uuid4().hex[:4]}"
+            payload = {
+                "name": image_name,
+                "tag": image_tag,
+                "from": SOURCE_IMAGE,
+                "used_for": ["training"],
+                "description": f"Authorization test image {name_hint}",
+                "labels": [{"key": "suite", "value": "auth"}],
+                "source_type": "import",
+            }
+            status, _, body = client.post("/api/v2/images", headers=headers, body=payload)
+            assert status == 200, f"expected create success for {name_hint}, got {status}"
+            assert hasattr(body, "id"), "create response missing image id"
+            return body.id
+
+        def _wait_active(image_id, headers, expect_status="active"):
+            url = f"/api/v2/images/{image_id}"
+            image = _poll_image_status(client, url, headers, expect_status, timeout=60, interval=5)
+            assert image is not None, f"image {image_id} did not reach {expect_status}"
+            return url
+
+        def _expect_status(method, url, headers, expected, **kwargs):
+            status, _, _ = method(url, headers=headers, **kwargs)
+            assert status == expected, f"expected {expected} for {url}, got {status}"
+
+        user_image_id = _create_image_unique(owner_headers, "user")
+        user_image_url = _wait_active(user_image_id, owner_headers)
+
+        unauth_payload = {
+            "name": f"auth-deny-{uuid.uuid4().hex[:6]}",
+            "tag": "vdenied",
+            "from": SOURCE_IMAGE,
+            "used_for": ["training"],
+            "description": "Should be denied",
+            "labels": [{"key": "suite", "value": "auth"}],
+            "source_type": "import",
+        }
+        status, _, _ = client.post("/api/v2/images", headers=outsider_headers, body=unauth_payload)
+        assert status == 403, f"outsider create expected 403, got {status}"
+
+        status, _, _ = client.get(user_image_url, headers=outsider_headers)
+        assert status == 403, f"outsider view user image expected 403, got {status}"
+        status, _, user_get_body = client.get(user_image_url, headers=owner_headers)
+        assert status == 200, f"project owner should view user image, got {status}"
+        assert getattr(user_get_body, "image", None) is not None, "expected image payload"
+
+        share_url = f"/api/v2/images/{user_image_id}/share"
+        project_share_payload = {
+            "owner_type": "project",
+            "owner_id": PROJECT_ID,
+            "name": f"auth-shared-project-{uuid.uuid4().hex[:4]}",
+            "tag": f"v{uuid.uuid4().hex[:4]}",
+            "description": "shared to project",
+        }
+        status, _, _ = client.post(share_url, headers=project_member_headers, body=project_share_payload)
+        assert status == 403, f"non-owner share should be forbidden, got {status}"
+
+        status, _, project_share_body = client.post(share_url, headers=owner_headers, body=project_share_payload)
+        assert status == 200, f"owner share to project should succeed, got {status}"
+        assert hasattr(project_share_body, "id"), "project share missing id"
+        project_image_id = project_share_body.id
+        project_image_url = _wait_active(project_image_id, owner_headers)
+
+        org_share_payload = {
+            "owner_type": "organization",
+            "owner_id": ORG_ID,
+            "name": f"auth-shared-org-{uuid.uuid4().hex[:4]}",
+            "tag": f"v{uuid.uuid4().hex[:4]}",
+            "description": "shared to org",
+        }
+        status, _, org_share_body = client.post(share_url, headers=owner_headers, body=org_share_payload)
+        assert status == 200, f"owner share to organization should succeed, got {status}"
+        assert hasattr(org_share_body, "id"), "organization share missing id"
+        org_image_id = org_share_body.id
+        org_image_url = _wait_active(org_image_id, owner_headers)
+
+        platform_share_payload = {
+            "owner_type": "platform",
+            "owner_id": "platform",
+            "name": f"auth-shared-platform-{uuid.uuid4().hex[:4]}",
+            "tag": f"v{uuid.uuid4().hex[:4]}",
+            "description": "shared to platform",
+        }
+        status, _, _ = client.post(share_url, headers=owner_headers, body=platform_share_payload)
+        assert status == 403, f"share to platform without permission expected 403, got {status}"
+
+        status, _, _ = client.get(project_image_url, headers=project_member_headers)
+        assert status == 200, "project member should view shared project image"
+        status, _, _ = client.get(project_image_url, headers=outsider_headers)
+        assert status == 403, "outsider should not view shared project image"
+
+        status, _, _ = client.get(org_image_url, headers=owner_headers)
+        assert status == 200, "organization admin should view shared org image"
+        status, _, _ = client.get(org_image_url, headers=outsider_headers)
+        assert status == 403, "outsider should not view shared org image"
+
+        user_update_payload = {
+            "description": "updated by owner",
+            "labels": [{"key": "suite", "value": "auth-owner"}],
+        }
+        status, _, _ = client.patch(user_image_url, headers=owner_headers, body=user_update_payload)
+        assert status == 200, "owner should update user image"
+        deny_update_payload = {
+            "description": "unauthorized update",
+            "labels": [{"key": "suite", "value": "denied"}],
+        }
+        status, _, _ = client.patch(user_image_url, headers=project_member_headers, body=deny_update_payload)
+        assert status == 403, "non-owner should not update user image"
+
+        project_update_payload = {
+            "description": "project share updated",
+            "labels": [{"key": "suite", "value": "project"}],
+        }
+        admin_headers = dict(owner_headers)
+        admin_headers["In-Management-Mode"] = True
+        status, _, _ = client.patch(project_image_url, headers=admin_headers, body=project_update_payload)
+        assert status == 200, "project admin should update shared project image"
+        status, _, _ = client.patch(project_image_url, headers=project_member_headers, body=deny_update_payload)
+        assert status == 403, "project normal user should not update shared project image"
+
+        org_update_payload = {
+            "description": "organization share updated",
+            "labels": [{"key": "suite", "value": "organization"}],
+        }
+        status, _, _ = client.patch(org_image_url, headers=admin_headers, body=org_update_payload)
+        assert status == 200, "organization admin should update shared org image"
+        status, _, _ = client.patch(org_image_url, headers=project_member_headers, body=deny_update_payload)
+        assert status == 403, "organization normal user should not update shared org image"
+
+        _expect_status(client.delete, user_image_url, project_member_headers, 403)
+
+        delete_timeout = 20
+        delete_interval = 2
+
+        status, _, delete_body = client.delete(user_image_url, headers=owner_headers)
+        assert status == 200, "owner delete user image should succeed"
+        assert hasattr(delete_body, "operation_id"), "delete user image missing operation id"
+        elapsed = 0
+        while elapsed < delete_timeout:
+            get_status, _, _ = client.get(user_image_url, headers=owner_headers)
+            if get_status == 404:
+                break
+            time.sleep(delete_interval)
+            elapsed += delete_interval
+        else:
+            raise AssertionError("user image not deleted within timeout")
+
+        _expect_status(client.delete, project_image_url, project_member_headers, 403)
+        status, _, delete_body = client.delete(project_image_url, headers=admin_headers)
+        assert status == 200, "project admin should delete shared project image"
+        assert hasattr(delete_body, "operation_id"), "delete project image missing operation id"
+        elapsed = 0
+        while elapsed < delete_timeout:
+            get_status, _, _ = client.get(project_image_url, headers=owner_headers)
+            if get_status == 404:
+                break
+            time.sleep(delete_interval)
+            elapsed += delete_interval
+        else:
+            raise AssertionError("project image not deleted within timeout")
+
+        _expect_status(client.delete, org_image_url, project_member_headers, 403)
+        status, _, delete_body = client.delete(org_image_url, headers=admin_headers)
+        assert status == 200, "organization admin should delete shared org image"
+        assert hasattr(delete_body, "operation_id"), "delete org image missing operation id"
+        elapsed = 0
+        while elapsed < delete_timeout:
+            get_status, _, _ = client.get(org_image_url, headers=owner_headers)
+            if get_status == 404:
+                break
+            time.sleep(delete_interval)
+            elapsed += delete_interval
+        else:
+            raise AssertionError("organization image not deleted within timeout")

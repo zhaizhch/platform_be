@@ -98,4 +98,11 @@ var (
 		codes.AlreadyExists,
 		http.StatusConflict,
 	)
+	// GetImageListFailed failed to get image list
+	GetImageListFailed = Factory.RegisterCode(
+		"090114",
+		"GetImageListFailed",
+		codes.Internal,
+		http.StatusInternalServerError,
+	)
 )

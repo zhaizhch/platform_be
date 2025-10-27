@@ -40,11 +40,20 @@ type Registry struct {
 	externalContext *types.SystemContext
 }
 
-// NewRegistry 创建新的 Registry 客户端实例
-// 从配置文件中读取 Registry 认证信息并初始化系统上下文
-// 返回: *Registry实例和可能的错误
-// 如果环境变量 FAKE_REGISTRY=true，则返回 FakeRegistry 实现，便于本地 FVT
-// 否则返回真实的 Registry 实例
+// NewRegistry 构建容器 Registry 客户端
+// 支持基于环境变量切换 Fake 实现
+//
+// 参数:
+// - 无
+//
+// 返回值:
+// - RegistryClient: 实际或模拟的 Registry 客户端
+// - error: 初始化过程中出现的错误，成功时返回 nil
+//
+// 处理流程:
+// 1. 检查 FAKE_REGISTRY 环境变量决定返回 FakeRegistry 或真实客户端
+// 2. 读取全局配置准备认证与代理信息
+// 3. 构建内部、外部的 SystemContext 并返回 Registry 实例
 func NewRegistry() (RegistryClient, error) {
 	// 如果开启 Fake 模式，返回 FakeRegistry
 	if os.Getenv("FAKE_REGISTRY") == "true" {
@@ -95,11 +104,20 @@ func NewRegistry() (RegistryClient, error) {
 	}, nil
 }
 
-// CopyImage 实现镜像复制功能
-// 将外部镜像复制到内部 Registry 中
-// externalFQIN: 源镜像名称（格式: registry/repository:tag）
-// internalFQIN: 目标镜像名称（格式: registry/repository:tag）
-// 返回: 复制过程中可能出现的错误
+// CopyImage 执行镜像复制操作
+// 支持从外部 Registry 同步到内部仓库
+//
+// 参数:
+// - externalFQIN: 源镜像 FQIN，格式 registry/repository:tag
+// - internalFQIN: 目标镜像 FQIN
+//
+// 返回值:
+// - error: 复制过程中出现的错误，成功时返回 nil
+//
+// 处理流程:
+// 1. 构造源/目标镜像引用并解析为 docker 传输格式
+// 2. 创建允许所有签名的策略上下文
+// 3. 调用 containers/image 的 copy.Image 完成镜像复制
 func (r *Registry) CopyImage(externalFQIN, internalFQIN string) error {
 	ctx := context.Background()
 
@@ -139,9 +157,19 @@ func (r *Registry) CopyImage(externalFQIN, internalFQIN string) error {
 	return err
 }
 
-// DeleteImage 实现镜像删除功能（待实现）
-// internalFQIN: 要删除的镜像的完全限定名称
-// 返回: 目前返回未实现错误
+// DeleteImage 删除内部 Registry 中的镜像
+// 通过先获取 manifest 摘要再执行删除操作
+//
+// 参数:
+// - internalFQIN: 目标镜像 FQIN
+//
+// 返回值:
+// - error: 删除失败时返回错误，成功时为 nil
+//
+// 处理流程:
+// 1. 解析 FQIN 获取 registry、repository 与 tag
+// 2. 使用认证上下文获取 manifest 摘要
+// 3. 基于摘要发送 DELETE 请求删除镜像
 func (r *Registry) DeleteImage(internalFQIN string) error {
 	// internalFQIN 格式: registry/project/repository:tag
 	ctx := context.Background()
@@ -198,7 +226,17 @@ func (r *Registry) DeleteImage(internalFQIN string) error {
 	return nil
 }
 
-// NewFakeRegistry 返回 FakeRegistry 实例
+// NewFakeRegistry 创建 FakeRegistry
+// 在本地 FVT 或测试场景使用
+//
+// 参数:
+// - 无
+//
+// 返回值:
+// - RegistryClient: 假实现的 Registry 客户端
+//
+// 处理流程:
+// 1. 返回嵌入日志输出的 FakeRegistry 结构体
 func NewFakeRegistry() RegistryClient {
 	return &FakeRegistry{}
 }
@@ -206,13 +244,34 @@ func NewFakeRegistry() RegistryClient {
 // FakeRegistry 是 RegistryClient 的测试替代实现，供本地 FVT 使用
 type FakeRegistry struct{}
 
-// CopyImage 在 FakeRegistry 中模拟镜像复制行为，记录日志并返回成功
+// CopyImage 在 FakeRegistry 中模拟镜像复制
+//
+// 参数:
+// - externalFQIN: 源镜像 FQIN
+// - internalFQIN: 目标镜像 FQIN
+//
+// 返回值:
+// - error: 始终返回 nil
+//
+// 处理流程:
+// 1. 记录模拟操作日志
+// 2. 返回成功
 func (f *FakeRegistry) CopyImage(externalFQIN, internalFQIN string) error {
 	zap.S().Infof("[FAKE] CopyImage called: %s -> %s", externalFQIN, internalFQIN)
 	return nil
 }
 
-// DeleteImage 在 FakeRegistry 中模拟镜像删除行为，记录日志并返回成功
+// DeleteImage 在 FakeRegistry 中模拟镜像删除
+//
+// 参数:
+// - internalFQIN: 目标镜像 FQIN
+//
+// 返回值:
+// - error: 始终返回 nil
+//
+// 处理流程:
+// 1. 记录模拟删除日志
+// 2. 返回成功
 func (f *FakeRegistry) DeleteImage(internalFQIN string) error {
 	zap.S().Infof("[FAKE] DeleteImage called: %s", internalFQIN)
 	return nil
