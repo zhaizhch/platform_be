@@ -101,17 +101,17 @@ func main() {
 
 	fakeK8S := args.FakeK8SClient
 
-	if (len(args.CenterEndpoint) == 0) &&
+	if (args.CenterEndpoint == "") &&
 		!args.FakeCenterComponentClient {
 		zap.S().Panic("Need provide center endpoint or enable fake-center-client")
 	}
 
-	if (len(args.QuotaManagerEndpoint) == 0) &&
+	if (args.QuotaManagerEndpoint == "") &&
 		!args.FakeQuotaManagerClient {
 		zap.S().Panic("Need provide quota manager endpoint or enable fake-qm-client")
 	}
 
-	platformConn, qmConn := createConnectionOrDie(args)
+	platformConn, qmConn := createConnectionOrDie(&args)
 
 	opts.ResourceClientOptions = &client.ResourceClientOptions{
 		Master:         args.Master,
@@ -148,7 +148,7 @@ func initializeOrDie(srv server.PlatformServer) {
 	srv.Init()
 }
 
-func createConnectionOrDie(arg arguments) (*grpc.ClientConn, *grpc.ClientConn) {
+func createConnectionOrDie(arg *arguments) (*grpc.ClientConn, *grpc.ClientConn) {
 	var platformConn, qmConn *grpc.ClientConn
 	var err error
 	if arg.FakeCenterComponentClient {

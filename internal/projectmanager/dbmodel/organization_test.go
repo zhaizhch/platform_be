@@ -95,7 +95,8 @@ func (s *OrganizationTestSuite) TestOrganization() {
 		},
 	}
 
-	for _, test := range tests {
+	for i := range tests {
+		test := tests[i]
 		gotErr := pmcDB.CreateOrganization(&test.organization)
 		if test.expectedErr != nil {
 			s.ErrorContains(gotErr, test.expectedErr.Error())

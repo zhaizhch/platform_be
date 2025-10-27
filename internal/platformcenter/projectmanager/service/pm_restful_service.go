@@ -660,11 +660,24 @@ func (s *PlatformPMService) ManageQueueMembers(
 	return s.PMCClient.ManageQueueMembers(ctx, request)
 }
 
-// FreezeQueue freeze a queue
-func (s *PlatformPMService) FreezeQueue(
+// freezeOrUnFreezeQueue freeze or unfreeze a queue
+func (s *PlatformPMService) freezeOrUnFreezeQueue(
 	ctx context.Context,
 	request *pb.FreezeUnFreezeQueueRequest,
+	freeze bool,
 ) (reply *common.SuccessResponse, err error) {
+	opcode := apicommon.PermissionFreezeQueue
+	operation := "freeze"
+	targetOperation := Freeze
+	targetStat := apicommon.FROZEN
+	statTransformMap := []string{apicommon.ACTIVE, apicommon.FROZEN}
+	if !freeze {
+		opcode = apicommon.PermissionUnfreezeQueue
+		operation = "unfreeze"
+		targetOperation = Unfreeze
+		statTransformMap = []string{apicommon.FROZEN, apicommon.ACTIVE}
+		targetStat = apicommon.ACTIVE
+	}
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
@@ -675,9 +688,9 @@ func (s *PlatformPMService) FreezeQueue(
 		permissionItem := &permissionItemInternal{
 			UserID: userID,
 			Permissions: []apicommon.PlatformPermission{
-				apicommon.PermissionFreezeQueue,
+				opcode,
 			},
-			Operation:        "freeze queue",
+			Operation:        operation + " queue",
 			InManagementMode: true,
 			FailOnNoneActive: false,
 		}
@@ -697,24 +710,32 @@ func (s *PlatformPMService) FreezeQueue(
 	status, err := s.preCheckOrgUnitStatus(
 		apicommon.Queue,
 		queueID,
-		Freeze,
-		[]string{apicommon.ACTIVE, apicommon.FROZEN},
+		targetOperation,
+		statTransformMap,
 		false,
 		logger)
 	if err != nil {
 		return nil, err
 	}
-	if status == apicommon.FROZEN {
-		// it has been at frozen status, do nothing
+	if status == targetStat {
+		// it has been at frozen/unfrozen status, do nothing
 		return &common.SuccessResponse{}, nil
 	}
 
 	return s.PMCClient.FreezeUnfreeze(ctx, &pbpmc.FreezeUnFreezeRequest{
 		Header:      request.Header,
-		OrgUnitType: string(apicommon.Queue),
+		OrgUnitType: apicommon.Queue,
 		OrgUnitId:   queueID.String(),
-		Operation:   "freeze",
+		Operation:   operation,
 	})
+}
+
+// FreezeQueue freeze a queue
+func (s *PlatformPMService) FreezeQueue(
+	ctx context.Context,
+	request *pb.FreezeUnFreezeQueueRequest,
+) (reply *common.SuccessResponse, err error) {
+	return s.freezeOrUnFreezeQueue(ctx, request, true)
 }
 
 // UnfreezeQueue unfreeze a queue
@@ -722,56 +743,7 @@ func (s *PlatformPMService) UnfreezeQueue(
 	ctx context.Context,
 	request *pb.FreezeUnFreezeQueueRequest,
 ) (reply *common.SuccessResponse, err error) {
-	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
-	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-	logger := trace.GetLogger(ctx)
-
-	queueID := types.MustParseUUID(request.QueueId)
-
-	if !isGlobalAdmin(s.pmDBModel.GetDB(), userID) {
-		permissionItem := &permissionItemInternal{
-			UserID: userID,
-			Permissions: []apicommon.PlatformPermission{
-				apicommon.PermissionUnfreezeQueue,
-			},
-			Operation:        "unfreeze queue",
-			InManagementMode: true,
-			FailOnNoneActive: false,
-		}
-		err = verifyPermissionOnParent(
-			s.pmDBModel.GetDB(),
-			logger,
-			&internalapi.OrgUnit{
-				Type: apicommon.Queue,
-				ID:   queueID,
-			},
-			permissionItem)
-		if err != nil {
-			return nil, err
-		}
-	}
-
-	status, err := s.preCheckOrgUnitStatus(
-		apicommon.Queue,
-		queueID,
-		Unfreeze,
-		[]string{apicommon.FROZEN, apicommon.ACTIVE},
-		false,
-		logger)
-	if err != nil {
-		return nil, err
-	}
-	if status == apicommon.ACTIVE {
-		// it has been at active status, do nothing
-		return &common.SuccessResponse{}, nil
-	}
-
-	return s.PMCClient.FreezeUnfreeze(ctx, &pbpmc.FreezeUnFreezeRequest{
-		Header:      request.Header,
-		OrgUnitType: string(apicommon.Queue),
-		OrgUnitId:   queueID.String(),
-		Operation:   "unfreeze",
-	})
+	return s.freezeOrUnFreezeQueue(ctx, request, false)
 }
 
 // DeleteQueue delete a queue

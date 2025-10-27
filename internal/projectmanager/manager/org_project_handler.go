@@ -331,11 +331,7 @@ func (m *PMCManager) AddMembers(ctx context.Context, request *pbcenter.ManageMem
 		addMemberParam.UserID = member.UserId
 		if err := m.pmcDBModel.AddMember(orgUnitType, orgUnitID, member, addMemberParam); err != nil {
 			logger.Errorf("failed to add user %d into %s %v with roles %v: %s",
-				member.UserId,
-				orgUnitType,
-				orgUnitID,
-				member.RoleIdList,
-				err)
+				member.UserId, orgUnitType, orgUnitID, member.RoleIdList, err)
 			failedUserIDs = append(failedUserIDs, member.UserId)
 
 			if errors.Is(err, gorm.ErrDuplicatedKey) || errors.Is(err, dbmodel.ErrOperationConstraintFailed) {

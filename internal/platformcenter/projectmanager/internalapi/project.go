@@ -311,14 +311,14 @@ func GetOrgUnitsWithIDs(db *gorm.DB, orgUnits []*OrgUnit, returnParent bool) (
 
 func fillParentInfo(orgUnitMap map[string]*OrgUnitInTree) {
 	for _, orgUnit := range orgUnitMap {
-		if orgUnit.Parent != nil {
-			parentOrgUnit := orgUnitMap[orgUnit.Parent.ID.String()]
-			orgUnit.Parent.Type = parentOrgUnit.Type
-			orgUnit.Parent.Name = parentOrgUnit.Name
-			orgUnit.Parent.Status = parentOrgUnit.Status
-			orgUnit.Parent.Parent = parentOrgUnit.Parent
-
+		if orgUnit.Parent == nil {
+			continue
 		}
+		parentOrgUnit := orgUnitMap[orgUnit.Parent.ID.String()]
+		orgUnit.Parent.Type = parentOrgUnit.Type
+		orgUnit.Parent.Name = parentOrgUnit.Name
+		orgUnit.Parent.Status = parentOrgUnit.Status
+		orgUnit.Parent.Parent = parentOrgUnit.Parent
 	}
 }
 
