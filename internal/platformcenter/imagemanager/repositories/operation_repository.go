@@ -20,6 +20,8 @@ type OperationRepository interface {
 	GetByID(id string) (*models.ImageOperation, error)
 	// SetStatus 更新操作记录状态（原 utils.SetOperationStatus 的下沉实现）
 	SetStatus(id string, status models.OpStatus) error
+	// ListByStatusBefore 按状态查询在指定时间之前创建或启动的操作记录
+	ListByStatusBefore(status models.OpStatus, before time.Time) ([]*models.ImageOperation, error)
 }
 
 // operationRepository 是基于 gorm 的实现。
@@ -65,4 +67,28 @@ func (r *operationRepository) SetStatus(id string, status models.OpStatus) error
 		operation.CompletedAt = &now
 	}
 	return r.db.Save(&operation).Error
+}
+
+// ListByStatusBefore 返回在指定时间点之前的指定状态的操作记录集合。
+// Running 状态使用 started_at 作为判断依据，其余状态使用 created_at。
+func (r *operationRepository) ListByStatusBefore(
+	status models.OpStatus,
+	before time.Time,
+) ([]*models.ImageOperation, error) {
+	var operations []*models.ImageOperation
+
+	query := r.db.Where("status = ?", status)
+	switch status {
+	case models.Running:
+		query = query.Where("(started_at IS NULL OR started_at < ?)", before)
+	case models.Pending:
+		query = query.Where("created_at < ?", before)
+	default:
+		query = query.Where("(updated_at IS NULL OR updated_at < ?)", before)
+	}
+
+	if err := query.Find(&operations).Error; err != nil {
+		return nil, err
+	}
+	return operations, nil
 }

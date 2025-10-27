@@ -77,7 +77,8 @@ type ImageAPIServerConfig struct {
 
 // ImageWorkerConfig 镜像worker配置
 type ImageWorkerConfig struct {
-	Port int `mapstructure:"port" validate:"required"`
+	FailoverScanInterval           time.Duration `mapstructure:"failover_scan_interval"`
+	PendingOperationAutoStartAfter time.Duration `mapstructure:"pending_operation_auto_start_after"`
 }
 
 // ImageCommonConfig 镜像公共配置
