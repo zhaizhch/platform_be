@@ -154,7 +154,11 @@ func (fqm *FakeQMClient) PreCheckJobQuota(
 	_ = ctx
 	_ = in
 	_ = opts
-	return nil, nil
+
+	// Return a successful precheck response for fake client
+	return &qmpb.PrecheckResponse{
+		Pass: true,
+	}, nil
 }
 
 // UpdateQuota updates quota

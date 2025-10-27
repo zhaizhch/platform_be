@@ -200,10 +200,12 @@ func (s *ServingTaskStater) addRunningRule(
 		Originals: []string{
 			"deploying:3", // deploying + in_progress
 			"deployed",    // deployed (no ongoing status)
+			"scaling:2",   // scaling + pending
 			"scaling:3",   // scaling + in_progress
 		},
 		Exits: []string{
 			"deployed",  // deployed (no ongoing status)
+			"scaling:2", // scaling + pending
 			"scaling:3", // scaling + in_progress
 		},
 	}

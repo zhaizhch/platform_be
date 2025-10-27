@@ -573,7 +573,7 @@ class TestServingManager:
         assert result.task.state == 4 or result.task.state == 5, f"扩容在线推理任务失败: {result}"
 
         # 先手动设置成scaling状态
-        db.execute(f"UPDATE infer_serving SET state = 5 WHERE id = '{task_id}'", False)
+        db.execute(f"UPDATE infer_serving SET state = 5, ongoing_status = 2 WHERE id = '{task_id}'", False)
         # 取消扩容在线推理任务
         status, _, result = client.post(f"/api/v2/onlineinference/{task_id}/cancel_scale", headers=headers)
         # JM 目前无法启动job， 所以这里会返回500
@@ -595,7 +595,8 @@ class TestServingManager:
         )
         assert status == 200, f"查询在线推理任务失败: {result}"
         assert result.task.state == 1 or result.task.state == 6, f"停止在线推理任务失败: {result}"
-
+        request.job_state = workload_pb2.JobState.STOPPING
+        response = pc_client.UpdateJobForTest(request)
         request.job_state = workload_pb2.JobState.DELETED
         response = pc_client.UpdateJobForTest(request)
         assert type(response).__name__ == 'Empty', str(response)
@@ -723,6 +724,75 @@ class TestServingManager:
         """, False)
 
         return serving_id
+
+    @pytest.mark.regression
+    def test_serving_task_recover(self, ctx, platform_auth_headers, precreated_orgs_and_projects, serving_test_task_template):
+        """ Serving Task Recover function verify test """
+
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
+        jobmanager = ctx.grpc_server("JobManagerServer")
+        jobmanager.start()
+
+        quotamanager = ctx.grpc_server("QuotaManagerServer")
+        quotamanager.start()
+
+        infercenter = ctx.grpc_server("InferCenter")
+        infercenter.start()
+
+        client = infercenter.client(endpoint="restful")
+
+        organization, project, queue_id = get_queue_info("queue112", precreated_orgs_and_projects)
+        headers = get_request_header(project=project, organization=organization)
+        headers.update(platform_auth_headers["testuser-4"])
+
+        # 创建3个在线推理任务, 模拟恢复过程中3种不同场景
+
+        # 模拟一个推理任务存在， 但JM也存在，并且job id一致
+        status, _, res_body = client.post("/api/v2/onlineinference", headers=headers,
+                                          body=serving_test_task_template("serving_task", queue_id=queue_id))
+        assert status == 200, f"创建单机在线推理任务失败, 响应: {res_body}"
+        task_id1 = res_body.id
+        status, _, result = client.post(f"/api/v2/onlineinference/{task_id1}/start", headers=headers)
+        assert status == 200, f"启动在线推理任务失败: {result}"
+
+        # 模拟一个推理任务存在， 但JM中不存在
+        task_id2 = self._help_creating_task_with_instance(ctx, client, headers, queue_id, serving_test_task_template)
+
+        # 模拟一个推理任务中job id不存在， 但JM中存在
+        status, _, res_body = client.post("/api/v2/onlineinference", headers=headers,
+                                          body=serving_test_task_template("serving_task", queue_id=queue_id))
+        assert status == 200, f"创建单机在线推理任务失败, 响应: {res_body}"
+        task_id3 = res_body.id
+        status, _, result = client.post(f"/api/v2/onlineinference/{task_id3}/start", headers=headers)
+        assert status == 200, f"启动在线推理任务失败: {result}"
+
+        db = ctx.pgsql_database("PlatformPgsqlDB")
+        db.execute(f"UPDATE infer_serving SET job_id = NULL WHERE id = '{task_id3}'", False)
+
+        # 重启在线推理进程， 测试failover
+        infercenter.stop()
+        infercenter.start()
+
+        # 重新建立client连接
+        client = infercenter.client(endpoint="restful")
+
+        status, _, result = client.get(f"/api/v2/onlineinference/{task_id1}", headers=headers)
+        assert status == 200, f"查询在线推理任务失败: {result}"
+        assert result.task.state == 3 and result.task.ongoing_status == 2, f"恢复在线推理任务1失败: {result}"
+        assert result.task.job_id, f"启动在线推理任务失败: {result}"
+
+        status, _, result = client.get(f"/api/v2/onlineinference/{task_id2}", headers=headers)
+        assert status == 200, f"查询在线推理任务失败: {result}"
+        assert result.task.state == 1, f"恢复在线推理任务2失败: {result}"
+        assert not hasattr(result.task, 'job_id'), f"恢复在线推理任务2失败: {result}"
+        assert not hasattr(result.task, 'runtime_instance'), f"恢复在线推理任务2失败: {result}"
+
+        status, _, result = client.get(f"/api/v2/onlineinference/{task_id3}", headers=headers)
+        assert status == 200, f"查询在线推理任务失败: {result}"
+        assert result.task.state == 3 and result.task.ongoing_status == 2, f"恢复在线推理任务3失败: {result}"
+        assert result.task.job_id, f"恢复在线推理任务3失败: {result}"
 
     @pytest.mark.smoke
     def test_infer_service_basic(self, ctx, platform_auth_headers, precreated_orgs_and_projects, serving_test_task_template):
