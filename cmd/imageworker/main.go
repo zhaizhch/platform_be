@@ -38,7 +38,7 @@ func parseOptions() (options server.Options) {
 		os.Setenv("FAKE_REGISTRY", "true") //nolint:errcheck // Ignore unlikely error
 	}
 
-	return
+	return options
 }
 
 func main() {
