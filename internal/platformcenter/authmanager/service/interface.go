@@ -2,7 +2,6 @@ package service
 
 import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
-	iamapi "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
 	iamdb "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/dbmodel"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/authmanager"
 
@@ -12,11 +11,11 @@ import (
 // IAMService interface
 type IAMService interface {
 	// CheckUserPass check user's password and return user's info if succeed
-	CheckUserPass(username, password string) (*api.User, *iamapi.AuthErr)
+	CheckUserPass(username, password string) (*api.User, *api.AuthErr)
 	GetAllRoles() ([]*pb.RoleBasicInfo, error)
 	LoadBuildInRolePermissions() error
 
-	GetUserDetail(userID int64) (*iamapi.UserDetailResponse, error)
+	GetUserDetail(userID int64) (*api.UserDetailResponse, error)
 }
 
 type iamService struct {

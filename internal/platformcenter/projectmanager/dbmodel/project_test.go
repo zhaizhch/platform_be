@@ -303,7 +303,8 @@ func (s *ProjectTestSuite) TestProject() {
 		},
 	}
 
-	for _, test := range tests {
+	for j := range tests {
+		test := tests[j]
 		gotList, gotTotal, gotErr := pmDB.GetProjectList(&test.query)
 		s.Equal(test.expectedErr, gotErr)
 		s.Equal(len(test.expectedIDList), len(gotList))

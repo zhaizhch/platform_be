@@ -255,7 +255,8 @@ func (s *OrganizationTestSuite) TestOrganization() {
 		},
 	}
 
-	for _, test := range tests {
+	for i := range tests {
+		test := tests[i]
 		gotList, gotTotal, gotErr := pmDB.GetOrganizationList(&test.query)
 		s.Equal(test.expectedErr, gotErr)
 		s.Equal(len(test.expectedIDList), len(gotList))
