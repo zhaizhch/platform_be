@@ -372,6 +372,93 @@ func (s *ProjectTestSuite) TestIsUserActiveInOrgUnit() {
 	}
 }
 
+func (s *ProjectTestSuite) TestIsMemberOfOrgUnit() {
+	tests := []struct {
+		target OrgUnit
+		userID int64
+		expect bool
+	}{
+		{
+			target: OrgUnit{
+				Type: "organization",
+				ID:   s.organizationIDs[0],
+			},
+			userID: 1,
+			expect: true,
+		},
+		{
+			target: OrgUnit{
+				Type: "project",
+				ID:   s.projectIDs[0],
+			},
+			userID: 1,
+			expect: true,
+		},
+		{
+			target: OrgUnit{
+				Type: "organization",
+				ID:   s.organizationIDs[1],
+			},
+			userID: 1,
+			expect: true,
+		},
+		{
+			target: OrgUnit{
+				Type: "queue",
+				ID:   s.queueIDs[0],
+			},
+			userID: 1,
+			expect: true,
+		},
+		{
+			target: OrgUnit{
+				Type: "queue",
+				ID:   s.queueIDs[1],
+			},
+			userID: 1,
+			expect: false,
+		},
+		{
+			target: OrgUnit{
+				Type: "project",
+				ID:   s.projectIDs[0],
+			},
+			userID: 2,
+			expect: true,
+		},
+		{
+			target: OrgUnit{
+				Type: "queue",
+				ID:   s.queueIDs[1],
+			},
+			userID: 2,
+			expect: true,
+		},
+		{
+			target: OrgUnit{
+				Type: "queue",
+				ID:   s.queueIDs[2],
+			},
+			userID: 2,
+			expect: true,
+		},
+		{
+			target: OrgUnit{
+				Type: "organization",
+				ID:   s.organizationIDs[1],
+			},
+			userID: 2,
+			expect: false,
+		},
+	}
+
+	for _, tt := range tests {
+		gotBool, _ := IsMemberOfOrgUnit(s.DB(), tt.userID, tt.target)
+
+		s.Assert().Equal(tt.expect, gotBool)
+	}
+}
+
 var testBadIDs = []types.UUID{
 	types.NewUUID(),
 	types.NewUUID(),

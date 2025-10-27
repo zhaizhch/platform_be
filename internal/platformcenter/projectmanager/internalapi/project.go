@@ -155,6 +155,24 @@ func IsUserActiveInActiveOrgUnit(db *gorm.DB, userID int64, orgUnit OrgUnit) (bo
 	return true, nil
 }
 
+// IsMemberOfOrgUnit check if the provided user is a member of specified organization / project/ queue
+//
+// input params:
+//   - userID: the user id
+//   - orgUnit: the orgUnit to check, including its type and id. Its type supports: organization / project/ queue
+//
+// return values:
+//   - true: when the user is a member of the orgUnit
+func IsMemberOfOrgUnit(db *gorm.DB, userID int64, orgUnit OrgUnit) (bool, error) {
+	dbModel := dbmodel.NewDBModel(db)
+	memberRelations, err := dbModel.GetMemberRelation(orgUnit.Type, orgUnit.ID, userID)
+	if err != nil || len(memberRelations) == 0 {
+		return false, err
+	}
+
+	return true, nil
+}
+
 // GetOrgUnitsWithIDs return the specified orgUnit's id-info mapping for the provided orgUnits
 //
 // input params:
