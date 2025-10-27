@@ -3,6 +3,7 @@ package internalservice
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/models"
@@ -95,6 +96,9 @@ func (f *fakeOpRepo) GetByID(_ string) (*models.ImageOperation, error) {
 	return nil, errors.New("not found")
 }
 func (f *fakeOpRepo) SetStatus(_ string, _ models.OpStatus) error { return nil }
+func (f *fakeOpRepo) ListByStatusBefore(_ models.OpStatus, _ time.Time) ([]*models.ImageOperation, error) {
+	return nil, nil
+}
 
 func TestInternalService_GetImage(t *testing.T) {
 	imgRepo := &fakeImageRepo{}

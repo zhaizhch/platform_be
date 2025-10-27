@@ -1,6 +1,8 @@
+import os
+import uuid
+import time
 
 import pytest
-import time
 
 from test.localfvt.utils import get_request_header
 
@@ -231,3 +233,135 @@ class TestImageService:
         assert isinstance(my_images_org, int) and my_images_org >= 0
         assert isinstance(shared_images_org, int) and shared_images_org >= 0
         print(f"✓ Statistic (organization) my_images: {my_images_org}, shared_images: {shared_images_org}")
+
+    @pytest.mark.regression
+    def test_image_failover(self, ctx):
+        print("\n🚀 Starting image failover test...\n")
+
+        os.environ["FAKE_REGISTRY"] = "true"
+
+        db = ctx.pgsql_database("PlatformPgsqlDB")
+
+        pending_image_id = "3cc25668-1fd3-4e6d-bd7a-6293fdd1c801"
+        running_image_id = "f6132bb8-1d1e-4cc7-9dc4-0d23d92bca02"
+
+        pending_suffix = uuid.uuid4().hex[:6]
+        running_suffix = uuid.uuid4().hex[:6]
+
+        pending_repo = f"user-11/failover-pending-{pending_suffix}:autotest"
+        running_repo = f"user-11/failover-running-{running_suffix}:autotest"
+
+        db.execute(
+            f"""
+            DELETE FROM image_operations
+            WHERE target_id IN ('{pending_image_id}', '{running_image_id}')
+            """,
+            False,
+        )
+        print("✓ Cleared historical operations for target images")
+
+        db.execute(
+            f"""
+            UPDATE images
+            SET status = 2,
+                source_type = 1,
+                source_from = '{SOURCE_IMAGE}',
+                name = 'failover-pending-{pending_suffix}',
+                tag = 'autotest',
+                fqin = '{pending_repo}',
+                updated_at = NOW()
+            WHERE id = '{pending_image_id}'
+            """,
+            False,
+        )
+
+        db.execute(
+            f"""
+            UPDATE images
+            SET status = 2,
+                source_type = 1,
+                source_from = '{SOURCE_IMAGE}',
+                name = 'failover-running-{running_suffix}',
+                tag = 'autotest',
+                fqin = '{running_repo}',
+                updated_at = NOW()
+            WHERE id = '{running_image_id}'
+            """,
+            False,
+        )
+        print("✓ Updated image metadata to simulate pending/running states")
+
+        pending_operation_id = str(uuid.uuid4())
+        running_operation_id = str(uuid.uuid4())
+
+        db.execute(
+            f"""
+            INSERT INTO image_operations (
+                id, target_id, target_type, operation_type, status,
+                message, progress, creator_id, created_at
+            ) VALUES (
+                '{pending_operation_id}', '{pending_image_id}', 1, 1, 1,
+                '', 0, 11, NOW() - INTERVAL '5 minutes'
+            )
+            """,
+            False,
+        )
+        print(f"✓ Inserted pending operation {pending_operation_id}")
+
+        db.execute(
+            f"""
+            INSERT INTO image_operations (
+                id, target_id, target_type, operation_type, status,
+                message, progress, creator_id, created_at, started_at, updated_at
+            ) VALUES (
+                '{running_operation_id}', '{running_image_id}', 1, 1, 2,
+                '', 50, 11,
+                NOW() - INTERVAL '10 minutes',
+                NOW() - INTERVAL '9 minutes',
+                NOW() - INTERVAL '8 minutes'
+            )
+            """,
+            False,
+        )
+        print(f"✓ Inserted running operation {running_operation_id}")
+
+        image_worker = ctx.grpc_server("ImageWorker")
+        image_worker.start()
+        print("✓ ImageWorker service started for failover verification")
+
+        def _fetch_image_status(image_id):
+            rows = db.execute(
+                f"SELECT status FROM images WHERE id = '{image_id}'"
+            )
+            return int(rows[0][0]) if rows else None
+
+        def _fetch_operation(op_id):
+            rows = db.execute(
+                f"SELECT status, progress FROM image_operations WHERE id = '{op_id}'"
+            )
+            if not rows:
+                return None, None
+            status, progress = rows[0]
+            return int(status), int(progress)
+
+        def _wait(condition):
+            timeout = 5
+            deadline = time.time() + timeout
+            while time.time() < deadline:
+                if condition():
+                    return True
+                time.sleep(1)
+            return False
+
+        assert _wait(lambda: _fetch_image_status(pending_image_id) == 1), "pending image did not reach active status"
+        assert _wait(lambda: _fetch_image_status(running_image_id) == 1), "running image did not reach active status"
+        print("✓ Both images recovered to active status")
+
+        pending_status, pending_progress = _fetch_operation(pending_operation_id)
+        running_status, running_progress = _fetch_operation(running_operation_id)
+
+        assert pending_status == 3 and pending_progress == 100, "pending operation not completed"
+        assert running_status == 3 and running_progress == 100, "running operation not completed"
+        print("✓ Operations progressed to success with 100% progress")
+
+        print("\n✅ Image failover test completed successfully\n")
