@@ -193,6 +193,7 @@ message ListPhysicalMachineModelResponse{ // 查询物理资源列表响应
 
 message AcceleratorPackage{ // 加速卡套餐，表示一个加速卡套餐的详细信息
   string package_model = 1; //加速卡套餐类型，GPU还是CPU
+  int32 max_accelerator_count = 3; //单机加速卡张数，表示当前加速卡套餐支持的最大加速卡数量
   aipilot.v2.common.ComputingResourceSpec resource_spec = 2; //加速卡套餐的计算资源规格，包括机型、CPU、内存、GPU等信息
 }
 

@@ -24,7 +24,7 @@ func (cqm ComputingQuotaMap) HasEnoughQuota(request ComputingQuotaMap) (err erro
 		}
 		_, err = quotaDetail.HasEnoughResource(requestQuotaDetail)
 		if err != nil {
-			return err
+			return fmt.Errorf("accelerator(%v) %w", machineModel, err)
 		}
 	}
 	return nil
@@ -111,7 +111,7 @@ func (pcqm PriorityComputingQuotaMap) HasEnoughQuota(request PriorityComputingQu
 			return fmt.Errorf("priority(%v) not found", priority)
 		}
 		if err := currentQuota.HasEnoughQuota(reqQuota); err != nil {
-			return err
+			return fmt.Errorf("priority(%v) %w", priority, err)
 		}
 	}
 	return nil

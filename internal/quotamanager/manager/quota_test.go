@@ -610,7 +610,7 @@ func (suite *QuotaManagerSuite) TestPutJobQuota() {
 		} else if r.QueueId == queueID3.String() {
 			suite.Equal(pb.Result_FAILED, r.Result)
 			suite.Contains(r.Message, "QuotaNotEnough(010001): insufficient quota to start ")
-			suite.Contains(r.Message, "err: insufficient AcceleratorCount. available=2 request:6")
+			suite.Contains(r.Message, " err: priority(high) accelerator(A100) insufficient AcceleratorCount. available=2 request:6")
 		}
 	}
 }

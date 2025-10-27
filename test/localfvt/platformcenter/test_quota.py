@@ -133,6 +133,11 @@ class TestQuotaManager:
         status, _, res_body = client.get("/api/v2/accelerator_package",  headers=basic_auth_header)
         assert status == 200
         assert len(res_body.items) == 3
+        assert vars(res_body.items[0].resource_spec)["machine_model"] == "A100-1"
+        assert vars(res_body.items[0].resource_spec)["accelerator_count"] == 1
+        assert vars(res_body.items[0].resource_spec)["cpu_cores"] == 30
+        assert vars(res_body.items[0].resource_spec)["host_mem_mib"] == "8000"
+        assert res_body.items[0].max_accelerator_count == 8
 
     @pytest.mark.smoke
     def test_list_physical_machines(self, ctx):
