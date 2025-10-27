@@ -1,3 +1,4 @@
+// Package authmanager implements the platform auth service.
 package authmanager
 
 import (
@@ -100,17 +101,21 @@ func (s *PlatformAuthService) GetAuthToken(
 	return &pb.UserToken{}, nil
 }
 
-// Login
+// Login login
 func (s *PlatformAuthService) Login(ctx context.Context, in *common.Header) (*pb.LoginResponse, error) {
+	_ = ctx
+	_ = in
 	return &pb.LoginResponse{}, nil
 }
 
-// RefreshToken
+// RefreshToken refresh token
 func (s *PlatformAuthService) RefreshToken(ctx context.Context, in *common.Header) (*pb.UserToken, error) {
+	_ = ctx
+	_ = in
 	return &pb.UserToken{}, nil
 }
 
-// DeleteAPIKey
+// DeleteAPIKey delete apikey
 func (s *PlatformAuthService) DeleteAPIKey(
 	ctx context.Context,
 	in *pb.DeleteAPIKeyRequest,
@@ -120,7 +125,7 @@ func (s *PlatformAuthService) DeleteAPIKey(
 	return &common.SuccessResponse{}, nil
 }
 
-// CreateTaskAPIKey
+// CreateTaskAPIKey create task apikey
 func (s *PlatformAuthService) CreateTaskAPIKey(
 	ctx context.Context,
 	in *pb.CreateTaskAPIKeyRequest,
@@ -130,7 +135,7 @@ func (s *PlatformAuthService) CreateTaskAPIKey(
 	return &pb.TaskAPIKeyResponse{}, nil
 }
 
-// DeleteTaskAPIKey
+// DeleteTaskAPIKey delete task apikey
 func (s *PlatformAuthService) DeleteTaskAPIKey(
 	ctx context.Context,
 	in *pb.DeleteTaskAPIKeyRequest,
@@ -140,7 +145,7 @@ func (s *PlatformAuthService) DeleteTaskAPIKey(
 	return &common.SuccessResponse{}, nil
 }
 
-// GetTaskAPIKey
+// GetTaskAPIKey get task apikey
 func (s *PlatformAuthService) GetTaskAPIKey(
 	ctx context.Context,
 	in *pb.GetTaskAPIKeyRequest,
@@ -150,7 +155,7 @@ func (s *PlatformAuthService) GetTaskAPIKey(
 	return &pb.TaskAPIKeyResponse{}, nil
 }
 
-// VerifyPermissions
+// VerifyPermissions verify permissions
 func (s *PlatformAuthService) VerifyPermissions(
 	ctx context.Context,
 	in *pb.VerifyPermissionsRequest,
@@ -160,37 +165,41 @@ func (s *PlatformAuthService) VerifyPermissions(
 	return &pb.VerifyPermissionsResponse{}, nil
 }
 
-// GetPermissions
+// GetPermissions get permissions by name
 func (s *PlatformAuthService) GetPermissions(
 	ctx context.Context,
 	in *pb.GetPermissionsRequest,
 ) (*pb.PermissionInfoList, error) {
+	// TODO: 鉴权
 	_ = ctx
-	_ = in
-	return &pb.PermissionInfoList{}, nil
+	return s.iamService.GetPermissions(in)
 }
 
-// GetRoles
+// GetRoles get roles by name and type
 func (s *PlatformAuthService) GetRoles(ctx context.Context, in *pb.GetRolesRequest) (*pb.RoleInfoList, error) {
-	return &pb.RoleInfoList{}, nil
+	// TODO: 鉴权
+	_ = ctx
+	return s.iamService.GetRoles(in)
 }
 
-// GetRolePermissions
+// GetRolePermissions get role permissions
 func (s *PlatformAuthService) GetRolePermissions(
 	ctx context.Context,
 	in *pb.GetRolePermissionRequest,
 ) (*pb.PermissionInfoList, error) {
+	// TODO: 鉴权
 	_ = ctx
-	_ = in
-	return &pb.PermissionInfoList{}, nil
+	return s.iamService.GetRolePermissions(in.RoleId)
 }
 
-// CreateUser
+// CreateUser create user
 func (s *PlatformAuthService) CreateUser(ctx context.Context, in *pb.CreateUserRequest) (*pb.UserBasicInfo, error) {
+	_ = ctx
+	_ = in
 	return &pb.UserBasicInfo{}, nil
 }
 
-// GetUserList
+// GetUserList get user list
 func (s *PlatformAuthService) GetUserList(
 	ctx context.Context,
 	in *pb.GetUserListRequest,
@@ -234,7 +243,7 @@ func (s *PlatformAuthService) GetUser(
 	}, nil
 }
 
-// UpdateUser
+// UpdateUser update user
 func (s *PlatformAuthService) UpdateUser(
 	ctx context.Context,
 	in *pb.UpdateUserRequest,
@@ -244,7 +253,7 @@ func (s *PlatformAuthService) UpdateUser(
 	return &common.SuccessResponse{}, nil
 }
 
-// UpdateUserGlobalRole
+// UpdateUserGlobalRole update user global role
 func (s *PlatformAuthService) UpdateUserGlobalRole(
 	ctx context.Context,
 	in *pb.UpdateUserRolesRequest,
@@ -254,7 +263,7 @@ func (s *PlatformAuthService) UpdateUserGlobalRole(
 	return &common.SuccessResponse{}, nil
 }
 
-// DeleteUser
+// DeleteUser delete user
 func (s *PlatformAuthService) DeleteUser(
 	ctx context.Context,
 	in *pb.DeleteUserRequest,
