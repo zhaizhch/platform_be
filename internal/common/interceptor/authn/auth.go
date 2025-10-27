@@ -7,10 +7,10 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
+	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
-	"github.com/grpc-ecosystem/go-grpc-middleware/logging/zap/ctxzap"
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
@@ -29,17 +29,15 @@ type headerGetter interface {
 type AuthFunc func(checkInfo types.CheckTokenInfo) (*types.TokenUser, error)
 
 // UnaryServerInterceptor returns a new unary server interceptor for authentication.
-func UnaryServerInterceptor(log *zap.SugaredLogger, authFunc AuthFunc) grpc.UnaryServerInterceptor {
+func UnaryServerInterceptor(authFunc AuthFunc) grpc.UnaryServerInterceptor {
 	return func(ctx context.Context, req interface{}, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (resp interface{}, err error) {
 		if strings.HasPrefix(info.FullMethod, "/grpc.health.v1.Health/") {
 			return handler(ctx, req)
 		}
 
-		logger := log.With(ctxzap.Extract(ctx))
-
 		if decider, ok := info.Server.(AuthDecider); ok {
 			if shouldAuth := decider.ShouldAuth(ctx, info.FullMethod); !shouldAuth {
-				logger.Infof("skip to authenticate: %+v", info.FullMethod)
+				zap.S().Infof("skip to authenticate: %+v", info.FullMethod)
 				return handler(ctx, req)
 			}
 		}
@@ -59,9 +57,13 @@ func UnaryServerInterceptor(log *zap.SugaredLogger, authFunc AuthFunc) grpc.Unar
 				"request.header must be initialized in request message ",
 			)
 		}
+		userID, _, _, traceID := types.GetHeaderInfo(header)
+		ctx = trace.SetTraceInfo(ctx, traceID, userID)
+		logger := trace.GetLogger(ctx)
 
 		token := header.GetToken()
 		if token == "" {
+			logger.Error("request.header.token is empty")
 			return nil, errors.NewRPCErrorf(codes.Unauthenticated, "request.header.token is required")
 		}
 		// auth
@@ -76,12 +78,12 @@ func UnaryServerInterceptor(log *zap.SugaredLogger, authFunc AuthFunc) grpc.Unar
 		}
 		// set user to request.header.user
 		header.User = &common.User{Id: user.ID, Username: user.Username}
-		logger.Infof("succeeded to authenticate: %+v", user)
 
 		resp, err = handler(ctx, req)
 		{
 			err := grpc.SendHeader(ctx, metadata.Pairs("token", user.NewToken))
 			if err != nil {
+				logger.Errorf("failed to send response grpc header: %v", err)
 				return nil, errors.NewRPCErrorf(
 					codes.UnknownInternalError,
 					"failed to append response grpc header: %v",

@@ -355,7 +355,7 @@ func (s *platformCommonServer) initializeGrpcServer() error {
 	}...)
 
 	if !s.disablePanicRecovery {
-		interceptors = append(interceptors, recovery.UnaryServerInterceptor(zap.S(), true))
+		interceptors = append(interceptors, recovery.UnaryServerInterceptor(true))
 	}
 
 	if s.authFuncBuilder != nil {
@@ -365,7 +365,7 @@ func (s *platformCommonServer) initializeGrpcServer() error {
 		}
 		s.authFunc = authFunc
 		// authentication
-		interceptors = append(interceptors, authn.UnaryServerInterceptor(zap.S(), authFunc))
+		interceptors = append(interceptors, authn.UnaryServerInterceptor(authFunc))
 	}
 
 	// check and set organization / project info of header
