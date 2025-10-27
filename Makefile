@@ -125,6 +125,26 @@ REGISTRY_TOKEN ?= demo
 
 local: lint ut pack_bins localfvt-smoke ## for local test
 
+quick: ## Quick build without lint, ut and localfvt (for development)
+	@echo -e "${INFO}quick building...${EINFO}"
+	@mkdir -p ${OUTDIR}/platform/bin
+	${GOBUILD} -o ${OUTDIR}/platform/bin/ $(PLATFORM_BINARIES_SRCS)
+	@mkdir -p ${PLATFORM_DIST_DIR}/configs ${PLATFORM_DIST_DIR}/template ${PLATFORM_DIST_DIR}/database/platform/ ${PLATFORM_DIST_DIR}/meta
+	@cp -r ./configs/platform/* ${OUTDIR}/platform/configs
+	@cp -r ./template/* ${OUTDIR}/platform/template
+	@cp -r ./deploy/platform/* ${OUTDIR}/platform/database/platform/
+	@cp -r ./build/package/platform/* ./build/package/platform_pgsqld.yaml ${OUTDIR}/platform/meta/
+	tar -cf ${OUTDIR}/bins.tar -C ${OUTDIR}/platform .
+
+build: ## Build with optional tests (use test=true to enable tests)
+	@if [ "$(test)" = "true" ]; then \
+		echo -e "${INFO}building with tests...${EINFO}"; \
+		$(MAKE) cmd pack_bins; \
+	else \
+		echo -e "${INFO}building without tests...${EINFO}"; \
+		$(MAKE) quick; \
+	fi
+
 citest: clean lint ut pack_bins localfvt-all ## For ci test
 
 ut: deps ut-nodeps ## Run unit tests
@@ -315,4 +335,4 @@ clean-localfvt: ## Remove only localfvt generated files
 help: ## Display this help message
 	@awk 'BEGIN {FS = ":.*##"; printf "\nUsage:\n  make \033[36m<target>\033[0m\n"} /^[a-zA-Z_-]+:.*?##/ { printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2 } /^##@/ { printf "\n\033[1m%s\033[0m\n", substr($$0, 5) } ' $(MAKEFILE_LIST)
 
-.PHONY: help local citest deps pbgen cmd ut ut-nodeps lint pack_bins localfvt localfvt-smoke localfvt-all manual clean clean-build clean-dist clean-localfvt docker-build docker-build-amd64 docker-build-arm64 docker-build-all docker-push docker-push-amd64 docker-push-arm64 docker-push-all docker-build-push-amd64 docker-build-push-arm64 docker-build-push-all
+.PHONY: help local quick build citest deps pbgen cmd ut ut-nodeps lint pack_bins localfvt localfvt-smoke localfvt-all manual clean clean-build clean-dist clean-localfvt docker-build docker-build-amd64 docker-build-arm64 docker-build-all docker-push docker-push-amd64 docker-push-arm64 docker-push-all docker-build-push-amd64 docker-build-push-arm64 docker-build-push-all
