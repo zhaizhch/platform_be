@@ -78,6 +78,17 @@ func (b *modelRevisionBusiness) CreateModelRevision(
 		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "model id is empty")
 	}
 
+	// 获取用户信息和管理模式
+	header, ok := types.HeaderFromContext(ctx)
+	if !ok {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
+	}
+	userID, currentOrgUUID, currentProjectUUID, _ := types.GetHeaderInfo(header)
+	inManagementMode := false
+	if header.Context != nil {
+		inManagementMode = header.Context.GetInManagementMode()
+	}
+
 	// 解析模型UUID
 	modelUUID, parseUUIDErr := types.ParseUUID(req.ModelID)
 	if parseUUIDErr != nil {
@@ -178,6 +189,21 @@ func (b *modelRevisionBusiness) CreateModelRevision(
 		)
 	}
 
+	// 检查模型是否属于当前组织或项目
+	if err := CheckModelBelongsTo(modelEntity, userID, currentOrgUUID, currentProjectUUID, inManagementMode); err != nil {
+		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "model does not belong to your organization or project")
+	}
+
+	// 检查模型是否是私人模型，只有私人模型可以添加新版本
+	if modelEntity.OwnerType != int32(types.OwnerTypeUser) {
+		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "only private models can create new revisions")
+	}
+
+	// 检查创建版本的用户是否是模型所有者
+	if modelEntity.OwnerID != nil && *modelEntity.OwnerID != userID {
+		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "you are not the owner of the model")
+	}
+
 	// 根据模型的归属关系生成FileMountPath
 	mountPath, mountPathErr := b.generateMountPathFromModel(modelEntity, modelUUID, entity.ID)
 	if mountPathErr != nil {
@@ -195,6 +221,8 @@ func (b *modelRevisionBusiness) CreateModelRevision(
 
 	// 在事务中创建source和revision
 	transactionErr := b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// TODO: 检查是否有可用的ModelRevisionSourceEntity
+
 		// 创建ModelRevisionSourceEntity
 		sourceEntity, createSourceErr := b.createRevisionSourceFromRequest(ctx, req)
 		if createSourceErr != nil {
@@ -284,6 +312,17 @@ func (b *modelRevisionBusiness) GetModelRevision(
 		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "model id is empty")
 	}
 
+	// 获取用户信息和管理模式
+	header, ok := types.HeaderFromContext(ctx)
+	if !ok {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
+	}
+	userID, currentOrgUUID, currentProjectUUID, _ := types.GetHeaderInfo(header)
+	inManagementMode := false
+	if header.Context != nil { // TODO: 这里需要修改为从header中获取inManagementMode
+		inManagementMode = header.Context.GetInManagementMode()
+	}
+
 	// 解析UUID
 	revisionUUID, parseRevisionUUIDErr := types.ParseUUID(req.RevisionID)
 	if parseRevisionUUIDErr != nil {
@@ -318,7 +357,24 @@ func (b *modelRevisionBusiness) GetModelRevision(
 		)
 	}
 
-	// TODO: 验证模型属于当前组织或项目
+	modelEntity, err := b.modelRepo.GetModelByID(ctx, nil, &modelUUID)
+	if err != nil {
+		return nil, errors.NewRPCErrorf(
+			codes.ModelRepoFailOnDBOperations,
+			"failed to get model information: %v",
+			err,
+		)
+	}
+
+	// 检查模型是否属于当前组织或项目
+	if err := CheckModelBelongsTo(modelEntity, userID, currentOrgUUID, currentProjectUUID, inManagementMode); err != nil {
+		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "model does not belong to your organization or project")
+	}
+
+	// 检查权限
+	if err := checkModelAccessPermission(ctx, modelEntity, userID, currentOrgUUID, currentProjectUUID, inManagementMode, b.externalClient); err != nil {
+		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "model does not have permission to access")
+	}
 
 	// 将Domain实体转换为API响应
 	apiRevision, mapperErr := b.revisionMapper.ToAPI(ctx, entity)
@@ -350,6 +406,17 @@ func (b *modelRevisionBusiness) ListModelRevisions(
 		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid model id: %v", parseErr)
 	}
 
+	// 获取用户信息和管理模式
+	header, ok := types.HeaderFromContext(ctx)
+	if !ok {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
+	}
+	userID, currentOrgUUID, currentProjectUUID, _ := types.GetHeaderInfo(header)
+	inManagementMode := false
+	if header.Context != nil {
+		inManagementMode = header.Context.GetInManagementMode()
+	}
+
 	// 转换分页参数
 	paging := b.revisionMapper.ToDomainPagingRequest(req.Paging)
 
@@ -361,6 +428,25 @@ func (b *modelRevisionBusiness) ListModelRevisions(
 			"failed to list model revisions: %v",
 			listRevisionsErr,
 		)
+	}
+
+	modelEntity, err := b.modelRepo.GetModelByID(ctx, nil, &modelUUID)
+	if err != nil {
+		return nil, errors.NewRPCErrorf(
+			codes.ModelRepoFailOnDBOperations,
+			"failed to get model information: %v",
+			err,
+		)
+	}
+
+	// 检查模型是否属于当前组织或项目
+	if err := CheckModelBelongsTo(modelEntity, userID, currentOrgUUID, currentProjectUUID, inManagementMode); err != nil {
+		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "model does not belong to your organization or project")
+	}
+
+	// 检查权限
+	if err := checkModelAccessPermission(ctx, modelEntity, userID, currentOrgUUID, currentProjectUUID, inManagementMode, b.externalClient); err != nil {
+		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "model does not have permission to access")
 	}
 
 	// 将Domain实体列表转换为API响应
@@ -397,6 +483,17 @@ func (b *modelRevisionBusiness) DeleteModelRevision(ctx context.Context, id stri
 		return errors.NewRPCErrorf(codes.InvalidArguments, "revision id is empty")
 	}
 
+	// 获取用户信息和管理模式
+	header, ok := types.HeaderFromContext(ctx)
+	if !ok {
+		return errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
+	}
+	userID, currentOrgUUID, currentProjectUUID, _ := types.GetHeaderInfo(header)
+	inManagementMode := false
+	if header.Context != nil { // TODO: 这里需要修改为从header中获取inManagementMode
+		inManagementMode = header.Context.GetInManagementMode()
+	}
+
 	// 解析UUID
 	uuid, parseUUIDErr := types.ParseUUID(id)
 	if parseUUIDErr != nil {
@@ -430,17 +527,13 @@ func (b *modelRevisionBusiness) DeleteModelRevision(ctx context.Context, id stri
 	}
 
 	// 第三步：验证权限
-	// 获取用户信息进行权限校验
-	header, ok := types.HeaderFromContext(ctx)
-	if !ok {
-		return errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
-	}
-
-	_, orgUUID, projectUUID, _ := types.GetHeaderInfo(header)
-
 	// 验证模型属于当前组织或项目
-	if ownershipErr := CheckModelBelongsTo(model, orgUUID, projectUUID); ownershipErr != nil {
+	if ownershipErr := CheckModelBelongsTo(model, userID, currentOrgUUID, currentProjectUUID, inManagementMode); ownershipErr != nil {
 		return ownershipErr
+	}
+	// 检查权限
+	if err := checkModelDeletePermission(ctx, model, userID, currentOrgUUID, currentProjectUUID, inManagementMode, b.externalClient); err != nil {
+		return errors.NewRPCErrorf(codes.PermissionDenied, "model does not have permission to delete")
 	}
 
 	// 第四步：在事务中执行删除操作
@@ -647,7 +740,7 @@ func (b *modelRevisionBusiness) BatchDeleteModelRevisions(
 	var failures []*api.DeleteFailureItem
 	allSuccess := true
 
-	for _, revisionID := range req.RevisionIDs {
+	for _, revisionID := range req.RevisionIDs { // TODO: 如果都是同一个模型的版本，权限检查只需要做一次
 		if err := b.DeleteModelRevision(ctx, revisionID); err != nil {
 			allSuccess = false
 			failures = append(failures, &api.DeleteFailureItem{
@@ -682,15 +775,33 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 	if req.RevisionID == "" {
 		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "revision id is empty")
 	}
-	// 验证分享范围, todo 分支没有cover全
-	if req.ShareScope != "" {
-		if req.ShareScope == "project" || req.ShareScope == "organization" {
-			if req.ScopeID == nil || *req.ScopeID == "" {
-				return nil, errors.NewRPCErrorf(
-					codes.InvalidArguments,
-					"scope_id is required when share_scope is project or organization",
-				)
-			}
+	// 获取用户信息和管理模式
+	header, ok := types.HeaderFromContext(ctx)
+	if !ok {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
+	}
+	userID, currentOrgUUID, currentProjectUUID, _ := types.GetHeaderInfo(header)
+	inManagementMode := false
+	if header.Context != nil { // TODO: 这里需要修改为从header中获取inManagementMode
+		inManagementMode = header.Context.GetInManagementMode()
+	}
+
+	// 验证分享范围
+	switch req.ShareScope {
+	case "":
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "share scope is empty")
+	case "user":
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "user share scope is not allowed")
+	case "project", "organization":
+		if req.ScopeID == nil || *req.ScopeID == "" {
+			return nil, errors.NewRPCErrorf(
+				codes.InvalidArguments,
+				"scope_id is required when share_scope is project or organization",
+			)
+		}
+	case "public":
+		if req.ScopeID != nil && *req.ScopeID != "" {
+			return nil, errors.NewRPCErrorf(codes.InvalidArguments, "scope_id is not allowed for public share")
 		}
 	}
 
@@ -746,7 +857,18 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 		)
 	}
 
-	// TODO: 验证模型版本权限属于当前组织或项目
+	// 验证模型版本权限属于当前组织或项目
+	if err := CheckModelBelongsTo(sourceModel, userID, currentOrgUUID, currentProjectUUID, inManagementMode); err != nil {
+		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "model does not belong to your organization or project")
+	}
+	// 检查源区域模型权限
+	if err := checkModelAccessPermission(ctx, sourceModel, userID, currentOrgUUID, currentProjectUUID, inManagementMode, b.externalClient); err != nil {
+		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "model does not have permission to access")
+	}
+	// 检查目标区域模型权限
+	if err := checkModelShareToRegionPermission(ctx, req.ShareScope, req.ScopeID, userID, b.externalClient); err != nil {
+		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "model does not have permission to share to region")
+	}
 
 	// 验证版本状态 - 只有available状态的版本才能分享
 	if sourceRevision.State != string(types.RevisionStateAvailable) {
@@ -1088,6 +1210,26 @@ func (b *modelRevisionBusiness) RedownloadRevision(ctx context.Context, req *api
 		)
 	}
 
+	// 检查版本状态
+	if entity.State == string(types.RevisionStateAvailable) {
+		return errors.NewRPCErrorf(
+			codes.ModelRepoRevisionStateInvalid,
+			"revision is already available, cannot redownload revision",
+		)
+	}
+	if entity.State == string(types.RevisionStateImporting) {
+		return errors.NewRPCErrorf(
+			codes.ModelRepoRevisionStateInvalid,
+			"revision is currently importing, cannot redownload revision",
+		)
+	}
+	if entity.State == string(types.RevisionStateDeleting) {
+		return errors.NewRPCErrorf(
+			codes.ModelRepoRevisionStateInvalid,
+			"revision is currently being deleted, cannot redownload revision",
+		)
+	}
+
 	// 获取用户信息和管理模式
 	header, ok := types.HeaderFromContext(ctx)
 	if !ok {
@@ -1096,7 +1238,7 @@ func (b *modelRevisionBusiness) RedownloadRevision(ctx context.Context, req *api
 	userID, currentOrgUUID, currentProjectUUID, _ := types.GetHeaderInfo(header)
 	inManagementMode := false
 	if header.Context != nil {
-		inManagementMode = header.Context.InManagementMode
+		inManagementMode = header.Context.GetInManagementMode()
 	}
 
 	// 获取模型信息以进行权限检查
@@ -1109,16 +1251,8 @@ func (b *modelRevisionBusiness) RedownloadRevision(ctx context.Context, req *api
 	}
 
 	// 检查模型版本更新权限
-	if inManagementMode {
-		// 管理模式：使用权限检查函数
-		if err := CheckModelPermissionInternal(userID, *modelEntity.OrganizationID, *modelEntity.ProjectID, types.ModelPermissionModify); err != nil {
-			return err
-		}
-	} else {
-		// 非管理模式：检查模型是否属于当前用户
-		if err := CheckModelBelongsTo(modelEntity, currentOrgUUID, currentProjectUUID); err != nil {
-			return err
-		}
+	if err := checkModelUpdatePermission(ctx, modelEntity, userID, currentOrgUUID, currentProjectUUID, inManagementMode, b.externalClient); err != nil {
+		return err
 	}
 
 	// 验证版本状态：只有失败的版本才能重新下载
@@ -1396,7 +1530,7 @@ func (b *modelRevisionBusiness) UpdateModelRevisionReadme(
 	userID, currentOrgUUID, currentProjectUUID, _ := types.GetHeaderInfo(header)
 	inManagementMode := false
 	if header.Context != nil {
-		inManagementMode = header.Context.InManagementMode
+		inManagementMode = header.Context.GetInManagementMode()
 	}
 
 	// 获取现有的模型版本
@@ -1423,16 +1557,8 @@ func (b *modelRevisionBusiness) UpdateModelRevisionReadme(
 	}
 
 	// 检查模型版本更新权限
-	if inManagementMode {
-		// 管理模式：使用权限检查函数
-		if err := CheckModelPermissionInternal(userID, *modelEntity.OrganizationID, *modelEntity.ProjectID, types.ModelPermissionModify); err != nil {
-			return err
-		}
-	} else {
-		// 非管理模式：检查模型是否属于当前用户
-		if err := CheckModelBelongsTo(modelEntity, currentOrgUUID, currentProjectUUID); err != nil {
-			return err
-		}
+	if err := checkModelUpdatePermission(ctx, modelEntity, userID, currentOrgUUID, currentProjectUUID, inManagementMode, b.externalClient); err != nil {
+		return err
 	}
 
 	// 应用README更新请求到现有实体
@@ -1563,7 +1689,7 @@ func (b *modelRevisionBusiness) BatchPreCheckRevisionInfo(
 		len(modelInfosByOwnerType.OrganizationModels), len(modelInfosByOwnerType.PlatformModels))
 
 	// 按不同OwnerType批量检查权限
-	if err := batchCheckModelPermissionsBasedOnOwnertype(ctx, modelInfosByOwnerType, userID, orgUUID, projectUUID, types.ModelPermissionUse); err != nil {
+	if err := batchCheckModelPermissionsBasedOnOwnertype(ctx, modelInfosByOwnerType, userID, orgUUID, projectUUID, domain.PermissionViewSharedModel, b.externalClient); err != nil {
 		trace.GetLogger(ctx).Errorf("Permission check failed: %v", err)
 		return nil, err
 	}
@@ -1762,12 +1888,13 @@ func (b *modelRevisionBusiness) validateShareScopeRules(
 		)
 	}
 
-	// 规则4: 只能往更大的范围分享
-	if !b.isValidShareDirection(sourceScope, targetScope) {
+	// 规则4: 只能往平级或更大范围分享，如果平级则目标区域ID不能与原模型ID相同
+	if !b.isValidShareDirection(sourceScope, targetScope, sourceModel, targetScopeID) {
 		return errors.NewRPCErrorf(
 			codes.ModelRepoRevisionShareDirectionInvalid,
-			"invalid share direction: cannot share from %s to %s. Only sharing to larger scopes is allowed",
-			sourceScope, targetScope,
+			"invalid share direction: cannot share from %s to %s. Only sharing to same or larger scopes is allowed, and target scope ID must be different from source",
+			sourceScope,
+			targetScope,
 		)
 	}
 
@@ -1807,8 +1934,14 @@ func (b *modelRevisionBusiness) determineTargetShareScope(shareScope string) str
 
 // isValidShareDirection 验证分享方向是否有效
 // 有效的分享方向：user -> project -> organization -> platform
-// 注意：用户级别不是有效的分享目标，只能作为源
-func (b *modelRevisionBusiness) isValidShareDirection(sourceScope, targetScope string) bool {
+// 可以往平级或更大范围分享，但不能往更小范围分享
+// 如果平级，目标区域ID不能与原模型的ID相同
+// 注意：平台级模型不能被共享，用户级不会作为目标
+func (b *modelRevisionBusiness) isValidShareDirection(
+	sourceScope, targetScope string,
+	sourceModel *domain.ModelEntity,
+	targetScopeID *string,
+) bool {
 	// 定义分享范围层级（数字越大，范围越大）
 	// 用户级别只能作为源，不能作为目标
 	scopeLevels := map[string]int{
@@ -1826,8 +1959,53 @@ func (b *modelRevisionBusiness) isValidShareDirection(sourceScope, targetScope s
 		return false
 	}
 
-	// 目标范围必须大于源范围
+	// 如果是平级分享，检查目标区域ID是否与原模型ID不同
+	if targetLevel == sourceLevel {
+		if targetLevel == 1 || sourceLevel == 4 {
+			return false
+		}
+		return b.isDifferentScopeID(sourceModel, targetScope, targetScopeID)
+	}
+
+	// 否则，目标范围必须大于源范围
 	return targetLevel > sourceLevel
+}
+
+// isDifferentScopeID 检查目标区域ID是否与原模型ID不同
+// 用于平级分享时的ID比较
+func (b *modelRevisionBusiness) isDifferentScopeID(
+	sourceModel *domain.ModelEntity,
+	targetScope string,
+	targetScopeID *string,
+) bool {
+	if targetScopeID == nil {
+		return true // 如果没有目标ID，认为不同
+	}
+
+	targetID, parseErr := types.ParseUUID(*targetScopeID)
+	if parseErr != nil {
+		return true // 如果解析失败，认为不同
+	}
+
+	// 根据源模型类型和目标分享范围进行比较
+	switch targetScope {
+	case types.ShareScopeProject:
+		// 项目级分享：比较项目ID
+		if sourceModel.ProjectID != nil {
+			return *sourceModel.ProjectID != targetID
+		}
+		return true // 源模型没有项目ID，认为不同
+
+	case types.ShareScopeOrganization:
+		// 组织级分享：比较组织ID
+		if sourceModel.OrganizationID != nil {
+			return *sourceModel.OrganizationID != targetID
+		}
+		return true // 源模型没有组织ID，认为不同
+
+	default:
+		return true // 未知范围，认为不同
+	}
 }
 
 // isSameScope 判断源模型和目标分享范围是否相同

@@ -36,7 +36,7 @@ type Service struct {
 
 	internalService internalservice.InternalService // 处理镜像相关的业务逻辑
 	mqClient        mq.PlatformMQ                   // 消息队列客户端
-	iamClient       IAMPermissionChecker            // IAM 客户端，用于权限检查
+	authClient      IAMPermissionChecker            // Auth 客户端，用于权限检查
 }
 
 // constructor variables for easier testing (can be overridden by tests)
@@ -63,7 +63,7 @@ func NewService(db *gorm.DB, mq mq.PlatformMQ) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	iamClient := newIAMClient(db)
+	authClient := newIAMClient(db)
 	internalService, err := newInternalService(imageRepo, opRepo)
 	if err != nil {
 		return nil, err
@@ -71,7 +71,7 @@ func NewService(db *gorm.DB, mq mq.PlatformMQ) (*Service, error) {
 	return &Service{
 		internalService: internalService,
 		mqClient:        mq,
-		iamClient:       iamClient,
+		authClient:      authClient,
 	}, nil
 }
 
@@ -655,10 +655,10 @@ func (h *Service) GetServiceHandlerRegisterFn() server.ServiceHandlerRegisterFn 
 }
 
 func (h *Service) ensureProjectMembership(ctx context.Context, userID int64, projectID types.UUID) error {
-	if h.iamClient == nil {
+	if h.authClient == nil {
 		return nil
 	}
-	ok, err := h.iamClient.IsProjectMember(userID, projectID, true)
+	ok, err := h.authClient.IsProjectMember(userID, projectID, true)
 	if !ok || err != nil {
 		trace.GetLogger(ctx).Errorf(
 			"user %d is not a member of project %s or IAM check failed: %v",

@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"fmt"
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
@@ -8,13 +9,12 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/infra/clients"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/modelrepo"
 
 	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
-	"gorm.io/gorm"
 )
 
 // ==================== 类型转换辅助函数 ====================
@@ -606,259 +606,94 @@ type UserContext struct {
 	OwnerID        string          // 资源所有者ID
 }
 
-// ParseUserContextFromHeader 从 header 中解析用户上下文信息
-// 这是 service 层的通用函数，用于从请求头中提取用户身份和组织信息
-//
-// 功能：
-// 1. 从 header 中提取 user id、organization id、project id
-// 2. 验证 ID 格式的有效性
-// 3. 根据解析结果设置 owner type 和 owner id
-//
-// 参数：
-// - header *common.Header: 请求头信息
-//
-// 返回值：
-// - *UserContext: 解析出的用户上下文信息
-// - error: 解析失败时的错误信息
-func ParseUserContextFromHeader(header *common.Header) (*UserContext, error) {
-	if header == nil {
-		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "header is required")
-	}
-
-	userContext := &UserContext{}
-
-	// 解析用户ID
-	if err := parseUserID(header, userContext); err != nil {
-		return nil, err
-	}
-
-	// 解析组织ID和项目ID（可能为空）
-	if err := parseContextIDs(header, userContext); err != nil {
-		return nil, err
-	}
-
-	// 设置 owner type 和 owner id
-	userContext.OwnerType, userContext.OwnerID = determineOwnerTypeAndID(
-		userContext.UserID,
-		userContext.OrganizationID,
-		userContext.ProjectID,
-	)
-
-	return userContext, nil
-}
-
-// parseUserID 解析用户ID
-func parseUserID(header *common.Header, userContext *UserContext) error {
-	if header.User == nil || header.User.Id == 0 {
-		return errors.NewRPCErrorf(codes.InvalidArguments, "user information is required in header")
-	}
-	userContext.UserID = header.User.Id
-	return nil
-}
-
-// parseContextIDs 解析组织ID和项目ID
-func parseContextIDs(header *common.Header, userContext *UserContext) error {
-	if header.Context == nil {
-		return nil
-	}
-
-	// 解析组织ID
-	if err := parseOrganizationID(header.Context, userContext); err != nil {
-		return err
-	}
-
-	// 解析项目ID
-	return parseProjectID(header.Context, userContext)
-}
-
-// parseOrganizationID 解析组织ID
-func parseOrganizationID(context *common.Context, userContext *UserContext) error {
-	if orgIDStr := context.OrganizationId; orgIDStr != "" {
-		orgID, err := types.ParseUUID(orgIDStr)
-		if err != nil {
-			return errors.NewRPCErrorf(
-				codes.InvalidArguments,
-				"invalid organization ID format: %v", err)
-		}
-		userContext.OrganizationID = orgID
-	}
-	return nil
-}
-
-// parseProjectID 解析项目ID
-func parseProjectID(context *common.Context, userContext *UserContext) error {
-	if projectIDStr := context.ProjectId; projectIDStr != "" {
-		projectID, err := types.ParseUUID(projectIDStr)
-		if err != nil {
-			return errors.NewRPCErrorf(
-				codes.InvalidArguments,
-				"invalid project ID format: %v", err)
-		}
-		userContext.ProjectID = projectID
-	}
-	return nil
-}
-
-// determineOwnerTypeAndID 根据用户信息确定资源所有者类型和ID
-//
-// 优先级规则：
-// 1. 如果有 project id，则为项目级资源 (PROJECT)
-// 2. 如果只有 organization id，则为组织级资源 (ORGANIZATION)
-// 3. 如果都没有，则为个人资源 (PERSONAL)
-//
-// 参数：
-// - userID int64: 用户ID
-// - organizationID types.UUID: 组织ID，可能为空
-// - projectID types.UUID: 项目ID，可能为空
-//
-// 返回值：
-// - types.OwnerType: 资源所有者类型
-// - string: 资源所有者ID
-func determineOwnerTypeAndID(
-	userID int64,
-	organizationID, projectID types.UUID,
-) (ownershipType types.OwnerType, ownerShipID string) {
-	// 如果有项目ID，则为项目级资源
-	if !projectID.IsEmpty() {
-		return types.OwnerTypeProject, projectID.String()
-	}
-
-	// 如果只有组织ID，则为组织级资源
-	if !organizationID.IsEmpty() {
-		return types.OwnerTypeOrganization, organizationID.String()
-	}
-
-	// 否则为个人资源
-	return types.OwnerTypeUser, fmt.Sprintf("%d", userID)
-}
-
-// checkModelPermission 检查用户是否有指定的模型权限
-// 这是一个通用的权限检查函数，用于验证用户在特定组织或项目中是否具有相应的模型操作权限
+// checkUserMembership 检查用户成员关系
+// 这是一个通用的内部工具函数，用于检查用户是否加入了相应的组织和项目
 //
 // 参数:
 //   - userID: 用户ID
-//   - orgUUID: 组织UUID（可选，为空UUID时不检查组织级权限）
-//   - projectUUID: 项目UUID（可选，为空UUID时不检查项目级权限）
-//   - permission: 需要检查的权限类型
-//
-// 注意: orgUUID 和 projectUUID 不能同时为空
+//   - orgUUID: 组织UUID（可选，为空时不检查组织权限）
+//   - projectUUID: 项目UUID（可选，为空时不检查项目权限）
+//   - requireOrg: 是否要求组织ID不为空
+//   - requireProject: 是否要求项目ID不为空
 //
 // 返回:
-//   - error: 如果没有权限或检查失败，返回相应的错误；否则返回nil
-func checkModelPermission(userID int64, orgUUID types.UUID, projectUUID types.UUID, permission string) error {
-	// 验证参数：orgUUID 和 projectUUID 不能同时为空
-	if orgUUID.IsEmpty() && projectUUID.IsEmpty() {
-		return errors.NewRPCErrorf(codes.InvalidArguments, "orgUUID and projectUUID cannot both be empty")
+//   - error: 如果检查失败，返回相应的错误；否则返回nil
+func (s *ModelRepoService) checkUserMembership(
+	userID int64,
+	orgUUID, projectUUID types.UUID,
+	requireOrg, requireProject bool,
+) error {
+	// 检查 userID 不可为空
+	if userID <= 0 {
+		return errors.NewRPCErrorf(codes.InvalidArguments, "userID cannot be empty")
 	}
 
-	_ = userID
-	_ = orgUUID
-	_ = projectUUID
-	_ = permission
+	// 检查组织权限
+	if requireOrg {
+		if orgUUID.IsEmpty() {
+			return errors.NewRPCErrorf(codes.InvalidArguments, "organizationID cannot be empty")
+		}
+	}
+
+	if !orgUUID.IsEmpty() {
+		isOrgMember, err := s.authClient.IsOrganizationMember(userID, orgUUID, true)
+		if err != nil {
+			return errors.NewRPCErrorf(codes.PermissionDenied, "failed to check organization membership: %v", err)
+		}
+		if !isOrgMember {
+			return errors.NewRPCErrorf(
+				codes.PermissionDenied,
+				"user %d is not a member of organization %s",
+				userID,
+				orgUUID.String(),
+			)
+		}
+	}
+
+	// 检查项目权限
+	if requireProject {
+		if projectUUID.IsEmpty() {
+			return errors.NewRPCErrorf(codes.InvalidArguments, "projectUUID cannot be empty")
+		}
+	}
+
+	if !projectUUID.IsEmpty() {
+		isProjectMember, err := s.authClient.IsProjectMember(userID, projectUUID, true)
+		if err != nil {
+			return errors.NewRPCErrorf(codes.PermissionDenied, "failed to check project membership: %v", err)
+		}
+		if !isProjectMember {
+			return errors.NewRPCErrorf(
+				codes.PermissionDenied,
+				"user %d is not a member of project %s",
+				userID,
+				projectUUID.String(),
+			)
+		}
+	}
+
 	return nil
-	//nolint:gocritic // TODO: 临时注释掉权限检查，等GetOrgUnitsUserHasPermission实现后再恢复
-	// 获取用户有指定权限的所有组织和项目
-	// allowedOrgUnits, err := internalapi.GetOrgUnitsUserHasPermission(userID, permission, false)
-	// if err != nil {
-	//	return errors.NewRPCErrorf(codes.PermissionDenied, "failed to check permissions: %v", err)
-	// }
-
-	//nolint:gocritic // 验证当前组织和项目是否在允许的列表中，必须同时通过组织和项目权限检查
-	// var hasOrgPermission, hasProjectPermission bool
-	// for _, orgUnit := range allowedOrgUnits {
-	//	// 检查组织级权限（如果提供了 orgUUID）
-	//	if !orgUUID.IsEmpty() && orgUnit.Type == types.OrgUnitTypeOrganization && orgUnit.ID == orgUUID {
-	//		hasOrgPermission = true
-	//	}
-	//	// 检查项目级权限（如果提供了 projectUUID）
-	//	if !projectUUID.IsEmpty() && orgUnit.Type == types.OrgUnitTypeProject && orgUnit.ID == projectUUID {
-	//		hasProjectPermission = true
-	//	}
-	// }
-	// // 必须同时有组织权限和项目权限才能通过验证
-	// if hasOrgPermission && hasProjectPermission {
-	//	return nil
-	// }
-
-	// return errors.NewRPCErrorf(codes.PermissionDenied,
-	//	"insufficient permission to perform this operation in the specified organization/project")
-}
-
-// isAdmin 检查用户是否为平台管理员
-//
-// 功能说明：
-// 该函数用于检查指定用户是否具有平台管理员权限。
-// 平台管理员拥有对所有模型的访问和管理权限，不受组织和项目权限限制。
-//
-// 参数：
-// - userID int64: 用户ID
-//
-// 返回值：
-// - bool: 如果用户是平台管理员返回 true，否则返回 false
-// - error: 检查过程中的错误，如果发生错误则返回相应错误信息
-//
-// TODO: 未来实现步骤
-// 1. 调用 IAM 服务的 GetUser 接口获取用户详细信息
-// 2. 检查用户的全局角色列表 (global_role_name_list)
-// 3. 判断是否包含 "Admin" 角色（对应 PlatformRoleAdmin）
-// 4. 根据角色信息返回相应的权限判断结果
-//
-// 实现示例（未来）：
-// ```go
-// // 调用 IAM 服务获取用户信息
-//
-//	userInfo, err := iamService.GetUser(ctx, &pb.GetUserRequest{
-//	    Header: &common.Header{User: &common.User{Id: userID}},
-//	    UserId: userID,
-//	})
-//
-//	if err != nil {
-//	    return false, fmt.Errorf("failed to get user info: %v", err)
-//	}
-//
-// // 检查是否包含平台管理员角色
-//
-//	for _, roleName := range userInfo.GlobalRoleNameList {
-//	    if roleName == "Admin" { // 对应 internal/api/iam_vars.go 中的 PlatformRoleAdmin
-//	        return true, nil
-//	    }
-//	}
-//
-// return false, nil
-// ```
-//
-//nolint:unparam // error return is kept for future IAM integration
-func isAdmin(userID int64) (bool, error) {
-	// TODO: 实现真正的平台管理员权限检查逻辑
-	// 需要调用 IAM 服务获取用户角色信息并检查是否包含 "Admin" 角色
-
-	// 临时实现：可以根据需要添加特定的管理员用户ID判断
-	if userID == 1 { // 假设用户ID为1的是管理员
-		return true, nil
-	}
-
-	return false, nil
 }
 
 // checkOrgUnitActive 检查组织单元（组织或项目）是否处于活跃状态
 // 根据提供的组织ID和项目ID，智能判断需要检查的组织单元类型
 //
 // 参数:
-//   - db: 数据库连接
+//   - ctx: 上下文
+//   - pmClient: 项目管理器客户端
 //   - orgUUID: 组织UUID，如果为空则只检查项目
 //   - projectUUID: 项目UUID，如果为空则只检查组织
 //
 // 返回:
 //   - error: 如果组织单元不活跃或检查失败，返回相应错误
-func checkOrgUnitActive(db *gorm.DB, orgUUID, projectUUID types.UUID) error {
+func checkOrgUnitActive(
+	ctx context.Context,
+	pmClient clients.ProjectManagerClient,
+	orgUUID, projectUUID types.UUID,
+) error {
 	// 如果项目ID存在，优先检查项目状态（项目状态会递归检查其父组织）
 	if !projectUUID.IsEmpty() {
-		pass, err := internalapi.IsOrgUnitActive(
-			db,
-			internalapi.OrgUnit{
-				Type: string(types.OrgUnitTypeProject),
-				ID:   projectUUID,
-			})
+		pass, err := pmClient.CheckProjectActive(ctx, projectUUID)
 		if err != nil {
 			return errors.NewRPCErrorf(codes.FailOnDBOperations, "failed to check project status: %v", err)
 		}
@@ -870,12 +705,7 @@ func checkOrgUnitActive(db *gorm.DB, orgUUID, projectUUID types.UUID) error {
 
 	// 如果只有组织ID，检查组织状态
 	if !orgUUID.IsEmpty() {
-		pass, err := internalapi.IsOrgUnitActive(
-			db,
-			internalapi.OrgUnit{
-				Type: string(types.OrgUnitTypeOrganization),
-				ID:   orgUUID,
-			})
+		pass, err := pmClient.CheckOrganizationActive(ctx, orgUUID)
 		if err != nil {
 			return errors.NewRPCErrorf(codes.FailOnDBOperations, "failed to check organization status: %v", err)
 		}

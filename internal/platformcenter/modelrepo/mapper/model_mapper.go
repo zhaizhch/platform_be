@@ -517,7 +517,7 @@ func (m *ModelMapper) CreateRequestToEntity(
 	}
 
 	// Set header information
-	if err := m.setHeaderInfo(entity, header); err != nil {
+	if err := m.setHeaderInfo(entity, header, true); err != nil {
 		return nil, err
 	}
 
@@ -595,7 +595,8 @@ func (m *ModelMapper) createBaseEntity(modelInfo *api.ModelInfo) (*domain.ModelE
 }
 
 // setHeaderInfo sets organization, project and user information from header
-func (m *ModelMapper) setHeaderInfo(entity *domain.ModelEntity, header *common.Header) error {
+// isCreateModel: 是否为创建模型场景，创建模型时只允许私人模型
+func (m *ModelMapper) setHeaderInfo(entity *domain.ModelEntity, header *common.Header, isCreateModel bool) error {
 	if header == nil {
 		return nil
 	}
@@ -627,6 +628,33 @@ func (m *ModelMapper) setHeaderInfo(entity *domain.ModelEntity, header *common.H
 
 	// 设置 OwnerType
 	ownerType := m.determineOwnerTypeAndID(orgID, projectID, header.GetUser().GetId())
+
+	// 创建模型时只允许私人模型
+	if isCreateModel {
+		// 验证是否具备创建私人模型的所有条件
+		if orgID.IsEmpty() {
+			return errors.NewRPCErrorf(
+				codes.InvalidArguments,
+				"organization_id is required to create private models",
+			)
+		}
+		if projectID.IsEmpty() {
+			return errors.NewRPCErrorf(
+				codes.InvalidArguments,
+				"project_id is required to create private models",
+			)
+		}
+		if header.GetUser().GetId() <= 0 {
+			return errors.NewRPCErrorf(
+				codes.InvalidArguments,
+				"user_id is required to create private models",
+			)
+		}
+
+		// 强制设置为私人模型
+		ownerType = types.OwnerTypeUser
+	}
+
 	entity.OwnerType = int32(ownerType)
 
 	// 只有私人模型才设置OwnerID
@@ -639,12 +667,17 @@ func (m *ModelMapper) setHeaderInfo(entity *domain.ModelEntity, header *common.H
 }
 
 // determineOwnerTypeAndID 根据组织ID、项目ID和用户ID确定拥有者类型和ID
+// 创建模型时只允许私人模型，需要同时具备organizationID、projectID和userID
 func (m *ModelMapper) determineOwnerTypeAndID(organizationID, projectID types.UUID, userID int64) types.OwnerType {
 	// 私有模型：同时有组织ID、项目ID和用户ID
 	if !organizationID.IsEmpty() && !projectID.IsEmpty() && userID > 0 {
 		// 私有模型，OwnerType 为 USER
 		return types.OwnerTypeUser
 	}
+
+	// 创建模型时只允许私人模型，其他情况返回错误
+	// 注意：这里不直接返回错误，而是在setHeaderInfo中验证
+	// 这样可以保持函数签名不变，不影响其他调用场景
 
 	// 项目级共享模型：有组织ID和项目ID，但没有用户ID
 	if !organizationID.IsEmpty() && !projectID.IsEmpty() && userID == 0 {

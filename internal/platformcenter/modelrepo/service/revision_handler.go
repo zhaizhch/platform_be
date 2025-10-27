@@ -66,8 +66,8 @@ func (s *ModelRepoService) ListModelRevisions(
 		userID, orgID, projectID, req.ModelId)
 
 	// 第三步：基本权限检查
-	// 在handler层进行基本权限验证，快速屏蔽非授权操作
-	if err := checkModelPermission(userID, orgUUID, projectUUID, types.ModelPermissionView); err != nil {
+	// ListModelRevisions 需要 orgUUID 和 projectUUID 都不为空
+	if err := s.checkListModelRevisionsPermissions(userID, orgUUID, projectUUID); err != nil {
 		return nil, err
 	}
 
@@ -188,8 +188,8 @@ func (s *ModelRepoService) CreateModelRevision(
 		userID, orgID, projectID, req.ModelId, req.RevisionInfo.Name)
 
 	// 第三步：基本权限检查
-	// 在handler层进行基本权限验证，快速屏蔽非授权操作
-	if err := checkModelPermission(userID, orgUUID, projectUUID, types.ModelPermissionCreate); err != nil {
+	// CreateModelRevision 需要 orgUUID 和 projectUUID 都不为空
+	if err := s.checkCreateModelRevisionPermissions(userID, orgUUID, projectUUID); err != nil {
 		return nil, err
 	}
 
@@ -289,8 +289,8 @@ func (s *ModelRepoService) RedownloadRevision(
 		userID, orgID, projectID, req.ModelId, req.RevisionId)
 
 	// 第三步：基本权限检查
-	// 在handler层进行基本权限验证，快速屏蔽非授权操作
-	if err := checkModelPermission(userID, orgUUID, projectUUID, types.ModelPermissionModify); err != nil {
+	// RedownloadRevision 需要 orgUUID 和 projectUUID 都不为空
+	if err := s.checkRedownloadRevisionPermissions(userID, orgUUID, projectUUID); err != nil {
 		return nil, err
 	}
 
@@ -368,8 +368,8 @@ func (s *ModelRepoService) GetModelRevision(
 		userID, orgID, projectID, req.ModelId, req.RevisionId)
 
 	// 第三步：基本权限检查
-	// 在handler层进行基本权限验证，快速屏蔽非授权操作
-	if err := checkModelPermission(userID, orgUUID, projectUUID, types.ModelPermissionView); err != nil {
+	// GetModelRevision 需要 orgUUID 和 projectUUID 都不为空
+	if err := s.checkGetModelRevisionPermissions(userID, orgUUID, projectUUID); err != nil {
 		return nil, err
 	}
 
@@ -478,8 +478,8 @@ func (s *ModelRepoService) BatchDeleteModelRevisions(
 
 	// 删除模型不需要检查组织和项目状态是不是active
 
-	// 权限检查
-	if err := checkModelPermission(userID, orgUUID, projectUUID, types.ModelPermissionDelete); err != nil {
+	// 权限检查：BatchDeleteModelRevisions 需要 orgUUID 和 projectUUID 都不为空
+	if err := s.checkBatchDeleteModelRevisionsPermissions(userID, orgUUID, projectUUID); err != nil {
 		return nil, err
 	}
 
@@ -565,12 +565,12 @@ func (s *ModelRepoService) ShareModelRevision(
 			userID, orgID, projectID, req.ModelId, req.RevisionId, req.ShareScope)
 
 	// 检查源组织和项目状态必须是active
-	if err := checkOrgUnitActive(s.revisionBusiness.GetDB(), orgUUID, projectUUID); err != nil {
+	if err := checkOrgUnitActive(ctx, s.projectManagerClient, orgUUID, projectUUID); err != nil {
 		return nil, err
 	}
 
-	// 分享源区域的权限检查
-	if err := checkModelPermission(userID, orgUUID, projectUUID, types.ModelPermissionShare); err != nil {
+	// 分享源区域的权限检查：ShareModelRevision 允许 projectUUID 为空
+	if err := s.checkShareModelRevisionSourcePermissions(userID, orgUUID, projectUUID); err != nil {
 		return nil, err
 	}
 
@@ -598,7 +598,7 @@ func (s *ModelRepoService) ShareModelRevision(
 	switch shareScope {
 	case types.ShareScopePublic:
 		// 公开分享需要平台管理员权限
-		isAdminUser, err := isAdmin(userID)
+		isAdminUser, err := s.authClient.IsPlatformAdmin(ctx, userID)
 		if err != nil {
 			return nil, errors.NewRPCErrorf(codes.PermissionDenied, "failed to check admin permission: %v", err)
 		}
@@ -618,11 +618,11 @@ func (s *ModelRepoService) ShareModelRevision(
 			return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid organization id: %v", err)
 		}
 		// 检查目标组织状态必须是active
-		if err := checkOrgUnitActive(s.revisionBusiness.GetDB(), targetOrgUUID, types.UUID{}); err != nil {
+		if err := checkOrgUnitActive(ctx, s.projectManagerClient, targetOrgUUID, types.UUID{}); err != nil {
 			return nil, err
 		}
 		// 检查在目标组织内是否有创建模型的权限
-		if err := checkModelPermission(userID, targetOrgUUID, types.UUID{}, types.ModelPermissionCreate); err != nil {
+		if err := s.checkShareModelRevisionTargetPermissions(userID, targetOrgUUID, types.UUID{}); err != nil {
 			return nil, err
 		}
 	case types.ShareScopeProject:
@@ -635,11 +635,11 @@ func (s *ModelRepoService) ShareModelRevision(
 			return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid project id: %v", err)
 		}
 		// 检查目标项目状态必须是active
-		if err := checkOrgUnitActive(s.revisionBusiness.GetDB(), types.UUID{}, targetProjectUUID); err != nil {
+		if err := checkOrgUnitActive(ctx, s.projectManagerClient, types.UUID{}, targetProjectUUID); err != nil {
 			return nil, err
 		}
 		// 检查在目标项目内是否有创建模型的权限
-		if err := checkModelPermission(userID, types.UUID{}, targetProjectUUID, types.ModelPermissionCreate); err != nil {
+		if err := s.checkShareModelRevisionTargetPermissions(userID, types.UUID{}, targetProjectUUID); err != nil {
 			return nil, err
 		}
 	default:
@@ -738,12 +738,12 @@ func (s *ModelRepoService) UpdateModelRevisionReadme(
 			userID, orgID, projectID, req.ModelId, req.RevisionId)
 
 	// 检查组织和项目状态必须是active
-	if err := checkOrgUnitActive(s.revisionBusiness.GetDB(), orgUUID, projectUUID); err != nil {
+	if err := checkOrgUnitActive(ctx, s.projectManagerClient, orgUUID, projectUUID); err != nil {
 		return nil, err
 	}
 
-	// 权限检查
-	if err := checkModelPermission(userID, orgUUID, projectUUID, types.ModelPermissionModify); err != nil {
+	// 权限检查：UpdateModelRevisionReadme 需要 orgUUID 和 projectUUID 都不为空
+	if err := s.checkUpdateModelRevisionReadmePermissions(userID, orgUUID, projectUUID); err != nil {
 		return nil, err
 	}
 
@@ -834,8 +834,8 @@ func (s *ModelRepoService) BatchGetModelRevisionQuotaUsages(
 		userID, orgID, projectID)
 
 	// 第三步：基本权限检查
-	// 在handler层进行基本权限验证，快速屏蔽非授权操作
-	if err := checkModelPermission(userID, orgUUID, projectUUID, types.ModelPermissionView); err != nil {
+	// BatchGetModelRevisionQuotaUsages 通过 Service key 访问，不关心 orgUUID 和 projectUUID 是否为空
+	if err := s.checkBatchGetModelRevisionQuotaUsagesPermissions(ctx); err != nil {
 		return nil, err
 	}
 
@@ -937,8 +937,8 @@ func (s *ModelRepoService) BatchPreCheckRevisionInfo(
 		userID, orgID, projectID, len(req.RevisionIds))
 
 	// 第三步：基本权限检查
-	// 在handler层进行基本权限验证，快速屏蔽非授权操作 // TODO: 未来是检查service的apikey
-	if err := checkModelPermission(userID, orgUUID, projectUUID, types.ModelPermissionView); err != nil {
+	// BatchPreCheckRevisionInfo 允许 orgUUID 和 projectUUID 为空
+	if err := s.checkBatchPreCheckRevisionInfoPermissions(userID, orgUUID, projectUUID); err != nil {
 		return nil, err
 	}
 
@@ -999,4 +999,89 @@ func (s *ModelRepoService) BatchPreCheckRevisionInfo(
 		RevisionInfos: pbRevisionInfos,
 		Success:       apiResp.Success,
 	}, nil
+}
+
+// ==================== 权限检查方法 ====================
+
+// checkListModelRevisionsPermissions 检查 ListModelRevisions 权限
+// ListModelRevisions 需要 orgUUID 和 projectUUID 都不为空
+func (s *ModelRepoService) checkListModelRevisionsPermissions(userID int64, orgUUID, projectUUID types.UUID) error {
+	return s.checkUserMembership(userID, orgUUID, projectUUID, true, true)
+}
+
+// checkCreateModelRevisionPermissions 检查 CreateModelRevision 权限
+// CreateModelRevision 需要 orgUUID 和 projectUUID 都不为空
+func (s *ModelRepoService) checkCreateModelRevisionPermissions(userID int64, orgUUID, projectUUID types.UUID) error {
+	return s.checkUserMembership(userID, orgUUID, projectUUID, true, true)
+}
+
+// checkRedownloadRevisionPermissions 检查 RedownloadRevision 权限
+// RedownloadRevision 需要 orgUUID 和 projectUUID 都不为空
+func (s *ModelRepoService) checkRedownloadRevisionPermissions(userID int64, orgUUID, projectUUID types.UUID) error {
+	return s.checkUserMembership(userID, orgUUID, projectUUID, true, true)
+}
+
+// checkGetModelRevisionPermissions 检查 GetModelRevision 权限
+// GetModelRevision 需要 orgUUID 和 projectUUID 都不为空
+func (s *ModelRepoService) checkGetModelRevisionPermissions(userID int64, orgUUID, projectUUID types.UUID) error {
+	return s.checkUserMembership(userID, orgUUID, projectUUID, true, true)
+}
+
+// checkBatchDeleteModelRevisionsPermissions 检查 BatchDeleteModelRevisions 权限
+// BatchDeleteModelRevisions 需要 orgUUID 和 projectUUID 都不为空
+func (s *ModelRepoService) checkBatchDeleteModelRevisionsPermissions(
+	userID int64,
+	orgUUID, projectUUID types.UUID,
+) error {
+	return s.checkUserMembership(userID, orgUUID, projectUUID, true, true)
+}
+
+// checkShareModelRevisionSourcePermissions 检查 ShareModelRevision 源区域权限
+// ShareModelRevision 允许 projectUUID 为空
+func (s *ModelRepoService) checkShareModelRevisionSourcePermissions(
+	userID int64,
+	orgUUID, projectUUID types.UUID,
+) error {
+	return s.checkUserMembership(userID, orgUUID, projectUUID, true, false)
+}
+
+// checkShareModelRevisionTargetPermissions 检查 ShareModelRevision 目标区域权限
+// 根据目标区域类型进行权限检查，支持组织、项目、平台等不同范围
+func (s *ModelRepoService) checkShareModelRevisionTargetPermissions(
+	userID int64,
+	orgUUID, projectUUID types.UUID,
+) error {
+	// 如果orgUUID为空，不要求组织权限
+	requireOrg := !orgUUID.IsEmpty()
+	return s.checkUserMembership(userID, orgUUID, projectUUID, requireOrg, false)
+}
+
+// checkUpdateModelRevisionReadmePermissions 检查 UpdateModelRevisionReadme 权限
+// UpdateModelRevisionReadme 需要 orgUUID 和 projectUUID 都不为空
+func (s *ModelRepoService) checkUpdateModelRevisionReadmePermissions(
+	userID int64,
+	orgUUID, projectUUID types.UUID,
+) error {
+	return s.checkUserMembership(userID, orgUUID, projectUUID, true, true)
+}
+
+// checkBatchGetModelRevisionQuotaUsagesPermissions 检查 BatchGetModelRevisionQuotaUsages 权限
+// BatchGetModelRevisionQuotaUsages 通过 Service key 访问，不关心 orgUUID 和 projectUUID 是否为空
+//
+//nolint:unparam // TODO: 完成service key的权限校验
+func (s *ModelRepoService) checkBatchGetModelRevisionQuotaUsagesPermissions(ctx context.Context) error {
+	_ = ctx // 暂时未使用，待实现权限校验逻辑
+	// TODO: 完成service key的权限校验
+	trace.GetLogger(ctx).
+		Infof("checkBatchGetModelRevisionQuotaUsagesPermissions: TODO - implement service key permission check")
+	return nil
+}
+
+// checkBatchPreCheckRevisionInfoPermissions 检查 BatchPreCheckRevisionInfo 权限
+// BatchPreCheckRevisionInfo 允许 orgUUID 和 projectUUID 为空
+func (s *ModelRepoService) checkBatchPreCheckRevisionInfoPermissions(
+	userID int64,
+	orgUUID, projectUUID types.UUID,
+) error {
+	return s.checkUserMembership(userID, orgUUID, projectUUID, false, false)
 }

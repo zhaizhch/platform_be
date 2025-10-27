@@ -171,21 +171,14 @@ const (
 	OrgUnitTypeProject = "project"
 )
 
-// 模型权限常量
-const (
-	// ModelPermissionView 查看模型权限
-	ModelPermissionView = "viewModel"
-	// ModelPermissionCreate 创建模型权限
-	ModelPermissionCreate = "createModel"
-	// ModelPermissionModify 修改模型权限
-	ModelPermissionModify = "modifyModel"
-	// ModelPermissionDelete 删除模型权限
-	ModelPermissionDelete = "deleteModel"
-	// ModelPermissionShare 分享模型权限
-	ModelPermissionShare = "shareModel"
-	// ModelPermissionUse 使用模型权限
-	ModelPermissionUse = "useModel"
-)
+// 模型权限常量已迁移到 internal/api/iam_vars.go
+// 请使用 iam_vars.go 中的权限常量：
+// - PermissionViewSharedModel: 查看共享模型
+// - PermissionCreateSharedModel: 创建共享模型
+// - PermissionModifySharedModelMeta: 修改共享模型元数据
+// - PermissionDeleteSharedModel: 删除共享模型
+// - PermissionViewUserModel: 查看其他用户模型
+// - PermissionDeleteUserModel: 删除其他用户模型
 
 // 模型分享范围常量
 const (
@@ -243,6 +236,10 @@ const (
 	MaxJobStatusLength = 50
 	// MaxJobTypeLength 任务类型最大长度
 	MaxJobTypeLength = 50
+	// MaxFilePathLength 文件系统路径最大长度
+	MaxFilePathLength = 4096
+	// MaxFileSubPathLength 文件子路径最大长度
+	MaxFileSubPathLength = 1024
 )
 
 // 任务状态常量

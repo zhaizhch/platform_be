@@ -481,6 +481,228 @@ rpc BatchPreCheckRevisionInfo(BatchPreCheckRevisionInfoRequest) returns (BatchPr
 └─────────────────┘
 ```
 
+### Service 层权限检查架构
+
+Service 层采用统一的权限检查架构，检查接口的基本访问控制（不依赖模型内容的权限检查部分）：
+
+#### 权限检查架构图
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│                    Service 层权限检查架构                    │
+├─────────────────────────────────────────────────────────────┤
+│                                                             │
+│  ┌─────────────────┐    ┌─────────────────────────────────┐  │
+│  │   接口层调用     │───▶│    具体权限检查函数              │  │
+│  │ (Handler层)     │    │ - checkListModelsPermissions     │  │
+│  │                 │    │ - checkCreateModelPermissions     │  │
+│  │                 │    │ - checkGetModelPermissions       │  │
+│  │                 │    │ - checkUpdateModelPermissions    │  │
+│  │                 │    │ - checkSetModelRecommendPermissions│  │
+│  │                 │    │ - checkDeleteWithScopePermissions │  │
+│  │                 │    │ - 其他权限检查函数...             │  │
+│  └─────────────────┘    └─────────────────────────────────┘  │
+│           │                           │                     │
+│           ▼                           ▼                     │
+│  ┌─────────────────┐    ┌─────────────────────────────────┐  │
+│  │ 通用权限检查函数  │    │        AuthClient 接口        │  │
+│  │ checkUserMembership│  │  - IsOrganizationMember        │  │
+│  │ (底层实现)       │    │  - IsProjectMember             │  │
+│  └─────────────────┘    │  - IsPlatformAdmin            │  │
+│                        │  - GetUserAccessibleProjects    │  │
+│                        │  - GetUserAccessibleOrganizations│  │
+│                        └─────────────────────────────────┘  │
+│                                                             │
+└─────────────────────────────────────────────────────────────┘
+```
+
+#### 权限检查模式
+
+**1. 项目级模式（Project Level Mode）**
+- 要求 `orgUUID` 和 `projectUUID` 都不为空
+- 检查用户必须是组织和项目的成员
+- 适用于：只能在项目中执行的接口（创建、更新、删除等写操作）
+
+**2. 平台级模式（Platform Level Mode）**
+- 允许 `orgUUID` 和 `projectUUID` 为空
+- 如果提供了ID，则检查用户成员关系
+- 适用于：可以在组织和平台执行的接口（查询、统计等读操作）
+
+**3. 组织级模式（Organization Level Mode）**
+- 要求 `orgUUID` 不为空，允许 `projectUUID` 为空
+- 适用于：可以在组织中执行，但不能在平台层执行的接口（分享操作等特殊场景）
+
+**4. 管理员模式（Admin Mode）**
+- 检查用户是否为平台管理员
+- 适用于：只有平台管理员可以执行的接口（设置推荐状态等管理操作）
+
+**5. 服务密钥模式（Service Key Mode）**
+- 通过服务密钥访问，跳过用户权限检查
+- 适用于：通过服务秘钥访问的接口（内部系统调用）
+
+#### 权限检查实现
+
+**通用权限检查函数**：
+```go
+func (s *ModelRepoService) checkUserMembership(
+    userID int64, 
+    orgUUID, projectUUID types.UUID, 
+    requireOrg, requireProject bool
+) error
+```
+
+**参数说明**：
+- `userID`：用户ID，必须大于0
+- `orgUUID`：组织UUID，可选
+- `projectUUID`：项目UUID，可选
+- `requireOrg`：是否要求组织ID不为空
+- `requireProject`：是否要求项目ID不为空
+
+**检查逻辑**：
+1. 验证 `userID` 不为空
+2. 如果 `requireOrg` 为 true，检查 `orgUUID` 不为空
+3. 如果 `orgUUID` 不为空，检查用户是否为组织成员
+4. 如果 `requireProject` 为 true，检查 `projectUUID` 不为空
+5. 如果 `projectUUID` 不为空，检查用户是否为项目成员
+
+#### 接口权限分类
+
+**模型管理接口权限**：
+
+| 接口 | 权限模式 | 组织要求 | 项目要求 | 特殊权限 |
+|------|----------|----------|----------|----------|
+| `ListModels` | 平台级模式 | 可选 | 可选 | 无 |
+| `CreateModel` | 项目级模式 | 必需 | 必需 | 无 |
+| `GetModel` | 项目级模式 | 必需 | 必需 | 无 |
+| `UpdateModel` | 项目级模式 | 必需 | 必需 | 无 |
+| `BatchDeleteModels` | 项目级模式 | 必需 | 必需 | 无 |
+| `SetModelRecommend` | 管理员模式 | 无 | 无 | 平台管理员 |
+| `GetModelStatistics` | 平台级模式 | 可选 | 可选 | 无 |
+| `BatchGetModelUnitWithIDs` | 平台级模式 | 可选 | 可选 | 无 |
+
+**版本管理接口权限**：
+
+| 接口 | 权限模式 | 组织要求 | 项目要求 | 特殊权限 |
+|------|----------|----------|----------|----------|
+| `ListModelRevisions` | 项目级模式 | 必需 | 必需 | 无 |
+| `CreateModelRevision` | 项目级模式 | 必需 | 必需 | 无 |
+| `GetModelRevision` | 项目级模式 | 必需 | 必需 | 无 |
+| `RedownloadRevision` | 项目级模式 | 必需 | 必需 | 无 |
+| `BatchDeleteModelRevisions` | 项目级模式 | 必需 | 必需 | 无 |
+| `ShareModelRevision` | 组织级模式 | 必需 | 可选 | 无 |
+| `UpdateModelRevisionReadme` | 项目级模式 | 必需 | 必需 | 无 |
+| `BatchGetModelRevisionQuotaUsages` | 服务密钥模式 | 无 | 无 | 服务密钥 |
+| `BatchPreCheckRevisionInfo` | 平台级模式 | 可选 | 可选 | 无 |
+
+#### 权限检查实现策略
+
+**采用包装函数模式**：
+- 为每个接口保留专门的权限检查函数
+- 所有权限检查函数内部调用通用的 `checkUserMembership` 函数
+- 提供语义清晰的函数名和详细的注释说明
+
+**权限检查函数分类**：
+
+1. **模型标准权限检查函数**（调用 `checkUserMembership`）：
+   - `checkListModelsPermissions` - 平台级模式（false, false）
+   - `checkCreateModelPermissions` - 项目级模式（true, true）
+   - `checkGetModelPermissions` - 项目级模式（true, true）
+   - `checkUpdateModelPermissions` - 项目级模式（true, true）
+   - `checkBatchDeleteModelsPermissions` - 项目级模式（true, true）
+   - `checkGetModelStatisticsPermissions` - 平台级模式（false, false）
+   - `checkBatchGetModelUnitWithIDsPermissions` - 平台级模式（false, false）
+
+2. **版本标准权限检查函数**：
+   - `checkListModelRevisionsPermissions` - 项目级模式（true, true）
+   - `checkCreateModelRevisionPermissions` - 项目级模式（true, true）
+   - `checkGetModelRevisionPermissions` - 项目级模式（true, true）
+   - `checkRedownloadRevisionPermissions` - 项目级模式（true, true）
+   - `checkBatchDeleteModelRevisionsPermissions` - 项目级模式（true, true）
+   - `checkShareModelRevisionSourcePermissions` - 组织级模式（true, false）
+   - `checkUpdateModelRevisionReadmePermissions` - 项目级模式（true, true）
+   - `checkBatchPreCheckRevisionInfoPermissions` - 平台级模式（false, false）
+
+3. **特殊权限检查函数**（独立实现）：
+   - `checkSetModelRecommendPermissions` - 管理员模式（平台管理员权限检查）
+   - `checkDeleteWithScopePermissions` - 服务密钥模式（Service key 权限检查）
+   - `checkBatchGetModelRevisionQuotaUsagesPermissions` - 服务密钥模式（Service key 权限检查）
+
+#### 权限检查最佳实践
+
+**1. 语义清晰**
+- 每个权限检查函数都有明确的命名和注释
+- 函数名直接表达权限检查的用途
+- 注释详细说明权限要求和检查逻辑
+
+**2. 代码复用**
+- 使用通用的 `checkUserMembership` 函数作为底层实现
+- 避免重复的权限检查逻辑
+- 统一的错误处理和日志记录
+
+**3. 类型安全**
+- 使用 `domain.ModelPermission` 类型
+- 编译时检查权限常量
+- 避免字符串拼写错误
+
+**4. 性能优化**
+- 权限检查结果可以缓存
+- 批量操作时减少重复检查
+- 异步权限验证支持
+
+**5. 错误处理**
+- 统一的错误码和错误信息
+- 详细的权限检查日志
+- 用户友好的错误提示
+
+**6. 扩展性**
+- 支持新的权限类型
+- 灵活的权限组合
+- 插件化的权限检查
+
+#### 权限检查流程
+
+```
+用户请求 → 提取用户信息 → 调用具体权限检查函数 → 业务逻辑执行 → 返回结果
+    │           │              │                    │
+    ▼           ▼              ▼                    ▼
+┌─────────┐ ┌─────────┐ ┌─────────────────────┐ ┌─────────┐
+│ 解析请求 │ │ 获取ID  │ │ 具体权限检查函数     │ │ 执行业务 │
+│ 验证参数 │ │ 验证格式 │ │ - checkListModels... │ │ 处理结果 │
+│         │ │         │ │ - checkCreateModel...│ │         │
+│         │ │         │ │ - checkGetModel...   │ │         │
+│         │ │         │ │ - 其他权限检查函数... │ │         │
+└─────────┘ └─────────┘ └─────────────────────┘ └─────────┘
+    │           │              │                    │
+    ▼           ▼              ▼                    ▼
+┌─────────┐ ┌─────────┐ ┌─────────────────────┐ ┌─────────┐
+│ 请求解析 │ │ 用户信息 │ │ 通用权限检查函数     │ │ 业务处理 │
+│ 参数验证 │ │ 组织项目 │ │ checkUserMembership │ │ 数据转换 │
+│ 错误处理 │ │ 权限验证 │ │ AuthClient 接口调用  │ │ 响应格式化│
+└─────────┘ └─────────┘ └─────────────────────┘ └─────────┘
+```
+
+#### 安全考虑
+
+**1. 权限边界**
+- 用户只能访问有权限的资源
+- 组织隔离和项目隔离
+- 平台级权限控制
+
+**2. 权限验证**
+- 每次请求都进行权限检查
+- 不依赖客户端权限信息
+- 服务端权限验证
+
+**3. 权限审计**
+- 记录所有权限检查操作
+- 权限变更日志
+- 异常权限访问告警
+
+**4. 权限缓存**
+- 合理的权限缓存策略
+- 权限变更时及时失效缓存
+- 避免权限检查性能问题
+
 #### Service 层（服务层）
 - **职责**：处理 HTTP/gRPC 请求，参数验证，响应格式化
 - **核心文件**：`service/model_handler.go`
@@ -491,13 +713,62 @@ rpc BatchPreCheckRevisionInfo(BatchPreCheckRevisionInfoRequest) returns (BatchPr
   - 格式化返回结果
 
 #### Business 层（业务层）
-- **职责**：实现核心业务逻辑，事务管理，业务规则验证
-- **核心文件**：`business/model.go`
+- **职责**：实现核心业务逻辑，事务管理，业务规则验证，细粒度权限控制
+- **核心文件**：`business/model_business.go`、`business/revision_business.go`、`business/permission_utils.go`
 - **主要功能**：
   - 实现复杂的业务流程
   - 管理数据库事务
   - 协调多个 Repository 操作
   - 业务规则验证和状态管理
+  - **细粒度权限检查**：基于模型所有权类型和用户上下文的精确权限控制
+
+#### Business 层权限检查架构
+
+Business 层实现了基于模型所有权类型的细粒度权限控制，与 Service 层的基础访问控制形成互补：
+
+**权限检查层次**：
+- **模型归属检查**：验证模型是否属于用户当前的组织/项目
+- **访问权限检查**：根据模型类型（平台/组织/项目/个人）检查相应的访问权限
+- **操作权限检查**：区分查看、更新、删除等不同操作的权限要求
+- **分享权限检查**：验证用户是否有权限将模型分享到目标区域
+
+**核心权限检查函数**：
+
+| 函数名 | 功能 | 适用场景 |
+|--------|------|----------|
+| `CheckModelBelongsTo` | 检查模型归属关系 | 所有模型操作的基础检查 |
+| `checkModelAccessPermission` | 检查模型访问权限 | 查看模型详情、列表模型 |
+| `checkModelUpdatePermission` | 检查模型更新权限 | 更新模型信息、版本信息 |
+| `checkModelDeletePermission` | 检查模型删除权限 | 删除模型、版本 |
+| `checkModelShareToRegionPermission` | 检查分享权限 | 模型版本分享操作 |
+
+**权限检查逻辑**：
+
+**1. 平台级模型（OwnerTypePlatform）**：
+- 访问：无需特殊权限，所有用户可访问
+- 更新：需要平台管理员权限
+- 删除：需要平台管理员权限
+
+**2. 组织级模型（OwnerTypeOrganization）**：
+- 访问：需要组织内的 `ViewSharedModel` 权限
+- 更新：需要组织内的 `ModifySharedModelMeta` 权限
+- 删除：需要组织内的 `DeleteSharedModel` 权限
+
+**3. 项目级模型（OwnerTypeProject）**：
+- 访问：需要项目内的 `ViewSharedModel` 权限
+- 更新：需要项目内的 `ModifySharedModelMeta` 权限
+- 删除：需要项目内的 `DeleteSharedModel` 权限
+
+**4. 个人模型（OwnerTypeUser）**：
+- 访问：所有者直接访问，或通过 `ViewUserModel` 权限（管理模式）
+- 更新：仅所有者可更新
+- 删除：所有者直接删除，或通过 `DeleteUserModel` 权限（管理模式）
+
+**权限检查特点**：
+- **上下文感知**：根据用户当前的组织/项目上下文进行权限检查
+- **管理模式支持**：支持管理员模式下的跨用户权限检查
+- **权限解耦**：权限检查函数与业务逻辑解耦，支持复用
+- **错误处理**：统一的权限错误处理和用户友好的错误信息
 
 #### Repository 层（数据访问层）
 - **职责**：数据库操作抽象，SQL 执行，数据持久化
@@ -804,6 +1075,10 @@ internal/platformcenter/modelrepo/
 ```
 
 ### 更新记录
+- **v2.9**：新增Business层权限检查架构文档，详细说明基于模型所有权类型的细粒度权限控制机制，包括核心权限检查函数、权限检查逻辑和权限检查特点；完善Business层职责描述
+- **v2.8**：重新命名权限检查模式，使用更准确的业务含义：项目级模式、平台级模式、组织级模式、管理员模式、服务密钥模式；更新接口权限分类表格和权限检查函数分类
+- **v2.7**：修正Service层权限检查架构文档，根据实际代码实现更新权限检查实现策略、架构图和流程说明；明确采用包装函数模式而非混合方案
+- **v2.6**：新增Service层权限检查架构文档，详细说明权限检查设计原则、权限检查模式、接口权限分类、最佳实践和安全考虑；完善权限检查流程和实现细节
 - **v2.5**：移除DeleteWithScope和BatchGetModelRevisionQuotaUsages的HTTP路由，将其标记为内部gRPC接口；更新相关文档说明
 - **v2.4**：补全API接口文档，新增所有gRPC接口定义和HTTP路由映射；新增批量查询模型版本信息接口；完善内部管理接口文档；清理废弃的DeleteProjectModels和DeleteUserModelsInProjects接口
 - **v2.3**：新增模型版本配额占用情况查询接口；新增版本状态 `REVISION_ALLOCATED` 和 `REVISION_DELETING`；更新数据库约束支持新状态；添加 localfvt 测试用例

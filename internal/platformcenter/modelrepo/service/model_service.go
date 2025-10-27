@@ -25,6 +25,10 @@ type ModelRepoService struct {
 	// 业务逻辑依赖
 	modelBusiness    business.ModelBusiness
 	revisionBusiness business.ModelRevisionBusiness
+
+	// 外部客户端
+	authClient           clients.AuthClient
+	projectManagerClient clients.ProjectManagerClient
 }
 
 // NewModelRepoService 创建新的模型仓库服务
@@ -55,6 +59,7 @@ func NewModelRepoService(comp components.PlatformComponents) (server.PlatformSer
 		revisionMapper,
 		db,
 		workerClient,
+		externalClient, // 将 externalClient 作为 authClient 传递
 	)
 
 	modelRevisionBusiness := business.NewModelRevisionBusiness(
@@ -68,8 +73,10 @@ func NewModelRepoService(comp components.PlatformComponents) (server.PlatformSer
 	)
 
 	return &ModelRepoService{
-		modelBusiness:    modelBusiness,
-		revisionBusiness: modelRevisionBusiness,
+		modelBusiness:        modelBusiness,
+		revisionBusiness:     modelRevisionBusiness,
+		authClient:           externalClient,
+		projectManagerClient: externalClient,
 	}, nil
 }
 

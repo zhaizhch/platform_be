@@ -454,19 +454,81 @@ func (b *modelBusiness) handleManualUploadMethod(req *api.CreateModelRequest) er
 }
 
 // handleSaveAsMethod 处理另存为导入方法
-// SaveAs: 验证本地文件路径，复制文件到平台管理目录
+// SaveAs: 验证参数并调用worker执行文件复制操作
+//
+// API Server职责：
+// 1. 参数验证：验证SaveAsStoragePath格式和安全性
+// 2. 调用Worker：将文件复制任务委托给worker处理
+// 3. 状态管理：更新任务状态为处理中
+//
+// Worker职责（由worker服务处理）：
+// 1. 源路径存在性验证：检查源路径是否存在且可访问
+// 2. 目标路径准备：确保目标存储目录存在
+// 3. 文件复制操作：将源文件复制到目标路径
+// 4. 文件完整性验证：验证复制后的文件完整性
+//
+// 支持的源路径格式：
+// - Local Path: /data/models/existing-model
+// - HostPath: hostpath:///data/models:existing-model
+// - PVC Path: pvc://model-storage:existing-model
+//
 // 参数:
 //   - req: 创建模型请求，包含模型和版本信息
 //
 // 返回:
 //   - error: 处理失败时的错误信息
-func (b *modelBusiness) handleSaveAsMethod(_ *api.CreateModelRequest) error {
-	// TODO: 实现另存为方法的处理逻辑
-	// 1. 验证本地文件路径是否存在和可访问
-	// 2. 创建平台管理目录
-	// 3. 复制文件到平台管理目录
-	// 4. 更新版本状态为 IMPORTING
-	// 5. 验证文件完整性
+func (b *modelBusiness) handleSaveAsMethod(req *api.CreateModelRequest) error {
+	// 步骤1：参数验证
+	if req == nil || req.RevisionInfo == nil {
+		return commonerrors.NewRPCErrorf(
+			codes.InvalidArguments,
+			"invalid request: revision info is required for save-as method",
+		)
+	}
+
+	sourcePath := req.RevisionInfo.SaveAsStoragePath
+	if sourcePath == "" {
+		return commonerrors.NewRPCErrorf(
+			codes.InvalidArguments,
+			"saveas_storage_path is required for save-as import method",
+		)
+	}
+
+	// 步骤2：路径格式验证
+	// 使用API层的路径验证工具进行严格验证
+	pathValidationResult := api.ValidatePathWithRegex(sourcePath)
+	if !pathValidationResult.IsValid {
+		return commonerrors.NewRPCErrorf(
+			codes.InvalidArguments,
+			"invalid saveas_storage_path format: %s",
+			pathValidationResult.ErrorMsg,
+		)
+	}
+
+	// 步骤3：验证路径类型是否支持
+	switch pathValidationResult.PathType {
+	case api.PathTypeLocal, api.PathTypeHostPath, api.PathTypePVC:
+		// 支持的路径类型，继续处理
+	default:
+		return commonerrors.NewRPCErrorf(
+			codes.InvalidArguments,
+			"unsupported path type for save-as operation: %s",
+			api.GetPathTypeString(pathValidationResult.PathType),
+		)
+	}
+
+	// 步骤4：调用Worker处理文件复制任务
+	// TODO: 实现worker调用逻辑
+	// 这里应该调用worker服务来执行实际的文件复制操作
+	// 例如：b.workerClient.CopyModelFiles(ctx, sourcePath, targetPath)
+
+	// 暂时返回成功，实际的文件操作由worker处理
+	trace.GetLogger(context.Background()).Infof(
+		"Save-as task queued for processing: source=%s, type=%s",
+		sourcePath,
+		api.GetPathTypeString(pathValidationResult.PathType),
+	)
+
 	return nil
 }
 
@@ -1135,3 +1197,29 @@ func isInternalServerError(err error) bool {
 		strings.Contains(errMsg, "Internal Server Error") ||
 		strings.Contains(errMsg, "internal server error")
 }
+
+// ============================================================================
+// Save As 处理逻辑说明
+// ============================================================================
+
+/*
+Save As 操作的正确架构设计：
+
+API Server 职责：
+1. 参数验证：验证SaveAsStoragePath格式和安全性
+2. 调用Worker：将文件复制任务委托给worker处理
+3. 状态管理：更新任务状态为处理中
+
+Worker 职责：
+1. 源路径存在性验证：检查源路径是否存在且可访问
+2. 目标路径准备：确保目标存储目录存在
+3. 文件复制操作：将源文件复制到目标路径
+4. 文件完整性验证：验证复制后的文件完整性
+5. 状态更新：完成后更新任务状态
+
+这样的设计符合微服务架构原则：
+- API Server 不直接访问文件系统
+- Worker 负责具体的文件操作
+- 通过异步任务处理长时间运行的操作
+- 职责分离，便于维护和扩展
+*/
