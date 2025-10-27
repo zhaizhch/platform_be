@@ -1,3 +1,4 @@
+// Package filesystem defines the FileSystem interface for managing directories and quotas.
 package filesystem
 
 import (
@@ -5,6 +6,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/storagemanager/filesystem/directorynode"
 )
 
+// FileSystem interface
 type FileSystem interface {
 	// CreateDirectory create directory
 	CreateDirectory(path string) error

@@ -39,10 +39,14 @@ func (b *Local) RemoveDirectory(path string) error {
 
 // SetDirectoryQuota set quota for directory
 func (b *Local) SetDirectoryQuota(path string, quota *api.QuotaSetting) error {
+	_ = path
+	_ = quota
 	return nil
 }
 
 // UpdateDirectoryQuota update quota for directory
 func (b *Local) UpdateDirectoryQuota(path string, quota *api.QuotaSetting) error {
+	_ = path
+	_ = quota
 	return nil
 }
