@@ -260,11 +260,11 @@ func (s *servingTaskMgr) preCheckRuntime(ctx context.Context, task *api.ServingT
 
 	// 调用QM校验用户资源配置是否满足
 	ok, err = s.client.PreCheckQuota(ctx, header, task.Resources, task.DesiredReplicas)
-	if err != nil {
-		return api.NewErrInternal(err)
-	}
 	if !ok {
-		return api.NewErrValidation("quota", "quota check failed")
+		if errors.Is(err, api.ErrValidation) {
+			return err
+		}
+		return api.NewErrInternal(err)
 	}
 
 	// 从缓存获取加速卡型号，如果缓存没命中，从QM获取并缓存

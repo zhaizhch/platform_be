@@ -96,13 +96,25 @@ func (c *realExternalClient) PreCheckQuota(
 		Header:         h,
 		JobQuotaDetail: buildJobQuotaRequest(demand, instanceCount),
 	}
-	_, err = qmClient.PreCheckJobQuota(ctx, req)
+	resp, err := qmClient.PreCheckJobQuota(ctx, req)
 	if err != nil {
 		logger.Errorw("[QuotaManager] failed to pre-check job quota", "error", err)
-		// TODO: 需要根据错误码判断是否是资源不足
 		return false, err
 	}
 
+	if resp == nil {
+		err = api.NewErrInternalWithMessage("response is nil")
+		logger.Errorw("[QuotaManager] failed to pre-check job quota", "error", err)
+		return false, err
+	}
+
+	// 检查预检查结果
+	if !resp.Pass {
+		logger.Errorw("[QuotaManager] quota pre-check failed", "message", resp.Message)
+		return false, api.NewErrValidation("quota", resp.Message)
+	}
+
+	logger.Debugw("[QuotaManager] quota pre-check passed", "message", resp.Message)
 	return true, nil
 }
 
