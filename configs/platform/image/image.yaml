@@ -1,5 +1,6 @@
 image:
   common:
+    quota_manager_endpoint: "localhost:31111"
     registry:
       proxy: ""
       address: "hub.bjuci.io"

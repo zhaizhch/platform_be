@@ -83,8 +83,9 @@ type ImageWorkerConfig struct {
 
 // ImageCommonConfig 镜像公共配置
 type ImageCommonConfig struct {
-	Registry ImageRegistryConfig `mapstructure:"registry" validate:"required"`
-	Quota    ImageQuotaConfig    `mapstructure:"quota"    validate:"required"`
+	Registry             ImageRegistryConfig `mapstructure:"registry"               validate:"required"`
+	Quota                ImageQuotaConfig    `mapstructure:"quota"                  validate:"required"`
+	QuotaManagerEndpoint string              `mapstructure:"quota_manager_endpoint" validate:"required"`
 }
 
 // ImageConfig 镜像服务配置

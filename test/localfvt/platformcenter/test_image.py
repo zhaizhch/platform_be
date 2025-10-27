@@ -42,6 +42,8 @@ class TestImageService:
         print("\n🚀 Starting image lifecycle test...\n")
         platformcenter = ctx.grpc_server("PlatformCenter")
         platformcenter.start()
+        quotamanager = ctx.grpc_server("QuotaManagerServer")
+        quotamanager.start()
         image_worker = ctx.grpc_server("ImageWorker")
         image_worker.start()
         print("✓ All services started successfully")
@@ -377,6 +379,8 @@ class TestImageService:
         """Verify image APIs enforce authorization across owner scopes."""
         platformcenter = ctx.grpc_server("PlatformCenter")
         platformcenter.start()
+        quotamanager = ctx.grpc_server("QuotaManagerServer")
+        quotamanager.start()
         image_worker = ctx.grpc_server("ImageWorker")
         image_worker.start()
 

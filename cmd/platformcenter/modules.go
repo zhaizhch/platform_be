@@ -63,6 +63,7 @@ func BuildServices(platformServer server.PlatformServer, args *Arguments) ([]ser
 	imageService, err := imgsvc.NewService(
 		platformServer.GetComponents().GetDB(),
 		platformServer.GetComponents().GetMQ(),
+		args.QuotaManagerEndpoint,
 	)
 	if err != nil {
 		zap.S().Errorf("failed to create image service: %v", err)

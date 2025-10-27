@@ -29,6 +29,9 @@ type RegistryClient interface {
 	// DeleteImage 从 Registry 中删除指定的镜像
 	// internalFQIN: 要删除的内部镜像的完全限定镜像名称
 	DeleteImage(internalFQIN string) error
+
+	// GetImageSize 返回镜像的大小（字节）
+	GetImageSize(internalFQIN string) (int64, error)
 }
 
 // Registry 容器 Registry 客户端实现
@@ -226,6 +229,84 @@ func (r *Registry) DeleteImage(internalFQIN string) error {
 	return nil
 }
 
+// GetImageSize 获取镜像大小（字节）
+// 优先读取 manifest 中的总体大小，必要时回退到层信息累加
+//
+// 参数:
+// - internalFQIN: 目标镜像 FQIN
+//
+// 返回值:
+// - int64: 镜像大小（字节）
+// - error: 获取失败返回错误，成功返回 nil
+//
+// 处理流程:
+// 1. 解析 FQIN 构建 docker 传输引用
+// 2. 使用内部认证上下文打开镜像并尝试直接获取大小
+// 3. 若直接获取失败或返回未知大小，尝试遍历层信息累加
+// 4. 仍无法确定时返回缺少层大小信息的错误
+func (r *Registry) GetImageSize(internalFQIN string) (int64, error) {
+	ctx := context.Background()
+
+	ref, err := alltransports.ParseImageName(fmt.Sprintf("docker://%s", internalFQIN))
+	if err != nil {
+		return 0, fmt.Errorf("failed to parse image ref: %w", err)
+	}
+
+	img, err := ref.NewImage(ctx, r.internalContext)
+	if err != nil {
+		return 0, fmt.Errorf("failed to init image: %w", err)
+	}
+	defer func() {
+		if cerr := img.Close(); cerr != nil {
+			zap.S().Warnf("failed to close image: %v", cerr)
+		}
+	}()
+
+	size, err := img.Size()
+	if err != nil {
+		return 0, fmt.Errorf("failed to get image size: %w", err)
+	}
+	if size >= 0 {
+		return size, nil
+	}
+
+	// Fall back to summing known blob sizes when the backend can't report a total.
+	var total int64
+	allKnown := true
+	for _, layer := range img.LayerInfos() {
+		if layer.Size < 0 {
+			allKnown = false
+			break
+		}
+		total += layer.Size
+	}
+	if allKnown {
+		if cfg := img.ConfigInfo(); cfg.Size >= 0 {
+			total += cfg.Size
+		}
+		return total, nil
+	}
+
+	inspect, err := img.Inspect(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("image size unavailable: %w", err)
+	}
+	total = 0
+	allKnown = true
+	for _, layer := range inspect.LayersData {
+		if layer.Size < 0 {
+			allKnown = false
+			break
+		}
+		total += layer.Size
+	}
+	if allKnown {
+		return total, nil
+	}
+
+	return 0, fmt.Errorf("image size unavailable: missing layer size information")
+}
+
 // NewFakeRegistry 创建 FakeRegistry
 // 在本地 FVT 或测试场景使用
 //
@@ -275,4 +356,10 @@ func (f *FakeRegistry) CopyImage(externalFQIN, internalFQIN string) error {
 func (f *FakeRegistry) DeleteImage(internalFQIN string) error {
 	zap.S().Infof("[FAKE] DeleteImage called: %s", internalFQIN)
 	return nil
+}
+
+// GetImageSize 在 FakeRegistry 中返回固定大小，便于测试
+func (f *FakeRegistry) GetImageSize(internalFQIN string) (int64, error) {
+	zap.S().Infof("[FAKE] GetImageSize called: %s", internalFQIN)
+	return 1024, nil
 }

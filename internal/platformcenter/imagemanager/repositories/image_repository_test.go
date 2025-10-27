@@ -264,9 +264,6 @@ func TestCreateUpdateList_NotImplemented(t *testing.T) {
 	}
 }
 
-func TestCreate_NilAndUpdate_Invalid(t *testing.T) {
-}
-
 func TestSoftDelete_GetByID_EmptyID(t *testing.T) {
 	db, _ := setupDBMock(t)
 	repoIface, _ := NewImageRepository(db)
