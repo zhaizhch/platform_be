@@ -2,6 +2,7 @@ package business
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -10,6 +11,7 @@ import (
 	commonerrors "gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
 
 	"github.com/stretchr/testify/assert"
 	grpccodes "google.golang.org/grpc/codes"
@@ -1012,6 +1014,379 @@ func getOwnerTypeFromScope(shareScope string) types.OwnerType {
 		return types.OwnerTypeProject
 	default:
 		return types.OwnerTypeUser
+	}
+}
+
+// TestGenerateMountPathFromModel 测试根据模型实体生成挂载路径
+func TestGenerateMountPathFromModel(t *testing.T) {
+	// 创建测试用的UUID
+	orgID := types.MustParseUUID("550e8400-e29b-41d4-a716-446655440000")
+	projectID := types.MustParseUUID("550e8400-e29b-41d4-a716-446655440001")
+	modelID := types.MustParseUUID("550e8400-e29b-41d4-a716-446655440002")
+	revisionID := types.MustParseUUID("550e8400-e29b-41d4-a716-446655440003")
+	userID := int64(12345)
+
+	tests := []struct {
+		name          string
+		modelEntity   *domain.ModelEntity
+		modelUUID     types.UUID
+		revisionID    types.UUID
+		expectedPath  string
+		expectedError bool
+		description   string
+	}{
+		{
+			name: "平台级共享模型",
+			modelEntity: &domain.ModelEntity{
+				OrganizationID: nil,
+				ProjectID:      nil,
+				OwnerID:        nil,
+			},
+			modelUUID:     modelID,
+			revisionID:    revisionID,
+			expectedPath:  "/data/models/550e8400-e29b-41d4-a716-446655440002/550e8400-e29b-41d4-a716-446655440003",
+			expectedError: false,
+			description:   "平台级共享模型应该生成不包含组织和项目ID的路径",
+		},
+		{
+			name: "组织级共享模型",
+			modelEntity: &domain.ModelEntity{
+				OrganizationID: &orgID,
+				ProjectID:      nil,
+				OwnerID:        nil,
+			},
+			modelUUID:     modelID,
+			revisionID:    revisionID,
+			expectedPath:  "/data/models/1/550e8400-e29b-41d4-a716-446655440000/550e8400-e29b-41d4-a716-446655440002/550e8400-e29b-41d4-a716-446655440003",
+			expectedError: false,
+			description:   "组织级共享模型应该生成包含组织ID但不包含项目ID的路径",
+		},
+		{
+			name: "项目级共享模型",
+			modelEntity: &domain.ModelEntity{
+				OrganizationID: &orgID,
+				ProjectID:      &projectID,
+				OwnerID:        nil,
+			},
+			modelUUID:     modelID,
+			revisionID:    revisionID,
+			expectedPath:  "/data/models/1/550e8400-e29b-41d4-a716-446655440000/550e8400-e29b-41d4-a716-446655440001/550e8400-e29b-41d4-a716-446655440002/550e8400-e29b-41d4-a716-446655440003",
+			expectedError: false,
+			description:   "项目级共享模型应该生成包含组织和项目ID的路径",
+		},
+		{
+			name: "私人模型",
+			modelEntity: &domain.ModelEntity{
+				OrganizationID: &orgID,
+				ProjectID:      &projectID,
+				OwnerID:        &userID,
+			},
+			modelUUID:     modelID,
+			revisionID:    revisionID,
+			expectedPath:  "/data/models/1/550e8400-e29b-41d4-a716-446655440000/550e8400-e29b-41d4-a716-446655440001/12345/550e8400-e29b-41d4-a716-446655440002/550e8400-e29b-41d4-a716-446655440003",
+			expectedError: false,
+			description:   "私人模型应该生成包含组织、项目ID和用户ID的路径",
+		},
+		{
+			name: "无效参数组合_组织为空但项目不为空",
+			modelEntity: &domain.ModelEntity{
+				OrganizationID: nil,
+				ProjectID:      &projectID,
+				OwnerID:        nil,
+			},
+			modelUUID:     modelID,
+			revisionID:    revisionID,
+			expectedPath:  "",
+			expectedError: true,
+			description:   "组织ID为空但项目ID不为空时应该返回错误",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// 创建 modelRevisionBusiness 实例
+			business := &modelRevisionBusiness{}
+
+			// 调用被测试的函数
+			result, err := business.generateMountPathFromModel(tt.modelEntity, tt.modelUUID, tt.revisionID)
+
+			// 验证错误情况
+			if tt.expectedError {
+				assert.Error(t, err, tt.description)
+				assert.Empty(t, result, "错误情况下应该返回空字符串")
+
+				// 验证错误类型
+				if err != nil {
+					rpcErr := &commonerrors.RPCError{}
+					ok := errors.As(err, &rpcErr)
+					assert.True(t, ok, "应该返回RPCError类型")
+					assert.Equal(t, codes.ModelRepoFailOnDBOperations, rpcErr.ErrorCode, "错误码应该匹配")
+				}
+			} else {
+				assert.NoError(t, err, tt.description)
+				assert.Equal(t, tt.expectedPath, result, tt.description)
+			}
+		})
+	}
+}
+
+// TestGenerateMountPathFromModel_EdgeCases 测试边界情况
+func TestGenerateMountPathFromModel_EdgeCases(t *testing.T) {
+	// 创建测试用的UUID
+	orgID := types.MustParseUUID("550e8400-e29b-41d4-a716-446655440000")
+	projectID := types.MustParseUUID("550e8400-e29b-41d4-a716-446655440001")
+	modelID := types.MustParseUUID("550e8400-e29b-41d4-a716-446655440002")
+	revisionID := types.MustParseUUID("550e8400-e29b-41d4-a716-446655440003")
+	userID := int64(0) // 测试用户ID为0的情况
+
+	tests := []struct {
+		name          string
+		modelEntity   *domain.ModelEntity
+		modelUUID     types.UUID
+		revisionID    types.UUID
+		expectedPath  string
+		expectedError bool
+		description   string
+	}{
+		{
+			name: "用户ID为0的项目级模型",
+			modelEntity: &domain.ModelEntity{
+				OrganizationID: &orgID,
+				ProjectID:      &projectID,
+				OwnerID:        &userID, // 用户ID为0
+			},
+			modelUUID:     modelID,
+			revisionID:    revisionID,
+			expectedPath:  "/data/models/1/550e8400-e29b-41d4-a716-446655440000/550e8400-e29b-41d4-a716-446655440001/550e8400-e29b-41d4-a716-446655440002/550e8400-e29b-41d4-a716-446655440003",
+			expectedError: false,
+			description:   "用户ID为0时应该被当作项目级共享模型处理（因为OwnerID > 0的检查）",
+		},
+		{
+			name: "空UUID测试",
+			modelEntity: &domain.ModelEntity{
+				OrganizationID: nil,
+				ProjectID:      nil,
+				OwnerID:        nil,
+			},
+			modelUUID:     types.MustParseUUID("00000000-0000-0000-0000-000000000000"), // 空UUID
+			revisionID:    types.MustParseUUID("00000000-0000-0000-0000-000000000000"), // 空UUID
+			expectedPath:  "/data/models//",                                            // 空UUID会生成空字符串
+			expectedError: false,
+			description:   "空UUID应该能正常处理，但路径中会包含空字符串",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// 创建 modelRevisionBusiness 实例
+			business := &modelRevisionBusiness{}
+
+			// 调用被测试的函数
+			result, err := business.generateMountPathFromModel(tt.modelEntity, tt.modelUUID, tt.revisionID)
+
+			// 验证结果
+			if tt.expectedError {
+				assert.Error(t, err, tt.description)
+				assert.Empty(t, result, "错误情况下应该返回空字符串")
+			} else {
+				assert.NoError(t, err, tt.description)
+				assert.Equal(t, tt.expectedPath, result, tt.description)
+			}
+		})
+	}
+}
+
+// TestGenerateMountPathFromModel_PathFormat 测试路径格式的正确性
+func TestGenerateMountPathFromModel_PathFormat(t *testing.T) {
+	// 创建测试用的UUID
+	orgID := types.MustParseUUID("550e8400-e29b-41d4-a716-446655440000")
+	projectID := types.MustParseUUID("550e8400-e29b-41d4-a716-446655440001")
+	modelID := types.MustParseUUID("550e8400-e29b-41d4-a716-446655440002")
+	revisionID := types.MustParseUUID("550e8400-e29b-41d4-a716-446655440003")
+
+	tests := []struct {
+		name        string
+		modelEntity *domain.ModelEntity
+		modelUUID   types.UUID
+		revisionID  types.UUID
+		pathPrefix  string
+		pathSuffix  string
+		description string
+	}{
+		{
+			name: "平台级模型路径格式",
+			modelEntity: &domain.ModelEntity{
+				OrganizationID: nil,
+				ProjectID:      nil,
+				OwnerID:        nil,
+			},
+			modelUUID:   modelID,
+			revisionID:  revisionID,
+			pathPrefix:  "/data/models/",
+			pathSuffix:  "/550e8400-e29b-41d4-a716-446655440002/550e8400-e29b-41d4-a716-446655440003",
+			description: "平台级模型路径应该以/data/models/开头，以模型ID和版本ID结尾",
+		},
+		{
+			name: "组织级模型路径格式",
+			modelEntity: &domain.ModelEntity{
+				OrganizationID: &orgID,
+				ProjectID:      nil,
+				OwnerID:        nil,
+			},
+			modelUUID:   modelID,
+			revisionID:  revisionID,
+			pathPrefix:  "/data/models/1/550e8400-e29b-41d4-a716-446655440000/",
+			pathSuffix:  "/550e8400-e29b-41d4-a716-446655440002/550e8400-e29b-41d4-a716-446655440003",
+			description: "组织级模型路径应该包含集群ID和组织ID",
+		},
+		{
+			name: "项目级模型路径格式",
+			modelEntity: &domain.ModelEntity{
+				OrganizationID: &orgID,
+				ProjectID:      &projectID,
+				OwnerID:        nil,
+			},
+			modelUUID:   modelID,
+			revisionID:  revisionID,
+			pathPrefix:  "/data/models/1/550e8400-e29b-41d4-a716-446655440000/550e8400-e29b-41d4-a716-446655440001/",
+			pathSuffix:  "/550e8400-e29b-41d4-a716-446655440002/550e8400-e29b-41d4-a716-446655440003",
+			description: "项目级模型路径应该包含集群ID、组织ID和项目ID",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// 创建 modelRevisionBusiness 实例
+			business := &modelRevisionBusiness{}
+
+			// 调用被测试的函数
+			result, err := business.generateMountPathFromModel(tt.modelEntity, tt.modelUUID, tt.revisionID)
+
+			// 验证结果
+			assert.NoError(t, err, tt.description)
+			assert.NotEmpty(t, result, "路径不应该为空")
+
+			// 验证路径格式
+			assert.True(t, strings.HasPrefix(result, tt.pathPrefix),
+				"路径应该以正确的前缀开头: 期望 %s, 实际 %s", tt.pathPrefix, result)
+			assert.True(t, strings.HasSuffix(result, tt.pathSuffix),
+				"路径应该以正确的后缀结尾: 期望 %s, 实际 %s", tt.pathSuffix, result)
+
+			// 验证路径不包含连续斜杠
+			assert.False(t, strings.Contains(result, "//"), "路径不应该包含连续斜杠")
+
+			// 验证路径以斜杠开头
+			assert.True(t, strings.HasPrefix(result, "/"), "路径应该以斜杠开头")
+
+			t.Logf("✅ %s: 生成的路径格式正确: %s", tt.description, result)
+		})
+	}
+}
+
+// TestGenerateMountPathFromModel_Integration 测试与底层函数的集成
+func TestGenerateMountPathFromModel_Integration(t *testing.T) {
+	// 创建测试用的UUID
+	orgID := types.MustParseUUID("550e8400-e29b-41d4-a716-446655440000")
+	projectID := types.MustParseUUID("550e8400-e29b-41d4-a716-446655440001")
+	modelID := types.MustParseUUID("550e8400-e29b-41d4-a716-446655440002")
+	revisionID := types.MustParseUUID("550e8400-e29b-41d4-a716-446655440003")
+	userID := int64(12345)
+
+	tests := []struct {
+		name         string
+		modelEntity  *domain.ModelEntity
+		modelUUID    types.UUID
+		revisionID   types.UUID
+		expectedFunc string
+		description  string
+	}{
+		{
+			name: "平台级模型调用BuildPlatformModelMountPath",
+			modelEntity: &domain.ModelEntity{
+				OrganizationID: nil,
+				ProjectID:      nil,
+				OwnerID:        nil,
+			},
+			modelUUID:    modelID,
+			revisionID:   revisionID,
+			expectedFunc: "BuildPlatformModelMountPath",
+			description:  "平台级模型应该调用BuildPlatformModelMountPath函数",
+		},
+		{
+			name: "组织级模型调用BuildOrganizationModelMountPath",
+			modelEntity: &domain.ModelEntity{
+				OrganizationID: &orgID,
+				ProjectID:      nil,
+				OwnerID:        nil,
+			},
+			modelUUID:    modelID,
+			revisionID:   revisionID,
+			expectedFunc: "BuildOrganizationModelMountPath",
+			description:  "组织级模型应该调用BuildOrganizationModelMountPath函数",
+		},
+		{
+			name: "项目级模型调用BuildProjectModelMountPath",
+			modelEntity: &domain.ModelEntity{
+				OrganizationID: &orgID,
+				ProjectID:      &projectID,
+				OwnerID:        nil,
+			},
+			modelUUID:    modelID,
+			revisionID:   revisionID,
+			expectedFunc: "BuildProjectModelMountPath",
+			description:  "项目级模型应该调用BuildProjectModelMountPath函数",
+		},
+		{
+			name: "私人模型调用BuildPrivateModelMountPath",
+			modelEntity: &domain.ModelEntity{
+				OrganizationID: &orgID,
+				ProjectID:      &projectID,
+				OwnerID:        &userID,
+			},
+			modelUUID:    modelID,
+			revisionID:   revisionID,
+			expectedFunc: "BuildPrivateModelMountPath",
+			description:  "私人模型应该调用BuildPrivateModelMountPath函数",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// 创建 modelRevisionBusiness 实例
+			business := &modelRevisionBusiness{}
+
+			// 调用被测试的函数
+			result, err := business.generateMountPathFromModel(tt.modelEntity, tt.modelUUID, tt.revisionID)
+
+			// 验证结果
+			assert.NoError(t, err, tt.description)
+			assert.NotEmpty(t, result, "路径不应该为空")
+
+			// 验证路径格式符合预期
+			switch tt.expectedFunc {
+			case "BuildPlatformModelMountPath":
+				// 平台级路径: /data/models/{modelID}/{revisionID}
+				expectedPath := "/data/models/" + modelID.String() + "/" + revisionID.String()
+				assert.Equal(t, expectedPath, result, "平台级模型路径应该匹配")
+			case "BuildOrganizationModelMountPath":
+				// 组织级路径: /data/models/1/{orgID}/{modelID}/{revisionID}
+				expectedPath := "/data/models/1/" + orgID.String() + "/" + modelID.String() + "/" + revisionID.String()
+				assert.Equal(t, expectedPath, result, "组织级模型路径应该匹配")
+			case "BuildProjectModelMountPath":
+				// 项目级路径: /data/models/1/{orgID}/{projectID}/{modelID}/{revisionID}
+				expectedPath := "/data/models/1/" + orgID.String() + "/" + projectID.String() + "/" + modelID.String() + "/" + revisionID.String()
+				assert.Equal(t, expectedPath, result, "项目级模型路径应该匹配")
+			case "BuildPrivateModelMountPath":
+				// 私人模型路径: /data/models/1/{orgID}/{projectID}/{userID}/{modelID}/{revisionID}
+				expectedPath := "/data/models/1/" + orgID.String() + "/" + projectID.String() + "/" + fmt.Sprintf(
+					"%d",
+					userID,
+				) + "/" + modelID.String() + "/" + revisionID.String()
+				assert.Equal(t, expectedPath, result, "私人模型路径应该匹配")
+			}
+
+			t.Logf("✅ %s: 路径生成正确，调用了%s函数", tt.description, tt.expectedFunc)
+		})
 	}
 }
 

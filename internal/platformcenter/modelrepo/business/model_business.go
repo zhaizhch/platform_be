@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	commonerrors "gitlab.bjuci.io/platform-be/internal/common/errors"
@@ -27,14 +26,17 @@ import (
 // 实现ModelBusiness接口，提供模型相关的所有业务操作
 // ModelBusinessImpl 模型业务逻辑实现
 type modelBusiness struct {
-	modelRepo      repo.ModelRepo            // 模型数据访问层接口
-	revisionRepo   repo.ModelRevisionRepo    // 模型版本数据访问层接口
-	jobRepo        repo.ModelRevisionJobRepo // 模型版本任务数据访问层接口
-	modelMapper    *mapper.ModelMapper       // 模型数据映射器，负责API和Domain实体之间的转换
-	revisionMapper *mapper.RevisionMapper    // 版本数据映射器，负责API和Domain实体之间的转换
-	db             *gorm.DB                  // 数据库连接实例，用于事务管理
-	workerClient   clients.WorkerClient      // Worker客户端，用于调用模型下载等异步任务
-	authClient     clients.AuthClient        // 权限客户端，用于权限检查
+	modelRepo        repo.ModelRepo               // 模型数据访问层接口
+	revisionRepo     repo.ModelRevisionRepo       // 模型版本数据访问层接口
+	jobRepo          repo.ModelRevisionJobRepo    // 模型版本任务数据访问层接口
+	modelMapper      *mapper.ModelMapper          // 模型数据映射器，负责API和Domain实体之间的转换
+	revisionMapper   *mapper.RevisionMapper       // 版本数据映射器，负责API和Domain实体之间的转换
+	db               *gorm.DB                     // 数据库连接实例，用于事务管理
+	workerClient     clients.WorkerClient         // Worker客户端，用于调用模型下载等异步任务
+	authClient       clients.AuthClient           // 权限客户端，用于权限检查
+	projectClient    clients.ProjectManagerClient // 项目管理客户端，用于项目和组织相关操作
+	quotaClient      clients.QuotaManagerClient   // 配额管理客户端，用于配额扣除和释放
+	revisionBusiness ModelRevisionBusiness        // 版本业务逻辑，用于处理导入方法
 }
 
 // NewModelBusiness 创建模型业务逻辑实例
@@ -47,6 +49,9 @@ type modelBusiness struct {
 //   - db: GORM数据库连接实例
 //   - workerClient: Worker客户端，用于调用模型文件删除等异步任务
 //   - authClient: 权限客户端，用于权限检查
+//   - projectClient: 项目管理客户端，用于项目和组织相关操作
+//   - quotaClient: 配额管理客户端，用于配额扣除和释放
+//   - revisionBusiness: 版本业务逻辑，用于处理导入方法
 //
 // 返回:
 //   - ModelBusiness: 模型业务逻辑接口实现
@@ -59,16 +64,22 @@ func NewModelBusiness(
 	db *gorm.DB,
 	workerClient clients.WorkerClient,
 	authClient clients.AuthClient,
+	projectClient clients.ProjectManagerClient,
+	quotaClient clients.QuotaManagerClient,
+	revisionBusiness ModelRevisionBusiness,
 ) ModelBusiness {
 	return &modelBusiness{
-		modelRepo:      modelRepo,
-		revisionRepo:   revisionRepo,
-		jobRepo:        jobRepo,
-		modelMapper:    modelMapper,
-		revisionMapper: revisionMapper,
-		db:             db,
-		workerClient:   workerClient,
-		authClient:     authClient,
+		modelRepo:        modelRepo,
+		revisionRepo:     revisionRepo,
+		jobRepo:          jobRepo,
+		modelMapper:      modelMapper,
+		revisionMapper:   revisionMapper,
+		db:               db,
+		workerClient:     workerClient,
+		authClient:       authClient,
+		projectClient:    projectClient,
+		quotaClient:      quotaClient,
+		revisionBusiness: revisionBusiness,
 	}
 }
 
@@ -144,12 +155,15 @@ func (b *modelBusiness) CreateModel(
 	// 创建逻辑会保证只创建私人模型，私人模型的创建不需额外检查权限
 
 	var response *api.CreateModelResponse
+	var createdModelEntity *domain.ModelEntity
+	var createdRevisionEntity *domain.ModelRevisionEntity
 
 	// 3: 在事务中执行所有创建操作，确保原子性
 	txErr := b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		// 3.1: 创建模型实体
 		// 将API请求转换为Domain实体并持久化到数据库
-		createdModelEntity, createModelErr := b.createModelEntity(ctx, tx, req, header)
+		var createModelErr error
+		createdModelEntity, createModelErr = b.createModelEntity(ctx, tx, req, header)
 		if createModelErr != nil {
 			// 使用模型创建失败的专用错误码，便于gRPC层识别和处理
 			return commonerrors.NewRPCErrorf(
@@ -161,7 +175,14 @@ func (b *modelBusiness) CreateModel(
 
 		// 3.2: 创建版本实体
 		// 为新创建的模型创建第一个版本，包括版本信息和版本源信息
-		createdRevisionEntity, createRevisionErr := b.createRevisionEntity(ctx, tx, req, createdModelEntity.ID)
+		var createRevisionErr error
+		createdRevisionEntity, createRevisionErr = b.createRevisionEntity(
+			ctx,
+			tx,
+			req,
+			createdModelEntity.ID,
+			createdModelEntity,
+		)
 		if createRevisionErr != nil {
 			// 使用版本创建失败的专用错误码，便于gRPC层识别和处理
 			return commonerrors.NewRPCErrorf(
@@ -171,56 +192,20 @@ func (b *modelBusiness) CreateModel(
 			)
 		}
 
-		// 3.3: 处理导入方法
-		// 根据不同的导入方式进行相应的业务处理（下载、复制、另存为）
-		// 这里会调用worker或者工单系统
-		if handleImportErr := b.handleImportMethod(req); handleImportErr != nil {
-			// 导入方法处理失败，根据具体导入方式返回相应错误码
-			switch req.RevisionInfo.ImportMethod {
-			case types.ImportMethodDownload:
-				return commonerrors.NewRPCErrorf(
-					codes.ModelRepoRevisionDownloadFailed,
-					"failed to handle download method: %v",
-					handleImportErr,
-				)
-			case types.ImportMethodManualUpload:
-				return commonerrors.NewRPCErrorf(
-					codes.ModelRepoRevisionManualUploadFailed,
-					"failed to handle manual upload method: %v",
-					handleImportErr,
-				)
-			case types.ImportMethodSaveAs:
-				return commonerrors.NewRPCErrorf(
-					codes.ModelRepoRevisionSaveAsFailed,
-					"failed to handle save as method: %v",
-					handleImportErr,
-				)
-			default:
-				return commonerrors.NewRPCErrorf(
-					codes.ModelRepoModelCreateFailed,
-					"failed to handle import method: %v",
-					handleImportErr,
-				)
-			}
-		}
-
-		// 3.4: 构造API响应
-		// 构造API响应，将创建成功的实体ID转换为API响应格式返回给客户端
+		// 3.3: 构造响应
 		response = &api.CreateModelResponse{
 			ModelID:    createdModelEntity.ID.String(),
 			RevisionID: createdRevisionEntity.ID.String(),
 		}
 
-		return nil
+		return nil // 先提交事务，然后在事务外处理导入方法
 	})
-
 	if txErr != nil {
-		return nil, commonerrors.NewRPCErrorf(
-			codes.ModelRepoFailOnDBOperations,
-			"transaction failed: %v",
-			txErr,
-		)
+		return nil, txErr
 	}
+
+	// 导入方法处理已在createRevisionEntity -> CreateModelRevision中完成
+	// 无需重复调用HandleImportMethodForRevision
 
 	return response, nil
 }
@@ -295,23 +280,21 @@ func (b *modelBusiness) createModelEntity(
 }
 
 // createRevisionEntity 创建版本实体
-// 为新创建的模型创建第一个版本，包括版本信息和版本源信息
+// 为新创建的模型创建第一个版本，复用revisionBusiness的版本创建逻辑
+//
+// 设计原则:
+// - 模型创建时，第一个版本通过revisionBusiness创建，确保逻辑统一
+// - 避免在modelBusiness中重复实现版本创建逻辑
+// - 保持版本创建逻辑的一致性和可维护性
 //
 // 处理流程:
 // 1. 构造版本创建请求，关联到指定的模型ID
-// 2. 使用RevisionMapper将API请求转换为Domain实体
-// 3. 创建版本源实体（ModelRevisionSourceEntity）
-// 4. 建立版本与版本源的关联关系
-// 5. 调用Repository层持久化版本实体
-//
-// 版本源的作用:
-// - 记录版本的来源信息（外部平台、本地路径等）
-// - 跟踪版本的下载状态和存储路径
-// - 支持版本的重新下载和状态管理
+// 2. 调用revisionBusiness的CreateModelRevision方法
+// 3. 从响应中提取版本实体信息
 //
 // 参数:
 //   - ctx: 请求上下文
-//   - tx: 数据库事务对象
+//   - tx: 数据库事务对象（注意：revisionBusiness.CreateModelRevision不使用事务参数）
 //   - req: 创建模型请求，包含版本信息
 //   - modelID: 关联的模型ID
 //
@@ -323,226 +306,41 @@ func (b *modelBusiness) createRevisionEntity(
 	tx *gorm.DB,
 	req *api.CreateModelRequest,
 	modelID types.UUID,
+	modelEntity *domain.ModelEntity,
 ) (*domain.ModelRevisionEntity, error) {
-	// 构造版本创建请求，将模型的版本信息转换为独立的版本创建请求
+	// 构造版本创建请求
 	revisionReq := &api.CreateModelRevisionRequest{
 		ModelID:  modelID.String(),
 		Revision: req.RevisionInfo,
 	}
-	// 使用映射器将API请求转换为Domain实体
-	revisionEntity, err := b.revisionMapper.CreateRequestToEntity(revisionReq, modelID)
+
+	// 转换请求为实体（使用revisionBusiness的方法）
+	revisionEntity, err := b.revisionBusiness.buildRevisionEntityFromRequest(revisionReq, modelID)
 	if err != nil {
 		return nil, commonerrors.NewRPCErrorf(
-			codes.ModelRepoMapperToEntityFailed,
+			codes.ModelRepoRevisionCreateFailed,
 			"failed to convert revision request to entity: %v",
 			err,
 		)
 	}
-	// 为版本生成唯一标识符并关联传入的模型
-	revisionEntity.ID = types.NewUUID()
-	revisionEntity.ModelID = modelID
 
-	// 从上下文中获取用户信息来生成挂载路径
+	// 获取用户信息用于导入方法处理
 	header, ok := types.HeaderFromContext(ctx)
 	if !ok {
 		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
 	}
 
-	userID, orgUUID, projectUUID, _ := types.GetHeaderInfo(header)
-
-	// 根据不同的共享级别生成FileMountPath
-	mountPath, mountPathErr := b.generateMountPath(orgUUID, projectUUID, userID, modelID, revisionEntity.ID)
-
-	if mountPathErr != nil {
-		return nil, commonerrors.NewRPCErrorf(
-			codes.ModelRepoFailOnDBOperations,
-			"failed to build mount path: %v",
-			mountPathErr,
-		)
-	}
-
-	// 设置FileMountPath
-	revisionEntity.FileMountPath = &mountPath
-	trace.GetLogger(ctx).Debugf("Generated FileMountPath: %s", mountPath)
-
-	// 验证版本名称在模型内的唯一性
-	if revisionEntity.Name != "" {
-		if err := validateRevisionNameUniqueness(ctx, b.revisionRepo, b.db, modelID, revisionEntity.Name); err != nil {
-			return nil, err
-		}
-	}
-
-	// 创建版本源实体，用于记录版本的来源和状态信息
-	sourceEntity, err := b.createRevisionSource(req)
+	// 调用revisionBusiness的createModelRevision方法（跳过模型验证）
+	_, err = b.revisionBusiness.createModelRevision(ctx, tx, revisionReq, modelID, modelEntity, revisionEntity, header)
 	if err != nil {
-		return nil, commonerrors.NewRPCErrorf(
-			codes.ModelRepoRevisionSourceCreateFailed,
-			"failed to create revision source: %v",
-			err,
-		)
-	}
-	trace.GetLogger(ctx).Debugf("Creating source entity in model.go with ID: %s", sourceEntity.ID.String())
-
-	// 先持久化版本源实体
-	if dbErr := tx.Create(sourceEntity).Error; dbErr != nil {
-		return nil, commonerrors.NewRPCErrorf(
-			codes.ModelRepoRevisionSourceCreateFailed,
-			"failed to persist revision source: %v",
-			dbErr,
-		)
-	}
-	trace.GetLogger(ctx).Debugf("Source entity created successfully in model.go with ID: %s", sourceEntity.ID.String())
-
-	// 建立版本与版本源的关联关系
-	revisionEntity.SourceID = sourceEntity.ID
-	trace.GetLogger(ctx).Debugf("Set revisionEntity.SourceID to: %s in model.go", revisionEntity.SourceID.String())
-
-	// 调用Repository层持久化版本实体
-	createdRevision, err := b.revisionRepo.CreateModelRevision(ctx, tx, revisionEntity)
-	if err != nil {
-		// 检查是否是哨兵错误
-		if errors.Is(err, domain.ErrInvalidParameter) {
-			return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "validation failed: %v", err)
-		}
-		if errors.Is(err, domain.ErrEntityNil) {
-			return nil, commonerrors.NewRPCErrorf(codes.ModelRepoFailOnDBOperations, "internal error: %v", err)
-		}
 		return nil, commonerrors.NewRPCErrorf(
 			codes.ModelRepoRevisionCreateFailed,
-			"failed to create revision in repository: %v",
+			"failed to create revision via revision business: %v",
 			err,
 		)
 	}
-	return createdRevision, nil
-}
 
-// generateMountPath 根据共享级别生成挂载路径
-func (b *modelBusiness) generateMountPath(
-	orgUUID, projectUUID types.UUID,
-	userID int64,
-	modelID, revisionID types.UUID,
-) (string, error) {
-	// 检查UUID是否为空（零值）
-	orgUUIDEmpty := orgUUID == types.UUID{}
-	projectUUIDEmpty := projectUUID == types.UUID{}
-
-	if orgUUIDEmpty && projectUUIDEmpty {
-		// 平台级共享模型
-		return BuildPlatformModelMountPath(modelID, revisionID)
-	}
-	if !orgUUIDEmpty && projectUUIDEmpty {
-		// 组织级共享模型
-		return BuildOrganizationModelMountPath(orgUUID, modelID, revisionID)
-	}
-	if !orgUUIDEmpty && !projectUUIDEmpty && userID == 0 {
-		// 项目级共享模型
-		return BuildProjectModelMountPath(orgUUID, projectUUID, modelID, revisionID)
-	}
-	if !orgUUIDEmpty && !projectUUIDEmpty && userID != 0 {
-		// 私人模型
-		return BuildPrivateModelMountPath(orgUUID, projectUUID, modelID, revisionID, userID)
-	}
-	if !orgUUIDEmpty && !projectUUIDEmpty {
-		// 默认使用项目级共享模型
-		return BuildProjectModelMountPath(orgUUID, projectUUID, modelID, revisionID)
-	}
-
-	return "", commonerrors.NewRPCErrorf(
-		codes.ModelRepoFailOnDBOperations,
-		"invalid organization and project information for mount path generation",
-	)
-}
-
-// createRevisionSource 创建版本源实体
-// 版本源记录了版本的来源信息、下载状态和存储路径
-//
-// 版本源的作用:
-// - 记录版本来自哪个外部平台（HuggingFace、ModelScope等）
-// - 跟踪版本的下载状态（Downloading、Available）
-// - 存储版本文件的本地路径信息
-// - 支持版本的重新下载和状态管理
-//
-// 状态说明:
-// - "Downloading": 正在从外部平台下载模型文件
-// - "Available": 模型文件已可用（下载完成或本地复制完成）
-//
-// 参数:
-//   - req: 版本创建请求，包含版本的来源信息
-//
-// 返回:
-//   - *domain.ModelRevisionSourceEntity: 创建的版本源实体
-//   - error: 创建失败时的错误信息
-func (b *modelBusiness) createRevisionSource(
-	req *api.CreateModelRequest,
-) (*domain.ModelRevisionSourceEntity, error) {
-	now := time.Now()
-
-	// 创建版本源实体的基础结构
-	sourceEntity := &domain.ModelRevisionSourceEntity{
-		BaseModel: types.BaseModel{
-			ID:        types.NewUUID(),
-			CreatedAt: now,
-			UpdatedAt: now,
-		},
-		FileStoragePath: "", // 存储路径将在后续的文件处理中设置
-	}
-
-	// 根据版本信息设置源相关字段
-	if req.RevisionInfo == nil {
-		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "revision info is required")
-	}
-
-	// 设置源版本标识符（如git tag、版本号等）
-	if req.RevisionInfo.SourceVersion != nil && *req.RevisionInfo.SourceVersion != "" {
-		sourceEntity.SourceVersion = req.RevisionInfo.SourceVersion
-	} else {
-		// TODO 未指定版本时，获取最新的commit id作为版本号，需要调用worker的Python sdk获取
-		latestCommitID := "latestCommitId"
-		sourceEntity.SourceVersion = &latestCommitID
-	}
-
-	// 设置源网站和源模型ID（仅在下载方式时设置）
-	if req.RevisionInfo.ImportMethod == types.ImportMethodDownload && req.ModelInfo != nil {
-		if req.ModelInfo.SourceWebsite != "" {
-			sourceWebsite := string(req.ModelInfo.SourceWebsite)
-			sourceEntity.SourceWebsite = &sourceWebsite
-		}
-		if req.ModelInfo.SourceModelID != "" {
-			sourceEntity.SourceModelID = &req.ModelInfo.SourceModelID
-		}
-	}
-
-	// 根据导入方法设置初始状态和文件存储路径
-	switch req.RevisionInfo.ImportMethod {
-	case types.ImportMethodDownload:
-		// 下载方式：初始状态为正在下载
-		sourceEntity.Status = string(types.RevisionSourceStatusDownloading)
-		// 使用ModelInfo中的SourceModelID和RevisionInfo中的SourceVersion设置下载方式的文件存储路径
-		if req.RevisionInfo.SourceVersion != nil && *req.RevisionInfo.SourceVersion != "" && req.ModelInfo != nil &&
-			req.ModelInfo.SourceModelID != "" {
-			sourceEntity.FileStoragePath = BuildDownloadModelStoragePath(
-				req.ModelInfo.SourceModelID,
-				*req.RevisionInfo.SourceVersion,
-			)
-		}
-	case types.ImportMethodManualUpload:
-		// 手动复制：发起工单，初始状态为正在下载（等待工单处理）
-		sourceEntity.Status = string(types.RevisionSourceStatusDownloading) // TODO update to ticket status
-		// 手动复制使用上传路径格式
-		sourceEntity.FileStoragePath = BuildUploadModelStoragePath(sourceEntity.ID)
-	case types.ImportMethodSaveAs:
-		// 另存为：初始状态为正在下载（等待文件复制）
-		sourceEntity.Status = string(types.RevisionSourceStatusDownloading) // TODO update to job status
-		// 另存为使用上传路径格式
-		sourceEntity.FileStoragePath = BuildUploadModelStoragePath(sourceEntity.ID)
-	}
-
-	// 设置默认的TotalSize和Files字段，避免验证失败
-	// 在模型创建阶段，这些字段通常为空，会在后续的文件处理过程中更新
-	sourceEntity.TotalSize = 0
-	sourceEntity.Files = []byte("{}") // 默认空对象
-
-	return sourceEntity, nil
+	return revisionEntity, nil
 }
 
 // GetModel 根据ID获取模型
@@ -1561,24 +1359,63 @@ func (b *modelBusiness) deleteSourceFiles(ctx context.Context, sourceIDs []strin
 	return nil
 }
 
-// releaseQuota 释放配额
+// batchReleaseQuota 批量释放配额
 // 调用配额接口释放相关配额
 //
 // 参数:
 //   - ctx: 上下文
-//   - userID: 用户ID
+//   - modelIDs: 模型ID列表
+//   - revisionIDs: 要释放配额的版本ID列表
 //
 // 返回:
 //   - error: 释放失败时的错误信息
-//
-//nolint:unparam // TODO: 实现实际的worker调用
-func (b *modelBusiness) releaseQuota(ctx context.Context, userID *int64) error {
-	if userID == nil {
+func (b *modelBusiness) batchReleaseQuota(ctx context.Context, revisionIDs []string) error {
+	if len(revisionIDs) == 0 {
 		return nil
 	}
 
-	// TODO: 调用配额接口释放配额
-	trace.GetLogger(ctx).Infof("releaseQuota: TODO - release quota for userID=%d", *userID)
+	// 如果配额管理客户端未配置，报错
+	if b.quotaClient == nil {
+		return commonerrors.NewRPCErrorf(
+			codes.ModelRepoFailOnDBOperations,
+			"quota client is not configured, cannot release storage quota",
+		)
+	}
+
+	// 为每个版本释放配额
+	for _, revisionIDStr := range revisionIDs {
+		revisionID := types.MustParseUUID(revisionIDStr)
+
+		// 根据版本ID查询模型信息以确定拥有者信息
+		ownerType, ownerID, projectID, err := getQuotaOwnerInfoByRevisionID(
+			ctx,
+			b.modelRepo,
+			b.revisionRepo,
+			b.db,
+			revisionID,
+		)
+		if err != nil {
+			// 记录错误但不中断其他版本的配额释放
+			trace.GetLogger(ctx).Errorf("Failed to get quota owner info for revision %s: %v", revisionIDStr, err)
+			continue
+		}
+
+		err = b.quotaClient.ReleaseStorageQuota(
+			ctx,
+			ownerType,
+			ownerID,
+			projectID,
+			"model",
+			revisionID,
+		)
+		if err != nil {
+			// 记录错误但不中断其他版本的配额释放
+			trace.GetLogger(ctx).Errorf("Failed to release storage quota for revision %s: %v", revisionIDStr, err)
+		} else {
+			trace.GetLogger(ctx).Infof("Successfully released storage quota for revision %s", revisionIDStr)
+		}
+	}
+
 	return nil
 }
 
@@ -1631,7 +1468,7 @@ func (b *modelBusiness) batchDeleteModelsInScope(
 	}
 
 	// 第四阶段：释放配额
-	if err := b.releaseQuotaPhase(ctx, userID); err != nil {
+	if err := b.releaseQuotaPhase(ctx, revisionIDs); err != nil {
 		return nil, err
 	}
 
@@ -1859,8 +1696,8 @@ func (b *modelBusiness) deleteModelRecords(
 }
 
 // releaseQuotaPhase 释放配额阶段
-func (b *modelBusiness) releaseQuotaPhase(ctx context.Context, userID *int64) error {
-	if err := b.releaseQuota(ctx, userID); err != nil {
+func (b *modelBusiness) releaseQuotaPhase(ctx context.Context, revisionIDs []string) error {
+	if err := b.batchReleaseQuota(ctx, revisionIDs); err != nil {
 		return commonerrors.NewRPCErrorf(
 			codes.ModelRepoFailOnDBOperations,
 			"failed to release quota: %v",
@@ -2001,7 +1838,7 @@ func (b *modelBusiness) buildBatchOperationResponse(
 // 返回:
 //   - error: 设置失败时的错误信息
 //
-//nolint:gocyclo // 函数包含复杂的模型推荐状态设置逻辑，包括权限检查和状态更新，复杂度较高但逻辑清晰
+
 func (b *modelBusiness) SetModelRecommend(ctx context.Context, req *api.SetModelRecommendRequest) error {
 	if req == nil {
 		return commonerrors.NewRPCErrorf(codes.InvalidArguments, "set model recommend request is nil")

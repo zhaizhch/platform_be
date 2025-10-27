@@ -2,10 +2,13 @@ package business
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/infra/clients"
+	projectapi "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -84,20 +87,97 @@ func TestModelBusiness_CalculateOwnerType(t *testing.T) {
 	}
 }
 
+// mockProjectManagerClient 用于测试的 ProjectManagerClient mock 实现
+type mockProjectManagerClient struct {
+	// 可以配置的返回数据
+	orgNames     map[string]string
+	projectNames map[string]string
+	err          error
+}
+
+// 确保 mockProjectManagerClient 实现了 ProjectManagerClient 接口
+var _ clients.ProjectManagerClient = (*mockProjectManagerClient)(nil)
+
+// newMockProjectManagerClient 创建配置好的 mock 客户端
+func newMockProjectManagerClient(orgNames, projectNames map[string]string, err error) *mockProjectManagerClient {
+	if orgNames == nil {
+		orgNames = make(map[string]string)
+	}
+	if projectNames == nil {
+		projectNames = make(map[string]string)
+	}
+	return &mockProjectManagerClient{
+		orgNames:     orgNames,
+		projectNames: projectNames,
+		err:          err,
+	}
+}
+
+func (m *mockProjectManagerClient) GetProjectsWithIDs(
+	ctx context.Context,
+	projectIDs []types.UUID,
+) ([]*projectapi.SimplifiedOrgUnitInfo, error) {
+	_ = ctx
+	_ = projectIDs
+	return nil, nil
+}
+
+func (m *mockProjectManagerClient) CheckProjectActive(ctx context.Context, projectUUID types.UUID) (bool, error) {
+	_ = ctx
+	_ = projectUUID
+	return true, nil
+}
+
+func (m *mockProjectManagerClient) CheckOrganizationActive(
+	ctx context.Context,
+	organizationUUID types.UUID,
+) (bool, error) {
+	_ = ctx
+	_ = organizationUUID
+	return true, nil
+}
+
+func (m *mockProjectManagerClient) BatchGetOrgUnitNames(
+	ctx context.Context,
+	orgIDs, projectIDs map[string]bool,
+) (orgNames map[string]string, projectNames map[string]string, err error) {
+	_ = ctx
+	_ = orgIDs
+	_ = projectIDs
+	if m.err != nil {
+		return nil, nil, m.err
+	}
+
+	// 返回配置的测试数据
+	return m.orgNames, m.projectNames, nil
+}
+
+// createTestModelBusiness 创建用于测试的 modelBusiness 实例
+func createTestModelBusiness(orgNames, projectNames map[string]string, err error) *modelBusiness {
+	return &modelBusiness{
+		projectClient: newMockProjectManagerClient(orgNames, projectNames, err),
+	}
+}
+
 // TestModelBusiness_BatchEnrichNamesWithExternalAPIs 测试批量名称补全功能
 func TestModelBusiness_BatchEnrichNamesWithExternalAPIs(t *testing.T) {
-	business := &modelBusiness{}
 	ctx := context.Background()
 
 	tests := []struct {
-		name      string
-		apiModels []*api.Model
-		expected  map[string]string // modelID -> expected names
+		name         string
+		apiModels    []*api.Model
+		orgNames     map[string]string
+		projectNames map[string]string
+		expected     map[string]string // modelID -> expected names
+		expectError  bool
 	}{
 		{
-			name:      "空模型列表",
-			apiModels: []*api.Model{},
-			expected:  map[string]string{},
+			name:         "空模型列表",
+			apiModels:    []*api.Model{},
+			orgNames:     map[string]string{},
+			projectNames: map[string]string{},
+			expected:     map[string]string{},
+			expectError:  false,
 		},
 		{
 			name: "单个模型名称补全",
@@ -111,9 +191,16 @@ func TestModelBusiness_BatchEnrichNamesWithExternalAPIs(t *testing.T) {
 					ProjectID:      stringPtr("550e8400-e29b-41d4-a716-446655440002"),
 				},
 			},
+			orgNames: map[string]string{
+				"550e8400-e29b-41d4-a716-446655440001": "Test Organization",
+			},
+			projectNames: map[string]string{
+				"550e8400-e29b-41d4-a716-446655440002": "Test Project",
+			},
 			expected: map[string]string{
 				"550e8400-e29b-41d4-a716-446655440000": "User-12345", // CreatorName
 			},
+			expectError: false,
 		},
 		{
 			name: "多个模型名称补全",
@@ -135,10 +222,19 @@ func TestModelBusiness_BatchEnrichNamesWithExternalAPIs(t *testing.T) {
 					ProjectID:      stringPtr("550e8400-e29b-41d4-a716-446655440005"),
 				},
 			},
+			orgNames: map[string]string{
+				"550e8400-e29b-41d4-a716-446655440001": "Test Organization 1",
+				"550e8400-e29b-41d4-a716-446655440004": "Test Organization 2",
+			},
+			projectNames: map[string]string{
+				"550e8400-e29b-41d4-a716-446655440002": "Test Project 1",
+				"550e8400-e29b-41d4-a716-446655440005": "Test Project 2",
+			},
 			expected: map[string]string{
 				"550e8400-e29b-41d4-a716-446655440000": "User-12345",
 				"550e8400-e29b-41d4-a716-446655440003": "User-11111",
 			},
+			expectError: false,
 		},
 		{
 			name: "平台级模型名称补全",
@@ -152,9 +248,12 @@ func TestModelBusiness_BatchEnrichNamesWithExternalAPIs(t *testing.T) {
 					// OrganizationID 和 ProjectID 为空
 				},
 			},
+			orgNames:     map[string]string{},
+			projectNames: map[string]string{},
 			expected: map[string]string{
 				"550e8400-e29b-41d4-a716-446655440000": "User-12345",
 			},
+			expectError: false,
 		},
 		{
 			name: "私人模型名称补全",
@@ -168,19 +267,53 @@ func TestModelBusiness_BatchEnrichNamesWithExternalAPIs(t *testing.T) {
 					ProjectID:      stringPtr("550e8400-e29b-41d4-a716-446655440002"),
 				},
 			},
+			orgNames: map[string]string{
+				"550e8400-e29b-41d4-a716-446655440001": "Test Organization",
+			},
+			projectNames: map[string]string{
+				"550e8400-e29b-41d4-a716-446655440002": "Test Project",
+			},
 			expected: map[string]string{
 				"550e8400-e29b-41d4-a716-446655440001": "User-12345",
 			},
+			expectError: false,
+		},
+		{
+			name: "外部服务调用失败",
+			apiModels: []*api.Model{
+				{
+					ID:             "550e8400-e29b-41d4-a716-446655440000",
+					CreatorID:      12345,
+					OrganizationID: stringPtr("550e8400-e29b-41d4-a716-446655440001"),
+					ProjectID:      stringPtr("550e8400-e29b-41d4-a716-446655440002"),
+				},
+			},
+			orgNames:     map[string]string{},
+			projectNames: map[string]string{},
+			expected:     map[string]string{},
+			expectError:  true,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			// 创建测试用的 modelBusiness 实例
+			var business *modelBusiness
+			if tt.expectError {
+				business = createTestModelBusiness(tt.orgNames, tt.projectNames, fmt.Errorf("mock error"))
+			} else {
+				business = createTestModelBusiness(tt.orgNames, tt.projectNames, nil)
+			}
+
 			// 调用批量名称补全方法
 			err := business.batchEnrichNamesWithExternalAPIs(ctx, tt.apiModels)
 
-			// 验证没有错误
-			require.NoError(t, err)
+			// 验证错误情况
+			if tt.expectError {
+				require.Error(t, err, "Expected error but got none")
+				return
+			}
+			require.NoError(t, err, "Unexpected error occurred")
 
 			// 验证名称补全结果
 			for _, model := range tt.apiModels {
@@ -215,7 +348,14 @@ func TestModelBusiness_BatchEnrichNamesWithExternalAPIs(t *testing.T) {
 
 // TestModelBusiness_EnrichModelWithAdditionalInfo 测试单个模型信息补全
 func TestModelBusiness_EnrichModelWithAdditionalInfo(t *testing.T) {
-	business := &modelBusiness{}
+	// 创建测试用的 modelBusiness 实例，提供 mock 数据
+	orgNames := map[string]string{
+		"550e8400-e29b-41d4-a716-446655440001": "Test Organization",
+	}
+	projectNames := map[string]string{
+		"550e8400-e29b-41d4-a716-446655440002": "Test Project",
+	}
+	business := createTestModelBusiness(orgNames, projectNames, nil)
 	ctx := context.Background()
 
 	model := &api.Model{

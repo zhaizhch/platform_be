@@ -16,7 +16,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/infra/clients"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/mapper"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/repo"
-	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
 	"gorm.io/gorm"
 )
@@ -30,6 +30,7 @@ type modelRevisionBusiness struct {
 	db             *gorm.DB
 	workerClient   clients.WorkerClient
 	externalClient clients.ExternalClient
+	quotaClient    clients.QuotaManagerClient // 配额管理客户端，用于配额扣除和释放
 }
 
 // NewModelRevisionBusiness 创建模型版本业务逻辑实例
@@ -52,6 +53,7 @@ func NewModelRevisionBusiness(
 	db *gorm.DB,
 	workerClient clients.WorkerClient,
 	externalClient clients.ExternalClient,
+	quotaClient clients.QuotaManagerClient,
 ) ModelRevisionBusiness {
 	return &modelRevisionBusiness{
 		revisionRepo:   revisionRepo,
@@ -61,58 +63,42 @@ func NewModelRevisionBusiness(
 		db:             db,
 		workerClient:   workerClient,
 		externalClient: externalClient,
+		quotaClient:    quotaClient,
 	}
 }
 
-// CreateModelRevision 创建模型版本
-//
-//nolint:gocyclo,funlen // 函数包含复杂的版本创建逻辑，包括权限检查和事务处理，复杂度较高但逻辑清晰
-func (b *modelRevisionBusiness) CreateModelRevision(
+// validateCreateRevisionRequest 验证创建版本请求的基本参数
+// 包括请求参数、模型ID、版本名称唯一性、导入方法相关字段等
+func (b *modelRevisionBusiness) validateCreateRevisionRequest(
 	ctx context.Context,
 	req *api.CreateModelRevisionRequest,
-) (*api.CreateModelRevisionResponse, error) {
+	modelUUID types.UUID,
+) error {
 	if req == nil {
-		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "create model revision request is nil")
+		return errors.NewRPCErrorf(codes.InvalidArguments, "create model revision request is nil")
 	}
 	if req.ModelID == "" {
-		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "model id is empty")
-	}
-
-	// 获取用户信息和管理模式
-	header, ok := types.HeaderFromContext(ctx)
-	if !ok {
-		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
-	}
-	userID, currentOrgUUID, currentProjectUUID, _ := types.GetHeaderInfo(header)
-	inManagementMode := false
-	if header.Context != nil {
-		inManagementMode = header.Context.GetInManagementMode()
-	}
-
-	// 解析模型UUID
-	modelUUID, parseUUIDErr := types.ParseUUID(req.ModelID)
-	if parseUUIDErr != nil {
-		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid model id: %v", parseUUIDErr)
+		return errors.NewRPCErrorf(codes.InvalidArguments, "model id is empty")
 	}
 
 	// 验证版本名称在模型内部唯一性
 	if req.Revision != nil && req.Revision.Name != "" {
 		if err := validateRevisionNameUniqueness(ctx, b.revisionRepo, b.db, modelUUID, req.Revision.Name); err != nil {
-			return nil, err
+			return err
 		}
 	}
 
 	// 验证Manual upload时upload_estimated_size字段必须存在且格式正确
 	if req.Revision != nil && req.Revision.ImportMethod == types.ImportMethodManualUpload {
 		if req.Revision.UploadEstimatedSize == nil {
-			return nil, errors.NewRPCErrorf(
+			return errors.NewRPCErrorf(
 				codes.InvalidArguments,
 				"upload_estimated_size is required for manual upload",
 			)
 		}
 
 		if *req.Revision.UploadEstimatedSize <= 0 {
-			return nil, errors.NewRPCErrorf(
+			return errors.NewRPCErrorf(
 				codes.InvalidArguments,
 				"upload_estimated_size must be greater than 0, got: %d",
 				*req.Revision.UploadEstimatedSize,
@@ -121,20 +107,74 @@ func (b *modelRevisionBusiness) CreateModelRevision(
 
 		// 验证Manual upload时upload_model_id字段必须存在且格式正确
 		if req.Revision.UploadModelID == nil {
-			return nil, errors.NewRPCErrorf(
+			return errors.NewRPCErrorf(
 				codes.InvalidArguments,
 				"upload_model_id is required for manual upload",
 			)
 		}
 
 		if *req.Revision.UploadModelID == "" {
-			return nil, errors.NewRPCErrorf(
+			return errors.NewRPCErrorf(
 				codes.InvalidArguments,
 				"upload_model_id cannot be empty for manual upload",
 			)
 		}
 	}
 
+	return nil
+}
+
+// validateModelForRevisionCreation 验证模型是否允许创建版本
+// 包括模型存在性、权限检查、模型类型检查等
+func (b *modelRevisionBusiness) validateModelForRevisionCreation(
+	ctx context.Context,
+	modelUUID types.UUID,
+	userID int64,
+	currentOrgUUID, currentProjectUUID types.UUID,
+	inManagementMode bool,
+) (*domain.ModelEntity, error) {
+	// 需要先获取模型信息来确定共享级别
+	modelEntity, err := b.modelRepo.GetModelByID(ctx, nil, &modelUUID)
+	if err != nil {
+		return nil, errors.NewRPCErrorf(
+			codes.ModelRepoFailOnDBOperations,
+			"failed to get model information: %v",
+			err,
+		)
+	}
+
+	// 检查模型是否可以创建新版本
+	canCreate, err := CanCreateRevision(modelEntity)
+	if err != nil {
+		return nil, err
+	}
+	if !canCreate {
+		return nil, errors.NewRPCErrorf(
+			codes.ModelRepoRevisionShareNotAllowed,
+			"shared models cannot create new revisions",
+		)
+	}
+
+	// 检查模型是否属于当前组织或项目
+	if err := CheckModelBelongsTo(modelEntity, userID, currentOrgUUID, currentProjectUUID, inManagementMode); err != nil {
+		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "model does not belong to your organization or project")
+	}
+
+	// 检查创建版本的用户是否是模型所有者
+	if modelEntity.OwnerID != nil && *modelEntity.OwnerID != userID {
+		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "you are not the owner of the model")
+	}
+
+	return modelEntity, nil
+}
+
+// buildRevisionEntityFromRequest 根据请求构建版本实体
+// 包括实体转换、验证、UUID生成等
+// 这是一个可复用的方法，供CreateModel和CreateModelRevision共同使用
+func (b *modelRevisionBusiness) buildRevisionEntityFromRequest(
+	req *api.CreateModelRevisionRequest,
+	modelUUID types.UUID,
+) (*domain.ModelRevisionEntity, error) {
 	// 将API请求转换为Domain实体
 	entity, mapperErr := b.revisionMapper.CreateRequestToEntity(req, modelUUID)
 	if mapperErr != nil {
@@ -167,45 +207,22 @@ func (b *modelRevisionBusiness) CreateModelRevision(
 	// 生成UUID
 	entity.ID = types.NewUUID()
 
-	// 需要先获取模型信息来确定共享级别
-	modelEntity, err := b.modelRepo.GetModelByID(ctx, nil, &modelUUID)
-	if err != nil {
-		return nil, errors.NewRPCErrorf(
-			codes.ModelRepoFailOnDBOperations,
-			"failed to get model information: %v",
-			err,
-		)
-	}
+	return entity, nil
+}
 
-	// 检查模型是否可以创建新版本
-	canCreate, err := CanCreateRevision(modelEntity)
-	if err != nil {
-		return nil, err
-	}
-	if !canCreate {
-		return nil, errors.NewRPCErrorf(
-			codes.ModelRepoRevisionShareNotAllowed,
-			"shared models cannot create new revisions",
-		)
-	}
-
-	// 检查模型是否属于当前组织或项目
-	if err := CheckModelBelongsTo(modelEntity, userID, currentOrgUUID, currentProjectUUID, inManagementMode); err != nil {
-		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "model does not belong to your organization or project")
-	}
-
-	// 检查模型是否是私人模型，只有私人模型可以添加新版本
-	if modelEntity.OwnerType != int32(types.OwnerTypeUser) {
-		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "only private models can create new revisions")
-	}
-
-	// 检查创建版本的用户是否是模型所有者
-	if modelEntity.OwnerID != nil && *modelEntity.OwnerID != userID {
-		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "you are not the owner of the model")
-	}
-
+// createModelRevision 创建模型版本的核心逻辑
+// 包含版本创建和导入方法处理，供CreateModel和CreateModelRevision共同使用
+func (b *modelRevisionBusiness) createModelRevision(
+	ctx context.Context,
+	tx *gorm.DB,
+	req *api.CreateModelRevisionRequest,
+	modelUUID types.UUID,
+	modelEntity *domain.ModelEntity,
+	revisionEntity *domain.ModelRevisionEntity,
+	header *common.Header,
+) (*api.CreateModelRevisionResponse, error) {
 	// 根据模型的归属关系生成FileMountPath
-	mountPath, mountPathErr := b.generateMountPathFromModel(modelEntity, modelUUID, entity.ID)
+	mountPath, mountPathErr := b.generateMountPathFromModel(modelEntity, modelUUID, revisionEntity.ID)
 	if mountPathErr != nil {
 		trace.GetLogger(ctx).Errorw("Failed to generate mount path",
 			"org_id", modelEntity.OrganizationID,
@@ -216,52 +233,167 @@ func (b *modelRevisionBusiness) CreateModelRevision(
 	}
 
 	// 设置FileMountPath
-	entity.FileMountPath = &mountPath
+	revisionEntity.FileMountPath = &mountPath
 	trace.GetLogger(ctx).Debugf("Generated FileMountPath: %s", mountPath)
 
-	// 在事务中创建source和revision
+	// 创建ModelRevisionSourceEntity
+	sourceEntity, createSourceErr := b.createRevisionSourceFromRequest(ctx, tx, req, modelEntity)
+	if createSourceErr != nil {
+		return nil, createSourceErr
+	}
+	trace.GetLogger(ctx).Debugf("Creating source entity with ID: %s", sourceEntity.ID.String())
+	if createSourceDBErr := tx.Create(sourceEntity).Error; createSourceDBErr != nil {
+		return nil, errors.NewRPCErrorf(
+			codes.ModelRepoRevisionCreateFailed,
+			"failed to create revision source: %v",
+			createSourceDBErr,
+		)
+	}
+	trace.GetLogger(ctx).Debugf("Source entity created successfully with ID: %s", sourceEntity.ID.String())
+
+	// 设置source_id
+	revisionEntity.SourceID = sourceEntity.ID
+	trace.GetLogger(ctx).Debugf("Set entity.SourceID to: %s", revisionEntity.SourceID.String())
+
+	// 创建模型版本
+	trace.GetLogger(ctx).Debugf("Creating revision entity with SourceID: %v", revisionEntity.SourceID)
+	if createRevisionDBErr := tx.Create(revisionEntity).Error; createRevisionDBErr != nil {
+		return nil, errors.NewRPCErrorf(
+			codes.ModelRepoRevisionCreateFailed,
+			"failed to create model revision: %v",
+			createRevisionDBErr,
+		)
+	}
+	trace.GetLogger(ctx).Debug("Revision entity created successfully")
+
+	// 处理导入方法（配额扣除、worker调用、工单系统）
+	// 注意：这里在事务内调用，需要确保所有数据库操作都使用同一个事务
+	trace.GetLogger(ctx).
+		Debugf("Handling import method for revision: %s, model: %s", revisionEntity.ID.String(), modelUUID.String())
+	_, handleImportErr := b.handleImportMethodForRevision(
+		ctx,
+		tx,
+		header,
+		req,
+		modelUUID,
+		revisionEntity.ID,
+		modelEntity,
+	)
+	if handleImportErr != nil {
+		// 导入方法处理失败，根据具体导入方式返回相应错误码
+		switch req.Revision.ImportMethod {
+		case types.ImportMethodDownload:
+			return nil, errors.NewRPCErrorf(
+				codes.ModelRepoRevisionDownloadFailed,
+				"failed to handle download method: %v",
+				handleImportErr,
+			)
+		case types.ImportMethodManualUpload:
+			return nil, errors.NewRPCErrorf(
+				codes.ModelRepoRevisionManualUploadFailed,
+				"failed to handle manual upload method: %v",
+				handleImportErr,
+			)
+		case types.ImportMethodSaveAs:
+			return nil, errors.NewRPCErrorf(
+				codes.ModelRepoRevisionSaveAsFailed,
+				"failed to handle save as method: %v",
+				handleImportErr,
+			)
+		default:
+			return nil, errors.NewRPCErrorf(
+				codes.ModelRepoRevisionCreateFailed,
+				"failed to handle import method: %v",
+				handleImportErr,
+			)
+		}
+	}
+
+	return &api.CreateModelRevisionResponse{
+		RevisionID: revisionEntity.ID.String(),
+	}, nil
+}
+
+// CreateModelRevision 创建模型版本
+// 对外接口，包含所有步骤（包括模型存在性验证等）
+//
+
+func (b *modelRevisionBusiness) CreateModelRevision(
+	ctx context.Context,
+	req *api.CreateModelRevisionRequest,
+) (*api.CreateModelRevisionResponse, error) {
+	// 获取用户信息和管理模式
+	header, ok := types.HeaderFromContext(ctx)
+	if !ok {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
+	}
+
+	// 解析模型UUID
+	modelUUID, parseUUIDErr := types.ParseUUID(req.ModelID)
+	if parseUUIDErr != nil {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid model id: %v", parseUUIDErr)
+	}
+
+	// 1. 验证请求参数
+	if err := b.validateCreateRevisionRequest(ctx, req, modelUUID); err != nil {
+		return nil, err
+	}
+
+	// 2. 获取模型信息
+	modelEntity, err := b.modelRepo.GetModelByID(ctx, b.db, &modelUUID)
+	if err != nil {
+		if stderrors.Is(err, domain.ErrEntityNotFound) {
+			return nil, errors.NewRPCErrorf(codes.ModelRepoModelNotFound, "model not found")
+		}
+		return nil, errors.NewRPCErrorf(
+			codes.ModelRepoFailOnDBOperations,
+			"failed to get model information: %v",
+			err,
+		)
+	}
+
+	// 3. 验证模型权限和类型（确保用户可以创建版本）
+	userID, currentOrgUUID, currentProjectUUID, _ := types.GetHeaderInfo(header)
+	inManagementMode := false
+	if header.Context != nil {
+		inManagementMode = header.Context.GetInManagementMode()
+	}
+
+	// 调用权限验证函数，确保所有必要的检查都被执行
+	validatedModelEntity, validationErr := b.validateModelForRevisionCreation(
+		ctx,
+		modelUUID,
+		userID,
+		currentOrgUUID,
+		currentProjectUUID,
+		inManagementMode,
+	)
+	if validationErr != nil {
+		return nil, validationErr
+	}
+
+	// 使用验证后的模型实体（确保数据一致性）
+	modelEntity = validatedModelEntity
+
+	// 4. 转换请求为实体
+	revisionEntity, err := b.buildRevisionEntityFromRequest(req, modelUUID)
+	if err != nil {
+		return nil, err
+	}
+
+	// 5. 创建版本（核心逻辑，包含导入方法处理）
+	// 在事务中创建版本
+	var response *api.CreateModelRevisionResponse
 	transactionErr := b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// TODO: 检查是否有可用的ModelRevisionSourceEntity
-
-		// 创建ModelRevisionSourceEntity
-		sourceEntity, createSourceErr := b.createRevisionSourceFromRequest(ctx, req)
-		if createSourceErr != nil {
-			return createSourceErr
-		}
-		trace.GetLogger(ctx).Debugf("Creating source entity with ID: %s", sourceEntity.ID.String())
-		if createSourceDBErr := tx.Create(sourceEntity).Error; createSourceDBErr != nil {
-			return errors.NewRPCErrorf(
-				codes.ModelRepoRevisionCreateFailed,
-				"failed to create revision source: %v",
-				createSourceDBErr,
-			)
-		}
-		trace.GetLogger(ctx).Debugf("Source entity created successfully with ID: %s", sourceEntity.ID.String())
-
-		// 设置source_id
-		entity.SourceID = sourceEntity.ID
-		trace.GetLogger(ctx).Debugf("Set entity.SourceID to: %s", entity.SourceID.String())
-
-		// 创建模型版本
-		trace.GetLogger(ctx).Debugf("Creating revision entity with SourceID: %v", entity.SourceID)
-		if createRevisionDBErr := tx.Create(entity).Error; createRevisionDBErr != nil {
-			return errors.NewRPCErrorf(
-				codes.ModelRepoRevisionCreateFailed,
-				"failed to create model revision: %v",
-				createRevisionDBErr,
-			)
-		}
-		trace.GetLogger(ctx).Debug("Revision entity created successfully")
-
-		return nil
+		var createErr error
+		response, createErr = b.createModelRevision(ctx, tx, req, modelUUID, modelEntity, revisionEntity, header)
+		return createErr
 	})
 	if transactionErr != nil {
 		return nil, transactionErr
 	}
 
-	return &api.CreateModelRevisionResponse{
-		RevisionID: entity.ID.String(),
-	}, nil
+	return response, nil
 }
 
 // generateMountPathFromModel 根据模型实体生成挂载路径
@@ -460,9 +592,9 @@ func (b *modelRevisionBusiness) ListModelRevisions(
 	}
 
 	// 构建分页信息
-	var pagingInfo *pbcommon.PagingInfo
+	var pagingInfo *common.PagingInfo
 	if req.Paging != nil {
-		pagingInfo = &pbcommon.PagingInfo{
+		pagingInfo = &common.PagingInfo{
 			Page:     req.Paging.Page,
 			PageSize: req.Paging.PageSize,
 		}
@@ -1349,8 +1481,13 @@ func (b *modelRevisionBusiness) RedownloadRevision(ctx context.Context, req *api
 //nolint:gocyclo // 函数逻辑复杂，暂不 lint
 func (b *modelRevisionBusiness) createRevisionSourceFromRequest(
 	ctx context.Context,
+	tx *gorm.DB,
 	req *api.CreateModelRevisionRequest,
+	modelEntity *domain.ModelEntity,
 ) (*domain.ModelRevisionSourceEntity, error) {
+	_ = ctx
+	_ = tx
+
 	if req == nil || req.Revision == nil {
 		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "revision info is required")
 	}
@@ -1372,19 +1509,12 @@ func (b *modelRevisionBusiness) createRevisionSourceFromRequest(
 	// 根据导入方式设置 FileStoragePath
 	switch importMethod {
 	case types.ImportMethodDownload:
-		// 下载方式：需要获取模型信息来构建存储路径
-		modelUUID, parseModelUUIDErr := types.ParseUUID(req.ModelID)
-		if parseModelUUIDErr != nil {
-			return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid model id: %v", parseModelUUIDErr)
-		}
-
-		// 获取模型信息
-		modelEntity, getModelErr := b.modelRepo.GetModelByID(ctx, b.db, &modelUUID)
-		if getModelErr != nil {
-			if stderrors.Is(getModelErr, domain.ErrEntityNotFound) {
-				return nil, errors.NewRPCErrorf(codes.ModelRepoModelNotFound, "model not found")
-			}
-			return nil, errors.NewRPCErrorf(codes.ModelRepoFailOnDBOperations, "failed to get model: %v", getModelErr)
+		// 下载方式：使用传入的模型实体来构建存储路径
+		if modelEntity == nil {
+			return nil, errors.NewRPCErrorf(
+				codes.ModelRepoFailOnDBOperations,
+				"model entity is required for download method",
+			)
 		}
 
 		// 构建下载存储路径
@@ -2074,4 +2204,530 @@ func (b *modelRevisionBusiness) processOrphanedSourcesInRevision(
 	} else {
 		trace.GetLogger(ctx).Infof("processOrphanedSourcesInRevision: marked %d orphaned sources as deleting", len(orphanedSourceIDs))
 	}
+}
+
+// handleImportMethodForRevision 处理版本创建后的导入方法
+// 根据不同的导入方式进行相应的业务处理（下载、复制、另存为）
+// 包括配额扣除、worker调用、工单系统等
+//
+// 业务逻辑:
+// 1. Download模式: 获取模型大小 → 扣除配额 → 启动异步下载任务
+// 2. ManualUpload模式: 使用预估大小 → 扣除配额 → 对接工单系统
+// 3. SaveAs模式: 获取本地模型大小 → 扣除配额 → 启动异步复制任务
+//
+// 参数:
+//   - ctx: 上下文
+//   - header: 请求头信息
+//   - req: 创建版本请求
+//   - modelID: 模型ID
+//   - revisionID: 版本ID
+//
+// 返回:
+//   - actualSize: 实际使用的存储大小（字节）
+//   - error: 处理失败时的错误信息
+func (b *modelRevisionBusiness) handleImportMethodForRevision(
+	ctx context.Context,
+	tx *gorm.DB,
+	header *common.Header,
+	req *api.CreateModelRevisionRequest,
+	modelID, revisionID types.UUID,
+	modelEntity *domain.ModelEntity,
+) (int64, error) {
+	// 根据用户选择的导入方法执行相应的处理逻辑
+	switch req.Revision.ImportMethod {
+	case types.ImportMethodDownload:
+		// Download: 获取模型大小，扣除配额，启动异步下载任务
+		return b.handleDownloadMethodForRevision(ctx, tx, header, req, modelID, revisionID, modelEntity)
+	case types.ImportMethodManualUpload:
+		// ManualUpload: 使用预估大小，扣除配额，对接工单系统
+		return b.handleManualUploadMethodForRevision(ctx, header, req, modelID, revisionID, modelEntity)
+	case types.ImportMethodSaveAs:
+		// SaveAs: 获取本地模型大小，扣除配额，复制文件到平台管理目录
+		return b.handleSaveAsMethodForRevision(ctx, header, req, modelID, revisionID, modelEntity)
+	default:
+		// 不支持的导入方法
+		return 0, errors.NewRPCErrorf(
+			codes.InvalidArguments,
+			"unsupported import method: %v",
+			req.Revision.ImportMethod,
+		)
+	}
+}
+
+// handleDownloadMethodForRevision 处理版本创建后的下载导入方法
+// 实现从外部平台（HuggingFace、ModelScope等）下载模型文件的完整流程
+//
+// 业务流程:
+// 1. 验证模型源信息完整性（source_website、source_model_id）
+// 2. 构造源信息映射，包含网站、模型ID、版本信息
+// 3. 调用worker获取下载模型的实际大小
+// 4. 验证模型大小有效性（必须大于0）
+// 5. 扣除存储配额（如果配额不足则失败）
+// 6. 调用worker启动异步下载任务
+// 7. 如果下载任务启动失败，释放已扣除的配额
+//
+// 错误处理:
+// - 源信息不完整: 返回InvalidArguments错误
+// - 模型大小获取失败: 返回RevisionCreateFailed错误
+// - 配额不足: 返回RevisionCreateFailed错误
+// - 下载任务启动失败: 释放配额并返回DownloadFailed错误
+//
+// 参数:
+//   - ctx: 上下文
+//   - header: 请求头信息
+//   - req: 创建版本请求
+//   - modelID: 模型ID
+//   - revisionID: 版本ID
+//
+// 返回:
+//   - actualSize: 实际下载的模型大小（字节）
+//   - error: 处理失败时的错误信息
+func (b *modelRevisionBusiness) handleDownloadMethodForRevision(
+	ctx context.Context,
+	tx *gorm.DB,
+	header *common.Header,
+	req *api.CreateModelRevisionRequest,
+	modelID, revisionID types.UUID,
+	modelEntity *domain.ModelEntity,
+) (int64, error) {
+	_ = tx
+
+	// 使用传入的模型实体，避免重复查询
+	trace.GetLogger(ctx).Debugf("Using provided model entity for download method: modelID=%s", modelID.String())
+	if modelEntity == nil {
+		return 0, errors.NewRPCErrorf(
+			codes.ModelRepoFailOnDBOperations,
+			"model entity is required for download method",
+		)
+	}
+
+	// 验证下载源信息的完整性
+	if modelEntity.SourceWebsite == nil || *modelEntity.SourceWebsite == "" ||
+		modelEntity.SourceModelID == nil || *modelEntity.SourceModelID == "" {
+		return 0, errors.NewRPCErrorf(
+			codes.InvalidArguments,
+			"source_website and source_model_id are required for download method",
+		)
+	}
+
+	// 构造源信息
+	sourceInfo := map[string]interface{}{
+		"source_website":  *modelEntity.SourceWebsite,
+		"source_model_id": *modelEntity.SourceModelID,
+		"source_version":  req.Revision.SourceVersion,
+	}
+
+	// 1. 调用worker获取下载模型的大小
+	trace.GetLogger(ctx).Infof("Getting download model size for source: %+v", sourceInfo)
+	actualSize, err := b.workerClient.GetDownloadModelSize(ctx, header, sourceInfo)
+	if err != nil {
+		return 0, errors.NewRPCErrorf(
+			codes.ModelRepoRevisionCreateFailed,
+			"failed to get download model size: %v",
+			err,
+		)
+	}
+
+	trace.GetLogger(ctx).
+		Infof("Download model size obtained: %d bytes (%.2f MB)", actualSize, float64(actualSize)/(1024*1024))
+
+	if actualSize <= 0 {
+		return 0, errors.NewRPCErrorf(
+			codes.ModelRepoRevisionCreateFailed,
+			"invalid model size: %d",
+			actualSize,
+		)
+	}
+
+	// 2. 扣除存储配额（配额管理客户端必须配置）
+	if b.quotaClient == nil {
+		return 0, errors.NewRPCErrorf(
+			codes.ModelRepoRevisionCreateFailed,
+			"quota client is not configured, cannot deduct storage quota",
+		)
+	}
+
+	// 扣除存储配额
+	if err := b.deductQuotaForRevision(ctx, revisionID, actualSize, modelEntity); err != nil {
+		return 0, err
+	}
+
+	// 3. 调用worker启动下载任务
+	err = b.workerClient.DownloadModel(
+		ctx,
+		header,
+		&modelID,
+		&revisionID,
+		string(types.ImportMethodDownload),
+		sourceInfo,
+	)
+	if err != nil {
+		// 下载任务启动失败，需要释放已扣除的配额
+		if b.quotaClient != nil {
+			if releaseErr := b.releaseQuotaForRevision(ctx, revisionID, modelEntity); releaseErr != nil {
+				trace.GetLogger(ctx).
+					Errorf("Failed to release storage quota after download task failure: %v", releaseErr)
+			}
+		}
+		return 0, errors.NewRPCErrorf(
+			codes.ModelRepoRevisionDownloadFailed,
+			"failed to start download task: %v",
+			err,
+		)
+	}
+
+	// 下载任务已启动，返回实际大小
+	return actualSize, nil
+}
+
+// handleManualUploadMethodForRevision 处理版本创建后的手动上传导入方法
+// 实现手动上传模型文件的完整流程，通过工单系统进行异步处理
+//
+// 业务流程:
+// 1. 验证upload_estimated_size字段存在且有效（必须大于0）
+// 2. 使用预估大小扣除存储配额（如果配额不足则失败）
+// 3. 对接工单系统创建上传工单（TODO: 待实现）
+// 4. 如果工单创建失败，释放已扣除的配额（TODO: 待实现）
+//
+// 注意事项:
+// - 手动上传使用预估大小进行配额扣除，实际大小可能不同
+// - 工单系统负责处理实际的文件上传和验证
+// - 上传完成后需要更新实际的文件大小和配额使用情况
+//
+// 错误处理:
+// - 预估大小缺失或无效: 返回InvalidArguments错误
+// - 配额不足: 返回RevisionCreateFailed错误
+// - 工单创建失败: 释放配额并返回相应错误（TODO: 待实现）
+//
+// 参数:
+//   - ctx: 上下文
+//   - header: 请求头信息
+//   - req: 创建版本请求
+//   - modelID: 模型ID
+//   - revisionID: 版本ID
+//
+// 返回:
+//   - actualSize: 预估的模型大小（字节）
+//   - error: 处理失败时的错误信息
+func (b *modelRevisionBusiness) handleManualUploadMethodForRevision(
+	ctx context.Context,
+	header *common.Header,
+	req *api.CreateModelRevisionRequest,
+	modelID, revisionID types.UUID,
+	modelEntity *domain.ModelEntity,
+) (int64, error) {
+	_ = header
+	_ = modelID
+	_ = revisionID
+
+	// 验证Manual upload时upload_estimated_size字段必须存在且格式正确
+	if req.Revision.UploadEstimatedSize == nil {
+		return 0, errors.NewRPCErrorf(
+			codes.InvalidArguments,
+			"upload_estimated_size is required for manual upload",
+		)
+	}
+
+	estimatedSize := *req.Revision.UploadEstimatedSize
+	if estimatedSize <= 0 {
+		return 0, errors.NewRPCErrorf(
+			codes.InvalidArguments,
+			"upload_estimated_size must be greater than 0, got: %d",
+			estimatedSize,
+		)
+	}
+
+	// 扣除存储配额（配额管理客户端必须配置）
+	if b.quotaClient == nil {
+		return 0, errors.NewRPCErrorf(
+			codes.ModelRepoRevisionCreateFailed,
+			"quota client is not configured, cannot deduct storage quota",
+		)
+	}
+
+	// 扣除存储配额
+	if err := b.deductQuotaForRevision(ctx, revisionID, estimatedSize, modelEntity); err != nil {
+		return 0, err
+	}
+
+	// 对接工单系统，创建工单
+	// TODO: 实现手动复制方法的处理逻辑
+	// 3.1. 创建工单
+	// 3.2. 设置工单状态
+	// 3.3. 记录工单信息到数据库
+
+	// 如果工单创建失败，需要释放已扣除的配额
+	// TODO: 在工单创建失败时释放配额
+
+	return estimatedSize, nil
+}
+
+// handleSaveAsMethodForRevision 处理版本创建后的另存为导入方法
+// 实现将现有模型文件另存为新版本的完整流程
+//
+// 业务流程:
+// 1. 验证save_as_storage_path字段存在且非空
+// 2. 使用API层路径验证工具验证路径格式和类型
+// 3. 验证路径类型是否支持（Local、HostPath、PVC）
+// 4. 调用worker获取本地模型的实际大小
+// 5. 验证模型大小有效性（必须大于0）
+// 6. 扣除存储配额（如果配额不足则失败）
+// 7. 构造目标存储路径
+// 8. 调用worker启动异步复制任务
+// 9. 如果复制任务启动失败，释放已扣除的配额
+//
+// 路径验证:
+// - 支持Local路径: 本地文件系统路径
+// - 支持HostPath路径: Kubernetes HostPath卷路径
+// - 支持PVC路径: Kubernetes PersistentVolumeClaim路径
+// - 其他路径类型将被拒绝
+//
+// 错误处理:
+// - 路径缺失或无效: 返回InvalidArguments错误
+// - 路径类型不支持: 返回InvalidArguments错误
+// - 模型大小获取失败: 返回RevisionCreateFailed错误
+// - 配额不足: 返回RevisionCreateFailed错误
+// - 复制任务启动失败: 释放配额并返回SaveAsFailed错误
+//
+// 参数:
+//   - ctx: 上下文
+//   - header: 请求头信息
+//   - req: 创建版本请求
+//   - modelID: 模型ID
+//   - revisionID: 版本ID
+//
+// 返回:
+//   - actualSize: 实际复制的模型大小（字节）
+//   - error: 处理失败时的错误信息
+func (b *modelRevisionBusiness) handleSaveAsMethodForRevision(
+	ctx context.Context,
+	header *common.Header,
+	req *api.CreateModelRevisionRequest,
+	modelID, revisionID types.UUID,
+	modelEntity *domain.ModelEntity,
+) (int64, error) {
+	// 验证SaveAsStoragePath字段必须存在
+	if req.Revision.SaveAsStoragePath == "" {
+		return 0, errors.NewRPCErrorf(
+			codes.InvalidArguments,
+			"save_as_storage_path is required for save as method",
+		)
+	}
+
+	sourcePath := req.Revision.SaveAsStoragePath
+
+	// 1. 路径格式验证
+	// 使用API层的路径验证工具进行严格验证
+	pathValidationResult := api.ValidatePathWithRegex(sourcePath)
+	if !pathValidationResult.IsValid {
+		return 0, errors.NewRPCErrorf(
+			codes.InvalidArguments,
+			"invalid saveas_storage_path format: %s",
+			pathValidationResult.ErrorMsg,
+		)
+	}
+
+	// 2. 验证路径类型是否支持
+	switch pathValidationResult.PathType {
+	case api.PathTypeLocal, api.PathTypeHostPath, api.PathTypePVC:
+		// 支持的路径类型，继续处理
+	default:
+		return 0, errors.NewRPCErrorf(
+			codes.InvalidArguments,
+			"unsupported path type for save-as operation: %s",
+			api.GetPathTypeString(pathValidationResult.PathType),
+		)
+	}
+
+	// 3. 调用worker获取本地模型的大小
+	actualSize, err := b.workerClient.GetLocalModelSize(ctx, header, sourcePath)
+	if err != nil {
+		return 0, errors.NewRPCErrorf(
+			codes.ModelRepoRevisionCreateFailed,
+			"failed to get local model size: %v",
+			err,
+		)
+	}
+
+	if actualSize <= 0 {
+		return 0, errors.NewRPCErrorf(
+			codes.ModelRepoRevisionCreateFailed,
+			"invalid model size: %d",
+			actualSize,
+		)
+	}
+
+	// 4. 扣除存储配额（配额管理客户端必须配置）
+	if b.quotaClient == nil {
+		return 0, errors.NewRPCErrorf(
+			codes.ModelRepoRevisionCreateFailed,
+			"quota client is not configured, cannot deduct storage quota",
+		)
+	}
+
+	// 扣除存储配额
+	if err := b.deductQuotaForRevision(ctx, revisionID, actualSize, modelEntity); err != nil {
+		return 0, err
+	}
+
+	// 5. 构造目标路径
+	targetPath := BuildUploadModelStoragePath(revisionID)
+
+	// 6. 调用worker启动复制任务
+	err = b.workerClient.CopyModel(
+		ctx,
+		header,
+		&modelID,
+		&revisionID,
+		sourcePath,
+		targetPath,
+	)
+	if err != nil {
+		// 复制任务启动失败，需要释放已扣除的配额
+		if b.quotaClient != nil {
+			if releaseErr := b.releaseQuotaForRevision(ctx, revisionID, modelEntity); releaseErr != nil {
+				trace.GetLogger(ctx).Errorf("Failed to release storage quota after copy task failure: %v", releaseErr)
+			}
+		}
+		return 0, errors.NewRPCErrorf(
+			codes.ModelRepoRevisionSaveAsFailed,
+			"failed to start copy task: %v",
+			err,
+		)
+	}
+
+	// 复制任务已启动，返回实际大小
+	trace.GetLogger(ctx).Infof(
+		"Save-as task started: source=%s, target=%s, type=%s, size=%d bytes",
+		sourcePath,
+		targetPath,
+		api.GetPathTypeString(pathValidationResult.PathType),
+		actualSize,
+	)
+
+	return actualSize, nil
+}
+
+// ============================================================================
+// 配额管理辅助函数
+// ============================================================================
+
+// deductQuotaForRevision 为版本扣除存储配额
+// 这是一个辅助函数，用于简化配额扣除的重复逻辑
+//
+// 参数:
+//   - ctx: 上下文
+//   - revisionID: 版本ID
+//   - size: 要扣除的存储大小
+//   - modelEntity: 模型实体（必须提供）
+//
+// 返回:
+//   - error: 扣除失败时的错误信息
+func (b *modelRevisionBusiness) deductQuotaForRevision(
+	ctx context.Context,
+	revisionID types.UUID,
+	size int64,
+	modelEntity *domain.ModelEntity,
+) error {
+	// 验证模型实体必须提供
+	if modelEntity == nil {
+		return errors.NewRPCErrorf(
+			codes.ModelRepoRevisionCreateFailed,
+			"model entity is required for quota deduction",
+		)
+	}
+
+	// 根据模型实体确定配额管理的拥有者信息
+	trace.GetLogger(ctx).Infof("Getting quota owner info for model: ID=%s, OwnerType=%d, OwnerID=%v, ProjectID=%v",
+		modelEntity.ID.String(), modelEntity.OwnerType, modelEntity.OwnerID, modelEntity.ProjectID)
+
+	ownerType, ownerID, projectID, err := getQuotaOwnerInfoFromModelEntity(modelEntity)
+	if err != nil {
+		return errors.NewRPCErrorf(
+			codes.ModelRepoRevisionCreateFailed,
+			"failed to get quota owner info: %v",
+			err,
+		)
+	}
+
+	trace.GetLogger(ctx).
+		Infof("Quota owner info: ownerType=%v, ownerID=%s, projectID=%s", ownerType, ownerID, projectID)
+	trace.GetLogger(ctx).
+		Infof("Attempting to deduct storage quota: assetType=model, assetID=%s, size=%d bytes (%.2f MB)",
+			revisionID.String(), size, float64(size)/(1024*1024))
+
+	success, err := b.quotaClient.DeductStorageQuota(
+		ctx,
+		ownerType,
+		ownerID,
+		projectID,
+		"model",
+		revisionID,
+		size,
+		false, // 不强制扣除
+	)
+	if err != nil {
+		return errors.NewRPCErrorf(
+			codes.ModelRepoRevisionCreateFailed,
+			"failed to deduct storage quota: %v",
+			err,
+		)
+	}
+	if !success {
+		return errors.NewRPCErrorf(
+			codes.ModelRepoRevisionCreateFailed,
+			"insufficient storage quota for revision creation, required: %d bytes",
+			size,
+		)
+	}
+
+	trace.GetLogger(ctx).
+		Infof("Successfully deducted storage quota for revision %s, size: %d bytes", revisionID.String(), size)
+	return nil
+}
+
+// releaseQuotaForRevision 为版本释放存储配额
+// 这是一个辅助函数，用于简化配额释放的重复逻辑
+//
+// 参数:
+//   - ctx: 上下文
+//   - revisionID: 版本ID
+//   - modelEntity: 模型实体（必须提供）
+//
+// 返回:
+//   - error: 释放失败时的错误信息
+func (b *modelRevisionBusiness) releaseQuotaForRevision(
+	ctx context.Context,
+	revisionID types.UUID,
+	modelEntity *domain.ModelEntity,
+) error {
+	// 验证模型实体必须提供
+	if modelEntity == nil {
+		return errors.NewRPCErrorf(
+			codes.ModelRepoRevisionCreateFailed,
+			"model entity is required for quota release",
+		)
+	}
+
+	// 根据模型实体确定配额管理的拥有者信息
+	ownerType, ownerID, projectID, err := getQuotaOwnerInfoFromModelEntity(modelEntity)
+	if err != nil {
+		return errors.NewRPCErrorf(
+			codes.ModelRepoRevisionCreateFailed,
+			"failed to get quota owner info: %v",
+			err,
+		)
+	}
+
+	err = b.quotaClient.ReleaseStorageQuota(ctx, ownerType, ownerID, projectID, "model", revisionID)
+	if err != nil {
+		return errors.NewRPCErrorf(
+			codes.ModelRepoRevisionCreateFailed,
+			"failed to release storage quota: %v",
+			err,
+		)
+	}
+
+	trace.GetLogger(ctx).Infof("Successfully released storage quota for revision %s", revisionID.String())
+	return nil
 }

@@ -14,6 +14,7 @@ import (
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/modelrepo"
 
 	"github.com/prometheus/client_golang/prometheus"
+	"go.uber.org/zap"
 	"google.golang.org/grpc"
 )
 
@@ -32,7 +33,18 @@ type ModelRepoService struct {
 }
 
 // NewModelRepoService 创建新的模型仓库服务
-func NewModelRepoService(comp components.PlatformComponents) (server.PlatformService, error) {
+func NewModelRepoService(
+	comp components.PlatformComponents,
+	quotaManagerConn *grpc.ClientConn,
+) (server.PlatformService, error) {
+	return NewModelRepoServiceWithQuotaClient(comp, quotaManagerConn)
+}
+
+// NewModelRepoServiceWithQuotaClient 创建新的模型仓库服务，支持传入配额管理客户端
+func NewModelRepoServiceWithQuotaClient(
+	comp components.PlatformComponents,
+	quotaManagerConn *grpc.ClientConn,
+) (server.PlatformService, error) {
 	if comp.GetDB() == nil {
 		return nil, pkgerrors.NewRPCErrorf(codes.InvalidArguments, "DB instance is nil")
 	}
@@ -50,6 +62,27 @@ func NewModelRepoService(comp components.PlatformComponents) (server.PlatformSer
 	workerClient := clients.NewWorkerClient()
 	externalClient := clients.NewExternalClient(db)
 
+	// 创建配额管理客户端
+	var quotaClient clients.QuotaManagerClient
+	if quotaManagerConn != nil {
+		quotaClient = clients.NewQuotaManagerClient(quotaManagerConn)
+		zap.S().Info("QuotaManager client initialized successfully")
+	} else {
+		zap.S().Warn("QuotaManager client not initialized - quota management will be disabled")
+	}
+
+	// 先创建 revisionBusiness，因为 modelBusiness 需要依赖它
+	modelRevisionBusiness := business.NewModelRevisionBusiness(
+		modelRevisionRepo,
+		modelRepo,
+		revisionMapper,
+		modelMapper,
+		db,
+		workerClient,
+		externalClient,
+		quotaClient, // 独立的配额管理客户端
+	)
+
 	// 使用依赖注入创建业务逻辑层实例
 	modelBusiness := business.NewModelBusiness(
 		modelRepo,
@@ -59,17 +92,10 @@ func NewModelRepoService(comp components.PlatformComponents) (server.PlatformSer
 		revisionMapper,
 		db,
 		workerClient,
-		externalClient, // 将 externalClient 作为 authClient 传递
-	)
-
-	modelRevisionBusiness := business.NewModelRevisionBusiness(
-		modelRevisionRepo,
-		modelRepo,
-		revisionMapper,
-		modelMapper,
-		db,
-		workerClient,
-		externalClient,
+		externalClient,        // 将 externalClient 作为 authClient 传递
+		externalClient,        // 将 externalClient 作为 projectClient 传递
+		quotaClient,           // 独立的配额管理客户端
+		modelRevisionBusiness, // 版本业务逻辑依赖
 	)
 
 	return &ModelRepoService{

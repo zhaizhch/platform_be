@@ -71,7 +71,10 @@ func BuildServices(platformServer server.PlatformServer, args *Arguments) ([]ser
 		return nil, errors.NewRPCError(codes.CreateServiceError, "failed to create image service")
 	}
 
-	modelRepoService, err := mrsvc.NewModelRepoService(platformServer.GetComponents())
+	// 获取配额管理服务的连接
+	quotaManagerConn := quotaManagerService.GetDownwardClientConn("quota-manager")
+
+	modelRepoService, err := mrsvc.NewModelRepoServiceWithQuotaClient(platformServer.GetComponents(), quotaManagerConn)
 	if err != nil {
 		zap.S().Errorf("failed to create model repo service: %v", err)
 		return nil, errors.NewRPCError(codes.CreateServiceError, "failed to create model repo service")

@@ -31,6 +31,54 @@ type WorkerClient interface {
 		sourceInfo map[string]interface{},
 	) error
 
+	// GetDownloadModelSize 获取下载模型的大小
+	// 用于download模式，worker端会通过外部源网站的接口计算模型文件的真实总大小
+	// 参数:
+	//   - ctx: 上下文
+	//   - header: 请求头信息
+	//   - sourceInfo: 源信息（包含源网站、模型ID等）
+	// 返回:
+	//   - int64: 模型文件总大小（字节）
+	//   - error: 错误信息，如果成功则为nil
+	GetDownloadModelSize(
+		ctx context.Context,
+		header *common.Header,
+		sourceInfo map[string]interface{},
+	) (int64, error)
+
+	// CopyModel 复制模型文件
+	// 用于save as模式，调用worker的copy作业接口异步复制模型版本文件
+	// 参数:
+	//   - ctx: 上下文
+	//   - header: 请求头信息
+	//   - modelID: 模型ID
+	//   - revisionID: 版本ID
+	//   - sourcePath: 源文件路径
+	//   - targetPath: 目标文件路径
+	// 返回:
+	//   - error: 错误信息，如果成功则为nil
+	CopyModel(
+		ctx context.Context,
+		header *common.Header,
+		modelID, revisionID *types.UUID,
+		sourcePath, targetPath string,
+	) error
+
+	// GetLocalModelSize 获取本地模型的大小
+	// 用于save as模式，worker端通过内部文件系统的统计接口计算模型文件的真实大小
+	// 参数:
+	//   - ctx: 上下文
+	//   - header: 请求头信息
+	//   - sourcePath: 源文件路径
+	// 返回:
+	//   - int64: 模型文件总大小（字节）
+	//   - error: 错误信息，如果成功则为nil
+	GetLocalModelSize(
+		ctx context.Context,
+		header *common.Header,
+		sourcePath string,
+	) (int64, error)
+
 	// UnmountModel 调用worker服务卸载模型挂载路径
 	// 参数:
 	//   - ctx: 上下文
@@ -56,6 +104,7 @@ type WorkerClient interface {
 //
 // 该接口封装了对所有外部模块的调用，包括 ProjectManager、IAM 等。
 // 通过统一的接口抽象，便于在测试时使用 Fake 实现，也便于后续扩展和维护。
+// 注意：QuotaManagerClient 作为独立的客户端，不包含在此接口中。
 type ExternalClient interface {
 	// ProjectManager 相关接口
 	ProjectManagerClient
@@ -94,6 +143,21 @@ type ProjectManagerClient interface {
 	//   - bool: 是否活跃
 	//   - error: 错误信息，如果成功则为nil
 	CheckOrganizationActive(ctx context.Context, organizationUUID types.UUID) (bool, error)
+
+	// BatchGetOrgUnitNames 批量获取组织和项目名称
+	// 通过ProjectManager的GetOrgUnitsWithIDs接口批量获取组织和项目名称
+	// 参数:
+	//   - ctx: 上下文
+	//   - orgIDs: 组织ID集合
+	//   - projectIDs: 项目ID集合
+	// 返回:
+	//   - map[string]string: 组织ID到组织名称的映射
+	//   - map[string]string: 项目ID到项目名称的映射
+	//   - error: 批量查询过程中的错误
+	BatchGetOrgUnitNames(
+		ctx context.Context,
+		orgIDs, projectIDs map[string]bool,
+	) (orgNames map[string]string, projectNames map[string]string, err error)
 }
 
 // AuthClient Auth 服务客户端接口
@@ -239,4 +303,75 @@ type AuthClient interface {
 	// // 返回:
 	// //   - error: 错误信息，如果成功则为nil
 	// CheckPlatformPermissions(ctx context.Context, inManagementMode bool, userID int64, permission domain.ModelPermission) error
+}
+
+// QuotaManagerClient 定义配额管理器客户端接口
+//
+// 提供配额管理相关的功能，包括存储配额的扣除和释放。
+// 根据模型的OwnerType来决定使用哪种实体信息，不依赖header。
+type QuotaManagerClient interface {
+	// DeductStorageQuota 扣除存储配额
+	// 参数:
+	//   - ctx: 上下文
+	//   - ownerType: 拥有者类型（USER, PROJECT, ORGANIZATION, PLATFORM）
+	//   - ownerID: 拥有者ID（用户ID、项目ID、组织ID或平台ID）
+	//   - projectID: 项目ID（用于用户级模型）
+	//   - assetType: 资产类型（model, image, data）
+	//   - assetID: 资产ID
+	//   - size: 扣除的配额大小（字节）
+	//   - force: 是否强制扣除
+	// 返回:
+	//   - bool: 是否扣除成功
+	//   - error: 错误信息，如果成功则为nil
+	DeductStorageQuota(
+		ctx context.Context,
+		ownerType types.OwnerType,
+		ownerID string,
+		projectID string,
+		assetType string,
+		assetID types.UUID,
+		size int64,
+		force bool,
+	) (bool, error)
+
+	// ReleaseStorageQuota 释放存储配额
+	// 参数:
+	//   - ctx: 上下文
+	//   - ownerType: 拥有者类型（USER, PROJECT, ORGANIZATION, PLATFORM）
+	//   - ownerID: 拥有者ID（用户ID、项目ID、组织ID或平台ID）
+	//   - projectID: 项目ID（用于用户级模型）
+	//   - assetType: 资产类型（model, image, data）
+	//   - assetID: 资产ID
+	// 返回:
+	//   - error: 错误信息，如果成功则为nil
+	ReleaseStorageQuota(
+		ctx context.Context,
+		ownerType types.OwnerType,
+		ownerID string,
+		projectID string,
+		assetType string,
+		assetID types.UUID,
+	) error
+
+	// CheckStorageQuota 检查存储配额是否足够
+	// 参数:
+	//   - ctx: 上下文
+	//   - ownerType: 拥有者类型（USER, PROJECT, ORGANIZATION, PLATFORM）
+	//   - ownerID: 拥有者ID（用户ID、项目ID、组织ID或平台ID）
+	//   - projectID: 项目ID（用于用户级模型）
+	//   - assetType: 资产类型（model, image, data）
+	//   - assetID: 资产ID
+	//   - size: 需要检查的配额大小（字节）
+	// 返回:
+	//   - bool: 配额是否足够
+	//   - error: 错误信息，如果成功则为nil
+	CheckStorageQuota(
+		ctx context.Context,
+		ownerType types.OwnerType,
+		ownerID string,
+		projectID string,
+		assetType string,
+		assetID types.UUID,
+		size int64,
+	) (bool, error)
 }
