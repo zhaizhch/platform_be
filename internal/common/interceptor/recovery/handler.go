@@ -17,7 +17,8 @@ import (
 )
 
 // UnaryServerInterceptor returns a new unary server interceptor for panic recovery.
-func UnaryServerInterceptor(log *zap.SugaredLogger, printStackTrace bool) grpc.UnaryServerInterceptor {
+func UnaryServerInterceptor(printStackTrace bool) grpc.UnaryServerInterceptor {
+	log := zap.S()
 	recoveryHandlerFunc := BuildRecoveryHandlerFunc(log)
 	return func(ctx context.Context, req interface{}, _ *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (_ interface{}, err error) {
 		panicked := true // to avoid `panic(nil)` which will return nil when recover
