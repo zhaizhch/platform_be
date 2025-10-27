@@ -320,6 +320,10 @@ func (s *Service) shouldUpdateDatabase(
 		return true
 	}
 
+	if dbTask.RuntimeInstance == nil || jobStatus == nil {
+		return false
+	}
+
 	// TODO: 检查P和D副本数是否变化
 	if dbTask.RuntimeInstance.ActualReplicas != jobStatus.ReadyReplicas {
 		zap.S().Debugw("[recover] ReadyReplicas changed",
