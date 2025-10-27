@@ -15,6 +15,11 @@ type IAMService interface {
 	GetAllRoles() ([]*pb.RoleBasicInfo, error)
 	LoadBuildInRolePermissions() error
 
+	// Permissions related
+	GetPermissions(request *pb.GetPermissionsRequest) (*pb.PermissionInfoList, error)
+	GetRoles(*pb.GetRolesRequest) (*pb.RoleInfoList, error)
+	GetRolePermissions(roleID int64) (*pb.PermissionInfoList, error)
+
 	GetUserDetail(userID int64) (*api.UserDetailResponse, error)
 }
 

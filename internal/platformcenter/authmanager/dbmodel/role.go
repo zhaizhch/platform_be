@@ -23,7 +23,8 @@ func (iamdb *iamDB) GetRoleList(db *gorm.DB, queryParam *api.RoleQuery) ([]*api.
 		`)
 
 	if queryParam.RoleName != "" {
-		tx = tx.Where("name LIKE ?", fmt.Sprintf("%%%s%%", queryParam.RoleName))
+		nameLike := fmt.Sprintf("%%%s%%", queryParam.RoleName)
+		tx = tx.Where("name LIKE ? OR display_name LIKE ?", nameLike, nameLike)
 	}
 	if queryParam.RoleType != "" {
 		tx = tx.Where("role_type = ?", queryParam.RoleType)
@@ -70,7 +71,7 @@ func (iamdb *iamDB) GetPermissionList(
 		}
 
 	}
-	err = db.Model(&api.Permission{}).Scan(&permissions).Error
+	err = tx.Model(&api.Permission{}).Scan(&permissions).Error
 	if err != nil {
 		return nil, err
 	}

@@ -67,4 +67,12 @@ var (
 
 	// UserNotExist user does not exist
 	UserNotExist = Factory.RegisterCode("070150", "UserNotExist", codes.NotFound, http.StatusNotFound)
+
+	// FailedQueryPermissions failed to query permissions
+	FailedQueryPermissions = Factory.RegisterCode("070151", "FailedQueryPermissions",
+		codes.Internal, http.StatusInternalServerError)
+
+	// FailedQueryRoles failed to query roles
+	FailedQueryRoles = Factory.RegisterCode("070152", "FailedQueryRoles",
+		codes.Internal, http.StatusInternalServerError)
 )
