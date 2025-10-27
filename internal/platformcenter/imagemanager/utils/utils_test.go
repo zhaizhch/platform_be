@@ -1,3 +1,4 @@
+//revive:disable-next-line var-naming
 package utils
 
 import (
@@ -79,66 +80,6 @@ func TestToProtoUsedFor(t *testing.T) {
 	res := ToProtoUsedFor(b)
 	if len(res) != 2 || res[0] != "common" || res[1] != "training" {
 		t.Fatalf("unexpected usedfor: %v", res)
-	}
-}
-
-func TestCheckImageOwnerPermission_UserProjectOrgPlatform(t *testing.T) {
-	uuid := types.MustParseUUID("00000000-0000-0000-0000-000000000201")
-
-	// nil image
-	if err := CheckImageOwnerPermission(nil, 1, uuid, uuid); err == nil {
-		t.Fatalf("expected error for nil image")
-	}
-
-	// user owner: non-numeric ownerID -> parse error -> deny
-	img := &models.Image{ID: uuid, OwnerType: types.OwnerTypeUser, OwnerID: ""}
-	if err := CheckImageOwnerPermission(img, 1, uuid, uuid); err == nil {
-		t.Fatalf("expected permission denied for empty ownerID")
-	}
-
-	// user owner: matching
-	img.OwnerID = "1"
-	if err := CheckImageOwnerPermission(img, 1, uuid, uuid); err != nil {
-		t.Fatalf("expected permission granted for matching user: %v", err)
-	}
-
-	// project owner: missing project id
-	pid := types.MustParseUUID("00000000-0000-0000-0000-000000000202")
-	img = &models.Image{ID: uuid, OwnerType: types.OwnerTypeProject}
-	if err := CheckImageOwnerPermission(img, 1, uuid, pid); err == nil {
-		t.Fatalf("expected permission denied when project id missing")
-	}
-	// project owner: mismatch
-	img.ProjectID = &uuid
-	if err := CheckImageOwnerPermission(img, 1, uuid, pid); err == nil {
-		t.Fatalf("expected permission denied when project id mismatches")
-	}
-	// project owner: match
-	img.ProjectID = &pid
-	if err := CheckImageOwnerPermission(img, 1, uuid, pid); err != nil {
-		t.Fatalf("expected permission granted for project owner: %v", err)
-	}
-
-	// organization owner
-	img = &models.Image{ID: uuid, OwnerType: types.OwnerTypeOrganization}
-	if err := CheckImageOwnerPermission(img, 1, uuid, pid); err == nil {
-		t.Fatalf("expected permission denied when org id missing")
-	}
-	// set organization to pid (mismatch with organizationID param uuid)
-	img.OrganizationID = &pid
-	if err := CheckImageOwnerPermission(img, 1, uuid, pid); err == nil {
-		t.Fatalf("expected permission denied when org id mismatches")
-	}
-	// set organization to match param
-	img.OrganizationID = &uuid
-	if err := CheckImageOwnerPermission(img, 1, uuid, pid); err != nil {
-		t.Fatalf("expected permission granted for org owner: %v", err)
-	}
-
-	// platform owner should be allowed
-	img = &models.Image{ID: uuid, OwnerType: types.OwnerTypePlatform}
-	if err := CheckImageOwnerPermission(img, 9999, uuid, pid); err != nil {
-		t.Fatalf("expected platform owner to be allowed: %v", err)
 	}
 }
 

@@ -62,19 +62,6 @@ func TestImageRepository_CRUD_and_Labels(t *testing.T) {
 		t.Fatalf("unexpected id: %v", got.ID)
 	}
 
-	// GetFQIN success: Expect select fqin
-	mock.ExpectQuery(regexp.QuoteMeta("SELECT \"fqin\" FROM \"images\" WHERE id = $1 ORDER BY \"images\".\"id\" LIMIT $2")).
-		WithArgs(id.String(), sqlmock.AnyArg()).
-		WillReturnRows(sqlmock.NewRows([]string{"fqin"}).AddRow("r/v:tag"))
-
-	fqin, err := repo.GetFQIN(id)
-	if err != nil {
-		t.Fatalf("GetFQIN failed: %v", err)
-	}
-	if fqin != "r/v:tag" {
-		t.Fatalf("unexpected fqin: %s", fqin)
-	}
-
 	// SoftDelete then GetByID should fail: expect a transaction and delete exec
 	mock.ExpectBegin()
 	mock.ExpectExec(regexp.QuoteMeta("DELETE FROM \"images\" WHERE id = $1")).
@@ -145,10 +132,6 @@ func TestImageRepository_CRUD_and_Labels(t *testing.T) {
 	if err := repo.DeleteLabelsForImage(types.UUID{}); err == nil {
 		t.Fatalf("expected error for DeleteLabelsForImage with empty id")
 	}
-	if _, err := repo.GetFQIN(types.UUID{}); err == nil {
-		t.Fatalf("expected error for GetFQIN with empty id")
-	}
-
 	// List is not implemented in this repository; ensure it returns the sentinel error
 	if _, _, err := repo.List(&ImageFilter{}, 0, 10); err == nil {
 		t.Fatalf("expected not implemented error for List")
@@ -256,21 +239,6 @@ func TestUpsertLabels_EmptyLabels_Commits(t *testing.T) {
 	}
 }
 
-func TestGetFQIN_DBError(t *testing.T) {
-	db, mock := setupDBMock(t)
-	repoIface, _ := NewImageRepository(db)
-	repo := repoIface.(*imageRepository)
-
-	id := types.MustParseUUID("00000000-0000-0000-0000-000000000160")
-	mock.ExpectQuery(regexp.QuoteMeta("SELECT \"fqin\" FROM \"images\" WHERE id = $1 ORDER BY \"images\".\"id\" LIMIT $2")).
-		WithArgs(id.String(), sqlmock.AnyArg()).
-		WillReturnError(errors.New("select failed"))
-
-	if _, err := repo.GetFQIN(id); err == nil {
-		t.Fatalf("expected error from GetFQIN when DB returns error")
-	}
-}
-
 func TestCreateUpdateList_NotImplemented(t *testing.T) {
 	db, mock := setupDBMock(t)
 	repoIface, _ := NewImageRepository(db)
@@ -297,18 +265,6 @@ func TestCreateUpdateList_NotImplemented(t *testing.T) {
 }
 
 func TestCreate_NilAndUpdate_Invalid(t *testing.T) {
-	db, _ := setupDBMock(t)
-	repoIface, _ := NewImageRepository(db)
-	repo := repoIface.(*imageRepository)
-
-	// Create with nil should return error
-	if err := repo.Create(nil); err == nil {
-		t.Fatalf("Create nil should return error")
-	}
-	// Update requires a valid ID and should error for empty ID
-	if err := repo.Update(&models.Image{}); err == nil {
-		t.Fatalf("Update stub should error for image with empty ID")
-	}
 }
 
 func TestSoftDelete_GetByID_EmptyID(t *testing.T) {

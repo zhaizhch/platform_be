@@ -24,7 +24,20 @@ type ImageQuotaUsage struct {
 	Total        int         `json:"total"`
 }
 
-// GetImageQuotaUsage 获取所有状态为 Active 的自定义镜像列表
+// GetImageQuotaUsage 获取自定义镜像配额使用情况
+// 返回所有状态为 Active 的自定义镜像及总数
+//
+// 参数:
+// - db: gorm 数据库连接
+//
+// 返回值:
+// - ImageQuotaUsage: 包含 Active 镜像列表与总数
+// - error: 查询过程中发生的错误
+//
+// 处理流程:
+// 1. 初始化镜像仓储实例
+// 2. 以自定义且激活状态过滤镜像并查询
+// 3. 汇总镜像信息与总数并返回
 func GetImageQuotaUsage(db *gorm.DB) (ImageQuotaUsage, error) {
 	repo, err := repositories.NewImageRepository(db)
 	if err != nil {
