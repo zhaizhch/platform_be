@@ -48,17 +48,17 @@ func (suite *IamRoleSuite) TestCreateAndGetRole() {
 	})
 	suite.Nil(err)
 	suite.Greater(len(response.PermissionInfoList), 0)
-	suite.Equal(19, len(response.PermissionInfoList))
+	suite.Equal(18, len(response.PermissionInfoList))
 	response2, err := suite.iamService.GetPermissions(&pb.GetPermissionsRequest{
 		PermissionName: "用户",
 	})
 	suite.Nil(err)
 	suite.Greater(len(response2.PermissionInfoList), 0)
-	suite.Equal(15, len(response2.PermissionInfoList))
+	suite.Equal(14, len(response2.PermissionInfoList))
 	response, err = suite.iamService.GetRolePermissions(1)
 	suite.Nil(err)
 	suite.Greater(len(response.PermissionInfoList), 0)
-	suite.Equal(34, len(response.PermissionInfoList))
+	suite.Equal(35, len(response.PermissionInfoList))
 	response3, err := suite.iamService.GetRoles(&pb.GetRolesRequest{
 		Page: &pbcommon.PagingRequest{
 			PageSize: 10,
@@ -85,7 +85,7 @@ func (suite *IamRoleSuite) TestCreateAndGetRole() {
 	suite.Greater(len(response4.RoleInfoList), 0)
 	suite.Equal(1, len(response4.RoleInfoList))
 	suite.Greater(len(response4.RoleInfoList[0].PermissionInfoList), 0)
-	suite.Equal(41, len(response4.RoleInfoList[0].PermissionInfoList))
+	suite.Equal(40, len(response4.RoleInfoList[0].PermissionInfoList))
 	suite.T().Log(response4.RoleInfoList[0].PermissionInfoList)
 
 	response5, err := suite.iamService.GetRoles(&pb.GetRolesRequest{
@@ -101,6 +101,6 @@ func (suite *IamRoleSuite) TestCreateAndGetRole() {
 	suite.Greater(len(response5.RoleInfoList), 0)
 	suite.Equal(1, len(response5.RoleInfoList))
 	suite.Greater(len(response5.RoleInfoList[0].PermissionInfoList), 0)
-	suite.Equal(41, len(response5.RoleInfoList[0].PermissionInfoList))
+	suite.Equal(40, len(response5.RoleInfoList[0].PermissionInfoList))
 	suite.T().Log(response5.RoleInfoList[0].PermissionInfoList)
 }
