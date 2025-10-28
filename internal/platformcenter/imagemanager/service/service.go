@@ -256,15 +256,18 @@ func (h *Service) CreateImage(
 	ctx context.Context,
 	req *proto.CreateImageRequest,
 ) (*proto.CreateImageResponse, error) {
+	logger := trace.GetLogger(ctx)
 	if err := types.ValidateHeader(req.Header, true, false, true, true); err != nil {
+		logger.Errorf("invalid header for create image: %v", err)
 		return nil, err
 	}
 
 	ctx, header := h.prepareContext(ctx, req.Header)
-	logger := trace.GetLogger(ctx)
+	logger = trace.GetLogger(ctx)
 	inManagementMode := isManagementMode(req.Header)
 
 	if err := h.ensureMembership(ctx, header.userID, header.projectID, types.OwnerTypeProject, inManagementMode); err != nil {
+		logger.Errorf("failed to ensure membership for create image: %v", err)
 		return nil, err
 	}
 
@@ -287,15 +290,18 @@ func (h *Service) CreateImage(
 
 	imageSize, err := h.prepareSourceImage(req, logger)
 	if err != nil {
+		logger.Errorf("failed to prepare source image: %v", err)
 		return nil, err
 	}
 
 	imageID := types.NewUUID()
 	if err := h.reserveImageQuota(ctx, req, header, imageID, imageSize, logger); err != nil {
+		logger.Errorf("failed to reserve image quota: %v", err)
 		return nil, err
 	}
 
 	if err := h.ensureImageNotExists(newRepoName); err != nil {
+		logger.Errorf("ensure image not exists failed: %v", err)
 		return nil, err
 	}
 
@@ -387,6 +393,7 @@ func (h *Service) ShareImage(
 
 	// 平台镜像不能被分享
 	if originImage.OwnerType == types.OwnerTypePlatform {
+		logger.Warnf("platform image %s requested for share", originID.String())
 		return nil, localerrors.NewRPCError(
 			codes.ImagePermissionDenied,
 			"platform images cannot be shared",
@@ -418,6 +425,7 @@ func (h *Service) ShareImage(
 
 	// 检查 repo 名是否已存在（DB 中的 Fqin 存的是 repo 名）
 	if exist, err := h.internalService.ExistsByFQIN(newRepoName); err != nil {
+		logger.Errorf("failed to check FQIN existence for %s: %v", newRepoName, err)
 		return nil, localerrors.NewRPCError(
 			codes.ImageOperationFailed,
 			fmt.Sprintf("failed to check FQIN existence: %v", err),
@@ -434,6 +442,7 @@ func (h *Service) ShareImage(
 	newImage := buildSharedImage(ctx, originImage, name, tag, newRepoName, req, h.iamClient)
 
 	if err := h.reserveSharedImageQuota(ctx, req.Header, newImage, logger); err != nil {
+		logger.Errorf("failed to reserve shared image quota: %v", err)
 		return nil, err
 	}
 
@@ -442,11 +451,13 @@ func (h *Service) ShareImage(
 	if err != nil {
 		h.releaseSharedImageQuotaAsync(req.Header, header, newImage, logger)
 		if localerrors.IsUniqueConstraintViolation(err) {
+			logger.Warnf("shared image creation hit unique constraint: %v", err)
 			return nil, localerrors.NewRPCError(
 				codes.ImageAlreadyExists,
 				"image already exists in the target",
 			)
 		}
+		logger.Errorf("failed to create shared image record: %v", err)
 		return nil, localerrors.NewRPCError(
 			codes.ImageOperationFailed,
 			fmt.Sprintf("failed to create shared image: %v", err),
@@ -479,13 +490,15 @@ func (h *Service) GetImage(
 	ctx context.Context,
 	req *proto.GetImageRequest,
 ) (*proto.GetImageResponse, error) {
+	logger := trace.GetLogger(ctx)
 	if err := types.ValidateHeader(req.Header, true, false, false, false); err != nil {
+		logger.Errorf("invalid header for get image: %v", err)
 		return nil, err
 	}
 	imageID := types.MustParseUUID(req.Id)
 
 	ctx, header := h.prepareContext(ctx, req.Header)
-	logger := trace.GetLogger(ctx)
+	logger = trace.GetLogger(ctx)
 	infoWithTrace(
 		ctx,
 		logger,
@@ -577,6 +590,7 @@ func (h *Service) ListImages(
 
 	orgUnitIDNameMap, fetchErr := h.fetchOrgUnitNameMap(logger, header.userID, inManagementMode)
 	if fetchErr != nil {
+		logger.Errorf("failed to fetch org unit name map: %v", fetchErr)
 		return nil, localerrors.NewRPCError(
 			codes.GetImageListFailed,
 			fetchErr.Error(),
@@ -662,6 +676,7 @@ func (h *Service) GetStatistics(
 
 	// 参数校验
 	if err := validateGetStatisticsRequest(req); err != nil {
+		logger.Errorf("invalid get statistics request: %v", err)
 		return nil, err
 	}
 
@@ -758,10 +773,12 @@ func (h *Service) UpdateImageMetadata(
 	logger.Info("successfully retrieved image info for update")
 
 	if image.Type == models.Stock { // 平台内置镜像不能被更新
+		logger.Warnf("metadata update denied for stock image %s", imageID.String())
 		return nil, localerrors.NewRPCError(codes.ImagePermissionDenied, "permission denied")
 	}
 
 	if err := h.ensureMetadataUpdatePermission(image, header, inManagementMode, logger); err != nil {
+		logger.Errorf("failed to ensure metadata update permission: %v", err)
 		return nil, err
 	}
 
@@ -836,6 +853,7 @@ func (h *Service) DeleteImage(
 	inManagementMode := isManagementMode(req.Header)
 
 	if err := h.ensureDeletePermission(ctx, header.userID, image, inManagementMode); err != nil {
+		logger.Errorf("failed to ensure delete permission: %v", err)
 		return nil, err
 	}
 
@@ -891,13 +909,15 @@ func (h *Service) GetImageFQIN(
 ) (*proto.GetImageFQINResponse, error) {
 	// TODO: senwang 验证是否 Service Token，依赖拦截器实现
 
+	logger := trace.GetLogger(ctx)
 	if err := types.ValidateHeader(req.Header, true, false, false, false); err != nil {
+		logger.Errorf("invalid header for get image FQIN: %v", err)
 		return nil, err
 	}
 
 	imageID := types.MustParseUUID(req.Id)
 	ctx, header := h.prepareContext(ctx, req.Header)
-	logger := trace.GetLogger(ctx)
+	logger = trace.GetLogger(ctx)
 	infoWithTrace(
 		ctx,
 		logger,
@@ -1009,6 +1029,7 @@ func (h *Service) CleanupImages(
 	// TODO: senwang 验证是否 Service Token，依赖拦截器实现
 	// TODO: Quota归还
 	if req.Header == nil {
+		trace.GetLogger(ctx).Error("cleanup images request missing header")
 		return nil, localerrors.NewRPCError(codes.InvalidArguments, "header is required")
 	}
 	types.FillHeader(req.Header)
@@ -1016,6 +1037,7 @@ func (h *Service) CleanupImages(
 	ctx, header := h.prepareContext(ctx, req.Header)
 	logger := trace.GetLogger(ctx)
 	if header.userID <= 0 {
+		logger.Errorf("cleanup images request rejected due to invalid user id: %d", header.userID)
 		return nil, localerrors.NewRPCError(codes.ImagePermissionDenied, "permission denied")
 	}
 	traceID := header.traceID
@@ -1050,6 +1072,7 @@ func (h *Service) CleanupImages(
 
 	for _, img := range imagesToDelete {
 		if err := h.deleteImageAndNotify(ctx, img, traceID); err != nil {
+			logger.Errorf("failed to delete image during cleanup: %v", err)
 			return nil, err
 		}
 	}
@@ -1807,6 +1830,12 @@ func (h *Service) ensureMetadataUpdatePermission(
 	case types.OwnerTypeUser:
 		oID, err := strconv.ParseInt(image.OwnerID, 10, 64)
 		if err != nil || oID != header.userID {
+			logger.Warnf(
+				"metadata update permission denied for image %s: owner %s, requester %d",
+				image.ID.String(),
+				image.OwnerID,
+				header.userID,
+			)
 			return localerrors.NewRPCError(codes.ImagePermissionDenied, "permission denied")
 		}
 		return nil
@@ -2353,6 +2382,12 @@ func (h *Service) ensureDeletePermission(
 	case types.OwnerTypeUser:
 		ownerID, err := strconv.ParseInt(image.OwnerID, 10, 64)
 		if err != nil || ownerID != userID {
+			logger.Warnf(
+				"delete permission denied for image %s: owner %s, requester %d",
+				image.ID.String(),
+				image.OwnerID,
+				userID,
+			)
 			return localerrors.NewRPCError(codes.ImagePermissionDenied, "permission denied")
 		}
 		return nil

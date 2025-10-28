@@ -102,6 +102,7 @@ type OperationHandler func([]byte) error
 // 4. 记录触发失败的日志并继续其他操作
 func (s *InternalService) RecoverRunningOperations(handler OperationHandler) error {
 	if handler == nil {
+		zap.S().Error("recover running operations: operation handler is nil")
 		return fmt.Errorf("operation handler is nil")
 	}
 
@@ -207,6 +208,7 @@ func (s *InternalService) startPendingOperation(
 	handler OperationHandler,
 ) error {
 	if handler == nil {
+		zap.S().Error("start pending operation: operation handler is nil")
 		return fmt.Errorf("operation handler is nil")
 	}
 
@@ -248,6 +250,7 @@ func (s *InternalService) triggerOperation(
 	handler OperationHandler,
 ) error {
 	if handler == nil {
+		zap.S().Error("trigger operation: operation handler is nil")
 		return fmt.Errorf("operation handler is nil")
 	}
 
@@ -327,6 +330,7 @@ func (s *InternalService) buildOperationPayload(op *models.ImageOperation) ([]by
 func (s *InternalService) fetchImageConfig() (*config.ImageConfig, error) {
 	configSnapshot := config.GetConfig()
 	if configSnapshot == nil {
+		zap.S().Error("fetch image config: configuration not initialized")
 		return nil, fmt.Errorf("configuration not initialized")
 	}
 	return &configSnapshot.Image, nil
@@ -351,8 +355,13 @@ func (s *InternalService) buildImportPayload(
 	op *models.ImageOperation,
 	imageCfg *config.ImageConfig,
 ) ([]byte, string, error) {
+	logger := zap.S().With(
+		"operation_id", op.ID.String(),
+		"operation_type", op.OperationType,
+	)
 	image, err := s.imageRepo.GetByID(op.TargetID)
 	if err != nil {
+		logger.Errorf("failed to load image for import: %v", err)
 		return nil, "", fmt.Errorf(
 			"failed to load image %s for import operation: %w",
 			op.TargetID.String(),
@@ -360,6 +369,7 @@ func (s *InternalService) buildImportPayload(
 		)
 	}
 	if image.SourceFrom == "" {
+		logger.Error("import operation missing source reference")
 		return nil, "", fmt.Errorf("import operation %s missing source", op.ID.String())
 	}
 	payload := utils.ImageImportMessage{
@@ -372,6 +382,7 @@ func (s *InternalService) buildImportPayload(
 	}
 	message, err := json.Marshal(payload)
 	if err != nil {
+		logger.Errorf("failed to marshal import payload: %v", err)
 		return nil, payload.TraceID, fmt.Errorf("failed to marshal import payload: %w", err)
 	}
 	zap.S().Infow(
@@ -402,8 +413,13 @@ func (s *InternalService) buildSharePayload(
 	op *models.ImageOperation,
 	imageCfg *config.ImageConfig,
 ) ([]byte, string, error) {
+	logger := zap.S().With(
+		"operation_id", op.ID.String(),
+		"operation_type", op.OperationType,
+	)
 	image, err := s.imageRepo.GetByID(op.TargetID)
 	if err != nil {
+		logger.Errorf("failed to load target image for share: %v", err)
 		return nil, "", fmt.Errorf(
 			"failed to load target image %s for share operation: %w",
 			op.TargetID.String(),
@@ -412,6 +428,7 @@ func (s *InternalService) buildSharePayload(
 	}
 	originID, err := types.ParseUUID(image.SourceFrom)
 	if err != nil {
+		logger.Errorf("invalid origin image id for share: %v", err)
 		return nil, "", fmt.Errorf(
 			"invalid origin image id %s for operation %s: %w",
 			image.SourceFrom,
@@ -421,6 +438,7 @@ func (s *InternalService) buildSharePayload(
 	}
 	originImage, err := s.imageRepo.GetByID(originID)
 	if err != nil {
+		logger.Errorf("failed to load origin image for share: %v", err)
 		return nil, "", fmt.Errorf(
 			"failed to load origin image %s for share operation %s: %w",
 			originID.String(),
@@ -439,6 +457,7 @@ func (s *InternalService) buildSharePayload(
 	}
 	message, err := json.Marshal(payload)
 	if err != nil {
+		logger.Errorf("failed to marshal share payload: %v", err)
 		return nil, payload.TraceID, fmt.Errorf("failed to marshal share payload: %w", err)
 	}
 	zap.S().Infow(
@@ -469,8 +488,13 @@ func (s *InternalService) buildDeletePayload(
 	op *models.ImageOperation,
 	imageCfg *config.ImageConfig,
 ) ([]byte, string, error) {
+	logger := zap.S().With(
+		"operation_id", op.ID.String(),
+		"operation_type", op.OperationType,
+	)
 	image, err := s.imageRepo.GetByID(op.TargetID)
 	if err != nil {
+		logger.Errorf("failed to load image for delete: %v", err)
 		return nil, "", fmt.Errorf(
 			"failed to load image %s for delete operation: %w",
 			op.TargetID.String(),
@@ -486,6 +510,7 @@ func (s *InternalService) buildDeletePayload(
 	}
 	message, err := json.Marshal(payload)
 	if err != nil {
+		logger.Errorf("failed to marshal delete payload: %v", err)
 		return nil, payload.TraceID, fmt.Errorf("failed to marshal delete payload: %w", err)
 	}
 	zap.S().Infow(
@@ -561,6 +586,7 @@ func (s *InternalService) HandleOperation(
 	// 创建registry实例（支持配置热更新）
 	registry, err := clients.NewRegistry()
 	if err != nil {
+		zap.S().Errorf("failed to create registry instance: %v", err)
 		return fmt.Errorf("创建registry实例失败: %w", err)
 	}
 
@@ -601,6 +627,7 @@ func (s *InternalService) handleShare(
 ) error {
 	var sharePayload utils.ImageShareMessage
 	if err := json.Unmarshal(payload, &sharePayload); err != nil {
+		zap.S().Errorf("failed to parse share payload: %v", err)
 		return fmt.Errorf("failed to parse share payload: %w", err)
 	}
 	logger := zap.S().With("trace_id", sharePayload.TraceID)
@@ -730,6 +757,7 @@ func (s *InternalService) parseImportPayload(
 	var importPayload utils.ImageImportMessage
 
 	if err := json.Unmarshal(payload, &importPayload); err != nil {
+		zap.S().Errorf("failed to parse import payload: %v", err)
 		return importPayload, nil, fmt.Errorf("failed to parse import payload: %w", err)
 	}
 
@@ -939,6 +967,7 @@ func (s *InternalService) completeOperation(
 	operation.CompletedAt = &time.Time{}
 	*operation.CompletedAt = time.Now()
 	if err := s.opRepo.Update(operation); err != nil {
+		logger.Errorf("failed to update operation when completing: %v", err)
 		return fmt.Errorf("failed to update operation: %w", err)
 	}
 	logger.Infof("operation completed successfully")
@@ -989,6 +1018,7 @@ func (s *InternalService) handleDelete(
 	// 实现镜像删除逻辑
 	var deletePayload utils.ImageDeleteMessage
 	if err := json.Unmarshal(payload, &deletePayload); err != nil {
+		zap.S().Errorf("failed to parse delete payload: %v", err)
 		return fmt.Errorf("failed to parse delete payload: %w", err)
 	}
 	logger := zap.S().With("trace_id", deletePayload.TraceID)
