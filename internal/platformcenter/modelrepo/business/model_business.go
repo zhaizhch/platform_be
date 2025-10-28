@@ -352,6 +352,7 @@ func (b *modelBusiness) createRevisionEntity(
 // 返回:
 //   - *api.GetModelResponse: 模型详细信息
 //   - error: 查询失败时的错误信息
+//
 //nolint:gocyclo // 业务逻辑清晰，不需要优化
 func (b *modelBusiness) GetModel(ctx context.Context, req *api.GetModelRequest) (*api.GetModelResponse, error) {
 	logger := trace.GetLogger(ctx)
@@ -711,6 +712,7 @@ func (b *modelBusiness) BatchDeleteModels(
 
 // deleteModelInTransaction 在给定事务中删除单个模型
 // 这是 DeleteModel 方法的内部版本，用于批量删除操作
+//
 //nolint:gocyclo // 业务逻辑清晰，不需要优化
 func (b *modelBusiness) deleteModelInTransaction(ctx context.Context, tx *gorm.DB, id string) error {
 	if id == "" {

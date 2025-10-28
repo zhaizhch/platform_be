@@ -2439,3 +2439,210 @@ MIT
     '{"license": "MIT", "download_url": "https://huggingface.co/project/model-b"}'::JSONB  -- extra_info
 )
 ON CONFLICT (id) DO NOTHING;
+
+-- 新增测试数据：用于批量删除测试的模型（只有模型，没有revision）
+-- 模型1：testuser-3拥有的模型，用于批量删除测试
+INSERT INTO models (
+    id, name, type, usage, language, creator_id,
+    builtin, recommended, cluster_id, organization_id, project_id, owner_id, owner_type,
+    frameworks, description, readme, state,
+    created_at, updated_at, deleted_at,
+    source_website, source_model_id,
+    specs, extra_info
+) VALUES (
+    '660e8400-e29b-41d4-a716-446655440001'::UUID,                    -- id
+    'Test Model for Batch Delete 1',                        -- name
+    'LLM',                             -- type
+    '["inference", "training"]',       -- usage
+    'CN_EN',                           -- language
+    5,                                 -- creator_id (testuser-3)
+    false,                             -- builtin
+    false,                             -- recommended
+    '00000000-0000-0000-0000-000000000001'::UUID,              -- cluster_id
+    'a1b2c3d4-e5f6-4890-abcd-ef1234567890'::UUID,              -- organization_id
+    'b2c3d4e5-f6a7-4891-bcde-f23456789012'::UUID,              -- project_id
+    5,                                 -- owner_id (testuser-3)
+    1,                                 -- owner_type (1=USER)
+    '["pytorch", "transformers"]',     -- frameworks
+    'Test model for batch delete functionality testing - Model 1',  -- description
+    '# Test Model for Batch Delete 1
+
+## 模型描述
+这是一个专门用于测试批量删除功能的模型。
+
+## 使用方法
+```python
+from transformers import AutoModel
+
+model = AutoModel.from_pretrained("test-model-1")
+```
+
+## 许可证
+MIT
+',  -- readme
+    'AVAILABLE',                     -- state
+    '2025-01-20T10:00:00.000000+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
+    '2025-01-20T10:00:00.000000+00:00'::TIMESTAMP WITH TIME ZONE,  -- updated_at
+    NULL,                                     -- deleted_at
+    'HUGGINGFACE_MIRROR',              -- source_website
+    'test-model-1',             -- source_model_id
+    '{"model_size": "1B", "quantization": "none"}'::JSONB,  -- specs
+    '{"license": "MIT", "download_url": "https://huggingface.co/test/model-1"}'::JSONB  -- extra_info
+)
+ON CONFLICT (id) DO NOTHING;
+
+-- 模型2：testuser-3拥有的模型，用于批量删除测试
+INSERT INTO models (
+    id, name, type, usage, language, creator_id,
+    builtin, recommended, cluster_id, organization_id, project_id, owner_id, owner_type,
+    frameworks, description, readme, state,
+    created_at, updated_at, deleted_at,
+    source_website, source_model_id,
+    specs, extra_info
+) VALUES (
+    '660e8400-e29b-41d4-a716-446655440002'::UUID,                    -- id
+    'Test Model for Batch Delete 2',                        -- name
+    'EMBEDDING',                             -- type
+    '["embedding"]',       -- usage
+    'EN',                           -- language
+    5,                                 -- creator_id (testuser-3)
+    false,                             -- builtin
+    false,                             -- recommended
+    '00000000-0000-0000-0000-000000000001'::UUID,              -- cluster_id
+    'a1b2c3d4-e5f6-4890-abcd-ef1234567890'::UUID,              -- organization_id
+    'b2c3d4e5-f6a7-4891-bcde-f23456789012'::UUID,              -- project_id
+    5,                                 -- owner_id (testuser-3)
+    1,                                 -- owner_type (1=USER)
+    '["pytorch", "transformers"]',     -- frameworks
+    'Test model for batch delete functionality testing - Model 2',  -- description
+    '# Test Model for Batch Delete 2
+
+## 模型描述
+这是另一个专门用于测试批量删除功能的模型。
+
+## 使用方法
+```python
+from transformers import AutoModel
+
+model = AutoModel.from_pretrained("test-model-2")
+```
+
+## 许可证
+MIT
+',  -- readme
+    'AVAILABLE',                     -- state
+    '2025-01-20T10:00:00.000000+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
+    '2025-01-20T10:00:00.000000+00:00'::TIMESTAMP WITH TIME ZONE,  -- updated_at
+    NULL,                                     -- deleted_at
+    'HUGGINGFACE_MIRROR',              -- source_website
+    'test-model-2',             -- source_model_id
+    '{"model_size": "500M", "quantization": "none"}'::JSONB,  -- specs
+    '{"license": "MIT", "download_url": "https://huggingface.co/test/model-2"}'::JSONB  -- extra_info
+)
+ON CONFLICT (id) DO NOTHING;
+
+-- 新增测试数据：用于重新下载测试的模型和版本
+-- 模型3：testuser-3拥有的模型，用于重新下载测试
+INSERT INTO models (
+    id, name, type, usage, language, creator_id,
+    builtin, recommended, cluster_id, organization_id, project_id, owner_id, owner_type,
+    frameworks, description, readme, state,
+    created_at, updated_at, deleted_at,
+    source_website, source_model_id,
+    specs, extra_info
+) VALUES (
+    '660e8400-e29b-41d4-a716-446655440003'::UUID,                    -- id
+    'Test Model for Redownload',                        -- name
+    'LLM',                             -- type
+    '["inference", "training"]',       -- usage
+    'CN_EN',                           -- language
+    5,                                 -- creator_id (testuser-3)
+    false,                             -- builtin
+    false,                             -- recommended
+    '00000000-0000-0000-0000-000000000001'::UUID,              -- cluster_id
+    'a1b2c3d4-e5f6-4890-abcd-ef1234567890'::UUID,              -- organization_id
+    'b2c3d4e5-f6a7-4891-bcde-f23456789012'::UUID,              -- project_id
+    5,                                 -- owner_id (testuser-3)
+    1,                                 -- owner_type (1=USER)
+    '["pytorch", "transformers"]',     -- frameworks
+    'Test model for redownload functionality testing',  -- description
+    '# Test Model for Redownload
+
+## 模型描述
+这是一个专门用于测试重新下载功能的模型。
+
+## 使用方法
+```python
+from transformers import AutoModel
+
+model = AutoModel.from_pretrained("test-model-redownload")
+```
+
+## 许可证
+MIT
+',  -- readme
+    'AVAILABLE',                     -- state
+    '2025-01-20T10:00:00.000000+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
+    '2025-01-20T10:00:00.000000+00:00'::TIMESTAMP WITH TIME ZONE,  -- updated_at
+    NULL,                                     -- deleted_at
+    'HUGGINGFACE_MIRROR',              -- source_website
+    'test-model-redownload',             -- source_model_id
+    '{"model_size": "2B", "quantization": "none"}'::JSONB,  -- specs
+    '{"license": "MIT", "download_url": "https://huggingface.co/test/model-redownload"}'::JSONB  -- extra_info
+)
+ON CONFLICT (id) DO NOTHING;
+
+-- 为重新下载测试模型添加对应的source记录
+INSERT INTO model_revision_sources (
+    id, source_version, file_storage_path, status,
+    created_at, updated_at, deleted_at,
+    source_website, source_model_id
+) VALUES (
+    '660e8400-e29b-41d4-a716-446655440005'::UUID,                    -- id
+    'v1.0.0',                        -- source_version
+    'pvc://model-storage:/models/test-model-redownload/v1.0.0',           -- file_storage_path
+    'Deleting',                  -- status (删除状态，用于测试redownload)
+    '2025-01-20T10:00:00.000000+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
+    '2025-01-20T10:00:00.000000+00:00'::TIMESTAMP WITH TIME ZONE,  -- updated_at
+    NULL,                                     -- deleted_at
+    'HUGGINGFACE_MIRROR',              -- source_website
+    'test-model-redownload'             -- source_model_id
+)
+ON CONFLICT (id) DO NOTHING;
+
+-- 为重新下载测试模型添加UNAVAILABLE状态的版本
+INSERT INTO model_revisions (
+    id, name, model_id, description, created_at, available_at, updated_at, deleted_at,
+    state, import_method, source_id, file_mount_path, saveas_storage_path, readme, files, total_size, extra_info
+) VALUES (
+    '660e8400-e29b-41d4-a716-446655440004'::UUID,                    -- id
+    'v1.0.0',                        -- name
+    '660e8400-e29b-41d4-a716-446655440003'::UUID,              -- model_id
+    'Test model revision for redownload testing',                 -- description
+    '2025-01-20T10:00:00.000000+00:00'::TIMESTAMP WITH TIME ZONE,  -- created_at
+    NULL,  -- available_at (UNAVAILABLE状态没有可用时间)
+    '2025-01-20T10:00:00.000000+00:00'::TIMESTAMP WITH TIME ZONE,  -- updated_at
+    NULL,                                     -- deleted_at
+    'UNAVAILABLE',                     -- state (专门用于redownload测试)
+    'DOWNLOAD',             -- import_method
+    '660e8400-e29b-41d4-a716-446655440005'::UUID,           -- source_id
+    'pvc://model-storage:/models/test-model-redownload/v1.0.0',           -- file_mount_path
+    NULL,       -- saveas_storage_path (为空)
+    '# Test Model Revision for Redownload
+
+## 版本描述
+这是专门用于测试重新下载功能的模型版本。
+
+## 文件信息
+- model.bin: 主要模型文件
+- config.json: 配置文件
+- tokenizer.json: 分词器文件
+
+## 许可证
+MIT
+',  -- readme
+    '[{"name": "model.bin", "size": 2000000000}, {"name": "config.json", "size": 1024}, {"name": "tokenizer.json", "size": 512000}]'::JSONB,  -- files
+    2001002624,  -- total_size (2000000000 + 1024 + 512000)
+    '{"checksum": "test-checksum-redownload", "download_url": "https://huggingface.co/test/model-redownload", "license": "MIT"}'::JSONB  -- extra_info
+)
+ON CONFLICT (id) DO NOTHING;

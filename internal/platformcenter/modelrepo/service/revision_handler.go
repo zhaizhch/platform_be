@@ -863,7 +863,7 @@ func (s *ModelRepoService) BatchGetModelRevisionQuotaUsages(
 		pbUsage := &pb.ModelRevisionQuotaUsage{
 			RevisionId: usage.RevisionID,
 			ModelId:    usage.ModelID,
-			OwnerType:  usage.OwnerType,
+			OwnerType:  types.OwnerType(usage.OwnerType).String(),
 			TotalSize:  usage.TotalSize,
 		}
 

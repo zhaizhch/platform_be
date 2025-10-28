@@ -313,6 +313,7 @@ func buildOrganizationScopeConditions(
 }
 
 // buildPlatformScopeConditions 构建平台级别的scope conditions
+//
 //nolint:gocyclo // 业务逻辑清晰，不需要优化
 func buildPlatformScopeConditions(
 	ctx context.Context,

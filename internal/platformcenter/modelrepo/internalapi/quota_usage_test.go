@@ -54,7 +54,7 @@ func TestBatchGetModelRevisionQuotaUsages_Success(t *testing.T) {
 	err = db.Exec(`
 		INSERT INTO models (id, organization_id, project_id, owner_id, owner_type) 
 		VALUES (?, ?, ?, ?, ?)
-	`, "model-1", org1, project1, owner1, "USER").Error
+	`, "model-1", org1, project1, owner1, 1).Error
 	assert.NoError(t, err)
 
 	// 插入版本数据
@@ -184,7 +184,7 @@ func TestBatchGetModelRevisionQuotaUsages_Conditions(t *testing.T) {
 	err = db.Exec(`
 		INSERT INTO models (id, organization_id, project_id, owner_id, owner_type) 
 		VALUES (?, ?, ?, ?, ?)
-	`, "model-1", org1, project1, owner1, "USER").Error
+	`, "model-1", org1, project1, owner1, 1).Error
 	assert.NoError(t, err)
 
 	// AVAILABLE状态 - 应该被查询到
@@ -260,7 +260,7 @@ func TestBatchGetModelRevisionQuotaUsagesResponse_Structure(t *testing.T) {
 			OrganizationID: &org,
 			ProjectID:      &project,
 			OwnerID:        &owner,
-			OwnerType:      "USER",
+			OwnerType:      1, // USER
 			TotalSize:      1024,
 		},
 	}
@@ -277,6 +277,6 @@ func TestBatchGetModelRevisionQuotaUsagesResponse_Structure(t *testing.T) {
 	assert.Equal(t, "test-org", *response.QuotaUsages[0].OrganizationID)
 	assert.Equal(t, "test-project", *response.QuotaUsages[0].ProjectID)
 	assert.Equal(t, "test-owner", *response.QuotaUsages[0].OwnerID)
-	assert.Equal(t, "USER", response.QuotaUsages[0].OwnerType)
+	assert.Equal(t, int32(1), response.QuotaUsages[0].OwnerType) // USER
 	assert.Equal(t, int64(1024), response.QuotaUsages[0].TotalSize)
 }
