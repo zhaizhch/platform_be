@@ -54,12 +54,11 @@ class TestRTManagerSimple:
         assert status == 200
         print(f"按类型查询运行时列表成功: {list_body2}")
 
-    # 因为还未支持普通用户，先disable掉
     @pytest.mark.smoke
     def test_rtm_normal_user(self, ctx, platform_auth_headers, rtm_test_runtime_template):
         """最小化工作流测试 - 创建、查询、删除"""
         platformcenter = ctx.grpc_server("PlatformCenter")
-        ctx.start_all()
+        platformcenter.start()
 
         client = platformcenter.client(endpoint="restful")
 
