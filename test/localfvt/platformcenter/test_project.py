@@ -432,6 +432,9 @@ class TestProjectManager:
         """ Project Manager normal user angle related RESTful test """
         platformcenter = ctx.grpc_server("PlatformCenter")
         platformcenter.start()
+        pmc = ctx.grpc_server("QuotaManagerServer")
+        pmc.start()
+
 
         client = platformcenter.client(endpoint="restful")
 
@@ -492,6 +495,46 @@ class TestProjectManager:
                     "name": "queue121",
                     "status": "active",
                     "is_privileged_user": True,
+                    "available_computing_quota": [
+                        {
+                            "machine_model": "A100-2",
+                            "accelerator_count": 4,
+                            "cpu_cores": 240,
+                            "host_mem_mib": "64000"
+                        },
+                        {
+                            "machine_model": "A100-2",
+                            "accelerator_count": 8,
+                            "cpu_cores": 480,
+                            "host_mem_mib": "128000"
+                        },
+                        {
+                            "machine_model": "A100-2",
+                            "accelerator_count": 4,
+                            "cpu_cores": 240,
+                            "host_mem_mib": "64000"
+                        }
+                    ],
+                    "total_computing_quota": [
+                        {
+                            "machine_model": "A100-2",
+                            "accelerator_count": 4,
+                            "cpu_cores": 240,
+                            "host_mem_mib": "64000"
+                        },
+                        {
+                            "machine_model": "A100-2",
+                            "accelerator_count": 8,
+                            "cpu_cores": 480,
+                            "host_mem_mib": "128000"
+                        },
+                        {
+                            "machine_model": "A100-2",
+                            "accelerator_count": 4,
+                            "cpu_cores": 240,
+                            "host_mem_mib": "64000"
+                        }
+                    ]
                 },
                 {
                     "id": "6f7a8b9c-0d1e-4234-f5a6-b7c8d9e0f1a2",
@@ -576,3 +619,49 @@ def validate_my_queues(got_queues, expected_data):
         # 验证队列角色（如果存在）
         if "is_privileged_user" in expected_queue:
             assert actual_queue.is_privileged_user == expected_queue["is_privileged_user"]
+
+        # 验证配额信息
+        validate_computing_quota(actual_queue, expected_queue, expected_id)
+
+def validate_computing_quota(actual_queue, expected_queue, queue_id):
+    """验证计算配额信息"""
+
+    # 验证可用计算配额
+    if "available_computing_quota" in expected_queue:
+        expected_available = expected_queue["available_computing_quota"]
+        actual_available = actual_queue.available_computing_quota
+
+        assert actual_available is not None, f"队列 {queue_id} 的 available_computing_quota 为 None"
+        assert len(actual_available) == len(expected_available), \
+            f"队列 {queue_id} 的可用计算配额数量不匹配: 期望 {len(expected_available)}, 实际 {len(actual_available)}"
+
+        for i, (expected, actual) in enumerate(zip(expected_available, actual_available)):
+            validate_quota_item(actual, expected, queue_id, "available", i)
+
+    # 验证总计算配额
+    if "total_computing_quota" in expected_queue:
+        expected_total = expected_queue["total_computing_quota"]
+        actual_total = actual_queue.total_computing_quota
+
+        assert actual_total is not None, f"队列 {queue_id} 的 total_computing_quota 为 None"
+        assert len(actual_total) == len(expected_total), \
+            f"队列 {queue_id} 的总计算配额数量不匹配: 期望 {len(expected_total)}, 实际 {len(actual_total)}"
+
+        for i, (expected, actual) in enumerate(zip(expected_total, actual_total)):
+            validate_quota_item(actual, expected, queue_id, "total", i)
+
+
+
+def validate_quota_item(actual_quota, expected_quota, queue_id, quota_type, index):
+    """验证单个配额项"""
+    assert actual_quota.machine_model == expected_quota["machine_model"], \
+        f"队列 {queue_id} 的{quota_type}配额[{index}] machine_model 不匹配: 期望 {expected_quota['machine_model']}, 实际 {actual_quota.machine_model}"
+
+    assert actual_quota.accelerator_count == expected_quota["accelerator_count"], \
+        f"队列 {queue_id} 的{quota_type}配额[{index}] accelerator_count 不匹配: 期望 {expected_quota['accelerator_count']}, 实际 {actual_quota.accelerator_count}"
+
+    assert actual_quota.cpu_cores == expected_quota["cpu_cores"], \
+        f"队列 {queue_id} 的{quota_type}配额[{index}] cpu_cores 不匹配: 期望 {expected_quota['cpu_cores']}, 实际 {actual_quota.cpu_cores}"
+
+    assert actual_quota.host_mem_mib == expected_quota["host_mem_mib"], \
+        f"队列 {queue_id} 的{quota_type}配额[{index}] host_mem_mib 不匹配: 期望 {expected_quota['host_mem_mib']}, 实际 {actual_quota.host_mem_mib}"

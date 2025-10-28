@@ -384,3 +384,67 @@ func isGlobalAdmin(db *gorm.DB, userID int64) bool {
 	}
 	return true
 }
+
+func getOrgUnitIDsWithPermission(
+	db *gorm.DB,
+	userID int64,
+	permissionID int64,
+	inManagementMode bool,
+) ([]types.UUID, error) {
+	orgUnits, err := iaminternal.GetOrgUnitsUserHasPermission(db, userID, permissionID, inManagementMode)
+	if err != nil {
+		return nil, err
+	}
+	resultIDs := make([]types.UUID, len(orgUnits))
+	for index, orgUnit := range orgUnits {
+		resultIDs[index] = orgUnit.ID
+	}
+	return resultIDs, nil
+}
+
+type orgUnitListPermCheckReq struct {
+	userID           int64
+	orgUnit          *internalapi.OrgUnit
+	permissionID     apicommon.PlatformPermission
+	inManagementMode bool
+}
+
+func getOrgUnitListUserHasPermission(
+	db *gorm.DB,
+	logger *zap.SugaredLogger,
+	checkReq *orgUnitListPermCheckReq,
+) ([]types.UUID, error) {
+	if !checkReq.orgUnit.ID.IsEmpty() {
+		// verify permission on a specific orgUnit
+		err := verifyPermissionInternal(
+			db,
+			logger,
+			&permissionItemInternal{
+				UserID:  checkReq.userID,
+				OrgUnit: checkReq.orgUnit,
+				Permissions: []apicommon.PlatformPermission{
+					checkReq.permissionID,
+				},
+				Operation:        "query " + checkReq.orgUnit.Type,
+				InManagementMode: checkReq.inManagementMode,
+				FailOnNoneActive: false,
+			})
+		if err != nil {
+			return nil, err
+		}
+		return []types.UUID{checkReq.orgUnit.ID}, nil
+	}
+	orgUnitIDs, err := getOrgUnitIDsWithPermission(
+		db,
+		checkReq.userID,
+		apicommon.PermissionIDMap[checkReq.permissionID],
+		checkReq.inManagementMode)
+	if err != nil {
+		logMsg := fmt.Sprintf(
+			"unable to get %s list with userID %d and permission %v: %s",
+			checkReq.orgUnit.Type, checkReq.userID, checkReq.permissionID.String(), err)
+		logger.Errorf(logMsg)
+		return nil, errorrpc.NewRPCError(codes.NoPermission, logMsg)
+	}
+	return orgUnitIDs, nil
+}

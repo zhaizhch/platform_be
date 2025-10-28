@@ -7,7 +7,7 @@ import (
 
 // CommonQueryParam query params used by organization/project/queue query
 type CommonQueryParam struct {
-	ID     types.UUID
+	IDs    []types.UUID
 	Name   string
 	Status []string
 }
@@ -40,9 +40,12 @@ type QueueQuery struct {
 func GetCommonQueryParam(request *pb.GetOrgUnitListRequest) CommonQueryParam {
 	if request != nil {
 		param := CommonQueryParam{
-			ID:     types.MustParseUUIDContainEmptyStr(request.OrgUnitId),
+			IDs:    []types.UUID{},
 			Name:   request.Name,
 			Status: request.Status,
+		}
+		if request.OrgUnitId != "" {
+			param.IDs = []types.UUID{types.MustParseUUID(request.OrgUnitId)}
 		}
 		return param
 	}

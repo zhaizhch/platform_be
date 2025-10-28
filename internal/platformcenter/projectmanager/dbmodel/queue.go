@@ -33,12 +33,13 @@ func (dbm *pmDBModel) GetQueueList(queryParams *api.QueueQuery) ([]*api.QueueInf
 	}
 
 	commonQuery := queryParams.CommonQueryParam
-	if !commonQuery.ID.IsEmpty() {
-		tx = tx.Where("queues.id = ?", commonQuery.ID)
+	if len(commonQuery.IDs) > 0 {
+		tx = tx.Where("queues.id IN ?", commonQuery.IDs)
 	}
 	if commonQuery.Name != "" {
 		tx = tx.Where("queues.name like ?", fmt.Sprintf("%%%s%%", commonQuery.Name))
 	}
+
 	if len(commonQuery.Status) > 0 {
 		tx = tx.Where("queues.status IN ?", commonQuery.Status)
 	}

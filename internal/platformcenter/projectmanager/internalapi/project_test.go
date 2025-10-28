@@ -291,6 +291,13 @@ func (s *ProjectTestSuite) TestIsOrgUnitActive() {
 			},
 			expect: s.projects[1].Status == "active",
 		},
+		{
+			target: OrgUnit{
+				Type: "queue",
+				ID:   s.queues[0].ID,
+			},
+			expect: s.queues[0].Status == "active" && s.projects[0].Status == "active",
+		},
 	}
 
 	for _, tt := range tests {

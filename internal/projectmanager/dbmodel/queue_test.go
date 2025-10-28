@@ -168,28 +168,27 @@ func (s *QueueTestSuite) TestCreateQueue() {
 			s.Nil(err)
 			s.Equal(1, len(queue))
 
+			var queues []*api.SimplifiedOrgUnitInfo
 			if test.queue.Status == "active" {
 				gotErr = pmcDB.UpdateQueueStatus(test.queue.ID, "frozen", []string{"frozen"})
 				s.NoError(gotErr)
-				queues, gotErr := pmDB.GetQueuesWithIDs([]types.UUID{test.queue.ID})
+				queues, gotErr = pmDB.GetQueuesWithIDs([]types.UUID{test.queue.ID})
 				s.NoError(gotErr)
 				s.Equal("active", queues[0].Status)
 			} else if test.queue.Status == "frozen" {
 				gotErr = pmcDB.UpdateQueueStatus(test.queue.ID, "frozen", []string{"active"})
 				s.Equal(gorm.ErrRecordNotFound, gotErr)
-				queues, gotErr := pmDB.GetQueuesWithIDs([]types.UUID{test.queue.ID})
+				queues, gotErr = pmDB.GetQueuesWithIDs([]types.UUID{test.queue.ID})
 				s.NoError(gotErr)
 				s.Equal("frozen", queues[0].Status)
 			}
 
 			if test.deleteAfterCreate {
-				var queuesInfo []*api.SimplifiedOrgUnitInfo
-				gotErr := pmcDB.DeleteQueue(test.queue.ID)
+				gotErr = pmcDB.DeleteQueue(test.queue.ID)
 				s.NoError(gotErr)
-				queuesInfo, gotErr = pmDB.GetQueuesWithIDs([]types.UUID{test.queue.ID})
-				s.Equal(nil, gotErr)
-				s.Equal(0, len(queuesInfo))
-
+				queues, gotErr = pmDB.GetQueuesWithIDs([]types.UUID{test.queue.ID})
+				s.NoError(gotErr)
+				s.Equal(0, len(queues))
 			}
 		}
 	}
