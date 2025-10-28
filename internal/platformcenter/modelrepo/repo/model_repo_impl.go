@@ -531,8 +531,7 @@ func (r *modelRepoImpl) ListModels(
 
 	// TODO: 临时禁用所有过滤条件，等权限API实现后再恢复
 	// 先应用scope conditions（权限范围条件）
-	// query = r.applyScopeConditions(query, scopeConditions)
-	_ = scopeConditions
+	query = r.applyScopeConditions(ctx, query, scopeConditions)
 
 	// 再应用filter conditions（业务过滤条件）
 	query = r.applyQueryConditions(ctx, query, filterConditions)
@@ -562,7 +561,7 @@ func (r *modelRepoImpl) ListModels(
 // 专门处理统一的权限范围条件，包括IncludePlatform, VisibleOrgIDs, VisibleProjectIDs, OwnerID等
 // 这些条件用于控制用户可见的数据范围
 //
-//nolint:unused // TODO: 临时禁用权限检查，等getProjectIDsByOrganization实现后, applyScopeConditions才可用
+
 func (r *modelRepoImpl) applyScopeConditions(
 	ctx context.Context,
 	query *gorm.DB,
@@ -592,28 +591,28 @@ func (r *modelRepoImpl) applyScopeConditions(
 	if scope.IncludePlatform {
 		// 平台级模型：ownertype为平台级共享，且organization_id和project_id都为空
 		conditions = append(conditions, "(owner_type = ? AND organization_id IS NULL AND project_id IS NULL)")
-		args = append(args, types.OwnerTypePlatform.String())
+		args = append(args, int32(types.OwnerTypePlatform))
 	}
 
 	// 2. 组织级共享模型查询条件 (queryOrganization)
 	if len(scope.VisibleOrgIDs) > 0 {
 		// 组织级模型：ownertype为组织共享，且organization_id在可见列表中
 		conditions = append(conditions, "(owner_type = ? AND organization_id IN ?)")
-		args = append(args, types.OwnerTypeOrganization.String(), scope.VisibleOrgIDs)
+		args = append(args, int32(types.OwnerTypeOrganization), scope.VisibleOrgIDs)
 	}
 
 	// 3. 项目级共享模型查询条件 (queryProject)
 	if len(scope.VisibleProjectIDs) > 0 {
 		// 项目级模型：ownertype为项目共享，且project_id在可见列表中
 		conditions = append(conditions, "(owner_type = ? AND project_id IN ?)")
-		args = append(args, types.OwnerTypeProject.String(), scope.VisibleProjectIDs)
+		args = append(args, int32(types.OwnerTypeProject), scope.VisibleProjectIDs)
 	}
 
 	// 4. 私人模型查询条件 (queryPersonal)
 	// 只有当有可见的项目或组织时，才添加私人模型查询条件
 	if len(scope.VisibleProjectIDs) > 0 || len(scope.VisibleOrgIDs) > 0 {
 		personalCondition := "(owner_type = ?"
-		personalArgs := []interface{}{types.OwnerTypeUser.String()}
+		personalArgs := []interface{}{int32(types.OwnerTypeUser)}
 
 		// 添加项目ID条件
 		if len(scope.VisibleProjectIDs) > 0 {

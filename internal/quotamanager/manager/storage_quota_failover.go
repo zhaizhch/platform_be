@@ -216,11 +216,9 @@ func (m *InternalQuotaManager) restoreModelUsedStorageQuota() error {
 		if model.OrganizationID != nil {
 			organizationID = *model.OrganizationID
 		}
-		ownerType, parseErr := strconv.ParseInt(model.OwnerType, 10, 32)
-		if parseErr != nil {
-			zap.S().Panicf("unable to parse owner type %s: %v", model.OwnerType, parseErr)
-		}
+		ownerType := model.OwnerType
 		if types.OwnerType(ownerType).String() == types.OwnerTypeUser.String() && model.OwnerID != nil {
+			var parseErr error
 			userID, parseErr = strconv.ParseInt(*model.OwnerID, 10, 64)
 			if parseErr != nil {
 				zap.S().Panicf("unable to parse owner id %s: %v", *model.OwnerID, parseErr)

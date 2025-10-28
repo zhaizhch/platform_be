@@ -863,7 +863,7 @@ func (s *ModelRepoService) BatchGetModelRevisionQuotaUsages(
 		pbUsage := &pb.ModelRevisionQuotaUsage{
 			RevisionId: usage.RevisionID,
 			ModelId:    usage.ModelID,
-			OwnerType:  usage.OwnerType,
+			OwnerType:  types.OwnerType(usage.OwnerType).String(),
 			TotalSize:  usage.TotalSize,
 		}
 
@@ -886,7 +886,7 @@ func (s *ModelRepoService) BatchGetModelRevisionQuotaUsages(
 	}, nil
 }
 
-// BatchGetModelRevisionPaths 批量查询模型版本路径信息
+// BatchPreCheckRevisionInfo 批量预检查模型版本信息
 // 根据版本ID列表批量查询模型版本的基本信息，包括模型ID、版本ID和文件挂载路径
 //
 // 业务流程:

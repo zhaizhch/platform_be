@@ -24,7 +24,7 @@ type ModelRevisionQuotaUsage struct {
 	OrganizationID *string `json:"organization_id" gorm:"column:organization_id"` // 组织ID（如果有）
 	ProjectID      *string `json:"project_id"      gorm:"column:project_id"`      // 项目ID（如果有）
 	OwnerID        *string `json:"owner_id"        gorm:"column:owner_id"`        // 拥有者ID（如果有）
-	OwnerType      string  `json:"owner_type"      gorm:"column:owner_type"`      // 拥有者类型
+	OwnerType      int32   `json:"owner_type"      gorm:"column:owner_type"`      // 拥有者类型
 	TotalSize      int64   `json:"total_size"      gorm:"column:total_size"`      // 总大小（字节）
 }
 

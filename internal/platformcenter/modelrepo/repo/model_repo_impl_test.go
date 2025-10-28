@@ -3,6 +3,7 @@ package repo
 import (
 	"context"
 	"testing"
+	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
@@ -632,4 +633,526 @@ func TestBatchGetFunctionsWithEmptyInputs(t *testing.T) {
 	}
 
 	t.Log("✓ Batch get functions with empty inputs test passed")
+}
+
+// TestListModels 测试ListModels方法
+func TestListModels(t *testing.T) {
+	// 创建内存数据库
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	if err != nil {
+		t.Fatalf("Failed to connect to database: %v", err)
+	}
+
+	// 创建测试表
+	err = db.AutoMigrate(&domain.ModelEntity{})
+	if err != nil {
+		t.Fatalf("Failed to migrate database: %v", err)
+	}
+
+	// 创建测试数据
+	orgID1 := types.NewUUID()
+	orgID2 := types.NewUUID()
+	projectID1 := types.NewUUID()
+	projectID2 := types.NewUUID()
+	userID1 := int64(1)
+	userID2 := int64(2)
+
+	// 创建模型数据，设置不同的创建时间用于排序测试
+	baseTime := time.Now().Add(-24 * time.Hour) // 基础时间：24小时前
+
+	models := []*domain.ModelEntity{
+		{
+			Name:           "llm-model-1",
+			Type:           "LLM",
+			Usage:          "GENERAL",
+			Language:       "EN",
+			CreatorID:      userID1,
+			OwnerID:        &userID1,
+			OwnerType:      1, // USER
+			OrganizationID: &orgID1,
+			ProjectID:      &projectID1,
+			State:          "AVAILABLE",
+			Readme:         "Test LLM model 1",
+			Builtin:        false,
+			Recommended:    true,
+		},
+		{
+			Name:           "embedding-model-1",
+			Type:           "EMBEDDING",
+			Usage:          "TEXT_EMBEDDING",
+			Language:       "CN",
+			CreatorID:      userID1,
+			OwnerID:        &userID1,
+			OwnerType:      1, // USER
+			OrganizationID: &orgID1,
+			ProjectID:      &projectID1,
+			State:          "AVAILABLE",
+			Readme:         "Test embedding model 1",
+			Builtin:        true,
+			Recommended:    false,
+		},
+		{
+			Name:           "llm-model-2",
+			Type:           "LLM",
+			Usage:          "GENERAL",
+			Language:       "EN",
+			CreatorID:      userID2,
+			OwnerID:        &userID2,
+			OwnerType:      1, // USER
+			OrganizationID: &orgID1,
+			ProjectID:      &projectID2,
+			State:          "IMPORTING",
+			Readme:         "Test LLM model 2",
+			Builtin:        false,
+			Recommended:    false,
+		},
+		{
+			Name:           "platform-model-1",
+			Type:           "LLM",
+			Usage:          "GENERAL",
+			Language:       "EN",
+			CreatorID:      userID1,
+			OwnerID:        nil,
+			OwnerType:      4, // PLATFORM
+			OrganizationID: nil,
+			ProjectID:      nil,
+			State:          "AVAILABLE",
+			Readme:         "Test platform model 1",
+			Builtin:        true,
+			Recommended:    true,
+		},
+		{
+			Name:           "org-model-1",
+			Type:           "RERANK",
+			Usage:          "RERANK",
+			Language:       "CN_EN",
+			CreatorID:      userID1,
+			OwnerID:        nil,
+			OwnerType:      3, // ORGANIZATION
+			OrganizationID: &orgID2,
+			ProjectID:      nil,
+			State:          "AVAILABLE",
+			Readme:         "Test organization model 1",
+			Builtin:        false,
+			Recommended:    false,
+		},
+	}
+
+	// 插入测试数据并设置不同的创建时间
+	for i, model := range models {
+		if err := db.Create(model).Error; err != nil {
+			t.Fatalf("Failed to create test model: %v", err)
+		}
+
+		// 设置不同的创建时间用于排序测试
+		createdAt := baseTime.Add(time.Duration(i+1) * time.Hour)
+		if err := db.Model(model).Update("created_at", createdAt).Error; err != nil {
+			t.Fatalf("Failed to update created_at for model %d: %v", i, err)
+		}
+	}
+
+	// 创建repo实例
+	repo := &modelRepoImpl{db: db}
+	ctx := context.Background()
+
+	// 测试1: 基本查询 - 无过滤条件
+	t.Run("BasicQuery", func(t *testing.T) {
+		models, total, err := repo.ListModels(ctx, nil, nil, nil, 1, 10, "", "")
+		if err != nil {
+			t.Fatalf("Failed to list models: %v", err)
+		}
+
+		// 应该返回所有5个模型
+		if total != 5 {
+			t.Errorf("Expected total 5 models, got %d", total)
+		}
+		if len(models) != 5 {
+			t.Errorf("Expected 5 models, got %d", len(models))
+		}
+	})
+
+	// 测试2: 分页查询
+	t.Run("Pagination", func(t *testing.T) {
+		models, total, err := repo.ListModels(ctx, nil, nil, nil, 1, 2, "", "")
+		if err != nil {
+			t.Fatalf("Failed to list models: %v", err)
+		}
+
+		// 应该返回总数5，但只返回2个模型
+		if total != 5 {
+			t.Errorf("Expected total 5 models, got %d", total)
+		}
+		if len(models) != 2 {
+			t.Errorf("Expected 2 models on first page, got %d", len(models))
+		}
+	})
+
+	// 测试3: 按类型过滤
+	t.Run("FilterByType", func(t *testing.T) {
+		filterConditions := map[string]interface{}{
+			"types": []string{"LLM"},
+		}
+		models, total, err := repo.ListModels(ctx, nil, nil, filterConditions, 1, 10, "", "")
+		if err != nil {
+			t.Fatalf("Failed to list models: %v", err)
+		}
+
+		// 应该返回3个LLM模型
+		if total != 3 {
+			t.Errorf("Expected total 3 LLM models, got %d", total)
+		}
+		if len(models) != 3 {
+			t.Errorf("Expected 3 LLM models, got %d", len(models))
+		}
+
+		// 验证所有返回的模型都是LLM类型
+		for _, model := range models {
+			if model.Type != "LLM" {
+				t.Errorf("Expected LLM type, got %s", model.Type)
+			}
+		}
+	})
+
+	// 测试4: 按状态过滤
+	t.Run("FilterByState", func(t *testing.T) {
+		filterConditions := map[string]interface{}{
+			"states": []string{"AVAILABLE"},
+		}
+		models, total, err := repo.ListModels(ctx, nil, nil, filterConditions, 1, 10, "", "")
+		if err != nil {
+			t.Fatalf("Failed to list models: %v", err)
+		}
+
+		// 应该返回4个可用模型
+		if total != 4 {
+			t.Errorf("Expected total 4 available models, got %d", total)
+		}
+		if len(models) != 4 {
+			t.Errorf("Expected 4 available models, got %d", len(models))
+		}
+
+		// 验证所有返回的模型都是可用状态
+		for _, model := range models {
+			if model.State != "AVAILABLE" {
+				t.Errorf("Expected AVAILABLE state, got %s", model.State)
+			}
+		}
+	})
+
+	// 测试5: 按所有者类型过滤
+	t.Run("FilterByOwnerType", func(t *testing.T) {
+		filterConditions := map[string]interface{}{
+			"ownertypes": []string{"USER"},
+		}
+		models, total, err := repo.ListModels(ctx, nil, nil, filterConditions, 1, 10, "", "")
+		if err != nil {
+			t.Fatalf("Failed to list models: %v", err)
+		}
+
+		// 应该返回3个用户模型
+		if total != 3 {
+			t.Errorf("Expected total 3 user models, got %d", total)
+		}
+		if len(models) != 3 {
+			t.Errorf("Expected 3 user models, got %d", len(models))
+		}
+
+		// 验证所有返回的模型都是用户类型
+		for _, model := range models {
+			if model.OwnerType != 1 {
+				t.Errorf("Expected user owner type (1), got %d", model.OwnerType)
+			}
+		}
+	})
+
+	// 测试6: 按内置模型过滤
+	t.Run("FilterByBuiltin", func(t *testing.T) {
+		filterConditions := map[string]interface{}{
+			"builtin": true,
+		}
+		models, total, err := repo.ListModels(ctx, nil, nil, filterConditions, 1, 10, "", "")
+		if err != nil {
+			t.Fatalf("Failed to list models: %v", err)
+		}
+
+		// 应该返回2个内置模型
+		if total != 2 {
+			t.Errorf("Expected total 2 builtin models, got %d", total)
+		}
+		if len(models) != 2 {
+			t.Errorf("Expected 2 builtin models, got %d", len(models))
+		}
+
+		// 验证所有返回的模型都是内置模型
+		for _, model := range models {
+			if !model.Builtin {
+				t.Errorf("Expected builtin model, got non-builtin")
+			}
+		}
+	})
+
+	// 测试7: 按推荐模型过滤
+	t.Run("FilterByRecommended", func(t *testing.T) {
+		filterConditions := map[string]interface{}{
+			"recommended": true,
+		}
+		models, total, err := repo.ListModels(ctx, nil, nil, filterConditions, 1, 10, "", "")
+		if err != nil {
+			t.Fatalf("Failed to list models: %v", err)
+		}
+
+		// 应该返回2个推荐模型
+		if total != 2 {
+			t.Errorf("Expected total 2 recommended models, got %d", total)
+		}
+		if len(models) != 2 {
+			t.Errorf("Expected 2 recommended models, got %d", len(models))
+		}
+
+		// 验证所有返回的模型都是推荐模型
+		for _, model := range models {
+			if !model.Recommended {
+				t.Errorf("Expected recommended model, got non-recommended")
+			}
+		}
+	})
+
+	// 测试8: 按名称模糊搜索
+	t.Run("FilterByName", func(t *testing.T) {
+		filterConditions := map[string]interface{}{
+			"names": []string{"llm"},
+		}
+		models, total, err := repo.ListModels(ctx, nil, nil, filterConditions, 1, 10, "", "")
+		if err != nil {
+			t.Fatalf("Failed to list models: %v", err)
+		}
+
+		// 应该返回2个包含"llm"的模型（llm-model-1, llm-model-2）
+		// 注意：platform-model-1 不包含 "llm" 在名称中
+		if total != 2 {
+			t.Errorf("Expected total 2 models with 'llm' in name, got %d", total)
+		}
+		if len(models) != 2 {
+			t.Errorf("Expected 2 models with 'llm' in name, got %d", len(models))
+		}
+
+		// 验证所有返回的模型名称都包含"llm"
+		for _, model := range models {
+			if !containsIgnoreCase(model.Name, "llm") {
+				t.Errorf("Expected model name to contain 'llm', got %s", model.Name)
+			}
+		}
+	})
+
+	// 测试9: 按语言过滤
+	t.Run("FilterByLanguage", func(t *testing.T) {
+		filterConditions := map[string]interface{}{
+			"languages": []string{"EN"},
+		}
+		models, total, err := repo.ListModels(ctx, nil, nil, filterConditions, 1, 10, "", "")
+		if err != nil {
+			t.Fatalf("Failed to list models: %v", err)
+		}
+
+		// 应该返回3个英文模型
+		if total != 3 {
+			t.Errorf("Expected total 3 EN models, got %d", total)
+		}
+		if len(models) != 3 {
+			t.Errorf("Expected 3 EN models, got %d", len(models))
+		}
+
+		// 验证所有返回的模型都是英文
+		for _, model := range models {
+			if model.Language != "EN" {
+				t.Errorf("Expected EN language, got %s", model.Language)
+			}
+		}
+	})
+
+	// 测试10: 按用途过滤
+	t.Run("FilterByUsage", func(t *testing.T) {
+		filterConditions := map[string]interface{}{
+			"usages": []string{"GENERAL"},
+		}
+		models, total, err := repo.ListModels(ctx, nil, nil, filterConditions, 1, 10, "", "")
+		if err != nil {
+			t.Fatalf("Failed to list models: %v", err)
+		}
+
+		// 应该返回3个通用模型
+		if total != 3 {
+			t.Errorf("Expected total 3 GENERAL usage models, got %d", total)
+		}
+		if len(models) != 3 {
+			t.Errorf("Expected 3 GENERAL usage models, got %d", len(models))
+		}
+
+		// 验证所有返回的模型都是通用用途
+		for _, model := range models {
+			if model.Usage != "GENERAL" {
+				t.Errorf("Expected GENERAL usage, got %s", model.Usage)
+			}
+		}
+	})
+
+	// 测试11: 按所有者ID过滤
+	t.Run("FilterByOwnerID", func(t *testing.T) {
+		filterConditions := map[string]interface{}{
+			"owner_id": userID1,
+		}
+		models, total, err := repo.ListModels(ctx, nil, nil, filterConditions, 1, 10, "", "")
+		if err != nil {
+			t.Fatalf("Failed to list models: %v", err)
+		}
+
+		// 应该返回2个属于userID1的模型
+		if total != 2 {
+			t.Errorf("Expected total 2 models for owner %d, got %d", userID1, total)
+		}
+		if len(models) != 2 {
+			t.Errorf("Expected 2 models for owner %d, got %d", userID1, len(models))
+		}
+
+		// 验证所有返回的模型都属于userID1
+		for _, model := range models {
+			if model.OwnerID == nil || *model.OwnerID != userID1 {
+				t.Errorf("Expected owner ID %d, got %v", userID1, model.OwnerID)
+			}
+		}
+	})
+
+	// 测试12: 按创建者ID过滤
+	t.Run("FilterByCreatorID", func(t *testing.T) {
+		filterConditions := map[string]interface{}{
+			"creator_id": userID1,
+		}
+		models, total, err := repo.ListModels(ctx, nil, nil, filterConditions, 1, 10, "", "")
+		if err != nil {
+			t.Fatalf("Failed to list models: %v", err)
+		}
+
+		// 应该返回4个由userID1创建的模型
+		if total != 4 {
+			t.Errorf("Expected total 4 models created by %d, got %d", userID1, total)
+		}
+		if len(models) != 4 {
+			t.Errorf("Expected 4 models created by %d, got %d", userID1, len(models))
+		}
+
+		// 验证所有返回的模型都是由userID1创建的
+		for _, model := range models {
+			if model.CreatorID != userID1 {
+				t.Errorf("Expected creator ID %d, got %d", userID1, model.CreatorID)
+			}
+		}
+	})
+
+	// 测试13: 组合过滤条件
+	t.Run("CombinedFilters", func(t *testing.T) {
+		filterConditions := map[string]interface{}{
+			"types":       []string{"LLM"},
+			"states":      []string{"AVAILABLE"},
+			"recommended": true,
+		}
+		models, total, err := repo.ListModels(ctx, nil, nil, filterConditions, 1, 10, "", "")
+		if err != nil {
+			t.Fatalf("Failed to list models: %v", err)
+		}
+
+		// 应该返回2个可用的推荐LLM模型
+		if total != 2 {
+			t.Errorf("Expected total 2 available recommended LLM models, got %d", total)
+		}
+		if len(models) != 2 {
+			t.Errorf("Expected 2 available recommended LLM models, got %d", len(models))
+		}
+
+		// 验证所有返回的模型都满足条件
+		for _, model := range models {
+			if model.Type != "LLM" {
+				t.Errorf("Expected LLM type, got %s", model.Type)
+			}
+			if model.State != "AVAILABLE" {
+				t.Errorf("Expected AVAILABLE state, got %s", model.State)
+			}
+			if !model.Recommended {
+				t.Errorf("Expected recommended model, got non-recommended")
+			}
+		}
+	})
+
+	// 测试14: 排序测试
+	t.Run("Sorting", func(t *testing.T) {
+		// 按创建时间升序排序
+		models, total, err := repo.ListModels(ctx, nil, nil, nil, 1, 10, "CREATED_AT", "ASC")
+		if err != nil {
+			t.Fatalf("Failed to list models: %v", err)
+		}
+
+		if total != 5 {
+			t.Errorf("Expected total 5 models, got %d", total)
+		}
+		if len(models) != 5 {
+			t.Errorf("Expected 5 models, got %d", len(models))
+		}
+
+		// 验证排序结果（按创建时间升序）
+		// 注意：由于我们设置的时间是递增的（1小时、2小时、3小时、4小时、5小时），
+		// 升序排序应该是最早的在前，最晚的在后
+		for i := 1; i < len(models); i++ {
+			if models[i-1].CreatedAt.After(models[i].CreatedAt) {
+				t.Errorf("Expected sorted by created_at ASC, but %s > %s",
+					models[i-1].CreatedAt.Format("2006-01-02 15:04:05"),
+					models[i].CreatedAt.Format("2006-01-02 15:04:05"))
+			}
+		}
+
+		// 打印排序结果用于调试
+		t.Logf("Sorted models by created_at ASC:")
+		for i, model := range models {
+			t.Logf("  %d: %s - %s", i+1, model.Name, model.CreatedAt.Format("2006-01-02 15:04:05"))
+		}
+	})
+
+	// 测试15: 空结果测试
+	t.Run("EmptyResult", func(t *testing.T) {
+		filterConditions := map[string]interface{}{
+			"types": []string{"NONEXISTENT"},
+		}
+		models, total, err := repo.ListModels(ctx, nil, nil, filterConditions, 1, 10, "", "")
+		if err != nil {
+			t.Fatalf("Failed to list models: %v", err)
+		}
+
+		// 应该返回0个模型
+		if total != 0 {
+			t.Errorf("Expected total 0 models, got %d", total)
+		}
+		if len(models) != 0 {
+			t.Errorf("Expected 0 models, got %d", len(models))
+		}
+	})
+
+	t.Log("✓ ListModels test passed")
+}
+
+// containsIgnoreCase 检查字符串是否包含子字符串（忽略大小写）
+func containsIgnoreCase(s, substr string) bool {
+	return len(s) >= len(substr) &&
+		(s == substr ||
+			len(s) > len(substr) &&
+				(s[:len(substr)] == substr ||
+					s[len(s)-len(substr):] == substr ||
+					containsIgnoreCaseHelper(s, substr)))
+}
+
+// containsIgnoreCaseHelper 辅助函数
+func containsIgnoreCaseHelper(s, substr string) bool {
+	for i := 0; i <= len(s)-len(substr); i++ {
+		if s[i:i+len(substr)] == substr {
+			return true
+		}
+	}
+	return false
 }

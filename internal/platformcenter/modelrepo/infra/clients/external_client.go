@@ -8,6 +8,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	commonerrors "gitlab.bjuci.io/platform-be/internal/common/errors"
+	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	apiauth "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
@@ -103,6 +104,77 @@ func (c *realExternalClient) CheckOrganizationActive(ctx context.Context, organi
 	}
 	// 调用 IsOrgUnitActive 检查组织状态
 	return apipm.IsOrgUnitActive(c.db, orgUnit)
+}
+
+// BatchGetOrgUnitNames 批量获取组织和项目名称
+func (c *realExternalClient) BatchGetOrgUnitNames(
+	ctx context.Context,
+	orgIDs, projectIDs map[string]bool,
+) (orgNames map[string]string, projectNames map[string]string, err error) {
+	orgNames = make(map[string]string)
+	projectNames = make(map[string]string)
+
+	if len(orgIDs) == 0 && len(projectIDs) == 0 {
+		return orgNames, projectNames, nil
+	}
+
+	// 构建OrgUnit列表用于批量查询
+	orgUnits := make([]*apipm.OrgUnit, 0, len(orgIDs)+len(projectIDs))
+
+	// 添加组织ID到查询列表
+	for orgID := range orgIDs {
+		uuid, parseErr := types.ParseUUID(orgID)
+		if parseErr != nil {
+			// 记录解析错误但继续处理其他ID
+			continue
+		}
+		orgUnits = append(orgUnits, &apipm.OrgUnit{
+			Type: api.Organization,
+			ID:   uuid,
+		})
+	}
+
+	// 添加项目ID到查询列表
+	for projectID := range projectIDs {
+		uuid, parseErr := types.ParseUUID(projectID)
+		if parseErr != nil {
+			// 记录解析错误但继续处理其他ID
+			continue
+		}
+		orgUnits = append(orgUnits, &apipm.OrgUnit{
+			Type: api.Project,
+			ID:   uuid,
+		})
+	}
+
+	// 如果没有有效的ID，直接返回
+	if len(orgUnits) == 0 {
+		return orgNames, projectNames, nil
+	}
+
+	// 调用ProjectManager的GetOrgUnitsWithIDs接口进行批量查询
+	// returnParent设为false，因为我们只需要名称信息
+	orgUnitMap, badIDs, err := apipm.GetOrgUnitsWithIDs(c.db, orgUnits, false)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to get org unit names: %w", err)
+	}
+
+	// 处理查询结果，将组织名称和项目名称分别存储到对应的map中
+	for id, orgUnit := range orgUnitMap {
+		switch orgUnit.Type {
+		case api.Organization:
+			orgNames[id] = orgUnit.Name
+		case api.Project:
+			projectNames[id] = orgUnit.Name
+		}
+	}
+
+	// 记录未找到的ID（可选，用于调试）
+	if len(badIDs) > 0 {
+		trace.GetLogger(ctx).Errorf("[EXTERNAL_CLIENT] failed to get org unit names: badIDs: %v", badIDs)
+	}
+
+	return orgNames, projectNames, nil
 }
 
 // ===========================================

@@ -32,6 +32,9 @@ type PlatformServiceWithGateway interface {
 
 	// Return the grpc-gateway generated service handler register function.
 	GetServiceHandlerRegisterFn() ServiceHandlerRegisterFn
+
+	// GetDownwardClientConn retrieves a downward client connection by name.
+	GetDownwardClientConn(name string) *grpc.ClientConn
 }
 
 // PlatformHTTPService interface
@@ -51,6 +54,15 @@ func (s *PlatformServiceBase) AddDownwardClientConn(name string, cc *grpc.Client
 		s.downwardClientConns = make(map[string]*grpc.ClientConn)
 	}
 	s.downwardClientConns[name] = cc
+}
+
+// GetDownwardClientConn retrieves a downward client connection by name.
+// Returns nil if the connection doesn't exist or if the connection map is not initialized.
+func (s *PlatformServiceBase) GetDownwardClientConn(name string) *grpc.ClientConn {
+	if s.downwardClientConns == nil {
+		return nil
+	}
+	return s.downwardClientConns[name]
 }
 
 // IsAllClientConnected check all client connected

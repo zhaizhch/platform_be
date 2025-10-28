@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	interapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	commonerrors "gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/retryhandler"
@@ -328,210 +329,6 @@ func validateRevisionNameUniqueness(
 	return nil
 }
 
-// handleImportMethod 处理不同的模型导入方法
-// 根据用户选择的导入方式，执行相应的处理逻辑
-//
-// 支持的导入方法:
-// 1. Download: 从外部平台（HuggingFace、ModelScope等）下载模型
-// 2. ManualUpload: 从本地路径手动复制模型文件到平台存储目录
-// 3. SaveAs: 将现有模型另存为新版本
-//
-// 处理流程:
-// - Download: 启动异步下载任务，更新下载状态
-// - ManualUpload: 对接工单系统，发起工单
-// - SaveAs: 验证本地文件路径，复制文件到平台管理目录
-//
-// 参数:
-//   - req: 创建模型请求，包含导入方法和相关参数
-//
-// 返回:
-//   - error: 处理失败时的错误信息
-func (b *modelBusiness) handleImportMethod(req *api.CreateModelRequest) error {
-	// 根据用户选择的导入方法执行相应的处理逻辑
-	switch req.RevisionInfo.ImportMethod {
-	case types.ImportMethodDownload:
-		// Download: 启动异步下载任务，更新下载状态
-		return b.handleDownloadMethod(req)
-	case types.ImportMethodManualUpload:
-		// ManualUpload: 对接工单系统，发起工单
-		return b.handleManualUploadMethod(req)
-	case types.ImportMethodSaveAs:
-		// SaveAs: 验证本地文件路径，复制文件到平台管理目录
-		return b.handleSaveAsMethod(req)
-	default:
-		// 不支持的导入方法
-		return commonerrors.NewRPCErrorf(
-			codes.InvalidArguments,
-			"unsupported import method: %v",
-			req.RevisionInfo.ImportMethod,
-		)
-	}
-}
-
-// handleDownloadMethod 处理从外部平台下载模型的导入方法
-// 当用户选择从HuggingFace、ModelScope等平台下载模型时调用此方法
-//
-// 处理流程:
-// 1. 解析下载源信息（平台、模型名称、版本等）
-// 2. 验证下载参数的有效性
-// 3. 启动异步下载任务
-// 4. 更新版本源状态为"Downloading"
-// 5. 返回成功，实际下载在后台进行
-//
-// 下载任务包括:
-// - 从外部平台获取模型文件列表
-// - 下载模型文件到本地存储目录
-// - 验证文件完整性
-// - 更新下载状态和存储路径
-//
-// 参数:
-//   - req: 创建模型请求，包含下载源信息
-//
-// 返回:
-//   - error: 启动下载任务失败时的错误信息
-//
-// 注意:
-// - 此方法只负责启动下载任务，不等待下载完成
-// - 下载进度和状态通过版本源实体的Status字段跟踪
-// - 下载完成后会异步更新Status为"Available"
-func (b *modelBusiness) handleDownloadMethod(req *api.CreateModelRequest) error {
-	// 验证下载源信息的完整性
-	if req.ModelInfo.SourceWebsite != "" || req.ModelInfo.SourceModelID != "" {
-		// 注意：版本源实体已在 createRevisionEntity -> createRevisionSource 中创建并持久化
-		// 此处只需要获取source id，不需要重复创建 sourceEntity
-
-		// TODO: 实现实际的下载逻辑
-		// 1. 根据SourceWebsite选择对应的下载适配器（HuggingFace、ModelScope等）
-		// 2. 验证模型访问权限和可用性
-		// 3. 创建下载任务并提交到异步任务队列
-		// 4. 启动文件下载流程
-		// 5. 设置下载进度回调和完成通知
-		return nil
-	}
-
-	// 下载任务已启动，返回成功
-	// 实际下载过程在后台异步进行，不阻塞当前请求
-	return nil
-}
-
-// handleManualUploadMethod 处理手动复制导入方法
-// ManualUpload: 对接工单系统，发起工单
-// 参数:
-//   - req: 创建模型请求，包含模型和版本信息
-//
-// 返回:
-//   - error: 处理失败时的错误信息
-func (b *modelBusiness) handleManualUploadMethod(req *api.CreateModelRequest) error {
-	// 1. 验证请求参数
-	if req == nil || req.RevisionInfo == nil {
-		return commonerrors.NewRPCErrorf(
-			codes.InvalidArguments,
-			"request or revision info is nil",
-		)
-	}
-
-	// 验证Manual upload时upload_estimated_size字段必须存在且格式正确
-	if req.RevisionInfo.UploadEstimatedSize == nil {
-		return commonerrors.NewRPCErrorf(
-			codes.InvalidArguments,
-			"upload_estimated_size is required for manual upload",
-		)
-	}
-
-	if *req.RevisionInfo.UploadEstimatedSize <= 0 {
-		return commonerrors.NewRPCErrorf(
-			codes.InvalidArguments,
-			"upload_estimated_size must be greater than 0, got: %d",
-			*req.RevisionInfo.UploadEstimatedSize,
-		)
-	}
-
-	// TODO: 实现手动复制方法的处理逻辑
-	// 2. 对接工单系统，创建工单
-	// 3. 设置工单状态
-	// 4. 记录工单信息到数据库
-	return nil
-}
-
-// handleSaveAsMethod 处理另存为导入方法
-// SaveAs: 验证参数并调用worker执行文件复制操作
-//
-// API Server职责：
-// 1. 参数验证：验证SaveAsStoragePath格式和安全性
-// 2. 调用Worker：将文件复制任务委托给worker处理
-// 3. 状态管理：更新任务状态为处理中
-//
-// Worker职责（由worker服务处理）：
-// 1. 源路径存在性验证：检查源路径是否存在且可访问
-// 2. 目标路径准备：确保目标存储目录存在
-// 3. 文件复制操作：将源文件复制到目标路径
-// 4. 文件完整性验证：验证复制后的文件完整性
-//
-// 支持的源路径格式：
-// - Local Path: /data/models/existing-model
-// - HostPath: hostpath:///data/models:existing-model
-// - PVC Path: pvc://model-storage:existing-model
-//
-// 参数:
-//   - req: 创建模型请求，包含模型和版本信息
-//
-// 返回:
-//   - error: 处理失败时的错误信息
-func (b *modelBusiness) handleSaveAsMethod(req *api.CreateModelRequest) error {
-	// 步骤1：参数验证
-	if req == nil || req.RevisionInfo == nil {
-		return commonerrors.NewRPCErrorf(
-			codes.InvalidArguments,
-			"invalid request: revision info is required for save-as method",
-		)
-	}
-
-	sourcePath := req.RevisionInfo.SaveAsStoragePath
-	if sourcePath == "" {
-		return commonerrors.NewRPCErrorf(
-			codes.InvalidArguments,
-			"saveas_storage_path is required for save-as import method",
-		)
-	}
-
-	// 步骤2：路径格式验证
-	// 使用API层的路径验证工具进行严格验证
-	pathValidationResult := api.ValidatePathWithRegex(sourcePath)
-	if !pathValidationResult.IsValid {
-		return commonerrors.NewRPCErrorf(
-			codes.InvalidArguments,
-			"invalid saveas_storage_path format: %s",
-			pathValidationResult.ErrorMsg,
-		)
-	}
-
-	// 步骤3：验证路径类型是否支持
-	switch pathValidationResult.PathType {
-	case api.PathTypeLocal, api.PathTypeHostPath, api.PathTypePVC:
-		// 支持的路径类型，继续处理
-	default:
-		return commonerrors.NewRPCErrorf(
-			codes.InvalidArguments,
-			"unsupported path type for save-as operation: %s",
-			api.GetPathTypeString(pathValidationResult.PathType),
-		)
-	}
-
-	// 步骤4：调用Worker处理文件复制任务
-	// TODO: 实现worker调用逻辑
-	// 这里应该调用worker服务来执行实际的文件复制操作
-	// 例如：b.workerClient.CopyModelFiles(ctx, sourcePath, targetPath)
-
-	// 暂时返回成功，实际的文件操作由worker处理
-	trace.GetLogger(context.Background()).Infof(
-		"Save-as task queued for processing: source=%s, type=%s",
-		sourcePath,
-		api.GetPathTypeString(pathValidationResult.PathType),
-	)
-
-	return nil
-}
-
 // ============================================================================
 // 数据处理工具函数
 // ============================================================================
@@ -806,7 +603,7 @@ func (b *modelBusiness) batchGetUserNames(
 }
 
 // batchGetOrgUnitNames 批量获取组织和项目名称
-// 通过ProjectManager的GetOrgUnitsWithIDs接口批量获取组织和项目名称
+// 通过ProjectManager的BatchGetOrgUnitNames接口批量获取组织和项目名称
 //
 // 参数:
 //   - ctx: 上下文
@@ -817,71 +614,12 @@ func (b *modelBusiness) batchGetUserNames(
 //   - map[string]string: 组织ID到组织名称的映射
 //   - map[string]string: 项目ID到项目名称的映射
 //   - error: 批量查询过程中的错误
-//
-//nolint:unparam // TODO: 未来调用外部接口会返回有意义的error
 func (b *modelBusiness) batchGetOrgUnitNames(
 	ctx context.Context,
 	orgIDs, projectIDs map[string]bool,
 ) (orgNames map[string]string, projectNames map[string]string, err error) {
-	_ = ctx // 标记未使用的参数
-
-	orgNames = make(map[string]string)
-	projectNames = make(map[string]string)
-
-	if len(orgIDs) == 0 && len(projectIDs) == 0 {
-		return orgNames, projectNames, nil
-	}
-
-	// TODO: 调用ProjectManager的GetOrgUnitsWithIDs接口
-	// 根据project.go中的GetOrgUnitsWithIDs函数，可以批量查询组织和项目信息
-	// 示例代码:
-	// import "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
-	// import "gitlab.bjuci.io/platform-be/internal/common/types"
-	//
-	// var orgUnits []*internalapi.OrgUnit
-	// for orgID := range orgIDs {
-	//     uuid, err := types.ParseUUID(orgID)
-	//     if err != nil {
-	//         continue
-	//     }
-	//     orgUnits = append(orgUnits, &internalapi.OrgUnit{
-	//         Type: "organization",
-	//         ID:   uuid,
-	//     })
-	// }
-	// for projectID := range projectIDs {
-	//     uuid, err := types.ParseUUID(projectID)
-	//     if err != nil {
-	//         continue
-	//     }
-	//     orgUnits = append(orgUnits, &internalapi.OrgUnit{
-	//         Type: "project",
-	//         ID:   uuid,
-	//     })
-	// }
-	//
-	// orgUnitMap, badIDs, err := internalapi.GetOrgUnitsWithIDs(b.db, orgUnits, false)
-	// if err != nil {
-	//     return nil, nil, err
-	// }
-	//
-	// for id, orgUnit := range orgUnitMap {
-	//     if orgUnit.Type == "organization" {
-	//         orgNames[id] = orgUnit.Name
-	//     } else if orgUnit.Type == "project" {
-	//         projectNames[id] = orgUnit.Name
-	//     }
-	// }
-
-	// 临时实现：使用模拟数据
-	for id := range orgIDs {
-		orgNames[id] = fmt.Sprintf("Org-%s", id[:8])
-	}
-	for id := range projectIDs {
-		projectNames[id] = fmt.Sprintf("Project-%s", id[:8])
-	}
-
-	return orgNames, projectNames, nil
+	// 直接调用ProjectManager客户端的BatchGetOrgUnitNames方法
+	return b.projectClient.BatchGetOrgUnitNames(ctx, orgIDs, projectIDs)
 }
 
 // ============================================================================
@@ -890,7 +628,7 @@ func (b *modelBusiness) batchGetOrgUnitNames(
 
 // BuildModelMountPath 构建模型逻辑挂载路径
 // 根据不同的共享级别生成对应的路径格式
-// 路径格式: <mount_point>/model_targets/0/organization_id/project_id/user_id/target_model_id/target_version_id
+// 路径格式: <mount_point>/model_targets/cluster_id/organization_id/project_id/user_id/target_model_id/target_version_id
 func BuildModelMountPath(
 	organizationID, projectID *types.UUID,
 	userID *int64,
@@ -1196,6 +934,117 @@ func isInternalServerError(err error) bool {
 	return strings.Contains(errMsg, "500") ||
 		strings.Contains(errMsg, "Internal Server Error") ||
 		strings.Contains(errMsg, "internal server error")
+}
+
+// ============================================================================
+// 配额管理工具函数
+// ============================================================================
+
+// getQuotaOwnerInfoByRevisionID 根据版本ID获取配额管理的拥有者信息
+// 这是一个工具函数，用于确定配额管理中的拥有者类型和ID
+//
+// 参数:
+//   - ctx: 上下文
+//   - modelRepo: 模型仓库接口
+//   - revisionRepo: 版本仓库接口
+//   - db: 数据库连接
+//   - revisionID: 版本ID
+//
+// 返回:
+//   - types.OwnerType: 拥有者类型
+//   - string: 拥有者ID
+//   - string: 项目ID（对于用户级模型）
+//   - error: 查询失败时的错误信息
+func getQuotaOwnerInfoByRevisionID(
+	ctx context.Context,
+	modelRepo repo.ModelRepo,
+	revisionRepo repo.ModelRevisionRepo,
+	db *gorm.DB,
+	revisionID types.UUID,
+) (types.OwnerType, string, string, error) {
+	// 根据版本ID查询版本信息
+	revisionEntity, err := revisionRepo.GetModelRevisionByID(ctx, db, &revisionID)
+	if err != nil {
+		return types.OwnerTypePlatform, "", "", fmt.Errorf("failed to get revision by ID: %w", err)
+	}
+
+	// 根据版本信息查询对应的模型信息
+	modelEntity, err := modelRepo.GetModelByID(ctx, db, &revisionEntity.ModelID)
+	if err != nil {
+		return types.OwnerTypePlatform, "", "", fmt.Errorf("failed to get model by ID: %w", err)
+	}
+
+	// 直接调用 getQuotaOwnerInfoFromModelEntity 函数
+	return getQuotaOwnerInfoFromModelEntity(modelEntity)
+}
+
+// getQuotaOwnerInfoFromModelEntity 根据模型实体确定配额管理的拥有者信息
+// 这是一个优化版本，避免重复查询数据库
+//
+// 参数:
+//   - modelEntity: 模型实体
+//
+// 返回:
+//   - ownerType: 拥有者类型
+//   - ownerID: 拥有者ID字符串
+//   - projectID: 项目ID字符串（用于用户级模型）
+//   - error: 查询失败时的错误信息
+func getQuotaOwnerInfoFromModelEntity(
+	modelEntity *domain.ModelEntity,
+) (types.OwnerType, string, string, error) {
+	if modelEntity == nil {
+		return types.OwnerTypePlatform, "", "", fmt.Errorf("model entity is nil")
+	}
+
+	ownerType := types.OwnerType(modelEntity.OwnerType)
+
+	switch ownerType {
+	case types.OwnerTypePlatform:
+		// 平台级：使用平台ID
+		return ownerType, interapi.GetPlatformID().String(), "", nil
+	case types.OwnerTypeOrganization:
+		// 组织级：使用组织ID
+		if modelEntity.OrganizationID != nil {
+			return ownerType, modelEntity.OrganizationID.String(), "", nil
+		}
+		// 如果没有组织ID，报错而不是降级
+		return types.OwnerTypePlatform, "", "", commonerrors.NewRPCErrorf(
+			codes.ModelRepoFailOnDBOperations,
+			"organization model missing organization ID",
+		)
+	case types.OwnerTypeProject:
+		// 项目级：使用项目ID
+		if modelEntity.ProjectID != nil {
+			return ownerType, modelEntity.ProjectID.String(), "", nil
+		}
+		// 如果没有项目ID，报错而不是降级
+		return types.OwnerTypePlatform, "", "", commonerrors.NewRPCErrorf(
+			codes.ModelRepoFailOnDBOperations,
+			"project model missing project ID",
+		)
+	case types.OwnerTypeUser:
+		// 用户级：使用用户ID和项目ID
+		if modelEntity.OwnerID == nil {
+			return ownerType, "", "", commonerrors.NewRPCErrorf(
+				codes.ModelRepoFailOnDBOperations,
+				"user model missing user ID",
+			)
+		}
+		if modelEntity.ProjectID == nil {
+			return ownerType, "", "", commonerrors.NewRPCErrorf(
+				codes.ModelRepoFailOnDBOperations,
+				"user model missing project ID",
+			)
+		}
+		return ownerType, fmt.Sprintf("%d", *modelEntity.OwnerID), modelEntity.ProjectID.String(), nil
+	default:
+		// 未知类型，报错
+		return types.OwnerTypePlatform, "", "", commonerrors.NewRPCErrorf(
+			codes.ModelRepoFailOnDBOperations,
+			"unsupported owner type: %v",
+			ownerType,
+		)
+	}
 }
 
 // ============================================================================
