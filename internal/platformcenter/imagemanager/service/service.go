@@ -433,9 +433,14 @@ func (h *Service) ShareImage(
 	// 构造新镜像对象
 	newImage := buildSharedImage(ctx, originImage, name, tag, newRepoName, req, h.iamClient)
 
+	if err := h.reserveSharedImageQuota(ctx, req.Header, newImage, logger); err != nil {
+		return nil, err
+	}
+
 	// 创建镜像和操作记录
 	image, operationID, err := h.internalService.CreateImageFromShare(newImage, newLabels, originID)
 	if err != nil {
+		h.releaseSharedImageQuotaAsync(req.Header, header, newImage, logger)
 		if localerrors.IsUniqueConstraintViolation(err) {
 			return nil, localerrors.NewRPCError(
 				codes.ImageAlreadyExists,
@@ -509,7 +514,9 @@ func (h *Service) GetImage(
 	}
 
 	imageOwnerTypeStr := utils.ToProtoOwnerType(image.OwnerType)
-	if imageOwnerTypeStr != utils.ToProtoOwnerType(types.OwnerTypePlatform) { // 平台镜像（包括内置镜像及平台共享镜像）无需鉴权
+	if imageOwnerTypeStr != utils.ToProtoOwnerType(
+		types.OwnerTypePlatform,
+	) { // 平台镜像（包括内置镜像及平台共享镜像）无需鉴权
 		err := h.ensureVisibility(ctx, image, header.userID, inManagementMode)
 		if err != nil {
 			logger.Errorf("failed to ensure visibility: %v", err)
@@ -663,7 +670,11 @@ func (h *Service) GetStatistics(
 
 	ownerIDs := newOwnerIDSet(header.userID)
 
-	orgUnitIDNameMap, err := h.fetchAccessibleOrgUnits(req.TargetType, header.userID, inManagementMode)
+	orgUnitIDNameMap, err := h.fetchAccessibleOrgUnits(
+		req.TargetType,
+		header.userID,
+		inManagementMode,
+	)
 	if err != nil {
 		logger.Errorf("failed to fetch accessible org units: %v", err)
 		return nil, err
@@ -1081,7 +1092,10 @@ func (h *Service) prepareSourceImage(
 
 	if h.registryClient == nil {
 		logger.Error("registry client is not initialized")
-		return 0, localerrors.NewRPCError(codes.ImageOperationFailed, "registry client is not initialized")
+		return 0, localerrors.NewRPCError(
+			codes.ImageOperationFailed,
+			"registry client is not initialized",
+		)
 	}
 
 	imageSize, err := h.registryClient.GetImageSize(sourceFQIN)
@@ -1094,7 +1108,10 @@ func (h *Service) prepareSourceImage(
 	}
 	if imageSize < 0 {
 		logger.Errorf("registry returned negative image size for %s: %d", sourceFQIN, imageSize)
-		return 0, localerrors.NewRPCError(codes.ImageOperationFailed, "invalid image size returned by registry")
+		return 0, localerrors.NewRPCError(
+			codes.ImageOperationFailed,
+			"invalid image size returned by registry",
+		)
 	}
 
 	return imageSize, nil
@@ -1128,7 +1145,10 @@ func (h *Service) reserveImageQuota(
 ) error {
 	if h.quotaClient == nil {
 		logger.Error("quota client is not initialized")
-		return localerrors.NewRPCError(codes.ImageOperationFailed, "quota client is not initialized")
+		return localerrors.NewRPCError(
+			codes.ImageOperationFailed,
+			"quota client is not initialized",
+		)
 	}
 
 	quotaReq := &qmpb.StorageQuotaUsageRequest{
@@ -1162,7 +1182,10 @@ func (h *Service) reserveImageQuota(
 	items := quotaResp.GetItems()
 	if len(items) == 0 {
 		logger.Error("quota manager returned empty result for storage quota usage")
-		return localerrors.NewRPCError(codes.ImageOperationFailed, "quota manager returned empty response")
+		return localerrors.NewRPCError(
+			codes.ImageOperationFailed,
+			"quota manager returned empty response",
+		)
 	}
 	if result := items[0]; !result.GetPass() {
 		message := result.GetMessage()
@@ -1170,6 +1193,97 @@ func (h *Service) reserveImageQuota(
 			message = "storage quota usage rejected"
 		}
 		logger.Errorf("storage quota usage rejected: %s", message)
+		return localerrors.NewRPCError(codes.QuotaNotEnough, message)
+	}
+
+	return nil
+}
+
+// reserveSharedImageQuota 更新共享镜像目标范围的存储配额使用
+// 仅支持项目、组织或平台范围的镜像分享
+//
+// 参数:
+// - ctx: 请求上下文
+// - reqHeader: gRPC 请求头，用于复制链路上下文
+// - image: 目标共享镜像实体
+// - logger: 日志记录器
+//
+// 返回值:
+// - error: 配额扣减失败或请求参数非法时返回错误
+//
+// 处理流程:
+// 1. 校验输入参数与Quota客户端
+// 2. 解析目标配额实体并构造配额请求
+// 3. 调用配额服务扣减存储使用量
+// 4. 校验返回结果并处理配额不足场景
+func (h *Service) reserveSharedImageQuota(
+	ctx context.Context,
+	reqHeader *pbcommon.Header,
+	image *models.Image,
+	logger *zap.SugaredLogger,
+) error {
+	entityID, ownerType, err := resolveSharedQuotaEntity(image)
+	if err != nil {
+		logger.Errorf(
+			"failed to resolve quota entity for shared image %s: %v",
+			image.ID.String(),
+			err,
+		)
+		return err
+	}
+
+	usage := &pbcommon.StorageQuotaUsage{
+		EntityOrUserInfo: &pbcommon.StorageQuotaUsage_EntityId{EntityId: entityID},
+		AssetType:        "image",
+		AssetId:          image.ID.String(),
+		UsageBytes:       image.Size,
+		Enforce:          false,
+		Precheck:         false,
+	}
+
+	quotaReq := &qmpb.StorageQuotaUsageRequest{
+		Header:                reqHeader,
+		StorageQuotaUsageList: []*pbcommon.StorageQuotaUsage{usage},
+	}
+
+	quotaResp, callErr := h.quotaClient.PutStorageQuotaUsage(ctx, quotaReq)
+	if callErr != nil {
+		logger.Errorf(
+			"failed to update storage quota usage for shared image %s (%s %s): %v",
+			image.ID.String(),
+			utils.ToProtoOwnerType(ownerType),
+			entityID,
+			callErr,
+		)
+		return localerrors.NewRPCError(
+			codes.ImageOperationFailed,
+			fmt.Sprintf("failed to update storage quota usage: %v", callErr),
+		)
+	}
+
+	items := quotaResp.GetItems()
+	if len(items) == 0 {
+		logger.Errorf(
+			"quota manager returned empty response for shared image %s",
+			image.ID.String(),
+		)
+		return localerrors.NewRPCError(
+			codes.ImageOperationFailed,
+			"quota manager returned empty response",
+		)
+	}
+	if result := items[0]; !result.GetPass() {
+		message := result.GetMessage()
+		if message == "" {
+			message = "storage quota usage rejected"
+		}
+		logger.Errorf(
+			"storage quota usage rejected for shared image %s (%s %s): %s",
+			image.ID.String(),
+			utils.ToProtoOwnerType(ownerType),
+			entityID,
+			message,
+		)
 		return localerrors.NewRPCError(codes.QuotaNotEnough, message)
 	}
 
@@ -1197,21 +1311,33 @@ func (h *Service) releaseImageQuotaAsync(
 	logger *zap.SugaredLogger,
 ) {
 	if h.quotaClient == nil {
-		logger.Warnf("skip releasing storage quota for image %s: quota client is uninitialized", imageID.String())
+		logger.Warnf(
+			"skip releasing storage quota for image %s: quota client is uninitialized",
+			imageID.String(),
+		)
 		return
 	}
 	if reqHeader == nil {
-		logger.Warnf("skip releasing storage quota for image %s: request header is nil", imageID.String())
+		logger.Warnf(
+			"skip releasing storage quota for image %s: request header is nil",
+			imageID.String(),
+		)
 		return
 	}
 	if header.userID == 0 || header.projectID.IsEmpty() {
-		logger.Warnf("skip releasing storage quota for image %s: incomplete header context", imageID.String())
+		logger.Warnf(
+			"skip releasing storage quota for image %s: incomplete header context",
+			imageID.String(),
+		)
 		return
 	}
 
 	releaseHeader, ok := pbproto.Clone(reqHeader).(*pbcommon.Header)
 	if !ok {
-		logger.Warnf("skip releasing storage quota for image %s: failed to clone header", imageID.String())
+		logger.Warnf(
+			"skip releasing storage quota for image %s: failed to clone header",
+			imageID.String(),
+		)
 		return
 	}
 	types.FillHeader(releaseHeader)
@@ -1248,6 +1374,84 @@ func (h *Service) releaseImageQuotaAsync(
 			)
 		}
 		return err
+	},
+		retryhandler.Attempts(3),
+		retryhandler.Type(retryhandler.StorageRetryType),
+		retryhandler.Key(retryKey),
+	))
+}
+
+// releaseSharedImageQuotaAsync 异步归还共享镜像配额
+// 当分享流程失败时触发归还，避免占用目标范围的配额
+//
+// 参数:
+// - reqHeader: 请求头，用于传递链路上下文
+// - header: 请求头快照，用于回填追踪信息
+// - image: 待归还配额的镜像实体
+// - logger: 日志记录器
+//
+// 返回值:
+// - 无
+//
+// 处理流程:
+// 1. 校验输入参数并解析目标配额实体
+// 2. 克隆请求头并构建归还配额请求
+// 3. 通过重试器异步调用配额服务释放使用量
+func (h *Service) releaseSharedImageQuotaAsync(
+	reqHeader *pbcommon.Header,
+	header headerSnapshot,
+	image *models.Image,
+	logger *zap.SugaredLogger,
+) {
+	entityID, ownerType, err := resolveSharedQuotaEntity(image)
+	if err != nil {
+		logger.Warnf(
+			"skip releasing shared image quota for image %s: %v",
+			image.ID.String(),
+			err,
+		)
+		return
+	}
+
+	releaseHeader, ok := pbproto.Clone(reqHeader).(*pbcommon.Header)
+	if !ok {
+		logger.Warnf(
+			"skip releasing shared image quota for image %s: failed to clone header",
+			image.ID.String(),
+		)
+		return
+	}
+	types.FillHeader(releaseHeader)
+
+	releaseReq := &qmpb.StorageQuotaUsageRequest{
+		Header: releaseHeader,
+		StorageQuotaUsageList: []*pbcommon.StorageQuotaUsage{
+			{
+				EntityOrUserInfo: &pbcommon.StorageQuotaUsage_EntityId{EntityId: entityID},
+				AssetType:        "image",
+				AssetId:          image.ID.String(),
+				UsageBytes:       0,
+				Enforce:          true,
+				Precheck:         false,
+			},
+		},
+	}
+
+	retryKey := fmt.Sprintf("image-share-quota-release-%s", image.ID.String())
+
+	retryhandler.AddReq(retryhandler.Apply(func() error {
+		releaseCtx := trace.SetTraceInfo(context.Background(), header.traceID, header.userID)
+		_, callErr := h.quotaClient.PutStorageQuotaUsage(releaseCtx, releaseReq)
+		if callErr != nil {
+			trace.GetLogger(releaseCtx).Errorf(
+				"failed to release shared image quota for image %s (%s %s): %v",
+				image.ID.String(),
+				utils.ToProtoOwnerType(ownerType),
+				entityID,
+				callErr,
+			)
+		}
+		return callErr
 	},
 		retryhandler.Attempts(3),
 		retryhandler.Type(retryhandler.StorageRetryType),
@@ -1332,7 +1536,14 @@ func (h *Service) enqueueShareMessage(
 
 	retryhandler.AddReq(retryhandler.Apply(func() error {
 		retryCtx := trace.SetTraceInfo(context.Background(), shareTraceID, userID)
-		err := h.publishShareMessage(retryCtx, originImage, newImage, originID, operationID, shareTraceID)
+		err := h.publishShareMessage(
+			retryCtx,
+			originImage,
+			newImage,
+			originID,
+			operationID,
+			shareTraceID,
+		)
 		if err != nil {
 			trace.GetLogger(retryCtx).Errorf(
 				"failed to publish share message for new image %s: %v",
@@ -1663,7 +1874,12 @@ func buildImageLabels(pbLabels []*proto.ImageLabel) []*models.ImageLabel {
 // 1. 尝试从上下文提取 trace 信息
 // 2. 若存在 trace ID 则追加到键值对中
 // 3. 输出 Info 级别日志
-func infoWithTrace(ctx context.Context, logger *zap.SugaredLogger, msg string, keyValues ...interface{}) {
+func infoWithTrace(
+	ctx context.Context,
+	logger *zap.SugaredLogger,
+	msg string,
+	keyValues ...interface{},
+) {
 	if info, ok := trace.GetTraceInfo(ctx); ok && info.ID != "" {
 		keyValues = append(keyValues, "trace_id", info.ID)
 	}
@@ -1686,7 +1902,12 @@ func infoWithTrace(ctx context.Context, logger *zap.SugaredLogger, msg string, k
 // 1. 从上下文读取 trace 信息
 // 2. 若存在 trace ID 则追加到键值对
 // 3. 输出调试级日志
-func debugWithTrace(ctx context.Context, logger *zap.SugaredLogger, msg string, keyValues ...interface{}) {
+func debugWithTrace(
+	ctx context.Context,
+	logger *zap.SugaredLogger,
+	msg string,
+	keyValues ...interface{},
+) {
 	if info, ok := trace.GetTraceInfo(ctx); ok && info.ID != "" {
 		keyValues = append(keyValues, "trace_id", info.ID)
 	}
@@ -2676,6 +2897,61 @@ func mergeLabels(
 		newLabels = append(newLabels, &models.ImageLabel{Key: k, Value: v})
 	}
 	return newLabels
+}
+
+// resolveSharedQuotaEntity 解析共享镜像对应的配额实体信息
+// 为项目、组织或平台镜像提供对应的实体 ID
+//
+// 参数:
+// - image: 共享镜像实体
+//
+// 返回值:
+// - string: 配额实体ID
+// - types.OwnerType: 配额实体所属类型
+// - error: 参数缺失或不支持的 ownerType 时返回错误
+//
+// 处理流程:
+// 1. 断言镜像实体存在
+// 2. 按归属类型提取项目、组织或平台ID
+// 3. 返回实体ID和类型，若不支持则返回错误
+func resolveSharedQuotaEntity(image *models.Image) (string, types.OwnerType, error) {
+	if image == nil {
+		return "", types.OwnerType(
+				0,
+			), localerrors.NewRPCError(
+				codes.InvalidArguments,
+				"image is required",
+			)
+	}
+
+	switch image.OwnerType {
+	case types.OwnerTypeProject:
+		if image.ProjectID == nil || image.ProjectID.IsEmpty() {
+			return "", types.OwnerTypeProject,
+				localerrors.NewRPCError(
+					codes.ImageOperationFailed,
+					"project ID is required for shared image quota",
+				)
+		}
+		return image.ProjectID.String(), types.OwnerTypeProject, nil
+	case types.OwnerTypeOrganization:
+		if image.OrganizationID == nil || image.OrganizationID.IsEmpty() {
+			return "", types.OwnerTypeOrganization,
+				localerrors.NewRPCError(
+					codes.ImageOperationFailed,
+					"organization ID is required for shared image quota",
+				)
+		}
+		return image.OrganizationID.String(), types.OwnerTypeOrganization, nil
+	case types.OwnerTypePlatform:
+		return api.GetPlatformID().String(), types.OwnerTypePlatform, nil
+	default:
+		return "", image.OwnerType,
+			localerrors.NewRPCError(
+				codes.InvalidArguments,
+				"unsupported owner type for shared image quota",
+			)
+	}
 }
 
 // buildSharedImage 基于原镜像生成分享目标镜像
