@@ -14,7 +14,6 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/auth"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/job"
 	pathutils "gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/pathutils"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/repo"
 	projectAPI "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
@@ -109,29 +108,10 @@ func (pm *preprocessJobManager) CreatePreprocessJobWithVersion(
 		logger.Errorf("Failed to build K8s job for preprocess job %s: %v", preprocessJobID, buildErr)
 		return nil, NewErrInternal(fmt.Errorf("failed to build K8s job: %w", buildErr))
 	}
+	_ = jobItem
 
 	// 生成新的版本ID
 	newVersionID := types.NewUUID()
-
-	// 3. Call JobManager to create the preprocess job
-	jobCtxForClient := job.PreprocessJobContext{
-		OrgID:             req.OrgID,
-		ProjID:            req.ProjID,
-		UserID:            req.UserID,
-		OriginalDatasetID: req.OriginalDatasetID,
-		OriginalVersionID: req.OriginalVersionID,
-		ComputingQuota:    req.ComputingQuota,
-		QueueID:           req.QueueID,
-		PreprocessJobID:   preprocessJobID,
-		SizeBytes:         req.SizeBytes,
-		NewVersionID:      newVersionID,
-	}
-
-	resp, err := job.CreatePreprocessJob(ctx, header, jobCtxForClient, jobItem, pm.jobClient)
-	if err != nil {
-		logger.Errorf("Failed to create preprocess job via JobManager: %v", err)
-		return nil, err
-	}
 
 	// 4. 在同一个事务中创建新版本和预处理任务
 	ctxt := &PreprocessJobCreationContext{
@@ -153,6 +133,9 @@ func (pm *preprocessJobManager) CreatePreprocessJobWithVersion(
 		return nil, err
 	}
 
+	// TODO: wy 实际实现中应该调用JM服务
+	logger.Infof("Fake calling JM for preprocess job %s", preprocessJobID)
+
 	// 5. 更新预处理任务状态为Pending
 	if err := pm.updateJobStatusToPending(ctx, preprocessJobID); err != nil {
 		logger.Errorf("Failed to update preprocess job status to pending: %v", err)
@@ -165,8 +148,8 @@ func (pm *preprocessJobManager) CreatePreprocessJobWithVersion(
 		VersionID: newVersionID,
 	}
 
-	logger.Infof("Successfully created preprocess job %s for new version %s, JobManager job ID: %s",
-		preprocessJobID, newVersionID, resp.GetId())
+	logger.Infof("Successfully created preprocess job %s for new version %s",
+		preprocessJobID, newVersionID)
 	return result, nil
 }
 

@@ -7,12 +7,12 @@ import (
 	platformapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
+	"gitlab.bjuci.io/platform-be/internal/common/offlinejob"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/business"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/auth"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/qmclient"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
 
@@ -69,7 +69,7 @@ func (s *DatasetManagerService) checkJobQuota(
 	quotaItems := []*pbcommon.ComputingQuotaItem{request.ComputingQuota}
 
 	// Call PreCheckJobQuota to verify quota availability
-	quotaResp, err := qmclient.PreCheckJobQuota(ctx, request.Header, request.QueueId, quotaItems, s.quotaClient)
+	quotaResp, err := offlinejob.PreCheckQuota(ctx, request.Header, request.QueueId, request.ComputingQuota.Priority, quotaItems, s.quotaClient)
 	if err != nil {
 		logger.Errorf("Failed to check job quota: %v", err)
 		return errors.NewRPCErrorf(codes.PreprocessJobExternalServiceError, "failed to check job quota: %v", err)
@@ -101,7 +101,7 @@ func (s *DatasetManagerService) buildPreprocessJobRequest(
 		// Extracted fields from Request
 		VersionName:    request.VersionName,
 		ComputingQuota: request.ComputingQuota,
-		QueueID:        request.QueueId,
+		QueueID:        types.MustParseUUID(request.QueueId),
 		JobName:        request.JobName,
 		Description:    request.Description,
 		SizeBytes:      request.SizeBytes,
@@ -147,7 +147,7 @@ func (s *DatasetManagerService) CreatePreprocessJob(
 	preprocessReq := s.buildPreprocessJobRequest(userID, orgID, projID, originalDatasetID, originalVersionID, request)
 
 	// Call business layer to create preprocess job
-	result, err := s.preprocessJobManager.CreatePreprocessJobWithVersion(ctx, preprocessReq)
+	result, err := s.preprocessJobManager.CreatePreprocessJobWithVersion(ctx, request.Header, preprocessReq)
 	if err != nil {
 		logger.Errorf("Failed to create preprocess job: %v", err)
 		return nil, s.handleJobBusinessError(ctx, err)

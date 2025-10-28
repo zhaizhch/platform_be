@@ -255,20 +255,6 @@ func (s *TicketManagerService) UpdateTicket(
 		}
 	}
 
-	if isAdmin {
-		// In management mode, check if user has PermissionProcessTicket
-		if err := iam.CheckTicketProcessPermission(ctx, s.db, userID, isAdmin, false); err != nil {
-			traceLogger.Errorf("Permission check failed for ticket processing: %v", err)
-			return nil, commonerrors.NewRPCErrorf(codes.PermissionDenied, "insufficient permissions to process tickets")
-		}
-	} else {
-		// In normal mode, check if user has PermissionViewProjectMeta
-		if err := iam.CheckProjectViewPermission(ctx, s.db, userID, projectID, isAdmin, false); err != nil {
-			traceLogger.Errorf("Permission check failed for project view: %v", err)
-			return nil, commonerrors.NewRPCErrorf(codes.PermissionDenied, "insufficient permissions to view project")
-		}
-	}
-
 	// Step 5: Prepare comment
 	var comment *string
 	if request.Comment != "" {

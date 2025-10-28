@@ -95,7 +95,7 @@ func NewDatasetManagerService(
 	preprocessJobManager := business.NewPreprocessJobManager(comp.GetDB(), jobClient)
 
 	svc := &DatasetManagerService{
-		datasetManager:       business.NewDatasetManager(comp.GetDB(), versionManager),
+		datasetManager:       business.NewDatasetManager(comp.GetDB(), versionManager, quotaClient),
 		versionManager:       versionManager,
 		preprocessJobManager: preprocessJobManager,
 		db:                   db,

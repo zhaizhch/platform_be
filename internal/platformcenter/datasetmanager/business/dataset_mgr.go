@@ -18,14 +18,13 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/auth"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/job"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/qmclient"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/workerclient"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/repo"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/utils"
 	projectAPI "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
-	pbjob "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
+	qmpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
@@ -38,22 +37,18 @@ type datasetManager struct {
 	versionRepo       repo.DatasetVersionRepoInterface
 	versionSourceRepo repo.DatasetVersionSourceRepoInterface
 	versionManager    DatasetVersionManager
-	jobManagerClient  pbjob.JobManagerServiceClient
+	quotaClient       qmpb.QuotaManagerServiceClient
 }
 
 // NewDatasetManager 创建数据集管理业务实例
-func NewDatasetManager(
-	db *gorm.DB,
-	versionManager DatasetVersionManager,
-	jobManagerClient pbjob.JobManagerServiceClient,
-) DatasetManager {
+func NewDatasetManager(db *gorm.DB, versionManager DatasetVersionManager, quotaClient qmpb.QuotaManagerServiceClient) DatasetManager {
 	return &datasetManager{
 		db:                db,
 		datasetRepo:       repo.NewDatasetRepository(),
 		versionRepo:       repo.NewDatasetVersionRepository(),
 		versionSourceRepo: repo.NewDatasetVersionSourceRepository(),
 		versionManager:    versionManager,
-		jobManagerClient:  jobManagerClient,
+		quotaClient:       quotaClient,
 	}
 }
 
@@ -114,10 +109,6 @@ func (dm *datasetManager) CreateDataset(
 	// For SAVE_AS and MANUAL_UPLOAD, we need to handle the complex logic while keeping everything in one transaction
 	if version.ImportMethod == types.DatasetImportMethodSaveAs ||
 		version.ImportMethod == types.DatasetImportMethodManualUpload {
-		// Assign an ID to the dataset before calling handleComplexImportMethod
-		if dataset.ID.IsEmpty() {
-			dataset.ID = types.NewUUID()
-		}
 
 		// Handle the complex import method logic in a single transaction
 		versionID, err := dm.handleComplexImportMethod(ctx, header, dataset, version, comment)
@@ -224,15 +215,15 @@ func (dm *datasetManager) handleManualUploadImport(
 	log.Infof("Starting MANUAL_UPLOAD import workflow for dataset %s", dataset.ID.String())
 
 	// Create data directories
-	createDirResp, sourceID, _, err := dm.versionManager.CreateDataDirectories(ctx, header, dataset.ID)
+	sourceID := types.NewUUID()
+	createDirResp, err := dm.versionManager.CreateDataDirectories(ctx, header, dataset.ID, requestVersion.ID, sourceID, types.OwnerTypeUser)
 	if err != nil {
 		return nil, err
 	}
 
 	// Create version and version source in database
-	createdVersionID, version, err := dm.createManualCopyVersion(
+	version, err := dm.createManualCopyVersion(
 		ctx,
-		dataset.ID,
 		requestVersion,
 		createDirResp,
 		sourceID,
@@ -244,7 +235,7 @@ func (dm *datasetManager) handleManualUploadImport(
 	}
 
 	// Handle quota deduction
-	if err := dm.versionManager.HandleManualCopyQuota(ctx, header, version, createdVersionID); err != nil {
+	if err := dm.versionManager.HandleManualCopyQuota(ctx, header, version); err != nil {
 		dm.cleanupDBAndDirectories(
 			ctx,
 			header,
@@ -257,28 +248,26 @@ func (dm *datasetManager) handleManualUploadImport(
 	}
 
 	// Handle ticket processing
-	if err := dm.versionManager.HandleManualCopyTicket(ctx, header, version, createdVersionID, comment, createDirResp); err != nil {
+	if err := dm.versionManager.HandleManualCopyTicket(ctx, header, version, comment, createDirResp); err != nil {
 		return nil, err
 	}
 
-	log.Infof("Version %s MANUAL_UPLOAD workflow completed successfully, status: EMPTY", createdVersionID.String())
-	return &createdVersionID, nil
+	log.Infof("Version %s MANUAL_UPLOAD workflow completed successfully, status: EMPTY", requestVersion.ID.String())
+	return &requestVersion.ID, nil
 }
 
 // createManualCopyVersion creates version and version source in database for manual copy
 func (dm *datasetManager) createManualCopyVersion(
 	ctx context.Context,
-	datasetID types.UUID,
 	requestVersion *api.DatasetVersion,
 	createDirResp *workerclient.CreateDirectoryResult,
 	sourceID types.UUID,
 	dataset *api.Dataset,
-) (createdVersionID types.UUID, version *api.DatasetVersion, err error) {
+) (version *api.DatasetVersion, err error) {
 	log := trace.GetLogger(ctx)
 	targetDataPath := createDirResp.StoragePath
 
 	// Create version and versionSource in database first
-	var versionID types.UUID
 	err = dm.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := dm.datasetRepo.Create(ctx, tx, dataset); err != nil {
 			// 检查是否是唯一约束冲突错误
@@ -305,20 +294,13 @@ func (dm *datasetManager) createManualCopyVersion(
 			return NewErrInternal(fmt.Errorf("failed to create version source: %w", err))
 		}
 
-		// Create a new version record
-		newVersion := &api.DatasetVersion{
-			DatasetID:      datasetID,
-			Name:           requestVersion.Name,
-			Description:    requestVersion.Description,
-			InputSizeBytes: requestVersion.InputSizeBytes,
-			Status:         types.DatasetVersionStateInputQuotaPending,
-			ImportMethod:   requestVersion.ImportMethod,
-			StoragePath:    createDirResp.SoftLinkPath,
-			SourceID:       versionSource.ID,
-		}
+		requestVersion.DatasetID = dataset.ID
+		requestVersion.Status = types.DatasetVersionStateInputQuotaPending
+		requestVersion.StoragePath = createDirResp.SoftLinkPath
+		requestVersion.SourceID = versionSource.ID
 
 		// Create version record
-		if err := dm.versionRepo.Create(ctx, tx, newVersion); err != nil {
+		if err := dm.versionRepo.Create(ctx, tx, requestVersion); err != nil {
 			// Check for unique constraint violation
 			if errors.Is(err, gorm.ErrDuplicatedKey) {
 				log.Errorf("Unique constraint violation when creating dataset version: %v", err)
@@ -328,26 +310,15 @@ func (dm *datasetManager) createManualCopyVersion(
 			return NewErrInternal(fmt.Errorf("failed to create version: %w", err))
 		}
 
-		// Update the versionID variable with the created version's ID
-		versionID = newVersion.ID
 		return nil
 	})
 	if err != nil {
 		log.Errorf("Transaction failed: %v", err)
-		return types.UUID{}, nil, err
+		return nil, err
 	}
 
-	log.Infof("Version record created successfully: version_id=%s", versionID)
-
-	// Get the created version for further processing
-	version, err = dm.versionRepo.GetByID(ctx, dm.db, versionID)
-	if err != nil {
-		log.Errorf("Failed to get created version: %v", err)
-		return types.UUID{}, nil, NewErrInternal(fmt.Errorf("failed to get created version: %w", err))
-	}
-
-	createdVersionID = versionID
-	return createdVersionID, version, nil
+	log.Infof("Version record created successfully: version_id=%s", requestVersion.ID)
+	return requestVersion, nil
 }
 
 // handleSaveAsImport handles SAVE_AS import method workflow
@@ -426,7 +397,7 @@ func (dm *datasetManager) getSaveAsDirectorySize(
 	requestVersion *api.DatasetVersion,
 ) (*workerclient.DirectorySizeResult, error) {
 	log := trace.GetLogger(ctx)
-	dirSizeResp, err := workerclient.GetDirectorySize(ctx, header, requestVersion.SaveasStoragePath)
+	dirSizeResp, err := workerclient.GetDirectorySizeWithProvider(ctx, header, &workerclient.GetDirectorySizeRequest{StoragePath: requestVersion.SaveasStoragePath})
 	if err != nil {
 		log.Errorf("Failed to get directory size: %v", err)
 		return nil, NewErrInternal(fmt.Errorf("failed to get directory size: %w", err))
@@ -921,23 +892,13 @@ func (dm *datasetManager) DeleteDataset(
 		return err
 	}
 
-	if !force {
-		hasReference, err := dm.checkDatasetReference(ctx, header, datasetID)
-		if err != nil {
-			return NewErrInternal(fmt.Errorf("failed to check dataset reference: %w", err))
-		}
-		if hasReference {
-			return NewErrValidation("dataset_in_use", "dataset is referenced by jobs and cannot be deleted")
-		}
-	}
+	// TODO: wy force为false，调jm接口检查引用，有引用返回失败
+	// TODO: wy 检查不同importmethod的数据集版本状态，预处理任务为终态，saveas为终态，
+	// 否则目录下还有文件增加的可能，无法真正实现删除
 
 	// Get all versions for this dataset
 	versions, total, err := dm.getDatasetVersions(ctx, datasetID)
 	if err != nil {
-		return err
-	}
-
-	if err := dm.checkDatasetVersionStatuses(ctx, versions); err != nil {
 		return err
 	}
 
@@ -1015,28 +976,6 @@ func (dm *datasetManager) getDatasetVersions(
 	}
 
 	return versions, int(total), nil
-}
-
-// checkDatasetVersionStatuses checks dataset version statuses
-func (dm *datasetManager) checkDatasetVersionStatuses(
-	ctx context.Context,
-	versions []*api.DatasetVersion,
-) error {
-	_ = ctx
-	// Check each version's status
-	for _, version := range versions {
-		// For SAVE_AS import method, check if they are in final state
-		switch version.ImportMethod {
-		case types.DatasetImportMethodSaveAs:
-			// SAVE_AS tasks should be in final state
-			if !utils.IsSaveAsTaskInFinalState(version.Status) {
-				return NewErrValidation("version_status",
-					fmt.Sprintf("version %s SAVE_AS task is not in final state", version.ID.String()))
-			}
-		}
-	}
-
-	return nil
 }
 
 // categorizeVersionsByReferenceCount categorizes versions based on reference count to determine deletion strategy
@@ -1222,59 +1161,6 @@ func (dm *datasetManager) updateDatasetCountParams(
 	params.VisibleProjects = updatedVisibleProjects
 
 	return params, nil
-}
-
-// checkDatasetReference checks if a dataset is referenced by any jobs using ListJobs
-func (dm *datasetManager) checkDatasetReference(
-	ctx context.Context,
-	header *pbcommon.Header,
-	datasetID types.UUID,
-) (bool, error) {
-	logger := trace.GetLogger(ctx)
-
-	// 构造请求头
-	requestHeader := &pbcommon.Header{
-		Token: header.Token,
-		Context: &pbcommon.Context{
-			InManagementMode: header.Context.GetInManagementMode(),
-		},
-		User: header.User,
-	}
-
-	// 构造分页参数，只需要检查是否存在引用
-	paging := &pbcommon.PagingRequest{
-		Page:     1,
-		PageSize: 1,
-	}
-
-	// 构造筛选条件
-	// 使用数据集ID作为引用资源ID来检查是否有任务引用此数据集
-	refResourceID := datasetID.String()
-
-	// 调用job包中的ListJobs函数
-	resp, err := job.ListJobs(
-		ctx,
-		requestHeader,
-		paging,
-		&refResourceID,
-		nil, // refResourceVersionID设为nil
-		dm.jobManagerClient,
-	)
-	if err != nil {
-		logger.Error("Failed to list jobs when checking dataset reference",
-			"error", err,
-			"dataset_id", datasetID.String(),
-		)
-		return false, err
-	}
-
-	// 如果返回的jobs数量大于0，说明有引用
-	hasReference := len(resp.Jobs) > 0
-	if hasReference {
-		logger.Infof("Dataset %s is referenced by %d jobs", datasetID.String(), len(resp.Jobs))
-	}
-
-	return hasReference, nil
 }
 
 // updateDatasetListParams updates the params with visible organizations and projects based on scope type
@@ -1828,7 +1714,16 @@ func (dm *datasetManager) DeleteDatasetCallback(ctx context.Context, datasetID t
 		return NewErrValidation("version", fmt.Sprintf("version is in unexpected state: %s", version.Status))
 	}
 
+	// Get the dataset to determine ownership type
+	dataset, err := dm.datasetRepo.GetByID(ctx, dm.db, version.DatasetID)
+	if err != nil {
+		return fmt.Errorf("failed to get dataset: %w", err)
+	}
 	// TODO: wy 调用qm释放存储quota，失败重试，直到成功
+	if err := qmclient.DeductStorageQuota(ctx, dataset, version, 0, dm.quotaClient); err != nil {
+		logger.Errorf("Failed to release storage quota for version %s: %v", versionID, err)
+		return NewErrInternal(fmt.Errorf("failed to release storage quota: %w", err))
+	}
 
 	// soft delete the version
 	if err := dm.versionRepo.Delete(ctx, dm.db, versionID); err != nil {
@@ -1992,6 +1887,7 @@ func (dm *datasetManager) ListBriefDatasetsWithVersions(
 
 // BatchCheckDatasetPermissions checks permissions for multiple dataset versions in batch
 // It extracts dataset IDs from version IDs, retrieves the datasets, and checks permissions based on ownership type
+
 func (dm *datasetManager) BatchCheckDatasetPermissions(
 	ctx context.Context,
 	header *pbcommon.Header,

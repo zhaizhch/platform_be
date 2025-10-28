@@ -40,4 +40,11 @@ type Interface interface {
 		versionID string,
 		req *ListFilesRequest,
 	) (*ListFilesResponse, error)
+
+	// GetDirectorySize gets the size of a directory
+	GetDirectorySize(
+		ctx context.Context,
+		h *commonpb.Header,
+		req *GetDirectorySizeRequest,
+	) (*DirectorySizeResult, error)
 }
