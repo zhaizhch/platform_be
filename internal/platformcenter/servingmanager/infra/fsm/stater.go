@@ -128,6 +128,7 @@ func (s *ServingTaskStater) createStateRules() statemachine.Ruleset[commonpb.Job
 	s.addScheduledRule(&rules)
 	s.addStartingRule(&rules)
 	s.addRunningRule(&rules)
+	s.addStoppingRule(&rules)
 	s.addStoppedRule(&rules)
 	s.addSucceededRule(&rules)
 	s.addFailedRule(&rules)
@@ -160,6 +161,8 @@ func (s *ServingTaskStater) addScheduledRule(
 	rule := &statemachine.Rule[commonpb.JobState, string]{
 		Event: commonpb.JobState_SCHEDULED,
 		Originals: []string{
+			"undeployed",  // 从未部署状态开始部署
+			"deploying:1", // deploying + sending
 			"deploying:2", // deploying + pending
 		},
 		Exits: []string{
@@ -176,6 +179,8 @@ func (s *ServingTaskStater) addStartingRule(
 	rule := &statemachine.Rule[commonpb.JobState, string]{
 		Event: commonpb.JobState_STARTING,
 		Originals: []string{
+			"undeployed",  // 从未部署状态开始部署
+			"deploying:1", // deploying + sending
 			"deploying:2", // deploying + pending
 			"deploying:3", // deploying + in_progress
 		},
@@ -195,11 +200,34 @@ func (s *ServingTaskStater) addRunningRule(
 		Originals: []string{
 			"deploying:3", // deploying + in_progress
 			"deployed",    // deployed (no ongoing status)
+			"scaling:2",   // scaling + pending
 			"scaling:3",   // scaling + in_progress
 		},
 		Exits: []string{
-			"deployed", // deployed (no ongoing status)
-			"scaling",  // scaling (no ongoing status)
+			"deployed",  // deployed (no ongoing status)
+			"scaling:2", // scaling + pending
+			"scaling:3", // scaling + in_progress
+		},
+	}
+	rules.AddRule(rule)
+}
+
+// addStoppingRule 添加STOPPING规则 - 停止中
+func (s *ServingTaskStater) addStoppingRule(
+	rules *statemachine.Ruleset[commonpb.JobState, string],
+) {
+	rule := &statemachine.Rule[commonpb.JobState, string]{
+		Event: commonpb.JobState_STOPPING,
+		Originals: []string{
+			"deploying:1", // deploying + sending
+			"deploying:2", // deploying + pending
+			"deploying:3", // deploying + in_progress
+			"deployed",    // deployed (no ongoing status)
+			"scaling:2",   // scaling + pending
+			"scaling:3",   // scaling + in_progress
+		},
+		Exits: []string{
+			"stopping:3", // stopping + in_progress
 		},
 	}
 	rules.AddRule(rule)
@@ -212,13 +240,10 @@ func (s *ServingTaskStater) addStoppedRule(
 	rule := &statemachine.Rule[commonpb.JobState, string]{
 		Event: commonpb.JobState_STOPPED,
 		Originals: []string{
-			"deploying:3", // deploying + in_progress
-			"deployed",    // deployed (no ongoing status)
-			"scaling:3",   // scaling + in_progress
-			"stopping:2",  // stopping + pending
+			"stopping:3", // stopping + in_progress
 		},
 		Exits: []string{
-			"stopping:3", // stopping + in_progress
+			"stopping:3", // stopping + in_progress (保持不变)
 		},
 	}
 	rules.AddRule(rule)
@@ -260,21 +285,14 @@ func (s *ServingTaskStater) addFailedRule(
 	rules.AddRule(rule)
 }
 
-// addDeletedRule 添加DELETED规则 - 已删除 （允许所有有效状态进入）
+// addDeletedRule 添加DELETED规则 - 已删除 (从k8s删除CR会标记failed)
 func (s *ServingTaskStater) addDeletedRule(
 	rules *statemachine.Ruleset[commonpb.JobState, string],
 ) {
 	rule := &statemachine.Rule[commonpb.JobState, string]{
 		Event: commonpb.JobState_DELETED,
 		Originals: []string{
-			"deploying:1",   // deploying + sending
-			"deploying:2",   // deploying + pending
-			"deploying:3",   // deploying + in_progress
-			"deployed",      // deployed (no ongoing status)
 			"deploy_failed", // deploy_failed (no ongoing status)
-			"scaling:2",     // scaling + pending
-			"scaling:3",     // scaling + in_progress
-			"stopping:2",    // stopping + pending
 			"stopping:3",    // stopping + in_progress
 		},
 		Exits: []string{

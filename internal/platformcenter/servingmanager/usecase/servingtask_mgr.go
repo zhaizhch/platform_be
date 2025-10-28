@@ -260,11 +260,11 @@ func (s *servingTaskMgr) preCheckRuntime(ctx context.Context, task *api.ServingT
 
 	// 调用QM校验用户资源配置是否满足
 	ok, err = s.client.PreCheckQuota(ctx, header, task.Resources, task.DesiredReplicas)
-	if err != nil {
-		return api.NewErrInternal(err)
-	}
 	if !ok {
-		return api.NewErrValidation("quota", "quota check failed")
+		if errors.Is(err, api.ErrValidation) {
+			return err
+		}
+		return api.NewErrInternal(err)
 	}
 
 	// 从缓存获取加速卡型号，如果缓存没命中，从QM获取并缓存
@@ -705,9 +705,6 @@ func (s *servingTaskMgr) ScaleServingTask(ctx context.Context, header *commonpb.
 	logger := trace.GetLogger(ctx).With(zap.String("task_id", task.ID.String()))
 	logger.Infof("starting to scale serving task")
 
-	// TODO - 需要先获得job的详情，确认是否可以扩缩容 (根据job里的op)
-	// job, err := s.client.GetJob(ctx, header, &task.JobID, &task.ID)
-
 	if err := s.scaleServingTask(ctx, header, task); err != nil {
 		logger.Errorf("failed to scale serving task: %v", err)
 		return api.NewErrJMRejected(err)
@@ -735,9 +732,6 @@ func (s *servingTaskMgr) CancelScaleServingTask(
 ) error {
 	logger := trace.GetLogger(ctx).With(zap.String("task_id", task.ID.String()))
 	logger.Infof("starting to cancel serving task scaling")
-
-	// TODO - 需要先获得job的详情，确认是否可以取消扩缩容 (根据job里的op)
-	// job, err := s.client.GetJob(ctx, header, &task.JobID, &task.ID)
 
 	if err := s.scaleServingTask(ctx, header, task); err != nil {
 		logger.Errorf("failed to scale serving task: %v", err)
@@ -992,7 +986,7 @@ func (s *servingTaskMgr) updateTaskStateToScaling(
 ) error {
 	return executeInTx(ctx, s.db, func(tx *gorm.DB) error {
 		_ = cancel // TODO - 后续优化update性能时需要区分是否cancel
-		return s.updateTaskStateInTx(ctx, tx, task, api.ServingTaskStateScaling, api.ServingOngoingStatusSending, true)
+		return s.updateTaskStateInTx(ctx, tx, task, api.ServingTaskStateScaling, api.ServingOngoingStatusPending, true)
 	})
 }
 
@@ -1077,6 +1071,7 @@ func (s *servingTaskMgr) StopServingTask(ctx context.Context, header *commonpb.H
 		} else {
 			// 更新任务状态和jobId
 			existingTask.State = int32(api.ServingTaskStateStopping)
+			existingTask.OngoingStatus = int32(api.ServingOngoingStatusInProgress)
 			existingTask.Epoch++
 
 			// 保存更新 （后续优化只改动部分字段）

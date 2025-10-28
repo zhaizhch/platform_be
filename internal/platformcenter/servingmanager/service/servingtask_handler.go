@@ -485,8 +485,9 @@ func (s *Service) CancelScaleServingTask(
 		return nil, err
 	}
 
-	// 仅当任务处于 scaling 时允许取消扩缩容
-	if api.ServingTaskState(_task.State) != api.ServingTaskStateScaling {
+	// 仅当任务处于 scaling+pending 时允许取消扩缩容
+	if api.ServingTaskState(_task.State) != api.ServingTaskStateScaling ||
+		api.ServingOngoingStatus(_task.OngoingStatus) != api.ServingOngoingStatusPending {
 		// 非可取消扩缩容状态：返回前置条件失败
 		return nil, errors.NewRPCErrorf(
 			codes.ServingTaskOperateStatusConflict,

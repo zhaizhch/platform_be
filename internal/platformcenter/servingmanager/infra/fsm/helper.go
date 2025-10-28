@@ -151,13 +151,16 @@ func inferStateByJobState(
 			}
 		}
 
+	case commonpb.JobState_STOPPING:
+		newState = api.ServingTaskStateStopping
+		newOngoingStatus = api.ServingOngoingStatusInProgress
+
 	case commonpb.JobState_STOPPED:
 		newState = api.ServingTaskStateStopping
 		newOngoingStatus = api.ServingOngoingStatusInProgress
 
 	case commonpb.JobState_SUCCEEDED:
-		newState = api.ServingTaskStateStopping
-		newOngoingStatus = api.ServingOngoingStatusInProgress
+		newState = api.ServingTaskStateDeployFailed
 
 	case commonpb.JobState_FAILED:
 		newState = api.ServingTaskStateDeployFailed
@@ -166,18 +169,7 @@ func inferStateByJobState(
 		newState = api.ServingTaskStateNotDeployed
 
 	default:
-		if currentStateStr != "" {
-			// 有当前状态，保持当前状态
-			currentState, currentOngoingStatus, err := DecodeFromStateString(currentStateStr)
-			if err != nil {
-				return "", fmt.Errorf("failed to decode current state: %w", err)
-			}
-			newState = currentState
-			newOngoingStatus = currentOngoingStatus
-		} else {
-			// 没有当前状态，默认为未部署
-			newState = api.ServingTaskStateNotDeployed
-		}
+		return "", fmt.Errorf("invalid job state: %s", jobState)
 	}
 
 	return MapTaskStateToFSMState(newState, newOngoingStatus), nil
@@ -196,6 +188,10 @@ func handleRunningState(
 
 	case api.ServingTaskStateScaling:
 		// 从scaling转换到deployed
+		return api.ServingTaskStateDeployed, api.ServingOngoingStatusUnknown
+
+	case api.ServingTaskStateStopping:
+		// 从stopping转换到deployed（停止操作被取消）
 		return api.ServingTaskStateDeployed, api.ServingOngoingStatusUnknown
 
 	case api.ServingTaskStateDeployed:
