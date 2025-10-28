@@ -90,7 +90,7 @@ func (iamdb *iamDB) GetUserList(db *gorm.DB, queryParam *api.UserQuery) (
 ) {
 	var users []*api.User
 	tx := db.Model(&api.User{})
-	if queryParam.Userids != nil && len(queryParam.Userids) > 0 {
+	if len(queryParam.Userids) > 0 {
 		tx = tx.Where("id IN ?", queryParam.Userids)
 	}
 	if queryParam.UserName != "" {
@@ -102,8 +102,10 @@ func (iamdb *iamDB) GetUserList(db *gorm.DB, queryParam *api.UserQuery) (
 		zap.S().Errorf("failed to count users with name %s, err: %v", queryParam.UserName, err)
 		return nil, 0, fmt.Errorf("failed to count users: %w", err)
 	}
-	if queryParam.Paging.PageSize >= 0 && queryParam.Paging.Page >= 0 {
-		tx = tx.Offset(queryParam.Paging.Offset()).Limit(queryParam.Paging.LimitOrDefault(10))
+	if queryParam.Paging != nil { // workaround for panic issue
+		if queryParam.Paging.PageSize >= 0 && queryParam.Paging.Page >= 0 {
+			tx = tx.Offset(queryParam.Paging.Offset()).Limit(queryParam.Paging.LimitOrDefault(10))
+		}
 	}
 	if err := tx.Find(&users).Error; err != nil {
 		zap.S().Errorf("failed to get users with query %v, err: %v", queryParam, err)
