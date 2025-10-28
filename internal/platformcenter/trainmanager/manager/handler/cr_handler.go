@@ -28,7 +28,7 @@ var (
 func getFactory() (*runtime.FactoryWithAdapter, *TrainingAdapter, error) {
 	factoryOnce.Do(func() {
 		trainAdapter = NewTrainingAdapter()
-		factory, factoryErr = runtime.NewFactoryWithAdapter("../../../../../template")
+		factory, factoryErr = runtime.NewFactoryWithAdapter("./template")
 		factory.RegisterAdapter(trainAdapter.GetResourceType(), trainAdapter)
 	})
 	return factory, trainAdapter, factoryErr

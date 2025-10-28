@@ -25,7 +25,7 @@ var (
 func getFactory() (*runtime.FactoryWithAdapter, *BatchJobAdapter, error) {
 	factoryOnce.Do(func() {
 		batchAdapter = NewBatchJobAdapter()
-		factory, factoryErr = runtime.NewFactoryWithAdapter("../../../../../template")
+		factory, factoryErr = runtime.NewFactoryWithAdapter("./template")
 		factory.RegisterAdapter(batchAdapter.GetResourceType(), batchAdapter)
 	})
 	return factory, batchAdapter, factoryErr
