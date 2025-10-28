@@ -57,9 +57,9 @@ func (r PlatformRole) String() string {
 	}
 }
 
-// RoleIdMap the map to role's actual id in DB
+// RoleIDMap the map to role's actual id in DB
 // this data is updated during api server starting up stage
-var RoleIdMap = map[PlatformRole]int64{ //nolint:revive // the name is fine
+var RoleIDMap = map[PlatformRole]int64{
 	PlatformRoleAdmin:       1,
 	PlatformRoleAnalyst:     2,
 	OrganizationRoleAdmin:   3,

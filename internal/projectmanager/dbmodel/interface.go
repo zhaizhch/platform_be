@@ -1,3 +1,4 @@
+// Package dbmodel the db layer of project manager controller
 package dbmodel
 
 import (
@@ -14,18 +15,21 @@ import (
 
 // PMCDBModel organization/project/queue DB create/update/delete operations' interface
 type PMCDBModel interface {
+	// CreateOrganization create an organization
 	CreateOrganization(organization *api.Organization) error
 	// UpdateOrganization update an organization's multiple attributes
 	UpdateOrganization(id types.UUID, columnValues map[OrgUnitCommonColumn]interface{}) error
 	// DeleteOrganization delete an organization by id
 	DeleteOrganization(id types.UUID) error
 
+	// CreateProject create a project
 	CreateProject(project *api.Project) error
 	// UpdateProject update an project's multiple attributes
 	UpdateProject(id types.UUID, columnValues map[OrgUnitCommonColumn]interface{}) error
 	// DeleteProject delete a project by id
 	DeleteProject(id types.UUID) error
 
+	// CreateQueue create a queue
 	CreateQueue(project *api.Queue) error
 	// UpdateQueue update an queue's multiple attributes
 	UpdateQueue(id types.UUID, columnValues map[OrgUnitCommonColumn]interface{}) error
@@ -34,14 +38,22 @@ type PMCDBModel interface {
 	// DeleteQueues delete  queues by project id
 	DeleteQueues(projectID types.UUID) error
 
+	// UpdateOrganizationStatus update the organization's status to newStatus when it is in oldStatus
 	UpdateOrganizationStatus(id types.UUID, newStatus string, oldStatus []string) error
+	// UpdateProjectStatus update a project's status to newStatus when it is in oldStatus
 	UpdateProjectStatus(id types.UUID, newStatus string, oldStatus []string) error
+	// UpdateQueueStatus update a queue's status to newStatus when it is in oldStatus
 	UpdateQueueStatus(id types.UUID, newStatus string, oldStatus []string) error
 
+	// AddMember add a member with the member's roles to the org-unit
 	AddMember(apicommon.EntityType, types.UUID, *pb.MemberRoleRequest, *AddMemberParam) error
+	// UpdateMemberRole update a member's roles in the org-unit
 	UpdateMemberRole(orgUnitType apicommon.EntityType, orgUnitID types.UUID, userID int64, roleIDs []int64) error
+	// UpdateMember update a member's basic info (like status) in the org-unit
 	UpdateMember(queryParam *UpdMemberParam, colNames []MemberColumn, colValues []interface{}) error
+	// RemoveMember remove a member from the org-unit
 	RemoveMember(userID int64, orgUnitType apicommon.EntityType, orgUnitID []types.UUID) error
+	// RemoveMembersInAllSubs remove one member from the org-unit and all the underlying org-units
 	RemoveMembersInAllSubs(orgUnitType apicommon.EntityType, orgUnitID types.UUID, userID int64) error
 }
 
@@ -52,6 +64,7 @@ type pmcDBModel struct {
 	db *gorm.DB
 }
 
+// NewDBModel new a PMCDBModel
 func NewDBModel(db *gorm.DB) PMCDBModel {
 	return &pmcDBModel{
 		db: db,

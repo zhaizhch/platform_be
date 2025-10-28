@@ -244,7 +244,7 @@ func (s *QueueTestSuite) TestQueue() {
 		{
 			query: api.QueueQuery{
 				CommonQueryParam: api.CommonQueryParam{
-					Id: testQueues[2].ID,
+					ID: testQueues[2].ID,
 				},
 			},
 			expectQueueIDList: []types.UUID{
@@ -294,7 +294,7 @@ func (s *QueueTestSuite) TestQueue() {
 				CommonQueryParam: api.CommonQueryParam{
 					Status: []string{"frozen", "active"},
 				},
-				ProjectId: testProjects[0].ID,
+				ProjectID: testProjects[0].ID,
 			},
 			expectQueueIDList: []types.UUID{
 				testQueues[1].ID,
@@ -308,7 +308,7 @@ func (s *QueueTestSuite) TestQueue() {
 					Status: []string{"deleting"},
 					Name:   "Test",
 				},
-				ProjectId: testProjects[1].ID,
+				ProjectID: testProjects[1].ID,
 			},
 			expectQueueIDList: []types.UUID{testQueues[3].ID},
 			expectTotal:       1,
@@ -319,7 +319,7 @@ func (s *QueueTestSuite) TestQueue() {
 					Status: []string{"active"},
 					Name:   "Test",
 				},
-				ProjectId: testProjects[1].ID,
+				ProjectID: testProjects[1].ID,
 			},
 			expectedErr:       nil,
 			expectQueueIDList: nil,
@@ -342,9 +342,9 @@ func (s *QueueTestSuite) TestQueue() {
 			s.Equal(expectCreator.DisplayName, gotList[i].CreatorDisplayName)
 			s.Equal(expectCreator.Email, gotList[i].CreatorEmail)
 
-			s.Equal(expectQueueInfo.ProjectID, gotList[i].ProjectId.String())
+			s.Equal(expectQueueInfo.ProjectID, gotList[i].ProjectID.String())
 			s.Equal(expectQueueInfo.ProjectName, gotList[i].ProjectName)
-			s.Equal(expectQueueInfo.OrganizationID, gotList[i].OrganizationId.String())
+			s.Equal(expectQueueInfo.OrganizationID, gotList[i].OrganizationID.String())
 			s.Equal(expectQueueInfo.OrganizationName, gotList[i].OrganizationName)
 
 		}

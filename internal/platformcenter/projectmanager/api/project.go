@@ -1,3 +1,4 @@
+// Package api the apis and structs to interact with db layer
 package api
 
 import (
@@ -16,6 +17,7 @@ type Organization struct {
 	Status              string `gorm:"type:varchar(63);not null"           json:"status"`
 }
 
+// TableName API
 func (*Organization) TableName() string {
 	return "organizations"
 }
@@ -33,6 +35,7 @@ type Project struct {
 	OrganizationID      types.UUID `gorm:"type:uuid;not null"                  json:"organizationId"`
 }
 
+// TableName API
 func (*Project) TableName() string {
 	return "projects"
 }
@@ -48,6 +51,7 @@ type Queue struct {
 	ProjectID   types.UUID `gorm:"type:uuid;not null"         json:"projectId"`
 }
 
+// TableName API
 func (*Queue) TableName() string {
 	return "queues"
 }
@@ -63,6 +67,7 @@ type UserPeerRelation struct {
 	KeepStorageOnDelete bool       `gorm:"type:boolean;not null;default:false"                         json:"keepStorageOnDelete"`
 }
 
+// TableName API
 func (*UserPeerRelation) TableName() string {
 	return "user_peer_relations"
 }
@@ -75,6 +80,7 @@ type UserRelationRoles struct {
 	RoleID             int64      `gorm:"uniqueIndex:idx_user_peer_role_unique;not null"           json:"roleId"`
 }
 
+// TableName API
 func (*UserRelationRoles) TableName() string {
 	return "user_relation_roles"
 }

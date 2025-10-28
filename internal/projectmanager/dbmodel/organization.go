@@ -20,7 +20,7 @@ func (dbm *pmcDBModel) CreateOrganization(organization *api.Organization) error 
 		// add owner user and organization's relation
 		userOrgRelation := &api.UserPeerRelation{
 			UserID:   organization.Owner,
-			PeerType: string(apicommon.Organization),
+			PeerType: apicommon.Organization,
 			PeerID:   organization.ID,
 			Status:   apicommon.ACTIVE,
 		}
@@ -32,7 +32,7 @@ func (dbm *pmcDBModel) CreateOrganization(organization *api.Organization) error 
 		// set the owner as the OrganizationAdmin
 		userRoleInRelation := &api.UserRelationRoles{
 			UserPeerRelationID: userOrgRelation.ID,
-			RoleID:             apicommon.RoleIdMap[apicommon.OrganizationRoleAdmin],
+			RoleID:             apicommon.RoleIDMap[apicommon.OrganizationRoleAdmin],
 		}
 		if err := tx.Create(userRoleInRelation).Error; err != nil {
 			return fmt.Errorf("failed to create user role in relation: %w", err)

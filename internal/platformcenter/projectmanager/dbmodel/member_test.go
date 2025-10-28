@@ -35,7 +35,7 @@ func (s *OrgMemberSuite) BeforeTest(suiteName, testName string) {
 
 var testUsers map[int64]*commonapi.SimplifiedUserInfo
 
-// testMembers mapping of userid+orgUnitId to user's info in that orgUnit
+// testMembers mapping of userid+orgUnitID to user's info in that orgUnit
 var testMembers map[string]*api.MemberInfo
 
 // InitTestData initialize the following test data
@@ -148,27 +148,27 @@ func (s *OrgMemberSuite) InitTestData() {
 	testUserRelationRoles := []api.UserRelationRoles{
 		{
 			UserPeerRelationID: testUserInOrgUnits[0].ID,
-			RoleID:             commonapi.RoleIdMap[commonapi.OrganizationRoleAdmin],
+			RoleID:             commonapi.RoleIDMap[commonapi.OrganizationRoleAdmin],
 		},
 		{
 			UserPeerRelationID: testUserInOrgUnits[1].ID,
-			RoleID:             commonapi.RoleIdMap[commonapi.ProjectRoleAdmin],
+			RoleID:             commonapi.RoleIDMap[commonapi.ProjectRoleAdmin],
 		},
 		{
 			UserPeerRelationID: testUserInOrgUnits[2].ID,
-			RoleID:             commonapi.RoleIdMap[commonapi.ProjectRoleUser],
+			RoleID:             commonapi.RoleIDMap[commonapi.ProjectRoleUser],
 		},
 		{
 			UserPeerRelationID: testUserInOrgUnits[2].ID,
-			RoleID:             commonapi.RoleIdMap[commonapi.ProjectRoleAnalyst],
+			RoleID:             commonapi.RoleIDMap[commonapi.ProjectRoleAnalyst],
 		},
 		{
 			UserPeerRelationID: testUserInOrgUnits[3].ID,
-			RoleID:             commonapi.RoleIdMap[commonapi.OrganizationRoleUser],
+			RoleID:             commonapi.RoleIDMap[commonapi.OrganizationRoleUser],
 		},
 		{
 			UserPeerRelationID: testUserInOrgUnits[4].ID,
-			RoleID:             commonapi.RoleIdMap[commonapi.OrganizationRoleUser],
+			RoleID:             commonapi.RoleIDMap[commonapi.OrganizationRoleUser],
 		},
 	}
 	db.CreateInBatches(&testUserRelationRoles, 10)
@@ -190,26 +190,26 @@ func (s *OrgMemberSuite) InitTestData() {
 	testMembers = map[string]*api.MemberInfo{
 		"1," + testOrganizations[0].ID.String(): {
 			SimplifiedUserInfo: *testUsers[1],
-			RoleIDs:            []int64{commonapi.RoleIdMap[commonapi.OrganizationRoleAdmin]},
+			RoleIDs:            []int64{commonapi.RoleIDMap[commonapi.OrganizationRoleAdmin]},
 		},
 		"1," + testOrganizations[1].ID.String(): {
 			SimplifiedUserInfo: *testUsers[1],
-			RoleIDs:            []int64{commonapi.RoleIdMap[commonapi.OrganizationRoleUser]},
+			RoleIDs:            []int64{commonapi.RoleIDMap[commonapi.OrganizationRoleUser]},
 		},
 		"1," + testProjects[0].ID.String(): {
 			SimplifiedUserInfo: *testUsers[1],
-			RoleIDs:            []int64{commonapi.RoleIdMap[commonapi.ProjectRoleAdmin]},
+			RoleIDs:            []int64{commonapi.RoleIDMap[commonapi.ProjectRoleAdmin]},
 		},
 		"1," + testProjects[1].ID.String(): {
 			SimplifiedUserInfo: *testUsers[1],
 			RoleIDs: []int64{
-				commonapi.RoleIdMap[commonapi.ProjectRoleUser],
-				commonapi.RoleIdMap[commonapi.ProjectRoleAnalyst],
+				commonapi.RoleIDMap[commonapi.ProjectRoleUser],
+				commonapi.RoleIDMap[commonapi.ProjectRoleAnalyst],
 			},
 		},
 		"2," + testOrganizations[0].ID.String(): {
 			SimplifiedUserInfo: *testUsers[2],
-			RoleIDs:            []int64{commonapi.RoleIdMap[commonapi.OrganizationRoleUser]},
+			RoleIDs:            []int64{commonapi.RoleIDMap[commonapi.OrganizationRoleUser]},
 		},
 	}
 }
@@ -219,12 +219,12 @@ func (s *OrgMemberSuite) TestMember() {
 	pmDB := NewDBModel(db)
 
 	tests := []struct {
-		userId             int64
+		userID             int64
 		expectedOrgIDList  map[string]bool
 		expectedProjIDList map[string]string
 	}{
 		{
-			userId: 1,
+			userID: 1,
 			expectedOrgIDList: map[string]bool{
 				testOrganizations[0].ID.String(): true,
 				testOrganizations[1].ID.String(): true,
@@ -236,7 +236,7 @@ func (s *OrgMemberSuite) TestMember() {
 		},
 
 		{
-			userId: 2,
+			userID: 2,
 			expectedOrgIDList: map[string]bool{
 				testOrganizations[0].ID.String(): true,
 			},
@@ -245,12 +245,12 @@ func (s *OrgMemberSuite) TestMember() {
 	}
 
 	for _, test := range tests {
-		gotOrgList, _, gotErr := pmDB.GetUserLocatedOrganizations(test.userId, &api.UserInOrgUnitQuery{
+		gotOrgList, _, gotErr := pmDB.GetUserLocatedOrganizations(test.userID, &api.UserInOrgUnitQuery{
 			Paging: types.NewNoPaging(),
 		}, false)
 		s.Equal(nil, gotErr)
 		s.Equal(len(test.expectedOrgIDList), len(gotOrgList))
-		gotProjList, _, gotErr := pmDB.GetUserLocatedProjects(test.userId, &api.UserInOrgUnitQuery{
+		gotProjList, _, gotErr := pmDB.GetUserLocatedProjects(test.userID, &api.UserInOrgUnitQuery{
 			Paging: types.NewNoPaging(),
 		}, false)
 		s.Equal(nil, gotErr)
@@ -277,7 +277,7 @@ func (s *OrgMemberSuite) TestQueryMember() {
 		expectedTotal  int64
 	}{
 		{
-			orgUnitType: string(commonapi.Organization),
+			orgUnitType: commonapi.Organization,
 			orgUnitID:   testOrganizations[0].ID,
 			queryParams: &api.MemberQuery{},
 			expectedMember: []*api.MemberInfo{
@@ -288,7 +288,7 @@ func (s *OrgMemberSuite) TestQueryMember() {
 		},
 
 		{
-			orgUnitType: string(commonapi.Organization),
+			orgUnitType: commonapi.Organization,
 			orgUnitID:   testOrganizations[1].ID,
 			queryParams: &api.MemberQuery{},
 			expectedMember: []*api.MemberInfo{
@@ -297,7 +297,7 @@ func (s *OrgMemberSuite) TestQueryMember() {
 			expectedTotal: 1,
 		},
 		{
-			orgUnitType: string(commonapi.Project),
+			orgUnitType: commonapi.Project,
 			orgUnitID:   testProjects[0].ID,
 			queryParams: &api.MemberQuery{},
 			expectedMember: []*api.MemberInfo{
@@ -306,7 +306,7 @@ func (s *OrgMemberSuite) TestQueryMember() {
 			expectedTotal: 1,
 		},
 		{
-			orgUnitType: string(commonapi.Project),
+			orgUnitType: commonapi.Project,
 			orgUnitID:   testProjects[1].ID,
 			queryParams: &api.MemberQuery{},
 			expectedMember: []*api.MemberInfo{
@@ -315,7 +315,7 @@ func (s *OrgMemberSuite) TestQueryMember() {
 			expectedTotal: 1,
 		},
 		{
-			orgUnitType: string(commonapi.Organization),
+			orgUnitType: commonapi.Organization,
 			orgUnitID:   testOrganizations[0].ID,
 			queryParams: &api.MemberQuery{
 				Paging: types.Paging{
@@ -329,7 +329,7 @@ func (s *OrgMemberSuite) TestQueryMember() {
 			expectedTotal: 2,
 		},
 		{
-			orgUnitType: string(commonapi.Organization),
+			orgUnitType: commonapi.Organization,
 			orgUnitID:   testOrganizations[0].ID,
 			queryParams: &api.MemberQuery{
 				Paging: types.Paging{
@@ -345,7 +345,7 @@ func (s *OrgMemberSuite) TestQueryMember() {
 			expectedTotal: 2,
 		},
 		{
-			orgUnitType: string(commonapi.Organization),
+			orgUnitType: commonapi.Organization,
 			orgUnitID:   testOrganizations[0].ID,
 			queryParams: &api.MemberQuery{
 				Paging: types.Paging{
@@ -362,7 +362,7 @@ func (s *OrgMemberSuite) TestQueryMember() {
 			expectedTotal: 1,
 		},
 		{
-			orgUnitType: string(commonapi.Organization),
+			orgUnitType: commonapi.Organization,
 			orgUnitID:   testOrganizations[1].ID,
 			queryParams: &api.MemberQuery{
 				UserName: "guest",

@@ -1,3 +1,4 @@
+// Package dbmodel the db layer of project manager
 package dbmodel
 
 import (
@@ -56,6 +57,7 @@ type pmDBModel struct {
 	db *gorm.DB
 }
 
+// NewDBModel new a ProjectManagementDBModel
 func NewDBModel(db *gorm.DB) ProjectManagementDBModel {
 	return &pmDBModel{
 		db: db,

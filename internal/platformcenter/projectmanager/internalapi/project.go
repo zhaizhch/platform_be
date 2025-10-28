@@ -1,3 +1,4 @@
+// Package internalapi the internal apis for internal modules
 package internalapi
 
 import (
@@ -16,11 +17,13 @@ import (
 // this file defines some common project management related functions that can be called
 // directly by other modules in platform-center API server
 
+// OrgUnit the organization unit struct, whose type can be platform/organization/project/queue
 type OrgUnit struct {
 	Type string
 	ID   types.UUID
 }
 
+// Hash generate hash key with type and id
 func (t OrgUnit) Hash() string {
 	return t.Type + t.ID.String()
 }
@@ -50,10 +53,10 @@ func IsOrgUnitActive(db *gorm.DB, orgUnit OrgUnit) (bool, error) {
 	dbModel := dbmodel.NewDBModel(db)
 
 	switch orgUnit.Type {
-	case string(apicommon.Queue):
+	case apicommon.Queue:
 		queueInfo, total, err := dbModel.GetQueueList(&api.QueueQuery{
 			CommonQueryParam: api.CommonQueryParam{
-				Id:     orgUnit.ID,
+				ID:     orgUnit.ID,
 				Status: []string{apicommon.ACTIVE},
 			},
 		})
@@ -64,13 +67,13 @@ func IsOrgUnitActive(db *gorm.DB, orgUnit OrgUnit) (bool, error) {
 			return false, nil
 		}
 		// queue is active, query its project
-		orgUnit.Type = string(apicommon.Project)
+		orgUnit.Type = apicommon.Project
 		orgUnit.ID = queueInfo[0].ProjectID
 		fallthrough
-	case string(apicommon.Project):
+	case apicommon.Project:
 		projectInfo, total, err := dbModel.GetProjectList(&api.ProjectQuery{
 			CommonQueryParam: api.CommonQueryParam{
-				Id:     orgUnit.ID,
+				ID:     orgUnit.ID,
 				Status: []string{apicommon.ACTIVE},
 			},
 		})
@@ -84,10 +87,10 @@ func IsOrgUnitActive(db *gorm.DB, orgUnit OrgUnit) (bool, error) {
 		orgUnit.Type = apicommon.Organization
 		orgUnit.ID = projectInfo[0].OrganizationID
 		fallthrough
-	case string(apicommon.Organization):
+	case apicommon.Organization:
 		_, total, err := dbModel.GetOrganizationList(&api.OrganizationQuery{
 			CommonQueryParam: api.CommonQueryParam{
-				Id:     orgUnit.ID,
+				ID:     orgUnit.ID,
 				Status: []string{apicommon.ACTIVE},
 			},
 		})
@@ -132,7 +135,7 @@ func IsUserActiveInActiveOrgUnit(db *gorm.DB, userID int64, orgUnit OrgUnit) (bo
 	}
 
 	// checks if the user is active in ancestor orgUnits
-	if orgUnit.Type != string(apicommon.Organization) {
+	if orgUnit.Type != apicommon.Organization {
 		orgUnitMap, badIDs, err := GetOrgUnitsWithIDs(db, []*OrgUnit{&orgUnit}, true)
 		if err != nil || len(badIDs) > 0 {
 			zap.S().Errorf("failed to get organization units with id %v, err %s badIDs %v",
@@ -220,73 +223,16 @@ func GetOrgUnitsWithIDs(db *gorm.DB, orgUnits []*OrgUnit, returnParent bool) (
 		queueIDs, projIDs, orgIDs,
 	}
 
-	queriedOrgUnitIds := make(map[string]bool, len(orgUnits))
+	queriedOrgUnitIDs := make(map[string]bool, len(orgUnits))
 	for _, orgUnit := range orgUnits {
-		queriedOrgUnitIds[orgUnit.ID.String()] = true
+		queriedOrgUnitIDs[orgUnit.ID.String()] = true
 	}
-	// parentIds record the queried org-units' parent id
-	var parentIds []types.UUID
+	// parentIDs record the queried org-units' parent id
+	var parentIDs []types.UUID
 
 	// the output params
 	badIDs = make([]types.UUID, 0, len(orgUnits))
 	orgUnitMap = make(map[string]*OrgUnitInTree, len(orgUnits))
-
-	// this function defines the commons logic for querying the organization/project/queue
-	// and handle the result
-	processOrgUnitType := func(
-		idList []types.UUID,
-		queryFunc func([]types.UUID) ([]*api.SimplifiedOrgUnitInfo, error),
-		unitType apicommon.EntityType,
-		returnParentIds bool,
-	) error {
-		if len(idList) == 0 {
-			return nil
-		}
-
-		orgUnits, err := queryFunc(idList)
-		if err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				// no records found, put all queried ids into badIDs
-				badIDs = append(badIDs, idList...)
-				return nil
-			}
-			return fmt.Errorf("failed to query %s with ids: %w", unitType, err)
-		}
-
-		// queried items is less than ids, got the ids which were not found and put into badIDs
-		if len(orgUnits) < len(idList) {
-			lackedIds := getLackedIds(idList, orgUnits)
-			badIDs = append(badIDs, lackedIds...)
-		}
-
-		if returnParentIds {
-			// return parent's id when need
-			parentIds = make([]types.UUID, 0, len(orgUnits))
-			for _, orgUnit := range orgUnits {
-				parentIds = append(parentIds, orgUnit.ParentID)
-			}
-		}
-
-		// put the queried org-units into output map
-		for _, orgUnit := range orgUnits {
-			key := orgUnit.ID.String()
-			orgUnitMap[key] = &OrgUnitInTree{
-				Type:   string(unitType),
-				ID:     orgUnit.ID,
-				Name:   orgUnit.Name,
-				Status: orgUnit.Status,
-			}
-			if returnParentIds {
-				// if need return parent, put parent id firstly and parent's other info will be filled at the end
-				parentIds = append(parentIds, orgUnit.ParentID)
-				orgUnitMap[key].Parent = &OrgUnitInTree{
-					ID: orgUnit.ParentID,
-				}
-			}
-		}
-
-		return nil
-	}
 
 	unitTypes := []apicommon.EntityType{apicommon.Queue, apicommon.Project, apicommon.Organization}
 	queryFuncs := []func([]types.UUID) ([]*api.SimplifiedOrgUnitInfo, error){
@@ -294,20 +240,29 @@ func GetOrgUnitsWithIDs(db *gorm.DB, orgUnits []*OrgUnit, returnParent bool) (
 		dbModel.GetProjectsWithIDs,
 		dbModel.GetOrganizationsWithIDs,
 	}
+	var newOrgUnitMap map[string]*OrgUnitInTree
+	var newBadIDs []types.UUID
 	// query from queue->project->organization
 	for i := 0; i < len(unitTypes); i++ {
 		getParent := false
 		if returnParent && unitTypes[i] != apicommon.Organization {
 			getParent = true
 		}
-		if len(parentIds) > 0 {
-			// if there are some parentIds are filled in last round, query them together in current round
+		if len(parentIDs) > 0 {
+			// if there are some parentIDs are filled in last round, query them together in current round
 			// For example: when query queues in 1st round, queues' parent id ( that is project's id ) will be queried together
 			// in 2nd round's project query; same for project query.
-			ids[i] = append(ids[i], parentIds...)
+			ids[i] = append(ids[i], parentIDs...)
 		}
-		if err := processOrgUnitType(ids[i], queryFuncs[i], unitTypes[i], getParent); err != nil {
+		newOrgUnitMap, parentIDs, newBadIDs, err = processOrgUnitQuery(ids[i], queryFuncs[i], unitTypes[i], getParent)
+		if err != nil {
 			return nil, nil, err
+		}
+		if len(newBadIDs) > 0 {
+			badIDs = append(badIDs, newBadIDs...)
+		}
+		for _, orgUnit := range newOrgUnitMap {
+			orgUnitMap[orgUnit.ID.String()] = orgUnit
 		}
 	}
 
@@ -315,8 +270,8 @@ func GetOrgUnitsWithIDs(db *gorm.DB, orgUnits []*OrgUnit, returnParent bool) (
 		// after all queried done, find each's parent info and fill them into the result map
 		fillParentInfo(orgUnitMap)
 		for key, orgUnit := range orgUnitMap {
-			// as the orgUnitMap contains the parentIds, so remove the items which are not queried by caller
-			if _, exist := queriedOrgUnitIds[orgUnit.ID.String()]; !exist {
+			// as the orgUnitMap contains the parentIDs, so remove the items which are not queried by caller
+			if _, exist := queriedOrgUnitIDs[orgUnit.ID.String()]; !exist {
 				delete(orgUnitMap, key)
 			}
 		}
@@ -325,6 +280,62 @@ func GetOrgUnitsWithIDs(db *gorm.DB, orgUnits []*OrgUnit, returnParent bool) (
 		badIDs = nil
 	}
 	return orgUnitMap, badIDs, nil
+}
+
+// processOrgUnitQuery defines the commons logic for querying the organization/project/queue
+// and handle the result
+func processOrgUnitQuery(
+	idList []types.UUID,
+	queryFunc func([]types.UUID) ([]*api.SimplifiedOrgUnitInfo, error),
+	unitType apicommon.EntityType,
+	returnParentIDs bool,
+) (orgUnitMap map[string]*OrgUnitInTree, parentIDs []types.UUID, badIDs []types.UUID, err error) {
+	// the output params
+	badIDs = make([]types.UUID, 0, len(idList))
+	orgUnitMap = make(map[string]*OrgUnitInTree, len(idList))
+
+	if len(idList) == 0 {
+		return orgUnitMap, parentIDs, badIDs, nil
+	}
+
+	var orgUnits []*api.SimplifiedOrgUnitInfo
+	orgUnits, err = queryFunc(idList)
+	if err != nil {
+		return orgUnitMap, parentIDs, badIDs, fmt.Errorf("failed to query %s with ids: %w", unitType, err)
+	}
+
+	// queried items number is less than ids, got the ids which were not found and put into badIDs
+	if len(orgUnits) < len(idList) {
+		lackedIDs := getLackedIDs(idList, orgUnits)
+		badIDs = append(badIDs, lackedIDs...)
+	}
+
+	if returnParentIDs {
+		// return parent's id when need
+		parentIDs = make([]types.UUID, 0, len(orgUnits))
+		for _, orgUnit := range orgUnits {
+			parentIDs = append(parentIDs, orgUnit.ParentID)
+		}
+	}
+
+	// put the queried org-units into output map
+	for _, orgUnit := range orgUnits {
+		key := orgUnit.ID.String()
+		orgUnitMap[key] = &OrgUnitInTree{
+			Type:   unitType,
+			ID:     orgUnit.ID,
+			Name:   orgUnit.Name,
+			Status: orgUnit.Status,
+		}
+		if returnParentIDs {
+			// if need return parent, put parent id firstly and parent's other info will be filled at the end
+			orgUnitMap[key].Parent = &OrgUnitInTree{
+				ID: orgUnit.ParentID,
+			}
+		}
+	}
+
+	return orgUnitMap, parentIDs, badIDs, nil
 }
 
 func fillParentInfo(orgUnitMap map[string]*OrgUnitInTree) {
@@ -445,74 +456,74 @@ func GetUserLocatedOrgUnitTree(
 	returnQueues bool,
 	asManagementRoles bool,
 ) ([]*OrgUnitInTree, error) {
-	if db != nil && userID > 0 {
-		dbModel := dbmodel.NewDBModel(db)
-
-		var userAsRoles []int64
-		if asManagementRoles {
-			userAsRoles = append(userAsRoles, apicommon.RoleIdMap[apicommon.OrganizationRoleAdmin])
-		}
-		userOrganizations, _, err := dbModel.GetUserLocatedOrganizations(userID, &api.UserInOrgUnitQuery{
-			Paging: types.Paging{
-				Page:     -1,
-				PageSize: -1,
-			},
-			UserAsRoles: userAsRoles,
-		}, false)
-		if err != nil {
-			return nil, fmt.Errorf("failed on query user %d located organizations: %w", userID, err)
-		}
-		organizations := make([]*api.Organization, len(userOrganizations))
-		for index, userOrganization := range userOrganizations {
-			organizations[index] = &userOrganization.Organization
-		}
-
-		userAsRoles = []int64{}
-		if asManagementRoles {
-			userAsRoles = append(userAsRoles, apicommon.RoleIdMap[apicommon.ProjectRoleAdmin])
-		}
-		userProjects, _, err := dbModel.GetUserLocatedProjects(userID, &api.UserInOrgUnitQuery{
-			Paging: types.Paging{
-				Page:     -1,
-				PageSize: -1,
-			},
-			UserAsRoles: userAsRoles,
-		}, false)
-		if err != nil {
-			return nil, fmt.Errorf("failed on query user %d located projects: %w", userID, err)
-		}
-
-		projectIDs := make([]types.UUID, len(userProjects))
-		projects := make([]*api.Project, len(userProjects))
-		for index, userProject := range userProjects {
-			projectIDs[index] = userProject.ID
-			projects[index] = &userProject.Project
-		}
-
-		var userQueues []*api.UserQueue
-		if returnQueues {
-			userQueues, _, err = dbModel.GetUserLocatedQueues(userID,
-				&api.UserInOrgUnitQuery{
-					Paging: types.Paging{
-						Page:     -1,
-						PageSize: -1,
-					},
-					Parents: projectIDs,
-				}, false)
-			if err != nil {
-				return nil, fmt.Errorf("failed on query user %d located queues: %w", userID, err)
-			}
-		}
-
-		queues := make([]*api.Queue, len(userQueues))
-		for index, userQueue := range userQueues {
-			queues[index] = &userQueue.Queue
-		}
-		result := ConvertToOrgUnitInTree(projects, organizations, queues, returnFromTop)
-
-		return result, nil
+	if db == nil || userID <= 0 {
+		return nil, errors.New("bad db or user id")
 	}
-	return nil, fmt.Errorf("bad db or userID parameter")
+
+	dbModel := dbmodel.NewDBModel(db)
+	var userAsRoles []int64
+	if asManagementRoles {
+		userAsRoles = append(userAsRoles, apicommon.RoleIDMap[apicommon.OrganizationRoleAdmin])
+	}
+	userOrganizations, _, err := dbModel.GetUserLocatedOrganizations(userID, &api.UserInOrgUnitQuery{
+		Paging: types.Paging{
+			Page:     -1,
+			PageSize: -1,
+		},
+		UserAsRoles: userAsRoles,
+	}, false)
+	if err != nil {
+		return nil, fmt.Errorf("failed on query user %d located organizations: %w", userID, err)
+	}
+	organizations := make([]*api.Organization, len(userOrganizations))
+	for index, userOrganization := range userOrganizations {
+		organizations[index] = &userOrganization.Organization
+	}
+
+	userAsRoles = []int64{}
+	if asManagementRoles {
+		userAsRoles = append(userAsRoles, apicommon.RoleIDMap[apicommon.ProjectRoleAdmin])
+	}
+	userProjects, _, err := dbModel.GetUserLocatedProjects(userID, &api.UserInOrgUnitQuery{
+		Paging: types.Paging{
+			Page:     -1,
+			PageSize: -1,
+		},
+		UserAsRoles: userAsRoles,
+	}, false)
+	if err != nil {
+		return nil, fmt.Errorf("failed on query user %d located projects: %w", userID, err)
+	}
+
+	projectIDs := make([]types.UUID, len(userProjects))
+	projects := make([]*api.Project, len(userProjects))
+	for index, userProject := range userProjects {
+		projectIDs[index] = userProject.ID
+		projects[index] = &userProject.Project
+	}
+
+	var userQueues []*api.UserQueue
+	if returnQueues {
+		userQueues, _, err = dbModel.GetUserLocatedQueues(userID,
+			&api.UserInOrgUnitQuery{
+				Paging: types.Paging{
+					Page:     -1,
+					PageSize: -1,
+				},
+				Parents: projectIDs,
+			}, false)
+		if err != nil {
+			return nil, fmt.Errorf("failed on query user %d located queues: %w", userID, err)
+		}
+	}
+
+	queues := make([]*api.Queue, len(userQueues))
+	for index, userQueue := range userQueues {
+		queues[index] = &userQueue.Queue
+	}
+	result := ConvertToOrgUnitInTree(projects, organizations, queues, returnFromTop)
+
+	return result, nil
 }
 
 // GetUserOrgUnitsAsRole get the organizations and projects list in
@@ -617,7 +628,7 @@ func GetFullOrgUnitTree(db *gorm.DB) ([]*OrgUnitInTree, error) {
 					BaseModel: types.BaseModel{ID: queueInfo.ID},
 					Name:      queueInfo.Name,
 					Status:    queueInfo.Status,
-					ProjectID: queueInfo.ProjectId,
+					ProjectID: queueInfo.ProjectID,
 				}
 			}
 		}

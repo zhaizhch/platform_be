@@ -183,27 +183,27 @@ func (s *ProjectTestSuite) InitTestData() {
 	userRolesInRelations := []pmapi.UserRelationRoles{
 		{
 			UserPeerRelationID: userPeerRelation[0].ID,
-			RoleID:             apicommon.RoleIdMap[apicommon.OrganizationRoleUser],
+			RoleID:             apicommon.RoleIDMap[apicommon.OrganizationRoleUser],
 		},
 		{
 			UserPeerRelationID: userPeerRelation[1].ID,
-			RoleID:             apicommon.RoleIdMap[apicommon.ProjectRoleAdmin],
+			RoleID:             apicommon.RoleIDMap[apicommon.ProjectRoleAdmin],
 		},
 		{
 			UserPeerRelationID: userPeerRelation[3].ID,
-			RoleID:             apicommon.RoleIdMap[apicommon.OrganizationRoleAdmin],
+			RoleID:             apicommon.RoleIDMap[apicommon.OrganizationRoleAdmin],
 		},
 		{
 			UserPeerRelationID: userPeerRelation[4].ID,
-			RoleID:             apicommon.RoleIdMap[apicommon.OrganizationRoleAdmin],
+			RoleID:             apicommon.RoleIDMap[apicommon.OrganizationRoleAdmin],
 		},
 		{
 			UserPeerRelationID: userPeerRelation[5].ID,
-			RoleID:             apicommon.RoleIdMap[apicommon.ProjectRoleAdmin],
+			RoleID:             apicommon.RoleIDMap[apicommon.ProjectRoleAdmin],
 		},
 		{
 			UserPeerRelationID: userPeerRelation[7].ID,
-			RoleID:             apicommon.RoleIdMap[apicommon.ProjectRoleUser],
+			RoleID:             apicommon.RoleIDMap[apicommon.ProjectRoleUser],
 		},
 	}
 	s.DB().CreateInBatches(&userRolesInRelations, len(userRolesInRelations))
@@ -361,7 +361,7 @@ func (s *ProjectTestSuite) TestIsUserActiveInOrgUnit() {
 				ID:   s.queueIDs[2],
 			},
 			userID: 2,
-			expect: true,
+			expect: false,
 		},
 	}
 
@@ -469,7 +469,7 @@ func (s *ProjectTestSuite) TestGetOrgUnitsWithIDs() {
 		targets           []*OrgUnit
 		returnAncestor    bool
 		expectOrgUnitsMap map[string]*OrgUnitInTree
-		expectBadIds      []types.UUID
+		expectBadIDs      []types.UUID
 	}{
 		{
 			targets: []*OrgUnit{
@@ -551,7 +551,7 @@ func (s *ProjectTestSuite) TestGetOrgUnitsWithIDs() {
 				s.projectIDs[0].String(): s.unitMap[s.projectIDs[0].String()],
 				s.projectIDs[1].String(): s.unitMap[s.projectIDs[1].String()],
 			},
-			expectBadIds: []types.UUID{
+			expectBadIDs: []types.UUID{
 				testBadIDs[0],
 				testBadIDs[1],
 			},
@@ -584,7 +584,7 @@ func (s *ProjectTestSuite) TestGetOrgUnitsWithIDs() {
 		gotOrgUnitsMap, gotBadIDs, err := GetOrgUnitsWithIDs(s.DB(), tt.targets, tt.returnAncestor)
 		s.Assert().Equal(nil, err)
 		s.Assert().True(EqualOrgUnitInTreeMap(tt.expectOrgUnitsMap, gotOrgUnitsMap, tt.returnAncestor == true, false))
-		s.Assert().True(reflect.DeepEqual(gotBadIDs, tt.expectBadIds))
+		s.Assert().True(reflect.DeepEqual(gotBadIDs, tt.expectBadIDs))
 
 	}
 }

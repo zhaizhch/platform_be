@@ -154,7 +154,7 @@ func (m *PMCManager) AddQueueMembers(ctx context.Context, request *pbcenter.Mana
 
 	queueID := types.MustParseUUID(request.QueueId)
 	ancestorOrgUnits, err := internalapi.GetAncestorOrgUnits(m.pmDBModel.GetDB(), &internalapi.OrgUnit{
-		Type: string(apicommon.Queue),
+		Type: apicommon.Queue,
 		ID:   queueID,
 	})
 	if err != nil {
@@ -169,9 +169,9 @@ func (m *PMCManager) AddQueueMembers(ctx context.Context, request *pbcenter.Mana
 	containUserErr := false
 	for _, member := range request.MemberList {
 		// convert to role name based on the user is privileged or not
-		roleID := apicommon.RoleIdMap[apicommon.QueueUser]
+		roleID := apicommon.RoleIDMap[apicommon.QueueUser]
 		if member.IsPrivilegedUser {
-			roleID = apicommon.RoleIdMap[apicommon.QueuePrivilegedUser]
+			roleID = apicommon.RoleIDMap[apicommon.QueuePrivilegedUser]
 		}
 
 		memberRoleRequest := &pbcenter.MemberRoleRequest{
@@ -297,9 +297,9 @@ func (m *PMCManager) UpdateQueueMember(ctx context.Context, request *pbcenter.Ma
 
 	queueID := types.MustParseUUID(request.QueueId)
 	member := request.MemberList[0]
-	roleID := apicommon.RoleIdMap[apicommon.QueueUser]
+	roleID := apicommon.RoleIDMap[apicommon.QueueUser]
 	if member.IsPrivilegedUser {
-		roleID = apicommon.RoleIdMap[apicommon.QueuePrivilegedUser]
+		roleID = apicommon.RoleIDMap[apicommon.QueuePrivilegedUser]
 	}
 
 	if err := m.pmcDBModel.UpdateMemberRole(apicommon.Queue, queueID, member.UserId, []int64{roleID}); err != nil {

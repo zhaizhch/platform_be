@@ -50,9 +50,9 @@ func (iams *iamService) LoadBuildInRolePermissions() error {
 
 	// update the roles in global params
 	for _, roleInDB := range rolesInDB {
-		for roleIDKey := range commonapi.RoleIdMap {
+		for roleIDKey := range commonapi.RoleIDMap {
 			if roleInDB.Name == roleIDKey.String() {
-				commonapi.RoleIdMap[roleIDKey] = roleInDB.Id
+				commonapi.RoleIDMap[roleIDKey] = roleInDB.Id
 				commonapi.RoleInfoMap[roleInDB.Id] = roleInDB
 			}
 		}

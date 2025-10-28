@@ -5,15 +5,17 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 )
 
+// QueueInfo queue's info with creator, project and organization basic info
 type QueueInfo struct {
 	Queue
 	CreatorInfo
-	OrganizationId   types.UUID
+	OrganizationID   types.UUID
 	OrganizationName string
-	ProjectId        types.UUID
+	ProjectID        types.UUID
 	ProjectName      string
 }
 
+// CreatorInfo creator user's basic info
 type CreatorInfo struct {
 	CreatorID          int64
 	CreatorName        string
@@ -22,6 +24,7 @@ type CreatorInfo struct {
 	CreatorDeleted     bool
 }
 
+// OwnerInfo owner user's basic info
 type OwnerInfo struct {
 	OwnerID          int64
 	OwnerName        string
@@ -43,6 +46,7 @@ type ProjectInfo struct {
 	OwnerInfo
 }
 
+// SimplifiedOrgUnitInfo the simplified org-unit info
 type SimplifiedOrgUnitInfo struct {
 	ID       types.UUID
 	Name     string

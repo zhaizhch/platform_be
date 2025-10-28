@@ -25,6 +25,7 @@ import (
 	"volcano.sh/apis/pkg/apis/scheduling/v1beta1"
 )
 
+// PMCManager project manager controller side manager
 type PMCManager struct {
 	resourceClient client.ResourceClientOperation
 	pmcDBModel     dbmodel.PMCDBModel
@@ -76,13 +77,6 @@ func NewPMCManager(
 		pmcManagerInstance.orgUnitsDelHandler = NewSafeDeletingHandler(pmcManagerInstance)
 	})
 	return pmcManagerInstance
-}
-
-func GetResourceClient() client.ResourceClientOperation {
-	if pmcManagerInstance != nil {
-		return pmcManagerInstance.resourceClient
-	}
-	return nil
 }
 
 // Init do some initialization work after PMC starts
