@@ -285,7 +285,7 @@ func (m *InternalQuotaManager) updateStorageQuotaInDB(entityType string,
 // 1. check if user's storage quota exceed parent's available storage quota
 // 2. check if user's storage quota is less than used storage quota
 // 3. update user's storage quota in db and cache
-func (m *InternalQuotaManager) SaveUserStorageQuota(request *pbcenter.UserStorageQuota) (err error) {
+func (m *InternalQuotaManager) SaveUserStorageQuota(request *pbcenter.UserStorageQuota) (err error) { //nolint // complexity
 	// 1. get user's project storage node
 	userID := node.GetUserStorageID(types.MustParseUUID(request.ProjectId), request.UserId)
 	parentNode := m.storageQuotaCache.GetCapabilityRootNode().FindNodeByID(request.ProjectId)
@@ -334,18 +334,13 @@ func (m *InternalQuotaManager) SaveUserStorageQuota(request *pbcenter.UserStorag
 				userID, usedNode.GetQuota().AssetStorageUsedBytes, commonapi.GiBToBytes(request.AssetStorageQuotaGib))
 		}
 	}
-
-	// if don't exist in cache, create a new node and add it to the parent node
-	// else update the existing node's quota in cache
-	// create directory and set quota in filesystem
+	// if don't exist in cache, create a new node and add it to the parent node else update the existing node's quota in cache create directory and set quota in filesystem
 	path := hierarchy.GenerateDirectoryPath(api.StorageQuotaTypeDevelopment,
 		request.OrganizationId, request.ProjectId, request.UserId)
-	// rollback
 	defer m.handleUserStorageQuotaRollback(err, path, originalDevelopmentQuota)
 	currentNode := parentNode.FindNodeByID(userID)
 	if currentNode == nil { //nolint // complexity
-		// first create user's storage quota in db
-		// 4.1 create directory in filesystem
+		// first create user's storage quota in db  4.1 create directory in filesystem
 		if err := m.createUserDirectoryWithQuota(path, request.DevelopmentStorageQuotaGib, true); err != nil {
 			return err
 		}
@@ -386,12 +381,11 @@ func (m *InternalQuotaManager) SaveUserStorageQuota(request *pbcenter.UserStorag
 		chileNode.Lock() // parentNode.UnlockRelatedNode will unlock it
 		parentNode.AddChild(chileNode)
 	} else {
-		// 4.1 update directory quota in filesystem
+		// update directory quota in filesystem
 		if err = m.createUserDirectoryWithQuota(path, request.DevelopmentStorageQuotaGib, false); err != nil {
 			return errors.NewRPCError(codes.StorageQuotaUpdateErr, "set user directory quota failed")
 		}
-		// 5. update user's storage quota in cache and db
-		// update user's storage quota in db
+		// 5. update user's storage quota in db
 		if err = m.updateStorageQuotaInDB(commonapi.User, strconv.FormatInt(request.UserId, 10),
 			&pbcommon.StorageQuota{
 				DevelopmentQuota: &pbcommon.StorageQuotaMeta{

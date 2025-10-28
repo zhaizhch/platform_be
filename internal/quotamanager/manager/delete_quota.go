@@ -121,7 +121,7 @@ func (m *InternalQuotaManager) deleteStorageQuota(request *pb.DeleteQuotaRequest
 	if !request.DeleteStorageQuota || request.EntityType == commonapi.Queue {
 		return nil
 	}
-	if request.EntityType == commonapi.User {
+	if request.EntityType == commonapi.User { //nolint // complexity
 		projectID := types.MustParseUUIDContainEmptyStr(request.GetUserInfo().GetProjectId())
 		organizationID := types.MustParseUUIDContainEmptyStr(request.GetUserInfo().GetOrganizationId())
 		// 根据条件查询相关的用户存储，有可能是删除平台下、组织下、项目下的某个用户

@@ -19,22 +19,22 @@ func NewMock() filesystem.FileSystem {
 }
 
 // CreateDirectory create directory
-func (mc *Mock) CreateDirectory(path string) error {
+func (mc *Mock) CreateDirectory(path string) error { //nolint // mock function
 	return nil
 }
 
 // RemoveDirectory remove directory
-func (mc *Mock) RemoveDirectory(path string) error {
+func (mc *Mock) RemoveDirectory(path string) error { //nolint // mock function
 	return nil
 }
 
 // SetDirectoryQuota add quota
-func (mc *Mock) SetDirectoryQuota(path string, quota *api.QuotaSetting) error {
+func (mc *Mock) SetDirectoryQuota(path string, quota *api.QuotaSetting) error { //nolint // mock function
 	return nil
 }
 
 // UpdateDirectoryQuota update quota
-func (mc *Mock) UpdateDirectoryQuota(path string, quota *api.QuotaSetting) error {
+func (mc *Mock) UpdateDirectoryQuota(path string, quota *api.QuotaSetting) error { //nolint // mock function
 	return nil
 }
 

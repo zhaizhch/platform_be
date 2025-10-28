@@ -80,7 +80,7 @@ func main() {
 	opts.ConfigPath = args.ConfigPath
 	opts.ServicePort = args.ServicePort
 	opts.MonitorPort = args.MonitorPort
-	opts.LogLevel = zapcore.Level(args.LogLevel)
+	opts.LogLevel = zapcore.Level(args.LogLevel) //nolint // zapcore.Level is int8
 	opts.EnableComponentDB = true
 
 	platformConn, inferConn := createConnectionOrDie(&args)
