@@ -1,3 +1,4 @@
+// Package qm
 package main
 
 import (
@@ -69,7 +70,7 @@ func parseArguments() (args arguments) {
 
 	flag.Parse()
 
-	return
+	return args
 }
 
 func main() {

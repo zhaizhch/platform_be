@@ -1,3 +1,4 @@
+// Package jm
 package main
 
 import (
@@ -33,7 +34,7 @@ type arguments struct {
 	FakeK8SClient             bool
 	FakeCenterComponentClient bool
 	FakeQuotaManagerClient    bool
-	WorkerNum                 uint
+	WorkerNum                 uint64
 
 	ConfigPath string
 
@@ -69,7 +70,7 @@ func parseArguments() (args arguments) {
 		false,
 		"job master with fake quota manager client environment",
 	)
-	flag.UintVar(&args.WorkerNum, "worker-num", 3, "Worker num of controller")
+	flag.Uint64Var(&args.WorkerNum, "worker-num", 3, "Worker num of controller")
 
 	flag.DurationVar(&args.SchedulePeriod, "schedule-period", time.Second, "The period between each scheduling cycle")
 
@@ -93,11 +94,11 @@ func main() {
 	opts.MonitorPort = args.MonitorPort
 	opts.EnableComponentDB = true
 	opts.EnableComponentMQ = true
-	opts.WorkerNum = uint32(args.WorkerNum)
+	opts.WorkerNum = args.WorkerNum
 	opts.SchedulePeriod = args.SchedulePeriod
 	opts.ConfigPath = args.ConfigPath
 	opts.DisablePanicRecovery = args.DisablePanicRecovery
-	opts.LogLevel = zapcore.Level(args.LogLevel)
+	opts.LogLevel = zapcore.Level(args.LogLevel) //nolint // zapcore.Level is int8
 
 	fakeK8S := args.FakeK8SClient
 
