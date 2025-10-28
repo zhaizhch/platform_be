@@ -928,6 +928,10 @@ func (dm *datasetManager) DeleteDataset(
 		return err
 	}
 
+	// TODO: wy force为false，调jm接口检查引用，有引用返回失败
+	// TODO: wy 检查不同importmethod的数据集版本状态，预处理任务为终态，saveas为终态，
+	// 否则目录下还有文件增加的可能，无法真正实现删除
+
 	// Get all versions for this dataset
 	versions, total, err := dm.getDatasetVersions(ctx, datasetID)
 	if err != nil {
