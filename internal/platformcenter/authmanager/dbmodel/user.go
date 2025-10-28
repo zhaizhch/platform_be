@@ -30,19 +30,6 @@ func (iamdb *iamDB) GetUser(db *gorm.DB, username string) (*api.User, error) {
 	return user, nil
 }
 
-// GetUsersByID query the user with provided ids
-func (iamdb *iamDB) GetUsersByID(db *gorm.DB, ids []int64) ([]*api.User, error) {
-	var users []*api.User
-	tx := db.Find(&users, "id IN ?", ids)
-	if err := tx.Error; err != nil {
-		zap.S().Errorf("failed to check user with ids %v, error: %v", ids, err.Error())
-
-		return nil, err
-	}
-
-	return users, nil
-}
-
 // CreateUser create a new user
 func (iamdb *iamDB) CreateUser(db *gorm.DB, user *api.User) error {
 	user.Password, _ = util.BcryptHash(user.Password)
@@ -94,4 +81,34 @@ func (iamdb *iamDB) UserListByIDs(db *gorm.DB, userIDs []int64, includeDeleted b
 		}
 	}
 	return users, nil
+}
+
+func (iamdb *iamDB) GetUserList(db *gorm.DB, queryParam *api.UserQuery) (
+	[]*api.User,
+	int64,
+	error,
+) {
+	var users []*api.User
+	tx := db.Model(&api.User{})
+	if queryParam.Userids != nil && len(queryParam.Userids) > 0 {
+		tx = tx.Where("id IN ?", queryParam.Userids)
+	}
+	if queryParam.UserName != "" {
+		like := fmt.Sprintf("%%%s%%", queryParam.UserName)
+		tx = tx.Where("username LIKE ? OR display_name LIKE ?", like, like)
+	}
+	var total int64
+	if err := tx.Count(&total).Error; err != nil {
+		zap.S().Errorf("failed to count users with name %s, err: %v", queryParam.UserName, err)
+		return nil, 0, fmt.Errorf("failed to count users: %w", err)
+	}
+	if queryParam.Paging.PageSize >= 0 && queryParam.Paging.Page >= 0 {
+		tx = tx.Offset(queryParam.Paging.Offset()).Limit(queryParam.Paging.LimitOrDefault(10))
+	}
+	if err := tx.Find(&users).Error; err != nil {
+		zap.S().Errorf("failed to get users with query %v, err: %v", queryParam, err)
+		return nil, 0, fmt.Errorf("failed to get users : %w", err)
+	}
+
+	return users, total, nil
 }

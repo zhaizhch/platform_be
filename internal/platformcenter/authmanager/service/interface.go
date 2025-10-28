@@ -21,6 +21,7 @@ type IAMService interface {
 	GetRolePermissions(roleID int64) (*pb.PermissionInfoList, error)
 
 	GetUserDetail(userID int64) (*api.UserDetailResponse, error)
+	GetUserList(request *pb.GetUserListRequest) (*pb.UserBasicInfoList, error)
 }
 
 type iamService struct {

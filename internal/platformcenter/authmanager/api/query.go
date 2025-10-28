@@ -16,3 +16,10 @@ type PermissionQuery struct {
 	PermissionName string
 	RoleID         int64
 }
+
+// UserQuery used for user query
+type UserQuery struct {
+	Paging   *types.Paging
+	UserName string
+	Userids  []int64
+}
