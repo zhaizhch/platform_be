@@ -409,6 +409,12 @@ type orgUnitListPermCheckReq struct {
 	inManagementMode bool
 }
 
+type memberPermCheckReq struct {
+	userID           int64
+	orgUnit          *internalapi.OrgUnit
+	inManagementMode bool
+}
+
 func getOrgUnitListUserHasPermission(
 	db *gorm.DB,
 	logger *zap.SugaredLogger,
@@ -447,4 +453,43 @@ func getOrgUnitListUserHasPermission(
 		return nil, errorrpc.NewRPCError(codes.NoPermission, logMsg)
 	}
 	return orgUnitIDs, nil
+}
+
+func getMembersPermissionCheck(
+	db *gorm.DB,
+	logger *zap.SugaredLogger,
+	checkReq *memberPermCheckReq,
+) (queryCurrentUserOnly bool, err error) {
+	if !isGlobalAdmin(db, checkReq.userID) {
+		err = verifyPermissionInternal(
+			db,
+			logger,
+			&permissionItemInternal{
+				UserID:           checkReq.userID,
+				OrgUnit:          checkReq.orgUnit,
+				Permissions:      []apicommon.PlatformPermission{apicommon.PermissionViewMember},
+				Operation:        "query members",
+				InManagementMode: checkReq.inManagementMode,
+				FailOnNoneActive: false,
+			})
+		if err == nil {
+			return false, nil
+		}
+
+		// if no permission, check if the user is the member and he can query himself
+		isMember := false
+		isMember, err = internalapi.IsMemberOfOrgUnit(db, checkReq.userID, *checkReq.orgUnit)
+		if err != nil {
+			logMsg := fmt.Sprintf(
+				"unable to check the membership of user %d in %s %v: %s",
+				checkReq.userID, checkReq.orgUnit.Type, checkReq.orgUnit.ID, err)
+			logger.Errorf(logMsg)
+			return false, errorrpc.NewRPCError(codes.NoPermission, logMsg)
+		}
+		if !isMember {
+			return false, errorrpc.NewRPCError(codes.NoPermission, "no permission")
+		}
+		return true, nil
+	}
+	return false, nil
 }

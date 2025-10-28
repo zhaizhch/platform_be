@@ -95,13 +95,31 @@ func (s *PlatformPMService) GetQueueMembers(ctx context.Context, request *pb.Get
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
+	inManagementMode := request.Header.GetContext().GetInManagementMode()
 
 	orgUnitID := types.MustParseUUID(request.QueueId)
 	orgUnitType := apicommon.Queue
 
+	// do permission check
+	onlyAllowCurrentUser, err := getMembersPermissionCheck(
+		s.pmDBModel.GetDB(), logger, &memberPermCheckReq{
+			userID: userID,
+			orgUnit: &internalapi.OrgUnit{
+				Type: orgUnitType,
+				ID:   orgUnitID,
+			},
+			inManagementMode: inManagementMode,
+		})
+	if err != nil {
+		return nil, err
+	}
+
 	queryParams := &api.MemberQuery{
 		Paging:   types.NewPagingFromRequest(request.Page),
 		UserName: request.Name,
+	}
+	if onlyAllowCurrentUser {
+		queryParams.UserID = userID
 	}
 	memberInfoList, total, err := s.pmDBModel.GetMemberList(orgUnitType, orgUnitID, queryParams)
 	if err != nil {

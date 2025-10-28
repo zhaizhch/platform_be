@@ -107,6 +107,11 @@ func (s *PlatformPMService) CreateOrgUnit(
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
+	inManagementMode := request.Header.GetContext().GetInManagementMode()
+	if !inManagementMode {
+		return nil, errorrpc.NewRPCError(codes.NoPermission,
+			"no permission")
+	}
 
 	if request.OrgUnitType == api.OrgUnitTypeProjects {
 		// when creating project, must specify parentId
@@ -184,6 +189,11 @@ func (s *PlatformPMService) UpdateOrgUnit(
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
+	inManagementMode := request.Header.GetContext().GetInManagementMode()
+	if !inManagementMode {
+		return nil, errorrpc.NewRPCError(codes.NoPermission,
+			"no permission")
+	}
 
 	orgUnitType := ConvertOrgUnitType(request.OrgUnitType)
 	orgUnitID := types.MustParseUUID(request.OrgUnitId)
@@ -235,6 +245,11 @@ func (s *PlatformPMService) Freeze(
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
+	inManagementMode := request.Header.GetContext().GetInManagementMode()
+	if !inManagementMode {
+		return nil, errorrpc.NewRPCError(codes.NoPermission,
+			"no permission")
+	}
 
 	orgUnitType := ConvertOrgUnitType(request.OrgUnitType)
 	orgUnitID := types.MustParseUUID(request.OrgUnitId)
@@ -278,6 +293,11 @@ func (s *PlatformPMService) Unfreeze(
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
+	inManagementMode := request.Header.GetContext().GetInManagementMode()
+	if !inManagementMode {
+		return nil, errorrpc.NewRPCError(codes.NoPermission,
+			"no permission")
+	}
 
 	orgUnitType := ConvertOrgUnitType(request.OrgUnitType)
 	orgUnitID := types.MustParseUUID(request.OrgUnitId)
@@ -381,6 +401,11 @@ func (s *PlatformPMService) ManageMembers(ctx context.Context, request *pb.Manag
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
+	inManagementMode := request.Header.GetContext().GetInManagementMode()
+	if !inManagementMode {
+		return nil, errorrpc.NewRPCError(codes.NoPermission,
+			"no permission")
+	}
 
 	orgUnitType := ConvertOrgUnitType(request.OrgUnitType)
 	orgUnitID := types.MustParseUUID(request.OrgUnitId)
@@ -455,6 +480,11 @@ func (s *PlatformPMService) DeleteOrgUnit(
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
+	inManagementMode := request.Header.GetContext().GetInManagementMode()
+	if !inManagementMode {
+		return nil, errorrpc.NewRPCError(codes.NoPermission,
+			"no permission")
+	}
 
 	orgUnitType := ConvertOrgUnitType(request.OrgUnitType)
 	orgUnitID := types.MustParseUUID(request.OrgUnitId)
@@ -513,6 +543,11 @@ func (s *PlatformPMService) CreateQueue(ctx context.Context, request *pb.CreateQ
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
+	inManagementMode := request.Header.GetContext().GetInManagementMode()
+	if !inManagementMode {
+		return nil, errorrpc.NewRPCError(codes.NoPermission,
+			"no permission")
+	}
 
 	if !isGlobalAdmin(s.pmDBModel.GetDB(), userID) {
 		permissionItem := &permissionItemInternal{
@@ -569,6 +604,11 @@ func (s *PlatformPMService) UpdateQueue(
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
+	inManagementMode := request.Header.GetContext().GetInManagementMode()
+	if !inManagementMode {
+		return nil, errorrpc.NewRPCError(codes.NoPermission,
+			"no permission")
+	}
 
 	if !isGlobalAdmin(s.pmDBModel.GetDB(), userID) {
 		permissionItem := &permissionItemInternal{
@@ -604,6 +644,11 @@ func (s *PlatformPMService) ManageQueueMembers(
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
+	inManagementMode := request.Header.GetContext().GetInManagementMode()
+	if !inManagementMode {
+		return nil, errorrpc.NewRPCError(codes.NoPermission,
+			"no permission")
+	}
 
 	if request.Operation == apicommon.ModifyMemberOperation &&
 		len(request.MemberList) != 1 {
@@ -686,6 +731,11 @@ func (s *PlatformPMService) freezeOrUnFreezeQueue(
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
+	inManagementMode := request.Header.GetContext().GetInManagementMode()
+	if !inManagementMode {
+		return nil, errorrpc.NewRPCError(codes.NoPermission,
+			"no permission")
+	}
 
 	queueID := types.MustParseUUID(request.QueueId)
 
@@ -759,6 +809,11 @@ func (s *PlatformPMService) DeleteQueue(
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
+	inManagementMode := request.Header.GetContext().GetInManagementMode()
+	if !inManagementMode {
+		return nil, errorrpc.NewRPCError(codes.NoPermission,
+			"no permission")
+	}
 
 	queueID := types.MustParseUUID(request.QueueId)
 

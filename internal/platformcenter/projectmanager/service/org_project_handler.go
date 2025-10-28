@@ -157,6 +157,7 @@ func (s *PlatformPMService) GetMembers(ctx context.Context, request *pb.GetMembe
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
+	inManagementMode := request.Header.GetContext().GetInManagementMode()
 
 	isProject := true
 	orgUnitType := ""
@@ -168,10 +169,21 @@ func (s *PlatformPMService) GetMembers(ctx context.Context, request *pb.GetMembe
 		orgUnitType = apicommon.Project
 	}
 
-	// todo - lxj add permission related check
+	// do permission check
+	onlyAllowCurrentUser, err := getMembersPermissionCheck(
+		s.pmDBModel.GetDB(), logger, &memberPermCheckReq{
+			userID: userID,
+			orgUnit: &internalapi.OrgUnit{
+				Type: orgUnitType,
+				ID:   orgUnitID,
+			},
+			inManagementMode: inManagementMode,
+		})
+	if err != nil {
+		return nil, err
+	}
 
 	// get the orgUnit's basic info
-	var err error
 	var orgUnitInfo []*api.SimplifiedOrgUnitInfo
 	if isProject {
 		orgUnitInfo, err = s.pmDBModel.GetProjectsWithIDs([]types.UUID{orgUnitID})
@@ -195,6 +207,9 @@ func (s *PlatformPMService) GetMembers(ctx context.Context, request *pb.GetMembe
 	queryParams := &api.MemberQuery{
 		Paging:   types.NewPagingFromRequest(request.Page),
 		UserName: request.Name,
+	}
+	if onlyAllowCurrentUser {
+		queryParams.UserID = userID
 	}
 	memberInfoList, total, err := s.pmDBModel.GetMemberList(orgUnitType, orgUnitID, queryParams)
 	if err != nil {
