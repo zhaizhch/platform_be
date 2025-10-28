@@ -142,6 +142,7 @@ build: ## Build with optional tests (use test=true to enable tests)
 		$(MAKE) cmd pack_bins; \
 	else \
 		echo -e "${INFO}building without tests...${EINFO}"; \
+		$(MAKE) pbgen; \
 		$(MAKE) quick; \
 	fi
 
