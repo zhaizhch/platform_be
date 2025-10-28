@@ -193,7 +193,10 @@ func (r *imageRepository) GetByID(id types.UUID) (*models.Image, error) {
 // 2. 查询现有标签建立映射
 // 3. 迭代新标签执行删除、更新或插入
 // 4. 提交事务并返回结果
-func (r *imageRepository) UpsertLabelsForImage(imageID types.UUID, labels []*models.ImageLabel) error {
+func (r *imageRepository) UpsertLabelsForImage(
+	imageID types.UUID,
+	labels []*models.ImageLabel,
+) error {
 	if imageID.IsEmpty() {
 		return errors.New("image ID is required")
 	}
@@ -316,7 +319,10 @@ func (r *imageRepository) DeleteLabelsForImage(imageID types.UUID) error {
 // 1. 基于基础表构建未软删除查询
 // 2. 逐项应用过滤条件
 // 3. 调用 listExecute 执行查询并返回结果
-func (r *imageRepository) List(filter *ImageFilter, offset, limit int) ([]*models.Image, int, error) { //nolint // TODO item
+func (r *imageRepository) List(
+	filter *ImageFilter,
+	offset, limit int,
+) ([]*models.Image, int, error) {
 	db := r.db.Model(&models.Image{})
 
 	// 只查未软删除的镜像
@@ -326,6 +332,30 @@ func (r *imageRepository) List(filter *ImageFilter, offset, limit int) ([]*model
 		return r.listExecute(db, offset, limit)
 	}
 
+	db = r.applyScalarFilters(db, filter)
+	db = r.applySliceFilters(db, filter)
+	db = r.applyLabelFilters(db, filter)
+
+	return r.listExecute(db, offset, limit)
+}
+
+// applyScalarFilters 应用单值过滤条件
+// 根据镜像的基础字段构建查询语句
+//
+// 参数:
+// - db: 当前构建中的 gorm 查询
+// - filter: 镜像过滤条件
+//
+// 返回值:
+// - *gorm.DB: 增加过滤条件后的查询对象
+//
+// 处理流程:
+// 1. 逐项判断过滤字段是否生效
+// 2. 添加对应的 Where 子句
+func (r *imageRepository) applyScalarFilters(
+	db *gorm.DB,
+	filter *ImageFilter,
+) *gorm.DB {
 	if filter.Name != "" {
 		db = db.Where("name LIKE ?", "%"+filter.Name+"%")
 	}
@@ -353,8 +383,26 @@ func (r *imageRepository) List(filter *ImageFilter, offset, limit int) ([]*model
 	if !filter.OrganizationID.IsEmpty() {
 		db = db.Where("organization_id = ?", filter.OrganizationID.String())
 	}
+	return db
+}
 
-	// 多值过滤
+// applySliceFilters 应用数组类过滤条件
+// 处理多值匹配的过滤字段
+//
+// 参数:
+// - db: 当前构建中的 gorm 查询
+// - filter: 镜像过滤条件
+//
+// 返回值:
+// - *gorm.DB: 增加过滤条件后的查询对象
+//
+// 处理流程:
+// 1. 对多值条件进行空值判断
+// 2. 转换必要的字段并追加 Where 子句
+func (r *imageRepository) applySliceFilters(
+	db *gorm.DB,
+	filter *ImageFilter,
+) *gorm.DB {
 	if len(filter.OwnerTypes) > 0 {
 		db = db.Where("owner_type IN ?", filter.OwnerTypes)
 	}
@@ -368,16 +416,35 @@ func (r *imageRepository) List(filter *ImageFilter, offset, limit int) ([]*model
 		}
 		db = db.Where("project_id IN ? OR project_id IS NULL", projectIDStrs)
 	}
+	return db
+}
 
-	// 标签过滤
+// applyLabelFilters 应用标签过滤条件
+// 将标签匹配要求转换为 EXISTS 子查询
+//
+// 参数:
+// - db: 当前构建中的 gorm 查询
+// - filter: 镜像过滤条件
+//
+// 返回值:
+// - *gorm.DB: 增加过滤条件后的查询对象
+//
+// 处理流程:
+// 1. 遍历标签过滤条件
+// 2. 按匹配模式拼接子查询
+func (r *imageRepository) applyLabelFilters(
+	db *gorm.DB,
+	filter *ImageFilter,
+) *gorm.DB {
 	for _, lf := range filter.Labels {
-		if lf.Match == Exists {
+		switch lf.Match {
+		case Exists:
 			db = db.Where(
 				"EXISTS (SELECT 1 FROM image_labels WHERE image_labels.image_id = images.id AND "+
 					"image_labels.key = ?)",
 				lf.Key,
 			)
-		} else if lf.Match == Exact {
+		case Exact:
 			db = db.Where(
 				"EXISTS (SELECT 1 FROM image_labels WHERE image_labels.image_id = images.id AND "+
 					"image_labels.key = ? AND image_labels.value = ?)",
@@ -385,8 +452,7 @@ func (r *imageRepository) List(filter *ImageFilter, offset, limit int) ([]*model
 			)
 		}
 	}
-
-	return r.listExecute(db, offset, limit)
+	return db
 }
 
 // listExecute 执行分页查询
@@ -406,7 +472,10 @@ func (r *imageRepository) List(filter *ImageFilter, offset, limit int) ([]*model
 // 1. 根据分页参数执行查询
 // 2. 统计满足条件的总记录数
 // 3. 返回镜像列表与总数
-func (r *imageRepository) listExecute(db *gorm.DB, offset, limit int) ([]*models.Image, int, error) {
+func (r *imageRepository) listExecute(
+	db *gorm.DB,
+	offset, limit int,
+) ([]*models.Image, int, error) {
 	var images []*models.Image
 	if offset == 0 && limit == 0 { // 如果offset和limit都为0，表示不分页
 		if err := db.Find(&images).Error; err != nil {

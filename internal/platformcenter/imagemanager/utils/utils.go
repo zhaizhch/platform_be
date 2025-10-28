@@ -461,7 +461,12 @@ func StrconvParseIntSafe(s string) (int64, error) {
 // 处理流程:
 // 1. 根据 ownerType 决定仓库命名规则
 // 2. 拼接用户、平台或自定义仓库路径
-func GenerateRepoName(ownerType types.OwnerType, ownerID string, imageName string, imageTag string) string {
+func GenerateRepoName(
+	ownerType types.OwnerType,
+	ownerID string,
+	imageName string,
+	imageTag string,
+) string {
 	switch ownerType {
 	case types.OwnerTypeUser:
 		return fmt.Sprintf("user-%s/%s:%s", ownerID, imageName, imageTag)

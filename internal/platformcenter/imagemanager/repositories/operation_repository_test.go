@@ -66,7 +66,17 @@ func TestOperationRepository_CRUD_and_Errors(t *testing.T) {
 	}
 
 	// GetByID success
-	cols := []string{"id", "target_id", "target_type", "operation_type", "status", "message", "progress", "creator_id", "created_at"}
+	cols := []string{
+		"id",
+		"target_id",
+		"target_type",
+		"operation_type",
+		"status",
+		"message",
+		"progress",
+		"creator_id",
+		"created_at",
+	}
 	mock.ExpectQuery(regexp.QuoteMeta("SELECT * FROM \"image_operations\" WHERE id = $1 ORDER BY \"image_operations\".\"id\" LIMIT $2")).
 		WithArgs(id.String(), sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows(cols).AddRow(id.String(), id.String(), 1, 1, 1, "ok", 0, 10, now))

@@ -71,7 +71,13 @@ func (c *IAMClient) CanCreateImageInProject(
 			},
 		},
 	}
-	res, _, err := iamAPI.VerifyPermissions(c.db, userID, permissions, inManagementMode, failOnNonActive)
+	res, _, err := iamAPI.VerifyPermissions(
+		c.db,
+		userID,
+		permissions,
+		inManagementMode,
+		failOnNonActive,
+	)
 	return res, err
 }
 
@@ -109,7 +115,13 @@ func (c *IAMClient) CanCreateImageInOrganization(
 			},
 		},
 	}
-	res, _, err := iamAPI.VerifyPermissions(c.db, userID, permissions, inManagementMode, failOnNonActive)
+	res, _, err := iamAPI.VerifyPermissions(
+		c.db,
+		userID,
+		permissions,
+		inManagementMode,
+		failOnNonActive,
+	)
 	return res, err
 }
 
@@ -129,7 +141,11 @@ func (c *IAMClient) CanCreateImageInOrganization(
 // 1. 校验目标类型是否合法
 // 2. 解析目标单元并获取其管理员角色 ID
 // 3. 查询用户在目标单元下的角色集合并判断是否包含管理员角色
-func (c *IAMClient) CanManageImage(userID int64, targetID types.UUID, targetType string) (bool, error) {
+func (c *IAMClient) CanManageImage(
+	userID int64,
+	targetID types.UUID,
+	targetType string,
+) (bool, error) {
 	validOrgUnitTypes := map[string]bool{
 		api.Platform:     true,
 		api.Organization: true,
@@ -201,7 +217,13 @@ func (c *IAMClient) CanShareImage(
 			},
 		},
 	}
-	res, _, err := iamAPI.VerifyPermissions(c.db, userID, permissions, inManagementMode, failOnNonActive)
+	res, _, err := iamAPI.VerifyPermissions(
+		c.db,
+		userID,
+		permissions,
+		inManagementMode,
+		failOnNonActive,
+	)
 	return res, err
 }
 
@@ -240,7 +262,13 @@ func (c *IAMClient) CanDeleteSharedImage(
 			},
 		},
 	}
-	res, _, err := iamAPI.VerifyPermissions(c.db, userID, permissions, inManagementMode, failOnNonActive)
+	res, _, err := iamAPI.VerifyPermissions(
+		c.db,
+		userID,
+		permissions,
+		inManagementMode,
+		failOnNonActive,
+	)
 	return res, err
 }
 
@@ -279,7 +307,13 @@ func (c *IAMClient) CanDeleteUserImage(
 			},
 		},
 	}
-	res, _, err := iamAPI.VerifyPermissions(c.db, userID, permissions, inManagementMode, failOnNonActive)
+	res, _, err := iamAPI.VerifyPermissions(
+		c.db,
+		userID,
+		permissions,
+		inManagementMode,
+		failOnNonActive,
+	)
 	return res, err
 }
 
@@ -318,7 +352,13 @@ func (c *IAMClient) CanModifySharedImageMeta(
 			},
 		},
 	}
-	res, _, err := iamAPI.VerifyPermissions(c.db, userID, permissions, inManagementMode, failOnNonActive)
+	res, _, err := iamAPI.VerifyPermissions(
+		c.db,
+		userID,
+		permissions,
+		inManagementMode,
+		failOnNonActive,
+	)
 	return res, err
 }
 
@@ -356,7 +396,13 @@ func (c *IAMClient) CanViewUserImage(
 			},
 		},
 	}
-	res, _, err := iamAPI.VerifyPermissions(c.db, viewerID, permissions, inManagementMode, failOnNonActive)
+	res, _, err := iamAPI.VerifyPermissions(
+		c.db,
+		viewerID,
+		permissions,
+		inManagementMode,
+		failOnNonActive,
+	)
 	return res, err
 }
 
@@ -396,7 +442,13 @@ func (c *IAMClient) CanViewSharedImage(
 			},
 		},
 	}
-	res, _, err := iamAPI.VerifyPermissions(c.db, viewerID, permissions, inManagementMode, failOnNonActive)
+	res, _, err := iamAPI.VerifyPermissions(
+		c.db,
+		viewerID,
+		permissions,
+		inManagementMode,
+		failOnNonActive,
+	)
 	return res, err
 }
 
@@ -426,7 +478,11 @@ func (c *IAMClient) GetOrgIDForProject(projectID types.UUID) (types.UUID, error)
 		ID:   projectID,
 	})
 	if err != nil {
-		return types.UUID{}, fmt.Errorf("failed to get parent organization for project %s: %w", projectID, err)
+		return types.UUID{}, fmt.Errorf(
+			"failed to get parent organization for project %s: %w",
+			projectID,
+			err,
+		)
 	}
 
 	if parentOrgUnit == nil {
@@ -434,7 +490,11 @@ func (c *IAMClient) GetOrgIDForProject(projectID types.UUID) (types.UUID, error)
 	}
 
 	if parentOrgUnit.Type != api.Organization {
-		return types.UUID{}, fmt.Errorf("unexpected parent type %s for project %s", parentOrgUnit.Type, projectID)
+		return types.UUID{}, fmt.Errorf(
+			"unexpected parent type %s for project %s",
+			parentOrgUnit.Type,
+			projectID,
+		)
 	}
 
 	if parentOrgUnit.ID.IsEmpty() {
@@ -463,7 +523,12 @@ func (c *IAMClient) GetOrgUnitIDNameMap(
 	inManagementMode bool,
 ) (map[string]string, error) {
 	permissionID := api.PermissionIDMap[api.PermissionViewSharedImage]
-	orgUnits, err := iamAPI.GetOrgUnitsUserHasPermission(c.db, userID, permissionID, inManagementMode)
+	orgUnits, err := iamAPI.GetOrgUnitsUserHasPermission(
+		c.db,
+		userID,
+		permissionID,
+		inManagementMode,
+	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch org units for user %d: %w", userID, err)
 	}

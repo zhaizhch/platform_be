@@ -187,7 +187,10 @@ func (r *Registry) DeleteImage(internalFQIN string) error {
 	if err != nil {
 		return fmt.Errorf("failed to create manifest GET request: %w", err)
 	}
-	req.SetBasicAuth(r.internalContext.DockerAuthConfig.Username, r.internalContext.DockerAuthConfig.Password)
+	req.SetBasicAuth(
+		r.internalContext.DockerAuthConfig.Username,
+		r.internalContext.DockerAuthConfig.Password,
+	)
 	req.Header.Set("Accept", "application/vnd.docker.distribution.manifest.v2+json")
 
 	resp, err := http.DefaultClient.Do(req)
@@ -212,7 +215,10 @@ func (r *Registry) DeleteImage(internalFQIN string) error {
 	if err != nil {
 		return fmt.Errorf("failed to create manifest DELETE request: %w", err)
 	}
-	delReq.SetBasicAuth(r.internalContext.DockerAuthConfig.Username, r.internalContext.DockerAuthConfig.Password)
+	delReq.SetBasicAuth(
+		r.internalContext.DockerAuthConfig.Username,
+		r.internalContext.DockerAuthConfig.Password,
+	)
 
 	delResp, err := http.DefaultClient.Do(delReq)
 	if err != nil {

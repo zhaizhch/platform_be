@@ -857,6 +857,8 @@ func (h *Service) DeleteImage(
 	}
 	h.enqueueDeleteMessage(header.userID, deleteMsg)
 
+	h.refundQuotaAfterImageDeletion(req.Header, header, image, logger)
+
 	logger.Infof(
 		"successfully initiated delete operation for image ID: %s, operation ID: %s",
 		imageID,
@@ -1457,6 +1459,63 @@ func (h *Service) releaseSharedImageQuotaAsync(
 		retryhandler.Type(retryhandler.StorageRetryType),
 		retryhandler.Key(retryKey),
 	))
+}
+
+// refundQuotaAfterImageDeletion 归还镜像删除后的存储配额
+// 根据镜像归属类型选择用户或共享范围归还配额
+//
+// 参数:
+// - reqHeader: 请求头，用于构造配额请求
+// - requestHeader: 请求头快照，提供追踪信息
+// - image: 待归还配额的镜像实体
+// - logger: 日志记录器
+//
+// 返回值:
+// - 无
+//
+// 处理流程:
+// 1. 判空并根据 ownerType 分派处理逻辑
+// 2. 用户镜像构造所有者上下文归还用户配额
+// 3. 共享镜像调用共享配额归还逻辑
+// 4. 缺失信息或解析失败时记录警告并跳过
+func (h *Service) refundQuotaAfterImageDeletion(
+	reqHeader *pbcommon.Header,
+	requestHeader headerSnapshot,
+	image *models.Image,
+	logger *zap.SugaredLogger,
+) {
+	switch image.OwnerType {
+	case types.OwnerTypeUser:
+		ownerID, err := strconv.ParseInt(image.OwnerID, 10, 64)
+		if err != nil || ownerID <= 0 {
+			logger.Warnf(
+				"skip releasing user image quota for image %s: invalid owner id %s",
+				image.ID.String(),
+				image.OwnerID,
+			)
+			return
+		}
+		if image.ProjectID == nil || image.ProjectID.IsEmpty() {
+			logger.Warnf(
+				"skip releasing user image quota for image %s: empty project id",
+				image.ID.String(),
+			)
+			return
+		}
+		orgID := types.UUID{}
+		if image.OrganizationID != nil {
+			orgID = *image.OrganizationID
+		}
+		ownerHeader := headerSnapshot{
+			userID:         ownerID,
+			organizationID: orgID,
+			projectID:      *image.ProjectID,
+			traceID:        requestHeader.traceID,
+		}
+		h.releaseImageQuotaAsync(reqHeader, ownerHeader, image.ID, logger)
+	case types.OwnerTypeProject, types.OwnerTypeOrganization, types.OwnerTypePlatform:
+		h.releaseSharedImageQuotaAsync(reqHeader, requestHeader, image, logger)
+	}
 }
 
 // enqueueDeleteMessage 负责异步重试镜像删除消息的投递
