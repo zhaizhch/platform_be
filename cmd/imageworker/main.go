@@ -12,7 +12,7 @@ import (
 	"go.uber.org/zap/zapcore"
 )
 
-func parseOptions() (options server.Options) {
+func parseOptions() (options server.Options, quotaEndpointOverride string) {
 	var logLevel int
 	var fakeRegistry bool
 
@@ -24,6 +24,7 @@ func parseOptions() (options server.Options) {
 
 	flag.StringVar(&options.ConfigPath, "config-path", "", "Path to configuration file.")
 	flag.IntVar(&logLevel, "log-level", int(zapcore.InfoLevel), "level of this server instance's log.")
+	flag.StringVar(&quotaEndpointOverride, "quota-endpoint", "", "Override quota manager endpoint.")
 	flag.BoolVar(
 		&fakeRegistry,
 		"fake-registry",
@@ -38,27 +39,19 @@ func parseOptions() (options server.Options) {
 		os.Setenv("FAKE_REGISTRY", "true") //nolint:errcheck // Ignore unlikely error
 	}
 
-	return options
+	return options, quotaEndpointOverride
 }
 
 func main() {
-	options := parseOptions()
+	options, quotaEndpointOverride := parseOptions()
 
-	var opts server.Options
-	opts.Name = options.Name
-	opts.ServicePort = options.ServicePort
-	opts.MonitorPort = options.MonitorPort
-	opts.GatewayPort = options.GatewayPort
-	opts.ConfigPath = options.ConfigPath
-	opts.LogLevel = options.LogLevel
+	options.EnableComponentDB = true
+	options.EnableComponentRedis = false
+	options.EnableComponentMQ = true
+	options.EnableGateway = false
+	options.DisablePanicRecovery = false
 
-	opts.EnableComponentDB = true
-	opts.EnableComponentRedis = false
-	opts.EnableComponentMQ = true
-	opts.EnableGateway = false
-	opts.DisablePanicRecovery = false
-
-	srv, err := server.NewPlatformServer(&opts)
+	srv, err := server.NewPlatformServer(&options)
 	if err != nil {
 		zap.S().Panic(err)
 	}
@@ -75,7 +68,7 @@ func main() {
 		zap.S().Panic("failed to get mq component")
 	}
 
-	srv.RegisterService(service.NewService(db, mq))
+	srv.RegisterService(service.NewService(db, mq, quotaEndpointOverride))
 
 	srv.Serve()
 }

@@ -23,6 +23,7 @@ commands:
       monitor-port: ${meta.ports.metrics}
       config-path: configs/**/[^.]*.yaml
       fake-registry: true
+      quota-manager-endpoint: ${QuotaManagerServer:exposes.grpc}
 
 localfvt:
   scope: case

@@ -4,6 +4,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"sync"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/mq"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	"gitlab.bjuci.io/platform-be/internal/imageworker/internalservice"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/clients"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/repositories"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/utils"
 	proto "gitlab.bjuci.io/platform-be/proto/aipilot/v2/imageworker"
@@ -32,6 +34,9 @@ type Service struct {
 	// 消息队列客户端
 	mqClient mq.PlatformMQ
 
+	// 配额管理客户端
+	quotaClient clients.QuotaClient
+
 	// 用于管理daemon的退出
 	wg     sync.WaitGroup
 	stopCh chan struct{}
@@ -46,6 +51,7 @@ type Service struct {
 // 参数:
 // - db: 数据库连接实例，供仓库层使用
 // - mqClient: 消息队列客户端，用于消费镜像相关任务
+// - quotaEndpointOverride: 命令行覆盖配置中的配额管理端点
 //
 // 返回值:
 // - *Service: 构建完成的服务对象，失败时返回 nil
@@ -58,9 +64,8 @@ type Service struct {
 func NewService(
 	db *gorm.DB,
 	mqClient mq.PlatformMQ, // 添加消息队列客户端
+	quotaEndpointOverride string,
 ) *Service {
-	// TODO: QuotaService 客户端初始化
-
 	if db == nil {
 		zap.S().Error("nil gorm.DB passed to NewService")
 		return nil
@@ -84,21 +89,48 @@ func NewService(
 		return nil
 	}
 
-	failoverInterval := time.Minute
-	pendingAutoStartInterval := 2 * time.Minute
-	if cfg := config.GetConfig(); cfg != nil {
-		workerCfg := cfg.Image.Worker
-		if workerCfg.FailoverScanInterval > 0 {
-			failoverInterval = workerCfg.FailoverScanInterval
-		}
-		if workerCfg.PendingOperationAutoStartAfter > 0 {
-			pendingAutoStartInterval = workerCfg.PendingOperationAutoStartAfter
-		}
+	cfg := config.GetConfig()
+	if cfg == nil {
+		zap.S().Error("configuration not initialized")
+		return nil
 	}
 
+	quotaEndpoint := strings.TrimSpace(cfg.Image.Common.QuotaManagerEndpoint)
+	if override := strings.TrimSpace(quotaEndpointOverride); override != "" {
+		zap.S().Infow(
+			"Overriding quota manager endpoint via CLI flag",
+			"original", quotaEndpoint,
+			"override", override,
+		)
+		quotaEndpoint = override
+	}
+	if quotaEndpoint == "" {
+		zap.S().Error("quota manager endpoint is not configured")
+		return nil
+	}
+
+	quotaClient, err := clients.NewQuotaClient(quotaEndpoint)
+	if err != nil {
+		zap.S().Errorf("failed to create quota manager client: %v", err)
+		return nil
+	}
+
+	failoverInterval := time.Minute
+	pendingAutoStartInterval := 2 * time.Minute
+	workerCfg := cfg.Image.Worker
+	if workerCfg.FailoverScanInterval > 0 {
+		failoverInterval = workerCfg.FailoverScanInterval
+	}
+	if workerCfg.PendingOperationAutoStartAfter > 0 {
+		pendingAutoStartInterval = workerCfg.PendingOperationAutoStartAfter
+	}
+
+	internalSvc := internalservice.NewInternalService(quotaClient, imageRepo, opRepo)
+
 	s := &Service{
-		internalService:          internalservice.NewInternalService(nil, imageRepo, opRepo),
+		internalService:          internalSvc,
 		mqClient:                 mqClient,
+		quotaClient:              quotaClient,
 		stopCh:                   make(chan struct{}),
 		failoverInterval:         failoverInterval,
 		pendingAutoStartInterval: pendingAutoStartInterval,
@@ -400,16 +432,26 @@ func (s *Service) processMessage(msg []byte) error {
 // 处理流程:
 // 1. 关闭停止信号通道
 // 2. 等待所有守护协程退出
-// 3. 预留关闭外部连接的扩展点
+// 3. 关闭外部连接
 func (s *Service) Close() error {
 	zap.S().Info("Service closing initiated")
 	close(s.stopCh)
 	s.wg.Wait()
 	zap.S().Info("Service goroutines stopped")
 
-	// TODO: 关闭gRPC客户端连接
-	// TODO: 关闭消息队列连接
+	if s.quotaClient != nil {
+		if err := s.quotaClient.Close(); err != nil {
+			zap.S().Warnf("failed to close quota client: %v", err)
+		}
+		s.quotaClient = nil
+	}
 
+	if s.mqClient != nil {
+		if err := s.mqClient.Close(); err != nil {
+			zap.S().Warnf("failed to close message queue client: %v", err)
+		}
+		s.mqClient = nil
+	}
 	return nil
 }
 
