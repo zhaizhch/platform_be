@@ -13,12 +13,11 @@ import (
 type IAMDB interface {
 	// GetUser get user info
 	GetUser(db *gorm.DB, username string) (*api.User, error)
-	// GetUserByID get user info by ids
-	GetUsersByID(db *gorm.DB, ids []int64) ([]*api.User, error)
 	// CreateUser add user
 	CreateUser(db *gorm.DB, user *api.User) error
 	UserListByIDs(db *gorm.DB, userIDs []int64, skipDeletedUsers bool) (
 		users []*apicommon.SimplifiedUserInfo, err error)
+	GetUserList(db *gorm.DB, queryParam *api.UserQuery) ([]*api.User, int64, error)
 
 	GetRoleList(db *gorm.DB, queryParam *api.RoleQuery) ([]*api.Role, int64, error)
 	GetUserRoleList(

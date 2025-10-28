@@ -204,9 +204,16 @@ func (s *PlatformAuthService) GetUserList(
 	ctx context.Context,
 	in *pb.GetUserListRequest,
 ) (*pb.UserBasicInfoList, error) {
-	_ = ctx
-	_ = in
-	return &pb.UserBasicInfoList{}, nil
+	userID, _, _, traceID := types.GetHeaderInfo(in.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+
+	resp, err := s.iamService.GetUserList(in)
+	if err != nil {
+		logger.Errorf("failed to get user list: %v", err)
+		return nil, err
+	}
+	return resp, nil
 }
 
 // GetUser get a specified user with roles

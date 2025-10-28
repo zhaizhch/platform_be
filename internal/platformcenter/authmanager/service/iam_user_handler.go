@@ -3,11 +3,15 @@ package service
 import (
 	"errors"
 	"fmt"
+	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	errorsrpc "gitlab.bjuci.io/platform-be/internal/common/errors"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/common/util"
 	iamapi "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
+	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/authmanager"
 
 	"go.uber.org/zap"
 	"gorm.io/gorm"
@@ -44,7 +48,10 @@ func (iams *iamService) CheckUserPass(username, password string) (*iamapi.User, 
 }
 
 func (iams *iamService) GetUserDetail(userID int64) (*iamapi.UserDetailResponse, error) {
-	users, err := iams.IAMDB.GetUsersByID(iams.DB, []int64{userID})
+	queryParam := &iamapi.UserQuery{
+		Userids: []int64{userID},
+	}
+	users, _, err := iams.IAMDB.GetUserList(iams.DB, queryParam)
 	if err != nil {
 		return nil, errorsrpc.NewRPCError(codes.FailOnDBOperations,
 			fmt.Sprintf("failed on query user with ID DB operations, detail: %s", err))
@@ -64,4 +71,65 @@ func (iams *iamService) GetUserDetail(userID int64) (*iamapi.UserDetailResponse,
 		UserBasicInfo: *users[0],
 		UserRoleIDs:   roleIDs,
 	}, nil
+}
+
+func (iams *iamService) GetUserList(request *pb.GetUserListRequest) (*pb.UserBasicInfoList, error) {
+	// Parse parameters
+	name := request.GetUserName()
+
+	var paging types.Paging
+	if request.GetPage() != nil {
+		paging = types.NewPagingFromRequest(request.GetPage())
+	} else {
+		paging = types.NewPagingFromRequest(nil)
+	}
+
+	// Query users by name with paging
+	queryParams := &iamapi.UserQuery{
+		Paging:   &paging,
+		UserName: name,
+	}
+	users, total, err := iams.IAMDB.GetUserList(iams.DB, queryParams)
+	if err != nil {
+		return nil, errorsrpc.NewRPCError(
+			codes.FailOnDBOperations,
+			fmt.Sprintf("the DB operation fails with error: %s", err.Error()),
+		)
+	}
+
+	if len(users) == 0 {
+		zap.S().Info("no users found")
+		return &pb.UserBasicInfoList{
+			Page: &pbcommon.PagingInfo{
+				Total:    total,
+				PageSize: paging.PageSize,
+				Page:     paging.Page,
+			},
+			UserInfoList: []*pb.UserBasicInfo{},
+		}, nil
+	}
+
+	list := make([]*pb.UserBasicInfo, 0, len(users))
+	for _, r := range users {
+		ui := &pb.UserBasicInfo{
+			UserId:      r.ID,
+			UserName:    r.Username,
+			DisplayName: r.DisplayName,
+			Phone:       r.Phone,
+			Email:       r.Email,
+			CreatedAt:   r.CreatedAt.Format(time.RFC3339),
+		}
+		list = append(list, ui)
+	}
+
+	resp := &pb.UserBasicInfoList{
+		Page: &pbcommon.PagingInfo{
+			Total:    total,
+			PageSize: paging.PageSize,
+			Page:     paging.Page,
+		},
+		UserInfoList: list,
+	}
+
+	return resp, nil
 }
