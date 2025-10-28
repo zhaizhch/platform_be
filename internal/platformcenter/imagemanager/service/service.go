@@ -14,6 +14,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/config"
 	localerrors "gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/mq"
+	"gitlab.bjuci.io/platform-be/internal/common/retryhandler"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
@@ -29,6 +30,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
+	pbproto "google.golang.org/protobuf/proto"
 	"gorm.io/gorm"
 )
 
@@ -309,6 +311,8 @@ func (h *Service) CreateImage(
 	// 在数据库中创建镜像记录和操作记录
 	image, operationID, err := h.internalService.CreateImage(createReq)
 	if err != nil {
+		h.releaseImageQuotaAsync(req.Header, header, imageID, logger)
+
 		if localerrors.IsUniqueConstraintViolation(err) {
 			logger.Errorf("image already exists: %v", err)
 			return nil, localerrors.NewRPCError(
@@ -322,7 +326,7 @@ func (h *Service) CreateImage(
 	}
 
 	// 发送消息给Worker，开始异步导入镜像
-	h.publishImportMessage(ctx, image, operationID, header.traceID)
+	h.enqueueImportMessage(header, image, operationID, header.traceID)
 
 	return &proto.CreateImageResponse{
 		Id:          image.ID.String(),
@@ -419,6 +423,7 @@ func (h *Service) ShareImage(
 			fmt.Sprintf("failed to check FQIN existence: %v", err),
 		)
 	} else if exist {
+		logger.Warnf("image with FQIN %s already exists", newRepoName)
 		return nil, localerrors.NewRPCError(codes.ImageAlreadyExists, "image already exists in the target")
 	}
 
@@ -444,7 +449,7 @@ func (h *Service) ShareImage(
 	}
 
 	// MQ 通知 imageworker 复制镜像内容
-	h.sendShareMessage(ctx, originImage, newImage, originID, operationID, header.traceID)
+	h.enqueueShareMessage(header, originImage, newImage, originID, operationID, header.traceID)
 
 	return &proto.ShareImageResponse{Id: image.ID.String()}, nil
 }
@@ -832,18 +837,14 @@ func (h *Service) DeleteImage(
 
 	// 发送消息队列通知，通知镜像删除操作已发起
 	internalFqin := utils.GenerateFQIN(image.Type, image.Fqin, &config.GetConfig().Image)
-	deleteMsg := utils.ImageDeleteMessage{
+	deleteMsg := &utils.ImageDeleteMessage{
 		ImageID:       req.Id,
 		OperationID:   operationID,
 		InternalFQIN:  internalFqin,
 		OperationType: "delete",
 		TraceID:       header.traceID,
 	}
-	message, _ := json.Marshal(deleteMsg)
-	err = utils.SendMessage(h.mqClient, message)
-	if err != nil {
-		logger.Errorf("failed to send delete message to mq: %v", err)
-	}
+	h.enqueueDeleteMessage(header.userID, deleteMsg)
 
 	logger.Infof(
 		"successfully initiated delete operation for image ID: %s, operation ID: %s",
@@ -1035,7 +1036,7 @@ func (h *Service) CleanupImages(
 	}
 
 	for _, img := range imagesToDelete {
-		if err := h.deleteImageAndNotify(logger, img, traceID); err != nil {
+		if err := h.deleteImageAndNotify(ctx, img, traceID); err != nil {
 			return nil, err
 		}
 	}
@@ -1173,6 +1174,178 @@ func (h *Service) reserveImageQuota(
 	}
 
 	return nil
+}
+
+// releaseImageQuotaAsync 负责异步归还镜像配额
+// 通过 retryhandler 重试机制确保调用配额服务可靠执行
+//
+// 参数:
+// - reqHeader: 原始请求头，用于复制链路上下文
+// - header: 解析后的请求头快照，包含用户与项目信息
+// - imageID: 需要归还配额的镜像 ID
+// - logger: 日志记录器，用于输出关键日志
+//
+// 处理流程:
+// 1. 校验配额客户端和请求上下文是否完整
+// 2. 克隆并补充请求头，构造归还配额请求体
+// 3. 生成唯一重试键并提交到 retryhandler 调度
+// 4. 重试任务调用配额服务归还配额，失败时记录日志并自动重试
+func (h *Service) releaseImageQuotaAsync(
+	reqHeader *pbcommon.Header,
+	header headerSnapshot,
+	imageID types.UUID,
+	logger *zap.SugaredLogger,
+) {
+	if h.quotaClient == nil {
+		logger.Warnf("skip releasing storage quota for image %s: quota client is uninitialized", imageID.String())
+		return
+	}
+	if reqHeader == nil {
+		logger.Warnf("skip releasing storage quota for image %s: request header is nil", imageID.String())
+		return
+	}
+	if header.userID == 0 || header.projectID.IsEmpty() {
+		logger.Warnf("skip releasing storage quota for image %s: incomplete header context", imageID.String())
+		return
+	}
+
+	releaseHeader, ok := pbproto.Clone(reqHeader).(*pbcommon.Header)
+	if !ok {
+		logger.Warnf("skip releasing storage quota for image %s: failed to clone header", imageID.String())
+		return
+	}
+	types.FillHeader(releaseHeader)
+
+	releaseReq := &qmpb.StorageQuotaUsageRequest{
+		Header: releaseHeader,
+		StorageQuotaUsageList: []*pbcommon.StorageQuotaUsage{
+			{
+				EntityOrUserInfo: &pbcommon.StorageQuotaUsage_UserInfo{
+					UserInfo: &pbcommon.UserStorageInfo{
+						UserId:    header.userID,
+						ProjectId: header.projectID.String(),
+					},
+				},
+				AssetType:  "image",
+				AssetId:    imageID.String(),
+				UsageBytes: 0,
+				Enforce:    true,
+				Precheck:   false,
+			},
+		},
+	}
+
+	retryKey := fmt.Sprintf("image-quota-release-%s", imageID.String())
+
+	retryhandler.AddReq(retryhandler.Apply(func() error {
+		releaseCtx := trace.SetTraceInfo(context.Background(), header.traceID, header.userID)
+		_, err := h.quotaClient.PutStorageQuotaUsage(releaseCtx, releaseReq)
+		if err != nil {
+			trace.GetLogger(releaseCtx).Errorf(
+				"failed to release storage quota for image %s: %v",
+				imageID.String(),
+				err,
+			)
+		}
+		return err
+	},
+		retryhandler.Attempts(3),
+		retryhandler.Type(retryhandler.StorageRetryType),
+		retryhandler.Key(retryKey),
+	))
+}
+
+// enqueueDeleteMessage 负责异步重试镜像删除消息的投递
+// 确保删除通知在 MQ 不可用时能够自动重试
+//
+// 参数:
+// - ctx: 请求上下文
+// - userID: 用于链路追踪的用户 ID
+// - msg: 删除消息载荷
+func (h *Service) enqueueDeleteMessage(
+	userID int64,
+	msg *utils.ImageDeleteMessage,
+) {
+	if msg == nil {
+		return
+	}
+	if msg.TraceID == "" {
+		msg.TraceID = types.NewUUID().String()
+	}
+	traceID := msg.TraceID
+
+	retryKey := fmt.Sprintf("image-delete-%s", msg.ImageID)
+	if msg.ImageID == "" {
+		retryKey = fmt.Sprintf("image-delete-op-%s", msg.OperationID)
+	}
+
+	retryhandler.AddReq(retryhandler.Apply(func() error {
+		retryCtx := trace.SetTraceInfo(context.Background(), traceID, userID)
+		err := h.publishDeleteMessage(retryCtx, msg)
+		if err != nil {
+			trace.GetLogger(retryCtx).Errorf(
+				"failed to publish delete message for image %s: %v",
+				msg.ImageID,
+				err,
+			)
+		}
+		return err
+	},
+		retryhandler.Attempts(0),
+		retryhandler.Type(retryhandler.ImageMQRetryType),
+		retryhandler.Key(retryKey),
+	))
+}
+
+// enqueueShareMessage 负责异步重试镜像分享消息的投递
+// 确保分享通知在 MQ 不可用时能够自动重试
+//
+// 参数:
+// - ctx: 请求上下文
+// - header: 请求头快照，包含触发用户信息
+// - originImage: 源镜像实体
+// - newImage: 新镜像实体
+// - originID: 源镜像 ID
+// - operationID: 分享操作 ID
+// - traceID: 链路追踪 ID
+func (h *Service) enqueueShareMessage(
+	header headerSnapshot,
+	originImage *models.Image,
+	newImage *models.Image,
+	originID types.UUID,
+	operationID string,
+	traceID string,
+) {
+	if newImage == nil {
+		return
+	}
+	shareTraceID := traceID
+	if shareTraceID == "" {
+		shareTraceID = types.NewUUID().String()
+	}
+	userID := header.userID
+
+	retryKey := fmt.Sprintf("image-share-%s", newImage.ID.String())
+	if newImage.ID.IsEmpty() {
+		retryKey = fmt.Sprintf("image-share-op-%s", operationID)
+	}
+
+	retryhandler.AddReq(retryhandler.Apply(func() error {
+		retryCtx := trace.SetTraceInfo(context.Background(), shareTraceID, userID)
+		err := h.publishShareMessage(retryCtx, originImage, newImage, originID, operationID, shareTraceID)
+		if err != nil {
+			trace.GetLogger(retryCtx).Errorf(
+				"failed to publish share message for new image %s: %v",
+				newImage.ID.String(),
+				err,
+			)
+		}
+		return err
+	},
+		retryhandler.Attempts(0),
+		retryhandler.Type(retryhandler.ImageMQRetryType),
+		retryhandler.Key(retryKey),
+	))
 }
 
 // ensureImageNotExists 验证仓库名是否已存在
@@ -1474,6 +1647,22 @@ func buildImageLabels(pbLabels []*proto.ImageLabel) []*models.ImageLabel {
 	return labels
 }
 
+// infoWithTrace 输出附带 trace 信息的 Info 级日志
+// 若上下文包含 trace ID 则自动补充到日志键值
+//
+// 参数:
+// - ctx: 请求上下文
+// - logger: 日志记录器
+// - msg: 日志消息
+// - keyValues: 日志键值对
+//
+// 返回值:
+// - 无
+//
+// 处理流程:
+// 1. 尝试从上下文提取 trace 信息
+// 2. 若存在 trace ID 则追加到键值对中
+// 3. 输出 Info 级别日志
 func infoWithTrace(ctx context.Context, logger *zap.SugaredLogger, msg string, keyValues ...interface{}) {
 	if info, ok := trace.GetTraceInfo(ctx); ok && info.ID != "" {
 		keyValues = append(keyValues, "trace_id", info.ID)
@@ -2068,7 +2257,7 @@ func convertProtoLabels(labels []*proto.ImageLabel) []*models.ImageLabel {
 // - traceID: 链路追踪 ID
 //
 // 返回值:
-// - 无
+// - error: 发送 MQ 消息失败时返回错误
 //
 // 处理流程:
 // 1. 生成内部 FQIN 与消息载荷
@@ -2079,7 +2268,7 @@ func (h *Service) publishImportMessage(
 	image *models.Image,
 	operationID string,
 	traceID string,
-) {
+) error {
 	logger := trace.GetLogger(ctx)
 	infoWithTrace(
 		ctx,
@@ -2101,10 +2290,57 @@ func (h *Service) publishImportMessage(
 		"operation_type": "import",
 		"trace_id":       traceID,
 	}
-	message, _ := json.Marshal(payload)
+	message, err := json.Marshal(payload)
+	if err != nil {
+		logger.Errorf("failed to marshal import message: %v", err)
+		return err
+	}
 	if err := utils.SendMessage(h.mqClient, message); err != nil {
 		logger.Errorf("failed to send message to mq: %v", err)
+		return err
 	}
+	return nil
+}
+
+// enqueueImportMessage 负责异步重试镜像导入消息的投递
+// 避免 MQ 临时不可用导致导入链路中断
+//
+// 参数:
+// - ctx: 原始请求上下文
+// - header: 请求头快照，包含触发用户信息
+// - image: 新创建的镜像实体
+// - operationID: 此次导入对应的操作 ID
+// - traceID: 链路追踪 ID
+//
+// 处理流程:
+// 1. 生成重试键并封装重试任务
+// 2. 每次重试重建 trace 上下文并调用 publishImportMessage
+// 3. 若发送失败记录日志并交由 retryhandler 继续重试
+func (h *Service) enqueueImportMessage(
+	header headerSnapshot,
+	image *models.Image,
+	operationID string,
+	traceID string,
+) {
+	retryKey := fmt.Sprintf("image-import-%s", image.ID.String())
+	userID := header.userID
+
+	retryhandler.AddReq(retryhandler.Apply(func() error {
+		retryCtx := trace.SetTraceInfo(context.Background(), traceID, userID)
+		err := h.publishImportMessage(retryCtx, image, operationID, traceID)
+		if err != nil {
+			trace.GetLogger(retryCtx).Errorf(
+				"failed to publish import message for image %s: %v",
+				image.ID.String(),
+				err,
+			)
+		}
+		return err
+	},
+		retryhandler.Attempts(0),
+		retryhandler.Type(retryhandler.ImageMQRetryType),
+		retryhandler.Key(retryKey),
+	))
 }
 
 // resolvePaging 根据分页请求计算页大小与偏移量
@@ -2562,7 +2798,7 @@ func populateProjectOwnership(
 	newImage.ProjectID = &projectID
 }
 
-// sendShareMessage 发布镜像分享 MQ 消息
+// publishShareMessage 发布镜像分享 MQ 消息
 // 通知 imageworker 执行镜像复制任务
 //
 // 参数:
@@ -2574,20 +2810,20 @@ func populateProjectOwnership(
 // - traceID: 链路追踪 ID
 //
 // 返回值:
-// - 无
+// - error: 发送失败时返回错误
 //
 // 处理流程:
 // 1. 生成源与目标的 FQIN
 // 2. 构造 MQ 消息载荷并序列化
 // 3. 发送消息至 MQ，并记录失败日志
-func (h *Service) sendShareMessage(
+func (h *Service) publishShareMessage(
 	ctx context.Context,
 	originImage *models.Image,
 	newImage *models.Image,
 	originID types.UUID,
 	operationID string,
 	traceID string,
-) {
+) error {
 	logger := trace.GetLogger(ctx)
 	infoWithTrace(
 		ctx,
@@ -2608,7 +2844,7 @@ func (h *Service) sendShareMessage(
 		&config.GetConfig().Image,
 	)
 
-	shareMsg := utils.ImageShareMessage{
+	shareMsg := &utils.ImageShareMessage{
 		OriginImageID: originID.String(),
 		NewImageID:    newImage.ID.String(),
 		OriginFQIN:    originFqin,
@@ -2617,10 +2853,16 @@ func (h *Service) sendShareMessage(
 		OperationType: "share",
 		TraceID:       traceID,
 	}
-	message, _ := json.Marshal(shareMsg)
+	message, err := json.Marshal(shareMsg)
+	if err != nil {
+		logger.Errorf("failed to marshal share message: %v", err)
+		return err
+	}
 	if err := utils.SendMessage(h.mqClient, message); err != nil {
 		logger.Errorf("failed to send share message to mq: %v", err)
+		return err
 	}
+	return nil
 }
 
 // validateGetStatisticsRequest 校验统计请求参数合法性
@@ -2928,7 +3170,7 @@ func (h *Service) listImagesForCleanup(
 // 用于批量清理场景下的单镜像处理
 //
 // 参数:
-// - logger: 日志记录器
+// - ctx: 请求上下文
 // - img: 待删除的镜像实体
 // - traceID: 链路追踪 ID
 //
@@ -2937,16 +3179,19 @@ func (h *Service) listImagesForCleanup(
 //
 // 处理流程:
 // 1. 生成内部 FQIN 并调用删除接口
-// 2. 发布删除消息到 MQ
+// 2. 发布删除消息到 MQ（通过 retryhandler 异步执行）
 // 3. 返回删除结果或错误
 func (h *Service) deleteImageAndNotify(
-	logger *zap.SugaredLogger,
+	ctx context.Context,
 	img *models.Image,
 	traceID string,
 ) error {
 	if img == nil {
 		return nil
 	}
+
+	ctx = trace.SetTraceInfo(ctx, traceID, img.CreatorID)
+	logger := trace.GetLogger(ctx)
 
 	internalFqin := utils.GenerateFQIN(img.Type, img.Fqin, &config.GetConfig().Image)
 	operationID, code, err := h.internalService.DeleteImage(img.ID, true)
@@ -2958,7 +3203,14 @@ func (h *Service) deleteImageAndNotify(
 		)
 	}
 
-	h.publishDeleteMessage(logger, img.ID, operationID, internalFqin, traceID)
+	deleteMsg := &utils.ImageDeleteMessage{
+		ImageID:       img.ID.String(),
+		OperationID:   operationID,
+		InternalFQIN:  internalFqin,
+		OperationType: "delete",
+		TraceID:       traceID,
+	}
+	h.enqueueDeleteMessage(img.CreatorID, deleteMsg)
 	return nil
 }
 
@@ -2966,35 +3218,36 @@ func (h *Service) deleteImageAndNotify(
 // 通知 imageworker 执行后台删除
 //
 // 参数:
-// - logger: 日志记录器
-// - imageID: 删除的镜像 ID
-// - operationID: 删除操作 ID
-// - internalFqin: 内部仓库 FQIN
-// - traceID: 链路追踪 ID
+// - ctx: 请求上下文
+// - msg: 删除消息载荷
 //
 // 返回值:
-// - 无
+// - error: 发送失败时返回错误
 //
 // 处理流程:
 // 1. 构造删除消息载荷
 // 2. 序列化并发送至 MQ
 // 3. 记录发送失败日志
 func (h *Service) publishDeleteMessage(
-	logger *zap.SugaredLogger,
-	imageID types.UUID,
-	operationID string,
-	internalFqin string,
-	traceID string,
-) {
-	deleteMsg := utils.ImageDeleteMessage{
-		ImageID:       imageID.String(),
-		OperationID:   operationID,
-		InternalFQIN:  internalFqin,
-		OperationType: "delete",
-		TraceID:       traceID,
+	ctx context.Context,
+	msg *utils.ImageDeleteMessage,
+) error {
+	logger := trace.GetLogger(ctx)
+	infoWithTrace(
+		ctx,
+		logger,
+		"publish delete image message",
+		"image_id", msg.ImageID,
+		"operation_id", msg.OperationID,
+	)
+	payload, err := json.Marshal(msg)
+	if err != nil {
+		logger.Errorf("failed to marshal delete message: %v", err)
+		return err
 	}
-	message, _ := json.Marshal(deleteMsg)
-	if err := utils.SendMessage(h.mqClient, message); err != nil {
+	if err := utils.SendMessage(h.mqClient, payload); err != nil {
 		logger.Errorf("failed to send delete message to mq: %v", err)
+		return err
 	}
+	return nil
 }

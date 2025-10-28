@@ -52,5 +52,6 @@ func main() {
 		"gateway-port", args.GatewayPort,
 		"monitor-port", args.MonitorPort,
 	).Info("start arguments")
+	platformServer.Init()
 	platformServer.Serve()
 }
