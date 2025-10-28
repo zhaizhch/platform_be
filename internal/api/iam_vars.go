@@ -155,9 +155,8 @@ const (
 	// PermissionDeleteUserTask permission to delete other users' tasks in project scope
 	PermissionDeleteUserTask
 
-	// PermissionViewUserRuntime permission to view other users' runtime in project scope
-	PermissionViewUserRuntime
-
+	// PermissionManageRuntime permission to manage runtime on platform
+	PermissionManageRuntime
 	// PermissionViewMember permission to view members
 	PermissionViewMember
 	// PermissionManageMember permission to manage members (add/remove/modify)
@@ -258,7 +257,7 @@ var PermissionNameMap = map[PlatformPermission]string{
 	PermissionViewUserTask:                     "ViewUserTask",
 	PermissionOperateUserTask:                  "OperateUserTask",
 	PermissionDeleteUserTask:                   "DeleteUserTask",
-	PermissionViewUserRuntime:                  "ViewUserRuntime",
+	PermissionManageRuntime:                    "ManageRuntime",
 	PermissionViewMember:                       "ViewMember",
 	PermissionManageMember:                     "ManageMember",
 	PermissionViewOrganizationMeta:             "ViewOrganizationMeta",

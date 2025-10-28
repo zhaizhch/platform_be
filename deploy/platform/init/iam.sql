@@ -63,7 +63,7 @@ INSERT INTO permissions (id, name, display_name, description) VALUES (32, 'Opera
 INSERT INTO permissions (id, name, display_name, description) VALUES (33, 'DeleteUserTask', '删除用户任务', 'permission to delete other users'' tasks in project scope') ON CONFLICT (name) DO NOTHING;
 
 -- 运行时权限
-INSERT INTO permissions (id, name, display_name, description) VALUES (34, 'ViewUserRuntime', '查看用户运行时', 'permission to view other users'' runtime in project scope') ON CONFLICT (name) DO NOTHING;
+INSERT INTO permissions (id, name, display_name, description) VALUES (34, 'ManageRuntime', '管理运行时', 'permission to manage runtime on platform') ON CONFLICT (name) DO NOTHING;
 
 -- 成员管理权限
 INSERT INTO permissions (id, name, display_name, description) VALUES (35, 'ViewMember', '查看成员', 'permission to view members') ON CONFLICT (name) DO NOTHING;
@@ -130,7 +130,9 @@ WHERE r.name = 'Admin'
     -- 成员管理权限
         p.name LIKE '%Member' OR
     -- 报表与工单权限
-        p.name IN ('ViewAnalytics', 'ProcessTicket')
+        p.name IN ('ViewAnalytics', 'ProcessTicket') OR
+    -- 运行时权限
+        p.name ='ManageRuntime'
     )
     AND (
         p.name NOT LIKE 'UseQueue%'
@@ -200,8 +202,7 @@ WHERE r.name = 'ProjectAdmin'
         p.name LIKE '%UserModel' OR
         p.name LIKE '%UserImage' OR
         p.name LIKE '%UserDataset' OR
-        p.name LIKE '%UserTask' OR
-        p.name LIKE '%UserRuntime'
+        p.name LIKE '%UserTask'
     )
     AND (
         p.name NOT LIKE 'UseQueue%'
