@@ -506,7 +506,7 @@ func (s *internalService) ListImagesByOwner(
 	filter := &repositories.ImageFilter{}
 	filter.OwnerType = utils.ToModelOwnerType(ownerTypeStr)
 	filter.OwnerID = ownerID
-	filter.Type = models.Custom // 只清理自定义镜像
+	filter.Types = []models.ImageType{models.Custom} // 只清理自定义镜像
 	// scopeTypeStr: platform/organization/project
 	scopeType, _ := utils.ParseProtoOwnerType(scopeTypeStr)
 	switch scopeType {
@@ -535,7 +535,7 @@ func (s *internalService) ListImagesByOwner(
 // 2. 调用 ListImages 获取结果
 func (s *internalService) ListPlatformCustomImages() ([]*models.Image, error) {
 	filter := &repositories.ImageFilter{}
-	filter.Type = models.Custom
+	filter.Types = []models.ImageType{models.Custom}
 	filter.OwnerType = types.OwnerTypePlatform
 	images, _, err := s.ListImages(filter, 0, 10000)
 	return images, err

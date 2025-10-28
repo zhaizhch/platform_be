@@ -2671,17 +2671,26 @@ func buildImageFilterFromRequest(req *proto.ListImagesRequest) *repositories.Ima
 	if req.Name != "" {
 		filter.Name = req.Name
 	}
-	if req.Type != "" {
-		filter.Type = utils.ToModelImageType(req.Type)
+	if len(req.Type) > 0 {
+		filter.Types = make([]models.ImageType, 0, len(req.Type))
+		for _, t := range req.Type {
+			filter.Types = append(filter.Types, utils.ToModelImageType(t))
+		}
 	}
-	if req.SourceType != "" {
-		filter.SourceType = utils.ToModelSourceType(req.SourceType)
+	if len(req.SourceType) > 0 {
+		filter.SourceTypes = make([]models.SourceType, 0, len(req.SourceType))
+		for _, st := range req.SourceType {
+			filter.SourceTypes = append(filter.SourceTypes, utils.ToModelSourceType(st))
+		}
 	}
-	if req.UsedFor != "" {
-		filter.UsedFor = utils.ToModelUsedFor([]string{req.UsedFor})
+	if len(req.UsedFor) > 0 {
+		filter.UsedFor = utils.ToModelUsedFor(req.UsedFor)
 	}
-	if req.Status != "" {
-		filter.Status = utils.ToModelStatus(req.Status)
+	if len(req.Status) > 0 {
+		filter.Statuses = make([]models.Status, 0, len(req.Status))
+		for _, st := range req.Status {
+			filter.Statuses = append(filter.Statuses, utils.ToModelStatus(st))
+		}
 	}
 	for _, lf := range req.Labels {
 		match := repositories.Exists
@@ -2693,6 +2702,24 @@ func buildImageFilterFromRequest(req *proto.ListImagesRequest) *repositories.Ima
 			Value: lf.Value,
 			Match: match,
 		})
+	}
+	if len(req.OwnerType) > 0 {
+		filter.OwnerTypes = make([]types.OwnerType, 0, len(req.OwnerType))
+		for _, ownerTypeStr := range req.OwnerType {
+			filter.OwnerTypes = append(filter.OwnerTypes, utils.ToModelOwnerType(ownerTypeStr))
+		}
+	}
+	switch req.GetSortBy() {
+	case "created_at":
+		filter.SortBy = repositories.SortByCreatedAt
+	case "updated_at":
+		filter.SortBy = repositories.SortByUpdatedAt
+	}
+	switch req.GetSortOrder() {
+	case "asc":
+		filter.SortOrder = repositories.SortOrderAsc
+	case "desc":
+		filter.SortOrder = repositories.SortOrderDesc
 	}
 	return filter
 }
@@ -2723,14 +2750,31 @@ func (h *Service) applyListModeFilters(
 	organizationID types.UUID,
 	orgUnitIDNameMap map[string]string,
 ) error {
+	requestedOwnerTypes := append([]types.OwnerType(nil), filter.OwnerTypes...)
+	filter.OwnerTypes = nil
+	ownerTypesAllowed := func(allowed []types.OwnerType) {
+		if len(requestedOwnerTypes) > 0 {
+			filter.OwnerTypes = intersectOwnerTypes(requestedOwnerTypes, allowed)
+			if len(filter.OwnerTypes) == 0 && len(allowed) > 0 {
+				filter.EmptyResult = true
+			}
+		} else {
+			filter.OwnerTypes = allowed
+		}
+	}
+
 	switch mode {
 	case "console": // 个人工作台模式
 		if !projectID.IsEmpty() { // 项目范围
-			filter.OwnerTypes = []types.OwnerType{types.OwnerTypeUser, types.OwnerTypeProject}
+			ownerTypesAllowed([]types.OwnerType{types.OwnerTypeUser, types.OwnerTypeProject})
 			filter.ProjectIDs = []types.UUID{projectID}
 			filter.OwnerIDs = []string{strconv.FormatInt(userID, 10), projectID.String()}
 		} else if !organizationID.IsEmpty() { // 组织范围
-			filter.OwnerTypes = []types.OwnerType{types.OwnerTypeUser, types.OwnerTypeProject, types.OwnerTypeOrganization}
+			ownerTypesAllowed([]types.OwnerType{
+				types.OwnerTypeUser,
+				types.OwnerTypeProject,
+				types.OwnerTypeOrganization,
+			})
 			filter.OwnerIDs = []string{strconv.FormatInt(userID, 10)}
 			for id := range orgUnitIDNameMap {
 				filter.OwnerIDs = append(filter.OwnerIDs, id)
@@ -2738,7 +2782,12 @@ func (h *Service) applyListModeFilters(
 			filter.OwnerIDs = append(filter.OwnerIDs, organizationID.String())
 			filter.OrganizationID = organizationID // 过滤掉不属于该组织的项目镜像
 		} else { // 平台范围
-			filter.OwnerTypes = []types.OwnerType{types.OwnerTypeUser, types.OwnerTypeProject, types.OwnerTypeOrganization, types.OwnerTypePlatform}
+			ownerTypesAllowed([]types.OwnerType{
+				types.OwnerTypeUser,
+				types.OwnerTypeProject,
+				types.OwnerTypeOrganization,
+				types.OwnerTypePlatform,
+			})
 			filter.OwnerIDs = []string{strconv.FormatInt(userID, 10)}
 			for id := range orgUnitIDNameMap {
 				filter.OwnerIDs = append(filter.OwnerIDs, id)
@@ -2747,13 +2796,13 @@ func (h *Service) applyListModeFilters(
 		}
 	case "admin": // 管理员模式
 		if !projectID.IsEmpty() { // 项目范围
-			filter.OwnerTypes = []types.OwnerType{types.OwnerTypeUser, types.OwnerTypeProject}
+			ownerTypesAllowed([]types.OwnerType{types.OwnerTypeUser, types.OwnerTypeProject})
 			filter.ProjectIDs = append(filter.ProjectIDs, projectID)
 		} else if !organizationID.IsEmpty() { // 组织范围
-			filter.OwnerTypes = []types.OwnerType{types.OwnerTypeOrganization}
+			ownerTypesAllowed([]types.OwnerType{types.OwnerTypeOrganization})
 			filter.OwnerIDs = append(filter.OwnerIDs, organizationID.String())
 		} else { // 平台范围
-			filter.OwnerTypes = []types.OwnerType{types.OwnerTypePlatform}
+			ownerTypesAllowed([]types.OwnerType{types.OwnerTypePlatform})
 		}
 	default: // 用户模式（上下文为项目）
 		if projectID.IsEmpty() || organizationID.IsEmpty() {
@@ -2770,8 +2819,31 @@ func (h *Service) applyListModeFilters(
 			organizationID.String(),
 			api.GetPlatformID().String(),
 		)
+		if len(requestedOwnerTypes) > 0 {
+			filter.OwnerTypes = requestedOwnerTypes
+		}
 	}
 	return nil
+}
+
+func intersectOwnerTypes(requested, allowed []types.OwnerType) []types.OwnerType {
+	if len(requested) == 0 {
+		return nil
+	}
+	if len(allowed) == 0 {
+		return append([]types.OwnerType(nil), requested...)
+	}
+	allowedSet := make(map[types.OwnerType]struct{}, len(allowed))
+	for _, ot := range allowed {
+		allowedSet[ot] = struct{}{}
+	}
+	result := make([]types.OwnerType, 0, len(requested))
+	for _, ot := range requested {
+		if _, ok := allowedSet[ot]; ok {
+			result = append(result, ot)
+		}
+	}
+	return result
 }
 
 // fetchUserDisplayNames 批量获取相关用户的展示名称

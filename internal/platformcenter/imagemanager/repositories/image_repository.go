@@ -10,6 +10,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/models"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // ImageRepository 定义了对镜像数据的 CRUD 操作接口
@@ -38,20 +39,43 @@ type ImageRepository interface {
 
 // ImageFilter 表示 List 查询时可使用的筛选条件
 type ImageFilter struct {
-	Name           string            // 名称模糊匹配
-	Type           models.ImageType  // 镜像类型
-	SourceType     models.SourceType // 来源类型
-	UsedFor        models.Bit16      // 用途位掩码
-	Status         models.Status     // 状态
-	OwnerTypes     []types.OwnerType // 所有者类型（多值）
-	OwnerIDs       []string          // 所有者 ID（多值）
-	ProjectIDs     []types.UUID      // 项目 ID（多值）
-	Labels         []LabelFilter     // 标签过滤条件
-	OwnerType      types.OwnerType   // 所有者类型
-	OwnerID        string            // 所有者 ID
-	ProjectID      types.UUID        // 项目 ID
-	OrganizationID types.UUID        // 组织 ID
+	Name           string              // 名称模糊匹配
+	Types          []models.ImageType  // 镜像类型（多选）
+	SourceTypes    []models.SourceType // 来源类型（多选）
+	UsedFor        models.Bit16        // 用途位掩码
+	Statuses       []models.Status     // 状态（多选）
+	OwnerTypes     []types.OwnerType   // 所有者类型（多值）
+	OwnerIDs       []string            // 所有者 ID（多值）
+	ProjectIDs     []types.UUID        // 项目 ID（多值）
+	Labels         []LabelFilter       // 标签过滤条件
+	OwnerType      types.OwnerType     // 所有者类型
+	OwnerID        string              // 所有者 ID
+	ProjectID      types.UUID          // 项目 ID
+	OrganizationID types.UUID          // 组织 ID
+	EmptyResult    bool                // 是否应直接返回空结果
+	SortBy         SortField           // 排序字段
+	SortOrder      SortOrder           // 排序方向
 }
+
+// SortField 定义排序字段枚举
+type SortField string
+
+const (
+	// SortByCreatedAt 按创建时间排序
+	SortByCreatedAt SortField = "created_at"
+	// SortByUpdatedAt 按更新时间排序
+	SortByUpdatedAt SortField = "updated_at"
+)
+
+// SortOrder 定义排序方向枚举
+type SortOrder string
+
+const (
+	// SortOrderAsc 升序
+	SortOrderAsc SortOrder = "asc"
+	// SortOrderDesc 降序
+	SortOrderDesc SortOrder = "desc"
+)
 
 // LabelFilter 表示基于标签的过滤器，支持 key/value 的匹配
 type LabelFilter struct {
@@ -332,9 +356,14 @@ func (r *imageRepository) List(
 		return r.listExecute(db, offset, limit)
 	}
 
+	if filter.EmptyResult {
+		return []*models.Image{}, 0, nil
+	}
+
 	db = r.applyScalarFilters(db, filter)
 	db = r.applySliceFilters(db, filter)
 	db = r.applyLabelFilters(db, filter)
+	db = r.applyOrdering(db, filter)
 
 	return r.listExecute(db, offset, limit)
 }
@@ -359,17 +388,9 @@ func (r *imageRepository) applyScalarFilters(
 	if filter.Name != "" {
 		db = db.Where("name LIKE ?", "%"+filter.Name+"%")
 	}
-	if filter.Type != 0 {
-		db = db.Where("type = ?", filter.Type)
-	}
-	if filter.SourceType != 0 {
-		db = db.Where("source_type = ?", filter.SourceType)
-	}
 	if filter.UsedFor != 0 {
-		db = db.Where("used_for & ? <> 0", filter.UsedFor)
-	}
-	if filter.Status != 0 {
-		db = db.Where("status = ?", filter.Status)
+		mask := int64(filter.UsedFor)
+		db = db.Where("(used_for::int & ?) <> 0", mask)
 	}
 	if filter.OwnerType != 0 {
 		db = db.Where("owner_type = ?", filter.OwnerType)
@@ -403,6 +424,15 @@ func (r *imageRepository) applySliceFilters(
 	db *gorm.DB,
 	filter *ImageFilter,
 ) *gorm.DB {
+	if len(filter.Types) > 0 {
+		db = db.Where("type IN ?", filter.Types)
+	}
+	if len(filter.SourceTypes) > 0 {
+		db = db.Where("source_type IN ?", filter.SourceTypes)
+	}
+	if len(filter.Statuses) > 0 {
+		db = db.Where("status IN ?", filter.Statuses)
+	}
 	if len(filter.OwnerTypes) > 0 {
 		db = db.Where("owner_type IN ?", filter.OwnerTypes)
 	}
@@ -453,6 +483,44 @@ func (r *imageRepository) applyLabelFilters(
 		}
 	}
 	return db
+}
+
+// applyOrdering 应用排序规则
+// 按照排序字段和方向对结果进行排序，默认按 updated_at 降序
+//
+// 参数:
+// - db: 已包含过滤条件的 gorm 查询
+// - filter: 镜像过滤条件，包含排序字段与方向
+//
+// 返回值:
+// - *gorm.DB: 应用排序后的 gorm 查询对象
+//
+// 处理流程:
+// 1. 解析排序字段，默认选择 updated_at
+// 2. 解析排序方向，默认降序
+// 3. 构造 OrderBy 子句并附加到查询
+func (r *imageRepository) applyOrdering(db *gorm.DB, filter *ImageFilter) *gorm.DB {
+	sortField := SortByUpdatedAt
+	if filter.SortBy != "" {
+		switch filter.SortBy {
+		case SortByCreatedAt, SortByUpdatedAt:
+			sortField = filter.SortBy
+		}
+	}
+	sortOrder := SortOrderDesc
+	if filter.SortOrder != "" {
+		switch filter.SortOrder {
+		case SortOrderAsc:
+			sortOrder = SortOrderAsc
+		case SortOrderDesc:
+			sortOrder = SortOrderDesc
+		}
+	}
+	orderBy := clause.OrderByColumn{
+		Column: clause.Column{Name: string(sortField)},
+		Desc:   sortOrder == SortOrderDesc,
+	}
+	return db.Order(orderBy)
 }
 
 // listExecute 执行分页查询

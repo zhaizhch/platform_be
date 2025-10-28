@@ -4,6 +4,7 @@ import uuid
 
 import pytest
 
+from urllib.parse import urlencode
 from test.localfvt.utils import get_request_header
 
 
@@ -907,3 +908,209 @@ class TestImageService:
                 os.environ["FAKE_REGISTRY"] = original_fake_registry
 
         print("\n✅ Image quota enforcement test completed successfully\n")
+
+    @pytest.mark.regression
+    def test_image_list_filters(self, ctx, platform_auth_headers):
+        log_step, log_result = _make_step_logger()
+
+        print("\n🚀 Starting image list filters test...\n")
+
+        log_step("Start core services for list filters scenario")
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+        quotamanager = ctx.grpc_server("QuotaManagerServer")
+        quotamanager.start()
+        image_worker = ctx.grpc_server("ImageWorker")
+        image_worker.start()
+        client = platformcenter.client(endpoint="restful")
+        log_result("PlatformCenter, QuotaManager, and ImageWorker are running")
+
+        owner_headers = _build_headers(platform_auth_headers["testuser-3"])
+        admin_headers = dict(owner_headers)
+        admin_headers["In-Management-Mode"] = True
+
+        created_image_ids = []
+        shared_image_ids = []
+        records = {}
+
+        def _create_test_image(name_suffix, used_for, source_type="import"):
+            image_name = f"list-{name_suffix}-{uuid.uuid4().hex[:8]}"
+            image_tag = f"v{uuid.uuid4().hex[:6]}"
+            payload = {
+                "name": image_name,
+                "tag": image_tag,
+                "from": SOURCE_IMAGE,
+                "used_for": used_for,
+                "description": f"List filter fixture {name_suffix}",
+                "labels": [
+                    {"key": "suite", "value": "list"},
+                    {"key": "variant", "value": name_suffix},
+                ],
+                "source_type": source_type,
+            }
+            status, _, body = client.post("/api/v2/images", headers=owner_headers, body=payload)
+            assert status == 200, f"expected 200 when creating {name_suffix}, got {status}"
+            image_id = body.id
+            created_image_ids.append(image_id)
+            image_url = f"/api/v2/images/{image_id}"
+            _poll_image_status(client, image_url, owner_headers, expect_status="active", timeout=60, interval=5)
+            return image_id, image_name
+
+        def _list_images(params=None):
+            query_params = {"paging.page_size": 50}
+            if params:
+                for key, value in params.items():
+                    query_params[key] = value
+            query = urlencode(query_params, doseq=True)
+            path = "/api/v2/images"
+            if query:
+                path = f"{path}?{query}"
+            status, _, res_body = client.get(path, headers=owner_headers)
+            assert status == 200, f"list images {path} failed with status {status}"
+            return getattr(res_body, "images", []), getattr(res_body, "paging", None)
+
+        def _ids(images):
+            return [img.id for img in images]
+
+        try:
+            log_step("Create baseline user images for filter verification")
+            primary_id, primary_name = _create_test_image("training", ["training"])
+            time.sleep(1)
+            secondary_id, secondary_name = _create_test_image("development", ["inference", "development"])
+            records["user_primary"] = {"id": primary_id, "name": primary_name}
+            records["user_secondary"] = {"id": secondary_id, "name": secondary_name}
+            log_result(f"Created user images {primary_id} and {secondary_id}")
+
+            log_step("Share primary image to project to obtain copy variant")
+            share_payload = {
+                "owner_type": "project",
+                "owner_id": PROJECT_ID,
+                "name": f"list-shared",
+                "tag": f"s{uuid.uuid4().hex[:6]}",
+                "description": "Shared for filter tests",
+            }
+            share_status, _, share_body = client.post(
+                f"/api/v2/images/{primary_id}/share",
+                headers=owner_headers,
+                body=share_payload,
+            )
+            assert share_status == 200, f"expected 200 when sharing image, got {share_status}"
+            shared_id = share_body.id
+            shared_image_ids.append(shared_id)
+            records["project_shared"] = {"id": shared_id, "name": share_payload["name"]}
+            shared_url = f"/api/v2/images/{shared_id}"
+            _poll_image_status(client, shared_url, owner_headers, expect_status="active", timeout=60, interval=5)
+            log_result(f"Project shared image {shared_id} is active")
+
+            log_step("Filter images by exact name")
+            images, _ = _list_images({"name": primary_name})
+            assert _ids(images) == [primary_id], "Name filter should return only the matching image"
+            log_result("Name filter returned the expected image")
+
+            log_step("Filter images by used_for=training")
+            images, _ = _list_images({"used_for": "training"})
+            training_ids = {img.id for img in images}
+            assert primary_id in training_ids, "training filter should include primary image"
+            assert secondary_id not in training_ids, "training filter should exclude development-only image"
+            log_result("Used_for=training filter behaved correctly")
+
+            log_step("Filter images by used_for=development")
+            images, _ = _list_images({"used_for": "development"})
+            development_ids = {img.id for img in images}
+            assert secondary_id in development_ids, "development filter should include secondary image"
+            assert primary_id not in development_ids, "development filter should exclude training-only image"
+            log_result("Used_for=development filter isolated the secondary image")
+
+            log_step("Filter images by used_for multi-select")
+            images, _ = _list_images({"used_for": ["training", "development"]})
+            multi_used_ids = {img.id for img in images if img.id in {primary_id, secondary_id}}
+            assert multi_used_ids == {primary_id, secondary_id}, "multi used_for filter should include both images"
+            log_result("Used_for multi-select filter returned both images")
+
+            log_step("Filter images by source_type")
+            import_images, _ = _list_images({"source_type": "import"})
+            import_ids = {img.id for img in import_images}
+            assert primary_id in import_ids and secondary_id in import_ids, "import filter should include user images"
+            assert records["project_shared"]["id"] not in import_ids, "import filter should exclude copied image"
+
+            copy_images, _ = _list_images({"source_type": "copy"})
+            copy_ids = {img.id for img in copy_images}
+            assert records["project_shared"]["id"] in copy_ids, "copy filter should include shared image"
+            log_result("Source_type filters distinguished import and copy images")
+
+            multi_source_images, _ = _list_images({"source_type": ["import", "copy"]})
+            multi_source_ids = {
+                img.id
+                for img in multi_source_images
+                if img.id in {primary_id, secondary_id, records["project_shared"]["id"]}
+            }
+            assert multi_source_ids == {
+                primary_id,
+                secondary_id,
+                records["project_shared"]["id"],
+            }, "multi source_type filter should include import and copy images"
+
+            log_step("Filter images by type and status")
+            custom_images, _ = _list_images({"type": "custom", "name": primary_name})
+            assert _ids(custom_images) == [primary_id], "type=custom filter should return the custom image"
+            stock_images, _ = _list_images({"type": "stock", "name": primary_name})
+            assert not stock_images, "type=stock should not match a custom image"
+            active_images, _ = _list_images({"status": "active", "name": secondary_name})
+            assert _ids(active_images) == [secondary_id], "status=active should include active image"
+            deleted_images, _ = _list_images({"status": "deleted", "name": secondary_name})
+            assert not deleted_images, "status=deleted should not match active image"
+            log_result("Type and status filters returned expected results")
+
+            log_step("Filter images by owner_type")
+            user_images, _ = _list_images({"owner_type": "user"})
+            user_ids = {img.id for img in user_images}
+            assert primary_id in user_ids and secondary_id in user_ids, "user filter should include user-owned images"
+            assert records["project_shared"]["id"] not in user_ids, "user filter should exclude project image"
+
+            project_images, _ = _list_images({"owner_type": "project"})
+            project_ids = {img.id for img in project_images}
+            assert records["project_shared"]["id"] in project_ids, "project filter should include shared image"
+            assert primary_id not in project_ids, "project filter should not list user image"
+
+            combined_images, _ = _list_images({"owner_type": ["user", "project"]})
+            combined_ids = {
+                img.id
+                for img in combined_images
+                if img.id in {primary_id, records["project_shared"]["id"]}
+            }
+            assert combined_ids == {primary_id, records["project_shared"]["id"]}, "multi owner_type filter should include both"
+            log_result("Owner_type filters covered user, project, and combined scopes")
+
+            log_step("Validate created_at sorting for user images")
+            asc_images, _ = _list_images({
+                "owner_type": "user",
+                "sort_by": "created_at",
+                "sort_order": "asc",
+            })
+            asc_order = [img.id for img in asc_images if img.id in {primary_id, secondary_id}]
+            assert asc_order == [primary_id, secondary_id], "ascending order should list primary before secondary"
+
+            desc_images, _ = _list_images({
+                "owner_type": "user",
+                "sort_by": "created_at",
+                "sort_order": "desc",
+            })
+            desc_order = [img.id for img in desc_images if img.id in {primary_id, secondary_id}]
+            assert desc_order == [secondary_id, primary_id], "descending order should list secondary before primary"
+            log_result("Sorting by created_at honored asc and desc order")
+
+            log_result("List images filters responded correctly to all scenarios")
+
+        finally:
+            for image_id in shared_image_ids:
+                try:
+                    client.delete(f"/api/v2/images/{image_id}", headers=admin_headers)
+                except Exception:  # noqa: BLE001
+                    pass
+            for image_id in created_image_ids:
+                try:
+                    client.delete(f"/api/v2/images/{image_id}", headers=owner_headers)
+                except Exception:  # noqa: BLE001
+                    pass
+
+        print("\n✅ Image list filters test completed successfully\n")

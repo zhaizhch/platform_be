@@ -45,8 +45,8 @@ func GetImageQuotaUsage(db *gorm.DB) (ImageQuotaUsage, error) {
 	}
 
 	filter := &repositories.ImageFilter{
-		Type:   models.Custom,
-		Status: models.Active,
+		Types:    []models.ImageType{models.Custom},
+		Statuses: []models.Status{models.Active},
 	}
 	images, total, err := repo.List(filter, 0, 0) // limit和offset都为0表示不分页
 	if err != nil {
