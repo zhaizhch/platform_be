@@ -12,7 +12,7 @@ import (
 type ControllerOption struct {
 	ResourceClient client.ResourceClientOperation
 	Components     components.PlatformComponents
-	WorkerNum      uint32
+	WorkerNum      uint64
 	// SchedulePeriod is period between each scheduling cycle
 	SchedulePeriod time.Duration
 }

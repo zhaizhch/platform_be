@@ -33,7 +33,7 @@ type resourceController struct {
 
 	handler *resourceHandler
 
-	workerNum uint32
+	workerNum uint64
 	// queue that need to sync up
 	queueList []workqueue.TypedRateLimitingInterface[jobResourceEvent]
 }
@@ -46,7 +46,7 @@ func (rc *resourceController) Name() string {
 func (rc *resourceController) initWorkers(opt *framework.ControllerOption) {
 	rc.workerNum = opt.WorkerNum
 	rc.queueList = make([]workqueue.TypedRateLimitingInterface[jobResourceEvent], rc.workerNum)
-	var i uint32
+	var i uint64
 	for i = 0; i < rc.workerNum; i++ {
 		rc.queueList[i] = workqueue.NewTypedRateLimitingQueue[jobResourceEvent](
 			workqueue.DefaultTypedControllerRateLimiter[jobResourceEvent](),
@@ -87,9 +87,9 @@ func (rc *resourceController) Run(stopCh <-chan struct{}) {
 
 	rc.handler.runInformers(stopCh)
 
-	var i uint32
+	var i uint64
 	for i = 0; i < rc.workerNum; i++ {
-		go func(num uint32) {
+		go func(num uint64) {
 			wait.Until(
 				func() {
 					rc.worker(num)
@@ -108,30 +108,30 @@ func (rc *resourceController) handleResourceEvent(event jobResourceEvent) {
 }
 
 func (rc *resourceController) getWorkerQueue(key string) workqueue.TypedRateLimitingInterface[jobResourceEvent] {
-	var hashVal hash.Hash32
-	var val uint32
+	var hashVal hash.Hash64
+	var val uint64
 
-	hashVal = fnv.New32()
+	hashVal = fnv.New64()
 	_, err := hashVal.Write([]byte(key))
 	if err != nil {
 		zap.S().Errorf("hashVal.Write %s failed: %w", key, err)
 	}
 
-	val = hashVal.Sum32()
+	val = hashVal.Sum64()
 
 	queue := rc.queueList[val%rc.workerNum]
 
 	return queue
 }
 
-func (rc *resourceController) worker(i uint32) {
+func (rc *resourceController) worker(i uint64) {
 	zap.S().Infof("worker %d start ...... ", i)
 
 	for rc.processNextReq(i) {
 	}
 }
 
-func (rc *resourceController) processNextReq(count uint32) bool {
+func (rc *resourceController) processNextReq(count uint64) bool {
 	queue := rc.queueList[count]
 	obj, shutdown := queue.Get()
 	if shutdown {

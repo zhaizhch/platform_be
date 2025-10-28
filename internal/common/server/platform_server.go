@@ -103,7 +103,7 @@ type platformCommonServer struct {
 	runners      []Runner
 
 	resourceClient      client.ResourceClientOperation
-	controllerWorkerNum uint32
+	controllerWorkerNum uint64
 	schedulePeriod      time.Duration
 
 	group *errgroup.Group
@@ -179,7 +179,7 @@ type Options struct {
 	// ResourceClientOptions is native k8s cluster option for client set.
 	ResourceClientOptions *client.ResourceClientOptions
 	// WorkerNum is controller worker num
-	WorkerNum uint32
+	WorkerNum uint64
 	// SchedulePeriod is period between each scheduling cycle
 	SchedulePeriod time.Duration
 	// DisablePanicRecovery disable panic recovery for debug

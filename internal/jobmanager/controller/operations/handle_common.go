@@ -72,7 +72,7 @@ func (handler *commonOpHandler) UpdateStatusWithJobLock(
 	}
 
 	err = handler.UpdateStatusTx(op, jobF, opStatusF)
-	return
+	return err
 }
 
 // 同时变更缓存和db中任务的状态
