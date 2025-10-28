@@ -27,6 +27,7 @@ type Service struct {
 	pbcenter.UnimplementedRuntimeServiceServer
 
 	runtimeService store.RuntimeServiceInterface
+	auth           PermissionChecker
 }
 
 // NewService create service for runtime manager
@@ -34,8 +35,10 @@ func NewService(db *gorm.DB) (server.PlatformServiceWithGateway, error) {
 	if db == nil {
 		return nil, fmt.Errorf("DB instance is nil")
 	}
+
 	return &Service{
 		runtimeService: store.NewRuntimeService(db),
+		auth:           &DefaultPermissionChecker{db},
 	}, nil
 }
 
@@ -63,16 +66,6 @@ func (s *Service) ShouldAuth(ctx context.Context, fullMethodName string) bool {
 // ServiceName returns the name of the runtime manager service.
 func (s *Service) ServiceName() string {
 	return "RuntimeDefinitionService"
-}
-
-// isAllowed checks if operation is allowed or not based on the user and context.
-func (s *Service) isAllowed(header *pbcommon.Header, op string) bool {
-	if header.User != nil {
-		// TODO - add checking system admin
-		_ = op
-		return true
-	}
-	return false
 }
 
 // listRuntimesByName 根据名称查询运行时
@@ -135,10 +128,6 @@ func (s *Service) ListRuntimes(
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
 
-	// 仅校验操作
-	if !s.isAllowed(req.Header, "ListRuntimes") {
-		return nil, errors.NewRPCError(codes.PermissionDenied, "Only authenticated user is allowed")
-	}
 	name := req.GetName()
 	runtimeType := req.GetRuntimeType()
 
@@ -170,10 +159,6 @@ func (s *Service) GetRuntime(
 	userID, _, _, traceID := types.GetHeaderInfo(req.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
-	// 仅校验操作
-	if !s.isAllowed(req.Header, "GetRuntime") {
-		return nil, errors.NewRPCError(codes.PermissionDenied, "Only privileged user is allowed")
-	}
 
 	rtid := types.MustParseUUID(req.Id) // PGV已经校验
 	logger.Infof("request to get runtime definition: %v", rtid)
@@ -202,7 +187,7 @@ func (s *Service) DeleteRuntime(
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
 	// 仅校验操作
-	if !s.isAllowed(req.Header, "DeleteRuntime") {
+	if !s.auth.IsAllowed(ctx, req.Header) {
 		return nil, errors.NewRPCError(codes.PermissionDenied, "Only privileged user is allowed")
 	}
 	rtid := types.MustParseUUID(req.Id) // PGV已经校验
@@ -234,7 +219,7 @@ func (s *Service) UpdateRuntime(
 		return nil, errors.NewRPCError(codes.InvalidArguments, err.Error())
 	}
 	// 仅校验操作
-	if !s.isAllowed(req.Header, "UpdateRuntime") {
+	if !s.auth.IsAllowed(ctx, req.Header) {
 		return nil, errors.NewRPCError(codes.PermissionDenied, "Only privileged user is allowed")
 	}
 
@@ -289,7 +274,7 @@ func (s *Service) CreateRuntime(
 		return nil, errors.NewRPCError(codes.InvalidArguments, err.Error())
 	}
 	// 仅校验操作
-	if !s.isAllowed(req.Header, "CreateRuntime") {
+	if !s.auth.IsAllowed(ctx, req.Header) {
 		return nil, errors.NewRPCError(codes.PermissionDenied, "Only privileged user is allowed")
 	}
 
@@ -325,7 +310,7 @@ func (s *Service) CopyCreateRuntime(
 		return nil, errors.NewRPCError(codes.InvalidArguments, err.Error())
 	}
 	// 仅校验操作
-	if !s.isAllowed(req.Header, "CopyCreateRuntime") {
+	if !s.auth.IsAllowed(ctx, req.Header) {
 		return nil, errors.NewRPCError(codes.PermissionDenied, "Only privileged user is allowed")
 	}
 

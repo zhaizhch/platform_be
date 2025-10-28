@@ -54,12 +54,11 @@ class TestRTManagerSimple:
         assert status == 200
         print(f"按类型查询运行时列表成功: {list_body2}")
 
-    # 因为还未支持普通用户，先disable掉
     @pytest.mark.smoke
-    def DISABLE_test_rtm_normal_user(self, ctx, platform_auth_headers, rtm_test_runtime_template):
+    def test_rtm_normal_user(self, ctx, platform_auth_headers, rtm_test_runtime_template):
         """最小化工作流测试 - 创建、查询、删除"""
         platformcenter = ctx.grpc_server("PlatformCenter")
-        ctx.start_all()
+        platformcenter.start()
 
         client = platformcenter.client(endpoint="restful")
 
@@ -69,7 +68,7 @@ class TestRTManagerSimple:
             runtime_type="dl-training"
         )
         # 普通用户创建
-        status, _, res_body = client.post("/api/v2/runtimes", body=runtime, headers=platform_auth_headers["user1"])
+        status, _, res_body = client.post("/api/v2/runtimes", body=runtime, headers=platform_auth_headers["testuser-1"])
         assert status in [ 403, 401]
         print(f"创建运行时无权限: {res_body}")
 
@@ -83,7 +82,7 @@ class TestRTManagerSimple:
         print(f"获取到运行时ID: {runtime_id}")
 
         # 根据ID获取runtime对象
-        status, _, res_body = client.get(f"/api/v2/runtimes/{runtime_id}", headers=platform_auth_headers["user1"])
+        status, _, res_body = client.get(f"/api/v2/runtimes/{runtime_id}", headers=platform_auth_headers["testuser-1"])
         assert status == 200
         print(f"根据ID获取运行时成功: {res_body}")
 
@@ -93,6 +92,6 @@ class TestRTManagerSimple:
         assert res_body.runtime_type == runtime['runtime_type']
 
         # 删除
-        status, _, res_body = client.delete(f"/api/v2/runtimes/{runtime_id}", headers=platform_auth_headers["user1"])
+        status, _, res_body = client.delete(f"/api/v2/runtimes/{runtime_id}", headers=platform_auth_headers["testuser-1"])
         assert status in [ 403, 401]
         print(f"删除运行时无权限: {res_body}")

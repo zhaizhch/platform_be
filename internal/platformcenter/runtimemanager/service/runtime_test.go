@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"fmt"
 	"testing"
 
 	types "gitlab.bjuci.io/platform-be/internal/common/types"
@@ -72,9 +71,20 @@ func (m *MockRuntimeService) UpdateRuntime(rtdef *pb.RuntimeDefinition) (*api.Ru
 	return args.Get(0).(*api.RuntimePO), args.Error(1)
 }
 
-func newTestService(mockRS store.RuntimeServiceInterface) *Service {
+// MockPermissionChecker mocks the PermissionChecker interface for testing
+type MockPermissionChecker struct {
+	mock.Mock
+}
+
+func (m *MockPermissionChecker) IsAllowed(ctx context.Context, h *pbcommon.Header) bool {
+	args := m.Called(ctx, h)
+	return args.Bool(0)
+}
+
+func newTestService(mockRS store.RuntimeServiceInterface, mockPC PermissionChecker) *Service {
 	return &Service{
 		runtimeService: mockRS,
+		auth:           mockPC,
 	}
 }
 
@@ -82,14 +92,18 @@ func strPtr(s string) *string { return &s }
 
 func TestListRuntimes(t *testing.T) {
 	mockRS := new(MockRuntimeService)
-	svc := newTestService(mockRS)
+	mockPC := new(MockPermissionChecker)
+	svc := newTestService(mockRS, mockPC)
 	ctx := context.Background()
 
-	t.Run("permission denied", func(t *testing.T) {
-		req := &pb.ListRuntimesRequest{Header: &pbcommon.Header{User: nil}}
+	t.Run("empty request - calls GetRuntimes with empty string", func(t *testing.T) {
+		req := &pb.ListRuntimesRequest{Header: &pbcommon.Header{User: &pbcommon.User{}}}
+		// When both name and runtimeType are empty, the code calls GetRuntimes("")
+		mockRS.On("GetRuntimes", "").Return(nil, assert.AnError).Once()
 		resp, err := svc.ListRuntimes(ctx, req)
 		assert.Nil(t, resp)
 		assert.Error(t, err)
+		mockRS.AssertExpectations(t)
 	})
 
 	t.Run("invalid arguments: name and runtimeType both set", func(t *testing.T) {
@@ -158,15 +172,9 @@ func TestListRuntimes(t *testing.T) {
 
 func TestGetRuntime(t *testing.T) {
 	mockRS := new(MockRuntimeService)
-	svc := &Service{runtimeService: mockRS}
+	mockPC := new(MockPermissionChecker)
+	svc := newTestService(mockRS, mockPC)
 	ctx := context.Background()
-
-	t.Run("permission denied", func(t *testing.T) {
-		req := &pb.GetRuntimeRequest{Header: &pbcommon.Header{User: nil}}
-		resp, err := svc.GetRuntime(ctx, req)
-		assert.Nil(t, resp)
-		assert.Error(t, err)
-	}) // 省略 types.ParseUUID/RuntimePOToSchema 的 mock，聚焦 service 层
 
 	t.Run("not found", func(t *testing.T) {
 		mockRS.On("GetRuntimeByID", mock.Anything).Return(nil, gorm.ErrRecordNotFound).Once()
@@ -207,17 +215,24 @@ func TestGetRuntime(t *testing.T) {
 
 func TestDeleteRuntime(t *testing.T) {
 	mockRS := new(MockRuntimeService)
-	svc := &Service{runtimeService: mockRS}
+	mockPC := new(MockPermissionChecker)
+	svc := newTestService(mockRS, mockPC)
 	ctx := context.Background()
 
 	t.Run("permission denied", func(t *testing.T) {
-		req := &pb.DeleteRuntimeRequest{Header: &pbcommon.Header{User: nil}}
+		mockPC.On("IsAllowed", mock.Anything, mock.Anything).Return(false).Once()
+		req := &pb.DeleteRuntimeRequest{
+			Header: &pbcommon.Header{User: &pbcommon.User{}},
+			Id:     "00000000-0000-0000-0000-000000000000",
+		}
 		resp, err := svc.DeleteRuntime(ctx, req)
 		assert.Nil(t, resp)
 		assert.Error(t, err)
+		mockPC.AssertExpectations(t)
 	})
 
 	t.Run("not found", func(t *testing.T) {
+		mockPC.On("IsAllowed", mock.Anything, mock.Anything).Return(true).Once()
 		mockRS.On("DeleteRuntime", mock.Anything).Return(gorm.ErrRecordNotFound).Once()
 		req := &pb.DeleteRuntimeRequest{
 			Header: &pbcommon.Header{User: &pbcommon.User{}},
@@ -226,10 +241,12 @@ func TestDeleteRuntime(t *testing.T) {
 		resp, err := svc.DeleteRuntime(ctx, req)
 		assert.Nil(t, resp)
 		assert.Error(t, err)
+		mockPC.AssertExpectations(t)
 		mockRS.AssertExpectations(t)
 	})
 
 	t.Run("validation error", func(t *testing.T) {
+		mockPC.On("IsAllowed", mock.Anything, mock.Anything).Return(true).Once()
 		mockRS.On("DeleteRuntime", mock.Anything).Return(&helper.ValidationError{}).Once()
 		req := &pb.DeleteRuntimeRequest{
 			Header: &pbcommon.Header{User: &pbcommon.User{}},
@@ -238,10 +255,12 @@ func TestDeleteRuntime(t *testing.T) {
 		resp, err := svc.DeleteRuntime(ctx, req)
 		assert.Nil(t, resp)
 		assert.Error(t, err)
+		mockPC.AssertExpectations(t)
 		mockRS.AssertExpectations(t)
 	})
 
 	t.Run("db error", func(t *testing.T) {
+		mockPC.On("IsAllowed", mock.Anything, mock.Anything).Return(true).Once()
 		mockRS.On("DeleteRuntime", mock.Anything).Return(assert.AnError).Once()
 		req := &pb.DeleteRuntimeRequest{
 			Header: &pbcommon.Header{User: &pbcommon.User{}},
@@ -250,10 +269,12 @@ func TestDeleteRuntime(t *testing.T) {
 		resp, err := svc.DeleteRuntime(ctx, req)
 		assert.Nil(t, resp)
 		assert.Error(t, err)
+		mockPC.AssertExpectations(t)
 		mockRS.AssertExpectations(t)
 	})
 
 	t.Run("success", func(t *testing.T) {
+		mockPC.On("IsAllowed", mock.Anything, mock.Anything).Return(true).Once()
 		mockRS.On("DeleteRuntime", mock.Anything).Return(nil).Once()
 		req := &pb.DeleteRuntimeRequest{
 			Header: &pbcommon.Header{User: &pbcommon.User{}},
@@ -262,23 +283,31 @@ func TestDeleteRuntime(t *testing.T) {
 		resp, err := svc.DeleteRuntime(ctx, req)
 		assert.NotNil(t, resp)
 		assert.NoError(t, err)
+		mockPC.AssertExpectations(t)
 		mockRS.AssertExpectations(t)
 	})
 }
 
 func TestUpdateRuntime(t *testing.T) {
 	mockRS := new(MockRuntimeService)
-	svc := &Service{runtimeService: mockRS}
+	mockPC := new(MockPermissionChecker)
+	svc := newTestService(mockRS, mockPC)
 	ctx := context.Background()
 
 	t.Run("permission denied", func(t *testing.T) {
-		req := &pb.UpdateRuntimeRequest{Header: &pbcommon.Header{User: nil}}
+		mockPC.On("IsAllowed", mock.Anything, mock.Anything).Return(false).Once()
+		req := &pb.UpdateRuntimeRequest{
+			Header: &pbcommon.Header{User: &pbcommon.User{}},
+			Id:     "00000000-0000-0000-0000-000000000000",
+		}
 		resp, err := svc.UpdateRuntime(ctx, req)
 		assert.Nil(t, resp)
 		assert.Error(t, err)
+		mockPC.AssertExpectations(t)
 	})
 
 	t.Run("not found", func(t *testing.T) {
+		mockPC.On("IsAllowed", mock.Anything, mock.Anything).Return(true).Once()
 		mockRS.On("GetRuntimeByID", mock.Anything).Return(nil, gorm.ErrRecordNotFound).Once()
 		req := &pb.UpdateRuntimeRequest{
 			Header: &pbcommon.Header{User: &pbcommon.User{}},
@@ -287,6 +316,7 @@ func TestUpdateRuntime(t *testing.T) {
 		resp, err := svc.UpdateRuntime(ctx, req)
 		assert.Nil(t, resp)
 		assert.Error(t, err)
+		mockPC.AssertExpectations(t)
 		mockRS.AssertExpectations(t)
 	})
 
@@ -307,6 +337,7 @@ func TestUpdateRuntime(t *testing.T) {
 		}
 
 		// 设置mock期望
+		mockPC.On("IsAllowed", mock.Anything, mock.Anything).Return(true).Once()
 		mockRS.On("GetRuntimeByID", mock.Anything).Return(runtimePO, nil).Once()
 		mockRS.On("UpdateRuntime", mock.Anything).Return(nil, assert.AnError).Once()
 
@@ -317,15 +348,11 @@ func TestUpdateRuntime(t *testing.T) {
 			DisplayName: strPtr("Updated-Foo-Runtime"), // 添加要更新的字段
 		}
 
-		// 在这里可以设置断点
-		fmt.Printf("DEBUG: Starting UpdateRuntime test with request: %v\n", req)
-
 		resp, err := svc.UpdateRuntime(ctx, req)
-
-		fmt.Printf("DEBUG: UpdateRuntime returned - resp: %v, err: %v\n", resp, err)
 
 		assert.Nil(t, resp)
 		assert.Error(t, err)
+		mockPC.AssertExpectations(t)
 		mockRS.AssertExpectations(t)
 	})
 
@@ -356,6 +383,7 @@ func TestUpdateRuntime(t *testing.T) {
 			}`),
 			Tags: datatypes.JSON(`{"frameworks":["pytorch"],"machine_type":["x86_64"],"gpu_types":["nvidia"]}`),
 		}
+		mockPC.On("IsAllowed", mock.Anything, mock.Anything).Return(true).Once()
 		mockRS.On("GetRuntimeByID", mock.Anything).Return(runtimePO, nil).Once()
 		mockRS.On("UpdateRuntime", mock.Anything).Return(updatedPO, nil).Once()
 		req := &pb.UpdateRuntimeRequest{Header: &pbcommon.Header{User: &pbcommon.User{}}, Id: uuid.String()}
@@ -363,23 +391,44 @@ func TestUpdateRuntime(t *testing.T) {
 		assert.NotNil(t, resp)
 		assert.NoError(t, err)
 		assert.Equal(t, updatedPO.ID.String(), resp.Id)
+		mockPC.AssertExpectations(t)
 		mockRS.AssertExpectations(t)
 	})
 }
 
 func TestCreateRuntime(t *testing.T) {
-	mockRS := new(MockRuntimeService)
-	svc := &Service{runtimeService: mockRS}
 	ctx := context.Background()
 
 	t.Run("permission denied", func(t *testing.T) {
-		req := &pb.CreateRuntimeRequest{Header: &pbcommon.Header{User: nil}}
+		mockRS := new(MockRuntimeService)
+		mockPC := new(MockPermissionChecker)
+		svc := newTestService(mockRS, mockPC)
+
+		// 设置mock期望，权限检查失败
+		mockPC.On("IsAllowed", mock.Anything, mock.Anything).Return(false).Once()
+
+		req := &pb.CreateRuntimeRequest{
+			Header:      &pbcommon.Header{User: &pbcommon.User{}},
+			Name:        "foo",
+			DisplayName: "FooRuntime",
+			RuntimeType: "python",
+			Author:      "test-user",
+			Image:       "python:3.8",
+			Launcher:    "/opt/launcher.sh",
+		}
 		resp, err := svc.CreateRuntime(ctx, req)
 		assert.Nil(t, resp)
 		assert.Error(t, err)
+
+		// 检查mock是否被调用
+		mockPC.AssertExpectations(t)
 	})
 
 	t.Run("pgv validation error", func(t *testing.T) {
+		mockRS := new(MockRuntimeService)
+		mockPC := new(MockPermissionChecker)
+		svc := newTestService(mockRS, mockPC)
+
 		// 创建一个缺少必填字段的请求，PGV 验证会失败
 		req := &pb.CreateRuntimeRequest{
 			Header: &pbcommon.Header{User: &pbcommon.User{}},
@@ -392,38 +441,60 @@ func TestCreateRuntime(t *testing.T) {
 	})
 
 	t.Run("store validation error", func(t *testing.T) {
+		mockRS := new(MockRuntimeService)
+		mockPC := new(MockPermissionChecker)
+		svc := newTestService(mockRS, mockPC)
+
+		mockPC.On("IsAllowed", mock.Anything, mock.Anything).Return(true).Once()
 		req := &pb.CreateRuntimeRequest{
 			Header:      &pbcommon.Header{User: &pbcommon.User{}},
 			Name:        "foo",
-			DisplayName: "Foo Runtime",
+			DisplayName: "FooRuntime",
 			RuntimeType: "python",
 			Author:      "test-user",
+			Image:       "python:3.8",
+			Launcher:    "/opt/launcher.sh",
 		}
 		mockRS.On("CreateRuntime", mock.MatchedBy(func(def *pb.RuntimeDefinition) bool {
-			return def != nil && def.Name == "foo" && def.DisplayName == "Foo Runtime"
+			return def != nil && def.Name == "foo" && def.DisplayName == "FooRuntime"
 		})).Return(nil, &helper.ValidationError{}).Once()
 		resp, err := svc.CreateRuntime(ctx, req)
 		assert.Nil(t, resp)
 		assert.Error(t, err)
+		mockPC.AssertExpectations(t)
+		mockRS.AssertExpectations(t)
 	})
 
 	t.Run("store database error", func(t *testing.T) {
+		mockRS := new(MockRuntimeService)
+		mockPC := new(MockPermissionChecker)
+		svc := newTestService(mockRS, mockPC)
+
+		mockPC.On("IsAllowed", mock.Anything, mock.Anything).Return(true).Once()
 		req := &pb.CreateRuntimeRequest{
 			Header:      &pbcommon.Header{User: &pbcommon.User{}},
 			Name:        "foo",
-			DisplayName: "Foo Runtime",
+			DisplayName: "FooRuntime",
 			RuntimeType: "python",
 			Author:      "test-user",
+			Image:       "python:3.8",
+			Launcher:    "/opt/launcher.sh",
 		}
 		mockRS.On("CreateRuntime", mock.MatchedBy(func(def *pb.RuntimeDefinition) bool {
-			return def != nil && def.Name == "foo" && def.DisplayName == "Foo Runtime"
+			return def != nil && def.Name == "foo" && def.DisplayName == "FooRuntime"
 		})).Return(nil, assert.AnError).Once()
 		resp, err := svc.CreateRuntime(ctx, req)
 		assert.Nil(t, resp)
 		assert.Error(t, err)
+		mockPC.AssertExpectations(t)
+		mockRS.AssertExpectations(t)
 	})
 
 	t.Run("success", func(t *testing.T) {
+		mockRS := new(MockRuntimeService)
+		mockPC := new(MockPermissionChecker)
+		svc := newTestService(mockRS, mockPC)
+
 		req := &pb.CreateRuntimeRequest{
 			Header:      &pbcommon.Header{User: &pbcommon.User{}},
 			Name:        "foo",
@@ -466,6 +537,7 @@ func TestCreateRuntime(t *testing.T) {
 			BaseModel:   types.BaseModel{ID: types.NewUUID()},
 		}
 
+		mockPC.On("IsAllowed", mock.Anything, mock.Anything).Return(true).Once()
 		mockRS.On("CreateRuntime", mock.MatchedBy(func(def *pb.RuntimeDefinition) bool {
 			return def != nil &&
 				def.Name == req.Name &&
@@ -480,19 +552,29 @@ func TestCreateRuntime(t *testing.T) {
 		assert.NotNil(t, resp)
 		assert.NoError(t, err)
 		assert.Equal(t, expectedRuntimePO.ID.String(), resp.Id)
+		mockPC.AssertExpectations(t)
+		mockRS.AssertExpectations(t)
 	})
 }
 
 func TestCopyCreateRuntime(t *testing.T) {
 	mockRS := new(MockRuntimeService)
-	svc := &Service{runtimeService: mockRS}
+	mockPC := new(MockPermissionChecker)
+	svc := newTestService(mockRS, mockPC)
 	ctx := context.Background()
 
 	t.Run("permission denied", func(t *testing.T) {
-		req := &pb.CopyCreateRuntimeRequest{Header: &pbcommon.Header{User: nil}}
+		mockPC.On("IsAllowed", mock.Anything, mock.Anything).Return(false).Once()
+		req := &pb.CopyCreateRuntimeRequest{
+			Header:      &pbcommon.Header{User: &pbcommon.User{}},
+			CopyFrom:    "00000000-0000-0000-0000-000000000000",
+			Name:        "foo",
+			DisplayName: "Foo-Runtime",
+		}
 		resp, err := svc.CopyCreateRuntime(ctx, req)
 		assert.Nil(t, resp)
 		assert.Error(t, err)
+		mockPC.AssertExpectations(t)
 	})
 
 	t.Run("pgv validation error", func(t *testing.T) {
@@ -531,6 +613,7 @@ func TestCopyCreateRuntime(t *testing.T) {
 	})
 
 	t.Run("parent not found", func(t *testing.T) {
+		mockPC.On("IsAllowed", mock.Anything, mock.Anything).Return(true).Once()
 		mockRS.On("GetRuntimeByID", mock.Anything).Return(nil, gorm.ErrRecordNotFound).Once()
 		req := &pb.CopyCreateRuntimeRequest{
 			Header:      &pbcommon.Header{User: &pbcommon.User{}},
@@ -541,6 +624,7 @@ func TestCopyCreateRuntime(t *testing.T) {
 		resp, err := svc.CopyCreateRuntime(ctx, req)
 		assert.Nil(t, resp)
 		assert.Error(t, err)
+		mockPC.AssertExpectations(t)
 		mockRS.AssertExpectations(t)
 	})
 
@@ -560,6 +644,7 @@ func TestCopyCreateRuntime(t *testing.T) {
 			ProjectID:   "proj-1",
 			Definition:  datatypes.JSON(jsonBytes),
 		}
+		mockPC.On("IsAllowed", mock.Anything, mock.Anything).Return(true).Once()
 		mockRS.On("GetRuntimeByID", mock.Anything).Return(parentPO, nil).Once()
 
 		req := &pb.CopyCreateRuntimeRequest{
@@ -577,6 +662,8 @@ func TestCopyCreateRuntime(t *testing.T) {
 		assert.Nil(t, resp)
 		assert.Error(t, err)
 		// 不校验具体 error 类型，因为可能有多种错误
+		mockPC.AssertExpectations(t)
+		mockRS.AssertExpectations(t)
 	})
 
 	t.Run("store database error", func(t *testing.T) {
@@ -595,6 +682,7 @@ func TestCopyCreateRuntime(t *testing.T) {
 			ProjectID:   "proj-1",
 			Definition:  datatypes.JSON(jsonBytes),
 		}
+		mockPC.On("IsAllowed", mock.Anything, mock.Anything).Return(true).Once()
 		mockRS.On("GetRuntimeByID", mock.Anything).Return(parentPO, nil).Once()
 
 		req := &pb.CopyCreateRuntimeRequest{
@@ -605,12 +693,12 @@ func TestCopyCreateRuntime(t *testing.T) {
 		}
 
 		mockRS.On("CreateRuntime", mock.MatchedBy(func(def *pb.RuntimeDefinition) bool {
-			fmt.Printf("DEBUG: def = %+v\n", def)
 			return def != nil && def.Name == "foo" && def.DisplayName == "Foo-Runtime"
 		})).Return(nil, assert.AnError).Once()
 		resp, err := svc.CopyCreateRuntime(ctx, req)
 		assert.Nil(t, resp)
 		assert.Error(t, err)
+		mockPC.AssertExpectations(t)
 		mockRS.AssertExpectations(t)
 	})
 
@@ -630,6 +718,7 @@ func TestCopyCreateRuntime(t *testing.T) {
 			ProjectID:   "proj-1",
 			Definition:  datatypes.JSON(jsonBytes),
 		}
+		mockPC.On("IsAllowed", mock.Anything, mock.Anything).Return(true).Once()
 		mockRS.On("GetRuntimeByID", mock.Anything).Return(parentPO, nil).Once()
 
 		req := &pb.CopyCreateRuntimeRequest{
@@ -655,6 +744,7 @@ func TestCopyCreateRuntime(t *testing.T) {
 		assert.NotNil(t, resp)
 		assert.NoError(t, err)
 		assert.Equal(t, expectedRuntimePO.ID.String(), resp.Id)
+		mockPC.AssertExpectations(t)
 		mockRS.AssertExpectations(t)
 	})
 }
@@ -672,7 +762,8 @@ func (m *MockLogger) Infof(format string, args ...interface{}) {
 
 func TestListRuntimesByName(t *testing.T) {
 	mockRS := new(MockRuntimeService)
-	svc := newTestService(mockRS)
+	mockPC := new(MockPermissionChecker)
+	svc := newTestService(mockRS, mockPC)
 	mockLogger := new(MockLogger)
 
 	t.Run("runtime not found", func(t *testing.T) {
@@ -718,7 +809,8 @@ func TestListRuntimesByName(t *testing.T) {
 
 func TestListRuntimesByType(t *testing.T) {
 	mockRS := new(MockRuntimeService)
-	svc := newTestService(mockRS)
+	mockPC := new(MockPermissionChecker)
+	svc := newTestService(mockRS, mockPC)
 	mockLogger := new(MockLogger)
 
 	t.Run("database error", func(t *testing.T) {
