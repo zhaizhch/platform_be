@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from test.localfvt.utils import get_queue_info, get_request_header, get_basic_auth_header
+from test.localfvt.utils import get_queue_info, get_request_header, pretty_print_json
 
 class TestServingManager:
 
@@ -114,8 +114,8 @@ class TestServingManager:
             assert status == 200, f"启动在线推理任务失败: {res_body}"
 
     @pytest.mark.smoke
-    def test_serving_task_query(self, ctx, platform_auth_headers, precreated_orgs_and_projects, serving_test_task_template):
-        """ Serving Manager Query function verify test """
+    def test_serving_task_query_and_edit(self, ctx, platform_auth_headers, precreated_orgs_and_projects, serving_test_task_template):
+        """ Serving Manager Query and Edit function verify test """
 
         platformcenter = ctx.grpc_server("PlatformCenter")
         platformcenter.start()
@@ -141,14 +141,31 @@ class TestServingManager:
         serving_id = res_body.id
 
         # 查询推理任务(无条件)
-        headers = get_request_header(project=project,organization=organization)
+        headers = get_request_header()
         headers.update(platform_auth_headers["testuser-4"])
         status, _, res_body = client.get("/api/v2/onlineinference", headers=headers)
         assert status == 200, f"查询在线推理列表失败, 响应: {res_body}"
         assert int(res_body.paging.total) > 0, "查询在线推理列表失败"
-        print(f"获取在线推理列表成功: {res_body}")
+        print(f"获取在线推理列表: {pretty_print_json(res_body)}")
 
-        # 查询推理任务详情(过滤条件)
+        assert hasattr(res_body.list[0], 'priority'), f"查询在线推理列表失败"
+        assert hasattr(res_body.list[0], 'queue_name'), f"查询在线推理列表失败"
+
+        # 查询推理任务(组织范围)
+        headers = get_request_header(organization=organization)
+        headers.update(platform_auth_headers["testuser-4"])
+        status, _, res_body = client.get("/api/v2/onlineinference", headers=headers)
+        assert status == 200, f"查询在线推理列表失败, 响应: {res_body}"
+        assert int(res_body.paging.total) > 0, "查询在线推理列表失败"
+
+        # 查询推理任务(非组织范围)
+        headers = get_request_header(organization=precreated_orgs_and_projects["org2"]["id"])
+        headers.update(platform_auth_headers["testuser-4"])
+        status, _, res_body = client.get("/api/v2/onlineinference", headers=headers)
+        assert status == 200, f"查询在线推理列表失败, 响应: {res_body}"
+        assert not hasattr(res_body.paging, 'total'), f"查询在线推理列表失败, 响应: {res_body}"
+
+        # 查询推理任务详情(指定ID)
         headers = get_request_header(project=project,organization=organization)
         headers.update(platform_auth_headers["testuser-4"])
         status, _, res_body = client.get(f"/api/v2/onlineinference/{serving_id}", headers=headers)
@@ -160,6 +177,18 @@ class TestServingManager:
         headers.update(platform_auth_headers["testuser-4"])
         status, _, res_body = client.get(f"/api/v2/onlineinference/{test_uuid}", headers=headers)
         assert status == 404, f"查询不存在在线推理失败, 响应: {res_body}"
+
+        # 编辑推理任务元数据
+        headers = get_request_header(project=project,organization=organization)
+        headers.update(platform_auth_headers["testuser-4"])
+        body = {
+            "name": "serving_task_edited",
+            "description": "edited description",
+        }
+        status, _, res_body = client.put(f"/api/v2/onlineinference/{serving_id}", headers=headers,
+            body=body)
+        assert status == 200, f"编辑在线推理失败, 响应: {res_body}"
+        print(f"编辑在线推理成功: {res_body}")
 
     @pytest.mark.smoke
     def test_serving_task_deletion(self, ctx, platform_auth_headers, precreated_orgs_and_projects, serving_test_task_template):

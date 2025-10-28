@@ -153,7 +153,7 @@ func (r *ServingTaskRepo) List(
 		return nil, 0, gorm.ErrInvalidDB
 	}
 
-	// 构建基础查询，使用LEFT JOIN获取health_status
+	// 构建基础查询
 	q := tx.WithContext(ctx).
 		Table("infer_serving s").
 		Select(`
@@ -181,6 +181,7 @@ func (r *ServingTaskRepo) List(
 		Joins("LEFT JOIN infer_serving_instances i ON s.id = i.infer_serving_id AND i.deleted_at IS NULL").
 		Where("s.deleted_at IS NULL")
 
+	// 应用过滤条件
 	q = applyServingTaskFilters(q, params)
 
 	// 统计总数
@@ -189,7 +190,7 @@ func (r *ServingTaskRepo) List(
 		return nil, 0, err
 	}
 
-	// 排序
+	// 应用排序和分页
 	col := sanitizeSortField(params.Paging.Sort)
 	if col == "" {
 		col = "s.created_at"
@@ -202,14 +203,41 @@ func (r *ServingTaskRepo) List(
 		Column: clause.Column{Name: col},
 		Desc:   desc,
 	}).Order("s.id DESC") // 次级排序保证稳定性
-
-	// 应用分页逻辑
 	q.Offset(params.Paging.Offset()).Limit(params.Paging.Limit())
 
-	// 查询列表
-	var list []*api.ServingTaskInfo
-	if err := q.Find(&list).Error; err != nil {
+	// 查询结果到临时结构
+	type resultRow struct {
+		api.ServingTaskInfo
+		QueueIDStr   string `gorm:"column:queue_id"`
+		QueueName    string `gorm:"column:queue_name"`
+		Priority     string `gorm:"column:priority"`
+		HealthStatus int32  `gorm:"column:health_status"`
+	}
+
+	var rows []resultRow
+	if err := q.Scan(&rows).Error; err != nil {
 		return nil, 0, err
+	}
+
+	// 转换为最终结果
+	list := make([]*api.ServingTaskInfo, 0, len(rows))
+	for i := range rows {
+		row := &rows[i]
+		task := &row.ServingTaskInfo
+
+		// 解析 QueueID
+		if row.QueueIDStr != "" {
+			if id, err := types.ParseUUID(row.QueueIDStr); err == nil {
+				task.QueueID = id
+			}
+		}
+
+		// 设置额外字段
+		task.QueueName = row.QueueName
+		task.Priority = row.Priority
+		task.HealthStatus = row.HealthStatus
+
+		list = append(list, task)
 	}
 
 	return list, total, nil

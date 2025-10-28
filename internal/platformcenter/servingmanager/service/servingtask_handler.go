@@ -358,6 +358,7 @@ func (s *Service) UpdateServingTask(
 
 	logger.Infof("starting to update serving task: %v", _id)
 	logger.Debugf("request to update serving task: %+v", update)
+	ctx = types.WithHeader(ctx, req.Header)
 	// 4，调用业务逻辑层（内部要事务和行级锁）编辑指定的在线推理任务
 	if err := s.taskMgr.UpdateServingTask(ctx, _id, update); err != nil {
 		logger.Error(err)

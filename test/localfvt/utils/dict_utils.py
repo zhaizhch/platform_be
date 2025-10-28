@@ -1,6 +1,8 @@
 """
 字典操作相关的工具函数
 """
+from types import SimpleNamespace
+import json
 
 
 def deep_merge_dict(base_dict, update_dict):
@@ -41,3 +43,39 @@ def get_queue_info(queue_name, precreated_orgs_and_projects):
                     return (org_data["id"], project_data["id"], queue_data["id"])
 
     raise ValueError(f"Queue '{queue_name}' not found in precreated orgs and projects")
+
+
+def serialize_simplenamespace(obj):
+    """Convert SimpleNamespace objects to JSON-serializable dictionaries
+
+    参数:
+        obj: 要序列化的对象，可能是SimpleNamespace、dict、list或其他类型
+
+    返回:
+        可JSON序列化的对象
+
+    说明:
+        递归地将SimpleNamespace对象转换为字典，处理嵌套的字典和列表
+    """
+    if isinstance(obj, SimpleNamespace):
+        return {key: serialize_simplenamespace(value) for key, value in obj.__dict__.items()}
+    elif isinstance(obj, dict):
+        return {key: serialize_simplenamespace(value) for key, value in obj.items()}
+    elif isinstance(obj, list):
+        return [serialize_simplenamespace(item) for item in obj]
+    else:
+        return obj
+
+
+def pretty_print_json(obj, indent=2, ensure_ascii=False):
+    """Pretty print object as JSON
+
+    参数:
+        obj: 要打印的对象
+        indent: JSON缩进空格数
+        ensure_ascii: 是否确保ASCII编码
+
+    返回:
+        格式化的JSON字符串
+    """
+    return json.dumps(serialize_simplenamespace(obj), indent=indent, ensure_ascii=ensure_ascii)
