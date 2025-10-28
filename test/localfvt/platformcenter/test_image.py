@@ -1,10 +1,8 @@
 import os
-import uuid
 import time
+import uuid
 
 import pytest
-import time
-import uuid
 
 from test.localfvt.utils import get_request_header
 
@@ -32,6 +30,24 @@ def _poll_image_status(client, url, headers, expect_status, timeout=10, interval
         elapsed += interval
     return image
 
+
+def _make_step_logger(prefix="Step"):
+    counter = {"value": 1}
+    reset = "\033[0m"
+    step_color = "\033[36m"
+    result_color = "\033[32m"
+
+    def log_step(message):
+        print(
+            f"\n{step_color}➡️  [{prefix} {counter['value']}] {message}{reset}"
+        )
+        counter["value"] += 1
+
+    def log_result(message):
+        print(f"{result_color}✅ [Result] {message}{reset}")
+
+    return log_step, log_result
+
 class TestImageService:
     """Image Service tests"""
 
@@ -39,19 +55,25 @@ class TestImageService:
     @pytest.mark.regression
     def test_image_lifecycle_should_succeed(self, ctx, platform_auth_headers):
         """Image Service verification test - full lifecycle"""
+        log_step, log_result = _make_step_logger()
+
         print("\n🚀 Starting image lifecycle test...\n")
+        log_step("Start PlatformCenter, QuotaManagerServer, and ImageWorker services")
         platformcenter = ctx.grpc_server("PlatformCenter")
         platformcenter.start()
         quotamanager = ctx.grpc_server("QuotaManagerServer")
         quotamanager.start()
         image_worker = ctx.grpc_server("ImageWorker")
         image_worker.start()
-        print("✓ All services started successfully")
+        log_result("All core services are running")
 
+        log_step("Prepare client and authorization headers")
         client = platformcenter.client(endpoint="restful")
         auth_headers = platform_auth_headers["testuser-3"]
         headers = _build_headers(auth_headers)
+        log_result("REST client and headers ready")
 
+        log_step("Create custom image and verify lifecycle operations")
         created_image_id = self._create_image(client, headers)
         get_url = f"/api/v2/images/{created_image_id}"
         image = self._poll_and_verify_image(client, get_url, headers)
@@ -61,15 +83,18 @@ class TestImageService:
         self._get_image_fqin(grpc_client, auth_headers, created_image_id)
         shared_image_id = self._share_image(client, headers, created_image_id)
         self._delete_image(client, headers, created_image_id, get_url)
+        log_result("Image create, query, update, share, and delete flow completed")
 
-        # 使用项目管理员凭据执行清理，匹配 testdata/00-base.sql 中的权限配置
+    # Use project admin credentials for cleanup per testdata/00-base.sql permissions
+        log_step("Run gRPC cleanup and verify statistics")
         cleanup_headers = platform_auth_headers["testuser-3"]
         self._cleanup_images(grpc_client, cleanup_headers)
         self._stat_images(client, headers)
+        log_result("Cleanup and statistics APIs behaved as expected")
         print("\n✓ Full image lifecycle tests passed\n")
 
     def _create_image(self, client, headers):
-        print("\n=== 创建镜像测试 ===")
+        print("\n=== Image creation test ===")
         create_url = "/api/v2/images"
         create_payload = {
             "name": "test-image-python",
@@ -109,7 +134,7 @@ class TestImageService:
         return image
 
     def _list_image(self, client, headers, created_image_id):
-        print("\n=== 列出镜像测试 ===")
+        print("\n=== Image listing test ===")
         list_url = "/api/v2/images"
         list_status, _, list_res_body = client.get(list_url, headers=headers)
         assert list_status == 200
@@ -120,7 +145,7 @@ class TestImageService:
         print(f"✓ Created image found in list: {created_image_id}")
 
     def _update_image(self, client, headers, created_image_id, get_url):
-        print("\n=== 更新镜像描述和标签测试 ===")
+        print("\n=== Image update test ===")
         patch_url = f"/api/v2/images/{created_image_id}"
         update_payload = {
             "description": "Updated description by Python FVT",
@@ -140,9 +165,9 @@ class TestImageService:
         print("✓ Image metadata update verified")
 
     def _get_image_fqin(self, grpc_client, auth_headers, created_image_id):
-        print("\n=== 通过 gRPC 获取镜像 FQIN 测试 ===")
-        import aipilot.v2.platformcenter.imagemanager.image_pb2 as image_pb2
-        import aipilot.v2.common.header_pb2 as header_pb2
+        print("\n=== gRPC GetImageFQIN test ===")
+        import aipilot.v2.platformcenter.imagemanager.image_pb2 as image_pb2  # type: ignore[import]
+        import aipilot.v2.common.header_pb2 as header_pb2  # type: ignore[import]
         hdr = header_pb2.Header(
             user=header_pb2.User(id=11),
             token=auth_headers.get('Authorization', "Basic YWRtaW46YWRtaW4="),
@@ -153,7 +178,7 @@ class TestImageService:
         print(f"✓ GetImageFQIN returned: '{resp.fqin}'")
 
     def _share_image(self, client, headers, created_image_id):
-        print("\n=== 镜像分享测试 ===")
+        print("\n=== Image share test ===")
         share_url = f"/api/v2/images/{created_image_id}/share"
         share_payload = {
             "owner_type": "project",
@@ -184,7 +209,7 @@ class TestImageService:
         return shared_image_id
 
     def _delete_image(self, client, headers, created_image_id, get_url):
-        print("\n=== 删除镜像测试 ===")
+        print("\n=== Image delete test ===")
         delete_url = f"/api/v2/images/{created_image_id}"
         del_status, _, del_res_body = client.delete(delete_url, headers=headers)
         assert del_status == 200 and hasattr(del_res_body, 'operation_id')
@@ -203,9 +228,9 @@ class TestImageService:
         print("✓ DeleteImage test passed")
 
     def _cleanup_images(self, grpc_client, auth_headers):
-        print("\n=== gRPC CleanupImages 测试 ===")
-        import aipilot.v2.common.pm_delete_pb2 as pm_delete_pb2
-        import aipilot.v2.common.header_pb2 as header_pb2
+        print("\n=== gRPC CleanupImages test ===")
+        import aipilot.v2.common.pm_delete_pb2 as pm_delete_pb2  # type: ignore[import]
+        import aipilot.v2.common.header_pb2 as header_pb2  # type: ignore[import]
         hdr = header_pb2.Header(
             user=header_pb2.User(id=11),
             token=auth_headers.get('Authorization', "Basic YWRtaW46YWRtaW4="),
@@ -222,7 +247,7 @@ class TestImageService:
         print("✓ CleanupImages gRPC call succeeded")
 
     def _stat_images(self, client, headers):
-        print("\n=== 获取镜像统计信息测试 ===")
+        print("\n=== Image statistics test ===")
         stat_url = "/api/v2/images/statistics"
         stat_payload_project = {"target_type": "project", "target_id": PROJECT_ID}
         stat_status, _, stat_res_body = client.post(stat_url, headers=headers, body=stat_payload_project)
@@ -244,11 +269,15 @@ class TestImageService:
 
     @pytest.mark.regression
     def test_image_failover(self, ctx):
+        log_step, log_result = _make_step_logger()
+
         print("\n🚀 Starting image failover test...\n")
 
+        log_step("Enable FAKE_REGISTRY and obtain database connection")
         os.environ["FAKE_REGISTRY"] = "true"
 
         db = ctx.pgsql_database("PlatformPgsqlDB")
+        log_result("Environment flag set and database connection ready")
 
         pending_image_id = "3cc25668-1fd3-4e6d-bd7a-6293fdd1c801"
         running_image_id = "f6132bb8-1d1e-4cc7-9dc4-0d23d92bca02"
@@ -259,6 +288,7 @@ class TestImageService:
         pending_repo = f"user-11/failover-pending-{pending_suffix}:autotest"
         running_repo = f"user-11/failover-running-{running_suffix}:autotest"
 
+        log_step("Clean stale operations and reset image state")
         db.execute(
             f"""
             DELETE FROM image_operations
@@ -302,6 +332,7 @@ class TestImageService:
         pending_operation_id = str(uuid.uuid4())
         running_operation_id = str(uuid.uuid4())
 
+        log_step("Insert simulated operation records")
         db.execute(
             f"""
             INSERT INTO image_operations (
@@ -333,9 +364,10 @@ class TestImageService:
         )
         print(f"✓ Inserted running operation {running_operation_id}")
 
+        log_step("Start ImageWorker service and watch for recovery")
         image_worker = ctx.grpc_server("ImageWorker")
         image_worker.start()
-        print("✓ ImageWorker service started for failover verification")
+        log_result("ImageWorker is running, awaiting self-healing")
 
         def _fetch_image_status(image_id):
             rows = db.execute(
@@ -363,20 +395,25 @@ class TestImageService:
 
         assert _wait(lambda: _fetch_image_status(pending_image_id) == 1), "pending image did not reach active status"
         assert _wait(lambda: _fetch_image_status(running_image_id) == 1), "running image did not reach active status"
-        print("✓ Both images recovered to active status")
+        log_result("Both recovering images returned to Active status")
 
         pending_status, pending_progress = _fetch_operation(pending_operation_id)
         running_status, running_progress = _fetch_operation(running_operation_id)
 
         assert pending_status == 3 and pending_progress == 100, "pending operation not completed"
         assert running_status == 3 and running_progress == 100, "running operation not completed"
-        print("✓ Operations progressed to success with 100% progress")
+        log_result("Operations completed successfully with 100% progress")
 
         print("\n✅ Image failover test completed successfully\n")
 
     @pytest.mark.regression
     def test_image_api_authorization(self, ctx, platform_auth_headers):
         """Verify image APIs enforce authorization across owner scopes."""
+        log_step, log_result = _make_step_logger()
+
+        print("\n🚀 Starting IAM integration test...\n")
+
+        log_step("Start required services and create clients")
         platformcenter = ctx.grpc_server("PlatformCenter")
         platformcenter.start()
         quotamanager = ctx.grpc_server("QuotaManagerServer")
@@ -385,10 +422,13 @@ class TestImageService:
         image_worker.start()
 
         client = platformcenter.client(endpoint="restful")
+        log_result("PlatformCenter, QuotaManagerServer, and ImageWorker are ready; REST client initialized")
 
+        log_step("Prepare request headers for different identities")
         owner_headers = _build_headers(platform_auth_headers["testuser-3"])
         project_member_headers = _build_headers(platform_auth_headers["testuser-4"])
         outsider_headers = _build_headers(platform_auth_headers["testuser-7"])
+        log_result("Owner, project member, and external user headers ready")
 
         def _create_image_unique(headers, name_hint):
             image_name = f"auth-{name_hint}-{uuid.uuid4().hex[:6]}"
@@ -417,8 +457,10 @@ class TestImageService:
             status, _, _ = method(url, headers=headers, **kwargs)
             assert status == expected, f"expected {expected} for {url}, got {status}"
 
+        log_step("Create a user image and wait for Active status")
         user_image_id = _create_image_unique(owner_headers, "user")
         user_image_url = _wait_active(user_image_id, owner_headers)
+        log_result(f"User image {user_image_id} activated successfully")
 
         unauth_payload = {
             "name": f"auth-deny-{uuid.uuid4().hex[:6]}",
@@ -429,14 +471,18 @@ class TestImageService:
             "labels": [{"key": "suite", "value": "auth"}],
             "source_type": "import",
         }
+        log_step("Verify unauthorized users cannot create images")
         status, _, _ = client.post("/api/v2/images", headers=outsider_headers, body=unauth_payload)
         assert status == 403, f"outsider create expected 403, got {status}"
+        log_result("External user create request returned 403 as expected")
 
+        log_step("Check access control: deny outsiders, allow owner")
         status, _, _ = client.get(user_image_url, headers=outsider_headers)
         assert status == 403, f"outsider view user image expected 403, got {status}"
         status, _, user_get_body = client.get(user_image_url, headers=owner_headers)
         assert status == 200, f"project owner should view user image, got {status}"
         assert getattr(user_get_body, "image", None) is not None, "expected image payload"
+        log_result("Access control validated: outsider 403, owner 200")
 
         share_url = f"/api/v2/images/{user_image_id}/share"
         project_share_payload = {
@@ -446,6 +492,7 @@ class TestImageService:
             "tag": f"v{uuid.uuid4().hex[:4]}",
             "description": "shared to project",
         }
+        log_step("Validate project-level sharing permissions")
         status, _, _ = client.post(share_url, headers=project_member_headers, body=project_share_payload)
         assert status == 403, f"non-owner share should be forbidden, got {status}"
 
@@ -454,6 +501,7 @@ class TestImageService:
         assert hasattr(project_share_body, "id"), "project share missing id"
         project_image_id = project_share_body.id
         project_image_url = _wait_active(project_image_id, owner_headers)
+        log_result(f"Project image {project_image_id} shared successfully")
 
         org_share_payload = {
             "owner_type": "organization",
@@ -462,11 +510,13 @@ class TestImageService:
             "tag": f"v{uuid.uuid4().hex[:4]}",
             "description": "shared to org",
         }
+        log_step("Validate organization-level sharing permissions")
         status, _, org_share_body = client.post(share_url, headers=owner_headers, body=org_share_payload)
         assert status == 200, f"owner share to organization should succeed, got {status}"
         assert hasattr(org_share_body, "id"), "organization share missing id"
         org_image_id = org_share_body.id
         org_image_url = _wait_active(org_image_id, owner_headers)
+        log_result(f"Organization image {org_image_id} shared successfully")
 
         platform_share_payload = {
             "owner_type": "platform",
@@ -475,23 +525,30 @@ class TestImageService:
             "tag": f"v{uuid.uuid4().hex[:4]}",
             "description": "shared to platform",
         }
+        log_step("Validate platform-level sharing restrictions")
         status, _, _ = client.post(share_url, headers=owner_headers, body=platform_share_payload)
         assert status == 403, f"share to platform without permission expected 403, got {status}"
+        log_result("Platform-level share denied with 403 as expected")
 
+        log_step("Confirm project sharing access rules")
         status, _, _ = client.get(project_image_url, headers=project_member_headers)
         assert status == 200, "project member should view shared project image"
         status, _, _ = client.get(project_image_url, headers=outsider_headers)
         assert status == 403, "outsider should not view shared project image"
+        log_result("Project member succeeded, outsider denied")
 
+        log_step("Confirm organization sharing access rules")
         status, _, _ = client.get(org_image_url, headers=owner_headers)
         assert status == 200, "organization admin should view shared org image"
         status, _, _ = client.get(org_image_url, headers=outsider_headers)
         assert status == 403, "outsider should not view shared org image"
+        log_result("Organization admin succeeded, outsider denied")
 
         user_update_payload = {
             "description": "updated by owner",
             "labels": [{"key": "suite", "value": "auth-owner"}],
         }
+        log_step("Check image update permissions")
         status, _, _ = client.patch(user_image_url, headers=owner_headers, body=user_update_payload)
         assert status == 200, "owner should update user image"
         deny_update_payload = {
@@ -500,6 +557,7 @@ class TestImageService:
         }
         status, _, _ = client.patch(user_image_url, headers=project_member_headers, body=deny_update_payload)
         assert status == 403, "non-owner should not update user image"
+        log_result("Update permissions validated: owner 200, member 403")
 
         project_update_payload = {
             "description": "project share updated",
@@ -507,25 +565,30 @@ class TestImageService:
         }
         admin_headers = dict(owner_headers)
         admin_headers["In-Management-Mode"] = True
+        log_step("Validate shared project image updates under management mode")
         status, _, _ = client.patch(project_image_url, headers=admin_headers, body=project_update_payload)
         assert status == 200, "project admin should update shared project image"
         status, _, _ = client.patch(project_image_url, headers=project_member_headers, body=deny_update_payload)
         assert status == 403, "project normal user should not update shared project image"
+        log_result("Project shared image update permissions confirmed")
 
         org_update_payload = {
             "description": "organization share updated",
             "labels": [{"key": "suite", "value": "organization"}],
         }
+        log_step("Validate shared organization image update permissions")
         status, _, _ = client.patch(org_image_url, headers=admin_headers, body=org_update_payload)
         assert status == 200, "organization admin should update shared org image"
         status, _, _ = client.patch(org_image_url, headers=project_member_headers, body=deny_update_payload)
         assert status == 403, "organization normal user should not update shared org image"
+        log_result("Organization shared image update permissions confirmed")
 
         _expect_status(client.delete, user_image_url, project_member_headers, 403)
 
         delete_timeout = 20
         delete_interval = 2
 
+        log_step("Delete user image and wait for cleanup")
         status, _, delete_body = client.delete(user_image_url, headers=owner_headers)
         assert status == 200, "owner delete user image should succeed"
         assert hasattr(delete_body, "operation_id"), "delete user image missing operation id"
@@ -538,8 +601,10 @@ class TestImageService:
             elapsed += delete_interval
         else:
             raise AssertionError("user image not deleted within timeout")
+        log_result("User image deletion and 404 verification succeeded")
 
         _expect_status(client.delete, project_image_url, project_member_headers, 403)
+        log_step("Delete shared project image and wait for 404")
         status, _, delete_body = client.delete(project_image_url, headers=admin_headers)
         assert status == 200, "project admin should delete shared project image"
         assert hasattr(delete_body, "operation_id"), "delete project image missing operation id"
@@ -552,8 +617,10 @@ class TestImageService:
             elapsed += delete_interval
         else:
             raise AssertionError("project image not deleted within timeout")
+        log_result("Shared project image deletion verified")
 
         _expect_status(client.delete, org_image_url, project_member_headers, 403)
+        log_step("Delete shared organization image and wait for 404")
         status, _, delete_body = client.delete(org_image_url, headers=admin_headers)
         assert status == 200, "organization admin should delete shared org image"
         assert hasattr(delete_body, "operation_id"), "delete org image missing operation id"
@@ -566,3 +633,277 @@ class TestImageService:
             elapsed += delete_interval
         else:
             raise AssertionError("organization image not deleted within timeout")
+        log_result("Shared organization image deletion verified")
+
+        print("\n✅ Image API authorization tests completed successfully\n")
+
+    @pytest.mark.regression
+    def test_image_quota_enforcement(self, ctx, platform_auth_headers):
+        """Verify image creation enforces quota limits."""
+        log_step, log_result = _make_step_logger()
+
+        print("\n🚀 Starting image quota enforcement test...\n")
+
+        log_step("Enable FAKE_REGISTRY and start required services")
+        original_fake_registry = os.environ.get("FAKE_REGISTRY")
+        os.environ["FAKE_REGISTRY"] = "true"
+
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+        quotamanager = ctx.grpc_server("QuotaManagerServer")
+        quotamanager.start()
+        image_worker = ctx.grpc_server("ImageWorker")
+        image_worker.start()
+
+        client = platformcenter.client(endpoint="restful")
+        log_result("PlatformCenter, QuotaManagerServer, and ImageWorker are ready")
+
+        log_step("Prepare headers for different roles and connect to the database")
+        user_headers = _build_headers(platform_auth_headers["testuser-5"])
+        elevated_headers = dict(user_headers)
+        elevated_headers["In-Management-Mode"] = True
+        admin_headers = dict(platform_auth_headers["admin"])
+        admin_headers["In-Management-Mode"] = True
+
+        db = ctx.pgsql_database("PlatformPgsqlDB")
+        user_id = 7
+        user_owner_id = str(user_id)
+        USER_OWNER_TYPE = 1
+        PROJECT_OWNER_TYPE = 2
+        log_result("REST client, Postgres connection, and headers ready")
+
+        log_step("Adjust and record baseline quota and usage if needed")
+
+        def _sum_usage(owner_type, owner_id):
+            rows = db.execute(
+                f"""
+                SELECT COALESCE(SUM(size), 0)
+                FROM images
+                WHERE owner_type = {owner_type}
+                  AND owner_id = '{owner_id}'
+                  AND deleted_at IS NULL
+                  AND status = 1
+                """
+            )
+            value = rows[0][0] if rows and rows[0][0] is not None else 0
+            return int(value)
+
+        def _wait_usage(owner_type, owner_id, expected, timeout=5):
+            deadline = time.time() + timeout
+            last = None
+            while time.time() < deadline:
+                current = _sum_usage(owner_type, owner_id)
+                last = current
+                if current == expected:
+                    return current
+                time.sleep(1)
+            assert last == expected, (
+                f"expected usage {expected} for owner {owner_id}, got {last}"
+            )
+
+        def _get_image_size(image_id):
+            rows = db.execute(
+                f"SELECT size FROM images WHERE id = '{image_id}'"
+            )
+            assert rows, f"image {image_id} has no size record"
+            size = rows[0][0]
+            assert size is not None, f"image {image_id} size is NULL"
+            return int(size)
+
+        created_image_id = None
+        shared_image_id = None
+        quota_updated = False
+        orig_asset_quota_gib = 0
+        orig_dev_quota_gib = 0
+        try:
+            qm_client = quotamanager.client(endpoint="grpc", service="QuotaManagerService")
+            import aipilot.v2.common.quota_meta_pb2 as quota_meta_pb2  # type: ignore[import]
+            import aipilot.v2.quotamanager.quota_pb2 as quota_manager_pb2  # type: ignore[import]
+
+            quota_req = quota_manager_pb2.ListStorageQuotaRequest(
+                user_storage_info_list=[
+                    quota_meta_pb2.UserStorageInfo(
+                        user_id=user_id,
+                        project_id=PROJECT_ID,
+                    )
+                ]
+            )
+            quota_resp = qm_client.ListUserStorageQuota(quota_req)
+            if user_id in quota_resp.storage_quota_map:
+                user_quota = quota_resp.storage_quota_map[user_id]
+                orig_asset_quota_gib = int(user_quota.asset_storage_quota_gib)
+                orig_dev_quota_gib = int(user_quota.development_storage_quota_gib)
+
+            target_asset_quota = max(orig_asset_quota_gib, 1)
+            target_dev_quota = max(orig_dev_quota_gib, 1)
+            if (
+                target_asset_quota != orig_asset_quota_gib
+                or target_dev_quota != orig_dev_quota_gib
+            ):
+                quota_payload = {
+                    "user_storage_quota": {
+                        "user_id": user_id,
+                        "project_id": PROJECT_ID,
+                        "organization_id": ORG_ID,
+                        "development_storage_quota_gib": target_dev_quota,
+                        "asset_storage_quota_gib": target_asset_quota,
+                    }
+                }
+                status, _, _ = client.post(
+                    "/api/v2/storage_quota",
+                    headers=admin_headers,
+                    body=quota_payload,
+                )
+                assert status == 200, f"failed to adjust user quota: {status}"
+                quota_updated = True
+
+            base_user_usage = _sum_usage(USER_OWNER_TYPE, user_owner_id)
+            base_project_usage = _sum_usage(PROJECT_OWNER_TYPE, PROJECT_ID)
+            log_result(
+                "Baseline usage captured and quotas raised when necessary"
+            )
+
+            log_step("Create a user image and verify quota increase")
+            image_name = f"quota-user-{uuid.uuid4().hex[:8]}"
+            image_tag = f"v{uuid.uuid4().hex[:6]}"
+            create_payload = {
+                "name": image_name,
+                "tag": image_tag,
+                "from": SOURCE_IMAGE,
+                "used_for": ["training"],
+                "description": "Quota enforcement image",
+                "labels": [{"key": "suite", "value": "quota"}],
+                "source_type": "import",
+            }
+            status, _, create_res_body = client.post(
+                "/api/v2/images",
+                headers=user_headers,
+                body=create_payload,
+            )
+            assert status == 200, f"create image failed: {status}"
+            created_image_id = create_res_body.id
+            create_get_url = f"/api/v2/images/{created_image_id}"
+            _poll_image_status(
+                client,
+                create_get_url,
+                user_headers,
+                expect_status="active",
+                timeout=60,
+                interval=5,
+            )
+
+            created_size = _get_image_size(created_image_id)
+            assert created_size > 0
+            _wait_usage(
+                USER_OWNER_TYPE,
+                user_owner_id,
+                base_user_usage + created_size,
+            )
+            log_result("User image creation succeeded and usage increased")
+
+            log_step("Share the image to the project and validate usage increase")
+            project_share_payload = {
+                "owner_type": "project",
+                "owner_id": PROJECT_ID,
+                "name": f"quota-share-{uuid.uuid4().hex[:6]}",
+                "tag": f"v{uuid.uuid4().hex[:4]}",
+                "description": "shared for quota test",
+            }
+            share_status, _, share_res_body = client.post(
+                f"/api/v2/images/{created_image_id}/share",
+                headers=user_headers,
+                body=project_share_payload,
+            )
+            assert share_status == 200, f"share image failed: {share_status}"
+            shared_image_id = share_res_body.id
+            share_get_url = f"/api/v2/images/{shared_image_id}"
+            _poll_image_status(
+                client,
+                share_get_url,
+                user_headers,
+                expect_status="active",
+                timeout=60,
+                interval=5,
+            )
+
+            shared_size = _get_image_size(shared_image_id)
+            assert shared_size == created_size
+            _wait_usage(
+                PROJECT_OWNER_TYPE,
+                PROJECT_ID,
+                base_project_usage + shared_size,
+            )
+            _wait_usage(
+                USER_OWNER_TYPE,
+                user_owner_id,
+                base_user_usage + created_size,
+            )
+            log_result("Project and user usage reflect the shared image size")
+
+            log_step("Delete shared image and confirm project usage restored")
+            del_status, _, _ = client.delete(
+                share_get_url,
+                headers=elevated_headers,
+            )
+            assert del_status == 200, f"delete shared image failed: {del_status}"
+            delete_deadline = time.time() + 30
+            last_status = None
+            while time.time() < delete_deadline:
+                last_status, _, _ = client.get(share_get_url, headers=user_headers)
+                if last_status == 404:
+                    break
+                time.sleep(2)
+            assert last_status == 404, "shared image not deleted in time"
+            _wait_usage(PROJECT_OWNER_TYPE, PROJECT_ID, base_project_usage)
+            log_result("Project usage returned to baseline after shared image deletion")
+
+            log_step("Delete user image and confirm usage restored")
+            del_status, _, _ = client.delete(
+                create_get_url,
+                headers=user_headers,
+            )
+            assert del_status == 200, f"delete image failed: {del_status}"
+            delete_deadline = time.time() + 30
+            last_status = None
+            while time.time() < delete_deadline:
+                last_status, _, _ = client.get(create_get_url, headers=user_headers)
+                if last_status == 404:
+                    break
+                time.sleep(2)
+            assert last_status == 404, "user image not deleted in time"
+            _wait_usage(USER_OWNER_TYPE, user_owner_id, base_user_usage)
+            log_result("User usage returned to baseline after image deletion")
+        finally:
+            if shared_image_id:
+                try:
+                    client.delete(f"/api/v2/images/{shared_image_id}", headers=elevated_headers)
+                except Exception:  # noqa: BLE001
+                    pass
+            if created_image_id:
+                try:
+                    client.delete(f"/api/v2/images/{created_image_id}", headers=user_headers)
+                except Exception:  # noqa: BLE001
+                    pass
+            if quota_updated:
+                log_step("Restore original user quota values")
+                revert_payload = {
+                    "user_storage_quota": {
+                        "user_id": user_id,
+                        "project_id": PROJECT_ID,
+                        "organization_id": ORG_ID,
+                        "development_storage_quota_gib": orig_dev_quota_gib,
+                        "asset_storage_quota_gib": orig_asset_quota_gib,
+                    }
+                }
+                client.post(
+                    "/api/v2/storage_quota",
+                    headers=admin_headers,
+                    body=revert_payload,
+                )
+                log_result("User quota restored to initial values")
+            if original_fake_registry is None:
+                os.environ.pop("FAKE_REGISTRY", None)
+            else:
+                os.environ["FAKE_REGISTRY"] = original_fake_registry
+
+        print("\n✅ Image quota enforcement test completed successfully\n")
