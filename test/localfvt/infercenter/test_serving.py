@@ -851,7 +851,7 @@ class TestServingManager:
         # 测试发布服务（项目范围）
         publish_data = {
             "name": "test-publish-service",
-            "description": "测试发布的推理服务",
+            "description": "测试发布到项目的推理服务",
             "scope_type": 2,  # PROJECT scope
             "scope_id": project
         }
@@ -870,14 +870,43 @@ class TestServingManager:
         assert not hasattr(res_body.service, 'owner_id'), f"项目共享推理服务详情中不应该包含owner_name: {res_body.service.owner_id}"
         assert not hasattr(res_body.service, 'owner_name'), f"项目共享推理服务详情中不应该包含owner_name: {res_body.service.owner_name}"
 
+        # 测试发布服务（组织范围）
+        publish_data = {
+            "name": "test-publish-service-org",
+            "description": "测试发布到组织的推理服务",
+            "scope_type": 3,  # ORGANIZATION scope
+            "scope_id": organization
+        }
+
+        status, _, res_body = client.post(f"/api/v2/onlineinference/{serving_id}/publish", body=publish_data, headers=headers)
+        assert status == 200, f"发布服务失败, 响应: {res_body}"
+
+        # 测试发布服务（平台范围）
+        publish_data = {
+            "name": "test-publish-service-platform",
+            "description": "测试发布到平台的推理服务",
+            "scope_type": 4,  # PLATFORM scope
+        }
+
+        status, _, res_body = client.post(f"/api/v2/onlineinference/{serving_id}/publish", body=publish_data, headers=headers)
+        assert status == 200, f"发布服务失败, 响应: {res_body}"
+
+        # 普通用户默认只查看自己的
         status, _, res_body = client.get("/api/v2/inferenceservices", headers=headers)
         assert status == 200
-        assert int(res_body.paging.total) > 0, "查询推理服务列表失败"
+        assert int(res_body.paging.total) == 1, "普通用户查询推理服务列表失败"
+
+        status, _, res_body = client.get("/api/v2/inferenceservices?include_ancestor_shared=true", headers=headers)
+        assert status == 200
         print(f"获取推理服务列表: {pretty_print_json(res_body)}")
+        assert int(res_body.paging.total) == 3, "查询共享推理服务列表失败"
 
         status, _, res_body = client.get("/api/v2/inferenceservices/report_by_scope?scope_type=2", headers=headers)
         assert status == 200, f"统计推理服务列表失败, 响应: {res_body}"
         print(f"推理服务项目统计数据: {res_body}")
+        assert int(res_body.stats.total) == 2, f"统计推理服务列表失败"
+        assert int(res_body.stats.owner) == 1, f"统计推理服务列表失败"
+        assert int(res_body.stats.share) == 1, f"统计推理服务列表失败"
 
         status, _, res_body = client.get(f"/api/v2/inferenceservices/{uuid.uuid4()}", headers=headers)
         assert status == 404, f"查询不存在推服务失败, 响应: {res_body}"
@@ -886,6 +915,11 @@ class TestServingManager:
             "name": "test-publish-service-updated",
             "description": ""
         }
+
+        status, _, res_body = client.get("/api/v2/inferenceservices?name=test&state=3&health_status=1", headers=headers)
+        assert status == 200, f"给定过滤条件获取推理服务列表失败, 响应: {res_body}"
+        print(f"给定过滤条件获取推理服务列表: {pretty_print_json(res_body)}")
+        #assert int(res_body.paging.total) == 3, "查询共享推理服务列表失败"
 
         status, _, res_body = client.post(f"/api/v2/inferenceservices/{infer_id}", body=update_data, headers=headers)
         assert status == 403, f"普通用户修改发布服务应该返回403, 响应: {res_body}"
