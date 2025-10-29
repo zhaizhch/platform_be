@@ -157,7 +157,7 @@ func (s *Service) ListServingTask(
 //   - 500 Internal：系统内部错误
 func (s *Service) GetServingTask(ctx context.Context, req *pb.InferenceResourceOpRequest) (*pb.ServingTask, error) {
 	// 1, 校验并解析请求对象，获得项目ID
-	if err := types.ValidateHeader(req.Header, true, true, true, true); err != nil {
+	if err := types.ValidateHeader(req.Header, true, true, false, true); err != nil {
 		return nil, err
 	}
 
@@ -797,8 +797,8 @@ func (s *Service) PublishServingTask(
 		return nil, err
 	}
 
-	// 4. 源项目权限检查 (TODO - 性能提升，需要源和目的一起校验的接口)
-	err = s.client.CheckAuth(ctx, req.Header, "PublishTask", nil)
+	// 4. 权限检查
+	err = s.client.CheckPublishAuth(ctx, req.Header, "PublishTask", publishParam)
 	if err != nil {
 		logger.Error(err)
 		return nil, err
