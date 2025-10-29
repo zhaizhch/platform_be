@@ -860,18 +860,24 @@ class TestServingManager:
         assert status == 200, f"发布服务失败, 响应: {res_body}"
         infer_id = res_body.id
 
+        # 查询详情
+        status, _, res_body = client.get(f"/api/v2/inferenceservices/{infer_id}", headers=headers)
+        assert status == 200
+        print(f"根据ID获取推理服务详情成功: {pretty_print_json(res_body)}")
+        assert hasattr(res_body.service, 'organization_name'), f"项目共享推理服务详情中应该包含organization_name: {res_body.service.organization_name}"
+        assert hasattr(res_body.service, 'project_name'), f"项目共享推理服务详情中应该包含project_name: {res_body.service.project_name}"
+        assert hasattr(res_body.service, 'creator_name'), f"项目共享推理服务详情中应该包含creator_name: {res_body.service.creator_name}"
+        assert not hasattr(res_body.service, 'owner_id'), f"项目共享推理服务详情中不应该包含owner_name: {res_body.service.owner_id}"
+        assert not hasattr(res_body.service, 'owner_name'), f"项目共享推理服务详情中不应该包含owner_name: {res_body.service.owner_name}"
+
         status, _, res_body = client.get("/api/v2/inferenceservices", headers=headers)
         assert status == 200
         assert int(res_body.paging.total) > 0, "查询推理服务列表失败"
+        print(f"获取推理服务列表: {pretty_print_json(res_body)}")
 
         status, _, res_body = client.get("/api/v2/inferenceservices/report_by_scope?scope_type=2", headers=headers)
         assert status == 200, f"统计推理服务列表失败, 响应: {res_body}"
         print(f"推理服务项目统计数据: {res_body}")
-
-        # 查询详情
-        status, _, res_body = client.get(f"/api/v2/inferenceservices/{infer_id}", headers=headers)
-        assert status == 200
-        print(f"根据ID获取推理服务详情成功: {res_body}")
 
         status, _, res_body = client.get(f"/api/v2/inferenceservices/{uuid.uuid4()}", headers=headers)
         assert status == 404, f"查询不存在推服务失败, 响应: {res_body}"

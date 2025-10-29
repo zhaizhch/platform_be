@@ -208,21 +208,120 @@ func CheckAuth(ctx context.Context, h *common.Header, db *gorm.DB, action string
 // 参数：
 // - ctx context.Context：上下文，用于传递请求信息和超时控制
 // - h *common.Header：请求头信息，包含用户身份和组织上下文
+// - db *gorm.DB：数据库实例
 // - action string：要检查的操作名称
 // - param *api.ServingTaskPublishParams：发布参数包含目的组织单元信息
 //
 // 返回值：
 // - error：如果用户有权限则返回 nil；如果无权限或检查失败则返回相应错误
-func CheckPublishAuth(ctx context.Context, h *common.Header, action string, param *api.ServingTaskPublishParams) error {
-	// TODO - 需要同时校验源和目的权限，如果是发布到项目，还需要填充组织ID到param里
-	_, _, _, _ = ctx, h, action, param
+func CheckPublishAuth(
+	ctx context.Context,
+	h *common.Header,
+	db *gorm.DB,
+	action string,
+	param *api.ServingTaskPublishParams,
+) error {
+	// 根据动作和模式获取对应的权限
+	mode := h.GetContext().InManagementMode
+	permission, failOnNonActive := getPermissionForAction(action, mode)
+	if permission == 0 {
+		// 如果权限为0，则权限验证错误
+		return errors.NewRPCErrorf(codes.PermissionDenied,
+			"the operation  %s is not supported in this mode (management = %v)", action, mode)
+	}
+
+	logger := trace.GetLogger(ctx)
+	// 构建权限验证项
+	permissions := make([]authz.VerifyPermissionItem, 0)
+	context := h.GetContext()
+
+	// 1. 验证源组织权限 - 用户在当前项目中的发布权限
+	projectID := types.MustParseUUID(context.GetProjectId())
+	logger.Debugf("[AuthManager] verify source permission on Project %s", projectID)
+	permissions = append(permissions, authz.VerifyPermissionItem{
+		OrgUnit: apipm.OrgUnit{
+			Type: commonapi.Project,
+			ID:   projectID,
+		},
+		PermissionIDs: []int64{commonapi.PermissionIDMap[permission]},
+	})
+
+	// 2. 验证目标组织权限 - 用户对目标组织的创建共享推理服务权限
+	targetPermission := commonapi.PermissionCreateSharedInferenceService
+	var targetOrgUnit apipm.OrgUnit
+
+	switch param.ScopeType {
+	case types.OwnerTypeProject:
+		// 发布到项目，需要验证对目标项目的创建共享推理服务权限
+		if param.ProjectID.IsEmpty() {
+			return errors.NewRPCErrorf(codes.InvalidArguments, "project ID is required when publishing to project")
+		}
+		targetOrgUnit = apipm.OrgUnit{
+			Type: commonapi.Project,
+			ID:   param.ProjectID,
+		}
+		OrgUnits, err := apipm.GetAncestorOrgUnits(db, &targetOrgUnit)
+		if err != nil {
+			return errors.NewRPCErrorf(codes.InvalidArguments, "failed to get ancestor org units: %v", err)
+		}
+		for _, orgUnit := range OrgUnits {
+			param.OrganizationID = orgUnit.ID
+		}
+
+	case types.OwnerTypeOrganization:
+		// 发布到组织，需要验证对目标组织的创建共享推理服务权限
+		if param.OrganizationID.IsEmpty() {
+			return errors.NewRPCErrorf(
+				codes.InvalidArguments,
+				"organization ID is required when publishing to organization",
+			)
+		}
+		targetOrgUnit = apipm.OrgUnit{
+			Type: commonapi.Organization,
+			ID:   param.OrganizationID,
+		}
+
+	case types.OwnerTypePlatform:
+		// 发布到平台，需要验证对平台的创建共享推理服务权限
+		targetOrgUnit = apipm.OrgUnit{
+			Type: commonapi.Platform,
+			ID:   types.UUID{}, // 平台级别不需要具体ID
+		}
+
+	default:
+		return errors.NewRPCErrorf(codes.InvalidArguments, "unsupported target scope type: %v", param.ScopeType)
+	}
+
+	logger.Debugf("[AuthManager] verify target permission on %s %s", targetOrgUnit.Type, targetOrgUnit.ID)
+	permissions = append(permissions, authz.VerifyPermissionItem{
+		OrgUnit:       targetOrgUnit,
+		PermissionIDs: []int64{commonapi.PermissionIDMap[targetPermission]},
+	})
+
+	// 3. 调用IAM的接口验证权限
+	hasPermission, lackedItems, err := authz.VerifyPermissions(db, h.GetUser().Id, permissions, mode, failOnNonActive)
+	if err != nil {
+		return errors.NewRPCErrorf(codes.PermissionDenied, "failed to verify permissions: %v", err)
+	}
+
+	// 4. 如果没有权限，返回相应的错误
+	if !hasPermission {
+		if len(lackedItems) > 0 {
+			lackedItem := lackedItems[0]
+			return errors.NewRPCErrorf(codes.PermissionDenied,
+				"user lacks permission %s on %s %s",
+				lackedItem.PermissionNames[0], lackedItem.OrgUnit.Type, lackedItem.OrgUnit.ID)
+		}
+		return errors.NewRPCError(codes.PermissionDenied, "user lacks required permissions")
+	}
+
+	logger.Debug("[AuthManager] verify publish permission successfully")
 	return nil
 }
 
 // GetNamesByUserIDs 根据用户ID列表获取用户名称
 func GetNamesByUserIDs(ctx context.Context, db *gorm.DB, userIDs []int64) (names map[int64]string, err error) {
 	logger := trace.GetLogger(ctx)
-	logger.Debugf("[AuthManager] fetch names on User IDs: %v", userIDs)
 	result, err := authz.GetUsersSimplifiedInfo(db, userIDs, false)
 	if err != nil {
 		logger.Errorf("[AuthManager] failed to fetch names on User: %v", err)
@@ -233,5 +332,6 @@ func GetNamesByUserIDs(ctx context.Context, db *gorm.DB, userIDs []int64) (names
 	for _, user := range result {
 		names[user.ID] = user.DisplayName
 	}
+	logger.Debugf("[AuthManager] fetch names successfully: %v", names)
 	return names, err
 }

@@ -8,7 +8,7 @@ type InferServiceState int32
 
 const (
 	// InferServiceStateUnspecified indicates an unspecified task state.
-	InferServiceStateUnspecified ServingTaskState = iota
+	InferServiceStateUnspecified InferServiceState = iota
 	// InferServiceStateOn indicates the task is active.
 	InferServiceStateOn
 	// InferServiceStateOff indicates the task is disabled.

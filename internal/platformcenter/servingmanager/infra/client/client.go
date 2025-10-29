@@ -211,8 +211,8 @@ func (c *realExternalClient) CheckPublishAuth(
 	action string,
 	param *api.ServingTaskPublishParams,
 ) error {
-	// 直接调用现有函数
-	return CheckPublishAuth(ctx, h, action, param)
+	// 直接调用现有函数，使用client内部的db
+	return CheckPublishAuth(ctx, h, c.db, action, param)
 }
 
 // GetOrgUnitUserTree 获取用户模式下的组织单元树
