@@ -412,7 +412,7 @@ func (b *modelRevisionBusiness) generateMountPathFromModel(
 		// 组织级共享模型
 		return BuildOrganizationModelMountPath(*orgID, modelUUID, revisionID)
 	}
-	if orgID != nil && projectID != nil {
+	if orgID != nil { // projectID always != nil
 		// 需要检查是否有用户级别的归属
 		if modelEntity.OwnerID != nil && *modelEntity.OwnerID > 0 {
 			// 私人模型

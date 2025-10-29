@@ -652,7 +652,7 @@ func BuildModelMountPath(
 	} else if organizationID != nil && projectID != nil && userID == nil {
 		// 项目级共享模型：organization_id和project_id是共享项目所在的组织和项目uuid，user_id为空
 		pathComponents = append(pathComponents, clusterID, organizationID.String(), projectID.String())
-	} else if organizationID != nil && projectID != nil && userID != nil {
+	} else if organizationID != nil && projectID != nil { // userID always != nil
 		// 私人模型：organization_id、project_id和user_id是owner所在的组织、项目uuid和个人id
 		pathComponents = append(pathComponents, clusterID, organizationID.String(), projectID.String(), fmt.Sprintf("%d", *userID))
 	} else {
