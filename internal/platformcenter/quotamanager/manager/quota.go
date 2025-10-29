@@ -153,7 +153,7 @@ func (qm *QuotaManager) getStorageQuotaDetail(
 		},
 	})
 	if err != nil {
-		return
+		return storageQuota, err
 	}
 	bucketStorageQuota(storageQuotas, &storageQuota)
 	// 查询已用存储配额
@@ -165,12 +165,12 @@ func (qm *QuotaManager) getStorageQuotaDetail(
 		BaseQueryParams: queryParam,
 	})
 	if err != nil {
-		return
+		return storageQuota, err
 	}
 	bucketUsedStorageQuota(usedStorageQuotas, &storageQuota)
 	// 计算可用存储配额
 	storageQuota.Available = getAvailableStorageQuota(storageQuota.Total, storageQuota.Used)
-	return
+	return storageQuota, nil
 }
 
 // bucketStorageQuota 对存储配额按照StorageQuotaType进行分类
