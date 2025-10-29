@@ -141,6 +141,7 @@ func (s *PlatformPMService) getProjectList(
 
 	// convert the project list to reply list
 	orgUnitInfoList := ConvertProjectInfoList(projectInfoList)
+	getAndFillProjectParentName(s.pmDBModel.GetDB(), orgUnitInfoList)
 	return &pb.OrgUnitInfoList{
 		OrgUnitType: apicommon.Project,
 		OrgUnitList: orgUnitInfoList,
@@ -312,7 +313,7 @@ func (s *PlatformPMService) GetUserProjectListGroupByOrganizations(
 	ctx context.Context,
 	request *pb.GetUserProjectListRequest,
 ) (reply *pb.UserProjectList, err error) {
-	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	userID, organizationID, projectID, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
 
@@ -321,7 +322,8 @@ func (s *PlatformPMService) GetUserProjectListGroupByOrganizations(
 	// be able to list it.
 
 	queryParam := &api.UserInOrgUnitQuery{
-		Paging: types.NewPagingFromRequest(request.Page),
+		Paging:    types.NewPagingFromRequest(request.Page),
+		OrgUnitID: organizationID,
 	}
 	// query user located organizations, the requested paging works at organization level
 	userOrganizations, totalOrgs, err := s.pmDBModel.GetUserLocatedOrganizations(
@@ -342,8 +344,9 @@ func (s *PlatformPMService) GetUserProjectListGroupByOrganizations(
 	}
 	// no paging for projects query here
 	queryParamProjs := &api.UserInOrgUnitQuery{
-		Paging:  types.NewNoPaging(),
-		Parents: orgIDs,
+		Paging:    types.NewNoPaging(),
+		Parents:   orgIDs,
+		OrgUnitID: projectID,
 	}
 	userProjects, totalProjs, err := s.pmDBModel.GetUserLocatedProjects(
 		userID, queryParamProjs, request.ReturnUserRoles)

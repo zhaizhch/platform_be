@@ -83,6 +83,10 @@ message OrgUnitInfo{
   string deleted_at = 8;
   //description
   string description = 9;
+  //parent org-unit's id
+  string parent_id = 10;
+  //parent org-unit's name
+  string parent_name = 11;
 }
 
 message OrgUnitInfoList{
