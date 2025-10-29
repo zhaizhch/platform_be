@@ -322,7 +322,6 @@ func CheckPublishAuth(
 // GetNamesByUserIDs 根据用户ID列表获取用户名称
 func GetNamesByUserIDs(ctx context.Context, db *gorm.DB, userIDs []int64) (names map[int64]string, err error) {
 	logger := trace.GetLogger(ctx)
-	logger.Debugf("[AuthManager] fetch names on User IDs: %v", userIDs)
 	result, err := authz.GetUsersSimplifiedInfo(db, userIDs, false)
 	if err != nil {
 		logger.Errorf("[AuthManager] failed to fetch names on User: %v", err)
@@ -333,5 +332,6 @@ func GetNamesByUserIDs(ctx context.Context, db *gorm.DB, userIDs []int64) (names
 	for _, user := range result {
 		names[user.ID] = user.DisplayName
 	}
+	logger.Debugf("[AuthManager] fetch names successfully: %v", names)
 	return names, err
 }

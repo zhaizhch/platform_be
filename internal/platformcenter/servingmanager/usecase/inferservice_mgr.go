@@ -100,9 +100,6 @@ func (s *inferServiceMgr) ListInferService(
 			item.Project = projName
 		}
 
-		// 健康状态已经在repo层通过JOIN查询获取，直接使用
-		// item.HealthStatus 已经包含了从 infer_serving_instances 表获取的健康状态
-
 		results = append(results, item)
 	}
 	logger.Debugw("filled names for infer service list", "total", total, "return", len(results))
@@ -165,6 +162,8 @@ func (s *inferServiceMgr) processActiveInferService(
 	if err != nil {
 		return nil, api.NewErrInternal(err)
 	}
+	// 填充显示名称
+	s.fillServiceDisplayNames(ctx, header, inferService)
 
 	detail := &InferServiceDetail{
 		InferService: *inferService,
@@ -180,9 +179,6 @@ func (s *inferServiceMgr) processActiveInferService(
 		// 从运行时实例获取健康状态
 		inferService.HealthStatus = task.RuntimeInstance.HealthStatus
 	}
-
-	// 填充显示名称
-	s.fillServiceDisplayNames(ctx, header, inferService)
 
 	return detail, nil
 }
@@ -243,15 +239,42 @@ func (s *inferServiceMgr) fillServiceDisplayNames(
 	header *common.Header,
 	inferService *InferService,
 ) {
-	mgmtMode := header.GetContext().InManagementMode
-	if mgmtMode {
-		// TODO - 管理员模式下通过API获取名称
-		trace.GetLogger(ctx).Warnf("fetch names are not implemented in management mode")
-	} else {
-		// 非管理员模式直接使用header中的信息
-		inferService.Creator = header.GetUser().Username
+	// 设置组织和项目名称
+	if !inferService.OrganizationID.IsEmpty() {
 		inferService.Organization = header.GetContext().OrganizationName
+	}
+	if !inferService.ProjectID.IsEmpty() {
 		inferService.Project = header.GetContext().ProjectName
+	}
+
+	// 根据OwnerID和CreatorID的关系，优化获取用户名的逻辑
+	userIDs := []int64{inferService.CreatorID}
+	if inferService.OwnerID > 0 && inferService.OwnerID != inferService.CreatorID {
+		userIDs = append(userIDs, inferService.OwnerID)
+	}
+
+	// 获取用户名字
+	names, err := s.client.GetNamesByUserIDs(ctx, userIDs)
+	if err != nil {
+		// 获取失败时，使用默认值（空字符串）
+		return
+	}
+
+	// 检查是否获取到了名字
+	if len(names) == 0 {
+		return
+	}
+
+	// 设置创建者名字
+	if creatorName, exists := names[inferService.CreatorID]; exists && creatorName != "" {
+		inferService.Creator = creatorName
+	}
+
+	// 设置所有者名字
+	if inferService.OwnerID > 0 {
+		if ownerName, exists := names[inferService.OwnerID]; exists && ownerName != "" {
+			inferService.Owner = ownerName
+		}
 	}
 }
 
@@ -377,6 +400,7 @@ func (s *inferServiceMgr) ReportScopedInferServices(
 
 	stats := map[string]int64{
 		"owner": ownerCount,
+		"share": scopeCount - ownerCount,
 		"total": scopeCount,
 	}
 	return stats, nil
