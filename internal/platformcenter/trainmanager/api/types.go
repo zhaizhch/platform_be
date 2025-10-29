@@ -1,7 +1,7 @@
-// Package common defines common data types and structures used across the train manager service.
+// Package api defines common data types and structures used across the train manager service.
 // This package contains shared types such as query parameters and other common data structures
 // that are used by multiple components within the train manager service.
-package common
+package api
 
 import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"

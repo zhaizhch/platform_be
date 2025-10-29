@@ -16,7 +16,7 @@ ALL_BUILD_TAGS += ${BUILD_TAGS} test
 WORKROOT := $(shell pwd)
 OUTDIR   := $(WORKROOT)/output
 
-PLATFORM_BINARIES = platformcenter jobmanager quotamanager infercenter imageworker
+PLATFORM_BINARIES = platformcenter jobmanager quotamanager infercenter imageworker traincenter
 PLATFORM_BINARIES_SRCS = $(foreach bin,${PLATFORM_BINARIES},./cmd/${bin}/)
 
 PLATFORM_DIST_DIR = ${OUTDIR}/platform

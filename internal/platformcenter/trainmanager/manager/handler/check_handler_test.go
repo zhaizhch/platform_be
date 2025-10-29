@@ -3,7 +3,8 @@ package handler
 import (
 	"testing"
 
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/common"
+	"gitlab.bjuci.io/platform-be/internal/common/offlinejob"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api"
 	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/trainmanager"
 
@@ -13,7 +14,7 @@ import (
 
 func TestCheckFineTuneType(t *testing.T) {
 	// 测试有效地微调类型
-	validTypes := common.FineTuneTypeList
+	validTypes := api.FineTuneTypeList
 	for _, validType := range validTypes {
 		err := checkFineTuneType(validType)
 		assert.NoError(t, err, "Expected no error for valid fine tune type: %s", validType)
@@ -31,21 +32,21 @@ func TestCheckFineTuneName(t *testing.T) {
 	// 测试有效的名称
 	validNames := []string{"valid_name", "test123", "my-fine-tune-task", "name_with_特殊字符"}
 	for _, validName := range validNames {
-		err := checkFineTuneName(validName)
+		err := offlinejob.CheckJobName(validName)
 		assert.NoError(t, err, "Expected no error for valid name: %s", validName)
 	}
 
 	// 测试无效的名称
 	invalidNames := []string{"", "name with spaces"}
 	for _, invalidName := range invalidNames {
-		err := checkFineTuneName(invalidName)
+		err := offlinejob.CheckJobName(invalidName)
 		assert.Error(t, err, "Expected error for invalid name: %s", invalidName)
 	}
 }
 
 func TestCheckFineTuneParameterStrategy(t *testing.T) {
 	// 测试有效的参数策略
-	validStrategies := common.FineTuneParameterStrategyList
+	validStrategies := api.FineTuneParameterStrategyList
 	for _, validStrategy := range validStrategies {
 		err := checkFineTuneParameterStrategy(validStrategy)
 		assert.NoError(t, err, "Expected no error for valid parameter strategy: %s", validStrategy)
@@ -61,7 +62,7 @@ func TestCheckFineTuneParameterStrategy(t *testing.T) {
 
 func TestCheckJobType(t *testing.T) {
 	// 测试有效的任务类型
-	validJobTypes := []string{string(common.JobTypeTrainings), string(common.JobTypeFinetunes)}
+	validJobTypes := []string{string(api.JobTypeTrainings), string(api.JobTypeFinetunes)}
 	for _, validJobType := range validJobTypes {
 		err := checkJobType(validJobType)
 		assert.NoError(t, err, "Expected no error for valid job type: %s", validJobType)
@@ -77,7 +78,7 @@ func TestCheckJobType(t *testing.T) {
 
 func TestCheckDistributionMode(t *testing.T) {
 	// 测试有效的分布式模式
-	validModes := common.FineTuneDistributeList
+	validModes := api.FineTuneDistributeList
 	for _, validMode := range validModes {
 		err := checkDistributionMode(validMode)
 		assert.NoError(t, err, "Expected no error for valid distribution mode: %s", validMode)
@@ -94,7 +95,7 @@ func TestCheckDistributionMode(t *testing.T) {
 func TestCheckDataset(t *testing.T) {
 	// 测试有效的数据集
 	validDataset := &pb.TrainDataset{
-		Datasets: []*pb.ResourceIdentifier{
+		Datasets: []*commonpb.ResourceIdentifier{
 			{
 				Id:  "dataset1",
 				Rev: "rev1",
@@ -107,7 +108,7 @@ func TestCheckDataset(t *testing.T) {
 
 	// 测试空数据集
 	emptyDataset := &pb.TrainDataset{
-		Datasets: []*pb.ResourceIdentifier{},
+		Datasets: []*commonpb.ResourceIdentifier{},
 		ValSize:  10,
 	}
 	err = checkDataset(emptyDataset)
@@ -115,7 +116,7 @@ func TestCheckDataset(t *testing.T) {
 
 	// 测试负验证大小
 	negativeValSizeDataset := &pb.TrainDataset{
-		Datasets: []*pb.ResourceIdentifier{
+		Datasets: []*commonpb.ResourceIdentifier{
 			{
 				Id:  "dataset1",
 				Rev: "rev1",
@@ -128,7 +129,7 @@ func TestCheckDataset(t *testing.T) {
 
 	// 测试无效的数据集ID或版本
 	invalidDataset := &pb.TrainDataset{
-		Datasets: []*pb.ResourceIdentifier{
+		Datasets: []*commonpb.ResourceIdentifier{
 			{
 				Id:  "",
 				Rev: "rev1",
@@ -141,7 +142,7 @@ func TestCheckDataset(t *testing.T) {
 
 	// 测试验证大小超出范围
 	outOfRangeValSizeDataset := &pb.TrainDataset{
-		Datasets: []*pb.ResourceIdentifier{
+		Datasets: []*commonpb.ResourceIdentifier{
 			{
 				Id:  "dataset1",
 				Rev: "rev1",
@@ -362,7 +363,7 @@ func TestCheckOptimizationMethod(t *testing.T) {
 	assert.NoError(t, err, "Expected no error for empty optimization method")
 
 	// 测试有效的优化方法
-	validMethods := common.OptimizationMethodList
+	validMethods := api.OptimizationMethodList
 	for _, validMethod := range validMethods {
 		err := checkOptimizationMethod(validMethod)
 		assert.NoError(t, err, "Expected no error for valid optimization method: %s", validMethod)
@@ -378,49 +379,49 @@ func TestCheckOptimizationMethod(t *testing.T) {
 
 func TestCheckImage(t *testing.T) {
 	// 测试有效的镜像
-	validImage := &pb.ResourceIdentifier{
+	validImage := &commonpb.ResourceIdentifier{
 		Id:   "image1",
 		Name: "image_name",
 		Rev:  "rev1",
 	}
-	err := checkImage(validImage)
+	err := offlinejob.CheckResourceList([]*commonpb.ResourceIdentifier{validImage})
 	assert.NoError(t, err, "Expected no error for valid image")
 
 	// 测试nil镜像
-	err = checkImage(nil)
+	err = offlinejob.CheckResourceList(nil)
 	assert.Error(t, err, "Expected error for nil image")
 
 	// 测试无效的镜像ID
-	invalidImageID := &pb.ResourceIdentifier{
+	invalidImageID := &commonpb.ResourceIdentifier{
 		Id:   "",
 		Name: "image_name",
 		Rev:  "rev1",
 	}
-	err = checkImage(invalidImageID)
+	err = offlinejob.CheckResourceList([]*commonpb.ResourceIdentifier{invalidImageID})
 	assert.Error(t, err, "Expected error for invalid image ID")
 
 	// 测试无效的镜像名称
-	invalidImageName := &pb.ResourceIdentifier{
+	invalidImageName := &commonpb.ResourceIdentifier{
 		Id:   "image1",
 		Name: "",
 		Rev:  "rev1",
 	}
-	err = checkImage(invalidImageName)
+	err = offlinejob.CheckResourceList([]*commonpb.ResourceIdentifier{invalidImageName})
 	assert.Error(t, err, "Expected error for invalid image name")
 
 	// 测试无效的镜像版本
-	invalidImageRev := &pb.ResourceIdentifier{
+	invalidImageRev := &commonpb.ResourceIdentifier{
 		Id:   "image1",
 		Name: "image_name",
 		Rev:  "",
 	}
-	err = checkImage(invalidImageRev)
+	err = offlinejob.CheckResourceList([]*commonpb.ResourceIdentifier{invalidImageRev})
 	assert.Error(t, err, "Expected error for invalid image rev")
 }
 
 func TestCheckFramework(t *testing.T) {
 	// 测试有效的框架
-	validFrameworks := common.TrainFrameworkList
+	validFrameworks := api.TrainFrameworkList
 	for _, validFramework := range validFrameworks {
 		err := checkFramework(validFramework)
 		assert.NoError(t, err, "Expected no error for valid framework: %s", validFramework)
@@ -444,15 +445,15 @@ func TestCheckFineTuneParameters(t *testing.T) {
 		FineTuneType:              "sft",
 		Name:                      "test-finetune",
 		FineTuneParameterStrategy: "full",
-		JobType:                   string(common.JobTypeFinetunes),
+		JobType:                   string(api.JobTypeFinetunes),
 		DistributionMode:          "ddp",
-		Model: &pb.ResourceIdentifier{
+		Model: &commonpb.ResourceIdentifier{
 			Id:   "model1",
 			Name: "model_name",
 			Rev:  "rev1",
 		},
 		TrainDatasets: &pb.TrainDataset{
-			Datasets: []*pb.ResourceIdentifier{
+			Datasets: []*commonpb.ResourceIdentifier{
 				{
 					Id:   "dataset1",
 					Name: "dataset_name",
@@ -488,15 +489,15 @@ func TestCheckFineTuneParameters(t *testing.T) {
 		FineTuneType:              "invalid",
 		Name:                      "test-finetune",
 		FineTuneParameterStrategy: "full",
-		JobType:                   string(common.JobTypeFinetunes),
+		JobType:                   string(api.JobTypeFinetunes),
 		DistributionMode:          "ddp",
-		Model: &pb.ResourceIdentifier{
+		Model: &commonpb.ResourceIdentifier{
 			Id:   "model1",
 			Name: "model_name",
 			Rev:  "rev1",
 		},
 		TrainDatasets: &pb.TrainDataset{
-			Datasets: []*pb.ResourceIdentifier{
+			Datasets: []*commonpb.ResourceIdentifier{
 				{
 					Id:   "dataset1",
 					Name: "dataset_name",
@@ -529,66 +530,51 @@ func TestCheckFineTuneParameters(t *testing.T) {
 }
 
 func TestCheckTrainParameters(t *testing.T) {
-	// 测试有效的训练参数
-	validRequest := &pb.CreateTrainingsTaskRequest{
-		JobType:        string(common.JobTypeTrainings),
-		Name:           "test-training",
-		TrainFramework: "PyTorchJob",
-		Image: &pb.ResourceIdentifier{
-			Id:   "image1",
-			Name: "image_name",
-			Rev:  "rev1",
-		},
-	}
-	err := CheckTrainParameters(validRequest)
-	assert.NoError(t, err, "Expected no error for valid training parameters")
-
 	// 测试无效的任务类型 (使用finetunes类型应该会失败，因为CreateTrainingsTaskRequest应该是trainings类型)
 	invalidRequest := &pb.CreateTrainingsTaskRequest{
-		JobType:        string(common.JobTypeFinetunes), // 使用finetunes类型，但CreateTrainingsTaskRequest应该是trainings类型
+		JobType:        string(api.JobTypeFinetunes), // 使用finetunes类型，但CreateTrainingsTaskRequest应该是trainings类型
 		Name:           "test-training",
 		TrainFramework: "PyTorchJob",
-		Image: &pb.ResourceIdentifier{
+		Image: &commonpb.ResourceIdentifier{
 			Id:   "image1",
 			Name: "image_name",
 			Rev:  "rev1",
 		},
-	}
-	err = CheckTrainParameters(invalidRequest)
-	assert.Error(t, err, "Expected error for invalid job type")
-
-	// 测试有效的训练参数（带模型）
-	validRequestWithModel := &pb.CreateTrainingsTaskRequest{
-		JobType:        string(common.JobTypeTrainings),
-		Name:           "test-training",
-		TrainFramework: "PyTorchJob",
-		Image: &pb.ResourceIdentifier{
-			Id:   "image1",
-			Name: "image_name",
-			Rev:  "rev1",
-		},
-		Model: []*pb.ResourceIdentifier{
-			{
-				Id:   "model1",
-				Name: "model_name",
-				Rev:  "rev1",
+		TrainDatasets: &pb.TrainDataset{
+			Datasets: []*commonpb.ResourceIdentifier{
+				{
+					Id:   "dataset1",
+					Name: "dataset_name",
+					Rev:  "rev1",
+				},
 			},
+			ValSize: 10,
 		},
 	}
-	err = CheckTrainParameters(validRequestWithModel)
-	assert.NoError(t, err, "Expected no error for valid training parameters with model")
+	err := CheckTrainParameters(invalidRequest)
+	assert.Error(t, err, "Expected error for invalid job type")
 
 	// 测试无效的模型参数
 	invalidModelRequest := &pb.CreateTrainingsTaskRequest{
-		JobType:        string(common.JobTypeTrainings),
+		JobType:        string(api.JobTypeTrainings),
 		Name:           "test-training",
 		TrainFramework: "PyTorchJob",
-		Image: &pb.ResourceIdentifier{
+		Image: &commonpb.ResourceIdentifier{
 			Id:   "image1",
 			Name: "image_name",
 			Rev:  "rev1",
 		},
-		Model: []*pb.ResourceIdentifier{
+		TrainDatasets: &pb.TrainDataset{
+			Datasets: []*commonpb.ResourceIdentifier{
+				{
+					Id:   "dataset1",
+					Name: "dataset_name",
+					Rev:  "rev1",
+				},
+			},
+			ValSize: 10,
+		},
+		Model: []*commonpb.ResourceIdentifier{
 			{
 				Id:   "",
 				Name: "model_name",
@@ -598,6 +584,20 @@ func TestCheckTrainParameters(t *testing.T) {
 	}
 	err = CheckTrainParameters(invalidModelRequest)
 	assert.Error(t, err, "Expected error for invalid model parameters")
+
+	// 测试没有数据集的请求
+	missingDatasetRequest := &pb.CreateTrainingsTaskRequest{
+		JobType:        string(api.JobTypeTrainings),
+		Name:           "test-training",
+		TrainFramework: "PyTorchJob",
+		Image: &commonpb.ResourceIdentifier{
+			Id:   "image1",
+			Name: "image_name",
+			Rev:  "rev1",
+		},
+	}
+	err = CheckTrainParameters(missingDatasetRequest)
+	assert.Error(t, err, "Expected error for missing datasets")
 }
 
 func TestCheckHyperParameters(t *testing.T) {

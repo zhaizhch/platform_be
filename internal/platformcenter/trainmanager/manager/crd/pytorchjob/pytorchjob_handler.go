@@ -6,7 +6,7 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/config"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/common"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/manager/crd"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/trainmanager"
@@ -120,7 +120,7 @@ func buildEnv(
 	// DL_WORK_DIR -- the path which contains the user code
 	jobContainer.Env = append(jobContainer.Env, corev1.EnvVar{
 		Name:  "DL_WORK_DIR",
-		Value: common.ModelResultWorkspacePath + trainDetail.TrainResults.ModelRevisions[0].SourceName,
+		Value: api.ModelResultWorkspacePath + trainDetail.TrainResults.ModelRevisions[0].SourceName,
 	})
 
 	return nil

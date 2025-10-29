@@ -21,8 +21,6 @@ CREATE TABLE IF NOT EXISTS batch_jobs (
     description TEXT,
     -- job类型
     job_type VARCHAR(255) NOT NULL,
-    -- 路径配置
-    path_config JSONB,
     -- 数据
     datasets_config JSONB,
     -- 模型信息

@@ -14,8 +14,9 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/config"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/common/util"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/common"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/trainutils"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/trainmanager"
 
 	v1 "github.com/kubeflow/training-operator/pkg/apis/kubeflow.org/v1"
@@ -72,7 +73,7 @@ func buildModelAndDatasets(jobVolumes *[]corev1.Volume, jobVolumesMounts *[]core
 			if vol.EmptyDir != nil {
 				// 如果已存在dshm volume，则添加SizeLimit配置
 				vol.EmptyDir.SizeLimit = resource.NewQuantity(
-					int64(size)*common.SizeLimit,
+					int64(size)*trainutils.SizeLimit,
 					resource.BinarySI,
 				)
 			}
@@ -130,9 +131,9 @@ func buildModelVolumeAndMount(trainDetail *entity.TrainDetailEntity) (*corev1.Vo
 	var modelVolume corev1.Volume
 	var modelVolumeMount corev1.VolumeMount
 
-	if protocolName == common.StorageProtocolPVC {
+	if protocolName == api.StorageProtocolPVC {
 		modelVolume = corev1.Volume{
-			Name: common.ModelVolumeName,
+			Name: api.ModelVolumeName,
 			VolumeSource: corev1.VolumeSource{
 				PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{
 					ClaimName: pvcName,
@@ -141,14 +142,14 @@ func buildModelVolumeAndMount(trainDetail *entity.TrainDetailEntity) (*corev1.Vo
 		}
 
 		modelVolumeMount = corev1.VolumeMount{
-			Name:      common.ModelVolumeName,
-			MountPath: common.ModelWorkspacePath + trainDetail.TrainResults.ModelRevisions[0].SourceName,
+			Name:      api.ModelVolumeName,
+			MountPath: api.ModelWorkspacePath + trainDetail.TrainResults.ModelRevisions[0].SourceName,
 			SubPath:   subPath,
 			ReadOnly:  true,
 		}
-	} else if protocolName == common.StorageProtocolHostPath {
+	} else if protocolName == api.StorageProtocolHostPath {
 		modelVolume = corev1.Volume{
-			Name: common.ModelVolumeName,
+			Name: api.ModelVolumeName,
 			VolumeSource: corev1.VolumeSource{
 				HostPath: &corev1.HostPathVolumeSource{
 					Path: trainDetail.TrainResults.ModelRevisions[0].StoragePath,
@@ -159,8 +160,8 @@ func buildModelVolumeAndMount(trainDetail *entity.TrainDetailEntity) (*corev1.Vo
 		*modelVolume.VolumeSource.HostPath.Type = corev1.HostPathDirectoryOrCreate
 
 		modelVolumeMount = corev1.VolumeMount{
-			Name:      common.ModelVolumeName,
-			MountPath: common.ModelWorkspacePath + trainDetail.TrainResults.ModelRevisions[0].SourceName,
+			Name:      api.ModelVolumeName,
+			MountPath: api.ModelWorkspacePath + trainDetail.TrainResults.ModelRevisions[0].SourceName,
 			ReadOnly:  true,
 		}
 	}
@@ -195,12 +196,12 @@ func buildModelResultVolumeAndMount(
 		return nil, nil, fmt.Errorf("failed to parse pvcUri: %w", err)
 	}
 
-	if protocolName == common.StorageProtocolHostPath {
+	if protocolName == api.StorageProtocolHostPath {
 		modelStorageVolume = corev1.Volume{
-			Name: common.ModelResultVolumeName,
+			Name: api.ModelResultVolumeName,
 			VolumeSource: corev1.VolumeSource{
 				HostPath: &corev1.HostPathVolumeSource{
-					Path: root + common.JobOutputPath + trainDetail.TrainResults.Location,
+					Path: root + api.JobOutputPath + trainDetail.TrainResults.Location,
 					Type: new(corev1.HostPathType),
 				},
 			},
@@ -208,12 +209,12 @@ func buildModelResultVolumeAndMount(
 		*modelStorageVolume.VolumeSource.HostPath.Type = corev1.HostPathDirectoryOrCreate
 
 		modelStorageVolumeMount = corev1.VolumeMount{
-			Name:      common.ModelResultVolumeName,
-			MountPath: common.ModelResultWorkspacePath + trainDetail.TrainResults.ModelRevisions[0].SourceName,
+			Name:      api.ModelResultVolumeName,
+			MountPath: api.ModelResultWorkspacePath + trainDetail.TrainResults.ModelRevisions[0].SourceName,
 		}
 	} else {
 		modelStorageVolume = corev1.Volume{
-			Name: common.ModelResultVolumeName,
+			Name: api.ModelResultVolumeName,
 			VolumeSource: corev1.VolumeSource{
 				PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{
 					ClaimName: pvcName,
@@ -222,8 +223,8 @@ func buildModelResultVolumeAndMount(
 		}
 
 		modelStorageVolumeMount = corev1.VolumeMount{
-			Name:      common.ModelResultVolumeName,
-			MountPath: common.ModelResultWorkspacePath + trainDetail.TrainResults.ModelRevisions[0].SourceName,
+			Name:      api.ModelResultVolumeName,
+			MountPath: api.ModelResultWorkspacePath + trainDetail.TrainResults.ModelRevisions[0].SourceName,
 			SubPath:   trainDetail.TrainResults.Location,
 			ReadOnly:  false,
 		}
@@ -253,9 +254,9 @@ func buildDatasetsVolumeAndMount(jobVolumes *[]corev1.Volume, jobVolumesMounts *
 		return nil, nil, fmt.Errorf("failed to parse pvcUri: %w", err)
 	}
 
-	if protocolName == common.StorageProtocolPVC {
+	if protocolName == api.StorageProtocolPVC {
 		datasetVolume := corev1.Volume{
-			Name: common.DatasetsVolumeName,
+			Name: api.DatasetsVolumeName,
 			VolumeSource: corev1.VolumeSource{
 				PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{
 					ClaimName: pvcName,
@@ -271,17 +272,17 @@ func buildDatasetsVolumeAndMount(jobVolumes *[]corev1.Volume, jobVolumesMounts *
 				return nil, nil, fmt.Errorf("failed to parse pvcUri: %w", err)
 			}
 			datasetVolumeMount := corev1.VolumeMount{
-				Name:      common.DatasetsVolumeName,
-				MountPath: common.DatasetsWorkspacePath + util.TransToBase62(subPath, 8),
+				Name:      api.DatasetsVolumeName,
+				MountPath: api.DatasetsWorkspacePath + util.TransToBase62(subPath, 8),
 				SubPath:   subPath,
 				ReadOnly:  true,
 			}
 			*jobVolumesMounts = append(*jobVolumesMounts, datasetVolumeMount)
 		}
-	} else if protocolName == common.StorageProtocolHostPath {
+	} else if protocolName == api.StorageProtocolHostPath {
 		for _, dataset := range trainDetail.TrainResults.DatasetVersionInfo {
 			datasetVolume := corev1.Volume{
-				Name: common.DatasetsVolumeName,
+				Name: api.DatasetsVolumeName,
 				VolumeSource: corev1.VolumeSource{
 					HostPath: &corev1.HostPathVolumeSource{
 						Path: dataset.StoragePath,
@@ -299,8 +300,8 @@ func buildDatasetsVolumeAndMount(jobVolumes *[]corev1.Volume, jobVolumesMounts *
 					return nil, nil, fmt.Errorf("failed to parse pvcUri: %w", err)
 				}
 				datasetVolumeMount := corev1.VolumeMount{
-					Name:      common.DatasetsVolumeName,
-					MountPath: common.DatasetsWorkspacePath + util.TransToBase62(subPath, 8),
+					Name:      api.DatasetsVolumeName,
+					MountPath: api.DatasetsWorkspacePath + util.TransToBase62(subPath, 8),
 					ReadOnly:  true,
 				}
 				*jobVolumesMounts = append(*jobVolumesMounts, datasetVolumeMount)
@@ -322,7 +323,7 @@ func buildMetricsVolumeAndMount(
 	}
 
 	secretVolumes := corev1.Volume{
-		Name: common.SecretVolumeName,
+		Name: api.SecretVolumeName,
 		VolumeSource: corev1.VolumeSource{
 			Secret: &corev1.SecretVolumeSource{
 				SecretName: fmt.Sprintf("ft-%s-secret", trainDetail.TrainID),
@@ -331,7 +332,7 @@ func buildMetricsVolumeAndMount(
 	}
 
 	secretVolumesMounts := corev1.VolumeMount{
-		Name:      common.SecretVolumeName,
+		Name:      api.SecretVolumeName,
 		MountPath: simntpath,
 		ReadOnly:  true,
 	}
@@ -441,7 +442,7 @@ func buildJobParamsEnvVars(
 func buildElasticEnvVars(req *pb.CreateFinetunesTaskRequest) []corev1.EnvVar {
 	var envVars []corev1.EnvVar
 
-	if req.RuntimeConfig.Strategy == common.DeployStrategyList[3] {
+	if req.RuntimeConfig.Strategy == api.DeployStrategyList[3] {
 		envVars = append(envVars, corev1.EnvVar{
 			Name:  "DL_JOB_ELASTIC",
 			Value: "true",
@@ -538,7 +539,7 @@ func buildEnv(
 	// DL_WORK_DIR -- the path which contains the user code
 	jobContainer.Env = append(jobContainer.Env, corev1.EnvVar{
 		Name:  "DL_WORK_DIR",
-		Value: common.ModelResultWorkspacePath + trainDetail.TrainResults.ModelRevisions[0].SourceName,
+		Value: api.ModelResultWorkspacePath + trainDetail.TrainResults.ModelRevisions[0].SourceName,
 	})
 
 	// 添加运行时环境变量
@@ -621,7 +622,7 @@ func buildDLJobParamsWithBase64(
 		"params":          hyperParams,
 		"pretrain_model": map[string]string{
 			"id":   trainDetail.TrainResults.ModelRevisions[0].SourceName,
-			"path": common.ModelWorkspacePath + trainDetail.TrainResults.ModelRevisions[0].SourceName,
+			"path": api.ModelWorkspacePath + trainDetail.TrainResults.ModelRevisions[0].SourceName,
 		},
 		"datasets": buildDatasetsMap(trainDetail),
 	}
@@ -691,7 +692,7 @@ func buildDatasetsMap(trainDetail *entity.TrainDetailEntity) map[string]string {
 	for _, dataset := range trainDetail.TrainResults.DatasetVersionInfo {
 		_, _, datasetSubPath, _ := util.ParsePVCUri(dataset.StoragePath)
 
-		datasets[util.TransToBase62(datasetSubPath, 8)] = common.DatasetsWorkspacePath + util.TransToBase62(
+		datasets[util.TransToBase62(datasetSubPath, 8)] = api.DatasetsWorkspacePath + util.TransToBase62(
 			datasetSubPath,
 			8,
 		)
@@ -751,7 +752,7 @@ func buildResources(
 			jobContainer.Resources.Limits[gpuMemResource] = resource.MustParse(fmt.Sprintf("%d", workerResources.GetAcceleratorCount()*128))
 		}
 
-		if req.RuntimeConfig.Strategy == common.DeployStrategyList[1] {
+		if req.RuntimeConfig.Strategy == api.DeployStrategyList[1] {
 			// 如果是多节点训练，且启用RDMA，则添加RDMA资源请求和限制
 			jobContainer.Resources.Requests[corev1.ResourceName(trainConfig.RDMA.Resource)] = resource.MustParse(
 				fmt.Sprintf("%d", trainConfig.RDMA.Unit*workerResources.GetAcceleratorCount()),

@@ -5,7 +5,7 @@ import (
 	"context"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/common"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
 
 	"gorm.io/gorm"
@@ -64,7 +64,7 @@ type TrainServiceRepoInterface interface {
 	List(
 		ctx context.Context,
 		tx *gorm.DB,
-		param *common.TrainServiceQueryParams,
+		param *api.TrainServiceQueryParams,
 	) ([]*entity.TrainDetailEntity, int64, error)
 
 	// Count 按过滤条件查询训练微调任务的数量。
@@ -72,7 +72,7 @@ type TrainServiceRepoInterface interface {
 	// - tx: 事务/DB句柄
 	// - param: 查询参数（包含过滤条件）
 	// 返回满足条件的总数和错误信息。
-	Count(ctx context.Context, tx *gorm.DB, param *common.TrainServiceQueryParams) (int64, error)
+	Count(ctx context.Context, tx *gorm.DB, param *api.TrainServiceQueryParams) (int64, error)
 
 	// BatchUpdateStatus 批量更新状态 进行轻量级更新并检出未成功的任务
 	BatchUpdateStatus(
@@ -107,6 +107,6 @@ type MetricsServiceInterface interface {
 	ListMetrics(
 		ctx context.Context,
 		tx *gorm.DB,
-		params common.TrainMetricsQueryParams,
+		params api.TrainMetricsQueryParams,
 	) ([]*entity.TrainMetricsDetailEntity, error)
 }

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	api2 "gitlab.bjuci.io/platform-be/internal/api"
+	"gitlab.bjuci.io/platform-be/internal/common/check"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
@@ -604,7 +605,7 @@ func (pm *preprocessJobManager) validateTasksForCancellation(
 		// Check if task is in final state (similar to deleteTask logic)
 		// For preprocessing tasks, final states would typically be: Succeeded, Failed, Canceled
 		// If in final state, we cannot cancel
-		if pm.isPreprocessJobInFinalState(task.Status) {
+		if check.IsFinalState(int32(task.Status)) {
 			resultFailedTasks[task.ID.String()] = fmt.Sprintf(
 				"task is in final state, cannot cancel. current status: %s",
 				types.StatusToString(task.Status),
@@ -633,12 +634,6 @@ func (pm *preprocessJobManager) mergeFailureResults(
 	for _, missingID := range missingTasks {
 		result.Failures[missingID.String()] = "task not found"
 	}
-}
-
-// isPreprocessJobInFinalState checks if a preprocessing job is in a final state
-// Final states are: Succeed, Failed, Cancelled
-func (pm *preprocessJobManager) isPreprocessJobInFinalState(status types.State) bool {
-	return status == types.Succeed || status == types.Failed || status == types.Cancelled
 }
 
 // BatchDeletePreprocess 批量删除预处理任务
@@ -692,7 +687,7 @@ func (pm *preprocessJobManager) BatchDeletePreprocess(
 
 		// Check if task is in final state (similar to deleteTask logic)
 		// For preprocessing tasks, final states would typically be: Succeeded, Failed, Canceled
-		if !pm.isPreprocessJobInFinalState(task.Status) {
+		if !check.IsFinalState(int32(task.Status)) {
 			failedTasks[task.ID.String()] = fmt.Sprintf(
 				"task is not in final state, cannot delete. current status: %s",
 				types.StatusToString(task.Status),

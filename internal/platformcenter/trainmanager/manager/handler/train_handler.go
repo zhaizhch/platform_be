@@ -5,14 +5,17 @@ import (
 	"context"
 
 	"gitlab.bjuci.io/platform-be/internal/api"
+	"gitlab.bjuci.io/platform-be/internal/common/check"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/grpcdial"
 	"gitlab.bjuci.io/platform-be/internal/common/interceptor/timeout"
+	"gitlab.bjuci.io/platform-be/internal/common/offlinejob"
+	"gitlab.bjuci.io/platform-be/internal/common/runtime"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/common/util"
 	project "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/common"
+	api2 "gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/infra/external"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/manager"
@@ -37,6 +40,7 @@ type TrainHandler struct {
 	taskMgr        manager.TrainTaskManagerInterface
 	metricsHandler *MetricsHandler
 	db             *gorm.DB
+	factory        *runtime.FactoryWithAdapter
 
 	// 添加需要调用的其他服务的gRPC客户端
 	quotaClient   pbquota.QuotaManagerServiceClient
@@ -53,16 +57,21 @@ func NewTrainHandler(
 	metricsHandler *MetricsHandler,
 	db *gorm.DB,
 	qmEndpoint string,
-	commonEndpoint string,
-) *TrainHandler {
+	commonConn *grpc.ClientConn,
+	factory *runtime.FactoryWithAdapter,
+) (*TrainHandler, error) {
 	handler := &TrainHandler{
 		taskMgr:        taskMgr,
 		metricsHandler: metricsHandler,
 		db:             db,
+		factory:        factory,
 	}
-	handler.InitGRPCClients(qmEndpoint, commonEndpoint)
+	if err := handler.InitGRPCClients(qmEndpoint, commonConn); err != nil {
+		zap.S().Errorf("Failed to initialize gRPC clients: %v", err)
+		return nil, err
+	}
 
-	return handler
+	return handler, nil
 }
 
 // GetJobManagerClient 获取JobManager客户端
@@ -74,7 +83,7 @@ func (h *TrainHandler) GetJobManagerClient() pbjm.JobManagerServiceClient {
 func (h *TrainHandler) GetTaskDetail(
 	ctx context.Context,
 	req *pb.QueryTaskRequest,
-	jobType common.JobType,
+	jobType api2.JobType,
 ) (*pb.GetTaskDetailResponse, error) {
 	// 1 & 2, 校验并解析请求对象，同时进行权限验证
 	checkResult, err := manager.CheckHeaderAndManagementPermissions(
@@ -129,7 +138,7 @@ func (h *TrainHandler) GetTaskDetail(
 func (h *TrainHandler) ListTasks(
 	ctx context.Context,
 	req *pb.ListTasksRequest,
-	jobType common.JobType,
+	jobType api2.JobType,
 ) (*pb.ListTasksResponse, error) {
 	// 1. 校验并解析请求对象，同时进行权限验证
 	checkResult, err := manager.CheckHeaderAndListPermissions(
@@ -215,7 +224,7 @@ func (h *TrainHandler) ListTasks(
 func (h *TrainHandler) BatchDeleteTask(
 	ctx context.Context,
 	req *pb.BatchCancelDeleteRequest,
-	jobType common.JobType,
+	jobType api2.JobType,
 ) (*pb.BatchCancelDeleteResponse, error) {
 	// 1. 校验并解析请求对象，同时进行权限验证
 	// 1.1 必须要管理员模式才能进行操作
@@ -283,7 +292,7 @@ func (h *TrainHandler) BatchDeleteTask(
 func (h *TrainHandler) BatchCancelTask(
 	ctx context.Context,
 	req *pb.BatchCancelDeleteRequest,
-	jobType common.JobType,
+	jobType api2.JobType,
 ) (*pb.BatchCancelDeleteResponse, error) {
 	// 1. 校验并解析请求对象，同时进行权限验证
 	// 1.1 必须要管理员模式才能进行操作
@@ -333,7 +342,7 @@ func (h *TrainHandler) BatchCancelTask(
 	}
 
 	// 4. 调用jobManager 进行取消JOB
-	resp, err := external.StopJobs(ctx, req.GetHeader(), trainIDs, h.jmClient)
+	resp, err := offlinejob.StopJobs(ctx, req.GetHeader(), trainIDs, h.jmClient)
 	if err != nil {
 		return nil, errors.NewRPCErrorf(codes.UnknownInternalError, "failed to cancel job: %v", err)
 	}
@@ -366,7 +375,7 @@ func (h *TrainHandler) BatchCancelTask(
 func (h *TrainHandler) DeleteTask(
 	ctx context.Context,
 	req *pb.QueryTaskRequest,
-	jobType common.JobType,
+	jobType api2.JobType,
 ) (*commonpb.SuccessResponse, error) {
 	// 1 & 2, 校验并解析请求对象，同时进行权限验证
 	checkResult, err := manager.CheckHeaderAndManagementPermissions(
@@ -389,7 +398,7 @@ func (h *TrainHandler) DeleteTask(
 	}
 
 	// 3.1 检查任务是否在可删除状态
-	if !manager.IsTaskInFinalState(trainEntity.TrainStatus) {
+	if !check.IsFinalState(trainEntity.TrainStatus) {
 		return nil, errors.NewRPCErrorf(codes.TrainTaskNotDeletable, "task is not in final state")
 	}
 
@@ -408,7 +417,7 @@ func (h *TrainHandler) DeleteTask(
 func (h *TrainHandler) CancelTask(
 	ctx context.Context,
 	req *pb.QueryTaskRequest,
-	jobType common.JobType,
+	jobType api2.JobType,
 ) (*commonpb.SuccessResponse, error) {
 	// 1 & 2, 校验并解析请求对象，同时进行权限验证
 	checkResult, err := manager.CheckHeaderAndManagementPermissions(
@@ -431,7 +440,7 @@ func (h *TrainHandler) CancelTask(
 	}
 
 	// 3.1 检查任务是否在可取消状态
-	if manager.IsTaskInFinalState(trainEntity.TrainStatus) || trainEntity.TrainStatus == int32(types.Canceling) {
+	if check.IsFinalState(trainEntity.TrainStatus) || trainEntity.TrainStatus == int32(types.Canceling) {
 		return nil, errors.NewRPCErrorf(codes.TrainTaskNotCancellable, "task is in final state or canceling")
 	}
 
@@ -449,7 +458,7 @@ func (h *TrainHandler) CancelTask(
 func (h *TrainHandler) CreateFineTuneTask(
 	ctx context.Context,
 	req *pb.CreateFinetunesTaskRequest,
-	jobType common.JobType,
+	jobType api2.JobType,
 ) (*commonpb.SuccessResponse, error) {
 	// 1, 校验并解析请求对象，同时进行权限验证
 	checkResult, err := manager.CheckHeaderAndCreatePermissions(
@@ -485,11 +494,11 @@ func (h *TrainHandler) CreateFineTuneTask(
 		return nil, err
 	}
 	// todo 3.1 生成secret
-	if err := external.GenerateSecret(ctx); err != nil {
+	if err := offlinejob.GenerateSecret(ctx); err != nil {
 		return nil, err
 	}
 	// 3.2 查询runtime
-	runtimeResp, err := external.GetRuntime(ctx,
+	runtimeResp, err := offlinejob.GetRuntime(ctx,
 		req.GetHeader(),
 		req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.PyTorchJobReplicaTypeWorker)],
 		h.runtimeClient)
@@ -512,7 +521,7 @@ func (h *TrainHandler) CreateFineTuneTask(
 	trainEntity.Token = token
 
 	// 4.1 组装yaml
-	pytorchJob, err := buildFineTuneJobCR(req, trainEntity)
+	pytorchJob, err := buildFineTuneJobCR(req, trainEntity, h.factory)
 	if err != nil {
 		logger.Errorf("[train-service] build fine tune job cr failed: %v", err)
 		return nil, errors.NewRPCErrorf(codes.CreateTrainTaskFailed, "failed to create %s: %v", jobType, err)
@@ -543,7 +552,7 @@ func (h *TrainHandler) CreateFineTuneTask(
 func (h *TrainHandler) CreateTrainTask(
 	ctx context.Context,
 	req *pb.CreateTrainingsTaskRequest,
-	jobType common.JobType,
+	jobType api2.JobType,
 ) (*commonpb.SuccessResponse, error) {
 	// 1, 校验并解析请求对象，同时进行权限验证
 	checkResult, err := manager.CheckHeaderAndCreatePermissions(
@@ -585,7 +594,7 @@ func (h *TrainHandler) CreateTrainTask(
 	trainEntity.Token = token
 	// 4 构建实体 落盘init状态
 	// 4.1 组装yaml
-	job, err := BuildTrainJobCR(req, trainEntity)
+	job, err := BuildTrainJobCR(req, trainEntity, h.factory)
 	if err != nil {
 		return nil, errors.NewRPCErrorf(codes.CreateTrainTaskFailed, "failed to create %s: %v", jobType, err)
 	}
@@ -619,8 +628,8 @@ func (h *TrainHandler) CheckFineTuneResource(
 	trainEntity *entity.TrainDetailEntity,
 ) (*entity.TrainDetailEntity, error) {
 	// 模型
-	models := []*pb.ResourceIdentifier{req.GetModel()}
-	modelResponse, err := external.CheckModelStatus(ctx, req.GetHeader(), models, h.modelClient)
+	models := []*commonpb.ResourceIdentifier{req.GetModel()}
+	modelResponse, err := offlinejob.CheckModelStatus(ctx, req.GetHeader(), models, h.modelClient)
 	if err != nil {
 		zap.S().Errorf("check model status failed: %v", err)
 		return nil, err
@@ -635,7 +644,12 @@ func (h *TrainHandler) CheckFineTuneResource(
 	zap.S().Infof("[train-service] model status check pass: %s", trainEntity.TrainID)
 
 	// 数据集
-	datasetResponse, err := external.CheckDatasetStatus(ctx, req.GetHeader(), req.GetTrainDatasets(), h.datasetClient)
+	datasetResponse, err := offlinejob.CheckDatasetStatus(
+		ctx,
+		req.GetHeader(),
+		req.GetTrainDatasets().GetDatasets(),
+		h.datasetClient,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -651,7 +665,7 @@ func (h *TrainHandler) CheckFineTuneResource(
 	zap.S().Infof("[train-service] dataset status check pass: %s", trainEntity.TrainID)
 
 	// quota
-	resp, err := external.PreCheckQuota(
+	resp, err := offlinejob.PreCheckQuota(
 		ctx,
 		req.GetHeader(),
 		req.GetRuntimeConfig().QueueId,
@@ -684,7 +698,7 @@ func (h *TrainHandler) CheckTrainResource(
 ) (*entity.TrainDetailEntity, error) {
 	// 模型
 	if req.GetModel() != nil && len(req.GetModel()) > 0 {
-		modelResponse, err := external.CheckModelStatus(ctx, req.GetHeader(), req.GetModel(), h.modelClient)
+		modelResponse, err := offlinejob.CheckModelStatus(ctx, req.GetHeader(), req.GetModel(), h.modelClient)
 		if err != nil {
 			zap.S().Errorf("check model status failed: %v", err)
 			return nil, err
@@ -702,10 +716,10 @@ func (h *TrainHandler) CheckTrainResource(
 	}
 	// 数据集
 	if req.GetTrainDatasets() != nil && len(req.GetTrainDatasets().GetDatasets()) > 0 {
-		datasetResponse, err := external.CheckDatasetStatus(
+		datasetResponse, err := offlinejob.CheckDatasetStatus(
 			ctx,
 			req.GetHeader(),
-			req.GetTrainDatasets(),
+			req.GetTrainDatasets().GetDatasets(),
 			h.datasetClient,
 		)
 		if err != nil {
@@ -723,7 +737,7 @@ func (h *TrainHandler) CheckTrainResource(
 	}
 
 	// 镜像
-	imageResponse, err := external.CheckImageStatus(ctx, req.GetHeader(), req.GetImage(), h.imageClient)
+	imageResponse, err := offlinejob.CheckImageStatus(ctx, req.GetHeader(), req.GetImage(), h.imageClient)
 	if err != nil {
 		return nil, err
 	}
@@ -741,7 +755,7 @@ func (h *TrainHandler) CheckTrainResource(
 	}
 
 	// quota
-	resp, err := external.PreCheckQuota(ctx,
+	resp, err := offlinejob.PreCheckQuota(ctx,
 		req.GetHeader(),
 		req.GetRuntimeConfig().QueueId,
 		req.GetRuntimeConfig().Priority,
@@ -759,27 +773,27 @@ func (h *TrainHandler) CheckTrainResource(
 }
 
 // InitGRPCClients 初始化所有gRPC客户端
-func (h *TrainHandler) InitGRPCClients(qmEndpoint, commonEndpoint string) {
+func (h *TrainHandler) InitGRPCClients(qmEndpoint string, commonConn *grpc.ClientConn) error {
 	// 初始化dataset manager gRPC客户端
-	commonConn, err := grpc.NewClient(
-		commonEndpoint,
-		grpcdial.Options(grpcdial.SetOptionParams(timeout.InfinityTimeout))...)
-	if err != nil {
-		zap.S().Errorf("dataset service connect err: %v, commonEndpoint: %v", err, commonEndpoint)
-	} else {
-		h.datasetClient = pbdataset.NewDatasetManagerServiceClient(commonConn)
-		h.imageClient = pbimage.NewImageServiceClient(commonConn)
-		h.modelClient = pbmodel.NewModelServiceClient(commonConn)
-		h.runtimeClient = pbruntime.NewRuntimeServiceClient(commonConn)
-		h.jmClient = pbjm.NewJobManagerServiceClient(commonConn)
+	if commonConn == nil {
+		zap.S().Errorf("all external service connect err: %v", commonConn)
+		return errors.NewRPCErrorf(codes.CreateServiceError, "common service connection is nil")
 	}
+	h.datasetClient = pbdataset.NewDatasetManagerServiceClient(commonConn)
+	h.imageClient = pbimage.NewImageServiceClient(commonConn)
+	h.modelClient = pbmodel.NewModelServiceClient(commonConn)
+	h.runtimeClient = pbruntime.NewRuntimeServiceClient(commonConn)
+	h.jmClient = pbjm.NewJobManagerServiceClient(commonConn)
+
 	// 初始化quota manager gRPC客户端
 	quotaConn, err := grpc.NewClient(
 		qmEndpoint,
 		grpcdial.Options(grpcdial.SetOptionParams(timeout.InfinityTimeout))...)
 	if err != nil {
 		zap.S().Errorf("quota service connect err: %v, endPoint: %v", err, qmEndpoint)
-	} else {
-		h.quotaClient = pbquota.NewQuotaManagerServiceClient(quotaConn)
+		return errors.NewRPCErrorf(codes.CreateServiceError, "quota service connection is nil")
 	}
+	h.quotaClient = pbquota.NewQuotaManagerServiceClient(quotaConn)
+
+	return nil
 }

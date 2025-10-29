@@ -8,7 +8,7 @@ import (
 	commonCodes "gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/common"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/manager"
 	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
@@ -44,7 +44,7 @@ func (h *MetricsHandler) CreateMetrics(
 		ctx,
 		h.db,
 		req.Header,
-		common.JobTypeTrainings,
+		api.JobTypeTrainings,
 	)
 	if err != nil {
 		return nil, err
@@ -104,7 +104,7 @@ func (h *MetricsHandler) GetTrainMetrics(
 		ctx,
 		h.db,
 		req.Header,
-		common.JobTypeTrainings,
+		api.JobTypeTrainings,
 	)
 	if err != nil {
 		return nil, err
@@ -145,7 +145,7 @@ func (h *MetricsHandler) GetTrainMetricsByStep(
 		ctx,
 		h.db,
 		req.Header,
-		common.JobTypeTrainings,
+		api.JobTypeTrainings,
 	)
 	if err != nil {
 		return nil, err

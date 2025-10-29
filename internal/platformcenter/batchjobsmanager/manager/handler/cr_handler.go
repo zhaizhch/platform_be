@@ -7,7 +7,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/runtime"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/entity"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/manager/crd"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/common"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/batchmanager"
 
 	kubeflowv1 "github.com/kubeflow/training-operator/pkg/apis/kubeflow.org/v1"
@@ -16,19 +16,17 @@ import (
 
 var (
 	factoryOnce  sync.Once
-	factory      *runtime.FactoryWithAdapter
 	batchAdapter *BatchJobAdapter
 	factoryErr   error
 )
 
 // getFactory 获取单例工厂实例
-func getFactory() (*runtime.FactoryWithAdapter, *BatchJobAdapter, error) {
+func getFactory(factory *runtime.FactoryWithAdapter) (*BatchJobAdapter, error) {
 	factoryOnce.Do(func() {
 		batchAdapter = NewBatchJobAdapter()
-		factory, factoryErr = runtime.NewFactoryWithAdapter("./template")
 		factory.RegisterAdapter(batchAdapter.GetResourceType(), batchAdapter)
 	})
-	return factory, batchAdapter, factoryErr
+	return batchAdapter, factoryErr
 }
 
 // BatchJobAdapter 实现了CRAdapter接口，用于构建训练任务对象
@@ -69,9 +67,10 @@ func (ta *BatchJobAdapter) ValidateParams(params map[string]any) error {
 // BuildBatchJobCR 构建BatchJob的CR
 func BuildBatchJobCR(req *pb.CreateBatchJobRequest,
 	result *entity.BatchJobsEntity,
+	factory *runtime.FactoryWithAdapter,
 ) (*kubeflowv1.PyTorchJob, error) {
 	// 获取单例工厂实例
-	factory, adapter, err := getFactory()
+	adapter, err := getFactory(factory)
 	if err != nil {
 		zap.S().Errorf("Failed to create factory: %v", err)
 		return nil, err
@@ -82,7 +81,7 @@ func BuildBatchJobCR(req *pb.CreateBatchJobRequest,
 		"train_id":        result.JobID.String(),
 		"project_id":      req.GetHeader().GetContext().GetProjectId(),
 		"user_id":         fmt.Sprintf("%d", req.GetHeader().GetUser().GetId()),
-		"train_framework": common.TrainFrameworkMap[kubeflowv1.PyTorchJobFrameworkName],
+		"train_framework": api.TrainFrameworkMap[kubeflowv1.PyTorchJobFrameworkName],
 		"job_type":        req.JobType,
 		"parallelism":     int32(4),
 		"runtime_name":    "", // 根据需要填充实际值

@@ -5,7 +5,7 @@ import (
 	"sync"
 
 	"gitlab.bjuci.io/platform-be/internal/common/runtime"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/common"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/manager/crd/finetune"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/manager/crd/mpijob"
@@ -19,19 +19,17 @@ import (
 
 var (
 	factoryOnce  sync.Once
-	factory      *runtime.FactoryWithAdapter
 	trainAdapter *TrainingAdapter
 	factoryErr   error
 )
 
 // getFactory 获取单例工厂实例
-func getFactory() (*runtime.FactoryWithAdapter, *TrainingAdapter, error) {
+func getFactory(factory *runtime.FactoryWithAdapter) (*TrainingAdapter, error) {
 	factoryOnce.Do(func() {
 		trainAdapter = NewTrainingAdapter()
-		factory, factoryErr = runtime.NewFactoryWithAdapter("./template")
 		factory.RegisterAdapter(trainAdapter.GetResourceType(), trainAdapter)
 	})
-	return factory, trainAdapter, factoryErr
+	return trainAdapter, factoryErr
 }
 
 // TrainingAdapter 实现了CRAdapter接口，用于构建训练任务对象
@@ -72,9 +70,10 @@ func (ta *TrainingAdapter) ValidateParams(params map[string]any) error {
 // buildFineTuneJobCR 构建微调任务 使用llama factory框架 仅有PyTorchJob
 func buildFineTuneJobCR(req *pb.CreateFinetunesTaskRequest,
 	trainDetail *entity.TrainDetailEntity,
+	factory *runtime.FactoryWithAdapter,
 ) (*kubeflowv1.PyTorchJob, error) {
 	// 获取单例工厂实例
-	factory, adapter, err := getFactory()
+	adapter, err := getFactory(factory)
 	if err != nil {
 		zap.S().Errorf("Failed to create factory: %v", err)
 		return nil, fmt.Errorf("failed to create factory: %w", err)
@@ -111,9 +110,10 @@ func buildFineTuneJobCR(req *pb.CreateFinetunesTaskRequest,
 // BuildTrainJobCR 构建训练任务 使用kubeflow 支持pytorchjob tfjob mpijob
 func BuildTrainJobCR(req *pb.CreateTrainingsTaskRequest,
 	trainDetail *entity.TrainDetailEntity,
+	factory *runtime.FactoryWithAdapter,
 ) (interface{}, error) {
 	// 获取单例工厂实例
-	factory, adapter, err := getFactory()
+	adapter, err := getFactory(factory)
 	if err != nil {
 		zap.S().Errorf("Failed to create factory: %v", err)
 		return nil, err
@@ -124,7 +124,7 @@ func BuildTrainJobCR(req *pb.CreateTrainingsTaskRequest,
 		"train_id":        trainDetail.TrainID.String(),
 		"project_id":      req.GetHeader().GetContext().GetProjectId(),
 		"user_id":         fmt.Sprintf("%d", req.GetHeader().GetUser().GetId()),
-		"train_framework": common.TrainFrameworkMap[req.GetTrainFramework()],
+		"train_framework": api.TrainFrameworkMap[req.GetTrainFramework()],
 		"job_type":        req.JobType,
 		"parallelism":     int32(4),
 		"runtime_name":    "", // 根据需要填充实际值

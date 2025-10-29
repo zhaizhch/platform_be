@@ -4,11 +4,14 @@ package client
 import (
 	"context"
 
+	"gitlab.bjuci.io/platform-be/internal/common/grpcdial"
+	"gitlab.bjuci.io/platform-be/internal/common/interceptor/timeout"
 	qmpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
 	kfclientset "github.com/kubeflow/training-operator/pkg/client/clientset/versioned"
 	aibrix "github.com/vllm-project/aibrix/pkg/client/clientset/versioned"
 	"go.uber.org/zap"
+	"google.golang.org/grpc"
 	"k8s.io/client-go/kubernetes"
 	"volcano.sh/apis/pkg/apis/scheduling/v1beta1"
 	vcclientset "volcano.sh/apis/pkg/client/clientset/versioned"
@@ -77,4 +80,29 @@ func NewResourceClientOrDie(clientOpt *ResourceClientOptions) ResourceClientOper
 	}
 
 	return rc
+}
+
+// CreateConnectionOrDie 创建连接到PlatformCenter的gRPC连接 (failover时对账需要JM的连接)
+func CreateConnectionOrDie(copts *ResourceClientOptions) *grpc.ClientConn {
+	var platformConn *grpc.ClientConn
+	var err error
+	if copts.FakeCenter {
+		platformConn = nil
+	} else {
+		// platform-center是多实例的, 设置负载均衡策略为轮询
+		// 需要单独为gRPC端口建立无头服务: "dns:///my-grpc-svc.my-ns.svc.cluster.local:50051"
+		const svcConfig = `{"loadBalancingPolicy":"round_robin"}`
+		platformConn, err = grpc.NewClient(
+			copts.CenterEndpoint,
+			append(
+				grpcdial.Options(grpcdial.SetOptionParams(timeout.InfinityTimeout)),
+				grpc.WithDefaultServiceConfig(svcConfig),
+			)...,
+		)
+		if err != nil {
+			zap.S().Panic("failed to connect to platform-center(%s): %v", copts.CenterEndpoint, err)
+		}
+	}
+
+	return platformConn
 }

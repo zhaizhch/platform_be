@@ -1,0 +1,30 @@
+syntax = "proto3";
+package aipilot.v2.common;
+option go_package = "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common";
+
+import "validate/validate.proto";
+import "google/protobuf/struct.proto";
+
+// TrainCodeConfig 训练作业所使用的训练脚本和命令
+message TrainCodeConfig {
+  // 训练代码的标识符
+  string code_address = 1;
+
+  // 启动命令
+  string launch_cmd = 2;
+
+  // 其他自定义参数,以map形式存储
+  google.protobuf.Struct extra_params = 3;
+}
+
+// ResourceIdentifier 资源标识符
+message ResourceIdentifier {
+  // 资源的唯一标识符,必填
+  string id = 1 [(validate.rules).string = {uuid: true}];
+
+  // 项目空间名,可选
+  string name = 2 [(validate.rules).string = {max_len: 255}];
+
+  // 资源的版本,可选
+  string rev = 3 [(validate.rules).string = {max_len: 127}];
+}

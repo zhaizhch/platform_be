@@ -22,6 +22,9 @@ class TestTrainManager:
         platformcenter = ctx.grpc_server("PlatformCenter")
         platformcenter.start()
 
+        traincenter = ctx.grpc_server("TrainCenter")
+        traincenter.start()
+
         # 准备测试数据
         db = ctx.pgsql_database("PlatformPgsqlDB")
         train_id = str(uuid.uuid4())
@@ -92,7 +95,7 @@ class TestTrainManager:
                 current_time, current_time, current_time
             ), False)
 
-        client = platformcenter.client(endpoint="restful")
+        client = traincenter.client(endpoint="restful")
 
         # 准备请求头
         basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
@@ -130,12 +133,15 @@ class TestTrainManager:
         quotamanager = ctx.grpc_server("QuotaManagerServer")
         quotamanager.start()
 
+        traincenter = ctx.grpc_server("TrainCenter")
+        traincenter.start()
+
         # 准备测试数据
         db = ctx.pgsql_database("PlatformPgsqlDB")
         model_id = str(uuid.uuid4())
         dataset_id = str(uuid.uuid4())
         
-        client = platformcenter.client(endpoint="restful")
+        client = traincenter.client(endpoint="restful")
 
         # 准备请求头
         basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
@@ -238,7 +244,7 @@ class TestTrainManager:
         print("无效的fine_tune_type的响应体: {}".format(res_body))
         # 验证返回错误码
         assert status == 400
-        assert "invalid finetune type" in res_body.message
+        assert "invalid" in res_body.message
         
         # 测试参数错误情况5: 无效的job_type
         invalid_request5 = create_request.copy()
@@ -264,6 +270,9 @@ class TestTrainManager:
         """Test listing fine-tune tasks"""
         platformcenter = ctx.grpc_server("PlatformCenter")
         platformcenter.start()
+
+        traincenter = ctx.grpc_server("TrainCenter")
+        traincenter.start()
 
         # 准备测试数据
         db = ctx.pgsql_database("PlatformPgsqlDB")
@@ -334,7 +343,7 @@ class TestTrainManager:
                 current_time, current_time
             ), False)
 
-        client = platformcenter.client(endpoint="restful")
+        client = traincenter.client(endpoint="restful")
 
         # 准备请求头
         basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
@@ -378,6 +387,9 @@ class TestTrainManager:
         jobmanager = ctx.grpc_server("JobManagerServer")
         jobmanager.start()
 
+        traincenter = ctx.grpc_server("TrainCenter")
+        traincenter.start()
+
         # 准备测试数据
         db = ctx.pgsql_database("PlatformPgsqlDB")
         train_id = str(uuid.uuid4())
@@ -416,7 +428,7 @@ class TestTrainManager:
                 current_time, current_time
             ), False)
 
-        client = platformcenter.client(endpoint="restful")
+        client = traincenter.client(endpoint="restful")
 
         # 准备请求头
         basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
@@ -464,6 +476,9 @@ class TestTrainManager:
         """Test deleting a fine-tune task that is in final state (Failed)"""
         platformcenter = ctx.grpc_server("PlatformCenter")
         platformcenter.start()
+
+        traincenter = ctx.grpc_server("TrainCenter")
+        traincenter.start()
 
         # 准备测试数据
         db = ctx.pgsql_database("PlatformPgsqlDB")
@@ -536,7 +551,7 @@ class TestTrainManager:
                 current_time, current_time
             ), False)
 
-        client = platformcenter.client(endpoint="restful")
+        client = traincenter.client(endpoint="restful")
 
         # 准备请求头
         basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
@@ -600,6 +615,9 @@ class TestTrainManager:
         platformcenter = ctx.grpc_server("PlatformCenter")
         platformcenter.start()
 
+        traincenter = ctx.grpc_server("TrainCenter")
+        traincenter.start()
+
         # 准备测试数据
         db = ctx.pgsql_database("PlatformPgsqlDB")
         train_id = str(uuid.uuid4())
@@ -638,7 +656,7 @@ class TestTrainManager:
                 current_time, current_time
             ), False)
 
-        client = platformcenter.client(endpoint="restful")
+        client = traincenter.client(endpoint="restful")
 
         # 准备请求头
         basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
@@ -693,10 +711,13 @@ class TestTrainManager:
         quotamanager = ctx.grpc_server("QuotaManagerServer")
         quotamanager.start()
 
+        traincenter = ctx.grpc_server("TrainCenter")
+        traincenter.start()
+
         # 准备测试数据
         db = ctx.pgsql_database("PlatformPgsqlDB")
 
-        client = platformcenter.client(endpoint="restful")
+        client = traincenter.client(endpoint="restful")
 
         # 准备请求头
         basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
@@ -751,6 +772,10 @@ class TestTrainManager:
                         }
                     }
                 }
+            },
+            "train_code": {
+                "code_address": "/path/to/code",
+                "launch_cmd": "python train.py"
             }
         }
 

@@ -4,7 +4,7 @@ import (
 	"context"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/common"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
 
 	"gorm.io/gorm"
@@ -38,7 +38,7 @@ func (r *MetricsServiceRepo) CreateBatch(
 func (r *MetricsServiceRepo) ListMetrics(
 	ctx context.Context,
 	tx *gorm.DB,
-	params common.TrainMetricsQueryParams,
+	params api.TrainMetricsQueryParams,
 ) ([]*entity.TrainMetricsDetailEntity, error) {
 	// 根据参数判断查询类型
 	if params.MinStep != nil && params.MaxStep != nil {

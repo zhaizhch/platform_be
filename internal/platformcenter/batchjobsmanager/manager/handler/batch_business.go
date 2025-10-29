@@ -6,15 +6,17 @@ import (
 	"slices"
 
 	"gitlab.bjuci.io/platform-be/internal/api"
+	"gitlab.bjuci.io/platform-be/internal/common/auth"
+	"gitlab.bjuci.io/platform-be/internal/common/check"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
+	"gitlab.bjuci.io/platform-be/internal/common/offlinejob"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/data"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/entity"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/infra/external"
 	project "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
-	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/batchmanager"
 
 	"go.uber.org/zap"
@@ -25,7 +27,7 @@ import (
 func CheckHeaderAndCreatePermissions(
 	ctx context.Context,
 	db *gorm.DB,
-	header *commonpb.Header,
+	header *pbcommon.Header,
 	queueID types.UUID,
 	jobType string,
 ) (*api.HeaderAndPermissionCheckResult, error) {
@@ -43,7 +45,7 @@ func CheckHeaderAndCreatePermissions(
 	permissionCode := api.PermissionViewProjectMeta
 
 	// 2. 对project/queue 进行鉴权 判断是否可以使用该队列
-	queueName, err := external.CheckQueueWithParentID(db,
+	queueName, err := offlinejob.CheckQueueWithParentID(db,
 		types.MustParseUUID(header.GetContext().GetProjectId()),
 		queueID)
 	if err != nil {
@@ -52,7 +54,7 @@ func CheckHeaderAndCreatePermissions(
 	}
 
 	// 3. 对project/user 进行鉴权
-	allowManage, err := external.CheckManagementPermissions(db, header, permissionCode)
+	allowManage, err := auth.CheckManagementPermissions(db, header, permissionCode)
 	if err != nil {
 		logger.Errorf("check auth failed: %v", err)
 		return nil, errors.NewRPCErrorf(codes.TrainExternalServiceError, "auth service occurs error")
@@ -76,7 +78,7 @@ func CheckHeaderAndCreatePermissions(
 func CheckHeaderAndManagementPermissions(
 	ctx context.Context,
 	db *gorm.DB,
-	header *commonpb.Header,
+	header *pbcommon.Header,
 ) (*api.HeaderAndPermissionCheckResult, error) {
 	// 1. 校验并解析请求对象，获得项目ID
 	if err := types.ValidateHeader(header, true, true, false, true); err != nil {
@@ -95,7 +97,7 @@ func CheckHeaderAndManagementPermissions(
 	}
 
 	// 2. 对project进行通用鉴权
-	allowManage, err := external.CheckManagementPermissions(db, header, permissionCode)
+	allowManage, err := auth.CheckManagementPermissions(db, header, permissionCode)
 	if err != nil {
 		logger.Errorf("check auth failed: %v", err)
 		return nil, errors.NewRPCErrorf(codes.TrainExternalServiceError, "auth service occurs error")
@@ -118,7 +120,7 @@ func CheckHeaderAndManagementPermissions(
 func CheckHeaderAndListPermissions(
 	ctx context.Context,
 	db *gorm.DB,
-	header *commonpb.Header,
+	header *pbcommon.Header,
 	jobType string,
 ) (*api.HeaderAndPermissionCheckResult, error) {
 	// 1. 校验并解析请求对象，获得项目ID
@@ -138,7 +140,7 @@ func CheckHeaderAndListPermissions(
 	}
 
 	// 2. 对用户进行所拥有的权限进行的获取
-	projectList, err := external.CheckListPermissionsAndGetOrg(db, header, permissionCode)
+	projectList, err := offlinejob.CheckListPermissionsAndGetOrg(db, header, permissionCode)
 	if err != nil {
 		logger.Errorf("check auth failed: %v", err)
 		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "permission denied")
@@ -173,7 +175,7 @@ func (h *BatchHandler) convertToPBBatchJobDetail(ctx context.Context,
 	var otherNamesMap map[string]*project.OrgUnitInTree
 	var err error
 
-	names, err = external.GetNamesByUserIDs(ctx, db, []int64{job.UserID})
+	names, err = offlinejob.GetNamesByUserIDs(ctx, db, []int64{job.UserID})
 	if err != nil {
 		zap.S().Errorf("[TrainDetail] failed to get user name: %v", err)
 		return nil, errors.NewRPCErrorf(
@@ -199,7 +201,7 @@ func (h *BatchHandler) convertToPBBatchJobDetail(ctx context.Context,
 		},
 	}
 
-	otherNamesMap, err = external.GetNamesByTypeIDs(ctx, db, queryArray)
+	otherNamesMap, err = offlinejob.GetNamesByTypeIDs(ctx, db, queryArray)
 	if err != nil {
 		zap.S().Errorf("[TrainDetail] failed to get other names: %v", err)
 		return nil, errors.NewRPCErrorf(
@@ -209,23 +211,19 @@ func (h *BatchHandler) convertToPBBatchJobDetail(ctx context.Context,
 		)
 	}
 
-	// 解析JSON字段
-	pathConfig := &pb.PathConfig{}
-	handlePathConfigField(job, pathConfig)
-
-	datasetsConfig := make([]*pb.ResourceIdentifier, 0)
+	datasetsConfig := make([]*pbcommon.ResourceIdentifier, 0)
 	handleDatasetsConfigField(job, &datasetsConfig)
 
-	modelConfigs := make([]*pb.ResourceIdentifier, 0)
+	modelConfigs := make([]*pbcommon.ResourceIdentifier, 0)
 	handleModelConfigField(job, &modelConfigs)
 
-	imageConfig := &pb.ResourceIdentifier{}
+	imageConfig := &pbcommon.ResourceIdentifier{}
 	handleImageConfigField(job, imageConfig)
 
 	runtimeConfig := &pb.RuntimeConfig{}
 	handleRuntimeConfigField(job, runtimeConfig)
 
-	resourceConfig := make(map[string]*commonpb.ComputingQuotaItem)
+	resourceConfig := make(map[string]*pbcommon.ComputingQuotaItem)
 	handleResourceConfigField(job, resourceConfig)
 
 	return &pb.BatchJobDetailResponse{
@@ -243,7 +241,6 @@ func (h *BatchHandler) convertToPBBatchJobDetail(ctx context.Context,
 		JobName:          job.JobName,
 		Description:      job.Description,
 		JobType:          job.JobType,
-		PathConfig:       pathConfig,
 		DatasetsConfig:   datasetsConfig,
 		ModelConfig:      modelConfigs,
 		ImageConfig:      imageConfig,
@@ -257,20 +254,12 @@ func (h *BatchHandler) convertToPBBatchJobDetail(ctx context.Context,
 	}, nil
 }
 
-// handlePathConfigField 处理路径配置字段
-func handlePathConfigField(entity *entity.BatchJobsEntity, detail *pb.PathConfig) {
-	if entity.PathConfig.InputPath != "" || entity.PathConfig.OutputPath != "" {
-		detail.InputPath = entity.PathConfig.InputPath
-		detail.OutputPath = entity.PathConfig.OutputPath
-	}
-}
-
 // handleDatasetsConfigField 处理数据集配置字段
-func handleDatasetsConfigField(entity *entity.BatchJobsEntity, detail *[]*pb.ResourceIdentifier) {
+func handleDatasetsConfigField(entity *entity.BatchJobsEntity, detail *[]*pbcommon.ResourceIdentifier) {
 	if len(entity.DatasetsConfig) > 0 {
-		*detail = make([]*pb.ResourceIdentifier, 0, len(entity.DatasetsConfig))
+		*detail = make([]*pbcommon.ResourceIdentifier, 0, len(entity.DatasetsConfig))
 		for _, ds := range entity.DatasetsConfig {
-			*detail = append(*detail, &pb.ResourceIdentifier{
+			*detail = append(*detail, &pbcommon.ResourceIdentifier{
 				Id:   ds.ID,
 				Name: ds.Name,
 				Rev:  ds.Rev,
@@ -280,11 +269,11 @@ func handleDatasetsConfigField(entity *entity.BatchJobsEntity, detail *[]*pb.Res
 }
 
 // handleModelConfigField 处理模型配置字段
-func handleModelConfigField(entity *entity.BatchJobsEntity, detail *[]*pb.ResourceIdentifier) {
+func handleModelConfigField(entity *entity.BatchJobsEntity, detail *[]*pbcommon.ResourceIdentifier) {
 	if len(entity.ModelConfig) > 0 {
-		*detail = make([]*pb.ResourceIdentifier, 0, len(entity.ModelConfig))
+		*detail = make([]*pbcommon.ResourceIdentifier, 0, len(entity.ModelConfig))
 		for _, model := range entity.ModelConfig {
-			*detail = append(*detail, &pb.ResourceIdentifier{
+			*detail = append(*detail, &pbcommon.ResourceIdentifier{
 				Id:   model.ID,
 				Name: model.Name,
 				Rev:  model.Rev,
@@ -294,7 +283,7 @@ func handleModelConfigField(entity *entity.BatchJobsEntity, detail *[]*pb.Resour
 }
 
 // handleImageConfigField 处理镜像配置字段
-func handleImageConfigField(entity *entity.BatchJobsEntity, detail *pb.ResourceIdentifier) {
+func handleImageConfigField(entity *entity.BatchJobsEntity, detail *pbcommon.ResourceIdentifier) {
 	if entity.ImageConfig.ID != "" || entity.ImageConfig.Name != "" || entity.ImageConfig.Rev != "" {
 		detail.Id = entity.ImageConfig.ID
 		detail.Name = entity.ImageConfig.Name
@@ -309,7 +298,7 @@ func handleRuntimeConfigField(entity *entity.BatchJobsEntity, detail *pb.Runtime
 }
 
 // handleResourceConfigField 处理资源配置字段
-func handleResourceConfigField(entity *entity.BatchJobsEntity, detail map[string]*commonpb.ComputingQuotaItem) {
+func handleResourceConfigField(entity *entity.BatchJobsEntity, detail map[string]*pbcommon.ComputingQuotaItem) {
 	if len(entity.ResourceConfig) > 0 {
 		for k, v := range entity.ResourceConfig {
 			detail[k] = v
@@ -371,13 +360,13 @@ func FillAllNames(ctx context.Context,
 	userIDList []int64,
 	orgList []*project.OrgUnit,
 ) ([]*pb.BatchJobListResponse, error) {
-	names, err := external.GetNamesByUserIDs(ctx, db, userIDList)
+	names, err := offlinejob.GetNamesByUserIDs(ctx, db, userIDList)
 	if err != nil {
 		zap.S().Errorf("[TrainDetail] failed to get user name: %v", err)
 		return nil, errors.NewRPCErrorf(codes.TrainExternalServiceError, "%s", "auth service occurs error:"+err.Error())
 	}
 
-	otherNamesMap, err := external.GetNamesByTypeIDs(ctx, db, orgList)
+	otherNamesMap, err := offlinejob.GetNamesByTypeIDs(ctx, db, orgList)
 	if err != nil {
 		zap.S().Errorf("[TrainDetail] failed to get other names: %v", err)
 		return nil, errors.NewRPCErrorf(codes.TrainExternalServiceError, "%s", "auth service occurs error:"+err.Error())
@@ -475,7 +464,7 @@ func (h *BatchHandler) validateBatchJobsForDeletion(tasks []*entity.BatchJobsEnt
 
 		// 检查任务状态，仅允许删除处于终态的任务
 		// 终态定义：Succeeded 成功, Failed 失败, Canceled 已取消
-		if !h.isBatchJobInFinalState(task.Status) {
+		if !check.IsFinalState(task.Status) {
 			zap.S().Errorf("task is not in final state, cannot delete. current status: %v", task.Status)
 			failedJobIDs = append(failedJobIDs, task.JobID.String())
 			continue
@@ -510,7 +499,7 @@ func (h *BatchHandler) validateBatchJobsForCancellation(
 
 		// 检查用户ID是否匹配以及权限 如果用户ID匹配，则一定有权限修改 如果用户ID不匹配，需要检查是否具有特殊权限
 		// 终态定义：Succeeded 成功, Failed 失败, Canceled 已取消
-		if h.isBatchJobInFinalState(task.Status) || task.Status == int32(types.Canceling) {
+		if check.IsFinalState(task.Status) || task.Status == int32(types.Canceling) {
 			zap.S().Debugf("task is in final state, cannot cancel. current status: %v", task.Status)
 			failedJobIDs = append(failedJobIDs, task.JobID.String())
 			continue
@@ -535,14 +524,6 @@ func buildEntityFromRequest(req *pb.CreateBatchJobRequest, jobID types.UUID) *en
 		JobType:        req.JobType,
 		Status:         int32(types.Init),
 		Version:        1,
-	}
-
-	// 处理PathConfig字段
-	if req.GetPathConfig() != nil {
-		result.PathConfig = entity.PathConfig{
-			InputPath:  req.GetPathConfig().GetInputPath(),
-			OutputPath: req.GetPathConfig().GetOutputPath(),
-		}
 	}
 
 	// 处理ModelConfig字段

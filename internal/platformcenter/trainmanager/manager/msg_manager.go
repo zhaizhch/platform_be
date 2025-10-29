@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 
+	"gitlab.bjuci.io/platform-be/internal/common/check"
+	"gitlab.bjuci.io/platform-be/internal/common/offlinejob"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 
 	"go.uber.org/zap"
@@ -21,8 +23,8 @@ func NewMsgManager(taskMgr TrainTaskManagerInterface) *MsgManager {
 	}
 }
 
-// HandleTrainTaskMessage 实现TrainTaskMsgHandler接口，处理MQ消息
-func (m *MsgManager) HandleTrainTaskMessage(ctx context.Context, msg []byte) error {
+// HandleJobManagerMessage 实现TrainTaskMsgHandler接口，处理MQ消息
+func (m *MsgManager) HandleJobManagerMessage(ctx context.Context, msg []byte) error {
 	// 解析消息
 	var message struct {
 		WorkloadID string `json:"workload_id"`
@@ -49,16 +51,14 @@ func (m *MsgManager) HandleTrainTaskMessage(ctx context.Context, msg []byte) err
 	}
 
 	// 检查训练状态是否已经是终态
-	if IsFinalState(trainTask.TrainStatus) {
+	if check.IsFinalState(trainTask.TrainStatus) {
 		zap.S().
 			Infof("Train task %s is already in final state %d, skipping update", trainID.String(), trainTask.TrainStatus)
 		return nil
 	}
 
-	// 只有消息体中的状态大于数据库中的状态才进行更新
-	if message.Status <= trainTask.TrainStatus {
-		zap.S().Infof("Message status %d is not greater than current status %d for train task %s, skipping update",
-			message.Status, trainTask.TrainStatus, trainID.String())
+	// 更新条件判断
+	if !offlinejob.CheckStatusUpdateCondition(message.Status, trainTask.TrainStatus, trainID) {
 		return nil
 	}
 
@@ -74,12 +74,4 @@ func (m *MsgManager) HandleTrainTaskMessage(ctx context.Context, msg []byte) err
 		trainID.String(), trainTask.TrainStatus, message.Status)
 
 	return nil
-}
-
-// IsFinalState 检查训练状态是否为终态
-// 终态包括: Succeeded(7), Failed(8), Canceled(6)
-func IsFinalState(status int32) bool {
-	return status == int32(types.Succeed) ||
-		status == int32(types.Failed) ||
-		status == int32(types.Cancelled)
 }

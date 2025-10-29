@@ -107,11 +107,6 @@ func (r *batchJobsRepo) addBasicFieldsToUpdate(updates map[string]interface{}, j
 
 // addConfigFieldsToUpdate 添加配置字段到更新映射
 func (r *batchJobsRepo) addConfigFieldsToUpdate(updates map[string]interface{}, job *entity.BatchJobsEntity) {
-	// PathConfig 是一个结构体，需要检查是否为空值
-	if job.PathConfig.InputPath != "" || job.PathConfig.OutputPath != "" {
-		updates["path_config"] = job.PathConfig
-	}
-
 	// DatasetsConfig 是一个切片，检查长度是否大于0或者是否被设置为nil
 	if job.DatasetsConfig != nil {
 		updates["datasets_config"] = job.DatasetsConfig
@@ -150,7 +145,7 @@ func (r *batchJobsRepo) addStatusFieldsToUpdate(updates map[string]interface{}, 
 	}
 	if job.RunResult.Location != "" || len(job.RunResult.ModelRevisions) > 0 ||
 		len(job.RunResult.DatasetVersionInfo) > 0 ||
-		job.RunResult.ModelRevision.ModelID != "" ||
+		len(job.RunResult.ModelRevisions) > 0 ||
 		job.RunResult.RuntimeInfo.Name != "" ||
 		job.RunResult.Yaml != nil {
 		updates["run_result"] = job.RunResult

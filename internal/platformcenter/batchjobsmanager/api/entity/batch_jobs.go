@@ -25,7 +25,6 @@ type BatchJobsEntity struct {
 	JobName        string                  `gorm:"column:job_name"`                  // 任务名称
 	Description    string                  `gorm:"column:description"`               // 作业描述
 	JobType        string                  `gorm:"column:job_type"`                  // 任务类型
-	PathConfig     PathConfig              `gorm:"column:path_config;type:json"`     // 路径配置
 	DatasetsConfig api.ResourceIdentifiers `gorm:"column:datasets_config;type:json"` // 数据集配置
 	ModelConfig    api.ResourceIdentifiers `gorm:"column:model_config;type:json"`    // 模型信息
 	ImageConfig    api.ResourceIdentifier  `gorm:"column:image_config;type:json"`    // 镜像信息
@@ -41,42 +40,6 @@ type BatchJobsEntity struct {
 // TableName 表名设置
 func (BatchJobsEntity) TableName() string {
 	return "batch_jobs"
-}
-
-// PathConfig 路径配置
-type PathConfig struct {
-	// 输入数据目录位置
-	InputPath string `json:"input_path,omitempty"`
-	// 输出数据目录位置
-	OutputPath string `json:"output_path,omitempty"`
-}
-
-// Value 实现 driver.Valuer 接口，用于将 PathConfig 序列化为 JSON 存储到数据库
-func (p *PathConfig) Value() (driver.Value, error) {
-	if p.InputPath == "" && p.OutputPath == "" {
-		return nil, nil
-	}
-	return json.Marshal(p)
-}
-
-// Scan 实现 sql.Scanner 接口，用于从数据库中读取 JSON 并反序列化为 PathConfig
-func (p *PathConfig) Scan(value interface{}) error {
-	if value == nil {
-		*p = PathConfig{}
-		return nil
-	}
-
-	var bytes []byte
-	switch v := value.(type) {
-	case []byte:
-		bytes = v
-	case string:
-		bytes = []byte(v)
-	default:
-		return nil
-	}
-
-	return json.Unmarshal(bytes, p)
 }
 
 // BatchRuntimeConfig 运行时配置结构体

@@ -8,7 +8,7 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/common"
+	api2 "gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
 
 	"github.com/stretchr/testify/assert"
@@ -73,7 +73,7 @@ func (m *MockTrainServiceRepo) BatchGetLite(
 func (m *MockTrainServiceRepo) List(
 	ctx context.Context,
 	tx *gorm.DB,
-	param *common.TrainServiceQueryParams,
+	param *api2.TrainServiceQueryParams,
 ) ([]*entity.TrainDetailEntity, int64, error) {
 	args := m.Called(ctx, tx, param)
 	if args.Get(0) == nil {
@@ -85,7 +85,7 @@ func (m *MockTrainServiceRepo) List(
 func (m *MockTrainServiceRepo) Count(
 	ctx context.Context,
 	tx *gorm.DB,
-	param *common.TrainServiceQueryParams,
+	param *api2.TrainServiceQueryParams,
 ) (int64, error) {
 	args := m.Called(ctx, tx, param)
 	return args.Get(0).(int64), args.Error(1)
@@ -132,7 +132,7 @@ func (m *MockMetricsServiceRepo) CreateBatch(
 func (m *MockMetricsServiceRepo) ListMetrics(
 	ctx context.Context,
 	tx *gorm.DB,
-	params common.TrainMetricsQueryParams,
+	params api2.TrainMetricsQueryParams,
 ) ([]*entity.TrainMetricsDetailEntity, error) {
 	args := m.Called(ctx, tx, params)
 	if args.Get(0) == nil {
@@ -499,7 +499,7 @@ func TestTrainTaskManager_GetTrainMetrics(t *testing.T) {
 	}
 
 	// 成功获取指标
-	mockMetricsRepo.On("ListMetrics", mock.Anything, mock.Anything, common.TrainMetricsQueryParams{
+	mockMetricsRepo.On("ListMetrics", mock.Anything, mock.Anything, api2.TrainMetricsQueryParams{
 		TrainID: trainID,
 		Count:   int64(limit),
 	}).Return(expectedMetrics, nil).Once()
@@ -510,7 +510,7 @@ func TestTrainTaskManager_GetTrainMetrics(t *testing.T) {
 	assert.Equal(t, 2, len(*metrics))
 
 	// 获取失败的情况
-	mockMetricsRepo.On("ListMetrics", mock.Anything, mock.Anything, common.TrainMetricsQueryParams{
+	mockMetricsRepo.On("ListMetrics", mock.Anything, mock.Anything, api2.TrainMetricsQueryParams{
 		TrainID: trainID,
 		Count:   int64(limit),
 	}).Return([]*entity.TrainMetricsDetailEntity(nil), errors.New("get failed")).Once()
@@ -545,7 +545,7 @@ func TestTrainTaskManager_GetTrainMetricsByStep(t *testing.T) {
 	maxStepFloat := float32(maxStep)
 
 	// 成功按步骤范围获取指标
-	mockMetricsRepo.On("ListMetrics", mock.Anything, mock.Anything, common.TrainMetricsQueryParams{
+	mockMetricsRepo.On("ListMetrics", mock.Anything, mock.Anything, api2.TrainMetricsQueryParams{
 		TrainID: trainID,
 		MinStep: &minStepFloat,
 		MaxStep: &maxStepFloat,
@@ -557,7 +557,7 @@ func TestTrainTaskManager_GetTrainMetricsByStep(t *testing.T) {
 	assert.Equal(t, 3, len(*metrics))
 
 	// 获取失败的情况
-	mockMetricsRepo.On("ListMetrics", mock.Anything, mock.Anything, common.TrainMetricsQueryParams{
+	mockMetricsRepo.On("ListMetrics", mock.Anything, mock.Anything, api2.TrainMetricsQueryParams{
 		TrainID: trainID,
 		MinStep: &minStepFloat,
 		MaxStep: &maxStepFloat,
@@ -596,7 +596,7 @@ func TestTrainTaskManager_ConvertToPBTrainList(t *testing.T) {
 		UserID:                    100,
 		ProjectID:                 types.NewUUID(),
 		OrganizationID:            types.NewUUID(),
-		JobType:                   string(common.JobTypeFinetunes),
+		JobType:                   string(api2.JobTypeFinetunes),
 		TrainFramework:            "pytorch",
 		Name:                      "test_task",
 		TrainID:                   types.NewUUID(),

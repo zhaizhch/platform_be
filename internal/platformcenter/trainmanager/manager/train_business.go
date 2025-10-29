@@ -7,15 +7,17 @@ import (
 	"strconv"
 
 	"gitlab.bjuci.io/platform-be/internal/api"
+	"gitlab.bjuci.io/platform-be/internal/common/auth"
+	"gitlab.bjuci.io/platform-be/internal/common/check"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
+	"gitlab.bjuci.io/platform-be/internal/common/offlinejob"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	project "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/common"
+	api2 "gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/infra/external"
-	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/trainmanager"
 
 	v1 "github.com/kubeflow/training-operator/pkg/apis/kubeflow.org/v1"
@@ -28,9 +30,9 @@ import (
 func CheckHeaderAndCreatePermissions(
 	ctx context.Context,
 	db *gorm.DB,
-	header *commonpb.Header,
+	header *pbcommon.Header,
 	queueID types.UUID,
-	jobType common.JobType,
+	jobType api2.JobType,
 ) (*api.HeaderAndPermissionCheckResult, error) {
 	// 1. 校验并解析请求对象，获得项目ID
 	if err := types.ValidateHeader(header, true, true, false, true); err != nil {
@@ -46,7 +48,7 @@ func CheckHeaderAndCreatePermissions(
 	permissionCode := api.PermissionViewProjectMeta
 
 	// 2. 对project/queue 进行鉴权 判断是否可以使用该队列
-	queueName, err := external.CheckQueueWithParentID(db,
+	queueName, err := offlinejob.CheckQueueWithParentID(db,
 		types.MustParseUUID(header.GetContext().GetProjectId()),
 		queueID)
 	if err != nil {
@@ -55,7 +57,7 @@ func CheckHeaderAndCreatePermissions(
 	}
 
 	// 3. 对project/user 进行鉴权
-	allowManage, err := external.CheckManagementPermissions(db, header, permissionCode)
+	allowManage, err := auth.CheckManagementPermissions(db, header, permissionCode)
 	if err != nil {
 		logger.Errorf("check auth failed: %v", err)
 		return nil, errors.NewRPCErrorf(codes.TrainExternalServiceError, "auth service occurs error")
@@ -79,8 +81,8 @@ func CheckHeaderAndCreatePermissions(
 func CheckHeaderAndManagementPermissions(
 	ctx context.Context,
 	db *gorm.DB,
-	header *commonpb.Header,
-	jobType common.JobType,
+	header *pbcommon.Header,
+	jobType api2.JobType,
 ) (*api.HeaderAndPermissionCheckResult, error) {
 	// 1. 校验并解析请求对象，获得项目ID
 	if err := types.ValidateHeader(header, true, true, false, true); err != nil {
@@ -99,7 +101,7 @@ func CheckHeaderAndManagementPermissions(
 	}
 
 	// 2. 对project进行通用鉴权
-	allowManage, err := external.CheckManagementPermissions(db, header, permissionCode)
+	allowManage, err := auth.CheckManagementPermissions(db, header, permissionCode)
 	if err != nil {
 		logger.Errorf("check auth failed: %v", err)
 		return nil, errors.NewRPCErrorf(codes.TrainExternalServiceError, "auth service occurs error")
@@ -122,8 +124,8 @@ func CheckHeaderAndManagementPermissions(
 func CheckHeaderAndListPermissions(
 	ctx context.Context,
 	db *gorm.DB,
-	header *commonpb.Header,
-	jobType common.JobType,
+	header *pbcommon.Header,
+	jobType api2.JobType,
 ) (*api.HeaderAndPermissionCheckResult, error) {
 	// 1. 校验并解析请求对象，获得项目ID
 	if err := types.ValidateHeader(header, true, true, false, true); err != nil {
@@ -142,7 +144,7 @@ func CheckHeaderAndListPermissions(
 	}
 
 	// 2. 对用户进行所拥有的权限进行的获取
-	projectList, err := external.CheckListPermissionsAndGetOrg(db, header, permissionCode)
+	projectList, err := offlinejob.CheckListPermissionsAndGetOrg(db, header, permissionCode)
 	if err != nil {
 		logger.Errorf("check auth failed: %v", err)
 		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "permission denied")
@@ -161,11 +163,11 @@ func CheckHeaderAndListPermissions(
 func BuildListTasksParams(
 	req *pb.ListTasksRequest,
 	userID int64,
-	jobType common.JobType,
+	jobType api2.JobType,
 	projectList []types.UUID,
-) common.TrainServiceQueryParams {
-	params := common.TrainServiceQueryParams{
-		BaseQueryParams: common.BaseQueryParams{
+) api2.TrainServiceQueryParams {
+	params := api2.TrainServiceQueryParams{
+		BaseQueryParams: api2.BaseQueryParams{
 			Paging: types.Paging{
 				Page:     req.Paging.GetPage(),
 				PageSize: req.Paging.GetPageSize(),
@@ -254,7 +256,7 @@ func (m *TrainTaskManager) FilterTasksForDelete(
 		}
 
 		// 终态定义：Succeeded 成功, Failed 失败, Canceled 已取消
-		if !IsTaskInFinalState(task.TrainStatus) {
+		if !check.IsFinalState(task.TrainStatus) {
 			zap.S().Errorf("task is not in final state, cannot delete. current status: %v", task.TrainStatus)
 			failedJobIDs = append(failedJobIDs, trainID.String())
 			failedReasons = append(failedReasons, "task is not in final state")
@@ -299,7 +301,7 @@ func (m *TrainTaskManager) FilterTasksForCancel(
 		}
 
 		// 终态定义：Succeeded 成功, Failed 失败, Canceled 已取消
-		if IsTaskInFinalState(task.TrainStatus) || task.TrainStatus == int32(types.Canceling) {
+		if check.IsFinalState(task.TrainStatus) || task.TrainStatus == int32(types.Canceling) {
 			zap.S().Warnf("task is in final state, cannot cancel. current status: %v", task.TrainStatus)
 			failedJobIDs = append(failedJobIDs, trainID.String())
 			failedReasons = append(failedReasons, "task is in final state or cancelling")
@@ -311,23 +313,6 @@ func (m *TrainTaskManager) FilterTasksForCancel(
 	}
 
 	return tasks, failedJobIDs, failedReasons, nil
-}
-
-// CheckCancelPermission 检查用户是否具有取消任务的权限
-func CheckCancelPermission(permissions []string) bool {
-	for _, perm := range permissions {
-		if perm == "cancel_task" || perm == "admin" {
-			return true
-		}
-	}
-	return false
-}
-
-// IsTaskInFinalState 检查任务是否处于终态
-func IsTaskInFinalState(status int32) bool {
-	return status == int32(types.Succeed) ||
-		status == int32(types.Failed) ||
-		status == int32(types.Cancelled)
 }
 
 // PrepareTasksForCancel 准备要取消的任务实体
@@ -350,7 +335,7 @@ func BuildEntityFromFineTuneRequest(
 		UserID:                    req.GetHeader().GetUser().GetId(),
 		ProjectID:                 types.MustParseUUIDContainEmptyStr(req.GetHeader().GetContext().GetProjectId()),
 		OrganizationID:            types.MustParseUUIDContainEmptyStr(req.GetHeader().GetContext().GetOrganizationId()),
-		JobType:                   string(common.JobTypeFinetunes),
+		JobType:                   string(api2.JobTypeFinetunes),
 		TrainFramework:            v1.PyTorchJobKind, // 默认使用PyTorch框架
 		FineTuneType:              req.FineTuneType,
 		FineTuneParameterStrategy: req.FineTuneParameterStrategy,
@@ -457,7 +442,7 @@ func BuildEntityFromTrainRequest(req *pb.CreateTrainingsTaskRequest) *entity.Tra
 		UserID:         req.GetHeader().GetUser().GetId(),
 		ProjectID:      types.MustParseUUIDContainEmptyStr(req.GetHeader().GetContext().GetProjectId()),
 		OrganizationID: types.MustParseUUIDContainEmptyStr(req.GetHeader().GetContext().GetOrganizationId()),
-		JobType:        string(common.JobTypeTrainings),
+		JobType:        string(api2.JobTypeTrainings),
 		TrainFramework: req.GetTrainFramework(),
 		TrainStatus:    int32(types.Init),
 		Version:        1,
@@ -519,7 +504,7 @@ func ConvertToPBTrainDetail(ctx context.Context,
 	var otherNamesMap map[string]*project.OrgUnitInTree
 	var err error
 
-	names, err = external.GetNamesByUserIDs(ctx, db, []int64{detailEntity.UserID})
+	names, err = offlinejob.GetNamesByUserIDs(ctx, db, []int64{detailEntity.UserID})
 	if err != nil {
 		zap.S().Errorf("[TrainDetail] failed to get user name: %v", err)
 		return nil, errors.NewRPCErrorf(
@@ -545,7 +530,7 @@ func ConvertToPBTrainDetail(ctx context.Context,
 		},
 	}
 
-	otherNamesMap, err = external.GetNamesByTypeIDs(ctx, db, queryArray)
+	otherNamesMap, err = offlinejob.GetNamesByTypeIDs(ctx, db, queryArray)
 	if err != nil {
 		zap.S().Errorf("[TrainDetail] failed to get other names: %v", err)
 		return nil, errors.NewRPCErrorf(
@@ -580,7 +565,7 @@ func ConvertToPBTrainDetail(ctx context.Context,
 	}
 
 	// 微调任务特有字段处理
-	if detailEntity.JobType == string(common.JobTypeFinetunes) {
+	if detailEntity.JobType == string(api2.JobTypeFinetunes) {
 		detail.ParameterStrategy = detailEntity.FineTuneParameterStrategy
 		detail.TrainType = detailEntity.FineTuneType
 	}
@@ -628,7 +613,7 @@ func ConvertToPBTrainList(detailEntity *entity.TrainDetailEntity) (*pb.TrainList
 
 	// 处理复杂字段: Model
 	if detailEntity.Model.ID != "" || detailEntity.Model.Name != "" || detailEntity.Model.Rev != "" {
-		list.Model = &pb.ResourceIdentifier{
+		list.Model = &pbcommon.ResourceIdentifier{
 			Id:   detailEntity.Model.ID,
 			Name: detailEntity.Model.Name,
 			Rev:  detailEntity.Model.Rev,
@@ -637,9 +622,9 @@ func ConvertToPBTrainList(detailEntity *entity.TrainDetailEntity) (*pb.TrainList
 
 	// 处理复杂字段: TrainDatasets
 	if len(detailEntity.TrainDatasets.Datasets) > 0 || detailEntity.TrainDatasets.ValSize != 0 {
-		datasets := make([]*pb.ResourceIdentifier, 0)
+		datasets := make([]*pbcommon.ResourceIdentifier, 0)
 		for _, ds := range detailEntity.TrainDatasets.Datasets {
-			datasets = append(datasets, &pb.ResourceIdentifier{
+			datasets = append(datasets, &pbcommon.ResourceIdentifier{
 				Id:   ds.ID,
 				Name: ds.Name,
 				Rev:  ds.Rev,
@@ -701,7 +686,7 @@ func handleStructFields(entity *entity.TrainDetailEntity, detail *pb.TrainDetail
 // handleModelField 处理模型字段
 func handleModelField(entity *entity.TrainDetailEntity, detail *pb.TrainDetailResponse) {
 	if entity.Model.ID != "" || entity.Model.Name != "" || entity.Model.Rev != "" {
-		detail.Model = &pb.ResourceIdentifier{
+		detail.Model = &pbcommon.ResourceIdentifier{
 			Id:   entity.Model.ID,
 			Name: entity.Model.Name,
 			Rev:  entity.Model.Rev,
@@ -712,9 +697,9 @@ func handleModelField(entity *entity.TrainDetailEntity, detail *pb.TrainDetailRe
 // handleTrainDatasetsField 处理训练数据集字段
 func handleTrainDatasetsField(entity *entity.TrainDetailEntity, detail *pb.TrainDetailResponse) {
 	if len(entity.TrainDatasets.Datasets) > 0 || entity.TrainDatasets.ValSize != 0 {
-		datasets := make([]*pb.ResourceIdentifier, 0)
+		datasets := make([]*pbcommon.ResourceIdentifier, 0)
 		for _, ds := range entity.TrainDatasets.Datasets {
-			datasets = append(datasets, &pb.ResourceIdentifier{
+			datasets = append(datasets, &pbcommon.ResourceIdentifier{
 				Id:   ds.ID,
 				Name: ds.Name,
 				Rev:  ds.Rev,
@@ -844,7 +829,7 @@ func handleRuntimeConfigField(entity *entity.TrainDetailEntity, detail *pb.Train
 func handleTrainCodeField(entity *entity.TrainDetailEntity, detail *pb.TrainDetailResponse) {
 	if entity.TrainCode.CodeAddress != "" || len(entity.TrainCode.ExtraParams) > 0 ||
 		entity.TrainCode.LaunchCmd != "" {
-		detail.TrainCode = &pb.TrainCodeConfig{
+		detail.TrainCode = &pbcommon.TrainCodeConfig{
 			CodeAddress: entity.TrainCode.CodeAddress,
 			LaunchCmd:   entity.TrainCode.LaunchCmd,
 		}
@@ -866,13 +851,13 @@ func FillAllNames(ctx context.Context,
 	userIDList []int64,
 	orgList []*project.OrgUnit,
 ) ([]*pb.TrainListResponse, error) {
-	names, err := external.GetNamesByUserIDs(ctx, db, userIDList)
+	names, err := offlinejob.GetNamesByUserIDs(ctx, db, userIDList)
 	if err != nil {
 		zap.S().Errorf("[TrainDetail] failed to get user name: %v", err)
 		return nil, errors.NewRPCErrorf(codes.TrainExternalServiceError, "%s", "auth service occurs error:"+err.Error())
 	}
 
-	otherNamesMap, err := external.GetNamesByTypeIDs(ctx, db, orgList)
+	otherNamesMap, err := offlinejob.GetNamesByTypeIDs(ctx, db, orgList)
 	if err != nil {
 		zap.S().Errorf("[TrainDetail] failed to get other names: %v", err)
 		return nil, errors.NewRPCErrorf(codes.TrainExternalServiceError, "%s", "auth service occurs error:"+err.Error())

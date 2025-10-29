@@ -21,6 +21,9 @@ class TestBatchJobService:
         platformcenter = ctx.grpc_server("PlatformCenter")
         platformcenter.start()
 
+        traincenter = ctx.grpc_server("TrainCenter")
+        traincenter.start()
+
         # Prepare test data
         db = ctx.pgsql_database("PlatformPgsqlDB")
         job_id = str(uuid.uuid4())
@@ -33,18 +36,17 @@ class TestBatchJobService:
             INSERT INTO batch_jobs (
                 job_id, created_at, updated_at, deleted_at, start_time, end_time,
                 user_id, project_id, organization_id, job_name, description, job_type,
-                path_config, datasets_config, model_config, image_config, runtime_config,
+                datasets_config, model_config, image_config, runtime_config,
                 resource_config, extra_config, status, run_result, version, msg
             ) VALUES (
                 '{}', '{}', '{}', NULL, '{}', '{}',
                 {}, '{}', '{}', '{}', '{}', '{}',
                 '{}', '{}', '{}', '{}', '{}',
-                '{}', '{}', {}, '{}', {}, '{}'
+                '{}', '{}', {}, '{}', {}
             )
             """.format(
                 job_id, current_time, current_time, current_time, current_time,
                 self.user_id, self.project_id, self.organization, 'test_batch_job', 'Test batch job description', 'infer_offline',
-                '{"input_path": "/input", "output_path": "/output"}',
                 '[{"id": "dataset2", "name": "deleted_dataset", "rev": "v1"}]',
                 '[]',
                 '{"id": "test_image_id"}',
@@ -52,9 +54,9 @@ class TestBatchJobService:
                 '{"worker": {"computing_resource_spec": {"machine_model": "A100-2", "accelerator_count": 1, "cpu_cores": 2, "host_mem_mib": 4096}, "replica": 1, "priority": "high"}}',
                 '{}',
                 1,
-                '{"result": "success"}',
+                '\'{"result": "success"}\'',
                 1,
-                'Job completed successfully'
+                '\'Job completed successfully\''
             ), False)
 
         # Insert test batch job data with deleted_at NOT NULL (deleted case)
@@ -64,18 +66,17 @@ class TestBatchJobService:
             INSERT INTO batch_jobs (
                 job_id, created_at, updated_at, deleted_at, start_time, end_time,
                 user_id, project_id, organization_id, job_name, description, job_type,
-                path_config, datasets_config, model_config, image_config, runtime_config,
+                datasets_config, model_config, image_config, runtime_config,
                 resource_config, extra_config, status, run_result, version, msg
             ) VALUES (
                 '{}', '{}', '{}', '{}', '{}', '{}',
                 {}, '{}', '{}', '{}', '{}', '{}',
                 '{}', '{}', '{}', '{}', '{}',
-                '{}', '{}', {}, '{}', {}, '{}'
+                '{}', '{}', {}, '{}', {}
             )
             """.format(
                 deleted_job_id, current_time, current_time, deleted_time, current_time, current_time,
                 self.user_id, self.project_id, self.organization, 'deleted_test_batch_job', 'Deleted test batch job description', 'infer_offline',
-                '{"input_path": "/input", "output_path": "/output"}',
                 '[{"id": "dataset2", "name": "deleted_dataset", "rev": "v1"}]',
                 '[]',
                 '{"id": "test_image_id"}',
@@ -83,12 +84,12 @@ class TestBatchJobService:
                 '{"worker": {"computing_resource_spec": {"machine_model": "A100-2", "accelerator_count": 1, "cpu_cores": 2, "host_mem_mib": 4096}, "replica": 1, "priority": "high"}}',
                 '{}',
                 1,
-                '{"result": "success"}',
+                '\'{"result": "success"}\'',
                 1,
-                'Job completed successfully'
+                '\'Job completed successfully\''
             ), False)
 
-        client = platformcenter.client(endpoint="restful")
+        client = traincenter.client(endpoint="restful")
 
         # Prepare request header
         basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
@@ -119,6 +120,9 @@ class TestBatchJobService:
         jobmanager = ctx.grpc_server("JobManagerServer")
         jobmanager.start()
 
+        traincenter = ctx.grpc_server("TrainCenter")
+        traincenter.start()
+
         # Prepare test data
         db = ctx.pgsql_database("PlatformPgsqlDB")
         job_id = str(uuid.uuid4())
@@ -129,18 +133,17 @@ class TestBatchJobService:
         INSERT INTO batch_jobs (
             job_id, created_at, updated_at, deleted_at, start_time, end_time,
             user_id, project_id, organization_id, job_name, description, job_type,
-            path_config, datasets_config, model_config, image_config, runtime_config,
+            datasets_config, model_config, image_config, runtime_config,
             resource_config, extra_config, status, run_result, version, msg
         ) VALUES (
             '{}', '{}', '{}', NULL, '{}', NULL,
             {}, '{}', '{}', '{}', '{}', '{}',
             '{}', '{}', '{}', '{}', '{}',
-            '{}', '{}', {}, '{}', {}, '{}'
+            '{}', '{}', {}, '{}', {}
         )
         """.format(
             job_id, current_time, current_time, current_time,
             self.user_id, self.project_id, self.organization, 'test_batch_job', 'Test batch job description', 'infer_offline',
-            '{"input_path": "/input", "output_path": "/output"}',
             '[{"id": "dataset1", "name": "test_dataset", "rev": "v1"}]',
             '[{"id": "model1", "name": "test_model", "rev": "v1"}]',
             '{"id": "test_image_id"}',
@@ -148,14 +151,14 @@ class TestBatchJobService:
             '{"worker": {"computing_resource_spec": {"machine_model": "A100-2", "accelerator_count": 1, "cpu_cores": 1, "host_mem_mib": 2048}, "replica": 1, "priority": "' + self.priority + '"}}',
             '{"log_level": "info"}',
             1,  # Running state
-            '{"result": "running"}',
+            '\'{"result": "success"}\'',
             1,
-            'Job is running'
+            '\'Job completed successfully\''
         )
 
         db.execute(insert_sql, False)
 
-        client = platformcenter.client(endpoint="restful")
+        client = traincenter.client(endpoint="restful")
 
         # Prepare request header
         basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
@@ -194,6 +197,9 @@ class TestBatchJobService:
         platformcenter = ctx.grpc_server("PlatformCenter")
         platformcenter.start()
 
+        traincenter = ctx.grpc_server("TrainCenter")
+        traincenter.start()
+
         # Prepare test data
         db = ctx.pgsql_database("PlatformPgsqlDB")
         job_id_normal = str(uuid.uuid4())
@@ -205,18 +211,17 @@ class TestBatchJobService:
         INSERT INTO batch_jobs (
             job_id, created_at, updated_at, deleted_at, start_time, end_time,
             user_id, project_id, organization_id, job_name, description, job_type,
-            path_config, datasets_config, model_config, image_config, runtime_config,
+            datasets_config, model_config, image_config, runtime_config,
             resource_config, extra_config, status, run_result, version, msg
         ) VALUES (
             '{}', '{}', '{}', NULL, '{}', '{}',
             {}, '{}', '{}', '{}', '{}', '{}',
             '{}', '{}', '{}', '{}', '{}',
-            '{}', '{}', {}, '{}', {}, '{}'
+            '{}', '{}', {}, '{}', {}
         )
         """.format(
             job_id_normal, current_time, current_time, current_time, current_time,
             self.user_id, self.project_id, self.organization, 'test_batch_job_normal', 'Test batch job normal deletion', 'infer_offline',
-            '{"input_path": "/input", "output_path": "/output"}',
             '[{"id": "dataset1", "name": "test_dataset", "rev": "v1"}]',
             '[{"id": "model1", "name": "test_model", "rev": "v1"}]',
             '{"id": "test_image_id"}',
@@ -224,9 +229,9 @@ class TestBatchJobService:
             '{"worker": {"computing_resource_spec": {"machine_model": "A100-2", "accelerator_count": 1, "cpu_cores": 1, "host_mem_mib": 2048}, "replica": 1, "priority": "' + self.priority + '"}}',
             '{"log_level": "info"}',
             7,  # Completed state (final state)
-            '{"result": "completed"}',
+            '\'{"result": "success"}\'',
             1,
-            'Job completed successfully'
+            '\'Job completed successfully\''
         )
 
         # Insert test batch job data with non-final state (running state = 1) - should not be deletable
@@ -234,18 +239,17 @@ class TestBatchJobService:
         INSERT INTO batch_jobs (
             job_id, created_at, updated_at, deleted_at, start_time, end_time,
             user_id, project_id, organization_id, job_name, description, job_type,
-            path_config, datasets_config, model_config, image_config, runtime_config,
+            datasets_config, model_config, image_config, runtime_config,
             resource_config, extra_config, status, run_result, version, msg
         ) VALUES (
             '{}', '{}', '{}', NULL, '{}', NULL,
             {}, '{}', '{}', '{}', '{}', '{}',
             '{}', '{}', '{}', '{}', '{}',
-            '{}', '{}', {}, '{}', {}, '{}'
+            '{}', '{}', {}, '{}', {}
         )
         """.format(
             job_id_non_final, current_time, current_time, current_time,
             self.user_id, self.project_id, self.organization, 'test_batch_job_non_final', 'Test batch job non-final state', 'infer_offline',
-            '{"input_path": "/input", "output_path": "/output"}',
             '[{"id": "dataset1", "name": "test_dataset", "rev": "v1"}]',
             '[{"id": "model1", "name": "test_model", "rev": "v1"}]',
             '{"id": "test_image_id"}',
@@ -253,15 +257,15 @@ class TestBatchJobService:
             '{"worker": {"computing_resource_spec": {"machine_model": "A100-2", "accelerator_count": 1, "cpu_cores": 1, "host_mem_mib": 2048}, "replica": 1, "priority": "' + self.priority + '"}}',
             '{"log_level": "info"}',
             1,  # Running state (non-final state)
-            '{"result": "running"}',
+            '\'{"result": "success"}\'',
             1,
-            'Job is running'
+            '\'Job completed successfully\''
         )
 
         db.execute(insert_sql_normal, False)
         db.execute(insert_sql_non_final, False)
 
-        client = platformcenter.client(endpoint="restful")
+        client = traincenter.client(endpoint="restful")
 
         # Prepare request header
         basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
@@ -313,6 +317,9 @@ class TestBatchJobService:
         platformcenter = ctx.grpc_server("PlatformCenter")
         platformcenter.start()
 
+        traincenter = ctx.grpc_server("TrainCenter")
+        traincenter.start()
+
         # Prepare test data
         db = ctx.pgsql_database("PlatformPgsqlDB")
 
@@ -325,18 +332,17 @@ class TestBatchJobService:
         INSERT INTO batch_jobs (
             job_id, created_at, updated_at, deleted_at, start_time, end_time,
             user_id, project_id, organization_id, job_name, description, job_type,
-            path_config, datasets_config, model_config, image_config, runtime_config,
+            datasets_config, model_config, image_config, runtime_config,
             resource_config, extra_config, status, run_result, version, msg
         ) VALUES (
             '{}', '{}', '{}', NULL, '{}', '{}',
             {}, '{}', '{}', '{}', '{}', '{}',
             '{}', '{}', '{}', '{}', '{}',
-            '{}', '{}', {}, '{}', {}, '{}'
+            '{}', '{}', {}, '{}', {}
         )
         """.format(
             job_id_1, current_time, current_time, current_time, current_time,
             self.user_id, self.project_id, self.organization, 'test_batch_job_1', 'Test batch job 1 description', 'infer_offline',
-            '{"input_path": "/input", "output_path": "/output"}',
             '[{"id": "dataset1", "name": "test_dataset", "rev": "v1"}]',
             '[{"id": "model1", "name": "test_model", "rev": "v1"}]',
             '{"id": "test_image_id"}',
@@ -344,9 +350,9 @@ class TestBatchJobService:
             '{"worker": {"computing_resource_spec": {"machine_model": "A100-2", "accelerator_count": 1, "cpu_cores": 1, "host_mem_mib": 2048}, "replica": 1, "priority": "' + self.priority + '"}}',
             '{"log_level": "info"}',
             1,  # Pending state
-            '{"result": "success"}',
+            '\'{"result": "success"}\'',
             1,
-            'Job completed successfully'
+            '\'Job completed successfully\''
         )
 
         # Job 2 - for testing fuzzy search
@@ -355,18 +361,17 @@ class TestBatchJobService:
         INSERT INTO batch_jobs (
             job_id, created_at, updated_at, deleted_at, start_time, end_time,
             user_id, project_id, organization_id, job_name, description, job_type,
-            path_config, datasets_config, model_config, image_config, runtime_config,
+            datasets_config, model_config, image_config, runtime_config,
             resource_config, extra_config, status, run_result, version, msg
         ) VALUES (
             '{}', '{}', '{}', NULL, '{}', '{}',
             {}, '{}', '{}', '{}', '{}', '{}',
             '{}', '{}', '{}', '{}', '{}',
-            '{}', '{}', {}, '{}', {}, '{}'
+            '{}', '{}', {}, '{}', {}
         )
         """.format(
             job_id_2, current_time, current_time, current_time, current_time,
             self.user_id, self.project_id, self.organization, 'another_test_job', 'Another test job description', 'infer_offline',
-            '{"input_path": "/input", "output_path": "/output"}',
             '[{"id": "dataset2", "name": "another_dataset", "rev": "v2"}]',
             '[{"id": "model2", "name": "another_model", "rev": "v2"}]',
             '{"id": "test_image_id"}',
@@ -374,9 +379,9 @@ class TestBatchJobService:
             '{"worker": {"computing_resource_spec": {"machine_model": "A100-2", "accelerator_count": 1, "cpu_cores": 1, "host_mem_mib": 2048}, "replica": 1, "priority": "' + self.priority + '"}}',
             '{"log_level": "debug"}',
             2,  # Running state
-            '{"result": "running"}',
+            '\'{"result": "success"}\'',
             1,
-            'Job is running'
+            '\'Job completed successfully\''
         )
 
         # Job 3 - for testing non-matching query
@@ -385,18 +390,17 @@ class TestBatchJobService:
         INSERT INTO batch_jobs (
             job_id, created_at, updated_at, deleted_at, start_time, end_time,
             user_id, project_id, organization_id, job_name, description, job_type,
-            path_config, datasets_config, model_config, image_config, runtime_config,
+            datasets_config, model_config, image_config, runtime_config,
             resource_config, extra_config, status, run_result, version, msg
         ) VALUES (
             '{}', '{}', '{}', NULL, '{}', '{}',
             {}, '{}', '{}', '{}', '{}', '{}',
             '{}', '{}', '{}', '{}', '{}',
-            '{}', '{}', {}, '{}', {}, '{}'
+            '{}', '{}', {}, '{}', {}
         )
         """.format(
             job_id_3, current_time, current_time, current_time, current_time,
             self.user_id, self.project_id, self.organization, 'unique_job_name', 'Unique job description', 'infer_offline',
-            '{"input_path": "/input", "output_path": "/output"}',
             '[{"id": "dataset3", "name": "unique_dataset", "rev": "v3"}]',
             '[{"id": "model3", "name": "unique_model", "rev": "v3"}]',
             '{"id": "test_image_id"}',
@@ -404,9 +408,9 @@ class TestBatchJobService:
             '{"worker": {"computing_resource_spec": {"machine_model": "A100-2", "accelerator_count": 1, "cpu_cores": 1, "host_mem_mib": 2048}, "replica": 1, "priority": "' + self.priority + '"}}',
             '{"log_level": "error"}',
             3,  # Failed state
-            '{"result": "failed"}',
+            '\'{"result": "success"}\'',
             1,
-            'Job failed'
+            '\'Job completed successfully\''
         )
         
         # Job 4 - for testing job_type filter
@@ -415,18 +419,17 @@ class TestBatchJobService:
         INSERT INTO batch_jobs (
             job_id, created_at, updated_at, deleted_at, start_time, end_time,
             user_id, project_id, organization_id, job_name, description, job_type,
-            path_config, datasets_config, model_config, image_config, runtime_config,
+            datasets_config, model_config, image_config, runtime_config,
             resource_config, extra_config, status, run_result, version, msg
         ) VALUES (
             '{}', '{}', '{}', NULL, '{}', '{}',
             {}, '{}', '{}', '{}', '{}', '{}',
             '{}', '{}', '{}', '{}', '{}',
-            '{}', '{}', {}, '{}', {}, '{}'
+            '{}', '{}', {}, '{}', {}
         )
         """.format(
             job_id_4, current_time, current_time, current_time, current_time,
             self.user_id, self.project_id, self.organization, 'finetune_job', 'Finetune job description', 'infer_offline',
-            '{"input_path": "/input", "output_path": "/output"}',
             '[{"id": "dataset4", "name": "finetune_dataset", "rev": "v4"}]',
             '[{"id": "model4", "name": "finetune_model", "rev": "v4"}]',
             '{"id": "test_image_id"}',
@@ -434,9 +437,9 @@ class TestBatchJobService:
             '{"worker": {"computing_resource_spec": {"machine_model": "A100-2", "accelerator_count": 1, "cpu_cores": 1, "host_mem_mib": 2048}, "replica": 1, "priority": "' + self.priority + '"}}',
             '{"log_level": "info"}',
             4,  # Succeed state
-            '{"result": "succeed"}',
+            '\'{"result": "success"}\'',
             1,
-            'Job succeed'
+            '\'Job completed successfully\''
         )
         
         # Job 5 - for testing priority filter
@@ -445,18 +448,17 @@ class TestBatchJobService:
         INSERT INTO batch_jobs (
             job_id, created_at, updated_at, deleted_at, start_time, end_time,
             user_id, project_id, organization_id, job_name, description, job_type,
-            path_config, datasets_config, model_config, image_config, runtime_config,
+            datasets_config, model_config, image_config, runtime_config,
             resource_config, extra_config, status, run_result, version, msg
         ) VALUES (
             '{}', '{}', '{}', NULL, '{}', '{}',
             {}, '{}', '{}', '{}', '{}', '{}',
             '{}', '{}', '{}', '{}', '{}',
-            '{}', '{}', {}, '{}', {}, '{}'
+            '{}', '{}', {}, '{}', {}
         )
         """.format(
             job_id_5, current_time, current_time, current_time, current_time,
             self.user_id, self.project_id, self.organization, 'low_priority_job', 'Low priority job description', 'infer_offline',
-            '{"input_path": "/input", "output_path": "/output"}',
             '[{"id": "dataset5", "name": "low_dataset", "rev": "v5"}]',
             '[{"id": "model5", "name": "low_model", "rev": "v5"}]',
             '{"id": "test_image_id"}',
@@ -464,9 +466,9 @@ class TestBatchJobService:
             '{"worker": {"computing_resource_spec": {"machine_model": "A100-2", "accelerator_count": 1, "cpu_cores": 1, "host_mem_mib": 2048}, "replica": 1, "priority": "low"}}',
             '{"log_level": "info"}',
             5,  # Canceling state
-            '{"result": "canceling"}',
+            '\'{"result": "success"}\'',
             1,
-            'Job canceling'
+            '\'Job completed successfully\''
         )
 
         db.execute(insert_sql_1, False)
@@ -475,7 +477,7 @@ class TestBatchJobService:
         db.execute(insert_sql_4, False)
         db.execute(insert_sql_5, False)
 
-        client = platformcenter.client(endpoint="restful")
+        client = traincenter.client(endpoint="restful")
 
         # Prepare request header
         basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
@@ -563,6 +565,9 @@ class TestBatchJobService:
         jobmanager = ctx.grpc_server("JobManagerServer")
         jobmanager.start()
 
+        traincenter = ctx.grpc_server("TrainCenter")
+        traincenter.start()
+
         # Prepare test data
         db = ctx.pgsql_database("PlatformPgsqlDB")
         job_id = str(uuid.uuid4())
@@ -574,18 +579,17 @@ class TestBatchJobService:
         INSERT INTO batch_jobs (
             job_id, created_at, updated_at, deleted_at, start_time, end_time,
             user_id, project_id, organization_id, job_name, description, job_type,
-            path_config, datasets_config, model_config, image_config, runtime_config,
+            datasets_config, model_config, image_config, runtime_config,
             resource_config, extra_config, status, run_result, version, msg
         ) VALUES (
             '{}', '{}', '{}', NULL, '{}', NULL,
             {}, '{}', '{}', '{}', '{}', '{}',
             '{}', '{}', '{}', '{}', '{}',
-            '{}', '{}', {}, '{}', {}, '{}'
+            '{}', '{}', {}, '{}', {}
         )
         """.format(
             job_id, current_time, current_time, current_time,
             self.user_id, self.project_id, self.organization, 'test_batch_job', 'Test batch job description', 'infer_offline',
-            '{"input_path": "/input", "output_path": "/output"}',
             '[{"id": "dataset1", "name": "test_dataset", "rev": "v1"}]',
             '[{"id": "model1", "name": "test_model", "rev": "v1"}]',
             '{"id": "test_image_id"}',
@@ -593,9 +597,9 @@ class TestBatchJobService:
             '{"worker": {"computing_resource_spec": {"machine_model": "A100-2", "accelerator_count": 1, "cpu_cores": 1, "host_mem_mib": 2048}, "replica": 1, "priority": "' + self.priority + '"}}',
             '{"log_level": "info"}',
             1,  # Running state
-            '{"result": "running"}',
+            '\'{"result": "success"}\'',
             1,
-            'Job is running'
+            '\'Job completed successfully\''
         )
 
         # Insert test batch job data with final state (completed state = 3)
@@ -603,18 +607,17 @@ class TestBatchJobService:
         INSERT INTO batch_jobs (
             job_id, created_at, updated_at, deleted_at, start_time, end_time,
             user_id, project_id, organization_id, job_name, description, job_type,
-            path_config, datasets_config, model_config, image_config, runtime_config,
+            datasets_config, model_config, image_config, runtime_config,
             resource_config, extra_config, status, run_result, version, msg
         ) VALUES (
             '{}', '{}', '{}', NULL, '{}', '{}',
             {}, '{}', '{}', '{}', '{}', '{}',
             '{}', '{}', '{}', '{}', '{}',
-            '{}', '{}', {}, '{}', {}, '{}'
+            '{}', '{}', {}, '{}', {}
         )
         """.format(
             finished_job_id, current_time, current_time, current_time, current_time,
             self.user_id, self.project_id, self.organization, 'finished_test_batch_job', 'Finished test batch job description', 'training',
-            '{"input_path": "/input", "output_path": "/output"}',
             '[{"id": "dataset1", "name": "test_dataset", "rev": "v1"}]',
             '[{"id": "model1", "name": "test_model", "rev": "v1"}]',
             '{"id": "test_image_id"}',
@@ -622,15 +625,15 @@ class TestBatchJobService:
             '{"worker": {"computing_resource_spec": {"machine_model": "A100-2", "accelerator_count": 1, "cpu_cores": 1, "host_mem_mib": 2048}, "replica": 1, "priority": "' + self.priority + '"}}',
             '{"log_level": "info"}',
             6,  # Completed state (final state)
-            '{"result": "completed"}',
+            '\'{"result": "success"}\'',
             1,
-            'Job completed successfully'
+            '\'Job completed successfully\''
         )
 
         db.execute(insert_sql, False)
         db.execute(insert_finished_sql, False)
 
-        client = platformcenter.client(endpoint="restful")
+        client = traincenter.client(endpoint="restful")
 
         # Prepare request header
         basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
@@ -667,6 +670,9 @@ class TestBatchJobService:
         platformcenter = ctx.grpc_server("PlatformCenter")
         platformcenter.start()
 
+        traincenter = ctx.grpc_server("TrainCenter")
+        traincenter.start()
+
         # Prepare test data
         db = ctx.pgsql_database("PlatformPgsqlDB")
         deletable_job_id = str(uuid.uuid4())
@@ -678,18 +684,17 @@ class TestBatchJobService:
         INSERT INTO batch_jobs (
             job_id, created_at, updated_at, deleted_at, start_time, end_time,
             user_id, project_id, organization_id, job_name, description, job_type,
-            path_config, datasets_config, model_config, image_config, runtime_config,
+            datasets_config, model_config, image_config, runtime_config,
             resource_config, extra_config, status, run_result, version, msg
         ) VALUES (
             '{}', '{}', '{}', NULL, '{}', '{}',
             {}, '{}', '{}', '{}', '{}', '{}',
             '{}', '{}', '{}', '{}', '{}',
-            '{}', '{}', {}, '{}', {}, '{}'
+            '{}', '{}', {}, '{}', {}
         )
         """.format(
             deletable_job_id, current_time, current_time, current_time, current_time,
             self.user_id, self.project_id, self.organization, 'deletable_test_batch_job', 'Deletable test batch job description', 'infer_offline',
-            '{"input_path": "/input", "output_path": "/output"}',
             '[{"id": "dataset1", "name": "test_dataset", "rev": "v1"}]',
             '[{"id": "model1", "name": "test_model", "rev": "v1"}]',
             '{"id": "test_image_id"}',
@@ -697,9 +702,9 @@ class TestBatchJobService:
             '{"worker": {"computing_resource_spec": {"machine_model": "A100-2", "accelerator_count": 1, "cpu_cores": 1, "host_mem_mib": 2048}, "replica": 1, "priority": "' + self.priority + '"}}',
             '{"log_level": "info"}',
             6,  # Completed state (final state)
-            '{"result": "completed"}',
+            '\'{"result": "success"}\'',
             1,
-            'Job completed successfully'
+            '\'Job completed successfully\''
         )
 
         # Insert test batch job data with non-final state (running state = 1) - should not be deletable
@@ -707,18 +712,17 @@ class TestBatchJobService:
         INSERT INTO batch_jobs (
             job_id, created_at, updated_at, deleted_at, start_time, end_time,
             user_id, project_id, organization_id, job_name, description, job_type,
-            path_config, datasets_config, model_config, image_config, runtime_config,
+            datasets_config, model_config, image_config, runtime_config,
             resource_config, extra_config, status, run_result, version, msg
         ) VALUES (
             '{}', '{}', '{}', NULL, '{}', NULL,
             {}, '{}', '{}', '{}', '{}', '{}',
             '{}', '{}', '{}', '{}', '{}',
-            '{}', '{}', {}, '{}', {}, '{}'
+            '{}', '{}', {}, '{}', {}
         )
         """.format(
             non_final_job_id, current_time, current_time, current_time,
             self.user_id, self.project_id, self.organization, 'non_final_test_batch_job', 'Non-final test batch job description', 'training',
-            '{"input_path": "/input", "output_path": "/output"}',
             '[{"id": "dataset1", "name": "test_dataset", "rev": "v1"}]',
             '[{"id": "model1", "name": "test_model", "rev": "v1"}]',
             '{"id": "test_image_id"}',
@@ -726,15 +730,15 @@ class TestBatchJobService:
             '{"worker": {"computing_resource_spec": {"machine_model": "A100-2", "accelerator_count": 1, "cpu_cores": 1, "host_mem_mib": 2048}, "replica": 1, "priority": "' + self.priority + '"}}',
             '{"log_level": "info"}',
             1,  # Running state (non-final state)
-            '{"result": "running"}',
+            '\'{"result": "success"}\'',
             1,
-            'Job is running'
+            '\'Job completed successfully\''
         )
 
         db.execute(insert_deletable_sql, False)
         db.execute(insert_non_final_sql, False)
 
-        client = platformcenter.client(endpoint="restful")
+        client = traincenter.client(endpoint="restful")
 
         # Prepare request header
         basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
@@ -774,7 +778,10 @@ class TestBatchJobService:
         quotamanager = ctx.grpc_server("QuotaManagerServer")
         quotamanager.start()
 
-        client = platformcenter.client(endpoint="restful")
+        traincenter = ctx.grpc_server("TrainCenter")
+        traincenter.start()
+
+        client = traincenter.client(endpoint="restful")
 
         # Prepare request header
         basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
@@ -790,10 +797,6 @@ class TestBatchJobService:
             "job_name": "test_create_batch_job",
             "description": "Test create batch job description",
             "job_type": "infer_offline",
-            "path_config": {
-                "input_path": "/input/test",
-                "output_path": "/output/test"
-            },
             "datasets_config": [
                 {
                     "id": "acf9b0c1-1236-30f9-4aed-0ccd35e97216",
@@ -841,7 +844,4 @@ class TestBatchJobService:
         status, _, res_body = client.post("/api/v2/batch-jobs", body=create_request, headers=headers)
         print("Create batch job result: status={}, body={}".format(status, res_body))
         # 暂时卡在构建crd上 目前模型 镜像 数据集 quota都已经过 jm也验证过
-        assert status == 500
-
-
-
+        assert status == 200

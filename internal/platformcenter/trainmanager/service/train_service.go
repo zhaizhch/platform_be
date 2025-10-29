@@ -3,15 +3,16 @@ package service
 
 import (
 	"context"
-	"strconv"
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/components"
+	mqutil "gitlab.bjuci.io/platform-be/internal/common/mq"
+	"gitlab.bjuci.io/platform-be/internal/common/offlinejob/mq"
 	"gitlab.bjuci.io/platform-be/internal/common/redis"
+	"gitlab.bjuci.io/platform-be/internal/common/runtime"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/common"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/infra/mq"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/manager"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/manager/handler"
 	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
@@ -36,12 +37,11 @@ type TrainService struct {
 	serviceName    string
 }
 
-var endpoint = "localhost:"
-
 // NewTrainService 创建 TrainService 实例
 func NewTrainService(comp components.PlatformComponents,
 	qmEndpoint string,
-	port int,
+	commonConn *grpc.ClientConn,
+	factory *runtime.FactoryWithAdapter,
 ) (server.PlatformService, error) {
 	// 从components中获取gorm.DB实例并初始化manager
 	db := comp.GetDB()
@@ -50,25 +50,30 @@ func NewTrainService(comp components.PlatformComponents,
 
 	// 初始化metricsHandler用于训练处理器和自身使用
 	metricsHandler := handler.NewMetricsHandler(taskMgr, db)
+	trainHandler, err := handler.NewTrainHandler(taskMgr, metricsHandler, db, qmEndpoint, commonConn, factory)
+	if err != nil {
+		return nil, err
+	}
 
 	// 初始化trainHandler，并传递endpoint参数用于gRPC客户端初始化
 	service := &TrainService{
 		taskMgr:        taskMgr,
-		trainHandler:   handler.NewTrainHandler(taskMgr, metricsHandler, db, qmEndpoint, endpoint+strconv.Itoa(port)),
+		trainHandler:   trainHandler,
 		metricsHandler: metricsHandler,
 		msgManager:     msgManager,
 		serviceName:    "TrainService",
 	}
 
 	// 初始化故障转移管理器
-	service.failoverMgr = NewFailoverManager(service, comp)
+	service.failoverMgr = NewFailoverManager(taskMgr, trainHandler, comp)
 
 	// 启动MQ消费者（如果MQ组件可用）
 	if comp.GetMQ() != nil {
 		// 启动一个goroutine来异步启动MQ消费者
 		go func() {
 			// 这里使用一个示例队列名，实际应该根据你的需求定义
-			consumer, err := mq.RegisterTrainTaskConsumer(types.TrainQueueName, comp.GetMQ(), service)
+			consumer, err := mq.RegisterTrainTaskConsumer(types.TrainQueueName,
+				comp.GetMQ(), service, mqutil.RoutingKeyJobManagerTraining)
 			if err != nil {
 				zap.S().Errorf("Failed to start MQ consumer for train tasks: %v", err)
 			} else {
@@ -78,49 +83,34 @@ func NewTrainService(comp components.PlatformComponents,
 		}()
 	}
 
-	// 启动一个goroutine来执行故障转移逻辑
-	// todo 下一个pr进行服务拆分 完善panic处理
-	go func() {
-		// 等待服务完全启动，改为基于Redis连接健康检查的等待机制
-		ctx := context.Background()
-		// 使用公共的Redis等待函数
-		err := redis.WaitForRedis(ctx,
-			service.failoverMgr.FailoverManager.RedisClient, 30*time.Second, 1*time.Second)
-		if err != nil {
-			zap.S().Warnf("Failed to wait for Redis connection to be ready for failover: %v", err)
-			return
-		}
+	// 等待服务完全启动，改为基于Redis连接健康检查的等待机制
+	ctx := context.Background()
+	zap.S().Debugf("redis client is %v", comp.GetRedis())
+	runFlag, err := redis.RequireFailover(ctx,
+		comp.GetRedis(), redis.TrainFailoverLockKey, 10*time.Minute)
+	if err != nil {
+		zap.S().Errorf("Failed to require failover: %v", err)
+		return nil, err
+	}
 
-		// 获取分布式锁
-		lockKey := "train_service_failover_lock"
-		locked, err := service.failoverMgr.AcquireLock(ctx, lockKey, 10*time.Minute) // 10分钟过期时间
-		if err != nil {
-			zap.S().Errorf("Failed to acquire failover lock: %v", err)
-			return
-		}
-
-		if !locked {
-			zap.S().Info("Another instance is handling failover, skipping")
-			return
-		}
-
+	if runFlag {
 		// 执行同步非终态任务的逻辑
 		err = service.failoverMgr.SyncNonTerminalJobs(ctx)
 		if err != nil {
 			zap.S().Errorf("Failed to sync non-terminal jobs: %v", err)
-			return
+			return nil, err
 		}
+	}
 
-		zap.S().Info("Successfully completed failover process")
-	}()
+	zap.S().Info("Successfully completed failover process")
 
 	return service, nil
 }
 
-// HandleTrainTaskMessage 实现TrainTaskMsgHandler接口，处理MQ消息
-func (s *TrainService) HandleTrainTaskMessage(ctx context.Context, msg []byte) error {
+// HandleJobManagerMessage 实现TaskMsgHandler接口，处理MQ消息
+func (s *TrainService) HandleJobManagerMessage(ctx context.Context, msg []byte) error {
 	// 委托给msgManager处理具体逻辑
-	return s.msgManager.HandleTrainTaskMessage(ctx, msg)
+	return s.msgManager.HandleJobManagerMessage(ctx, msg)
 }
 
 // Stop 停止服务，包括停止MQ消费者
@@ -153,7 +143,7 @@ func (s *TrainService) GetFineTuneTask(
 	ctx context.Context,
 	req *pb.QueryTaskRequest,
 ) (*pb.GetTaskDetailResponse, error) {
-	return s.trainHandler.GetTaskDetail(ctx, req, common.JobTypeFinetunes)
+	return s.trainHandler.GetTaskDetail(ctx, req, api.JobTypeFinetunes)
 }
 
 // GetTrainTask 获取训练任务详情
@@ -178,7 +168,7 @@ func (s *TrainService) GetTrainTask(
 	ctx context.Context,
 	req *pb.QueryTaskRequest,
 ) (*pb.GetTaskDetailResponse, error) {
-	return s.trainHandler.GetTaskDetail(ctx, req, common.JobTypeTrainings)
+	return s.trainHandler.GetTaskDetail(ctx, req, api.JobTypeTrainings)
 }
 
 // ListFineTuneTasks 获取微调任务列表
@@ -202,7 +192,7 @@ func (s *TrainService) ListFineTuneTasks(
 	ctx context.Context,
 	req *pb.ListTasksRequest,
 ) (*pb.ListTasksResponse, error) {
-	return s.trainHandler.ListTasks(ctx, req, common.JobTypeFinetunes)
+	return s.trainHandler.ListTasks(ctx, req, api.JobTypeFinetunes)
 }
 
 // ListTrainTasks 获取训练任务列表
@@ -226,7 +216,7 @@ func (s *TrainService) ListTrainTasks(
 	ctx context.Context,
 	req *pb.ListTasksRequest,
 ) (*pb.ListTasksResponse, error) {
-	return s.trainHandler.ListTasks(ctx, req, common.JobTypeTrainings)
+	return s.trainHandler.ListTasks(ctx, req, api.JobTypeTrainings)
 }
 
 // CreateFineTuneTask 创建微调任务
@@ -250,7 +240,7 @@ func (s *TrainService) CreateFineTuneTask(
 	ctx context.Context,
 	req *pb.CreateFinetunesTaskRequest,
 ) (*commonpb.SuccessResponse, error) {
-	return s.trainHandler.CreateFineTuneTask(ctx, req, common.JobTypeFinetunes)
+	return s.trainHandler.CreateFineTuneTask(ctx, req, api.JobTypeFinetunes)
 }
 
 // CreateTrainTask 创建训练任务
@@ -274,7 +264,7 @@ func (s *TrainService) CreateTrainTask(
 	ctx context.Context,
 	req *pb.CreateTrainingsTaskRequest,
 ) (*commonpb.SuccessResponse, error) {
-	return s.trainHandler.CreateTrainTask(ctx, req, common.JobTypeTrainings)
+	return s.trainHandler.CreateTrainTask(ctx, req, api.JobTypeTrainings)
 }
 
 // CancelFineTuneTask 取消微调任务
@@ -300,7 +290,7 @@ func (s *TrainService) CancelFineTuneTask(
 	ctx context.Context,
 	req *pb.QueryTaskRequest,
 ) (*commonpb.SuccessResponse, error) {
-	return s.trainHandler.CancelTask(ctx, req, common.JobTypeFinetunes)
+	return s.trainHandler.CancelTask(ctx, req, api.JobTypeFinetunes)
 }
 
 // CancelTrainTask 取消训练任务
@@ -327,7 +317,7 @@ func (s *TrainService) CancelTrainTask(
 	req *pb.QueryTaskRequest,
 ) (*commonpb.SuccessResponse, error) {
 	// 返回成功响应
-	return s.trainHandler.CancelTask(ctx, req, common.JobTypeTrainings)
+	return s.trainHandler.CancelTask(ctx, req, api.JobTypeTrainings)
 }
 
 // DeleteFineTuneTask 删除微调任务
@@ -353,7 +343,7 @@ func (s *TrainService) DeleteFineTuneTask(
 	ctx context.Context,
 	req *pb.QueryTaskRequest,
 ) (*commonpb.SuccessResponse, error) {
-	return s.trainHandler.DeleteTask(ctx, req, common.JobTypeFinetunes)
+	return s.trainHandler.DeleteTask(ctx, req, api.JobTypeFinetunes)
 }
 
 // DeleteTrainTask 删除训练任务
@@ -380,7 +370,7 @@ func (s *TrainService) DeleteTrainTask(
 	req *pb.QueryTaskRequest,
 ) (*commonpb.SuccessResponse, error) {
 	// 返回成功响应
-	return s.trainHandler.DeleteTask(ctx, req, common.JobTypeTrainings)
+	return s.trainHandler.DeleteTask(ctx, req, api.JobTypeTrainings)
 }
 
 // BatchCancelFineTuneTask 批量取消微调任务
@@ -406,7 +396,7 @@ func (s *TrainService) BatchCancelFineTuneTask(
 	ctx context.Context,
 	req *pb.BatchCancelDeleteRequest,
 ) (*pb.BatchCancelDeleteResponse, error) {
-	return s.trainHandler.BatchCancelTask(ctx, req, common.JobTypeFinetunes)
+	return s.trainHandler.BatchCancelTask(ctx, req, api.JobTypeFinetunes)
 }
 
 // BatchCancelTrainTask 批量取消训练任务
@@ -432,7 +422,7 @@ func (s *TrainService) BatchCancelTrainTask(
 	ctx context.Context,
 	req *pb.BatchCancelDeleteRequest,
 ) (*pb.BatchCancelDeleteResponse, error) {
-	return s.trainHandler.BatchCancelTask(ctx, req, common.JobTypeTrainings)
+	return s.trainHandler.BatchCancelTask(ctx, req, api.JobTypeTrainings)
 }
 
 // AttachToServer binds the TrainService to the given gRPC server.

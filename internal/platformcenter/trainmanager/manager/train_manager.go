@@ -8,7 +8,7 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/common"
+	api2 "gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/repo"
 
@@ -86,7 +86,7 @@ func (m *TrainTaskManager) BatchGetTrainDetailLite(
 // ListTasks 根据条件获取任务列表的通用方法
 func (m *TrainTaskManager) ListTasks(
 	ctx context.Context,
-	params *common.TrainServiceQueryParams,
+	params *api2.TrainServiceQueryParams,
 ) ([]*entity.TrainDetailEntity, int64, error) {
 	tasks, count, err := m.trainRepo.List(ctx, m.db, params)
 	if err != nil {
@@ -230,7 +230,7 @@ func (m *TrainTaskManager) GetTrainMetrics(
 	limit int32,
 ) (*[]entity.TrainMetricsDetailEntity, error) {
 	// 构造查询参数
-	params := common.TrainMetricsQueryParams{
+	params := api2.TrainMetricsQueryParams{
 		TrainID: trainID,
 		Count:   int64(limit),
 	}
@@ -268,7 +268,7 @@ func (m *TrainTaskManager) GetTrainMetricsByStep(
 	maxStepFloat := float32(maxStep)
 
 	// 构造查询参数
-	params := common.TrainMetricsQueryParams{
+	params := api2.TrainMetricsQueryParams{
 		TrainID: trainID,
 		MinStep: &minStepFloat,
 		MaxStep: &maxStepFloat,
