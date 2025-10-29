@@ -13,6 +13,7 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/iamclient"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/repo"
@@ -213,6 +214,12 @@ func (dm *datasetManager) ListDatasets(
 
 // convertDatasetToDatasetListItem converts an api.Dataset to a DatasetListItem
 func convertDatasetToDatasetListItem(dataset *api.Dataset) DatasetListItem {
+	// Convert tags from JSON to map
+	tags := make(map[string]string)
+	if len(dataset.Tags) > 0 {
+		_ = json.Unmarshal(dataset.Tags, &tags)
+	}
+
 	item := DatasetListItem{
 		ID:               dataset.ID,
 		Name:             dataset.Name,
@@ -230,6 +237,9 @@ func convertDatasetToDatasetListItem(dataset *api.Dataset) DatasetListItem {
 		AvailableAt:      getTimeString(dataset.AvailableAt),
 		Available:        dataset.AvailableAt != nil,
 		Ownership:        types.OwnerTypeStringMap[dataset.OwnerType],
+		SourceName:       dataset.SourceName,
+		Description:      util.DerefString(dataset.Description),
+		Tags:             tags,
 	}
 
 	return item
@@ -533,16 +543,12 @@ func (dm *datasetManager) listDatasetsInAssetCenter(
 	// Get organization ID for this project (fake implementation for now)
 	orgID := iamclient.GetOrganizationIDForProject(ctx, filter.ProjectID)
 
-	// Create params for asset center
-	assetParams := &api.DatasetFilter{
-		OwnerID:         filter.OwnerID,
-		ProjectID:       filter.ProjectID,
-		VisibleProjects: []types.UUID{filter.ProjectID}, // Only this project
-		ScopeType:       types.OwnerTypePlatform,        // 资产中心，需要展示平台共享+组织共享+项目共享，类似工作台的平台级别的展示，只是项目和组织范围不同
-	}
-
+	// 基于项目id和组织id，更新filter字段
+	assetParams := filter
+	assetParams.ScopeType = types.OwnerTypePlatform              // 资产中心，需要展示平台共享+组织共享+项目共享，类似工作台的平台级别的展示，只是项目和组织范围不同
+	assetParams.VisibleProjects = []types.UUID{filter.ProjectID} // Only this project
 	if !orgID.IsEmpty() {
-		assetParams.VisibleOrgs = []types.UUID{orgID}
+		filter.VisibleOrgs = []types.UUID{orgID}
 	}
 
 	// Check which tab is selected
@@ -850,12 +856,14 @@ func (dm *datasetManager) ListBriefDatasetsWithVersions(
 	log.Debugf("ListBriefDatasetsWithVersions called with tabType: %v, category: %v", tabType, category)
 
 	// Build filter parameters similar to listDatasetsInAssetCenter
+	available := true
 	filter := &api.DatasetFilter{
 		OwnerID:         header.User.Id,
 		ProjectID:       types.MustParseUUID(header.Context.ProjectId),
 		VisibleProjects: []types.UUID{types.MustParseUUID(header.Context.ProjectId)},
 		ScopeType:       types.OwnerTypePlatform, // Asset center mode
 		TabTypeFilter:   api.TabTypeFilter(tabType),
+		Available:       &available, // 选择数据集使用，只筛选available的数据集
 	}
 
 	// Get organization ID for this project

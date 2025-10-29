@@ -119,6 +119,9 @@ func (s *DatasetManagerService) ListDatasets(
 			UpdatedAt:        item.UpdatedAt,
 			AvailableAt:      item.AvailableAt,
 			Available:        item.Available,
+			SourceName:       item.SourceName,
+			Description:      item.Description,
+			Tags:             item.Tags,
 		}
 	}
 

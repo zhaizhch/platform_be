@@ -249,13 +249,13 @@ func convertDatasetResultToProto(result *business.DatasetDetailResult, includeVe
 			CreatedAt:      result.Dataset.CreatedAt.Format(time.RFC3339),
 			UpdatedAt:      result.Dataset.UpdatedAt.Format(time.RFC3339),
 			Ownership:      convertOwnerTypeToProto(result.Dataset.OwnerType),
+			SourceName:     result.Dataset.SourceName,
 		},
-		SourceName: result.Dataset.SourceName,
 	}
 
 	// Add description if it exists
 	if result.Dataset.Description != nil {
-		response.Description = *result.Dataset.Description
+		response.DatasetItem.Description = *result.Dataset.Description
 	}
 
 	// Add available at if it exists
@@ -273,7 +273,7 @@ func convertDatasetResultToProto(result *business.DatasetDetailResult, includeVe
 				err,
 			)
 		}
-		response.Tags = tags
+		response.DatasetItem.Tags = tags
 	}
 
 	// Add versions if requested and available

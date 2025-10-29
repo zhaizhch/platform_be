@@ -122,19 +122,19 @@ class TestDatasetManager:
         
         # 验证返回的数据结构
         for dataset_item in list_res_body.dataset_items:
-            assert dataset_item.id is not None
-            assert dataset_item.name is not None
-            assert dataset_item.project_id is not None
-            assert dataset_item.organization_id is not None
-            assert dataset_item.category is not None
-            assert dataset_item.format is not None
-            assert dataset_item.purpose is not None
+            assert hasattr(dataset_item, 'id') and dataset_item.id is not None
+            assert hasattr(dataset_item, 'name') and dataset_item.name is not None
+            assert hasattr(dataset_item, 'project_id') and dataset_item.project_id is not None
+            assert hasattr(dataset_item, 'organization_id') and dataset_item.organization_id is not None
+            assert hasattr(dataset_item, 'category') and dataset_item.category is not None
+            assert hasattr(dataset_item, 'format') and dataset_item.format is not None
+            assert hasattr(dataset_item, 'purpose') and  dataset_item.purpose is not None
             # 验证每个数据集都有版本信息
             assert len(dataset_item.version_items) > 0
             for version_item in dataset_item.version_items:
-                assert version_item.id is not None
-                assert version_item.name is not None
-                assert version_item.status is not None
+                assert hasattr(version_item, 'id') and version_item.id is not None
+                assert hasattr(version_item, 'name') and version_item.name is not None
+                assert hasattr(version_item, 'status') and version_item.status is not None
                 
         print(f"验证简化版数据集及版本列表结构成功: {list_res_body}")
 
@@ -145,6 +145,14 @@ class TestDatasetManager:
         # 验证列出成功
         assert list_status_share == 200
         print(f"列出共享tab简化版数据集及版本成功")
+
+        # 测试列出简化版数据集及版本 - 不指定category
+        list_status_share, _, list_res_body_share = client.get("/api/v2/datasetsBrief?tab_type=1", 
+                                                            headers=headers)
+        
+        # 验证列出成功
+        assert list_status_share == 200
+        print(f"列出不指定category简化版数据集及版本成功")
 
         # 使用MANUAL_UPLOAD方式添加新版本
         add_version_request = {
@@ -194,6 +202,15 @@ class TestDatasetManager:
         assert get_status == 200
         assert get_res_body.dataset_item.id == dataset_id
         assert get_res_body.dataset_item.name == "TestDataset"
+        # 验证新增字段
+        # assert isinstance(get_res_body.dataset_item.tags, dict)  # Original line causing error
+        # Check if tags is a namespace object with expected attributes
+        assert hasattr(get_res_body.dataset_item.tags, 'environment')
+        assert hasattr(get_res_body.dataset_item.tags, 'project')
+        assert get_res_body.dataset_item.tags.environment == "test"
+        assert get_res_body.dataset_item.tags.project == "dataset_test"
+        assert get_res_body.dataset_item.source_name == "test_source"
+        assert get_res_body.dataset_item.description == "This is a test dataset"
         print(f"获取数据集成功: {get_res_body}")
 
         # 测试获取不存在的数据集
@@ -333,8 +350,8 @@ class TestDatasetManager:
         # 验证获取成功并且信息已更新
         assert get_status == 200
         assert get_res_body.dataset_item.name == "UpdatedTestDataset"
-        assert get_res_body.description == "This is an updated test dataset"
-        assert get_res_body.tags.environment == "test"
+        assert get_res_body.dataset_item.description == "This is an updated test dataset"
+        assert get_res_body.dataset_item.tags.environment == "test"
         print(f"验证更新后的数据集信息成功: {get_res_body}")
 
         # 测试更新不存在的数据集
@@ -559,7 +576,6 @@ class TestDatasetManager:
         assert len(list_res_body.dataset_items) > 0
         print(f"列出数据集成功，总共 {list_res_body.paging.total} 个数据集")
         print(f"列出数据集成功: {list_res_body}")
-
 
         # 测试统计数据集
         count_headers = {
