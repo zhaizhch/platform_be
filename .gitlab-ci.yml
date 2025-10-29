@@ -7,15 +7,9 @@ variables:
   
 fvt-job:
   stage: fvt
-  image: hub.bjuci.io/common/golang-builder:v1.25.0
+  image: hub.bjuci.io/common/golang-builder:v1.25.1
   tags:
     - docker
-  before_script:
-    - python3 -m venv venv
-    - source venv/bin/activate
-    - pip config set global.index-url https://pypi.tuna.tsinghua.edu.cn/simple
-    - pip config set global.trusted-host pypi.tuna.tsinghua.edu.cn
-    - python3 -m pip install -r requirements.txt
   script:
     - make citest
     - echo "FVT test completed successfully"
