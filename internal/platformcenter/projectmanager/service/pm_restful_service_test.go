@@ -787,6 +787,19 @@ func (s *RestSvcTestSuite) TestGetOrgUnits() {
 		if test.expectErrCode == nil {
 			s.Equal(test.expectResultNum, gotReply.Page.Total)
 		}
+		if gotReply != nil && gotReply.OrgUnitType == apicommon.Project {
+			for _, orgUnit := range gotReply.OrgUnitList {
+				if orgUnit.Id == s.origProjectIDs[0].String() ||
+					orgUnit.Id == s.origProjectIDs[1].String() {
+					s.Equal(s.origOrgIDs[0].String(), orgUnit.ParentId)
+					s.Equal("组织1", orgUnit.ParentName)
+
+				} else {
+					s.Equal(s.origOrgIDs[1].String(), orgUnit.ParentId)
+					s.Equal("组织2", orgUnit.ParentName)
+				}
+			}
+		}
 	}
 }
 

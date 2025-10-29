@@ -39,15 +39,25 @@ func (dbm *pmDBModel) queryUserLocatedEntities(
 
 	// when need do the query with roles or return roles, need to query with the relation and role tables
 	if returnRoles || len(queryParam.UserAsRoles) > 0 {
-		baseTx = baseTx.Joins(`LEFT JOIN user_peer_relations up ON up.peer_type=? AND up.peer_id = `+config.tableName+`.id AND up.user_id = ? AND up.deleted_at IS NULL`,
-			config.peerType, userID).
+		baseTx = baseTx.Joins("INNER JOIN user_peer_relations up ON up.peer_type=? AND up.peer_id = "+config.tableName+
+			".id AND up.user_id = ? AND up.deleted_at IS NULL",
+			config.peerType, userID)
+		if !queryParam.OrgUnitID.IsEmpty() {
+			baseTx = baseTx.Where("up.peer_id = ?", queryParam.OrgUnitID)
+		}
+
+		baseTx = baseTx.
 			Joins(`INNER JOIN user_relation_roles ur ON ur.user_peer_relation_id = up.id AND ur.deleted_at IS NULL`)
 		if len(queryParam.UserAsRoles) > 0 {
 			baseTx = baseTx.Where("ur.role_id IN (?)", queryParam.UserAsRoles)
 		}
 	} else {
-		baseTx = baseTx.Where(config.tableName+".id IN (SELECT peer_id FROM user_peer_relations WHERE user_id = ? AND peer_type = ? AND deleted_at IS NULL)",
+		baseTx = baseTx.Joins("INNER JOIN user_peer_relations up ON up.peer_id = "+config.tableName+
+			".id AND up.user_id = ? AND up.peer_type = ? AND up.deleted_at IS NULL",
 			userID, config.peerType)
+		if !queryParam.OrgUnitID.IsEmpty() {
+			baseTx = baseTx.Where("up.peer_id = ?", queryParam.OrgUnitID)
+		}
 	}
 
 	if len(queryParam.Parents) > 0 {

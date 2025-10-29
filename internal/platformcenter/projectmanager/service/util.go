@@ -70,6 +70,7 @@ func ConvertProjectInfoList(projList []*api.ProjectInfo) []*pb.OrgUnitInfo {
 			Status:      proj.Status,
 			CreatedAt:   proj.CreatedAt.Format(time.RFC3339),
 			Description: proj.Description,
+			ParentId:    proj.OrganizationID.String(),
 		}
 	}
 	return result
@@ -168,8 +169,6 @@ func BuildUserQueueInfo(userQueues []*api.UserQueue) []*pb.UserQueueInfo {
 		if slices.Contains(userQueue.RoleIDs, apicommon.RoleIDMap[apicommon.QueuePrivilegedUser]) {
 			userQueueInfo.IsPrivilegedUser = true
 		}
-
-		// TODO - lxj add quota data after confirming how to show the computing quota
 
 		result[index] = userQueueInfo
 	}
@@ -287,6 +286,23 @@ func fillUserInfo(orgProjList []*pb.UserOrganizationProjectList, userInfo map[in
 		}
 	}
 	return
+}
+
+func getAndFillProjectParentName(db *gorm.DB, orgUnits []*pb.OrgUnitInfo) {
+	parentIDs := make([]*internalapi.OrgUnit, 0, len(orgUnits))
+	for _, orgUnit := range orgUnits {
+		parentIDs = append(parentIDs, &internalapi.OrgUnit{
+			Type: apicommon.Organization,
+			ID:   types.MustParseUUID(orgUnit.ParentId),
+		})
+	}
+	resultMap, _, _ := internalapi.GetOrgUnitsWithIDs(db, parentIDs, false)
+	for _, orgUnit := range orgUnits {
+		parentOrgUnit := resultMap[orgUnit.ParentId]
+		if parentOrgUnit != nil {
+			orgUnit.ParentName = parentOrgUnit.Name
+		}
+	}
 }
 
 type permissionItemInternal struct {

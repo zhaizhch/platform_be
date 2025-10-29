@@ -67,7 +67,7 @@ func UnaryServerInterceptor(db *gorm.DB) grpc.UnaryServerInterceptor {
 		projectID := headerCtx.GetProjectId()
 
 		if organizationID != "" || projectID != "" {
-			organizationName, projectName, rpcErr := orgProjHandlerFunc(loggerWithTrace, projectID, organizationID)
+			projectName, organizationName, rpcErr := orgProjHandlerFunc(loggerWithTrace, projectID, organizationID)
 			if rpcErr != nil {
 				loggerWithTrace.Errorf(
 					"failed to get and check organizatinonID and / or projectID in the context: %v",

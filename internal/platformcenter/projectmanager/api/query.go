@@ -65,4 +65,5 @@ type UserInOrgUnitQuery struct {
 	types.Paging
 	UserAsRoles []int64
 	Parents     []types.UUID
+	OrgUnitID   types.UUID
 }

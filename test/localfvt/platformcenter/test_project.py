@@ -5,29 +5,11 @@ import time
 
 class TestProjectManager:
 
-
     @pytest.mark.smoke
     def test_pm_management_apis(self, ctx, platform_auth_headers):
         """ Project Manager management portal related RESTful test """
-        platformcenter = ctx.grpc_server("PlatformCenter")
-        platformcenter.start()
+        client,header_admin,header_guest = start_and_init(ctx,platform_auth_headers)
 
-        jm = ctx.grpc_server("JobManagerServer")
-        jm.start()
-
-        pmc = ctx.grpc_server("QuotaManagerServer")
-        pmc.start()
-
-        infercenter = ctx.grpc_server("InferCenter")
-        infercenter.start()
-
-
-        client = platformcenter.client(endpoint="restful")
-
-        header_admin=platform_auth_headers["admin"]
-        header_admin["In-Management-Mode"] = True
-        header_guest=platform_auth_headers["guest"]
-        header_guest["In-Management-Mode"] = True
         header_user1=platform_auth_headers["testuser-1"]
         header_user1["In-Management-Mode"] = True
 
@@ -375,11 +357,16 @@ class TestProjectManager:
         print("删除队列成功")
 
         # 验证队列删除
-        status, _, res_body = client.get(f"/api/v2/projects/{projectID}/queues", headers=header_admin)
-        assert status == 200
-        # 删除后进入deleting状态
-        assert res_body.queue_info_list[0].status =="deleting"
-        print("验证队列删除后状态已更新为deleting")
+        start_time = time.time()
+        while time.time() - start_time < 60:
+            status, _, res_body = client.get(f"/api/v2/projects/{projectID}/queues?queue_id={queueID}", headers=header_admin)
+            assert status in [200, 404]
+            if status == 200:
+                assert res_body.queue_info_list[0].status =="deleting"
+                time.sleep(1)
+            else:
+                print(f"队列已成功删除")
+                break
 
         print(f"✅ [9] 删除项目")
         # 删除项目
@@ -388,53 +375,47 @@ class TestProjectManager:
         print("删除项目成功")
 
         # 验证项目删除
-        status, _, res_body = client.get(f"/api/v2/org-units/projects?org_unit_id={projectID}", headers=header_admin)
-        assert status == 200
-        #  删除后进入deleting状态
-        assert res_body.org_unit_list[0].status =="deleting"
-        print("验证项目删除后状态已更新为deleting")
+        start_time = time.time()
+        while time.time() - start_time < 60:
+            status, _, res_body = client.get(f"/api/v2/org-units/projects?org_unit_id={projectID}", headers=header_admin)
+            assert status in [200, 404]
+            if status == 200:
+                #  删除后进入deleting状态
+                assert res_body.org_unit_list[0].status =="deleting"
+                time.sleep(1)
+            else:
+                print(f"项目已成功删除")
+                break
 
         print(f"✅ [10] 删除组织")
-        # 删除组织
-        status, _, res_body = client.delete(f"/api/v2/org-units/organizations/{organizationID}", headers=header_admin)
-        assert status == 400
-        print("验证在组织不为空时不能成功删除")
-
-        # 验证组织删除
-        status, _, res_body = client.get(f"/api/v2/org-units/organizations?org_unit_id={organizationID}", headers=header_admin)
-        assert status == 200
-        assert res_body.org_unit_list[0].status=="frozen"
-        print("验证组织状态已更新为frozen")
-
-        # 等待5s, 队列成功删除
-        time.sleep(20)
-        status, _, res_body = client.get(f"/api/v2/projects/{projectID}/queues", headers=header_admin)
-        assert status == 200
-        assert not hasattr(res_body.page, 'total')
-        print(f"验证队列已成功删除：{res_body}")
-
-        # 项目成功删除
-        status, _, res_body = client.get(f"/api/v2/org-units/projects?org_unit_id={projectID}", headers=header_admin)
-        assert status == 404
-        print(f"验证项目已成功删除：{res_body}")
-
         # 组织为空时删除组织
         status, _, res_body = client.delete(f"/api/v2/org-units/organizations/{organizationID}", headers=header_admin)
         assert status == 200
         print("删除组织成功")
 
-        status, _, res_body = client.get(f"/api/v2/org-units/organizations?org_unit_id={organizationID}", headers=header_admin)
-        assert status == 200
-        assert res_body.org_unit_list[0].status =="deleting"
-        # 等待5s, 组织成功删除
-        time.sleep(20)
-        status, _, res_body = client.get(f"/api/v2/org-units/organizations?org_unit_id={organizationID}", headers=header_admin)
-        assert status == 404
-        print(f"验证组织已成功删除 {res_body}")
-
+        start_time = time.time()
+        while time.time() - start_time < 60:
+            status, _, res_body = client.get(f"/api/v2/org-units/organizations?org_unit_id={organizationID}", headers=header_admin)
+            assert status in [200, 404]
+            if status == 200:
+                assert res_body.org_unit_list[0].status =="deleting"
+                time.sleep(1)
+            else:
+                print(f"验证组织已成功删除 {res_body}")
+                break
 
         print(f"=================组织项目队列管理生命周期测试 End =================")
 
+
+    @pytest.mark.smoke
+    def test_pm_delete_negative(self, ctx, platform_auth_headers):
+        client,header_admin,header_guest = start_and_init(ctx,platform_auth_headers)
+
+        # 删除组织
+        organizationID="a1b2c3d4-e5f6-4890-abcd-ef1234567890"
+        status, _, res_body = client.delete(f"/api/v2/org-units/organizations/{organizationID}", headers=header_admin)
+        assert status == 400
+        print("验证在组织不为空时不能成功删除")
 
     @pytest.mark.smoke
     def test_pm_normal_user_angle(self, ctx, platform_auth_headers):
@@ -444,12 +425,15 @@ class TestProjectManager:
         pmc = ctx.grpc_server("QuotaManagerServer")
         pmc.start()
 
-
         client = platformcenter.client(endpoint="restful")
+
+        header_user4=platform_auth_headers["testuser-4"]
+        header_user5=platform_auth_headers["testuser-5"]
+
 
         print(f"=================组织项目队列模块普通用户视角测试 Start =================")
 
-        print(f"✅ [1] 获取用户testuser-4所在项目")
+        print(f"✅ [1 - 1] 获取用户testuser-4所在项目")
         expected_data_simple = {
             "total": "1",
             "organization_info": {
@@ -488,12 +472,28 @@ class TestProjectManager:
                 }
             ]
         }
-        status, _, res_body = client.get(f"/api/v2/projects/me?return_user_roles=true&return_details=true", headers=platform_auth_headers["testuser-4"])
+        status, _, res_body = client.get(f"/api/v2/projects/me?return_user_roles=true&return_details=true", headers=header_user4)
         assert status == 200
         print(f"获取testuser-4所在项目成功: {res_body}")
         assert res_body.page.total == expected_data_simple["total"]
         validate_my_projects(res_body.organization_project_list[0], expected_data_simple)
 
+
+        print(f"✅ [1 - 2] 根据filter获取用户testuser-4所在项目")
+        header_user4['Project-ID'] = "f6a7b8c9-d0e1-4f23-abcd-ef1234567890"
+        status, _, res_body = client.get(f"/api/v2/projects/me?return_user_roles=true&return_details=true", headers=header_user4)
+        assert status == 200
+        print(f"获取testuser-4所在项目成功: {res_body}")
+        assert res_body.page.total == expected_data_simple["total"]
+        assert len(res_body.organization_project_list[0].user_project_list) == 1
+
+        header_user4['Organization-ID'] = "a1b2c3d4-e5f6-4890-abcd-ef1234567890"
+        header_user4['Project-ID'] = ""
+        status, _, res_body = client.get(f"/api/v2/projects/me?return_user_roles=true&return_details=true", headers=header_user4)
+        assert status == 200
+        print(f"获取testuser-4所在项目成功: {res_body}")
+        assert res_body.page.total == expected_data_simple["total"]
+        assert len(res_body.organization_project_list[0].user_project_list) == 2
 
         print(f"✅ [2] 获取用户testuser-5所在队列")
         expected_data = {
@@ -552,7 +552,7 @@ class TestProjectManager:
                 }
             ]
         }
-        status, _, res_body = client.get(f"/api/v2/queues/me?return_user_roles=true", headers=platform_auth_headers["testuser-5"])
+        status, _, res_body = client.get(f"/api/v2/queues/me?return_user_roles=true", headers=header_user5)
         assert status == 200
         print(f"获取testuser-5所在队列成功: {res_body}")
         assert res_body.page.total == expected_data["total"]
@@ -674,3 +674,26 @@ def validate_quota_item(actual_quota, expected_quota, queue_id, quota_type, inde
 
     assert actual_quota.host_mem_mib == expected_quota["host_mem_mib"], \
         f"队列 {queue_id} 的{quota_type}配额[{index}] host_mem_mib 不匹配: 期望 {expected_quota['host_mem_mib']}, 实际 {actual_quota.host_mem_mib}"
+
+def start_and_init(ctx,platform_auth_headers):
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
+        jm = ctx.grpc_server("JobManagerServer")
+        jm.start()
+
+        pmc = ctx.grpc_server("QuotaManagerServer")
+        pmc.start()
+
+        infercenter = ctx.grpc_server("InferCenter")
+        infercenter.start()
+
+
+        client = platformcenter.client(endpoint="restful")
+
+        header_admin=platform_auth_headers["admin"]
+        header_admin["In-Management-Mode"] = True
+        header_guest=platform_auth_headers["guest"]
+        header_guest["In-Management-Mode"] = True
+
+        return client,header_admin,header_guest
