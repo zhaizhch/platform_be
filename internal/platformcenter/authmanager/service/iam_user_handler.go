@@ -50,6 +50,7 @@ func (iams *iamService) CheckUserPass(username, password string) (*iamapi.User, 
 func (iams *iamService) GetUserDetail(userID int64) (*iamapi.UserDetailResponse, error) {
 	queryParam := &iamapi.UserQuery{
 		Userids: []int64{userID},
+		Paging:  &types.Paging{},
 	}
 	users, _, err := iams.IAMDB.GetUserList(iams.DB, queryParam)
 	if err != nil {
