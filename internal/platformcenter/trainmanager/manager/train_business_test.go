@@ -5,8 +5,9 @@ import (
 	"testing"
 	"time"
 
+	"gitlab.bjuci.io/platform-be/internal/common/check"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/common"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/trainmanager"
@@ -45,7 +46,7 @@ func TestTrainTaskManager_BuildListTasksParams(t *testing.T) {
 	req.JobStatus = []string{"1", "2", "3"}
 
 	userID := int64(100)
-	jobType := common.JobTypeFinetunes
+	jobType := api.JobTypeFinetunes
 	projectList := []types.UUID{types.NewUUID()}
 
 	params := BuildListTasksParams(req, userID, jobType, projectList)
@@ -95,7 +96,7 @@ func TestTrainTaskManager_BuildListTasksParams_EmptyProjectList(t *testing.T) {
 	req.Header.Context.ProjectId = "550e8400-e29b-41d4-a716-446655440000"
 
 	userID := int64(100)
-	jobType := common.JobTypeFinetunes
+	jobType := api.JobTypeFinetunes
 	var projectList []types.UUID // 空项目列表
 
 	params := BuildListTasksParams(req, userID, jobType, projectList)
@@ -103,33 +104,6 @@ func TestTrainTaskManager_BuildListTasksParams_EmptyProjectList(t *testing.T) {
 	// 验证项目列表使用了BaseQueryParams中的ProjectID
 	expectedProjectList := []types.UUID{params.BaseQueryParams.ProjectID}
 	assert.Equal(t, expectedProjectList, params.ProjectList)
-}
-
-func TestTrainTaskManager_CheckCancelPermission(t *testing.T) {
-	mockTrainRepo := new(MockTrainServiceRepo)
-	mockMetricsRepo := new(MockMetricsServiceRepo)
-
-	manager := &TrainTaskManager{
-		trainRepo:   mockTrainRepo,
-		metricsRepo: mockMetricsRepo,
-	}
-	_ = manager // Suppress unused variable warning
-
-	// 测试具有取消权限的情况
-	permissionsWithCancel := []string{"view", "cancel_task", "edit"}
-	assert.True(t, CheckCancelPermission(permissionsWithCancel))
-
-	// 测试具有管理员权限的情况
-	permissionsWithAdmin := []string{"view", "admin", "edit"}
-	assert.True(t, CheckCancelPermission(permissionsWithAdmin))
-
-	// 测试没有相关权限的情况
-	permissionsWithoutCancel := []string{"view", "edit"}
-	assert.False(t, CheckCancelPermission(permissionsWithoutCancel))
-
-	// 测试空权限列表
-	emptyPermissions := make([]string, 0)
-	assert.False(t, CheckCancelPermission(emptyPermissions))
 }
 
 func TestTrainTaskManager_IsTaskInFinalState(t *testing.T) {
@@ -143,16 +117,16 @@ func TestTrainTaskManager_IsTaskInFinalState(t *testing.T) {
 	_ = manager // Suppress unused variable warning
 
 	// 测试终态
-	assert.True(t, IsTaskInFinalState(int32(types.Succeed)))
-	assert.True(t, IsTaskInFinalState(int32(types.Failed)))
-	assert.True(t, IsTaskInFinalState(int32(types.Cancelled)))
+	assert.True(t, check.IsFinalState(int32(types.Succeed)))
+	assert.True(t, check.IsFinalState(int32(types.Failed)))
+	assert.True(t, check.IsFinalState(int32(types.Cancelled)))
 
 	// 测试非终态
-	assert.False(t, IsTaskInFinalState(int32(types.Init)))
-	assert.False(t, IsTaskInFinalState(int32(types.Pending)))
-	assert.False(t, IsTaskInFinalState(int32(types.Running)))
-	assert.False(t, IsTaskInFinalState(int32(types.Starting)))
-	assert.False(t, IsTaskInFinalState(int32(types.Canceling)))
+	assert.False(t, check.IsFinalState(int32(types.Init)))
+	assert.False(t, check.IsFinalState(int32(types.Pending)))
+	assert.False(t, check.IsFinalState(int32(types.Running)))
+	assert.False(t, check.IsFinalState(int32(types.Starting)))
+	assert.False(t, check.IsFinalState(int32(types.Canceling)))
 }
 
 func TestTrainTaskManager_PrepareTasksForCancel(t *testing.T) {

@@ -8,11 +8,121 @@ import (
 	"strings"
 
 	"gitlab.bjuci.io/platform-be/internal/common/check"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/common"
+	"gitlab.bjuci.io/platform-be/internal/common/offlinejob"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api"
+	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/trainmanager"
 
 	v1 "github.com/kubeflow/training-operator/pkg/apis/kubeflow.org/v1"
 )
+
+// CheckFineTuneParameters check fine tune parameters
+func CheckFineTuneParameters(fineTuneTask *pb.CreateFinetunesTaskRequest) error {
+	// 1 验证fine tune type
+	if err := checkFineTuneType(fineTuneTask.GetFineTuneType()); err != nil {
+		return err
+	}
+	// 2 验证fine tune name
+	if err := offlinejob.CheckJobName(fineTuneTask.GetName()); err != nil {
+		return err
+	}
+
+	// 3 验证model
+	if err := offlinejob.CheckResourceList([]*pbcommon.ResourceIdentifier{fineTuneTask.Model}); err != nil {
+		return errors.New("invalid model resource" + err.Error())
+	}
+
+	// 4 验证dataset
+	if err := checkDataset(fineTuneTask.TrainDatasets); err != nil {
+		return errors.New("invalid training datasets")
+	}
+
+	// 5 验证runtime_config
+	if err := checkRunTimeForFineTune(fineTuneTask.RuntimeConfig); err != nil {
+		return err
+	}
+
+	// 6 验证distribution_mode
+	if err := checkDistributionMode(fineTuneTask.DistributionMode); err != nil {
+		return err
+	}
+
+	// 7 验证fine tune parameter strategy
+	if err := checkFineTuneParameterStrategy(fineTuneTask.FineTuneParameterStrategy); err != nil {
+		return err
+	}
+
+	// 8 验证hyper parameters
+	if err := checkHyperParameters(fineTuneTask.HyperParameters, fineTuneTask.FineTuneParameterStrategy); err != nil {
+		return err
+	}
+
+	// 9 验证job type
+	if err := checkJobType(fineTuneTask.JobType); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+// CheckTrainParameters check train parameters
+func CheckTrainParameters(trainTask *pb.CreateTrainingsTaskRequest) error {
+	// 1 验证 job type
+	if err := checkJobType(trainTask.JobType); err != nil {
+		return err
+	}
+
+	// 2 验证 name
+	if err := offlinejob.CheckJobName(trainTask.GetName()); err != nil {
+		return err
+	}
+
+	// 3 验证 image
+	if err := offlinejob.CheckResourceList([]*pbcommon.ResourceIdentifier{trainTask.Image}); err != nil {
+		return errors.New("invalid image resource" + err.Error())
+	}
+
+	// 4 验证train_code
+	if err := checkTrainCode(trainTask.TrainCode); err != nil {
+		return errors.New("invalid train code")
+	}
+
+	// 5 验证model
+	if err := offlinejob.CheckResourceList(trainTask.Model); err != nil {
+		return errors.New("invalid model resource" + err.Error())
+	}
+
+	// 6 验证dataset
+	if err := checkDataset(trainTask.TrainDatasets); err != nil {
+		return errors.New("invalid training datasets")
+	}
+
+	// 7 验证runtime_config
+	if err := checkRunTimeForTrain(trainTask.RuntimeConfig); err != nil {
+		return errors.New("invalid runtime config" + err.Error())
+	}
+
+	// 8 验证framework
+	if err := checkFramework(trainTask.TrainFramework); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func checkTrainCode(trainCode *pbcommon.TrainCodeConfig) error {
+	if trainCode == nil {
+		return errors.New("train code is empty")
+	}
+	if trainCode.GetCodeAddress() == "" {
+		return errors.New("train code address is empty")
+	}
+	if trainCode.GetLaunchCmd() == "" {
+		return errors.New("train code rev is empty")
+	}
+
+	return nil
+}
 
 // checkFineTuneType validates fine tune type parameters
 func checkFineTuneType(fineTuneType string) error {
@@ -20,21 +130,8 @@ func checkFineTuneType(fineTuneType string) error {
 		return errors.New("invalid finetune type")
 	}
 
-	if !slices.Contains(common.FineTuneTypeList, fineTuneType) {
-		return errors.New("invalid finetune type")
-	}
-
-	return nil
-}
-
-// checkFineTuneName validates fine tune name
-func checkFineTuneName(name string) error {
-	if err := check.IsString(name); err != nil {
-		return errors.New("invalid Name")
-	}
-
-	if err := check.IsTrainName(name); err != nil {
-		return errors.New("invalid Name")
+	if !slices.Contains(api.FineTuneTypeList, fineTuneType) {
+		return errors.New("invalid train job type")
 	}
 
 	return nil
@@ -46,7 +143,7 @@ func checkFineTuneParameterStrategy(strategy string) error {
 		return errors.New("invalid finetune parameter strategy")
 	}
 
-	if !slices.Contains(common.FineTuneParameterStrategyList, strategy) {
+	if !slices.Contains(api.FineTuneParameterStrategyList, strategy) {
 		return errors.New("invalid finetune parameter strategy")
 	}
 
@@ -59,7 +156,7 @@ func checkJobType(jobType string) error {
 		return errors.New("invalid train job type")
 	}
 
-	if !slices.Contains([]string{string(common.JobTypeTrainings), string(common.JobTypeFinetunes)}, jobType) {
+	if jobType != string(api.JobTypeTrainings) && jobType != string(api.JobTypeFinetunes) {
 		return errors.New("invalid train job type")
 	}
 
@@ -72,53 +169,8 @@ func checkDistributionMode(mode string) error {
 		return errors.New("invalid distribution mode")
 	}
 
-	if !slices.Contains(common.FineTuneDistributeList, mode) {
+	if !slices.Contains(api.FineTuneDistributeList, mode) {
 		return errors.New("invalid distribution mode")
-	}
-
-	return nil
-}
-
-// CheckFineTuneParameters check fine tune parameters
-func CheckFineTuneParameters(fineTuneTask *pb.CreateFinetunesTaskRequest) error {
-	if err := checkJobType(fineTuneTask.JobType); err != nil {
-		return err
-	}
-
-	if fineTuneTask.JobType != string(common.JobTypeFinetunes) {
-		return errors.New("invalid train job type")
-	}
-
-	if err := checkFineTuneType(fineTuneTask.FineTuneType); err != nil {
-		return err
-	}
-
-	if err := checkFineTuneName(fineTuneTask.Name); err != nil {
-		return err
-	}
-
-	if err := checkFineTuneParameterStrategy(fineTuneTask.FineTuneParameterStrategy); err != nil {
-		return err
-	}
-
-	if err := checkImage(fineTuneTask.Model); err != nil {
-		return err
-	}
-
-	if err := checkDataset(fineTuneTask.TrainDatasets); err != nil {
-		return err
-	}
-
-	if err := checkRunTimeForFineTune(fineTuneTask.RuntimeConfig); err != nil {
-		return err
-	}
-
-	if err := checkDistributionMode(fineTuneTask.DistributionMode); err != nil {
-		return err
-	}
-
-	if err := checkHyperParameters(fineTuneTask.HyperParameters, fineTuneTask.FineTuneParameterStrategy); err != nil {
-		return err
 	}
 
 	return nil
@@ -126,6 +178,10 @@ func CheckFineTuneParameters(fineTuneTask *pb.CreateFinetunesTaskRequest) error 
 
 // checkDataset validates dataset parameters
 func checkDataset(datasets *pb.TrainDataset) error {
+	if datasets == nil {
+		return errors.New("training datasets is required")
+	}
+
 	if len(datasets.GetDatasets()) == 0 || datasets.GetValSize() < 0 {
 		return errors.New("invalid training datasets: empty datasets or negative valSize")
 	}
@@ -148,7 +204,7 @@ func checkRunTimeForFineTune(rt *pb.TrainingRuntimeConfig) error {
 		return errors.New("runtime config is empty")
 	}
 
-	if rt.Strategy == "" || !slices.Contains(common.DeployStrategyList, rt.Strategy) {
+	if rt.Strategy == "" || !slices.Contains(api.DeployStrategyList, rt.Strategy) {
 		return errors.New("invalid strategy")
 	}
 
@@ -157,6 +213,31 @@ func checkRunTimeForFineTune(rt *pb.TrainingRuntimeConfig) error {
 			"invalid rt count : %d ",
 			rt.GetResourceGroups()[string(v1.PyTorchJobReplicaTypeWorker)].GetReplica(),
 		)
+	}
+
+	return nil
+}
+
+// checkRunTimeForTrain validates runtime parameters
+func checkRunTimeForTrain(rt *pb.TrainingRuntimeConfig) error {
+	if rt == nil {
+		return errors.New("runtime config is empty")
+	}
+
+	if rt.QueueId == "" {
+		return errors.New("queue id is empty")
+	}
+
+	if rt.GetPriority() == "" {
+		return errors.New("invalid priority")
+	}
+
+	if rt.Strategy != "" && !slices.Contains(api.DeployStrategyList, rt.Strategy) {
+		return errors.New(" invalid strategy")
+	}
+
+	if rt.GetResourceGroups() == nil {
+		return errors.New("invalid resource groups")
 	}
 
 	return nil
@@ -275,7 +356,7 @@ func checkOptimizationMethod(method string) error {
 	}
 
 	// 当不为空时
-	if !slices.Contains(common.OptimizationMethodList, method) {
+	if !slices.Contains(api.OptimizationMethodList, method) {
 		return fmt.Errorf("[train-api-server] invalid OptimizationMethod param %v, not allowed", method)
 	}
 
@@ -288,7 +369,7 @@ func checkHyperParameters(hp *pb.HyperParameters, parameterStrategy string) erro
 	}
 
 	// 只有lora才去检查
-	if parameterStrategy == common.FineTuneParameterStrategyList[1] {
+	if parameterStrategy == api.FineTuneParameterStrategyList[1] {
 		if loraCheckErr := checkLoraParameters(hp.LoraParams); loraCheckErr != nil {
 			return loraCheckErr
 		}
@@ -307,73 +388,13 @@ func checkHyperParameters(hp *pb.HyperParameters, parameterStrategy string) erro
 	return nil
 }
 
-// CheckTrainParameters check train parameters
-func CheckTrainParameters(trainTask *pb.CreateTrainingsTaskRequest) error {
-	if err := checkJobType(trainTask.JobType); err != nil {
-		return err
-	}
-
-	if trainTask.JobType != string(common.JobTypeTrainings) {
-		return errors.New("invalid train job type")
-	}
-
-	if err := check.IsString(trainTask.Name); err != nil {
-		return errors.New("invalid Name")
-	}
-
-	if err := check.IsTrainName(trainTask.Name); err != nil {
-		return errors.New("invalid Name")
-	}
-
-	if err := checkFramework(trainTask.TrainFramework); err != nil {
-		return err
-	}
-
-	if err := checkImage(trainTask.Image); err != nil {
-		return err
-	}
-
-	for _, m := range trainTask.Model {
-		if err := checkImage(m); err != nil {
-			return err
-		}
-	}
-
-	return nil
-}
-
-// checkImage validates image parameters
-func checkImage(resource *pb.ResourceIdentifier) error {
-	if resource == nil {
-		return errors.New("image is empty")
-	}
-
-	if err := check.IsString(resource.GetName()); err != nil {
-		return errors.New("invalid image name")
-	}
-
-	if err := check.IsString(resource.GetRev()); err != nil {
-		return errors.New("invalid image rev")
-	}
-
-	if resource.GetId() == "" {
-		return errors.New("invalid image id")
-	}
-
-	if err := check.IsString(resource.GetId()); err != nil {
-		return errors.New("invalid image id")
-	}
-
-	return nil
-}
-
 // checkFramework validates framework parameters
 func checkFramework(framework string) error {
 	if framework == "" {
 		return errors.New("framework is empty")
 	}
 
-	if !slices.Contains(common.TrainFrameworkList, framework) {
+	if !slices.Contains(api.TrainFrameworkList, framework) {
 		return fmt.Errorf("[train-api-server] invalid framework param %v, not allowed", framework)
 	}
 
@@ -383,20 +404,20 @@ func checkFramework(framework string) error {
 // checkListParams validates list parameters
 func checkListParams(param *pb.ListTasksRequest, jobType string) error {
 	if param.GetFineTuneParameterStrategy() != "" &&
-		!slices.Contains(common.FineTuneParameterStrategyList, param.GetFineTuneParameterStrategy()) {
+		!slices.Contains(api.FineTuneParameterStrategyList, param.GetFineTuneParameterStrategy()) {
 		return fmt.Errorf("[train-api-server] invalid FineTuneParameterStrategy param %v, not allowed",
 			param.GetFineTuneParameterStrategy())
 	}
 
 	if param.GetTrainFramework() != "" &&
-		!slices.Contains(common.TrainFrameworkList, param.GetTrainFramework()) {
+		!slices.Contains(api.TrainFrameworkList, param.GetTrainFramework()) {
 		return fmt.Errorf("[train-api-server] invalid TrainFrameWork param %v, not allowed",
 			param.GetTrainFramework())
 	}
 
-	if jobType == string(common.JobTypeFinetunes) {
+	if jobType == string(api.JobTypeFinetunes) {
 		if param.GetFineTuneType() != "" &&
-			!slices.Contains(common.FineTuneTypeList, param.GetFineTuneType()) {
+			!slices.Contains(api.FineTuneTypeList, param.GetFineTuneType()) {
 			return fmt.Errorf("[train-api-server] invalid FineTuneType param %v, not allowed",
 				param.GetFineTuneType())
 		}

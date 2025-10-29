@@ -183,7 +183,7 @@ func buildModelResultVolumeAndMount(
 		return nil, nil, fmt.Errorf("root is empty")
 	}
 
-	protocolName, _, _, err := util.ParsePVCUri(batchJob.RunResult.ModelRevision.StoragePath)
+	protocolName, _, _, err := util.ParsePVCUri(batchJob.RunResult.ModelRevisions[0].StoragePath)
 	if err != nil {
 		zap.S().Error("[Batch Job] Failed to parse pvcUri", zap.Error(err))
 		return nil, nil, fmt.Errorf("failed to parse pvcUri: %w", err)
@@ -206,13 +206,13 @@ func buildModelResultVolumeAndMount(
 
 		modelStorageVolumeMount = corev1.VolumeMount{
 			Name:      types.ModelResultVolumeName,
-			MountPath: types.ModelResultWorkspacePath + batchJob.RunResult.ModelRevision.SourceName,
+			MountPath: types.ModelResultWorkspacePath + batchJob.RunResult.ModelRevisions[0].SourceName,
 		}
 	} else {
 		modelStorageVolume, modelStorageVolumeMount, err = buildStorageVolumeAndMount(
 			types.ModelResultVolumeName,
-			types.ModelResultWorkspacePath+batchJob.RunResult.ModelRevision.SourceName,
-			batchJob.RunResult.ModelRevision.StoragePath+"/"+batchJob.RunResult.Location,
+			types.ModelResultWorkspacePath+batchJob.RunResult.ModelRevisions[0].SourceName,
+			batchJob.RunResult.ModelRevisions[0].StoragePath+"/"+batchJob.RunResult.Location,
 			false, // model results are writable
 		)
 		if err != nil {
@@ -345,7 +345,7 @@ func buildEnv(
 	// DL_WORK_DIR -- the path which contains the user code
 	jobContainer.Env = append(jobContainer.Env, corev1.EnvVar{
 		Name:  "DL_WORK_DIR",
-		Value: types.ModelResultWorkspacePath + trainDetail.RunResult.ModelRevision.SourceName,
+		Value: types.ModelResultWorkspacePath + trainDetail.RunResult.ModelRevisions[0].SourceName,
 	})
 
 	return nil

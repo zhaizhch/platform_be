@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 
+	"gitlab.bjuci.io/platform-be/internal/common/check"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
@@ -39,7 +40,7 @@ func (s *DatasetManagerService) HandlePreprocessJobMessage(ctx context.Context, 
 	}
 
 	// 检查预处理任务状态是否已经是终态
-	if IsFinalState(preprocessJob.Status) {
+	if check.IsFinalState(int32(preprocessJob.Status)) {
 		log.Infof(
 			"Preprocess job %s is already in final state %d, skipping update",
 			jobID.String(),
@@ -64,7 +65,7 @@ func (s *DatasetManagerService) HandlePreprocessJobMessage(ctx context.Context, 
 	}
 
 	// Handle preprocessing job status update for the associated version
-	if IsFinalState(preprocessJob.Status) {
+	if check.IsFinalState(int32(preprocessJob.Status)) {
 		// Get the associated version
 		version, err := s.versionManager.GetVersion(ctx, preprocessJob.DatasetID, preprocessJob.TargetVersionID)
 		if err != nil {
@@ -93,14 +94,6 @@ func (s *DatasetManagerService) HandlePreprocessJobMessage(ctx context.Context, 
 		jobID.String(), preprocessJob.Status, message.Status)
 
 	return nil
-}
-
-// IsFinalState 检查预处理任务状态是否为终态
-// 终态包括: Succeeded(7), Failed(8), Canceled(6)
-func IsFinalState(status types.State) bool {
-	return status == types.Succeed ||
-		status == types.Failed ||
-		status == types.Cancelled
 }
 
 // IsVersionInFinalOrDeletingState checks if a version is in final state or deleting state

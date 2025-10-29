@@ -9,15 +9,15 @@ import (
 	"go.uber.org/zap"
 )
 
-// TrainTaskMsgHandler 消息处理器接口
-type TrainTaskMsgHandler interface {
-	HandleTrainTaskMessage(ctx context.Context, msg []byte) error
+// TaskMsgHandler 消息处理器接口
+type TaskMsgHandler interface {
+	HandleJobManagerMessage(ctx context.Context, msg []byte) error
 }
 
 // Consumer MQ消费者管理器
 type Consumer struct {
 	mqClient  mq.PlatformMQ
-	handler   TrainTaskMsgHandler
+	handler   TaskMsgHandler
 	queueName string
 	ctx       context.Context
 	cancel    context.CancelFunc
@@ -25,7 +25,7 @@ type Consumer struct {
 }
 
 // NewConsumer 创建MQ消费者
-func NewConsumer(mqClient mq.PlatformMQ, handler TrainTaskMsgHandler, queueName string) *Consumer {
+func NewConsumer(mqClient mq.PlatformMQ, handler TaskMsgHandler, queueName string, topic string) *Consumer {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Consumer{
 		mqClient:  mqClient,
@@ -33,7 +33,7 @@ func NewConsumer(mqClient mq.PlatformMQ, handler TrainTaskMsgHandler, queueName 
 		queueName: queueName,
 		ctx:       ctx,
 		cancel:    cancel,
-		topic:     mq.RoutingKeyJobManagerTraining,
+		topic:     topic,
 	}
 }
 
@@ -53,16 +53,17 @@ func (c *Consumer) Stop() error {
 // messageHandler 内部消息处理函数
 func (c *Consumer) messageHandler(msg []byte) error {
 	// 调用注入的handler处理消息
-	return c.handler.HandleTrainTaskMessage(c.ctx, msg)
+	return c.handler.HandleJobManagerMessage(c.ctx, msg)
 }
 
 // RegisterTrainTaskConsumer 注册TrainTask消费者
 func RegisterTrainTaskConsumer(
 	queueName string,
 	mqClient mq.PlatformMQ,
-	handler TrainTaskMsgHandler,
+	handler TaskMsgHandler,
+	topic string,
 ) (*Consumer, error) {
-	consumer := NewConsumer(mqClient, handler, queueName)
+	consumer := NewConsumer(mqClient, handler, queueName, topic)
 	err := consumer.Start()
 	if err != nil {
 		return nil, err

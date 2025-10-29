@@ -8,7 +8,7 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/common"
+	api2 "gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
 
 	"go.uber.org/zap"
@@ -308,7 +308,7 @@ func (r *TrainServiceRepo) BatchGetLite(
 func (r *TrainServiceRepo) List(
 	ctx context.Context,
 	tx *gorm.DB,
-	param *common.TrainServiceQueryParams,
+	param *api2.TrainServiceQueryParams,
 ) ([]*entity.TrainDetailEntity, int64, error) {
 	var tasks []*entity.TrainDetailEntity
 	var total int64
@@ -355,7 +355,7 @@ func (r *TrainServiceRepo) List(
 func (r *TrainServiceRepo) Count(
 	ctx context.Context,
 	tx *gorm.DB,
-	param *common.TrainServiceQueryParams,
+	param *api2.TrainServiceQueryParams,
 ) (int64, error) {
 	var count int64
 
@@ -372,7 +372,7 @@ func (r *TrainServiceRepo) Count(
 }
 
 // applyFilters 应用查询过滤条件
-func (r *TrainServiceRepo) applyFilters(query *gorm.DB, param *common.TrainServiceQueryParams) *gorm.DB {
+func (r *TrainServiceRepo) applyFilters(query *gorm.DB, param *api2.TrainServiceQueryParams) *gorm.DB {
 	// 只有当ProjectList不为空时才应用project_id过滤条件
 	if param.ProjectList != nil && len(param.ProjectList) > 0 {
 		query = query.Where("project_id IN ?", param.ProjectList)

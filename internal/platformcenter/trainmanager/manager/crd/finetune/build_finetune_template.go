@@ -6,7 +6,7 @@ import (
 	"fmt"
 
 	"gitlab.bjuci.io/platform-be/internal/common/config"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/common"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/trainutils"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/trainmanager"
@@ -43,7 +43,7 @@ func buildMasterReplicaSpec(job *kubeflowv1.PyTorchJob, req *pb.CreateFinetunesT
 		return fmt.Errorf("failed to set Master resources: %w", err)
 	}
 
-	if req.RuntimeConfig.Strategy == common.DeployStrategyList[1] {
+	if req.RuntimeConfig.Strategy == api.DeployStrategyList[1] {
 		if err := buildAffinity(&job.Spec.PyTorchReplicaSpecs["Master"].Template.Spec.Affinity, trainDetail); err != nil {
 			zap.S().Errorf("[Kubeflow Template] Failed to set Master affinity: %v", err)
 			return fmt.Errorf("failed to set Master affinity: %w", err)
@@ -84,7 +84,7 @@ func buildWorkerReplicaSpec(job *kubeflowv1.PyTorchJob, req *pb.CreateFinetunesT
 		return fmt.Errorf("failed to set Worker resources: %w", err)
 	}
 
-	if req.RuntimeConfig.Strategy == common.DeployStrategyList[1] {
+	if req.RuntimeConfig.Strategy == api.DeployStrategyList[1] {
 		if err := buildAffinity(&job.Spec.PyTorchReplicaSpecs["Worker"].Template.Spec.Affinity, trainDetail); err != nil {
 			zap.S().Errorf("[Kubeflow Template] Failed to set Master affinity: %v", err)
 			return fmt.Errorf("failed to set Master affinity: %w", err)

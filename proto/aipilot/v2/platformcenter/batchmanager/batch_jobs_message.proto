@@ -10,6 +10,7 @@ import "google/protobuf/struct.proto";
 import "aipilot/v2/common/header.proto";
 import "aipilot/v2/common/paging.proto";
 import "aipilot/v2/common/quota_meta.proto";
+import "aipilot/v2/common/train.proto";
 
 
 // CreateBatchJobRequest 创建批处理任务请求
@@ -26,17 +27,14 @@ message CreateBatchJobRequest {
   // 任务类型, 当前支持类型: infer_offline (离线推理)
   string job_type = 13 [(validate.rules).string = {min_len: 1, max_len: 100}];
 
-  // 路径配置
-  PathConfig path_config = 14;
-
   // 训练作业所使用的训练和测试数据集配置
-  repeated ResourceIdentifier datasets_config = 15;
+  repeated aipilot.v2.common.ResourceIdentifier datasets_config = 15;
 
   // 训练作业所使用的各类模型 （基础模型 奖励模型 策略模型 参考模型 价值模型）
-  repeated ResourceIdentifier model_config = 16;
+  repeated aipilot.v2.common.ResourceIdentifier model_config = 16;
 
   // 训练作业所使用的镜像配置
-  ResourceIdentifier image_config = 17;
+  aipilot.v2.common.ResourceIdentifier image_config = 17;
 
   // 运行时相关 脚本/命令/环境变量
   RuntimeConfig runtime_config = 18 [(validate.rules).message = {required: true}];
@@ -48,16 +46,7 @@ message CreateBatchJobRequest {
   bool is_expert_mode = 20;
 
   // 训练代码配置
-  TrainCodeConfig train_code_config = 21;
-}
-
-// PathConfig 路径配置
-message PathConfig {
-  // 输入数据目录位置
-  string input_path = 1 [(validate.rules).string = {min_len: 1, max_len: 511}];
-
-  // 输出数据目录位置
-  string output_path = 2 [(validate.rules).string = {min_len: 1, max_len: 511}];
+  aipilot.v2.common.TrainCodeConfig train_code_config = 21;
 }
 
 // BatchJobDetailResponse 批处理任务详情响应
@@ -101,17 +90,14 @@ message BatchJobDetailResponse {
   // 任务类型, 当前支持类型: infer_offline (离线推理)
   string job_type = 13;
 
-  // 路径配置
-  PathConfig path_config = 14;
-
   // 训练作业所使用的训练和测试数据集配置
-  repeated ResourceIdentifier datasets_config = 15;
+  repeated aipilot.v2.common.ResourceIdentifier datasets_config = 15;
 
   // 训练作业所使用的各类模型
-  repeated ResourceIdentifier model_config = 16;
+  repeated aipilot.v2.common.ResourceIdentifier model_config = 16;
 
   // 训练作业所使用的镜像配置
-  ResourceIdentifier image_config = 17;
+  aipilot.v2.common.ResourceIdentifier image_config = 17;
 
   // 运行时信息
   RuntimeConfig runtime_config = 18;
@@ -277,28 +263,4 @@ message RuntimeConfig {
 
   // 优先级
   string priority = 3 [ (validate.rules).string = {in : [ "high", "medium", "low" ]} ]; // 优先级，表示任务的优先级
-}
-
-// ResourceIdentifier 资源标识符
-message ResourceIdentifier {
-  // 资源的唯一标识符,必填
-  string id = 1 [(validate.rules).string = {uuid: true}];
-
-  // 项目空间名,可选
-  string name = 2 [(validate.rules).string = {max_len: 255}];
-
-  // 资源的版本,可选 必须为数字
-  string rev = 3 [(validate.rules).string = {max_len: 127}];
-}
-
-// TrainCodeConfig 训练作业所使用的训练脚本和命令
-message TrainCodeConfig {
-  // 训练代码的标识符
-  string code_address = 1;
-
-  // 启动命令
-  string launch_cmd = 2;
-
-  // 其他自定义参数,以map形式存储
-  google.protobuf.Struct extra_params = 3;
 }

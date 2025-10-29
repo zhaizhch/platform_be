@@ -5,7 +5,6 @@ import (
 	"context"
 	"database/sql/driver"
 	"encoding/json"
-	"fmt"
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/components"
@@ -293,21 +292,4 @@ type FailoverManager struct {
 	RedisClient *redis.Client
 	Service     interface{}
 	Components  components.PlatformComponents
-}
-
-// AcquireLock 获取分布式锁
-func (fm *FailoverManager) AcquireLock(ctx context.Context,
-	lockKey string,
-	expiry time.Duration,
-) (bool, error) {
-	// 检查redisClient是否为nil
-	if fm.RedisClient == nil {
-		return false, fmt.Errorf("redis client is not initialized")
-	}
-	// 使用Redis的SET命令获取锁，带有NX（不存在时设置）和EX（过期时间）选项
-	result := fm.RedisClient.SetNX(ctx, lockKey, "locked", expiry)
-	if result.Err() != nil {
-		return false, result.Err()
-	}
-	return result.Val(), nil
 }

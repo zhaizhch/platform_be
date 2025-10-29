@@ -3,82 +3,52 @@ package service
 
 import (
 	"context"
-	"fmt"
-	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/components"
+	"gitlab.bjuci.io/platform-be/internal/common/offlinejob"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/data"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/entity"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/infra/external"
-	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/manager"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/manager/handler"
 	pbjob "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
-
-	"go.uber.org/zap"
 )
 
-// FailoverManager 处理批处理服务的故障转移逻辑
-type FailoverManager struct {
-	*api.FailoverManager
-	service *BatchService
+// BatchJob 适配器，实现offlinejob.Job接口
+type BatchJob struct {
+	*entity.BatchJobsEntity
 }
 
-// NewFailoverManager 创建一个新的故障转移管理器
-func NewFailoverManager(service *BatchService, comp components.PlatformComponents) *FailoverManager {
-	return &FailoverManager{
-		FailoverManager: &api.FailoverManager{
-			RedisClient: comp.GetRedis(),
-			Service:     service,
-			Components:  comp,
-		},
-		service: service,
-	}
+// GetID 获取任务ID
+func (b *BatchJob) GetID() types.UUID {
+	return b.JobID
 }
 
-// AcquireLock 获取分布式锁
-func (fm *FailoverManager) AcquireLock(ctx context.Context,
-	lockKey string,
-	expiry time.Duration,
-) (bool, error) {
-	return fm.FailoverManager.AcquireLock(ctx, lockKey, expiry)
+// GetStatus 获取任务状态
+func (b *BatchJob) GetStatus() int32 {
+	return b.Status
 }
 
-// SyncNonTerminalJobs 同步非终态任务状态
-func (fm *FailoverManager) SyncNonTerminalJobs(ctx context.Context) error {
-	// 1. 获取所有非终态任务
-	nonTerminalJobs, err := fm.listNonTerminalJobs(ctx)
-	if err != nil {
-		zap.S().Errorf("Failed to list non-terminal jobs: %v", err)
-		return err
-	}
-
-	// 2. 通过jobManager获取这些任务的当前状态
-	if len(nonTerminalJobs) > 0 {
-		err = fm.updateJobStatuses(ctx, nonTerminalJobs)
-		if err != nil {
-			zap.S().Errorf("Failed to update job statuses: %v", err)
-			return err
-		}
-	}
-
-	zap.S().Infof("Successfully synced %d non-terminal jobs", len(nonTerminalJobs))
-	return nil
+// SetStatus 设置任务状态
+func (b *BatchJob) SetStatus(status int32) {
+	b.Status = status
 }
 
-// listNonTerminalJobs 列出所有非终态任务
-func (fm *FailoverManager) listNonTerminalJobs(ctx context.Context) ([]types.UUID, error) {
-	// 调用manager接口获取所有非终态任务
-	// 终态任务包括: Succeed(7), Failed(8), Cancelled(6) 需要排除这些状态的任务
-	// 使用BaseQueryParams中的States字段进行状态过滤
-	params := &data.BatchJobListQueryParams{
+// batchJobLister 适配器，实现offlinejob.JobLister接口
+type batchJobLister struct {
+	batchJobsManager manager.BatchJobsManagerInterface
+}
+
+// NewQueryParams 创建查询参数
+func (b *batchJobLister) NewQueryParams() interface{} {
+	return &data.BatchJobListQueryParams{
 		BaseQueryParams: data.BaseQueryParams{
 			Paging: types.Paging{
 				Page:     1,
-				PageSize: api.NonTerminalJobsPageSize, // 一次性获取所有任务，后续可以考虑分页处理
+				PageSize: api.NonTerminalJobsPageSize,
 			},
-			States: []int{ // 指定需要查询的状态列表（排除终态）
+			States: []int{
 				int(types.Init),       // 0
 				int(types.Pending),    // 1
 				int(types.Starting),   // 2
@@ -88,125 +58,106 @@ func (fm *FailoverManager) listNonTerminalJobs(ctx context.Context) ([]types.UUI
 			},
 		},
 	}
+}
 
-	// 通过manager接口查询非终态任务
-	list, _, err := fm.service.batchHandler.GetBatchJobsManager().ListBatchJobs(ctx, params)
+// ListJobs 查询任务列表
+func (b *batchJobLister) ListJobs(ctx context.Context, params interface{}) ([]offlinejob.Job, int64, error) {
+	list, total, err := b.batchJobsManager.ListBatchJobs(ctx, params.(*data.BatchJobListQueryParams))
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 
-	// 提取任务ID列表
-	jobIDs := make([]types.UUID, len(list))
+	jobs := make([]offlinejob.Job, len(list))
 	for i, task := range list {
-		jobIDs[i] = task.JobID
+		jobs[i] = &BatchJob{task}
 	}
-
-	return jobIDs, nil
+	return jobs, total, nil
 }
 
-// updateJobStatuses 更新任务状态
-func (fm *FailoverManager) updateJobStatuses(ctx context.Context, jobIDs []types.UUID) error {
-	// 分页处理大量任务
-	pageSize := api.JobSyncPageSize
-	for i := 0; i < len(jobIDs); i += pageSize {
-		end := i + pageSize
-		if end > len(jobIDs) {
-			end = len(jobIDs)
-		}
-
-		page := jobIDs[i:end]
-		err := fm.syncJobPage(ctx, page)
-		if err != nil {
-			return err
-		}
-	}
-	return nil
+// batchJobUpdater 适配器，实现offlinejob.JobUpdater接口
+type batchJobUpdater struct {
+	batchJobsManager manager.BatchJobsManagerInterface
 }
 
-// syncJobPage 同步一页任务
-func (fm *FailoverManager) syncJobPage(ctx context.Context, jobIDs []types.UUID) error {
-	// 调用jobManager的ListJobs接口获取任务状态
-	resp, err := fm.ListJobsFromJobManager(ctx, jobIDs)
-	if err != nil {
-		zap.S().Errorf("Failed to list jobs from jobmanager: %v", err)
-		return err
-	}
-
-	// 批量获取任务lite详情
-	tasks, err := fm.service.batchHandler.GetBatchJobsManager().BatchGetJobsLite(ctx, jobIDs)
-	if err != nil {
-		zap.S().Errorf("Failed to get batch job detail for jobs: %v", err)
-		return err
-	}
-	if len(tasks) != len(jobIDs) {
-		zap.S().Warnf("Number of tasks returned by ListJobsFromJobManager does not match number of jobIDs")
-		return fmt.Errorf("number of tasks returned by ListJobsFromJobManager does not match number of jobIDs")
-	}
-	// 将tasks 转换成 map[string]*entity.BatchJobsEntity
-	// key为任务ID字符串，value为任务实体
-	taskMap := make(map[string]*entity.BatchJobsEntity, len(jobIDs))
-	for _, task := range tasks {
-		taskMap[task.JobID.String()] = task
-	}
-
-	// 更新本地任务状态
-	for _, job := range resp.GetJobs() {
-		batchJobID, err := types.ParseUUID(job.GetMetadata().GetId())
-		if err != nil {
-			zap.S().Errorf("Failed to parse batch job ID %s: %v", job.GetMetadata().GetId(), err)
-			continue
-		}
-		task := taskMap[batchJobID.String()]
-		// 如果状态不同，则更新
-		if task.Status < int32(job.GetStatus().GetState()) {
-			zap.S().Infof("Updating batch job %s status from %d to %d",
-				batchJobID.String(), task.Status, job.GetStatus().GetState())
-			task.Status = int32(job.GetStatus().GetState())
-		}
-	}
-
-	// 批量更新任务
-	_, err = fm.service.batchHandler.GetBatchJobsManager().BatchUpdateBatchJobs(ctx, tasks, 0)
-	if err != nil {
-		zap.S().Errorf("Failed to update batch jobs: %v", err)
-		return err
-	}
-
-	return nil
-}
-
-// ListJobsFromJobManager 调用jobManager获取任务列表
-func (fm *FailoverManager) ListJobsFromJobManager(ctx context.Context,
+// BatchGetJobsLite 批量获取任务简要信息
+func (b *batchJobUpdater) BatchGetJobsLite(ctx context.Context,
 	jobIDs []types.UUID,
-) (*pbjob.ListJobsResponse, error) {
-	// 构造请求头
-	// todo 附带token
-	header := &pbcommon.Header{
-		Context: &pbcommon.Context{
-			ProjectId:        "",
-			OrganizationId:   "",
-			InManagementMode: false,
-		},
-	}
-
-	paging := &pbcommon.PagingRequest{
-		Page:     1,
-		PageSize: util.SafeIntToInt32(len(jobIDs)),
-	}
-
-	// 通过 BatchService 的 batchHandler 获取 jmClient
-	jmClient := fm.service.batchHandler.GetJobManagerClient()
-	if jmClient == nil {
-		zap.S().Errorf("JobManager client is not available in batchHandler")
-		return nil, fmt.Errorf("JobManager client is not available in batchHandler")
-	}
-
-	// 调用jobManager的ListJobs接口
-	resp, err := external.ListJobs(ctx, header, paging, jobIDs, jmClient)
+) (map[string]offlinejob.Job, error) {
+	tasks, err := b.batchJobsManager.BatchGetJobsLite(ctx, jobIDs)
 	if err != nil {
-		zap.S().Errorf("Failed to list jobs from jobmanager: %v", err)
 		return nil, err
 	}
 
-	return resp, nil
+	taskMap := make(map[string]offlinejob.Job, len(tasks))
+	for _, task := range tasks {
+		taskMap[task.JobID.String()] = &BatchJob{task}
+	}
+	return taskMap, nil
+}
+
+// BatchUpdateStatus 批量更新任务状态
+func (b *batchJobUpdater) BatchUpdateStatus(ctx context.Context, jobs map[string]offlinejob.Job) ([]string, error) {
+	// 将map转换为切片
+	tasks := make([]*entity.BatchJobsEntity, 0, len(jobs))
+	for _, job := range jobs {
+		tasks = append(tasks, job.(*BatchJob).BatchJobsEntity)
+	}
+
+	updatedTasks, err := b.batchJobsManager.BatchUpdateBatchJobs(ctx, tasks, 0)
+	if err != nil {
+		return nil, err
+	}
+	return updatedTasks, nil
+}
+
+// batchJobManagerClient 适配器，实现offlinejob.JobManagerClientGetter接口
+type batchJobManagerClient struct {
+	batchHandler *handler.BatchHandler
+}
+
+// GetJobManagerClient 获取JobManager客户端
+func (b *batchJobManagerClient) GetJobManagerClient() pbjob.JobManagerServiceClient {
+	return b.batchHandler.GetJobManagerClient()
+}
+
+// FailoverManager 处理批处理服务的故障转移逻辑
+type FailoverManager struct {
+	*offlinejob.GenericFailoverService
+	batchJobsManager manager.BatchJobsManagerInterface
+	batchHandler     *handler.BatchHandler
+	jobLister        *batchJobLister
+	jobUpdater       *batchJobUpdater
+	jobManagerClient *batchJobManagerClient
+}
+
+// NewFailoverManager 创建一个新的故障转移管理器
+func NewFailoverManager(
+	batchJobsManager manager.BatchJobsManagerInterface,
+	batchHandler *handler.BatchHandler,
+	comp components.PlatformComponents,
+) *FailoverManager {
+	failoverManager := &api.FailoverManager{
+		RedisClient: comp.GetRedis(),
+		Components:  comp,
+	}
+
+	genericService := offlinejob.NewGenericFailoverService(failoverManager)
+
+	jobLister := &batchJobLister{batchJobsManager: batchJobsManager}
+	jobUpdater := &batchJobUpdater{batchJobsManager: batchJobsManager}
+	jobManagerClient := &batchJobManagerClient{batchHandler: batchHandler}
+
+	return &FailoverManager{
+		GenericFailoverService: genericService,
+		batchJobsManager:       batchJobsManager,
+		batchHandler:           batchHandler,
+		jobLister:              jobLister,
+		jobUpdater:             jobUpdater,
+		jobManagerClient:       jobManagerClient,
+	}
+}
+
+// SyncNonTerminalJobs 同步非终态任务状态
+func (fm *FailoverManager) SyncNonTerminalJobs(ctx context.Context) error {
+	return fm.GenericFailoverService.SyncNonTerminalJobs(ctx, fm.jobLister, fm.jobUpdater, fm.jobManagerClient)
 }

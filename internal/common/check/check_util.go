@@ -8,6 +8,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"gitlab.bjuci.io/platform-be/internal/common/types"
+
 	"go.uber.org/zap"
 )
 
@@ -233,4 +235,12 @@ func IsTrainName(name string) error {
 	}
 
 	return nil
+}
+
+// IsFinalState 检查批处理任务状态是否为终态
+// 终态包括: Succeeded(7), Failed(8), Canceled(6)
+func IsFinalState(status int32) bool {
+	return status == int32(types.Succeed) ||
+		status == int32(types.Failed) ||
+		status == int32(types.Cancelled)
 }

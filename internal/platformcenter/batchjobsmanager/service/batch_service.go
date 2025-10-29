@@ -3,12 +3,15 @@ package service
 
 import (
 	"context"
-	"strconv"
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/components"
+	mqutil "gitlab.bjuci.io/platform-be/internal/common/mq"
+	"gitlab.bjuci.io/platform-be/internal/common/offlinejob/mq"
 	"gitlab.bjuci.io/platform-be/internal/common/redis"
+	"gitlab.bjuci.io/platform-be/internal/common/runtime"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/manager"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/manager/handler"
 	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
@@ -26,60 +29,85 @@ type BatchService struct {
 
 	batchHandler *handler.BatchHandler
 	failoverMgr  *FailoverManager
+	msgManager   *manager.MsgManager
+	mqConsumer   *mq.Consumer
 }
 
 // NewBatchService 创建 BatchService 实例
 func NewBatchService(comp components.PlatformComponents,
 	qmEndpoint string,
-	port int,
+	commonConn *grpc.ClientConn,
+	factory *runtime.FactoryWithAdapter,
 ) (server.PlatformService, error) {
 	// 从components中获取gorm.DB实例并初始化manager
 	db := comp.GetDB()
 	batchManager := manager.NewBatchJobsManager(comp.GetDB())
+	batchHandler, err := handler.NewBatchHandler(batchManager, db, qmEndpoint, commonConn, factory)
+	if err != nil {
+		return nil, err
+	}
+
+	// 初始化msgManager用于处理MQ消息
+	msgManager := manager.NewMsgManager(batchManager)
 
 	service := &BatchService{
-		batchHandler: handler.NewBatchHandler(batchManager, db, qmEndpoint, "localhost:"+strconv.Itoa(port)),
+		batchHandler: batchHandler,
+		msgManager:   msgManager,
 	}
 
 	// 初始化故障转移管理器
-	service.failoverMgr = NewFailoverManager(service, comp)
+	service.failoverMgr = NewFailoverManager(batchManager, batchHandler, comp)
 
-	// 启动一个goroutine来执行故障转移逻辑
-	go func() {
-		// 等待服务完全启动，改为基于Redis连接健康检查的等待机制
-		ctx := context.Background()
-		// 使用公共的Redis等待函数
-		err := redis.WaitForRedis(ctx,
-			service.failoverMgr.FailoverManager.RedisClient, 30*time.Second, 1*time.Second)
-		if err != nil {
-			zap.S().Warnf("Failed to wait for Redis connection to be ready for failover: %v", err)
-			return
-		}
+	// 启动MQ消费者（如果MQ组件可用）
+	if comp.GetMQ() != nil {
+		// 启动一个goroutine来异步启动MQ消费者
+		go func() {
+			// 这里使用一个示例队列名，实际应该根据你的需求定义
+			consumer, err := mq.RegisterTrainTaskConsumer(types.TrainQueueName,
+				comp.GetMQ(), service, mqutil.RoutingKeyJobManagerOfflineInfer)
+			if err != nil {
+				zap.S().Errorf("Failed to start MQ consumer for batch jobs: %v", err)
+			} else {
+				service.mqConsumer = consumer
+				zap.S().Infof("Successfully started MQ consumer for batch jobs on queue: %s", types.TrainQueueName)
+			}
+		}()
+	}
 
-		// 获取分布式锁
-		lockKey := "batch_job_service_failover_lock"
-		locked, err := service.failoverMgr.AcquireLock(ctx, lockKey, 10*time.Minute) // 10分钟过期时间
-		if err != nil {
-			zap.S().Errorf("Failed to acquire failover lock: %v", err)
-			return
-		}
+	// 等待服务完全启动，改为基于Redis连接健康检查的等待机制
+	ctx := context.Background()
+	runFlag, err := redis.RequireFailover(ctx,
+		comp.GetRedis(), redis.BatchFailoverLockKey, 10*time.Minute)
+	if err != nil {
+		zap.S().Errorf("Failed to require failover: %v", err)
+		return nil, err
+	}
 
-		if !locked {
-			zap.S().Info("Another instance is handling failover, skipping")
-			return
-		}
-
+	if runFlag {
 		// 执行同步非终态任务的逻辑
 		err = service.failoverMgr.SyncNonTerminalJobs(ctx)
 		if err != nil {
 			zap.S().Errorf("Failed to sync non-terminal jobs: %v", err)
-			return
+			return nil, err
 		}
-
-		zap.S().Info("Successfully completed failover process")
-	}()
+	}
+	zap.S().Info("Successfully completed failover process")
 
 	return service, nil
+}
+
+// HandleJobManagerMessage 实现TrainTaskMsgHandler接口，处理MQ消息
+func (s *BatchService) HandleJobManagerMessage(ctx context.Context, msg []byte) error {
+	// 委托给msgManager处理具体逻辑
+	return s.msgManager.HandleJobManagerMessage(ctx, msg)
+}
+
+// Stop 停止服务，包括停止MQ消费者
+func (s *BatchService) Stop() error {
+	if s.mqConsumer != nil {
+		return s.mqConsumer.Stop()
+	}
+	return nil
 }
 
 // GetBatchJob 获取批处理任务详情

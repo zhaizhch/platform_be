@@ -11,6 +11,7 @@ import "aipilot/v2/common/header.proto";
 import "aipilot/v2/common/paging.proto";
 import "aipilot/v2/platformcenter/trainmanager/metrics_message.proto";
 import "aipilot/v2/common/quota_meta.proto";
+import "aipilot/v2/common/train.proto";
 
 // CreateFinetunesTaskRequest 创建微调任务请求
 message CreateFinetunesTaskRequest {
@@ -27,7 +28,7 @@ message CreateFinetunesTaskRequest {
   string description = 13 [(validate.rules).string = {max_len: 1000}];
 
   // 训练作业所使用的各类模型,必填字段 （基础模型 奖励模型 策略模型 参考模型 价值模型）
-  ResourceIdentifier model = 14 [(validate.rules).message = {required: true}];
+  aipilot.v2.common.ResourceIdentifier model = 14 [(validate.rules).message = {required: true}];
 
   // 训练作业所使用的训练和测试数据集配置,必填字段
   TrainDataset train_datasets = 15 [(validate.rules).message = {required: true}];
@@ -63,13 +64,13 @@ message CreateTrainingsTaskRequest {
   string description = 13 [(validate.rules).string = {max_len: 1000}];
 
   // 训练作业所使用的镜像配置
-  ResourceIdentifier image = 14 [(validate.rules).message = {required: true}];
+  aipilot.v2.common.ResourceIdentifier image = 14 [(validate.rules).message = {required: true}];
 
   // 训练作业所使用的训练脚本和命令
-  TrainCodeConfig train_code = 15;
+  aipilot.v2.common.TrainCodeConfig train_code = 15;
 
   // 训练作业所使用的各类模型,必填字段 （基础模型 奖励模型 策略模型 参考模型 价值模型）
-  repeated ResourceIdentifier model = 16;
+  repeated aipilot.v2.common.ResourceIdentifier model = 16;
 
   // 训练作业所使用的训练和测试数据集配置,必填字段
   TrainDataset train_datasets = 17;
@@ -81,22 +82,10 @@ message CreateTrainingsTaskRequest {
   string train_framework = 19 [(validate.rules).string = {min_len: 1, max_len: 50}];
 }
 
-// ResourceIdentifier 资源标识符
-message ResourceIdentifier {
-  // 资源的唯一标识符,必填
-  string id = 1 [(validate.rules).string = {uuid: true}];
-
-  // 项目空间名,可选
-  string name = 2 [(validate.rules).string = {max_len: 255}];
-
-  // 资源的版本,可选 必须为数字
-  string rev = 3 [(validate.rules).string = {max_len: 127}];
-}
-
 // TrainDatasetConfig 训练数据集配置结构体
 message TrainDataset {
   // 训练数据集的标识符列表,自由训练可以非必填
-  repeated ResourceIdentifier datasets = 1 ;
+  repeated aipilot.v2.common.ResourceIdentifier datasets = 1 ;
 
   // 训练数据集的采样比例,可选
   int32 val_size = 2 [(validate.rules).int32 = {gte: 0, lte: 100}];
@@ -331,7 +320,7 @@ message TrainDetailResponse {
   string description = 16;
 
   // 训练作业所使用的基础模型
-  ResourceIdentifier model = 17;
+  aipilot.v2.common.ResourceIdentifier model = 17;
 
   // 训练作业所使用的训练和测试数据集配置
   TrainDataset train_datasets = 18;
@@ -340,7 +329,7 @@ message TrainDetailResponse {
   HyperParameters hyper_parameters = 19;
 
   // 训练作业所使用的训练脚本和命令
-  TrainCodeConfig train_code = 20;
+  aipilot.v2.common.TrainCodeConfig train_code = 20;
 
   // 训练作业的运行环境和资源配置
   TrainingRuntimeConfig runtime_config = 21;
@@ -365,26 +354,6 @@ message TrainDetailResponse {
 
   // 优先级
   string priority = 28;
-
-
-}
-
-// TrainCodeConfig 训练作业所使用的训练脚本和命令
-message TrainCodeConfig {
-  // 训练代码的标识符
-  string code_address = 1;
-
-  // 启动命令
-  string launch_cmd = 2;
-
-  // 其他自定义参数,以map形式存储
-  google.protobuf.Struct extra_params = 3;
-}
-
-// TrainResults 训练作业的训练结果存放配置
-message TrainResults {
-  // 结果存储位置,必填
-  string location = 1;
 }
 
 // ListTasksRequest 获取任务列表请求
@@ -470,7 +439,7 @@ message TrainListResponse {
   string parameter_strategy = 13;
 
   // 训练作业所使用的基础模型
-  ResourceIdentifier model = 14;
+  aipilot.v2.common.ResourceIdentifier model = 14;
 
   // 训练作业所使用的训练和测试数据集配置
   TrainDataset train_datasets = 15;

@@ -5,7 +5,7 @@ import (
 	"context"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/common"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
 )
 
@@ -21,7 +21,7 @@ type TrainTaskManagerInterface interface {
 		trainIDs types.UUIDList,
 	) ([]*entity.TrainDetailEntity, error)
 	// ListTasks 获取训练任务列表
-	ListTasks(ctx context.Context, params *common.TrainServiceQueryParams) ([]*entity.TrainDetailEntity, int64, error)
+	ListTasks(ctx context.Context, params *api.TrainServiceQueryParams) ([]*entity.TrainDetailEntity, int64, error)
 	// DeleteTrainTask 删除训练任务
 	DeleteTrainTask(ctx context.Context, task *entity.TrainDetailEntity) error
 	// CancelTrainTask 取消训练任务

@@ -6,10 +6,13 @@ import (
 	stderrors "errors"
 
 	"gitlab.bjuci.io/platform-be/internal/api"
+	"gitlab.bjuci.io/platform-be/internal/common/check"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/grpcdial"
 	"gitlab.bjuci.io/platform-be/internal/common/interceptor/timeout"
+	"gitlab.bjuci.io/platform-be/internal/common/offlinejob"
+	"gitlab.bjuci.io/platform-be/internal/common/runtime"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/data"
@@ -35,6 +38,7 @@ import (
 type BatchHandler struct {
 	batchManager manager.BatchJobsManagerInterface
 	db           *gorm.DB
+	factory      *runtime.FactoryWithAdapter
 
 	// 添加需要调用的其他服务的gRPC客户端
 	quotaClient   pbquota.QuotaManagerServiceClient
@@ -58,16 +62,20 @@ func (h *BatchHandler) GetJobManagerClient() pbjm.JobManagerServiceClient {
 // NewBatchHandler 创建批处理任务处理器实例
 func NewBatchHandler(batchManager manager.BatchJobsManagerInterface,
 	db *gorm.DB,
-	qmEndpoint,
-	commonEndpoint string,
-) *BatchHandler {
-	handler := &BatchHandler{
+	qmEndpoint string,
+	commonConn *grpc.ClientConn,
+	factory *runtime.FactoryWithAdapter,
+) (*BatchHandler, error) {
+	batchHandler := &BatchHandler{
 		batchManager: batchManager,
 		db:           db,
+		factory:      factory,
 	}
 
-	handler.InitGRPCClients(qmEndpoint, commonEndpoint)
-	return handler
+	if err := batchHandler.InitGRPCClients(qmEndpoint, commonConn); err != nil {
+		return nil, errors.NewRPCError(codes.CreateServiceError, err.Error())
+	}
+	return batchHandler, nil
 }
 
 // GetBatchJobDetail 获取批处理任务详情
@@ -225,7 +233,7 @@ func (h *BatchHandler) DeleteBatchJob(
 		return nil, dealManagerError(err)
 	}
 
-	if !h.isBatchJobInFinalState(batchJob.Status) {
+	if !check.IsFinalState(batchJob.Status) {
 		zap.S().Warnf("batch job is not in final state: %v", req.GetJobId())
 		return nil, errors.NewRPCErrorf(codes.BatchJobStatusConflict, "batch job is not in final state")
 	}
@@ -266,13 +274,18 @@ func (h *BatchHandler) CancelBatchJob(
 		return nil, dealManagerError(err)
 	}
 
-	if h.isBatchJobInFinalState(batchJob.Status) || batchJob.Status == int32(types.Canceling) {
+	if check.IsFinalState(batchJob.Status) || batchJob.Status == int32(types.Canceling) {
 		zap.S().Warnf("[batch-service] batch job is in final state: %v or canceling ", req.GetJobId())
 		return nil, errors.NewRPCErrorf(codes.BatchJobStatusConflict, "batch job is in final state")
 	}
 
 	// 4. 调用 jm manager 取消任务
-	resp, err := external.StopJobs(ctx, req.GetHeader(), types.MustParseUUIDList([]string{req.GetJobId()}), h.jmClient)
+	resp, err := offlinejob.StopJobs(
+		ctx,
+		req.GetHeader(),
+		types.MustParseUUIDList([]string{req.GetJobId()}),
+		h.jmClient,
+	)
 	if err != nil {
 		zap.S().Errorf("[batch-service] cancel batch job failed: %v", err)
 		return nil, err
@@ -416,7 +429,7 @@ func (h *BatchHandler) BatchCancelBatchJob(
 		for i, task := range validTasks {
 			validIDs[i] = task.JobID
 		}
-		resp, err := external.StopJobs(ctx, req.GetHeader(), validIDs, h.jmClient)
+		resp, err := offlinejob.StopJobs(ctx, req.GetHeader(), validIDs, h.jmClient)
 		if err != nil {
 			zap.S().Errorf("[batch-service] cancel batch job failed: %v", err)
 			return nil, err
@@ -485,7 +498,7 @@ func (h *BatchHandler) CreateBatchJob(
 	}
 	// 4 构建实体 落盘init状态
 	// 4.1 组装yaml
-	crd, err := BuildBatchJobCR(req, batchJobEntity)
+	crd, err := BuildBatchJobCR(req, batchJobEntity, h.factory)
 	if err != nil {
 		zap.S().Errorf("build batch job cr failed: %v", err)
 		return nil, errors.NewRPCErrorf(codes.CreateTrainTaskFailed, "failed to create %s: %v", req.GetJobType(), err)
@@ -522,7 +535,7 @@ func (h *BatchHandler) checkExternalResource(
 	batchJob *entity.BatchJobsEntity,
 ) (*entity.BatchJobsEntity, error) {
 	// 模型
-	modelResponse, err := external.CheckModelStatus(ctx, req.GetHeader(), req.GetModelConfig(), h.modelClient)
+	modelResponse, err := offlinejob.CheckModelStatus(ctx, req.GetHeader(), req.GetModelConfig(), h.modelClient)
 	if err != nil {
 		zap.S().Errorf("check model status failed: %v", err)
 		return nil, err
@@ -539,7 +552,12 @@ func (h *BatchHandler) checkExternalResource(
 	batchJob.RunResult.ModelRevisions = modelArray
 
 	// 数据集
-	datasetResponse, err := external.CheckDatasetStatus(ctx, req.GetHeader(), req.GetDatasetsConfig(), h.datasetClient)
+	datasetResponse, err := offlinejob.CheckDatasetStatus(
+		ctx,
+		req.GetHeader(),
+		req.GetDatasetsConfig(),
+		h.datasetClient,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -554,7 +572,7 @@ func (h *BatchHandler) checkExternalResource(
 	batchJob.RunResult.DatasetVersionInfo = array
 
 	// 镜像
-	imageResponse, err := external.CheckImageStatus(ctx, req.GetHeader(), req.GetImageConfig(), h.imageClient)
+	imageResponse, err := offlinejob.CheckImageStatus(ctx, req.GetHeader(), req.GetImageConfig(), h.imageClient)
 	if err != nil {
 		return nil, err
 	}
@@ -572,7 +590,7 @@ func (h *BatchHandler) checkExternalResource(
 	}
 
 	// quota
-	resp, err := external.PreCheckQuota(ctx,
+	resp, err := offlinejob.PreCheckQuota(ctx,
 		req.GetHeader(),
 		req.GetRuntimeConfig().QueueId,
 		req.GetRuntimeConfig().Priority,
@@ -589,13 +607,6 @@ func (h *BatchHandler) checkExternalResource(
 	return batchJob, nil
 }
 
-// isBatchJobInFinalState 检查任务是否处于终态
-func (h *BatchHandler) isBatchJobInFinalState(status int32) bool {
-	// 终态定义：Succeeded 成功, Failed 失败, Canceled 已取消
-	// 这里需要根据实际的状态定义来实现
-	return status == int32(types.Succeed) || status == int32(types.Failed) || status == int32(types.Cancelled)
-}
-
 // dealManagerError 处理manager返回的错误
 func dealManagerError(err error) error {
 	var errorCode codes.ErrorCode
@@ -610,27 +621,26 @@ func dealManagerError(err error) error {
 }
 
 // InitGRPCClients 初始化所有gRPC客户端
-func (h *BatchHandler) InitGRPCClients(qmEndpoint, commonEndpoint string) {
+func (h *BatchHandler) InitGRPCClients(qmEndpoint string, commonConn *grpc.ClientConn) error {
 	// 初始化dataset manager gRPC客户端
-	commonConn, err := grpc.NewClient(
-		commonEndpoint,
-		grpcdial.Options(grpcdial.SetOptionParams(timeout.InfinityTimeout))...)
-	if err != nil {
-		zap.S().Errorf("dataset service connect err: %v, commonEndpoint: %v", err, commonEndpoint)
-	} else {
-		h.datasetClient = pbdataset.NewDatasetManagerServiceClient(commonConn)
-		h.imageClient = pbimage.NewImageServiceClient(commonConn)
-		h.modelClient = pbmodel.NewModelServiceClient(commonConn)
-		h.runtimeClient = pbruntime.NewRuntimeServiceClient(commonConn)
-		h.jmClient = pbjm.NewJobManagerServiceClient(commonConn)
+	if commonConn == nil {
+		return errors.NewRPCErrorf(codes.CreateServiceError, "common gRPC connection is nil")
 	}
+	h.datasetClient = pbdataset.NewDatasetManagerServiceClient(commonConn)
+	h.imageClient = pbimage.NewImageServiceClient(commonConn)
+	h.modelClient = pbmodel.NewModelServiceClient(commonConn)
+	h.runtimeClient = pbruntime.NewRuntimeServiceClient(commonConn)
+	h.jmClient = pbjm.NewJobManagerServiceClient(commonConn)
+
 	// 初始化quota manager gRPC客户端
 	quotaConn, err := grpc.NewClient(
 		qmEndpoint,
 		grpcdial.Options(grpcdial.SetOptionParams(timeout.InfinityTimeout))...)
 	if err != nil {
-		zap.S().Errorf("quota service connect err: %v, commonEndpoint: %v", err, commonEndpoint)
-	} else {
-		h.quotaClient = pbquota.NewQuotaManagerServiceClient(quotaConn)
+		zap.S().Errorf("quota service connect err: %v ", err)
+		return errors.NewRPCErrorf(codes.CreateServiceError, "quota service connection is nil")
 	}
+	h.quotaClient = pbquota.NewQuotaManagerServiceClient(quotaConn)
+
+	return nil
 }

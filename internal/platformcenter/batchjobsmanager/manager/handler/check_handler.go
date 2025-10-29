@@ -7,35 +7,43 @@ import (
 	"slices"
 
 	"gitlab.bjuci.io/platform-be/internal/common/check"
+	"gitlab.bjuci.io/platform-be/internal/common/offlinejob"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/data"
+	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/batchmanager"
 )
 
 // CheckBatchJobParameters check train parameters
 func checkBatchJobParameters(batchJob *pb.CreateBatchJobRequest) error {
-	if err := check.IsString(batchJob.GetJobName()); err != nil {
-		return errors.New("invalid Name")
+	// 1 验证 name
+	if err := offlinejob.CheckJobName(batchJob.GetJobName()); err != nil {
+		return err
 	}
 
+	// 2 验证 job type
 	if err := checkJobType(batchJob.JobType); err != nil {
 		return errors.New("invalid job type")
 	}
 
-	// check model
-	if err := checkResourceList(batchJob.GetModelConfig()); err != nil {
+	// 3 check dataset
+	if batchJob.GetDatasetsConfig() != nil {
+		if err := offlinejob.CheckResourceList(batchJob.GetDatasetsConfig()); err != nil {
+			return fmt.Errorf("invalid dataset: %w", err)
+		}
+	}
+
+	// 4 check model
+	if err := offlinejob.CheckResourceList(batchJob.GetModelConfig()); err != nil {
 		return fmt.Errorf("invalid model: %w", err)
 	}
 
-	// check Image
-	if err := checkImage(batchJob.GetImageConfig()); err != nil {
+	// 5 check Image
+	if err := offlinejob.CheckResourceList([]*pbcommon.ResourceIdentifier{batchJob.GetImageConfig()}); err != nil {
 		return fmt.Errorf("invalid image: %w", err)
 	}
 
+	// 6 专家模式
 	if batchJob.GetIsExpertMode() {
-		if err := checkPathConfig(batchJob.GetPathConfig()); err != nil {
-			return fmt.Errorf("invalid path config: %w", err)
-		}
-
 		// check datasets
 		if err := checkResourceList(batchJob.GetDatasetsConfig()); err != nil {
 			return fmt.Errorf("invalid dataset: %w", err)
@@ -45,7 +53,16 @@ func checkBatchJobParameters(batchJob *pb.CreateBatchJobRequest) error {
 		if err := checkCode(batchJob.GetTrainCodeConfig()); err != nil {
 			return fmt.Errorf("invalid code: %w", err)
 		}
+	}
 
+	// 7 资源
+	if batchJob.GetResourceConfig() == nil {
+		return errors.New("invalid resource config")
+	}
+
+	// 8 runtime
+	if err := checkRunTime(batchJob.GetRuntimeConfig()); err != nil {
+		return fmt.Errorf("invalid runtime: %w", err)
 	}
 
 	return nil
@@ -65,7 +82,7 @@ func checkJobType(jobType string) error {
 }
 
 // checkModel validates model parameters
-func checkResourceList(resourceList []*pb.ResourceIdentifier) error {
+func checkResourceList(resourceList []*pbcommon.ResourceIdentifier) error {
 	if len(resourceList) == 0 {
 		return errors.New("model is empty")
 	}
@@ -85,44 +102,8 @@ func checkResourceList(resourceList []*pb.ResourceIdentifier) error {
 	return nil
 }
 
-// checkPathConfig validates path configuration parameters
-func checkPathConfig(pathConfig *pb.PathConfig) error {
-	if pathConfig == nil {
-		return errors.New("path config is nil")
-	}
-
-	if err := check.IsString(pathConfig.GetInputPath()); err != nil {
-		return errors.New("invalid input path")
-	}
-
-	if err := check.IsString(pathConfig.GetOutputPath()); err != nil {
-		return errors.New("invalid output path")
-	}
-
-	return nil
-}
-
-// checkImage validates image parameters
-func checkImage(imageConfig *pb.ResourceIdentifier) error {
-	if imageConfig == nil {
-		return errors.New("image config is nil")
-	}
-
-	if err := check.IsString(imageConfig.GetId()); err != nil {
-		return errors.New("invalid image")
-	}
-	if err := check.IsString(imageConfig.GetRev()); err != nil {
-		return errors.New("invalid image")
-	}
-	if imageConfig.GetName() == "" {
-		return errors.New("image name is empty")
-	}
-
-	return nil
-}
-
 // checkCode validates code parameters
-func checkCode(codeConfig *pb.TrainCodeConfig) error {
+func checkCode(codeConfig *pbcommon.TrainCodeConfig) error {
 	if codeConfig == nil {
 		return errors.New("code config is nil")
 	}
@@ -142,6 +123,19 @@ func checkCode(codeConfig *pb.TrainCodeConfig) error {
 func checkListParams(param *pb.ListBatchJobsRequest) error {
 	if !slices.Contains(data.BatchJobTypeList, param.GetJobType()) {
 		return errors.New("invalid job type")
+	}
+
+	return nil
+}
+
+// checkRunTime validates runtime parameters
+func checkRunTime(rt *pb.RuntimeConfig) error {
+	if rt.GetPriority() == "" {
+		return errors.New("invalid priority")
+	}
+
+	if rt.GetQueueId() == "" {
+		return errors.New("invalid queue id")
 	}
 
 	return nil

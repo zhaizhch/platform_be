@@ -6,8 +6,9 @@ import (
 	"errors"
 	"testing"
 
+	"gitlab.bjuci.io/platform-be/internal/common/check"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/common"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/trainmanager"
 
@@ -56,7 +57,7 @@ func (m *MockTrainTaskManagerInterface) BatchGetTrainDetailLite(
 
 func (m *MockTrainTaskManagerInterface) ListTasks(
 	ctx context.Context,
-	params *common.TrainServiceQueryParams,
+	params *api.TrainServiceQueryParams,
 ) ([]*entity.TrainDetailEntity, int64, error) {
 	args := m.Called(ctx, params)
 	if args.Get(0) == nil {
@@ -157,11 +158,11 @@ func (m *MockTrainTaskManagerInterface) ConvertToPBTrainList(entity *entity.Trai
 func (m *MockTrainTaskManagerInterface) BuildListTasksParams(
 	req *pb.ListTasksRequest,
 	userID int64,
-	jobType common.JobType,
+	jobType api.JobType,
 	projectList []types.UUID,
-) common.TrainServiceQueryParams {
+) api.TrainServiceQueryParams {
 	args := m.Called(req, userID, jobType, projectList)
-	return args.Get(0).(common.TrainServiceQueryParams)
+	return args.Get(0).(api.TrainServiceQueryParams)
 }
 
 func (m *MockTrainTaskManagerInterface) FilterTasksForDelete(
@@ -255,7 +256,7 @@ func TestMsgManager_HandleTrainTaskMessage_InvalidJSON(t *testing.T) {
 	// 无效的JSON消息
 	invalidMsg := []byte("{invalid json}")
 
-	err := manager.HandleTrainTaskMessage(context.Background(), invalidMsg)
+	err := manager.HandleJobManagerMessage(context.Background(), invalidMsg)
 
 	assert.Error(t, err)
 }
@@ -268,7 +269,7 @@ func TestMsgManager_HandleTrainTaskMessage_InvalidUUID(t *testing.T) {
 	// 无效的UUID
 	msg := []byte(`{"workload_id": "invalid-uuid", "workload_status": 3}`)
 
-	err := manager.HandleTrainTaskMessage(context.Background(), msg)
+	err := manager.HandleJobManagerMessage(context.Background(), msg)
 
 	assert.Error(t, err)
 }
@@ -290,7 +291,7 @@ func TestMsgManager_HandleTrainTaskMessage_GetTrainDetailLiteError(t *testing.T)
 	expectedError := errors.New("database error")
 	mockTaskMgr.On("GetTrainDetailLite", mock.Anything, trainID).Return(nil, expectedError)
 
-	err := manager.HandleTrainTaskMessage(context.Background(), msg)
+	err := manager.HandleJobManagerMessage(context.Background(), msg)
 
 	assert.Error(t, err)
 	assert.Equal(t, expectedError, err)
@@ -319,7 +320,7 @@ func TestMsgManager_HandleTrainTaskMessage_AlreadyInFinalState(t *testing.T) {
 	}
 	mockTaskMgr.On("GetTrainDetailLite", mock.Anything, trainID).Return(trainTask, nil)
 
-	err := manager.HandleTrainTaskMessage(context.Background(), msg)
+	err := manager.HandleJobManagerMessage(context.Background(), msg)
 
 	assert.NoError(t, err)
 	mockTaskMgr.AssertExpectations(t)
@@ -347,7 +348,7 @@ func TestMsgManager_HandleTrainTaskMessage_StatusNotGreaterThanCurrent(t *testin
 	}
 	mockTaskMgr.On("GetTrainDetailLite", mock.Anything, trainID).Return(trainTask, nil)
 
-	err := manager.HandleTrainTaskMessage(context.Background(), msg)
+	err := manager.HandleJobManagerMessage(context.Background(), msg)
 
 	assert.NoError(t, err)
 	mockTaskMgr.AssertExpectations(t)
@@ -355,14 +356,14 @@ func TestMsgManager_HandleTrainTaskMessage_StatusNotGreaterThanCurrent(t *testin
 
 func TestIsFinalState(t *testing.T) {
 	// 测试终态
-	assert.True(t, IsFinalState(int32(types.Succeed)))
-	assert.True(t, IsFinalState(int32(types.Failed)))
-	assert.True(t, IsFinalState(int32(types.Cancelled)))
+	assert.True(t, check.IsFinalState(int32(types.Succeed)))
+	assert.True(t, check.IsFinalState(int32(types.Failed)))
+	assert.True(t, check.IsFinalState(int32(types.Cancelled)))
 
 	// 测试非终态
-	assert.False(t, IsFinalState(int32(types.Pending)))
-	assert.False(t, IsFinalState(int32(types.Running)))
-	assert.False(t, IsFinalState(int32(types.Starting)))
+	assert.False(t, check.IsFinalState(int32(types.Pending)))
+	assert.False(t, check.IsFinalState(int32(types.Running)))
+	assert.False(t, check.IsFinalState(int32(types.Starting)))
 }
 
 func TestMsgManager_HandleTrainTaskMessage_SuccessfulUpdate(t *testing.T) {
@@ -388,7 +389,7 @@ func TestMsgManager_HandleTrainTaskMessage_SuccessfulUpdate(t *testing.T) {
 	mockTaskMgr.On("GetTrainDetailLite", mock.Anything, trainID).Return(trainTask, nil)
 	mockTaskMgr.On("UpdateTrainTask", mock.Anything, trainTask).Return(nil)
 
-	err := manager.HandleTrainTaskMessage(context.Background(), msg)
+	err := manager.HandleJobManagerMessage(context.Background(), msg)
 
 	assert.NoError(t, err)
 	mockTaskMgr.AssertExpectations(t)
@@ -418,7 +419,7 @@ func TestMsgManager_HandleTrainTaskMessage_UpdateError(t *testing.T) {
 	mockTaskMgr.On("GetTrainDetailLite", mock.Anything, trainID).Return(trainTask, nil)
 	mockTaskMgr.On("UpdateTrainTask", mock.Anything, trainTask).Return(expectedError)
 
-	err := manager.HandleTrainTaskMessage(context.Background(), msg)
+	err := manager.HandleJobManagerMessage(context.Background(), msg)
 
 	assert.Error(t, err)
 	assert.Equal(t, expectedError, err)
@@ -434,7 +435,7 @@ func TestIsFinalState_AllFinalStates(t *testing.T) {
 	}
 
 	for _, state := range finalStates {
-		assert.True(t, IsFinalState(state), "State %d should be a final state", state)
+		assert.True(t, check.IsFinalState(state), "State %d should be a final state", state)
 	}
 }
 
@@ -451,6 +452,6 @@ func TestIsFinalState_NonFinalStates(t *testing.T) {
 	}
 
 	for _, state := range nonFinalStates {
-		assert.False(t, IsFinalState(state), "State %d should not be a final state", state)
+		assert.False(t, check.IsFinalState(state), "State %d should not be a final state", state)
 	}
 }

@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/common"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/trainmanager"
 
@@ -31,7 +31,7 @@ func (m *MockTrainTaskManager) GetTrainDetail(
 
 func (m *MockTrainTaskManager) ListTasks(
 	ctx context.Context,
-	params *common.TrainServiceQueryParams,
+	params *api.TrainServiceQueryParams,
 ) ([]*entity.TrainDetailEntity, int64, error) {
 	args := m.Called(ctx, params)
 	if args.Get(0) == nil {
@@ -94,11 +94,11 @@ func (m *MockTrainTaskManager) BatchUpdateStatus(
 func (m *MockTrainTaskManager) BuildListTasksParams(
 	req *pb.ListTasksRequest,
 	userID int64,
-	jobType common.JobType,
+	jobType api.JobType,
 	projectList []types.UUID,
-) common.TrainServiceQueryParams {
+) api.TrainServiceQueryParams {
 	args := m.Called(req, userID, jobType, projectList)
-	return args.Get(0).(common.TrainServiceQueryParams)
+	return args.Get(0).(api.TrainServiceQueryParams)
 }
 
 func (m *MockTrainTaskManager) ConvertToPBTrainDetail(entity *entity.TrainDetailEntity) *pb.TrainDetailResponse {
@@ -240,17 +240,19 @@ func (m *MockMetricsHandler) MetricsDataHandler(
 
 func TestNewTrainHandler(t *testing.T) {
 	mockTaskMgr := new(MockTrainTaskManager)
-	var metricsHandler *MetricsHandler // 直接使用 nil 指针
+	var metricsHandler *MetricsHandler // 使用 nil 指针
 
-	handler := NewTrainHandler(mockTaskMgr,
+	// 测试缺少必要依赖时的情况
+	handler, err := NewTrainHandler(mockTaskMgr,
 		metricsHandler,
 		nil,
-		"",
-		"")
+		"",  // 空的quota manager endpoint
+		nil, // nil的commonConn
+		nil)
 
-	assert.NotNil(t, handler)
-	assert.Equal(t, mockTaskMgr, handler.taskMgr)
-	assert.Equal(t, metricsHandler, handler.metricsHandler)
+	// 因为缺少必要的gRPC连接，这里会返回错误，这是预期的行为
+	assert.Error(t, err)
+	assert.Nil(t, handler)
 }
 
 func TestTrainHandler_checkCancelPermission(t *testing.T) {
