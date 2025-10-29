@@ -129,13 +129,16 @@ message DatasetListItem{
   string updated_at = 14; // 更新时间
   string available_at = 15; // 可用时间
   bool available = 16; // 是否可用
+  string source_name = 17; // 源名称
+  string description = 18; // 数据集描述
+  map<string, string> tags = 19; // 数据集标签
 }
 
 // 简化版列出数据集请求（带版本信息，全部数据集+全部可用版本）
 message ListBriefDatasetsRequest {
   aipilot.v2.common.Header header = 1;
   TabTypeFilter tab_type = 11 [(validate.rules).enum = {defined_only: true, not_in: [0]}]; // 用户查看的tab类型，共享还是个人tab页　
-  DatasetCategory category = 12 [(validate.rules).enum = {defined_only: true, not_in: [0]}]; // 分类，LLM_FT或者OTHERS
+  DatasetCategory category = 12 [(validate.rules).enum = {defined_only: true}]; // 分类，LLM_FT或者OTHERS
 }
 
 // 简化版列出数据集响应（带版本信息）
@@ -166,10 +169,7 @@ message BriefDatasetVersionListItem {
 // 数据集详细信息
 message Dataset {
   DatasetListItem dataset_item = 1; // 数据集基本信息
-  string source_name = 2; // 源名称
-  string description = 3; // 数据集描述
-  map<string, string> tags = 4; // 数据集标签
-  repeated DatasetVersionListItem version_items = 5; // 版本信息
+  repeated DatasetVersionListItem version_items = 2; // 版本信息
 }
 
 // 最小集（BatchGetVersions用）

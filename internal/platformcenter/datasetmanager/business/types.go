@@ -50,22 +50,25 @@ type DatasetDetail struct {
 
 // DatasetListItem 数据集基本信息
 type DatasetListItem struct {
-	ID               types.UUID `json:"id"`
-	Name             string     `json:"name"`
-	CreatorID        int64      `json:"creator_id"`
-	CreatorName      string     `json:"creator_name"`
-	OrganizationID   types.UUID `json:"organization_id"`
-	OrganizationName string     `json:"organization_name"`
-	ProjectID        types.UUID `json:"project_id"`
-	ProjectName      string     `json:"project_name"`
-	Ownership        string     `json:"ownership"`
-	Category         string     `json:"category"`
-	Format           string     `json:"format"`
-	Purpose          string     `json:"purpose"`
-	CreatedAt        string     `json:"created_at"`
-	UpdatedAt        string     `json:"updated_at"`
-	AvailableAt      string     `json:"available_at"`
-	Available        bool       `json:"available"`
+	ID               types.UUID        `json:"id"`
+	Name             string            `json:"name"`
+	CreatorID        int64             `json:"creator_id"`
+	CreatorName      string            `json:"creator_name"`
+	OrganizationID   types.UUID        `json:"organization_id"`
+	OrganizationName string            `json:"organization_name"`
+	ProjectID        types.UUID        `json:"project_id"`
+	ProjectName      string            `json:"project_name"`
+	Ownership        string            `json:"ownership"`
+	Category         string            `json:"category"`
+	Format           string            `json:"format"`
+	Purpose          string            `json:"purpose"`
+	CreatedAt        string            `json:"created_at"`
+	UpdatedAt        string            `json:"updated_at"`
+	AvailableAt      string            `json:"available_at"`
+	Available        bool              `json:"available"`
+	SourceName       string            `json:"source_name"`
+	Description      string            `json:"description"`
+	Tags             map[string]string `json:"tags"`
 }
 
 // DatasetDetailResult 数据集详情结果

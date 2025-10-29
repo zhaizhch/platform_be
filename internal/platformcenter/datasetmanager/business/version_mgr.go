@@ -1466,14 +1466,37 @@ func (vm *versionManager) completeSaveAsProcess(
 		return NewErrInternal(fmt.Errorf("worker saveas operation failed with status: %s", saveAsResp.Status))
 	}
 
-	// Update status to AVAILABLE after successful saveas
 	log.Infof("Step 7: Updating status to AVAILABLE after successful saveas")
-	version.Status = types.DatasetVersionStateAvailable
-	if err := vm.versionRepo.Update(ctx, vm.db, version); err != nil {
-		log.Errorf("Failed to update version status to available: %v", err)
-		return NewErrInternal(fmt.Errorf("failed to update version status to available: %w", err))
-	}
+	// Update version status to final state within a transaction
+	// Then select dataset and check if available_at is null, if so, set it to current time
+	err := vm.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Update version status to final state
+		version.Status = types.DatasetVersionStateAvailable
+		if err := vm.versionRepo.Update(ctx, tx, version); err != nil {
+			return NewErrInternal(err)
+		}
 
+		// Select dataset and check if available_at is null, if so, set it to current time
+		dataset, err := vm.datasetRepo.GetByID(ctx, tx, version.DatasetID)
+		if err != nil {
+			return NewErrInternal(fmt.Errorf("failed to get dataset: %w", err))
+		}
+
+		if dataset.AvailableAt == nil {
+			now := time.Now()
+			dataset.AvailableAt = &now
+			if err := vm.datasetRepo.Update(ctx, tx, dataset); err != nil {
+				return NewErrInternal(fmt.Errorf("failed to update dataset to available: %w", err))
+			}
+		}
+
+		return nil
+	})
+	if err != nil {
+		log.Errorf("Transaction failed: %v", err)
+		return NewErrInternal(fmt.Errorf("transaction failed: %w", err))
+	}
+	log.Infof("Transaction completed successfully")
 	return nil
 }
 
