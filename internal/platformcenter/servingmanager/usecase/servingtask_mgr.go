@@ -1273,6 +1273,9 @@ func (s *servingTaskMgr) validateTaskForOperation(
 			return nil, nil, api.NewErrInternal(err)
 		}
 		mmodels = append(mmodels, _mmodels...)
+	case api.ServingDeployModeSingleCPU:
+		// 单CPU模式不需要获取加速卡型号
+		_ = mmodels
 	default:
 		return nil, nil, fmt.Errorf("%w: unsupported deploy mode: %v", api.ErrInternal, task.DeployMode)
 	}

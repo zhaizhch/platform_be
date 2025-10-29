@@ -238,23 +238,55 @@ func (r *InferServiceRepo) List(
 
 // applyBasicFilters 应用基础过滤条件
 func (r *InferServiceRepo) applyBasicFilters(q *gorm.DB, params *api.InferServiceQueryParams) *gorm.DB {
+	// 检查是否使用了表别名（通过检查查询是否包含 JOIN）
+	hasTableAlias := r.hasTableAlias(q)
+
 	if name := strings.TrimSpace(params.Name); name != "" {
-		q = q.Where("name ILIKE ?", "%"+name+"%")
+		if hasTableAlias {
+			q = q.Where("s.name ILIKE ?", "%"+name+"%")
+		} else {
+			q = q.Where("name ILIKE ?", "%"+name+"%")
+		}
 	}
 	if len(params.States) > 0 {
-		q = q.Where("state IN ?", params.States)
+		if hasTableAlias {
+			q = q.Where("s.state IN ?", params.States)
+		} else {
+			q = q.Where("state IN ?", params.States)
+		}
 	}
 	if len(params.HealthStatuses) > 0 {
 		// 直接使用JOIN后的字段进行过滤
 		q = q.Where("COALESCE(i.health_status, 0) IN ?", params.HealthStatuses)
 	}
 	if len(params.OwnerTypes) > 0 {
-		q = q.Where("scope_type IN ?", params.OwnerTypes)
+		if hasTableAlias {
+			q = q.Where("s.scope_type IN ?", params.OwnerTypes)
+		} else {
+			q = q.Where("scope_type IN ?", params.OwnerTypes)
+		}
 	}
 	if modelID := strings.TrimSpace(params.ModelID); modelID != "" {
-		q = q.Where("model_info->>'served_name' ILIKE ?", "%"+modelID+"%")
+		if hasTableAlias {
+			q = q.Where("s.model_info->>'served_name' ILIKE ?", "%"+modelID+"%")
+		} else {
+			q = q.Where("model_info->>'served_name' ILIKE ?", "%"+modelID+"%")
+		}
 	}
 	return q
+}
+
+// hasTableAlias 检查查询是否使用了表别名
+func (r *InferServiceRepo) hasTableAlias(q *gorm.DB) bool {
+	// 通过检查查询语句是否包含 JOIN 来判断是否使用了表别名
+	// 这是一个简单的启发式方法，实际项目中可能需要更复杂的检测
+	statement := q.Statement
+	if statement == nil {
+		return false
+	}
+
+	// 检查是否有 JOIN 子句
+	return len(statement.Joins) > 0
 }
 
 // applySortingAndPaging 应用排序和分页
@@ -352,27 +384,28 @@ func (r *InferServiceRepo) applyVisibilityFilters(
 	base *gorm.DB,
 	param api.VisibilityParams,
 ) *gorm.DB {
-	// 从恒假条件 Where("1 = 0") 开始，按需 Or(...) 拼接对应分支，避免无关分支被包含
-	q := base.Where("1 = 0")
+	// 使用 Session 创建新会话，但保持相同的连接和表结构
+	vis := base.Session(&gorm.Session{}).Where("1 = 0")
 
 	switch param.GetScopeType() {
 	case types.OwnerTypePlatform:
-		q = addPlatformVisibility(q)
-		q = addOrganizationVisibility(q, param)
-		q = addProjectVisibility(q, param)
-		q = addPersonalVisibility(q, param)
+		vis = addPlatformVisibility(vis)
+		vis = addOrganizationVisibility(vis, param)
+		vis = addProjectVisibility(vis, param)
+		vis = addPersonalVisibility(vis, param)
 	case types.OwnerTypeOrganization:
-		q = addOrganizationVisibility(q, param)
-		q = addProjectVisibility(q, param)
-		q = addPersonalVisibility(q, param)
+		vis = addOrganizationVisibility(vis, param)
+		vis = addProjectVisibility(vis, param)
+		vis = addPersonalVisibility(vis, param)
 	case types.OwnerTypeProject:
-		q = addProjectVisibility(q, param)
-		q = addPersonalVisibility(q, param)
+		vis = addProjectVisibility(vis, param)
+		vis = addPersonalVisibility(vis, param)
 	case types.OwnerTypeUser:
-		q = addPersonalVisibility(q, param)
+		vis = addPersonalVisibility(vis, param)
 	}
 
-	return q
+	// 把 OR 组整体 AND 回主查询（嵌套 WHERE，非子查询）
+	return base.Where(vis)
 }
 
 // addPlatformVisibility 添加平台共享分支

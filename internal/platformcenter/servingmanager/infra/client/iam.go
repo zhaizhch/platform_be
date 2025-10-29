@@ -292,11 +292,14 @@ func CheckPublishAuth(
 		return errors.NewRPCErrorf(codes.InvalidArguments, "unsupported target scope type: %v", param.ScopeType)
 	}
 
-	logger.Debugf("[AuthManager] verify target permission on %s %s", targetOrgUnit.Type, targetOrgUnit.ID)
-	permissions = append(permissions, authz.VerifyPermissionItem{
-		OrgUnit:       targetOrgUnit,
-		PermissionIDs: []int64{commonapi.PermissionIDMap[targetPermission]},
-	})
+	// TODO - 先禁用，目前IAM不支持分享到平台鉴权 （但这是个写权限， 后期考虑支持）
+	if param.ScopeType != types.OwnerTypePlatform {
+		logger.Debugf("[AuthManager] verify target permission on %s %s", targetOrgUnit.Type, targetOrgUnit.ID)
+		permissions = append(permissions, authz.VerifyPermissionItem{
+			OrgUnit:       targetOrgUnit,
+			PermissionIDs: []int64{commonapi.PermissionIDMap[targetPermission]},
+		})
+	}
 
 	// 3. 调用IAM的接口验证权限
 	hasPermission, lackedItems, err := authz.VerifyPermissions(db, h.GetUser().Id, permissions, mode, failOnNonActive)
