@@ -87,6 +87,9 @@ func (s *RestSvcTestSuite) InitTestData() {
 			Id:       1,
 			Username: "admin",
 		},
+		Context: &common.Context{
+			InManagementMode: true,
+		},
 	}
 }
 
@@ -95,6 +98,9 @@ func getHeaderOfUser(userID int64, userName string) *common.Header {
 		User: &common.User{
 			Id:       userID,
 			Username: userName,
+		},
+		Context: &common.Context{
+			InManagementMode: true,
 		},
 	}
 }
@@ -173,9 +179,10 @@ func (s *RestSvcTestSuite) TestCreateOrgUnit() {
 	s.CreateTestOrganization()
 
 	tests := []struct {
-		request       *pb.CreateOrgUnitRequest
-		expectErrCode *codes.ErrorCode
-		expectErrMsg  string
+		request           *pb.CreateOrgUnitRequest
+		expectErrCode     *codes.ErrorCode
+		expectErrMsg      string
+		nonManagementMode bool
 	}{
 		{
 			request: &pb.CreateOrgUnitRequest{
@@ -218,10 +225,22 @@ func (s *RestSvcTestSuite) TestCreateOrgUnit() {
 			},
 			expectErrCode: &codes.NoPermission,
 		},
+		{
+			request: &pb.CreateOrgUnitRequest{
+				Header:      getHeaderOfUser(1, "admin"),
+				OrgUnitType: api.OrgUnitTypeProjects,
+				ParentId:    s.organizationIDs[0].String(),
+			},
+			expectErrCode:     &codes.NoPermission,
+			nonManagementMode: true,
+		},
 	}
 
 	for _, test := range tests {
-		_, gotErr := s.pmSrv.CreateOrgUnit(context.Background(), test.request)
+		if test.nonManagementMode {
+			test.request.Header.Context.InManagementMode = false
+		}
+		_, gotErr = s.pmSrv.CreateOrgUnit(context.Background(), test.request)
 		s.Equal(test.expectErrCode, errors.ErrorCode(gotErr))
 		if test.expectErrCode != nil {
 			s.ErrorContains(gotErr, test.expectErrMsg)
@@ -309,8 +328,9 @@ func (s *RestSvcTestSuite) TestDelete() {
 	s.DB().CreateInBatches(&testDeleteQueues, len(testDeleteQueues))
 
 	tests := []struct {
-		request       *pb.DeleteOrgUnitRequest
-		expectErrCode *codes.ErrorCode
+		request           *pb.DeleteOrgUnitRequest
+		expectErrCode     *codes.ErrorCode
+		nonManagementMode bool
 	}{
 		{
 			request: &pb.DeleteOrgUnitRequest{
@@ -370,6 +390,15 @@ func (s *RestSvcTestSuite) TestDelete() {
 		},
 		{
 			request: &pb.DeleteOrgUnitRequest{
+				Header:      getHeaderOfUser(9, "testuser-7"),
+				OrgUnitType: api.OrgUnitTypeProjects,
+				OrgUnitId:   s.origProjectIDs[3].String(),
+			},
+			expectErrCode:     &codes.NoPermission,
+			nonManagementMode: true,
+		},
+		{
+			request: &pb.DeleteOrgUnitRequest{
 				Header:      getHeaderOfUser(11, "testuser-9"),
 				OrgUnitType: api.OrgUnitTypeProjects,
 				OrgUnitId:   s.origProjectIDs[3].String(),
@@ -379,6 +408,9 @@ func (s *RestSvcTestSuite) TestDelete() {
 	}
 
 	for _, test := range tests {
+		if test.nonManagementMode {
+			test.request.Header.Context.InManagementMode = false
+		}
 		_, gotErr := s.pmSrv.DeleteOrgUnit(context.Background(), test.request)
 		s.Equal(test.expectErrCode, errors.ErrorCode(gotErr))
 	}
@@ -448,9 +480,10 @@ func (s *RestSvcTestSuite) TestCreateQueue() {
 	s.CreateTestProject()
 
 	tests := []struct {
-		request       *pb.CreateQueueRequest
-		expectErrCode *codes.ErrorCode
-		expectErrMsg  string
+		request           *pb.CreateQueueRequest
+		expectErrCode     *codes.ErrorCode
+		expectErrMsg      string
+		nonManagementMode bool
 	}{
 		{
 			request: &pb.CreateQueueRequest{
@@ -487,9 +520,20 @@ func (s *RestSvcTestSuite) TestCreateQueue() {
 			},
 			expectErrCode: &codes.NoPermission,
 		},
+		{
+			request: &pb.CreateQueueRequest{
+				Header:    getHeaderOfUser(5, "testuser-3"),
+				ProjectId: s.origProjectIDs[0].String(),
+			},
+			nonManagementMode: true,
+			expectErrCode:     &codes.NoPermission,
+		},
 	}
 
 	for _, test := range tests {
+		if test.nonManagementMode {
+			test.request.Header.Context.InManagementMode = false
+		}
 		_, gotErr := s.pmSrv.CreateQueue(context.Background(), test.request)
 		s.Equal(test.expectErrCode, errors.ErrorCode(gotErr))
 		if test.expectErrCode != nil {
@@ -500,8 +544,9 @@ func (s *RestSvcTestSuite) TestCreateQueue() {
 
 func (s *RestSvcTestSuite) TestModifyOrganization() {
 	tests := []struct {
-		request       *pb.UpdateOrgUnitRequest
-		expectErrCode *codes.ErrorCode
+		request           *pb.UpdateOrgUnitRequest
+		expectErrCode     *codes.ErrorCode
+		nonManagementMode bool
 	}{
 		{
 			request: &pb.UpdateOrgUnitRequest{
@@ -513,7 +558,6 @@ func (s *RestSvcTestSuite) TestModifyOrganization() {
 			},
 			expectErrCode: nil,
 		},
-
 		{
 			request: &pb.UpdateOrgUnitRequest{
 				Header:      getHeaderOfUser(3, "testuser-1"),
@@ -534,9 +578,23 @@ func (s *RestSvcTestSuite) TestModifyOrganization() {
 			},
 			expectErrCode: &codes.NoPermission,
 		},
+		{
+			request: &pb.UpdateOrgUnitRequest{
+				Header:      getHeaderOfUser(3, "testuser-1"),
+				OrgUnitType: api.OrgUnitTypeOrganizations,
+				OrgUnitId:   s.origOrgIDs[0].String(),
+				Description: "update description",
+				OwnerId:     5,
+			},
+			nonManagementMode: true,
+			expectErrCode:     &codes.NoPermission,
+		},
 	}
 
 	for _, test := range tests {
+		if test.nonManagementMode {
+			test.request.Header.Context.InManagementMode = false
+		}
 		_, gotErr := s.pmSrv.UpdateOrgUnit(context.Background(), test.request)
 		s.Equal(test.expectErrCode, errors.ErrorCode(gotErr))
 	}
@@ -598,8 +656,9 @@ func (s *RestSvcTestSuite) TestModifyProject() {
 
 func (s *RestSvcTestSuite) TestFreezeOrgUnits() {
 	tests := []struct {
-		request       *pb.FreezeUnFreezeRequest
-		expectErrCode *codes.ErrorCode
+		request           *pb.FreezeUnFreezeRequest
+		expectErrCode     *codes.ErrorCode
+		nonManagementMode bool
 	}{
 		{
 			request: &pb.FreezeUnFreezeRequest{
@@ -625,9 +684,21 @@ func (s *RestSvcTestSuite) TestFreezeOrgUnits() {
 			},
 			expectErrCode: nil,
 		},
+		{
+			request: &pb.FreezeUnFreezeRequest{
+				Header:      getHeaderOfUser(5, "testuser-3"),
+				OrgUnitType: api.OrgUnitTypeProjects,
+				OrgUnitId:   s.origProjectIDs[0].String(),
+			},
+			nonManagementMode: true,
+			expectErrCode:     &codes.NoPermission,
+		},
 	}
 
 	for _, test := range tests {
+		if test.nonManagementMode {
+			test.request.Header.Context.InManagementMode = false
+		}
 		_, gotErr := s.pmSrv.Freeze(context.Background(), test.request)
 		s.Equal(test.expectErrCode, errors.ErrorCode(gotErr))
 	}
@@ -711,10 +782,6 @@ func (s *RestSvcTestSuite) TestGetOrgUnits() {
 	}
 
 	for _, test := range tests {
-		test.request.Header.Context = &common.Context{
-			InManagementMode: true,
-		}
-
 		gotReply, gotErr := s.pmSrv.GetOrgUnitList(context.Background(), test.request)
 		s.Equal(test.expectErrCode, errors.ErrorCode(gotErr))
 		if test.expectErrCode == nil {
@@ -778,11 +845,203 @@ func (s *RestSvcTestSuite) TestGetQueueList() {
 	}
 
 	for _, test := range tests {
-		test.request.Header.Context = &common.Context{
-			InManagementMode: true,
-		}
-
 		gotReply, gotErr := s.pmSrv.GetQueueList(context.Background(), test.request)
+		s.Equal(test.expectErrCode, errors.ErrorCode(gotErr))
+		if test.expectErrCode == nil {
+			s.Equal(test.expectResultNum, gotReply.Page.Total)
+		}
+	}
+}
+
+func (s *RestSvcTestSuite) TestGetMembers() {
+	tests := []*struct {
+		request         *pb.GetMembersRequest
+		expectErrCode   *codes.ErrorCode
+		expectResultNum int64
+	}{
+		{
+			request: &pb.GetMembersRequest{
+				Header:      s.headerWithAdmin,
+				OrgUnitType: api.OrgUnitTypeOrganizations,
+				OrgUnitId:   s.origOrgIDs[0].String(),
+			},
+			expectErrCode:   nil,
+			expectResultNum: 3,
+		},
+		{
+			request: &pb.GetMembersRequest{
+				Header:      getHeaderOfUser(6, "testuser-4"),
+				OrgUnitType: api.OrgUnitTypeOrganizations,
+				OrgUnitId:   s.origOrgIDs[0].String(),
+			},
+			expectErrCode:   nil,
+			expectResultNum: 1,
+		},
+		{
+			request: &pb.GetMembersRequest{
+				Header:      getHeaderOfUser(6, "testuser-4"),
+				OrgUnitType: api.OrgUnitTypeOrganizations,
+				OrgUnitId:   s.origOrgIDs[0].String(),
+				Name:        "testuser-3",
+			},
+			expectErrCode:   nil,
+			expectResultNum: 0,
+		},
+		{
+			request: &pb.GetMembersRequest{
+				Header:      getHeaderOfUser(6, "testuser-4"),
+				OrgUnitType: api.OrgUnitTypeOrganizations,
+				OrgUnitId:   s.origOrgIDs[0].String(),
+				Name:        "testuser",
+			},
+			expectErrCode:   nil,
+			expectResultNum: 1,
+		},
+		{
+			request: &pb.GetMembersRequest{
+				Header:      getHeaderOfUser(5, "testuser-3"),
+				OrgUnitType: api.OrgUnitTypeOrganizations,
+				OrgUnitId:   s.origOrgIDs[0].String(),
+			},
+			expectErrCode:   nil,
+			expectResultNum: 3,
+		},
+		{
+			request: &pb.GetMembersRequest{
+				Header:      getHeaderOfUser(5, "testuser-3"),
+				OrgUnitType: api.OrgUnitTypeOrganizations,
+				OrgUnitId:   s.origOrgIDs[1].String(),
+			},
+			expectErrCode:   &codes.NoPermission,
+			expectResultNum: 0,
+		},
+		{
+			request: &pb.GetMembersRequest{
+				Header:      getHeaderOfUser(6, "testuser-4"),
+				OrgUnitType: api.OrgUnitTypeProjects,
+				OrgUnitId:   s.origProjectIDs[0].String(),
+			},
+			expectErrCode:   nil,
+			expectResultNum: 1,
+		},
+		{
+			request: &pb.GetMembersRequest{
+				Header:      getHeaderOfUser(5, "testuser-3"),
+				OrgUnitType: api.OrgUnitTypeProjects,
+				OrgUnitId:   s.origProjectIDs[0].String(),
+			},
+			expectErrCode:   nil,
+			expectResultNum: 2,
+		},
+		{
+			request: &pb.GetMembersRequest{
+				// testuser-3 is organization admin and can view projects' member under the org
+				Header:      getHeaderOfUser(5, "testuser-3"),
+				OrgUnitType: api.OrgUnitTypeProjects,
+				OrgUnitId:   s.origProjectIDs[1].String(),
+			},
+			expectErrCode:   nil,
+			expectResultNum: 1,
+		},
+		{
+			request: &pb.GetMembersRequest{
+				Header:      getHeaderOfUser(5, "testuser-3"),
+				OrgUnitType: api.OrgUnitTypeProjects,
+				OrgUnitId:   s.origProjectIDs[2].String(),
+			},
+			expectErrCode:   &codes.NoPermission,
+			expectResultNum: 0,
+		},
+	}
+
+	for _, test := range tests {
+
+		gotReply, gotErr := s.pmSrv.GetMembers(context.Background(), test.request)
+		s.Equal(test.expectErrCode, errors.ErrorCode(gotErr))
+		if test.expectErrCode == nil {
+			s.Equal(test.expectResultNum, gotReply.Page.Total)
+		}
+	}
+}
+
+func (s *RestSvcTestSuite) TestGetQueueMembers() {
+	tests := []*struct {
+		request           *pb.GetQueueMembersRequest
+		expectErrCode     *codes.ErrorCode
+		expectResultNum   int64
+		nonManagementMode bool
+	}{
+		{
+			request: &pb.GetQueueMembersRequest{
+				Header:    s.headerWithAdmin,
+				ProjectId: s.origProjectIDs[0].String(),
+				QueueId:   s.origQueueDs[0].String(),
+			},
+			expectErrCode:   nil,
+			expectResultNum: 1,
+		},
+		{
+			request: &pb.GetQueueMembersRequest{
+				Header:    getHeaderOfUser(6, "testuser-4"),
+				ProjectId: s.origProjectIDs[0].String(),
+				QueueId:   s.origQueueDs[0].String(),
+			},
+			expectErrCode:   nil,
+			expectResultNum: 1,
+		},
+		{
+			request: &pb.GetQueueMembersRequest{
+				Header:    getHeaderOfUser(5, "testuser-3"),
+				ProjectId: s.origProjectIDs[0].String(),
+				QueueId:   s.origQueueDs[0].String(),
+			},
+			expectErrCode:   nil,
+			expectResultNum: 1,
+		},
+		{
+			request: &pb.GetQueueMembersRequest{
+				Header:    getHeaderOfUser(6, "testuser-4"),
+				ProjectId: s.origProjectIDs[1].String(),
+				QueueId:   s.origQueueDs[1].String(),
+			},
+			expectErrCode:   nil,
+			expectResultNum: 1,
+		},
+		{
+			request: &pb.GetQueueMembersRequest{
+				Header:    getHeaderOfUser(5, "testuser-3"),
+				ProjectId: s.origProjectIDs[1].String(),
+				QueueId:   s.origQueueDs[1].String(),
+			},
+			expectErrCode:   nil,
+			expectResultNum: 1,
+		},
+		{
+			request: &pb.GetQueueMembersRequest{
+				Header:    getHeaderOfUser(4, "testuser-2"),
+				ProjectId: s.origProjectIDs[1].String(),
+				QueueId:   s.origQueueDs[1].String(),
+			},
+			expectErrCode:   &codes.NoPermission,
+			expectResultNum: 0,
+		},
+		{
+			request: &pb.GetQueueMembersRequest{
+				Header:    getHeaderOfUser(5, "testuser-3"),
+				ProjectId: s.origProjectIDs[0].String(),
+				QueueId:   s.origQueueDs[0].String(),
+			},
+			nonManagementMode: true,
+			expectErrCode:     &codes.NoPermission,
+			expectResultNum:   0,
+		},
+	}
+
+	for _, test := range tests {
+		if test.nonManagementMode {
+			test.request.Header.Context.InManagementMode = false
+		}
+		gotReply, gotErr := s.pmSrv.GetQueueMembers(context.Background(), test.request)
 		s.Equal(test.expectErrCode, errors.ErrorCode(gotErr))
 		if test.expectErrCode == nil {
 			s.Equal(test.expectResultNum, gotReply.Page.Total)
