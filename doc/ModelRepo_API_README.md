@@ -342,6 +342,18 @@ rpc GetModelStatistics(GetModelStatisticsRequest) returns (GetModelStatisticsRes
 **HTTP路由**：`GET /api/v2/models/statistic`
 **功能**：获取不同范围内的模型数量统计
 
+**响应字段**：
+- `paging`：分页信息，包含总数、当前页等
+- `models`：模型列表数据
+- `total`：所有类型模型的总数
+- `private_models_count`：用户私人模型数量（OwnerType为USER且属于当前用户的模型）
+- `shared_models_count`：用户可见的共享模型数量（OwnerType为PLATFORM、ORGANIZATION、PROJECT的模型，以及管理模式下的其他用户模型）
+
+**说明**：
+- `private_models_count` + `shared_models_count` = `total`
+- 私人模型：当前用户拥有的个人模型
+- 共享模型：平台、组织、项目级别的共享模型，以及在管理模式下可见的其他用户模型
+
 #### 8. 根据作用域删除模型
 ```
 rpc DeleteWithScope(aipilot.v2.common.DeleteWithScopeRequest) returns (aipilot.v2.common.BooleanResponse)

@@ -362,6 +362,10 @@ type GetModelStatisticsResponse struct {
 
 	Models []*Model `json:"models"`
 	Total  int64    `json:"total"`
+	
+	// 分别统计私人模型和共享模型数量
+	PrivateModelsCount int64 `json:"private_models_count"` // 用户私人模型数量
+	SharedModelsCount  int64 `json:"shared_models_count"`  // 用户可见的共享模型数量
 }
 
 // PagingInfo 分页信息

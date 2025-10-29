@@ -2029,6 +2029,29 @@ func (b *modelBusiness) GetModelStatistics(
 		models[i] = model
 	}
 
+	// 分别统计私人模型和共享模型数量
+	privateModelsCount := int64(0)
+	sharedModelsCount := int64(0)
+	
+	for _, entity := range entities {
+		ownerType := types.OwnerType(entity.OwnerType)
+		switch ownerType {
+		case types.OwnerTypeUser:
+			// 私人模型：检查是否为当前用户的模型
+			if entity.OwnerID != nil && *entity.OwnerID == userID {
+				privateModelsCount++
+			} else {
+				// 其他用户的模型，在非管理模式下不可见，在管理模式下算作共享模型
+				if inManagementMode {
+					sharedModelsCount++
+				}
+			}
+		case types.OwnerTypePlatform, types.OwnerTypeOrganization, types.OwnerTypeProject:
+			// 共享模型：平台、组织、项目级别的模型
+			sharedModelsCount++
+		}
+	}
+
 	// 构建分页信息
 	pagingInfo := &common.PagingInfo{
 		PageSize: pageSize,
@@ -2037,9 +2060,11 @@ func (b *modelBusiness) GetModelStatistics(
 	}
 
 	return &api.GetModelStatisticsResponse{
-		Paging: pagingInfo,
-		Models: models,
-		Total:  total,
+		Paging:             pagingInfo,
+		Models:             models,
+		Total:              total,
+		PrivateModelsCount: privateModelsCount,
+		SharedModelsCount:  sharedModelsCount,
 	}, nil
 }
 

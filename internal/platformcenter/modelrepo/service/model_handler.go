@@ -579,9 +579,11 @@ func (s *ModelRepoService) GetModelStatistics(
 	}
 
 	return &pb.GetModelStatisticsResponse{
-		Paging: convertAPIPagingInfoToPB(apiResp.Paging), // 分页信息
-		Models: pbModels,                                 // 模型列表数据
-		Total:  apiResp.Total,                            // 模型总数
+		Paging:             convertAPIPagingInfoToPB(apiResp.Paging), // 分页信息
+		Models:             pbModels,                                 // 模型列表数据
+		Total:              apiResp.Total,                            // 模型总数
+		PrivateModelsCount: apiResp.PrivateModelsCount,               // 用户私人模型数量
+		SharedModelsCount:  apiResp.SharedModelsCount,                // 用户可见的共享模型数量
 	}, nil
 }
 

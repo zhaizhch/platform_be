@@ -336,10 +336,34 @@ class TestModelRepo:
             )
 
             if status == 200:
-                if hasattr(body, 'counts') and hasattr(body, 'total'):
-                    assert isinstance(body.counts, dict)
-                    assert isinstance(body.total, int)
-                    print("Model statistics retrieved successfully")
+                if hasattr(body, 'total') and hasattr(body, 'private_models_count') and hasattr(body, 'shared_models_count'):
+                    # 安全地转换数值字段（处理 protobuf int64 字段可能被序列化为字符串的情况）
+                    def safe_int_convert(value, field_name):
+                        if isinstance(value, int):
+                            return value
+                        elif isinstance(value, str):
+                            try:
+                                return int(value)
+                            except ValueError as e:
+                                raise AssertionError(f"Failed to convert {field_name} '{value}' to int: {e}")
+                        elif isinstance(value, float):
+                            if value.is_integer():
+                                return int(value)
+                            else:
+                                raise AssertionError(f"{field_name} '{value}' is a float with decimal part")
+                        else:
+                            raise AssertionError(f"{field_name} has unexpected type {type(value)}: {value}")
+                    
+                    total = safe_int_convert(body.total, 'total')
+                    private_count = safe_int_convert(body.private_models_count, 'private_models_count')
+                    shared_count = safe_int_convert(body.shared_models_count, 'shared_models_count')
+                    
+                    # 验证私人模型和共享模型数量之和等于总数
+                    assert private_count + shared_count == total, (
+                        f"Private models ({private_count}) + Shared models ({shared_count}) "
+                        f"should equal total ({total})"
+                    )
+                    print(f"Model statistics: total={total}, private={private_count}, shared={shared_count}")
                 else:
                     print("Response structure not as expected")
             print("✓ Get model statistics test passed")

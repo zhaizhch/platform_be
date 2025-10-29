@@ -117,6 +117,8 @@ message GetModelStatisticsResponse {
   aipilot.v2.common.PagingInfo paging = 1; // 分页信息
   repeated Model models = 2; // 模型列表
   int64 total = 3; // 所有类型模型的总数
+  int64 private_models_count = 4; // 用户私人模型数量
+  int64 shared_models_count = 5; // 用户可见的共享模型数量
 }
 
 // ========================================
