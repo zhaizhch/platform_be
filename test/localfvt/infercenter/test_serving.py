@@ -542,7 +542,17 @@ class TestServingManager:
         headers = get_request_header(project=project, organization=organization)
         headers.update(platform_auth_headers["testuser-4"])
 
-        # 创建单机在线推理任务
+        # 创建CPU单机在线推理任务
+        status, _, res_body = client.post("/api/v2/onlineinference", headers=headers,
+                                          body=serving_test_task_template("serving_task", deploy_mode=1, gpus=0, queue_id=queue_id))
+        assert status == 200, f"创建单机在线推理任务失败, 响应: {res_body}"
+        task_id = res_body.id
+
+        # 启动在线推理任务
+        status, _, result = client.post(f"/api/v2/onlineinference/{task_id}/start", headers=headers)
+        assert status == 200, f"启动在线推理任务失败: {result}"
+
+        # 创建GPU单机在线推理任务
         status, _, res_body = client.post("/api/v2/onlineinference", headers=headers,
                                           body=serving_test_task_template("serving_task", queue_id=queue_id))
         assert status == 200, f"创建单机在线推理任务失败, 响应: {res_body}"
