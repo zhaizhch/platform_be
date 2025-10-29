@@ -50,7 +50,7 @@ type Service struct {
 
 // NewService 创建 Service 实例，负责构建 repository 和 internalservice 的依赖IAMCLIENT
 // 传入的 db 用于创建 repository，如果任何 repository 构建失败则返回错误IAMCLIENT
-func NewService(db *gorm.DB, mq mq.PlatformMQ, quotaEndpointOverride string) (*Service, error) {
+func NewService(db *gorm.DB, mq mq.PlatformMQ, quotaManagerEndpoint string) (*Service, error) {
 	imageRepo, err := newImageRepository(db)
 	if err != nil {
 		return nil, err
@@ -73,14 +73,14 @@ func NewService(db *gorm.DB, mq mq.PlatformMQ, quotaEndpointOverride string) (*S
 	if cfg == nil {
 		return nil, fmt.Errorf("configuration not initialized")
 	}
-	quotaEndpoint := strings.TrimSpace(quotaEndpointOverride)
-	if quotaEndpoint == "" {
-		quotaEndpoint = strings.TrimSpace(cfg.Image.Common.QuotaManagerEndpoint)
+	quotaManagerEndpoint = strings.TrimSpace(quotaManagerEndpoint)
+	if quotaManagerEndpoint == "" {
+		quotaManagerEndpoint = strings.TrimSpace(cfg.Image.Common.Quota.QuotaManagerEndpoint)
 	}
-	if quotaEndpoint == "" {
+	if quotaManagerEndpoint == "" {
 		return nil, fmt.Errorf("quota manager endpoint is not configured")
 	}
-	quotaClient, err := newQuotaClient(quotaEndpoint)
+	quotaClient, err := newQuotaClient(quotaManagerEndpoint)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create quota manager client: %w", err)
 	}

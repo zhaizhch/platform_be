@@ -67,7 +67,7 @@ type ImageRegistryConfig struct {
 
 // ImageQuotaConfig 镜像配额配置
 type ImageQuotaConfig struct {
-	Preserve int `mapstructure:"preserve" validate:"required,min=1"` // 保留空间(GiB)
+	QuotaManagerEndpoint string `mapstructure:"quota_manager_endpoint" validate:"required"`
 }
 
 // ImageAPIServerConfig 镜像API服务配置
@@ -83,9 +83,8 @@ type ImageWorkerConfig struct {
 
 // ImageCommonConfig 镜像公共配置
 type ImageCommonConfig struct {
-	Registry             ImageRegistryConfig `mapstructure:"registry"               validate:"required"`
-	Quota                ImageQuotaConfig    `mapstructure:"quota"                  validate:"required"`
-	QuotaManagerEndpoint string              `mapstructure:"quota_manager_endpoint" validate:"required"`
+	Registry ImageRegistryConfig `mapstructure:"registry" validate:"required"`
+	Quota    ImageQuotaConfig    `mapstructure:"quota"    validate:"required"`
 }
 
 // ImageConfig 镜像服务配置

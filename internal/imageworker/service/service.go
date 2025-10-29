@@ -51,7 +51,7 @@ type Service struct {
 // 参数:
 // - db: 数据库连接实例，供仓库层使用
 // - mqClient: 消息队列客户端，用于消费镜像相关任务
-// - quotaEndpointOverride: 命令行覆盖配置中的配额管理端点
+// - quotaManagerEndpoint: 命令行覆盖配置中的配额管理端点
 //
 // 返回值:
 // - *Service: 构建完成的服务对象，失败时返回 nil
@@ -64,7 +64,7 @@ type Service struct {
 func NewService(
 	db *gorm.DB,
 	mqClient mq.PlatformMQ, // 添加消息队列客户端
-	quotaEndpointOverride string,
+	quotaManagerEndpoint string,
 ) *Service {
 	if db == nil {
 		zap.S().Error("nil gorm.DB passed to NewService")
@@ -95,21 +95,21 @@ func NewService(
 		return nil
 	}
 
-	quotaEndpoint := strings.TrimSpace(cfg.Image.Common.QuotaManagerEndpoint)
-	if override := strings.TrimSpace(quotaEndpointOverride); override != "" {
+	quotaManagerEndpoint = strings.TrimSpace(cfg.Image.Common.Quota.QuotaManagerEndpoint)
+	if override := strings.TrimSpace(quotaManagerEndpoint); override != "" {
 		zap.S().Infow(
 			"Overriding quota manager endpoint via CLI flag",
-			"original", quotaEndpoint,
+			"original", quotaManagerEndpoint,
 			"override", override,
 		)
-		quotaEndpoint = override
+		quotaManagerEndpoint = override
 	}
-	if quotaEndpoint == "" {
+	if quotaManagerEndpoint == "" {
 		zap.S().Error("quota manager endpoint is not configured")
 		return nil
 	}
 
-	quotaClient, err := clients.NewQuotaClient(quotaEndpoint)
+	quotaClient, err := clients.NewQuotaClient(quotaManagerEndpoint)
 	if err != nil {
 		zap.S().Errorf("failed to create quota manager client: %v", err)
 		return nil
