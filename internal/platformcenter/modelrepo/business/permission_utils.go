@@ -608,6 +608,7 @@ func getProjectIDsByOrganization(ctx context.Context, db *gorm.DB, orgID types.U
 
 // CheckModelBelongsTo 检查模型是否属于当前用户
 // 验证模型的组织/项目ID是否与当前用户所属的组织/项目一致
+// 根据模型的ownerType进行不同的归属检查
 // 参数:
 //   - modelEntity: 模型实体
 //   - currentUserID: 当前用户ID
@@ -623,31 +624,70 @@ func CheckModelBelongsTo(
 	currentOrgUUID, currentProjectUUID types.UUID,
 	inManagementMode bool,
 ) error {
-	// 检查组织归属
-	if err := checkOrganizationBelonging(modelEntity, currentOrgUUID); err != nil {
-		return err
-	}
+	ownerType := types.OwnerType(modelEntity.OwnerType)
 
-	// 检查项目归属
-	if err := checkProjectBelonging(modelEntity, currentProjectUUID); err != nil {
-		return err
-	}
+	switch ownerType {
+	case types.OwnerTypePlatform:
+		// 平台级共享模型：不需要检查归属，所有用户都可以访问
+		return nil
 
-	// 检查所有者归属
-	if err := checkOwnerBelonging(modelEntity, currentUserID, inManagementMode); err != nil {
-		return err
-	}
+	case types.OwnerTypeOrganization:
+		// 组织级共享模型：只检查组织归属
+		if err := checkOrganizationBelonging(modelEntity, currentOrgUUID); err != nil {
+			return err
+		}
+		return nil
 
-	return nil
+	case types.OwnerTypeProject:
+		// 项目级共享模型：先检查项目归属，再检查组织归属
+		if err := checkProjectBelonging(modelEntity, currentProjectUUID); err != nil {
+			return err
+		}
+		if err := checkOrganizationBelonging(modelEntity, currentOrgUUID); err != nil {
+			return err
+		}
+		return nil
+
+	case types.OwnerTypeUser:
+		// 个人模型：先检查所有者归属，再检查项目归属，最后检查组织归属
+		if err := checkOwnerBelonging(modelEntity, currentUserID, inManagementMode); err != nil {
+			return err
+		}
+		if err := checkProjectBelonging(modelEntity, currentProjectUUID); err != nil {
+			return err
+		}
+		if err := checkOrganizationBelonging(modelEntity, currentOrgUUID); err != nil {
+			return err
+		}
+		return nil
+
+	default:
+		// 未知类型：直接报错
+		return commonerrors.NewRPCErrorf(
+			codes.InvalidArguments,
+			"unknown owner type: %d",
+			modelEntity.OwnerType,
+		)
+	}
 }
 
 // checkOrganizationBelonging 检查组织归属
 func checkOrganizationBelonging(modelEntity *domain.ModelEntity, currentOrgUUID types.UUID) error {
 	if modelEntity.OrganizationID == nil {
-		return nil
+		return commonerrors.NewRPCErrorf(
+			codes.PermissionDenied,
+			"model organization id is empty",
+		)
 	}
 
-	if !currentOrgUUID.IsEmpty() && *modelEntity.OrganizationID != currentOrgUUID {
+	if currentOrgUUID.IsEmpty() {
+		return commonerrors.NewRPCErrorf(
+			codes.PermissionDenied,
+			"current user organization id is empty",
+		)
+	}
+
+	if *modelEntity.OrganizationID != currentOrgUUID {
 		return commonerrors.NewRPCErrorf(
 			codes.PermissionDenied,
 			"model does not belong to your organization",
@@ -660,10 +700,20 @@ func checkOrganizationBelonging(modelEntity *domain.ModelEntity, currentOrgUUID 
 // checkProjectBelonging 检查项目归属
 func checkProjectBelonging(modelEntity *domain.ModelEntity, currentProjectUUID types.UUID) error {
 	if modelEntity.ProjectID == nil {
-		return nil
+		return commonerrors.NewRPCErrorf(
+			codes.PermissionDenied,
+			"model project id is empty",
+		)
 	}
 
-	if !currentProjectUUID.IsEmpty() && *modelEntity.ProjectID != currentProjectUUID {
+	if currentProjectUUID.IsEmpty() {
+		return commonerrors.NewRPCErrorf(
+			codes.PermissionDenied,
+			"current user project id is empty",
+		)
+	}
+
+	if *modelEntity.ProjectID != currentProjectUUID {
 		return commonerrors.NewRPCErrorf(
 			codes.PermissionDenied,
 			"model does not belong to your project",
@@ -676,11 +726,21 @@ func checkProjectBelonging(modelEntity *domain.ModelEntity, currentProjectUUID t
 // checkOwnerBelonging 检查所有者归属
 func checkOwnerBelonging(modelEntity *domain.ModelEntity, currentUserID int64, inManagementMode bool) error {
 	if modelEntity.OwnerID == nil {
-		return nil
+		return commonerrors.NewRPCErrorf(
+			codes.PermissionDenied,
+			"model owner id is empty",
+		)
+	}
+
+	if currentUserID == 0 {
+		return commonerrors.NewRPCErrorf(
+			codes.PermissionDenied,
+			"current user id is empty",
+		)
 	}
 
 	// 如果所有者ID与当前用户ID一致，直接通过
-	if currentUserID != 0 && *modelEntity.OwnerID == currentUserID {
+	if *modelEntity.OwnerID == currentUserID {
 		return nil
 	}
 
