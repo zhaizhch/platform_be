@@ -353,14 +353,10 @@ func (b *modelBusiness) createRevisionEntity(
 //   - *api.GetModelResponse: 模型详细信息
 //   - error: 查询失败时的错误信息
 //
-//nolint:gocyclo // 业务逻辑清晰，不需要优化
+//nolint:gocyclo,funlen // 业务逻辑清晰，不需要优化
 func (b *modelBusiness) GetModel(ctx context.Context, req *api.GetModelRequest) (*api.GetModelResponse, error) {
 	logger := trace.GetLogger(ctx)
 	logger.Infof("GetModel called with ModelID: %s, IncludeRevisions: %v", req.ModelID, req.IncludeRevisions)
-
-	if req == nil {
-		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "get model request is nil")
-	}
 
 	// 从header context中获取inManagementMode
 	header, ok := types.HeaderFromContext(ctx)

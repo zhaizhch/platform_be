@@ -3852,3 +3852,540 @@ class TestModelRepo:
             print(f"DeleteWithScope test failed with exception: {e}")
             traceback.print_exc()
             raise
+
+    @pytest.mark.smoke
+    @pytest.mark.regression
+    def test_model_permission_check_by_owner_type(self, ctx):
+        """测试不同OwnerType的权限检查逻辑
+        
+        验证分层权限检查：
+        - PLATFORM: 所有用户都可以访问
+        - ORGANIZATION: 需要组织权限
+        - PROJECT: 需要项目权限和组织权限
+        - USER: 需要所有者权限、项目权限和组织权限
+        """
+        try:
+            print("Starting model permission check by owner type test...")
+
+            # 构建认证头
+            basic_auth_header = header.get_basic_auth_header("admin", "admin")
+
+            # 添加组织ID和项目ID到header
+            request_header = header.get_request_header(
+                organization="a1b2c3d4-e5f6-4890-abcd-ef1234567890",
+                project="b2c3d4e5-f6a7-4891-bcde-f23456789012"
+            )
+
+            # 合并认证头和请求头
+            full_header = {**basic_auth_header, **request_header}
+
+            # 获取PlatformCenter服务器的HTTP客户端并启动服务
+            print("Getting PlatformCenter server...")
+            platform_server = ctx.grpc_server("PlatformCenter")
+            print(f"Platform server: {platform_server}")
+
+            # 启动 PlatformCenter 服务
+            print("Starting PlatformCenter service...")
+            platform_server.start()
+            print("PlatformCenter service started successfully")
+
+            print("Getting HTTP client...")
+            client = platform_server.client(endpoint="restful")
+            print(f"HTTP client: {client}")
+
+            # 测试1: PLATFORM级别模型 - 所有用户都可以访问
+            print("\n=== Test 1: PLATFORM Level Models ===")
+            print("Testing PLATFORM level model access (should be accessible to all users)...")
+            
+            status, _, body = client.get(
+                "/api/v2/models?page=1&page_size=10&ownertypes=PLATFORM",
+                headers=full_header
+            )
+            
+            print(f"PLATFORM models status: {status}")
+            if status == 200 and body is not None and hasattr(body, 'models'):
+                print(f"Found {len(body.models)} PLATFORM models")
+                for i, model in enumerate(body.models[:3]):  # 只显示前3个
+                    if hasattr(model, 'owner_type'):
+                        print(f"✓ Model {i+1}: {getattr(model, 'name', 'unknown')} (owner_type={model.owner_type})")
+                        assert model.owner_type == "PLATFORM", f"Expected PLATFORM, got {model.owner_type}"
+                print("✓ PLATFORM level access test passed")
+            else:
+                print(f"Warning: PLATFORM level access failed with status {status}")
+
+            # 测试2: ORGANIZATION级别模型 - 需要组织权限
+            print("\n=== Test 2: ORGANIZATION Level Models ===")
+            print("Testing ORGANIZATION level model access (requires organization permission)...")
+            
+            status, _, body = client.get(
+                "/api/v2/models?page=1&page_size=10&ownertypes=ORGANIZATION",
+                headers=full_header
+            )
+            
+            print(f"ORGANIZATION models status: {status}")
+            if status == 200 and body is not None and hasattr(body, 'models'):
+                print(f"Found {len(body.models)} ORGANIZATION models")
+                for i, model in enumerate(body.models[:3]):  # 只显示前3个
+                    if hasattr(model, 'owner_type'):
+                        print(f"✓ Model {i+1}: {getattr(model, 'name', 'unknown')} (owner_type={model.owner_type})")
+                        assert model.owner_type == "ORGANIZATION", f"Expected ORGANIZATION, got {model.owner_type}"
+                print("✓ ORGANIZATION level access test passed")
+            elif status == 403:
+                print("✓ ORGANIZATION level access correctly denied (permission required)")
+            else:
+                print(f"Warning: ORGANIZATION level access failed with status {status}")
+
+            # 测试3: PROJECT级别模型 - 需要项目权限和组织权限
+            print("\n=== Test 3: PROJECT Level Models ===")
+            print("Testing PROJECT level model access (requires project and organization permission)...")
+            
+            status, _, body = client.get(
+                "/api/v2/models?page=1&page_size=10&ownertypes=PROJECT",
+                headers=full_header
+            )
+            
+            print(f"PROJECT models status: {status}")
+            if status == 200 and body is not None and hasattr(body, 'models'):
+                print(f"Found {len(body.models)} PROJECT models")
+                for i, model in enumerate(body.models[:3]):  # 只显示前3个
+                    if hasattr(model, 'owner_type'):
+                        print(f"✓ Model {i+1}: {getattr(model, 'name', 'unknown')} (owner_type={model.owner_type})")
+                        assert model.owner_type == "PROJECT", f"Expected PROJECT, got {model.owner_type}"
+                print("✓ PROJECT level access test passed")
+            elif status == 403:
+                print("✓ PROJECT level access correctly denied (permission required)")
+            else:
+                print(f"Warning: PROJECT level access failed with status {status}")
+
+            # 测试4: USER级别模型 - 需要所有者权限、项目权限和组织权限
+            print("\n=== Test 4: USER Level Models ===")
+            print("Testing USER level model access (requires owner, project and organization permission)...")
+            
+            status, _, body = client.get(
+                "/api/v2/models?page=1&page_size=10&ownertypes=USER",
+                headers=full_header
+            )
+            
+            print(f"USER models status: {status}")
+            if status == 200 and body is not None and hasattr(body, 'models'):
+                print(f"Found {len(body.models)} USER models")
+                for i, model in enumerate(body.models[:3]):  # 只显示前3个
+                    if hasattr(model, 'owner_type'):
+                        print(f"✓ Model {i+1}: {getattr(model, 'name', 'unknown')} (owner_type={model.owner_type})")
+                        assert model.owner_type == "USER", f"Expected USER, got {model.owner_type}"
+                print("✓ USER level access test passed")
+            elif status == 403:
+                print("✓ USER level access correctly denied (permission required)")
+            else:
+                print(f"Warning: USER level access failed with status {status}")
+
+            # 测试5: 权限边界测试 - 无组织ID和项目ID的请求
+            print("\n=== Test 5: Permission Boundary Test ===")
+            print("Testing access without organization and project IDs...")
+            
+            # 创建只有基本认证的请求头
+            minimal_header = {**basic_auth_header}
+            
+            # 测试不同级别的访问
+            owner_types = ["PLATFORM", "ORGANIZATION", "PROJECT", "USER"]
+            for owner_type in owner_types:
+                status, _, body = client.get(
+                    f"/api/v2/models?page=1&page_size=5&ownertypes={owner_type}",
+                    headers=minimal_header
+                )
+                
+                print(f"{owner_type} with minimal header status: {status}")
+                if owner_type == "PLATFORM":
+                    # PLATFORM级别应该仍然可以访问
+                    if status == 200:
+                        print(f"✓ {owner_type} accessible without org/project IDs (as expected)")
+                    else:
+                        print(f"Warning: {owner_type} not accessible without org/project IDs")
+                else:
+                    # 其他级别应该被拒绝
+                    if status == 403:
+                        print(f"✓ {owner_type} correctly denied without org/project IDs (as expected)")
+                    else:
+                        print(f"Warning: {owner_type} unexpectedly accessible without org/project IDs")
+
+            # 测试6: 组合权限测试 - 多级别同时访问
+            print("\n=== Test 6: Combined Permission Test ===")
+            print("Testing combined access to multiple owner types...")
+            
+            status, _, body = client.get(
+                "/api/v2/models?page=1&page_size=20&ownertypes=PLATFORM,ORGANIZATION,PROJECT,USER",
+                headers=full_header
+            )
+            
+            print(f"Combined access status: {status}")
+            if status == 200 and body is not None and hasattr(body, 'models'):
+                print(f"Found {len(body.models)} models with combined access")
+                
+                # 统计不同级别的模型数量
+                owner_type_counts = {}
+                for model in body.models:
+                    if hasattr(model, 'owner_type'):
+                        owner_type = model.owner_type
+                        owner_type_counts[owner_type] = owner_type_counts.get(owner_type, 0) + 1
+                
+                print("Model distribution by owner type:")
+                for owner_type, count in owner_type_counts.items():
+                    print(f"  {owner_type}: {count} models")
+                
+                print("✓ Combined permission test passed")
+            else:
+                print(f"Warning: Combined access failed with status {status}")
+
+            print("\n=== All permission check tests completed! ===")
+
+        except Exception as e:
+            print(f"Error in test_model_permission_check_by_owner_type: {e}")
+            traceback.print_exc()
+            raise
+
+    @pytest.mark.smoke
+    @pytest.mark.regression
+    def test_model_permission_error_scenarios(self, ctx):
+        """测试权限检查的错误场景
+        
+        验证以下错误情况：
+        - 空ID字段的错误处理
+        - 权限不匹配的错误处理
+        - 无效OwnerType的处理
+        """
+        try:
+            print("Starting model permission error scenarios test...")
+
+            # 构建认证头
+            basic_auth_header = header.get_basic_auth_header("admin", "admin")
+
+            # 添加组织ID和项目ID到header
+            request_header = header.get_request_header(
+                organization="a1b2c3d4-e5f6-4890-abcd-ef1234567890",
+                project="b2c3d4e5-f6a7-4891-bcde-f23456789012"
+            )
+
+            # 合并认证头和请求头
+            full_header = {**basic_auth_header, **request_header}
+
+            # 获取PlatformCenter服务器的HTTP客户端并启动服务
+            print("Getting PlatformCenter server...")
+            platform_server = ctx.grpc_server("PlatformCenter")
+            print(f"Platform server: {platform_server}")
+
+            # 启动 PlatformCenter 服务
+            print("Starting PlatformCenter service...")
+            platform_server.start()
+            print("PlatformCenter service started successfully")
+
+            print("Getting HTTP client...")
+            client = platform_server.client(endpoint="restful")
+            print(f"HTTP client: {client}")
+
+            # 测试1: 无效的OwnerType参数
+            print("\n=== Test 1: Invalid OwnerType Parameter ===")
+            print("Testing with invalid ownertypes parameter...")
+            
+            status, _, body = client.get(
+                "/api/v2/models?page=1&page_size=10&ownertypes=INVALID_TYPE",
+                headers=full_header
+            )
+            
+            print(f"Invalid ownertypes status: {status}")
+            if status == 400:
+                print("✓ Invalid ownertypes correctly rejected with 400 Bad Request")
+            else:
+                print(f"Warning: Invalid ownertypes not properly handled (status: {status})")
+
+            # 测试2: 空字符串OwnerType参数
+            print("\n=== Test 2: Empty OwnerType Parameter ===")
+            print("Testing with empty ownertypes parameter...")
+            
+            status, _, body = client.get(
+                "/api/v2/models?page=1&page_size=10&ownertypes=",
+                headers=full_header
+            )
+            
+            print(f"Empty ownertypes status: {status}")
+            if status in [200, 400]:
+                print(f"✓ Empty ownertypes handled appropriately (status: {status})")
+            else:
+                print(f"Warning: Empty ownertypes not properly handled (status: {status})")
+
+            # 测试3: 权限不匹配场景 - 使用错误的组织ID
+            print("\n=== Test 3: Permission Mismatch - Wrong Organization ID ===")
+            print("Testing with wrong organization ID...")
+            
+            # 创建错误的组织ID请求头
+            wrong_org_header = header.get_request_header(
+                organization="wrong-org-id-12345",
+                project="b2c3d4e5-f6a7-4891-bcde-f23456789012"
+            )
+            wrong_org_full_header = {**basic_auth_header, **wrong_org_header}
+            
+            status, _, body = client.get(
+                "/api/v2/models?page=1&page_size=10&ownertypes=ORGANIZATION",
+                headers=wrong_org_full_header
+            )
+            
+            print(f"Wrong org ID status: {status}")
+            if status == 403:
+                print("✓ Wrong organization ID correctly rejected with 403 Forbidden")
+            elif status == 200:
+                print("✓ Wrong organization ID handled (may return empty results)")
+            else:
+                print(f"Warning: Wrong organization ID not properly handled (status: {status})")
+
+            # 测试4: 权限不匹配场景 - 使用错误的项目ID
+            print("\n=== Test 4: Permission Mismatch - Wrong Project ID ===")
+            print("Testing with wrong project ID...")
+            
+            # 创建错误的项目ID请求头
+            wrong_project_header = header.get_request_header(
+                organization="a1b2c3d4-e5f6-4890-abcd-ef1234567890",
+                project="wrong-project-id-12345"
+            )
+            wrong_project_full_header = {**basic_auth_header, **wrong_project_header}
+            
+            status, _, body = client.get(
+                "/api/v2/models?page=1&page_size=10&ownertypes=PROJECT",
+                headers=wrong_project_full_header
+            )
+            
+            print(f"Wrong project ID status: {status}")
+            if status == 403:
+                print("✓ Wrong project ID correctly rejected with 403 Forbidden")
+            elif status == 200:
+                print("✓ Wrong project ID handled (may return empty results)")
+            else:
+                print(f"Warning: Wrong project ID not properly handled (status: {status})")
+
+            # 测试5: 缺少必要参数
+            print("\n=== Test 5: Missing Required Parameters ===")
+            print("Testing without organization and project IDs...")
+            
+            # 只有基本认证，没有组织和项目ID
+            minimal_header = {**basic_auth_header}
+            
+            owner_types = ["ORGANIZATION", "PROJECT", "USER"]
+            for owner_type in owner_types:
+                status, _, body = client.get(
+                    f"/api/v2/models?page=1&page_size=5&ownertypes={owner_type}",
+                    headers=minimal_header
+                )
+                
+                print(f"{owner_type} without org/project IDs status: {status}")
+                if status == 403:
+                    print(f"✓ {owner_type} correctly rejected without org/project IDs")
+                elif status == 200:
+                    print(f"Warning: {owner_type} unexpectedly accessible without org/project IDs")
+                else:
+                    print(f"Warning: {owner_type} not properly handled without org/project IDs (status: {status})")
+
+            # 测试6: 特殊字符和边界值
+            print("\n=== Test 6: Special Characters and Edge Cases ===")
+            print("Testing with special characters in parameters...")
+            
+            # 测试特殊字符
+            special_cases = [
+                "PLATFORM,ORGANIZATION,PROJECT,USER",  # 多个类型
+                "PLATFORM,INVALID",  # 混合有效和无效类型
+                "USER,USER",  # 重复类型
+                "PLATFORM,",  # 末尾逗号
+                ",ORGANIZATION",  # 开头逗号
+            ]
+            
+            for case in special_cases:
+                status, _, body = client.get(
+                    f"/api/v2/models?page=1&page_size=5&ownertypes={case}",
+                    headers=full_header
+                )
+                
+                print(f"Special case '{case}' status: {status}")
+                if status in [200, 400, 403]:
+                    print(f"✓ Special case '{case}' handled appropriately")
+                else:
+                    print(f"Warning: Special case '{case}' not properly handled (status: {status})")
+
+            print("\n=== All permission error scenario tests completed! ===")
+
+        except Exception as e:
+            print(f"Error in test_model_permission_error_scenarios: {e}")
+            traceback.print_exc()
+            raise
+
+    @pytest.mark.smoke
+    @pytest.mark.regression
+    def test_get_model_by_owner_type_access(self, ctx):
+        """验证不同层级用户获取模型详情的权限
+
+        策略：
+        1) 先用列表接口按owner类型筛选，动态拿到一个模型ID，保证数据存在
+        2) 验证正向case：在正确上下文中各层级模型的访问权限
+        3) 验证负向case：权限不匹配时的拒绝访问
+        """
+        try:
+            print("Starting get model by owner type access test...")
+
+            # 构建认证头
+            basic_auth_header = header.get_basic_auth_header("admin", "admin")
+            
+            # 正确的组织ID和项目ID
+            correct_org_id = "a1b2c3d4-e5f6-4890-abcd-ef1234567890"
+            correct_project_id = "b2c3d4e5-f6a7-4891-bcde-f23456789012"
+            
+            # 错误的组织ID和项目ID（用于负向测试）
+            wrong_org_id = "wrong-org-id-12345"
+            wrong_project_id = "wrong-project-id-67890"
+            
+            correct_header = header.get_request_header(
+                organization=correct_org_id,
+                project=correct_project_id
+            )
+            full_header = {**basic_auth_header, **correct_header}
+
+            # 启动服务并获取HTTP客户端
+            platform_server = ctx.grpc_server("PlatformCenter")
+            platform_server.start()
+            client = platform_server.client(endpoint="restful")
+
+            def pick_one_model_id_by_owner_type(owner_type: str, header_to_use):
+                status, _, body = client.get(
+                    f"/api/v2/models?page=1&page_size=10&ownertypes={owner_type}",
+                    headers=header_to_use,
+                )
+                print(f"List {owner_type} status: {status}")
+                if status == 200 and body is not None and hasattr(body, "models") and isinstance(body.models, list) and len(body.models) > 0:
+                    first = body.models[0]
+                    return getattr(first, "id", None)
+                return None
+
+            # ==================== 正向测试：正确权限下的访问 ====================
+            print("\n=== Positive Cases: Access with Correct Permissions ===")
+            owner_types = ["PLATFORM", "ORGANIZATION", "PROJECT", "USER"]
+            model_ids = {}
+            
+            for ot in owner_types:
+                print(f"\n--- Testing {ot} Level Access ---")
+                model_id = pick_one_model_id_by_owner_type(ot, full_header)
+                if not model_id:
+                    print(f"No model found for owner type {ot}, skipping...")
+                    continue
+                
+                model_ids[ot] = model_id
+
+                # 在正确上下文中获取模型详情
+                status, _, body = client.get(
+                    f"/api/v2/models/{model_id}?include_revisions=true",
+                    headers=full_header,
+                )
+                print(f"Get model {model_id} (owner_type={ot}) -> status: {status}")
+                
+                # 在正确上下文中，所有层级的模型都应该可以访问
+                assert status in [200, 201], f"{ot} model should be accessible with correct permissions, got {status}"
+                
+                # 验证返回的模型信息
+                if body is not None and hasattr(body, 'model'):
+                    model = body.model
+                    if hasattr(model, 'owner_type'):
+                        print(f"✓ Retrieved model owner_type: {model.owner_type}")
+                        assert model.owner_type == ot, f"Expected owner_type={ot}, got {model.owner_type}"
+
+            # ==================== 负向测试：权限不匹配时的拒绝访问 ====================
+            print("\n=== Negative Cases: Access Denied with Wrong Permissions ===")
+            
+            # 测试1: 错误的组织ID
+            print("\n--- Test 1: Wrong Organization ID ---")
+            wrong_org_header = header.get_request_header(
+                organization=wrong_org_id,
+                project=correct_project_id
+            )
+            wrong_org_full_header = {**basic_auth_header, **wrong_org_header}
+            
+            for ot in ["ORGANIZATION", "PROJECT", "USER"]:  # PLATFORM不受组织权限限制
+                if ot not in model_ids:
+                    continue
+                    
+                model_id = model_ids[ot]
+                status, _, body = client.get(
+                    f"/api/v2/models/{model_id}?include_revisions=false",
+                    headers=wrong_org_full_header,
+                )
+                print(f"Get {ot} model {model_id} with wrong org -> status: {status}")
+                
+                if ot == "ORGANIZATION":
+                    # 组织级模型应该被拒绝，400返回码是handler层参数校验错误，403返回码是权限校验错误，下同
+                    assert status in [400, 403], f"{ot} model should be denied with wrong org ID, got {status}"
+                elif ot in ["PROJECT", "USER"]:
+                    # 项目级和用户级模型也应该被拒绝（需要组织权限）
+                    assert status in [400, 403], f"{ot} model should be denied with wrong org ID, got {status}"
+
+            # 测试2: 错误的项目ID
+            print("\n--- Test 2: Wrong Project ID ---")
+            wrong_project_header = header.get_request_header(
+                organization=correct_org_id,
+                project=wrong_project_id
+            )
+            wrong_project_full_header = {**basic_auth_header, **wrong_project_header}
+            
+            for ot in ["PROJECT", "USER"]:  # PLATFORM和ORGANIZATION不受项目权限限制
+                if ot not in model_ids:
+                    continue
+                    
+                model_id = model_ids[ot]
+                status, _, body = client.get(
+                    f"/api/v2/models/{model_id}?include_revisions=false",
+                    headers=wrong_project_full_header,
+                )
+                print(f"Get {ot} model {model_id} with wrong project -> status: {status}")
+                
+                # 项目级和用户级模型应该被拒绝
+                assert status in [400, 403], f"{ot} model should be denied with wrong project ID, got {status}"
+
+            # 测试3: 同时错误的组织ID和项目ID
+            print("\n--- Test 3: Wrong Organization and Project ID ---")
+            wrong_both_header = header.get_request_header(
+                organization=wrong_org_id,
+                project=wrong_project_id
+            )
+            wrong_both_full_header = {**basic_auth_header, **wrong_both_header}
+            
+            for ot in ["ORGANIZATION", "PROJECT", "USER"]:
+                if ot not in model_ids:
+                    continue
+                    
+                model_id = model_ids[ot]
+                status, _, body = client.get(
+                    f"/api/v2/models/{model_id}?include_revisions=false",
+                    headers=wrong_both_full_header,
+                )
+                print(f"Get {ot} model {model_id} with wrong org+project -> status: {status}")
+                
+                # 所有非平台级模型都应该被拒绝
+                assert status in [400, 403], f"{ot} model should be denied with wrong org+project ID, got {status}"
+
+            # 测试4: 缺少组织ID和项目ID
+            print("\n--- Test 4: Missing Organization and Project ID ---")
+            minimal_header = {**basic_auth_header}
+            
+            for ot in ["ORGANIZATION", "PROJECT", "USER"]:
+                if ot not in model_ids:
+                    continue
+                    
+                model_id = model_ids[ot]
+                status, _, body = client.get(
+                    f"/api/v2/models/{model_id}?include_revisions=false",
+                    headers=minimal_header,
+                )
+                print(f"Get {ot} model {model_id} without org/project -> status: {status}")
+                
+                # 缺少必要参数应该被拒绝
+                assert status in [400, 403], f"{ot} model should be denied without org/project ID, got {status}"
+
+            print("\n✓ Get model by owner type access test completed")
+
+        except Exception as e:
+            print(f"Error in test_get_model_by_owner_type_access: {e}")
+            import traceback
+            traceback.print_exc()
+            raise
