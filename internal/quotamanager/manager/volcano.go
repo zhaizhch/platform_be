@@ -19,7 +19,7 @@ import (
 func (m *InternalQuotaManager) buildResourceSpec(entityQuota *pbcenter.EntityQuota,
 ) (deserved client.ResourceSpec, capability client.ResourceSpec) {
 	if entityQuota == nil || entityQuota.QuotaInfo == nil || len(entityQuota.QuotaInfo.ComputingQuotaItemList) == 0 {
-		return
+		return deserved, capability
 	}
 	computingQuotaList := entityQuota.QuotaInfo.ComputingQuotaItemList
 	guaranteed := &client.ResourceSpec{}

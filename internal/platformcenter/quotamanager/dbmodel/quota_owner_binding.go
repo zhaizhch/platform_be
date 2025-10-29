@@ -36,7 +36,7 @@ func (q *quotaAccessor) ListQuotaOwnerBindings(
 		query = query.Where("project_id = ?", params.ProjectID)
 	}
 	err = query.Find(&quotaOwnerBindings).Error
-	return
+	return quotaOwnerBindings, err
 }
 
 // DeleteQuotaOwnerBinding defines a method to delete quota owner bindings based on various parameters

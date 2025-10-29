@@ -1,3 +1,4 @@
+// Package mock  implements a mock file system.
 package mock
 
 import (

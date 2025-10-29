@@ -449,5 +449,5 @@ func buildParentEntityQueryParam(
 		parentEntityType = commonapi.Project
 		parentEntityID = types.MustParseUUID(request.EntityQuota.ProjectId)
 	}
-	return
+	return parentEntityType, parentEntityID
 }
