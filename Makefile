@@ -170,6 +170,8 @@ deps: pbgen ## Update dependencies and generate protobuf files
 fvt-deps: ## Update dependencies for local FVT
 	@echo -e "${INFO}running pip installing...${EINFO}"
 	python3 -m venv venv
+	venv/bin/pip config set global.index-url https://pypi.tuna.tsinghua.edu.cn/simple
+	venv/bin/pip config set global.trusted-host pypi.tuna.tsinghua.edu.cn
 	venv/bin/python -m pip install -r requirements.txt
 
 lint-protobuf:  ## Run buf lint

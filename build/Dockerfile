@@ -1,5 +1,5 @@
 # 第一阶段：通用构建环境
-FROM hub.bjuci.io/common/golang-builder:v1.25.0 AS builder
+FROM hub.bjuci.io/common/golang-builder:v1.25.1 AS builder
 ARG BUILD_TIME
 ARG BUILD_NO
 ARG VERSION
@@ -12,7 +12,7 @@ RUN BUILD_TIME=${BUILD_TIME} BUILD_NO=${BUILD_NO} VERSION=${VERSION} BRANCH=${BR
 
 
 # 最终阶段：运行时镜像
-FROM hub.bjuci.io/library/alpine:3.10
+FROM hub.bjuci.io/library/alpine:3.22
 ARG BUILD_TIME
 
 LABEL name="AI Platform Services" \
