@@ -2706,57 +2706,218 @@ func buildImageFilterFromRequest(req *proto.ListImagesRequest) *repositories.Ima
 	if req.Name != "" {
 		filter.Name = req.Name
 	}
-	if len(req.Type) > 0 {
-		filter.Types = make([]models.ImageType, 0, len(req.Type))
-		for _, t := range req.Type {
-			filter.Types = append(filter.Types, utils.ToModelImageType(t))
-		}
+	if types := toModelImageTypes(req.Type); len(types) > 0 {
+		filter.Types = types
 	}
-	if len(req.SourceType) > 0 {
-		filter.SourceTypes = make([]models.SourceType, 0, len(req.SourceType))
-		for _, st := range req.SourceType {
-			filter.SourceTypes = append(filter.SourceTypes, utils.ToModelSourceType(st))
-		}
+	if sourceTypes := toModelSourceTypes(req.SourceType); len(sourceTypes) > 0 {
+		filter.SourceTypes = sourceTypes
 	}
-	if len(req.UsedFor) > 0 {
-		filter.UsedFor = utils.ToModelUsedFor(req.UsedFor)
+	if usedFor, ok := toModelUsedFor(req.UsedFor); ok {
+		filter.UsedFor = usedFor
 	}
-	if len(req.Status) > 0 {
-		filter.Statuses = make([]models.Status, 0, len(req.Status))
-		for _, st := range req.Status {
-			filter.Statuses = append(filter.Statuses, utils.ToModelStatus(st))
-		}
+	if statuses := toModelStatuses(req.Status); len(statuses) > 0 {
+		filter.Statuses = statuses
 	}
-	for _, lf := range req.Labels {
+	filter.Labels = toLabelFilters(req.Labels)
+	if ownerTypes := toModelOwnerTypes(req.OwnerType); len(ownerTypes) > 0 {
+		filter.OwnerTypes = ownerTypes
+	}
+	if sortBy := normalizeSortBy(req.GetSortBy()); sortBy != "" {
+		filter.SortBy = sortBy
+	}
+	if sortOrder := normalizeSortOrder(req.GetSortOrder()); sortOrder != "" {
+		filter.SortOrder = sortOrder
+	}
+	return filter
+}
+
+// toModelImageTypes 将镜像类型字符串转换为模型枚举切片
+//
+// 参数:
+// - typeStrings: 请求中的镜像类型字符串列表
+//
+// 返回值:
+// - []models.ImageType: 转换后的镜像类型枚举切片，输入为空时返回 nil
+//
+// 处理流程:
+// 1. 判空直接返回
+// 2. 遍历输入并调用工具方法完成转换
+// 3. 返回转换结果
+func toModelImageTypes(typeStrings []string) []models.ImageType {
+	if len(typeStrings) == 0 {
+		return nil
+	}
+	result := make([]models.ImageType, 0, len(typeStrings))
+	for _, t := range typeStrings {
+		result = append(result, utils.ToModelImageType(t))
+	}
+	return result
+}
+
+// toModelSourceTypes 将来源类型字符串转换为模型枚举切片
+//
+// 参数:
+// - sourceTypeStrings: 请求中的镜像来源字符串列表
+//
+// 返回值:
+// - []models.SourceType: 转换后的来源类型枚举切片，输入为空时返回 nil
+//
+// 处理流程:
+// 1. 判空直接返回
+// 2. 遍历输入并映射到模型层枚举
+// 3. 返回转换结果
+func toModelSourceTypes(sourceTypeStrings []string) []models.SourceType {
+	if len(sourceTypeStrings) == 0 {
+		return nil
+	}
+	result := make([]models.SourceType, 0, len(sourceTypeStrings))
+	for _, st := range sourceTypeStrings {
+		result = append(result, utils.ToModelSourceType(st))
+	}
+	return result
+}
+
+// toModelUsedFor 将用途字符串集合转换为 Bit16 掩码
+//
+// 参数:
+// - usedFor: 请求中的用途字符串切片
+//
+// 返回值:
+// - models.Bit16: 转换后的用途位掩码
+// - bool: 标识是否存在有效输入，输入为空时为 false
+//
+// 处理流程:
+// 1. 判空返回默认值
+// 2. 调用工具函数生成用途掩码
+// 3. 返回掩码与标识位
+func toModelUsedFor(usedFor []string) (models.Bit16, bool) {
+	if len(usedFor) == 0 {
+		return 0, false
+	}
+	return utils.ToModelUsedFor(usedFor), true
+}
+
+// toModelStatuses 将状态字符串转换为模型枚举切片
+//
+// 参数:
+// - statusStrings: 请求中的状态字符串列表
+//
+// 返回值:
+// - []models.Status: 转换后的状态枚举切片，输入为空时返回 nil
+//
+// 处理流程:
+// 1. 判空直接返回
+// 2. 遍历输入并调用工具方法完成转换
+// 3. 返回转换结果
+func toModelStatuses(statusStrings []string) []models.Status {
+	if len(statusStrings) == 0 {
+		return nil
+	}
+	result := make([]models.Status, 0, len(statusStrings))
+	for _, st := range statusStrings {
+		result = append(result, utils.ToModelStatus(st))
+	}
+	return result
+}
+
+// toLabelFilters 将请求标签转换为仓储层的标签过滤器
+//
+// 参数:
+// - labels: 请求中的标签过滤条件
+//
+// 返回值:
+// - []repositories.LabelFilter: 转换后的标签过滤器切片，输入为空时返回 nil
+//
+// 处理流程:
+// 1. 判空直接返回
+// 2. 遍历标签并根据匹配类型选择 Exists/Exact
+// 3. 构建过滤器切片并返回
+func toLabelFilters(labels []*proto.LabelFilter) []repositories.LabelFilter {
+	if len(labels) == 0 {
+		return nil
+	}
+	result := make([]repositories.LabelFilter, 0, len(labels))
+	for _, lf := range labels {
 		match := repositories.Exists
-		if lf.Match == proto.LabelMatchType_LABEL_MATCH_TYPE_EXACT {
+		if lf.GetMatch() == proto.LabelMatchType_LABEL_MATCH_TYPE_EXACT {
 			match = repositories.Exact
 		}
-		filter.Labels = append(filter.Labels, repositories.LabelFilter{
-			Key:   lf.Key,
-			Value: lf.Value,
+		result = append(result, repositories.LabelFilter{
+			Key:   lf.GetKey(),
+			Value: lf.GetValue(),
 			Match: match,
 		})
 	}
-	if len(req.OwnerType) > 0 {
-		filter.OwnerTypes = make([]types.OwnerType, 0, len(req.OwnerType))
-		for _, ownerTypeStr := range req.OwnerType {
-			filter.OwnerTypes = append(filter.OwnerTypes, utils.ToModelOwnerType(ownerTypeStr))
-		}
+	return result
+}
+
+// toModelOwnerTypes 将拥有者类型字符串转换为模型枚举切片
+//
+// 参数:
+// - ownerTypeStrings: 请求中的拥有者类型字符串列表
+//
+// 返回值:
+// - []types.OwnerType: 转换后的拥有者类型枚举切片，输入为空时返回 nil
+//
+// 处理流程:
+// 1. 判空直接返回
+// 2. 遍历输入并转为模型枚举
+// 3. 返回转换结果
+func toModelOwnerTypes(ownerTypeStrings []string) []types.OwnerType {
+	if len(ownerTypeStrings) == 0 {
+		return nil
 	}
-	switch req.GetSortBy() {
+	result := make([]types.OwnerType, 0, len(ownerTypeStrings))
+	for _, ownerTypeStr := range ownerTypeStrings {
+		result = append(result, utils.ToModelOwnerType(ownerTypeStr))
+	}
+	return result
+}
+
+// normalizeSortBy 将排序字段字符串转换为仓储层枚举
+//
+// 参数:
+// - sortBy: 请求中的排序字段字符串
+//
+// 返回值:
+// - repositories.SortField: 转换后的排序字段，输入不支持时返回空字符串
+//
+// 处理流程:
+// 1. 匹配支持的排序字段
+// 2. 返回对应仓储层枚举值
+// 3. 未匹配时返回空字符串表示无需排序
+func normalizeSortBy(sortBy string) repositories.SortField {
+	switch sortBy {
 	case "created_at":
-		filter.SortBy = repositories.SortByCreatedAt
+		return repositories.SortByCreatedAt
 	case "updated_at":
-		filter.SortBy = repositories.SortByUpdatedAt
+		return repositories.SortByUpdatedAt
+	default:
+		return ""
 	}
-	switch req.GetSortOrder() {
+}
+
+// normalizeSortOrder 将排序方向字符串转换为仓储层枚举
+//
+// 参数:
+// - sortOrder: 请求中的排序方向字符串
+//
+// 返回值:
+// - repositories.SortOrder: 转换后的排序方向，输入不支持时返回空字符串
+//
+// 处理流程:
+// 1. 匹配升序或降序关键字
+// 2. 返回对应的排序方向枚举
+// 3. 未匹配时返回空字符串表示保持默认
+func normalizeSortOrder(sortOrder string) repositories.SortOrder {
+	switch sortOrder {
 	case "asc":
-		filter.SortOrder = repositories.SortOrderAsc
+		return repositories.SortOrderAsc
 	case "desc":
-		filter.SortOrder = repositories.SortOrderDesc
+		return repositories.SortOrderDesc
+	default:
+		return ""
 	}
-	return filter
 }
 
 // applyListModeFilters 根据查询模式调整过滤条件

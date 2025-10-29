@@ -661,10 +661,6 @@ func (s *InternalService) handleShare(
 		sharePayload.NewFQIN,
 	)
 
-	if err := s.completeOperation(operation, logger); err != nil {
-		return err
-	}
-
 	newImage, err := s.imageRepo.GetByID(types.MustParseUUID(sharePayload.NewImageID))
 	if err != nil {
 		logger.Warnf(
@@ -676,6 +672,11 @@ func (s *InternalService) handleShare(
 	}
 
 	s.applyQuotaUsage(newImage, sharePayload.TraceID, newImage.Size, true, "deduct", logger)
+
+	if err := s.completeOperation(operation, logger); err != nil {
+		return err
+	}
+
 	return nil
 }
 
@@ -726,12 +727,12 @@ func (s *InternalService) handleImport(
 		return err
 	}
 
-	if err := s.completeOperation(operation, logger); err != nil {
-		return err
-	}
-
 	if updatedImage != nil {
 		s.applyQuotaUsage(updatedImage, importPayload.TraceID, updatedImage.Size, true, "deduct", logger)
+	}
+
+	if err := s.completeOperation(operation, logger); err != nil {
+		return err
 	}
 
 	return nil
@@ -1080,12 +1081,12 @@ func (s *InternalService) handleDelete(
 		logger.Errorf("failed to set image status: %v", err)
 	}
 
-	if err := s.completeOperation(operation, logger); err != nil {
-		return err
-	}
-
 	if imageForQuota != nil {
 		s.applyQuotaUsage(imageForQuota, deletePayload.TraceID, 0, true, "release", logger)
+	}
+
+	if err := s.completeOperation(operation, logger); err != nil {
+		return err
 	}
 
 	return nil
