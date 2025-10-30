@@ -114,8 +114,8 @@ class TestServingManager:
             assert status == 200, f"启动在线推理任务失败: {res_body}"
 
     @pytest.mark.smoke
-    def test_serving_task_query_and_edit(self, ctx, platform_auth_headers, precreated_orgs_and_projects, serving_test_task_template):
-        """ Serving Manager Query and Edit function verify test """
+    def test_serving_task_query(self, ctx, platform_auth_headers, precreated_orgs_and_projects, serving_test_task_template):
+        """ Serving Manager Query function verify test """
 
         platformcenter = ctx.grpc_server("PlatformCenter")
         platformcenter.start()
@@ -178,20 +178,8 @@ class TestServingManager:
         status, _, res_body = client.get(f"/api/v2/onlineinference/{test_uuid}", headers=headers)
         assert status == 404, f"查询不存在在线推理失败, 响应: {res_body}"
 
-        # 编辑推理任务元数据
-        headers = get_request_header(project=project,organization=organization)
-        headers.update(platform_auth_headers["testuser-4"])
-        body = {
-            "name": "serving_task_edited",
-            "description": "edited description",
-        }
-        status, _, res_body = client.put(f"/api/v2/onlineinference/{serving_id}", headers=headers,
-            body=body)
-        assert status == 200, f"编辑在线推理失败, 响应: {res_body}"
-        print(f"编辑在线推理成功: {res_body}")
-
     @pytest.mark.smoke
-    def test_serving_task_deletion(self, ctx, platform_auth_headers, precreated_orgs_and_projects, serving_test_task_template):
+    def test_serving_task_edit_and_deletion(self, ctx, platform_auth_headers, precreated_orgs_and_projects, serving_test_task_template):
         """ Serving Manager deletion function verify test """
 
         platformcenter = ctx.grpc_server("PlatformCenter")
@@ -220,6 +208,85 @@ class TestServingManager:
         assert status == 200, f"创建在线推理任务失败, 响应: {res_body}"
         # 从响应中提取任务 ID
         serving_id = res_body.id
+
+        # 普通用户编辑推理任务权限检查
+        headers = get_request_header(project=project,organization=organization)
+        headers.update(platform_auth_headers["testuser-3"])
+        body = {
+            "name": "serving_task_edited",
+        }
+        status, _, res_body = client.put(f"/api/v2/onlineinference/{serving_id}", headers=headers,
+            body=body)
+        assert status == 403, f"编辑在线推理权限检查失败, 响应: {res_body}"
+
+        # 编辑推理任务元数据
+        headers = get_request_header(project=project,organization=organization)
+        headers.update(platform_auth_headers["testuser-4"])
+        body = {
+            "name": "serving_task_edited",
+            "description": "",
+        }
+        status, _, res_body = client.put(f"/api/v2/onlineinference/{serving_id}", headers=headers,
+            body=body)
+        assert status == 200, f"编辑在线推理失败, 响应: {res_body}"
+        status, _, res_body = client.get(f"/api/v2/onlineinference/{res_body.id}", headers=headers)
+        assert status == 200
+        assert res_body.task.name == "serving_task_edited", f"编辑在线推理失败, 名字没有被正确修改"
+        assert not hasattr(res_body, "description"), f"编辑在线推理失败, 描述没有被正确修改"
+
+        # 编辑推理任务非元数据属性
+        headers = get_request_header(project=project,organization=organization)
+        headers.update(platform_auth_headers["testuser-4"])
+        body = {
+            "deploy_mode": 3,
+            "desired_replicas": 2,
+            "demand": {
+                "queue_id": queue_id,
+                "priority": "high",
+                "resource": {
+                    "nodes": 2,
+                    "resource_per_node": {
+                        "machine_model": "V100-1",
+                        "cpu_cores": 1,
+                        "host_mem_mib": 1234,
+                        "accelerator_count": 2,
+                    }
+                }
+            },
+            "serving_config": {
+                "user_envs": {
+                    "TEST_ENV_1": "serving_env1_value",
+                    "TEST_ENV_2": "serving_env2_value"
+                },
+                "vllm_params": {
+                    "max_model_len": 1024,
+                    "max_gen_len": 1024,
+                    "temperature": 0.5,
+                    "top_p": 0.9,
+                    "top_k": 50,
+                    "repetition_penalty": 1.0,
+                    "stop_sequences": ["<|endoftext|>"],
+                    "stop_token_ids": [102]
+                }
+            }
+        }
+        status, _, res_body = client.put(f"/api/v2/onlineinference/{serving_id}", headers=headers,
+            body=body)
+        assert status == 200, f"编辑在线推理非元数据属性失败, 响应: {res_body}"
+        status, _, res_body = client.get(f"/api/v2/onlineinference/{res_body.id}", headers=headers)
+        assert status == 200
+        print(f"获取编辑后的在线推理: {pretty_print_json(res_body)}")
+        assert res_body.task.deploy_mode == 3, f"编辑在线推理失败, 部署模式没有被正确修改"
+        assert res_body.task.desired_replicas == 2, f"编辑在线推理失败, 期望副本数没有被正确修改"
+        #assert res_bodydemand.queue_id == queue_id, f"编辑在线推理失败, 队列ID没有被正确修改"
+        assert res_body.demand.priority == "high", f"编辑在线推理失败, 优先级没有被正确修改"
+        assert res_body.demand.resource.nodes == 2, f"编辑在线推理失败, 节点数没有被正确修改"
+        #assert res_body.demand.resource.resource_per_node.machine_model == "V100-1", f"编辑在线推理失败, 机器模型没有被正确修改"
+        assert res_body.demand.resource.resource_per_node.cpu_cores == 1, f"编辑在线推理失败, CPU核心数没有被正确修改"
+        assert res_body.demand.resource.resource_per_node.host_mem_mib == "1234", f"编辑在线推理失败, 主机内存没有被正确修改"
+        assert res_body.demand.resource.resource_per_node.accelerator_count == 2, f"编辑在线推理失败, 加速卡数量没有被正确修改"
+        assert hasattr(res_body.serving_config, "user_envs"), f"编辑在线推理失败, 用户环境变量没有被正确修改"
+        assert hasattr(res_body.serving_config, "vllm_params"), f"编辑在线推理失败, VLLM参数没有被正确修改"
 
         # 删除不存在推理任务 (生成一个假的uuid)
         headers = get_request_header(project=project,organization=organization)
