@@ -18,12 +18,15 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/auth"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/job"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/qmclient"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/workerclient"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/repo"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/utils"
 	projectAPI "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
+	pbjob "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
 	qmpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
 	"gorm.io/gorm"
@@ -37,6 +40,7 @@ type datasetManager struct {
 	versionSourceRepo repo.DatasetVersionSourceRepoInterface
 	versionManager    DatasetVersionManager
 	quotaClient       qmpb.QuotaManagerServiceClient
+	jobManagerClient  pbjob.JobManagerServiceClient
 }
 
 // NewDatasetManager 创建数据集管理业务实例
@@ -44,6 +48,7 @@ func NewDatasetManager(
 	db *gorm.DB,
 	versionManager DatasetVersionManager,
 	quotaClient qmpb.QuotaManagerServiceClient,
+	jobManagerClient pbjob.JobManagerServiceClient,
 ) DatasetManager {
 	return &datasetManager{
 		db:                db,
@@ -52,6 +57,7 @@ func NewDatasetManager(
 		versionSourceRepo: repo.NewDatasetVersionSourceRepository(),
 		versionManager:    versionManager,
 		quotaClient:       quotaClient,
+		jobManagerClient:  jobManagerClient,
 	}
 }
 func (dm *datasetManager) GetDataset(
@@ -928,13 +934,23 @@ func (dm *datasetManager) DeleteDataset(
 		return err
 	}
 
-	// TODO: wy force为false，调jm接口检查引用，有引用返回失败
-	// TODO: wy 检查不同importmethod的数据集版本状态，预处理任务为终态，saveas为终态，
-	// 否则目录下还有文件增加的可能，无法真正实现删除
+	if !force {
+		hasReference, err := dm.checkDatasetReference(ctx, header, datasetID)
+		if err != nil {
+			return NewErrInternal(fmt.Errorf("failed to check dataset reference: %w", err))
+		}
+		if hasReference {
+			return NewErrValidation("dataset_in_use", "dataset is referenced by jobs and cannot be deleted")
+		}
+	}
 
 	// Get all versions for this dataset
 	versions, total, err := dm.getDatasetVersions(ctx, datasetID)
 	if err != nil {
+		return err
+	}
+
+	if err := dm.checkDatasetVersionStatuses(ctx, versions); err != nil {
 		return err
 	}
 
@@ -1014,85 +1030,26 @@ func (dm *datasetManager) getDatasetVersions(
 	return versions, int(total), nil
 }
 
-// categorizeVersionsByReferenceCount categorizes versions based on reference count to determine deletion strategy
-func (dm *datasetManager) categorizeVersionsByReferenceCount(
+// checkDatasetVersionStatuses checks dataset version statuses
+func (dm *datasetManager) checkDatasetVersionStatuses(
 	ctx context.Context,
 	versions []*api.DatasetVersion,
-) ([]*api.DatasetVersion, []*api.DatasetVersion, error) {
-	logger := trace.GetLogger(ctx)
-
-	// Categorize versions by reference count
-	versionsToDeleteFiles, versionsToDeleteLinks, err := dm.categorizeVersionsByReferenceCount(ctx, versions)
-	if err != nil {
-		return err
-	}
-
-	// Log information about what will be deleted
-	logger.Infof(
-		"Dataset deletion initiated for dataset %s: versions to delete files for: %d, versions to delete links for: %d",
-		datasetID,
-		len(versionsToDeleteFiles),
-		len(versionsToDeleteLinks),
-	)
-
-	// Call worker to asynchronously delete files for versions
-	if len(versionsToDeleteFiles) > 0 || len(versionsToDeleteLinks) > 0 {
-		if err := dm.deleteDatasetVersionsAsync(ctx, header, versionsToDeleteFiles, versionsToDeleteLinks); err != nil {
-			logger.Errorf("Failed to initiate async deletion for dataset %s: %v", datasetID.String(), err)
-			// Note: We don't return the error here as the dataset records have already been marked for deletion
-			// The actual file cleanup will happen asynchronously
+) error {
+	_ = ctx
+	// Check each version's status
+	for _, version := range versions {
+		// For SAVE_AS import method, check if they are in final state
+		switch version.ImportMethod {
+		case types.DatasetImportMethodSaveAs:
+			// SAVE_AS tasks should be in final state
+			if !utils.IsSaveAsTaskInFinalState(version.Status) {
+				return NewErrValidation("version_status",
+					fmt.Sprintf("version %s SAVE_AS task is not in final state", version.ID.String()))
+			}
 		}
 	}
 
-	logger.Infof("Completed dataset deletion process for dataset %s", datasetID.String())
 	return nil
-}
-
-// checkDeleteDatasetPermission checks if user has permission to delete the dataset
-func (dm *datasetManager) checkDeleteDatasetPermission(
-	ctx context.Context,
-	header *pbcommon.Header,
-	dataset *api.Dataset,
-) error {
-	logger := trace.GetLogger(ctx)
-
-	// Check permission using the shared utility function
-	if err := CheckDeleteDatasetPermission(ctx, dm.db, header, dataset); err != nil {
-		return err
-	}
-
-	// 检查是否私人数据集
-	userID := header.GetUser().GetId()
-	mgmtMode := header.GetContext().InManagementMode
-
-	if !mgmtMode && dataset.OwnerType == types.OwnerTypeUser && dataset.OwnerID != userID {
-		logger.Errorf(
-			"Permission denied for user %d to delete dataset %s owned by %d",
-			userID,
-			dataset.ID.String(),
-			dataset.OwnerID,
-		)
-		return NewErrPermissionDenied("dataset", strconv.FormatInt(userID, 10))
-	}
-
-	return nil
-}
-
-// getDatasetVersions retrieves all versions for a dataset
-func (dm *datasetManager) getDatasetVersions(
-	ctx context.Context,
-	datasetID types.UUID,
-) ([]*api.DatasetVersion, int, error) {
-	logger := trace.GetLogger(ctx)
-
-	// Get all versions for this dataset
-	versions, total, err := dm.versionRepo.GetByDatasetID(ctx, dm.db, datasetID, types.Paging{})
-	if err != nil {
-		logger.Errorf("Failed to get dataset versions for dataset %s: %v", datasetID.String(), err)
-		return nil, 0, NewErrInternal(fmt.Errorf("failed to get dataset versions: %w", err))
-	}
-
-	return versions, int(total), nil
 }
 
 // categorizeVersionsByReferenceCount categorizes versions based on reference count to determine deletion strategy
@@ -1274,10 +1231,64 @@ func (dm *datasetManager) updateDatasetCountParams(
 	}
 
 	// Update the params with the new visible organizations and projects
+	// Update the params with the new visible organizations and projects
 	params.VisibleOrgs = updatedVisibleOrgs
 	params.VisibleProjects = updatedVisibleProjects
 
 	return params, nil
+}
+
+// checkDatasetReference checks if a dataset is referenced by any jobs using ListJobs
+func (dm *datasetManager) checkDatasetReference(
+	ctx context.Context,
+	header *pbcommon.Header,
+	datasetID types.UUID,
+) (bool, error) {
+	logger := trace.GetLogger(ctx)
+
+	// 构造请求头
+	requestHeader := &pbcommon.Header{
+		Token: header.Token,
+		Context: &pbcommon.Context{
+			InManagementMode: header.Context.GetInManagementMode(),
+		},
+		User: header.User,
+	}
+
+	// 构造分页参数，只需要检查是否存在引用
+	paging := &pbcommon.PagingRequest{
+		Page:     1,
+		PageSize: 1,
+	}
+
+	// 构造筛选条件
+	// 使用数据集ID作为引用资源ID来检查是否有任务引用此数据集
+	refResourceID := datasetID.String()
+
+	// 调用job包中的ListJobs函数
+	resp, err := job.ListJobs(
+		ctx,
+		requestHeader,
+		paging,
+		&refResourceID,
+		nil, // refResourceVersionID设为nil
+		dm.jobManagerClient,
+	)
+	if err != nil {
+		logger.Error("Failed to list jobs when checking dataset reference",
+			"error", err,
+			"dataset_id", datasetID.String(),
+		)
+		return false, err
+	}
+
+	// 如果返回的jobs数量大于0，说明有引用
+	hasReference := len(resp.Jobs) > 0
+	if hasReference {
+		logger.Infof("Dataset %s is referenced by %d jobs", datasetID.String(), len(resp.Jobs))
+	}
+
+	return hasReference, nil
 }
 
 // updateDatasetListParams updates the params with visible organizations and projects based on scope type

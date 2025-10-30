@@ -1,6 +1,6 @@
-// Package pathutils provides utility functions for generating paths
+// Package utils provides utility functions for generating paths
 // used in dataset management operations.
-package pathutils
+package utils
 
 import (
 	"fmt"

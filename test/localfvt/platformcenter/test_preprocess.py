@@ -17,6 +17,9 @@ class TestPreprocessManager:
         quotamanager = ctx.grpc_server("QuotaManagerServer")
         quotamanager.start()
 
+        jobmanager = ctx.grpc_server("JobManagerServer")
+        jobmanager.start()
+
         client = platformcenter.client(endpoint="restful")
 
         # 准备请求头
@@ -78,7 +81,7 @@ class TestPreprocessManager:
                 "computing_resource_spec": {
                     "machine_model": "A100-2",
                     "accelerator_count": 1,
-                    "cpu_cores": 2,
+                    "cpu_cores": 1,
                     "host_mem_mib": 4096
                 },
                 "replica": 1,
@@ -98,6 +101,14 @@ class TestPreprocessManager:
         assert status == 200
         job_id = res_body.id
         target_version_id = res_body.version_id
+
+         # 删除数据集，测试引用情况
+        delete_status, _, delete_res_body = client.delete(f"/api/v2/datasets/{dataset_id}",
+                                                        headers=headers)
+        
+        # 删除无法成功，数据集被引用
+        assert delete_status == 400
+        print(f"删除数据集详情结果: {delete_res_body}")
 
         # 获取特定预处理任务详情
         status, _, res_body = client.get("/api/v2/datasets/preprocessing/{}".format(job_id), 

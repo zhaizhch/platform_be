@@ -10,11 +10,14 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/job"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/qmclient"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/ticketclient"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/workerclient"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/repo"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/utils"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	pbjob "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
 	pbtm "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/ticketmanager"
 	pbqm "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
@@ -30,6 +33,7 @@ type versionManager struct {
 	quotaClient       pbqm.QuotaManagerServiceClient
 	ticketClient      pbtm.TicketManagerServiceClient
 	workerClient      *workerclient.WorkerClient
+	jobManagerClient  pbjob.JobManagerServiceClient
 }
 
 // NewVersionManager 创建数据集版本管理业务实例
@@ -37,11 +41,13 @@ func NewVersionManager(
 	db *gorm.DB,
 	quotaClient pbqm.QuotaManagerServiceClient,
 	ticketClient pbtm.TicketManagerServiceClient,
+	jobManagerClient pbjob.JobManagerServiceClient,
 ) DatasetVersionManager {
 	return &versionManager{
 		db:                db,
 		quotaClient:       quotaClient,
 		ticketClient:      ticketClient,
+		jobManagerClient:  jobManagerClient,
 		datasetRepo:       repo.NewDatasetRepository(),
 		versionRepo:       repo.NewDatasetVersionRepository(),
 		versionSourceRepo: repo.NewDatasetVersionSourceRepository(),
@@ -413,9 +419,20 @@ func (vm *versionManager) BatchDeleteVersions(
 		return vm.handleDatasetError(ctx, datasetID, err)
 	}
 
-	// TODO: wy force为false，调jm接口检查引用，有引用返回失败
-	// TODO: wy 检查不同importmethod的数据集版本状态，预处理任务为终态，saveas为终态，
-	// 否则目录下还有文件增加的可能，无法真正实现删除
+	// 检查版本是否被任务引用
+	if !force {
+		// 检查版本是否被任务引用
+		for _, versionID := range versionIDs {
+			hasReference, err := job.CheckVersionReference(ctx, header, datasetID.String(), versionID.String(), vm.jobManagerClient)
+			if err != nil {
+				return nil, NewErrInternal(fmt.Errorf("failed to check version reference: %w", err))
+			}
+			if hasReference {
+				return nil, NewErrValidation("version_in_use",
+					fmt.Sprintf("version %s is referenced by jobs and cannot be deleted", versionID.String()))
+			}
+		}
+	}
 
 	// Check user permissions
 	// Check if user has permission to delete this dataset
@@ -544,6 +561,18 @@ func (vm *versionManager) getAndValidateVersions(
 				ID:      versionID.String(),
 				Message: "version does not belong to the specified dataset",
 			})
+			continue
+		}
+		// For SAVE_AS import method, check if they are in final state
+		if version.ImportMethod == types.DatasetImportMethodSaveAs {
+			// SAVE_AS tasks should be in final state
+			if !utils.IsSaveAsTaskInFinalState(version.Status) {
+				failures = append(failures, &api.DeleteFailureItem{
+					ID:      versionID.String(),
+					Message: fmt.Sprintf("version %s SAVE_AS task is not in final state", version.ID.String()),
+				})
+				logger.Warnf("version %s SAVE_AS task is not in final state", version.ID.String())
+			}
 			continue
 		}
 
@@ -2169,11 +2198,6 @@ func (vm *versionManager) HandleManualCopyQuota(
 			Precheck:   false,
 		},
 	}
-
-	// TODO: wy Call quota manager to update storage quota usage
-	_ = storageQuotaUsageList
-	// Check if the quota update was successful
-	quotaSuccess := true
 
 	// Call quota manager to update storage quota usage
 	log.Infof("Calling quota manager to update storage quota usage")

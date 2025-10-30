@@ -10,18 +10,6 @@ import (
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
 )
 
-// DefaultDatasetManagerPort is the default port for the dataset manager service
-const DefaultDatasetManagerPort = 21111
-
-// datasetManagerPort holds the port for the dataset manager service
-// This can be set at application startup
-var datasetManagerPort = DefaultDatasetManagerPort
-
-// SetDatasetManagerPort sets the port for the dataset manager service
-func SetDatasetManagerPort(port int) {
-	datasetManagerPort = port
-}
-
 // VersionComplete calls the VersionComplete RPC method on the dataset manager service
 // Parameters:
 //   - ctx: context for the operation
