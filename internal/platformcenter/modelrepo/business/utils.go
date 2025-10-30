@@ -341,7 +341,31 @@ func (b *modelBusiness) processPagingParams(
 	// 复用通用的分页处理逻辑
 	pagingParams := types.NewPagingFromRequest(paging)
 
-	return pagingParams.Page, pagingParams.PageSize, pagingParams.Sort, pagingParams.Order
+	// 归一化 order：仅允许 ASC，其余（含空）一律回退为 DESC
+	normalizedOrder := strings.ToUpper(pagingParams.Order)
+	if normalizedOrder != types.SortOrderAsc {
+		normalizedOrder = types.SortOrderDesc
+	}
+
+	// 归一化 sort：仅允许白名单字段，默认 CREATED_AT
+	normalizedSort := strings.ToUpper(pagingParams.Sort)
+	var apiSort types.APISortKey
+	if normalizedSort == "" {
+		apiSort = types.DefaultAPISortKey
+	} else {
+		validSorts := map[types.APISortKey]bool{
+			types.APISortKeyCreatedAt: true,
+			types.APISortKeyUpdatedAt: true,
+		}
+		candidate := types.APISortKey(normalizedSort)
+		if !validSorts[candidate] {
+			apiSort = types.DefaultAPISortKey
+		} else {
+			apiSort = candidate
+		}
+	}
+
+	return pagingParams.Page, pagingParams.PageSize, string(apiSort), normalizedOrder
 }
 
 // calculateTotalFileSize 计算文件列表的总大小

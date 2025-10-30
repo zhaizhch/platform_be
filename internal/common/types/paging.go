@@ -19,6 +19,18 @@ const (
 	DefaultSortField = "created_at"
 )
 
+// APISortKey defines API-level sort keys distinct from database column names
+type APISortKey string
+
+const (
+	// APISortKeyCreatedAt represents API-level sort key for created_at
+	APISortKeyCreatedAt APISortKey = "CREATED_AT"
+	// APISortKeyUpdatedAt represents API-level sort key for updated_at
+	APISortKeyUpdatedAt APISortKey = "UPDATED_AT"
+	// DefaultAPISortKey represents the default API-level sort key
+	DefaultAPISortKey APISortKey = APISortKeyCreatedAt
+)
+
 // Paging inner type for pb.Paging
 type Paging struct {
 	Page     int32

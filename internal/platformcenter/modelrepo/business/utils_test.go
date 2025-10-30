@@ -6,10 +6,100 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
+	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestProcessPagingParams_DefaultsWhenNil(t *testing.T) {
+	b := &modelBusiness{}
+	page, size, sort, order := b.processPagingParams(nil)
+
+	if page != 1 {
+		t.Fatalf("expected default page 1, got %d", page)
+	}
+	if size != types.DefaultPageSize {
+		t.Fatalf("expected default page size %d, got %d", types.DefaultPageSize, size)
+	}
+	if sort != string(types.DefaultAPISortKey) {
+		t.Fatalf("expected default sort %s, got %s", string(types.DefaultAPISortKey), sort)
+	}
+	if order != types.SortOrderDesc {
+		t.Fatalf("expected default order %s, got %s", types.SortOrderDesc, order)
+	}
+}
+
+func TestProcessPagingParams_Normalization_OrderAscLowerCase(t *testing.T) {
+	b := &modelBusiness{}
+	req := &pbcommon.PagingRequest{
+		Page:     2,
+		PageSize: 10,
+		Sort:     string(types.APISortKeyCreatedAt),
+		Order:    "asc",
+	}
+	page, size, sort, order := b.processPagingParams(req)
+
+	if page != 2 || size != 10 {
+		t.Fatalf("expected page=2,size=10, got page=%d,size=%d", page, size)
+	}
+	if sort != string(types.APISortKeyCreatedAt) {
+		t.Fatalf("expected sort %s, got %s", string(types.APISortKeyCreatedAt), sort)
+	}
+	if order != types.SortOrderAsc {
+		t.Fatalf("expected order %s, got %s", types.SortOrderAsc, order)
+	}
+}
+
+func TestProcessPagingParams_Normalization_OrderInvalidFallbackDesc(t *testing.T) {
+	b := &modelBusiness{}
+	req := &pbcommon.PagingRequest{
+		Sort:  string(types.APISortKeyUpdatedAt),
+		Order: "ascending", // 非法值，回退到 DESC
+	}
+	_, _, sort, order := b.processPagingParams(req)
+
+	if sort != string(types.APISortKeyUpdatedAt) {
+		t.Fatalf("expected sort %s, got %s", string(types.APISortKeyUpdatedAt), sort)
+	}
+	if order != types.SortOrderDesc {
+		t.Fatalf("expected fallback order %s, got %s", types.SortOrderDesc, order)
+	}
+}
+
+func TestProcessPagingParams_SortWhitelistAndDefault(t *testing.T) {
+	b := &modelBusiness{}
+
+	// 空 sort -> 默认
+	reqEmpty := &pbcommon.PagingRequest{Order: "ASC"}
+	_, _, sortEmpty, order := b.processPagingParams(reqEmpty)
+	if sortEmpty != string(types.DefaultAPISortKey) {
+		t.Fatalf("expected default sort %s, got %s", string(types.DefaultAPISortKey), sortEmpty)
+	}
+	if order != types.SortOrderAsc {
+		t.Fatalf("expected order %s, got %s", types.SortOrderAsc, order)
+	}
+
+	// 非白名单 -> 回退默认
+	reqBad := &pbcommon.PagingRequest{Sort: "NAME", Order: "DESC"}
+	_, _, sortBad, orderBad := b.processPagingParams(reqBad)
+	if sortBad != string(types.DefaultAPISortKey) {
+		t.Fatalf("expected fallback sort %s, got %s", string(types.DefaultAPISortKey), sortBad)
+	}
+	if orderBad != types.SortOrderDesc {
+		t.Fatalf("expected order %s, got %s", types.SortOrderDesc, orderBad)
+	}
+
+	// 白名单 UPDATED_AT
+	reqUpdated := &pbcommon.PagingRequest{Sort: string(types.APISortKeyUpdatedAt), Order: "DESC"}
+	_, _, sortUpdated, orderUpdated := b.processPagingParams(reqUpdated)
+	if sortUpdated != string(types.APISortKeyUpdatedAt) {
+		t.Fatalf("expected sort %s, got %s", string(types.APISortKeyUpdatedAt), sortUpdated)
+	}
+	if orderUpdated != types.SortOrderDesc {
+		t.Fatalf("expected order %s, got %s", types.SortOrderDesc, orderUpdated)
+	}
+}
 
 func TestBuildModelMountPath(t *testing.T) {
 	// 创建测试用的UUID

@@ -470,8 +470,8 @@ func (r *modelRepoImpl) applySorting(query *gorm.DB, sort, order string) *gorm.D
 	orderClause := types.DefaultSortField + " " + types.SortOrderDesc // 默认排序
 	if sort != "" {
 		validSorts := map[string]string{
-			"CREATED_AT": types.DefaultSortField,
-			"UPDATED_AT": types.UpdatedAt,
+			string(types.APISortKeyCreatedAt): types.DefaultSortField,
+			string(types.APISortKeyUpdatedAt): types.UpdatedAt,
 		}
 		if dbField, ok := validSorts[sort]; ok {
 			orderDirection := types.SortOrderDesc
