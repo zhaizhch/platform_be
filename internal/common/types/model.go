@@ -134,6 +134,8 @@ const (
 	LocationOrganization Location = "organization"
 	// LocationProject 项目级别
 	LocationProject Location = "project"
+	// LocationUnspecified 未指定级别
+	LocationUnspecified Location = "unspecified"
 )
 
 // ScopeConditions 统一的权限范围条件结构体

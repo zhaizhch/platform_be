@@ -103,22 +103,32 @@ message SetModelRecommendRequest {
   bool recommend = 12; // 是否推荐
 }
 
-// 模型统计请求
+// 模型统计请求（纯统计数据，不分页）
 message GetModelStatisticsRequest {
   aipilot.v2.common.Header header = 1 [(validate.rules).message.required = true];
-  
+  string scope = 11 [(validate.rules).string = {in: ["platform", "organization", "project", "user"]}]; // 统计范围
+  string scope_id = 12 [(validate.rules).string = {uuid: true, ignore_empty: true}]; // 范围ID（当scope不为platform时必填）
+}
+
+// 模型统计响应（纯统计数据）
+message GetModelStatisticsResponse {
+  int64 total = 1; // 所有类型模型的总数
+  int64 private_models_count = 2; // 用户私人模型数量
+  int64 shared_models_count = 3; // 用户可见的共享模型数量
+}
+
+// 统计模式下的模型列表请求
+message ListModelsInStatisticsRequest {
+  aipilot.v2.common.Header header = 1 [(validate.rules).message.required = true];
   aipilot.v2.common.PagingRequest paging = 2; // 分页参数
   string scope = 11 [(validate.rules).string = {in: ["platform", "organization", "project", "user"]}]; // 统计范围
   string scope_id = 12 [(validate.rules).string = {uuid: true, ignore_empty: true}]; // 范围ID（当scope不为platform时必填）
 }
 
-// 模型统计响应
-message GetModelStatisticsResponse {
+// 统计模式下的模型列表响应
+message ListModelsInStatisticsResponse {
   aipilot.v2.common.PagingInfo paging = 1; // 分页信息
   repeated Model models = 2; // 模型列表
-  int64 total = 3; // 所有类型模型的总数
-  int64 private_models_count = 4; // 用户私人模型数量
-  int64 shared_models_count = 5; // 用户可见的共享模型数量
 }
 
 // ========================================

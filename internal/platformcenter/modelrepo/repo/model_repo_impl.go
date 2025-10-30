@@ -557,6 +557,57 @@ func (r *modelRepoImpl) ListModels(
 	return models, total, nil
 }
 
+// CountPrivateModelsInScope 统计指定可见范围内的私人模型数量（owner_id = userID）
+func (r *modelRepoImpl) CountPrivateModelsInScope(
+	ctx context.Context,
+	tx *gorm.DB,
+	scopeConditions interface{},
+	userID int64,
+) (int64, error) {
+	db := tx
+	if db == nil {
+		db = r.db
+	}
+	query := db.WithContext(ctx).Model(&domain.ModelEntity{})
+	query = r.applyScopeConditions(ctx, query, scopeConditions)
+
+	privateCase := "CASE WHEN owner_type = ? AND owner_id = ? THEN 1 ELSE 0 END"
+	args := []interface{}{int32(types.OwnerTypeUser), userID}
+
+	var count int64
+	if err := query.Select("SUM("+privateCase+")", args...).Scan(&count).Error; err != nil {
+		return 0, fmt.Errorf("failed to count private models: %w", err)
+	}
+	return count, nil
+}
+
+// CountSharedModelsInScope 统计指定可见范围内的共享模型数量（平台/组织/项目共享）
+func (r *modelRepoImpl) CountSharedModelsInScope(
+	ctx context.Context,
+	tx *gorm.DB,
+	scopeConditions interface{},
+) (int64, error) {
+	db := tx
+	if db == nil {
+		db = r.db
+	}
+	query := db.WithContext(ctx).Model(&domain.ModelEntity{})
+	query = r.applyScopeConditions(ctx, query, scopeConditions)
+
+	sharedCase := "CASE WHEN owner_type IN (?, ?, ?) THEN 1 ELSE 0 END"
+	args := []interface{}{
+		int32(types.OwnerTypePlatform),
+		int32(types.OwnerTypeOrganization),
+		int32(types.OwnerTypeProject),
+	}
+
+	var count int64
+	if err := query.Select("SUM("+sharedCase+")", args...).Scan(&count).Error; err != nil {
+		return 0, fmt.Errorf("failed to count shared models: %w", err)
+	}
+	return count, nil
+}
+
 // applyScopeConditions 应用权限范围条件
 // 专门处理统一的权限范围条件，包括IncludePlatform, VisibleOrgIDs, VisibleProjectIDs, OwnerID等
 // 这些条件用于控制用户可见的数据范围

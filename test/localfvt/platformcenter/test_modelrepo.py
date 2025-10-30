@@ -29,6 +29,122 @@ class TestModelRepo:
             return None
 
     @pytest.mark.smoke
+    def test_get_model_statistics_by_scope(self, ctx):
+        """FVT: 统计接口 - 基于平台/组织/项目scope的统计"""
+        # 构建认证头
+        basic_auth_header = header.get_basic_auth_header("testuser-3", "testuser-3")
+
+        # 使用与综合用例相同的组织/项目ID
+        org_id = "a1b2c3d4-e5f6-4890-abcd-ef1234567890"
+        project_id = "b2c3d4e5-f6a7-4891-bcde-f23456789012"
+        request_header = header.get_request_header(
+            organization=org_id,
+            project=project_id,
+        )
+        full_header = {**basic_auth_header, **request_header}
+
+        # 启动 PlatformCenter 服务并获取 HTTP 客户端
+        platform_server = ctx.grpc_server("PlatformCenter")
+        platform_server.start()
+        import time
+        time.sleep(1)
+        client = platform_server.client(endpoint="restful")
+
+        # 平台scope统计
+        status, _, body = client.get(
+            f"/api/v2/models/statistics?scope=platform",
+            headers=full_header,
+        )
+        assert status == 200, f"platform scope stats failed: {status}, body={body}"
+        assert hasattr(body, 'total') and hasattr(body, 'private_models_count') and hasattr(body, 'shared_models_count')
+
+        # 组织scope统计
+        status, _, body = client.get(
+            f"/api/v2/models/statistics?scope=organization&scope_id={org_id}",
+            headers=full_header,
+        )
+        assert status == 200, f"organization scope stats failed: {status}, body={body}"
+        assert hasattr(body, 'total') and hasattr(body, 'private_models_count') and hasattr(body, 'shared_models_count')
+        # total = private + shared
+        total = int(str(body.total))
+        private_count = int(str(body.private_models_count))
+        shared_count = int(str(body.shared_models_count))
+        assert private_count + shared_count == total
+
+        # 项目scope统计
+        status, _, body = client.get(
+            f"/api/v2/models/statistics?scope=project&scope_id={project_id}",
+            headers=full_header,
+        )
+        assert status == 200, f"project scope stats failed: {status}, body={body}"
+        assert hasattr(body, 'total') and hasattr(body, 'private_models_count') and hasattr(body, 'shared_models_count')
+        total = int(str(body.total))
+        private_count = int(str(body.private_models_count))
+        shared_count = int(str(body.shared_models_count))
+        assert private_count + shared_count == total
+
+    @pytest.mark.smoke
+    def test_list_models_in_statistics(self, ctx):
+        """FVT: 统计模式下的模型列表（分页）覆盖 platform/org/project 三种scope"""
+        # 构建认证头
+        basic_auth_header = header.get_basic_auth_header("testuser-3", "testuser-3")
+
+        # 与综合用例相同的组织/项目ID
+        org_id = "a1b2c3d4-e5f6-4890-abcd-ef1234567890"
+        project_id = "b2c3d4e5-f6a7-4891-bcde-f23456789012"
+        request_header = header.get_request_header(
+            organization=org_id,
+            project=project_id,
+        )
+        full_header = {**basic_auth_header, **request_header}
+
+        # 启动 PlatformCenter 服务并获取 HTTP 客户端
+        platform_server = ctx.grpc_server("PlatformCenter")
+        platform_server.start()
+        import time
+        time.sleep(1)
+        client = platform_server.client(endpoint="restful")
+
+        # 平台scope列表
+        status, _, body = client.get(
+            "/api/v2/models/statistics/list?page=1&page_size=5&scope=platform",
+            headers=full_header,
+        )
+        assert status == 200, f"platform scope list failed: {status}, body={body}"
+        assert hasattr(body, 'paging') and hasattr(body.paging, 'total') and hasattr(body.paging, 'page_size') and hasattr(body, 'models')
+        assert isinstance(body.models, list)
+        resp_page_size = int(str(body.paging.page_size)) if hasattr(body.paging, 'page_size') else 0
+        resp_total = int(str(body.paging.total)) if hasattr(body.paging, 'total') else 0
+        assert len(body.models) <= max(resp_page_size, 0)
+        assert len(body.models) <= max(resp_total, 0)
+
+        # 组织scope列表
+        status, _, body = client.get(
+            f"/api/v2/models/statistics/list?page=1&page_size=5&scope=organization&scope_id={org_id}",
+            headers=full_header,
+        )
+        assert status == 200, f"organization scope list failed: {status}, body={body}"
+        assert hasattr(body, 'paging') and hasattr(body.paging, 'total') and hasattr(body.paging, 'page_size') and hasattr(body, 'models')
+        assert isinstance(body.models, list)
+        resp_page_size = int(str(body.paging.page_size)) if hasattr(body.paging, 'page_size') else 0
+        resp_total = int(str(body.paging.total)) if hasattr(body.paging, 'total') else 0
+        assert len(body.models) <= max(resp_page_size, 0)
+        assert len(body.models) <= max(resp_total, 0)
+
+        # 项目scope列表
+        status, _, body = client.get(
+            f"/api/v2/models/statistics/list?page=1&page_size=5&scope=project&scope_id={project_id}",
+            headers=full_header,
+        )
+        assert status == 200, f"project scope list failed: {status}, body={body}"
+        assert hasattr(body, 'paging') and hasattr(body.paging, 'total') and hasattr(body.paging, 'page_size') and hasattr(body, 'models')
+        assert isinstance(body.models, list)
+        resp_page_size = int(str(body.paging.page_size)) if hasattr(body.paging, 'page_size') else 0
+        resp_total = int(str(body.paging.total)) if hasattr(body.paging, 'total') else 0
+        assert len(body.models) <= max(resp_page_size, 0)
+        assert len(body.models) <= max(resp_total, 0)
+
+    @pytest.mark.smoke
     @pytest.mark.regression
     def test_model_repo_comprehensive(self, ctx):
         """综合测试ModelRepo服务的所有功能"""
@@ -311,10 +427,10 @@ class TestModelRepo:
                     print(f"Resource ID: {body.id}")
             print("✓ Update model test passed")
 
-            # 测试6: 获取模型统计信息
-            print("\n=== Test 6: Get Model Statistics ===")
+            # 测试6: 获取模型统计信息（纯统计）- platform
+            print("\n=== Test 6: Get Model Statistics (platform) ===")
             status, _, body = client.get(
-                "/api/v2/models/statistic?scope=platform",
+                "/api/v2/models/statistics?scope=platform",
                 headers=full_header
             )
 
@@ -366,7 +482,103 @@ class TestModelRepo:
                     print(f"Model statistics: total={total}, private={private_count}, shared={shared_count}")
                 else:
                     print("Response structure not as expected")
-            print("✓ Get model statistics test passed")
+            print("✓ Get model statistics (platform) test passed")
+
+            # 组织scope统计
+            print("\n=== Test 6.1: Get Model Statistics (organization) ===")
+            status, _, body = client.get(
+                "/api/v2/models/statistics?scope=organization&scope_id=a1b2c3d4-e5f6-4890-abcd-ef1234567890",
+                headers=full_header
+            )
+            assert status in [200, 201, 204], f"Expected 200/201/204, got {status}, body={body}"
+            if status == 200 and hasattr(body, 'total'):
+                def _to_int(v):
+                    return int(str(v))
+                total = _to_int(body.total)
+                private_count = _to_int(body.private_models_count)
+                shared_count = _to_int(body.shared_models_count)
+                assert private_count + shared_count == total
+            print("✓ Get model statistics (organization) test passed")
+
+            # 项目scope统计
+            print("\n=== Test 6.2: Get Model Statistics (project) ===")
+            status, _, body = client.get(
+                "/api/v2/models/statistics?scope=project&scope_id=b2c3d4e5-f6a7-4891-bcde-f23456789012",
+                headers=full_header
+            )
+            assert status in [200, 201, 204], f"Expected 200/201/204, got {status}, body={body}"
+            if status == 200 and hasattr(body, 'total'):
+                def _to_int(v):
+                    return int(str(v))
+                total = _to_int(body.total)
+                private_count = _to_int(body.private_models_count)
+                shared_count = _to_int(body.shared_models_count)
+                assert private_count + shared_count == total
+            print("✓ Get model statistics (project) test passed")
+
+            # 测试6.5: 获取统计模式下的模型列表（分页）- platform
+            print("\n=== Test 6.5: List Models in Statistics (platform) ===")
+            status, _, body = client.get(
+                "/api/v2/models/statistics/list?scope=platform&page=1&page_size=10",
+                headers=full_header
+            )
+
+            print(f"Status: {status}")
+            if body is not None:
+                if hasattr(body, 'models') and isinstance(body.models, list):
+                    print(f"Body: Found {len(body.models)} models")
+                elif hasattr(body, 'revisions') and isinstance(body.revisions, list):
+                    print(f"Body: Found {len(body.revisions)} revisions")
+                elif hasattr(body, 'quota_usages') and isinstance(body.quota_usages, list):
+                    print(f"Body: Found {len(body.quota_usages)} quota usage records")
+                else:
+                    print(f"Body: {type(body).__name__} response")
+            else:
+                print("Body: None")
+
+            assert status in [200, 201, 204], (
+                f"Expected 200, 201 or 204 but got {status}. Response: {body}"
+            )
+
+            if status == 200:
+                # 验证分页信息
+                if hasattr(body, 'paging'):
+                    paging = body.paging
+                    if hasattr(paging, 'page') and hasattr(paging, 'page_size'):
+                        print(f"Paging: page={paging.page}, page_size={paging.page_size}")
+                
+                # 验证模型列表
+                if hasattr(body, 'models') and isinstance(body.models, list):
+                    print(f"Found {len(body.models)} models in statistics list")
+                else:
+                    print("Response structure not as expected")
+            print("✓ List models in statistics (platform) test passed")
+
+            # 组织scope列表
+            print("\n=== Test 6.6: List Models in Statistics (organization) ===")
+            status, _, body = client.get(
+                "/api/v2/models/statistics/list?scope=organization&scope_id=a1b2c3d4-e5f6-4890-abcd-ef1234567890&page=1&page_size=10",
+                headers=full_header
+            )
+            assert status in [200, 201, 204], (
+                f"Expected 200, 201 or 204 but got {status}. Response: {body}"
+            )
+            if status == 200 and hasattr(body, 'models'):
+                print(f"Found {len(body.models)} models (organization)")
+            print("✓ List models in statistics (organization) test passed")
+
+            # 项目scope列表
+            print("\n=== Test 6.7: List Models in Statistics (project) ===")
+            status, _, body = client.get(
+                "/api/v2/models/statistics/list?scope=project&scope_id=b2c3d4e5-f6a7-4891-bcde-f23456789012&page=1&page_size=10",
+                headers=full_header
+            )
+            assert status in [200, 201, 204], (
+                f"Expected 200, 201 or 204 but got {status}. Response: {body}"
+            )
+            if status == 200 and hasattr(body, 'models'):
+                print(f"Found {len(body.models)} models (project)")
+            print("✓ List models in statistics (project) test passed")
 
             # 测试7: 获取模型版本列表
             print("\n=== Test 7: List Model Revisions ===")

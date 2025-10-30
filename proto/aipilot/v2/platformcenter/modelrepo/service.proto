@@ -63,10 +63,17 @@ service ModelService {
     };
   }
   
-  // 统计模型数量
+  // 获取模型统计数据（纯统计，不分页）
   rpc GetModelStatistics(GetModelStatisticsRequest) returns (GetModelStatisticsResponse) {
     option (google.api.http) = {
-      get: "/api/v2/models/statistic"
+      get: "/api/v2/models/statistics"
+    };
+  }
+  
+  // 获取统计模式下的模型列表（分页）
+  rpc ListModelsInStatistics(ListModelsInStatisticsRequest) returns (ListModelsInStatisticsResponse) {
+    option (google.api.http) = {
+      get: "/api/v2/models/statistics/list"
     };
   }
   

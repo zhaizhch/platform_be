@@ -3,6 +3,7 @@ package business
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	interapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
@@ -409,6 +410,43 @@ func buildPlatformScopeConditions(
 	return result, nil
 }
 
+// checkViewSharedPermissionForScope 基于 scope 位置检查“查看共享模型”权限
+// 仅支持 LocationOrganization 与 LocationProject
+func checkViewSharedPermissionForScope(
+	ctx context.Context,
+	scopeLocation types.Location,
+	scopeUUID types.UUID,
+	userID int64,
+	authClient clients.AuthClient,
+) error {
+	if scopeUUID.IsEmpty() {
+		return fmt.Errorf("empty scope id")
+	}
+	perm := domain.PermissionViewSharedModel
+	switch scopeLocation {
+	case types.LocationOrganization:
+		orgs, err := authClient.GetUserOrganizationsWithPermission(ctx, userID, perm)
+		if err != nil {
+			return err
+		}
+		if slices.Contains(orgs, scopeUUID) {
+			return nil
+		}
+		return fmt.Errorf("no permission on organization %s", scopeUUID.String())
+	case types.LocationProject:
+		projects, err := authClient.GetUserProjectsWithPermission(ctx, userID, perm)
+		if err != nil {
+			return err
+		}
+		if slices.Contains(projects, scopeUUID) {
+			return nil
+		}
+		return fmt.Errorf("no permission on project %s", scopeUUID.String())
+	default:
+		return fmt.Errorf("invalid scope location %s", scopeLocation)
+	}
+}
+
 // buildStatisticsScopeConditions 构建统计专用的scope conditions
 // 与ListModels的buildScopeConditions主要区别：
 // - 统计不包含上级共享模型（平台级、组织级），只统计当前组织或项目下的模型
@@ -544,7 +582,7 @@ func buildPlatformStatisticsScopeConditions(
 ) (*types.ScopeConditions, error) {
 	_ = ctx
 	result := &types.ScopeConditions{
-		IncludePlatform:   false, // 统计不包含平台级模型
+		IncludePlatform:   true, // 统计包含平台级模型
 		VisibleOrgIDs:     []string{},
 		VisibleProjectIDs: []string{},
 		OwnerID:           nil,

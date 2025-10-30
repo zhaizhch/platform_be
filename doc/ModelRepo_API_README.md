@@ -249,7 +249,7 @@ enum OwnerType {
 - **状态约束**：下载状态只能是 "downloading" 或 "available"
 - **作业状态**：只能是 "SUCCESS" 或 "FAILED"
 - **分享范围**：只能是 "public"、"organization" 或 "project"
-- **统计范围**：只能是 "platform"、"organization"、"project" 或 "user"
+- **统计范围**：只能是 "platform"、"organization"、"project"
 - **批量操作限制**：批量删除操作最多支持 50 个项目，批量查询模型单元最多支持 100 个
 - **模型单元类型**：只能是 "model" 或 "revision"
 - **文件大小**：JobFile 中的文件大小必须大于等于 0
@@ -335,26 +335,47 @@ rpc SetModelRecommend(SetModelRecommendRequest) returns (aipilot.v2.common.Succe
 **HTTP路由**：`PUT /api/v2/models/{model_id}/recommend`
 **功能**：设置或取消模型的推荐状态
 
-#### 7. 模型统计
+#### 7. 模型统计（纯统计数据）
 ```
 rpc GetModelStatistics(GetModelStatisticsRequest) returns (GetModelStatisticsResponse)
 ```
-**HTTP路由**：`GET /api/v2/models/statistic`
-**功能**：获取不同范围内的模型数量统计
+**HTTP 路由**：`GET /api/v2/models/statistics`
+**功能**：按指定作用域统计模型数量（仅返回数字，不返回模型列表）
+
+**查询参数（HTTP Query）**：
+- `scope`：统计范围，支持 `platform` / `organization` / `project`
+- `scope_id`：当 `scope` 为 `organization` 或 `project` 时必须为合法 UUID；当 `scope=platform` 时必须为空（未传或空字符串）
 
 **响应字段**：
-- `paging`：分页信息，包含总数、当前页等
-- `models`：模型列表数据
-- `total`：所有类型模型的总数
-- `private_models_count`：用户私人模型数量（OwnerType为USER且属于当前用户的模型）
-- `shared_models_count`：用户可见的共享模型数量（OwnerType为PLATFORM、ORGANIZATION、PROJECT的模型，以及管理模式下的其他用户模型）
+- `total`：总模型数
+- `private_models_count`：私人模型数（OwnerType=USER 且 owner_id=当前用户）
+- `shared_models_count`：共享模型数（OwnerType ∈ {PLATFORM, ORGANIZATION, PROJECT}）
 
-**说明**：
-- `private_models_count` + `shared_models_count` = `total`
-- 私人模型：当前用户拥有的个人模型
-- 共享模型：平台、组织、项目级别的共享模型，以及在管理模式下可见的其他用户模型
+**管理模式**：不支持管理模式（inManagementMode=true 将返回 InvalidArguments）
 
-#### 8. 根据作用域删除模型
+**平台范围说明（scope=platform）**：
+- 统计包含：平台级共享模型 + 用户有权限可见的组织/项目下共享模型
+- 私人模型计数限定为当前用户（非管理模式）
+
+#### 8. 统计模式下的模型列表
+```
+rpc ListModelsInStatistics(ListModelsInStatisticsRequest) returns (ListModelsInStatisticsResponse)
+```
+**HTTP 路由**：`GET /api/v2/models/statistics/list`
+**功能**：按统计范围返回模型列表（分页），不返回统计数字
+
+**查询参数（HTTP Query）**：
+- `scope`：统计范围，支持 `platform` / `organization` / `project`
+- `scope_id`：当 `scope` 为 `organization` 或 `project` 时必须为合法 UUID；当 `scope=platform` 时必须为空（未传或空字符串）
+- 分页：`page`、`page_size`，可选排序 `sort`、`order`
+
+**响应字段**：
+- `paging`：分页信息（page、page_size、total）
+- `models`：模型列表（不包含统计数字）
+
+**管理模式**：不支持管理模式（inManagementMode=true 将返回 InvalidArguments）
+
+#### 9. 根据作用域删除模型
 ```
 rpc DeleteWithScope(aipilot.v2.common.DeleteWithScopeRequest) returns (aipilot.v2.common.BooleanResponse)
 ```
