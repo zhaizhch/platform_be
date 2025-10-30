@@ -105,6 +105,7 @@ func (pcqm PriorityComputingQuotaMap) DeepCopy() PriorityComputingQuotaMap {
 
 // HasEnoughQuota checks if the current priority computing quota map has enough quota to satisfy the requested quota map.
 func (pcqm PriorityComputingQuotaMap) HasEnoughQuota(request PriorityComputingQuotaMap) error {
+	request.convertPriority()
 	for priority, reqQuota := range request {
 		currentQuota, ok := pcqm[priority]
 		if !ok {
@@ -115,6 +116,25 @@ func (pcqm PriorityComputingQuotaMap) HasEnoughQuota(request PriorityComputingQu
 		}
 	}
 	return nil
+}
+
+// 高优作业申请高优资源，中优作业申请保障型资源，低优作业申请非保障+保障型资源
+func (pcqm PriorityComputingQuotaMap) convertPriority() {
+	for priority, reqQuota := range pcqm {
+		if priority == types.Medium {
+			for _, quotaDetail := range reqQuota {
+				quotaDetail.Priority = Guaranteed
+			}
+			delete(pcqm, types.Medium)
+			pcqm[Guaranteed] = reqQuota
+		} else if priority == types.Low {
+			for _, quotaDetail := range reqQuota {
+				quotaDetail.Priority = NonGuaranteed
+			}
+			delete(pcqm, types.Low)
+			pcqm[NonGuaranteed] = reqQuota
+		}
+	}
 }
 
 // SumGuaranteedAndNonGuaranteedQuota 计算队列中当前可分配给任务的资源量或任务已使用的资源量。

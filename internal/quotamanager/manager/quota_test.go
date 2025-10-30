@@ -613,4 +613,29 @@ func (suite *QuotaManagerSuite) TestPutJobQuota() {
 			suite.Contains(r.Message, " err: priority(high) accelerator(A100) insufficient AcceleratorCount. available=2 request:6")
 		}
 	}
+
+	job6 := &pbcommon.JobQuotaRequestDetail{
+		QuotaItems: []*pbcommon.ComputingQuotaItem{
+			{
+				ComputingResourceSpec: &pbcommon.ComputingResourceSpec{
+					MachineModel:     "A100",
+					AcceleratorCount: 8,
+					CpuCores:         10,
+					HostMemMib:       100,
+				},
+				Replica:  1,
+				Priority: types.Medium,
+			},
+		},
+		QueueId:  queueID2.String(),
+		JobId:    types.NewUUID().String(),
+		Priority: types.Medium,
+	}
+	reply, err = suite.manager.PutJobQuota(context.Background(), &pb.JobQuotaRequest{
+		JobQuotaDetailList: []*pbcommon.JobQuotaRequestDetail{
+			job6,
+		},
+	})
+	suite.Nil(err)
+	suite.Equal(pb.Result_SUCCESS, reply.Items[0].Result)
 }
