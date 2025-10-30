@@ -18,7 +18,14 @@ import (
 	pbjob "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
 
 	"go.uber.org/zap"
+	"k8s.io/apimachinery/pkg/util/sets"
 	"volcano.sh/apis/pkg/apis/scheduling/v1beta1"
+)
+
+// DefaultVolcanoQueueSet 用于忽略默认的volcano queue
+var DefaultVolcanoQueueSet = sets.NewString(
+	"root",
+	"default",
 )
 
 // RestoreComputingQuotaFromFailover 计算配额的恢复
@@ -186,6 +193,9 @@ func (m *InternalQuotaManager) restoreVolcanoQueue(ctx context.Context, fakeK8sC
 	}
 	volcanoQueueMap := make(map[types.UUID]*v1beta1.Queue)
 	for i := range volcanoQueues {
+		if DefaultVolcanoQueueSet.Has(volcanoQueues[i].Name) {
+			continue
+		}
 		volcanoQueueMap[types.MustParseUUID(volcanoQueues[i].Name)] = &volcanoQueues[i]
 	}
 	// check queue, db has but not in volcano, create it; both have but different, update it;
