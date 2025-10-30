@@ -30,8 +30,6 @@ type versionManager struct {
 	quotaClient       pbqm.QuotaManagerServiceClient
 	ticketClient      pbtm.TicketManagerServiceClient
 	workerClient      *workerclient.WorkerClient
-	quotaClient       pbqm.QuotaManagerServiceClient
-	ticketClient      pbtm.TicketManagerServiceClient
 }
 
 // NewVersionManager 创建数据集版本管理业务实例
@@ -47,7 +45,6 @@ func NewVersionManager(
 		datasetRepo:       repo.NewDatasetRepository(),
 		versionRepo:       repo.NewDatasetVersionRepository(),
 		versionSourceRepo: repo.NewDatasetVersionSourceRepository(),
-		workerClient:      workerclient.NewWorkerClient(""),
 	}
 }
 
@@ -2173,25 +2170,10 @@ func (vm *versionManager) HandleManualCopyQuota(
 		},
 	}
 
-	// Call quota manager to update storage quota usage
-	log.Infof("Calling quota manager to update storage quota usage")
-	response, err := qmclient.PutStorageQuotaUsage(ctx, header, storageQuotaUsageList, vm.quotaClient)
-	if err != nil {
-		log.Errorf("Storage quota usage update failed: %v", err)
-		return NewErrInternal(fmt.Errorf("storage quota usage update failed: %w", err))
-	}
-
+	// TODO: wy Call quota manager to update storage quota usage
+	_ = storageQuotaUsageList
 	// Check if the quota update was successful
 	quotaSuccess := true
-	if len(response.Items) > 0 {
-		for _, item := range response.Items {
-			if !item.Pass {
-				quotaSuccess = false
-				log.Errorf("Quota check failed for asset %s: %s", item.AssetId, item.Message)
-				break
-			}
-		}
-	}
 
 	// Call quota manager to update storage quota usage
 	log.Infof("Calling quota manager to update storage quota usage")
