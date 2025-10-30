@@ -15,6 +15,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/projectmanager"
+	pbqmc "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 )
 
 // this file defines the organization and project related business logic of api-server side
@@ -219,9 +220,20 @@ func (s *PlatformPMService) GetMembers(ctx context.Context, request *pb.GetMembe
 		return nil, errorsrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
 	}
 	memberRolesList := make([]*pb.MemberRoleItem, len(memberInfoList))
+	userIDs := make([]int64, len(memberInfoList))
 	// get the reply info with the members info and orgUnit info, including the owner and roles' details info
 	for i, member := range memberInfoList {
 		memberRolesList[i] = BuildMemberRoleItem(orgUnitInfo[0], member)
+		userIDs[i] = member.ID
+	}
+	if isProject {
+		err = s.getAndFillUsersQuota(ctx, request.Header, orgUnitID.String(), memberRolesList)
+		if err != nil {
+			errMsg := fmt.Sprintf("failed to query users' quota in project %v from quota manager: %s",
+				orgUnitID, err)
+			logger.Errorf(errMsg)
+			return nil, errorsrpc.NewRPCError(codes.FailGetMembers, errMsg)
+		}
 	}
 	return &pb.MemberList{
 		MemberRolesList: memberRolesList,
@@ -379,4 +391,45 @@ func (s *PlatformPMService) GetUserProjectListGroupByOrganizations(
 		},
 		OrganizationProjectList: userOrgProjs,
 	}, nil
+}
+
+func (s *PlatformPMService) getAndFillUsersQuota(
+	ctx context.Context,
+	header *common.Header,
+	projectID string,
+	membersInfo []*pb.MemberRoleItem,
+) error {
+	userIDs := make([]int64, len(membersInfo))
+	for index, memberInfo := range membersInfo {
+		userIDs[index] = memberInfo.UserInfo.UserId
+	}
+	// build request and query users' quota
+	userStorageInfoList := make([]*common.UserStorageInfo, len(userIDs))
+	for i, userID := range userIDs {
+		userStorageInfoList[i] = &common.UserStorageInfo{
+			ProjectId: projectID,
+			UserId:    userID,
+		}
+	}
+	quotaMap, rpcErr := s.QMCClient.ListUserStorageQuota(ctx, &pbqmc.ListStorageQuotaRequest{
+		Header:              header,
+		UserStorageInfoList: userStorageInfoList,
+	})
+	if rpcErr != nil {
+		return rpcErr
+	}
+
+	if quotaMap != nil && quotaMap.StorageQuotaMap != nil {
+		// fill users' quota into reply
+		for _, memberInfo := range membersInfo {
+			userID := memberInfo.UserInfo.UserId
+			userQuotaInfo := quotaMap.StorageQuotaMap[userID]
+			if userQuotaInfo != nil {
+				memberInfo.AssetQuota = userQuotaInfo.AssetStorageQuotaGib
+				memberInfo.DevelopmentQuota = userQuotaInfo.DevelopmentStorageQuotaGib
+			}
+		}
+	}
+
+	return nil
 }

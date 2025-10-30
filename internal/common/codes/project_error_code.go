@@ -90,4 +90,7 @@ var (
 	// QueueNotExist specified queue does not exist
 	QueueNotExist = Factory.RegisterCode(
 		"120127", "QueueNotExist", codes.NotFound, http.StatusNotFound)
+	// FailGetMembers failed to get members
+	FailGetMembers = Factory.RegisterCode(
+		"120128", "FailGetMembers", codes.Internal, http.StatusInternalServerError)
 )

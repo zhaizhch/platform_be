@@ -54,7 +54,7 @@ func (m *PMCManager) CreateQueue(
 			EntityType: apicommon.Queue,
 			EntityId:   queue.ID.String(),
 			QuotaInfo: &pbcommon.QuotaInfo{
-				ComputingQuotaItemList: []*pbcommon.ComputingQuotaRequestItem{request.ComputingQuota},
+				ComputingQuotaItemList: request.ComputingQuota,
 			},
 			ProjectId: request.ProjectId,
 		},

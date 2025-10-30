@@ -191,6 +191,12 @@ message MemberRoleItem{
   aipilot.v2.platformcenter.authmanager.UserSimplifiedInfo user_info = 2;
   //user's role list
   repeated aipilot.v2.platformcenter.authmanager.RoleBasicInfo role_list = 3;
+
+  // following info are only returned when it is project
+  //the user's development storage quota
+  int64 development_quota = 4;
+  //the user's asset storage quota
+  int64 asset_quota = 5;
 }
 
 message MemberList{
@@ -214,7 +220,7 @@ message CreateQueueRequest{
   string description = 13 [
     (validate.rules).string = {max_len: 500, ignore_empty: true, pattern: "^[\\p{Han}a-zA-Z0-9 ._-]*$"}];
   //compute quota
-  aipilot.v2.common.ComputingQuotaRequestItem computing_quota = 14 [(validate.rules).message.required=true];
+  repeated  aipilot.v2.common.ComputingQuotaRequestItem computing_quota = 14 [(validate.rules).repeated.min_items = 1];
 }
 
 message GetQueueListRequest{
