@@ -182,13 +182,7 @@ lint: pbgen lint-code ## Run golangci-lint and generate protobuf
 
 lint-code: ## Run golangci-lint
 	@echo -e "${INFO}running the golangci-lint (code only)...${EINFO}"
-	@if [ -n "${REMOTE_COMMITID}" ]; then \
-		echo "Running incremental lint check from ${REMOTE_COMMITID}"; \
-		time $(GOLINT) --new-from-rev ${REMOTE_COMMITID} || (echo "lint failed"; exit 1); \
-	else \
-		echo "Running full lint check (no remote commit ID available)"; \
-		time $(GOLINT) || (echo "lint failed"; exit 1); \
-	fi
+	time $(GOLINT) || (echo "lint failed"; exit 1); \
 
 cmd: pbgen deps ut ## Build platform binaries
 	@echo -e "${INFO}building $@ file...${EINFO}"
