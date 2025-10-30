@@ -262,4 +262,4 @@ FROM user_peer_relations as up
          CROSS JOIN roles AS r
 WHERE up.user_id = 1 AND up.peer_id = '00000000-0000-0000-0000-000000000001'
     AND r.name = 'Admin'
-ON CONFLICT (user_peer_relation_id, role_id) DO NOTHING;
+ON CONFLICT (user_peer_relation_id, role_id) WHERE deleted_at IS NULL DO NOTHING;

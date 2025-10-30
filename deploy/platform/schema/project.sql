@@ -111,9 +111,9 @@ CREATE TABLE IF NOT EXISTS user_relation_roles (
     role_id BIGINT NOT NULL REFERENCES roles(id) ON DELETE CASCADE,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    deleted_at TIMESTAMP,
-    UNIQUE (user_peer_relation_id, role_id)
+    deleted_at TIMESTAMP
 );
 
 CREATE INDEX IF NOT EXISTS idx_role ON user_relation_roles(role_id) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_relation_id ON user_relation_roles(user_peer_relation_id) WHERE deleted_at IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_relation_role_id ON user_relation_roles(user_peer_relation_id,role_id) WHERE deleted_at IS NULL;
