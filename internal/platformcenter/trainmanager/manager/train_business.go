@@ -382,6 +382,7 @@ func BuildEntityFromFineTuneRequest(
 			SaveSteps:                 req.GetHyperParameters().GetSaveSteps(),
 			ExtraParams:               req.GetHyperParameters().GetExtraParams().AsMap(),
 			AccelerateMode:            req.GetHyperParameters().GetAccelerateMode(),
+			DistributionMode:          req.GetDistributionMode(),
 		}
 		// 处理LoraParameters
 		if req.GetHyperParameters().GetLoraParams() != nil {
@@ -562,6 +563,7 @@ func ConvertToPBTrainDetail(ctx context.Context,
 		QueueId:           detailEntity.RuntimeConfig.QueueID.String(),
 		QueueName:         otherNamesMap[detailEntity.RuntimeConfig.QueueID.String()].Name,
 		Priority:          detailEntity.RuntimeConfig.Priority,
+		DistributionMode:  detailEntity.HyperParameters.DistributionMode,
 	}
 
 	// 微调任务特有字段处理

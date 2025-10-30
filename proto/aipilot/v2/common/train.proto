@@ -7,14 +7,17 @@ import "google/protobuf/struct.proto";
 
 // TrainCodeConfig 训练作业所使用的训练脚本和命令
 message TrainCodeConfig {
-  // 训练代码的标识符
+  // 训练代码的地址, 格式：git地址#branch
   string code_address = 1;
 
   // 启动命令
   string launch_cmd = 2;
 
+  // 代码来源 git / personal_storage / image
+  string code_source = 3  [(validate.rules).string = {in : [ "personal_storage", "git", "image" ]}];
+
   // 其他自定义参数,以map形式存储
-  google.protobuf.Struct extra_params = 3;
+  google.protobuf.Struct extra_params = 4;
 }
 
 // ResourceIdentifier 资源标识符

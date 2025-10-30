@@ -47,7 +47,7 @@ class TestTrainManager:
                 'pytorch', 'sft', 'lora',
                 '{{"id": "model1", "name": "test_model", "rev": "v1"}}',
                 '{{"datasets": [{{"id": "dataset1", "name": "test_dataset", "rev": "v1"}}], "val_size": 10}}',
-                '{{"epochs": 3, "learning_rate": 0.001}}',
+                '{{"epochs": 3, "learning_rate": 0.001, "distribution_mode":"ddp"}}',
                 '{{"code_address": "/path/to/code", "launch_cmd": "python train.py"}}',
                 '{{"worker": {{"computing_resource_spec": {{"cpu_cores": 4, "host_mem_mib": 8192}}}}, "queue_id": "{}", "priority": "{}", "strategy": "single"}}',
                 '{{"location": "/path/to/results"}}',
@@ -775,7 +775,8 @@ class TestTrainManager:
             },
             "train_code": {
                 "code_address": "/path/to/code",
-                "launch_cmd": "python train.py"
+                "launch_cmd": "python train.py",
+                "code_source": "git"
             }
         }
 

@@ -15,6 +15,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/manager"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/manager/handler"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/trainutils"
 	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/trainmanager"
 
@@ -81,6 +82,12 @@ func NewTrainService(comp components.PlatformComponents,
 				zap.S().Infof("Successfully started MQ consumer for train tasks on queue: %s", types.TrainQueueName)
 			}
 		}()
+	}
+
+	isFailover := trainutils.GetTrainConfig().Basic.IsFailover
+	if !isFailover {
+		zap.S().Infof("Failover is disabled, skipping failover process")
+		return service, nil
 	}
 
 	// 等待服务完全启动，改为基于Redis连接健康检查的等待机制

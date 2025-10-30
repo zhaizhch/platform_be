@@ -4,6 +4,7 @@ train:
     metrics_url: /api/v2/metrics
     sim_nt_path: /etc/aipilot/train-security
     mode: debug # debug or release
+    is_failover : false
 
   service:
     key: 123456
