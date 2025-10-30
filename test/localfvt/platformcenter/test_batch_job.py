@@ -836,7 +836,8 @@ class TestBatchJobService:
             "is_expert_mode": False,
             "train_code_config" : {
                 "code_address": "git://github.com/test/repo.git",
-                "launch_cmd": "start.py"
+                "launch_cmd": "start.py",
+                "code_source": "git"
             }
         }
 

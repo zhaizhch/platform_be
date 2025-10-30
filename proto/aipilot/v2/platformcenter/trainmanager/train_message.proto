@@ -36,8 +36,8 @@ message CreateFinetunesTaskRequest {
   // 训练作业的运行环境和资源配置,可选字段
   TrainingRuntimeConfig runtime_config = 16;
 
-  // 分布训练方式 ddp / deepspeed / fsdp
-  string distribution_mode = 17 [(validate.rules).string = {max_len: 50}];
+  // 分布训练方式 ddp / deepspeed / fsdp.
+  string distribution_mode = 17 [(validate.rules).string = {in : [ "ddp", "deepspeed", "fsdp" ]}];
 
   // 参数策略,可选值: full（全量）, lora, qlora
   string fine_tune_parameter_strategy = 18 [(validate.rules).string = {max_len: 50}];
@@ -354,6 +354,9 @@ message TrainDetailResponse {
 
   // 优先级
   string priority = 28;
+
+  // 分布训练方式 ddp / deepspeed / fsdp
+  string distribution_mode = 29 [(validate.rules).string = {max_len: 50}];
 }
 
 // ListTasksRequest 获取任务列表请求

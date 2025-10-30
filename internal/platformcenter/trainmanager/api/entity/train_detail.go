@@ -115,6 +115,8 @@ type HyperParameters struct {
 	DeepspeedConfig *ZeroOptimizationConfig `json:"deepspeed_config,omitempty"`
 	// 加速方式 fa2 / unsloth / liger_kernel
 	AccelerateMode string `json:"accelerate_mode,omitempty"`
+	// 分布训练方式 ddp / deepspeed / fsdp
+	DistributionMode string `json:"distribution_mode,omitempty"`
 }
 
 // isEmpty 检查 HyperParameters 是否为空值

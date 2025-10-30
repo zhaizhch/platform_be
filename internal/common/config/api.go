@@ -129,6 +129,7 @@ type BasicConfig struct {
 	MetricsURL string `mapstructure:"metrics_url" validate:"required"`
 	SimNtPath  string `mapstructure:"sim_nt_path" validate:"required"`
 	Mode       string `mapstructure:"mode"        validate:"required"`
+	IsFailover bool   `mapstructure:"is_failover" validate:"required"`
 }
 
 // ServiceConfig 训练服务配置
