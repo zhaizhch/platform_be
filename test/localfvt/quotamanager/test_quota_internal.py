@@ -279,7 +279,7 @@ class TestQuotaGrpcManager:
         assert response.computing_quota_map["V100-1"].accelerator_package.cpu_cores ==15
         assert response.computing_quota_map["V100-1"].accelerator_package.host_mem_mib ==4000
 
-        assert response.computing_quota_map["A100-1"].priority_quota_map["high"].accelerator_count ==0
+        assert response.computing_quota_map["A100-1"].priority_quota_map["high"].accelerator_count ==8
         assert response.computing_quota_map["A100-1"].priority_quota_map["guaranteed"].accelerator_count ==8
         assert response.computing_quota_map["A100-1"].priority_quota_map["nonguaranteed"].accelerator_count ==0
         assert response.computing_quota_map["A100-1"].accelerator_package.machine_model =="A100-1"
@@ -501,7 +501,7 @@ class TestQuotaGrpcManager:
         assert response.quota.computing_quota_map["V100-1"].priority_quota_map["guaranteed"].accelerator_count == 24
         assert response.quota.computing_quota_map["V100-1"].priority_quota_map["nonguaranteed"].accelerator_count == 12
         assert response.quota.computing_quota_map["A100-1"].accelerator_package.machine_model == "A100-1"
-        assert response.quota.computing_quota_map["A100-1"].priority_quota_map["high"].accelerator_count == 8
+        assert response.quota.computing_quota_map["A100-1"].priority_quota_map["high"].accelerator_count == 16
         assert response.quota.computing_quota_map["A100-1"].priority_quota_map["guaranteed"].accelerator_count == 24
         assert response.quota.computing_quota_map["A100-1"].priority_quota_map["nonguaranteed"].accelerator_count == 8
         assert response.quota.computing_quota_map["A100-2"].accelerator_package.machine_model == "A100-2"

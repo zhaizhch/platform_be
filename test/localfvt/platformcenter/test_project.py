@@ -30,6 +30,15 @@ class TestProjectManager:
                         "host_mem_mib": 2000
                     },
                     "priority": "guaranteed"
+                },
+                {
+                    "resource_spec":{
+                        "machine_model":"A100-1",
+                        "accelerator_count":1,
+                        "cpu_cores":2,
+                        "host_mem_mib": 1000
+                    },
+                    "priority": "high"
                 }
             ],
             "storage_quota":{
@@ -96,6 +105,15 @@ class TestProjectManager:
                         "host_mem_mib": 1000
                     },
                     "priority": "guaranteed"
+                },
+                {
+                    "resource_spec":{
+                        "machine_model":"A100-1",
+                        "accelerator_count":1,
+                        "cpu_cores":1,
+                        "host_mem_mib": 500
+                    },
+                    "priority": "high"
                 }
             ],
             "storage_quota":
@@ -124,15 +142,26 @@ class TestProjectManager:
         create_queue_body = {
             "name": "test-org1-project1-queue1",
             "description": "test-org1-project1-queue1 in test-org1-project1",
-            "computing_quota": {
-                "resource_spec":{
-                    "machine_model":"A100-1",
-                    "accelerator_count":1,
-                    "cpu_cores":1,
-                    "host_mem_mib": 1000
+            "computing_quota": [
+                {
+                    "resource_spec":{
+                        "machine_model":"A100-1",
+                        "accelerator_count":1,
+                        "cpu_cores":1,
+                        "host_mem_mib": 1000
+                    },
+                    "priority": "guaranteed"
                 },
-                "priority": "guaranteed"
-            }
+                {
+                    "resource_spec":{
+                        "machine_model":"A100-1",
+                        "accelerator_count":1,
+                        "cpu_cores":0,
+                        "host_mem_mib": 500
+                    },
+                    "priority": "high"
+                }
+            ]
         }
 
         status, _, res_body = client.post(f"/api/v2/projects/{projectID}/queue", body=create_queue_body, headers=header_user1)
@@ -296,6 +325,8 @@ class TestProjectManager:
         assert len(res_body.member_roles_list[0].role_list) == 2
         assert res_body.member_roles_list[0].role_list[0].name in ["ProjectNormalUser","ProjectReportingAnalyst"]
         assert res_body.member_roles_list[0].role_list[1].name in ["ProjectNormalUser","ProjectReportingAnalyst"]
+        assert res_body.member_roles_list[0].development_quota == '6'
+        assert res_body.member_roles_list[0].asset_quota == '4'
 
 
         print(f"✅ [7] 查询,创建,修改队列成员")
@@ -559,6 +590,22 @@ class TestProjectManager:
         validate_my_queues(res_body.queue_info_list, expected_data)
 
         print(f"=================组织项目队列模块普通用户视角测试 End =================")
+
+
+    @pytest.mark.smoke
+    def test_query(self, ctx, platform_auth_headers):
+        client,header_admin,header_guest = start_and_init(ctx,platform_auth_headers)
+
+        projectID = "b2c3d4e5-f6a7-4891-bcde-f23456789012"
+        status, _, res_body = client.get(f"/api/v2/org-units/projects/{projectID}/members?name=testuser-3", headers=header_admin)
+        assert status == 200
+        print(f"查询组织1的项目A成员成功: {res_body}")
+        assert len(res_body.member_roles_list) == 1
+        assert res_body.member_roles_list[0].user_info.user_id == '5'
+        assert len(res_body.member_roles_list[0].role_list) == 1
+        assert res_body.member_roles_list[0].role_list[0].name == "ProjectAdmin"
+        assert res_body.member_roles_list[0].development_quota == '100'
+        assert res_body.member_roles_list[0].asset_quota == '200'
 
 def validate_my_projects(got_org_projs, expected_data):
     # 验证组织信息
