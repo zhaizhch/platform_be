@@ -103,6 +103,29 @@ class TestQuotaGrpcManager:
         response = client.PreCheckJobQuota(request)
         assert getattr(response, "pass") is True, str(response)
 
+        request = quota_manager_pb2.PreCheckQuotaRequest(
+            header=header_pb2.Header(
+                user=header_pb2.User(id=1001)
+            ),
+            job_quota_detail= quota_meta_pb2.JobQuotaRequestDetail(
+                queue_id="c3d4e5f6-a7b8-4901-cdef-345678901234", #queue111
+                quota_items=[
+                    quota_meta_pb2.ComputingQuotaItem(
+                        computing_resource_spec=quota_meta_pb2.ComputingResourceSpec(
+                            machine_model="A100-1",
+                            accelerator_count=8,
+                            cpu_cores=200,
+                            host_mem_mib=1500,
+                        ),
+                        replica=1,
+                        priority="high",
+                    )
+                ],
+            ),
+        )
+        response = client.PreCheckJobQuota(request)
+        assert getattr(response, "pass") is True, str(response)
+
     @pytest.mark.smoke
     def test_put_job_quota(self, ctx):
         platformcenter = ctx.grpc_server("PlatformCenter")
@@ -147,6 +170,16 @@ class TestQuotaGrpcManager:
                 )
             ]
         )
+        response = client.PutJobQuota(request)
+        assert len(response.items) == 1, str(response)
+        assert response.items[0].result == quota_manager_pb2.Result.SUCCESS, str(response)
+
+        request.job_quota_detail_list[0].priority = "medium"
+        response = client.PutJobQuota(request)
+        assert len(response.items) == 1, str(response)
+        assert response.items[0].result == quota_manager_pb2.Result.SUCCESS, str(response)
+
+        request.job_quota_detail_list[0].priority = "low"
         response = client.PutJobQuota(request)
         assert len(response.items) == 1, str(response)
         assert response.items[0].result == quota_manager_pb2.Result.SUCCESS, str(response)
