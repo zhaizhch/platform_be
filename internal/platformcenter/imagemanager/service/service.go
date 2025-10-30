@@ -7,12 +7,14 @@ import (
 	libErrors "errors"
 	"fmt"
 	"strconv"
+	"strings"
 
 	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/config"
 	localerrors "gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/mq"
+	"gitlab.bjuci.io/platform-be/internal/common/retryhandler"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
@@ -23,12 +25,16 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/utils"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	proto "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/imagemanager"
+	qmpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
+	pbproto "google.golang.org/protobuf/proto"
 	"gorm.io/gorm"
 )
+
+// ==== Service ====
 
 // Service 是 ImageService 的 gRPC Handler，封装了 internalservice 层以处理业务请求
 type Service struct {
@@ -38,25 +44,13 @@ type Service struct {
 	internalService internalservice.InternalService // 处理镜像相关的业务逻辑
 	mqClient        mq.PlatformMQ                   // 消息队列客户端
 	iamClient       IAMPermissionChecker            // Auth 客户端，用于权限检查
+	quotaClient     clients.QuotaClient             // 配额客户端，用于配额检查
+	registryClient  clients.RegistryClient          // Registry 客户端，用于镜像信息查询
 }
 
-// NewService 创建镜像管理 Service 实例并完成依赖注入
-// 该函数会在启动阶段完成 repository、internal service 与 IAM 客户端的构建
-//
-// 参数:
-// - db: GORM 数据库句柄，作为 repository 的数据源
-// - mq: 平台统一的 MQ 客户端，用于异步任务派发
-//
-// 返回值:
-// - *Service: 构造完成的服务实例
-// - error: 构造过程中遇到的错误，成功时为 nil
-//
-// 处理流程:
-// 1. 基于 db 初始化镜像与操作的 repository
-// 2. 构建 internal service，以封装业务逻辑与数据库访问
-// 3. 创建 IAM 客户端并组装 Service 结构体
-func NewService(db *gorm.DB, mq mq.PlatformMQ) (*Service, error) {
-	zap.S().Info("initializing image manager service")
+// NewService 创建 Service 实例，负责构建 repository 和 internalservice 的依赖IAMCLIENT
+// 传入的 db 用于创建 repository，如果任何 repository 构建失败则返回错误IAMCLIENT
+func NewService(db *gorm.DB, mq mq.PlatformMQ, quotaManagerEndpoint string) (*Service, error) {
 	imageRepo, err := newImageRepository(db)
 	if err != nil {
 		return nil, err
@@ -70,19 +64,33 @@ func NewService(db *gorm.DB, mq mq.PlatformMQ) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
+	registryClient, err := newRegistryClient()
+	if err != nil {
+		return nil, fmt.Errorf("failed to create registry client: %w", err)
+	}
+
+	cfg := config.GetConfig()
+	if cfg == nil {
+		return nil, fmt.Errorf("configuration not initialized")
+	}
+	quotaManagerEndpoint = strings.TrimSpace(quotaManagerEndpoint)
+	if quotaManagerEndpoint == "" {
+		quotaManagerEndpoint = strings.TrimSpace(cfg.Image.Common.Quota.QuotaManagerEndpoint)
+	}
+	if quotaManagerEndpoint == "" {
+		return nil, fmt.Errorf("quota manager endpoint is not configured")
+	}
+	quotaClient, err := newQuotaClient(quotaManagerEndpoint)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create quota manager client: %w", err)
+	}
 	return &Service{
 		internalService: internalService,
 		mqClient:        mq,
 		iamClient:       iamClient,
+		quotaClient:     quotaClient,
+		registryClient:  registryClient,
 	}, nil
-}
-
-// headerSnapshot 记录请求头中的常用信息，避免在多个处理器中重复解析
-type headerSnapshot struct {
-	userID         int64
-	organizationID types.UUID
-	projectID      types.UUID
-	traceID        string
 }
 
 // constructor variables for easier testing (can be overridden by tests)
@@ -91,6 +99,8 @@ var (
 	newOperationRepository = repositories.NewOperationRepository
 	newInternalService     = internalservice.NewInternalService
 	newIAMClient           = func(db *gorm.DB) IAMPermissionChecker { return clients.NewIAMClient(db) }
+	newQuotaClient         = clients.NewQuotaClient
+	newRegistryClient      = clients.NewRegistry
 )
 
 // IAMPermissionChecker 定义了 IAM 权限检查客户端的接口，便于测试
@@ -155,6 +165,74 @@ type IAMPermissionChecker interface {
 	) (bool, error)
 }
 
+// headerSnapshot 记录请求头中的常用信息，避免在多个处理器中重复解析
+type headerSnapshot struct {
+	userID         int64
+	organizationID types.UUID
+	projectID      types.UUID
+	traceID        string
+}
+
+// AttachToServer 将 ImageService 注册到指定的 gRPC 服务器
+// 该方法在服务启动时被调用以暴露 RPC 接口
+//
+// 参数:
+// - server: gRPC Server 实例，用于注册服务实现
+//
+// 返回值:
+// - 无
+//
+// 处理流程:
+// 1. 调用 protobuf 生成的注册方法
+// 2. 将当前 Service 绑定到传入的 server
+func (h *Service) AttachToServer(server *grpc.Server) {
+	proto.RegisterImageServiceServer(server, h)
+}
+
+// CollectMetrics 返回服务暴露的 Prometheus 指标集合
+// 当前未注册额外指标，保留接口兼容平台框架
+//
+// 参数:
+// - 无
+//
+// 返回值:
+// - []prometheus.Collector: 指标采集器切片
+//
+// 处理流程:
+// 1. 返回预定义的指标集合（当前为空）
+func (h *Service) CollectMetrics() []prometheus.Collector {
+	return []prometheus.Collector{}
+}
+
+// ServiceName 返回服务在平台中的注册名
+//
+// 参数:
+// - 无
+//
+// 返回值:
+// - string: Service 名称
+//
+// 处理流程:
+// 1. 返回常量字符串 "ImageService"
+func (h *Service) ServiceName() string {
+	return "ImageService"
+}
+
+// GetServiceHandlerRegisterFn 返回 grpc-gateway 的注册函数
+// 供 HTTP Gateway 在初始化时将 RPC 服务映射到 HTTP 路由
+//
+// 参数:
+// - 无
+//
+// 返回值:
+// - server.ServiceHandlerRegisterFn: gateway 注册函数
+//
+// 处理流程:
+// 1. 返回由 protobuf 生成的 RegisterImageServiceHandler
+func (h *Service) GetServiceHandlerRegisterFn() server.ServiceHandlerRegisterFn {
+	return proto.RegisterImageServiceHandler
+}
+
 // ==== Handler 函数 ====
 
 // CreateImage 处理 CreateImage RPC 请求
@@ -178,26 +256,19 @@ func (h *Service) CreateImage(
 	ctx context.Context,
 	req *proto.CreateImageRequest,
 ) (*proto.CreateImageResponse, error) {
+	logger := trace.GetLogger(ctx)
 	if err := types.ValidateHeader(req.Header, true, false, true, true); err != nil {
+		logger.Errorf("invalid header for create image: %v", err)
 		return nil, err
 	}
 
 	ctx, header := h.prepareContext(ctx, req.Header)
-	logger := trace.GetLogger(ctx)
+	logger = trace.GetLogger(ctx)
 	inManagementMode := isManagementMode(req.Header)
 
 	if err := h.ensureMembership(ctx, header.userID, header.projectID, types.OwnerTypeProject, inManagementMode); err != nil {
+		logger.Errorf("failed to ensure membership for create image: %v", err)
 		return nil, err
-	}
-
-	// TODO: senwang 验证用户的配额是否满足
-
-	if req.SourceType != "import" {
-		logger.Errorf("invalid source type: %s", req.SourceType)
-		return nil, localerrors.NewRPCError(
-			codes.InvalidArguments,
-			"only import source type is supported currently",
-		)
 	}
 
 	infoWithTrace(
@@ -217,21 +288,37 @@ func (h *Service) CreateImage(
 		req.Tag,
 	)
 
-	// 检查 repo 名是否已存在（DB 中的 Fqin 存的是 repo 名）
-	if exist, err := h.internalService.ExistsByFQIN(newRepoName); err != nil {
-		return nil, localerrors.NewRPCError(
-			codes.ImageOperationFailed,
-			fmt.Sprintf("failed to check FQIN existence: %v", err),
-		)
-	} else if exist {
-		return nil, localerrors.NewRPCError(codes.ImageAlreadyExists, "image already exists in the target")
+	imageSize, err := h.prepareSourceImage(req, logger)
+	if err != nil {
+		logger.Errorf("failed to prepare source image: %v", err)
+		return nil, err
 	}
 
-	createReq := buildCreateImageRequest(req, header.userID, header.organizationID, header.projectID)
+	imageID := types.NewUUID()
+	if err := h.reserveImageQuota(ctx, req, header, imageID, imageSize, logger); err != nil {
+		logger.Errorf("failed to reserve image quota: %v", err)
+		return nil, err
+	}
+
+	if err := h.ensureImageNotExists(newRepoName); err != nil {
+		logger.Errorf("ensure image not exists failed: %v", err)
+		return nil, err
+	}
+
+	createReq := buildCreateImageRequest(
+		req,
+		header.userID,
+		header.organizationID,
+		header.projectID,
+		imageID,
+		imageSize,
+	)
 
 	// 在数据库中创建镜像记录和操作记录
 	image, operationID, err := h.internalService.CreateImage(createReq)
 	if err != nil {
+		h.releaseImageQuotaAsync(req.Header, header, imageID, logger)
+
 		if localerrors.IsUniqueConstraintViolation(err) {
 			logger.Errorf("image already exists: %v", err)
 			return nil, localerrors.NewRPCError(
@@ -245,7 +332,7 @@ func (h *Service) CreateImage(
 	}
 
 	// 发送消息给Worker，开始异步导入镜像
-	h.publishImportMessage(ctx, image, operationID, header.traceID)
+	h.enqueueImportMessage(header, image, operationID, header.traceID)
 
 	return &proto.CreateImageResponse{
 		Id:          image.ID.String(),
@@ -306,6 +393,7 @@ func (h *Service) ShareImage(
 
 	// 平台镜像不能被分享
 	if originImage.OwnerType == types.OwnerTypePlatform {
+		logger.Warnf("platform image %s requested for share", originID.String())
 		return nil, localerrors.NewRPCError(
 			codes.ImagePermissionDenied,
 			"platform images cannot be shared",
@@ -337,11 +425,13 @@ func (h *Service) ShareImage(
 
 	// 检查 repo 名是否已存在（DB 中的 Fqin 存的是 repo 名）
 	if exist, err := h.internalService.ExistsByFQIN(newRepoName); err != nil {
+		logger.Errorf("failed to check FQIN existence for %s: %v", newRepoName, err)
 		return nil, localerrors.NewRPCError(
 			codes.ImageOperationFailed,
 			fmt.Sprintf("failed to check FQIN existence: %v", err),
 		)
 	} else if exist {
+		logger.Warnf("image with FQIN %s already exists", newRepoName)
 		return nil, localerrors.NewRPCError(codes.ImageAlreadyExists, "image already exists in the target")
 	}
 
@@ -351,15 +441,23 @@ func (h *Service) ShareImage(
 	// 构造新镜像对象
 	newImage := buildSharedImage(ctx, originImage, name, tag, newRepoName, req, h.iamClient)
 
+	if err := h.reserveSharedImageQuota(ctx, req.Header, newImage, logger); err != nil {
+		logger.Errorf("failed to reserve shared image quota: %v", err)
+		return nil, err
+	}
+
 	// 创建镜像和操作记录
 	image, operationID, err := h.internalService.CreateImageFromShare(newImage, newLabels, originID)
 	if err != nil {
+		h.releaseSharedImageQuotaAsync(req.Header, header, newImage, logger)
 		if localerrors.IsUniqueConstraintViolation(err) {
+			logger.Warnf("shared image creation hit unique constraint: %v", err)
 			return nil, localerrors.NewRPCError(
 				codes.ImageAlreadyExists,
 				"image already exists in the target",
 			)
 		}
+		logger.Errorf("failed to create shared image record: %v", err)
 		return nil, localerrors.NewRPCError(
 			codes.ImageOperationFailed,
 			fmt.Sprintf("failed to create shared image: %v", err),
@@ -367,7 +465,7 @@ func (h *Service) ShareImage(
 	}
 
 	// MQ 通知 imageworker 复制镜像内容
-	h.sendShareMessage(ctx, originImage, newImage, originID, operationID, header.traceID)
+	h.enqueueShareMessage(header, originImage, newImage, originID, operationID, header.traceID)
 
 	return &proto.ShareImageResponse{Id: image.ID.String()}, nil
 }
@@ -392,13 +490,15 @@ func (h *Service) GetImage(
 	ctx context.Context,
 	req *proto.GetImageRequest,
 ) (*proto.GetImageResponse, error) {
+	logger := trace.GetLogger(ctx)
 	if err := types.ValidateHeader(req.Header, true, false, false, false); err != nil {
+		logger.Errorf("invalid header for get image: %v", err)
 		return nil, err
 	}
 	imageID := types.MustParseUUID(req.Id)
 
 	ctx, header := h.prepareContext(ctx, req.Header)
-	logger := trace.GetLogger(ctx)
+	logger = trace.GetLogger(ctx)
 	infoWithTrace(
 		ctx,
 		logger,
@@ -427,7 +527,9 @@ func (h *Service) GetImage(
 	}
 
 	imageOwnerTypeStr := utils.ToProtoOwnerType(image.OwnerType)
-	if imageOwnerTypeStr != utils.ToProtoOwnerType(types.OwnerTypePlatform) { // 平台镜像（包括内置镜像及平台共享镜像）无需鉴权
+	if imageOwnerTypeStr != utils.ToProtoOwnerType(
+		types.OwnerTypePlatform,
+	) { // 平台镜像（包括内置镜像及平台共享镜像）无需鉴权
 		err := h.ensureVisibility(ctx, image, header.userID, inManagementMode)
 		if err != nil {
 			logger.Errorf("failed to ensure visibility: %v", err)
@@ -474,14 +576,7 @@ func (h *Service) ListImages(
 	filter := buildImageFilterFromRequest(req)
 
 	inManagementMode := isManagementMode(req.Header)
-
-	mode := req.Mode
-	if mode == "" {
-		mode = "user" // 默认为用户模式
-		if inManagementMode {
-			mode = "admin" // 如果Header中指定了InManagementMode=true，则为管理员模式
-		}
-	}
+	mode := h.resolveListMode(req, inManagementMode)
 
 	infoWithTrace(
 		ctx,
@@ -493,17 +588,13 @@ func (h *Service) ListImages(
 		"page_size", limit,
 	)
 
-	var orgUnitIDNameMap map[string]string
-	if h.iamClient != nil {
-		var fetchErr error
-		orgUnitIDNameMap, fetchErr = h.iamClient.GetOrgUnitIDNameMap(header.userID, inManagementMode)
-		if fetchErr != nil {
-			logger.Errorf("failed to fetch accessible org units: %v", fetchErr)
-			return nil, localerrors.NewRPCError(
-				codes.GetImageListFailed,
-				fmt.Sprintf("failed to fetch accessible org units: %v", fetchErr),
-			)
-		}
+	orgUnitIDNameMap, fetchErr := h.fetchOrgUnitNameMap(logger, header.userID, inManagementMode)
+	if fetchErr != nil {
+		logger.Errorf("failed to fetch org unit name map: %v", fetchErr)
+		return nil, localerrors.NewRPCError(
+			codes.GetImageListFailed,
+			fetchErr.Error(),
+		)
 	}
 
 	if err := h.applyListModeFilters(
@@ -527,10 +618,6 @@ func (h *Service) ListImages(
 		return nil, localerrors.NewRPCError(codes.GetImageListFailed, err.Error())
 	}
 
-	if orgUnitIDNameMap == nil {
-		orgUnitIDNameMap = map[string]string{}
-	}
-
 	userDisplayNameMap, nameErr := h.fetchUserDisplayNames(images)
 	if nameErr != nil {
 		logger.Errorf("failed to fetch user names: %v", nameErr)
@@ -540,62 +627,11 @@ func (h *Service) ListImages(
 		)
 	}
 
-	// 组装响应
-	pbImages := make([]*proto.Img, 0, len(images))
-	for _, img := range images {
-		labels, _ := h.internalService.GetLabelsForImage(img.ID)
-		pbImg := &proto.Img{
-			Id:               img.ID.String(),
-			Name:             img.Name,
-			Tag:              img.Tag,
-			Type:             utils.ToProtoImageType(img.Type),
-			Size:             img.Size,
-			UsedFor:          utils.ToProtoUsedFor(img.UsedFor),
-			Status:           utils.ToProtoStatus(img.Status),
-			Labels:           make([]*proto.ImageLabel, 0, len(labels)),
-			CreatorName:      "",
-			CreatorId:        img.CreatorID,
-			OwnerId:          img.OwnerID,
-			OwnerName:        "",
-			OwnerType:        utils.ToProtoOwnerType(img.OwnerType),
-			ClusterId:        "",
-			ProjectId:        "",
-			ProjectName:      "",
-			OrganizationId:   "",
-			OrganizationName: "",
-			SourceType:       utils.ToProtoSourceType(img.SourceType),
-			CreatedAt:        img.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
-			UpdatedAt:        img.UpdatedAt.Format("2006-01-02T15:04:05Z07:00"),
-			DeletedAt:        "",
-		}
-
-		if img.ProjectID != nil && !img.ProjectID.IsEmpty() {
-			projectIDStr := img.ProjectID.String()
-			pbImg.ProjectId = projectIDStr
-			if name, ok := orgUnitIDNameMap[projectIDStr]; ok {
-				pbImg.ProjectName = name
-			}
-		}
-		if img.OrganizationID != nil && !img.OrganizationID.IsEmpty() {
-			organizationIDStr := img.OrganizationID.String()
-			pbImg.OrganizationId = organizationIDStr
-			if name, ok := orgUnitIDNameMap[organizationIDStr]; ok {
-				pbImg.OrganizationName = name
-			}
-		}
-		populateOwnerName(pbImg, img, orgUnitIDNameMap, userDisplayNameMap)
-		if name, ok := userDisplayNameMap[img.CreatorID]; ok {
-			pbImg.CreatorName = name
-		}
-
-		for _, label := range labels {
-			pbImg.Labels = append(pbImg.Labels, &proto.ImageLabel{
-				Key:   label.Key,
-				Value: label.Value,
-			})
-		}
-		pbImages = append(pbImages, pbImg)
+	if orgUnitIDNameMap == nil {
+		orgUnitIDNameMap = map[string]string{}
 	}
+
+	pbImages := h.buildProtoImages(images, orgUnitIDNameMap, userDisplayNameMap)
 
 	return &proto.ListImagesResponse{
 		Paging: &pbcommon.PagingInfo{
@@ -640,6 +676,7 @@ func (h *Service) GetStatistics(
 
 	// 参数校验
 	if err := validateGetStatisticsRequest(req); err != nil {
+		logger.Errorf("invalid get statistics request: %v", err)
 		return nil, err
 	}
 
@@ -648,7 +685,11 @@ func (h *Service) GetStatistics(
 
 	ownerIDs := newOwnerIDSet(header.userID)
 
-	orgUnitIDNameMap, err := h.fetchAccessibleOrgUnits(req.TargetType, header.userID, inManagementMode)
+	orgUnitIDNameMap, err := h.fetchAccessibleOrgUnits(
+		req.TargetType,
+		header.userID,
+		inManagementMode,
+	)
 	if err != nil {
 		logger.Errorf("failed to fetch accessible org units: %v", err)
 		return nil, err
@@ -732,91 +773,16 @@ func (h *Service) UpdateImageMetadata(
 	logger.Info("successfully retrieved image info for update")
 
 	if image.Type == models.Stock { // 平台内置镜像不能被更新
+		logger.Warnf("metadata update denied for stock image %s", imageID.String())
 		return nil, localerrors.NewRPCError(codes.ImagePermissionDenied, "permission denied")
 	}
 
-	// 鉴权
-	switch image.OwnerType {
-	case types.OwnerTypeUser:
-		// 普通用户只能更新自己创建的镜像
-		if oID, err := strconv.ParseInt(image.OwnerID, 10, 64); err != nil || oID != header.userID {
-			return nil, localerrors.NewRPCError(codes.ImagePermissionDenied, "permission denied")
-		}
-	case types.OwnerTypeProject:
-		// 项目镜像需要检查用户是否有修改项目范围共享镜像元数据的权限
-		projectID := types.MustParseUUID(image.OwnerID)
-		if h.iamClient == nil {
-			return nil, localerrors.NewRPCError(codes.ImagePermissionDenied, "permission denied")
-		}
-		ok, err := h.iamClient.CanModifySharedImageMeta(
-			header.userID,
-			projectID,
-			utils.ToProtoOwnerType(types.OwnerTypeProject),
-			inManagementMode,
-			true,
-		)
-		if err != nil || !ok {
-			logger.Errorf(
-				"user %d cannot modify shared image meta in project %s: %v",
-				header.userID,
-				projectID,
-				err,
-			)
-			return nil, localerrors.NewRPCError(codes.ImagePermissionDenied, "permission denied")
-		}
-	case types.OwnerTypeOrganization:
-		// 组织镜像需要检查用户是否有修改组织范围共享镜像元数据的权限
-		orgID := types.MustParseUUID(image.OwnerID)
-		if h.iamClient == nil {
-			return nil, localerrors.NewRPCError(codes.ImagePermissionDenied, "permission denied")
-		}
-		ok, err := h.iamClient.CanModifySharedImageMeta(
-			header.userID,
-			orgID,
-			utils.ToProtoOwnerType(types.OwnerTypeOrganization),
-			inManagementMode,
-			true,
-		)
-		if err != nil || !ok {
-			logger.Errorf(
-				"user %d cannot modify shared image meta in organization %s: %v",
-				header.userID,
-				orgID,
-				err,
-			)
-			return nil, localerrors.NewRPCError(codes.ImagePermissionDenied, "permission denied")
-		}
-	default:
-		// 平台镜像需要平台范围的修改权限
-		platformID := api.GetPlatformID()
-		if h.iamClient == nil {
-			return nil, localerrors.NewRPCError(codes.ImagePermissionDenied, "permission denied")
-		}
-		ok, err := h.iamClient.CanModifySharedImageMeta(
-			header.userID,
-			platformID,
-			utils.ToProtoOwnerType(types.OwnerTypePlatform),
-			inManagementMode,
-			true,
-		)
-		if err != nil || !ok {
-			logger.Errorf(
-				"user %d cannot modify shared image meta in platform %s: %v",
-				header.userID,
-				platformID,
-				err,
-			)
-			return nil, localerrors.NewRPCError(codes.ImagePermissionDenied, "permission denied")
-		}
+	if err := h.ensureMetadataUpdatePermission(image, header, inManagementMode, logger); err != nil {
+		logger.Errorf("failed to ensure metadata update permission: %v", err)
+		return nil, err
 	}
 
-	labels := make([]*models.ImageLabel, 0, len(req.Labels))
-	for _, pbLabel := range req.Labels {
-		labels = append(labels, &models.ImageLabel{
-			Key:   pbLabel.Key,
-			Value: pbLabel.Value,
-		})
-	}
+	labels := buildImageLabels(req.Labels)
 
 	if err := h.internalService.UpdateImageMetadata(imageID, req.Description, labels); err != nil {
 		logger.Errorf("failed to update image metadata: %v", err)
@@ -887,6 +853,7 @@ func (h *Service) DeleteImage(
 	inManagementMode := isManagementMode(req.Header)
 
 	if err := h.ensureDeletePermission(ctx, header.userID, image, inManagementMode); err != nil {
+		logger.Errorf("failed to ensure delete permission: %v", err)
 		return nil, err
 	}
 
@@ -899,18 +866,16 @@ func (h *Service) DeleteImage(
 
 	// 发送消息队列通知，通知镜像删除操作已发起
 	internalFqin := utils.GenerateFQIN(image.Type, image.Fqin, &config.GetConfig().Image)
-	deleteMsg := utils.ImageDeleteMessage{
+	deleteMsg := &utils.ImageDeleteMessage{
 		ImageID:       req.Id,
 		OperationID:   operationID,
 		InternalFQIN:  internalFqin,
 		OperationType: "delete",
 		TraceID:       header.traceID,
 	}
-	message, _ := json.Marshal(deleteMsg)
-	err = utils.SendMessage(h.mqClient, message)
-	if err != nil {
-		logger.Errorf("failed to send delete message to mq: %v", err)
-	}
+	h.enqueueDeleteMessage(header.userID, deleteMsg)
+
+	h.refundQuotaAfterImageDeletion(req.Header, header, image, logger)
 
 	logger.Infof(
 		"successfully initiated delete operation for image ID: %s, operation ID: %s",
@@ -944,13 +909,15 @@ func (h *Service) GetImageFQIN(
 ) (*proto.GetImageFQINResponse, error) {
 	// TODO: senwang 验证是否 Service Token，依赖拦截器实现
 
+	logger := trace.GetLogger(ctx)
 	if err := types.ValidateHeader(req.Header, true, false, false, false); err != nil {
+		logger.Errorf("invalid header for get image FQIN: %v", err)
 		return nil, err
 	}
 
 	imageID := types.MustParseUUID(req.Id)
 	ctx, header := h.prepareContext(ctx, req.Header)
-	logger := trace.GetLogger(ctx)
+	logger = trace.GetLogger(ctx)
 	infoWithTrace(
 		ctx,
 		logger,
@@ -1062,6 +1029,7 @@ func (h *Service) CleanupImages(
 	// TODO: senwang 验证是否 Service Token，依赖拦截器实现
 	// TODO: Quota归还
 	if req.Header == nil {
+		trace.GetLogger(ctx).Error("cleanup images request missing header")
 		return nil, localerrors.NewRPCError(codes.InvalidArguments, "header is required")
 	}
 	types.FillHeader(req.Header)
@@ -1069,6 +1037,7 @@ func (h *Service) CleanupImages(
 	ctx, header := h.prepareContext(ctx, req.Header)
 	logger := trace.GetLogger(ctx)
 	if header.userID <= 0 {
+		logger.Errorf("cleanup images request rejected due to invalid user id: %d", header.userID)
 		return nil, localerrors.NewRPCError(codes.ImagePermissionDenied, "permission denied")
 	}
 	traceID := header.traceID
@@ -1092,62 +1061,7 @@ func (h *Service) CleanupImages(
 	isRemoveMember := req.IsRemoveMember
 	userID := req.UserId
 
-	var imagesToDelete []*models.Image
-	var err error
-
-	switch scopeType {
-	case pbcommon.ScopeType_SCOPE_PLATFORM:
-		if isRemoveMember {
-			// 平台下仅删除 owner_type=user, owner_id=userID 的镜像
-			imagesToDelete, err = h.internalService.ListImagesByOwner(
-				"user",
-				strconv.FormatInt(userID, 10),
-				"platform",
-				scopeID,
-			)
-		} else {
-			// 删除 type=custom, owner_type=platform 的所有镜像
-			imagesToDelete, err = h.internalService.ListPlatformCustomImages()
-		}
-	case pbcommon.ScopeType_SCOPE_ORGANIZATION:
-		if isRemoveMember {
-			// 组织下仅删除 owner_type=user, owner_id=userID, organization_id=scopeID 的镜像
-			imagesToDelete, err = h.internalService.ListImagesByOwner(
-				"user",
-				strconv.FormatInt(userID, 10),
-				"organization",
-				scopeID,
-			)
-		} else {
-			// 删除 owner_id=scopeID, owner_type=organization 的所有镜像
-			imagesToDelete, err = h.internalService.ListImagesByOwner(
-				"organization",
-				scopeID,
-				"organization",
-				scopeID,
-			)
-		}
-	case pbcommon.ScopeType_SCOPE_PROJECT:
-		if isRemoveMember {
-			// 项目下仅删除 owner_type=user, owner_id=userID, project_id=scopeID 的镜像
-			imagesToDelete, err = h.internalService.ListImagesByOwner(
-				"user",
-				strconv.FormatInt(userID, 10),
-				"project",
-				scopeID,
-			)
-		} else {
-			// 删除 owner_id=scopeID, owner_type=project 的所有镜像
-			imagesToDelete, err = h.internalService.ListImagesByOwner(
-				"project",
-				scopeID,
-				"project",
-				scopeID,
-			)
-		}
-	default:
-		return nil, localerrors.NewRPCError(codes.InvalidArguments, "unsupported scope type")
-	}
+	imagesToDelete, err := h.listImagesForCleanup(scopeType, scopeID, userID, isRemoveMember)
 	if err != nil {
 		logger.Errorf("failed to list images for cleanup: %v", err)
 		return nil, localerrors.NewRPCError(
@@ -1156,107 +1070,932 @@ func (h *Service) CleanupImages(
 		)
 	}
 
-	// 删除数据库中的镜像
 	for _, img := range imagesToDelete {
-		if img == nil {
-			continue
-		}
-		internalFqin := utils.GenerateFQIN(img.Type, img.Fqin, &config.GetConfig().Image)
-		operationID, code, delErr := h.internalService.DeleteImage(img.ID, true)
-		if delErr != nil {
-			logger.Errorf("failed to delete image with image ID: %s, error: %v", img.ID, delErr)
-			return nil, localerrors.NewRPCError(code,
-				fmt.Sprintf("failed to delete image with image ID: %s, error: %v", img.ID, delErr))
-		}
-		// 发送 MQ 通知 imageworker
-		// 发送消息队列通知，通知镜像删除操作已发起
-		deleteMsg := utils.ImageDeleteMessage{
-			ImageID:       img.ID.String(),
-			OperationID:   operationID,
-			InternalFQIN:  internalFqin,
-			OperationType: "delete",
-			TraceID:       traceID,
-		}
-		message, _ := json.Marshal(deleteMsg)
-		err = utils.SendMessage(h.mqClient, message)
-		if err != nil {
-			logger.Errorf("failed to send delete message to mq: %v", err)
+		if err := h.deleteImageAndNotify(ctx, img, traceID); err != nil {
+			logger.Errorf("failed to delete image during cleanup: %v", err)
+			return nil, err
 		}
 	}
 
 	return &pbcommon.SuccessResponse{}, nil
 }
 
-// AttachToServer 将 ImageService 注册到指定的 gRPC 服务器
-// 该方法在服务启动时被调用以暴露 RPC 接口
-//
-// 参数:
-// - server: gRPC Server 实例，用于注册服务实现
-//
-// 返回值:
-// - 无
-//
-// 处理流程:
-// 1. 调用 protobuf 生成的注册方法
-// 2. 将当前 Service 绑定到传入的 server
-func (h *Service) AttachToServer(server *grpc.Server) {
-	proto.RegisterImageServiceServer(server, h)
-}
-
-// CollectMetrics 返回服务暴露的 Prometheus 指标集合
-// 当前未注册额外指标，保留接口兼容平台框架
-//
-// 参数:
-// - 无
-//
-// 返回值:
-// - []prometheus.Collector: 指标采集器切片
-//
-// 处理流程:
-// 1. 返回预定义的指标集合（当前为空）
-func (h *Service) CollectMetrics() []prometheus.Collector {
-	return []prometheus.Collector{}
-}
-
-// ServiceName 返回服务在平台中的注册名
-//
-// 参数:
-// - 无
-//
-// 返回值:
-// - string: Service 名称
-//
-// 处理流程:
-// 1. 返回常量字符串 "ImageService"
-func (h *Service) ServiceName() string {
-	return "ImageService"
-}
-
-// GetServiceHandlerRegisterFn 返回 grpc-gateway 的注册函数
-// 供 HTTP Gateway 在初始化时将 RPC 服务映射到 HTTP 路由
-//
-// 参数:
-// - 无
-//
-// 返回值:
-// - server.ServiceHandlerRegisterFn: gateway 注册函数
-//
-// 处理流程:
-// 1. 返回由 protobuf 生成的 RegisterImageServiceHandler
-func (h *Service) GetServiceHandlerRegisterFn() server.ServiceHandlerRegisterFn {
-	return proto.RegisterImageServiceHandler
-}
-
 // ==== 工具函数 ====
 
-func infoWithTrace(ctx context.Context, logger *zap.SugaredLogger, msg string, keyValues ...interface{}) {
+// prepareSourceImage 校验导入来源并查询镜像大小
+// 仅支持 import 来源并依赖 Registry 客户端
+//
+// 参数:
+// - req: CreateImage 请求体
+// - logger: 请求日志记录器
+//
+// 返回值:
+// - imageSize: 源镜像的字节大小
+// - err: 校验或查询失败时返回的错误
+//
+// 处理流程:
+// 1. 校验来源类型并检查来源 FQIN
+// 2. 确认 registry 客户端可用后查询镜像大小
+// 3. 返回镜像大小或对应错误
+func (h *Service) prepareSourceImage(
+	req *proto.CreateImageRequest,
+	logger *zap.SugaredLogger,
+) (int64, error) {
+	if req.SourceType != "import" {
+		logger.Errorf("invalid source type: %s", req.SourceType)
+		return 0, localerrors.NewRPCError(
+			codes.InvalidArguments,
+			"only import source type is supported currently",
+		)
+	}
+
+	sourceFQIN := strings.TrimSpace(req.GetFrom())
+	if sourceFQIN == "" {
+		logger.Error("source image FQIN is required for import")
+		return 0, localerrors.NewRPCError(codes.InvalidArguments, "source image FQIN is required")
+	}
+
+	if h.registryClient == nil {
+		logger.Error("registry client is not initialized")
+		return 0, localerrors.NewRPCError(
+			codes.ImageOperationFailed,
+			"registry client is not initialized",
+		)
+	}
+
+	imageSize, err := h.registryClient.GetImageSize(sourceFQIN)
+	if err != nil {
+		logger.Errorf("failed to get image size for %s: %v", sourceFQIN, err)
+		return 0, localerrors.NewRPCError(
+			codes.ImageOperationFailed,
+			fmt.Sprintf("failed to get image size: %v", err),
+		)
+	}
+	if imageSize < 0 {
+		logger.Errorf("registry returned negative image size for %s: %d", sourceFQIN, imageSize)
+		return 0, localerrors.NewRPCError(
+			codes.ImageOperationFailed,
+			"invalid image size returned by registry",
+		)
+	}
+
+	return imageSize, nil
+}
+
+// reserveImageQuota 上报镜像用量并校验存储配额
+// 调用配额服务避免超额创建
+//
+// 参数:
+// - ctx: 请求上下文
+// - req: CreateImage 请求体
+// - header: 请求头快照，包含用户与项目
+// - imageID: 待创建镜像 ID
+// - imageSize: 镜像大小（字节）
+// - logger: 日志记录器
+//
+// 返回值:
+// - err: 配额不足或上报失败时返回错误
+//
+// 处理流程:
+// 1. 组装存储配额上报请求
+// 2. 调用配额服务执行配额校验
+// 3. 分析返回结果并决定是否通过
+func (h *Service) reserveImageQuota(
+	ctx context.Context,
+	req *proto.CreateImageRequest,
+	header headerSnapshot,
+	imageID types.UUID,
+	imageSize int64,
+	logger *zap.SugaredLogger,
+) error {
+	if h.quotaClient == nil {
+		logger.Error("quota client is not initialized")
+		return localerrors.NewRPCError(
+			codes.ImageOperationFailed,
+			"quota client is not initialized",
+		)
+	}
+
+	quotaReq := &qmpb.StorageQuotaUsageRequest{
+		Header: req.Header,
+		StorageQuotaUsageList: []*pbcommon.StorageQuotaUsage{
+			{
+				EntityOrUserInfo: &pbcommon.StorageQuotaUsage_UserInfo{
+					UserInfo: &pbcommon.UserStorageInfo{
+						UserId:    header.userID,
+						ProjectId: header.projectID.String(),
+					},
+				},
+				AssetType:  "image",
+				AssetId:    imageID.String(),
+				UsageBytes: imageSize,
+				Enforce:    false,
+				Precheck:   false,
+			},
+		},
+	}
+
+	quotaResp, err := h.quotaClient.PutStorageQuotaUsage(ctx, quotaReq)
+	if err != nil {
+		logger.Errorf("failed to update storage quota usage: %v", err)
+		return localerrors.NewRPCError(
+			codes.ImageOperationFailed,
+			fmt.Sprintf("failed to update storage quota usage: %v", err),
+		)
+	}
+
+	items := quotaResp.GetItems()
+	if len(items) == 0 {
+		logger.Error("quota manager returned empty result for storage quota usage")
+		return localerrors.NewRPCError(
+			codes.ImageOperationFailed,
+			"quota manager returned empty response",
+		)
+	}
+	if result := items[0]; !result.GetPass() {
+		message := result.GetMessage()
+		if message == "" {
+			message = "storage quota usage rejected"
+		}
+		logger.Errorf("storage quota usage rejected: %s", message)
+		return localerrors.NewRPCError(codes.QuotaNotEnough, message)
+	}
+
+	return nil
+}
+
+// reserveSharedImageQuota 更新共享镜像目标范围的存储配额使用
+// 仅支持项目、组织或平台范围的镜像分享
+//
+// 参数:
+// - ctx: 请求上下文
+// - reqHeader: gRPC 请求头，用于复制链路上下文
+// - image: 目标共享镜像实体
+// - logger: 日志记录器
+//
+// 返回值:
+// - error: 配额扣减失败或请求参数非法时返回错误
+//
+// 处理流程:
+// 1. 校验输入参数与Quota客户端
+// 2. 解析目标配额实体并构造配额请求
+// 3. 调用配额服务扣减存储使用量
+// 4. 校验返回结果并处理配额不足场景
+func (h *Service) reserveSharedImageQuota(
+	ctx context.Context,
+	reqHeader *pbcommon.Header,
+	image *models.Image,
+	logger *zap.SugaredLogger,
+) error {
+	entityID, ownerType, err := resolveSharedQuotaEntity(image)
+	if err != nil {
+		logger.Errorf(
+			"failed to resolve quota entity for shared image %s: %v",
+			image.ID.String(),
+			err,
+		)
+		return err
+	}
+
+	usage := &pbcommon.StorageQuotaUsage{
+		EntityOrUserInfo: &pbcommon.StorageQuotaUsage_EntityId{EntityId: entityID},
+		AssetType:        "image",
+		AssetId:          image.ID.String(),
+		UsageBytes:       image.Size,
+		Enforce:          false,
+		Precheck:         false,
+	}
+
+	quotaReq := &qmpb.StorageQuotaUsageRequest{
+		Header:                reqHeader,
+		StorageQuotaUsageList: []*pbcommon.StorageQuotaUsage{usage},
+	}
+
+	quotaResp, callErr := h.quotaClient.PutStorageQuotaUsage(ctx, quotaReq)
+	if callErr != nil {
+		logger.Errorf(
+			"failed to update storage quota usage for shared image %s (%s %s): %v",
+			image.ID.String(),
+			utils.ToProtoOwnerType(ownerType),
+			entityID,
+			callErr,
+		)
+		return localerrors.NewRPCError(
+			codes.ImageOperationFailed,
+			fmt.Sprintf("failed to update storage quota usage: %v", callErr),
+		)
+	}
+
+	items := quotaResp.GetItems()
+	if len(items) == 0 {
+		logger.Errorf(
+			"quota manager returned empty response for shared image %s",
+			image.ID.String(),
+		)
+		return localerrors.NewRPCError(
+			codes.ImageOperationFailed,
+			"quota manager returned empty response",
+		)
+	}
+	if result := items[0]; !result.GetPass() {
+		message := result.GetMessage()
+		if message == "" {
+			message = "storage quota usage rejected"
+		}
+		logger.Errorf(
+			"storage quota usage rejected for shared image %s (%s %s): %s",
+			image.ID.String(),
+			utils.ToProtoOwnerType(ownerType),
+			entityID,
+			message,
+		)
+		return localerrors.NewRPCError(codes.QuotaNotEnough, message)
+	}
+
+	return nil
+}
+
+// releaseImageQuotaAsync 负责异步归还镜像配额
+// 通过 retryhandler 重试机制确保调用配额服务可靠执行
+//
+// 参数:
+// - reqHeader: 原始请求头，用于复制链路上下文
+// - header: 解析后的请求头快照，包含用户与项目信息
+// - imageID: 需要归还配额的镜像 ID
+// - logger: 日志记录器，用于输出关键日志
+//
+// 处理流程:
+// 1. 校验配额客户端和请求上下文是否完整
+// 2. 克隆并补充请求头，构造归还配额请求体
+// 3. 生成唯一重试键并提交到 retryhandler 调度
+// 4. 重试任务调用配额服务归还配额，失败时记录日志并自动重试
+func (h *Service) releaseImageQuotaAsync(
+	reqHeader *pbcommon.Header,
+	header headerSnapshot,
+	imageID types.UUID,
+	logger *zap.SugaredLogger,
+) {
+	if h.quotaClient == nil {
+		logger.Warnf(
+			"skip releasing storage quota for image %s: quota client is uninitialized",
+			imageID.String(),
+		)
+		return
+	}
+	if reqHeader == nil {
+		logger.Warnf(
+			"skip releasing storage quota for image %s: request header is nil",
+			imageID.String(),
+		)
+		return
+	}
+	if header.userID == 0 || header.projectID.IsEmpty() {
+		logger.Warnf(
+			"skip releasing storage quota for image %s: incomplete header context",
+			imageID.String(),
+		)
+		return
+	}
+
+	releaseHeader, ok := pbproto.Clone(reqHeader).(*pbcommon.Header)
+	if !ok {
+		logger.Warnf(
+			"skip releasing storage quota for image %s: failed to clone header",
+			imageID.String(),
+		)
+		return
+	}
+	types.FillHeader(releaseHeader)
+
+	releaseReq := &qmpb.StorageQuotaUsageRequest{
+		Header: releaseHeader,
+		StorageQuotaUsageList: []*pbcommon.StorageQuotaUsage{
+			{
+				EntityOrUserInfo: &pbcommon.StorageQuotaUsage_UserInfo{
+					UserInfo: &pbcommon.UserStorageInfo{
+						UserId:    header.userID,
+						ProjectId: header.projectID.String(),
+					},
+				},
+				AssetType:  "image",
+				AssetId:    imageID.String(),
+				UsageBytes: 0,
+				Enforce:    true,
+				Precheck:   false,
+			},
+		},
+	}
+
+	retryKey := fmt.Sprintf("image-quota-release-%s", imageID.String())
+
+	retryhandler.AddReq(retryhandler.Apply(func() error {
+		releaseCtx := trace.SetTraceInfo(context.Background(), header.traceID, header.userID)
+		_, err := h.quotaClient.PutStorageQuotaUsage(releaseCtx, releaseReq)
+		if err != nil {
+			trace.GetLogger(releaseCtx).Errorf(
+				"failed to release storage quota for image %s: %v",
+				imageID.String(),
+				err,
+			)
+		}
+		return err
+	},
+		retryhandler.Attempts(3),
+		retryhandler.Type(retryhandler.StorageRetryType),
+		retryhandler.Key(retryKey),
+	))
+}
+
+// releaseSharedImageQuotaAsync 异步归还共享镜像配额
+// 当分享流程失败时触发归还，避免占用目标范围的配额
+//
+// 参数:
+// - reqHeader: 请求头，用于传递链路上下文
+// - header: 请求头快照，用于回填追踪信息
+// - image: 待归还配额的镜像实体
+// - logger: 日志记录器
+//
+// 返回值:
+// - 无
+//
+// 处理流程:
+// 1. 校验输入参数并解析目标配额实体
+// 2. 克隆请求头并构建归还配额请求
+// 3. 通过重试器异步调用配额服务释放使用量
+func (h *Service) releaseSharedImageQuotaAsync(
+	reqHeader *pbcommon.Header,
+	header headerSnapshot,
+	image *models.Image,
+	logger *zap.SugaredLogger,
+) {
+	entityID, ownerType, err := resolveSharedQuotaEntity(image)
+	if err != nil {
+		logger.Warnf(
+			"skip releasing shared image quota for image %s: %v",
+			image.ID.String(),
+			err,
+		)
+		return
+	}
+
+	releaseHeader, ok := pbproto.Clone(reqHeader).(*pbcommon.Header)
+	if !ok {
+		logger.Warnf(
+			"skip releasing shared image quota for image %s: failed to clone header",
+			image.ID.String(),
+		)
+		return
+	}
+	types.FillHeader(releaseHeader)
+
+	releaseReq := &qmpb.StorageQuotaUsageRequest{
+		Header: releaseHeader,
+		StorageQuotaUsageList: []*pbcommon.StorageQuotaUsage{
+			{
+				EntityOrUserInfo: &pbcommon.StorageQuotaUsage_EntityId{EntityId: entityID},
+				AssetType:        "image",
+				AssetId:          image.ID.String(),
+				UsageBytes:       0,
+				Enforce:          true,
+				Precheck:         false,
+			},
+		},
+	}
+
+	retryKey := fmt.Sprintf("image-share-quota-release-%s", image.ID.String())
+
+	retryhandler.AddReq(retryhandler.Apply(func() error {
+		releaseCtx := trace.SetTraceInfo(context.Background(), header.traceID, header.userID)
+		_, callErr := h.quotaClient.PutStorageQuotaUsage(releaseCtx, releaseReq)
+		if callErr != nil {
+			trace.GetLogger(releaseCtx).Errorf(
+				"failed to release shared image quota for image %s (%s %s): %v",
+				image.ID.String(),
+				utils.ToProtoOwnerType(ownerType),
+				entityID,
+				callErr,
+			)
+		}
+		return callErr
+	},
+		retryhandler.Attempts(3),
+		retryhandler.Type(retryhandler.StorageRetryType),
+		retryhandler.Key(retryKey),
+	))
+}
+
+// refundQuotaAfterImageDeletion 归还镜像删除后的存储配额
+// 根据镜像归属类型选择用户或共享范围归还配额
+//
+// 参数:
+// - reqHeader: 请求头，用于构造配额请求
+// - requestHeader: 请求头快照，提供追踪信息
+// - image: 待归还配额的镜像实体
+// - logger: 日志记录器
+//
+// 返回值:
+// - 无
+//
+// 处理流程:
+// 1. 判空并根据 ownerType 分派处理逻辑
+// 2. 用户镜像构造所有者上下文归还用户配额
+// 3. 共享镜像调用共享配额归还逻辑
+// 4. 缺失信息或解析失败时记录警告并跳过
+func (h *Service) refundQuotaAfterImageDeletion(
+	reqHeader *pbcommon.Header,
+	requestHeader headerSnapshot,
+	image *models.Image,
+	logger *zap.SugaredLogger,
+) {
+	switch image.OwnerType {
+	case types.OwnerTypeUser:
+		ownerID, err := strconv.ParseInt(image.OwnerID, 10, 64)
+		if err != nil || ownerID <= 0 {
+			logger.Warnf(
+				"skip releasing user image quota for image %s: invalid owner id %s",
+				image.ID.String(),
+				image.OwnerID,
+			)
+			return
+		}
+		if image.ProjectID == nil || image.ProjectID.IsEmpty() {
+			logger.Warnf(
+				"skip releasing user image quota for image %s: empty project id",
+				image.ID.String(),
+			)
+			return
+		}
+		orgID := types.UUID{}
+		if image.OrganizationID != nil {
+			orgID = *image.OrganizationID
+		}
+		ownerHeader := headerSnapshot{
+			userID:         ownerID,
+			organizationID: orgID,
+			projectID:      *image.ProjectID,
+			traceID:        requestHeader.traceID,
+		}
+		h.releaseImageQuotaAsync(reqHeader, ownerHeader, image.ID, logger)
+	case types.OwnerTypeProject, types.OwnerTypeOrganization, types.OwnerTypePlatform:
+		h.releaseSharedImageQuotaAsync(reqHeader, requestHeader, image, logger)
+	}
+}
+
+// enqueueDeleteMessage 负责异步重试镜像删除消息的投递
+// 确保删除通知在 MQ 不可用时能够自动重试
+//
+// 参数:
+// - ctx: 请求上下文
+// - userID: 用于链路追踪的用户 ID
+// - msg: 删除消息载荷
+func (h *Service) enqueueDeleteMessage(
+	userID int64,
+	msg *utils.ImageDeleteMessage,
+) {
+	if msg == nil {
+		return
+	}
+	if msg.TraceID == "" {
+		msg.TraceID = types.NewUUID().String()
+	}
+	traceID := msg.TraceID
+
+	retryKey := fmt.Sprintf("image-delete-%s", msg.ImageID)
+	if msg.ImageID == "" {
+		retryKey = fmt.Sprintf("image-delete-op-%s", msg.OperationID)
+	}
+
+	retryhandler.AddReq(retryhandler.Apply(func() error {
+		retryCtx := trace.SetTraceInfo(context.Background(), traceID, userID)
+		err := h.publishDeleteMessage(retryCtx, msg)
+		if err != nil {
+			trace.GetLogger(retryCtx).Errorf(
+				"failed to publish delete message for image %s: %v",
+				msg.ImageID,
+				err,
+			)
+		}
+		return err
+	},
+		retryhandler.Attempts(0),
+		retryhandler.Type(retryhandler.ImageMQRetryType),
+		retryhandler.Key(retryKey),
+	))
+}
+
+// enqueueShareMessage 负责异步重试镜像分享消息的投递
+// 确保分享通知在 MQ 不可用时能够自动重试
+//
+// 参数:
+// - ctx: 请求上下文
+// - header: 请求头快照，包含触发用户信息
+// - originImage: 源镜像实体
+// - newImage: 新镜像实体
+// - originID: 源镜像 ID
+// - operationID: 分享操作 ID
+// - traceID: 链路追踪 ID
+func (h *Service) enqueueShareMessage(
+	header headerSnapshot,
+	originImage *models.Image,
+	newImage *models.Image,
+	originID types.UUID,
+	operationID string,
+	traceID string,
+) {
+	if newImage == nil {
+		return
+	}
+	shareTraceID := traceID
+	if shareTraceID == "" {
+		shareTraceID = types.NewUUID().String()
+	}
+	userID := header.userID
+
+	retryKey := fmt.Sprintf("image-share-%s", newImage.ID.String())
+	if newImage.ID.IsEmpty() {
+		retryKey = fmt.Sprintf("image-share-op-%s", operationID)
+	}
+
+	retryhandler.AddReq(retryhandler.Apply(func() error {
+		retryCtx := trace.SetTraceInfo(context.Background(), shareTraceID, userID)
+		err := h.publishShareMessage(
+			retryCtx,
+			originImage,
+			newImage,
+			originID,
+			operationID,
+			shareTraceID,
+		)
+		if err != nil {
+			trace.GetLogger(retryCtx).Errorf(
+				"failed to publish share message for new image %s: %v",
+				newImage.ID.String(),
+				err,
+			)
+		}
+		return err
+	},
+		retryhandler.Attempts(0),
+		retryhandler.Type(retryhandler.ImageMQRetryType),
+		retryhandler.Key(retryKey),
+	))
+}
+
+// ensureImageNotExists 验证仓库名是否已存在
+// 防止重复创建导致唯一约束冲突
+//
+// 参数:
+// - repoName: 待校验的镜像仓库名
+//
+// 返回值:
+// - err: 镜像已存在或校验失败时返回错误
+//
+// 处理流程:
+// 1. 调用 internal service 查询仓库名是否存在
+// 2. 若存在则返回重复错误
+// 3. 校验成功时返回 nil
+func (h *Service) ensureImageNotExists(repoName string) error {
+	if exist, err := h.internalService.ExistsByFQIN(repoName); err != nil {
+		return localerrors.NewRPCError(
+			codes.ImageOperationFailed,
+			fmt.Sprintf("failed to check FQIN existence: %v", err),
+		)
+	} else if exist {
+		return localerrors.NewRPCError(codes.ImageAlreadyExists, "image already exists in the target")
+	}
+	return nil
+}
+
+// resolveListMode 解析镜像列表查询模式
+// 根据请求和管理模式决定默认模式
+//
+// 参数:
+// - req: ListImages 请求体
+// - inManagementMode: 是否处于管理模式
+//
+// 返回值:
+// - mode: 解析后的查询模式
+//
+// 处理流程:
+// 1. 读取请求中的 mode
+// 2. 若未设置则按管理模式选择默认值
+// 3. 返回最终模式
+func (h *Service) resolveListMode(req *proto.ListImagesRequest, inManagementMode bool) string {
+	mode := req.Mode
+	if mode == "" {
+		mode = "user"
+		if inManagementMode {
+			mode = "admin"
+		}
+	}
+	return mode
+}
+
+// fetchOrgUnitNameMap 获取调用者可访问的组织单元名称映射
+// 结合管理模式通过 IAM 客户端查询结果
+//
+// 参数:
+// - logger: 日志记录器
+// - userID: 调用者用户 ID
+// - inManagementMode: 是否处于管理模式
+//
+// 返回值:
+// - orgUnitIDNameMap: 组织单元 ID 到名称的映射
+// - err: IAM 查询失败时返回的错误
+//
+// 处理流程:
+// 1. 若 IAM 客户端为空直接返回空映射
+// 2. 调用 IAM 客户端获取可访问组织单元
+// 3. 返回组织单元映射或错误
+func (h *Service) fetchOrgUnitNameMap(
+	logger *zap.SugaredLogger,
+	userID int64,
+	inManagementMode bool,
+) (map[string]string, error) {
+	if h.iamClient == nil {
+		return map[string]string{}, nil
+	}
+
+	orgUnitIDNameMap, err := h.iamClient.GetOrgUnitIDNameMap(userID, inManagementMode)
+	if err != nil {
+		logger.Errorf("failed to fetch accessible org units: %v", err)
+		return nil, fmt.Errorf("failed to fetch accessible org units: %w", err)
+	}
+
+	return orgUnitIDNameMap, nil
+}
+
+// buildProtoImages 构建镜像列表的 protobuf 表达
+// 聚合标签与展示信息填充响应
+//
+// 参数:
+// - images: 镜像模型列表
+// - orgUnitIDNameMap: 组织单元名称映射
+// - userDisplayNameMap: 用户显示名映射
+//
+// 返回值:
+// - pbImages: 转换后的 protobuf 镜像切片
+//
+// 处理流程:
+// 1. 遍历镜像集合并填充基础字段
+// 2. 补全项目、组织及拥有者展示信息
+// 3. 合并标签并返回结果
+func (h *Service) buildProtoImages(
+	images []*models.Image,
+	orgUnitIDNameMap map[string]string,
+	userDisplayNameMap map[int64]string,
+) []*proto.Img {
+	pbImages := make([]*proto.Img, 0, len(images))
+	for _, img := range images {
+		labels, _ := h.internalService.GetLabelsForImage(img.ID)
+		pbImg := &proto.Img{
+			Id:               img.ID.String(),
+			Name:             img.Name,
+			Tag:              img.Tag,
+			Type:             utils.ToProtoImageType(img.Type),
+			Size:             img.Size,
+			UsedFor:          utils.ToProtoUsedFor(img.UsedFor),
+			Status:           utils.ToProtoStatus(img.Status),
+			Labels:           make([]*proto.ImageLabel, 0, len(labels)),
+			CreatorName:      "",
+			CreatorId:        img.CreatorID,
+			OwnerId:          img.OwnerID,
+			OwnerName:        "",
+			OwnerType:        utils.ToProtoOwnerType(img.OwnerType),
+			ClusterId:        "",
+			ProjectId:        "",
+			ProjectName:      "",
+			OrganizationId:   "",
+			OrganizationName: "",
+			SourceType:       utils.ToProtoSourceType(img.SourceType),
+			CreatedAt:        img.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
+			UpdatedAt:        img.UpdatedAt.Format("2006-01-02T15:04:05Z07:00"),
+			DeletedAt:        "",
+		}
+
+		if img.ProjectID != nil && !img.ProjectID.IsEmpty() {
+			projectIDStr := img.ProjectID.String()
+			pbImg.ProjectId = projectIDStr
+			if name, ok := orgUnitIDNameMap[projectIDStr]; ok {
+				pbImg.ProjectName = name
+			}
+		}
+		if img.OrganizationID != nil && !img.OrganizationID.IsEmpty() {
+			organizationIDStr := img.OrganizationID.String()
+			pbImg.OrganizationId = organizationIDStr
+			if name, ok := orgUnitIDNameMap[organizationIDStr]; ok {
+				pbImg.OrganizationName = name
+			}
+		}
+		populateOwnerName(pbImg, img, orgUnitIDNameMap, userDisplayNameMap)
+		if name, ok := userDisplayNameMap[img.CreatorID]; ok {
+			pbImg.CreatorName = name
+		}
+
+		for _, label := range labels {
+			pbImg.Labels = append(pbImg.Labels, &proto.ImageLabel{
+				Key:   label.Key,
+				Value: label.Value,
+			})
+		}
+		pbImages = append(pbImages, pbImg)
+	}
+
+	return pbImages
+}
+
+// ensureMetadataUpdatePermission 校验镜像元数据更新权限
+// 根据镜像归属类型选择对应鉴权策略
+//
+// 参数:
+// - image: 待更新的镜像实体
+// - header: 请求头快照，包含用户上下文
+// - inManagementMode: 是否处于管理模式
+// - logger: 日志记录器
+//
+// 返回值:
+// - err: 权限不足或校验失败时返回错误
+//
+// 处理流程:
+// 1. 根据镜像归属类型走不同分支
+// 2. 用户镜像校验拥有者是否为当前用户
+// 3. 共享镜像调用 checkSharedImageMetaPermission 鉴权
+func (h *Service) ensureMetadataUpdatePermission(
+	image *models.Image,
+	header headerSnapshot,
+	inManagementMode bool,
+	logger *zap.SugaredLogger,
+) error {
+	switch image.OwnerType {
+	case types.OwnerTypeUser:
+		oID, err := strconv.ParseInt(image.OwnerID, 10, 64)
+		if err != nil || oID != header.userID {
+			logger.Warnf(
+				"metadata update permission denied for image %s: owner %s, requester %d",
+				image.ID.String(),
+				image.OwnerID,
+				header.userID,
+			)
+			return localerrors.NewRPCError(codes.ImagePermissionDenied, "permission denied")
+		}
+		return nil
+	case types.OwnerTypeProject:
+		projectID := types.MustParseUUID(image.OwnerID)
+		return h.checkSharedImageMetaPermission(
+			header.userID,
+			projectID,
+			utils.ToProtoOwnerType(types.OwnerTypeProject),
+			inManagementMode,
+			logger,
+			utils.ToProtoOwnerType(types.OwnerTypeProject),
+		)
+	case types.OwnerTypeOrganization:
+		orgID := types.MustParseUUID(image.OwnerID)
+		return h.checkSharedImageMetaPermission(
+			header.userID,
+			orgID,
+			utils.ToProtoOwnerType(types.OwnerTypeOrganization),
+			inManagementMode,
+			logger,
+			utils.ToProtoOwnerType(types.OwnerTypeOrganization),
+		)
+	default:
+		platformID := api.GetPlatformID()
+		return h.checkSharedImageMetaPermission(
+			header.userID,
+			platformID,
+			utils.ToProtoOwnerType(types.OwnerTypePlatform),
+			inManagementMode,
+			logger,
+			utils.ToProtoOwnerType(types.OwnerTypePlatform),
+		)
+	}
+}
+
+// checkSharedImageMetaPermission 校验共享镜像元数据修改权限
+// 通过 IAM 服务确认用户是否具备修改能力
+//
+// 参数:
+// - userID: 调用者用户 ID
+// - ownerID: 镜像归属对象 ID
+// - ownerType: 镜像归属对象类型
+// - inManagementMode: 是否处于管理模式
+// - logger: 日志记录器
+// - scope: 日志使用的范围标识
+//
+// 返回值:
+// - err: 权限不足或 IAM 调用失败时返回错误
+//
+// 处理流程:
+// 1. 检查 IAM 客户端是否初始化
+// 2. 调用 CanModifySharedImageMeta 校验权限
+// 3. 根据结果记录日志并返回错误或通过
+func (h *Service) checkSharedImageMetaPermission(
+	userID int64,
+	ownerID types.UUID,
+	ownerType string,
+	inManagementMode bool,
+	logger *zap.SugaredLogger,
+	scope string,
+) error {
+	if h.iamClient == nil {
+		return localerrors.NewRPCError(codes.ImagePermissionDenied, "permission denied")
+	}
+
+	ok, err := h.iamClient.CanModifySharedImageMeta(
+		userID,
+		ownerID,
+		ownerType,
+		inManagementMode,
+		true,
+	)
+	if err != nil || !ok {
+		logger.Errorf(
+			"user %d cannot modify shared image meta in %s %s: %v",
+			userID,
+			scope,
+			ownerID.String(),
+			err,
+		)
+		return localerrors.NewRPCError(codes.ImagePermissionDenied, "permission denied")
+	}
+	return nil
+}
+
+// buildImageLabels 将 protobuf 标签转换为模型标签
+// 忽略空输入并保持顺序
+//
+// 参数:
+// - pbLabels: protobuf 标签切片
+//
+// 返回值:
+// - labels: 模型层标签切片
+//
+// 处理流程:
+// 1. 初始化结果切片
+// 2. 遍历输入追加键值对
+// 3. 返回转换后的标签集合
+func buildImageLabels(pbLabels []*proto.ImageLabel) []*models.ImageLabel {
+	labels := make([]*models.ImageLabel, 0, len(pbLabels))
+	for _, pbLabel := range pbLabels {
+		labels = append(labels, &models.ImageLabel{
+			Key:   pbLabel.Key,
+			Value: pbLabel.Value,
+		})
+	}
+	return labels
+}
+
+// infoWithTrace 输出附带 trace 信息的 Info 级日志
+// 若上下文包含 trace ID 则自动补充到日志键值
+//
+// 参数:
+// - ctx: 请求上下文
+// - logger: 日志记录器
+// - msg: 日志消息
+// - keyValues: 日志键值对
+//
+// 返回值:
+// - 无
+//
+// 处理流程:
+// 1. 尝试从上下文提取 trace 信息
+// 2. 若存在 trace ID 则追加到键值对中
+// 3. 输出 Info 级别日志
+func infoWithTrace(
+	ctx context.Context,
+	logger *zap.SugaredLogger,
+	msg string,
+	keyValues ...interface{},
+) {
 	if info, ok := trace.GetTraceInfo(ctx); ok && info.ID != "" {
 		keyValues = append(keyValues, "trace_id", info.ID)
 	}
 	logger.Infow(msg, keyValues...)
 }
 
-func debugWithTrace(ctx context.Context, logger *zap.SugaredLogger, msg string, keyValues ...interface{}) {
+// debugWithTrace 输出带 trace 信息的调试日志
+// 若上下文存在 trace ID 则附加到日志键值
+//
+// 参数:
+// - ctx: 请求上下文
+// - logger: 日志记录器
+// - msg: 日志消息
+// - keyValues: 日志键值对
+//
+// 返回值:
+// - 无
+//
+// 处理流程:
+// 1. 从上下文读取 trace 信息
+// 2. 若存在 trace ID 则追加到键值对
+// 3. 输出调试级日志
+func debugWithTrace(
+	ctx context.Context,
+	logger *zap.SugaredLogger,
+	msg string,
+	keyValues ...interface{},
+) {
 	if info, ok := trace.GetTraceInfo(ctx); ok && info.ID != "" {
 		keyValues = append(keyValues, "trace_id", info.ID)
 	}
@@ -1643,6 +2382,12 @@ func (h *Service) ensureDeletePermission(
 	case types.OwnerTypeUser:
 		ownerID, err := strconv.ParseInt(image.OwnerID, 10, 64)
 		if err != nil || ownerID != userID {
+			logger.Warnf(
+				"delete permission denied for image %s: owner %s, requester %d",
+				image.ID.String(),
+				image.OwnerID,
+				userID,
+			)
 			return localerrors.NewRPCError(codes.ImagePermissionDenied, "permission denied")
 		}
 		return nil
@@ -1768,8 +2513,11 @@ func buildCreateImageRequest(
 	userID int64,
 	organizationID types.UUID,
 	projectID types.UUID,
+	imageID types.UUID,
+	sizeBytes int64,
 ) *internalservice.CreateImageRequest {
 	return &internalservice.CreateImageRequest{
+		ImageID:        imageID,
 		Name:           req.Name,
 		Tag:            req.Tag,
 		From:           req.From,
@@ -1779,10 +2527,11 @@ func buildCreateImageRequest(
 		SourceType:     utils.ToModelSourceType(req.SourceType),
 		CreatorID:      userID,
 		OwnerID:        strconv.FormatInt(userID, 10),
-		OwnerType:      utils.ToModelOwnerType("user"),
+		OwnerType:      types.OwnerTypeUser,
 		ProjectID:      projectID,
 		OrganizationID: organizationID,
 		ClusterID:      types.UUID{},
+		Size:           sizeBytes,
 	}
 }
 
@@ -1823,7 +2572,7 @@ func convertProtoLabels(labels []*proto.ImageLabel) []*models.ImageLabel {
 // - traceID: 链路追踪 ID
 //
 // 返回值:
-// - 无
+// - error: 发送 MQ 消息失败时返回错误
 //
 // 处理流程:
 // 1. 生成内部 FQIN 与消息载荷
@@ -1834,7 +2583,7 @@ func (h *Service) publishImportMessage(
 	image *models.Image,
 	operationID string,
 	traceID string,
-) {
+) error {
 	logger := trace.GetLogger(ctx)
 	infoWithTrace(
 		ctx,
@@ -1856,10 +2605,57 @@ func (h *Service) publishImportMessage(
 		"operation_type": "import",
 		"trace_id":       traceID,
 	}
-	message, _ := json.Marshal(payload)
+	message, err := json.Marshal(payload)
+	if err != nil {
+		logger.Errorf("failed to marshal import message: %v", err)
+		return err
+	}
 	if err := utils.SendMessage(h.mqClient, message); err != nil {
 		logger.Errorf("failed to send message to mq: %v", err)
+		return err
 	}
+	return nil
+}
+
+// enqueueImportMessage 负责异步重试镜像导入消息的投递
+// 避免 MQ 临时不可用导致导入链路中断
+//
+// 参数:
+// - ctx: 原始请求上下文
+// - header: 请求头快照，包含触发用户信息
+// - image: 新创建的镜像实体
+// - operationID: 此次导入对应的操作 ID
+// - traceID: 链路追踪 ID
+//
+// 处理流程:
+// 1. 生成重试键并封装重试任务
+// 2. 每次重试重建 trace 上下文并调用 publishImportMessage
+// 3. 若发送失败记录日志并交由 retryhandler 继续重试
+func (h *Service) enqueueImportMessage(
+	header headerSnapshot,
+	image *models.Image,
+	operationID string,
+	traceID string,
+) {
+	retryKey := fmt.Sprintf("image-import-%s", image.ID.String())
+	userID := header.userID
+
+	retryhandler.AddReq(retryhandler.Apply(func() error {
+		retryCtx := trace.SetTraceInfo(context.Background(), traceID, userID)
+		err := h.publishImportMessage(retryCtx, image, operationID, traceID)
+		if err != nil {
+			trace.GetLogger(retryCtx).Errorf(
+				"failed to publish import message for image %s: %v",
+				image.ID.String(),
+				err,
+			)
+		}
+		return err
+	},
+		retryhandler.Attempts(0),
+		retryhandler.Type(retryhandler.ImageMQRetryType),
+		retryhandler.Key(retryKey),
+	))
 }
 
 // resolvePaging 根据分页请求计算页大小与偏移量
@@ -1910,30 +2706,218 @@ func buildImageFilterFromRequest(req *proto.ListImagesRequest) *repositories.Ima
 	if req.Name != "" {
 		filter.Name = req.Name
 	}
-	if req.Type != "" {
-		filter.Type = utils.ToModelImageType(req.Type)
+	if types := toModelImageTypes(req.Type); len(types) > 0 {
+		filter.Types = types
 	}
-	if req.SourceType != "" {
-		filter.SourceType = utils.ToModelSourceType(req.SourceType)
+	if sourceTypes := toModelSourceTypes(req.SourceType); len(sourceTypes) > 0 {
+		filter.SourceTypes = sourceTypes
 	}
-	if req.UsedFor != "" {
-		filter.UsedFor = utils.ToModelUsedFor([]string{req.UsedFor})
+	if usedFor, ok := toModelUsedFor(req.UsedFor); ok {
+		filter.UsedFor = usedFor
 	}
-	if req.Status != "" {
-		filter.Status = utils.ToModelStatus(req.Status)
+	if statuses := toModelStatuses(req.Status); len(statuses) > 0 {
+		filter.Statuses = statuses
 	}
-	for _, lf := range req.Labels {
+	filter.Labels = toLabelFilters(req.Labels)
+	if ownerTypes := toModelOwnerTypes(req.OwnerType); len(ownerTypes) > 0 {
+		filter.OwnerTypes = ownerTypes
+	}
+	if sortBy := normalizeSortBy(req.GetSortBy()); sortBy != "" {
+		filter.SortBy = sortBy
+	}
+	if sortOrder := normalizeSortOrder(req.GetSortOrder()); sortOrder != "" {
+		filter.SortOrder = sortOrder
+	}
+	return filter
+}
+
+// toModelImageTypes 将镜像类型字符串转换为模型枚举切片
+//
+// 参数:
+// - typeStrings: 请求中的镜像类型字符串列表
+//
+// 返回值:
+// - []models.ImageType: 转换后的镜像类型枚举切片，输入为空时返回 nil
+//
+// 处理流程:
+// 1. 判空直接返回
+// 2. 遍历输入并调用工具方法完成转换
+// 3. 返回转换结果
+func toModelImageTypes(typeStrings []string) []models.ImageType {
+	if len(typeStrings) == 0 {
+		return nil
+	}
+	result := make([]models.ImageType, 0, len(typeStrings))
+	for _, t := range typeStrings {
+		result = append(result, utils.ToModelImageType(t))
+	}
+	return result
+}
+
+// toModelSourceTypes 将来源类型字符串转换为模型枚举切片
+//
+// 参数:
+// - sourceTypeStrings: 请求中的镜像来源字符串列表
+//
+// 返回值:
+// - []models.SourceType: 转换后的来源类型枚举切片，输入为空时返回 nil
+//
+// 处理流程:
+// 1. 判空直接返回
+// 2. 遍历输入并映射到模型层枚举
+// 3. 返回转换结果
+func toModelSourceTypes(sourceTypeStrings []string) []models.SourceType {
+	if len(sourceTypeStrings) == 0 {
+		return nil
+	}
+	result := make([]models.SourceType, 0, len(sourceTypeStrings))
+	for _, st := range sourceTypeStrings {
+		result = append(result, utils.ToModelSourceType(st))
+	}
+	return result
+}
+
+// toModelUsedFor 将用途字符串集合转换为 Bit16 掩码
+//
+// 参数:
+// - usedFor: 请求中的用途字符串切片
+//
+// 返回值:
+// - models.Bit16: 转换后的用途位掩码
+// - bool: 标识是否存在有效输入，输入为空时为 false
+//
+// 处理流程:
+// 1. 判空返回默认值
+// 2. 调用工具函数生成用途掩码
+// 3. 返回掩码与标识位
+func toModelUsedFor(usedFor []string) (models.Bit16, bool) {
+	if len(usedFor) == 0 {
+		return 0, false
+	}
+	return utils.ToModelUsedFor(usedFor), true
+}
+
+// toModelStatuses 将状态字符串转换为模型枚举切片
+//
+// 参数:
+// - statusStrings: 请求中的状态字符串列表
+//
+// 返回值:
+// - []models.Status: 转换后的状态枚举切片，输入为空时返回 nil
+//
+// 处理流程:
+// 1. 判空直接返回
+// 2. 遍历输入并调用工具方法完成转换
+// 3. 返回转换结果
+func toModelStatuses(statusStrings []string) []models.Status {
+	if len(statusStrings) == 0 {
+		return nil
+	}
+	result := make([]models.Status, 0, len(statusStrings))
+	for _, st := range statusStrings {
+		result = append(result, utils.ToModelStatus(st))
+	}
+	return result
+}
+
+// toLabelFilters 将请求标签转换为仓储层的标签过滤器
+//
+// 参数:
+// - labels: 请求中的标签过滤条件
+//
+// 返回值:
+// - []repositories.LabelFilter: 转换后的标签过滤器切片，输入为空时返回 nil
+//
+// 处理流程:
+// 1. 判空直接返回
+// 2. 遍历标签并根据匹配类型选择 Exists/Exact
+// 3. 构建过滤器切片并返回
+func toLabelFilters(labels []*proto.LabelFilter) []repositories.LabelFilter {
+	if len(labels) == 0 {
+		return nil
+	}
+	result := make([]repositories.LabelFilter, 0, len(labels))
+	for _, lf := range labels {
 		match := repositories.Exists
-		if lf.Match == proto.LabelMatchType_LABEL_MATCH_TYPE_EXACT {
+		if lf.GetMatch() == proto.LabelMatchType_LABEL_MATCH_TYPE_EXACT {
 			match = repositories.Exact
 		}
-		filter.Labels = append(filter.Labels, repositories.LabelFilter{
-			Key:   lf.Key,
-			Value: lf.Value,
+		result = append(result, repositories.LabelFilter{
+			Key:   lf.GetKey(),
+			Value: lf.GetValue(),
 			Match: match,
 		})
 	}
-	return filter
+	return result
+}
+
+// toModelOwnerTypes 将拥有者类型字符串转换为模型枚举切片
+//
+// 参数:
+// - ownerTypeStrings: 请求中的拥有者类型字符串列表
+//
+// 返回值:
+// - []types.OwnerType: 转换后的拥有者类型枚举切片，输入为空时返回 nil
+//
+// 处理流程:
+// 1. 判空直接返回
+// 2. 遍历输入并转为模型枚举
+// 3. 返回转换结果
+func toModelOwnerTypes(ownerTypeStrings []string) []types.OwnerType {
+	if len(ownerTypeStrings) == 0 {
+		return nil
+	}
+	result := make([]types.OwnerType, 0, len(ownerTypeStrings))
+	for _, ownerTypeStr := range ownerTypeStrings {
+		result = append(result, utils.ToModelOwnerType(ownerTypeStr))
+	}
+	return result
+}
+
+// normalizeSortBy 将排序字段字符串转换为仓储层枚举
+//
+// 参数:
+// - sortBy: 请求中的排序字段字符串
+//
+// 返回值:
+// - repositories.SortField: 转换后的排序字段，输入不支持时返回空字符串
+//
+// 处理流程:
+// 1. 匹配支持的排序字段
+// 2. 返回对应仓储层枚举值
+// 3. 未匹配时返回空字符串表示无需排序
+func normalizeSortBy(sortBy string) repositories.SortField {
+	switch sortBy {
+	case "created_at":
+		return repositories.SortByCreatedAt
+	case "updated_at":
+		return repositories.SortByUpdatedAt
+	default:
+		return ""
+	}
+}
+
+// normalizeSortOrder 将排序方向字符串转换为仓储层枚举
+//
+// 参数:
+// - sortOrder: 请求中的排序方向字符串
+//
+// 返回值:
+// - repositories.SortOrder: 转换后的排序方向，输入不支持时返回空字符串
+//
+// 处理流程:
+// 1. 匹配升序或降序关键字
+// 2. 返回对应的排序方向枚举
+// 3. 未匹配时返回空字符串表示保持默认
+func normalizeSortOrder(sortOrder string) repositories.SortOrder {
+	switch sortOrder {
+	case "asc":
+		return repositories.SortOrderAsc
+	case "desc":
+		return repositories.SortOrderDesc
+	default:
+		return ""
+	}
 }
 
 // applyListModeFilters 根据查询模式调整过滤条件
@@ -1962,14 +2946,31 @@ func (h *Service) applyListModeFilters(
 	organizationID types.UUID,
 	orgUnitIDNameMap map[string]string,
 ) error {
+	requestedOwnerTypes := append([]types.OwnerType(nil), filter.OwnerTypes...)
+	filter.OwnerTypes = nil
+	ownerTypesAllowed := func(allowed []types.OwnerType) {
+		if len(requestedOwnerTypes) > 0 {
+			filter.OwnerTypes = intersectOwnerTypes(requestedOwnerTypes, allowed)
+			if len(filter.OwnerTypes) == 0 && len(allowed) > 0 {
+				filter.EmptyResult = true
+			}
+		} else {
+			filter.OwnerTypes = allowed
+		}
+	}
+
 	switch mode {
 	case "console": // 个人工作台模式
 		if !projectID.IsEmpty() { // 项目范围
-			filter.OwnerTypes = []types.OwnerType{types.OwnerTypeUser, types.OwnerTypeProject}
+			ownerTypesAllowed([]types.OwnerType{types.OwnerTypeUser, types.OwnerTypeProject})
 			filter.ProjectIDs = []types.UUID{projectID}
 			filter.OwnerIDs = []string{strconv.FormatInt(userID, 10), projectID.String()}
 		} else if !organizationID.IsEmpty() { // 组织范围
-			filter.OwnerTypes = []types.OwnerType{types.OwnerTypeUser, types.OwnerTypeProject, types.OwnerTypeOrganization}
+			ownerTypesAllowed([]types.OwnerType{
+				types.OwnerTypeUser,
+				types.OwnerTypeProject,
+				types.OwnerTypeOrganization,
+			})
 			filter.OwnerIDs = []string{strconv.FormatInt(userID, 10)}
 			for id := range orgUnitIDNameMap {
 				filter.OwnerIDs = append(filter.OwnerIDs, id)
@@ -1977,7 +2978,12 @@ func (h *Service) applyListModeFilters(
 			filter.OwnerIDs = append(filter.OwnerIDs, organizationID.String())
 			filter.OrganizationID = organizationID // 过滤掉不属于该组织的项目镜像
 		} else { // 平台范围
-			filter.OwnerTypes = []types.OwnerType{types.OwnerTypeUser, types.OwnerTypeProject, types.OwnerTypeOrganization, types.OwnerTypePlatform}
+			ownerTypesAllowed([]types.OwnerType{
+				types.OwnerTypeUser,
+				types.OwnerTypeProject,
+				types.OwnerTypeOrganization,
+				types.OwnerTypePlatform,
+			})
 			filter.OwnerIDs = []string{strconv.FormatInt(userID, 10)}
 			for id := range orgUnitIDNameMap {
 				filter.OwnerIDs = append(filter.OwnerIDs, id)
@@ -1986,13 +2992,13 @@ func (h *Service) applyListModeFilters(
 		}
 	case "admin": // 管理员模式
 		if !projectID.IsEmpty() { // 项目范围
-			filter.OwnerTypes = []types.OwnerType{types.OwnerTypeUser, types.OwnerTypeProject}
+			ownerTypesAllowed([]types.OwnerType{types.OwnerTypeUser, types.OwnerTypeProject})
 			filter.ProjectIDs = append(filter.ProjectIDs, projectID)
 		} else if !organizationID.IsEmpty() { // 组织范围
-			filter.OwnerTypes = []types.OwnerType{types.OwnerTypeOrganization}
+			ownerTypesAllowed([]types.OwnerType{types.OwnerTypeOrganization})
 			filter.OwnerIDs = append(filter.OwnerIDs, organizationID.String())
 		} else { // 平台范围
-			filter.OwnerTypes = []types.OwnerType{types.OwnerTypePlatform}
+			ownerTypesAllowed([]types.OwnerType{types.OwnerTypePlatform})
 		}
 	default: // 用户模式（上下文为项目）
 		if projectID.IsEmpty() || organizationID.IsEmpty() {
@@ -2009,8 +3015,31 @@ func (h *Service) applyListModeFilters(
 			organizationID.String(),
 			api.GetPlatformID().String(),
 		)
+		if len(requestedOwnerTypes) > 0 {
+			filter.OwnerTypes = requestedOwnerTypes
+		}
 	}
 	return nil
+}
+
+func intersectOwnerTypes(requested, allowed []types.OwnerType) []types.OwnerType {
+	if len(requested) == 0 {
+		return nil
+	}
+	if len(allowed) == 0 {
+		return append([]types.OwnerType(nil), requested...)
+	}
+	allowedSet := make(map[types.OwnerType]struct{}, len(allowed))
+	for _, ot := range allowed {
+		allowedSet[ot] = struct{}{}
+	}
+	result := make([]types.OwnerType, 0, len(requested))
+	for _, ot := range requested {
+		if _, ok := allowedSet[ot]; ok {
+			result = append(result, ot)
+		}
+	}
+	return result
 }
 
 // fetchUserDisplayNames 批量获取相关用户的展示名称
@@ -2197,6 +3226,61 @@ func mergeLabels(
 	return newLabels
 }
 
+// resolveSharedQuotaEntity 解析共享镜像对应的配额实体信息
+// 为项目、组织或平台镜像提供对应的实体 ID
+//
+// 参数:
+// - image: 共享镜像实体
+//
+// 返回值:
+// - string: 配额实体ID
+// - types.OwnerType: 配额实体所属类型
+// - error: 参数缺失或不支持的 ownerType 时返回错误
+//
+// 处理流程:
+// 1. 断言镜像实体存在
+// 2. 按归属类型提取项目、组织或平台ID
+// 3. 返回实体ID和类型，若不支持则返回错误
+func resolveSharedQuotaEntity(image *models.Image) (string, types.OwnerType, error) {
+	if image == nil {
+		return "", types.OwnerType(
+				0,
+			), localerrors.NewRPCError(
+				codes.InvalidArguments,
+				"image is required",
+			)
+	}
+
+	switch image.OwnerType {
+	case types.OwnerTypeProject:
+		if image.ProjectID == nil || image.ProjectID.IsEmpty() {
+			return "", types.OwnerTypeProject,
+				localerrors.NewRPCError(
+					codes.ImageOperationFailed,
+					"project ID is required for shared image quota",
+				)
+		}
+		return image.ProjectID.String(), types.OwnerTypeProject, nil
+	case types.OwnerTypeOrganization:
+		if image.OrganizationID == nil || image.OrganizationID.IsEmpty() {
+			return "", types.OwnerTypeOrganization,
+				localerrors.NewRPCError(
+					codes.ImageOperationFailed,
+					"organization ID is required for shared image quota",
+				)
+		}
+		return image.OrganizationID.String(), types.OwnerTypeOrganization, nil
+	case types.OwnerTypePlatform:
+		return api.GetPlatformID().String(), types.OwnerTypePlatform, nil
+	default:
+		return "", image.OwnerType,
+			localerrors.NewRPCError(
+				codes.InvalidArguments,
+				"unsupported owner type for shared image quota",
+			)
+	}
+}
+
 // buildSharedImage 基于原镜像生成分享目标镜像
 // 复制原镜像属性并根据目标范围更新归属信息
 //
@@ -2236,35 +3320,88 @@ func buildSharedImage(
 	if req.Description != "" {
 		newImage.Description = req.Description
 	}
-	if req.OwnerType == "platform" {
-		newImage.OwnerID = api.GetPlatformID().String()
-		newImage.OrganizationID = &types.UUID{}
-		newImage.ProjectID = &types.UUID{}
-	} else if req.OwnerType == "organization" {
-		orgID := types.MustParseUUID(req.OwnerId)
-		newImage.OrganizationID = &orgID
-		newImage.ProjectID = &types.UUID{}
-	} else if req.OwnerType == "project" {
-		// iamClient may be nil in tests or some environments; check before calling.
-		if iamClient != nil {
-			orgID, err := iamClient.GetOrgIDForProject(types.MustParseUUID(req.OwnerId))
-			if err == nil {
-				newImage.OrganizationID = &orgID
-			} else {
-				logger.Errorf("failed to get organization ID for project %s: %v", req.OwnerId, err)
-				newImage.OrganizationID = &types.UUID{}
-			}
-		} else {
-			newImage.OrganizationID = &types.UUID{}
-		}
-		projectID := types.MustParseUUID(req.OwnerId)
-		newImage.ProjectID = &projectID
-	}
+	populateSharedImageOwnership(logger, newImage, req, iamClient)
 
 	return newImage
 }
 
-// sendShareMessage 发布镜像分享 MQ 消息
+// populateSharedImageOwnership 根据分享目标填充镜像归属信息
+// 处理平台、组织与项目三种类型
+//
+// 参数:
+// - logger: 日志记录器
+// - newImage: 新构建的镜像实体
+// - req: 分享请求体
+// - iamClient: IAM 客户端，可为 nil
+//
+// 返回值:
+// - 无
+//
+// 处理流程:
+// 1. 解析分享目标类型
+// 2. 设置平台或组织镜像的归属字段
+// 3. 项目镜像调用 populateProjectOwnership 填充信息
+func populateSharedImageOwnership(
+	logger *zap.SugaredLogger,
+	newImage *models.Image,
+	req *proto.ShareImageRequest,
+	iamClient IAMPermissionChecker,
+) {
+	ownerType, _ := utils.ParseProtoOwnerType(req.OwnerType)
+
+	switch ownerType {
+	case types.OwnerTypePlatform:
+		platformID := api.GetPlatformID()
+		newImage.OwnerID = platformID.String()
+		newImage.OrganizationID = &types.UUID{}
+		newImage.ProjectID = &types.UUID{}
+	case types.OwnerTypeOrganization:
+		orgID := types.MustParseUUID(req.OwnerId)
+		newImage.OrganizationID = &orgID
+		newImage.ProjectID = &types.UUID{}
+	case types.OwnerTypeProject:
+		populateProjectOwnership(logger, newImage, req, iamClient)
+	}
+}
+
+// populateProjectOwnership 填充项目范围共享镜像的归属
+// 结合 IAM 查询补全组织信息
+//
+// 参数:
+// - logger: 日志记录器
+// - newImage: 新构建的镜像实体
+// - req: 分享请求体
+// - iamClient: IAM 客户端，可为 nil
+//
+// 返回值:
+// - 无
+//
+// 处理流程:
+// 1. 若可用则调用 IAM 查询项目所属组织
+// 2. 设置镜像的组织与项目字段
+// 3. 处理查询失败时的默认值与日志输出
+func populateProjectOwnership(
+	logger *zap.SugaredLogger,
+	newImage *models.Image,
+	req *proto.ShareImageRequest,
+	iamClient IAMPermissionChecker,
+) {
+	if iamClient != nil {
+		orgID, err := iamClient.GetOrgIDForProject(types.MustParseUUID(req.OwnerId))
+		if err == nil {
+			newImage.OrganizationID = &orgID
+		} else {
+			logger.Errorf("failed to get organization ID for project %s: %v", req.OwnerId, err)
+			newImage.OrganizationID = &types.UUID{}
+		}
+	} else {
+		newImage.OrganizationID = &types.UUID{}
+	}
+	projectID := types.MustParseUUID(req.OwnerId)
+	newImage.ProjectID = &projectID
+}
+
+// publishShareMessage 发布镜像分享 MQ 消息
 // 通知 imageworker 执行镜像复制任务
 //
 // 参数:
@@ -2276,20 +3413,20 @@ func buildSharedImage(
 // - traceID: 链路追踪 ID
 //
 // 返回值:
-// - 无
+// - error: 发送失败时返回错误
 //
 // 处理流程:
 // 1. 生成源与目标的 FQIN
 // 2. 构造 MQ 消息载荷并序列化
 // 3. 发送消息至 MQ，并记录失败日志
-func (h *Service) sendShareMessage(
+func (h *Service) publishShareMessage(
 	ctx context.Context,
 	originImage *models.Image,
 	newImage *models.Image,
 	originID types.UUID,
 	operationID string,
 	traceID string,
-) {
+) error {
 	logger := trace.GetLogger(ctx)
 	infoWithTrace(
 		ctx,
@@ -2310,7 +3447,7 @@ func (h *Service) sendShareMessage(
 		&config.GetConfig().Image,
 	)
 
-	shareMsg := utils.ImageShareMessage{
+	shareMsg := &utils.ImageShareMessage{
 		OriginImageID: originID.String(),
 		NewImageID:    newImage.ID.String(),
 		OriginFQIN:    originFqin,
@@ -2319,10 +3456,16 @@ func (h *Service) sendShareMessage(
 		OperationType: "share",
 		TraceID:       traceID,
 	}
-	message, _ := json.Marshal(shareMsg)
+	message, err := json.Marshal(shareMsg)
+	if err != nil {
+		logger.Errorf("failed to marshal share message: %v", err)
+		return err
+	}
 	if err := utils.SendMessage(h.mqClient, message); err != nil {
 		logger.Errorf("failed to send share message to mq: %v", err)
+		return err
 	}
+	return nil
 }
 
 // validateGetStatisticsRequest 校验统计请求参数合法性
@@ -2553,6 +3696,161 @@ func (h *Service) applyStatisticsTargetFilter(
 		addOwnerID(ownerIDs, api.GetPlatformID().String())
 	default:
 		return localerrors.NewRPCError(codes.InvalidArguments, "invalid target_type")
+	}
+	return nil
+}
+
+// listImagesForCleanup 根据范围筛选待清理镜像
+// 支持平台、组织、项目以及移除成员场景
+//
+// 参数:
+// - scopeType: 清理范围类型
+// - scopeID: 清理范围标识
+// - userID: 关联用户 ID
+// - isRemoveMember: 是否因移除成员触发
+//
+// 返回值:
+// - images: 待清理的镜像列表
+// - err: 查询失败时返回错误
+//
+// 处理流程:
+// 1. 根据范围类型选择不同分支
+// 2. 结合 isRemoveMember 决定查询用户或共享镜像
+// 3. 调用 internal service 拉取结果并返回
+func (h *Service) listImagesForCleanup(
+	scopeType pbcommon.ScopeType,
+	scopeID string,
+	userID int64,
+	isRemoveMember bool,
+) ([]*models.Image, error) {
+	switch scopeType {
+	case pbcommon.ScopeType_SCOPE_PLATFORM:
+		if isRemoveMember {
+			return h.internalService.ListImagesByOwner(
+				utils.ToProtoOwnerType(types.OwnerTypeUser),
+				strconv.FormatInt(userID, 10),
+				utils.ToProtoOwnerType(types.OwnerTypePlatform),
+				scopeID,
+			)
+		}
+		return h.internalService.ListPlatformCustomImages()
+	case pbcommon.ScopeType_SCOPE_ORGANIZATION:
+		if isRemoveMember {
+			return h.internalService.ListImagesByOwner(
+				utils.ToProtoOwnerType(types.OwnerTypeUser),
+				strconv.FormatInt(userID, 10),
+				utils.ToProtoOwnerType(types.OwnerTypeOrganization),
+				scopeID,
+			)
+		}
+		return h.internalService.ListImagesByOwner(
+			utils.ToProtoOwnerType(types.OwnerTypeOrganization),
+			scopeID,
+			utils.ToProtoOwnerType(types.OwnerTypeOrganization),
+			scopeID,
+		)
+	case pbcommon.ScopeType_SCOPE_PROJECT:
+		if isRemoveMember {
+			return h.internalService.ListImagesByOwner(
+				utils.ToProtoOwnerType(types.OwnerTypeUser),
+				strconv.FormatInt(userID, 10),
+				utils.ToProtoOwnerType(types.OwnerTypeProject),
+				scopeID,
+			)
+		}
+		return h.internalService.ListImagesByOwner(
+			utils.ToProtoOwnerType(types.OwnerTypeProject),
+			scopeID,
+			utils.ToProtoOwnerType(types.OwnerTypeProject),
+			scopeID,
+		)
+	default:
+		return nil, localerrors.NewRPCError(codes.InvalidArguments, "unsupported scope type")
+	}
+}
+
+// deleteImageAndNotify 删除镜像并发布 MQ 通知
+// 用于批量清理场景下的单镜像处理
+//
+// 参数:
+// - ctx: 请求上下文
+// - img: 待删除的镜像实体
+// - traceID: 链路追踪 ID
+//
+// 返回值:
+// - err: 删除失败或通知失败时返回错误
+//
+// 处理流程:
+// 1. 生成内部 FQIN 并调用删除接口
+// 2. 发布删除消息到 MQ（通过 retryhandler 异步执行）
+// 3. 返回删除结果或错误
+func (h *Service) deleteImageAndNotify(
+	ctx context.Context,
+	img *models.Image,
+	traceID string,
+) error {
+	if img == nil {
+		return nil
+	}
+
+	ctx = trace.SetTraceInfo(ctx, traceID, img.CreatorID)
+	logger := trace.GetLogger(ctx)
+
+	internalFqin := utils.GenerateFQIN(img.Type, img.Fqin, &config.GetConfig().Image)
+	operationID, code, err := h.internalService.DeleteImage(img.ID, true)
+	if err != nil {
+		logger.Errorf("failed to delete image with image ID: %s, error: %v", img.ID, err)
+		return localerrors.NewRPCError(
+			code,
+			fmt.Sprintf("failed to delete image with image ID: %s, error: %v", img.ID, err),
+		)
+	}
+
+	deleteMsg := &utils.ImageDeleteMessage{
+		ImageID:       img.ID.String(),
+		OperationID:   operationID,
+		InternalFQIN:  internalFqin,
+		OperationType: "delete",
+		TraceID:       traceID,
+	}
+	h.enqueueDeleteMessage(img.CreatorID, deleteMsg)
+	return nil
+}
+
+// publishDeleteMessage 发布镜像删除 MQ 消息
+// 通知 imageworker 执行后台删除
+//
+// 参数:
+// - ctx: 请求上下文
+// - msg: 删除消息载荷
+//
+// 返回值:
+// - error: 发送失败时返回错误
+//
+// 处理流程:
+// 1. 构造删除消息载荷
+// 2. 序列化并发送至 MQ
+// 3. 记录发送失败日志
+func (h *Service) publishDeleteMessage(
+	ctx context.Context,
+	msg *utils.ImageDeleteMessage,
+) error {
+	logger := trace.GetLogger(ctx)
+	infoWithTrace(
+		ctx,
+		logger,
+		"publish delete image message",
+		"image_id", msg.ImageID,
+		"operation_id", msg.OperationID,
+	)
+	payload, err := json.Marshal(msg)
+	if err != nil {
+		logger.Errorf("failed to marshal delete message: %v", err)
+		return err
+	}
+	if err := utils.SendMessage(h.mqClient, payload); err != nil {
+		logger.Errorf("failed to send delete message to mq: %v", err)
+		return err
 	}
 	return nil
 }

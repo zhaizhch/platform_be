@@ -6,15 +6,19 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"time"
 
+	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/config"
+	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/clients"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/models"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/repositories"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/utils"
-	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
+	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	qmpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
 	"go.uber.org/zap"
 )
@@ -42,13 +46,13 @@ const (
 // 注意：registry字段已移除以支持配置热更新，每次操作时动态创建
 //
 // 字段说明:
-// - quotaManagerClient: 配额管理服务客户端，用于配额相关操作
+// - quotaClient: 配额管理服务客户端，用于配额相关操作
 // - imageRepo: 镜像数据仓库接口，用于镜像CRUD操作
 // - opRepo: 操作记录仓库接口，用于操作记录CRUD操作
 type InternalService struct {
-	quotaManagerClient quotamanager.QuotaManagerServiceClient
-	imageRepo          repositories.ImageRepository
-	opRepo             repositories.OperationRepository
+	quotaClient clients.QuotaClient
+	imageRepo   repositories.ImageRepository
+	opRepo      repositories.OperationRepository
 	// registry字段已移除以支持配置热更新
 }
 
@@ -56,7 +60,7 @@ type InternalService struct {
 // 提供处理镜像异步操作所需的所有仓库与配额管理依赖
 //
 // 参数:
-// - quotaManagerClient: 配额管理服务客户端实例
+// - quotaClient: 配额管理服务客户端实例
 // - imageRepo: 镜像数据仓库实现
 // - opRepo: 操作记录仓库实现
 //
@@ -67,15 +71,15 @@ type InternalService struct {
 // 1. 组装传入依赖到 InternalService 结构体
 // 2. 返回构造完成的实例
 func NewInternalService(
-	quotaManagerClient quotamanager.QuotaManagerServiceClient,
+	quotaClient clients.QuotaClient,
 	imageRepo repositories.ImageRepository,
 	opRepo repositories.OperationRepository,
 ) *InternalService {
 	zap.S().Info("internal service initialized")
 	return &InternalService{
-		quotaManagerClient: quotaManagerClient,
-		imageRepo:          imageRepo,
-		opRepo:             opRepo,
+		quotaClient: quotaClient,
+		imageRepo:   imageRepo,
+		opRepo:      opRepo,
 	}
 }
 
@@ -98,6 +102,7 @@ type OperationHandler func([]byte) error
 // 4. 记录触发失败的日志并继续其他操作
 func (s *InternalService) RecoverRunningOperations(handler OperationHandler) error {
 	if handler == nil {
+		zap.S().Error("recover running operations: operation handler is nil")
 		return fmt.Errorf("operation handler is nil")
 	}
 
@@ -203,6 +208,7 @@ func (s *InternalService) startPendingOperation(
 	handler OperationHandler,
 ) error {
 	if handler == nil {
+		zap.S().Error("start pending operation: operation handler is nil")
 		return fmt.Errorf("operation handler is nil")
 	}
 
@@ -244,6 +250,7 @@ func (s *InternalService) triggerOperation(
 	handler OperationHandler,
 ) error {
 	if handler == nil {
+		zap.S().Error("trigger operation: operation handler is nil")
 		return fmt.Errorf("operation handler is nil")
 	}
 
@@ -323,6 +330,7 @@ func (s *InternalService) buildOperationPayload(op *models.ImageOperation) ([]by
 func (s *InternalService) fetchImageConfig() (*config.ImageConfig, error) {
 	configSnapshot := config.GetConfig()
 	if configSnapshot == nil {
+		zap.S().Error("fetch image config: configuration not initialized")
 		return nil, fmt.Errorf("configuration not initialized")
 	}
 	return &configSnapshot.Image, nil
@@ -347,8 +355,13 @@ func (s *InternalService) buildImportPayload(
 	op *models.ImageOperation,
 	imageCfg *config.ImageConfig,
 ) ([]byte, string, error) {
+	logger := zap.S().With(
+		"operation_id", op.ID.String(),
+		"operation_type", op.OperationType,
+	)
 	image, err := s.imageRepo.GetByID(op.TargetID)
 	if err != nil {
+		logger.Errorf("failed to load image for import: %v", err)
 		return nil, "", fmt.Errorf(
 			"failed to load image %s for import operation: %w",
 			op.TargetID.String(),
@@ -356,6 +369,7 @@ func (s *InternalService) buildImportPayload(
 		)
 	}
 	if image.SourceFrom == "" {
+		logger.Error("import operation missing source reference")
 		return nil, "", fmt.Errorf("import operation %s missing source", op.ID.String())
 	}
 	payload := utils.ImageImportMessage{
@@ -368,6 +382,7 @@ func (s *InternalService) buildImportPayload(
 	}
 	message, err := json.Marshal(payload)
 	if err != nil {
+		logger.Errorf("failed to marshal import payload: %v", err)
 		return nil, payload.TraceID, fmt.Errorf("failed to marshal import payload: %w", err)
 	}
 	zap.S().Infow(
@@ -398,8 +413,13 @@ func (s *InternalService) buildSharePayload(
 	op *models.ImageOperation,
 	imageCfg *config.ImageConfig,
 ) ([]byte, string, error) {
+	logger := zap.S().With(
+		"operation_id", op.ID.String(),
+		"operation_type", op.OperationType,
+	)
 	image, err := s.imageRepo.GetByID(op.TargetID)
 	if err != nil {
+		logger.Errorf("failed to load target image for share: %v", err)
 		return nil, "", fmt.Errorf(
 			"failed to load target image %s for share operation: %w",
 			op.TargetID.String(),
@@ -408,6 +428,7 @@ func (s *InternalService) buildSharePayload(
 	}
 	originID, err := types.ParseUUID(image.SourceFrom)
 	if err != nil {
+		logger.Errorf("invalid origin image id for share: %v", err)
 		return nil, "", fmt.Errorf(
 			"invalid origin image id %s for operation %s: %w",
 			image.SourceFrom,
@@ -417,6 +438,7 @@ func (s *InternalService) buildSharePayload(
 	}
 	originImage, err := s.imageRepo.GetByID(originID)
 	if err != nil {
+		logger.Errorf("failed to load origin image for share: %v", err)
 		return nil, "", fmt.Errorf(
 			"failed to load origin image %s for share operation %s: %w",
 			originID.String(),
@@ -435,6 +457,7 @@ func (s *InternalService) buildSharePayload(
 	}
 	message, err := json.Marshal(payload)
 	if err != nil {
+		logger.Errorf("failed to marshal share payload: %v", err)
 		return nil, payload.TraceID, fmt.Errorf("failed to marshal share payload: %w", err)
 	}
 	zap.S().Infow(
@@ -465,8 +488,13 @@ func (s *InternalService) buildDeletePayload(
 	op *models.ImageOperation,
 	imageCfg *config.ImageConfig,
 ) ([]byte, string, error) {
+	logger := zap.S().With(
+		"operation_id", op.ID.String(),
+		"operation_type", op.OperationType,
+	)
 	image, err := s.imageRepo.GetByID(op.TargetID)
 	if err != nil {
+		logger.Errorf("failed to load image for delete: %v", err)
 		return nil, "", fmt.Errorf(
 			"failed to load image %s for delete operation: %w",
 			op.TargetID.String(),
@@ -482,6 +510,7 @@ func (s *InternalService) buildDeletePayload(
 	}
 	message, err := json.Marshal(payload)
 	if err != nil {
+		logger.Errorf("failed to marshal delete payload: %v", err)
 		return nil, payload.TraceID, fmt.Errorf("failed to marshal delete payload: %w", err)
 	}
 	zap.S().Infow(
@@ -557,6 +586,7 @@ func (s *InternalService) HandleOperation(
 	// 创建registry实例（支持配置热更新）
 	registry, err := clients.NewRegistry()
 	if err != nil {
+		zap.S().Errorf("failed to create registry instance: %v", err)
 		return fmt.Errorf("创建registry实例失败: %w", err)
 	}
 
@@ -597,6 +627,7 @@ func (s *InternalService) handleShare(
 ) error {
 	var sharePayload utils.ImageShareMessage
 	if err := json.Unmarshal(payload, &sharePayload); err != nil {
+		zap.S().Errorf("failed to parse share payload: %v", err)
 		return fmt.Errorf("failed to parse share payload: %w", err)
 	}
 	logger := zap.S().With("trace_id", sharePayload.TraceID)
@@ -629,7 +660,24 @@ func (s *InternalService) handleShare(
 		sharePayload.OriginFQIN,
 		sharePayload.NewFQIN,
 	)
-	return s.completeOperation(operation, logger)
+
+	newImage, err := s.imageRepo.GetByID(types.MustParseUUID(sharePayload.NewImageID))
+	if err != nil {
+		logger.Warnf(
+			"skip quota deduction for shared image %s: %v",
+			sharePayload.NewImageID,
+			err,
+		)
+		return nil
+	}
+
+	s.applyQuotaUsage(newImage, sharePayload.TraceID, newImage.Size, true, "deduct", logger)
+
+	if err := s.completeOperation(operation, logger); err != nil {
+		return err
+	}
+
+	return nil
 }
 
 // handleImport 处理镜像导入操作
@@ -674,11 +722,20 @@ func (s *InternalService) handleImport(
 		return err
 	}
 
-	if err := s.updateImageStatus(types.MustParseUUID(importPayload.ImageID), operation, logger); err != nil {
+	updatedImage, err := s.updateImageStatus(types.MustParseUUID(importPayload.ImageID), operation, logger)
+	if err != nil {
 		return err
 	}
 
-	return s.completeOperation(operation, logger)
+	if updatedImage != nil {
+		s.applyQuotaUsage(updatedImage, importPayload.TraceID, updatedImage.Size, true, "deduct", logger)
+	}
+
+	if err := s.completeOperation(operation, logger); err != nil {
+		return err
+	}
+
+	return nil
 }
 
 // parseImportPayload 解析导入操作的 payload 并返回日志上下文
@@ -701,6 +758,7 @@ func (s *InternalService) parseImportPayload(
 	var importPayload utils.ImageImportMessage
 
 	if err := json.Unmarshal(payload, &importPayload); err != nil {
+		zap.S().Errorf("failed to parse import payload: %v", err)
 		return importPayload, nil, fmt.Errorf("failed to parse import payload: %w", err)
 	}
 
@@ -831,6 +889,7 @@ func (s *InternalService) copyImage(
 }
 
 // updateImageStatus 在导入成功后更新镜像元数据
+// 查询镜像实体、更新状态并返回最新的镜像信息。
 //
 // 参数:
 // - imageID: 镜像唯一标识
@@ -838,19 +897,21 @@ func (s *InternalService) copyImage(
 // - logger: 日志实例
 //
 // 返回值:
+// - *models.Image: 更新后的镜像实体，失败时返回 nil
 // - error: 查询或更新镜像失败时返回的错误
 //
 // 处理流程:
 // 1. 若操作为空直接返回
 // 2. 查询镜像元数据，失败时标记操作失败
 // 3. 更新镜像状态为 Active 并持久化
+// 4. 返回更新后的镜像及错误信息
 func (s *InternalService) updateImageStatus(
 	imageID types.UUID,
 	operation *models.ImageOperation,
 	logger *zap.SugaredLogger,
-) error {
+) (*models.Image, error) {
 	if operation == nil {
-		return nil
+		return nil, nil
 	}
 
 	image, err := s.imageRepo.GetByID(imageID)
@@ -864,7 +925,7 @@ func (s *InternalService) updateImageStatus(
 		*operation.CompletedAt = time.Now()
 		s.opRepo.Update(operation) //nolint:errcheck // 忽略更新错误，记录主要错误
 		logger.Errorf("get image meta data failed: %v", err)
-		return fmt.Errorf("get image meta data failed: %w", err)
+		return nil, fmt.Errorf("get image meta data failed: %w", err)
 	}
 
 	image.Status = models.Active
@@ -875,10 +936,10 @@ func (s *InternalService) updateImageStatus(
 		*operation.CompletedAt = time.Now()
 		s.opRepo.Update(operation) //nolint:errcheck // 忽略更新错误，记录主要错误
 		logger.Errorf("failed to update image meta data: %v", err)
-		return fmt.Errorf("failed to update image meta data: %w", err)
+		return nil, fmt.Errorf("failed to update image meta data: %w", err)
 	}
 	logger.Infof("image status updated to active")
-	return nil
+	return image, nil
 }
 
 // completeOperation 将操作标记为成功完成
@@ -907,6 +968,7 @@ func (s *InternalService) completeOperation(
 	operation.CompletedAt = &time.Time{}
 	*operation.CompletedAt = time.Now()
 	if err := s.opRepo.Update(operation); err != nil {
+		logger.Errorf("failed to update operation when completing: %v", err)
 		return fmt.Errorf("failed to update operation: %w", err)
 	}
 	logger.Infof("operation completed successfully")
@@ -957,6 +1019,7 @@ func (s *InternalService) handleDelete(
 	// 实现镜像删除逻辑
 	var deletePayload utils.ImageDeleteMessage
 	if err := json.Unmarshal(payload, &deletePayload); err != nil {
+		zap.S().Errorf("failed to parse delete payload: %v", err)
 		return fmt.Errorf("failed to parse delete payload: %w", err)
 	}
 	logger := zap.S().With("trace_id", deletePayload.TraceID)
@@ -965,6 +1028,17 @@ func (s *InternalService) handleDelete(
 		deletePayload.OperationID,
 		deletePayload.InternalFQIN,
 	)
+
+	imageID := types.MustParseUUID(deletePayload.ImageID)
+	imageForQuota, fetchErr := s.imageRepo.GetByID(imageID)
+	if fetchErr != nil {
+		logger.Warnf(
+			"failed to load image %s for quota release: %v",
+			deletePayload.ImageID,
+			fetchErr,
+		)
+		imageForQuota = nil
+	}
 
 	operation, err := s.getAndValidateOperation(deletePayload.OperationID, logger)
 	if err != nil {
@@ -1003,10 +1077,213 @@ func (s *InternalService) handleDelete(
 	logger.Infof("image deleted successfully: %s", deletePayload.InternalFQIN)
 
 	// 更新镜像状态为 Deleted
-	if err := s.imageRepo.SetStatus(types.MustParseUUID(deletePayload.ImageID), models.Deleted); err != nil {
+	if err := s.imageRepo.SetStatus(imageID, models.Deleted); err != nil {
 		logger.Errorf("failed to set image status: %v", err)
 	}
 
-	// 完成操作
-	return s.completeOperation(operation, logger)
+	if imageForQuota != nil {
+		s.applyQuotaUsage(imageForQuota, deletePayload.TraceID, 0, true, "release", logger)
+	}
+
+	if err := s.completeOperation(operation, logger); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+// applyQuotaUsage 调用配额服务更新镜像使用量或归还配额
+// 将镜像上下文转换为配额请求并调用配额管理服务。
+//
+// 参数:
+// - image: 目标镜像实体
+// - traceID: 链路追踪 ID，用于请求头
+// - usageBytes: 需要上报的使用量（字节）
+// - enforce: 是否强制更新使用量
+// - action: 日志记录中的动作描述，例如 deduct 或 release
+// - logger: 日志记录器
+//
+// 返回值:
+// - 无
+//
+// 处理流程:
+// 1. 校验镜像实体与配额客户端是否就绪
+// 2. 构造配额请求头与实体信息
+// 3. 调用配额服务更新存储使用量
+// 4. 根据调用结果输出日志
+func (s *InternalService) applyQuotaUsage(
+	image *models.Image,
+	traceID string,
+	usageBytes int64,
+	enforce bool,
+	action string,
+	logger *zap.SugaredLogger,
+) {
+	if image == nil {
+		logger.Warnf("skip storage quota %s: image is nil", action)
+		return
+	}
+	if s.quotaClient == nil {
+		logger.Debugf(
+			"skip storage quota %s for image %s: quota client not initialized",
+			action,
+			image.ID.String(),
+		)
+		return
+	}
+
+	req, traceUserID, err := prepareQuotaUsageRequest(image, traceID, usageBytes, enforce)
+	if err != nil {
+		logger.Warnf(
+			"skip storage quota %s for image %s: %v",
+			action,
+			image.ID.String(),
+			err,
+		)
+		return
+	}
+
+	quotaCtx := trace.SetTraceInfo(context.Background(), req.GetHeader().GetTrace().GetId(), traceUserID)
+	if _, err := s.quotaClient.PutStorageQuotaUsage(quotaCtx, req); err != nil {
+		logger.Errorf(
+			"failed to %s storage quota for image %s: %v",
+			action,
+			image.ID.String(),
+			err,
+		)
+		return
+	}
+
+	logger.Infof("storage quota %s succeeded for image %s", action, image.ID.String())
+}
+
+// prepareQuotaUsageRequest 根据镜像信息构造配额请求
+// 将镜像所有权映射为配额实体或用户信息，并生成请求头。
+//
+// 参数:
+// - image: 目标镜像实体
+// - traceID: 链路追踪 ID
+// - usageBytes: 需要上报的存储使用量
+// - enforce: 是否强制更新使用量
+//
+// 返回值:
+// - *qmpb.StorageQuotaUsageRequest: 构造完成的配额请求
+// - int64: 用于链路追踪的用户 ID
+// - error: 构造过程中发生的错误
+//
+// 处理流程:
+// 1. 校验镜像实体及必要字段
+// 2. 初始化请求头并填充追踪信息
+// 3. 根据镜像归属类型构造用户或实体信息
+// 4. 返回配额请求与追踪用户 ID
+func prepareQuotaUsageRequest(
+	image *models.Image,
+	traceID string,
+	usageBytes int64,
+	enforce bool,
+) (*qmpb.StorageQuotaUsageRequest, int64, error) {
+	if image == nil {
+		return nil, 0, fmt.Errorf("image is nil")
+	}
+
+	header := &pbcommon.Header{}
+	types.FillHeader(header)
+	if traceID != "" {
+		header.Trace.Id = traceID
+	} else {
+		header.Trace.Id = types.NewUUID().String()
+	}
+
+	usage := &pbcommon.StorageQuotaUsage{
+		AssetType:  "image",
+		AssetId:    image.ID.String(),
+		UsageBytes: usageBytes,
+		Enforce:    enforce,
+		Precheck:   false,
+	}
+
+	var traceUserID int64
+
+	switch image.OwnerType {
+	case types.OwnerTypeUser:
+		ownerID, err := strconv.ParseInt(image.OwnerID, 10, 64)
+		if err != nil || ownerID <= 0 {
+			return nil, 0, fmt.Errorf("invalid user owner id %q", image.OwnerID)
+		}
+		if image.ProjectID == nil || image.ProjectID.IsEmpty() {
+			return nil, 0, fmt.Errorf(
+				"project id is required for user image %s",
+				image.ID.String(),
+			)
+		}
+		usage.EntityOrUserInfo = &pbcommon.StorageQuotaUsage_UserInfo{
+			UserInfo: &pbcommon.UserStorageInfo{
+				UserId:    ownerID,
+				ProjectId: image.ProjectID.String(),
+			},
+		}
+		header.User.Id = ownerID
+		header.Context.ProjectId = image.ProjectID.String()
+		header.Context.OrganizationId = uuidToString(image.OrganizationID)
+		traceUserID = ownerID
+	case types.OwnerTypeProject:
+		if image.ProjectID == nil || image.ProjectID.IsEmpty() {
+			return nil, 0, fmt.Errorf(
+				"project id is required for project image %s",
+				image.ID.String(),
+			)
+		}
+		usage.EntityOrUserInfo = &pbcommon.StorageQuotaUsage_EntityId{
+			EntityId: image.ProjectID.String(),
+		}
+		header.Context.ProjectId = image.ProjectID.String()
+		header.Context.OrganizationId = uuidToString(image.OrganizationID)
+		header.User.Id = image.CreatorID
+		traceUserID = image.CreatorID
+	case types.OwnerTypeOrganization:
+		if image.OrganizationID == nil || image.OrganizationID.IsEmpty() {
+			return nil, 0, fmt.Errorf(
+				"organization id is required for organization image %s",
+				image.ID.String(),
+			)
+		}
+		usage.EntityOrUserInfo = &pbcommon.StorageQuotaUsage_EntityId{
+			EntityId: image.OrganizationID.String(),
+		}
+		header.Context.OrganizationId = image.OrganizationID.String()
+		header.User.Id = image.CreatorID
+		traceUserID = image.CreatorID
+	case types.OwnerTypePlatform:
+		usage.EntityOrUserInfo = &pbcommon.StorageQuotaUsage_EntityId{
+			EntityId: api.GetPlatformID().String(),
+		}
+		header.User.Id = image.CreatorID
+		traceUserID = image.CreatorID
+	default:
+		return nil, 0, fmt.Errorf("unsupported owner type %v", image.OwnerType)
+	}
+
+	return &qmpb.StorageQuotaUsageRequest{
+		Header:                header,
+		StorageQuotaUsageList: []*pbcommon.StorageQuotaUsage{usage},
+	}, traceUserID, nil
+}
+
+// uuidToString 安全地将 UUID 指针转换为字符串
+// 指针为空或零值时返回空字符串。
+//
+// 参数:
+// - id: 待转换的 UUID 指针
+//
+// 返回值:
+// - string: UUID 的字符串表示，若为空则返回空串
+//
+// 处理流程:
+// 1. 判断指针是否为空或零值
+// 2. 非空时返回对应的字符串表示
+func uuidToString(id *types.UUID) string {
+	if id == nil || id.IsEmpty() {
+		return ""
+	}
+	return id.String()
 }

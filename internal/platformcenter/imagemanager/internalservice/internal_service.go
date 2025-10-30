@@ -48,6 +48,7 @@ type InternalService interface {
 
 // CreateImageRequest 表示创建镜像所需的请求参数
 type CreateImageRequest struct {
+	ImageID        types.UUID           // 镜像ID，如为空则由内部生成
 	Name           string               // 镜像名
 	Tag            string               // 镜像 Tag
 	From           string               // 来源（FQIN 或 workspace UUID）
@@ -61,6 +62,7 @@ type CreateImageRequest struct {
 	ProjectID      types.UUID           // 项目 ID
 	OrganizationID types.UUID           // 组织 ID
 	ClusterID      types.UUID           // 集群 ID
+	Size           int64                // 镜像大小（字节）
 }
 
 // internalService 是 InternalService 的实现，持有各个 repository 的依赖
@@ -209,8 +211,13 @@ func (s *internalService) CreateImage(req *CreateImageRequest) (*models.Image, s
 
 	repoName := utils.GenerateRepoName(req.OwnerType, req.OwnerID, req.Name, req.Tag)
 
+	imageID := req.ImageID
+	if imageID.IsEmpty() {
+		imageID = types.NewUUID()
+	}
+
 	image := &models.Image{
-		ID:             types.NewUUID(),
+		ID:             imageID,
 		Name:           req.Name,
 		Tag:            req.Tag,
 		Description:    req.Description,
@@ -226,12 +233,13 @@ func (s *internalService) CreateImage(req *CreateImageRequest) (*models.Image, s
 		OrganizationID: &req.OrganizationID,
 		ClusterID:      &req.ClusterID,
 		Fqin:           repoName,
+		Size:           req.Size,
 	}
 
 	// 创建操作记录
 	operation := &models.ImageOperation{
 		ID:            types.NewUUID(),
-		TargetID:      image.ID,
+		TargetID:      imageID,
 		TargetType:    models.ImageTarget,
 		OperationType: models.ImportOp,
 		Status:        models.Pending,
@@ -336,7 +344,11 @@ func (s *internalService) ListImages(
 // 处理流程:
 // 1. 查询镜像实体并在必要时更新描述
 // 2. 调用仓库 Upsert 标签集合
-func (s *internalService) UpdateImageMetadata(id types.UUID, description *string, labels []*models.ImageLabel) error {
+func (s *internalService) UpdateImageMetadata(
+	id types.UUID,
+	description *string,
+	labels []*models.ImageLabel,
+) error {
 	image, err := s.imageRepo.GetByID(id)
 	if err != nil {
 		return err
@@ -376,7 +388,9 @@ func (s *internalService) DeleteImage(id types.UUID, force bool) (string, codes.
 	}
 
 	if !force && image.Status != models.Active && image.Status != models.Failed {
-		return "", codes.ImageNotInActiveOrFailedState, errors.New("image not in active or failed state")
+		return "", codes.ImageNotInActiveOrFailedState, errors.New(
+			"image not in active or failed state",
+		)
 	}
 
 	// 创建删除操作
@@ -393,7 +407,9 @@ func (s *internalService) DeleteImage(id types.UUID, force bool) (string, codes.
 	// 将创建操作、删除标签、更新镜像状态放入同一个事务中
 	tx := s.imageRepo.Begin()
 	if tx == nil {
-		return "", codes.ImageOperationCreateFailed, errors.New("failed to begin image delete transaction")
+		return "", codes.ImageOperationCreateFailed, errors.New(
+			"failed to begin image delete transaction",
+		)
 	}
 	if tx.Error != nil {
 		return "", codes.ImageOperationCreateFailed, tx.Error
@@ -490,14 +506,15 @@ func (s *internalService) ListImagesByOwner(
 	filter := &repositories.ImageFilter{}
 	filter.OwnerType = utils.ToModelOwnerType(ownerTypeStr)
 	filter.OwnerID = ownerID
-	filter.Type = models.Custom // 只清理自定义镜像
-	// scopeTypeStr: "platform"/"organization"/"project"
-	switch scopeTypeStr {
-	case "platform":
+	filter.Types = []models.ImageType{models.Custom} // 只清理自定义镜像
+	// scopeTypeStr: platform/organization/project
+	scopeType, _ := utils.ParseProtoOwnerType(scopeTypeStr)
+	switch scopeType {
+	case types.OwnerTypePlatform:
 		// 平台镜像无需额外字段
-	case "organization":
+	case types.OwnerTypeOrganization:
 		filter.OrganizationID, _ = types.ParseUUID(scopeID)
-	case "project":
+	case types.OwnerTypeProject:
 		filter.ProjectID, _ = types.ParseUUID(scopeID)
 	}
 	images, _, err := s.ListImages(filter, 0, 0)
@@ -518,8 +535,8 @@ func (s *internalService) ListImagesByOwner(
 // 2. 调用 ListImages 获取结果
 func (s *internalService) ListPlatformCustomImages() ([]*models.Image, error) {
 	filter := &repositories.ImageFilter{}
-	filter.Type = models.Custom
-	filter.OwnerType = utils.ToModelOwnerType("platform")
+	filter.Types = []models.ImageType{models.Custom}
+	filter.OwnerType = types.OwnerTypePlatform
 	images, _, err := s.ListImages(filter, 0, 10000)
 	return images, err
 }

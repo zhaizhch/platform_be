@@ -67,7 +67,7 @@ type ImageRegistryConfig struct {
 
 // ImageQuotaConfig 镜像配额配置
 type ImageQuotaConfig struct {
-	Preserve int `mapstructure:"preserve" validate:"required,min=1"` // 保留空间(GiB)
+	QuotaManagerEndpoint string `mapstructure:"quota_manager_endpoint" validate:"required"`
 }
 
 // ImageAPIServerConfig 镜像API服务配置

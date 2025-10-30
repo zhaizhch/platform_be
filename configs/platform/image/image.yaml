@@ -8,7 +8,7 @@ image:
       username: "user"
       password: "password"
     quota:
-      preserve: 1 # GiB
+      quota_manager_endpoint: "localhost:31111"
   api_server:
     port: 8080
   worker:

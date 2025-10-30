@@ -23,4 +23,6 @@ const (
 	PMDeleteOrgUnit = 10
 	// PMDeleteMemberInOrgUnit = 11
 	PMDeleteMemberInOrgUnit = 11
+	// ImageMQRetryType for image-related MQ notifications
+	ImageMQRetryType = 12
 )

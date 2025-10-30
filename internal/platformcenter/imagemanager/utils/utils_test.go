@@ -126,7 +126,12 @@ func TestToProtoImage_OptionalFields_Labels_Source_Owner(t *testing.T) {
 		t.Fatalf("unexpected source type import: %s", p.SourceType)
 	}
 	if p.ClusterId == "" || p.ProjectId == "" || p.OrganizationId == "" {
-		t.Fatalf("expected optional ids to be present: %v %v %v", p.ClusterId, p.ProjectId, p.OrganizationId)
+		t.Fatalf(
+			"expected optional ids to be present: %v %v %v",
+			p.ClusterId,
+			p.ProjectId,
+			p.OrganizationId,
+		)
 	}
 	if p.DeletedAt == "" {
 		t.Fatalf("expected DeletedAt to be set")

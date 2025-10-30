@@ -315,44 +315,57 @@ message ListImagesRequest {
     max_len: 255
     pattern: "^[a-z0-9_.-]+$"
     ignore_empty: true
-  }]; // 按镜像名称筛选
-  string type = 12 [(validate.rules).string = {
-    in: [
-      "stock",
-      "custom"
-    ]
-    ignore_empty: true
-  }]; // 按镜像类型筛选：stock 或 custom
-  string source_type = 13 [(validate.rules).string = {
-    in: [
-      "import",
-      "build",
-      "save"
-    ]
-    ignore_empty: true
-  }]; // 按镜像来源筛选：导入、构建或保存
-  string used_for = 14 [(validate.rules).string = {
-    in: [
-      "inference",
-      "training",
-      "data_preprocess",
-      "development",
-      "common"
-    ]
-    ignore_empty: true
-  }]; // 按镜像用途筛选对应业务场景，可选值包括推理（inference）、训练（training）、数据预处理（data_preprocess）、开发（development）或通用（common）
-  string status = 15 [(validate.rules).string = {
-    in: [
-      "importing",
-      "saving",
-      "building",
-      "active",
-      "deleting",
-      "deleted",
-      "failed"
-    ]
-    ignore_empty: true
-  }]; // 按镜像状态筛选，可选值包括：导入中（importing）/保存中（saving）/构建中（building）/可用（active）/删除中（deleting）/已删除（deleted）/失败（failed）
+  }]; // 按镜像名称筛选, 支持模糊匹配
+  repeated string type = 12 [(validate.rules).repeated = {
+    items: {
+      string: {
+        in: [
+          "stock",
+          "custom"
+        ]
+      }
+    }
+  }]; // 按镜像类型筛选：支持多选（stock 或 custom）
+  repeated string source_type = 13 [(validate.rules).repeated = {
+    items: {
+      string: {
+        in: [
+          "import",
+          "build",
+          "save",
+          "copy"
+        ]
+      }
+    }
+  }]; // 按镜像来源筛选：支持多选（导入、构建或保存）
+  repeated string used_for = 14 [(validate.rules).repeated = {
+    items: {
+      string: {
+        in: [
+          "inference",
+          "training",
+          "data_preprocess",
+          "development",
+          "common"
+        ]
+      }
+    }
+  }]; // 按镜像用途筛选：支持多选，可选值包括推理（inference）、训练（training）、数据预处理（data_preprocess）、开发（development）或通用（common）
+  repeated string status = 15 [(validate.rules).repeated = {
+    items: {
+      string: {
+        in: [
+          "importing",
+          "saving",
+          "building",
+          "active",
+          "deleting",
+          "deleted",
+          "failed"
+        ]
+      }
+    }
+  }]; // 按镜像状态筛选：支持多选，可选值包括导入中（importing）/保存中（saving）/构建中（building）/可用（active）/删除中（deleting）/已删除（deleted）/失败（failed）
   repeated LabelFilter labels = 16 [(validate.rules).repeated = {
     items: {
       message: {required: true}
@@ -381,6 +394,32 @@ message ListImagesRequest {
     ]
     ignore_empty: true
   }]; // 接口查询模式：user 用户视角（项目中）、console 个人工作台视角、admin 管理员工作台视角，默认 user
+  repeated string owner_type = 18 [(validate.rules).repeated = {
+    items: {
+      string: {
+        in: [
+          "user",
+          "project",
+          "organization",
+          "platform"
+        ]
+      }
+    }
+  }]; // 按镜像拥有者类型筛选：支持多选（user/project/organization/platform）
+  string sort_by = 19 [(validate.rules).string = {
+    in: [
+      "created_at",
+      "updated_at"
+    ]
+    ignore_empty: true
+  }]; // 排序字段：支持按创建时间(created_at)或最近更新时间(updated_at)排序
+  string sort_order = 20 [(validate.rules).string = {
+    in: [
+      "asc",
+      "desc"
+    ]
+    ignore_empty: true
+  }]; // 排序方向：升序(asc)或降序(desc)，默认为降序
 }
 
 // 列出镜像响应

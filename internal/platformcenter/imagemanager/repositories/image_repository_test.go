@@ -48,7 +48,17 @@ func TestImageRepository_CRUD_and_Labels(t *testing.T) {
 	// prepare an image result row for GetByID
 	id := types.MustParseUUID("00000000-0000-0000-0000-000000000100")
 	now := time.Now()
-	columns := []string{"id", "name", "tag", "creator_id", "owner_id", "owner_type", "created_at", "updated_at", "fqin"}
+	columns := []string{
+		"id",
+		"name",
+		"tag",
+		"creator_id",
+		"owner_id",
+		"owner_type",
+		"created_at",
+		"updated_at",
+		"fqin",
+	}
 	mock.ExpectQuery(regexp.QuoteMeta("SELECT * FROM \"images\" WHERE id = $1 AND deleted_at IS NULL ORDER BY \"images\".\"id\" LIMIT $2")).
 		WithArgs(id.String(), sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows(columns).AddRow(id.String(), "n", "t", 1, "1", int(types.OwnerTypeUser), now, now, "r/v:tag"))
@@ -262,9 +272,6 @@ func TestCreateUpdateList_NotImplemented(t *testing.T) {
 	if _, _, err := repo.List(&ImageFilter{}, 0, 10); err == nil {
 		t.Fatalf("expected not implemented error for List")
 	}
-}
-
-func TestCreate_NilAndUpdate_Invalid(t *testing.T) {
 }
 
 func TestSoftDelete_GetByID_EmptyID(t *testing.T) {

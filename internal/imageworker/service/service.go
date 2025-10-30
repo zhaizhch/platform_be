@@ -4,6 +4,9 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -11,6 +14,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/mq"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	"gitlab.bjuci.io/platform-be/internal/imageworker/internalservice"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/clients"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/repositories"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/utils"
 	proto "gitlab.bjuci.io/platform-be/proto/aipilot/v2/imageworker"
@@ -32,6 +36,9 @@ type Service struct {
 	// 消息队列客户端
 	mqClient mq.PlatformMQ
 
+	// 配额管理客户端
+	quotaClient clients.QuotaClient
+
 	// 用于管理daemon的退出
 	wg     sync.WaitGroup
 	stopCh chan struct{}
@@ -46,6 +53,7 @@ type Service struct {
 // 参数:
 // - db: 数据库连接实例，供仓库层使用
 // - mqClient: 消息队列客户端，用于消费镜像相关任务
+// - quotaManagerEndpoint: 命令行覆盖配置中的配额管理端点
 //
 // 返回值:
 // - *Service: 构建完成的服务对象，失败时返回 nil
@@ -58,47 +66,44 @@ type Service struct {
 func NewService(
 	db *gorm.DB,
 	mqClient mq.PlatformMQ, // 添加消息队列客户端
+	quotaManagerEndpoint string,
 ) *Service {
-	// TODO: QuotaService 客户端初始化
-
-	if db == nil {
-		zap.S().Error("nil gorm.DB passed to NewService")
+	if !validateNewServiceInputs(db, mqClient) {
 		return nil
 	}
 
-	if mqClient == nil {
-		zap.S().Warn("mq client is nil")
-		return nil
-	}
-
-	// 创建 repository
-	imageRepo, err := repositories.NewImageRepository(db)
+	imageRepo, opRepo, err := newWorkerRepositories(db)
 	if err != nil {
-		zap.S().Errorf("failed to create image repository: %v", err)
+		zap.S().Errorf("failed to create repositories: %v", err)
 		return nil
 	}
 
-	opRepo, err := repositories.NewOperationRepository(db)
+	cfg, err := loadImageWorkerConfig()
 	if err != nil {
-		zap.S().Errorf("failed to create operation repository: %v", err)
+		zap.S().Error(err.Error())
 		return nil
 	}
 
-	failoverInterval := time.Minute
-	pendingAutoStartInterval := 2 * time.Minute
-	if cfg := config.GetConfig(); cfg != nil {
-		workerCfg := cfg.Image.Worker
-		if workerCfg.FailoverScanInterval > 0 {
-			failoverInterval = workerCfg.FailoverScanInterval
-		}
-		if workerCfg.PendingOperationAutoStartAfter > 0 {
-			pendingAutoStartInterval = workerCfg.PendingOperationAutoStartAfter
-		}
+	endpoint, err := resolveQuotaEndpoint(cfg, quotaManagerEndpoint)
+	if err != nil {
+		zap.S().Error(err.Error())
+		return nil
 	}
+
+	quotaClient, err := clients.NewQuotaClient(endpoint)
+	if err != nil {
+		zap.S().Errorf("failed to create quota manager client: %v", err)
+		return nil
+	}
+
+	failoverInterval, pendingAutoStartInterval := resolveWorkerIntervals(cfg)
+
+	internalSvc := internalservice.NewInternalService(quotaClient, imageRepo, opRepo)
 
 	s := &Service{
-		internalService:          internalservice.NewInternalService(nil, imageRepo, opRepo),
+		internalService:          internalSvc,
 		mqClient:                 mqClient,
+		quotaClient:              quotaClient,
 		stopCh:                   make(chan struct{}),
 		failoverInterval:         failoverInterval,
 		pendingAutoStartInterval: pendingAutoStartInterval,
@@ -110,31 +115,187 @@ func NewService(
 		"pending_auto_start_interval", pendingAutoStartInterval,
 	)
 
-	// 启动时先执行一次 failover，恢复运行中的任务
-	s.wg.Add(1)
-	go func() {
-		defer s.wg.Done()
-		zap.S().Info("startup failover worker goroutine started")
-		s.runStartupFailover()
-	}()
-
-	// 启动 daemon 监听消息队列
-	s.wg.Add(1)
-	go func() {
-		defer s.wg.Done()
-		zap.S().Info("message queue daemon goroutine started")
-		s.startMessageQueueDaemon()
-	}()
-
-	// 启动 failover daemon，周期性扫描 pending 操作
-	s.wg.Add(1)
-	go func() {
-		defer s.wg.Done()
-		zap.S().Info("failover daemon goroutine started")
-		s.startFailoverDaemon()
-	}()
+	s.startDaemons()
 
 	return s
+}
+
+// validateNewServiceInputs 校验创建 Service 所需的核心依赖是否可用。
+// 当数据库或消息队列客户端缺失时记录日志并阻止继续执行。
+//
+// 参数:
+// - db: gorm 数据库实例，应在外部初始化完成
+// - mqClient: 消息队列客户端，用于消费镜像任务
+//
+// 返回值:
+// - bool: 依赖满足时为 true，缺失时为 false
+//
+// 处理流程:
+// 1. 检查数据库实例是否为空
+// 2. 检查消息队列客户端是否为空
+// 3. 校验通过则返回 true，否则记录日志并返回 false
+func validateNewServiceInputs(db *gorm.DB, mqClient mq.PlatformMQ) bool {
+	if db == nil {
+		zap.S().Error("nil gorm.DB passed to NewService")
+		return false
+	}
+	if mqClient == nil {
+		zap.S().Warn("mq client is nil")
+		return false
+	}
+	return true
+}
+
+// newWorkerRepositories 构建镜像与操作的仓库实例。
+// 将数据库句柄封装为仓库实现，供内部服务使用。
+//
+// 参数:
+// - db: 已建立连接的 gorm 数据库实例
+//
+// 返回值:
+// - repositories.ImageRepository: 镜像仓库实现
+// - repositories.OperationRepository: 操作仓库实现
+// - error: 构建任一仓库失败时返回错误
+//
+// 处理流程:
+// 1. 使用数据库实例创建镜像仓库
+// 2. 使用数据库实例创建操作仓库
+// 3. 返回仓库实例与可能的错误
+func newWorkerRepositories(db *gorm.DB) (repositories.ImageRepository, repositories.OperationRepository, error) {
+	imageRepo, err := repositories.NewImageRepository(db)
+	if err != nil {
+		return nil, nil, fmt.Errorf("create image repository: %w", err)
+	}
+
+	opRepo, err := repositories.NewOperationRepository(db)
+	if err != nil {
+		return nil, nil, fmt.Errorf("create operation repository: %w", err)
+	}
+
+	return imageRepo, opRepo, nil
+}
+
+// loadImageWorkerConfig 读取全局配置实例。
+// 确保配置已初始化后返回给调用方。
+//
+// 参数:
+// - 无
+//
+// 返回值:
+// - *config.Configuration: 当前加载的配置实例
+// - error: 配置未初始化时返回错误
+//
+// 处理流程:
+// 1. 获取全局配置单例
+// 2. 检查配置是否为空
+// 3. 成功时返回配置实例，否则返回错误
+func loadImageWorkerConfig() (*config.Configuration, error) {
+	cfg := config.GetConfig()
+	if cfg == nil {
+		return nil, errors.New("configuration not initialized")
+	}
+	return cfg, nil
+}
+
+// resolveQuotaEndpoint 确定配额服务的访问端点。
+// 支持命令行覆盖配置文件中的默认地址。
+//
+// 参数:
+// - cfg: 已加载的全局配置
+// - override: 命令行传入的端点覆盖值
+//
+// 返回值:
+// - string: 选定后的配额服务端点
+// - error: 端点缺失时返回错误
+//
+// 处理流程:
+// 1. 读取配置中的默认端点并做裁剪
+// 2. 判断命令行覆盖值是否有效，若有效则替换
+// 3. 校验最终端点非空，返回端点或错误
+func resolveQuotaEndpoint(cfg *config.Configuration, override string) (string, error) {
+	endpoint := strings.TrimSpace(cfg.Image.Common.Quota.QuotaManagerEndpoint)
+	trimmedOverride := strings.TrimSpace(override)
+	if trimmedOverride != "" {
+		zap.S().Infow(
+			"Overriding quota manager endpoint via CLI flag",
+			"original", endpoint,
+			"override", trimmedOverride,
+		)
+		endpoint = trimmedOverride
+	}
+	if endpoint == "" {
+		return "", errors.New("quota manager endpoint is not configured")
+	}
+	return endpoint, nil
+}
+
+// resolveWorkerIntervals 解析工作服务守护的时间间隔参数。
+// 根据配置决定故障恢复与挂起操作自动拉起的周期。
+//
+// 参数:
+// - cfg: 已加载的全局配置
+//
+// 返回值:
+// - time.Duration: 故障恢复扫描间隔
+// - time.Duration: pending 操作自动拉起间隔
+//
+// 处理流程:
+// 1. 设置默认的守护间隔
+// 2. 若配置提供有效值则替换默认间隔
+// 3. 返回最终决定的两个时间间隔
+func resolveWorkerIntervals(cfg *config.Configuration) (time.Duration, time.Duration) {
+	failoverInterval := time.Minute
+	pendingAutoStartInterval := 2 * time.Minute
+	workerCfg := cfg.Image.Worker
+	if workerCfg.FailoverScanInterval > 0 {
+		failoverInterval = workerCfg.FailoverScanInterval
+	}
+	if workerCfg.PendingOperationAutoStartAfter > 0 {
+		pendingAutoStartInterval = workerCfg.PendingOperationAutoStartAfter
+	}
+	return failoverInterval, pendingAutoStartInterval
+}
+
+// startDaemons 启动服务内的所有后台守护协程。
+// 统一调度不同职责的守护任务，确保在服务构建后立即运行。
+//
+// 参数:
+// - 无
+//
+// 返回值:
+// - 无
+//
+// 处理流程:
+// 1. 启动启动期 failover 协程
+// 2. 启动消息队列消费协程
+// 3. 启动周期性故障恢复协程
+func (s *Service) startDaemons() {
+	s.spawn("startup failover worker", s.runStartupFailover)
+	s.spawn("message queue daemon", s.startMessageQueueDaemon)
+	s.spawn("failover daemon", s.startFailoverDaemon)
+}
+
+// spawn 启动命名的后台协程并维护 wait group。
+// 为守护任务提供统一的启动入口与日志输出。
+//
+// 参数:
+// - name: 协程名称，用于日志标识
+// - fn: 实际执行的协程函数
+//
+// 返回值:
+// - 无
+//
+// 处理流程:
+// 1. 增加 wait group 计数
+// 2. 启动 goroutine 并记录启动日志
+// 3. 执行传入函数并在结束时释放计数
+func (s *Service) spawn(name string, fn func()) {
+	s.wg.Add(1)
+	go func() {
+		defer s.wg.Done()
+		zap.S().Infow("service goroutine started", "name", name)
+		fn()
+	}()
 }
 
 // startMessageQueueDaemon 监听 MQ 消息并处理异步操作请求。
@@ -400,16 +561,26 @@ func (s *Service) processMessage(msg []byte) error {
 // 处理流程:
 // 1. 关闭停止信号通道
 // 2. 等待所有守护协程退出
-// 3. 预留关闭外部连接的扩展点
+// 3. 关闭外部连接
 func (s *Service) Close() error {
 	zap.S().Info("Service closing initiated")
 	close(s.stopCh)
 	s.wg.Wait()
 	zap.S().Info("Service goroutines stopped")
 
-	// TODO: 关闭gRPC客户端连接
-	// TODO: 关闭消息队列连接
+	if s.quotaClient != nil {
+		if err := s.quotaClient.Close(); err != nil {
+			zap.S().Warnf("failed to close quota client: %v", err)
+		}
+		s.quotaClient = nil
+	}
 
+	if s.mqClient != nil {
+		if err := s.mqClient.Close(); err != nil {
+			zap.S().Warnf("failed to close message queue client: %v", err)
+		}
+		s.mqClient = nil
+	}
 	return nil
 }
 
