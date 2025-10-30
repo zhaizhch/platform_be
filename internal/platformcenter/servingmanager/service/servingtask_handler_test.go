@@ -240,9 +240,6 @@ func TestBuildServingTaskUpdateParams(t *testing.T) {
 		assert.Equal(t, req.DesiredReplicas, updatedTask.DesiredReplicas)
 		assert.Equal(t, req.DeployMode, updatedTask.DeployMode)
 
-		// 验证状态重置
-		assert.Equal(t, int32(api.ServingTaskStateNotDeployed), updatedTask.State)
-
 		// 验证模型信息更新
 		assert.NotNil(t, updatedTask.ModelInfo)
 		assert.Equal(t, req.ModelId, updatedTask.ModelInfo.ID.String())

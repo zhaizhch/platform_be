@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	stderrors "errors"
-	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
@@ -350,8 +349,8 @@ func (s *Service) UpdateServingTask(
 		return nil, err
 	}
 	// 仅当任务处于未部署或部署失败时允许编辑
-	if _taskPO.State != int32(api.ServingTaskStateNotDeployed) &&
-		_taskPO.State != int32(api.ServingTaskStateDeployFailed) {
+	if update.State != int32(api.ServingTaskStateNotDeployed) &&
+		update.State != int32(api.ServingTaskStateDeployFailed) {
 		// 非可编辑状态：返回前置条件失败
 		return nil, errors.NewRPCError(codes.UpdateFailedByConflict, "serving task is not updatable in current state")
 	}
@@ -918,10 +917,6 @@ func buildServingTaskUpdateParams(req *pb.UpdateServingTaskRequest, old *api.Ser
 	if req.ServingConfig != nil {
 		updated.ServingConfig = api.BuildServingConfig(req.ServingConfig)
 	}
-
-	// 编辑需要自动更新下列属性
-	updated.UpdatedAt = time.Time{}
-	updated.State = int32(api.ServingTaskStateNotDeployed)
 
 	return updated
 }

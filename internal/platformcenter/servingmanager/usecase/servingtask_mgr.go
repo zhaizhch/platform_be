@@ -655,7 +655,10 @@ func (s *servingTaskMgr) UpdateServingTask(ctx context.Context, id types.UUID, u
 		}
 
 		// 4. 执行数据库更新
-		if err := s.taskRepo.Update(ctx, tx, task); err != nil {
+		update.ID = id
+		update.UpdatedAt = time.Now()
+		update.State = int32(api.ServingTaskStateNotDeployed)
+		if err := s.taskRepo.Update(ctx, tx, update); err != nil {
 			// TODO - 检查唯一性约束错误
 			return api.NewErrInternal(err)
 		}
