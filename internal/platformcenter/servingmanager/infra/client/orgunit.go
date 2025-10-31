@@ -13,11 +13,53 @@ import (
 	"gorm.io/gorm"
 )
 
+// isProjectInSet 检查项目ID是否在集合中
+func isProjectInSet(projectID types.UUID, projectIDSet map[types.UUID]struct{}) bool {
+	_, exists := projectIDSet[projectID]
+	return exists
+}
+
 // collectProjectsFromChildren 从子节点中收集项目信息
-func collectProjectsFromChildren(children []*internalapi.OrgUnitInTree, projs map[types.UUID]string) {
+// 如果提供了 projectIDSet，则只收集在集合中的项目；否则收集所有项目
+func collectProjectsFromChildren(
+	children []*internalapi.OrgUnitInTree,
+	projs map[types.UUID]string,
+	projectIDSet map[types.UUID]struct{},
+) {
 	for _, child := range children {
-		if child.Type == commonapi.Project {
+		if child.Type != commonapi.Project {
+			continue
+		}
+
+		// 如果没有提供过滤集合，或者项目在集合中，则收集该项目
+		if projectIDSet == nil || isProjectInSet(child.ID, projectIDSet) {
 			projs[child.ID] = child.Name
+		}
+	}
+}
+
+// findOrganizationInTree 在组织树中查找指定ID的组织
+func findOrganizationInTree(
+	orgUnitTree []*internalapi.OrgUnitInTree,
+	organizationID types.UUID,
+) *internalapi.OrgUnitInTree {
+	for _, orgUnit := range orgUnitTree {
+		if orgUnit.Type == commonapi.Organization && orgUnit.ID == organizationID {
+			return orgUnit
+		}
+	}
+	return nil
+}
+
+// collectProjectFromOrgUnit 从组织单元中收集项目（如果是项目类型）
+func collectProjectFromOrgUnit(
+	orgUnit *internalapi.OrgUnitInTree,
+	projs map[types.UUID]string,
+	projectIDSet map[types.UUID]struct{},
+) {
+	if orgUnit.Type == commonapi.Project {
+		if projectIDSet == nil || isProjectInSet(orgUnit.ID, projectIDSet) {
+			projs[orgUnit.ID] = orgUnit.Name
 		}
 	}
 }
@@ -25,27 +67,28 @@ func collectProjectsFromChildren(children []*internalapi.OrgUnitInTree, projs ma
 // processOrganizationScope 处理组织模式下的数据收集
 func processOrganizationScope(
 	orgUnitTree []*internalapi.OrgUnitInTree,
-	h *common.Header,
-) (orgs, projs map[types.UUID]string, err error) {
-	currentOrgID := types.MustParseUUIDContainEmptyStr(h.Context.OrganizationId)
-	if currentOrgID.IsEmpty() {
-		return nil, nil, fmt.Errorf("organization ID is not provided in header context")
-	}
-
-	// 预分配容量
+	organizationID types.UUID,
+	projectIDSet map[types.UUID]struct{},
+) (orgs, projs map[types.UUID]string) {
 	orgs = make(map[types.UUID]string, 1)
 	projs = make(map[types.UUID]string)
 
-	// 查找匹配的组织并收集其项目
-	for _, orgUnit := range orgUnitTree {
-		if orgUnit.ID == currentOrgID {
-			orgs[orgUnit.ID] = orgUnit.Name
-			collectProjectsFromChildren(orgUnit.Children, projs)
-			break
-		}
+	// 查找匹配的组织
+	matchedOrg := findOrganizationInTree(orgUnitTree, organizationID)
+	if matchedOrg != nil {
+		// 收集组织信息
+		orgs[matchedOrg.ID] = matchedOrg.Name
+		// 从组织的子节点中收集项目
+		collectProjectsFromChildren(matchedOrg.Children, projs, projectIDSet)
+		return orgs, projs
 	}
 
-	return orgs, projs, nil
+	// 如果没找到组织，尝试直接从树中收集符合条件的项目
+	for _, orgUnit := range orgUnitTree {
+		collectProjectFromOrgUnit(orgUnit, projs, projectIDSet)
+	}
+
+	return orgs, projs
 }
 
 // processPlatformScope 处理平台模式下的数据收集
@@ -60,10 +103,17 @@ func processPlatformScope(orgUnitTree []*internalapi.OrgUnitInTree) (orgs, projs
 	orgs = make(map[types.UUID]string, len(orgUnitTree))
 	projs = make(map[types.UUID]string, totalProjects)
 
-	// 收集所有组织和项目
+	// 收集所有组织和项目（平台模式下不进行过滤）
 	for _, orgUnit := range orgUnitTree {
-		orgs[orgUnit.ID] = orgUnit.Name
-		collectProjectsFromChildren(orgUnit.Children, projs)
+		switch orgUnit.Type {
+		case commonapi.Organization:
+			orgs[orgUnit.ID] = orgUnit.Name
+			// 收集组织的所有子项目，不进行过滤
+			collectProjectsFromChildren(orgUnit.Children, projs, nil)
+		case commonapi.Project:
+			// 直接收集项目
+			projs[orgUnit.ID] = orgUnit.Name
+		}
 	}
 
 	return orgs, projs
@@ -101,13 +151,23 @@ func GetOrgUnitUserTree(
 		logger.Errorf("[ProjectManager] failed to fetch OrgUnit tree: %v", err)
 		return nil, nil, err
 	}
+	if len(orgUnitTree) == 0 {
+		logger.Debugf("[ProjectManager] fetched empty OrgUnit tree")
+	}
 
 	// 根据scopeType决定处理逻辑
 	if scopeType == types.OwnerTypeOrganization {
-		return processOrganizationScope(orgUnitTree, h)
+		organizationID := types.MustParseUUIDContainEmptyStr(h.Context.OrganizationId)
+		projectIDs, err := internalapi.GetProjectIDsByOrganization(ctx, db, organizationID)
+		if err != nil {
+			logger.Errorf("[ProjectManager] failed to get project IDs: %v", err)
+			return nil, nil, err
+		}
+		orgs, projs = processOrganizationScope(orgUnitTree, organizationID, projectIDs)
+	} else {
+		orgs, projs = processPlatformScope(orgUnitTree)
 	}
 
-	orgs, projs = processPlatformScope(orgUnitTree)
 	return orgs, projs, nil
 }
 

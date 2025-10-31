@@ -110,6 +110,56 @@ type InferServiceQueryParams struct {
 	VisibleProjects []types.UUID
 }
 
+// DebugString returns a human-readable string for logging. Only non-empty fields are included.
+func (p *InferServiceQueryParams) DebugString() string {
+	var b strings.Builder
+	// paging is always helpful to print
+	fmt.Fprintf(&b, "  - paging: page=%d, pageSize=%d\n", p.Paging.Page, p.Paging.PageSize)
+
+	if p.Name != "" {
+		fmt.Fprintf(&b, "  - name filter: %s\n", p.Name)
+	}
+
+	// scope info
+	if p.ScopeType != 0 || !p.OrganizationID.IsEmpty() || !p.ProjectID.IsEmpty() {
+		fmt.Fprintf(&b, "  - scope: type=%d, orgID=%s, projID=%s\n", p.ScopeType, p.OrganizationID, p.ProjectID)
+	}
+
+	if p.CreatorID > 0 {
+		fmt.Fprintf(&b, "  - creatorID: %d\n", p.CreatorID)
+	}
+
+	if p.IncludeAncestorShared {
+		fmt.Fprintf(&b, "  - includeAncestorShared: %v\n", p.IncludeAncestorShared)
+	}
+
+	if len(p.States) > 0 {
+		fmt.Fprintf(&b, "  - states: %v\n", p.States)
+	}
+
+	if len(p.OwnerTypes) > 0 {
+		fmt.Fprintf(&b, "  - ownerTypes: %v\n", p.OwnerTypes)
+	}
+
+	if len(p.HealthStatuses) > 0 {
+		fmt.Fprintf(&b, "  - healthStatuses: %v\n", p.HealthStatuses)
+	}
+
+	if p.ModelID != "" {
+		fmt.Fprintf(&b, "  - modelID: %s\n", p.ModelID)
+	}
+
+	if len(p.VisibleOrgs) > 0 {
+		fmt.Fprintf(&b, "  - visibleOrgs: %v\n", p.VisibleOrgs)
+	}
+
+	if len(p.VisibleProjects) > 0 {
+		fmt.Fprintf(&b, "  - visibleProjects: %v\n", p.VisibleProjects)
+	}
+
+	return strings.TrimRight(b.String(), "\n")
+}
+
 // InferServiceUpdateParams parameters for updating inferservice
 type InferServiceUpdateParams struct {
 	Name        string
@@ -129,7 +179,9 @@ type BaseReportParams struct {
 type InferServiceReportParams struct {
 	BaseReportParams
 
-	ScopeType types.OwnerType
+	ScopeType      types.OwnerType
+	ProjectID      types.UUID
+	OrganizationID types.UUID
 }
 
 // ServingTaskReportParams parameters for reporting servingtask items
@@ -197,6 +249,36 @@ func (p *InferServiceReportParams) GetOwnerID() int64 {
 // GetProjectID 实现 VisibilityParams 接口
 func (p *InferServiceReportParams) GetProjectID() types.UUID {
 	return types.UUID{} // ReportParams 没有 ProjectID
+}
+
+// DebugString returns a human-readable string for logging. Only non-empty fields are included.
+func (p *InferServiceReportParams) DebugString() string {
+	var b strings.Builder
+
+	// scope info
+	if p.ScopeType != 0 || !p.OrganizationID.IsEmpty() || !p.ProjectID.IsEmpty() {
+		fmt.Fprintf(&b, "  - scope: type=%d, orgID=%s, projID=%s\n", p.ScopeType, p.OrganizationID, p.ProjectID)
+	}
+
+	if p.OwnerID != 0 {
+		fmt.Fprintf(&b, "  - ownerID: %d\n", p.OwnerID)
+	}
+
+	if p.OrgAll {
+		fmt.Fprintf(&b, "  - orgAll: true\n")
+	}
+	if len(p.VisibleOrgs) > 0 {
+		fmt.Fprintf(&b, "  - visibleOrgs: %v\n", p.VisibleOrgs)
+	}
+
+	if p.ProjAll {
+		fmt.Fprintf(&b, "  - projAll: true\n")
+	}
+	if len(p.VisibleProjects) > 0 {
+		fmt.Fprintf(&b, "  - visibleProjects: %v\n", p.VisibleProjects)
+	}
+
+	return strings.TrimRight(b.String(), "\n")
 }
 
 // PostProcessTaskStateChangeParams 任务状态变更后置处理参数

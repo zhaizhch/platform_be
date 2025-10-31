@@ -384,6 +384,64 @@ func (s *servingTaskMgr) getVisibleProjectsForScope(
 	return visibleProjects, entityNames, nil
 }
 
+// collectCreatorIDsFromTasks 从任务列表中收集所有创建者ID
+func collectCreatorIDsFromTasks(tasks []*api.ServingTaskInfo) []int64 {
+	userIDSet := make(map[int64]struct{})
+	for _, st := range tasks {
+		userIDSet[st.CreatorID] = struct{}{}
+	}
+
+	userIDList := make([]int64, 0, len(userIDSet))
+	for userID := range userIDSet {
+		userIDList = append(userIDList, userID)
+	}
+	return userIDList
+}
+
+// fillEntityNames 填充任务项的实体名称（组织、项目、创建者）
+func fillEntityNames(
+	item *ServingTaskListItem,
+	entityNames commonapi.EntityNameMap,
+	userNames map[int64]string,
+	creatorID int64,
+) {
+	// 填充创建者名字
+	if creatorName, exists := userNames[creatorID]; exists && creatorName != "" {
+		item.Creator = creatorName
+	}
+
+	// 填充组织名字
+	if orgName, exists := entityNames.GetEntityName(commonapi.EntityIntOrganization, item.OrganizationID); exists {
+		item.Organization = orgName
+	}
+
+	// 填充项目名字
+	if projName, exists := entityNames.GetEntityName(commonapi.EntityIntProject, item.ProjectID); exists {
+		item.Project = projName
+	}
+}
+
+// buildServingTaskListItems 构建任务列表项并填充名称
+func buildServingTaskListItems(
+	tasks []*api.ServingTaskInfo,
+	entityNames commonapi.EntityNameMap,
+	userNames map[int64]string,
+	logger *zap.SugaredLogger,
+) []*ServingTaskListItem {
+	results := make([]*ServingTaskListItem, 0, len(tasks))
+	for _, st := range tasks {
+		item, err := servingTaskInfoToSchema(st)
+		if err != nil {
+			logger.Errorw("ignore invalid ServingTaskInfo from DB", "object", st)
+			continue
+		}
+
+		fillEntityNames(item, entityNames, userNames, st.CreatorID)
+		results = append(results, item)
+	}
+	return results
+}
+
 // ListServingTask 查询推理任务列表，支持分页和多条件过滤，返回任务列表和总数
 func (s *servingTaskMgr) ListServingTask(
 	ctx context.Context,
@@ -397,6 +455,7 @@ func (s *servingTaskMgr) ListServingTask(
 
 	logger := trace.GetLogger(ctx)
 	logger.Debugf("start fetching visible projects and entity names...")
+
 	// 1. 获取可见组织和项目列表（可用于后面补充名字信息）
 	visibleProjects, entityNames, err := s.getVisibleProjectsForScope(ctx, header, params)
 	if err != nil {
@@ -410,43 +469,26 @@ func (s *servingTaskMgr) ListServingTask(
 
 	// 2. 根据过滤条件从数据库获取列表
 	logger.Debugf("start fetching serving task list from DB...")
-	_list, total, err := s.taskRepo.List(ctx, s.db, params)
+	taskList, total, err := s.taskRepo.List(ctx, s.db, params)
 	if err != nil {
 		return nil, 0, api.NewErrInternal(err)
 	}
 
-	_len := len(_list)
-	logger.Infow("fetched serving task list from DB", "total", total, "return", _len)
-	if _len == 0 {
+	taskCount := len(taskList)
+	logger.Infow("fetched serving task list from DB", "total", total, "return", taskCount)
+	if taskCount == 0 {
 		return nil, 0, nil
 	}
 
-	// 3. 获取当前页内的用户ID和队列ID，并调用API获取对应名称(名称不变，可以使用LRU缓存加速)
+	// 3. 获取当前页内的用户ID并调用API获取对应名称
+	userIDList := collectCreatorIDsFromTasks(taskList)
+	userNames, err := fetchUserNames(ctx, s.client, userIDList)
+	if err != nil {
+		return nil, 0, err
+	}
 
 	// 4. 构建对象并填充名字
-	results := make([]*ServingTaskListItem, 0, _len)
-	for _, st := range _list {
-		item, err := servingTaskInfoToSchema(st)
-		if err != nil {
-			logger.Errorw("ignore invalid ServingTaskInfo from DB", "object", st)
-			continue
-		}
-
-		// FIXME: 填充创建者名字
-		item.Creator = header.GetUser().Username
-
-		// 使用二级map填充组织和项目名字，避免UUID冲突
-		if orgName, exists := entityNames.GetEntityName(commonapi.EntityIntOrganization, item.OrganizationID); exists {
-			item.Organization = orgName
-		}
-
-		if projName, exists := entityNames.GetEntityName(commonapi.EntityIntProject, item.ProjectID); exists {
-			item.Project = projName
-		}
-
-		results = append(results, item)
-	}
-	// 打印调试信息
+	results := buildServingTaskListItems(taskList, entityNames, userNames, logger)
 	logger.Debugw("filled names for serving task list", "total", total, "return", len(results))
 
 	return results, total, nil

@@ -61,7 +61,7 @@ func (s *Service) CreateServingTask(
 		logger.Error(err)
 		return nil, err
 	}
-	// 通过context传递header信息，避免创建临时对象
+
 	ctx = types.WithHeader(ctx, req.Header)
 	_id, err := s.taskMgr.CreateServingTask(ctx, task)
 	if err != nil {

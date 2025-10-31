@@ -65,7 +65,7 @@ func (s *inferServiceMgr) ListInferService(
 	}
 
 	// 2. 根据过滤条件从数据库获取列表
-	logger.Debugf("start fetching infer service list from DB...")
+	logger.Debugf("start fetching infer service list from DB: \n%s", params.DebugString())
 	_list, total, err := s.svcRepo.List(ctx, s.db, params)
 	if err != nil {
 		return nil, 0, api.NewErrInternal(err)
@@ -78,6 +78,11 @@ func (s *inferServiceMgr) ListInferService(
 	}
 
 	// 3. 获取当前页内的用户ID，并调用API获取对应名称
+	userIDList := extractUserIDs(_list)
+	userNames, err := fetchUserNames(ctx, s.client, userIDList)
+	if err != nil {
+		return nil, 0, err
+	}
 
 	// 4. 构建对象并填充名字
 	results := make([]*InferService, 0, _len)
@@ -88,17 +93,8 @@ func (s *inferServiceMgr) ListInferService(
 			continue
 		}
 
-		// FIXME: 填充创建者名字
-		item.Creator = header.GetUser().Username
-
-		// 使用二级map填充组织和项目名字，避免UUID冲突
-		if orgName, exists := entityNames.GetEntityName(commonapi.EntityIntOrganization, item.OrganizationID); exists {
-			item.Organization = orgName
-		}
-
-		if projName, exists := entityNames.GetEntityName(commonapi.EntityIntProject, item.ProjectID); exists {
-			item.Project = projName
-		}
+		// 填充用户、组织和项目名字
+		fillInferServiceNames(item, po, userNames, entityNames)
 
 		results = append(results, item)
 	}
@@ -233,7 +229,7 @@ func (s *inferServiceMgr) GetInferService(
 	return s.processActiveInferService(ctx, header, svc, task)
 }
 
-// fillServiceDisplayNames 填充服务显示名称的辅助方法
+// fillServiceDisplayNames 填充服务显示名称的辅助方法(用于查看详情检查外部接口调用)
 func (s *inferServiceMgr) fillServiceDisplayNames(
 	ctx context.Context,
 	header *common.Header,
@@ -392,6 +388,25 @@ func (s *inferServiceMgr) ReportScopedInferServices(
 	if param == nil {
 		return nil, api.NewErrInternalWithMessage("nil report params")
 	}
+	header, ok := types.HeaderFromContext(ctx)
+	if !ok {
+		return nil, api.NewErrInternalWithMessage("header not found in context")
+	}
+
+	logger := trace.GetLogger(ctx)
+	// 1. 获取可见组织和项目列表（可用于后面补充名字信息）
+	logger.Debugf("start fetching visible orgs, projects and entity names...")
+	entityNames, err := getVisibleOrgAndProjects(
+		ctx, header, s.client, param.ScopeType,
+		param.OrganizationID,
+		param.ProjectID,
+	)
+	if err != nil {
+		return nil, api.NewErrInternal(err)
+	}
+	param.VisibleProjects = extractVisibleEntites(entityNames[commonapi.EntityIntProject])
+	param.VisibleOrgs = extractVisibleEntites(entityNames[commonapi.EntityIntOrganization])
+	logger.Debugf("reporting inference services with params:\n%s", param.DebugString())
 
 	ownerCount, scopeCount, err := s.svcRepo.ReportCounts(ctx, s.db, param)
 	if err != nil {
@@ -404,4 +419,49 @@ func (s *inferServiceMgr) ReportScopedInferServices(
 		"total": scopeCount,
 	}
 	return stats, nil
+}
+
+// extractUserIDs 从推理服务列表中提取唯一的用户ID（CreatorID和OwnerID）
+func extractUserIDs(services []*api.InferServicePO) []int64 {
+	userIDSet := make(map[int64]struct{})
+	for _, po := range services {
+		userIDSet[po.CreatorID] = struct{}{}
+		if po.OwnerID > 0 {
+			userIDSet[po.OwnerID] = struct{}{}
+		}
+	}
+	userIDList := make([]int64, 0, len(userIDSet))
+	for userID := range userIDSet {
+		userIDList = append(userIDList, userID)
+	}
+	return userIDList
+}
+
+// fillInferServiceNames 填充推理服务的用户、组织和项目名字(用于列表展示)
+func fillInferServiceNames(
+	item *InferService,
+	po *api.InferServicePO,
+	userNames map[int64]string,
+	entityNames commonapi.EntityNameMap,
+) {
+	// 使用获取到的用户名填充创建者名字
+	if creatorName, exists := userNames[po.CreatorID]; exists && creatorName != "" {
+		item.Creator = creatorName
+	}
+
+	// 填充所有者名字
+	if po.OwnerID > 0 {
+		if ownerName, exists := userNames[po.OwnerID]; exists && ownerName != "" {
+			item.Owner = ownerName
+		}
+	}
+
+	// 使用二级map填充组织和项目名字，避免UUID冲突
+	if orgName, exists := entityNames.GetEntityName(commonapi.EntityIntOrganization, item.OrganizationID); exists {
+		item.Organization = orgName
+	}
+
+	if projName, exists := entityNames.GetEntityName(commonapi.EntityIntProject, item.ProjectID); exists {
+		item.Project = projName
+	}
 }

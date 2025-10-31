@@ -37,16 +37,7 @@ func (s *Service) ListInferenceService(
 		logger.Errorf("failed to build inference service query params: %v", err)
 		return nil, err
 	}
-	logger.Debugf("inference service query params:")
-	logger.Debugf("  - paging: page=%d, pageSize=%d", params.Page, params.PageSize)
-	logger.Debugf("  - name filter: %s", params.Name)
-	logger.Debugf("  - scope: type=%d, orgID=%s, projID=%s",
-		params.ScopeType, params.OrganizationID, params.ProjectID)
-	logger.Debugf("  - creatorID: %d", params.CreatorID)
-	logger.Debugf("  - includeAncestorShared: %v", params.IncludeAncestorShared)
-	logger.Debugf("  - states: %v", params.States)
-	logger.Debugf("  - ownerTypes: %v", params.OwnerTypes)
-	logger.Debugf("  - healthStatuses: %v", params.HealthStatuses)
+	logger.Debugf("inference service query params:\n%s", params.DebugString())
 
 	// 2，TODO: 鉴权
 
@@ -303,6 +294,11 @@ func (s *Service) ReportScopedInferenceServices(
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
 
+	if req.Header.Context.InManagementMode {
+		return nil, errors.NewRPCError(codes.InvalidArguments,
+			"report inference services is not supported in management mode")
+	}
+
 	// 1, 解析请求对象
 	param, err := buildScopedInferenceOpParams(req)
 	if err != nil {
@@ -310,12 +306,12 @@ func (s *Service) ReportScopedInferenceServices(
 		return nil, err
 	}
 
-	logger.Debugf("request to report inference service: %+v", param)
+	logger.Debugf("request to report inference services:\n%s", param.DebugString())
+
 	// 2，TODO: 鉴权
 
-	// TODO: 调用项目管理的API，获得 用户在scope下有权限的组织/项目列表， 并更新param参数
-
-	// 3，调用业务层进行查询
+	// 3，调用业务层进行查询 (内部构建可见范围)
+	ctx = types.WithHeader(ctx, req.Header)
 	report, err := s.svcMgr.ReportScopedInferServices(ctx, param)
 	if err != nil {
 		logger.Error(err)
@@ -352,13 +348,14 @@ func buildScopedInferenceOpParams(req *pb.ScopedInferenceResourceOpRequest) (*ap
 		if orgID.IsEmpty() {
 			return nil, errors.NewRPCError(codes.InvalidArguments, "invalid organization ID format")
 		}
-		param.VisibleOrgs = append(param.VisibleOrgs, orgID)
+		param.OrganizationID = orgID
 
 	case types.OwnerTypeProject:
 		if projID.IsEmpty() {
 			return nil, errors.NewRPCError(codes.InvalidArguments, "invalid project ID format")
 		}
-		param.VisibleProjects = append(param.VisibleProjects, projID)
+		param.OrganizationID = orgID
+		param.ProjectID = projID
 
 	case types.OwnerTypePlatform:
 		// Platform 级无 ScopeID，留空即可
@@ -387,9 +384,15 @@ func buildInferenceServiceQueryParams(req *pb.ListInferenceServiceRequest) (*api
 		ModelID:               req.ModelId,
 	}
 
-	if err := setScopeInfo(params, req.Header); err != nil {
+	orgID, projID, scopeType, err := setOrgAndProjectIDs(req.Header)
+	if err != nil {
 		return nil, err
 	}
+
+	params.ScopeType = scopeType
+	params.OrganizationID = orgID
+	params.ProjectID = projID
+
 	// 如果是向上查询所有共享，则需要检查是否项目级别
 	if params.IncludeAncestorShared {
 		if params.ScopeType != types.OwnerTypeProject {
@@ -399,11 +402,11 @@ func buildInferenceServiceQueryParams(req *pb.ListInferenceServiceRequest) (*api
 		// 如果是项目级别，需要检查是否管理员
 		if req.Header.Context.InManagementMode {
 			return nil, errors.NewRPCError(
-				codes.InvalidArguments, "include ancestor shared is only supported for normal user")
+				codes.InvalidArguments, "parameter 'include_ancestor_shared' is only supported for non-management mode")
 		}
 	}
 
-	if !req.Header.Context.InManagementMode && req.Header.User != nil && req.Header.User.Id > 0 {
+	if !req.Header.Context.InManagementMode {
 		params.CreatorID = req.Header.User.Id
 	}
 
@@ -424,20 +427,6 @@ func buildInferenceServiceQueryParams(req *pb.ListInferenceServiceRequest) (*api
 	return params, nil
 }
 
-// setScopeInfo sets the scope type and related IDs based on the request header.
-func setScopeInfo(params *api.InferServiceQueryParams, header *common.Header) error {
-	orgID, projID, scopeType, err := setOrgAndProjectIDs(header)
-	if err != nil {
-		return err
-	}
-
-	params.ScopeType = scopeType
-	params.OrganizationID = orgID
-	params.ProjectID = projID
-
-	return nil
-}
-
 // setOwnerTypes sets the owner types based on request or scope type.
 func setOwnerTypes(params *api.InferServiceQueryParams, ownerTypes []common.Ownership) {
 	if len(ownerTypes) > 0 {
@@ -453,12 +442,14 @@ func setOwnerTypes(params *api.InferServiceQueryParams, ownerTypes []common.Owne
 			types.OwnerTypePlatform,
 			types.OwnerTypeOrganization,
 			types.OwnerTypeProject,
+			types.OwnerTypeUser,
 		}
 	case types.OwnerTypeOrganization:
 		// 组织级别：添加组织和项目
 		params.OwnerTypes = []types.OwnerType{
 			types.OwnerTypeOrganization,
 			types.OwnerTypeProject,
+			types.OwnerTypeUser,
 		}
 	case types.OwnerTypeProject:
 		// 项目级别：仅添加项目
@@ -468,6 +459,8 @@ func setOwnerTypes(params *api.InferServiceQueryParams, ownerTypes []common.Owne
 		if params.IncludeAncestorShared {
 			// 向上查询所有共享，则需要添加平台和组织
 			params.OwnerTypes = append(params.OwnerTypes, types.OwnerTypePlatform, types.OwnerTypeOrganization)
+		} else {
+			params.OwnerTypes = append(params.OwnerTypes, types.OwnerTypeUser)
 		}
 	}
 }
