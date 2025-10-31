@@ -1,6 +1,7 @@
 package authn
 
 import (
+	"context"
 	"encoding/base64"
 	"fmt"
 	"strings"
@@ -46,5 +47,26 @@ func CheckUserPass(iamSrv service.IAMService, b64UserPass string) (*types.TokenU
 	return &types.TokenUser{
 		ID:       userInfo.ID,
 		Username: userInfo.Username,
+		AuthInfo: types.AuthInfo{
+			AuthType: types.UserPass,
+		},
+	}, nil
+}
+
+// CheckAPIKey check the api key against the iam service
+func CheckAPIKey(apiKeyService service.APIKeyInterface, apiKey string) (*types.TokenUser, error) {
+	apiKeyInfo, authErr := apiKeyService.ValidateAPIKey(context.Background(), apiKey)
+	if authErr != nil {
+		zap.S().Errorf("fail to validate api key with error '%v'", authErr)
+		return nil, authErr
+	}
+	return &types.TokenUser{
+		ID:       apiKeyInfo.UserID,
+		Username: apiKeyInfo.UserName,
+		AuthInfo: types.AuthInfo{
+			AuthType:  types.APIKey,
+			KeyID:     apiKeyInfo.KeyID,
+			ExpiredAt: apiKeyInfo.ExpireTime,
+		},
 	}, nil
 }

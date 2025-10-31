@@ -12,7 +12,10 @@ import (
 	"gorm.io/gorm"
 )
 
-var iamSrv service.IAMService
+var (
+	iamSrv        service.IAMService
+	apiKeyService service.APIKeyInterface
+)
 
 // Init initializes the authentication module with database connection.
 func Init(db *gorm.DB) error {
@@ -24,6 +27,7 @@ func Init(db *gorm.DB) error {
 	if err := iamSrv.LoadBuildInRolePermissions(); err != nil {
 		return err
 	}
+	apiKeyService = service.NewAPIKeyService(db)
 
 	return nil
 }
@@ -40,12 +44,18 @@ func ValidateAuth(checkInfo types.CheckTokenInfo) (*types.TokenUser, error) {
 	case AuthzBearer:
 		tokenUser, err := auth.ParseJWT(splitToken[1])
 		if err != nil {
-			return nil, errors.NewRPCErrorf(codes.InvalidJWT, "invalid jwt token: %v", err)
+			tokenUser, err = CheckAPIKey(apiKeyService, splitToken[1])
+			if err != nil {
+				return nil, errors.NewRPCErrorf(codes.InvalidBearerToken, "invalid bearer token: %v", err)
+			}
 		}
 		return tokenUser, nil
-
 	case AuthzAPIKey:
-		// TODO - lxj
+		tokenUser, err := CheckAPIKey(apiKeyService, splitToken[1])
+		if err != nil {
+			return nil, errors.NewRPCErrorf(codes.InvalidAPIKey, "invalid api key: %v", err)
+		}
+		return tokenUser, nil
 	case AuthzUserPass:
 		// CheckUserPass will return formated RPC error
 		return CheckUserPass(iamSrv, splitToken[1])

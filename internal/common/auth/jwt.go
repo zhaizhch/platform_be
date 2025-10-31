@@ -113,6 +113,10 @@ func ParseJWT(jwtToken string) (*types.TokenUser, error) {
 		return &types.TokenUser{
 			ID:       claims.UserID,
 			Username: claims.Username,
+			AuthInfo: types.AuthInfo{
+				AuthType:  types.JWTToken,
+				ExpiredAt: claims.ExpiresAt.Unix(),
+			},
 		}, nil
 	}
 	return nil, fmt.Errorf("failed to validate the JWT token")

@@ -6,9 +6,3 @@ const (
 	AuthzAPIKey   = "APIKey"
 	AuthzUserPass = "Basic"
 )
-
-// supported token types
-const (
-	JWTToken = "JWTToken"
-	APIKey   = "APIKey"
-)

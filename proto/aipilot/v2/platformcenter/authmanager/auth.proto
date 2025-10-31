@@ -26,14 +26,14 @@ service AuthService {
   }
 
   //Login, auth with JWT or APIKey
-  rpc Login(aipilot.v2.common.Header) returns (LoginResponse) {
+  rpc Login(LoginRequest) returns (LoginResponse) {
     option (google.api.http) = {
       post : "/api/v2/iam/auth/token/login" //uri
     };
   }
 
  //RefreshToken, refresh the JWT or APIKey
-  rpc RefreshToken(aipilot.v2.common.Header) returns (UserToken) {
+  rpc RefreshToken(LoginRequest) returns (UserToken) {
     option (google.api.http) = {
       post : "/api/v2/iam/auth/token/refresh" //uri
     };

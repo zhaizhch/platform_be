@@ -75,4 +75,46 @@ var (
 	// FailedQueryRoles failed to query roles
 	FailedQueryRoles = Factory.RegisterCode("070152", "FailedQueryRoles",
 		codes.Internal, http.StatusInternalServerError)
+	// FailedValidateKey failed to validate the provided key
+	FailedValidateKey = Factory.RegisterCode("070153", "FailedValidateKey",
+		codes.InvalidArgument, http.StatusBadRequest)
+	// ExpiredKey the provided key is expired
+	ExpiredKey = Factory.RegisterCode("070154", "ExpiredKey",
+		codes.InvalidArgument, http.StatusBadRequest)
+	// FailedGenerateAPIKey fail to generate API key
+	FailedGenerateAPIKey = Factory.RegisterCode("070155", "FailedGenerateAPIKey",
+		codes.Internal, http.StatusInternalServerError)
+	// FailedQueryAPIKey  failed to query API key
+	FailedQueryAPIKey = Factory.RegisterCode("070156", "FailedQueryAPIKey",
+		codes.Internal, http.StatusInternalServerError)
+	// FailedDeleteAPIKey failed to delete API key
+	FailedDeleteAPIKey = Factory.RegisterCode("070157", "FailedDeleteAPIKey",
+		codes.Internal, http.StatusInternalServerError)
+	// TaskKeyExistForOtherUser the task key already exists for other user
+	TaskKeyExistForOtherUser = Factory.RegisterCode("070158", "TaskKeyExistForOtherUser",
+		codes.AlreadyExists, http.StatusConflict)
+	// FailedGenerateTaskAPIKey fail to generate task API key
+	FailedGenerateTaskAPIKey = Factory.RegisterCode("070159", "FailedGenerateTaskAPIKey",
+		codes.Internal, http.StatusInternalServerError)
+	// FailedGetTaskAPIKey fail to get task API key
+	FailedGetTaskAPIKey = Factory.RegisterCode("070160", "FailedGetTaskAPIKey",
+		codes.Internal, http.StatusInternalServerError)
+	// FailedDeleteTaskAPIKey fail to delete task API key
+	FailedDeleteTaskAPIKey = Factory.RegisterCode("070161", "FailedDeleteTaskAPIKey",
+		codes.Internal, http.StatusInternalServerError)
+	// InvalidAPIKey the provided API key is invalid
+	InvalidAPIKey = Factory.RegisterCode("070162", "Unauthenticated",
+		codes.Unauthenticated, http.StatusUnauthorized)
+	// InvalidBearerToken the provided bearer token is invalid
+	InvalidBearerToken = Factory.RegisterCode("070163", "Unauthenticated",
+		codes.Unauthenticated, http.StatusUnauthorized)
+	// FailedRefreshAPIKey failed to refresh API key
+	FailedRefreshAPIKey = Factory.RegisterCode("070164", "FailedRefreshAPIKey",
+		codes.Internal, http.StatusInternalServerError)
+	// FailedRefreshJWT failed to refresh JWT token
+	FailedRefreshJWT = Factory.RegisterCode("070165", "FailedRefreshJWT",
+		codes.Internal, http.StatusInternalServerError)
+	// InvalidAuthType the provided auth type is invalid
+	InvalidAuthType = Factory.RegisterCode("070166", "InvalidAuthType",
+		codes.InvalidArgument, http.StatusBadRequest)
 )
