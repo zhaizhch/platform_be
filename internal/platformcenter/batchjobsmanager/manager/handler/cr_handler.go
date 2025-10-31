@@ -88,7 +88,7 @@ func BuildBatchJobCR(req *pb.CreateBatchJobRequest,
 	}
 
 	// 构建模版
-	job, err := factory.GenerateCR("batch-job/batch_job_default", adapter.GetResourceType(), batchJobParams)
+	job, err := factory.GenerateCR("dl-training/train_pytorch_default", adapter.GetResourceType(), batchJobParams)
 	if err != nil {
 		zap.S().Errorf("Failed to generate job CR: %v", err)
 		return nil, err

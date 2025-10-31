@@ -36,30 +36,11 @@ spec:
             - name: dshm
               emptyDir:
                 medium: "Memory"
-            # volumes for model, datasets, result
-            - name: ds1-volume
-              persistentVolumeClaim:
-                claimName: aipilot-data-pvc # from storage_path of ds
-            - name: model-volume
-              hostPath:
-                path: /data/testing_path/model/m1 # from storage_path of ds
-                type: DirectoryOrCreate
-            - name: result-volume
-              hostPath:
-                path: /data/testing_path/train_result/tf-{{.train_id}}
-                type: DirectoryOrCreate
           containers:
             - name: tensorflow
-              image: docker.io/kubeflowkatib/tf-mnist:v1beta1-45c5727
-              command:
-                - "/opt/uci/ai-platform/launcher/dlrun.sh"
               resources:
-                requests:
-                  cpu: 500m
-                  memory: 4Gi
-                limits:
-                  cpu: 1
-                  memory: 4Gi
+                requests: {}
+                limits: {}
               volumeMounts:
                 - name: dshm
                   mountPath: /dev/shm
@@ -67,13 +48,6 @@ spec:
                   mountPath: /opt/uci/ai-platform
                 - name: tmp-volume
                   mountPath: /tmp
-                - name: ds1-volume
-                  mountPath: /workspace/datasets/fasion
-                  subPath: datasets/ceeb84e0-a042-49aa-b730-47e8eb2c67e1/versions/1/data
-                - name: model-volume
-                  mountPath: /workspace/model
-                - name: result-volume
-                  mountPath: /workspace/result
           initContainers:
             - name: install
               image: hub.bjuci.io/dev/aipilot-train-worker:0.1.0-amd64
@@ -107,32 +81,11 @@ spec:
             - name: dshm
               emptyDir:
                 medium: "Memory"
-            # volumes for model, datasets, result
-            - name: ds1-volume
-              persistentVolumeClaim:
-                claimName: aipilot-data-pvc # from storage_path of ds
-            - name: model-volume
-              hostPath:
-                path: /data/testing_path/model/m1 # from storage_path of ds
-                type: DirectoryOrCreate
-            - name: result-volume
-              hostPath:
-                path: /data/testing_path/train_result/tf-{{.train_id}}
-                type: DirectoryOrCreate
           containers:
             - name: tensorflow
-              image: docker.io/kubeflowkatib/tf-mnist:v1beta1-45c5727
-              command:
-                - "/opt/uci/ai-platform/launcher/dlrun.sh"
               resources:
-                requests:
-                  cpu: 500m
-                  memory: 4Gi
-                  nvidia.com/gpu: 0
-                limits:
-                  cpu: 1
-                  memory: 4Gi
-                  nvidia.com/gpu: 0
+                requests: {}
+                limits: {}
               volumeMounts:
                 - name: dshm
                   mountPath: /dev/shm
@@ -140,13 +93,6 @@ spec:
                   mountPath: /opt/uci/ai-platform
                 - name: tmp-volume
                   mountPath: /tmp
-                - name: ds1-volume
-                  mountPath: /workspace/datasets/fasion
-                  subPath: datasets/ceeb84e0-a042-49aa-b730-47e8eb2c67e1/versions/1/data
-                - name: model-volume
-                  mountPath: /workspace/model
-                - name: result-volume
-                  mountPath: /workspace/result
           initContainers:
             - name: install
               image: hub.bjuci.io/dev/aipilot-train-worker:0.1.0-amd64
@@ -180,32 +126,11 @@ spec:
             - name: dshm
               emptyDir:
                 medium: "Memory"
-            # volumes for model, datasets, result
-            - name: ds1-volume
-              persistentVolumeClaim:
-                claimName: aipilot-data-pvc # from storage_path of ds
-            - name: model-volume
-              hostPath:
-                path: /data/testing_path/model/m1 # from storage_path of ds
-                type: DirectoryOrCreate
-            - name: result-volume
-              hostPath:
-                path: /data/testing_path/train_result/tf-{{.train_id}}
-                type: DirectoryOrCreate
           containers:
             - name: tensorflow
-              image: docker.io/kubeflowkatib/tf-mnist:v1beta1-45c5727
-              command:
-                - "/opt/uci/ai-platform/launcher/dlrun.sh"
               resources:
-                requests:
-                  cpu: 500m
-                  memory: 4Gi
-                  nvidia.com/gpu: 0
-                limits:
-                  cpu: 1
-                  memory: 4Gi
-                  nvidia.com/gpu: 0
+                requests: {}
+                limits: {}
               volumeMounts:
                 - name: dshm
                   mountPath: /dev/shm
@@ -213,13 +138,6 @@ spec:
                   mountPath: /opt/uci/ai-platform
                 - name: tmp-volume
                   mountPath: /tmp
-                - name: ds1-volume
-                  mountPath: /workspace/datasets/fasion
-                  subPath: datasets/ceeb84e0-a042-49aa-b730-47e8eb2c67e1/versions/1/data
-                - name: model-volume
-                  mountPath: /workspace/model
-                - name: result-volume
-                  mountPath: /workspace/result
           initContainers:
             - name: install
               image: hub.bjuci.io/dev/aipilot-train-worker:0.1.0-amd64
@@ -232,3 +150,51 @@ spec:
               volumeMounts:
                 - name: aipilot-tools
                   mountPath: /aipilot-tools/
+    Evaluator:
+      replicas: 1
+      restartPolicy: OnFailure
+      template:
+        metadata:
+          labels:
+            aipilot.bjuci.io/role: train-workload
+            aipilot.bjuci.io/id: {{.train_id}}
+            aipilot.bjuci.io/project: {{.project_id}}
+            aipilot.bjuci.io/user: {{.user_id}}
+        spec:
+          schedulerName: volcano
+          automountServiceAccountToken: false
+          serviceAccountName: default # should be norabc
+          volumes:
+            - name: aipilot-tools
+              emptyDir: { }
+            - name: tmp-volume
+              emptyDir: { }
+            - name: dshm
+              emptyDir:
+                medium: "Memory"
+          containers:
+            - name: tensorflow
+              resources:
+                requests: { }
+                limits: { }
+              volumeMounts:
+                - name: dshm
+                  mountPath: /dev/shm
+                - name: aipilot-tools
+                  mountPath: /opt/uci/ai-platform
+                - name: tmp-volume
+                  mountPath: /tmp
+          initContainers:
+            - name: install
+              image: hub.bjuci.io/dev/aipilot-train-worker:0.1.0-amd64
+              imagePullPolicy: Always
+              command:
+                - "sh"
+                - "-c"
+                - "cd ${DL_TOP_DIR:-/opt/uci/ai-platform}; cp -rf launcher site-packages /aipilot-tools/"
+              resources:
+              volumeMounts:
+                - name: aipilot-tools
+                  mountPath: /aipilot-tools/
+  runPolicy:
+    cleanPodPolicy: None # 根据需求设置，例如评估完成后保留Pod日志用于检查

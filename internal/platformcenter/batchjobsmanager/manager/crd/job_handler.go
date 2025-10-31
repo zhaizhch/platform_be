@@ -12,6 +12,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/entity"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/batchmanager"
 
+	kubeflowv1 "github.com/kubeflow/training-operator/pkg/apis/kubeflow.org/v1"
 	"go.uber.org/zap"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -361,7 +362,7 @@ func buildResources(
 		zap.S().Error("[Kubeflow Template] req is nil")
 		return fmt.Errorf("req is nil")
 	}
-	workerResources := req.GetResourceConfig()["Worker"].GetComputingResourceSpec()
+	workerResources := req.GetResourceConfig()[string(kubeflowv1.PyTorchJobReplicaTypeWorker)].GetComputingResourceSpec()
 
 	// 设置资源请求和限制
 	jobContainer.Resources = corev1.ResourceRequirements{
