@@ -28,12 +28,12 @@ func CheckFineTuneParameters(fineTuneTask *pb.CreateFinetunesTaskRequest) error 
 	}
 
 	// 3 验证model
-	if err := offlinejob.CheckResourceList([]*pbcommon.ResourceIdentifier{fineTuneTask.Model}); err != nil {
+	if err := offlinejob.CheckResourceList([]*pbcommon.ResourceIdentifier{fineTuneTask.Model}, false); err != nil {
 		return errors.New("invalid model resource" + err.Error())
 	}
 
 	// 4 验证dataset
-	if err := checkDataset(fineTuneTask.TrainDatasets); err != nil {
+	if err := checkDataset(fineTuneTask.TrainDatasets, false); err != nil {
 		return errors.New("invalid training datasets")
 	}
 
@@ -78,22 +78,22 @@ func CheckTrainParameters(trainTask *pb.CreateTrainingsTaskRequest) error {
 	}
 
 	// 3 验证 image
-	if err := offlinejob.CheckResourceList([]*pbcommon.ResourceIdentifier{trainTask.Image}); err != nil {
+	if err := offlinejob.CheckResourceList([]*pbcommon.ResourceIdentifier{trainTask.Image}, false); err != nil {
 		return errors.New("invalid image resource" + err.Error())
 	}
 
 	// 4 验证train_code
-	if err := checkTrainCode(trainTask.TrainCode); err != nil {
+	if err := offlinejob.CheckTrainCode(trainTask.TrainCode); err != nil {
 		return errors.New("invalid train code")
 	}
 
 	// 5 验证model
-	if err := offlinejob.CheckResourceList(trainTask.Model); err != nil {
+	if err := offlinejob.CheckResourceList(trainTask.Model, true); err != nil {
 		return errors.New("invalid model resource" + err.Error())
 	}
 
 	// 6 验证dataset
-	if err := checkDataset(trainTask.TrainDatasets); err != nil {
+	if err := checkDataset(trainTask.TrainDatasets, true); err != nil {
 		return errors.New("invalid training datasets")
 	}
 
@@ -105,20 +105,6 @@ func CheckTrainParameters(trainTask *pb.CreateTrainingsTaskRequest) error {
 	// 8 验证framework
 	if err := checkFramework(trainTask.TrainFramework); err != nil {
 		return err
-	}
-
-	return nil
-}
-
-func checkTrainCode(trainCode *pbcommon.TrainCodeConfig) error {
-	if trainCode == nil {
-		return errors.New("train code is empty")
-	}
-	if trainCode.GetCodeAddress() == "" {
-		return errors.New("train code address is empty")
-	}
-	if trainCode.GetLaunchCmd() == "" {
-		return errors.New("train code rev is empty")
 	}
 
 	return nil
@@ -177,19 +163,10 @@ func checkDistributionMode(mode string) error {
 }
 
 // checkDataset validates dataset parameters
-func checkDataset(datasets *pb.TrainDataset) error {
-	if datasets == nil {
-		return errors.New("training datasets is required")
-	}
-
-	if len(datasets.GetDatasets()) == 0 || datasets.GetValSize() < 0 {
-		return errors.New("invalid training datasets: empty datasets or negative valSize")
-	}
-
-	for _, dataset := range datasets.GetDatasets() {
-		if dataset.Id == "" || dataset.Rev == "" {
-			return errors.New("dataset ID or revision is empty")
-		}
+func checkDataset(datasets *pb.TrainDataset, allowNil bool) error {
+	err := offlinejob.CheckResourceList(datasets.GetDatasets(), allowNil)
+	if err != nil {
+		return errors.New("invalid datasets resource" + err.Error())
 	}
 
 	if datasets.GetValSize() < 0 || datasets.GetValSize() > 100 {

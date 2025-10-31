@@ -35,22 +35,46 @@ func CheckJobName(name string) error {
 	return nil
 }
 
-// CheckResourceList validates model parameters
-func CheckResourceList(resourceList []*pbcommon.ResourceIdentifier) error {
-	if len(resourceList) == 0 {
+// CheckResourceList validates resource parameters based on resource type
+func CheckResourceList(resourceList []*pbcommon.ResourceIdentifier, allowNil bool) error {
+	// 检查长度 允许为空是true 不允许为空是false
+	if len(resourceList) == 0 && !allowNil {
 		return errors.New("resource is empty")
 	}
-
-	for _, model := range resourceList {
-		if err := check.IsString(model.GetId()); err != nil {
+	// 校验每个资源的id和rev字段
+	for _, resource := range resourceList {
+		if err := check.IsString(resource.GetId()); err != nil {
 			return errors.New("invalid resource id")
 		}
-		if err := check.IsString(model.GetName()); err != nil {
-			return errors.New("invalid resource name")
-		}
-		if err := check.IsString(model.GetRev()); err != nil {
+		if err := check.IsString(resource.GetRev()); err != nil {
 			return errors.New("invalid resource rev")
 		}
+	}
+
+	return nil
+}
+
+// CheckTrainCode validates train code
+func CheckTrainCode(trainCode *pbcommon.TrainCodeConfig) error {
+	// 基础判断
+	if trainCode == nil {
+		return errors.New("train code is empty")
+	}
+	// 仅支持代码来源为代码库的时候 才进行判空校验
+	if trainCode.GetCodeSource() != types.CodeSource[0] {
+		return nil
+	}
+
+	if trainCode.GetCodeAddress() == "" {
+		return errors.New("train code address is empty")
+	}
+	// 地址#分支 需要存在一个"#"
+	if err := check.IsStringMatch(trainCode.GetCodeAddress(), "^.+#.+$"); err != nil {
+		return errors.New("invalid train code address")
+	}
+
+	if trainCode.GetLaunchCmd() == "" {
+		return errors.New("train code rev is empty")
 	}
 
 	return nil
