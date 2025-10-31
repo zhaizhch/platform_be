@@ -134,6 +134,7 @@ quick: ## Quick build without lint, ut and localfvt (for development)
 	@cp -r ./template/* ${OUTDIR}/platform/template
 	@cp -r ./deploy/platform/* ${OUTDIR}/platform/database/platform/
 	@cp -r ./build/package/platform/* ./build/package/platform_pgsqld.yaml ${OUTDIR}/platform/meta/
+	@cp -r ./configs/platform/auth/key.sample ${OUTDIR}/platform/secrets/encryption.key
 	tar -cf ${OUTDIR}/bins.tar -C ${OUTDIR}/platform .
 
 build: ## Build with optional tests (use test=true to enable tests)
@@ -191,12 +192,13 @@ cmd: pbgen deps ut ## Build platform binaries
 
 pack_bins: cmd ## Packing all platform binaries
 	@echo -e "${INFO}packaging $@ file...${EINFO}"
-	@mkdir -p ${PLATFORM_DIST_DIR}/configs ${PLATFORM_DIST_DIR}/template ${PLATFORM_DIST_DIR}/database/platform/ ${PLATFORM_DIST_DIR}/meta
+	@mkdir -p ${PLATFORM_DIST_DIR}/configs ${PLATFORM_DIST_DIR}/template ${PLATFORM_DIST_DIR}/database/platform/ ${PLATFORM_DIST_DIR}/meta ${PLATFORM_DIST_DIR}/secrets
 
 	@cp -r ./configs/platform/* ${OUTDIR}/platform/configs
 	@cp -r ./template/* ${OUTDIR}/platform/template
 	@cp -r ./deploy/platform/* ${OUTDIR}/platform/database/platform/
 	@cp -r ./build/package/platform/* ./build/package/platform_pgsqld.yaml ${OUTDIR}/platform/meta/
+	@cp ./configs/platform/auth/key.sample ${OUTDIR}/platform/secrets/encryption.key
 
 	tar -cf ${OUTDIR}/bins.tar -C ${OUTDIR}/platform .
 

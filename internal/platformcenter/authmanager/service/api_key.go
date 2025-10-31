@@ -32,6 +32,25 @@ var Key []byte
 // KeyCipherBlock 定义AES加密的cipher block
 var KeyCipherBlock cipher.Block
 
+// KeyPath 定义AES Key的文件路径
+const (
+	KeyPath = "./secrets/encryption.key"
+	AESKey  = "ENCRYPTION_KEY"
+)
+
+func init() {
+	err := ReadAESKey(AESKey, true)
+	if err != nil {
+		zap.S().Errorf("fail to read AES key from env, try to read from file path: %s", KeyPath)
+		// 如果环境变量中读取失败，则尝试在文件中读取
+		err = ReadAESKey(KeyPath, false)
+		if err != nil {
+			zap.S().Errorf("fail to read AES key from file path: %s, error: %s", KeyPath, err.Error())
+		}
+	}
+	zap.S().Info("Successfully read AES key")
+}
+
 // APIKeyInterface 定义APIKey的对外接口
 type APIKeyInterface interface {
 	ValidateAPIKey(ctx context.Context, key string) (KeyData, error)
@@ -62,61 +81,71 @@ func NewAPIKeyService(db *gorm.DB) APIKeyInterface {
 	}
 }
 
-// ReadAESKeyFromFile 从指定文件中读取AES256 key
-func ReadAESKeyFromFile(filePath string) error {
-	// 打开文件
-	file, err := os.Open(filePath) //nolint // Potential file inclusion via variable
-	if err != nil {
-		zap.S().Errorf("fail to open file, error: %s", err.Error())
-		return err
-	}
-
-	defer func(file *os.File) {
-		err = file.Close()
-		if err != nil {
-			zap.S().Errorf("fail to close file, error: %s", err.Error())
-		}
-	}(file)
-
+// ReadAESKey 统一从文件或环境变量读取AES256 key
+// fromEnv: true表示从环境变量读取，false表示从文件读取
+// source: 环境变量名或文件路径
+func ReadAESKey(source string, fromEnv bool) error { //nolint // complexity
 	var keyBytes []byte
-	// 创建一个新的扫描器来读取文件
-	scanner := bufio.NewScanner(file)
-	for scanner.Scan() {
-		line := scanner.Text()
-		// 使用空格分割行中的数字
-		parts := strings.Fields(line)
+	var err error
+	if fromEnv { //nolint // complexity
+		keyStr := os.Getenv(source)
+		parts := strings.Fields(keyStr)
 		for _, part := range parts {
-			// 将字符串转换为整数
 			num, err := strconv.Atoi(part)
 			if err != nil {
-				errStr := "invalid key file format"
+				errStr := "invalid key format in env"
 				zap.S().Errorf(errStr)
-
 				return nativeerr.New(errStr)
-
 			}
 			if num < 0 || num > 255 {
-				errStr := fmt.Sprintf("invalid key file format. Number %d is out of byte range (0-255)", num)
+				errStr := fmt.Sprintf("invalid key format. Number %d is out of byte range (0-255)", num)
 				zap.S().Errorf(errStr)
-
 				return nativeerr.New(errStr)
 			}
 			keyBytes = append(keyBytes, byte(num))
 		}
+	} else {
+		file, err := os.Open(source) //nolint:gosec // file path is from config
+		if err != nil {
+			zap.S().Errorf("fail to open file, error: %s", err.Error())
+			return err
+		}
+		defer func(file *os.File) {
+			err = file.Close()
+			if err != nil {
+				zap.S().Errorf("fail to close file, error: %s", err.Error())
+			}
+		}(file)
+
+		scanner := bufio.NewScanner(file)
+		for scanner.Scan() {
+			line := scanner.Text()
+			parts := strings.Fields(line)
+			for _, part := range parts {
+				num, err := strconv.Atoi(part)
+				if err != nil {
+					errStr := "invalid key file format"
+					zap.S().Errorf(errStr)
+					return nativeerr.New(errStr)
+				}
+				if num < 0 || num > 255 {
+					errStr := fmt.Sprintf("invalid key file format. Number %d is out of byte range (0-255)", num)
+					zap.S().Errorf(errStr)
+					return nativeerr.New(errStr)
+				}
+				keyBytes = append(keyBytes, byte(num))
+			}
+		}
+		if err := scanner.Err(); err != nil {
+			errStr := fmt.Sprintf("fail to scan key file, error: %s", err.Error())
+			zap.S().Errorf(errStr)
+			return nativeerr.New(errStr)
+		}
 	}
 
-	if err := scanner.Err(); err != nil {
-		errStr := fmt.Sprintf("fail to scan key file, error: %s", err.Error())
-		zap.S().Errorf(errStr)
-
-		return nativeerr.New(errStr)
-	}
-
-	// Key的有效长度为32
 	if len(keyBytes) != 32 {
-		errStr := fmt.Sprintf("the key in file %s is not with valid len 32, its len is %d", filePath, len(keyBytes))
+		errStr := fmt.Sprintf("the key in %s is not with valid len 32, its len is %d", source, len(keyBytes))
 		zap.S().Errorf(errStr)
-
 		return nativeerr.New(errStr)
 	}
 
@@ -125,10 +154,8 @@ func ReadAESKeyFromFile(filePath string) error {
 	if err != nil {
 		errStr := fmt.Sprintf("fail to get the key's cipher block with error <%v>", err)
 		zap.S().Errorf(errStr)
-
 		return nativeerr.New(errStr)
 	}
-
 	return nil
 }
 
