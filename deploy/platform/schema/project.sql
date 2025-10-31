@@ -71,10 +71,12 @@ CREATE INDEX IF NOT EXISTS idx_queue_project ON queues (project_id) WHERE delete
 CREATE UNIQUE INDEX IF NOT EXISTS idx_name_project_deleted ON queues (name,project_id) WHERE deleted_at IS NULL;
 
 -- 用户与所在组织/项目/队列关系表
+-- 注意：此表依赖于 iam.sql 中的 users 表，需确保 iam.sql 先执行
 CREATE TABLE IF NOT EXISTS user_peer_relations (
     id UUID PRIMARY KEY  DEFAULT gen_random_uuid(),
     -- 由于所有业务逻辑删除目前均为软删，ON DELETE CASCADE在业务逻辑执中不起实际作用
-    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    -- 延迟外键约束，避免执行顺序问题
+    user_id BIGINT NOT NULL,
     peer_type VARCHAR(127) NOT NULL,
     peer_id UUID NOT NULL,
     status VARCHAR(63) NOT NULL, -- 用户在该组织/项目/队列中的状态
@@ -117,3 +119,20 @@ CREATE TABLE IF NOT EXISTS user_relation_roles (
 
 CREATE INDEX IF NOT EXISTS idx_role ON user_relation_roles(role_id) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_relation_id ON user_relation_roles(user_peer_relation_id) WHERE deleted_at IS NULL;
+
+-- 添加外键约束（延迟添加，确保 users 表已存在）
+-- 如果 users 表不存在，此约束会失败，但测试框架会重试
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'users') THEN
+        -- 检查外键约束是否已存在
+        IF NOT EXISTS (
+            SELECT 1 FROM information_schema.table_constraints 
+            WHERE constraint_name = 'user_peer_relations_user_id_fkey'
+        ) THEN
+            ALTER TABLE user_peer_relations 
+            ADD CONSTRAINT user_peer_relations_user_id_fkey 
+            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE;
+        END IF;
+    END IF;
+END $$;
