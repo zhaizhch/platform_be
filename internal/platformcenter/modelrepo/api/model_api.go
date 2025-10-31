@@ -376,13 +376,6 @@ type ListModelsInStatisticsResponse struct {
 	Models []*Model `json:"models"`
 }
 
-// PagingInfo 分页信息
-type PagingInfo struct {
-	PageSize int32 `json:"page_size"` // 每页大小
-	Page     int32 `json:"page"`      // 页码，从1开始
-	Total    int64 `json:"total"`     // 总记录数
-}
-
 // JobFile 作业文件信息
 type JobFile struct {
 	Name       string    `json:"name"        validate:"required,min=1,max=1000"`
