@@ -575,6 +575,9 @@ func (r *RabbitMQ) processMessage(msg *amqp.Delivery, handler func([]byte) error
 
 // handleMessageRetryWithDelay 处理消息重试逻辑（带延迟）
 func (r *RabbitMQ) handleMessageRetryWithDelay(msg *amqp.Delivery, retryCount int, delayMs int) {
+	if msg.Headers == nil {
+		msg.Headers = amqp.Table{}
+	}
 	msg.Headers["x-retry-count"] = retryCount + 1
 
 	// 如果需要延迟，启动goroutine处理
