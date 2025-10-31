@@ -61,6 +61,7 @@ message CreateModelRequest {
 message CreateModelResponse {
   string model_id = 1; // 创建的模型UUID
   string revision_id = 2; // 创建的版本UUID
+  optional string ticket_id = 3; // 工单ID（可选，仅ManualUpload方式时返回）
 }
 
 // 批量删除模型请求
@@ -162,6 +163,7 @@ message CreateModelRevisionRequest {
 // 创建模型版本响应
 message CreateModelRevisionResponse {
   string revision_id = 1; // 创建的版本ID
+  optional string ticket_id = 2; // 工单ID（可选，仅ManualUpload方式时返回）
 }
 
 // 重新下载版本请求

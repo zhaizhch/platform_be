@@ -28,8 +28,12 @@ var _ QuotaManagerClient = (*realQuotaManagerClient)(nil)
 // - conn: gRPC 连接，用于连接配额管理服务
 //
 // 返回值：
-// - QuotaManagerClient：配额管理服务客户端接口的实现
+//   - QuotaManagerClient：配额管理服务客户端接口的实现
+//     如果 conn 为 nil，返回 nil
 func NewQuotaManagerClient(conn *grpc.ClientConn) QuotaManagerClient {
+	if conn == nil {
+		return nil
+	}
 	return &realQuotaManagerClient{
 		quotaManager: pbqm.NewQuotaManagerServiceClient(conn),
 	}

@@ -81,6 +81,7 @@ type ModelRevisionBusiness interface {
 
 	// createModelRevision 创建模型版本的核心逻辑
 	// 包含版本创建和导入方法处理，供CreateModel和CreateModelRevision共同使用
+	// 返回值是 *api.CreateModelRevisionResponse，如果是ManualUpload方式，响应中包含TicketID
 	createModelRevision(
 		ctx context.Context,
 		tx *gorm.DB,

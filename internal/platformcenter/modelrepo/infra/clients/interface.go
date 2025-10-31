@@ -9,6 +9,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
 	apipm "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	pbticket "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/ticketmanager"
 )
 
 // WorkerClient 定义worker服务客户端接口
@@ -374,4 +375,63 @@ type QuotaManagerClient interface {
 		assetID types.UUID,
 		size int64,
 	) (bool, error)
+}
+
+// TicketManagerClient 定义工单管理器客户端接口
+//
+// 提供工单管理相关的功能，专门用于模型导入工单的创建和管理。
+type TicketManagerClient interface {
+	// CreateModelImportTicket 创建模型导入工单
+	// 参数:
+	//   - ctx: 上下文
+	//   - header: 请求头信息
+	//   - modelID: 模型ID
+	//   - revisionID: 版本ID
+	//   - path: 文件路径
+	//   - size: 文件大小（字节）
+	//   - title: 工单标题
+	//   - description: 工单描述
+	//   - comment: 工单备注
+	// 返回:
+	//   - string: 创建的工单ID
+	//   - error: 错误信息，如果成功则为nil
+	CreateModelImportTicket(
+		ctx context.Context,
+		header *common.Header,
+		modelID, revisionID types.UUID,
+		path string,
+		size int64,
+		title, description, comment string,
+	) (string, error)
+
+	// GetTicketByID 根据工单ID获取工单详情
+	// 参数:
+	//   - ctx: 上下文
+	//   - header: 请求头信息
+	//   - ticketID: 工单ID
+	// 返回:
+	//   - *pbticket.GetTicketByIdResponse: 工单详情
+	//   - error: 错误信息，如果成功则为nil
+	GetTicketByID(
+		ctx context.Context,
+		header *common.Header,
+		ticketID string,
+	) (*pbticket.GetTicketByIdResponse, error)
+
+	// UpdateTicket 更新工单状态
+	// 参数:
+	//   - ctx: 上下文
+	//   - header: 请求头信息
+	//   - ticketID: 工单ID
+	//   - action: 工单操作
+	//   - comment: 操作备注
+	// 返回:
+	//   - error: 错误信息，如果成功则为nil
+	UpdateTicket(
+		ctx context.Context,
+		header *common.Header,
+		ticketID string,
+		action pbticket.TicketAction,
+		comment string,
+	) error
 }

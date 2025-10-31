@@ -236,7 +236,15 @@ func (s *ModelRepoService) CreateModelRevision(
 
 	// 第六步：响应转换
 	// 将业务层响应转换为 gRPC protobuf 响应格式
-	return &pb.CreateModelRevisionResponse{RevisionId: apiResp.RevisionID}, nil
+	pbResp := &pb.CreateModelRevisionResponse{
+		RevisionId: apiResp.RevisionID,
+	}
+	// 如果包含工单ID，设置工单ID字段
+	if apiResp.TicketID != nil {
+		pbResp.TicketId = apiResp.TicketID
+	}
+
+	return pbResp, nil
 }
 
 // RedownloadRevision 重新下载版本

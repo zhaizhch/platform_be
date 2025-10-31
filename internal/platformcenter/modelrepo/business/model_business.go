@@ -157,6 +157,7 @@ func (b *modelBusiness) CreateModel(
 	var response *api.CreateModelResponse
 	var createdModelEntity *domain.ModelEntity
 	var createdRevisionEntity *domain.ModelRevisionEntity
+	var ticketID *string
 
 	// 3: 在事务中执行所有创建操作，确保原子性
 	txErr := b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -176,7 +177,7 @@ func (b *modelBusiness) CreateModel(
 		// 3.2: 创建版本实体
 		// 为新创建的模型创建第一个版本，包括版本信息和版本源信息
 		var createRevisionErr error
-		createdRevisionEntity, createRevisionErr = b.createRevisionEntity(
+		createdRevisionEntity, ticketID, createRevisionErr = b.createRevisionEntity(
 			ctx,
 			tx,
 			req,
@@ -197,6 +198,10 @@ func (b *modelBusiness) CreateModel(
 			ModelID:    createdModelEntity.ID.String(),
 			RevisionID: createdRevisionEntity.ID.String(),
 		}
+		// 如果是ManualUpload方式，设置工单ID
+		if ticketID != nil && *ticketID != "" {
+			response.TicketID = ticketID
+		}
 
 		return nil // 先提交事务，然后在事务外处理导入方法
 	})
@@ -204,9 +209,10 @@ func (b *modelBusiness) CreateModel(
 		return nil, txErr
 	}
 
-	// 导入方法处理已在createRevisionEntity -> CreateModelRevision中完成
+	// 导入方法处理已在createRevisionEntity -> createModelRevision中完成
 	// 无需重复调用HandleImportMethodForRevision
 
+	// 直接返回响应
 	return response, nil
 }
 
@@ -289,17 +295,19 @@ func (b *modelBusiness) createModelEntity(
 //
 // 处理流程:
 // 1. 构造版本创建请求，关联到指定的模型ID
-// 2. 调用revisionBusiness的CreateModelRevision方法
-// 3. 从响应中提取版本实体信息
+// 2. 调用revisionBusiness的createModelRevision方法
+// 3. 从响应中提取版本实体信息和工单ID（如果是ManualUpload）
 //
 // 参数:
 //   - ctx: 请求上下文
-//   - tx: 数据库事务对象（注意：revisionBusiness.CreateModelRevision不使用事务参数）
+//   - tx: 数据库事务对象
 //   - req: 创建模型请求，包含版本信息
 //   - modelID: 关联的模型ID
+//   - modelEntity: 模型实体
 //
 // 返回:
 //   - *domain.ModelRevisionEntity: 创建成功的版本实体
+//   - *string: 工单ID（如果是ManualUpload方式，否则为nil）
 //   - error: 创建失败时的错误信息
 func (b *modelBusiness) createRevisionEntity(
 	ctx context.Context,
@@ -307,7 +315,7 @@ func (b *modelBusiness) createRevisionEntity(
 	req *api.CreateModelRequest,
 	modelID types.UUID,
 	modelEntity *domain.ModelEntity,
-) (*domain.ModelRevisionEntity, error) {
+) (*domain.ModelRevisionEntity, *string, error) {
 	// 构造版本创建请求
 	revisionReq := &api.CreateModelRevisionRequest{
 		ModelID:  modelID.String(),
@@ -317,7 +325,7 @@ func (b *modelBusiness) createRevisionEntity(
 	// 转换请求为实体（使用revisionBusiness的方法）
 	revisionEntity, err := b.revisionBusiness.buildRevisionEntityFromRequest(revisionReq, modelID)
 	if err != nil {
-		return nil, commonerrors.NewRPCErrorf(
+		return nil, nil, commonerrors.NewRPCErrorf(
 			codes.ModelRepoRevisionCreateFailed,
 			"failed to convert revision request to entity: %v",
 			err,
@@ -327,20 +335,34 @@ func (b *modelBusiness) createRevisionEntity(
 	// 获取用户信息用于导入方法处理
 	header, ok := types.HeaderFromContext(ctx)
 	if !ok {
-		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
+		return nil, nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
 	}
 
 	// 调用revisionBusiness的createModelRevision方法（跳过模型验证）
-	_, err = b.revisionBusiness.createModelRevision(ctx, tx, revisionReq, modelID, modelEntity, revisionEntity, header)
+	revisionResp, err := b.revisionBusiness.createModelRevision(
+		ctx,
+		tx,
+		revisionReq,
+		modelID,
+		modelEntity,
+		revisionEntity,
+		header,
+	)
 	if err != nil {
-		return nil, commonerrors.NewRPCErrorf(
+		return nil, nil, commonerrors.NewRPCErrorf(
 			codes.ModelRepoRevisionCreateFailed,
 			"failed to create revision via revision business: %v",
 			err,
 		)
 	}
 
-	return revisionEntity, nil
+	// 从响应中提取工单ID（如果是ManualUpload方式）
+	var ticketID *string
+	if revisionResp != nil && revisionResp.TicketID != nil {
+		ticketID = revisionResp.TicketID
+	}
+
+	return revisionEntity, ticketID, nil
 }
 
 // GetModel 根据ID获取模型

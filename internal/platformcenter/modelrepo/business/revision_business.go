@@ -30,7 +30,8 @@ type modelRevisionBusiness struct {
 	db             *gorm.DB
 	workerClient   clients.WorkerClient
 	externalClient clients.ExternalClient
-	quotaClient    clients.QuotaManagerClient // 配额管理客户端，用于配额扣除和释放
+	quotaClient    clients.QuotaManagerClient  // 配额管理客户端，用于配额扣除和释放
+	ticketClient   clients.TicketManagerClient // 工单管理客户端，用于创建工单
 }
 
 // NewModelRevisionBusiness 创建模型版本业务逻辑实例
@@ -42,6 +43,8 @@ type modelRevisionBusiness struct {
 //   - db: GORM数据库连接实例
 //   - workerClient: Worker客户端，用于文件操作
 //   - externalClient: 外部服务客户端，用于访问ProjectManager和IAM服务
+//   - quotaClient: 配额管理客户端，用于配额扣除和释放
+//   - ticketClient: 工单管理客户端，用于创建工单
 //
 // 返回:
 //   - ModelRevisionBusiness: 模型版本业务逻辑接口实现
@@ -54,6 +57,7 @@ func NewModelRevisionBusiness(
 	workerClient clients.WorkerClient,
 	externalClient clients.ExternalClient,
 	quotaClient clients.QuotaManagerClient,
+	ticketClient clients.TicketManagerClient,
 ) ModelRevisionBusiness {
 	return &modelRevisionBusiness{
 		revisionRepo:   revisionRepo,
@@ -64,6 +68,7 @@ func NewModelRevisionBusiness(
 		workerClient:   workerClient,
 		externalClient: externalClient,
 		quotaClient:    quotaClient,
+		ticketClient:   ticketClient,
 	}
 }
 
@@ -270,7 +275,7 @@ func (b *modelRevisionBusiness) createModelRevision(
 	// 注意：这里在事务内调用，需要确保所有数据库操作都使用同一个事务
 	trace.GetLogger(ctx).
 		Debugf("Handling import method for revision: %s, model: %s", revisionEntity.ID.String(), modelUUID.String())
-	_, handleImportErr := b.handleImportMethodForRevision(
+	importResult, handleImportErr := b.handleImportMethodForRevision(
 		ctx,
 		tx,
 		header,
@@ -309,9 +314,18 @@ func (b *modelRevisionBusiness) createModelRevision(
 		}
 	}
 
-	return &api.CreateModelRevisionResponse{
+	// 构造响应
+	response := &api.CreateModelRevisionResponse{
 		RevisionID: revisionEntity.ID.String(),
-	}, nil
+	}
+	// 如果是ManualUpload方式，设置工单ID
+	if req.Revision.ImportMethod == types.ImportMethodManualUpload && importResult != nil &&
+		importResult.TicketID != "" {
+		ticketID := importResult.TicketID
+		response.TicketID = &ticketID
+	}
+
+	return response, nil
 }
 
 // CreateModelRevision 创建模型版本
@@ -393,6 +407,7 @@ func (b *modelRevisionBusiness) CreateModelRevision(
 		return nil, transactionErr
 	}
 
+	// 直接返回响应
 	return response, nil
 }
 
@@ -2206,6 +2221,12 @@ func (b *modelRevisionBusiness) processOrphanedSourcesInRevision(
 	}
 }
 
+// ImportMethodResult 导入方法处理结果，包含实际使用的存储大小和工单ID
+type ImportMethodResult struct {
+	ActualSize int64  // 实际使用的存储大小（字节）
+	TicketID   string // 工单ID（仅ManualUpload时返回）
+}
+
 // handleImportMethodForRevision 处理版本创建后的导入方法
 // 根据不同的导入方式进行相应的业务处理（下载、复制、另存为）
 // 包括配额扣除、worker调用、工单系统等
@@ -2232,21 +2253,40 @@ func (b *modelRevisionBusiness) handleImportMethodForRevision(
 	req *api.CreateModelRevisionRequest,
 	modelID, revisionID types.UUID,
 	modelEntity *domain.ModelEntity,
-) (int64, error) {
+) (*ImportMethodResult, error) {
 	// 根据用户选择的导入方法执行相应的处理逻辑
 	switch req.Revision.ImportMethod {
 	case types.ImportMethodDownload:
 		// Download: 获取模型大小，扣除配额，启动异步下载任务
-		return b.handleDownloadMethodForRevision(ctx, tx, header, req, modelID, revisionID, modelEntity)
+		actualSize, err := b.handleDownloadMethodForRevision(ctx, tx, header, req, modelID, revisionID, modelEntity)
+		if err != nil {
+			return nil, err
+		}
+		return &ImportMethodResult{ActualSize: actualSize}, nil
 	case types.ImportMethodManualUpload:
 		// ManualUpload: 使用预估大小，扣除配额，对接工单系统
-		return b.handleManualUploadMethodForRevision(ctx, header, req, modelID, revisionID, modelEntity)
+		actualSize, ticketID, err := b.handleManualUploadMethodForRevision(
+			ctx,
+			header,
+			req,
+			modelID,
+			revisionID,
+			modelEntity,
+		)
+		if err != nil {
+			return nil, err
+		}
+		return &ImportMethodResult{ActualSize: actualSize, TicketID: ticketID}, nil
 	case types.ImportMethodSaveAs:
 		// SaveAs: 获取本地模型大小，扣除配额，复制文件到平台管理目录
-		return b.handleSaveAsMethodForRevision(ctx, header, req, modelID, revisionID, modelEntity)
+		actualSize, err := b.handleSaveAsMethodForRevision(ctx, header, req, modelID, revisionID, modelEntity)
+		if err != nil {
+			return nil, err
+		}
+		return &ImportMethodResult{ActualSize: actualSize}, nil
 	default:
 		// 不支持的导入方法
-		return 0, errors.NewRPCErrorf(
+		return nil, errors.NewRPCErrorf(
 			codes.InvalidArguments,
 			"unsupported import method: %v",
 			req.Revision.ImportMethod,
@@ -2381,23 +2421,23 @@ func (b *modelRevisionBusiness) handleDownloadMethodForRevision(
 }
 
 // handleManualUploadMethodForRevision 处理版本创建后的手动上传导入方法
-// 实现手动上传模型文件的完整流程，通过工单系统进行异步处理
+// 实现手动上传模型文件的完整流程，通过模型导入工单系统进行异步处理
 //
 // 业务流程:
 // 1. 验证upload_estimated_size字段存在且有效（必须大于0）
 // 2. 使用预估大小扣除存储配额（如果配额不足则失败）
-// 3. 对接工单系统创建上传工单（TODO: 待实现）
-// 4. 如果工单创建失败，释放已扣除的配额（TODO: 待实现）
+// 3. 对接工单系统创建模型导入工单
+// 4. 如果工单创建失败，释放已扣除的配额
 //
 // 注意事项:
 // - 手动上传使用预估大小进行配额扣除，实际大小可能不同
-// - 工单系统负责处理实际的文件上传和验证
+// - 模型导入工单系统负责处理实际的文件上传和验证
 // - 上传完成后需要更新实际的文件大小和配额使用情况
 //
 // 错误处理:
 // - 预估大小缺失或无效: 返回InvalidArguments错误
 // - 配额不足: 返回RevisionCreateFailed错误
-// - 工单创建失败: 释放配额并返回相应错误（TODO: 待实现）
+// - 工单创建失败: 释放配额并返回相应错误
 //
 // 参数:
 //   - ctx: 上下文
@@ -2408,6 +2448,7 @@ func (b *modelRevisionBusiness) handleDownloadMethodForRevision(
 //
 // 返回:
 //   - actualSize: 预估的模型大小（字节）
+//   - ticketID: 工单ID
 //   - error: 处理失败时的错误信息
 func (b *modelRevisionBusiness) handleManualUploadMethodForRevision(
 	ctx context.Context,
@@ -2415,14 +2456,14 @@ func (b *modelRevisionBusiness) handleManualUploadMethodForRevision(
 	req *api.CreateModelRevisionRequest,
 	modelID, revisionID types.UUID,
 	modelEntity *domain.ModelEntity,
-) (int64, error) {
+) (int64, string, error) {
 	_ = header
 	_ = modelID
 	_ = revisionID
 
 	// 验证Manual upload时upload_estimated_size字段必须存在且格式正确
 	if req.Revision.UploadEstimatedSize == nil {
-		return 0, errors.NewRPCErrorf(
+		return 0, "", errors.NewRPCErrorf(
 			codes.InvalidArguments,
 			"upload_estimated_size is required for manual upload",
 		)
@@ -2430,7 +2471,7 @@ func (b *modelRevisionBusiness) handleManualUploadMethodForRevision(
 
 	estimatedSize := *req.Revision.UploadEstimatedSize
 	if estimatedSize <= 0 {
-		return 0, errors.NewRPCErrorf(
+		return 0, "", errors.NewRPCErrorf(
 			codes.InvalidArguments,
 			"upload_estimated_size must be greater than 0, got: %d",
 			estimatedSize,
@@ -2439,7 +2480,7 @@ func (b *modelRevisionBusiness) handleManualUploadMethodForRevision(
 
 	// 扣除存储配额（配额管理客户端必须配置）
 	if b.quotaClient == nil {
-		return 0, errors.NewRPCErrorf(
+		return 0, "", errors.NewRPCErrorf(
 			codes.ModelRepoRevisionCreateFailed,
 			"quota client is not configured, cannot deduct storage quota",
 		)
@@ -2447,19 +2488,66 @@ func (b *modelRevisionBusiness) handleManualUploadMethodForRevision(
 
 	// 扣除存储配额
 	if err := b.deductQuotaForRevision(ctx, revisionID, estimatedSize, modelEntity); err != nil {
-		return 0, err
+		return 0, "", err
 	}
 
 	// 对接工单系统，创建工单
-	// TODO: 实现手动复制方法的处理逻辑
-	// 3.1. 创建工单
-	// 3.2. 设置工单状态
-	// 3.3. 记录工单信息到数据库
+	if b.ticketClient == nil {
+		// 工单客户端未配置，释放已扣除的配额
+		if releaseErr := b.releaseQuotaForRevision(ctx, revisionID, modelEntity); releaseErr != nil {
+			trace.GetLogger(ctx).
+				Errorf("Failed to release storage quota after ticket client unavailable: %v", releaseErr)
+		}
+		return 0, "", errors.NewRPCErrorf(
+			codes.ModelRepoRevisionCreateFailed,
+			"ticket client is not configured, cannot create import ticket",
+		)
+	}
 
-	// 如果工单创建失败，需要释放已扣除的配额
-	// TODO: 在工单创建失败时释放配额
+	// 构造工单标题和描述
+	title := fmt.Sprintf("模型导入工单 - %s", modelEntity.Name)
 
-	return estimatedSize, nil
+	// 处理UploadModelID，可能为nil
+	uploadModelID := ""
+	if req.Revision.UploadModelID != nil {
+		uploadModelID = *req.Revision.UploadModelID
+	}
+
+	description := fmt.Sprintf("模型ID: %s\n版本ID: %s\n预估大小: %d bytes (%.2f MB)\n上传模型ID: %s",
+		modelID.String(), revisionID.String(), estimatedSize, float64(estimatedSize)/(1024*1024), uploadModelID)
+	comment := "通过手动上传方式创建模型版本"
+
+	// 构造文件路径（使用软链接路径）
+	filePath := fmt.Sprintf("/models/%s/%s", modelID.String(), revisionID.String())
+
+	// 创建模型导入工单
+	ticketID, err := b.ticketClient.CreateModelImportTicket(
+		ctx,
+		header,
+		modelID,
+		revisionID,
+		filePath,
+		estimatedSize,
+		title,
+		description,
+		comment,
+	)
+	if err != nil {
+		// 工单创建失败，释放已扣除的配额
+		if releaseErr := b.releaseQuotaForRevision(ctx, revisionID, modelEntity); releaseErr != nil {
+			trace.GetLogger(ctx).Errorf("Failed to release storage quota after ticket creation failure: %v", releaseErr)
+		}
+		return 0, "", errors.NewRPCErrorf(
+			codes.ModelRepoRevisionCreateFailed,
+			"failed to create model import ticket: %v",
+			err,
+		)
+	}
+
+	trace.GetLogger(ctx).Infof("Model import ticket created successfully: ticketID=%s, modelID=%s, revisionID=%s",
+		ticketID, modelID.String(), revisionID.String())
+
+	return estimatedSize, ticketID, nil
 }
 
 // handleSaveAsMethodForRevision 处理版本创建后的另存为导入方法
