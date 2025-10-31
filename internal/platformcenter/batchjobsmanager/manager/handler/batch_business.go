@@ -528,7 +528,7 @@ func buildEntityFromRequest(req *pb.CreateBatchJobRequest, jobID types.UUID) *en
 
 	// 处理ModelConfig字段
 	if req.GetModelConfig() != nil {
-		modelConfigs := make([]api.ResourceIdentifier, len(req.GetModelConfig()))
+		modelConfigs := make(api.ResourceIdentifiers, len(req.GetModelConfig()))
 		for i, modelConfig := range req.GetModelConfig() {
 			modelConfigs[i] = api.ResourceIdentifier{
 				ID:   modelConfig.GetId(),
@@ -541,7 +541,7 @@ func buildEntityFromRequest(req *pb.CreateBatchJobRequest, jobID types.UUID) *en
 
 	// 处理DatasetsConfig字段
 	if req.GetDatasetsConfig() != nil {
-		datasetConfigs := make([]api.ResourceIdentifier, len(req.GetDatasetsConfig()))
+		datasetConfigs := make(api.ResourceIdentifiers, len(req.GetDatasetsConfig()))
 		for i, datasetConfig := range req.GetDatasetsConfig() {
 			datasetConfigs[i] = api.ResourceIdentifier{
 				ID:   datasetConfig.GetId(),
