@@ -1,9 +1,8 @@
-package auth
+package internalapi
 
 import (
 	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	auth "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
 	project "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
@@ -15,7 +14,7 @@ import (
 // 删除/取消使用
 func CheckManagementPermissions(db *gorm.DB, header *pbcommon.Header, authCode api.PlatformPermission) (bool, error) {
 	// 最后一个参数为true 关注当前项目是否冻结
-	permissionList := []auth.VerifyPermissionItem{
+	permissionList := []VerifyPermissionItem{
 		{
 			OrgUnit: project.OrgUnit{Type: "project", ID: types.MustParseUUID(header.GetContext().GetProjectId())},
 			PermissionIDs: []int64{
@@ -24,7 +23,7 @@ func CheckManagementPermissions(db *gorm.DB, header *pbcommon.Header, authCode a
 		},
 	}
 
-	pass, lacks, err := auth.VerifyPermissions(
+	pass, lacks, err := VerifyPermissions(
 		db,
 		header.GetUser().GetId(),
 		permissionList,

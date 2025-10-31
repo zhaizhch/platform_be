@@ -76,6 +76,8 @@ func UnaryServerInterceptor(authFunc AuthFunc) grpc.UnaryServerInterceptor {
 			logger.Errorf("failed to authenticate: %v", rpcErr)
 			return nil, rpcErr
 		}
+		// set auth type to context
+		ctx = types.SetAuthInfo(ctx, user.AuthInfo)
 		// set user to request.header.user
 		header.User = &common.User{Id: user.ID, Username: user.Username}
 

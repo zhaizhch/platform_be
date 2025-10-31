@@ -13,6 +13,7 @@ type Arguments struct {
 	DisableAuth  bool   `json:"disableAuth"`
 	NoDatabase   bool   `json:"NoDatabase"`
 	LogLevel     int    `json:"logLevel"`
+	KeyPath      string `json:"keyPath"`
 
 	QuotaManagerEndpoint       string `json:"quotaManagerEndpoint"`
 	InternalJobManagerEndpoint string `json:"internalJobManagerEndpoint"`
@@ -42,4 +43,5 @@ func (args *Arguments) AddFlags(flag *pflag.FlagSet) {
 	flag.StringVar(
 		&args.InternalJobManagerEndpoint,
 		"internal-job-manager-endpoint", "localhost:21111", "Endpoint of internal job-manager service.")
+	flag.StringVar(&args.KeyPath, "key-path", "./configs/auth/key.sample", "Path to store keys.")
 }

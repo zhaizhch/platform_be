@@ -10,7 +10,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	iamapi "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
-	iaminternal "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/service"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/dbmodel"
@@ -29,7 +29,7 @@ type RestSvcTestSuite struct {
 	projectIDs      [3]types.UUID
 	queueIDs        [3]types.UUID
 
-	testData       *iaminternal.TestData
+	testData       *internalapi.TestData
 	origOrgIDs     []types.UUID
 	origProjectIDs []types.UUID
 	origQueueDs    []types.UUID
@@ -79,7 +79,7 @@ func (s *RestSvcTestSuite) InitTestData() {
 		s.queueIDs[i] = types.NewUUID()
 	}
 
-	s.testData = iaminternal.InitAndGetTestData(s.DB())
+	s.testData = internalapi.InitAndGetTestData(s.DB())
 	s.origOrgIDs, s.origProjectIDs, s.origQueueDs = s.testData.GetIDs()
 
 	s.headerWithAdmin = &common.Header{

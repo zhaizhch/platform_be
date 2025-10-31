@@ -1,3 +1,5 @@
+import uuid
+
 import pytest
 
 from test.localfvt.utils import header
@@ -26,3 +28,106 @@ class TestAuthManager:
         status, _, res_body = client.get("/api/v2/iam/roles/1/permissions", headers=basic_auth_header)
         assert status == 200
         assert len(res_body.permission_info_list) == 35
+
+
+    @pytest.mark.smoke
+    def test_api_key(self, ctx):
+        """ auth Manager external RESTful verify test """
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+        client = platformcenter.client(endpoint="restful")
+
+        basic_auth_header = header.get_basic_auth_header("admin","admin")
+        basic_auth_header["In-Management-Mode"] = True
+        req_body = {
+            "response_type": "APIKey",
+            "valid_period": "3d",
+            "description": "api key for test"
+        }
+        status, _, res_body = client.post("/api/v2/iam/auth/token", body=req_body, headers=basic_auth_header)
+        assert status == 200
+
+        # 测试bearer的方式通过拦截器解析出userName和userID
+        key = res_body.api_key
+        bearer_auth_header = {'In-Management-Mode': 'true', 'Authorization': f'Bearer {key}'}
+
+        status, _, res_body = client.post("/api/v2/iam/auth/token", body=req_body, headers=bearer_auth_header)
+        assert status == 200
+
+        # 测试APIKey的方式通过拦截器解析出userName和userID
+        apikey_auth_header = {'In-Management-Mode': 'true', 'Authorization': f'APIKey {key}'}
+
+        status, _, res_body = client.post("/api/v2/iam/auth/token", body=req_body, headers=apikey_auth_header)
+        assert status == 200
+
+        # 测试login
+        status, _, res_body = client.post("/api/v2/iam/auth/token/login", body=req_body, headers=bearer_auth_header)
+        assert status == 200
+        status, _, res_body = client.post("/api/v2/iam/auth/token/login", body=req_body, headers=basic_auth_header)
+        assert status == 200
+        status, _, res_body = client.post("/api/v2/iam/auth/token/login", body=req_body, headers=apikey_auth_header)
+        assert status == 200
+
+        # 测试refresh
+        status, _, res_body = client.post("/api/v2/iam/auth/token/refresh", body=req_body, headers=bearer_auth_header)
+        assert status == 200
+        apikey_auth_header['Authorization']= f'APIKey {res_body.api_key}'
+        status, _, res_body = client.post("/api/v2/iam/auth/token/refresh", body=req_body, headers=apikey_auth_header)
+        assert status == 200
+
+        # 删除apikey
+        apikey_auth_header['Authorization']= f'APIKey {res_body.api_key}'
+        status, _, res_body = client.delete(f"/api/v2/iam/auth/{res_body.key_id}", headers=apikey_auth_header)
+        assert status == 200
+        # 删除apikey后，则认证失败，无法登陆
+        status, _, res_body = client.post("/api/v2/iam/auth/token/login", body=req_body, headers=apikey_auth_header)
+        assert status == 401
+
+
+    @pytest.mark.smoke
+    def test_task_api_key(self, ctx):
+        """ auth Manager external RESTful verify test """
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+        grpc_client = platformcenter.client(endpoint="grpc", service="AuthManagerService")
+
+        basic_auth_header = header.get_basic_auth_header("admin","admin")
+        basic_auth_header["In-Management-Mode"] = True
+
+        import aipilot.v2.platformcenter.authmanager.auth_message_pb2 as auth_pb2
+        import aipilot.v2.common.header_pb2 as header_pb2
+        request = auth_pb2.CreateTaskAPIKeyRequest(
+            header=header_pb2.Header(
+                token="Basic YWRtaW46YWRtaW4=",
+            ),
+            task_id=str(uuid.uuid4()),
+            valid_period="3d",
+        )
+        response = grpc_client.CreateTaskAPIKey(request)
+        assert len(response.id) > 0, str(response)
+        assert len(response.task_api_key) > 0, str(response)
+        assert response.expired_time > 0, str(response)
+        print(response)
+
+        # 获取api key
+        get_request = auth_pb2.GetTaskAPIKeyRequest(
+            header=header_pb2.Header(
+                token="Basic YWRtaW46YWRtaW4=",
+            ),
+            task_id =request.task_id
+        )
+        get_response = grpc_client.GetTaskAPIKey(get_request)
+        assert get_response.task_api_key == response.task_api_key, str(get_response)
+        assert get_response.expired_time == response.expired_time, str(get_response)
+        assert get_response.id == response.id, str(get_response)
+        print(get_response)
+
+        # 删除api key
+        delete_request = auth_pb2.DeleteTaskAPIKeyRequest(
+            header=header_pb2.Header(
+                token="Basic YWRtaW46YWRtaW4=",
+            ),
+            task_id =request.task_id
+        )
+        delete_response = grpc_client.DeleteTaskAPIKey(delete_request)
+        assert delete_response.id == request.task_id, str(delete_response)

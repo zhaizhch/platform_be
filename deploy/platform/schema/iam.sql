@@ -55,5 +55,30 @@ CREATE INDEX IF NOT EXISTS idx_role_permissions_roleid ON role_permissions(role_
 CREATE INDEX IF NOT EXISTS idx_role_permissions_ermissionid  ON role_permissions(permission_id) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_role_permissions_roleid_permissionid ON role_permissions(role_id, permission_id) WHERE deleted_at IS NULL;
 
+CREATE TABLE IF NOT EXISTS tb_apikey (
+                           id UUID PRIMARY KEY,
+                           created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                           updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                           deleted_at TIMESTAMP,
+                           user_name VARCHAR(255),
+                           user_id BIGINT,
+                           description TEXT,
+                           key TEXT,
+                           iv TEXT,
+                           expire_time BIGINT
+);
 
+CREATE TABLE IF NOT EXISTS tb_taskapikey (
+                               id UUID PRIMARY KEY,
+                               created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                               updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                               deleted_at TIMESTAMP,
+                               key_id UUID,
+                               user_name VARCHAR(255),
+                               user_id BIGINT,
+                               key TEXT,
+                               iv TEXT,
+                               expire_time BIGINT,
+                               UNIQUE (key_id)
+);
 

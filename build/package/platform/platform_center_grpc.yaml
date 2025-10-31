@@ -26,6 +26,8 @@ exposes:
         pystub: aipilot.v2.platformcenter.datasetmanager.dataset_pb2_grpc:DatasetManagerServiceStub
       - name: ModelService
         pystub: aipilot.v2.platformcenter.modelrepo.service_pb2_grpc:ModelServiceStub
+      - name: AuthManagerService
+        pystub: aipilot.v2.platformcenter.authmanager.auth_pb2_grpc:AuthServiceStub
   restful:
     kind: http-endpoint
     port: ${meta.ports.restful}

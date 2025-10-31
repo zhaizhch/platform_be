@@ -11,6 +11,10 @@ import "aipilot/v2/common/header.proto";
 import "aipilot/v2/common/paging.proto";
 import "aipilot/v2/common/response.proto";
 
+message LoginRequest{
+  aipilot.v2.common.Header header= 1;
+}
+
 message LoginResponse{
   // the user id extracted from the token/key
   int64 user_id = 1;

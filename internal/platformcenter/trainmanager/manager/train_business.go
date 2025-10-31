@@ -7,13 +7,13 @@ import (
 	"strconv"
 
 	"gitlab.bjuci.io/platform-be/internal/api"
-	"gitlab.bjuci.io/platform-be/internal/common/auth"
 	"gitlab.bjuci.io/platform-be/internal/common/check"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/offlinejob"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
 	project "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
 	api2 "gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
@@ -57,7 +57,7 @@ func CheckHeaderAndCreatePermissions(
 	}
 
 	// 3. 对project/user 进行鉴权
-	allowManage, err := auth.CheckManagementPermissions(db, header, permissionCode)
+	allowManage, err := internalapi.CheckManagementPermissions(db, header, permissionCode)
 	if err != nil {
 		logger.Errorf("check auth failed: %v", err)
 		return nil, errors.NewRPCErrorf(codes.TrainExternalServiceError, "auth service occurs error")
@@ -101,7 +101,7 @@ func CheckHeaderAndManagementPermissions(
 	}
 
 	// 2. 对project进行通用鉴权
-	allowManage, err := auth.CheckManagementPermissions(db, header, permissionCode)
+	allowManage, err := internalapi.CheckManagementPermissions(db, header, permissionCode)
 	if err != nil {
 		logger.Errorf("check auth failed: %v", err)
 		return nil, errors.NewRPCErrorf(codes.TrainExternalServiceError, "auth service occurs error")

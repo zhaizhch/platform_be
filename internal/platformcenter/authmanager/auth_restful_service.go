@@ -3,6 +3,7 @@ package authmanager
 
 import (
 	"context"
+	nativeerr "errors"
 	"fmt"
 	"time"
 
@@ -20,6 +21,7 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 	"google.golang.org/grpc"
+	"gorm.io/gorm"
 )
 
 // PlatformAuthService struct.
@@ -28,13 +30,15 @@ type PlatformAuthService struct {
 
 	pb.UnimplementedAuthServiceServer
 
-	iamService service.IAMService
+	iamService    service.IAMService
+	apiKeyService service.APIKeyInterface
 }
 
 // NewPlatformAuthService just empty for now.
 func NewPlatformAuthService(components components.PlatformComponents) (*PlatformAuthService, error) {
 	return &PlatformAuthService{
-		iamService: service.New(components.GetDB()),
+		iamService:    service.New(components.GetDB()),
+		apiKeyService: service.NewAPIKeyService(components.GetDB()),
 	}, nil
 }
 
@@ -69,7 +73,7 @@ func (s *PlatformAuthService) GetAuthToken(
 	respType := request.ResponseType
 	if respType == "" {
 		// by default, generate JWT
-		respType = authn.JWTToken
+		respType = types.JWTToken
 	}
 
 	// get the valid seconds from specified string
@@ -85,9 +89,19 @@ func (s *PlatformAuthService) GetAuthToken(
 	}
 
 	switch respType {
-	case authn.APIKey:
-		// TODO - lxj add APIKey part
-	case authn.JWTToken:
+	case types.APIKey:
+		keyData, err := s.apiKeyService.GenerateAPIKey(ctx,
+			request.Header.User.Username, request.Header.User.Id, request)
+		if err != nil {
+			return nil, errors.NewRPCError(
+				codes.FailedGenerateAPIKey, fmt.Sprintf("detail: %s", err.Error()))
+		}
+		return &pb.UserToken{
+			ExpiredTime: keyData.ExpireTime,
+			ApiKey:      keyData.Key,
+			KeyId:       keyData.KeyID.String(),
+		}, nil
+	case types.JWTToken:
 		token, expire, err := auth.GetJWT(request.Header.User.Id, request.Header.User.Username, validSeconds)
 		if err != nil {
 			return nil, errors.NewRPCError(codes.FailGenerateJWT, fmt.Sprintf("detail: %s", err.Error()))
@@ -102,17 +116,53 @@ func (s *PlatformAuthService) GetAuthToken(
 }
 
 // Login login
-func (s *PlatformAuthService) Login(ctx context.Context, in *common.Header) (*pb.LoginResponse, error) {
-	_ = ctx
-	_ = in
-	return &pb.LoginResponse{}, nil
+func (s *PlatformAuthService) Login(ctx context.Context, in *pb.LoginRequest) (*pb.LoginResponse, error) {
+	authInfo := types.GetAuthInfo(ctx)
+	if authInfo == nil {
+		return nil, errors.NewRPCError(codes.Unauthenticated, "no auth info found in context")
+	}
+	return &pb.LoginResponse{
+		UserId:      in.GetHeader().GetUser().GetId(),
+		UserName:    in.GetHeader().GetUser().GetUsername(),
+		ExpiredTime: authInfo.ExpiredAt,
+	}, nil
 }
 
 // RefreshToken refresh token
-func (s *PlatformAuthService) RefreshToken(ctx context.Context, in *common.Header) (*pb.UserToken, error) {
-	_ = ctx
-	_ = in
-	return &pb.UserToken{}, nil
+func (s *PlatformAuthService) RefreshToken(ctx context.Context, in *pb.LoginRequest) (*pb.UserToken, error) {
+	// TODO: 鉴权
+	authInfo := types.GetAuthInfo(ctx)
+	if authInfo == nil {
+		return nil, errors.NewRPCError(codes.Unauthenticated, "no auth info found in context")
+	}
+	switch authInfo.AuthType {
+	case types.JWTToken:
+		token, expire, err := auth.GetJWT(in.GetHeader().User.Id, in.GetHeader().User.Username, 0)
+		if err != nil {
+			return nil, errors.NewRPCError(codes.FailedRefreshJWT, fmt.Sprintf("detail: %s", err.Error()))
+		}
+		return &pb.UserToken{
+			ExpiredTime: expire,
+			JwtToken:    token,
+		}, nil
+	case types.APIKey:
+		// API Key does not support refresh
+		keyForUser, expiredTime, err := s.apiKeyService.RefreshAPIKey(ctx, service.KeyRefreshData{
+			KeyID:    authInfo.KeyID,
+			UserName: in.GetHeader().User.Username,
+			UserID:   in.GetHeader().User.Id,
+		})
+		if err != nil {
+			return nil, errors.NewRPCError(codes.FailedRefreshAPIKey, fmt.Sprintf("detail: %s", err.Error()))
+		}
+		return &pb.UserToken{
+			ExpiredTime: expiredTime,
+			KeyId:       authInfo.KeyID.String(),
+			ApiKey:      keyForUser,
+		}, nil
+	default:
+		return nil, errors.NewRPCErrorf(codes.InvalidAuthType, "invalid auth type(%v) for refresh", authInfo.AuthType)
+	}
 }
 
 // DeleteAPIKey delete apikey
@@ -120,9 +170,16 @@ func (s *PlatformAuthService) DeleteAPIKey(
 	ctx context.Context,
 	in *pb.DeleteAPIKeyRequest,
 ) (*common.SuccessResponse, error) {
-	_ = ctx
-	_ = in
-	return &common.SuccessResponse{}, nil
+	log := trace.GetLogger(ctx)
+	// TODO 鉴权 非Admin用户仅允许删除自己的API key
+	err := s.apiKeyService.DeleteAPIKey(ctx, types.MustParseUUID(in.KeyId))
+	if err != nil && !nativeerr.Is(err, gorm.ErrRecordNotFound) {
+		log.Errorf("delete api key failed, err: %v", err)
+		return nil, errors.NewRPCError(codes.FailedDeleteAPIKey, "delete api key failed")
+	}
+	return &common.SuccessResponse{
+		Id: in.KeyId,
+	}, nil
 }
 
 // CreateTaskAPIKey create task apikey
@@ -130,9 +187,18 @@ func (s *PlatformAuthService) CreateTaskAPIKey(
 	ctx context.Context,
 	in *pb.CreateTaskAPIKeyRequest,
 ) (*pb.TaskAPIKeyResponse, error) {
-	_ = ctx
-	_ = in
-	return &pb.TaskAPIKeyResponse{}, nil
+	// TODO 鉴权
+	log := trace.GetLogger(ctx)
+	keyData, err := s.apiKeyService.GenerateTaskAPIKey(ctx, in.Header.User.Username, in.Header.User.Id, in)
+	if err != nil {
+		log.Errorf("create task api key failed, err: %v", err)
+		return nil, errors.NewRPCError(codes.FailedGenerateTaskAPIKey, "create task api key failed")
+	}
+	return &pb.TaskAPIKeyResponse{
+		Id:          keyData.KeyID.String(),
+		TaskApiKey:  keyData.Key,
+		ExpiredTime: keyData.ExpireTime,
+	}, nil
 }
 
 // DeleteTaskAPIKey delete task apikey
@@ -140,9 +206,16 @@ func (s *PlatformAuthService) DeleteTaskAPIKey(
 	ctx context.Context,
 	in *pb.DeleteTaskAPIKeyRequest,
 ) (*common.SuccessResponse, error) {
-	_ = ctx
-	_ = in
-	return &common.SuccessResponse{}, nil
+	// TODO 鉴权
+	log := trace.GetLogger(ctx)
+	err := s.apiKeyService.DelTaskAPIKey(ctx, types.MustParseUUID(in.TaskId))
+	if err != nil && !nativeerr.Is(err, gorm.ErrRecordNotFound) {
+		log.Errorf("delete task api key failed, err: %v", err)
+		return nil, errors.NewRPCError(codes.FailedDeleteTaskAPIKey, "delete task api key failed")
+	}
+	return &common.SuccessResponse{
+		Id: in.TaskId,
+	}, nil
 }
 
 // GetTaskAPIKey get task apikey
@@ -150,9 +223,18 @@ func (s *PlatformAuthService) GetTaskAPIKey(
 	ctx context.Context,
 	in *pb.GetTaskAPIKeyRequest,
 ) (*pb.TaskAPIKeyResponse, error) {
-	_ = ctx
-	_ = in
-	return &pb.TaskAPIKeyResponse{}, nil
+	// TODO 鉴权
+	log := trace.GetLogger(ctx)
+	keyData, err := s.apiKeyService.QueryTaskAPIKey(ctx, types.MustParseUUID(in.TaskId))
+	if err != nil {
+		log.Errorf("get task api key failed, err: %v", err)
+		return nil, errors.NewRPCError(codes.FailedGetTaskAPIKey, "get task api key failed")
+	}
+	return &pb.TaskAPIKeyResponse{
+		Id:          keyData.KeyID.String(),
+		TaskApiKey:  keyData.Key,
+		ExpiredTime: keyData.ExpireTime,
+	}, nil
 }
 
 // VerifyPermissions verify permissions
