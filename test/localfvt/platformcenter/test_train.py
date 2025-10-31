@@ -774,7 +774,7 @@ class TestTrainManager:
                 }
             },
             "train_code": {
-                "code_address": "/path/to/code",
+                "code_address": "/path/to/code#branch",
                 "launch_cmd": "python train.py",
                 "code_source": "git"
             }

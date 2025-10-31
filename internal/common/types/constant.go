@@ -242,3 +242,10 @@ func (ot OwnerType) IsValid() bool {
 	_, ok := OwnerTypeStringMap[ot]
 	return ok
 }
+
+// CodeSource 训练代码获取方式列表
+var CodeSource = []string{
+	"git",
+	"personal_storage",
+	"image",
+}
