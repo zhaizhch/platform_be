@@ -322,32 +322,27 @@ func (s *Service) startMessageQueueDaemon() {
 
 	zap.S().Info("Message queue daemon entering consume loop")
 
+	// 将 processMessage 包装一层，捕获 panic 并记录错误，确保 handler 不会导致消费者 goroutine 退出
+	handler := func(msg []byte) error {
+		defer func() {
+			if r := recover(); r != nil {
+				zap.S().Errorf("panic recovered in message handler: %v", r)
+			}
+		}()
+		zap.S().Infow("Message received from queue", "message_size", len(msg))
+		return s.processMessage(msg)
+	}
+
 	for {
-		// 优先响应停止信号
 		select {
 		case <-s.stopCh:
-			zap.S().Info("Message queue daemon stopping due to stop signal")
+			zap.S().Info("Message queue daemon stopping due to stop signal before subscribe")
 			return
 		default:
 		}
 
-		// 将 processMessage 包装一层，捕获 panic 并记录错误，确保 handler 不会导致消费者 goroutine 退出
-		handler := func(msg []byte) error {
-			defer func() {
-				if r := recover(); r != nil {
-					zap.S().Errorf("panic recovered in message handler: %v", r)
-				}
-			}()
-			zap.S().Infow("Message received from queue", "message_size", len(msg))
-			return s.processMessage(msg)
-		}
-
-		// 尝试启动消费
-		err := s.mqClient.Consume(utils.QueueName, handler)
-		if err != nil {
+		if err := s.mqClient.Consume(utils.QueueName, handler); err != nil {
 			zap.S().Errorf("failed to start message queue consumer: %v", err)
-
-			// 等待一段时间再重试，期间仍然响应停止信号
 			select {
 			case <-s.stopCh:
 				zap.S().Info("Message queue daemon stopping due to stop signal")
@@ -356,7 +351,13 @@ func (s *Service) startMessageQueueDaemon() {
 				continue
 			}
 		}
+
+		zap.S().Info("Message queue consumer successfully registered")
+		break
 	}
+
+	<-s.stopCh
+	zap.S().Info("Message queue daemon stopping due to stop signal")
 }
 
 // startFailoverDaemon 周期性触发故障恢复逻辑。
