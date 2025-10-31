@@ -1944,63 +1944,64 @@ func (b *modelBusiness) GetModelStatistics(
 	if req == nil {
 		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "get model statistics request is nil")
 	}
-
-	// 从header context中获取inManagementMode
-	header, ok := types.HeaderFromContext(ctx)
-	if !ok {
-		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
-	}
-
-	userID, orgUUID, projectUUID, _ := types.GetHeaderInfo(header)
-	inManagementMode := false
-	if header.Context != nil {
-		inManagementMode = header.Context.GetInManagementMode()
-	}
-
-	// 确定当前请求的Location级别
-	location := determineLocation(ctx, orgUUID, projectUUID)
-	trace.GetLogger(ctx).
-		Infof("GetModelStatistics: location=%s, inManagementMode=%v, userID=%d, orgID=%s, projectID=%s",
-			location, inManagementMode, userID, orgUUID.String(), projectUUID.String())
-
-	// 第一步：根据Location和inManagementMode检查权限
-	err := checkListModelPermissionBasedOnLocation(
-		ctx,
-		location,
-		inManagementMode,
-		userID,
-		orgUUID,
-		projectUUID,
-		b.authClient,
-	)
+	// 统一准备统计上下文（校验管理模式、权限、构建scopeConditions）
+	userID, scopeConditions, err := b.prepareStatisticsContext(ctx, req.Scope, req.ScopeID)
 	if err != nil {
-		return nil, commonerrors.NewRPCErrorf(
-			codes.PermissionDenied,
-			"failed to check permissions: %v",
-			err,
-		)
-	}
-
-	// 第二步：根据权限检查结果构建scope conditions
-	// 注意：统计的scope conditions与ListModels不同，不包含上级共享模型
-	scopeConditions, err := buildStatisticsScopeConditions(
-		ctx,
-		location,
-		inManagementMode,
-		userID,
-		orgUUID,
-		projectUUID,
-		b.db,
-	)
-	if err != nil {
-		return nil, commonerrors.NewRPCErrorf(
-			codes.ModelRepoFailOnDBOperations,
-			"failed to build scope conditions: %v",
-			err,
-		)
+		return nil, err
 	}
 
 	trace.GetLogger(ctx).Infof("GetModelStatistics: scope conditions: %+v", scopeConditions)
+
+	// 统计指定可见范围内私人模型数量
+	privateModelsCount, err := b.modelRepo.CountPrivateModelsInScope(ctx, b.db, scopeConditions, userID)
+	if err != nil {
+		return nil, commonerrors.NewRPCErrorf(
+			codes.ModelRepoFailOnDBOperations,
+			"failed to count private models: %v",
+			err,
+		)
+	}
+	// 统计指定可见范围内的共享模型数量（平台/组织/项目共享）
+	sharedModelsCount, err := b.modelRepo.CountSharedModelsInScope(ctx, b.db, scopeConditions)
+	if err != nil {
+		return nil, commonerrors.NewRPCErrorf(
+			codes.ModelRepoFailOnDBOperations,
+			"failed to count shared models: %v",
+			err,
+		)
+	}
+	total := privateModelsCount + sharedModelsCount
+
+	return &api.GetModelStatisticsResponse{
+		Total:              total,
+		PrivateModelsCount: privateModelsCount,
+		SharedModelsCount:  sharedModelsCount,
+	}, nil
+}
+
+// ListModelsInStatistics 获取统计模式下的模型列表（分页）
+// 与ListModels的主要区别：统计只关心当前组织或项目下的模型，不包含上级共享模型
+// 参数:
+//   - ctx: 上下文
+//   - req: 统计模式下的模型列表查询请求，可包含分页和过滤条件
+//
+// 返回:
+//   - *api.ListModelsInStatisticsResponse: 统计模式下的模型列表响应
+//   - error: 查询失败时的错误信息
+func (b *modelBusiness) ListModelsInStatistics(
+	ctx context.Context,
+	req *api.ListModelsInStatisticsRequest,
+) (*api.ListModelsInStatisticsResponse, error) {
+	if req == nil {
+		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "list models in statistics request is nil")
+	}
+	// 统一准备统计上下文（校验管理模式、权限、构建scopeConditions）
+	_, scopeConditions, err := b.prepareStatisticsContext(ctx, req.Scope, req.ScopeID)
+	if err != nil {
+		return nil, err
+	}
+
+	trace.GetLogger(ctx).Infof("ListModelsInStatistics: scope conditions: %+v", scopeConditions)
 
 	// 处理分页参数
 	pageNo, pageSize, sort, order := b.processPagingParams(req.Paging)
@@ -2010,7 +2011,7 @@ func (b *modelBusiness) GetModelStatistics(
 	if err != nil {
 		return nil, commonerrors.NewRPCErrorf(
 			codes.ModelRepoFailOnDBOperations,
-			"failed to get model statistics: %v",
+			"failed to list models in statistics: %v",
 			err,
 		)
 	}
@@ -2036,10 +2037,9 @@ func (b *modelBusiness) GetModelStatistics(
 		Total:    total,
 	}
 
-	return &api.GetModelStatisticsResponse{
+	return &api.ListModelsInStatisticsResponse{
 		Paging: pagingInfo,
 		Models: models,
-		Total:  total,
 	}, nil
 }
 
@@ -2225,4 +2225,102 @@ func (b *modelBusiness) DeleteWithScope(
 // GetDB 获取数据库连接
 func (b *modelBusiness) GetDB() *gorm.DB {
 	return b.db
+}
+
+// prepareStatisticsContext 预处理统计上下文：
+// 1) 校验管理模式（统计不支持管理模式）
+// 2) 基于 scope/scopeID 决定 location 与目标 UUID
+// 3) 执行“查看共享模型”权限检查（按 scopeID 对应位置）
+// 4) 构建统计专用 scopeConditions
+// 5) 返回 userID, scopeConditions, err
+// 参数:
+//   - ctx: 上下文
+//   - scope: 作用域
+//   - scopeID: 作用域ID
+//
+// 返回:
+//   - userID: 用户ID
+//   - scopeConditions: 统计专用 scopeConditions
+//   - err: 错误信息
+//
+//nolint:gocyclo // ignore complexity check for this function
+func (b *modelBusiness) prepareStatisticsContext(
+	ctx context.Context,
+	scope string,
+	scopeID *string,
+) (
+	userID int64,
+	scopeConditions *types.ScopeConditions,
+	err error,
+) {
+	// 读取 header
+	header, ok := types.HeaderFromContext(ctx)
+	if !ok {
+		return 0, nil,
+			commonerrors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
+	}
+	userID, orgUUID, projectUUID, _ := types.GetHeaderInfo(header)
+
+	// 统计接口不支持管理模式
+	if header.Context != nil && header.Context.GetInManagementMode() {
+		return 0, nil,
+			commonerrors.NewRPCErrorf(codes.InvalidArguments, "statistics APIs do not support management mode")
+	}
+
+	// 解析 scope 并执行必要的权限校验
+	var location types.Location
+	switch scope {
+	case string(types.LocationOrganization):
+		if scopeID == nil || *scopeID == "" {
+			return 0, nil,
+				commonerrors.NewRPCErrorf(codes.InvalidArguments, "scope_id is required for statistics")
+		}
+		sid, perr := types.ParseUUID(*scopeID)
+		if perr != nil {
+			return 0, nil,
+				commonerrors.NewRPCErrorf(codes.InvalidArguments, "invalid scope_id: %v", perr)
+		}
+		location = types.LocationOrganization
+		orgUUID = sid
+		projectUUID = types.UUID{}
+		if perr := checkViewSharedPermissionForScope(ctx, location, orgUUID, userID, b.authClient); perr != nil {
+			return 0, nil,
+				commonerrors.NewRPCErrorf(codes.PermissionDenied, "failed to check permissions: %v", perr)
+		}
+	case string(types.LocationProject):
+		if scopeID == nil || *scopeID == "" {
+			return 0, nil,
+				commonerrors.NewRPCErrorf(codes.InvalidArguments, "scope_id is required for statistics")
+		}
+		sid, perr := types.ParseUUID(*scopeID)
+		if perr != nil {
+			return 0, nil,
+				commonerrors.NewRPCErrorf(codes.InvalidArguments, "invalid scope_id: %v", perr)
+		}
+		location = types.LocationProject
+		projectUUID = sid
+		if perr := checkViewSharedPermissionForScope(ctx, location, projectUUID, userID, b.authClient); perr != nil {
+			return 0, nil,
+				commonerrors.NewRPCErrorf(codes.PermissionDenied, "failed to check permissions: %v", perr)
+		}
+	case string(types.LocationPlatform):
+		location = types.LocationPlatform
+		// 平台范围下权限：非管理模式不做额外限制
+	default:
+		return 0, nil,
+			commonerrors.NewRPCErrorf(codes.InvalidArguments, "scope must be organization or project for statistics")
+	}
+
+	sc, buildErr := buildStatisticsScopeConditions(
+		ctx, location, false, userID, orgUUID, projectUUID, b.db,
+	)
+	if buildErr != nil {
+		return 0, nil,
+			commonerrors.NewRPCErrorf(
+				codes.ModelRepoFailOnDBOperations,
+				"failed to build scope conditions: %v",
+				buildErr,
+			)
+	}
+	return userID, sc, nil
 }

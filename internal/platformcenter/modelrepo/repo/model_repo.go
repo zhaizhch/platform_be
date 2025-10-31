@@ -236,4 +236,19 @@ type ModelRepo interface {
 		modelID types.UUID,
 		state types.ModelState,
 	) error
+
+	// CountPrivateModelsInScope 统计指定可见范围内的私人模型数量（owner_id = userID）
+	CountPrivateModelsInScope(
+		ctx context.Context,
+		tx *gorm.DB,
+		scopeConditions interface{},
+		userID int64,
+	) (int64, error)
+
+	// CountSharedModelsInScope 统计指定可见范围内的共享模型数量（平台/组织/项目共享）
+	CountSharedModelsInScope(
+		ctx context.Context,
+		tx *gorm.DB,
+		scopeConditions interface{},
+	) (int64, error)
 }

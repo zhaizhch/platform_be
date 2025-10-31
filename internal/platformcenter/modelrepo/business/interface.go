@@ -31,8 +31,14 @@ type ModelBusiness interface {
 	// SetModelRecommend 设置模型推荐状态
 	SetModelRecommend(ctx context.Context, req *api.SetModelRecommendRequest) error
 
-	// GetModelStatistics 获取模型统计信息
+	// GetModelStatistics 获取模型统计信息（纯统计，不分页）
 	GetModelStatistics(ctx context.Context, req *api.GetModelStatisticsRequest) (*api.GetModelStatisticsResponse, error)
+
+	// ListModelsInStatistics 获取统计模式下的模型列表（分页）
+	ListModelsInStatistics(
+		ctx context.Context,
+		req *api.ListModelsInStatisticsRequest,
+	) (*api.ListModelsInStatisticsResponse, error)
 
 	// UpdateJobStatus 更新作业状态
 	UpdateJobStatus(ctx context.Context, req *api.UpdateJobStatusRequest) error

@@ -346,8 +346,21 @@ type GetModelResponse struct {
 	Model *Model `json:"model"`
 }
 
-// GetModelStatisticsRequest 模型统计请求
+// GetModelStatisticsRequest 模型统计请求（纯统计数据，不分页）
 type GetModelStatisticsRequest struct {
+	Scope   string  `json:"scope"    validate:"required,oneof=platform organization project user"`
+	ScopeID *string `json:"scope_id" validate:"omitempty,uuid"`
+}
+
+// GetModelStatisticsResponse 模型统计响应（纯统计数据）
+type GetModelStatisticsResponse struct {
+	Total              int64 `json:"total"`                // 所有类型模型的总数
+	PrivateModelsCount int64 `json:"private_models_count"` // 用户私人模型数量
+	SharedModelsCount  int64 `json:"shared_models_count"`  // 用户可见的共享模型数量
+}
+
+// ListModelsInStatisticsRequest 统计模式下的模型列表请求
+type ListModelsInStatisticsRequest struct {
 	// 分页参数
 	Paging *pbcommon.PagingRequest `json:"paging,omitempty"` // 分页请求参数
 
@@ -355,20 +368,12 @@ type GetModelStatisticsRequest struct {
 	ScopeID *string `json:"scope_id" validate:"omitempty,uuid"`
 }
 
-// GetModelStatisticsResponse 模型统计响应
-type GetModelStatisticsResponse struct {
+// ListModelsInStatisticsResponse 统计模式下的模型列表响应
+type ListModelsInStatisticsResponse struct {
 	// 分页信息
 	Paging *pbcommon.PagingInfo `json:"paging"` // 分页信息，包含总数、当前页等
 
 	Models []*Model `json:"models"`
-	Total  int64    `json:"total"`
-}
-
-// PagingInfo 分页信息
-type PagingInfo struct {
-	PageSize int32 `json:"page_size"` // 每页大小
-	Page     int32 `json:"page"`      // 页码，从1开始
-	Total    int64 `json:"total"`     // 总记录数
 }
 
 // JobFile 作业文件信息

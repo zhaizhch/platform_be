@@ -548,16 +548,16 @@ func (s *ModelRepoService) GetModelStatistics(
 	trace.GetLogger(ctx).
 		Infof("GetModelStatistics: userID=%d, orgID=%s, projectID=%s", userID, orgUUID.String(), projectUUID.String())
 
-	// 协议转换：将 gRPC protobuf 请求转换为内部 API 层请求结构
-	var scopeIDPtr *string
-	if req.ScopeId != "" {
-		sid := req.ScopeId
-		scopeIDPtr = &sid
+	// 统计专用：校验并解析 scope / scope_id
+	parseErr := checkStatisticsScope(req.Scope, &req.ScopeId)
+	if parseErr != nil {
+		return nil, parseErr
 	}
+
+	// 协议转换：将 gRPC protobuf 请求转换为内部 API 层请求结构（业务层不再解析/校验scope）
 	apiReq := &api.GetModelStatisticsRequest{
-		Paging:  convertPBPagingRequestToPB(req.Paging),
 		Scope:   req.Scope,
-		ScopeID: scopeIDPtr,
+		ScopeID: &req.ScopeId,
 	}
 
 	// 业务处理：调用业务逻辑层进行模型统计查询
@@ -573,15 +573,82 @@ func (s *ModelRepoService) GetModelStatistics(
 	}
 
 	// 响应转换：将业务层响应转换为 gRPC protobuf 响应格式
+	return &pb.GetModelStatisticsResponse{
+		Total:              apiResp.Total,              // 模型总数
+		PrivateModelsCount: apiResp.PrivateModelsCount, // 用户私人模型数量
+		SharedModelsCount:  apiResp.SharedModelsCount,  // 用户可见的共享模型数量
+	}, nil
+}
+
+// ListModelsInStatistics 获取统计模式下的模型列表（分页）
+func (s *ModelRepoService) ListModelsInStatistics(
+	ctx context.Context,
+	req *pb.ListModelsInStatisticsRequest,
+) (*pb.ListModelsInStatisticsResponse, error) {
+	if req == nil {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "request cannot be empty")
+	}
+	if req.Header != nil {
+		ctx = types.WithHeader(ctx, req.Header)
+	} else {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "header is required")
+	}
+
+	// 获取用户信息进行基本权限检查
+	header, ok := types.HeaderFromContext(ctx)
+	if !ok {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
+	}
+
+	userID, orgUUID, projectUUID, traceID := types.GetHeaderInfo(header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+
+	// 基本权限检查：ListModelsInStatistics 允许 orgUUID 和 projectUUID 为空
+	if err := s.checkGetModelStatisticsPermissions(userID, orgUUID, projectUUID); err != nil {
+		return nil, err
+	}
+
+	trace.GetLogger(ctx).
+		Infof("ListModelsInStatistics: userID=%d, orgID=%s, projectID=%s", userID, orgUUID.String(), projectUUID.String())
+
+	// 统计专用：校验并解析 scope / scope_id
+	parseErr := checkStatisticsScope(req.Scope, &req.ScopeId)
+	if parseErr != nil {
+		return nil, parseErr
+	}
+
+	// 协议转换：将 gRPC protobuf 请求转换为内部 API 层请求结构
+	apiReq := &api.ListModelsInStatisticsRequest{
+		Paging:  convertPBPagingRequestToPB(req.Paging),
+		Scope:   req.Scope,
+		ScopeID: &req.ScopeId,
+	}
+
+	// 业务处理：调用业务逻辑层进行模型列表查询
+	// 业务层负责权限检查、条件构建、数据查询等核心逻辑
+	apiResp, err := s.modelBusiness.ListModelsInStatistics(ctx, apiReq)
+	if err != nil {
+		// 检查是否已经是RPC Error
+		if errors.IsRPCError(err) {
+			return nil, err
+		}
+		// 如果不是RPC Error，包装成RPC Error
+		return nil, errors.NewRPCErrorf(
+			codes.ModelRepoFailOnDBOperations,
+			"failed to list models in statistics: %v",
+			err,
+		)
+	}
+
+	// 响应转换：将业务层响应转换为 gRPC protobuf 响应格式
 	pbModels := make([]*pb.Model, len(apiResp.Models))
 	for i, model := range apiResp.Models {
 		pbModels[i] = convertAPIModelToPB(model)
 	}
 
-	return &pb.GetModelStatisticsResponse{
+	return &pb.ListModelsInStatisticsResponse{
 		Paging: convertAPIPagingInfoToPB(apiResp.Paging), // 分页信息
 		Models: pbModels,                                 // 模型列表数据
-		Total:  apiResp.Total,                            // 模型总数
 	}, nil
 }
 
