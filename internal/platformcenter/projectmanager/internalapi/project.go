@@ -661,7 +661,7 @@ func GetFullOrgUnitTree(db *gorm.DB) ([]*OrgUnitInTree, error) {
 	return result, nil
 }
 
-// GetProjectIDsByOrganization 获取组织下的所有项目ID
+// GetProjectIDsByOrganization 获取组织下的所有项目ID（不包括已软删除的项目）
 // 参数:
 //   - ctx context.Context: 上下文
 //   - db *gorm.DB: 数据库连接
@@ -673,9 +673,9 @@ func GetFullOrgUnitTree(db *gorm.DB) ([]*OrgUnitInTree, error) {
 func GetProjectIDsByOrganization(ctx context.Context, db *gorm.DB, orgID types.UUID) (map[types.UUID]struct{}, error) {
 	var projectIDs []types.UUID
 
-	// 查询组织下的所有项目
+	// 使用 Model(&api.Project{}) 以便 GORM 自动过滤软删除的记录
 	err := db.WithContext(ctx).
-		Table("projects").
+		Model(&api.Project{}).
 		Select("id").
 		Where("organization_id = ?", orgID).
 		Pluck("id", &projectIDs).Error

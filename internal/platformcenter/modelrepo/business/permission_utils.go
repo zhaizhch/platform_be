@@ -13,6 +13,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/infra/clients"
+	pmapi "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
 
 	"gorm.io/gorm"
 )
@@ -621,25 +622,19 @@ func buildPlatformStatisticsScopeConditions(
 	return result, nil
 }
 
-// getProjectIDsByOrganization 获取组织下的所有项目ID
-//
-// TODO: 未来改用项目管理接口
+// getProjectIDsByOrganization 获取组织下的所有项目ID（返回项目ID的字符串列表）
 func getProjectIDsByOrganization(ctx context.Context, db *gorm.DB, orgID types.UUID) ([]string, error) {
-	var projectIDs []string
-
 	// 查询组织下的所有项目
-	err := db.WithContext(ctx).
-		Table("projects").
-		Select("id").
-		Where("organization_id = ?", orgID).
-		Pluck("id", &projectIDs).Error
+	projectMap, err := pmapi.GetProjectIDsByOrganization(ctx, db, orgID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get projects in organization %s: %w", orgID.String(), err)
 	}
 
-	// 转换为字符串格式
-	result := make([]string, len(projectIDs))
-	copy(result, projectIDs)
+	// 转换为字符串格式：从 map 的 key 生成字符串列表
+	result := make([]string, 0, len(projectMap))
+	for projectID := range projectMap {
+		result = append(result, projectID.String())
+	}
 
 	return result, nil
 }
