@@ -38,7 +38,7 @@ func (suite *APIKeyServiceSuite) TearDownSuite() {
 
 func (suite *APIKeyServiceSuite) TestAPIKey() {
 	// 测试读取AES密钥文件
-	err := ReadAESKeyFromFile("../../../../configs/platform/auth/key.sample")
+	err := ReadAESKey("../../../../configs/platform/auth/key.sample", false)
 	suite.Nil(err)
 
 	suite.NotEqual(0, len(Key))
@@ -101,7 +101,7 @@ func (suite *APIKeyServiceSuite) TestAPIKey() {
 
 func (suite *APIKeyServiceSuite) TestTaskAPIKey() {
 	// 测试读取AES密钥文件
-	err := ReadAESKeyFromFile("../../../../configs/platform/auth/key.sample")
+	err := ReadAESKey("../../../../configs/platform/auth/key.sample", false)
 	suite.Nil(err)
 
 	// 1. 生成Task API Key

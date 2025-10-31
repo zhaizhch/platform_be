@@ -5,7 +5,6 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager"
-	authsvc "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/service"
 	cloudssvc "gitlab.bjuci.io/platform-be/internal/platformcenter/cloudstoragemanager/service"
 	datasvc "gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/service"
 	imgsvc "gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/service"
@@ -47,12 +46,6 @@ func BuildServices(platformServer server.PlatformServer, args *Arguments) ([]ser
 	if err != nil {
 		zap.S().Errorf("failed to create auth manager service: %v", err)
 		return nil, errors.NewRPCError(codes.CreateServiceError, "failed to create auth manager service")
-	}
-	// 读取AES密钥，用于APIKey的加解密
-	err = authsvc.ReadAESKeyFromFile(args.KeyPath)
-	if err != nil {
-		zap.S().Errorf("failed to read key from file: %v", err)
-		return nil, errors.NewRPCError(codes.CreateServiceError, "failed to read aes key from file")
 	}
 
 	rtmService, err := rtmsvc.NewService(platformServer.GetComponents().GetDB())
