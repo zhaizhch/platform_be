@@ -347,7 +347,7 @@ class TestTrainManager:
 
         # 准备请求头
         basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
-        headers = header.get_request_header(project=self.project_id, organization=self.organization)
+        headers = header.get_request_header(project=self.project_id, organization=self.organization,in_management_mode=True)
         headers.update(basic_auth_header)
         headers["User-ID"] = str(self.user_id)
 
