@@ -71,20 +71,18 @@ func GetDirectorySize(
 	}, nil
 }
 
-// CreateDataDirectories creates data directories for dataset storage.
-// It takes a source ID and soft link path and returns the storage path and soft link path.
-func CreateDataDirectories(
+// ListFiles lists files in a dataset version directory and returns the result
+// including file list, pagination information and total size.
+func ListFiles(
 	ctx context.Context,
 	h *commonpb.Header,
-	sourceID types.UUID,
-	softLinkPath string,
-) (*CreateDirectoryResult, error) {
-	// TODO wy:添加调用逻辑
-	_, _, _, _ = ctx, h, sourceID, softLinkPath // 等待实际实现
+	datasetID string,
+	versionID string,
+	request *ListFilesRequest,
+) (*ListFilesResponse, error) {
+	// Create a new worker client with default configuration
+	client := NewWorkerClient("")
 
-	// 返回一个fake的结果用于测试
-	return &CreateDirectoryResult{
-		StoragePath:  "/fake/storage/path/" + sourceID.String(),
-		SoftLinkPath: softLinkPath,
-	}, nil
+	// Call the client method
+	return client.ListFiles(ctx, h, datasetID, versionID, request)
 }

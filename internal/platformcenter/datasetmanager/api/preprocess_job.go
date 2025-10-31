@@ -38,7 +38,7 @@ type PreprocessJob struct {
 	CompletedAt   *time.Time  `json:"completed_at"   gorm:"type:timestamp with time zone"`
 
 	// Scheduling and resources
-	// ResourceDetail     datatypes.JSON `json:"resource_detail"       gorm:"not null;type:jsonb"`  // 废弃，由 ComputingQuotaItem 和 QueueID 替代
+	// ResourceDetail datatypes.JSON `json:"resource_detail" gorm:"not null;type:jsonb"` // 废弃，由 ComputingQuotaItem 和 QueueID 替代
 	ComputingQuotaItem datatypes.JSON `json:"computing_quota_item" gorm:"not null;type:jsonb"` // 计算资源配额项详情
 	QueueID            types.UUID     `json:"queue_id"             gorm:"not null;type:uuid"`  // 队列ID
 

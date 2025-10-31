@@ -85,28 +85,28 @@ func getCPUCountFromRequest(computingQuota *pbcommon.ComputingQuotaItem) int {
 
 // buildPreprocessJobParams 构建预处理任务的参数
 func buildPreprocessJobParams(
-	ctxc *PreprocessK8sJobCreationContext,
+	cTxc *PreprocessK8sJobCreationContext,
 ) map[string]any {
 	// 从请求中获取CPU核数
-	CpuCores := getCPUCountFromRequest(ctxc.ComputingQuota) //nolint:revive // protobuf field name
+	CpuCores := getCPUCountFromRequest(cTxc.ComputingQuota) //nolint:revive // protobuf field name
 
 	// 计算内存（基于CPU核数，每核1GB）
 	memoryGB := CpuCores
 
 	// 构建参数映射
 	params := map[string]any{
-		"preprocess_id":   ctxc.PreprocessJobID.String(),
-		"organization_id": ctxc.OrgID.String(),
-		"project_id":      ctxc.ProjID.String(),
-		"user_id":         fmt.Sprintf("%d", ctxc.UserID),
-		"dataset_id":      ctxc.OriginalDatasetID.String(),
-		"version_id":      ctxc.OriginalVersionID.String(),
-		"input_path":      ctxc.InputPath,
-		"output_path":     ctxc.OutputPath,
-		"soft_link_path":  ctxc.SoftLinkPath,
-		"format":          string(ctxc.OriginalDataset.Dataset.Format),
-		"category":        string(ctxc.OriginalDataset.Dataset.Category),
-		"purpose":         ctxc.OriginalDataset.Dataset.Purpose,
+		"preprocess_id":   cTxc.PreprocessJobID.String(),
+		"organization_id": cTxc.OrgID.String(),
+		"project_id":      cTxc.ProjID.String(),
+		"user_id":         fmt.Sprintf("%d", cTxc.UserID),
+		"dataset_id":      cTxc.OriginalDatasetID.String(),
+		"version_id":      cTxc.OriginalVersionID.String(),
+		"input_path":      cTxc.InputPath,
+		"output_path":     cTxc.OutputPath,
+		"soft_link_path":  cTxc.SoftLinkPath,
+		"format":          string(cTxc.OriginalDataset.Dataset.Format),
+		"category":        string(cTxc.OriginalDataset.Dataset.Category),
+		"purpose":         cTxc.OriginalDataset.Dataset.Purpose,
 		"cpu_cores":       fmt.Sprintf("%d", CpuCores),
 		"memory_gb":       fmt.Sprintf("%d", memoryGB),
 	}

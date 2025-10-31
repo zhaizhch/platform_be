@@ -2,8 +2,8 @@ import pytest
 import json
 import uuid
 
-ORG_ID = "a1b2c3d4-e5f6-4890-abcd-ef1234567890"
-PROJECT_ID = "f6a7b8c9-d0e1-4f23-abcd-ef1234567890"
+ORG_ID = "f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
+PROJECT_ID = "1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
 
 class TestDatasetManager:
     """数据集管理测试用例"""
@@ -40,7 +40,7 @@ class TestDatasetManager:
         }
 
          # 准备请求头
-        auth_headers = platform_auth_headers["admin"]
+        auth_headers = platform_auth_headers["testuser-7"]
         headers = {
             **auth_headers,
             "Content-Type": "application/json",
@@ -246,7 +246,7 @@ class TestDatasetManager:
 
 
         # 准备上传文件请求
-        auth_headers = platform_auth_headers["admin"]
+        auth_headers = platform_auth_headers["testuser-7"]
         headers = {
             **auth_headers,
             "Content-Type": "application/octet-stream",
@@ -270,7 +270,6 @@ class TestDatasetManager:
         print(f"上传版本文件成功: {res_body}")
 
 
-
     @pytest.mark.smoke
     def test_update_delete_add_dataset(self, ctx, platform_auth_headers):
         """测试更新、删除、添加数据集功能"""
@@ -281,7 +280,7 @@ class TestDatasetManager:
         client = platformcenter.client(endpoint="restful")
 
         # 准备请求头
-        auth_headers = platform_auth_headers["admin"]
+        auth_headers = platform_auth_headers["testuser-7"]
         headers = {
             **auth_headers,
             "Content-Type": "application/json",
@@ -425,7 +424,7 @@ class TestDatasetManager:
         client = platformcenter.client(endpoint="restful")
 
         # 准备请求头
-        auth_headers = platform_auth_headers["admin"]
+        auth_headers = platform_auth_headers["testuser-7"]
         headers = {
             **auth_headers,
             "Content-Type": "application/json",
@@ -517,7 +516,7 @@ class TestDatasetManager:
         client = platformcenter.client(endpoint="restful")
 
         # 准备请求头
-        auth_headers = platform_auth_headers["admin"]
+        auth_headers = platform_auth_headers["testuser-7"]
         headers = {
             **auth_headers,
             "Content-Type": "application/json",
@@ -603,7 +602,7 @@ class TestDatasetManager:
         client = platformcenter.client(endpoint="restful")
 
         # 准备请求头
-        auth_headers = platform_auth_headers["admin"]
+        auth_headers = platform_auth_headers["testuser-7"]
         headers = {
             **auth_headers,
             "Content-Type": "application/json",
@@ -683,6 +682,9 @@ class TestDatasetManager:
             "Content-Type": "application/json",
             "Organization-ID": ORG_ID,
             "Project-ID": PROJECT_ID,
+            "X-Original-File-Name": "test.txt",
+            "X-File-Name": "/tmp/nginx_upload_datasets/00000000021",
+            "X-File-Size-Bytes": "200",
             "X-Original-URI": f"/api/v2/datasets/{dataset_id}/versions/{version_id}/upload"
         }
         check_upload_status, _, check_upload_res_body = client.get(
@@ -704,7 +706,7 @@ class TestDatasetManager:
         client = platformcenter.client(endpoint="restful")
 
         # 准备请求头
-        auth_headers = platform_auth_headers["admin"]
+        auth_headers = platform_auth_headers["testuser-7"]
         headers = {
             **auth_headers,
             "Content-Type": "application/json",
@@ -837,7 +839,7 @@ class TestDatasetManager:
         import aipilot.v2.common.header_pb2 as header_pb2
         import aipilot.v2.common.pm_delete_pb2 as pm_delete_pb2
 
-        service_token = platform_auth_headers["admin"]['Authorization']
+        service_token = platform_auth_headers["testuser-7"]['Authorization']
 
         # 项目删除用户成员
         request = pm_delete_pb2.DeleteWithScopeRequest(

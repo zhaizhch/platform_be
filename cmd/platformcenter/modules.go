@@ -61,7 +61,7 @@ func BuildServices(platformServer server.PlatformServer, args *Arguments) ([]ser
 		return nil, errors.NewRPCError(codes.CreateServiceError, "failed to create runtime manager service")
 	}
 
-	ticketManagerService, err := tmsvc.NewTicketManagerService(platformServer.GetComponents())
+	ticketManagerService, err := tmsvc.NewTicketManagerService(platformServer.GetComponents(), args.ServicePort)
 	if err != nil {
 		zap.S().Errorf("failed to create ticket manager service: %v", err)
 		return nil, errors.NewRPCError(codes.CreateServiceError, "failed to create ticket manager service")
@@ -86,7 +86,13 @@ func BuildServices(platformServer server.PlatformServer, args *Arguments) ([]ser
 		return nil, errors.NewRPCError(codes.CreateServiceError, "failed to create model repo service")
 	}
 
-	datasetManagerService, err := datasvc.NewDatasetManagerService(platformServer.GetComponents())
+	datasetManagerService, err := datasvc.NewDatasetManagerService(
+		platformServer.GetComponents(),
+		args.ServicePort,
+		args.QuotaManagerEndpoint,
+		args.FakeDataWorkerClient,
+		args.DataWorkerEndpoint,
+	)
 	if err != nil {
 		zap.S().Errorf("failed to create dataset manager service: %v", err)
 		return nil, errors.NewRPCError(codes.CreateServiceError, "failed to create dataset manager service")

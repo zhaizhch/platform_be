@@ -271,8 +271,8 @@ func (ticketRepo *ticketRepo) applyCountFilters(query *gorm.DB, req *api.CountTi
 	}
 
 	// Apply project_id filter
-	if !req.ProjectID.IsEmpty() {
-		query = query.Where("project_id = ?", req.ProjectID)
+	if len(req.ProjectIDs) > 0 {
+		query = query.Where("project_id IN ?", req.ProjectIDs)
 	}
 
 	// Apply creator_id filter

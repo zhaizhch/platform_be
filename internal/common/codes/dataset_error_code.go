@@ -95,4 +95,18 @@ var (
 		"UploadVersionFileFailed",
 		codes.Unknown,
 		http.StatusInternalServerError)
+
+	PreprocessJobExternalServiceError = Factory.RegisterCode(
+		"080013",
+		"ExternalServiceError",
+		codes.Unknown,
+		http.StatusServiceUnavailable,
+	)
+
+	PreprocessFailedWithQueue = Factory.RegisterCode(
+		"080014",
+		"PreprocessFailedWithQueue",
+		codes.InvalidArgument,
+		http.StatusUnprocessableEntity,
+	)
 )

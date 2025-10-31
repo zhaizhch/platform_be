@@ -34,6 +34,20 @@ func (r *DatasetRepository) GetByID(ctx context.Context, tx *gorm.DB, id types.U
 	return &dataset, nil
 }
 
+// BatchGet 根据ID列表批量获取数据集
+func (r *DatasetRepository) BatchGet(ctx context.Context, tx *gorm.DB, ids []types.UUID) ([]*api.Dataset, error) {
+	if len(ids) == 0 {
+		return []*api.Dataset{}, nil
+	}
+
+	var datasets []*api.Dataset
+	err := tx.WithContext(ctx).Where("id IN ?", ids).Find(&datasets).Error
+	if err != nil {
+		return nil, err
+	}
+	return datasets, nil
+}
+
 // List 列出数据集
 func (r *DatasetRepository) List(
 	ctx context.Context,

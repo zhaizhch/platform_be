@@ -76,6 +76,14 @@ type SaveAsDataResponse struct {
 	StoragePath string `json:"storage_path"` // 目标存储路径
 }
 
+// ListFilesResponse represents the response structure for listing files in a dataset version
+type ListFilesResponse struct {
+	Files     FileList `json:"files"`
+	Total     int      `json:"file_count"`
+	TotalSize int64    `json:"total_size"`
+	Status    string   `json:"status"`
+}
+
 // DirectorySizeResult 获取指定目录大小
 type DirectorySizeResult struct {
 	FileCount int64    `json:"file_count"`
@@ -85,6 +93,6 @@ type DirectorySizeResult struct {
 
 // CreateDirectoryResult 创建目录结果
 type CreateDirectoryResult struct {
-	StoragePath  string `json:"storage_path"`
+	StoragePath  string `json:"source_path"`
 	SoftLinkPath string `json:"soft_link_path"`
 }

@@ -46,10 +46,12 @@ const (
 	DatasetVersionStateCompleting DatasetVersionState = "COMPLETING"
 	// DatasetVersionStateCompleteFailed 完成操作失败状态
 	DatasetVersionStateCompleteFailed DatasetVersionState = "COMPLETE_FAILED"
+	// DatasetVersionStateInputQuotaPending 输入配额处理中状态
+	DatasetVersionStateInputQuotaPending DatasetVersionState = "INPUT_QUOTA_PENDING"
 	// DatasetVersionStateQuotaPending 配额处理中状态
 	DatasetVersionStateQuotaPending DatasetVersionState = "QUOTA_PENDING"
-	// DatasetVersionStateTicketPending 工单待创建状态
-	DatasetVersionStateTicketPending DatasetVersionState = "TICKET_PENDING"
+	// DatasetVersionStatePreCalculated 待统计状态
+	DatasetVersionStatePreCalculated DatasetVersionState = "PRE_CALCULATED"
 	// DatasetVersionStateQuotaApplyFailed 配额申请失败状态
 	DatasetVersionStateQuotaApplyFailed DatasetVersionState = "QUOTA_APPLY_FAILED"
 	// DatasetVersionStateQuotaDeductionFailed 配额扣减失败状态
@@ -62,6 +64,12 @@ const (
 	DatasetVersionStatePreprocessFailed DatasetVersionState = "PREPROCESS_FAILED"
 	// DatasetVersionStatePreprocessComplete 预处理完成状态
 	DatasetVersionStatePreprocessComplete DatasetVersionState = "PREPROCESS_COMPLETE"
+	// DatasetVersionStateCalculating 计算中状态
+	DatasetVersionStateCalculating DatasetVersionState = "CALCULATING"
+	// DatasetVersionStateCalculated 统计完成
+	DatasetVersionStateCalculated DatasetVersionState = "CALCULATED"
+	// DatasetVersionStateCalculateFailed 统计失败
+	DatasetVersionStateCalculateFailed DatasetVersionState = "CALCULATE_FAILED"
 )
 
 // DatasetCategory 数据集分类枚举

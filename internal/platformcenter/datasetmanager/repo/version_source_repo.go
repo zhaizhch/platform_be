@@ -50,7 +50,7 @@ func (r *DatasetVersionSourceRepository) Update(
 }
 
 // Delete 删除版本源
-func (r *DatasetVersionSourceRepository) Delete(ctx context.Context, tx *gorm.DB, id string) error {
+func (r *DatasetVersionSourceRepository) Delete(ctx context.Context, tx *gorm.DB, id types.UUID) error {
 	// 软删除
 	return tx.WithContext(ctx).Where("id = ?", id).Delete(&api.DatasetVersionSource{}).Error
 }

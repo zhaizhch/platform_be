@@ -4,51 +4,70 @@ import (
 	"context"
 	stderrors "errors"
 
-	api2 "gitlab.bjuci.io/platform-be/internal/api"
+	platformapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/business"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/auth"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
 
+	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
 
-// CreatePreprocessJob 创建预处理任务
-func (s *DatasetManagerService) CreatePreprocessJob(
+// checkCreatePreprocessPermissions checks permissions for creating a preprocess job
+func (s *DatasetManagerService) checkCreatePreprocessPermissions(
 	ctx context.Context,
+	logger *zap.SugaredLogger,
+	userID int64,
+	projID types.UUID,
+	queueID types.UUID,
 	request *pb.CreatePreprocessJobRequest,
-) (*pb.CreatePreprocessJobResponse, error) {
-	logger := trace.GetLogger(ctx)
-	logger.Infof("CreatePreprocessJob called with dataset_id: %s, version_id: %s",
-		request.DatasetId, request.VersionId)
-
-	// 1. 校验并解析请求对象
-	if err := types.ValidateHeader(request.Header, true, true, false, true); err != nil {
-		return nil, err
+) error {
+	mgmtMode := false
+	if request.Header.Context != nil {
+		mgmtMode = request.Header.Context.InManagementMode
 	}
+	permissionCode := platformapi.PermissionViewProjectMeta
 
-	userID, orgID, projID, traceID := types.GetHeaderInfo(request.Header)
-	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-
-	// 2. 获取原始版本信息
-	originalVersionID, err := types.ParseUUID(request.VersionId)
+	// 对project/queue 进行鉴权 判断是否可以使用该队列
+	queueName, err := auth.CheckQueueWithParentID(ctx, s.db,
+		projID,
+		queueID)
 	if err != nil {
-		return nil, errors.NewRPCError(codes.InvalidArguments, "invalid version_id format")
+		logger.Errorf("check auth failed: %v", err)
+		return errors.NewRPCErrorf(codes.PreprocessFailedWithQueue, "auth service occurs error")
 	}
+	_ = queueName // Suppress unused variable warning
 
-	originalDatasetID, err := types.ParseUUID(request.DatasetId)
+	// 对project/user 进行鉴权
+	allowManage, err := auth.CheckPreprocessPermission(ctx, s.db, userID, projID, mgmtMode, permissionCode, true)
 	if err != nil {
-		return nil, errors.NewRPCError(codes.InvalidArguments, "invalid dataset_id format")
+		logger.Errorf("check auth failed: %v", err)
+		return errors.NewRPCErrorf(codes.PreprocessJobExternalServiceError, "auth service occurs error")
+	}
+	if !allowManage {
+		logger.Errorf("check auth failed: %v", err)
+		return errors.NewRPCErrorf(codes.PermissionDenied, "permission denied or project is frozen")
 	}
 
-	// TODO: wy 权限检查，project状态检查, cpu/memory的quota检查是否满足条件
+	return nil
+}
 
-	// 3. 构建预处理任务创建请求
-	preprocessReq := &business.PreprocessJobCreationRequest{
+// buildPreprocessJobRequest constructs the business layer request
+func (s *DatasetManagerService) buildPreprocessJobRequest(
+	userID int64,
+	orgID types.UUID,
+	projID types.UUID,
+	originalDatasetID types.UUID,
+	originalVersionID types.UUID,
+	request *pb.CreatePreprocessJobRequest,
+) *business.PreprocessJobCreationRequest {
+	return &business.PreprocessJobCreationRequest{
 		UserID:            userID,
 		OrgID:             orgID,
 		ProjID:            projID,
@@ -62,15 +81,51 @@ func (s *DatasetManagerService) CreatePreprocessJob(
 		Description:    request.Description,
 		SizeBytes:      request.SizeBytes,
 	}
+}
 
-	// 4. 调用业务层创建预处理任务
+// CreatePreprocessJob 创建预处理任务
+func (s *DatasetManagerService) CreatePreprocessJob(
+	ctx context.Context,
+	request *pb.CreatePreprocessJobRequest,
+) (*pb.CreatePreprocessJobResponse, error) {
+	logger := trace.GetLogger(ctx)
+	logger.Infof("CreatePreprocessJob called with dataset_id: %s, version_id: %s",
+		request.DatasetId, request.VersionId)
+
+	// 1. 校验并解析请求对象
+	if err := types.ValidateHeader(request.Header, true, true, false, true); err != nil {
+		return nil, errors.NewRPCError(codes.InvalidArguments, "invalid request header")
+	}
+
+	userID, orgID, projID, traceID := types.GetHeaderInfo(request.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+
+	// 2. 获取原始版本信息
+	originalVersionID := types.MustParseUUID(request.VersionId)
+
+	originalDatasetID := types.MustParseUUID(request.DatasetId)
+
+	// 解析队列ID
+	queueID := types.MustParseUUID(request.QueueId)
+
+	// Check permissions
+	if err := s.checkCreatePreprocessPermissions(ctx, logger, userID, projID, queueID, request); err != nil {
+		return nil, err
+	}
+
+	// TODO: wy checkout job quota
+
+	// Build preprocess job request
+	preprocessReq := s.buildPreprocessJobRequest(userID, orgID, projID, originalDatasetID, originalVersionID, request)
+
+	// Call business layer to create preprocess job
 	result, err := s.preprocessJobManager.CreatePreprocessJobWithVersion(ctx, preprocessReq)
 	if err != nil {
 		logger.Errorf("Failed to create preprocess job: %v", err)
 		return nil, s.handleJobBusinessError(ctx, err)
 	}
 
-	// 5. 返回响应
+	// Return response
 	response := &pb.CreatePreprocessJobResponse{
 		Id:        result.ID.String(),
 		VersionId: result.VersionID.String(),
@@ -91,13 +146,30 @@ func (s *DatasetManagerService) GetPreprocessJob(
 		return nil, err
 	}
 
-	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	userID, _, projectID, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 
 	logger := trace.GetLogger(ctx)
 	logger.Infof("GetPreprocessJob request received: %+v", request)
 
-	// TODO: wy 对project进行鉴权
+	mgmtMode := false
+	permissionCode := platformapi.PermissionViewProjectMeta
+	if request.Header.Context != nil {
+		mgmtMode = request.Header.Context.InManagementMode
+	}
+
+	if mgmtMode {
+		permissionCode = platformapi.PermissionViewUserTask
+	}
+	allowManage, err := auth.CheckPreprocessPermission(ctx, s.db, userID, projectID, mgmtMode, permissionCode, false)
+	if err != nil {
+		logger.Errorf("check auth failed: %v", err)
+		return nil, errors.NewRPCErrorf(codes.PreprocessJobExternalServiceError, "auth service occurs error")
+	}
+	if !allowManage {
+		logger.Errorf("check auth failed: %v", err)
+		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "permission denied")
+	}
 
 	id := types.MustParseUUID(request.GetPreprocessId())
 	logger.Infof("starting to get preprocess job: %v", id)
@@ -110,7 +182,7 @@ func (s *DatasetManagerService) GetPreprocessJob(
 		switch {
 		case stderrors.Is(err, gorm.ErrRecordNotFound):
 			errorCode = codes.PreprocessJobNotFound
-		case stderrors.Is(err, api2.ErrPermissionDenied):
+		case stderrors.Is(err, platformapi.ErrPermissionDenied):
 			errorCode = codes.PermissionDenied
 		}
 
@@ -126,23 +198,73 @@ func (s *DatasetManagerService) GetPreprocessJob(
 	return result, nil
 }
 
+// checkUserProjectPermissions checks user permissions for preprocess job operations
+// Returns the list of project IDs the user has access to and any error encountered
+func (s *DatasetManagerService) checkUserProjectPermissions(
+	ctx context.Context,
+	header *pbcommon.Header,
+	userID int64,
+	projectID types.UUID,
+	logger *zap.SugaredLogger,
+) ([]types.UUID, error) {
+	// 1. Determine management mode and permission code
+	mgmtMode := false
+	permissionCode := platformapi.PermissionViewProjectMeta
+	if header.Context != nil {
+		mgmtMode = header.Context.InManagementMode
+	}
+
+	if mgmtMode {
+		permissionCode = platformapi.PermissionViewUserTask
+	}
+
+	// 2. Get user's accessible projects
+	projectIDs, err := auth.GetUserVisibleProjects(ctx, s.db, userID, permissionCode, mgmtMode)
+	if err != nil {
+		logger.Errorf("Failed to get user projects: %v", err)
+		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "failed to retrieve user projects")
+	}
+	logger.Infof("User has access to %d projects", len(projectIDs))
+
+	// 3. If not in management mode and a specific projectID is provided,
+	// check if user has access to this project
+	if !mgmtMode && !projectID.IsEmpty() {
+		hasAccess := false
+		for _, id := range projectIDs {
+			if id == projectID {
+				hasAccess = true
+				break
+			}
+		}
+		if !hasAccess {
+			logger.Errorf("User does not have access to project %s", projectID.String())
+			return nil, errors.NewRPCErrorf(codes.PermissionDenied, "insufficient permissions to view project")
+		}
+	}
+
+	return projectIDs, nil
+}
+
 // ListPreprocessJobs 获取预处理任务列表
 func (s *DatasetManagerService) ListPreprocessJobs(
 	ctx context.Context,
 	request *pb.ListPreprocessJobsRequest,
 ) (*pb.ListPreprocessJobsResponse, error) {
 	// 1. 校验并解析请求对象
-	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	userID, _, projectID, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 
 	logger := trace.GetLogger(ctx)
 	logger.Infof("ListPreprocessJobs request received: %+v", request)
 
 	// 2. 对project进行鉴权
-	// TODO: wy 实现权限检查
+	projectIDs, err := s.checkUserProjectPermissions(ctx, request.Header, userID, projectID, logger)
+	if err != nil {
+		return nil, err
+	}
 
 	// 3. 构建查询参数
-	params, err := s.buildListPreprocessJobsParams(request)
+	params, err := s.buildListPreprocessJobsParams(request, projectIDs)
 	if err != nil {
 		logger.Errorf("Failed to build list preprocess jobs params: %v", err)
 		return nil, err
@@ -164,6 +286,7 @@ func (s *DatasetManagerService) ListPreprocessJobs(
 // buildListPreprocessJobsParams 构建预处理任务列表查询参数
 func (s *DatasetManagerService) buildListPreprocessJobsParams(
 	request *pb.ListPreprocessJobsRequest,
+	projectIDs []types.UUID,
 ) (*api.PreprocessJobQueryParams, error) {
 	// Convert string statuses to types.State values
 	// TODO: wy 修改成constant中定义的状态
@@ -216,12 +339,14 @@ func (s *DatasetManagerService) buildListPreprocessJobsParams(
 
 	if !projectID.IsEmpty() {
 		// 如果header有项目，只过滤项目和creator
-		params.ProjectID = projectID
+		params.ProjectIDs = append(params.ProjectIDs, projectID)
 	} else if !orgID.IsEmpty() {
 		// 如果header没有项目但有组织，只过滤组织和creator
 		params.OrganizationID = orgID
+	} else {
+		// header 没有提供组织和项目，默认展示用户可以访问的所有项目(CreatorID已设置)
+		params.ProjectIDs = projectIDs
 	}
-	// 如果header没有组织和项目，只过滤creator（CreatorID已设置）
 
 	return params, nil
 }
@@ -275,7 +400,24 @@ func (s *DatasetManagerService) batchPreprocessJobOperation(
 	logger.Infof("BatchPreprocessJobOperation request received, operation type %v: %+v", opType, request)
 
 	// 2. 对project进行鉴权
-	// TODO: wy 实现权限检查
+	mgmtMode := false
+	permissionCode := platformapi.PermissionViewProjectMeta
+	if request.Header.Context != nil {
+		mgmtMode = request.Header.Context.InManagementMode
+	}
+
+	if mgmtMode {
+		permissionCode = platformapi.PermissionViewUserTask
+	}
+
+	var projectIDs []types.UUID
+	var err error
+	projectIDs, err = auth.GetUserVisibleProjects(ctx, s.db, userID, permissionCode, mgmtMode)
+	if err != nil {
+		logger.Errorf("Failed to get user projects: %v", err)
+		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "failed to retrieve user projects")
+	}
+	logger.Infof("User has access to %d projects", len(projectIDs))
 
 	// 3. 解析任务ID列表
 	if len(request.PreprocessId) == 0 {
@@ -292,11 +434,10 @@ func (s *DatasetManagerService) batchPreprocessJobOperation(
 
 	// 4. 调用 manager 批量操作任务
 	var result *api.BatchOperationResult
-	var err error
 
 	switch opType {
 	case batchPreprocessJobOpCancel:
-		result, err = s.preprocessJobManager.BatchCancelPreprocess(ctx, request.Header, ids)
+		result, err = s.preprocessJobManager.BatchCancelPreprocess(ctx, request.Header, ids, projectIDs)
 	case batchPreprocessJobOpDelete:
 		result, err = s.preprocessJobManager.BatchDeletePreprocess(ctx, request.Header, ids)
 	default:
@@ -353,25 +494,47 @@ func (s *DatasetManagerService) CountPreprocessJobs(
 	request *pb.CountByScopeRequest,
 ) (*pb.ScopedCountPreprocessResponse, error) {
 	// 1. 校验并解析请求对象
-	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	userID, _, projectID, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 
 	logger := trace.GetLogger(ctx)
 	logger.Infof("CountPreprocessJobs request received: %+v", request)
 
 	// 2. 对project进行鉴权
-	// TODO: 实现权限检查
-
-	// 3. 构建查询参数
-	params := &api.PreprocessCountParams{}
-
-	// 设置当前操作的组织结构上下文: 组织/项目ID (平台则都为空)
-	if err := setPreprocessCountScopeInfo(params, request.Header); err != nil {
+	projectIDs, err := s.checkUserProjectPermissions(ctx, request.Header, userID, projectID, logger)
+	if err != nil {
 		return nil, err
 	}
 
-	// 设置用户权限相关的过滤条件
-	setUserPermissionFilters(params, request.Header)
+	// 3. 构建查询参数
+	params := &api.PreprocessCountParams{}
+	// 根据header中的组织和项目ID进行过滤
+	// 如果header没有组织、项目id，说明是平台范围，
+	// 如果header有组织、没有项目，说明是组织范围，
+	// 如果header有项目，说明是项目范围
+	orgID, projectID, err := types.ExtractOrgAndProjectIDs(request.Header)
+	if err != nil {
+		return nil, err
+	}
+
+	mgmMode := request.Header.GetContext().InManagementMode
+	if !mgmMode {
+		params.OwnerID = request.Header.User.Id
+	}
+
+	if !projectID.IsEmpty() {
+		// 如果header有项目，只过滤项目和creator
+		params.ProjectIDs = append(params.ProjectIDs, projectID)
+		params.ScopeType = types.OwnerTypeProject
+	} else if !orgID.IsEmpty() {
+		// 如果header没有项目但有组织，只过滤组织和creator
+		params.OrganizationID = orgID
+		params.ScopeType = types.OwnerTypeOrganization
+	} else {
+		// header 没有提供组织和项目，默认展示用户可以访问的所有项目(CreatorID已设置)
+		params.ProjectIDs = projectIDs
+		params.ScopeType = types.OwnerTypePlatform
+	}
 
 	// 4. 调用业务层获取统计结果
 	counts, err := s.preprocessJobManager.CountPreprocessJobs(ctx, params)
@@ -394,30 +557,6 @@ func (s *DatasetManagerService) CountPreprocessJobs(
 	}
 
 	return response, nil
-}
-
-// setPreprocessCountScopeInfo sets the scope type and related IDs based on the request header.
-func setPreprocessCountScopeInfo(params *api.PreprocessCountParams, header *pbcommon.Header) error {
-	orgID, projID, scopeType, err := setOrgAndProjectIDs(header)
-	if err != nil {
-		return err
-	}
-
-	params.ScopeType = scopeType
-	params.OrganizationID = orgID
-	params.ProjectID = projID
-
-	return nil
-}
-
-// setUserPermissionFilters 设置用户权限相关的过滤条件
-func setUserPermissionFilters(params *api.PreprocessCountParams, header *pbcommon.Header) {
-	if !header.Context.InManagementMode {
-		// 普通用户仅查询自己的任务
-		if header.User != nil && header.User.Id > 0 {
-			params.OwnerID = header.User.Id
-		}
-	}
 }
 
 // handleJobBusinessError converts business layer errors to appropriate RPC errors

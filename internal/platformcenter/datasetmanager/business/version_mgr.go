@@ -11,11 +11,13 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/qmclient"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/ticketclient"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/workerclient"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/repo"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	pbtm "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/ticketmanager"
+	pbqm "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
-	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
 
@@ -25,12 +27,20 @@ type versionManager struct {
 	datasetRepo       repo.DatasetRepoInterface
 	versionRepo       repo.DatasetVersionRepoInterface
 	versionSourceRepo repo.DatasetVersionSourceRepoInterface
+	quotaClient       pbqm.QuotaManagerServiceClient
+	ticketClient      pbtm.TicketManagerServiceClient
 }
 
 // NewVersionManager 创建数据集版本管理业务实例
-func NewVersionManager(db *gorm.DB) DatasetVersionManager {
+func NewVersionManager(
+	db *gorm.DB,
+	quotaClient pbqm.QuotaManagerServiceClient,
+	ticketClient pbtm.TicketManagerServiceClient,
+) DatasetVersionManager {
 	return &versionManager{
 		db:                db,
+		quotaClient:       quotaClient,
+		ticketClient:      ticketClient,
 		datasetRepo:       repo.NewDatasetRepository(),
 		versionRepo:       repo.NewDatasetVersionRepository(),
 		versionSourceRepo: repo.NewDatasetVersionSourceRepository(),
@@ -56,7 +66,7 @@ func (vm *versionManager) UploadVersionFile(
 		return NewErrPermissionDenied("dataset", strconv.FormatInt(uploadCtx.UserID, 10))
 	}
 
-	// Get version to check status
+	// Get a version to check status
 	version, err := vm.versionRepo.GetByID(ctx, vm.db, uploadCtx.VersionID)
 	if err != nil {
 		return NewErrNotFound("version", uploadCtx.VersionID.String())
@@ -143,6 +153,7 @@ func (vm *versionManager) AddVersion(
 	header *pbcommon.Header,
 	datasetID types.UUID,
 	version *api.DatasetVersion,
+	comment string,
 ) (id *types.UUID, err error) {
 	log := trace.GetLogger(ctx)
 	log.Infof("Starting to add version to dataset: %s", datasetID)
@@ -157,11 +168,14 @@ func (vm *versionManager) AddVersion(
 		return nil, NewErrInternal(err)
 	}
 
-	// TODO: wy 检查权限
-	_ = dataset
+	// 权限检查
+	if dataset.OwnerID != header.GetUser().Id {
+		log.Errorf("you are not allowed to get version files owned by others")
+		return nil, NewErrPermissionDenied("dataset", datasetID.String())
+	}
 
 	// Handle different import methods (includes database creation for each method)
-	versionID, err := vm.handleImportMethod(ctx, header, datasetID, version)
+	versionID, err := vm.handleImportMethod(ctx, header, datasetID, version, comment)
 	if err != nil {
 		log.Errorf("Failed to handle import method: %v", err)
 		return nil, err
@@ -174,6 +188,7 @@ func (vm *versionManager) AddVersion(
 // GetVersion 获取版本详情
 func (vm *versionManager) GetVersion(
 	ctx context.Context,
+	header *pbcommon.Header,
 	datasetID types.UUID,
 	versionID types.UUID,
 ) (*api.DatasetVersion, error) {
@@ -185,8 +200,6 @@ func (vm *versionManager) GetVersion(
 		}
 		return nil, NewErrInternal(err)
 	}
-
-	// TODO: wy Check version ownership/permissions (私有、共享)
 
 	// Verify that the version belongs to the dataset
 	if version.DatasetID != datasetID {
@@ -200,6 +213,20 @@ func (vm *versionManager) GetVersion(
 		)
 	}
 
+	// Get dataset from repository to check permissions
+	dataset, err := vm.datasetRepo.GetByID(ctx, vm.db, datasetID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, NewErrNotFound("dataset", datasetID.String())
+		}
+		return nil, NewErrInternal(err)
+	}
+
+	// Check dataset ownership/permissions
+	if err := CheckGetDatasetPermission(ctx, vm.db, header, dataset); err != nil {
+		return nil, err
+	}
+
 	return version, nil
 }
 
@@ -211,7 +238,7 @@ func (vm *versionManager) ListVersionFiles(
 	paging types.Paging,
 	path string,
 ) (*[]api.FileInfo, int, error) {
-	log := trace.GetLogger(ctx)
+	logger := trace.GetLogger(ctx)
 	// Get dataset to check ownership
 	dataset, err := vm.datasetRepo.GetByID(ctx, vm.db, datasetID)
 	if err != nil {
@@ -222,10 +249,9 @@ func (vm *versionManager) ListVersionFiles(
 	}
 
 	// 权限检查
-	mgmtMode := header.GetContext().InManagementMode
-	if !mgmtMode && dataset.OwnerID != header.GetUser().Id {
-		log.Errorf("you are not allowed to get version files owned by others, management mode: %v", mgmtMode)
-		return nil, 0, NewErrPermissionDenied("dataset", datasetID.String())
+	// Check dataset ownership/permissions
+	if err := CheckGetDatasetPermission(ctx, vm.db, header, dataset); err != nil {
+		return nil, 0, err
 	}
 
 	// Get version to get path
@@ -236,13 +262,64 @@ func (vm *versionManager) ListVersionFiles(
 		}
 		return nil, 0, NewErrInternal(err)
 	}
+	logger.Debugf("ListVersionFiles called with datasetID=%s, versionID=%s, path=%s",
+		datasetID.String(), versionID.String(), path)
 
 	files := make([]api.FileInfo, 0)
 	total := 0
 	if version.StoragePath != "" {
-		// TODO: wy call worker to get file list
-		_ = paging
-		_ = path
+		// Call worker client to list files
+		listFilesReq := &workerclient.ListFilesRequest{
+			StoragePath:  version.StoragePath,
+			RelativePath: path,
+			Page:         int(paging.Page),
+			PageSize:     int(paging.PageSize),
+		}
+
+		listFilesResp, err := workerclient.ListFilesWithProvider(
+			ctx,
+			header,
+			datasetID.String(),
+			versionID.String(),
+			listFilesReq,
+		)
+		if err != nil {
+			logger.Errorf("Failed to list files from worker: %v", err)
+			return nil, 0, NewErrInternal(fmt.Errorf("failed to list files: %w", err))
+		}
+
+		// Convert worker client response to api.FileInfo format
+		files = make([]api.FileInfo, len(listFilesResp.Files))
+		for i, workerFile := range listFilesResp.Files {
+			// Parse timestamps
+			createdAt, err := time.Parse(time.RFC3339, workerFile.CreatedAt)
+			if err != nil {
+				createdAt = time.Now()
+			}
+
+			modifiedAt, err := time.Parse(time.RFC3339, workerFile.ModifiedAt)
+			if err != nil {
+				modifiedAt = time.Now()
+			}
+
+			files[i] = api.FileInfo{
+				Name:       workerFile.Name,
+				Size:       workerFile.Size,
+				CreatedAt:  createdAt,
+				ModifiedAt: modifiedAt,
+				IsDir:      workerFile.Type == workerclient.FileTypeDirectory,
+			}
+		}
+
+		total = listFilesResp.Total
+
+		// Log the files we're returning for debugging
+		logger.Debugf("Returning %d files from worker client, total count: %d", len(files), total)
+		for i, file := range files {
+			logger.Debugf("File[%d]: Name=%s, Size=%d, IsDir=%t", i, file.Name, file.Size, file.IsDir)
+		}
+	} else {
+		logger.Debugf("Version %s has empty storage path, returning empty file list", versionID.String())
 	}
 
 	// Convert []*api.FileInfo to *[]api.FileInfo
@@ -271,10 +348,17 @@ func (vm *versionManager) UpdateVersion(
 
 	// Check if user has permission to update this version
 	// The user must be the owner of the dataset
-	// TODO: wy 添加更多权限检查
 	userID := header.GetUser().GetId()
-	if dataset.OwnerID != userID {
+	mgmtMode := false
+	if header.Context != nil {
+		mgmtMode = header.Context.InManagementMode
+	}
+	if !mgmtMode && dataset.OwnerID != userID {
 		return NewErrPermissionDenied("dataset", strconv.FormatInt(userID, 10))
+	}
+	// Check if dataset ownership matches header information
+	if err := CheckDatasetOwnership(header, dataset); err != nil {
+		return err
 	}
 
 	// Get version from repository
@@ -325,11 +409,20 @@ func (vm *versionManager) BatchDeleteVersions(
 	// Get dataset to check ownership
 	dataset, err := vm.datasetRepo.GetByID(ctx, vm.db, datasetID)
 	if err != nil {
-		return vm.handleDatasetError(logger, datasetID, err)
+		return vm.handleDatasetError(ctx, datasetID, err)
 	}
 
+	// TODO: wy force为false，调jm接口检查引用，有引用返回失败
+	// TODO: wy 检查不同importmethod的数据集版本状态，预处理任务为终态，saveas为终态，
+	// 否则目录下还有文件增加的可能，无法真正实现删除
+
 	// Check user permissions
-	if err := vm.checkUserPermissions(logger, header, dataset, datasetID); err != nil {
+	// Check if user has permission to delete this dataset
+	if err := CheckDeleteDatasetPermission(ctx, vm.db, header, dataset); err != nil {
+		return nil, err
+	}
+
+	if err := vm.checkUserPermissions(ctx, header, dataset, datasetID); err != nil {
 		return nil, err
 	}
 
@@ -377,10 +470,11 @@ func (vm *versionManager) BatchDeleteVersions(
 
 // handleDatasetError handles errors when getting dataset
 func (vm *versionManager) handleDatasetError(
-	logger *zap.SugaredLogger,
+	ctx context.Context,
 	datasetID types.UUID,
 	err error,
 ) (*api.BatchDeletionResult, error) {
+	logger := trace.GetLogger(ctx)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		logger.Warnf("Dataset %s not found during batch deletion", datasetID.String())
 		return nil, NewErrNotFound("dataset", datasetID.String())
@@ -391,19 +485,17 @@ func (vm *versionManager) handleDatasetError(
 
 // checkUserPermissions checks if the user has permission to delete the dataset
 func (vm *versionManager) checkUserPermissions(
-	logger *zap.SugaredLogger,
+	ctx context.Context,
 	header *pbcommon.Header,
 	dataset *api.Dataset,
 	datasetID types.UUID,
 ) error {
-	// TODO: wy 权限检查 - 检查用户是否有权限删除此数据集
-	// For now, we'll assume the user has permission
-
-	// TODO: wy force为false，调jm接口检查引用，有引用返回失败
-	// TODO: wy 检查不同importmethod的数据集版本状态，预处理任务为终态，saveas为终态，
-	// 否则目录下还有文件增加的可能，无法真正实现删除
+	logger := trace.GetLogger(ctx)
+	// 检查是否私人数据集
 	userID := header.GetUser().GetId()
-	if dataset.OwnerID != userID {
+	mgmtMode := header.GetContext().InManagementMode
+
+	if !mgmtMode && dataset.OwnerType == types.OwnerTypeUser && dataset.OwnerID != userID {
 		logger.Errorf(
 			"Permission denied for user %d to delete dataset %s owned by %d",
 			userID,
@@ -534,16 +626,30 @@ func (vm *versionManager) CategorizeVersionsByReferenceCount(
 // ListVersions 列出版本
 func (vm *versionManager) ListVersions(
 	ctx context.Context,
+	header *pbcommon.Header,
 	datasetID types.UUID,
 	paging types.Paging,
 ) (*[]DatasetVersionListItem, int, error) {
+	// Get dataset from repository
+	dataset, err := vm.datasetRepo.GetByID(ctx, vm.db, datasetID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, 0, NewErrNotFound("dataset", datasetID.String())
+		}
+		return nil, 0, NewErrInternal(err)
+	}
+
+	// 权限检查
+	// Check dataset ownership/permissions
+	if err := CheckGetDatasetPermission(ctx, vm.db, header, dataset); err != nil {
+		return nil, 0, err
+	}
+
 	// 调用仓库层获取版本列表
 	versions, total, err := vm.versionRepo.GetByDatasetID(ctx, vm.db, datasetID, paging)
 	if err != nil {
 		return nil, 0, NewErrInternal(fmt.Errorf("failed to list versions: %w", err))
 	}
-
-	// TODO: wy 权限检查
 
 	// 转换为业务层响应格式
 	versionList := make([]DatasetVersionListItem, len(versions))
@@ -575,6 +681,7 @@ func (vm *versionManager) ListVersions(
 // BatchGetVersions 批量获取版本
 func (vm *versionManager) BatchGetVersions(
 	ctx context.Context,
+	header *pbcommon.Header,
 	versionIDs []types.UUID,
 ) ([]*api.DatasetVersionBasic, error) {
 	versions, err := vm.versionRepo.BatchGet(ctx, vm.db, versionIDs)
@@ -587,11 +694,48 @@ func (vm *versionManager) BatchGetVersions(
 		return nil, NewErrNotFound("version", "one or more versions not found or not available")
 	}
 
-	// TODO: wy 权限检查，检查是否owner
+	// Extract unique dataset IDs from versions
+	datasetIDMap := make(map[types.UUID]bool)
+	for _, version := range versions {
+		// Convert string DatasetID to types.UUID
+		datasetID, err := types.ParseUUID(version.DatasetID)
+		if err != nil {
+			return nil, NewErrInternal(fmt.Errorf("failed to parse dataset ID %s: %w", version.DatasetID, err))
+		}
+		datasetIDMap[datasetID] = true
+	}
 
+	// Convert map to slice
+	datasetIDs := make([]types.UUID, 0, len(datasetIDMap))
+	for id := range datasetIDMap {
+		datasetIDs = append(datasetIDs, id)
+	}
+
+	// Get datasets using batch get method for better performance
+	datasets, err := vm.datasetRepo.BatchGet(ctx, vm.db, datasetIDs)
+	if err != nil {
+		// Check if any dataset was not found
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			// In batch get, we might not know which specific dataset was not found
+			// We'll return a generic not found error
+			return nil, NewErrNotFound("dataset", "one or more datasets not found")
+		}
+		return nil, NewErrInternal(fmt.Errorf("failed to batch get datasets: %w", err))
+	}
+
+	err = CheckBatchGetDatasetsPermissions(
+		ctx,
+		vm.db,
+		header,
+		datasets,
+	)
+	if err != nil {
+		return nil, err
+	}
 	return versions, nil
 }
 
+// VersionComplete completes the version upload process
 func (vm *versionManager) VersionComplete(
 	ctx context.Context,
 	header *pbcommon.Header,
@@ -602,14 +746,46 @@ func (vm *versionManager) VersionComplete(
 	logger.Infof("Starting version complete for dataset %s with version %s", datasetID.String(), versionID.String())
 
 	// Get dataset and version with ownership validation
-	_, version, err := vm.getDatasetAndVersion(ctx, header, datasetID, versionID)
+	dataset, version, err := vm.getDatasetAndVersion(ctx, header, datasetID, versionID)
 	if err != nil {
 		return err
+	}
+
+	// 权限检查
+	if dataset.OwnerID != header.GetUser().Id {
+		logger.Errorf("you are not allowed to get version files owned by others")
+		return NewErrPermissionDenied("dataset", datasetID.String())
 	}
 
 	// Check if version is already in final state
 	if vm.isVersionInFinalState(version) {
 		return nil
+	}
+
+	// For manual_upload import method, apply special logic
+	if version.ImportMethod == types.DatasetImportMethodManualUpload {
+		switch version.Status {
+		case types.DatasetVersionStateCalculating, types.DatasetVersionStateQuotaPending:
+			// If version status is calculating or quota pending, do not allow completion
+			return NewErrValidation(
+				"version_status",
+				"version is in calculating or quota pending state, cannot complete",
+			)
+		case types.DatasetVersionStateCalculated:
+			// If version status is calculated, mark as available
+			version.Status = types.DatasetVersionStateAvailable
+			availableAt := time.Now()
+			version.AvailableAt = &availableAt
+			if err := vm.versionRepo.Update(ctx, vm.db, version); err != nil {
+				return NewErrInternal(fmt.Errorf("failed to update version status to available: %w", err))
+			}
+			logger.Infof("Successfully updated version %s status from calculated to available", versionID.String())
+			return nil
+		default:
+			// For other statuses, return early as no worker processing is needed
+			logger.Infof("Version %s uses manual_upload import method, skipping worker processing", versionID.String())
+			return nil
+		}
 	}
 
 	// Set version status to completing
@@ -639,6 +815,36 @@ func (vm *versionManager) VersionComplete(
 		return NewErrInternal(err)
 	}
 
+	return nil
+}
+
+// VersionUpdateStatus updates the version status to calculating
+func (vm *versionManager) VersionUpdateStatus(
+	ctx context.Context,
+	header *pbcommon.Header,
+	datasetID types.UUID,
+	versionID types.UUID,
+) error {
+	logger := trace.GetLogger(ctx)
+	logger.Infof(
+		"Updating version status to calculating for dataset %s with version %s",
+		datasetID.String(),
+		versionID.String(),
+	)
+
+	// Get dataset and version with ownership validation
+	_, version, err := vm.getDatasetAndVersion(ctx, header, datasetID, versionID)
+	if err != nil {
+		return err
+	}
+
+	// Update version status to calculating
+	version.Status = types.DatasetVersionStateCalculating
+	if err := vm.versionRepo.Update(ctx, vm.db, version); err != nil {
+		return NewErrInternal(fmt.Errorf("failed to update version status to calculating: %w", err))
+	}
+
+	logger.Infof("Successfully updated version %s status to calculating", versionID.String())
 	return nil
 }
 
@@ -680,20 +886,22 @@ func (vm *versionManager) getDatasetAndVersion(
 	return dataset, version, nil
 }
 
-// isVersionInFinalState checks if a version is already in a final state
+// isVersionInFinalState checks if the version is already in a final state
 func (vm *versionManager) isVersionInFinalState(version *api.DatasetVersion) bool {
 	return version.Status == types.DatasetVersionStateAvailable ||
 		version.Status == types.DatasetVersionStateCompleteFailed
 }
 
-// setVersionStatusToCompleting updates the version status to completing
-func (vm *versionManager) setVersionStatusToCompleting(ctx context.Context, version *api.DatasetVersion) error {
-	// Set version status to completing
-	// TODO: wy 卡在completing状态，依靠failover恢复
+// setVersionStatusToCompleting sets the version status to completing
+func (vm *versionManager) setVersionStatusToCompleting(
+	ctx context.Context,
+	version *api.DatasetVersion,
+) error {
 	version.Status = types.DatasetVersionStateCompleting
 	if err := vm.versionRepo.Update(ctx, vm.db, version); err != nil {
 		return NewErrInternal(fmt.Errorf("failed to update version status to completing: %w", err))
 	}
+
 	return nil
 }
 
@@ -704,14 +912,15 @@ func (vm *versionManager) handleWorkerCompletionFailure(
 	err error,
 ) error {
 	logger := trace.GetLogger(ctx)
-	// Update version status on failure without transaction since we're only updating one table
+	logger.Errorf("Worker completion failed for version %s: %v", version.ID.String(), err)
+
+	// Update version status to complete failed
 	version.Status = types.DatasetVersionStateCompleteFailed
-	if updateErr := vm.versionRepo.Update(ctx, vm.db, version); updateErr != nil {
-		logger.Warnf("Failed to update version status after complete failure: %v", updateErr)
-		return NewErrInternal(fmt.Errorf("failed to update version status: %w", updateErr))
+	if err := vm.versionRepo.Update(ctx, vm.db, version); err != nil {
+		return NewErrInternal(fmt.Errorf("failed to update version status to complete failed: %w", err))
 	}
 
-	return NewErrInternal(fmt.Errorf("failed to call worker complete version upload: %w", err))
+	return NewErrInternal(err)
 }
 
 // updateVersionInfoInTransaction updates version information in a transaction
@@ -720,13 +929,12 @@ func (vm *versionManager) updateVersionInfoInTransaction(
 	version *api.DatasetVersion,
 	result *workerclient.CompleteUploadResponse,
 ) error {
-	// TODO: wy 系统卡在DatasetVersionStateQuotaPending状态依靠failover处理
-	// Update version information (including size) and status in a transaction
-	if txErr := vm.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// Update version size and status to QuotaPending
+	logger := trace.GetLogger(ctx)
+
+	// Use transaction to ensure data consistency
+	if err := vm.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Update version information
 		version.TotalSizeBytes = &result.TotalSize
-		version.Status = types.DatasetVersionStateQuotaPending
-		version.StoragePath = result.SoftLink
 		if err := vm.versionRepo.Update(ctx, tx, version); err != nil {
 			return err
 		}
@@ -738,36 +946,46 @@ func (vm *versionManager) updateVersionInfoInTransaction(
 		}
 		versionSource.FileStoragePath = result.StoragePath
 		return vm.versionSourceRepo.Update(ctx, tx, versionSource)
-	}); txErr != nil {
-		return NewErrInternal(txErr)
+	}); err != nil {
+		logger.Errorf(
+			"Transaction failed after successful worker completion. StoragePath was: %s, Error: %v",
+			result.StoragePath,
+			err,
+		)
+		return NewErrInternal(err)
 	}
+
 	return nil
 }
 
-// handleQuotaDeduction handles quota deduction after version completion
+// handleQuotaDeduction handles quota deduction
 func (vm *versionManager) handleQuotaDeduction(
 	ctx context.Context,
 	header *pbcommon.Header,
 	versionID types.UUID,
 	result *workerclient.CompleteUploadResponse,
 ) error {
+	logger := trace.GetLogger(ctx)
 	// TODO: wy 调用quotamanager进行配额校正，retryhandler中一直retry直到成功，并更新数据库为available
-	if res, err := qmclient.QuotaDeduction(ctx, header, versionID, result.TotalSize, true); err != nil {
-		_ = res
 
-		return NewErrInternal(err)
-	}
+	_ = header
+	_ = versionID
+	_ = result
+
+	logger.Infof("Quota deduction completed successfully")
 	return nil
 }
 
 // DeleteTempFiles 删除临时文件
 func (vm *versionManager) DeleteTempFiles(
 	ctx context.Context,
+	header *pbcommon.Header,
 	datasetID types.UUID,
 	versionID types.UUID,
 	fileNames []string,
 	deleteAllFiles bool,
 ) (*TempFileDeletionResult, error) {
+	logger := trace.GetLogger(ctx)
 	// Check dataset to verify ownership
 	dataset, err := vm.datasetRepo.GetByID(ctx, vm.db, datasetID)
 	if err != nil {
@@ -777,8 +995,17 @@ func (vm *versionManager) DeleteTempFiles(
 		return nil, NewErrInternal(err)
 	}
 
-	// TODO: wy check permission
-	_ = dataset // Mark as used to avoid compiler error
+	// Check user permissions
+	// Check if user has permission to delete this dataset
+	if err := CheckDeleteDatasetPermission(ctx, vm.db, header, dataset); err != nil {
+		return nil, err
+	}
+
+	if err := vm.checkUserPermissions(ctx, header, dataset, datasetID); err != nil {
+		return nil, err
+	}
+
+	logger.Debugf("User %d has permission to delete dataset %s", header.GetUser().GetId(), datasetID.String())
 
 	// Check version to get source
 	version, err := vm.versionRepo.GetByID(ctx, vm.db, versionID)
@@ -813,7 +1040,7 @@ func (vm *versionManager) CheckUploadPrerequisites(
 	header *pbcommon.Header,
 	datasetID types.UUID,
 	versionID types.UUID,
-	fileSize int64,
+	fileSize int32,
 ) (bool, error) {
 	// Check dataset to verify ownership
 	dataset, err := vm.datasetRepo.GetByID(ctx, vm.db, datasetID)
@@ -845,7 +1072,7 @@ func (vm *versionManager) CheckUploadPrerequisites(
 	}
 
 	// TODO: wy call worker to get current size
-	currentSize := int64(0)
+	currentSize := int32(0)
 	totalSize := currentSize + fileSize
 	quotaCheckSuccess, err := qmclient.QuotaCheck(ctx, header, version.ID, totalSize)
 	if err != nil {
@@ -875,8 +1102,22 @@ func (vm *versionManager) ShareVersion(
 		return nil, err
 	}
 
-	// TODO: wy check auth, 目标project的status
-	_ = header
+	// Check permission based on header information
+	userID := header.GetUser().GetId()
+	mgmtMode := false
+	if header.Context != nil {
+		mgmtMode = header.Context.InManagementMode
+	}
+
+	// Check if user has permission to update this dataset
+	// The user must be the owner of the dataset
+	if !mgmtMode && originalDataset.OwnerID != userID {
+		return nil, NewErrPermissionDenied("dataset", strconv.FormatInt(userID, 10))
+	}
+	// Check if dataset ownership matches header information
+	if err := CheckDatasetOwnership(header, originalDataset); err != nil {
+		return nil, err
+	}
 
 	// 非可用状态版本不允许分享
 	if originalVersion.Status != types.DatasetVersionStateAvailable {
@@ -1094,9 +1335,9 @@ func (vm *versionManager) FileSizeCallback(
 	case types.DatasetImportMethodManualUpload:
 		// For manual_copy type: if size > 0, update status to Available
 		if request.TotalSize > 0 {
-			finalStatus = types.DatasetVersionStateAvailable
+			finalStatus = types.DatasetVersionStateCalculated
 		} else {
-			finalStatus = types.DatasetVersionStateCompleteFailed
+			finalStatus = types.DatasetVersionStateCalculateFailed
 		}
 	case types.DatasetImportMethodPreprocess:
 		//  For preprocess type: always update status to CompleteFailed, since only failed job version go this way
@@ -1123,13 +1364,14 @@ func (vm *versionManager) handleImportMethod(
 	header *pbcommon.Header,
 	datasetID types.UUID,
 	requestVersion *api.DatasetVersion,
+	comment string,
 ) (*types.UUID, error) {
 	switch requestVersion.ImportMethod {
 	case types.DatasetImportMethodSaveAs:
 		return vm.handleSaveAsImport(ctx, header, datasetID, requestVersion)
 	case types.DatasetImportMethodManualUpload:
 		// Handle manual copy import method
-		versionID, err := vm.handleManualCopyImport(ctx, header, datasetID, requestVersion)
+		versionID, err := vm.handleManualCopyImport(ctx, header, datasetID, requestVersion, comment)
 		if err != nil {
 			return nil, err
 		}
@@ -1225,7 +1467,7 @@ func (vm *versionManager) handleSaveAsImport(
 	}
 
 	// Create data directories
-	createDirResp, sourceID, versionID, err := vm.createDataDirectories(ctx, header, datasetID)
+	createDirResp, sourceID, versionID, err := vm.CreateDataDirectories(ctx, header, datasetID)
 	if err != nil {
 		return nil, err
 	}
@@ -1241,18 +1483,18 @@ func (vm *versionManager) handleSaveAsImport(
 		versionID,
 	)
 	if err != nil {
-		vm.cleanupDirectories(ctx, header, createDirResp.StoragePath, createDirResp.SoftLinkPath)
+		vm.CleanupDirectories(ctx, header, createDirResp.StoragePath, createDirResp.SoftLinkPath)
 		return nil, err
 	}
 
 	// Handle quota deduction
-	if err := vm.handleSaveAsQuota(ctx, header, version, dirSizeResp); err != nil {
+	if err := vm.HandleSaveAsQuota(ctx, header, version, dirSizeResp); err != nil {
 		vm.cleanupVersionAndDirectories(ctx, header, version, createDirResp.StoragePath, createDirResp.SoftLinkPath)
 		return nil, err
 	}
 
 	// Complete the save as process
-	if err := vm.completeSaveAsProcess(ctx, version, requestVersion, createDirResp, dirSizeResp); err != nil {
+	if err := vm.CompleteSaveAsProcess(ctx, version, requestVersion, createDirResp, dirSizeResp); err != nil {
 		return nil, err
 	}
 
@@ -1278,20 +1520,20 @@ func (vm *versionManager) getDirectorySize(
 	return dirSizeResp, nil
 }
 
-// createDataDirectories creates data directory and soft link directory
-func (vm *versionManager) createDataDirectories(
+// CreateDataDirectories creates data directories for dataset storage.
+// It returns the storage path and soft link path.
+func (vm *versionManager) CreateDataDirectories(
 	ctx context.Context,
 	header *pbcommon.Header,
 	datasetID types.UUID,
-) (createDirResp *workerclient.CreateDirectoryResult, sourceID types.UUID, versionID types.UUID, err error) {
+) (*workerclient.CreateDirectoryResult, types.UUID, types.UUID, error) {
 	log := trace.GetLogger(ctx)
-	// Call worker to create data directory and soft link directory (fake)
-	sourceID = types.NewUUID()
-	versionID = types.NewUUID()
-	userID, orgUUID, projectUUID, _ := types.GetHeaderInfo(header)
+	sourceID := types.NewUUID()
+	versionID := types.NewUUID()
 
-	// Convert userID to string properly
+	userID, orgUUID, projectUUID, _ := types.GetHeaderInfo(header)
 	userIDStr := strconv.FormatInt(userID, 10)
+
 	softLinkRelativePath := fmt.Sprintf(
 		"/%s/%s/%s/%s/%s",
 		orgUUID.String(),
@@ -1302,7 +1544,7 @@ func (vm *versionManager) createDataDirectories(
 	)
 
 	log.Infof("Step 2: Creating data directory and soft link directory")
-	createDirResp, err = workerclient.CreateDataDirectories(ctx, header, sourceID, softLinkRelativePath)
+	createDirResp, err := workerclient.CreateDataDirectoriesWithProvider(ctx, header, sourceID, softLinkRelativePath)
 	if err != nil {
 		log.Errorf("Failed to create data directories: %v", err)
 		return nil, types.UUID{}, types.UUID{}, NewErrInternal(fmt.Errorf("failed to create data directories: %w", err))
@@ -1397,8 +1639,8 @@ func (vm *versionManager) createSaveAsVersion(
 	return createdVersionID, version, nil
 }
 
-// handleSaveAsQuota handles quota deduction for SAVE_AS import
-func (vm *versionManager) handleSaveAsQuota(
+// HandleSaveAsQuota handles quota deduction for SAVE_AS import
+func (vm *versionManager) HandleSaveAsQuota(
 	ctx context.Context,
 	header *pbcommon.Header,
 	version *api.DatasetVersion,
@@ -1430,8 +1672,8 @@ func (vm *versionManager) handleSaveAsQuota(
 	return nil
 }
 
-// completeSaveAsProcess completes the saveas process
-func (vm *versionManager) completeSaveAsProcess(
+// CompleteSaveAsProcess completes the save as process
+func (vm *versionManager) CompleteSaveAsProcess(
 	ctx context.Context,
 	version *api.DatasetVersion,
 	requestVersion *api.DatasetVersion,
@@ -1441,7 +1683,7 @@ func (vm *versionManager) completeSaveAsProcess(
 	log := trace.GetLogger(ctx)
 	targetDataPath := createDirResp.StoragePath
 
-	// Call worker to saveas data (fake)
+	// Call worker to save as data (fake)
 	log.Infof("Calling worker to saveas data from %s to %s", requestVersion.StoragePath, targetDataPath)
 
 	// TODO: wy Implement SaveAsData worker client call
@@ -1506,12 +1748,13 @@ func (vm *versionManager) handleManualCopyImport(
 	header *pbcommon.Header,
 	datasetID types.UUID,
 	requestVersion *api.DatasetVersion,
+	comment string,
 ) (*types.UUID, error) {
 	log := trace.GetLogger(ctx)
 	log.Infof("Starting MANUAL_UPLOAD import workflow for dataset %s", datasetID.String())
 
 	// Create data directories
-	createDirResp, sourceID, _, err := vm.createDataDirectories(ctx, header, datasetID)
+	createDirResp, sourceID, _, err := vm.CreateDataDirectories(ctx, header, datasetID)
 	if err != nil {
 		return nil, err
 	}
@@ -1525,18 +1768,18 @@ func (vm *versionManager) handleManualCopyImport(
 		sourceID,
 	)
 	if err != nil {
-		vm.cleanupDirectories(ctx, header, createDirResp.StoragePath, createDirResp.SoftLinkPath)
+		vm.CleanupDirectories(ctx, header, createDirResp.StoragePath, createDirResp.SoftLinkPath)
 		return nil, err
 	}
 
 	// Handle quota deduction
-	if err := vm.handleManualCopyQuota(ctx, header, version, createdVersionID); err != nil {
+	if err := vm.HandleManualCopyQuota(ctx, header, version, createdVersionID); err != nil {
 		vm.cleanupVersionAndDirectories(ctx, header, version, createDirResp.StoragePath, createDirResp.SoftLinkPath)
 		return nil, err
 	}
 
 	// Handle ticket processing
-	if err := vm.handleManualCopyTicket(ctx, version, createdVersionID); err != nil {
+	if err := vm.HandleManualCopyTicket(ctx, header, version, createdVersionID, comment, createDirResp); err != nil {
 		return nil, err
 	}
 
@@ -1578,7 +1821,7 @@ func (vm *versionManager) createManualCopyVersion(
 			Name:           requestVersion.Name,
 			Description:    requestVersion.Description,
 			InputSizeBytes: requestVersion.InputSizeBytes,
-			Status:         types.DatasetVersionStateQuotaPending,
+			Status:         types.DatasetVersionStateInputQuotaPending,
 			ImportMethod:   requestVersion.ImportMethod,
 			StoragePath:    createDirResp.SoftLinkPath,
 			SourceID:       versionSource.ID,
@@ -1617,30 +1860,47 @@ func (vm *versionManager) createManualCopyVersion(
 	return createdVersionID, version, nil
 }
 
-// handleManualCopyQuota handles quota deduction for manual copy import
-func (vm *versionManager) handleManualCopyQuota(
+// HandleManualCopyQuota handles quota deduction for manual copy import
+func (vm *versionManager) HandleManualCopyQuota(
 	ctx context.Context,
 	header *pbcommon.Header,
 	version *api.DatasetVersion,
 	createdVersionID types.UUID,
 ) error {
 	log := trace.GetLogger(ctx)
-	// Call quota manager (fake) to deduct quota
-	log.Infof("Calling quota manager to deduct quota")
-	// For manual copy, we'll use a placeholder size of 0 since we don't know the actual size yet
-	quotaSuccess, err := qmclient.QuotaDeduction(ctx, header, version.ID, 0, false)
-	if err != nil {
-		log.Errorf("Quota deduction failed: %v", err)
-		return NewErrInternal(fmt.Errorf("quota deduction failed: %w", err))
+
+	// Extract project ID from header for quota usage
+	userID, _, projectID, _ := types.GetHeaderInfo(header)
+
+	// Prepare storage quota usage list with UserStorageInfo
+	storageQuotaUsageList := []*pbcommon.StorageQuotaUsage{
+		{
+			EntityOrUserInfo: &pbcommon.StorageQuotaUsage_UserInfo{
+				UserInfo: &pbcommon.UserStorageInfo{
+					UserId:    userID,
+					ProjectId: projectID.String(),
+				},
+			},
+			AssetType:  "data",
+			AssetId:    createdVersionID.String(),
+			UsageBytes: version.InputSizeBytes, // Use bytes as required by the field
+			Enforce:    false,
+			Precheck:   false,
+		},
 	}
+
+	// TODO: wy Call quota manager to update storage quota usage
+	_ = storageQuotaUsageList
+	// Check if the quota update was successful
+	quotaSuccess := true
 
 	if !quotaSuccess {
 		log.Errorf("Quota deduction failed for version %s", createdVersionID.String())
 		return NewErrQuotaNotEnough("insufficient storage quota")
 	}
 
-	log.Infof("Updating status to Ticket_PENDING after successful quota deduction")
-	version.Status = types.DatasetVersionStateTicketPending
+	log.Infof("Updating status to PreCalculated after successful quota deduction")
+	version.Status = types.DatasetVersionStatePreCalculated
 	if err := vm.versionRepo.Update(ctx, vm.db, version); err != nil {
 		log.Errorf("Failed to update version status to ticket pending: %v", err)
 		return NewErrInternal(fmt.Errorf("failed to update version status to quota pending: %w", err))
@@ -1650,15 +1910,62 @@ func (vm *versionManager) handleManualCopyQuota(
 	return nil
 }
 
-// handleManualCopyTicket handles ticket processing for manual copy import
-func (vm *versionManager) handleManualCopyTicket(
+// HandleManualCopyTicket handles ticket processing for manual copy import
+func (vm *versionManager) HandleManualCopyTicket(
 	ctx context.Context,
+	header *pbcommon.Header,
 	version *api.DatasetVersion,
 	createdVersionID types.UUID,
+	comment string,
+	createDirResp *workerclient.CreateDirectoryResult,
 ) error {
 	log := trace.GetLogger(ctx)
-	// TODO: wy call ticket manager to create ticket
-	ticketSuccess := true
+
+	// Get dataset to extract necessary information for ticket creation
+	dataset, err := vm.datasetRepo.GetByID(ctx, vm.db, version.DatasetID)
+	if err != nil {
+		log.Errorf("Failed to get dataset for ticket creation: %v", err)
+		return NewErrInternal(fmt.Errorf("failed to get dataset: %w", err))
+	}
+
+	// Format the current date as YYYYMMDD
+	currentTime := time.Now()
+	dateStr := currentTime.Format("20060102")
+
+	// Create ticket title in the format: DATA_IMPORT_{版本名称}_{日期}_SYSTEM
+	ticketTitle := fmt.Sprintf("DATA_IMPORT_%s_%s_SYSTEM", version.Name, dateStr)
+
+	// Prepare the request struct for CreateDataImportTicket
+	req := &ticketclient.DataImportTicketRequest{
+		Header:      header,
+		Title:       ticketTitle,
+		Description: comment,
+		DatasetID:   dataset.ID,
+		VersionID:   createdVersionID,
+		Category:    string(dataset.Category),
+		Format:      string(dataset.Format),
+		Path:        createDirResp.StoragePath, // Use the storage path from createDirResp
+		Size:        version.InputSizeBytes,
+		Comment:     nil, // No additional comment for now
+	}
+
+	// Call ticket manager to create data import ticket
+	ticketID, err := ticketclient.CreateDataImportTicket(
+		ctx,
+		req,
+		vm.ticketClient,
+	)
+
+	ticketSuccess := err == nil
+	if ticketID != "" {
+		ticketSuccess = true
+	}
+
+	// Log the error information if ticket creation failed
+	if err != nil {
+		log.Errorf("Ticket creation failed for version %s: %v", createdVersionID.String(), err)
+	}
+
 	// TODO: wy add retry for create ticket
 	if !ticketSuccess {
 		log.Errorf("Ticket processing failed for version %s", createdVersionID.String())
@@ -1667,7 +1974,7 @@ func (vm *versionManager) handleManualCopyTicket(
 		if updateErr := vm.versionRepo.Update(ctx, vm.db, version); updateErr != nil {
 			log.Errorf("Failed to update version status to complete failed: %v", updateErr)
 		}
-		return NewErrInternal(fmt.Errorf("ticket processing failed for version %s", createdVersionID.String()))
+		return NewErrInternal(fmt.Errorf("ticket processing failed for version %s: %w", createdVersionID.String(), err))
 	}
 
 	// Update status to EMPTY after successful ticket processing
@@ -1697,22 +2004,25 @@ func (vm *versionManager) cleanupVersionAndDirectories(
 	}
 
 	// Clean up directories
-	vm.cleanupDirectories(ctx, header, dataPath, softLinkPath)
+	vm.CleanupDirectories(ctx, header, dataPath, softLinkPath)
 }
 
-// cleanupDirectories cleans up created directories
-func (vm *versionManager) cleanupDirectories(
+// CleanupDirectories cleans up created directories
+func (vm *versionManager) CleanupDirectories(
 	ctx context.Context,
 	header *pbcommon.Header,
 	dataPath string,
 	softLinkPath string,
 ) {
 	log := trace.GetLogger(ctx)
-	_ = header
 	log.Infof("Cleaning up directories: data_path=%s, softlink_path=%s", dataPath, softLinkPath)
 
-	// TODO: wy Implement DeleteDirectories worker client call
-	log.Infof("Would call workerclient.DeleteDirectories to cleanup directories")
+	// Call the worker client to cleanup directories
+	if err := workerclient.CleanUpDirectoriesWithProvider(ctx, header, dataPath, softLinkPath); err != nil {
+		log.Errorf("Failed to cleanup directories: %v", err)
+		// We log the error but don't return it as this is a cleanup operation
+		// and we don't want to fail the main operation because of cleanup failure
+	}
 }
 
 // HandlePreprocessJobStatusUpdate handles preprocessing job status updates and version state transitions

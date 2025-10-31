@@ -12,9 +12,13 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/auth"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/job"
 	pathutils "gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/pathutils"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/repo"
+	projectAPI "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	pbjm "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
 
 	"gorm.io/gorm"
 )
@@ -26,16 +30,18 @@ type preprocessJobManager struct {
 	versionRepo       repo.DatasetVersionRepoInterface
 	versionSourceRepo repo.DatasetVersionSourceRepoInterface
 	datasetRepo       repo.DatasetRepoInterface
+	jobClient         pbjm.JobManagerServiceClient
 }
 
 // NewPreprocessJobManager 创建预处理任务管理业务实例
-func NewPreprocessJobManager(db *gorm.DB) PreprocessJobManager {
+func NewPreprocessJobManager(db *gorm.DB, jobClient pbjm.JobManagerServiceClient) PreprocessJobManager {
 	return &preprocessJobManager{
 		db:                db,
 		preprocessRepo:    repo.NewPreprocessJobRepository(),
 		versionRepo:       repo.NewDatasetVersionRepository(),
 		versionSourceRepo: repo.NewDatasetVersionSourceRepository(),
 		datasetRepo:       repo.NewDatasetRepository(),
+		jobClient:         jobClient,
 	}
 }
 
@@ -94,16 +100,16 @@ func (pm *preprocessJobManager) CreatePreprocessJobWithVersion(
 		OutputPath:        outputPath,
 		SoftLinkPath:      softLinkPath,
 	}
-	job, buildErr := BuildPreprocessK8sJob(ctx, jobCtx)
+	jobItem, buildErr := BuildPreprocessK8sJob(ctx, jobCtx)
 	if buildErr != nil {
 		logger := trace.GetLogger(ctx)
 		logger.Errorf("Failed to build K8s job for preprocess job %s: %v", preprocessJobID, buildErr)
 		return nil, NewErrInternal(fmt.Errorf("failed to build K8s job: %w", buildErr))
 	}
-	_ = job
+	_ = jobItem
 
 	// 3. 在同一个事务中创建新版本和预处理任务
-	ctxc := &PreprocessJobCreationContext{
+	ctxt := &PreprocessJobCreationContext{
 		Ctx:             ctx,
 		Req:             req,
 		OriginalDataset: originalDataset,
@@ -115,7 +121,7 @@ func (pm *preprocessJobManager) CreatePreprocessJobWithVersion(
 		OutputPath:      outputPath,
 		SoftLinkPath:    softLinkPath,
 	}
-	newVersionID, err := pm.createVersionAndJobInTransaction(ctxc)
+	newVersionID, err := pm.createVersionAndJobInTransaction(ctxt)
 	if err != nil {
 		logger.Errorf("Failed to create preprocess job in transaction: %v", err)
 		return nil, err
@@ -197,46 +203,46 @@ func (pm *preprocessJobManager) calculateInputSizeBytes(
 
 // createVersionAndJobInTransaction 在事务中创建新版本和预处理任务
 func (pm *preprocessJobManager) createVersionAndJobInTransaction(
-	ctxc *PreprocessJobCreationContext,
+	ctxt *PreprocessJobCreationContext,
 ) (newVersionID types.UUID, err error) {
 	err = pm.db.Transaction(func(tx *gorm.DB) error {
 		// 创建version source
-		vsctx := &VersionSourceCreationContext{
-			Ctx:        ctxc.Ctx,
+		vsCtx := &VersionSourceCreationContext{
+			Ctx:        ctxt.Ctx,
 			Tx:         tx,
-			SourceID:   ctxc.SourceID,
-			OutputPath: ctxc.OutputPath,
+			SourceID:   ctxt.SourceID,
+			OutputPath: ctxt.OutputPath,
 		}
-		versionSource, err := pm.createVersionSource(vsctx)
+		versionSource, err := pm.createVersionSource(vsCtx)
 		if err != nil {
 			return err
 		}
 
 		// 创建新版本
-		vctx := &VersionCreationContext{
-			Ctx:             ctxc.Ctx,
+		verCtx := &VersionCreationContext{
+			Ctx:             ctxt.Ctx,
 			Tx:              tx,
-			Req:             ctxc.Req,
-			OriginalDataset: ctxc.OriginalDataset,
-			OriginalVersion: ctxc.OriginalVersion,
+			Req:             ctxt.Req,
+			OriginalDataset: ctxt.OriginalDataset,
+			OriginalVersion: ctxt.OriginalVersion,
 			VersionSource:   versionSource,
-			SoftLink:        ctxc.SoftLinkPath,
-			InputSizeBytes:  ctxc.InputSizeBytes,
+			SoftLink:        ctxt.SoftLinkPath,
+			InputSizeBytes:  ctxt.InputSizeBytes,
 		}
-		newVersionID, err = pm.createVersion(vctx)
+		newVersionID, err = pm.createVersion(verCtx)
 		if err != nil {
 			return err
 		}
 
 		// 创建预处理任务
 		ptx := &PreprocessJobCreationTxContext{
-			Ctx:             ctxc.Ctx,
+			Ctx:             ctxt.Ctx,
 			Tx:              tx,
-			Req:             ctxc.Req,
-			OriginalDataset: ctxc.OriginalDataset,
+			Req:             ctxt.Req,
+			OriginalDataset: ctxt.OriginalDataset,
 			NewVersionID:    newVersionID,
-			PreprocessJobID: ctxc.PreprocessJobID,
-			InputSizeBytes:  ctxc.InputSizeBytes,
+			PreprocessJobID: ctxt.PreprocessJobID,
+			InputSizeBytes:  ctxt.InputSizeBytes,
 		}
 		_, _, err = pm.createPreprocessJobInTransaction(ptx)
 		if err != nil {
@@ -251,18 +257,18 @@ func (pm *preprocessJobManager) createVersionAndJobInTransaction(
 
 // createVersionSource 创建版本源
 func (pm *preprocessJobManager) createVersionSource(
-	vsctx *VersionSourceCreationContext,
+	vsCtx *VersionSourceCreationContext,
 ) (*api.DatasetVersionSource, error) {
-	logger := trace.GetLogger(vsctx.Ctx)
+	logger := trace.GetLogger(vsCtx.Ctx)
 	versionSource := &api.DatasetVersionSource{
 		BaseModel: types.BaseModel{
-			ID:        vsctx.SourceID,
+			ID:        vsCtx.SourceID,
 			CreatedAt: time.Now(),
 			UpdatedAt: time.Now(),
 		},
-		FileStoragePath: vsctx.OutputPath,
+		FileStoragePath: vsCtx.OutputPath,
 	}
-	if err := pm.versionSourceRepo.Create(vsctx.Ctx, vsctx.Tx, versionSource); err != nil {
+	if err := pm.versionSourceRepo.Create(vsCtx.Ctx, vsCtx.Tx, versionSource); err != nil {
 		logger.Errorf("Failed to create version source: %v", err)
 		return nil, NewErrInternal(fmt.Errorf("failed to create version source: %w", err))
 	}
@@ -271,24 +277,24 @@ func (pm *preprocessJobManager) createVersionSource(
 
 // createVersion 创建新版本
 func (pm *preprocessJobManager) createVersion(
-	vctx *VersionCreationContext,
+	verCtx *VersionCreationContext,
 ) (types.UUID, error) {
-	logger := trace.GetLogger(vctx.Ctx)
-	_ = vctx.OriginalDataset
+	logger := trace.GetLogger(verCtx.Ctx)
+	_ = verCtx.OriginalDataset
 	newVersion := &api.DatasetVersion{
-		DatasetID:      vctx.Req.OriginalDatasetID,
-		Name:           vctx.Req.VersionName,
-		Description:    vctx.OriginalVersion.Description,
-		InputSizeBytes: vctx.InputSizeBytes,
+		DatasetID:      verCtx.Req.OriginalDatasetID,
+		Name:           verCtx.Req.VersionName,
+		Description:    verCtx.OriginalVersion.Description,
+		InputSizeBytes: verCtx.InputSizeBytes,
 		Status:         types.DatasetVersionStateEmpty, // 新版本初始状态为EMPTY
 		ImportMethod:   types.DatasetImportMethodPreprocess,
-		SourceID:       vctx.VersionSource.ID,
-		StoragePath:    vctx.SoftLink,
-		ExtraInfo:      vctx.OriginalVersion.ExtraInfo,
+		SourceID:       verCtx.VersionSource.ID,
+		StoragePath:    verCtx.SoftLink,
+		ExtraInfo:      verCtx.OriginalVersion.ExtraInfo,
 	}
 
 	// Create version record
-	if err := pm.versionRepo.Create(vctx.Ctx, vctx.Tx, newVersion); err != nil {
+	if err := pm.versionRepo.Create(verCtx.Ctx, verCtx.Tx, newVersion); err != nil {
 		// Check for unique constraint violation
 		if errors.Is(err, gorm.ErrDuplicatedKey) {
 			logger.Errorf("Unique constraint violation when creating dataset version: %v", err)
@@ -440,18 +446,269 @@ func (pm *preprocessJobManager) GetPreprocessJob(
 		return nil, api2.ErrPermissionDenied
 	}
 
-	// TODO: wy 获取对应的名称，并替换
+	// 获取对应的名称信息
+	creatorName := ""
+	organizationName := ""
+	projectName := ""
+	datasetName := ""
+	versionName := ""
+	targetVersionName := ""
+
+	// 通过datasetRepo获取数据集名称
+	dataset, err := pm.datasetRepo.GetByID(ctx, pm.db, preprocessJob.DatasetID)
+	if err != nil {
+		logger.Warnf("Failed to get dataset %s: %v", preprocessJob.DatasetID.String(), err)
+	} else {
+		datasetName = dataset.Name
+	}
+
+	// 通过versionRepo获取版本名称
+	version, err := pm.versionRepo.GetByID(ctx, pm.db, preprocessJob.VersionID)
+	if err != nil {
+		logger.Warnf("Failed to get version %s: %v", preprocessJob.VersionID.String(), err)
+	} else {
+		versionName = version.Name
+	}
+
+	// 通过versionRepo获取目标版本名称
+	targetVersion, err := pm.versionRepo.GetByID(ctx, pm.db, preprocessJob.TargetVersionID)
+	if err != nil {
+		logger.Warnf("Failed to get target version %s: %v", preprocessJob.TargetVersionID.String(), err)
+	} else {
+		targetVersionName = targetVersion.Name
+	}
+
+	// Get creator name
+	userNames, err := auth.GetNamesByUserIDs(ctx, pm.db, []int64{preprocessJob.CreatorID})
+	if err != nil {
+		logger.Warnf("Failed to get creator name for user ID %d: %v", preprocessJob.CreatorID, err)
+	} else if name, exists := userNames[preprocessJob.CreatorID]; exists {
+		creatorName = name
+	}
+
+	// Get organization and project names
+	orgUnits := []*projectAPI.OrgUnit{
+		{Type: "organization", ID: preprocessJob.OrganizationID},
+		{Type: "project", ID: preprocessJob.ProjectID},
+	}
+	orgUnitMap, err := auth.GetNamesByTypeIDs(ctx, pm.db, orgUnits)
+	if err != nil {
+		logger.Warnf("Failed to get organization and project names: %v", err)
+	} else {
+		// Extract organization name
+		if orgUnit, exists := orgUnitMap[preprocessJob.OrganizationID.String()]; exists {
+			organizationName = orgUnit.Name
+		}
+
+		// Extract project name
+		if orgUnit, exists := orgUnitMap[preprocessJob.ProjectID.String()]; exists {
+			projectName = orgUnit.Name
+		}
+	}
+
 	result := &PreprocessJobWithNames{
 		PreprocessJob:     preprocessJob,
-		CreatorName:       "real_creator_name",
-		OrganizationName:  "real_organization_name",
-		ProjectName:       "real_project_name",
-		DatasetName:       "real_dataset_name",
-		VersionName:       "real_version_name",
-		TargetVersionName: "real_target_version_name",
+		CreatorName:       creatorName,
+		OrganizationName:  organizationName,
+		ProjectName:       projectName,
+		DatasetName:       datasetName,
+		VersionName:       versionName,
+		TargetVersionName: targetVersionName,
 	}
 
 	return result, nil
+}
+
+// collectUniqueIDs collects unique IDs from preprocess jobs for batch lookups
+func (pm *preprocessJobManager) collectUniqueIDs(
+	jobs []*api.PreprocessJob,
+) (
+	creatorIDs []int64,
+	orgIDs []types.UUID,
+	projectIDs []types.UUID,
+	datasetIDs []types.UUID,
+	versionIDs []types.UUID,
+) {
+	// Track which IDs we've already added to avoid duplicates
+	creatorIDSet := make(map[int64]bool)
+	orgIDSet := make(map[types.UUID]bool)
+	projectIDSet := make(map[types.UUID]bool)
+	datasetIDSet := make(map[types.UUID]bool)
+	versionIDSet := make(map[types.UUID]bool)
+
+	for _, jobItem := range jobs {
+		// Add creator ID if not already added
+		if !creatorIDSet[jobItem.CreatorID] {
+			creatorIDs = append(creatorIDs, jobItem.CreatorID)
+			creatorIDSet[jobItem.CreatorID] = true
+		}
+
+		// Add organization ID if not already added
+		if !orgIDSet[jobItem.OrganizationID] {
+			orgIDs = append(orgIDs, jobItem.OrganizationID)
+			orgIDSet[jobItem.OrganizationID] = true
+		}
+
+		// Add project ID if not already added
+		if !projectIDSet[jobItem.ProjectID] {
+			projectIDs = append(projectIDs, jobItem.ProjectID)
+			projectIDSet[jobItem.ProjectID] = true
+		}
+
+		// Add dataset ID if not already added
+		if !datasetIDSet[jobItem.DatasetID] {
+			datasetIDs = append(datasetIDs, jobItem.DatasetID)
+			datasetIDSet[jobItem.DatasetID] = true
+		}
+
+		// Add version ID if not already added
+		if !versionIDSet[jobItem.VersionID] {
+			versionIDs = append(versionIDs, jobItem.VersionID)
+			versionIDSet[jobItem.VersionID] = true
+		}
+
+		// Add target version ID if not already added
+		if !versionIDSet[jobItem.TargetVersionID] {
+			versionIDs = append(versionIDs, jobItem.TargetVersionID)
+			versionIDSet[jobItem.TargetVersionID] = true
+		}
+	}
+
+	return creatorIDs, orgIDs, projectIDs, datasetIDs, versionIDs
+}
+
+// getCreatorNames retrieves creator names for the given creator IDs
+func (pm *preprocessJobManager) getCreatorNames(
+	ctx context.Context,
+	creatorIDs []int64,
+) map[int64]string {
+	userNames, err := auth.GetNamesByUserIDs(ctx, pm.db, creatorIDs)
+	if err != nil {
+		// We'll log the error in the calling function since we don't have access to the logger here
+		return make(map[int64]string)
+	}
+	return userNames
+}
+
+// getOrgUnitNames retrieves organization and project names for the given IDs
+func (pm *preprocessJobManager) getOrgUnitNames(
+	ctx context.Context,
+	orgIDs []types.UUID,
+	projectIDs []types.UUID,
+) map[string]*projectAPI.OrgUnitInTree {
+	// Batch get organization and project names
+	orgUnitList := make([]*projectAPI.OrgUnit, 0, len(orgIDs)+len(projectIDs))
+	for _, id := range orgIDs {
+		orgUnitList = append(orgUnitList, &projectAPI.OrgUnit{Type: "organization", ID: id})
+	}
+	for _, id := range projectIDs {
+		orgUnitList = append(orgUnitList, &projectAPI.OrgUnit{Type: "project", ID: id})
+	}
+	orgUnitMap, err := auth.GetNamesByTypeIDs(ctx, pm.db, orgUnitList)
+	if err != nil {
+		// We'll log the error in the calling function since we don't have access to the logger here
+		return make(map[string]*projectAPI.OrgUnitInTree)
+	}
+	return orgUnitMap
+}
+
+// getDatasetMap retrieves datasets for the given dataset IDs
+func (pm *preprocessJobManager) getDatasetMap(
+	ctx context.Context,
+	datasetIDs []types.UUID,
+) (map[types.UUID]*api.Dataset, error) {
+	datasetMap := make(map[types.UUID]*api.Dataset)
+	var lastError error
+	// Batch get datasets using individual calls since there's no batch method in the repo
+	for _, datasetID := range datasetIDs {
+		dataset, err := pm.datasetRepo.GetByID(ctx, pm.db, datasetID)
+		if err != nil {
+			lastError = err
+		} else {
+			datasetMap[datasetID] = dataset
+		}
+	}
+	return datasetMap, lastError
+}
+
+// getVersionMap retrieves versions for the given version IDs
+func (pm *preprocessJobManager) getVersionMap(
+	ctx context.Context,
+	versionIDs []types.UUID,
+) (map[types.UUID]*api.DatasetVersion, error) {
+	versionMap := make(map[types.UUID]*api.DatasetVersion)
+	var lastError error
+	// Using individual calls to get versions since we need full DatasetVersion objects
+	for _, versionID := range versionIDs {
+		version, err := pm.versionRepo.GetByID(ctx, pm.db, versionID)
+		if err != nil {
+			lastError = err
+		} else {
+			versionMap[versionID] = version
+		}
+	}
+	return versionMap, lastError
+}
+
+// buildPreprocessJobListItems converts preprocess jobs to list items with names
+func (pm *preprocessJobManager) buildPreprocessJobListItems(
+	jobs []*api.PreprocessJob,
+	userNames map[int64]string,
+	orgUnitMap map[string]*projectAPI.OrgUnitInTree,
+	datasetMap map[types.UUID]*api.Dataset,
+	versionMap map[types.UUID]*api.DatasetVersion,
+) []*PreprocessJobListItem {
+	items := make([]*PreprocessJobListItem, len(jobs))
+	for i, jobItem := range jobs {
+		// 获取对应的名称信息
+		creatorName := ""
+		organizationName := ""
+		projectName := ""
+		datasetName := ""
+		versionName := ""
+		targetVersionName := ""
+
+		// Get creator name
+		if name, exists := userNames[jobItem.CreatorID]; exists {
+			creatorName = name
+		}
+
+		// Get organization name
+		if orgUnit, exists := orgUnitMap[jobItem.OrganizationID.String()]; exists {
+			organizationName = orgUnit.Name
+		}
+
+		// Get project name
+		if orgUnit, exists := orgUnitMap[jobItem.ProjectID.String()]; exists {
+			projectName = orgUnit.Name
+		}
+
+		// Get dataset name
+		if dataset, exists := datasetMap[jobItem.DatasetID]; exists {
+			datasetName = dataset.Name
+		}
+
+		// Get version name
+		if version, exists := versionMap[jobItem.VersionID]; exists {
+			versionName = version.Name
+		}
+
+		// Get target version name
+		if version, exists := versionMap[jobItem.TargetVersionID]; exists {
+			targetVersionName = version.Name
+		}
+
+		items[i] = &PreprocessJobListItem{
+			PreprocessJob:     *jobItem,
+			OrganizationName:  organizationName,
+			ProjectName:       projectName,
+			CreatorName:       creatorName,
+			DatasetName:       datasetName,
+			VersionName:       versionName,
+			TargetVersionName: targetVersionName,
+		}
+	}
+	return items
 }
 
 // ListPreprocessJobs 获取预处理任务列表
@@ -469,20 +726,29 @@ func (pm *preprocessJobManager) ListPreprocessJobs(
 		return nil, 0, NewErrInternal(err)
 	}
 
-	// Convert to list items
-	items := make([]*PreprocessJobListItem, len(preprocessJobs))
-	for i, job := range preprocessJobs {
-		items[i] = &PreprocessJobListItem{
-			PreprocessJob: *job,
-			// TODO: wy 获取对应的名称信息
-			OrganizationName:  "real_organization_name",
-			ProjectName:       "real_project_name",
-			CreatorName:       "real_creator_name",
-			DatasetName:       "real_dataset_name",
-			VersionName:       "real_version_name",
-			TargetVersionName: "real_target_version_name",
-		}
+	// Collect all unique IDs for batch lookups
+	creatorIDs, orgIDs, projectIDs, datasetIDs, versionIDs := pm.collectUniqueIDs(preprocessJobs)
+
+	// Get creator names
+	userNames := pm.getCreatorNames(ctx, creatorIDs)
+
+	// Get organization and project names
+	orgUnitMap := pm.getOrgUnitNames(ctx, orgIDs, projectIDs)
+
+	// Get dataset names
+	datasetMap, err := pm.getDatasetMap(ctx, datasetIDs)
+	if err != nil {
+		logger.Warnf("Failed to get some datasets: %v", err)
 	}
+
+	// Get version names
+	versionMap, err := pm.getVersionMap(ctx, versionIDs)
+	if err != nil {
+		logger.Warnf("Failed to get some versions: %v", err)
+	}
+
+	// Convert to list items
+	items := pm.buildPreprocessJobListItems(preprocessJobs, userNames, orgUnitMap, datasetMap, versionMap)
 
 	return items, total, nil
 }
@@ -492,6 +758,7 @@ func (pm *preprocessJobManager) BatchCancelPreprocess(
 	ctx context.Context,
 	header *pbcommon.Header,
 	ids []types.UUID,
+	projectIDs []types.UUID,
 ) (*api.BatchOperationResult, error) {
 	logger := trace.GetLogger(ctx)
 
@@ -533,7 +800,7 @@ func (pm *preprocessJobManager) BatchCancelPreprocess(
 	var validTasks []types.UUID
 
 	// Validate tasks and collect valid ones
-	validTasks, failedTasks = pm.validateTasksForCancellation(tasks, mgmtMode, userID, failedTasks)
+	validTasks, failedTasks = pm.validateTasksForCancellation(tasks, mgmtMode, userID, projectIDs, failedTasks)
 
 	// If no valid tasks to cancel, return early
 	if len(validTasks) == 0 && len(failedTasks) > 0 {
@@ -548,10 +815,17 @@ func (pm *preprocessJobManager) BatchCancelPreprocess(
 	// In a real implementation, this would call the job manager service to cancel the jobs
 	if len(validTasks) > 0 {
 		logger.Infof("Calling fake JM to batch cancel preprocess jobs, count: %d", len(validTasks))
-		// TODO: wy 实际调用JM的批量取消接口
+		resp, err := job.StopJobs(ctx, header, validTasks, pm.jobClient)
+		if err != nil {
+			logger.Errorf("Failed to cancel batch job: %v", err)
+			return nil, err
+		}
+		if resp.GetError() != nil {
+			logger.Errorf("cancel batch job failed: %v", resp.GetError().GetMessage())
+			return nil, NewErrInternal(err)
+		}
 
 		// 4. Update status to canceling for valid tasks using repository method within a transaction
-		var err error
 		err = pm.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 			result, err = pm.preprocessRepo.BatchUpdateStatus(ctx, tx, validTasks, types.Canceling)
 			return err
@@ -590,6 +864,7 @@ func (pm *preprocessJobManager) validateTasksForCancellation(
 	tasks []*api.PreprocessJob,
 	mgmtMode bool,
 	userID int64,
+	projectIDs []types.UUID,
 	failedTasks map[string]string,
 ) (validTasks []types.UUID, resultFailedTasks map[string]string) {
 	validTasks = make([]types.UUID, 0, len(tasks))
@@ -598,7 +873,13 @@ func (pm *preprocessJobManager) validateTasksForCancellation(
 	for _, task := range tasks {
 		// Check ownership
 		if !mgmtMode && task.CreatorID != userID {
-			resultFailedTasks[task.ID.String()] = "permission denied: you are not the owner of this task"
+			failedTasks[task.ID.String()] = "permission denied: you are not the owner of this task"
+			continue
+		}
+
+		// Check if task's ProjectID is in the allowed projectIDs list
+		if !mgmtMode && !pm.isProjectIDInList(task.ProjectID, projectIDs) {
+			failedTasks[task.ID.String()] = "permission denied: task's project is not in allowed projects"
 			continue
 		}
 
@@ -617,6 +898,16 @@ func (pm *preprocessJobManager) validateTasksForCancellation(
 	}
 
 	return validTasks, resultFailedTasks
+}
+
+// isProjectIDInList checks if a project ID exists in a list of project IDs
+func (pm *preprocessJobManager) isProjectIDInList(projectID types.UUID, projectIDs []types.UUID) bool {
+	for _, id := range projectIDs {
+		if id == projectID {
+			return true
+		}
+	}
+	return false
 }
 
 // mergeFailureResults merges different types of failures into the result

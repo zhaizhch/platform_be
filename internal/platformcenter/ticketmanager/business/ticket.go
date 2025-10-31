@@ -8,28 +8,33 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	projectAPI "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/api"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/infra/dmclient"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/infra/iam"
 	ticketrepo "gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/repo"
-	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	pbdataset "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/ticketmanager"
 
-	"go.uber.org/zap"
 	"google.golang.org/protobuf/encoding/protojson"
 	"gorm.io/gorm"
 )
 
 // ticketBusiness implements TicketBusiness interface
 type ticketBusiness struct {
-	ticketRepo ticketrepo.TicketRepo
-	db         *gorm.DB
+	ticketRepo    ticketrepo.TicketRepo
+	db            *gorm.DB
+	datasetClient pbdataset.DatasetManagerServiceClient
 }
 
 // NewTicketBusiness creates a new ticket business instance
-func NewTicketBusiness(db *gorm.DB) TicketBusiness {
+func NewTicketBusiness(db *gorm.DB, datasetClient pbdataset.DatasetManagerServiceClient) TicketBusiness {
 	ticketRepo := ticketrepo.NewTicketRepo()
 	return &ticketBusiness{
-		ticketRepo: ticketRepo,
-		db:         db,
+		ticketRepo:    ticketRepo,
+		db:            db,
+		datasetClient: datasetClient,
 	}
 }
 
@@ -154,9 +159,98 @@ func (b *ticketBusiness) ListTickets(
 		return nil, 0, NewErrInternal(err)
 	}
 
-	// TODO: 获取用户名、项目名等名称（这里可以调用相应的服务获取真实数据）
+	// Collect user IDs and organization units
+	userIDs, orgUnits := b.collectUserAndOrgInfo(tickets)
 
-	// Convert api.Ticket to business layer TicketListItem
+	// Batch fetch user names
+	userNames := b.fetchUserNames(ctx, userIDs)
+
+	// Batch fetch organization and project names
+	orgUnitNames := b.fetchOrgUnitNames(ctx, orgUnits)
+
+	// Convert tickets to business layer items
+	ticketList := b.convertTicketsToBizItems(ctx, tickets, userNames, orgUnitNames)
+
+	return ticketList, total, nil
+}
+
+// collectUserAndOrgInfo collects user IDs and organization units from tickets
+func (b *ticketBusiness) collectUserAndOrgInfo(tickets []*api.Ticket) (map[int64]bool, []*projectAPI.OrgUnit) {
+	userIDs := make(map[int64]bool)
+	orgUnits := make([]*projectAPI.OrgUnit, 0)
+
+	// Collect unique user IDs and organization units
+	for _, ticket := range tickets {
+		userIDs[ticket.CreatorID] = true
+		// AdminOperatorID is 0 when not set
+		if ticket.AdminOperatorID != 0 {
+			userIDs[ticket.AdminOperatorID] = true
+		}
+		if !ticket.OrganizationID.IsEmpty() {
+			orgUnits = append(orgUnits, &projectAPI.OrgUnit{
+				Type: "organization",
+				ID:   ticket.OrganizationID,
+			})
+		}
+		if !ticket.ProjectID.IsEmpty() {
+			orgUnits = append(orgUnits, &projectAPI.OrgUnit{
+				Type: "project",
+				ID:   ticket.ProjectID,
+			})
+		}
+	}
+
+	return userIDs, orgUnits
+}
+
+// fetchUserNames retrieves usernames in batch
+func (b *ticketBusiness) fetchUserNames(ctx context.Context, userIDs map[int64]bool) map[int64]string {
+	userNames := make(map[int64]string)
+	if len(userIDs) > 0 {
+		userIDList := make([]int64, 0, len(userIDs))
+		for id := range userIDs {
+			userIDList = append(userIDList, id)
+		}
+		names, err := iam.GetNamesByUserIDs(ctx, b.db, userIDList)
+		if err != nil {
+			// Log error but continue with empty names
+			logger := trace.GetLogger(ctx)
+			logger.Errorw("failed to get user names", "error", err)
+		} else {
+			for id, name := range names {
+				userNames[id] = name
+			}
+		}
+	}
+	return userNames
+}
+
+// fetchOrgUnitNames retrieves organization and project names in batch
+func (b *ticketBusiness) fetchOrgUnitNames(ctx context.Context, orgUnits []*projectAPI.OrgUnit) map[string]string {
+	orgUnitNames := make(map[string]string)
+	if len(orgUnits) > 0 {
+		orgUnitMap, err := iam.GetNamesByTypeIDs(ctx, b.db, orgUnits)
+		if err != nil {
+			// Log error but continue with empty names
+			logger := trace.GetLogger(ctx)
+			logger.Errorw("failed to get org unit names", "error", err)
+		} else {
+			for id, orgUnit := range orgUnitMap {
+				orgUnitNames[id] = orgUnit.Name
+			}
+		}
+	}
+	return orgUnitNames
+}
+
+// convertTicketsToBizItems converts API tickets to business layer items
+func (b *ticketBusiness) convertTicketsToBizItems(
+	ctx context.Context,
+	tickets []*api.Ticket,
+	userNames map[int64]string,
+	orgUnitNames map[string]string,
+) []*BizTicketListItem {
+	_ = ctx
 	ticketList := make([]*BizTicketListItem, len(tickets))
 	now := time.Now()
 
@@ -169,23 +263,53 @@ func (b *ticketBusiness) ListTickets(
 			duration = &secs
 		}
 
+		// Get creator name
+		creatorName := ""
+		if name, exists := userNames[ticket.CreatorID]; exists {
+			creatorName = name
+		}
+
+		// Get admin operator name
+		adminOperatorName := ""
+		if ticket.AdminOperatorID != 0 {
+			if name, exists := userNames[ticket.AdminOperatorID]; exists {
+				adminOperatorName = name
+			}
+		}
+
+		// Get organization name
+		organizationName := ""
+		if !ticket.OrganizationID.IsEmpty() {
+			if name, exists := orgUnitNames[ticket.OrganizationID.String()]; exists {
+				organizationName = name
+			}
+		}
+
+		// Get project name
+		projectName := ""
+		if !ticket.ProjectID.IsEmpty() {
+			if name, exists := orgUnitNames[ticket.ProjectID.String()]; exists {
+				projectName = name
+			}
+		}
+
 		ticketList[i] = &BizTicketListItem{
 			Ticket:            *ticket,
-			CreatorName:       "real_user_name", // 替换为实际用户名获取逻辑
-			OrganizationName:  "real_org_name",  // 替换为实际组织名获取逻辑
-			AdminOperatorName: "real_admin_name",
-			ProjectName:       "real_project_name",
+			CreatorName:       creatorName,
+			OrganizationName:  organizationName,
+			AdminOperatorName: adminOperatorName,
+			ProjectName:       projectName,
 			Duration:          duration,
 		}
 	}
 
-	return ticketList, total, nil
+	return ticketList
 }
 
 // GetTicketByID get ticket by id with activity logs
 func (b *ticketBusiness) GetTicketByID(
 	ctx context.Context,
-	header *common.Header,
+	header *pbcommon.Header,
 	ticketID types.UUID,
 ) (*BizTicketDetail, error) {
 	if header == nil || header.GetContext() == nil || header.GetUser() == nil {
@@ -204,13 +328,9 @@ func (b *ticketBusiness) GetTicketByID(
 		return nil, NewErrInternal(err)
 	}
 
-	// 如果非管理员，需要检查属主
-	mgmtMode := header.GetContext().InManagementMode
-	if !mgmtMode && ticket.CreatorID != header.GetUser().Id {
-		// 返回无权限
-		logger.Errorf("you are not allowed to get ticket detail owned by others, management mode: %v", mgmtMode)
-
-		return nil, api.ErrPermissionDenied
+	// Check ownership permissions
+	if err := b.checkTicketOwnership(ctx, header, ticket); err != nil {
+		return nil, err
 	}
 
 	// Get ticket logs
@@ -219,30 +339,179 @@ func (b *ticketBusiness) GetTicketByID(
 		return nil, NewErrInternal(err)
 	}
 
+	// Collect all user IDs and organization units for batch fetching
+	userIDs, orgUnits := b.collectTicketDetailInfo(ticket, logs)
+
+	// Batch fetch user names and emails
+	userNames, userEmails := b.fetchUserDetails(ctx, userIDs)
+
+	// Batch fetch organization and project names
+	orgUnitNames := b.fetchOrgUnitNames(ctx, orgUnits)
+
+	// Build business layer ticket detail
+	bizTicketDetail := b.buildTicketDetail(ticket, logs, userNames, userEmails, orgUnitNames)
+
+	return bizTicketDetail, nil
+}
+
+// checkTicketOwnership verifies if the user has permission to access the ticket
+func (b *ticketBusiness) checkTicketOwnership(
+	ctx context.Context,
+	header *pbcommon.Header,
+	ticket *api.Ticket,
+) error {
+	logger := trace.GetLogger(ctx)
+	// 如果非管理员，需要检查属主
+	mgmtMode := header.GetContext().InManagementMode
+	if !mgmtMode && ticket.CreatorID != header.GetUser().Id {
+		// 返回无权限
+		logger.Errorf("you are not allowed to get ticket detail owned by others, management mode: %v", mgmtMode)
+		return api.ErrPermissionDenied
+	}
+	return nil
+}
+
+// collectTicketDetailInfo collects user IDs and organization units from ticket and logs
+func (b *ticketBusiness) collectTicketDetailInfo(
+	ticket *api.Ticket,
+	logs []*api.TicketLog,
+) (map[int64]bool, []*projectAPI.OrgUnit) {
+	// Collect all user IDs for batch fetching
+	userIDs := make(map[int64]bool)
+	userIDs[ticket.CreatorID] = true
+	if ticket.AdminOperatorID != 0 {
+		userIDs[ticket.AdminOperatorID] = true
+	}
+
+	// Collect operator IDs from logs
+	for _, log := range logs {
+		userIDs[log.OperatorID] = true
+	}
+
+	// Collect organization units for name resolution
+	orgUnits := make([]*projectAPI.OrgUnit, 0)
+	if !ticket.OrganizationID.IsEmpty() {
+		orgUnits = append(orgUnits, &projectAPI.OrgUnit{
+			Type: "organization",
+			ID:   ticket.OrganizationID,
+		})
+	}
+	if !ticket.ProjectID.IsEmpty() {
+		orgUnits = append(orgUnits, &projectAPI.OrgUnit{
+			Type: "project",
+			ID:   ticket.ProjectID,
+		})
+	}
+
+	return userIDs, orgUnits
+}
+
+// fetchUserDetails retrieves user names and emails in batch
+func (b *ticketBusiness) fetchUserDetails(
+	ctx context.Context,
+	userIDs map[int64]bool,
+) (map[int64]string, map[int64]string) {
+	userNames := make(map[int64]string)
+	userEmails := make(map[int64]string)
+
+	if len(userIDs) > 0 {
+		// Convert map keys to slice for batch fetching
+		userIDList := make([]int64, 0, len(userIDs))
+		for id := range userIDs {
+			userIDList = append(userIDList, id)
+		}
+
+		simplifiedUsers, err := iam.GetUsersSimplifiedInfo(ctx, b.db, userIDList)
+		if err != nil {
+			// Log error but continue with empty names
+			logger := trace.GetLogger(ctx)
+			logger.Errorw("failed to get user info", "error", err)
+		} else {
+			for id, user := range simplifiedUsers {
+				userNames[id] = user.DisplayName
+				userEmails[id] = user.Email
+			}
+		}
+	}
+
+	return userNames, userEmails
+}
+
+// buildTicketDetail constructs the business layer ticket detail from collected data
+func (b *ticketBusiness) buildTicketDetail(
+	ticket *api.Ticket,
+	logs []*api.TicketLog,
+	userNames map[int64]string,
+	userEmails map[int64]string,
+	orgUnitNames map[string]string,
+) *BizTicketDetail {
+	// Get creator info
+	creatorName := ""
+	creatorEmail := ""
+	if name, exists := userNames[ticket.CreatorID]; exists {
+		creatorName = name
+	}
+	if email, exists := userEmails[ticket.CreatorID]; exists {
+		creatorEmail = email
+	}
+
+	// Get admin operator info
+	adminOperatorName := ""
+	adminOperatorEmail := ""
+	if ticket.AdminOperatorID != 0 {
+		if name, exists := userNames[ticket.AdminOperatorID]; exists {
+			adminOperatorName = name
+		}
+		if email, exists := userEmails[ticket.AdminOperatorID]; exists {
+			adminOperatorEmail = email
+		}
+	}
+
+	// Get organization and project names
+	organizationName := ""
+	if !ticket.OrganizationID.IsEmpty() {
+		if name, exists := orgUnitNames[ticket.OrganizationID.String()]; exists {
+			organizationName = name
+		}
+	}
+
+	projectName := ""
+	if !ticket.ProjectID.IsEmpty() {
+		if name, exists := orgUnitNames[ticket.ProjectID.String()]; exists {
+			projectName = name
+		}
+	}
+
 	// Convert logs to business layer format
 	activityLogs := make([]*BizActivityLog, len(logs))
 	for i, log := range logs {
+		operatorName := ""
+		operatorEmail := ""
+		if name, exists := userNames[log.OperatorID]; exists {
+			operatorName = name
+		}
+		if email, exists := userEmails[log.OperatorID]; exists {
+			operatorEmail = email
+		}
+
 		activityLogs[i] = &BizActivityLog{
 			TicketLog:     *log,
-			OperatorName:  "real_operator_name", // TODO:wy  Get real operator name from user service
-			OperatorEmail: "real_operator_email",
+			OperatorName:  operatorName,
+			OperatorEmail: operatorEmail,
 		}
 	}
 
 	// Build business layer ticket detail
-	bizTicketDetail := &BizTicketDetail{
+	return &BizTicketDetail{
 		Ticket:             *ticket,
-		CreatorName:        "real_creator_name", // TODO:wy Get real creator name from user service
-		CreatorEmail:       "real_creator_email",
-		OrganizationName:   "real_organization_name",   // TODO:wy Get real organization name
-		AdminOperatorName:  "real_admin_operator_name", // TODO:wy Get real admin operator name
-		AdminOperatorEmail: "real_admin_operator_email",
-		ProjectName:        "real_project_name", // TODO:wy Get real project name
+		CreatorName:        creatorName,
+		CreatorEmail:       creatorEmail,
+		OrganizationName:   organizationName,
+		AdminOperatorName:  adminOperatorName,
+		AdminOperatorEmail: adminOperatorEmail,
+		ProjectName:        projectName,
 		ActivityLogs:       activityLogs,
 	}
-
-	logger.Infof("GetTicketById completed successfully - TicketID: %s, LogCount: %d", ticketID, len(activityLogs))
-	return bizTicketDetail, nil
 }
 
 // GetTicketStats get ticket statistics
@@ -295,7 +564,7 @@ func (b *ticketBusiness) GetTicketStats(
 }
 
 // UpdateTicket update ticket status and add activity log
-func (b *ticketBusiness) UpdateTicket(ctx context.Context, req *UpdateTicketRequest) error {
+func (b *ticketBusiness) UpdateTicket(ctx context.Context, header *pbcommon.Header, req *UpdateTicketRequest) error {
 	logger := trace.GetLogger(ctx)
 	logger.Infof(
 		"Starting UpdateTicket - TicketID: %s, Action: %s, OperatorID: %d, IsAdmin: %v",
@@ -323,7 +592,7 @@ func (b *ticketBusiness) UpdateTicket(ctx context.Context, req *UpdateTicketRequ
 	}
 
 	// Execute pre-transaction operations
-	if err := b.executePreTransactionOperations(ctx, req, currentTicket, versionID, logger); err != nil {
+	if err := b.executePreTransactionOperations(ctx, header, req, currentTicket, versionID); err != nil {
 		return err
 	}
 
@@ -352,7 +621,10 @@ func (b *ticketBusiness) getCurrentTicket(ctx context.Context, req *UpdateTicket
 func (b *ticketBusiness) validateTicketPermissions(
 	req *UpdateTicketRequest,
 	currentTicket *api.Ticket,
-	logger *zap.SugaredLogger,
+	logger interface {
+		Errorf(string, ...interface{})
+		Infof(string, ...interface{})
+	},
 ) error {
 	if !req.IsAdmin && currentTicket.CreatorID != req.OperatorID {
 		logger.Errorf("you are not allowed to update ticket owned by others, management mode: %v", req.IsAdmin)
@@ -392,23 +664,111 @@ func (b *ticketBusiness) validateAndPrepareUpdate(
 // executePreTransactionOperations handles dataset operations before database transaction
 func (b *ticketBusiness) executePreTransactionOperations(
 	ctx context.Context,
+	header *pbcommon.Header,
 	req *UpdateTicketRequest,
 	currentTicket *api.Ticket,
 	versionID string,
-	logger *zap.SugaredLogger,
 ) error {
 	ticketType := api.FromStringTicketType(currentTicket.Type)
 
-	// Call dataset interface for synchronous completion operation
-	// This should only be done for user acceptance pass action on data/model import tickets
+	// Handle synchronous completion operation for acceptance pass action
 	if req.Action == TicketActionAcceptancePass &&
 		(ticketType == api.TicketTypeDataImport || ticketType == api.TicketTypeModelImport) {
-		if err := b.triggerSyncVersionComplete(ctx, currentTicket, versionID); err != nil {
-			logger.Errorf("Failed to trigger sync version completion for ticket %s: %v", req.TicketID.String(), err)
-			return NewErrInternal(fmt.Errorf("failed to trigger version completion: %w", err))
-		}
+		return b.handleAcceptancePassOperation(ctx, header, req, currentTicket, versionID)
 	}
 
+	// Handle version update status operation for complete action
+	if req.Action == TicketActionComplete && ticketType == api.TicketTypeDataImport {
+		return b.handleCompleteOperation(ctx, header, req, currentTicket, versionID)
+	}
+
+	// Handle cancel or acceptance fail actions with version status checking
+	if (req.Action == TicketActionCancel || req.Action == TicketActionAcceptanceFail) &&
+		ticketType == api.TicketTypeDataImport {
+		return b.handleCancelOrFailOperation(ctx, header, req, currentTicket, versionID)
+	}
+
+	return nil
+}
+
+// handleAcceptancePassOperation handles the acceptance pass operation
+func (b *ticketBusiness) handleAcceptancePassOperation(
+	ctx context.Context,
+	header *pbcommon.Header,
+	req *UpdateTicketRequest,
+	currentTicket *api.Ticket,
+	versionID string,
+) error {
+	logger := trace.GetLogger(ctx)
+	if err := b.triggerSyncVersionComplete(ctx, header, currentTicket, versionID); err != nil {
+		logger.Errorf("Failed to trigger sync version completion for ticket %s: %v", req.TicketID.String(), err)
+		return NewErrInternal(fmt.Errorf("failed to trigger version completion: %w", err))
+	}
+	return nil
+}
+
+// handleCompleteOperation handles the complete operation for data import tickets
+func (b *ticketBusiness) handleCompleteOperation(
+	ctx context.Context,
+	header *pbcommon.Header,
+	req *UpdateTicketRequest,
+	currentTicket *api.Ticket,
+	versionID string,
+) error {
+	logger := trace.GetLogger(ctx)
+	// Parse the version ID
+	versionUUID := types.MustParseUUID(versionID)
+
+	// Extract dataset ID from ticket extra info
+	var extraInfo pb.DataImportResponseInfo
+	if err := protojson.Unmarshal(currentTicket.ExtraInfo, &extraInfo); err != nil {
+		return fmt.Errorf("failed to unmarshal extra_info for data import ticket: %w", err)
+	}
+	datasetUUID := types.MustParseUUID(extraInfo.DatasetId)
+
+	// Call the dataset manager service to update version status
+	if err := dmclient.VersionUpdateStatus(ctx, header, datasetUUID, versionUUID, b.datasetClient); err != nil {
+		logger.Errorf("Failed to trigger version update status for ticket %s: %v", req.TicketID.String(), err)
+		return NewErrInternal(fmt.Errorf("failed to trigger version update status: %w", err))
+	}
+	return nil
+}
+
+// handleCancelOrFailOperation handles cancel or acceptance fail operations with version status checking
+func (b *ticketBusiness) handleCancelOrFailOperation(
+	ctx context.Context,
+	header *pbcommon.Header,
+	req *UpdateTicketRequest,
+	currentTicket *api.Ticket,
+	versionID string,
+) error {
+	logger := trace.GetLogger(ctx)
+	// Parse the version ID
+	versionUUID := types.MustParseUUID(versionID)
+
+	// Extract dataset ID from ticket extra info
+	var extraInfo pb.DataImportResponseInfo
+	if err := protojson.Unmarshal(currentTicket.ExtraInfo, &extraInfo); err != nil {
+		return fmt.Errorf("failed to unmarshal extra_info for data import ticket: %w", err)
+	}
+	datasetUUID := types.MustParseUUID(extraInfo.DatasetId)
+
+	// Get the version information
+	versionInfo, err := dmclient.GetVersion(ctx, header, datasetUUID, versionUUID, b.datasetClient)
+	if err != nil {
+		logger.Errorf("Failed to get version info for ticket %s: %v", req.TicketID.String(), err)
+		return NewErrInternal(fmt.Errorf("failed to get version info: %w", err))
+	}
+
+	// Check if version is in calculating or quota pending state
+	if versionInfo.VersionItem != nil {
+		versionStatus := types.DatasetVersionState(versionInfo.VersionItem.Status)
+		if versionStatus == types.DatasetVersionStateCalculating ||
+			versionStatus == types.DatasetVersionStateQuotaPending {
+			return NewErrValidation("version_status",
+				fmt.Sprintf("version is in %s state, cannot cancel or reject", versionStatus))
+		}
+	}
 	return nil
 }
 
@@ -654,7 +1014,12 @@ func (b *ticketBusiness) extractVersionIDFromTicket(ticket *api.Ticket) (string,
 
 // triggerSyncVersionComplete calls dataset/model service to complete version synchronously
 // This should be called after user performs acceptance pass action on DATA_IMPORT or MODEL_IMPORT ticket
-func (b *ticketBusiness) triggerSyncVersionComplete(ctx context.Context, ticket *api.Ticket, versionID string) error {
+func (b *ticketBusiness) triggerSyncVersionComplete(
+	ctx context.Context,
+	header *pbcommon.Header,
+	ticket *api.Ticket,
+	versionID string,
+) error {
 	logger := trace.GetLogger(ctx)
 	logger.Infof(
 		"Triggering sync version completion for ticket %s, version %s, type %s",
@@ -663,13 +1028,24 @@ func (b *ticketBusiness) triggerSyncVersionComplete(ctx context.Context, ticket 
 		ticket.Type,
 	)
 
-	// TODO: wy: Replace with actual service calls
 	ticketType := api.FromStringTicketType(ticket.Type)
 	switch ticketType {
 	case api.TicketTypeDataImport:
 		// Call dataset service to complete version synchronously
-		logger.Infof("[FAKE] Calling dataset service for version %s completion", versionID)
-		return nil // Fake success
+		logger.Infof("Calling dataset service for version %s completion", versionID)
+
+		// Parse the version ID
+		versionUUID := types.MustParseUUID(versionID)
+
+		// Extract dataset ID from ticket extra info
+		var extraInfo pb.DataImportResponseInfo
+		if err := protojson.Unmarshal(ticket.ExtraInfo, &extraInfo); err != nil {
+			return fmt.Errorf("failed to unmarshal extra_info for data import ticket: %w", err)
+		}
+		datasetUUID := types.MustParseUUID(extraInfo.DatasetId)
+
+		// Call the dataset manager service to complete the version
+		return dmclient.VersionComplete(ctx, header, datasetUUID, versionUUID, b.datasetClient)
 
 	case api.TicketTypeModelImport:
 		// Call model service to complete version synchronously

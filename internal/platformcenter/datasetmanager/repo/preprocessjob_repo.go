@@ -63,8 +63,8 @@ func (r *PreprocessJobRepository) List(
 		query = query.Where("organization_id = ?", params.OrganizationID)
 	}
 
-	if !params.ProjectID.IsEmpty() {
-		query = query.Where("project_id = ?", params.ProjectID)
+	if len(params.ProjectIDs) > 0 {
+		query = query.Where("project_id IN ?", params.ProjectIDs)
 	}
 
 	if params.CreatorID != 0 {
@@ -79,7 +79,7 @@ func (r *PreprocessJobRepository) List(
 		query = query.Where("status IN ?", params.Statuses)
 	}
 
-	query = query.Order(params.Sort + " " + params.Order)
+	query = query.Order(params.Paging.Sort + " " + params.Paging.Order)
 
 	// Get total count before pagination
 	var total int64
@@ -187,7 +187,7 @@ func (r *PreprocessJobRepository) Count(
 	switch params.ScopeType {
 	case types.OwnerTypeProject:
 		// 项目范围：只统计指定项目下的任务
-		query = query.Where("project_id = ?", params.ProjectID)
+		query = query.Where("project_id IN ?", params.ProjectIDs)
 	case types.OwnerTypeOrganization:
 		// 组织范围：只统计指定组织下的任务
 		query = query.Where("organization_id = ?", params.OrganizationID)

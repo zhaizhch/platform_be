@@ -2,8 +2,8 @@ import pytest
 import uuid
 import json
 
-ORG_ID = "a1b2c3d4-e5f6-4890-abcd-ef1234567890"
-PROJECT_ID = "f6a7b8c9-d0e1-4f23-abcd-ef1234567890"
+ORG_ID = "f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
+PROJECT_ID = "1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
 
 class TestPreprocessManager:
     """Preprocess Manager external RESTful API tests"""
@@ -17,7 +17,7 @@ class TestPreprocessManager:
         client = platformcenter.client(endpoint="restful")
 
         # 准备请求头
-        auth_headers = platform_auth_headers["admin"]
+        auth_headers = platform_auth_headers["testuser-7"]
         headers = {
             **auth_headers,
             "Content-Type": "application/json",
@@ -66,7 +66,7 @@ class TestPreprocessManager:
         version_id = res_body.version_id
         print(f"创建数据集成功: {res_body}")
 
-        queue_id = "58f715d3-7a89-700e-0c58-b44138324336"
+        queue_id = "7a8b9c0d-1e2f-4345-a6b7-c8d9e0f1a2b3"
         # 创建预处理任务
         create_request = {
             "dataset_id": dataset_id,
@@ -106,7 +106,7 @@ class TestPreprocessManager:
         assert res_body.preprocess_job_list_item.status == "Pending"
         assert res_body.category == "LLM_FT"
         assert res_body.format == "ALPACA_FT"
-        assert res_body.preprocess_job_list_item.creator_id == "1"
+        assert res_body.preprocess_job_list_item.creator_id == "9"
         assert res_body.preprocess_job_list_item.estimated_size_bytes == "4096"
         # 验证计算资源配额项
         assert res_body.computing_quota is not None

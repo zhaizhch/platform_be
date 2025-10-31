@@ -202,5 +202,9 @@ service DatasetManagerService {
 
   // 目录大小统计完成后回调（内部接口，由worker调用）
   rpc FileSizeCallback(FileSizeCallbackRequest) returns (aipilot.v2.common.SuccessResponse) {}
+
+  // 版本状态更新(内部接口，ticket调用)
+  rpc VersionUpdateStatus(VersionCompleteRequest) returns (aipilot.v2.common.SuccessResponse){
+  }
     
 }

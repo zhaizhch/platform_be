@@ -115,7 +115,7 @@ type PreprocessJobQueryParams struct {
 	types.Paging
 
 	OrganizationID types.UUID    // 任务所属组织
-	ProjectID      types.UUID    // 任务所属项目
+	ProjectIDs     []types.UUID  // 任务所属项目
 	CreatorID      int64         // 创建者ID
 	Name           string        `json:"name"`     // 任务名称过滤
 	Statuses       []types.State `json:"statuses"` // 状态过滤
@@ -124,7 +124,7 @@ type PreprocessJobQueryParams struct {
 // PreprocessCountParams parameters for count preprocess jobs
 type PreprocessCountParams struct {
 	OrganizationID types.UUID
-	ProjectID      types.UUID
+	ProjectIDs     []types.UUID
 	OwnerID        int64
 	ScopeType      types.OwnerType
 }

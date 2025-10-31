@@ -45,27 +45,6 @@ func (c DatasetCategory) ToProtobuf() pb.DatasetCategory {
 	}
 }
 
-// DatasetCategoryFromProtobuf converts protobuf enum to Go enum
-func DatasetCategoryFromProtobuf(pbCategory pb.DatasetCategory) DatasetCategory {
-	switch pbCategory {
-	case pb.DatasetCategory_LLM_FT:
-		return DatasetCategoryLLMFT
-	case pb.DatasetCategory_CAT_OTHERS:
-		return DatasetCategoryCatOthers
-	default:
-		return DatasetCategoryUnspecified
-	}
-}
-
-// DatasetCategoryFromString converts string to DatasetCategory
-func DatasetCategoryFromString(s string) DatasetCategory {
-	category := DatasetCategory(s)
-	if category.IsValid() {
-		return category
-	}
-	return DatasetCategoryUnspecified
-}
-
 // DatasetFormat 数据集格式枚举
 type DatasetFormat string
 
@@ -111,31 +90,6 @@ func (f DatasetFormat) ToProtobuf() pb.DatasetFormat {
 	default:
 		return pb.DatasetFormat_DATASET_FORMAT_UNSPECIFIED
 	}
-}
-
-// DatasetFormatFromProtobuf converts protobuf enum to Go enum
-func DatasetFormatFromProtobuf(pbFormat pb.DatasetFormat) DatasetFormat {
-	switch pbFormat {
-	case pb.DatasetFormat_ALPACA_FT:
-		return DatasetFormatAlpacaFT
-	case pb.DatasetFormat_SHAREGPT_FT:
-		return DatasetFormatSharegptFT
-	case pb.DatasetFormat_OPENAI_FT:
-		return DatasetFormatOpenAIFT
-	case pb.DatasetFormat_FMT_OTHERS:
-		return DatasetFormatFmtOthers
-	default:
-		return DatasetFormatUnspecified
-	}
-}
-
-// DatasetFormatFromString converts string to DatasetFormat
-func DatasetFormatFromString(s string) DatasetFormat {
-	format := DatasetFormat(s)
-	if format.IsValid() {
-		return format
-	}
-	return DatasetFormatUnspecified
 }
 
 // ListTypeFilter 列表类型筛选

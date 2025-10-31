@@ -17,6 +17,8 @@ type Arguments struct {
 
 	QuotaManagerEndpoint       string `json:"quotaManagerEndpoint"`
 	InternalJobManagerEndpoint string `json:"internalJobManagerEndpoint"`
+	FakeDataWorkerClient       bool   `json:"fakeDataWorkerClient"`
+	DataWorkerEndpoint         string `json:"dataWorkerEndpoint"`
 }
 
 func NewServerOptions() *Arguments {
@@ -44,4 +46,10 @@ func (args *Arguments) AddFlags(flag *pflag.FlagSet) {
 		&args.InternalJobManagerEndpoint,
 		"internal-job-manager-endpoint", "localhost:21111", "Endpoint of internal job-manager service.")
 	flag.StringVar(&args.KeyPath, "key-path", "./configs/auth/key.sample", "Path to store keys.")
+	flag.BoolVar(
+		&args.FakeDataWorkerClient,
+		"fake-data-worker-client", true, "Use fake worker client instead of real worker client.")
+	flag.StringVar(
+		&args.DataWorkerEndpoint,
+		"data-worker-endpoint", "http://localhost:8081", "Endpoint of data worker service.")
 }
