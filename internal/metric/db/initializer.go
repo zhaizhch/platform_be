@@ -1,4 +1,4 @@
-// Package db initialize databases.
+// Package db for database stuffs.
 package db
 
 import (
@@ -16,13 +16,6 @@ import (
 var primeDb, metricDb *gorm.DB
 
 var once1, once2 sync.Once
-
-var (
-	// PrimeDb alias for Prime.
-	PrimeDb = Prime
-	// MetricDb alias for Metric.
-	MetricDb = Metric
-)
 
 // Prime database as singleton.
 func Prime() *gorm.DB {

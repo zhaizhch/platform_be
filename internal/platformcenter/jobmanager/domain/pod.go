@@ -41,7 +41,7 @@ type (
 
 // TableName returns table name
 func (*Pod) TableName() string {
-	return "job_pod"
+	return "job_pods"
 }
 
 // String 返回Pod的名称
