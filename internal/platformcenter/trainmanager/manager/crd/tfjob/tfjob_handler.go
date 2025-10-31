@@ -11,6 +11,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/manager/crd"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/trainmanager"
 
+	kubeflowv1 "github.com/kubeflow/training-operator/pkg/apis/kubeflow.org/v1"
 	"go.uber.org/zap"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -142,7 +143,7 @@ func buildResources(
 		zap.S().Error("[Kubeflow Template] req is nil")
 		return fmt.Errorf("req is nil")
 	}
-	workerResources := req.GetRuntimeConfig().GetResourceGroups()["Worker"].GetComputingResourceSpec()
+	workerResources := req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.TFJobReplicaTypeWorker)].GetComputingResourceSpec()
 
 	// 设置资源请求和限制
 	jobContainer.Resources = corev1.ResourceRequirements{

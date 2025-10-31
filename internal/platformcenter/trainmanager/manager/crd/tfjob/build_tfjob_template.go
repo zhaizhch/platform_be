@@ -181,7 +181,7 @@ func processReplicaSpec(job *kubeflowv1.TFJob, req *pb.CreateTrainingsTaskReques
 	// 7 Fill spec.tfReplicaSpecs.Evaluator
 	if req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.TFJobReplicaTypeEval)] != nil &&
 		req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.TFJobReplicaTypeEval)].GetReplica() > 0 {
-		if job.Spec.TFReplicaSpecs["Evaluator"] != nil {
+		if job.Spec.TFReplicaSpecs[kubeflowv1.TFJobReplicaTypeEval] != nil {
 			if err := buildEvaluatorReplicaSpec(job, req, trainDetail, trainConfig, nodeTotal); err != nil {
 				return err
 			}

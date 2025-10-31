@@ -35,23 +35,8 @@ spec:
               emptyDir: {
                 "medium": "Memory"
               }
-            # volumes for model, datasets, result
-            - name: ds1-volume
-              persistentVolumeClaim:
-                claimName: aipilot-data-pvc # from storage_path of ds
-            - name: model-volume
-              hostPath:
-                path: /data/testing_path/model/m1 # from storage_path of ds
-                type: DirectoryOrCreate
-            - name: result-volume
-              hostPath:
-                path: /data/testing_path/train_result/ft-{{.train_id}}
-                type: DirectoryOrCreate
           containers:
             - name: pytorch
-              image: docker.io/kubeflowkatib/pytorch-mnist:v1beta1-45c5727
-              command:
-                - "/opt/uci/ai-platform/launcher/dlrun.sh"
               env:
               - name: DL_JOB_ID
                 valueFrom:
@@ -65,38 +50,9 @@ spec:
                 valueFrom:
                   fieldRef:
                     fieldPath: metadata.labels['aipilot.bjuci.io/user']
-              - name: DL_SI_MNTPATH
-                value: "/etc/aipilot/train-security" # should be mounted by controller
-              - name: DL_JOB_FRAMEWORK
-                value: pytorch
-              - name: DL_JOB_NPROCS
-                value: "1"
-              - name: DL_JOB_NNODES
-                value: "2"
-              - name: DL_JOB_ACCEL
-                value: "nvidia"
-              - name: DL_USER_CMD
-                value: "python /opt/pytorch-mnist/mnist.py --epochs=1"
-              #- name: DL_TRAIN_CODE
-              #  value: BUILTIN-FINETUNE
-              # base64 encode json string
-              - name: DL_JOB_PARAMS
-                value: "ewogICAgInBhcmFtcyI6IHsKICAgICAgImxlYXJuaW5nX3JhdGUiOiAwLjAwMSwKICAgICAgImJhdGNoX3NpemUiOiA4LAogICAgICAiZXBvY2hzIjogMgogICAgfSwKICAgICJwcmV0cmFpbl9tb2RlbCI6IHsKICAgICAgImlkIjogIm0xIiwKICAgICAgInBhdGgiOiAiL3dvcmtzcGFjZS9tb2RlbCIKICAgIH0sCiAgICAicmVzdWx0IjogewogICAgICAib3V0cHV0IjogIi93b3Jrc3BhY2UvcmVzdWx0IgogICAgfSwKICAgICJkYXRhc2V0cyI6IHsKICAgICAgImZhc2lvbiI6ICIvd29ya3NwYWNlL2RhdGFzZXRzL2Zhc2lvbiIKICAgIH0KfQ=="
-              - name: DL_METRICS_SVC_URL
-                value: https://aipilot-gateway:8080 # the gateway service external facing port, need aipilot-gateway.<ns>.svc
-              - name: DL_CONDA_HOME
-                value: "/opt/conda"
-              - name: DL_CONDA_ENV_NAME
-                value: base
               resources:
-                requests:
-                  cpu: 500m
-                  memory: 4Gi
-                  nvidia.com/gpu: 0
-                limits:
-                  cpu: 1
-                  memory: 4Gi
-                  nvidia.com/gpu: 0
+                requests: {}
+                limits: {}
               volumeMounts:
                 - name: dshm
                   mountPath: /dev/shm
@@ -104,13 +60,6 @@ spec:
                   mountPath: /opt/uci/ai-platform
                 - name: tmp-volume
                   mountPath: /tmp
-                - name: ds1-volume
-                  mountPath: /workspace/datasets/fasion
-                  subPath: datasets/ceeb84e0-a042-49aa-b730-47e8eb2c67e1/versions/1/data
-                - name: model-volume
-                  mountPath: /workspace/model
-                - name: result-volume
-                  mountPath: /workspace/result
           initContainers:
             - name: install
               image: hub.bjuci.io/dev/aipilot-train-worker:0.1.0-amd64
@@ -152,23 +101,8 @@ spec:
               emptyDir: {
                 "medium": "Memory"
               }
-            # volumes for model, datasets, result
-            - name: ds1-volume
-              persistentVolumeClaim:
-                claimName: aipilot-data-pvc # from storage_path of ds
-            - name: model-volume
-              hostPath:
-                path: /data/testing_path/model/m1 # from storage_path of ds
-                type: DirectoryOrCreate
-            - name: result-volume
-              hostPath:
-                path: /data/testing_path/train_result/ft-{{.train_id}}
-                type: DirectoryOrCreate
           containers:
             - name: pytorch
-              image: docker.io/kubeflowkatib/pytorch-mnist:v1beta1-45c5727
-              command:
-                - "/opt/uci/ai-platform/launcher/dlrun.sh"
               env:
               - name: DL_JOB_ID
                 valueFrom:
@@ -182,37 +116,9 @@ spec:
                 valueFrom:
                   fieldRef:
                     fieldPath: metadata.labels['aipilot.bjuci.io/user']
-              - name: DL_SI_MNTPATH
-                value: "/etc/aipilot/train-security" # should be mounted by controller
-              - name: DL_JOB_FRAMEWORK
-                value: pytorch
-              - name: DL_JOB_NPROCS
-                value: "1"
-              - name: DL_JOB_NNODES
-                value: "2"
-              - name: DL_JOB_ACCEL
-                value: "nvidia"
-              - name: DL_USER_CMD
-                value: "python /opt/pytorch-mnist/mnist.py --epochs=1"
-              #- name: DL_TRAIN_CODE
-              #  value: BUILTIN-FINETUNE
-              - name: DL_JOB_PARAMS
-                value: "ewogICAgInBhcmFtcyI6IHsKICAgICAgImxlYXJuaW5nX3JhdGUiOiAwLjAwMSwKICAgICAgImJhdGNoX3NpemUiOiA4LAogICAgICAiZXBvY2hzIjogMgogICAgfSwKICAgICJwcmV0cmFpbl9tb2RlbCI6IHsKICAgICAgImlkIjogIm0xIiwKICAgICAgInBhdGgiOiAiL3dvcmtzcGFjZS9tb2RlbCIKICAgIH0sCiAgICAicmVzdWx0IjogewogICAgICAib3V0cHV0IjogIi93b3Jrc3BhY2UvcmVzdWx0IgogICAgfSwKICAgICJkYXRhc2V0cyI6IHsKICAgICAgImZhc2lvbiI6ICIvd29ya3NwYWNlL2RhdGFzZXRzL2Zhc2lvbiIKICAgIH0KfQ=="
-              - name: DL_METRICS_SVC_URL
-                value: https://aipilot-gateway:8080 # the gateway service external facing port, need aipilot-gateway.<ns>.svc
-              - name: DL_CONDA_HOME
-                value: "/opt/conda"
-              - name: DL_CONDA_ENV_NAME
-                value: base
               resources:
-                requests:
-                  cpu: 500m
-                  memory: 4Gi
-                  nvidia.com/gpu: 0
-                limits:
-                  cpu: 1
-                  memory: 4Gi
-                  nvidia.com/gpu: 0
+                requests: {}
+                limits: {}
               volumeMounts:
                 - name: dshm
                   mountPath: /dev/shm
@@ -220,13 +126,6 @@ spec:
                   mountPath: /opt/uci/ai-platform
                 - name: tmp-volume
                   mountPath: /tmp
-                - name: ds1-volume
-                  mountPath: /workspace/datasets/fasion
-                  subPath: datasets/ceeb84e0-a042-49aa-b730-47e8eb2c67e1/versions/1/data
-                - name: model-volume
-                  mountPath: /workspace/model
-                - name: result-volume
-                  mountPath: /workspace/result
           initContainers:
             - name: install
               image: hub.bjuci.io/dev/aipilot-train-worker:0.1.0-amd64

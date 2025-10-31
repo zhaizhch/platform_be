@@ -123,8 +123,8 @@ func processReplicaSpec(job *kubeflowv1.MPIJob, req *pb.CreateTrainingsTaskReque
 	}
 
 	// 5 Fill spec.mpiReplicaSpecs.Worker
-	if req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.MPIJobReplicaTypeLauncher)] != nil &&
-		req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.MPIJobReplicaTypeLauncher)].GetReplica() > 0 {
+	if req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.MPIJobReplicaTypeWorker)] != nil &&
+		req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.MPIJobReplicaTypeWorker)].GetReplica() > 0 {
 		if err := buildWorkerReplicaSpec(job, req, trainDetail, trainConfig, nodeTotal); err != nil {
 			return err
 		}
