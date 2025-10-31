@@ -341,7 +341,7 @@ func (b *modelBusiness) processPagingParams(
 	// 复用通用的分页处理逻辑
 	pagingParams := types.NewPagingFromRequest(paging)
 
-	// sort 白名单验证：仅允许白名单字段，默认 CREATED_AT
+	// sort 白名单验证：仅允许白名单字段，默认 created_at
 	var apiSort types.APISortKey
 	if pagingParams.Sort == "" {
 		apiSort = types.DefaultAPISortKey

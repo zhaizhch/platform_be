@@ -90,7 +90,7 @@ func TestProcessPagingParams_SortWhitelistAndDefault(t *testing.T) {
 		t.Fatalf("expected order %s, got %s", types.SortOrderDesc, orderBad)
 	}
 
-	// 白名单 UPDATED_AT
+	// 白名单 updated_at
 	reqUpdated := &pbcommon.PagingRequest{Sort: string(types.APISortKeyUpdatedAt), Order: types.SortOrderDesc}
 	_, _, sortUpdated, orderUpdated := b.processPagingParams(reqUpdated)
 	if sortUpdated != string(types.APISortKeyUpdatedAt) {

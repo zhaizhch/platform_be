@@ -2722,11 +2722,16 @@ func buildImageFilterFromRequest(req *proto.ListImagesRequest) *repositories.Ima
 	if ownerTypes := toModelOwnerTypes(req.OwnerType); len(ownerTypes) > 0 {
 		filter.OwnerTypes = ownerTypes
 	}
-	if sortBy := normalizeSortBy(req.GetSortBy()); sortBy != "" {
-		filter.SortBy = sortBy
-	}
-	if sortOrder := normalizeSortOrder(req.GetSortOrder()); sortOrder != "" {
-		filter.SortOrder = sortOrder
+	// 复用 paging.sort 和 paging.order
+	if req.Paging != nil {
+		// sort 字段：直接使用，repository 层会做白名单验证
+		if req.Paging.GetSort() != "" {
+			filter.SortBy = repositories.SortField(req.Paging.GetSort())
+		}
+		// order 字段：直接使用 types 常量，repository 层会做验证
+		if req.Paging.GetOrder() != "" {
+			filter.SortOrder = repositories.SortOrder(req.Paging.GetOrder())
+		}
 	}
 	return filter
 }
@@ -2872,52 +2877,6 @@ func toModelOwnerTypes(ownerTypeStrings []string) []types.OwnerType {
 		result = append(result, utils.ToModelOwnerType(ownerTypeStr))
 	}
 	return result
-}
-
-// normalizeSortBy 将排序字段字符串转换为仓储层枚举
-//
-// 参数:
-// - sortBy: 请求中的排序字段字符串
-//
-// 返回值:
-// - repositories.SortField: 转换后的排序字段，输入不支持时返回空字符串
-//
-// 处理流程:
-// 1. 匹配支持的排序字段
-// 2. 返回对应仓储层枚举值
-// 3. 未匹配时返回空字符串表示无需排序
-func normalizeSortBy(sortBy string) repositories.SortField {
-	switch sortBy {
-	case "created_at":
-		return repositories.SortByCreatedAt
-	case "updated_at":
-		return repositories.SortByUpdatedAt
-	default:
-		return ""
-	}
-}
-
-// normalizeSortOrder 将排序方向字符串转换为仓储层枚举
-//
-// 参数:
-// - sortOrder: 请求中的排序方向字符串
-//
-// 返回值:
-// - repositories.SortOrder: 转换后的排序方向，输入不支持时返回空字符串
-//
-// 处理流程:
-// 1. 匹配升序或降序关键字
-// 2. 返回对应的排序方向枚举
-// 3. 未匹配时返回空字符串表示保持默认
-func normalizeSortOrder(sortOrder string) repositories.SortOrder {
-	switch sortOrder {
-	case "asc":
-		return repositories.SortOrderAsc
-	case "desc":
-		return repositories.SortOrderDesc
-	default:
-		return ""
-	}
 }
 
 // applyListModeFilters 根据查询模式调整过滤条件

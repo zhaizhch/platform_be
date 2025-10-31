@@ -24,9 +24,9 @@ type APISortKey string
 
 const (
 	// APISortKeyCreatedAt represents API-level sort key for created_at
-	APISortKeyCreatedAt APISortKey = "CREATED_AT"
+	APISortKeyCreatedAt APISortKey = "created_at"
 	// APISortKeyUpdatedAt represents API-level sort key for updated_at
-	APISortKeyUpdatedAt APISortKey = "UPDATED_AT"
+	APISortKeyUpdatedAt APISortKey = "updated_at"
 	// DefaultAPISortKey represents the default API-level sort key
 	DefaultAPISortKey APISortKey = APISortKeyCreatedAt
 )

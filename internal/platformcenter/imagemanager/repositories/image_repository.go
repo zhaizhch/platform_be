@@ -72,9 +72,9 @@ type SortOrder string
 
 const (
 	// SortOrderAsc 升序
-	SortOrderAsc SortOrder = "asc"
+	SortOrderAsc SortOrder = types.SortOrderAsc
 	// SortOrderDesc 降序
-	SortOrderDesc SortOrder = "desc"
+	SortOrderDesc SortOrder = types.SortOrderDesc
 )
 
 // LabelFilter 表示基于标签的过滤器，支持 key/value 的匹配

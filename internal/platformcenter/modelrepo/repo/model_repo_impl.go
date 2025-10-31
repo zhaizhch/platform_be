@@ -469,16 +469,17 @@ func (r *modelRepoImpl) applyPagination(query *gorm.DB, pageNo, pageSize int32) 
 func (r *modelRepoImpl) applySorting(query *gorm.DB, sort, order string) *gorm.DB {
 	orderClause := types.DefaultSortField + " " + types.SortOrderDesc // 默认排序
 	if sort != "" {
-		validSorts := map[string]string{
-			string(types.APISortKeyCreatedAt): types.DefaultSortField,
-			string(types.APISortKeyUpdatedAt): types.UpdatedAt,
+		// 白名单验证：仅允许白名单字段
+		validSorts := map[string]bool{
+			string(types.APISortKeyCreatedAt): true,
+			string(types.APISortKeyUpdatedAt): true,
 		}
-		if dbField, ok := validSorts[sort]; ok {
+		if validSorts[sort] {
 			orderDirection := types.SortOrderDesc
 			if order == types.SortOrderAsc {
 				orderDirection = types.SortOrderAsc
 			}
-			orderClause = dbField + " " + orderDirection
+			orderClause = sort + " " + orderDirection
 		}
 	}
 	return query.Order(orderClause)
