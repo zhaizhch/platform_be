@@ -60,7 +60,7 @@ func NewInternalQuotaManager(db *gorm.DB,
 }
 
 // CreateQuota create related quota when create a new entity.
-func (m *InternalQuotaManager) CreateQuota(
+func (m *InternalQuotaManager) CreateQuota( //nolint // complexity
 	ctx context.Context,
 	request *pbcenter.CreateQuotaRequest,
 ) (quotaIDStr string, err error) {
@@ -85,6 +85,13 @@ func (m *InternalQuotaManager) CreateQuota(
 	quotaItems := m.buildQuotaComputingItems(request, quotaID, userID)
 	quotaOwnerBinding := m.buildQuotaOwnerBinding(request, quotaID, userID, organizationID, projectID)
 	storageQuotas := m.buildStorageQuotas(request, userID, organizationID, projectID)
+
+	switch request.EntityQuota.EntityType {
+	case commonapi.Organization:
+		organizationID = types.MustParseUUID(request.EntityQuota.EntityId)
+	case commonapi.Project:
+		projectID = types.MustParseUUID(request.EntityQuota.EntityId)
+	}
 
 	// 如果失败，则进行rollback
 	defer func() {

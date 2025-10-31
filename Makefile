@@ -127,14 +127,14 @@ local: lint ut pack_bins localfvt-smoke ## for local test
 
 quick: ## Quick build without lint, ut and localfvt (for development)
 	@echo -e "${INFO}quick building...${EINFO}"
-	@mkdir -p ${OUTDIR}/platform/bin
+	@mkdir -p ${OUTDIR}/platform/bin ${OUTDIR}/platform/secrets
 	${GOBUILD} -o ${OUTDIR}/platform/bin/ $(PLATFORM_BINARIES_SRCS)
 	@mkdir -p ${PLATFORM_DIST_DIR}/configs ${PLATFORM_DIST_DIR}/template ${PLATFORM_DIST_DIR}/database/platform/ ${PLATFORM_DIST_DIR}/meta
 	@cp -r ./configs/platform/* ${OUTDIR}/platform/configs
 	@cp -r ./template/* ${OUTDIR}/platform/template
 	@cp -r ./deploy/platform/* ${OUTDIR}/platform/database/platform/
 	@cp -r ./build/package/platform/* ./build/package/platform_pgsqld.yaml ${OUTDIR}/platform/meta/
-	@cp -r ./configs/platform/auth/key.sample ${OUTDIR}/platform/secrets/encryption.key
+	@cp ./configs/platform/auth/key.sample ${OUTDIR}/platform/secrets/encryption.key
 	tar -cf ${OUTDIR}/bins.tar -C ${OUTDIR}/platform .
 
 build: ## Build with optional tests (use test=true to enable tests)
