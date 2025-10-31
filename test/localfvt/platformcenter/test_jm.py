@@ -4,7 +4,7 @@ import pytest
 import grpc
 from grpc import StatusCode
 import time
-from test.localfvt.utils import header
+from test.localfvt.utils import header, SORT_ORDER_ASC, SORT_ORDER_DESC, SORT_FIELD_CREATED_AT
 
 class TestJobGrpcManager:
 
@@ -130,8 +130,8 @@ class TestJobGrpcManager:
             paging=paging_pb2.PagingRequest(
                 page_size=1,
                 page=1,
-                sort="created_at",
-                order="desc",
+                sort=SORT_FIELD_CREATED_AT,
+                order=SORT_ORDER_DESC,
             ),
             filters=jobmanager_pb2.JobFilters(
                 owner_id=job_meta.owner_id,

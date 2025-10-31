@@ -406,20 +406,7 @@ message ListImagesRequest {
       }
     }
   }]; // 按镜像拥有者类型筛选：支持多选（user/project/organization/platform）
-  string sort_by = 19 [(validate.rules).string = {
-    in: [
-      "created_at",
-      "updated_at"
-    ]
-    ignore_empty: true
-  }]; // 排序字段：支持按创建时间(created_at)或最近更新时间(updated_at)排序
-  string sort_order = 20 [(validate.rules).string = {
-    in: [
-      "asc",
-      "desc"
-    ]
-    ignore_empty: true
-  }]; // 排序方向：升序(asc)或降序(desc)，默认为降序
+  // 排序字段和排序方向已复用 paging.sort 和 paging.order，不再单独定义
 }
 
 // 列出镜像响应

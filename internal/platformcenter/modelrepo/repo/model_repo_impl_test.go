@@ -1085,7 +1085,7 @@ func TestListModels(t *testing.T) {
 	// 测试14: 排序测试
 	t.Run("Sorting", func(t *testing.T) {
 		// 按创建时间升序排序
-		models, total, err := repo.ListModels(ctx, nil, nil, nil, 1, 10, "CREATED_AT", "ASC")
+		models, total, err := repo.ListModels(ctx, nil, nil, nil, 1, 10, string(types.APISortKeyCreatedAt), types.SortOrderAsc)
 		if err != nil {
 			t.Fatalf("Failed to list models: %v", err)
 		}
