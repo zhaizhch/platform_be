@@ -176,13 +176,7 @@ func (qdl *QuotaDetailList) ToPriorityComputingResourceMap() PriorityComputingQu
 		if _, ok := par[quotaDetail.Priority]; !ok {
 			par[quotaDetail.Priority] = make(ComputingQuotaMap)
 		}
-		if existing, exists := par[quotaDetail.Priority][quotaDetail.MachineModel]; exists {
-			// If a record with the same priority and machine model already exists, aggregate the resources
-			existing.Add(quotaDetail)
-		} else {
-			// Create a new entry by deep copying the quota detail
-			par[quotaDetail.Priority][quotaDetail.MachineModel] = quotaDetail.DeepCopy()
-		}
+		par[quotaDetail.Priority][quotaDetail.MachineModel] = quotaDetail
 	}
 	return par
 }
