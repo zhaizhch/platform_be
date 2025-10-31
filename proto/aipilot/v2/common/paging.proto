@@ -17,7 +17,7 @@ message PagingRequest {
   string order = 4 [ // enum(asc, desc)
     (validate.rules).string = {
       ignore_empty : true,
-      in : [ "asc", "desc" ]
+      in : [ "ASC", "DESC" ]
     }
   ];
 }

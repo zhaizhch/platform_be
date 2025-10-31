@@ -30,13 +30,13 @@ func TestProcessPagingParams_DefaultsWhenNil(t *testing.T) {
 	}
 }
 
-func TestProcessPagingParams_Normalization_OrderAscLowerCase(t *testing.T) {
+func TestProcessPagingParams_OrderAsc(t *testing.T) {
 	b := &modelBusiness{}
 	req := &pbcommon.PagingRequest{
 		Page:     2,
 		PageSize: 10,
 		Sort:     string(types.APISortKeyCreatedAt),
-		Order:    "asc",
+		Order:    types.SortOrderAsc,
 	}
 	page, size, sort, order := b.processPagingParams(req)
 
@@ -51,11 +51,11 @@ func TestProcessPagingParams_Normalization_OrderAscLowerCase(t *testing.T) {
 	}
 }
 
-func TestProcessPagingParams_Normalization_OrderInvalidFallbackDesc(t *testing.T) {
+func TestProcessPagingParams_OrderDesc(t *testing.T) {
 	b := &modelBusiness{}
 	req := &pbcommon.PagingRequest{
 		Sort:  string(types.APISortKeyUpdatedAt),
-		Order: "ascending", // 非法值，回退到 DESC
+		Order: types.SortOrderDesc,
 	}
 	_, _, sort, order := b.processPagingParams(req)
 
@@ -63,7 +63,7 @@ func TestProcessPagingParams_Normalization_OrderInvalidFallbackDesc(t *testing.T
 		t.Fatalf("expected sort %s, got %s", string(types.APISortKeyUpdatedAt), sort)
 	}
 	if order != types.SortOrderDesc {
-		t.Fatalf("expected fallback order %s, got %s", types.SortOrderDesc, order)
+		t.Fatalf("expected order %s, got %s", types.SortOrderDesc, order)
 	}
 }
 
@@ -71,7 +71,7 @@ func TestProcessPagingParams_SortWhitelistAndDefault(t *testing.T) {
 	b := &modelBusiness{}
 
 	// 空 sort -> 默认
-	reqEmpty := &pbcommon.PagingRequest{Order: "ASC"}
+	reqEmpty := &pbcommon.PagingRequest{Order: types.SortOrderAsc}
 	_, _, sortEmpty, order := b.processPagingParams(reqEmpty)
 	if sortEmpty != string(types.DefaultAPISortKey) {
 		t.Fatalf("expected default sort %s, got %s", string(types.DefaultAPISortKey), sortEmpty)
@@ -81,7 +81,7 @@ func TestProcessPagingParams_SortWhitelistAndDefault(t *testing.T) {
 	}
 
 	// 非白名单 -> 回退默认
-	reqBad := &pbcommon.PagingRequest{Sort: "NAME", Order: "DESC"}
+	reqBad := &pbcommon.PagingRequest{Sort: "NAME", Order: types.SortOrderDesc}
 	_, _, sortBad, orderBad := b.processPagingParams(reqBad)
 	if sortBad != string(types.DefaultAPISortKey) {
 		t.Fatalf("expected fallback sort %s, got %s", string(types.DefaultAPISortKey), sortBad)
@@ -91,7 +91,7 @@ func TestProcessPagingParams_SortWhitelistAndDefault(t *testing.T) {
 	}
 
 	// 白名单 UPDATED_AT
-	reqUpdated := &pbcommon.PagingRequest{Sort: string(types.APISortKeyUpdatedAt), Order: "DESC"}
+	reqUpdated := &pbcommon.PagingRequest{Sort: string(types.APISortKeyUpdatedAt), Order: types.SortOrderDesc}
 	_, _, sortUpdated, orderUpdated := b.processPagingParams(reqUpdated)
 	if sortUpdated != string(types.APISortKeyUpdatedAt) {
 		t.Fatalf("expected sort %s, got %s", string(types.APISortKeyUpdatedAt), sortUpdated)

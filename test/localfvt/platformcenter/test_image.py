@@ -5,7 +5,7 @@ import uuid
 import pytest
 
 from urllib.parse import urlencode
-from test.localfvt.utils import get_request_header
+from test.localfvt.utils import get_request_header, SORT_ORDER_ASC, SORT_ORDER_DESC
 
 
 ORG_ID = "a1b2c3d4-e5f6-4890-abcd-ef1234567890"
@@ -1085,7 +1085,7 @@ class TestImageService:
             asc_images, _ = _list_images({
                 "owner_type": "user",
                 "sort_by": "created_at",
-                "sort_order": "asc",
+                "sort_order": SORT_ORDER_ASC,
             })
             asc_order = [img.id for img in asc_images if img.id in {primary_id, secondary_id}]
             assert asc_order == [primary_id, secondary_id], "ascending order should list primary before secondary"
@@ -1093,7 +1093,7 @@ class TestImageService:
             desc_images, _ = _list_images({
                 "owner_type": "user",
                 "sort_by": "created_at",
-                "sort_order": "desc",
+                "sort_order": SORT_ORDER_DESC,
             })
             desc_order = [img.id for img in desc_images if img.id in {primary_id, secondary_id}]
             assert desc_order == [secondary_id, primary_id], "descending order should list secondary before primary"
