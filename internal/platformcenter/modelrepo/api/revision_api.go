@@ -12,6 +12,8 @@ type CreateModelRevisionRequest struct {
 }
 
 // CreateModelRevisionResponse 创建模型版本响应
+// TODO: 当使用工单方式（ManualUpload）创建版本时，需要添加工单ID字段
+// 建议添加：TicketID *string `json:"ticket_id,omitempty"` 字段（可选，仅ManualUpload时返回）
 type CreateModelRevisionResponse struct {
 	RevisionID string `json:"revision_id"`
 }

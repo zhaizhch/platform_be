@@ -252,6 +252,9 @@ type CreateModelRequest struct {
 // - 客户端可以使用返回的ID进行后续操作
 // - ModelID用于模型级别的操作（更新模型信息、删除模型等）
 // - RevisionID用于版本级别的操作（查看版本详情、下载模型文件等）
+//
+// TODO: 当使用工单方式（ManualUpload）创建模型时，需要添加工单ID字段
+// 建议添加：TicketID *string `json:"ticket_id,omitempty"` 字段（可选，仅ManualUpload时返回）
 type CreateModelResponse struct {
 	ModelID    string `json:"model_id"`    // 模型唯一标识符
 	RevisionID string `json:"revision_id"` // 版本唯一标识符

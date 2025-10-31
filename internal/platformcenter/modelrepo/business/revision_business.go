@@ -30,7 +30,8 @@ type modelRevisionBusiness struct {
 	db             *gorm.DB
 	workerClient   clients.WorkerClient
 	externalClient clients.ExternalClient
-	quotaClient    clients.QuotaManagerClient // 配额管理客户端，用于配额扣除和释放
+	quotaClient    clients.QuotaManagerClient  // 配额管理客户端，用于配额扣除和释放
+	ticketClient   clients.TicketManagerClient // 工单管理客户端，用于创建工单
 }
 
 // NewModelRevisionBusiness 创建模型版本业务逻辑实例
@@ -42,6 +43,8 @@ type modelRevisionBusiness struct {
 //   - db: GORM数据库连接实例
 //   - workerClient: Worker客户端，用于文件操作
 //   - externalClient: 外部服务客户端，用于访问ProjectManager和IAM服务
+//   - quotaClient: 配额管理客户端，用于配额扣除和释放
+//   - ticketClient: 工单管理客户端，用于创建工单
 //
 // 返回:
 //   - ModelRevisionBusiness: 模型版本业务逻辑接口实现
@@ -54,6 +57,7 @@ func NewModelRevisionBusiness(
 	workerClient clients.WorkerClient,
 	externalClient clients.ExternalClient,
 	quotaClient clients.QuotaManagerClient,
+	ticketClient clients.TicketManagerClient,
 ) ModelRevisionBusiness {
 	return &modelRevisionBusiness{
 		revisionRepo:   revisionRepo,
@@ -64,6 +68,7 @@ func NewModelRevisionBusiness(
 		workerClient:   workerClient,
 		externalClient: externalClient,
 		quotaClient:    quotaClient,
+		ticketClient:   ticketClient,
 	}
 }
 
@@ -309,6 +314,13 @@ func (b *modelRevisionBusiness) createModelRevision(
 		}
 	}
 
+	// TODO: 当使用工单方式（ManualUpload）创建版本时，需要返回工单ID
+	// 当前工单系统创建工单后返回了ticketID，但响应结构中缺少ticket_id字段
+	// 需要：
+	// 1. 在 api.CreateModelRevisionResponse 中添加 TicketID *string 字段（可选，仅ManualUpload时返回）
+	// 2. 在 proto CreateModelRevisionResponse 中添加 optional string ticket_id 字段
+	// 3. 在 handleManualUploadMethodForRevision 中返回 ticketID 给调用者
+	// 4. 在 createModelRevision 中根据导入方法决定是否设置 TicketID
 	return &api.CreateModelRevisionResponse{
 		RevisionID: revisionEntity.ID.String(),
 	}, nil
@@ -2225,6 +2237,10 @@ func (b *modelRevisionBusiness) processOrphanedSourcesInRevision(
 // 返回:
 //   - actualSize: 实际使用的存储大小（字节）
 //   - error: 处理失败时的错误信息
+//
+// TODO: 当前返回值只包含 actualSize，无法传递工单ID
+// 当导入方式为 ManualUpload 时，需要返回工单ID给调用者
+// 建议修改返回值类型为结构体，包含 actualSize 和 ticketID（可选）
 func (b *modelRevisionBusiness) handleImportMethodForRevision(
 	ctx context.Context,
 	tx *gorm.DB,
@@ -2381,23 +2397,23 @@ func (b *modelRevisionBusiness) handleDownloadMethodForRevision(
 }
 
 // handleManualUploadMethodForRevision 处理版本创建后的手动上传导入方法
-// 实现手动上传模型文件的完整流程，通过工单系统进行异步处理
+// 实现手动上传模型文件的完整流程，通过模型导入工单系统进行异步处理
 //
 // 业务流程:
 // 1. 验证upload_estimated_size字段存在且有效（必须大于0）
 // 2. 使用预估大小扣除存储配额（如果配额不足则失败）
-// 3. 对接工单系统创建上传工单（TODO: 待实现）
-// 4. 如果工单创建失败，释放已扣除的配额（TODO: 待实现）
+// 3. 对接工单系统创建模型导入工单
+// 4. 如果工单创建失败，释放已扣除的配额
 //
 // 注意事项:
 // - 手动上传使用预估大小进行配额扣除，实际大小可能不同
-// - 工单系统负责处理实际的文件上传和验证
+// - 模型导入工单系统负责处理实际的文件上传和验证
 // - 上传完成后需要更新实际的文件大小和配额使用情况
 //
 // 错误处理:
 // - 预估大小缺失或无效: 返回InvalidArguments错误
 // - 配额不足: 返回RevisionCreateFailed错误
-// - 工单创建失败: 释放配额并返回相应错误（TODO: 待实现）
+// - 工单创建失败: 释放配额并返回相应错误
 //
 // 参数:
 //   - ctx: 上下文
@@ -2451,13 +2467,68 @@ func (b *modelRevisionBusiness) handleManualUploadMethodForRevision(
 	}
 
 	// 对接工单系统，创建工单
-	// TODO: 实现手动复制方法的处理逻辑
-	// 3.1. 创建工单
-	// 3.2. 设置工单状态
-	// 3.3. 记录工单信息到数据库
+	if b.ticketClient == nil {
+		// 工单客户端未配置，释放已扣除的配额
+		if releaseErr := b.releaseQuotaForRevision(ctx, revisionID, modelEntity); releaseErr != nil {
+			trace.GetLogger(ctx).
+				Errorf("Failed to release storage quota after ticket client unavailable: %v", releaseErr)
+		}
+		return 0, errors.NewRPCErrorf(
+			codes.ModelRepoRevisionCreateFailed,
+			"ticket client is not configured, cannot create import ticket",
+		)
+	}
 
-	// 如果工单创建失败，需要释放已扣除的配额
-	// TODO: 在工单创建失败时释放配额
+	// 构造工单标题和描述
+	title := fmt.Sprintf("模型导入工单 - %s", modelEntity.Name)
+
+	// 处理UploadModelID，可能为nil
+	uploadModelID := ""
+	if req.Revision.UploadModelID != nil {
+		uploadModelID = *req.Revision.UploadModelID
+	}
+
+	description := fmt.Sprintf("模型ID: %s\n版本ID: %s\n预估大小: %d bytes (%.2f MB)\n上传模型ID: %s",
+		modelID.String(), revisionID.String(), estimatedSize, float64(estimatedSize)/(1024*1024), uploadModelID)
+	comment := "通过手动上传方式创建模型版本"
+
+	// 构造文件路径（使用软链接路径）
+	filePath := fmt.Sprintf("/models/%s/%s", modelID.String(), revisionID.String())
+
+	// 创建模型导入工单
+	ticketID, err := b.ticketClient.CreateModelImportTicket(
+		ctx,
+		header,
+		modelID,
+		revisionID,
+		filePath,
+		estimatedSize,
+		title,
+		description,
+		comment,
+	)
+	if err != nil {
+		// 工单创建失败，释放已扣除的配额
+		if releaseErr := b.releaseQuotaForRevision(ctx, revisionID, modelEntity); releaseErr != nil {
+			trace.GetLogger(ctx).Errorf("Failed to release storage quota after ticket creation failure: %v", releaseErr)
+		}
+		return 0, errors.NewRPCErrorf(
+			codes.ModelRepoRevisionCreateFailed,
+			"failed to create model import ticket: %v",
+			err,
+		)
+	}
+
+	trace.GetLogger(ctx).Infof("Model import ticket created successfully: ticketID=%s, modelID=%s, revisionID=%s",
+		ticketID, modelID.String(), revisionID.String())
+
+	// TODO: 工单创建成功后，需要将 ticketID 返回给调用者
+	// 当前 handleManualUploadMethodForRevision 只返回 actualSize，无法传递 ticketID
+	// 需要修改方法签名或返回值结构，使调用者能够获取工单ID并在响应中返回
+	// 建议方案：
+	// 1. 修改 handleImportMethodForRevision 的返回值，添加 ticketID 字段
+	// 2. 或者在 createModelRevision 中直接调用 ticketClient 获取 ticketID（不推荐，会重复调用）
+	// 3. 或者将 ticketID 存储到 revisionEntity 的 ExtraInfo 中，后续从数据库读取（不推荐，增加复杂度）
 
 	return estimatedSize, nil
 }

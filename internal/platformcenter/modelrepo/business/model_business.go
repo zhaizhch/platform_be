@@ -193,6 +193,10 @@ func (b *modelBusiness) CreateModel(
 		}
 
 		// 3.3: 构造响应
+		// TODO: 当使用工单方式（ManualUpload）创建模型时，需要返回工单ID
+		// 创建模型时也会创建第一个版本，如果使用ManualUpload方式，同样会创建工单
+		// 需要在 api.CreateModelResponse 中添加 TicketID *string 字段（可选，仅ManualUpload时返回）
+		// 对应的 proto CreateModelResponse 也需要添加 optional string ticket_id 字段
 		response = &api.CreateModelResponse{
 			ModelID:    createdModelEntity.ID.String(),
 			RevisionID: createdRevisionEntity.ID.String(),
