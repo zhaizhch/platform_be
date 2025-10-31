@@ -128,10 +128,6 @@ func CheckHeaderAndListPermissions(
 	jobType api2.JobType,
 ) (*api.HeaderAndPermissionCheckResult, error) {
 	// 1. 校验并解析请求对象，获得项目ID
-	if err := types.ValidateHeader(header, true, true, false, true); err != nil {
-		return nil, err
-	}
-
 	userID, _, _, traceID := types.GetHeaderInfo(header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)

@@ -81,10 +81,6 @@ func CheckHeaderAndManagementPermissions(
 	header *pbcommon.Header,
 ) (*api.HeaderAndPermissionCheckResult, error) {
 	// 1. 校验并解析请求对象，获得项目ID
-	if err := types.ValidateHeader(header, true, true, false, true); err != nil {
-		return nil, err
-	}
-
 	userID, _, _, traceID := types.GetHeaderInfo(header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
@@ -124,7 +120,7 @@ func CheckHeaderAndListPermissions(
 	jobType string,
 ) (*api.HeaderAndPermissionCheckResult, error) {
 	// 1. 校验并解析请求对象，获得项目ID
-	if err := types.ValidateHeader(header, true, true, false, true); err != nil {
+	if err := types.ValidateHeader(header, true, true, false, false); err != nil {
 		return nil, err
 	}
 
