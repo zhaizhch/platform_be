@@ -67,7 +67,7 @@ func (c *IAMClient) CanCreateImageInProject(
 				ID:   projectID,
 			},
 			PermissionIDs: []int64{
-				int64(api.PermissionViewProjectMeta),
+				api.PermissionIDMap[api.PermissionViewProjectMeta],
 			},
 		},
 	}
@@ -111,7 +111,7 @@ func (c *IAMClient) CanCreateImageInOrganization(
 				ID:   orgID,
 			},
 			PermissionIDs: []int64{
-				int64(api.PermissionViewOrganizationMeta),
+				api.PermissionIDMap[api.PermissionViewOrganizationMeta],
 			},
 		},
 	}
@@ -213,7 +213,7 @@ func (c *IAMClient) CanShareImage(
 				ID:   targetID,
 			},
 			PermissionIDs: []int64{
-				int64(api.PermissionCreateSharedImage),
+				api.PermissionIDMap[api.PermissionCreateSharedImage],
 			},
 		},
 	}
@@ -258,7 +258,7 @@ func (c *IAMClient) CanDeleteSharedImage(
 				ID:   ownerID,
 			},
 			PermissionIDs: []int64{
-				int64(api.PermissionDeleteSharedImage),
+				api.PermissionIDMap[api.PermissionDeleteSharedImage],
 			},
 		},
 	}
@@ -303,7 +303,7 @@ func (c *IAMClient) CanDeleteUserImage(
 				ID:   ownerID,
 			},
 			PermissionIDs: []int64{
-				int64(api.PermissionDeleteUserImage),
+				api.PermissionIDMap[api.PermissionDeleteUserImage],
 			},
 		},
 	}
@@ -348,7 +348,7 @@ func (c *IAMClient) CanModifySharedImageMeta(
 				ID:   ownerID,
 			},
 			PermissionIDs: []int64{
-				int64(api.PermissionModifySharedImageMeta),
+				api.PermissionIDMap[api.PermissionModifySharedImageMeta],
 			},
 		},
 	}
@@ -392,7 +392,7 @@ func (c *IAMClient) CanViewUserImage(
 				ID:   projectID,
 			},
 			PermissionIDs: []int64{
-				int64(api.PermissionViewUserImage),
+				api.PermissionIDMap[api.PermissionViewUserImage],
 			},
 		},
 	}
@@ -438,7 +438,7 @@ func (c *IAMClient) CanViewSharedImage(
 				ID:   ownerID,
 			},
 			PermissionIDs: []int64{
-				int64(api.PermissionViewSharedImage),
+				api.PermissionIDMap[api.PermissionViewSharedImage],
 			},
 		},
 	}
