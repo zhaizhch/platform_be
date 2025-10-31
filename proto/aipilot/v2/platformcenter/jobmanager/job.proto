@@ -163,7 +163,7 @@ enum JobOperationType {
 // 阶段可以理解为一个简化的状态，因为任务操作的状态机是线性的，所以称为阶段
 enum JobOperationPhase {
   // 未知
-  OP_UNKNWON = 0;
+  OP_UNKNOWN = 0;
   // 已收到，初始态
   OP_RECEIVED = 1;
   // 已执行成功
