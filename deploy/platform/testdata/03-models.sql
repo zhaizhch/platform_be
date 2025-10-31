@@ -253,7 +253,8 @@ INSERT INTO model_revision_jobs (
 ('4a21d53d-f2b4-40f1-9357-e36c4c1e4d9d'::UUID,1006,'COMPLETED','cfeda258-1bf2-4481-b741-ea35143c94c0'::UUID,'pvc://model-storage:/models/qwen2.5_7b_instruct_proja_org2/v1.0.0','DOWNLOAD','HUGGINGFACE_MIRROR','qwen2.5','pvc://model-storage:/models/qwen2.5_7b_instruct_proja_org2/v1.0.0','2025-09-19T03:10:06+00:00'::TIMESTAMP WITH TIME ZONE,'2025-09-19T05:10:06+00:00'::TIMESTAMP WITH TIME ZONE,NULL),
 ('3ad93d72-c642-4131-b578-49ec0db33709'::UUID,1007,'COMPLETED','705a49f3-c7be-46bf-bb83-19d0ca9c2e7d'::UUID,'pvc://model-storage:/models/distilbert_projb_org2/v1.0.0','DOWNLOAD','HUGGINGFACE_MIRROR','distilbert','pvc://model-storage:/models/distilbert_projb_org2/v1.0.0','2025-09-19T03:10:06+00:00'::TIMESTAMP WITH TIME ZONE,'2025-09-19T05:10:06+00:00'::TIMESTAMP WITH TIME ZONE,NULL),
 
--- 新增测试数据：使用ModelScope
+
+-- 新增测试数据：均使用ModelScope
 -- 平台模型任务
 ('f47ac10b-58cc-4372-a567-0e02b2c3d403'::UUID,20000,'COMPLETED','f47ac10b-58cc-4372-a567-0e02b2c3d401'::UUID,'pvc://model-storage:/models/qwen_Qwen2.5-14B-Instruct/v1.0.0','COPY','MODELSCOPE','qwen/Qwen2.5-14B-Instruct',NULL,'2025-10-01T10:00:00+00:00'::TIMESTAMP WITH TIME ZONE,'2025-10-01T12:00:00+00:00'::TIMESTAMP WITH TIME ZONE,NULL),
 ('e175d1f2-3d4e-4c5b-8a79-101112131403'::UUID,20001,'COMPLETED','e175d1f2-3d4e-4c5b-8a79-101112131401'::UUID,'pvc://model-storage:/models/ZhipuAI_chatglm3-32b/v1.0.0','COPY','MODELSCOPE','ZhipuAI/chatglm3-32b',NULL,'2025-10-02T10:00:00+00:00'::TIMESTAMP WITH TIME ZONE,'2025-10-02T14:00:00+00:00'::TIMESTAMP WITH TIME ZONE,NULL),
