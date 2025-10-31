@@ -166,5 +166,4 @@ BEGIN
 		('2f31c814-7041-4565-9d57-248fb02a1a06', 'system.framework.PyTorch', '2.4.0'),
 		('2f31c814-7041-4565-9d57-248fb02a1a06', 'resource.accelerator', 'Gaudi2');
 
-END;
-$$;
+END $$;

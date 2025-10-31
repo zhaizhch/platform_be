@@ -252,16 +252,19 @@ class PgsqlDatabase(instance.Instance, instance.Resetable):
 
         # prepare test data
         if self._test_data_dir is not None:
-            self._execute_sql_files(self._test_data_dir)
+            self._execute_sql_files(self._test_data_dir, order_by_name=True)
 
         # dump client yaml
         if self._client_yaml_meta is not None:
             client_yaml = yaml_file.YamlFile(self._client_yaml_meta, ctx.cwd)
             client_yaml.make()
 
-    def _execute_sql_files(self, folder, max_retries=10):
+    def _execute_sql_files(self, folder, max_retries=10, order_by_name=False):
         """ load schema files in folder """
         sql_files = folder.glob("[!.]*.sql")
+
+        if order_by_name:
+            sql_files = sorted(sql_files, key=lambda x: x.name)
 
         cnx = self.new_connection()
 

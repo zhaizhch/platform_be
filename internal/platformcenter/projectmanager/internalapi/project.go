@@ -2,6 +2,7 @@
 package internalapi
 
 import (
+	"context"
 	"errors"
 	"fmt"
 
@@ -657,5 +658,36 @@ func GetFullOrgUnitTree(db *gorm.DB) ([]*OrgUnitInTree, error) {
 	}
 
 	result := ConvertToOrgUnitInTree([]*api.Project{}, organizations, []*api.Queue{}, true)
+	return result, nil
+}
+
+// GetProjectIDsByOrganization 获取组织下的所有项目ID
+// 参数:
+//   - ctx context.Context: 上下文
+//   - db *gorm.DB: 数据库连接
+//   - orgID types.UUID: 组织ID
+//
+// 返回值:
+//   - map[types.UUID]struct{}: 项目ID映射，用于判断项目是否存在
+//   - error: 错误信息
+func GetProjectIDsByOrganization(ctx context.Context, db *gorm.DB, orgID types.UUID) (map[types.UUID]struct{}, error) {
+	var projectIDs []types.UUID
+
+	// 查询组织下的所有项目
+	err := db.WithContext(ctx).
+		Table("projects").
+		Select("id").
+		Where("organization_id = ?", orgID).
+		Pluck("id", &projectIDs).Error
+	if err != nil {
+		return nil, fmt.Errorf("failed to get projects in organization %s: %w", orgID.String(), err)
+	}
+
+	// 转换为map格式，用于快速查找
+	result := make(map[types.UUID]struct{}, len(projectIDs))
+	for _, id := range projectIDs {
+		result[id] = struct{}{}
+	}
+
 	return result, nil
 }

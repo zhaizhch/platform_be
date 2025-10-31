@@ -6,6 +6,7 @@ import (
 	"maps"
 
 	commonapi "gitlab.bjuci.io/platform-be/internal/api"
+	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/infra/client"
@@ -241,4 +242,21 @@ func getVisibleOrgAndProjects(
 	}
 
 	return entityNames, nil
+}
+
+// fetchUserNames 批量获取用户名称
+func fetchUserNames(ctx context.Context,
+	client client.ExternalClient,
+	userIDList []int64,
+) (map[int64]string, error) {
+	if len(userIDList) == 0 {
+		return make(map[int64]string), nil
+	}
+
+	userNames, err := client.GetNamesByUserIDs(ctx, userIDList)
+	if err != nil {
+		trace.GetLogger(ctx).Errorw("failed to get user names", "error", err)
+		return nil, api.NewErrInternal(err)
+	}
+	return userNames, nil
 }
