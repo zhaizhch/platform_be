@@ -251,10 +251,16 @@ func (s *ModelRepoService) CreateModel(
 
 	// 第五步：响应转换
 	// 将业务层响应转换为 gRPC protobuf 响应格式
-	return &pb.CreateModelResponse{
-		ModelId:    resp.ModelID,    // 新创建的模型唯一标识符
-		RevisionId: resp.RevisionID, // 新创建的版本唯一标识符
-	}, nil
+	pbResp := &pb.CreateModelResponse{
+		ModelId:    resp.ModelID,
+		RevisionId: resp.RevisionID,
+	}
+	// 如果包含工单ID，设置工单ID字段
+	if resp.TicketID != nil {
+		pbResp.TicketId = resp.TicketID
+	}
+
+	return pbResp, nil
 }
 
 // BatchDeleteModels 批量删除模型

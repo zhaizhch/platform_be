@@ -4703,9 +4703,10 @@ class TestModelRepo:
             print("\n=== Step 2: Verify Create Model Response ===")
             assert status in [200, 201], f"Expected 200 or 201, got {status}. Response: {body}"
 
-            # 获取模型ID和版本ID
+            # 获取模型ID、版本ID和工单ID
             model_id_1 = getattr(body, "model_id", None)
             revision_id_1 = getattr(body, "revision_id", None)
+            ticket_id_1 = getattr(body, "ticket_id", None)
             
             # 验证 model_id 必须存在
             assert model_id_1 is not None, "Model ID should not be None"
@@ -4714,18 +4715,25 @@ class TestModelRepo:
             # 对于 MANUAL_UPLOAD 方式，revision_id 必须第一时间返回
             assert revision_id_1 is not None, "Revision ID should be returned immediately for MANUAL_UPLOAD method. Response: {}".format(body)
             print(f"✓ Created Revision ID: {revision_id_1}")
+            
+            # 对于 MANUAL_UPLOAD 方式，ticket_id 必须返回
+            assert ticket_id_1 is not None, "Ticket ID should be returned for MANUAL_UPLOAD method. Response: {}".format(body)
+            assert ticket_id_1 != "", "Ticket ID should not be empty for MANUAL_UPLOAD method"
+            print(f"✓ Created Ticket ID: {ticket_id_1}")
 
             # 步骤3: 验证创建 revision 时调用工单接口成功
             print("\n=== Step 3: Verify Ticket Creation Call for Create Model ===")
-            # 说明：创建模型成功并返回 revision_id，说明整个流程都成功，包括：
+            # 说明：创建模型成功并返回 revision_id 和 ticket_id，说明整个流程都成功，包括：
             # 1. 模型创建成功
             # 2. Revision 创建成功
-            # 3. 在 revision 创建过程中调用工单创建接口成功（如果失败，整个请求会失败）
-            if status in [200, 201] and revision_id_1 is not None:
-                print("✓ Create model succeeded with revision_id, which means ticket creation call succeeded")
-                print("  (If ticket creation failed, the entire request would have failed)")
+            # 3. 在 revision 创建过程中调用工单创建接口成功并返回工单ID
+            if status in [200, 201] and revision_id_1 is not None and ticket_id_1 is not None:
+                print("✓ Create model succeeded with revision_id and ticket_id, which means ticket creation succeeded")
+                print(f"  Model ID: {model_id_1}")
+                print(f"  Revision ID: {revision_id_1}")
+                print(f"  Ticket ID: {ticket_id_1}")
             else:
-                assert False, f"Unexpected state: status={status}, revision_id={revision_id_1}"
+                assert False, f"Unexpected state: status={status}, revision_id={revision_id_1}, ticket_id={ticket_id_1}"
 
             print("\n✓ Test Scenario 1 passed!")
 
@@ -4766,27 +4774,37 @@ class TestModelRepo:
             print("\n=== Step 3: Verify Create Revision Response ===")
             assert status in [200, 201], f"Expected 200 or 201, got {status}. Response: {body}"
 
-            # 获取版本ID
+            # 获取版本ID和工单ID
             revision_id_2 = None
+            ticket_id_2 = None
             if hasattr(body, 'revision_id'):
                 revision_id_2 = body.revision_id
             elif hasattr(body, 'revision') and hasattr(body.revision, 'id'):
                 revision_id_2 = body.revision.id
             
+            if hasattr(body, 'ticket_id'):
+                ticket_id_2 = body.ticket_id
+            
             # 对于 MANUAL_UPLOAD 方式，revision_id 必须第一时间返回
             assert revision_id_2 is not None, "Revision ID should be returned immediately for MANUAL_UPLOAD method. Response: {}".format(body)
             print(f"✓ Created Revision ID: {revision_id_2}")
+            
+            # 对于 MANUAL_UPLOAD 方式，ticket_id 必须返回
+            assert ticket_id_2 is not None, "Ticket ID should be returned for MANUAL_UPLOAD method. Response: {}".format(body)
+            assert ticket_id_2 != "", "Ticket ID should not be empty for MANUAL_UPLOAD method"
+            print(f"✓ Created Ticket ID: {ticket_id_2}")
 
             # 步骤4: 验证创建 revision 时调用工单接口成功
             print("\n=== Step 4: Verify Ticket Creation Call for Create Revision ===")
-            # 说明：创建 revision 成功并返回 revision_id，说明整个流程都成功，包括：
+            # 说明：创建 revision 成功并返回 revision_id 和 ticket_id，说明整个流程都成功，包括：
             # 1. Revision 创建成功
-            # 2. 在 revision 创建过程中调用工单创建接口成功（如果失败，整个请求会失败）
-            if status in [200, 201] and revision_id_2 is not None:
-                print("✓ Create revision succeeded with revision_id, which means ticket creation call succeeded")
-                print("  (If ticket creation failed, the entire request would have failed)")
+            # 2. 在 revision 创建过程中调用工单创建接口成功并返回工单ID
+            if status in [200, 201] and revision_id_2 is not None and ticket_id_2 is not None:
+                print("✓ Create revision succeeded with revision_id and ticket_id, which means ticket creation succeeded")
+                print(f"  Revision ID: {revision_id_2}")
+                print(f"  Ticket ID: {ticket_id_2}")
             else:
-                assert False, f"Unexpected state: status={status}, revision_id={revision_id_2}"
+                assert False, f"Unexpected state: status={status}, revision_id={revision_id_2}, ticket_id={ticket_id_2}"
 
             print("\n✓ Test Scenario 2 passed!")
             print("\n✓ All ticket creation verification tests passed!")
@@ -4798,13 +4816,13 @@ class TestModelRepo:
             raise
 
     @pytest.mark.smoke
-    def test_manual_upload_model_creates_ticket_multiple_scenarios(self, ctx, platform_auth_headers):
-        """测试不同大小的模型能否通过配额验证
+    def test_manual_upload_quota_validation(self, ctx, platform_auth_headers):
+        """测试手动上传模型时的配额验证
         
         重点验证：
-        1. 不同大小的模型（小、中、大）能否通过配额验证
-        2. 配额验证通过后，能否成功创建模型和工单
-        3. 创建成功说明配额验证通过（如果配额不足，创建会失败）
+        1. 正常大小的模型（512MB、1GB）可以通过配额验证并创建成功
+        2. 超大模型（1TB）无法通过配额验证，创建失败
+        3. 配额验证通过后，能否成功创建模型、版本和工单
         """
         try:
             print("Starting quota validation test for different model sizes...")
@@ -4830,20 +4848,20 @@ class TestModelRepo:
             )
             full_header = {**basic_auth_header, **request_header}
 
-            # ========== 场景1: 小文件模型（512MB） ==========
+            # ========== 场景1: 512MB模型 - 应该通过配额验证 ==========
             print("\n" + "="*60)
-            print("Scenario 1: Small File Model (512MB) - Quota Validation Test")
+            print("Scenario 1: 512MB Model - Should Pass Quota Validation")
             print("="*60)
             
-            small_size = 512 * 1024 * 1024  # 512MB
-            small_model_request = {
+            size_512mb = 512 * 1024 * 1024  # 512MB
+            model_request_512mb = {
                 "model_info": {
-                    "name": "test-quota-small-model",
+                    "name": "test-quota-512mb-model",
                     "type": "LLM",
                     "usage": "USAGE_CHAT",
                     "language": "CN_EN",
                     "frameworks": ["pytorch"],
-                    "description": "小文件模型（配额测试）",
+                    "description": "512MB模型（配额验证测试）",
                     "specs": {
                         "max_context_length": 2048,
                         "model_family": "DEEPSEEK"
@@ -4851,46 +4869,43 @@ class TestModelRepo:
                 },
                 "revision_info": {
                     "name": "v1.0",
-                    "description": "小文件版本（512MB）",
+                    "description": "512MB版本",
                     "import_method": "MANUAL_UPLOAD",
-                    "upload_estimated_size": small_size,
-                    "upload_model_id": "test-org/small-model"
+                    "upload_estimated_size": size_512mb,
+                    "upload_model_id": "test-org/model-512mb"
                 }
             }
 
-            print(f"Attempting to create model with size: {small_size} bytes ({small_size / (1024*1024)} MB)")
-            status, _, body = client.post("/api/v2/models", body=small_model_request, headers=full_header)
+            print(f"Attempting to create model with size: {size_512mb} bytes ({size_512mb / (1024*1024)} MB)")
+            status, _, body = client.post("/api/v2/models", body=model_request_512mb, headers=full_header)
             
-            # 验证配额验证结果：如果创建成功，说明配额验证通过
-            if status in [200, 201]:
-                model_id = getattr(body, "model_id", None)
-                revision_id = getattr(body, "revision_id", None)
-                assert model_id is not None, "Model ID should not be None"
-                assert revision_id is not None, "Revision ID should not be None"
-                print(f"✓ Scenario 1 PASSED: Quota validation passed for {small_size / (1024*1024)} MB")
-                print(f"  Created Model ID: {model_id}")
-                print(f"  Created Revision ID: {revision_id}")
-            else:
-                # 如果失败，可能是配额不足
-                print(f"✗ Scenario 1 FAILED: Status={status}, Response={body}")
-                print(f"  This might indicate insufficient quota for {small_size / (1024*1024)} MB")
-                # 不强制断言，因为可能确实是配额不足
-                print(f"  Note: Failure may be due to quota limitations")
+            # 验证：512MB应该通过配额验证，创建成功
+            assert status in [200, 201], f"512MB model should pass quota validation. Status: {status}, Response: {body}"
+            model_id = getattr(body, "model_id", None)
+            revision_id = getattr(body, "revision_id", None)
+            ticket_id = getattr(body, "ticket_id", None)
+            assert model_id is not None, "Model ID should not be None"
+            assert revision_id is not None, "Revision ID should not be None"
+            assert ticket_id is not None and ticket_id != "", "Ticket ID should be returned for MANUAL_UPLOAD method"
+            print(f"✓ Scenario 1 PASSED: 512MB model passed quota validation")
+            print(f"  Created Model ID: {model_id}")
+            print(f"  Created Revision ID: {revision_id}")
+            print(f"  Created Ticket ID: {ticket_id}")
 
-            # ========== 场景2: 中等大小文件模型（1GB） ==========
+            # ========== 场景2: 1GB模型 - 应该通过配额验证 ==========
             print("\n" + "="*60)
-            print("Scenario 2: Medium File Model (1GB) - Quota Validation Test")
+            print("Scenario 2: 1GB Model - Should Pass Quota Validation")
             print("="*60)
             
-            medium_size = 1024 * 1024 * 1024  # 1GB
-            medium_model_request = {
+            size_1gb = 1024 * 1024 * 1024  # 1GB
+            model_request_1gb = {
                 "model_info": {
-                    "name": "test-quota-medium-model",
+                    "name": "test-quota-1gb-model",
                     "type": "LLM",
                     "usage": "USAGE_CHAT",
                     "language": "CN_EN",
                     "frameworks": ["pytorch"],
-                    "description": "中等文件模型（配额测试）",
+                    "description": "1GB模型（配额验证测试）",
                     "specs": {
                         "max_context_length": 4096,
                         "model_family": "DEEPSEEK"
@@ -4898,44 +4913,43 @@ class TestModelRepo:
                 },
                 "revision_info": {
                     "name": "v1.0",
-                    "description": "中等文件版本（1GB）",
+                    "description": "1GB版本",
                     "import_method": "MANUAL_UPLOAD",
-                    "upload_estimated_size": medium_size,
-                    "upload_model_id": "test-org/medium-model"
+                    "upload_estimated_size": size_1gb,
+                    "upload_model_id": "test-org/model-1gb"
                 }
             }
 
-            print(f"Attempting to create model with size: {medium_size} bytes ({medium_size / (1024*1024)} MB)")
-            status, _, body = client.post("/api/v2/models", body=medium_model_request, headers=full_header)
+            print(f"Attempting to create model with size: {size_1gb} bytes ({size_1gb / (1024*1024)} MB)")
+            status, _, body = client.post("/api/v2/models", body=model_request_1gb, headers=full_header)
             
-            # 验证配额验证结果
-            if status in [200, 201]:
-                model_id = getattr(body, "model_id", None)
-                revision_id = getattr(body, "revision_id", None)
-                assert model_id is not None, "Model ID should not be None"
-                assert revision_id is not None, "Revision ID should not be None"
-                print(f"✓ Scenario 2 PASSED: Quota validation passed for {medium_size / (1024*1024)} MB")
-                print(f"  Created Model ID: {model_id}")
-                print(f"  Created Revision ID: {revision_id}")
-            else:
-                print(f"✗ Scenario 2 FAILED: Status={status}, Response={body}")
-                print(f"  This might indicate insufficient quota for {medium_size / (1024*1024)} MB")
-                print(f"  Note: Failure may be due to quota limitations")
+            # 验证：1GB应该通过配额验证，创建成功
+            assert status in [200, 201], f"1GB model should pass quota validation. Status: {status}, Response: {body}"
+            model_id = getattr(body, "model_id", None)
+            revision_id = getattr(body, "revision_id", None)
+            ticket_id = getattr(body, "ticket_id", None)
+            assert model_id is not None, "Model ID should not be None"
+            assert revision_id is not None, "Revision ID should not be None"
+            assert ticket_id is not None and ticket_id != "", "Ticket ID should be returned for MANUAL_UPLOAD method"
+            print(f"✓ Scenario 2 PASSED: 1GB model passed quota validation")
+            print(f"  Created Model ID: {model_id}")
+            print(f"  Created Revision ID: {revision_id}")
+            print(f"  Created Ticket ID: {ticket_id}")
 
-            # ========== 场景3: 大文件模型（2GB） ==========
+            # ========== 场景3: 1TB模型 - 应该被配额验证拒绝 ==========
             print("\n" + "="*60)
-            print("Scenario 3: Large File Model (2GB) - Quota Validation Test")
+            print("Scenario 3: 1TB Model - Should Fail Quota Validation")
             print("="*60)
             
-            large_size = 2 * 1024 * 1024 * 1024  # 2GB
-            large_model_request = {
+            size_1tb = 1024 * 1024 * 1024 * 1024  # 1TB
+            model_request_1tb = {
                 "model_info": {
-                    "name": "test-quota-large-model",
+                    "name": "test-quota-1tb-model",
                     "type": "LLM",
                     "usage": "USAGE_CHAT",
                     "language": "CN_EN",
                     "frameworks": ["pytorch"],
-                    "description": "大文件模型（配额测试）",
+                    "description": "1TB模型（配额验证测试）",
                     "specs": {
                         "max_context_length": 8192,
                         "model_family": "DEEPSEEK"
@@ -4943,85 +4957,31 @@ class TestModelRepo:
                 },
                 "revision_info": {
                     "name": "v1.0",
-                    "description": "大文件版本（2GB）",
+                    "description": "1TB版本",
                     "import_method": "MANUAL_UPLOAD",
-                    "upload_estimated_size": large_size,
-                    "upload_model_id": "test-org/large-model"
+                    "upload_estimated_size": size_1tb,
+                    "upload_model_id": "test-org/model-1tb"
                 }
             }
 
-            print(f"Attempting to create model with size: {large_size} bytes ({large_size / (1024*1024)} MB)")
-            status, _, body = client.post("/api/v2/models", body=large_model_request, headers=full_header)
+            print(f"Attempting to create model with size: {size_1tb} bytes ({size_1tb / (1024*1024*1024)} GB)")
+            status, _, body = client.post("/api/v2/models", body=model_request_1tb, headers=full_header)
             
-            # 验证配额验证结果
-            if status in [200, 201]:
-                model_id = getattr(body, "model_id", None)
-                revision_id = getattr(body, "revision_id", None)
-                assert model_id is not None, "Model ID should not be None"
-                assert revision_id is not None, "Revision ID should not be None"
-                print(f"✓ Scenario 3 PASSED: Quota validation passed for {large_size / (1024*1024)} MB")
-                print(f"  Created Model ID: {model_id}")
-                print(f"  Created Revision ID: {revision_id}")
-            else:
-                print(f"✗ Scenario 3 FAILED: Status={status}, Response={body}")
-                print(f"  This might indicate insufficient quota for {large_size / (1024*1024)} MB")
-                print(f"  Note: Failure may be due to quota limitations")
-
-            # ========== 场景4: 超大文件模型（5GB） ==========
-            print("\n" + "="*60)
-            print("Scenario 4: Extra Large File Model (5GB) - Quota Validation Test")
-            print("="*60)
-            
-            xlarge_size = 5 * 1024 * 1024 * 1024  # 5GB
-            xlarge_model_request = {
-                "model_info": {
-                    "name": "test-quota-xlarge-model",
-                    "type": "LLM",
-                    "usage": "USAGE_CHAT",
-                    "language": "CN_EN",
-                    "frameworks": ["pytorch"],
-                    "description": "超大文件模型（配额测试）",
-                    "specs": {
-                        "max_context_length": 16384,
-                        "model_family": "DEEPSEEK"
-                    }
-                },
-                "revision_info": {
-                    "name": "v1.0",
-                    "description": "超大文件版本（5GB）",
-                    "import_method": "MANUAL_UPLOAD",
-                    "upload_estimated_size": xlarge_size,
-                    "upload_model_id": "test-org/xlarge-model"
-                }
-            }
-
-            print(f"Attempting to create model with size: {xlarge_size} bytes ({xlarge_size / (1024*1024)} MB)")
-            status, _, body = client.post("/api/v2/models", body=xlarge_model_request, headers=full_header)
-            
-            # 验证配额验证结果
-            if status in [200, 201]:
-                model_id = getattr(body, "model_id", None)
-                revision_id = getattr(body, "revision_id", None)
-                assert model_id is not None, "Model ID should not be None"
-                assert revision_id is not None, "Revision ID should not be None"
-                print(f"✓ Scenario 4 PASSED: Quota validation passed for {xlarge_size / (1024*1024)} MB")
-                print(f"  Created Model ID: {model_id}")
-                print(f"  Created Revision ID: {revision_id}")
-            else:
-                print(f"✗ Scenario 4 FAILED: Status={status}, Response={body}")
-                print(f"  This might indicate insufficient quota for {xlarge_size / (1024*1024)} MB")
-                print(f"  Note: Failure may be due to quota limitations")
+            # 验证：1TB应该被配额验证拒绝，创建失败
+            assert status not in [200, 201], f"1TB model should fail quota validation. Status: {status}, Response: {body}"
+            print(f"✓ Scenario 3 PASSED: 1TB model was correctly rejected by quota validation")
+            print(f"  Expected failure due to quota limitations - Status: {status}")
 
             print("\n" + "="*60)
             print("Summary: Quota Validation Test Results")
             print("="*60)
-            print("Note: Success indicates quota validation passed.")
-            print("      Failure may indicate insufficient quota or other errors.")
-            print("      Each scenario tests whether the specified size can pass quota validation.")
+            print("✓ 512MB model: PASSED quota validation")
+            print("✓ 1GB model: PASSED quota validation")
+            print("✓ 1TB model: CORRECTLY REJECTED by quota validation")
             print("="*60)
 
         except Exception as e:
-            print(f"Error in test_manual_upload_model_creates_ticket_multiple_scenarios: {e}")
+            print(f"Error in test_manual_upload_quota_validation: {e}")
             import traceback
             traceback.print_exc()
             raise

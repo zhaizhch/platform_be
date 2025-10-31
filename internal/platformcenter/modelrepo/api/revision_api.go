@@ -12,10 +12,15 @@ type CreateModelRevisionRequest struct {
 }
 
 // CreateModelRevisionResponse 创建模型版本响应
-// TODO: 当使用工单方式（ManualUpload）创建版本时，需要添加工单ID字段
-// 建议添加：TicketID *string `json:"ticket_id,omitempty"` 字段（可选，仅ManualUpload时返回）
+// 返回新创建的版本标识符
+//
+// 用途:
+// - 客户端可以使用返回的ID进行后续操作
+// - RevisionID用于版本级别的操作（查看版本详情、下载模型文件等）
+// - TicketID用于工单操作（可选，仅ManualUpload方式时返回）
 type CreateModelRevisionResponse struct {
-	RevisionID string `json:"revision_id"`
+	RevisionID string  `json:"revision_id"`         // 版本唯一标识符
+	TicketID   *string `json:"ticket_id,omitempty"` // 工单ID（可选，仅ManualUpload方式时返回）
 }
 
 // ListModelRevisionsRequest 查询模型版本列表请求
