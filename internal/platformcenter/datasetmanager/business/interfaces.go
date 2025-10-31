@@ -6,6 +6,7 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/workerclient"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
 )
@@ -24,6 +25,7 @@ type DatasetManager interface {
 		header *pbcommon.Header,
 		dataset *api.Dataset,
 		version *api.DatasetVersion,
+		comment string,
 	) (*DatasetCreationResult, error)
 
 	// ListDatasets 列出数据集
@@ -43,7 +45,12 @@ type DatasetManager interface {
 	) (*[]BriefDatasetListItem, int64, error)
 
 	// GetDataset 获取数据集详情
-	GetDataset(ctx context.Context, datasetID types.UUID, includeVersions bool) (*DatasetDetailResult, error)
+	GetDataset(
+		ctx context.Context,
+		header *pbcommon.Header,
+		datasetID types.UUID,
+		includeVersions bool,
+	) (*DatasetDetailResult, error)
 
 	// UpdateDataset 更新数据集
 	UpdateDataset(
@@ -54,13 +61,17 @@ type DatasetManager interface {
 	) error
 
 	// DeleteDataset 删除数据集
-	DeleteDataset(ctx context.Context, datasetID types.UUID, force bool) error
+	DeleteDataset(ctx context.Context, header *pbcommon.Header, datasetID types.UUID, force bool) error
 
 	// DeleteDatasetCallback 删除数据集回调处理
 	DeleteDatasetCallback(ctx context.Context, datasetID types.UUID, versionID types.UUID) error
 
 	// CountDatasets 统计数据集
-	CountDatasets(ctx context.Context, params *api.DatasetCountParams) (*api.DatasetCountResult, error)
+	CountDatasets(
+		ctx context.Context,
+		header *pbcommon.Header,
+		params *api.DatasetCountParams,
+	) (*api.DatasetCountResult, error)
 
 	// DeleteScopedDataset 删除指定范围内的数据集
 	DeleteScopedDataset(
@@ -92,11 +103,13 @@ type DatasetVersionManager interface {
 		header *pbcommon.Header,
 		datasetID types.UUID,
 		version *api.DatasetVersion,
+		comment string,
 	) (id *types.UUID, err error)
 
 	// GetVersion 获取版本详情
 	GetVersion(
 		ctx context.Context,
+		header *pbcommon.Header,
 		datasetID types.UUID,
 		versionID types.UUID,
 	) (*api.DatasetVersion, error)
@@ -120,7 +133,12 @@ type DatasetVersionManager interface {
 	) (*api.BatchDeletionResult, error)
 
 	// ListVersions 列出版本
-	ListVersions(ctx context.Context, datasetID types.UUID, paging types.Paging) (*[]DatasetVersionListItem, int, error)
+	ListVersions(
+		ctx context.Context,
+		header *pbcommon.Header,
+		datasetID types.UUID,
+		paging types.Paging,
+	) (*[]DatasetVersionListItem, int, error)
 
 	// ListVersionFiles 列出版本文件
 	ListVersionFiles(
@@ -133,14 +151,22 @@ type DatasetVersionManager interface {
 	) (*[]api.FileInfo, int, error)
 
 	// BatchGetVersions 批量获取版本
-	BatchGetVersions(ctx context.Context, versionIDs []types.UUID) ([]*api.DatasetVersionBasic, error)
+	BatchGetVersions(
+		ctx context.Context,
+		header *pbcommon.Header,
+		versionIDs []types.UUID,
+	) ([]*api.DatasetVersionBasic, error)
 
 	// VersionComplete 版本完成
 	VersionComplete(ctx context.Context, header *pbcommon.Header, datasetID types.UUID, versionID types.UUID) error
 
+	// VersionUpdateStatus 更新版本状态
+	VersionUpdateStatus(ctx context.Context, header *pbcommon.Header, datasetID types.UUID, versionID types.UUID) error
+
 	// DeleteTempFiles 删除临时文件
 	DeleteTempFiles(
 		ctx context.Context,
+		header *pbcommon.Header,
 		datasetID types.UUID,
 		versionID types.UUID,
 		fileNames []string,
@@ -163,7 +189,7 @@ type DatasetVersionManager interface {
 		header *pbcommon.Header,
 		datasetID types.UUID,
 		versionID types.UUID,
-		fileSize int64,
+		fileSize int32,
 	) (bool, error)
 
 	CategorizeVersionsByReferenceCount(
@@ -186,6 +212,52 @@ type DatasetVersionManager interface {
 		header *pbcommon.Header,
 		version *api.DatasetVersion,
 		jobStatus types.State,
+	) error
+
+	// createDataDirectories creates data directory and soft link directory
+	CreateDataDirectories(
+		ctx context.Context,
+		header *pbcommon.Header,
+		datasetID types.UUID,
+	) (createDirResp *workerclient.CreateDirectoryResult, sourceID types.UUID, versionID types.UUID, err error)
+
+	CleanupDirectories(
+		ctx context.Context,
+		header *pbcommon.Header,
+		dataPath string,
+		softLinkPath string,
+	)
+
+	HandleManualCopyQuota(
+		ctx context.Context,
+		header *pbcommon.Header,
+		version *api.DatasetVersion,
+		createdVersionID types.UUID,
+	) error
+
+	HandleManualCopyTicket(
+		ctx context.Context,
+		header *pbcommon.Header,
+		version *api.DatasetVersion,
+		createdVersionID types.UUID,
+		comment string,
+		createDirResp *workerclient.CreateDirectoryResult,
+	) error
+
+	HandleSaveAsQuota(
+		ctx context.Context,
+		header *pbcommon.Header,
+		version *api.DatasetVersion,
+		dirSizeResp *workerclient.DirectorySizeResult,
+	) error
+
+	// completeSaveAsProcess completes the saveas process
+	CompleteSaveAsProcess(
+		ctx context.Context,
+		version *api.DatasetVersion,
+		requestVersion *api.DatasetVersion,
+		createDirResp *workerclient.CreateDirectoryResult,
+		dirSizeResp *workerclient.DirectorySizeResult,
 	) error
 }
 
@@ -227,6 +299,7 @@ type PreprocessJobManager interface {
 		ctx context.Context,
 		header *pbcommon.Header,
 		ids []types.UUID,
+		projectIDs []types.UUID,
 	) (*api.BatchOperationResult, error)
 
 	// BatchDeletePreprocess 批量删除预处理任务

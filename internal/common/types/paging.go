@@ -52,9 +52,13 @@ func NewPagingFromRequest(request *pbcommon.PagingRequest) Paging {
 		paging.PageSize = request.PageSize
 	}
 
-	// Sort和Order字段允许为空字符串，直接赋值
-	paging.Sort = request.Sort
-	paging.Order = request.Order
+	// Only override Sort and Order if they're not empty in the request
+	if request.Sort != "" {
+		paging.Sort = request.Sort
+	}
+	if request.Order != "" {
+		paging.Order = request.Order
+	}
 
 	return paging
 }

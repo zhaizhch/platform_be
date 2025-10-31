@@ -4,20 +4,27 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 
+	platformapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/components"
 	commonerrors "gitlab.bjuci.io/platform-be/internal/common/errors"
+	"gitlab.bjuci.io/platform-be/internal/common/grpcdial"
+	"gitlab.bjuci.io/platform-be/internal/common/interceptor/timeout"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/business"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/infra/iam"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	pbdataset "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/ticketmanager"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"google.golang.org/grpc"
+	"gorm.io/gorm"
 )
 
 // TicketManagerService struct.
@@ -27,15 +34,30 @@ type TicketManagerService struct {
 	pb.UnimplementedTicketManagerServiceServer
 
 	ticketBusiness business.TicketBusiness
+	db             *gorm.DB
+	datasetClient  pbdataset.DatasetManagerServiceClient
 }
 
 // NewTicketManagerService create service for ticket manager
-func NewTicketManagerService(comp components.PlatformComponents) (server.PlatformService, error) {
+func NewTicketManagerService(comp components.PlatformComponents, port int) (server.PlatformService, error) {
 	if comp.GetDB() == nil {
 		return nil, fmt.Errorf("DB instance is nil")
 	}
+	commonEndpoint := "localhost:" + strconv.Itoa(port)
+	db := comp.GetDB()
+	commonConn, err := grpc.NewClient(
+		commonEndpoint,
+		grpcdial.Options(grpcdial.SetOptionParams(timeout.InfinityTimeout))...)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create gRPC client connection: %w", err)
+	}
+	datasetClient := pbdataset.NewDatasetManagerServiceClient(commonConn)
 
-	return &TicketManagerService{ticketBusiness: business.NewTicketBusiness(comp.GetDB())}, nil
+	return &TicketManagerService{
+		ticketBusiness: business.NewTicketBusiness(comp.GetDB(), datasetClient),
+		db:             db,
+		datasetClient:  datasetClient,
+	}, nil
 }
 
 // CollectMetrics just empty for now.
@@ -70,13 +92,13 @@ func (s *TicketManagerService) CreateTicket(
 
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-	logger := trace.GetLogger(ctx)
+	traceLogger := trace.GetLogger(ctx)
 
-	logger.Infof("CreateTicket request received")
+	traceLogger.Infof("CreateTicket request received")
 
 	// Step 2: Validate ticket type - only DATA_IMPORT and MODEL_IMPORT are supported
 	if request.Type != pb.TicketType_DATA_IMPORT && request.Type != pb.TicketType_MODEL_IMPORT {
-		logger.Errorf("Invalid ticket type: %v", request.Type)
+		traceLogger.Errorf("Invalid ticket type: %v", request.Type)
 		return nil, commonerrors.NewRPCErrorf(
 			codes.InvalidArguments,
 			"ticket type %v is not supported, only DATA_IMPORT and MODEL_IMPORT are allowed",
@@ -84,23 +106,42 @@ func (s *TicketManagerService) CreateTicket(
 		)
 	}
 
-	// TODO: 检查project状态，如果是冻结状态，不允许再创建相关的数据/模型导入类型工单
+	// Step 2.5: Check user permissions for project meta view
+	_, projectID, err := types.ExtractOrgAndProjectIDs(request.Header)
+	if err != nil {
+		traceLogger.Errorf("Failed to extract project ID from header: %v", err)
+		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "invalid header: %v", err)
+	}
+
+	if !projectID.IsEmpty() {
+		mgmtMode := false
+		if request.Header.Context != nil {
+			mgmtMode = request.Header.Context.InManagementMode
+		}
+		if err := iam.CheckProjectViewPermission(ctx, s.db, userID, projectID, mgmtMode, true); err != nil {
+			traceLogger.Errorf("Permission check failed for project %s: %v", projectID.String(), err)
+			return nil, commonerrors.NewRPCErrorf(
+				codes.PermissionDenied,
+				"insufficient permissions to create ticket in this project",
+			)
+		}
+	}
 
 	// Step 3: Convert protobuf request to api.Ticket
 	ticket, refTicketID, err := s.convertProtoToTicket(request)
 	if err != nil {
-		logger.Errorf("Failed to convert proto request: %v", err)
+		traceLogger.Errorf("Failed to convert proto request: %v", err)
 		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "invalid request parameters: %v", err)
 	}
 
 	// Step 4: Call business layer to create ticket
 	ticketID, err := s.ticketBusiness.CreateTicket(ctx, ticket, refTicketID, &request.Comment)
 	if err != nil {
-		logger.Errorf("Business layer failed to create ticket: %v", err)
+		traceLogger.Errorf("Business layer failed to create ticket: %v", err)
 		return nil, s.handleBusinessError(err)
 	}
 
-	logger.Infof("Ticket created successfully with ID: %s", ticketID.String())
+	traceLogger.Infof("Ticket created successfully with ID: %s", ticketID.String())
 	return &pbcommon.SuccessResponse{Id: ticketID.String()}, nil
 }
 
@@ -110,28 +151,43 @@ func (s *TicketManagerService) GetTicketByID(
 	request *pb.GetTicketByIdRequest,
 ) (*pb.GetTicketByIdResponse, error) {
 	// Step 1: Validate request headers and extract trace information
-	if err := types.ValidateHeader(request.Header, true, true, false, true); err != nil {
-		return nil, err
-	}
-
-	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	userID, _, projectID, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-	logger := trace.GetLogger(ctx)
+	traceLogger := trace.GetLogger(ctx)
 
 	// Log the incoming request for debugging and auditing
-	logger.Infof("GetTicketById request received: %+v", request.GetTicketId())
+	traceLogger.Infof("GetTicketById request received: %+v", request.GetTicketId())
 
-	// TODO wy: step2: 鉴权
+	// Step 2: Authentication based on management mode
+	// Extract management mode from header
+	mgmtMode := false
+	if request.Header.Context != nil {
+		mgmtMode = request.Header.Context.InManagementMode
+	}
+
+	if mgmtMode {
+		// In management mode, check if user has PermissionProcessTicket
+		if err := iam.CheckTicketProcessPermission(ctx, s.db, userID, mgmtMode, false); err != nil {
+			traceLogger.Errorf("Permission check failed for ticket processing: %v", err)
+			return nil, commonerrors.NewRPCErrorf(codes.PermissionDenied, "insufficient permissions to process tickets")
+		}
+	} else {
+		// In normal mode, check if user has PermissionViewProjectMeta
+		if err := iam.CheckProjectViewPermission(ctx, s.db, userID, projectID, mgmtMode, false); err != nil {
+			traceLogger.Errorf("Permission check failed for project view: %v", err)
+			return nil, commonerrors.NewRPCErrorf(codes.PermissionDenied, "insufficient permissions to view project")
+		}
+	}
 
 	// Step 3: Call business layer to get ticket details
 	ticketID := types.MustParseUUID(request.TicketId)
 	bizTicketDetail, err := s.ticketBusiness.GetTicketByID(ctx, request.Header, ticketID)
 	if err != nil {
-		logger.Errorf("Business layer failed to get ticket: %v", err)
+		traceLogger.Errorf("Business layer failed to get ticket: %v", err)
 		return nil, s.handleBusinessError(err)
 	}
 
-	logger.Infof(
+	traceLogger.Infof(
 		"Successfully retrieved ticket details - ID: %s, LogCount: %d",
 		request.TicketId,
 		len(bizTicketDetail.ActivityLogs),
@@ -140,11 +196,11 @@ func (s *TicketManagerService) GetTicketByID(
 	// Step 4: Convert business objects to protobuf format
 	protoResponse, err := s.convertBizTicketDetailToProto(bizTicketDetail)
 	if err != nil {
-		logger.Errorf("Failed to convert ticket detail to proto: %v", err)
+		traceLogger.Errorf("Failed to convert ticket detail to proto: %v", err)
 		return nil, commonerrors.NewRPCErrorf(codes.UnknownInternalError, "failed to convert ticket detail: %v", err)
 	}
 
-	logger.Infof("GetTicketById completed successfully - ID: %s", request.TicketId)
+	traceLogger.Infof("GetTicketById completed successfully - ID: %s", request.TicketId)
 	return protoResponse, nil
 }
 
@@ -154,15 +210,15 @@ func (s *TicketManagerService) UpdateTicket(
 	request *pb.UpdateTicketRequest,
 ) (*pbcommon.SuccessResponse, error) {
 	// Step 1: Validate request headers
-	if err := types.ValidateHeader(request.Header, true, false, false, false); err != nil {
+	if err := types.ValidateHeader(request.Header, true, true, false, true); err != nil {
 		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "invalid request header: %v", err)
 	}
 
-	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	userID, _, projectID, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-	logger := trace.GetLogger(ctx)
+	traceLogger := trace.GetLogger(ctx)
 
-	logger.Infof(
+	traceLogger.Infof(
 		"UpdateTicket request received for ticket ID: %s, action: %s",
 		request.TicketId,
 		request.Action.String(),
@@ -175,14 +231,28 @@ func (s *TicketManagerService) UpdateTicket(
 	isAdmin := false
 	if request.Header != nil && request.Header.Context != nil {
 		isAdmin = request.Header.Context.InManagementMode
-		logger.Debugf(
+		traceLogger.Infof(
 			"Admin status determined - InManagementMode: %v, isAdmin: %v",
 			request.Header.Context.InManagementMode,
 			isAdmin,
 		)
-		// TODO: wy 权限鉴定 - 如果是admin，调用接口，检查权限
+
 	} else {
-		logger.Debugf("Header or Context is nil, defaulting isAdmin to: %v", isAdmin)
+		traceLogger.Debugf("Header or Context is nil, defaulting isAdmin to: %v", isAdmin)
+	}
+
+	if isAdmin {
+		// In management mode, check if user has PermissionProcessTicket
+		if err := iam.CheckTicketProcessPermission(ctx, s.db, userID, isAdmin, false); err != nil {
+			traceLogger.Errorf("Permission check failed for ticket processing: %v", err)
+			return nil, commonerrors.NewRPCErrorf(codes.PermissionDenied, "insufficient permissions to process tickets")
+		}
+	} else {
+		// In normal mode, check if user has PermissionViewProjectMeta
+		if err := iam.CheckProjectViewPermission(ctx, s.db, userID, projectID, isAdmin, false); err != nil {
+			traceLogger.Errorf("Permission check failed for project view: %v", err)
+			return nil, commonerrors.NewRPCErrorf(codes.PermissionDenied, "insufficient permissions to view project")
+		}
 	}
 
 	// Step 5: Prepare comment
@@ -208,7 +278,7 @@ func (s *TicketManagerService) UpdateTicket(
 	case pb.TicketAction_ACCEPTANCE_FAIL:
 		businessAction = business.TicketActionAcceptanceFail
 	default:
-		logger.Errorf("Invalid action: %v", request.Action)
+		traceLogger.Errorf("Invalid action: %v", request.Action)
 		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "invalid action: %v", request.Action)
 	}
 
@@ -220,13 +290,13 @@ func (s *TicketManagerService) UpdateTicket(
 		Comment:    comment,
 	}
 
-	err := s.ticketBusiness.UpdateTicket(ctx, updateReq)
+	err := s.ticketBusiness.UpdateTicket(ctx, request.Header, updateReq)
 	if err != nil {
-		logger.Errorf("Business layer failed to update ticket: %v", err)
+		traceLogger.Errorf("Business layer failed to update ticket: %v", err)
 		return nil, s.handleBusinessError(err)
 	}
 
-	logger.Infof("UpdateTicket completed successfully for ticket ID: %s", request.TicketId)
+	traceLogger.Infof("UpdateTicket completed successfully for ticket ID: %s", request.TicketId)
 	return &pbcommon.SuccessResponse{Id: request.TicketId}, nil
 }
 
@@ -236,37 +306,47 @@ func (s *TicketManagerService) ListTickets(
 	request *pb.ListTicketsRequest,
 ) (*pb.ListTicketsResponse, error) {
 	// Step 1: Validate request headers and extract trace information
-	if err := types.ValidateHeader(request.Header, true, false, false, false); err != nil {
-		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "invalid request header: %v", err)
+
+	userID, _, projectID, traceID := types.GetHeaderInfo(request.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	traceLogger := trace.GetLogger(ctx)
+
+	mgmtMode := false
+	if request.Header.Context != nil {
+		mgmtMode = request.Header.Context.InManagementMode
 	}
 
-	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
-	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-	logger := trace.GetLogger(ctx)
+	// Declare projectIDs variable to be used later
+	var projectIDs types.UUIDList
+	var err error
 
-	// TODO: 权限鉴定
-
-	// Step 2: Build and validate query parameters
-	params, err := buildTicketsQueryParams(request)
+	// Handle permission checking based on management mode
+	projectIDs, err = s.handlePermissionChecking(ctx, userID, mgmtMode, projectID)
 	if err != nil {
-		logger.Errorf("Failed to build query parameters: %v", err)
 		return nil, err
 	}
 
-	logger.Debugf("request to list tickets: %+v", params)
+	// Step 2: Build and validate query parameters
+	params, err := buildTicketsQueryParams(request, projectIDs)
+	if err != nil {
+		traceLogger.Errorf("Failed to build query parameters: %v", err)
+		return nil, err
+	}
+
+	traceLogger.Debugf("request to list tickets: %+v", params)
 
 	// Step 3: Execute business logic to retrieve tickets
 	ticketList, total, err := s.ticketBusiness.ListTickets(ctx, params)
 	if err != nil {
-		logger.Errorf("Business layer failed to list tickets: %v", err)
+		traceLogger.Errorf("Business layer failed to list tickets: %v", err)
 		return nil, commonerrors.NewRPCErrorf(codes.ListServingTaskFailed, "failed to list tickets: %v", err)
 	}
 
-	logger.Infof("Successfully retrieved %d tickets out of %d total", len(ticketList), total)
+	traceLogger.Infof("Successfully retrieved %d tickets out of %d total", len(ticketList), total)
 
 	// Step 4: Convert business objects to protobuf format
 	protoTickets := convertBizTicketsToProto(ticketList)
-	logger.Debugf("Converted %d business tickets to proto format", len(protoTickets))
+	traceLogger.Debugf("Converted %d business tickets to proto format", len(protoTickets))
 
 	// Step 5: Build response with pagination information
 	response := &pb.ListTicketsResponse{
@@ -278,10 +358,93 @@ func (s *TicketManagerService) ListTickets(
 		},
 	}
 
-	logger.Infof("ListTickets completed successfully - Returned %d tickets, Total: %d, Page: %d",
+	traceLogger.Infof("ListTickets completed successfully - Returned %d tickets, Total: %d, Page: %d",
 		len(protoTickets), total, params.Page)
 
 	return response, nil
+}
+
+// handlePermissionChecking handles permission checking based on management mode
+func (s *TicketManagerService) handlePermissionChecking(
+	ctx context.Context,
+	userID int64,
+	mgmtMode bool,
+	projectID types.UUID,
+) (types.UUIDList, error) {
+	var projectIDs types.UUIDList
+
+	if mgmtMode {
+		return projectIDs, s.handleManagementModePermissions(ctx, userID, mgmtMode)
+	}
+
+	return s.handleUserModePermissions(ctx, userID, mgmtMode, projectID)
+}
+
+// handleManagementModePermissions handles permission checking in management mode
+func (s *TicketManagerService) handleManagementModePermissions(
+	ctx context.Context,
+	userID int64,
+	mgmtMode bool,
+) error {
+	traceLogger := trace.GetLogger(ctx)
+	// In management mode, check if user has PermissionProcessTicket
+	if err := iam.CheckTicketProcessPermission(ctx, s.db, userID, mgmtMode, false); err != nil {
+		traceLogger.Errorf("Permission check failed for ticket processing: %v", err)
+		return commonerrors.NewRPCErrorf(codes.PermissionDenied, "insufficient permissions to process tickets")
+	}
+	return nil
+}
+
+// handleUserModePermissions handles permission checking in user mode
+func (s *TicketManagerService) handleUserModePermissions(
+	ctx context.Context,
+	userID int64,
+	mgmtMode bool,
+	projectID types.UUID,
+) (types.UUIDList, error) {
+	traceLogger := trace.GetLogger(ctx)
+	projectIDs, err := iam.GetUserProjectsByPermission(
+		ctx,
+		s.db,
+		userID,
+		platformapi.PermissionViewProjectMeta,
+		mgmtMode,
+	)
+	if err != nil {
+		traceLogger.Errorf("Failed to get user projects: %v", err)
+		return nil, commonerrors.NewRPCErrorf(codes.PermissionDenied, "failed to retrieve user projects")
+	}
+	traceLogger.Infof("User has access to %d projects", len(projectIDs))
+
+	// If not in management mode and projectID is specified, check if user has access to this project
+	if !projectID.IsEmpty() {
+		if err := s.checkProjectAccess(ctx, projectIDs, projectID); err != nil {
+			return nil, err
+		}
+	}
+
+	return projectIDs, nil
+}
+
+// checkProjectAccess verifies if user has access to the specified project
+func (s *TicketManagerService) checkProjectAccess(
+	ctx context.Context,
+	projectIDs types.UUIDList,
+	projectID types.UUID,
+) error {
+	traceLogger := trace.GetLogger(ctx)
+	hasAccess := false
+	for _, id := range projectIDs {
+		if id == projectID {
+			hasAccess = true
+			break
+		}
+	}
+	if !hasAccess {
+		traceLogger.Errorf("User does not have access to project %s", projectID.String())
+		return commonerrors.NewRPCErrorf(codes.PermissionDenied, "insufficient permissions to view project")
+	}
+	return nil
 }
 
 // GetTicketStats function.
@@ -289,25 +452,39 @@ func (s *TicketManagerService) GetTicketStats(
 	ctx context.Context,
 	request *pb.TicketStatsRequest,
 ) (reply *pb.TicketStatsResponse, err error) {
-	logger := trace.GetLogger(ctx)
-	logger.Infof("GetTicketStats request received: %+v", request)
+	traceLogger := trace.GetLogger(ctx)
+	traceLogger.Infof("GetTicketStats request received: %+v", request)
 
 	// 1. 校验并解析请求对象，获得项目ID
 
-	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	userID, _, projectID, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 
-	// 2. 构建查询参数
-	params, err := buildTicketsQueryParamsForStats(request)
+	mgmtMode := false
+	if request.Header.Context != nil {
+		mgmtMode = request.Header.Context.InManagementMode
+	}
+
+	// Declare projectIDs variable to be used later
+	var projectIDs types.UUIDList
+
+	// Handle permission checking based on management mode
+	projectIDs, err = s.handlePermissionChecking(ctx, userID, mgmtMode, projectID)
 	if err != nil {
-		logger.Errorf("Failed to build tickets query params for stats: %v", err)
+		return nil, err
+	}
+
+	// 2. 构建查询参数
+	params, err := buildTicketsQueryParamsForStats(request, projectIDs)
+	if err != nil {
+		traceLogger.Errorf("Failed to build tickets query params for stats: %v", err)
 		return nil, err
 	}
 
 	// 3. 调用业务层获取统计结果
 	statsResult, err := s.ticketBusiness.GetTicketStats(ctx, params)
 	if err != nil {
-		logger.Errorf("Failed to get ticket stats: %v", err)
+		traceLogger.Errorf("Failed to get ticket stats: %v", err)
 		return nil, s.handleBusinessError(err)
 	}
 
@@ -318,12 +495,12 @@ func (s *TicketManagerService) GetTicketStats(
 		ByStatus: statsResult.ByStatus,
 	}
 
-	logger.Infof("GetTicketStats completed successfully - Total: %d", statsResult.Total)
+	traceLogger.Infof("GetTicketStats completed successfully - Total: %d", statsResult.Total)
 	return response, nil
 }
 
 // buildTicketsQueryParams constructs query parameters from the ListTicketsRequest.
-func buildTicketsQueryParams(req *pb.ListTicketsRequest) (*api.ListTicketsParams, error) {
+func buildTicketsQueryParams(req *pb.ListTicketsRequest, projectIDs types.UUIDList) (*api.ListTicketsParams, error) {
 	// Initialize base parameters with common filters
 	params := &api.ListTicketsParams{
 		Paging:         types.NewPagingFromRequest(req.Paging),
@@ -349,18 +526,19 @@ func buildTicketsQueryParams(req *pb.ListTicketsRequest) (*api.ListTicketsParams
 	}
 
 	// Apply context-based filtering and access control
-	err := applyContextFilters(req, params)
+	err := applyContextFilters(req, params, projectIDs)
 	if err != nil {
 		return nil, err
 	}
-
-	// TODO: Implement admin-level filtering for cross-organization/project access
 
 	return params, nil
 }
 
 // buildTicketsQueryParamsForStats constructs query parameters from the TicketStatsRequest.
-func buildTicketsQueryParamsForStats(req *pb.TicketStatsRequest) (*api.CountTicketsParams, error) {
+func buildTicketsQueryParamsForStats(
+	req *pb.TicketStatsRequest,
+	projectIDs types.UUIDList,
+) (*api.CountTicketsParams, error) {
 	// Initialize base parameters
 	params := &api.CountTicketsParams{}
 
@@ -381,7 +559,11 @@ func buildTicketsQueryParamsForStats(req *pb.TicketStatsRequest) (*api.CountTick
 	}
 
 	if !projectID.IsEmpty() {
-		params.ProjectID = projectID
+		params.ProjectIDs = []types.UUID{projectID}
+	} else if len(projectIDs) > 0 {
+		// If projectID is empty but we have a list of project IDs the user has access to,
+		// use that list for filtering
+		params.ProjectIDs = projectIDs
 	}
 
 	// Apply user-specific access control based on management mode
@@ -394,7 +576,7 @@ func buildTicketsQueryParamsForStats(req *pb.TicketStatsRequest) (*api.CountTick
 }
 
 // applyContextFilters applies context-based filtering from request header to query parameters
-func applyContextFilters(req *pb.ListTicketsRequest, params *api.ListTicketsParams) error {
+func applyContextFilters(req *pb.ListTicketsRequest, params *api.ListTicketsParams, projectIDs types.UUIDList) error {
 	// Check if header and context are present
 	if req.Header == nil || req.Header.Context == nil {
 		return nil
@@ -413,6 +595,10 @@ func applyContextFilters(req *pb.ListTicketsRequest, params *api.ListTicketsPara
 
 	if !projectID.IsEmpty() {
 		params.ProjectIDs = []types.UUID{projectID}
+	} else if len(projectIDs) > 0 {
+		// If projectID is empty but we have a list of project IDs the user has access to,
+		// use that list for filtering
+		params.ProjectIDs = projectIDs
 	}
 
 	// Apply user-specific access control based on management mode

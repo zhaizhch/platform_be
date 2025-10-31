@@ -166,9 +166,9 @@ class TestTrainManager:
             "train_datasets": {
                 "datasets": [
                     {
-                        "id": "acf9b0c1-1236-30f9-4aed-0ccd35e97216",
+                        "id": "ef5731d8-0f57-21e1-472a-bbc66031c8fa",
                         "name": "test_dataset",
-                        "rev": "1a2b3c4d-5e6f-7890-1234-567890123456"
+                        "rev": "5e6f7890-1234-5678-9012-345678901234"
                     }
                 ],
                 "val_size": 10
@@ -749,9 +749,9 @@ class TestTrainManager:
             "train_datasets": {
                 "datasets": [
                     {
-                        "id": "acf9b0c1-1236-30f9-4aed-0ccd35e97216",
+                        "id": "ef5731d8-0f57-21e1-472a-bbc66031c8fa",
                         "name": "test_dataset",
-                        "rev": "1a2b3c4d-5e6f-7890-1234-567890123456"
+                        "rev": "5e6f7890-1234-5678-9012-345678901234"
                     }
                 ],
                 "val_size": 10

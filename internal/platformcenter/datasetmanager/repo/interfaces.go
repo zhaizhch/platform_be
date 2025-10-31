@@ -9,13 +9,16 @@ import (
 	"gorm.io/gorm"
 )
 
-// DatasetRepoInterface 定义数据集数据访问接口
+// DatasetRepoInterface 数据集仓库接口
 type DatasetRepoInterface interface {
 	// Create 创建数据集
 	Create(ctx context.Context, tx *gorm.DB, dataset *api.Dataset) error
 
 	// GetByID 根据ID获取数据集
 	GetByID(ctx context.Context, tx *gorm.DB, id types.UUID) (*api.Dataset, error)
+
+	// BatchGet 根据ID列表批量获取数据集
+	BatchGet(ctx context.Context, tx *gorm.DB, ids []types.UUID) ([]*api.Dataset, error)
 
 	// List 列出数据集
 	List(
@@ -148,7 +151,7 @@ type DatasetVersionSourceRepoInterface interface {
 	Update(ctx context.Context, tx *gorm.DB, source *api.DatasetVersionSource) error
 
 	// Delete 删除版本源
-	Delete(ctx context.Context, tx *gorm.DB, id string) error
+	Delete(ctx context.Context, tx *gorm.DB, id types.UUID) error
 }
 
 // PreprocessJobRepoInterface 定义预处理任务数据访问接口

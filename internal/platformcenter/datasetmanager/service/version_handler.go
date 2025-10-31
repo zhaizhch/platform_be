@@ -13,6 +13,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/business"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/auth"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
 )
@@ -27,14 +28,20 @@ func (s *DatasetManagerService) UploadVersionFile(
 	}
 	headerInfo, err := types.ValidateAndGetUploadHeader(request.Header)
 	if err != nil {
-		return nil, err
+		return nil, commonerrors.NewRPCErrorf(codes.PermissionDenied, "permission denied: %s", err.Error())
 	}
 
-	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	userID, _, projectID, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
 
-	// TODO: wy 添加对project的权限检查和project状态检查
+	mgmtMode := false
+	if request.Header.Context != nil {
+		mgmtMode = request.Header.Context.InManagementMode
+	}
+	if err := auth.CheckProjectViewPermission(ctx, s.db, userID, projectID, mgmtMode, true); err != nil {
+		return nil, commonerrors.NewRPCErrorf(codes.PermissionDenied, "permission denied: %s", err.Error())
+	}
 
 	// Create upload request with all necessary information
 	uploadReq := &business.UploadRequest{
@@ -74,14 +81,20 @@ func (s *DatasetManagerService) AddVersion(
 		return nil, err
 	}
 
-	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	userID, _, projectID, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 
 	logger := trace.GetLogger(ctx)
 	logger.Infof("AddVersion request received for user %d: dataset_id=%s, version=%s",
 		userID, request.DatasetId, request.Version.GetName())
 
-	// TODO: wy 添加权限检查和project状态检查
+	mgmtMode := false
+	if request.Header.Context != nil {
+		mgmtMode = request.Header.Context.InManagementMode
+	}
+	if err := auth.CheckProjectViewPermission(ctx, s.db, userID, projectID, mgmtMode, true); err != nil {
+		return nil, commonerrors.NewRPCErrorf(codes.PermissionDenied, "permission denied: %s", err.Error())
+	}
 
 	// Convert and validate business model
 	version := convertAddVersionRequest(request)
@@ -91,7 +104,13 @@ func (s *DatasetManagerService) AddVersion(
 	}
 
 	// Add version through business layer
-	id, err := s.versionManager.AddVersion(ctx, request.Header, types.MustParseUUID(request.DatasetId), version)
+	id, err := s.versionManager.AddVersion(
+		ctx,
+		request.Header,
+		types.MustParseUUID(request.DatasetId),
+		version,
+		request.Version.Comment,
+	)
 	if err != nil {
 		logger.Errorf("Business layer failed to add version: %v", err)
 		return nil, s.handleBusinessError(ctx, err)
@@ -125,11 +144,9 @@ func (s *DatasetManagerService) GetVersion(
 	datasetID := types.MustParseUUID(request.DatasetId)
 	versionID := types.MustParseUUID(request.VersionId)
 
-	// TODO: wy 检查用户viewproject的权限
-
 	// Call business layer to get version
 	// Note: GetVersion in the business layer has additional parameters
-	result, err := s.versionManager.GetVersion(ctx, datasetID, versionID)
+	result, err := s.versionManager.GetVersion(ctx, request.Header, datasetID, versionID)
 	if err != nil {
 		return nil, s.handleGetVersionError(err)
 	}
@@ -148,7 +165,7 @@ func (s *DatasetManagerService) UpdateVersion(
 		return nil, err
 	}
 
-	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	userID, organizationID, projectID, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
 
@@ -165,7 +182,13 @@ func (s *DatasetManagerService) UpdateVersion(
 		logger.Infof("UpdateVersion request received: dataset_id=%s, version_id=%s, description=<empty>", request.GetDatasetId(), request.GetVersionId())
 	}
 
-	// TODO: wy 添加权限检查和project状态检查
+	mgmtMode := false
+	if request.Header.Context != nil {
+		mgmtMode = request.Header.Context.InManagementMode
+	}
+	if err := auth.CheckDatasetOperationPermission(ctx, s.db, userID, organizationID, projectID, mgmtMode, true); err != nil {
+		return nil, commonerrors.NewRPCErrorf(codes.PermissionDenied, "permission denied: %s", err.Error())
+	}
 
 	// Parse UUIDs
 	datasetUUID := types.MustParseUUID(request.DatasetId)
@@ -196,8 +219,6 @@ func (s *DatasetManagerService) BatchDeleteVersions(
 	// Log the incoming request for debugging and auditing
 	logger.Infof("BatchDeleteVersions request received: dataset_id=%s, version_count=%d, force=%v",
 		request.GetDatasetId(), len(request.VersionId), request.GetForce())
-
-	// TODO: wy 添加权限检查
 
 	datasetID := types.MustParseUUID(request.GetDatasetId())
 	versionIDs := request.GetVersionId()
@@ -250,13 +271,21 @@ func (s *DatasetManagerService) ListVersions(
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
-	logger.Infof("ListVersions request received for user %d, dataset_id=%s", userID, request.DatasetId)
-
-	// TODO:wy 添加权限检查
+	logger.Infof(
+		"ListVersions request received for user %d, dataset_id=%s, paging=%+v",
+		userID,
+		request.DatasetId,
+		request.Paging,
+	)
 
 	// 调用业务逻辑层进行版本列表查询
 	pagingRequest := types.NewPagingFromRequest(request.Paging)
-	versions, total, err := s.versionManager.ListVersions(ctx, types.MustParseUUID(request.DatasetId), pagingRequest)
+	versions, total, err := s.versionManager.ListVersions(
+		ctx,
+		request.Header,
+		types.MustParseUUID(request.DatasetId),
+		pagingRequest,
+	)
 	if err != nil {
 		logger.Errorf("Failed to list versions: %v", err)
 		return nil, s.handleBusinessError(ctx, err)
@@ -293,8 +322,6 @@ func (s *DatasetManagerService) BatchGetVersions(
 	logger := trace.GetLogger(ctx)
 	logger.Infof("BatchGetVersions request received for user %d with %d version IDs", userID, len(request.VersionId))
 
-	// TODO:wy 添加权限检查
-
 	// Convert version IDs to string pointers
 	versionIDs := make([]types.UUID, len(request.VersionId))
 	for i, id := range request.VersionId {
@@ -302,7 +329,7 @@ func (s *DatasetManagerService) BatchGetVersions(
 	}
 
 	// Call business layer to batch get versions
-	versions, err := s.versionManager.BatchGetVersions(ctx, versionIDs)
+	versions, err := s.versionManager.BatchGetVersions(ctx, request.Header, versionIDs)
 	if err != nil {
 		logger.Errorf("Failed to batch get versions: %v", err)
 		return nil, s.handleBusinessError(ctx, err)
@@ -335,9 +362,18 @@ func (s *DatasetManagerService) VersionComplete(
 		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "invalid request header: %v", err)
 	}
 
-	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	userID, _, projectID, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
+
+	mgmtMode := false
+	if request.Header.Context != nil {
+		mgmtMode = request.Header.Context.InManagementMode
+	}
+	if err := auth.CheckProjectViewPermission(ctx, s.db, userID, projectID, mgmtMode, true); err != nil {
+		return nil, commonerrors.NewRPCErrorf(codes.PermissionDenied, "permission denied: %s", err.Error())
+	}
+
 	// Parse UUIDs
 	datasetUUID := types.MustParseUUID(request.DatasetId)
 	versionUUID := types.MustParseUUID(request.VersionId)
@@ -348,6 +384,36 @@ func (s *DatasetManagerService) VersionComplete(
 	// Call business layer to handle the version completion
 	if err := s.versionManager.VersionComplete(ctx, request.Header, datasetUUID, versionUUID); err != nil {
 		logger.Errorf("Failed to complete version: %v", err)
+		return nil, err
+	}
+
+	return &pbcommon.SuccessResponse{Id: request.VersionId}, nil
+}
+
+// VersionUpdateStatus updates the version status to calculating
+func (s *DatasetManagerService) VersionUpdateStatus(
+	ctx context.Context,
+	request *pb.VersionCompleteRequest,
+) (*pbcommon.SuccessResponse, error) {
+	if err := types.ValidateHeader(request.Header, true, false, false, false); err != nil {
+		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "invalid request header: %v", err)
+	}
+
+	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+	// Parse UUIDs
+	datasetUUID := types.MustParseUUID(request.DatasetId)
+	versionUUID := types.MustParseUUID(request.VersionId)
+
+	logger.Infof("VersionUpdateStatus request received: dataset_id=%s, version_id=%s",
+		request.DatasetId, request.VersionId)
+
+	// TODO: wy add service token
+
+	// Call business layer to handle the version status update
+	if err := s.versionManager.VersionUpdateStatus(ctx, request.Header, datasetUUID, versionUUID); err != nil {
+		logger.Errorf("Failed to update version status: %v", err)
 		return nil, err
 	}
 
@@ -373,6 +439,7 @@ func (s *DatasetManagerService) DeleteTempFiles(
 	// Call business layer to delete temporary files
 	result, err := s.versionManager.DeleteTempFiles(
 		ctx,
+		request.Header,
 		types.MustParseUUID(request.DatasetId),
 		types.MustParseUUID(request.VersionId),
 		request.FileNames,
@@ -408,12 +475,30 @@ func (s *DatasetManagerService) ShareVersion(
 		return nil, err
 	}
 
-	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	userID, organizationID, projectID, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
 
 	logger.Infof("ShareVersion request received: dataset_id=%s, version_id=%s, scope_type=%s, scope_id=%s",
 		request.DatasetId, request.VersionId, request.ScopeType, request.ScopeId)
+
+	// 平台数据集不能被分享
+	if organizationID.IsEmpty() && projectID.IsEmpty() {
+		return nil, commonerrors.NewRPCErrorf(codes.PermissionDenied, "platform datasets cannot be shared")
+	}
+	// Check permission based on header information
+	mgmtMode := false
+	if request.Header.Context != nil {
+		mgmtMode = request.Header.Context.InManagementMode
+	}
+	if err := auth.CheckDatasetOperationPermission(ctx, s.db, userID, organizationID, projectID, mgmtMode, true); err != nil {
+		return nil, commonerrors.NewRPCErrorf(codes.PermissionDenied, "permission denied: %s", err.Error())
+	}
+
+	// 检查用户是否有在目标域的分享权限
+	if err := auth.CheckShareDatasetPermission(ctx, s.db, userID, types.OwnerType(request.ScopeType), types.MustParseUUID(request.ScopeId), mgmtMode, true); err != nil {
+		return nil, commonerrors.NewRPCErrorf(codes.PermissionDenied, "permission denied: %s", err.Error())
+	}
 
 	// Prepare share options from request
 	options := &business.ShareVersionOptions{
@@ -469,6 +554,13 @@ func (s *DatasetManagerService) ListVersionFiles(
 		return nil, s.handleBusinessError(ctx, err)
 	}
 
+	// Log the files returned from the business layer for debugging
+	logger.Debugf("Received %d files from business layer, total count: %d", len(*files), total)
+	for i, file := range *files {
+		logger.Debugf("File[%d]: Name=%s, Size=%d, IsDir=%t, CreatedAt=%s, ModifiedAt=%s",
+			i, file.Name, file.Size, file.IsDir, file.CreatedAt, file.ModifiedAt)
+	}
+
 	// Convert to protobuf response format
 	pbFiles := make([]*pb.FileInfo, len(*files))
 	for i := range *files {
@@ -513,17 +605,27 @@ func (s *DatasetManagerService) CheckUploadPrerequisites(
 		)
 	}
 
-	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	userID, _, projectID, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
 
 	logger.Infof("CheckUploadPrerequisites request received for user %d, dataset_id=%s, version_id=%s",
 		userID, datasetID.String(), versionID.String())
 
-	// TODO: wy 检查权限和project状态
+	mgmtMode := false
+	if request.Header.Context != nil {
+		mgmtMode = request.Header.Context.InManagementMode
+	}
+	if err := auth.CheckProjectViewPermission(ctx, s.db, userID, projectID, mgmtMode, true); err != nil {
+		return nil, commonerrors.NewRPCErrorf(codes.PermissionDenied, "permission denied: %s", err.Error())
+	}
 
-	// TODO: wy 解析header，拿到上传文件size
-	fileSize := int64(0)
+	// 解析header，拿到上传文件size
+	headerInfo, err := types.ValidateAndGetUploadHeader(request.Header)
+	if err != nil {
+		return nil, err
+	}
+	fileSize := headerInfo.FileSize
 
 	// Call business layer to authorize upload and check quota
 	passed, err := s.versionManager.CheckUploadPrerequisites(
@@ -603,6 +705,8 @@ func (s *DatasetManagerService) FileSizeCallback(
 
 	logger.Infof("Handling file size callback for dataset: %s, version: %s, type: %s",
 		request.DatasetId, request.VersionId, request.Type.String())
+
+	// TODO: wy add service token
 
 	// Call business layer to handle the file size callback
 	if err := s.versionManager.FileSizeCallback(ctx, fileSizeRequest); err != nil {

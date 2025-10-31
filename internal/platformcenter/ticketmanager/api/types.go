@@ -44,7 +44,7 @@ func FromStringTicketType(s string) TicketType {
 // CountTicketsParams 工单统计入参（供 business/repo 使用）
 type CountTicketsParams struct {
 	OrganizationID types.UUID
-	ProjectID      types.UUID
+	ProjectIDs     []types.UUID
 	CreatorID      int64
 }
 

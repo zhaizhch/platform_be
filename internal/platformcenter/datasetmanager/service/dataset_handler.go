@@ -13,12 +13,12 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	datasetapi "gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/business"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/auth"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
 )
 
 // CreateDataset creates a new dataset with the provided information
-// 创建数据集 - 根据提供的信息创建新的数据集
 func (s *DatasetManagerService) CreateDataset(
 	ctx context.Context,
 	request *pb.CreateDatasetRequest,
@@ -28,33 +28,52 @@ func (s *DatasetManagerService) CreateDataset(
 		return nil, err
 	}
 
-	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	userID, _, projectID, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-
 	logger := trace.GetLogger(ctx)
-	logger.Infof("CreateDataset request received for user %d: dataset=%s, version=%s",
-		userID, request.Dataset.GetName(), request.Version.GetName())
 
-	// TODO: 添加权限检查和project状态检查
-
-	//  Convert and validate business models
-	dataset, version, err := convertCreateRequest(request)
-	if err != nil {
-		logger.Errorf("Failed to convert proto request: %v", err)
-		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "Request validation failed: %v", err)
+	mgmtMode := false
+	if request.Header.Context != nil {
+		mgmtMode = request.Header.Context.InManagementMode
+	}
+	if err := auth.CheckProjectViewPermission(ctx, s.db, userID, projectID, mgmtMode, true); err != nil {
+		return nil, err
 	}
 
-	// Create dataset through business layer
-	result, err := s.datasetManager.CreateDataset(ctx, request.Header, dataset, version)
+	// Convert creation method from request
+	importMethod := convertImportMethod(request.Version.GetImportMethod())
+
+	logger.Infof("CreateDataset request received for user %d: dataset=%s, method=%s",
+		userID, request.Dataset.GetName(), importMethod)
+
+	// Validate import method
+	switch importMethod {
+	case types.DatasetImportMethodSaveAs, types.DatasetImportMethodUpload, types.DatasetImportMethodManualUpload:
+		// Valid methods
+	default:
+		logger.Errorf("Invalid import method: %s", importMethod)
+		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "Invalid import method")
+	}
+
+	var result *business.DatasetCreationResult
+	var err error
+
+	// Convert request to business models
+	dataset, version, err := convertCreateRequest(request)
 	if err != nil {
-		logger.Errorf("Business layer failed to create dataset: %v", err)
+		logger.Errorf("Failed to convert request to business models: %v", err)
+		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "Invalid request data: %v", err)
+	}
+
+	result, err = s.datasetManager.CreateDataset(ctx, request.Header, dataset, version, request.Version.Comment)
+	if err != nil {
+		logger.Errorf("Failed to create dataset: %v", err)
 		return nil, s.handleBusinessError(ctx, err)
 	}
 
 	logger.Infof("Dataset created successfully: dataset_id=%s, version_id=%s",
 		result.DatasetID, result.VersionID)
 
-	// 6. Return response
 	return &pb.CreateDatasetResponse{
 		Id:        result.DatasetID,
 		VersionId: result.VersionID,
@@ -79,8 +98,6 @@ func (s *DatasetManagerService) ListDatasets(
 	// Handle paging - use default values if paging is nil
 	paging := types.NewPagingFromRequest(request.Paging)
 	logger.Debugf("request to list datasets: filter=%+v, paging=%+v", filter, paging)
-
-	// 3. TODO: 鉴权
 
 	// 4. Call business layer to list datasets
 	datasets, total, err := s.datasetManager.ListDatasets(ctx, request.Header, paging, filter)
@@ -199,15 +216,6 @@ func setDatasetListScopeInfo(params *datasetapi.DatasetFilter, header *pbcommon.
 		}
 	}
 
-	switch scopeType {
-	case types.OwnerTypeOrganization:
-		// 组织共享，添加当前组织id
-		params.VisibleOrgs = []types.UUID{orgID}
-	case types.OwnerTypeProject:
-		// 项目共享，添加当前项目id
-		params.VisibleProjects = []types.UUID{projID}
-	}
-
 	return nil
 }
 
@@ -291,11 +299,10 @@ func (s *DatasetManagerService) GetDataset(ctx context.Context, request *pb.GetD
 	if request.IncludeVersions != nil {
 		includeVersions = *request.IncludeVersions
 	}
-
-	// TODO: wy 检查用户viewdataset的权限
+	// TODO: wy 优化权限鉴定逻辑
 
 	// Call business layer to get dataset
-	result, err := s.datasetManager.GetDataset(ctx, datasetID, includeVersions)
+	result, err := s.datasetManager.GetDataset(ctx, request.Header, datasetID, includeVersions)
 	if err != nil {
 		return nil, s.handleGetDatasetError(err)
 	}
@@ -318,18 +325,25 @@ func (s *DatasetManagerService) UpdateDataset(
 		return nil, err
 	}
 
-	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	userID, organizationID, projectID, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
 
 	// Log the incoming request for debugging and auditing
 	logger.Infof(
-		"UpdateDataset request received: dataset_id=%s, description:",
+		"UpdateDataset request received: dataset_id=%s, description:%s",
 		request.GetDatasetId(),
 		request.GetDescription(),
 	)
 
-	// TODO: wy 添加权限检查和project状态检查
+	// Check permission based on header information
+	mgmtMode := false
+	if request.Header.Context != nil {
+		mgmtMode = request.Header.Context.InManagementMode
+	}
+	if err := auth.CheckDatasetOperationPermission(ctx, s.db, userID, organizationID, projectID, mgmtMode, true); err != nil {
+		return nil, err
+	}
 
 	// Prepare update info
 	updateInfo := &business.DatasetUpdateInfo{
@@ -363,12 +377,10 @@ func (s *DatasetManagerService) DeleteDataset(
 	// Log the incoming request for debugging and auditing
 	logger.Infof("DeleteDataset request received: dataset_id=%s", request.GetDatasetId())
 
-	// TODO: 添加权限检查
-
 	datasetID := request.GetDatasetId()
 
 	// Call business layer to delete dataset
-	if err := s.datasetManager.DeleteDataset(ctx, types.MustParseUUID(datasetID), request.GetForce()); err != nil {
+	if err := s.datasetManager.DeleteDataset(ctx, request.Header, types.MustParseUUID(datasetID), request.GetForce()); err != nil {
 		logger.Errorf("Failed to delete dataset: %v", err)
 		return nil, s.handleBusinessError(ctx, err)
 	}
@@ -478,10 +490,9 @@ func (s *DatasetManagerService) CountDatasets(
 	}
 
 	logger.Debugf("request to count datasets: %+v", param)
-	// 3. TODO: 鉴权
 
 	// 4. Call business layer to count datasets
-	countResult, err := s.datasetManager.CountDatasets(ctx, param)
+	countResult, err := s.datasetManager.CountDatasets(ctx, request.Header, param)
 	if err != nil {
 		logger.Error(err)
 		return nil, s.handleBusinessError(ctx, err)

@@ -30,7 +30,7 @@ class TestTicketManagerCreate:
             }
         }
 
-        basic_auth_header = header.get_basic_auth_header("admin","admin")
+        basic_auth_header = header.get_basic_auth_header("testuser-7","testuser-7")
         headers = header.get_request_header(project="1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7",organization="f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6")
         headers.update(basic_auth_header)
 
@@ -63,7 +63,7 @@ class TestTicketManagerCreate:
             }
         }
 
-        basic_auth_header = header.get_basic_auth_header("admin","admin")
+        basic_auth_header = header.get_basic_auth_header("testuser-7","testuser-7")
         headers = header.get_request_header(project="1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7",organization="f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6")
         headers.update(basic_auth_header)
 
@@ -116,7 +116,7 @@ class TestTicketManagerCreate:
             }
         }
 
-        basic_auth_header = header.get_basic_auth_header("admin","admin")
+        basic_auth_header = header.get_basic_auth_header("testuser-7","testuser-7")
         headers = header.get_request_header(project="1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7",organization="f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6")
         headers.update(basic_auth_header)
 
@@ -153,7 +153,7 @@ class TestTicketManagerCreate:
             }
         }
 
-        basic_auth_header = header.get_basic_auth_header("admin","admin")
+        basic_auth_header = header.get_basic_auth_header("testuser-7","testuser-7")
         headers = header.get_request_header(project="1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7",organization="f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6")
         headers.update(basic_auth_header)
 
@@ -215,7 +215,7 @@ class TestTicketManagerList:
             }
         }
 
-        basic_auth_header = header.get_basic_auth_header("admin", "admin")
+        basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
         headers = header.get_request_header(project=project_id, organization=org_id)
         headers.update(basic_auth_header)
 
@@ -243,7 +243,7 @@ class TestTicketManagerList:
         assert res_body2.id is not None
 
         # 查询所有工单
-        status, _, res_body = client.get("/api/v2/tickets", headers=platform_auth_headers["admin"])
+        status, _, res_body = client.get("/api/v2/tickets", headers=headers)
         print(f"查询所有工单 - Status: {status}, Response: {res_body}")
         assert status == 200
         assert res_body.paging is not None
@@ -255,7 +255,7 @@ class TestTicketManagerList:
         """测试按类型过滤工单"""
         
         # 查询数据导入类型的工单
-        status, _, res_body = client.get("/api/v2/tickets?type=DATA_IMPORT", headers=platform_auth_headers["admin"])
+        status, _, res_body = client.get("/api/v2/tickets?type=DATA_IMPORT", headers=headers)
         assert status == 200
         assert res_body.tickets is not None
         # 验证返回的工单都是DATA_IMPORT类型
@@ -264,7 +264,7 @@ class TestTicketManagerList:
         print(f"查询到 {len(res_body.tickets)} 个数据导入类型工单")
 
         # 查询模型导入类型的工单
-        status, _, res_body = client.get("/api/v2/tickets?type=MODEL_IMPORT", headers=platform_auth_headers["admin"])
+        status, _, res_body = client.get("/api/v2/tickets?type=MODEL_IMPORT", headers=headers)
         assert status == 200
         assert res_body.tickets is not None
         # 验证返回的工单都是MODEL_IMPORT类型
@@ -273,7 +273,7 @@ class TestTicketManagerList:
         print(f"查询到 {len(res_body.tickets)} 个模型导入类型工单")
 
         # 查询待处理状态的工单
-        status, _, res_body = client.get("/api/v2/tickets?status=TO_BE_PROCESSED", headers=platform_auth_headers["admin"])
+        status, _, res_body = client.get("/api/v2/tickets?status=TO_BE_PROCESSED", headers=headers)
         assert status == 200
         assert res_body.tickets is not None
         # 验证返回的工单都是TO_BE_PROCESSED状态
@@ -282,7 +282,7 @@ class TestTicketManagerList:
         print(f"查询到 {len(res_body.tickets)} 个待处理工单")
 
         # title模糊查询工单
-        status, _, res_body = client.get("/api/v2/tickets?title=Model", headers=platform_auth_headers["admin"])
+        status, _, res_body = client.get("/api/v2/tickets?title=Model", headers=headers)
         assert status == 200
         assert res_body.tickets is not None
         # 验证返回的工单都是TO_BE_PROCESSED状态
@@ -303,7 +303,7 @@ class TestTicketManagerList:
         org_id="f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
         
         # 创建多个工单用于分页测试
-        basic_auth_header = header.get_basic_auth_header("admin", "admin")
+        basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
         headers = header.get_request_header(project=project_id, organization=org_id)
         headers.update(basic_auth_header)
         
@@ -362,7 +362,7 @@ class TestTicketManagerList:
         pro_id = "1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"  # 使用固定的项目ID
         
         # 创建属于指定组织的工单
-        basic_auth_header = header.get_basic_auth_header("admin", "admin")
+        basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
         headers = header.get_request_header(project=pro_id, organization="f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6")
         headers.update(basic_auth_header)
         
@@ -407,7 +407,7 @@ class TestTicketManagerList:
         org_id="f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
         
         # 创建数据导入类型且为待处理状态的工单
-        basic_auth_header = header.get_basic_auth_header("admin", "admin")
+        basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
         headers = header.get_request_header(project=project_id, organization=org_id)
         headers.update(basic_auth_header)
         
@@ -455,7 +455,7 @@ class TestTicketManagerGetByID:
         org_id="f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
 
         # 准备请求头
-        auth_headers = platform_auth_headers["admin"]
+        auth_headers = platform_auth_headers["testuser-7"]
         headers = {
             **auth_headers,
             "Content-Type": "application/json",
@@ -526,7 +526,7 @@ class TestTicketManagerUpdate:
         project_id="1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
         org_id="f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
 
-        auth_headers = platform_auth_headers["admin"]
+        auth_headers = platform_auth_headers["testuser-7"]
         headers = {
             **auth_headers,
             "Content-Type": "application/json",
@@ -587,7 +587,7 @@ class TestTicketManagerStats:
         org_id="f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
 
         auth_headers = {
-            **platform_auth_headers["admin"],
+            **platform_auth_headers["testuser-7"],
             "Content-Type": "application/json",
             "Organization-ID": org_id,
             "Project-ID": project_id,
@@ -655,3 +655,4 @@ class TestTicketManagerStats:
         # 新创建的工单不会处于中间状态或终态，所以这些值可能为0
 
         print(f"工单统计结果 - 总数: {stats_res.total}, 按类型: {stats_res.by_type}, 按状态: {stats_res.by_status}")
+

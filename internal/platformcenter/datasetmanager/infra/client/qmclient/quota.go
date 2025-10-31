@@ -47,7 +47,7 @@ func QuotaCheck(
 	ctx context.Context,
 	h *common.Header,
 	versionID types.UUID,
-	size int64,
+	size int32,
 ) (success bool, err error) {
 	// TODO: wy Implement the actual quota check logic
 

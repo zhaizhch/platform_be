@@ -20,7 +20,7 @@ type TicketBusiness interface {
 	GetTicketByID(ctx context.Context, header *common.Header, ticketID types.UUID) (*BizTicketDetail, error)
 
 	// UpdateTicket update ticket status and add activity log
-	UpdateTicket(ctx context.Context, req *UpdateTicketRequest) error
+	UpdateTicket(ctx context.Context, header *common.Header, req *UpdateTicketRequest) error
 
 	// GetTicketStats get ticket statisticss
 	GetTicketStats(ctx context.Context, req *api.CountTicketsParams) (*api.TicketStatsResult, error)

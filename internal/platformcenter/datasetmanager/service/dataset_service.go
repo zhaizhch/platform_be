@@ -2,16 +2,24 @@ package service
 
 import (
 	"fmt"
+	"strconv"
 
 	"gitlab.bjuci.io/platform-be/internal/common/components"
+	"gitlab.bjuci.io/platform-be/internal/common/grpcdial"
+	"gitlab.bjuci.io/platform-be/internal/common/interceptor/timeout"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/business"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/workerclient"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/mq"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
+	pbjm "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
+	pbtm "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/ticketmanager"
+	pbqm "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
+	"gorm.io/gorm"
 )
 
 // DatasetManagerService struct.
@@ -23,7 +31,11 @@ type DatasetManagerService struct {
 	versionManager       business.DatasetVersionManager
 	preprocessJobManager business.PreprocessJobManager
 	// msgManager           *manager.MsgManager
-	mqConsumer *mq.Consumer
+	mqConsumer   *mq.Consumer
+	db           *gorm.DB
+	jobClient    pbjm.JobManagerServiceClient
+	quotaClient  pbqm.QuotaManagerServiceClient
+	ticketClient pbtm.TicketManagerServiceClient
 
 	pb.UnimplementedDatasetManagerServiceServer
 }
@@ -37,18 +49,59 @@ func (s *DatasetManagerService) Stop() error {
 }
 
 // NewDatasetManagerService  create a new dataset-manager service
-func NewDatasetManagerService(comp components.PlatformComponents) (server.PlatformService, error) {
+func NewDatasetManagerService(
+	comp components.PlatformComponents,
+	port int,
+	quotaManagerEndpoint string,
+	fakeWorkerClient bool,
+	workerEndpoint string,
+) (server.PlatformService, error) {
 	if comp.GetDB() == nil {
 		return nil, fmt.Errorf("DB instance is nil")
 	}
+	db := comp.GetDB()
 
-	versionManager := business.NewVersionManager(comp.GetDB())
-	preprocessJobManager := business.NewPreprocessJobManager(comp.GetDB())
+	// Create job manager client
+	commonEndpoint := "localhost:" + strconv.Itoa(port)
+	commonConn, err := grpc.NewClient(
+		commonEndpoint,
+		grpcdial.Options(grpcdial.SetOptionParams(timeout.InfinityTimeout))...)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create gRPC client connection: %w", err)
+	}
+	jobClient := pbjm.NewJobManagerServiceClient(commonConn)
+
+	// Create quota manager client
+	quotaConn, err := grpc.NewClient(
+		quotaManagerEndpoint,
+		grpcdial.Options(grpcdial.SetOptionParams(timeout.InfinityTimeout))...)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create quota manager gRPC client connection: %w", err)
+	}
+	quotaClient := pbqm.NewQuotaManagerServiceClient(quotaConn)
+
+	// Create ticket manager client
+	ticketClient := pbtm.NewTicketManagerServiceClient(commonConn)
+
+	// Initialize worker client provider based on the fake worker client flag and endpoint
+	zap.S().Infof(
+		"Initializing worker client provider: fakeWorkerClient=%t, workerEndpoint=%s",
+		fakeWorkerClient,
+		workerEndpoint,
+	)
+	workerclient.InitializeProvider(fakeWorkerClient, workerEndpoint)
+
+	versionManager := business.NewVersionManager(comp.GetDB(), quotaClient, ticketClient)
+	preprocessJobManager := business.NewPreprocessJobManager(comp.GetDB(), jobClient)
 
 	svc := &DatasetManagerService{
 		datasetManager:       business.NewDatasetManager(comp.GetDB(), versionManager),
 		versionManager:       versionManager,
 		preprocessJobManager: preprocessJobManager,
+		db:                   db,
+		jobClient:            jobClient,
+		quotaClient:          quotaClient,
+		ticketClient:         ticketClient,
 	}
 
 	// 启动MQ消费者（如果MQ组件可用）

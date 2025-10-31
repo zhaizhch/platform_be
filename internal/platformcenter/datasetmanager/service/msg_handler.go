@@ -67,7 +67,13 @@ func (s *DatasetManagerService) HandlePreprocessJobMessage(ctx context.Context, 
 	// Handle preprocessing job status update for the associated version
 	if check.IsFinalState(int32(preprocessJob.Status)) {
 		// Get the associated version
-		version, err := s.versionManager.GetVersion(ctx, preprocessJob.DatasetID, preprocessJob.TargetVersionID)
+		// TODO: wy 添加系统token，给worker发送请求鉴权用
+		header := &pbcommon.Header{
+			User: &pbcommon.User{
+				Id: preprocessJob.CreatorID,
+			},
+		}
+		version, err := s.versionManager.GetVersion(ctx, header, preprocessJob.DatasetID, preprocessJob.TargetVersionID)
 		if err != nil {
 			log.Errorf("Failed to get version %s for preprocess job %s: %v",
 				preprocessJob.TargetVersionID.String(), jobID.String(), err)
