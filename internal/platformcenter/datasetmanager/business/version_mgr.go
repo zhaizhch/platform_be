@@ -29,7 +29,6 @@ type versionManager struct {
 	versionSourceRepo repo.DatasetVersionSourceRepoInterface
 	quotaClient       pbqm.QuotaManagerServiceClient
 	ticketClient      pbtm.TicketManagerServiceClient
-	workerClient      *workerclient.WorkerClient
 }
 
 // NewVersionManager 创建数据集版本管理业务实例
@@ -45,7 +44,6 @@ func NewVersionManager(
 		datasetRepo:       repo.NewDatasetRepository(),
 		versionRepo:       repo.NewDatasetVersionRepository(),
 		versionSourceRepo: repo.NewDatasetVersionSourceRepository(),
-		workerClient:      workerclient.NewWorkerClient(""),
 	}
 }
 
@@ -1104,8 +1102,67 @@ func (vm *versionManager) ShareVersion(
 		return nil, err
 	}
 
+	// Check permissions
+	if err := vm.checkShareVersionPermissions(ctx, header, originalDataset); err != nil {
+		return nil, err
+	}
+
+	// Validate version status
+	if err := vm.validateVersionStatusForSharing(originalVersion); err != nil {
+		return nil, err
+	}
+
+	// Create new dataset and version
+	newDataset := vm.createSharedDataset(originalDataset, options)
+	newVersion := vm.createSharedVersion(originalVersion, options)
+
+	// Create data directories
+	sourceID := originalVersion.SourceID
+	createDirResp, err := vm.CreateDataDirectories(
+		ctx,
+		header,
+		newDataset.ID,
+		newVersion.ID,
+		sourceID,
+		options.ScopeType,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	// Create dataset and version in database
+	if err := vm.createDatasetAndVersionInDB(ctx, newDataset, newVersion, createDirResp, sourceID); err != nil {
+		log.Errorf("Transaction failed when sharing version: %v", err)
+		vm.CleanupDirectories(ctx, header, "", createDirResp.SoftLinkPath)
+		return nil, err
+	}
+
+	// Handle quota deduction
+	if err := vm.handleShareVersionQuotaDeduction(ctx, newDataset, newVersion, originalVersion, header, createDirResp); err != nil {
+		return nil, err
+	}
+
+	// Update to available state
+	if err := vm.updateToAvailableState(ctx, newDataset, newVersion); err != nil {
+		log.Errorf("Transaction failed when updating dataset and version to AVAILABLE: %v", err)
+		return nil, err
+	}
+
+	return &ShareVersionResult{
+		NewDatasetID: newDataset.ID,
+		NewVersionID: newVersion.ID,
+	}, nil
+}
+
+// checkShareVersionPermissions checks if the user has permission to share the version
+func (vm *versionManager) checkShareVersionPermissions(
+	ctx context.Context,
+	header *pbcommon.Header,
+	originalDataset *api.Dataset,
+) error {
 	// Check permission based on header information
 	userID := header.GetUser().GetId()
+	_ = ctx
 	mgmtMode := false
 	if header.Context != nil {
 		mgmtMode = header.Context.InManagementMode
@@ -1114,33 +1171,36 @@ func (vm *versionManager) ShareVersion(
 	// Check if user has permission to update this dataset
 	// The user must be the owner of the dataset
 	if !mgmtMode && originalDataset.OwnerID != userID {
-		return nil, NewErrPermissionDenied("dataset", strconv.FormatInt(userID, 10))
+		return NewErrPermissionDenied("dataset", strconv.FormatInt(userID, 10))
 	}
 	// Check if dataset ownership matches header information
 	if err := CheckDatasetOwnership(header, originalDataset); err != nil {
-		return nil, err
+		return err
 	}
 
+	return nil
+}
+
+// validateVersionStatusForSharing validates that the version is in a state that allows sharing
+func (vm *versionManager) validateVersionStatusForSharing(originalVersion *api.DatasetVersion) error {
 	// 非可用状态版本不允许分享
 	if originalVersion.Status != types.DatasetVersionStateAvailable {
-		return nil, NewErrValidation("version", "version status is not available")
+		return NewErrValidation("version", "version status is not available")
 	}
+	return nil
+}
 
-	// Create new dataset based on the original one
-	newDataset := vm.createSharedDataset(originalDataset, options)
-
-	// Create new version based on the original one
-	newVersion := vm.createSharedVersion(originalVersion, options)
-
-	// Create data directories
-	sourceID := originalVersion.SourceID
-	createDirResp, err := vm.CreateDataDirectories(ctx, header, newDataset.ID, newVersion.ID, sourceID, options.ScopeType)
-	if err != nil {
-		return nil, err
-	}
-
+// createDatasetAndVersionInDB creates the dataset and version records in the database
+func (vm *versionManager) createDatasetAndVersionInDB(
+	ctx context.Context,
+	newDataset *api.Dataset,
+	newVersion *api.DatasetVersion,
+	createDirResp *workerclient.CreateDirectoryResult,
+	sourceID types.UUID,
+) error {
+	log := trace.GetLogger(ctx)
 	// Use transaction to ensure data consistency, status to be QuotaPending
-	err = vm.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := vm.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		// Create new dataset
 		if err := vm.datasetRepo.Create(ctx, tx, newDataset); err != nil {
 			if errors.Is(err, gorm.ErrDuplicatedKey) {
@@ -1166,12 +1226,19 @@ func (vm *versionManager) ShareVersion(
 
 		return nil
 	})
-	if err != nil {
-		log.Errorf("Transaction failed when sharing version: %v", err)
-		vm.CleanupDirectories(ctx, header, "", createDirResp.SoftLinkPath)
-		return nil, err
-	}
+	return err
+}
 
+// handleShareVersionQuotaDeduction handles quota deduction for the shared version
+func (vm *versionManager) handleShareVersionQuotaDeduction(
+	ctx context.Context,
+	newDataset *api.Dataset,
+	newVersion *api.DatasetVersion,
+	originalVersion *api.DatasetVersion,
+	header *pbcommon.Header,
+	createDirResp *workerclient.CreateDirectoryResult,
+) error {
+	log := trace.GetLogger(ctx)
 	// Call quotamanager to deduct quota for the shared version
 	if err := qmclient.DeductStorageQuota(ctx, newDataset, newVersion, originalVersion.InputSizeBytes, vm.quotaClient); err != nil {
 		log.Errorf("Failed to deduct storage quota for shared version: %v", err)
@@ -1183,13 +1250,21 @@ func (vm *versionManager) ShareVersion(
 			"",
 			createDirResp.SoftLinkPath,
 		)
-		return nil, err
-
+		return err
 	}
+	return nil
+}
 
+// updateToAvailableState updates the dataset and version to available state
+func (vm *versionManager) updateToAvailableState(
+	ctx context.Context,
+	newDataset *api.Dataset,
+	newVersion *api.DatasetVersion,
+) error {
+	log := trace.GetLogger(ctx)
 	// TODO: wy add retry
 	// Update dataset and version to available state after successful quota deduction in a transaction
-	err = vm.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := vm.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		// Update dataset and version to available state
 		availableAt := time.Now()
 		newDataset.AvailableAt = &availableAt
@@ -1210,15 +1285,7 @@ func (vm *versionManager) ShareVersion(
 
 		return nil
 	})
-	if err != nil {
-		log.Errorf("Transaction failed when updating dataset and version to AVAILABLE: %v", err)
-		return nil, err
-	}
-
-	return &ShareVersionResult{
-		NewDatasetID: newDataset.ID,
-		NewVersionID: newVersion.ID,
-	}, nil
+	return err
 }
 
 // cleanupVersionAndDirectories cleans up version record and directories when quota deduction fails
@@ -1430,7 +1497,10 @@ func (vm *versionManager) FileSizeCallback(
 			return NewErrInternal(err)
 		}
 
-		logger.Infof("Updated version %s status to CalculateFailed due to error in file size callback", versionID.String())
+		logger.Infof(
+			"Updated version %s status to CalculateFailed due to error in file size callback",
+			versionID.String(),
+		)
 		return nil
 	}
 
@@ -1568,7 +1638,11 @@ func (vm *versionManager) createVersionRecord(
 		return nil, err
 	}
 
-	logger.Infof("Successfully created version record for dataset %s, version %s", datasetID.String(), versionID.String())
+	logger.Infof(
+		"Successfully created version record for dataset %s, version %s",
+		datasetID.String(),
+		versionID.String(),
+	)
 	return &versionID, nil
 }
 
@@ -1595,7 +1669,14 @@ func (vm *versionManager) handleSaveAsImport(
 
 	// Create data directories
 	sourceID := types.NewUUID()
-	createDirResp, err := vm.CreateDataDirectories(ctx, header, datasetID, requestVersion.ID, sourceID, types.OwnerTypeUser)
+	createDirResp, err := vm.CreateDataDirectories(
+		ctx,
+		header,
+		datasetID,
+		requestVersion.ID,
+		sourceID,
+		types.OwnerTypeUser,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -1637,7 +1718,11 @@ func (vm *versionManager) getDirectorySize(
 ) (*workerclient.DirectorySizeResult, error) {
 	log := trace.GetLogger(ctx)
 	log.Infof("Step 1: Getting directory size from source path: %s", storagePath)
-	dirSizeResp, err := workerclient.GetDirectorySize(ctx, header, storagePath)
+	dirSizeResp, err := workerclient.GetDirectorySizeWithProvider(
+		ctx,
+		header,
+		&workerclient.GetDirectorySizeRequest{StoragePath: storagePath},
+	)
 	if err != nil {
 		log.Errorf("Failed to get directory size: %v", err)
 		return nil, NewErrInternal(fmt.Errorf("failed to get directory size: %w", err))
@@ -1702,7 +1787,7 @@ func (vm *versionManager) CreateDataDirectories(
 	}
 
 	log.Infof("Step 2: Creating data directory and soft link directory with path: %s", softLinkRelativePath)
-	createDirResp, err := vm.workerClient.CreateDataDirectories(ctx, header, sourceID, softLinkRelativePath)
+	createDirResp, err := workerclient.CreateDataDirectoriesWithProvider(ctx, header, sourceID, softLinkRelativePath)
 	if err != nil {
 		log.Errorf("Failed to create data directories: %v", err)
 		return nil, NewErrInternal(fmt.Errorf("failed to create data directories: %w", err))
@@ -1938,7 +2023,14 @@ func (vm *versionManager) handleManualCopyImport(
 
 	// Create data directories
 	sourceID := types.NewUUID()
-	createDirResp, err := vm.CreateDataDirectories(ctx, header, datasetID, requestVersion.ID, sourceID, types.OwnerTypeUser)
+	createDirResp, err := vm.CreateDataDirectories(
+		ctx,
+		header,
+		datasetID,
+		requestVersion.ID,
+		sourceID,
+		types.OwnerTypeUser,
+	)
 	if err != nil {
 		return nil, err
 	}

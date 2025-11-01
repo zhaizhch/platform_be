@@ -394,8 +394,8 @@ func (c *WorkerClient) GetDirectorySize(
 	logger.Debugf("GetDirectorySize request body: %s", string(jsonBody))
 
 	// Create the HTTP request
-	url := fmt.Sprintf("%s/internalapi/v2/datasets/datasize", c.baseURL)
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewBuffer(jsonBody))
+	requestURL := fmt.Sprintf("%s/internalapi/v2/datasets/datasize", c.baseURL)
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, requestURL, bytes.NewBuffer(jsonBody))
 	if err != nil {
 		return nil, fmt.Errorf("failed to create HTTP request: %w", err)
 	}

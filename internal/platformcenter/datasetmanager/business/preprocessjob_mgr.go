@@ -14,7 +14,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/auth"
-	pathutils "gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/pathutils"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/pathutils"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/repo"
 	projectAPI "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
@@ -52,6 +52,7 @@ func (pm *preprocessJobManager) CreatePreprocessJobWithVersion(
 	req *PreprocessJobCreationRequest,
 ) (*JobCreationResult, error) {
 	logger := trace.GetLogger(ctx)
+	_ = header
 
 	// 1. 获取原始数据集和版本信息
 	originalDataset, originalVersion, err := pm.getOriginalDatasetAndVersion(ctx, req)
@@ -279,38 +280,6 @@ func (pm *preprocessJobManager) createVersionSource(
 		return nil, NewErrInternal(fmt.Errorf("failed to create version source: %w", err))
 	}
 	return versionSource, nil
-}
-
-// createVersion 创建新版本
-func (pm *preprocessJobManager) createVersion(
-	verCtx *VersionCreationContext,
-) (types.UUID, error) {
-	logger := trace.GetLogger(verCtx.Ctx)
-	_ = verCtx.OriginalDataset
-	newVersion := &api.DatasetVersion{
-		DatasetID:      verCtx.Req.OriginalDatasetID,
-		Name:           verCtx.Req.VersionName,
-		Description:    verCtx.OriginalVersion.Description,
-		InputSizeBytes: verCtx.InputSizeBytes,
-		Status:         types.DatasetVersionStateEmpty, // 新版本初始状态为EMPTY
-		ImportMethod:   types.DatasetImportMethodPreprocess,
-		SourceID:       verCtx.VersionSource.ID,
-		StoragePath:    verCtx.SoftLink,
-		ExtraInfo:      verCtx.OriginalVersion.ExtraInfo,
-	}
-
-	// Create version record
-	if err := pm.versionRepo.Create(verCtx.Ctx, verCtx.Tx, newVersion); err != nil {
-		// Check for unique constraint violation
-		if errors.Is(err, gorm.ErrDuplicatedKey) {
-			logger.Errorf("Unique constraint violation when creating dataset version: %v", err)
-			return types.UUID{}, NewErrAlreadyExists("dataset version")
-		}
-		logger.Errorf("Failed to create version: %v", err)
-		return types.UUID{}, NewErrInternal(fmt.Errorf("failed to create version: %w", err))
-	}
-
-	return newVersion.ID, nil
 }
 
 // createVersionWithID 使用指定ID创建新版本

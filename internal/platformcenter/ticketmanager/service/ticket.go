@@ -470,6 +470,11 @@ func (s *TicketManagerService) GetTicketStats(
 
 	// Handle permission checking based on management mode
 	projectIDs, err = s.handlePermissionChecking(ctx, userID, mgmtMode, projectID)
+	if err != nil {
+		traceLogger.Errorf("Failed to handle permission checking: %v", err)
+		return nil, err
+	}
+
 	// 2. 构建查询参数
 	params, err := buildTicketsQueryParamsForStats(request, projectIDs)
 	if err != nil {

@@ -26,7 +26,6 @@ import (
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
 	qmpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
-	"gorm.io/datatypes"
 	"gorm.io/gorm"
 )
 
@@ -41,7 +40,11 @@ type datasetManager struct {
 }
 
 // NewDatasetManager 创建数据集管理业务实例
-func NewDatasetManager(db *gorm.DB, versionManager DatasetVersionManager, quotaClient qmpb.QuotaManagerServiceClient) DatasetManager {
+func NewDatasetManager(
+	db *gorm.DB,
+	versionManager DatasetVersionManager,
+	quotaClient qmpb.QuotaManagerServiceClient,
+) DatasetManager {
 	return &datasetManager{
 		db:                db,
 		datasetRepo:       repo.NewDatasetRepository(),
@@ -216,7 +219,14 @@ func (dm *datasetManager) handleManualUploadImport(
 
 	// Create data directories
 	sourceID := types.NewUUID()
-	createDirResp, err := dm.versionManager.CreateDataDirectories(ctx, header, dataset.ID, requestVersion.ID, sourceID, types.OwnerTypeUser)
+	createDirResp, err := dm.versionManager.CreateDataDirectories(
+		ctx,
+		header,
+		dataset.ID,
+		requestVersion.ID,
+		sourceID,
+		types.OwnerTypeUser,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -367,7 +377,11 @@ func (dm *datasetManager) handleSaveAsImport(
 		log.Errorf("Failed to create dataset and version: %v", err)
 		return nil, err
 	}
-
+	// Print IDs after successful creation
+	log.Infof("Created SAVE_AS import with IDs - DatasetID: %s, VersionID: %s, SourceID: %s",
+		datasetID.String(),
+		versionID.String(),
+		sourceID.String())
 	// Handle quota deduction
 	if err := dm.versionManager.HandleSaveAsQuota(ctx, header, requestVersion, dirSizeResp); err != nil {
 		dm.cleanupDBAndDirectories(
@@ -397,7 +411,11 @@ func (dm *datasetManager) getSaveAsDirectorySize(
 	requestVersion *api.DatasetVersion,
 ) (*workerclient.DirectorySizeResult, error) {
 	log := trace.GetLogger(ctx)
-	dirSizeResp, err := workerclient.GetDirectorySizeWithProvider(ctx, header, &workerclient.GetDirectorySizeRequest{StoragePath: requestVersion.SaveasStoragePath})
+	dirSizeResp, err := workerclient.GetDirectorySizeWithProvider(
+		ctx,
+		header,
+		&workerclient.GetDirectorySizeRequest{StoragePath: requestVersion.SaveasStoragePath},
+	)
 	if err != nil {
 		log.Errorf("Failed to get directory size: %v", err)
 		return nil, NewErrInternal(fmt.Errorf("failed to get directory size: %w", err))
@@ -460,7 +478,11 @@ func (dm *datasetManager) createSaveAsDatasetAndVersion(
 
 	return dm.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		// First create the dataset within the transaction
-		dataset.ID = datasetID
+		dataset.BaseModel = types.BaseModel{
+			ID:        datasetID,
+			CreatedAt: time.Now(),
+			UpdatedAt: time.Now(),
+		}
 		if err := dm.datasetRepo.Create(ctx, tx, dataset); err != nil {
 			// 检查是否是唯一约束冲突错误
 			if errors.Is(err, gorm.ErrDuplicatedKey) {
@@ -486,26 +508,20 @@ func (dm *datasetManager) createSaveAsDatasetAndVersion(
 			return NewErrInternal(fmt.Errorf("failed to create version source: %w", err))
 		}
 
-		// Create a new version record within the transaction
-		newVersion := &api.DatasetVersion{
-			BaseModel: types.BaseModel{
-				ID:        versionID,
-				CreatedAt: time.Now(),
-				UpdatedAt: time.Now(),
-			},
-			DatasetID:         dataset.ID,
-			Name:              requestVersion.Name,
-			Description:       requestVersion.Description,
-			TotalSizeBytes:    &dirSizeResp.TotalSize,
-			Status:            types.DatasetVersionStateQuotaPending, // Initial state for SAVE_AS
-			ImportMethod:      requestVersion.ImportMethod,
-			StoragePath:       createDirResp.SoftLinkPath, // Will be updated later by the version manager
-			SourceID:          versionSource.ID,
-			SaveasStoragePath: requestVersion.SaveasStoragePath,
+		// update version record
+		requestVersion.BaseModel = types.BaseModel{
+			ID:        versionID,
+			CreatedAt: time.Now(),
+			UpdatedAt: time.Now(),
 		}
+		requestVersion.DatasetID = datasetID
+		requestVersion.SourceID = sourceID
+		requestVersion.TotalSizeBytes = &dirSizeResp.TotalSize
+		requestVersion.StoragePath = createDirResp.SoftLinkPath
+		requestVersion.Status = types.DatasetVersionStateQuotaPending
 
 		// Create version record within the transaction
-		if err := dm.versionRepo.Create(ctx, tx, newVersion); err != nil {
+		if err := dm.versionRepo.Create(ctx, tx, requestVersion); err != nil {
 			// Check for unique constraint violation
 			if errors.Is(err, gorm.ErrDuplicatedKey) {
 				log.Errorf("Unique constraint violation when creating dataset version: %v", err)
@@ -514,6 +530,7 @@ func (dm *datasetManager) createSaveAsDatasetAndVersion(
 			log.Errorf("Failed to create version: %v", err)
 			return NewErrInternal(fmt.Errorf("failed to create version: %w", err))
 		}
+
 		return nil
 	})
 }
@@ -856,7 +873,7 @@ func (dm *datasetManager) UpdateDataset(
 		if err != nil {
 			return NewErrInternal(fmt.Errorf("failed to marshal tags: %w", err))
 		}
-		dataset.Tags = datatypes.JSON(tagsJSON)
+		dataset.Tags = tagsJSON
 	}
 
 	// Save updated dataset

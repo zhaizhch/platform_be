@@ -69,7 +69,14 @@ func (s *DatasetManagerService) checkJobQuota(
 	quotaItems := []*pbcommon.ComputingQuotaItem{request.ComputingQuota}
 
 	// Call PreCheckJobQuota to verify quota availability
-	quotaResp, err := offlinejob.PreCheckQuota(ctx, request.Header, request.QueueId, request.ComputingQuota.Priority, quotaItems, s.quotaClient)
+	quotaResp, err := offlinejob.PreCheckQuota(
+		ctx,
+		request.Header,
+		request.QueueId,
+		request.ComputingQuota.Priority,
+		quotaItems,
+		s.quotaClient,
+	)
 	if err != nil {
 		logger.Errorf("Failed to check job quota: %v", err)
 		return errors.NewRPCErrorf(codes.PreprocessJobExternalServiceError, "failed to check job quota: %v", err)
