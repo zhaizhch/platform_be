@@ -6,6 +6,7 @@ meta:
     restful: 80
   env:
     AIPILOT_AEAD_KEY: "WPv2z86jiMGSnC3+rA//r6zJYnqswKNqcfByoTI82bo="
+    FAKE_REGISTRY: "true"
 
 exposes:
   grpc:
