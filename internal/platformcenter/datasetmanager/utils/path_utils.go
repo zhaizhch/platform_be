@@ -1,5 +1,7 @@
 // Package utils provides utility functions for generating paths
 // used in dataset management operations.
+//
+//revive:disable:var-naming package-naming
 package utils
 
 import (

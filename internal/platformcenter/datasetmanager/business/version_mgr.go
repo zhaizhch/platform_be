@@ -32,7 +32,6 @@ type versionManager struct {
 	versionSourceRepo repo.DatasetVersionSourceRepoInterface
 	quotaClient       pbqm.QuotaManagerServiceClient
 	ticketClient      pbtm.TicketManagerServiceClient
-	workerClient      *workerclient.WorkerClient
 	jobManagerClient  pbjob.JobManagerServiceClient
 }
 
@@ -423,7 +422,13 @@ func (vm *versionManager) BatchDeleteVersions(
 	if !force {
 		// 检查版本是否被任务引用
 		for _, versionID := range versionIDs {
-			hasReference, err := job.CheckVersionReference(ctx, header, datasetID.String(), versionID.String(), vm.jobManagerClient)
+			hasReference, err := job.CheckVersionReference(
+				ctx,
+				header,
+				datasetID.String(),
+				versionID.String(),
+				vm.jobManagerClient,
+			)
 			if err != nil {
 				return nil, NewErrInternal(fmt.Errorf("failed to check version reference: %w", err))
 			}

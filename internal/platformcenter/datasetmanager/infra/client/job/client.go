@@ -12,6 +12,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbjob "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
+
 	batchv1 "k8s.io/api/batch/v1"
 )
 
@@ -32,7 +33,7 @@ type PreprocessJobContext struct {
 // CreatePreprocessJob JobManager 提交预处理任务
 func CreatePreprocessJob(ctx context.Context,
 	header *pbcommon.Header,
-	jobCtx PreprocessJobContext,
+	jobCtx *PreprocessJobContext,
 	jobItem *batchv1.Job,
 	jobManagerClient pbjob.JobManagerServiceClient,
 ) (*pbjob.CreateJobResponse, error) {
@@ -78,7 +79,7 @@ func CreatePreprocessJob(ctx context.Context,
 
 // buildPreprocessJobSpecAndMeta 构建预处理任务的JobSpec和JobMeta
 func buildPreprocessJobSpecAndMeta(
-	jobCtx PreprocessJobContext,
+	jobCtx *PreprocessJobContext,
 	jobItem *batchv1.Job,
 ) (*pbjob.JobSpec, *pbjob.JobMeta, error) {
 	// Convert the K8s job to bytes

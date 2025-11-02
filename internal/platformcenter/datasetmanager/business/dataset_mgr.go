@@ -1021,7 +1021,7 @@ func (dm *datasetManager) getDatasetVersions(
 	logger := trace.GetLogger(ctx)
 
 	// Get all versions for this dataset
-	versions, total, err := dm.getDatasetVersions(ctx, datasetID)
+	versions, total, err := dm.versionRepo.GetByDatasetID(ctx, dm.db, datasetID, types.Paging{})
 	if err != nil {
 		logger.Errorf("Failed to get dataset versions for dataset %s: %v", datasetID.String(), err)
 		return nil, 0, NewErrInternal(fmt.Errorf("failed to get dataset versions: %w", err))
@@ -1039,8 +1039,7 @@ func (dm *datasetManager) checkDatasetVersionStatuses(
 	// Check each version's status
 	for _, version := range versions {
 		// For SAVE_AS import method, check if they are in final state
-		switch version.ImportMethod {
-		case types.DatasetImportMethodSaveAs:
+		if version.ImportMethod == types.DatasetImportMethodSaveAs {
 			// SAVE_AS tasks should be in final state
 			if !utils.IsSaveAsTaskInFinalState(version.Status) {
 				return NewErrValidation("version_status",
@@ -1261,8 +1260,6 @@ func (dm *datasetManager) checkDatasetReference(
 		PageSize: 1,
 	}
 
-	// 构造筛选条件
-	// 使用数据集ID作为引用资源ID来检查是否有任务引用此数据集
 	refResourceID := datasetID.String()
 
 	// 调用job包中的ListJobs函数

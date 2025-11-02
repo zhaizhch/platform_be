@@ -1,4 +1,6 @@
 // Package utils provides utility functions for checking task statuses.
+//
+//revive:disable:var-naming package-naming
 package utils
 
 import (

@@ -24,33 +24,49 @@ import (
 func (s *DatasetManagerService) validateAndParseCreateRequest(
 	ctx context.Context,
 	request *pb.CreatePreprocessJobRequest,
-) (int64, types.UUID, types.UUID, types.UUID, types.UUID, types.UUID, error) {
+) (*api.ParsedRequestData, error) {
+	_ = ctx
 	// 1. 校验并解析请求对象
 	if err := types.ValidateHeader(request.Header, true, true, false, true); err != nil {
-		return 0, types.UUID{}, types.UUID{}, types.UUID{}, types.UUID{}, types.UUID{}, err
+		return nil, err
 	}
 
-	userID, orgID, projID, traceID := types.GetHeaderInfo(request.Header)
-	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	userID, orgID, projID, _ := types.GetHeaderInfo(request.Header)
 
 	// 2. 获取原始版本信息
 	originalVersionID, err := types.ParseUUID(request.VersionId)
 	if err != nil {
-		return 0, types.UUID{}, types.UUID{}, types.UUID{}, types.UUID{}, types.UUID{}, errors.NewRPCError(codes.InvalidArguments, "invalid version_id format")
+		return nil, errors.NewRPCError(
+			codes.InvalidArguments,
+			"invalid version_id format",
+		)
 	}
 
 	originalDatasetID, err := types.ParseUUID(request.DatasetId)
 	if err != nil {
-		return 0, types.UUID{}, types.UUID{}, types.UUID{}, types.UUID{}, types.UUID{}, errors.NewRPCError(codes.InvalidArguments, "invalid dataset_id format")
+		return nil, errors.NewRPCError(
+			codes.InvalidArguments,
+			"invalid dataset_id format",
+		)
 	}
 
 	// 解析队列ID
 	queueID, err := types.ParseUUID(request.QueueId)
 	if err != nil {
-		return 0, types.UUID{}, types.UUID{}, types.UUID{}, types.UUID{}, types.UUID{}, errors.NewRPCError(codes.InvalidArguments, "invalid queue_id format")
+		return nil, errors.NewRPCError(
+			codes.InvalidArguments,
+			"invalid queue_id format",
+		)
 	}
 
-	return userID, orgID, projID, originalDatasetID, originalVersionID, queueID, nil
+	return &api.ParsedRequestData{
+		UserID:            userID,
+		OrgID:             orgID,
+		ProjID:            projID,
+		OriginalDatasetID: originalDatasetID,
+		OriginalVersionID: originalVersionID,
+		QueueID:           queueID,
+	}, nil
 }
 
 // checkCreatePreprocessPermissions checks permissions for creating a preprocess job
@@ -158,13 +174,13 @@ func (s *DatasetManagerService) CreatePreprocessJob(
 		request.DatasetId, request.VersionId)
 
 	// Validate request and parse information
-	userID, orgID, projID, originalDatasetID, originalVersionID, queueID, err := s.validateAndParseCreateRequest(ctx, request)
+	parsedData, err := s.validateAndParseCreateRequest(ctx, request)
 	if err != nil {
 		return nil, err
 	}
 
 	// Check permissions
-	if err := s.checkCreatePreprocessPermissions(ctx, logger, userID, projID, queueID, request); err != nil {
+	if err := s.checkCreatePreprocessPermissions(ctx, logger, parsedData.UserID, parsedData.ProjID, parsedData.QueueID, request); err != nil {
 		return nil, err
 	}
 	// Check quota
@@ -173,7 +189,14 @@ func (s *DatasetManagerService) CreatePreprocessJob(
 	}
 
 	// Build preprocess job request
-	preprocessReq := s.buildPreprocessJobRequest(userID, orgID, projID, originalDatasetID, originalVersionID, request)
+	preprocessReq := s.buildPreprocessJobRequest(
+		parsedData.UserID,
+		parsedData.OrgID,
+		parsedData.ProjID,
+		parsedData.OriginalDatasetID,
+		parsedData.OriginalVersionID,
+		request,
+	)
 
 	// Call business layer to create preprocess job
 	result, err := s.preprocessJobManager.CreatePreprocessJobWithVersion(ctx, request.Header, preprocessReq)

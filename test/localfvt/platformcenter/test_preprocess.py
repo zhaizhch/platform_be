@@ -98,6 +98,7 @@ class TestPreprocessManager:
                                         headers=headers, 
                                         body=json.dumps(create_request))
         # print(res_body)
+        print(f"创建预处理任务详情结果：{res_body}")
         assert status == 200
         job_id = res_body.id
         target_version_id = res_body.version_id
