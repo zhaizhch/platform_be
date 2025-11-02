@@ -92,18 +92,16 @@ func (vm *versionManager) UploadVersionFile(
 		Format:           dataset.Format,             // 数据集格式
 		OriginalFileName: uploadCtx.OriginalFileName, // nginx存储文件路径名称
 		FileName:         uploadCtx.FileName,         // 原始文件名称
-		FileSizeBytes:    uploadCtx.FileSizeBytes,    // 前端传的文件大小
 	}
 
 	logger.Infof("worker req OriginalFileName: %s, FileName: %s", workerReq.OriginalFileName, workerReq.FileName)
 
 	// Call worker to handle file moving
 	// worker工作：文件大小校验(不超过1g）、前端传的size合理性校验（不超过配置阈值）、当前目录下文件总数量校验（一个version不超过100个）、文件格式校验
-	result, err := workerclient.UploadFiles(ctx, header, dataset.ID, version.ID, &workerReq)
+	result, err := workerclient.UploadFilesWithProvider(ctx, header, dataset.ID.String(), version.ID.String(), &workerReq)
 	if err != nil {
 		return NewErrInternal(err)
 	}
-	// TODO: wy fake的worker返回结果
 	if result == nil {
 		return nil
 	}
@@ -828,8 +826,21 @@ func (vm *versionManager) VersionComplete(
 		return err
 	}
 
+	// Get the version source to get the source storage path
+	versionSource, err := vm.versionSourceRepo.GetByID(ctx, vm.db, version.SourceID)
+	if err != nil {
+		return NewErrInternal(fmt.Errorf("failed to get version source: %w", err))
+	}
+
+	// Create the complete upload request
+	completeUploadReq := &workerclient.CompleteUploadRequest{
+		SourceStoragePath: versionSource.FileStoragePath,
+		SourceID:          version.SourceID.String(),
+		SoftLinkPath:      version.StoragePath,
+	}
+
 	// Call worker to handle completion
-	result, err := workerclient.CompleteUpload(ctx, header, datasetID, versionID, version.SourceID)
+	result, err := workerclient.CompleteUploadWithProvider(ctx, header, datasetID.String(), versionID.String(), completeUploadReq)
 	if err != nil {
 		return vm.handleWorkerCompletionFailure(ctx, version, err)
 	}
@@ -844,8 +855,12 @@ func (vm *versionManager) VersionComplete(
 		return err
 	}
 
-	// Update version status to Available
-	version.Status = types.DatasetVersionStateAvailable
+	// Update version status based on result size
+	if result.TotalSize > 0 {
+		version.Status = types.DatasetVersionStateAvailable
+	} else {
+		version.Status = types.DatasetVersionStateCompleteFailed
+	}
 	if err := vm.versionRepo.Update(ctx, vm.db, version); err != nil {
 		return NewErrInternal(err)
 	}
@@ -1056,13 +1071,36 @@ func (vm *versionManager) DeleteTempFiles(
 		return nil, NewErrValidation("version", "version does not belong to the specified dataset")
 	}
 
-	// TODO: wy Call worker to delete files (fake function for now)
-	_ = fileNames
-	_ = deleteAllFiles
+	// Get version source to get the storage path
+	versionSource, err := vm.versionSourceRepo.GetByID(ctx, vm.db, version.SourceID)
+	if err != nil {
+		return nil, NewErrInternal(fmt.Errorf("failed to get version source: %w", err))
+	}
+
+	// Prepare the request for the worker client
+	workerReq := &workerclient.DeleteFilesRequest{
+		FileNames:   fileNames,
+		StoragePath: versionSource.FileStoragePath,
+	}
+
+	// Call worker to delete files
+	workerResult, err := workerclient.DeleteFilesWithProvider(ctx, header, datasetID.String(), versionID.String(), workerReq)
+	if err != nil {
+		return nil, NewErrInternal(err)
+	}
+
+	// Convert worker result to our expected format
+	failures := make([]*DeleteFailedFile, len(workerResult.Failures))
+	for i, failure := range workerResult.Failures {
+		failures[i] = &DeleteFailedFile{
+			FileName: failure.Name,
+			Message:  failure.Error,
+		}
+	}
 
 	result := &TempFileDeletionResult{
-		AllSuccess: true,
-		Failures:   []*DeleteFailedFile{},
+		AllSuccess: workerResult.Status == "success",
+		Failures:   failures,
 	}
 
 	return result, nil
@@ -1737,7 +1775,7 @@ func (vm *versionManager) handleSaveAsImport(
 	}
 
 	// Complete the save as process
-	if err := vm.CompleteSaveAsProcess(ctx, version, requestVersion, createDirResp, dirSizeResp); err != nil {
+	if err := vm.CompleteSaveAsProcess(ctx, header, version, requestVersion, createDirResp, dirSizeResp); err != nil {
 		return nil, err
 	}
 
@@ -1978,6 +2016,7 @@ func (vm *versionManager) HandleSaveAsQuota(
 // CompleteSaveAsProcess completes the save as process
 func (vm *versionManager) CompleteSaveAsProcess(
 	ctx context.Context,
+	header *pbcommon.Header,
 	version *api.DatasetVersion,
 	requestVersion *api.DatasetVersion,
 	createDirResp *workerclient.CreateDirectoryResult,
@@ -1986,16 +2025,32 @@ func (vm *versionManager) CompleteSaveAsProcess(
 	log := trace.GetLogger(ctx)
 	targetDataPath := createDirResp.StoragePath
 
-	// Call worker to save as data (fake)
+	// Call worker to save as data
 	log.Infof("Calling worker to saveas data from %s to %s", requestVersion.StoragePath, targetDataPath)
 
-	// TODO: wy Implement SaveAsData worker client call
-	saveAsResp := &workerclient.CompleteUploadResponse{
-		Status:      "success",
-		TotalSize:   dirSizeResp.TotalSize,
-		FileCount:   dirSizeResp.FileCount,
-		StoragePath: targetDataPath,
-		SoftLink:    createDirResp.SoftLinkPath,
+	// Create the complete upload request
+	completeUploadReq := &workerclient.CompleteUploadRequest{
+		SourceStoragePath: requestVersion.StoragePath, // source storage path
+		SourceID:          version.SourceID.String(),  // source ID
+		SoftLinkPath:      createDirResp.SoftLinkPath, // soft link path
+	}
+
+	// Call the worker client to complete the upload
+	saveAsResp, err := workerclient.CompleteUploadWithProvider(
+		ctx,
+		header,
+		version.DatasetID.String(),
+		version.ID.String(),
+		completeUploadReq,
+	)
+	if err != nil {
+		log.Errorf("Worker saveas operation failed: %v", err)
+		// Update status to COMPLETE_FAILED
+		version.Status = types.DatasetVersionStateCompleteFailed
+		if updateErr := vm.versionRepo.Update(ctx, vm.db, version); updateErr != nil {
+			log.Errorf("Failed to update version status to complete failed: %v", updateErr)
+		}
+		return NewErrInternal(fmt.Errorf("worker saveas operation failed: %w", err))
 	}
 
 	// Log the saveAsResp object for debugging
@@ -2011,12 +2066,16 @@ func (vm *versionManager) CompleteSaveAsProcess(
 		return NewErrInternal(fmt.Errorf("worker saveas operation failed with status: %s", saveAsResp.Status))
 	}
 
-	log.Infof("Step 7: Updating status to AVAILABLE after successful saveas")
+	log.Infof("Step 7: Updating status based on result size after successful saveas")
 	// Update version status to final state within a transaction
 	// Then select dataset and check if available_at is null, if so, set it to current time
-	err := vm.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// Update version status to final state
-		version.Status = types.DatasetVersionStateAvailable
+	err = vm.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Update version status based on result size
+		if saveAsResp.TotalSize > 0 {
+			version.Status = types.DatasetVersionStateAvailable
+		} else {
+			version.Status = types.DatasetVersionStateCompleteFailed
+		}
 		if err := vm.versionRepo.Update(ctx, tx, version); err != nil {
 			return NewErrInternal(err)
 		}
@@ -2427,7 +2486,7 @@ func (vm *versionManager) handlePreprocessJobSuccess(
 	}
 
 	// Complete the preprocess process similar to completeSaveAsProcess
-	if err := vm.completePreprocessProcess(ctx, version, dirSizeResp); err != nil {
+	if err := vm.completePreprocessProcess(ctx, header, version, dirSizeResp); err != nil {
 		return err
 	}
 
@@ -2522,6 +2581,7 @@ func (vm *versionManager) handlePreprocessQuota(
 // completePreprocessProcess completes the preprocess process
 func (vm *versionManager) completePreprocessProcess(
 	ctx context.Context,
+	header *pbcommon.Header,
 	version *api.DatasetVersion,
 	dirSizeResp *workerclient.DirectorySizeResult,
 ) error {

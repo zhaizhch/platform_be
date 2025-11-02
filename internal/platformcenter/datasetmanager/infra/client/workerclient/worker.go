@@ -15,34 +15,22 @@ func CompleteUpload(
 	h *commonpb.Header,
 	datasetID types.UUID,
 	versionID types.UUID,
-	sourceID types.UUID,
+	sourceStoragePath string,
+	sourceID string,
+	softLinkPath string,
 ) (*CompleteUploadResponse, error) {
-	// TODO wy:待实现
-	_, _, _, _, _ = ctx, h, datasetID, versionID, sourceID
-	// 返回一个fake的结果用于测试
-	return &CompleteUploadResponse{
-		Status:      "success",
-		FileCount:   10,
-		TotalSize:   1024000, // 1MB
-		StoragePath: "/fake/storage/path/" + versionID.String(),
-		SoftLink:    "/fake/soft/link/" + versionID.String(),
-	}, nil
-}
+	// Create a new worker client with default configuration
+	client := NewWorkerClient("")
 
-// UploadFiles uploads dataset files based on the provided request information
-// and returns the result including status, summary of uploaded files, list of
-// successful and failed files, and storage path.
-func UploadFiles(
-	ctx context.Context,
-	h *commonpb.Header,
-	datasetID types.UUID,
-	versionID types.UUID,
-	request *UploadFilesRequest,
-) (*UploadFilesResult, error) {
-	// TODO wy:添加调用逻辑
-	_, _, _, _, _ = ctx, h, datasetID, versionID, request // 等待实际实现
+	// Create the request
+	req := &CompleteUploadRequest{
+		SourceStoragePath: sourceStoragePath,
+		SourceID:          sourceID,
+		SoftLinkPath:      softLinkPath,
+	}
 
-	return nil, nil
+	// Call the client method
+	return client.CompleteUpload(ctx, h, datasetID.String(), versionID.String(), req)
 }
 
 // GetDirectorySize gets the size information of a directory including file count and total size.
@@ -85,4 +73,32 @@ func ListFiles(
 
 	// Call the client method
 	return client.ListFiles(ctx, h, datasetID, versionID, request)
+}
+
+// UploadFiles uploads dataset files based on the provided request information
+// and returns the result including status, summary of uploaded files, list of
+// successful and failed files, and storage path.
+func UploadFiles(
+	ctx context.Context,
+	h *commonpb.Header,
+	datasetID types.UUID,
+	versionID types.UUID,
+	request *UploadFilesRequest,
+) (*UploadFilesResult, error) {
+	// Call the provider method
+	return UploadFilesWithProvider(ctx, h, datasetID.String(), versionID.String(), request)
+}
+
+// DeleteFiles deletes files from a dataset version directory
+// and returns the result including status, summary of deleted files,
+// and current statistics.
+func DeleteFiles(
+	ctx context.Context,
+	h *commonpb.Header,
+	datasetID types.UUID,
+	versionID types.UUID,
+	request *DeleteFilesRequest,
+) (*DeleteFilesResult, error) {
+	// Call the provider method
+	return DeleteFilesWithProvider(ctx, h, datasetID.String(), versionID.String(), request)
 }

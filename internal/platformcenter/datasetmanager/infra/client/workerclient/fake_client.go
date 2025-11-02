@@ -21,6 +21,9 @@ func build() *FakeWorkerClient {
 		DeleteDatasetAsyncCalls:    make([]DeleteDatasetAsyncCall, 0),
 		ListFilesCalls:             make([]ListFilesCall, 0),
 		GetDirectorySizeCalls:      make([]GetDirectorySizeCall, 0),
+		CompleteUploadCalls:        make([]CompleteUploadCall, 0),
+		UploadFilesCalls:           make([]UploadFilesCall, 0),
+		DeleteFilesCalls:           make([]DeleteFilesCall, 0),
 	}
 }
 
@@ -64,6 +67,28 @@ type GetDirectorySizeCall struct {
 	Ctx    context.Context
 	Header *commonpb.Header
 	Req    *GetDirectorySizeRequest
+type CompleteUploadCall struct {
+	Ctx       context.Context
+	Header    *commonpb.Header
+	DatasetID string
+	VersionID string
+	Req       *CompleteUploadRequest
+}
+
+type UploadFilesCall struct {
+	Ctx       context.Context
+	Header    *commonpb.Header
+	DatasetID string
+	VersionID string
+	Req       *UploadFilesRequest
+}
+
+type DeleteFilesCall struct {
+	Ctx       context.Context
+	Header    *commonpb.Header
+	DatasetID string
+	VersionID string
+	Req       *DeleteFilesRequest
 }
 
 // FakeWorkerClient implements a fake worker client for testing purposes
@@ -74,6 +99,9 @@ type FakeWorkerClient struct {
 	DeleteDatasetAsyncCalls    []DeleteDatasetAsyncCall
 	ListFilesCalls             []ListFilesCall
 	GetDirectorySizeCalls      []GetDirectorySizeCall
+	CompleteUploadCalls        []CompleteUploadCall
+	UploadFilesCalls           []UploadFilesCall
+	DeleteFilesCalls           []DeleteFilesCall
 
 	// Mock responses
 	CreateDataDirectoriesResult *CreateDirectoryResult
@@ -84,6 +112,12 @@ type FakeWorkerClient struct {
 	ListFilesError              error
 	GetDirectorySizeResult      *DirectorySizeResult
 	GetDirectorySizeError       error
+	CompleteUploadResult        *CompleteUploadResponse
+	CompleteUploadError         error
+	UploadFilesResult           *UploadFilesResult
+	UploadFilesError            error
+	DeleteFilesResult           *DeleteFilesResult
+	DeleteFilesError            error
 }
 
 // CreateDataDirectories creates data directories for dataset storage
@@ -114,6 +148,42 @@ func (fwc *FakeWorkerClient) CreateDataDirectories(
 	return &CreateDirectoryResult{
 		StoragePath:  "pvc://dataset-worker-pvc:platform-assets/datasets/fake-dataset-id",
 		SoftLinkPath: "pvc://dataset-worker-pvc:platform-assets/dataset-targets/fake-soft-link",
+	}, nil
+}
+
+// CompleteUpload completes the dataset upload process
+func (fwc *FakeWorkerClient) CompleteUpload(
+	ctx context.Context,
+	h *commonpb.Header,
+	datasetID string,
+	versionID string,
+	req *CompleteUploadRequest,
+) (*CompleteUploadResponse, error) {
+	// Record the call
+	fwc.CompleteUploadCalls = append(fwc.CompleteUploadCalls, CompleteUploadCall{
+		Ctx:       ctx,
+		Header:    h,
+		DatasetID: datasetID,
+		VersionID: versionID,
+		Req:       req,
+	})
+
+	// Return mock response or error
+	if fwc.CompleteUploadError != nil {
+		return nil, fwc.CompleteUploadError
+	}
+
+	if fwc.CompleteUploadResult != nil {
+		return fwc.CompleteUploadResult, nil
+	}
+
+	// Default response
+	return &CompleteUploadResponse{
+		Status:      "success",
+		FileCount:   10,
+		TotalSize:   1024000, // 1MB
+		StoragePath: "/fake/storage/path/" + versionID,
+		SoftLink:    "/fake/soft/link/" + versionID,
 	}, nil
 }
 
@@ -241,9 +311,93 @@ func (fwc *FakeWorkerClient) GetDirectorySize(
 				Name:       "file2.txt",
 				Type:       FileTypeFile,
 				Size:       2048,
+// UploadFiles uploads dataset files based on the provided request information
+func (fwc *FakeWorkerClient) UploadFiles(
+	ctx context.Context,
+	h *commonpb.Header,
+	datasetID string,
+	versionID string,
+	req *UploadFilesRequest,
+) (*UploadFilesResult, error) {
+	// Record the call
+	fwc.UploadFilesCalls = append(fwc.UploadFilesCalls, UploadFilesCall{
+		Ctx:       ctx,
+		Header:    h,
+		DatasetID: datasetID,
+		VersionID: versionID,
+		Req:       req,
+	})
+
+	// Return mock response or error
+	if fwc.UploadFilesError != nil {
+		return nil, fwc.UploadFilesError
+	}
+
+	if fwc.UploadFilesResult != nil {
+		return fwc.UploadFilesResult, nil
+	}
+
+	// Default response
+	return &UploadFilesResult{
+		Status: "success",
+		Summary: UploadSummary{
+			Total:     1,
+			Success:   1,
+			Failed:    0,
+			TotalSize: 102400, // 100KB
+		},
+		SuccessFiles: FileList{
+			&FileInfo{
+				Name:       "file1.txt",
+				Type:       FileTypeFile,
+				Size:       102400, // 100KB
 				CreatedAt:  "2023-01-01T00:00:00Z",
 				ModifiedAt: "2023-01-01T00:00:00Z",
 			},
 		},
+		FailedFiles: []InvalidFile{},
+		StoragePath: "/fake/storage/path/" + versionID,
+	}, nil
+}
+
+// DeleteFiles deletes files from a dataset version directory
+func (fwc *FakeWorkerClient) DeleteFiles(
+	ctx context.Context,
+	h *commonpb.Header,
+	datasetID string,
+	versionID string,
+	req *DeleteFilesRequest,
+) (*DeleteFilesResult, error) {
+	// Record the call
+	fwc.DeleteFilesCalls = append(fwc.DeleteFilesCalls, DeleteFilesCall{
+		Ctx:       ctx,
+		Header:    h,
+		DatasetID: datasetID,
+		VersionID: versionID,
+		Req:       req,
+	})
+
+	// Return mock response or error
+	if fwc.DeleteFilesError != nil {
+		return nil, fwc.DeleteFilesError
+	}
+
+	if fwc.DeleteFilesResult != nil {
+		return fwc.DeleteFilesResult, nil
+	}
+
+	// Default response
+	return &DeleteFilesResult{
+		Status: "success",
+		Summary: DeleteSummary{
+			Total:   "1",
+			Success: "1",
+			Failed:  "0",
+		},
+		CurrentStats: DeleteCurrentStats{
+			FileCount: 0,
+			TotalSize: 0,
+		},
+		Failures: []DeleteFailedFile{},
 	}, nil
 }

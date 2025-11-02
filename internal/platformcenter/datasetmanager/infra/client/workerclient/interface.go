@@ -47,4 +47,30 @@ type Interface interface {
 		h *commonpb.Header,
 		req *GetDirectorySizeRequest,
 	) (*DirectorySizeResult, error)
+	// CompleteUpload completes the dataset upload process
+	CompleteUpload(
+		ctx context.Context,
+		h *commonpb.Header,
+		datasetID string,
+		versionID string,
+		req *CompleteUploadRequest,
+	) (*CompleteUploadResponse, error)
+
+	// UploadFiles uploads dataset files based on the provided request information
+	UploadFiles(
+		ctx context.Context,
+		h *commonpb.Header,
+		datasetID string,
+		versionID string,
+		req *UploadFilesRequest,
+	) (*UploadFilesResult, error)
+
+	// DeleteFiles deletes files from a dataset version directory
+	DeleteFiles(
+		ctx context.Context,
+		h *commonpb.Header,
+		datasetID string,
+		versionID string,
+		req *DeleteFilesRequest,
+	) (*DeleteFilesResult, error)
 }

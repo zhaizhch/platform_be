@@ -96,3 +96,30 @@ type CreateDirectoryResult struct {
 	StoragePath  string `json:"source_path"`
 	SoftLinkPath string `json:"soft_link_path"`
 }
+
+// DeleteSummary 删除统计信息
+type DeleteSummary struct {
+	Total   string `json:"total"`   // 总文件数
+	Success string `json:"success"` // 成功文件数
+	Failed  string `json:"failed"`  // 失败文件数
+}
+
+// DeleteCurrentStats 删除当前统计
+type DeleteCurrentStats struct {
+	FileCount int64 `json:"file_count"` // 文件数量
+	TotalSize int64 `json:"total_size"` // 总文件大小
+}
+
+// DeleteFailedFile 删除失败的文件信息
+type DeleteFailedFile struct {
+	Name  string `json:"name"`  // 文件名
+	Error string `json:"error"` // 错误信息
+}
+
+// DeleteFilesResult 删除文件结果
+type DeleteFilesResult struct {
+	Status       string             `json:"status"`        // 删除状态：success/partial_success/failed
+	Summary      DeleteSummary      `json:"summary"`       // 删除统计信息
+	CurrentStats DeleteCurrentStats `json:"current_stats"` // 当前统计信息
+	Failures     []DeleteFailedFile `json:"failures"`      // 删除失败的文件列表
+}

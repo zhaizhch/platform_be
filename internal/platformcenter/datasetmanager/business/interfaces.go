@@ -255,6 +255,7 @@ type DatasetVersionManager interface {
 	// completeSaveAsProcess completes the saveas process
 	CompleteSaveAsProcess(
 		ctx context.Context,
+		header *pbcommon.Header,
 		version *api.DatasetVersion,
 		requestVersion *api.DatasetVersion,
 		createDirResp *workerclient.CreateDirectoryResult,
