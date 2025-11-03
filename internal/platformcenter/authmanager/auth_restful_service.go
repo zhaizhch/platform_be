@@ -15,11 +15,14 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/service"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/authmanager"
 
 	"github.com/prometheus/client_golang/prometheus"
+	"go.uber.org/zap"
 	"google.golang.org/grpc"
 	"gorm.io/gorm"
 )
@@ -32,6 +35,7 @@ type PlatformAuthService struct {
 
 	iamService    service.IAMService
 	apiKeyService service.APIKeyInterface
+	db            *gorm.DB
 }
 
 // NewPlatformAuthService just empty for now.
@@ -39,6 +43,7 @@ func NewPlatformAuthService(components components.PlatformComponents) (*Platform
 	return &PlatformAuthService{
 		iamService:    service.New(components.GetDB()),
 		apiKeyService: service.NewAPIKeyService(components.GetDB()),
+		db:            components.GetDB(),
 	}, nil
 }
 
@@ -64,7 +69,6 @@ func (s *PlatformAuthService) GetServiceHandlerRegisterFn() server.ServiceHandle
 
 // GetAuthToken function.
 // get the JWT or APIKey based on request
-// only JWT is supported now
 func (s *PlatformAuthService) GetAuthToken(
 	ctx context.Context,
 	request *pb.GetTokenRequest,
@@ -130,7 +134,6 @@ func (s *PlatformAuthService) Login(ctx context.Context, in *pb.LoginRequest) (*
 
 // RefreshToken refresh token
 func (s *PlatformAuthService) RefreshToken(ctx context.Context, in *pb.LoginRequest) (*pb.UserToken, error) {
-	// TODO: 鉴权
 	authInfo := types.GetAuthInfo(ctx)
 	if authInfo == nil {
 		return nil, errors.NewRPCError(codes.Unauthenticated, "no auth info found in context")
@@ -171,8 +174,16 @@ func (s *PlatformAuthService) DeleteAPIKey(
 	in *pb.DeleteAPIKeyRequest,
 ) (*common.SuccessResponse, error) {
 	log := trace.GetLogger(ctx)
-	// TODO 鉴权 非Admin用户仅允许删除自己的API key
-	err := s.apiKeyService.DeleteAPIKey(ctx, types.MustParseUUID(in.KeyId))
+	// 鉴权，平台管理员可以删除所有人的，其余成员只能删除自己的
+	keyData, err := s.apiKeyService.QueryAPIKeyWithID(ctx, types.MustParseUUID(in.KeyId))
+	if err != nil {
+		return nil, err
+	}
+	if keyData.UserID != in.Header.User.Id && !internalapi.IsGlobalAdmin(s.db, in.Header.User.Id) {
+		log.Errorf("user %d has no permission to delete api key %s", in.Header.User.Id, in.KeyId)
+		return nil, errors.NewRPCError(codes.PermissionDenied, "user has no permission to delete api key")
+	}
+	err = s.apiKeyService.DeleteAPIKey(ctx, types.MustParseUUID(in.KeyId))
 	if err != nil && !nativeerr.Is(err, gorm.ErrRecordNotFound) {
 		log.Errorf("delete api key failed, err: %v", err)
 		return nil, errors.NewRPCError(codes.FailedDeleteAPIKey, "delete api key failed")
@@ -187,7 +198,6 @@ func (s *PlatformAuthService) CreateTaskAPIKey(
 	ctx context.Context,
 	in *pb.CreateTaskAPIKeyRequest,
 ) (*pb.TaskAPIKeyResponse, error) {
-	// TODO 鉴权
 	log := trace.GetLogger(ctx)
 	keyData, err := s.apiKeyService.GenerateTaskAPIKey(ctx, in.Header.User.Username, in.Header.User.Id, in)
 	if err != nil {
@@ -206,7 +216,6 @@ func (s *PlatformAuthService) DeleteTaskAPIKey(
 	ctx context.Context,
 	in *pb.DeleteTaskAPIKeyRequest,
 ) (*common.SuccessResponse, error) {
-	// TODO 鉴权
 	log := trace.GetLogger(ctx)
 	err := s.apiKeyService.DelTaskAPIKey(ctx, types.MustParseUUID(in.TaskId))
 	if err != nil && !nativeerr.Is(err, gorm.ErrRecordNotFound) {
@@ -223,7 +232,6 @@ func (s *PlatformAuthService) GetTaskAPIKey(
 	ctx context.Context,
 	in *pb.GetTaskAPIKeyRequest,
 ) (*pb.TaskAPIKeyResponse, error) {
-	// TODO 鉴权
 	log := trace.GetLogger(ctx)
 	keyData, err := s.apiKeyService.QueryTaskAPIKey(ctx, types.MustParseUUID(in.TaskId))
 	if err != nil {
@@ -252,16 +260,35 @@ func (s *PlatformAuthService) GetPermissions(
 	ctx context.Context,
 	in *pb.GetPermissionsRequest,
 ) (*pb.PermissionInfoList, error) {
-	// TODO: 鉴权
+	// 只有平台管理员拥有权限
+	if !internalapi.IsGlobalAdmin(s.db, in.Header.User.Id) {
+		zap.S().Errorf("user %d has no permission to get permissions", in.Header.User.Id)
+		return nil, errors.NewRPCError(codes.PermissionDenied, "user has no permission to get permissions")
+	}
 	_ = ctx
 	return s.iamService.GetPermissions(in)
 }
 
 // GetRoles get roles by name and type
 func (s *PlatformAuthService) GetRoles(ctx context.Context, in *pb.GetRolesRequest) (*pb.RoleInfoList, error) {
-	// TODO: 鉴权
+	// 相应的管理员拥有权限
+	permission, err := s.auth(in.GetHeader().GetContext(), in.RoleType, in.Header.User.Id)
+	if err != nil {
+		return nil, err
+	}
+	if !permission {
+		return nil, errors.NewRPCError(codes.PermissionDenied, "user has no permission to get roles")
+	}
 	_ = ctx
-	return s.iamService.GetRoles(in)
+	return s.iamService.GetRoles(&api.RoleQuery{
+		Paging: types.Paging{
+			Page:     in.Page.Page,
+			PageSize: in.Page.PageSize,
+		},
+		RoleName:        in.RoleName,
+		RoleType:        in.RoleType,
+		ListPermissions: true,
+	})
 }
 
 // GetRolePermissions get role permissions
@@ -269,7 +296,27 @@ func (s *PlatformAuthService) GetRolePermissions(
 	ctx context.Context,
 	in *pb.GetRolePermissionRequest,
 ) (*pb.PermissionInfoList, error) {
-	// TODO: 鉴权
+	// 1. get role info by role id, get role type
+	roles, err := s.iamService.GetRoles(&api.RoleQuery{
+		RoleID: in.RoleId,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(roles.RoleInfoList) == 0 {
+		zap.S().Errorf("role %d not found", in.RoleId)
+		return nil, errors.NewRPCErrorf(codes.FailedQueryRoles, "role %d not found", in.RoleId)
+	}
+	roleType := roles.RoleInfoList[0].RoleType
+	// 2. check user has view role permission
+	permission, err := s.auth(in.GetHeader().GetContext(), roleType, in.Header.User.Id)
+	if err != nil {
+		return nil, err
+	}
+	if !permission {
+		return nil, errors.NewRPCError(codes.PermissionDenied,
+			"user has no permission to get role's permissions")
+	}
 	_ = ctx
 	return s.iamService.GetRolePermissions(in.RoleId)
 }

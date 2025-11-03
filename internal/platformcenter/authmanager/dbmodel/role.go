@@ -29,6 +29,9 @@ func (iamdb *iamDB) GetRoleList(db *gorm.DB, queryParam *api.RoleQuery) ([]*api.
 	if queryParam.RoleType != "" {
 		tx = tx.Where("role_type = ?", queryParam.RoleType)
 	}
+	if queryParam.RoleID != 0 {
+		tx = tx.Where("id = ?", queryParam.RoleID)
+	}
 
 	var total int64
 	if err := tx.Count(&total).Error; err != nil {
