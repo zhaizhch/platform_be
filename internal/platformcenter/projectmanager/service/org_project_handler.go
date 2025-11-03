@@ -220,11 +220,9 @@ func (s *PlatformPMService) GetMembers(ctx context.Context, request *pb.GetMembe
 		return nil, errorsrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
 	}
 	memberRolesList := make([]*pb.MemberRoleItem, len(memberInfoList))
-	userIDs := make([]int64, len(memberInfoList))
 	// get the reply info with the members info and orgUnit info, including the owner and roles' details info
 	for i, member := range memberInfoList {
 		memberRolesList[i] = BuildMemberRoleItem(orgUnitInfo[0], member)
-		userIDs[i] = member.ID
 	}
 	if isProject {
 		err = s.getAndFillUsersQuota(ctx, request.Header, orgUnitID.String(), memberRolesList)

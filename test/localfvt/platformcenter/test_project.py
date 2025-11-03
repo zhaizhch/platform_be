@@ -449,6 +449,32 @@ class TestProjectManager:
         print("验证在组织不为空时不能成功删除")
 
     @pytest.mark.smoke
+    def test_pm_member(self, ctx, platform_auth_headers):
+        client,header_admin,header_guest = start_and_init(ctx,platform_auth_headers)
+
+        print("✅验证反复修改同一个用户在同一队列中的角色")
+        # 更新包含软删除记录的用户角色
+        modify_member_body = {
+            "operation":"modify",
+            "member_list":[
+                {
+                    "user_id":7,
+                    "is_privileged_user": False
+                }
+             ]
+        }
+        projectID="f6a7b8c9-d0e1-4f23-abcd-ef1234567890"
+        queueID="5e6f7a8b-9c0d-4123-e4f5-a6b7c8d9e0f1"
+        status, _, res_body = client.post(f"/api/v2/projects/{projectID}/queues/{queueID}/members", body=modify_member_body, headers=header_admin)
+        assert status == 200
+        modify_member_body['member_list'][0]['is_privileged_user']=True
+        status, _, res_body = client.post(f"/api/v2/projects/{projectID}/queues/{queueID}/members", body=modify_member_body, headers=header_admin)
+        assert status == 200
+        status, _, res_body = client.get(f"/api/v2/projects/{projectID}/queues/{queueID}/members?name=testuser-5", headers=header_admin)
+        assert status == 200
+        assert res_body.member_list[0].is_privileged_user == True
+
+    @pytest.mark.smoke
     def test_pm_normal_user_angle(self, ctx, platform_auth_headers):
         """ Project Manager normal user angle related RESTful test """
         platformcenter = ctx.grpc_server("PlatformCenter")

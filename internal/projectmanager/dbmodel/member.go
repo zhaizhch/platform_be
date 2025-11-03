@@ -58,10 +58,6 @@ func (dbm *pmcDBModel) UpdateMemberRole(
 		}
 
 		if err := tx.Model(&api.UserRelationRoles{}).Clauses(clause.OnConflict{
-			Columns: []clause.Column{
-				{Name: "user_peer_relation_id"},
-				{Name: "role_id"},
-			},
 			// for roles that already existed, do nothing
 			DoNothing: true,
 		}).CreateInBatches(newRelationRoles, 5).Error; err != nil {
