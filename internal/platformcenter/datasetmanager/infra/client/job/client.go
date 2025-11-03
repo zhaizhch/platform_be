@@ -10,6 +10,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/quotamanager/cache/node"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbjob "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
 
@@ -136,7 +137,7 @@ func buildPreprocessJobSpecAndMeta(
 				ProjectId: jobCtx.ProjID.String(),
 			},
 		},
-		AssetType:  "data",
+		AssetType:  node.AssetTypeData,
 		AssetId:    jobCtx.NewVersionID.String(),
 		UsageBytes: jobCtx.SizeBytes,
 		Enforce:    false,

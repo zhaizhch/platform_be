@@ -15,7 +15,6 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/auth"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/job"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/pathutils"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/repo"
 	pathutils "gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/utils"
 	projectAPI "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
@@ -193,27 +192,13 @@ func (pm *preprocessJobManager) prepareK8sJobParams(
 		SoftLinkPath:    softLinkPath,
 	}
 
-	err = pm.createVersionAndJobInTransaction(ctxt, newVersionID)
-	if err != nil {
-		logger.Errorf("Failed to create preprocess job in transaction: %v", err)
-		return nil, err
+	return &K8sJobParams{
+		K8sJobCtx:       k8sJobCtx,
+		JobCtxForClient: jobCtxForClient,
+		CreationContext: creationContext,
+		PreprocessJobID: preprocessJobID,
+		NewVersionID:    newVersionID,
 	}
-
-	// 5. 更新预处理任务状态为Pending
-	if err := pm.updateJobStatusToPending(ctx, preprocessJobID); err != nil {
-		logger.Errorf("Failed to update preprocess job status to pending: %v", err)
-		return nil, err
-	}
-
-	// 6. 返回响应
-	result := &JobCreationResult{
-		ID:        preprocessJobID,
-		VersionID: newVersionID,
-	}
-
-	logger.Infof("Successfully created preprocess job %s for new version %s, JobManager job ID: %s",
-		preprocessJobID, newVersionID, resp.GetId())
-	return result, nil
 }
 
 // getOriginalDatasetAndVersion 获取原始数据集和版本信息
@@ -342,38 +327,6 @@ func (pm *preprocessJobManager) createVersionSource(
 		return nil, NewErrInternal(fmt.Errorf("failed to create version source: %w", err))
 	}
 	return versionSource, nil
-}
-
-// createVersion 创建新版本
-func (pm *preprocessJobManager) createVersion(
-	verCtx *VersionCreationContext,
-) (types.UUID, error) {
-	logger := trace.GetLogger(verCtx.Ctx)
-	_ = verCtx.OriginalDataset
-	newVersion := &api.DatasetVersion{
-		DatasetID:      verCtx.Req.OriginalDatasetID,
-		Name:           verCtx.Req.VersionName,
-		Description:    verCtx.OriginalVersion.Description,
-		InputSizeBytes: verCtx.InputSizeBytes,
-		Status:         types.DatasetVersionStateEmpty, // 新版本初始状态为EMPTY
-		ImportMethod:   types.DatasetImportMethodPreprocess,
-		SourceID:       verCtx.VersionSource.ID,
-		StoragePath:    verCtx.SoftLink,
-		ExtraInfo:      verCtx.OriginalVersion.ExtraInfo,
-	}
-
-	// Create version record
-	if err := pm.versionRepo.Create(verCtx.Ctx, verCtx.Tx, newVersion); err != nil {
-		// Check for unique constraint violation
-		if errors.Is(err, gorm.ErrDuplicatedKey) {
-			logger.Errorf("Unique constraint violation when creating dataset version: %v", err)
-			return types.UUID{}, NewErrAlreadyExists("dataset version")
-		}
-		logger.Errorf("Failed to create version: %v", err)
-		return types.UUID{}, NewErrInternal(fmt.Errorf("failed to create version: %w", err))
-	}
-
-	return newVersion.ID, nil
 }
 
 // createVersionWithID 使用指定ID创建新版本
