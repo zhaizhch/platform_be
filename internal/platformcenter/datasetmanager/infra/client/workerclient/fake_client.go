@@ -20,6 +20,7 @@ func build() *FakeWorkerClient {
 		CleanUpDirectoriesCalls:    make([]CleanUpDirectoriesCall, 0),
 		DeleteDatasetAsyncCalls:    make([]DeleteDatasetAsyncCall, 0),
 		ListFilesCalls:             make([]ListFilesCall, 0),
+		GetDirectorySizeCalls:      make([]GetDirectorySizeCall, 0),
 	}
 }
 
@@ -58,6 +59,13 @@ type ListFilesCall struct {
 	Req       *ListFilesRequest
 }
 
+// GetDirectorySizeCall represents a call to GetDirectorySize
+type GetDirectorySizeCall struct {
+	Ctx    context.Context
+	Header *commonpb.Header
+	Req    *GetDirectorySizeRequest
+}
+
 // FakeWorkerClient implements a fake worker client for testing purposes
 type FakeWorkerClient struct {
 	// Call tracking
@@ -65,6 +73,7 @@ type FakeWorkerClient struct {
 	CleanUpDirectoriesCalls    []CleanUpDirectoriesCall
 	DeleteDatasetAsyncCalls    []DeleteDatasetAsyncCall
 	ListFilesCalls             []ListFilesCall
+	GetDirectorySizeCalls      []GetDirectorySizeCall
 
 	// Mock responses
 	CreateDataDirectoriesResult *CreateDirectoryResult
@@ -73,6 +82,8 @@ type FakeWorkerClient struct {
 	DeleteDatasetAsyncError     error
 	ListFilesResult             *ListFilesResponse
 	ListFilesError              error
+	GetDirectorySizeResult      *DirectorySizeResult
+	GetDirectorySizeError       error
 }
 
 // CreateDataDirectories creates data directories for dataset storage
@@ -189,5 +200,50 @@ func (fwc *FakeWorkerClient) ListFiles(
 		Total:     2,
 		TotalSize: 1024,
 		Status:    "success",
+	}, nil
+}
+
+// GetDirectorySize gets the size of a directory
+func (fwc *FakeWorkerClient) GetDirectorySize(
+	ctx context.Context,
+	h *commonpb.Header,
+	req *GetDirectorySizeRequest,
+) (*DirectorySizeResult, error) {
+	// Record the call
+	fwc.GetDirectorySizeCalls = append(fwc.GetDirectorySizeCalls, GetDirectorySizeCall{
+		Ctx:    ctx,
+		Header: h,
+		Req:    req,
+	})
+
+	// Return mock response or error
+	if fwc.GetDirectorySizeError != nil {
+		return nil, fwc.GetDirectorySizeError
+	}
+
+	if fwc.GetDirectorySizeResult != nil {
+		return fwc.GetDirectorySizeResult, nil
+	}
+
+	// Default response
+	return &DirectorySizeResult{
+		FileCount: 5,
+		TotalSize: 10240,
+		Files: FileList{
+			&FileInfo{
+				Name:       "file1.txt",
+				Type:       FileTypeFile,
+				Size:       1024,
+				CreatedAt:  "2023-01-01T00:00:00Z",
+				ModifiedAt: "2023-01-01T00:00:00Z",
+			},
+			&FileInfo{
+				Name:       "file2.txt",
+				Type:       FileTypeFile,
+				Size:       2048,
+				CreatedAt:  "2023-01-01T00:00:00Z",
+				ModifiedAt: "2023-01-01T00:00:00Z",
+			},
+		},
 	}, nil
 }

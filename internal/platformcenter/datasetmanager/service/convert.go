@@ -120,6 +120,11 @@ func convertCreateRequest(
 // 转换protobuf数据集模型到业务层模型
 func convertDatasetModel(request *pb.CreateDatasetRequest) (*api.Dataset, error) {
 	dataset := &api.Dataset{
+		BaseModel: types.BaseModel{
+			ID:        types.NewUUID(),
+			CreatedAt: time.Now(),
+			UpdatedAt: time.Now(),
+		},
 		Name:       request.Dataset.Name,
 		Category:   convertDatasetCategory(request.Dataset.Category),
 		Format:     convertDatasetFormat(request.Dataset.Format),
@@ -154,6 +159,11 @@ func convertDatasetModel(request *pb.CreateDatasetRequest) (*api.Dataset, error)
 // 转换protobuf版本模型到业务层模型
 func convertVersionModel(request *pb.CreateDatasetRequest) *api.DatasetVersion {
 	version := &api.DatasetVersion{
+		BaseModel: types.BaseModel{
+			ID:        types.NewUUID(),
+			CreatedAt: time.Now(),
+			UpdatedAt: time.Now(),
+		},
 		Name:           request.Version.Name,
 		ImportMethod:   convertImportMethod(request.Version.ImportMethod),
 		InputSizeBytes: request.Version.Size,
@@ -164,6 +174,10 @@ func convertVersionModel(request *pb.CreateDatasetRequest) *api.DatasetVersion {
 	// Set optional description
 	if desc := request.Version.Description; desc != "" {
 		version.Description = &desc
+	}
+
+	if version.ImportMethod == types.DatasetImportMethodSaveAs {
+		version.SaveasStoragePath = request.Version.SaveasStoragePath
 	}
 
 	return version
@@ -420,6 +434,11 @@ func convertPurposeFromPB(purpose pbcommon.WorkloadType) types.WorkloadType {
 // 转换AddVersionRequest到业务层模型
 func convertAddVersionRequest(request *pb.AddVersionRequest) *api.DatasetVersion {
 	version := &api.DatasetVersion{
+		BaseModel: types.BaseModel{
+			ID:        types.NewUUID(),
+			CreatedAt: time.Now(),
+			UpdatedAt: time.Now(),
+		},
 		Name:           request.Version.Name,
 		ImportMethod:   convertImportMethod(request.Version.ImportMethod),
 		InputSizeBytes: request.Version.Size,
@@ -436,8 +455,6 @@ func convertAddVersionRequest(request *pb.AddVersionRequest) *api.DatasetVersion
 	if request.Version.ImportMethod == pb.ImportMethod_SAVE_AS {
 		version.SaveasStoragePath = request.Version.SaveasStoragePath
 	}
-
-	// TODO: wy 对于手动复制导入方式，需要传comment到工单系统
 
 	return version
 }

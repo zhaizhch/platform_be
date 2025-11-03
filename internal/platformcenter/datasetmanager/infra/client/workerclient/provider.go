@@ -103,3 +103,13 @@ func ListFilesWithProvider(
 	client := GetWorkerClient()
 	return client.ListFiles(ctx, h, datasetID, versionID, req)
 }
+
+// GetDirectorySizeWithProvider gets the size of a directory
+func GetDirectorySizeWithProvider(
+	ctx context.Context,
+	h *commonpb.Header,
+	req *GetDirectorySizeRequest,
+) (*DirectorySizeResult, error) {
+	client := GetWorkerClient()
+	return client.GetDirectorySize(ctx, h, req)
+}

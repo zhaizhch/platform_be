@@ -17,6 +17,11 @@ import (
 	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 )
 
+const (
+	// StatusError represents a error operation status
+	StatusError = "error"
+)
+
 // WorkerClient represents a client for communicating with the worker service
 type WorkerClient struct {
 	baseURL    string
@@ -366,4 +371,71 @@ func (c *WorkerClient) ListFiles(
 	}
 
 	return &listFilesResponse, nil
+}
+
+// GetDirectorySize gets the size of a directory via HTTP POST request
+func (c *WorkerClient) GetDirectorySize(
+	ctx context.Context,
+	h *commonpb.Header,
+	req *GetDirectorySizeRequest,
+) (*DirectorySizeResult, error) {
+	_ = h
+	logger := trace.GetLogger(ctx)
+
+	// Build request body
+	requestBody := struct {
+		StoragePath string `json:"storage_path"`
+	}{
+		StoragePath: req.StoragePath,
+	}
+
+	// Marshal the request body to JSON
+	jsonBody, err := json.Marshal(requestBody)
+	if err != nil {
+		return nil, fmt.Errorf("failed to marshal request body: %w", err)
+	}
+
+	// Log the request body for debugging
+	logger.Debugf("GetDirectorySize request body: %s", string(jsonBody))
+
+	// Create the HTTP request
+	requestURL := fmt.Sprintf("%s/internalapi/v2/datasets/datasize", c.baseURL)
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, requestURL, bytes.NewBuffer(jsonBody))
+	if err != nil {
+		return nil, fmt.Errorf("failed to create HTTP request: %w", err)
+	}
+
+	// Set headers
+	httpReq.Header.Set("Content-Type", "application/json")
+
+	// Execute the HTTP request
+	resp, err := c.httpClient.Do(httpReq)
+	if err != nil {
+		return nil, fmt.Errorf("failed to execute HTTP request: %w", err)
+	}
+	defer func() {
+		if err := resp.Body.Close(); err != nil {
+			// Log the error but don't return it since we've already processed the response
+			logger.Debugf("Failed to close response body: %v", err)
+		}
+	}()
+
+	// Read the response body
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read response body: %w", err)
+	}
+
+	// Check for non-success status codes
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("request failed with status %d: %s", resp.StatusCode, string(body))
+	}
+
+	// Parse the response
+	var directorySizeResponse DirectorySizeResult
+	if err := json.Unmarshal(body, &directorySizeResponse); err != nil {
+		return nil, fmt.Errorf("failed to unmarshal response: %w", err)
+	}
+
+	return &directorySizeResponse, nil
 }

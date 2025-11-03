@@ -160,6 +160,8 @@ type FileSizeCallbackRequest struct {
 	ExpectedFormat string                    `json:"expected_format,omitempty"` // 仅manual_upload方式使用
 	DeletedFiles   []string                  `json:"deleted_files,omitempty"`   // 仅manual_upload方式使用
 	Timestamp      string                    `json:"timestamp"`
+	Status         string                    `json:"status"`
+	Error          string                    `json:"error_message"`
 }
 
 // PreprocessJobLite 预处理任务精简信息
@@ -223,7 +225,7 @@ type PreprocessJobCreationRequest struct {
 	// Extracted fields from Request
 	VersionName    string
 	ComputingQuota *pbcommon.ComputingQuotaItem
-	QueueID        string
+	QueueID        types.UUID
 	JobName        string
 	Description    string
 	SizeBytes      int64
@@ -238,6 +240,7 @@ type PreprocessK8sJobCreationContext struct {
 	UserID            int64
 	OriginalDatasetID types.UUID
 	OriginalVersionID types.UUID
+	QueueID           types.UUID
 	ComputingQuota    *pbcommon.ComputingQuotaItem
 	OriginalDataset   *DatasetDetailResult
 	OriginalVersion   *api.DatasetVersion

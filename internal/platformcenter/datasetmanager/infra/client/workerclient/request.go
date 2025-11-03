@@ -34,6 +34,11 @@ type ListFilesRequest struct {
 	PageSize     int    `json:"page_size"`
 }
 
+// GetDirectorySizeRequest represents the request structure for getting directory size
+type GetDirectorySizeRequest struct {
+	StoragePath string `json:"storage_path"`
+}
+
 // AsyncDeleteParam represents a single dataset version deletion parameter
 type AsyncDeleteParam struct {
 	DatasetID string `json:"datasetid"`

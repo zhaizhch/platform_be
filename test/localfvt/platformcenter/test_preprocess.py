@@ -14,6 +14,9 @@ class TestPreprocessManager:
         platformcenter = ctx.grpc_server("PlatformCenter")
         platformcenter.start()
 
+        quotamanager = ctx.grpc_server("QuotaManagerServer")
+        quotamanager.start()
+
         client = platformcenter.client(endpoint="restful")
 
         # 准备请求头
@@ -73,10 +76,10 @@ class TestPreprocessManager:
             "version_id": version_id,
             "computing_quota": {
                 "computing_resource_spec": {
-                    "machine_model": "A100",
-                    "accelerator_count": 8,
-                    "cpu_cores": 32,
-                    "host_mem_mib": 128000
+                    "machine_model": "A100-2",
+                    "accelerator_count": 1,
+                    "cpu_cores": 2,
+                    "host_mem_mib": 4096
                 },
                 "replica": 1,
                 "priority": "high"
@@ -91,7 +94,7 @@ class TestPreprocessManager:
         status, _, res_body = client.post("/api/v2/datasets/preprocessing", 
                                         headers=headers, 
                                         body=json.dumps(create_request))
-        print(res_body)
+        # print(res_body)
         assert status == 200
         job_id = res_body.id
         target_version_id = res_body.version_id

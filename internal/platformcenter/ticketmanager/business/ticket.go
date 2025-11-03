@@ -203,7 +203,7 @@ func (b *ticketBusiness) collectUserAndOrgInfo(tickets []*api.Ticket) (map[int64
 	return userIDs, orgUnits
 }
 
-// fetchUserNames retrieves usernames in batch
+// fetchUserNames retrieves user names in batch
 func (b *ticketBusiness) fetchUserNames(ctx context.Context, userIDs map[int64]bool) map[int64]string {
 	userNames := make(map[int64]string)
 	if len(userIDs) > 0 {

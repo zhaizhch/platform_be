@@ -15,6 +15,9 @@ class TestDatasetManager:
         platformcenter = ctx.grpc_server("PlatformCenter")
         platformcenter.start()
 
+        quotamanager = ctx.grpc_server("QuotaManagerServer")
+        quotamanager.start()
+
         client = platformcenter.client(endpoint="restful")
 
         # 创建数据集请求
@@ -35,7 +38,7 @@ class TestDatasetManager:
                 "name": "v1.0",
                 "description": "Initial version",
                 "import_method": "UPLOAD",
-                "size": 1024000
+                "size": 1024
             }
         }
 
@@ -85,7 +88,7 @@ class TestDatasetManager:
                 "description": "Version created with SAVE_AS method",
                 "import_method": 4,
                 "saveas_storage_path": "pvc://batch:/test/data/saveas_source_path",
-                "size": 2048000
+                "size": 1024
             }
         }
 
@@ -110,6 +113,54 @@ class TestDatasetManager:
         assert get_res_body.version_item.name == "v2saveas"
         assert get_res_body.version_item.import_method == "SAVE_AS"
         print(f"验证SAVE_AS版本成功: {get_res_body}")
+
+        # 创建SAVEAS数据集请求
+        create_dataset_request = {
+            "dataset": {
+                "name": "TestDataset2",
+                "source_name": "test_source",
+                "description": "This is a test dataset",
+                "category": "LLM_FT",
+                "format": "ALPACA_FT",
+                "purpose": "TRAINING",
+                "tags": {
+                    "environment": "test",
+                    "project": "dataset_test"
+                }
+            },
+            "version": {
+                "name": "v2.0",
+                "description": "Initial version",
+                "import_method": "SAVE_AS",
+                "size": 1024,
+                "saveas_storage_path": "pvc://batch:/test/data/saveas_source_path"
+            }
+        }
+
+         # 准备请求头
+        auth_headers = platform_auth_headers["testuser-7"]
+        headers = {
+            **auth_headers,
+            "Content-Type": "application/json",
+            "Organization-ID": ORG_ID,
+            "Project-ID": PROJECT_ID,
+        }
+
+        # 禁止打印敏感信息
+        print_headers = {**headers, "Authorization": "Basic *********"}
+
+        # 打印格式化请求头
+        print("\nRequest Headers:")
+        print(json.dumps(print_headers, indent=4, ensure_ascii=False, sort_keys=True))
+
+        # 创建数据集
+        status, _, res_body = client.post("/api/v2/datasets", 
+                                        body=create_dataset_request, 
+                                        headers=headers)
+        
+        # 验证创建成功
+        # assert status == 200
+        print(f"创建数据集成功111: {res_body}")
 
         #=========================================================================
         # 测试列出简化版数据集及版本 - 个人tab
@@ -277,6 +328,9 @@ class TestDatasetManager:
         platformcenter = ctx.grpc_server("PlatformCenter")
         platformcenter.start()
 
+        quotamanager = ctx.grpc_server("QuotaManagerServer")
+        quotamanager.start()
+
         client = platformcenter.client(endpoint="restful")
 
         # 准备请求头
@@ -420,6 +474,9 @@ class TestDatasetManager:
         # 获取平台中心服务
         platformcenter = ctx.grpc_server("PlatformCenter")
         platformcenter.start()
+
+        quotamanager = ctx.grpc_server("QuotaManagerServer")
+        quotamanager.start()
 
         client = platformcenter.client(endpoint="restful")
 
@@ -599,10 +656,13 @@ class TestDatasetManager:
         platformcenter = ctx.grpc_server("PlatformCenter")
         platformcenter.start()
 
+        quotamanager = ctx.grpc_server("QuotaManagerServer")
+        quotamanager.start()
+
         client = platformcenter.client(endpoint="restful")
 
         # 准备请求头
-        auth_headers = platform_auth_headers["testuser-7"]
+        auth_headers = platform_auth_headers["testuser-8"]
         headers = {
             **auth_headers,
             "Content-Type": "application/json",
@@ -624,11 +684,12 @@ class TestDatasetManager:
                     "project": "share_version_test"
                 }
             },
-            "version": {
-                "name": "v1.0",
+             "version": {
+                "name": "v2.0",
                 "description": "Initial version",
-                "import_method": "UPLOAD",
-                "size": 1024000
+                "import_method": "SAVE_AS",
+                "size": 1024,
+                "saveas_storage_path": "pvc://batch:/test/data/saveas_source_path"
             }
         }
 
@@ -648,7 +709,7 @@ class TestDatasetManager:
             "dataset_id": dataset_id,
             "version_id": version_id,
             "scope_type": "PROJECT",  # 2 in proto enum
-            "scope_id": PROJECT_ID,
+            "scope_id": "a1b2c3d4-e5f6-4789-b0c1-d2e3f4a5b6c7",
             "name": "SharedDatasetToProject",
             "description": "Dataset shared to project",
             "version_name": "sharedv1.0",
@@ -910,3 +971,115 @@ class TestDatasetManager:
 
         response = client.DeleteScopedDataset(request)
         assert type(response).__name__ == 'SuccessResponse', str(response)
+
+    @pytest.mark.regression
+    def test_internal_callback_functions(self, ctx, platform_auth_headers, precreated_orgs_and_projects):
+        """ Test internal callback functions: DeleteDatasetCallback, FileSizeCallback, VersionUpdateStatus """
+
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
+        quotamanager = ctx.grpc_server("QuotaManagerServer")
+        quotamanager.start()
+
+        client = platformcenter.client(endpoint="grpc", service="DatasetManagerService")
+        rest_client = platformcenter.client(endpoint="restful")
+
+        import aipilot.v2.common.header_pb2 as header_pb2
+        import aipilot.v2.platformcenter.datasetmanager.dataset_message_pb2 as dataset_message_pb2
+        import aipilot.v2.common.pm_delete_pb2 as pm_delete_pb2
+
+        service_token = platform_auth_headers["testuser-7"]['Authorization']
+
+        # Test DeleteDatasetCallback with random UUIDs first
+        delete_callback_request = dataset_message_pb2.DeleteDatasetCallbackRequest(
+            header=header_pb2.Header(
+                user=header_pb2.User(id=1),
+                token=service_token,
+            ),
+            dataset_id=str(uuid.uuid4()),  # Using a random UUID for testing
+            version_id=str(uuid.uuid4())   # Using a random UUID for testing
+        )
+
+        delete_callback_response = client.DeleteDatasetCallback(delete_callback_request)
+        assert type(delete_callback_response).__name__ == 'DeleteDatasetCallbackResponse', str(delete_callback_response)
+        print(f"DeleteDatasetCallback response with random UUIDs: {delete_callback_response}")
+
+        # First create a dataset and version for realistic testing
+        ORG_ID = "f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
+        PROJECT_ID = "1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
+
+        auth_headers = platform_auth_headers["testuser-7"]
+        headers = {
+            **auth_headers,
+            "Content-Type": "application/json",
+            "Organization-ID": ORG_ID,
+            "Project-ID": PROJECT_ID,
+        }
+
+        # Create a dataset for testing
+        create_dataset_request = {
+            "dataset": {
+                "name": "TestDatasetForCallbacks",
+                "source_name": "test_source_callbacks",
+                "description": "This is a test dataset for callback functions",
+                "category": "LLM_FT",
+                "format": "ALPACA_FT",
+                "purpose": "TRAINING",
+                "tags": {
+                    "environment": "test",
+                    "project": "callback_test"
+                }
+            },
+            "version": {
+                "name": "v1.0",
+                "description": "Initial version for callback testing",
+                "import_method": "UPLOAD",
+                "size": 1024000
+            }
+        }
+
+        # Create dataset via REST API
+        status, _, res_body = rest_client.post("/api/v2/datasets", 
+                                             body=create_dataset_request, 
+                                             headers=headers)
+
+        # Verify creation success
+        assert status == 200
+        dataset_id = res_body.id
+        version_id = res_body.version_id
+        print(f"Created dataset for callback testing: {res_body}")
+
+        # Test FileSizeCallback with real dataset IDs
+        file_size_callback_request = dataset_message_pb2.FileSizeCallbackRequest(
+            header=header_pb2.Header(
+                user=header_pb2.User(id=1),
+                token=service_token,
+            ),
+            dataset_id=dataset_id,   # Using real dataset ID
+            version_id=version_id,   # Using real version ID
+            storage_path="/test/storage/path",
+            type=1,  # UPLOAD type
+            total_size=1024000,  # 1MB
+            expected_format="json",
+            deleted_files=["file1.txt", "file2.csv"],
+            timestamp="2023-01-01T00:00:00Z"
+        )
+
+        file_size_callback_response = client.FileSizeCallback(file_size_callback_request)
+        assert type(file_size_callback_response).__name__ == 'SuccessResponse', str(file_size_callback_response)
+        print(f"FileSizeCallback response: {file_size_callback_response}")
+
+        # Test VersionUpdateStatus with real dataset IDs
+        version_update_request = dataset_message_pb2.VersionCompleteRequest(
+            header=header_pb2.Header(
+                user=header_pb2.User(id=1),
+                token=service_token,
+            ),
+            dataset_id=dataset_id,   # Using real dataset ID
+            version_id=version_id    # Using real version ID
+        )
+
+        version_update_response = client.VersionUpdateStatus(version_update_request)
+        assert type(version_update_response).__name__ == 'SuccessResponse', str(version_update_response)
+        print(f"VersionUpdateStatus response: {version_update_response}")

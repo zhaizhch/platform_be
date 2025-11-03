@@ -7,6 +7,7 @@ import (
 	platformapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
+	"gitlab.bjuci.io/platform-be/internal/common/offlinejob"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
@@ -58,6 +59,37 @@ func (s *DatasetManagerService) checkCreatePreprocessPermissions(
 	return nil
 }
 
+// checkJobQuota verifies that sufficient quota is available for the job
+func (s *DatasetManagerService) checkJobQuota(
+	ctx context.Context,
+	logger *zap.SugaredLogger,
+	request *pb.CreatePreprocessJobRequest,
+) error {
+	// Convert ComputingQuota to ComputingQuotaItem array
+	quotaItems := []*pbcommon.ComputingQuotaItem{request.ComputingQuota}
+
+	// Call PreCheckJobQuota to verify quota availability
+	quotaResp, err := offlinejob.PreCheckQuota(
+		ctx,
+		request.Header,
+		request.QueueId,
+		request.ComputingQuota.Priority,
+		quotaItems,
+		s.quotaClient,
+	)
+	if err != nil {
+		logger.Errorf("Failed to check job quota: %v", err)
+		return errors.NewRPCErrorf(codes.PreprocessJobExternalServiceError, "failed to check job quota: %v", err)
+	}
+
+	if !quotaResp.Pass {
+		logger.Errorf("Job quota check failed: %s", quotaResp.Message)
+		return errors.NewRPCErrorf(codes.QuotaNotEnough, "job quota not enough: %s", quotaResp.Message)
+	}
+
+	return nil
+}
+
 // buildPreprocessJobRequest constructs the business layer request
 func (s *DatasetManagerService) buildPreprocessJobRequest(
 	userID int64,
@@ -76,7 +108,7 @@ func (s *DatasetManagerService) buildPreprocessJobRequest(
 		// Extracted fields from Request
 		VersionName:    request.VersionName,
 		ComputingQuota: request.ComputingQuota,
-		QueueID:        request.QueueId,
+		QueueID:        types.MustParseUUID(request.QueueId),
 		JobName:        request.JobName,
 		Description:    request.Description,
 		SizeBytes:      request.SizeBytes,
@@ -113,13 +145,16 @@ func (s *DatasetManagerService) CreatePreprocessJob(
 		return nil, err
 	}
 
-	// TODO: wy checkout job quota
+	// Check quota
+	if err := s.checkJobQuota(ctx, logger, request); err != nil {
+		return nil, err
+	}
 
 	// Build preprocess job request
 	preprocessReq := s.buildPreprocessJobRequest(userID, orgID, projID, originalDatasetID, originalVersionID, request)
 
 	// Call business layer to create preprocess job
-	result, err := s.preprocessJobManager.CreatePreprocessJobWithVersion(ctx, preprocessReq)
+	result, err := s.preprocessJobManager.CreatePreprocessJobWithVersion(ctx, request.Header, preprocessReq)
 	if err != nil {
 		logger.Errorf("Failed to create preprocess job: %v", err)
 		return nil, s.handleJobBusinessError(ctx, err)

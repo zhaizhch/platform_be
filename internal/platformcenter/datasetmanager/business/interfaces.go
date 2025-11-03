@@ -219,7 +219,10 @@ type DatasetVersionManager interface {
 		ctx context.Context,
 		header *pbcommon.Header,
 		datasetID types.UUID,
-	) (createDirResp *workerclient.CreateDirectoryResult, sourceID types.UUID, versionID types.UUID, err error)
+		versionID types.UUID,
+		sourceID types.UUID,
+		ownerType types.OwnerType,
+	) (createDirResp *workerclient.CreateDirectoryResult, err error)
 
 	CleanupDirectories(
 		ctx context.Context,
@@ -232,14 +235,12 @@ type DatasetVersionManager interface {
 		ctx context.Context,
 		header *pbcommon.Header,
 		version *api.DatasetVersion,
-		createdVersionID types.UUID,
 	) error
 
 	HandleManualCopyTicket(
 		ctx context.Context,
 		header *pbcommon.Header,
 		version *api.DatasetVersion,
-		createdVersionID types.UUID,
 		comment string,
 		createDirResp *workerclient.CreateDirectoryResult,
 	) error
@@ -269,6 +270,7 @@ type PreprocessJobManager interface {
 	// CreatePreprocessJobWithVersion 创建预处理任务和新版本
 	CreatePreprocessJobWithVersion(
 		ctx context.Context,
+		header *pbcommon.Header,
 		req *PreprocessJobCreationRequest,
 	) (*JobCreationResult, error)
 
