@@ -142,7 +142,7 @@ func (op *JobOperation) IsCompleteOp() bool {
 
 // BindingQueue 在本次运行中绑定一个worker queue
 func (op *JobOperation) BindingQueue(queue workqueue.TypedRateLimitingInterface[*JobOperation]) {
-	if op.bindingQueue != nil {
+	if op.bindingQueue == nil {
 		op.bindingQueue = queue
 	}
 }
