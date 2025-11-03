@@ -55,6 +55,13 @@ service JobManagerService {
       get : "/api/v2/hotmodels"
     };
   }
+
+  // 统计运行中任务
+  rpc CountActiveJobs(CountActiveJobsRequest) returns (CountActiveJobsResponse) {
+    option (google.api.http) = {
+      get : "/api/v2/jobcounts"
+    };
+  }
 }
 
 // CreateJobRequest 创建任务请求
@@ -137,7 +144,7 @@ message JobFilters {
   optional int64 owner_id = 1 [(validate.rules).int64.gt = 0];
   // 任务状态集合，可选
   repeated aipilot.v2.common.JobState job_states = 2[(validate.rules).repeated.items.enum = { defined_only: true, not_in: [0] }];
-  // 是否仅返回活跃(任务状态为：Scheduled/Starting/Running)任务
+  // 是否仅返回活跃(任务状态为：Scheduled/Starting/Running/Stopping)任务
   bool active_only = 3;
   // 加速器型号，可选
   // 先注释掉，实现比较困难，也可能用不上
@@ -263,4 +270,28 @@ message UpdateJobForTestRequest {
   optional aipilot.v2.common.JobState job_state = 12 [(validate.rules).enum = { defined_only: true, not_in: [0] }];
   // 新的任务复本数，可选
   optional int32 ready_replicas = 13 [(validate.rules).int32.gte = 1];
+}
+
+// CountActiveJobsRequest 统计运行中任务请求
+message CountActiveJobsRequest {
+  aipilot.v2.common.Header header = 1;
+
+  // 组织id，可选
+  optional  string organization_id = 12 [(validate.rules).string = {uuid : true}];
+  // 项目id，可选
+  optional string project_id = 13 [(validate.rules).string = {uuid : true}];
+}
+
+// CountActiveJobsResponse 统计运行中任务响应
+message CountActiveJobsResponse {
+  // 任务计数列表
+  repeated JobCount job_counts = 1;
+}
+
+// 任务计数
+message JobCount {
+  // 任务类型，即负载类型
+  string job_type = 1;
+  // 计数
+  int32 count = 2;
 }

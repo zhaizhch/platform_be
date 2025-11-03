@@ -82,11 +82,28 @@ func JobQuotaRequest(req *domain.JobQuotaRequest) *commonpb.JobQuotaRequestDetai
 			},
 		})
 	}
+	var storageQuotaUsages *commonpb.StorageQuotaUsage
+	if req.StorageQuotaUsages != nil {
+		storageQuotaUsages = &commonpb.StorageQuotaUsage{
+			EntityOrUserInfo: &commonpb.StorageQuotaUsage_UserInfo{
+				UserInfo: &commonpb.UserStorageInfo{
+					UserId:    req.StorageQuotaUsages.UserID,
+					ProjectId: req.StorageQuotaUsages.ProjectID,
+				},
+			},
+			AssetType:  req.StorageQuotaUsages.AssetType,
+			AssetId:    req.StorageQuotaUsages.AssetID,
+			UsageBytes: req.StorageQuotaUsages.UsageBytes,
+			Enforce:    req.StorageQuotaUsages.Enforce,
+		}
+	}
+
 	return &commonpb.JobQuotaRequestDetail{
-		JobId:      req.JobID,
-		QueueId:    req.QueueID,
-		Priority:   req.Priority,
-		QuotaItems: items,
+		JobId:              req.JobID,
+		QueueId:            req.QueueID,
+		Priority:           req.Priority,
+		QuotaItems:         items,
+		StorageQuotaUsages: storageQuotaUsages,
 	}
 }
 
@@ -133,6 +150,7 @@ func JobAPI(req *pb.CreateJobRequest) *domain.Job {
 	if req.Metadata.Id == "" {
 		req.Metadata.Id = types.NewUUID().String()
 	}
+	req.Spec.JobQuotaRequestDetail.JobId = req.Metadata.Id
 	return &domain.Job{
 		BaseModel: types.BaseModel{ID: types.MustParseUUID(req.Metadata.Id)},
 		Metadata:  JobMetaAPI(req.Metadata),
@@ -205,11 +223,24 @@ func JobQuotaRequestAPI(req *commonpb.JobQuotaRequestDetail) domain.JobQuotaRequ
 			},
 		})
 	}
+	var storageQuotaUsages *domain.StorageQuotaUsage
+	if req.StorageQuotaUsages != nil {
+		storageQuotaUsages = &domain.StorageQuotaUsage{
+			UserID:     req.StorageQuotaUsages.GetUserInfo().GetUserId(),
+			ProjectID:  req.StorageQuotaUsages.GetUserInfo().GetProjectId(),
+			AssetType:  req.StorageQuotaUsages.AssetType,
+			AssetID:    req.StorageQuotaUsages.AssetId,
+			UsageBytes: req.StorageQuotaUsages.UsageBytes,
+			Enforce:    req.StorageQuotaUsages.Enforce,
+		}
+	}
+
 	return domain.JobQuotaRequest{
-		JobID:      req.JobId,
-		QueueID:    req.QueueId,
-		Priority:   req.Priority,
-		QuotaItems: items,
+		JobID:              req.JobId,
+		QueueID:            req.QueueId,
+		Priority:           req.Priority,
+		QuotaItems:         items,
+		StorageQuotaUsages: storageQuotaUsages,
 	}
 }
 

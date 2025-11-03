@@ -114,3 +114,12 @@ func (c *FakeJMClient) UpdateJobForTest(
 ) (*emptypb.Empty, error) {
 	return nil, nil
 }
+
+// CountActiveJobs implements jobmanager.JobManagerServiceServer.
+func (c *FakeJMClient) CountActiveJobs(
+	context.Context,
+	*pb.CountActiveJobsRequest,
+	...grpc.CallOption,
+) (*pb.CountActiveJobsResponse, error) {
+	return nil, nil
+}

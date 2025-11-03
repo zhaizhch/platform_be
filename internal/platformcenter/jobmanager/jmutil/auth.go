@@ -62,3 +62,71 @@ func CheckViewPodAuth(_ context.Context, h *common.Header, db *gorm.DB) error {
 
 	return nil
 }
+
+// CheckCountJobsAuth 验证查看project/org/platform元数据的权限
+func CheckCountJobsAuth(_ context.Context, h *common.Header, db *gorm.DB) error {
+	// 根据动作和模式获取对应的权限
+	mode := h.GetContext().InManagementMode
+	// 构建权限验证项
+	permissions := getCountJobsPermissions(h)
+
+	// 调用IAM的接口验证权限
+	hasPermission, lackedItems, err := authz.VerifyPermissions(db, h.GetUser().Id, permissions, mode, false)
+	if err != nil {
+		return errors.NewRPCErrorf(codes.PermissionDenied, "failed to verify permissions: %v", err)
+	}
+
+	// 如果没有权限，返回相应的错误
+	if !hasPermission {
+		if len(lackedItems) > 0 {
+			lackedItem := lackedItems[0]
+			return errors.NewRPCErrorf(codes.PermissionDenied,
+				"user lacks permission %s on %s %s",
+				lackedItem.PermissionNames[0], lackedItem.OrgUnit.Type, lackedItem.OrgUnit.ID)
+		}
+		return errors.NewRPCError(codes.PermissionDenied, "user lacks required permissions")
+	}
+
+	return nil
+}
+
+func getCountJobsPermissions(h *common.Header) (permissions []authz.VerifyPermissionItem) {
+	context := h.GetContext()
+
+	if context.GetProjectId() != "" {
+		projectID := types.MustParseUUID(context.GetProjectId())
+		perm := commonapi.PermissionViewProjectMeta
+		permissions = append(permissions, authz.VerifyPermissionItem{
+			OrgUnit: apipm.OrgUnit{
+				Type: commonapi.Project,
+				ID:   projectID,
+			},
+			PermissionIDs: []int64{commonapi.PermissionIDMap[perm]},
+		})
+		return permissions
+	}
+
+	if context.GetOrganizationId() != "" {
+		orgID := types.MustParseUUID(context.GetOrganizationId())
+		perm := commonapi.PermissionViewOrganizationMeta
+		permissions = append(permissions, authz.VerifyPermissionItem{
+			OrgUnit: apipm.OrgUnit{
+				Type: commonapi.Organization,
+				ID:   orgID,
+			},
+			PermissionIDs: []int64{commonapi.PermissionIDMap[perm]},
+		})
+		return permissions
+	}
+
+	// 默认验证平台权限
+	perm := commonapi.PermissionViewPlatform
+	permissions = append(permissions, authz.VerifyPermissionItem{
+		OrgUnit: apipm.OrgUnit{
+			Type: commonapi.Platform,
+			ID:   commonapi.GetPlatformID(),
+		},
+		PermissionIDs: []int64{commonapi.PermissionIDMap[perm]},
+	})
+	return permissions
+}

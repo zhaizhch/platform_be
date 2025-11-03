@@ -78,4 +78,11 @@ var (
 		codes.InvalidArgument,
 		http.StatusBadRequest,
 	)
+	// CountActiveJobsFailed means CountActiveJobs failed
+	CountActiveJobsFailed = Factory.RegisterCode(
+		"060119",
+		"CountActiveJobsFailed",
+		codes.Internal,
+		http.StatusInternalServerError,
+	)
 )

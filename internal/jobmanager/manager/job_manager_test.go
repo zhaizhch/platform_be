@@ -46,6 +46,7 @@ func setupDB(t *testing.T) {
 	dbSuite.SetupSuite()
 	dbSuite.SetupTest()
 	repo.InitDB(dbSuite.DB())
+	cache.Init()
 }
 
 func setupControllers() {

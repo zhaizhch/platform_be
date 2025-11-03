@@ -97,6 +97,7 @@ var CompleteOperationTypes = []OperationType{
 	OperationTypeStop,
 	OperationTypeSucceed,
 	OperationTypeFail,
+	OperationTypeStopAndDelete,
 }
 
 // 任务操作阶段

@@ -15,18 +15,34 @@ import (
 type (
 	// JobRepoInterface 服务仓库接口
 	JobRepoInterface interface {
+		// AddJob 新增任务
 		AddJob(ctx context.Context, tx *gorm.DB, job *domain.Job) error
+		// GetJob 获取任务
 		GetJob(ctx context.Context, tx *gorm.DB, id types.UUID) (*domain.Job, error)
+		// ListJobs 获取任务列表
 		ListJobs(ctx context.Context, tx *gorm.DB, req *pb.ListJobsRequest) ([]*domain.Job, *int64, error)
+		// ListAllJobs 返回所有活跃任务(包含任务最新操作)，用于failover
+		ListAllJobs(ctx context.Context, tx *gorm.DB) ([]*domain.Job, error)
+		// UpdateJob 更新任务
 		UpdateJob(ctx context.Context, tx *gorm.DB, job *domain.Job) error
+		// DeleteJobs 删除任务
 		DeleteJobs(ctx context.Context, tx *gorm.DB, jobs []*domain.Job) error
+		// ListHotModels 获取热门模型列表
 		ListHotModels(ctx context.Context, tx *gorm.DB, req *pb.ListHotModelsRequest) ([]ModelCount, error)
+		// 统计运行中的任务
+		CountActiveJobs(ctx context.Context, tx *gorm.DB, req *pb.CountActiveJobsRequest) ([]JobCount, error)
 	}
 
 	// ModelCount 模型ID以及其被引用的次数
 	ModelCount struct {
 		ModelID  string `json:"model_id"`
 		RefCount int32  `json:"ref_count"`
+	}
+
+	// JobCount 任务统计(按任务类型)
+	JobCount struct {
+		JobType string `json:"job_type"`
+		Count   int32  `json:"count"`
 	}
 )
 
@@ -124,9 +140,13 @@ func (j *jobRepo) ListJobs(ctx context.Context, tx *gorm.DB, req *pb.ListJobsReq
 		total = &tmpTotal
 	}
 
+	// 忽略K8sObjects字段，因为ListJobs不需要返回它，而它通常特别大
+	tx = tx.Omit("K8sObjects")
+
 	tx = doPaging(tx, req.Paging)
 
 	err = tx.Find(&jobs).Error
+
 	return jobs, total, err
 }
 
@@ -184,6 +204,96 @@ func (j *jobRepo) ListHotModels(ctx context.Context, tx *gorm.DB, req *pb.ListHo
 		return nil, err
 	}
 	return modelCounts, nil
+}
+
+// ListAllJobs implements JobRepoInterface.
+func (j *jobRepo) ListAllJobs(ctx context.Context, tx *gorm.DB) (jobs []*domain.Job, err error) {
+	type tmpResult struct {
+		Job *domain.Job          `gorm:"embedded;embeddedPrefix:job_"`
+		Op  *domain.JobOperation `gorm:"embedded;embeddedPrefix:op_"`
+	}
+	var results []*tmpResult
+
+	err = tx.WithContext(ctx).Raw(
+		`
+			SELECT
+				j.id as job_id,
+				j.owner_id as job_owner_id,
+				j.queue_id as job_queue_id,
+				j.project_id as job_project_id,
+				j.organization_id as job_organization_id,
+				j.cluster_id as job_cluster_id,
+				j.workload_type as job_workload_type,
+				j.workload_id as job_workload_id,
+				j.priority as job_priority,
+				j.created_at as job_created_at,
+				j.updated_at as job_updated_at,
+				j.state as job_state,
+				j.state_reason as job_state_reason,
+				j.state_message as job_state_message,
+				j.ready_replicas as job_ready_replicas,
+				j.started_at as job_started_at,
+				j.finished_at as job_finished_at,
+				j.latest_op_id as job_latest_op_id,
+				j.k8s_objects as job_k8s_objects,
+				j.job_quota_request_detail as job_job_quota_request_detail,
+				o.id as op_id,
+				o.job_id as op_job_id,
+				o.created_at as op_created_at,
+				o.updated_at as op_updated_at,
+				o.phase as op_phase,
+				o.phase_reason as op_phase_reason,
+				o.phase_message as op_phase_message,
+				o.executed as op_executed,
+				o.scheduled as op_scheduled,
+				o.executed_at as op_executed_at,
+				o.scheduled_at as op_scheduled_at,
+				o.description as op_description,
+				o.type as op_type,
+				o.k8s_objects as op_k8s_objects,
+				o.job_quota_request_detail as op_job_quota_request_detail
+			FROM 
+				jobs j LEFT JOIN job_operations o ON j.latest_op_id = o.id
+			WHERE
+				j.deleted_at IS NULL
+		`).Scan(&results).Error
+
+	for _, result := range results {
+		result.Job.Status.LatestOp = result.Op
+		jobs = append(jobs, result.Job)
+	}
+
+	return jobs, err
+}
+
+// CountActiveJobsSQL 统计活跃任务的sql语句
+const CountActiveJobsSQL = `
+SELECT workload_type AS job_type, count(*) AS count 
+FROM jobs
+WHERE deleted_at IS NULL AND state IN ('SCHEDULED','STARTING','RUNNIG','STOPPING')
+GROUP BY workload_type
+`
+
+// CountActiveJobs implements JobRepoInterface.
+func (j *jobRepo) CountActiveJobs(
+	ctx context.Context,
+	tx *gorm.DB,
+	req *pb.CountActiveJobsRequest,
+) ([]JobCount, error) {
+	var jobCounts []JobCount
+	tx = tx.WithContext(ctx).Table("jobs").Select("SELECT workload_type AS job_type, count(*) AS count ")
+	tx = tx.Where("state IN (?)", domain.ActiveJobStates)
+	if req.OrganizationId != nil {
+		tx = tx.Where("organization_id = ?", types.MustParseUUID(*req.OrganizationId))
+	}
+	if req.ProjectId != nil {
+		tx = tx.Where("project_id = ?", types.MustParseUUID(*req.ProjectId))
+	}
+	tx = tx.Group("workload_type")
+	if err := tx.Scan(&jobCounts).Error; err != nil {
+		return nil, err
+	}
+	return jobCounts, nil
 }
 
 // JobRepo global var JobRepo

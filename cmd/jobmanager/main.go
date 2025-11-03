@@ -145,7 +145,7 @@ func main() {
 
 func initializeOrDie(srv server.PlatformServer) {
 	repo.InitDB(srv.GetComponents().GetDB())
-	cache.GetInstance().InitializeOrDie(srv.GetResourceClient())
+	cache.Init()
 	srv.Init()
 }
 

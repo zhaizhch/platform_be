@@ -470,6 +470,11 @@ func (s *platformCommonServer) startServers(ctx context.Context, listen net.List
 		s.startGateway(ctx)
 	}
 
+	zap.S().Infof("%v started\n", s.name)
+	return ctx
+}
+
+func (s *platformCommonServer) startRunners(ctx context.Context) {
 	for i := range s.runners {
 		r := s.runners[i]
 		s.group.Go(func() error {
@@ -477,9 +482,6 @@ func (s *platformCommonServer) startServers(ctx context.Context, listen net.List
 			return r.Run(ctx)
 		})
 	}
-
-	zap.S().Infof("%v started\n", s.name)
-	return ctx
 }
 
 func (s *platformCommonServer) startGateway(_ context.Context) {
@@ -553,6 +555,8 @@ func (s *platformCommonServer) Serve() {
 	s.startControllers(ctx)
 
 	ctx = s.startServers(ctx, listen) // 重新赋值ctx，有任一goroutine失败，则ctx被cancel
+
+	s.startRunners(ctx)
 
 	s.waitServerTerminate(ctx)
 }
