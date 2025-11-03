@@ -5,6 +5,7 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/mq"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/jobmanager/controller/operations"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/manager"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/resource"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/domain"
@@ -20,42 +21,53 @@ import (
 )
 
 type (
-	// jobResourceEvent 任务资源事件
-	jobResourceEvent interface {
-		Job() *domain.Job
-		Resource() k8smeta.Object
+	// JobResourceEvent 任务资源事件
+	JobResourceEvent interface {
+		// GetJob 获取任务
+		GetJob() *domain.Job
+		// GetResource 获取关联资源
+		GetResource() k8smeta.Object
+		// Handle 处理事件
 		Handle() error
 	}
-	jobResourceEventBase struct {
-		job      *domain.Job
-		resource k8smeta.Object
-		mq       mq.PlatformMQ
+	// JobResourceEventBase 任务资源事件基类
+	JobResourceEventBase struct {
+		// Job 任务
+		Job *domain.Job
+		// Resource 关联资源
+		Resource k8smeta.Object
+		// MQ 消息队列
+		MQ mq.PlatformMQ
 	}
 )
 
-type jobResourceUpdatedEvent struct {
-	jobResourceEventBase
+// JobResourceUpdatedEvent 任务资源更新事件
+type JobResourceUpdatedEvent struct {
+	JobResourceEventBase
 }
 
-func (j *jobResourceEventBase) Job() *domain.Job {
-	return j.job
+// GetJob 获取任务
+func (j *JobResourceEventBase) GetJob() *domain.Job {
+	return j.Job
 }
 
-func (j *jobResourceEventBase) Resource() k8smeta.Object {
-	return j.resource
+// GetResource 获取资源
+func (j *JobResourceEventBase) GetResource() k8smeta.Object {
+	return j.Resource
 }
 
-func (j *jobResourceEventBase) MQ() mq.PlatformMQ {
-	return j.mq
+// GetMQ 获取消息队列
+func (j *JobResourceEventBase) GetMQ() mq.PlatformMQ {
+	return j.MQ
 }
 
-// 从resourceRepo的各种lister中获取任务下所有k8s资源
+// Handle 从resourceRepo的各种lister中获取任务下所有k8s资源
 // 计算新的jobReplicaStatus
 // 与内存中job.Status比较
 // 存在更新则落盘
 // 若job.LatestOp为Start且replica已可用，设置op.Started = true, op.Reenque()
-func (j *jobResourceUpdatedEvent) Handle() error {
-	crucialObj := j.job.Spec.CrucialObject()
+func (j *JobResourceUpdatedEvent) Handle() error {
+	crucialObj := j.Job.Spec.CrucialObject()
 
 	newStatus, err := resource.Resolver.ResolveCrucial(crucialObj)
 	if err != nil {
@@ -63,14 +75,14 @@ func (j *jobResourceUpdatedEvent) Handle() error {
 		return err
 	}
 
-	op := j.job.Status.LatestOp
+	op := j.Job.Status.LatestOp
 
 	switch newStatus.State {
 	case domain.JobStateRunning:
 		// 若start操作还在执行中
 		if op.Spec.Type == domain.OperationTypeStart && op.Status.Phase == domain.OperationPhaseReceived {
 			op.Status.Started = true
-			op.Requeue()
+			operations.HandleJobOperation(op)
 			zap.S().Infof("jobResourceUpdatedEvent.Handle %s started", op)
 		}
 	case domain.JobStateFailed:
@@ -89,16 +101,16 @@ func (j *jobResourceUpdatedEvent) Handle() error {
 // HandleUpdateOthers 更新status的非state字段
 // 目前只有ReadyReplicas字段
 // 本方法的触发较为频繁，因此失败后不进行重试了
-func (j *jobResourceUpdatedEvent) HandleUpdateOthers(newStatus *domain.JobStatus) {
-	j.job.Lock.Lock()
-	defer j.job.Lock.Unlock()
+func (j *JobResourceUpdatedEvent) HandleUpdateOthers(newStatus *domain.JobStatus) {
+	j.Job.Lock.Lock()
+	defer j.Job.Lock.Unlock()
 
 	// 若报错，恢复旧状态
-	oldStatus := j.job.Status
+	oldStatus := j.Job.Status
 	var err error
 	defer func() {
 		if err != nil {
-			j.job.Status = oldStatus
+			j.Job.Status = oldStatus
 		}
 	}()
 
@@ -107,47 +119,49 @@ func (j *jobResourceUpdatedEvent) HandleUpdateOthers(newStatus *domain.JobStatus
 		return
 	}
 
-	j.job.Status.ReadyReplicas = newStatus.ReadyReplicas
-	err = repo.JobRepo.UpdateJob(context.Background(), repo.DB(), j.job)
+	j.Job.Status.ReadyReplicas = newStatus.ReadyReplicas
+	err = repo.JobRepo.UpdateJob(context.Background(), repo.DB(), j.Job)
 	if err != nil {
-		zap.S().Errorf("jobResourceUpdatedEvent update %s readyReplicas failed: %v", j.job, err)
+		zap.S().Errorf("jobResourceUpdatedEvent update %s readyReplicas failed: %v", j.Job, err)
 		return
 	}
 
-	jmutil.NotifyJobReplicasAsync(j.mq, j.job)
+	jmutil.NotifyJobReplicasAsync(j.MQ, j.Job)
 
-	zap.S().Infof("jobResourceUpdatedEvent update %s readyReplicas %v", j.job, newStatus.ReadyReplicas)
+	zap.S().Infof("jobResourceUpdatedEvent update %s readyReplicas %v", j.Job, newStatus.ReadyReplicas)
 }
 
-func (j *jobResourceUpdatedEvent) HandleCompleteJobEvent(jobFailed bool) {
+// HandleCompleteJobEvent 处理CompleteJobEvent
+func (j *JobResourceUpdatedEvent) HandleCompleteJobEvent(jobFailed bool) {
 	manager := &manager.JobManager{}
-	err := manager.CompleteJob(context.Background(), j.job, true)
+	err := manager.CompleteJob(context.Background(), j.Job, true)
 	if err != nil {
 		if gerrors.Is(err, domain.ErrInvalidJobTransition) {
 			// 此种情况下，已有其他complete op在执行，忽略报错
 			return
 		}
-		zap.S().Errorf("jobResourceUpdatedEvent.CompleteJob <jobFailed:%v> %s failed: %v", jobFailed, j.job, err)
+		zap.S().Errorf("jobResourceUpdatedEvent.CompleteJob <jobFailed:%v> %s failed: %v", jobFailed, j.Job, err)
 		return
 	}
-	zap.S().Infof("jobResourceUpdatedEvent.CompleteJob <jobFailed:%v> %s", jobFailed, j.job)
+	zap.S().Infof("jobResourceUpdatedEvent.CompleteJob <jobFailed:%v> %s", jobFailed, j.Job)
 }
 
-var _ jobResourceEvent = new(jobResourceUpdatedEvent)
+var _ JobResourceEvent = new(JobResourceUpdatedEvent)
 
-type jobResourceDeletedEvent struct {
-	jobResourceEventBase
+// JobResourceDeletedEvent 任务资源删除事件
+type JobResourceDeletedEvent struct {
+	JobResourceEventBase
 }
 
 // Handle 处理资源被删除事件
-func (j *jobResourceDeletedEvent) Handle() error {
-	op := j.job.Status.LatestOp
+func (j *JobResourceDeletedEvent) Handle() error {
+	op := j.Job.Status.LatestOp
 	// 若非stop/succeed/fail 3种op进行中，返回
 	if !op.IsCompleteOp() {
 		return nil
 	}
 
-	for _, obj := range j.job.Spec.K8sObjects {
+	for _, obj := range j.Job.Spec.K8sObjects {
 		_, err := resource.Repo.Get(&obj)
 		if errors.IsNotFound(err) {
 			// 继续
@@ -163,20 +177,20 @@ func (j *jobResourceDeletedEvent) Handle() error {
 		return err
 	}
 	op.Status.ResourceDeleted = true
-	op.Requeue()
+	operations.HandleJobOperation(op)
 	zap.S().Infof("jobResourceDeletedEvent.Handle %s resources deleted", op)
 	return nil
 }
 
-var _ jobResourceEvent = new(jobResourceDeletedEvent)
+var _ JobResourceEvent = new(JobResourceDeletedEvent)
 
 type podAddedEvent struct {
-	jobResourceEventBase
+	JobResourceEventBase
 }
 
 // Handle 处理新增Pod事件
 func (p *podAddedEvent) Handle() error {
-	k8sPod := p.resource.(*k8score.Pod)
+	k8sPod := p.Resource.(*k8score.Pod)
 	meta, err := resource.Resolver.ResolvePodMeta(k8sPod)
 	if err != nil {
 		zap.S().Errorf("podAddedEvent.ResolvePodMeta failed: %w", err)
@@ -206,16 +220,16 @@ func (p *podAddedEvent) Handle() error {
 	return nil
 }
 
-var _ jobResourceEvent = new(podAddedEvent)
+var _ JobResourceEvent = new(podAddedEvent)
 
 type podUpdatedEvent struct {
-	jobResourceEventBase
+	JobResourceEventBase
 	oldPod *k8score.Pod
 }
 
 // Handle 处理更新Pod事件
 func (p *podUpdatedEvent) Handle() error {
-	k8sNewPod := p.resource.(*k8score.Pod)
+	k8sNewPod := p.Resource.(*k8score.Pod)
 	k8sOldPod := p.oldPod
 	k8sNewStatus := resource.Resolver.ResolvePod(k8sNewPod)
 	k8sOldStatus := resource.Resolver.ResolvePod(k8sOldPod)
@@ -247,15 +261,15 @@ func (p *podUpdatedEvent) Handle() error {
 	return nil
 }
 
-var _ jobResourceEvent = new(podUpdatedEvent)
+var _ JobResourceEvent = new(podUpdatedEvent)
 
 type podDeletedEvent struct {
-	jobResourceEventBase
+	JobResourceEventBase
 }
 
 // Handle 处理删除Pod事件
 func (p *podDeletedEvent) Handle() error {
-	k8sPod := p.resource.(*k8score.Pod)
+	k8sPod := p.Resource.(*k8score.Pod)
 
 	meta, err := resource.Resolver.ResolvePodMeta(k8sPod)
 	if err != nil {
@@ -285,4 +299,4 @@ func (p *podDeletedEvent) Handle() error {
 	return nil
 }
 
-var _ jobResourceEvent = new(podDeletedEvent)
+var _ JobResourceEvent = new(podDeletedEvent)

@@ -114,3 +114,12 @@ func (f FakeJobManager) ListHotModels(ctx context.Context, //nolint // fake func
 ) (*pbjob.ListHotModelsResponse, error) {
 	return nil, nil
 }
+
+// CountActiveJobs implements jobmanager.JobManagerServiceServer.
+func (f FakeJobManager) CountActiveJobs(
+	context.Context,
+	*pbjob.CountActiveJobsRequest,
+	...grpc.CallOption,
+) (*pbjob.CountActiveJobsResponse, error) {
+	return nil, nil
+}

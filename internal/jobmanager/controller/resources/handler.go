@@ -16,14 +16,14 @@ import (
 
 type (
 	resourceHandler struct {
-		controller *resourceController
+		controller *ResourceController
 
 		// informers
 		sharedInformers []k8scache.SharedIndexInformer
 	}
 )
 
-func newResourceHandler(controller *resourceController) *resourceHandler {
+func newResourceHandler(controller *ResourceController) *resourceHandler {
 	return &resourceHandler{
 		controller: controller,
 	}
@@ -130,11 +130,11 @@ func (rc *resourceHandler) onResourceUpdated(oldObj, newObj interface{}) {
 		return
 	}
 
-	rc.controller.handleResourceEvent(&jobResourceUpdatedEvent{
-		jobResourceEventBase: jobResourceEventBase{
-			job:      job,
-			resource: newMetaObj,
-			mq:       rc.controller.components.GetMQ(),
+	rc.controller.HandleResourceEvent(&JobResourceUpdatedEvent{
+		JobResourceEventBase: JobResourceEventBase{
+			Job:      job,
+			Resource: newMetaObj,
+			MQ:       rc.controller.components.GetMQ(),
 		},
 	})
 }
@@ -147,11 +147,11 @@ func (rc *resourceHandler) onResourceDeleted(obj interface{}) {
 		return
 	}
 
-	rc.controller.handleResourceEvent(&jobResourceDeletedEvent{
-		jobResourceEventBase: jobResourceEventBase{
-			job:      job,
-			resource: obj.(k8smeta.Object),
-			mq:       rc.controller.components.GetMQ(),
+	rc.controller.HandleResourceEvent(&JobResourceDeletedEvent{
+		JobResourceEventBase: JobResourceEventBase{
+			Job:      job,
+			Resource: obj.(k8smeta.Object),
+			MQ:       rc.controller.components.GetMQ(),
 		},
 	})
 }
@@ -164,11 +164,11 @@ func (rc *resourceHandler) onPodAdded(obj interface{}) {
 		return
 	}
 
-	rc.controller.handleResourceEvent(&podAddedEvent{
-		jobResourceEventBase: jobResourceEventBase{
-			job:      job,
-			resource: obj.(k8smeta.Object),
-			mq:       rc.controller.components.GetMQ(),
+	rc.controller.HandleResourceEvent(&podAddedEvent{
+		JobResourceEventBase: JobResourceEventBase{
+			Job:      job,
+			Resource: obj.(k8smeta.Object),
+			MQ:       rc.controller.components.GetMQ(),
 		},
 	})
 }
@@ -199,11 +199,11 @@ func (rc *resourceHandler) onPodUpdated(oldObj, newObj interface{}) {
 		return
 	}
 
-	rc.controller.handleResourceEvent(&podUpdatedEvent{
-		jobResourceEventBase: jobResourceEventBase{
-			job:      job,
-			resource: newObj.(k8smeta.Object),
-			mq:       rc.controller.components.GetMQ(),
+	rc.controller.HandleResourceEvent(&podUpdatedEvent{
+		JobResourceEventBase: JobResourceEventBase{
+			Job:      job,
+			Resource: newObj.(k8smeta.Object),
+			MQ:       rc.controller.components.GetMQ(),
 		},
 		oldPod: oldObj.(*k8score.Pod),
 	})
@@ -217,11 +217,11 @@ func (rc *resourceHandler) onPodDeleted(obj interface{}) {
 		return
 	}
 
-	rc.controller.handleResourceEvent(&podDeletedEvent{
-		jobResourceEventBase: jobResourceEventBase{
-			job:      job,
-			resource: obj.(k8smeta.Object),
-			mq:       rc.controller.components.GetMQ(),
+	rc.controller.HandleResourceEvent(&podDeletedEvent{
+		JobResourceEventBase: JobResourceEventBase{
+			Job:      job,
+			Resource: obj.(k8smeta.Object),
+			MQ:       rc.controller.components.GetMQ(),
 		},
 	})
 }

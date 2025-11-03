@@ -428,3 +428,28 @@ func (s *JobManagerService) UpdateJobForTest(ctx context.Context,
 	zap.S().Infof("UpdateJobForTest jobID<%v>", req.Id)
 	return &emptypb.Empty{}, nil
 }
+
+// CountActiveJobs implements jobmanager.JobManagerServiceServer.
+func (s *JobManagerService) CountActiveJobs(
+	ctx context.Context,
+	req *pb.CountActiveJobsRequest,
+) (*pb.CountActiveJobsResponse, error) {
+	if err := jmutil.CheckCountJobsAuth(ctx, req.Header, s.db); err != nil {
+		zap.S().Errorf("CountActiveJobs failed: %v", err)
+		return nil, err
+	}
+
+	jobCounts, err := repo.JobRepo.CountActiveJobs(ctx, s.db, req)
+	if err != nil {
+		zap.S().Errorf("CountActiveJobs failed: %v", err)
+		return nil, errors.NewRPCErrorf(codes.CountActiveJobsFailed, "CountActiveJobs failed: %v", err)
+	}
+	jobCountsAPI := make([]*pb.JobCount, len(jobCounts))
+	for i := range jobCounts {
+		jobCountsAPI[i] = &pb.JobCount{
+			JobType: jobCounts[i].JobType,
+			Count:   jobCounts[i].Count,
+		}
+	}
+	return &pb.CountActiveJobsResponse{JobCounts: jobCountsAPI}, nil
+}
