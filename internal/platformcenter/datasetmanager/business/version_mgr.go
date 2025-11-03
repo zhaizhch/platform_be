@@ -1478,7 +1478,7 @@ func (vm *versionManager) FileSizeCallback(
 		datasetID.String(), versionID.String(), importMethod, request.TotalSize)
 
 	// Check if the request status indicates an error
-	if request.Status == "error" {
+	if request.Status == workerclient.StatusError {
 		logger.Errorf("File size callback received error status for dataset %s, version %s: %s",
 			datasetID.String(), versionID.String(), request.Error)
 

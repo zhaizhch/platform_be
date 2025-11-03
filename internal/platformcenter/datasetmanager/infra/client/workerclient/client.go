@@ -17,6 +17,11 @@ import (
 	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 )
 
+const (
+	// StatusError represents a error operation status
+	StatusError = "error"
+)
+
 // WorkerClient represents a client for communicating with the worker service
 type WorkerClient struct {
 	baseURL    string

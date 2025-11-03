@@ -7,6 +7,7 @@ import (
 	platformapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
+	"gitlab.bjuci.io/platform-be/internal/quotamanager/cache/node"
 	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	qmpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 )
@@ -34,12 +35,7 @@ func PutStorageQuotaUsage(
 	}
 
 	// Call the PutStorageQuotaUsage RPC method
-	response, err := quotaManagerClient.PutStorageQuotaUsage(ctx, request)
-	if err != nil {
-		return nil, err
-	}
-
-	return response, nil
+	return quotaManagerClient.PutStorageQuotaUsage(ctx, request)
 }
 
 // DeductStorageQuota deducts storage quota for a dataset version
@@ -68,7 +64,7 @@ func DeductStorageQuota(
 						ProjectId: dataset.ProjectID.String(),
 					},
 				},
-				AssetType:  "data",
+				AssetType:  node.AssetTypeData,
 				AssetId:    version.ID.String(),
 				UsageBytes: sizeBytes, // Positive value to deduct quota
 				Enforce:    true,
@@ -87,7 +83,7 @@ func DeductStorageQuota(
 				EntityOrUserInfo: &commonpb.StorageQuotaUsage_EntityId{
 					EntityId: entityID,
 				},
-				AssetType:  "data",
+				AssetType:  node.AssetTypeData,
 				AssetId:    version.ID.String(),
 				UsageBytes: sizeBytes, // Positive value to deduct quota
 				Enforce:    true,
