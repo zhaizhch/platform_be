@@ -67,6 +67,7 @@ type GetDirectorySizeCall struct {
 	Ctx    context.Context
 	Header *commonpb.Header
 	Req    *GetDirectorySizeRequest
+// CompleteUploadCall represents a call to CompleteUpload
 type CompleteUploadCall struct {
 	Ctx       context.Context
 	Header    *commonpb.Header
@@ -75,6 +76,7 @@ type CompleteUploadCall struct {
 	Req       *CompleteUploadRequest
 }
 
+// UploadFilesCall represents a call to UploadFiles
 type UploadFilesCall struct {
 	Ctx       context.Context
 	Header    *commonpb.Header
@@ -83,6 +85,7 @@ type UploadFilesCall struct {
 	Req       *UploadFilesRequest
 }
 
+// DeleteFilesCall represents a call to DeleteFiles
 type DeleteFilesCall struct {
 	Ctx       context.Context
 	Header    *commonpb.Header
@@ -179,7 +182,7 @@ func (fwc *FakeWorkerClient) CompleteUpload(
 
 	// Default response
 	return &CompleteUploadResponse{
-		Status:      "success",
+		Status:      StatusSuccess,
 		FileCount:   10,
 		TotalSize:   1024000, // 1MB
 		StoragePath: "/fake/storage/path/" + versionID,
@@ -269,7 +272,7 @@ func (fwc *FakeWorkerClient) ListFiles(
 		},
 		Total:     2,
 		TotalSize: 1024,
-		Status:    "success",
+		Status:    StatusSuccess,
 	}, nil
 }
 
@@ -339,7 +342,7 @@ func (fwc *FakeWorkerClient) UploadFiles(
 
 	// Default response
 	return &UploadFilesResult{
-		Status: "success",
+		Status: StatusSuccess,
 		Summary: UploadSummary{
 			Total:     1,
 			Success:   1,
@@ -388,7 +391,7 @@ func (fwc *FakeWorkerClient) DeleteFiles(
 
 	// Default response
 	return &DeleteFilesResult{
-		Status: "success",
+		Status: StatusSuccess,
 		Summary: DeleteSummary{
 			Total:   "1",
 			Success: "1",

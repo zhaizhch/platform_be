@@ -98,7 +98,13 @@ func (vm *versionManager) UploadVersionFile(
 
 	// Call worker to handle file moving
 	// worker工作：文件大小校验(不超过1g）、前端传的size合理性校验（不超过配置阈值）、当前目录下文件总数量校验（一个version不超过100个）、文件格式校验
-	result, err := workerclient.UploadFilesWithProvider(ctx, header, dataset.ID.String(), version.ID.String(), &workerReq)
+	result, err := workerclient.UploadFilesWithProvider(
+		ctx,
+		header,
+		dataset.ID.String(),
+		version.ID.String(),
+		&workerReq,
+	)
 	if err != nil {
 		return NewErrInternal(err)
 	}
@@ -840,7 +846,13 @@ func (vm *versionManager) VersionComplete(
 	}
 
 	// Call worker to handle completion
-	result, err := workerclient.CompleteUploadWithProvider(ctx, header, datasetID.String(), versionID.String(), completeUploadReq)
+	result, err := workerclient.CompleteUploadWithProvider(
+		ctx,
+		header,
+		datasetID.String(),
+		versionID.String(),
+		completeUploadReq,
+	)
 	if err != nil {
 		return vm.handleWorkerCompletionFailure(ctx, version, err)
 	}
@@ -1036,6 +1048,7 @@ func (vm *versionManager) DeleteTempFiles(
 	deleteAllFiles bool,
 ) (*TempFileDeletionResult, error) {
 	logger := trace.GetLogger(ctx)
+	_ = deleteAllFiles
 	// Check dataset to verify ownership
 	dataset, err := vm.datasetRepo.GetByID(ctx, vm.db, datasetID)
 	if err != nil {
@@ -1084,7 +1097,13 @@ func (vm *versionManager) DeleteTempFiles(
 	}
 
 	// Call worker to delete files
-	workerResult, err := workerclient.DeleteFilesWithProvider(ctx, header, datasetID.String(), versionID.String(), workerReq)
+	workerResult, err := workerclient.DeleteFilesWithProvider(
+		ctx,
+		header,
+		datasetID.String(),
+		versionID.String(),
+		workerReq,
+	)
 	if err != nil {
 		return nil, NewErrInternal(err)
 	}
@@ -1099,7 +1118,7 @@ func (vm *versionManager) DeleteTempFiles(
 	}
 
 	result := &TempFileDeletionResult{
-		AllSuccess: workerResult.Status == "success",
+		AllSuccess: workerResult.Status == workerclient.StatusSuccess,
 		Failures:   failures,
 	}
 
@@ -2023,6 +2042,7 @@ func (vm *versionManager) CompleteSaveAsProcess(
 	dirSizeResp *workerclient.DirectorySizeResult,
 ) error {
 	log := trace.GetLogger(ctx)
+	_ = dirSizeResp
 	targetDataPath := createDirResp.StoragePath
 
 	// Call worker to save as data
@@ -2056,7 +2076,7 @@ func (vm *versionManager) CompleteSaveAsProcess(
 	// Log the saveAsResp object for debugging
 	log.Infof("Get worker saveAsResp: %+v", saveAsResp)
 
-	if saveAsResp.Status != "success" {
+	if saveAsResp.Status != workerclient.StatusSuccess {
 		log.Errorf("Worker returned error status for saveas: %s", saveAsResp.Status)
 		// Update status to COMPLETE_FAILED
 		version.Status = types.DatasetVersionStateCompleteFailed
@@ -2586,6 +2606,7 @@ func (vm *versionManager) completePreprocessProcess(
 	dirSizeResp *workerclient.DirectorySizeResult,
 ) error {
 	log := trace.GetLogger(ctx)
+	_ = header
 	// Update version with actual size
 	version.TotalSizeBytes = &dirSizeResp.TotalSize
 

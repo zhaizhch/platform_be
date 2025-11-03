@@ -1,6 +1,6 @@
 package workerclient
 
-// FileType represents the type of a file system object
+// FileType represents kind of a file system object
 type FileType string
 
 const (
