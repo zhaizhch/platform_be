@@ -105,10 +105,12 @@ func (vm *versionManager) UploadVersionFile(
 		version.ID.String(),
 		&workerReq,
 	)
-	if err != nil {
-		return NewErrInternal(err)
-	}
-	if result == nil {
+	if err != nil || result == nil {
+		if err != nil {
+			logger.Errorf("Failed to upload files: %v", err)
+			return NewErrInternal(err)
+		}
+		logger.Warnf("Upload files result is nil")
 		return nil
 	}
 
