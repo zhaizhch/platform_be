@@ -4,15 +4,43 @@ stages:          # List of stages for jobs, and their order of execution
 
 variables:
   GIT_CLONE_PATH: "${CI_BUILDS_DIR}/${CI_PROJECT_NAME}-build-${CI_JOB_ID}-${CI_PIPELINE_ID}"
+  PIP_CACHE_DIR: "${CI_PROJECT_DIR}/.cache/pip"
+  GOLANGCI_LINT_CACHE: "${CI_PROJECT_DIR}/.cache/golangci-lint"
+  GOPATH: ${CI_PROJECT_DIR}/.go
   
 fvt-job:
   stage: fvt
   image: hub.bjuci.io/common/golang-builder:v1.25.1
   tags:
     - docker
+  before_script:
+    - mkdir -p .go
   script:
     - make citest
     - echo "FVT test completed successfully"
+  cache:
+    - key:
+        files:
+          - go.sum
+      paths:
+        - .go/pkg/mod/
+    - key:
+        files:
+          - requirements.txt
+      paths:
+        - .cache/pip
+        - venv/
+    - key:
+        files:
+          - .golangci.yaml
+      paths:
+        - .cache/golangci-lint
+  artifacts:
+    paths:
+      - output/localfvt-last/fails/**/logs
+    when: on_failure
+    access: all
+    expire_in: "7 days"
   rules:
     - if: $CI_PIPELINE_SOURCE == 'merge_request_event'
 

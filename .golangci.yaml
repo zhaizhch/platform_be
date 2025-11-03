@@ -98,6 +98,7 @@ linters:
     paths:
       - vendor/
       - testdata/
+      - .go/
       - ".*\\.gen\\.go$"
       - "zz_generated.*\\.go$"
 

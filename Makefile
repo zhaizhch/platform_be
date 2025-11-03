@@ -16,6 +16,13 @@ ALL_BUILD_TAGS += ${BUILD_TAGS} test
 WORKROOT := $(shell pwd)
 OUTDIR   := $(WORKROOT)/output
 
+CACHE_ROOT ?= $(WORKROOT)/.cache
+PYTHON_VENV_DIR ?= $(WORKROOT)/venv
+
+LOCAL_GOCACHE ?= $(CACHE_ROOT)/go-build
+export GOCACHE := $(LOCAL_GOCACHE)
+PYTHON_BIN := $(PYTHON_VENV_DIR)/bin/python
+
 PLATFORM_BINARIES = platformcenter jobmanager quotamanager infercenter imageworker traincenter
 PLATFORM_BINARIES_SRCS = $(foreach bin,${PLATFORM_BINARIES},./cmd/${bin}/)
 
@@ -24,9 +31,8 @@ PLATFORM_DIST_DIR = ${OUTDIR}/platform
 INFO = \033[1;33m[INFO]: \033[0;36m
 EINFO = \033[0m
 
-LOCAL_GOCACHE=${WORKROOT}/.cache/go-build
-GO = GOCACHE=${LOCAL_GOCACHE} $(shell which go)
-GOLINT = $(shell which golangci-lint) run --allow-parallel-runners --build-tags "${ALL_BUILD_TAGS}"
+GO := $(shell command -v go 2>/dev/null)
+GOLINT := $(shell command -v golangci-lint) run --allow-parallel-runners --build-tags "${ALL_BUILD_TAGS}"
 GOBUILD = ${GO} build -tags "${BUILD_TAGS}"
 GOTEST = ${GO} test -p 4 -cover -tags "${ALL_BUILD_TAGS}"
 
@@ -147,7 +153,7 @@ build: ## Build with optional tests (use test=true to enable tests)
 		$(MAKE) quick; \
 	fi
 
-citest: clean lint ut pack_bins localfvt-all ## For ci test
+citest: lint ut pack_bins localfvt-all ## For ci test
 
 ut: deps ut-nodeps ## Run unit tests
 
@@ -164,16 +170,25 @@ pbgen: ## Generate protobuf files
 
 deps: pbgen ## Update dependencies and generate protobuf files
 	@echo -e "${INFO}running the go mod tidy...${EINFO}"
-	go mod tidy
+	@mkdir -p $(LOCAL_GOCACHE) $(LOCAL_GOMODCACHE)
+	$(GO) mod tidy
 	@echo -e "${INFO}running the go install...${EINFO}"
-	go install github.com/grpc-ecosystem/grpc-health-probe@latest
+	$(GO) install github.com/grpc-ecosystem/grpc-health-probe@latest
 
 fvt-deps: ## Update dependencies for local FVT
 	@echo -e "${INFO}running pip installing...${EINFO}"
-	python3 -m venv venv
-	venv/bin/pip config set global.index-url https://pypi.tuna.tsinghua.edu.cn/simple
-	venv/bin/pip config set global.trusted-host pypi.tuna.tsinghua.edu.cn
-	venv/bin/python -m pip install -r requirements.txt
+	@if [ ! -d $(PYTHON_VENV_DIR) ]; then \
+		echo -e "${INFO}initializing python venv at $(PYTHON_VENV_DIR)...${EINFO}"; \
+		mkdir -p $(dir $(PYTHON_VENV_DIR)); \
+		python3 -m venv $(PYTHON_VENV_DIR); \
+	else \
+		echo -e "${INFO}using existing python venv at $(PYTHON_VENV_DIR)...${EINFO}"; \
+	fi
+	@echo -e "${INFO}activating python venv at $(PYTHON_VENV_DIR)...${EINFO}"
+	@. $(PYTHON_VENV_DIR)/bin/activate; \
+		pip config set global.index-url https://pypi.tuna.tsinghua.edu.cn/simple; \
+		pip config set global.trusted-host pypi.tuna.tsinghua.edu.cn; \
+		time pip install -r requirements.txt || (echo "pip install failed"; exit 1);
 
 lint-protobuf:  ## Run buf lint
 	@echo -e "${INFO}running buf lint...${EINFO}"
@@ -183,7 +198,7 @@ lint: pbgen lint-code ## Run golangci-lint and generate protobuf
 
 lint-code: ## Run golangci-lint
 	@echo -e "${INFO}running the golangci-lint (code only)...${EINFO}"
-	time $(GOLINT) || (echo "lint failed"; exit 1); \
+	time $(GOLINT) || (echo "lint failed"; exit 1);
 
 cmd: pbgen deps ut ## Build platform binaries
 	@echo -e "${INFO}building $@ file...${EINFO}"
@@ -203,9 +218,9 @@ pack_bins: cmd ## Packing all platform binaries
 	tar -cf ${OUTDIR}/bins.tar -C ${OUTDIR}/platform .
 
 # LocalFVT test configuration
-PYTEST_CMD = venv/bin/python -m pytest -v -s
-PYTEST_LINUX = ${PYTEST_CMD} .
-PYTEST_MAC = ${PYTEST_CMD} -c pytest.arm64.ini .
+PYTEST_CMD = $(PYTHON_BIN) -m pytest -v -s
+PYTEST_LINUX = ${PYTEST_CMD} test/localfvt
+PYTEST_MAC = ${PYTEST_CMD} -c pytest.arm64.ini test/localfvt
 
 # Helper function for running pytest based on platform
 define run_pytest
