@@ -60,7 +60,7 @@ func NewService(db *gorm.DB, mq mq.PlatformMQ, quotaManagerEndpoint string) (*Se
 		return nil, err
 	}
 	iamClient := newIAMClient(db)
-	internalService, err := newInternalService(imageRepo, opRepo)
+	internalService, err := newInternalService(imageRepo, opRepo, iamClient)
 	if err != nil {
 		return nil, err
 	}
@@ -98,7 +98,7 @@ var (
 	newImageRepository     = repositories.NewImageRepository
 	newOperationRepository = repositories.NewOperationRepository
 	newInternalService     = internalservice.NewInternalService
-	newIAMClient           = func(db *gorm.DB) IAMPermissionChecker { return clients.NewIAMClient(db) }
+	newIAMClient           = clients.NewIAMClient
 	newQuotaClient         = clients.NewQuotaClient
 	newRegistryClient      = clients.NewRegistry
 )
@@ -588,22 +588,25 @@ func (h *Service) ListImages(
 		"page_size", limit,
 	)
 
-	orgUnitIDNameMap, fetchErr := h.fetchOrgUnitNameMap(logger, header.userID, inManagementMode)
-	if fetchErr != nil {
-		logger.Errorf("failed to fetch org unit name map: %v", fetchErr)
-		return nil, localerrors.NewRPCError(
-			codes.GetImageListFailed,
-			fetchErr.Error(),
-		)
+	orgUnitIDNameMap, adminScope, scopeErr := h.resolveOrgScope(
+		logger,
+		mode,
+		header.userID,
+		inManagementMode,
+	)
+	if scopeErr != nil {
+		return nil, scopeErr
 	}
 
 	if err := h.applyListModeFilters(
+		ctx,
 		filter,
 		mode,
 		header.userID,
 		header.projectID,
 		header.organizationID,
 		orgUnitIDNameMap,
+		adminScope,
 	); err != nil {
 		logger.Errorf("failed to apply list mode %s: %v", mode, err)
 		return nil, localerrors.NewRPCError(
@@ -627,10 +630,6 @@ func (h *Service) ListImages(
 		)
 	}
 
-	if orgUnitIDNameMap == nil {
-		orgUnitIDNameMap = map[string]string{}
-	}
-
 	pbImages := h.buildProtoImages(images, orgUnitIDNameMap, userDisplayNameMap)
 
 	return &proto.ListImagesResponse{
@@ -641,6 +640,50 @@ func (h *Service) ListImages(
 		},
 		Images: pbImages,
 	}, nil
+}
+
+func (h *Service) resolveOrgScope(
+	logger *zap.SugaredLogger,
+	mode string,
+	userID int64,
+	inManagementMode bool,
+) (map[string]string, *internalservice.AdminScopeInfo, error) {
+	orgUnitIDNameMap, fetchErr := h.fetchOrgUnitNameMap(logger, userID, inManagementMode)
+	if fetchErr != nil {
+		logger.Errorf("failed to fetch org unit name map: %v", fetchErr)
+		return nil, nil, localerrors.NewRPCError(
+			codes.GetImageListFailed,
+			fetchErr.Error(),
+		)
+	}
+
+	var adminScope *internalservice.AdminScopeInfo
+	if mode == utils.ListModeAdmin {
+		scope, scopeErr := h.internalService.ResolveAdminScope(userID)
+		if scopeErr != nil {
+			logger.Errorf("failed to resolve admin scope: %v", scopeErr)
+			return nil, nil, localerrors.NewRPCError(
+				codes.GetImageListFailed,
+				fmt.Sprintf("failed to resolve admin scope: %v", scopeErr),
+			)
+		}
+		adminScope = scope
+	}
+
+	if orgUnitIDNameMap == nil {
+		orgUnitIDNameMap = map[string]string{}
+	}
+
+	if adminScope != nil {
+		for id, name := range adminScope.OrganizationNames() {
+			orgUnitIDNameMap[id.String()] = name
+		}
+		for id, name := range adminScope.ProjectNames() {
+			orgUnitIDNameMap[id.String()] = name
+		}
+	}
+
+	return orgUnitIDNameMap, adminScope, nil
 }
 
 // GetStatistics 统计不同归属范围下的镜像数量
@@ -664,18 +707,27 @@ func (h *Service) GetStatistics(
 	req *proto.GetStatisticsRequest,
 ) (*proto.GetStatisticsResponse, error) {
 	ctx, header := h.prepareContext(ctx, req.Header)
+	targetType := utils.ToProtoOwnerType(types.OwnerTypePlatform)
+	targetID := api.GetPlatformID().String()
+	if !header.projectID.IsEmpty() {
+		targetType = utils.ToProtoOwnerType(types.OwnerTypeProject)
+		targetID = header.projectID.String()
+	} else if !header.organizationID.IsEmpty() {
+		targetType = utils.ToProtoOwnerType(types.OwnerTypeOrganization)
+		targetID = header.organizationID.String()
+	}
 	logger := trace.GetLogger(ctx)
 	infoWithTrace(
 		ctx,
 		logger,
 		"received get image statistics request",
-		"target_type", req.TargetType,
-		"target_id", req.TargetId,
+		"target_type", targetType,
+		"target_id", targetID,
 		"user_id", header.userID,
 	)
 
 	// 参数校验
-	if err := validateGetStatisticsRequest(req); err != nil {
+	if err := validateGetStatisticsRequest(targetType, targetID); err != nil {
 		logger.Errorf("invalid get statistics request: %v", err)
 		return nil, err
 	}
@@ -686,7 +738,7 @@ func (h *Service) GetStatistics(
 	ownerIDs := newOwnerIDSet(header.userID)
 
 	orgUnitIDNameMap, err := h.fetchAccessibleOrgUnits(
-		req.TargetType,
+		targetType,
 		header.userID,
 		inManagementMode,
 	)
@@ -695,8 +747,8 @@ func (h *Service) GetStatistics(
 		return nil, err
 	}
 
-	if err := h.applyStatisticsTargetFilter(req, filter, orgUnitIDNameMap, ownerIDs); err != nil {
-		logger.Errorf("failed to apply target filter for %s: %v", req.TargetType, err)
+	if err := h.applyStatisticsTargetFilter(targetType, targetID, filter, orgUnitIDNameMap, ownerIDs); err != nil {
+		logger.Errorf("failed to apply target filter for %s: %v", targetType, err)
 		return nil, err
 	}
 
@@ -1685,7 +1737,7 @@ func (h *Service) resolveListMode(req *proto.ListImagesRequest, inManagementMode
 	if mode == "" {
 		mode = "user"
 		if inManagementMode {
-			mode = "admin"
+			mode = utils.ListModeAdmin
 		}
 	}
 	return mode
@@ -2898,15 +2950,18 @@ func toModelOwnerTypes(ownerTypeStrings []string) []types.OwnerType {
 // 2. 按视角填充 OwnerTypes、OwnerIDs 及 ID 过滤条件
 // 3. 返回过滤器调整结果
 func (h *Service) applyListModeFilters(
+	ctx context.Context,
 	filter *repositories.ImageFilter,
 	mode string,
 	userID int64,
 	projectID types.UUID,
 	organizationID types.UUID,
 	orgUnitIDNameMap map[string]string,
+	adminScope *internalservice.AdminScopeInfo,
 ) error {
 	requestedOwnerTypes := append([]types.OwnerType(nil), filter.OwnerTypes...)
 	filter.OwnerTypes = nil
+	filter.AdminScope = nil
 	ownerTypesAllowed := func(allowed []types.OwnerType) {
 		if len(requestedOwnerTypes) > 0 {
 			filter.OwnerTypes = intersectOwnerTypes(requestedOwnerTypes, allowed)
@@ -2919,7 +2974,7 @@ func (h *Service) applyListModeFilters(
 	}
 
 	switch mode {
-	case "console": // 个人工作台模式
+	case utils.ListModeConsole: // 个人工作台模式
 		if !projectID.IsEmpty() { // 项目范围
 			ownerTypesAllowed([]types.OwnerType{types.OwnerTypeUser, types.OwnerTypeProject})
 			filter.ProjectIDs = []types.UUID{projectID}
@@ -2949,16 +3004,8 @@ func (h *Service) applyListModeFilters(
 			}
 			filter.OwnerIDs = append(filter.OwnerIDs, api.GetPlatformID().String())
 		}
-	case "admin": // 管理员模式
-		if !projectID.IsEmpty() { // 项目范围
-			ownerTypesAllowed([]types.OwnerType{types.OwnerTypeUser, types.OwnerTypeProject})
-			filter.ProjectIDs = append(filter.ProjectIDs, projectID)
-		} else if !organizationID.IsEmpty() { // 组织范围
-			ownerTypesAllowed([]types.OwnerType{types.OwnerTypeOrganization})
-			filter.OwnerIDs = append(filter.OwnerIDs, organizationID.String())
-		} else { // 平台范围
-			ownerTypesAllowed([]types.OwnerType{types.OwnerTypePlatform})
-		}
+	case utils.ListModeAdmin: // 管理员模式
+		return h.applyAdminModeFilters(ctx, filter, projectID, organizationID, adminScope, ownerTypesAllowed)
 	default: // 用户模式（上下文为项目）
 		if projectID.IsEmpty() || organizationID.IsEmpty() {
 			return localerrors.NewRPCError(
@@ -2978,6 +3025,96 @@ func (h *Service) applyListModeFilters(
 			filter.OwnerTypes = requestedOwnerTypes
 		}
 	}
+	return nil
+}
+
+// applyAdminModeFilters 应用管理员模式下的镜像过滤逻辑
+// 根据项目、组织与平台管理员权限拼接可见范围
+//
+// 参数:
+// - ctx: 请求上下文，用于记录调试日志
+// - filter: 镜像过滤器，写入管理员范围条件
+// - projectID: Header 中的项目 ID
+// - organizationID: Header 中的组织 ID
+// - adminScope: 管理员可见范围信息
+// - ownerTypesAllowed: 设置允许的 OwnerType 回调
+//
+// 返回值:
+// - error: 范围校验失败时返回错误
+//
+// 处理流程:
+// 1. 若指定项目则校验权限并限定项目镜像
+// 2. 若指定组织则校验权限并合并组织与项目镜像
+// 3. 平台无上下文时需平台管理员方可查看
+// 4. 汇总平台范围的项目、组织及平台镜像
+func (h *Service) applyAdminModeFilters(
+	ctx context.Context,
+	filter *repositories.ImageFilter,
+	projectID types.UUID,
+	organizationID types.UUID,
+	adminScope *internalservice.AdminScopeInfo,
+	ownerTypesAllowed func([]types.OwnerType),
+) error {
+	logger := trace.GetLogger(ctx)
+
+	if !projectID.IsEmpty() {
+		if adminScope == nil || !adminScope.HasProject(projectID) {
+			logger.Debugf("skip list images in project %s: user lacks admin permission", projectID.String())
+			filter.EmptyResult = true
+			return nil
+		}
+		ownerTypesAllowed([]types.OwnerType{types.OwnerTypeUser, types.OwnerTypeProject})
+		filter.AdminScope = &repositories.AdminScopeFilter{
+			ProjectIDs: []types.UUID{projectID},
+		}
+		return nil
+	}
+
+	if !organizationID.IsEmpty() {
+		if adminScope == nil || !adminScope.HasOrganization(organizationID) {
+			logger.Debugf("skip list images in organization %s: user lacks admin permission", organizationID.String())
+			filter.EmptyResult = true
+			return nil
+		}
+		ownerTypesAllowed([]types.OwnerType{
+			types.OwnerTypeUser,
+			types.OwnerTypeProject,
+			types.OwnerTypeOrganization,
+		})
+		adminFilter := &repositories.AdminScopeFilter{
+			OrganizationIDs: []types.UUID{organizationID},
+		}
+		if projects := adminScope.ProjectsForOrg(organizationID); len(projects) > 0 {
+			adminFilter.ProjectIDs = append(adminFilter.ProjectIDs, projects...)
+		}
+		filter.AdminScope = adminFilter
+		return nil
+	}
+
+	if adminScope == nil || !adminScope.IsPlatformAdmin() { // 不是平台管理员，不能管理平台镜像
+		logger.Debugf("skip list platform images: user lacks platform admin permission")
+		ownerTypesAllowed([]types.OwnerType{
+			types.OwnerTypeUser,
+			types.OwnerTypeProject,
+			types.OwnerTypeOrganization,
+		})
+	} else {
+		ownerTypesAllowed([]types.OwnerType{
+			types.OwnerTypeUser,
+			types.OwnerTypeProject,
+			types.OwnerTypeOrganization,
+			types.OwnerTypePlatform,
+		})
+	}
+
+	adminFilter := &repositories.AdminScopeFilter{IncludePlatform: true}
+	if orgIDs := adminScope.OrganizationIDs(); len(orgIDs) > 0 {
+		adminFilter.OrganizationIDs = append(adminFilter.OrganizationIDs, orgIDs...)
+	}
+	if projectIDs := adminScope.ProjectIDs(); len(projectIDs) > 0 {
+		adminFilter.ProjectIDs = append(adminFilter.ProjectIDs, projectIDs...)
+	}
+	filter.AdminScope = adminFilter
 	return nil
 }
 
@@ -3427,11 +3564,12 @@ func (h *Service) publishShareMessage(
 	return nil
 }
 
-// validateGetStatisticsRequest 校验统计请求参数合法性
+// validateGetStatisticsRequest 校验统计目标参数合法性
 // 确保目标类型及必要参数已填写
 //
 // 参数:
-// - req: GetStatistics 请求体
+// - targetType: 统计范围类型
+// - targetID: 统计目标 ID
 //
 // 返回值:
 // - error: 参数缺失或非法时返回错误，成功时为 nil
@@ -3440,11 +3578,11 @@ func (h *Service) publishShareMessage(
 // 1. 检查 target_type 是否填写
 // 2. 对需要 target_id 的类型执行非空校验
 // 3. 校验通过返回 nil
-func validateGetStatisticsRequest(req *proto.GetStatisticsRequest) error {
-	if req.TargetType == "" {
+func validateGetStatisticsRequest(targetType, targetID string) error {
+	if targetType == "" {
 		return localerrors.NewRPCError(codes.InvalidArguments, "target_type is required")
 	}
-	if requiresTargetID(req.TargetType) && req.TargetId == "" {
+	if requiresTargetID(targetType) && targetID == "" {
 		return localerrors.NewRPCError(
 			codes.InvalidArguments,
 			"target_id is required for project/organization scope",
@@ -3593,7 +3731,8 @@ func (h *Service) fetchAccessibleOrgUnits(
 // 结合目标范围及组织单元信息限制镜像集合
 //
 // 参数:
-// - req: GetStatistics 请求体
+// - targetType: 统计目标类型
+// - targetID: 统计目标 ID
 // - filter: 镜像过滤器，将被原地修改
 // - orgUnitIDNameMap: 可访问组织单元映射
 // - ownerIDs: 用于收集 owner ID 的集合
@@ -3606,19 +3745,20 @@ func (h *Service) fetchAccessibleOrgUnits(
 // 2. 解析目标 ID 并填充过滤条件
 // 3. 更新 owner ID 集合作为统计依据
 func (h *Service) applyStatisticsTargetFilter(
-	req *proto.GetStatisticsRequest,
+	targetType string,
+	targetID string,
 	filter *repositories.ImageFilter,
 	orgUnitIDNameMap map[string]string,
 	ownerIDs map[string]struct{},
 ) error {
-	targetTypeEnum, ok := utils.ParseProtoOwnerType(req.TargetType)
+	targetTypeEnum, ok := utils.ParseProtoOwnerType(targetType)
 	if !ok {
 		return localerrors.NewRPCError(codes.InvalidArguments, "invalid target_type")
 	}
 
 	switch targetTypeEnum {
 	case types.OwnerTypeProject:
-		projectID, err := types.ParseUUID(req.TargetId)
+		projectID, err := types.ParseUUID(targetID)
 		if err != nil {
 			return localerrors.NewRPCError(
 				codes.InvalidArguments,
@@ -3629,7 +3769,7 @@ func (h *Service) applyStatisticsTargetFilter(
 		filter.ProjectIDs = []types.UUID{projectID}
 		addOwnerID(ownerIDs, projectID.String())
 	case types.OwnerTypeOrganization:
-		orgID, err := types.ParseUUID(req.TargetId)
+		orgID, err := types.ParseUUID(targetID)
 		if err != nil {
 			return localerrors.NewRPCError(
 				codes.InvalidArguments,

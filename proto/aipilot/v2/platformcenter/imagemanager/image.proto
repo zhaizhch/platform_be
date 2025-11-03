@@ -53,10 +53,7 @@ service ImageService {
 
   // 获取镜像统计信息
   rpc GetStatistics(GetStatisticsRequest) returns (GetStatisticsResponse) {
-    option (google.api.http) = {
-      post: "/api/v2/images/statistics"
-      body: "*"
-    };
+    option (google.api.http) = {get: "/api/v2/images/statistics"};
   }
 
   // 以下为内部接口，不暴露给用户
@@ -502,18 +499,6 @@ message GetImageFQINResponse {
 // 获取镜像统计请求
 message GetStatisticsRequest {
   aipilot.v2.common.Header header = 1 [(validate.rules).message = {required: true}]; // HTTP 请求头，包含统计范围所需的上下文信息
-
-  string target_id = 11 [(validate.rules).string = {
-    uuid: true
-    ignore_empty: true
-  }]; // 目标标识 ID（项目或组织），当 target_type 为 project/organization 时必填
-  string target_type = 12 [(validate.rules).string = {
-    in: [
-      "project",
-      "organization",
-      "platform"
-    ]
-  }]; // 统计范围，可选为：项目（project）/组织（organization）/平台（platform）
 }
 
 // 镜像统计响应
