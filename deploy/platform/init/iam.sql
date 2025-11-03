@@ -129,6 +129,7 @@ WHERE r.name = 'Admin'
         p.name LIKE '%Queue%' OR
     -- 成员管理权限
         p.name LIKE '%Member' OR
+        p.name = 'ViewRole' OR
     -- 报表与工单权限
         p.name IN ('ViewAnalytics', 'ProcessTicket') OR
     -- 运行时权限

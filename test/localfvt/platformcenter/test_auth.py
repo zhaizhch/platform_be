@@ -19,7 +19,7 @@ class TestAuthManager:
         assert status == 200
         assert len(res_body.permission_info_list) == 18
 
-
+        basic_auth_header["Project-ID"] = "b2c3d4e5-f6a7-4891-bcde-f23456789012"
         status, _, res_body = client.get("/api/v2/iam/roles?role_name=ProjectAdmin&list_permissions=True&role_type=project&page.page=0&page.page_size=10", headers=basic_auth_header)
         assert status == 200
         assert len(res_body.role_info_list) == 1
@@ -27,7 +27,7 @@ class TestAuthManager:
 
         status, _, res_body = client.get("/api/v2/iam/roles/1/permissions", headers=basic_auth_header)
         assert status == 200
-        assert len(res_body.permission_info_list) == 35
+        assert len(res_body.permission_info_list) == 36
 
 
     @pytest.mark.smoke

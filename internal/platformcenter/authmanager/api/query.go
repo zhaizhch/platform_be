@@ -6,8 +6,10 @@ import "gitlab.bjuci.io/platform-be/internal/common/types"
 type RoleQuery struct {
 	Paging types.Paging
 
-	RoleName string
-	RoleType string
+	RoleName        string
+	RoleType        string
+	RoleID          int64
+	ListPermissions bool
 }
 
 // PermissionQuery used for permission query

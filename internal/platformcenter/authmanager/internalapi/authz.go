@@ -324,3 +324,21 @@ func getAndCheckPermissionsOnParent(
 
 	return true, nil, nil
 }
+
+// IsGlobalAdmin check whether the user is a global admin
+func IsGlobalAdmin(db *gorm.DB, userID int64) bool {
+	roleIDs, err := GetUserRolesInOrgUnit(
+		db,
+		userID,
+		apipm.OrgUnit{
+			Type: apicommon.Platform,
+			ID:   apicommon.GetPlatformID(),
+		})
+	if err != nil {
+		return false
+	}
+	if len(roleIDs) == 0 || !slices.Contains(roleIDs, apicommon.RoleIDMap[apicommon.PlatformRoleAdmin]) {
+		return false
+	}
+	return true
+}

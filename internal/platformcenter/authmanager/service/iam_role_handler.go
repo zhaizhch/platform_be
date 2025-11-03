@@ -114,15 +114,8 @@ func (iams *iamService) GetPermissions(request *pb.GetPermissionsRequest) (*pb.P
 }
 
 // GetRoles get roles by role name and type
-func (iams *iamService) GetRoles(req *pb.GetRolesRequest) (*pb.RoleInfoList, error) {
-	roles, total, err := iams.IAMDB.GetRoleList(iams.DB, &api.RoleQuery{
-		RoleName: req.GetRoleName(),
-		RoleType: req.GetRoleType(),
-		Paging: types.Paging{
-			Page:     req.Page.Page,
-			PageSize: req.Page.PageSize,
-		},
-	})
+func (iams *iamService) GetRoles(query *api.RoleQuery) (*pb.RoleInfoList, error) {
+	roles, total, err := iams.IAMDB.GetRoleList(iams.DB, query)
 	if err != nil {
 		zap.S().Errorf("get roles failed: %v", err)
 		return nil, errors.NewRPCErrorf(codes.FailedQueryRoles, "failed to get role list: %v", err)
@@ -138,7 +131,7 @@ func (iams *iamService) GetRoles(req *pb.GetRolesRequest) (*pb.RoleInfoList, err
 			CreatedAt:   role.CreatedAt.String(),
 			UpdatedAt:   role.UpdatedAt.String(),
 		}
-		if req.ListPermissions {
+		if query.ListPermissions {
 			permList, err := iams.GetRolePermissions(role.ID)
 			if err != nil {
 				zap.S().Errorf("failed to get role permissions for role id %d: %v", role.ID, err)
@@ -151,8 +144,8 @@ func (iams *iamService) GetRoles(req *pb.GetRolesRequest) (*pb.RoleInfoList, err
 	}
 	return &pb.RoleInfoList{
 		Page: &pbcommon.PagingInfo{
-			PageSize: req.Page.PageSize,
-			Page:     req.Page.Page,
+			PageSize: query.Paging.PageSize,
+			Page:     query.Paging.Page,
 			Total:    total,
 		},
 		RoleInfoList: result,
