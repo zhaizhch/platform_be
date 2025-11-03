@@ -169,6 +169,7 @@ func PbQuotaItemsToQuotaDetails(quotaItems []*pbcommon.ComputingQuotaItem, prior
 type QuotaDetailList []*ComputingQuotaDetail
 
 // ToPriorityComputingResourceMap converts the QuotaDetailList to a map of job priorities to computing resources.
+// If multiple quota details have the same priority and machine model, their resources are aggregated (summed).
 func (qdl *QuotaDetailList) ToPriorityComputingResourceMap() PriorityComputingQuotaMap {
 	par := make(PriorityComputingQuotaMap)
 	for _, quotaDetail := range *qdl {
