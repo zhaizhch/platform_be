@@ -97,65 +97,98 @@ func (vm *versionManager) UploadVersionFile(
 	logger.Infof("worker req OriginalFileName: %s, FileName: %s", workerReq.OriginalFileName, workerReq.FileName)
 
 	// Call worker to handle file moving
+	result, err := vm.callWorkerToUploadFiles(ctx, header, dataset, version, &workerReq)
+	if err != nil || result == nil {
+		{
+			if err != nil {
+				logger.Errorf("Failed to upload files: %v", err)
+				return NewErrInternal(err)
+			}
+			logger.Warnf("Upload files result is nil")
+			return nil
+		}
+	}
+
+	// Check if the operation was successful
+	if result.Status != workerclient.StatusSuccess {
+		return vm.handleWorkerUploadFailure(ctx, result)
+	}
+
+	// 文件上传成功，更新版本状态和存储路径
+	if version.Status == types.DatasetVersionStateEmpty {
+		return vm.updateVersionAfterSuccessfulUpload(ctx, version, result)
+	}
+
+	return nil
+}
+
+// callWorkerToUploadFiles calls the worker client to handle file moving
+func (vm *versionManager) callWorkerToUploadFiles(
+	ctx context.Context,
+	header *pbcommon.Header,
+	dataset *api.Dataset,
+	version *api.DatasetVersion,
+	workerReq *workerclient.UploadFilesRequest,
+) (*workerclient.UploadFilesResult, error) {
 	// worker工作：文件大小校验(不超过1g）、前端传的size合理性校验（不超过配置阈值）、当前目录下文件总数量校验（一个version不超过100个）、文件格式校验
 	result, err := workerclient.UploadFilesWithProvider(
 		ctx,
 		header,
 		dataset.ID.String(),
 		version.ID.String(),
-		&workerReq,
+		workerReq,
 	)
-	if err != nil || result == nil {
+	return result, err
+}
+
+// handleWorkerUploadFailure handles failed worker upload responses
+func (vm *versionManager) handleWorkerUploadFailure(
+	ctx context.Context,
+	result *workerclient.UploadFilesResult,
+) error {
+	logger := trace.GetLogger(ctx)
+	// Log the failure details
+	logger.Errorf("File upload failed. Status: %s, Summary: %+v", result.Status, result.Summary)
+	if len(result.FailedFiles) > 0 {
+		logger.Errorf("Failed files details:")
+		for _, failedFile := range result.FailedFiles {
+			logger.Errorf("  File: %s, Error: %s", failedFile.Name, failedFile.Error)
+		}
+	}
+
+	return NewErrInternalWithMessage("failed to upload this file")
+}
+
+// updateVersionAfterSuccessfulUpload updates version status and storage path after successful upload
+func (vm *versionManager) updateVersionAfterSuccessfulUpload(
+	ctx context.Context,
+	version *api.DatasetVersion,
+	result *workerclient.UploadFilesResult,
+) error {
+	logger := trace.GetLogger(ctx)
+	// Use transaction to ensure data consistency
+	if err := vm.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Update version status
+		version.Status = types.DatasetVersionStateUploading
+		if err := vm.versionRepo.Update(ctx, tx, version); err != nil {
+			return err
+		}
+
+		// Get version source and update storage path
+		versionSource, err := vm.versionSourceRepo.GetByID(ctx, tx, version.SourceID)
 		if err != nil {
-			logger.Errorf("Failed to upload files: %v", err)
-			return NewErrInternal(err)
+			return err
 		}
-		logger.Warnf("Upload files result is nil")
-		return nil
+		versionSource.FileStoragePath = result.StoragePath
+		return vm.versionSourceRepo.Update(ctx, tx, versionSource)
+	}); err != nil {
+		logger.Errorf(
+			"Transaction failed after successful file upload. StoragePath was: %s, Error: %v",
+			result.StoragePath,
+			err,
+		)
+		return NewErrInternal(err)
 	}
-
-	// Check if the operation was successful
-	if result.Status == "failed" {
-		// Log the failure details
-		logger.Errorf("File upload failed. Status: %s, Summary: %+v", result.Status, result.Summary)
-		if len(result.FailedFiles) > 0 {
-			logger.Errorf("Failed files details:")
-			for _, failedFile := range result.FailedFiles {
-				logger.Errorf("  File: %s, Error: %s", failedFile.Name, failedFile.Error)
-			}
-		}
-
-		return NewErrInternalWithMessage("failed to upload this file")
-	}
-
-	// 文件上传成功，更新版本状态和存储路径
-	// TODO: wy add retry handler for db update error
-	if version.Status == types.DatasetVersionStateEmpty {
-		// Use transaction to ensure data consistency
-		if err := vm.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-			// Update version status
-			version.Status = types.DatasetVersionStateUploading
-			if err := vm.versionRepo.Update(ctx, tx, version); err != nil {
-				return err
-			}
-
-			// Get version source and update storage path
-			versionSource, err := vm.versionSourceRepo.GetByID(ctx, tx, version.SourceID)
-			if err != nil {
-				return err
-			}
-			versionSource.FileStoragePath = result.StoragePath
-			return vm.versionSourceRepo.Update(ctx, tx, versionSource)
-		}); err != nil {
-			logger.Errorf(
-				"Transaction failed after successful file upload. StoragePath was: %s, Error: %v",
-				result.StoragePath,
-				err,
-			)
-			return NewErrInternal(err)
-		}
-	}
-
 	return nil
 }
 

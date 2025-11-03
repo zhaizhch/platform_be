@@ -67,6 +67,8 @@ type GetDirectorySizeCall struct {
 	Ctx    context.Context
 	Header *commonpb.Header
 	Req    *GetDirectorySizeRequest
+}
+
 // CompleteUploadCall represents a call to CompleteUpload
 type CompleteUploadCall struct {
 	Ctx       context.Context
@@ -314,6 +316,13 @@ func (fwc *FakeWorkerClient) GetDirectorySize(
 				Name:       "file2.txt",
 				Type:       FileTypeFile,
 				Size:       2048,
+				CreatedAt:  "2023-01-01T00:00:00Z",
+				ModifiedAt: "2023-01-01T00:00:00Z",
+			},
+		},
+	}, nil
+}
+
 // UploadFiles uploads dataset files based on the provided request information
 func (fwc *FakeWorkerClient) UploadFiles(
 	ctx context.Context,

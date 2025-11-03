@@ -112,6 +112,8 @@ func GetDirectorySizeWithProvider(
 ) (*DirectorySizeResult, error) {
 	client := GetWorkerClient()
 	return client.GetDirectorySize(ctx, h, req)
+}
+
 // CompleteUploadWithProvider completes the dataset upload process
 func CompleteUploadWithProvider(
 	ctx context.Context,
