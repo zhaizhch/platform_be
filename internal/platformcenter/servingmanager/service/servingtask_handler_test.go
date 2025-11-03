@@ -5,6 +5,7 @@ import (
 	stderrors "errors"
 	"testing"
 
+	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
@@ -1135,4 +1136,1044 @@ func TestService_ReportScopedServingTaskByState(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestScaleServingTask 测试扩缩容推理任务
+func TestScaleServingTask(t *testing.T) {
+	userID := int64(123)
+	projectID := types.NewUUID().String()
+	orgID := types.NewUUID().String()
+	taskID := types.NewUUID()
+
+	mockTaskMgr := &MockServingTaskUsecase{}
+	mockSvcMgr := &MockInferServiceUsecase{}
+	s := &Service{
+		taskMgr: mockTaskMgr,
+		svcMgr:  mockSvcMgr,
+		client:  client.NewFakeExternalClient(),
+	}
+
+	t.Run("Success", func(t *testing.T) {
+		req := &pb.ScaleServingTaskRequest{
+			Header: &commonpb.Header{
+				User: &commonpb.User{Id: userID, Username: "testuser"},
+				Context: &commonpb.Context{
+					ProjectId:      projectID,
+					OrganizationId: orgID,
+				},
+			},
+			Id: taskID.String(),
+			Demand: &pb.ServingScaleInfo{
+				Replicas:  3,
+				PReplicas: 2,
+				DReplicas: 1,
+			},
+		}
+
+		mockTaskPO := &api.ServingTaskPO{
+			ServingTaskInfo: api.ServingTaskInfo{
+				BaseModel:       types.BaseModel{ID: taskID},
+				Name:            "test-task",
+				State:           int32(api.ServingTaskStateDeployed), // 已部署状态
+				DesiredReplicas: 2,
+				DeployMode:      int32(api.ServingDeployModeSingle),
+			},
+			Resources: &api.ServingResourceDemand{
+				QueueID:  types.NewUUID(),
+				Priority: "normal",
+				Resource: &api.InstanceResourceDemand{
+					Nodes: 1,
+					ResourcePerNode: &commonapi.ComputingResourceSpec{
+						AcceleratorCount: 1,
+					},
+				},
+			},
+		}
+
+		mockTaskMgr.On("GetServingTaskPO", mock.Anything, mock.Anything, taskID).Return(mockTaskPO, nil)
+		mockTaskMgr.On("ScaleServingTask", mock.Anything, mock.Anything, mock.Anything).Return(nil)
+
+		resp, err := s.ScaleServingTask(context.Background(), req)
+
+		assert.NoError(t, err)
+		assert.NotNil(t, resp)
+		mockTaskMgr.AssertExpectations(t)
+	})
+
+	t.Run("Task Not Found", func(t *testing.T) {
+		mockTaskMgr.ExpectedCalls = nil
+		req := &pb.ScaleServingTaskRequest{
+			Header: &commonpb.Header{
+				User: &commonpb.User{Id: userID, Username: "testuser"},
+				Context: &commonpb.Context{
+					ProjectId:      projectID,
+					OrganizationId: orgID,
+				},
+			},
+			Id: taskID.String(),
+			Demand: &pb.ServingScaleInfo{
+				Replicas: 3,
+			},
+		}
+
+		mockTaskMgr.On("GetServingTaskPO", mock.Anything, mock.Anything, taskID).Return(nil, api.ErrNotFound)
+
+		resp, err := s.ScaleServingTask(context.Background(), req)
+
+		assert.Error(t, err)
+		assert.Nil(t, resp)
+		rpcErr := &errors.RPCError{}
+		ok := stderrors.As(err, &rpcErr)
+		assert.True(t, ok)
+		assert.Equal(t, codes.ServingTaskNotFound, rpcErr.ErrorCode)
+		mockTaskMgr.AssertExpectations(t)
+	})
+
+	t.Run("State Conflict - Cannot Scale Not Deployed Task", func(t *testing.T) {
+		mockTaskMgr.ExpectedCalls = nil
+		req := &pb.ScaleServingTaskRequest{
+			Header: &commonpb.Header{
+				User: &commonpb.User{Id: userID, Username: "testuser"},
+				Context: &commonpb.Context{
+					ProjectId:      projectID,
+					OrganizationId: orgID,
+				},
+			},
+			Id: taskID.String(),
+			Demand: &pb.ServingScaleInfo{
+				Replicas: 3,
+			},
+		}
+
+		mockTaskPO := &api.ServingTaskPO{
+			ServingTaskInfo: api.ServingTaskInfo{
+				BaseModel: types.BaseModel{ID: taskID},
+				State:     int32(api.ServingTaskStateNotDeployed), // 未部署状态
+			},
+			Resources: &api.ServingResourceDemand{
+				QueueID: types.NewUUID(),
+			},
+		}
+
+		mockTaskMgr.On("GetServingTaskPO", mock.Anything, mock.Anything, taskID).Return(mockTaskPO, nil)
+
+		resp, err := s.ScaleServingTask(context.Background(), req)
+
+		assert.Error(t, err)
+		assert.Nil(t, resp)
+		rpcErr := &errors.RPCError{}
+		ok := stderrors.As(err, &rpcErr)
+		assert.True(t, ok)
+		assert.Equal(t, codes.ServingTaskOperateStatusConflict, rpcErr.ErrorCode)
+		mockTaskMgr.AssertExpectations(t)
+	})
+}
+
+// TestCancelScaleServingTask 测试取消扩缩容推理任务
+func TestCancelScaleServingTask(t *testing.T) {
+	userID := int64(123)
+	projectID := types.NewUUID().String()
+	orgID := types.NewUUID().String()
+	taskID := types.NewUUID()
+
+	mockTaskMgr := &MockServingTaskUsecase{}
+	mockSvcMgr := &MockInferServiceUsecase{}
+	s := &Service{
+		taskMgr: mockTaskMgr,
+		svcMgr:  mockSvcMgr,
+		client:  client.NewFakeExternalClient(),
+	}
+
+	t.Run("Success", func(t *testing.T) {
+		req := &pb.InferenceResourceOpRequest{
+			Header: &commonpb.Header{
+				User: &commonpb.User{Id: userID, Username: "testuser"},
+				Context: &commonpb.Context{
+					ProjectId:      projectID,
+					OrganizationId: orgID,
+				},
+			},
+			Id: taskID.String(),
+		}
+
+		mockTaskPO := &api.ServingTaskPO{
+			ServingTaskInfo: api.ServingTaskInfo{
+				BaseModel:     types.BaseModel{ID: taskID},
+				Name:          "test-task",
+				State:         int32(api.ServingTaskStateScaling),     // scaling状态
+				OngoingStatus: int32(api.ServingOngoingStatusPending), // pending状态
+			},
+			Resources: &api.ServingResourceDemand{
+				QueueID:  types.NewUUID(),
+				Priority: "normal",
+			},
+		}
+
+		mockTaskMgr.On("GetServingTaskPO", mock.Anything, mock.Anything, taskID).Return(mockTaskPO, nil)
+		mockTaskMgr.On("CancelScaleServingTask", mock.Anything, mock.Anything, mock.Anything).Return(nil)
+
+		resp, err := s.CancelScaleServingTask(context.Background(), req)
+
+		assert.NoError(t, err)
+		assert.NotNil(t, resp)
+		mockTaskMgr.AssertExpectations(t)
+	})
+
+	t.Run("State Conflict - Cannot Cancel Non-Scaling Task", func(t *testing.T) {
+		mockTaskMgr.ExpectedCalls = nil
+		req := &pb.InferenceResourceOpRequest{
+			Header: &commonpb.Header{
+				User: &commonpb.User{Id: userID, Username: "testuser"},
+				Context: &commonpb.Context{
+					ProjectId:      projectID,
+					OrganizationId: orgID,
+				},
+			},
+			Id: taskID.String(),
+		}
+
+		mockTaskPO := &api.ServingTaskPO{
+			ServingTaskInfo: api.ServingTaskInfo{
+				BaseModel: types.BaseModel{ID: taskID},
+				State:     int32(api.ServingTaskStateDeployed), // 已部署状态，不是scaling
+			},
+			Resources: &api.ServingResourceDemand{
+				QueueID: types.NewUUID(),
+			},
+		}
+
+		mockTaskMgr.On("GetServingTaskPO", mock.Anything, mock.Anything, taskID).Return(mockTaskPO, nil)
+
+		resp, err := s.CancelScaleServingTask(context.Background(), req)
+
+		assert.Error(t, err)
+		assert.Nil(t, resp)
+		rpcErr := &errors.RPCError{}
+		ok := stderrors.As(err, &rpcErr)
+		assert.True(t, ok)
+		assert.Equal(t, codes.ServingTaskOperateStatusConflict, rpcErr.ErrorCode)
+		mockTaskMgr.AssertExpectations(t)
+	})
+
+	t.Run("Task Not Found", func(t *testing.T) {
+		mockTaskMgr.ExpectedCalls = nil
+		req := &pb.InferenceResourceOpRequest{
+			Header: &commonpb.Header{
+				User: &commonpb.User{Id: userID, Username: "testuser"},
+				Context: &commonpb.Context{
+					ProjectId:      projectID,
+					OrganizationId: orgID,
+				},
+			},
+			Id: taskID.String(),
+		}
+
+		mockTaskMgr.On("GetServingTaskPO", mock.Anything, mock.Anything, taskID).Return(nil, api.ErrNotFound)
+
+		resp, err := s.CancelScaleServingTask(context.Background(), req)
+
+		assert.Error(t, err)
+		assert.Nil(t, resp)
+		rpcErr := &errors.RPCError{}
+		ok := stderrors.As(err, &rpcErr)
+		assert.True(t, ok)
+		assert.Equal(t, codes.ServingTaskNotFound, rpcErr.ErrorCode)
+		mockTaskMgr.AssertExpectations(t)
+	})
+}
+
+// TestStartServingTask 测试启动推理任务
+func TestStartServingTask(t *testing.T) {
+	userID := int64(123)
+	projectID := types.NewUUID()
+	orgID := types.NewUUID()
+	taskID := types.NewUUID()
+
+	mockTaskMgr := &MockServingTaskUsecase{}
+	mockSvcMgr := &MockInferServiceUsecase{}
+	s := &Service{
+		taskMgr: mockTaskMgr,
+		svcMgr:  mockSvcMgr,
+		client:  client.NewFakeExternalClient(),
+	}
+
+	t.Run("Success", func(t *testing.T) {
+		req := &pb.InferenceResourceOpRequest{
+			Header: &commonpb.Header{
+				User: &commonpb.User{Id: userID, Username: "testuser"},
+				Context: &commonpb.Context{
+					ProjectId:      projectID.String(),
+					OrganizationId: orgID.String(),
+				},
+			},
+			Id: taskID.String(),
+		}
+
+		mockTaskPO := &api.ServingTaskPO{
+			ServingTaskInfo: api.ServingTaskInfo{
+				BaseModel: types.BaseModel{ID: taskID},
+				Name:      "test-task",
+				ProjectID: projectID,
+				State:     int32(api.ServingTaskStateNotDeployed), // 未部署状态
+			},
+			Resources: &api.ServingResourceDemand{
+				QueueID:  types.NewUUID(),
+				Priority: "normal",
+			},
+		}
+
+		mockTaskMgr.On("GetServingTaskPO", mock.Anything, mock.Anything, taskID).Return(mockTaskPO, nil)
+		mockTaskMgr.On("StartServingTask", mock.Anything, mock.Anything, mock.Anything).Return(nil)
+
+		resp, err := s.StartServingTask(context.Background(), req)
+
+		assert.NoError(t, err)
+		assert.NotNil(t, resp)
+		mockTaskMgr.AssertExpectations(t)
+	})
+
+	t.Run("Empty Project ID", func(t *testing.T) {
+		mockTaskMgr.ExpectedCalls = nil
+		req := &pb.InferenceResourceOpRequest{
+			Header: &commonpb.Header{
+				User: &commonpb.User{Id: userID, Username: "testuser"},
+				Context: &commonpb.Context{
+					ProjectId: "", // 空的项目ID
+				},
+			},
+			Id: taskID.String(),
+		}
+
+		resp, err := s.StartServingTask(context.Background(), req)
+
+		assert.Error(t, err)
+		assert.Nil(t, resp)
+		rpcErr := &errors.RPCError{}
+		ok := stderrors.As(err, &rpcErr)
+		assert.True(t, ok)
+		assert.Equal(t, codes.InvalidArguments, rpcErr.ErrorCode)
+	})
+
+	t.Run("Task Not In Project", func(t *testing.T) {
+		mockTaskMgr.ExpectedCalls = nil
+		differentProjectID := types.NewUUID()
+		req := &pb.InferenceResourceOpRequest{
+			Header: &commonpb.Header{
+				User: &commonpb.User{Id: userID, Username: "testuser"},
+				Context: &commonpb.Context{
+					ProjectId:      differentProjectID.String(),
+					OrganizationId: orgID.String(),
+				},
+			},
+			Id: taskID.String(),
+		}
+
+		mockTaskPO := &api.ServingTaskPO{
+			ServingTaskInfo: api.ServingTaskInfo{
+				BaseModel: types.BaseModel{ID: taskID},
+				ProjectID: projectID, // 不同的项目ID
+			},
+		}
+
+		mockTaskMgr.On("GetServingTaskPO", mock.Anything, mock.Anything, taskID).Return(mockTaskPO, nil)
+
+		resp, err := s.StartServingTask(context.Background(), req)
+
+		assert.Error(t, err)
+		assert.Nil(t, resp)
+		rpcErr := &errors.RPCError{}
+		ok := stderrors.As(err, &rpcErr)
+		assert.True(t, ok)
+		assert.Equal(t, codes.InvalidArguments, rpcErr.ErrorCode)
+		mockTaskMgr.AssertExpectations(t)
+	})
+
+	t.Run("State Conflict - Cannot Start Deployed Task", func(t *testing.T) {
+		mockTaskMgr.ExpectedCalls = nil
+		req := &pb.InferenceResourceOpRequest{
+			Header: &commonpb.Header{
+				User: &commonpb.User{Id: userID, Username: "testuser"},
+				Context: &commonpb.Context{
+					ProjectId:      projectID.String(),
+					OrganizationId: orgID.String(),
+				},
+			},
+			Id: taskID.String(),
+		}
+
+		mockTaskPO := &api.ServingTaskPO{
+			ServingTaskInfo: api.ServingTaskInfo{
+				BaseModel: types.BaseModel{ID: taskID},
+				ProjectID: projectID,
+				State:     int32(api.ServingTaskStateDeployed), // 已部署状态
+			},
+			Resources: &api.ServingResourceDemand{
+				QueueID: types.NewUUID(),
+			},
+		}
+
+		mockTaskMgr.On("GetServingTaskPO", mock.Anything, mock.Anything, taskID).Return(mockTaskPO, nil)
+
+		resp, err := s.StartServingTask(context.Background(), req)
+
+		assert.Error(t, err)
+		assert.Nil(t, resp)
+		rpcErr := &errors.RPCError{}
+		ok := stderrors.As(err, &rpcErr)
+		assert.True(t, ok)
+		assert.Equal(t, codes.ServingTaskOperateStatusConflict, rpcErr.ErrorCode)
+		mockTaskMgr.AssertExpectations(t)
+	})
+
+	t.Run("Task Not Found", func(t *testing.T) {
+		mockTaskMgr.ExpectedCalls = nil
+		req := &pb.InferenceResourceOpRequest{
+			Header: &commonpb.Header{
+				User: &commonpb.User{Id: userID, Username: "testuser"},
+				Context: &commonpb.Context{
+					ProjectId:      projectID.String(),
+					OrganizationId: orgID.String(),
+				},
+			},
+			Id: taskID.String(),
+		}
+
+		mockTaskMgr.On("GetServingTaskPO", mock.Anything, mock.Anything, taskID).Return(nil, api.ErrNotFound)
+
+		resp, err := s.StartServingTask(context.Background(), req)
+
+		assert.Error(t, err)
+		assert.Nil(t, resp)
+		rpcErr := &errors.RPCError{}
+		ok := stderrors.As(err, &rpcErr)
+		assert.True(t, ok)
+		assert.Equal(t, codes.ServingTaskNotFound, rpcErr.ErrorCode)
+		mockTaskMgr.AssertExpectations(t)
+	})
+}
+
+// TestStopServingTask 测试停止推理任务
+func TestStopServingTask(t *testing.T) {
+	userID := int64(123)
+	projectID := types.NewUUID().String()
+	orgID := types.NewUUID().String()
+	taskID := types.NewUUID()
+
+	mockTaskMgr := &MockServingTaskUsecase{}
+	mockSvcMgr := &MockInferServiceUsecase{}
+	s := &Service{
+		taskMgr: mockTaskMgr,
+		svcMgr:  mockSvcMgr,
+		client:  client.NewFakeExternalClient(),
+	}
+
+	t.Run("Success", func(t *testing.T) {
+		req := &pb.InferenceResourceOpRequest{
+			Header: &commonpb.Header{
+				User: &commonpb.User{Id: userID, Username: "testuser"},
+				Context: &commonpb.Context{
+					ProjectId:      projectID,
+					OrganizationId: orgID,
+				},
+			},
+			Id: taskID.String(),
+		}
+
+		mockTaskPO := &api.ServingTaskPO{
+			ServingTaskInfo: api.ServingTaskInfo{
+				BaseModel: types.BaseModel{ID: taskID},
+				Name:      "test-task",
+				State:     int32(api.ServingTaskStateDeployed), // 已部署状态，可以停止
+			},
+		}
+
+		mockTaskMgr.On("GetServingTaskPO", mock.Anything, mock.Anything, taskID).Return(mockTaskPO, nil)
+		mockTaskMgr.On("StopServingTask", mock.Anything, mock.Anything, mock.Anything).Return(nil)
+
+		resp, err := s.StopServingTask(context.Background(), req)
+
+		assert.NoError(t, err)
+		assert.NotNil(t, resp)
+		mockTaskMgr.AssertExpectations(t)
+	})
+
+	t.Run("State Conflict - Cannot Stop Not Deployed Task", func(t *testing.T) {
+		mockTaskMgr.ExpectedCalls = nil
+		req := &pb.InferenceResourceOpRequest{
+			Header: &commonpb.Header{
+				User: &commonpb.User{Id: userID, Username: "testuser"},
+				Context: &commonpb.Context{
+					ProjectId:      projectID,
+					OrganizationId: orgID,
+				},
+			},
+			Id: taskID.String(),
+		}
+
+		mockTaskPO := &api.ServingTaskPO{
+			ServingTaskInfo: api.ServingTaskInfo{
+				BaseModel: types.BaseModel{ID: taskID},
+				State:     int32(api.ServingTaskStateNotDeployed), // 未部署状态，不能停止
+			},
+		}
+
+		mockTaskMgr.On("GetServingTaskPO", mock.Anything, mock.Anything, taskID).Return(mockTaskPO, nil)
+
+		resp, err := s.StopServingTask(context.Background(), req)
+
+		assert.Error(t, err)
+		assert.Nil(t, resp)
+		rpcErr := &errors.RPCError{}
+		ok := stderrors.As(err, &rpcErr)
+		assert.True(t, ok)
+		assert.Equal(t, codes.ServingTaskOperateStatusConflict, rpcErr.ErrorCode)
+		mockTaskMgr.AssertExpectations(t)
+	})
+
+	t.Run("State Conflict - Cannot Stop Deploy Failed Task", func(t *testing.T) {
+		mockTaskMgr.ExpectedCalls = nil
+		req := &pb.InferenceResourceOpRequest{
+			Header: &commonpb.Header{
+				User: &commonpb.User{Id: userID, Username: "testuser"},
+				Context: &commonpb.Context{
+					ProjectId:      projectID,
+					OrganizationId: orgID,
+				},
+			},
+			Id: taskID.String(),
+		}
+
+		mockTaskPO := &api.ServingTaskPO{
+			ServingTaskInfo: api.ServingTaskInfo{
+				BaseModel: types.BaseModel{ID: taskID},
+				State:     int32(api.ServingTaskStateDeployFailed), // 部署失败状态，不能停止
+			},
+		}
+
+		mockTaskMgr.On("GetServingTaskPO", mock.Anything, mock.Anything, taskID).Return(mockTaskPO, nil)
+
+		resp, err := s.StopServingTask(context.Background(), req)
+
+		assert.Error(t, err)
+		assert.Nil(t, resp)
+		rpcErr := &errors.RPCError{}
+		ok := stderrors.As(err, &rpcErr)
+		assert.True(t, ok)
+		assert.Equal(t, codes.ServingTaskOperateStatusConflict, rpcErr.ErrorCode)
+		mockTaskMgr.AssertExpectations(t)
+	})
+
+	t.Run("Task Not Found", func(t *testing.T) {
+		mockTaskMgr.ExpectedCalls = nil
+		req := &pb.InferenceResourceOpRequest{
+			Header: &commonpb.Header{
+				User: &commonpb.User{Id: userID, Username: "testuser"},
+				Context: &commonpb.Context{
+					ProjectId:      projectID,
+					OrganizationId: orgID,
+				},
+			},
+			Id: taskID.String(),
+		}
+
+		mockTaskMgr.On("GetServingTaskPO", mock.Anything, mock.Anything, taskID).Return(nil, api.ErrNotFound)
+
+		resp, err := s.StopServingTask(context.Background(), req)
+
+		assert.Error(t, err)
+		assert.Nil(t, resp)
+		rpcErr := &errors.RPCError{}
+		ok := stderrors.As(err, &rpcErr)
+		assert.True(t, ok)
+		assert.Equal(t, codes.ServingTaskNotFound, rpcErr.ErrorCode)
+		mockTaskMgr.AssertExpectations(t)
+	})
+}
+
+// TestBuildServingTaskScaleParams 测试构建扩缩容参数
+func TestBuildServingTaskScaleParams(t *testing.T) {
+	t.Run("Success - Single Mode", func(t *testing.T) {
+		task := &api.ServingTaskPO{
+			ServingTaskInfo: api.ServingTaskInfo{
+				DesiredReplicas: 2,
+				DeployMode:      int32(api.ServingDeployModeSingle),
+			},
+			Resources: &api.ServingResourceDemand{
+				Resource: &api.InstanceResourceDemand{
+					Nodes: 1,
+					ResourcePerNode: &commonapi.ComputingResourceSpec{
+						AcceleratorCount: 1,
+					},
+				},
+			},
+		}
+
+		req := &pb.ScaleServingTaskRequest{
+			Demand: &pb.ServingScaleInfo{
+				Replicas: 3,
+			},
+		}
+
+		err := buildServingTaskScaleParams(req, task)
+
+		assert.NoError(t, err)
+		assert.Equal(t, int32(3), task.DesiredReplicas)
+		assert.NotNil(t, task.LastReplicas)
+		assert.Equal(t, int32(2), task.LastReplicas.Replicas)
+	})
+
+	t.Run("Success - XpYd Mode", func(t *testing.T) {
+		task := &api.ServingTaskPO{
+			ServingTaskInfo: api.ServingTaskInfo{
+				DesiredReplicas: 2,
+				DeployMode:      int32(api.ServingDeployModeXpYdPool),
+			},
+			Resources: &api.ServingResourceDemand{
+				Roleset: &api.PDInstanceResourceDemand{
+					PReplicas: 1,
+					DReplicas: 1,
+					Prefill: &api.InstanceResourceDemand{
+						Nodes: 1,
+						ResourcePerNode: &commonapi.ComputingResourceSpec{
+							AcceleratorCount: 1,
+							MachineModel:     "test-model",
+						},
+					},
+					Decoder: &api.InstanceResourceDemand{
+						Nodes: 1,
+						ResourcePerNode: &commonapi.ComputingResourceSpec{
+							AcceleratorCount: 1,
+							MachineModel:     "test-model",
+						},
+					},
+				},
+			},
+		}
+
+		req := &pb.ScaleServingTaskRequest{
+			Demand: &pb.ServingScaleInfo{
+				Replicas:  4,
+				PReplicas: 2,
+				DReplicas: 2,
+			},
+		}
+
+		err := buildServingTaskScaleParams(req, task)
+
+		assert.NoError(t, err)
+		assert.Equal(t, int32(4), task.DesiredReplicas)
+		assert.Equal(t, int32(2), task.Resources.Roleset.PReplicas)
+		assert.Equal(t, int32(2), task.Resources.Roleset.DReplicas)
+	})
+
+	t.Run("Failure - Unchanged Scale", func(t *testing.T) {
+		task := &api.ServingTaskPO{
+			ServingTaskInfo: api.ServingTaskInfo{
+				DesiredReplicas: 2,
+				DeployMode:      int32(api.ServingDeployModeSingle),
+			},
+			Resources: &api.ServingResourceDemand{
+				Resource: &api.InstanceResourceDemand{
+					Nodes: 1,
+					ResourcePerNode: &commonapi.ComputingResourceSpec{
+						AcceleratorCount: 1,
+					},
+				},
+			},
+		}
+
+		req := &pb.ScaleServingTaskRequest{
+			Demand: &pb.ServingScaleInfo{
+				Replicas: 2, // 和当前副本数相同
+			},
+		}
+
+		err := buildServingTaskScaleParams(req, task)
+
+		assert.Error(t, err)
+		rpcErr := &errors.RPCError{}
+		ok := stderrors.As(err, &rpcErr)
+		assert.True(t, ok)
+		assert.Equal(t, codes.ScaleFailedByValidation, rpcErr.ErrorCode)
+	})
+
+	t.Run("Failure - Nil Request", func(t *testing.T) {
+		task := &api.ServingTaskPO{
+			ServingTaskInfo: api.ServingTaskInfo{
+				DesiredReplicas: 2,
+			},
+		}
+
+		err := buildServingTaskScaleParams(nil, task)
+
+		assert.Error(t, err)
+		rpcErr := &errors.RPCError{}
+		ok := stderrors.As(err, &rpcErr)
+		assert.True(t, ok)
+		assert.Equal(t, codes.InvalidArguments, rpcErr.ErrorCode)
+	})
+
+	t.Run("Failure - Nil Task", func(t *testing.T) {
+		req := &pb.ScaleServingTaskRequest{
+			Demand: &pb.ServingScaleInfo{
+				Replicas: 3,
+			},
+		}
+
+		err := buildServingTaskScaleParams(req, nil)
+
+		assert.Error(t, err)
+		rpcErr := &errors.RPCError{}
+		ok := stderrors.As(err, &rpcErr)
+		assert.True(t, ok)
+		assert.Equal(t, codes.InvalidArguments, rpcErr.ErrorCode)
+	})
+}
+
+// TestBuildServingTaskPublishParams 测试构建发布参数
+func TestBuildServingTaskPublishParams(t *testing.T) {
+	projectID := types.NewUUID()
+	orgID := types.NewUUID()
+
+	t.Run("Success - Project Scope", func(t *testing.T) {
+		req := &pb.PublishServingTaskRequest{
+			Name:        "test-service",
+			Description: "test description",
+			ScopeType:   commonpb.Ownership_PROJECT,
+			ScopeId:     projectID.String(),
+		}
+
+		params, err := buildServingTaskPublishParams(req)
+
+		assert.NoError(t, err)
+		assert.NotNil(t, params)
+		assert.Equal(t, "test-service", params.Name)
+		assert.Equal(t, "test description", params.Description)
+		assert.Equal(t, types.OwnerTypeProject, params.ScopeType)
+		assert.Equal(t, projectID, params.ProjectID)
+	})
+
+	t.Run("Success - Organization Scope", func(t *testing.T) {
+		req := &pb.PublishServingTaskRequest{
+			Name:        "test-service",
+			Description: "test description",
+			ScopeType:   commonpb.Ownership_ORGANIZATION,
+			ScopeId:     orgID.String(),
+		}
+
+		params, err := buildServingTaskPublishParams(req)
+
+		assert.NoError(t, err)
+		assert.NotNil(t, params)
+		assert.Equal(t, types.OwnerTypeOrganization, params.ScopeType)
+		assert.Equal(t, orgID, params.OrganizationID)
+	})
+
+	t.Run("Success - Platform Scope", func(t *testing.T) {
+		req := &pb.PublishServingTaskRequest{
+			Name:        "test-service",
+			Description: "test description",
+			ScopeType:   commonpb.Ownership_PLATFORM,
+			ScopeId:     "", // 平台范围不需要scope ID
+		}
+
+		params, err := buildServingTaskPublishParams(req)
+
+		assert.NoError(t, err)
+		assert.NotNil(t, params)
+		assert.Equal(t, types.OwnerTypePlatform, params.ScopeType)
+	})
+
+	t.Run("Failure - Invalid Scope ID for Non-Platform", func(t *testing.T) {
+		req := &pb.PublishServingTaskRequest{
+			Name:        "test-service",
+			Description: "test description",
+			ScopeType:   commonpb.Ownership_PROJECT,
+			ScopeId:     "", // 非平台范围需要scope ID
+		}
+
+		params, err := buildServingTaskPublishParams(req)
+
+		assert.Error(t, err)
+		assert.Nil(t, params)
+		rpcErr := &errors.RPCError{}
+		ok := stderrors.As(err, &rpcErr)
+		assert.True(t, ok)
+		assert.Equal(t, codes.PublishFailedByValidation, rpcErr.ErrorCode)
+	})
+}
+
+// TestGetActionForPriority 测试根据优先级获取操作
+func TestGetActionForPriority(t *testing.T) {
+	t.Run("High Priority", func(t *testing.T) {
+		action := getActionForPriority("CreateTask", types.High)
+		assert.Equal(t, "CreateTask.Privileged", action)
+	})
+
+	t.Run("Medium Priority", func(t *testing.T) {
+		action := getActionForPriority("CreateTask", types.Medium)
+		assert.Equal(t, "CreateTask", action)
+	})
+
+	t.Run("Normal Priority Alias", func(t *testing.T) {
+		// 测试非High优先级都返回原action
+		action := getActionForPriority("CreateTask", "normal")
+		assert.Equal(t, "CreateTask", action)
+	})
+
+	t.Run("Scale Task with Medium Priority", func(t *testing.T) {
+		action := getActionForPriority("ScaleTask", types.Medium)
+		assert.Equal(t, "ScaleTask", action)
+	})
+
+	t.Run("Low Priority", func(t *testing.T) {
+		action := getActionForPriority("StartTask", types.Low)
+		assert.Equal(t, "StartTask", action)
+	})
+}
+
+// TestHandleUpdateError 测试更新错误处理
+func TestHandleUpdateError(t *testing.T) {
+	t.Run("NotFound Error", func(t *testing.T) {
+		err := handleUpdateError(api.ErrNotFound)
+		rpcErr := &errors.RPCError{}
+		ok := stderrors.As(err, &rpcErr)
+		assert.True(t, ok)
+		assert.Equal(t, codes.ServingTaskNotFound, rpcErr.ErrorCode)
+	})
+
+	t.Run("Conflict Error", func(t *testing.T) {
+		err := handleUpdateError(api.ErrConflict)
+		rpcErr := &errors.RPCError{}
+		ok := stderrors.As(err, &rpcErr)
+		assert.True(t, ok)
+		assert.Equal(t, codes.UpdateFailedByConflict, rpcErr.ErrorCode)
+	})
+
+	t.Run("Validation Error", func(t *testing.T) {
+		err := handleUpdateError(api.ErrValidation)
+		rpcErr := &errors.RPCError{}
+		ok := stderrors.As(err, &rpcErr)
+		assert.True(t, ok)
+		assert.Equal(t, codes.UpdateFailedByValidation, rpcErr.ErrorCode)
+	})
+
+	t.Run("Unknown Error", func(t *testing.T) {
+		err := handleUpdateError(stderrors.New("unknown error"))
+		rpcErr := &errors.RPCError{}
+		ok := stderrors.As(err, &rpcErr)
+		assert.True(t, ok)
+		assert.Equal(t, codes.UpdateServingTaskFailed, rpcErr.ErrorCode)
+	})
+}
+
+// TestHandlePublishError 测试发布错误处理
+func TestHandlePublishError(t *testing.T) {
+	t.Run("NotFound Error", func(t *testing.T) {
+		err := handlePublishError(api.ErrNotFound)
+		rpcErr := &errors.RPCError{}
+		ok := stderrors.As(err, &rpcErr)
+		assert.True(t, ok)
+		assert.Equal(t, codes.ServingTaskNotFound, rpcErr.ErrorCode)
+	})
+
+	t.Run("Conflict Error", func(t *testing.T) {
+		err := handlePublishError(api.ErrConflict)
+		rpcErr := &errors.RPCError{}
+		ok := stderrors.As(err, &rpcErr)
+		assert.True(t, ok)
+		assert.Equal(t, codes.PublishFailedByConflict, rpcErr.ErrorCode)
+	})
+
+	t.Run("Validation Error", func(t *testing.T) {
+		err := handlePublishError(api.ErrValidation)
+		rpcErr := &errors.RPCError{}
+		ok := stderrors.As(err, &rpcErr)
+		assert.True(t, ok)
+		assert.Equal(t, codes.PublishFailedByValidation, rpcErr.ErrorCode)
+	})
+
+	t.Run("Unknown Error", func(t *testing.T) {
+		err := handlePublishError(stderrors.New("unknown error"))
+		rpcErr := &errors.RPCError{}
+		ok := stderrors.As(err, &rpcErr)
+		assert.True(t, ok)
+		assert.Equal(t, codes.PublishServingTaskFailed, rpcErr.ErrorCode)
+	})
+}
+
+// TestHandleOperateTaskError 测试操作任务错误处理
+func TestHandleOperateTaskError(t *testing.T) {
+	t.Run("Permission Denied Error", func(t *testing.T) {
+		err := handleOperateTaskError(api.ErrPermissionDenied)
+		rpcErr := &errors.RPCError{}
+		ok := stderrors.As(err, &rpcErr)
+		assert.True(t, ok)
+		assert.Equal(t, codes.PermissionDenied, rpcErr.ErrorCode)
+	})
+
+	t.Run("Conflict Error", func(t *testing.T) {
+		err := handleOperateTaskError(api.ErrConflict)
+		rpcErr := &errors.RPCError{}
+		ok := stderrors.As(err, &rpcErr)
+		assert.True(t, ok)
+		assert.Equal(t, codes.ServingTaskOperateStatusConflict, rpcErr.ErrorCode)
+	})
+
+	t.Run("Validation Error", func(t *testing.T) {
+		err := handleOperateTaskError(api.ErrValidation)
+		rpcErr := &errors.RPCError{}
+		ok := stderrors.As(err, &rpcErr)
+		assert.True(t, ok)
+		assert.Equal(t, codes.ServingTaskOperatePrecheckFailed, rpcErr.ErrorCode)
+	})
+
+	t.Run("JM Rejected Error", func(t *testing.T) {
+		err := handleOperateTaskError(api.ErrJMRejected)
+		rpcErr := &errors.RPCError{}
+		ok := stderrors.As(err, &rpcErr)
+		assert.True(t, ok)
+		assert.Equal(t, codes.ServingTaskOperateJMFailed, rpcErr.ErrorCode)
+	})
+
+	t.Run("Commit After JM Error", func(t *testing.T) {
+		err := handleOperateTaskError(api.ErrCommitAfterJM)
+		rpcErr := &errors.RPCError{}
+		ok := stderrors.As(err, &rpcErr)
+		assert.True(t, ok)
+		assert.Equal(t, codes.ServingTaskOperateCommitFailed, rpcErr.ErrorCode)
+	})
+
+	t.Run("Unknown Error", func(t *testing.T) {
+		err := handleOperateTaskError(stderrors.New("unknown error"))
+		rpcErr := &errors.RPCError{}
+		ok := stderrors.As(err, &rpcErr)
+		assert.True(t, ok)
+		assert.Equal(t, codes.ServingTaskOperateFailed, rpcErr.ErrorCode)
+	})
+}
+
+// TestBuildCurrentScaleInfo 测试构建当前副本信息
+func TestBuildCurrentScaleInfo(t *testing.T) {
+	t.Run("Single Mode", func(t *testing.T) {
+		task := &api.ServingTaskPO{
+			ServingTaskInfo: api.ServingTaskInfo{
+				DesiredReplicas: 2,
+				DeployMode:      int32(api.ServingDeployModeSingle),
+			},
+		}
+
+		scaleInfo := buildCurrentScaleInfo(task)
+
+		assert.NotNil(t, scaleInfo)
+		assert.Equal(t, int32(2), scaleInfo.Replicas)
+		assert.Equal(t, int32(0), scaleInfo.PReplicas)
+		assert.Equal(t, int32(0), scaleInfo.DReplicas)
+	})
+
+	t.Run("XpYd Mode", func(t *testing.T) {
+		task := &api.ServingTaskPO{
+			ServingTaskInfo: api.ServingTaskInfo{
+				DesiredReplicas: 4,
+				DeployMode:      int32(api.ServingDeployModeXpYdMulti),
+			},
+			Resources: &api.ServingResourceDemand{
+				Roleset: &api.PDInstanceResourceDemand{
+					PReplicas: 2,
+					DReplicas: 2,
+				},
+			},
+		}
+
+		scaleInfo := buildCurrentScaleInfo(task)
+
+		assert.NotNil(t, scaleInfo)
+		assert.Equal(t, int32(4), scaleInfo.Replicas)
+		assert.Equal(t, int32(2), scaleInfo.PReplicas)
+		assert.Equal(t, int32(2), scaleInfo.DReplicas)
+	})
+
+	t.Run("Nil Resources", func(t *testing.T) {
+		task := &api.ServingTaskPO{
+			ServingTaskInfo: api.ServingTaskInfo{
+				DesiredReplicas: 2,
+				DeployMode:      int32(api.ServingDeployModeXpYdMulti),
+			},
+			Resources: nil,
+		}
+
+		scaleInfo := buildCurrentScaleInfo(task)
+
+		assert.NotNil(t, scaleInfo)
+		assert.Equal(t, int32(2), scaleInfo.Replicas)
+		assert.Equal(t, int32(0), scaleInfo.PReplicas)
+		assert.Equal(t, int32(0), scaleInfo.DReplicas)
+	})
+}
+
+// TestIsScaleInfoUnchanged 测试检查scale info是否改变
+func TestIsScaleInfoUnchanged(t *testing.T) {
+	t.Run("Changed - Single Mode", func(t *testing.T) {
+		current := &api.ServingScaleInfo{
+			Replicas: 2,
+		}
+		update := &pb.ServingScaleInfo{
+			Replicas: 3,
+		}
+		deployMode := int32(api.ServingDeployModeSingle)
+
+		unchanged := isScaleInfoUnchanged(current, update, deployMode)
+
+		assert.False(t, unchanged)
+	})
+
+	t.Run("Unchanged - Single Mode", func(t *testing.T) {
+		current := &api.ServingScaleInfo{
+			Replicas: 2,
+		}
+		update := &pb.ServingScaleInfo{
+			Replicas: 2,
+		}
+		deployMode := int32(api.ServingDeployModeSingle)
+
+		unchanged := isScaleInfoUnchanged(current, update, deployMode)
+
+		assert.True(t, unchanged)
+	})
+
+	t.Run("Changed - XpYd Mode PReplicas", func(t *testing.T) {
+		current := &api.ServingScaleInfo{
+			Replicas:  4,
+			PReplicas: 2,
+			DReplicas: 2,
+		}
+		update := &pb.ServingScaleInfo{
+			Replicas:  4,
+			PReplicas: 3,
+			DReplicas: 2,
+		}
+		deployMode := int32(api.ServingDeployModeXpYdMulti)
+
+		unchanged := isScaleInfoUnchanged(current, update, deployMode)
+
+		assert.False(t, unchanged)
+	})
+
+	t.Run("Unchanged - XpYd Mode", func(t *testing.T) {
+		current := &api.ServingScaleInfo{
+			Replicas:  4,
+			PReplicas: 2,
+			DReplicas: 2,
+		}
+		update := &pb.ServingScaleInfo{
+			Replicas:  4,
+			PReplicas: 2,
+			DReplicas: 2,
+		}
+		deployMode := int32(api.ServingDeployModeXpYdPool)
+
+		unchanged := isScaleInfoUnchanged(current, update, deployMode)
+
+		assert.True(t, unchanged)
+	})
 }
