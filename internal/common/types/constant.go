@@ -15,9 +15,6 @@ type QueueID = UUID
 // QuotaID quota_id
 type QuotaID = UUID
 
-// Namespace is user working namespace TODO：need change ns later
-var Namespace = "ai"
-
 // SupportedJobGroupVersionResource are supported job TODO: need change type later
 var SupportedJobGroupVersionResource = []schema.GroupVersionResource{
 	v1.SchemeGroupVersion.WithResource(v1.MPIJobPlural),

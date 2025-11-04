@@ -2,6 +2,7 @@ package resources
 
 import (
 	"context"
+	"fmt"
 
 	"gitlab.bjuci.io/platform-be/internal/common/mq"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
@@ -29,6 +30,8 @@ type (
 		GetResource() k8smeta.Object
 		// Handle 处理事件
 		Handle() error
+		// String 返回事件名称
+		String() string
 	}
 	// JobResourceEventBase 任务资源事件基类
 	JobResourceEventBase struct {
@@ -59,6 +62,11 @@ func (j *JobResourceEventBase) GetResource() k8smeta.Object {
 // GetMQ 获取消息队列
 func (j *JobResourceEventBase) GetMQ() mq.PlatformMQ {
 	return j.MQ
+}
+
+// String 返回事件名称
+func (j *JobResourceUpdatedEvent) String() string {
+	return fmt.Sprintf("ResourceUpdatedEvent-%s-resource<%s>", j.Job, j.Resource.GetName())
 }
 
 // Handle 从resourceRepo的各种lister中获取任务下所有k8s资源
@@ -153,6 +161,11 @@ type JobResourceDeletedEvent struct {
 	JobResourceEventBase
 }
 
+// String 返回事件名称
+func (j *JobResourceDeletedEvent) String() string {
+	return fmt.Sprintf("ResourceDeletedEvent-%s-resource<%s>", j.Job, j.Resource.GetName())
+}
+
 // Handle 处理资源被删除事件
 func (j *JobResourceDeletedEvent) Handle() error {
 	op := j.Job.Status.LatestOp
@@ -188,6 +201,11 @@ type podAddedEvent struct {
 	JobResourceEventBase
 }
 
+// String 返回事件名称
+func (p *podAddedEvent) String() string {
+	return fmt.Sprintf("podAddedEvent-%s-pod<%s>", p.Job, p.Resource.GetName())
+}
+
 // Handle 处理新增Pod事件
 func (p *podAddedEvent) Handle() error {
 	k8sPod := p.Resource.(*k8score.Pod)
@@ -212,7 +230,7 @@ func (p *podAddedEvent) Handle() error {
 	}
 
 	if err != nil {
-		zap.S().Errorf("podAddedEvent %s failed: %w", err)
+		zap.S().Errorf("podAddedEvent %s failed: %w", pod, err)
 		return err
 	}
 
@@ -225,6 +243,11 @@ var _ JobResourceEvent = new(podAddedEvent)
 type podUpdatedEvent struct {
 	JobResourceEventBase
 	oldPod *k8score.Pod
+}
+
+// String 返回事件名称
+func (p *podUpdatedEvent) String() string {
+	return fmt.Sprintf("podUpdatedEvent-%s-pod<%s>", p.Job, p.Resource.GetName())
 }
 
 // Handle 处理更新Pod事件
@@ -265,6 +288,11 @@ var _ JobResourceEvent = new(podUpdatedEvent)
 
 type podDeletedEvent struct {
 	JobResourceEventBase
+}
+
+// String 返回事件名称
+func (p *podDeletedEvent) String() string {
+	return fmt.Sprintf("podDeletedEvent-%s-pod<%s>", p.Job, p.Resource.GetName())
 }
 
 // Handle 处理删除Pod事件

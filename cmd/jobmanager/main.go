@@ -14,6 +14,8 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/repo"
 	qmpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
+	_ "gitlab.bjuci.io/platform-be/internal/jobmanager/controller/resources"
+
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"google.golang.org/grpc"
@@ -134,7 +136,7 @@ func main() {
 	zap.S().With(
 		"service-port", args.ServicePort,
 		"monitor-port", args.MonitorPort,
-	).Info("Start Job Manager with arguments:%v", args)
+	).Infof("Start Job Manager with arguments:%+v", args)
 
 	initializeOrDie(srv)
 

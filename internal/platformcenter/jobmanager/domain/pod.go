@@ -11,9 +11,9 @@ type (
 	Pod struct {
 		types.BaseModel
 		// Metadata 元数据
-		Metadata PodMeta
+		Metadata PodMeta `gorm:"embedded"`
 		// Status 状况
-		Status PodStatus
+		Status PodStatus `gorm:"embedded"`
 	}
 
 	// PodMeta Pod元数据

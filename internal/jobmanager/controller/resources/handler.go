@@ -1,7 +1,6 @@
 package resources
 
 import (
-	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/cache"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/controller"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/resource"
@@ -56,15 +55,6 @@ func (rc *resourceHandler) initPodInformer(informer k8scache.SharedIndexInformer
 }
 
 func (rc *resourceHandler) initInformers() {
-	// kubeflow informers
-	for _, job := range types.SupportedJobGroupVersionResource {
-		informer, err := controller.GetInformerFactories().Kubeflow().ForResource(job)
-		if err != nil {
-			zap.S().Panic(err)
-		}
-		rc.initResourceInformer(informer.Informer())
-	}
-
 	// aibrix
 	rc.initResourceInformer(
 		controller.GetInformerFactories().AIBrix().Orchestration().V1alpha1().RayClusterFleets().Informer(),
@@ -94,6 +84,7 @@ func (rc *resourceHandler) runInformers(stopCh <-chan struct{}) {
 	}
 
 	controller.WaitForCacheSync(stopCh)
+	zap.S().Infof("resource-controller informers cache synced")
 }
 
 // 1. checkt starting job started

@@ -31,8 +31,8 @@ PLATFORM_DIST_DIR = ${OUTDIR}/platform
 INFO = \033[1;33m[INFO]: \033[0;36m
 EINFO = \033[0m
 
-GO := $(shell command -v go 2>/dev/null)
-GOLINT := $(shell command -v golangci-lint) run --allow-parallel-runners --build-tags "${ALL_BUILD_TAGS}"
+GO := $(shell command -v go 2>/dev/null || which go 2>/dev/null)
+GOLINT := $(shell command -v golangci-lint || which golangci-lint) run --allow-parallel-runners --build-tags "${ALL_BUILD_TAGS}"
 GOBUILD = ${GO} build -tags "${BUILD_TAGS}"
 GOTEST = ${GO} test -p 4 -cover -tags "${ALL_BUILD_TAGS}"
 

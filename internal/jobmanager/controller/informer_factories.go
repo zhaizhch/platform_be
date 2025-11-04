@@ -5,6 +5,7 @@ import (
 	"sync"
 
 	"gitlab.bjuci.io/platform-be/internal/common/controller/framework"
+	"gitlab.bjuci.io/platform-be/internal/common/env"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 
 	kubeflowfactory "github.com/kubeflow/training-operator/pkg/client/informers/externalversions"
@@ -49,19 +50,19 @@ func doInit(opt *framework.ControllerOption) {
 	selector := labels.NewSelector().Add(*req).String()
 
 	kubeflowFactory := kubeflowfactory.NewSharedInformerFactoryWithOptions(opt.ResourceClient.GetKubeflowClient(), 0,
-		kubeflowfactory.WithNamespace(types.Namespace),
+		kubeflowfactory.WithNamespace(env.GetNamespace()),
 		kubeflowfactory.WithTweakListOptions(func(options *metav1.ListOptions) {
 			options.LabelSelector = selector
 		}))
 
 	k8sFactory := informers.NewSharedInformerFactoryWithOptions(opt.ResourceClient.GetKubeClient(), 0,
-		informers.WithNamespace(types.Namespace),
+		informers.WithNamespace(env.GetNamespace()),
 		informers.WithTweakListOptions(func(options *metav1.ListOptions) {
 			options.LabelSelector = selector
 		}))
 
 	aiBrixFactory := aibrix.NewSharedInformerFactoryWithOptions(opt.ResourceClient.GetAIBrixClient(), 0,
-		aibrix.WithNamespace(types.Namespace),
+		aibrix.WithNamespace(env.GetNamespace()),
 		aibrix.WithTweakListOptions(func(options *metav1.ListOptions) {
 			options.LabelSelector = selector
 		}))

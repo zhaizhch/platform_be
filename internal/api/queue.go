@@ -1,6 +1,8 @@
 package api
 
-import "gitlab.bjuci.io/platform-be/internal/common/types"
+import (
+	"gitlab.bjuci.io/platform-be/internal/common/env"
+)
 
 const (
 	// RootQueueName volcano root queue
@@ -25,6 +27,6 @@ func GetPlatformQueueName() (string, error) {
 // GetPlatformQueueAnnotation returns the platform queue annotation
 func GetPlatformQueueAnnotation() map[string]string {
 	return map[string]string{
-		"platform-name": types.Namespace + "/" + PlatformQueueName,
+		"platform-name": env.GetNamespace() + "/" + PlatformQueueName,
 	}
 }

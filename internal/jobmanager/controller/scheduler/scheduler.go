@@ -88,6 +88,7 @@ func (sch *scheduler) Initialize(opt *framework.ControllerOption) error {
 // Run start the scheduler
 func (sch *scheduler) Run(stopCh <-chan struct{}) {
 	go wait.Until(sch.mainLoop, sch.schedulePeriod, stopCh)
+	zap.S().Infof("scheduler is running ...... ")
 }
 
 func (sch *scheduler) mainLoop() {

@@ -9,7 +9,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/client"
 	"gitlab.bjuci.io/platform-be/internal/common/components"
 	"gitlab.bjuci.io/platform-be/internal/common/controller/framework"
-	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/common/env"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/controller"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/resource"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/domain"
@@ -68,6 +68,7 @@ func (rc *opController) Initialize(opt *framework.ControllerOption) error {
 	if !rc.needStart {
 		return nil
 	}
+	zap.S().Infof("%s initializing...", rc.Name())
 	rc.resourceClient = opt.ResourceClient
 	rc.components = opt.Components
 
@@ -76,7 +77,7 @@ func (rc *opController) Initialize(opt *framework.ControllerOption) error {
 		controller.GetInformerFactories().Kubeflow(),
 		controller.GetInformerFactories().Kubernetes(),
 		controller.GetInformerFactories().AIBrix(),
-		types.Namespace)
+		env.GetNamespace())
 
 	rc.workerNum = opt.WorkerNum
 	rc.queueList = make([]workqueue.TypedRateLimitingInterface[*domain.JobOperation], rc.workerNum)
@@ -108,6 +109,8 @@ func (rc *opController) Initialize(opt *framework.ControllerOption) error {
 		},
 	}
 
+	zap.S().Infof("%s initialized", rc.Name())
+
 	return nil
 }
 
@@ -117,8 +120,9 @@ func (rc *opController) Run(stopCh <-chan struct{}) {
 		zap.S().Infof("No need to start %s", rc.Name())
 		return
 	}
-
+	zap.S().Infof("%s try running", rc.Name())
 	controller.WaitForCacheSync(stopCh)
+	zap.S().Infof("%s informers cache synced", rc.Name())
 
 	var i uint64
 	for i = 0; i < rc.workerNum; i++ {

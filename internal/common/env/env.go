@@ -6,6 +6,9 @@ import (
 	"strings"
 )
 
+// namespace is user working namespace
+var namespace = "ai"
+
 // GetServiceToken 从环境变量获取service token
 // 优先从 SERVICE_TOKEN 环境变量获取，如果不存在则从 PLATFORM_SERVICE_TOKEN 获取
 // 如果都不存在，返回空字符串
@@ -66,4 +69,9 @@ func GetEnvRequired(key string) string {
 // GetEnvAipilotAEADKey 获取必需的环境变量`AIPILOT_AEAD_KEY`，如果不存在则panic
 func GetEnvAipilotAEADKey() string {
 	return GetEnvRequired("AIPILOT_AEAD_KEY")
+}
+
+// GetNamespace 获取必需的环境变量`POD_PLATFORM`，如果不存在则panic
+func GetNamespace() string {
+	return GetEnvOrDefault("POD_PLATFORM", namespace)
 }

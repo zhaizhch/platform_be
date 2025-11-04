@@ -83,7 +83,7 @@ func NotifyJobStateAsync(mqClient mq.PlatformMQ, job *domain.Job) {
 			return false
 		}),
 		retryhandler.AfterSucceed(func() {
-			zap.S().Infof("NotifyJobStateAsync %s %s", job, job.Status.State)
+			zap.S().Infof("NotifyJobStateAsync %s ok, state: %s", job, job.Status.State)
 		}),
 	))
 }
@@ -101,7 +101,7 @@ func NotifyJobReplicasAsync(mqClient mq.PlatformMQ, job *domain.Job) {
 			return false
 		}),
 		retryhandler.AfterSucceed(func() {
-			zap.S().Infof("NotifyJobReplicasAsync %s %s", job, job.Status.State)
+			zap.S().Infof("NotifyJobReplicasAsync %s ok, replicas: %v", job, job.Status.ReadyReplicas)
 		}),
 	))
 }
