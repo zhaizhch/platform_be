@@ -98,15 +98,8 @@ func (vm *versionManager) UploadVersionFile(
 
 	// Call worker to handle file moving
 	result, err := vm.callWorkerToUploadFiles(ctx, header, dataset, version, &workerReq)
-	if err != nil || result == nil {
-		{
-			if err != nil {
-				logger.Errorf("Failed to upload files: %v", err)
-				return NewErrInternal(err)
-			}
-			logger.Warnf("Upload files result is nil")
-			return nil
-		}
+	if err != nil {
+		return NewErrInternal(err)
 	}
 
 	// Check if the operation was successful
