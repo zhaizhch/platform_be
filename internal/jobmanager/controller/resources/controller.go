@@ -10,7 +10,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/client"
 	"gitlab.bjuci.io/platform-be/internal/common/components"
 	"gitlab.bjuci.io/platform-be/internal/common/controller/framework"
-	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/common/env"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/cache"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/controller"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/controller/operations"
@@ -75,6 +75,7 @@ func (rc *ResourceController) Initialize(opt *framework.ControllerOption) error 
 	if !rc.needStart {
 		return nil
 	}
+	zap.S().Infof("%s initializing...", rc.Name())
 	rc.resourceClient = opt.ResourceClient
 	rc.components = opt.Components
 	rc.handler = newResourceHandler(rc)
@@ -85,10 +86,11 @@ func (rc *ResourceController) Initialize(opt *framework.ControllerOption) error 
 		controller.GetInformerFactories().Kubeflow(),
 		controller.GetInformerFactories().Kubernetes(),
 		controller.GetInformerFactories().AIBrix(),
-		types.Namespace)
+		env.GetNamespace())
 
 	rc.handler.initInformers()
 	rc.initWorkers(opt)
+	zap.S().Infof("%s initialized", rc.Name())
 
 	return nil
 }
@@ -99,6 +101,7 @@ func (rc *ResourceController) Run(stopCh <-chan struct{}) {
 		zap.S().Infof("No need to start resource controller")
 		return
 	}
+	zap.S().Infof("%s try running", rc.Name())
 
 	rc.handler.runInformers(stopCh)
 
@@ -164,7 +167,7 @@ func (rc *ResourceController) processNextReq(count uint64) bool {
 
 	defer queue.Done(obj)
 
-	zap.S().Infof("Try to handle request <%v>", obj)
+	zap.S().Infof("Try to handle request %s", obj)
 
 	_ = obj.Handle()
 
@@ -214,6 +217,7 @@ func (rc *ResourceController) failover() {
 			operations.HandleJobOperation(op)
 		}
 	}
+	zap.S().Infof("%s failover finished", rc.Name())
 }
 
 func (rc *ResourceController) failDisappearedJob(job *domain.Job) {

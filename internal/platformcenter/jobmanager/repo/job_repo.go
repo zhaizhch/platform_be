@@ -260,6 +260,7 @@ func (j *jobRepo) ListAllJobs(ctx context.Context, tx *gorm.DB) (jobs []*domain.
 
 	for _, result := range results {
 		result.Job.Status.LatestOp = result.Op
+		result.Op.Metadata.Job = result.Job
 		jobs = append(jobs, result.Job)
 	}
 
