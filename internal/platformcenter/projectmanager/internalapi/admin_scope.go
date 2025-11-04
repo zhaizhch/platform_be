@@ -1,6 +1,7 @@
 package internalapi
 
 import (
+	"context"
 	"fmt"
 
 	apicommon "gitlab.bjuci.io/platform-be/internal/api"
@@ -81,6 +82,7 @@ type AdminScope interface {
 
 // AdminScopeInfo 汇总管理员模式下用户可见的组织与项目范围
 type AdminScopeInfo struct {
+	db                *gorm.DB
 	projectIDs        []types.UUID
 	organizationIDs   []types.UUID
 	projectsByOrg     map[types.UUID][]types.UUID
@@ -132,6 +134,7 @@ func newAdminScopeInfo() *AdminScopeInfo {
 // 3. 构建 AdminScope 并返回
 func NewAdminScopeInfo(db *gorm.DB, userID int64) (AdminScope, error) {
 	scope := newAdminScopeInfo()
+	scope.db = db
 	if db == nil || userID <= 0 {
 		return scope, nil
 	}
@@ -141,7 +144,11 @@ func NewAdminScopeInfo(db *gorm.DB, userID int64) (AdminScope, error) {
 		return nil, fmt.Errorf("failed to get org tree for management: %w", err)
 	}
 
-	return BuildAdminScopeFromOrgTree(tree), nil
+	built := BuildAdminScopeFromOrgTree(tree)
+	if info, ok := built.(*AdminScopeInfo); ok {
+		info.db = db
+	}
+	return built, nil
 }
 
 // addOrganization 记录管理员可管理的组织范围
@@ -271,12 +278,37 @@ func (a *AdminScopeInfo) ProjectsForOrg(id types.UUID) []types.UUID {
 	if a == nil || id.IsEmpty() {
 		return nil
 	}
-	projects := a.projectsByOrg[id]
-	if len(projects) == 0 {
+
+	if _, ok := a.organizationIDSet[id]; ok {
+		projects := a.projectsByOrg[id]
+		if len(projects) == 0 {
+			return nil
+		}
+		result := make([]types.UUID, len(projects))
+		copy(result, projects)
+		return result
+	}
+
+	if a.db == nil || len(a.projectIDs) == 0 {
 		return nil
 	}
-	result := make([]types.UUID, len(projects))
-	copy(result, projects)
+
+	// Query latest projects for organizations not tracked in the scope snapshot.
+	projectMap, err := GetProjectIDsByOrganization(context.Background(), a.db, id)
+	if err != nil || len(projectMap) == 0 {
+		return nil
+	}
+
+	result := make([]types.UUID, 0, len(projectMap))
+	for _, projectID := range a.projectIDs {
+		if _, exists := projectMap[projectID]; exists {
+			result = append(result, projectID)
+		}
+	}
+
+	if len(result) == 0 {
+		return nil
+	}
 	return result
 }
 

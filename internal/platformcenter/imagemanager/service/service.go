@@ -633,6 +633,8 @@ func (h *Service) ListImages(
 		)
 	}
 
+	h.enrichOrgUnitNamesFromContext(orgUnitIDNameMap, header, req.Header)
+
 	pbImages := h.buildProtoImages(images, orgUnitIDNameMap, userDisplayNameMap)
 
 	return &proto.ListImagesResponse{
@@ -1782,6 +1784,33 @@ func (h *Service) fetchOrgUnitNameMap(
 	}
 
 	return orgUnitIDNameMap, nil
+}
+
+func (h *Service) enrichOrgUnitNamesFromContext(
+	orgUnitIDNameMap map[string]string,
+	header headerSnapshot,
+	reqHeader *pbcommon.Header,
+) {
+	if orgUnitIDNameMap == nil || reqHeader == nil {
+		return
+	}
+
+	ctx := reqHeader.GetContext()
+	if ctx == nil {
+		return
+	}
+
+	if !header.organizationID.IsEmpty() {
+		if name := strings.TrimSpace(ctx.GetOrganizationName()); name != "" {
+			orgUnitIDNameMap[header.organizationID.String()] = name
+		}
+	}
+
+	if !header.projectID.IsEmpty() {
+		if name := strings.TrimSpace(ctx.GetProjectName()); name != "" {
+			orgUnitIDNameMap[header.projectID.String()] = name
+		}
+	}
 }
 
 // buildProtoImages 构建镜像列表的 protobuf 表达
@@ -3084,8 +3113,8 @@ func (h *Service) applyAdminModeFilters(
 	}
 
 	if !organizationID.IsEmpty() {
-		if adminScope == nil || !adminScope.HasOrganization(organizationID) {
-			logger.Debugf("skip list images in organization %s: user lacks admin permission", organizationID.String())
+		if adminScope == nil {
+			logger.Warnf("skip list images in organization %s: adminScope is nil", organizationID.String())
 			filter.EmptyResult = true
 			return nil
 		}
