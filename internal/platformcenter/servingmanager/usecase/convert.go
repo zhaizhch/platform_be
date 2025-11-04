@@ -53,7 +53,7 @@ func (is *InferService) ToDTO() *pb.InferenceService {
 		Name:               is.Name,
 		InferenceServiceId: is.InferServingID.String(),
 		State:              is.State,
-		ScopeType:          types.OwnerType(is.ScopeType).String(),
+		OwnerType:          types.OwnerType(is.ScopeType).String(),
 		OrganizationId:     is.OrganizationID.String(),
 		OrganizationName:   is.Organization,
 		ProjectId:          is.ProjectID.String(),

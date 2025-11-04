@@ -45,7 +45,7 @@ message InferenceService {
   string name = 2; // 推理服务资产名称
   string inference_service_id = 3; // 关联的在线推理任务ID (UUID)
   int32 state = 4; // 状态
-  string scope_type = 5; // 发布范围的名称
+  string owner_type = 5; // 属主类型
   string organization_id = 6; // 组织ID，标识所属组织
   string organization_name = 7; // 组织名，显示用的组织名称
   string project_id = 8;     // 项目ID，标识所属项目

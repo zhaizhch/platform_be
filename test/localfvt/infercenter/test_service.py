@@ -132,6 +132,7 @@ class TestServiceManager:
         status, _, res_body = client.get(f"/api/v2/inferenceservices/{infer_id}", headers=headers)
         assert status == 200
         print(f"根据ID获取推理服务详情成功: {pretty_print_json(res_body)}")
+        assert res_body.service.owner_type == "PROJECT", f"项目共享推理服务详情中应该包含owner_type: {res_body.service.owner_type}"
         assert hasattr(res_body.service, 'organization_name'), f"项目共享推理服务详情中应该包含organization_name: {res_body.service.organization_name}"
         assert hasattr(res_body.service, 'project_name'), f"项目共享推理服务详情中应该包含project_name: {res_body.service.project_name}"
         assert hasattr(res_body.service, 'creator_name'), f"项目共享推理服务详情中应该包含creator_name: {res_body.service.creator_name}"
@@ -163,6 +164,7 @@ class TestServiceManager:
         status, _, res_body = client.get("/api/v2/inferenceservices?owner_type=1", headers=headers)
         assert status == 200
         assert int(res_body.paging.total) == 1, "普通用户查询推理服务列表失败"
+        assert res_body.list[0].owner_type == "USER", f"普通用户查询推理服务列表中应该包含owner_type: {res_body.list[0].owner_type}"
 
         # 普通用户查看项目下可见(包含testdata里的项目B共享)
         status, _, res_body = client.get("/api/v2/inferenceservices", headers=headers)

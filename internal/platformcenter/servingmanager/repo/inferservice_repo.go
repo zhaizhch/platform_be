@@ -314,7 +314,7 @@ func (r *InferServiceRepo) sanitizeSortField(input string) string {
 		"state":           "state",
 		"organization_id": "organization_id",
 		"project_id":      "project_id",
-		"scope_type":      "scope_type",
+		"owner_type":      "scope_type",
 		"created_at":      "created_at",
 		"updated_at":      "updated_at",
 		"owner_id":        "owner_id",
