@@ -113,3 +113,39 @@ func GetDirectorySizeWithProvider(
 	client := GetWorkerClient()
 	return client.GetDirectorySize(ctx, h, req)
 }
+
+// CompleteUploadWithProvider completes the dataset upload process
+func CompleteUploadWithProvider(
+	ctx context.Context,
+	h *commonpb.Header,
+	datasetID string,
+	versionID string,
+	req *CompleteUploadRequest,
+) (*CompleteUploadResponse, error) {
+	client := GetWorkerClient()
+	return client.CompleteUpload(ctx, h, datasetID, versionID, req)
+}
+
+// UploadFilesWithProvider uploads dataset files based on the provided request information
+func UploadFilesWithProvider(
+	ctx context.Context,
+	h *commonpb.Header,
+	datasetID string,
+	versionID string,
+	req *UploadFilesRequest,
+) (*UploadFilesResult, error) {
+	client := GetWorkerClient()
+	return client.UploadFiles(ctx, h, datasetID, versionID, req)
+}
+
+// DeleteFilesWithProvider deletes files from a dataset version directory
+func DeleteFilesWithProvider(
+	ctx context.Context,
+	h *commonpb.Header,
+	datasetID string,
+	versionID string,
+	req *DeleteFilesRequest,
+) (*DeleteFilesResult, error) {
+	client := GetWorkerClient()
+	return client.DeleteFiles(ctx, h, datasetID, versionID, req)
+}

@@ -6,12 +6,11 @@ import "gitlab.bjuci.io/platform-be/internal/common/types"
 
 // UploadFilesRequest contains the information needed for uploading files to permanent storage
 type UploadFilesRequest struct {
-	SourceID         types.UUID            // 最终存储路径ID
-	Category         types.DatasetCategory // 数据集分类
-	Format           types.DatasetFormat   // 数据集格式
-	OriginalFileName string                // nginx存储文件路径名称
-	FileName         string                // 保存文件名称
-	FileSizeBytes    int32                 // 文件大小(bytes)
+	SourceID         types.UUID            `json:"source_id"`          // 最终存储路径ID
+	Category         types.DatasetCategory `json:"category"`           // 数据集分类
+	Format           types.DatasetFormat   `json:"format"`             // 数据集格式
+	OriginalFileName string                `json:"original_file_name"` // nginx存储文件路径名称
+	FileName         string                `json:"file_name"`          // 保存文件名称
 }
 
 // CreateDataDirRequest represents the request structure for creating data directories
@@ -51,4 +50,17 @@ type AsyncDeleteParam struct {
 type AsyncDeleteRequest struct {
 	DeleteParams []AsyncDeleteParam `json:"delete_params"`
 	CallbackPath string             `json:"callback_path"`
+}
+
+// CompleteUploadRequest represents the request structure for completing dataset upload
+type CompleteUploadRequest struct {
+	SourceStoragePath string `json:"source_storage_path"`
+	SourceID          string `json:"source_id"`
+	SoftLinkPath      string `json:"soft_link_path"`
+}
+
+// DeleteFilesRequest represents the request structure for deleting files from a dataset version
+type DeleteFilesRequest struct {
+	FileNames   []string `json:"file_names,omitempty"`
+	StoragePath string   `json:"storage_path,omitempty"`
 }

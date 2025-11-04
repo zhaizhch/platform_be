@@ -401,7 +401,7 @@ func (dm *datasetManager) handleSaveAsImport(
 	}
 
 	// Complete the save as process
-	if err := dm.versionManager.CompleteSaveAsProcess(ctx, requestVersion, requestVersion, createDirResp, dirSizeResp); err != nil {
+	if err := dm.versionManager.CompleteSaveAsProcess(ctx, header, requestVersion, requestVersion, createDirResp, dirSizeResp); err != nil {
 		return nil, err
 	}
 

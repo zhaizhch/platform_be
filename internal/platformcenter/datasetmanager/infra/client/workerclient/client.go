@@ -20,6 +20,8 @@ import (
 const (
 	// StatusError represents a error operation status
 	StatusError = "error"
+	// StatusSuccess represents a successful operation status
+	StatusSuccess = "success"
 )
 
 // WorkerClient represents a client for communicating with the worker service
@@ -366,7 +368,7 @@ func (c *WorkerClient) ListFiles(
 	}
 
 	// Check if the status is success
-	if listFilesResponse.Status != "success" {
+	if listFilesResponse.Status != StatusSuccess {
 		return nil, fmt.Errorf("request failed with status: %s", listFilesResponse.Status)
 	}
 
@@ -438,4 +440,185 @@ func (c *WorkerClient) GetDirectorySize(
 	}
 
 	return &directorySizeResponse, nil
+}
+
+// httpRequestHelper is a generic helper function to make HTTP requests and parse responses
+func (c *WorkerClient) httpRequestHelper(
+	ctx context.Context,
+	method string,
+	url string,
+	jsonBody []byte,
+	response interface{},
+) error {
+	logger := trace.GetLogger(ctx)
+	// Create the HTTP request
+	httpReq, err := http.NewRequestWithContext(ctx, method, url, bytes.NewBuffer(jsonBody))
+	if err != nil {
+		return fmt.Errorf("failed to create HTTP request: %w", err)
+	}
+
+	// Set headers
+	httpReq.Header.Set("Content-Type", "application/json")
+
+	// Execute the HTTP request
+	resp, err := c.httpClient.Do(httpReq)
+	if err != nil {
+		return fmt.Errorf("failed to execute HTTP request: %w", err)
+	}
+	defer func() {
+		if err := resp.Body.Close(); err != nil {
+			// Log the error but don't return it since we've already processed the response
+			logger.Debugf("Failed to close response body: %v", err)
+		}
+	}()
+
+	// Read the response body
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return fmt.Errorf("failed to read response body: %w", err)
+	}
+
+	// Check for non-success status codes
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("request failed with status %d: %s", resp.StatusCode, string(body))
+	}
+
+	// Parse the response
+	if err := json.Unmarshal(body, response); err != nil {
+		return fmt.Errorf("failed to unmarshal response: %w", err)
+	}
+
+	return nil
+}
+
+// CompleteUpload completes the dataset upload process by moving files from cache to final directory
+func (c *WorkerClient) CompleteUpload(
+	ctx context.Context,
+	h *commonpb.Header,
+	datasetID string,
+	versionID string,
+	req *CompleteUploadRequest,
+) (*CompleteUploadResponse, error) {
+	_ = h
+	logger := trace.GetLogger(ctx)
+
+	// Marshal a request body to JSON
+	jsonBody, err := json.Marshal(req)
+	if err != nil {
+		return nil, fmt.Errorf("failed to marshal request body: %w", err)
+	}
+
+	// Log the request body for debugging
+	logger.Debugf("CompleteUpload request body: %s", string(jsonBody))
+
+	// Create the HTTP request URL
+	requestURL := fmt.Sprintf(
+		"%s/internalapi/v2/datasets/%s/versions/%s/uploadCompleted",
+		c.baseURL,
+		datasetID,
+		versionID,
+	)
+
+	// Create response object
+	var response CompleteUploadResponse
+
+	// Make the HTTP request
+	if err := c.httpRequestHelper(ctx, http.MethodPost, requestURL, jsonBody, &response); err != nil {
+		return nil, err
+	}
+
+	// Check if the status is success
+	if response.Status != StatusSuccess {
+		return nil, fmt.Errorf("request failed with status: %s", response.Status)
+	}
+
+	return &response, nil
+}
+
+// UploadFiles uploads dataset files based on the provided request information
+func (c *WorkerClient) UploadFiles(
+	ctx context.Context,
+	h *commonpb.Header,
+	datasetID string,
+	versionID string,
+	req *UploadFilesRequest,
+) (*UploadFilesResult, error) {
+	_ = h
+	logger := trace.GetLogger(ctx)
+
+	// Marshal a request body to JSON
+	jsonBody, err := json.Marshal(req)
+	if err != nil {
+		return nil, fmt.Errorf("failed to marshal request body: %w", err)
+	}
+
+	// Log the request body for debugging
+	logger.Debugf("UploadFiles request body: %s", string(jsonBody))
+
+	// Create the HTTP request URL
+	requestURL := fmt.Sprintf(
+		"%s/internalapi/v2/datasets/%s/versions/%s/upload",
+		c.baseURL,
+		datasetID,
+		versionID,
+	)
+
+	// Create response object
+	var response UploadFilesResult
+
+	// Make the HTTP request
+	if err := c.httpRequestHelper(ctx, http.MethodPost, requestURL, jsonBody, &response); err != nil {
+		return nil, err
+	}
+
+	// Check if the status is success
+	if response.Status != StatusSuccess {
+		return nil, fmt.Errorf("request failed with status: %s", response.Status)
+	}
+
+	return &response, nil
+}
+
+// DeleteFiles deletes files from a dataset version directory via HTTP PUT request
+func (c *WorkerClient) DeleteFiles(
+	ctx context.Context,
+	h *commonpb.Header,
+	datasetID string,
+	versionID string,
+	req *DeleteFilesRequest,
+) (*DeleteFilesResult, error) {
+	_ = h
+	logger := trace.GetLogger(ctx)
+
+	// Marshal a request body to JSON
+	jsonBody, err := json.Marshal(req)
+	if err != nil {
+		return nil, fmt.Errorf("failed to marshal request body: %w", err)
+	}
+
+	// Log the request body for debugging
+	logger.Debugf("DeleteFiles request body: %s", string(jsonBody))
+
+	// Create the HTTP request URL
+	requestURL := fmt.Sprintf(
+		"%s/internalapi/v2/datasets/%s/versions/%s",
+		c.baseURL,
+		datasetID,
+		versionID,
+	)
+
+	// Create response object
+	var response DeleteFilesResult
+
+	// Make the HTTP request
+	if err := c.httpRequestHelper(ctx, http.MethodPut, requestURL, jsonBody, &response); err != nil {
+		return nil, err
+	}
+
+	// Check if the status is success
+	if response.Status != StatusSuccess {
+		return nil, fmt.Errorf("request failed with status: %s", response.Status)
+	}
+
+	return &response, nil
 }
