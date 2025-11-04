@@ -43,13 +43,13 @@ class TestTrainManager:
                 retry_count, train_msg, created_at, updated_at
             ) VALUES (
                 '{}', 'test_task_detail', 'Test task description',
-                '{}', '{}', {}, '{}', '{}', 'fine_tuning',
+                '{}', '{}', {}, '{}', '{}', 'finetunes',
                 'pytorch', 'sft', 'lora',
-                '{{"id": "model1", "name": "test_model", "rev": "v1"}}',
+                '[{{"id": "model1", "name": "test_model", "rev": "v1"}}]',
                 '{{"datasets": [{{"id": "dataset1", "name": "test_dataset", "rev": "v1"}}], "val_size": 10}}',
                 '{{"epochs": 3, "learning_rate": 0.001, "distribution_mode":"ddp"}}',
                 '{{"code_address": "/path/to/code", "launch_cmd": "python train.py"}}',
-                '{{"worker": {{"computing_resource_spec": {{"cpu_cores": 4, "host_mem_mib": 8192}}}}, "queue_id": "{}", "priority": "{}", "strategy": "single"}}',
+                '{{"resource_groups": {{"Worker": {{"computing_resource_spec": {{"cpu_cores": 4, "host_mem_mib": 8192}}, "replica": 1}}}}, "queue_id": "{}", "priority": "{}", "strategy": "single"}}',
                 '{{"location": "/path/to/results"}}',
                 '{{"location": "/path/to/results"}}',
                 1, 'retry_context_info', 'auth_token', 1, 0,
@@ -78,7 +78,7 @@ class TestTrainManager:
                 '{}', 'deleted_test_task', 'Deleted test task description',
                 '{}', '{}',{}, '{}', '{}', 'fine_tuning',
                 'pytorch', 'sft', 'lora',
-                '{{"id": "model2", "name": "deleted_model", "rev": "v1"}}',
+                '[{{"id": "model2", "name": "deleted_model", "rev": "v1"}}]',
                 '{{"datasets": [{{"id": "dataset2", "name": "deleted_dataset", "rev": "v1"}}], "val_size": 20}}',
                 '{{"epochs": 5, "learning_rate": 0.002}}',
                 '{{"code_address": "/path/to/deleted_code", "launch_cmd": "python deleted_train.py"}}',
@@ -299,7 +299,7 @@ class TestTrainManager:
                 '{{"datasets": [{{"id": "dataset1", "name": "test_dataset", "rev": "v1"}}], "val_size": 10}}',
                 '{{"epochs": 3, "learning_rate": 0.001}}',
                 '{{"code_address": "/path/to/code", "launch_cmd": "python train.py"}}',
-                '{{"worker": {{"computing_resource_spec": {{"cpu_cores": 4, "host_mem_mib": 8192}}}}, "queue_id": "{}", "priority": "{}", "strategy": "single"}}',
+                '{{"resource_groups": {{"Worker": {{"computing_resource_spec": {{"cpu_cores": 4, "host_mem_mib": 8192}}, "replica": 1}}}}, "queue_id": "{}", "priority": "{}", "strategy": "single"}}',
                 '{{"location": "/path/to/results"}}',
                 '{{"location": "/path/to/results"}}',
                 1, 'retry_context_info', 'auth_token', 1, 0,
@@ -330,7 +330,7 @@ class TestTrainManager:
                 '{{"datasets": [{{"id": "dataset2", "name": "test_dataset2", "rev": "v1"}}], "val_size": 20}}',
                 '{{"epochs": 5, "learning_rate": 0.002}}',
                 '{{"code_address": "/path/to/code2", "launch_cmd": "python train2.py"}}',
-                '{{"worker": {{"computing_resource_spec": {{"cpu_cores": 2, "host_mem_mib": 4096}}}}, "queue_id": "{}", "priority": "{}", "strategy": "single"}}',
+                '{{"resource_groups": {{"Worker": {{"computing_resource_spec": {{"cpu_cores": 4, "host_mem_mib": 8192}}, "replica": 1}}}}, "queue_id": "{}", "priority": "{}", "strategy": "single"}}',
                 '{{"location": "/path/to/results2"}}',
                 '{{"location": "/path/to/results2"}}',
                 2, 'retry_context_info2', 'auth_token2', 1, 0,
@@ -409,13 +409,13 @@ class TestTrainManager:
                 retry_count, train_msg, created_at, updated_at, deleted_at
             ) VALUES (
                 '{}', 'test_task_cancel', 'Test task for canceling description',
-                '{}', '{}', {}, '{}', '{}', 'fine_tuning',
+                '{}', '{}', {}, '{}', '{}', 'finetunes',
                 'pytorch', 'sft', 'lora',
-                '{{"id": "model1", "name": "test_model", "rev": "v1"}}',
+                '[{{"id": "model1", "name": "test_model", "rev": "v1"}}]',
                 '{{"datasets": [{{"id": "dataset1", "name": "test_dataset", "rev": "v1"}}], "val_size": 10}}',
                 '{{"epochs": 3, "learning_rate": 0.001}}',
                 '{{"code_address": "/path/to/code", "launch_cmd": "python train.py"}}',
-                '{{"worker": {{"computing_resource_spec": {{"cpu_cores": 4, "host_mem_mib": 8192}}}}, "queue_id": "{}", "priority": "{}", "strategy": "single"}}',
+                '{{"resource_groups": {{"Worker": {{"computing_resource_spec": {{"cpu_cores": 4, "host_mem_mib": 8192}}, "replica": 1}}}}, "queue_id": "{}", "priority": "{}", "strategy": "single"}}',
                 '{{"location": "/path/to/results"}}',
                 '{{"location": "/path/to/results"}}',
                 4, 'retry_context_info', 'auth_token', 1, 0,
@@ -500,13 +500,13 @@ class TestTrainManager:
                 retry_count, train_msg, created_at, updated_at, deleted_at
             ) VALUES (
                 '{}', 'test_task_delete_final', 'Test task for deleting in final state description',
-                '{}', '{}', {}, '{}', '{}', 'fine_tuning',
+                '{}', '{}', {}, '{}', '{}', 'finetunes',
                 'pytorch', 'sft', 'lora',
-                '{{"id": "model1", "name": "test_model", "rev": "v1"}}',
+                '[{{"id": "model1", "name": "test_model", "rev": "v1"}}]',
                 '{{"datasets": [{{"id": "dataset1", "name": "test_dataset", "rev": "v1"}}], "val_size": 10}}',
                 '{{"epochs": 3, "learning_rate": 0.001}}',
                 '{{"code_address": "/path/to/code", "launch_cmd": "python train.py"}}',
-                '{{"worker": {{"computing_resource_spec": {{"cpu_cores": 4, "host_mem_mib": 8192}}}}, "queue_id": "{}", "priority": "{}", "strategy": "single"}}',
+                '{{"resource_groups": {{"Worker": {{"computing_resource_spec": {{"cpu_cores": 4, "host_mem_mib": 8192}}, "replica": 1}}}}, "queue_id": "{}", "priority": "{}", "strategy": "single"}}',
                 '{{"location": "/path/to/results"}}',
                 '{{"location": "/path/to/results"}}',
                 8, 'retry_context_info', 'auth_token', 1, 0,
@@ -532,13 +532,13 @@ class TestTrainManager:
                 retry_count, train_msg, created_at, updated_at, deleted_at
             ) VALUES (
                 '{}', 'test_task_delete_init', 'Test task for deleting in init state description',
-                '{}', '{}', {}, '{}', '{}', 'fine_tuning',
+                '{}', '{}', {}, '{}', '{}', 'finetunes',
                 'pytorch', 'sft', 'lora',
-                '{{"id": "model1", "name": "test_model", "rev": "v1"}}',
+                '[{{"id": "model1", "name": "test_model", "rev": "v1"}}]',
                 '{{"datasets": [{{"id": "dataset1", "name": "test_dataset", "rev": "v1"}}], "val_size": 10}}',
                 '{{"epochs": 3, "learning_rate": 0.001}}',
                 '{{"code_address": "/path/to/code", "launch_cmd": "python train.py"}}',
-                '{{"worker": {{"computing_resource_spec": {{"cpu_cores": 4, "host_mem_mib": 8192}}}}, "queue_id": "{}", "priority": "{}", "strategy": "single"}}',
+                '{{"resource_groups": {{"Worker": {{"computing_resource_spec": {{"cpu_cores": 4, "host_mem_mib": 8192}}, "replica": 1}}}}, "queue_id": "{}", "priority": "{}", "strategy": "single"}}',
                 '{{"location": "/path/to/results"}}',
                 '{{"location": "/path/to/results"}}',
                 0, 'retry_context_info', 'auth_token', 1, 0,
@@ -637,13 +637,13 @@ class TestTrainManager:
                 retry_count, train_msg, created_at, updated_at, deleted_at
             ) VALUES (
                 '{}', 'test_task_single_cancel', 'Test task for single canceling description',
-                '{}', '{}', {}, '{}', '{}', 'fine_tuning',
+                '{}', '{}', {}, '{}', '{}', 'finetunes',
                 'pytorch', 'sft', 'lora',
-                '{{"id": "model1", "name": "test_model", "rev": "v1"}}',
+                '[{{"id": "model1", "name": "test_model", "rev": "v1"}}]',
                 '{{"datasets": [{{"id": "dataset1", "name": "test_dataset", "rev": "v1"}}], "val_size": 10}}',
                 '{{"epochs": 3, "learning_rate": 0.001}}',
                 '{{"code_address": "/path/to/code", "launch_cmd": "python train.py"}}',
-                '{{"worker": {{"computing_resource_spec": {{"cpu_cores": 4, "host_mem_mib": 8192}}}}, "queue_id": "{}", "priority": "{}", "strategy": "single"}}',
+                '{{"resource_groups": {{"Worker": {{"computing_resource_spec": {{"cpu_cores": 4, "host_mem_mib": 8192}}, "replica": 1}}}}, "queue_id": "{}", "priority": "{}", "strategy": "single"}}',
                 '{{"location": "/path/to/results"}}',
                 '{{"location": "/path/to/results"}}',
                 4, 'retry_context_info', 'auth_token', 1, 0,
@@ -821,3 +821,62 @@ class TestTrainManager:
         print("缺少必填字段train_framework的响应体: {}".format(res_body))
         # 验证返回错误码
         assert status == 400
+
+    # 获取自由训练详情
+    @pytest.mark.smoke
+    def test_get_free_train_detail(self, ctx, platform_auth_headers):
+        """Test getting a specific free training task detail"""
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
+        traincenter = ctx.grpc_server("TrainCenter")
+        traincenter.start()
+
+        # 准备测试数据
+        db = ctx.pgsql_database("PlatformPgsqlDB")
+        train_id = str(uuid.uuid4())
+
+        # 插入完整的测试自由训练任务数据
+        current_time = datetime.now(timezone.utc)
+        db.execute(
+            """
+            INSERT INTO train_detail (
+                train_id, name, description, begin_time, end_time,
+                user_id, project_id, organization_id, job_type,
+                train_framework, model, train_datasets, train_code,
+                runtime_config, scheduling_config, train_results,
+                train_status, retry_context, token, version,
+                retry_count, train_msg, created_at, updated_at
+            ) VALUES (
+                '{}', 'test_free_train_detail', 'Test free train description',
+                '{}', '{}', {}, '{}', '{}', 'training',
+                'pytorch',
+                '[{{"id": "model1", "name": "test_model", "rev": "v1"}}]',
+                '{{"datasets": [{{"id": "dataset1", "name": "test_dataset", "rev": "v1"}}], "val_size": 10}}',
+                '{{"code_address": "/path/to/code#branch", "code_source": "git", "launch_cmd": "python train.py"}}',
+                '{{"image": {{"id": "image1", "name": "test_image", "rev": "v1"}}, "resource_groups": {{"Worker": {{"computing_resource_spec": {{"cpu_cores": 4, "host_mem_mib": 8192}}, "replica": 1}}}}, "queue_id": "{}", "priority": "{}", "strategy": "single"}}',
+                '{{"strategy": "immediate"}}',
+                '{{"location": "/path/to/results"}}',
+                1, 'retry_context_info', 'auth_token', 1, 0,
+                'Training in progress', '{}', '{}'
+            )
+            """.format(
+                train_id, current_time, current_time,
+                self.user_id, self.project_id, self.organization,
+                self.queue_id, self.priority,
+                current_time, current_time
+            ), False)
+        client = traincenter.client(endpoint="restful")
+
+        # 准备请求头
+        basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
+        headers = header.get_request_header(project=self.project_id, organization=self.organization)
+        headers.update(basic_auth_header)
+
+        # 获取特定自由训练任务详情
+        status, _, res_body = client.get("/api/v2/trainings/{}".format(train_id),
+                                         headers=headers)
+        print("获取自由训练任务详情结果: {}".format(res_body))
+        assert status == 200
+        assert res_body.train_id == train_id
+        assert res_body.train_detail.name == "test_free_train_detail"

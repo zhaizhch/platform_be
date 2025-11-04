@@ -15,36 +15,67 @@ import (
 type TrainDetailEntity struct {
 	types.BaseModelIntID `gorm:"embedded"` // 包含 id, create_at, update_at, delete_at
 
-	TrainID                   types.UUID             `gorm:"column:train_id"`                     // 训练ID
-	Name                      string                 `gorm:"column:name"`                         // 名字
-	Description               string                 `gorm:"column:description"`                  // 作业描述
-	BeginTime                 *time.Time             `gorm:"column:begin_time"`                   // 训练开始时间
-	EndTime                   *time.Time             `gorm:"column:end_time"`                     // 训练结束时间
-	UserID                    int64                  `gorm:"column:user_id"`                      // 用户ID
-	ProjectID                 types.UUID             `gorm:"column:project_id"`                   // 工作空间标识
-	OrganizationID            types.UUID             `gorm:"column:organization_id"`              // 组织名称
-	JobType                   string                 `gorm:"column:job_type"`                     // 训练任务类型:training/fine_tuning
-	TrainFramework            string                 `gorm:"column:train_framework"`              // 训练框架:PyTorch/TensorFlow/MPI等
-	FineTuneType              string                 `gorm:"column:fine_tune_type"`               // 微调类型:post_pre_train/sft/dpo/spo
-	FineTuneParameterStrategy string                 `gorm:"column:fine_tune_parameter_strategy"` // 参数训练策略:FULL/LORA/Freeze/QLORA
-	Model                     api.ResourceIdentifier `gorm:"column:model;type:json"`              // 基础模型
-	TrainDatasets             TrainDataset           `gorm:"column:train_datasets;type:json"`     // 训练和测试数据集配置
-	HyperParameters           HyperParameters        `gorm:"column:hyper_parameters;type:json"`   // 超参数配置
-	TrainCode                 TrainCodeConfig        `gorm:"column:train_code;type:json"`         // 训练脚本和命令
-	RuntimeConfig             TrainingRuntimeConfig  `gorm:"column:runtime_config;type:json"`     // 运行环境和资源配置
-	SchedulingConfig          SchedulingConfig       `gorm:"column:scheduling_config;type:json"`  // 调度参数配置
-	TrainResults              TrainResults           `gorm:"column:train_results;type:json"`      // 训练结果存放配置
-	TrainStatus               int32                  `gorm:"column:train_status"`                 // 训练状态
-	RetryContext              string                 `gorm:"column:retry_context"`                // 重试上下文
-	Token                     string                 `gorm:"column:token"`                        // 用户鉴权token
-	Version                   int                    `gorm:"column:version"`                      // 版本
-	RetryCount                int                    `gorm:"column:retry_count"`                  // 重试次数
-	TrainMsg                  string                 `gorm:"column:train_msg"`                    // 训练结果
+	TrainID                   types.UUID               `gorm:"column:train_id"`                     // 训练ID
+	Name                      string                   `gorm:"column:name"`                         // 名字
+	Description               string                   `gorm:"column:description"`                  // 作业描述
+	BeginTime                 *time.Time               `gorm:"column:begin_time"`                   // 训练开始时间
+	EndTime                   *time.Time               `gorm:"column:end_time"`                     // 训练结束时间
+	UserID                    int64                    `gorm:"column:user_id"`                      // 用户ID
+	ProjectID                 types.UUID               `gorm:"column:project_id"`                   // 工作空间标识
+	OrganizationID            types.UUID               `gorm:"column:organization_id"`              // 组织名称
+	JobType                   string                   `gorm:"column:job_type"`                     // 训练任务类型:training/fine_tuning
+	TrainFramework            string                   `gorm:"column:train_framework"`              // 训练框架:PyTorch/TensorFlow/MPI等
+	FineTuneType              string                   `gorm:"column:fine_tune_type"`               // 微调类型:post_pre_train/sft/dpo/spo
+	FineTuneParameterStrategy string                   `gorm:"column:fine_tune_parameter_strategy"` // 参数训练策略:FULL/LORA/Freeze/QLORA
+	Model                     ResourceIdentifiersAlias `gorm:"column:model;type:json"`              // 基础模型
+	TrainDatasets             TrainDataset             `gorm:"column:train_datasets;type:json"`     // 训练和测试数据集配置
+	HyperParameters           HyperParameters          `gorm:"column:hyper_parameters;type:json"`   // 超参数配置
+	TrainCode                 TrainCodeConfig          `gorm:"column:train_code;type:json"`         // 训练脚本和命令
+	RuntimeConfig             TrainingRuntimeConfig    `gorm:"column:runtime_config;type:json"`     // 运行环境和资源配置
+	SchedulingConfig          SchedulingConfig         `gorm:"column:scheduling_config;type:json"`  // 调度参数配置
+	TrainResults              TrainResults             `gorm:"column:train_results;type:json"`      // 训练结果存放配置
+	TrainStatus               int32                    `gorm:"column:train_status"`                 // 训练状态
+	RetryContext              string                   `gorm:"column:retry_context"`                // 重试上下文
+	Token                     string                   `gorm:"column:token"`                        // 用户鉴权token
+	Version                   int                      `gorm:"column:version"`                      // 版本
+	RetryCount                int                      `gorm:"column:retry_count"`                  // 重试次数
+	TrainMsg                  string                   `gorm:"column:train_msg"`                    // 训练结果
 }
 
 // TableName 表名设置
 func (TrainDetailEntity) TableName() string {
 	return "train_detail"
+}
+
+// ResourceIdentifiersAlias 定义一个别名类型用于实现sql.Scanner和driver.Valuer接口
+type ResourceIdentifiersAlias []*api.ResourceIdentifier
+
+// Value 实现 driver.Valuer 接口，用于将 ResourceIdentifiersAlias 序列化为 JSON 存储到数据库
+func (r *ResourceIdentifiersAlias) Value() (driver.Value, error) {
+	if r == nil {
+		return nil, nil
+	}
+	return json.Marshal(r)
+}
+
+// Scan 实现 sql.Scanner 接口，用于从数据库中读取 JSON 并反序列化为 ResourceIdentifiersAlias
+func (r *ResourceIdentifiersAlias) Scan(value interface{}) error {
+	if value == nil {
+		*r = ResourceIdentifiersAlias{}
+		return nil
+	}
+
+	var bytes []byte
+	switch v := value.(type) {
+	case []byte:
+		bytes = v
+	case string:
+		bytes = []byte(v)
+	default:
+		return nil
+	}
+
+	return json.Unmarshal(bytes, r)
 }
 
 // TrainDataset 训练数据集配置结构体
@@ -213,6 +244,8 @@ type TrainingRuntimeConfig struct {
 	Strategy string `json:"strategy,omitempty"`
 	// 使用map存储不同类型的资源节点
 	ResourceGroups map[string]*commonpb.ComputingQuotaItem `json:"resource_groups,omitempty" gorm:"type:json"`
+	// 镜像
+	Image *api.ResourceIdentifier `json:"image,omitempty"`
 }
 
 // Value 实现 driver.Valuer 接口，用于将 TrainingRuntimeConfig 序列化为 JSON 存储到数据库
@@ -222,7 +255,8 @@ func (t *TrainingRuntimeConfig) Value() (driver.Value, error) {
 		t.QueueID.String() == "" &&
 		t.Priority == "" &&
 		t.Strategy == "" &&
-		len(t.ResourceGroups) == 0 {
+		len(t.ResourceGroups) == 0 &&
+		t.Image == nil {
 		return nil, nil
 	}
 	return json.Marshal(t)
@@ -256,12 +290,14 @@ type TrainCodeConfig struct {
 	LaunchCmd string `json:"launch_cmd,omitempty"`
 	// 其他自定义参数,以map形式存储
 	ExtraParams map[string]interface{} `json:"extra_params,omitempty"`
+	// 代码来源
+	CodeSource string `json:"code_source,omitempty"`
 }
 
 // Value 实现 driver.Valuer 接口，用于将 TrainCodeConfig 序列化为 JSON 存储到数据库
 func (t *TrainCodeConfig) Value() (driver.Value, error) {
 	// 检查是否为空值
-	if t.CodeAddress == "" && t.LaunchCmd == "" && len(t.ExtraParams) == 0 {
+	if t.CodeAddress == "" && t.LaunchCmd == "" && len(t.ExtraParams) == 0 && t.CodeSource == "" {
 		return nil, nil
 	}
 	return json.Marshal(t)

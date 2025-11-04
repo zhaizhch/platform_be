@@ -342,11 +342,13 @@ func BuildEntityFromFineTuneRequest(
 
 	// 直接赋值结构体，无需JSON转换
 	if req.GetModel() != nil {
-		result.Model = api.ResourceIdentifier{
+		models := make([]*api.ResourceIdentifier, 0)
+		models = append(models, &api.ResourceIdentifier{
 			ID:   req.GetModel().GetId(),
 			Name: req.GetModel().GetName(),
 			Rev:  req.GetModel().GetRev(),
-		}
+		})
+		result.Model = models
 	}
 
 	if req.GetTrainDatasets() != nil {
@@ -394,14 +396,7 @@ func BuildEntityFromFineTuneRequest(
 		if req.GetHyperParameters().GetDeepspeedConfig() != nil {
 			deepspeedConfig := req.GetHyperParameters().GetDeepspeedConfig()
 			result.HyperParameters.DeepspeedConfig = &entity.ZeroOptimizationConfig{
-				Stage:               deepspeedConfig.GetStage(),
-				AllgatherPartitions: deepspeedConfig.GetAllgatherPartitions(),
-				AllgatherBucketSize: deepspeedConfig.GetAllgatherBucketSize(),
-				OverlapComm:         deepspeedConfig.GetOverlapComm(),
-				ReduceScatter:       deepspeedConfig.GetReduceScatter(),
-				ReduceBucketSize:    deepspeedConfig.GetReduceBucketSize(),
-				ContiguousGradients: deepspeedConfig.GetContiguousGradients(),
-				RoundRobinGradients: deepspeedConfig.GetRoundRobinGradients(),
+				Stage: deepspeedConfig.GetStage(),
 			}
 
 			// 处理OffloadOptimizerConfig
@@ -447,12 +442,16 @@ func BuildEntityFromTrainRequest(req *pb.CreateTrainingsTaskRequest) *entity.Tra
 	}
 
 	// 直接赋值结构体，无需JSON转换
-	if req.GetImage() != nil {
-		result.Model = api.ResourceIdentifier{
-			ID:   req.GetImage().GetId(),
-			Name: req.GetImage().GetName(),
-			Rev:  req.GetImage().GetRev(),
+	if len(req.GetModel()) != 0 {
+		models := make([]*api.ResourceIdentifier, 0)
+		for _, model := range req.GetModel() {
+			models = append(models, &api.ResourceIdentifier{
+				ID:   model.GetId(),
+				Name: model.GetName(),
+				Rev:  model.GetRev(),
+			})
 		}
+		result.Model = models
 	}
 
 	if req.GetTrainDatasets() != nil {
@@ -481,6 +480,24 @@ func BuildEntityFromTrainRequest(req *pb.CreateTrainingsTaskRequest) *entity.Tra
 		// 处理ResourceGroups
 		if req.GetRuntimeConfig().GetResourceGroups() != nil {
 			result.RuntimeConfig.ResourceGroups = req.GetRuntimeConfig().GetResourceGroups()
+		}
+
+		// 处理镜像
+		if req.GetImage() != nil {
+			result.RuntimeConfig.Image = &api.ResourceIdentifier{
+				ID:  req.GetImage().GetId(),
+				Rev: req.GetImage().GetRev(),
+			}
+		}
+	}
+
+	// 代码
+	if req.GetTrainCode() != nil {
+		result.TrainCode = entity.TrainCodeConfig{
+			CodeAddress: req.GetTrainCode().GetCodeAddress(),
+			CodeSource:  req.GetTrainCode().GetCodeSource(),
+			ExtraParams: req.GetTrainCode().GetExtraParams().AsMap(),
+			LaunchCmd:   req.GetTrainCode().GetLaunchCmd(),
 		}
 	}
 
@@ -566,6 +583,11 @@ func ConvertToPBTrainDetail(ctx context.Context,
 	if detailEntity.JobType == string(api2.JobTypeFinetunes) {
 		detail.ParameterStrategy = detailEntity.FineTuneParameterStrategy
 		detail.TrainType = detailEntity.FineTuneType
+	} else {
+		detail.Image = &pbcommon.ResourceIdentifier{
+			Id:  detailEntity.RuntimeConfig.Image.ID,
+			Rev: detailEntity.RuntimeConfig.Image.Rev,
+		}
 	}
 
 	// 处理时间字段
@@ -599,6 +621,7 @@ func ConvertToPBTrainList(detailEntity *entity.TrainDetailEntity) (*pb.TrainList
 		QueueId:           detailEntity.RuntimeConfig.QueueID.String(),
 		Priority:          detailEntity.RuntimeConfig.Priority,
 		Location:          detailEntity.TrainResults.Location,
+		TrainFramework:    detailEntity.TrainFramework,
 	}
 
 	// 处理时间字段
@@ -610,11 +633,17 @@ func ConvertToPBTrainList(detailEntity *entity.TrainDetailEntity) (*pb.TrainList
 	}
 
 	// 处理复杂字段: Model
-	if detailEntity.Model.ID != "" || detailEntity.Model.Name != "" || detailEntity.Model.Rev != "" {
-		list.Model = &pbcommon.ResourceIdentifier{
-			Id:   detailEntity.Model.ID,
-			Name: detailEntity.Model.Name,
-			Rev:  detailEntity.Model.Rev,
+	// 处理复杂字段: Model 仅在微调下展示第一个（目前仅有一个）
+	if detailEntity.JobType == string(api2.JobTypeFinetunes) {
+		if len(detailEntity.Model) > 0 {
+			model := detailEntity.Model[0]
+			if model.ID != "" || model.Name != "" || model.Rev != "" {
+				list.Model = &pbcommon.ResourceIdentifier{
+					Id:   model.ID,
+					Name: model.Name,
+					Rev:  model.Rev,
+				}
+			}
 		}
 	}
 
@@ -683,12 +712,19 @@ func handleStructFields(entity *entity.TrainDetailEntity, detail *pb.TrainDetail
 
 // handleModelField 处理模型字段
 func handleModelField(entity *entity.TrainDetailEntity, detail *pb.TrainDetailResponse) {
-	if entity.Model.ID != "" || entity.Model.Name != "" || entity.Model.Rev != "" {
-		detail.Model = &pbcommon.ResourceIdentifier{
-			Id:   entity.Model.ID,
-			Name: entity.Model.Name,
-			Rev:  entity.Model.Rev,
+	if len(entity.Model) > 0 {
+		models := make([]*pbcommon.ResourceIdentifier, 0, len(entity.Model))
+		for _, model := range entity.Model {
+			// 只有当模型至少有一个非空字段时才添加
+			if model.ID != "" || model.Name != "" || model.Rev != "" {
+				models = append(models, &pbcommon.ResourceIdentifier{
+					Id:   model.ID,
+					Name: model.Name,
+					Rev:  model.Rev,
+				})
+			}
 		}
+		detail.Model = models
 	}
 }
 
@@ -830,6 +866,7 @@ func handleTrainCodeField(entity *entity.TrainDetailEntity, detail *pb.TrainDeta
 		detail.TrainCode = &pbcommon.TrainCodeConfig{
 			CodeAddress: entity.TrainCode.CodeAddress,
 			LaunchCmd:   entity.TrainCode.LaunchCmd,
+			CodeSource:  entity.TrainCode.CodeSource,
 		}
 
 		// 处理ExtraParams

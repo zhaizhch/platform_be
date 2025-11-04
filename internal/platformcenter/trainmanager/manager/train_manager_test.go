@@ -605,10 +605,10 @@ func TestTrainTaskManager_ConvertToPBTrainList(t *testing.T) {
 		TrainStatus:               1,
 		BeginTime:                 &beginTime,
 		EndTime:                   &endTime,
-		Model: api.ResourceIdentifier{
+		Model: []*api.ResourceIdentifier{{
 			ID:   "model1",
 			Name: "test_model",
-		},
+		}},
 		TrainDatasets: entity.TrainDataset{
 			ValSize: 10,
 		},
