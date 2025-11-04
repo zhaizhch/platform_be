@@ -139,7 +139,7 @@ func (r *TrainServiceRepo) addConfigFieldsToUpdate(updates map[string]interface{
 	// 避免GetLite等只获取部分字段的方法导致其他字段被清空
 
 	// 检查Model字段是否为非零值
-	if !isResourceIdentifierZero(task.Model) {
+	if len(task.Model) > 0 {
 		updates["model"] = task.Model
 	}
 
@@ -174,11 +174,6 @@ func (r *TrainServiceRepo) addConfigFieldsToUpdate(updates map[string]interface{
 	}
 }
 
-// isResourceIdentifierZero 检查ResourceIdentifier是否为零值
-func isResourceIdentifierZero(ri api.ResourceIdentifier) bool {
-	return ri.ID == "" && ri.Name == "" && ri.Rev == ""
-}
-
 // isTrainDatasetZero 检查TrainDataset是否为零值
 func isTrainDatasetZero(td entity.TrainDataset) bool {
 	return len(td.Datasets) == 0 && td.ValSize == 0
@@ -195,7 +190,7 @@ func isHyperParametersZero(hp *entity.HyperParameters) bool {
 
 // isTrainCodeConfigZero 检查TrainCodeConfig是否为零值
 func isTrainCodeConfigZero(tcc entity.TrainCodeConfig) bool {
-	return tcc.CodeAddress == "" && tcc.LaunchCmd == "" && len(tcc.ExtraParams) == 0
+	return tcc.CodeAddress == "" && tcc.LaunchCmd == "" && len(tcc.ExtraParams) == 0 && tcc.CodeSource == ""
 }
 
 // isTrainingRuntimeConfigZero 检查TrainingRuntimeConfig是否为零值
