@@ -18,48 +18,22 @@ type IAMClient struct {
 	db *gorm.DB
 }
 
-// OrgUnitTreeNode 表示项目管理模块返回的组织单元树节点
-// 仅保留镜像服务所需的字段，避免直接依赖内部 API 的数据结构
-type OrgUnitTreeNode struct {
-	Type       string
-	ID         types.UUID
-	Name       string
-	Status     string
-	ParentType string
-	ParentID   types.UUID
-	ParentName string
-	Children   []*OrgUnitTreeNode
-}
-
-// GetUserOrgTreeForManagement 查询用户在管理模式下可见的组织单元树
-// 将项目模块返回的组织树转换为本地节点结构供业务层复用
+// NewIAMClient 构建 IAM 客户端
+// 用于与权限系统交互
 //
 // 参数:
-// - userID: 用户唯一标识
+// - db: gorm DB 连接，不能为空
 //
 // 返回值:
-// - []*OrgUnitTreeNode: 转换后的组织树节点切片，未获取到时返回 nil
-// - error: 查询或转换失败时返回的错误
+// - *IAMClient: 初始化完成的客户端实例
 //
 // 处理流程:
-// 1. 校验客户端与 userID 是否有效
-// 2. 调用项目内部 API 获取管理模式的组织单元树
-// 3. 调用 convertOrgUnitTreeList 转换为本地节点结构
-// 4. 返回转换结果或错误
-func (c *IAMClient) GetUserOrgTreeForManagement(userID int64) ([]*OrgUnitTreeNode, error) {
-	if c == nil || c.db == nil {
-		return nil, fmt.Errorf("iam client is not initialized")
+// 1. 将数据库句柄保存到结构体
+// 2. 返回新的 IAMClient 对象
+func NewIAMClient(db *gorm.DB) *IAMClient {
+	return &IAMClient{
+		db: db,
 	}
-	if userID <= 0 {
-		return nil, nil
-	}
-
-	rawTree, err := projectAPI.GetUserLocatedOrgUnitTree(c.db, userID, true, false, true)
-	if err != nil {
-		return nil, err
-	}
-
-	return convertOrgUnitTreeList(rawTree), nil
 }
 
 // IsGlobalAdmin 判断用户是否为平台管理员
@@ -82,22 +56,25 @@ func (c *IAMClient) IsGlobalAdmin(userID int64) bool {
 	return iamAPI.IsGlobalAdmin(c.db, userID)
 }
 
-// NewIAMClient 构建 IAM 客户端
-// 用于与权限系统交互
+// ResolveAdminScope 汇总管理员模式可访问的组织与项目范围
 //
 // 参数:
-// - db: gorm DB 连接，不能为空
+// - userID: 管理员用户 ID
 //
 // 返回值:
-// - *IAMClient: 初始化完成的客户端实例
+// - projectAPI.AdminScope: 管理员范围信息，若 userID 无效则返回空范围
+// - error: 查询范围失败时返回的错误
 //
 // 处理流程:
-// 1. 将数据库句柄保存到结构体
-// 2. 返回新的 IAMClient 对象
-func NewIAMClient(db *gorm.DB) *IAMClient {
-	return &IAMClient{
-		db: db,
+// 1. 校验 client 与 userID 合法性
+// 2. 在非法场景下直接返回空范围
+// 3. 调用项目模块统一构建管理员范围
+func (c *IAMClient) ResolveAdminScope(userID int64) (projectAPI.AdminScope, error) {
+	if c == nil || c.db == nil || userID <= 0 {
+		return projectAPI.NewAdminScopeInfo(nil, 0)
 	}
+
+	return projectAPI.NewAdminScopeInfo(c.db, userID)
 }
 
 // CanCreateImageInProject 校验项目内创建镜像权限
@@ -678,81 +655,6 @@ func (c *IAMClient) GetUserDisplayNameMap(userIDs []int64) (map[int64]string, er
 	}
 
 	return result, nil
-}
-
-// convertOrgUnitTreeList 将项目模块的组织树列表转换为 IAM 客户端的节点表示
-//
-// 参数:
-// - nodes: 项目模块返回的组织树节点切片
-//
-// 返回值:
-// - []*OrgUnitTreeNode: 转换后的组织树节点切片，空输入时返回 nil
-//
-// 处理流程:
-// 1. 判空并初始化结果切片
-// 2. 逐个节点调用 convertOrgUnitTree 进行转换
-// 3. 过滤掉转换失败的节点
-// 4. 返回转换后的节点列表
-func convertOrgUnitTreeList(nodes []*projectAPI.OrgUnitInTree) []*OrgUnitTreeNode {
-	if len(nodes) == 0 {
-		return nil
-	}
-
-	result := make([]*OrgUnitTreeNode, 0, len(nodes))
-	for _, node := range nodes {
-		if converted := convertOrgUnitTree(node); converted != nil {
-			result = append(result, converted)
-		}
-	}
-
-	if len(result) == 0 {
-		return nil
-	}
-
-	return result
-}
-
-// convertOrgUnitTree 将项目模块的组织树节点转换为 IAM 客户端节点
-//
-// 参数:
-// - node: 项目模块返回的组织树节点
-//
-// 返回值:
-// - *OrgUnitTreeNode: 转换后的节点，输入为空时返回 nil
-//
-// 处理流程:
-// 1. 判空并创建目标节点结构
-// 2. 拷贝节点自身及父级的关键信息
-// 3. 递归转换子节点并挂载到目标节点
-// 4. 返回构建完成的节点
-func convertOrgUnitTree(node *projectAPI.OrgUnitInTree) *OrgUnitTreeNode {
-	if node == nil {
-		return nil
-	}
-
-	converted := &OrgUnitTreeNode{
-		Type:   node.Type,
-		ID:     node.ID,
-		Name:   node.Name,
-		Status: node.Status,
-	}
-
-	if node.Parent != nil {
-		converted.ParentType = node.Parent.Type
-		converted.ParentID = node.Parent.ID
-		converted.ParentName = node.Parent.Name
-	}
-
-	if len(node.Children) > 0 {
-		converted.Children = make([]*OrgUnitTreeNode, 0, len(node.Children))
-		for _, child := range node.Children {
-			if childNode := convertOrgUnitTree(child); childNode != nil {
-				converted.Children = append(converted.Children, childNode)
-			}
-		}
-	}
-
-	return converted
 }
 
 // collectUniqueOrgUnits 去重组织单元列表

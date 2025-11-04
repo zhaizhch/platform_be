@@ -23,6 +23,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/models"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/repositories"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/utils"
+	projectInternalAPI "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	proto "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/imagemanager"
 	qmpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
@@ -60,7 +61,7 @@ func NewService(db *gorm.DB, mq mq.PlatformMQ, quotaManagerEndpoint string) (*Se
 		return nil, err
 	}
 	iamClient := newIAMClient(db)
-	internalService, err := newInternalService(imageRepo, opRepo, iamClient)
+	internalService, err := newInternalService(imageRepo, opRepo)
 	if err != nil {
 		return nil, err
 	}
@@ -105,6 +106,8 @@ var (
 
 // IAMPermissionChecker 定义了 IAM 权限检查客户端的接口，便于测试
 type IAMPermissionChecker interface {
+	IsGlobalAdmin(userID int64) bool
+	ResolveAdminScope(userID int64) (projectInternalAPI.AdminScope, error)
 	CanCreateImageInProject(
 		userID int64,
 		projectID types.UUID,
@@ -647,7 +650,7 @@ func (h *Service) resolveOrgScope(
 	mode string,
 	userID int64,
 	inManagementMode bool,
-) (map[string]string, *internalservice.AdminScopeInfo, error) {
+) (map[string]string, projectInternalAPI.AdminScope, error) {
 	orgUnitIDNameMap, fetchErr := h.fetchOrgUnitNameMap(logger, userID, inManagementMode)
 	if fetchErr != nil {
 		logger.Errorf("failed to fetch org unit name map: %v", fetchErr)
@@ -657,9 +660,9 @@ func (h *Service) resolveOrgScope(
 		)
 	}
 
-	var adminScope *internalservice.AdminScopeInfo
+	var adminScope projectInternalAPI.AdminScope
 	if mode == utils.ListModeAdmin {
-		scope, scopeErr := h.internalService.ResolveAdminScope(userID)
+		scope, scopeErr := h.iamClient.ResolveAdminScope(userID)
 		if scopeErr != nil {
 			logger.Errorf("failed to resolve admin scope: %v", scopeErr)
 			return nil, nil, localerrors.NewRPCError(
@@ -1025,6 +1028,8 @@ func (h *Service) GetImageFQIN(
 				"permission denied",
 			)
 		}
+	default:
+		// no additional scope checks for other owner types
 	}
 
 	// 确保调用者对镜像有可见性权限
@@ -1590,6 +1595,8 @@ func (h *Service) refundQuotaAfterImageDeletion(
 		h.releaseImageQuotaAsync(reqHeader, ownerHeader, image.ID, logger)
 	case types.OwnerTypeProject, types.OwnerTypeOrganization, types.OwnerTypePlatform:
 		h.releaseSharedImageQuotaAsync(reqHeader, requestHeader, image, logger)
+	default:
+		// no quota adjustments required for other owner types
 	}
 }
 
@@ -2161,6 +2168,8 @@ func (h *Service) ensureVisibility(
 				Errorf("user %d is not allowed to view shared image %s", userID, image.ID.String())
 			return localerrors.NewRPCError(codes.ImagePermissionDenied, "permission denied")
 		}
+	default:
+		// no visibility checks needed for remaining owner types
 	}
 	return nil
 }
@@ -2198,6 +2207,8 @@ func (h *Service) ensureOwnership(ctx context.Context, userID int64, image *mode
 		if err := h.ensureAdmin(ctx, userID, orgID, types.OwnerTypeOrganization); err != nil {
 			return err
 		}
+	default:
+		// no ownership checks defined for additional owner types
 	}
 
 	return nil
@@ -2758,8 +2769,8 @@ func buildImageFilterFromRequest(req *proto.ListImagesRequest) *repositories.Ima
 	if req.Name != "" {
 		filter.Name = req.Name
 	}
-	if types := toModelImageTypes(req.Type); len(types) > 0 {
-		filter.Types = types
+	if imageTypes := toModelImageTypes(req.Type); len(imageTypes) > 0 {
+		filter.Types = imageTypes
 	}
 	if sourceTypes := toModelSourceTypes(req.SourceType); len(sourceTypes) > 0 {
 		filter.SourceTypes = sourceTypes
@@ -2957,7 +2968,7 @@ func (h *Service) applyListModeFilters(
 	projectID types.UUID,
 	organizationID types.UUID,
 	orgUnitIDNameMap map[string]string,
-	adminScope *internalservice.AdminScopeInfo,
+	adminScope projectInternalAPI.AdminScope,
 ) error {
 	requestedOwnerTypes := append([]types.OwnerType(nil), filter.OwnerTypes...)
 	filter.OwnerTypes = nil
@@ -3005,7 +3016,7 @@ func (h *Service) applyListModeFilters(
 			filter.OwnerIDs = append(filter.OwnerIDs, api.GetPlatformID().String())
 		}
 	case utils.ListModeAdmin: // 管理员模式
-		return h.applyAdminModeFilters(ctx, filter, projectID, organizationID, adminScope, ownerTypesAllowed)
+		return h.applyAdminModeFilters(ctx, filter, projectID, organizationID, userID, adminScope, ownerTypesAllowed)
 	default: // 用户模式（上下文为项目）
 		if projectID.IsEmpty() || organizationID.IsEmpty() {
 			return localerrors.NewRPCError(
@@ -3036,6 +3047,7 @@ func (h *Service) applyListModeFilters(
 // - filter: 镜像过滤器，写入管理员范围条件
 // - projectID: Header 中的项目 ID
 // - organizationID: Header 中的组织 ID
+// - userID: 管理员用户 ID
 // - adminScope: 管理员可见范围信息
 // - ownerTypesAllowed: 设置允许的 OwnerType 回调
 //
@@ -3052,7 +3064,8 @@ func (h *Service) applyAdminModeFilters(
 	filter *repositories.ImageFilter,
 	projectID types.UUID,
 	organizationID types.UUID,
-	adminScope *internalservice.AdminScopeInfo,
+	userID int64,
+	adminScope projectInternalAPI.AdminScope,
 	ownerTypesAllowed func([]types.OwnerType),
 ) error {
 	logger := trace.GetLogger(ctx)
@@ -3091,7 +3104,12 @@ func (h *Service) applyAdminModeFilters(
 		return nil
 	}
 
-	if adminScope == nil || !adminScope.IsPlatformAdmin() { // 不是平台管理员，不能管理平台镜像
+	isGlobalAdmin := false
+	if h.iamClient != nil && userID > 0 {
+		isGlobalAdmin = h.iamClient.IsGlobalAdmin(userID)
+	}
+
+	if !isGlobalAdmin { // 不是平台管理员，不能管理平台镜像
 		logger.Debugf("skip list platform images: user lacks platform admin permission")
 		ownerTypesAllowed([]types.OwnerType{
 			types.OwnerTypeUser,
@@ -3108,11 +3126,13 @@ func (h *Service) applyAdminModeFilters(
 	}
 
 	adminFilter := &repositories.AdminScopeFilter{IncludePlatform: true}
-	if orgIDs := adminScope.OrganizationIDs(); len(orgIDs) > 0 {
-		adminFilter.OrganizationIDs = append(adminFilter.OrganizationIDs, orgIDs...)
-	}
-	if projectIDs := adminScope.ProjectIDs(); len(projectIDs) > 0 {
-		adminFilter.ProjectIDs = append(adminFilter.ProjectIDs, projectIDs...)
+	if adminScope != nil {
+		if orgIDs := adminScope.OrganizationIDs(); len(orgIDs) > 0 {
+			adminFilter.OrganizationIDs = append(adminFilter.OrganizationIDs, orgIDs...)
+		}
+		if projectIDs := adminScope.ProjectIDs(); len(projectIDs) > 0 {
+			adminFilter.ProjectIDs = append(adminFilter.ProjectIDs, projectIDs...)
+		}
 	}
 	filter.AdminScope = adminFilter
 	return nil
@@ -3253,6 +3273,8 @@ func populateOwnerName(
 		if name, ok := userNames[ownerID]; ok {
 			pbImg.OwnerName = name
 		}
+	default:
+		// no owner name mapping available for remaining owner types
 	}
 }
 
@@ -3457,6 +3479,8 @@ func populateSharedImageOwnership(
 		newImage.ProjectID = &types.UUID{}
 	case types.OwnerTypeProject:
 		populateProjectOwnership(logger, newImage, req, iamClient)
+	default:
+		// leave ownership unchanged for unsupported owner types
 	}
 }
 

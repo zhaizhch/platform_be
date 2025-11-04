@@ -5,10 +5,8 @@ import (
 	"errors"
 	"time"
 
-	api "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/clients"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/models"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/repositories"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/utils"
@@ -40,20 +38,12 @@ type InternalService interface {
 	ListPlatformCustomImages() ([]*models.Image, error)
 	// ExistsByFQIN 检查指定FQIN是否存在
 	ExistsByFQIN(fqin string) (bool, error)
-	// ResolveAdminScope 解析管理员模式下的组织与项目范围
-	ResolveAdminScope(userID int64) (*AdminScopeInfo, error)
 	// CreateImageFromShare 复制镜像并创建操作
 	CreateImageFromShare(
 		newImage *models.Image,
 		labels []*models.ImageLabel,
 		originID types.UUID,
 	) (*models.Image, string, error)
-}
-
-// IAMScopeProvider 提供管理员范围所需的 IAM 能力抽象
-type IAMScopeProvider interface {
-	GetUserOrgTreeForManagement(userID int64) ([]*clients.OrgUnitTreeNode, error)
-	IsGlobalAdmin(userID int64) bool
 }
 
 // CreateImageRequest 表示创建镜像所需的请求参数
@@ -79,7 +69,6 @@ type CreateImageRequest struct {
 type internalService struct {
 	imageRepo repositories.ImageRepository
 	opRepo    repositories.OperationRepository
-	iamScope  IAMScopeProvider
 }
 
 // ExistsByFQIN 检查指定 FQIN 是否已存在镜像
@@ -97,76 +86,6 @@ type internalService struct {
 // 2. 返回仓库查询结果
 func (s *internalService) ExistsByFQIN(fqin string) (bool, error) {
 	return s.imageRepo.ExistsByFQIN(fqin)
-}
-
-// ResolveAdminScope 汇总管理员模式下可见的组织与项目范围
-// 调用 IAM 范围提供者构建管理员可访问的组织与项目清单
-//
-// 参数:
-// - userID: 管理员用户 ID
-//
-// 返回值:
-// - *AdminScopeInfo: 管理员范围信息对象，若 userID 无效则返回空范围
-// - error: 查询 IAM 范围失败时返回的错误
-//
-// 处理流程:
-// 1. 校验 userID 及 IAMScopeProvider 是否有效
-// 2. 获取用户在管理模式下的组织树
-// 3. 深度遍历组织树，填充组织与项目范围
-// 4. 标记平台管理员权限并返回结果
-func (s *internalService) ResolveAdminScope(userID int64) (*AdminScopeInfo, error) {
-	scope := newAdminScopeInfo()
-	if userID <= 0 {
-		return scope, nil
-	}
-	if s.iamScope == nil {
-		return scope, nil
-	}
-
-	tree, err := s.iamScope.GetUserOrgTreeForManagement(userID)
-	if err != nil {
-		return nil, err
-	}
-
-	var walk func(node *clients.OrgUnitTreeNode, parentOrg types.UUID, parentOrgName string)
-	walk = func(node *clients.OrgUnitTreeNode, parentOrg types.UUID, parentOrgName string) {
-		if node == nil {
-			return
-		}
-		switch node.Type {
-		case api.Organization:
-			currentOrg := node.ID
-			scope.addOrganization(currentOrg, node.Name)
-			for _, child := range node.Children {
-				walk(child, currentOrg, node.Name)
-			}
-		case api.Project:
-			orgID := parentOrg
-			orgName := parentOrgName
-			if orgID.IsEmpty() && node.ParentType == api.Organization {
-				orgID = node.ParentID
-				orgName = node.ParentName
-			}
-			if !orgID.IsEmpty() && orgName != "" {
-				scope.addOrganization(orgID, orgName)
-			}
-			scope.addProject(node.ID, node.Name, orgID)
-			for _, child := range node.Children {
-				walk(child, orgID, orgName)
-			}
-		default:
-			for _, child := range node.Children {
-				walk(child, parentOrg, parentOrgName)
-			}
-		}
-	}
-
-	for _, root := range tree {
-		walk(root, types.UUID{}, "")
-	}
-
-	scope.setPlatformAdmin(s.iamScope.IsGlobalAdmin(userID))
-	return scope, nil
 }
 
 // CreateImageFromShare 复制镜像元数据并创建新镜像及操作记录
@@ -248,7 +167,6 @@ func (s *internalService) CreateImageFromShare(
 func NewInternalService(
 	imageRepo repositories.ImageRepository,
 	opRepo repositories.OperationRepository,
-	iamScope IAMScopeProvider,
 ) (InternalService, error) {
 	if imageRepo == nil || opRepo == nil {
 		return nil, errors.New("invalid repository")
@@ -256,7 +174,6 @@ func NewInternalService(
 	return &internalService{
 		imageRepo: imageRepo,
 		opRepo:    opRepo,
-		iamScope:  iamScope,
 	}, nil
 }
 
