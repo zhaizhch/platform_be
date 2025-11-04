@@ -30,7 +30,7 @@ type TrainDetailEntity struct {
 	Model                     ResourceIdentifiersAlias `gorm:"column:model;type:json"`              // 基础模型
 	TrainDatasets             TrainDataset             `gorm:"column:train_datasets;type:json"`     // 训练和测试数据集配置
 	HyperParameters           HyperParameters          `gorm:"column:hyper_parameters;type:json"`   // 超参数配置
-	TrainCode                 TrainCodeConfig          `gorm:"column:train_code;type:json"`         // 训练脚本和命令
+	TrainCode                 api.TrainCodeConfig      `gorm:"column:train_code;type:json"`         // 训练脚本和命令
 	RuntimeConfig             TrainingRuntimeConfig    `gorm:"column:runtime_config;type:json"`     // 运行环境和资源配置
 	SchedulingConfig          SchedulingConfig         `gorm:"column:scheduling_config;type:json"`  // 调度参数配置
 	TrainResults              TrainResults             `gorm:"column:train_results;type:json"`      // 训练结果存放配置
@@ -75,7 +75,19 @@ func (r *ResourceIdentifiersAlias) Scan(value interface{}) error {
 		return nil
 	}
 
-	return json.Unmarshal(bytes, r)
+	// 尝试将值解析为数组
+	if err := json.Unmarshal(bytes, r); err != nil {
+		// 如果解析失败，尝试解析为单个对象
+		var singleObj *api.ResourceIdentifier
+		if err := json.Unmarshal(bytes, &singleObj); err == nil && singleObj != nil {
+			// 如果是单个对象，将其放入数组中
+			*r = ResourceIdentifiersAlias{singleObj}
+			return nil
+		}
+		// 如果两种方式都失败了，返回原始错误
+		return err
+	}
+	return nil
 }
 
 // TrainDataset 训练数据集配置结构体
@@ -266,47 +278,6 @@ func (t *TrainingRuntimeConfig) Value() (driver.Value, error) {
 func (t *TrainingRuntimeConfig) Scan(value interface{}) error {
 	if value == nil {
 		*t = TrainingRuntimeConfig{}
-		return nil
-	}
-
-	var bytes []byte
-	switch v := value.(type) {
-	case []byte:
-		bytes = v
-	case string:
-		bytes = []byte(v)
-	default:
-		return nil
-	}
-
-	return json.Unmarshal(bytes, t)
-}
-
-// TrainCodeConfig 训练作业所使用的训练脚本和命令
-type TrainCodeConfig struct {
-	// 训练代码的标识符
-	CodeAddress string `json:"code_address,omitempty"`
-	// 启动命令
-	LaunchCmd string `json:"launch_cmd,omitempty"`
-	// 其他自定义参数,以map形式存储
-	ExtraParams map[string]interface{} `json:"extra_params,omitempty"`
-	// 代码来源
-	CodeSource string `json:"code_source,omitempty"`
-}
-
-// Value 实现 driver.Valuer 接口，用于将 TrainCodeConfig 序列化为 JSON 存储到数据库
-func (t *TrainCodeConfig) Value() (driver.Value, error) {
-	// 检查是否为空值
-	if t.CodeAddress == "" && t.LaunchCmd == "" && len(t.ExtraParams) == 0 && t.CodeSource == "" {
-		return nil, nil
-	}
-	return json.Marshal(t)
-}
-
-// Scan 实现 sql.Scanner 接口，用于从数据库中读取 JSON 并反序列化为 TrainCodeConfig
-func (t *TrainCodeConfig) Scan(value interface{}) error {
-	if value == nil {
-		*t = TrainCodeConfig{}
 		return nil
 	}
 

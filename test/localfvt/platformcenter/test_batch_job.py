@@ -37,26 +37,27 @@ class TestBatchJobService:
                 job_id, created_at, updated_at, deleted_at, start_time, end_time,
                 user_id, project_id, organization_id, job_name, description, job_type,
                 datasets_config, model_config, image_config, runtime_config,
-                resource_config, extra_config, status, run_result, version, msg
+                resource_config, extra_config, status, run_result, version, msg, job_code
             ) VALUES (
                 '{}', '{}', '{}', NULL, '{}', '{}',
                 {}, '{}', '{}', '{}', '{}', '{}',
                 '{}', '{}', '{}', '{}', '{}',
-                '{}', '{}', {}, '{}', {}
+                '{}', '{}', {}, '{}', {}, {}
             )
             """.format(
                 job_id, current_time, current_time, current_time, current_time,
                 self.user_id, self.project_id, self.organization, 'test_batch_job', 'Test batch job description', 'infer_offline',
                 '[{"id": "dataset2", "name": "deleted_dataset", "rev": "v1"}]',
-                '[]',
+                '{"id": "dataset2", "name": "model", "rev": "v1"}',
                 '{"id": "test_image_id"}',
-                '{"envs": {"key": "value"}, "queue_id": "' + self.queue_id + '"}',
+                '{"expert_mode": true, "envs": {"key": "value"}, "queue_id": "' + self.queue_id + '"}',
                 '{"worker": {"computing_resource_spec": {"machine_model": "A100-2", "accelerator_count": 1, "cpu_cores": 2, "host_mem_mib": 4096}, "replica": 1, "priority": "high"}}',
                 '{}',
                 1,
                 '\'{"result": "success"}\'',
                 1,
-                '\'Job completed successfully\''
+                '\'Job completed successfully\'',
+                '\'{"code_address": "git://github.com/test/repo.git", "launch_cmd": "start.py", "code_source": "git"}\''
             ), False)
 
         # Insert test batch job data with deleted_at NOT NULL (deleted case)
@@ -833,9 +834,9 @@ class TestBatchJobService:
                     }
                 }
             },
-            "is_expert_mode": False,
+            "is_expert_mode": True,
             "train_code_config" : {
-                "code_address": "git://github.com/test/repo.git",
+                "code_address": "git://github.com/test/repo.git#v1.0.0",
                 "launch_cmd": "start.py",
                 "code_source": "git"
             }
@@ -844,5 +845,31 @@ class TestBatchJobService:
         # Test normal creation
         status, _, res_body = client.post("/api/v2/batch-jobs", body=create_request, headers=headers)
         print("Create batch job result: status={}, body={}".format(status, res_body))
-        # 暂时卡在构建crd上 目前模型 镜像 数据集 quota都已经过 jm也验证过
         assert status == 200
+
+        # Get the created job by job_name and verify fields
+        status_list, _, res_body_list = client.get("/api/v2/batch-jobs?paging.page=1&paging.page_size=10&job_name=test_create_batch_job&job_type=infer_offline", headers=headers)
+        print("List batch jobs by name result: status={}, body={}".format(status_list, res_body_list))
+        assert status_list == 200
+        assert len(res_body_list.job_list) == 1
+        
+        created_job = res_body_list.job_list[0]
+        # Get the job detail by job_id
+        status_detail, _, res_body_detail = client.get("/api/v2/batch-jobs/{}".format(created_job.job_id), headers=headers)
+        print("Get batch job detail result: status={}, body={}".format(status_detail, res_body_detail))
+        assert status_detail == 200
+        
+        assert res_body_detail.job_name == "test_create_batch_job"
+        assert res_body_detail.description == "Test create batch job description"
+        assert res_body_detail.job_type == "infer_offline"
+        assert len(res_body_detail.datasets_config) == 1
+        assert res_body_detail.datasets_config[0].id == "ef5731d8-0f57-21e1-472a-bbc66031c8fa"
+        assert res_body_detail.datasets_config[0].name == "test_dataset"
+        assert res_body_detail.datasets_config[0].rev == "5e6f7890-1234-5678-9012-345678901234"
+        assert len(res_body_detail.model_config) == 1
+        assert res_body_detail.model_config[0].id == "441e87ae-a3e1-45f0-9e20-b5e92f8090c4"
+        assert res_body_detail.model_config[0].name == "test_model"
+        assert res_body_detail.model_config[0].rev == "71f9b715-b3ec-4192-a4a9-0e14021bb1d5"
+        assert res_body_detail.image_config.id == "6c1e5e7f-1c65-4a3c-9bbf-47144c3a5a03"
+        assert res_body_detail.image_config.name == "org2-proja-notebook"
+        assert res_body_detail.image_config.rev == "6c1e5e7f-1c65-4a3c-9bbf-47144c3a5a03"

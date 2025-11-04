@@ -292,6 +292,7 @@ func GetRuntime(ctx context.Context,
 	} else {
 		runTimeName = trainConfig.Runtime.WithoutGPU
 	}
+	zap.S().Infof("GetRuntime runtime: %s", runTimeName)
 
 	resp, err := runtimeManagerClient.ListRuntimes(
 		ctx,
@@ -318,7 +319,7 @@ func GetRuntime(ctx context.Context,
 		)
 		return nil, errors.NewRPCErrorf(codes.TrainExternalServiceError, "runtime-manager : query no runtime: %v", err)
 	}
-	zap.S().Infof("GetRuntime runtime: %v", resp)
+	zap.S().Infof("GetRuntime runtime: %+v", resp)
 
 	return resp.GetRuntimes()[0], nil
 }

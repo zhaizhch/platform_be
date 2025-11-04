@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"gitlab.bjuci.io/platform-be/internal/common/config"
+	"gitlab.bjuci.io/platform-be/internal/common/offlinejob/crd"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/trainutils"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/trainmanager"
@@ -174,6 +175,12 @@ func BuildTrainPyTorchJobTemplate(req *pb.CreateTrainingsTaskRequest,
 	// Fill Spec info
 	if err := processReplicaSpec(&job, req, trainDetail, trainConfig, nodeTotal); err != nil {
 		return nil, err
+	}
+
+	// RunPolicy
+	if err := crd.BuildRunPolicy(&job.Spec.RunPolicy, req.GetRuntimeConfig().GetQueueId()); err != nil {
+		zap.S().Errorf("[Kubeflow Template] Failed to set RunPolicy: %v", err)
+		return nil, fmt.Errorf("failed to set RunPolicy: %w", err)
 	}
 
 	return &job, nil

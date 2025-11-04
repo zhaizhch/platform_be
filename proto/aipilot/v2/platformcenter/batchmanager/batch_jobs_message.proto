@@ -122,6 +122,9 @@ message BatchJobDetailResponse {
 
   // 优先级
   string priority = 25;
+
+  // 代码相关
+  aipilot.v2.common.TrainCodeConfig train_code_config = 26;
 }
 
 // BatchJobDetailRequest 获取批处理任务详情请求
@@ -263,4 +266,7 @@ message RuntimeConfig {
 
   // 优先级
   string priority = 3 [ (validate.rules).string = {in : [ "high", "medium", "low" ]} ]; // 优先级，表示任务的优先级
+
+  // 是否是专家模式
+  bool is_expert_mode = 4;
 }

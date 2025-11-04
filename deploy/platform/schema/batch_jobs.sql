@@ -33,6 +33,8 @@ CREATE TABLE IF NOT EXISTS batch_jobs (
     resource_config JSONB NOT NULL,
     -- 其他配置
     extra_config JSONB,
+    -- 代码配置
+    job_code JSONB,
     -- 状态管理
     status SMALLINT NOT NULL DEFAULT 0,
     -- 运行结果

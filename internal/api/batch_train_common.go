@@ -229,7 +229,21 @@ func (r *ResourceIdentifiers) Scan(value interface{}) error {
 		return nil
 	}
 
-	return json.Unmarshal(bytes, r)
+	// 首先尝试按切片方式解析
+	if err := json.Unmarshal(bytes, r); err == nil {
+		return nil
+	}
+
+	// 如果按切片解析失败，尝试按单个对象解析
+	var single ResourceIdentifier
+	if err := json.Unmarshal(bytes, &single); err != nil {
+		// 如果两种方式都失败，则返回原始错误
+		return err
+	}
+
+	// 将单个对象转换为切片
+	*r = ResourceIdentifiers{single}
+	return nil
 }
 
 // ResourceConfig 是 map[string]*commonpb.ComputingQuotaItem 的自定义类型
@@ -292,4 +306,45 @@ type FailoverManager struct {
 	RedisClient *redis.Client
 	Service     interface{}
 	Components  components.PlatformComponents
+}
+
+// TrainCodeConfig 训练作业所使用的训练脚本和命令
+type TrainCodeConfig struct {
+	// 训练代码的标识符
+	CodeAddress string `json:"code_address,omitempty"`
+	// 启动命令
+	LaunchCmd string `json:"launch_cmd,omitempty"`
+	// 其他自定义参数,以map形式存储
+	ExtraParams map[string]interface{} `json:"extra_params,omitempty"`
+	// 代码来源
+	CodeSource string `json:"code_source,omitempty"`
+}
+
+// Value 实现 driver.Valuer 接口，用于将 TrainCodeConfig 序列化为 JSON 存储到数据库
+func (t *TrainCodeConfig) Value() (driver.Value, error) {
+	// 检查是否为空值
+	if t.CodeAddress == "" && t.LaunchCmd == "" && len(t.ExtraParams) == 0 && t.CodeSource == "" {
+		return nil, nil
+	}
+	return json.Marshal(t)
+}
+
+// Scan 实现 sql.Scanner 接口，用于从数据库中读取 JSON 并反序列化为 TrainCodeConfig
+func (t *TrainCodeConfig) Scan(value interface{}) error {
+	if value == nil {
+		*t = TrainCodeConfig{}
+		return nil
+	}
+
+	var bytes []byte
+	switch v := value.(type) {
+	case []byte:
+		bytes = v
+	case string:
+		bytes = []byte(v)
+	default:
+		return nil
+	}
+
+	return json.Unmarshal(bytes, t)
 }

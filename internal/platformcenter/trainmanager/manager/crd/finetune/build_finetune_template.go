@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"gitlab.bjuci.io/platform-be/internal/common/config"
+	"gitlab.bjuci.io/platform-be/internal/common/offlinejob/crd"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/trainutils"
@@ -148,6 +149,12 @@ func BuildPyTorchJobTemplate(req *pb.CreateFinetunesTaskRequest,
 	// 5 Overall strategy - if workerNum =1, only master exists
 	if req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.PyTorchJobReplicaTypeMaster)] == nil {
 		job.Spec.PyTorchReplicaSpecs[kubeflowv1.PyTorchJobReplicaTypeMaster] = nil
+	}
+
+	// RunPolicy
+	if err := crd.BuildRunPolicy(&job.Spec.RunPolicy, req.GetRuntimeConfig().GetQueueId()); err != nil {
+		zap.S().Errorf("[Kubeflow Template] Failed to set RunPolicy: %v", err)
+		return nil, fmt.Errorf("failed to set RunPolicy: %w", err)
 	}
 
 	return &job, nil

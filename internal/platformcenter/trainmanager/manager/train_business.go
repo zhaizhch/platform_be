@@ -493,7 +493,7 @@ func BuildEntityFromTrainRequest(req *pb.CreateTrainingsTaskRequest) *entity.Tra
 
 	// 代码
 	if req.GetTrainCode() != nil {
-		result.TrainCode = entity.TrainCodeConfig{
+		result.TrainCode = api.TrainCodeConfig{
 			CodeAddress: req.GetTrainCode().GetCodeAddress(),
 			CodeSource:  req.GetTrainCode().GetCodeSource(),
 			ExtraParams: req.GetTrainCode().GetExtraParams().AsMap(),
@@ -902,10 +902,10 @@ func FillAllNames(ctx context.Context,
 		if item.UserId != 0 {
 			list[i].UserName = names[item.UserId]
 		}
-		if item.ProjectName != "" {
+		if item.ProjectId != "" {
 			list[i].ProjectName = otherNamesMap[item.ProjectId].Name
 		}
-		if item.OrganizationName != "" {
+		if item.OrganizationId != "" {
 			list[i].OrganizationName = otherNamesMap[item.OrganizationId].Name
 		}
 		if item.QueueId != "" {

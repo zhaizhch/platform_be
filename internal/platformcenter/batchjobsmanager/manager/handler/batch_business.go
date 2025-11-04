@@ -222,6 +222,9 @@ func (h *BatchHandler) convertToPBBatchJobDetail(ctx context.Context,
 	resourceConfig := make(map[string]*pbcommon.ComputingQuotaItem)
 	handleResourceConfigField(job, resourceConfig)
 
+	codeConfig := &pbcommon.TrainCodeConfig{}
+	handleTrainCodeConfigField(job, codeConfig)
+
 	return &pb.BatchJobDetailResponse{
 		CreatedAt:        job.CreatedAt.String(),
 		UpdatedAt:        job.UpdatedAt.String(),
@@ -247,6 +250,7 @@ func (h *BatchHandler) convertToPBBatchJobDetail(ctx context.Context,
 		QueueId:          job.RuntimeConfig.QueueID.String(),
 		QueueName:        otherNamesMap[job.RuntimeConfig.QueueID.String()].Name,
 		Priority:         job.RuntimeConfig.Priority,
+		TrainCodeConfig:  codeConfig,
 	}, nil
 }
 
@@ -291,6 +295,8 @@ func handleImageConfigField(entity *entity.BatchJobsEntity, detail *pbcommon.Res
 func handleRuntimeConfigField(entity *entity.BatchJobsEntity, detail *pb.RuntimeConfig) {
 	detail.QueueId = entity.RuntimeConfig.QueueID.String()
 	detail.Priority = entity.RuntimeConfig.Priority
+	detail.Envs = entity.RuntimeConfig.Envs
+	detail.IsExpertMode = entity.RuntimeConfig.ExpertMode
 }
 
 // handleResourceConfigField 处理资源配置字段
@@ -299,6 +305,15 @@ func handleResourceConfigField(entity *entity.BatchJobsEntity, detail map[string
 		for k, v := range entity.ResourceConfig {
 			detail[k] = v
 		}
+	}
+}
+
+// handleTrainCodeConfigField 处理代码字段
+func handleTrainCodeConfigField(entity *entity.BatchJobsEntity, detail *pbcommon.TrainCodeConfig) {
+	if entity.JobCode.CodeSource != "" || entity.JobCode.CodeAddress != "" || entity.JobCode.LaunchCmd != "" {
+		detail.CodeSource = entity.JobCode.CodeSource
+		detail.CodeAddress = entity.JobCode.CodeAddress
+		detail.LaunchCmd = entity.JobCode.LaunchCmd
 	}
 }
 
@@ -372,10 +387,10 @@ func FillAllNames(ctx context.Context,
 		if item.UserId != 0 {
 			list[i].UserName = names[item.UserId]
 		}
-		if item.ProjectName != "" {
+		if item.ProjectId != "" {
 			list[i].ProjectName = otherNamesMap[item.ProjectId].Name
 		}
-		if item.OrganizationName != "" {
+		if item.OrganizationId != "" {
 			list[i].OrganizationName = otherNamesMap[item.OrganizationId].Name
 		}
 		if item.QueueId != "" {
@@ -560,9 +575,19 @@ func buildEntityFromRequest(req *pb.CreateBatchJobRequest, jobID types.UUID) *en
 	// 处理RuntimeConfig字段
 	if req.GetRuntimeConfig() != nil {
 		result.RuntimeConfig = entity.BatchRuntimeConfig{
-			Envs:     req.GetRuntimeConfig().GetEnvs(),
-			QueueID:  types.MustParseUUIDContainEmptyStr(req.GetRuntimeConfig().GetQueueId()),
-			Priority: req.GetRuntimeConfig().GetPriority(),
+			Envs:       req.GetRuntimeConfig().GetEnvs(),
+			QueueID:    types.MustParseUUIDContainEmptyStr(req.GetRuntimeConfig().GetQueueId()),
+			Priority:   req.GetRuntimeConfig().GetPriority(),
+			ExpertMode: req.GetIsExpertMode(),
+		}
+	}
+
+	// 处理TrainCode字段
+	if req.GetTrainCodeConfig() != nil {
+		result.JobCode = api.TrainCodeConfig{
+			CodeAddress: req.GetTrainCodeConfig().GetCodeAddress(),
+			CodeSource:  req.GetTrainCodeConfig().GetCodeSource(),
+			LaunchCmd:   req.GetTrainCodeConfig().GetLaunchCmd(),
 		}
 	}
 
