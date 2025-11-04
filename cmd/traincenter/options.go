@@ -7,6 +7,7 @@ import (
 
 // Arguments defines the arguments for the Train Center application.
 type Arguments struct {
+	BindingHost  string `json:"bindingHost"`
 	ServicePort  int    `json:"servicePort"`
 	MonitorPort  int    `json:"monitorPort"`
 	GatewayPort  int    `json:"gatewayPort"`
@@ -28,6 +29,7 @@ type Arguments struct {
 // NewServerOptions creates a new Arguments with default values.
 func NewServerOptions() *Arguments {
 	return &Arguments{
+		BindingHost:  "",
 		ServicePort:  23111,
 		MonitorPort:  23112,
 		GatewayPort:  23113,
@@ -38,6 +40,7 @@ func NewServerOptions() *Arguments {
 
 // AddFlags adds the flags to the flag set.
 func (args *Arguments) AddFlags(flag *pflag.FlagSet) {
+	flag.StringVar(&args.BindingHost, "binding-host", "", "Bind servers to the specified IP.")
 	flag.IntVar(&args.ServicePort, "service-port", 23111, "The server's grpc serving port.")
 	flag.IntVar(&args.MonitorPort, "monitor-port", 23112, "A port for collect monitor metrics.")
 	flag.IntVar(&args.GatewayPort, "gateway-port", 23113, "The server's http serving port.")

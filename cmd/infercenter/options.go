@@ -6,6 +6,7 @@ import (
 
 // Arguments defines the command line arguments for infercenter
 type Arguments struct {
+	BindingHost  string `json:"bindingHost"`
 	ServicePort  int    `json:"servicePort"`
 	MonitorPort  int    `json:"monitorPort"`
 	GatewayPort  int    `json:"gatewayPort"`
@@ -32,6 +33,7 @@ type Arguments struct {
 // NewServerOptions creates a new Arguments instance with default values
 func NewServerOptions() *Arguments {
 	return &Arguments{
+		BindingHost:          "",
 		ServicePort:          22111,
 		MonitorPort:          22112,
 		GatewayPort:          22113,
@@ -44,6 +46,7 @@ func NewServerOptions() *Arguments {
 
 // AddFlags adds flags to the provided flag set
 func (args *Arguments) AddFlags(fs *pflag.FlagSet) {
+	fs.StringVar(&args.BindingHost, "binding-host", "", "Bind servers to the specified IP.")
 	fs.IntVar(&args.ServicePort, "service-port", 22111, "The server's grpc serving port.")
 	fs.IntVar(&args.MonitorPort, "monitor-port", 22112, "A port for collect monitor metrics.")
 	fs.IntVar(&args.GatewayPort, "gateway-port", 22113, "The server's http serving port.")

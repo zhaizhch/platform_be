@@ -168,6 +168,7 @@ func main() {
 
 	var opts server.Options
 	opts.Name = "infercenter"
+	opts.BindingHost = args.BindingHost
 	opts.ServicePort = args.ServicePort
 	opts.MonitorPort = args.MonitorPort
 	opts.GatewayPort = args.GatewayPort
@@ -235,6 +236,7 @@ func main() {
 	}
 
 	zap.S().With(
+		"binding-host", args.BindingHost,
 		"service-port", args.ServicePort,
 		"gateway-port", args.GatewayPort,
 		"monitor-port", args.MonitorPort,
