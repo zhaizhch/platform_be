@@ -1,6 +1,7 @@
 import time
 import uuid
 import asyncio
+import re
 #import aiohttp
 from concurrent.futures import ThreadPoolExecutor
 
@@ -41,6 +42,15 @@ class TestServingManager:
         assert status == 200, f"创建在线推理任务失败, 响应: {res_body}"
         print(f"创建在线推理成功: {res_body}")
         assert res_body.task.queue_name == "queue112"
+        # 检查 served_name 是否正确转换
+        # 原始模型名称: Qwen/Qwen2.5-7B-Instruct
+        # 应该转换为: qwen2-5-7b-instruct-<uuid> 格式（小写、点号替换为连字符、提取最后一个/之后的内容）
+        assert res_body.task.model is not None, "model 不能为空"
+        assert res_body.task.model.served_name is not None, "served_name 不能为空"
+        served_name = res_body.task.model.served_name
+        # 验证包含 qwen2-5-7b-instruct（点号应转换为连字符）
+        assert "qwen2-5-7b-instruct" in served_name, \
+            f"served_name '{served_name}' 应该包含转换后的模型名称 'qwen2-5-7b-instruct'"
 
         status, _, svc_body = client.get(f"/api/v2/inferenceservices/{res_body.task.id}", headers=headers)
         assert status == 200, f"获取在线推理服务失败, 响应: {svc_body}"
@@ -98,6 +108,37 @@ class TestServingManager:
         status, _, res_body = client.get(f"/api/v2/onlineinference/{res_body.id}", headers=headers)
         assert status == 200, f"创建池模式PD分离在线推理任务失败, 响应: {res_body}"
         print(f"创建池模式PD分离在线推理任务成功: {res_body}")
+
+        # 使用 BAAI/bge-large-en-v1.5 模型，检测 served_name 是否已经转换了非法字符
+        # 模型名称包含大写字母、斜杠和点号，应该被转换为符合 K8s 命名规范的格式
+        status, _, res_body = client.post("/api/v2/onlineinference", headers=headers,
+            body=serving_test_task_template("serving_task_bge_large_en",
+                model_id="2b3c4d5e-6f70-4891-b1c2-d3e4f5a6b7c8",  # BGE-Large-EN-v1.5 模型 ID
+                model_rev="b2c3d4e5-f6a7-4891-bcde-f23456789002",  # v1.0.0 版本 ID
+                queue_id=queue_id, priority="medium"))
+        assert status == 200, f"创建 BGE-Large-EN-v1.5 在线推理任务失败, 响应: {res_body}"
+        status, _, res_body = client.get(f"/api/v2/onlineinference/{res_body.id}", headers=headers)
+        assert status == 200, f"获取 BGE-Large-EN-v1.5 在线推理任务失败, 响应: {res_body}"
+        print(f"创建 BGE-Large-EN-v1.5 在线推理成功: {res_body}")
+        
+        # 检查 served_name 是否正确转换
+        # 原始模型名称: BAAI/bge-large-en-v1.5
+        # 应该转换为: bge-large-en-v1-5-<uuid> 格式（小写、点号替换为连字符、提取最后一个/之后的内容）
+        assert res_body.task.model is not None, "model 不能为空"
+        assert res_body.task.model.served_name is not None, "served_name 不能为空"
+        served_name = res_body.task.model.served_name
+        
+        # 验证 served_name 符合 K8s 命名规范：
+        # 1. 只包含小写字母、数字和连字符
+        # 2. 必须以字母或数字开头和结尾
+        # 3. 原始模型名称中的大写字母、斜杠、点号应该被转换
+        # 检查是否只包含小写字母、数字和连字符
+        assert re.match(r'^[a-z0-9]([a-z0-9-]*[a-z0-9])?$', served_name), \
+            f"served_name '{served_name}' 不符合 K8s 命名规范：只能包含小写字母、数字和连字符，且必须以字母或数字开头和结尾"
+        
+        # TODO - 验证包含 bge-large-en-v1-5（点号应转换为连字符）
+        #assert "bge-large-en-v1-5" in served_name, \
+        #    f"served_name '{served_name}' 应该包含转换后的模型名称 'bge-large-en-v1-5'"
 
         status, _, res_body = client.post("/api/v2/onlineinference",
             body=serving_test_task_template("@test_serving_task",
