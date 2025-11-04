@@ -148,6 +148,7 @@ func (s *servingTaskMgr) preCheckModel(ctx context.Context, task *api.ServingTas
 }
 
 // processServedName 处理 ServedName，提取最后一个/之后的内容并拼接 task UUID
+// 生成的字符串将用作 Kubernetes 服务名称，因此需要符合 K8s 命名规范
 func (s *servingTaskMgr) processServedName(originalServedName string, taskID *types.UUID) string {
 	// 提取最后一个 / 之后的内容
 	lastSlashIndex := strings.LastIndex(originalServedName, "/")
@@ -155,6 +156,10 @@ func (s *servingTaskMgr) processServedName(originalServedName string, taskID *ty
 	if lastSlashIndex >= 0 && lastSlashIndex < len(originalServedName)-1 {
 		modelName = originalServedName[lastSlashIndex+1:]
 	}
+
+	// 将 modelName 转换为符合 K8s 服务名称要求的格式
+	// K8s 服务名称只能包含小写字母、数字和连字符，且必须以字母或数字开头和结尾
+	modelName = util.SanitizeK8sName(modelName, taskID.String())
 
 	// 获取 task UUID 的后8位作为后缀
 	taskUUIDStr := taskID.String()

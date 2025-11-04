@@ -128,3 +128,46 @@ func ConvertStringToPyTorchJob(yamlStr string) (*kubeflowv1.PyTorchJob, error) {
 	}
 	return &job, nil
 }
+
+// SanitizeK8sName 将字符串转换为符合 Kubernetes 命名要求的格式
+// K8s 命名规则：
+// - 只能包含小写字母（a-z）、数字（0-9）和连字符（-）
+// - 必须以字母或数字开头和结尾
+// - 不能包含下划线、点号、大写字母等其他字符
+// name: 要转换的字符串
+// defaultValue: 当字符串为空或转换后为空时返回的默认值
+func SanitizeK8sName(name, defaultValue string) string {
+	if name == "" {
+		return defaultValue
+	}
+
+	// 转换为小写
+	name = strings.ToLower(name)
+
+	// 将不符合要求的字符替换为连字符
+	var builder strings.Builder
+	for _, r := range name {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			builder.WriteRune(r)
+		} else {
+			// 不符合要求的字符替换为连字符
+			builder.WriteRune('-')
+		}
+	}
+	name = builder.String()
+
+	// 合并连续的多个连字符为一个
+	for strings.Contains(name, "--") {
+		name = strings.ReplaceAll(name, "--", "-")
+	}
+
+	// 移除开头和结尾的连字符
+	name = strings.Trim(name, "-")
+
+	// 如果结果为空（所有字符都是非法字符），使用默认值
+	if name == "" {
+		name = defaultValue
+	}
+
+	return name
+}
