@@ -49,7 +49,7 @@ func (j *JobManagerService) GetPodLog(ctx context.Context, req *pb.GetPodLogRequ
 	}
 
 	if err != nil {
-		zap.S().Errorf("GetPodLog %s failed: %w", req.Name, err)
+		zap.S().Errorf("GetPodLog %s failed: %v", req.Name, err)
 		return nil, errors.NewRPCErrorf(codes.GetPodLogFailed, "GetPodLog %s failed: %v", req.Name, err)
 	}
 
@@ -83,7 +83,7 @@ func (j *JobManagerService) DeleteJob(ctx context.Context, req *internalpb.Delet
 			)
 		}
 		zap.S().
-			Errorf("DeleteJob <forced: %v> %s failed: %w", req.Forced, job, err)
+			Errorf("DeleteJob <forced: %v> %s failed: %v", req.Forced, job, err)
 		return nil, errors.NewRPCErrorf(
 			codes.ScaleJobFailed,
 			"ScaleJob <forced: %v> %s failed: %v",
@@ -117,7 +117,7 @@ func (j *JobManagerService) StopJob(ctx context.Context, req *internalpb.StopJob
 				job.Status.LatestOp.Spec.Type,
 			)
 		}
-		zap.S().Errorf("StopJob %s> failed: %w", job, err)
+		zap.S().Errorf("StopJob %s> failed: %v", job, err)
 		return nil, errors.NewRPCErrorf(codes.ScaleJobFailed, "ScaleJob %s failed: %v", job, err)
 	}
 
@@ -163,7 +163,7 @@ func (j *JobManagerService) ScaleJob(ctx context.Context, req *pb.ScaleJobReques
 			)
 		}
 		zap.S().
-			Errorf("ScaleJob %s> failed: %w", job, err)
+			Errorf("ScaleJob %s> failed: %v", job, err)
 		return nil, errors.NewRPCErrorf(codes.ScaleJobFailed, "ScaleJob %s failed: %v", job, err)
 	}
 

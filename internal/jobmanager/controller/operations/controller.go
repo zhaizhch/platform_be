@@ -2,10 +2,6 @@
 package operations
 
 import (
-	"hash"
-	"hash/fnv"
-	"time"
-
 	"gitlab.bjuci.io/platform-be/internal/common/client"
 	"gitlab.bjuci.io/platform-be/internal/common/components"
 	"gitlab.bjuci.io/platform-be/internal/common/controller/framework"
@@ -15,8 +11,6 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/domain"
 
 	"go.uber.org/zap"
-	"k8s.io/apimachinery/pkg/util/wait"
-	"k8s.io/client-go/util/workqueue"
 )
 
 type (
@@ -26,9 +20,7 @@ type (
 		resourceClient client.ResourceClientOperation
 		components     components.PlatformComponents
 
-		workerNum uint64
-		// queue that need to sync up
-		queueList []workqueue.TypedRateLimitingInterface[*domain.JobOperation]
+		workQueueManager *controller.WorkQueueManager[*domain.JobOperation]
 
 		typedOpHandlers map[domain.OperationType]OpHandlerInterface
 	}
@@ -54,12 +46,13 @@ func (rc *opController) Name() string {
 	return "job-operation-controller"
 }
 
-// HandleJobOperation 异步处理任务操作
-func HandleJobOperation(op *domain.JobOperation) {
-	queue := globalOpController.getWorkerQueue(op.Metadata.JobID.String())
-	if queue != nil {
-		queue.Add(op)
+// Handle 异步处理任务操作
+func Handle(op *domain.JobOperation) {
+	if !globalOpController.needStart {
+		zap.S().Infof("opController not started, ignore handling %s", op)
+		return
 	}
+	globalOpController.workQueueManager.Handle(op)
 }
 
 // Initialize use to setup controller
@@ -68,10 +61,10 @@ func (rc *opController) Initialize(opt *framework.ControllerOption) error {
 	if !rc.needStart {
 		return nil
 	}
-	zap.S().Infof("%s initializing...", rc.Name())
-	rc.resourceClient = opt.ResourceClient
-	rc.components = opt.Components
 
+	zap.S().Infof("%s initializing...", rc.Name())
+
+	// dependencies
 	controller.InitInformerFactories(opt)
 	resource.InitRepo(opt.ResourceClient,
 		controller.GetInformerFactories().Kubeflow(),
@@ -79,15 +72,17 @@ func (rc *opController) Initialize(opt *framework.ControllerOption) error {
 		controller.GetInformerFactories().AIBrix(),
 		env.GetNamespace())
 
-	rc.workerNum = opt.WorkerNum
-	rc.queueList = make([]workqueue.TypedRateLimitingInterface[*domain.JobOperation], rc.workerNum)
-	var i uint64
-	for i = 0; i < rc.workerNum; i++ {
-		rc.queueList[i] = workqueue.NewTypedRateLimitingQueue(
-			workqueue.DefaultTypedControllerRateLimiter[*domain.JobOperation](),
-		)
-	}
+	rc.resourceClient = opt.ResourceClient
+	rc.components = opt.Components
+	rc.initHandlers()
+	rc.initWorkQueueManager(opt.WorkerNum)
 
+	zap.S().Infof("%s initialized", rc.Name())
+
+	return nil
+}
+
+func (rc *opController) initHandlers() {
 	commonOpHandler := commonOpHandler{mq: rc.components.GetMQ()}
 	rc.typedOpHandlers = map[domain.OperationType]OpHandlerInterface{
 		domain.OperationTypeStart: &startOpHandler{commonOpHandler},
@@ -108,10 +103,19 @@ func (rc *opController) Initialize(opt *framework.ControllerOption) error {
 			commonOpHandler: commonOpHandler,
 		},
 	}
+}
 
-	zap.S().Infof("%s initialized", rc.Name())
-
-	return nil
+func (rc *opController) initWorkQueueManager(workerNum uint64) {
+	rc.workQueueManager = controller.NewWorkQueueManager[*domain.JobOperation](
+		uint32(workerNum), //nolint:gosec // ignore this
+		func(op *domain.JobOperation) string {
+			return op.Metadata.JobID.String()
+		},
+		func(ctx *controller.WorkContext[*domain.JobOperation], op *domain.JobOperation) {
+			op.BindingQueue(ctx.Queue)
+			rc.typedOpHandlers[op.Spec.Type].Handle(op)
+		},
+	)
 }
 
 // Run start the controller
@@ -120,71 +124,13 @@ func (rc *opController) Run(stopCh <-chan struct{}) {
 		zap.S().Infof("No need to start %s", rc.Name())
 		return
 	}
+
 	zap.S().Infof("%s try running", rc.Name())
+
 	controller.WaitForCacheSync(stopCh)
 	zap.S().Infof("%s informers cache synced", rc.Name())
 
-	var i uint64
-	for i = 0; i < rc.workerNum; i++ {
-		go func(num uint64) {
-			wait.Until(
-				func() {
-					rc.worker(num)
-				},
-				time.Second,
-				stopCh)
-		}(i)
-	}
+	rc.workQueueManager.Run(stopCh)
 
 	zap.S().Infof("%s is running ...... ", rc.Name())
-}
-
-func (rc *opController) getWorkerQueue(key string) workqueue.TypedRateLimitingInterface[*domain.JobOperation] {
-	if rc.workerNum == 0 {
-		return nil
-	}
-	var hashVal hash.Hash64
-	var val uint64
-
-	hashVal = fnv.New64()
-	_, err := hashVal.Write([]byte(key))
-	if err != nil {
-		zap.S().Errorf("hashVal.Write %s failed: %w", key, err)
-	}
-
-	val = hashVal.Sum64()
-
-	queue := rc.queueList[val%rc.workerNum]
-
-	return queue
-}
-
-func (rc *opController) worker(i uint64) {
-	zap.S().Infof("%s worker %d start ...... ", rc.Name(), i)
-
-	for rc.processNextReq(i) {
-	}
-}
-
-func (rc *opController) processNextReq(index uint64) bool {
-	queue := rc.queueList[index]
-	op, shutdown := queue.Get()
-	if shutdown {
-		zap.S().Errorf("Fail to pop item from queue")
-		return false
-	}
-
-	if op == nil {
-		zap.S().Errorf("Fail to cast request, ignore it")
-		return true
-	}
-
-	defer queue.Done(op)
-
-	op.BindingQueue(queue)
-
-	rc.typedOpHandlers[op.Spec.Type].Handle(op)
-
-	queue.Forget(op)
-	return true
 }

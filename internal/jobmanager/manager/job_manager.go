@@ -129,7 +129,7 @@ func (j *JobManager) StopJob(ctx context.Context, job *domain.Job) error {
 	if !oldOp.Finished() {
 		oldOp.Status.Phase = domain.OperationPhaseObsolete
 	}
-	operations.HandleJobOperation(op)
+	operations.Handle(op)
 	jmutil.NotifyJobStateAsync(j.MQ, job)
 
 	return nil
@@ -165,7 +165,7 @@ func (j *JobManager) CreateJob(ctx context.Context, job *domain.Job) error {
 		return err
 	}
 	cache.SetJob(job)
-	operations.HandleJobOperation(job.Status.LatestOp)
+	operations.Handle(job.Status.LatestOp)
 	return nil
 }
 
@@ -206,7 +206,7 @@ func (j *JobManager) insertOperation(ctx context.Context, job *domain.Job, op *d
 	if !oldOp.Finished() {
 		oldOp.Status.Phase = domain.OperationPhaseObsolete
 	}
-	operations.HandleJobOperation(op)
+	operations.Handle(op)
 	return nil
 }
 
