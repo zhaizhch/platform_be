@@ -342,6 +342,9 @@ func CheckBatchGetDatasetsPermissions(
 
 			personalDatasets = append(personalDatasets, dataset)
 			// OwnerTypePlatform doesn't need permission checking
+		default:
+			// Handle unexpected owner types
+			return NewErrInternal(fmt.Errorf("unexpected dataset owner type: %v", dataset.OwnerType))
 		}
 	}
 

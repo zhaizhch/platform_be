@@ -15,15 +15,17 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/common/util"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/auth"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/job"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/qmclient"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/workerclient"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/repo"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/utils"
 	projectAPI "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
+	pbjob "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
 	qmpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
 	"gorm.io/gorm"
@@ -37,6 +39,7 @@ type datasetManager struct {
 	versionSourceRepo repo.DatasetVersionSourceRepoInterface
 	versionManager    DatasetVersionManager
 	quotaClient       qmpb.QuotaManagerServiceClient
+	jobManagerClient  pbjob.JobManagerServiceClient
 }
 
 // NewDatasetManager 创建数据集管理业务实例
@@ -44,6 +47,7 @@ func NewDatasetManager(
 	db *gorm.DB,
 	versionManager DatasetVersionManager,
 	quotaClient qmpb.QuotaManagerServiceClient,
+	jobManagerClient pbjob.JobManagerServiceClient,
 ) DatasetManager {
 	return &datasetManager{
 		db:                db,
@@ -52,6 +56,7 @@ func NewDatasetManager(
 		versionSourceRepo: repo.NewDatasetVersionSourceRepository(),
 		versionManager:    versionManager,
 		quotaClient:       quotaClient,
+		jobManagerClient:  jobManagerClient,
 	}
 }
 
@@ -535,6 +540,27 @@ func (dm *datasetManager) createSaveAsDatasetAndVersion(
 	})
 }
 
+// 	if err != nil {
+// 		dm.versionManager.CleanupDirectories(ctx, header, createDirResp.StoragePath, createDirResp.SoftLinkPath)
+// 		log.Errorf("Transaction failed: %v", err)
+// 		return nil, err
+// 	}
+
+// 	// Handle quota deduction
+// 	if err := dm.versionManager.HandleSaveAsQuota(ctx, header, requestVersion, dirSizeResp); err != nil {
+// 		dm.cleanupDBAndDirectories(ctx, header, requestVersion, datasetID, createDirResp.StoragePath, createDirResp.SoftLinkPath)
+// 		return nil, err
+// 	}
+
+// 	// Complete the save as process
+// 	if err := dm.versionManager.CompleteSaveAsProcess(ctx, requestVersion, requestVersion, createDirResp, dirSizeResp); err != nil {
+// 		return nil, err
+// 	}
+
+// 	log.Infof("Version record created successfully for SAVE_AS method: version_id=%s", versionID)
+// 	return &versionID, nil
+// }
+
 // cleanupVersionAndDirectories cleans up version record and directories when quota deduction fails
 func (dm *datasetManager) cleanupDBAndDirectories(
 	ctx context.Context,
@@ -909,13 +935,23 @@ func (dm *datasetManager) DeleteDataset(
 		return err
 	}
 
-	// TODO: wy force为false，调jm接口检查引用，有引用返回失败
-	// TODO: wy 检查不同importmethod的数据集版本状态，预处理任务为终态，saveas为终态，
-	// 否则目录下还有文件增加的可能，无法真正实现删除
+	if !force {
+		hasReference, err := dm.checkDatasetReference(ctx, header, datasetID)
+		if err != nil {
+			return NewErrInternal(fmt.Errorf("failed to check dataset reference: %w", err))
+		}
+		if hasReference {
+			return NewErrValidation("dataset_in_use", "dataset is referenced by jobs and cannot be deleted")
+		}
+	}
 
 	// Get all versions for this dataset
 	versions, total, err := dm.getDatasetVersions(ctx, datasetID)
 	if err != nil {
+		return err
+	}
+
+	if err := dm.checkDatasetVersionStatuses(ctx, versions); err != nil {
 		return err
 	}
 
@@ -993,6 +1029,27 @@ func (dm *datasetManager) getDatasetVersions(
 	}
 
 	return versions, int(total), nil
+}
+
+// checkDatasetVersionStatuses checks dataset version statuses
+func (dm *datasetManager) checkDatasetVersionStatuses(
+	ctx context.Context,
+	versions []*api.DatasetVersion,
+) error {
+	_ = ctx
+	// Check each version's status
+	for _, version := range versions {
+		// For SAVE_AS import method, check if they are in final state
+		if version.ImportMethod == types.DatasetImportMethodSaveAs {
+			// SAVE_AS tasks should be in final state
+			if !utils.IsSaveAsTaskInFinalState(version.Status) {
+				return NewErrValidation("version_status",
+					fmt.Sprintf("version %s SAVE_AS task is not in final state", version.ID.String()))
+			}
+		}
+	}
+
+	return nil
 }
 
 // categorizeVersionsByReferenceCount categorizes versions based on reference count to determine deletion strategy
@@ -1174,10 +1231,62 @@ func (dm *datasetManager) updateDatasetCountParams(
 	}
 
 	// Update the params with the new visible organizations and projects
+	// Update the params with the new visible organizations and projects
 	params.VisibleOrgs = updatedVisibleOrgs
 	params.VisibleProjects = updatedVisibleProjects
 
 	return params, nil
+}
+
+// checkDatasetReference checks if a dataset is referenced by any jobs using ListJobs
+func (dm *datasetManager) checkDatasetReference(
+	ctx context.Context,
+	header *pbcommon.Header,
+	datasetID types.UUID,
+) (bool, error) {
+	logger := trace.GetLogger(ctx)
+
+	// 构造请求头
+	requestHeader := &pbcommon.Header{
+		Token: header.Token,
+		Context: &pbcommon.Context{
+			InManagementMode: header.Context.GetInManagementMode(),
+		},
+		User: header.User,
+	}
+
+	// 构造分页参数，只需要检查是否存在引用
+	paging := &pbcommon.PagingRequest{
+		Page:     1,
+		PageSize: 1,
+	}
+
+	refResourceID := datasetID.String()
+
+	// 调用job包中的ListJobs函数
+	resp, err := job.ListJobs(
+		ctx,
+		requestHeader,
+		paging,
+		&refResourceID,
+		nil, // refResourceVersionID设为nil
+		dm.jobManagerClient,
+	)
+	if err != nil {
+		logger.Error("Failed to list jobs when checking dataset reference",
+			"error", err,
+			"dataset_id", datasetID.String(),
+		)
+		return false, err
+	}
+
+	// 如果返回的jobs数量大于0，说明有引用
+	hasReference := len(resp.Jobs) > 0
+	if hasReference {
+		logger.Infof("Dataset %s is referenced by %d jobs", datasetID.String(), len(resp.Jobs))
+	}
+
+	return hasReference, nil
 }
 
 // updateDatasetListParams updates the params with visible organizations and projects based on scope type
@@ -1900,228 +2009,4 @@ func (dm *datasetManager) ListBriefDatasetsWithVersions(
 	}
 
 	return &items, int64(total), nil
-}
-
-// BatchCheckDatasetPermissions checks permissions for multiple dataset versions in batch
-// It extracts dataset IDs from version IDs, retrieves the datasets, and checks permissions based on ownership type
-
-func (dm *datasetManager) BatchCheckDatasetPermissions(
-	ctx context.Context,
-	header *pbcommon.Header,
-	versionIDs []types.UUID,
-) error {
-	if len(versionIDs) == 0 {
-		return nil
-	}
-
-	// Get user ID from context
-	traceInfo, ok := trace.GetTraceInfo(ctx)
-	if !ok {
-		return NewErrInternal(fmt.Errorf("failed to get trace info from context"))
-	}
-	userID := traceInfo.User
-
-	// Batch get versions to extract dataset IDs
-	versions, err := dm.versionRepo.BatchGet(ctx, dm.db, versionIDs)
-	if err != nil {
-		return NewErrInternal(fmt.Errorf("failed to batch get versions: %w", err))
-	}
-
-	// Extract unique dataset IDs
-	datasetIDs, err := dm.extractDatasetIDs(versions)
-	if err != nil {
-		return err
-	}
-
-	// Get datasets
-	datasets, err := dm.getDatasets(ctx, datasetIDs)
-	if err != nil {
-		return err
-	}
-
-	// Group datasets by ownership type for batch permission checking
-	orgPermissions, projectPermissions, personalDatasets := dm.groupDatasetsByOwnership(datasets)
-
-	inManagementMode := header.GetContext().GetInManagementMode()
-
-	// Check organization permissions in batch
-	if err := dm.checkOrganizationPermissions(ctx, userID, orgPermissions, inManagementMode); err != nil {
-		return err
-	}
-
-	// Check project permissions in batch
-	if err := dm.checkProjectPermissions(ctx, userID, projectPermissions, inManagementMode); err != nil {
-		return err
-	}
-
-	// Check personal dataset permissions individually
-	return dm.checkPersonalDatasetPermissions(ctx, userID, personalDatasets, inManagementMode)
-}
-
-// extractDatasetIDs extracts unique dataset IDs from versions
-func (dm *datasetManager) extractDatasetIDs(versions []*api.DatasetVersionBasic) ([]types.UUID, error) {
-	datasetIDMap := make(map[types.UUID]bool)
-	for _, version := range versions {
-		// Convert string DatasetID to types.UUID
-		datasetID, err := types.ParseUUID(version.DatasetID)
-		if err != nil {
-			return nil, NewErrInternal(fmt.Errorf("failed to parse dataset ID %s: %w", version.DatasetID, err))
-		}
-		datasetIDMap[datasetID] = true
-	}
-
-	// Convert map to slice
-	datasetIDs := make([]types.UUID, 0, len(datasetIDMap))
-	for id := range datasetIDMap {
-		datasetIDs = append(datasetIDs, id)
-	}
-
-	return datasetIDs, nil
-}
-
-// getDatasets retrieves datasets by their IDs
-func (dm *datasetManager) getDatasets(ctx context.Context, datasetIDs []types.UUID) ([]*api.Dataset, error) {
-	// Get datasets individually since there's no batch get method in the repo
-	datasets := make([]*api.Dataset, 0, len(datasetIDs))
-	for _, datasetID := range datasetIDs {
-		dataset, err := dm.datasetRepo.GetByID(ctx, dm.db, datasetID)
-		if err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return nil, NewErrNotFound("dataset", datasetID.String())
-			}
-			return nil, NewErrInternal(fmt.Errorf("failed to get dataset %s: %w", datasetID.String(), err))
-		}
-		datasets = append(datasets, dataset)
-	}
-	return datasets, nil
-}
-
-// groupDatasetsByOwnership groups datasets by their ownership type
-func (dm *datasetManager) groupDatasetsByOwnership(datasets []*api.Dataset) (
-	[]internalapi.VerifyPermissionItem,
-	[]internalapi.VerifyPermissionItem,
-	[]*api.Dataset,
-) {
-	orgPermissions := make([]internalapi.VerifyPermissionItem, 0)
-	projectPermissions := make([]internalapi.VerifyPermissionItem, 0)
-	personalDatasets := make([]*api.Dataset, 0)
-
-	// Process each dataset based on its ownership type
-	for _, dataset := range datasets {
-		switch dataset.OwnerType {
-		case types.OwnerTypeOrganization:
-			// For organization shared datasets, check ViewSharedModel permission
-			orgPermissions = append(orgPermissions, internalapi.VerifyPermissionItem{
-				OrgUnit: projectAPI.OrgUnit{
-					Type: "organization",
-					ID:   dataset.OrganizationID,
-				},
-				PermissionIDs: []int64{
-					platformapi.PermissionIDMap[platformapi.PermissionViewSharedModel],
-				},
-			})
-		case types.OwnerTypeProject:
-			// For project shared datasets, check ViewSharedModel permission
-			projectPermissions = append(projectPermissions, internalapi.VerifyPermissionItem{
-				OrgUnit: projectAPI.OrgUnit{
-					Type: "project",
-					ID:   dataset.ProjectID,
-				},
-				PermissionIDs: []int64{
-					platformapi.PermissionIDMap[platformapi.PermissionViewSharedModel],
-				},
-			})
-		case types.OwnerTypeUser:
-			// For personal datasets, add to personal check list
-			personalDatasets = append(personalDatasets, dataset)
-			// OwnerTypePlatform doesn't need permission checking
-		}
-	}
-
-	return orgPermissions, projectPermissions, personalDatasets
-}
-
-// checkOrganizationPermissions checks permissions for organization-owned datasets
-func (dm *datasetManager) checkOrganizationPermissions(
-	ctx context.Context,
-	userID int64,
-	orgPermissions []internalapi.VerifyPermissionItem,
-	inManagementMode bool,
-) error {
-	_ = ctx
-	if len(orgPermissions) > 0 {
-		hasPermission, lackedItems, err := internalapi.VerifyPermissions(
-			dm.db,
-			userID,
-			orgPermissions,
-			inManagementMode,
-			false,
-		)
-		if err != nil {
-			return NewErrInternal(fmt.Errorf("failed to verify organization permissions: %w", err))
-		}
-		if !hasPermission {
-			// Return the first permission error
-			if len(lackedItems) > 0 {
-				_ = lackedItems[0] // Just to show we're accessing the first item
-				return platformapi.ErrPermissionDenied
-			}
-			return platformapi.ErrPermissionDenied
-		}
-	}
-	return nil
-}
-
-// checkProjectPermissions checks permissions for project-owned datasets
-func (dm *datasetManager) checkProjectPermissions(
-	ctx context.Context,
-	userID int64,
-	projectPermissions []internalapi.VerifyPermissionItem,
-	inManagementMode bool,
-) error {
-	_ = ctx
-	if len(projectPermissions) > 0 {
-		hasPermission, lackedItems, err := internalapi.VerifyPermissions(
-			dm.db,
-			userID,
-			projectPermissions,
-			inManagementMode,
-			false,
-		)
-		if err != nil {
-			return NewErrInternal(fmt.Errorf("failed to verify project permissions: %w", err))
-		}
-		if !hasPermission {
-			// Return the first permission error
-			if len(lackedItems) > 0 {
-				_ = lackedItems[0] // Just to show we're accessing the first item
-				return platformapi.ErrPermissionDenied
-			}
-			return platformapi.ErrPermissionDenied
-		}
-	}
-	return nil
-}
-
-// checkPersonalDatasetPermissions checks permissions for user-owned datasets
-func (dm *datasetManager) checkPersonalDatasetPermissions(
-	ctx context.Context,
-	userID int64,
-	personalDatasets []*api.Dataset,
-	inManagementMode bool,
-) error {
-	// Check personal dataset permissions individually
-	for _, dataset := range personalDatasets {
-		// First check if user is the owner
-		if dataset.OwnerID != userID {
-			return NewErrPermissionDenied("dataset", strconv.FormatInt(userID, 10))
-		}
-
-		// Then check ViewProjectMeta permission on the project
-		err := auth.CheckProjectViewPermission(ctx, dm.db, userID, dataset.ProjectID, inManagementMode, false)
-		if err != nil {
-			return err
-		}
-	}
-	return nil
 }

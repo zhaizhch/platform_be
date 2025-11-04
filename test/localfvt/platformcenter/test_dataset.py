@@ -330,6 +330,8 @@ class TestDatasetManager:
 
         quotamanager = ctx.grpc_server("QuotaManagerServer")
         quotamanager.start()
+        jobmanager = ctx.grpc_server("JobManagerServer")
+        jobmanager.start()
 
         client = platformcenter.client(endpoint="restful")
 

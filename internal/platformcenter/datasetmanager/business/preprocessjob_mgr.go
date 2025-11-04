@@ -14,8 +14,9 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/auth"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/pathutils"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/job"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/repo"
+	pathutils "gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/utils"
 	projectAPI "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbjm "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
@@ -67,9 +68,68 @@ func (pm *preprocessJobManager) CreatePreprocessJobWithVersion(
 
 	inputSizeBytes := pm.calculateInputSizeBytes(req, originalVersion)
 
-	// Build the K8s job object
+	// 3. 准备K8s作业参数
+	jobParams := pm.prepareK8sJobParams(ctx, req, originalDataset, originalVersion, inputSizeBytes)
+
+	// 4. 构建K8s作业对象
+	jobItem, buildErr := BuildPreprocessK8sJob(ctx, jobParams.K8sJobCtx)
+	if buildErr != nil {
+		logger.Errorf("Failed to build K8s job for preprocess job %s: %v", jobParams.PreprocessJobID, buildErr)
+		return nil, NewErrInternal(fmt.Errorf("failed to build K8s job: %w", buildErr))
+	}
+
+	// 5. 调用JobManager创建预处理作业
+	resp, err := job.CreatePreprocessJob(ctx, header, &jobParams.JobCtxForClient, jobItem, pm.jobClient)
+	if err != nil {
+		logger.Errorf("Failed to create preprocess job via JobManager: %v", err)
+		return nil, err
+	}
+
+	// 6. 在同一个事务中创建新版本和预处理任务
+	err = pm.createVersionAndJobInTransaction(jobParams.CreationContext, jobParams.NewVersionID)
+	if err != nil {
+		logger.Errorf("Failed to create preprocess job in transaction: %v", err)
+		return nil, err
+	}
+
+	// 7. 更新预处理任务状态为Pending
+	if err := pm.updateJobStatusToPending(ctx, jobParams.PreprocessJobID); err != nil {
+		logger.Errorf("Failed to update preprocess job status to pending: %v", err)
+		return nil, err
+	}
+
+	// 8. 返回响应
+	result := &JobCreationResult{
+		ID:        jobParams.PreprocessJobID,
+		VersionID: jobParams.NewVersionID,
+	}
+
+	logger.Infof("Successfully created preprocess job %s for new version %s, JobManager job ID: %s",
+		jobParams.PreprocessJobID, jobParams.NewVersionID, resp.GetId())
+	return result, nil
+}
+
+// K8sJobParams contains all parameters needed for K8s job creation
+type K8sJobParams struct {
+	K8sJobCtx       *PreprocessK8sJobCreationContext
+	JobCtxForClient job.PreprocessJobContext
+	CreationContext *PreprocessJobCreationContext
+	PreprocessJobID types.UUID
+	NewVersionID    types.UUID
+}
+
+// prepareK8sJobParams prepares all parameters needed for K8s job creation
+func (pm *preprocessJobManager) prepareK8sJobParams(
+	ctx context.Context,
+	req *PreprocessJobCreationRequest,
+	originalDataset *DatasetDetailResult,
+	originalVersion *api.DatasetVersion,
+	inputSizeBytes int64,
+) *K8sJobParams {
 	sourceID := types.NewUUID()
 	preprocessJobID := types.NewUUID()
+	newVersionID := types.NewUUID()
+
 	// 获取输入路径（预处理前版本的存储路径）
 	inputPath := originalVersion.StoragePath
 
@@ -85,8 +145,8 @@ func (pm *preprocessJobManager) CreatePreprocessJobWithVersion(
 		req.OriginalVersionID,
 	)
 
-	// Build the K8s job context and create the job
-	jobCtx := &PreprocessK8sJobCreationContext{
+	// Build the K8s job context
+	k8sJobCtx := &PreprocessK8sJobCreationContext{
 		Ctx:               ctx,
 		OrgID:             req.OrgID,
 		ProjID:            req.ProjID,
@@ -103,19 +163,23 @@ func (pm *preprocessJobManager) CreatePreprocessJobWithVersion(
 		OutputPath:        outputPath,
 		SoftLinkPath:      softLinkPath,
 	}
-	jobItem, buildErr := BuildPreprocessK8sJob(ctx, jobCtx)
-	if buildErr != nil {
-		logger := trace.GetLogger(ctx)
-		logger.Errorf("Failed to build K8s job for preprocess job %s: %v", preprocessJobID, buildErr)
-		return nil, NewErrInternal(fmt.Errorf("failed to build K8s job: %w", buildErr))
+
+	// Build the job context for client
+	jobCtxForClient := job.PreprocessJobContext{
+		OrgID:             req.OrgID,
+		ProjID:            req.ProjID,
+		UserID:            req.UserID,
+		OriginalDatasetID: req.OriginalDatasetID,
+		OriginalVersionID: req.OriginalVersionID,
+		ComputingQuota:    req.ComputingQuota,
+		QueueID:           req.QueueID,
+		PreprocessJobID:   preprocessJobID,
+		SizeBytes:         req.SizeBytes,
+		NewVersionID:      newVersionID,
 	}
-	_ = jobItem
 
-	// 生成新的版本ID
-	newVersionID := types.NewUUID()
-
-	// 4. 在同一个事务中创建新版本和预处理任务
-	ctxt := &PreprocessJobCreationContext{
+	// Build the creation context
+	creationContext := &PreprocessJobCreationContext{
 		Ctx:             ctx,
 		Req:             req,
 		OriginalDataset: originalDataset,
@@ -128,30 +192,13 @@ func (pm *preprocessJobManager) CreatePreprocessJobWithVersion(
 		SoftLinkPath:    softLinkPath,
 	}
 
-	err = pm.createVersionAndJobInTransaction(ctxt, newVersionID)
-	if err != nil {
-		logger.Errorf("Failed to create preprocess job in transaction: %v", err)
-		return nil, err
+	return &K8sJobParams{
+		K8sJobCtx:       k8sJobCtx,
+		JobCtxForClient: jobCtxForClient,
+		CreationContext: creationContext,
+		PreprocessJobID: preprocessJobID,
+		NewVersionID:    newVersionID,
 	}
-
-	// TODO: wy 实际实现中应该调用JM服务
-	logger.Infof("Fake calling JM for preprocess job %s", preprocessJobID)
-
-	// 5. 更新预处理任务状态为Pending
-	if err := pm.updateJobStatusToPending(ctx, preprocessJobID); err != nil {
-		logger.Errorf("Failed to update preprocess job status to pending: %v", err)
-		return nil, err
-	}
-
-	// 6. 返回响应
-	result := &JobCreationResult{
-		ID:        preprocessJobID,
-		VersionID: newVersionID,
-	}
-
-	logger.Infof("Successfully created preprocess job %s for new version %s",
-		preprocessJobID, newVersionID)
-	return result, nil
 }
 
 // getOriginalDatasetAndVersion 获取原始数据集和版本信息

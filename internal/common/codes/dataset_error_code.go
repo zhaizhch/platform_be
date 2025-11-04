@@ -109,4 +109,11 @@ var (
 		codes.InvalidArgument,
 		http.StatusUnprocessableEntity,
 	)
+
+	DatasetExternalServiceError = Factory.RegisterCode(
+		"080015",
+		"ExternalServiceError",
+		codes.Unknown,
+		http.StatusServiceUnavailable,
+	)
 )

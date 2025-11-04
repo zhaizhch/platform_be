@@ -91,11 +91,11 @@ func NewDatasetManagerService(
 	)
 	workerclient.InitializeProvider(fakeWorkerClient, workerEndpoint)
 
-	versionManager := business.NewVersionManager(comp.GetDB(), quotaClient, ticketClient)
+	versionManager := business.NewVersionManager(comp.GetDB(), quotaClient, ticketClient, jobClient)
 	preprocessJobManager := business.NewPreprocessJobManager(comp.GetDB(), jobClient)
 
 	svc := &DatasetManagerService{
-		datasetManager:       business.NewDatasetManager(comp.GetDB(), versionManager, quotaClient),
+		datasetManager:       business.NewDatasetManager(comp.GetDB(), versionManager, quotaClient, jobClient),
 		versionManager:       versionManager,
 		preprocessJobManager: preprocessJobManager,
 		db:                   db,

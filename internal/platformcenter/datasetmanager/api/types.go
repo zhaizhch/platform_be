@@ -144,3 +144,13 @@ type VersionWithDatasetInfo struct {
 	OwnerID        int64           `json:"owner_id"        gorm:"column:owner_id"`
 	OwnerType      types.OwnerType `json:"owner_type"      gorm:"column:owner_type"`
 }
+
+// ParsedRequestData contains the parsed data from the create request
+type ParsedRequestData struct {
+	UserID            int64
+	OrgID             types.UUID
+	ProjID            types.UUID
+	OriginalDatasetID types.UUID
+	OriginalVersionID types.UUID
+	QueueID           types.UUID
+}
