@@ -1,0 +1,1132 @@
+package adapter
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"testing"
+
+	commonapi "gitlab.bjuci.io/platform-be/internal/api"
+	"gitlab.bjuci.io/platform-be/internal/common/runtime"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
+	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/runtimemanager"
+
+	"github.com/stretchr/testify/assert"
+	k8score "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
+	"k8s.io/apimachinery/pkg/util/intstr"
+)
+
+// TestBuildService 测试 BuildService 函数
+func TestBuildService(t *testing.T) {
+	tests := []struct {
+		name      string
+		namespace string
+		nameParam string
+		modelName string
+		validate  func(t *testing.T, svc *k8score.Service)
+	}{
+		{
+			name:      "Success - Basic service",
+			namespace: "test-namespace",
+			nameParam: "test-service",
+			modelName: "test-model",
+			validate: func(t *testing.T, svc *k8score.Service) {
+				assert.NotNil(t, svc)
+				assert.Equal(t, "test-model", svc.Name)
+				assert.Equal(t, "test-namespace", svc.Namespace)
+				assert.Equal(t, "test-model", svc.Labels[types.ServedModelNameLabel])
+				assert.Equal(t, "true", svc.Labels[types.PrometheusDiscoveryLabel])
+				assert.Equal(t, k8score.ServiceTypeClusterIP, svc.Spec.Type)
+				assert.Len(t, svc.Spec.Ports, 2)
+
+				// 检查 serve 端口
+				servePort := svc.Spec.Ports[0]
+				assert.Equal(t, "serve", servePort.Name)
+				assert.Equal(t, int32(8000), servePort.Port)
+				assert.Equal(t, k8score.ProtocolTCP, servePort.Protocol)
+				assert.Equal(t, intstr.FromInt(8000), servePort.TargetPort)
+
+				// 检查 metrics 端口
+				metricsPort := svc.Spec.Ports[1]
+				assert.Equal(t, "metrics", metricsPort.Name)
+				assert.Equal(t, int32(8080), metricsPort.Port)
+				assert.Equal(t, k8score.ProtocolTCP, metricsPort.Protocol)
+				assert.Equal(t, intstr.FromInt(8080), metricsPort.TargetPort)
+
+				// 检查 selector
+				assert.Equal(t, "test-model", svc.Spec.Selector[types.ServedModelNameLabel])
+			},
+		},
+		{
+			name:      "Success - Different model name",
+			namespace: "prod",
+			nameParam: "my-service",
+			modelName: "my-model",
+			validate: func(t *testing.T, svc *k8score.Service) {
+				assert.NotNil(t, svc)
+				assert.Equal(t, "my-model", svc.Name)
+				assert.Equal(t, "prod", svc.Namespace)
+				assert.Equal(t, "my-model", svc.Labels[types.ServedModelNameLabel])
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := BuildService(tt.namespace, tt.nameParam, tt.modelName)
+			tt.validate(t, svc)
+		})
+	}
+}
+
+// TestBuildCommonParams 测试 buildCommonParams 函数
+func TestBuildCommonParams(t *testing.T) {
+	taskID := types.NewUUID()
+	projectID := types.NewUUID()
+	queueID := types.NewUUID()
+	modelName := "test-model"
+	creatorID := int64(12345)
+	epoch := int32(1)
+	runtimeName := "test-runtime"
+	runtimeImage := "test-image:latest"
+
+	tests := []struct {
+		name      string
+		ctx       *ServingContext
+		expectErr bool
+		validate  func(t *testing.T, params map[string]any)
+	}{
+		{
+			name:      "Error - nil task",
+			ctx:       &ServingContext{Task: nil},
+			expectErr: true,
+		},
+		{
+			name: "Success - Basic params",
+			ctx: &ServingContext{
+				Task: &api.ServingTaskPO{
+					ServingTaskInfo: api.ServingTaskInfo{
+						BaseModel: types.BaseModel{ID: taskID},
+						ProjectID: projectID,
+						CreatorID: creatorID,
+						ModelInfo: &api.ModelInfo{
+							ServedName: modelName,
+						},
+					},
+					Epoch: epoch,
+					Resources: &api.ServingResourceDemand{
+						QueueID: queueID,
+					},
+					ServingConfig: &api.ServingConfig{
+						RuntimeName: runtimeName,
+					},
+				},
+				RuntimeSpec: &runtimemanager.RuntimeSpec{
+					Image: runtimeImage,
+				},
+			},
+			expectErr: false,
+			validate: func(t *testing.T, params map[string]any) {
+				assert.Equal(t, modelName, params["model_id"])
+				assert.Equal(t, taskID.String(), params["serv_id"])
+				assert.Equal(t, projectID.String(), params["project_id"])
+				assert.Equal(t, "12345", params["user_id"])
+				assert.Equal(t, runtimeName, params["runtime_name"])
+				assert.Equal(t, runtimeImage, params["runtime_image"])
+				assert.Equal(t, "1", params["task_epoch"])
+				assert.Equal(t, queueID.String(), params["queue_id"])
+				assert.Contains(t, params["workload_name"].(string), "serving-")
+				assert.Contains(t, params["workload_name"].(string), taskID.String())
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			params, err := buildCommonParams(tt.ctx)
+			if tt.expectErr {
+				assert.Error(t, err)
+				assert.Nil(t, params)
+			} else {
+				assert.NoError(t, err)
+				assert.NotNil(t, params)
+				if tt.validate != nil {
+					tt.validate(t, params)
+				}
+			}
+		})
+	}
+}
+
+// TestWorkloadName 测试 workloadName 函数
+func TestWorkloadName(t *testing.T) {
+	taskID := types.NewUUID()
+	ctx := &ServingContext{
+		Task: &api.ServingTaskPO{
+			ServingTaskInfo: api.ServingTaskInfo{
+				BaseModel: types.BaseModel{ID: taskID},
+			},
+		},
+	}
+
+	name := workloadName(ctx)
+
+	assert.Contains(t, name, "serving-")
+	assert.Contains(t, name, taskID.String())
+	assert.Regexp(t, `serving-\d{14}-`, name)
+}
+
+// TestServedModelName 测试 servedModelName 函数
+func TestServedModelName(t *testing.T) {
+	tests := []struct {
+		name     string
+		task     *api.ServingTaskPO
+		expected string
+	}{
+		{
+			name: "Success - With served name",
+			task: &api.ServingTaskPO{
+				ServingTaskInfo: api.ServingTaskInfo{
+					ModelInfo: &api.ModelInfo{
+						ServedName: "my-model",
+					},
+				},
+			},
+			expected: "my-model",
+		},
+		{
+			name: "Success - Empty served name",
+			task: &api.ServingTaskPO{
+				ServingTaskInfo: api.ServingTaskInfo{
+					ModelInfo: &api.ModelInfo{
+						ServedName: "",
+					},
+				},
+			},
+			expected: "",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := servedModelName(tt.task)
+			assert.Equal(t, tt.expected, result)
+		})
+	}
+}
+
+// TestGenerateVLLMParams 测试 generateVLLMParams 函数
+func TestGenerateVLLMParams(t *testing.T) {
+	tests := []struct {
+		name     string
+		config   *api.ServingConfig
+		expected string
+		validate func(t *testing.T, result string)
+	}{
+		{
+			name: "Success - nil VllmParams",
+			config: &api.ServingConfig{
+				VllmParams: nil,
+			},
+			expected: "",
+		},
+		{
+			name: "Success - empty VllmParams",
+			config: &api.ServingConfig{
+				VllmParams: map[string]any{},
+			},
+			validate: func(t *testing.T, result string) {
+				decoded, err := base64.RawStdEncoding.DecodeString(result)
+				assert.NoError(t, err)
+				var params map[string]any
+				err = json.Unmarshal(decoded, &params)
+				assert.NoError(t, err)
+				assert.Empty(t, params)
+			},
+		},
+		{
+			name: "Success - with VllmParams",
+			config: &api.ServingConfig{
+				VllmParams: map[string]any{
+					"tensor_parallel_size": 2,
+					"max_model_len":        4096,
+					"trust_remote_code":    true,
+				},
+			},
+			validate: func(t *testing.T, result string) {
+				decoded, err := base64.RawStdEncoding.DecodeString(result)
+				assert.NoError(t, err)
+				var params map[string]any
+				err = json.Unmarshal(decoded, &params)
+				assert.NoError(t, err)
+				assert.Equal(t, float64(2), params["tensor_parallel_size"])
+				assert.Equal(t, float64(4096), params["max_model_len"])
+				assert.Equal(t, true, params["trust_remote_code"])
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result, err := generateVLLMParams(tt.config)
+			assert.NoError(t, err)
+			if tt.expected != "" {
+				assert.Equal(t, tt.expected, result)
+			}
+			if tt.validate != nil {
+				tt.validate(t, result)
+			}
+		})
+	}
+}
+
+// TestAddAcceleratorResources 测试 addAcceleratorResources 函数
+func TestAddAcceleratorResources(t *testing.T) {
+	tests := []struct {
+		name         string
+		container    *k8score.Container
+		rtRes        *commonapi.ComputingResourceSpec
+		resourceMeta *types.AcceleratorResourceMeta
+		validate     func(t *testing.T, c *k8score.Container)
+	}{
+		{
+			name: "Success - NVIDIA GPU",
+			container: &k8score.Container{
+				Resources: k8score.ResourceRequirements{
+					Requests: k8score.ResourceList{},
+					Limits:   k8score.ResourceList{},
+				},
+			},
+			rtRes: &commonapi.ComputingResourceSpec{
+				AcceleratorCount: 2,
+			},
+			resourceMeta: &types.AcceleratorResourceMeta{
+				AcceleratorVendor:       types.AccelVendorNvidia,
+				AcceleratorResourceName: types.AccelResourceNameNvidia,
+			},
+			validate: func(t *testing.T, c *k8score.Container) {
+				requests := c.Resources.Requests[k8score.ResourceName(types.AccelResourceNameNvidia)]
+				limits := c.Resources.Limits[k8score.ResourceName(types.AccelResourceNameNvidia)]
+				assert.Equal(t, resource.MustParse("2"), requests)
+				assert.Equal(t, resource.MustParse("2"), limits)
+			},
+		},
+		{
+			name: "Success - Iluvatar GPU without vGPU",
+			container: &k8score.Container{
+				Resources: k8score.ResourceRequirements{
+					Requests: k8score.ResourceList{},
+					Limits:   k8score.ResourceList{},
+				},
+			},
+			rtRes: &commonapi.ComputingResourceSpec{
+				AcceleratorCount: 1,
+			},
+			resourceMeta: &types.AcceleratorResourceMeta{
+				AcceleratorVendor:       types.AccelVendorIluvatar,
+				AcceleratorResourceName: types.AccelResourceNameIluvatarVCore,
+				DeviceMemUnitMiB:        0,
+			},
+			validate: func(t *testing.T, c *k8score.Container) {
+				requests := c.Resources.Requests[k8score.ResourceName(types.AccelResourceNameIluvatarVCore)]
+				limits := c.Resources.Limits[k8score.ResourceName(types.AccelResourceNameIluvatarVCore)]
+				assert.Equal(t, resource.MustParse("1"), requests)
+				assert.Equal(t, resource.MustParse("1"), limits)
+			},
+		},
+		{
+			name: "Success - Iluvatar GPU with vGPU",
+			container: &k8score.Container{
+				Resources: k8score.ResourceRequirements{
+					Requests: k8score.ResourceList{},
+					Limits:   k8score.ResourceList{},
+				},
+			},
+			rtRes: &commonapi.ComputingResourceSpec{
+				AcceleratorCount: 2,
+			},
+			resourceMeta: &types.AcceleratorResourceMeta{
+				AcceleratorVendor:       types.AccelVendorIluvatar,
+				AcceleratorResourceName: types.AccelResourceNameIluvatarVCore,
+				DeviceMemResourceName:   types.AccelResourceNameIluvatarVMem,
+				DeviceMemUnitMiB:        128,
+			},
+			validate: func(t *testing.T, c *k8score.Container) {
+				// 检查 vCore 资源 (2 * 100 = 200)
+				vCoreRequests := c.Resources.Requests[k8score.ResourceName(types.AccelResourceNameIluvatarVCore)]
+				vCoreLimits := c.Resources.Limits[k8score.ResourceName(types.AccelResourceNameIluvatarVCore)]
+				assert.Equal(t, resource.MustParse("200"), vCoreRequests)
+				assert.Equal(t, resource.MustParse("200"), vCoreLimits)
+
+				// 检查 vMem 资源 (2 * 128 = 256)
+				vMemRequests := c.Resources.Requests[k8score.ResourceName(types.AccelResourceNameIluvatarVMem)]
+				vMemLimits := c.Resources.Limits[k8score.ResourceName(types.AccelResourceNameIluvatarVMem)]
+				assert.Equal(t, resource.MustParse("256"), vMemRequests)
+				assert.Equal(t, resource.MustParse("256"), vMemLimits)
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			addAcceleratorResources(tt.container, tt.rtRes, tt.resourceMeta)
+			tt.validate(t, tt.container)
+		})
+	}
+}
+
+// TestCreateModelStorage 测试 createModelStorage 函数
+func TestCreateModelStorage(t *testing.T) {
+	tests := []struct {
+		name      string
+		task      *api.ServingTaskPO
+		expectErr bool
+		validate  func(t *testing.T, ms *runtime.ModelStorage)
+	}{
+		{
+			name: "Error - nil ModelInfo",
+			task: &api.ServingTaskPO{
+				ServingTaskInfo: api.ServingTaskInfo{
+					ModelInfo: nil,
+				},
+			},
+			expectErr: true,
+		},
+		{
+			name: "Error - nil Attributes",
+			task: &api.ServingTaskPO{
+				ServingTaskInfo: api.ServingTaskInfo{
+					ModelInfo: &api.ModelInfo{
+						Attributes: nil,
+					},
+				},
+			},
+			expectErr: true,
+		},
+		{
+			name: "Error - missing storage_path",
+			task: &api.ServingTaskPO{
+				ServingTaskInfo: api.ServingTaskInfo{
+					ModelInfo: &api.ModelInfo{
+						ServedName: "test-model",
+						Attributes: map[string]string{},
+					},
+				},
+			},
+			expectErr: true,
+		},
+		{
+			name: "Success - with PVC storage_path and mount_path",
+			task: &api.ServingTaskPO{
+				ServingTaskInfo: api.ServingTaskInfo{
+					ModelInfo: &api.ModelInfo{
+						ServedName: "test-model",
+						Attributes: map[string]string{
+							AttrStoragePath:    "pvc://my-pvc:models/test",
+							AttrModelMountPath: "/custom/mount",
+						},
+					},
+				},
+			},
+			expectErr: false,
+			validate: func(t *testing.T, ms *runtime.ModelStorage) {
+				assert.NotNil(t, ms)
+				// 验证 ModelStorage 的基本属性
+				vm := ms.GetVolumeMount()
+				assert.NotNil(t, vm)
+				assert.Equal(t, "/custom/mount", vm.MountPath)
+				assert.Equal(t, "pvc", ms.Protocol)
+				assert.Equal(t, "my-pvc", ms.PvcName)
+			},
+		},
+		{
+			name: "Success - with HostPath storage_path and mount_path",
+			task: &api.ServingTaskPO{
+				ServingTaskInfo: api.ServingTaskInfo{
+					ModelInfo: &api.ModelInfo{
+						ServedName: "test-model",
+						Attributes: map[string]string{
+							AttrStoragePath:    "hostpath:///data/models",
+							AttrModelMountPath: "/custom/mount",
+						},
+					},
+				},
+			},
+			expectErr: false,
+			validate: func(t *testing.T, ms *runtime.ModelStorage) {
+				assert.NotNil(t, ms)
+				vm := ms.GetVolumeMount()
+				assert.NotNil(t, vm)
+				assert.Equal(t, "/custom/mount", vm.MountPath)
+				assert.Equal(t, "hostpath", ms.Protocol)
+				assert.Equal(t, "/data/models", ms.HostPath)
+			},
+		},
+		{
+			name: "Success - with PVC storage_path only, use default mount_path",
+			task: &api.ServingTaskPO{
+				ServingTaskInfo: api.ServingTaskInfo{
+					ModelInfo: &api.ModelInfo{
+						ServedName: "test-model",
+						Attributes: map[string]string{
+							AttrStoragePath: "pvc://my-pvc:models/test",
+						},
+					},
+				},
+			},
+			expectErr: false,
+			validate: func(t *testing.T, ms *runtime.ModelStorage) {
+				assert.NotNil(t, ms)
+				vm := ms.GetVolumeMount()
+				assert.NotNil(t, vm)
+				assert.Equal(t, DefaultModelMountPath, vm.MountPath)
+			},
+		},
+		{
+			name: "Success - with HostPath storage_path only, use default mount_path",
+			task: &api.ServingTaskPO{
+				ServingTaskInfo: api.ServingTaskInfo{
+					ModelInfo: &api.ModelInfo{
+						ServedName: "test-model",
+						Attributes: map[string]string{
+							AttrStoragePath: "hostpath:///data/models",
+						},
+					},
+				},
+			},
+			expectErr: false,
+			validate: func(t *testing.T, ms *runtime.ModelStorage) {
+				assert.NotNil(t, ms)
+				vm := ms.GetVolumeMount()
+				assert.NotNil(t, vm)
+				assert.Equal(t, DefaultModelMountPath, vm.MountPath)
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ms, err := createModelStorage(tt.task)
+			if tt.expectErr {
+				assert.Error(t, err)
+				assert.Nil(t, ms)
+			} else {
+				assert.NoError(t, err)
+				assert.NotNil(t, ms)
+				if tt.validate != nil {
+					tt.validate(t, ms)
+				}
+			}
+		})
+	}
+}
+
+// TestAddModelStorage 测试 addModelStorage 函数
+func TestAddModelStorage(t *testing.T) {
+	storagePath := "pvc://my-pvc:models/test"
+	mountPath := "/workspace/model"
+	ms, err := runtime.NewModelStorage("test-model", storagePath, mountPath)
+	assert.NoError(t, err)
+
+	tests := []struct {
+		name      string
+		ctx       *ServingContext
+		container *k8score.Container
+		expectErr bool
+		validate  func(t *testing.T, c *k8score.Container)
+	}{
+		{
+			name: "Error - nil ModelStorage",
+			ctx: &ServingContext{
+				ModelStorage: nil,
+			},
+			container: &k8score.Container{},
+			expectErr: true,
+		},
+		{
+			name: "Success - add model storage",
+			ctx: &ServingContext{
+				ModelStorage: &ms,
+			},
+			container: &k8score.Container{
+				VolumeMounts: []k8score.VolumeMount{},
+			},
+			expectErr: false,
+			validate: func(t *testing.T, c *k8score.Container) {
+				assert.Len(t, c.VolumeMounts, 1)
+				assert.Equal(t, mountPath, c.VolumeMounts[0].MountPath)
+			},
+		},
+		{
+			name: "Success - add to existing volume mounts",
+			ctx: &ServingContext{
+				ModelStorage: &ms,
+			},
+			container: &k8score.Container{
+				VolumeMounts: []k8score.VolumeMount{
+					{
+						Name:      "existing",
+						MountPath: "/existing",
+					},
+				},
+			},
+			expectErr: false,
+			validate: func(t *testing.T, c *k8score.Container) {
+				assert.Len(t, c.VolumeMounts, 2)
+				assert.Equal(t, mountPath, c.VolumeMounts[1].MountPath)
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := addModelStorage(tt.ctx, tt.container)
+			if tt.expectErr {
+				assert.Error(t, err)
+			} else {
+				assert.NoError(t, err)
+				if tt.validate != nil {
+					tt.validate(t, tt.container)
+				}
+			}
+		})
+	}
+}
+
+// TestAddRuntimeEnv 测试 addRuntimeEnv 函数
+func TestAddRuntimeEnv(t *testing.T) {
+	taskID := types.NewUUID()
+
+	tests := []struct {
+		name      string
+		ctx       *ServingContext
+		container *k8score.Container
+		role      string
+		expectErr bool
+		validate  func(t *testing.T, c *k8score.Container)
+	}{
+		{
+			name: "Error - nil container",
+			ctx: &ServingContext{
+				Task: &api.ServingTaskPO{},
+			},
+			container: nil,
+			role:      "",
+			expectErr: true,
+		},
+		{
+			name: "Error - nil context",
+			ctx:  nil,
+			container: &k8score.Container{
+				Env: []k8score.EnvVar{},
+			},
+			role:      "",
+			expectErr: true,
+		},
+		{
+			name: "Success - basic env vars",
+			ctx: &ServingContext{
+				Task: &api.ServingTaskPO{
+					ServingTaskInfo: api.ServingTaskInfo{
+						BaseModel: types.BaseModel{ID: taskID},
+					},
+					Resources: &api.ServingResourceDemand{
+						Resource: &api.InstanceResourceDemand{
+							ResourcePerNode: &commonapi.ComputingResourceSpec{
+								AcceleratorCount: 0,
+							},
+						},
+					},
+					ServingConfig: &api.ServingConfig{
+						VllmParams: nil,
+					},
+				},
+				RuntimeSpec: nil,
+			},
+			container: &k8score.Container{
+				Env: []k8score.EnvVar{},
+			},
+			role:      "",
+			expectErr: false,
+			validate: func(t *testing.T, c *k8score.Container) {
+				assert.Len(t, c.Env, 1)
+				assert.Equal(t, RuntimeEnvNameInferBackend, c.Env[0].Name)
+				assert.Equal(t, "vllm", c.Env[0].Value)
+			},
+		},
+		{
+			name: "Success - with GPU and accelerator",
+			ctx: &ServingContext{
+				Task: &api.ServingTaskPO{
+					ServingTaskInfo: api.ServingTaskInfo{
+						BaseModel: types.BaseModel{ID: taskID},
+					},
+					Resources: &api.ServingResourceDemand{
+						Resource: &api.InstanceResourceDemand{
+							ResourcePerNode: &commonapi.ComputingResourceSpec{
+								AcceleratorCount: 2,
+							},
+						},
+					},
+					ServingConfig: &api.ServingConfig{
+						VllmParams: nil,
+					},
+				},
+				RuntimeSpec: nil,
+				ResourceMetaMap: &types.AcceleratorResourceMap{
+					"test-model": &types.AcceleratorResourceMeta{
+						AcceleratorVendor: types.AccelVendorNvidia,
+					},
+				},
+			},
+			container: &k8score.Container{
+				Env: []k8score.EnvVar{},
+			},
+			role:      "",
+			expectErr: false,
+			validate: func(t *testing.T, c *k8score.Container) {
+				envMap := make(map[string]string)
+				for _, env := range c.Env {
+					envMap[env.Name] = env.Value
+				}
+				assert.Equal(t, "vllm", envMap[RuntimeEnvNameInferBackend])
+				assert.Equal(t, "2", envMap[RuntimeEnvNameInferNunProcs])
+				assert.Equal(t, types.AccelVendorNvidia, envMap[RuntimeEnvNameInferAccellerator])
+			},
+		},
+		{
+			name: "Success - with vLLM params",
+			ctx: &ServingContext{
+				Task: &api.ServingTaskPO{
+					ServingTaskInfo: api.ServingTaskInfo{
+						BaseModel: types.BaseModel{ID: taskID},
+					},
+					Resources: &api.ServingResourceDemand{
+						Resource: &api.InstanceResourceDemand{
+							ResourcePerNode: &commonapi.ComputingResourceSpec{
+								AcceleratorCount: 0,
+							},
+						},
+					},
+					ServingConfig: &api.ServingConfig{
+						VllmParams: map[string]any{
+							"tensor_parallel_size": 2,
+						},
+					},
+				},
+				RuntimeSpec: nil,
+			},
+			container: &k8score.Container{
+				Env: []k8score.EnvVar{},
+			},
+			role:      "",
+			expectErr: false,
+			validate: func(t *testing.T, c *k8score.Container) {
+				envMap := make(map[string]string)
+				for _, env := range c.Env {
+					envMap[env.Name] = env.Value
+				}
+				assert.Equal(t, "vllm", envMap[RuntimeEnvNameInferBackend])
+				assert.NotEmpty(t, envMap[RuntimeEnvNameInferParams])
+				// 验证 base64 编码
+				decoded, err := base64.RawStdEncoding.DecodeString(envMap[RuntimeEnvNameInferParams])
+				assert.NoError(t, err)
+				var params map[string]any
+				err = json.Unmarshal(decoded, &params)
+				assert.NoError(t, err)
+				assert.Equal(t, float64(2), params["tensor_parallel_size"])
+			},
+		},
+		{
+			name: "Success - with conda config",
+			ctx: &ServingContext{
+				Task: &api.ServingTaskPO{
+					ServingTaskInfo: api.ServingTaskInfo{
+						BaseModel: types.BaseModel{ID: taskID},
+					},
+					Resources: &api.ServingResourceDemand{
+						Resource: &api.InstanceResourceDemand{
+							ResourcePerNode: &commonapi.ComputingResourceSpec{
+								AcceleratorCount: 0,
+							},
+						},
+					},
+					ServingConfig: &api.ServingConfig{
+						VllmParams: nil,
+					},
+				},
+				RuntimeSpec: &runtimemanager.RuntimeSpec{
+					CondaHome:    "/opt/conda",
+					CondaEnvname: "myenv",
+				},
+			},
+			container: &k8score.Container{
+				Env: []k8score.EnvVar{},
+			},
+			role:      "",
+			expectErr: false,
+			validate: func(t *testing.T, c *k8score.Container) {
+				envMap := make(map[string]string)
+				for _, env := range c.Env {
+					envMap[env.Name] = env.Value
+				}
+				assert.Equal(t, "vllm", envMap[RuntimeEnvNameInferBackend])
+				assert.Equal(t, "/opt/conda", envMap[RuntimeEnvNameCondaHome])
+				assert.Equal(t, "myenv", envMap[RuntimeEnvNameCondaEnvName])
+			},
+		},
+		{
+			name: "Success - with role prefill",
+			ctx: &ServingContext{
+				Task: &api.ServingTaskPO{
+					ServingTaskInfo: api.ServingTaskInfo{
+						BaseModel: types.BaseModel{ID: taskID},
+					},
+					Resources: &api.ServingResourceDemand{
+						Roleset: &api.PDInstanceResourceDemand{
+							Prefill: &api.InstanceResourceDemand{
+								ResourcePerNode: &commonapi.ComputingResourceSpec{
+									AcceleratorCount: 4,
+								},
+							},
+						},
+					},
+					ServingConfig: &api.ServingConfig{
+						VllmParams: nil,
+					},
+				},
+				RuntimeSpec: nil,
+			},
+			container: &k8score.Container{
+				Env: []k8score.EnvVar{},
+			},
+			role:      "prefill",
+			expectErr: false,
+			validate: func(t *testing.T, c *k8score.Container) {
+				envMap := make(map[string]string)
+				for _, env := range c.Env {
+					envMap[env.Name] = env.Value
+				}
+				assert.Equal(t, "vllm", envMap[RuntimeEnvNameInferBackend])
+				assert.Equal(t, "4", envMap[RuntimeEnvNameInferNunProcs])
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := addRuntimeEnv(tt.ctx, tt.container, tt.role)
+			if tt.expectErr {
+				assert.Error(t, err)
+			} else {
+				assert.NoError(t, err)
+				if tt.validate != nil {
+					tt.validate(t, tt.container)
+				}
+			}
+		})
+	}
+}
+
+// TestAddRuntimeResources 测试 addRuntimeResources 函数
+func TestAddRuntimeResources(t *testing.T) {
+	taskID := types.NewUUID()
+
+	tests := []struct {
+		name      string
+		ctx       *ServingContext
+		container *k8score.Container
+		role      string
+		expectErr bool
+		validate  func(t *testing.T, c *k8score.Container)
+	}{
+		{
+			name: "Error - nil container",
+			ctx: &ServingContext{
+				Task: &api.ServingTaskPO{},
+			},
+			container: nil,
+			role:      "",
+			expectErr: true,
+		},
+		{
+			name: "Error - nil context",
+			ctx:  nil,
+			container: &k8score.Container{
+				Resources: k8score.ResourceRequirements{},
+			},
+			role:      "",
+			expectErr: true,
+		},
+		{
+			name: "Error - nil ComputingResourceSpec",
+			ctx: &ServingContext{
+				Task: &api.ServingTaskPO{
+					Resources: &api.ServingResourceDemand{},
+				},
+			},
+			container: &k8score.Container{
+				Resources: k8score.ResourceRequirements{},
+			},
+			role:      "",
+			expectErr: true,
+		},
+		{
+			name: "Success - basic resources without GPU",
+			ctx: &ServingContext{
+				Task: &api.ServingTaskPO{
+					ServingTaskInfo: api.ServingTaskInfo{
+						BaseModel: types.BaseModel{ID: taskID},
+					},
+					Resources: &api.ServingResourceDemand{
+						Resource: &api.InstanceResourceDemand{
+							ResourcePerNode: &commonapi.ComputingResourceSpec{
+								CpuCores:         4,
+								HostMemMiB:       8192,
+								AcceleratorCount: 0,
+							},
+						},
+					},
+				},
+			},
+			container: &k8score.Container{
+				Resources: k8score.ResourceRequirements{},
+			},
+			role:      "",
+			expectErr: false,
+			validate: func(t *testing.T, c *k8score.Container) {
+				assert.Equal(t, resource.MustParse("4000m"), c.Resources.Requests[k8score.ResourceCPU])
+				assert.Equal(t, resource.MustParse("4000m"), c.Resources.Limits[k8score.ResourceCPU])
+				assert.Equal(t, resource.MustParse("8Gi"), c.Resources.Requests[k8score.ResourceMemory])
+				assert.Equal(t, resource.MustParse("8Gi"), c.Resources.Limits[k8score.ResourceMemory])
+			},
+		},
+		{
+			name: "Success - with GPU",
+			ctx: &ServingContext{
+				Task: &api.ServingTaskPO{
+					ServingTaskInfo: api.ServingTaskInfo{
+						BaseModel: types.BaseModel{ID: taskID},
+					},
+					Resources: &api.ServingResourceDemand{
+						Resource: &api.InstanceResourceDemand{
+							ResourcePerNode: &commonapi.ComputingResourceSpec{
+								CpuCores:         8,
+								HostMemMiB:       16384,
+								AcceleratorCount: 2,
+							},
+						},
+					},
+				},
+				ResourceMetaMap: &types.AcceleratorResourceMap{
+					"test-model": &types.AcceleratorResourceMeta{
+						AcceleratorVendor:       types.AccelVendorNvidia,
+						AcceleratorResourceName: types.AccelResourceNameNvidia,
+					},
+				},
+			},
+			container: &k8score.Container{
+				Resources: k8score.ResourceRequirements{
+					Requests: k8score.ResourceList{},
+					Limits:   k8score.ResourceList{},
+				},
+			},
+			role:      "",
+			expectErr: false,
+			validate: func(t *testing.T, c *k8score.Container) {
+				// 检查 CPU 和内存
+				assert.Equal(t, resource.MustParse("8000m"), c.Resources.Requests[k8score.ResourceCPU])
+				assert.Equal(t, resource.MustParse("16Gi"), c.Resources.Requests[k8score.ResourceMemory])
+
+				// 检查 GPU
+				gpuRequests := c.Resources.Requests[k8score.ResourceName(types.AccelResourceNameNvidia)]
+				gpuLimits := c.Resources.Limits[k8score.ResourceName(types.AccelResourceNameNvidia)]
+				assert.Equal(t, resource.MustParse("2"), gpuRequests)
+				assert.Equal(t, resource.MustParse("2"), gpuLimits)
+			},
+		},
+		{
+			name: "Error - GPU without ResourceMeta",
+			ctx: &ServingContext{
+				Task: &api.ServingTaskPO{
+					ServingTaskInfo: api.ServingTaskInfo{
+						BaseModel: types.BaseModel{ID: taskID},
+					},
+					Resources: &api.ServingResourceDemand{
+						Resource: &api.InstanceResourceDemand{
+							ResourcePerNode: &commonapi.ComputingResourceSpec{
+								CpuCores:         8,
+								HostMemMiB:       16384,
+								AcceleratorCount: 2,
+							},
+						},
+					},
+				},
+				ResourceMetaMap: nil,
+			},
+			container: &k8score.Container{
+				Resources: k8score.ResourceRequirements{
+					Requests: k8score.ResourceList{},
+					Limits:   k8score.ResourceList{},
+				},
+			},
+			role:      "",
+			expectErr: true,
+		},
+		{
+			name: "Success - with role decoder",
+			ctx: &ServingContext{
+				Task: &api.ServingTaskPO{
+					ServingTaskInfo: api.ServingTaskInfo{
+						BaseModel: types.BaseModel{ID: taskID},
+					},
+					Resources: &api.ServingResourceDemand{
+						Roleset: &api.PDInstanceResourceDemand{
+							Decoder: &api.InstanceResourceDemand{
+								ResourcePerNode: &commonapi.ComputingResourceSpec{
+									CpuCores:         2,
+									HostMemMiB:       4096,
+									AcceleratorCount: 1,
+								},
+							},
+						},
+					},
+				},
+				ResourceMetaMap: &types.AcceleratorResourceMap{
+					"test-model": &types.AcceleratorResourceMeta{
+						AcceleratorVendor:       types.AccelVendorNvidia,
+						AcceleratorResourceName: types.AccelResourceNameNvidia,
+					},
+				},
+			},
+			container: &k8score.Container{
+				Resources: k8score.ResourceRequirements{
+					Requests: k8score.ResourceList{},
+					Limits:   k8score.ResourceList{},
+				},
+			},
+			role:      "decoder",
+			expectErr: false,
+			validate: func(t *testing.T, c *k8score.Container) {
+				assert.Equal(t, resource.MustParse("2000m"), c.Resources.Requests[k8score.ResourceCPU])
+				assert.Equal(t, resource.MustParse("4Gi"), c.Resources.Requests[k8score.ResourceMemory])
+				gpuRequests := c.Resources.Requests[k8score.ResourceName(types.AccelResourceNameNvidia)]
+				assert.Equal(t, resource.MustParse("1"), gpuRequests)
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := addRuntimeResources(tt.ctx, tt.container, tt.role)
+			if tt.expectErr {
+				assert.Error(t, err)
+			} else {
+				assert.NoError(t, err)
+				if tt.validate != nil {
+					tt.validate(t, tt.container)
+				}
+			}
+		})
+	}
+}
+
+// TestPrintObjectJSON 测试 printObjectJSON 函数
+func TestPrintObjectJSON(t *testing.T) {
+	tests := []struct {
+		name        string
+		obj         interface{}
+		objectType  string
+		expectError bool
+	}{
+		{
+			name: "Success - simple object",
+			obj: map[string]any{
+				"key": "value",
+				"num": 123,
+			},
+			objectType:  "TestObject",
+			expectError: false,
+		},
+		{
+			name: "Success - complex object",
+			obj: map[string]any{
+				"nested": map[string]any{
+					"inner": "value",
+				},
+				"array": []int{1, 2, 3},
+			},
+			objectType:  "ComplexObject",
+			expectError: false,
+		},
+		{
+			name:        "Success - nil object",
+			obj:         nil,
+			objectType:  "NilObject",
+			expectError: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := printObjectJSON(tt.obj, tt.objectType)
+			if tt.expectError {
+				assert.Error(t, err)
+			} else {
+				// printObjectJSON 主要用于调试，即使出错也返回 nil
+				// 这里只验证函数不会 panic
+				assert.NoError(t, err)
+			}
+		})
+	}
+}
+
+// BenchmarkWorkloadName 基准测试 workloadName 函数
+func BenchmarkWorkloadName(b *testing.B) {
+	taskID := types.NewUUID()
+	ctx := &ServingContext{
+		Task: &api.ServingTaskPO{
+			ServingTaskInfo: api.ServingTaskInfo{
+				BaseModel: types.BaseModel{ID: taskID},
+			},
+		},
+	}
+
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		_ = workloadName(ctx)
+	}
+}
+
+// BenchmarkServedModelName 基准测试 servedModelName 函数
+func BenchmarkServedModelName(b *testing.B) {
+	task := &api.ServingTaskPO{
+		ServingTaskInfo: api.ServingTaskInfo{
+			ModelInfo: &api.ModelInfo{
+				ServedName: "test-model",
+			},
+		},
+	}
+
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		_ = servedModelName(task)
+	}
+}
+
+// BenchmarkGenerateVLLMParams 基准测试 generateVLLMParams 函数
+func BenchmarkGenerateVLLMParams(b *testing.B) {
+	config := &api.ServingConfig{
+		VllmParams: map[string]any{
+			"tensor_parallel_size": 2,
+			"max_model_len":        4096,
+			"trust_remote_code":    true,
+		},
+	}
+
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		_, _ = generateVLLMParams(config)
+	}
+}
