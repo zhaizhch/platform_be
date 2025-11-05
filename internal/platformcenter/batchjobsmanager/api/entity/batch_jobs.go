@@ -31,6 +31,7 @@ type BatchJobsEntity struct {
 	RuntimeConfig  BatchRuntimeConfig      `gorm:"column:runtime_config;type:json"`  // 运行时信息
 	ResourceConfig api.ResourceConfig      `gorm:"column:resource_config;type:json"` // 资源配置
 	ExtraConfig    datatypes.JSON          `gorm:"column:extra_config"`              // 其他配置
+	JobCode        api.TrainCodeConfig     `gorm:"column:job_code;type:json"`        // 训练脚本和命令
 	Status         int32                   `gorm:"column:status"`                    // 状态
 	RunResult      RunResult               `gorm:"column:run_result;type:json"`      // 运行结果
 	Version        int32                   `gorm:"column:version"`                   // 版本
@@ -50,6 +51,8 @@ type BatchRuntimeConfig struct {
 	QueueID types.UUID `json:"queue_id,omitempty"`
 	// 优先级
 	Priority string `json:"priority,omitempty"`
+	// 专家模式
+	ExpertMode bool `json:"expert_mode"`
 }
 
 // Value 实现 driver.Valuer 接口，用于将 BatchRuntimeConfig 序列化为 JSON 存储到数据库

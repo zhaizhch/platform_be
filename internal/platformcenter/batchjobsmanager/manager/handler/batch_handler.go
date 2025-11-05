@@ -506,6 +506,7 @@ func (h *BatchHandler) CreateBatchJob(
 	// 构建RunResultConfig
 	batchJobEntity.RunResult.Yaml, _ = util.ConvertToJSON(crd)
 
+	zap.S().Debugf("[batch-service] %s with job %+v created ", req.GetJobType(), batchJobEntity)
 	// 4.2 进行落盘入库
 	if err := h.batchManager.AddBatchJob(ctx, batchJobEntity); err != nil {
 		zap.S().Errorf("create train task failed: %v", err)

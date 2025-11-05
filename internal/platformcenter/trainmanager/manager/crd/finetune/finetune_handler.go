@@ -3,6 +3,7 @@ package finetune
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"math"
@@ -594,10 +595,10 @@ func buildDLJobParamsWithBase64(
 	// 检查req和req.HyperParameters是否为nil
 	if req == nil || req.HyperParameters == nil {
 		zap.S().Warn("[Kubeflow Template] req or req.HyperParameters is nil")
-	} else {
-		extractHyperParamsFromRequest(req.HyperParameters, hyperParams)
-	}
 
+		return "", errors.New("req or req.HyperParameters is nil")
+	}
+	extractHyperParamsFromRequest(req.HyperParameters, hyperParams)
 	// 合并ExtraParams
 	mergeExtraParams(req, hyperParams)
 

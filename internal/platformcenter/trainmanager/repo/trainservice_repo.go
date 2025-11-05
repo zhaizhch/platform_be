@@ -189,7 +189,7 @@ func isHyperParametersZero(hp *entity.HyperParameters) bool {
 }
 
 // isTrainCodeConfigZero 检查TrainCodeConfig是否为零值
-func isTrainCodeConfigZero(tcc entity.TrainCodeConfig) bool {
+func isTrainCodeConfigZero(tcc api.TrainCodeConfig) bool {
 	return tcc.CodeAddress == "" && tcc.LaunchCmd == "" && len(tcc.ExtraParams) == 0 && tcc.CodeSource == ""
 }
 
