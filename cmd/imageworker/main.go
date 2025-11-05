@@ -18,6 +18,7 @@ func parseOptions() (options server.Options, quotaManagerEndpoint string) {
 
 	flag.StringVar(&options.Name, "name", "ImageWorker", "The name of image worker.")
 
+	flag.StringVar(&options.BindingHost, "binding-host", "", "Bind servers to the specified IP.")
 	flag.IntVar(&options.ServicePort, "service-port", 8000, "The port for gRPC server.")
 	flag.IntVar(&options.MonitorPort, "monitor-port", 8001, "The port for monitoring metrics.")
 	flag.IntVar(&options.GatewayPort, "gateway-port", 8443, "The port for HTTP gateway server.")

@@ -23,6 +23,7 @@ func main() {
 
 	var opts server.Options
 	opts.Name = "platformcenter"
+	opts.BindingHost = args.BindingHost
 	opts.ServicePort = args.ServicePort
 	opts.MonitorPort = args.MonitorPort
 	opts.GatewayPort = args.GatewayPort
@@ -48,7 +49,9 @@ func main() {
 		platformServer.RegisterService(svc)
 	}
 
-	zap.S().With("service-port", args.ServicePort,
+	zap.S().With(
+		"binding-host", args.BindingHost,
+		"service-port", args.ServicePort,
 		"gateway-port", args.GatewayPort,
 		"monitor-port", args.MonitorPort,
 	).Info("start arguments")

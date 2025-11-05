@@ -24,6 +24,7 @@ import (
 type arguments struct {
 	Name string
 
+	BindingHost string
 	ServicePort int
 	MonitorPort int
 
@@ -50,6 +51,7 @@ type arguments struct {
 func parseArguments() (args arguments) {
 	flag.StringVar(&args.Name, "name", "JobManager", "Name of this server instance.")
 
+	flag.StringVar(&args.BindingHost, "binding-host", "", "Bind servers to the specified IP.")
 	flag.IntVar(&args.ServicePort, "service-port", 21111, "The server's grpc serving port.")
 	flag.IntVar(&args.MonitorPort, "monitor-port", 21112, "A port for collect monitor metrics.")
 
@@ -92,6 +94,7 @@ func main() {
 
 	var opts server.Options
 	opts.Name = args.Name
+	opts.BindingHost = args.BindingHost
 	opts.ServicePort = args.ServicePort
 	opts.MonitorPort = args.MonitorPort
 	opts.EnableComponentDB = true
@@ -134,6 +137,7 @@ func main() {
 	}
 
 	zap.S().With(
+		"binding-host", args.BindingHost,
 		"service-port", args.ServicePort,
 		"monitor-port", args.MonitorPort,
 	).Infof("Start Job Manager with arguments:%+v", args)

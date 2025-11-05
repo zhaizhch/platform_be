@@ -50,6 +50,7 @@ func main() {
 
 	var opts server.Options
 	opts.Name = "traincenter"
+	opts.BindingHost = args.BindingHost
 	opts.ServicePort = args.ServicePort
 	opts.MonitorPort = args.MonitorPort
 	opts.GatewayPort = args.GatewayPort
@@ -106,6 +107,7 @@ func main() {
 	trainCenter.RegisterService(batchService)
 
 	zap.S().With(
+		"binding-host", args.BindingHost,
 		"service-port", args.ServicePort,
 		"gateway-port", args.GatewayPort,
 		"monitor-port", args.MonitorPort,

@@ -63,7 +63,7 @@ func setupGRPC() internalpb.JobManagerServiceClient {
 	svc := service.NewJobManagerService(nil)
 	internalpb.RegisterJobManagerServiceServer(grpcServer, svc)
 	//nolint:noctx // test
-	listen, err := net.Listen("tcp", ":8090")
+	listen, err := net.Listen("tcp", "localhost:8090")
 	if err != nil {
 		panic(err)
 	}

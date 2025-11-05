@@ -18,6 +18,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/components"
 	"gitlab.bjuci.io/platform-be/internal/common/config"
 	"gitlab.bjuci.io/platform-be/internal/common/controller/framework"
+	"gitlab.bjuci.io/platform-be/internal/common/env"
 	"gitlab.bjuci.io/platform-be/internal/common/interceptor/accesslogging"
 	"gitlab.bjuci.io/platform-be/internal/common/interceptor/authn"
 	"gitlab.bjuci.io/platform-be/internal/common/interceptor/errorhandling"
@@ -75,6 +76,7 @@ type platformCommonServer struct {
 	enableComponentMQ    bool
 	configPath           string
 
+	bindingHost string
 	servicePort int
 	monitorPort int
 
@@ -160,6 +162,7 @@ type Options struct {
 	EnableComponentMQ    bool
 	ConfigPath           string
 
+	BindingHost string
 	ServicePort int
 	MonitorPort int
 
@@ -239,6 +242,7 @@ func NewPlatformServer(opts *Options) (PlatformServer, error) {
 		enableComponentMQ:    opts.EnableComponentMQ,
 		configPath:           opts.ConfigPath,
 
+		bindingHost: opts.BindingHost,
 		servicePort: opts.ServicePort,
 		monitorPort: opts.MonitorPort,
 
@@ -393,7 +397,7 @@ func (s *platformCommonServer) initializeMonitorServer() {
 	// Create a HTTP server for prometheus.
 	s.monitorServer = &http.Server{
 		Handler:           promhttp.HandlerFor(s.prometheusRegistry, promhttp.HandlerOpts{}),
-		Addr:              fmt.Sprintf("0.0.0.0:%d", s.monitorPort),
+		Addr:              fmt.Sprintf("%s:%d", autoHost(s.bindingHost), s.monitorPort),
 		ReadHeaderTimeout: 30 * time.Second,
 	}
 }
@@ -518,14 +522,14 @@ func (s *platformCommonServer) startGateway(_ context.Context) {
 	}
 
 	// http server for gateway
-	gatewayAddr := fmt.Sprintf(":%d", s.gatewayPort)
+	gatewayAddr := fmt.Sprintf("%s:%d", autoHost(s.bindingHost), s.gatewayPort)
 	s.gatewayServer = &http.Server{
 		Addr:              gatewayAddr,
 		Handler:           gwmux,
 		ReadHeaderTimeout: 30 * time.Second,
 	}
 
-	zap.S().Infof("Serving gRPC-Gateway on http://0.0.0.0:%d\n", s.gatewayPort)
+	zap.S().Infof("Serving gRPC-Gateway on %s\n", gatewayAddr)
 
 	s.group.Go(func() error {
 		err := s.gatewayServer.ListenAndServe()
@@ -537,16 +541,16 @@ func (s *platformCommonServer) startGateway(_ context.Context) {
 }
 
 func (s *platformCommonServer) Serve() {
-	listenAddr := fmt.Sprintf(":%d", s.servicePort)
+	listenAddr := fmt.Sprintf("%s:%d", autoHost(s.bindingHost), s.servicePort)
 	lc := &net.ListenConfig{}
 	listen, err := lc.Listen(context.Background(), "tcp", listenAddr)
 	if err != nil {
-		zap.S().Fatalf("failed to listen:%v", s.servicePort)
+		zap.S().Fatalf("failed to listen:%s", listenAddr)
 	}
 	defer func(listen net.Listener) {
 		err := listen.Close()
 		if err != nil {
-			zap.S().Errorf("failed to close listen:%v", s.servicePort)
+			zap.S().Errorf("failed to close listen:%s", listenAddr)
 		}
 	}(listen)
 
@@ -602,4 +606,15 @@ func (s *platformCommonServer) IsAllClientConnected() bool {
 	}
 
 	return true
+}
+
+// Defaults to 'localhost' in development and '0.0.0.0' otherwise if the given host is blank.
+func autoHost(host string) string {
+	if host == "" {
+		if env.GetEnv("APP_ENV") == "development" {
+			return "localhost"
+		}
+		return "0.0.0.0"
+	}
+	return host
 }

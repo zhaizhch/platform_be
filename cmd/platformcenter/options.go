@@ -5,6 +5,7 @@ import (
 )
 
 type Arguments struct {
+	BindingHost  string `json:"bindingHost"`
 	ServicePort  int    `json:"servicePort"`
 	MonitorPort  int    `json:"monitorPort"`
 	GatewayPort  int    `json:"gatewayPort"`
@@ -22,6 +23,7 @@ type Arguments struct {
 
 func NewServerOptions() *Arguments {
 	return &Arguments{
+		BindingHost: "",
 		ServicePort: 21111,
 		MonitorPort: 21112,
 		GatewayPort: 21113,
@@ -29,6 +31,7 @@ func NewServerOptions() *Arguments {
 }
 
 func (args *Arguments) AddFlags(flag *pflag.FlagSet) {
+	flag.StringVar(&args.BindingHost, "binding-host", "", "Bind servers to the specified IP.")
 	flag.IntVar(&args.ServicePort, "service-port", 21111, "The server's grpc serving port.")
 	flag.IntVar(&args.MonitorPort, "monitor-port", 21112, "A port for collect monitor metrics.")
 	flag.IntVar(&args.GatewayPort, "gateway-port", 21113, "The server's http serving port.")
