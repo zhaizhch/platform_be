@@ -75,8 +75,15 @@ class TestAuthManager:
         status, _, res_body = client.post("/api/v2/iam/auth/token/refresh", body=req_body, headers=apikey_auth_header)
         assert status == 200
 
-        # 删除apikey
+        # 测试api-key列表
         apikey_auth_header['Authorization']= f'APIKey {res_body.api_key}'
+        status, _, res_body2 = client.get("/api/v2/iam/api_key?paging.page=1&paging.page_size=10",
+                                         headers=apikey_auth_header)
+        assert status == 200
+        assert len(res_body2.items) ==3
+        print(res_body2)
+
+        # 删除apikey
         status, _, res_body = client.delete(f"/api/v2/iam/auth/{res_body.key_id}", headers=apikey_auth_header)
         assert status == 200
         # 删除apikey后，则认证失败，无法登陆

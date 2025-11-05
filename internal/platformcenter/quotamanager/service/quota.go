@@ -98,8 +98,7 @@ func (s *QuotaManagerService) ListPhysicalMachineModel(ctx context.Context,
 	request *pbcenter.ListPhysicalMachineModelRequest,
 ) (reply *pbcenter.ListPhysicalMachineModelResponse, err error) {
 	// 只有平台管理员拥有这个权限
-	if request.MachineModel == "" &&
-		!s.auth(request.GetHeader(), types.UUID{}, api.Platform, ViewAction) {
+	if !s.auth(request.GetHeader(), types.UUID{}, api.Platform, ViewAction) {
 		return nil, errors.NewRPCErrorf(codes.PermissionDenied,
 			"user has no permission to list physicalMachineModel")
 	}

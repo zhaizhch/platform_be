@@ -80,6 +80,41 @@ func (suite *APIKeySuite) TestAPIKey() {
 	_, err = suite.apiKeyService.SelectAPIKey(suite.DB(), apiKey.ID)
 	suite.NotNil(err)
 	suite.True(errors.Is(err, gorm.ErrRecordNotFound))
+
+	// 创建多个api key用于分页测试
+	apiKey2 := &iamapi.APIKey{
+		BaseModel: types.BaseModel{
+			ID: types.NewUUID(),
+		},
+		UserName:    "zhangsan",
+		UserID:      1001,
+		Description: "this is a test api key",
+		Key:         "api_key_value",
+		Iv:          "api_key_iv",
+		ExpireTime:  3,
+	}
+	apiKey3 := &iamapi.APIKey{
+		BaseModel: types.BaseModel{
+			ID: types.NewUUID(),
+		},
+		UserName:    "zhangsan",
+		UserID:      1001,
+		Description: "this is another test api key",
+		Key:         "api_key_value_2",
+		Iv:          "api_key_iv_2",
+		ExpireTime:  4,
+	}
+	err = suite.apiKeyService.InsertAPIKey(suite.DB(), apiKey2)
+	suite.Nil(err)
+	err = suite.apiKeyService.InsertAPIKey(suite.DB(), apiKey3)
+	suite.Nil(err)
+	total, apikeys, err := suite.apiKeyService.ListAPIKeys(suite.DB(), 1001, types.Paging{
+		Page:     1,
+		PageSize: 10,
+	})
+	suite.Nil(err)
+	suite.Equal(int64(2), total)
+	suite.Equal(2, len(apikeys))
 }
 
 func (suite *APIKeySuite) TestTaskAPIKey() {

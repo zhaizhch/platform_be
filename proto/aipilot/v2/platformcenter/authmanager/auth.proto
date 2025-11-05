@@ -47,6 +47,13 @@ service AuthService {
     };
   }
 
+  //ListAPIKey list APIKey
+  rpc ListAPIKey(ListAPIKeyRequest) returns (ListAPIKeyResponse) {
+    option (google.api.http) = {
+      get : "/api/v2/iam/api_key" //uri
+    };
+  }
+
   // CreateTaskAPIKey, internal rpc API, create task API key
   rpc CreateTaskAPIKey(CreateTaskAPIKeyRequest) returns (TaskAPIKeyResponse) {}
   // DeleteTaskAPIKey, internal rpc API, delete task API key

@@ -54,6 +54,32 @@ message DeleteAPIKeyRequest {
   string key_id = 11;
 }
 
+message ListAPIKeyRequest{
+  aipilot.v2.common.Header header= 1;
+
+  // paging info
+  aipilot.v2.common.PagingRequest paging = 2;
+}
+
+message ApiKeyInfo{
+  // API key id
+  string id = 1;
+  // description of the API key
+  string description = 2;
+  // create time in Epoch seconds
+  int64 created_time = 3;
+  // expired time in Epoch seconds
+  int64 expired_time = 4;
+  // validity period
+  string valid_period = 5;
+}
+
+message ListAPIKeyResponse{
+  aipilot.v2.common.PagingInfo paging = 1;
+  // list of API keys
+  repeated ApiKeyInfo items = 2;
+}
+
 message CreateTaskAPIKeyRequest{
   aipilot.v2.common.Header header= 1;
 

@@ -20,6 +20,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/dbmodel"
+	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/authmanager"
 
 	"go.uber.org/zap"
@@ -56,6 +57,7 @@ type APIKeyInterface interface {
 	ValidateAPIKey(ctx context.Context, key string) (KeyData, error)
 	GenerateAPIKey(ctx context.Context, userName string, userID int64, request *pb.GetTokenRequest) (KeyData, error)
 	RefreshAPIKey(ctx context.Context, keyRefreshData KeyRefreshData) (string, int64, error)
+	ListAPIKeys(ctx context.Context, userID int64, paging *pbcommon.PagingRequest) (int64, []*api.APIKey, error)
 	QueryAPIKeyWithID(ctx context.Context, keyID types.UUID) (KeyData, error)
 	DeleteAPIKey(ctx context.Context, keyID types.UUID) error
 	GenerateTaskAPIKey(ctx context.Context,
@@ -472,6 +474,7 @@ func (s *APIKeyService) GenerateAPIKey(ctx context.Context,
 		Iv:          iv,
 		ExpireTime:  expireTime,
 		Description: request.Description,
+		ValidPeriod: strconv.Itoa(validSeconds),
 	})
 	if err != nil {
 		return KeyData{}, errors.NewRPCErrorf(codes.FailOnDBOperations, "create api ket error: %v", err)
@@ -524,15 +527,35 @@ func (s *APIKeyService) RefreshAPIKey(ctx context.Context, keyRefreshData KeyRef
 		BaseModel: types.BaseModel{
 			ID: keyID,
 		},
-		Key:        keyEcrpPart,
-		Iv:         iv,
-		ExpireTime: expireTime,
+		Key:         keyEcrpPart,
+		Iv:          iv,
+		ExpireTime:  expireTime,
+		ValidPeriod: strconv.Itoa(validSeconds),
 	})
 	if err != nil {
 		return "", 0, errors.NewRPCErrorf(codes.FailOnDBOperations, "update api key error: %v", err)
 	}
 
 	return keyForUser, expireTime, nil
+}
+
+// ListAPIKeys service端列出用户所有APIKey的入口
+func (s *APIKeyService) ListAPIKeys(ctx context.Context,
+	userID int64,
+	paging *pbcommon.PagingRequest,
+) (int64, []*api.APIKey, error) {
+	total, apiKeys, err := s.apiKeyImpl.ListAPIKeys(s.db, userID, types.Paging{
+		Page:     paging.Page,
+		PageSize: paging.PageSize,
+		Sort:     paging.Sort,
+		Order:    paging.Order,
+	})
+	if err != nil {
+		logger := trace.GetLogger(ctx)
+		logger.Errorf("list api keys error: %v", err)
+		return 0, nil, errors.NewRPCErrorf(codes.FailOnDBOperations, "list api keys error: %v", err)
+	}
+	return total, apiKeys, nil
 }
 
 // QueryAPIKeyWithID service端根据提供的KeyID来查询APIKey的入口

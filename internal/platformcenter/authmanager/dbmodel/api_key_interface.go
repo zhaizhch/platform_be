@@ -12,6 +12,7 @@ type APIKeyInterface interface {
 	// apikey表相关操作接口
 	InsertAPIKey(*gorm.DB, *api.APIKey) error
 	SelectAPIKey(*gorm.DB, types.UUID) (*api.APIKey, error)
+	ListAPIKeys(*gorm.DB, int64, types.Paging) (int64, []*api.APIKey, error)
 	DeleteAPIKey(*gorm.DB, types.UUID) error
 	UpdAPIKey(*gorm.DB, types.UUID, *api.APIKey) error
 
