@@ -75,7 +75,7 @@ func (s *DatasetManagerService) UploadVersionFile(
 func (s *DatasetManagerService) AddVersion(
 	ctx context.Context,
 	request *pb.AddVersionRequest,
-) (*pbcommon.SuccessResponse, error) {
+) (*pb.AddVersionResponse, error) {
 	// Validate and extract header information
 	if err := types.ValidateHeader(request.Header, true, true, false, true); err != nil {
 		return nil, err
@@ -104,7 +104,7 @@ func (s *DatasetManagerService) AddVersion(
 	}
 
 	// Add version through business layer
-	id, err := s.versionManager.AddVersion(
+	versionID, ticketID, err := s.versionManager.AddVersion(
 		ctx,
 		request.Header,
 		types.MustParseUUID(request.DatasetId),
@@ -116,12 +116,20 @@ func (s *DatasetManagerService) AddVersion(
 		return nil, s.handleBusinessError(ctx, err)
 	}
 
-	logger.Infof("Version added successfully: version_id=%s", id)
+	logger.Infof("Version added successfully: version_id=%s", versionID)
 
 	// Return response
-	return &pbcommon.SuccessResponse{
-		Id: id.String(),
-	}, nil
+	response := &pb.AddVersionResponse{
+		Id: versionID.String(),
+	}
+
+	// If ticket ID exists, set it in the response
+	if ticketID != nil {
+		ticketIDStr := ticketID.String()
+		response.TicketId = &ticketIDStr
+	}
+
+	return response, nil
 }
 
 // GetVersion retrieves detailed information about a specific dataset version

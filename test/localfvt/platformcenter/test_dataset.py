@@ -68,7 +68,7 @@ class TestDatasetManager:
         dataset_id = res_body.id
         version_id = res_body.version_id
         print(f"创建数据集成功: {res_body}")
-
+        
 
         # 尝试创建同名数据集，应该失败
         status2, _, res_body2 = client.post("/api/v2/datasets",
@@ -224,6 +224,8 @@ class TestDatasetManager:
         # 验证添加版本成功
         assert status == 200
         new_version_id = res_body.id
+        ticket_id = res_body.ticket_id
+        assert ticket_id is not None
         assert new_version_id is not None
         print(f"使用MANUAL_UPLOAD方式添加版本成功: {res_body}")
 
@@ -418,7 +420,6 @@ class TestDatasetManager:
         # 验证更新不存在的数据集失败
         assert invalid_update_status == 404
         print(f"更新不存在的数据集失败（预期）: {invalid_update_res_body}")
-
 
          # 准备添加新版本的请求
         add_version_request = {
@@ -1085,3 +1086,105 @@ class TestDatasetManager:
         version_update_response = client.VersionUpdateStatus(version_update_request)
         assert type(version_update_response).__name__ == 'SuccessResponse', str(version_update_response)
         print(f"VersionUpdateStatus response: {version_update_response}")
+
+    @pytest.mark.smoke
+    def test_create_dataset_manual_upload_with_ticket(self, ctx, platform_auth_headers):
+        """测试使用 MANUAL_UPLOAD 方式创建数据集并验证返回 ticket_id"""
+        # 获取平台中心服务
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
+        quotamanager = ctx.grpc_server("QuotaManagerServer")
+        quotamanager.start()
+
+        client = platformcenter.client(endpoint="restful")
+
+        # 创建数据集请求 - 使用 MANUAL_UPLOAD 方式
+        create_dataset_request = {
+            "dataset": {
+                "name": "TestDatasetManualUpload",
+                "source_name": "test_source_manual",
+                "description": "This is a test dataset for MANUAL_UPLOAD",
+                "category": "LLM_FT",
+                "format": "ALPACA_FT",
+                "purpose": "TRAINING",
+                "tags": {
+                    "environment": "test",
+                    "project": "manual_upload_test"
+                }
+            },
+            "version": {
+                "name": "v1.0",
+                "description": "Initial version with MANUAL_UPLOAD",
+                "import_method": "MANUAL_UPLOAD",
+                "size": 2048000,
+                "comment": "Manual upload test comment"
+            }
+        }
+
+         # 准备请求头
+        auth_headers = platform_auth_headers["testuser-7"]
+        headers = {
+            **auth_headers,
+            "Content-Type": "application/json",
+            "Organization-ID": ORG_ID,
+            "Project-ID": PROJECT_ID,
+        }
+
+        # 禁止打印敏感信息
+        print_headers = {**headers, "Authorization": "Basic *********"}
+
+        # 打印格式化请求头
+        print("\nRequest Headers:")
+        print(json.dumps(print_headers, indent=4, ensure_ascii=False, sort_keys=True))
+
+        # 创建数据集
+        status, _, res_body = client.post("/api/v2/datasets", 
+                                        body=create_dataset_request, 
+                                        headers=headers)
+        
+        # 验证创建成功
+        assert status == 200
+        dataset_id = res_body.id
+        version_id = res_body.version_id
+        ticket_id = res_body.ticket_id
+        print(f"创建 MANUAL_UPLOAD 数据集成功: {res_body}")
+        
+        # 验证返回了 ticket_id 且不为空
+        assert ticket_id is not None, "ticket_id should not be None for MANUAL_UPLOAD import method"
+        assert ticket_id != "", "ticket_id should not be empty string for MANUAL_UPLOAD import method"
+        print(f"验证 ticket_id 成功: {ticket_id}")
+
+        # 验证数据集和版本信息
+        assert dataset_id is not None and dataset_id != ""
+        assert version_id is not None and version_id != ""
+        print(f"验证数据集和版本ID成功: dataset_id={dataset_id}, version_id={version_id}")
+
+        # 获取创建的数据集以验证信息
+        get_status, _, get_res_body = client.get(f"/api/v2/datasets/{dataset_id}", 
+                                               headers=headers)
+        
+        # 验证获取成功
+        assert get_status == 200
+        assert get_res_body.dataset_item.id == dataset_id
+        assert get_res_body.dataset_item.name == "TestDatasetManualUpload"
+        print(f"验证创建的数据集信息成功: {get_res_body}")
+
+        # 验证版本信息
+        get_version_status, _, get_version_res_body = client.get(f"/api/v2/datasets/{dataset_id}/versions/{version_id}", 
+                                                               headers=headers)
+        
+        # 验证版本获取成功
+        assert get_version_status == 200
+        assert get_version_res_body.version_item.id == version_id
+        assert get_version_res_body.version_item.name == "v1.0"
+        assert get_version_res_body.version_item.import_method == "MANUAL_UPLOAD"
+        print(f"验证版本信息成功: {get_version_res_body}")
+
+        # 验证工单是否存在
+        ticket_client = platformcenter.client(endpoint="restful")
+        ticket_status, _, ticket_res_body = ticket_client.get(f"/api/v2/tickets/{ticket_id}", headers=headers)
+        assert ticket_status == 200, f"Failed to get ticket with id {ticket_id}"
+        assert ticket_res_body.id == ticket_id, f"Ticket ID mismatch: expected {ticket_id}, got {ticket_res_body.id}"
+        assert ticket_res_body.status is not None, "Ticket status should not be None"
+        print(f"验证工单存在成功: ticket_id={ticket_id}, status={ticket_res_body.status}")

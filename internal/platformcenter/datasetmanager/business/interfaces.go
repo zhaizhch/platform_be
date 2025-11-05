@@ -13,8 +13,9 @@ import (
 
 // DatasetCreationResult 数据集创建结果
 type DatasetCreationResult struct {
-	DatasetID string `json:"dataset_id"`
-	VersionID string `json:"version_id"`
+	DatasetID types.UUID  `json:"dataset_id"`
+	VersionID types.UUID  `json:"version_id"`
+	TicketID  *types.UUID `json:"ticket_id"` // 字段可选，用指针
 }
 
 // DatasetManager 定义数据集管理的业务接口
@@ -104,7 +105,7 @@ type DatasetVersionManager interface {
 		datasetID types.UUID,
 		version *api.DatasetVersion,
 		comment string,
-	) (id *types.UUID, err error)
+	) (versionID *types.UUID, ticketID *types.UUID, err error)
 
 	// GetVersion 获取版本详情
 	GetVersion(
@@ -214,7 +215,7 @@ type DatasetVersionManager interface {
 		jobStatus types.State,
 	) error
 
-	// createDataDirectories creates data directory and soft link directory
+	// CreateDataDirectories creates data directory and soft link directory
 	CreateDataDirectories(
 		ctx context.Context,
 		header *pbcommon.Header,
@@ -243,7 +244,7 @@ type DatasetVersionManager interface {
 		version *api.DatasetVersion,
 		comment string,
 		createDirResp *workerclient.CreateDirectoryResult,
-	) error
+	) (*types.UUID, error)
 
 	HandleSaveAsQuota(
 		ctx context.Context,
@@ -252,7 +253,7 @@ type DatasetVersionManager interface {
 		dirSizeResp *workerclient.DirectorySizeResult,
 	) error
 
-	// completeSaveAsProcess completes the saveas process
+	// CompleteSaveAsProcess completes the save as process
 	CompleteSaveAsProcess(
 		ctx context.Context,
 		header *pbcommon.Header,

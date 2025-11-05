@@ -79,6 +79,13 @@ message CreateDatasetRequest {
 message CreateDatasetResponse {
   string id = 1; // 数据集ID
   string version_id = 2; // 版本ID
+  optional string ticket_id = 3; // 工单ID（可选，仅ManualUpload方式时返回）
+}
+
+// 添加版本响应
+message AddVersionResponse {
+  string id = 1; // 版本ID
+  optional string ticket_id = 2; // 工单ID（可选，仅ManualUpload方式时返回）
 }
 
 // 列出数据集请求

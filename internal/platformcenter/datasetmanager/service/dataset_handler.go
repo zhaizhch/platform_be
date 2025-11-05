@@ -74,10 +74,17 @@ func (s *DatasetManagerService) CreateDataset(
 	logger.Infof("Dataset created successfully: dataset_id=%s, version_id=%s",
 		result.DatasetID, result.VersionID)
 
-	return &pb.CreateDatasetResponse{
-		Id:        result.DatasetID,
-		VersionId: result.VersionID,
-	}, nil
+	pbResp := &pb.CreateDatasetResponse{
+		Id:        result.DatasetID.String(),
+		VersionId: result.VersionID.String(),
+	}
+	// 如果包含工单ID，设置工单ID字段
+	if result.TicketID != nil {
+		ticketIDStr := result.TicketID.String()
+		pbResp.TicketId = &ticketIDStr
+	}
+
+	return pbResp, nil
 }
 
 // ListDatasets lists datasets with optional filtering and paging
