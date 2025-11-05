@@ -22,6 +22,9 @@ type FakeExternalClient struct {
 	// 发布权限检查相关配置
 	CheckPublishAuthError error // CheckPublishAuth 返回的错误
 
+	// 平台权限检查相关配置
+	CheckPlatformAuthError error // CheckPlatformAuth 返回的错误
+
 	// 组织树获取相关配置
 	UserTreeOrgs  map[types.UUID]string // 用户模式下的组织映射
 	UserTreeProjs map[types.UUID]string // 用户模式下的项目映射
@@ -60,6 +63,7 @@ type FakeExternalClient struct {
 	// 调用追踪（用于验证调用是否正确）
 	CheckAuthCalls                  []CheckAuthCall                  // CheckAuth 的调用记录
 	CheckPublishAuthCalls           []CheckPublishAuthCall           // CheckPublishAuth 的调用记录
+	CheckPlatformAuthCalls          []CheckPlatformAuthCall          // CheckPlatformAuth 的调用记录
 	UserTreeCalls                   []UserTreeCall                   // GetOrgUnitUserTree 的调用记录
 	PreCheckQuotaCalls              []PreCheckQuotaCall              // PreCheckQuota 的调用记录
 	SubmitJobCalls                  []SubmitJobCall                  // SubmitJob 的调用记录
@@ -129,6 +133,12 @@ type CheckPublishAuthCall struct {
 	Header *common.Header
 	Action string
 	Params *api.ServingTaskPublishParams
+}
+
+// CheckPlatformAuthCall 调用记录结构体定义
+type CheckPlatformAuthCall struct {
+	Header *common.Header
+	Action string
 }
 
 // GetAcceleratorResourceMetaCall 调用记录结构体定义
@@ -202,6 +212,7 @@ func NewFakeExternalClient() *FakeExternalClient {
 		// 初始化调用记录切片
 		CheckAuthCalls:                  make([]CheckAuthCall, 0),
 		CheckPublishAuthCalls:           make([]CheckPublishAuthCall, 0),
+		CheckPlatformAuthCalls:          make([]CheckPlatformAuthCall, 0),
 		UserTreeCalls:                   make([]UserTreeCall, 0),
 		PreCheckQuotaCalls:              make([]PreCheckQuotaCall, 0),
 		SubmitJobCalls:                  make([]SubmitJobCall, 0),
@@ -257,6 +268,26 @@ func (f *FakeExternalClient) CheckPublishAuth(
 	// 返回配置的错误
 	if f.CheckPublishAuthError != nil {
 		return f.CheckPublishAuthError
+	}
+
+	return nil
+}
+
+// CheckPlatformAuth 检查用户平台权限（Fake 实现）
+func (f *FakeExternalClient) CheckPlatformAuth(
+	_ context.Context,
+	h *common.Header,
+	action string,
+) error {
+	// 记录调用
+	f.CheckPlatformAuthCalls = append(f.CheckPlatformAuthCalls, CheckPlatformAuthCall{
+		Header: h,
+		Action: action,
+	})
+
+	// 返回配置的错误
+	if f.CheckPlatformAuthError != nil {
+		return f.CheckPlatformAuthError
 	}
 
 	return nil
@@ -587,6 +618,7 @@ func (f *FakeExternalClient) Reset() {
 	f.CheckAuthError = nil
 	f.CheckAuthResult = true
 	f.CheckPublishAuthError = nil
+	f.CheckPlatformAuthError = nil
 	f.UserTreeError = nil
 	f.PreCheckQuotaError = nil
 	f.SubmitJobError = nil
@@ -601,6 +633,7 @@ func (f *FakeExternalClient) Reset() {
 	// 清空调用记录
 	f.CheckAuthCalls = f.CheckAuthCalls[:0]
 	f.CheckPublishAuthCalls = f.CheckPublishAuthCalls[:0]
+	f.CheckPlatformAuthCalls = f.CheckPlatformAuthCalls[:0]
 	f.UserTreeCalls = f.UserTreeCalls[:0]
 	f.PreCheckQuotaCalls = f.PreCheckQuotaCalls[:0]
 	f.SubmitJobCalls = f.SubmitJobCalls[:0]
@@ -627,6 +660,8 @@ func (f *FakeExternalClient) GetCallCount(method string) int {
 		return len(f.CheckAuthCalls)
 	case "CheckPublishAuth":
 		return len(f.CheckPublishAuthCalls)
+	case "CheckPlatformAuth":
+		return len(f.CheckPlatformAuthCalls)
 	case "GetOrgUnitUserTree":
 		return len(f.UserTreeCalls)
 	case "PreCheckQuota":

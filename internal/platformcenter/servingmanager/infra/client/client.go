@@ -215,6 +215,16 @@ func (c *realExternalClient) CheckPublishAuth(
 	return CheckPublishAuth(ctx, h, c.db, action, param)
 }
 
+// CheckPlatformAuth 检查用户平台权限
+func (c *realExternalClient) CheckPlatformAuth(
+	ctx context.Context,
+	h *common.Header,
+	action string,
+) error {
+	// 直接调用现有函数，使用client内部的db
+	return CheckPlatformAuth(ctx, h, c.db, action)
+}
+
 // GetOrgUnitUserTree 获取用户模式下的组织单元树
 func (c *realExternalClient) GetOrgUnitUserTree(
 	ctx context.Context,
