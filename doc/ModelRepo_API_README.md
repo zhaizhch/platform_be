@@ -282,6 +282,41 @@ enum OwnerType {
 
 ## API 接口设计
 
+### 分页参数说明
+
+所有支持分页的接口都使用统一的 `PagingRequest` 参数格式。由于 `PagingRequest` 是嵌套在请求消息中的字段，在 HTTP 查询参数中必须使用**点号分隔格式**：
+
+**参数格式**：
+- ✅ **正确**：`{字段名}.page`、`{字段名}.page_size`、`{字段名}.sort`、`{字段名}.order`
+- ❌ **错误**：`page`、`page_size`、`sort`、`order`（这些参数不会被正确解析）
+
+**字段名说明**：
+- 字段名前缀取决于 proto 定义中的字段名：
+  - 如果 proto 中字段名为 `paging`，则使用：`paging.page`、`paging.page_size`、`paging.sort`、`paging.order`
+  - 如果 proto 中字段名为 `page`，则使用：`page.page`、`page.page_size`、`page.sort`、`page.order`
+- **ModelRepo 服务**使用 `paging` 作为字段名，因此格式为：`paging.page`、`paging.page_size` 等
+- **其他服务**（如 ProjectManager、AuthManager）可能使用 `page` 作为字段名，因此格式为：`page.page`、`page.page_size` 等
+
+**参数说明**：
+- `{字段名}.page`：页码，从 1 开始（可选，默认 1）
+- `{字段名}.page_size`：每页大小（可选，默认 20；设置为 `-1` 表示返回全部数据，此时响应中 `page_size` 字段为 `-1`）
+- `{字段名}.sort`：排序字段，支持 `created_at`、`updated_at`（可选，默认 `created_at`）
+- `{字段名}.order`：排序顺序，支持 `ASC`、`DESC`（可选，默认 `DESC`）
+
+**响应格式**：
+- `paging.page`：当前页码
+- `paging.page_size`：每页大小（当 `page_size=-1` 返回全量时，此字段为 `-1`）
+- `paging.total`：总记录数
+
+**示例**：
+```bash
+# ModelRepo 服务（字段名为 paging）
+GET /api/v2/models?paging.page=1&paging.page_size=10&paging.sort=created_at&paging.order=DESC
+
+# ProjectManager 服务（字段名为 page）
+GET /api/v2/org-units/organizations?page.page=1&page.page_size=10
+```
+
 ### 模型管理接口
 
 #### 1. 查询模型列表
@@ -292,9 +327,21 @@ rpc ListModels(ListModelsRequest) returns (ListModelsResponse)
 **功能**：分页查询模型列表，支持多种过滤条件和排序
 
 **查询参数**：
-- 分页：支持完整的分页和排序参数
-- 过滤：名称模糊匹配、类型、状态、拥有者类型等
-- 选项：是否包含版本列表
+- **分页参数**（使用点号分隔格式）：
+  - `paging.page`：页码，从 1 开始（可选，默认 1）
+  - `paging.page_size`：每页大小（可选，默认 20；设置为 `-1` 表示返回全部数据，不指定分页参数时也返回全部数据）
+  - `paging.sort`：排序字段，支持 `created_at`、`updated_at`（可选，默认 `created_at`）
+  - `paging.order`：排序顺序，支持 `ASC`、`DESC`（可选，默认 `DESC`）
+  - **注意**：由于 `PagingRequest` 是嵌套消息，必须使用点号分隔格式（如 `paging.page_size`），不能使用扁平格式（如 `page_size`）
+- **过滤参数**：名称模糊匹配、类型、状态、拥有者类型等
+- **选项参数**：是否包含版本列表
+
+**示例**：
+```
+GET /api/v2/models?paging.page=1&paging.page_size=10&paging.sort=created_at&paging.order=DESC
+GET /api/v2/models?paging.page_size=-1  # 返回全部数据
+GET /api/v2/models  # 不指定分页参数时，返回全部数据
+```
 
 #### 2. 创建模型
 ```
@@ -367,7 +414,19 @@ rpc ListModelsInStatistics(ListModelsInStatisticsRequest) returns (ListModelsInS
 **查询参数（HTTP Query）**：
 - `scope`：统计范围，支持 `platform` / `organization` / `project`
 - `scope_id`：当 `scope` 为 `organization` 或 `project` 时必须为合法 UUID；当 `scope=platform` 时必须为空（未传或空字符串）
-- 分页：`page`、`page_size`，可选排序 `sort`、`order`
+- **分页参数**（使用点号分隔格式）：
+  - `paging.page`：页码，从 1 开始（可选，默认 1）
+  - `paging.page_size`：每页大小（可选，默认 20；设置为 `-1` 表示返回全部数据，不指定分页参数时也返回全部数据）
+  - `paging.sort`：排序字段，支持 `created_at`、`updated_at`（可选，默认 `created_at`）
+  - `paging.order`：排序顺序，支持 `ASC`、`DESC`（可选，默认 `DESC`）
+  - **注意**：由于 `PagingRequest` 是嵌套消息，必须使用点号分隔格式（如 `paging.page_size`），不能使用扁平格式（如 `page_size`）
+
+**示例**：
+```
+GET /api/v2/models/statistics/list?scope=platform&paging.page=1&paging.page_size=5&paging.sort=created_at&paging.order=DESC
+GET /api/v2/models/statistics/list?scope=organization&scope_id=xxx&paging.page_size=-1  # 返回全部数据
+GET /api/v2/models/statistics/list?scope=platform  # 不指定分页参数时，返回全部数据
+```
 
 **响应字段**：
 - `paging`：分页信息（page、page_size、total）

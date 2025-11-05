@@ -385,31 +385,65 @@ func validateRevisionNameUniqueness(
 // ============================================================================
 
 // processPagingParams 处理分页参数
+// 当 paging 为 nil 或 pageSize 为 -1 时，返回 pageSize=-1 表示返回全部数据
 // 复用common.types.NewPagingFromRequest逻辑，确保一致性
 func (b *modelBusiness) processPagingParams(
 	paging *common.PagingRequest,
 ) (pageNo, pageSize int32, sort, order string) {
-	// 复用通用的分页处理逻辑
-	pagingParams := types.NewPagingFromRequest(paging)
-
-	// sort 白名单验证：仅允许白名单字段，默认 created_at
-	var apiSort types.APISortKey
-	if pagingParams.Sort == "" {
-		apiSort = types.DefaultAPISortKey
-	} else {
-		validSorts := map[types.APISortKey]bool{
-			types.APISortKeyCreatedAt: true,
-			types.APISortKeyUpdatedAt: true,
-		}
-		candidate := types.APISortKey(pagingParams.Sort)
-		if !validSorts[candidate] {
-			apiSort = types.DefaultAPISortKey
-		} else {
-			apiSort = candidate
-		}
+	// 如果 paging 为 nil 或 pageSize 为 -1，表示返回全部数据
+	if paging == nil || paging.PageSize == -1 {
+		apiSort, defaultOrder := b.extractSortAndOrder(paging)
+		return 1, -1, string(apiSort), defaultOrder
 	}
 
+	// 复用通用的分页处理逻辑
+	pagingParams := types.NewPagingFromRequest(paging)
+	apiSort := b.validateSortKey(pagingParams.Sort)
+
 	return pagingParams.Page, pagingParams.PageSize, string(apiSort), pagingParams.Order
+}
+
+// extractSortAndOrder 从分页请求中提取排序字段和顺序
+// 如果 paging 为 nil 或字段为空，返回默认值
+func (b *modelBusiness) extractSortAndOrder(paging *common.PagingRequest) (types.APISortKey, string) {
+	apiSort := types.DefaultAPISortKey
+	defaultOrder := types.SortOrderDesc
+
+	if paging == nil {
+		return apiSort, defaultOrder
+	}
+
+	// 处理排序字段
+	if paging.Sort != "" {
+		apiSort = b.validateSortKey(paging.Sort)
+	}
+
+	// 处理排序顺序
+	if paging.Order != "" {
+		defaultOrder = paging.Order
+	}
+
+	return apiSort, defaultOrder
+}
+
+// validateSortKey 验证排序字段是否在白名单中
+// 如果不在白名单中或为空，返回默认排序字段
+func (b *modelBusiness) validateSortKey(sortKey string) types.APISortKey {
+	if sortKey == "" {
+		return types.DefaultAPISortKey
+	}
+
+	validSorts := map[types.APISortKey]bool{
+		types.APISortKeyCreatedAt: true,
+		types.APISortKeyUpdatedAt: true,
+	}
+
+	candidate := types.APISortKey(sortKey)
+	if !validSorts[candidate] {
+		return types.DefaultAPISortKey
+	}
+
+	return candidate
 }
 
 // calculateTotalFileSize 计算文件列表的总大小
