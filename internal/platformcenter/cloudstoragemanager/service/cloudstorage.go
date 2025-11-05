@@ -56,7 +56,7 @@ type CloudStorageManagerService struct {
 func NewService(comp components.PlatformComponents) (server.PlatformService, error) {
 	keybytes, err := base64.StdEncoding.DecodeString(env.GetEnvAipilotAEADKey())
 	if err != nil {
-		return nil, fmt.Errorf("invalid aes key, base64 decode key failed. error: %w", err)
+		zap.S().Errorf("invalid aes key, base64 decode key failed. error: %v", err)
 	}
 
 	minioConfig := comp.GetConfig().Minio

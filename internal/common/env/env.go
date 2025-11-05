@@ -68,7 +68,7 @@ func GetEnvRequired(key string) string {
 
 // GetEnvAipilotAEADKey 获取必需的环境变量`AIPILOT_AEAD_KEY`，如果不存在则panic
 func GetEnvAipilotAEADKey() string {
-	return GetEnvRequired("AIPILOT_AEAD_KEY")
+	return GetEnv("AIPILOT_AEAD_KEY")
 }
 
 // GetNamespace 获取必需的环境变量`POD_NAMESPACE`，如果不存在则使用默认值"ai"
