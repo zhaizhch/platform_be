@@ -22,6 +22,8 @@ type InternalService interface {
 	GetImage(id types.UUID) (*models.Image, []*models.ImageLabel, error)
 	// ListImages 列表查询镜像，支持过滤与分页
 	ListImages(filter *repositories.ImageFilter, offset, limit int) ([]*models.Image, int, error)
+	// AggregateImageStatistics 聚合镜像列表统计信息
+	AggregateImageStatistics(filter *repositories.ImageFilter) (*repositories.ImageStatistics, error)
 	// UpdateImageMetadata 更新镜像的描述与标签
 	UpdateImageMetadata(id types.UUID, description *string, labels []*models.ImageLabel) error
 	// DeleteImage 删除镜像，force 为 true 时跳过状态检查，返回异步操作 ID 或错误
@@ -329,6 +331,25 @@ func (s *internalService) ListImages(
 	offset, limit int,
 ) ([]*models.Image, int, error) {
 	return s.imageRepo.List(filter, offset, limit)
+}
+
+// AggregateImageStatistics 聚合镜像统计信息
+// 调用仓储层获取镜像列表的统计概览
+//
+// 参数:
+// - filter: 镜像过滤条件，控制统计范围
+//
+// 返回值:
+// - *repositories.ImageStatistics: 聚合后的镜像统计
+// - error: 聚合过程中出现的错误
+//
+// 处理流程:
+// 1. 直接复用仓储层的 AggregateStatistics
+// 2. 将统计结果返回给服务层使用
+func (s *internalService) AggregateImageStatistics(
+	filter *repositories.ImageFilter,
+) (*repositories.ImageStatistics, error) {
+	return s.imageRepo.AggregateStatistics(filter)
 }
 
 // UpdateImageMetadata 更新镜像元数据（描述、标签）

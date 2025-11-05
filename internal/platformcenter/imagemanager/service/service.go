@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	libErrors "errors"
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -637,13 +638,23 @@ func (h *Service) ListImages(
 
 	pbImages := h.buildProtoImages(images, orgUnitIDNameMap, userDisplayNameMap)
 
+	stats, statsErr := h.internalService.AggregateImageStatistics(filter)
+	if statsErr != nil {
+		logger.Errorf("failed to aggregate image statistics: %v", statsErr)
+		return nil, localerrors.NewRPCError(
+			codes.GetImageListFailed,
+			fmt.Sprintf("failed to aggregate image statistics: %v", statsErr),
+		)
+	}
+
 	return &proto.ListImagesResponse{
 		Paging: &pbcommon.PagingInfo{
 			PageSize: limit,
 			Page:     page,
 			Total:    int64(total),
 		},
-		Images: pbImages,
+		Images:     pbImages,
+		Statistics: h.buildListImagesStatistics(stats),
 	}, nil
 }
 
@@ -1890,6 +1901,54 @@ func (h *Service) buildProtoImages(
 	}
 
 	return pbImages
+}
+
+// buildListImagesStatistics 构建镜像列表统计响应
+// 将仓储层统计结果转换为 protobuf 表达
+//
+// 参数:
+// - stats: 仓储层返回的聚合统计结果
+//
+// 返回值:
+// - *proto.ListImagesStatistics: 用于接口返回的统计信息
+//
+// 处理流程:
+// 1. 初始化统计响应结构防止空指针
+// 2. 遍历 owner 类型统计并转换为字符串键
+// 3. 对标签键进行排序并填充标签统计数组
+func (h *Service) buildListImagesStatistics(
+	stats *repositories.ImageStatistics,
+) *proto.ListImagesStatistics {
+	pbStats := &proto.ListImagesStatistics{
+		OwnerTypes: map[string]int64{},
+		Labels:     []*proto.ListImagesLabelStatistic{},
+	}
+	if stats == nil {
+		return pbStats
+	}
+
+	for ownerType, count := range stats.OwnerTypeCounts {
+		ownerTypeStr := utils.ToProtoOwnerType(ownerType)
+		if ownerTypeStr == "" {
+			continue
+		}
+		pbStats.OwnerTypes[ownerTypeStr] = count
+	}
+
+	labelKeys := make([]string, 0, len(stats.LabelCounts))
+	for key := range stats.LabelCounts {
+		labelKeys = append(labelKeys, key)
+	}
+	sort.Strings(labelKeys)
+
+	for _, key := range labelKeys {
+		pbStats.Labels = append(pbStats.Labels, &proto.ListImagesLabelStatistic{
+			Key:   key,
+			Count: stats.LabelCounts[key],
+		})
+	}
+
+	return pbStats
 }
 
 // ensureMetadataUpdatePermission 校验镜像元数据更新权限

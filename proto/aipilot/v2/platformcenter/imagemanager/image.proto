@@ -410,6 +410,19 @@ message ListImagesRequest {
 message ListImagesResponse {
   aipilot.v2.common.PagingInfo paging = 1; // 分页信息（包含总数、页数等）
   repeated Img images = 2; // 镜像列表数据集
+  ListImagesStatistics statistics = 3; // 镜像统计信息（总量统计）
+}
+
+// ListImagesStatistics 表示镜像列表的总量统计信息
+message ListImagesStatistics {
+  map<string, int64> owner_types = 1; // 不同拥有者类型的镜像数量
+  repeated ListImagesLabelStatistic labels = 2; // 标签键对应的镜像数量
+}
+
+// ListImagesLabelStatistic 表示单个标签键关联的镜像数量
+message ListImagesLabelStatistic {
+  string key = 1; // 标签键
+  int64 count = 2; // 包含该标签键的镜像总数
 }
 
 // 更新镜像描述或者标签（Label）请求

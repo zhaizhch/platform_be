@@ -28,6 +28,8 @@ type ImageRepository interface {
 	GetByID(id types.UUID) (*models.Image, error)
 	// List 列出镜像，支持基本过滤与分页，返回列表、总数与错误
 	List(filter *ImageFilter, offset, limit int) ([]*models.Image, int, error)
+	// AggregateStatistics 聚合镜像统计信息
+	AggregateStatistics(filter *ImageFilter) (*ImageStatistics, error)
 	// ExistsByFQIN 检查指定 FQIN 的镜像是否存在（未被软删除）
 	ExistsByFQIN(fqin string) (bool, error)
 	// SetStatus 更新镜像状态（原 utils.SetImageStatus 的下沉实现）
@@ -57,6 +59,12 @@ type ImageFilter struct {
 	SortBy         SortField           // 排序字段
 	SortOrder      SortOrder           // 排序方向
 	AdminScope     *AdminScopeFilter   // 管理员模式的联合范围过滤
+}
+
+// ImageStatistics 描述镜像列表的聚合统计结果
+type ImageStatistics struct {
+	OwnerTypeCounts map[types.OwnerType]int64 // 不同所有者类型对应的镜像数量
+	LabelCounts     map[string]int64          // 标签键对应的镜像数量
 }
 
 // AdminScopeFilter 描述管理员模式下的联合过滤范围
@@ -357,26 +365,113 @@ func (r *imageRepository) List(
 	filter *ImageFilter,
 	offset, limit int,
 ) ([]*models.Image, int, error) {
-	db := r.db.Model(&models.Image{})
-
-	// 只查未软删除的镜像
-	db = db.Where("deleted_at IS NULL")
-
-	if filter == nil {
-		return r.listExecute(db, offset, limit)
+	db, empty := r.buildFilteredQuery(filter)
+	if empty {
+		return []*models.Image{}, 0, nil
+	}
+	if db == nil {
+		db = r.db.Model(&models.Image{}).Where("deleted_at IS NULL")
+	}
+	if filter != nil {
+		db = r.applyOrdering(db, filter)
 	}
 
+	return r.listExecute(db, offset, limit)
+}
+
+// buildFilteredQuery 根据过滤条件构建基础查询
+// 统一应用通用过滤条件供列表与统计复用
+//
+// 参数:
+// - filter: 镜像过滤条件，允许为 nil
+//
+// 返回值:
+// - *gorm.DB: 已附加过滤条件的查询对象
+// - bool: 为 true 时表示应返回空结果
+//
+// 处理流程:
+// 1. 构造未被软删除的基础查询
+// 2. 判断是否存在空结果或空过滤场景
+// 3. 依次应用标量、集合、管理员及标签过滤
+func (r *imageRepository) buildFilteredQuery(
+	filter *ImageFilter,
+) (*gorm.DB, bool) {
+	db := r.db.Model(&models.Image{}).Where("deleted_at IS NULL")
+	if filter == nil {
+		return db, false
+	}
 	if filter.EmptyResult {
-		return []*models.Image{}, 0, nil
+		return nil, true
 	}
 
 	db = r.applyScalarFilters(db, filter)
 	db = r.applySliceFilters(db, filter)
 	db = r.applyAdminScope(db, filter)
 	db = r.applyLabelFilters(db, filter)
-	db = r.applyOrdering(db, filter)
 
-	return r.listExecute(db, offset, limit)
+	return db, false
+}
+
+// AggregateStatistics 聚合镜像统计信息
+// 基于过滤条件统计拥有者类型与标签分布
+//
+// 参数:
+// - filter: 镜像过滤条件，控制统计范围
+//
+// 返回值:
+// - *ImageStatistics: 聚合后的统计结果
+// - error: 数据库查询失败时返回错误
+//
+// 处理流程:
+// 1. 复用 buildFilteredQuery 构建查询上下文
+// 2. 分别统计 owner_type 与标签键数量
+// 3. 将统计结果填充到 ImageStatistics 并返回
+func (r *imageRepository) AggregateStatistics(
+	filter *ImageFilter,
+) (*ImageStatistics, error) {
+	stats := &ImageStatistics{
+		OwnerTypeCounts: make(map[types.OwnerType]int64),
+		LabelCounts:     make(map[string]int64),
+	}
+
+	db, empty := r.buildFilteredQuery(filter)
+	if empty {
+		return stats, nil
+	}
+	if db == nil {
+		db = r.db.Model(&models.Image{}).Where("deleted_at IS NULL")
+	}
+
+	ownerDB := db.Session(&gorm.Session{})
+	var ownerRows []struct {
+		OwnerType types.OwnerType `gorm:"column:owner_type"`
+		Count     int64           `gorm:"column:count"`
+	}
+	if err := ownerDB.Select("owner_type, COUNT(*) AS count").
+		Group("owner_type").
+		Scan(&ownerRows).Error; err != nil {
+		return nil, err
+	}
+	for _, row := range ownerRows {
+		stats.OwnerTypeCounts[row.OwnerType] = row.Count
+	}
+
+	labelDB := db.Session(&gorm.Session{}).
+		Joins("JOIN image_labels ON image_labels.image_id = images.id").
+		Select("image_labels.key AS key, COUNT(DISTINCT images.id) AS count").
+		Group("image_labels.key")
+	var labelRows []struct {
+		Key   string `gorm:"column:key"`
+		Count int64  `gorm:"column:count"`
+	}
+	if err := labelDB.Scan(&labelRows).Error; err != nil {
+		return nil, err
+	}
+	for _, row := range labelRows {
+		stats.LabelCounts[row.Key] = row.Count
+	}
+
+	return stats, nil
 }
 
 // applyScalarFilters 应用单值过滤条件
