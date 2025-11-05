@@ -439,10 +439,10 @@ func (m *PMCManager) RemoveMembers(ctx context.Context, request *pbcenter.Manage
 				member.UserId, orgUnitType, orgUnitID, err)
 			if errors.Is(err, gorm.ErrRecordNotFound) || errors.Is(err, dbmodel.ErrOperationConstraintFailed) {
 				containUserErr = true
-			} else {
-				// put the member to list to do async deleting
-				m.orgUnitsDelHandler.AddOrgMemberDelItem(orgUnitType, orgUnitID, member.UserId, request.KeepStorage)
 			}
+		} else {
+			// put the member to list to do async deleting
+			m.orgUnitsDelHandler.AddOrgMemberDelItem(orgUnitType, orgUnitID, member.UserId, request.KeepStorage)
 		}
 	}
 	if len(failedUserIDs) > 0 {

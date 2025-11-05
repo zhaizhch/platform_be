@@ -252,10 +252,10 @@ func (m *PMCManager) RemoveQueueMembers(ctx context.Context, request *pbcenter.M
 			logger.Errorf("failed to remove user %d from queue %v: %s", member.UserId, queueID, err)
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				containUserErr = true
-			} else {
-				// put the member to list to do async deleting
-				m.orgUnitsDelHandler.AddOrgMemberDelItem(apicommon.Queue, queueID, member.UserId, false)
 			}
+		} else {
+			// put the member to list to do async deleting
+			m.orgUnitsDelHandler.AddOrgMemberDelItem(apicommon.Queue, queueID, member.UserId, false)
 		}
 	}
 	if len(failedUserIDs) > 0 {

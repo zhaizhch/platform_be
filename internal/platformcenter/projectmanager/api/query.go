@@ -67,3 +67,17 @@ type UserInOrgUnitQuery struct {
 	Parents     []types.UUID
 	OrgUnitID   types.UUID
 }
+
+// QueryMemberRelationParam the query params for member relation query
+type QueryMemberRelationParam struct {
+	Status              string
+	KeepStorageOnDelete bool
+	MemberDeleted       bool
+}
+
+// QueryOrgUnitsParam the query params for org-units query
+type QueryOrgUnitsParam struct {
+	Status              string
+	KeepStorageOnDelete bool
+	Deleted             bool
+}

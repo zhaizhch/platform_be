@@ -442,6 +442,7 @@ class TestProjectManager:
     def test_pm_delete_negative(self, ctx, platform_auth_headers):
         client,header_admin,header_guest = start_and_init(ctx,platform_auth_headers)
 
+        print(f"✅[1] 删除非空组织")
         # 删除组织
         organizationID="a1b2c3d4-e5f6-4890-abcd-ef1234567890"
         status, _, res_body = client.delete(f"/api/v2/org-units/organizations/{organizationID}", headers=header_admin)
@@ -473,6 +474,68 @@ class TestProjectManager:
         status, _, res_body = client.get(f"/api/v2/projects/{projectID}/queues/{queueID}/members?name=testuser-5", headers=header_admin)
         assert status == 200
         assert res_body.member_list[0].is_privileged_user == True
+
+    @pytest.mark.smoke
+    def test_pm_failover(self, ctx, platform_auth_headers):
+        client,header_admin,header_guest = start_and_init(ctx,platform_auth_headers)
+        print(f"✅[1] 验证failover")
+
+        # 删除项目
+        projectID="a1b2c3d4-e5f6-4789-b0c1-d2e3f4a5b6c7"
+        status, _, res_body = client.delete(f"/api/v2/org-units/projects/{projectID}", headers=header_admin)
+        assert status == 200
+        print("删除项目请求成功")
+
+        # 删除组织成员
+        organizationID="a1b2c3d4-e5f6-4890-abcd-ef1234567890"
+        remove_member_body = {
+           "operation": "remove",
+           "member_roles_list": [
+                {
+                   "user_id": 6
+                }
+           ]
+        }
+        status, _, res_body = client.post(f"/api/v2/org-units/organizations/{organizationID}/members", body=remove_member_body, headers=header_admin)
+        assert status == 200
+        print("删除组织成员请求成功")
+
+        # 触发failover
+        stop_servers(ctx, platform_auth_headers)
+        time.sleep(1)
+        client,header_admin,header_guest = start_and_init(ctx,platform_auth_headers)
+
+        # 验证重启后项目状态
+        status, _, res_body = client.get(f"/api/v2/org-units/projects?org_unit_id={projectID}", headers=header_admin)
+        assert status in [200, 404]
+        if status == 200:
+            start_time = time.time()
+            while time.time() - start_time < 60:
+                status, _, res_body = client.get(f"/api/v2/org-units/projects?org_unit_id={projectID}", headers=header_admin)
+                assert status in [200, 404]
+                if status == 200:
+                    #  如果还在deleting状态，等待后再次查询
+                    assert res_body.org_unit_list[0].status =="deleting"
+                    time.sleep(1)
+                else:
+                    print(f"项目已成功删除")
+                    break
+
+
+        # 验证重启后成员删除状态
+        status, _, res_body = client.get(f"/api/v2/org-units/organizations/{organizationID}/members?name=testuser-4", headers=header_admin)
+        assert status in [200, 404]
+        if status == 200:
+            start_time = time.time()
+            while time.time() - start_time < 60:
+                status, _, res_body = client.get(f"/api/v2/org-units/organizations/{organizationID}/members?name=testuser-4", headers=header_admin)
+                assert status == 200
+                if not hasattr(res_body, 'total'):
+                    print(f"成员已成功删除")
+                    break
+                else:
+                    time.sleep(1)
+
 
     @pytest.mark.smoke
     def test_pm_normal_user_angle(self, ctx, platform_auth_headers):
@@ -770,3 +833,16 @@ def start_and_init(ctx,platform_auth_headers):
         header_guest["In-Management-Mode"] = True
 
         return client,header_admin,header_guest
+
+def stop_servers(ctx,platform_auth_headers):
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.stop()
+
+        jm = ctx.grpc_server("JobManagerServer")
+        jm.stop()
+
+        pmc = ctx.grpc_server("QuotaManagerServer")
+        pmc.stop()
+
+        infercenter = ctx.grpc_server("InferCenter")
+        infercenter.stop()

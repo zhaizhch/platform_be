@@ -224,7 +224,7 @@ func (s *PlatformPMService) GetMembers(ctx context.Context, request *pb.GetMembe
 	for i, member := range memberInfoList {
 		memberRolesList[i] = BuildMemberRoleItem(orgUnitInfo[0], member)
 	}
-	if isProject {
+	if isProject && len(memberRolesList) > 0 {
 		err = s.getAndFillUsersQuota(ctx, request.Header, orgUnitID.String(), memberRolesList)
 		if err != nil {
 			errMsg := fmt.Sprintf("failed to query users' quota in project %v from quota manager: %s",
