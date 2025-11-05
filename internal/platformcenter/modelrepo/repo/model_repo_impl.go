@@ -576,7 +576,7 @@ func (r *modelRepoImpl) CountPrivateModelsInScope(
 	args := []interface{}{int32(types.OwnerTypeUser), userID}
 
 	var count int64
-	if err := query.Select("SUM("+privateCase+")", args...).Scan(&count).Error; err != nil {
+	if err := query.Select("COALESCE(SUM("+privateCase+"), 0)", args...).Scan(&count).Error; err != nil {
 		return 0, fmt.Errorf("failed to count private models: %w", err)
 	}
 	return count, nil
@@ -603,7 +603,7 @@ func (r *modelRepoImpl) CountSharedModelsInScope(
 	}
 
 	var count int64
-	if err := query.Select("SUM("+sharedCase+")", args...).Scan(&count).Error; err != nil {
+	if err := query.Select("COALESCE(SUM("+sharedCase+"), 0)", args...).Scan(&count).Error; err != nil {
 		return 0, fmt.Errorf("failed to count shared models: %w", err)
 	}
 	return count, nil
