@@ -135,6 +135,11 @@ func (f *DependencyFactory) CreateMappers() *Mappers {
 
 // CreateClients 创建客户端依赖
 func (f *DependencyFactory) CreateClients() (*Clients, error) {
+	// 验证数据库连接不为nil（双重保险，Validate()已经检查过，但这里再次检查以确保安全）
+	if f.config.DB == nil {
+		return nil, pkgerrors.NewRPCErrorf(codes.ConnectError, "database connection is nil")
+	}
+
 	// 创建必需的外部客户端
 	workerClient := clients.NewWorkerClient()
 	externalClient := clients.NewExternalClient(f.config.DB)
@@ -232,29 +237,38 @@ func NewModelRepoService(
 	quotaManagerEndpoint string,
 	servicePort int,
 ) (server.PlatformService, error) {
-	// 1. 构建配置
+	// 1. 获取数据库连接并立即检查
+	db := comp.GetDB()
+	if db == nil {
+		return nil, fmt.Errorf(
+			"database connection is required: PlatformComponents.GetDB() returned nil. " +
+				"Please ensure that EnableDB option is set to true when creating PlatformComponents",
+		)
+	}
+
+	// 2. 构建配置
 	config := &ModelRepoServiceConfig{
-		DB:                   comp.GetDB(),
+		DB:                   db,
 		QuotaManagerEndpoint: quotaManagerEndpoint,
 		ServicePort:          servicePort,
 		QuotaManagerConn:     nil, // 内部创建
 		TicketManagerConn:    nil, // 内部创建
 	}
 
-	// 2. 验证配置
+	// 3. 验证配置
 	if err := config.Validate(); err != nil {
 		return nil, err
 	}
 
-	// 3. 创建连接（如果需要）
+	// 4. 创建连接（如果需要）
 	if err := config.buildConnections(); err != nil {
 		return nil, err
 	}
 
-	// 4. 创建依赖工厂
+	// 5. 创建依赖工厂
 	factory := NewDependencyFactory(config)
 
-	// 5. 按顺序创建依赖
+	// 6. 按顺序创建依赖
 	repos, err := factory.CreateRepositories()
 	if err != nil {
 		return nil, fmt.Errorf("failed to create repositories: %w", err)

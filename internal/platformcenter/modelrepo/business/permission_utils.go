@@ -991,7 +991,7 @@ func batchCheckOrganizationModelPermissions(
 // 返回:
 //   - error: 权限检查失败时的错误信息
 //
-//nolint:funlen // 函数包含复杂的权限检查逻辑，需要处理多种模型类型和权限场景
+//nolint:funlen,gocyclo // 函数包含复杂的权限检查逻辑，需要处理多种模型类型和权限场景
 func checkModelAccessPermission(
 	ctx context.Context,
 	modelEntity *domain.ModelEntity,
@@ -1015,6 +1015,16 @@ func checkModelAccessPermission(
 				"you must belong to an organization to access organization models",
 			)
 		}
+		// 检查authClient是否为nil，避免空指针错误
+		if authClient == nil {
+			trace.GetLogger(ctx).Errorf(
+				"checkModelAccessPermission: authClient is nil for organization model - modelID=%s",
+				modelEntity.ID.String())
+			return commonerrors.NewRPCErrorf(
+				codes.UnknownInternalError,
+				"auth client is not configured",
+			)
+		}
 		return authClient.CheckOrganizationPermissions(
 			ctx,
 			inManagementMode,
@@ -1029,6 +1039,16 @@ func checkModelAccessPermission(
 			return commonerrors.NewRPCErrorf(
 				codes.PermissionDenied,
 				"you must belong to a project to access project models",
+			)
+		}
+		// 检查authClient是否为nil，避免空指针错误
+		if authClient == nil {
+			trace.GetLogger(ctx).Errorf(
+				"checkModelAccessPermission: authClient is nil for project model - modelID=%s",
+				modelEntity.ID.String())
+			return commonerrors.NewRPCErrorf(
+				codes.UnknownInternalError,
+				"auth client is not configured",
 			)
 		}
 		return authClient.CheckProjectPermissions(
@@ -1064,6 +1084,16 @@ func checkModelAccessPermission(
 		}
 
 		// 管理模式：检查是否有view user model permission
+		// 检查authClient是否为nil，避免空指针错误
+		if authClient == nil {
+			trace.GetLogger(ctx).Errorf(
+				"checkModelAccessPermission: authClient is nil for user model in management mode - modelID=%s",
+				modelEntity.ID.String())
+			return commonerrors.NewRPCErrorf(
+				codes.UnknownInternalError,
+				"auth client is not configured",
+			)
+		}
 		if !currentProjectUUID.IsEmpty() {
 			// 优先检查项目权限
 			return authClient.CheckProjectPermissions(
@@ -1123,6 +1153,8 @@ func checkModelAccessPermission(
 //
 // 返回:
 //   - error: 权限检查失败时的错误信息
+//
+//nolint:funlen // 函数包含多种模型类型的权限检查逻辑，需要处理所有场景
 func checkModelUpdatePermission(
 	ctx context.Context,
 	modelEntity *domain.ModelEntity,
@@ -1133,27 +1165,57 @@ func checkModelUpdatePermission(
 ) error {
 	ownerType := types.OwnerType(modelEntity.OwnerType)
 
+	trace.GetLogger(ctx).
+		Infof("checkModelUpdatePermission: starting - modelID=%s, ownerType=%s, userID=%d, authClient=%v",
+			modelEntity.ID.String(), ownerType.String(), userID, authClient != nil)
+
 	switch ownerType {
 	case types.OwnerTypePlatform:
 		// 平台级公开模型：需要验证用户是否为平台管理员
+		// 检查authClient是否为nil，避免空指针错误
+		if authClient == nil {
+			trace.GetLogger(ctx).
+				Errorf("checkModelUpdatePermission: authClient is nil for platform model - modelID=%s", modelEntity.ID.String())
+			return commonerrors.NewRPCErrorf(
+				codes.UnknownInternalError,
+				"auth client is not configured",
+			)
+		}
+		trace.GetLogger(ctx).
+			Infof("checkModelUpdatePermission: calling IsPlatformAdmin - modelID=%s, userID=%d", modelEntity.ID.String(), userID)
 		isAdminUser, err := authClient.IsPlatformAdmin(ctx, userID)
 		if err != nil {
+			trace.GetLogger(ctx).
+				Errorf("checkModelUpdatePermission: IsPlatformAdmin failed - modelID=%s, userID=%d, error=%v", modelEntity.ID.String(), userID, err)
 			return commonerrors.NewRPCErrorf(
 				codes.UnknownInternalError,
 				"failed to check platform admin permission: %v",
 				err,
 			)
 		}
+		trace.GetLogger(ctx).
+			Infof("checkModelUpdatePermission: IsPlatformAdmin result - modelID=%s, userID=%d, isAdmin=%v", modelEntity.ID.String(), userID, isAdminUser)
 		if !isAdminUser {
+			trace.GetLogger(ctx).
+				Warnf("checkModelUpdatePermission: permission denied - modelID=%s, userID=%d is not platform admin", modelEntity.ID.String(), userID)
 			return commonerrors.NewRPCErrorf(
 				codes.PermissionDenied,
 				"platform admin permission required to update platform models",
 			)
 		}
+		trace.GetLogger(ctx).
+			Infof("checkModelUpdatePermission: permission granted for platform model - modelID=%s, userID=%d", modelEntity.ID.String(), userID)
 		return nil
 
 	case types.OwnerTypeOrganization:
 		// 组织级公开模型：检查用户在当前组织是否有modify shared model权限
+		// 检查authClient是否为nil，避免空指针错误
+		if authClient == nil {
+			return commonerrors.NewRPCErrorf(
+				codes.UnknownInternalError,
+				"auth client is not configured",
+			)
+		}
 		if currentOrgUUID.IsEmpty() {
 			return commonerrors.NewRPCErrorf(
 				codes.PermissionDenied,
@@ -1170,6 +1232,13 @@ func checkModelUpdatePermission(
 
 	case types.OwnerTypeProject:
 		// 项目级公开模型：检查用户在当前项目是否有modify shared model权限
+		// 检查authClient是否为nil，避免空指针错误
+		if authClient == nil {
+			return commonerrors.NewRPCErrorf(
+				codes.UnknownInternalError,
+				"auth client is not configured",
+			)
+		}
 		if currentProjectUUID.IsEmpty() {
 			return commonerrors.NewRPCErrorf(
 				codes.PermissionDenied,
@@ -1382,21 +1451,7 @@ func checkModelShareToRegionPermission(
 ) error {
 	switch targetShareScope {
 	case "public":
-		// 检查平台管理员权限
-		isAdminUser, err := authClient.IsPlatformAdmin(ctx, userID)
-		if err != nil {
-			return commonerrors.NewRPCErrorf(
-				codes.UnknownInternalError,
-				"failed to check platform admin permission: %v",
-				err,
-			)
-		}
-		if !isAdminUser {
-			return commonerrors.NewRPCErrorf(
-				codes.PermissionDenied,
-				"platform admin permission required to share to platform level",
-			)
-		}
+		// 平台级分享：不需要平台管理员权限检查，任何人都可以分享到平台
 		return nil
 
 	case "organization":

@@ -171,7 +171,10 @@ func (b *modelBusiness) validateCreateModelRequest(req *api.CreateModelRequest) 
 //
 // 返回:
 //   - error: 验证失败时的错误信息，验证通过时返回nil
+//
+//nolint:gocyclo // 函数需要根据不同的模型类型进行不同的验证逻辑，复杂度较高但逻辑清晰
 func (b *modelBusiness) validateUpdateModelRequest(
+	ctx context.Context,
 	req *api.UpdateModelRequest,
 	existingEntity *domain.ModelEntity,
 ) error {
@@ -219,9 +222,57 @@ func (b *modelBusiness) validateUpdateModelRequest(
 	}
 
 	// 验证模型名称唯一性（如果提供新名称且与现有名称不同）
+	// 注意：对于平台级、组织级模型，ProjectID 可能为 nil，需要根据模型级别进行不同的处理
 	if req.ModelInfo.Name != "" && req.ModelInfo.Name != existingEntity.Name {
-		if err := b.validateModelNameUniquenessInProject(context.Background(), existingEntity.ProjectID.String(), req.ModelInfo.Name); err != nil {
-			return err
+		trace.GetLogger(ctx).
+			Infof("validateUpdateModelRequest: checking name uniqueness - modelID=%s, ownerType=%d, projectID=%v, orgID=%v",
+				existingEntity.ID.String(),
+				existingEntity.OwnerType, existingEntity.ProjectID != nil, existingEntity.OrganizationID != nil)
+
+		// 根据模型的 ownerType 决定如何检查名称唯一性
+		ownerType := types.OwnerType(existingEntity.OwnerType)
+		switch ownerType {
+		case types.OwnerTypePlatform:
+			// 平台级模型：名称唯一性由数据库约束保证（idx_models_platform_unique）
+			// 更新时不需要额外检查，数据库约束会自动处理
+			trace.GetLogger(ctx).
+				Infof("validateUpdateModelRequest: platform model, skipping name uniqueness check (database constraint will handle it)")
+
+		// 平台级模型的名称唯一性由数据库唯一约束保证，更新时不需要额外检查
+
+		case types.OwnerTypeOrganization:
+			// 组织级模型：名称唯一性由数据库约束保证（idx_models_organization_unique）
+			// 更新时不需要额外检查，数据库约束会自动处理
+			trace.GetLogger(ctx).
+				Infof("validateUpdateModelRequest: organization model, skipping name uniqueness check (database constraint will handle it)")
+
+		case types.OwnerTypeProject:
+			// 项目级模型：需要检查项目内的名称唯一性
+			if existingEntity.ProjectID == nil {
+				trace.GetLogger(ctx).
+					Errorf("validateUpdateModelRequest: project model has nil ProjectID - modelID=%s", existingEntity.ID.String())
+				return commonerrors.NewRPCErrorf(
+					codes.InvalidArguments,
+					"project model must have project ID",
+				)
+			}
+			if err := b.validateModelNameUniquenessInProject(ctx, existingEntity.ProjectID.String(), req.ModelInfo.Name); err != nil {
+				trace.GetLogger(ctx).
+					Errorf("validateUpdateModelRequest: name uniqueness check failed - modelID=%s, error=%v", existingEntity.ID.String(), err)
+				return err
+			}
+
+		case types.OwnerTypeUser:
+			// 用户级模型：名称唯一性由数据库约束保证（idx_models_user_unique）
+			// 更新时不需要额外检查，数据库约束会自动处理
+			trace.GetLogger(ctx).
+				Infof("validateUpdateModelRequest: user model, skipping name uniqueness check (database constraint will handle it)")
+
+		default:
+			trace.GetLogger(ctx).
+				Warnf("validateUpdateModelRequest: unknown owner type - modelID=%s, ownerType=%d", existingEntity.ID.String(), existingEntity.OwnerType)
+
+			// 对于未知类型，跳过名称唯一性检查，让数据库约束处理
 		}
 	}
 
