@@ -638,13 +638,17 @@ func (h *Service) ListImages(
 
 	pbImages := h.buildProtoImages(images, orgUnitIDNameMap, userDisplayNameMap)
 
-	stats, statsErr := h.internalService.AggregateImageStatistics(filter)
-	if statsErr != nil {
-		logger.Errorf("failed to aggregate image statistics: %v", statsErr)
-		return nil, localerrors.NewRPCError(
-			codes.GetImageListFailed,
-			fmt.Sprintf("failed to aggregate image statistics: %v", statsErr),
-		)
+	var pbStats *proto.ListImagesStatistics
+	if req.GetStatistics() {
+		stats, statsErr := h.internalService.AggregateImageStatistics(filter)
+		if statsErr != nil {
+			logger.Errorf("failed to aggregate image statistics: %v", statsErr)
+			return nil, localerrors.NewRPCError(
+				codes.GetImageListFailed,
+				fmt.Sprintf("failed to aggregate image statistics: %v", statsErr),
+			)
+		}
+		pbStats = h.buildListImagesStatistics(stats)
 	}
 
 	return &proto.ListImagesResponse{
@@ -654,7 +658,7 @@ func (h *Service) ListImages(
 			Total:    int64(total),
 		},
 		Images:     pbImages,
-		Statistics: h.buildListImagesStatistics(stats),
+		Statistics: pbStats,
 	}, nil
 }
 

@@ -404,6 +404,7 @@ message ListImagesRequest {
     }
   }]; // 按镜像拥有者类型筛选：支持多选（user/project/organization/platform）
   // 排序字段和排序方向已复用 paging.sort 和 paging.order，不再单独定义
+  bool statistics = 19; // 是否同时返回镜像统计信息
 }
 
 // 列出镜像响应
