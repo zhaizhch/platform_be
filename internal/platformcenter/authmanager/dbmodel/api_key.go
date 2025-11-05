@@ -2,6 +2,7 @@ package dbmodel
 
 import (
 	"errors"
+	"fmt"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
@@ -32,6 +33,25 @@ func (apikey *apikeyImpl) SelectAPIKey(db *gorm.DB, keyID types.UUID) (*api.APIK
 	}
 
 	return &result, nil
+}
+
+func (apikey *apikeyImpl) ListAPIKeys(db *gorm.DB, userID int64, paging types.Paging) (int64, []*api.APIKey, error) {
+	var results []*api.APIKey
+	query := db.Model(&api.APIKey{}).Where("user_id = ?", userID)
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		return 0, nil, err
+	}
+	if paging.PageSize >= 0 {
+		query = query.Offset(paging.Offset()).Limit(paging.LimitOrDefault(10))
+	}
+	query = query.Order(fmt.Sprintf("%s %s", paging.SortOrDefault("created_at"),
+		paging.OrderOrDefault("desc")))
+	err := db.Where("user_id = ?", userID).Find(&results).Error
+	if err != nil {
+		return 0, nil, err
+	}
+	return total, results, nil
 }
 
 // DeleteAPIKey 从apikey表中删除指定记录

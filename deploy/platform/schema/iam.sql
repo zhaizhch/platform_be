@@ -65,7 +65,8 @@ CREATE TABLE IF NOT EXISTS tb_apikey (
                            description TEXT,
                            key TEXT,
                            iv TEXT,
-                           expire_time BIGINT
+                           expire_time BIGINT,
+                           valid_period VARCHAR(255)
 );
 
 CREATE TABLE IF NOT EXISTS tb_taskapikey (

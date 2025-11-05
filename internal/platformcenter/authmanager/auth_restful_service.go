@@ -193,6 +193,34 @@ func (s *PlatformAuthService) DeleteAPIKey(
 	}, nil
 }
 
+// ListAPIKey list apikey
+func (s *PlatformAuthService) ListAPIKey(ctx context.Context,
+	in *pb.ListAPIKeyRequest,
+) (*pb.ListAPIKeyResponse, error) {
+	total, keyDatas, err := s.apiKeyService.ListAPIKeys(ctx, in.Header.User.Id, in.Paging)
+	if err != nil {
+		return nil, err
+	}
+	apiKeyList := make([]*pb.ApiKeyInfo, 0, len(keyDatas))
+	for _, key := range keyDatas {
+		apiKeyList = append(apiKeyList, &pb.ApiKeyInfo{
+			Id:          key.ID.String(),
+			Description: key.Description,
+			CreatedTime: key.CreatedAt.Unix(),
+			ExpiredTime: key.ExpireTime,
+			ValidPeriod: key.ValidPeriod,
+		})
+	}
+	return &pb.ListAPIKeyResponse{
+		Paging: &common.PagingInfo{
+			PageSize: in.Paging.PageSize,
+			Page:     in.Paging.Page,
+			Total:    total,
+		},
+		Items: apiKeyList,
+	}, nil
+}
+
 // CreateTaskAPIKey create task apikey
 func (s *PlatformAuthService) CreateTaskAPIKey(
 	ctx context.Context,
