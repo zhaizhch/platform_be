@@ -83,7 +83,7 @@ func (dbm *pmDBModel) GetProjectsWithIDs(ids []types.UUID) ([]*api.SimplifiedOrg
 
 // GetProjects query projects based on the query
 func (dbm *pmDBModel) GetProjects(queryParams *api.QueryOrgUnitsParam) ([]*api.Project, error) {
-	tx := dbm.db.Table("projects").
+	tx := dbm.db.Model(&api.Project{}).
 		Select("*")
 
 	if queryParams.Status != "" {
@@ -93,9 +93,7 @@ func (dbm *pmDBModel) GetProjects(queryParams *api.QueryOrgUnitsParam) ([]*api.P
 		tx = tx.Where("keep_storage_on_delete = ?", true)
 	}
 	if queryParams.Deleted {
-		tx = tx.Where("deleted_at IS NOT NULL")
-	} else {
-		tx = tx.Where("deleted_at IS NULL")
+		tx = tx.Unscoped().Where("deleted_at IS NOT NULL")
 	}
 
 	var projects []*api.Project

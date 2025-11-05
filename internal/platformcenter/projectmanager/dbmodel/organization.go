@@ -77,7 +77,7 @@ func (dbm *pmDBModel) GetOrganizationsWithIDs(ids []types.UUID) ([]*api.Simplifi
 
 // GetOrganizations query organizations based on the query
 func (dbm *pmDBModel) GetOrganizations(queryParams *api.QueryOrgUnitsParam) ([]*api.Organization, error) {
-	tx := dbm.db.Table("organizations").
+	tx := dbm.db.Model(&api.Organization{}).
 		Select("*")
 
 	if queryParams.Status != "" {
@@ -87,9 +87,7 @@ func (dbm *pmDBModel) GetOrganizations(queryParams *api.QueryOrgUnitsParam) ([]*
 		tx = tx.Where("keep_storage_on_delete = ?", true)
 	}
 	if queryParams.Deleted {
-		tx = tx.Where("deleted_at IS NOT NULL")
-	} else {
-		tx = tx.Where("deleted_at IS NULL")
+		tx = tx.Unscoped().Where("deleted_at IS NOT NULL")
 	}
 
 	var organizations []*api.Organization

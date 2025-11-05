@@ -357,7 +357,7 @@ func (dbm *pmDBModel) GetMemberRelations(queryParams *api.QueryMemberRelationPar
 	[]*api.UserPeerRelation,
 	error,
 ) {
-	tx := dbm.db.Table("user_peer_relations").Select(`*`)
+	tx := dbm.db.Model(&api.UserPeerRelation{}).Select(`*`)
 
 	if queryParams.Status != "" {
 		tx = tx.Where("status = ?", queryParams.Status)
@@ -366,9 +366,7 @@ func (dbm *pmDBModel) GetMemberRelations(queryParams *api.QueryMemberRelationPar
 		tx = tx.Where("keep_storage_on_delete = ?", queryParams.KeepStorageOnDelete)
 	}
 	if queryParams.MemberDeleted {
-		tx = tx.Where("deleted_at IS NOT NULL")
-	} else {
-		tx = tx.Where("deleted_at IS NULL")
+		tx = tx.Unscoped().Where("deleted_at IS NOT NULL")
 	}
 
 	var userRelation []*api.UserPeerRelation

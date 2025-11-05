@@ -90,6 +90,8 @@ func (m *PMCManager) Init() {
 	}
 }
 
+const maxRecoverRetry = 5
+
 // Recover recovery logic. Only need to handle the under deleting items for now.
 func (m *PMCManager) Recover() {
 	m.recoverDeletingMembers()
@@ -221,7 +223,7 @@ func (m *PMCManager) getDeletingOrgUnits() ([]*orgUnitWithFlag, error) {
 func (m *PMCManager) recoverDeletingOrgUnits() {
 	zap.S().Infof("recovering deleting org-units")
 	retryTimes := 0
-	for retryTimes < 3 {
+	for retryTimes < maxRecoverRetry {
 		deletingOrgUnits, err := m.getDeletingOrgUnits()
 		if err == nil {
 			for _, deleteItem := range deletingOrgUnits {
@@ -233,7 +235,10 @@ func (m *PMCManager) recoverDeletingOrgUnits() {
 
 		zap.S().Errorf("failed to query org-units under deleting :%v", err)
 		retryTimes++
-		time.Sleep(time.Millisecond * 500)
+		time.Sleep(time.Second * 1)
+	}
+	if retryTimes == maxRecoverRetry {
+		panic("failed to recover the deleting org-units from DB")
 	}
 }
 
@@ -245,7 +250,7 @@ func (m *PMCManager) recoverDeletingMembers() {
 	}
 
 	retryTimes := 0
-	for retryTimes < 3 {
+	for retryTimes < maxRecoverRetry {
 		deletingRelations, err := m.pmDBModel.GetMemberRelations(queryParams)
 		if err == nil {
 			for _, deleteItem := range deletingRelations {
@@ -256,6 +261,9 @@ func (m *PMCManager) recoverDeletingMembers() {
 		}
 		zap.S().Errorf("failed to query relations under deleting:%v", err)
 		retryTimes++
-		time.Sleep(time.Millisecond * 500)
+		time.Sleep(time.Second * 1)
+	}
+	if retryTimes == maxRecoverRetry {
+		panic("failed to recover the deleting members from DB")
 	}
 }
