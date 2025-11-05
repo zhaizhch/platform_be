@@ -8,4 +8,10 @@ const (
 	ImageTypeStock = "stock"
 	// ImageTypeCustom is the image type for custom images.
 	ImageTypeCustom = "custom"
+	// ListModeAdmin is the list mode for admin users.
+	ListModeAdmin = "admin"
+	// ListModeConsole is the list mode for console users.
+	ListModeConsole = "console"
+	// ListModeUser is the list mode for regular users.
+	ListModeUser = "user"
 )

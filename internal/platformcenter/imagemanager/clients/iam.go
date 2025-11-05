@@ -36,6 +36,47 @@ func NewIAMClient(db *gorm.DB) *IAMClient {
 	}
 }
 
+// IsGlobalAdmin 判断用户是否为平台管理员
+// 通过 IAM 模块校验用户是否具备平台级别的管理权限
+//
+// 参数:
+// - userID: 用户唯一标识
+//
+// 返回值:
+// - bool: true 表示用户具备平台管理员权限
+//
+// 处理流程:
+// 1. 校验客户端实例与 userID 是否有效
+// 2. 调用 IAM 内部 API 判断是否为全局管理员
+// 3. 返回鉴权结果
+func (c *IAMClient) IsGlobalAdmin(userID int64) bool {
+	if c == nil || c.db == nil || userID <= 0 {
+		return false
+	}
+	return iamAPI.IsGlobalAdmin(c.db, userID)
+}
+
+// ResolveAdminScope 汇总管理员模式可访问的组织与项目范围
+//
+// 参数:
+// - userID: 管理员用户 ID
+//
+// 返回值:
+// - projectAPI.AdminScope: 管理员范围信息，若 userID 无效则返回空范围
+// - error: 查询范围失败时返回的错误
+//
+// 处理流程:
+// 1. 校验 client 与 userID 合法性
+// 2. 在非法场景下直接返回空范围
+// 3. 调用项目模块统一构建管理员范围
+func (c *IAMClient) ResolveAdminScope(userID int64) (projectAPI.AdminScope, error) {
+	if c == nil || c.db == nil || userID <= 0 {
+		return projectAPI.NewAdminScopeInfo(nil, 0)
+	}
+
+	return projectAPI.NewAdminScopeInfo(c.db, userID)
+}
+
 // CanCreateImageInProject 校验项目内创建镜像权限
 // 判断用户在目标项目中是否具备创建镜像所需的访问权限
 //

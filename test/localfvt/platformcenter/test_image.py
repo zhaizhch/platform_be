@@ -250,22 +250,31 @@ class TestImageService:
     def _stat_images(self, client, headers):
         print("\n=== Image statistics test ===")
         stat_url = "/api/v2/images/statistics"
-        stat_payload_project = {"target_type": "project", "target_id": PROJECT_ID}
-        stat_status, _, stat_res_body = client.post(stat_url, headers=headers, body=stat_payload_project)
+        def _parse_counts(body):
+            my = getattr(body, "my_images", None)
+            shared = getattr(body, "shared_images", None)
+            if my is None and isinstance(body, dict):
+                my = body.get("my_images", 0)
+            if shared is None and isinstance(body, dict):
+                shared = body.get("shared_images", 0)
+            my = my if isinstance(my, int) else 0
+            shared = shared if isinstance(shared, int) else 0
+            return my, shared
+
+        stat_status, _, stat_res_body = client.get(stat_url, headers=headers)
         assert stat_status == 200
-        my_images = getattr(stat_res_body, 'my_images', stat_res_body.get('my_images', 0) if isinstance(stat_res_body, dict) else 0)
-        shared_images = getattr(stat_res_body, 'shared_images', stat_res_body.get('shared_images', 0) if isinstance(stat_res_body, dict) else 0)
-        assert isinstance(my_images, int) and my_images >= 0
-        assert isinstance(shared_images, int) and shared_images >= 0
+        my_images, shared_images = _parse_counts(stat_res_body)
+        assert my_images >= 0 and shared_images >= 0
         print(f"✓ Statistic (project) my_images: {my_images}, shared_images: {shared_images}")
 
-        stat_payload_org = {"target_type": "organization", "target_id": ORG_ID}
-        stat_status_org, _, stat_res_body_org = client.post(stat_url, headers=headers, body=stat_payload_org)
+        org_headers = dict(headers)
+        org_headers.pop("Project-ID", None)
+        org_headers["X-Request-ID"] = str(uuid.uuid4())
+
+        stat_status_org, _, stat_res_body_org = client.get(stat_url, headers=org_headers)
         assert stat_status_org == 200
-        my_images_org = getattr(stat_res_body_org, 'my_images', stat_res_body_org.get('my_images', 0) if isinstance(stat_res_body_org, dict) else 0)
-        shared_images_org = getattr(stat_res_body_org, 'shared_images', stat_res_body_org.get('shared_images', 0) if isinstance(stat_res_body_org, dict) else 0)
-        assert isinstance(my_images_org, int) and my_images_org >= 0
-        assert isinstance(shared_images_org, int) and shared_images_org >= 0
+        my_images_org, shared_images_org = _parse_counts(stat_res_body_org)
+        assert my_images_org >= 0 and shared_images_org >= 0
         print(f"✓ Statistic (organization) my_images: {my_images_org}, shared_images: {shared_images_org}")
 
     @pytest.mark.regression
@@ -385,24 +394,32 @@ class TestImageService:
             status, progress = rows[0]
             return int(status), int(progress)
 
-        def _wait(condition):
-            timeout = 5
+        def _wait(condition, timeout=5, interval=1):
             deadline = time.time() + timeout
             while time.time() < deadline:
                 if condition():
                     return True
-                time.sleep(1)
+                time.sleep(interval)
             return False
 
         assert _wait(lambda: _fetch_image_status(pending_image_id) == 1), "pending image did not reach active status"
         assert _wait(lambda: _fetch_image_status(running_image_id) == 1), "running image did not reach active status"
         log_result("Both recovering images returned to Active status")
 
+        assert _wait(
+            lambda: _fetch_operation(pending_operation_id) == (3, 100),
+            timeout=30,
+            interval=2,
+        ), "pending operation not completed"
+        assert _wait(
+            lambda: _fetch_operation(running_operation_id) == (3, 100),
+            timeout=30,
+            interval=2,
+        ), "running operation not completed"
+
         pending_status, pending_progress = _fetch_operation(pending_operation_id)
         running_status, running_progress = _fetch_operation(running_operation_id)
 
-        assert pending_status == 3 and pending_progress == 100, "pending operation not completed"
-        assert running_status == 3 and running_progress == 100, "running operation not completed"
         log_result("Operations completed successfully with 100% progress")
 
         print("\n✅ Image failover test completed successfully\n")

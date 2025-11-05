@@ -4,6 +4,7 @@ package repositories
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
@@ -55,6 +56,15 @@ type ImageFilter struct {
 	EmptyResult    bool                // 是否应直接返回空结果
 	SortBy         SortField           // 排序字段
 	SortOrder      SortOrder           // 排序方向
+	AdminScope     *AdminScopeFilter   // 管理员模式的联合范围过滤
+}
+
+// AdminScopeFilter 描述管理员模式下的联合过滤范围
+// 支持项目、组织和平台级别的结果集拼接
+type AdminScopeFilter struct {
+	ProjectIDs      []types.UUID // 管理员可管理的项目列表
+	OrganizationIDs []types.UUID // 管理员可管理的组织列表
+	IncludePlatform bool         // 是否包含平台级镜像
 }
 
 // SortField 定义排序字段枚举
@@ -362,6 +372,7 @@ func (r *imageRepository) List(
 
 	db = r.applyScalarFilters(db, filter)
 	db = r.applySliceFilters(db, filter)
+	db = r.applyAdminScope(db, filter)
 	db = r.applyLabelFilters(db, filter)
 	db = r.applyOrdering(db, filter)
 
@@ -447,6 +458,65 @@ func (r *imageRepository) applySliceFilters(
 		db = db.Where("project_id IN ? OR project_id IS NULL", projectIDStrs)
 	}
 	return db
+}
+
+// applyAdminScope 应用管理员模式下的范围过滤
+// 通过 OR 组合项目、组织及平台级条件，实现多范围拼接
+//
+// 参数:
+// - db: 当前构建中的 gorm 查询实例
+// - filter: 镜像过滤条件，包含管理员模式范围
+//
+// 返回值:
+// - *gorm.DB: 附加管理员范围条件后的查询实例
+//
+// 处理流程:
+// 1. 读取管理员模式下的项目、组织与平台集合
+// 2. 为不同范围构造 OR 子句及参数列表
+// 3. 若无有效范围则返回空结果查询
+// 4. 合并子句后追加到查询条件
+func (r *imageRepository) applyAdminScope(
+	db *gorm.DB,
+	filter *ImageFilter,
+) *gorm.DB {
+	if filter == nil || filter.AdminScope == nil {
+		return db
+	}
+
+	scope := filter.AdminScope
+	clauses := make([]string, 0, 3)
+	args := make([]interface{}, 0, 3)
+
+	if len(scope.ProjectIDs) > 0 {
+		projectIDStrs := make([]string, 0, len(scope.ProjectIDs))
+		for _, pid := range scope.ProjectIDs {
+			projectIDStrs = append(projectIDStrs, pid.String())
+		}
+		ownerTypes := []types.OwnerType{types.OwnerTypeUser, types.OwnerTypeProject}
+		clauses = append(clauses, "(owner_type IN ? AND project_id IN ?)")
+		args = append(args, ownerTypes, projectIDStrs)
+	}
+
+	if len(scope.OrganizationIDs) > 0 {
+		organizationIDStrs := make([]string, 0, len(scope.OrganizationIDs))
+		for _, oid := range scope.OrganizationIDs {
+			organizationIDStrs = append(organizationIDStrs, oid.String())
+		}
+		clauses = append(clauses, "(owner_type = ? AND owner_id IN ?)")
+		args = append(args, types.OwnerTypeOrganization, organizationIDStrs)
+	}
+
+	if scope.IncludePlatform {
+		clauses = append(clauses, "(owner_type = ?)")
+		args = append(args, types.OwnerTypePlatform)
+	}
+
+	if len(clauses) == 0 {
+		return db.Where("1 = 0")
+	}
+
+	condition := "(" + strings.Join(clauses, " OR ") + ")"
+	return db.Where(condition, args...)
 }
 
 // applyLabelFilters 应用标签过滤条件
