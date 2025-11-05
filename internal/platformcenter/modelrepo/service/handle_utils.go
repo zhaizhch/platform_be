@@ -367,30 +367,19 @@ func convertAPIModelToPB(apiModel *api.Model) *pb.Model {
 	}
 }
 
-// convertPBPagingRequestToPB 处理分页请求并提供默认值
-// 对 gRPC protobuf 分页请求进行预处理，为空值或无效值提供合理的默认值
-// 这不是类型转换函数，而是参数标准化函数
+// convertPBPagingRequestToPB 处理分页请求
+// 对 gRPC protobuf 分页请求进行预处理
+// 如果 paging 为 nil 或 pageSize 为 -1，返回原样（nil 或包含 pageSize=-1），表示返回全部数据
+// 这不是类型转换函数，而是参数传递函数
 //
 // 参数:
-//   - pbPaging: protobuf 分页请求，可能为 nil 或包含无效值
+//   - pbPaging: protobuf 分页请求，可能为 nil 或包含 pageSize=-1
 //
 // 返回值:
-//   - *common.PagingRequest: 标准化后的分页请求，保证包含有效的默认值
-//
-// 默认值规则:
-//   - Page: 1 (第一页)
-//   - PageSize: types.DefaultPageSize (默认每页条数)
-//   - Sort: types.DefaultSortField (默认按创建时间排序)
-//   - Order: types.SortOrderDesc (默认降序)
+//   - *common.PagingRequest: 原样返回，允许业务层判断是否需要返回全部数据
 func convertPBPagingRequestToPB(pbPaging *common.PagingRequest) *common.PagingRequest {
-	if pbPaging == nil {
-		return &common.PagingRequest{
-			Page:     1,                      // 默认第一页
-			PageSize: types.DefaultPageSize,  // 默认每页条数
-			Sort:     types.DefaultSortField, // 默认按创建时间排序
-			Order:    types.SortOrderDesc,    // 默认降序
-		}
-	}
+	// 返回原样，允许业务层判断是否需要返回全部数据
+	// 如果 paging 为 nil 或 pageSize 为 -1，业务层会返回全部数据
 	return pbPaging
 }
 

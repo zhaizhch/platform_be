@@ -453,9 +453,16 @@ func (r *modelRepoImpl) applyStringArrayCondition(
 }
 
 // applyPagination 应用分页参数
+// pageSize < 0 表示返回全部数据（不分页），pageSize == 0 使用默认分页
 func (r *modelRepoImpl) applyPagination(query *gorm.DB, pageNo, pageSize int32) *gorm.DB {
-	if pageSize <= 0 {
+	if pageSize < 0 {
+		// pageSize < 0 表示返回全部数据，不应用分页限制
 		return query
+	}
+
+	// 如果 pageSize == 0，使用默认分页大小
+	if pageSize == 0 {
+		pageSize = types.DefaultPageSize
 	}
 
 	offset := 0

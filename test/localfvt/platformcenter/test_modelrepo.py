@@ -105,9 +105,9 @@ class TestModelRepo:
         time.sleep(1)
         client = platform_server.client(endpoint="restful")
 
-        # 平台scope列表
+        # 平台scope列表 - 正常分页
         status, _, body = client.get(
-            "/api/v2/models/statistics/list?page=1&page_size=5&scope=platform",
+            "/api/v2/models/statistics/list?paging.page=1&paging.page_size=5&scope=platform",
             headers=full_header,
         )
         assert status == 200, f"platform scope list failed: {status}, body={body}"
@@ -118,9 +118,38 @@ class TestModelRepo:
         assert len(body.models) <= max(resp_page_size, 0)
         assert len(body.models) <= max(resp_total, 0)
 
+        # 平台scope列表 - 不传分页参数（应返回全部数据）
+        status, _, body = client.get(
+            "/api/v2/models/statistics/list?scope=platform",
+            headers=full_header,
+        )
+        assert status == 200, f"platform scope list (no paging) failed: {status}, body={body}"
+        assert hasattr(body, 'paging') and hasattr(body.paging, 'total') and hasattr(body, 'models')
+        assert isinstance(body.models, list)
+        resp_total = int(str(body.paging.total)) if hasattr(body.paging, 'total') else 0
+        # 当不传分页参数时，page_size 应该为 -1（表示返回全部数据）
+        resp_page_size = int(str(body.paging.page_size)) if hasattr(body.paging, 'page_size') and body.paging.page_size is not None else -1
+        if resp_page_size == -1 or resp_page_size == 0:  # -1 或 0（protobuf 可能省略 -1，但实际为 -1）
+            assert len(body.models) == resp_total, f"Expected all models ({resp_total}), got {len(body.models)}"
+        else:
+            assert len(body.models) <= resp_page_size
+
+        # 平台scope列表 - page_size=-1（应返回全部数据）
+        status, _, body = client.get(
+            "/api/v2/models/statistics/list?scope=platform&paging.page_size=-1",
+            headers=full_header,
+        )
+        assert status == 200, f"platform scope list (page_size=-1) failed: {status}, body={body}"
+        assert hasattr(body, 'paging') and hasattr(body.paging, 'total') and hasattr(body, 'models')
+        assert isinstance(body.models, list)
+        resp_total = int(str(body.paging.total)) if hasattr(body.paging, 'total') else 0
+        resp_page_size = int(str(body.paging.page_size)) if hasattr(body.paging, 'page_size') and body.paging.page_size is not None else -1
+        assert resp_page_size == -1, f"Expected page_size=-1, got {resp_page_size}"
+        assert len(body.models) == resp_total, f"Expected all models ({resp_total}), got {len(body.models)}"
+
         # 组织scope列表
         status, _, body = client.get(
-            f"/api/v2/models/statistics/list?page=1&page_size=5&scope=organization&scope_id={org_id}",
+            f"/api/v2/models/statistics/list?paging.page=1&paging.page_size=5&scope=organization&scope_id={org_id}",
             headers=full_header,
         )
         assert status == 200, f"organization scope list failed: {status}, body={body}"
@@ -133,7 +162,7 @@ class TestModelRepo:
 
         # 项目scope列表
         status, _, body = client.get(
-            f"/api/v2/models/statistics/list?page=1&page_size=5&scope=project&scope_id={project_id}",
+            f"/api/v2/models/statistics/list?paging.page=1&paging.page_size=5&scope=project&scope_id={project_id}",
             headers=full_header,
         )
         assert status == 200, f"project scope list failed: {status}, body={body}"
@@ -188,10 +217,10 @@ class TestModelRepo:
             client = platform_server.client(endpoint="restful")
             print(f"HTTP client: {client}")
 
-            # 测试1: 查询模型列表
-            print("\n=== Test 1: List Models ===")
+            # 测试1: 查询模型列表 - 正常分页
+            print("\n=== Test 1: List Models (with paging) ===")
             status, _, body = client.get(
-                "/api/v2/models?page=1&page_size=10&owner_id=5",
+                "/api/v2/models?paging.page=1&paging.page_size=10&owner_id=5",
                 headers=full_header
             )
 
@@ -233,6 +262,57 @@ class TestModelRepo:
                 else:
                     print("Response structure not as expected")
             print("✓ List models test passed")
+
+            # 测试1.1: 查询模型列表 - 不传分页参数（应返回全部数据）
+            print("\n=== Test 1.1: List Models (no paging, should return all) ===")
+            status, _, body = client.get(
+                "/api/v2/models?owner_id=5",
+                headers=full_header
+            )
+            assert status in [200, 201, 204], (
+                f"Expected 200, 201 or 204 but got {status}. Response: {body}"
+            )
+            if status == 200:
+                assert body is not None
+                if hasattr(body, 'models'):
+                    assert isinstance(body.models, list)
+                    if hasattr(body, 'paging') and hasattr(body.paging, 'total'):
+                        total = (
+                            int(body.paging.total)
+                            if isinstance(body.paging.total, str)
+                            else body.paging.total
+                        )
+                        # 当不传分页参数时，应该返回全部数据
+                        page_size = int(str(body.paging.page_size)) if hasattr(body.paging, 'page_size') and body.paging.page_size is not None else -1
+                        assert page_size == -1 or page_size == 0, f"Expected page_size=-1 or omitted (0), got {page_size}"
+                        assert len(body.models) == total, f"Expected all models ({total}), got {len(body.models)}"
+                        print(f"✓ Returned all {total} models (page_size={page_size})")
+            print("✓ List models (no paging) test passed")
+
+            # 测试1.2: 查询模型列表 - page_size=-1（应返回全部数据）
+            print("\n=== Test 1.2: List Models (page_size=-1, should return all) ===")
+            status, _, body = client.get(
+                "/api/v2/models?paging.page_size=-1&owner_id=5",
+                headers=full_header
+            )
+            assert status in [200, 201, 204], (
+                f"Expected 200, 201 or 204 but got {status}. Response: {body}"
+            )
+            if status == 200:
+                assert body is not None
+                if hasattr(body, 'models'):
+                    assert isinstance(body.models, list)
+                    if hasattr(body, 'paging') and hasattr(body.paging, 'total'):
+                        total = (
+                            int(body.paging.total)
+                            if isinstance(body.paging.total, str)
+                            else body.paging.total
+                        )
+                        page_size = int(str(body.paging.page_size)) if hasattr(body.paging, 'page_size') and body.paging.page_size is not None else -1
+                        assert page_size == -1, f"Expected page_size=-1, got {page_size}"
+                        assert len(body.models) == total, f"Expected all models ({total}), got {len(body.models)}"
+                        print(f"✓ Returned all {total} models (page_size=-1)")
+            print("✓ List models (page_size=-1) test passed")
 
             # 测试2: 创建模型
             print("\n=== Test 2: Create Model ===")
@@ -519,7 +599,7 @@ class TestModelRepo:
             # 测试6.5: 获取统计模式下的模型列表（分页）- platform
             print("\n=== Test 6.5: List Models in Statistics (platform) ===")
             status, _, body = client.get(
-                "/api/v2/models/statistics/list?scope=platform&page=1&page_size=10",
+                "/api/v2/models/statistics/list?scope=platform&paging.page=1&paging.page_size=10",
                 headers=full_header
             )
 
@@ -554,10 +634,48 @@ class TestModelRepo:
                     print("Response structure not as expected")
             print("✓ List models in statistics (platform) test passed")
 
+            # 测试6.5.1: List Models in Statistics (platform) - 不传分页参数（应返回全部数据）
+            print("\n=== Test 6.5.1: List Models in Statistics (platform, no paging) ===")
+            status, _, body = client.get(
+                "/api/v2/models/statistics/list?scope=platform",
+                headers=full_header
+            )
+            assert status in [200, 201, 204], (
+                f"Expected 200, 201 or 204 but got {status}. Response: {body}"
+            )
+            if status == 200:
+                if hasattr(body, 'paging') and hasattr(body.paging, 'total'):
+                    total = int(str(body.paging.total)) if isinstance(body.paging.total, str) else body.paging.total
+                    page_size = int(str(body.paging.page_size)) if hasattr(body.paging, 'page_size') and body.paging.page_size is not None else -1
+                    assert page_size == -1 or page_size == 0, f"Expected page_size=-1 or omitted (0), got {page_size}"
+                    if hasattr(body, 'models'):
+                        assert len(body.models) == total, f"Expected all models ({total}), got {len(body.models)}"
+                        print(f"✓ Returned all {total} models (page_size={page_size})")
+            print("✓ List models in statistics (platform, no paging) test passed")
+
+            # 测试6.5.2: List Models in Statistics (platform) - page_size=-1（应返回全部数据）
+            print("\n=== Test 6.5.2: List Models in Statistics (platform, page_size=-1) ===")
+            status, _, body = client.get(
+                "/api/v2/models/statistics/list?scope=platform&paging.page_size=-1",
+                headers=full_header
+            )
+            assert status in [200, 201, 204], (
+                f"Expected 200, 201 or 204 but got {status}. Response: {body}"
+            )
+            if status == 200:
+                if hasattr(body, 'paging') and hasattr(body.paging, 'total'):
+                    total = int(str(body.paging.total)) if isinstance(body.paging.total, str) else body.paging.total
+                    page_size = int(str(body.paging.page_size)) if hasattr(body.paging, 'page_size') and body.paging.page_size is not None else -1
+                    assert page_size == -1, f"Expected page_size=-1, got {page_size}"
+                    if hasattr(body, 'models'):
+                        assert len(body.models) == total, f"Expected all models ({total}), got {len(body.models)}"
+                        print(f"✓ Returned all {total} models (page_size=-1)")
+            print("✓ List models in statistics (platform, page_size=-1) test passed")
+
             # 组织scope列表
             print("\n=== Test 6.6: List Models in Statistics (organization) ===")
             status, _, body = client.get(
-                "/api/v2/models/statistics/list?scope=organization&scope_id=a1b2c3d4-e5f6-4890-abcd-ef1234567890&page=1&page_size=10",
+                "/api/v2/models/statistics/list?scope=organization&scope_id=a1b2c3d4-e5f6-4890-abcd-ef1234567890&paging.page=1&paging.page_size=10",
                 headers=full_header
             )
             assert status in [200, 201, 204], (
@@ -570,7 +688,7 @@ class TestModelRepo:
             # 项目scope列表
             print("\n=== Test 6.7: List Models in Statistics (project) ===")
             status, _, body = client.get(
-                "/api/v2/models/statistics/list?scope=project&scope_id=b2c3d4e5-f6a7-4891-bcde-f23456789012&page=1&page_size=10",
+                "/api/v2/models/statistics/list?scope=project&scope_id=b2c3d4e5-f6a7-4891-bcde-f23456789012&paging.page=1&paging.page_size=10",
                 headers=full_header
             )
             assert status in [200, 201, 204], (
@@ -583,7 +701,7 @@ class TestModelRepo:
             # 测试7: 获取模型版本列表
             print("\n=== Test 7: List Model Revisions ===")
             status, _, body = client.get(
-                f"/api/v2/models/{model_id}/revisions?page=1&page_size=10",
+                f"/api/v2/models/{model_id}/revisions?paging.page=1&paging.page_size=10",
                 headers=full_header
             )
 
@@ -1017,7 +1135,7 @@ class TestModelRepo:
             
             # 测试按PROJECT类型筛选
             status, _, body = client.get(
-                "/api/v2/models?page=1&page_size=10&ownertypes=PROJECT",
+                "/api/v2/models?paging.page=1&paging.page_size=10&ownertypes=PROJECT",
                 headers=full_header
             )
             
@@ -1034,7 +1152,7 @@ class TestModelRepo:
 
             # 测试按ORGANIZATION类型筛选
             status, _, body = client.get(
-                "/api/v2/models?page=1&page_size=10&ownertypes=ORGANIZATION",
+                "/api/v2/models?paging.page=1&paging.page_size=10&ownertypes=ORGANIZATION",
                 headers=full_header
             )
             
@@ -1051,7 +1169,7 @@ class TestModelRepo:
 
             # 测试按PLATFORM类型筛选
             status, _, body = client.get(
-                "/api/v2/models?page=1&page_size=10&ownertypes=PLATFORM",
+                "/api/v2/models?paging.page=1&paging.page_size=10&ownertypes=PLATFORM",
                 headers=full_header
             )
             
@@ -1264,7 +1382,7 @@ class TestModelRepo:
             # 测试1: 测试owner_id过滤条件
             print("\n=== Test 1: Filter by owner_id ===")
             status, _, body = client.get(
-                "/api/v2/models?page=1&page_size=10&owner_id=5",
+                "/api/v2/models?paging.page=1&paging.page_size=10&owner_id=5",
                 headers=full_header
             )
 
@@ -1309,7 +1427,7 @@ class TestModelRepo:
             # 测试1.5: 测试creator_id过滤条件
             print("\n=== Test 1.5: Filter by creator_id ===")
             status, _, body = client.get(
-                "/api/v2/models?page=1&page_size=10&creator_id=5",
+                "/api/v2/models?paging.page=1&paging.page_size=10&creator_id=5",
                 headers=full_header
             )
 
@@ -1348,7 +1466,7 @@ class TestModelRepo:
             # 测试2: 测试ownertypes过滤条件 - USER类型
             print("\n=== Test 2: Filter by ownertypes=USER ===")
             status, _, body = client.get(
-                "/api/v2/models?page=1&page_size=10&ownertypes=USER",
+                "/api/v2/models?paging.page=1&paging.page_size=10&ownertypes=USER",
                 headers=full_header
             )
 
@@ -1387,7 +1505,7 @@ class TestModelRepo:
             # 测试3: 测试ownertypes过滤条件 - PROJECT类型
             print("\n=== Test 3: Filter by ownertypes=PROJECT ===")
             status, _, body = client.get(
-                "/api/v2/models?page=1&page_size=10&ownertypes=PROJECT",
+                "/api/v2/models?paging.page=1&paging.page_size=10&ownertypes=PROJECT",
                 headers=full_header
             )
 
@@ -1426,7 +1544,7 @@ class TestModelRepo:
             # 测试4: 测试ownertypes过滤条件 - 多个类型
             print("\n=== Test 4: Filter by ownertypes=USER,PROJECT ===")
             status, _, body = client.get(
-                "/api/v2/models?page=1&page_size=10&ownertypes=USER",
+                "/api/v2/models?paging.page=1&paging.page_size=10&ownertypes=USER",
                 headers=full_header
             )
 
@@ -1465,7 +1583,7 @@ class TestModelRepo:
             # 测试5: 测试ownertypes过滤条件 - ORGANIZATION类型
             print("\n=== Test 5: Filter by ownertypes=ORGANIZATION ===")
             status, _, body = client.get(
-                "/api/v2/models?page=1&page_size=10&ownertypes=ORGANIZATION",
+                "/api/v2/models?paging.page=1&paging.page_size=10&ownertypes=ORGANIZATION",
                 headers=full_header
             )
 
@@ -1504,7 +1622,7 @@ class TestModelRepo:
             # 测试6: 测试ownertypes过滤条件 - PLATFORM类型
             print("\n=== Test 6: Filter by ownertypes=PLATFORM ===")
             status, _, body = client.get(
-                "/api/v2/models?page=1&page_size=10&ownertypes=PLATFORM",
+                "/api/v2/models?paging.page=1&paging.page_size=10&ownertypes=PLATFORM",
                 headers=full_header
             )
 
@@ -1543,7 +1661,7 @@ class TestModelRepo:
             # 测试7: 测试组合过滤条件 - owner_id + ownertypes
             print("\n=== Test 7: Combined filter - owner_id + ownertypes ===")
             status, _, body = client.get(
-                "/api/v2/models?page=1&page_size=10&owner_id=5&ownertypes=USER",
+                "/api/v2/models?paging.page=1&paging.page_size=10&owner_id=5&ownertypes=USER",
                 headers=full_header
             )
 
@@ -1583,7 +1701,7 @@ class TestModelRepo:
             # 测试7.5: 测试organization_id过滤条件
             print("\n=== Test 7.5: Filter by organization_id ===")
             status, _, body = client.get(
-                "/api/v2/models?page=1&page_size=10&organization_id=a1b2c3d4-e5f6-4890-abcd-ef1234567890",
+                "/api/v2/models?paging.page=1&paging.page_size=10&organization_id=a1b2c3d4-e5f6-4890-abcd-ef1234567890",
                 headers=full_header
             )
 
@@ -1622,7 +1740,7 @@ class TestModelRepo:
             # 测试7.6: 测试project_id过滤条件
             print("\n=== Test 7.6: Filter by project_id ===")
             status, _, body = client.get(
-                "/api/v2/models?page=1&page_size=10&project_id=b2c3d4e5-f6a7-4891-bcde-f23456789012",
+                "/api/v2/models?paging.page=1&paging.page_size=10&project_id=b2c3d4e5-f6a7-4891-bcde-f23456789012",
                 headers=full_header
             )
 
@@ -1661,7 +1779,7 @@ class TestModelRepo:
             # 测试8: 测试MODEL_TYPE_UNSPECIFIED过滤条件
             print("\n=== Test 8: Filter by types=MODEL_TYPE_UNSPECIFIED ===")
             status, _, body = client.get(
-                "/api/v2/models?page=1&page_size=10&types=MODEL_TYPE_UNSPECIFIED",
+                "/api/v2/models?paging.page=1&paging.page_size=10&types=MODEL_TYPE_UNSPECIFIED",
                 headers=full_header
             )
 
@@ -3237,7 +3355,7 @@ class TestModelRepo:
             # 测试1: 基本ListModels功能
             print("\n=== Test 1: Basic ListModels ===")
             status, _, body = client.get(
-                "/api/v2/models?page=1&page_size=10",
+                "/api/v2/models?paging.page=1&paging.page_size=10",
                 headers=full_header
             )
 
@@ -3261,7 +3379,7 @@ class TestModelRepo:
                 
                 # 尝试不带权限检查的请求
                 status, _, body = client.get(
-                    "/api/v2/models?page=1&page_size=10&inManagementMode=true",
+                    "/api/v2/models?paging.page=1&paging.page_size=10&inManagementMode=true",
                     headers=full_header
                 )
                 print(f"Retry Status: {status}")
@@ -3299,7 +3417,7 @@ class TestModelRepo:
             # 测试2.1: 筛选PLATFORM类型的模型
             print("\n--- Test 2.1: Filter PLATFORM models ---")
             status, _, body = client.get(
-                "/api/v2/models?page=1&page_size=10&ownertypes=PLATFORM",
+                "/api/v2/models?paging.page=1&paging.page_size=10&ownertypes=PLATFORM",
                 headers=full_header
             )
 
@@ -3322,7 +3440,7 @@ class TestModelRepo:
             # 测试2.2: 筛选USER类型的模型
             print("\n--- Test 2.2: Filter USER models ---")
             status, _, body = client.get(
-                "/api/v2/models?page=1&page_size=10&ownertypes=USER",
+                "/api/v2/models?paging.page=1&paging.page_size=10&ownertypes=USER",
                 headers=full_header
             )
 
@@ -3345,7 +3463,7 @@ class TestModelRepo:
             # 测试2.3: 筛选PROJECT类型的模型
             print("\n--- Test 2.3: Filter PROJECT models ---")
             status, _, body = client.get(
-                "/api/v2/models?page=1&page_size=10&ownertypes=PROJECT",
+                "/api/v2/models?paging.page=1&paging.page_size=10&ownertypes=PROJECT",
                 headers=full_header
             )
 
@@ -3368,7 +3486,7 @@ class TestModelRepo:
             # 测试2.4: 筛选ORGANIZATION类型的模型
             print("\n--- Test 2.4: Filter ORGANIZATION models ---")
             status, _, body = client.get(
-                "/api/v2/models?page=1&page_size=10&ownertypes=ORGANIZATION",
+                "/api/v2/models?paging.page=1&paging.page_size=10&ownertypes=ORGANIZATION",
                 headers=full_header
             )
 
@@ -3391,7 +3509,7 @@ class TestModelRepo:
             # 测试2.5: 多类型筛选
             print("\n--- Test 2.5: Filter multiple ownertypes (USER,PROJECT) ---")
             status, _, body = client.get(
-                "/api/v2/models?page=1&page_size=10&ownertypes=USER,PROJECT",
+                "/api/v2/models?paging.page=1&paging.page_size=10&ownertypes=USER,PROJECT",
                 headers=full_header
             )
 
@@ -3910,7 +4028,7 @@ class TestModelRepo:
                 # 测试OwnerType过滤
                 print(f"Testing owner type filtering for {owner_type}...")
                 status, _, body = client.get(
-                    f"/api/v2/models?page=1&page_size=10&ownertypes={owner_type}",
+                    f"/api/v2/models?paging.page=1&paging.page_size=10&ownertypes={owner_type}",
                     headers=full_header
                 )
                 
@@ -3957,7 +4075,7 @@ class TestModelRepo:
             print("Testing combined owner types: PLATFORM,ORGANIZATION")
             
             status, _, body = client.get(
-                "/api/v2/models?page=1&page_size=10&ownertypes=PLATFORM,ORGANIZATION",
+                "/api/v2/models?paging.page=1&paging.page_size=10&ownertypes=PLATFORM,ORGANIZATION",
                 headers=full_header
             )
             
@@ -4480,7 +4598,7 @@ class TestModelRepo:
             print("Testing PLATFORM level model access (should be accessible to all users)...")
             
             status, _, body = client.get(
-                "/api/v2/models?page=1&page_size=10&ownertypes=PLATFORM",
+                "/api/v2/models?paging.page=1&paging.page_size=10&ownertypes=PLATFORM",
                 headers=full_header
             )
             
@@ -4500,7 +4618,7 @@ class TestModelRepo:
             print("Testing ORGANIZATION level model access (requires organization permission)...")
             
             status, _, body = client.get(
-                "/api/v2/models?page=1&page_size=10&ownertypes=ORGANIZATION",
+                "/api/v2/models?paging.page=1&paging.page_size=10&ownertypes=ORGANIZATION",
                 headers=full_header
             )
             
@@ -4522,7 +4640,7 @@ class TestModelRepo:
             print("Testing PROJECT level model access (requires project and organization permission)...")
             
             status, _, body = client.get(
-                "/api/v2/models?page=1&page_size=10&ownertypes=PROJECT",
+                "/api/v2/models?paging.page=1&paging.page_size=10&ownertypes=PROJECT",
                 headers=full_header
             )
             
@@ -4544,7 +4662,7 @@ class TestModelRepo:
             print("Testing USER level model access (requires owner, project and organization permission)...")
             
             status, _, body = client.get(
-                "/api/v2/models?page=1&page_size=10&ownertypes=USER",
+                "/api/v2/models?paging.page=1&paging.page_size=10&ownertypes=USER",
                 headers=full_header
             )
             
@@ -4572,7 +4690,7 @@ class TestModelRepo:
             owner_types = ["PLATFORM", "ORGANIZATION", "PROJECT", "USER"]
             for owner_type in owner_types:
                 status, _, body = client.get(
-                    f"/api/v2/models?page=1&page_size=5&ownertypes={owner_type}",
+                    f"/api/v2/models?paging.page=1&paging.page_size=5&ownertypes={owner_type}",
                     headers=minimal_header
                 )
                 
@@ -4595,7 +4713,7 @@ class TestModelRepo:
             print("Testing combined access to multiple owner types...")
             
             status, _, body = client.get(
-                "/api/v2/models?page=1&page_size=20&ownertypes=PLATFORM,ORGANIZATION,PROJECT,USER",
+                "/api/v2/models?paging.page=1&paging.page_size=20&ownertypes=PLATFORM,ORGANIZATION,PROJECT,USER",
                 headers=full_header
             )
             
@@ -4669,7 +4787,7 @@ class TestModelRepo:
             print("Testing with invalid ownertypes parameter...")
             
             status, _, body = client.get(
-                "/api/v2/models?page=1&page_size=10&ownertypes=INVALID_TYPE",
+                "/api/v2/models?paging.page=1&paging.page_size=10&ownertypes=INVALID_TYPE",
                 headers=full_header
             )
             
@@ -4684,7 +4802,7 @@ class TestModelRepo:
             print("Testing with empty ownertypes parameter...")
             
             status, _, body = client.get(
-                "/api/v2/models?page=1&page_size=10&ownertypes=",
+                "/api/v2/models?paging.page=1&paging.page_size=10&ownertypes=",
                 headers=full_header
             )
             
@@ -4706,7 +4824,7 @@ class TestModelRepo:
             wrong_org_full_header = {**basic_auth_header, **wrong_org_header}
             
             status, _, body = client.get(
-                "/api/v2/models?page=1&page_size=10&ownertypes=ORGANIZATION",
+                "/api/v2/models?paging.page=1&paging.page_size=10&ownertypes=ORGANIZATION",
                 headers=wrong_org_full_header
             )
             
@@ -4730,7 +4848,7 @@ class TestModelRepo:
             wrong_project_full_header = {**basic_auth_header, **wrong_project_header}
             
             status, _, body = client.get(
-                "/api/v2/models?page=1&page_size=10&ownertypes=PROJECT",
+                "/api/v2/models?paging.page=1&paging.page_size=10&ownertypes=PROJECT",
                 headers=wrong_project_full_header
             )
             
@@ -4752,7 +4870,7 @@ class TestModelRepo:
             owner_types = ["ORGANIZATION", "PROJECT", "USER"]
             for owner_type in owner_types:
                 status, _, body = client.get(
-                    f"/api/v2/models?page=1&page_size=5&ownertypes={owner_type}",
+                    f"/api/v2/models?paging.page=1&paging.page_size=5&ownertypes={owner_type}",
                     headers=minimal_header
                 )
                 
@@ -4779,7 +4897,7 @@ class TestModelRepo:
             
             for case in special_cases:
                 status, _, body = client.get(
-                    f"/api/v2/models?page=1&page_size=5&ownertypes={case}",
+                    f"/api/v2/models?paging.page=1&paging.page_size=5&ownertypes={case}",
                     headers=full_header
                 )
                 
@@ -4833,7 +4951,7 @@ class TestModelRepo:
 
             def pick_one_model_id_by_owner_type(owner_type: str, header_to_use):
                 status, _, body = client.get(
-                    f"/api/v2/models?page=1&page_size=10&ownertypes={owner_type}",
+                    f"/api/v2/models?paging.page=1&paging.page_size=10&ownertypes={owner_type}",
                     headers=header_to_use,
                 )
                 print(f"List {owner_type} status: {status}")

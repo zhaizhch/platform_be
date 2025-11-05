@@ -12,22 +12,48 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestProcessPagingParams_DefaultsWhenNil(t *testing.T) {
+// TestProcessPagingParams_ReturnsAllWhenNil 测试当 paging 为 nil 时返回全部数据
+func TestProcessPagingParams_ReturnsAllWhenNil(t *testing.T) {
 	b := &modelBusiness{}
 	page, size, sort, order := b.processPagingParams(nil)
 
-	if page != 1 {
-		t.Fatalf("expected default page 1, got %d", page)
+	// 当 paging 为 nil 时，应该返回全部数据（pageSize=-1）
+	assert.Equal(t, int32(1), page, "page should be 1")
+	assert.Equal(t, int32(-1), size, "size should be -1 to return all data")
+	assert.Equal(t, string(types.DefaultAPISortKey), sort, "sort should be default")
+	assert.Equal(t, types.SortOrderDesc, order, "order should be default DESC")
+}
+
+// TestProcessPagingParams_ReturnsAllWhenPageSizeMinusOne 测试当 pageSize 为 -1 时返回全部数据
+func TestProcessPagingParams_ReturnsAllWhenPageSizeMinusOne(t *testing.T) {
+	b := &modelBusiness{}
+	req := &pbcommon.PagingRequest{
+		Page:     1,
+		PageSize: -1, // pageSize=-1 表示返回全部数据
+		Sort:     string(types.APISortKeyUpdatedAt),
+		Order:    types.SortOrderAsc,
 	}
-	if size != types.DefaultPageSize {
-		t.Fatalf("expected default page size %d, got %d", types.DefaultPageSize, size)
+	page, size, sort, order := b.processPagingParams(req)
+
+	assert.Equal(t, int32(1), page, "page should be 1")
+	assert.Equal(t, int32(-1), size, "size should be -1 to return all data")
+	assert.Equal(t, string(types.APISortKeyUpdatedAt), sort, "sort should be updated_at")
+	assert.Equal(t, types.SortOrderAsc, order, "order should be ASC")
+}
+
+// TestProcessPagingParams_ReturnsAllWhenPageSizeMinusOneWithDefaultSort 测试当 pageSize=-1 且不指定排序时使用默认排序
+func TestProcessPagingParams_ReturnsAllWhenPageSizeMinusOneWithDefaultSort(t *testing.T) {
+	b := &modelBusiness{}
+	req := &pbcommon.PagingRequest{
+		PageSize: -1, // pageSize=-1 表示返回全部数据
+		// 不指定 Sort 和 Order，应该使用默认值
 	}
-	if sort != string(types.DefaultAPISortKey) {
-		t.Fatalf("expected default sort %s, got %s", string(types.DefaultAPISortKey), sort)
-	}
-	if order != types.SortOrderDesc {
-		t.Fatalf("expected default order %s, got %s", types.SortOrderDesc, order)
-	}
+	page, size, sort, order := b.processPagingParams(req)
+
+	assert.Equal(t, int32(1), page, "page should be 1")
+	assert.Equal(t, int32(-1), size, "size should be -1 to return all data")
+	assert.Equal(t, string(types.DefaultAPISortKey), sort, "sort should be default created_at")
+	assert.Equal(t, types.SortOrderDesc, order, "order should be default DESC")
 }
 
 func TestProcessPagingParams_OrderAsc(t *testing.T) {
@@ -51,54 +77,58 @@ func TestProcessPagingParams_OrderAsc(t *testing.T) {
 	}
 }
 
+// TestProcessPagingParams_OrderDesc 测试降序排序（正常分页）
 func TestProcessPagingParams_OrderDesc(t *testing.T) {
 	b := &modelBusiness{}
 	req := &pbcommon.PagingRequest{
-		Sort:  string(types.APISortKeyUpdatedAt),
-		Order: types.SortOrderDesc,
+		Page:     1,
+		PageSize: 20, // 正常分页，不是返回全部
+		Sort:     string(types.APISortKeyUpdatedAt),
+		Order:    types.SortOrderDesc,
 	}
-	_, _, sort, order := b.processPagingParams(req)
+	page, size, sort, order := b.processPagingParams(req)
 
-	if sort != string(types.APISortKeyUpdatedAt) {
-		t.Fatalf("expected sort %s, got %s", string(types.APISortKeyUpdatedAt), sort)
-	}
-	if order != types.SortOrderDesc {
-		t.Fatalf("expected order %s, got %s", types.SortOrderDesc, order)
-	}
+	assert.Equal(t, int32(1), page, "page should be 1")
+	assert.Equal(t, int32(20), size, "size should be 20")
+	assert.Equal(t, string(types.APISortKeyUpdatedAt), sort, "sort should be updated_at")
+	assert.Equal(t, types.SortOrderDesc, order, "order should be DESC")
 }
 
+// TestProcessPagingParams_SortWhitelistAndDefault 测试排序白名单和默认值（正常分页）
 func TestProcessPagingParams_SortWhitelistAndDefault(t *testing.T) {
 	b := &modelBusiness{}
 
-	// 空 sort -> 默认
-	reqEmpty := &pbcommon.PagingRequest{Order: types.SortOrderAsc}
+	// 空 sort -> 默认，需要指定 pageSize 才能正常分页
+	reqEmpty := &pbcommon.PagingRequest{
+		Page:     1,
+		PageSize: 10,
+		Order:    types.SortOrderAsc,
+	}
 	_, _, sortEmpty, order := b.processPagingParams(reqEmpty)
-	if sortEmpty != string(types.DefaultAPISortKey) {
-		t.Fatalf("expected default sort %s, got %s", string(types.DefaultAPISortKey), sortEmpty)
-	}
-	if order != types.SortOrderAsc {
-		t.Fatalf("expected order %s, got %s", types.SortOrderAsc, order)
-	}
+	assert.Equal(t, string(types.DefaultAPISortKey), sortEmpty, "empty sort should use default")
+	assert.Equal(t, types.SortOrderAsc, order, "order should be ASC")
 
 	// 非白名单 -> 回退默认
-	reqBad := &pbcommon.PagingRequest{Sort: "NAME", Order: types.SortOrderDesc}
+	reqBad := &pbcommon.PagingRequest{
+		Page:     1,
+		PageSize: 10,
+		Sort:     "NAME",
+		Order:    types.SortOrderDesc,
+	}
 	_, _, sortBad, orderBad := b.processPagingParams(reqBad)
-	if sortBad != string(types.DefaultAPISortKey) {
-		t.Fatalf("expected fallback sort %s, got %s", string(types.DefaultAPISortKey), sortBad)
-	}
-	if orderBad != types.SortOrderDesc {
-		t.Fatalf("expected order %s, got %s", types.SortOrderDesc, orderBad)
-	}
+	assert.Equal(t, string(types.DefaultAPISortKey), sortBad, "invalid sort should fallback to default")
+	assert.Equal(t, types.SortOrderDesc, orderBad, "order should be DESC")
 
 	// 白名单 updated_at
-	reqUpdated := &pbcommon.PagingRequest{Sort: string(types.APISortKeyUpdatedAt), Order: types.SortOrderDesc}
+	reqUpdated := &pbcommon.PagingRequest{
+		Page:     1,
+		PageSize: 10,
+		Sort:     string(types.APISortKeyUpdatedAt),
+		Order:    types.SortOrderDesc,
+	}
 	_, _, sortUpdated, orderUpdated := b.processPagingParams(reqUpdated)
-	if sortUpdated != string(types.APISortKeyUpdatedAt) {
-		t.Fatalf("expected sort %s, got %s", string(types.APISortKeyUpdatedAt), sortUpdated)
-	}
-	if orderUpdated != types.SortOrderDesc {
-		t.Fatalf("expected order %s, got %s", types.SortOrderDesc, orderUpdated)
-	}
+	assert.Equal(t, string(types.APISortKeyUpdatedAt), sortUpdated, "sort should be updated_at")
+	assert.Equal(t, types.SortOrderDesc, orderUpdated, "order should be DESC")
 }
 
 func TestBuildModelMountPath(t *testing.T) {
