@@ -12,9 +12,11 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/infra/dmclient"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/infra/iam"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/infra/modelclient"
 	ticketrepo "gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/repo"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbdataset "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
+	pbmodel "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/modelrepo"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/ticketmanager"
 
 	"google.golang.org/protobuf/encoding/protojson"
@@ -26,27 +28,34 @@ type ticketBusiness struct {
 	ticketRepo    ticketrepo.TicketRepo
 	db            *gorm.DB
 	datasetClient pbdataset.DatasetManagerServiceClient
+	modelClient   pbmodel.ModelServiceClient
 }
 
 // NewTicketBusiness creates a new ticket business instance
-func NewTicketBusiness(db *gorm.DB, datasetClient pbdataset.DatasetManagerServiceClient) TicketBusiness {
+func NewTicketBusiness(
+	db *gorm.DB,
+	datasetClient pbdataset.DatasetManagerServiceClient,
+	modelClient pbmodel.ModelServiceClient,
+) TicketBusiness {
 	ticketRepo := ticketrepo.NewTicketRepo()
 	return &ticketBusiness{
 		ticketRepo:    ticketRepo,
 		db:            db,
 		datasetClient: datasetClient,
+		modelClient:   modelClient,
 	}
 }
 
 // CreateTicket creates a new ticket
 func (b *ticketBusiness) CreateTicket(
 	ctx context.Context,
+	header *pbcommon.Header,
 	ticket *api.Ticket,
 	refTicketID *types.UUID,
 	comment *string,
 ) (*types.UUID, error) {
 	logger := trace.GetLogger(ctx)
-	// 记录入参信息
+	// �记录入参信息
 	logger.Infof(
 		"Starting ticket creation process - Ticket: %+v, RefTicketID: %v, Comment: %v",
 		ticket,
@@ -56,7 +65,7 @@ func (b *ticketBusiness) CreateTicket(
 
 	// 如果指定了refTicketID，说明是基于已有终态工单创建，提取该工单对应信息
 	if refTicketID != nil {
-		err := b.processReferenceTicket(ctx, ticket, refTicketID)
+		err := b.processReferenceTicket(ctx, header, ticket, refTicketID)
 		if err != nil {
 			return nil, err
 		}
@@ -114,6 +123,7 @@ func (b *ticketBusiness) isFinalStatus(status string) bool {
 // processReferenceTicket handles the logic for creating a ticket based on a reference ticket
 func (b *ticketBusiness) processReferenceTicket(
 	ctx context.Context,
+	header *pbcommon.Header,
 	ticket *api.Ticket,
 	refTicketID *types.UUID,
 ) error {
@@ -138,7 +148,13 @@ func (b *ticketBusiness) processReferenceTicket(
 		return NewErrAlreadyExists("a non-final ticket")
 	}
 
-	// TODO: 调用dataset接口，检查version状态，empty状态才允许创建工单
+	// 根据工单类型，调用dataset或者model接口，检查version状态，dataset为empty状态才允许创建工单
+	ticketType := api.FromStringTicketType(refTicket.Type)
+	if ticketType == api.TicketTypeDataImport || ticketType == api.TicketTypeModelImport {
+		if err := b.processVersionStatusCheck(ctx, header, ticketType, refTicket); err != nil {
+			return err
+		}
+	}
 
 	// 如果基于现有工单ID，赋值数据库中的内容
 	ticket.Type = refTicket.Type
@@ -648,7 +664,7 @@ func (b *ticketBusiness) validateAndPrepareUpdate(
 
 	// Validate status transition
 	currentStatus := FromStringTicketStatus(currentTicket.Status)
-	if err := b.validateStatusTransition(currentStatus, req.Action, versionID, req.IsAdmin); err != nil {
+	if err := b.validateStatusTransition(currentStatus, req.Action, req.IsAdmin); err != nil {
 		return "", "", err
 	}
 
@@ -684,7 +700,7 @@ func (b *ticketBusiness) executePreTransactionOperations(
 
 	// Handle cancel or acceptance fail actions with version status checking
 	if (req.Action == TicketActionCancel || req.Action == TicketActionAcceptanceFail) &&
-		ticketType == api.TicketTypeDataImport {
+		(ticketType == api.TicketTypeDataImport || ticketType == api.TicketTypeModelImport) {
 		return b.handleCancelOrFailOperation(ctx, header, req, currentTicket, versionID)
 	}
 
@@ -700,6 +716,47 @@ func (b *ticketBusiness) handleAcceptancePassOperation(
 	versionID string,
 ) error {
 	logger := trace.GetLogger(ctx)
+
+	// Determine ticket type
+	ticketType := api.FromStringTicketType(currentTicket.Type)
+
+	// Check version status based on ticket type
+	if versionID != "" {
+		versionUUID := types.MustParseUUID(versionID)
+		var datasetID types.UUID
+		var modelID types.UUID
+
+		switch ticketType {
+		case api.TicketTypeDataImport:
+			// Extract dataset ID from ticket extra info
+			var extraInfo pb.DataImportResponseInfo
+			if err := protojson.Unmarshal(currentTicket.ExtraInfo, &extraInfo); err != nil {
+				return fmt.Errorf("failed to unmarshal extra_info for data import ticket: %w", err)
+			}
+			datasetID = types.MustParseUUID(extraInfo.DatasetId)
+
+		case api.TicketTypeModelImport:
+			// Extract model ID from ticket extra info
+			var extraInfo pb.ModelImportCreateInfo
+			if err := protojson.Unmarshal(currentTicket.ExtraInfo, &extraInfo); err != nil {
+				return fmt.Errorf("failed to unmarshal extra_info for model import ticket: %w", err)
+			}
+			modelID = types.MustParseUUID(extraInfo.ModelId)
+		}
+
+		// Check version status for acceptance pass
+		if err := b.checkVersionStatusForAcceptancePass(
+			ctx,
+			header,
+			ticketType,
+			datasetID,
+			modelID,
+			versionUUID,
+		); err != nil {
+			return err
+		}
+	}
+
 	if err := b.triggerSyncVersionComplete(ctx, header, currentTicket, versionID); err != nil {
 		logger.Errorf("Failed to trigger sync version completion for ticket %s: %v", req.TicketID.String(), err)
 		return NewErrInternal(fmt.Errorf("failed to trigger version completion: %w", err))
@@ -743,32 +800,80 @@ func (b *ticketBusiness) handleCancelOrFailOperation(
 	versionID string,
 ) error {
 	logger := trace.GetLogger(ctx)
-	// Parse the version ID
-	versionUUID := types.MustParseUUID(versionID)
 
-	// Extract dataset ID from ticket extra info
-	var extraInfo pb.DataImportResponseInfo
-	if err := protojson.Unmarshal(currentTicket.ExtraInfo, &extraInfo); err != nil {
-		return fmt.Errorf("failed to unmarshal extra_info for data import ticket: %w", err)
-	}
-	datasetUUID := types.MustParseUUID(extraInfo.DatasetId)
+	// Determine ticket type
+	ticketType := api.FromStringTicketType(currentTicket.Type)
 
-	// Get the version information
-	versionInfo, err := dmclient.GetVersion(ctx, header, datasetUUID, versionUUID, b.datasetClient)
-	if err != nil {
-		logger.Errorf("Failed to get version info for ticket %s: %v", req.TicketID.String(), err)
-		return NewErrInternal(fmt.Errorf("failed to get version info: %w", err))
-	}
+	switch ticketType {
+	case api.TicketTypeDataImport:
+		// Handle data import ticket (existing logic)
+		// Parse the version ID
+		versionUUID := types.MustParseUUID(versionID)
 
-	// Check if version is in calculating or quota pending state
-	if versionInfo.VersionItem != nil {
-		versionStatus := types.DatasetVersionState(versionInfo.VersionItem.Status)
-		if versionStatus == types.DatasetVersionStateCalculating ||
-			versionStatus == types.DatasetVersionStateQuotaPending {
-			return NewErrValidation("version_status",
-				fmt.Sprintf("version is in %s state, cannot cancel or reject", versionStatus))
+		// Extract dataset ID from ticket extra info
+		var extraInfo pb.DataImportResponseInfo
+		if err := protojson.Unmarshal(currentTicket.ExtraInfo, &extraInfo); err != nil {
+			return fmt.Errorf("failed to unmarshal extra_info for data import ticket: %w", err)
 		}
+		datasetUUID := types.MustParseUUID(extraInfo.DatasetId)
+
+		// Get the version information
+		versionInfo, err := dmclient.GetVersion(ctx, header, datasetUUID, versionUUID, b.datasetClient)
+		if err != nil {
+			logger.Errorf("Failed to get version info for ticket %s: %v", req.TicketID.String(), err)
+			return NewErrInternal(fmt.Errorf("failed to get version info: %w", err))
+		}
+
+		// Check if version is in calculating or quota pending state
+		if versionInfo.VersionItem != nil {
+			versionStatus := types.DatasetVersionState(versionInfo.VersionItem.Status)
+			if versionStatus == types.DatasetVersionStateCalculating ||
+				versionStatus == types.DatasetVersionStateQuotaPending {
+				return NewErrValidation("version_status",
+					fmt.Sprintf("version is in %s state, cannot cancel or reject", versionStatus))
+			}
+		}
+
+	case api.TicketTypeModelImport:
+		// Handle model import ticket (new logic)
+		// Parse the version ID
+		versionUUID := types.MustParseUUID(versionID)
+
+		// Extract model ID from ticket extra info
+		var extraInfo pb.ModelImportCreateInfo
+		if err := protojson.Unmarshal(currentTicket.ExtraInfo, &extraInfo); err != nil {
+			return fmt.Errorf("failed to unmarshal extra_info for model import ticket: %w", err)
+		}
+		modelUUID := types.MustParseUUID(extraInfo.ModelId)
+
+		// Call model client to get model and revision information
+		modelResponse, err := modelclient.GetModelRevision(ctx, header, modelUUID, versionUUID, b.modelClient)
+		if err != nil {
+			logger.Errorf("Failed to get model info for ticket %s: %v", req.TicketID.String(), err)
+			return NewErrInternal(fmt.Errorf("failed to get model info: %w", err))
+		}
+
+		// Check if model revision is in a state that prevents cancellation
+		if modelResponse != nil && modelResponse.Revision != nil {
+			// Get the state from the revision
+			state := modelResponse.Revision.State
+
+			// Check if model revision is in importing state
+			if state == pbmodel.RevisionState_REVISION_IMPORTING {
+				return NewErrValidation("model_revision_state",
+					fmt.Sprintf("model revision is in %s state, cannot cancel or reject", state.String()))
+			}
+
+			// Log the model info for debugging
+			logger.Infof("Model info retrieved - ID: %s, Revision: %s, State: %s",
+				modelResponse.Revision.ModelId, modelResponse.Revision.Id, state.String())
+		}
+
+	default:
+		// For other ticket types, no special handling needed
+		return nil
 	}
+
 	return nil
 }
 
@@ -845,7 +950,6 @@ func (b *ticketBusiness) getNewStatusFromAction(action TicketAction) (TicketStat
 func (b *ticketBusiness) validateStatusTransition(
 	currentStatus TicketStatus,
 	action TicketAction,
-	versionID string,
 	isAdmin bool,
 ) error {
 	// Check permissions based on user role
@@ -854,7 +958,7 @@ func (b *ticketBusiness) validateStatusTransition(
 	}
 
 	// Validate specific action transitions
-	return b.validateSpecificActionTransition(currentStatus, action, versionID)
+	return b.validateSpecificActionTransition(currentStatus, action)
 }
 
 // validateActionPermissions checks if the user has permission to perform the action
@@ -872,11 +976,10 @@ func (b *ticketBusiness) validateActionPermissions(action TicketAction, isAdmin 
 func (b *ticketBusiness) validateSpecificActionTransition(
 	currentStatus TicketStatus,
 	action TicketAction,
-	versionID string,
 ) error {
 	switch action {
 	case TicketActionAcceptancePass, TicketActionAcceptanceFail:
-		return b.validateAcceptanceActions(currentStatus, action, versionID)
+		return b.validateAcceptanceActions(currentStatus)
 	case TicketActionCancel:
 		return b.validateCancelAction(currentStatus)
 	case TicketActionAccept:
@@ -893,8 +996,6 @@ func (b *ticketBusiness) validateSpecificActionTransition(
 // validateAcceptanceActions validates acceptance pass/fail actions
 func (b *ticketBusiness) validateAcceptanceActions(
 	currentStatus TicketStatus,
-	action TicketAction,
-	versionID string,
 ) error {
 	// Only allowed when status is TO_BE_ACCEPTED
 	if currentStatus != TicketStatusToBeAccepted {
@@ -906,23 +1007,6 @@ func (b *ticketBusiness) validateAcceptanceActions(
 			),
 		)
 	}
-
-	// 调用接口获取版本状态，如果版本状态为calculated,说明文件已完成格式验证和大小统计，此时允许用户验收通过
-	// Only allow acceptance pass if version status is calculated
-	if action == TicketActionAcceptancePass && versionID != "" {
-		// TODO: wy: 调用接口获取版本状态，此处使用faked状态
-		versionStatus := "Calculated"
-		if versionStatus != "Calculated" {
-			return NewErrValidation(
-				"action",
-				fmt.Sprintf(
-					"acceptance pass only allowed when version status is calculated, current status: %s",
-					versionStatus,
-				),
-			)
-		}
-	}
-
 	return nil
 }
 
@@ -1056,4 +1140,177 @@ func (b *ticketBusiness) triggerSyncVersionComplete(
 		// Should not reach here based on caller logic
 		return fmt.Errorf("unsupported ticket type for version completion: %s", ticket.Type)
 	}
+}
+
+// processVersionStatusCheck extracts version info from ticket and checks version status
+func (b *ticketBusiness) processVersionStatusCheck(
+	ctx context.Context,
+	header *pbcommon.Header,
+	ticketType api.TicketType,
+	refTicket *api.Ticket,
+) error {
+	var versionID types.UUID
+	var datasetID types.UUID
+	var modelID types.UUID
+
+	if ticketType == api.TicketTypeDataImport {
+		var extraInfo pb.DataImportResponseInfo
+		if err := protojson.Unmarshal(refTicket.ExtraInfo, &extraInfo); err != nil {
+			return fmt.Errorf("failed to unmarshal extra_info for data import ticket: %w", err)
+		}
+		versionID = types.MustParseUUID(extraInfo.VersionId)
+		datasetID = types.MustParseUUID(extraInfo.DatasetId)
+	} else {
+		// ticketType == api.TicketTypeModelImport
+		var extraInfo pb.ModelImportCreateInfo
+		if err := protojson.Unmarshal(refTicket.ExtraInfo, &extraInfo); err != nil {
+			return fmt.Errorf("failed to unmarshal extra_info for model import ticket: %w", err)
+		}
+		versionID = types.MustParseUUID(extraInfo.VersionId)
+		modelID = types.MustParseUUID(extraInfo.ModelId)
+	}
+
+	// Check version status for ticket creation
+	return b.checkVersionStatusForTicketCreation(ctx, header, ticketType, datasetID, modelID, versionID)
+}
+
+// checkVersionStatusForTicketCreation checks if the version status allows ticket creation
+func (b *ticketBusiness) checkVersionStatusForTicketCreation(
+	ctx context.Context,
+	header *pbcommon.Header,
+	ticketType api.TicketType,
+	datasetID types.UUID,
+	modelID types.UUID,
+	versionID types.UUID,
+) error {
+	return b.checkVersionStatus(ctx, header, ticketType, datasetID, modelID, versionID, versionCheckTypeTicketCreation)
+}
+
+// checkVersionStatusForAcceptancePass checks if the version status allows acceptance pass
+func (b *ticketBusiness) checkVersionStatusForAcceptancePass(
+	ctx context.Context,
+	header *pbcommon.Header,
+	ticketType api.TicketType,
+	datasetID types.UUID,
+	modelID types.UUID,
+	versionID types.UUID,
+) error {
+	return b.checkVersionStatus(ctx, header, ticketType, datasetID, modelID, versionID, versionCheckTypeAcceptancePass)
+}
+
+// versionCheckType defines the type of version status check to perform
+type versionCheckType int
+
+const (
+	versionCheckTypeTicketCreation versionCheckType = iota
+	versionCheckTypeAcceptancePass
+)
+
+// getVersionStatusRequirement returns the required status based on check type
+func (b *ticketBusiness) getVersionStatusRequirement(checkType versionCheckType) types.DatasetVersionState {
+	switch checkType {
+	case versionCheckTypeTicketCreation:
+		return types.DatasetVersionStateEmpty
+	case versionCheckTypeAcceptancePass:
+		return types.DatasetVersionStateCalculated
+	default:
+		return types.DatasetVersionStateEmpty
+	}
+}
+
+// getVersionStatusErrorMessage returns the error message based on check type
+func (b *ticketBusiness) getVersionStatusErrorMessage(
+	checkType versionCheckType,
+	currentStatus types.DatasetVersionState,
+) string {
+	switch checkType {
+	case versionCheckTypeTicketCreation:
+		return fmt.Sprintf("version status must be EMPTY to create ticket, current status: %s", currentStatus)
+	case versionCheckTypeAcceptancePass:
+		return fmt.Sprintf("version status must be CALCULATED for acceptance pass, current status: %s", currentStatus)
+	default:
+		return fmt.Sprintf("version status check failed, current status: %s", currentStatus)
+	}
+}
+
+// checkVersionStatus performs the actual version status check based on ticket type and check type
+func (b *ticketBusiness) checkVersionStatus(
+	ctx context.Context,
+	header *pbcommon.Header,
+	ticketType api.TicketType,
+	datasetID types.UUID,
+	modelID types.UUID,
+	versionID types.UUID,
+	checkType versionCheckType,
+) error {
+	logger := trace.GetLogger(ctx)
+
+	switch ticketType {
+	case api.TicketTypeDataImport:
+		if datasetID.IsEmpty() || versionID.IsEmpty() {
+			return fmt.Errorf(
+				"dataset ID or versionID is required for data import tickets, got datasetID: %s, versionID: %s",
+				datasetID.String(),
+				versionID.String(),
+			)
+		}
+
+		// Get the version information
+		versionInfo, err := dmclient.GetVersion(ctx, header, datasetID, versionID, b.datasetClient)
+		if err != nil {
+			logger.Errorf("Failed to get dataset version info: %v", err)
+			return NewErrInternal(fmt.Errorf("failed to get dataset version info: %w", err))
+		}
+
+		// Check version status based on check type
+		if versionInfo.VersionItem != nil {
+			versionStatus := types.DatasetVersionState(versionInfo.VersionItem.Status)
+			requiredStatus := b.getVersionStatusRequirement(checkType)
+			if versionStatus != requiredStatus {
+				return NewErrValidation("version_status", b.getVersionStatusErrorMessage(checkType, versionStatus))
+			}
+		}
+
+	case api.TicketTypeModelImport:
+		if modelID.IsEmpty() || versionID.IsEmpty() {
+			return fmt.Errorf(
+				"model ID and version ID are required for model import tickets, got modelID: %s, versionID: %s",
+				modelID.String(),
+				versionID.String(),
+			)
+		}
+
+		// Call model client to get model and revision information
+		modelResponse, err := modelclient.GetModelRevision(ctx, header, modelID, versionID, b.modelClient)
+		if err != nil {
+			logger.Errorf("Failed to get model revision info: %v", err)
+			return NewErrInternal(fmt.Errorf("failed to get model revision info: %w", err))
+		}
+
+		// Check if model revision is in ALLOCATED state
+		// TODO: change version status if model add related status
+		if modelResponse != nil && modelResponse.Revision != nil {
+			state := modelResponse.Revision.State
+			if state != pbmodel.RevisionState_REVISION_ALLOCATED {
+				errorMsg := fmt.Sprintf(
+					"model revision status must be ALLOCATED to create ticket, current status: %s",
+					state.String(),
+				)
+				// For acceptance pass, we might want a different message
+				if checkType == versionCheckTypeAcceptancePass {
+					errorMsg = fmt.Sprintf(
+						"model revision status must be ALLOCATED for acceptance pass, current status: %s",
+						state.String(),
+					)
+				}
+				return NewErrValidation("model_revision_state", errorMsg)
+			}
+		}
+
+	default:
+		// For other ticket types, no version status validation needed
+		return nil
+	}
+
+	return nil
 }

@@ -571,7 +571,145 @@ class TestTicketManagerUpdate:
         assert status == 400
         print("无效动作正确返回400错误")
 
-        # TODO: wy: 分别添加管理模式和用户模式下的更新操作
+    @pytest.mark.smoke
+    def test_update_ticket_user_mode(self, ctx, platform_auth_headers):
+        """普通用户模式下工单更新功能测试"""
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
+        quotamanager = ctx.grpc_server("QuotaManagerServer")
+        quotamanager.start()
+
+        client = platformcenter.client(endpoint="restful")
+        project_id="1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
+        org_id="f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
+
+        # 普通用户头信息
+        user_headers = platform_auth_headers["testuser-7"]
+        headers = {
+            **user_headers,
+            "Content-Type": "application/json",
+            "Organization-ID": org_id,
+            "Project-ID": project_id,
+        }
+
+        # 管理员用户头信息，启用管理模式
+        admin_headers = platform_auth_headers["admin"]
+        admin_headers["In-Management-Mode"] = True
+        admin_request_headers = {
+            **admin_headers,
+            "Content-Type": "application/json",
+            "Organization-ID": org_id,
+            "Project-ID": project_id,
+        }
+
+        # 4. 创建一个新的工单用于验收测试
+        create_dataset_request = {
+            "dataset": {
+                "name": "TestDatasetManualUpload",
+                "source_name": "test_source_manual",
+                "description": "This is a test dataset for MANUAL_UPLOAD",
+                "category": "LLM_FT",
+                "format": "ALPACA_FT",
+                "purpose": "TRAINING",
+                "tags": {
+                    "environment": "test",
+                    "project": "manual_upload_test"
+                }
+            },
+            "version": {
+                "name": "v1.0",
+                "description": "Initial version with MANUAL_UPLOAD",
+                "import_method": "MANUAL_UPLOAD",
+                "size": 2048000,
+                "comment": "Manual upload test comment"
+            }
+        }
+
+        # 创建数据集
+        status, _, res_body = client.post("/api/v2/datasets", 
+                                        body=create_dataset_request, 
+                                        headers=headers)
+        
+        # 验证创建成功
+        assert status == 200
+        dataset_id = res_body.id
+        version_id = res_body.version_id
+        ticket_id = res_body.ticket_id
+        print(f"创建 MANUAL_UPLOAD 数据集成功: {res_body}")
+
+        # 2. 用户撤销操作 (CANCEL)
+        cancel_body = {
+            "action": "CANCEL",
+            "comment": "用户撤销工单"
+        }
+        status, _, cancel_res = client.put(f"/api/v2/tickets/{ticket_id}", 
+                                          body=cancel_body, 
+                                          headers=headers)
+        assert status == 200
+        print(f"用户撤销操作成功: {cancel_res}")
+
+        # 3. 验证工单状态已更新为CANCELED
+        status, _, ticket_res = client.get(f"/api/v2/tickets/{ticket_id}", headers=headers)
+        assert status == 200
+        assert ticket_res.status == "CANCELED"
+        print(f"工单状态已更新为CANCELED: {ticket_res.status}")
+
+        # 4. 创建一个新的工单用于验收测试
+        create_dataset_request = {
+            "dataset": {
+                "name": "TestDatasetManualUpload1",
+                "source_name": "test_source_manual",
+                "description": "This is a test dataset for MANUAL_UPLOAD",
+                "category": "LLM_FT",
+                "format": "ALPACA_FT",
+                "purpose": "TRAINING",
+                "tags": {
+                    "environment": "test",
+                    "project": "manual_upload_test"
+                }
+            },
+            "version": {
+                "name": "v2.0",
+                "description": "Initial version with MANUAL_UPLOAD",
+                "import_method": "MANUAL_UPLOAD",
+                "size": 2048000,
+                "comment": "Manual upload test comment"
+            }
+        }
+
+        # 创建数据集
+        status, _, res_body = client.post("/api/v2/datasets", 
+                                        body=create_dataset_request, 
+                                        headers=headers)
+        
+        # 验证创建成功
+        assert status == 200
+        dataset_id = res_body.id
+        version_id = res_body.version_id
+        acceptance_ticket_id = res_body.ticket_id
+        print(f"创建 MANUAL_UPLOAD 数据集成功: {res_body}")
+
+        # 5. 管理员接单并完成，使工单进入TO_BE_ACCEPTED状态
+        # 管理员接单
+        accept_body = {
+            "action": "ACCEPT",
+            "comment": "管理员接单"
+        }
+        status, _, accept_res = client.put(f"/api/v2/tickets/{acceptance_ticket_id}", 
+                                          body=accept_body, 
+                                          headers=admin_request_headers)
+        assert status == 200
+
+        # 管理员完成
+        complete_body = {
+            "action": "COMPLETE",
+            "comment": "管理员完成处理"
+        }
+        status, _, complete_res = client.put(f"/api/v2/tickets/{acceptance_ticket_id}", 
+                                            body=complete_body, 
+                                            headers=admin_request_headers)
+        assert status == 500  # 未添加servicetoken，管理员完成操作应返回500错误
 
 class TestTicketManagerStats:
     """工单统计功能测试用例"""

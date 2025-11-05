@@ -80,6 +80,8 @@ const (
 	DatasetCategoryUnspecified DatasetCategory = "CATEGORY_UNSPECIFIED"
 	// DatasetCategoryLLMFT 大语言模型微调数据集
 	DatasetCategoryLLMFT DatasetCategory = "LLM_FT"
+	// DatasetCategoryPreTraining 预训练数据集
+	DatasetCategoryPreTraining DatasetCategory = "PRE_TRAINING"
 	// DatasetCategoryOthers 其他类型数据集
 	DatasetCategoryOthers DatasetCategory = "OTHERS"
 )
@@ -96,6 +98,8 @@ const (
 	DatasetFormatShareGPTFT DatasetFormat = "SHAREGPT_FT"
 	// DatasetFormatOpenAIFT OpenAI微调格式
 	DatasetFormatOpenAIFT DatasetFormat = "OPENAI_FT"
+	// DatasetFormatPreTraining 预训练格式
+	DatasetFormatPreTraining DatasetFormat = "PRE_TRAINING"
 	// DatasetFormatOthers 其他格式
 	DatasetFormatOthers DatasetFormat = "OTHERS"
 )

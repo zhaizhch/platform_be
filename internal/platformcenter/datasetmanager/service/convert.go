@@ -133,6 +133,11 @@ func convertDatasetModel(request *pb.CreateDatasetRequest) (*api.Dataset, error)
 		OwnerType:  types.OwnerTypeUser,
 	}
 
+	// Validate dataset format based on category
+	if err := validateDatasetFormatByCategory(dataset.Category, dataset.Format); err != nil {
+		return nil, err
+	}
+
 	// Set header information
 	if err := setHeaderInfo(dataset, request); err != nil {
 		return nil, fmt.Errorf("failed to set header info: %w", err)
@@ -153,6 +158,36 @@ func convertDatasetModel(request *pb.CreateDatasetRequest) (*api.Dataset, error)
 	}
 
 	return dataset, nil
+}
+
+// validateDatasetFormatByCategory validates that the dataset format is appropriate for the given category
+func validateDatasetFormatByCategory(category types.DatasetCategory, format types.DatasetFormat) error {
+	switch category {
+	case types.DatasetCategoryLLMFT:
+		// For LLM fine-tuning, format must be ALPACA_FT, SHAREGPT_FT, or OPENAI_FT
+		if format != types.DatasetFormatAlpacaFT &&
+			format != types.DatasetFormatShareGPTFT &&
+			format != types.DatasetFormatOpenAIFT {
+			return fmt.Errorf(
+				"for LLM_FT category, format must be ALPACA_FT, SHAREGPT_FT, or OPENAI_FT, got %s",
+				format,
+			)
+		}
+	case types.DatasetCategoryPreTraining:
+		// For pre-training, format must be PRE_TRAINING
+		if format != types.DatasetFormatPreTraining {
+			return fmt.Errorf("for PRE_TRAINING category, format must be PRE_TRAINING, got %s", format)
+		}
+	case types.DatasetCategoryOthers:
+		// For others, format must be OTHERS
+		if format != types.DatasetFormatOthers {
+			return fmt.Errorf("for OTHERS category, format must be OTHERS, got %s", format)
+		}
+	default:
+		// For any other category, return an error
+		return fmt.Errorf("unsupported dataset category: %s", category)
+	}
+	return nil
 }
 
 // convertVersionModel converts protobuf version to business model

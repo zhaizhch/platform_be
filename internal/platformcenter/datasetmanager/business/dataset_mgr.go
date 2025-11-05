@@ -119,19 +119,25 @@ func (dm *datasetManager) CreateDataset(
 		version.ImportMethod == types.DatasetImportMethodManualUpload {
 
 		// Handle the complex import method logic in a single transaction
-		versionID, err := dm.handleComplexImportMethod(ctx, header, dataset, version, comment)
+		versionID, ticketID, err := dm.handleComplexImportMethod(ctx, header, dataset, version, comment)
 		if err != nil {
 			log.Errorf("Failed to handle complex import method: %v", err)
 			return nil, err
 		}
 
-		result.DatasetID = dataset.ID.String()
-		result.VersionID = versionID.String()
+		result.DatasetID = dataset.ID
+		result.VersionID = *versionID
+		ticketIDStr := "nil"
+		if ticketID != nil {
+			result.TicketID = ticketID
+			ticketIDStr = ticketID.String()
+		}
 
 		log.Infof(
-			"Dataset created successfully with complex import method: dataset_id=%s, version_id=%s",
+			"Dataset created successfully with complex import method: dataset_id=%s, version_id=%s, ticket_id=%s",
 			result.DatasetID,
 			result.VersionID,
+			ticketIDStr,
 		)
 		return result, nil
 	}
@@ -176,8 +182,8 @@ func (dm *datasetManager) CreateDataset(
 
 		_ = header
 
-		result.DatasetID = dataset.ID.String()
-		result.VersionID = version.ID.String()
+		result.DatasetID = dataset.ID
+		result.VersionID = version.ID
 		return nil
 	})
 	if err != nil {
@@ -196,15 +202,16 @@ func (dm *datasetManager) handleComplexImportMethod(
 	dataset *api.Dataset,
 	requestVersion *api.DatasetVersion,
 	comment string,
-) (*types.UUID, error) {
+) (*types.UUID, *types.UUID, error) {
 	// TODO: wy 优化回滚逻辑
 	switch requestVersion.ImportMethod {
 	case types.DatasetImportMethodSaveAs:
-		return dm.handleSaveAsImport(ctx, header, dataset, requestVersion)
+		versionID, err := dm.handleSaveAsImport(ctx, header, dataset, requestVersion)
+		return versionID, nil, err
 	case types.DatasetImportMethodManualUpload:
 		return dm.handleManualUploadImport(ctx, header, requestVersion, dataset, comment)
 	default:
-		return nil, NewErrValidation(
+		return nil, nil, NewErrValidation(
 			"import_method",
 			fmt.Sprintf("unsupported complex import method: %s", requestVersion.ImportMethod),
 		)
@@ -218,7 +225,7 @@ func (dm *datasetManager) handleManualUploadImport(
 	requestVersion *api.DatasetVersion,
 	dataset *api.Dataset,
 	comment string,
-) (*types.UUID, error) {
+) (*types.UUID, *types.UUID, error) {
 	log := trace.GetLogger(ctx)
 	log.Infof("Starting MANUAL_UPLOAD import workflow for dataset %s", dataset.ID.String())
 
@@ -233,7 +240,7 @@ func (dm *datasetManager) handleManualUploadImport(
 		types.OwnerTypeUser,
 	)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	// Create version and version source in database
@@ -246,7 +253,7 @@ func (dm *datasetManager) handleManualUploadImport(
 	)
 	if err != nil {
 		dm.versionManager.CleanupDirectories(ctx, header, createDirResp.StoragePath, createDirResp.SoftLinkPath)
-		return nil, err
+		return nil, nil, err
 	}
 
 	// Handle quota deduction
@@ -259,16 +266,19 @@ func (dm *datasetManager) handleManualUploadImport(
 			createDirResp.StoragePath,
 			createDirResp.SoftLinkPath,
 		)
-		return nil, err
+		return nil, nil, err
 	}
 
 	// Handle ticket processing
-	if err := dm.versionManager.HandleManualCopyTicket(ctx, header, version, comment, createDirResp); err != nil {
-		return nil, err
+	ticketID, err := dm.versionManager.HandleManualCopyTicket(ctx, header, version, comment, createDirResp)
+	if err != nil {
+		return nil, nil, err
 	}
+	// Since HandleManualCopyTicket doesn't return the ticket ID, we can't log it here
+	log.Infof("Version %s MANUAL_UPLOAD workflow completed successfully with ticket %s, status: EMPTY",
+		requestVersion.ID.String(), ticketID.String())
 
-	log.Infof("Version %s MANUAL_UPLOAD workflow completed successfully, status: EMPTY", requestVersion.ID.String())
-	return &requestVersion.ID, nil
+	return &requestVersion.ID, ticketID, nil
 }
 
 // createManualCopyVersion creates version and version source in database for manual copy

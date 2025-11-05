@@ -20,6 +20,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/infra/iam"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbdataset "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
+	pbmodel "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/modelrepo"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/ticketmanager"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -36,6 +37,7 @@ type TicketManagerService struct {
 	ticketBusiness business.TicketBusiness
 	db             *gorm.DB
 	datasetClient  pbdataset.DatasetManagerServiceClient
+	modelClient    pbmodel.ModelServiceClient
 }
 
 // NewTicketManagerService create service for ticket manager
@@ -52,11 +54,13 @@ func NewTicketManagerService(comp components.PlatformComponents, port int) (serv
 		return nil, fmt.Errorf("failed to create gRPC client connection: %w", err)
 	}
 	datasetClient := pbdataset.NewDatasetManagerServiceClient(commonConn)
+	modelClient := pbmodel.NewModelServiceClient(commonConn)
 
 	return &TicketManagerService{
-		ticketBusiness: business.NewTicketBusiness(comp.GetDB(), datasetClient),
+		ticketBusiness: business.NewTicketBusiness(comp.GetDB(), datasetClient, modelClient),
 		db:             db,
 		datasetClient:  datasetClient,
+		modelClient:    modelClient,
 	}, nil
 }
 
@@ -135,7 +139,7 @@ func (s *TicketManagerService) CreateTicket(
 	}
 
 	// Step 4: Call business layer to create ticket
-	ticketID, err := s.ticketBusiness.CreateTicket(ctx, ticket, refTicketID, &request.Comment)
+	ticketID, err := s.ticketBusiness.CreateTicket(ctx, request.Header, ticket, refTicketID, &request.Comment)
 	if err != nil {
 		traceLogger.Errorf("Business layer failed to create ticket: %v", err)
 		return nil, s.handleBusinessError(err)

@@ -192,7 +192,7 @@ func (vm *versionManager) AddVersion(
 	datasetID types.UUID,
 	version *api.DatasetVersion,
 	comment string,
-) (id *types.UUID, err error) {
+) (versionID *types.UUID, ticketID *types.UUID, err error) {
 	log := trace.GetLogger(ctx)
 	log.Infof("Starting to add version to dataset: %s", datasetID)
 
@@ -200,27 +200,31 @@ func (vm *versionManager) AddVersion(
 	dataset, err := vm.datasetRepo.GetByID(ctx, vm.db, datasetID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, NewErrNotFound("dataset", datasetID.String())
+			return nil, nil, NewErrNotFound("dataset", datasetID.String())
 		}
 		log.Errorf("Failed to get dataset: %v", err)
-		return nil, NewErrInternal(err)
+		return nil, nil, NewErrInternal(err)
 	}
 
 	// 权限检查
 	if dataset.OwnerID != header.GetUser().Id {
 		log.Errorf("you are not allowed to get version files owned by others")
-		return nil, NewErrPermissionDenied("dataset", datasetID.String())
+		return nil, nil, NewErrPermissionDenied("dataset", datasetID.String())
 	}
 
 	// Handle different import methods (includes database creation for each method)
-	versionID, err := vm.handleImportMethod(ctx, header, datasetID, version, comment)
+	versionID, ticketID, err = vm.handleImportMethod(ctx, header, datasetID, version, comment)
 	if err != nil {
 		log.Errorf("Failed to handle import method: %v", err)
-		return nil, err
+		return nil, nil, err
+	}
+	// Log the ticket ID for debugging if it exists
+	if ticketID != nil {
+		log.Debugf("Created ticket with ID: %s", ticketID.String())
 	}
 
 	log.Infof("Version added successfully: version_id=%s", versionID)
-	return versionID, nil
+	return versionID, ticketID, nil
 }
 
 // GetVersion 获取版本详情
@@ -1695,22 +1699,21 @@ func (vm *versionManager) handleImportMethod(
 	datasetID types.UUID,
 	requestVersion *api.DatasetVersion,
 	comment string,
-) (*types.UUID, error) {
+) (*types.UUID, *types.UUID, error) {
 	switch requestVersion.ImportMethod {
 	case types.DatasetImportMethodSaveAs:
-		return vm.handleSaveAsImport(ctx, header, datasetID, requestVersion)
+		versionID, err := vm.handleSaveAsImport(ctx, header, datasetID, requestVersion)
+		return versionID, nil, err
 	case types.DatasetImportMethodManualUpload:
 		// Handle manual copy import method
-		versionID, err := vm.handleManualCopyImport(ctx, header, datasetID, requestVersion, comment)
-		if err != nil {
-			return nil, err
-		}
-		return versionID, nil
+		versionID, ticketID, err := vm.handleManualCopyImport(ctx, header, datasetID, requestVersion, comment)
+		return versionID, ticketID, err
 	case types.DatasetImportMethodUpload:
 		// These methods create database records directly
-		return vm.createVersionRecord(ctx, datasetID, requestVersion)
+		versionID, err := vm.createVersionRecord(ctx, datasetID, requestVersion)
+		return versionID, nil, err
 	default:
-		return nil, NewErrValidation(
+		return nil, nil, NewErrValidation(
 			"import_method",
 			fmt.Sprintf("unsupported import method: %s", requestVersion.ImportMethod),
 		)
@@ -2159,7 +2162,7 @@ func (vm *versionManager) handleManualCopyImport(
 	datasetID types.UUID,
 	requestVersion *api.DatasetVersion,
 	comment string,
-) (*types.UUID, error) {
+) (*types.UUID, *types.UUID, error) {
 	log := trace.GetLogger(ctx)
 	log.Infof("Starting MANUAL_UPLOAD import workflow for dataset %s", datasetID.String())
 
@@ -2174,7 +2177,7 @@ func (vm *versionManager) handleManualCopyImport(
 		types.OwnerTypeUser,
 	)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	// Create version and version source in database
@@ -2187,22 +2190,24 @@ func (vm *versionManager) handleManualCopyImport(
 	)
 	if err != nil {
 		vm.CleanupDirectories(ctx, header, createDirResp.StoragePath, createDirResp.SoftLinkPath)
-		return nil, err
+		return nil, nil, err
 	}
 
 	// Handle quota deduction
 	if err := vm.HandleManualCopyQuota(ctx, header, version); err != nil {
 		vm.cleanupVersionAndDirectories(ctx, header, version, createDirResp.StoragePath, createDirResp.SoftLinkPath)
-		return nil, err
+		return nil, nil, err
 	}
 
 	// Handle ticket processing
-	if err := vm.HandleManualCopyTicket(ctx, header, version, comment, createDirResp); err != nil {
-		return nil, err
+	ticketID, err := vm.HandleManualCopyTicket(ctx, header, version, comment, createDirResp)
+	if err != nil {
+		return nil, nil, err
 	}
-
-	log.Infof("Version %s MANUAL_UPLOAD workflow completed successfully, status: EMPTY", createdVersionID.String())
-	return &createdVersionID, nil
+	// Since HandleManualCopyTicket doesn't return the ticket ID, we can't log it here
+	log.Infof("Version %s MANUAL_UPLOAD workflow completed successfully with ticket %s, status: EMPTY",
+		createdVersionID.String(), ticketID.String())
+	return &createdVersionID, ticketID, nil
 }
 
 // createManualCopyVersion creates version and version source in database for manual copy
@@ -2354,14 +2359,14 @@ func (vm *versionManager) HandleManualCopyTicket(
 	version *api.DatasetVersion,
 	comment string,
 	createDirResp *workerclient.CreateDirectoryResult,
-) error {
+) (*types.UUID, error) {
 	log := trace.GetLogger(ctx)
 
 	// Get dataset to extract necessary information for ticket creation
 	dataset, err := vm.datasetRepo.GetByID(ctx, vm.db, version.DatasetID)
 	if err != nil {
 		log.Errorf("Failed to get dataset for ticket creation: %v", err)
-		return NewErrInternal(fmt.Errorf("failed to get dataset: %w", err))
+		return nil, NewErrInternal(fmt.Errorf("failed to get dataset: %w", err))
 	}
 
 	// Format the current date as YYYYMMDD
@@ -2391,26 +2396,15 @@ func (vm *versionManager) HandleManualCopyTicket(
 		req,
 		vm.ticketClient,
 	)
-
-	ticketSuccess := err == nil
-	if ticketID != "" {
-		ticketSuccess = true
-	}
-
-	// Log the error information if ticket creation failed
-	if err != nil {
-		log.Errorf("Ticket creation failed for version %s: %v", version.ID.String(), err)
-	}
-
 	// TODO: wy add retry for create ticket
-	if !ticketSuccess {
-		log.Errorf("Ticket processing failed for version %s", version.ID.String())
+	if err != nil {
+		log.Errorf("Ticket processing failed for version %s: %v", version.ID.String(), err)
 		// Update status to COMPLETE_FAILED
 		version.Status = types.DatasetVersionStateCompleteFailed
 		if updateErr := vm.versionRepo.Update(ctx, vm.db, version); updateErr != nil {
 			log.Errorf("Failed to update version status to complete failed: %v", updateErr)
 		}
-		return NewErrInternal(fmt.Errorf("ticket processing failed for version %s: %w", version.ID.String(), err))
+		return nil, NewErrInternal(fmt.Errorf("ticket processing failed for version %s: %w", version.ID.String(), err))
 	}
 
 	// Update status to EMPTY after successful ticket processing
@@ -2418,10 +2412,17 @@ func (vm *versionManager) HandleManualCopyTicket(
 	version.Status = types.DatasetVersionStateEmpty
 	if err := vm.versionRepo.Update(ctx, vm.db, version); err != nil {
 		log.Errorf("Failed to update version status to empty: %v", err)
-		return NewErrInternal(fmt.Errorf("failed to update version status to empty: %w", err))
+		return nil, NewErrInternal(fmt.Errorf("failed to update version status to empty: %w", err))
 	}
 
-	return nil
+	// Convert string ticket ID to UUID
+	ticketUUID, err := types.ParseUUID(ticketID)
+	if err != nil {
+		log.Errorf("Failed to parse ticket ID as UUID: %v", err)
+		return nil, NewErrInternal(fmt.Errorf("failed to parse ticket ID as UUID: %w", err))
+	}
+
+	return &ticketUUID, nil
 }
 
 // cleanupVersionAndDirectories cleans up version record and directories when quota deduction fails
@@ -2622,7 +2623,6 @@ func (vm *versionManager) handlePreprocessQuota(
 		return NewErrQuotaNotEnough("insufficient storage quota")
 	}
 
-	log.Infof("Version %s quota deduction successful", version.ID.String())
 	return nil
 }
 
