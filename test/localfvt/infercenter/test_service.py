@@ -290,7 +290,7 @@ class TestServiceManager:
         del org_headers["Organization-ID"]
         status, _, res_body = client.get("/api/v2/inferenceservices", headers=org_headers)
         assert status == 200
-        assert int(res_body.paging.total) == 5, "管理员按平台范围查看推理服务列表失败"
+        assert int(res_body.paging.total) == 4, "管理员（非平台）按平台范围查看推理服务列表失败"
 
         status, _, res_body = client.get(f"/api/v2/inferenceservices/{uuid.uuid4()}", headers=headers)
         assert status == 404, f"查询不存在推服务失败, 响应: {res_body}"

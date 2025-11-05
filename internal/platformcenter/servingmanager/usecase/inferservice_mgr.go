@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	commonapi "gitlab.bjuci.io/platform-be/internal/api"
@@ -62,6 +63,20 @@ func (s *inferServiceMgr) ListInferService(
 	if params.IncludeAncestorShared {
 		// 向上查询共享资产，强制改为平台级别
 		params.ScopeType = types.OwnerTypePlatform
+	}
+
+	// 如果管理模式下，用户又不是系统管理员，则需要删除对应的OwnerType
+	if header.Context.InManagementMode {
+		index := slices.Index(params.OwnerTypes, types.OwnerTypePlatform)
+		if index >= 0 {
+			if err := s.client.CheckPlatformAuth(ctx, header, ""); err != nil {
+				params.OwnerTypes = slices.Delete(params.OwnerTypes, index, index+1)
+			}
+		}
+	}
+	// 如果OwnerTypes为空，则可以直接返回空列表
+	if len(params.OwnerTypes) == 0 {
+		return nil, 0, nil
 	}
 
 	// 2. 根据过滤条件从数据库获取列表

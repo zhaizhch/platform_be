@@ -322,6 +322,30 @@ func CheckPublishAuth(
 	return nil
 }
 
+// CheckPlatformAuth 检查用户在平台级别对指定推理服务操作的权限
+//
+// 该函数用于验证用户是否有权限在平台级别执行特定操作。
+// 仅支持管理模式的操作。
+//
+// 参数：
+// - ctx context.Context：上下文，用于传递请求信息和超时控制
+// - h *common.Header：请求头信息，包含用户身份和组织上下文
+// - db *gorm.DB：数据库实例
+// - action string：要检查的操作名称
+//
+// 返回值：
+// - error：如果用户有权限则返回 nil；如果无权限或检查失败则返回相应错误
+func CheckPlatformAuth(ctx context.Context, h *common.Header, db *gorm.DB, action string) error {
+	_, _ = ctx, action // 暂时不使用ctx和action参数
+	// 如果用户不是平台管理员，则返回权限拒绝
+	// workround: 目前只能使用该接口，因为IAM并绑定对应权限到平台管理员的role上
+	if !authz.IsGlobalAdmin(db, h.GetUser().Id) {
+		return errors.NewRPCErrorf(codes.PermissionDenied, "user is not a platform admin")
+	}
+
+	return nil
+}
+
 // GetNamesByUserIDs 根据用户ID列表获取用户名称
 func GetNamesByUserIDs(ctx context.Context, db *gorm.DB, userIDs []int64) (names map[int64]string, err error) {
 	logger := trace.GetLogger(ctx)

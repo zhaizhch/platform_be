@@ -59,6 +59,20 @@ type AuthClient interface {
 	// - error：如果用户有权限则返回 nil；如果无权限或检查失败则返回相应错误
 	CheckPublishAuth(ctx context.Context, h *common.Header, action string, params *api.ServingTaskPublishParams) error
 
+	// CheckPlatformAuth 检查用户在平台级别对指定推理服务操作的权限
+	//
+	// 该函数用于验证用户是否有权限在平台级别执行特定操作。
+	// 仅支持管理模式的操作。
+	//
+	// 参数：
+	// - ctx context.Context：上下文，用于传递请求信息和超时控制
+	// - h *common.Header：请求头信息，包含用户身份和组织上下文
+	// - action string：要检查的操作名称
+	//
+	// 返回值：
+	// - error：如果用户有权限则返回 nil；如果无权限或检查失败则返回相应错误
+	CheckPlatformAuth(ctx context.Context, h *common.Header, action string) error
+
 	// GetOrgUnitUserTree 获取用户或管理员模式下的组织单元树结构
 	//
 	// 该接口用于获取当前用户在用户或管理员模式下可见的组织和项目信息。
