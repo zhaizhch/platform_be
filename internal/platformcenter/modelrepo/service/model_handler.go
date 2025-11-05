@@ -502,8 +502,18 @@ func (s *ModelRepoService) SetModelRecommend(
 		return nil, err
 	}
 
-	// 权限检查：SetModelRecommend 需要检查用户是否为平台管理员
-	if err := s.checkSetModelRecommendPermissions(ctx, userID); err != nil {
+	// 获取管理模式
+	inManagementMode := false
+	if header.Context != nil {
+		inManagementMode = header.Context.GetInManagementMode()
+	}
+
+	// 添加调试日志，确认管理模式的实际值
+	trace.GetLogger(ctx).Infof("SetModelRecommend: inManagementMode=%v, header.Context=%v",
+		inManagementMode, header.Context != nil)
+
+	// 权限检查：SetModelRecommend 需要检查用户是否为平台管理员和管理模式
+	if err := s.checkSetModelRecommendPermissions(ctx, userID, inManagementMode); err != nil {
 		return nil, err
 	}
 
@@ -956,11 +966,23 @@ func (s *ModelRepoService) checkUpdateModelPermissions(userID int64, orgUUID, pr
 }
 
 // checkSetModelRecommendPermissions 检查 SetModelRecommend 权限
-// SetModelRecommend 需要检查用户是否为平台管理员
-func (s *ModelRepoService) checkSetModelRecommendPermissions(ctx context.Context, userID int64) error {
+// SetModelRecommend 需要检查用户是否为平台管理员，且必须在管理模式下
+func (s *ModelRepoService) checkSetModelRecommendPermissions(
+	ctx context.Context,
+	userID int64,
+	inManagementMode bool,
+) error {
 	// 检查 userID 不可为空
 	if userID <= 0 {
 		return errors.NewRPCErrorf(codes.InvalidArguments, "userID cannot be empty")
+	}
+
+	// 检查是否在管理模式下
+	if !inManagementMode {
+		return errors.NewRPCErrorf(
+			codes.PermissionDenied,
+			"model recommendation can only be set in management mode",
+		)
 	}
 
 	// 检查用户是否为平台管理员

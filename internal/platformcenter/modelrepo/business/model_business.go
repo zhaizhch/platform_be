@@ -1949,6 +1949,15 @@ func (b *modelBusiness) SetModelRecommend(ctx context.Context, req *api.SetModel
 			inManagementMode = header.Context.GetInManagementMode()
 		}
 
+		// 检查模型是否为平台级共享模型（owner_type 必须是 PLATFORM）
+		// 注意：管理模式和平台管理员权限检查已在service层完成
+		if existingEntity.OwnerType != int32(types.OwnerTypePlatform) {
+			return commonerrors.NewRPCErrorf(
+				codes.PermissionDenied,
+				"only platform-level shared models can be recommended",
+			)
+		}
+
 		// 验证模型属于当前组织或项目或个人
 		if err := CheckModelBelongsTo(existingEntity, userID, currentOrgUUID, currentProjectUUID, inManagementMode); err != nil {
 			return err
