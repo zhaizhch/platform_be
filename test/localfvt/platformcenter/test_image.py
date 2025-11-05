@@ -1131,3 +1131,192 @@ class TestImageService:
                     pass
 
         print("\n✅ Image list filters test completed successfully\n")
+
+    @pytest.mark.regression
+    def test_image_list_statistics(self, ctx, platform_auth_headers):
+        log_step, log_result = _make_step_logger(prefix="Statistics")
+
+        print("\n📊 Starting image list statistics test...\n")
+
+        log_step("Start PlatformCenter, QuotaManager, and ImageWorker services")
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+        quotamanager = ctx.grpc_server("QuotaManagerServer")
+        quotamanager.start()
+        image_worker = ctx.grpc_server("ImageWorker")
+        image_worker.start()
+        client = platformcenter.client(endpoint="restful")
+        log_result("Core services are running for statistics scenario")
+
+        owner_headers = _build_headers(platform_auth_headers["testuser-3"])
+        admin_headers = dict(owner_headers)
+        admin_headers["In-Management-Mode"] = True
+
+        created_image_ids = []
+        shared_image_ids = []
+        name_prefix = f"stats-{uuid.uuid4().hex[:8]}"
+
+        def _create_stat_image(name_suffix, labels):
+            image_name = f"{name_prefix}-{name_suffix}"
+            payload = {
+                "name": image_name,
+                "tag": f"v{uuid.uuid4().hex[:6]}",
+                "from": SOURCE_IMAGE,
+                "used_for": ["training"],
+                "description": f"Statistics fixture {name_suffix}",
+                "labels": labels,
+                "source_type": "import",
+            }
+            status, _, body = client.post("/api/v2/images", headers=owner_headers, body=payload)
+            assert status == 200, f"create image {name_suffix} failed: {status}"
+            image_id = body.id
+            created_image_ids.append(image_id)
+            image_url = f"/api/v2/images/{image_id}"
+            _poll_image_status(client, image_url, owner_headers, expect_status="active", timeout=60, interval=5)
+            return image_id
+
+        def _share_stat_image(image_id, name_suffix, labels):
+            payload = {
+                "owner_type": "project",
+                "owner_id": PROJECT_ID,
+                "name": f"{name_prefix}-{name_suffix}",
+                "tag": f"s{uuid.uuid4().hex[:6]}",
+                "description": f"Shared statistics fixture {name_suffix}",
+                "labels": labels,
+            }
+            status, _, body = client.post(
+                f"/api/v2/images/{image_id}/share",
+                headers=owner_headers,
+                body=payload,
+            )
+            assert status == 200, f"share image {image_id} failed: {status}"
+            shared_id = body.id
+            shared_image_ids.append(shared_id)
+            shared_url = f"/api/v2/images/{shared_id}"
+            _poll_image_status(client, shared_url, owner_headers, expect_status="active", timeout=60, interval=5)
+            return shared_id
+
+        def _list_for_stats(statistics=False, page_size=50, extra_params=None):
+            query_params = {
+                "paging.page_size": page_size,
+                "name": name_prefix,
+            }
+            if statistics:
+                query_params["statistics"] = "true"
+            if extra_params:
+                query_params.update(extra_params)
+            query = urlencode(query_params, doseq=True)
+            path = f"/api/v2/images?{query}"
+            status, _, body = client.get(path, headers=owner_headers)
+            assert status == 200, f"list images {path} failed: {status}"
+            return body
+
+        try:
+            log_step("Create user images for statistics validation")
+            first_id = _create_stat_image(
+                "user-a",
+                [
+                    {"key": "suite", "value": "stats"},
+                    {"key": "feature", "value": "alpha"},
+                ],
+            )
+            second_id = _create_stat_image(
+                "user-b",
+                [
+                    {"key": "suite", "value": "stats"},
+                    {"key": "role", "value": "worker"},
+                ],
+            )
+            log_result(f"Created user images {first_id} and {second_id}")
+
+            log_step("Share primary image to project for owner_type diversification")
+            shared_id = _share_stat_image(
+                first_id,
+                "shared",
+                [
+                    {"key": "suite", "value": "stats"},
+                    {"key": "shared", "value": "true"},
+                ],
+            )
+            log_result(f"Shared image created with id {shared_id}")
+
+            log_step("Verify statistics field is absent without explicit request")
+            body_without_stats = _list_for_stats(statistics=False)
+            has_field_checker = getattr(body_without_stats, "HasField", None)
+            if callable(has_field_checker):
+                assert not body_without_stats.HasField("statistics"), "statistics should be omitted when not requested"
+            else:
+                stats_field = getattr(body_without_stats, "statistics", None)
+                assert not stats_field, "statistics should be omitted when not requested"
+            log_result("Statistics field omitted when statistics=false")
+
+            log_step("Fetch statistics with pagination to validate totals")
+            body_with_stats = _list_for_stats(statistics=True, page_size=1)
+            images_page = getattr(body_with_stats, "images", [])
+            paging_info = getattr(body_with_stats, "paging", None)
+            statistics_message = getattr(body_with_stats, "statistics", None)
+
+            assert paging_info is not None, "paging info should be present"
+            total_value = getattr(paging_info, "total", 0)
+            try:
+                total_value = int(total_value)
+            except (TypeError, ValueError):
+                total_value = 0
+            assert total_value == 3, "paging.total should reflect all images"
+            assert statistics_message is not None, "statistics should be returned when requested"
+            assert len(images_page) == 1, "pagination should limit data set while statistics use full dataset"
+
+            returned_ids = {getattr(img, "id", None) for img in images_page if getattr(img, "id", None)}
+            expected_ids = {first_id, second_id, shared_id}
+            assert returned_ids.issubset(expected_ids), "paged images should be subset of expected results"
+
+            owner_types_raw = getattr(statistics_message, "owner_types", {})
+            if isinstance(owner_types_raw, dict):
+                owner_types = owner_types_raw
+            elif hasattr(owner_types_raw, "items"):
+                owner_types = dict(owner_types_raw)
+            elif hasattr(owner_types_raw, "__dict__"):
+                owner_types = {
+                    key: value
+                    for key, value in owner_types_raw.__dict__.items()
+                    if not key.startswith("_")
+                }
+            else:
+                owner_types = {}
+
+            owner_types = {str(key): int(value) for key, value in owner_types.items()}
+            assert set(owner_types.keys()).issubset({"user", "project"}), f"unexpected owner_type keys: {owner_types}"
+            assert owner_types.get("user") == 2, f"expected 2 user images, got {owner_types}"
+            assert owner_types.get("project") == 1, f"expected 1 project image, got {owner_types}"
+
+            label_stats = getattr(statistics_message, "labels", [])
+            label_counts = {}
+            for entry in label_stats:
+                key = getattr(entry, "key", None)
+                count = getattr(entry, "count", None)
+                if key is None:
+                    continue
+                try:
+                    count = int(count)
+                except (TypeError, ValueError):
+                    continue
+                label_counts[key] = count
+            assert label_counts.get("suite") == 3, f"suite label should appear on all images, got {label_counts}"
+            assert label_counts.get("feature") == 2, "feature label should include shared image copy"
+            assert label_counts.get("role") == 1, "role label should appear once"
+            assert label_counts.get("shared") == 1, "shared label should appear once"
+            log_result("Statistics reported expected owner_type and label distributions")
+
+        finally:
+            for image_id in shared_image_ids:
+                try:
+                    client.delete(f"/api/v2/images/{image_id}", headers=admin_headers)
+                except Exception:  # noqa: BLE001
+                    pass
+            for image_id in created_image_ids:
+                try:
+                    client.delete(f"/api/v2/images/{image_id}", headers=owner_headers)
+                except Exception:  # noqa: BLE001
+                    pass
+
+        print("\n✅ Image list statistics test completed successfully\n")

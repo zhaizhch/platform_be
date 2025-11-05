@@ -4,6 +4,7 @@ package repositories
 import (
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -63,8 +64,8 @@ type ImageFilter struct {
 
 // ImageStatistics 描述镜像列表的聚合统计结果
 type ImageStatistics struct {
-	OwnerTypeCounts map[types.OwnerType]int64 // 不同所有者类型对应的镜像数量
-	LabelCounts     map[string]int64          // 标签键对应的镜像数量
+	OwnerTypeCounts map[types.OwnerType]int32 // 不同所有者类型对应的镜像数量
+	LabelCounts     map[string]int32          // 标签键对应的镜像数量
 }
 
 // AdminScopeFilter 描述管理员模式下的联合过滤范围
@@ -430,8 +431,8 @@ func (r *imageRepository) AggregateStatistics(
 	filter *ImageFilter,
 ) (*ImageStatistics, error) {
 	stats := &ImageStatistics{
-		OwnerTypeCounts: make(map[types.OwnerType]int64),
-		LabelCounts:     make(map[string]int64),
+		OwnerTypeCounts: make(map[types.OwnerType]int32),
+		LabelCounts:     make(map[string]int32),
 	}
 
 	db, empty := r.buildFilteredQuery(filter)
@@ -445,9 +446,9 @@ func (r *imageRepository) AggregateStatistics(
 	ownerDB := db.Session(&gorm.Session{})
 	var ownerRows []struct {
 		OwnerType types.OwnerType `gorm:"column:owner_type"`
-		Count     int64           `gorm:"column:count"`
+		Count     int32           `gorm:"column:count"`
 	}
-	if err := ownerDB.Select("owner_type, COUNT(*) AS count").
+	if err := ownerDB.Select("owner_type, LEAST(COUNT(*), ?) AS count", math.MaxInt32).
 		Group("owner_type").
 		Scan(&ownerRows).Error; err != nil {
 		return nil, err
@@ -458,11 +459,11 @@ func (r *imageRepository) AggregateStatistics(
 
 	labelDB := db.Session(&gorm.Session{}).
 		Joins("JOIN image_labels ON image_labels.image_id = images.id").
-		Select("image_labels.key AS key, COUNT(DISTINCT images.id) AS count").
+		Select("image_labels.key AS key, LEAST(COUNT(DISTINCT images.id), ?) AS count", math.MaxInt32).
 		Group("image_labels.key")
 	var labelRows []struct {
 		Key   string `gorm:"column:key"`
-		Count int64  `gorm:"column:count"`
+		Count int32  `gorm:"column:count"`
 	}
 	if err := labelDB.Scan(&labelRows).Error; err != nil {
 		return nil, err

@@ -1924,7 +1924,7 @@ func (h *Service) buildListImagesStatistics(
 	stats *repositories.ImageStatistics,
 ) *proto.ListImagesStatistics {
 	pbStats := &proto.ListImagesStatistics{
-		OwnerTypes: map[string]int64{},
+		OwnerTypes: map[string]int32{},
 		Labels:     []*proto.ListImagesLabelStatistic{},
 	}
 	if stats == nil {
@@ -1946,9 +1946,10 @@ func (h *Service) buildListImagesStatistics(
 	sort.Strings(labelKeys)
 
 	for _, key := range labelKeys {
+		count := stats.LabelCounts[key]
 		pbStats.Labels = append(pbStats.Labels, &proto.ListImagesLabelStatistic{
 			Key:   key,
-			Count: stats.LabelCounts[key],
+			Count: count,
 		})
 	}
 

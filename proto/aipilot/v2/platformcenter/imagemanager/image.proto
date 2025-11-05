@@ -416,14 +416,14 @@ message ListImagesResponse {
 
 // ListImagesStatistics 表示镜像列表的总量统计信息
 message ListImagesStatistics {
-  map<string, int64> owner_types = 1; // 不同拥有者类型的镜像数量
+  map<string, int32> owner_types = 1; // 不同拥有者类型的镜像数量
   repeated ListImagesLabelStatistic labels = 2; // 标签键对应的镜像数量
 }
 
 // ListImagesLabelStatistic 表示单个标签键关联的镜像数量
 message ListImagesLabelStatistic {
   string key = 1; // 标签键
-  int64 count = 2; // 包含该标签键的镜像总数
+  int32 count = 2; // 包含该标签键的镜像总数
 }
 
 // 更新镜像描述或者标签（Label）请求
