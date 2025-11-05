@@ -317,6 +317,101 @@ class TestServiceManager:
         status, _, res_body = client.delete(f"/api/v2/inferenceservices/{infer_id}", headers=headers)
         assert status == 200, f"删除推服务服失败，状态码: {status}, 响应: {res_body}"
 
+    @pytest.mark.smoke
+    def test_batch_delete_inference_service(self, ctx, platform_auth_headers, precreated_orgs_and_projects, serving_test_task_template):
+        """ Inference Service Batch Delete function verify test """
+
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
+        infercenter = ctx.grpc_server("InferCenter")
+        infercenter.start()
+
+        client = infercenter.client(endpoint="restful")
+
+        organization, project, queue_id = get_queue_info("queue111", precreated_orgs_and_projects)
+        headers = get_request_header(project=project, organization=organization)
+        headers.update(platform_auth_headers["testuser-4"])
+
+        # 批量删除测试：先创建多个推理服务
+        batch_service_ids = []
+        for i in range(3):
+            # 创建新的推理任务并发布为服务
+            serving_id = _help_creating_task_with_instance(ctx, client, headers, queue_id, serving_test_task_template)
+            publish_data = {
+                "name": f"test-batch-service-{i}",
+                "description": f"批量删除测试服务-{i}",
+                "scope_type": 2,  # PROJECT scope
+                "scope_id": project
+            }
+            headers["In-Management-Mode"] = False
+            status, _, res_body = client.post(f"/api/v2/onlineinference/{serving_id}/publish", body=publish_data, headers=headers)
+            assert status == 200, f"创建批量删除测试服务失败, 响应: {res_body}"
+            batch_service_ids.append(res_body.id)
+
+        # 切换回管理员身份进行批量删除测试
+        headers["In-Management-Mode"] = True
+        headers.update(platform_auth_headers["testuser-5"])
+
+        # 测试1: 批量删除成功（删除2个服务）
+        # 使用查询参数传递ID列表
+        request_ids = batch_service_ids[:2]
+        ids_param = "&".join([f"ids={id}" for id in request_ids])
+        status, _, res_body = client.delete(f"/api/v2/inferenceservices?{ids_param}", headers=headers)
+        assert status == 200, f"批量删除成功失败，状态码: {status}, 响应: {res_body}"
+        # 新的返回格式：succeeded_ids 和 error
+        succeeded_ids = getattr(res_body, 'succeeded_ids', getattr(res_body, 'succeededIds', []))
+        error = getattr(res_body, 'error', None)
+        
+        assert len(succeeded_ids) == 2, f"应该成功删除2个服务，响应: {res_body}"
+        assert error is None, f"应该没有错误信息，响应: {res_body}"
+        assert set(succeeded_ids) == set(request_ids), f"成功删除的ID应该匹配请求的ID，响应: {res_body}"
+
+        # 验证这些服务确实被删除了
+        status, _, res_body = client.get(f"/api/v2/inferenceservices/{batch_service_ids[0]}", headers=headers)
+        assert status == 404, f"服务应该已被删除，状态码: {status}"
+
+        # 测试2: 批量删除部分失败（包含不存在的ID）
+        non_existent_id = str(uuid.uuid4())
+        request_ids = [batch_service_ids[2], non_existent_id]
+        ids_param = "&".join([f"ids={id}" for id in request_ids])
+        status, _, res_body = client.delete(f"/api/v2/inferenceservices?{ids_param}", headers=headers)
+        assert status == 200, f"批量删除部分失败测试失败，状态码: {status}, 响应: {res_body}"
+        assert len(res_body.succeeded_ids) == 1, f"应该成功删除1个服务，响应: {res_body}"
+        assert res_body.succeeded_ids[0] == batch_service_ids[2], f"成功删除的ID应该是存在的服务ID，响应: {res_body}"
+        assert res_body.error is not None, f"应该有错误信息，响应: {res_body}"
+        assert res_body.error.code == "PARTIAL_FAILURE", f"错误码应该是PARTIAL_FAILURE，响应: {res_body}"
+
+        # 测试3: 批量删除全部失败（所有ID都不存在）
+        non_existent_ids = [str(uuid.uuid4()), str(uuid.uuid4())]
+        ids_param = "&".join([f"ids={id}" for id in non_existent_ids])
+        status, _, res_body = client.delete(f"/api/v2/inferenceservices?{ids_param}", headers=headers)
+        assert status == 404, f"批量删除全部失败测试失败，状态码: {status}, 响应: {res_body}"
+
+        # 测试4: 批量删除权限验证（非管理员用户）
+        headers["In-Management-Mode"] = False
+        headers.update(platform_auth_headers["testuser-4"])
+        # 创建新服务用于权限测试
+        serving_id_for_auth = _help_creating_task_with_instance(ctx, client, headers, queue_id, serving_test_task_template)
+        publish_data = {
+            "name": "test-auth-service",
+            "description": "权限测试服务",
+            "scope_type": 2,
+            "scope_id": project
+        }
+        status, _, res_body = client.post(f"/api/v2/onlineinference/{serving_id_for_auth}/publish", body=publish_data, headers=headers)
+        assert status == 200, f"创建权限测试服务失败, 响应: {res_body}"
+        auth_test_id = res_body.id
+
+        # 普通用户尝试批量删除（应该被拒绝）
+        ids_param = f"ids={auth_test_id}"
+        status, _, res_body = client.delete(f"/api/v2/inferenceservices?{ids_param}", headers=headers)
+        assert status == 400, f"普通用户批量删除应该被拒绝，状态码: {status}, 响应: {res_body}"
+
+        # 测试5: 批量删除空列表（应该返回错误）
+        status, _, res_body = client.delete("/api/v2/inferenceservices", headers=headers)
+        assert status == 400, f"空列表批量删除应该返回错误，状态码: {status}, 响应: {res_body}"
+
 # 不添加装饰器: 本函数不作为单独用例执行，仅用于其他case调用
 def _help_creating_task_with_instance(ctx, client, headers, queue_id, serving_test_task_template):
     # 1. 创建一个在线推理任务

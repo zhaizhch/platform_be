@@ -95,7 +95,7 @@ func (s *Service) ListServingTask(
 	ctx context.Context,
 	req *pb.ListServingTaskRequest,
 ) (*pb.ListServingTaskResponse, error) {
-	userID, _, _, traceID := types.GetHeaderInfo(req.Header)
+	userID, _, projectID, traceID := types.GetHeaderInfo(req.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 
 	logger := trace.GetLogger(ctx)
@@ -108,12 +108,8 @@ func (s *Service) ListServingTask(
 	logger.Debugf("serving task query params:\n%s", params.DebugString())
 
 	// 2，鉴权 (如果指定了项目，则需要先鉴权， 保证visible projects列表的正确性)
-	if !params.ProjectID.IsEmpty() {
-		err = s.client.CheckAuth(ctx, req.Header, "ViewTask", nil)
-		if err != nil {
-			logger.Errorf("failed to check auth: %v", err)
-			return nil, err
-		}
+	if !projectID.IsEmpty() && s.client.CheckAuth(ctx, req.Header, "ViewTask", nil) != nil {
+		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "permission denied")
 	}
 
 	// 3，调用业务逻辑层

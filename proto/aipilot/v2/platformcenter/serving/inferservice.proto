@@ -113,6 +113,13 @@ service OnlineInferenceService {
       delete: "/api/v2/inferenceservices/{id}"
     };
   }
+  // 批量删除推理服务发布（管理员）
+  // IDs通过查询参数传递，格式: ?ids=id1&ids=id2&ids=id3
+  rpc BatchDeleteInferenceService(BatchDeleteInferenceServiceRequest) returns (aipilot.v2.common.BatchResponse) {
+    option (google.api.http) = {
+      delete: "/api/v2/inferenceservices"
+    };
+  }
   // 删除scope内的推理服务发布（管理员）
   rpc DeleteScopedInferenceService(aipilot.v2.common.DeleteWithScopeRequest) returns (aipilot.v2.common.SuccessResponse) {
   }

@@ -87,6 +87,12 @@ type InferServiceUsecase interface {
 	UpdateInferService(ctx context.Context, id types.UUID, update *api.InferServiceUpdateParams) error
 	// DeleteInferService 删除指定ID的推理服务发布
 	DeleteInferService(ctx context.Context, id types.UUID) error
+	// BatchDeleteInferService 批量删除推理服务发布
+	BatchDeleteInferService(
+		ctx context.Context,
+		header *common.Header,
+		ids []types.UUID,
+	) (*common.BatchResponse, error)
 	// DeleteScopedInferService 批量删除指定范围内的推理服务发布
 	// 用于处理三种清理场景：
 	// 1. 彻底删除用户 - 删除指定用户的所有推理服务

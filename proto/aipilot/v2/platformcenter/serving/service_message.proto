@@ -79,3 +79,28 @@ message UpdateInferenceServiceRequest {
   string name = 12 [(validate.rules).string = {min_len:1, max_len: 100, pattern: "^[a-zA-Z0-9\\p{Han}_.-]+$"}]; // 推理服务资产名称
   optional string description = 13 [(validate.rules).string = {max_len: 1000}]; // 描述，可为空，最大长度1000
 }
+
+// 批量删除推理服务发布请求
+message BatchDeleteInferenceServiceRequest {
+  aipilot.v2.common.Header header = 1 [(validate.rules).message.required = true];
+  repeated string ids = 11 [(validate.rules).repeated = {
+    min_items: 1,
+    max_items: 100,
+    items: {string: {uuid: true}}
+  }]; // 推理服务ID列表，1-100个UUID
+}
+
+// 批量删除推理服务发布响应
+message BatchDeleteInferenceServiceResponse {
+  bool all_success = 1; // 是否全部删除成功
+  repeated DeleteFailureItem failures = 2; // 删除失败的详情列表
+  int32 success_count = 3; // 成功删除的数量
+  int32 failure_count = 4; // 失败的数量
+}
+
+// 删除失败项详情
+message DeleteFailureItem {
+  string id = 1; // 失败的服务ID
+  string error_message = 2; // 错误信息
+  string error_code = 3; // 错误码（如：NOT_FOUND, PERMISSION_DENIED, CONFLICT等）
+}

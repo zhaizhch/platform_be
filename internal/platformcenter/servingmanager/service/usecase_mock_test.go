@@ -229,6 +229,19 @@ func (m *MockInferServiceUsecase) DeleteInferService(ctx context.Context, id typ
 	return args.Error(0)
 }
 
+func (m *MockInferServiceUsecase) BatchDeleteInferService(
+	ctx context.Context,
+	header *commonpb.Header,
+	ids []types.UUID,
+) (*commonpb.BatchResponse, error) {
+	_ = header // satisfy linter, reserved for future use
+	args := m.Called(ctx, ids)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).(*commonpb.BatchResponse), args.Error(1)
+}
+
 func (m *MockInferServiceUsecase) UpdateInferService(
 	ctx context.Context,
 	id types.UUID,

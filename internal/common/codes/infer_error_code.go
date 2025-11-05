@@ -227,4 +227,11 @@ var (
 		codes.Internal,
 		http.StatusInternalServerError,
 	)
+	// BatchDeleteInferServiceFailed failed to batch delete inference services
+	BatchDeleteInferServiceFailed = Factory.RegisterCode(
+		"100142",
+		"BatchDeleteInferServiceFailed",
+		codes.Internal,
+		http.StatusInternalServerError,
+	)
 )

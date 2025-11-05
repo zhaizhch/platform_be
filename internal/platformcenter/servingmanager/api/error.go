@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	commonapi "gitlab.bjuci.io/platform-be/internal/api"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 )
 
 // --- 哨兵错误 (Sentinel Errors) ---
@@ -39,6 +40,28 @@ func (e *ErrInvalidTransition) Error() string {
 // NewErrNotFound creates an error for a resource that was not found.
 func NewErrNotFound(resourceType string, id string) error {
 	return fmt.Errorf("%s with id '%s' %w", resourceType, id, ErrNotFound)
+}
+
+// NewErrBatchNotFound creates an error for a batch of resources that were not found.
+func NewErrBatchNotFound(ids []types.UUID, orgID, projID types.UUID) error {
+	idsStr := make([]string, len(ids))
+	for i, id := range ids {
+		idsStr[i] = id.String()
+	}
+
+	var scopeMsg string
+	if !projID.IsEmpty() {
+		// 项目级别
+		scopeMsg = fmt.Sprintf("in project %s", projID.String())
+	} else if !orgID.IsEmpty() {
+		// 组织级别
+		scopeMsg = fmt.Sprintf("in organization %s", orgID.String())
+	} else {
+		// 平台级别
+		scopeMsg = "in platform scope"
+	}
+
+	return fmt.Errorf("%w ids %v %s", ErrNotFound, idsStr, scopeMsg)
 }
 
 // NewErrValidation creates an error for a failed parameter validation.
@@ -101,4 +124,11 @@ func NewErrNotScalable(resourceType string, id string, state string) error {
 func NewErrNotCancelScalable(resourceType string, id string, state string) error {
 	// This is a conflict/business rule error.
 	return fmt.Errorf("%s with id '%s' cannot cancel scale in state '%s': %w", resourceType, id, state, ErrConflict)
+}
+
+// DeleteFailureItem 删除失败项详情
+type DeleteFailureItem struct {
+	ID           string // 失败的服务ID
+	ErrorMessage string // 错误信息
+	ErrorCode    string // 错误码（如：NOT_FOUND, PERMISSION_DENIED, CONFLICT等）
 }
