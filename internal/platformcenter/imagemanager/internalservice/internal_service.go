@@ -34,9 +34,9 @@ type InternalService interface {
 	SetOperationStatus(operationID string, status models.OpStatus, logger *zap.SugaredLogger) error
 	// GetLabelsForImage 查询指定镜像的所有标签
 	GetLabelsForImage(imageID types.UUID) ([]*models.ImageLabel, error)
-	// 按 ownerType/ownerId/scopeType/scopeId 查询镜像
+	// ListImagesByOwner 按 ownerType/ownerId/scopeType/scopeId 查询镜像
 	ListImagesByOwner(ownerTypeStr, ownerID, scopeTypeStr, scopeID string) ([]*models.Image, error)
-	// 查询 type=custom, owner_type=platform 的所有镜像
+	// ListPlatformCustomImages 查询 type=custom, owner_type=platform 的所有镜像
 	ListPlatformCustomImages() ([]*models.Image, error)
 	// ExistsByFQIN 检查指定FQIN是否存在
 	ExistsByFQIN(fqin string) (bool, error)

@@ -3070,7 +3070,7 @@ func (h *Service) applyListModeFilters(
 		if len(requestedOwnerTypes) > 0 {
 			filter.OwnerTypes = intersectOwnerTypes(requestedOwnerTypes, allowed)
 			if len(filter.OwnerTypes) == 0 && len(allowed) > 0 {
-				filter.EmptyResult = true
+				filter.EmptyResultNoSQL = true
 			}
 		} else {
 			filter.OwnerTypes = allowed
@@ -3166,7 +3166,7 @@ func (h *Service) applyAdminModeFilters(
 	if !projectID.IsEmpty() {
 		if adminScope == nil || !adminScope.HasProject(projectID) {
 			logger.Debugf("skip list images in project %s: user lacks admin permission", projectID.String())
-			filter.EmptyResult = true
+			filter.EmptyResultNoSQL = true
 			return nil
 		}
 		ownerTypesAllowed([]types.OwnerType{types.OwnerTypeUser, types.OwnerTypeProject})
@@ -3179,7 +3179,7 @@ func (h *Service) applyAdminModeFilters(
 	if !organizationID.IsEmpty() {
 		if adminScope == nil {
 			logger.Warnf("skip list images in organization %s: adminScope is nil", organizationID.String())
-			filter.EmptyResult = true
+			filter.EmptyResultNoSQL = true
 			return nil
 		}
 		ownerTypesAllowed([]types.OwnerType{
