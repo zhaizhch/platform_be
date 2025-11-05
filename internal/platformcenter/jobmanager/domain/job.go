@@ -106,6 +106,7 @@ const (
 	WorkloadTypeInfer        WorkloadType = "INFER"
 	WorkloadTypeDsPreprocess WorkloadType = "DS_PREPROCESS"
 	WorkloadTypeBatchInfer   WorkloadType = "BATCH_INFER"
+	WorkloadTypeTrainingFT   WorkloadType = "TRAINING_FT"
 )
 
 // Priorities 任务优先级常量

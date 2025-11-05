@@ -17,6 +17,8 @@ enum WorkloadType {
   DS_PREPROCESS = 3;
   // 批量推理
   BATCH_INFER = 5;
+  // 模型微调
+  TRAINING_FT = 6;
 }
 
 
