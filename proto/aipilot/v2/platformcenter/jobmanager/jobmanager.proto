@@ -29,7 +29,11 @@ service JobManagerService {
   // GetJob 获取任务 
   rpc GetJob(GetJobRequest) returns (GetJobResponse);
   // ListJobs 查询任务
-  rpc ListJobs(ListJobsRequest) returns (ListJobsResponse);
+  rpc ListJobs(ListJobsRequest) returns (ListJobsResponse){
+    option (google.api.http) = {
+      get : "/api/v2/jobs"
+    };
+  }
   // DeleteWithScope 范围删除任务
   rpc DeleteWithScope(aipilot.v2.common.DeleteWithScopeRequest) returns (google.protobuf.Empty);
   // UpdateJobForTest 更新任务的状态，发送任务事件mq，仅用于负责服务的localfvt测试

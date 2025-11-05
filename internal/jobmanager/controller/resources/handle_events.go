@@ -8,13 +8,12 @@ import (
 
 	"github.com/pkg/errors"
 	"go.uber.org/zap"
-	k8score "k8s.io/api/core/v1"
 	k8smeta "k8s.io/apimachinery/pkg/apis/meta/v1"
 	k8scache "k8s.io/client-go/tools/cache"
 )
 
 type (
-	resourceHandler struct {
+	eventHandlerInitializer struct {
 		controller *ResourceController
 
 		// informers
@@ -22,41 +21,44 @@ type (
 	}
 )
 
-func newResourceHandler(controller *ResourceController) *resourceHandler {
-	return &resourceHandler{
+func newEventHandlerInitializer(controller *ResourceController) *eventHandlerInitializer {
+	initializer := &eventHandlerInitializer{
 		controller: controller,
 	}
+	initializer.init()
+
+	return initializer
 }
 
-func (rc *resourceHandler) initResourceInformer(informer k8scache.SharedIndexInformer) {
+func (initializer *eventHandlerInitializer) forJobResource(informer k8scache.SharedIndexInformer) {
 	_, err := informer.AddEventHandler(k8scache.ResourceEventHandlerFuncs{
 		AddFunc:    nil,
-		UpdateFunc: rc.onResourceUpdated,
-		DeleteFunc: rc.onResourceDeleted,
+		UpdateFunc: initializer.onResourceUpdated,
+		DeleteFunc: initializer.onResourceDeleted,
 	})
 	if err != nil {
 		zap.S().Panic(err)
 	}
-	rc.sharedInformers = append(rc.sharedInformers, informer)
+	initializer.sharedInformers = append(initializer.sharedInformers, informer)
 	controller.AddCacheSyncFunc(informer.HasSynced)
 }
 
-func (rc *resourceHandler) initPodInformer(informer k8scache.SharedIndexInformer) {
+func (initializer *eventHandlerInitializer) forPod(informer k8scache.SharedIndexInformer) {
 	_, err := informer.AddEventHandler(k8scache.ResourceEventHandlerFuncs{
-		AddFunc:    rc.onPodAdded,
-		UpdateFunc: rc.onPodUpdated,
-		DeleteFunc: rc.onPodDeleted,
+		AddFunc:    initializer.onPodAdded,
+		UpdateFunc: initializer.onPodUpdated,
+		DeleteFunc: initializer.onPodDeleted,
 	})
 	if err != nil {
 		zap.S().Panic(err)
 	}
-	rc.sharedInformers = append(rc.sharedInformers, informer)
+	initializer.sharedInformers = append(initializer.sharedInformers, informer)
 	controller.AddCacheSyncFunc(informer.HasSynced)
 }
 
-func (rc *resourceHandler) initInformers() {
+func (initializer *eventHandlerInitializer) init() {
 	// aibrix
-	rc.initResourceInformer(
+	initializer.forJobResource(
 		controller.GetInformerFactories().AIBrix().Orchestration().V1alpha1().RayClusterFleets().Informer(),
 	)
 
@@ -64,32 +66,29 @@ func (rc *resourceHandler) initInformers() {
 	// rc.initResourceInformer(controller.GetInformerFactories().Aibrix().)
 
 	// kubeflow
-	rc.initResourceInformer(controller.GetInformerFactories().Kubeflow().Kubeflow().V1().TFJobs().Informer())
-	rc.initResourceInformer(controller.GetInformerFactories().Kubeflow().Kubeflow().V1().MPIJobs().Informer())
-	rc.initResourceInformer(controller.GetInformerFactories().Kubeflow().Kubeflow().V1().PyTorchJobs().Informer())
+	initializer.forJobResource(controller.GetInformerFactories().Kubeflow().Kubeflow().V1().TFJobs().Informer())
+	initializer.forJobResource(controller.GetInformerFactories().Kubeflow().Kubeflow().V1().MPIJobs().Informer())
+	initializer.forJobResource(controller.GetInformerFactories().Kubeflow().Kubeflow().V1().PyTorchJobs().Informer())
 
 	// kubernetes
-	rc.initResourceInformer(controller.GetInformerFactories().Kubernetes().Apps().V1().Deployments().Informer())
-	rc.initResourceInformer(controller.GetInformerFactories().Kubernetes().Core().V1().Secrets().Informer())
-	rc.initResourceInformer(controller.GetInformerFactories().Kubernetes().Core().V1().Services().Informer())
-	rc.initResourceInformer(controller.GetInformerFactories().Kubernetes().Batch().V1().Jobs().Informer())
+	initializer.forJobResource(controller.GetInformerFactories().Kubernetes().Apps().V1().Deployments().Informer())
+	initializer.forJobResource(controller.GetInformerFactories().Kubernetes().Core().V1().Secrets().Informer())
+	initializer.forJobResource(controller.GetInformerFactories().Kubernetes().Core().V1().Services().Informer())
+	initializer.forJobResource(controller.GetInformerFactories().Kubernetes().Batch().V1().Jobs().Informer())
 
 	// pod
-	rc.initPodInformer(controller.GetInformerFactories().Kubernetes().Core().V1().Pods().Informer())
+	initializer.forPod(controller.GetInformerFactories().Kubernetes().Core().V1().Pods().Informer())
 }
 
-func (rc *resourceHandler) runInformers(stopCh <-chan struct{}) {
-	for _, informer := range rc.sharedInformers {
+func (initializer *eventHandlerInitializer) runInformers(stopCh <-chan struct{}) {
+	for _, informer := range initializer.sharedInformers {
 		go informer.Run(stopCh)
 	}
-
-	controller.WaitForCacheSync(stopCh)
-	zap.S().Infof("resource-controller informers cache synced")
 }
 
 // 1. checkt starting job started
 // 2. update job replica status
-func (rc *resourceHandler) onResourceUpdated(oldObj, newObj interface{}) {
+func (initializer *eventHandlerInitializer) onResourceUpdated(oldObj, newObj interface{}) {
 	newMetaObj, ok := newObj.(k8smeta.Object)
 	if !ok {
 		zap.S().Errorf("onResourceUpdated: newObj is not k8smeta.Object")
@@ -121,50 +120,44 @@ func (rc *resourceHandler) onResourceUpdated(oldObj, newObj interface{}) {
 		return
 	}
 
-	rc.controller.HandleResourceEvent(&JobResourceUpdatedEvent{
-		JobResourceEventBase: JobResourceEventBase{
-			Job:      job,
-			Resource: newMetaObj,
-			MQ:       rc.controller.components.GetMQ(),
-		},
+	initializer.controller.PostHandleResourceEvent(&ResourceEvent{
+		Type:        ResourceEventUpdated,
+		Job:         job,
+		Resource:    newMetaObj,
+		OldResource: oldMetaObj,
 	})
 }
 
-func (rc *resourceHandler) onResourceDeleted(obj interface{}) {
+func (initializer *eventHandlerInitializer) onResourceDeleted(obj interface{}) {
 	var job *domain.Job
 	var err error
-	if job, err = rc.getJob(obj); err != nil {
+	if job, err = initializer.getJob(obj); err != nil {
 		zap.S().Errorf("onResourceDeleted failed: %v", err)
 		return
 	}
 
-	rc.controller.HandleResourceEvent(&JobResourceDeletedEvent{
-		JobResourceEventBase: JobResourceEventBase{
-			Job:      job,
-			Resource: obj.(k8smeta.Object),
-			MQ:       rc.controller.components.GetMQ(),
-		},
+	initializer.controller.PostHandleResourceEvent(&ResourceEvent{
+		Type: ResourceEventUpdated,
+		Job:  job,
 	})
 }
 
-func (rc *resourceHandler) onPodAdded(obj interface{}) {
+func (initializer *eventHandlerInitializer) onPodAdded(obj interface{}) {
 	var job *domain.Job
 	var err error
-	if job, err = rc.getJob(obj); err != nil {
+	if job, err = initializer.getJob(obj); err != nil {
 		zap.S().Errorf("onPodAdded failed: %v", err)
 		return
 	}
 
-	rc.controller.HandleResourceEvent(&podAddedEvent{
-		JobResourceEventBase: JobResourceEventBase{
-			Job:      job,
-			Resource: obj.(k8smeta.Object),
-			MQ:       rc.controller.components.GetMQ(),
-		},
+	initializer.controller.PostHandleResourceEvent(&ResourceEvent{
+		Type:     ResourceEventPodAdded,
+		Job:      job,
+		Resource: obj.(k8smeta.Object),
 	})
 }
 
-func (rc *resourceHandler) onPodUpdated(oldObj, newObj interface{}) {
+func (initializer *eventHandlerInitializer) onPodUpdated(oldObj, newObj interface{}) {
 	newMetaObj, ok := newObj.(k8smeta.Object)
 	if !ok {
 		zap.S().Errorf("onPodUpdated: newObj is not k8smeta.Object")
@@ -185,39 +178,35 @@ func (rc *resourceHandler) onPodUpdated(oldObj, newObj interface{}) {
 
 	var job *domain.Job
 	var err error
-	if job, err = rc.getJob(newObj); err != nil {
+	if job, err = initializer.getJob(newObj); err != nil {
 		zap.S().Errorf("onPodUpdated failed: %v", err)
 		return
 	}
 
-	rc.controller.HandleResourceEvent(&podUpdatedEvent{
-		JobResourceEventBase: JobResourceEventBase{
-			Job:      job,
-			Resource: newObj.(k8smeta.Object),
-			MQ:       rc.controller.components.GetMQ(),
-		},
-		oldPod: oldObj.(*k8score.Pod),
+	initializer.controller.PostHandleResourceEvent(&ResourceEvent{
+		Type:        ResourceEventPodUpdated,
+		Job:         job,
+		Resource:    newMetaObj,
+		OldResource: oldMetaObj,
 	})
 }
 
-func (rc *resourceHandler) onPodDeleted(obj interface{}) {
+func (initializer *eventHandlerInitializer) onPodDeleted(obj interface{}) {
 	var job *domain.Job
 	var err error
-	if job, err = rc.getJob(obj); err != nil {
+	if job, err = initializer.getJob(obj); err != nil {
 		zap.S().Errorf("onPodDeleted failed: %v", err)
 		return
 	}
 
-	rc.controller.HandleResourceEvent(&podDeletedEvent{
-		JobResourceEventBase: JobResourceEventBase{
-			Job:      job,
-			Resource: obj.(k8smeta.Object),
-			MQ:       rc.controller.components.GetMQ(),
-		},
+	initializer.controller.PostHandleResourceEvent(&ResourceEvent{
+		Type:     ResourceEventPodDeleted,
+		Job:      job,
+		Resource: obj.(k8smeta.Object),
 	})
 }
 
-func (rc *resourceHandler) getJob(obj interface{}) (*domain.Job, error) {
+func (initializer *eventHandlerInitializer) getJob(obj interface{}) (*domain.Job, error) {
 	metaObj, ok := obj.(k8smeta.Object)
 	if !ok {
 		return nil, errors.New("obj is not k8smeta.Object")

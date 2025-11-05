@@ -3,9 +3,6 @@ package resources
 
 import (
 	"context"
-	"hash"
-	"hash/fnv"
-	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/client"
 	"gitlab.bjuci.io/platform-be/internal/common/components"
@@ -21,8 +18,6 @@ import (
 	gerrors "github.com/pkg/errors"
 	"go.uber.org/zap"
 	"k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/util/wait"
-	"k8s.io/client-go/util/workqueue"
 )
 
 func init() {
@@ -39,11 +34,9 @@ type ResourceController struct {
 	resourceClient client.ResourceClientOperation
 	components     components.PlatformComponents
 
-	handler *resourceHandler
-
-	workerNum uint64
-	// queue that need to sync up
-	queueList []workqueue.TypedRateLimitingInterface[JobResourceEvent]
+	eventHandlerInitializer *eventHandlerInitializer
+	eventPostHandlers       map[ResourceEventType]EventPostHandler
+	workQueueManager        *controller.WorkQueueManager[*ResourceEvent]
 }
 
 var globalResourceController *ResourceController
@@ -58,27 +51,14 @@ func GetResourceController() *ResourceController {
 	return globalResourceController
 }
 
-func (rc *ResourceController) initWorkers(opt *framework.ControllerOption) {
-	rc.workerNum = opt.WorkerNum
-	rc.queueList = make([]workqueue.TypedRateLimitingInterface[JobResourceEvent], rc.workerNum)
-	var i uint64
-	for i = 0; i < rc.workerNum; i++ {
-		rc.queueList[i] = workqueue.NewTypedRateLimitingQueue[JobResourceEvent](
-			workqueue.DefaultTypedControllerRateLimiter[JobResourceEvent](),
-		)
-	}
-}
-
 // Initialize use to setup controller
 func (rc *ResourceController) Initialize(opt *framework.ControllerOption) error {
 	rc.needStart = opt.ResourceClient.CanStartInformer()
 	if !rc.needStart {
 		return nil
 	}
+
 	zap.S().Infof("%s initializing...", rc.Name())
-	rc.resourceClient = opt.ResourceClient
-	rc.components = opt.Components
-	rc.handler = newResourceHandler(rc)
 
 	// dependencies
 	controller.InitInformerFactories(opt)
@@ -88,10 +68,13 @@ func (rc *ResourceController) Initialize(opt *framework.ControllerOption) error 
 		controller.GetInformerFactories().AIBrix(),
 		env.GetNamespace())
 
-	rc.handler.initInformers()
-	rc.initWorkers(opt)
-	zap.S().Infof("%s initialized", rc.Name())
+	rc.resourceClient = opt.ResourceClient
+	rc.components = opt.Components
+	rc.eventHandlerInitializer = newEventHandlerInitializer(rc)
+	rc.initPostHandlers()
+	rc.initWorkQueueManager(opt.WorkerNum)
 
+	zap.S().Infof("%s initialized", rc.Name())
 	return nil
 }
 
@@ -101,79 +84,53 @@ func (rc *ResourceController) Run(stopCh <-chan struct{}) {
 		zap.S().Infof("No need to start resource controller")
 		return
 	}
+
 	zap.S().Infof("%s try running", rc.Name())
 
-	rc.handler.runInformers(stopCh)
+	// start informers
+	rc.eventHandlerInitializer.runInformers(stopCh)
+	controller.WaitForCacheSync(stopCh)
+	zap.S().Infof("resource-controller informers cache synced")
+
+	rc.workQueueManager.Run(stopCh)
 
 	rc.failover()
-
-	var i uint64
-	for i = 0; i < rc.workerNum; i++ {
-		go func(num uint64) {
-			wait.Until(
-				func() {
-					rc.worker(num)
-				},
-				time.Second,
-				stopCh)
-		}(i)
-	}
 
 	zap.S().Infof("ResourceController is running ...... ")
 }
 
-// HandleResourceEvent 处理资源的(Update/Delete)事件
-func (rc *ResourceController) HandleResourceEvent(event JobResourceEvent) {
-	queue := rc.getWorkerQueue(event.GetJob().ID.String())
-	queue.Add(event)
-}
-
-func (rc *ResourceController) getWorkerQueue(key string) workqueue.TypedRateLimitingInterface[JobResourceEvent] {
-	var hashVal hash.Hash64
-	var val uint64
-
-	hashVal = fnv.New64()
-	_, err := hashVal.Write([]byte(key))
-	if err != nil {
-		zap.S().Errorf("hashVal.Write %s failed: %w", key, err)
+// PostHandleResourceEvent 后处理资源事件
+func (rc *ResourceController) PostHandleResourceEvent(event *ResourceEvent) {
+	if !rc.needStart {
+		zap.S().Infof("ResourceController not started, ignore handling %s", event)
+		return
 	}
-
-	val = hashVal.Sum64()
-
-	queue := rc.queueList[val%rc.workerNum]
-
-	return queue
+	rc.workQueueManager.Handle(event)
 }
 
-func (rc *ResourceController) worker(i uint64) {
-	zap.S().Infof("worker %d start ...... ", i)
-
-	for rc.processNextReq(i) {
+func (rc *ResourceController) initPostHandlers() {
+	base := EventPostHandlerBase{mq: rc.components.GetMQ()}
+	podEventPostHandler := &PodEventPostHandler{EventPostHandlerBase: base}
+	resourceEventPostHandler := &JobResourceEventPostHandler{EventPostHandlerBase: base}
+	rc.eventPostHandlers = map[ResourceEventType]EventPostHandler{
+		ResourceEventUpdated:    resourceEventPostHandler,
+		ResourceEventDeleted:    resourceEventPostHandler,
+		ResourceEventPodAdded:   podEventPostHandler,
+		ResourceEventPodUpdated: podEventPostHandler,
+		ResourceEventPodDeleted: podEventPostHandler,
 	}
 }
 
-func (rc *ResourceController) processNextReq(count uint64) bool {
-	queue := rc.queueList[count]
-	obj, shutdown := queue.Get()
-	if shutdown {
-		zap.S().Errorf("Fail to pop item from queue")
-		return false
-	}
-
-	if obj == nil {
-		zap.S().Errorf("Fail to cast request, ignore it")
-		return true
-	}
-
-	defer queue.Done(obj)
-
-	zap.S().Infof("Try to handle request %s", obj)
-
-	_ = obj.Handle()
-
-	// If no error, forget it.
-	queue.Forget(obj)
-	return true
+func (rc *ResourceController) initWorkQueueManager(workerNum uint64) {
+	rc.workQueueManager = controller.NewWorkQueueManager[*ResourceEvent](
+		uint32(workerNum), //nolint:gosec // ignore this
+		func(item *ResourceEvent) string {
+			return item.Job.ID.String()
+		},
+		func(_ *controller.WorkContext[*ResourceEvent], event *ResourceEvent) {
+			rc.eventPostHandlers[event.Type].PostHandle(event)
+		},
+	)
 }
 
 func (rc *ResourceController) failover() {
@@ -194,7 +151,7 @@ func (rc *ResourceController) failover() {
 				if errors.IsNotFound(err) {
 					rc.failDisappearedJob(job)
 				} else {
-					zap.S().Errorf("resourceHandler.failDisappearedJob %s failed: get crucialObj failed: %w", job, err)
+					zap.S().Errorf("resourceHandler.failDisappearedJob %s failed: get crucialObj failed: %v", job, err)
 				}
 			}
 		}
@@ -203,18 +160,18 @@ func (rc *ResourceController) failover() {
 		// 此时唯一需要检验的事件是k8s资源是否已删除完成，因此在failover时主动生成一个DeleteEvent
 		// 进行一次判断
 		if op.IsCompleteOp() && op.Status.Executed && !op.Status.Scheduled {
-			rc.HandleResourceEvent(&JobResourceDeletedEvent{
-				JobResourceEventBase: JobResourceEventBase{
-					Job: job,
-				},
-			})
+			event := &ResourceEvent{
+				Type: ResourceEventDeleted,
+				Job:  job,
+			}
+			rc.PostHandleResourceEvent(event)
 			return
 		}
 
 		// 对其他未完成的操作，可能需要进行schedule等动作，送入队列进行处理
 		// 这里要求任务按照创建时间有序地进行处理
 		if !op.Finished() {
-			operations.HandleJobOperation(op)
+			operations.Handle(op)
 		}
 	}
 	zap.S().Infof("%s failover finished", rc.Name())

@@ -115,13 +115,13 @@ func (sch *scheduler) mainLoop() {
 		JobQuotaDetailList: detailList,
 	})
 	if err != nil {
-		zap.S().Errorf("scheduler.PutJobQuota failed: %w", err)
+		zap.S().Errorf("scheduler.PutJobQuota failed: %v", err)
 		return
 	}
 	for _, item := range resp.Items {
 		jobID, err := types.ParseUUID(item.JobId)
 		if err != nil {
-			zap.S().Errorf("scheduler.ParseUUID %s failed: %w", item.JobId, err)
+			zap.S().Errorf("scheduler.ParseUUID %s failed: %v", item.JobId, err)
 			continue
 		}
 		op, ok := m[jobID]
@@ -248,7 +248,7 @@ func ReleaseJobQuota(op *domain.JobOperation) error {
 		JobQuotaDetailList: []*pbcommon.JobQuotaRequestDetail{req},
 	})
 	if err != nil {
-		zap.S().Errorf("scheduler.ReleaseJobQuota failed: %w", err)
+		zap.S().Errorf("scheduler.ReleaseJobQuota failed: %v", err)
 		return err
 	}
 	if len(resp.Items) != 1 {
