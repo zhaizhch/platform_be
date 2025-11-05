@@ -120,7 +120,7 @@ func (m *InternalQuotaManager) restoreQuotaNode(ctx context.Context) error {
 			}
 		}
 	}
-
+	m.computingQuotaCache.GetQuotaRootNode().PrintTree(0)
 	return nil
 }
 
