@@ -10,6 +10,8 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/client"
 	"gitlab.bjuci.io/platform-be/internal/common/env"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
+	apiseverapi "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
 	dbmodelapiserver "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/dbmodel"
 	"gitlab.bjuci.io/platform-be/internal/projectmanager/dbmodel"
 	datapb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
@@ -88,6 +90,12 @@ func (m *PMCManager) Init() {
 	}
 }
 
+// Recover recovery logic. Only need to handle the under deleting items for now.
+func (m *PMCManager) Recover() {
+	m.recoverDeletingMembers()
+	m.recoverDeletingOrgUnits()
+}
+
 // GetRunner return the delete handler as runner
 func (m *PMCManager) GetRunner() server.Runner {
 	return m.orgUnitsDelHandler
@@ -159,4 +167,95 @@ func (m *PMCManager) GetPlatformQueue() *v1beta1.Queue {
 	}
 
 	return queue
+}
+
+type orgUnitWithFlag struct {
+	orgUnitType     string
+	orgUnitID       types.UUID
+	keepStorageFlag bool
+}
+
+func (m *PMCManager) getDeletingOrgUnits() ([]*orgUnitWithFlag, error) {
+	queryParams := &apiseverapi.QueryOrgUnitsParam{
+		Status: api.DELETING,
+	}
+	orgUnitsWithFlag := []*orgUnitWithFlag{}
+	deletingOrganizations, err := m.pmDBModel.GetOrganizations(queryParams)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query organizations under deleting:%w", err)
+	}
+	for _, organization := range deletingOrganizations {
+		orgUnitsWithFlag = append(orgUnitsWithFlag, &orgUnitWithFlag{
+			orgUnitType:     api.Organization,
+			orgUnitID:       organization.ID,
+			keepStorageFlag: organization.KeepStorageOnDelete,
+		})
+	}
+
+	deletingProjects, err := m.pmDBModel.GetProjects(queryParams)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query projects under deleting:%w", err)
+	}
+	for _, project := range deletingProjects {
+		orgUnitsWithFlag = append(orgUnitsWithFlag, &orgUnitWithFlag{
+			orgUnitType:     api.Project,
+			orgUnitID:       project.ID,
+			keepStorageFlag: project.KeepStorageOnDelete,
+		})
+	}
+
+	deletingQueues, err := m.pmDBModel.GetQueues(queryParams)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query queues under deleting:%w", err)
+	}
+	for _, queue := range deletingQueues {
+		orgUnitsWithFlag = append(orgUnitsWithFlag, &orgUnitWithFlag{
+			orgUnitType: api.Queue,
+			orgUnitID:   queue.ID,
+		})
+	}
+	return orgUnitsWithFlag, nil
+}
+
+// recoverDeletingOrgUnits query the org-units in "deleting" status and add to the delete handler to do async delete
+func (m *PMCManager) recoverDeletingOrgUnits() {
+	zap.S().Infof("recovering deleting org-units")
+	retryTimes := 0
+	for retryTimes < 3 {
+		deletingOrgUnits, err := m.getDeletingOrgUnits()
+		if err == nil {
+			for _, deleteItem := range deletingOrgUnits {
+				m.orgUnitsDelHandler.addDelItemWithoutLock(
+					deleteItem.orgUnitType, deleteItem.orgUnitID, deleteItem.keepStorageFlag, 0)
+			}
+			break
+		}
+
+		zap.S().Errorf("failed to query org-units under deleting :%v", err)
+		retryTimes++
+		time.Sleep(time.Millisecond * 500)
+	}
+}
+
+// recoverDeletingMembers query the members in "deleting" status and add to the delete handler to do async delete
+func (m *PMCManager) recoverDeletingMembers() {
+	zap.S().Infof("recovering deleting members")
+	queryParams := &apiseverapi.QueryMemberRelationParam{
+		Status: api.DELETING,
+	}
+
+	retryTimes := 0
+	for retryTimes < 3 {
+		deletingRelations, err := m.pmDBModel.GetMemberRelations(queryParams)
+		if err == nil {
+			for _, deleteItem := range deletingRelations {
+				m.orgUnitsDelHandler.addDelItemWithoutLock(
+					deleteItem.PeerType, deleteItem.PeerID, deleteItem.KeepStorageOnDelete, deleteItem.UserID)
+			}
+			break
+		}
+		zap.S().Errorf("failed to query relations under deleting:%v", err)
+		retryTimes++
+		time.Sleep(time.Millisecond * 500)
+	}
 }

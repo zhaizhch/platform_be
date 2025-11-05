@@ -344,7 +344,33 @@ func (dbm *pmDBModel) GetMemberRelation(orgUnitType string, orgUnitID types.UUID
 		tx = tx.Where("user_peer_relations.user_id = ?", userID)
 	}
 
-	// scan to MemberInfoRaw firstly which will store multiple role ids as string in format roleID,roleID
+	var userRelation []*api.UserPeerRelation
+	if err := tx.Scan(&userRelation).Error; err != nil {
+		return nil, err
+	}
+
+	return userRelation, nil
+}
+
+// GetMemberRelations get member relations based on the relation's status / keep storage status/ deleted or not
+func (dbm *pmDBModel) GetMemberRelations(queryParams *api.QueryMemberRelationParam) (
+	[]*api.UserPeerRelation,
+	error,
+) {
+	tx := dbm.db.Table("user_peer_relations").Select(`*`)
+
+	if queryParams.Status != "" {
+		tx = tx.Where("status = ?", queryParams.Status)
+	}
+	if queryParams.KeepStorageOnDelete {
+		tx = tx.Where("keep_storage_on_delete = ?", queryParams.KeepStorageOnDelete)
+	}
+	if queryParams.MemberDeleted {
+		tx = tx.Where("deleted_at IS NOT NULL")
+	} else {
+		tx = tx.Where("deleted_at IS NULL")
+	}
+
 	var userRelation []*api.UserPeerRelation
 	if err := tx.Scan(&userRelation).Error; err != nil {
 		return nil, err

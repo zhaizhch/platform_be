@@ -51,6 +51,12 @@ type ProjectManagementDBModel interface {
 		[]*api.MemberInfo, int64, error)
 	// GetMemberRelation get member's relation(s) with organization / project
 	GetMemberRelation(orgUnitType string, orgUnitID types.UUID, userID int64) ([]*api.UserPeerRelation, error)
+	// GetMemberRelations get member relations with status
+	GetMemberRelations(queryParams *api.QueryMemberRelationParam) ([]*api.UserPeerRelation, error)
+
+	GetOrganizations(queryParams *api.QueryOrgUnitsParam) ([]*api.Organization, error)
+	GetProjects(queryParams *api.QueryOrgUnitsParam) ([]*api.Project, error)
+	GetQueues(queryParams *api.QueryOrgUnitsParam) ([]*api.Queue, error)
 }
 
 type pmDBModel struct {

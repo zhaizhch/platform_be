@@ -83,3 +83,27 @@ func (dbm *pmDBModel) GetQueuesWithIDs(ids []types.UUID) ([]*api.SimplifiedOrgUn
 
 	return nil, nil
 }
+
+// GetQueues query queues based on the query
+func (dbm *pmDBModel) GetQueues(queryParams *api.QueryOrgUnitsParam) ([]*api.Queue, error) {
+	tx := dbm.db.Table("queues").
+		Select("*")
+
+	if queryParams.Status != "" {
+		tx = tx.Where("status = ?", queryParams.Status)
+	}
+	if queryParams.KeepStorageOnDelete {
+		tx = tx.Where("keep_storage_on_delete = ?", true)
+	}
+	if queryParams.Deleted {
+		tx = tx.Where("deleted_at IS NOT NULL")
+	} else {
+		tx = tx.Where("deleted_at IS NULL")
+	}
+
+	var queues []*api.Queue
+	if err := tx.Scan(&queues).Error; err != nil {
+		return nil, err
+	}
+	return queues, nil
+}
