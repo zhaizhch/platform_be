@@ -76,7 +76,10 @@ INSERT INTO models (
 ('660e8400-e29b-41d4-a716-446655440002'::UUID,'Test Model for Batch Delete 2','EMBEDDING','["embedding"]','EN',5,false,false,'00000000-0000-0000-0000-000000000001'::UUID,'a1b2c3d4-e5f6-4890-abcd-ef1234567890'::UUID,'b2c3d4e5-f6a7-4891-bcde-f23456789012'::UUID,5,1,'["pytorch", "transformers"]','Test model for batch delete functionality testing - Model 2','Test Model for Batch Delete 2','AVAILABLE','2025-01-20T10:00:00.000000+00:00'::TIMESTAMP WITH TIME ZONE,'2025-01-20T10:00:00.000000+00:00'::TIMESTAMP WITH TIME ZONE,NULL,'HUGGINGFACE_MIRROR','test-model-2','{"model_size": "500M", "quantization": "none"}'::JSONB,'{"license": "MIT", "download_url": "https://huggingface.co/test/model-2"}'::JSONB),
 
 -- 模型3：testuser-3拥有的模型，用于重新下载测试
-('660e8400-e29b-41d4-a716-446655440003'::UUID,'Test Model for Redownload','LLM','["inference", "training"]','CN_EN',5,false,false,'00000000-0000-0000-0000-000000000001'::UUID,'a1b2c3d4-e5f6-4890-abcd-ef1234567890'::UUID,'b2c3d4e5-f6a7-4891-bcde-f23456789012'::UUID,5,1,'["pytorch", "transformers"]','Test model for redownload functionality testing','Test Model for Redownload','AVAILABLE','2025-01-20T10:00:00.000000+00:00'::TIMESTAMP WITH TIME ZONE,'2025-01-20T10:00:00.000000+00:00'::TIMESTAMP WITH TIME ZONE,NULL,'HUGGINGFACE_MIRROR','test-model-redownload','{"model_size": "2B", "quantization": "none"}'::JSONB,'{"license": "MIT", "download_url": "https://huggingface.co/test/model-redownload"}'::JSONB)
+('660e8400-e29b-41d4-a716-446655440003'::UUID,'Test Model for Redownload','LLM','["inference", "training"]','CN_EN',5,false,false,'00000000-0000-0000-0000-000000000001'::UUID,'a1b2c3d4-e5f6-4890-abcd-ef1234567890'::UUID,'b2c3d4e5-f6a7-4891-bcde-f23456789012'::UUID,5,1,'["pytorch", "transformers"]','Test model for redownload functionality testing','Test Model for Redownload','AVAILABLE','2025-01-20T10:00:00.000000+00:00'::TIMESTAMP WITH TIME ZONE,'2025-01-20T10:00:00.000000+00:00'::TIMESTAMP WITH TIME ZONE,NULL,'HUGGINGFACE_MIRROR','test-model-redownload','{"model_size": "2B", "quantization": "none"}'::JSONB,'{"license": "MIT", "download_url": "https://huggingface.co/test/model-redownload"}'::JSONB),
+
+-- 模型4：testuser-3拥有的模型，用于分享到平台测试（有组织项目权限）
+('770e8400-e29b-41d4-a716-446655440010'::UUID,'Test Model for Share to Platform','LLM','["inference", "training"]','CN_EN',5,false,false,'00000000-0000-0000-0000-000000000001'::UUID,'a1b2c3d4-e5f6-4890-abcd-ef1234567890'::UUID,'b2c3d4e5-f6a7-4891-bcde-f23456789012'::UUID,5,1,'["pytorch", "transformers"]','Test model for share to platform functionality testing','Test Model for Share to Platform','AVAILABLE','2025-01-21T10:00:00.000000+00:00'::TIMESTAMP WITH TIME ZONE,'2025-01-21T10:00:00.000000+00:00'::TIMESTAMP WITH TIME ZONE,NULL,'HUGGINGFACE_MIRROR','test-model-share-to-platform','{"max_context_length": 8192, "model_family": "TestModel", "support_thinking": false}'::JSONB,'{"license": "MIT", "download_url": "https://huggingface.co/test/model-share-to-platform"}'::JSONB)
 ON CONFLICT (id) DO NOTHING;
 
 
@@ -110,6 +113,9 @@ INSERT INTO model_revision_sources (
 -- 新增模型版本源
 ('550e8400-e29b-41d4-a716-446655440003'::UUID,'HUGGINGFACE_MIRROR','test-model-for-redownload','main','2025-10-20T10:00:00+00:00'::TIMESTAMP WITH TIME ZONE,'2025-10-20T14:00:00+00:00'::TIMESTAMP WITH TIME ZONE,NULL,'Deleting','pvc://model-storage:/models/test-model-for-redownload/v1.0.0'),
 
+-- 为分享到平台测试模型添加版本源
+('770e8400-e29b-41d4-a716-446655440012'::UUID,'HUGGINGFACE_MIRROR','test-model-share-to-platform','v1.0.0','2025-01-21T10:00:00.000000+00:00'::TIMESTAMP WITH TIME ZONE,'2025-01-21T10:00:00.000000+00:00'::TIMESTAMP WITH TIME ZONE,NULL,'Available','pvc://model-storage:/models/test-model-share-to-platform/v1.0.0'),
+
 -- 新增测试数据：使用ModelScope
 -- 平台模型版本源数据
 ('f47ac10b-58cc-4372-a567-0e02b2c3d401'::UUID,'MODELSCOPE','qwen/Qwen2.5-14B-Instruct','v1.0.0','2025-10-01T10:00:00+00:00'::TIMESTAMP WITH TIME ZONE,'2025-10-01T12:00:00+00:00'::TIMESTAMP WITH TIME ZONE,NULL,'Available','pvc://model-storage:/models/qwen_Qwen2.5-14B-Instruct/v1.0.0'),
@@ -139,7 +145,10 @@ INSERT INTO model_revision_sources (
 ('c5d6e7f8-a9b0-461e-cdef-567890123401'::UUID,'MODELSCOPE','test-unavailable-model','v1.0.0','2025-10-17T10:00:00+00:00'::TIMESTAMP WITH TIME ZONE,'2025-10-17T14:00:00+00:00'::TIMESTAMP WITH TIME ZONE,NULL,'Available','pvc://model-storage:/models/test-unavailable-model/v1.0.0'),
 
 -- 为重新下载测试模型添加对应的source记录
-('660e8400-e29b-41d4-a716-446655440005'::UUID,'HUGGINGFACE_MIRROR','test-model-redownload','v1.0.0','2025-01-20T10:00:00.000000+00:00'::TIMESTAMP WITH TIME ZONE,'2025-01-20T10:00:00.000000+00:00'::TIMESTAMP WITH TIME ZONE,NULL,'Deleting','pvc://model-storage:/models/test-model-redownload/v1.0.0')
+('660e8400-e29b-41d4-a716-446655440005'::UUID,'HUGGINGFACE_MIRROR','test-model-redownload','v1.0.0','2025-01-20T10:00:00.000000+00:00'::TIMESTAMP WITH TIME ZONE,'2025-01-20T10:00:00.000000+00:00'::TIMESTAMP WITH TIME ZONE,NULL,'Deleting','pvc://model-storage:/models/test-model-redownload/v1.0.0'),
+
+-- 为测试已删除的AVAILABLE revision添加source记录
+('770e8400-e29b-41d4-a716-446655440006'::UUID,'HUGGINGFACE_MIRROR','test-deleted-available-revision','v1.0.0','2025-01-20T11:00:00.000000+00:00'::TIMESTAMP WITH TIME ZONE,'2025-01-20T11:00:00.000000+00:00'::TIMESTAMP WITH TIME ZONE,NULL,'Available','pvc://model-storage:/models/test-deleted-available-revision/v1.0.0')
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO model_revisions (
@@ -220,7 +229,13 @@ INSERT INTO model_revisions (
 ('c5d6e7f8-a9b0-461e-cdef-567890123402'::UUID,'v1.0.0','c5d6e7f8-a9b0-461e-cdef-567890123456'::UUID,'Test-Unavailable-Model第一个版本','2025-10-17T10:00:00+00:00'::TIMESTAMP WITH TIME ZONE,'2025-10-17T14:00:00+00:00'::TIMESTAMP WITH TIME ZONE,'2025-10-17T14:00:00+00:00'::TIMESTAMP WITH TIME ZONE,NULL,'AVAILABLE','DOWNLOAD','c5d6e7f8-a9b0-461e-cdef-567890123401'::UUID,'pvc://model-storage:/models/test-unavailable-model/v1.0.0',NULL,'Test-Unavailable-Model模型文档','{}',2048000000,NULL,NULL,'{}'),
 
 -- 为重新下载测试模型添加UNAVAILABLE状态的版本
-('660e8400-e29b-41d4-a716-446655440004'::UUID,'v1.0.0','660e8400-e29b-41d4-a716-446655440003'::UUID,'Test model revision for redownload testing','2025-01-20T10:00:00.000000+00:00'::TIMESTAMP WITH TIME ZONE,NULL,'2025-01-20T10:00:00.000000+00:00'::TIMESTAMP WITH TIME ZONE,NULL,'UNAVAILABLE','DOWNLOAD','660e8400-e29b-41d4-a716-446655440005'::UUID,'pvc://model-storage:/models/test-model-redownload/v1.0.0',NULL,'Test Model Revision for Redownload','[{"name": "model.bin", "size": 2000000000}, {"name": "config.json", "size": 1024}, {"name": "tokenizer.json", "size": 512000}]'::JSONB,2001002624,NULL,NULL,'{"checksum": "test-checksum-redownload", "download_url": "https://huggingface.co/test/model-redownload", "license": "MIT"}'::JSONB)
+('660e8400-e29b-41d4-a716-446655440004'::UUID,'v1.0.0','660e8400-e29b-41d4-a716-446655440003'::UUID,'Test model revision for redownload testing','2025-01-20T10:00:00.000000+00:00'::TIMESTAMP WITH TIME ZONE,NULL,'2025-01-20T10:00:00.000000+00:00'::TIMESTAMP WITH TIME ZONE,NULL,'UNAVAILABLE','DOWNLOAD','660e8400-e29b-41d4-a716-446655440005'::UUID,'pvc://model-storage:/models/test-model-redownload/v1.0.0',NULL,'Test Model Revision for Redownload','[{"name": "model.bin", "size": 2000000000}, {"name": "config.json", "size": 1024}, {"name": "tokenizer.json", "size": 512000}]'::JSONB,2001002624,NULL,NULL,'{"checksum": "test-checksum-redownload", "download_url": "https://huggingface.co/test/model-redownload", "license": "MIT"}'::JSONB),
+
+-- 为测试已删除的AVAILABLE revision添加版本（deleted_at不为NULL，用于测试deleted_at过滤）
+('770e8400-e29b-41d4-a716-446655440007'::UUID,'v1.0.0','5d6367c2-17a8-4d2a-b9ce-dd070229e442'::UUID,'Test deleted AVAILABLE revision for deleted_at filter testing','2025-01-20T11:00:00.000000+00:00'::TIMESTAMP WITH TIME ZONE,'2025-01-20T11:00:00.000000+00:00'::TIMESTAMP WITH TIME ZONE,'2025-01-20T12:00:00.000000+00:00'::TIMESTAMP WITH TIME ZONE,'2025-01-20T12:00:00.000000+00:00'::TIMESTAMP WITH TIME ZONE,'AVAILABLE','DOWNLOAD','770e8400-e29b-41d4-a716-446655440006'::UUID,'pvc://model-storage:/models/test-deleted-available-revision/v1.0.0',NULL,'Test Deleted AVAILABLE Revision','[{"name": "model.bin", "size": 1000000000}, {"name": "config.json", "size": 1024}]'::JSONB,1000001024,NULL,NULL,'{"test_purpose": "deleted_at_filter_testing", "expected_behavior": "should_not_return_deleted_revision"}'::JSONB),
+
+-- 为分享到平台测试模型添加AVAILABLE状态的版本
+('770e8400-e29b-41d4-a716-446655440011'::UUID,'v1.0.0','770e8400-e29b-41d4-a716-446655440010'::UUID,'Test model revision for share to platform testing','2025-01-21T10:00:00.000000+00:00'::TIMESTAMP WITH TIME ZONE,'2025-01-21T10:00:00.000000+00:00'::TIMESTAMP WITH TIME ZONE,'2025-01-21T10:00:00.000000+00:00'::TIMESTAMP WITH TIME ZONE,NULL,'AVAILABLE','DOWNLOAD','770e8400-e29b-41d4-a716-446655440012'::UUID,'pvc://model-storage:/models/test-model-share-to-platform/v1.0.0',NULL,'Test Model Revision for Share to Platform','[{"name": "model.bin", "size": 1500000000}, {"name": "config.json", "size": 1024}, {"name": "tokenizer.json", "size": 512000}]'::JSONB,1501002624,NULL,NULL,'{"checksum": "test-checksum-share-to-platform", "download_url": "https://huggingface.co/test/model-share-to-platform", "license": "MIT"}'::JSONB)
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO model_revision_jobs (

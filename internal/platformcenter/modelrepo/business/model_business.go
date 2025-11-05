@@ -484,6 +484,16 @@ func (b *modelBusiness) GetModel(ctx context.Context, req *api.GetModelRequest) 
 
 	if txErr != nil {
 		logger.Errorf("Transaction failed for GetModel: %v", txErr)
+		// 检查是否是权限错误及其他已知错误，如果是权限错误，直接返回，不要包装成事务失败
+		if commonerrors.IsError(txErr, codes.PermissionDenied) ||
+			commonerrors.IsError(txErr, codes.InvalidArguments) ||
+			commonerrors.IsError(txErr, codes.ModelRepoMapperToAPIFailed) ||
+			commonerrors.IsError(txErr, codes.ModelRepoModelNotFound) ||
+			commonerrors.IsError(txErr, codes.ModelRepoFailOnDBOperations) {
+			return nil, txErr
+		}
+
+		// 其他错误包装成事务失败
 		return nil, commonerrors.NewRPCErrorf(
 			codes.ModelRepoFailOnDBOperations,
 			"transaction failed: %v",
@@ -568,7 +578,7 @@ func (b *modelBusiness) loadModelRevisions(
 //   - error: 更新失败时的错误信息
 //
 
-//nolint:gocyclo // 函数包含复杂的模型更新逻辑，包括权限检查和字段验证，复杂度较高但逻辑清晰
+//nolint:gocyclo,funlen // 函数包含复杂的模型更新逻辑，包括权限检查和字段验证，复杂度较高但逻辑清晰
 func (b *modelBusiness) UpdateModel(ctx context.Context, req *api.UpdateModelRequest) error {
 	if req == nil {
 		return commonerrors.NewRPCErrorf(codes.InvalidArguments, "update model request is nil")
@@ -608,6 +618,7 @@ func (b *modelBusiness) UpdateModel(ctx context.Context, req *api.UpdateModelReq
 		// 获取用户信息和管理模式
 		header, ok := types.HeaderFromContext(ctx)
 		if !ok {
+			trace.GetLogger(ctx).Errorf("UpdateModel: failed to get header from context")
 			return commonerrors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
 		}
 		userID, currentOrgUUID, currentProjectUUID, _ := types.GetHeaderInfo(header)
@@ -616,20 +627,40 @@ func (b *modelBusiness) UpdateModel(ctx context.Context, req *api.UpdateModelReq
 			inManagementMode = header.Context.GetInManagementMode()
 		}
 
+		trace.GetLogger(ctx).Infof(
+			"UpdateModel: checking permissions - modelID=%s, ownerType=%d, userID=%d, orgUUID=%s, projectUUID=%s, inManagementMode=%v, authClient=%v",
+			existingEntity.ID.String(), existingEntity.OwnerType, userID,
+			currentOrgUUID.String(), currentProjectUUID.String(), inManagementMode, b.authClient != nil)
+
 		// 验证模型属于当前组织或项目或个人
 		if err := CheckModelBelongsTo(existingEntity, userID, currentOrgUUID, currentProjectUUID, inManagementMode); err != nil {
+			trace.GetLogger(ctx).Errorf(
+				"UpdateModel: CheckModelBelongsTo failed - modelID=%s, error=%v",
+				existingEntity.ID.String(), err)
 			return err
 		}
 
 		// 检查模型更新权限
+		trace.GetLogger(ctx).Infof(
+			"UpdateModel: calling checkModelUpdatePermission - modelID=%s, authClient=%v",
+			existingEntity.ID.String(), b.authClient != nil)
 		if err := checkModelUpdatePermission(ctx, existingEntity, userID, currentOrgUUID, currentProjectUUID, inManagementMode, b.authClient); err != nil {
+			trace.GetLogger(ctx).Errorf(
+				"UpdateModel: checkModelUpdatePermission failed - modelID=%s, error=%v",
+				existingEntity.ID.String(), err)
 			return err
 		}
+		trace.GetLogger(ctx).
+			Infof("UpdateModel: checkModelUpdatePermission passed - modelID=%s", existingEntity.ID.String())
 
 		// 验证更新请求的完整性
-		if err := b.validateUpdateModelRequest(req, existingEntity); err != nil {
+		if err := b.validateUpdateModelRequest(ctx, req, existingEntity); err != nil {
+			trace.GetLogger(ctx).
+				Errorf("UpdateModel: validateUpdateModelRequest failed - modelID=%s, error=%v", existingEntity.ID.String(), err)
 			return err
 		}
+		trace.GetLogger(ctx).
+			Infof("UpdateModel: validateUpdateModelRequest passed - modelID=%s", existingEntity.ID.String())
 
 		// 应用更新请求到现有实体
 		if mapErr := b.modelMapper.UpdateRequestToEntity(req, existingEntity); mapErr != nil {
@@ -657,6 +688,15 @@ func (b *modelBusiness) UpdateModel(ctx context.Context, req *api.UpdateModelReq
 	})
 
 	if txErr != nil {
+		// 检查是否是权限错误及其他已知错误，如果是权限错误，直接返回，不要包装成事务失败
+		if commonerrors.IsError(txErr, codes.PermissionDenied) ||
+			commonerrors.IsError(txErr, codes.InvalidArguments) ||
+			commonerrors.IsError(txErr, codes.ModelRepoModelUpdateFailed) ||
+			commonerrors.IsError(txErr, codes.ModelRepoModelNotFound) {
+			return txErr
+		}
+
+		// 其他错误包装成事务失败
 		return commonerrors.NewRPCErrorf(
 			codes.ModelRepoFailOnDBOperations,
 			"transaction failed: %v",
@@ -1860,7 +1900,7 @@ func (b *modelBusiness) buildBatchOperationResponse(
 // 返回:
 //   - error: 设置失败时的错误信息
 //
-
+//nolint:gocyclo // 函数包含复杂的模型推荐设置逻辑，需要处理多种场景
 func (b *modelBusiness) SetModelRecommend(ctx context.Context, req *api.SetModelRecommendRequest) error {
 	if req == nil {
 		return commonerrors.NewRPCErrorf(codes.InvalidArguments, "set model recommend request is nil")
@@ -1940,6 +1980,14 @@ func (b *modelBusiness) SetModelRecommend(ctx context.Context, req *api.SetModel
 	})
 
 	if txErr != nil {
+		// 检查是否是权限错误及其他已知错误，如果是权限错误，直接返回，不要包装成事务失败
+		if commonerrors.IsError(txErr, codes.PermissionDenied) ||
+			commonerrors.IsError(txErr, codes.InvalidArguments) ||
+			commonerrors.IsError(txErr, codes.ModelRepoModelUpdateFailed) ||
+			commonerrors.IsError(txErr, codes.ModelRepoModelNotFound) {
+			return txErr
+		}
+
 		return commonerrors.NewRPCErrorf(
 			codes.ModelRepoFailOnDBOperations,
 			"transaction failed: %v",

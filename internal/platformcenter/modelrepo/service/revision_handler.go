@@ -600,22 +600,13 @@ func (s *ModelRepoService) ShareModelRevision(
 
 	// 分享目标区域的权限检查
 	// 根据shareScope的取值，判定是分享到平台，组织还是项目，
-	// 如果是平台，需要调用isAdmin查看是不是平台管理员
+	// 如果是平台，不需要平台管理员权限检查，任何人都可以分享到平台
 	// 如果是组织，需要调用checkModelPermission，传入组织id，检查组织内是否有创建模型的权限
 	// 如果是项目，需要调用checkModelPermission，传入项目id，检查组织内是否有创建模型的权限
 	switch shareScope {
 	case types.ShareScopePublic:
-		// 公开分享需要平台管理员权限
-		isAdminUser, err := s.authClient.IsPlatformAdmin(ctx, userID)
-		if err != nil {
-			return nil, errors.NewRPCErrorf(codes.PermissionDenied, "failed to check admin permission: %v", err)
-		}
-		if !isAdminUser {
-			return nil, errors.NewRPCErrorf(
-				codes.PermissionDenied,
-				"only platform administrators can share models publicly",
-			)
-		}
+		// 平台级分享：不需要平台管理员权限检查，任何人都可以分享到平台
+		// 权限检查已在business层完成
 	case types.ShareScopeOrganization:
 		// 组织分享需要在目标组织内有创建模型的权限
 		if scopeIDPtr == nil || *scopeIDPtr == "" {

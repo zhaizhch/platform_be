@@ -389,6 +389,7 @@ func (r *modelRevisionRepoImpl) BatchPreCheckRevisionInfo(
 			CASE 
 				WHEN mr.import_method = 'DOWNLOAD' THEN mrs.source_model_id
 				WHEN mr.import_method = 'MANUAL_UPLOAD' THEN mr.upload_model_id
+				WHEN mr.import_method = 'SAVE_AS' THEN COALESCE(mrs.source_model_id, mr.upload_model_id)
 				ELSE NULL
 			END as source_name,
 			m.type as model_type,
@@ -406,6 +407,7 @@ func (r *modelRevisionRepoImpl) BatchPreCheckRevisionInfo(
 			CASE 
 				WHEN mr.import_method = 'DOWNLOAD' THEN mrs.source_model_id
 				WHEN mr.import_method = 'MANUAL_UPLOAD' THEN mr.upload_model_id
+				WHEN mr.import_method = 'SAVE_AS' THEN COALESCE(mrs.source_model_id, mr.upload_model_id)
 				ELSE NULL
 			END as source_name
 		`
@@ -421,7 +423,8 @@ func (r *modelRevisionRepoImpl) BatchPreCheckRevisionInfo(
 		query = query.Joins("LEFT JOIN models m ON mr.model_id = m.id")
 	}
 
-	query = query.Where("mr.id IN ?", revisionIDs)
+	// 过滤条件：只查询未删除的 revision
+	query = query.Where("mr.id IN ? AND mr.deleted_at IS NULL", revisionIDs)
 
 	// 执行查询
 	var revisionInfos []*domain.ModelRevisionInfo
