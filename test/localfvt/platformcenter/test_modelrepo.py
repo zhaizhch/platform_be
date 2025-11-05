@@ -827,19 +827,21 @@ class TestModelRepo:
             # 构建admin用户的认证头
             basic_auth_header = header.get_basic_auth_header("admin", "admin")
 
-            # 添加组织ID和项目ID到header
+            # 添加组织ID和项目ID到header，并启用管理模式
             request_header = header.get_request_header(
                 organization="a1b2c3d4-e5f6-4890-abcd-ef1234567890",
-                project="b2c3d4e5-f6a7-4891-bcde-f23456789012"
+                project="b2c3d4e5-f6a7-4891-bcde-f23456789012",
+                in_management_mode=True  # 必须在管理模式下才能设置推荐
             )
 
             # 合并认证头和请求头
             full_header = {**basic_auth_header, **request_header}
 
-            # 测试1: 设置模型推荐状态
-            print("\n=== Test 1: Set Model Recommend (Admin) ===")
-            # 使用admin用户有权限操作的模型ID
-            model_id = "550e8400-e29b-41d4-a716-446655440010"  # Test Model for Redownload (owner_id=1)
+            # 测试1: 设置平台级共享模型推荐状态（成功场景）
+            print("\n=== Test 1: Set Model Recommend (Platform Model, Management Mode) ===")
+            # 使用平台级共享模型（owner_type == 4）
+            # 使用 Qwen2.5-7B-Instruct，这是平台级共享模型
+            model_id = "5d6367c2-17a8-4d2a-b9ce-dd070229e442"  # Qwen2.5-7B-Instruct (owner_type=4)
             
             request_body = {
                 "recommend": True
