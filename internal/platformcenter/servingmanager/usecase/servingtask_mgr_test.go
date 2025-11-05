@@ -2,13 +2,20 @@ package usecase
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"testing"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/infra/client"
+	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
+	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
+	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 )
 
@@ -41,7 +48,11 @@ func (m *MockServingTaskRepo) Get(ctx context.Context, tx *gorm.DB, id types.UUI
 	return args.Get(0).(*api.ServingTaskPO), args.Error(1)
 }
 
-func (m *MockServingTaskRepo) GetForUpdate(ctx context.Context, tx *gorm.DB, id types.UUID) (*api.ServingTaskPO, error) {
+func (m *MockServingTaskRepo) GetForUpdate(
+	ctx context.Context,
+	tx *gorm.DB,
+	id types.UUID,
+) (*api.ServingTaskPO, error) {
 	args := m.Called(ctx, tx, id)
 	if args.Get(0) == nil {
 		return nil, args.Error(1)
@@ -49,7 +60,11 @@ func (m *MockServingTaskRepo) GetForUpdate(ctx context.Context, tx *gorm.DB, id 
 	return args.Get(0).(*api.ServingTaskPO), args.Error(1)
 }
 
-func (m *MockServingTaskRepo) GetWithInstance(ctx context.Context, tx *gorm.DB, id types.UUID) (*api.ServingTaskPO, error) {
+func (m *MockServingTaskRepo) GetWithInstance(
+	ctx context.Context,
+	tx *gorm.DB,
+	id types.UUID,
+) (*api.ServingTaskPO, error) {
 	args := m.Called(ctx, tx, id)
 	if args.Get(0) == nil {
 		return nil, args.Error(1)
@@ -57,12 +72,20 @@ func (m *MockServingTaskRepo) GetWithInstance(ctx context.Context, tx *gorm.DB, 
 	return args.Get(0).(*api.ServingTaskPO), args.Error(1)
 }
 
-func (m *MockServingTaskRepo) List(ctx context.Context, tx *gorm.DB, param *api.ServingTaskQueryParams) ([]*api.ServingTaskInfo, int64, error) {
+func (m *MockServingTaskRepo) List(
+	ctx context.Context,
+	tx *gorm.DB,
+	param *api.ServingTaskQueryParams,
+) ([]*api.ServingTaskInfo, int64, error) {
 	args := m.Called(ctx, tx, param)
 	return args.Get(0).([]*api.ServingTaskInfo), args.Get(1).(int64), args.Error(2)
 }
 
-func (m *MockServingTaskRepo) ReportCountsByState(ctx context.Context, tx *gorm.DB, param *api.ServingTaskReportParams) (map[string]int64, error) {
+func (m *MockServingTaskRepo) ReportCountsByState(
+	ctx context.Context,
+	tx *gorm.DB,
+	param *api.ServingTaskReportParams,
+) (map[string]int64, error) {
 	args := m.Called(ctx, tx, param)
 	if args.Get(0) == nil {
 		return nil, args.Error(1)
@@ -70,7 +93,12 @@ func (m *MockServingTaskRepo) ReportCountsByState(ctx context.Context, tx *gorm.
 	return args.Get(0).(map[string]int64), args.Error(1)
 }
 
-func (m *MockServingTaskRepo) UpdateStatus(ctx context.Context, tx *gorm.DB, taskID types.UUID, updates map[string]interface{}) error {
+func (m *MockServingTaskRepo) UpdateStatus(
+	ctx context.Context,
+	tx *gorm.DB,
+	taskID types.UUID,
+	updates map[string]interface{},
+) error {
 	args := m.Called(ctx, tx, taskID, updates)
 	return args.Error(0)
 }
@@ -162,6 +190,22 @@ func TestServingTaskMgr_ReportScopedServingTasks(t *testing.T) {
 	}
 }
 
+// setupMockDB creates a GORM DB instance with sqlmock
+func setupMockDB(t *testing.T) (*gorm.DB, sqlmock.Sqlmock) {
+	db, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherRegexp))
+	require.NoError(t, err)
+	require.NotNil(t, mock)
+	require.NotNil(t, db)
+
+	dialector := postgres.New(postgres.Config{
+		Conn: db,
+	})
+	gormDB, err := gorm.Open(dialector, &gorm.Config{})
+	require.NoError(t, err)
+
+	return gormDB, mock
+}
+
 // Test helper function to create a mock manager
 func createMockServingTaskMgr(mockRepo *MockServingTaskRepo) *servingTaskMgr {
 	return &servingTaskMgr{
@@ -245,4 +289,475 @@ func TestServingTaskMgr_ReportScopedServingTasks_EdgeCases(t *testing.T) {
 		}, stats)
 		mockRepo.AssertExpectations(t)
 	})
+}
+
+// MockServingInstanceRepo for testing
+type MockServingInstanceRepo struct {
+	mock.Mock
+}
+
+func (m *MockServingInstanceRepo) Add(ctx context.Context, tx *gorm.DB, instance *api.ServingInstancePO) error {
+	args := m.Called(ctx, tx, instance)
+	return args.Error(0)
+}
+
+func (m *MockServingInstanceRepo) Update(ctx context.Context, tx *gorm.DB, instance *api.ServingInstancePO) error {
+	args := m.Called(ctx, tx, instance)
+	return args.Error(0)
+}
+
+func (m *MockServingInstanceRepo) DeleteByServingID(ctx context.Context, tx *gorm.DB, servingID types.UUID) error {
+	args := m.Called(ctx, tx, servingID)
+	return args.Error(0)
+}
+
+func (m *MockServingInstanceRepo) GetByServingID(
+	ctx context.Context,
+	tx *gorm.DB,
+	servingID types.UUID,
+) (*api.ServingInstancePO, error) {
+	args := m.Called(ctx, tx, servingID)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).(*api.ServingInstancePO), args.Error(1)
+}
+
+func (m *MockServingInstanceRepo) UpdateStatus(
+	ctx context.Context,
+	tx *gorm.DB,
+	servingID types.UUID,
+	updates map[string]interface{},
+) error {
+	args := m.Called(ctx, tx, servingID, updates)
+	return args.Error(0)
+}
+
+func (m *MockServingInstanceRepo) Delete(ctx context.Context, tx *gorm.DB, instance *api.ServingInstancePO) error {
+	args := m.Called(ctx, tx, instance)
+	return args.Error(0)
+}
+
+func (m *MockServingInstanceRepo) Get(ctx context.Context, tx *gorm.DB, id types.UUID) (*api.ServingInstancePO, error) {
+	args := m.Called(ctx, tx, id)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).(*api.ServingInstancePO), args.Error(1)
+}
+
+func (m *MockServingInstanceRepo) GetForUpdate(
+	ctx context.Context,
+	tx *gorm.DB,
+	id types.UUID,
+) (*api.ServingInstancePO, error) {
+	args := m.Called(ctx, tx, id)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).(*api.ServingInstancePO), args.Error(1)
+}
+
+// Test processServedName function - 测试长度截断bug
+func TestServingTaskMgr_processServedName(t *testing.T) {
+	t.Run("bug: availableLength <= 0 should still truncate", func(t *testing.T) {
+		mgr := &servingTaskMgr{}
+		taskID := types.MustParseUUID("12345678-1234-1234-1234-123456789abc")
+		longName := strings.Repeat("a", 100)
+		result := mgr.processServedName(longName, &taskID)
+		// 如果bug存在，result长度会超过42
+		assert.LessOrEqual(t, len(result), 42, "BUG: should truncate even when availableLength <= 0")
+	})
+
+	t.Run("normal case", func(t *testing.T) {
+		mgr := &servingTaskMgr{}
+		taskID := types.MustParseUUID("12345678-1234-1234-1234-123456789abc")
+		result := mgr.processServedName("namespace/model-name", &taskID)
+		assert.LessOrEqual(t, len(result), 42)
+	})
+}
+
+// Test isSupportedDeployMode function
+func TestServingTaskMgr_isSupportedDeployMode(t *testing.T) {
+	tests := []struct {
+		name     string
+		mode     int32
+		expected bool
+	}{
+		{
+			name:     "SingleCPU mode",
+			mode:     int32(api.ServingDeployModeSingleCPU),
+			expected: true,
+		},
+		{
+			name:     "Single mode",
+			mode:     int32(api.ServingDeployModeSingle),
+			expected: true,
+		},
+		{
+			name:     "Multi mode",
+			mode:     int32(api.ServingDeployModeMulti),
+			expected: true,
+		},
+		{
+			name:     "XpYdPool mode",
+			mode:     int32(api.ServingDeployModeXpYdPool),
+			expected: true,
+		},
+		{
+			name:     "Unspecified mode",
+			mode:     int32(api.ServingDeployModeUnspecified),
+			expected: false,
+		},
+		{
+			name:     "Invalid mode",
+			mode:     999,
+			expected: false,
+		},
+		{
+			name:     "XpYdMulti mode",
+			mode:     int32(api.ServingDeployModeXpYdMulti),
+			expected: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mgr := &servingTaskMgr{}
+			result := mgr.isSupportedDeployMode(tt.mode)
+			assert.Equal(t, tt.expected, result)
+		})
+	}
+}
+
+// Test preCheckModel function
+func TestServingTaskMgr_preCheckModel(t *testing.T) {
+	t.Run("nil task", func(t *testing.T) {
+		mgr := &servingTaskMgr{client: client.NewFakeExternalClient()}
+		err := mgr.preCheckModel(context.Background(), nil)
+		assert.Error(t, err)
+	})
+
+	t.Run("missing header", func(t *testing.T) {
+		mgr := &servingTaskMgr{client: client.NewFakeExternalClient()}
+		task := &api.ServingTaskPO{
+			ServingTaskInfo: api.ServingTaskInfo{
+				ModelInfo: &api.ModelInfo{
+					ID:       types.NewUUID(),
+					Revision: types.NewUUID(),
+				},
+			},
+		}
+		err := mgr.preCheckModel(context.Background(), task)
+		assert.Error(t, err)
+	})
+
+	t.Run("successful", func(t *testing.T) {
+		fakeClient := client.NewFakeExternalClient()
+		fakeClient.ModelInfo = &api.ModelInfo{
+			ID:         types.NewUUID(),
+			Revision:   types.NewUUID(),
+			ServedName: "test/model",
+		}
+		mgr := &servingTaskMgr{client: fakeClient}
+		task := &api.ServingTaskPO{
+			ServingTaskInfo: api.ServingTaskInfo{
+				BaseModel: types.BaseModel{ID: types.NewUUID()},
+				ModelInfo: &api.ModelInfo{
+					ID:       types.NewUUID(),
+					Revision: types.NewUUID(),
+				},
+			},
+		}
+		ctx := types.WithHeader(context.Background(), &commonpb.Header{
+			User:    &commonpb.User{Id: 1},
+			Context: &commonpb.Context{},
+		})
+		err := mgr.preCheckModel(ctx, task)
+		assert.NoError(t, err)
+	})
+}
+
+// Test validateRuntime function
+func TestServingTaskMgr_validateRuntime(t *testing.T) {
+	tests := []struct {
+		name        string
+		config      *api.ServingConfig
+		setupDB     func(*gorm.DB) error
+		expectError bool
+	}{
+		{
+			name: "nil runtime",
+			config: &api.ServingConfig{
+				RuntimeName: "non-existent-runtime",
+			},
+			setupDB:     func(*gorm.DB) error { return nil },
+			expectError: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// This test requires a real database setup, which is complex
+			// For now, we'll skip it or mark it as needing integration test
+			t.Skip("requires database setup - should be in integration tests")
+		})
+	}
+}
+
+// Test validateTaskForOperation function
+func TestServingTaskMgr_validateTaskForOperation(t *testing.T) {
+	tests := []struct {
+		name        string
+		task        *api.ServingTaskPO
+		expectError bool
+		skipDB      bool
+	}{
+		{
+			name:        "nil task",
+			task:        nil,
+			expectError: true,
+		},
+		{
+			name:        "nil serving config",
+			task:        &api.ServingTaskPO{ServingConfig: nil},
+			expectError: true,
+		},
+		{
+			name: "nil resources",
+			task: &api.ServingTaskPO{
+				ServingConfig: &api.ServingConfig{},
+				Resources:     nil,
+			},
+			expectError: true,
+		},
+		{
+			name: "unsupported deploy mode",
+			task: &api.ServingTaskPO{
+				ServingTaskInfo: api.ServingTaskInfo{DeployMode: 999},
+				ServingConfig:   &api.ServingConfig{},
+				Resources:       &api.ServingResourceDemand{},
+			},
+			expectError: true,
+		},
+		{
+			name: "Single mode with nil Resource",
+			task: &api.ServingTaskPO{
+				ServingTaskInfo: api.ServingTaskInfo{
+					DeployMode: int32(api.ServingDeployModeSingle),
+				},
+				ServingConfig: &api.ServingConfig{},
+				Resources:     &api.ServingResourceDemand{Resource: nil},
+			},
+			expectError: true,
+		},
+		{
+			name: "SingleCPU mode - valid (requires DB)",
+			task: &api.ServingTaskPO{
+				ServingTaskInfo: api.ServingTaskInfo{
+					DeployMode: int32(api.ServingDeployModeSingleCPU),
+				},
+				ServingConfig: &api.ServingConfig{RuntimeName: "rt25.2-py3.12-infer"},
+				Resources:     &api.ServingResourceDemand{},
+			},
+			expectError: false,
+			skipDB:      true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.skipDB {
+				t.Skip("requires database setup - should be in integration tests")
+				return
+			}
+
+			mgr := &servingTaskMgr{
+				db: nil, // Will need DB for runtime validation
+			}
+
+			_, _, err := mgr.validateTaskForOperation(tt.task)
+
+			if tt.expectError {
+				assert.Error(t, err)
+			}
+			// Note: Success cases will fail without proper DB setup for runtime validation
+			// This is expected and should be tested in integration tests
+		})
+	}
+}
+
+// Test GetTasksForRecover function
+func TestServingTaskMgr_GetTasksForRecover(t *testing.T) {
+	tests := []struct {
+		name        string
+		query       *api.ServingTaskRecoverQuery
+		setupDB     func(*gorm.DB) error
+		expectError bool
+		expectCount int
+	}{
+		{
+			name: "only with jobID",
+			query: &api.ServingTaskRecoverQuery{
+				OnlyWithJobID: true,
+			},
+			setupDB:     func(*gorm.DB) error { return nil },
+			expectError: false,
+		},
+		{
+			name: "with specific IDs",
+			query: &api.ServingTaskRecoverQuery{
+				OnlyWithJobID: false,
+				IDs: []types.UUID{
+					types.NewUUID(),
+					types.NewUUID(),
+				},
+			},
+			setupDB:     func(*gorm.DB) error { return nil },
+			expectError: false,
+		},
+		{
+			name: "empty query",
+			query: &api.ServingTaskRecoverQuery{
+				OnlyWithJobID: false,
+				IDs:           []types.UUID{},
+			},
+			setupDB:     func(*gorm.DB) error { return nil },
+			expectError: false,
+			expectCount: 0,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// This test requires a real database setup
+			// For now, we'll skip it or mark it as needing integration test
+			t.Skip("requires database setup - should be in integration tests")
+		})
+	}
+}
+
+// Test ClearJobForTasks function
+func TestServingTaskMgr_ClearJobForTasks(t *testing.T) {
+	tests := []struct {
+		name        string
+		tasks       map[string]*api.ServingTaskPO
+		setupMocks  func(*MockServingTaskRepo, *MockServingInstanceRepo)
+		expectError bool
+	}{
+		{
+			name: "successful clear",
+			tasks: map[string]*api.ServingTaskPO{
+				types.NewUUID().String(): {
+					ServingTaskInfo: api.ServingTaskInfo{
+						BaseModel: types.BaseModel{
+							ID: types.NewUUID(),
+						},
+					},
+				},
+			},
+			setupMocks: func(mTask *MockServingTaskRepo, mInst *MockServingInstanceRepo) {
+				mTask.On("UpdateStatus", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+					Return(nil)
+				mInst.On("DeleteByServingID", mock.Anything, mock.Anything, mock.Anything).
+					Return(nil)
+			},
+			expectError: false,
+		},
+		{
+			name: "invalid task ID",
+			tasks: map[string]*api.ServingTaskPO{
+				"invalid-uuid": {
+					ServingTaskInfo: api.ServingTaskInfo{
+						BaseModel: types.BaseModel{
+							ID: types.NewUUID(),
+						},
+					},
+				},
+			},
+			setupMocks:  func(*MockServingTaskRepo, *MockServingInstanceRepo) {},
+			expectError: true,
+		},
+		{
+			name: "update status error",
+			tasks: map[string]*api.ServingTaskPO{
+				types.NewUUID().String(): {
+					ServingTaskInfo: api.ServingTaskInfo{
+						BaseModel: types.BaseModel{
+							ID: types.NewUUID(),
+						},
+					},
+				},
+			},
+			setupMocks: func(mTask *MockServingTaskRepo, _ *MockServingInstanceRepo) {
+				mTask.On("UpdateStatus", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+					Return(errors.New("database error"))
+			},
+			expectError: true,
+		},
+		{
+			name: "delete instance error",
+			tasks: map[string]*api.ServingTaskPO{
+				types.NewUUID().String(): {
+					ServingTaskInfo: api.ServingTaskInfo{
+						BaseModel: types.BaseModel{
+							ID: types.NewUUID(),
+						},
+					},
+				},
+			},
+			setupMocks: func(mTask *MockServingTaskRepo, mInst *MockServingInstanceRepo) {
+				mTask.On("UpdateStatus", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+					Return(nil)
+				mInst.On("DeleteByServingID", mock.Anything, mock.Anything, mock.Anything).
+					Return(errors.New("database error"))
+			},
+			expectError: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mockTaskRepo := &MockServingTaskRepo{}
+			mockInstRepo := &MockServingInstanceRepo{}
+			tt.setupMocks(mockTaskRepo, mockInstRepo)
+
+			// 对于需要事务的测试，提供一个最小化的mock db（只用于开启事务）
+			// repo方法本身由mock处理，不需要真实数据库操作
+			// 注意：即使UUID解析失败，也会先调用executeInTx，所以所有测试用例都需要db
+			db, mock := setupMockDB(t)
+			mock.ExpectBegin()
+			// 根据是否有错误来决定是提交还是回滚
+			if tt.expectError {
+				// 错误情况，会回滚事务
+				mock.ExpectRollback()
+			} else {
+				// 正常情况，提交事务
+				mock.ExpectCommit()
+			}
+
+			mgr := &servingTaskMgr{
+				db:           db,
+				taskRepo:     mockTaskRepo,
+				instanceRepo: mockInstRepo,
+			}
+
+			ctx := context.Background()
+			err := mgr.ClearJobForTasks(ctx, tt.tasks)
+
+			if tt.expectError {
+				assert.Error(t, err)
+			} else {
+				assert.NoError(t, err)
+			}
+
+			// 验证mock repo的调用（只有非UUID解析错误的情况才会调用repo）
+			if tt.name != "invalid task ID" {
+				mockTaskRepo.AssertExpectations(t)
+				mockInstRepo.AssertExpectations(t)
+			}
+			// 验证数据库mock的期望
+			assert.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
 }
