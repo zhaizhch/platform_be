@@ -16,17 +16,17 @@ var (
 		codes.NotFound,
 		http.StatusNotFound)
 
-	// TrainTaskNotDeletable means the train task is not in a deletable state
-	TrainTaskNotDeletable = Factory.RegisterCode(
+	// TrainTaskUnDeletable means the train task is not in a deletable state
+	TrainTaskUnDeletable = Factory.RegisterCode(
 		"890002",
-		"TrainTaskNotDeletable",
+		"TrainTaskUnDeletable",
 		codes.FailedPrecondition,
 		http.StatusConflict)
 
-	// TrainTaskNotCancellable means the train task is not in a cancellable state
-	TrainTaskNotCancellable = Factory.RegisterCode(
+	// TrainTaskUnCancellable means the train task is not in a cancellable state
+	TrainTaskUnCancellable = Factory.RegisterCode(
 		"890003",
-		"TrainTaskNotCancellable",
+		"TrainTaskUnCancellable",
 		codes.FailedPrecondition,
 		http.StatusConflict)
 

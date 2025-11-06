@@ -8,6 +8,8 @@ import (
 	"math/big"
 	"strings"
 
+	"gitlab.bjuci.io/platform-be/internal/common/types"
+
 	kubeflowv1 "github.com/kubeflow/training-operator/pkg/apis/kubeflow.org/v1"
 	"go.uber.org/zap"
 	"gopkg.in/yaml.v3"
@@ -87,9 +89,9 @@ func TransToBase62(input string, length int) string {
 func ParsePVCUri(uri string) (protocolName, pvcName, mountPath string, err error) {
 	zap.S().Debug("Parsing PVC URI: %s", uri)
 	if strings.HasPrefix(uri, "pvc://") {
-		protocolName = "pvc"
-	} else if strings.HasPrefix(uri, "hostPath://") {
-		protocolName = "hostPath"
+		protocolName = types.StorageProtocolPVC
+	} else if strings.HasPrefix(uri, "hostpath://") {
+		protocolName = types.StorageProtocolHostPath
 	} else {
 		return "", "", "", fmt.Errorf("unsupported protocol type")
 	}

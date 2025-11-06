@@ -408,6 +408,18 @@ func (s *platformCommonServer) waitServerTerminate(ctx context.Context) {
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer shutdownCancel()
 
+	// 优雅关闭MQ消费者
+	if s.platformComponents != nil {
+		if mqClient := s.platformComponents.GetMQ(); mqClient != nil {
+			zap.S().Info("Closing MQ connection...")
+			if err := mqClient.Close(); err != nil {
+				zap.S().Errorf("Failed to close MQ connection: %v", err)
+			} else {
+				zap.S().Info("MQ connection closed successfully")
+			}
+		}
+	}
+
 	if s.grpcServer != nil {
 		s.grpcServer.GracefulStop()
 	}

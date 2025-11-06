@@ -29,7 +29,7 @@ func CheckFineTuneParameters(fineTuneTask *pb.CreateFinetunesTaskRequest) error 
 
 	// 3 验证model
 	if err := offlinejob.CheckResourceList([]*pbcommon.ResourceIdentifier{fineTuneTask.Model}, false); err != nil {
-		return errors.New("invalid model resource" + err.Error())
+		return fmt.Errorf("invalid model resource %w", err)
 	}
 
 	// 4 验证dataset
@@ -79,7 +79,7 @@ func CheckTrainParameters(trainTask *pb.CreateTrainingsTaskRequest) error {
 
 	// 3 验证 image
 	if err := offlinejob.CheckResourceList([]*pbcommon.ResourceIdentifier{trainTask.Image}, false); err != nil {
-		return errors.New("invalid image resource" + err.Error())
+		return fmt.Errorf("invalid image resource%w", err)
 	}
 
 	// 4 验证train_code
@@ -89,17 +89,17 @@ func CheckTrainParameters(trainTask *pb.CreateTrainingsTaskRequest) error {
 
 	// 5 验证model
 	if err := offlinejob.CheckResourceList(trainTask.Model, true); err != nil {
-		return errors.New("invalid model resource" + err.Error())
+		return fmt.Errorf("invalid model resource %w", err)
 	}
 
 	// 6 验证dataset
 	if err := checkDataset(trainTask.TrainDatasets, true); err != nil {
-		return errors.New("invalid training datasets")
+		return fmt.Errorf("invalid training datasets %w", err)
 	}
 
 	// 7 验证runtime_config
 	if err := checkRunTimeForTrain(trainTask.RuntimeConfig); err != nil {
-		return errors.New("invalid runtime config" + err.Error())
+		return fmt.Errorf("invalid runtime config %w", err)
 	}
 
 	// 8 验证framework
@@ -166,7 +166,7 @@ func checkDistributionMode(mode string) error {
 func checkDataset(datasets *pb.TrainDataset, allowNil bool) error {
 	err := offlinejob.CheckResourceList(datasets.GetDatasets(), allowNil)
 	if err != nil {
-		return errors.New("invalid datasets resource" + err.Error())
+		return fmt.Errorf("invalid datasets resource %w", err)
 	}
 
 	if datasets.GetValSize() < 0 || datasets.GetValSize() > 100 {

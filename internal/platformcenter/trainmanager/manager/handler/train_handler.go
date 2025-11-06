@@ -25,9 +25,10 @@ import (
 	pbimage "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/imagemanager"
 	pbjm "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
 	pbmodel "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/modelrepo"
+	pbquota "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
 	pbruntime "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/runtimemanager"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/trainmanager"
-	pbquota "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
+	pbqm "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
 	kubeflowv1 "github.com/kubeflow/training-operator/pkg/apis/kubeflow.org/v1"
 	"go.uber.org/zap"
@@ -43,6 +44,7 @@ type TrainHandler struct {
 	factory        *runtime.FactoryWithAdapter
 
 	// 添加需要调用的其他服务的gRPC客户端
+	qmClient      pbqm.QuotaManagerServiceClient
 	quotaClient   pbquota.QuotaManagerServiceClient
 	datasetClient pbdataset.DatasetManagerServiceClient
 	imageClient   pbimage.ImageServiceClient
@@ -259,14 +261,14 @@ func (h *TrainHandler) BatchDeleteTask(
 		projectIDList,
 	)
 	if err != nil {
-		return nil, errors.NewRPCErrorf(codes.TrainTaskNotDeletable, "failed to filter tasks for delete: %v", err)
+		return nil, errors.NewRPCErrorf(codes.TrainTaskUnDeletable, "failed to filter tasks for delete: %v", err)
 	}
 
 	// 如果所有任务都失败了，直接返回错误
 	if (len(failedJobIDs) == len(trainIDs)) && (len(trainIDs) == 1) {
-		return nil, errors.NewRPCErrorf(codes.TrainTaskNotDeletable, "task failed to cancel: %s", failedReasons[0])
+		return nil, errors.NewRPCErrorf(codes.TrainTaskUnDeletable, "task failed to cancel: %s", failedReasons[0])
 	} else if (len(failedJobIDs) == len(trainIDs)) && (len(trainIDs) > 1) {
-		return nil, errors.NewRPCErrorf(codes.TrainTaskNotDeletable, "all tasks failed to delete")
+		return nil, errors.NewRPCErrorf(codes.TrainTaskUnDeletable, "all tasks failed to delete")
 	}
 
 	// 4. 调用 manager 删除任务，传递任务实体
@@ -331,14 +333,14 @@ func (h *TrainHandler) BatchCancelTask(
 		projectIDList,
 	)
 	if err != nil {
-		return nil, errors.NewRPCErrorf(codes.TrainTaskNotCancellable, "failed to filter tasks for cancel: %v", err)
+		return nil, errors.NewRPCErrorf(codes.TrainTaskUnCancellable, "failed to filter tasks for cancel: %v", err)
 	}
 
 	// 如果所有任务都失败了，直接返回错误
 	if (len(failedJobIDs) == len(trainIDs)) && (len(trainIDs) == 1) {
-		return nil, errors.NewRPCErrorf(codes.TrainTaskNotCancellable, "task failed to cancel: %s", failedReasons[0])
+		return nil, errors.NewRPCErrorf(codes.TrainTaskUnCancellable, "task failed to cancel: %s", failedReasons[0])
 	} else if (len(failedJobIDs) == len(trainIDs)) && (len(trainIDs) > 1) {
-		return nil, errors.NewRPCErrorf(codes.TrainTaskNotCancellable, "all tasks failed to cancel")
+		return nil, errors.NewRPCErrorf(codes.TrainTaskUnCancellable, "all tasks failed to cancel")
 	}
 
 	// 4. 调用jobManager 进行取消JOB
@@ -347,7 +349,7 @@ func (h *TrainHandler) BatchCancelTask(
 		return nil, errors.NewRPCErrorf(codes.UnknownInternalError, "failed to cancel job: %v", err)
 	}
 	if resp.GetError() != nil {
-		return nil, errors.NewRPCErrorf(codes.TrainTaskNotCancellable, "failed to cancel job: %v", err)
+		return nil, errors.NewRPCErrorf(codes.TrainTaskUnCancellable, "failed to cancel job: %v", err)
 	}
 
 	// 5. 准备要取消的任务实体
@@ -399,7 +401,7 @@ func (h *TrainHandler) DeleteTask(
 
 	// 3.1 检查任务是否在可删除状态
 	if !check.IsFinalState(trainEntity.TrainStatus) {
-		return nil, errors.NewRPCErrorf(codes.TrainTaskNotDeletable, "task is not in final state")
+		return nil, errors.NewRPCErrorf(codes.TrainTaskUnDeletable, "task is not in final state")
 	}
 
 	// 4. 调用 manager 删除任务，传递任务实体
@@ -441,10 +443,24 @@ func (h *TrainHandler) CancelTask(
 
 	// 3.1 检查任务是否在可取消状态
 	if check.IsFinalState(trainEntity.TrainStatus) || trainEntity.TrainStatus == int32(types.Canceling) {
-		return nil, errors.NewRPCErrorf(codes.TrainTaskNotCancellable, "task is in final state or canceling")
+		return nil, errors.NewRPCErrorf(codes.TrainTaskUnCancellable, "task is in final state or canceling")
 	}
 
 	// 4. 调用 manager 取消任务，传递任务实体
+	resp, err := offlinejob.StopJobs(
+		ctx,
+		req.GetHeader(),
+		[]types.UUID{types.MustParseUUID(req.GetTrainId())},
+		h.jmClient,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if resp.GetError() != nil {
+		return nil, errors.NewRPCErrorf(codes.TrainTaskUnCancellable, "failed to use jmClient to cancel job: %v", err)
+	}
+
+	// 5. 更新任务状态
 	err = h.taskMgr.CancelTrainTask(ctx, trainEntity)
 	if err != nil {
 		return nil, errorutil.HandleDBError(err, string(jobType))
@@ -497,11 +513,26 @@ func (h *TrainHandler) CreateFineTuneTask(
 	if err := offlinejob.GenerateSecret(ctx); err != nil {
 		return nil, err
 	}
-	// 3.2 查询runtime
-	runtimeResp, err := offlinejob.GetRuntime(ctx,
+	// 3.2 获取vendor
+	machineModel, err := offlinejob.GetPhysicalMachineModel(
+		ctx,
+		req.GetHeader(),
+		req.GetRuntimeConfig().GetResourceGroups()[(string(kubeflowv1.PyTorchJobReplicaTypeWorker))].GetComputingResourceSpec().
+			GetMachineModel(),
+		h.quotaClient,
+	)
+	if err != nil {
+		logger.Errorf("[train-service] get gpu vendor failed: %v", err)
+		return nil, err
+	}
+	// 3.3 查询runtime
+	runtimeResp, err := offlinejob.GetRuntime(
+		ctx,
 		req.GetHeader(),
 		req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.PyTorchJobReplicaTypeWorker)],
-		h.runtimeClient)
+		machineModel.GetResourceDetail().GetVendor(),
+		h.runtimeClient,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -673,7 +704,7 @@ func (h *TrainHandler) CheckFineTuneResource(
 		[]*commonpb.ComputingQuotaItem{
 			req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.PyTorchJobReplicaTypeWorker)],
 		},
-		h.quotaClient,
+		h.qmClient,
 	)
 	if err != nil {
 		zap.S().Errorf("pre check quota failed: %v", err)
@@ -760,7 +791,7 @@ func (h *TrainHandler) CheckTrainResource(
 		req.GetRuntimeConfig().QueueId,
 		req.GetRuntimeConfig().Priority,
 		resourceGroups,
-		h.quotaClient)
+		h.qmClient)
 	if err != nil {
 		return nil, err
 	}
@@ -784,6 +815,7 @@ func (h *TrainHandler) InitGRPCClients(qmEndpoint string, commonConn *grpc.Clien
 	h.modelClient = pbmodel.NewModelServiceClient(commonConn)
 	h.runtimeClient = pbruntime.NewRuntimeServiceClient(commonConn)
 	h.jmClient = pbjm.NewJobManagerServiceClient(commonConn)
+	h.quotaClient = pbquota.NewQuotaManagerServiceClient(commonConn)
 
 	// 初始化quota manager gRPC客户端
 	quotaConn, err := grpc.NewClient(
@@ -793,7 +825,7 @@ func (h *TrainHandler) InitGRPCClients(qmEndpoint string, commonConn *grpc.Clien
 		zap.S().Errorf("quota service connect err: %v, endPoint: %v", err, qmEndpoint)
 		return errors.NewRPCErrorf(codes.CreateServiceError, "quota service connection is nil")
 	}
-	h.quotaClient = pbquota.NewQuotaManagerServiceClient(quotaConn)
+	h.qmClient = pbqm.NewQuotaManagerServiceClient(quotaConn)
 
 	return nil
 }

@@ -121,6 +121,8 @@ func processReplicaSpec(job *kubeflowv1.PyTorchJob, req *pb.CreateTrainingsTaskR
 		if err := buildMasterReplicaSpec(job, req, trainDetail, trainConfig, nodeTotal); err != nil {
 			return err
 		}
+	} else {
+		job.Spec.PyTorchReplicaSpecs[kubeflowv1.PyTorchJobReplicaTypeMaster] = nil
 	}
 
 	// 5 Fill spec.pytorchReplicaSpecs.Worker

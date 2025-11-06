@@ -2,13 +2,14 @@ package manager
 
 import (
 	"context"
-	"encoding/json"
 
 	"gitlab.bjuci.io/platform-be/internal/common/check"
 	"gitlab.bjuci.io/platform-be/internal/common/offlinejob"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
 	"go.uber.org/zap"
+	"google.golang.org/protobuf/proto"
 )
 
 // MsgManager 处理MQ消息的manager
@@ -25,19 +26,15 @@ func NewMsgManager(taskMgr TrainTaskManagerInterface) *MsgManager {
 
 // HandleJobManagerMessage 实现TrainTaskMsgHandler接口，处理MQ消息
 func (m *MsgManager) HandleJobManagerMessage(ctx context.Context, msg []byte) error {
-	// 解析消息
-	var message struct {
-		WorkloadID string `json:"workload_id"`
-		Status     int32  `json:"workload_status"`
+	// 以protobuf格式解析消息
+	event := &commonpb.JobEvent{}
+	err := proto.Unmarshal(msg, event)
+	if err != nil {
+		zap.S().Errorf("Failed to unmarshal message as protobuf: %v", err)
 	}
-
-	if err := json.Unmarshal(msg, &message); err != nil {
-		zap.S().Errorf("Failed to unmarshal MQ message: %v", err)
-		return err
-	}
-
+	zap.S().Infof("Received MQ message: %+v", event)
 	// 从数据库查询训练任务
-	trainID, err := types.ParseUUID(message.WorkloadID)
+	trainID, err := types.ParseUUID(event.GetWorkloadId())
 	if err != nil {
 		zap.S().Errorf("Failed to parse workload_id as UUID: %v", err)
 		return err
@@ -57,13 +54,25 @@ func (m *MsgManager) HandleJobManagerMessage(ctx context.Context, msg []byte) er
 		return nil
 	}
 
+	jobStatus := event.GetJobState()
+	// 进行删除操作判断 软删除
+	if jobStatus == commonpb.JobState_DELETED {
+		zap.S().Infof("Received DELETED event for train task %s, marking as deleted", trainID.String())
+		// 删除任务
+		if err := m.taskMgr.DeleteTrainTask(ctx, trainTask); err != nil {
+			zap.S().Errorf("Failed to delete train task %s: %v", trainID.String(), err)
+			return err
+		}
+		return nil
+	}
+
 	// 更新条件判断
-	if !offlinejob.CheckStatusUpdateCondition(message.Status, trainTask.TrainStatus, trainID) {
+	if !offlinejob.CheckStatusUpdateCondition(int32(jobStatus), trainTask.TrainStatus, trainID) {
 		return nil
 	}
 
 	// 更新训练任务状态
-	trainTask.TrainStatus = message.Status
+	trainTask.TrainStatus = int32(jobStatus)
 	// 通过taskMgr更新任务而不是直接调用repo
 	if err := m.taskMgr.UpdateTrainTask(ctx, trainTask); err != nil {
 		zap.S().Errorf("Failed to update train task %s: %v", trainID.String(), err)
@@ -71,7 +80,7 @@ func (m *MsgManager) HandleJobManagerMessage(ctx context.Context, msg []byte) er
 	}
 
 	zap.S().Infof("Successfully updated train task %s status from %d to %d",
-		trainID.String(), trainTask.TrainStatus, message.Status)
+		trainID.String(), trainTask.TrainStatus, jobStatus)
 
 	return nil
 }
