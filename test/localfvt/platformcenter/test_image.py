@@ -1320,3 +1320,141 @@ class TestImageService:
                     pass
 
         print("\n✅ Image list statistics test completed successfully\n")
+
+    @pytest.mark.regression
+    def test_image_label_filter(self, ctx, platform_auth_headers):
+        log_step, log_result = _make_step_logger(prefix="LabelFilter")
+
+        print("\n🏷️  Starting image label filter test...\n")
+
+        log_step("Start PlatformCenter, QuotaManager, and ImageWorker services")
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+        quotamanager = ctx.grpc_server("QuotaManagerServer")
+        quotamanager.start()
+        image_worker = ctx.grpc_server("ImageWorker")
+        image_worker.start()
+        client = platformcenter.client(endpoint="restful")
+        log_result("Core services are running for label filter scenario")
+
+        owner_headers = _build_headers(platform_auth_headers["testuser-3"])
+
+        created_image_ids = []
+
+        def _create_label_fixture(name_suffix, labels):
+            image_name = f"label-{name_suffix}-{uuid.uuid4().hex[:8]}"
+            payload = {
+                "name": image_name,
+                "tag": f"v{uuid.uuid4().hex[:6]}",
+                "from": SOURCE_IMAGE,
+                "used_for": ["training"],
+                "description": f"Label filter fixture {name_suffix}",
+                "labels": labels,
+                "source_type": "import",
+            }
+            status, _, body = client.post("/api/v2/images", headers=owner_headers, body=payload)
+            assert status == 200, f"Failed to create {name_suffix} image, got status {status}"
+            image_id = body.id
+            created_image_ids.append(image_id)
+            image_url = f"/api/v2/images/{image_id}"
+            _poll_image_status(client, image_url, owner_headers, expect_status="active", timeout=60, interval=5)
+            return image_id
+
+        def _list_with_params(raw_params):
+            query = urlencode(raw_params, doseq=True)
+            path = "/api/v2/images"
+            if query:
+                path = f"{path}?{query}"
+            status, _, body = client.get(path, headers=owner_headers)
+            assert status == 200, f"List images {path} failed with status {status}"
+            return getattr(body, "images", [])
+
+        def _ids(images):
+            return {getattr(img, "id", None) for img in images if getattr(img, "id", None)}
+
+        try:
+            log_step("Create label fixtures with distinct combinations")
+            primary_id = _create_label_fixture(
+                "primary",
+                [
+                    {"key": "suite", "value": "labels"},
+                    {"key": "role", "value": "primary"},
+                    {"key": "tier", "value": "gold"},
+                    {"key": "region", "value": "cn"},
+                ],
+            )
+            secondary_id = _create_label_fixture(
+                "secondary",
+                [
+                    {"key": "suite", "value": "labels"},
+                    {"key": "role", "value": "secondary"},
+                    {"key": "tier", "value": "silver"},
+                ],
+            )
+            tertiary_id = _create_label_fixture(
+                "tertiary",
+                [
+                    {"key": "suite", "value": "labels"},
+                    {"key": "tier", "value": "gold"},
+                    {"key": "region", "value": "eu"},
+                ],
+            )
+            log_result("Label fixtures created and became active")
+
+            log_step("Filter by label_keys=role (EXISTS) to match role-bearing images")
+            images = _list_with_params([("label_keys", "role")])
+            assert _ids(images) == {primary_id, secondary_id}, "label_keys=role should return role-labelled images"
+            log_result("label_keys=role matched primary and secondary images")
+
+            log_step("Filter by label_keys role+region to enforce AND semantics")
+            images = _list_with_params([
+                ("label_keys", "role"),
+                ("label_keys", "region"),
+            ])
+            assert _ids(images) == {primary_id}, "label_keys role+region should keep only images with both labels"
+            log_result("label_keys role+region returned only the primary fixture")
+
+            log_step("Filter by label_exact[role]=primary (EXACT) to match primary image")
+            images = _list_with_params([
+                ("label_exact[role]", "primary"),
+            ])
+            assert _ids(images) == {primary_id}, "label_exact role=primary should return the primary image"
+            log_result("label_exact role=primary isolated the primary fixture")
+
+            log_step("Filter by label_exact[tier]=gold to match all gold-tier images")
+            images = _list_with_params([
+                ("label_exact[tier]", "gold"),
+            ])
+            assert _ids(images) == {primary_id, tertiary_id}, "label_exact tier=gold should return gold-tier images"
+            log_result("label_exact tier=gold returned primary and tertiary fixtures")
+
+            log_step("Combine label_keys=role with label_exact[tier]=gold for cross-AND")
+            images = _list_with_params([
+                ("label_keys", "role"),
+                ("label_exact[tier]", "gold"),
+            ])
+            assert _ids(images) == {primary_id}, "Combined filter should keep only primary image"
+            log_result("Combined label_keys and label_exact filters behaved as logical AND")
+
+            log_step("Use multiple label_exact entries to validate map AND semantics")
+            images = _list_with_params([
+                ("label_exact[suite]", "labels"),
+                ("label_exact[region]", "eu"),
+            ])
+            assert _ids(images) == {tertiary_id}, "Multiple label_exact filters should intersect on shared image"
+
+            images = _list_with_params([
+                ("label_exact[suite]", "labels"),
+                ("label_exact[region]", "apac"),
+            ])
+            assert not images, "Mismatched label_exact combination should yield empty result"
+            log_result("label_exact map entries enforced AND semantics and rejected mismatches")
+
+            print("\n✅ Image label filter test completed successfully\n")
+
+        finally:
+            for image_id in created_image_ids:
+                try:
+                    client.delete(f"/api/v2/images/{image_id}", headers=owner_headers)
+                except Exception:  # noqa: BLE001
+                    pass
