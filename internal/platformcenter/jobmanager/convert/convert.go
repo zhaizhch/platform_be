@@ -14,12 +14,18 @@ import (
 )
 
 // Job converts job
-func Job(job *domain.Job, excludeSpec bool) *pb.Job {
-	return &pb.Job{
-		Metadata: JobMeta(&job.BaseModel, &job.Metadata),
-		Status:   JobStatus(&job.Status),
-		Spec:     JobSpec(&job.Spec, excludeSpec),
+func Job(job *domain.Job, includeMetadata, includeSpec, includeStatus bool) *pb.Job {
+	jobAPI := &pb.Job{Metadata: &pb.JobMeta{Id: job.ID.String()}}
+	if includeMetadata {
+		jobAPI.Metadata = JobMeta(&job.BaseModel, &job.Metadata)
 	}
+	if includeSpec {
+		jobAPI.Spec = JobSpec(&job.Spec)
+	}
+	if includeStatus {
+		jobAPI.Status = JobStatus(&job.Status)
+	}
+	return jobAPI
 }
 
 // Pod converts pod
@@ -72,7 +78,7 @@ func JobQuotaRequest(req *domain.JobQuotaRequest) *commonpb.JobQuotaRequestDetai
 	items := make([]*commonpb.ComputingQuotaItem, 0)
 	for _, item := range req.QuotaItems {
 		items = append(items, &commonpb.ComputingQuotaItem{
-			Priority: req.Priority,
+			Priority: item.Priority,
 			Replica:  item.Replica,
 			ComputingResourceSpec: &commonpb.ComputingResourceSpec{
 				MachineModel:     item.ComputingResourceSpec.MachineModel,
@@ -108,13 +114,9 @@ func JobQuotaRequest(req *domain.JobQuotaRequest) *commonpb.JobQuotaRequestDetai
 }
 
 // JobSpec converts JobSpec
-func JobSpec(spec *domain.JobSpec, excludeSpec bool) *pb.JobSpec {
-	var quotaDetail *commonpb.JobQuotaRequestDetail
-	if !excludeSpec {
-		quotaDetail = JobQuotaRequest(&spec.JobQuotaRequestDetail)
-	}
+func JobSpec(spec *domain.JobSpec) *pb.JobSpec {
 	return &pb.JobSpec{
-		JobQuotaRequestDetail: quotaDetail,
+		JobQuotaRequestDetail: JobQuotaRequest(&spec.JobQuotaRequestDetail),
 	}
 }
 
@@ -151,6 +153,7 @@ func JobAPI(req *pb.CreateJobRequest) *domain.Job {
 		req.Metadata.Id = types.NewUUID().String()
 	}
 	req.Spec.JobQuotaRequestDetail.JobId = req.Metadata.Id
+	req.Spec.JobQuotaRequestDetail.QueueId = req.Metadata.QueueId
 	return &domain.Job{
 		BaseModel: types.BaseModel{ID: types.MustParseUUID(req.Metadata.Id)},
 		Metadata:  JobMetaAPI(req.Metadata),

@@ -121,7 +121,7 @@ func (s *JobManagerService) GetJob(ctx context.Context, req *pb.GetJobRequest) (
 		}
 		return nil, errors.NewRPCErrorf(codes.GetJobFailed, "GetJob failed: %v", err)
 	}
-	jobAPI := convert.Job(job, false)
+	jobAPI := convert.Job(job, true, true, true)
 	zap.S().Infof("GetJob<%v>", job.ID)
 
 	return &pb.GetJobResponse{
@@ -155,8 +155,18 @@ func (s *JobManagerService) ListJobs(ctx context.Context, req *pb.ListJobsReques
 		return nil, errors.NewRPCErrorf(codes.ListJobsFailed, "ListJobs failed: %v", err)
 	}
 	jobsAPI := make([]*pb.Job, len(jobs))
+	includeMetadata, includeSpec, includeStatus := true, true, true
+	if req.ExcludeQuotaReq {
+		includeSpec = false
+	}
+	if req.ReturnOnlyMetadata {
+		includeSpec, includeStatus = false, false
+	}
+	if req.ReturnOnlyStatus {
+		includeMetadata, includeSpec = false, false
+	}
 	for i := range jobs {
-		jobsAPI[i] = convert.Job(jobs[i], req.ExcludeQuotaReq)
+		jobsAPI[i] = convert.Job(jobs[i], includeMetadata, includeSpec, includeStatus)
 	}
 	return &pb.ListJobsResponse{
 		Jobs:       jobsAPI,
@@ -434,12 +444,13 @@ func (s *JobManagerService) CountActiveJobs(
 	ctx context.Context,
 	req *pb.CountActiveJobsRequest,
 ) (*pb.CountActiveJobsResponse, error) {
-	if err := jmutil.CheckCountJobsAuth(ctx, req.Header, s.db); err != nil {
+	if err := types.ValidateHeader(req.Header, true, false, false, false); err != nil {
 		zap.S().Errorf("CountActiveJobs failed: %v", err)
 		return nil, err
 	}
+	userID, organizationID, projectID, _ := types.GetHeaderInfo(req.Header)
 
-	jobCounts, err := repo.JobRepo.CountActiveJobs(ctx, s.db, req)
+	jobCounts, err := repo.JobRepo.CountActiveJobs(ctx, s.db, userID, organizationID, projectID)
 	if err != nil {
 		zap.S().Errorf("CountActiveJobs failed: %v", err)
 		return nil, errors.NewRPCErrorf(codes.CountActiveJobsFailed, "CountActiveJobs failed: %v", err)
@@ -452,4 +463,34 @@ func (s *JobManagerService) CountActiveJobs(
 		}
 	}
 	return &pb.CountActiveJobsResponse{JobCounts: jobCountsAPI}, nil
+}
+
+// ListJobsWithAuth implements jobmanager.JobManagerServiceServer.
+// todo: 支持管理员模式
+func (s *JobManagerService) ListJobsWithAuth(
+	ctx context.Context,
+	req *pb.ListJobsWithAuthRequest,
+) (*pb.ListJobsWithAuthResponse, error) {
+	if err := types.ValidateHeader(req.Header, true, false, false, false); err != nil {
+		zap.S().Errorf("ListActiveJobs failed: %v", err)
+		return nil, err
+	}
+
+	jobs, total, err := repo.JobRepo.ListJobs(ctx, s.db, &pb.ListJobsRequest{
+		Paging:      req.Paging,
+		Filters:     req.Filters,
+		ReturnTotal: req.ReturnTotal,
+	})
+	if err != nil {
+		zap.S().Errorf("ListJobsWithAuth failed: %v", err)
+		return nil, errors.NewRPCErrorf(codes.ListJobsWithAuthFailed, "ListJobsWithAuth failed: %v", err)
+	}
+	jobsAPI := make([]*pb.Job, len(jobs))
+	for i := range jobs {
+		jobsAPI[i] = convert.Job(jobs[i], true, false, true)
+	}
+	return &pb.ListJobsWithAuthResponse{
+		Jobs:       jobsAPI,
+		PagingInfo: buildPagingInfo(req.Paging, total),
+	}, nil
 }

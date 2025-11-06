@@ -9,13 +9,13 @@ import "validate/validate.proto";
 enum WorkloadType {
   // 未指定
   WORKLOAD_TYPE_UNSPECIFIED = 0;
-  // 1.6版的训练任务
+  // 自由训练
   TRAINING = 1;
-  // 1.6版的推理服务
+  // 推理服务
   INFER = 2;
   // 数据集预处理
   DS_PREPROCESS = 3;
-  // 批量推理
+  // 批量推理(离线推理)
   BATCH_INFER = 5;
   // 模型微调
   TRAINING_FT = 6;
@@ -38,32 +38,22 @@ enum JobState {
   // 运行中
   // 至少一个副本正在运行或提供服务中
   RUNNING = 4;
-  // 不可用
-  // 没有副本可用
-  // 好像讨论说去掉这个状态？由推理服务自行判断可用性
-  // UNAVAILABLE = 5;
   // 停止中
   // 与完成中的区别：收到用户的停止操作进入此状态
   // 已提交对k8s中任务关联的所有k8s对象的删除请求
-  STOPPING = 6;
+  STOPPING = 5;
   // 已停止，静止态
   // k8s中任务关联的所有k8s对象已删除，任务的配额已释放
-  STOPPED = 7;
+  STOPPED = 6;
   // 已成功，静止态
   // 已提交对k8s中任务关联的所有k8s对象的删除请求
-  SUCCEEDED = 8;
+  SUCCEEDED = 7;
   // 已失败，静止态
   // k8s中任务关联的所有k8s对象已删除，任务的配额已释放
-  FAILED = 9;
+  FAILED = 8;
   // 已删除，终止态
   // db中任务记录已删除(软删除)
-  DELETED = 10;
-  // 成功终止中
-  // 需要增加此状态，以表示k8s层面任务已完成，但controller还需释放配额(异步)的中间状态
-  // SUCCEEDING = 11;
-  // 失败终止中
-  // 需要增加此状态，以表示k8s层面任务已完成，但controller还需释放配额(异步)的中间状态
-  // FAILING = 12;
+  DELETED = 9;
 }
 
 // JobEventType 任务事件类型

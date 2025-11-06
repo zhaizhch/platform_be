@@ -109,6 +109,11 @@ const (
 	WorkloadTypeTrainingFT   WorkloadType = "TRAINING_FT"
 )
 
+// Columns 定义db中任务各属性对应的列名
+const (
+	ColumnK8sObjects = "K8sObjects"
+)
+
 // Priorities 任务优先级常量
 const (
 	PriorityHigh   JobPriority = "high"

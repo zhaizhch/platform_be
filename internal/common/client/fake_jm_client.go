@@ -18,6 +18,15 @@ func NewFakeJMClient() *FakeJMClient {
 // FakeJMClient fake job manager client struct
 type FakeJMClient struct{}
 
+// ListJobsWithAuth implements jobmanager.JobManagerServiceClient.
+func (c *FakeJMClient) ListJobsWithAuth(
+	context.Context,
+	*pb.ListJobsWithAuthRequest,
+	...grpc.CallOption,
+) (*pb.ListJobsWithAuthResponse, error) {
+	panic("unimplemented")
+}
+
 // CreateJob create job
 func (c *FakeJMClient) CreateJob(
 	context.Context,

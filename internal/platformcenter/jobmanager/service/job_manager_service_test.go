@@ -445,7 +445,7 @@ func TestListJobs_Filters(t *testing.T) {
 	setupDB(t)
 
 	job := createOneJob(t)
-	jobAPI := convert.Job(job, true)
+	jobAPI := convert.Job(job, true, true, true)
 
 	// 执行测试方法
 	resp, err := svc.ListJobs(ctx, &pb.ListJobsRequest{Filters: &pb.JobFilters{
@@ -472,7 +472,7 @@ func TestListJobs_ExcludeSpec(t *testing.T) {
 	setupDB(t)
 
 	job := createOneJob(t)
-	jobAPI := convert.Job(job, false)
+	jobAPI := convert.Job(job, true, true, true)
 
 	// 执行测试方法
 	resp1, err1 := svc.ListJobs(ctx, &pb.ListJobsRequest{})
@@ -493,7 +493,7 @@ func TestListJobs_ExcludeSpec(t *testing.T) {
 		jobAPI.Spec.JobQuotaRequestDetail,
 	)
 
-	assert.Nil(t, resp2.Jobs[0].Spec.JobQuotaRequestDetail)
+	assert.Nil(t, resp2.Jobs[0].Spec)
 }
 
 func TestListJobs_Paging(t *testing.T) {

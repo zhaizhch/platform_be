@@ -30,7 +30,7 @@ type (
 		// ListHotModels 获取热门模型列表
 		ListHotModels(ctx context.Context, tx *gorm.DB, req *pb.ListHotModelsRequest) ([]ModelCount, error)
 		// 统计运行中的任务
-		CountActiveJobs(ctx context.Context, tx *gorm.DB, req *pb.CountActiveJobsRequest) ([]JobCount, error)
+		CountActiveJobs(ctx context.Context, tx *gorm.DB, userID int64, orgID, projectID types.UUID) ([]JobCount, error)
 	}
 
 	// ModelCount 模型ID以及其被引用的次数
@@ -141,7 +141,7 @@ func (j *jobRepo) ListJobs(ctx context.Context, tx *gorm.DB, req *pb.ListJobsReq
 	}
 
 	// 忽略K8sObjects字段，因为ListJobs不需要返回它，而它通常特别大
-	tx = tx.Omit("K8sObjects")
+	tx = tx.Omit(domain.ColumnK8sObjects)
 
 	tx = doPaging(tx, req.Paging)
 
@@ -163,7 +163,8 @@ func (j *jobRepo) AddJob(ctx context.Context, tx *gorm.DB, job *domain.Job) erro
 // GetJob 先获取任务，再获取最近操作
 func (j *jobRepo) GetJob(ctx context.Context, tx *gorm.DB, id types.UUID) (*domain.Job, error) {
 	var job domain.Job
-	if err := tx.WithContext(ctx).Where("id = ?", id).First(&job).Error; err != nil {
+	// 忽略K8sObjects字段，因为它通常特别大
+	if err := tx.WithContext(ctx).Where("id = ?", id).Omit(domain.ColumnK8sObjects).First(&job).Error; err != nil {
 		return &job, err
 	}
 	job.Status.LatestOp = &domain.JobOperation{}
@@ -279,16 +280,18 @@ GROUP BY workload_type
 func (j *jobRepo) CountActiveJobs(
 	ctx context.Context,
 	tx *gorm.DB,
-	req *pb.CountActiveJobsRequest,
+	userID int64,
+	orgID, projectID types.UUID,
 ) ([]JobCount, error) {
 	var jobCounts []JobCount
-	tx = tx.WithContext(ctx).Table("jobs").Select("SELECT workload_type AS job_type, count(*) AS count ")
+	tx = tx.WithContext(ctx).Table("jobs").Select("workload_type AS job_type, count(*) AS count ")
 	tx = tx.Where("state IN (?)", domain.ActiveJobStates)
-	if req.OrganizationId != nil {
-		tx = tx.Where("organization_id = ?", types.MustParseUUID(*req.OrganizationId))
+	tx = tx.Where("owner_id = ?", userID)
+	if !orgID.IsEmpty() {
+		tx = tx.Where("organization_id = ?", orgID)
 	}
-	if req.ProjectId != nil {
-		tx = tx.Where("project_id = ?", types.MustParseUUID(*req.ProjectId))
+	if !projectID.IsEmpty() {
+		tx = tx.Where("project_id = ?", projectID)
 	}
 	tx = tx.Group("workload_type")
 	if err := tx.Scan(&jobCounts).Error; err != nil {

@@ -48,5 +48,9 @@ const (
 
 // String 返回事件名称
 func (r *ResourceEvent) String() string {
-	return fmt.Sprintf("ResourceEvent[%s,type:%s,name:%s]", r.Job, r.Type, r.Resource.GetName())
+	resourceName := ""
+	if r.Resource != nil {
+		resourceName = r.Resource.GetName()
+	}
+	return fmt.Sprintf("ResourceEvent[%s,type:%s,name:%s]", r.Job, r.Type, resourceName)
 }
