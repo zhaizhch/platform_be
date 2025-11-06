@@ -1,0 +1,152 @@
+// Package manager provides business logic for user management.
+package manager
+
+import (
+	"errors"
+	"fmt"
+	"time"
+
+	"gitlab.bjuci.io/platform-be/internal/authmanager/dbmodel"
+	"gitlab.bjuci.io/platform-be/internal/common/codes"
+	errorsrpc "gitlab.bjuci.io/platform-be/internal/common/errors"
+	"gitlab.bjuci.io/platform-be/internal/common/util"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
+	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/authmanager"
+
+	"go.uber.org/zap"
+	"gorm.io/gorm"
+)
+
+// AuthManager handles business logic for user management.
+type AuthManager struct {
+	DB          *gorm.DB
+	AuthDBModel dbmodel.AuthDBModel
+}
+
+// NewAuthManager creates a new AuthManager with the given database connection.
+func NewAuthManager(db *gorm.DB) *AuthManager {
+	return &AuthManager{
+		DB:          db,
+		AuthDBModel: dbmodel.NewAuthDBModel(),
+	}
+}
+
+// CreateUser create user in DB
+func (s *AuthManager) CreateUser(req *pb.CreateUserRequest) (*pb.UserBasicInfo, error) {
+	user := &api.User{
+		Username:    req.UserName,
+		DisplayName: req.DisplayName,
+		Password:    req.Password,
+		Email:       req.Email,
+	}
+	if req.Phone != nil {
+		user.Phone = *req.Phone
+	}
+	globalRoleNames := req.GlobalRoleNameList
+	err := s.AuthDBModel.CreateUser(s.DB, user, globalRoleNames)
+	if err != nil {
+		if errors.Is(err, gorm.ErrDuplicatedKey) {
+			return nil, errorsrpc.NewRPCError(
+				codes.UserAlreadyExist,
+				fmt.Sprintf("user with ID %v already exists", user.ID),
+			)
+		}
+		if errorsrpc.IsError(err, codes.FailedHashPassword) {
+			zap.S().Errorf("Password hash failed")
+			return nil, err
+		}
+
+		return nil, errorsrpc.NewRPCError(
+			codes.FailOnDBOperations,
+			fmt.Sprintf("the DB operation fails for create user %v with error : %s",
+				user.ID, err.Error()),
+		)
+	}
+	return &pb.UserBasicInfo{
+		UserId:      user.ID,
+		UserName:    user.Username,
+		DisplayName: user.DisplayName,
+		Phone:       user.Phone,
+		Email:       user.Email,
+		CreatedAt:   user.CreatedAt.Format(time.RFC3339),
+	}, nil
+}
+
+// UpdateUserGlobalRole updates the global role of a user.
+func (s *AuthManager) UpdateUserGlobalRole(req *pb.UpdateUserRolesRequest) error {
+	err := s.AuthDBModel.UpdateUserGlobalRole(s.DB, req.UserId, req.RoleNameList)
+	if err != nil {
+		return errorsrpc.NewRPCError(
+			codes.FailOnDBOperations,
+			fmt.Sprintf("the DB operation fails with error: %s", err.Error()),
+		)
+	}
+
+	return nil
+}
+
+// UpdateUser updates basic user information.
+func (s *AuthManager) UpdateUser(req *pb.UpdateUserRequest) error {
+	var colNames []dbmodel.UserColumn
+	var colValues []interface{}
+
+	if req.UserName != "" {
+		colNames = append(colNames, dbmodel.Username)
+		colValues = append(colValues, req.UserName)
+	}
+	if req.DisplayName != "" {
+		colNames = append(colNames, dbmodel.DisplayName)
+		colValues = append(colValues, req.DisplayName)
+	}
+	if req.Password != "" {
+		hashedPassword, err := util.BcryptHash(req.Password)
+		if err != nil {
+			zap.S().Errorf("hash password for user failed, error: %s", err.Error())
+			return errorsrpc.NewRPCError(codes.FailedHashPassword,
+				"failed to hash password for user")
+		}
+		colNames = append(colNames, dbmodel.Password)
+		colValues = append(colValues, hashedPassword)
+	}
+	if req.Phone != "" {
+		colNames = append(colNames, dbmodel.Phone)
+		colValues = append(colValues, req.Phone)
+	}
+	if req.Email != "" {
+		colNames = append(colNames, dbmodel.Email)
+		colValues = append(colValues, req.Email)
+	}
+
+	err := s.AuthDBModel.UpdateUser(s.DB, req.UserId, colNames, colValues)
+	if err != nil {
+		zap.S().Errorf("update user %v failed, error: %s", req.UserId, err.Error())
+		return errorsrpc.NewRPCError(
+			codes.FailOnDBOperations,
+			fmt.Sprintf("the DB operation fails with error: %s", err.Error()),
+		)
+	}
+
+	return nil
+}
+
+// DeleteUser deletes a user from the system.
+func (s *AuthManager) DeleteUser(req *pb.DeleteUserRequest) error {
+	err := s.AuthDBModel.DeleteUser(s.DB, req.UserId)
+	// handle not found error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return errorsrpc.NewRPCError(
+			codes.UserNotExist,
+			fmt.Sprintf("no user record found for user %v", req.UserId),
+		)
+	}
+
+	// handle other errors
+	if err != nil {
+		return errorsrpc.NewRPCError(
+			codes.FailOnDBOperations,
+			fmt.Sprintf("the DB operation fails with error: %s", err.Error()),
+		)
+	}
+
+	return nil
+}

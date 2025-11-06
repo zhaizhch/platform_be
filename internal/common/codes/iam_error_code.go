@@ -117,4 +117,15 @@ var (
 	// InvalidAuthType the provided auth type is invalid
 	InvalidAuthType = Factory.RegisterCode("070166", "InvalidAuthType",
 		codes.InvalidArgument, http.StatusBadRequest)
+
+	// UserAlreadyExist user already exists
+	UserAlreadyExist = Factory.RegisterCode("070167", "UserAlreadyExist", codes.AlreadyExists, http.StatusConflict)
+
+	// FailedHashPassword failed to hash password
+	FailedHashPassword = Factory.RegisterCode(
+		"070168",
+		"FailedHashPassword",
+		codes.Internal,
+		http.StatusInternalServerError,
+	)
 )

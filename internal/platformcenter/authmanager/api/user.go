@@ -10,12 +10,12 @@ import (
 type User struct {
 	types.BaseModelIntID
 
-	Username    string       `gorm:"type:varchar(63);not null;unique"   json:"username"`
-	DisplayName string       `gorm:"type:varchar(127)"                  json:"displayName"`
-	Password    string       `gorm:"type:char(60);column:password_hash" json:"-"`
-	Phone       string       `gorm:"type:varchar(31)"                   json:"phone"`
-	Email       string       `gorm:"type:varchar(255);not null;unique"  json:"email"`
-	LastLoginAt sql.NullTime `                                          json:"lastLoginAt"`
+	Username     string       `gorm:"type:varchar(63);not null;unique"   json:"username"`
+	DisplayName  string       `gorm:"type:varchar(127)"                  json:"displayName"`
+	Password     string       `gorm:"type:char(60);column:password_hash" json:"-"`
+	Phone        string       `gorm:"type:varchar(31)"                   json:"phone"`
+	Email        string       `gorm:"type:varchar(255);not null;unique"  json:"email"`
+	FirstLoginAt sql.NullTime `                                          json:"firstLoginAt"`
 }
 
 // Role the struct for roles table

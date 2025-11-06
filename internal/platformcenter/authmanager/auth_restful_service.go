@@ -11,7 +11,9 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/components"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
+	"gitlab.bjuci.io/platform-be/internal/common/grpcdial"
 	"gitlab.bjuci.io/platform-be/internal/common/interceptor/authn"
+	"gitlab.bjuci.io/platform-be/internal/common/interceptor/timeout"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
@@ -33,18 +35,38 @@ type PlatformAuthService struct {
 
 	pb.UnimplementedAuthServiceServer
 
+	authClient pb.AuthServiceClient
+
 	iamService    service.IAMService
 	apiKeyService service.APIKeyInterface
 	db            *gorm.DB
 }
 
 // NewPlatformAuthService just empty for now.
-func NewPlatformAuthService(components components.PlatformComponents) (*PlatformAuthService, error) {
-	return &PlatformAuthService{
-		iamService:    service.New(components.GetDB()),
+func NewPlatformAuthService(
+	authManagerEndpoint string,
+	components components.PlatformComponents,
+) (*PlatformAuthService, error) {
+	iam := service.New(components.GetDB())
+
+	// create grpc client connection to internal auth-manager controller
+	conn, err := grpc.NewClient(
+		authManagerEndpoint,
+		grpcdial.Options(grpcdial.SetOptionParams(timeout.InfinityTimeout))...,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	svc := &PlatformAuthService{
+		iamService:    iam,
+		authClient:    pb.NewAuthServiceClient(conn),
 		apiKeyService: service.NewAPIKeyService(components.GetDB()),
 		db:            components.GetDB(),
-	}, nil
+	}
+	// keep track of downward connection
+	svc.AddDownwardClientConn("auth-manager", conn)
+	return svc, nil
 }
 
 // CollectMetrics just empty for now.
@@ -351,9 +373,23 @@ func (s *PlatformAuthService) GetRolePermissions(
 
 // CreateUser create user
 func (s *PlatformAuthService) CreateUser(ctx context.Context, in *pb.CreateUserRequest) (*pb.UserBasicInfo, error) {
-	_ = ctx
-	_ = in
-	return &pb.UserBasicInfo{}, nil
+	userID, _, _, traceID := types.GetHeaderInfo(in.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+
+	// check valid parameters
+	if len(in.GlobalRoleNameList) == 0 {
+		logger.Errorf("no role names provided for updating user %v global roles", in.UserName)
+		return nil, errors.NewRPCError(codes.InvalidArguments, "no role names for updating user global roles")
+	}
+
+	res, err := s.authClient.CreateUser(ctx, in)
+	if err != nil {
+		logger.Errorf("failed to create user: %v", err)
+		return nil, err
+	}
+
+	return res, nil
 }
 
 // GetUserList get user list
@@ -412,8 +448,22 @@ func (s *PlatformAuthService) UpdateUser(
 	ctx context.Context,
 	in *pb.UpdateUserRequest,
 ) (*common.SuccessResponse, error) {
-	_ = ctx
-	_ = in
+	userID, _, _, traceID := types.GetHeaderInfo(in.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+
+	// check if user exists
+	_, err := s.iamService.GetUserDetail(in.UserId)
+	if err != nil && errors.IsError(err, codes.UserNotExist) {
+		logger.Errorf("user %v does not exist: %v", in.UserId, err)
+		return nil, err
+	}
+
+	_, err = s.authClient.UpdateUser(ctx, in)
+	if err != nil {
+		logger.Errorf("failed to update user: %v", err)
+		return nil, err
+	}
 	return &common.SuccessResponse{}, nil
 }
 
@@ -422,8 +472,30 @@ func (s *PlatformAuthService) UpdateUserGlobalRole(
 	ctx context.Context,
 	in *pb.UpdateUserRolesRequest,
 ) (*common.SuccessResponse, error) {
-	_ = ctx
-	_ = in
+	userID, _, _, traceID := types.GetHeaderInfo(in.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+
+	// check if user exists
+	_, err := s.iamService.GetUserDetail(in.UserId)
+	if err != nil && errors.IsError(err, codes.UserNotExist) {
+		logger.Errorf("user %v does not exist: %v", in.UserId, err)
+		return nil, err
+	}
+
+	// check valid parameters
+	if len(in.RoleNameList) == 0 {
+		logger.Errorf("no role names provided for updating user %v global roles", in.UserId)
+		return nil, errors.NewRPCError(codes.InvalidArguments,
+			"no role names for updating user global roles")
+	}
+
+	// forward the request to internal auth manager via gRPC client
+	_, err = s.authClient.UpdateUserGlobalRole(ctx, in)
+	if err != nil {
+		logger.Errorf("failed to update user global roles: %v", err)
+		return nil, err
+	}
 	return &common.SuccessResponse{}, nil
 }
 
@@ -434,5 +506,6 @@ func (s *PlatformAuthService) DeleteUser(
 ) (*common.SuccessResponse, error) {
 	_ = ctx
 	_ = in
+	// TODO：lijie
 	return &common.SuccessResponse{}, nil
 }

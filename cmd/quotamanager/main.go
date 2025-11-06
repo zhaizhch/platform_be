@@ -5,6 +5,7 @@ import (
 	"flag"
 	"strconv"
 
+	authsrv "gitlab.bjuci.io/platform-be/internal/authmanager/service"
 	"gitlab.bjuci.io/platform-be/internal/common/client"
 	"gitlab.bjuci.io/platform-be/internal/common/grpcdial"
 	"gitlab.bjuci.io/platform-be/internal/common/interceptor/timeout"
@@ -136,7 +137,11 @@ func main() {
 		platformConn,
 	)
 
+	// create and register internal auth manager service
+	authService, _ := authsrv.NewAuthManagerService(quotaServer.GetComponents().GetDB())
+
 	quotaServer.RegisterService(quotaService)
+	quotaServer.RegisterService(authService)
 	quotaServer.RegisterService(pmcService)
 	if pmcSrvRunner != nil {
 		quotaServer.AddRunner(pmcSrvRunner)

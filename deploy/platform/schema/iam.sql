@@ -3,6 +3,7 @@ CREATE TABLE IF NOT EXISTS users (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     deleted_at TIMESTAMP,
+    first_login_at TIMESTAMP,
     username VARCHAR(63) NOT NULL,
     display_name VARCHAR(127) NOT NULL,
     -- hash password with bcrypt in 2.0 to improve security. it is with fixed 60 length.
