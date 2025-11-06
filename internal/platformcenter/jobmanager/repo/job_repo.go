@@ -284,7 +284,7 @@ func (j *jobRepo) CountActiveJobs(
 	orgID, projectID types.UUID,
 ) ([]JobCount, error) {
 	var jobCounts []JobCount
-	tx = tx.WithContext(ctx).Table("jobs").Select("workload_type AS job_type, count(*) AS count ")
+	tx = tx.WithContext(ctx).Table("jobs").Select("workload_type AS job_type, count(*) AS count")
 	tx = tx.Where("state IN (?)", domain.ActiveJobStates)
 	tx = tx.Where("owner_id = ?", userID)
 	if !orgID.IsEmpty() {

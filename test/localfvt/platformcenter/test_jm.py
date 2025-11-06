@@ -46,8 +46,9 @@ class TestJobGrpcManager:
 
         return {
             "header": header_pb2.Header(
-                user=header_pb2.User(id=1001),
+                user=header_pb2.User(id=1),
                 token="Basic YWRtaW46YWRtaW4=",
+                context=header_pb2.Context(organization_id = "f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6",project_id = "a1b2c3d4-e5f6-4789-b0c1-d2e3f4a5b6c7")
             ),
             "job_meta": job_meta,
             "job_spec": job_pb2.JobSpec(
@@ -124,7 +125,7 @@ class TestJobGrpcManager:
         # 检索任务
         request = jobmanager_pb2.ListJobsRequest(
             header=header_pb2.Header(
-                user=header_pb2.User(id=1001),
+                user=header_pb2.User(id=1),
                 token="Basic YWRtaW46YWRtaW4=",
             ),
             paging=paging_pb2.PagingRequest(
@@ -390,3 +391,72 @@ class TestJobGrpcManager:
         print(res_body)
         assert status == 200
         assert len(res_body.model_and_counts) == 2
+
+    @pytest.mark.smoke
+    def test_count_jobs(self, ctx, module_data, platform_auth_headers):
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+        jobmanager = ctx.grpc_server("JobManagerServer")
+        jobmanager.start()
+
+        client = platformcenter.client(endpoint="grpc", service="JobManagerService")
+        client_restful = platformcenter.client(endpoint="restful")
+
+        import aipilot.v2.platformcenter.jobmanager.job_pb2 as job_pb2
+        import aipilot.v2.platformcenter.jobmanager.jobmanager_pb2 as jobmanager_pb2
+        import aipilot.v2.common.header_pb2 as header_pb2
+        import aipilot.v2.common.quota_meta_pb2 as quota_meta_pb2
+        import aipilot.v2.common.paging_pb2 as paging_pb2
+        import aipilot.v2.common.workload_pb2 as workload_pb2
+
+        header = module_data["header"]
+        job_meta = module_data["job_meta"]
+        job_spec = module_data["job_spec"]
+
+        #  先创建任务1，引用了两个模型
+        request = jobmanager_pb2.CreateJobRequest(
+            header=header,
+            metadata=job_meta,
+            spec=job_spec
+        )
+        response = client.CreateJob(request)
+        assert len(response.id) > 0, str(response)
+
+        job_id = response.id
+        request = jobmanager_pb2.UpdateJobForTestRequest(
+            header=header,
+            id=job_id,
+            job_state=workload_pb2.JobState.RUNNING
+        )
+        # 更新状态
+        client.UpdateJobForTest(request)
+
+        # 获取任务
+        job_id = response.id
+        request = jobmanager_pb2.GetJobRequest(
+            header=header,
+            id=job_id
+        )
+        response = client.GetJob(request)
+        assert response.job.metadata.id == job_id
+        assert response.job.status.state == 4    ## RUNNING
+
+        # grpc 
+        request = jobmanager_pb2.CountActiveJobsRequest(
+            header=header
+        )
+        response = client.CountActiveJobs(request)
+        assert len(response.job_counts) == 1
+
+        # restful
+        auth_headers = platform_auth_headers["admin"]
+        headers = {
+            **auth_headers,
+            "Content-Type": "application/json",
+            "Organization-ID": job_meta.organization_id,
+            "Project-ID": job_meta.project_id
+        }
+        status, _, res_body = client_restful.get("/api/v2/jobcounts", headers=headers)
+        print(res_body)
+        assert status == 200
+        assert len(res_body.job_counts) == 1
