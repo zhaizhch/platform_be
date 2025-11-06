@@ -32,3 +32,5 @@ buf.lock
 *.out
 
 deploy/platform/testdata/*.dump
+
+.air.toml

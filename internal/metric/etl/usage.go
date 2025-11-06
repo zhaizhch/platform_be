@@ -20,8 +20,13 @@ import (
 // Usage ETL.
 func Usage() {
 	now := time.Now()
+	scrapeFromQuota(now)
+	scrapeFromPrometheus(now)
+	sumUp(now)
+}
 
-	// Scrape allocations for platform, organization, project and queue scopes.
+// Scrapes allocations for platform, organization, project and queue scopes.
+func scrapeFromQuota(now time.Time) {
 	query := "id, quota_id, machine_model, priority, accelerator_count, cpu_cores, host_mem_mib"
 	db.From[_QuotaItem]().Select(query).FindInBatches(func(raws []_QuotaItem) {
 		owners := helper.Mapify[string](db.From[_QuotaOwner]().Pluck("quota_id", "owner_id"))
@@ -40,8 +45,10 @@ func Usage() {
 			db.Metric().Save(usages)
 		}
 	})
+}
 
-	// Scrape allocations and usages for job scopes.
+// Scrapes allocations and usages for job scopes.
+func scrapeFromPrometheus(now time.Time) {
 	podData := etlFromPrometheus()
 	db.From[_Job]().Select("id", "job_quota_request_detail").FindInBatches(func(raws []_Job) {
 		jobCodes := helper.Map(raws, func(i int) string { return raws[i].ID.String() })
@@ -68,20 +75,78 @@ func Usage() {
 			db.Metric().Save(usages)
 		}
 	})
+}
 
-	// Sum up usages from job to parent scopes.
+// Sums up allocations & usages from job to parent scopes.
+func sumUp(now time.Time) {
 	levels := []model.LevelEnum{model.JOB, model.QUEUE, model.PROJECT, model.ORGANIZATION}
 	sql := `
-		UPDATE metric_usages mu
-		SET cpu_core_num = t.cpu_core_num, mem_size = t.mem_size, gpu_num = t.gpu_num, gpu_mem_size = t.gpu_mem_size
+		UPDATE metric_usages
+		SET
+			used_cpu_core_num = t.used_cpu_core_num,
+			used_mem_size = t.used_mem_size,
+			used_gpu_num = t.used_gpu_num,
+			used_gpu_mem_size = t.used_gpu_mem_size,
+			sub_cpu_core_num = t.sub_cpu_core_num,
+			sub_mem_size = t.sub_mem_size,
+			sub_gpu_num = t.sub_gpu_num,
+			sub_gpu_mem_size = t.sub_gpu_mem_size
 		FROM (
-		  SELECT mu.created_at, ms.scope_id, mu.machine_id, mu.priority_id, sum(cpu_core_num) cpu_core_num, sum(mem_size) mem_size, sum(gpu_num) gpu_num, sum(gpu_mem_size) gpu_mem_size
-		  FROM metric_scopes ms
-		  JOIN metric_usages mu ON ms.id = mu.scope_id
-		  WHERE ms.level = ? AND mu.created_at = ?
-		  GROUP BY 1, 2, 3, 4
+			SELECT
+				metric_usages.created_at, metric_scopes.scope_id, metric_usages.machine_id, metric_usages.priority_id,
+				sum(used_cpu_core_num) used_cpu_core_num,
+				sum(used_mem_size) used_mem_size,
+				sum(used_gpu_num) used_gpu_num,
+				sum(used_gpu_mem_size) used_gpu_mem_size,
+				sum(cpu_core_num) sub_cpu_core_num,
+				sum(mem_size) sub_mem_size,
+				sum(gpu_num) sub_gpu_num,
+				sum(gpu_mem_size) sub_gpu_mem_size
+			FROM metric_scopes
+			JOIN metric_usages ON metric_scopes.id = metric_usages.scope_id
+			WHERE metric_scopes.level = ? AND metric_usages.created_at = ?
+			GROUP BY 1, 2, 3, 4
 		) t
-		WHERE mu.created_at = t.created_at AND mu.scope_id = t.scope_id AND mu.machine_id = t.machine_id AND mu.priority_id = t.priority_id
+		WHERE metric_usages.created_at = t.created_at
+		AND metric_usages.scope_id = t.scope_id
+		AND metric_usages.machine_id = t.machine_id
+		AND metric_usages.priority_id = t.priority_id
+	`
+	helper.Each(levels, func(i int) { db.Metric().Exec(sql, levels[i], now) })
+	sql = `
+		UPDATE metric_usages
+		SET
+			leaf_cpu_core_num = cpu_core_num,
+			leaf_mem_size = mem_size,
+			leaf_gpu_num = gpu_num,
+			leaf_gpu_mem_size = gpu_mem_size
+		FROM metric_scopes
+		WHERE metric_scopes.id = metric_usages.scope_id AND metric_scopes.level = ? AND metric_usages.created_at = ?
+	`
+	db.Metric().Exec(sql, model.JOB, now)
+	sql = `
+		UPDATE metric_usages
+		SET
+			leaf_cpu_core_num = t.leaf_cpu_core_num,
+			leaf_mem_size = t.leaf_mem_size,
+			leaf_gpu_num = t.leaf_gpu_num,
+			leaf_gpu_mem_size = t.leaf_gpu_mem_size
+		FROM (
+			SELECT
+				metric_usages.created_at, metric_scopes.scope_id, metric_usages.machine_id, metric_usages.priority_id,
+				sum(leaf_cpu_core_num) leaf_cpu_core_num,
+				sum(leaf_mem_size) leaf_mem_size,
+				sum(leaf_gpu_num) leaf_gpu_num,
+				sum(leaf_gpu_mem_size) leaf_gpu_mem_size
+			FROM metric_scopes
+			JOIN metric_usages ON metric_scopes.id = metric_usages.scope_id
+			WHERE metric_scopes.level = ? AND metric_usages.created_at = ?
+			GROUP BY 1, 2, 3, 4
+		) t
+		WHERE metric_usages.created_at = t.created_at
+		AND metric_usages.scope_id = t.scope_id
+		AND metric_usages.machine_id = t.machine_id
+		AND metric_usages.priority_id = t.priority_id
 	`
 	helper.Each(levels, func(i int) { db.Metric().Exec(sql, levels[i], now) })
 }
@@ -171,18 +236,14 @@ func (item *_QuotaItem) toUsage(
 		return nil
 	}
 	return &model.Usage{
-		Basefact:        model.Basefact{CreatedAt: now},
-		ScopeID:         scopeID,
-		MachineID:       machineID,
-		PriorityID:      priorityID,
-		TotalCPUCoreNum: item.CPUCores,
-		TotalMemSize:    item.HostMemMiB * int64(math.Pow(2, 20)),
-		TotalGpuNum:     item.AcceleratorCount,
-		TotalGpuMemSize: int64(item.AcceleratorCount) * gpuMemSizes()[item.MachineModel],
-		CPUCoreNum:      0,
-		MemSize:         0,
-		GpuNum:          0,
-		GpuMemSize:      0,
+		Basefact:   model.Basefact{CreatedAt: now},
+		ScopeID:    scopeID,
+		MachineID:  machineID,
+		PriorityID: priorityID,
+		CPUCoreNum: item.CPUCores,
+		MemSize:    item.HostMemMiB * int64(math.Pow(2, 20)),
+		GpuNum:     item.AcceleratorCount,
+		GpuMemSize: int64(item.AcceleratorCount) * gpuMemSizes()[item.MachineModel],
 	}
 }
 
@@ -205,18 +266,18 @@ func (job *_Job) toUsages(
 		totalGpuNum := item.Replica * item.AcceleratorCount
 		totalGpuMemSize := int64(item.Replica) * int64(item.AcceleratorCount) * gpuMemSizes()[item.MachineModel]
 		usages = append(usages, model.Usage{
-			Basefact:        model.Basefact{CreatedAt: now},
-			ScopeID:         scopeID,
-			MachineID:       machineID,
-			PriorityID:      priorityID,
-			TotalCPUCoreNum: item.Replica * item.CPUCores,
-			TotalMemSize:    int64(item.Replica) * item.HostMemMiB * int64(math.Pow(2, 20)),
-			TotalGpuNum:     totalGpuNum,
-			TotalGpuMemSize: totalGpuMemSize,
-			CPUCoreNum:      jobData[scopeID]["cpu_core_num"],
-			MemSize:         jobData[scopeID]["mem_size"],
-			GpuNum:          jobData[scopeID]["gpu_num"] / 100 * float64(totalGpuNum),
-			GpuMemSize:      jobData[scopeID]["gpu_mem_size"] / 100 * float64(totalGpuMemSize),
+			Basefact:       model.Basefact{CreatedAt: now},
+			ScopeID:        scopeID,
+			MachineID:      machineID,
+			PriorityID:     priorityID,
+			CPUCoreNum:     item.Replica * item.CPUCores,
+			MemSize:        int64(item.Replica) * item.HostMemMiB * int64(math.Pow(2, 20)),
+			GpuNum:         totalGpuNum,
+			GpuMemSize:     totalGpuMemSize,
+			UsedCPUCoreNum: jobData[scopeID]["cpu_core_num"],
+			UsedMemSize:    jobData[scopeID]["mem_size"],
+			UsedGpuNum:     jobData[scopeID]["gpu_num"] / 100 * float64(totalGpuNum),
+			UsedGpuMemSize: jobData[scopeID]["gpu_mem_size"] / 100 * float64(totalGpuMemSize),
 		})
 	}
 	return usages

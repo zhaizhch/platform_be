@@ -19,6 +19,7 @@ commands:
       - ./bin/imageworker
     flags:
       name: *Name
+      binding-host: localhost
       service-port: ${meta.ports.grpc}
       monitor-port: ${meta.ports.metrics}
       config-path: configs/**/[^.]*.yaml
