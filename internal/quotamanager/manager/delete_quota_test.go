@@ -97,7 +97,7 @@ func (suite *ComputingQuotaManagerSuite) TestDeleteQuota() {
 	queueNode := suite.manager.computingQuotaCache.GetQuotaRootNode().FindNodeByID(types.MustParseUUID("00000000-0000-0000-0000-000000000004"))
 	suite.NotNil(queueNode)
 	// 场景2 删除队列的计算配额，存储配额均删除（队列没有存储配额）
-	suite.manager.DeleteQuota(context.Background(), &pb.DeleteQuotaRequest{
+	err = suite.manager.DeleteQuota(context.Background(), &pb.DeleteQuotaRequest{
 		EntityType: commonapi.Queue,
 		EntityOrUserInfo: &pb.DeleteQuotaRequest_EntityId{
 			EntityId: "00000000-0000-0000-0000-000000000004",
@@ -105,6 +105,7 @@ func (suite *ComputingQuotaManagerSuite) TestDeleteQuota() {
 		DeleteComputingQuota: true,
 		DeleteStorageQuota:   true,
 	})
+	suite.Nil(err)
 	time.Sleep(1 * time.Second) // 等待删除操作完成
 	// 验证quota已被删除，数据库中的数据已被删除
 	reply, err = suite.manager.centerManager.GetQuota(context.Background(), &pbcenter.GetQuotaRequest{

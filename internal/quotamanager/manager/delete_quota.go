@@ -30,6 +30,7 @@ import (
 如果删除数据库失败，则返回给PM，PM接收到失败后会进行重试。
 除数据库删除外，其余的删除操作为异步重试操作，确保最终一致性。
 如果删除过程中进程crash，则由failover保证数据一致性。
+该组织下的项目都删除完，才可以删除组织。删除项目时则无需考虑队列的情况。
 */
 func (m *InternalQuotaManager) DeleteQuota(ctx context.Context, request *pb.DeleteQuotaRequest) error {
 	logger := trace.GetLogger(ctx)
@@ -44,36 +45,63 @@ func (m *InternalQuotaManager) DeleteQuota(ctx context.Context, request *pb.Dele
 	return nil
 }
 
-func (m *InternalQuotaManager) deleteComputingQuota(request *pb.DeleteQuotaRequest, logger *zap.SugaredLogger) error {
+func (m *InternalQuotaManager) deleteComputingQuota(request *pb.DeleteQuotaRequest, //nolint // complexity
+	logger *zap.SugaredLogger,
+) error {
 	if !request.DeleteComputingQuota || request.EntityType == commonapi.User {
 		return nil
 	}
 	// 0 数据准备
 	// 0.0 获取quotaID
-	quotaID, err := m.computingQuotaCache.GetQuotaIDByEntityID(request.GetEntityId())
-	// 没有找到，则认为已经删除
-	if err != nil {
-		logger.Errorf("GetQuotaIDByEntityID failed, err: %v", err)
+	var projectID, organizationID, queueID string
+	switch request.EntityType {
+	case commonapi.Organization:
+		organizationID = request.GetEntityId()
+	case commonapi.Project:
+		projectID = request.GetEntityId()
+	case commonapi.Queue:
+		queueID = request.GetEntityId()
+	}
+	bindings, err := m.accessor.ListQuotaOwnerBindings(m.db, &dbmodel.QuotaQueryParams{
+		BaseQueryParams: dbmodel.BaseQueryParams{
+			OrganizationID: types.MustParseUUIDContainEmptyStr(organizationID),
+			ProjectID:      types.MustParseUUIDContainEmptyStr(projectID),
+			QueueID:        types.MustParseUUIDContainEmptyStr(queueID),
+		},
+	})
+	if err != nil && errors.Is(err, gorm.ErrRecordNotFound) {
+		// 认为已经被删除
+		logger.Warnf("quota owner bindings not found when delete computing quota, params: %+v")
 		return nil
+	}
+	if err != nil {
+		logger.Errorf("ListQuotaOwnerBindings failed, err: %v", err)
+		return err
+	}
+	quotaIDs := make([]types.UUID, 0, len(bindings))
+	entityIDs := make([]types.UUID, 0, len(bindings))
+	for _, binding := range bindings {
+		quotaIDs = append(quotaIDs, binding.QuotaID)
+		entityIDs = append(entityIDs, binding.OwnerID)
 	}
 	// 1 删除数据库，没有找到则认为已经删除，不需要重试
 	// transaction 防止删除了quota、computing_quota_item表中的东西，而没有删除quota_owner_binding表中的东西
 	err = m.db.Transaction(func(tx *gorm.DB) error {
 		// 1.1 删除quota
-		err = m.accessor.DeleteQuota(tx, &api.Quota{BaseModel: types.BaseModel{ID: types.MustParseUUID(quotaID)}})
+		err = m.accessor.DeleteQuota(tx, quotaIDs)
 		if err != nil {
 			return err
 		}
 		// 1.2 删除quota computing items
 		err = m.accessor.DeleteComputeQuotaItems(tx, &dbmodel.QuotaQueryParams{
-			QuotaID: types.MustParseUUID(quotaID),
+			QuotaIDs: quotaIDs,
 		})
 		if err != nil {
 			return err
 		}
 		// 1.3 删除quota owner binding
 		err = m.accessor.DeleteQuotaOwnerBinding(tx, &dbmodel.QuotaQueryParams{
-			QuotaID: types.MustParseUUID(quotaID),
+			QuotaIDs: quotaIDs,
 		})
 		if err != nil {
 			return err
@@ -90,10 +118,13 @@ func (m *InternalQuotaManager) deleteComputingQuota(request *pb.DeleteQuotaReque
 	}
 	retryhandler.AddReq(retryhandler.Apply(func() error {
 		// 2 volcano queue的操作
-		err = m.resourceClient.DeleteQueue(context.Background(), request.GetEntityId(), false)
-		if err != nil {
-			return err
+		for _, entityID := range entityIDs {
+			err = m.resourceClient.DeleteQueue(context.Background(), entityID.String(), false)
+			if err != nil {
+				return err
+			}
 		}
+
 		// 3 内存操作
 		entityID := types.MustParseUUID(request.GetEntityId())
 		computingNode := m.computingQuotaCache.GetQuotaRootNode().FindNodeByID(entityID)
@@ -103,9 +134,9 @@ func (m *InternalQuotaManager) deleteComputingQuota(request *pb.DeleteQuotaReque
 			defer computingNode.UnlockNodeAndRelatives()
 			computingNode.GetParent().RemoveChild(computingNode)
 		}
-		if request.EntityType == commonapi.Queue {
+		for _, quotaID := range quotaIDs {
 			// 删除totalQuota和usedQuota
-			m.computingQuotaCache.DeleteQuotaByID(types.MustParseUUID(quotaID))
+			m.computingQuotaCache.DeleteQuotaByID(types.MustParseUUID(quotaID.String()))
 		}
 		return nil
 	},

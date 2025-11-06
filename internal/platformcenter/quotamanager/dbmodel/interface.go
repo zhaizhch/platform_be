@@ -14,7 +14,7 @@ type QuotaAccessor interface {
 	// CreateQuota  create a new quota in the database
 	CreateQuota(db *gorm.DB, quota *api.Quota) error
 	// DeleteQuota  delete an existing quota from the database
-	DeleteQuota(db *gorm.DB, quota *api.Quota) error
+	DeleteQuota(db *gorm.DB, IDs []types.UUID) error
 
 	// quota item
 	// CreateComputeQuotaItems creates computing quota items in the database
