@@ -42,7 +42,7 @@ func BuildServices(platformServer server.PlatformServer, args *Arguments) ([]ser
 		return nil, errors.NewRPCError(codes.CreateServiceError, "failed to create job manager service")
 	}
 
-	iamService, err := authmanager.NewPlatformAuthService(platformServer.GetComponents())
+	iamService, err := authmanager.NewPlatformAuthService(args.QuotaManagerEndpoint, platformServer.GetComponents())
 	if err != nil {
 		zap.S().Errorf("failed to create auth manager service: %v", err)
 		return nil, errors.NewRPCError(codes.CreateServiceError, "failed to create auth manager service")

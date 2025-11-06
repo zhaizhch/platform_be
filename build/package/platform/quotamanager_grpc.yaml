@@ -16,6 +16,8 @@ exposes:
         pystub: platform:v2.projectmanager.project_pb2_grpc.PMCServiceStub
       - name: QuotaManagerService
         pystub: aipilot.v2.quotamanager.quota_pb2_grpc:QuotaManagerServiceStub
+      - name: AuthManagerService
+        pystub: aipilot.v2.platformcenter.authmanager.auth_pb2_grpc:AuthServiceStub
 
 commands:
   start:
