@@ -2,13 +2,14 @@ package manager
 
 import (
 	"context"
-	"encoding/json"
 
 	"gitlab.bjuci.io/platform-be/internal/common/check"
 	"gitlab.bjuci.io/platform-be/internal/common/offlinejob"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
 	"go.uber.org/zap"
+	"google.golang.org/protobuf/proto"
 )
 
 // MsgManager 处理MQ消息的manager
@@ -25,19 +26,16 @@ func NewMsgManager(batchMgr BatchJobsManagerInterface) *MsgManager {
 
 // HandleJobManagerMessage 实现TrainTaskMsgHandler接口，处理MQ消息
 func (m *MsgManager) HandleJobManagerMessage(ctx context.Context, msg []byte) error {
-	// 解析消息
-	var message struct {
-		WorkloadID string `json:"workload_id"`
-		Status     int32  `json:"workload_status"`
+	// 以protobuf格式解析消息
+	event := &commonpb.JobEvent{}
+	err := proto.Unmarshal(msg, event)
+	if err != nil {
+		zap.S().Errorf("Failed to unmarshal message as protobuf: %v", err)
 	}
 
-	if err := json.Unmarshal(msg, &message); err != nil {
-		zap.S().Errorf("Failed to unmarshal MQ message: %v", err)
-		return err
-	}
-
+	zap.S().Infof("Received MQ message: %+v", event)
 	// 从数据库查询批处理任务
-	jobID, err := types.ParseUUID(message.WorkloadID)
+	jobID, err := types.ParseUUID(event.GetWorkloadId())
 	if err != nil {
 		zap.S().Errorf("Failed to parse workload_id as UUID: %v", err)
 		return err
@@ -57,13 +55,24 @@ func (m *MsgManager) HandleJobManagerMessage(ctx context.Context, msg []byte) er
 		return nil
 	}
 
+	jobStatus := event.GetJobState()
+	// 进行删除操作判断 软删除
+	if jobStatus == commonpb.JobState_DELETED {
+		if err := m.batchMgr.DeleteBatchJob(ctx, batchJob); err != nil {
+			zap.S().Errorf("Failed to delete batch job %s: %v", jobID.String(), err)
+			return err
+		}
+
+		return nil
+	}
+
 	// 更新条件判断
-	if !offlinejob.CheckStatusUpdateCondition(message.Status, batchJob.Status, jobID) {
+	if !offlinejob.CheckStatusUpdateCondition(int32(jobStatus), batchJob.Status, jobID) {
 		return nil
 	}
 
 	// 更新批处理任务状态
-	batchJob.Status = message.Status
+	batchJob.Status = int32(jobStatus)
 	// 通过batchMgr更新任务而不是直接调用repo
 	if err := m.batchMgr.UpdateBatchJob(ctx, batchJob); err != nil {
 		zap.S().Errorf("Failed to update batch job %s: %v", jobID.String(), err)
@@ -71,7 +80,7 @@ func (m *MsgManager) HandleJobManagerMessage(ctx context.Context, msg []byte) er
 	}
 
 	zap.S().Infof("Successfully updated batch job %s status from %d to %d",
-		jobID.String(), batchJob.Status, message.Status)
+		jobID.String(), batchJob.Status, jobStatus)
 
 	return nil
 }

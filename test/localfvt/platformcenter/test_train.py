@@ -468,7 +468,7 @@ class TestTrainManager:
         print("再次取消任务的响应体: {}".format(res_body))
         
         # 验证再次取消失败（取消中的任务不能再次取消）
-        assert status == 409 and hasattr(res_body, 'reason') and 'TrainTaskNotCancellable' in str(res_body)
+        assert status == 409 and hasattr(res_body, 'reason') and 'TrainTaskUnCancellable' in str(res_body)
 
     # 批量删除
     @pytest.mark.smoke
@@ -695,7 +695,7 @@ class TestTrainManager:
         print("再次单个取消任务的响应体: {}".format(res_body))
         
         # 验证再次取消失败（取消中的任务不能再次取消）
-        assert status == 409 and hasattr(res_body, 'reason') and 'TrainTaskNotCancellable' in str(res_body)
+        assert status == 409 and hasattr(res_body, 'reason') and 'TrainTaskUnCancellable' in str(res_body)
 
     # 创建自由训练任务
     @pytest.mark.smoke

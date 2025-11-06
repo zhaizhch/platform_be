@@ -2,7 +2,6 @@ package manager
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"testing"
 
@@ -10,10 +9,12 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
+	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/trainmanager"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"google.golang.org/protobuf/proto"
 	"gorm.io/gorm"
 )
 
@@ -272,26 +273,29 @@ func TestMsgManager_HandleTrainTaskMessage_InvalidUUID(t *testing.T) {
 	err := manager.HandleJobManagerMessage(context.Background(), msg)
 
 	assert.Error(t, err)
+	// 确保没有调用GetTrainDetailLite，因为会在解析UUID时就失败
+	mockTaskMgr.AssertNotCalled(t, "GetTrainDetailLite", mock.Anything, mock.Anything)
 }
 
 func TestMsgManager_HandleTrainTaskMessage_GetTrainDetailLiteError(t *testing.T) {
 	mockTaskMgr := new(MockTrainTaskManagerInterface)
 	manager := NewMsgManager(mockTaskMgr)
+	defer mockTaskMgr.AssertExpectations(t)
 
+	// 使用protobuf格式构造消息
 	trainID := types.NewUUID()
-	msgData := struct {
-		WorkloadID string `json:"workload_id"`
-		Status     int32  `json:"workload_status"`
-	}{
-		WorkloadID: trainID.String(),
-		Status:     3,
+	jobState := commonpb.JobState_SUCCEEDED
+	event := &commonpb.JobEvent{
+		WorkloadId: trainID.String(),
+		JobState:   &jobState,
 	}
-	msg, _ := json.Marshal(msgData)
+	msg, err := proto.Marshal(event)
+	assert.NoError(t, err)
 
 	expectedError := errors.New("database error")
 	mockTaskMgr.On("GetTrainDetailLite", mock.Anything, trainID).Return(nil, expectedError)
 
-	err := manager.HandleJobManagerMessage(context.Background(), msg)
+	err = manager.HandleJobManagerMessage(context.Background(), msg)
 
 	assert.Error(t, err)
 	assert.Equal(t, expectedError, err)
@@ -303,14 +307,14 @@ func TestMsgManager_HandleTrainTaskMessage_AlreadyInFinalState(t *testing.T) {
 	manager := NewMsgManager(mockTaskMgr)
 
 	trainID := types.NewUUID()
-	msgData := struct {
-		WorkloadID string `json:"workload_id"`
-		Status     int32  `json:"workload_status"`
-	}{
-		WorkloadID: trainID.String(),
-		Status:     3,
+	// 使用protobuf格式构造消息
+	jobState := commonpb.JobState_FAILED
+	event := &commonpb.JobEvent{
+		WorkloadId: trainID.String(),
+		JobState:   &jobState,
 	}
-	msg, _ := json.Marshal(msgData)
+	msg, err := proto.Marshal(event)
+	assert.NoError(t, err)
 
 	// 训练任务已经在终态
 	trainTask := &entity.TrainDetailEntity{
@@ -320,7 +324,7 @@ func TestMsgManager_HandleTrainTaskMessage_AlreadyInFinalState(t *testing.T) {
 	}
 	mockTaskMgr.On("GetTrainDetailLite", mock.Anything, trainID).Return(trainTask, nil)
 
-	err := manager.HandleJobManagerMessage(context.Background(), msg)
+	err = manager.HandleJobManagerMessage(context.Background(), msg)
 
 	assert.NoError(t, err)
 	mockTaskMgr.AssertExpectations(t)
@@ -331,24 +335,24 @@ func TestMsgManager_HandleTrainTaskMessage_StatusNotGreaterThanCurrent(t *testin
 	manager := NewMsgManager(mockTaskMgr)
 
 	trainID := types.NewUUID()
-	msgData := struct {
-		WorkloadID string `json:"workload_id"`
-		Status     int32  `json:"workload_status"`
-	}{
-		WorkloadID: trainID.String(),
-		Status:     3, // 消息状态
+	// 使用protobuf格式构造消息
+	jobState := commonpb.JobState_RUNNING
+	event := &commonpb.JobEvent{
+		WorkloadId: trainID.String(),
+		JobState:   &jobState,
 	}
-	msg, _ := json.Marshal(msgData)
+	msg, err := proto.Marshal(event)
+	assert.NoError(t, err)
 
 	// 数据库中的状态大于等于消息状态
 	trainTask := &entity.TrainDetailEntity{
 		TrainID:     trainID,
-		TrainStatus: 4, // 数据库状态更高
+		TrainStatus: int32(types.Succeed), // 数据库状态更高
 		Version:     1,
 	}
 	mockTaskMgr.On("GetTrainDetailLite", mock.Anything, trainID).Return(trainTask, nil)
 
-	err := manager.HandleJobManagerMessage(context.Background(), msg)
+	err = manager.HandleJobManagerMessage(context.Background(), msg)
 
 	assert.NoError(t, err)
 	mockTaskMgr.AssertExpectations(t)
@@ -371,27 +375,29 @@ func TestMsgManager_HandleTrainTaskMessage_SuccessfulUpdate(t *testing.T) {
 	manager := NewMsgManager(mockTaskMgr)
 
 	trainID := types.NewUUID()
-	msgData := struct {
-		WorkloadID string `json:"workload_id"`
-		Status     int32  `json:"workload_status"`
-	}{
-		WorkloadID: trainID.String(),
-		Status:     3, // 消息状态
+	// 使用protobuf格式构造消息
+	jobState := commonpb.JobState_RUNNING
+	event := &commonpb.JobEvent{
+		WorkloadId: trainID.String(),
+		JobState:   &jobState,
 	}
-	msg, _ := json.Marshal(msgData)
+	msg, err := proto.Marshal(event)
+	assert.NoError(t, err)
 
 	// 数据库中的状态小于消息状态
 	trainTask := &entity.TrainDetailEntity{
 		TrainID:     trainID,
-		TrainStatus: 2, // 数据库状态更低
+		TrainStatus: int32(types.Pending), // 数据库状态更低
 		Version:     1,
 	}
 	mockTaskMgr.On("GetTrainDetailLite", mock.Anything, trainID).Return(trainTask, nil)
 	mockTaskMgr.On("UpdateTrainTask", mock.Anything, trainTask).Return(nil)
 
-	err := manager.HandleJobManagerMessage(context.Background(), msg)
+	err = manager.HandleJobManagerMessage(context.Background(), msg)
 
 	assert.NoError(t, err)
+	// 验证状态是否正确更新
+	assert.Equal(t, int32(types.Running), trainTask.TrainStatus)
 	mockTaskMgr.AssertExpectations(t)
 }
 
@@ -400,26 +406,26 @@ func TestMsgManager_HandleTrainTaskMessage_UpdateError(t *testing.T) {
 	manager := NewMsgManager(mockTaskMgr)
 
 	trainID := types.NewUUID()
-	msgData := struct {
-		WorkloadID string `json:"workload_id"`
-		Status     int32  `json:"workload_status"`
-	}{
-		WorkloadID: trainID.String(),
-		Status:     3, // 消息状态
+	// 使用protobuf格式构造消息
+	jobState := commonpb.JobState_RUNNING
+	event := &commonpb.JobEvent{
+		WorkloadId: trainID.String(),
+		JobState:   &jobState,
 	}
-	msg, _ := json.Marshal(msgData)
+	msg, err := proto.Marshal(event)
+	assert.NoError(t, err)
 
 	// 数据库中的状态小于消息状态
 	trainTask := &entity.TrainDetailEntity{
 		TrainID:     trainID,
-		TrainStatus: 2, // 数据库状态更低
+		TrainStatus: int32(types.Pending), // 数据库状态更低
 		Version:     1,
 	}
 	expectedError := errors.New("update failed")
 	mockTaskMgr.On("GetTrainDetailLite", mock.Anything, trainID).Return(trainTask, nil)
 	mockTaskMgr.On("UpdateTrainTask", mock.Anything, trainTask).Return(expectedError)
 
-	err := manager.HandleJobManagerMessage(context.Background(), msg)
+	err = manager.HandleJobManagerMessage(context.Background(), msg)
 
 	assert.Error(t, err)
 	assert.Equal(t, expectedError, err)

@@ -21,8 +21,9 @@ import (
 	pbimage "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/imagemanager"
 	pbjob "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
 	pbmodel "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/modelrepo"
+	pbquota "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
 	pbruntime "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/runtimemanager"
-	pbquota "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
+	pbqm "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
 	"go.uber.org/zap"
 	"gorm.io/gorm"
@@ -144,8 +145,8 @@ func GenerateSecret(_ context.Context) error {
 func PreCheckQuota(ctx context.Context,
 	header *pbcommon.Header, queueID, priority string,
 	quotaList []*pbcommon.ComputingQuotaItem,
-	quotaClient pbquota.QuotaManagerServiceClient,
-) (*pbquota.PrecheckResponse, error) {
+	quotaClient pbqm.QuotaManagerServiceClient,
+) (*pbqm.PrecheckResponse, error) {
 	JobQuotaDetail := &pbcommon.JobQuotaRequestDetail{
 		QueueId:    queueID,
 		Priority:   priority,
@@ -154,7 +155,7 @@ func PreCheckQuota(ctx context.Context,
 
 	resp, err := quotaClient.PreCheckJobQuota(
 		ctx,
-		&pbquota.PreCheckQuotaRequest{
+		&pbqm.PreCheckQuotaRequest{
 			Header:         header,
 			JobQuotaDetail: JobQuotaDetail,
 		},
@@ -168,6 +169,40 @@ func PreCheckQuota(ctx context.Context,
 	}
 
 	return resp, nil
+}
+
+// GetPhysicalMachineModel 获取加速卡资源元信息
+func GetPhysicalMachineModel(
+	ctx context.Context,
+	h *pbcommon.Header,
+	machineModel string,
+	quotaClient pbquota.QuotaManagerServiceClient,
+) (*pbquota.PhysicalMachineModel, error) {
+	// 调用ListPhysicalMachineModel获取物理机器型号信息
+	h = util.CreateServiceHeader()
+	req := &pbquota.ListPhysicalMachineModelRequest{
+		Header:       h,
+		MachineModel: machineModel,
+		Paging: &pbcommon.PagingRequest{
+			Page:     0,
+			PageSize: 1, // cache大小
+		},
+	}
+
+	logger := trace.GetLogger(ctx)
+	logger.Debugw("[QuotaManager] list physical machine model", "machineModel", machineModel)
+	resp, err := quotaClient.ListPhysicalMachineModel(ctx, req)
+	if err != nil {
+		logger.Errorw("[QuotaManager] failed to list physical machine model", "error", err)
+		return nil, errors.NewRPCErrorf(codes.TrainExternalServiceError,
+			"quota GetPhysicalMachineModel error: %v", err)
+	}
+
+	if len(resp.Items) == 0 {
+		return nil, errors.NewRPCErrorf(codes.TrainExternalServiceError, "no physical machine model found")
+	}
+
+	return resp.Items[0], nil
 }
 
 /*************************************  资产类：model/dataset/镜像 相关接口 **/
@@ -275,17 +310,17 @@ func CheckImageStatus(ctx context.Context,
 // GetRuntime RuntimeManager 获取运行时信息
 func GetRuntime(ctx context.Context,
 	header *pbcommon.Header,
-	quota *pbcommon.ComputingQuotaItem,
+	quota *pbcommon.ComputingQuotaItem, vendor string,
 	runtimeManagerClient pbruntime.RuntimeServiceClient,
 ) (*pbruntime.RuntimeDefinition, error) {
 	var runTimeName string
 	trainConfig := trainutils.GetTrainConfig()
 	// 先判断是否是GPU训练
 	if quota.GetComputingResourceSpec().GetAcceleratorCount() > 0 {
-		if strings.HasPrefix(quota.GetComputingResourceSpec().GetMachineModel(), types.AccelVendorNvidia) {
+		if strings.HasPrefix(vendor, types.AccelVendorNvidia) {
 			// 检查是否是Nvidia GPU
 			runTimeName = trainConfig.Runtime.NvidiaGPU
-		} else if strings.HasPrefix(quota.GetComputingResourceSpec().GetMachineModel(), types.AccelVendorIluvatar) {
+		} else if strings.HasPrefix(vendor, types.AccelVendorIluvatar) {
 			// 检查是否是Iluvatar GPU
 			runTimeName = trainConfig.Runtime.WithTianShuGPU
 		}

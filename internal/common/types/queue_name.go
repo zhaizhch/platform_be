@@ -3,3 +3,6 @@ package types
 
 // TrainQueueName is the name of the RabbitMQ queue for training tasks
 const TrainQueueName = "train_task_queue"
+
+// BatchJobQueueName is the name of the RabbitMQ queue for inference tasks
+const BatchJobQueueName = "Batch_job_queue"

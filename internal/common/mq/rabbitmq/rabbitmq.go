@@ -77,12 +77,12 @@ func InitRabbitMQ(config *internalConfig.RabbitMQ) (*RabbitMQ, error) {
 	}
 
 	// 监听连接关闭事件
-	go monitorConnection(conn, config.Uri)
+	go monitorConnection(conn, config.Uri, rmq)
 	return rmq, nil
 }
 
-// monitorConnection
-func monitorConnection(conn *amqp.Connection, uri string) {
+// monitorConnection 监听连接关闭事件并尝试重连
+func monitorConnection(conn *amqp.Connection, uri string, rmq *RabbitMQ) {
 	closeChan := make(chan *amqp.Error)
 	conn.NotifyClose(closeChan)
 
@@ -97,8 +97,32 @@ func monitorConnection(conn *amqp.Connection, uri string) {
 		})
 		if err == nil {
 			zap.S().Infof("RabbitMQ connection reestablished")
-			conn = newConn
-			go monitorConnection(newConn, uri) // 重新开始监听新连接
+
+			// 更新RabbitMQ实例的连接和channel
+			rmq.mu.Lock()
+			rmq.conn = newConn
+			if rmq.channel != nil {
+				// 关闭旧channel（如果还未关闭）
+				_ = rmq.channel.Close()
+			}
+			// 创建新channel
+			newChannel, chErr := newConn.Channel()
+			if chErr == nil {
+				rmq.channel = newChannel
+				// 重新声明Topic Exchange
+				_ = rmq.channel.ExchangeDeclare(
+					rmq.exchangeName, // name
+					"topic",          // type
+					true,             // durable
+					false,            // auto-deleted
+					false,            // internal
+					false,            // no-wait
+					nil,              // arguments
+				)
+			}
+			rmq.mu.Unlock()
+
+			go monitorConnection(newConn, uri, rmq) // 重新开始监听新连接
 			break
 		}
 		zap.S().Infof("Failed to reconnect: %v, retrying in 5 seconds...", err)
@@ -111,57 +135,90 @@ func (r *RabbitMQ) Reconnect() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	// 如果连接存在且未关闭，先关闭旧连接
-	if r.conn != nil && !r.isClosed {
-		if err := r.conn.Close(); err != nil {
-			zap.S().Infof("Failed to close existing connection during reconnect: %v", err)
-		}
+	if !r.isClosed {
+		return nil
 	}
 
-	// 建立新连接
 	conn, err := amqp.DialConfig(r.uri, amqp.Config{
-		Heartbeat: 10 * time.Second, // 心跳间隔
+		Heartbeat: 10 * time.Second,
 		Locale:    "en_US",
-		Dial:      amqp.DefaultDial(30 * time.Second), // 连接超时
+		Dial:      amqp.DefaultDial(30 * time.Second),
 	})
 	if err != nil {
-		return fmt.Errorf("failed to connect to RabbitMQ: %w", err)
+		return fmt.Errorf("failed to reconnect to RabbitMQ: %w", err)
 	}
 
-	// 创建新channel
 	channel, err := conn.Channel()
 	if err != nil {
-		closeErr := conn.Close()
-		if closeErr != nil {
-			return fmt.Errorf("failed to close RabbitMQ connection: %w", closeErr)
-		}
-		return fmt.Errorf("failed to create channel after successful reconnect: %w", err)
+		_ = conn.Close()
+		return fmt.Errorf("failed to open RabbitMQ channel: %w", err)
 	}
 
-	// 更新连接状态
+	// 重新声明Topic Exchange
+	err = channel.ExchangeDeclare(
+		r.exchangeName, // name
+		"topic",        // type
+		true,           // durable
+		false,          // auto-deleted
+		false,          // internal
+		false,          // no-wait
+		nil,            // arguments
+	)
+	if err != nil {
+		_ = conn.Close()
+		_ = channel.Close()
+		return fmt.Errorf("failed to declare topic exchange: %w", err)
+	}
+
 	r.conn = conn
 	r.channel = channel
 	r.isClosed = false
 
-	// 启动新连接监控
-	go monitorConnection(r.conn, r.uri)
+	// 重启监控
+	go monitorConnection(conn, r.uri, r)
 
 	return nil
 }
 
 // Close 关闭 RabbitMQ
 func (r *RabbitMQ) Close() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if r.isClosed {
+		return nil
+	}
+
+	// 取消所有消费者
+	for consumerTag, stopChan := range r.consumers {
+		// 通过RabbitMQ通道取消消费者
+		if r.channel != nil {
+			if err := r.channel.Cancel(consumerTag, false); err != nil {
+				zap.S().Warnf("Failed to cancel consumer %s: %v", consumerTag, err)
+			}
+		}
+		// 关闭stop channel以通知消费者停止
+		close(stopChan)
+	}
+	// 清空消费者列表
+	r.consumers = make(map[string]chan struct{})
+
+	// 关闭channel
 	if r.channel != nil {
 		if err := r.channel.Close(); err != nil {
-			return fmt.Errorf("failed to close channel: %w", err)
+			zap.S().Warnf("Failed to close channel: %v", err)
 		}
 	}
+
+	// 关闭连接
 	if r.conn != nil {
 		if err := r.conn.Close(); err != nil {
-			return fmt.Errorf("failed to close connection: %w", err)
+			zap.S().Warnf("Failed to close connection: %v", err)
 		}
 	}
+
 	r.isClosed = true
+	zap.S().Info("RabbitMQ connection closed successfully")
 	return nil
 }
 
@@ -427,11 +484,41 @@ func (r *RabbitMQ) consumeWithOptions(
 		return fmt.Errorf("failed to declare queue: %w", err)
 	}
 
-	// 设置预取数量
-	err = r.channel.Qos(options.PrefetchCount, 0, false)
-	if err != nil {
-		return fmt.Errorf("failed to set QoS: %w", err)
+	// 检查channel是否仍然有效，避免在重连后使用旧channel设置QoS
+	r.mu.Lock()
+	channel := r.channel
+	r.mu.Unlock()
+
+	// 在设置QoS前再次检查连接状态
+	if channel == nil || r.IsClosed() || options.PrefetchCount <= 0 {
+		// Skip QoS setup if any condition is not met
+		goto skipQosSetup
 	}
+
+	// 设置预取数量
+	err = channel.Qos(options.PrefetchCount, 0, false)
+	if err != nil {
+		// 如果设置QoS失败，记录日志并尝试重新获取channel
+		zap.S().Warnf("Failed to set QoS, trying to refresh channel: %v", err)
+
+		// 再次检查连接状态并获取最新的channel
+		r.mu.Lock()
+		channel = r.channel
+		isClosed := r.isClosed
+		r.mu.Unlock()
+
+		// 如果连接未关闭且channel有效，再次尝试设置QoS
+		if isClosed || channel == nil {
+			return fmt.Errorf("connection closed or channel invalid when setting QoS: %w", err)
+		}
+
+		err = channel.Qos(options.PrefetchCount, 0, false)
+		if err != nil {
+			return fmt.Errorf("failed to set QoS after refresh: %w", err)
+		}
+	}
+
+skipQosSetup:
 
 	uuidTag, err := types.NewRandomUUID()
 	if err != nil {

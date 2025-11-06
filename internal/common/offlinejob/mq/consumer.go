@@ -9,51 +9,27 @@ import (
 	"go.uber.org/zap"
 )
 
-// TaskMsgHandler 消息处理器接口
+// TaskMsgHandler 定义处理消息的接口
 type TaskMsgHandler interface {
 	HandleJobManagerMessage(ctx context.Context, msg []byte) error
 }
 
-// Consumer MQ消费者管理器
+// Consumer MQ消费者结构体
 type Consumer struct {
 	mqClient  mq.PlatformMQ
 	handler   TaskMsgHandler
 	queueName string
-	ctx       context.Context
-	cancel    context.CancelFunc
 	topic     string
 }
 
-// NewConsumer 创建MQ消费者
-func NewConsumer(mqClient mq.PlatformMQ, handler TaskMsgHandler, queueName string, topic string) *Consumer {
-	ctx, cancel := context.WithCancel(context.Background())
+// NewConsumer 创建新的消费者实例
+func NewConsumer(mqClient mq.PlatformMQ, handler TaskMsgHandler, queueName, topic string) *Consumer {
 	return &Consumer{
 		mqClient:  mqClient,
 		handler:   handler,
 		queueName: queueName,
-		ctx:       ctx,
-		cancel:    cancel,
 		topic:     topic,
 	}
-}
-
-// Start 启动MQ消费者
-func (c *Consumer) Start() error {
-	zap.S().Infof("Starting MQ consumer for queue: %s", c.queueName)
-	return c.mqClient.ConsumeTopic(c.queueName, c.topic, c.messageHandler)
-}
-
-// Stop 停止MQ消费者
-func (c *Consumer) Stop() error {
-	zap.S().Infof("Stopping MQ consumer for queue: %s", c.queueName)
-	c.cancel()
-	return nil
-}
-
-// messageHandler 内部消息处理函数
-func (c *Consumer) messageHandler(msg []byte) error {
-	// 调用注入的handler处理消息
-	return c.handler.HandleJobManagerMessage(c.ctx, msg)
 }
 
 // RegisterTrainTaskConsumer 注册TrainTask消费者
@@ -64,11 +40,33 @@ func RegisterTrainTaskConsumer(
 	topic string,
 ) (*Consumer, error) {
 	consumer := NewConsumer(mqClient, handler, queueName, topic)
-	err := consumer.Start()
+
+	// 为训练任务消费者设置适当的消费选项
+	options := &mq.ConsumptionOptions{
+		Mode:          mq.SerialMode,
+		Concurrency:   1,
+		PrefetchCount: 1,
+		MaxRetries:    3,
+		RetryDelay:    1000,
+	}
+
+	// 使用选项启动消费者
+	err := mqClient.ConsumeTopic(queueName, topic, consumer.messageHandler, options)
 	if err != nil {
 		return nil, err
 	}
 
 	zap.S().Infof("Successfully started MQ consumer for train tasks on queue: %s", queueName)
 	return consumer, nil
+}
+
+// Stop 停止MQ消费者
+func (c *Consumer) Stop() error {
+	zap.S().Infof("Stopping MQ consumer for queue: %s", c.queueName)
+	return nil
+}
+
+// messageHandler 内部消息处理函数
+func (c *Consumer) messageHandler(msg []byte) error {
+	return c.handler.HandleJobManagerMessage(context.Background(), msg)
 }

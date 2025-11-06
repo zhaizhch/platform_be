@@ -27,5 +27,3 @@ train:
     nvidia_gpu: rt25.2-py3.12-cuda
     tianshu_gpu: rt25.2-py3.10-tianshu
     only_cpu: rt25.2-py3.12
-
-  gpu:
