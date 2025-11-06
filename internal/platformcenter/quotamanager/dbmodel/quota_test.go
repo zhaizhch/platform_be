@@ -19,6 +19,9 @@ func TestQuota(t *testing.T) {
 	s := &QuotaSuite{
 		DatabaseSuite: types.NewDatabaseSuite(
 			&api.Quota{},
+			&api.QuotaComputingItem{},
+			&api.QuotaStorageItem{},
+			&api.QuotaOwnerBinding{},
 		),
 	}
 	suite.Run(t, s)
@@ -48,7 +51,7 @@ func (suite *QuotaSuite) TestQuota() {
 	suite.Equal(quota.CreatedAt, findQuota.CreatedAt)
 	suite.Equal(quota.UpdatedAt, findQuota.UpdatedAt)
 	suite.Equal(quota.DeletedAt, findQuota.DeletedAt)
-	err = suite.accessor.DeleteQuota(suite.DB(), quota)
+	err = suite.accessor.DeleteQuota(suite.DB(), []types.UUID{quota.ID})
 	suite.NoError(err)
 	err = suite.DB().Model(&api.Quota{}).Where("id = ?", quota.ID).First(&findQuota).Error
 	suite.Equal(gorm.ErrRecordNotFound, err)

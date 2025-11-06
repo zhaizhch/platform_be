@@ -78,20 +78,22 @@ func (m *InternalQuotaManager) CreateQuota( //nolint // complexity
 	// Convert the request into matching database data
 	organizationID := types.MustParseUUIDContainEmptyStr(request.EntityQuota.OrganizationId)
 	projectID := types.MustParseUUIDContainEmptyStr(request.EntityQuota.ProjectId)
-	quotaID := m.getQuotaID(request)
-
-	// build mysql data structures
-	quota := m.buildQuotaStruct(quotaID, userID)
-	quotaItems := m.buildQuotaComputingItems(request, quotaID, userID)
-	quotaOwnerBinding := m.buildQuotaOwnerBinding(request, quotaID, userID, organizationID, projectID)
-	storageQuotas := m.buildStorageQuotas(request, userID, organizationID, projectID)
-
+	queueID := types.MustParseUUIDContainEmptyStr(request.EntityQuota.QueueId)
 	switch request.EntityQuota.EntityType {
 	case commonapi.Organization:
 		organizationID = types.MustParseUUID(request.EntityQuota.EntityId)
 	case commonapi.Project:
 		projectID = types.MustParseUUID(request.EntityQuota.EntityId)
+	case commonapi.Queue:
+		queueID = types.MustParseUUID(request.EntityQuota.EntityId)
 	}
+	quotaID := m.getQuotaID(request)
+
+	// build mysql data structures
+	quota := m.buildQuotaStruct(quotaID, userID)
+	quotaItems := m.buildQuotaComputingItems(request, quotaID, userID)
+	quotaOwnerBinding := m.buildQuotaOwnerBinding(request, quotaID, userID, organizationID, projectID, queueID)
+	storageQuotas := m.buildStorageQuotas(request, userID, organizationID, projectID)
 
 	// 如果失败，则进行rollback
 	defer func() {
@@ -296,7 +298,7 @@ func (m *InternalQuotaManager) buildQuotaOwnerBinding(
 	request *pbcenter.CreateQuotaRequest,
 	quotaID types.UUID,
 	userID int64,
-	organizationID, projectID types.UUID,
+	organizationID, projectID, queueID types.UUID,
 ) *api.QuotaOwnerBinding {
 	if request.EntityQuota.QuotaInfo != nil {
 		return &api.QuotaOwnerBinding{
@@ -306,6 +308,7 @@ func (m *InternalQuotaManager) buildQuotaOwnerBinding(
 			QuotaID:        quotaID,
 			ProjectID:      projectID,
 			OrganizationID: organizationID,
+			QueueID:        queueID,
 		}
 	}
 	return nil

@@ -35,13 +35,16 @@ func (q *quotaAccessor) ListQuotaOwnerBindings(
 	if !params.ProjectID.IsEmpty() {
 		query = query.Where("project_id = ?", params.ProjectID)
 	}
+	if !params.QueueID.IsEmpty() {
+		query = query.Where("queue_id = ?", params.QueueID)
+	}
 	err = query.Find(&quotaOwnerBindings).Error
 	return quotaOwnerBindings, err
 }
 
 // DeleteQuotaOwnerBinding defines a method to delete quota owner bindings based on various parameters
 func (q *quotaAccessor) DeleteQuotaOwnerBinding(db *gorm.DB, params *QuotaQueryParams) error {
-	if params.QuotaID.IsEmpty() && params.EntityID.IsEmpty() {
+	if params.QuotaID.IsEmpty() && params.EntityID.IsEmpty() && len(params.QuotaIDs) == 0 {
 		return nil
 	}
 	query := db.Model(&api.QuotaOwnerBinding{})
@@ -51,5 +54,9 @@ func (q *quotaAccessor) DeleteQuotaOwnerBinding(db *gorm.DB, params *QuotaQueryP
 	if !params.EntityID.IsEmpty() {
 		query = query.Where("owner_id = ?", params.EntityID)
 	}
-	return query.Delete(&api.QuotaOwnerBinding{}).Error
+	if len(params.QuotaIDs) > 0 {
+		query = query.Where("quota_id IN ?", params.QuotaIDs)
+	}
+	query = query.Delete(&api.QuotaOwnerBinding{})
+	return query.Error
 }

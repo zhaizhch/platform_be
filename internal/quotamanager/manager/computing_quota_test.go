@@ -210,6 +210,7 @@ func (suite *ComputingQuotaManagerSuite) prepareData() {
 	suite.Nil(err)
 	suite.NotEmpty(quotaOwnerBinding)
 	suite.Equal(1, len(quotaOwnerBinding))
+	suite.Equal(types.MustParseUUID("00000000-0000-0000-0000-000000000004"), quotaOwnerBinding[0].QueueID)
 	newQueueQuotaID := quotaOwnerBinding[0].QuotaID.String()
 	queueQuota := suite.manager.computingQuotaCache.GetTotalQuota()[types.MustParseUUID(newQueueQuotaID)]
 	suite.Equal(int32(8), queueQuota[api.High]["A100"].AcceleratorCount)

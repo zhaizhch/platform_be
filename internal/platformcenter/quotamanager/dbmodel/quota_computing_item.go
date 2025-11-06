@@ -12,6 +12,7 @@ import (
 type BaseQueryParams struct {
 	OrganizationID types.UUID
 	ProjectID      types.UUID
+	QueueID        types.UUID
 	EntityType     api2.EntityType
 	EntityID       types.UUID
 	EntityIDStr    string
@@ -21,6 +22,7 @@ type BaseQueryParams struct {
 type QuotaQueryParams struct {
 	BaseQueryParams
 	QuotaID      types.QuotaID
+	QuotaIDs     []types.QuotaID
 	Priority     types.JobPriority
 	MachineModel string
 	IDs          []types.UUID
@@ -64,7 +66,7 @@ func (q *quotaAccessor) UpdateComputeQuotaItems(db *gorm.DB, quotaItems []*api.Q
 // DeleteComputeQuotaItems defines the method to delete computing quota items based on various parameters
 func (q *quotaAccessor) DeleteComputeQuotaItems(db *gorm.DB, params *QuotaQueryParams) error {
 	query := db.Model(&api.QuotaComputingItem{})
-	if params.QuotaID.IsEmpty() && len(params.IDs) == 0 {
+	if params.QuotaID.IsEmpty() && len(params.IDs) == 0 && len(params.QuotaIDs) == 0 {
 		return nil
 	}
 	if !params.QuotaID.IsEmpty() {
@@ -73,5 +75,9 @@ func (q *quotaAccessor) DeleteComputeQuotaItems(db *gorm.DB, params *QuotaQueryP
 	if len(params.IDs) != 0 {
 		query = query.Where("id IN ?", params.IDs)
 	}
-	return query.Delete(&api.QuotaComputingItem{}).Error
+	if len(params.QuotaIDs) != 0 {
+		query = query.Where("quota_id IN ?", params.QuotaIDs)
+	}
+	query = query.Delete(&api.QuotaComputingItem{})
+	return query.Error
 }
