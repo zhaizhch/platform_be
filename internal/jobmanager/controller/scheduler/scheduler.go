@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/controller/framework"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/api"
@@ -109,7 +110,7 @@ func (sch *scheduler) mainLoop() {
 
 	detailList := make([]*pbcommon.JobQuotaRequestDetail, len(ops))
 	for i, op := range ops {
-		detailList[i] = genQuotaReq(op.op)
+		detailList[i] = convert.JobQuotaRequest(&op.op.Spec.JobQuotaRequestDetail)
 	}
 	resp, err := sch.qmClient.PutJobQuota(context.Background(), &qmpb.JobQuotaRequest{
 		JobQuotaDetailList: detailList,
@@ -170,8 +171,41 @@ func (sch *scheduler) handleQuotaResp(op *operation, result qmpb.Result) {
 	}
 }
 
-func genQuotaReq(op *domain.JobOperation) *pbcommon.JobQuotaRequestDetail {
-	return convert.JobQuotaRequest(&op.Spec.JobQuotaRequestDetail)
+func genReleaseQuotaReq(jobSpecReq *domain.JobQuotaRequest) *pbcommon.JobQuotaRequestDetail {
+	items := make([]commonapi.ComputingQuotaItem, 0)
+	for _, itemAPI := range jobSpecReq.QuotaItems {
+		items = append(items, commonapi.ComputingQuotaItem{
+			Replica:  itemAPI.Replica,
+			Priority: itemAPI.Priority,
+			ComputingResourceSpec: commonapi.ComputingResourceSpec{
+				MachineModel:     itemAPI.ComputingResourceSpec.MachineModel,
+				AcceleratorCount: 0,
+				CpuCores:         0,
+				HostMemMiB:       0,
+			},
+		})
+	}
+	var storageQuotaUsages *domain.StorageQuotaUsage
+	if jobSpecReq.StorageQuotaUsages != nil {
+		storageQuotaUsages = &domain.StorageQuotaUsage{
+			UserID:     jobSpecReq.StorageQuotaUsages.UserID,
+			ProjectID:  jobSpecReq.StorageQuotaUsages.ProjectID,
+			AssetType:  jobSpecReq.StorageQuotaUsages.AssetType,
+			AssetID:    jobSpecReq.StorageQuotaUsages.AssetID,
+			UsageBytes: 0,
+			Enforce:    jobSpecReq.StorageQuotaUsages.Enforce,
+		}
+	}
+
+	releaseReq := &domain.JobQuotaRequest{
+		JobID:              jobSpecReq.JobID,
+		QueueID:            jobSpecReq.QueueID,
+		Priority:           jobSpecReq.Priority,
+		QuotaItems:         items,
+		StorageQuotaUsages: storageQuotaUsages,
+	}
+
+	return convert.JobQuotaRequest(releaseReq)
 }
 
 func (sch *scheduler) pickQueueTops() []*operation {
@@ -243,7 +277,7 @@ func ScheduleJobOperation(op *domain.JobOperation) {
 
 // ReleaseJobQuota 同步等待配额释放
 func ReleaseJobQuota(op *domain.JobOperation) error {
-	req := genQuotaReq(op)
+	req := genReleaseQuotaReq(&op.Metadata.Job.Spec.JobQuotaRequestDetail)
 	resp, err := globalScheduler.qmClient.PutJobQuota(context.Background(), &qmpb.JobQuotaRequest{
 		JobQuotaDetailList: []*pbcommon.JobQuotaRequestDetail{req},
 	})

@@ -37,10 +37,7 @@ func (s *stopOpHandler) Handle(op *domain.JobOperation) {
 		}
 	}
 
-	if !op.Finished() {
-		if !s.andDelete {
-			panic("STOP operation must be finished in postResourceDeleted")
-		}
+	if op.Status.Scheduled && s.andDelete {
 		s.deleteJob(op)
 	}
 }

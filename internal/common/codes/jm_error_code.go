@@ -85,4 +85,11 @@ var (
 		codes.Internal,
 		http.StatusInternalServerError,
 	)
+	// ListJobsWithAuthFailed means ListJobsWithAuth failed
+	ListJobsWithAuthFailed = Factory.RegisterCode(
+		"060120",
+		"ListJobsWithAuthFailed",
+		codes.Internal,
+		http.StatusInternalServerError,
+	)
 )

@@ -18,12 +18,20 @@ type FakeJobManager struct {
 	*mock.Mock
 }
 
+// ListJobsWithAuth implements jobmanager.JobManagerServiceClient.
+func (f *FakeJobManager) ListJobsWithAuth(_ context.Context,
+	_ *pbjob.ListJobsWithAuthRequest,
+	_ ...grpc.CallOption,
+) (*pbjob.ListJobsWithAuthResponse, error) {
+	return nil, nil
+}
+
 // UpdateJobForTest implements jobmanager.JobManagerServiceClient.
 func (f *FakeJobManager) UpdateJobForTest(_ context.Context,
 	_ *pbjob.UpdateJobForTestRequest,
 	_ ...grpc.CallOption,
 ) (*emptypb.Empty, error) {
-	panic("unimplemented")
+	return nil, nil
 }
 
 // DeleteWithScope implements jobmanager.JobManagerServiceClient.
