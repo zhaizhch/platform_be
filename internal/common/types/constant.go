@@ -222,7 +222,7 @@ func (ot OwnerType) String() string {
 
 // ParseOwnerType 从字符串解析 OwnerType
 // 用于将 API 请求中的字符串参数转换为内部枚举类型
-// 参数 s: 字符串表示的所有者类型（如 "PERSONAL", "PROJECT" 等）
+// 参数 s: 字符串表示的所有者类型（如 "USER", "PROJECT", "ORGANIZATION", "PLATFORM" 等）
 // 返回值: 对应的 OwnerType 枚举值，无效输入返回 0
 func ParseOwnerType(s string) OwnerType {
 	if ot, ok := StringToOwnerTypeMap[s]; ok {

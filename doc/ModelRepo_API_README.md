@@ -249,7 +249,6 @@ enum OwnerType {
 - **状态约束**：下载状态只能是 "downloading" 或 "available"
 - **作业状态**：只能是 "SUCCESS" 或 "FAILED"
 - **分享范围**：只能是 "public"、"organization" 或 "project"
-- **统计范围**：只能是 "platform"、"organization"、"project"
 - **批量操作限制**：批量删除操作最多支持 50 个项目，批量查询模型单元最多支持 100 个
 - **模型单元类型**：只能是 "model" 或 "revision"
 - **文件大小**：JobFile 中的文件大小必须大于等于 0
@@ -390,8 +389,12 @@ rpc GetModelStatistics(GetModelStatisticsRequest) returns (GetModelStatisticsRes
 **功能**：按指定作用域统计模型数量（仅返回数字，不返回模型列表）
 
 **查询参数（HTTP Query）**：
-- `scope`：统计范围，支持 `platform` / `organization` / `project`
-- `scope_id`：当 `scope` 为 `organization` 或 `project` 时必须为合法 UUID；当 `scope=platform` 时必须为空（未传或空字符串）
+- 无查询参数，统计范围从 header 中的用户信息和权限相关字段确定
+
+**统计范围确定方式**：
+- **平台级**：不传 organization 和 project（通过 header 确定）
+- **组织级**：通过 header 中的 organization 确定
+- **项目级**：通过 header 中的 organization 和 project 确定
 
 **响应字段**：
 - `total`：总模型数
@@ -400,32 +403,43 @@ rpc GetModelStatistics(GetModelStatisticsRequest) returns (GetModelStatisticsRes
 
 **管理模式**：不支持管理模式（inManagementMode=true 将返回 InvalidArguments）
 
-**平台范围说明（scope=platform）**：
+**平台范围说明**：
 - 统计包含：平台级共享模型 + 用户有权限可见的组织/项目下共享模型
 - 私人模型计数限定为当前用户（非管理模式）
 
 #### 8. 统计模式下的模型列表
 ```
-rpc ListModelsInStatistics(ListModelsInStatisticsRequest) returns (ListModelsInStatisticsResponse)
+rpc ListModelsInStatistics(ListModelsRequest) returns (ListModelsInStatisticsResponse)
 ```
 **HTTP 路由**：`GET /api/v2/models/statistics/list`
 **功能**：按统计范围返回模型列表（分页），不返回统计数字
 
+**说明**：
+- 复用 `ListModelsRequest` 的所有字段，通过用户信息和权限相关字段确定统计范围
+- 与 `ListModels` 的区别：统计只关心当前组织或项目下的模型，不包含上级共享模型
+
 **查询参数（HTTP Query）**：
-- `scope`：统计范围，支持 `platform` / `organization` / `project`
-- `scope_id`：当 `scope` 为 `organization` 或 `project` 时必须为合法 UUID；当 `scope=platform` 时必须为空（未传或空字符串）
 - **分页参数**（使用点号分隔格式）：
   - `paging.page`：页码，从 1 开始（可选，默认 1）
   - `paging.page_size`：每页大小（可选，默认 20；设置为 `-1` 表示返回全部数据，不指定分页参数时也返回全部数据）
   - `paging.sort`：排序字段，支持 `created_at`、`updated_at`（可选，默认 `created_at`）
   - `paging.order`：排序顺序，支持 `ASC`、`DESC`（可选，默认 `DESC`）
   - **注意**：由于 `PagingRequest` 是嵌套消息，必须使用点号分隔格式（如 `paging.page_size`），不能使用扁平格式（如 `page_size`）
+- **查询选项**：
+  - `include_revisions`：是否包含模型版本列表（可选）
+- **过滤条件**：支持与 `ListModels` 相同的所有过滤条件（名称、类型、状态、拥有者类型等）
+
+**统计范围确定方式**：
+- **平台级**：不传 organization 和 project（通过 header 确定）
+- **组织级**：通过 header 中的 organization 确定
+- **项目级**：通过 header 中的 organization 和 project 确定
 
 **示例**：
 ```
-GET /api/v2/models/statistics/list?scope=platform&paging.page=1&paging.page_size=5&paging.sort=created_at&paging.order=DESC
-GET /api/v2/models/statistics/list?scope=organization&scope_id=xxx&paging.page_size=-1  # 返回全部数据
-GET /api/v2/models/statistics/list?scope=platform  # 不指定分页参数时，返回全部数据
+GET /api/v2/models/statistics/list?paging.page=1&paging.page_size=5&paging.sort=created_at&paging.order=DESC
+GET /api/v2/models/statistics/list?paging.page_size=-1  # 返回全部数据
+GET /api/v2/models/statistics/list  # 不指定分页参数时，返回全部数据
+GET /api/v2/models/statistics/list?include_revisions=true&names=model1&types=LLM  # 带过滤条件
 ```
 
 **响应字段**：
@@ -1167,6 +1181,7 @@ internal/platformcenter/modelrepo/
 ```
 
 ### 更新记录
+- **v2.10**：统一 `ListModels` 和 `ListModelsInStatistics` 的输入输出格式，移除 `ListModelsInStatisticsRequest` 消息定义，直接复用 `ListModelsRequest`；移除 `GetModelStatistics` 和 `ListModelsInStatistics` 的 `scope` 和 `scope_id` 参数，改为通过 header 中的用户信息和权限相关字段确定统计范围；更新相关文档说明
 - **v2.9**：新增Business层权限检查架构文档，详细说明基于模型所有权类型的细粒度权限控制机制，包括核心权限检查函数、权限检查逻辑和权限检查特点；完善Business层职责描述
 - **v2.8**：重新命名权限检查模式，使用更准确的业务含义：项目级模式、平台级模式、组织级模式、管理员模式、服务密钥模式；更新接口权限分类表格和权限检查函数分类
 - **v2.7**：修正Service层权限检查架构文档，根据实际代码实现更新权限检查实现策略、架构图和流程说明；明确采用包装函数模式而非混合方案
