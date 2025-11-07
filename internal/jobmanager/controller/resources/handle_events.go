@@ -137,8 +137,9 @@ func (initializer *eventHandlerInitializer) onResourceDeleted(obj interface{}) {
 	}
 
 	initializer.controller.PostHandleResourceEvent(&ResourceEvent{
-		Type: ResourceEventUpdated,
-		Job:  job,
+		Type:     ResourceEventDeleted,
+		Job:      job,
+		Resource: obj.(k8smeta.Object),
 	})
 }
 
