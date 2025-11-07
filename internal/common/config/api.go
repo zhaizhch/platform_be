@@ -103,6 +103,7 @@ type Configuration struct {
 	Token       AuthConf          `mapstructure:"auth"`
 	RabbitMQ    RabbitMQ          `mapstructure:"mq"          validate:"required"`
 	Image       ImageConfig       `mapstructure:"image"`
+	Common      CommonConfig      `mapstructure:"common"`
 	Train       TrainConfig       `mapstructure:"train"`
 	InferCenter InferCenterConfig `mapstructure:"infercenter"`
 	Minio       MinioConfig       `mapstructure:"minio"`
@@ -190,4 +191,10 @@ type MinioConfig struct {
 	ConsolePort int    `mapstructure:"consolePort"`
 	UserName    string `mapstructure:"username"`
 	Password    string `mapstructure:"password"`
+}
+
+// CommonConfig Platform通用配置
+type CommonConfig struct {
+	SharefsRoot   string `mapstructure:"sharefs_root"`
+	SharefsMethod string `mapstructure:"sharefs_method"`
 }

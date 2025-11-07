@@ -59,3 +59,21 @@ db:
 	}()
 	zap.S().Infof("config: %v", GetConfig().String())
 }
+
+func Test_ParseCommonFromBytes(t *testing.T) {
+	var content bytes.Buffer
+	content.WriteString("common:\n  sharefs_root: /public\n  sharefs_method: hostpath\n")
+
+	ast := assert.New(t)
+
+	cfg, err := parseConfigFromBytes(&content)
+	if err != nil {
+		t.Logf("parse error: %v", err)
+		t.FailNow()
+	}
+
+	ast.Nil(err)
+	ast.NotNil(cfg)
+	ast.Equal("/public", cfg.Common.SharefsRoot)
+	ast.Equal("hostpath", cfg.Common.SharefsMethod)
+}
