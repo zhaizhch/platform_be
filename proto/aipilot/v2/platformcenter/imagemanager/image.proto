@@ -278,29 +278,6 @@ message GetImageResponse {
   Image image = 1; // 镜像详情信息，包含镜像元数据及标签
 }
 
-// 标签过滤条件定义
-message LabelFilter {
-  string key = 1 [(validate.rules).string = {
-    min_len: 1
-    max_len: 128
-  }]; // 必须指定标签键
-  string value = 2 [(validate.rules).string = {
-    max_len: 128
-    ignore_empty: true
-  }]; // 可选值，当匹配模式为 EXACT 时有效
-  LabelMatchType match = 3 [(validate.rules).enum = {
-    defined_only: true
-    not_in: [0]
-  }]; // 匹配模式（必须显式指定）
-}
-
-// 标签匹配模式枚举
-enum LabelMatchType {
-  LABEL_MATCH_TYPE_UNSPECIFIED = 0; // 禁止使用，需显式指定模式
-  LABEL_MATCH_TYPE_EXISTS = 1; // 仅检查 Key 是否存在（忽略 Value）
-  LABEL_MATCH_TYPE_EXACT = 2; // 精确匹配 Key 和 Value
-}
-
 // 获取镜像列表请求
 message ListImagesRequest {
   aipilot.v2.common.Header header = 1 [(validate.rules).message = {required: true}]; // HTTP 请求头，提供调用者身份与访问范围
@@ -363,11 +340,30 @@ message ListImagesRequest {
       }
     }
   }]; // 按镜像状态筛选：支持多选，可选值包括导入中（importing）/保存中（saving）/构建中（building）/可用（active）/删除中（deleting）/已删除（deleted）/失败（failed）
-  repeated LabelFilter labels = 16 [(validate.rules).repeated = {
+  // 只检查标签 key 是否存在（等价于 match = EXISTS），所有 key 以 AND 关系匹配
+  repeated string label_keys = 16 [(validate.rules).repeated = {
     items: {
-      message: {required: true}
+      string: {
+        min_len: 1
+        max_len: 128
+      }
     }
-  }]; // 按标签键值组合筛选镜像
+  }];
+
+  // 精确匹配 key->value（等价于 match = EXACT），与 label_keys 同样按 AND 组合
+  map<string, string> label_exact = 17 [(validate.rules).map = {
+    keys: {
+      string: {
+        min_len: 1
+        max_len: 128
+      }
+    }
+    values: {
+      string: {
+        max_len: 128
+      }
+    }
+  }];
 
   // 接口查询模式
   // 用户模式下，列出镜像的范围如下，在此范围下执行上面的过滤条件：
@@ -383,7 +379,7 @@ message ListImagesRequest {
   // - 如果Header中指定了ProjectID，且用户为该项目的管理员，则列出该项目下的所有镜像
   // - 如果Header中未指定ProjectID，指定了OrganizationID，且用户为该组织的管理员，则列出该组织下的所有组织共享镜像
   // - 如果Header中未指定ProjectID和OrganizationID，且用户为平台管理员，则列出所有的平台共享镜像
-  string mode = 17 [(validate.rules).string = {
+  string mode = 18 [(validate.rules).string = {
     in: [
       "user",
       "console",
@@ -391,7 +387,7 @@ message ListImagesRequest {
     ]
     ignore_empty: true
   }]; // 接口查询模式：user 用户视角（项目中）、console 个人工作台视角、admin 管理员工作台视角，默认 user
-  repeated string owner_type = 18 [(validate.rules).repeated = {
+  repeated string owner_type = 19 [(validate.rules).repeated = {
     items: {
       string: {
         in: [
@@ -404,7 +400,7 @@ message ListImagesRequest {
     }
   }]; // 按镜像拥有者类型筛选：支持多选（user/project/organization/platform）
   // 排序字段和排序方向已复用 paging.sort 和 paging.order，不再单独定义
-  bool statistics = 19; // 是否同时返回镜像统计信息
+  bool statistics = 20; // 是否同时返回镜像统计信息
 }
 
 // 列出镜像响应

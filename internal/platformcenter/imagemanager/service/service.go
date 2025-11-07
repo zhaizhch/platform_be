@@ -2874,7 +2874,8 @@ func buildImageFilterFromRequest(req *proto.ListImagesRequest) *repositories.Ima
 	if statuses := toModelStatuses(req.Status); len(statuses) > 0 {
 		filter.Statuses = statuses
 	}
-	filter.Labels = toLabelFilters(req.Labels)
+	filter.LabelKeys = toLabelKeys(req.LabelKeys)
+	filter.LabelExact = toLabelExact(req.LabelExact)
 	if ownerTypes := toModelOwnerTypes(req.OwnerType); len(ownerTypes) > 0 {
 		filter.OwnerTypes = ownerTypes
 	}
@@ -2981,35 +2982,62 @@ func toModelStatuses(statusStrings []string) []models.Status {
 	return result
 }
 
-// toLabelFilters 将请求标签转换为仓储层的标签过滤器
+// toLabelKeys 过滤并返回有效的标签键集合
 //
 // 参数:
-// - labels: 请求中的标签过滤条件
+// - keys: 请求中的标签键列表
 //
 // 返回值:
-// - []repositories.LabelFilter: 转换后的标签过滤器切片，输入为空时返回 nil
+// - []string: 清洗后的标签键切片，输入为空或无有效键时返回 nil
 //
 // 处理流程:
 // 1. 判空直接返回
-// 2. 遍历标签并根据匹配类型选择 Exists/Exact
-// 3. 构建过滤器切片并返回
-func toLabelFilters(labels []*proto.LabelFilter) []repositories.LabelFilter {
-	if len(labels) == 0 {
+// 2. 遍历输入并跳过空字符串
+// 3. 返回过滤后的结果
+func toLabelKeys(keys []string) []string {
+	if len(keys) == 0 {
 		return nil
 	}
-	result := make([]repositories.LabelFilter, 0, len(labels))
-	for _, lf := range labels {
-		match := repositories.Exists
-		if lf.GetMatch() == proto.LabelMatchType_LABEL_MATCH_TYPE_EXACT {
-			match = repositories.Exact
+	cleaned := make([]string, 0, len(keys))
+	for _, key := range keys {
+		if key == "" {
+			continue
 		}
-		result = append(result, repositories.LabelFilter{
-			Key:   lf.GetKey(),
-			Value: lf.GetValue(),
-			Match: match,
-		})
+		cleaned = append(cleaned, key)
 	}
-	return result
+	if len(cleaned) == 0 {
+		return nil
+	}
+	return cleaned
+}
+
+// toLabelExact 过滤并返回有效的标签精确匹配条件
+//
+// 参数:
+// - exact: 请求中的标签精确匹配键值对
+//
+// 返回值:
+// - map[string]string: 清洗后的键值映射，输入为空或无有效键时返回 nil
+//
+// 处理流程:
+// 1. 判空直接返回
+// 2. 遍历输入并跳过空键
+// 3. 返回过滤后的映射
+func toLabelExact(exact map[string]string) map[string]string {
+	if len(exact) == 0 {
+		return nil
+	}
+	cleaned := make(map[string]string, len(exact))
+	for key, value := range exact {
+		if key == "" {
+			continue
+		}
+		cleaned[key] = value
+	}
+	if len(cleaned) == 0 {
+		return nil
+	}
+	return cleaned
 }
 
 // toModelOwnerTypes 将拥有者类型字符串转换为模型枚举切片

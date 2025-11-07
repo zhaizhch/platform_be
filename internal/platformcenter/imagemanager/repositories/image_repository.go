@@ -51,7 +51,8 @@ type ImageFilter struct {
 	OwnerTypes       []types.OwnerType   // 所有者类型（多值）
 	OwnerIDs         []string            // 所有者 ID（多值）
 	ProjectIDs       []types.UUID        // 项目 ID（多值）
-	Labels           []LabelFilter       // 标签过滤条件
+	LabelKeys        []string            // 仅检查标签键是否存在
+	LabelExact       map[string]string   // 精确匹配标签 key/value
 	OwnerType        types.OwnerType     // 所有者类型
 	OwnerID          string              // 所有者 ID
 	ProjectID        types.UUID          // 项目 ID
@@ -94,23 +95,6 @@ const (
 	SortOrderAsc SortOrder = types.SortOrderAsc
 	// SortOrderDesc 降序
 	SortOrderDesc SortOrder = types.SortOrderDesc
-)
-
-// LabelFilter 表示基于标签的过滤器，支持 key/value 的匹配
-type LabelFilter struct {
-	Key   string         // 标签键，必填
-	Value string         // 标签值（在 Exact 模式下生效）
-	Match LabelMatchType // 匹配类型：Exists/Exact
-}
-
-// LabelMatchType 标签匹配模式枚举
-type LabelMatchType int
-
-const (
-	// Exists 仅检查 Key 是否存在
-	Exists LabelMatchType = iota + 1
-	// Exact 精确匹配 Key 和 Value
-	Exact
 )
 
 // imageRepository 是 ImageRepository 的 gorm 实现
@@ -616,7 +600,7 @@ func (r *imageRepository) applyAdminScope(
 }
 
 // applyLabelFilters 应用标签过滤条件
-// 将标签匹配要求转换为 EXISTS 子查询
+// 将标签存在性和精确匹配转换为 EXISTS 子查询（均为 AND 关系）
 //
 // 参数:
 // - db: 当前构建中的 gorm 查询
@@ -626,28 +610,34 @@ func (r *imageRepository) applyAdminScope(
 // - *gorm.DB: 增加过滤条件后的查询对象
 //
 // 处理流程:
-// 1. 遍历标签过滤条件
-// 2. 按匹配模式拼接子查询
+// 1. 为每个 label key 添加 EXISTS 子查询
+// 2. 为每个精确匹配的 key/value 添加 EXISTS 子查询
 func (r *imageRepository) applyLabelFilters(
 	db *gorm.DB,
 	filter *ImageFilter,
 ) *gorm.DB {
-	for _, lf := range filter.Labels {
-		switch lf.Match {
-		case Exists:
-			db = db.Where(
-				"EXISTS (SELECT 1 FROM image_labels WHERE image_labels.image_id = images.id AND "+
-					"image_labels.key = ?)",
-				lf.Key,
-			)
-		case Exact:
-			db = db.Where(
-				"EXISTS (SELECT 1 FROM image_labels WHERE image_labels.image_id = images.id AND "+
-					"image_labels.key = ? AND image_labels.value = ?)",
-				lf.Key, lf.Value,
-			)
+	for _, key := range filter.LabelKeys {
+		if key == "" {
+			continue
 		}
+		db = db.Where(
+			"EXISTS (SELECT 1 FROM image_labels WHERE image_labels.image_id = images.id AND "+
+				"image_labels.key = ?)",
+			key,
+		)
 	}
+
+	for key, value := range filter.LabelExact {
+		if key == "" {
+			continue
+		}
+		db = db.Where(
+			"EXISTS (SELECT 1 FROM image_labels WHERE image_labels.image_id = images.id AND "+
+				"image_labels.key = ? AND image_labels.value = ?)",
+			key, value,
+		)
+	}
+
 	return db
 }
 
