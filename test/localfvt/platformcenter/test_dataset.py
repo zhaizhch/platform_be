@@ -636,6 +636,17 @@ class TestDatasetManager:
         print(f"列出数据集成功，总共 {list_res_body.paging.total} 个数据集")
         print(f"列出数据集成功: {list_res_body}")
 
+        headers["In-Management-Mode"] = True
+        list_status, _, list_res_body = client.get("/api/v2/datasets?list_type=2&tab_type=2", 
+                                                 headers=headers)
+        
+        # 验证列出成功
+        assert list_status == 200
+        assert int(list_res_body.paging.total) >= len(created_datasets)
+        assert len(list_res_body.dataset_items) > 0
+        print(f"管理模式列出数据集成功，总共 {list_res_body.paging.total} 个数据集")
+        print(f"管理模式列出数据集成功: {list_res_body}")
+
         # 测试统计数据集
         count_headers = {
             **auth_headers,

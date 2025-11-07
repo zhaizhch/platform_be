@@ -626,7 +626,7 @@ func (dm *datasetManager) ListDatasets(
 
 	// 管理员模式列表
 	if mgmtMode {
-		return dm.listDatasetsInManagementMode(ctx, paging, filter)
+		return dm.listDatasetsInManagementMode(ctx, header, paging, filter)
 	}
 
 	// Check if we're in Workbench mode
@@ -703,7 +703,7 @@ func convertDatasetToDatasetListItem(dataset *api.Dataset) DatasetListItem {
 		UpdatedAt:        dataset.UpdatedAt.Format(time.RFC3339),
 		AvailableAt:      getTimeString(dataset.AvailableAt),
 		Available:        dataset.AvailableAt != nil,
-		Ownership:        types.OwnerTypeStringMap[dataset.OwnerType],
+		Ownership:        int32(dataset.OwnerType),
 		SourceName:       dataset.SourceName,
 		Description:      util.DerefString(dataset.Description),
 		Tags:             tags,
@@ -1588,6 +1588,7 @@ func isIDInVisibleList(targetID types.UUID, visibleIDs []types.UUID) bool {
 // listDatasetsInManagementMode lists datasets in management mode
 func (dm *datasetManager) listDatasetsInManagementMode(
 	ctx context.Context,
+	header *pbcommon.Header,
 	paging types.Paging,
 	filter *api.DatasetFilter,
 ) (*[]DatasetListItem, int64, error) {
@@ -1595,11 +1596,11 @@ func (dm *datasetManager) listDatasetsInManagementMode(
 	log.Debugf("listDatasetsInManagementMode called with filter: %+v", filter)
 
 	// 根据项目还是组织管理员，获取用户有权限访问的相关组织/项目
-	if err := dm.handleProjectScopeFilter(ctx, filter); err != nil {
+	if err := dm.handleProjectScopeFilter(ctx, header, filter); err != nil {
 		return nil, 0, err
 	}
 
-	if err := dm.handleOrganizationScopeFilter(ctx, filter); err != nil {
+	if err := dm.handleOrganizationScopeFilter(ctx, header, filter); err != nil {
 		return nil, 0, err
 	}
 
@@ -1624,16 +1625,20 @@ func (dm *datasetManager) listDatasetsInManagementMode(
 }
 
 // handleProjectScopeFilter handles filtering for project scope in management mode
-func (dm *datasetManager) handleProjectScopeFilter(ctx context.Context, filter *api.DatasetFilter) error {
+func (dm *datasetManager) handleProjectScopeFilter(
+	ctx context.Context,
+	header *pbcommon.Header,
+	filter *api.DatasetFilter,
+) error {
 	if filter.ScopeType != types.OwnerTypeProject {
 		return nil
 	}
 
-	// 获取用户有权限访问的相关组织/项目
+	// 获取用户有权限访问的相关项目
 	visibleProjects, err := auth.GetUserVisibleProjects(
 		ctx,
 		dm.db,
-		filter.OwnerID,
+		header.GetUser().GetId(),
 		platformapi.PermissionViewProjectMeta,
 		true,
 	)
@@ -1656,13 +1661,17 @@ func (dm *datasetManager) handleProjectScopeFilter(ctx context.Context, filter *
 }
 
 // handleOrganizationScopeFilter handles filtering for organization scope in management mode
-func (dm *datasetManager) handleOrganizationScopeFilter(ctx context.Context, filter *api.DatasetFilter) error {
+func (dm *datasetManager) handleOrganizationScopeFilter(
+	ctx context.Context,
+	header *pbcommon.Header,
+	filter *api.DatasetFilter,
+) error {
 	if filter.ScopeType != types.OwnerTypeOrganization {
 		return nil
 	}
 
-	// 获取用户有权限访问的相关组织/项目
-	visibleOrgs, err := auth.GetUserVisibleOrganizations(ctx, dm.db, filter.OwnerID, true)
+	// 获取用户有权限访问的相关组织
+	visibleOrgs, err := auth.GetUserVisibleOrganizations(ctx, dm.db, header.GetUser().GetId(), true)
 	if err != nil {
 		return NewErrInternal(fmt.Errorf("failed to get visible orgs and projects for user: %w", err))
 	}
@@ -2013,7 +2022,7 @@ func (dm *datasetManager) ListBriefDatasetsWithVersions(
 			Category:       string(dataset.Category),
 			Format:         string(dataset.Format),
 			Purpose:        string(dataset.Purpose),
-			ScopeType:      types.OwnerTypeStringMap[dataset.OwnerType],
+			ScopeType:      int32(dataset.OwnerType),
 			VersionItems:   versionItems,
 		}
 	}

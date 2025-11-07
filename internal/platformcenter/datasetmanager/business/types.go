@@ -58,7 +58,7 @@ type DatasetListItem struct {
 	OrganizationName string            `json:"organization_name"`
 	ProjectID        types.UUID        `json:"project_id"`
 	ProjectName      string            `json:"project_name"`
-	Ownership        string            `json:"ownership"`
+	Ownership        int32             `json:"ownership"`
 	Category         string            `json:"category"`
 	Format           string            `json:"format"`
 	Purpose          string            `json:"purpose"`
@@ -260,7 +260,7 @@ type BriefDatasetListItem struct {
 	Category       string                        `json:"category"`
 	Format         string                        `json:"format"`
 	Purpose        string                        `json:"purpose"`
-	ScopeType      string                        `json:"scope_type"`
+	ScopeType      int32                         `json:"scope_type"`
 	VersionItems   []BriefDatasetVersionListItem `json:"version_items"`
 }
 

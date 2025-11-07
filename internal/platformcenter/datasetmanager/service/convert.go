@@ -64,6 +64,15 @@ func convertPreprocessJobToProto(jobWithNames *business.PreprocessJobWithNames) 
 		return nil, err
 	}
 
+	// 从计算配额中提取priority字段
+	priority, err := extractPriorityFromQuota(job.ComputingQuotaItem)
+	if err != nil {
+		return nil, err
+	}
+
+	// 设置priority字段到listItem
+	listItem.Priority = priority
+
 	result := &pb.PreprocessJob{
 		PreprocessJobListItem: listItem,
 		QueueId:               job.QueueID.String(), // 使用新的 QueueID 字段
@@ -97,6 +106,15 @@ func convertQuotaToProto(computingQuotaItem datatypes.JSON) (*pbcommon.Computing
 	}
 
 	return quotaItem, nil
+}
+
+// extractPriorityFromQuota 从计算配额中提取priority字段
+func extractPriorityFromQuota(computingQuotaItem datatypes.JSON) (string, error) {
+	quotaItem, err := convertQuotaToProto(computingQuotaItem)
+	if err != nil {
+		return "", err
+	}
+	return quotaItem.GetPriority(), nil
 }
 
 // convertCreateRequest converts CreateDatasetRequest to business models
@@ -297,7 +315,7 @@ func convertDatasetResultToProto(result *business.DatasetDetailResult, includeVe
 			ProjectId:      result.Dataset.ProjectID.String(),
 			CreatedAt:      result.Dataset.CreatedAt.Format(time.RFC3339),
 			UpdatedAt:      result.Dataset.UpdatedAt.Format(time.RFC3339),
-			Ownership:      convertOwnerTypeToProto(result.Dataset.OwnerType),
+			Ownership:      pbcommon.Ownership(result.Dataset.OwnerType),
 			SourceName:     result.Dataset.SourceName,
 		},
 	}
@@ -498,57 +516,45 @@ func convertAddVersionRequest(request *pb.AddVersionRequest) *api.DatasetVersion
 func (s *DatasetManagerService) convertPreprocessJobListItemToProto(
 	item *business.PreprocessJobListItem,
 ) *pb.PreprocessJobListItem {
+	// 从计算配额中提取priority字段
+	priority, _ := extractPriorityFromQuota(item.PreprocessJob.ComputingQuotaItem)
+
 	return &pb.PreprocessJobListItem{
-		PreprocessId:       item.ID.String(),
-		Name:               item.Name,
-		CreatedAt:          item.CreatedAt.Format(time.RFC3339),
-		CreatorId:          item.CreatorID,
-		OrganizationId:     item.OrganizationID.String(),
+		PreprocessId:       item.PreprocessJob.ID.String(),
+		Name:               item.PreprocessJob.Name,
+		CreatedAt:          item.PreprocessJob.CreatedAt.Format(time.RFC3339),
+		CreatorId:          item.PreprocessJob.CreatorID,
+		OrganizationId:     item.PreprocessJob.OrganizationID.String(),
 		OrganizationName:   item.OrganizationName,
-		ProjectId:          item.ProjectID.String(),
+		ProjectId:          item.PreprocessJob.ProjectID.String(),
 		ProjectName:        item.ProjectName,
-		DatasetId:          item.DatasetID.String(),
+		DatasetId:          item.PreprocessJob.DatasetID.String(),
 		DatasetName:        item.DatasetName,
-		VersionId:          item.VersionID.String(),
+		VersionId:          item.PreprocessJob.VersionID.String(),
 		VersionName:        item.VersionName,
-		TargetVersionId:    item.TargetVersionID.String(),
+		TargetVersionId:    item.PreprocessJob.TargetVersionID.String(),
 		TargetVersionName:  item.TargetVersionName,
-		Status:             types.StatusToString(item.Status),
-		EstimatedSizeBytes: item.InputSizeBytes,
+		Status:             types.StatusToString(item.PreprocessJob.Status),
+		EstimatedSizeBytes: item.PreprocessJob.InputSizeBytes,
 		ActualSizeBytes: func() int64 {
-			if item.TotalSizeBytes != nil {
-				return *item.TotalSizeBytes
+			if item.PreprocessJob.TotalSizeBytes != nil {
+				return *item.PreprocessJob.TotalSizeBytes
 			}
 			return 0
 		}(),
 		StartedAt: func() string {
-			if item.StartedAt != nil {
-				return item.StartedAt.Format(time.RFC3339)
+			if item.PreprocessJob.StartedAt != nil {
+				return item.PreprocessJob.StartedAt.Format(time.RFC3339)
 			}
 			return ""
 		}(),
 		CompletedAt: func() string {
-			if item.CompletedAt != nil {
-				return item.CompletedAt.Format(time.RFC3339)
+			if item.PreprocessJob.CompletedAt != nil {
+				return item.PreprocessJob.CompletedAt.Format(time.RFC3339)
 			}
 			return ""
 		}(),
-	}
-}
-
-// convertOwnerTypeToProto converts types.OwnerType to pbcommon.Ownership
-func convertOwnerTypeToProto(ownerType types.OwnerType) pbcommon.Ownership {
-	switch ownerType {
-	case types.OwnerTypeUser:
-		return pbcommon.Ownership_PERSONAL
-	case types.OwnerTypeProject:
-		return pbcommon.Ownership_PROJECT
-	case types.OwnerTypeOrganization:
-		return pbcommon.Ownership_ORGANIZATION
-	case types.OwnerTypePlatform:
-		return pbcommon.Ownership_PLATFORM
-	default:
-		return pbcommon.Ownership_OWNERSHIP_UNSPECIFIED
+		Priority: priority, // 添加priority字段
 	}
 }
 

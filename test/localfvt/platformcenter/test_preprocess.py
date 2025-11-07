@@ -153,6 +153,14 @@ class TestPreprocessManager:
         assert len(res_body.jobs) >= 1
         assert int(res_body.paging.total) >= 1
 
+        # 获取预处理任务列表，添加priority的过滤
+        status, _, res_body = client.get("/api/v2/datasets/preprocessing?priority=low", 
+                                       headers=headers)
+        print("获取预处理任务列表结果: {}".format(res_body))
+        assert status == 200
+        # 修改判断，应该是res_body没有jobs这个字段
+        assert not hasattr(res_body, 'jobs'), "res_body should not have jobs field"
+
         # 统计预处理任务
         status, _, res_body = client.get("/api/v2/datasets/preprocessing/statistic", 
                                        headers=headers)

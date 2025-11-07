@@ -2,6 +2,7 @@ package repo
 
 import (
 	"context"
+	"strings"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
@@ -77,6 +78,17 @@ func (r *PreprocessJobRepository) List(
 
 	if len(params.Statuses) > 0 {
 		query = query.Where("status IN ?", params.Statuses)
+	}
+
+	if len(params.Priorities) > 0 {
+		// 构建JSON查询条件来过滤priority字段
+		priorityConditions := make([]string, len(params.Priorities))
+		args := make([]interface{}, len(params.Priorities))
+		for i, priority := range params.Priorities {
+			priorityConditions[i] = "computing_quota_item->>'priority' = ?"
+			args[i] = priority
+		}
+		query = query.Where("("+strings.Join(priorityConditions, " OR ")+")", args...)
 	}
 
 	query = query.Order(params.Paging.Sort + " " + params.Paging.Order)

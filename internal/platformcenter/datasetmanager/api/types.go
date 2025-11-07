@@ -117,8 +117,9 @@ type PreprocessJobQueryParams struct {
 	OrganizationID types.UUID    // 任务所属组织
 	ProjectIDs     []types.UUID  // 任务所属项目
 	CreatorID      int64         // 创建者ID
-	Name           string        `json:"name"`     // 任务名称过滤
-	Statuses       []types.State `json:"statuses"` // 状态过滤
+	Name           string        `json:"name"`       // 任务名称过滤
+	Statuses       []types.State `json:"statuses"`   // 状态过滤
+	Priorities     []string      `json:"priorities"` // 优先级过滤
 }
 
 // PreprocessCountParams parameters for count preprocess jobs

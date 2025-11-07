@@ -3,27 +3,27 @@ INSERT INTO dataset (id, owner_type, name, creator_id, cluster_id, organization_
 -- 1. 私有数据
 ('acf9b0c1-1236-30f9-4aed-0ccd35e97216', 1, 'test-llm-alpaca-training-1', 5, NULL, 'a1b2c3d4-e5f6-4890-abcd-ef1234567890', 'b2c3d4e5-f6a7-4891-bcde-f23456789012', 5, '测试LLM数据集，ALPACA格式，用于训练', 'LLM_FT', 'ALPACA_FT', 'TRAINING', '{"tag1": "value1", "tag2": "value2"}', 'test-source-1', '2023-01-01 13:00:00'),
 ('ef5731d8-0f57-21e1-472a-bbc66031c8fa', 1, 'test-llm-sharegpt-inference-1', 9, NULL, 'f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6', '1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7', 9, '测试LLM数据集，SHAREGPT格式，用于推理', 'LLM_FT', 'SHAREGPT_FT', 'BATCH_INFER', '{"tag3": "value3"}', 'test-source-2', '2023-01-02 12:00:00'),
-('8a02ddcf-1741-3fa4-e729-8c771430c6eb', 1,  'test-others-training-1', 6, NULL, 'a1b2c3d4-e5f6-4890-abcd-ef1234567890', 'f6a7b8c9-d0e1-4f23-abcd-ef1234567890', 6, '测试OTHERS数据集，用于训练', 'OTHERS', 'OTHERS', 'TRAINING
+('8a02ddcf-1741-3fa4-e729-8c771430c6eb', 1,  'test-others-training-1', 6, NULL, 'a1b2c3d4-e5f6-4890-abcd-ef1234567890', 'f6a7b8c9-d0e1-4f23-abcd-ef1234567890', 6, '测试OTHERS数据集，用于训练', 'CAT_OTHERS', 'FMT_OTHERS', 'TRAINING
 ', '{}', 'test-source-3', '2023-01-03 12:00:00'),
 ('2eab4d84-7cfd-b474-4334-80e3447e7f4f', 1, 'test-llm-openai-training-2', 10, NULL, 'f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6', 'a1b2c3d4-e5f6-4789-b0c1-d2e3f4a5b6c7', 10, '测试LLM数据集，OPENAI格式，cluster_id为空', 'LLM_FT', 'OPENAI_FT', 'TRAINING', '{"env": "test"}', 'test-source-4', '2023-01-04 12:00:00'),
 
 -- 2. 项目共享
 ('73fc50bc-49c7-742d-a1b1-f280f7e75fee', 2, 'test-llm-alpaca-training-2', 8, NULL, 'a1b2c3d4-e5f6-4890-abcd-ef1234567890', 'b2c3d4e5-f6a7-4891-bcde-f23456789012', NULL, '测试LLM数据集，project_id为空', 'LLM_FT', 'ALPACA_FT', 'TRAINING', '{"version": "1.0"}', 'test-source-6', '2023-01-05 13:00:00'),
 ('114b1e0c-9fa4-6d6f-5c16-8139e7d09a92', 2, 'project-shared-llm-sharegpt', 5, NULL, 'a1b2c3d4-e5f6-4890-abcd-ef1234567890', 'b2c3d4e5-f6a7-4891-bcde-f23456789012', NULL, '项目A共享LLM数据集，SHAREGPT格式', 'LLM_FT', 'SHAREGPT_FT', 'TRAINING_JOB', '{"shared": "project", "org": "org1", "project": "projectA"}', 'project-source-1', '2023-01-06 13:00:00'),
-('6985e2f4-4d89-6360-9796-f1590206857e', 2, 'project-shared-others', 7, NULL, 'f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6', '1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7', NULL, '项目A共享OTHERS数据集', 'OTHERS', 'OTHERS', 'INFERENCE_SERVICE', '{"shared": "project", "org": "org2", "project": "projectA"}', 'project-source-2', '2023-01-07 13:00:00'),
+('6985e2f4-4d89-6360-9796-f1590206857e', 2, 'project-shared-others', 7, NULL, 'f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6', '1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7', NULL, '项目A共享OTHERS数据集', 'CAT_OTHERS', 'FMT_OTHERS', 'INFERENCE_SERVICE', '{"shared": "project", "org": "org2", "project": "projectA"}', 'project-source-2', '2023-01-07 13:00:00'),
 ('ade75bfe-9da1-fa68-7961-bf056bd223cc', 2, 'project-shared-llm-openai', 6, NULL, 'a1b2c3d4-e5f6-4890-abcd-ef1234567890', 'f6a7b8c9-d0e1-4f23-abcd-ef1234567890', NULL, '项目B共享LLM数据集，OPENAI格式', 'LLM_FT', 'OPENAI_FT', 'TRAINING_JOB', '{"shared": "project", "org": "org1", "project": "projectB"}', 'project-source-3', '2023-01-08 13:00:00'),
 
 -- 3. 组织共享
-('299a6d57-d79a-5a0e-45a5-db0bf469b1e9', 3, 'test-others-inference-2', 7, NULL, 'a1b2c3d4-e5f6-4890-abcd-ef1234567890', NULL, NULL, '测试OTHERS数据集，organization_id为空', 'OTHERS', 'OTHERS', 'BATCH_INFER', '{}', 'test-source-5', '2023-01-09 13:00:00'),
+('299a6d57-d79a-5a0e-45a5-db0bf469b1e9', 3, 'test-others-inference-2', 7, NULL, 'a1b2c3d4-e5f6-4890-abcd-ef1234567890', NULL, NULL, '测试OTHERS数据集，organization_id为空', 'CAT_OTHERS', 'FMT_OTHERS', 'BATCH_INFER', '{}', 'test-source-5', '2023-01-09 13:00:00'),
 ('885c2605-b41e-75df-b3d4-e1209b75ab7c', 3, 'org-shared-llm-openai', 3, NULL, 'f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6', NULL, NULL, '组织1共享LLM数据集，OPENAI格式', 'LLM_FT', 'OPENAI_FT', 'TRAINING_JOB', '{"shared": "organization", "org": "org1"}', 'org-source-1', '2023-01-10 13:00:00'),
-('b2c3d4e5-f6a7-4891-bcde-f23456789013', 3, 'org-shared-others-training', 4, NULL, 'f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6', NULL, NULL, '组织2共享OTHERS数据集，用于训练', 'OTHERS', 'OTHERS', 'TRAINING_JOB', '{"shared": "organization", "org": "org2"}', 'org-source-2', '2023-01-11 13:00:00'),
+('b2c3d4e5-f6a7-4891-bcde-f23456789013', 3, 'org-shared-others-training', 4, NULL, 'f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6', NULL, NULL, '组织2共享OTHERS数据集，用于训练', 'CAT_OTHERS', 'FMT_OTHERS', 'TRAINING_JOB', '{"shared": "organization", "org": "org2"}', 'org-source-2', '2023-01-11 13:00:00'),
 ('c3d4e5f6-a7b8-4901-cdef-345678901235', 3, 'org-shared-llm-alpaca', 3, NULL, 'a1b2c3d4-e5f6-4890-abcd-ef1234567890', NULL, NULL, '组织1共享LLM数据集，ALPACA格式', 'LLM_FT', 'ALPACA_FT', 'INFERENCE_SERVICE', '{"shared": "organization", "org": "org1"}', 'org-source-3', '2023-01-12 13:00:00'),
 
 -- 4. 平台共享
 ('d4e5f6a7-b8c9-4012-d3e4-f5a6b7c8d9e1', 4, 'test-llm-sharegpt-training-3', 3, NULL, NULL, NULL, NULL, '测试LLM数据集，所有关联ID为空', 'LLM_FT', 'SHAREGPT_FT', 'TRAINING', '{}', 'test-source-7', '2023-01-13 13:00:00'),
 ('e5f6a7b8-c9d0-4123-e4f5-a6b7c8d9e0f2', 4, 'platform-shared-llm-alpaca', 1, NULL, NULL, NULL, NULL, '平台共享LLM数据集，ALPACA格式', 'LLM_FT', 'ALPACA_FT', 'TRAINING_JOB', '{"shared": "platform", "type": "llm"}', 'platform-source-1', '2023-01-14 13:00:00'),
 ('f6a7b8c9-d0e1-4234-f5a6-b7c8d9e0f1a3', 4, 'platform-shared-llm-sharegpt', 1, NULL, NULL, NULL, NULL, '平台共享LLM数据集，SHAREGPT格式', 'LLM_FT', 'SHAREGPT_FT', 'INFERENCE_SERVICE', '{"shared": "platform", "type": "llm"}', 'platform-source-2', '2023-01-15 13:00:00'),
-('a7b8c9d0-e1f2-4345-a6b7-c8d9e0f1a2b4', 4, 'platform-shared-others', 1, NULL, NULL, NULL, NULL, '平台共享OTHERS数据集', 'OTHERS', 'OTHERS', 'TRAINING_JOB', '{"shared": "platform", "type": "others"}', 'platform-source-3', '2023-01-16 13:00:00');
+('a7b8c9d0-e1f2-4345-a6b7-c8d9e0f1a2b4', 4, 'platform-shared-others', 1, NULL, NULL, NULL, NULL, '平台共享OTHERS数据集', 'CAT_OTHERS', 'FMT_OTHERS', 'TRAINING_JOB', '{"shared": "platform", "type": "others"}', 'platform-source-3', '2023-01-16 13:00:00');
 
 -- 数据集版本数据
 
