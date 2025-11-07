@@ -240,7 +240,13 @@ func (s *ServingTaskStater) addStoppedRule(
 	rule := &statemachine.Rule[commonpb.JobState, string]{
 		Event: commonpb.JobState_STOPPED,
 		Originals: []string{
-			"stopping:3", // stopping + in_progress
+			"deploying:1", // deploying + sending
+			"deploying:2", // deploying + pending
+			"deploying:3", // deploying + in_progress
+			"deployed",    // deployed (no ongoing status)
+			"scaling:2",   // scaling + pending
+			"scaling:3",   // scaling + in_progress
+			"stopping:3",  // stopping + in_progress
 		},
 		Exits: []string{
 			"stopping:3", // stopping + in_progress (保持不变)
