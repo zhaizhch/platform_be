@@ -143,6 +143,15 @@ quick: ## Quick build without lint, ut and localfvt (for development)
 	@cp ./configs/platform/auth/key.sample ${OUTDIR}/platform/secrets/encryption.key
 	tar -cf ${OUTDIR}/bins.tar -C ${OUTDIR}/platform .
 
+##@ Development serve
+serve: pack_bins fvt-deps ## Start selected services and dependencies for local development
+	@echo -e "${INFO}starting development services...${EINFO}"
+	@if [ ! -x $(PYTHON_BIN) ]; then \
+		echo -e "${INFO}python venv not found at $(PYTHON_VENV_DIR). Run 'make fvt-deps' first.${EINFO}"; \
+		exit 1; \
+	fi
+	@$(PYTHON_BIN) ./script/serve $(SERVICES)
+
 build: ## Build with optional tests (use test=true to enable tests)
 	@if [ "$(test)" = "true" ]; then \
 		echo -e "${INFO}building with tests...${EINFO}"; \
