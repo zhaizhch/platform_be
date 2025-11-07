@@ -89,7 +89,7 @@ var actionToPermissionMap = map[string]ModePermissions{
 	},
 	"ViewService": {
 		UserMode:       commonapi.PermissionViewSharedInferenceService,
-		ManagementMode: commonapi.PermissionViewSharedInferenceService,
+		ManagementMode: commonapi.PermissionModifySharedInferenceServiceMeta,
 	},
 	"ModifyService": {
 		UserMode:       0,
@@ -149,7 +149,7 @@ func CheckAuth(ctx context.Context, h *common.Header, db *gorm.DB, action string
 
 	// 如果提供了队列ID，则检查队列级别的权限
 	if queueID != nil && !queueID.IsEmpty() {
-		logger.Debugf("[AuthManager] verify permission on Queue %s", queueID)
+		logger.Debugf("[AuthManager] verify permission %s on Queue %s", permission, queueID)
 		permissions = append(permissions, authz.VerifyPermissionItem{
 			OrgUnit: apipm.OrgUnit{
 				Type: commonapi.Queue,
@@ -164,7 +164,7 @@ func CheckAuth(ctx context.Context, h *common.Header, db *gorm.DB, action string
 		// 如果提供了项目ID，则检查项目级别的权限
 		if context.GetProjectId() != "" {
 			projectID := types.MustParseUUID(context.GetProjectId())
-			logger.Debugf("[AuthManager] verify permission on Project %s", projectID)
+			logger.Debugf("[AuthManager] verify permission %s on Project %s", permission, projectID)
 			permissions = append(permissions, authz.VerifyPermissionItem{
 				OrgUnit: apipm.OrgUnit{
 					Type: commonapi.Project,

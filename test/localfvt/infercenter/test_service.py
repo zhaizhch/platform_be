@@ -271,7 +271,7 @@ class TestServiceManager:
         assert status == 200
         assert int(res_body.paging.total) == 2, "管理员查询推理服务列表失败"
 
-        # 管理员查看项目下可见(包含testdata里的项目B共享)
+        # 管理员查看项目下可见(包含testdata里的项目A共享)
         status, _, res_body = client.get("/api/v2/inferenceservices", headers=headers)
         assert status == 200
         assert int(res_body.paging.total) == 4, "管理员查询推理服务列表失败"
@@ -316,6 +316,12 @@ class TestServiceManager:
 
         status, _, res_body = client.delete(f"/api/v2/inferenceservices/{infer_id}", headers=headers)
         assert status == 200, f"删除推服务服失败，状态码: {status}, 响应: {res_body}"
+
+        # 管非理员查看项目下（项目B）
+        headers["In-Management-Mode"] = True
+        headers["Project-ID"] = "f6a7b8c9-d0e1-4f23-abcd-ef1234567890"
+        status, _, res_body = client.get("/api/v2/inferenceservices", headers=headers)
+        assert status == 403, "管理员查询非自己项目下的推理服务列表应该返回403"
 
     @pytest.mark.smoke
     def test_batch_delete_inference_service(self, ctx, platform_auth_headers, precreated_orgs_and_projects, serving_test_task_template):
