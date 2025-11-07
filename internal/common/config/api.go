@@ -57,12 +57,12 @@ type AuthConf struct {
 
 // ImageRegistryConfig 镜像仓库配置
 type ImageRegistryConfig struct {
-	ProxyURL     string `mapstructure:"proxy"        validate:"omitempty,url"`
-	Address      string `mapstructure:"address"      validate:"required"`
-	Project      string `mapstructure:"project"      validate:"required"`
-	StockProject string `mapstructure:"stockProject" validate:"required"`
-	Username     string `mapstructure:"username"     validate:"required"`
-	Password     string `mapstructure:"password"     validate:"required"`
+	ProxyURL     string `mapstructure:"proxy"         validate:"omitempty,url"`
+	Address      string `mapstructure:"address"       validate:"required"`
+	Project      string `mapstructure:"project"       validate:"required"`
+	StockProject string `mapstructure:"stock_project" validate:"required"`
+	Username     string `mapstructure:"username"      validate:"required"`
+	Password     string `mapstructure:"password"      validate:"required"`
 }
 
 // ImageQuotaConfig 镜像配额配置
