@@ -12,6 +12,7 @@ import (
 	datainternalapi "gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/internalapi"
 	imageapi "gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/api"
 	modelinternalapi "gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/internalapi"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/dbmodel"
 	"gitlab.bjuci.io/platform-be/internal/quotamanager/cache/node"
@@ -156,8 +157,10 @@ func (m *InternalQuotaManager) restoreImageUsedStorageQuota() error {
 		// user storage or public storage
 		// user storage id = projectID_userID
 		// public storage id = ownerID_public
+		var userID int64
+		var parsErr error
 		if img.OwnerType == types.OwnerTypeUser.String() {
-			userID, parsErr := strconv.ParseInt(img.OwnerID, 10, 64)
+			userID, parsErr = strconv.ParseInt(img.OwnerID, 10, 64)
 			if parsErr != nil {
 				zap.S().Panicf("unable to parse owner id %s: %v", img.OwnerID, parsErr)
 			}
@@ -167,7 +170,12 @@ func (m *InternalQuotaManager) restoreImageUsedStorageQuota() error {
 		}
 		usedStorageNode := m.storageQuotaCache.GetUsedRootNode().FindNodeByID(nodeID)
 		if usedStorageNode == nil {
-			zap.S().Panicf("used storage node %s not found", nodeID)
+			if m.IsUserOrProjectExist(types.MustParseUUIDContainEmptyStr(img.OrganizationID),
+				types.MustParseUUIDContainEmptyStr(img.ProjectID), userID) {
+				zap.S().Panicf("used storage node %s not found", nodeID)
+			}
+			zap.S().Warnf("used storage node %s not found, skip it", nodeID)
+			continue
 		}
 		if usedStorageNode.GetQuota().AssetStorageDetail[node.AssetTypeImage] == nil {
 			usedStorageNode.GetQuota().AssetStorageDetail[node.AssetTypeImage] = make(map[types.UUID]int64)
@@ -189,7 +197,12 @@ func (m *InternalQuotaManager) restoreDataUsedStorageQuota() error {
 		nodeID := getNodeID(data.OwnerType, data.ProjectID, data.OrganizationID, data.OwnerID)
 		usedStorageNode := m.storageQuotaCache.GetUsedRootNode().FindNodeByID(nodeID)
 		if usedStorageNode == nil {
-			zap.S().Panicf("used storage node %s not found", nodeID)
+			if m.IsUserOrProjectExist(types.MustParseUUIDContainEmptyStr(data.OrganizationID),
+				types.MustParseUUIDContainEmptyStr(data.ProjectID), data.OwnerID) {
+				zap.S().Panicf("used storage node %s not found", nodeID)
+			}
+			zap.S().Warnf("used storage node %s not found, skip it", nodeID)
+			continue
 		}
 		if usedStorageNode.GetQuota().AssetStorageDetail[node.AssetTypeData] == nil {
 			usedStorageNode.GetQuota().AssetStorageDetail[node.AssetTypeData] = make(map[types.UUID]int64)
@@ -227,7 +240,12 @@ func (m *InternalQuotaManager) restoreModelUsedStorageQuota() error {
 		nodeID := getNodeID(types.OwnerType(ownerType).String(), projectID, organizationID, userID)
 		usedStorageNode := m.storageQuotaCache.GetUsedRootNode().FindNodeByID(nodeID)
 		if usedStorageNode == nil {
-			zap.S().Panicf("used storage node %s not found", nodeID)
+			if m.IsUserOrProjectExist(types.MustParseUUIDContainEmptyStr(organizationID),
+				types.MustParseUUIDContainEmptyStr(projectID), userID) {
+				zap.S().Panicf("used storage node %s not found", nodeID)
+			}
+			zap.S().Warnf("used storage node %s not found, skip it", nodeID)
+			continue
 		}
 		if usedStorageNode.GetQuota().AssetStorageDetail[node.AssetTypeModel] == nil {
 			usedStorageNode.GetQuota().AssetStorageDetail[node.AssetTypeModel] = make(map[types.UUID]int64)
@@ -237,6 +255,53 @@ func (m *InternalQuotaManager) restoreModelUsedStorageQuota() error {
 		storagequotacache.SumUsedStorageQuota(usedStorageNode)
 	}
 	return nil
+}
+
+// IsUserOrProjectExist 检查用户是否存在且是项目成员，或者项目是否存在
+// 如果userID为0，则只检查项目是否存在
+func (m *InternalQuotaManager) IsUserOrProjectExist(organizationID, projectID types.UUID, userID int64) bool {
+	if organizationID.IsEmpty() && projectID.IsEmpty() {
+		return true
+	}
+	orgUnits := make([]*internalapi.OrgUnit, 0, 1)
+	var entityID types.UUID
+	if projectID.IsEmpty() {
+		entityID = organizationID
+		orgUnits = append(orgUnits, &internalapi.OrgUnit{
+			Type: commonapi.Organization,
+			ID:   organizationID,
+		})
+	} else {
+		entityID = projectID
+		orgUnits = append(orgUnits, &internalapi.OrgUnit{
+			Type: commonapi.Project,
+			ID:   projectID,
+		})
+	}
+	orgUnitMap, badIDs, err := internalapi.GetOrgUnitsWithIDs(m.db, orgUnits, false)
+	if err != nil || len(badIDs) > 0 {
+		zap.S().Errorf("get org units from pm failed: err=%v, badIDs=%v", err, badIDs)
+		return false
+	}
+	if _, ok := orgUnitMap[entityID.String()]; !ok {
+		zap.S().Warnf("project %s not found in pm", projectID.String())
+		return false
+	}
+	if orgUnitMap[entityID.String()].Status == commonapi.DELETING {
+		return false
+	}
+	if userID != 0 {
+		ok, err := internalapi.IsMemberOfOrgUnit(m.db, userID, *orgUnits[0])
+		if err != nil {
+			zap.S().Warnf("check user %d is member of project %s failed: %v", userID, entityID.String(), err)
+			return false
+		}
+		if !ok {
+			zap.S().Warnf("user %d is not member of project %s", userID, entityID.String())
+			return false
+		}
+	}
+	return true
 }
 
 func getNodeID(ownerType, projectID, organizationID string, ownerID int64) string {
