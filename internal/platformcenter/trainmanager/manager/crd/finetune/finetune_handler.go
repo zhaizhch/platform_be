@@ -8,9 +8,7 @@ import (
 	"maps"
 	"math"
 	"reflect"
-	"strconv"
 	"strings"
-	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/config"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
@@ -20,32 +18,12 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/trainutils"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/trainmanager"
 
-	v1 "github.com/kubeflow/training-operator/pkg/apis/kubeflow.org/v1"
+	"github.com/kubeflow/training-operator/pkg/apis/kubeflow.org/v1"
 	"go.uber.org/zap"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
-
-// buildMetadata builds metadata for PyTorchJob
-func buildMetadata(req *pb.CreateFinetunesTaskRequest,
-	metadata *metav1.ObjectMeta,
-	namespace string,
-	trainDetail *entity.TrainDetailEntity,
-) *metav1.ObjectMeta {
-	currentTime := time.Now().Format("20060102150405")
-
-	metadata.Name = fmt.Sprintf("ft-%s-%s", currentTime, trainDetail.TrainID)
-	metadata.Namespace = namespace
-	metadata.Labels["aipilot.bjuci.io/id"] = trainDetail.TrainID.String()
-	metadata.Labels["aipilot.bjuci.io/project"] = req.GetHeader().GetContext().GetProjectId()
-	metadata.Labels["aipilot.bjuci.io/user"] = strconv.FormatInt(req.GetHeader().GetUser().GetId(), 10)
-	metadata.Labels["aipilot.bjuci.io/train-mode"] = req.RuntimeConfig.Strategy
-	metadata.Labels["aipilot.bjuci.io/train-framework"] = v1.PyTorchJobKind
-	metadata.Labels["aipilot.bjuci.io/model"] = trainDetail.TrainResults.ModelRevisions[0].SourceName
-
-	return metadata
-}
 
 // buildModelAndDatasets mounts model and dataset volumes
 func buildModelAndDatasets(jobVolumes *[]corev1.Volume, jobVolumesMounts *[]corev1.VolumeMount,
@@ -540,7 +518,7 @@ func buildEnv(
 	// DL_WORK_DIR -- the path which contains the user code
 	jobContainer.Env = append(jobContainer.Env, corev1.EnvVar{
 		Name:  "DL_WORK_DIR",
-		Value: api.ModelResultWorkspacePath + trainDetail.TrainResults.ModelRevisions[0].SourceName,
+		Value: api.JobWorkSpacePath + req.GetHeader().GetUser().Username + "/" + trainDetail.TrainID.String() + "/",
 	})
 
 	// 添加运行时环境变量

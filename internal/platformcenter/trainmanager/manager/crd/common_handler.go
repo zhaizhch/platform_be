@@ -5,38 +5,16 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"strconv"
-	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/config"
 	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
-	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/trainmanager"
 
 	"go.uber.org/zap"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
-
-// BuildMetadata builds metadata for jobs
-func BuildMetadata(req *pb.CreateTrainingsTaskRequest,
-	metadata *metav1.ObjectMeta,
-	namespace string,
-	trainDetail *entity.TrainDetailEntity,
-) *metav1.ObjectMeta {
-	currentTime := time.Now().Format("20060102150405")
-
-	metadata.Name = fmt.Sprintf("train-%s-%s", currentTime, trainDetail.TrainID)
-	metadata.Namespace = namespace
-	metadata.Labels["aipilot.bjuci.io/id"] = trainDetail.TrainID.String()
-	metadata.Labels["aipilot.bjuci.io/project"] = req.GetHeader().GetContext().GetProjectId()
-	metadata.Labels["aipilot.bjuci.io/user"] = strconv.FormatInt(req.GetHeader().GetUser().GetId(), 10)
-	metadata.Labels["aipilot.bjuci.io/runtime-type"] = api.JobRuntimeType
-	metadata.Labels["aipilot.bjuci.io/runtime-name"] = ""
-
-	return metadata
-}
 
 // BuildModelVolumesAndMounts builds model volumes and mounts for multiple models
 func BuildModelVolumesAndMounts(trainDetail *entity.TrainDetailEntity) ([]corev1.Volume, []corev1.VolumeMount, error) {
@@ -114,6 +92,11 @@ func BuildModelResultVolumeAndMount(
 	if root == "" {
 		zap.S().Error("[Kubeflow Template] root is empty")
 		return nil, nil, fmt.Errorf("root is empty")
+	}
+
+	if len(trainDetail.TrainResults.ModelRevisions) == 0 {
+		zap.S().Infof("[Kubeflow Template] req.TrainResults.ModelRevisions is empty")
+		return nil, nil, nil
 	}
 
 	var modelStorageVolume corev1.Volume
@@ -256,6 +239,9 @@ func BuildMetricsVolumeAndMount(
 		return nil, nil, fmt.Errorf("req is nil")
 	}
 
+	if len(trainDetail.TrainResults.ModelRevisions) == 0 {
+		return nil, nil, nil
+	}
 	secretVolumes := corev1.Volume{
 		Name: api.SecretVolumeName,
 		VolumeSource: corev1.VolumeSource{
@@ -395,11 +381,21 @@ func BuildDLJobParamsWithBase64(
 ) (string, error) {
 	// 构建JSON结构
 	params := map[string]any{
-		"pretrain_model": map[string]string{
-			"id":   trainDetail.TrainResults.ModelRevisions[0].SourceName,
-			"path": api.ModelWorkspacePath + trainDetail.TrainResults.ModelRevisions[0].SourceName,
-		},
+		"pretrain_model": func() map[string]string {
+			// 检查ModelRevisions切片是否为空
+			if len(trainDetail.TrainResults.ModelRevisions) == 0 {
+				return map[string]string{}
+			}
+			return map[string]string{
+				"id":   trainDetail.TrainResults.ModelRevisions[0].SourceName,
+				"path": api.ModelWorkspacePath + trainDetail.TrainResults.ModelRevisions[0].SourceName,
+			}
+		}(),
 		"datasets": func() map[string]string {
+			// 检查DatasetVersionInfo切片是否为空
+			if len(trainDetail.TrainResults.DatasetVersionInfo) == 0 {
+				return map[string]string{}
+			}
 			datasets := make(map[string]string)
 			for _, dataset := range trainDetail.TrainResults.DatasetVersionInfo {
 				_, _, datasetSubPath, _ := util.ParsePVCUri(dataset.StoragePath)
@@ -422,4 +418,16 @@ func BuildDLJobParamsWithBase64(
 	base64Str := base64.StdEncoding.EncodeToString(jsonData)
 
 	return base64Str, nil
+}
+
+// AddDLWorkDirEnvVar adds DL_WORK_DIR environment variable to the container
+func AddDLWorkDirEnvVar(container *corev1.Container, userName, trainID string) {
+	if container == nil {
+		return
+	}
+	// DL_WORK_DIR -- the path which contains the user code
+	container.Env = append(container.Env, corev1.EnvVar{
+		Name:  "DL_WORK_DIR",
+		Value: api.JobWorkSpacePath + userName + "/" + trainID + "/",
+	})
 }

@@ -74,6 +74,8 @@ const (
 	WorkloadTypeDsPreprocess WorkloadType = "DS_PREPROCESS"
 	// WorkloadTypeBatchInfer 批量推理负载
 	WorkloadTypeBatchInfer WorkloadType = "BATCH_INFER"
+	// WorkloadTypeTrainingFT 训练负载-微调
+	WorkloadTypeTrainingFT WorkloadType = "TRAINING_FT"
 )
 
 // State is job state

@@ -491,11 +491,11 @@ func (h *BatchHandler) CreateBatchJob(
 	batchJobEntity := buildEntityFromRequest(req, jobID)
 	batchJobEntity.JobID = jobID
 	batchJobEntity, err = h.checkExternalResource(ctx, req, batchJobEntity)
-	batchJobEntity.RunResult.Location = data.JobWorkSpacePath
 	if err != nil {
 		zap.S().Errorf("check train resource failed: %v", err)
 		return nil, err
 	}
+	batchJobEntity.RunResult.Location = data.JobWorkSpacePath
 	// 4 构建实体 落盘init状态
 	// 4.1 组装yaml
 	crd, err := BuildBatchJobCR(req, batchJobEntity, h.factory)
@@ -539,7 +539,7 @@ func (h *BatchHandler) checkExternalResource(
 	modelResponse, err := offlinejob.CheckModelStatus(ctx, req.GetHeader(), req.GetModelConfig(), h.modelClient)
 	if err != nil {
 		zap.S().Errorf("check model status failed: %v", err)
-		return nil, err
+		return nil, errors.NewRPCErrorf(codes.BatchJobExternalServiceError, "failed to check model status: %v", err)
 	}
 	modelArray := make([]api.ModelRevision, len(req.GetModelConfig()))
 	for i, model := range modelResponse.GetRevisionInfos() {
@@ -560,7 +560,8 @@ func (h *BatchHandler) checkExternalResource(
 		h.datasetClient,
 	)
 	if err != nil {
-		return nil, err
+		zap.S().Errorf("check dataset status failed: %v", err)
+		return nil, errors.NewRPCErrorf(codes.BatchJobExternalServiceError, "failed to check dataset status: %v", err)
 	}
 	array := make([]api.DatasetVersion, len(req.GetDatasetsConfig()))
 	for i, dataset := range datasetResponse.GetVersionsBasic() {
@@ -575,7 +576,8 @@ func (h *BatchHandler) checkExternalResource(
 	// 镜像
 	imageResponse, err := offlinejob.CheckImageStatus(ctx, req.GetHeader(), req.GetImageConfig(), h.imageClient)
 	if err != nil {
-		return nil, err
+		zap.S().Errorf("check image status failed: %v", err)
+		return nil, errors.NewRPCErrorf(codes.BatchJobExternalServiceError, "failed to check image status: %v", err)
 	}
 	batchJob.RunResult.RuntimeInfo = api.RuntimeImage{
 		ID:       req.GetImageConfig().GetId(),
@@ -598,10 +600,12 @@ func (h *BatchHandler) checkExternalResource(
 		resourceGroups,
 		h.quotaClient)
 	if err != nil {
-		return nil, err
+		zap.S().Errorf("check quota failed: %v", err)
+		return nil, errors.NewRPCErrorf(codes.QuotaNotEnough, "failed to check quota :%v", err)
 	}
 
 	if !resp.GetPass() {
+		zap.S().Errorf("check quota failed: %v", err)
 		return nil, errors.NewRPCErrorf(codes.QuotaNotEnough, "%s", "quota not enough"+resp.GetMessage())
 	}
 

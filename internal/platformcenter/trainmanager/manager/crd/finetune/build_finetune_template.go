@@ -7,6 +7,7 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/config"
 	"gitlab.bjuci.io/platform-be/internal/common/offlinejob/crd"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/trainutils"
@@ -132,7 +133,15 @@ func BuildPyTorchJobTemplate(req *pb.CreateFinetunesTaskRequest,
 	job.Name = fmt.Sprintf("ft-%s", trainDetail.TrainID)
 	job.Namespace = trainConfig.Pod.Namespace
 
-	jobObjectMeta := buildMetadata(req, &job.ObjectMeta, job.Namespace, trainDetail)
+	jobObjectMeta := crd.BuildMetadata(
+		req.GetHeader(),
+		&job.ObjectMeta,
+		job.Namespace,
+		trainDetail.TrainID.String(),
+		string(types.WorkloadTypeTrainingFT),
+		kubeflowv1.PyTorchJobKind,
+		trainDetail.TrainResults.ModelRevisions[0].SourceName,
+	)
 	job.ObjectMeta = *jobObjectMeta
 
 	// Fill Spec info

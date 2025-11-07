@@ -5,8 +5,8 @@ import (
 	"strings"
 
 	"gitlab.bjuci.io/platform-be/internal/common/config"
+	crdCommnon "gitlab.bjuci.io/platform-be/internal/common/offlinejob/crd"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/manager/crd"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/trainmanager"
@@ -24,7 +24,13 @@ func buildMetadata(req *pb.CreateTrainingsTaskRequest,
 	namespace string,
 	trainDetail *entity.TrainDetailEntity,
 ) *metav1.ObjectMeta {
-	return crd.BuildMetadata(req, metadata, namespace, trainDetail)
+	sourceName := ""
+	if len(trainDetail.TrainResults.ModelRevisions) > 0 {
+		sourceName = trainDetail.TrainResults.ModelRevisions[0].SourceName
+	}
+
+	return crdCommnon.BuildMetadata(req.GetHeader(), metadata, namespace, trainDetail.TrainID.String(),
+		string(types.WorkloadTypeTraining), trainDetail.TrainFramework, sourceName)
 }
 
 // buildModelAndDatasets mounts model and dataset volumes
@@ -55,8 +61,11 @@ func buildModelAndDatasets(jobVolumes *[]corev1.Volume, jobVolumesMounts *[]core
 		zap.S().Error("[Kubeflow Template] Failed to build model result volume", zap.Error(err))
 		return fmt.Errorf("failed to build model result volume: %w", err)
 	}
-	*jobVolumes = append(*jobVolumes, *modelResultVolume)
-	*jobVolumesMounts = append(*jobVolumesMounts, *modelResultVolumeMount)
+
+	if modelResultVolume != nil && modelResultVolumeMount != nil {
+		*jobVolumes = append(*jobVolumes, *modelResultVolume)
+		*jobVolumesMounts = append(*jobVolumesMounts, *modelResultVolumeMount)
+	}
 
 	// Add datasets volume
 	_, _, err = crd.BuildDatasetsVolumeAndMount(jobVolumes, jobVolumesMounts, trainDetail)
@@ -71,8 +80,10 @@ func buildModelAndDatasets(jobVolumes *[]corev1.Volume, jobVolumesMounts *[]core
 		zap.S().Error("[Kubeflow Template] Failed to build metrics secret", zap.Error(err))
 		return fmt.Errorf("failed to build metrics secret: %w", err)
 	}
-	*jobVolumes = append(*jobVolumes, *secretVolumes)
-	*jobVolumesMounts = append(*jobVolumesMounts, *secretVolumesMounts)
+	if secretVolumes != nil && secretVolumesMounts != nil {
+		*jobVolumes = append(*jobVolumes, *secretVolumes)
+		*jobVolumesMounts = append(*jobVolumesMounts, *secretVolumesMounts)
+	}
 
 	return nil
 }
@@ -118,11 +129,8 @@ func buildEnv(
 	// 添加配置环境变量
 	jobContainer.Env = append(jobContainer.Env, buildConfigEnvVars(trainConfig)...)
 
-	// DL_WORK_DIR -- the path which contains the user code
-	jobContainer.Env = append(jobContainer.Env, corev1.EnvVar{
-		Name:  "DL_WORK_DIR",
-		Value: api.ModelResultWorkspacePath + trainDetail.TrainResults.ModelRevisions[0].SourceName,
-	})
+	// 添加DL_WORK_DIR环境变量
+	crd.AddDLWorkDirEnvVar(jobContainer, req.GetHeader().GetUser().GetUsername(), trainDetail.TrainID.String())
 
 	return nil
 }
