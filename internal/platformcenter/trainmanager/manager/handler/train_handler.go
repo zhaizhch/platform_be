@@ -20,6 +20,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/infra/external"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/manager"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/manager/errorutil"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/trainutils"
 	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbdataset "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
 	pbimage "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/imagemanager"
@@ -619,7 +620,7 @@ func (h *TrainHandler) CreateTrainTask(
 		logger.Errorf("[train-service] check train resource failed: %v", err)
 		return nil, err
 	}
-	trainEntity.TrainResults.Location = trainEntity.TrainResults.ModelRevisions[0].StoragePath + "/result/"
+	trainEntity.TrainResults.Location = trainutils.GetTrainConfig().Basic.Root + "/result/"
 
 	// 3.1 生成secret 未来可用
 	trainEntity.Token = token
@@ -732,7 +733,7 @@ func (h *TrainHandler) CheckTrainResource(
 		modelResponse, err := offlinejob.CheckModelStatus(ctx, req.GetHeader(), req.GetModel(), h.modelClient)
 		if err != nil {
 			zap.S().Errorf("check model status failed: %v", err)
-			return nil, err
+			return nil, errors.NewRPCErrorf(codes.TrainExternalServiceError, "failed to check model status: %v", err)
 		}
 		modelArray := make([]api.ModelRevision, len(req.GetModel()))
 		for i, model := range modelResponse.GetRevisionInfos() {
@@ -754,7 +755,7 @@ func (h *TrainHandler) CheckTrainResource(
 			h.datasetClient,
 		)
 		if err != nil {
-			return nil, err
+			return nil, errors.NewRPCErrorf(codes.TrainExternalServiceError, "failed to check dataset status: %v", err)
 		}
 		array := make([]api.DatasetVersion, len(req.GetTrainDatasets().GetDatasets()))
 		for i, dataset := range datasetResponse.GetVersionsBasic() {
@@ -770,7 +771,7 @@ func (h *TrainHandler) CheckTrainResource(
 	// 镜像
 	imageResponse, err := offlinejob.CheckImageStatus(ctx, req.GetHeader(), req.GetImage(), h.imageClient)
 	if err != nil {
-		return nil, err
+		return nil, errors.NewRPCErrorf(codes.BatchJobExternalServiceError, "failed to check image status: %v", err)
 	}
 	trainEntity.TrainResults.RuntimeInfo = api.RuntimeImage{
 		ID:       req.GetImage().GetId(),
@@ -793,7 +794,7 @@ func (h *TrainHandler) CheckTrainResource(
 		resourceGroups,
 		h.qmClient)
 	if err != nil {
-		return nil, err
+		return nil, errors.NewRPCErrorf(codes.QuotaNotEnough, "failed to check quota: %v", err)
 	}
 
 	if !resp.GetPass() {

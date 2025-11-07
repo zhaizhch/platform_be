@@ -7,6 +7,7 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/config"
 	"gitlab.bjuci.io/platform-be/internal/common/offlinejob/crd"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/entity"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/trainutils"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/batchmanager"
@@ -48,7 +49,8 @@ func BuildTrainPyTorchJobTemplate(req *pb.CreateBatchJobRequest,
 	job.Name = fmt.Sprintf("train-%s", batchJob.JobID)
 	job.Namespace = trainConfig.Pod.Namespace
 
-	jobObjectMeat := buildMetadata(req, &job.ObjectMeta, job.Namespace, batchJob)
+	jobObjectMeat := crd.BuildMetadata(req.GetHeader(), &job.ObjectMeta, job.Namespace,
+		batchJob.JobID.String(), string(types.WorkloadTypeBatchInfer), kubeflowv1.PyTorchJobKind, "")
 	job.ObjectMeta = *jobObjectMeat
 
 	// Calculate nodeTotal first
@@ -64,20 +66,6 @@ func BuildTrainPyTorchJobTemplate(req *pb.CreateBatchJobRequest,
 	}
 
 	return &job, nil
-}
-
-// CalculateNodeTotal 计算job节点总数
-func CalculateNodeTotal(req *pb.CreateBatchJobRequest) int32 {
-	nodeTotal := int32(0)
-	if req.GetResourceConfig()[string(kubeflowv1.PyTorchJobReplicaTypeMaster)] != nil &&
-		req.GetResourceConfig()[string(kubeflowv1.PyTorchJobReplicaTypeMaster)].GetReplica() > 0 {
-		nodeTotal += req.GetResourceConfig()[string(kubeflowv1.PyTorchJobReplicaTypeMaster)].GetReplica()
-	}
-	if req.GetResourceConfig()[string(kubeflowv1.PyTorchJobReplicaTypeWorker)] != nil &&
-		req.GetResourceConfig()[string(kubeflowv1.PyTorchJobReplicaTypeWorker)].GetReplica() > 0 {
-		nodeTotal += req.GetResourceConfig()[string(kubeflowv1.PyTorchJobReplicaTypeWorker)].GetReplica()
-	}
-	return nodeTotal
 }
 
 // processReplicaSpec 处理副本规范构建

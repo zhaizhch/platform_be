@@ -62,7 +62,7 @@ spec:
                   mountPath: /tmp
           initContainers:
             - name: install
-              image: hub.bjuci.io/dev/aipilot-train-worker:0.1.0-amd64
+              image: hub.bjuci.io/ai-platform/aipilot-worker:2.0.0-amd64
               imagePullPolicy: Always
               command:
                 - "sh"
@@ -128,7 +128,7 @@ spec:
                   mountPath: /tmp
           initContainers:
             - name: install
-              image: hub.bjuci.io/dev/aipilot-train-worker:0.1.0-amd64
+              image: hub.bjuci.io/ai-platform/aipilot-worker:2.0.0-amd64
               imagePullPolicy: Always
               command:
                 - "sh"

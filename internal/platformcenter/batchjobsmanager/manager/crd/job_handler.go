@@ -2,13 +2,10 @@ package crd
 
 import (
 	"fmt"
-	"strconv"
 	"strings"
-	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/common/util"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/data"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/entity"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/batchmanager"
 
@@ -16,7 +13,6 @@ import (
 	"go.uber.org/zap"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 // buildStorageVolumeAndMount builds a storage volume and mount based on the storage path
@@ -70,29 +66,6 @@ func buildStorageVolumeAndMount(volumeName,
 	}
 
 	return volume, volumeMount, nil
-}
-
-// buildMetadata builds metadata for batch jobs
-func buildMetadata(req *pb.CreateBatchJobRequest,
-	metadata *metav1.ObjectMeta,
-	namespace string,
-	trainDetail *entity.BatchJobsEntity,
-) *metav1.ObjectMeta {
-	if req == nil {
-		zap.S().Error("[Batch Job] req is nil")
-		return nil
-	}
-	currentTime := time.Now().Format("20060102150405")
-
-	metadata.Name = fmt.Sprintf("train-%s-%s", currentTime, trainDetail.JobID)
-	metadata.Namespace = namespace
-	metadata.Labels["aipilot.bjuci.io/id"] = trainDetail.JobID.String()
-	metadata.Labels["aipilot.bjuci.io/project"] = req.GetHeader().GetContext().GetProjectId()
-	metadata.Labels["aipilot.bjuci.io/user"] = strconv.FormatInt(req.GetHeader().GetUser().GetId(), 10)
-	metadata.Labels["aipilot.bjuci.io/runtime-type"] = data.BatchJobRuntimeType
-	metadata.Labels["aipilot.bjuci.io/runtime-name"] = ""
-
-	return metadata
 }
 
 // buildModelAndDatasets builds model volumes and mounts for batch jobs
