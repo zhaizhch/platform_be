@@ -32,12 +32,15 @@ type ModelBusiness interface {
 	SetModelRecommend(ctx context.Context, req *api.SetModelRecommendRequest) error
 
 	// GetModelStatistics 获取模型统计信息（纯统计，不分页）
-	GetModelStatistics(ctx context.Context, req *api.GetModelStatisticsRequest) (*api.GetModelStatisticsResponse, error)
+	// 统计范围从header中的用户信息和权限相关字段确定，与ListModelsInStatistics使用相同的方法
+	GetModelStatistics(ctx context.Context) (*api.GetModelStatisticsResponse, error)
 
 	// ListModelsInStatistics 获取统计模式下的模型列表（分页）
+	// 复用 ListModelsRequest，通过用户信息和权限相关字段确定统计范围
+	// 与 ListModels 的区别：统计只关心当前组织或项目下的模型，不包含上级共享模型
 	ListModelsInStatistics(
 		ctx context.Context,
-		req *api.ListModelsInStatisticsRequest,
+		req *api.ListModelsRequest,
 	) (*api.ListModelsInStatisticsResponse, error)
 
 	// UpdateJobStatus 更新作业状态

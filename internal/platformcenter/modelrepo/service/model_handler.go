@@ -564,21 +564,10 @@ func (s *ModelRepoService) GetModelStatistics(
 	trace.GetLogger(ctx).
 		Infof("GetModelStatistics: userID=%d, orgID=%s, projectID=%s", userID, orgUUID.String(), projectUUID.String())
 
-	// 统计专用：校验并解析 scope / scope_id
-	parseErr := checkStatisticsScope(req.Scope, &req.ScopeId)
-	if parseErr != nil {
-		return nil, parseErr
-	}
-
-	// 协议转换：将 gRPC protobuf 请求转换为内部 API 层请求结构（业务层不再解析/校验scope）
-	apiReq := &api.GetModelStatisticsRequest{
-		Scope:   req.Scope,
-		ScopeID: &req.ScopeId,
-	}
-
 	// 业务处理：调用业务逻辑层进行模型统计查询
+	// 统计范围从header中的用户信息和权限相关字段确定，与ListModelsInStatistics使用相同的方法
 	// 业务层负责权限检查、条件构建、数据查询等核心逻辑
-	apiResp, err := s.modelBusiness.GetModelStatistics(ctx, apiReq)
+	apiResp, err := s.modelBusiness.GetModelStatistics(ctx)
 	if err != nil {
 		// 检查是否已经是RPC Error
 		if errors.IsRPCError(err) {
@@ -597,9 +586,11 @@ func (s *ModelRepoService) GetModelStatistics(
 }
 
 // ListModelsInStatistics 获取统计模式下的模型列表（分页）
+// 复用 ListModelsRequest，通过用户信息和权限相关字段确定统计范围
+// 与 ListModels 的区别：统计只关心当前组织或项目下的模型，不包含上级共享模型
 func (s *ModelRepoService) ListModelsInStatistics(
 	ctx context.Context,
-	req *pb.ListModelsInStatisticsRequest,
+	req *pb.ListModelsRequest,
 ) (*pb.ListModelsInStatisticsResponse, error) {
 	if req == nil {
 		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "request cannot be empty")
@@ -627,17 +618,36 @@ func (s *ModelRepoService) ListModelsInStatistics(
 	trace.GetLogger(ctx).
 		Infof("ListModelsInStatistics: userID=%d, orgID=%s, projectID=%s", userID, orgUUID.String(), projectUUID.String())
 
-	// 统计专用：校验并解析 scope / scope_id
-	parseErr := checkStatisticsScope(req.Scope, &req.ScopeId)
-	if parseErr != nil {
-		return nil, parseErr
-	}
-
 	// 协议转换：将 gRPC protobuf 请求转换为内部 API 层请求结构
-	apiReq := &api.ListModelsInStatisticsRequest{
-		Paging:  convertPBPagingRequestToPB(req.Paging),
-		Scope:   req.Scope,
-		ScopeID: &req.ScopeId,
+	// 复用 ListModelsRequest，通过用户信息和权限相关字段确定统计范围，不再需要 scope 和 scope_id 参数
+	apiReq := &api.ListModelsRequest{
+		// 分页参数
+		Paging: convertPBPagingRequestToPB(req.Paging),
+
+		// 查询选项
+		IncludeRevisions: req.IncludeRevisions,
+
+		// 过滤条件 - 统一使用多值查询
+		Names:          req.Names,
+		Types:          convertModelTypesToAPI(req.Types),
+		States:         req.States,
+		Builtin:        req.Builtin,
+		Recommended:    req.Recommended,
+		ClusterID:      req.ClusterId,
+		OrganizationID: req.OrganizationId,
+		ProjectID:      req.ProjectId,
+		OwnerID:        req.OwnerId,
+		CreatorID:      req.CreatorId,
+		Frameworks:     req.Frameworks,
+		OwnerTypes:     convertOwnerTypesToAPI(req.Ownertypes),
+		Languages:      convertPBLanguagesToAPI(req.Languages),
+		Usages:         convertPBUsagesToAPI(req.Usages),
+
+		// 用户信息和权限相关字段
+		UserInfo:         map[string]string{"id": fmt.Sprintf("%d", userID)},
+		CurrentOrgID:     orgUUID.String(),
+		CurrentProjectID: projectUUID.String(),
+		// VisibleOrgIDs和VisibleProjectIDs将在business层通过auth接口获取
 	}
 
 	// 业务处理：调用业务逻辑层进行模型列表查询

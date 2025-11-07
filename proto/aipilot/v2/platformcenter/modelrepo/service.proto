@@ -71,7 +71,9 @@ service ModelService {
   }
   
   // 获取统计模式下的模型列表（分页）
-  rpc ListModelsInStatistics(ListModelsInStatisticsRequest) returns (ListModelsInStatisticsResponse) {
+  // 复用 ListModelsRequest，通过用户信息和权限相关字段确定统计范围
+  // 与 ListModels 的区别：统计只关心当前组织或项目下的模型，不包含上级共享模型
+  rpc ListModelsInStatistics(ListModelsRequest) returns (ListModelsInStatisticsResponse) {
     option (google.api.http) = {
       get: "/api/v2/models/statistics/list"
     };

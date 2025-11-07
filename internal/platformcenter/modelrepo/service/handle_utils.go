@@ -707,25 +707,3 @@ func checkOrgUnitActive(
 	// 如果组织ID和项目ID都为空，返回错误
 	return errors.NewRPCErrorf(codes.InvalidArguments, "both organization ID and project ID are empty")
 }
-
-// checkStatisticsScope: 仅做统计模式下的 scope 输入校验；权限检查放在业务层
-func checkStatisticsScope(scope string, scopeID *string) error {
-	// 支持 platform / organization / project
-	if scope == string(types.LocationPlatform) {
-		// platform 不需要 scope_id，且必须未设置
-		if scopeID != nil && *scopeID != "" {
-			return errors.NewRPCErrorf(codes.InvalidArguments, "scope_id must be empty when scope is platform")
-		}
-		return nil
-	}
-	if scope == string(types.LocationOrganization) || scope == string(types.LocationProject) {
-		if scopeID == nil || *scopeID == "" {
-			return errors.NewRPCErrorf(codes.InvalidArguments, "scope_id is required when scope is %s", scope)
-		}
-		if _, err := types.ParseUUID(*scopeID); err != nil {
-			return errors.NewRPCErrorf(codes.InvalidArguments, "invalid scope_id: %v", err)
-		}
-		return nil
-	}
-	return errors.NewRPCErrorf(codes.InvalidArguments, "scope must be platform, organization or project for statistics")
-}

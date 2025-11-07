@@ -3,7 +3,6 @@ package business
 import (
 	"context"
 	"fmt"
-	"slices"
 
 	interapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
@@ -409,43 +408,6 @@ func buildPlatformScopeConditions(
 	trace.GetLogger(ctx).Infof("Platform scope result: %+v, inManagementMode=%v", result, inManagementMode)
 
 	return result, nil
-}
-
-// checkViewSharedPermissionForScope 基于 scope 位置检查“查看共享模型”权限
-// 仅支持 LocationOrganization 与 LocationProject
-func checkViewSharedPermissionForScope(
-	ctx context.Context,
-	scopeLocation types.Location,
-	scopeUUID types.UUID,
-	userID int64,
-	authClient clients.AuthClient,
-) error {
-	if scopeUUID.IsEmpty() {
-		return fmt.Errorf("empty scope id")
-	}
-	perm := domain.PermissionViewSharedModel
-	switch scopeLocation {
-	case types.LocationOrganization:
-		orgs, err := authClient.GetUserOrganizationsWithPermission(ctx, userID, perm)
-		if err != nil {
-			return err
-		}
-		if slices.Contains(orgs, scopeUUID) {
-			return nil
-		}
-		return fmt.Errorf("no permission on organization %s", scopeUUID.String())
-	case types.LocationProject:
-		projects, err := authClient.GetUserProjectsWithPermission(ctx, userID, perm)
-		if err != nil {
-			return err
-		}
-		if slices.Contains(projects, scopeUUID) {
-			return nil
-		}
-		return fmt.Errorf("no permission on project %s", scopeUUID.String())
-	default:
-		return fmt.Errorf("invalid scope location %s", scopeLocation)
-	}
 }
 
 // buildStatisticsScopeConditions 构建统计专用的scope conditions
