@@ -26,6 +26,12 @@ type ServingTaskUsecase interface {
 	GetTasksForRecover(ctx context.Context, arg *api.ServingTaskRecoverQuery) ([]*api.ServingTaskPO, error)
 	// GetServingTaskPO 获取指定ID的推理任务数据库对象
 	GetServingTaskPO(ctx context.Context, header *common.Header, id types.UUID) (*api.ServingTaskPO, error)
+	// GetBatchServingTaskPO 批量获取指定ID的推理任务数据库对象，支持组织和项目过滤
+	GetBatchServingTaskPO(
+		ctx context.Context,
+		header *common.Header,
+		ids []types.UUID,
+	) ([]*api.ServingTaskPO, error)
 	// GetServingTask 获取指定ID的推理任务详情
 	GetServingTask(ctx context.Context, header *common.Header, id types.UUID) (*ServingTask, error)
 	// DeleteServingTask 删除指定ID的推理任务

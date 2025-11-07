@@ -143,6 +143,41 @@ func (r *ServingTaskRepo) GetWithInstance(ctx context.Context, tx *gorm.DB, id t
 	return &task, nil
 }
 
+// GetBatchByIDs 批量查询指定ID的推理任务，支持组织和项目过滤
+func (r *ServingTaskRepo) GetBatchByIDs(
+	ctx context.Context,
+	tx *gorm.DB,
+	ids []types.UUID,
+	organizationID, projectID types.UUID,
+) ([]*api.ServingTaskPO, error) {
+	if tx == nil {
+		return nil, gorm.ErrInvalidDB
+	}
+	if len(ids) == 0 {
+		return []*api.ServingTaskPO{}, nil
+	}
+
+	query := tx.WithContext(ctx).
+		Where("id IN ? AND deleted_at IS NULL", ids)
+
+	// 如果提供了组织ID，添加组织过滤条件
+	if !organizationID.IsEmpty() {
+		query = query.Where("organization_id = ?", organizationID)
+	}
+
+	// 如果提供了项目ID，添加项目过滤条件
+	if !projectID.IsEmpty() {
+		query = query.Where("project_id = ?", projectID)
+	}
+
+	var tasks []*api.ServingTaskPO
+	if err := query.Find(&tasks).Error; err != nil {
+		return nil, err
+	}
+
+	return tasks, nil
+}
+
 // List 按过滤条件、分页与排序查询任务列表。
 func (r *ServingTaskRepo) List(
 	ctx context.Context,

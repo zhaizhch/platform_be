@@ -548,6 +548,72 @@ func (s *servingTaskMgr) GetServingTaskPO(
 	return po, nil
 }
 
+// GetBatchServingTaskPO 批量获取指定ID的推理任务数据库对象，支持组织和项目过滤
+func (s *servingTaskMgr) GetBatchServingTaskPO(
+	ctx context.Context,
+	header *commonpb.Header,
+	ids []types.UUID,
+) ([]*api.ServingTaskPO, error) {
+	if header == nil || header.GetContext() == nil || header.GetUser() == nil {
+		return nil, api.NewErrInternalWithMessage("invalid header which is nil or contains nil object")
+	}
+
+	logger := trace.GetLogger(ctx)
+	logger.Debugf("batch get serving tasks from DB: count=%d", len(ids))
+
+	// 提取组织和项目ID
+	orgID, projID, scopeType := types.ExtractScopeTypeFromHeader(header)
+
+	// 调用 repo 层批量查询
+	tasks, err := s.taskRepo.GetBatchByIDs(ctx, s.db, ids, orgID, projID)
+	if err != nil {
+		logger.Errorf("failed to batch query serving tasks: %v", err)
+		return nil, api.NewErrInternal(err)
+	}
+	if len(tasks) == 0 {
+		return nil, api.NewErrBatchNotFound(ids, orgID, projID)
+	}
+
+	logger.Debugf("batch get serving tasks from DB: found %d tasks", len(tasks))
+	filteredTasks := make([]*api.ServingTaskPO, 0, len(tasks))
+	mgmtMode := header.GetContext().InManagementMode
+	if !mgmtMode {
+		// 非管理员模式下，过滤掉非属主的任务
+		userID := header.GetUser().Id
+		for _, task := range tasks {
+			if task.CreatorID == userID {
+				filteredTasks = append(filteredTasks, task)
+			}
+		}
+		tasks = filteredTasks
+		logger.Debugf("after filtering by owner: found %d tasks", len(tasks))
+	} else {
+		// 管理员模式下，获取可见项目列表
+		entityNames, err := getVisibleOrgAndProjects(
+			ctx, header, s.client, scopeType,
+			orgID, projID,
+		)
+		if err != nil {
+			logger.Errorf("failed to get visible orgs and projects: %v", err)
+			return nil, api.NewErrInternal(err)
+		}
+		// 直接使用 map 优化查找性能，从 O(n*m) 降低到 O(m)
+		visibleProjectsMap := entityNames[commonapi.EntityIntProject]
+		for _, task := range tasks {
+			if _, ok := visibleProjectsMap[task.ProjectID]; ok {
+				filteredTasks = append(filteredTasks, task)
+			}
+		}
+		tasks = filteredTasks
+	}
+	if len(tasks) == 0 {
+		return nil, fmt.Errorf("%w: no serving tasks with permission found in scope", api.ErrPermissionDenied)
+	}
+
+	// 目前该函数仅用于批量停止和删除，所以不需要设置额外的字段
+	return tasks, nil
+}
+
 // GetServingTask 获取指定ID的推理任务详情（包括关联名字信息）
 func (s *servingTaskMgr) GetServingTask(
 	ctx context.Context,

@@ -72,6 +72,19 @@ func (m *MockServingTaskRepo) GetWithInstance(
 	return args.Get(0).(*api.ServingTaskPO), args.Error(1)
 }
 
+func (m *MockServingTaskRepo) GetBatchByIDs(
+	ctx context.Context,
+	tx *gorm.DB,
+	ids []types.UUID,
+	organizationID, projectID types.UUID,
+) ([]*api.ServingTaskPO, error) {
+	args := m.Called(ctx, tx, ids, organizationID, projectID)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).([]*api.ServingTaskPO), args.Error(1)
+}
+
 func (m *MockServingTaskRepo) List(
 	ctx context.Context,
 	tx *gorm.DB,

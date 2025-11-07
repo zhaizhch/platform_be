@@ -63,6 +63,18 @@ func (m *MockServingTaskUsecase) GetServingTaskPO(
 	return args.Get(0).(*api.ServingTaskPO), args.Error(1)
 }
 
+func (m *MockServingTaskUsecase) GetBatchServingTaskPO(
+	ctx context.Context,
+	header *commonpb.Header,
+	ids []types.UUID,
+) ([]*api.ServingTaskPO, error) {
+	args := m.Called(ctx, header, ids)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).([]*api.ServingTaskPO), args.Error(1)
+}
+
 func (m *MockServingTaskUsecase) GetServingTask(
 	ctx context.Context,
 	header *commonpb.Header,

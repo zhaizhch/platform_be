@@ -1127,3 +1127,225 @@ func getActionForPriority(action string, priority types.JobPriority) string {
 	}
 	return action
 }
+
+// BatchStopServingTask 批量停止推理任务。
+// 权限：需要指定项目下的 StopTask 操作权限，并且非管理员必须是任务属主。
+// 语义：
+//   - 当服务处于 部署成功/部署中/扩缩容中 时执行停止
+//
+// 请求：使用 BatchStopServingTaskRequest，需包含任务ID列表。
+// 返回：common.BatchResponse。
+// 可能的错误：
+//   - 401 Unauthorized：未通过认证
+//   - 403 PermissionDenied：无权限
+//   - 400 InvalidArguments：请求参数不合法
+//   - 500 Internal：系统内部错误
+//
+//nolint:gocyclo // 需要处理多种错误情况
+func (s *Service) BatchStopServingTask(
+	ctx context.Context,
+	req *pb.BatchStopServingTaskRequest,
+) (*common.BatchResponse, error) {
+	// 1. 校验并解析请求对象
+	userID, _, projectID, traceID := types.GetHeaderInfo(req.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+
+	logger := trace.GetLogger(ctx)
+	logger.Debugf("request to batch stop serving tasks: count=%d", len(req.Ids))
+
+	ids := make([]types.UUID, 0, len(req.Ids))
+	for _, idStr := range req.Ids {
+		id := types.MustParseUUID(idStr)
+		ids = append(ids, id)
+	}
+
+	// 3，如果是在header里指定了项目， 需要先鉴权，其他在业务层鉴权
+	if !projectID.IsEmpty() && s.client.CheckAuth(ctx, req.Header, "StopTask", nil) != nil {
+		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "permission denied")
+	}
+
+	// 4. 批量查询任务
+	tasks, err := s.taskMgr.GetBatchServingTaskPO(ctx, req.Header, ids)
+	if err != nil {
+		logger.Errorf("failed to batch query serving tasks: %v", err)
+		switch {
+		case stderrors.Is(err, api.ErrNotFound):
+			return nil, errors.NewRPCErrorf(codes.ServingTaskNotFound, "all serving tasks not found: %v", err)
+		case stderrors.Is(err, api.ErrPermissionDenied):
+			return nil, errors.NewRPCErrorf(codes.PermissionDenied, "permission denied: %v", err)
+		default:
+			return nil, errors.NewRPCErrorf(codes.UnknownInternalError, "failed to query serving tasks: %v", err)
+		}
+	}
+
+	// 构建任务ID映射
+	taskMap := make(map[types.UUID]*api.ServingTaskPO, len(tasks))
+	for _, task := range tasks {
+		taskMap[task.ID] = task
+	}
+
+	// 5. 批量验证和分类
+	successIDs := make([]string, 0, len(tasks))
+	var failureCount int
+
+	for _, id := range ids {
+		task, exists := taskMap[id]
+		if !exists {
+			// 任务不存在或不在指定scope
+			failureCount++
+			continue
+		}
+
+		// 检查状态：未部署/部署失败/正在停止不允许停止
+		taskState := api.ServingTaskState(task.State)
+		if taskState == api.ServingTaskStateNotDeployed ||
+			taskState == api.ServingTaskStateDeployFailed ||
+			taskState == api.ServingTaskStateStopping {
+			failureCount++
+			continue
+		}
+
+		// 6. 循环调用单个停止接口
+		if err := s.taskMgr.StopServingTask(ctx, req.Header, task); err != nil {
+			failureCount++
+			continue
+		}
+
+		successIDs = append(successIDs, id.String())
+	}
+
+	// 7. 构造响应
+	var errorResp *common.ErrorResponse
+	if failureCount > 0 {
+		if len(successIDs) == 0 {
+			return nil, errors.NewRPCErrorf(codes.ServingTaskOperateFailed, "all serving tasks failed to stop")
+		}
+		errorResp = &common.ErrorResponse{
+			Code:    "PARTIAL_FAILURE",
+			Reason:  "Batch stop completed with failures",
+			Message: "Some tasks failed to stop",
+		}
+	}
+
+	logger.Infof(
+		"batch stop serving tasks completed: success=%d, failure=%d",
+		len(successIDs),
+		failureCount,
+	)
+
+	return &common.BatchResponse{
+		SucceededIds: successIDs,
+		Error:        errorResp,
+	}, nil
+}
+
+// BatchDeleteServingTask 批量删除推理任务。
+// 权限：需要指定项目下的 DeleteTask 操作权限，并且非管理员必须是任务属主。
+// 语义：
+//   - 当服务处于 未部署/部署失败 时运行删除
+//
+// 请求：使用 BatchDeleteServingTaskRequest，IDs通过查询参数传递，格式: ?ids=id1&ids=id2&ids=id3
+// 返回：common.BatchResponse。
+// 可能的错误：
+//   - 401 Unauthorized：未通过认证
+//   - 403 PermissionDenied：无权限
+//   - 400 InvalidArguments：请求参数不合法
+//   - 500 Internal：系统内部错误
+func (s *Service) BatchDeleteServingTask(
+	ctx context.Context,
+	req *pb.BatchDeleteServingTaskRequest,
+) (*common.BatchResponse, error) {
+	// 1. 校验并解析请求对象
+	userID, _, projectID, traceID := types.GetHeaderInfo(req.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+
+	logger := trace.GetLogger(ctx)
+	logger.Debugf("request to batch delete serving tasks: count=%d", len(req.Ids))
+
+	ids := make([]types.UUID, 0, len(req.Ids))
+	for _, idStr := range req.Ids {
+		id := types.MustParseUUID(idStr)
+		ids = append(ids, id)
+	}
+
+	// 3. 对项目进行鉴权
+	if !projectID.IsEmpty() && s.client.CheckAuth(ctx, req.Header, "DeleteTask", nil) != nil {
+		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "permission denied")
+	}
+
+	// 4. 批量查询任务
+	tasks, err := s.taskMgr.GetBatchServingTaskPO(ctx, req.Header, ids)
+	if err != nil {
+		logger.Errorf("failed to batch query serving tasks: %v", err)
+		if stderrors.Is(err, api.ErrNotFound) {
+			return nil, errors.NewRPCErrorf(codes.ServingTaskNotFound, "all serving tasks not found: %v", err)
+		}
+
+		if stderrors.Is(err, api.ErrPermissionDenied) {
+			return nil, errors.NewRPCErrorf(codes.PermissionDenied, "permission denied: %v", err)
+		}
+
+		return nil, errors.NewRPCErrorf(codes.UnknownInternalError, "failed to query serving tasks: %v", err)
+	}
+
+	// 构建任务ID映射
+	taskMap := make(map[types.UUID]*api.ServingTaskPO, len(tasks))
+	for _, task := range tasks {
+		taskMap[task.ID] = task
+	}
+
+	// 5. 批量验证和分类
+	successIDs := make([]string, 0, len(ids))
+	var failureCount int
+
+	for _, id := range ids {
+		task, exists := taskMap[id]
+		if !exists {
+			// 任务不存在或不在指定scope
+			failureCount++
+			continue
+		}
+
+		// 检查状态：仅未部署/部署失败允许删除
+		taskState := api.ServingTaskState(task.State)
+		if taskState != api.ServingTaskStateNotDeployed &&
+			taskState != api.ServingTaskStateDeployFailed {
+			failureCount++
+			continue
+		}
+
+		// 6. 循环调用单个删除接口
+		if err := s.taskMgr.DeleteServingTask(ctx, id); err != nil {
+			logger.Errorf("failed to delete serving task: %v", err)
+			failureCount++
+			continue
+		}
+
+		successIDs = append(successIDs, id.String())
+	}
+
+	// 7. 构造响应
+	var errorResp *common.ErrorResponse
+	if failureCount > 0 {
+		if len(successIDs) == 0 {
+			return nil, errors.NewRPCErrorf(codes.DeleteServingTaskFailed, "all serving tasks failed to delete")
+		}
+
+		errorResp = &common.ErrorResponse{
+			Code:    "PARTIAL_FAILURE",
+			Reason:  "Batch delete completed with failures",
+			Message: "Some tasks failed to delete",
+		}
+	}
+
+	logger.Infof(
+		"batch delete serving tasks completed: success=%d, failure=%d",
+		len(successIDs),
+		failureCount,
+	)
+
+	return &common.BatchResponse{
+		SucceededIds: successIDs,
+		Error:        errorResp,
+	}, nil
+}

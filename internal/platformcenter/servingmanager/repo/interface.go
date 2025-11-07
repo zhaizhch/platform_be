@@ -57,6 +57,20 @@ type ServingTaskRepoInterface interface {
 	// 返回任务对象（包含实例信息）和错误信息。
 	GetWithInstance(ctx context.Context, tx *gorm.DB, id types.UUID) (*api.ServingTaskPO, error)
 
+	// GetBatchByIDs 批量查询指定ID的推理任务，支持组织和项目过滤
+	// - ctx: 上下文
+	// - tx: 事务/DB句柄
+	// - ids: 需要查询的任务ID列表
+	// - organizationID: 组织ID（可选，为空时不过滤）
+	// - projectID: 项目ID（可选，为空时不过滤）
+	// 返回任务对象列表和错误信息
+	GetBatchByIDs(
+		ctx context.Context,
+		tx *gorm.DB,
+		ids []types.UUID,
+		organizationID, projectID types.UUID,
+	) ([]*api.ServingTaskPO, error)
+
 	// List 按过滤条件、分页与排序查询任务列表。
 	// - ctx: 上下文
 	// - tx: 事务/DB句柄
