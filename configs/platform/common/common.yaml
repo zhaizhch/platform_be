@@ -1,0 +1,3 @@
+common:
+  sharefs_root: /public
+  sharefs_method: hostpath
