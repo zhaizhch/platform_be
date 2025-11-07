@@ -60,6 +60,10 @@ message ListPreprocessJobsRequest {
   // string organization_id = 12 [(validate.rules).string = {uuid: true, ignore_empty: true}]; // 组织id
   // repeated string project_id = 13 [(validate.rules).repeated.items.string.uuid = true];       // Filter by project id (checkbox - multiple selection)
   repeated string status = 14;     // 任务状态
+  repeated string priority = 15 [(validate.rules).repeated = {
+    items: {string: {in: ["high", "medium", "low"]}},
+    ignore_empty: true
+  }]; // 任务优先级
 }
 
 // 单个任务
@@ -84,6 +88,7 @@ message PreprocessJobListItem {
   string status = 18; // 预处理任务状态
   int64 estimated_size_bytes = 19; // 预估生成版本大小
   int64 actual_size_bytes = 20; // 实际生成版本大小
+  string priority = 21; // 任务优先级
 }
 
 // 获取预处理任务列表结果

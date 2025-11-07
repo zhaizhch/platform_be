@@ -398,9 +398,10 @@ func (s *DatasetManagerService) buildListPreprocessJobsParams(
 	}
 
 	params := &api.PreprocessJobQueryParams{
-		Paging:   types.NewPagingFromRequest(request.Paging),
-		Name:     request.Name,
-		Statuses: statusValues,
+		Paging:     types.NewPagingFromRequest(request.Paging),
+		Name:       request.Name,
+		Statuses:   statusValues,
+		Priorities: request.GetPriority(), // 使用GetPriority()方法获取priority字段
 	}
 
 	// 根据header中的组织和项目ID进行过滤

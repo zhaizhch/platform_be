@@ -135,7 +135,7 @@ func (s *DatasetManagerService) ListDatasets(
 			OrganizationName: item.OrganizationName,
 			ProjectId:        item.ProjectID.String(),
 			ProjectName:      item.ProjectName,
-			Ownership:        pbcommon.Ownership(pbcommon.Ownership_value[item.Ownership]),
+			Ownership:        pbcommon.Ownership(item.Ownership),
 			Category:         pb.DatasetCategory(pb.DatasetCategory_value[item.Category]),
 			Format:           pb.DatasetFormat(pb.DatasetFormat_value[item.Format]),
 			Purpose:          pbcommon.WorkloadType(pbcommon.WorkloadType_value[item.Purpose]),
@@ -163,9 +163,12 @@ func (s *DatasetManagerService) buildDatasetListFilter(
 		return nil, err
 	}
 
-	// Set ListTypeFilter and TabTypeFilter
-	filter.ListTypeFilter = datasetapi.ListTypeFilter(request.ListType) // 区分工作台还是资产中心
-	filter.TabTypeFilter = datasetapi.TabTypeFilter(request.TabType)
+	// 管理员模式不需要区分
+	if !request.Header.Context.InManagementMode {
+		// Set ListTypeFilter and TabTypeFilter
+		filter.ListTypeFilter = datasetapi.ListTypeFilter(request.ListType) // 区分工作台还是资产中心
+		filter.TabTypeFilter = datasetapi.TabTypeFilter(request.TabType)
+	}
 
 	// Basic filters
 	if request.Name != "" {
@@ -279,7 +282,7 @@ func (s *DatasetManagerService) ListBriefDatasetsWithVersions(
 			Category:       pb.DatasetCategory(pb.DatasetCategory_value[item.Category]),
 			Format:         pb.DatasetFormat(pb.DatasetFormat_value[item.Format]),
 			Purpose:        pbcommon.WorkloadType(pbcommon.WorkloadType_value[item.Purpose]),
-			ScopeType:      pbcommon.Ownership(pbcommon.Ownership_value[item.ScopeType]),
+			ScopeType:      pbcommon.Ownership(item.ScopeType),
 			VersionItems:   versionItems,
 		}
 	}
