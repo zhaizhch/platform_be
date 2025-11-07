@@ -155,6 +155,31 @@ type InferServiceRepoInterface interface {
 	// - param: 统计参数（ScopeType, ScopeID, OwnerID）
 	// 返回：ownerCount（指定owner的数量）、scopeCount（范围内的总数）、错误信息。
 	ReportCounts(ctx context.Context, tx *gorm.DB, param *api.InferServiceReportParams) (int64, int64, error)
+
+	// BatchDelete 批量删除推理服务记录
+	// - ctx: 上下文
+	// - tx: 事务/DB句柄
+	// - ids: 需要删除的服务ID列表
+	// 返回：成功删除的ID列表、失败项列表、错误信息
+	BatchDelete(
+		ctx context.Context,
+		tx *gorm.DB,
+		ids []types.UUID,
+	) ([]types.UUID, []*api.DeleteFailureItem, error)
+
+	// GetBatchByIDs 批量查询指定ID的推理服务，支持组织和项目过滤
+	// - ctx: 上下文
+	// - tx: 事务/DB句柄
+	// - ids: 需要查询的服务ID列表
+	// - organizationID: 组织ID（可选，为空时不过滤）
+	// - projectID: 项目ID（可选，为空时不过滤）
+	// 返回：发布服务对象列表和错误信息
+	GetBatchByIDs(
+		ctx context.Context,
+		tx *gorm.DB,
+		ids []types.UUID,
+		organizationID, projectID types.UUID,
+	) ([]*api.InferServicePO, error)
 }
 
 // ServingInstanceRepoInterface 推理服务实例仓库接口

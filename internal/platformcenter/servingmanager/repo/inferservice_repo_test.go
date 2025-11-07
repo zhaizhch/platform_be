@@ -119,7 +119,7 @@ func TestInferServiceRepo_Delete(t *testing.T) {
 			expectError: false,
 			setupMock: func(mock sqlmock.Sqlmock) {
 				mock.ExpectBegin()
-				mock.ExpectExec(regexp.QuoteMeta(`UPDATE "infer_serving" SET "deleted_at"=`)).
+				mock.ExpectExec(regexp.QuoteMeta(`UPDATE "infer_serving_services" SET "deleted_at"=`)).
 					WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg()).
 					WillReturnResult(sqlmock.NewResult(0, 1))
 				mock.ExpectCommit()

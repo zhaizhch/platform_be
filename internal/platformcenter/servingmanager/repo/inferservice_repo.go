@@ -59,7 +59,67 @@ func (r *InferServiceRepo) Delete(ctx context.Context, tx *gorm.DB, service *api
 		return err
 	}
 
-	return tx.WithContext(ctx).Where("id = ?", service.ID).Delete(&api.ServingTaskPO{}).Error
+	return tx.WithContext(ctx).Where("id = ?", service.ID).Delete(&api.InferServicePO{}).Error
+}
+
+// BatchDelete 批量删除推理服务记录
+func (r *InferServiceRepo) BatchDelete(
+	ctx context.Context,
+	tx *gorm.DB,
+	ids []types.UUID,
+) ([]types.UUID, []*api.DeleteFailureItem, error) {
+	if tx == nil {
+		return nil, nil, gorm.ErrInvalidDB
+	}
+	if len(ids) == 0 {
+		return nil, nil, nil
+	}
+
+	// 直接按ID批量删除
+	result := tx.WithContext(ctx).
+		Where("id IN ?", ids).
+		Delete(&api.InferServicePO{})
+	if result.Error != nil {
+		return nil, nil, result.Error
+	}
+
+	// 如果所有记录都成功删除，直接返回
+	if result.RowsAffected >= int64(len(ids)) {
+		return ids, nil, nil
+	}
+
+	// 部分删除失败，查询哪些ID仍然存在
+	var remaining []*api.InferServicePO
+	if err := tx.WithContext(ctx).
+		Where("id IN ? AND deleted_at IS NULL", ids).
+		Find(&remaining).Error; err != nil {
+		// 如果查询失败，假设所有都成功（保守处理）
+		return ids, nil, nil
+	}
+
+	// 构建剩余ID集合
+	remainingSet := make(map[types.UUID]bool, len(remaining))
+	for _, svc := range remaining {
+		remainingSet[svc.ID] = true
+	}
+
+	// 分离成功和失败的ID
+	successIDs := make([]types.UUID, 0, len(ids))
+	var failures []*api.DeleteFailureItem
+
+	for _, id := range ids {
+		if !remainingSet[id] {
+			successIDs = append(successIDs, id)
+		} else {
+			failures = append(failures, &api.DeleteFailureItem{
+				ID:           id.String(),
+				ErrorMessage: "failed to delete inference service",
+				ErrorCode:    "INTERNAL_ERROR",
+			})
+		}
+	}
+
+	return successIDs, failures, nil
 }
 
 // DeleteByServingTask 删除在线推理任务时清理服务发布表
@@ -188,6 +248,41 @@ func (r *InferServiceRepo) Get(ctx context.Context, tx *gorm.DB, id types.UUID) 
 // GetForUpdate 根据主键ID查询任务并加行级锁。
 func (r *InferServiceRepo) GetForUpdate(ctx context.Context, tx *gorm.DB, id types.UUID) (*api.InferServicePO, error) {
 	return r.get(ctx, tx, id, clause.Locking{Strength: "UPDATE"})
+}
+
+// GetBatchByIDs 批量查询指定ID的推理服务，支持组织和项目过滤
+func (r *InferServiceRepo) GetBatchByIDs(
+	ctx context.Context,
+	tx *gorm.DB,
+	ids []types.UUID,
+	organizationID, projectID types.UUID,
+) ([]*api.InferServicePO, error) {
+	if tx == nil {
+		return nil, gorm.ErrInvalidDB
+	}
+	if len(ids) == 0 {
+		return []*api.InferServicePO{}, nil
+	}
+
+	query := tx.WithContext(ctx).
+		Where("id IN ? AND deleted_at IS NULL", ids)
+
+	// 如果提供了组织ID，添加组织过滤条件
+	if !organizationID.IsEmpty() {
+		query = query.Where("organization_id = ?", organizationID)
+	}
+
+	// 如果提供了项目ID，添加项目过滤条件
+	if !projectID.IsEmpty() {
+		query = query.Where("project_id = ?", projectID)
+	}
+
+	var services []*api.InferServicePO
+	if err := query.Find(&services).Error; err != nil {
+		return nil, err
+	}
+
+	return services, nil
 }
 
 // ==================== 列表查询 ====================

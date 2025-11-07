@@ -27,7 +27,7 @@ func (s *Service) ListInferenceService(
 	ctx context.Context,
 	req *pb.ListInferenceServiceRequest,
 ) (*pb.ListInferenceServiceResponse, error) {
-	userID, _, _, traceID := types.GetHeaderInfo(req.Header)
+	userID, _, projectID, traceID := types.GetHeaderInfo(req.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
 
@@ -39,7 +39,10 @@ func (s *Service) ListInferenceService(
 	}
 	logger.Debugf("inference service query params:\n%s", params.DebugString())
 
-	// 2，TODO: 鉴权
+	// 2，如果是在header里指定了项目， 需要先鉴权，其他在业务层鉴权
+	if !projectID.IsEmpty() && s.client.CheckAuth(ctx, req.Header, "ViewService", nil) != nil {
+		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "permission denied")
+	}
 
 	// 3，调用业务层进行查询
 	_list, total, err := s.svcMgr.ListInferService(ctx, req.Header, params)
@@ -213,6 +216,73 @@ func (s *Service) DeleteInferenceService(
 	}
 
 	return &common.SuccessResponse{}, nil
+}
+
+// BatchDeleteInferenceService 处理批量删除推理服务的请求。
+// 权限：需要每个服务对应的组织单元下的 DeleteService 操作权限。
+//
+// 请求：使用 BatchDeleteInferenceServiceRequest，需包含服务ID列表（1-100个）。
+// 返回：BatchResponse，包含成功处理的ID列表和错误信息（如果有）。
+// 可能的错误：
+//   - 400 InvalidArguments：请求参数不合法
+//   - 401 Unauthorized：未通过认证 （一般是上层拦截器负责，但调用IAM接口也可能返回该错误）
+//   - 403 PermissionDenied：无权限
+//   - 500 Internal：系统内部错误
+func (s *Service) BatchDeleteInferenceService(
+	ctx context.Context,
+	req *pb.BatchDeleteInferenceServiceRequest,
+) (*common.BatchResponse, error) {
+	userID, _, projectID, traceID := types.GetHeaderInfo(req.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+
+	// 1. 参数校验和解析
+	if len(req.Ids) == 0 {
+		return nil, errors.NewRPCError(codes.InvalidArguments, "ids list is empty")
+	}
+
+	ids := make([]types.UUID, 0, len(req.Ids))
+	for _, idStr := range req.Ids {
+		id := types.MustParseUUID(idStr)
+		ids = append(ids, id)
+	}
+
+	logger.Infof("request to batch delete inference services: count=%d", len(ids))
+
+	// 只允许在管理模式下进行批量删除
+	if !req.Header.Context.InManagementMode {
+		return nil, errors.NewRPCErrorf(
+			codes.InvalidArguments,
+			"batch delete inference services is only supported in management mode",
+		)
+	}
+	// 2，如果是在header里指定了项目， 需要先鉴权，其他在业务层鉴权
+	if !projectID.IsEmpty() && s.client.CheckAuth(ctx, req.Header, "DeleteService", nil) != nil {
+		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "permission denied")
+	}
+
+	// 3. 调用业务层进行批量删除
+	result, err := s.svcMgr.BatchDeleteInferService(ctx, req.Header, ids)
+	if err != nil {
+		logger.Error(err)
+		if stderrors.Is(err, api.ErrNotFound) {
+			return nil, errors.NewRPCErrorf(codes.InferServiceNotFound, "inference service not found: %v", err)
+		}
+
+		return nil, errors.NewRPCErrorf(
+			codes.BatchDeleteInferServiceFailed,
+			"failed to batch delete inference services: %v",
+			err,
+		)
+	}
+
+	// 4. 直接返回BatchResponse（无需转换，因为proto已经定义为BatchResponse）
+	logger.Infof(
+		"batch delete inference services completed: success=%d",
+		len(result.SucceededIds),
+	)
+
+	return result, nil
 }
 
 // DeleteScopedInferenceService 处理清理某个范围内的发布服务请求。

@@ -137,6 +137,44 @@ func (s *inferServiceMgr) checkInferServicePermission(
 	return nil
 }
 
+// isServiceDeletable 检查服务是否在可管理范围内，可删除
+func (s *inferServiceMgr) isServiceDeletable(
+	svc *api.InferServicePO,
+	hasPlatformPermission bool,
+	visibleOrgs, visibleProjects []types.UUID,
+) bool {
+	svcOwnerType := types.OwnerType(svc.ScopeType)
+
+	// 平台级别服务：需要平台管理员权限
+	if svcOwnerType == types.OwnerTypePlatform {
+		return hasPlatformPermission
+	}
+
+	// 组织级别服务：需要在可见组织列表中
+	if svcOwnerType == types.OwnerTypeOrganization {
+		if len(visibleOrgs) == 0 {
+			return false
+		}
+		return slices.Contains(visibleOrgs, svc.OrganizationID)
+	}
+
+	// 项目级别服务：需要在可见项目列表中
+	if svcOwnerType == types.OwnerTypeProject {
+		if len(visibleProjects) == 0 {
+			return false
+		}
+		return slices.Contains(visibleProjects, svc.ProjectID)
+	}
+
+	// 用户级别服务：在管理模式下可以删除，否则需要检查创建者
+	if svcOwnerType == types.OwnerTypeUser {
+		// 个人私有服务，不能删除，仅跟随在线推理任务一起删除
+		return false
+	}
+
+	return true
+}
+
 // processStaleInferService 处理过期的推理服务
 func (s *inferServiceMgr) processStaleInferService(
 	ctx context.Context,
@@ -365,6 +403,147 @@ func (s *inferServiceMgr) DeleteInferService(ctx context.Context, id types.UUID)
 		logger.Infof("deleted inference service: %v", id)
 		return nil // 所有操作成功
 	})
+}
+
+// BatchDeleteInferService 批量删除推理服务发布
+//
+//nolint:gocyclo,funlen // 批量删除逻辑复杂，但结构清晰，保持现状
+func (s *inferServiceMgr) BatchDeleteInferService(
+	ctx context.Context,
+	header *common.Header,
+	ids []types.UUID,
+) (*common.BatchResponse, error) {
+	logger := trace.GetLogger(ctx)
+	logger.Infof("batch delete inference services: count=%d", len(ids))
+
+	// 防御性检查
+	if header == nil || len(ids) == 0 {
+		return nil, api.NewErrInternalWithMessage("invalid header which is nil or empty ids list")
+	}
+
+	// 1. 批量查询所有服务
+	orgID, projID, scopeType := types.ExtractScopeTypeFromHeader(header)
+	services, err := s.svcRepo.GetBatchByIDs(ctx, s.db, ids, orgID, projID)
+	if err != nil {
+		logger.Errorf("failed to query inference services: %v", err)
+		return nil, api.NewErrInternal(err)
+	}
+
+	// 构建服务ID映射
+	serviceMap := make(map[types.UUID]*api.InferServicePO, len(services))
+	for _, svc := range services {
+		serviceMap[svc.ID] = svc
+	}
+	if len(serviceMap) == 0 {
+		return nil, api.NewErrBatchNotFound(ids, orgID, projID)
+	}
+
+	// 2. 获取可见组织和项目列表
+	entityNames, err := getVisibleOrgAndProjects(
+		ctx, header, s.client, scopeType,
+		orgID, projID,
+	)
+	if err != nil {
+		logger.Errorf("failed to get visible orgs and projects: %v", err)
+		return nil, api.NewErrInternal(err)
+	}
+	visibleProjects := extractVisibleEntites(entityNames[commonapi.EntityIntProject])
+	visibleOrgs := extractVisibleEntites(entityNames[commonapi.EntityIntOrganization])
+
+	// 3. 检查平台管理员权限
+	hasPlatformPermission := false
+	if scopeType == types.OwnerTypePlatform && header.Context.InManagementMode {
+		if err := s.client.CheckPlatformAuth(ctx, header, ""); err == nil {
+			hasPlatformPermission = true
+		}
+	}
+
+	// 4. 业务层判断：分类处理每个ID
+	allowedIDs := make([]types.UUID, 0, len(ids))
+	notInScopeFailures := make([]*api.DeleteFailureItem, 0)
+	conflictFailures := make([]*api.DeleteFailureItem, 0)
+
+	for _, id := range ids {
+		svc, exists := serviceMap[id]
+		if !exists {
+			// 不在scope内
+			notInScopeFailures = append(notInScopeFailures, &api.DeleteFailureItem{
+				ID:           id.String(),
+				ErrorCode:    "NOT_IN_SCOPE",
+				ErrorMessage: "inference service not found in the specified scope",
+			})
+			continue
+		}
+
+		// 检查是否在可管理范围内（权限检查）
+		if !s.isServiceDeletable(svc, hasPlatformPermission, visibleOrgs, visibleProjects) {
+			// 没有权限删除
+			conflictFailures = append(conflictFailures, &api.DeleteFailureItem{
+				ID:           id.String(),
+				ErrorCode:    "NO_PERMISSION",
+				ErrorMessage: "inference service has no permission to delete",
+			})
+			continue
+		}
+
+		allowedIDs = append(allowedIDs, id)
+	}
+
+	// 5. 执行批量删除
+	var successIDs []types.UUID
+	var internalFailures []*api.DeleteFailureItem
+
+	if len(allowedIDs) > 0 {
+		if err := executeInTx(ctx, s.db, func(tx *gorm.DB) error {
+			var txErr error
+			successIDs, internalFailures, txErr = s.svcRepo.BatchDelete(ctx, tx, allowedIDs)
+			return txErr
+		}); err != nil {
+			logger.Errorf("failed to batch delete inference services: %v", err)
+			return nil, api.NewErrInternal(err)
+		}
+
+		// repo层返回的失败项标记为内部错误
+		for _, failure := range internalFailures {
+			failure.ErrorCode = "INTERNAL_ERROR"
+		}
+	}
+
+	// 6. 合并所有失败项
+	allFailures := make([]*api.DeleteFailureItem, 0,
+		len(notInScopeFailures)+len(conflictFailures)+len(internalFailures))
+	allFailures = append(allFailures, notInScopeFailures...)
+	allFailures = append(allFailures, conflictFailures...)
+	allFailures = append(allFailures, internalFailures...)
+
+	// 转换为字符串列表
+	succeededIDs := make([]string, 0, len(successIDs))
+	for _, id := range successIDs {
+		succeededIDs = append(succeededIDs, id.String())
+	}
+
+	// 7. 构造响应
+	var errorResp *common.ErrorResponse
+	if len(allFailures) > 0 {
+		errorResp = &common.ErrorResponse{
+			Code:    "PARTIAL_FAILURE",
+			Reason:  "Batch delete completed with failures",
+			Message: "Some services failed to delete",
+		}
+	}
+
+	logger.Debugw("batch delete inference services completed",
+		"success_count", len(succeededIDs),
+		"not_in_scope_count", len(notInScopeFailures),
+		"conflict_count", len(conflictFailures),
+		"internal_error_count", len(internalFailures),
+		"total_failure_count", len(allFailures),
+	)
+
+	return &common.BatchResponse{
+		SucceededIds: succeededIDs,
+		Error:        errorResp,
+	}, nil
 }
 
 // DeleteScopedInferService 批量删除指定范围(scopeType, scopeID)内的推理服务发布

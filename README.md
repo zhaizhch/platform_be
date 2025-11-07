@@ -330,14 +330,15 @@ make fvt-deps
 venv/bin/python -m pytest test/localfvt/platformcenter/test_user.py -v
 ```
 
-### 日志查看
+### localfvt的日志查看
 ```bash
-# 查看服务日志
-tail -f /var/log/ai-platform/platformcenter.log
-
-# 查看测试日志
-tail -f output/localfvt-*/test.log
+# 失败时查看测试日志
+ls output/localfvt-last/fails/*/logs
 ```
+
+`info`日志里包含的服务的主要日志
+`access`日志里有输入的payload
+`stdout`日志里有数据库的SQL记录
 
 ## 贡献指南
 

@@ -4,6 +4,8 @@ import (
 	"errors"
 	"testing"
 
+	"gitlab.bjuci.io/platform-be/internal/common/types"
+
 	"github.com/stretchr/testify/assert"
 )
 
@@ -104,4 +106,76 @@ func TestNewErrNotCancelScalable(t *testing.T) {
 	assert.Contains(t, err.Error(), "123")
 	assert.Contains(t, err.Error(), "deployed")
 	assert.True(t, errors.Is(err, ErrConflict))
+}
+
+func TestNewErrBatchNotFound(t *testing.T) {
+	id1 := types.NewUUID()
+	id2 := types.NewUUID()
+	ids := []types.UUID{id1, id2}
+
+	t.Run("Project Scope", func(t *testing.T) {
+		projID := types.NewUUID()
+		orgID := types.NewUUID()
+		err := NewErrBatchNotFound(ids, orgID, projID)
+
+		assert.Error(t, err)
+		assert.Contains(t, err.Error(), id1.String())
+		assert.Contains(t, err.Error(), id2.String())
+		assert.Contains(t, err.Error(), "in project")
+		assert.Contains(t, err.Error(), projID.String())
+		assert.True(t, errors.Is(err, ErrNotFound))
+	})
+
+	t.Run("Organization Scope", func(t *testing.T) {
+		orgID := types.NewUUID()
+		projID := types.UUID{} // Empty project ID
+		err := NewErrBatchNotFound(ids, orgID, projID)
+
+		assert.Error(t, err)
+		assert.Contains(t, err.Error(), id1.String())
+		assert.Contains(t, err.Error(), id2.String())
+		assert.Contains(t, err.Error(), "in organization")
+		assert.Contains(t, err.Error(), orgID.String())
+		assert.NotContains(t, err.Error(), "in project")
+		assert.True(t, errors.Is(err, ErrNotFound))
+	})
+
+	t.Run("Platform Scope", func(t *testing.T) {
+		orgID := types.UUID{}  // Empty organization ID
+		projID := types.UUID{} // Empty project ID
+		err := NewErrBatchNotFound(ids, orgID, projID)
+
+		assert.Error(t, err)
+		assert.Contains(t, err.Error(), id1.String())
+		assert.Contains(t, err.Error(), id2.String())
+		assert.Contains(t, err.Error(), "in platform scope")
+		assert.NotContains(t, err.Error(), "in project")
+		assert.NotContains(t, err.Error(), "in organization")
+		assert.True(t, errors.Is(err, ErrNotFound))
+	})
+
+	t.Run("Empty IDs List", func(t *testing.T) {
+		orgID := types.NewUUID()
+		projID := types.NewUUID()
+		emptyIDs := []types.UUID{}
+		err := NewErrBatchNotFound(emptyIDs, orgID, projID)
+
+		assert.Error(t, err)
+		assert.Contains(t, err.Error(), "in project")
+		assert.Contains(t, err.Error(), projID.String())
+		assert.True(t, errors.Is(err, ErrNotFound))
+	})
+
+	t.Run("Single ID", func(t *testing.T) {
+		singleID := []types.UUID{id1}
+		orgID := types.NewUUID()
+		projID := types.NewUUID()
+		err := NewErrBatchNotFound(singleID, orgID, projID)
+
+		assert.Error(t, err)
+		assert.Contains(t, err.Error(), id1.String())
+		assert.Contains(t, err.Error(), "in project")
+		assert.Contains(t, err.Error(), projID.String())
+		assert.True(t, errors.Is(err, ErrNotFound))
+	})
 }

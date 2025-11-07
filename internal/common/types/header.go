@@ -129,6 +129,27 @@ func ExtractOrgAndProjectIDs(in *common.Header) (orgID, projectID UUID, err erro
 	return orgID, projectID, nil
 }
 
+// ExtractScopeTypeFromHeader 从header中提取组织和项目ID，并确定scopeType
+func ExtractScopeTypeFromHeader(
+	header *common.Header,
+) (orgID, projID UUID, scopeType OwnerType) {
+	scopeType = OwnerTypePlatform
+	if header == nil || header.GetContext() == nil {
+		return UUID{}, UUID{}, scopeType
+	}
+
+	orgID = MustParseUUIDContainEmptyStr(header.GetContext().OrganizationId)
+	projID = MustParseUUIDContainEmptyStr(header.GetContext().ProjectId)
+	if !orgID.IsEmpty() {
+		scopeType = OwnerTypeOrganization
+	}
+	if !projID.IsEmpty() {
+		scopeType = OwnerTypeProject
+	}
+
+	return orgID, projID, scopeType
+}
+
 // GetTraceInfo get Trace info by pbcommon.Header and return
 func GetTraceInfo(in *common.Header) (traceID string, debug bool) {
 	debug = false

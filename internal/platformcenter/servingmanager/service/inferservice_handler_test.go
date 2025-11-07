@@ -471,6 +471,211 @@ func TestDeleteInferenceService(t *testing.T) {
 	})
 }
 
+// TestBatchDeleteInferenceService 测试批量删除推理服务
+func TestBatchDeleteInferenceService(t *testing.T) {
+	userID := int64(123)
+	projectID := types.NewUUID().String()
+	orgID := types.NewUUID().String()
+	serviceID1 := types.NewUUID()
+	serviceID2 := types.NewUUID()
+
+	mockTaskMgr := &MockServingTaskUsecase{}
+	mockSvcMgr := &MockInferServiceUsecase{}
+	fakeClient := client.NewFakeExternalClient()
+	s := &Service{
+		taskMgr: mockTaskMgr,
+		svcMgr:  mockSvcMgr,
+		client:  fakeClient,
+	}
+
+	t.Run("Success", func(t *testing.T) {
+		req := &pb.BatchDeleteInferenceServiceRequest{
+			Header: &commonpb.Header{
+				User: &commonpb.User{Id: userID, Username: "testuser"},
+				Context: &commonpb.Context{
+					ProjectId:        projectID,
+					OrganizationId:   orgID,
+					InManagementMode: true,
+				},
+			},
+			Ids: []string{serviceID1.String(), serviceID2.String()},
+		}
+
+		mockResult := &commonpb.BatchResponse{
+			SucceededIds: []string{serviceID1.String(), serviceID2.String()},
+		}
+
+		mockSvcMgr.On("BatchDeleteInferService", mock.Anything, mock.MatchedBy(func(ids []types.UUID) bool {
+			return len(ids) == 2 && ids[0] == serviceID1 && ids[1] == serviceID2
+		})).Return(mockResult, nil)
+
+		resp, err := s.BatchDeleteInferenceService(context.Background(), req)
+
+		assert.NoError(t, err)
+		assert.NotNil(t, resp)
+		assert.Len(t, resp.SucceededIds, 2)
+		assert.Contains(t, resp.SucceededIds, serviceID1.String())
+		assert.Contains(t, resp.SucceededIds, serviceID2.String())
+		mockSvcMgr.AssertExpectations(t)
+	})
+
+	t.Run("Empty IDs List", func(t *testing.T) {
+		mockSvcMgr.ExpectedCalls = nil // Reset mock expectations
+		mockSvcMgr.Calls = nil
+
+		req := &pb.BatchDeleteInferenceServiceRequest{
+			Header: &commonpb.Header{
+				User: &commonpb.User{Id: userID, Username: "testuser"},
+				Context: &commonpb.Context{
+					ProjectId:        projectID,
+					OrganizationId:   orgID,
+					InManagementMode: true,
+				},
+			},
+			Ids: []string{},
+		}
+
+		resp, err := s.BatchDeleteInferenceService(context.Background(), req)
+
+		assert.Error(t, err)
+		assert.Nil(t, resp)
+		rpcErr := &errors.RPCError{}
+		ok := stderrors.As(err, &rpcErr)
+		assert.True(t, ok)
+		assert.Equal(t, codes.InvalidArguments, rpcErr.ErrorCode)
+	})
+
+	t.Run("Not Management Mode", func(t *testing.T) {
+		mockSvcMgr.ExpectedCalls = nil // Reset mock expectations
+		mockSvcMgr.Calls = nil
+
+		req := &pb.BatchDeleteInferenceServiceRequest{
+			Header: &commonpb.Header{
+				User: &commonpb.User{Id: userID, Username: "testuser"},
+				Context: &commonpb.Context{
+					ProjectId:        projectID,
+					OrganizationId:   orgID,
+					InManagementMode: false,
+				},
+			},
+			Ids: []string{serviceID1.String()},
+		}
+
+		resp, err := s.BatchDeleteInferenceService(context.Background(), req)
+
+		assert.Error(t, err)
+		assert.Nil(t, resp)
+		rpcErr := &errors.RPCError{}
+		ok := stderrors.As(err, &rpcErr)
+		assert.True(t, ok)
+		assert.Equal(t, codes.InvalidArguments, rpcErr.ErrorCode)
+	})
+
+	t.Run("Permission Denied - With ProjectID", func(t *testing.T) {
+		mockSvcMgr.ExpectedCalls = nil // Reset mock expectations
+		mockSvcMgr.Calls = nil
+
+		// Create a client that will return permission denied
+		denyClient := client.NewFakeExternalClient()
+		denyClient.CheckAuthError = errors.NewRPCErrorf(codes.PermissionDenied, "permission denied")
+		sWithDeny := &Service{
+			taskMgr: mockTaskMgr,
+			svcMgr:  mockSvcMgr,
+			client:  denyClient,
+		}
+
+		req := &pb.BatchDeleteInferenceServiceRequest{
+			Header: &commonpb.Header{
+				User: &commonpb.User{Id: userID, Username: "testuser"},
+				Context: &commonpb.Context{
+					ProjectId:        projectID,
+					OrganizationId:   orgID,
+					InManagementMode: true,
+				},
+			},
+			Ids: []string{serviceID1.String()},
+		}
+
+		resp, err := sWithDeny.BatchDeleteInferenceService(context.Background(), req)
+
+		assert.Error(t, err)
+		assert.Nil(t, resp)
+		rpcErr := &errors.RPCError{}
+		ok := stderrors.As(err, &rpcErr)
+		assert.True(t, ok)
+		assert.Equal(t, codes.PermissionDenied, rpcErr.ErrorCode)
+	})
+
+	t.Run("Business Layer Error", func(t *testing.T) {
+		mockSvcMgr.ExpectedCalls = nil // Reset mock expectations
+		mockSvcMgr.Calls = nil
+
+		req := &pb.BatchDeleteInferenceServiceRequest{
+			Header: &commonpb.Header{
+				User: &commonpb.User{Id: userID, Username: "testuser"},
+				Context: &commonpb.Context{
+					ProjectId:        projectID,
+					OrganizationId:   orgID,
+					InManagementMode: true,
+				},
+			},
+			Ids: []string{serviceID1.String()},
+		}
+
+		mockSvcMgr.On("BatchDeleteInferService", mock.Anything, mock.MatchedBy(func(ids []types.UUID) bool {
+			return len(ids) == 1 && ids[0] == serviceID1
+		})).Return(nil, stderrors.New("database error"))
+
+		resp, err := s.BatchDeleteInferenceService(context.Background(), req)
+
+		assert.Error(t, err)
+		assert.Nil(t, resp)
+		rpcErr := &errors.RPCError{}
+		ok := stderrors.As(err, &rpcErr)
+		assert.True(t, ok)
+		assert.Equal(t, codes.BatchDeleteInferServiceFailed, rpcErr.ErrorCode)
+		mockSvcMgr.AssertExpectations(t)
+	})
+
+	t.Run("Partial Success", func(t *testing.T) {
+		mockSvcMgr.ExpectedCalls = nil // Reset mock expectations
+		mockSvcMgr.Calls = nil
+
+		req := &pb.BatchDeleteInferenceServiceRequest{
+			Header: &commonpb.Header{
+				User: &commonpb.User{Id: userID, Username: "testuser"},
+				Context: &commonpb.Context{
+					ProjectId:        projectID,
+					OrganizationId:   orgID,
+					InManagementMode: true,
+				},
+			},
+			Ids: []string{serviceID1.String(), serviceID2.String()},
+		}
+
+		mockResult := &commonpb.BatchResponse{
+			SucceededIds: []string{serviceID1.String()},
+			Error: &commonpb.ErrorResponse{
+				Code:    codes.InferServiceNotFound.Code,
+				Message: "service not found",
+			},
+		}
+
+		mockSvcMgr.On("BatchDeleteInferService", mock.Anything, mock.MatchedBy(func(ids []types.UUID) bool {
+			return len(ids) == 2 && ids[0] == serviceID1 && ids[1] == serviceID2
+		})).Return(mockResult, nil)
+
+		resp, err := s.BatchDeleteInferenceService(context.Background(), req)
+
+		assert.NoError(t, err)
+		assert.NotNil(t, resp)
+		assert.Len(t, resp.SucceededIds, 1)
+		assert.Equal(t, serviceID1.String(), resp.SucceededIds[0])
+		assert.NotNil(t, resp.Error)
+		mockSvcMgr.AssertExpectations(t)
+	})
+}
+
 // TestDeleteScopedInferenceService 测试批量删除推理服务
 func TestDeleteScopedInferenceService(t *testing.T) {
 	userID := int64(123)
