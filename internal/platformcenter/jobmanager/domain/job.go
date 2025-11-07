@@ -133,7 +133,7 @@ const (
 	JobStatePending   JobState = "PENDING"
 	JobStateScheduled JobState = "SCHEDULED"
 	JobStateStarting  JobState = "STARTING"
-	JobStateRunning   JobState = "RUNNIG"
+	JobStateRunning   JobState = "RUNNING"
 	JobStateStopping  JobState = "STOPPING"
 	JobStateStopped   JobState = "STOPPED"
 	// JobStateSucceeding JobState = "SUCCEEDING"

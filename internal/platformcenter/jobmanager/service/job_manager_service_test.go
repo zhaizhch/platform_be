@@ -560,3 +560,26 @@ func TestGetJob_OngoingScaleOp(t *testing.T) {
 	}
 	assert.True(t, reflect.DeepEqual(ongoingScaleOp, jobAPI.Job.Status.OngoingScaleOp))
 }
+
+func TestCountJobs(t *testing.T) {
+	setupDB(t)
+
+	// 构造数据
+	job := createOneJob(t)
+	updateJobFunc(t, job.ID, func(job *domain.Job) {
+		job.Status.State = domain.JobStateRunning
+	})
+
+	// 执行测试方法
+	resp, err := svc.CountActiveJobs(ctx, &pb.CountActiveJobsRequest{
+		Header: &commonpb.Header{
+			User: &commonpb.User{Id: 1001},
+			Context: &commonpb.Context{
+				OrganizationId: job.Metadata.Ownership.OrganizationID.String(),
+				ProjectId:      job.Metadata.Ownership.ProjectID.String(),
+			},
+		},
+	})
+	assert.Nil(t, err)
+	assert.Equal(t, 1, len(resp.JobCounts))
+}
