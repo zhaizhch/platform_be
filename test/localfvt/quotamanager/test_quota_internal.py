@@ -13,6 +13,18 @@ class TestQuotaGrpcManager:
         platformcenter = ctx.grpc_server("PlatformCenter")
         platformcenter.start()
 
+        db = ctx.pgsql_database("PlatformPgsqlDB")
+        db.execute("INSERT INTO images (id, name, tag, description,type, size, used_for, source_type, status,"
+                   "creator_id, owner_id, owner_type, project_id, organization_id, cluster_id, source_from, fqin, "
+                   "created_at, updated_at) VALUES( '8f0e783d-d23f-4ee6-93fc-7425a47210c7','user8-experiment-nlp',"
+                   "'r0.1','用户testuser-8的实验性NLP训练镜像，包含Gaudi2加速库', 2, 7345621890, B'0000000000010100', 2, 1, "
+                   "10, '5', 1, 'a1b2c3d4-e5f6-4789-b0c1-d2e3f4a5b6c7', 'f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6', "
+                   "'00000000-0000-0000-0000-000000000001', "
+                   "'workspace://users/10/builds/finetune-runtime', "
+                   "'registry.org2.local/users/testuser-8/experiment-nlp:r0.2',"
+                   "'2025-09-12T12:00:00+00:00'::TIMESTAMPTZ,"
+                   "'2025-09-18T08:30:00+00:00'::TIMESTAMPTZ);", fetch=False)# user_id =5 的用户并不在该项目(组织2下的项目B)下
+
         quotamanager = ctx.grpc_server("QuotaManagerServer")
         quotamanager.start()
 
