@@ -542,6 +542,7 @@ func (h *Service) GetImage(
 	}
 
 	pbImage := utils.ToProtoImage(image, labels)
+	h.populateImageDetailNames(logger, header, req.Header, image, pbImage, inManagementMode)
 	debugWithTrace(
 		ctx,
 		logger,
@@ -3396,6 +3397,190 @@ func populateOwnerName(
 		}
 	default:
 		// no owner name mapping available for remaining owner types
+	}
+}
+
+// populateImageDetailNames 补全镜像详情中的展示名称
+// 在不影响主流程的情况下填充创建者、拥有者、项目和组织的名称
+//
+// 参数:
+// - logger: 日志记录器
+// - header: 请求头快照，包含用户与范围
+// - reqHeader: 原始请求头，用于提取上下文名称
+// - image: 镜像模型对象
+// - pbImage: 镜像详情的 protobuf 对象
+// - inManagementMode: 是否处于管理模式
+//
+// 返回值:
+// - 无
+//
+// 处理流程:
+// 1. 若镜像或返回体为空，则直接返回
+// 2. 构建组织及项目名称映射
+// 3. 回填项目与组织名称
+// 4. 获取用户名称并填充创建者名称
+// 5. 若拥有者名称为空则补充显示名称
+func (h *Service) populateImageDetailNames(
+	logger *zap.SugaredLogger,
+	header headerSnapshot,
+	reqHeader *pbcommon.Header,
+	image *models.Image,
+	pbImage *proto.Image,
+	inManagementMode bool,
+) {
+	if image == nil || pbImage == nil {
+		return
+	}
+
+	orgUnitNames := h.buildOrgUnitNameMapForImage(logger, header, reqHeader, inManagementMode)
+	h.fillProjectOrgNames(pbImage, orgUnitNames)
+
+	userNames := h.fetchUserNamesForImage(logger, image)
+	if creator := userNames[image.CreatorID]; creator != "" {
+		pbImage.CreatorName = creator
+	}
+
+	if pbImage.OwnerName != "" {
+		return
+	}
+
+	if owner := h.resolveOwnerDisplayName(logger, image, userNames, orgUnitNames); owner != "" {
+		pbImage.OwnerName = owner
+	}
+}
+
+// buildOrgUnitNameMapForImage 构建镜像关联的组织单元名称映射
+// 结合 IAM 查询结果与请求头上下文补全项目和组织名称
+//
+// 参数:
+// - logger: 日志记录器
+// - header: 请求头快照
+// - reqHeader: 原始请求头
+// - inManagementMode: 是否处于管理模式
+//
+// 返回值:
+// - map[string]string: 组织单元 ID 到名称的映射
+//
+// 处理流程:
+// 1. 调用 IAM 客户端获取可见组织/项目名称
+// 2. 合并请求上下文中的组织/项目名称
+// 3. 返回合并后的名称映射
+func (h *Service) buildOrgUnitNameMapForImage(
+	logger *zap.SugaredLogger,
+	header headerSnapshot,
+	reqHeader *pbcommon.Header,
+	inManagementMode bool,
+) map[string]string {
+	orgUnitNames := map[string]string{}
+	names, err := h.fetchOrgUnitNameMap(logger, header.userID, inManagementMode)
+	if err != nil {
+		logger.Warnf("failed to fetch org unit names for image %s: %v", header.projectID.String(), err)
+	} else {
+		for id, name := range names {
+			orgUnitNames[id] = name
+		}
+	}
+
+	h.enrichOrgUnitNamesFromContext(orgUnitNames, header, reqHeader)
+	return orgUnitNames
+}
+
+// fillProjectOrgNames 回填镜像详情中的项目与组织名称
+// 使用名称映射填充 protobuf 对象中的 ProjectName 和 OrganizationName
+//
+// 参数:
+// - pbImage: 镜像详情的 protobuf 对象
+// - orgUnitNames: 组织单元名称映射
+//
+// 返回值:
+// - 无
+//
+// 处理流程:
+// 1. 若映射为空则直接返回
+// 2. 根据 project_id 设置项目名称
+// 3. 根据 organization_id 设置组织名称
+func (h *Service) fillProjectOrgNames(pbImage *proto.Image, orgUnitNames map[string]string) {
+	if pbImage == nil || len(orgUnitNames) == 0 {
+		return
+	}
+
+	if projectID := strings.TrimSpace(pbImage.GetProjectId()); projectID != "" {
+		if name := strings.TrimSpace(orgUnitNames[projectID]); name != "" {
+			pbImage.ProjectName = name
+		}
+	}
+
+	if orgID := strings.TrimSpace(pbImage.GetOrganizationId()); orgID != "" {
+		if name := strings.TrimSpace(orgUnitNames[orgID]); name != "" {
+			pbImage.OrganizationName = name
+		}
+	}
+}
+
+// fetchUserNamesForImage 查询镜像相关用户的展示名称
+// 通过 IAM 客户端获取创建者与用户拥有者的显示名
+//
+// 参数:
+// - logger: 日志记录器
+// - image: 镜像模型对象
+//
+// 返回值:
+// - map[int64]string: 用户 ID 到显示名的映射
+//
+// 处理流程:
+// 1. 调用 IAM 客户端查询镜像涉及的用户名称
+// 2. 若查询失败则记录日志并返回空映射
+func (h *Service) fetchUserNamesForImage(
+	logger *zap.SugaredLogger,
+	image *models.Image,
+) map[int64]string {
+	userNames, err := h.fetchUserDisplayNames([]*models.Image{image})
+	if err != nil {
+		logger.Warnf("failed to fetch user display names for image %s: %v", image.ID.String(), err)
+		return map[int64]string{}
+	}
+	return userNames
+}
+
+// resolveOwnerDisplayName 解析镜像拥有者的展示名称
+// 按拥有者类型从用户或组织名称映射中选择显示名称
+//
+// 参数:
+// - logger: 日志记录器
+// - image: 镜像模型对象
+// - userNames: 用户名称映射
+// - orgUnitNames: 组织单元名称映射
+//
+// 返回值:
+// - string: 拥有者展示名称，若无法解析则为空字符串
+//
+// 处理流程:
+// 1. 拥有者为用户时解析用户 ID 并返回用户名称
+// 2. 拥有者为项目或组织时返回对应的组织单元名称
+// 3. 其它类型返回空字符串
+func (h *Service) resolveOwnerDisplayName(
+	logger *zap.SugaredLogger,
+	image *models.Image,
+	userNames map[int64]string,
+	orgUnitNames map[string]string,
+) string {
+	switch image.OwnerType {
+	case types.OwnerTypeUser:
+		ownerID, err := strconv.ParseInt(image.OwnerID, 10, 64)
+		if err != nil {
+			logger.Warnf(
+				"failed to parse owner id %s for image %s: %v",
+				image.OwnerID,
+				image.ID.String(),
+				err,
+			)
+			return ""
+		}
+		return userNames[ownerID]
+	case types.OwnerTypeProject, types.OwnerTypeOrganization:
+		return orgUnitNames[image.OwnerID]
+	default:
+		return ""
 	}
 }
 
