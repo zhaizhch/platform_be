@@ -54,6 +54,13 @@ var (
 		codes.InvalidArgument,
 		http.StatusBadRequest,
 	)
+	// InvalidAuthorizationFormat the authorization header format is invalid
+	InvalidAuthorizationFormat = Factory.RegisterCode(
+		"070110",
+		"Unauthenticated",
+		codes.InvalidArgument,
+		http.StatusBadRequest,
+	)
 
 	// FailCheckPermissions failed to check user permissions due to internal error
 	FailCheckPermissions = Factory.RegisterCode(
