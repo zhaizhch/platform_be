@@ -128,7 +128,6 @@ func BuildPyTorchJobTemplate(req *pb.CreateFinetunesTaskRequest,
 
 	// 2 获取配置
 	trainConfig := trainutils.GetTrainConfig()
-	// Set basic metadata
 	// 3 Fill ObjectMeta basic info
 	job.Name = fmt.Sprintf("ft-%s", trainDetail.TrainID)
 	job.Namespace = trainConfig.Pod.Namespace

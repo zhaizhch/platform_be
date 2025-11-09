@@ -353,11 +353,9 @@ func BuildEntityFromFineTuneRequest(
 		result.HyperParameters = entity.HyperParameters{
 			Epochs:                    req.GetHyperParameters().GetEpochs(),
 			LearningRate:              req.GetHyperParameters().GetLearningRate(),
-			BatchSize:                 req.GetHyperParameters().GetBatchSize(),
 			MaxSamples:                req.GetHyperParameters().GetMaxSamples(),
 			WarmupSteps:               req.GetHyperParameters().GetWarmupSteps(),
 			MaxSeqLength:              req.GetHyperParameters().GetMaxSeqLength(),
-			MaxGradNorm:               req.GetHyperParameters().GetMaxGradNorm(),
 			GradientAccumulationSteps: req.GetHyperParameters().GetGradientAccumulationSteps(),
 			OptimizationMethod:        req.GetHyperParameters().GetOptimizationMethod(),
 			LoggingSteps:              req.GetHyperParameters().GetLoggingSteps(),
@@ -365,6 +363,26 @@ func BuildEntityFromFineTuneRequest(
 			ExtraParams:               req.GetHyperParameters().GetExtraParams().AsMap(),
 			AccelerateMode:            req.GetHyperParameters().GetAccelerateMode(),
 			DistributionMode:          req.GetDistributionMode(),
+		}
+		// 处理专属字段
+		if req.GetFineTuneType() == api2.FineTuneTypeList[0] {
+			result.HyperParameters.PTParams = &entity.PTParameters{
+				PerDeviceTrainBatchSize: req.GetHyperParameters().GetPtParams().GetPerDeviceTrainBatchSize(),
+				LrSchedulerType:         req.GetHyperParameters().GetPtParams().GetLrSchedulerType(),
+				DoTrain:                 req.GetHyperParameters().GetPtParams().GetDoTrain(),
+				OverwriteCache:          req.GetHyperParameters().GetPtParams().GetOverwriteCache(),
+				PreprocessingNumWorkers: req.GetHyperParameters().GetPtParams().GetPreprocessingNumWorkers(),
+				PlotLoss:                req.GetHyperParameters().GetPtParams().GetPlotLoss(),
+				OverwriteOutputDir:      req.GetHyperParameters().GetPtParams().GetOverwriteOutputDir(),
+				BF16:                    req.GetHyperParameters().GetPtParams().GetBf16(),
+				DdpTimeout:              req.GetHyperParameters().GetPtParams().GetDdpTimeout(),
+			}
+		} else if req.GetFineTuneType() == api2.FineTuneTypeList[1] {
+			result.HyperParameters.SFTParams = &entity.SFTParameters{
+				BatchSize:   req.GetHyperParameters().GetSftParams().GetBatchSize(),
+				MaxGradNorm: req.GetHyperParameters().GetSftParams().GetMaxGradNorm(),
+				ValSize:     req.GetHyperParameters().GetSftParams().GetValSize(),
+			}
 		}
 		// 处理LoraParameters
 		if req.GetHyperParameters().GetLoraParams() != nil {
@@ -374,22 +392,6 @@ func BuildEntityFromFineTuneRequest(
 				LoraDropout:      req.GetHyperParameters().GetLoraParams().GetLoraDropout(),
 				LoraTarget:       req.GetHyperParameters().GetLoraParams().GetLoraTarget(),
 				AdditionalTarget: req.GetHyperParameters().GetLoraParams().GetAdditionalTarget(),
-			}
-		}
-		// 处理ZeroOptimizationConfig
-		if req.GetHyperParameters().GetDeepspeedConfig() != nil {
-			deepspeedConfig := req.GetHyperParameters().GetDeepspeedConfig()
-			result.HyperParameters.DeepspeedConfig = &entity.ZeroOptimizationConfig{
-				Stage: deepspeedConfig.GetStage(),
-			}
-
-			// 处理OffloadOptimizerConfig
-			if deepspeedConfig.GetOffloadOptimizer() != nil {
-				offloadOptimizer := deepspeedConfig.GetOffloadOptimizer()
-				result.HyperParameters.DeepspeedConfig.OffloadOptimizer = &entity.OffloadOptimizerConfig{
-					Device:    offloadOptimizer.GetDevice(),
-					PinMemory: offloadOptimizer.GetPinMemory(),
-				}
 			}
 		}
 	}
@@ -616,7 +618,6 @@ func ConvertToPBTrainList(detailEntity *entity.TrainDetailEntity) (*pb.TrainList
 		list.EndTime = detailEntity.EndTime.String()
 	}
 
-	// 处理复杂字段: Model
 	// 处理复杂字段: Model 仅在微调下展示第一个（目前仅有一个）
 	if detailEntity.JobType == string(api2.JobTypeFinetunes) {
 		if len(detailEntity.Model) > 0 {
@@ -741,9 +742,6 @@ func handleHyperParametersField(entity *entity.TrainDetailEntity, detail *pb.Tra
 	// 处理LoraParameters
 	handleLoraParameters(entity, detail)
 
-	// 处理ZeroOptimizationConfig
-	handleZeroOptimizationConfig(entity, detail)
-
 	// 处理ExtraParams
 	handleHyperExtraParams(entity, detail)
 }
@@ -755,26 +753,48 @@ func hasHyperParameters(entity *entity.TrainDetailEntity) bool {
 		hp.MaxSamples != 0 || hp.WarmupSteps != 0 || hp.MaxSeqLength != 0 ||
 		hp.MaxGradNorm != 0 || hp.GradientAccumulationSteps != 0 ||
 		hp.OptimizationMethod != "" || hp.LoggingSteps != 0 || hp.SaveSteps != 0 ||
-		hp.LoraParams != nil || len(hp.ExtraParams) > 0 ||
-		hp.DeepspeedConfig != nil || hp.AccelerateMode != ""
+		hp.LoraParams != nil || len(hp.ExtraParams) > 0 || hp.AccelerateMode != ""
 }
 
 // buildHyperParameters 构建超参数对象
 func buildHyperParameters(entity *entity.TrainDetailEntity) *pb.HyperParameters {
-	return &pb.HyperParameters{
+	result := &pb.HyperParameters{
 		Epochs:                    entity.HyperParameters.Epochs,
 		LearningRate:              entity.HyperParameters.LearningRate,
-		BatchSize:                 entity.HyperParameters.BatchSize,
 		MaxSamples:                entity.HyperParameters.MaxSamples,
 		WarmupSteps:               entity.HyperParameters.WarmupSteps,
 		MaxSeqLength:              entity.HyperParameters.MaxSeqLength,
-		MaxGradNorm:               entity.HyperParameters.MaxGradNorm,
 		GradientAccumulationSteps: entity.HyperParameters.GradientAccumulationSteps,
 		OptimizationMethod:        entity.HyperParameters.OptimizationMethod,
 		LoggingSteps:              entity.HyperParameters.LoggingSteps,
 		SaveSteps:                 entity.HyperParameters.SaveSteps,
 		AccelerateMode:            entity.HyperParameters.AccelerateMode,
 	}
+
+	// 检查 PTParams 是否为 nil 指针，避免在反射时发生 panic
+	if entity.HyperParameters.PTParams != nil && entity.FineTuneType == api2.FineTuneTypeList[0] {
+		pt := &pb.PTParameters{
+			PerDeviceTrainBatchSize: entity.HyperParameters.PTParams.PerDeviceTrainBatchSize,
+			LrSchedulerType:         entity.HyperParameters.PTParams.LrSchedulerType,
+			DoTrain:                 entity.HyperParameters.PTParams.DoTrain,
+			OverwriteCache:          entity.HyperParameters.PTParams.OverwriteCache,
+			PreprocessingNumWorkers: entity.HyperParameters.PTParams.PreprocessingNumWorkers,
+			PlotLoss:                entity.HyperParameters.PTParams.PlotLoss,
+			OverwriteOutputDir:      entity.HyperParameters.PTParams.OverwriteOutputDir,
+			Bf16:                    entity.HyperParameters.PTParams.BF16,
+			DdpTimeout:              entity.HyperParameters.PTParams.DdpTimeout,
+		}
+		result.PtParams = pt
+	} else if entity.HyperParameters.SFTParams != nil && entity.FineTuneType == api2.FineTuneTypeList[1] {
+		sft := &pb.SFTParameters{
+			BatchSize:   entity.HyperParameters.SFTParams.BatchSize,
+			MaxGradNorm: entity.HyperParameters.SFTParams.MaxGradNorm,
+			ValSize:     entity.HyperParameters.SFTParams.ValSize,
+		}
+		result.SftParams = sft
+	}
+
+	return result
 }
 
 // handleLoraParameters 处理Lora参数
@@ -786,30 +806,6 @@ func handleLoraParameters(entity *entity.TrainDetailEntity, detail *pb.TrainDeta
 			LoraDropout:      entity.HyperParameters.LoraParams.LoraDropout,
 			LoraTarget:       entity.HyperParameters.LoraParams.LoraTarget,
 			AdditionalTarget: entity.HyperParameters.LoraParams.AdditionalTarget,
-		}
-	}
-}
-
-// handleZeroOptimizationConfig 处理零优化配置
-func handleZeroOptimizationConfig(entity *entity.TrainDetailEntity, detail *pb.TrainDetailResponse) {
-	if entity.HyperParameters.DeepspeedConfig != nil {
-		detail.HyperParameters.DeepspeedConfig = &pb.ZeroOptimizationConfig{
-			Stage:               entity.HyperParameters.DeepspeedConfig.Stage,
-			AllgatherPartitions: entity.HyperParameters.DeepspeedConfig.AllgatherPartitions,
-			AllgatherBucketSize: entity.HyperParameters.DeepspeedConfig.AllgatherBucketSize,
-			OverlapComm:         entity.HyperParameters.DeepspeedConfig.OverlapComm,
-			ReduceScatter:       entity.HyperParameters.DeepspeedConfig.ReduceScatter,
-			ReduceBucketSize:    entity.HyperParameters.DeepspeedConfig.ReduceBucketSize,
-			ContiguousGradients: entity.HyperParameters.DeepspeedConfig.ContiguousGradients,
-			RoundRobinGradients: entity.HyperParameters.DeepspeedConfig.RoundRobinGradients,
-		}
-
-		// 处理OffloadOptimizerConfig
-		if entity.HyperParameters.DeepspeedConfig.OffloadOptimizer != nil {
-			detail.HyperParameters.DeepspeedConfig.OffloadOptimizer = &pb.OffloadOptimizerConfig{
-				Device:    entity.HyperParameters.DeepspeedConfig.OffloadOptimizer.Device,
-				PinMemory: entity.HyperParameters.DeepspeedConfig.OffloadOptimizer.PinMemory,
-			}
 		}
 	}
 }

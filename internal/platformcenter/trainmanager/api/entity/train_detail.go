@@ -152,23 +152,100 @@ type HyperParameters struct {
 	LoggingSteps int32 `json:"logging_steps,omitempty"`
 	// 保存步数,可选
 	SaveSteps int32 `json:"save_steps,omitempty"`
-	// 其他自定义参数,以map形式存储
-	ExtraParams map[string]interface{} `json:"extra_params,omitempty"`
+	// 数据模版类型 none/qwen/llama
+	Template string `json:"template,omitempty"`
 	// Deepspeed配置,可选
-	DeepspeedConfig *ZeroOptimizationConfig `json:"deepspeed_config,omitempty"`
+	Deepspeed *Deepspeed `json:"deepspeed,omitempty"`
 	// 加速方式 fa2 / unsloth / liger_kernel
 	AccelerateMode string `json:"accelerate_mode,omitempty"`
 	// 分布训练方式 ddp / deepspeed / fsdp
 	DistributionMode string `json:"distribution_mode,omitempty"`
+	// SFT 训练独有参数
+	SFTParams *SFTParameters `json:"sft_params,omitempty"`
+	// PT 训练独有参数
+	PTParams *PTParameters `json:"pt_params,omitempty"`
+	// 其他自定义参数,以map形式存储
+	ExtraParams map[string]interface{} `json:"extra_params,omitempty"`
 }
 
 // isEmpty 检查 HyperParameters 是否为空值
 func (h *HyperParameters) isEmpty() bool {
-	return h.Epochs == 0 && h.LearningRate == 0 && h.BatchSize == 0 && h.MaxSamples == 0 &&
-		h.WarmupSteps == 0 && h.MaxSeqLength == 0 && h.MaxGradNorm == 0 &&
-		h.GradientAccumulationSteps == 0 && h.OptimizationMethod == "" &&
-		h.LoraParams == nil && h.LoggingSteps == 0 && h.SaveSteps == 0 &&
-		len(h.ExtraParams) == 0 && h.DeepspeedConfig == nil && h.AccelerateMode == ""
+	if h.hasBasicParams() {
+		return false
+	}
+	if h.hasAdvancedParams() {
+		return false
+	}
+	if h.hasTrainingSpecificParams() {
+		return false
+	}
+	return len(h.ExtraParams) == 0
+}
+
+// hasBasicParams 检查是否有基础参数
+func (h *HyperParameters) hasBasicParams() bool {
+	return h.Epochs != 0 || h.LearningRate != 0 || h.BatchSize != 0 ||
+		h.MaxSamples != 0 || h.WarmupSteps != 0 || h.MaxSeqLength != 0 ||
+		h.MaxGradNorm != 0 || h.GradientAccumulationSteps != 0 ||
+		h.OptimizationMethod != ""
+}
+
+// hasAdvancedParams 检查是否有高级参数
+func (h *HyperParameters) hasAdvancedParams() bool {
+	return h.LoraParams != nil || h.LoggingSteps != 0 || h.SaveSteps != 0 ||
+		h.Template != "" || h.Deepspeed != nil || h.AccelerateMode != "" ||
+		h.DistributionMode != ""
+}
+
+// hasTrainingSpecificParams 检查是否有训练特定参数
+func (h *HyperParameters) hasTrainingSpecificParams() bool {
+	return h.SFTParams != nil || h.PTParams != nil
+}
+
+// SFTParameters Sft 训练独有参数
+type SFTParameters struct {
+	// 批次大小,可选
+	BatchSize int32 `json:"batch_size,omitempty"`
+	// 最大梯度范数,可选
+	MaxGradNorm float64 `json:"max_grad_norm,omitempty"`
+	// 验证集比例
+	ValSize int32 `json:"val_size,omitempty"`
+}
+
+// PTParameters PrePostTrain 参数
+type PTParameters struct {
+	// 单设备训练批次大小
+	PerDeviceTrainBatchSize int32 `json:"per_device_train_batch_size,omitempty"`
+	// 学习率曲线(默认为cosine)
+	LrSchedulerType string `json:"lr_scheduler_type,omitempty"`
+	// 执行训练(默认为True)
+	DoTrain bool `json:"do_train"`
+	// 覆盖预处理缓存(默认为True)
+	OverwriteCache bool `json:"overwrite_cache"`
+	// 预处理线程数(默认为16)
+	PreprocessingNumWorkers int32 `json:"preprocessing_num_workers,omitempty"`
+	// 绘制损失曲线(默认为True)
+	PlotLoss bool `json:"plot_loss"`
+	// 覆盖输出目录(默认为True)
+	OverwriteOutputDir bool `json:"overwrite_output_dir"`
+	// 启用bfloat16精度(默认为True)
+	BF16 bool `json:"bf16"`
+	// 分布式通信超时时间(默认为180000000)
+	DdpTimeout int64 `json:"ddp_timeout,omitempty"`
+}
+
+// Deepspeed Zero优化配置 DeepSpeed使用
+type Deepspeed struct {
+	// train_micro_batch_size_per_gpu : auto
+	TrainMicroBatchSizePerGpu string `json:"train_micro_batch_size_per_gpu,omitempty"`
+	// zero_optimization
+	ZeroOptimization *ZeroOptimization `json:"zero_optimization,omitempty"`
+}
+
+// ZeroOptimization Zero优化配置
+type ZeroOptimization struct {
+	// stage 3
+	Stage int32 `json:"stage,omitempty"`
 }
 
 // Value 实现 driver.Valuer 接口，用于将 HyperParameters 序列化为 JSON 存储到数据库
@@ -377,24 +454,6 @@ type DatasetVersion struct {
 type TaskKeyInfo struct {
 	ID         string `json:"id"`
 	TaskAPIKey string `json:"task_api_key"`
-}
-
-// RuntimeImage 运行时镜像结构体
-type RuntimeImage struct {
-	// 模型的名称,必填
-	Name string `json:"name"`
-	// 模型的id,必填
-	ID string `json:"ID"`
-	// 模型的镜像,必填
-	Image string `json:"image"`
-	// 模型的launcher,必填
-	Launcher string `json:"launcher"`
-	// 环境变量 非必填
-	Envs map[string]string `json:"envs,omitempty"`
-	// 其他自定义参数,以map形式存储
-	CondaHome string `json:"conda_home,omitempty"`
-	// 其他自定义参数,以map形式存储
-	CondaEnvname string `json:"conda_envname,omitempty"`
 }
 
 // GPUResource GPU资源结构体

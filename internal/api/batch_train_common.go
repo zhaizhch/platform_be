@@ -151,7 +151,7 @@ type RuntimeImage struct {
 	// 其他自定义参数,以map形式存储
 	CondaHome string `json:"conda_home,omitempty"`
 	// 其他自定义参数,以map形式存储
-	CondaEnvname string `json:"conda_envname,omitempty"`
+	CondaEnv string `json:"conda_env,omitempty"`
 }
 
 // IsEmpty 检查 RuntimeImage 是否为空
