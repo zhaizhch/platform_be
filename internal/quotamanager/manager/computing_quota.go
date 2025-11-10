@@ -10,12 +10,14 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/dbmodel"
 	"gitlab.bjuci.io/platform-be/internal/quotamanager/cache/node"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbcenter "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
 
+	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
 
@@ -238,4 +240,56 @@ func (m *InternalQuotaManager) getUpdateComputingQuota(
 		}
 	}
 	return toDeleteItemIDs, toUpdateItems
+}
+
+// ListQueueComputingQuota 查询项目下队列的计算配额列表
+func (m *InternalQuotaManager) ListQueueComputingQuota(ctx context.Context,
+	projectID string,
+) (*pbcenter.ListQueueComputingQuotaResponse, error) {
+	log := trace.GetLogger(ctx)
+	computingQuotaNode := m.computingQuotaCache.GetQuotaRootNode().FindNodeByID(types.MustParseUUID(projectID))
+	if computingQuotaNode == nil {
+		log.Errorf("not find related computing quota node: projectID=%s", projectID)
+		return nil, fmt.Errorf("not find related computing quota node: projectID=%s", projectID)
+	}
+	computingQuotaNode.Lock()
+	defer computingQuotaNode.Unlock()
+	reply := make([]*pbcenter.QueueComputingQuotaDetail, 0, len(computingQuotaNode.GetChildren()))
+	for _, queueNode := range computingQuotaNode.GetChildren() {
+		queueNode.Lock()
+		queueQuotaDetail := &pbcenter.QueueComputingQuotaDetail{
+			QueueId:           queueNode.GetID().String(),
+			ComputingQuotaMap: queueNode.GetQuota().ToPbComputingQuota(),
+		}
+		reply = append(reply, queueQuotaDetail)
+		queueNode.Unlock()
+	}
+	// 查询queue name 和 queue status
+	response := &pbcenter.ListQueueComputingQuotaResponse{
+		Items: reply,
+	}
+	m.updateQueueInfo(response)
+	return response, nil
+}
+
+func (m *InternalQuotaManager) updateQueueInfo(response *pbcenter.ListQueueComputingQuotaResponse) {
+	orgUnits := make([]*internalapi.OrgUnit, 0, len(response.Items))
+	for _, item := range response.Items {
+		orgUnits = append(orgUnits, &internalapi.OrgUnit{
+			Type: api2.Queue,
+			ID:   types.MustParseUUID(item.QueueId),
+		})
+	}
+	orgUnitMap, badIDs, err := internalapi.GetOrgUnitsWithIDs(m.db, orgUnits, false)
+	if err != nil || len(badIDs) > 0 {
+		zap.S().Errorf("get org units from pm failed: err=%v, badIDs=%v", err, badIDs)
+	}
+	for _, item := range response.Items {
+		if orgUnit, ok := orgUnitMap[item.QueueId]; ok {
+			item.QueueName = orgUnit.Name
+			item.QueueStatus = orgUnit.Status
+		} else {
+			zap.S().Errorf("queue org unit not found: queueID=%s", item.QueueId)
+		}
+	}
 }

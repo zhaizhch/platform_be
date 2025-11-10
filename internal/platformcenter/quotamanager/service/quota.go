@@ -210,3 +210,16 @@ func (s *QuotaManagerService) ListQuotaTree(ctx context.Context,
 	}
 	return s.quotaClient.ListQuotaTree(ctx, req)
 }
+
+// ListQueueComputingQuota 查询项目下队列的计算配额
+func (s *QuotaManagerService) ListQueueComputingQuota(ctx context.Context,
+	request *pbcenter.ListQueueComputingQuotaRequest,
+) (*pbcenter.ListQueueComputingQuotaResponse, error) {
+	// 鉴权操作，只有管理员拥有权限
+	if !s.auth(request.GetHeader(), types.MustParseUUID(request.ProjectId),
+		api.Project, ViewAction) {
+		return nil, errors.NewRPCErrorf(codes.PermissionDenied,
+			"user has no permission to view queue's quota under project(%s)", request.ProjectId)
+	}
+	return s.quotaClient.ListQueueComputingQuota(ctx, request)
+}

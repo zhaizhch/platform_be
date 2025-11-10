@@ -786,3 +786,31 @@ class TestQuotaGrpcManager:
         assert response.entity_quota_map["6f7a8b9c-0d1e-4234-f5a6-b7c8d9e0f1a2"].quota.computing_quota_map["A100-2"].priority_quota_map["nonguaranteed"].accelerator_count == 0
         assert response.entity_quota_map["6f7a8b9c-0d1e-4234-f5a6-b7c8d9e0f1a2"].quota.computing_quota_map["A100-2"].priority_quota_map["nonguaranteed"].cpu_cores == 0
         assert response.entity_quota_map["6f7a8b9c-0d1e-4234-f5a6-b7c8d9e0f1a2"].quota.computing_quota_map["A100-2"].priority_quota_map["nonguaranteed"].host_mem_mib == 0
+
+    @pytest.mark.smoke
+    def test_list_queue_computing_quota(self,ctx):
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+        quotamanager = ctx.grpc_server("QuotaManagerServer")
+        quotamanager.start()
+        grpc_client = quotamanager.client(endpoint="grpc", service="QuotaManagerService")
+
+        import aipilot.v2.common.header_pb2 as header_pb2
+        import aipilot.v2.common.quota_meta_pb2 as quota_meta_pb2
+        import aipilot.v2.platformcenter.quotamanager.quota_pb2 as quota_center_pb2
+        import aipilot.v2.quotamanager.quota_pb2 as quota_manager_pb2
+
+        project_id = "b2c3d4e5-f6a7-4891-bcde-f23456789012"
+
+        request = quota_center_pb2.ListQueueComputingQuotaRequest(
+            project_id=project_id,
+        )
+        response = grpc_client.ListQueueComputingQuota(request)
+        assert len(response.items) == 2, str(response)
+        assert response.items[0].queue_name != ""
+        assert response.items[0].queue_id != ""
+        assert response.items[0].queue_status == "active"
+        if response.items[0].queue_id == "c3d4e5f6-a7b8-4901-cdef-345678901234":
+            assert response.items[0].computing_quota_map["A100-1"].priority_quota_map["high"].accelerator_count == 8
+        else:
+            assert response.items[0].computing_quota_map["V100-1"].priority_quota_map["high"].accelerator_count == 8
