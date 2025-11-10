@@ -113,7 +113,11 @@ message UserStorageQuota{ // 用户存储配额，表示一个用户的存储配
 }
 
 message ListStorageQuotaResponse{ // 查询用户存储配额响应
-  map<int64, UserStorageQuota> storage_quota_map = 1;// 用户存储配额映射，key为用户ID，value为用户存储配额信息
+  map<string, UserStorageQuotaMap> storage_quota_map = 1;// 存储配额映射，key为项目ID，value为用户存储配额映射
+}
+
+message UserStorageQuotaMap{
+  map<int64, UserStorageQuota> user_storage_quota_map = 1;// 用户存储配额映射，key为用户ID，value为用户存储配额信息
 }
 
 // 如果项目ID不为空，则删除该项目下的用户，否则如果组织ID不为空，则删除组织下的用户，如果都为空，则删除平台下的用户。

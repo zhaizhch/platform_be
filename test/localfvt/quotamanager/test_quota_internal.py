@@ -384,6 +384,7 @@ class TestQuotaGrpcManager:
         import aipilot.v2.quotamanager.quota_pb2 as quota_manager_pb2
 
         # 查询用户的存储配额
+        project_id2 = "f6a7b8c9-d0e1-4f23-abcd-ef1234567890"
         request = quota_manager_pb2.ListStorageQuotaRequest(
             user_storage_info_list=[
                 quota_meta_pb2.UserStorageInfo(
@@ -398,16 +399,24 @@ class TestQuotaGrpcManager:
                     user_id=7,
                     project_id=project_id,
                 ),
+                quota_meta_pb2.UserStorageInfo(
+                    user_id=6,
+                    project_id=project_id2,
+                ),
             ]
         )
         response = grpc_client.ListUserStorageQuota(request)
-        assert len(response.storage_quota_map) == 3
-        assert response.storage_quota_map[5].development_storage_quota_gib== 100
-        assert response.storage_quota_map[5].asset_storage_quota_gib== 200
-        assert response.storage_quota_map[6].development_storage_quota_gib== 100
-        assert response.storage_quota_map[6].asset_storage_quota_gib== 200
-        assert response.storage_quota_map[7].development_storage_quota_gib== 100
-        assert response.storage_quota_map[7].asset_storage_quota_gib== 200
+        assert len(response.storage_quota_map[project_id].user_storage_quota_map) == 3
+        assert len(response.storage_quota_map[project_id2].user_storage_quota_map) == 1
+        assert response.storage_quota_map[project_id].user_storage_quota_map[5].development_storage_quota_gib== 100
+        assert response.storage_quota_map[project_id].user_storage_quota_map[5].asset_storage_quota_gib== 200
+        assert response.storage_quota_map[project_id].user_storage_quota_map[6].development_storage_quota_gib== 100
+        assert response.storage_quota_map[project_id].user_storage_quota_map[6].asset_storage_quota_gib== 200
+        assert response.storage_quota_map[project_id].user_storage_quota_map[7].development_storage_quota_gib== 100
+        assert response.storage_quota_map[project_id].user_storage_quota_map[7].asset_storage_quota_gib== 200
+        assert response.storage_quota_map[project_id2].user_storage_quota_map[6].development_storage_quota_gib== 100
+        assert response.storage_quota_map[project_id2].user_storage_quota_map[6].asset_storage_quota_gib== 200
+        #支持同一个用户在不同项目下不同的存储配额的查询
 
         # modify the user storage quota
         update_request = {
@@ -434,9 +443,9 @@ class TestQuotaGrpcManager:
             ]
         )
         response = grpc_client.ListUserStorageQuota(request)
-        assert len(response.storage_quota_map) == 1
-        assert response.storage_quota_map[5].development_storage_quota_gib== 50
-        assert response.storage_quota_map[5].asset_storage_quota_gib== 100
+        assert len(response.storage_quota_map[project_id].user_storage_quota_map) == 1
+        assert response.storage_quota_map[project_id].user_storage_quota_map[5].development_storage_quota_gib== 50
+        assert response.storage_quota_map[project_id].user_storage_quota_map[5].asset_storage_quota_gib== 100
 
         # put storage quota usage
         put_request = quota_manager_pb2.StorageQuotaUsageRequest(
