@@ -122,6 +122,53 @@ func (c *IAMClient) CanCreateImageInProject(
 	return res, err
 }
 
+// CanViewProjectSharedImages 校验用户是否具备查看项目共享镜像的权限
+// 该权限是多数项目级镜像查询的基础要求
+//
+// 参数:
+// - userID: 用户唯一标识
+// - projectID: 项目唯一标识
+// - inManagementMode: 是否处于管理模式
+// - failOnNonActive: 组织/项目未激活时是否视为失败
+//
+// 返回值:
+// - bool: true 表示具备项目元数据查看权限
+// - error: 权限校验失败时返回错误
+//
+// 处理流程:
+// 1. 构造 PermissionViewSharedImage 权限校验请求
+// 2. 调用 VerifyPermissions 校验项目范围的共享镜像查看权限
+// 3. 返回校验结果
+func (c *IAMClient) CanViewProjectSharedImages(
+	userID int64,
+	projectID types.UUID,
+	inManagementMode bool,
+	failOnNonActive bool,
+) (bool, error) {
+	if projectID.IsEmpty() {
+		return false, fmt.Errorf("project id is empty")
+	}
+	permissions := []iamAPI.VerifyPermissionItem{
+		{
+			OrgUnit: projectAPI.OrgUnit{
+				Type: api.Project,
+				ID:   projectID,
+			},
+			PermissionIDs: []int64{
+				api.PermissionIDMap[api.PermissionViewSharedImage],
+			},
+		},
+	}
+	res, _, err := iamAPI.VerifyPermissions(
+		c.db,
+		userID,
+		permissions,
+		inManagementMode,
+		failOnNonActive,
+	)
+	return res, err
+}
+
 // CanCreateImageInOrganization 校验组织内创建镜像权限
 //
 // 参数:

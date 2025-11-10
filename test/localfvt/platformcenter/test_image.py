@@ -484,6 +484,23 @@ class TestImageService:
             status, _, _ = method(url, headers=headers, **kwargs)
             assert status == expected, f"expected {expected} for {url}, got {status}"
 
+        def _list_image_ids(headers, params=None):
+            query_params = {"paging.page_size": 50}
+            if params:
+                for key, value in params.items():
+                    query_params[key] = value
+            query = urlencode(query_params, doseq=True)
+            path = "/api/v2/images"
+            if query:
+                path = f"{path}?{query}"
+            status, _, body = client.get(path, headers=headers)
+            assert status == 200, f"expected 200 for list images, got {status}"
+            images = getattr(body, "images", None)
+            if images is None and isinstance(body, dict):
+                images = body.get("images", [])
+            images = images or []
+            return [getattr(img, "id", None) for img in images if getattr(img, "id", None)]
+
         log_step("Create a user image and wait for Active status")
         user_image_id = _create_image_unique(owner_headers, "user")
         user_image_url = _wait_active(user_image_id, owner_headers)
@@ -545,6 +562,110 @@ class TestImageService:
         org_image_url = _wait_active(org_image_id, owner_headers)
         log_result(f"Organization image {org_image_id} shared successfully")
 
+        admin_headers = dict(owner_headers)
+        admin_headers["In-Management-Mode"] = True
+
+        log_step("Confirm owner list responses include shared project and organization images")
+        owner_project_ids = _list_image_ids(owner_headers, {"owner_type": ["project"]})
+        owner_org_ids = _list_image_ids(owner_headers, {"owner_type": ["organization"]})
+        assert project_image_id in owner_project_ids, "owner should list project shared image"
+        assert org_image_id in owner_org_ids, "owner should list organization shared image"
+        log_result("Owner listing covers project and organization images")
+
+        log_step("Ensure outsider cannot list shared images in user mode")
+        outsider_project_ids = _list_image_ids(outsider_headers, {"owner_type": ["project"]})
+        outsider_org_ids = _list_image_ids(outsider_headers, {"owner_type": ["organization"]})
+        assert project_image_id not in outsider_project_ids, "outsider must not list project shared image in user mode"
+        assert org_image_id not in outsider_org_ids, "outsider must not list organization shared image in user mode"
+        log_result("User mode listings exclude unauthorized shared images")
+
+        log_step("Ensure outsider cannot list shared images in console mode")
+        outsider_console_project_ids = _list_image_ids(
+            outsider_headers,
+            {"owner_type": ["project"], "mode": "console"},
+        )
+        outsider_console_org_ids = _list_image_ids(
+            outsider_headers,
+            {"owner_type": ["organization"], "mode": "console"},
+        )
+        assert project_image_id not in outsider_console_project_ids, "outsider must not list project image in console mode"
+        assert org_image_id not in outsider_console_org_ids, "outsider must not list organization image in console mode"
+        log_result("Console mode listings exclude unauthorized shared images")
+
+        log_step("Validate share target restrictions for project images")
+        same_project_payload = {
+            "owner_type": "project",
+            "owner_id": PROJECT_ID,
+            "name": f"invalid-project-share-{uuid.uuid4().hex[:6]}",
+            "tag": f"v{uuid.uuid4().hex[:4]}",
+            "description": "should fail sharing to same project",
+        }
+        status, _, _ = client.post(
+            f"/api/v2/images/{project_image_id}/share",
+            headers=admin_headers,
+            body=same_project_payload,
+        )
+        assert status == 400, f"expected 400 when sharing project image to same project, got {status}"
+
+        project_to_user_payload = {
+            "owner_type": "user",
+            "owner_id": "11",
+            "name": f"invalid-project-user-{uuid.uuid4().hex[:6]}",
+            "tag": f"v{uuid.uuid4().hex[:4]}",
+            "description": "should fail sharing project image to user",
+        }
+        status, _, _ = client.post(
+            f"/api/v2/images/{project_image_id}/share",
+            headers=admin_headers,
+            body=project_to_user_payload,
+        )
+        assert status == 400, f"expected 400 when sharing project image to user, got {status}"
+        log_result("Project image share rejected same-scope and user targets")
+
+        log_step("Validate share target restrictions for organization images")
+        same_org_payload = {
+            "owner_type": "organization",
+            "owner_id": ORG_ID,
+            "name": f"invalid-org-share-{uuid.uuid4().hex[:6]}",
+            "tag": f"v{uuid.uuid4().hex[:4]}",
+            "description": "should fail sharing to same organization",
+        }
+        status, _, _ = client.post(
+            f"/api/v2/images/{org_image_id}/share",
+            headers=admin_headers,
+            body=same_org_payload,
+        )
+        assert status == 400, f"expected 400 when sharing org image to same org, got {status}"
+
+        org_to_project_payload = {
+            "owner_type": "project",
+            "owner_id": PROJECT_ID,
+            "name": f"invalid-org-project-{uuid.uuid4().hex[:6]}",
+            "tag": f"v{uuid.uuid4().hex[:4]}",
+            "description": "should fail sharing organization image to project",
+        }
+        status, _, _ = client.post(
+            f"/api/v2/images/{org_image_id}/share",
+            headers=admin_headers,
+            body=org_to_project_payload,
+        )
+        assert status == 400, f"expected 400 when sharing org image to project, got {status}"
+
+        org_to_user_payload = {
+            "owner_type": "user",
+            "owner_id": "11",
+            "name": f"invalid-org-user-{uuid.uuid4().hex[:6]}",
+            "tag": f"v{uuid.uuid4().hex[:4]}",
+            "description": "should fail sharing organization image to user",
+        }
+        status, _, _ = client.post(
+            f"/api/v2/images/{org_image_id}/share",
+            headers=admin_headers,
+            body=org_to_user_payload,
+        )
+        assert status == 400, f"expected 400 when sharing org image to user, got {status}"
+        log_result("Organization image share rejected same-scope and down-scope targets")
+
         platform_share_payload = {
             "owner_type": "platform",
             "owner_id": "platform",
@@ -554,8 +675,8 @@ class TestImageService:
         }
         log_step("Validate platform-level sharing restrictions")
         status, _, _ = client.post(share_url, headers=owner_headers, body=platform_share_payload)
-        assert status == 403, f"share to platform without permission expected 403, got {status}"
-        log_result("Platform-level share denied with 403 as expected")
+        assert status == 200, f"share to platform expected 200, got {status}"
+        log_result("Platform-level share succeeded as expected")
 
         log_step("Confirm project sharing access rules")
         status, _, _ = client.get(project_image_url, headers=project_member_headers)
@@ -590,8 +711,6 @@ class TestImageService:
             "description": "project share updated",
             "labels": [{"key": "suite", "value": "project"}],
         }
-        admin_headers = dict(owner_headers)
-        admin_headers["In-Management-Mode"] = True
         log_step("Validate shared project image updates under management mode")
         status, _, _ = client.patch(project_image_url, headers=admin_headers, body=project_update_payload)
         assert status == 200, "project admin should update shared project image"

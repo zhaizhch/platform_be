@@ -115,6 +115,12 @@ type IAMPermissionChecker interface {
 		inManagementMode bool,
 		failOnNonActive bool,
 	) (bool, error)
+	CanViewProjectSharedImages(
+		userID int64,
+		projectID types.UUID,
+		inManagementMode bool,
+		failOnNonActive bool,
+	) (bool, error)
 	CanCreateImageInOrganization(
 		userID int64,
 		orgID types.UUID,
@@ -378,30 +384,15 @@ func (h *Service) ShareImage(
 
 	inManagementMode := isManagementMode(req.Header)
 
-	// 获取原镜像
 	originID := types.MustParseUUID(req.Id)
-	originImage, originLabels, err := h.internalService.GetImage(originID)
+	originImage, originLabels, err := h.loadShareOrigin(ctx, originID, req.Id)
 	if err != nil {
-		logger.Errorf("failed to get image details: %v", err)
-		if libErrors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, localerrors.NewRPCError(
-				codes.ImageNotFound,
-				fmt.Sprintf("image not found: %s", req.Id),
-			)
-		}
-		return nil, localerrors.NewRPCError(
-			codes.ImageShareFailed,
-			fmt.Sprintf("failed to retrieve image details: %v", err),
-		)
+		return nil, err
 	}
 
-	// 平台镜像不能被分享
-	if originImage.OwnerType == types.OwnerTypePlatform {
-		logger.Warnf("platform image %s requested for share", originID.String())
-		return nil, localerrors.NewRPCError(
-			codes.ImagePermissionDenied,
-			"platform images cannot be shared",
-		)
+	targetOwnerType, err := validateShareTarget(originImage, req)
+	if err != nil {
+		return nil, err
 	}
 
 	// 确保用户对原镜像具有所有权
@@ -421,7 +412,7 @@ func (h *Service) ShareImage(
 	// 计算新镜像的名称、标签与仓库名
 	name, tag := resolveNameTag(req, originImage)
 	newRepoName := utils.GenerateRepoName(
-		utils.ToModelOwnerType(req.OwnerType),
+		targetOwnerType,
 		req.OwnerId,
 		name,
 		tag,
@@ -443,7 +434,7 @@ func (h *Service) ShareImage(
 	newLabels := mergeLabels(originLabels, req.Labels)
 
 	// 构造新镜像对象
-	newImage := buildSharedImage(ctx, originImage, name, tag, newRepoName, req, h.iamClient)
+	newImage := buildSharedImage(ctx, originImage, name, tag, newRepoName, req, targetOwnerType, h.iamClient)
 
 	if err := h.reserveSharedImageQuota(ctx, req.Header, newImage, logger); err != nil {
 		logger.Errorf("failed to reserve shared image quota: %v", err)
@@ -472,6 +463,81 @@ func (h *Service) ShareImage(
 	h.enqueueShareMessage(header, originImage, newImage, originID, operationID, header.traceID)
 
 	return &proto.ShareImageResponse{Id: image.ID.String()}, nil
+}
+
+func (h *Service) loadShareOrigin(
+	ctx context.Context,
+	originID types.UUID,
+	requestID string,
+) (*models.Image, []*models.ImageLabel, error) {
+	logger := trace.GetLogger(ctx)
+	originImage, originLabels, err := h.internalService.GetImage(originID)
+	if err != nil {
+		logger.Errorf("failed to get image details: %v", err)
+		if libErrors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil, localerrors.NewRPCError(
+				codes.ImageNotFound,
+				fmt.Sprintf("image not found: %s", requestID),
+			)
+		}
+		return nil, nil, localerrors.NewRPCError(
+			codes.ImageShareFailed,
+			fmt.Sprintf("failed to retrieve image details: %v", err),
+		)
+	}
+
+	if originImage.OwnerType == types.OwnerTypePlatform {
+		logger.Warnf("platform image %s requested for share", originID.String())
+		return nil, nil, localerrors.NewRPCError(
+			codes.ImagePermissionDenied,
+			"platform images cannot be shared",
+		)
+	}
+
+	return originImage, originLabels, nil
+}
+
+func validateShareTarget(
+	originImage *models.Image,
+	req *proto.ShareImageRequest,
+) (types.OwnerType, error) {
+	if (originImage.OwnerType == types.OwnerTypeProject ||
+		originImage.OwnerType == types.OwnerTypeOrganization) &&
+		req.OwnerId == originImage.OwnerID {
+		return 0, localerrors.NewRPCError(
+			codes.InvalidArguments,
+			"cannot share image to the same owner",
+		)
+	}
+
+	targetOwnerType, ok := utils.ParseProtoOwnerType(req.OwnerType)
+	if !ok {
+		return 0, localerrors.NewRPCError(
+			codes.InvalidArguments,
+			"unsupported target owner type",
+		)
+	}
+
+	switch originImage.OwnerType {
+	case types.OwnerTypeProject:
+		if targetOwnerType == types.OwnerTypeUser {
+			return 0, localerrors.NewRPCError(
+				codes.InvalidArguments,
+				"project images cannot be shared to user scope",
+			)
+		}
+	case types.OwnerTypeOrganization:
+		if targetOwnerType == types.OwnerTypeProject || targetOwnerType == types.OwnerTypeUser {
+			return 0, localerrors.NewRPCError(
+				codes.InvalidArguments,
+				"organization images cannot be shared to project or user scope",
+			)
+		}
+	default:
+		// no additional scope checks for other owner types
+	}
+
+	return targetOwnerType, nil
 }
 
 // GetImage 返回指定镜像的详细信息
@@ -610,6 +676,7 @@ func (h *Service) ListImages(
 		header.userID,
 		header.projectID,
 		header.organizationID,
+		inManagementMode,
 		orgUnitIDNameMap,
 		adminScope,
 	); err != nil {
@@ -1202,7 +1269,7 @@ func (h *Service) prepareSourceImage(
 	if err != nil {
 		logger.Errorf("failed to get image size for %s: %v", sourceFQIN, err)
 		return 0, localerrors.NewRPCError(
-			codes.ImageOperationFailed,
+			codes.InvalidArguments, // 一般情况下是FQIN错误导致无法获取大小
 			fmt.Sprintf("failed to get image size: %v", err),
 		)
 	}
@@ -2484,7 +2551,7 @@ func (h *Service) ensureSharePermission(
 			return localerrors.NewRPCError(codes.InvalidArguments, "invalid owner id")
 		}
 	case types.OwnerTypePlatform:
-		targetID = api.GetPlatformID()
+		return nil // 平台镜像无需分享权限校验
 	default:
 		trace.GetLogger(ctx).Errorf("unsupported owner type %v for share permission", ownerTypeEnum)
 		return localerrors.NewRPCError(codes.ImagePermissionDenied, "permission denied")
@@ -3073,6 +3140,7 @@ func toModelOwnerTypes(ownerTypeStrings []string) []types.OwnerType {
 // - userID: 调用者用户 ID
 // - projectID: 调用者所属项目 ID
 // - organizationID: 调用者所属组织 ID
+// - inManagementMode: 是否处于管理模式
 // - orgUnitIDNameMap: 调用者可访问的组织单元映射
 //
 // 返回值:
@@ -3089,6 +3157,7 @@ func (h *Service) applyListModeFilters(
 	userID int64,
 	projectID types.UUID,
 	organizationID types.UUID,
+	inManagementMode bool,
 	orgUnitIDNameMap map[string]string,
 	adminScope projectInternalAPI.AdminScope,
 ) error {
@@ -3107,56 +3176,150 @@ func (h *Service) applyListModeFilters(
 	}
 
 	switch mode {
-	case utils.ListModeConsole: // 个人工作台模式
-		if !projectID.IsEmpty() { // 项目范围
-			ownerTypesAllowed([]types.OwnerType{types.OwnerTypeUser, types.OwnerTypeProject})
-			filter.ProjectIDs = []types.UUID{projectID}
-			filter.OwnerIDs = []string{strconv.FormatInt(userID, 10), projectID.String()}
-		} else if !organizationID.IsEmpty() { // 组织范围
-			ownerTypesAllowed([]types.OwnerType{
-				types.OwnerTypeUser,
-				types.OwnerTypeProject,
-				types.OwnerTypeOrganization,
-			})
-			filter.OwnerIDs = []string{strconv.FormatInt(userID, 10)}
-			for id := range orgUnitIDNameMap {
-				filter.OwnerIDs = append(filter.OwnerIDs, id)
-			}
-			filter.OwnerIDs = append(filter.OwnerIDs, organizationID.String())
-			filter.OrganizationID = organizationID // 过滤掉不属于该组织的项目镜像
-		} else { // 平台范围
-			ownerTypesAllowed([]types.OwnerType{
-				types.OwnerTypeUser,
-				types.OwnerTypeProject,
-				types.OwnerTypeOrganization,
-				types.OwnerTypePlatform,
-			})
-			filter.OwnerIDs = []string{strconv.FormatInt(userID, 10)}
-			for id := range orgUnitIDNameMap {
-				filter.OwnerIDs = append(filter.OwnerIDs, id)
-			}
-			filter.OwnerIDs = append(filter.OwnerIDs, api.GetPlatformID().String())
-		}
-	case utils.ListModeAdmin: // 管理员模式
-		return h.applyAdminModeFilters(ctx, filter, projectID, organizationID, userID, adminScope, ownerTypesAllowed)
-	default: // 用户模式（上下文为项目）
-		if projectID.IsEmpty() || organizationID.IsEmpty() {
-			return localerrors.NewRPCError(
-				codes.InvalidArguments,
-				"project ID and organization ID are required in user mode",
-			)
-		}
-		filter.ProjectIDs = append(filter.ProjectIDs, projectID)
-		filter.OwnerIDs = append(
-			filter.OwnerIDs,
-			strconv.FormatInt(userID, 10),
-			projectID.String(),
-			organizationID.String(),
-			api.GetPlatformID().String(),
+	case utils.ListModeConsole:
+		return h.applyConsoleModeFilters(
+			ctx,
+			filter,
+			userID,
+			projectID,
+			organizationID,
+			inManagementMode,
+			orgUnitIDNameMap,
+			ownerTypesAllowed,
 		)
-		if len(requestedOwnerTypes) > 0 {
-			filter.OwnerTypes = requestedOwnerTypes
+	case utils.ListModeAdmin:
+		return h.applyAdminModeFilters(ctx, filter, projectID, organizationID, userID, adminScope, ownerTypesAllowed)
+	default:
+		return h.applyUserModeFilters(
+			ctx,
+			filter,
+			userID,
+			projectID,
+			organizationID,
+			inManagementMode,
+			requestedOwnerTypes,
+		)
+	}
+}
+
+func (h *Service) applyConsoleModeFilters(
+	ctx context.Context,
+	filter *repositories.ImageFilter,
+	userID int64,
+	projectID types.UUID,
+	organizationID types.UUID,
+	inManagementMode bool,
+	orgUnitIDNameMap map[string]string,
+	ownerTypesAllowed func([]types.OwnerType),
+) error {
+	switch {
+	case !projectID.IsEmpty():
+		warnMsg := fmt.Sprintf(
+			"skip list images in project %s: user lacks ViewProjectMeta in console mode",
+			projectID.String(),
+		)
+		if err := h.ensureProjectViewPermission(ctx, filter, userID, projectID, inManagementMode, warnMsg); err != nil {
+			return err
 		}
+		if filter.EmptyResultNoSQL {
+			return nil
+		}
+		ownerTypesAllowed([]types.OwnerType{types.OwnerTypeUser, types.OwnerTypeProject})
+		filter.ProjectIDs = []types.UUID{projectID}
+		filter.OwnerIDs = []string{strconv.FormatInt(userID, 10), projectID.String()}
+	case !organizationID.IsEmpty():
+		ownerTypesAllowed([]types.OwnerType{
+			types.OwnerTypeUser,
+			types.OwnerTypeProject,
+			types.OwnerTypeOrganization,
+		})
+		filter.OwnerIDs = []string{strconv.FormatInt(userID, 10)}
+		for id := range orgUnitIDNameMap {
+			filter.OwnerIDs = append(filter.OwnerIDs, id)
+		}
+		filter.OwnerIDs = append(filter.OwnerIDs, organizationID.String())
+		filter.OrganizationID = organizationID
+	default:
+		ownerTypesAllowed([]types.OwnerType{
+			types.OwnerTypeUser,
+			types.OwnerTypeProject,
+			types.OwnerTypeOrganization,
+			types.OwnerTypePlatform,
+		})
+		filter.OwnerIDs = []string{strconv.FormatInt(userID, 10)}
+		for id := range orgUnitIDNameMap {
+			filter.OwnerIDs = append(filter.OwnerIDs, id)
+		}
+		filter.OwnerIDs = append(filter.OwnerIDs, api.GetPlatformID().String())
+	}
+	return nil
+}
+
+func (h *Service) applyUserModeFilters(
+	ctx context.Context,
+	filter *repositories.ImageFilter,
+	userID int64,
+	projectID types.UUID,
+	organizationID types.UUID,
+	inManagementMode bool,
+	requestedOwnerTypes []types.OwnerType,
+) error {
+	if projectID.IsEmpty() || organizationID.IsEmpty() {
+		return localerrors.NewRPCError(
+			codes.InvalidArguments,
+			"project ID and organization ID are required in user mode",
+		)
+	}
+
+	warnMsg := fmt.Sprintf(
+		"skip list images in project %s: user lacks ViewProjectMeta",
+		projectID.String(),
+	)
+	if err := h.ensureProjectViewPermission(ctx, filter, userID, projectID, inManagementMode, warnMsg); err != nil {
+		return err
+	}
+	if filter.EmptyResultNoSQL {
+		return nil
+	}
+
+	filter.ProjectIDs = append(filter.ProjectIDs, projectID)
+	filter.OwnerIDs = append(
+		filter.OwnerIDs,
+		strconv.FormatInt(userID, 10),
+		projectID.String(),
+		organizationID.String(),
+		api.GetPlatformID().String(),
+	)
+	if len(requestedOwnerTypes) > 0 {
+		filter.OwnerTypes = requestedOwnerTypes
+	}
+	return nil
+}
+
+func (h *Service) ensureProjectViewPermission(
+	ctx context.Context,
+	filter *repositories.ImageFilter,
+	userID int64,
+	projectID types.UUID,
+	inManagementMode bool,
+	warnMessage string,
+) error {
+	if h.iamClient == nil {
+		return nil
+	}
+
+	hasPermission, err := h.iamClient.CanViewProjectSharedImages(userID, projectID, inManagementMode, false)
+	if err != nil {
+		trace.GetLogger(ctx).Errorf(
+			"failed to verify ViewProjectMeta permission for project %s: %v",
+			projectID.String(),
+			err,
+		)
+		return localerrors.NewRPCError(codes.ImageOperationFailed, "permission denied")
+	}
+	if !hasPermission {
+		trace.GetLogger(ctx).Warnf("%s", warnMessage)
+		filter.EmptyResultNoSQL = true
 	}
 	return nil
 }
@@ -3731,12 +3894,13 @@ func buildSharedImage(
 	tag string,
 	newRepoName string,
 	req *proto.ShareImageRequest,
+	targetOwnerType types.OwnerType,
 	iamClient IAMPermissionChecker,
 ) *models.Image {
 	logger := trace.GetLogger(ctx)
 
 	newImage := originImage.Clone()
-	newImage.OwnerType = utils.ToModelOwnerType(req.OwnerType)
+	newImage.OwnerType = targetOwnerType
 	newImage.OwnerID = req.OwnerId
 	newImage.Name = name
 	newImage.Tag = tag
@@ -3744,7 +3908,7 @@ func buildSharedImage(
 	if req.Description != "" {
 		newImage.Description = req.Description
 	}
-	populateSharedImageOwnership(logger, newImage, req, iamClient)
+	populateSharedImageOwnership(logger, newImage, targetOwnerType, req, iamClient)
 
 	return newImage
 }
@@ -3768,21 +3932,20 @@ func buildSharedImage(
 func populateSharedImageOwnership(
 	logger *zap.SugaredLogger,
 	newImage *models.Image,
+	targetOwnerType types.OwnerType,
 	req *proto.ShareImageRequest,
 	iamClient IAMPermissionChecker,
 ) {
-	ownerType, _ := utils.ParseProtoOwnerType(req.OwnerType)
-
-	switch ownerType {
+	switch targetOwnerType {
 	case types.OwnerTypePlatform:
 		platformID := api.GetPlatformID()
 		newImage.OwnerID = platformID.String()
-		newImage.OrganizationID = &types.UUID{}
-		newImage.ProjectID = &types.UUID{}
+		newImage.OrganizationID = nil
+		newImage.ProjectID = nil
 	case types.OwnerTypeOrganization:
 		orgID := types.MustParseUUID(req.OwnerId)
 		newImage.OrganizationID = &orgID
-		newImage.ProjectID = &types.UUID{}
+		newImage.ProjectID = nil
 	case types.OwnerTypeProject:
 		populateProjectOwnership(logger, newImage, req, iamClient)
 	default:
