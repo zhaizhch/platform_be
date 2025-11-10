@@ -157,16 +157,25 @@ func (s *servingTaskMgr) processServedName(originalServedName string, taskID *ty
 		modelName = originalServedName[lastSlashIndex+1:]
 	}
 
-	// 将 modelName 转换为符合 K8s 服务名称要求的格式
-	// K8s 服务名称只能包含小写字母、数字和连字符，且必须以字母或数字开头和结尾
-	modelName = util.SanitizeK8sName(modelName, taskID.String())
-
-	// 获取 task UUID 的后8位作为后缀
-	taskUUIDStr := taskID.String()
-	if len(taskUUIDStr) >= 8 {
-		taskUUIDStr = taskUUIDStr[len(taskUUIDStr)-8:]
+	taskIDStr := taskID.String()
+	// K8s 资源名称只能包含小写字母、数字和连字符，且必须以字母或数字开头和结尾
+	modelName = util.SanitizeK8sName(modelName, taskIDStr)
+	if modelName == taskIDStr {
+		// 如果 modelName 是 TaskID，直接加上 m 作为 result
+		return "m" + taskIDStr
 	}
-
+	// 获取 task UUID 的后8位作为后缀
+	taskUUIDStr := taskIDStr
+	if len(taskUUIDStr) >= 8 {
+		taskUUIDStr = taskIDStr[len(taskIDStr)-8:]
+	}
+	// aibrix会用它做svc的名称，所以如果 modelName 首字符不是小写字母，则在前面添加 "m"
+	if modelName != "" {
+		firstChar := modelName[0]
+		if !(firstChar >= 'a' && firstChar <= 'z') {
+			modelName = "m" + modelName
+		}
+	}
 	// 拼接：modelName-taskUUID
 	result := modelName + "-" + taskUUIDStr
 
