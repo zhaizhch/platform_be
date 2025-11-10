@@ -537,7 +537,13 @@ class TestQuotaGrpcManager:
 
 
         # list quota tree
-        list_request = quota_center_pb2.GetQuotaRequest()
+        list_request = quota_center_pb2.GetQuotaRequest(
+            header=header_pb2.Header(
+                user=header_pb2.User(
+                    id=1
+                )
+            )
+        )
         response = grpc_client.ListQuotaTree(list_request)
         assert response.entity_type == "platform"
         assert len(response.children) == 2
@@ -574,6 +580,11 @@ class TestQuotaGrpcManager:
         assert len(proj1.children) == 0
         # 如果参数不为空，则返回两层的数据
         list_request2 = quota_center_pb2.GetQuotaRequest(
+            header=header_pb2.Header(
+                user=header_pb2.User(
+                    id=1
+                )
+            ),
             entity_type="platform",
         )
         response = grpc_client.ListQuotaTree(list_request2)
@@ -583,12 +594,54 @@ class TestQuotaGrpcManager:
         assert len(response.children[1].children) == 0
 
         list_request3 = quota_center_pb2.GetQuotaRequest(
+            header=header_pb2.Header(
+                user=header_pb2.User(
+                    id=1
+                )
+            ),
             entity_type="organization",
             entity_id="a1b2c3d4-e5f6-4890-abcd-ef1234567890"
         )
         response = grpc_client.ListQuotaTree(list_request3)
         assert response.entity_type == "organization"
         assert len(response.children) == 2
+
+        # 组织管理员
+        list_request3 = quota_center_pb2.GetQuotaRequest(
+            header=header_pb2.Header(
+                user=header_pb2.User(
+                    id=3
+                )
+            )
+        )
+        response = grpc_client.ListQuotaTree(list_request3)
+        assert response.entity_type == "platform"
+        assert len(response.children) == 1
+        assert str(response.quota) == ""
+        assert response.children[0].entity_type == "organization"
+        assert response.children[0].entity_id == "a1b2c3d4-e5f6-4890-abcd-ef1234567890"
+        assert str(response.children[0].quota) != ""
+        assert len(response.children[0].children) == 2
+        # 项目管理员
+        list_request3 = quota_center_pb2.GetQuotaRequest(
+            header=header_pb2.Header(
+                user=header_pb2.User(
+                    id=8
+                )
+            )
+        )
+        response = grpc_client.ListQuotaTree(list_request3)
+        assert response.entity_type == "platform"
+        assert len(response.children) == 1
+        assert str(response.quota) == ""
+        assert response.children[0].entity_type == "organization"
+        assert response.children[0].entity_id == "a1b2c3d4-e5f6-4890-abcd-ef1234567890"
+        assert str(response.children[0].quota) == ""
+        assert len(response.children[0].children) == 1
+        assert response.children[0].children[0].entity_type == "project"
+        assert response.children[0].children[0].entity_id == "f6a7b8c9-d0e1-4f23-abcd-ef1234567890"
+        assert str(response.children[0].children[0].quota) != ""
+
 
     @pytest.mark.smoke
     def test_list_computing_quota(self,ctx):
