@@ -132,6 +132,7 @@ func TestProcessPagingParams_SortWhitelistAndDefault(t *testing.T) {
 }
 
 func TestBuildModelMountPath(t *testing.T) {
+	setupTestConfig(t)
 	// 创建测试用的UUID
 	orgID := types.NewUUID()
 	projID := types.NewUUID()
@@ -156,7 +157,7 @@ func TestBuildModelMountPath(t *testing.T) {
 			userID:          nil,
 			targetModelID:   targetModelID,
 			targetVersionID: targetVersionID,
-			expectedPath:    "/data/models/" + targetModelID.String() + "/" + targetVersionID.String(),
+			expectedPath:    types.GetAssetsMountPoint() + "/" + types.ModelTargetsDir + "/" + targetModelID.String() + "/" + targetVersionID.String(),
 			expectedError:   false,
 		},
 		{
@@ -166,7 +167,7 @@ func TestBuildModelMountPath(t *testing.T) {
 			userID:          nil,
 			targetModelID:   targetModelID,
 			targetVersionID: targetVersionID,
-			expectedPath:    "/data/models/1/" + orgID.String() + "/" + targetModelID.String() + "/" + targetVersionID.String(),
+			expectedPath:    types.GetAssetsMountPoint() + "/" + types.ModelTargetsDir + "/" + types.DefaultClusterID + "/" + orgID.String() + "/" + targetModelID.String() + "/" + targetVersionID.String(),
 			expectedError:   false,
 		},
 		{
@@ -176,7 +177,7 @@ func TestBuildModelMountPath(t *testing.T) {
 			userID:          nil,
 			targetModelID:   targetModelID,
 			targetVersionID: targetVersionID,
-			expectedPath:    "/data/models/1/" + orgID.String() + "/" + projID.String() + "/" + targetModelID.String() + "/" + targetVersionID.String(),
+			expectedPath:    types.GetAssetsMountPoint() + "/" + types.ModelTargetsDir + "/" + types.DefaultClusterID + "/" + orgID.String() + "/" + projID.String() + "/" + targetModelID.String() + "/" + targetVersionID.String(),
 			expectedError:   false,
 		},
 		{
@@ -186,7 +187,7 @@ func TestBuildModelMountPath(t *testing.T) {
 			userID:          &userID,
 			targetModelID:   targetModelID,
 			targetVersionID: targetVersionID,
-			expectedPath:    "/data/models/1/" + orgID.String() + "/" + projID.String() + "/12345/" + targetModelID.String() + "/" + targetVersionID.String(),
+			expectedPath:    types.GetAssetsMountPoint() + "/" + types.ModelTargetsDir + "/" + types.DefaultClusterID + "/" + orgID.String() + "/" + projID.String() + "/12345/" + targetModelID.String() + "/" + targetVersionID.String(),
 			expectedError:   false,
 		},
 		{
@@ -243,17 +244,19 @@ func TestBuildModelMountPath(t *testing.T) {
 }
 
 func TestBuildPlatformModelMountPath(t *testing.T) {
+	setupTestConfig(t)
 	targetModelID := types.NewUUID()
 	targetVersionID := types.NewUUID()
 
 	path, err := BuildPlatformModelMountPath(targetModelID, targetVersionID)
 
 	require.NoError(t, err)
-	expected := "/data/models/" + targetModelID.String() + "/" + targetVersionID.String()
+	expected := types.GetAssetsMountPoint() + "/" + types.ModelTargetsDir + "/" + targetModelID.String() + "/" + targetVersionID.String()
 	assert.Equal(t, expected, path)
 }
 
 func TestBuildOrganizationModelMountPath(t *testing.T) {
+	setupTestConfig(t)
 	orgID := types.NewUUID()
 	targetModelID := types.NewUUID()
 	targetVersionID := types.NewUUID()
@@ -261,11 +264,12 @@ func TestBuildOrganizationModelMountPath(t *testing.T) {
 	path, err := BuildOrganizationModelMountPath(orgID, targetModelID, targetVersionID)
 
 	require.NoError(t, err)
-	expected := "/data/models/1/" + orgID.String() + "/" + targetModelID.String() + "/" + targetVersionID.String()
+	expected := types.GetAssetsMountPoint() + "/" + types.ModelTargetsDir + "/" + types.DefaultClusterID + "/" + orgID.String() + "/" + targetModelID.String() + "/" + targetVersionID.String()
 	assert.Equal(t, expected, path)
 }
 
 func TestBuildProjectModelMountPath(t *testing.T) {
+	setupTestConfig(t)
 	orgID := types.NewUUID()
 	projID := types.NewUUID()
 	targetModelID := types.NewUUID()
@@ -274,11 +278,12 @@ func TestBuildProjectModelMountPath(t *testing.T) {
 	path, err := BuildProjectModelMountPath(orgID, projID, targetModelID, targetVersionID)
 
 	require.NoError(t, err)
-	expected := "/data/models/1/" + orgID.String() + "/" + projID.String() + "/" + targetModelID.String() + "/" + targetVersionID.String()
+	expected := types.GetAssetsMountPoint() + "/" + types.ModelTargetsDir + "/" + types.DefaultClusterID + "/" + orgID.String() + "/" + projID.String() + "/" + targetModelID.String() + "/" + targetVersionID.String()
 	assert.Equal(t, expected, path)
 }
 
 func TestBuildPrivateModelMountPath(t *testing.T) {
+	setupTestConfig(t)
 	orgID := types.NewUUID()
 	projID := types.NewUUID()
 	targetModelID := types.NewUUID()
@@ -288,7 +293,7 @@ func TestBuildPrivateModelMountPath(t *testing.T) {
 	path, err := BuildPrivateModelMountPath(orgID, projID, targetModelID, targetVersionID, userID)
 
 	require.NoError(t, err)
-	expected := "/data/models/1/" + orgID.String() + "/" + projID.String() + "/67890/" + targetModelID.String() + "/" + targetVersionID.String()
+	expected := types.GetAssetsMountPoint() + "/" + types.ModelTargetsDir + "/" + types.DefaultClusterID + "/" + orgID.String() + "/" + projID.String() + "/67890/" + targetModelID.String() + "/" + targetVersionID.String()
 	assert.Equal(t, expected, path)
 }
 
@@ -323,6 +328,7 @@ func TestPathComponentsNoDoubleSlashes(t *testing.T) {
 
 // TestPathFormat 测试路径格式的正确性
 func TestPathFormat(t *testing.T) {
+	setupTestConfig(t)
 	targetModelID := types.NewUUID()
 	targetVersionID := types.NewUUID()
 
@@ -336,7 +342,7 @@ func TestPathFormat(t *testing.T) {
 			pathFunc: func() (string, error) {
 				return BuildPlatformModelMountPath(targetModelID, targetVersionID)
 			},
-			expectedSegments: 4, // data/model_targets/modelID/versionID
+			expectedSegments: 5, // public/platform-assets/models/modelID/versionID
 		},
 		{
 			name: "组织级路径",
@@ -344,7 +350,7 @@ func TestPathFormat(t *testing.T) {
 				orgID := types.NewUUID()
 				return BuildOrganizationModelMountPath(orgID, targetModelID, targetVersionID)
 			},
-			expectedSegments: 6, // data/models/1/orgID/modelID/versionID
+			expectedSegments: 7, // public/platform-assets/models/1/orgID/modelID/versionID
 		},
 		{
 			name: "项目级路径",
@@ -353,7 +359,7 @@ func TestPathFormat(t *testing.T) {
 				projID := types.NewUUID()
 				return BuildProjectModelMountPath(orgID, projID, targetModelID, targetVersionID)
 			},
-			expectedSegments: 7, // data/models/1/orgID/projID/modelID/versionID
+			expectedSegments: 8, // public/platform-assets/models/1/orgID/projID/modelID/versionID
 		},
 		{
 			name: "私人路径",
@@ -362,7 +368,7 @@ func TestPathFormat(t *testing.T) {
 				projID := types.NewUUID()
 				return BuildPrivateModelMountPath(orgID, projID, targetModelID, targetVersionID, 123)
 			},
-			expectedSegments: 8, // data/models/1/orgID/projID/userID/modelID/versionID
+			expectedSegments: 9, // public/platform-assets/models/1/orgID/projID/userID/modelID/versionID
 		},
 	}
 
@@ -378,13 +384,14 @@ func TestPathFormat(t *testing.T) {
 			segments := strings.Split(path[1:], "/") // 移除开头的斜杠再分割
 			assert.Len(t, segments, tt.expectedSegments, "路径段数量不正确")
 
-			// 检查固定前缀
-			assert.Equal(t, "data", segments[0], "第一段应为data")
-			assert.Equal(t, "models", segments[1], "第二段应为models")
-			if len(segments) > 2 {
-				// 对于非平台级路径，第三段应为cluster ID "1"
-				if tt.expectedSegments > 4 {
-					assert.Equal(t, "1", segments[2], "第三段应为1")
+			// 检查固定前缀（现在包含 sharefs_root）
+			assert.Equal(t, "public", segments[0], "第一段应为public（sharefs_root）")
+			assert.Equal(t, types.PlatformAssetsDir, segments[1], "第二段应为platform-assets")
+			assert.Equal(t, types.ModelTargetsDir, segments[2], "第三段应为models")
+			if len(segments) > 3 {
+				// 对于非平台级路径，第四段应为cluster ID
+				if tt.expectedSegments > 5 {
+					assert.Equal(t, types.DefaultClusterID, segments[3], "第四段应为DefaultClusterID")
 				}
 			}
 		})

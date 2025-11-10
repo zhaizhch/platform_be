@@ -4,6 +4,7 @@ import (
 	"context"
 	stderrors "errors"
 	"fmt"
+	"strings"
 	"time"
 
 	interapi "gitlab.bjuci.io/platform-be/internal/api"
@@ -411,14 +412,12 @@ func (b *modelRevisionBusiness) CreateModelRevision(
 	return response, nil
 }
 
-// generateMountPathFromModel 根据模型实体生成挂载路径
-func (b *modelRevisionBusiness) generateMountPathFromModel(
-	modelEntity *domain.ModelEntity,
+// buildMountPathByEntity 根据实体信息构建挂载路径
+func (b *modelRevisionBusiness) buildMountPathByEntity(
+	orgID, projectID *types.UUID,
+	ownerID *int64,
 	modelUUID, revisionID types.UUID,
 ) (string, error) {
-	orgID := modelEntity.OrganizationID
-	projectID := modelEntity.ProjectID
-
 	if orgID == nil && projectID == nil {
 		// 平台级共享模型
 		return BuildPlatformModelMountPath(modelUUID, revisionID)
@@ -427,20 +426,57 @@ func (b *modelRevisionBusiness) generateMountPathFromModel(
 		// 组织级共享模型
 		return BuildOrganizationModelMountPath(*orgID, modelUUID, revisionID)
 	}
-	if orgID != nil { // projectID always != nil
-		// 需要检查是否有用户级别的归属
-		if modelEntity.OwnerID != nil && *modelEntity.OwnerID > 0 {
-			// 私人模型
-			return BuildPrivateModelMountPath(*orgID, *projectID, modelUUID, revisionID, *modelEntity.OwnerID)
-		}
-		// 项目级共享模型
-		return BuildProjectModelMountPath(*orgID, *projectID, modelUUID, revisionID)
+	// orgID != nil && projectID != nil
+	if ownerID != nil && *ownerID > 0 {
+		// 私人模型
+		return BuildPrivateModelMountPath(*orgID, *projectID, modelUUID, revisionID, *ownerID)
+	}
+	// 项目级共享模型
+	return BuildProjectModelMountPath(*orgID, *projectID, modelUUID, revisionID)
+}
+
+// generateMountPathFromModel 根据模型实体生成挂载路径（相对路径）
+// 返回相对路径，例如 "models/cluster_id/org_id/proj_id/user_id/model_id/revision_id"
+func (b *modelRevisionBusiness) generateMountPathFromModel(
+	modelEntity *domain.ModelEntity,
+	modelUUID, revisionID types.UUID,
+) (string, error) {
+	orgID := modelEntity.OrganizationID
+	projectID := modelEntity.ProjectID
+
+	// 验证参数组合
+	if orgID == nil && projectID != nil {
+		// orgID == nil && projectID != nil, 报错
+		return "", errors.NewRPCErrorf(
+			codes.ModelRepoFailOnDBOperations,
+			"invalid organization and project information for mount path generation",
+		)
 	}
 
-	// orgID == nil && projectID != nil, 报错
+	// 构建绝对路径
+	entityPath, err := b.buildMountPathByEntity(orgID, projectID, modelEntity.OwnerID, modelUUID, revisionID)
+	if err != nil {
+		return "", err
+	}
+
+	// 从绝对路径中提取相对路径
+	// entityPath 格式: /public/platform-assets/models/1/...
+	// 需要去掉 GetAssetsMountPoint() 前缀，得到 models/1/...
+	assetsMountPoint := types.GetAssetsMountPoint()
+	if assetsMountPoint != "" && strings.HasPrefix(entityPath, assetsMountPoint) {
+		// 去掉 mountPoint 前缀，得到 models/1/...
+		relativePath := strings.TrimPrefix(entityPath, assetsMountPoint)
+		// 去掉开头的斜杠
+		relativePath = strings.TrimPrefix(relativePath, "/")
+		return relativePath, nil
+	}
+
+	// 如果路径格式不符合预期，返回错误
 	return "", errors.NewRPCErrorf(
 		codes.ModelRepoFailOnDBOperations,
-		"invalid organization and project information for mount path generation",
+		"failed to extract relative path from absolute path: %s (mountPoint: %s)",
+		entityPath,
+		assetsMountPoint,
 	)
 }
 

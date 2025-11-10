@@ -18,6 +18,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/mapper"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/repo"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
@@ -730,13 +731,19 @@ func (b *modelBusiness) batchGetOrgUnitNames(
 
 // BuildModelMountPath 构建模型逻辑挂载路径
 // 根据不同的共享级别生成对应的路径格式
-// 路径格式: <mount_point>/model_targets/cluster_id/organization_id/project_id/user_id/target_model_id/target_version_id
+// 路径格式: /platform-assets/models/cluster_id/organization_id/project_id/user_id/target_model_id/target_version_id
+//
+//nolint:gocyclo // 路径构建逻辑复杂，但为了性能优化是必要的
 func BuildModelMountPath(
 	organizationID, projectID *types.UUID,
 	userID *int64,
 	targetModelID, targetVersionID types.UUID,
 ) (string, error) {
-	mountPoint := types.ModelStorageMountPoint
+	mountPoint := types.GetAssetsMountPoint()
+	// 去掉开头的 /，因为后面会用 "/" + strings.Join 来组合
+	if mountPoint != "" && mountPoint[0] == '/' {
+		mountPoint = mountPoint[1:]
+	}
 	modelTargets := types.ModelTargetsDir // 区分于model soource的"models"
 	clusterID := types.DefaultClusterID   // 未来可能会有多个cluster，路径中预留cluster id以备扩展
 
@@ -762,8 +769,13 @@ func BuildModelMountPath(
 		return "", fmt.Errorf("invalid parameter combination for model mount path")
 	}
 
-	// 添加目标模型ID和版本ID
-	pathComponents = append(pathComponents, targetModelID.String(), targetVersionID.String())
+	// 添加目标模型ID和版本ID（只有当它们不为空时才添加）
+	if !targetModelID.IsEmpty() {
+		pathComponents = append(pathComponents, targetModelID.String())
+	}
+	if !targetVersionID.IsEmpty() {
+		pathComponents = append(pathComponents, targetVersionID.String())
+	}
 
 	// 使用strings.Join避免空字符串导致的连续斜杠
 	return "/" + strings.Join(pathComponents, "/"), nil
@@ -797,22 +809,24 @@ func BuildPrivateModelMountPath(
 //   - sourceModelID: 源模型标识（包含组织和模型信息， 格式xx/xx）
 //   - sourceVersion: 源版本标识
 //
-// 返回: /data/models/sourceModelID/sourceVersion
+// 返回: /public/platform-assets/model_storage/sourceModelID/sourceVersion
 func BuildDownloadModelStoragePath(sourceModelID, sourceVersion string) string {
-	mountPoint := types.ModelStorageMountPoint
+	mountPoint := types.GetAssetsMountPoint()
 	objectRoot := types.ModelSourcesDir
-	return fmt.Sprintf("/%s/%s/%s/%s", mountPoint, objectRoot, sourceModelID, sourceVersion)
+	// mountPoint 已经包含开头的 /，所以不需要再加 /
+	return fmt.Sprintf("%s/%s/%s/%s", mountPoint, objectRoot, sourceModelID, sourceVersion)
 }
 
 // BuildUploadModelStoragePath 构建大文件上传和另存为的模型文件存储路径
 // 参数:
 //   - objectUUID: 模型版本源ID（由系统生成的UUID）
 //
-// 返回: /data/models/objectUUID
+// 返回: /public/platform-assets/model_storage/objectUUID
 func BuildUploadModelStoragePath(objectUUID types.UUID) string {
-	mountPoint := types.ModelStorageMountPoint
+	mountPoint := types.GetAssetsMountPoint()
 	objectRoot := types.ModelSourcesDir
-	return fmt.Sprintf("/%s/%s/%s", mountPoint, objectRoot, objectUUID.String())
+	// mountPoint 已经包含开头的 /，所以不需要再加 /
+	return fmt.Sprintf("%s/%s/%s", mountPoint, objectRoot, objectUUID.String())
 }
 
 // ============================================================================
@@ -992,13 +1006,17 @@ func (b *modelRevisionBusiness) unmountModelWithRetry(ctx context.Context, revis
 		return fmt.Errorf("header is required for unmount operation")
 	}
 
+	// 将相对路径格式化为完整路径（带协议前缀）供 worker client 使用
+	// FileMountPath 在数据库中存储的是相对路径，但 worker client 需要完整路径
+	mountPath := mapper.FormatProtocolPathForAPI(*revision.FileMountPath, mapper.ModelPathTypeMount)
+
 	// 重试逻辑
 	const maxRetries = 3
 	var lastErr error
 
 	for i := 0; i < maxRetries; i++ {
-		// 调用worker client的UnmountModel方法，使用revisionID
-		unmountErr := b.workerClient.UnmountModel(ctx, header, &revision.ID, *revision.FileMountPath)
+		// 调用worker client的UnmountModel方法，使用revisionID和完整路径
+		unmountErr := b.workerClient.UnmountModel(ctx, header, &revision.ID, mountPath)
 		if unmountErr == nil {
 			return nil // 成功
 		}

@@ -162,7 +162,7 @@ message ModelRevision {
   ImportMethod import_method = 9 [(validate.rules).enum = {defined_only: true}]; // 导入方法
   string source_id = 10 [(validate.rules).string = {uuid: true}]; // 关联的版本源ID
   string file_mount_path = 11 [(validate.rules).string = {max_len: 500, ignore_empty: true, pattern: "^[a-zA-Z0-9._/-]+$"}]; // 挂载路径
-  string saveas_storage_path = 12 [(validate.rules).string = {max_len: 500, ignore_empty: true, pattern: "^[a-zA-Z0-9._/-]+$"}]; // 另存为存储路径
+  string saveas_storage_path = 12 [(validate.rules).string = {max_len: 500, ignore_empty: true, pattern: "^(/[a-zA-Z0-9/._-]+|hostpath:///[a-zA-Z0-9/._-]+(:[a-zA-Z0-9/._-]+)?|pvc://[a-z0-9]([a-z0-9]+(-[a-z0-9]+)*)?(:[a-zA-Z0-9/._-]+)?)$"}]; // 另存为存储路径，支持 local、hostpath、pvc 格式
   string readme = 13 [(validate.rules).string = {min_len: 1}];
   google.protobuf.Struct files = 14; // 文件列表信息
   int64 total_size = 15; // 所有文件的总大小（字节）
@@ -212,7 +212,7 @@ message RevisionInfo {
   
   // 版本源信息
   optional string source_version = 8 [(validate.rules).string = {max_len: 100, pattern: "^[a-zA-Z0-9._-]+$"}]; // 源版本标识符，Download创建（可选）
-  string saveas_storage_path = 9 [(validate.rules).string = {max_len: 500, ignore_empty: true, pattern: "^[a-zA-Z0-9._/-]+$"}]; // 源存储路径，SaveAs创建
+  string saveas_storage_path = 9 [(validate.rules).string = {max_len: 500, ignore_empty: true, pattern: "^(/[a-zA-Z0-9/._-]+|hostpath:///[a-zA-Z0-9/._-]+(:[a-zA-Z0-9/._-]+)?|pvc://[a-z0-9]([a-z0-9]+(-[a-z0-9]+)*)?(:[a-zA-Z0-9/._-]+)?)$"}]; // 源存储路径，SaveAs创建，支持 local、hostpath、pvc 格式
   optional int64 upload_estimated_size = 10 [(validate.rules).int64 = {gt: 0}]; // 手动上传预估大小（字节），仅Manual Upload时使用
   optional string upload_model_id = 11 [(validate.rules).string = {max_len: 100, pattern: "^[a-zA-Z0-9_-]+/[a-zA-Z0-9._-]+$"}]; // 手动上传模型ID，格式为xx/xx，仅Manual Upload时使用
 }

@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"path/filepath"
 	"strings"
 
 	"gitlab.bjuci.io/platform-be/internal/common/env"
@@ -194,4 +195,39 @@ func CreateServiceHeader() *common.Header {
 			InManagementMode: true,
 		},
 	}
+}
+
+// NormalizePath 规范化绝对路径
+// 确保路径格式一致，统一使用正斜杠，保留开头的斜杠（如果是绝对路径）
+// 例如: /public/platform-assets/models/xxx
+func NormalizePath(path string) string {
+	if path == "" {
+		return ""
+	}
+	// 使用 filepath.Clean 清理路径
+	cleaned := filepath.Clean(path)
+	// 统一使用正斜杠
+	cleaned = strings.ReplaceAll(cleaned, "\\", "/")
+	// 保留开头的斜杠（如果是绝对路径）
+	// filepath.Clean 可能会去掉开头的斜杠，如果是绝对路径需要恢复
+	if strings.HasPrefix(path, "/") && !strings.HasPrefix(cleaned, "/") {
+		cleaned = "/" + cleaned
+	}
+	return cleaned
+}
+
+// NormalizeRelativePath 规范化相对路径
+// 确保路径格式一致，去掉多余的斜杠，去掉开头的斜杠
+// 例如: models/xxx 或 model_storage/xxx
+func NormalizeRelativePath(path string) string {
+	if path == "" {
+		return ""
+	}
+	// 使用 filepath.Clean 清理路径
+	cleaned := filepath.Clean(path)
+	// 统一使用正斜杠
+	cleaned = strings.ReplaceAll(cleaned, "\\", "/")
+	// 去掉开头的斜杠（相对路径不应该以斜杠开头）
+	cleaned = strings.TrimPrefix(cleaned, "/")
+	return cleaned
 }
