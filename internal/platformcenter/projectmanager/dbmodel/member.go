@@ -355,6 +355,7 @@ func (dbm *pmDBModel) GetMemberRelation(orgUnitType string, orgUnitID types.UUID
 // GetMemberRelations get member relations based on the relation's status / keep storage status/ deleted or not
 func (dbm *pmDBModel) GetMemberRelations(queryParams *api.QueryMemberRelationParam) (
 	[]*api.UserPeerRelation,
+	int64,
 	error,
 ) {
 	tx := dbm.db.Model(&api.UserPeerRelation{}).Select(`*`)
@@ -365,14 +366,39 @@ func (dbm *pmDBModel) GetMemberRelations(queryParams *api.QueryMemberRelationPar
 	if queryParams.KeepStorageOnDelete {
 		tx = tx.Where("keep_storage_on_delete = ?", queryParams.KeepStorageOnDelete)
 	}
+	if len(queryParams.UserIDs) > 0 {
+		tx = tx.Where("user_id IN (?)", queryParams.UserIDs)
+	}
+	if len(queryParams.PeerIDs) > 0 {
+		tx = tx.Where("peer_id IN (?)", queryParams.PeerIDs)
+	}
 	if queryParams.MemberDeleted {
 		tx = tx.Unscoped().Where("deleted_at IS NOT NULL")
 	}
 
-	var userRelation []*api.UserPeerRelation
-	if err := tx.Scan(&userRelation).Error; err != nil {
-		return nil, err
+	var total int64
+	if err := tx.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	if total == 0 {
+		return nil, 0, nil
 	}
 
-	return userRelation, nil
+	paging := queryParams.Paging
+	if paging.PageSize >= 0 && paging.Page >= 0 {
+		tx = tx.Offset(paging.Offset()).Limit(paging.LimitOrDefault(20))
+	}
+	if queryParams.MemberDeleted {
+		// when querying deleted items, sort by deleted time by default
+		tx = tx.Order(paging.SortOrDefault("deleted_at") + " " + paging.OrderOrDefault("desc"))
+	} else {
+		tx = tx.Order(getOrderSort(paging))
+	}
+
+	var userRelation []*api.UserPeerRelation
+	if err := tx.Scan(&userRelation).Error; err != nil {
+		return nil, 0, err
+	}
+
+	return userRelation, total, nil
 }

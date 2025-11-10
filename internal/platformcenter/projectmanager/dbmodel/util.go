@@ -1,12 +1,15 @@
 package dbmodel
 
 import (
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
+
+	"gorm.io/gorm"
 )
 
 // getOrderSort get the "order sort" string based on order and sort
@@ -73,4 +76,47 @@ func EqualMemberInfos(m1, m2 *api.MemberInfo) bool {
 	slices.Sort(m1.RoleIDs)
 	slices.Sort(m2.RoleIDs)
 	return slices.Equal(m1.RoleIDs, m2.RoleIDs)
+}
+
+func getOrgUnits[T any](db *gorm.DB, queryParams *api.QueryOrgUnitsParam, model T) ([]T, int64, error) {
+	tx := db.Model(&model).Select("*")
+
+	if queryParams.Status != "" {
+		tx = tx.Where("status = ?", queryParams.Status)
+	}
+	if queryParams.KeepStorageOnDelete {
+		tx = tx.Where("keep_storage_on_delete = ?", true)
+	}
+	if len(queryParams.IDs) > 0 {
+		tx = tx.Where("id IN ?", queryParams.IDs)
+	}
+	if queryParams.Name != "" {
+		tx = tx.Where("name LIKE ?", fmt.Sprintf("%%%s%%", queryParams.Name))
+	}
+	if queryParams.Deleted {
+		tx = tx.Unscoped().Where("deleted_at IS NOT NULL")
+	}
+
+	var total int64
+	if err := tx.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+
+	paging := queryParams.Paging
+	if paging.PageSize >= 0 && paging.Page >= 0 {
+		tx = tx.Offset(paging.Offset()).Limit(paging.LimitOrDefault(20))
+	}
+
+	if queryParams.Deleted {
+		// when querying deleted items, sort by deleted time by default
+		tx = tx.Order(paging.SortOrDefault("deleted_at") + " " + paging.OrderOrDefault("desc"))
+	} else {
+		tx = tx.Order(getOrderSort(paging))
+	}
+
+	var results []T
+	if err := tx.Find(&results).Error; err != nil {
+		return nil, 0, err
+	}
+	return results, total, nil
 }

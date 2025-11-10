@@ -482,7 +482,7 @@ class TestProjectManager:
 
         # 删除项目
         projectID="a1b2c3d4-e5f6-4789-b0c1-d2e3f4a5b6c7"
-        status, _, res_body = client.delete(f"/api/v2/org-units/projects/{projectID}", headers=header_admin)
+        status, _, res_body = client.delete(f"/api/v2/org-units/projects/{projectID}?keepStorage=True", headers=header_admin)
         assert status == 200
         print("删除项目请求成功")
 
@@ -494,7 +494,8 @@ class TestProjectManager:
                 {
                    "user_id": 6
                 }
-           ]
+           ],
+           "keep_storage":True
         }
         status, _, res_body = client.post(f"/api/v2/org-units/organizations/{organizationID}/members", body=remove_member_body, headers=header_admin)
         assert status == 200
@@ -536,6 +537,27 @@ class TestProjectManager:
                 else:
                     time.sleep(1)
 
+        # 验证成员的存储配额状态
+        status, _, res_body = client.get(f"/api/v2/storage-kept?type=member", headers=header_admin)
+        assert status == 200
+        print(f"验证已删除成员的存储配额 {res_body}")
+        assert res_body.storage_kept_item_list[0].id=='6'
+        assert res_body.storage_kept_item_list[0].member_info.user_id == '6'
+        assert res_body.storage_kept_item_list[0].member_info.user_name == "testuser-4"
+        assert res_body.storage_kept_item_list[0].organization_id == organizationID
+        assert res_body.storage_kept_item_list[0].development_quota == '200'
+        assert res_body.storage_kept_item_list[0].asset_quota == '400'
+
+        # 验证项目的存储配额状态
+        status, _, res_body = client.get(f"/api/v2/storage-kept?type=project", headers=header_admin)
+        assert status == 200
+        print(f"验证已删除项目的存储配额 {res_body}")
+        assert res_body.storage_kept_item_list[0].id=="a1b2c3d4-e5f6-4789-b0c1-d2e3f4a5b6c7"
+        assert res_body.storage_kept_item_list[0].organization_id == "f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
+        assert res_body.storage_kept_item_list[0].project_id == "a1b2c3d4-e5f6-4789-b0c1-d2e3f4a5b6c7"
+        # todo lxj: QM相应的API修改后，增加删除项目的存储回收验证
+        #assert res_body.storage_kept_item_list[0].development_quota == '200'
+        #assert res_body.storage_kept_item_list[0].asset_quota == '400'
 
     @pytest.mark.smoke
     def test_pm_normal_user_angle(self, ctx, platform_auth_headers):

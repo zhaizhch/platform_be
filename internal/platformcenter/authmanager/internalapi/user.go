@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"gitlab.bjuci.io/platform-be/internal/api"
+	iamapi "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/dbmodel"
 
 	"gorm.io/gorm"
@@ -27,4 +28,32 @@ func GetUsersSimplifiedInfo(
 		userInfo[user.ID] = user
 	}
 	return userInfo, nil
+}
+
+// GetUsersSimplifiedInfoWithFuzzyName get users' simplified info with fuzzy username / displayname
+func GetUsersSimplifiedInfoWithFuzzyName(
+	db *gorm.DB,
+	username string,
+) (map[int64]*api.SimplifiedUserInfo, error) {
+	iamDB := dbmodel.NewIAMDB()
+	users, _, err := iamDB.GetUserList(db, &iamapi.UserQuery{
+		UserName: username,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to get users on DB errors: %s", err.Error())
+	}
+	userInfo := make(map[int64]*api.SimplifiedUserInfo, len(users))
+	for _, user := range users {
+		userInfo[user.ID] = buildSimplifiedUserInfo(user)
+	}
+	return userInfo, nil
+}
+
+func buildSimplifiedUserInfo(user *iamapi.User) *api.SimplifiedUserInfo {
+	return &api.SimplifiedUserInfo{
+		ID:          user.ID,
+		Username:    user.Username,
+		DisplayName: user.DisplayName,
+		Email:       user.Email,
+	}
 }

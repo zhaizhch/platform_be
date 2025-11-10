@@ -671,14 +671,13 @@ func GetFullOrgUnitTree(db *gorm.DB) ([]*OrgUnitInTree, error) {
 //   - map[types.UUID]struct{}: 项目ID映射，用于判断项目是否存在
 //   - error: 错误信息
 func GetProjectIDsByOrganization(ctx context.Context, db *gorm.DB, orgID types.UUID) (map[types.UUID]struct{}, error) {
-	var projectIDs []types.UUID
+	if db == nil {
+		return nil, fmt.Errorf("bad db parameter")
+	}
+	dbModel := dbmodel.NewDBModel(db)
 
 	// 使用 Model(&api.Project{}) 以便 GORM 自动过滤软删除的记录
-	err := db.WithContext(ctx).
-		Model(&api.Project{}).
-		Select("id").
-		Where("organization_id = ?", orgID).
-		Pluck("id", &projectIDs).Error
+	projectIDs, err := dbModel.GetProjectsInOrg(ctx, orgID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get projects in organization %s: %w", orgID.String(), err)
 	}

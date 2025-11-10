@@ -30,6 +30,9 @@ func (s *PlatformPMService) GetQueueList(
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
 	inManagementMode := request.Header.GetContext().GetInManagementMode()
+	if !inManagementMode {
+		return nil, errorsrpc.NewRPCError(codes.PermissionDenied, "no permission in non-management mode")
+	}
 
 	queryParams := &api.QueueQuery{
 		Paging: types.NewPagingFromRequest(request.Page),
@@ -44,6 +47,7 @@ func (s *PlatformPMService) GetQueueList(
 	}
 
 	if !isGlobalAdmin(s.pmDBModel.GetDB(), userID) {
+		// get queue list that user can manage
 		orgUnitIDList, err := getOrgUnitListUserHasPermission(
 			s.pmDBModel.GetDB(),
 			logger,
@@ -53,8 +57,8 @@ func (s *PlatformPMService) GetQueueList(
 					Type: apicommon.Queue,
 					ID:   types.MustParseUUIDContainEmptyStr(request.QueueId),
 				},
-				permissionID:     apicommon.PermissionViewQueue,
-				inManagementMode: inManagementMode,
+				permissionID:     apicommon.PermissionModifyQueue,
+				inManagementMode: true,
 			},
 		)
 		if err != nil {

@@ -1,20 +1,26 @@
 package service
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"time"
 
 	apicommon "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
+	"gitlab.bjuci.io/platform-be/internal/common/env"
 	errorrpc "gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	iaminternal "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
+	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/authmanager"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/projectmanager"
+	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
+	pbqmc "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
+	"github.com/bytedance/gopkg/util/logger"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
@@ -356,7 +362,7 @@ func verifyPermissionInternal(
 		for _, lackedPermission := range lackedPermissions {
 			lackedPermissionsNames = append(lackedPermissionsNames, lackedPermission.PermissionNames...)
 		}
-		return errorrpc.NewRPCError(codes.NoPermission,
+		return errorrpc.NewRPCError(codes.PermissionDenied,
 			fmt.Sprintf("user %d doesn't have permissions '%v'", permissionItem.UserID, lackedPermissionsNames))
 
 	}
@@ -466,7 +472,7 @@ func getOrgUnitListUserHasPermission(
 			"unable to get %s list with userID %d and permission %v: %s",
 			checkReq.orgUnit.Type, checkReq.userID, checkReq.permissionID.String(), err)
 		logger.Errorf(logMsg)
-		return nil, errorrpc.NewRPCError(codes.NoPermission, logMsg)
+		return nil, errorrpc.NewRPCError(codes.PermissionDenied, logMsg)
 	}
 	return orgUnitIDs, nil
 }
@@ -500,12 +506,272 @@ func getMembersPermissionCheck(
 				"unable to check the membership of user %d in %s %v: %s",
 				checkReq.userID, checkReq.orgUnit.Type, checkReq.orgUnit.ID, err)
 			logger.Errorf(logMsg)
-			return false, errorrpc.NewRPCError(codes.NoPermission, logMsg)
+			return false, errorrpc.NewRPCError(codes.PermissionDenied, logMsg)
 		}
 		if !isMember {
-			return false, errorrpc.NewRPCError(codes.NoPermission, "no permission")
+			return false, errorrpc.NewRPCError(codes.PermissionDenied, "no permission")
 		}
 		return true, nil
 	}
 	return false, nil
+}
+
+// getStorageKeptPermissionCheck check permissions for getting storage-kept items
+//   - for querying members items, need check the manage member permission;
+//   - for querying projects items, need check the project management permissions (using delete project permission as
+//     the list&cleanup storage-kept items are part of deleting projects)
+func getStorageKeptPermissionCheck(
+	db *gorm.DB,
+	logger *zap.SugaredLogger,
+	userID int64,
+	queryType string,
+) (orgUnitIDs []types.UUID, err error) {
+	var permissionID apicommon.PlatformPermission
+	switch queryType {
+	case types.MemberStr:
+		permissionID = apicommon.PermissionManageMember
+	case apicommon.Project:
+		permissionID = apicommon.PermissionDeleteProject
+	}
+
+	orgUnitIDs, err = getOrgUnitIDsWithPermission(
+		db,
+		userID,
+		apicommon.PermissionIDMap[permissionID],
+		true)
+	if err != nil {
+		logMsg := fmt.Sprintf(
+			"unable to get %s list with userID %d and permission %v: %s",
+			queryType, userID, permissionID.String(), err)
+		logger.Errorf(logMsg)
+		return nil, errorrpc.NewRPCError(codes.PermissionDenied, logMsg)
+	}
+
+	return orgUnitIDs, nil
+}
+
+// queryAndFillStorageDetail query the specified usersIDs correspond user basic info and orgUnits correspond org-unit's info
+// and fill the info into the storageItems
+func queryAndFillStorageDetail(
+	db *gorm.DB,
+	storageItems []*pb.StorageKeptItem,
+	userIDs []int64,
+	orgUnits []*internalapi.OrgUnit,
+) error {
+	queryAndFillOrgUnits := false
+	queryAndFillUsers := false
+
+	var orgUnitsMap map[string]*internalapi.OrgUnitInTree
+	var userInfoMap map[int64]*apicommon.SimplifiedUserInfo
+	var err error
+	if len(orgUnits) > 0 {
+		queryAndFillOrgUnits = true
+		orgUnitsMap, _, err = internalapi.GetOrgUnitsWithIDs(db, orgUnits, false)
+		if err != nil {
+			errMsg := fmt.Sprintf("failed on query org-units DB operations: %s", err)
+			logger.Errorf(errMsg)
+
+			return errorrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
+		}
+	}
+	if len(userIDs) > 0 {
+		queryAndFillUsers = true
+		userInfoMap, err = iaminternal.GetUsersSimplifiedInfo(db, userIDs, false)
+		if err != nil {
+			errMsg := fmt.Sprintf("failed on query users DB operations: %s", err)
+			logger.Errorf(errMsg)
+
+			return errorrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
+		}
+	}
+
+	for _, storageItem := range storageItems {
+		if queryAndFillUsers {
+			if userInfo, exist := userInfoMap[storageItem.MemberInfo.UserId]; exist {
+				storageItem.MemberInfo = &authmanager.UserSimplifiedInfo{
+					UserId:      userInfo.ID,
+					UserName:    userInfo.Username,
+					DisplayName: userInfo.DisplayName,
+					Email:       userInfo.Email,
+				}
+			}
+		}
+		if queryAndFillOrgUnits {
+			if orgUnitInfo, exist := orgUnitsMap[storageItem.ProjectId]; exist {
+				storageItem.ProjectName = orgUnitInfo.Name
+			}
+			if orgUnitInfo, exist := orgUnitsMap[storageItem.OrganizationId]; exist {
+				storageItem.OrganizationName = orgUnitInfo.Name
+			}
+		}
+	}
+	return nil
+}
+
+type userOrgUnitPair struct {
+	userID  int64
+	orgUnit internalapi.OrgUnit
+}
+
+const (
+	assertQuota      = 0
+	developmentQuota = 1
+)
+
+// getUserQuotaInOrgUnits get user,org-unit pairs' storage quota
+// the org-unit can be project or organization.
+// when the org-unit is organization, the quota should be the user's total of all located projects under that organization
+func getUserQuotaInOrgUnits(
+	ctx context.Context,
+	header *common.Header,
+	qmClient pbqmc.QuotaManagerServiceClient,
+	db *gorm.DB,
+	userOrgUnits []*userOrgUnitPair,
+) (map[string][2]int64, error) {
+	userStorageInfoList := make([]*common.UserStorageInfo, 0, len(userOrgUnits))
+	projsInOrg := make(map[types.UUID][]types.UUID, len(userOrgUnits))
+	userQuotaMap := make(map[string][2]int64, len(userOrgUnits))
+	for _, userOrgUnit := range userOrgUnits {
+		if userOrgUnit.orgUnit.Type == apicommon.Organization {
+			orgID := userOrgUnit.orgUnit.ID
+			projIDMap, err := internalapi.GetProjectIDsByOrganization(ctx, db, orgID)
+			if err != nil {
+				return nil, errorrpc.NewRPCError(codes.FailOnDBOperations, err.Error())
+			}
+			for projectID := range projIDMap {
+				userStorageInfoList = append(userStorageInfoList, &common.UserStorageInfo{
+					UserId:    userOrgUnit.userID,
+					ProjectId: projectID.String(),
+				})
+				projsInOrg[orgID] = append(projsInOrg[orgID], projectID)
+			}
+		} else {
+			userStorageInfoList = append(userStorageInfoList, &common.UserStorageInfo{
+				UserId:    userOrgUnit.userID,
+				ProjectId: userOrgUnit.orgUnit.ID.String(),
+			})
+		}
+	}
+	quotaMap, rpcErr := qmClient.ListUserStorageQuota(ctx, &pbqmc.ListStorageQuotaRequest{
+		Header:              header,
+		UserStorageInfoList: userStorageInfoList,
+	})
+	if rpcErr != nil {
+		return nil, rpcErr
+	}
+
+	if quotaMap != nil && quotaMap.StorageQuotaMap != nil {
+		var projectIDs []types.UUID
+		for _, userOrgUnit := range userOrgUnits {
+			if userOrgUnit.orgUnit.Type == apicommon.Organization {
+				projectIDs = projsInOrg[userOrgUnit.orgUnit.ID]
+			} else {
+				projectIDs = []types.UUID{userOrgUnit.orgUnit.ID}
+			}
+			assetQuota, devQuota := getUserQuotaInProjects(quotaMap.StorageQuotaMap, userOrgUnit.userID, projectIDs)
+			mapKey := fmt.Sprintf("%d_%s", userOrgUnit.userID, userOrgUnit.orgUnit.ID)
+			userQuotaMap[mapKey] = [2]int64{assetQuota, devQuota}
+		}
+	}
+
+	return userQuotaMap, nil
+}
+
+// getOrgUnitsQuota get multiple org-unit's storage quota
+func getOrgUnitsQuota(
+	ctx context.Context,
+	header *common.Header,
+	qmClient pbqmc.QuotaManagerServiceClient,
+	orgUnits []*internalapi.OrgUnit,
+) (map[string][2]int64, error) {
+	requestHeader := header
+	requestHeader.Token = env.GetServiceTokenWithPrefix()
+	// get the whole quota tree using service token
+	quotaTree, rpcErr := qmClient.ListQuotaTree(ctx, &quotamanager.GetQuotaRequest{
+		Header:     requestHeader,
+		EntityType: apicommon.Platform,
+		EntityId:   apicommon.GetPlatformID().String(),
+	})
+	if rpcErr != nil {
+		return nil, rpcErr
+	}
+
+	// build map from the tree
+	quotaMap := buildMapFromTree(quotaTree)
+	resultMap := make(map[string][2]int64, len(orgUnits))
+	for _, orgUnit := range orgUnits {
+		resultMap[orgUnit.ID.String()] = quotaMap[orgUnit.ID.String()]
+	}
+
+	return resultMap, nil
+}
+
+// buildMapFromTree build map from the quota tree
+// for the result map:
+// - key is the org-unit's id
+// - values are the org-unit's storage quota
+func buildMapFromTree(response *quotamanager.ListQuotaResponse) map[string][2]int64 {
+	if response != nil && len(response.Children) > 0 {
+		resultMap := make(map[string][2]int64, 2*len(response.Children))
+		for _, orgQuota := range response.Children {
+			resultMap[orgQuota.EntityId] = [2]int64{
+				orgQuota.GetQuota().StorageQuota.AssetQuota.GetTotalQuota(),
+				orgQuota.GetQuota().StorageQuota.DevelopmentQuota.GetTotalQuota(),
+			}
+			for _, projQuota := range orgQuota.Children {
+				resultMap[projQuota.EntityId] = [2]int64{
+					projQuota.GetQuota().StorageQuota.AssetQuota.GetTotalQuota(),
+					projQuota.GetQuota().StorageQuota.DevelopmentQuota.GetTotalQuota(),
+				}
+			}
+		}
+		return resultMap
+	}
+	return nil
+}
+
+// getUserQuotaInProjects get user's storage quota in multiple projects and return the total storage quota
+func getUserQuotaInProjects(
+	quotaMap map[string]*pbqmc.UserStorageQuotaMap,
+	userID int64,
+	projectIDs []types.UUID,
+) (int64, int64) {
+	var totalAssetQuota int64
+	var totalDevelopmentQuota int64
+
+	var projectQuotaInfo *pbqmc.UserStorageQuotaMap
+	var userQuotaInfo *pbqmc.UserStorageQuota
+	for _, projectID := range projectIDs {
+		projectQuotaInfo = quotaMap[projectID.String()]
+		if projectQuotaInfo != nil && projectQuotaInfo.UserStorageQuotaMap != nil {
+			userQuotaInfo = projectQuotaInfo.UserStorageQuotaMap[userID]
+			if userQuotaInfo != nil {
+				totalAssetQuota += userQuotaInfo.AssetStorageQuotaGib
+				totalDevelopmentQuota += userQuotaInfo.DevelopmentStorageQuotaGib
+			}
+		}
+	}
+
+	return totalAssetQuota, totalDevelopmentQuota
+}
+
+// fillQuota query the quota from quotaMap and fill into the storageItems
+// the quotaMap can be a map of user storage quota or map of org-unit's storage quota
+func fillQuota(storageItems []*pb.StorageKeptItem, quotaMap map[string][2]int64, isUserQuota bool) {
+	var mapKey string
+	for _, storageItem := range storageItems {
+		if isUserQuota {
+			// when projectID is set, the item need fill project's quota;
+			// otherwise, fill the organization's quota
+			if storageItem.ProjectId != "" {
+				mapKey = fmt.Sprintf("%s_%s", storageItem.Id, storageItem.ProjectId)
+			} else {
+				mapKey = fmt.Sprintf("%s_%s", storageItem.Id, storageItem.OrganizationId)
+			}
+		} else {
+			mapKey = storageItem.Id
+		}
+		storageItem.AssetQuota = quotaMap[mapKey][assertQuota]
+		storageItem.DevelopmentQuota = quotaMap[mapKey][developmentQuota]
+	}
 }

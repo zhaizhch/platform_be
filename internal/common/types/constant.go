@@ -248,3 +248,8 @@ var CodeSource = []string{
 	"personal_storage",
 	"image",
 }
+
+const (
+	// MemberStr the string "member"
+	MemberStr = "member"
+)

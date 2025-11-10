@@ -1,6 +1,7 @@
 package dbmodel
 
 import (
+	"context"
 	"fmt"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
@@ -81,24 +82,23 @@ func (dbm *pmDBModel) GetProjectsWithIDs(ids []types.UUID) ([]*api.SimplifiedOrg
 	return nil, nil
 }
 
+func (dbm *pmDBModel) GetProjectsInOrg(
+	ctx context.Context,
+	organizationID types.UUID,
+) (projectIDs []types.UUID, err error) {
+	// 使用 Model(&api.Project{}) 以便 GORM 自动过滤软删除的记录
+	err = dbm.db.WithContext(ctx).
+		Model(&api.Project{}).
+		Select("id").
+		Where("organization_id = ?", organizationID).
+		Pluck("id", &projectIDs).Error
+	if err != nil {
+		return nil, fmt.Errorf("failed to get projects in organization %s: %w", organizationID.String(), err)
+	}
+	return projectIDs, nil
+}
+
 // GetProjects query projects based on the query
-func (dbm *pmDBModel) GetProjects(queryParams *api.QueryOrgUnitsParam) ([]*api.Project, error) {
-	tx := dbm.db.Model(&api.Project{}).
-		Select("*")
-
-	if queryParams.Status != "" {
-		tx = tx.Where("status = ?", queryParams.Status)
-	}
-	if queryParams.KeepStorageOnDelete {
-		tx = tx.Where("keep_storage_on_delete = ?", true)
-	}
-	if queryParams.Deleted {
-		tx = tx.Unscoped().Where("deleted_at IS NOT NULL")
-	}
-
-	var projects []*api.Project
-	if err := tx.Scan(&projects).Error; err != nil {
-		return nil, err
-	}
-	return projects, nil
+func (dbm *pmDBModel) GetProjects(queryParams *api.QueryOrgUnitsParam) ([]*api.Project, int64, error) {
+	return getOrgUnits(dbm.db, queryParams, &api.Project{})
 }

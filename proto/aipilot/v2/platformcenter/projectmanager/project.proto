@@ -134,6 +134,14 @@ service ProjectService {
     };
   }
 
+  //GetStorageKeptItemList - get the deleted but storage kept organizations / projects/ members
+  rpc GetStorageKeptItemList(GetStorageKeptRequest) returns (StorageKeptItemList){
+    option (google.api.http) = {
+      get : "/api/v2/storage-kept"
+    };
+  }
+
+
   //following are APIs used in normal user's angle
 
   //GetUserQueueList - get queues which the current user belongs to

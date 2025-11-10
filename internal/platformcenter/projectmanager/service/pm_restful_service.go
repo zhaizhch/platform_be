@@ -109,7 +109,7 @@ func (s *PlatformPMService) CreateOrgUnit(
 	logger := trace.GetLogger(ctx)
 	inManagementMode := request.Header.GetContext().GetInManagementMode()
 	if !inManagementMode {
-		return nil, errorrpc.NewRPCError(codes.NoPermission,
+		return nil, errorrpc.NewRPCError(codes.PermissionDenied,
 			"no permission")
 	}
 
@@ -191,7 +191,7 @@ func (s *PlatformPMService) UpdateOrgUnit(
 	logger := trace.GetLogger(ctx)
 	inManagementMode := request.Header.GetContext().GetInManagementMode()
 	if !inManagementMode {
-		return nil, errorrpc.NewRPCError(codes.NoPermission,
+		return nil, errorrpc.NewRPCError(codes.PermissionDenied,
 			"no permission")
 	}
 
@@ -247,7 +247,7 @@ func (s *PlatformPMService) Freeze(
 	logger := trace.GetLogger(ctx)
 	inManagementMode := request.Header.GetContext().GetInManagementMode()
 	if !inManagementMode {
-		return nil, errorrpc.NewRPCError(codes.NoPermission,
+		return nil, errorrpc.NewRPCError(codes.PermissionDenied,
 			"no permission")
 	}
 
@@ -295,7 +295,7 @@ func (s *PlatformPMService) Unfreeze(
 	logger := trace.GetLogger(ctx)
 	inManagementMode := request.Header.GetContext().GetInManagementMode()
 	if !inManagementMode {
-		return nil, errorrpc.NewRPCError(codes.NoPermission,
+		return nil, errorrpc.NewRPCError(codes.PermissionDenied,
 			"no permission")
 	}
 
@@ -403,7 +403,7 @@ func (s *PlatformPMService) ManageMembers(ctx context.Context, request *pb.Manag
 	logger := trace.GetLogger(ctx)
 	inManagementMode := request.Header.GetContext().GetInManagementMode()
 	if !inManagementMode {
-		return nil, errorrpc.NewRPCError(codes.NoPermission,
+		return nil, errorrpc.NewRPCError(codes.PermissionDenied,
 			"no permission")
 	}
 
@@ -482,7 +482,7 @@ func (s *PlatformPMService) DeleteOrgUnit(
 	logger := trace.GetLogger(ctx)
 	inManagementMode := request.Header.GetContext().GetInManagementMode()
 	if !inManagementMode {
-		return nil, errorrpc.NewRPCError(codes.NoPermission,
+		return nil, errorrpc.NewRPCError(codes.PermissionDenied,
 			"no permission")
 	}
 
@@ -545,7 +545,7 @@ func (s *PlatformPMService) CreateQueue(ctx context.Context, request *pb.CreateQ
 	logger := trace.GetLogger(ctx)
 	inManagementMode := request.Header.GetContext().GetInManagementMode()
 	if !inManagementMode {
-		return nil, errorrpc.NewRPCError(codes.NoPermission,
+		return nil, errorrpc.NewRPCError(codes.PermissionDenied,
 			"no permission")
 	}
 
@@ -606,7 +606,7 @@ func (s *PlatformPMService) UpdateQueue(
 	logger := trace.GetLogger(ctx)
 	inManagementMode := request.Header.GetContext().GetInManagementMode()
 	if !inManagementMode {
-		return nil, errorrpc.NewRPCError(codes.NoPermission,
+		return nil, errorrpc.NewRPCError(codes.PermissionDenied,
 			"no permission")
 	}
 
@@ -646,7 +646,7 @@ func (s *PlatformPMService) ManageQueueMembers(
 	logger := trace.GetLogger(ctx)
 	inManagementMode := request.Header.GetContext().GetInManagementMode()
 	if !inManagementMode {
-		return nil, errorrpc.NewRPCError(codes.NoPermission,
+		return nil, errorrpc.NewRPCError(codes.PermissionDenied,
 			"no permission")
 	}
 
@@ -733,7 +733,7 @@ func (s *PlatformPMService) freezeOrUnFreezeQueue(
 	logger := trace.GetLogger(ctx)
 	inManagementMode := request.Header.GetContext().GetInManagementMode()
 	if !inManagementMode {
-		return nil, errorrpc.NewRPCError(codes.NoPermission,
+		return nil, errorrpc.NewRPCError(codes.PermissionDenied,
 			"no permission")
 	}
 
@@ -811,7 +811,7 @@ func (s *PlatformPMService) DeleteQueue(
 	logger := trace.GetLogger(ctx)
 	inManagementMode := request.Header.GetContext().GetInManagementMode()
 	if !inManagementMode {
-		return nil, errorrpc.NewRPCError(codes.NoPermission,
+		return nil, errorrpc.NewRPCError(codes.PermissionDenied,
 			"no permission")
 	}
 
