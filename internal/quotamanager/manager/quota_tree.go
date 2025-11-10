@@ -34,6 +34,9 @@ func (m *InternalQuotaManager) ListQuotaTree(ctx context.Context,
 		entityIntType := api2.EntityStringToIntMap[request.EntityType] + 1
 		response = m.buildQuotaTreeResponse(ctx, computingNode, nil, entityIntType)
 	}
+	if request.IncludeDeleting {
+		response = m.supplementOrphanStorageQuota(response)
+	}
 	m.updateQuotaTreeEntityInfo(response)
 	scope, err := internalapi.NewAdminScopeInfo(m.db, request.Header.User.Id)
 	if err != nil {
@@ -161,6 +164,66 @@ func (m *InternalQuotaManager) buildQuotaTreeResponse(ctx context.Context,
 		m.buildQuotaTreeResponse(ctx, child, response, entityType)
 	}
 	logger.Infof("build quota tree response: %v", wholeResponse)
+	return wholeResponse
+}
+
+func (m *InternalQuotaManager) supplementOrphanStorageQuota(wholeResponse *pbcenter.ListQuotaResponse,
+) *pbcenter.ListQuotaResponse {
+	if wholeResponse == nil || wholeResponse.EntityType == api2.EntityIntToStringMap[api2.EntityIntProject] {
+		return wholeResponse
+	}
+	// 1. 获取存储配额
+	storageQuotaNode := m.storageQuotaCache.GetCapabilityRootNode().FindNodeByID(
+		types.MustParseUUIDContainEmptyStr(wholeResponse.EntityId).String())
+	if storageQuotaNode == nil {
+		zap.S().Errorf("cannot find related storage quota node: entityID=%s",
+			wholeResponse.EntityId)
+		return wholeResponse
+	}
+	for _, child := range storageQuotaNode.GetChildren() {
+		if node.IsPublicStorageID(child.GetID()) {
+			continue
+		}
+		var exist bool
+		for _, responseChild := range wholeResponse.Children {
+			if child.GetID() == responseChild.EntityId {
+				exist = true
+				break
+			}
+		}
+		if exist {
+			continue
+		}
+		child.Lock()
+		storagePublicQuotaNode := child.FindNodeByID(
+			node.GetPublicStorageID(child.GetID()))
+		if storagePublicQuotaNode == nil {
+			zap.S().Panicf("cannot find related public storage quota node: entityID=%s",
+				child.GetID())
+		}
+		storagePublicQuotaNode.Lock()
+		wholeResponse.Children = append(wholeResponse.Children, &pbcenter.ListQuotaResponse{
+			EntityId:   child.GetID(),
+			EntityType: api2.EntityIntToStringMap[child.GetEntityIntType()],
+			Quota: &pbcenter.QuotaResponse{
+				StorageQuota: &pbcommon.StorageQuota{
+					DevelopmentQuota: &pbcommon.StorageQuotaMeta{
+						TotalQuota: child.GetQuota().DevelopmentStorageQuotaGiB,
+						ShareQuota: storagePublicQuotaNode.GetQuota().DevelopmentStorageQuotaGiB,
+					},
+					AssetQuota: &pbcommon.StorageQuotaMeta{
+						TotalQuota: child.GetQuota().AssetStorageQuotaGiB,
+						ShareQuota: storagePublicQuotaNode.GetQuota().AssetStorageQuotaGiB,
+					},
+				},
+			},
+		})
+		child.Unlock()
+		storagePublicQuotaNode.Unlock()
+	}
+	for _, childResponse := range wholeResponse.Children {
+		m.supplementOrphanStorageQuota(childResponse)
+	}
 	return wholeResponse
 }
 

@@ -652,6 +652,78 @@ class TestQuotaGrpcManager:
         assert str(response.children[0].children[0].quota) != ""
 
 
+        # delete quota 只删除计算配额，保留存储配额
+        delete_request = quota_manager_pb2.DeleteQuotaRequest(
+            entity_id=project_id,
+            entity_type = "project",
+            organization_id="a1b2c3d4-e5f6-4890-abcd-ef1234567890",
+            delete_computing_quota = True,
+            delete_storage_quota = False,
+        )
+        response = grpc_client.DeleteQuota(delete_request)
+        assert type(response).__name__ == 'Empty', str(response)
+        # 查询获取已删除项目的存储配额
+        list_request3 = quota_center_pb2.GetQuotaRequest(
+            header=header_pb2.Header(
+                user=header_pb2.User(
+                    id=1
+                )
+            ),
+            entity_type="organization",
+            entity_id="a1b2c3d4-e5f6-4890-abcd-ef1234567890",
+            include_deleting=True
+        )
+        while True:
+            response = grpc_client.ListQuotaTree(list_request3)
+            if response.entity_type == "organization" and len(response.children) == 2:
+                break
+            time.sleep(1)
+        for proj in response.children[0].children:
+            if proj.entity_id == project_id:
+                assert proj.quota.storage_quota.development_quota.total_quota == 300
+                assert proj.quota.storage_quota.asset_quota.total_quota == 600
+                assert str(proj.quota.computing_quota_map) == ""
+
+        list_request3 = quota_center_pb2.GetQuotaRequest(
+            header=header_pb2.Header(
+                user=header_pb2.User(
+                    id=1
+                )
+            ),
+            entity_type="organization",
+            entity_id="a1b2c3d4-e5f6-4890-abcd-ef1234567890",
+            include_deleting=False #不包含哪些被删除的存储数据
+        )
+        response = grpc_client.ListQuotaTree(list_request3)
+        assert response.entity_type == "organization"
+        assert len(response.children) == 1 # 被删除的项目不会返回
+
+        # delete quota 计算配额已删除，只删除存储配额
+        delete_request = quota_manager_pb2.DeleteQuotaRequest(
+            entity_id=project_id,
+            entity_type = "project",
+            organization_id="a1b2c3d4-e5f6-4890-abcd-ef1234567890",
+            delete_computing_quota = False,
+            delete_storage_quota = True,
+        )
+        response = grpc_client.DeleteQuota(delete_request)
+        assert type(response).__name__ == 'Empty', str(response)
+        list_request3 = quota_center_pb2.GetQuotaRequest(
+            header=header_pb2.Header(
+                user=header_pb2.User(
+                    id=1
+                )
+            ),
+            entity_type="organization",
+            entity_id="a1b2c3d4-e5f6-4890-abcd-ef1234567890",
+            include_deleting=True
+        )
+        while True:
+            response = grpc_client.ListQuotaTree(list_request3)
+            if response.entity_type == "organization" and len(response.children) == 1:
+                break
+            time.sleep(1)
+
     @pytest.mark.smoke
     def test_list_computing_quota(self,ctx):
         platformcenter = ctx.grpc_server("PlatformCenter")

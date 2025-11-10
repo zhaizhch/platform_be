@@ -135,6 +135,7 @@ message GetQuotaRequest{ // 获取配额请求
   // list current entity quota
   string entity_type = 11[(validate.rules).string = {in : ["platform", "organization", "project", "queue"], ignore_empty: true}]; //实体类型，包括平台、组织、项目、队列等
   string entity_id = 12 [(validate.rules).string = {uuid: true, ignore_empty: true}];//实体id
+  bool include_deleting = 13; // 是否包含已删除的实体存储配额信息
 }
 
 message EntityQuota{ //实体配额信息，包括计算配额和存储配额 和实体ID和名称 及其所处的平台、组织、项目、队列等信息
