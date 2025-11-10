@@ -6,6 +6,7 @@ import (
 	api2 "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	authinternalapi "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
 	"gitlab.bjuci.io/platform-be/internal/quotamanager/cache/node"
@@ -34,7 +35,57 @@ func (m *InternalQuotaManager) ListQuotaTree(ctx context.Context,
 		response = m.buildQuotaTreeResponse(ctx, computingNode, nil, entityIntType)
 	}
 	m.updateQuotaTreeEntityInfo(response)
+	scope, err := internalapi.NewAdminScopeInfo(m.db, request.Header.User.Id)
+	if err != nil {
+		zap.S().Errorf("get admin scope info failed: %v", err)
+		return nil, err
+	}
+	response = m.filterQuotaTreeByScope(response, request.Header.User.Id, scope)
 	return response, nil
+}
+
+func (m *InternalQuotaManager) filterQuotaTreeByScope(response *pbcenter.ListQuotaResponse,
+	userID int64,
+	scope internalapi.AdminScope,
+) *pbcenter.ListQuotaResponse {
+	switch response.EntityType {
+	case api2.Platform:
+		if authinternalapi.IsGlobalAdmin(m.db, userID) {
+			return response
+		} else if len(scope.OrganizationIDs()) == 0 && len(scope.ProjectIDs()) == 0 {
+			return nil
+		}
+		var filteredChildren []*pbcenter.ListQuotaResponse
+		for _, child := range response.Children {
+			if filtered := m.filterQuotaTreeByScope(child, userID, scope); filtered != nil {
+				filteredChildren = append(filteredChildren, filtered)
+			}
+		}
+		response.Children = filteredChildren
+		response.Quota = nil
+
+	case api2.Organization:
+		if scope.HasOrganization(types.MustParseUUID(response.EntityId)) {
+			return response
+		} else if len(scope.ProjectsForOrg(types.MustParseUUID(response.EntityId))) == 0 {
+			return nil
+		}
+		var filteredChildren []*pbcenter.ListQuotaResponse
+		for _, child := range response.Children {
+			if filtered := m.filterQuotaTreeByScope(child, userID, scope); filtered != nil {
+				filteredChildren = append(filteredChildren, filtered)
+			}
+		}
+		response.Children = filteredChildren
+		response.Quota = nil
+
+	case api2.Project:
+		if !scope.HasProject(types.MustParseUUID(response.EntityId)) {
+			return nil
+		}
+		return response
+	}
+	return response
 }
 
 func (m *InternalQuotaManager) buildQuotaTreeResponse(ctx context.Context,

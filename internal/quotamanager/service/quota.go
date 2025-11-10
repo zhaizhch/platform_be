@@ -214,6 +214,8 @@ func (s *QuotaManagerService) DeleteQuota(ctx context.Context,
 }
 
 // ListQuotaTree lists the quota tree
+// 返回各级管理员有权限的节点和子节点的配额信息。
+// 返回有权限节点的父节点的名字和状态，但不返回配额信息。
 func (s *QuotaManagerService) ListQuotaTree(ctx context.Context,
 	req *pbcenter.GetQuotaRequest,
 ) (*pbcenter.ListQuotaResponse, error) {
@@ -230,7 +232,11 @@ func (s *QuotaManagerService) ListQuotaTree(ctx context.Context,
 	if req.EntityType == commonapi.Platform {
 		req.EntityId = commonapi.GetPlatformID().String()
 	}
-	return s.manager.ListQuotaTree(ctx, req)
+	response, err := s.manager.ListQuotaTree(ctx, req)
+	if response == nil {
+		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "user don't has permission to list quota")
+	}
+	return response, err
 }
 
 // ListComputingQuota lists the quota for given entity ids.
