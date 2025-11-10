@@ -151,18 +151,6 @@ type ScopeConditions struct {
 // ModelRepo 相关常量定义
 // ============================================================================
 
-// 文件存储路径相关常量
-const (
-	// ModelStorageMountPoint 模型存储挂载点
-	ModelStorageMountPoint = "data"
-	// ModelTargetsDir 模型目标目录（用于模型挂载）
-	ModelTargetsDir = "models"
-	// ModelSourcesDir 模型源目录（用于模型存储）
-	ModelSourcesDir = "model_storage"
-	// DefaultClusterID 默认集群ID占位符
-	DefaultClusterID = "1"
-)
-
 // 组织单元类型常量
 const (
 	// OrgUnitTypePlatform 平台级
