@@ -157,16 +157,25 @@ func (s *servingTaskMgr) processServedName(originalServedName string, taskID *ty
 		modelName = originalServedName[lastSlashIndex+1:]
 	}
 
-	// 将 modelName 转换为符合 K8s 服务名称要求的格式
-	// K8s 服务名称只能包含小写字母、数字和连字符，且必须以字母或数字开头和结尾
-	modelName = util.SanitizeK8sName(modelName, taskID.String())
-
-	// 获取 task UUID 的后8位作为后缀
-	taskUUIDStr := taskID.String()
-	if len(taskUUIDStr) >= 8 {
-		taskUUIDStr = taskUUIDStr[len(taskUUIDStr)-8:]
+	taskIDStr := taskID.String()
+	// K8s 资源名称只能包含小写字母、数字和连字符，且必须以字母或数字开头和结尾
+	modelName = util.SanitizeK8sName(modelName, taskIDStr)
+	if modelName == taskIDStr {
+		// 如果 modelName 是 TaskID，直接加上 m 作为 result
+		return "m" + taskIDStr
 	}
-
+	// 获取 task UUID 的后8位作为后缀
+	taskUUIDStr := taskIDStr
+	if len(taskUUIDStr) >= 8 {
+		taskUUIDStr = taskIDStr[len(taskIDStr)-8:]
+	}
+	// aibrix会用它做svc的名称，所以如果 modelName 首字符不是小写字母，则在前面添加 "m"
+	if modelName != "" {
+		firstChar := modelName[0]
+		if !(firstChar >= 'a' && firstChar <= 'z') {
+			modelName = "m" + modelName
+		}
+	}
 	// 拼接：modelName-taskUUID
 	result := modelName + "-" + taskUUIDStr
 
@@ -1369,20 +1378,24 @@ func (s *servingTaskMgr) ExecuteTaskStateChange(
 		"currentState", currentState,
 	)
 
-	// 特殊处理DELETE事件：不需要查询JM，直接设置状态
-	if event.GetJobState() == commonpb.JobState_DELETED {
-		zap.S().Infow("Handling DELETE event, skipping JM query",
+	// 特殊处理DELETE、STOPPING、STOPPED事件：这些事件来得很快，不需要查询JM，直接设置状态
+	jobState := event.GetJobState()
+	if jobState == commonpb.JobState_DELETED ||
+		jobState == commonpb.JobState_STOPPING ||
+		jobState == commonpb.JobState_STOPPED {
+		zap.S().Infow("Handling termination kind of event, skipping JM query",
 			"jobId", event.JobId,
 			"workloadId", event.WorkloadId,
+			"jobState", jobState.String(),
 		)
 
-		// 对于DELETE事件，直接使用状态推断函数，不传入JobStatus
-		newState, err := fsm.InferNewStateFromJobStatus(currentState, event.GetJobState(), nil)
+		// 对于这些事件，直接使用状态推断函数，不传入JobStatus
+		newState, err := fsm.InferNewStateFromJobStatus(currentState, jobState, nil)
 		if err != nil {
 			return "", nil, api.NewErrInternal(err)
 		}
 
-		// 返回一个空的JobStatus，因为DELETE事件不需要JobStatus信息
+		// 返回一个空的JobStatus，因为这些事件不需要JobStatus信息
 		return newState, nil, nil
 	}
 
