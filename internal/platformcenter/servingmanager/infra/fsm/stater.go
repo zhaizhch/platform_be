@@ -298,8 +298,14 @@ func (s *ServingTaskStater) addDeletedRule(
 	rule := &statemachine.Rule[commonpb.JobState, string]{
 		Event: commonpb.JobState_DELETED,
 		Originals: []string{
-			"deploy_failed", // deploy_failed (no ongoing status)
-			"stopping:3",    // stopping + in_progress
+			"deploying:1", // deploying + sending
+			"deploying:2", // deploying + pending
+			"deploying:3", // deploying + in_progress
+			"deployed",    // deployed (no ongoing status)
+			"scaling:2",   // scaling + pending
+			"scaling:3",   // scaling + in_progress
+			"stopping:3",  // stopping + in_progress
+			"deploy_failed",
 		},
 		Exits: []string{
 			"undeployed", // undeployed (no ongoing status)
