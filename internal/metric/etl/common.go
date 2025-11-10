@@ -4,9 +4,7 @@ package etl
 import (
 	"database/sql/driver"
 	"encoding/json"
-	"time"
 
-	"gitlab.bjuci.io/platform-be/internal/common/env"
 	"gitlab.bjuci.io/platform-be/internal/metric/db"
 	"gitlab.bjuci.io/platform-be/internal/metric/helper"
 	"gitlab.bjuci.io/platform-be/internal/metric/model"
@@ -19,16 +17,10 @@ import (
 
 // All runs all ETLs.
 func All() {
-	period, err := time.ParseDuration(env.GetEnv("METRIC_ETL_PERIOD"))
-	if err != nil {
-		period = 60 * time.Second
-	}
-	helper.WithGracefulShutdown(period, func() {
-		Scope()
-		Machine()
-		Priority()
-		Usage()
-	})
+	Scope()
+	Machine()
+	Priority()
+	Usage()
 }
 
 func upsertAll[T any](ms []helper.M, fn func(m helper.M) *T) {

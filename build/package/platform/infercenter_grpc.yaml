@@ -25,6 +25,7 @@ commands:
     cmds:
       - ./bin/infercenter
     flags:
+      binding-host: localhost
       service-port: ${meta.ports.grpc}
       gateway-port: ${meta.ports.restful}
       monitor-port: ${meta.ports.metrics}

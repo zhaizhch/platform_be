@@ -54,13 +54,9 @@ func teardown() {
 }
 
 func init() {
-	if !present() {
+	if os.Getenv("DB_PRESENT") != "true" {
 		os.Exit(0)
 	}
-}
-
-func present() bool {
-	return os.Getenv("DB_PRESENT") == "true"
 }
 
 const FOOTABLENAME = "_foos"
