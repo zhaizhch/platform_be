@@ -68,7 +68,16 @@ func (s *authDBModel) UpdateUserGlobalRole(
 			zap.S().Errorf("create user peer relation for user %v failed, error: %s", userID, err.Error())
 			return err
 		}
-
+		// if roleNameList is [""], it represents a normal user — remove all assigned roles.
+		if len(roleNameList) == 1 && roleNameList[0] == "" {
+			if err := tx.Model(&pmapi.UserRelationRoles{}).
+				Where("user_peer_relation_id=?", up.ID).
+				Delete(&pmapi.UserRelationRoles{}).Error; err != nil {
+				zap.S().Errorf("remove all roles from user %v failed, error: %s", userID, err.Error())
+				return err
+			}
+			return nil
+		}
 		// get role ids
 		var roleIDs []int64
 		if err := tx.Model(&api.Role{}).

@@ -47,6 +47,7 @@ message UserBasicInfo{
   string created_at = 6;
   repeated string global_role_name_list = 7;
   repeated string global_role_display_name_list = 8;
+  string status = 9;
 }
 
 message UserSimplifiedInfo{

@@ -3,7 +3,6 @@ package service
 import (
 	"errors"
 	"fmt"
-	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	errorsrpc "gitlab.bjuci.io/platform-be/internal/common/errors"
@@ -110,17 +109,12 @@ func (iams *iamService) GetUserList(request *pb.GetUserListRequest) (*pb.UserBas
 		}, nil
 	}
 
-	list := make([]*pb.UserBasicInfo, 0, len(users))
-	for _, r := range users {
-		ui := &pb.UserBasicInfo{
-			UserId:      r.ID,
-			UserName:    r.Username,
-			DisplayName: r.DisplayName,
-			Phone:       r.Phone,
-			Email:       r.Email,
-			CreatedAt:   r.CreatedAt.Format(time.RFC3339),
-		}
-		list = append(list, ui)
+	list, err := iams.IAMDB.GetUserGlobalRolesAndStatus(iams.DB, users)
+	if err != nil {
+		return nil, errorsrpc.NewRPCError(
+			codes.FailOnDBOperations,
+			fmt.Sprintf("the DB operation fails with error: %s", err.Error()),
+		)
 	}
 
 	resp := &pb.UserBasicInfoList{

@@ -60,7 +60,6 @@ func (s *AuthManagerService) CreateUser(
 	userID, _, _, traceID := types.GetHeaderInfo(req.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
-
 	resp, err := s.authManager.CreateUser(req)
 	if err != nil {
 		logger.Errorf("failed to create user: %v", err)
