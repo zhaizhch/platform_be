@@ -385,7 +385,7 @@ func TestPathFormat(t *testing.T) {
 			assert.Len(t, segments, tt.expectedSegments, "路径段数量不正确")
 
 			// 检查固定前缀（现在包含 sharefs_root）
-			assert.Equal(t, "public", segments[0], "第一段应为public（sharefs_root）")
+			assert.Equal(t, types.ShareScopePublic, segments[0], "第一段应为public（sharefs_root）")
 			assert.Equal(t, types.PlatformAssetsDir, segments[1], "第二段应为platform-assets")
 			assert.Equal(t, types.ModelTargetsDir, segments[2], "第三段应为models")
 			if len(segments) > 3 {

@@ -14,6 +14,22 @@ import traceback
 import pytest
 import re
 
+# 常量定义 - 与 Go 代码中的常量保持一致
+SHARE_SCOPE_PUBLIC = "public"
+SHARE_SCOPE_ORGANIZATION = "organization"
+SHARE_SCOPE_PROJECT = "project"
+SHARE_SCOPE_USER = "user"
+SHARE_SCOPE_UNKNOWN = "unknown"
+
+OWNER_TYPE_USER = "user"
+OWNER_TYPE_PROJECT = "project"
+OWNER_TYPE_ORGANIZATION = "organization"
+OWNER_TYPE_PLATFORM = "platform"
+
+ORG_UNIT_TYPE_PLATFORM = "platform"
+ORG_UNIT_TYPE_ORGANIZATION = "organization"
+ORG_UNIT_TYPE_PROJECT = "project"
+
 
 class TestModelRepo:
     """ModelRepo 服务测试类"""
@@ -1091,7 +1107,7 @@ class TestModelRepo:
             # 测试1: 分享到项目级别
             print("\n=== Test 1: Share Model to Project Level ===")
             share_request = {
-                "share_scope": "project",
+                "share_scope": SHARE_SCOPE_PROJECT,
                 "scope_id": "b2c3d4e5-f6a7-4891-bcde-f23456789012",
                 "model_info": {
                     "name": "shared-model-project",
@@ -1121,7 +1137,7 @@ class TestModelRepo:
             # 测试2: 分享到组织级别
             print("\n=== Test 2: Share Model to Organization Level ===")
             share_request = {
-                "share_scope": "organization",
+                "share_scope": SHARE_SCOPE_ORGANIZATION,
                 "scope_id": "a1b2c3d4-e5f6-4890-abcd-ef1234567890",
                 "model_info": {
                     "name": "shared-model-organization",
@@ -1151,7 +1167,7 @@ class TestModelRepo:
             # 测试3: 分享到平台级别
             print("\n=== Test 3: Share Model to Platform Level ===")
             share_request = {
-                "share_scope": "public",
+                "share_scope": SHARE_SCOPE_PUBLIC,
                 "model_info": {
                     "name": "shared-model-platform",
                     "description": "Model shared to platform level"
@@ -1192,7 +1208,7 @@ class TestModelRepo:
                 # 验证所有返回的模型都是PROJECT类型
                 for model in body.models:
                     if hasattr(model, 'owner_type'):
-                        assert model.owner_type == "PROJECT", f"Expected owner_type=PROJECT, got {model.owner_type}"
+                        assert model.owner_type == OWNER_TYPE_PROJECT, f"Expected owner_type={OWNER_TYPE_PROJECT}, got {model.owner_type}"
                 print("✓ PROJECT filtering validation passed")
             else:
                 print(f"Warning: PROJECT filtering failed or returned unexpected structure")
@@ -1209,7 +1225,7 @@ class TestModelRepo:
                 # 验证所有返回的模型都是ORGANIZATION类型
                 for model in body.models:
                     if hasattr(model, 'owner_type'):
-                        assert model.owner_type == "ORGANIZATION", f"Expected owner_type=ORGANIZATION, got {model.owner_type}"
+                        assert model.owner_type == OWNER_TYPE_ORGANIZATION, f"Expected owner_type={OWNER_TYPE_ORGANIZATION}, got {model.owner_type}"
                 print("✓ ORGANIZATION filtering validation passed")
             else:
                 print(f"Warning: ORGANIZATION filtering failed or returned unexpected structure")
@@ -1226,7 +1242,7 @@ class TestModelRepo:
                 # 验证所有返回的模型都是PLATFORM类型
                 for model in body.models:
                     if hasattr(model, 'owner_type'):
-                        assert model.owner_type == "PLATFORM", f"Expected owner_type=PLATFORM, got {model.owner_type}"
+                        assert model.owner_type == OWNER_TYPE_PLATFORM, f"Expected owner_type={OWNER_TYPE_PLATFORM}, got {model.owner_type}"
                 print("✓ PLATFORM filtering validation passed")
             else:
                 print(f"Warning: PLATFORM filtering failed or returned unexpected structure")
@@ -1542,7 +1558,7 @@ class TestModelRepo:
                     # 验证所有返回的模型都属于USER类型
                     for model in body.models:
                         if hasattr(model, 'owner_type'):
-                            assert model.owner_type == "USER", f"Expected owner_type=USER, got {model.owner_type}"
+                            assert model.owner_type == OWNER_TYPE_USER, f"Expected owner_type={OWNER_TYPE_USER}, got {model.owner_type}"
                         else:
                             print("Warning: model object has no owner_type attribute")
                 else:
@@ -1581,7 +1597,7 @@ class TestModelRepo:
                     # 验证所有返回的模型都属于PROJECT类型
                     for model in body.models:
                         if hasattr(model, 'owner_type'):
-                            assert model.owner_type == "PROJECT", f"Expected owner_type=PROJECT, got {model.owner_type}"
+                            assert model.owner_type == OWNER_TYPE_PROJECT, f"Expected owner_type={OWNER_TYPE_PROJECT}, got {model.owner_type}"
                         else:
                             print("Warning: model object has no owner_type attribute")
                 else:
@@ -1620,7 +1636,7 @@ class TestModelRepo:
                     # 验证所有返回的模型都属于USER或PROJECT类型
                     for model in body.models:
                         if hasattr(model, 'owner_type'):
-                            assert model.owner_type in ["USER", "PROJECT"], f"Expected owner_type in [USER, PROJECT], got {model.owner_type}"
+                            assert model.owner_type in [OWNER_TYPE_USER, OWNER_TYPE_PROJECT], f"Expected owner_type in [{OWNER_TYPE_USER}, {OWNER_TYPE_PROJECT}], got {model.owner_type}"
                         else:
                             print("Warning: model object has no owner_type attribute")
                 else:
@@ -1659,7 +1675,7 @@ class TestModelRepo:
                     # 验证所有返回的模型都属于ORGANIZATION类型
                     for model in body.models:
                         if hasattr(model, 'owner_type'):
-                            assert model.owner_type == "ORGANIZATION", f"Expected owner_type=ORGANIZATION, got {model.owner_type}"
+                            assert model.owner_type == OWNER_TYPE_ORGANIZATION, f"Expected owner_type={OWNER_TYPE_ORGANIZATION}, got {model.owner_type}"
                         else:
                             print("Warning: model object has no owner_type attribute")
                 else:
@@ -1698,7 +1714,7 @@ class TestModelRepo:
                     # 验证所有返回的模型都属于PLATFORM类型
                     for model in body.models:
                         if hasattr(model, 'owner_type'):
-                            assert model.owner_type == "PLATFORM", f"Expected owner_type=PLATFORM, got {model.owner_type}"
+                            assert model.owner_type == OWNER_TYPE_PLATFORM, f"Expected owner_type={OWNER_TYPE_PLATFORM}, got {model.owner_type}"
                         else:
                             print("Warning: model object has no owner_type attribute")
                 else:
@@ -1738,7 +1754,7 @@ class TestModelRepo:
                     for model in body.models:
                         if hasattr(model, 'owner_id') and hasattr(model, 'owner_type'):
                             assert model.owner_id == "5", f"Expected owner_id=5, got {model.owner_id}"
-                            assert model.owner_type == "USER", f"Expected owner_type=USER, got {model.owner_type}"
+                            assert model.owner_type == OWNER_TYPE_USER, f"Expected owner_type={OWNER_TYPE_USER}, got {model.owner_type}"
                         else:
                             print("Warning: model object missing owner_id or owner_type attribute")
                 else:
@@ -3609,19 +3625,19 @@ class TestModelRepo:
                 # 验证模型类型是否符合权限范围（测试环境中放宽限制）
                 if expected_scope == "platform":
                     # 平台级权限：应该能看到平台级模型
-                    if owner_type not in ["PLATFORM"]:
+                    if owner_type not in [OWNER_TYPE_PLATFORM]:
                         print(f"Warning: Platform scope found non-PLATFORM model: {owner_type}")
                 elif expected_scope == "organization":
                     # 组织级权限：应该能看到平台级和组织级模型
-                    if owner_type not in ["PLATFORM", "ORGANIZATION"]:
+                    if owner_type not in [OWNER_TYPE_PLATFORM, OWNER_TYPE_ORGANIZATION]:
                         print(f"Warning: Organization scope found unexpected model type: {owner_type}")
                 elif expected_scope == "project":
                     # 项目级权限：应该能看到平台级、组织级和项目级模型
-                    if owner_type not in ["PLATFORM", "ORGANIZATION", "PROJECT", "PERSONAL"]:
+                    if owner_type not in [OWNER_TYPE_PLATFORM, OWNER_TYPE_ORGANIZATION, OWNER_TYPE_PROJECT, OWNER_TYPE_USER]:
                         print(f"Warning: Project scope found unexpected model type: {owner_type}")
                 
                 # 验证私人模型权限
-                if owner_type == "PERSONAL":
+                if owner_type == OWNER_TYPE_USER:
                     if not management_mode:
                         # 非管理模式：只能看到自己的私人模型
                         if hasattr(model, 'owner_id'):
@@ -4067,7 +4083,7 @@ class TestModelRepo:
             print(f"HTTP client: {client}")
 
             # 测试不同的OwnerType过滤
-            owner_types = ["PLATFORM", "ORGANIZATION", "PROJECT", "USER"]
+            owner_types = [OWNER_TYPE_PLATFORM, OWNER_TYPE_ORGANIZATION, OWNER_TYPE_PROJECT, OWNER_TYPE_USER]
 
             for i, owner_type in enumerate(owner_types, 1):
                 print(f"\n=== Test {i}: {owner_type} OwnerType ===")
@@ -4655,7 +4671,7 @@ class TestModelRepo:
                 for i, model in enumerate(body.models[:3]):  # 只显示前3个
                     if hasattr(model, 'owner_type'):
                         print(f"✓ Model {i+1}: {getattr(model, 'name', 'unknown')} (owner_type={model.owner_type})")
-                        assert model.owner_type == "PLATFORM", f"Expected PLATFORM, got {model.owner_type}"
+                        assert model.owner_type == OWNER_TYPE_PLATFORM, f"Expected {OWNER_TYPE_PLATFORM}, got {model.owner_type}"
                 print("✓ PLATFORM level access test passed")
             else:
                 print(f"Warning: PLATFORM level access failed with status {status}")
@@ -4675,7 +4691,7 @@ class TestModelRepo:
                 for i, model in enumerate(body.models[:3]):  # 只显示前3个
                     if hasattr(model, 'owner_type'):
                         print(f"✓ Model {i+1}: {getattr(model, 'name', 'unknown')} (owner_type={model.owner_type})")
-                        assert model.owner_type == "ORGANIZATION", f"Expected ORGANIZATION, got {model.owner_type}"
+                        assert model.owner_type == OWNER_TYPE_ORGANIZATION, f"Expected {OWNER_TYPE_ORGANIZATION}, got {model.owner_type}"
                 print("✓ ORGANIZATION level access test passed")
             elif status == 403:
                 print("✓ ORGANIZATION level access correctly denied (permission required)")
@@ -4697,7 +4713,7 @@ class TestModelRepo:
                 for i, model in enumerate(body.models[:3]):  # 只显示前3个
                     if hasattr(model, 'owner_type'):
                         print(f"✓ Model {i+1}: {getattr(model, 'name', 'unknown')} (owner_type={model.owner_type})")
-                        assert model.owner_type == "PROJECT", f"Expected PROJECT, got {model.owner_type}"
+                        assert model.owner_type == OWNER_TYPE_PROJECT, f"Expected {OWNER_TYPE_PROJECT}, got {model.owner_type}"
                 print("✓ PROJECT level access test passed")
             elif status == 403:
                 print("✓ PROJECT level access correctly denied (permission required)")
@@ -4719,7 +4735,7 @@ class TestModelRepo:
                 for i, model in enumerate(body.models[:3]):  # 只显示前3个
                     if hasattr(model, 'owner_type'):
                         print(f"✓ Model {i+1}: {getattr(model, 'name', 'unknown')} (owner_type={model.owner_type})")
-                        assert model.owner_type == "USER", f"Expected USER, got {model.owner_type}"
+                        assert model.owner_type == OWNER_TYPE_USER, f"Expected {OWNER_TYPE_USER}, got {model.owner_type}"
                 print("✓ USER level access test passed")
             elif status == 403:
                 print("✓ USER level access correctly denied (permission required)")
@@ -4734,7 +4750,7 @@ class TestModelRepo:
             minimal_header = {**basic_auth_header}
             
             # 测试不同级别的访问
-            owner_types = ["PLATFORM", "ORGANIZATION", "PROJECT", "USER"]
+            owner_types = [OWNER_TYPE_PLATFORM, OWNER_TYPE_ORGANIZATION, OWNER_TYPE_PROJECT, OWNER_TYPE_USER]
             for owner_type in owner_types:
                 status, _, body = client.get(
                     f"/api/v2/models?paging.page=1&paging.page_size=5&ownertypes={owner_type}",
@@ -4742,7 +4758,7 @@ class TestModelRepo:
                 )
                 
                 print(f"{owner_type} with minimal header status: {status}")
-                if owner_type == "PLATFORM":
+                if owner_type == OWNER_TYPE_PLATFORM:
                     # PLATFORM级别应该仍然可以访问
                     if status == 200:
                         print(f"✓ {owner_type} accessible without org/project IDs (as expected)")
@@ -4914,7 +4930,7 @@ class TestModelRepo:
             # 只有基本认证，没有组织和项目ID
             minimal_header = {**basic_auth_header}
             
-            owner_types = ["ORGANIZATION", "PROJECT", "USER"]
+            owner_types = [OWNER_TYPE_ORGANIZATION, OWNER_TYPE_PROJECT, OWNER_TYPE_USER]
             for owner_type in owner_types:
                 status, _, body = client.get(
                     f"/api/v2/models?paging.page=1&paging.page_size=5&ownertypes={owner_type}",
@@ -5009,7 +5025,7 @@ class TestModelRepo:
 
             # ==================== 正向测试：正确权限下的访问 ====================
             print("\n=== Positive Cases: Access with Correct Permissions ===")
-            owner_types = ["PLATFORM", "ORGANIZATION", "PROJECT", "USER"]
+            owner_types = [OWNER_TYPE_PLATFORM, OWNER_TYPE_ORGANIZATION, OWNER_TYPE_PROJECT, OWNER_TYPE_USER]
             model_ids = {}
             
             for ot in owner_types:
@@ -5790,7 +5806,7 @@ class TestModelRepo:
             # 步骤2.2: 普通用户分享模型到平台级别
             print("\n=== Step 2.2: Share Model to Platform as Regular User ===")
             share_request = {
-                "share_scope": "public",
+                "share_scope": SHARE_SCOPE_PUBLIC,
                 "model_info": {
                     "name": f"shared-by-user-to-platform-{int(time.time())}",
                     "description": "普通用户分享到平台级别的模型"
@@ -5863,11 +5879,11 @@ class TestModelRepo:
             
             assert owner_type_value is not None, "Model should have ownertype or owner_type field"
             # protobuf 返回的是枚举值，可能需要转换为字符串进行比较
-            owner_type_str = str(owner_type_value).upper() if isinstance(owner_type_value, (int, str)) else owner_type_value
-            assert owner_type_str == "PLATFORM" or owner_type_str == "4" or "PLATFORM" in str(owner_type_value).upper(), (
-                f"Shared model should be PLATFORM level, but got: {owner_type_value}"
+            owner_type_str = str(owner_type_value).lower() if isinstance(owner_type_value, (int, str)) else owner_type_value
+            assert owner_type_str == OWNER_TYPE_PLATFORM or owner_type_str == "4" or OWNER_TYPE_PLATFORM in str(owner_type_value).lower(), (
+                f"Shared model should be {OWNER_TYPE_PLATFORM} level, but got: {owner_type_value}"
             )
-            print(f"✓ Verified: Shared model ownertype is PLATFORM ({owner_type_value})")
+            print(f"✓ Verified: Shared model ownertype is {OWNER_TYPE_PLATFORM} ({owner_type_value})")
             
             print("✓ Scenario 2 PASSED: User successfully shared model to platform without admin permission")
 

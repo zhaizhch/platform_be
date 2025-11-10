@@ -26,19 +26,19 @@ func TestAreOrgUnitSlicesEqual(t *testing.T) {
 		{
 			name: "slices with same elements",
 			sliceA: []*OrgUnit{
-				{Type: "project", ID: uuid1},
-				{Type: "organization", ID: uuid2},
+				{Type: types.OrgUnitTypeProject, ID: uuid1},
+				{Type: types.OrgUnitTypeOrganization, ID: uuid2},
 			},
 			sliceB: []*OrgUnit{
-				{Type: "organization", ID: uuid2},
-				{Type: "project", ID: uuid1},
+				{Type: types.OrgUnitTypeOrganization, ID: uuid2},
+				{Type: types.OrgUnitTypeProject, ID: uuid1},
 			},
 			expected: true,
 		},
 		{
 			name: "slices with different elements",
 			sliceA: []*OrgUnit{
-				{Type: "project", ID: uuid1},
+				{Type: types.OrgUnitTypeProject, ID: uuid1},
 			},
 			sliceB: []*OrgUnit{
 				{Type: "project", ID: uuid2},
@@ -48,11 +48,11 @@ func TestAreOrgUnitSlicesEqual(t *testing.T) {
 		{
 			name: "slices with different lengths",
 			sliceA: []*OrgUnit{
-				{Type: "project", ID: uuid1},
-				{Type: "organization", ID: uuid2},
+				{Type: types.OrgUnitTypeProject, ID: uuid1},
+				{Type: types.OrgUnitTypeOrganization, ID: uuid2},
 			},
 			sliceB: []*OrgUnit{
-				{Type: "organization", ID: uuid2},
+				{Type: types.OrgUnitTypeOrganization, ID: uuid2},
 			},
 			expected: false,
 		},

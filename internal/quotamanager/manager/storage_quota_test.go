@@ -23,13 +23,13 @@ func (suite *QuotaManagerSuite) TestUpdateStorageQuota() {
 	storageItems := []*api.QuotaStorageItem{
 		{
 			StorageQuotaGiB:  1000,
-			OwnerType:        "platform",
+			OwnerType:        types.OwnerTypeStringMap[types.OwnerTypePlatform],
 			OwnerID:          api2.GetPlatformID().String(),
 			StorageQuotaType: api.StorageQuotaTypeAsset,
 		},
 		{
 			StorageQuotaGiB:  1000,
-			OwnerType:        "platform",
+			OwnerType:        types.OwnerTypeStringMap[types.OwnerTypePlatform],
 			OwnerID:          api2.GetPlatformID().String(),
 			StorageQuotaType: api.StorageQuotaTypeDevelopment,
 		},
@@ -45,13 +45,13 @@ func (suite *QuotaManagerSuite) TestUpdateStorageQuota() {
 	storageItems = []*api.QuotaStorageItem{
 		{
 			StorageQuotaGiB:  200,
-			OwnerType:        "platform",
+			OwnerType:        types.OwnerTypeStringMap[types.OwnerTypePlatform],
 			OwnerID:          api2.GetPlatformID().String(),
 			StorageQuotaType: api.StorageQuotaTypeAssetShare,
 		},
 		{
 			StorageQuotaGiB:  200,
-			OwnerType:        "platform",
+			OwnerType:        types.OwnerTypeStringMap[types.OwnerTypePlatform],
 			OwnerID:          api2.GetPlatformID().String(),
 			StorageQuotaType: api.StorageQuotaTypeDevelopmentShare,
 		},
@@ -68,13 +68,13 @@ func (suite *QuotaManagerSuite) TestUpdateStorageQuota() {
 	storageItems = []*api.QuotaStorageItem{
 		{
 			StorageQuotaGiB:  500,
-			OwnerType:        "organization",
+			OwnerType:        types.OwnerTypeStringMap[types.OwnerTypeOrganization],
 			OwnerID:          organizationID,
 			StorageQuotaType: api.StorageQuotaTypeAsset,
 		},
 		{
 			StorageQuotaGiB:  500,
-			OwnerType:        "organization",
+			OwnerType:        types.OwnerTypeStringMap[types.OwnerTypeOrganization],
 			OwnerID:          organizationID,
 			StorageQuotaType: api.StorageQuotaTypeDevelopment,
 		},
@@ -90,13 +90,13 @@ func (suite *QuotaManagerSuite) TestUpdateStorageQuota() {
 	storageItems = []*api.QuotaStorageItem{
 		{
 			StorageQuotaGiB:  100,
-			OwnerType:        "organization",
+			OwnerType:        types.OwnerTypeStringMap[types.OwnerTypeOrganization],
 			OwnerID:          organizationID,
 			StorageQuotaType: api.StorageQuotaTypeAssetShare,
 		},
 		{
 			StorageQuotaGiB:  100,
-			OwnerType:        "organization",
+			OwnerType:        types.OwnerTypeStringMap[types.OwnerTypeOrganization],
 			OwnerID:          organizationID,
 			StorageQuotaType: api.StorageQuotaTypeDevelopmentShare,
 		},
@@ -235,13 +235,13 @@ func (suite *QuotaManagerSuite) TestUpdateStorageQuota() {
 	storageItems = []*api.QuotaStorageItem{
 		{
 			StorageQuotaGiB:  600,
-			OwnerType:        "project",
+			OwnerType:        types.OwnerTypeStringMap[types.OwnerTypeProject],
 			OwnerID:          projectID,
 			StorageQuotaType: api.StorageQuotaTypeAsset,
 		},
 		{
 			StorageQuotaGiB:  600,
-			OwnerType:        "project",
+			OwnerType:        types.OwnerTypeStringMap[types.OwnerTypeProject],
 			OwnerID:          projectID,
 			StorageQuotaType: api.StorageQuotaTypeDevelopment,
 		},
@@ -257,13 +257,13 @@ func (suite *QuotaManagerSuite) TestUpdateStorageQuota() {
 	storageItems = []*api.QuotaStorageItem{
 		{
 			StorageQuotaGiB:  100,
-			OwnerType:        "project",
+			OwnerType:        types.OwnerTypeStringMap[types.OwnerTypeProject],
 			OwnerID:          projectID,
 			StorageQuotaType: api.StorageQuotaTypeAssetShare,
 		},
 		{
 			StorageQuotaGiB:  100,
-			OwnerType:        "project",
+			OwnerType:        types.OwnerTypeStringMap[types.OwnerTypeProject],
 			OwnerID:          projectID,
 			StorageQuotaType: api.StorageQuotaTypeDevelopmentShare,
 		},

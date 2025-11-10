@@ -155,15 +155,15 @@ func TestToProtoImage_OptionalFields_Labels_Source_Owner(t *testing.T) {
 
 	// owner type mapping via ToProtoImage
 	img.OwnerType = types.OwnerTypeOrganization
-	if ToProtoImage(img, nil).OwnerType != "organization" {
+	if ToProtoImage(img, nil).OwnerType != types.OwnerTypeStringMap[types.OwnerTypeOrganization] {
 		t.Fatalf("owner type organization failed")
 	}
 	img.OwnerType = types.OwnerTypePlatform
-	if ToProtoImage(img, nil).OwnerType != "platform" {
+	if ToProtoImage(img, nil).OwnerType != types.OwnerTypeStringMap[types.OwnerTypePlatform] {
 		t.Fatalf("owner type platform failed")
 	}
 	img.OwnerType = types.OwnerTypeUser
-	if ToProtoImage(img, nil).OwnerType != "user" {
+	if ToProtoImage(img, nil).OwnerType != types.OwnerTypeStringMap[types.OwnerTypeUser] {
 		t.Fatalf("owner type user failed")
 	}
 
@@ -176,16 +176,16 @@ func TestToProtoImage_OptionalFields_Labels_Source_Owner(t *testing.T) {
 }
 
 func TestToProtoOwnerType_AllCases(t *testing.T) {
-	if ToProtoOwnerType(types.OwnerTypeUser) != "user" {
+	if ToProtoOwnerType(types.OwnerTypeUser) != types.OwnerTypeStringMap[types.OwnerTypeUser] {
 		t.Fatalf("owner user mapping failed")
 	}
-	if ToProtoOwnerType(types.OwnerTypeProject) != "project" {
+	if ToProtoOwnerType(types.OwnerTypeProject) != types.OwnerTypeStringMap[types.OwnerTypeProject] {
 		t.Fatalf("owner project mapping failed")
 	}
-	if ToProtoOwnerType(types.OwnerTypeOrganization) != "organization" {
+	if ToProtoOwnerType(types.OwnerTypeOrganization) != types.OwnerTypeStringMap[types.OwnerTypeOrganization] {
 		t.Fatalf("owner organization mapping failed")
 	}
-	if ToProtoOwnerType(types.OwnerTypePlatform) != "platform" {
+	if ToProtoOwnerType(types.OwnerTypePlatform) != types.OwnerTypeStringMap[types.OwnerTypePlatform] {
 		t.Fatalf("owner platform mapping failed")
 	}
 	if ToProtoOwnerType(types.OwnerType(9999)) != "" {
@@ -244,16 +244,16 @@ func TestGetImageConfig(t *testing.T) {
 
 func TestToModelOwnerType(t *testing.T) {
 	// 测试所有有效的owner type
-	if ToModelOwnerType("user") != types.OwnerTypeUser {
+	if ToModelOwnerType(types.OwnerTypeStringMap[types.OwnerTypeUser]) != types.OwnerTypeUser {
 		t.Fatalf("expected OwnerTypeUser for 'user'")
 	}
-	if ToModelOwnerType("project") != types.OwnerTypeProject {
+	if ToModelOwnerType(types.OwnerTypeStringMap[types.OwnerTypeProject]) != types.OwnerTypeProject {
 		t.Fatalf("expected OwnerTypeProject for 'project'")
 	}
-	if ToModelOwnerType("organization") != types.OwnerTypeOrganization {
+	if ToModelOwnerType(types.OwnerTypeStringMap[types.OwnerTypeOrganization]) != types.OwnerTypeOrganization {
 		t.Fatalf("expected OwnerTypeOrganization for 'organization'")
 	}
-	if ToModelOwnerType("platform") != types.OwnerTypePlatform {
+	if ToModelOwnerType(types.OwnerTypeStringMap[types.OwnerTypePlatform]) != types.OwnerTypePlatform {
 		t.Fatalf("expected OwnerTypePlatform for 'platform'")
 	}
 	// 测试未知类型，应该返回默认值 OwnerTypeUser

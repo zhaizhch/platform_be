@@ -166,6 +166,44 @@ const (
 	RuntimeTypePreProcess RuntimeType = "dl-preprocess"
 )
 
+// Location 表示请求的定位级别
+type Location string
+
+const (
+	// LocationPlatform 平台级别
+	LocationPlatform Location = "platform"
+	// LocationOrganization 组织级别
+	LocationOrganization Location = "organization"
+	// LocationProject 项目级别
+	LocationProject Location = "project"
+	// LocationUnspecified 未指定级别
+	LocationUnspecified Location = "unspecified"
+)
+
+// 组织单元类型常量
+const (
+	// OrgUnitTypePlatform 平台级
+	OrgUnitTypePlatform = "platform"
+	// OrgUnitTypeOrganization 组织级
+	OrgUnitTypeOrganization = "organization"
+	// OrgUnitTypeProject 项目级
+	OrgUnitTypeProject = "project"
+)
+
+// 模型分享范围常量
+const (
+	// ShareScopePublic 公开分享
+	ShareScopePublic = "public"
+	// ShareScopeOrganization 组织分享
+	ShareScopeOrganization = "organization"
+	// ShareScopeProject 项目分享
+	ShareScopeProject = "project"
+	// ShareScopeUser 用户分享
+	ShareScopeUser = "user"
+	// ShareScopeUnknown 未知分享
+	ShareScopeUnknown = "unknown"
+)
+
 // OwnerType 资源所有者类型
 //
 // 设计思路：
@@ -194,21 +232,21 @@ const (
 
 // OwnerTypeStringMap 所有者类型到字符串的映射
 // 用于将内部 int 枚举值转换为 API/Proto 层使用的字符串表示
-// 统一使用 USER 作为个人类型的字符串表示，与 proto 定义保持一致
+// 统一使用 user 作为个人类型的字符串表示，与 proto 定义保持一致
 var OwnerTypeStringMap = map[OwnerType]string{
-	OwnerTypeUser:         "USER", // 统一使用 USER 而不是 PERSONAL
-	OwnerTypeProject:      "PROJECT",
-	OwnerTypeOrganization: "ORGANIZATION",
-	OwnerTypePlatform:     "PLATFORM",
+	OwnerTypeUser:         "user",
+	OwnerTypeProject:      "project",
+	OwnerTypeOrganization: "organization",
+	OwnerTypePlatform:     "platform",
 }
 
 // StringToOwnerTypeMap 字符串到所有者类型的反向映射
 // 用于将 API/Proto 层的字符串表示转换为内部 int 枚举值
 var StringToOwnerTypeMap = map[string]OwnerType{
-	"USER":         OwnerTypeUser,
-	"PROJECT":      OwnerTypeProject,
-	"ORGANIZATION": OwnerTypeOrganization,
-	"PLATFORM":     OwnerTypePlatform,
+	"user":         OwnerTypeUser,
+	"project":      OwnerTypeProject,
+	"organization": OwnerTypeOrganization,
+	"platform":     OwnerTypePlatform,
 }
 
 // String 返回 OwnerType 的字符串表示
@@ -224,7 +262,7 @@ func (ot OwnerType) String() string {
 
 // ParseOwnerType 从字符串解析 OwnerType
 // 用于将 API 请求中的字符串参数转换为内部枚举类型
-// 参数 s: 字符串表示的所有者类型（如 "USER", "PROJECT", "ORGANIZATION", "PLATFORM" 等）
+// 参数 s: 字符串表示的所有者类型（如 "user", "project", "organization", "platform" 等）
 // 返回值: 对应的 OwnerType 枚举值，无效输入返回 0
 func ParseOwnerType(s string) OwnerType {
 	if ot, ok := StringToOwnerTypeMap[s]; ok {

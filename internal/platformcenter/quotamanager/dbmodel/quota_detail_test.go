@@ -44,7 +44,7 @@ func (suite *QuotaDetailSuite) TestListQuotaDetailByOwner() {
 		BaseModel:      types.BaseModel{ID: types.NewUUID()},
 		QuotaID:        quotaID,
 		OwnerID:        projectID,
-		OwnerType:      "project",
+		OwnerType:      types.OwnerTypeStringMap[types.OwnerTypeProject],
 		OrganizationID: orgID,
 		ProjectID:      projectID,
 	}
@@ -76,7 +76,7 @@ func (suite *QuotaDetailSuite) TestListQuotaDetailByOwner() {
 	// 查询场景1：按 owner_id 和 owner_type 查询
 	params := &QuotaQueryParams{
 		BaseQueryParams: BaseQueryParams{
-			EntityType: "project",
+			EntityType: types.OrgUnitTypeProject,
 			EntityID:   projectID,
 		},
 	}
@@ -119,7 +119,7 @@ func (suite *QuotaDetailSuite) TestSumQuotaDetail() {
 		BaseModel:      types.BaseModel{ID: types.NewUUID()},
 		QuotaID:        quotaID,
 		OwnerID:        projectID,
-		OwnerType:      "project",
+		OwnerType:      types.OwnerTypeStringMap[types.OwnerTypeProject],
 		OrganizationID: orgID,
 		ProjectID:      projectID,
 	}
@@ -127,7 +127,7 @@ func (suite *QuotaDetailSuite) TestSumQuotaDetail() {
 		BaseModel:      types.BaseModel{ID: types.NewUUID()},
 		QuotaID:        quotaID2,
 		OwnerID:        projectID2,
-		OwnerType:      "project",
+		OwnerType:      types.OwnerTypeStringMap[types.OwnerTypeProject],
 		OrganizationID: orgID,
 		ProjectID:      projectID2,
 	}
