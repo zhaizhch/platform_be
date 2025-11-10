@@ -23,7 +23,7 @@ const (
 	Custom
 )
 
-// SourceType 镜像来源类型：导入、构建、保存、复制
+// SourceType 镜像来源类型：导入、构建、保存、复制、内置
 type SourceType int
 
 const (
@@ -35,6 +35,8 @@ const (
 	Save
 	// Copy 表示分享而来的镜像
 	Copy
+	// StockSource 表示系统内置镜像
+	StockSource
 )
 
 // Status 镜像状态

@@ -7,7 +7,7 @@ CREATE TABLE IF NOT EXISTS images (
     type SMALLINT NOT NULL,  -- 镜像类型：1=stock(平台内置) 2=custom(自定义)
     size BIGINT,  -- 镜像大小（单位：B）
     used_for BIT(16) NOT NULL,  -- 用途：第1位=common 第2位=inference 第3位=training 第4位=data_preprocess 第5位=development
-    source_type SMALLINT NOT NULL,  -- 来源类型：1=import 2=build 3=save 4=copy
+    source_type SMALLINT NOT NULL,  -- 来源类型：1=import 2=build 3=save 4=copy 5=stock
     status SMALLINT NOT NULL,  -- 状态：1=active 2=importing 3=building 4=saving 5=copying 6=deleting 7=deleted 8=failed 9=deprecated 10=obsolete
     creator_id BIGINT NOT NULL,  -- 创建者ID（关联用户表）
     owner_id VARCHAR(36) NOT NULL,  -- 所有者ID，可以是用户ID、项目ID和组织ID，用户ID为BIGINT的字符串表示，其他为UUID

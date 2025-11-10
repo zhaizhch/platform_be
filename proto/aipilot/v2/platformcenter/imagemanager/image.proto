@@ -133,9 +133,11 @@ message Img {
     in: [
       "import",
       "build",
-      "save"
+      "save",
+      "copy",
+      "stock"
     ]
-  }]; // 镜像来源类型：import 表示导入，build 表示构建，save 表示保存
+  }]; // 镜像来源类型：import 表示导入，build 表示构建，save 表示保存，copy 表示复制与分享，stock 表示系统内置
   string created_at = 20; // 镜像创建时间（ISO8601 字符串）
   string updated_at = 21; // 镜像最近更新时间（ISO8601 字符串）
   string deleted_at = 22; // 镜像被删除时间（ISO8601 字符串，未删除则为空）
@@ -204,9 +206,11 @@ message Image {
     in: [
       "import",
       "build",
-      "save"
+      "save",
+      "copy",
+      "stock"
     ]
-  }]; // 来源类型：import 表示导入，build 表示构建，save 表示保存
+  }]; // 来源类型：import 表示导入，build 表示构建，save 表示保存，copy 表示复制，stock 表示系统内置
   string from = 21; // 来源镜像的 UUID 或 FQIN（用于追溯）
   string message = 22; // 当镜像状态为 failed 时的失败原因描述
   string created_at = 23; // 镜像创建时间（ISO8601 字符串）
@@ -312,11 +316,12 @@ message ListImagesRequest {
           "import",
           "build",
           "save",
-          "copy"
+          "copy",
+          "stock"
         ]
       }
     }
-  }]; // 按镜像来源筛选：支持多选（导入、构建或保存）
+  }]; // 按镜像来源筛选：支持多选（导入、构建、保存、复制或系统内置）
   repeated string used_for = 14 [(validate.rules).repeated = {
     items: {
       string: {

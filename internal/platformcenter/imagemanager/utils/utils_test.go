@@ -152,6 +152,10 @@ func TestToProtoImage_OptionalFields_Labels_Source_Owner(t *testing.T) {
 	if ToProtoImage(img, nil).SourceType != "copy" {
 		t.Fatalf("copy mapping failed")
 	}
+	img.SourceType = models.StockSource
+	if ToProtoImage(img, nil).SourceType != "stock" {
+		t.Fatalf("stock mapping failed")
+	}
 
 	// owner type mapping via ToProtoImage
 	img.OwnerType = types.OwnerTypeOrganization
@@ -278,6 +282,9 @@ func TestToModelSourceType(t *testing.T) {
 	}
 	if ToModelSourceType("copy") != models.Copy {
 		t.Fatalf("expected Copy for 'copy'")
+	}
+	if ToModelSourceType("stock") != models.StockSource {
+		t.Fatalf("expected StockSource for 'stock'")
 	}
 
 	// 测试未知类型，应该返回默认值 Import
