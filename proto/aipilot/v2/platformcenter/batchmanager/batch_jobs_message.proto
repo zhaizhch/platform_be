@@ -154,7 +154,10 @@ message ListBatchJobsRequest {
   string job_type = 13 [(validate.rules).string = {max_len: 63}];
 
   // 优先级
-  string priority = 14 [(validate.rules).string = {max_len: 31, ignore_empty: true}];
+  repeated string priority = 14 [(validate.rules).repeated = {
+    items: {string: {in: ["high", "medium", "low"]}},
+    ignore_empty: true
+  }];
 
   // 队列
   string queue_id = 15 [(validate.rules).string = {max_len: 63, ignore_empty: true}];

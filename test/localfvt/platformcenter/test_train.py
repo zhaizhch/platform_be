@@ -109,7 +109,16 @@ class TestTrainManager:
         assert status == 200
         assert res_body.train_id == train_id
         assert res_body.train_detail.name == "test_task_detail"
-        
+
+        # 验证非本人创建的任务无法被获取
+        basic_auth_header = header.get_basic_auth_header("testuser-3", "testuser-3")
+        headers2 = header.get_request_header(project=self.project_id, organization=self.organization)
+        headers2.update(basic_auth_header)
+        status, _, res_body = client.get("/api/v2/finetunes/{}".format(train_id),
+                                         headers=headers2)
+        print("获取微调任务详情结果: {}".format(res_body))
+        assert status == 403
+
         # 验证软删除的任务无法被获取
         status, _, res_body = client.get("/api/v2/finetunes/{}".format(deleted_train_id),
                                          headers=headers)
@@ -339,7 +348,7 @@ class TestTrainManager:
             """.format(
                 train_id2, current_time, current_time,
                 self.user_id, self.project_id, self.organization,
-                self.queue_id, self.priority,
+                self.queue_id, "low",
                 current_time, current_time
             ), False)
 
@@ -358,10 +367,15 @@ class TestTrainManager:
         # 如果状态码不是200，打印更多错误信息
         if status != 200:
             print("错误详情: status={}, response body={}".format(status, res_body))
-            
         assert status == 200
-        # 验证返回属于用户1的任务
-        # assert len(res_body.list) == 2
+
+        # 查询多个priority
+        status, result, res_body = client.get("/api/v2/finetunes?paging.page=1&paging.page_size=10&priority=high&priority=low",
+                                         headers=headers)
+        print("查询多个priority结果: status={}, result={}, response={}".format(status, result, res_body))
+        assert status == 200
+        # 应该返回至少2个任务（我们在测试数据中插入了high和low优先级的任务）
+        assert len(res_body.list) >= 2
         
         # 测试异常情况1: 错误的排序字段名称
         status, _, res_body = client.get("/api/v2/finetunes?paging.page=1&paging.page_size=10&paging.sort=invalid_field",

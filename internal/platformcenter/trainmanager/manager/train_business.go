@@ -86,7 +86,7 @@ func CheckHeaderAndManagementPermissions(
 ) (*api.HeaderAndPermissionCheckResult, error) {
 	// 1. 校验并解析请求对象，获得项目ID
 	if err := types.ValidateHeader(header, true, true, false, true); err != nil {
-		return nil, err
+		return nil, errors.NewRPCErrorf(codes.InvalidParams, "invalid header params")
 	}
 
 	userID, _, _, traceID := types.GetHeaderInfo(header)
@@ -94,7 +94,7 @@ func CheckHeaderAndManagementPermissions(
 	logger := trace.GetLogger(ctx)
 	logger.Debugf("request to process %s: %v", jobType, traceID)
 
-	// 查看详情 单独删除/取消 创建 都走该逻辑
+	// 查看详情 单独删除/取消 都走该逻辑
 	permissionCode := api.PermissionViewProjectMeta
 	if header.GetContext().GetInManagementMode() {
 		permissionCode = api.PermissionViewUserTask
@@ -161,28 +161,25 @@ func BuildListTasksParams(
 	userID int64,
 	jobType api2.JobType,
 	projectList []types.UUID,
-) api2.TrainServiceQueryParams {
-	params := api2.TrainServiceQueryParams{
-		BaseQueryParams: api2.BaseQueryParams{
+) api.TrainServiceQueryParams {
+	params := api.TrainServiceQueryParams{
+		BaseQueryParams: api.BaseQueryParams{
 			Paging: types.Paging{
 				Page:     req.Paging.GetPage(),
 				PageSize: req.Paging.GetPageSize(),
 				Sort:     req.Paging.GetSort(),
 				Order:    req.Paging.GetOrder(),
 			},
-			Name:   req.GetName(),
-			UserID: userID,
+			Name:        req.GetName(),
+			UserID:      userID,
+			JobType:     string(jobType),
+			IsAdmin:     req.GetHeader().GetContext().GetInManagementMode(),
+			ProjectList: projectList,
+			Priority:    req.GetPriority(),
 		},
 		FineTuneType:              req.GetFineTuneType(),
 		FineTuneParameterStrategy: req.GetFineTuneParameterStrategy(),
 		TrainFramework:            req.GetTrainFramework(),
-		Priority:                  req.GetPriority(),
-		JobType:                   jobType,
-	}
-
-	// 处理项目ID
-	if req.Header.Context.ProjectId != "" {
-		params.BaseQueryParams.ProjectID = types.MustParseUUID(req.Header.Context.ProjectId)
 	}
 
 	// 处理组织ID
@@ -192,14 +189,8 @@ func BuildListTasksParams(
 
 	// 处理队列ID
 	if req.GetQueueId() != "" {
-		params.QueueID = types.MustParseUUID(req.GetQueueId())
+		params.BaseQueryParams.QueueID = types.MustParseUUID(req.GetQueueId())
 	}
-
-	// 处理优先级
-	if req.GetPriority() != "" {
-		params.Priority = req.GetPriority()
-	}
-
 	// 处理状态列表
 	if len(req.JobStatus) > 0 {
 		states := make([]int, 0, len(req.JobStatus))
@@ -209,13 +200,6 @@ func BuildListTasksParams(
 			}
 		}
 		params.BaseQueryParams.States = states
-	}
-
-	// 处理项目列表 如果项目列表不为空，则只返回指定项目的任务 如果为空 则使用BaseQueryParams中的ProjectID（如果有）
-	if len(projectList) > 0 {
-		params.ProjectList = projectList
-	} else {
-		params.ProjectList = []types.UUID{params.BaseQueryParams.ProjectID}
 	}
 
 	return params
@@ -243,7 +227,7 @@ func (m *TrainTaskManager) FilterTasksForDelete(
 			continue
 		}
 
-		if slices.Contains(allowProjectIDs, task.ProjectID) {
+		if !slices.Contains(allowProjectIDs, task.ProjectID) {
 			zap.S().
 				Warnf("task is not in project, cannot delete. task project ID: %v, allow project IDs: %v", task.ProjectID, allowProjectIDs)
 			failedJobIDs = append(failedJobIDs, trainID.String())

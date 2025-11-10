@@ -109,6 +109,13 @@ func (h *BatchHandler) GetBatchJobDetail(
 		return nil, dealManagerError(err)
 	}
 
+	// 3.1 鉴权
+	if !offlinejob.CheckAllowOperate(req.GetHeader().GetContext().InManagementMode, req.GetHeader().GetUser().GetId(),
+		_task.UserID) {
+
+		return nil, errors.NewRPCError(codes.PermissionDenied, "permission denied")
+	}
+
 	// 4，转换DTO并返回
 	detail, err := h.convertToPBBatchJobDetail(ctx, _task, h.db)
 	if err != nil {
@@ -233,6 +240,13 @@ func (h *BatchHandler) DeleteBatchJob(
 		return nil, dealManagerError(err)
 	}
 
+	// 3.1 鉴权
+	if !offlinejob.CheckAllowOperate(req.GetHeader().GetContext().InManagementMode, req.GetHeader().GetUser().GetId(),
+		batchJob.UserID) {
+
+		return nil, errors.NewRPCError(codes.PermissionDenied, "permission denied")
+	}
+
 	if !check.IsFinalState(batchJob.Status) {
 		zap.S().Warnf("batch job is not in final state: %v", req.GetJobId())
 		return nil, errors.NewRPCErrorf(codes.BatchJobStatusConflict, "batch job is not in final state")
@@ -272,6 +286,12 @@ func (h *BatchHandler) CancelBatchJob(
 		zap.S().Errorf("[batch-service] get batch job detail failed: %v", err)
 
 		return nil, dealManagerError(err)
+	}
+	// 3.1 鉴权
+	if !offlinejob.CheckAllowOperate(req.GetHeader().GetContext().InManagementMode, req.GetHeader().GetUser().GetId(),
+		batchJob.UserID) {
+
+		return nil, errors.NewRPCError(codes.PermissionDenied, "permission denied")
 	}
 
 	if check.IsFinalState(batchJob.Status) || batchJob.Status == int32(types.Canceling) {

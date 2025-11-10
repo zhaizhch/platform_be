@@ -7,7 +7,6 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/data"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/entity"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/repo"
 
@@ -80,7 +79,7 @@ func (m *BatchJobsManager) BatchGetJobsLite(
 // ListBatchJobs 根据条件获取任务列表的通用方法
 func (m *BatchJobsManager) ListBatchJobs(
 	ctx context.Context,
-	params *data.BatchJobListQueryParams,
+	params *api.BaseQueryParams,
 ) ([]*entity.BatchJobsEntity, int64, error) {
 	jobs, count, err := m.batchRepo.List(ctx, params)
 	if err != nil {

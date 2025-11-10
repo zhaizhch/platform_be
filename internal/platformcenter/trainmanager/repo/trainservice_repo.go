@@ -8,7 +8,6 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	api2 "gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
 
 	"go.uber.org/zap"
@@ -303,7 +302,7 @@ func (r *TrainServiceRepo) BatchGetLite(
 func (r *TrainServiceRepo) List(
 	ctx context.Context,
 	tx *gorm.DB,
-	param *api2.TrainServiceQueryParams,
+	param *api.TrainServiceQueryParams,
 ) ([]*entity.TrainDetailEntity, int64, error) {
 	var tasks []*entity.TrainDetailEntity
 	var total int64
@@ -350,7 +349,7 @@ func (r *TrainServiceRepo) List(
 func (r *TrainServiceRepo) Count(
 	ctx context.Context,
 	tx *gorm.DB,
-	param *api2.TrainServiceQueryParams,
+	param *api.TrainServiceQueryParams,
 ) (int64, error) {
 	var count int64
 
@@ -367,37 +366,36 @@ func (r *TrainServiceRepo) Count(
 }
 
 // applyFilters 应用查询过滤条件
-func (r *TrainServiceRepo) applyFilters(query *gorm.DB, param *api2.TrainServiceQueryParams) *gorm.DB {
-	// 只有当ProjectList不为空时才应用project_id过滤条件
-	if param.ProjectList != nil && len(param.ProjectList) > 0 {
-		query = query.Where("project_id IN ?", param.ProjectList)
-	} else {
+func (r *TrainServiceRepo) applyFilters(query *gorm.DB, param *api.TrainServiceQueryParams) *gorm.DB {
+	query = query.Where("project_id IN ?", param.BaseQueryParams.ProjectList)
+	// 只有当非管理员模式时 需要进行user过滤
+	if !param.BaseQueryParams.IsAdmin {
 		query = query.Where("user_id = ?", param.BaseQueryParams.UserID)
 	}
 
 	// 只有当JobType不为空时才应用job_type过滤条件
-	if param.JobType != "" {
-		query = query.Where("job_type = ?", param.JobType)
+	if param.BaseQueryParams.JobType != "" {
+		query = query.Where("job_type = ?", param.BaseQueryParams.JobType)
 	}
 
 	// 始终应用软删除过滤条件
 	query = query.Where("deleted_at IS NULL")
 
-	if param.FineTuneType != "" {
-		query = query.Where("fine_tune_type = ?", param.FineTuneType)
+	if len(param.FineTuneType) > 0 {
+		query = query.Where("fine_tune_type IN ?", param.FineTuneType)
 	}
-	if param.FineTuneParameterStrategy != "" {
-		query = query.Where("fine_tune_parameter_strategy = ?", param.FineTuneParameterStrategy)
+	if len(param.FineTuneParameterStrategy) > 0 {
+		query = query.Where("fine_tune_parameter_strategy IN ?", param.FineTuneParameterStrategy)
 	}
-	if param.TrainFramework != "" {
-		query = query.Where("train_framework = ?", param.TrainFramework)
+	if len(param.TrainFramework) > 0 {
+		query = query.Where("train_framework IN ?", param.TrainFramework)
 	}
-	if !param.QueueID.IsEmpty() {
+	if !param.BaseQueryParams.QueueID.IsEmpty() {
 		// queue_id 存储在 runtime_config JSON 字段中，需要使用 JSON 查询
-		query = query.Where("runtime_config->>'queue_id' = ?", param.QueueID.String())
+		query = query.Where("runtime_config->>'queue_id' = ?", param.BaseQueryParams.QueueID.String())
 	}
-	if param.Priority != "" {
-		query = query.Where("runtime_config->>'priority' = ?", param.Priority)
+	if len(param.BaseQueryParams.Priority) > 0 {
+		query = query.Where("runtime_config->>'priority' IN ?", param.BaseQueryParams.Priority)
 	}
 
 	// Name模糊查询

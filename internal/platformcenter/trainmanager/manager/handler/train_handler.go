@@ -111,6 +111,12 @@ func (h *TrainHandler) GetTaskDetail(
 	if err != nil {
 		return nil, errorutil.HandleDBError(err, string(jobType))
 	}
+	// 3.1 进行鉴权
+	if !offlinejob.CheckAllowOperate(req.GetHeader().GetContext().InManagementMode, req.GetHeader().GetUser().GetId(),
+		_task.UserID) {
+
+		return nil, errors.NewRPCError(codes.PermissionDenied, "permission denied")
+	}
 	// 3.2 获取metrics详情
 	metrics, err := h.taskMgr.GetTrainMetrics(ctx, _task.TrainID, 10)
 	if err != nil {
@@ -399,6 +405,12 @@ func (h *TrainHandler) DeleteTask(
 	if err != nil {
 		return nil, errorutil.HandleDBError(err, string(jobType))
 	}
+	// 3.0 鉴权
+	if !offlinejob.CheckAllowOperate(req.GetHeader().GetContext().InManagementMode, req.GetHeader().GetUser().GetId(),
+		trainEntity.UserID) {
+
+		return nil, errors.NewRPCError(codes.PermissionDenied, "permission denied")
+	}
 
 	// 3.1 检查任务是否在可删除状态
 	if !check.IsFinalState(trainEntity.TrainStatus) {
@@ -441,7 +453,12 @@ func (h *TrainHandler) CancelTask(
 	if err != nil {
 		return nil, errorutil.HandleDBError(err, string(jobType))
 	}
+	// 3.0 鉴权
+	if !offlinejob.CheckAllowOperate(req.GetHeader().GetContext().InManagementMode, req.GetHeader().GetUser().GetId(),
+		trainEntity.UserID) {
 
+		return nil, errors.NewRPCError(codes.PermissionDenied, "permission denied")
+	}
 	// 3.1 检查任务是否在可取消状态
 	if check.IsFinalState(trainEntity.TrainStatus) || trainEntity.TrainStatus == int32(types.Canceling) {
 		return nil, errors.NewRPCErrorf(codes.TrainTaskUnCancellable, "task is in final state or canceling")
@@ -466,8 +483,8 @@ func (h *TrainHandler) CancelTask(
 	if err != nil {
 		return nil, errorutil.HandleDBError(err, string(jobType))
 	}
-
 	logger.Infof("tasks %s with IDs %v cancel successfully", jobType, req.GetTrainId())
+
 	return &commonpb.SuccessResponse{}, nil
 }
 

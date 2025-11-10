@@ -4,6 +4,7 @@ package offlinejob
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"gitlab.bjuci.io/platform-be/internal/api"
@@ -55,6 +56,23 @@ func CheckListPermissionsAndGetOrg(
 		if target != nil && target.Type == api.Project {
 			projectIDs = append(projectIDs, target.ID)
 		}
+	}
+
+	if header.GetContext().GetInManagementMode() {
+		// 必须保证projectList不为空
+		if len(projectIDs) == 0 {
+			zap.S().Errorf("user has no project permission")
+			return nil, errors.NewRPCErrorf(codes.PermissionDenied, "permission denied")
+		}
+	} else {
+		// 非管理员 如果header中不设置 则失败
+		if header.GetContext().GetProjectId() == "" ||
+			!slices.Contains(projectIDs, types.MustParseUUID(header.GetContext().GetProjectId())) {
+			zap.S().Errorf("user has no project permission")
+			return nil, errors.NewRPCErrorf(codes.PermissionDenied, "permission denied")
+		}
+
+		projectIDs = []types.UUID{types.MustParseUUID(header.GetContext().GetProjectId())}
 	}
 
 	return projectIDs, nil
@@ -441,4 +459,13 @@ func StopJobs(ctx context.Context,
 	zap.S().Infof("StopJobs job_id: %v", idList)
 
 	return resp, nil
+}
+
+// CheckAllowOperate 确认是否允许操作
+func CheckAllowOperate(isAdmin bool, operator, owner int64) bool {
+	if isAdmin || operator == owner {
+		return true
+	}
+
+	return false
 }

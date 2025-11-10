@@ -73,7 +73,7 @@ func (m *MockTrainServiceRepo) BatchGetLite(
 func (m *MockTrainServiceRepo) List(
 	ctx context.Context,
 	tx *gorm.DB,
-	param *api2.TrainServiceQueryParams,
+	param *api.TrainServiceQueryParams,
 ) ([]*entity.TrainDetailEntity, int64, error) {
 	args := m.Called(ctx, tx, param)
 	if args.Get(0) == nil {
@@ -85,7 +85,7 @@ func (m *MockTrainServiceRepo) List(
 func (m *MockTrainServiceRepo) Count(
 	ctx context.Context,
 	tx *gorm.DB,
-	param *api2.TrainServiceQueryParams,
+	param *api.TrainServiceQueryParams,
 ) (int64, error) {
 	args := m.Called(ctx, tx, param)
 	return args.Get(0).(int64), args.Error(1)

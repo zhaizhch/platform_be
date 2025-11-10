@@ -86,7 +86,7 @@ func (m *TrainTaskManager) BatchGetTrainDetailLite(
 // ListTasks 根据条件获取任务列表的通用方法
 func (m *TrainTaskManager) ListTasks(
 	ctx context.Context,
-	params *api2.TrainServiceQueryParams,
+	params *api.TrainServiceQueryParams,
 ) ([]*entity.TrainDetailEntity, int64, error) {
 	tasks, count, err := m.trainRepo.List(ctx, m.db, params)
 	if err != nil {

@@ -8,7 +8,6 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/components"
 	"gitlab.bjuci.io/platform-be/internal/common/offlinejob"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	api2 "gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/manager"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/manager/handler"
@@ -42,8 +41,8 @@ type trainJobLister struct {
 
 // NewQueryParams 创建查询参数
 func (t *trainJobLister) NewQueryParams() interface{} {
-	return &api2.TrainServiceQueryParams{
-		BaseQueryParams: api2.BaseQueryParams{
+	return &api.TrainServiceQueryParams{
+		BaseQueryParams: api.BaseQueryParams{
 			Paging: types.Paging{
 				Page:     1,
 				PageSize: api.NonTerminalJobsPageSize,
@@ -62,7 +61,7 @@ func (t *trainJobLister) NewQueryParams() interface{} {
 
 // ListJobs 查询任务列表
 func (t *trainJobLister) ListJobs(ctx context.Context, params interface{}) ([]offlinejob.Job, int64, error) {
-	list, total, err := t.taskManager.ListTasks(ctx, params.(*api2.TrainServiceQueryParams))
+	list, total, err := t.taskManager.ListTasks(ctx, params.(*api.TrainServiceQueryParams))
 	if err != nil {
 		return nil, 0, err
 	}

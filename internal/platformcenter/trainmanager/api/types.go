@@ -4,6 +4,7 @@
 package api
 
 import (
+	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 
 	v1 "github.com/kubeflow/training-operator/pkg/apis/kubeflow.org/v1"
@@ -109,28 +110,16 @@ var TrainFrameworkMap = map[string]string{
 	v1.MPIJobFrameworkName:     v1.MPIJobKind,
 }
 
-// BaseQueryParams base parameters for querying items
-type BaseQueryParams struct {
-	types.Paging
-
-	// Filtering parameters
-	Name           string
-	OrganizationID types.UUID
-	ProjectID      types.UUID
-	UserID         int64
-	States         []int
-}
-
 // TrainServiceQueryParams parameters for querying trainService items
 type TrainServiceQueryParams struct {
-	BaseQueryParams           BaseQueryParams // BaseQueryParams contains common query parameters
-	FineTuneType              string          // 微调类型
-	FineTuneParameterStrategy string          // 微调参数策略
-	TrainFramework            string          // 训练框架
-	QueueID                   types.QueueID   // 队列ID
-	Priority                  string          // 训练优先级
-	JobType                   JobType         // 任务类型
-	ProjectList               []types.UUID    // projectID 的列表
+	api.BaseQueryParams
+	FineTuneType              []string // 微调类型列表
+	FineTuneParameterStrategy []string // 微调参数策略列表
+	TrainFramework            []string // 训练框架列表
+	QueueID                   types.QueueID
+	Priority                  []string // 训练优先级列表
+	JobType                   JobType
+	ProjectList               []types.UUID // projectID 的列表
 }
 
 // TrainMetricsQueryParams 训练任务指标查询参数

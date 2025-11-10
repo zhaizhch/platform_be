@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	commonApi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/check"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api"
@@ -58,7 +59,7 @@ func (m *MockTrainTaskManagerInterface) BatchGetTrainDetailLite(
 
 func (m *MockTrainTaskManagerInterface) ListTasks(
 	ctx context.Context,
-	params *api.TrainServiceQueryParams,
+	params *commonApi.TrainServiceQueryParams,
 ) ([]*entity.TrainDetailEntity, int64, error) {
 	args := m.Called(ctx, params)
 	if args.Get(0) == nil {
@@ -161,9 +162,9 @@ func (m *MockTrainTaskManagerInterface) BuildListTasksParams(
 	userID int64,
 	jobType api.JobType,
 	projectList []types.UUID,
-) api.TrainServiceQueryParams {
+) commonApi.TrainServiceQueryParams {
 	args := m.Called(req, userID, jobType, projectList)
-	return args.Get(0).(api.TrainServiceQueryParams)
+	return args.Get(0).(commonApi.TrainServiceQueryParams)
 }
 
 func (m *MockTrainTaskManagerInterface) FilterTasksForDelete(

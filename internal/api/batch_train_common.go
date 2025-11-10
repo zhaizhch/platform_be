@@ -348,3 +348,29 @@ func (t *TrainCodeConfig) Scan(value interface{}) error {
 
 	return json.Unmarshal(bytes, t)
 }
+
+// BaseQueryParams base parameters for querying items
+type BaseQueryParams struct {
+	types.Paging
+
+	// Filtering parameters
+	Name           string
+	OrganizationID types.UUID
+	UserID         int64
+	States         []int
+	IsAdmin        bool
+	Priority       []string     // 训练优先级
+	JobType        string       // 任务类型
+	ProjectList    []types.UUID // projectID 的列表
+	QueueID        types.UUID   // 队列ID
+	StartTime      *time.Time   // 训练记录时间
+	BeginTime      *time.Time   // 训练开始时间
+}
+
+// TrainServiceQueryParams parameters for querying trainService items
+type TrainServiceQueryParams struct {
+	BaseQueryParams           BaseQueryParams // BaseQueryParams contains common query parameters
+	FineTuneType              []string        // 微调类型
+	FineTuneParameterStrategy []string        // 微调参数策略
+	TrainFramework            []string        // 训练框架
+}

@@ -7,7 +7,6 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/data"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/entity"
 
 	"github.com/stretchr/testify/mock"
@@ -81,7 +80,7 @@ func (m *MockBatchJobsRepo) BatchDelete(ctx context.Context, jobIDs []types.UUID
 
 func (m *MockBatchJobsRepo) List(
 	ctx context.Context,
-	param *data.BatchJobListQueryParams,
+	param *api.BaseQueryParams,
 ) ([]*entity.BatchJobsEntity, int64, error) {
 	args := m.Called(ctx, param)
 	if args.Get(0) == nil {
@@ -177,7 +176,7 @@ func (suite *BatchJobsManagerSuite) TestListBatchJobs_Success() {
 		},
 	}
 	total := int64(1)
-	params := &data.BatchJobListQueryParams{}
+	params := &api.BaseQueryParams{}
 
 	suite.mockRepo.On("List", mock.Anything, params).Return(jobs, total, nil)
 
