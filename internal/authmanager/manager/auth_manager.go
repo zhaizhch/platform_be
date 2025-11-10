@@ -4,13 +4,13 @@ package manager
 import (
 	"errors"
 	"fmt"
-	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/authmanager/dbmodel"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	errorsrpc "gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
+	pcdb "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/dbmodel"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/authmanager"
 
 	"go.uber.org/zap"
@@ -21,6 +21,7 @@ import (
 type AuthManager struct {
 	DB          *gorm.DB
 	AuthDBModel dbmodel.AuthDBModel
+	IAMDB       pcdb.IAMDB
 }
 
 // NewAuthManager creates a new AuthManager with the given database connection.
@@ -28,6 +29,7 @@ func NewAuthManager(db *gorm.DB) *AuthManager {
 	return &AuthManager{
 		DB:          db,
 		AuthDBModel: dbmodel.NewAuthDBModel(),
+		IAMDB:       pcdb.NewIAMDB(),
 	}
 }
 
@@ -48,7 +50,7 @@ func (s *AuthManager) CreateUser(req *pb.CreateUserRequest) (*pb.UserBasicInfo, 
 		if errors.Is(err, gorm.ErrDuplicatedKey) {
 			return nil, errorsrpc.NewRPCError(
 				codes.UserAlreadyExist,
-				fmt.Sprintf("user with ID %v already exists", user.ID),
+				fmt.Sprintf("duplicate username or email, err:%v", err.Error()),
 			)
 		}
 		if errorsrpc.IsError(err, codes.FailedHashPassword) {
@@ -62,14 +64,16 @@ func (s *AuthManager) CreateUser(req *pb.CreateUserRequest) (*pb.UserBasicInfo, 
 				user.ID, err.Error()),
 		)
 	}
-	return &pb.UserBasicInfo{
-		UserId:      user.ID,
-		UserName:    user.Username,
-		DisplayName: user.DisplayName,
-		Phone:       user.Phone,
-		Email:       user.Email,
-		CreatedAt:   user.CreatedAt.Format(time.RFC3339),
-	}, nil
+	// fetch global roles and status info of created user
+	resp, err := s.IAMDB.GetUserGlobalRolesAndStatus(s.DB, []*api.User{user})
+	if err != nil {
+		return nil, errorsrpc.NewRPCError(
+			codes.FailOnDBOperations,
+			fmt.Sprintf("the DB operation fails with error: %s", err.Error()),
+		)
+	}
+
+	return resp[0], nil
 }
 
 // UpdateUserGlobalRole updates the global role of a user.

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	pbapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/auth"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/components"
@@ -378,11 +379,20 @@ func (s *PlatformAuthService) CreateUser(ctx context.Context, in *pb.CreateUserR
 	logger := trace.GetLogger(ctx)
 
 	// check valid parameters
-	if len(in.GlobalRoleNameList) == 0 {
+	roleNameList := in.GlobalRoleNameList
+	if len(roleNameList) == 0 {
 		logger.Errorf("no role names provided for updating user %v global roles", in.UserName)
 		return nil, errors.NewRPCError(codes.InvalidArguments, "no role names for updating user global roles")
 	}
-
+	// check if all roles valid, "" resresents normal user
+	for _, roleName := range roleNameList {
+		if roleName != pbapi.PlatformRoleAdmin.String() && roleName != pbapi.PlatformRoleAnalyst.String() &&
+			roleName != "" {
+			logger.Errorf("invalid role name %s provided for creating user %v", roleName, in.UserName)
+			return nil, errors.NewRPCErrorf(codes.InvalidArguments,
+				"invalid role name %s for creating user", roleName)
+		}
+	}
 	res, err := s.authClient.CreateUser(ctx, in)
 	if err != nil {
 		logger.Errorf("failed to create user: %v", err)
@@ -488,6 +498,17 @@ func (s *PlatformAuthService) UpdateUserGlobalRole(
 		logger.Errorf("no role names provided for updating user %v global roles", in.UserId)
 		return nil, errors.NewRPCError(codes.InvalidArguments,
 			"no role names for updating user global roles")
+	}
+	roleNameList := in.RoleNameList
+	// check if all roles valid, "" resresents normal user
+	for _, roleName := range roleNameList {
+		if roleName != pbapi.PlatformRoleAdmin.String() && roleName != pbapi.PlatformRoleAnalyst.String() &&
+			roleName != "" {
+			logger.Errorf("invalid role name %s provided for updating user %v global roles",
+				roleName, in.UserId)
+			return nil, errors.NewRPCErrorf(codes.InvalidArguments,
+				"invalid role name %s for updating user global roles", roleName)
+		}
 	}
 
 	// forward the request to internal auth manager via gRPC client

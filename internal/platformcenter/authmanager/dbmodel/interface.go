@@ -5,6 +5,7 @@ import (
 	apicommon "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
+	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/authmanager"
 
 	"gorm.io/gorm"
 )
@@ -16,6 +17,7 @@ type IAMDB interface {
 	UserListByIDs(db *gorm.DB, userIDs []int64, skipDeletedUsers bool) (
 		users []*apicommon.SimplifiedUserInfo, err error)
 	GetUserList(db *gorm.DB, queryParam *api.UserQuery) ([]*api.User, int64, error)
+	GetUserGlobalRolesAndStatus(db *gorm.DB, users []*api.User) ([]*pb.UserBasicInfo, error)
 
 	GetRoleList(db *gorm.DB, queryParam *api.RoleQuery) ([]*api.Role, int64, error)
 	GetUserRoleList(
