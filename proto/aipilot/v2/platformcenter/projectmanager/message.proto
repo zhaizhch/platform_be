@@ -438,3 +438,39 @@ message FreezeUnFreezeQueueRequest{
   string project_id = 11 [(validate.rules).string = {uuid: true}];
   string queue_id = 12 [(validate.rules).string = {uuid: true}];
 }
+
+message GetStorageKeptRequest{
+  aipilot.v2.common.Header header = 1;
+  aipilot.v2.common.PagingRequest page = 2;
+
+  // the type support:
+  // - organization: list the deleted organizations with storage kept
+  // - project: list the deleted projects with storage kept
+  // - member: list the deleted members with storage kept
+  string type = 11 [(validate.rules).string = {in: ["organization", "project", "member"] }];
+  //name filter, fuzzy search, based on name of organization / project/ member
+  string name = 12;
+}
+
+message StorageKeptItem{
+  string id = 1;
+  aipilot.v2.platformcenter.authmanager.UserSimplifiedInfo member_info = 2;
+  //the organization id
+  string organization_id = 3;
+  //the organization name
+  string organization_name = 4;
+  // the project id
+  string project_id = 5;
+  // the project name
+  string project_name = 6;
+  //the development storage quota
+  int64 development_quota = 7;
+  //the asset storage quota
+  int64 asset_quota = 8;
+}
+
+message StorageKeptItemList{
+  aipilot.v2.common.PagingInfo page = 1;
+
+  repeated StorageKeptItem storage_kept_item_list = 2;
+}

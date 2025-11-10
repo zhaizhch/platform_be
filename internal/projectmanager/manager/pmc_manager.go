@@ -179,10 +179,11 @@ type orgUnitWithFlag struct {
 
 func (m *PMCManager) getDeletingOrgUnits() ([]*orgUnitWithFlag, error) {
 	queryParams := &apiseverapi.QueryOrgUnitsParam{
+		Paging: types.NewNoPaging(),
 		Status: api.DELETING,
 	}
 	orgUnitsWithFlag := []*orgUnitWithFlag{}
-	deletingOrganizations, err := m.pmDBModel.GetOrganizations(queryParams)
+	deletingOrganizations, _, err := m.pmDBModel.GetOrganizations(queryParams)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query organizations under deleting:%w", err)
 	}
@@ -194,7 +195,7 @@ func (m *PMCManager) getDeletingOrgUnits() ([]*orgUnitWithFlag, error) {
 		})
 	}
 
-	deletingProjects, err := m.pmDBModel.GetProjects(queryParams)
+	deletingProjects, _, err := m.pmDBModel.GetProjects(queryParams)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query projects under deleting:%w", err)
 	}
@@ -246,12 +247,13 @@ func (m *PMCManager) recoverDeletingOrgUnits() {
 func (m *PMCManager) recoverDeletingMembers() {
 	zap.S().Infof("recovering deleting members")
 	queryParams := &apiseverapi.QueryMemberRelationParam{
+		Paging: types.NewNoPaging(),
 		Status: api.DELETING,
 	}
 
 	retryTimes := 0
 	for retryTimes < maxRecoverRetry {
-		deletingRelations, err := m.pmDBModel.GetMemberRelations(queryParams)
+		deletingRelations, _, err := m.pmDBModel.GetMemberRelations(queryParams)
 		if err == nil {
 			for _, deleteItem := range deletingRelations {
 				m.orgUnitsDelHandler.addDelItemWithoutLock(

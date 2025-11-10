@@ -2,6 +2,8 @@
 package dbmodel
 
 import (
+	"context"
+
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
 
@@ -21,6 +23,8 @@ type ProjectManagementDBModel interface {
 	GetProjectList(queryParams *api.ProjectQuery) ([]*api.ProjectInfo, int64, error)
 	// GetProjectsWithIDs get project list with ID list
 	GetProjectsWithIDs(ids []types.UUID) ([]*api.SimplifiedOrgUnitInfo, error)
+	// GetProjectsInOrg get project list with organization id
+	GetProjectsInOrg(ctx context.Context, organizationID types.UUID) (projectIDs []types.UUID, err error)
 
 	// GetUserLocatedOrganizations get user located organizations
 	GetUserLocatedOrganizations(
@@ -52,10 +56,10 @@ type ProjectManagementDBModel interface {
 	// GetMemberRelation get member's relation(s) with organization / project
 	GetMemberRelation(orgUnitType string, orgUnitID types.UUID, userID int64) ([]*api.UserPeerRelation, error)
 	// GetMemberRelations get member relations with status
-	GetMemberRelations(queryParams *api.QueryMemberRelationParam) ([]*api.UserPeerRelation, error)
+	GetMemberRelations(queryParams *api.QueryMemberRelationParam) ([]*api.UserPeerRelation, int64, error)
 
-	GetOrganizations(queryParams *api.QueryOrgUnitsParam) ([]*api.Organization, error)
-	GetProjects(queryParams *api.QueryOrgUnitsParam) ([]*api.Project, error)
+	GetOrganizations(queryParams *api.QueryOrgUnitsParam) ([]*api.Organization, int64, error)
+	GetProjects(queryParams *api.QueryOrgUnitsParam) ([]*api.Project, int64, error)
 	GetQueues(queryParams *api.QueryOrgUnitsParam) ([]*api.Queue, error)
 }
 

@@ -70,13 +70,19 @@ type UserInOrgUnitQuery struct {
 
 // QueryMemberRelationParam the query params for member relation query
 type QueryMemberRelationParam struct {
+	types.Paging
 	Status              string
 	KeepStorageOnDelete bool
 	MemberDeleted       bool
+	PeerIDs             []types.UUID
+	UserIDs             []int64
 }
 
 // QueryOrgUnitsParam the query params for org-units query
 type QueryOrgUnitsParam struct {
+	types.Paging
+	IDs                 []types.UUID
+	Name                string
 	Status              string
 	KeepStorageOnDelete bool
 	Deleted             bool

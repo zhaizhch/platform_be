@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 
 	apicommon "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
@@ -14,17 +15,23 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/authmanager"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/projectmanager"
 	pbqmc "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 )
 
 // this file defines the organization and project related business logic of api-server side
 
-// GetOrgUnitList - get organization list or project list
+// GetOrgUnitList - get organization list or project list that user can manage
 func (s *PlatformPMService) GetOrgUnitList(
 	ctx context.Context,
 	request *pb.GetOrgUnitListRequest,
 ) (reply *pb.OrgUnitInfoList, err error) {
+	inManagementMode := request.Header.GetContext().GetInManagementMode()
+	if !inManagementMode {
+		return nil, errorsrpc.NewRPCError(codes.PermissionDenied, "no permission in non-management mode")
+	}
+
 	if request.OrgUnitType == api.OrgUnitTypeOrganizations {
 		return s.getOrganizationList(ctx, request)
 	}
@@ -39,14 +46,13 @@ func (s *PlatformPMService) getOrganizationList(
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
-	inManagementMode := request.Header.GetContext().GetInManagementMode()
 
 	queryParams := &api.OrganizationQuery{
 		Paging:           types.NewPagingFromRequest(request.Page),
 		CommonQueryParam: api.GetCommonQueryParam(request),
 	}
 
-	// filter the IDs that current user has permission
+	// filter the IDs that current user has management permission
 	if !isGlobalAdmin(s.pmDBModel.GetDB(), userID) {
 		orgUnitIDList, err := getOrgUnitListUserHasPermission(
 			s.pmDBModel.GetDB(),
@@ -57,8 +63,8 @@ func (s *PlatformPMService) getOrganizationList(
 					Type: apicommon.Organization,
 					ID:   types.MustParseUUIDContainEmptyStr(request.OrgUnitId),
 				},
-				permissionID:     apicommon.PermissionViewOrganizationMeta,
-				inManagementMode: inManagementMode,
+				permissionID:     apicommon.PermissionModifyOrganizationMeta,
+				inManagementMode: true,
 			},
 		)
 		if err != nil {
@@ -101,7 +107,6 @@ func (s *PlatformPMService) getProjectList(
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
-	inManagementMode := request.Header.GetContext().GetInManagementMode()
 
 	queryParams := &api.ProjectQuery{
 		Paging:           types.NewPagingFromRequest(request.Page),
@@ -110,6 +115,7 @@ func (s *PlatformPMService) getProjectList(
 	}
 
 	if !isGlobalAdmin(s.pmDBModel.GetDB(), userID) {
+		// get project list that user can manage
 		orgUnitIDList, err := getOrgUnitListUserHasPermission(
 			s.pmDBModel.GetDB(),
 			logger,
@@ -119,8 +125,8 @@ func (s *PlatformPMService) getProjectList(
 					Type: apicommon.Project,
 					ID:   types.MustParseUUIDContainEmptyStr(request.OrgUnitId),
 				},
-				permissionID:     apicommon.PermissionViewProjectMeta,
-				inManagementMode: inManagementMode,
+				permissionID:     apicommon.PermissionModifyProjectMeta,
+				inManagementMode: true,
 			},
 		)
 		if err != nil {
@@ -421,13 +427,265 @@ func (s *PlatformPMService) getAndFillUsersQuota(
 		// fill users' quota into reply
 		for _, memberInfo := range membersInfo {
 			userID := memberInfo.UserInfo.UserId
-			userQuotaInfo := quotaMap.StorageQuotaMap[projectID].UserStorageQuotaMap[userID]
-			if userQuotaInfo != nil {
-				memberInfo.AssetQuota = userQuotaInfo.AssetStorageQuotaGib
-				memberInfo.DevelopmentQuota = userQuotaInfo.DevelopmentStorageQuotaGib
-			}
+			memberInfo.AssetQuota, memberInfo.DevelopmentQuota = getUserQuotaInProjects(
+				quotaMap.StorageQuotaMap,
+				userID,
+				[]types.UUID{types.MustParseUUID(projectID)},
+			)
 		}
 	}
 
 	return nil
+}
+
+// GetStorageKeptItemList get the deleted but storage-kept items, including members / projects / organizations
+func (s *PlatformPMService) GetStorageKeptItemList(
+	ctx context.Context,
+	request *pb.GetStorageKeptRequest,
+) (*pb.StorageKeptItemList, error) {
+	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+	inManagementMode := request.Header.GetContext().GetInManagementMode()
+
+	if !inManagementMode {
+		return nil, errorsrpc.NewRPCError(codes.PermissionDenied, "no permission in non-management mode")
+	}
+
+	var orgUnitIDsAllowed []types.UUID
+	var err error
+	if !isGlobalAdmin(s.pmDBModel.GetDB(), userID) {
+		orgUnitIDsAllowed, err = getStorageKeptPermissionCheck(s.pmDBModel.GetDB(), logger, userID, request.Type)
+		if err != nil {
+			return nil, err
+		}
+		if len(orgUnitIDsAllowed) == 0 {
+			return nil, nil
+		}
+	}
+
+	var storageItems []*pb.StorageKeptItem
+	var total int64
+	pagingParams := types.NewPagingFromRequest(request.Page)
+	switch request.Type {
+	case types.MemberStr:
+		storageItems, total, err = s.queryMemberStorageKept(
+			ctx, request.Header, pagingParams, orgUnitIDsAllowed, request.Name)
+	case apicommon.Project, apicommon.Organization:
+		storageItems, total, err = s.queryOrgUnitStorageKept(
+			ctx, request.Header, pagingParams, orgUnitIDsAllowed, request.Type, request.Name)
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	return &pb.StorageKeptItemList{
+		Page: &common.PagingInfo{
+			PageSize: pagingParams.PageSize,
+			Page:     pagingParams.Page,
+			Total:    total,
+		},
+		StorageKeptItemList: storageItems,
+	}, nil
+}
+
+// queryMemberStorageKept query the deleted but storage-kept members items
+// input params:
+// - orgUnitIDsAllowed: the organization / project ids scope that the member is removed from
+// - nameFilter: the member's username/display_name to do fuzzy search
+func (s *PlatformPMService) queryMemberStorageKept(
+	ctx context.Context,
+	header *common.Header,
+	paging types.Paging,
+	orgUnitIDsAllowed []types.UUID,
+	nameFilter string,
+) ([]*pb.StorageKeptItem, int64, error) {
+	var storageItems []*pb.StorageKeptItem
+	var userIDsFiltered []int64
+	var usersFiltered map[int64]*apicommon.SimplifiedUserInfo
+	var err error
+
+	logger := trace.GetLogger(ctx)
+	if nameFilter != "" {
+		// get the IDs if name filter is specified
+		usersFiltered, err = iamapi.GetUsersSimplifiedInfoWithFuzzyName(s.pmDBModel.GetDB(), nameFilter)
+		if err != nil {
+			errMsg := fmt.Sprintf("failed on query users DB operations: %s", err)
+			logger.Errorf(errMsg)
+
+			return nil, 0, errorsrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
+		}
+		if len(usersFiltered) == 0 {
+			return nil, 0, nil
+		}
+
+		userIDsFiltered = make([]int64, len(usersFiltered))
+		for index, userFiltered := range usersFiltered {
+			userIDsFiltered[index] = userFiltered.ID
+		}
+	}
+	relations, total, err := s.pmDBModel.GetMemberRelations(&api.QueryMemberRelationParam{
+		Paging:              paging,
+		KeepStorageOnDelete: true,
+		MemberDeleted:       true,
+		PeerIDs:             orgUnitIDsAllowed,
+		UserIDs:             userIDsFiltered,
+	})
+	if err != nil {
+		errMsg := fmt.Sprintf("failed on query member relations DB operations: %s", err)
+		logger.Errorf(errMsg)
+
+		return nil, 0, errorsrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
+	}
+	if len(relations) == 0 {
+		return nil, 0, nil
+	}
+
+	storageItems = make([]*pb.StorageKeptItem, len(relations))
+	orgUnits := make([]*internalapi.OrgUnit, len(relations))
+	userIDs := make([]int64, 0, len(relations))
+	userOrgUnits := make([]*userOrgUnitPair, len(relations))
+
+	for index, relation := range relations {
+		storageItem := &pb.StorageKeptItem{
+			Id: strconv.FormatInt(relation.UserID, 10),
+			MemberInfo: &authmanager.UserSimplifiedInfo{
+				UserId: relation.UserID,
+			},
+		}
+		if relation.PeerType == apicommon.Project {
+			storageItem.ProjectId = relation.PeerID.String()
+		} else {
+			storageItem.OrganizationId = relation.PeerID.String()
+		}
+
+		// the org-units to be queried details
+		orgUnits[index] = &internalapi.OrgUnit{
+			Type: relation.PeerType,
+			ID:   relation.PeerID,
+		}
+		// the user,org-unit pairs to be queried quota
+		userOrgUnits[index] = &userOrgUnitPair{
+			userID:  relation.UserID,
+			orgUnit: *orgUnits[index],
+		}
+
+		if userInfo, exist := usersFiltered[relation.UserID]; exist {
+			storageItem.MemberInfo = &authmanager.UserSimplifiedInfo{
+				UserId:      userInfo.ID,
+				UserName:    userInfo.Username,
+				DisplayName: userInfo.DisplayName,
+				Email:       userInfo.Email,
+			}
+		} else {
+			userIDs = append(userIDs, relation.UserID)
+		}
+		storageItems[index] = storageItem
+	}
+
+	var userQuotaMap map[string][2]int64
+	userQuotaMap, err = getUserQuotaInOrgUnits(ctx, header, s.QMCClient, s.pmDBModel.GetDB(), userOrgUnits)
+	if err != nil {
+		return nil, 0, err
+	}
+	fillQuota(storageItems, userQuotaMap, true)
+
+	err = queryAndFillStorageDetail(s.pmDBModel.GetDB(), storageItems, userIDs, orgUnits)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	return storageItems, total, nil
+}
+
+// queryOrgUnitStorageKept query the deleted but storage-kept org-unit items
+// input params:
+// - orgUnitIDsAllowed: the organization / project ids scope
+// - orgUnitType: the org-unit's type, can be organization / project
+// - nameFilter: the org-unit's name to do fuzzy search
+func (s *PlatformPMService) queryOrgUnitStorageKept(
+	ctx context.Context,
+	header *common.Header,
+	paging types.Paging,
+	orgUnitIDsAllowed []types.UUID,
+	orgUnitType string,
+	nameFilter string,
+) ([]*pb.StorageKeptItem, int64, error) {
+	logger := trace.GetLogger(ctx)
+
+	queryParam := &api.QueryOrgUnitsParam{
+		Paging:              paging,
+		Name:                nameFilter,
+		KeepStorageOnDelete: true,
+		Deleted:             true,
+		IDs:                 orgUnitIDsAllowed,
+	}
+	var err error
+	var orgUnits []*internalapi.OrgUnit
+	var total int64
+	var storageItems []*pb.StorageKeptItem
+
+	if orgUnitType == apicommon.Organization {
+		var organizations []*api.Organization
+		organizations, total, err = s.pmDBModel.GetOrganizations(queryParam)
+		if total > 0 {
+			storageItems = make([]*pb.StorageKeptItem, total)
+			orgUnits = make([]*internalapi.OrgUnit, len(organizations))
+			for index, organization := range organizations {
+				storageItems[index] = &pb.StorageKeptItem{
+					Id:             organization.ID.String(),
+					OrganizationId: organization.ID.String(),
+				}
+				orgUnits[index] = &internalapi.OrgUnit{
+					Type: apicommon.Organization,
+					ID:   organization.ID,
+				}
+			}
+		}
+	} else {
+		var projects []*api.Project
+		projects, total, err = s.pmDBModel.GetProjects(queryParam)
+		if total > 0 {
+			storageItems = make([]*pb.StorageKeptItem, total)
+			orgUnits = make([]*internalapi.OrgUnit, 0, 2*len(projects))
+			for index, project := range projects {
+				storageItems[index] = &pb.StorageKeptItem{
+					Id:             project.ID.String(),
+					OrganizationId: project.OrganizationID.String(),
+					ProjectId:      project.ID.String(),
+				}
+				orgUnits = append(orgUnits, &internalapi.OrgUnit{
+					Type: apicommon.Project,
+					ID:   project.ID,
+				}, &internalapi.OrgUnit{
+					Type: apicommon.Organization,
+					ID:   project.OrganizationID,
+				})
+			}
+		}
+	}
+
+	if err != nil {
+		errMsg := fmt.Sprintf("failed on query %s DB operations: %s", orgUnitType, err)
+		logger.Errorf(errMsg)
+
+		return nil, 0, errorsrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
+	}
+	if total == 0 {
+		return nil, 0, nil
+	}
+
+	var orgQuotaMap map[string][2]int64
+	orgQuotaMap, err = getOrgUnitsQuota(ctx, header, s.QMCClient, orgUnits)
+	if err != nil {
+		return nil, 0, err
+	}
+	fillQuota(storageItems, orgQuotaMap, false)
+
+	err = queryAndFillStorageDetail(s.pmDBModel.GetDB(), storageItems, nil, orgUnits)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	return storageItems, total, nil
 }

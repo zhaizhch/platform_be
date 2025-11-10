@@ -208,17 +208,12 @@ func (m *PMCManager) DeleteOrganization(
 	}
 
 	// update status to "deleting", then do async delete
-	if err := m.pmcDBModel.UpdateOrganizationStatus(
-		id,
-		apicommon.DELETING,
-		[]string{apicommon.FROZEN}); err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			errMsg := "failed to update organization to 'deleting' status because the organization is not in frozen status"
-			logger.Errorf(errMsg)
-
-			return nil, errorrpc.NewRPCError(codes.FailDeleteOnStatusFailure, errMsg)
-		}
-
+	err = m.pmcDBModel.UpdateOrganization(id,
+		map[dbmodel.OrgUnitCommonColumn]interface{}{
+			dbmodel.OrgUnitStatus:       apicommon.DELETING,
+			dbmodel.KeepStorageOnDelete: true,
+		})
+	if err != nil {
 		errMsg := fmt.Sprintf("failed on update organization status DB operations, detail: %s", err)
 		logger.Errorf(errMsg)
 		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
@@ -271,17 +266,12 @@ func (m *PMCManager) DeleteProject(
 	}
 
 	// update status to "deleting", then do async delete
-	if err := m.pmcDBModel.UpdateProjectStatus(
-		id,
-		apicommon.DELETING,
-		[]string{apicommon.FROZEN}); err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			errMsg := "failed to update project to 'deleting' status because the project is not in frozen status"
-			logger.Errorf(errMsg)
-
-			return nil, errorrpc.NewRPCError(codes.FailDeleteOnStatusFailure, errMsg)
-		}
-
+	err = m.pmcDBModel.UpdateProject(id,
+		map[dbmodel.OrgUnitCommonColumn]interface{}{
+			dbmodel.OrgUnitStatus:       apicommon.DELETING,
+			dbmodel.KeepStorageOnDelete: true,
+		})
+	if err != nil {
 		errMsg := fmt.Sprintf("failed on update project status DB operations, detail: %s", err)
 		logger.Errorf(errMsg)
 		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations, errMsg)

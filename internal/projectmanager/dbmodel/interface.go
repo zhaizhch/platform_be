@@ -113,4 +113,6 @@ const (
 	Description OrgUnitCommonColumn = "description"
 	// OrgUnitStatus column "status"
 	OrgUnitStatus OrgUnitCommonColumn = "status"
+	// KeepStorageOnDelete column "keep_storage_on_delete"
+	KeepStorageOnDelete OrgUnitCommonColumn = "keep_storage_on_delete"
 )
