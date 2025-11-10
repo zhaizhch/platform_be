@@ -1,5 +1,5 @@
-// Package offlinejob 提供离线任务相关的通用功能
-package offlinejob
+// Package internalapi 提供离线任务相关的通用功能
+package internalapi
 
 import (
 	"context"
@@ -17,6 +17,7 @@ import (
 	project "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/trainutils"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	pbauth "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/authmanager"
 	pbdataset "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
 	pbimage "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/imagemanager"
 	pbjob "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
@@ -144,8 +145,26 @@ func GetNamesByTypeIDs(ctx context.Context,
 }
 
 // GenerateSecret SecretManager 生成密钥
-func GenerateSecret(_ context.Context) error {
-	return nil
+func GenerateSecret(ctx context.Context,
+	trainID string, authClient pbauth.AuthServiceClient,
+) (*pbauth.TaskAPIKeyResponse, error) {
+	logger := trace.GetLogger(ctx)
+	config := trainutils.GetTrainConfig()
+	request := &pbauth.CreateTaskAPIKeyRequest{
+		Header:      util.CreateServiceHeader(),
+		TaskId:      trainID,
+		ValidPeriod: config.Basic.TrainExpired,
+	}
+
+	resp, err := authClient.CreateTaskAPIKey(context.Background(), request)
+	if err != nil {
+		logger.Error("GenerateSecret",
+			zap.Error(err),
+			zap.Any("trainID", trainID),
+		)
+		return nil, errors.NewRPCErrorf(codes.TrainExternalServiceError, "secret generate error: %v", err)
+	}
+	return resp, nil
 }
 
 /*************************************  配额相关接口 **/
@@ -183,14 +202,13 @@ func PreCheckQuota(ctx context.Context,
 // GetPhysicalMachineModel 获取加速卡资源元信息
 func GetPhysicalMachineModel(
 	ctx context.Context,
-	h *pbcommon.Header,
 	machineModel string,
 	quotaClient pbquota.QuotaManagerServiceClient,
 ) (*pbquota.PhysicalMachineModel, error) {
 	// 调用ListPhysicalMachineModel获取物理机器型号信息
-	h = util.CreateServiceHeader()
+	header := util.CreateServiceHeader()
 	req := &pbquota.ListPhysicalMachineModelRequest{
-		Header:       h,
+		Header:       header,
 		MachineModel: machineModel,
 		Paging: &pbcommon.PagingRequest{
 			Page:     0,

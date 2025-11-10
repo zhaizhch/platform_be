@@ -13,6 +13,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/manager/crd/pytorchjob"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/manager/crd/tfjob"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/trainutils"
+	pbquota "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/trainmanager"
 
 	kubeflowv1 "github.com/kubeflow/training-operator/pkg/apis/kubeflow.org/v1"
@@ -75,6 +76,7 @@ func (ta *TrainingAdapter) ValidateParams(params map[string]any) error {
 func buildFineTuneJobCR(req *pb.CreateFinetunesTaskRequest,
 	trainDetail *entity.TrainDetailEntity,
 	factory *runtime.FactoryWithAdapter,
+	machineModel *pbquota.PhysicalMachineModel,
 ) (*kubeflowv1.PyTorchJob, *corev1.Secret, error) {
 	// 获取单例工厂实例
 	adapter, err := getFactory(factory)
@@ -101,7 +103,7 @@ func buildFineTuneJobCR(req *pb.CreateFinetunesTaskRequest,
 		return nil, nil, fmt.Errorf("failed to generate job CR: %w", err)
 	}
 
-	pytorchJob, err := finetune.BuildPyTorchJobTemplate(req, trainDetail, job)
+	pytorchJob, err := finetune.BuildPyTorchJobTemplate(req, trainDetail, job, machineModel)
 	if err != nil {
 		zap.S().Errorf("Failed to build pytorch job template: %v", err)
 		return nil, nil, fmt.Errorf("failed to build pytorch job template: %w", err)
@@ -146,6 +148,7 @@ func buildFineTuneJobCR(req *pb.CreateFinetunesTaskRequest,
 func BuildTrainJobCR(req *pb.CreateTrainingsTaskRequest,
 	trainDetail *entity.TrainDetailEntity,
 	factory *runtime.FactoryWithAdapter,
+	machineModel *pbquota.PhysicalMachineModel,
 ) (interface{}, error) {
 	// 获取单例工厂实例
 	adapter, err := getFactory(factory)
@@ -185,21 +188,21 @@ func BuildTrainJobCR(req *pb.CreateTrainingsTaskRequest,
 
 	switch req.GetTrainFramework() {
 	case kubeflowv1.PyTorchJobKind:
-		pytorchJob, err := pytorchjob.BuildTrainPyTorchJobTemplate(req, trainDetail, job)
+		pytorchJob, err := pytorchjob.BuildTrainPyTorchJobTemplate(req, trainDetail, job, machineModel)
 		if err != nil {
 			zap.S().Errorf("Failed to build pytorch job template: %v", err)
 			return nil, err
 		}
 		return pytorchJob, nil
 	case kubeflowv1.TFJobKind:
-		tfJob, err := tfjob.BuildTrainTFJobTemplate(req, trainDetail, job)
+		tfJob, err := tfjob.BuildTrainTFJobTemplate(req, trainDetail, job, machineModel)
 		if err != nil {
 			zap.S().Errorf("Failed to build tf job template: %v", err)
 			return nil, err
 		}
 		return tfJob, nil
 	case kubeflowv1.MPIJobKind:
-		mpiJob, err := mpijob.BuildTrainMPIJobTemplate(req, trainDetail, job)
+		mpiJob, err := mpijob.BuildTrainMPIJobTemplate(req, trainDetail, job, machineModel)
 		if err != nil {
 			zap.S().Errorf("Failed to build mpi job template: %v", err)
 			return nil, err

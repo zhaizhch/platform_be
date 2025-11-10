@@ -2,17 +2,14 @@ package crd
 
 import (
 	"fmt"
-	"strings"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/entity"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/batchmanager"
 
-	kubeflowv1 "github.com/kubeflow/training-operator/pkg/apis/kubeflow.org/v1"
 	"go.uber.org/zap"
 	corev1 "k8s.io/api/core/v1"
-	"k8s.io/apimachinery/pkg/api/resource"
 )
 
 // buildStorageVolumeAndMount builds a storage volume and mount based on the storage path
@@ -321,61 +318,6 @@ func buildEnv(
 		Name:  "DL_WORK_DIR",
 		Value: types.ModelResultWorkspacePath + trainDetail.RunResult.ModelRevisions[0].SourceName,
 	})
-
-	return nil
-}
-
-// buildResources builds resource requests and limits for batch jobs
-func buildResources(
-	jobContainer *corev1.Container,
-	req *pb.CreateBatchJobRequest,
-) error {
-	// 检查 req 是否为空
-	if req == nil {
-		zap.S().Error("[Kubeflow Template] req is nil")
-		return fmt.Errorf("req is nil")
-	}
-	workerResources := req.GetResourceConfig()[string(kubeflowv1.PyTorchJobReplicaTypeWorker)].GetComputingResourceSpec()
-
-	// 设置资源请求和限制
-	jobContainer.Resources = corev1.ResourceRequirements{
-		Requests: corev1.ResourceList{
-			corev1.ResourceCPU:    resource.MustParse(fmt.Sprintf("%dm", workerResources.GetCpuCores()*1400)),
-			corev1.ResourceMemory: resource.MustParse(fmt.Sprintf("%dGi", workerResources.GetHostMemMib()/1024)),
-		},
-		Limits: corev1.ResourceList{
-			corev1.ResourceCPU:    resource.MustParse(fmt.Sprintf("%dm", workerResources.GetCpuCores()*1400)),
-			corev1.ResourceMemory: resource.MustParse(fmt.Sprintf("%dGi", workerResources.GetHostMemMib()/1024)),
-		},
-	}
-
-	// 如果有GPU资源，添加GPU请求和限制
-	if workerResources.GetAcceleratorCount() > 0 {
-		// 获取加速器类型，这里假设通过machine_model判断
-		machineModel := workerResources.GetMachineModel()
-		if strings.Contains(strings.ToLower(machineModel), types.AccelVendorNvidia) ||
-			strings.Contains(strings.ToLower(machineModel), "gpu") {
-			// 假设默认的GPU资源名称
-			gpuResource := corev1.ResourceName(types.AccelResourceNameNvidia)
-			jobContainer.Resources.Requests[gpuResource] = resource.MustParse(
-				fmt.Sprintf("%d", workerResources.GetAcceleratorCount()),
-			)
-			jobContainer.Resources.Limits[gpuResource] = resource.MustParse(
-				fmt.Sprintf("%d", workerResources.GetAcceleratorCount()),
-			)
-		} else if strings.Contains(strings.ToLower(machineModel), types.AccelVendorIluvatar) || strings.Contains(strings.ToLower(machineModel), "bi-v") {
-			// iluvatar.ai/BI-V150.vCore: 100
-			// iluvatar.ai/BI-V150.vMem: 128
-			gpuCoreResource := corev1.ResourceName(types.AccelResourceNameIluvatarVCore)
-			jobContainer.Resources.Requests[gpuCoreResource] = resource.MustParse(fmt.Sprintf("%d", workerResources.GetAcceleratorCount()*100))
-			jobContainer.Resources.Limits[gpuCoreResource] = resource.MustParse(fmt.Sprintf("%d", workerResources.GetAcceleratorCount()*100))
-
-			// 添加显存资源（假设默认值）
-			gpuMemResource := corev1.ResourceName(types.AccelResourceNameIluvatarVMem)
-			jobContainer.Resources.Requests[gpuMemResource] = resource.MustParse(fmt.Sprintf("%d", workerResources.GetAcceleratorCount()*128))
-			jobContainer.Resources.Limits[gpuMemResource] = resource.MustParse(fmt.Sprintf("%d", workerResources.GetAcceleratorCount()*128))
-		}
-	}
 
 	return nil
 }

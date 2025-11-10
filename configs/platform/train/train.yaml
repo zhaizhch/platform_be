@@ -5,6 +5,7 @@ train:
     sim_nt_path: /etc/aipilot/train-security
     mode: debug # debug or release
     is_failover : false
+    train_expired : 365D
 
   service:
     key: 123456

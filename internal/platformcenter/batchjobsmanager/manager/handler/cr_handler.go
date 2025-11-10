@@ -9,6 +9,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/manager/crd"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/batchmanager"
+	pbquota "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
 
 	kubeflowv1 "github.com/kubeflow/training-operator/pkg/apis/kubeflow.org/v1"
 	"go.uber.org/zap"
@@ -68,6 +69,7 @@ func (ta *BatchJobAdapter) ValidateParams(params map[string]any) error {
 func BuildBatchJobCR(req *pb.CreateBatchJobRequest,
 	result *entity.BatchJobsEntity,
 	factory *runtime.FactoryWithAdapter,
+	machineModel *pbquota.PhysicalMachineModel,
 ) (*kubeflowv1.PyTorchJob, error) {
 	// 获取单例工厂实例
 	adapter, err := getFactory(factory)
@@ -95,7 +97,7 @@ func BuildBatchJobCR(req *pb.CreateBatchJobRequest,
 	}
 
 	// 填充数据
-	pytorchJob, err := crd.BuildTrainPyTorchJobTemplate(req, result, job)
+	pytorchJob, err := crd.BuildTrainPyTorchJobTemplate(req, result, job, machineModel)
 	if err != nil {
 		zap.S().Errorf("Failed to build pytorch job template: %v", err)
 		return nil, err

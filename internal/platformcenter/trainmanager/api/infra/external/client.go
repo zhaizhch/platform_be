@@ -3,6 +3,7 @@ package external
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
@@ -138,7 +139,7 @@ func buildTrainingJobSpecAndMeta(req *pb.CreateTrainingsTaskRequest,
 
 // buildFinetuneJobSpecAndMeta
 func buildFinetuneJobSpecAndMeta(req *pb.CreateFinetunesTaskRequest,
-	trainEntity *entity.TrainDetailEntity, secret any,
+	trainEntity *entity.TrainDetailEntity, secret *corev1.Secret,
 ) (*pbjob.JobSpec, *pbjob.JobMeta) {
 	resourceList := make([]*pbjob.VersionedResource, 0)
 	for _, dataset := range req.GetTrainDatasets().GetDatasets() {
@@ -175,6 +176,7 @@ func buildFinetuneJobSpecAndMeta(req *pb.CreateFinetunesTaskRequest,
 
 	k8sObjects := make([]*pbjob.WrappedK8SObject, 0, 2)
 
+	zap.S().Debugf(" yaml : %+v", trainEntity.TrainResults.Yaml)
 	// 添加Job CR
 	jobCrObject := &pbjob.WrappedK8SObject{
 		Type:      transTrainFrameworkToK8sObjectType(trainEntity.TrainFramework),
@@ -183,12 +185,14 @@ func buildFinetuneJobSpecAndMeta(req *pb.CreateFinetunesTaskRequest,
 	}
 	k8sObjects = append(k8sObjects, jobCrObject)
 
+	secretJSON, _ := json.Marshal(secret)
+	zap.S().Debugf("buildFinetuneJobSpecAndMeta secret: %s", secretJSON)
 	// 如果存在TaskKeyInfo，则创建Secret CR
 	if trainEntity.TrainResults.TaskKeyInfo.ID != "" && trainEntity.TrainResults.TaskKeyInfo.TaskAPIKey != "" {
 		secretObject := &pbjob.WrappedK8SObject{
 			Type:      pbjob.JobK8SObjectType_SECRET,
 			IsCrucial: false,
-			K8SObject: []byte(fmt.Sprintf("%s", secret)),
+			K8SObject: secretJSON,
 		}
 		k8sObjects = append(k8sObjects, secretObject)
 	}

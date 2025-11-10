@@ -9,6 +9,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/offlinejob/crd"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/trainutils"
+	pbquota "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/trainmanager"
 
 	kubeflowv1 "github.com/kubeflow/training-operator/pkg/apis/kubeflow.org/v1"
@@ -48,6 +49,7 @@ func buildReplicaSpec(
 	trainConfig *config.TrainConfig,
 	nodeTotal int32,
 	setReplicaCount bool,
+	machineModel *pbquota.PhysicalMachineModel,
 ) error {
 	templateSpec.Template.ObjectMeta.Labels = jobLabels
 
@@ -71,7 +73,8 @@ func buildReplicaSpec(
 		return fmt.Errorf("failed to set %s environment variables: %w", role, err)
 	}
 
-	if err := buildResources(&templateSpec.Template.Spec.Containers[0], req, trainConfig, nodeTotal); err != nil {
+	if err := crd.BuildResources(&templateSpec.Template.Spec.Containers[0],
+		req.GetRuntimeConfig().GetResourceGroups()[role].GetComputingResourceSpec(), machineModel); err != nil {
 		zap.S().Errorf("[Kubeflow Template] Failed to set %s resources: %v", role, err)
 		return fmt.Errorf("failed to set %s resources: %w", role, err)
 	}
@@ -90,6 +93,7 @@ func buildReplicaSpec(
 // buildPSReplicaSpec 构建PS副本规范
 func buildPSReplicaSpec(job *kubeflowv1.TFJob, req *pb.CreateTrainingsTaskRequest,
 	trainDetail *entity.TrainDetailEntity, trainConfig *config.TrainConfig, nodeTotal int32,
+	machineModel *pbquota.PhysicalMachineModel,
 ) error {
 	return buildReplicaSpec(
 		job.Spec.TFReplicaSpecs[kubeflowv1.TFJobReplicaTypePS],
@@ -100,12 +104,14 @@ func buildPSReplicaSpec(job *kubeflowv1.TFJob, req *pb.CreateTrainingsTaskReques
 		trainConfig,
 		nodeTotal,
 		false, // PS副本不需要设置副本数
+		machineModel,
 	)
 }
 
 // buildWorkerReplicaSpec 构建Worker副本规范
 func buildWorkerReplicaSpec(job *kubeflowv1.TFJob, req *pb.CreateTrainingsTaskRequest,
 	trainDetail *entity.TrainDetailEntity, trainConfig *config.TrainConfig, nodeTotal int32,
+	machineModel *pbquota.PhysicalMachineModel,
 ) error {
 	return buildReplicaSpec(
 		job.Spec.TFReplicaSpecs[kubeflowv1.TFJobReplicaTypeWorker],
@@ -116,12 +122,14 @@ func buildWorkerReplicaSpec(job *kubeflowv1.TFJob, req *pb.CreateTrainingsTaskRe
 		trainConfig,
 		nodeTotal,
 		true, // Worker副本需要设置副本数
+		machineModel,
 	)
 }
 
 // buildChiefReplicaSpec 构建Chief副本规范
 func buildChiefReplicaSpec(job *kubeflowv1.TFJob, req *pb.CreateTrainingsTaskRequest,
 	trainDetail *entity.TrainDetailEntity, trainConfig *config.TrainConfig, nodeTotal int32,
+	machineModel *pbquota.PhysicalMachineModel,
 ) error {
 	return buildReplicaSpec(
 		job.Spec.TFReplicaSpecs[kubeflowv1.TFJobReplicaTypeChief],
@@ -132,12 +140,14 @@ func buildChiefReplicaSpec(job *kubeflowv1.TFJob, req *pb.CreateTrainingsTaskReq
 		trainConfig,
 		nodeTotal,
 		false, // Chief副本不需要设置副本数
+		machineModel,
 	)
 }
 
 // buildEvaluatorReplicaSpec 构建Evaluator副本规范
 func buildEvaluatorReplicaSpec(job *kubeflowv1.TFJob, req *pb.CreateTrainingsTaskRequest,
 	trainDetail *entity.TrainDetailEntity, trainConfig *config.TrainConfig, nodeTotal int32,
+	machineModel *pbquota.PhysicalMachineModel,
 ) error {
 	return buildReplicaSpec(
 		job.Spec.TFReplicaSpecs[kubeflowv1.TFJobReplicaTypeEval],
@@ -148,17 +158,19 @@ func buildEvaluatorReplicaSpec(job *kubeflowv1.TFJob, req *pb.CreateTrainingsTas
 		trainConfig,
 		nodeTotal,
 		false, // Evaluator副本不需要设置副本数
+		machineModel,
 	)
 }
 
 // processReplicaSpec 处理副本规范构建
 func processReplicaSpec(job *kubeflowv1.TFJob, req *pb.CreateTrainingsTaskRequest,
 	trainDetail *entity.TrainDetailEntity, trainConfig *config.TrainConfig, nodeTotal int32,
+	machineModel *pbquota.PhysicalMachineModel,
 ) error {
 	// 4 Fill spec.tfReplicaSpecs.PS
 	if req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.TFJobReplicaTypePS)] != nil &&
 		req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.TFJobReplicaTypePS)].GetReplica() > 0 {
-		if err := buildPSReplicaSpec(job, req, trainDetail, trainConfig, nodeTotal); err != nil {
+		if err := buildPSReplicaSpec(job, req, trainDetail, trainConfig, nodeTotal, machineModel); err != nil {
 			return err
 		}
 	}
@@ -166,7 +178,7 @@ func processReplicaSpec(job *kubeflowv1.TFJob, req *pb.CreateTrainingsTaskReques
 	// 5 Fill spec.tfReplicaSpecs.Worker
 	if req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.TFJobReplicaTypeWorker)] != nil &&
 		req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.TFJobReplicaTypeWorker)].GetReplica() > 0 {
-		if err := buildWorkerReplicaSpec(job, req, trainDetail, trainConfig, nodeTotal); err != nil {
+		if err := buildWorkerReplicaSpec(job, req, trainDetail, trainConfig, nodeTotal, machineModel); err != nil {
 			return err
 		}
 	}
@@ -174,7 +186,7 @@ func processReplicaSpec(job *kubeflowv1.TFJob, req *pb.CreateTrainingsTaskReques
 	// 6 Fill spec.tfReplicaSpecs.Chief
 	if req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.TFJobReplicaTypeChief)] != nil &&
 		req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.TFJobReplicaTypeChief)].GetReplica() > 0 {
-		if err := buildChiefReplicaSpec(job, req, trainDetail, trainConfig, nodeTotal); err != nil {
+		if err := buildChiefReplicaSpec(job, req, trainDetail, trainConfig, nodeTotal, machineModel); err != nil {
 			return err
 		}
 	}
@@ -183,7 +195,7 @@ func processReplicaSpec(job *kubeflowv1.TFJob, req *pb.CreateTrainingsTaskReques
 	if req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.TFJobReplicaTypeEval)] != nil &&
 		req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.TFJobReplicaTypeEval)].GetReplica() > 0 {
 		if job.Spec.TFReplicaSpecs[kubeflowv1.TFJobReplicaTypeEval] != nil {
-			if err := buildEvaluatorReplicaSpec(job, req, trainDetail, trainConfig, nodeTotal); err != nil {
+			if err := buildEvaluatorReplicaSpec(job, req, trainDetail, trainConfig, nodeTotal, machineModel); err != nil {
 				return err
 			}
 		}
@@ -196,6 +208,7 @@ func processReplicaSpec(job *kubeflowv1.TFJob, req *pb.CreateTrainingsTaskReques
 func BuildTrainTFJobTemplate(req *pb.CreateTrainingsTaskRequest,
 	trainDetail *entity.TrainDetailEntity,
 	originJob any,
+	machineModel *pbquota.PhysicalMachineModel,
 ) (*kubeflowv1.TFJob, error) {
 	// 0 Parameter validation
 	if req == nil {
@@ -231,7 +244,7 @@ func BuildTrainTFJobTemplate(req *pb.CreateTrainingsTaskRequest,
 	nodeTotal := calculateNodeTotal(req)
 
 	// Fill Spec info
-	if err := processReplicaSpec(&job, req, trainDetail, trainConfig, nodeTotal); err != nil {
+	if err := processReplicaSpec(&job, req, trainDetail, trainConfig, nodeTotal, machineModel); err != nil {
 		return nil, err
 	}
 

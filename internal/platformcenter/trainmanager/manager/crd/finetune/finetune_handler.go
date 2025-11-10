@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"gitlab.bjuci.io/platform-be/internal/common/config"
-	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
@@ -22,7 +21,6 @@ import (
 	"go.uber.org/zap"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 // buildModelAndDatasets mounts model and dataset volumes
@@ -677,116 +675,4 @@ func buildDatasetsMap(trainDetail *entity.TrainDetailEntity) map[string]string {
 		)
 	}
 	return datasets
-}
-
-// buildResources 构建资源请求和限制
-func buildResources(
-	jobContainer *corev1.Container,
-	req *pb.CreateFinetunesTaskRequest,
-	trainConfig *config.TrainConfig,
-) error {
-	// 检查 req 是否为空
-	if req == nil {
-		zap.S().Error("[Kubeflow Template] req is nil")
-		return fmt.Errorf("req is nil")
-	}
-	workerResources := req.GetRuntimeConfig().ResourceGroups[string(v1.PyTorchJobReplicaTypeWorker)].GetComputingResourceSpec()
-
-	// 设置资源请求和限制
-	jobContainer.Resources = corev1.ResourceRequirements{
-		Requests: corev1.ResourceList{
-			corev1.ResourceCPU:    resource.MustParse(fmt.Sprintf("%dm", workerResources.GetCpuCores()*1000)),
-			corev1.ResourceMemory: resource.MustParse(fmt.Sprintf("%dGi", workerResources.GetHostMemMib()/1024)),
-		},
-		Limits: corev1.ResourceList{
-			corev1.ResourceCPU:    resource.MustParse(fmt.Sprintf("%dm", workerResources.GetCpuCores()*1000)),
-			corev1.ResourceMemory: resource.MustParse(fmt.Sprintf("%dGi", workerResources.GetHostMemMib()/1024)),
-		},
-	}
-
-	// 如果有GPU资源，添加GPU请求和限制
-	if workerResources.GetAcceleratorCount() > 0 {
-		// 获取加速器类型，这里假设通过machine_model判断
-		machineModel := workerResources.GetMachineModel()
-		if strings.Contains(strings.ToLower(machineModel), types.AccelVendorNvidia) ||
-			strings.Contains(strings.ToLower(machineModel), "gpu") {
-			// 假设默认的GPU资源名称
-			gpuResource := corev1.ResourceName(types.AccelResourceNameNvidia)
-			jobContainer.Resources.Requests[gpuResource] = resource.MustParse(
-				fmt.Sprintf("%d", workerResources.GetAcceleratorCount()),
-			)
-			jobContainer.Resources.Limits[gpuResource] = resource.MustParse(
-				fmt.Sprintf("%d", workerResources.GetAcceleratorCount()),
-			)
-		} else if strings.Contains(strings.ToLower(machineModel), types.AccelVendorIluvatar) || strings.Contains(strings.ToLower(machineModel), "bi-v") {
-			// iluvatar.ai/BI-V150.vCore: 100
-			// iluvatar.ai/BI-V150.vMem: 128
-			gpuCoreResource := corev1.ResourceName(types.AccelResourceNameIluvatarVCore)
-			jobContainer.Resources.Requests[gpuCoreResource] = resource.MustParse(fmt.Sprintf("%d", workerResources.GetAcceleratorCount()*100))
-			jobContainer.Resources.Limits[gpuCoreResource] = resource.MustParse(fmt.Sprintf("%d", workerResources.GetAcceleratorCount()*100))
-
-			// 添加显存资源（假设默认值）
-			gpuMemResource := corev1.ResourceName(types.AccelResourceNameIluvatarVMem)
-			jobContainer.Resources.Requests[gpuMemResource] = resource.MustParse(fmt.Sprintf("%d", workerResources.GetAcceleratorCount()*128))
-			jobContainer.Resources.Limits[gpuMemResource] = resource.MustParse(fmt.Sprintf("%d", workerResources.GetAcceleratorCount()*128))
-		}
-
-		if req.RuntimeConfig.Strategy == api.DeployStrategyList[1] {
-			// 如果是多节点训练，且启用RDMA，则添加RDMA资源请求和限制
-			jobContainer.Resources.Requests[corev1.ResourceName(trainConfig.RDMA.Resource)] = resource.MustParse(
-				fmt.Sprintf("%d", trainConfig.RDMA.Unit*workerResources.GetAcceleratorCount()),
-			)
-			jobContainer.Resources.Limits[corev1.ResourceName(trainConfig.RDMA.Resource)] = resource.MustParse(
-				fmt.Sprintf("%d", trainConfig.RDMA.Unit*workerResources.GetAcceleratorCount()),
-			)
-		}
-	}
-
-	return nil
-}
-
-// buildAffinity 构建亲和性
-func buildAffinity(affinity **corev1.Affinity, trainDetail *entity.TrainDetailEntity) error {
-	// 检查 req 是否为空
-	if trainDetail == nil {
-		zap.S().Error("[Kubeflow Template] train is nil")
-		return fmt.Errorf("trainDetail is nil")
-	}
-
-	// 亲和性设置
-	*affinity = &corev1.Affinity{
-		PodAffinity: &corev1.PodAffinity{
-			PreferredDuringSchedulingIgnoredDuringExecution: []corev1.WeightedPodAffinityTerm{
-				{
-					Weight: 100,
-					PodAffinityTerm: corev1.PodAffinityTerm{
-						LabelSelector: &metav1.LabelSelector{
-							MatchExpressions: []metav1.LabelSelectorRequirement{
-								{
-									Key:      "aipilot.bjuci.io/train",
-									Operator: metav1.LabelSelectorOpIn,
-									Values:   []string{trainDetail.TrainID.String()},
-								},
-							},
-						},
-						TopologyKey: "kubernetes.io/hostname",
-					},
-				},
-			},
-		},
-	}
-
-	return nil
-}
-
-// buildSecurityContext 构建安全上下文
-func buildSecurityContext(securityContext **corev1.SecurityContext) {
-	// 设置安全上下文
-	*securityContext = &corev1.SecurityContext{
-		Capabilities: &corev1.Capabilities{
-			Add: []corev1.Capability{
-				"IPC_LOCK",
-			},
-		},
-	}
 }
