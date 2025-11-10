@@ -4,8 +4,8 @@ package repo
 import (
 	"context"
 
+	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/data"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/entity"
 )
 
@@ -39,5 +39,5 @@ type BatchJobsRepo interface {
 	BatchDelete(ctx context.Context, jobIDs []types.UUID) ([]types.UUID, error)
 
 	// List 查询批处理任务列表
-	List(ctx context.Context, param *data.BatchJobListQueryParams) ([]*entity.BatchJobsEntity, int64, error)
+	List(ctx context.Context, param *api.BaseQueryParams) ([]*entity.BatchJobsEntity, int64, error)
 }

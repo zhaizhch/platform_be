@@ -380,23 +380,33 @@ func checkFramework(framework string) error {
 
 // checkListParams validates list parameters
 func checkListParams(param *pb.ListTasksRequest, jobType string) error {
-	if param.GetFineTuneParameterStrategy() != "" &&
-		!slices.Contains(api.FineTuneParameterStrategyList, param.GetFineTuneParameterStrategy()) {
-		return fmt.Errorf("[train-api-server] invalid FineTuneParameterStrategy param %v, not allowed",
-			param.GetFineTuneParameterStrategy())
+	// 验证FineTuneParameterStrategy列表
+	if len(param.GetFineTuneParameterStrategy()) > 0 {
+		for _, strategy := range param.GetFineTuneParameterStrategy() {
+			if !slices.Contains(api.FineTuneParameterStrategyList, strategy) {
+				return fmt.Errorf("[train-api-server] invalid FineTuneParameterStrategy param %v, not allowed",
+					strategy)
+			}
+		}
 	}
 
-	if param.GetTrainFramework() != "" &&
-		!slices.Contains(api.TrainFrameworkList, param.GetTrainFramework()) {
-		return fmt.Errorf("[train-api-server] invalid TrainFrameWork param %v, not allowed",
-			param.GetTrainFramework())
+	// 验证TrainFramework列表
+	if len(param.GetTrainFramework()) > 0 {
+		for _, framework := range param.GetTrainFramework() {
+			if !slices.Contains(api.TrainFrameworkList, framework) {
+				return fmt.Errorf("[train-api-server] invalid TrainFrameWork param %v, not allowed", framework)
+			}
+		}
 	}
 
+	// 验证FineTuneType列表
 	if jobType == string(api.JobTypeFinetunes) {
-		if param.GetFineTuneType() != "" &&
-			!slices.Contains(api.FineTuneTypeList, param.GetFineTuneType()) {
-			return fmt.Errorf("[train-api-server] invalid FineTuneType param %v, not allowed",
-				param.GetFineTuneType())
+		if len(param.GetFineTuneType()) > 0 {
+			for _, fineTuneType := range param.GetFineTuneType() {
+				if !slices.Contains(api.FineTuneTypeList, fineTuneType) {
+					return fmt.Errorf("[train-api-server] invalid FineTuneType param %v, not allowed", fineTuneType)
+				}
+			}
 		}
 	}
 

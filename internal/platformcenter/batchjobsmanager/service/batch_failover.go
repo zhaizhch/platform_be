@@ -8,7 +8,6 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/components"
 	"gitlab.bjuci.io/platform-be/internal/common/offlinejob"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/data"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/entity"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/manager"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/manager/handler"
@@ -42,27 +41,26 @@ type batchJobLister struct {
 
 // NewQueryParams 创建查询参数
 func (b *batchJobLister) NewQueryParams() interface{} {
-	return &data.BatchJobListQueryParams{
-		BaseQueryParams: data.BaseQueryParams{
-			Paging: types.Paging{
-				Page:     1,
-				PageSize: api.NonTerminalJobsPageSize,
-			},
-			States: []int{
-				int(types.Init),       // 0
-				int(types.Pending),    // 1
-				int(types.Starting),   // 2
-				int(types.Scheduling), // 4
-				int(types.Running),    // 5
-				int(types.Canceling),  // 6
-			},
+	return &api.BaseQueryParams{
+		Paging: types.Paging{
+			Page:     1,
+			PageSize: api.NonTerminalJobsPageSize,
+		},
+		States: []int{
+			int(types.Init),       // 0
+			int(types.Pending),    // 1
+			int(types.Starting),   // 2
+			int(types.Scheduling), // 4
+			int(types.Running),    // 5
+			int(types.Canceling),  // 6
+
 		},
 	}
 }
 
 // ListJobs 查询任务列表
 func (b *batchJobLister) ListJobs(ctx context.Context, params interface{}) ([]offlinejob.Job, int64, error) {
-	list, total, err := b.batchJobsManager.ListBatchJobs(ctx, params.(*data.BatchJobListQueryParams))
+	list, total, err := b.batchJobsManager.ListBatchJobs(ctx, params.(*api.BaseQueryParams))
 	if err != nil {
 		return nil, 0, err
 	}

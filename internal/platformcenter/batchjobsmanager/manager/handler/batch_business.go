@@ -13,7 +13,6 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/data"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/entity"
 	project "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
@@ -120,10 +119,6 @@ func CheckHeaderAndListPermissions(
 	jobType string,
 ) (*api.HeaderAndPermissionCheckResult, error) {
 	// 1. 校验并解析请求对象，获得项目ID
-	if err := types.ValidateHeader(header, true, true, false, false); err != nil {
-		return nil, err
-	}
-
 	userID, _, _, traceID := types.GetHeaderInfo(header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
@@ -406,55 +401,38 @@ func (h *BatchHandler) buildListBatchJobsParams(
 	req *pb.ListBatchJobsRequest,
 	userID int64,
 	projectList []types.UUID,
-) data.BatchJobListQueryParams {
-	params := data.BatchJobListQueryParams{
-		BaseQueryParams: data.BaseQueryParams{
-			Paging: types.Paging{
-				Page:     req.Paging.GetPage(),
-				PageSize: req.Paging.GetPageSize(),
-				Sort:     req.Paging.GetSort(),
-				Order:    req.Paging.GetOrder(),
-			},
-			UserID: userID,
-			Name:   req.GetJobName(),
+) api.BaseQueryParams {
+	params := api.BaseQueryParams{
+		Paging: types.Paging{
+			Page:     req.Paging.GetPage(),
+			PageSize: req.Paging.GetPageSize(),
+			Sort:     req.Paging.GetSort(),
+			Order:    req.Paging.GetOrder(),
 		},
-		JobType: data.BatchJobsType(req.GetJobType()),
-	}
-
-	// 处理项目ID
-	if req.Header.Context.ProjectId != "" {
-		params.BaseQueryParams.ProjectID = types.MustParseUUID(req.Header.Context.ProjectId)
+		UserID:      userID,
+		Name:        req.GetJobName(),
+		JobType:     req.GetJobType(),
+		IsAdmin:     req.GetHeader().GetContext().GetInManagementMode(),
+		ProjectList: projectList,
+		Priority:    req.GetPriority(),
 	}
 
 	// 处理组织ID
 	if req.Header.Context.OrganizationId != "" {
-		params.BaseQueryParams.OrganizationID = types.MustParseUUID(req.Header.Context.OrganizationId)
+		params.OrganizationID = types.MustParseUUID(req.Header.Context.OrganizationId)
 	}
 
 	// 处理队列ID
 	if req.GetQueueId() != "" {
 		params.QueueID = types.MustParseUUID(req.GetQueueId())
 	}
-
-	// 处理优先级
-	if req.GetPriority() != "" {
-		params.Priority = req.GetPriority()
-	}
-
 	// 处理状态列表
 	if len(req.GetStatus()) > 0 {
 		states := make([]int, 0, len(req.GetStatus()))
 		for _, status := range req.GetStatus() {
 			states = append(states, int(types.ParseState(status)))
 		}
-		params.BaseQueryParams.States = states
-	}
-
-	// 处理项目列表 如果项目列表不为空，则只返回指定项目的任务 如果为空 则使用BaseQueryParams中的ProjectID（如果有）
-	if len(projectList) > 0 {
-		params.ProjectList = projectList
-	} else {
-		params.ProjectList = []types.UUID{params.BaseQueryParams.ProjectID}
+		params.States = states
 	}
 
 	return params

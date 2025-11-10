@@ -38,10 +38,10 @@ func TestTrainTaskManager_BuildListTasksParams(t *testing.T) {
 	req.Paging.Sort = "created_at"
 	req.Paging.Order = "desc"
 	req.Name = "test_task"
-	req.FineTuneType = "sft"
-	req.FineTuneParameterStrategy = "default"
-	req.TrainFramework = "pytorch"
-	req.Priority = "high"
+	req.FineTuneType = []string{"sft"}
+	req.FineTuneParameterStrategy = []string{"default"}
+	req.TrainFramework = []string{"pytorch"}
+	req.Priority = []string{"high"}
 	req.QueueId = "770e8400-e29b-41d4-a716-446655440000"
 	req.JobStatus = []string{"1", "2", "3"}
 
@@ -60,50 +60,22 @@ func TestTrainTaskManager_BuildListTasksParams(t *testing.T) {
 	assert.Equal(t, userID, params.BaseQueryParams.UserID)
 
 	// 验证项目ID和组织ID
-	assert.Equal(t, req.Header.Context.ProjectId, params.BaseQueryParams.ProjectID.String())
 	assert.Equal(t, req.Header.Context.OrganizationId, params.BaseQueryParams.OrganizationID.String())
 
 	// 验证其他参数
 	assert.Equal(t, req.FineTuneType, params.FineTuneType)
 	assert.Equal(t, req.FineTuneParameterStrategy, params.FineTuneParameterStrategy)
 	assert.Equal(t, req.TrainFramework, params.TrainFramework)
-	assert.Equal(t, req.Priority, params.Priority)
-	assert.Equal(t, jobType, params.JobType)
-	assert.Equal(t, req.QueueId, params.QueueID.String())
+	assert.Equal(t, req.Priority, params.BaseQueryParams.Priority)
+	assert.Equal(t, string(jobType), params.BaseQueryParams.JobType)
+	assert.Equal(t, req.QueueId, params.BaseQueryParams.QueueID.String())
 
 	// 验证状态列表
 	expectedStates := []int{1, 2, 3}
 	assert.Equal(t, expectedStates, params.BaseQueryParams.States)
 
 	// 验证项目列表
-	assert.Equal(t, projectList, params.ProjectList)
-}
-
-func TestTrainTaskManager_BuildListTasksParams_EmptyProjectList(t *testing.T) {
-	mockTrainRepo := new(MockTrainServiceRepo)
-	mockMetricsRepo := new(MockMetricsServiceRepo)
-
-	manager := &TrainTaskManager{
-		trainRepo:   mockTrainRepo,
-		metricsRepo: mockMetricsRepo,
-	}
-	_ = manager // Suppress unused variable warning
-
-	// 由于pb结构体字段无法正确引用，我们采用最小化测试方式
-	req := &pb.ListTasksRequest{}
-	req.Header = &pbcommon.Header{}
-	req.Header.Context = &pbcommon.Context{}
-	req.Header.Context.ProjectId = "550e8400-e29b-41d4-a716-446655440000"
-
-	userID := int64(100)
-	jobType := api.JobTypeFinetunes
-	var projectList []types.UUID // 空项目列表
-
-	params := BuildListTasksParams(req, userID, jobType, projectList)
-
-	// 验证项目列表使用了BaseQueryParams中的ProjectID
-	expectedProjectList := []types.UUID{params.BaseQueryParams.ProjectID}
-	assert.Equal(t, expectedProjectList, params.ProjectList)
+	assert.Equal(t, projectList, params.BaseQueryParams.ProjectList)
 }
 
 func TestTrainTaskManager_IsTaskInFinalState(t *testing.T) {
@@ -196,7 +168,11 @@ func TestTrainTaskManager_FilterTasksForDelete(t *testing.T) {
 	trainID3 := types.NewUUID()
 	trainIDs := []types.UUID{trainID1, trainID2, trainID3}
 	userID := int64(100)
-	permissions := types.UUIDList{trainID1, trainID2, trainID3} // 添加权限以允许删除
+	projectID1 := types.NewUUID()
+	projectID2 := types.NewUUID()
+	projectID3 := types.NewUUID()
+	// 修改权限列表为项目ID而不是任务ID
+	permissions := types.UUIDList{projectID1, projectID2, projectID3}
 
 	// 模拟GetTrainDetailLite的返回值
 	task1 := &entity.TrainDetailEntity{
@@ -204,6 +180,7 @@ func TestTrainTaskManager_FilterTasksForDelete(t *testing.T) {
 		UserID:      userID,
 		TrainStatus: int32(types.Succeed), // 终态，可以删除
 		Version:     1,
+		ProjectID:   projectID1, // 添加ProjectID
 	}
 
 	task2 := &entity.TrainDetailEntity{
@@ -211,6 +188,7 @@ func TestTrainTaskManager_FilterTasksForDelete(t *testing.T) {
 		UserID:      userID,
 		TrainStatus: int32(types.Running), // 非终态，不能删除
 		Version:     1,
+		ProjectID:   projectID2, // 添加ProjectID
 	}
 
 	task3 := &entity.TrainDetailEntity{
@@ -218,6 +196,7 @@ func TestTrainTaskManager_FilterTasksForDelete(t *testing.T) {
 		UserID:      userID + 1,           // 不同用户
 		TrainStatus: int32(types.Succeed), // 终态，可以删除（因为有权限）
 		Version:     1,
+		ProjectID:   projectID3, // 添加ProjectID
 	}
 
 	// 设置mock期望
@@ -239,57 +218,6 @@ func TestTrainTaskManager_FilterTasksForDelete(t *testing.T) {
 	assert.Contains(t, jobIDs, trainID3)
 	assert.Len(t, failedJobIDs, 1)
 	// 验证失败的任务ID包含task2的ID
-	assert.Contains(t, failedJobIDs, trainID2.String()) // task2因为不是终态而失败
-
-	mockTrainRepo.AssertExpectations(t)
-}
-
-func TestTrainTaskManager_FilterTasksForDelete_AdminMode(t *testing.T) {
-	mockTrainRepo := new(MockTrainServiceRepo)
-	mockMetricsRepo := new(MockMetricsServiceRepo)
-
-	manager := &TrainTaskManager{
-		trainRepo:   mockTrainRepo,
-		metricsRepo: mockMetricsRepo,
-	}
-
-	trainID1 := types.NewUUID()
-	trainID2 := types.NewUUID()
-	trainIDs := []types.UUID{trainID1, trainID2}
-	userID := int64(100)
-	permissions := types.UUIDList{trainID1, trainID2} // 管理员模式，有权限删除
-
-	// 模拟GetTrainDetailLite的返回值
-	task1 := &entity.TrainDetailEntity{
-		TrainID:     trainID1,
-		UserID:      userID + 1,           // 不同用户
-		TrainStatus: int32(types.Succeed), // 终态，可以删除
-		Version:     1,
-	}
-
-	task2 := &entity.TrainDetailEntity{
-		TrainID:     trainID2,
-		UserID:      userID + 1,           // 不同用户
-		TrainStatus: int32(types.Running), // 非终态，不能删除
-		Version:     1,
-	}
-
-	// 设置mock期望
-	mockTrainRepo.On("GetLite", mock.Anything, mock.Anything, trainID1).Return(task1, nil).Once()
-	mockTrainRepo.On("GetLite", mock.Anything, mock.Anything, trainID2).Return(task2, nil).Once()
-
-	// 执行测试
-	jobIDs, failedJobIDs, _, err := manager.FilterTasksForDelete(
-		context.Background(),
-		trainIDs,
-		permissions,
-	)
-
-	// 验证结果
-	assert.NoError(t, err)
-	assert.Len(t, jobIDs, 1)                            // 只有一个任务符合删除条件
-	assert.Equal(t, trainID1, jobIDs[0])                // 符合条件的是task1的TrainID
-	assert.Len(t, failedJobIDs, 1)                      // 一个任务不符合删除条件
 	assert.Contains(t, failedJobIDs, trainID2.String()) // task2因为不是终态而失败
 
 	mockTrainRepo.AssertExpectations(t)

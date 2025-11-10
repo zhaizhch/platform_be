@@ -4,8 +4,8 @@ import (
 	"context"
 	"time"
 
+	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/data"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/entity"
 
 	"go.uber.org/zap"
@@ -281,7 +281,7 @@ func (r *batchJobsRepo) BatchDelete(ctx context.Context, jobIDs []types.UUID) ([
 // List 查询批处理任务列表
 func (r *batchJobsRepo) List(
 	ctx context.Context,
-	param *data.BatchJobListQueryParams,
+	param *api.BaseQueryParams,
 ) ([]*entity.BatchJobsEntity, int64, error) {
 	var jobs []*entity.BatchJobsEntity
 	var total int64
@@ -295,13 +295,22 @@ func (r *batchJobsRepo) List(
 	query.Count(&total)
 
 	// 应用分页
-	if param.BaseQueryParams.PageSize > 0 && param.BaseQueryParams.Page > 0 {
-		query = query.Limit(int(param.BaseQueryParams.Paging.PageSize)).
-			Offset(int((param.BaseQueryParams.Paging.Page - 1) * param.BaseQueryParams.Paging.PageSize))
+	if param.PageSize > 0 && param.Page > 0 {
+		query = query.Limit(int(param.Paging.PageSize)).
+			Offset(int((param.Paging.Page - 1) * param.Paging.PageSize))
 	}
 
 	// 应用排序
-	query = query.Order("created_at DESC")
+	if param.Sort != "" {
+		order := param.Sort
+		if param.Order != "" {
+			order += " " + param.Order
+		}
+		query = query.Order(order)
+	} else {
+		// 默认排序
+		query = query.Order("created_at DESC")
+	}
 
 	// 查询数据
 	query.Find(&jobs)
@@ -310,18 +319,18 @@ func (r *batchJobsRepo) List(
 }
 
 // applyFilters 应用查询过滤条件
-func (r *batchJobsRepo) applyFilters(query *gorm.DB, param *data.BatchJobListQueryParams) *gorm.DB {
+func (r *batchJobsRepo) applyFilters(query *gorm.DB, param *api.BaseQueryParams) *gorm.DB {
 	// 始终应用软删除过滤条件
 	query = query.Where("deleted_at IS NULL")
 
 	// Status 状态查询
-	if len(param.BaseQueryParams.States) > 0 {
-		query = query.Where("status IN ?", param.BaseQueryParams.States)
+	if len(param.States) > 0 {
+		query = query.Where("status IN ?", param.States)
 	}
 
 	// Priority 优先级查询 (存储在 runtime_config JSON 字段中)
-	if param.Priority != "" {
-		query = query.Where("runtime_config->>'priority' = ?", param.Priority)
+	if len(param.Priority) > 0 {
+		query = query.Where("runtime_config->>'priority' IN ?", param.Priority)
 	}
 
 	// QueueID 队列ID查询
@@ -340,6 +349,11 @@ func (r *batchJobsRepo) applyFilters(query *gorm.DB, param *data.BatchJobListQue
 		query = query.Where("project_id IN ?", param.ProjectList)
 	}
 
+	if !param.IsAdmin {
+		// 非管理员模式，添加用户过滤条件
+		query = query.Where("user_id = ?", param.UserID)
+	}
+
 	// StartTime 训练记录时间查询
 	if param.StartTime != nil && !param.StartTime.IsZero() {
 		query = query.Where("start_time >= ?", param.StartTime)
@@ -351,8 +365,8 @@ func (r *batchJobsRepo) applyFilters(query *gorm.DB, param *data.BatchJobListQue
 	}
 
 	// Name 任务名称模糊查询
-	if param.BaseQueryParams.Name != "" {
-		query = query.Where("job_name LIKE ?", "%"+param.BaseQueryParams.Name+"%")
+	if param.Name != "" {
+		query = query.Where("job_name LIKE ?", "%"+param.Name+"%")
 	}
 
 	return query

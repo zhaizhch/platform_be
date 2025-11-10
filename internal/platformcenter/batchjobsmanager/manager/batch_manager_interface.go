@@ -4,8 +4,8 @@ package manager
 import (
 	"context"
 
+	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/data"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/entity"
 )
 
@@ -26,7 +26,7 @@ type BatchJobsManagerInterface interface {
 	// ListBatchJobs 根据条件获取任务列表
 	ListBatchJobs(
 		ctx context.Context,
-		params *data.BatchJobListQueryParams,
+		params *api.BaseQueryParams,
 	) ([]*entity.BatchJobsEntity, int64, error)
 
 	// DeleteBatchJob 根据ID删除批处理任务

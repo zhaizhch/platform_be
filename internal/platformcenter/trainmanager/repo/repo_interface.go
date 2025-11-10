@@ -4,8 +4,9 @@ package repo
 import (
 	"context"
 
+	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api"
+	trainapi "gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
 
 	"gorm.io/gorm"
@@ -107,6 +108,6 @@ type MetricsServiceInterface interface {
 	ListMetrics(
 		ctx context.Context,
 		tx *gorm.DB,
-		params api.TrainMetricsQueryParams,
+		params trainapi.TrainMetricsQueryParams,
 	) ([]*entity.TrainMetricsDetailEntity, error)
 }

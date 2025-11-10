@@ -377,19 +377,22 @@ message ListTasksRequest {
   repeated string job_status = 13;
 
   // 训练模式,微调必填：pretrain（预训练）, sft（有监督微调）
-  string fine_tune_type = 14 [(validate.rules).string = {min_len: 1, max_len: 50,ignore_empty: true}];
+  repeated string fine_tune_type = 14 [(validate.rules).repeated = {ignore_empty: true, max_items: 10, items: {string: {min_len: 1, max_len: 50}}}];
 
   // 参数策略,可选值: full（全量）, lora, qlora
-  string fine_tune_parameter_strategy = 15 [(validate.rules).string = {max_len: 50,ignore_empty: true}];
+  repeated string fine_tune_parameter_strategy = 15 [(validate.rules).repeated = {ignore_empty: true, max_items: 10, items: {string: {max_len: 50}}}];
 
   // 训练框架
-  string train_framework = 16 [(validate.rules).string = {min_len: 1, max_len: 50,ignore_empty: true}];
+  repeated string train_framework = 16 [(validate.rules).repeated = {ignore_empty: true, max_items: 10, items: {string: {min_len: 1, max_len: 50}}}];
 
   // 队列ID
   string queue_id = 17 [(validate.rules).string = {uuid: true,ignore_empty: true}];
 
   // 任务优先级
-  string priority = 18 [(validate.rules).string = {max_len: 50,ignore_empty: true}];
+  repeated string priority = 18 [(validate.rules).repeated = {
+    items: {string: {in: ["high", "medium", "low"]}},
+    ignore_empty: true
+  }];
 }
 
 
