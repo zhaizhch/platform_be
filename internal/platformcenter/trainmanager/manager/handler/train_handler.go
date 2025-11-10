@@ -556,13 +556,13 @@ func (h *TrainHandler) CreateFineTuneTask(
 	}
 	// 通过runtimeResp构建entity.runResult.runtime
 	trainEntity.TrainResults.RuntimeInfo = api.RuntimeImage{
-		ID:           runtimeResp.GetId(),
-		Name:         runtimeResp.GetName(),
-		Image:        runtimeResp.GetDefinition().GetImage(),
-		Launcher:     runtimeResp.GetDefinition().GetLauncher(),
-		Envs:         runtimeResp.GetDefinition().Envs,
-		CondaEnvname: runtimeResp.GetDefinition().GetCondaEnvname(),
-		CondaHome:    runtimeResp.GetDefinition().GetCondaHome(),
+		ID:        runtimeResp.GetId(),
+		Name:      runtimeResp.GetName(),
+		Image:     runtimeResp.GetDefinition().GetImage(),
+		Launcher:  runtimeResp.GetDefinition().GetLauncher(),
+		Envs:      runtimeResp.GetDefinition().Envs,
+		CondaEnv:  runtimeResp.GetDefinition().GetCondaEnvname(),
+		CondaHome: runtimeResp.GetDefinition().GetCondaHome(),
 	}
 	trainEntity.TrainResults.Location = trainEntity.TrainResults.ModelRevisions[0].StoragePath + "/result/"
 

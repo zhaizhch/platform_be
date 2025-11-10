@@ -184,7 +184,7 @@ func isHyperParametersZero(hp *entity.HyperParameters) bool {
 		hp.WarmupSteps == 0 && hp.MaxSeqLength == 0 && hp.MaxGradNorm == 0 &&
 		hp.GradientAccumulationSteps == 0 && hp.OptimizationMethod == "" &&
 		hp.LoraParams == nil && hp.LoggingSteps == 0 && hp.SaveSteps == 0 &&
-		len(hp.ExtraParams) == 0 && hp.DeepspeedConfig == nil && hp.AccelerateMode == ""
+		len(hp.ExtraParams) == 0 && hp.AccelerateMode == ""
 }
 
 // isTrainCodeConfigZero 检查TrainCodeConfig是否为零值
@@ -217,7 +217,7 @@ func isTrainResultsZero(tr *entity.TrainResults) bool {
 // isRuntimeImageZero 检查RuntimeImage是否为零值
 func isRuntimeImageZero(ri *api.RuntimeImage) bool {
 	return ri.Name == "" && ri.ID == "" && ri.Image == "" && ri.Launcher == "" &&
-		len(ri.Envs) == 0 && ri.CondaHome == "" && ri.CondaEnvname == ""
+		len(ri.Envs) == 0 && ri.CondaHome == "" && ri.CondaEnv == ""
 }
 
 // isTaskKeyInfoZero 检查TaskKeyInfo是否为零值

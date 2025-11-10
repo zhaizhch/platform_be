@@ -204,16 +204,42 @@ class TestTrainManager:
             "hyper_parameters": {
                 "epochs": 3,
                 "learning_rate": 0.001,
-                "batch_size": 4,
                 "max_samples" : 1000,
                 "warmup_steps" : 1000,
                 "max_seq_length": 512,
-                "max_grad_norm" : 1.0,
                 "gradient_accumulation_steps": 1,
                 "optimization_method" : "auto",
                 "logging_steps" : 10,
                 "save_steps" : 1000,
-                "accelerate_mode" : "ddp"
+                "accelerate_mode" : "ddp",
+                "template": "none",
+                "lora_params": {
+                    "lora_rank": 8,
+                    "lora_alpha": 32,
+                    "lora_dropout": 0.1,
+                    "lora_target": "all",
+                    "additional_target": ""
+                },
+                "sft_params": {
+                    "batch_size": 4,
+                    "max_grad_norm": 1.0,
+                    "val_size": 10
+                },
+                "pt_params": {
+                    "per_device_train_batch_size": 4,
+                    "lr_scheduler_type": "cosine",
+                    "do_train": True,
+                    "overwrite_cache": True,
+                    "preprocessing_num_workers": 16,
+                    "plot_loss": True,
+                    "overwrite_output_dir": True,
+                    "bf16": True,
+                    "ddp_timeout": 180000000
+                },
+                "extra_params": {
+                    "custom_param1": "value1",
+                    "custom_param2": 123
+                }
             },
             "job_type": "finetunes"
         }
@@ -265,13 +291,66 @@ class TestTrainManager:
         assert status == 400
 
         # 测试参数错误情况6: 验证是否能够走通
-        # 目前jm和qm 无法连接 其他都已经走通
         invalid_request6 = create_request.copy()
         status, _, res_body = client.post("/api/v2/finetunes", body=invalid_request6, headers=headers)
         # 验证返回错误码
         print("验证走通: {}".format(status))
         print("验证走通: {}".format(res_body))
         assert status == 200
+
+        # 新增case 1: 插入后查询并输出详情
+        # 使用列表查询验证任务是否创建成功
+        list_status, _, list_res_body = client.get("/api/v2/finetunes?paging.page=1&paging.page_size=10",
+                                         headers=headers)
+        print("列表查询结果: status={}, response={}".format(list_status, list_res_body))
+        assert list_status == 200
+        assert len(list_res_body.list) > 0
+
+        # 新增case: 通过列表返回的train_id查询该训练的详情并输出明细
+        if len(list_res_body.list) > 0:
+            first_train_id = list_res_body.list[0].train_id
+            detail_status, _, detail_res_body = client.get("/api/v2/finetunes/{}".format(first_train_id),
+                                                           headers=headers)
+            print("训练详情查询结果: status={}, response={}".format(detail_status, detail_res_body))
+            assert detail_status == 200
+            assert detail_res_body.train_id == first_train_id
+            print("训练任务明细:")
+            print("- Train ID: {}".format(detail_res_body.train_id))
+
+        # 新增case 2: 修改fine_tune_type为pretrain并再次插入
+        pretrain_request = create_request.copy()
+        pretrain_request["fine_tune_type"] = "pretrain"
+        pretrain_request["name"] = "test_pretrain_task"
+        status_pretrain, _, res_body_pretrain = client.post("/api/v2/finetunes", body=pretrain_request, headers=headers)
+        print("创建pretrain任务: status={}, response={}".format(status_pretrain, res_body_pretrain))
+        assert status_pretrain == 200
+        
+        # 新增case 3: 插入pretrain任务后再次查询并输出详情
+        list_status2, _, list_res_body2 = client.get("/api/v2/finetunes?paging.page=1&paging.page_size=10",
+                                         headers=headers)
+        print("插入pretrain任务后列表查询结果: status={}, response={}".format(list_status2, list_res_body2))
+        assert list_status2 == 200
+        assert len(list_res_body2.list) > 0
+
+        # 新增case: 通过训练ID查找pretrain类型的训练任务并输出详情
+        # 在列表中查找train_type为pretrain的任务
+        pretrain_task = None
+        for task in list_res_body2.list:
+            if task.train_type == "pretrain":
+                pretrain_task = task
+                break
+        
+        if pretrain_task:
+            # 通过训练ID获取任务详情
+            detail_status, _, detail_res_body = client.get("/api/v2/finetunes/{}".format(pretrain_task.train_id),
+                                                           headers=headers)
+            print("Pretrain训练任务详情查询结果: status={}, response={}".format(detail_status, detail_res_body))
+            assert detail_status == 200
+            assert detail_res_body.train_id == pretrain_task.train_id
+            print("Pretrain训练任务明细:")
+            print("- Train ID: {}".format(detail_res_body.train_id))
+        else:
+            print("未找到fine_tune_type为pretrain的训练任务")
 
     # 列表
     @pytest.mark.smoke

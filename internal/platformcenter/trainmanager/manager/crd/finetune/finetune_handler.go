@@ -469,10 +469,10 @@ func buildRuntimeEnvVars(req *pb.CreateFinetunesTaskRequest, trainDetail *entity
 
 	// Runtime 新增两个环境变量
 	// 20250430
-	if trainDetail.TrainResults.RuntimeInfo.CondaEnvname != "" {
+	if trainDetail.TrainResults.RuntimeInfo.CondaEnv != "" {
 		envVars = append(envVars, corev1.EnvVar{
 			Name:  "DL_CONDA_ENV_NAME",
-			Value: trainDetail.TrainResults.RuntimeInfo.CondaEnvname,
+			Value: trainDetail.TrainResults.RuntimeInfo.CondaEnv,
 		})
 	}
 

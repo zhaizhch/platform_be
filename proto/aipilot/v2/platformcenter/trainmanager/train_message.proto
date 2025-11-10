@@ -99,44 +99,47 @@ message HyperParameters {
   // 学习率,可选
   double learning_rate = 2;
 
-  // 批次大小,可选
-  int32 batch_size = 3 [(validate.rules).int32 = {gte: 1}];
-
   // 最大样本数,可选
-  int32 max_samples = 4 [(validate.rules).int32 = {gte: 0}];
+  int32 max_samples = 3 [(validate.rules).int32 = {gte: 0}];
 
   // 预热步数,可选
-  double warmup_steps = 5;
+  double warmup_steps = 4;
 
   // 最大序列长度,可选
-  int32 max_seq_length = 6 [(validate.rules).int32 = {gte: 1}];
-
-  // 最大梯度范数,可选
-  double max_grad_norm = 7;
+  int32 max_seq_length = 5 [(validate.rules).int32 = {gte: 1}];
 
   // 梯度累积步数,可选
-  int32 gradient_accumulation_steps = 8 [(validate.rules).int32 = {gte: 1}];
+  int32 gradient_accumulation_steps = 6 [(validate.rules).int32 = {gte: 1}];
 
   // 优化方法,可选
-  string optimization_method = 9 [(validate.rules).string = {max_len: 50}]; //fa2, unsloth, liger_kernel
+  string optimization_method = 7 [(validate.rules).string = {max_len: 50}]; //fa2, unsloth, liger_kernel
 
   // LoRA参数,内联
-  LoraParameters lora_params = 10;
+  LoraParameters lora_params = 8;
 
   // 日志记录步数,可选
-  int32 logging_steps = 11 [(validate.rules).int32 = {gte: 0}];
+  int32 logging_steps = 9 [(validate.rules).int32 = {gte: 0}];
 
   // 保存步数,可选
-  int32 save_steps = 12 [(validate.rules).int32 = {gte: 0}];
+  int32 save_steps = 10 [(validate.rules).int32 = {gte: 0}];
 
-  // 其他自定义参数,以map形式存储
-  google.protobuf.Struct extra_params = 13;
+  // 数据模版类型 none/qwen/llama
+  string template = 11 [(validate.rules).string = {max_len: 50}];
 
-  // Deepspeed配置,可选
-  ZeroOptimizationConfig deepspeed_config = 14;
+  // Deepspeed配置
+  Deepspeed deepspeed = 12;
 
   // 加速方式 fa2 / unsloth / liger_kernel
-  string accelerate_mode = 21 [(validate.rules).string = {max_len: 50}];
+  string accelerate_mode = 13 [(validate.rules).string = {max_len: 50}];
+
+  // Sft 训练独有参数
+  SFTParameters sft_params = 14;
+
+  // Pt 训练独有参数
+  PTParameters pt_params = 15;
+
+  // 其他自定义参数,以map形式存储
+  google.protobuf.Struct extra_params = 16;
 }
 
 // LoraParameters LoRA参数配置结构体
@@ -157,43 +160,60 @@ message LoraParameters {
   string additional_target = 5 [(validate.rules).string = {max_len: 255}];
 }
 
-// Zero优化配置 DeepSpeed使用
-message ZeroOptimizationConfig {
-  // 阶段 stage默认为2
-  int32 stage = 1 [(validate.rules).int32 = {gte: 0}];
+// Sft 训练独有参数
+message SFTParameters {
+  // 批次大小,可选
+  int32 batch_size = 1 [(validate.rules).int32 = {gte: 1, ignore_empty: true}];
 
-  // 是否聚合分区
-  bool allgather_partitions = 2;
+  // 最大梯度范数,可选
+  double max_grad_norm = 2 [(validate.rules).double = {gte: 0, ignore_empty: true}];
 
-  // 聚合桶大小
-  double allgather_bucket_size = 3 [(validate.rules).double = {gte: 0}];
-
-  // 是否重叠通信
-  bool overlap_comm = 4;
-
-  // 是否归约分散
-  bool reduce_scatter = 5;
-
-  // 归约桶大小
-  double reduce_bucket_size = 6 [(validate.rules).double = {gte: 0}];
-
-  // 是否连续梯度
-  bool contiguous_gradients = 7;
-
-  // 是否轮询梯度
-  bool round_robin_gradients = 8;
-
-  // 新增的 offload_optimizer 子结构
-  OffloadOptimizerConfig offload_optimizer = 9;
+  // 验证集比例
+  int32 val_size = 3 [(validate.rules).int32 = {gte: 0, lte: 100, ignore_empty: true}];
 }
 
-// OffloadOptimizerConfig 表示 offload_optimizer 的配置结构
-message OffloadOptimizerConfig {
-  // 设备类型，例如 "cpu"
-  string device = 1 [(validate.rules).string = {min_len: 1, max_len: 50}];
+// PrePostTrain 参数
+message PTParameters {
+  // 单设备训练批次大小
+  int32 per_device_train_batch_size = 1 [(validate.rules).int32 = {gte: 1, ignore_empty: true}];
 
-  // 是否固定内存
-  bool pin_memory = 2;
+  // 学习率曲线(值为cosine)
+  string lr_scheduler_type = 2 [(validate.rules).string = {in : [ "linear", "cosine"], ignore_empty: true}];
+
+  // 执行训练(值为True)
+  bool do_train = 3 ;
+
+  // 覆盖预处理缓存(值为True)
+  bool overwrite_cache = 4 ;
+
+  // 预处理线程数(值为16)
+  int32 preprocessing_num_workers = 5 [(validate.rules).int32 = {gte: 1, ignore_empty: true}];
+
+  // 绘制损失曲线(值为True)
+  bool plot_loss = 6 ;
+
+  // 覆盖输出目录(值为True)
+  bool overwrite_output_dir = 7 ;
+
+  // 启用bfloat16精度(값为True)
+  bool bf16 = 8 ;
+
+  // 分布式通信超时时间(값为180000000) 분포식训练中进程간 통신의 최대 대기 시간(단위: 밀리초)입니다.
+  int64 ddp_timeout = 9 [(validate.rules).int64 = {gte: 1, ignore_empty: true}];
+}
+
+// Zero优化配置 DeepSpeed使用
+message Deepspeed {
+  // train_micro_batch_size_per_gpu : auto
+  string train_micro_batch_size_per_gpu = 1; //
+
+  // zero_optimization
+  ZeroOptimization zero_optimization = 2;
+}
+
+message ZeroOptimization {
+  // stage 3
+  int32 stage = 1 [(validate.rules).int32 = {gte: 0}];
 }
 
 // TrainingRuntimeConfig 微调运行时配置结构体

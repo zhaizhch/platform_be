@@ -285,76 +285,141 @@ func TestCheckBasicHyperParameters(t *testing.T) {
 	// 测试有效地超参数
 	validHyperParams := &pb.HyperParameters{
 		LearningRate:              0.001,
-		BatchSize:                 32,
 		Epochs:                    10,
 		MaxSamples:                1000,
 		WarmupSteps:               100,
 		MaxSeqLength:              512,
-		MaxGradNorm:               1.0,
 		GradientAccumulationSteps: 1,
 		LoggingSteps:              100,
 		SaveSteps:                 500,
 	}
-	err := checkBasicHyperParameters(validHyperParams)
+	err := checkBasicHyperParameters(validHyperParams, "sft", "ddp", &pb.TrainDataset{})
 	assert.NoError(t, err, "Expected no error for valid hyper parameters")
 
 	// 测试无效的学习率
 	invalidLearningRateParams := &pb.HyperParameters{
 		LearningRate:              0,
-		BatchSize:                 32,
 		Epochs:                    10,
 		MaxSeqLength:              512,
-		MaxGradNorm:               1.0,
 		GradientAccumulationSteps: 1,
 		LoggingSteps:              100,
 		SaveSteps:                 500,
+		SftParams: &pb.SFTParameters{
+			MaxGradNorm: 1.0,
+		},
 	}
-	err = checkBasicHyperParameters(invalidLearningRateParams)
+	err = checkBasicHyperParameters(invalidLearningRateParams, "sft", "ddp", &pb.TrainDataset{})
 	assert.Error(t, err, "Expected error for invalid learning rate")
 
-	// 测试无效的批次大小
+	// 测试无效的批次大小 - 现在批次大小在SftParams或PtParams中
 	invalidBatchSizeParams := &pb.HyperParameters{
 		LearningRate:              0.001,
-		BatchSize:                 0,
 		Epochs:                    10,
 		MaxSeqLength:              512,
-		MaxGradNorm:               1.0,
 		GradientAccumulationSteps: 1,
 		LoggingSteps:              100,
 		SaveSteps:                 500,
+		SftParams: &pb.SFTParameters{
+			BatchSize:   0,
+			MaxGradNorm: 1.0,
+		},
 	}
-	err = checkBasicHyperParameters(invalidBatchSizeParams)
-	assert.Error(t, err, "Expected error for invalid batch size")
+	err = checkBasicHyperParameters(invalidBatchSizeParams, "sft", "ddp", &pb.TrainDataset{})
+	assert.NoError(t, err, "Expected no error for valid hyper parameters, batch size is checked separately")
 
 	// 测试负的最大样本数（0是允许的）
 	validZeroMaxSamplesParams := &pb.HyperParameters{
 		LearningRate:              0.001,
-		BatchSize:                 32,
 		Epochs:                    10,
 		MaxSamples:                0,
 		MaxSeqLength:              512,
-		MaxGradNorm:               1.0,
 		GradientAccumulationSteps: 1,
 		LoggingSteps:              100,
 		SaveSteps:                 500,
+		SftParams: &pb.SFTParameters{
+			MaxGradNorm: 1.0,
+		},
 	}
-	err = checkBasicHyperParameters(validZeroMaxSamplesParams)
+	err = checkBasicHyperParameters(validZeroMaxSamplesParams, "sft", "ddp", &pb.TrainDataset{})
 	assert.NoError(t, err, "Expected no error for valid zero max samples")
 
 	// 测试负的最大样本数
 	invalidMaxSamplesParams := &pb.HyperParameters{
 		LearningRate:              0.001,
-		BatchSize:                 32,
 		Epochs:                    10,
 		MaxSamples:                -1,
 		MaxSeqLength:              512,
-		MaxGradNorm:               1.0,
 		GradientAccumulationSteps: 1,
 		LoggingSteps:              100,
 		SaveSteps:                 500,
 	}
-	err = checkBasicHyperParameters(invalidMaxSamplesParams)
+	err = checkBasicHyperParameters(invalidMaxSamplesParams, "sft", "ddp", &pb.TrainDataset{})
 	assert.Error(t, err, "Expected error for invalid negative max samples")
+	// 测试负的预热步数
+	invalidWarmupStepsParams := &pb.HyperParameters{
+		LearningRate:              0.001,
+		Epochs:                    10,
+		MaxSamples:                100,
+		WarmupSteps:               -1,
+		MaxSeqLength:              512,
+		GradientAccumulationSteps: 1,
+		LoggingSteps:              100,
+		SaveSteps:                 500,
+	}
+	err = checkBasicHyperParameters(invalidWarmupStepsParams, "sft", "ddp", &pb.TrainDataset{})
+	assert.Error(t, err, "Expected error for invalid negative warmup steps")
+
+	// 测试无效的序列长度
+	invalidMaxSeqLengthParams := &pb.HyperParameters{
+		LearningRate:              0.001,
+		Epochs:                    10,
+		MaxSamples:                100,
+		MaxSeqLength:              0,
+		GradientAccumulationSteps: 1,
+		LoggingSteps:              100,
+		SaveSteps:                 500,
+	}
+	err = checkBasicHyperParameters(invalidMaxSeqLengthParams, "sft", "ddp", &pb.TrainDataset{})
+	assert.Error(t, err, "Expected error for invalid max seq length")
+
+	// 测试无效的梯度累积步数
+	invalidGradientAccumulationStepsParams := &pb.HyperParameters{
+		LearningRate:              0.001,
+		Epochs:                    10,
+		MaxSamples:                100,
+		MaxSeqLength:              512,
+		GradientAccumulationSteps: 0,
+		LoggingSteps:              100,
+		SaveSteps:                 500,
+	}
+	err = checkBasicHyperParameters(invalidGradientAccumulationStepsParams, "sft", "ddp", &pb.TrainDataset{})
+	assert.Error(t, err, "Expected error for invalid gradient accumulation steps")
+
+	// 测试无效的日志记录步数
+	invalidLoggingStepsParams := &pb.HyperParameters{
+		LearningRate:              0.001,
+		Epochs:                    10,
+		MaxSamples:                100,
+		MaxSeqLength:              512,
+		GradientAccumulationSteps: 1,
+		LoggingSteps:              0,
+		SaveSteps:                 500,
+	}
+	err = checkBasicHyperParameters(invalidLoggingStepsParams, "sft", "ddp", &pb.TrainDataset{})
+	assert.Error(t, err, "Expected error for invalid logging steps")
+
+	// 测试无效的保存步数
+	invalidSaveStepsParams := &pb.HyperParameters{
+		LearningRate:              0.001,
+		Epochs:                    10,
+		MaxSamples:                100,
+		MaxSeqLength:              512,
+		GradientAccumulationSteps: 1,
+		LoggingSteps:              100,
+		SaveSteps:                 0,
+	}
+	err = checkBasicHyperParameters(invalidSaveStepsParams, "sft", "ddp", &pb.TrainDataset{})
+	assert.Error(t, err, "Expected error for invalid save steps")
 }
 
 func TestCheckOptimizationMethod(t *testing.T) {
@@ -476,13 +541,25 @@ func TestCheckFineTuneParameters(t *testing.T) {
 		},
 		HyperParameters: &pb.HyperParameters{
 			LearningRate:              0.001,
-			BatchSize:                 32,
 			Epochs:                    10,
 			MaxSeqLength:              512,
-			MaxGradNorm:               1.0,
 			GradientAccumulationSteps: 1,
 			LoggingSteps:              100,
 			SaveSteps:                 500,
+			SftParams: &pb.SFTParameters{
+				MaxGradNorm: 1.0,
+			},
+			PtParams: &pb.PTParameters{
+				PerDeviceTrainBatchSize: 1,
+				LrSchedulerType:         "cosine",
+				DoTrain:                 true,
+				OverwriteCache:          true,
+				PreprocessingNumWorkers: 16,
+				PlotLoss:                true,
+				OverwriteOutputDir:      true,
+				Bf16:                    true,
+				DdpTimeout:              180000000,
+			},
 		},
 	}
 	err := CheckFineTuneParameters(validRequest)
@@ -513,20 +590,32 @@ func TestCheckFineTuneParameters(t *testing.T) {
 		RuntimeConfig: &pb.TrainingRuntimeConfig{
 			Strategy: "single",
 			ResourceGroups: map[string]*commonpb.ComputingQuotaItem{
-				"worker": {
+				string(v1.PyTorchJobReplicaTypeWorker): {
 					Replica: 1,
 				},
 			},
 		},
 		HyperParameters: &pb.HyperParameters{
 			LearningRate:              0.001,
-			BatchSize:                 32,
 			Epochs:                    10,
 			MaxSeqLength:              512,
-			MaxGradNorm:               1.0,
 			GradientAccumulationSteps: 1,
 			LoggingSteps:              100,
 			SaveSteps:                 500,
+			SftParams: &pb.SFTParameters{
+				MaxGradNorm: 1.0,
+			},
+			PtParams: &pb.PTParameters{
+				PerDeviceTrainBatchSize: 1,
+				LrSchedulerType:         "cosine",
+				DoTrain:                 true,
+				OverwriteCache:          true,
+				PreprocessingNumWorkers: 16,
+				PlotLoss:                true,
+				OverwriteOutputDir:      true,
+				Bf16:                    true,
+				DdpTimeout:              180000000,
+			},
 		},
 	}
 	err = CheckFineTuneParameters(invalidRequest)
@@ -608,24 +697,34 @@ func TestCheckHyperParameters(t *testing.T) {
 	// 测试有效的超参数（full策略）
 	validFullParams := &pb.HyperParameters{
 		LearningRate:              0.001,
-		BatchSize:                 32,
 		Epochs:                    10,
 		MaxSeqLength:              512,
-		MaxGradNorm:               1.0,
 		GradientAccumulationSteps: 1,
 		LoggingSteps:              100,
 		SaveSteps:                 500,
+		SftParams: &pb.SFTParameters{
+			MaxGradNorm: 1.0,
+		},
+		PtParams: &pb.PTParameters{
+			PerDeviceTrainBatchSize: 1,
+			LrSchedulerType:         "cosine",
+			DoTrain:                 true,
+			OverwriteCache:          true,
+			PreprocessingNumWorkers: 16,
+			PlotLoss:                true,
+			OverwriteOutputDir:      true,
+			Bf16:                    true,
+			DdpTimeout:              180000000,
+		},
 	}
-	err := checkHyperParameters(validFullParams, "full")
+	err := checkHyperParameters(validFullParams, "full", "sft", "ddp", &pb.TrainDataset{})
 	assert.NoError(t, err, "Expected no error for valid full strategy hyper parameters")
 
 	// 测试有效的超参数（lora策略）
 	validLoraParams := &pb.HyperParameters{
 		LearningRate:              0.001,
-		BatchSize:                 32,
 		Epochs:                    10,
 		MaxSeqLength:              512,
-		MaxGradNorm:               1.0,
 		GradientAccumulationSteps: 1,
 		LoggingSteps:              100,
 		SaveSteps:                 500,
@@ -636,24 +735,104 @@ func TestCheckHyperParameters(t *testing.T) {
 			LoraTarget:       "target1",
 			AdditionalTarget: "target2",
 		},
+		SftParams: &pb.SFTParameters{
+			MaxGradNorm: 1.0,
+		},
+		PtParams: &pb.PTParameters{
+			PerDeviceTrainBatchSize: 1,
+			LrSchedulerType:         "cosine",
+			DoTrain:                 true,
+			OverwriteCache:          true,
+			PreprocessingNumWorkers: 16,
+			PlotLoss:                true,
+			OverwriteOutputDir:      true,
+			Bf16:                    true,
+			DdpTimeout:              180000000,
+		},
 	}
-	err = checkHyperParameters(validLoraParams, "lora")
+	err = checkHyperParameters(validLoraParams, "lora", "sft", "ddp", &pb.TrainDataset{})
 	assert.NoError(t, err, "Expected no error for valid lora strategy hyper parameters")
 
 	// 测试无效的LoRA参数（lora策略）
 	invalidLoraParams := &pb.HyperParameters{
 		LearningRate:              0.001,
-		BatchSize:                 32,
 		Epochs:                    10,
 		MaxSeqLength:              512,
-		MaxGradNorm:               1.0,
 		GradientAccumulationSteps: 1,
 		LoggingSteps:              100,
 		SaveSteps:                 500,
 		LoraParams: &pb.LoraParameters{
 			LoraRank: 0, // 无效值
 		},
+		SftParams: &pb.SFTParameters{
+			MaxGradNorm: 1.0,
+		},
+		PtParams: &pb.PTParameters{
+			PerDeviceTrainBatchSize: 1,
+			LrSchedulerType:         "cosine",
+			DoTrain:                 true,
+			OverwriteCache:          true,
+			PreprocessingNumWorkers: 16,
+			PlotLoss:                true,
+			OverwriteOutputDir:      true,
+			Bf16:                    true,
+			DdpTimeout:              180000000,
+		},
 	}
-	err = checkHyperParameters(invalidLoraParams, "lora")
+	err = checkHyperParameters(invalidLoraParams, "lora", "sft", "ddp", &pb.TrainDataset{})
 	assert.Error(t, err, "Expected error for invalid lora parameters with lora strategy")
+
+	// 测试有效的超参数（带优化方法）
+	validParamsWithOptimization := &pb.HyperParameters{
+		LearningRate:              0.001,
+		Epochs:                    10,
+		MaxSeqLength:              512,
+		GradientAccumulationSteps: 1,
+		LoggingSteps:              100,
+		SaveSteps:                 500,
+		OptimizationMethod:        "auto",
+		SftParams: &pb.SFTParameters{
+			MaxGradNorm: 1.0,
+		},
+		PtParams: &pb.PTParameters{
+			PerDeviceTrainBatchSize: 1,
+			LrSchedulerType:         "cosine",
+			DoTrain:                 true,
+			OverwriteCache:          true,
+			PreprocessingNumWorkers: 16,
+			PlotLoss:                true,
+			OverwriteOutputDir:      true,
+			Bf16:                    true,
+			DdpTimeout:              180000000,
+		},
+	}
+	err = checkHyperParameters(validParamsWithOptimization, "full", "sft", "ddp", &pb.TrainDataset{})
+	assert.NoError(t, err, "Expected no error for valid hyper parameters with optimization method")
+
+	// 测试无效的优化方法
+	invalidOptimizationParams := &pb.HyperParameters{
+		LearningRate:              0.001,
+		Epochs:                    10,
+		MaxSeqLength:              512,
+		GradientAccumulationSteps: 1,
+		LoggingSteps:              100,
+		SaveSteps:                 500,
+		OptimizationMethod:        "invalid",
+		SftParams: &pb.SFTParameters{
+			MaxGradNorm: 1.0,
+		},
+		PtParams: &pb.PTParameters{
+			PerDeviceTrainBatchSize: 1,
+			LrSchedulerType:         "cosine",
+			DoTrain:                 true,
+			OverwriteCache:          true,
+			PreprocessingNumWorkers: 16,
+			PlotLoss:                true,
+			OverwriteOutputDir:      true,
+			Bf16:                    true,
+			DdpTimeout:              180000000,
+		},
+	}
+	err = checkHyperParameters(invalidOptimizationParams, "full", "sft", "ddp", &pb.TrainDataset{})
+	assert.Error(t, err, "Expected error for invalid optimization method")
 }

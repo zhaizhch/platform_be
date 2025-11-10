@@ -53,7 +53,8 @@ func CheckFineTuneParameters(fineTuneTask *pb.CreateFinetunesTaskRequest) error 
 	}
 
 	// 8 验证hyper parameters
-	if err := checkHyperParameters(fineTuneTask.HyperParameters, fineTuneTask.FineTuneParameterStrategy); err != nil {
+	if err := checkHyperParameters(fineTuneTask.HyperParameters, fineTuneTask.FineTuneParameterStrategy,
+		fineTuneTask.GetFineTuneType(), fineTuneTask.GetDistributionMode(), fineTuneTask.TrainDatasets); err != nil {
 		return err
 	}
 
@@ -169,8 +170,9 @@ func checkDataset(datasets *pb.TrainDataset, allowNil bool) error {
 		return fmt.Errorf("invalid datasets resource %w", err)
 	}
 
+	// 验证 ValSize 字段 (0-100范围)
 	if datasets.GetValSize() < 0 || datasets.GetValSize() > 100 {
-		return errors.New("invalid validation size: must be between 0 and 100")
+		return fmt.Errorf("invalid val_size: %d, must be between 0 and 100", datasets.GetValSize())
 	}
 
 	return nil
@@ -290,12 +292,11 @@ func checkLoraParameters(loraParams *pb.LoraParameters) error {
 }
 
 // checkBasicHyperParameters validates basic hyperparameters
-func checkBasicHyperParameters(hp *pb.HyperParameters) error {
+func checkBasicHyperParameters(hp *pb.HyperParameters, fineTuneType, distributionMode string,
+	datasets *pb.TrainDataset,
+) error {
 	if hp.LearningRate <= 0 {
 		return errors.New("learning rate must be positive")
-	}
-	if hp.BatchSize <= 0 {
-		return errors.New("batch size must be positive")
 	}
 	if hp.Epochs <= 0 {
 		return errors.New("epochs must be positive")
@@ -310,9 +311,6 @@ func checkBasicHyperParameters(hp *pb.HyperParameters) error {
 	if hp.MaxSeqLength <= 0 {
 		return errors.New("maxSeqLength must be positive")
 	}
-	if hp.MaxGradNorm <= 0 {
-		return errors.New("maxGradNorm must be positive")
-	}
 	if hp.GradientAccumulationSteps <= 0 {
 		return errors.New("gradientAccumulationSteps must be positive")
 	}
@@ -322,6 +320,28 @@ func checkBasicHyperParameters(hp *pb.HyperParameters) error {
 	if hp.SaveSteps <= 0 {
 		return errors.New("saveSteps must be positive")
 	}
+	if fineTuneType == api.FineTuneTypeList[0] {
+		hp.SftParams = nil
+	} else {
+		hp.PtParams = nil
+		// 设置验证集比例
+		if hp.GetSftParams() != nil && datasets != nil {
+			datasets.ValSize = hp.GetSftParams().GetValSize()
+		}
+	}
+	if distributionMode == api.FineTuneDistributeList[1] {
+		if hp.GetDeepspeed() == nil {
+			hp.Deepspeed = &pb.Deepspeed{}
+		}
+		hp.GetDeepspeed().TrainMicroBatchSizePerGpu = "auto"
+		if hp.GetDeepspeed().GetZeroOptimization() == nil {
+			hp.GetDeepspeed().ZeroOptimization = &pb.ZeroOptimization{}
+		}
+		hp.GetDeepspeed().GetZeroOptimization().Stage = 3
+	} else {
+		hp.Deepspeed = nil
+	}
+
 	return nil
 }
 
@@ -340,8 +360,10 @@ func checkOptimizationMethod(method string) error {
 	return nil
 }
 
-func checkHyperParameters(hp *pb.HyperParameters, parameterStrategy string) error {
-	if err := checkBasicHyperParameters(hp); err != nil {
+func checkHyperParameters(hp *pb.HyperParameters, parameterStrategy, fineTuneType, distributionMode string,
+	datasets *pb.TrainDataset,
+) error {
+	if err := checkBasicHyperParameters(hp, fineTuneType, distributionMode, datasets); err != nil {
 		return err
 	}
 
