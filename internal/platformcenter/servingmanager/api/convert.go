@@ -331,8 +331,9 @@ func (s *ServingTaskPO) ToDTO() *pb.ServingTask {
 	}
 
 	task := &pb.ServingTask{
-		Task:  taskInfo,
-		Epoch: s.Epoch,
+		Task:        taskInfo,
+		Epoch:       s.Epoch,
+		Description: s.Description,
 	}
 
 	// 只有当Resources不为nil时才设置Demand

@@ -51,6 +51,9 @@ class TestServingManager:
         # 验证包含 qwen2-5-7b-instruct（点号应转换为连字符）
         assert "qwen2-5-7b-instruct" in served_name, \
             f"served_name '{served_name}' 应该包含转换后的模型名称 'qwen2-5-7b-instruct'"
+        # 检查 description 是否正确设置
+        assert hasattr(res_body, "description"), "description 字段应该存在"
+        assert res_body.description is not None, "description 不能为空"
 
         status, _, svc_body = client.get(f"/api/v2/inferenceservices/{res_body.task.id}", headers=headers)
         assert status == 200, f"获取在线推理服务失败, 响应: {svc_body}"
