@@ -39,7 +39,12 @@ func Init(db *gorm.DB) error {
 //   - APIKey $apikey (compatible with old way)
 //   - Basic  $b64userpass
 func ValidateAuth(checkInfo types.CheckTokenInfo) (*types.TokenUser, error) {
-	splitToken := strings.Split(checkInfo.Token, " ")
+	trimmed := strings.TrimSpace(checkInfo.Token)
+	splitToken := strings.Fields(trimmed)
+	if len(splitToken) < 2 {
+		return nil, errors.NewRPCErrorf(codes.InvalidAuthorizationFormat, "invalid authorization header format")
+	}
+
 	switch splitToken[0] {
 	case AuthzBearer:
 		tokenUser, err := auth.ParseJWT(splitToken[1])
