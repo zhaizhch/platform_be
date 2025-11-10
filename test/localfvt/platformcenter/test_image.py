@@ -11,6 +11,9 @@ from test.localfvt.utils import get_request_header, SORT_ORDER_ASC, SORT_ORDER_D
 ORG_ID = "a1b2c3d4-e5f6-4890-abcd-ef1234567890"
 PROJECT_ID = "b2c3d4e5-f6a7-4891-bcde-f23456789012"
 SOURCE_IMAGE = "hub.bjuci.io/library/hello-world:latest"
+CREATOR_NAME = "测试用户3"
+PROJECT_NAME = "项目A"
+ORGANIZATION_NAME = "组织1"
 
 
 def _build_headers(auth_headers):
@@ -131,6 +134,12 @@ class TestImageService:
         label_keys = [label.key for label in image.labels]
         assert "environment" in label_keys
         assert "framework" in label_keys
+        creator_name = getattr(image, "creator_name", None)
+        project_name = getattr(image, "project_name", None)
+        organization_name = getattr(image, "organization_name", None)
+        assert creator_name == CREATOR_NAME, f"Unexpected creator_name: {creator_name}"
+        assert project_name == PROJECT_NAME, f"Unexpected project_name: {project_name}"
+        assert organization_name == ORGANIZATION_NAME, f"Unexpected organization_name: {organization_name}"
         print("✓ Image properties verified")
         return image
 
