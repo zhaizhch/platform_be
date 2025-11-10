@@ -59,6 +59,12 @@ service QuotaManagerService{
     };
   }
 
+  rpc ListQueueComputingQuota(ListQueueComputingQuotaRequest) returns (ListQueueComputingQuotaResponse) {
+    option (google.api.http) = {
+      get : "/api/v2/queue/computing_quota"
+    };
+  }
+
   /**
   * physical resource
   */
@@ -248,6 +254,23 @@ message ListQuotaResponse{
   string entity_id = 4; // 实体ID
   QuotaResponse quota=5; // 实体的配额信息（计算配额+存储配额）
   repeated ListQuotaResponse children=6; // 子实体的配额信息
+}
+
+message ListQueueComputingQuotaRequest{
+  aipilot.v2.common.Header header= 1;
+
+  string project_id = 11[(validate.rules).string = {uuid: true, ignore_empty: false}];
+}
+
+message QueueComputingQuotaDetail{
+  string queue_id = 1; // 队列ID
+  string queue_name = 2; // 队列名称
+  string queue_status = 3; // 队列状态
+  map<string,ComputingQuota> computing_quota_map = 4; // 队列计算配额信息
+}
+
+message ListQueueComputingQuotaResponse{
+  repeated QueueComputingQuotaDetail items = 1; //多个队列计算配额响应
 }
 
 

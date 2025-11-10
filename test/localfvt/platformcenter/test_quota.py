@@ -172,3 +172,19 @@ class TestQuotaManager:
             if item.resource_detail.resource_spec.machine_model=="A100-1":
                 assert item.machine_count==11
             assert item.resource_detail.vendor =="nvidia"
+
+    @pytest.mark.smoke
+    def test_list_queue_computing_quota(self, ctx):
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+        quotamanager = ctx.grpc_server("QuotaManagerServer")
+        quotamanager.start()
+
+        client = platformcenter.client(endpoint="restful")
+
+        basic_auth_header = header.get_basic_auth_header("admin","admin")
+        basic_auth_header["In-Management-Mode"] = True
+        status, _, res_body = client.get("/api/v2/queue/computing_quota?"
+                                         "project_id=b2c3d4e5-f6a7-4891-bcde-f23456789012",  headers=basic_auth_header)
+        assert status == 200
+        assert len(res_body.items) == 2

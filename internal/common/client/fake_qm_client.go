@@ -25,6 +25,17 @@ func build() *FakeQMClient {
 // FakeQMClient fake qm client
 type FakeQMClient struct{}
 
+// ListQueueComputingQuota lists queue computing quota
+func (fqm *FakeQMClient) ListQueueComputingQuota(ctx context.Context,
+	in *quotamanager.ListQueueComputingQuotaRequest,
+	opts ...grpc.CallOption,
+) (*quotamanager.ListQueueComputingQuotaResponse, error) {
+	_ = ctx
+	_ = in
+	_ = opts
+	return nil, nil
+}
+
 // ListComputingQuota lists computing quota
 func (fqm *FakeQMClient) ListComputingQuota(
 	ctx context.Context,

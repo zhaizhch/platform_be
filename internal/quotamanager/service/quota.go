@@ -245,3 +245,10 @@ func (s *QuotaManagerService) ListComputingQuota(ctx context.Context,
 ) (*pb.ListComputingQuotaResponse, error) {
 	return s.manager.ListComputingQuota(ctx, request)
 }
+
+// ListQueueComputingQuota 查询项目下队列的计算配额列表
+func (s *QuotaManagerService) ListQueueComputingQuota(ctx context.Context,
+	request *pbcenter.ListQueueComputingQuotaRequest,
+) (*pbcenter.ListQueueComputingQuotaResponse, error) {
+	return s.manager.ListQueueComputingQuota(ctx, request.ProjectId)
+}

@@ -50,6 +50,9 @@ service QuotaManagerService{
       returns (platformcenter.quotamanager.ListQuotaResponse) {}
   // 列举计算配额信息表
   rpc ListComputingQuota(ListComputingQuotaRequest)returns (ListComputingQuotaResponse) {}
+  // 列举队列计算配额
+  rpc ListQueueComputingQuota(platformcenter.quotamanager.ListQueueComputingQuotaRequest)
+      returns (platformcenter.quotamanager.ListQueueComputingQuotaResponse){}
 }
 
 message PreCheckQuotaRequest{ // 预检测job的资源申请是否合规的请求
