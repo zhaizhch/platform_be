@@ -237,14 +237,19 @@ message CreateImageRequest {
     max_len: 512
     ignore_empty: true
   }]; // 源镜像 FQIN（导入来源）
-  repeated string used_for = 14 [(validate.rules).repeated.items.string = {
-    in: [
-      "inference",
-      "training",
-      "data_preprocess",
-      "development",
-      "common"
-    ]
+  repeated string used_for = 14 [(validate.rules).repeated = {
+    min_items: 1
+    items: {
+      string: {
+        in: [
+          "inference",
+          "training",
+          "data_preprocess",
+          "development",
+          "common"
+        ]
+      }
+    }
   }]; // 镜像用途列表，表明镜像适用的业务场景，可以是推理（inference）、训练（training）、数据预处理（data_preprocess）、开发（development）或通用（common）
   string description = 15 [(validate.rules).string = {max_len: 255}]; // 镜像描述信息，帮助使用者了解镜像内容
   repeated ImageLabel labels = 16 [(validate.rules).repeated = {
@@ -359,9 +364,7 @@ message ListImagesRequest {
       }
     }
     values: {
-      string: {
-        max_len: 128
-      }
+      string: {max_len: 128}
     }
   }];
 
@@ -456,16 +459,12 @@ message ShareImageRequest {
   string id = 11 [(validate.rules).string = {uuid: true}]; // 被分享的源镜像 ID
   string owner_type = 12 [(validate.rules).string = {
     in: [
-      "user",
       "project",
       "organization",
       "platform"
     ]
-  }]; // 目标所有者类型：user/project/organization/platform
-  string owner_id = 13 [(validate.rules).string = {
-    min_len: 1
-    max_len: 64
-  }]; // 目标所有者 ID
+  }]; // 目标所有者类型：project/organization/platform
+  string owner_id = 13 [(validate.rules).string = {max_len: 64}]; // 目标所有者 ID
   string name = 14 [(validate.rules).string = {
     min_len: 1
     max_len: 255
