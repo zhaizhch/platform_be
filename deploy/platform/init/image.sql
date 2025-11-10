@@ -3,7 +3,7 @@ DECLARE
     platform_owner_id UUID := '00000000-0000-0000-0000-000000000001';
 BEGIN
 
-    -- aipilot-runtime-dl-rt25.1-py3.12:1.6.0-amd64
+    -- aipilot-runtime-dl-rt25.2-py3.12:2.0.0-amd64
     INSERT INTO images (
         id, name, tag, description, type, size,
         used_for, source_type, status, creator_id,
@@ -11,28 +11,28 @@ BEGIN
         fqin, created_at, updated_at
     ) VALUES
     (
-        '8e23ff34-0700-4768-8e47-42ac44bb1571',
-        'aipilot-runtime-dl-rt25.1-py3.12',
-        '1.6.0-amd64',
-        'AI运行时25.1, 提供Python 3.12环境上的各种常用的机器/深度学习库和框架',
-        1,
-        21186046213,
-        B'0000000000000100',
-        1,
-        1,
-        1,
-        platform_owner_id,
-        4,
-        'aipilot-runtime-dl-rt25.1-py3.12:1.6.0-amd64',
-        CURRENT_TIMESTAMP,
-        CURRENT_TIMESTAMP
+        '8e23ff34-0700-4768-8e47-42ac44bb1571',  -- id
+        'aipilot-runtime-dl-rt25.2-py3.12',  -- name
+        '2.0.0-amd64',  -- tag
+        'AI运行时25.2, 提供Python 3.12环境上的各种常用的机器/深度学习库和框架', -- description
+        1, -- type, stock
+        11381663334, -- size, 10.60GiB
+        B'0000000000000100', -- used_for,
+        5, -- source_type, stock 内置镜像
+        1, -- status, active
+        1, -- creator_id, admin
+        platform_owner_id, -- owner_id, 平台所有者
+        4, -- owner_type, platform
+        'aipilot-runtime-dl-rt25.2-py3.12:2.0.0-amd64', -- fqin
+        CURRENT_TIMESTAMP, -- created_at
+        CURRENT_TIMESTAMP  -- updated_at
     ) ON CONFLICT (id) DO NOTHING;
 
     INSERT INTO image_labels (image_id, key, value) VALUES
     (
         '8e23ff34-0700-4768-8e47-42ac44bb1571',
         'system.framework.PyTorch',
-        '2.5.1'
+        '2.6.0'
     ) ON CONFLICT (image_id, key) DO NOTHING;
 
     INSERT INTO image_labels (image_id, key, value) VALUES
@@ -42,8 +42,70 @@ BEGIN
         '2.17.0'
     ) ON CONFLICT (image_id, key) DO NOTHING;
 
+    INSERT INTO image_labels (image_id, key, value) VALUES
+    (
+        '8e23ff34-0700-4768-8e47-42ac44bb1571',
+        'system.framework.OpenMPI',
+        '5.0.3'
+    ) ON CONFLICT (image_id, key) DO NOTHING;
 
-    -- aipilot-runtime-vllm-cpu-rt25.1-py3.12:1.6.0-amd64
+    INSERT INTO image_labels (image_id, key, value) VALUES
+    (
+        '8e23ff34-0700-4768-8e47-42ac44bb1571',
+        'system.framework.DeepSpeed',
+        '0.16.9'
+    ) ON CONFLICT (image_id, key) DO NOTHING;
+
+    INSERT INTO image_labels (image_id, key, value) VALUES
+    (
+        '8e23ff34-0700-4768-8e47-42ac44bb1571',
+        'system.language.Python',
+        '3.12.7'
+    ) ON CONFLICT (image_id, key) DO NOTHING;
+
+    INSERT INTO image_labels (image_id, key, value) VALUES
+    (
+        '8e23ff34-0700-4768-8e47-42ac44bb1571',
+        'system.cuda',
+        '12.4'
+    ) ON CONFLICT (image_id, key) DO NOTHING;
+
+    INSERT INTO image_labels (image_id, key, value) VALUES
+    (
+        '8e23ff34-0700-4768-8e47-42ac44bb1571',
+        'system.os.name',
+        'ubuntu'
+    ) ON CONFLICT (image_id, key) DO NOTHING;
+
+    INSERT INTO image_labels (image_id, key, value) VALUES
+    (
+        '8e23ff34-0700-4768-8e47-42ac44bb1571',
+        'system.os.version',
+        '22.04'
+    ) ON CONFLICT (image_id, key) DO NOTHING;
+
+    INSERT INTO image_labels (image_id, key, value) VALUES
+    (
+        '8e23ff34-0700-4768-8e47-42ac44bb1571',
+        'system.accelerator_type.GPU',
+        'true'
+    ) ON CONFLICT (image_id, key) DO NOTHING;
+
+    INSERT INTO image_labels (image_id, key, value) VALUES
+    (
+        '8e23ff34-0700-4768-8e47-42ac44bb1571',
+        'system.accelerator_manufacturer',
+        'Nvidia'
+    ) ON CONFLICT (image_id, key) DO NOTHING;
+
+    INSERT INTO image_labels (image_id, key, value) VALUES
+    (
+        '8e23ff34-0700-4768-8e47-42ac44bb1571',
+        'system.accelerator',
+        'NV-H100'
+    ) ON CONFLICT (image_id, key) DO NOTHING;
+
+    -- aipilot-runtime-vllm-cpu-rt25.2-py3.12:2.0.0-amd64
     INSERT INTO images (
         id, name, tag, description, type, size,
         used_for, source_type, status, creator_id,
@@ -51,39 +113,39 @@ BEGIN
         fqin, created_at, updated_at
     ) VALUES
     (
-        '4c4e1aa3-28cf-4a72-9282-0286016e4930',
-        'aipilot-runtime-vllm-cpu-rt25.1-py3.12',
-        '1.6.0-amd64',
-        'AI推理运行时25.1, 提供Python 3.12环境上的推理框架',
-        1,
-        4035172496,
-        B'0000000000000010',
-        1,
-        1,
-        1,
-        platform_owner_id,
-        4,
-        'aipilot-runtime-vllm-cpu-rt25.1-py3.12:1.6.0-amd64',
-        CURRENT_TIMESTAMP,
-        CURRENT_TIMESTAMP
+        '4c4e1aa3-28cf-4a72-9282-0286016e4930',  -- id
+        'aipilot-runtime-vllm-cpu-rt25.2-py3.12',  -- name
+        '2.0.0-amd64', -- tag
+        'AI推理运行时25.2, 提供Python 3.12环境上的推理框架',  -- description
+        1,  -- type, stock
+        1256277934,  --size, 1.17GiB
+        B'0000000000000010',  -- used_for, inference
+        5,  -- source_type, stock 内置镜像
+        1,  -- status, active
+        1,  -- creator_id, admin
+        platform_owner_id,  -- owner_id, 平台所有者
+        4,  -- owner_type, platform
+        'aipilot-runtime-vllm-cpu-rt25.2-py3.12:2.0.0-amd64',
+        CURRENT_TIMESTAMP, -- created_at
+        CURRENT_TIMESTAMP  -- updated_at
     ) ON CONFLICT (id) DO NOTHING;
 
     INSERT INTO image_labels (image_id, key, value) VALUES
     (
         '4c4e1aa3-28cf-4a72-9282-0286016e4930',
         'system.framework.PyTorch',
-        '2.5.1'
+        '2.6.0+cpu'
     ) ON CONFLICT (image_id, key) DO NOTHING;
 
     INSERT INTO image_labels (image_id, key, value) VALUES
     (
         '4c4e1aa3-28cf-4a72-9282-0286016e4930',
-        'system.framework.TensorFlow',
-        '2.17.0'
+        'system.language.Python',
+        '3.12.10'
     ) ON CONFLICT (image_id, key) DO NOTHING;
 
 
-    -- aipilot-runtime-vllm-rt25.1-py3.12:1.6.0-amd64
+    -- aipilot-runtime-vllm-rt25.2-py3.12:2.0.0-amd64
     INSERT INTO images (
         id, name, tag, description, type, size,
         used_for, source_type, status, creator_id,
@@ -91,35 +153,98 @@ BEGIN
         fqin, created_at, updated_at
     ) VALUES
     (
-        'd99ab207-0723-4c4c-98d2-ea3fbe86155e',
-        'aipilot-runtime-vllm-rt25.1-py3.12',
-        '1.6.0-amd64',
-        'AI推理运行时25.1, 提供Python 3.12和CUDA12.4环境上的推理框架',
-        1,
-        17297640789,
-        B'0000000000000010',
-        1,
-        1,
-        1,
+        'd99ab207-0723-4c4c-98d2-ea3fbe86155e', -- id
+        'aipilot-runtime-vllm-rt25.2-py3.12', -- name
+        '2.0.0-amd64', -- tag
+        'AI推理运行时25.2, 提供Python 3.12和CUDA12.4环境上的推理框架', -- description
+        1, -- type, stock
+        14667313316, -- size, 13.66GiB
+        B'0000000000000010', -- used_for, inference
+        5, -- source_type, stock 内置镜像
+        1, -- status, active
+        1, -- creator_id, admin
         platform_owner_id,
-        4,
-        'aipilot-runtime-vllm-rt25.1-py3.12:1.6.0-amd64',
-        CURRENT_TIMESTAMP,
-        CURRENT_TIMESTAMP
+        4, -- owner_type, platform
+        'aipilot-runtime-vllm-rt25.2-py3.12:2.0.0-amd64',
+        CURRENT_TIMESTAMP, -- created_at
+        CURRENT_TIMESTAMP  -- updated_at
     ) ON CONFLICT (id) DO NOTHING;
 
     INSERT INTO image_labels (image_id, key, value) VALUES
     (
         'd99ab207-0723-4c4c-98d2-ea3fbe86155e',
         'system.framework.PyTorch',
-        '2.5.1'
+        '2.7.1'
     ) ON CONFLICT (image_id, key) DO NOTHING;
 
     INSERT INTO image_labels (image_id, key, value) VALUES
     (
         'd99ab207-0723-4c4c-98d2-ea3fbe86155e',
-        'system.framework.TensorFlow',
-        '2.17.0'
+        'system.framework.VLLM',
+        '0.10.0'
+    ) ON CONFLICT (image_id, key) DO NOTHING;
+
+    INSERT INTO image_labels (image_id, key, value) VALUES
+    (
+        'd99ab207-0723-4c4c-98d2-ea3fbe86155e',
+        'system.framework.NIXL',
+        '0.7.0'
+    ) ON CONFLICT (image_id, key) DO NOTHING;
+
+    INSERT INTO image_labels (image_id, key, value) VALUES
+    (
+        'd99ab207-0723-4c4c-98d2-ea3fbe86155e',
+        'system.language.Python',
+        '3.12.11'
+    ) ON CONFLICT (image_id, key) DO NOTHING;
+
+    INSERT INTO image_labels (image_id, key, value) VALUES
+    (
+        'd99ab207-0723-4c4c-98d2-ea3fbe86155e',
+        'system.language.LMCACHE',
+        '0.3.2'
+    ) ON CONFLICT (image_id, key) DO NOTHING;
+
+    INSERT INTO image_labels (image_id, key, value) VALUES
+    (
+        'd99ab207-0723-4c4c-98d2-ea3fbe86155e',
+        'system.cuda',
+        '12.8'
+    ) ON CONFLICT (image_id, key) DO NOTHING;
+
+    INSERT INTO image_labels (image_id, key, value) VALUES
+    (
+        'd99ab207-0723-4c4c-98d2-ea3fbe86155e',
+        'system.os.name',
+        'ubuntu'
+    ) ON CONFLICT (image_id, key) DO NOTHING;
+
+    INSERT INTO image_labels (image_id, key, value) VALUES
+    (
+        'd99ab207-0723-4c4c-98d2-ea3fbe86155e',
+        'system.os.version',
+        '22.04'
+    ) ON CONFLICT (image_id, key) DO NOTHING;
+
+    INSERT INTO image_labels (image_id, key, value) VALUES
+    (
+        'd99ab207-0723-4c4c-98d2-ea3fbe86155e',
+        'system.accelerator_type.GPU',
+        'true'
+    ) ON CONFLICT (image_id, key) DO NOTHING;
+
+    INSERT INTO image_labels (image_id, key, value) VALUES
+    (
+        'd99ab207-0723-4c4c-98d2-ea3fbe86155e',
+        'system.accelerator_manufacturer',
+        'Nvidia'
+    ) ON CONFLICT (image_id, key) DO NOTHING;
+
+    INSERT INTO image_labels (image_id, key, value) VALUES
+    (
+        'd99ab207-0723-4c4c-98d2-ea3fbe86155e',
+        'system.accelerator',
+        'NV-H100'
     ) ON CONFLICT (image_id, key) DO NOTHING;
 
 
@@ -131,35 +256,63 @@ BEGIN
         fqin, created_at, updated_at
     ) VALUES
     (
-        'dace89a3-ed40-43f9-96b7-ee07e96119cf',
-        'mr-bi150-4.2.0-x86-ubuntu20.04-py3.10-poc-llm-finetune',
-        'v1.3',
-        'AI推理运行时25.1, 提供Python 3.10和天数智芯SDK4.2.0环境上的训练框架',
-        1,
-        26243053026,
-        B'0000000000000100',
-        1,
-        1,
-        1,
-        platform_owner_id,
-        4,
-        'mr-bi150-4.2.0-x86-ubuntu20.04-py3.10-poc-llm-finetune:v1.3',
-        CURRENT_TIMESTAMP,
-        CURRENT_TIMESTAMP
+        'dace89a3-ed40-43f9-96b7-ee07e96119cf',  -- id
+        'mr-bi150-4.2.0-x86-ubuntu20.04-py3.10-poc-llm-finetune',  -- name
+        'v1.3',  -- tag
+        'AI推理运行时25.1, 提供Python 3.10和天数智芯SDK4.2.0环境上的训练框架',  -- description
+        1,  -- type, stock
+        11113227878,  -- size, 10.35GiB
+        B'0000000000000100',  -- used_for, training
+        5,  -- source_type， stock 内置镜像
+        1,  -- status, active
+        1,  -- creator_id, admin
+        platform_owner_id,  -- owner_id, 平台所有者
+        4,  -- owner_type, platform
+        'mr-bi150-4.2.0-x86-ubuntu20.04-py3.10-poc-llm-finetune:v1.3',  -- fqin
+        CURRENT_TIMESTAMP,  -- created_at
+        CURRENT_TIMESTAMP   -- updated_at
     ) ON CONFLICT (id) DO NOTHING;
 
     INSERT INTO image_labels (image_id, key, value) VALUES
     (
         'dace89a3-ed40-43f9-96b7-ee07e96119cf',
         'system.framework.PyTorch',
-        '2.5.1'
+        '2.4.1'
     ) ON CONFLICT (image_id, key) DO NOTHING;
 
     INSERT INTO image_labels (image_id, key, value) VALUES
     (
         'dace89a3-ed40-43f9-96b7-ee07e96119cf',
         'system.framework.TensorFlow',
-        '2.17.0'
+        '2.12.0'
+    ) ON CONFLICT (image_id, key) DO NOTHING;
+
+    INSERT INTO image_labels (image_id, key, value) VALUES
+    (
+        'dace89a3-ed40-43f9-96b7-ee07e96119cf',
+        'system.language.Python',
+        '3.10.12'
+    ) ON CONFLICT (image_id, key) DO NOTHING;
+
+    INSERT INTO image_labels (image_id, key, value) VALUES
+    (
+        'dace89a3-ed40-43f9-96b7-ee07e96119cf',
+        'system.accelerator_type.GPU',
+        'true'
+    ) ON CONFLICT (image_id, key) DO NOTHING;
+
+    INSERT INTO image_labels (image_id, key, value) VALUES
+    (
+        'dace89a3-ed40-43f9-96b7-ee07e96119cf',
+        'system.accelerator_manufacturer',
+        'Iluvatar'
+    ) ON CONFLICT (image_id, key) DO NOTHING;
+
+    INSERT INTO image_labels (image_id, key, value) VALUES
+    (
+        'dace89a3-ed40-43f9-96b7-ee07e96119cf',
+        'system.accelerator',
+        'BI-V150'
     ) ON CONFLICT (image_id, key) DO NOTHING;
 
 
@@ -176,7 +329,7 @@ BEGIN
         'v1.0',
         'AI推理运行时25.1, 提供Python 3.10和天数智芯SDK4.2.0环境上的推理框架',
         1,
-        35501923163,
+        13368085709,  -- size, 12.45GiB
         B'0000000000000010',
         1,
         1,
@@ -192,14 +345,42 @@ BEGIN
     (
         'e94a6a91-8575-4098-8dd7-ef8e5acb0fb4',
         'system.framework.PyTorch',
-        '2.5.1'
+        '2.4.1'
     ) ON CONFLICT (image_id, key) DO NOTHING;
 
     INSERT INTO image_labels (image_id, key, value) VALUES
     (
         'e94a6a91-8575-4098-8dd7-ef8e5acb0fb4',
-        'system.framework.TensorFlow',
-        '2.17.0'
+        'system.framework.VLLM',
+        '0.7.3'
+    ) ON CONFLICT (image_id, key) DO NOTHING;
+
+    INSERT INTO image_labels (image_id, key, value) VALUES
+    (
+        'e94a6a91-8575-4098-8dd7-ef8e5acb0fb4',
+        'system.language.Python',
+        '3.10.12'
+    ) ON CONFLICT (image_id, key) DO NOTHING;
+
+    INSERT INTO image_labels (image_id, key, value) VALUES
+    (
+        'e94a6a91-8575-4098-8dd7-ef8e5acb0fb4',
+        'system.accelerator_type.GPU',
+        'true'
+    ) ON CONFLICT (image_id, key) DO NOTHING;
+
+    INSERT INTO image_labels (image_id, key, value) VALUES
+    (
+        'e94a6a91-8575-4098-8dd7-ef8e5acb0fb4',
+        'system.accelerator_manufacturer',
+        'Iluvatar'
+    ) ON CONFLICT (image_id, key) DO NOTHING;
+
+    INSERT INTO image_labels (image_id, key, value) VALUES
+    (
+        'e94a6a91-8575-4098-8dd7-ef8e5acb0fb4',
+        'system.accelerator',
+        'BI-V150'
     ) ON CONFLICT (image_id, key) DO NOTHING;
 
 END;

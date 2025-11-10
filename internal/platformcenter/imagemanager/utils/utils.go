@@ -291,6 +291,8 @@ func ToProtoSourceType(st models.SourceType) string {
 		return "save"
 	case models.Copy:
 		return "copy"
+	case models.StockSource:
+		return "stock"
 	default:
 		return ""
 	}
@@ -317,6 +319,8 @@ func ToModelSourceType(st string) models.SourceType {
 		return models.Save
 	case "copy":
 		return models.Copy
+	case "stock":
+		return models.StockSource
 	default:
 		return models.Import
 	}
