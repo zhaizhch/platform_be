@@ -1378,20 +1378,24 @@ func (s *servingTaskMgr) ExecuteTaskStateChange(
 		"currentState", currentState,
 	)
 
-	// 特殊处理DELETE事件：不需要查询JM，直接设置状态
-	if event.GetJobState() == commonpb.JobState_DELETED {
-		zap.S().Infow("Handling DELETE event, skipping JM query",
+	// 特殊处理DELETE、STOPPING、STOPPED事件：这些事件来得很快，不需要查询JM，直接设置状态
+	jobState := event.GetJobState()
+	if jobState == commonpb.JobState_DELETED ||
+		jobState == commonpb.JobState_STOPPING ||
+		jobState == commonpb.JobState_STOPPED {
+		zap.S().Infow("Handling termination kind of event, skipping JM query",
 			"jobId", event.JobId,
 			"workloadId", event.WorkloadId,
+			"jobState", jobState.String(),
 		)
 
-		// 对于DELETE事件，直接使用状态推断函数，不传入JobStatus
-		newState, err := fsm.InferNewStateFromJobStatus(currentState, event.GetJobState(), nil)
+		// 对于这些事件，直接使用状态推断函数，不传入JobStatus
+		newState, err := fsm.InferNewStateFromJobStatus(currentState, jobState, nil)
 		if err != nil {
 			return "", nil, api.NewErrInternal(err)
 		}
 
-		// 返回一个空的JobStatus，因为DELETE事件不需要JobStatus信息
+		// 返回一个空的JobStatus，因为这些事件不需要JobStatus信息
 		return newState, nil, nil
 	}
 
