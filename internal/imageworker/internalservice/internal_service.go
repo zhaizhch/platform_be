@@ -541,11 +541,17 @@ func (s *InternalService) markOperationFailed(op *models.ImageOperation, reason 
 		reason = fmt.Errorf("unknown failover error")
 	}
 	zap.S().Errorw(
-		"failover: marking operation failed",
+		"marking operation failed",
 		"operation_id", op.ID.String(),
 		"operation_type", op.OperationType,
 		"reason", reason.Error(),
 	)
+	if op.TargetType == models.ImageTarget {
+		if err := s.imageRepo.SetStatus(op.TargetID, models.Failed); err != nil {
+			zap.S().
+				Errorf("failover: failed to set image %s status to failed: %v", op.TargetID.String(), err)
+		}
+	}
 	now := time.Now()
 	op.Status = models.FailedOp
 	op.Message = reason.Error()
@@ -553,12 +559,6 @@ func (s *InternalService) markOperationFailed(op *models.ImageOperation, reason 
 	op.UpdatedAt = &now
 	if err := s.opRepo.Update(op); err != nil {
 		zap.S().Errorf("failover: failed to update operation %s to failed: %v", op.ID.String(), err)
-	}
-	if op.TargetType == models.ImageTarget {
-		if err := s.imageRepo.SetStatus(op.TargetID, models.Failed); err != nil {
-			zap.S().
-				Errorf("failover: failed to set image %s status to failed: %v", op.TargetID.String(), err)
-		}
 	}
 }
 
@@ -650,7 +650,7 @@ func (s *InternalService) handleShare(
 	// 物理复制镜像
 	if err := registry.CopyImage(sharePayload.OriginFQIN, sharePayload.NewFQIN); err != nil {
 		logger.Errorf("failed to copy image for share: %v", err)
-		_ = s.imageRepo.SetStatus(types.MustParseUUID(sharePayload.NewImageID), models.Failed)
+		s.markOperationFailed(operation, err)
 		return fmt.Errorf("failed to copy image for share: %w", err)
 	}
 	// 更新新镜像状态为Active
@@ -716,9 +716,7 @@ func (s *InternalService) handleImport(
 	}
 
 	if err := s.copyImage(registry, &importPayload, operation, logger); err != nil {
-		// 更新镜像状态为失败
-		//nolint:errcheck // 忽略更新错误，记录主要错误
-		s.imageRepo.SetStatus(types.MustParseUUID(importPayload.ImageID), models.Failed)
+		s.markOperationFailed(operation, err)
 		return err
 	}
 
@@ -1051,27 +1049,13 @@ func (s *InternalService) handleDelete(
 	// 创建 registry 客户端
 	registry, err := clients.NewRegistry()
 	if err != nil {
-		operation.Status = models.FailedOp
-		operation.Message = err.Error()
-		operation.CompletedAt = &time.Time{}
-		*operation.CompletedAt = time.Now()
-		if err := s.opRepo.Update(operation); err != nil {
-			logger.Errorf("failed to update operation: %v", err)
-		}
-		logger.Errorf("failed to create registry client: %v", err)
+		s.markOperationFailed(operation, err)
 		return err
 	}
 
 	// 删除镜像
 	if err := registry.DeleteImage(deletePayload.InternalFQIN); err != nil {
-		operation.Status = models.FailedOp
-		operation.Message = err.Error()
-		operation.CompletedAt = &time.Time{}
-		*operation.CompletedAt = time.Now()
-		if err := s.opRepo.Update(operation); err != nil {
-			logger.Errorf("failed to update operation: %v", err)
-		}
-		logger.Errorf("failed to delete image: %v", err)
+		s.markOperationFailed(operation, err)
 		return err
 	}
 	logger.Infof("image deleted successfully: %s", deletePayload.InternalFQIN)

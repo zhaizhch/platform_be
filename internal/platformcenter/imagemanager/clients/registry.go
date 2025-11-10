@@ -3,6 +3,7 @@ package clients
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -193,7 +194,14 @@ func (r *Registry) DeleteImage(internalFQIN string) error {
 	)
 	req.Header.Set("Accept", "application/vnd.docker.distribution.manifest.v2+json")
 
-	resp, err := http.DefaultClient.Do(req)
+	// 删除时Worker只与内部 Registry 通信，使用跳过 TLS 验证避免自签名证书的验证问题
+	insecureClient := &http.Client{
+		Transport: &http.Transport{
+			TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, //nolint:gosec // 跳过 TLS 验证以适配自签名证书
+		},
+	}
+
+	resp, err := insecureClient.Do(req)
 	if err != nil {
 		return fmt.Errorf("failed to get manifest: %w", err)
 	}
@@ -220,7 +228,7 @@ func (r *Registry) DeleteImage(internalFQIN string) error {
 		r.internalContext.DockerAuthConfig.Password,
 	)
 
-	delResp, err := http.DefaultClient.Do(delReq)
+	delResp, err := insecureClient.Do(delReq)
 	if err != nil {
 		return fmt.Errorf("failed to delete manifest: %w", err)
 	}
