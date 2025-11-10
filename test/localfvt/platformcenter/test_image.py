@@ -747,8 +747,8 @@ class TestImageService:
                 ]
             )
             quota_resp = qm_client.ListUserStorageQuota(quota_req)
-            if user_id in quota_resp.storage_quota_map:
-                user_quota = quota_resp.storage_quota_map[user_id]
+            if user_id in quota_resp.storage_quota_map[PROJECT_ID].user_storage_quota_map:
+                user_quota = quota_resp.storage_quota_map[PROJECT_ID].user_storage_quota_map[user_id]
                 orig_asset_quota_gib = int(user_quota.asset_storage_quota_gib)
                 orig_dev_quota_gib = int(user_quota.development_storage_quota_gib)
 

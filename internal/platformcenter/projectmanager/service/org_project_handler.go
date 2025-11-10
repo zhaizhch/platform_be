@@ -421,7 +421,7 @@ func (s *PlatformPMService) getAndFillUsersQuota(
 		// fill users' quota into reply
 		for _, memberInfo := range membersInfo {
 			userID := memberInfo.UserInfo.UserId
-			userQuotaInfo := quotaMap.StorageQuotaMap[userID]
+			userQuotaInfo := quotaMap.StorageQuotaMap[projectID].UserStorageQuotaMap[userID]
 			if userQuotaInfo != nil {
 				memberInfo.AssetQuota = userQuotaInfo.AssetStorageQuotaGib
 				memberInfo.DevelopmentQuota = userQuotaInfo.DevelopmentStorageQuotaGib

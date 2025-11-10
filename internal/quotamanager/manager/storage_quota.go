@@ -496,16 +496,22 @@ func (m *InternalQuotaManager) ListStorageQuotas(ctx context.Context,
 	req *pb.ListStorageQuotaRequest,
 ) (*pb.ListStorageQuotaResponse, error) {
 	logger := trace.GetLogger(ctx)
-	reply := make(map[int64]*pb.UserStorageQuota)
-	for _, userID := range req.UserStorageInfoList {
-		userNodeID := node.GetUserStorageID(types.MustParseUUID(userID.ProjectId), userID.UserId)
+	reply := make(map[string]*pb.UserStorageQuotaMap)
+	for _, userInfo := range req.UserStorageInfoList {
+		userNodeID := node.GetUserStorageID(types.MustParseUUID(userInfo.ProjectId), userInfo.UserId)
 		userCapabilityStorageNode := m.storageQuotaCache.GetCapabilityRootNode().FindNodeByID(userNodeID)
 		// 如果某个user的存储配额没找到，则直接跳过
 		if userCapabilityStorageNode == nil {
 			logger.Error("user storage quota node not found", zap.String("userNodeID", userNodeID))
 			continue
 		}
-		reply[userID.UserId] = &pb.UserStorageQuota{
+		if _, ok := reply[userInfo.ProjectId]; !ok {
+			reply[userInfo.ProjectId] = &pb.UserStorageQuotaMap{
+				UserStorageQuotaMap: make(map[int64]*pb.UserStorageQuota),
+			}
+		}
+
+		reply[userInfo.ProjectId].UserStorageQuotaMap[userInfo.UserId] = &pb.UserStorageQuota{
 			DevelopmentStorageQuotaGib: userCapabilityStorageNode.GetQuota().DevelopmentStorageQuotaGiB,
 			AssetStorageQuotaGib:       userCapabilityStorageNode.GetQuota().AssetStorageQuotaGiB,
 		}
