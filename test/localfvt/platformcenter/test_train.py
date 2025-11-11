@@ -156,7 +156,6 @@ class TestTrainManager:
         basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
         headers = header.get_request_header(project=self.project_id, organization=self.organization)
         headers.update(basic_auth_header)
-        headers["User-ID"] = str(self.user_id)
 
         # 正常创建微调任务
         create_request = {
@@ -366,6 +365,7 @@ class TestTrainManager:
         db = ctx.pgsql_database("PlatformPgsqlDB")
         train_id1 = str(uuid.uuid4())
         train_id2 = str(uuid.uuid4())
+        train_id3 = str(uuid.uuid4())
         
         # 插入完整的测试训练任务数据
         current_time = datetime.now(timezone.utc)
@@ -431,15 +431,77 @@ class TestTrainManager:
                 current_time, current_time
             ), False)
 
+        db.execute(
+            """
+            INSERT INTO train_detail (
+                train_id, name, description, begin_time, end_time,
+                user_id, project_id, organization_id, job_type,
+                train_framework, fine_tune_type, fine_tune_parameter_strategy,
+                model, train_datasets, hyper_parameters, train_code,
+                runtime_config, scheduling_config, train_results,
+                train_status, retry_context, token, version,
+                retry_count, train_msg, created_at, updated_at
+            ) VALUES (
+                '{}', 'test_task_2', 'Test task 2 description',
+                '{}', '{}', {}, '{}', '{}', 'finetunes',
+                'pytorch', 'sft', 'lora',
+                '{{"id": "model2", "name": "test_model2", "rev": "v1"}}',
+                '{{"datasets": [{{"id": "dataset2", "name": "test_dataset2", "rev": "v1"}}], "val_size": 20}}',
+                '{{"epochs": 5, "learning_rate": 0.002}}',
+                '{{"code_address": "/path/to/code2", "launch_cmd": "python train2.py"}}',
+                '{{"resource_groups": {{"Worker": {{"computing_resource_spec": {{"cpu_cores": 4, "host_mem_mib": 8192}}, "replica": 1}}}}, "queue_id": "{}", "priority": "{}", "strategy": "single"}}',
+                '{{"location": "/path/to/results2"}}',
+                '{{"location": "/path/to/results2"}}',
+                2, 'retry_context_info2', 'auth_token2', 1, 0,
+                'Training in progress 2', '{}', '{}'
+            )
+            """.format(
+                train_id3, current_time, current_time,
+                5, self.project_id, self.organization,
+                self.queue_id, "low",
+                current_time, current_time
+            ), False)
+
+        db.execute(
+            """
+            INSERT INTO train_detail (
+                train_id, name, description, begin_time, end_time,
+                user_id, project_id, organization_id, job_type,
+                train_framework, fine_tune_type, fine_tune_parameter_strategy,
+                model, train_datasets, hyper_parameters, train_code,
+                runtime_config, scheduling_config, train_results,
+                train_status, retry_context, token, version,
+                retry_count, train_msg, created_at, updated_at
+            ) VALUES (
+                '{}', 'test_task_2', 'Test task 2 description',
+                '{}', '{}', {}, '{}', '{}', 'finetunes',
+                'pytorch', 'sft', 'lora',
+                '{{"id": "model2", "name": "test_model2", "rev": "v1"}}',
+                '{{"datasets": [{{"id": "dataset2", "name": "test_dataset2", "rev": "v1"}}], "val_size": 20}}',
+                '{{"epochs": 5, "learning_rate": 0.002}}',
+                '{{"code_address": "/path/to/code2", "launch_cmd": "python train2.py"}}',
+                '{{"resource_groups": {{"Worker": {{"computing_resource_spec": {{"cpu_cores": 4, "host_mem_mib": 8192}}, "replica": 1}}}}, "queue_id": "{}", "priority": "{}", "strategy": "single"}}',
+                '{{"location": "/path/to/results2"}}',
+                '{{"location": "/path/to/results2"}}',
+                2, 'retry_context_info2', 'auth_token2', 1, 0,
+                'Training in progress 2', '{}', '{}'
+            )
+            """.format(
+                train_id3, current_time, current_time,
+                5, "a1b2c3d4-e5f6-4789-b0c1-d2e3f4a5b6c7", self.organization,
+                self.queue_id, "low",
+                current_time, current_time
+            ), False)
+
+        # 共计插入4条记录：3条在管理范围，其中2条由user7，一条是user3；最后1条不在管理范围
         client = traincenter.client(endpoint="restful")
 
         # 准备请求头
         basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
         headers = header.get_request_header(project=self.project_id, organization=self.organization,in_management_mode=True)
         headers.update(basic_auth_header)
-        headers["User-ID"] = str(self.user_id)
 
-        # 获取微调任务列表 - 使用最简单的请求，不传递任何参数
+        # 获取微调任务列表 - 使用最简单的请求，不传递任何参数 管理员模式 3个
         status, result, res_body = client.get("/api/v2/finetunes?paging.page=1&paging.page_size=10",
                                          headers=headers)
         print("获取微调任务列表结果: status={}, result={}, response={}".format(status, result, res_body))
@@ -454,7 +516,21 @@ class TestTrainManager:
         print("查询多个priority结果: status={}, result={}, response={}".format(status, result, res_body))
         assert status == 200
         # 应该返回至少2个任务（我们在测试数据中插入了high和low优先级的任务）
-        assert len(res_body.list) >= 2
+        assert len(res_body.list) == 3
+
+        # 不设置projectID 模拟工作台入口 非管理员模式 即2个
+        headers = header.get_request_header(project="", organization=self.organization)
+        headers.update(basic_auth_header)
+
+        # 获取微调任务列表 - 使用最简单的请求，不传递任何参数
+        status, result, res_body = client.get("/api/v2/finetunes?paging.page=1&paging.page_size=10",
+                                         headers=headers)
+        print("获取微调任务列表结果: status={}, result={}, response={}".format(status, result, res_body))
+        # 如果状态码不是200，打印更多错误信息
+        if status != 200:
+            print("错误详情: status={}, response body={}".format(status, res_body))
+        assert status == 200
+        assert len(res_body.list) == 2
         
         # 测试异常情况1: 错误的排序字段名称
         status, _, res_body = client.get("/api/v2/finetunes?paging.page=1&paging.page_size=10&paging.sort=invalid_field",
@@ -755,7 +831,6 @@ class TestTrainManager:
         basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
         headers = header.get_request_header(project=self.project_id, organization=self.organization)
         headers.update(basic_auth_header)
-        headers["User-ID"] = str(self.user_id)
 
         # 正常取消特定微调任务
         url = "/api/v2/finetunes/{}/cancel".format(train_id)
