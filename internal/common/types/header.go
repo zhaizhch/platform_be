@@ -153,7 +153,7 @@ func ExtractScopeTypeFromHeader(
 // GetTraceInfo get Trace info by pbcommon.Header and return
 func GetTraceInfo(in *common.Header) (traceID string, debug bool) {
 	debug = false
-	if in.Trace != nil {
+	if in != nil && in.Trace != nil {
 		if in.GetTrace().GetId() != "" {
 			traceID = in.GetTrace().GetId()
 		}

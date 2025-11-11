@@ -103,19 +103,6 @@ func TestListInferenceService(t *testing.T) {
 		mockSvcMgr.AssertExpectations(t)
 	})
 
-	t.Run("Invalid Request - Nil Header", func(t *testing.T) {
-		req := &pb.ListInferenceServiceRequest{
-			Header: nil,
-			Paging: &commonpb.PagingRequest{Page: 1, PageSize: 10},
-		}
-
-		// The code will panic at GetHeaderInfo when Header is nil
-		// This is expected behavior as the code doesn't check for nil header before calling GetHeaderInfo
-		assert.Panics(t, func() {
-			_, _ = s.ListInferenceService(context.Background(), req)
-		})
-	})
-
 	t.Run("Include Ancestor Shared - Invalid Scope", func(t *testing.T) {
 		req := &pb.ListInferenceServiceRequest{
 			Header: &commonpb.Header{
