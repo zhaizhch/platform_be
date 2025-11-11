@@ -57,7 +57,11 @@ type (
 			oldDbObjs, newDbObjs types.WrappedK8sObjects,
 		) (err error)
 		// DeleteJobResources 删除任务所有资源 // todo: jxw: 改成并发
-		DeleteJobResources(ctx context.Context, dbObjs types.WrappedK8sObjects, graceful bool) (err error)
+		DeleteJobResources(
+			ctx context.Context,
+			dbObjs types.WrappedK8sObjects,
+			graceful bool,
+		) (affectedResources int, err error)
 
 		// ListPods 列出任务关联的所有Pod
 		ListPods(jobID types.UUID) (pods []*core.Pod, err error)
@@ -212,13 +216,15 @@ func (r *repo) DeleteJobResources(
 	ctx context.Context,
 	dbObjs types.WrappedK8sObjects,
 	graceful bool,
-) (err error) {
+) (affectedResources int, err error) {
 	for _, obj := range dbObjs {
-		if err := r.deleteIfFound(ctx, &obj, graceful); err != nil {
-			return err
+		curAffectedResources, err := r.deleteIfFound(ctx, &obj, graceful)
+		if err != nil {
+			return affectedResources, err
 		}
+		affectedResources += curAffectedResources
 	}
-	return nil
+	return affectedResources, nil
 }
 
 // UpdateJobResources implements ResourceRepoInterface.
@@ -239,7 +245,7 @@ func (r *repo) UpdateJobResources(
 	// delete removed resources
 	for _, obj := range oldDbObjs {
 		if _, ok := newMap[obj.FullName()]; !ok {
-			if err := r.deleteIfFound(ctx, &obj, false); err != nil {
+			if _, err := r.deleteIfFound(ctx, &obj, false); err != nil {
 				return err
 			}
 		}
@@ -276,19 +282,23 @@ func (r *repo) createIfNotFound(ctx context.Context, job *domain.Job, dbObj *typ
 }
 
 // 删除资源，幂等
-func (r *repo) deleteIfFound(ctx context.Context, dbObj *types.WrappedK8sObject, graceful bool) (err error) {
+func (r *repo) deleteIfFound(
+	ctx context.Context,
+	dbObj *types.WrappedK8sObject,
+	graceful bool,
+) (affectedResources int, err error) {
 	_, err = r.Get(dbObj)
 	if err == nil {
 		options := k8smeta.DeleteOptions{}
 		if graceful {
 			options.GracePeriodSeconds = &gracePeriodSeconds
 		}
-		return r.repos[dbObj.Type].Delete(ctx, dbObj.K8sObject, &options)
+		return 1, r.repos[dbObj.Type].Delete(ctx, dbObj.K8sObject, &options)
 	}
 	if errors.IsNotFound(err) {
-		return nil
+		return 0, nil
 	}
-	return err
+	return 0, err
 }
 
 // Get implements ResourceRepoInterface.

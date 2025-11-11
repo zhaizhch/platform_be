@@ -186,8 +186,10 @@ func (s *stopOpHandler) doExecution(op *domain.JobOperation) error {
 		return ErrOperationObsolete
 	}
 
-	if err := resource.Repo.DeleteJobResources(context.Background(), job.Spec.K8sObjects, false); err != nil {
+	if affectedResources, err := resource.Repo.DeleteJobResources(context.Background(), job.Spec.K8sObjects, false); err != nil {
 		return err
+	} else if affectedResources == 0 {
+		op.Status.ResourceDeleted = true
 	}
 
 	now := time.Now()
