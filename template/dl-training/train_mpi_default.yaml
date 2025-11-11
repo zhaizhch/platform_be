@@ -16,6 +16,7 @@ spec:
   mpiReplicaSpecs:
     Launcher:
       replicas: 1
+      restartPolicy: Never
       template:
         metadata:
           labels:
@@ -61,6 +62,7 @@ spec:
                   mountPath: /aipilot-tools/
     Worker:
       replicas: 1
+      restartPolicy: Never
       template:
         metadata:
           labels:
