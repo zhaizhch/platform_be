@@ -34,7 +34,7 @@ func (r *rayClusterFleetResolver) Resolve(resource k8smeta.Object) domain.JobSta
 		}
 	}
 	return domain.JobStatus{
-		State:         domain.JobStateRunning,
+		State:         domain.JobStateUnknown,
 		ReadyReplicas: obj.Status.ReadyReplicas,
 	}
 }
