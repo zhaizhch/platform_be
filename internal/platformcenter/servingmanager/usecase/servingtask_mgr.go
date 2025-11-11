@@ -533,6 +533,11 @@ func (s *servingTaskMgr) GetServingTaskPO(
 		return nil, api.NewErrNotFound("serving task", id.String())
 	}
 	logger.Debugf("serving task from DB: %s", po)
+	// 需要检查项目是否匹配
+	if po.ProjectID.String() != header.GetContext().ProjectId {
+		return nil, api.NewErrValidation("project_id", "project_id mismatch")
+	}
+
 	// 如果非管理员，需要检查属主
 	mgmtMode := header.GetContext().InManagementMode
 	if !mgmtMode && po.CreatorID != header.GetUser().Id {
@@ -541,6 +546,7 @@ func (s *servingTaskMgr) GetServingTaskPO(
 
 		return nil, api.ErrPermissionDenied
 	}
+
 	if po.Resources != nil && po.Resources.QueueName != "" {
 		po.QueueName = po.Resources.QueueName
 	}

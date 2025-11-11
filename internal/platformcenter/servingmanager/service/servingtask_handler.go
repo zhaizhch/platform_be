@@ -187,6 +187,8 @@ func (s *Service) handleGetTaskError(err error) error {
 	switch {
 	case stderrors.Is(err, api.ErrNotFound):
 		_errorcode = codes.ServingTaskNotFound
+	case stderrors.Is(err, api.ErrValidation):
+		_errorcode = codes.InvalidArguments
 	case stderrors.Is(err, api.ErrPermissionDenied):
 		_errorcode = codes.PermissionDenied
 	}
