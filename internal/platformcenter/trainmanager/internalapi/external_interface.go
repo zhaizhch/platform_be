@@ -266,6 +266,15 @@ func CheckModelStatus(
 		)
 	}
 	zap.S().Infof("CheckModelStatus model revision: %v", revisionResp.GetRevisionInfos())
+	// 处理“/”
+	for _, model := range revisionResp.GetRevisionInfos() {
+		sourceName := model.GetSourceName()
+		if strings.Contains(sourceName, "/") {
+			parts := strings.Split(sourceName, "/")
+			sourceName = parts[len(parts)-1]
+			model.SourceName = sourceName
+		}
+	}
 
 	return revisionResp, nil
 }
