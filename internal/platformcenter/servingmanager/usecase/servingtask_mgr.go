@@ -1261,7 +1261,13 @@ func (s *servingTaskMgr) PublishServingTask(
 	logger := trace.GetLogger(ctx)
 	logger.Infof("publish serving task: %v with params: %+v", id, param)
 
-	// 1. 先获取任务信息
+	// 1. 从 context 中获取 header
+	header, _ := types.HeaderFromContext(ctx)
+	if header == nil || header.GetContext() == nil || header.GetUser() == nil {
+		return nil, api.NewErrInternalWithMessage("header not found in context or invalid")
+	}
+
+	// 2. 先获取任务信息
 	task, err := s.taskRepo.GetWithInstance(ctx, s.db, id)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -1271,7 +1277,24 @@ func (s *servingTaskMgr) PublishServingTask(
 		return nil, api.NewErrInternal(err)
 	}
 
-	// 2 检查任务状态是否可发布
+	// 3. 检查项目ID是否匹配
+	if task.ProjectID.String() != header.GetContext().ProjectId {
+		return nil, api.NewErrValidation("project_id", "project_id mismatch")
+	}
+
+	// 4. 检查权限：如果非管理员，需要检查属主
+	mgmtMode := header.GetContext().InManagementMode
+	if !mgmtMode && task.CreatorID != header.GetUser().Id {
+		logger.Errorf(
+			"you are not allowed to publish serving task owned by others, management mode: %v, task creator: %d, current user: %d",
+			mgmtMode,
+			task.CreatorID,
+			header.GetUser().Id,
+		)
+		return nil, api.ErrPermissionDenied
+	}
+
+	// 5. 检查任务状态是否可发布
 	taskState := api.ServingTaskState(task.State)
 	if taskState != api.ServingTaskStateDeployed {
 		return nil, fmt.Errorf(
@@ -1281,12 +1304,12 @@ func (s *servingTaskMgr) PublishServingTask(
 		)
 	}
 
-	// 3. 检查是否有运行时实例信息
+	// 6. 检查是否有运行时实例信息
 	if task.RuntimeInstance == nil {
 		return nil, fmt.Errorf("serving task must have runtime instance information: %w", api.ErrConflict)
 	}
 
-	// 4. 构建 InferServicePO 对象
+	// 7. 构建 InferServicePO 对象
 	servicePO := &api.InferServicePO{
 		BaseModel: types.BaseModel{
 			ID: types.NewUUID(),
@@ -1302,7 +1325,7 @@ func (s *servingTaskMgr) PublishServingTask(
 		ModelInfo:      task.ModelInfo,
 	}
 
-	// 5. 直接插入数据库，依靠repo层检测约束冲突
+	// 8. 直接插入数据库，依靠repo层检测约束冲突
 	if err := s.svcRepo.Add(ctx, s.db, servicePO); err != nil {
 		// 检测repo层返回的约束冲突错误
 		if errors.Is(err, repo.ErrConstraintViolation) {

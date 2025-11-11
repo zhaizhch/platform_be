@@ -759,6 +759,8 @@ func handlePublishError(err error) error {
 		_errorcode = codes.PublishFailedByConflict
 	case stderrors.Is(err, api.ErrValidation):
 		_errorcode = codes.PublishFailedByValidation
+	case stderrors.Is(err, api.ErrPermissionDenied):
+		_errorcode = codes.PermissionDenied
 	}
 
 	return errors.NewRPCErrorf(_errorcode, "failed to publish serving task: %v", err)
@@ -809,7 +811,10 @@ func (s *Service) PublishServingTask(
 		return nil, err
 	}
 
-	// 5. 调用业务层发布服务
+	// 5. 将 header 设置到 context 中，供 usecase 层使用
+	ctx = types.WithHeader(ctx, req.Header)
+
+	// 6. 调用业务层发布服务
 	logger.Infof("starting to publish serving task: %v to scope %d:%s", taskID, req.ScopeType, req.ScopeId)
 
 	svcID, err := s.taskMgr.PublishServingTask(ctx, taskID, publishParam)
