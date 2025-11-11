@@ -127,8 +127,8 @@ func (s *servingTaskMgr) preCheckModel(ctx context.Context, task *api.ServingTas
 	}
 
 	// 3. 获取header - 添加错误处理
-	header, ok := types.HeaderFromContext(ctx)
-	if !ok {
+	header, _ := types.HeaderFromContext(ctx)
+	if header == nil {
 		return api.NewErrInternalWithMessage("header not found in context")
 	}
 
@@ -267,13 +267,13 @@ func (s *servingTaskMgr) preCheckRuntime(ctx context.Context, task *api.ServingT
 	}
 
 	// 3. 获取header - 添加错误处理
-	header, ok := types.HeaderFromContext(ctx)
-	if !ok {
+	header, _ := types.HeaderFromContext(ctx)
+	if header == nil {
 		return api.NewErrInternalWithMessage("header not found in context")
 	}
 
 	// 调用QM校验用户资源配置是否满足
-	ok, err = s.client.PreCheckQuota(ctx, header, task.Resources, task.DesiredReplicas)
+	ok, err := s.client.PreCheckQuota(ctx, header, task.Resources, task.DesiredReplicas)
 	if !ok {
 		if errors.Is(err, api.ErrValidation) {
 			return err
@@ -459,12 +459,16 @@ func buildServingTaskListItems(
 // ListServingTask 查询推理任务列表，支持分页和多条件过滤，返回任务列表和总数
 func (s *servingTaskMgr) ListServingTask(
 	ctx context.Context,
-	header *commonpb.Header,
 	params *api.ServingTaskQueryParams,
 ) ([]*ServingTaskListItem, int64, error) {
+	// 从 context 中获取 header
+	header, _ := types.HeaderFromContext(ctx)
+	if header == nil || header.Context == nil || header.User == nil {
+		return nil, 0, api.NewErrInternalWithMessage("header not found in context or invalid")
+	}
 	// 参数都有保证，仅做防御性校验
-	if header == nil || header.Context == nil || header.User == nil || params == nil {
-		return nil, 0, api.NewErrInternalWithMessage("invalid header which is nil or contains nil object")
+	if params == nil {
+		return nil, 0, api.NewErrInternalWithMessage("invalid params which is nil")
 	}
 
 	logger := trace.GetLogger(ctx)
@@ -511,11 +515,12 @@ func (s *servingTaskMgr) ListServingTask(
 // GetServingTaskPO 获取指定ID的推理任务详情的数据库对象
 func (s *servingTaskMgr) GetServingTaskPO(
 	ctx context.Context,
-	header *commonpb.Header,
 	id types.UUID,
 ) (*api.ServingTaskPO, error) {
+	// 从 context 中获取 header
+	header, _ := types.HeaderFromContext(ctx)
 	if header == nil || header.GetContext() == nil || header.GetUser() == nil {
-		return nil, api.NewErrInternalWithMessage("invalid header which is nil or contains nil object")
+		return nil, api.NewErrInternalWithMessage("header not found in context or invalid")
 	}
 
 	logger := trace.GetLogger(ctx)
@@ -533,6 +538,11 @@ func (s *servingTaskMgr) GetServingTaskPO(
 		return nil, api.NewErrNotFound("serving task", id.String())
 	}
 	logger.Debugf("serving task from DB: %s", po)
+	// 需要检查项目是否匹配
+	if po.ProjectID.String() != header.GetContext().ProjectId {
+		return nil, api.NewErrValidation("project_id", "project_id mismatch")
+	}
+
 	// 如果非管理员，需要检查属主
 	mgmtMode := header.GetContext().InManagementMode
 	if !mgmtMode && po.CreatorID != header.GetUser().Id {
@@ -541,6 +551,7 @@ func (s *servingTaskMgr) GetServingTaskPO(
 
 		return nil, api.ErrPermissionDenied
 	}
+
 	if po.Resources != nil && po.Resources.QueueName != "" {
 		po.QueueName = po.Resources.QueueName
 	}
@@ -551,11 +562,12 @@ func (s *servingTaskMgr) GetServingTaskPO(
 // GetBatchServingTaskPO 批量获取指定ID的推理任务数据库对象，支持组织和项目过滤
 func (s *servingTaskMgr) GetBatchServingTaskPO(
 	ctx context.Context,
-	header *commonpb.Header,
 	ids []types.UUID,
 ) ([]*api.ServingTaskPO, error) {
+	// 从 context 中获取 header
+	header, _ := types.HeaderFromContext(ctx)
 	if header == nil || header.GetContext() == nil || header.GetUser() == nil {
-		return nil, api.NewErrInternalWithMessage("invalid header which is nil or contains nil object")
+		return nil, api.NewErrInternalWithMessage("header not found in context or invalid")
 	}
 
 	logger := trace.GetLogger(ctx)
@@ -617,10 +629,14 @@ func (s *servingTaskMgr) GetBatchServingTaskPO(
 // GetServingTask 获取指定ID的推理任务详情（包括关联名字信息）
 func (s *servingTaskMgr) GetServingTask(
 	ctx context.Context,
-	header *commonpb.Header,
 	id types.UUID,
 ) (*ServingTask, error) {
-	po, err := s.GetServingTaskPO(ctx, header, id)
+	// 从 context 中获取 header
+	header, _ := types.HeaderFromContext(ctx)
+	if header == nil || header.GetContext() == nil {
+		return nil, api.NewErrInternalWithMessage("header not found in context or invalid")
+	}
+	po, err := s.GetServingTaskPO(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -826,7 +842,12 @@ func (s *servingTaskMgr) scaleServingTask(ctx context.Context, header *commonpb.
 }
 
 // ScaleServingTask 对指定ID的推理任务进行扩缩容
-func (s *servingTaskMgr) ScaleServingTask(ctx context.Context, header *commonpb.Header, task *api.ServingTaskPO) error {
+func (s *servingTaskMgr) ScaleServingTask(ctx context.Context, task *api.ServingTaskPO) error {
+	// 从 context 中获取 header
+	header, _ := types.HeaderFromContext(ctx)
+	if header == nil {
+		return api.NewErrInternalWithMessage("header not found in context or invalid")
+	}
 	logger := trace.GetLogger(ctx).With(zap.String("task_id", task.ID.String()))
 	logger.Infof("starting to scale serving task")
 
@@ -852,9 +873,13 @@ func (s *servingTaskMgr) ScaleServingTask(ctx context.Context, header *commonpb.
 // 目前JM没有canele scale接口，只能通过scale到上一次的配置来实现取消
 func (s *servingTaskMgr) CancelScaleServingTask(
 	ctx context.Context,
-	header *commonpb.Header,
 	task *api.ServingTaskPO,
 ) error {
+	// 从 context 中获取 header
+	header, _ := types.HeaderFromContext(ctx)
+	if header == nil {
+		return api.NewErrInternalWithMessage("header not found in context or invalid")
+	}
 	logger := trace.GetLogger(ctx).With(zap.String("task_id", task.ID.String()))
 	logger.Infof("starting to cancel serving task scaling")
 
@@ -877,7 +902,12 @@ func (s *servingTaskMgr) CancelScaleServingTask(
 }
 
 // StartServingTask 启动指定的推理任务
-func (s *servingTaskMgr) StartServingTask(ctx context.Context, header *commonpb.Header, task *api.ServingTaskPO) error {
+func (s *servingTaskMgr) StartServingTask(ctx context.Context, task *api.ServingTaskPO) error {
+	// 从 context 中获取 header
+	header, _ := types.HeaderFromContext(ctx)
+	if header == nil {
+		return api.NewErrInternalWithMessage("header not found in context or invalid")
+	}
 	logger := trace.GetLogger(ctx)
 	logger.Infof("starting serving task %v", task.ID)
 
@@ -1161,7 +1191,12 @@ func (s *servingTaskMgr) updateTaskStateInTx(
 }
 
 // StopServingTask 停止指定的推理任务
-func (s *servingTaskMgr) StopServingTask(ctx context.Context, header *commonpb.Header, task *api.ServingTaskPO) error {
+func (s *servingTaskMgr) StopServingTask(ctx context.Context, task *api.ServingTaskPO) error {
+	// 从 context 中获取 header
+	header, _ := types.HeaderFromContext(ctx)
+	if header == nil {
+		return api.NewErrInternalWithMessage("header not found in context or invalid")
+	}
 	logger := trace.GetLogger(ctx)
 	logger.Infof("stopping serving task %v", task.ID)
 
@@ -1226,7 +1261,13 @@ func (s *servingTaskMgr) PublishServingTask(
 	logger := trace.GetLogger(ctx)
 	logger.Infof("publish serving task: %v with params: %+v", id, param)
 
-	// 1. 先获取任务信息
+	// 1. 从 context 中获取 header
+	header, _ := types.HeaderFromContext(ctx)
+	if header == nil || header.GetContext() == nil || header.GetUser() == nil {
+		return nil, api.NewErrInternalWithMessage("header not found in context or invalid")
+	}
+
+	// 2. 先获取任务信息
 	task, err := s.taskRepo.GetWithInstance(ctx, s.db, id)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -1236,7 +1277,24 @@ func (s *servingTaskMgr) PublishServingTask(
 		return nil, api.NewErrInternal(err)
 	}
 
-	// 2 检查任务状态是否可发布
+	// 3. 检查项目ID是否匹配
+	if task.ProjectID.String() != header.GetContext().ProjectId {
+		return nil, api.NewErrValidation("project_id", "project_id mismatch")
+	}
+
+	// 4. 检查权限：如果非管理员，需要检查属主
+	mgmtMode := header.GetContext().InManagementMode
+	if !mgmtMode && task.CreatorID != header.GetUser().Id {
+		logger.Errorf(
+			"you are not allowed to publish serving task owned by others, management mode: %v, task creator: %d, current user: %d",
+			mgmtMode,
+			task.CreatorID,
+			header.GetUser().Id,
+		)
+		return nil, api.ErrPermissionDenied
+	}
+
+	// 5. 检查任务状态是否可发布
 	taskState := api.ServingTaskState(task.State)
 	if taskState != api.ServingTaskStateDeployed {
 		return nil, fmt.Errorf(
@@ -1246,12 +1304,12 @@ func (s *servingTaskMgr) PublishServingTask(
 		)
 	}
 
-	// 3. 检查是否有运行时实例信息
+	// 6. 检查是否有运行时实例信息
 	if task.RuntimeInstance == nil {
 		return nil, fmt.Errorf("serving task must have runtime instance information: %w", api.ErrConflict)
 	}
 
-	// 4. 构建 InferServicePO 对象
+	// 7. 构建 InferServicePO 对象
 	servicePO := &api.InferServicePO{
 		BaseModel: types.BaseModel{
 			ID: types.NewUUID(),
@@ -1267,7 +1325,7 @@ func (s *servingTaskMgr) PublishServingTask(
 		ModelInfo:      task.ModelInfo,
 	}
 
-	// 5. 直接插入数据库，依靠repo层检测约束冲突
+	// 8. 直接插入数据库，依靠repo层检测约束冲突
 	if err := s.svcRepo.Add(ctx, s.db, servicePO); err != nil {
 		// 检测repo层返回的约束冲突错误
 		if errors.Is(err, repo.ErrConstraintViolation) {

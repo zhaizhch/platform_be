@@ -120,15 +120,15 @@ func getPermissionForAction(action string, inManagementMode bool) (commonapi.Pla
 
 // CheckAuth 检查用户在当前组织单元中对指定操作的权限
 //
-// 该函数用于验证用户是否有权限在指定项目中执行特定操作。
+// 该函数用于验证用户是否有权限在指定组织单元中执行特定操作。
 // 通过调用 IAM 服务的接口来验证用户权限，支持细粒度的权限控制。
-// 支持用户模式和管理模式两种权限校验模式。
+// 支持用户模式和管理模式两种权限校验模式。调用方必须保证header中包含正确的组织单元信息。
 //
 // 参数：
 // - ctx context.Context：上下文，用于传递请求信息和超时控制
 // - h *common.Header：请求头信息，包含用户身份和组织上下文
 // - db *gorm.DB：数据库实例
-// - action string：要检查的操作名称（如 "CreateTask", "ViewTask", "DeleteTask"）
+// - action string：要检查的操作名称（如 "CreateTask", "ViewTask", "DeleteTask" 或 "ViewService.Organization"）
 // - queueID *types.UUID：队列ID，不空时检查队列级别权限
 //
 // 返回值：
@@ -158,24 +158,34 @@ func CheckAuth(ctx context.Context, h *common.Header, db *gorm.DB, action string
 			PermissionIDs: []int64{commonapi.PermissionIDMap[permission]},
 		})
 	} else {
-		// 否则检查项目或组织级别的权限
-		context := h.GetContext()
+		// 检查 action 是否以 .Organization 结尾
+		// 如果包含，则检查组织级别权限；否则检查项目级别权限
+		orgID, projID, scopeType := types.ExtractScopeTypeFromHeader(h)
 
-		// 如果提供了项目ID，则检查项目级别的权限
-		if context.GetProjectId() != "" {
-			projectID := types.MustParseUUID(context.GetProjectId())
-			logger.Debugf("[AuthManager] verify permission %s on Project %s", permission, projectID)
+		if scopeType == types.OwnerTypeOrganization {
+			// 组织级别权限检查
+			logger.Debugf("[AuthManager] verify permission %s on Organization %s", permission, orgID)
+			permissions = append(permissions, authz.VerifyPermissionItem{
+				OrgUnit: apipm.OrgUnit{
+					Type: commonapi.Organization,
+					ID:   orgID,
+				},
+				PermissionIDs: []int64{commonapi.PermissionIDMap[permission]},
+			})
+		} else if scopeType == types.OwnerTypeProject {
+			// 项目级别权限检查（默认）
+			logger.Debugf("[AuthManager] verify permission %s on Project %s", permission, projID)
 			permissions = append(permissions, authz.VerifyPermissionItem{
 				OrgUnit: apipm.OrgUnit{
 					Type: commonapi.Project,
-					ID:   projectID,
+					ID:   projID,
 				},
 				PermissionIDs: []int64{commonapi.PermissionIDMap[permission]},
 			})
 		} else {
-			// 如果都没有提供，则检查平台级别的权限
-			return errors.NewRPCErrorf(codes.PermissionDenied,
-				"the operation  %s is not supported in non-project scope (management = %v)", action, mode)
+			// 平台级别权限检查 (目前直接忽略，在业务层继续考验权限)
+			logger.Debugf("[AuthManager] ignore the permission %s on Platform", permission)
+			return nil
 		}
 	}
 

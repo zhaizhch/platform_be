@@ -113,7 +113,8 @@ func (s *Service) ListServingTask(
 	}
 
 	// 3，调用业务逻辑层
-	_list, total, err := s.taskMgr.ListServingTask(ctx, req.Header, params)
+	ctx = types.WithHeader(ctx, req.Header)
+	_list, total, err := s.taskMgr.ListServingTask(ctx, params)
 	if err != nil {
 		logger.Errorf("failed to list serving task: %v", err)
 		_errorcode := codes.ListServingTaskFailed
@@ -172,7 +173,8 @@ func (s *Service) GetServingTask(ctx context.Context, req *pb.InferenceResourceO
 	_id := types.MustParseUUID(req.Id)
 	logger.Infof("starting to get serving task: %v", _id)
 	// 3，获取指定对象，并检查属主
-	_task, err := s.taskMgr.GetServingTask(ctx, req.Header, _id)
+	ctx = types.WithHeader(ctx, req.Header)
+	_task, err := s.taskMgr.GetServingTask(ctx, _id)
 	if err != nil {
 		logger.Error(err)
 		return nil, s.handleGetTaskError(err)
@@ -187,6 +189,8 @@ func (s *Service) handleGetTaskError(err error) error {
 	switch {
 	case stderrors.Is(err, api.ErrNotFound):
 		_errorcode = codes.ServingTaskNotFound
+	case stderrors.Is(err, api.ErrValidation):
+		_errorcode = codes.InvalidArguments
 	case stderrors.Is(err, api.ErrPermissionDenied):
 		_errorcode = codes.PermissionDenied
 	}
@@ -236,7 +240,8 @@ func (s *Service) DeleteServingTask(
 	// 3，预先获取一次指定对象，进行实际删除处理前的校验, 尽可能减少启动数据库事务的可能性
 	//    - 检查属主 （它不可变化，无需考虑一致性）
 	//    - 检查状态 （预查，因为是变化属性，后面还要应用行级锁）
-	_task, err := s.taskMgr.GetServingTask(ctx, req.Header, _id)
+	ctx = types.WithHeader(ctx, req.Header)
+	_task, err := s.taskMgr.GetServingTask(ctx, _id)
 	if err != nil {
 		logger.Error(err)
 		return nil, s.handleGetTaskError(err)
@@ -317,7 +322,8 @@ func (s *Service) UpdateServingTask(
 	//    - 检查属主 （它不可变化，无需考虑一致性）
 	//    - 检查状态 （预查，因为是变化属性，后面还要应用行级锁）
 	_id := types.MustParseUUID(req.Id) // 拦截器已经PGV，这里不会有错误
-	_taskPO, err := s.taskMgr.GetServingTaskPO(ctx, req.Header, _id)
+	ctx = types.WithHeader(ctx, req.Header)
+	_taskPO, err := s.taskMgr.GetServingTaskPO(ctx, _id)
 	if err != nil {
 		logger.Error(err)
 		return nil, s.handleGetTaskError(err)
@@ -395,7 +401,8 @@ func (s *Service) ScaleServingTask(
 
 	_id := types.MustParseUUID(req.Id) // 拦截器已经PGV，这里不会有错误
 	// 2. 因为需要对队列鉴权, 先获得任务对象 (该函数会校验属主)
-	_task, err := s.taskMgr.GetServingTaskPO(ctx, req.Header, _id)
+	ctx = types.WithHeader(ctx, req.Header)
+	_task, err := s.taskMgr.GetServingTaskPO(ctx, _id)
 	if err != nil {
 		logger.Error(err)
 		return nil, s.handleGetTaskError(err)
@@ -430,7 +437,7 @@ func (s *Service) ScaleServingTask(
 
 	logger.Infof("starting to scale serving task: %v", _id)
 	// 5. 调用业务逻辑层扩缩容指定的在线推理任务
-	if err := s.taskMgr.ScaleServingTask(ctx, req.Header, _task); err != nil {
+	if err := s.taskMgr.ScaleServingTask(ctx, _task); err != nil {
 		return nil, handleOperateTaskError(err)
 	}
 
@@ -467,7 +474,8 @@ func (s *Service) CancelScaleServingTask(
 
 	_id := types.MustParseUUID(req.Id) // 拦截器已经PGV，这里不会有错误
 	// 2. 因为需要对队列鉴权, 先获得任务对象 (该函数会校验属主)
-	_task, err := s.taskMgr.GetServingTaskPO(ctx, req.Header, _id)
+	ctx = types.WithHeader(ctx, req.Header)
+	_task, err := s.taskMgr.GetServingTaskPO(ctx, _id)
 	if err != nil {
 		logger.Error(err)
 		return nil, s.handleGetTaskError(err)
@@ -494,7 +502,7 @@ func (s *Service) CancelScaleServingTask(
 
 	logger.Infof("starting to cancel scaling serving task: %v", _id)
 	// 4. 调用业务逻辑层取消扩缩容指定的在线推理任务
-	if err := s.taskMgr.CancelScaleServingTask(ctx, req.Header, _task); err != nil {
+	if err := s.taskMgr.CancelScaleServingTask(ctx, _task); err != nil {
 		return nil, handleOperateTaskError(err)
 	}
 
@@ -535,7 +543,8 @@ func (s *Service) StartServingTask(
 
 	_id := types.MustParseUUID(req.Id) // 拦截器已经PGV，这里不会有错误
 	// 2，因为需要对队列鉴权, 先获得任务对象
-	_task, err := s.taskMgr.GetServingTaskPO(ctx, req.Header, _id)
+	ctx = types.WithHeader(ctx, req.Header)
+	_task, err := s.taskMgr.GetServingTaskPO(ctx, _id)
 	if err != nil {
 		logger.Errorf("failed to get serving task %v: %v", _id, err)
 		return nil, s.handleGetTaskError(err)
@@ -572,7 +581,7 @@ func (s *Service) StartServingTask(
 
 	logger.Infof("starting to deploy serving task: %v", _id)
 	// 4，调用业务逻辑层启动指定的在线推理任务
-	if err := s.taskMgr.StartServingTask(ctx, req.Header, _task); err != nil {
+	if err := s.taskMgr.StartServingTask(ctx, _task); err != nil {
 		handledErr := handleOperateTaskError(err)
 		logger.Errorf("failed to start serving task %v: %v", _id, handledErr)
 		return nil, handledErr
@@ -607,7 +616,8 @@ func (s *Service) StopServingTask(
 
 	_id := types.MustParseUUID(req.Id) // 拦截器已经PGV，这里不会有错误
 	// 3，需要按状态和属主进行预先检验
-	_task, err := s.taskMgr.GetServingTaskPO(ctx, req.Header, _id)
+	ctx = types.WithHeader(ctx, req.Header)
+	_task, err := s.taskMgr.GetServingTaskPO(ctx, _id)
 	if err != nil {
 		logger.Error(err)
 		return nil, s.handleGetTaskError(err)
@@ -626,7 +636,7 @@ func (s *Service) StopServingTask(
 	}
 
 	// 4，调用业务逻辑层停止指定的在线推理任务
-	if err := s.taskMgr.StopServingTask(ctx, req.Header, _task); err != nil {
+	if err := s.taskMgr.StopServingTask(ctx, _task); err != nil {
 		return nil, handleOperateTaskError(err)
 	}
 
@@ -749,6 +759,8 @@ func handlePublishError(err error) error {
 		_errorcode = codes.PublishFailedByConflict
 	case stderrors.Is(err, api.ErrValidation):
 		_errorcode = codes.PublishFailedByValidation
+	case stderrors.Is(err, api.ErrPermissionDenied):
+		_errorcode = codes.PermissionDenied
 	}
 
 	return errors.NewRPCErrorf(_errorcode, "failed to publish serving task: %v", err)
@@ -799,7 +811,10 @@ func (s *Service) PublishServingTask(
 		return nil, err
 	}
 
-	// 5. 调用业务层发布服务
+	// 5. 将 header 设置到 context 中，供 usecase 层使用
+	ctx = types.WithHeader(ctx, req.Header)
+
+	// 6. 调用业务层发布服务
 	logger.Infof("starting to publish serving task: %v to scope %d:%s", taskID, req.ScopeType, req.ScopeId)
 
 	svcID, err := s.taskMgr.PublishServingTask(ctx, taskID, publishParam)
@@ -1165,7 +1180,8 @@ func (s *Service) BatchStopServingTask(
 	}
 
 	// 4. 批量查询任务
-	tasks, err := s.taskMgr.GetBatchServingTaskPO(ctx, req.Header, ids)
+	ctx = types.WithHeader(ctx, req.Header)
+	tasks, err := s.taskMgr.GetBatchServingTaskPO(ctx, ids)
 	if err != nil {
 		logger.Errorf("failed to batch query serving tasks: %v", err)
 		switch {
@@ -1206,7 +1222,7 @@ func (s *Service) BatchStopServingTask(
 		}
 
 		// 6. 循环调用单个停止接口
-		if err := s.taskMgr.StopServingTask(ctx, req.Header, task); err != nil {
+		if err := s.taskMgr.StopServingTask(ctx, task); err != nil {
 			failureCount++
 			continue
 		}
@@ -1274,7 +1290,8 @@ func (s *Service) BatchDeleteServingTask(
 	}
 
 	// 4. 批量查询任务
-	tasks, err := s.taskMgr.GetBatchServingTaskPO(ctx, req.Header, ids)
+	ctx = types.WithHeader(ctx, req.Header)
+	tasks, err := s.taskMgr.GetBatchServingTaskPO(ctx, ids)
 	if err != nil {
 		logger.Errorf("failed to batch query serving tasks: %v", err)
 		if stderrors.Is(err, api.ErrNotFound) {

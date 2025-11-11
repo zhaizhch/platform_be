@@ -27,7 +27,7 @@ func (s *Service) ListInferenceService(
 	ctx context.Context,
 	req *pb.ListInferenceServiceRequest,
 ) (*pb.ListInferenceServiceResponse, error) {
-	userID, _, projectID, traceID := types.GetHeaderInfo(req.Header)
+	userID, _, _, traceID := types.GetHeaderInfo(req.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
 
@@ -39,13 +39,16 @@ func (s *Service) ListInferenceService(
 	}
 	logger.Debugf("inference service query params:\n%s", params.DebugString())
 
-	// 2，如果是在header里指定了项目， 需要先鉴权，其他在业务层鉴权
-	if !projectID.IsEmpty() && s.client.CheckAuth(ctx, req.Header, "ViewService", nil) != nil {
+	// 2，需要先鉴权 (没提供项目/组织ID时， 由业务层过滤)
+	err = s.client.CheckAuth(ctx, req.Header, "ViewService", nil)
+	if err != nil {
+		logger.Error(err)
 		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "permission denied")
 	}
 
 	// 3，调用业务层进行查询
-	_list, total, err := s.svcMgr.ListInferService(ctx, req.Header, params)
+	ctx = types.WithHeader(ctx, req.Header)
+	_list, total, err := s.svcMgr.ListInferService(ctx, params)
 	if err != nil {
 		logger.Error(err)
 		_errorcode := codes.ListServingTaskFailed
@@ -103,7 +106,8 @@ func (s *Service) GetInferenceService(
 	_id := types.MustParseUUID(req.Id)
 	logger.Infof("starting to get inference service: %v", _id)
 	// 3，获取指定对象，并检查属主
-	_svc, err := s.svcMgr.GetInferService(ctx, req.Header, _id)
+	ctx = types.WithHeader(ctx, req.Header)
+	_svc, err := s.svcMgr.GetInferService(ctx, _id)
 	if err != nil {
 		logger.Error(err)
 
@@ -152,7 +156,9 @@ func (s *Service) UpdateInferenceService(
 
 	_id := types.MustParseUUID(req.Id) // 拦截器已经PGV，这里不会有错误
 	logger.Infof("starting to update inference service: %v", _id)
-	// 3，只能编辑名称和描述，直接调用业务逻辑层编辑指定的推理服务
+	// 3，将 header 设置到 context 中，供 usecase 层使用
+	ctx = types.WithHeader(ctx, req.Header)
+	// 4，只能编辑名称和描述，直接调用业务逻辑层编辑指定的推理服务
 	updateParams := &api.InferServiceUpdateParams{
 		Name:        req.Name,
 		Description: req.Description,
@@ -165,6 +171,8 @@ func (s *Service) UpdateInferenceService(
 			_errorcode = codes.InferServiceNotFound
 		case stderrors.Is(err, api.ErrConflict):
 			_errorcode = codes.UpdateFailedByNonShare
+		case stderrors.Is(err, api.ErrPermissionDenied):
+			_errorcode = codes.PermissionDenied
 		}
 
 		return nil, errors.NewRPCErrorf(_errorcode, "failed to update inference service: %v", err)
@@ -203,7 +211,9 @@ func (s *Service) DeleteInferenceService(
 
 	_id := types.MustParseUUID(req.Id) // 拦截器已经PGV，这里不会有错误
 	logger.Infof("starting to delete inference service: %v", _id)
-	// 3，没有复杂逻辑，直接调用业务逻辑层删除指定的推理服务
+	// 3，将 header 设置到 context 中，供 usecase 层使用
+	ctx = types.WithHeader(ctx, req.Header)
+	// 4，调用业务逻辑层删除指定的推理服务
 	if err := s.svcMgr.DeleteInferService(ctx, _id); err != nil {
 		_errorcode := codes.DeleteInferServiceFailed
 		switch {
@@ -211,6 +221,8 @@ func (s *Service) DeleteInferenceService(
 			_errorcode = codes.InferServiceNotFound
 		case stderrors.Is(err, api.ErrConflict):
 			_errorcode = codes.DeleteFailedByNonShare
+		case stderrors.Is(err, api.ErrPermissionDenied):
+			_errorcode = codes.PermissionDenied
 		}
 		return nil, errors.NewRPCErrorf(_errorcode, "failed to delete inference service: %v", err)
 	}
@@ -232,7 +244,7 @@ func (s *Service) BatchDeleteInferenceService(
 	ctx context.Context,
 	req *pb.BatchDeleteInferenceServiceRequest,
 ) (*common.BatchResponse, error) {
-	userID, _, projectID, traceID := types.GetHeaderInfo(req.Header)
+	userID, _, _, traceID := types.GetHeaderInfo(req.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
 
@@ -256,13 +268,16 @@ func (s *Service) BatchDeleteInferenceService(
 			"batch delete inference services is only supported in management mode",
 		)
 	}
-	// 2，如果是在header里指定了项目， 需要先鉴权，其他在业务层鉴权
-	if !projectID.IsEmpty() && s.client.CheckAuth(ctx, req.Header, "DeleteService", nil) != nil {
+	// 2，需要先鉴权，其他在业务层鉴权
+	err := s.client.CheckAuth(ctx, req.Header, "DeleteService", nil)
+	if err != nil {
+		logger.Error(err)
 		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "permission denied")
 	}
 
 	// 3. 调用业务层进行批量删除
-	result, err := s.svcMgr.BatchDeleteInferService(ctx, req.Header, ids)
+	ctx = types.WithHeader(ctx, req.Header)
+	result, err := s.svcMgr.BatchDeleteInferService(ctx, ids)
 	if err != nil {
 		logger.Error(err)
 		if stderrors.Is(err, api.ErrNotFound) {
@@ -378,7 +393,12 @@ func (s *Service) ReportScopedInferenceServices(
 
 	logger.Debugf("request to report inference services:\n%s", param.DebugString())
 
-	// 2，TODO: 鉴权
+	// 2，需要先鉴权
+	err = s.client.CheckAuth(ctx, req.Header, "ViewService", nil)
+	if err != nil {
+		logger.Error(err)
+		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "permission denied")
+	}
 
 	// 3，调用业务层进行查询 (内部构建可见范围)
 	ctx = types.WithHeader(ctx, req.Header)

@@ -33,10 +33,9 @@ func (m *MockServingTaskUsecase) CreateServingTask(ctx context.Context, task *ap
 
 func (m *MockServingTaskUsecase) ListServingTask(
 	ctx context.Context,
-	header *commonpb.Header,
 	params *api.ServingTaskQueryParams,
 ) ([]*usecase.ServingTaskListItem, int64, error) {
-	args := m.Called(ctx, header, params)
+	args := m.Called(ctx, params)
 	if args.Get(0) == nil {
 		return nil, args.Get(1).(int64), args.Error(2)
 	}
@@ -53,10 +52,9 @@ func (m *MockServingTaskUsecase) GetTasksForRecover(ctx context.Context, arg *ap
 
 func (m *MockServingTaskUsecase) GetServingTaskPO(
 	ctx context.Context,
-	header *commonpb.Header,
 	id types.UUID,
 ) (*api.ServingTaskPO, error) {
-	args := m.Called(ctx, header, id)
+	args := m.Called(ctx, id)
 	if args.Get(0) == nil {
 		return nil, args.Error(1)
 	}
@@ -65,10 +63,9 @@ func (m *MockServingTaskUsecase) GetServingTaskPO(
 
 func (m *MockServingTaskUsecase) GetBatchServingTaskPO(
 	ctx context.Context,
-	header *commonpb.Header,
 	ids []types.UUID,
 ) ([]*api.ServingTaskPO, error) {
-	args := m.Called(ctx, header, ids)
+	args := m.Called(ctx, ids)
 	if args.Get(0) == nil {
 		return nil, args.Error(1)
 	}
@@ -77,10 +74,9 @@ func (m *MockServingTaskUsecase) GetBatchServingTaskPO(
 
 func (m *MockServingTaskUsecase) GetServingTask(
 	ctx context.Context,
-	header *commonpb.Header,
 	id types.UUID,
 ) (*usecase.ServingTask, error) {
-	args := m.Called(ctx, header, id)
+	args := m.Called(ctx, id)
 	if args.Get(0) == nil {
 		return nil, args.Error(1)
 	}
@@ -104,37 +100,33 @@ func (m *MockServingTaskUsecase) UpdateServingTask(ctx context.Context, id types
 
 func (m *MockServingTaskUsecase) ScaleServingTask(
 	ctx context.Context,
-	header *commonpb.Header,
 	task *api.ServingTaskPO,
 ) error {
-	args := m.Called(ctx, header, task)
+	args := m.Called(ctx, task)
 	return args.Error(0)
 }
 
 func (m *MockServingTaskUsecase) CancelScaleServingTask(
 	ctx context.Context,
-	header *commonpb.Header,
 	task *api.ServingTaskPO,
 ) error {
-	args := m.Called(ctx, header, task)
+	args := m.Called(ctx, task)
 	return args.Error(0)
 }
 
 func (m *MockServingTaskUsecase) StartServingTask(
 	ctx context.Context,
-	header *commonpb.Header,
 	task *api.ServingTaskPO,
 ) error {
-	args := m.Called(ctx, header, task)
+	args := m.Called(ctx, task)
 	return args.Error(0)
 }
 
 func (m *MockServingTaskUsecase) StopServingTask(
 	ctx context.Context,
-	header *commonpb.Header,
 	task *api.ServingTaskPO,
 ) error {
-	args := m.Called(ctx, header, task)
+	args := m.Called(ctx, task)
 	return args.Error(0)
 }
 
@@ -212,10 +204,8 @@ type MockInferServiceUsecase struct {
 
 func (m *MockInferServiceUsecase) ListInferService(
 	ctx context.Context,
-	header *commonpb.Header,
 	params *api.InferServiceQueryParams,
 ) ([]*usecase.InferService, int64, error) {
-	_ = header // satisfy linter, reserved for future use
 	args := m.Called(ctx, params)
 	if args.Get(0) == nil {
 		return nil, args.Get(1).(int64), args.Error(2)
@@ -225,10 +215,8 @@ func (m *MockInferServiceUsecase) ListInferService(
 
 func (m *MockInferServiceUsecase) GetInferService(
 	ctx context.Context,
-	header *commonpb.Header,
 	id types.UUID,
 ) (*usecase.InferServiceDetail, error) {
-	_ = header // satisfy linter, reserved for future use
 	args := m.Called(ctx, id)
 	if args.Get(0) == nil {
 		return nil, args.Error(1)
@@ -243,10 +231,8 @@ func (m *MockInferServiceUsecase) DeleteInferService(ctx context.Context, id typ
 
 func (m *MockInferServiceUsecase) BatchDeleteInferService(
 	ctx context.Context,
-	header *commonpb.Header,
 	ids []types.UUID,
 ) (*commonpb.BatchResponse, error) {
-	_ = header // satisfy linter, reserved for future use
 	args := m.Called(ctx, ids)
 	if args.Get(0) == nil {
 		return nil, args.Error(1)

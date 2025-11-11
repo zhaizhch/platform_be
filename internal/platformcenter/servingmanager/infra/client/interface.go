@@ -34,10 +34,15 @@ type AuthClient interface {
 	// 该接口用于验证用户是否有权限在指定项目中执行特定操作。
 	// 通过调用 IAM 服务的接口来验证用户权限，支持细粒度的权限控制。
 	//
+	// 对于 inferservice 操作，支持组织和项目权限：
+	// - 如果 action 以 ".Organization" 结尾（如 "ViewService.Organization"），
+	//   则检查组织级别的权限（从 header 中提取组织ID）
+	// - 不带后缀的 action（如 "ViewService"）默认为项目级别权限（从 header 中提取项目ID）
+	//
 	// 参数：
 	// - ctx context.Context：上下文，用于传递请求信息和超时控制
 	// - h *common.Header：请求头信息，包含用户身份和组织上下文
-	// - action string：要检查的操作名称（如 "CreateTask", "ViewTask", "DeleteTask"）
+	// - action string：要检查的操作名称（如 "CreateTask", "ViewTask", "DeleteTask" 或 "ViewService.Organization"）
 	// - queueID *types.UUID：队列ID，不为空时检查队列级别权限（用于任务的创建/修改/启动）
 	//
 	// 返回值：
