@@ -8,6 +8,8 @@ import (
 	"gorm.io/gorm"
 )
 
+var newImageRepositoryFn = repositories.NewImageRepository
+
 // ImageInfo 表示镜像的基本信息
 type ImageInfo struct {
 	ID             string `json:"id"`
@@ -39,7 +41,7 @@ type ImageQuotaUsage struct {
 // 2. 以自定义且激活状态过滤镜像并查询
 // 3. 汇总镜像信息与总数并返回
 func GetImageQuotaUsage(db *gorm.DB) (ImageQuotaUsage, error) {
-	repo, err := repositories.NewImageRepository(db)
+	repo, err := newImageRepositoryFn(db)
 	if err != nil {
 		return ImageQuotaUsage{}, err
 	}

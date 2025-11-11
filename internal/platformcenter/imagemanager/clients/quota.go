@@ -12,6 +12,11 @@ import (
 	"google.golang.org/grpc"
 )
 
+var (
+	grpcNewClient            = grpc.NewClient
+	newQuotaManagerSvcClient = qmpb.NewQuotaManagerServiceClient
+)
+
 // QuotaClient 定义与配额管理服务交互所需的方法。
 type QuotaClient interface {
 	PutStorageQuotaUsage(
@@ -33,7 +38,7 @@ func NewQuotaClient(endpoint string) (QuotaClient, error) {
 		return nil, fmt.Errorf("quota manager endpoint is empty")
 	}
 
-	conn, err := grpc.NewClient(
+	conn, err := grpcNewClient(
 		endpoint,
 		grpcdial.Options(grpcdial.SetOptionParams(timeout.InfinityTimeout))...,
 	)
@@ -43,7 +48,7 @@ func NewQuotaClient(endpoint string) (QuotaClient, error) {
 
 	return &quotaClient{
 		conn:   conn,
-		client: qmpb.NewQuotaManagerServiceClient(conn),
+		client: newQuotaManagerSvcClient(conn),
 	}, nil
 }
 
