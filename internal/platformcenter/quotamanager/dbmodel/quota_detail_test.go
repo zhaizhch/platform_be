@@ -76,7 +76,7 @@ func (suite *QuotaDetailSuite) TestListQuotaDetailByOwner() {
 	// 查询场景1：按 owner_id 和 owner_type 查询
 	params := &QuotaQueryParams{
 		BaseQueryParams: BaseQueryParams{
-			EntityType: types.OrgUnitTypeProject,
+			EntityType: types.ProjectLevel,
 			EntityID:   projectID,
 		},
 	}

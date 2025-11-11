@@ -166,42 +166,33 @@ const (
 	RuntimeTypePreProcess RuntimeType = "dl-preprocess"
 )
 
+const (
+	// PlatformLevel 平台级
+	PlatformLevel = "platform"
+	// OrganizationLevel 组织级
+	OrganizationLevel = "organization"
+	// ProjectLevel 项目级
+	ProjectLevel = "project"
+	// UserLevel 用户级
+	UserLevel = "user"
+	// QueueLevel queue
+	QueueLevel = "queue"
+	// UnknownLevel 未知
+	UnknownLevel = "unknown"
+)
+
 // Location 表示请求的定位级别
 type Location string
 
 const (
 	// LocationPlatform 平台级别
-	LocationPlatform Location = "platform"
+	LocationPlatform Location = PlatformLevel
 	// LocationOrganization 组织级别
-	LocationOrganization Location = "organization"
+	LocationOrganization Location = OrganizationLevel
 	// LocationProject 项目级别
-	LocationProject Location = "project"
+	LocationProject Location = ProjectLevel
 	// LocationUnspecified 未指定级别
 	LocationUnspecified Location = "unspecified"
-)
-
-// 组织单元类型常量
-const (
-	// OrgUnitTypePlatform 平台级
-	OrgUnitTypePlatform = "platform"
-	// OrgUnitTypeOrganization 组织级
-	OrgUnitTypeOrganization = "organization"
-	// OrgUnitTypeProject 项目级
-	OrgUnitTypeProject = "project"
-)
-
-// 模型分享范围常量
-const (
-	// ShareScopePublic 公开分享
-	ShareScopePublic = "public"
-	// ShareScopeOrganization 组织分享
-	ShareScopeOrganization = "organization"
-	// ShareScopeProject 项目分享
-	ShareScopeProject = "project"
-	// ShareScopeUser 用户分享
-	ShareScopeUser = "user"
-	// ShareScopeUnknown 未知分享
-	ShareScopeUnknown = "unknown"
 )
 
 // OwnerType 资源所有者类型

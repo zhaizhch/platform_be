@@ -197,7 +197,7 @@ message ShareModelRevisionRequest {
   string revision_id = 12 [(validate.rules).string = {uuid: true}]; // 原版本ID
   
   // 分享范围设置
-  string share_scope = 13 [(validate.rules).string = {in: ["public", "organization", "project"]}]; // 分享范围，不支持user
+  string share_scope = 13 [(validate.rules).string = {in: ["platform", "organization", "project"]}]; // 分享范围，不支持user
   string scope_id = 14 [(validate.rules).string = {uuid: true, ignore_empty: true}]; // 范围ID, 分享为public时可以不填
   optional string description = 15 [(validate.rules).string = {max_len: 1000}]; // 分享描述，为以后需要管理员接受时留接口
   

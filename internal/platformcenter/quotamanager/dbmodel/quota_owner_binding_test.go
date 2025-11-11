@@ -91,7 +91,7 @@ func (suite *QuotaOwnerBindingSuite) TestQuotaOwnerBinding() {
 	suite.Equal(true, reflect.DeepEqual(quotaOwnerBindings[0], quotaOwnerBindings4[0]))
 	quotaOwnerBindings5, err := suite.accessor.ListQuotaOwnerBindings(suite.DB(), &QuotaQueryParams{
 		BaseQueryParams: BaseQueryParams{
-			EntityType: types.OrgUnitTypeProject,
+			EntityType: types.ProjectLevel,
 		},
 	})
 	suite.Nil(err)

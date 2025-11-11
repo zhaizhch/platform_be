@@ -973,16 +973,16 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 	switch req.ShareScope {
 	case "":
 		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "share scope is empty")
-	case "user":
+	case types.UserLevel:
 		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "user share scope is not allowed")
-	case "project", "organization":
+	case types.ProjectLevel, types.OrganizationLevel:
 		if req.ScopeID == nil || *req.ScopeID == "" {
 			return nil, errors.NewRPCErrorf(
 				codes.InvalidArguments,
 				"scope_id is required when share_scope is project or organization",
 			)
 		}
-	case "public":
+	case types.PlatformLevel:
 		if req.ScopeID != nil && *req.ScopeID != "" {
 			return nil, errors.NewRPCErrorf(codes.InvalidArguments, "scope_id is not allowed for public share")
 		}
@@ -1141,11 +1141,11 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 	// 根据分享范围预先设置OwnerType
 	var ownerType api.OwnerType
 	switch req.ShareScope {
-	case types.ShareScopeOrganization:
+	case types.OrganizationLevel:
 		ownerType = types.OwnerTypeOrganization
-	case types.ShareScopeProject:
+	case types.ProjectLevel:
 		ownerType = types.OwnerTypeProject
-	case types.ShareScopePublic:
+	case types.PlatformLevel:
 		ownerType = types.OwnerTypePlatform
 	default:
 		// 不支持的分享范围，这里不应该到达
@@ -1212,7 +1212,7 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 
 	// 根据分享范围设置 domain 实体的 OwnerType 和相关ID字段
 	switch req.ShareScope {
-	case types.ShareScopeOrganization:
+	case types.OrganizationLevel:
 		if req.ScopeID != nil {
 			// 组织级别分享
 			newModelEntity.OwnerType = int32(types.OwnerTypeOrganization)
@@ -1227,11 +1227,11 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 			tx.Rollback()
 			return nil, errors.NewRPCErrorf(codes.InvalidArguments, "scope_id is required for organization share")
 		}
-	case types.ShareScopeProject:
+	case types.ProjectLevel:
 		if err := b.setupProjectShare(ctx, tx, req, newModelEntity); err != nil {
 			return nil, err
 		}
-	case types.ShareScopePublic:
+	case types.PlatformLevel:
 		// 公开分享，设置为平台级别
 		newModelEntity.OwnerType = int32(types.OwnerTypePlatform)
 		// 平台级别分享不需要设置OrganizationID和ProjectID
@@ -2054,7 +2054,7 @@ func (b *modelRevisionBusiness) validateShareScopeRules(
 	}
 
 	// 规则2: 平台级别模型不能分享
-	if sourceScope == types.ShareScopePublic {
+	if sourceScope == types.PlatformLevel {
 		return errors.NewRPCErrorf(
 			codes.ModelRepoRevisionShareNotAllowed,
 			"platform level models cannot be shared",
@@ -2062,7 +2062,7 @@ func (b *modelRevisionBusiness) validateShareScopeRules(
 	}
 
 	// 规则3: 任何模型不能分享到用户级别
-	if targetScope == types.ShareScopeUser {
+	if targetScope == types.UserLevel {
 		return errors.NewRPCErrorf(
 			codes.ModelRepoRevisionShareNotAllowed,
 			"models cannot be shared to user level",
@@ -2087,29 +2087,29 @@ func (b *modelRevisionBusiness) determineSourceModelScope(sourceModel *domain.Mo
 	// 根据OwnerType和ID字段确定源模型的分享范围
 	switch sourceModel.OwnerType {
 	case int32(types.OwnerTypePlatform):
-		return types.ShareScopePublic // 平台级别对应公开分享
+		return types.PlatformLevel // 平台级别对应公开分享
 	case int32(types.OwnerTypeOrganization):
-		return types.ShareScopeOrganization
+		return types.OrganizationLevel
 	case int32(types.OwnerTypeProject):
-		return types.ShareScopeProject
+		return types.ProjectLevel
 	case int32(types.OwnerTypeUser):
-		return types.ShareScopeUser
+		return types.UserLevel
 	default:
-		return types.ShareScopeUnknown
+		return types.UnknownLevel
 	}
 }
 
 // determineTargetShareScope 确定目标分享范围
 func (b *modelRevisionBusiness) determineTargetShareScope(shareScope string) string {
 	switch shareScope {
-	case types.ShareScopePublic:
-		return types.ShareScopePublic
-	case types.ShareScopeOrganization:
-		return types.ShareScopeOrganization
-	case types.ShareScopeProject:
-		return types.ShareScopeProject
+	case types.PlatformLevel:
+		return types.PlatformLevel
+	case types.OrganizationLevel:
+		return types.OrganizationLevel
+	case types.ProjectLevel:
+		return types.ProjectLevel
 	default:
-		return types.ShareScopeUnknown
+		return types.UnknownLevel
 	}
 }
 
@@ -2126,10 +2126,10 @@ func (b *modelRevisionBusiness) isValidShareDirection(
 	// 定义分享范围层级（数字越大，范围越大）
 	// 用户级别只能作为源，不能作为目标
 	scopeLevels := map[string]int{
-		types.ShareScopeUser:         1,
-		types.ShareScopeProject:      2,
-		types.ShareScopeOrganization: 3,
-		types.ShareScopePublic:       4,
+		types.UserLevel:         1,
+		types.ProjectLevel:      2,
+		types.OrganizationLevel: 3,
+		types.PlatformLevel:     4,
 	}
 
 	sourceLevel, sourceExists := scopeLevels[sourceScope]
@@ -2170,14 +2170,14 @@ func (b *modelRevisionBusiness) isDifferentScopeID(
 
 	// 根据源模型类型和目标分享范围进行比较
 	switch targetScope {
-	case types.ShareScopeProject:
+	case types.ProjectLevel:
 		// 项目级分享：比较项目ID
 		if sourceModel.ProjectID != nil {
 			return *sourceModel.ProjectID != targetID
 		}
 		return true // 源模型没有项目ID，认为不同
 
-	case types.ShareScopeOrganization:
+	case types.OrganizationLevel:
 		// 组织级分享：比较组织ID
 		if sourceModel.OrganizationID != nil {
 			return *sourceModel.OrganizationID != targetID
@@ -2197,12 +2197,12 @@ func (b *modelRevisionBusiness) isSameScope(
 	targetScopeID *string,
 ) bool {
 	// 如果目标分享范围是公开分享，源模型也必须是平台级别
-	if targetShareScope == types.ShareScopePublic {
+	if targetShareScope == types.PlatformLevel {
 		return sourceModel.OwnerType == int32(types.OwnerTypePlatform)
 	}
 
 	// 如果目标分享范围是组织级别
-	if targetShareScope == types.ShareScopeOrganization {
+	if targetShareScope == types.OrganizationLevel {
 		// 源模型必须是组织级别，且组织ID相同
 		if sourceModel.OwnerType != int32(types.OwnerTypeOrganization) {
 			return false
@@ -2214,7 +2214,7 @@ func (b *modelRevisionBusiness) isSameScope(
 	}
 
 	// 如果目标分享范围是项目级别
-	if targetShareScope == types.ShareScopeProject {
+	if targetShareScope == types.ProjectLevel {
 		// 源模型必须是项目级别，且项目ID相同
 		if sourceModel.OwnerType != int32(types.OwnerTypeProject) {
 			return false

@@ -2,13 +2,8 @@ import uuid
 
 import pytest
 
-from test.localfvt.utils import get_queue_info, get_request_header, pretty_print_json
-
-# 常量定义 - 与 Go 代码中的常量保持一致
-OWNER_TYPE_USER = "user"
-OWNER_TYPE_PROJECT = "project"
-OWNER_TYPE_ORGANIZATION = "organization"
-OWNER_TYPE_PLATFORM = "platform"
+from test.localfvt.utils import (get_queue_info, get_request_header, pretty_print_json, OWNER_TYPE_USER,
+                                 OWNER_TYPE_PROJECT, OWNER_TYPE_ORGANIZATION, OWNER_TYPE_PLATFORM)
 
 class TestServiceManager:
 

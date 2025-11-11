@@ -373,7 +373,7 @@ func buildPlatformScopeConditions(
 	// 保留原有的逻辑作为备用
 	for _, orgUnit := range allowedOrgUnits {
 		switch orgUnit.Type {
-		case types.OrgUnitTypeOrganization:
+		case types.OrganizationLevel:
 			orgIDStr := orgUnit.ID.String()
 			hasOrgID := false
 			for _, visibleOrgID := range result.VisibleOrgIDs {
@@ -385,7 +385,7 @@ func buildPlatformScopeConditions(
 			if !hasOrgID {
 				result.VisibleOrgIDs = append(result.VisibleOrgIDs, orgIDStr)
 			}
-		case types.OrgUnitTypeProject:
+		case types.ProjectLevel:
 			projectIDStr := orgUnit.ID.String()
 			hasProjectID := false
 			for _, visibleProjectID := range result.VisibleProjectIDs {
@@ -567,9 +567,9 @@ func buildPlatformStatisticsScopeConditions(
 
 	for _, orgUnit := range allowedOrgUnits {
 		switch orgUnit.Type {
-		case types.OrgUnitTypeOrganization:
+		case types.OrganizationLevel:
 			result.VisibleOrgIDs = append(result.VisibleOrgIDs, orgUnit.ID.String())
-		case types.OrgUnitTypeProject:
+		case types.ProjectLevel:
 			result.VisibleProjectIDs = append(result.VisibleProjectIDs, orgUnit.ID.String())
 		}
 	}
@@ -1412,11 +1412,11 @@ func checkModelShareToRegionPermission(
 	authClient clients.AuthClient,
 ) error {
 	switch targetShareScope {
-	case "public":
+	case types.PlatformLevel:
 		// 平台级分享：不需要平台管理员权限检查，任何人都可以分享到平台
 		return nil
 
-	case "organization":
+	case types.OrganizationLevel:
 		if targetScopeID == nil {
 			return commonerrors.NewRPCErrorf(
 				codes.InvalidArguments,
@@ -1438,7 +1438,7 @@ func checkModelShareToRegionPermission(
 			targetOrgUUID,
 			domain.PermissionCreateSharedModel,
 		)
-	case "project":
+	case types.ProjectLevel:
 		if targetScopeID == nil {
 			return commonerrors.NewRPCErrorf(
 				codes.InvalidArguments,

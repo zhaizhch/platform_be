@@ -5,7 +5,8 @@ import uuid
 import pytest
 
 from urllib.parse import urlencode
-from test.localfvt.utils import get_request_header, SORT_ORDER_ASC, SORT_ORDER_DESC, SORT_FIELD_CREATED_AT
+from test.localfvt.utils import (get_request_header, SORT_ORDER_ASC, SORT_ORDER_DESC, SORT_FIELD_CREATED_AT,
+                                 OWNER_TYPE_USER, OWNER_TYPE_PROJECT, OWNER_TYPE_ORGANIZATION, OWNER_TYPE_PLATFORM)
 
 
 ORG_ID = "a1b2c3d4-e5f6-4890-abcd-ef1234567890"
@@ -14,13 +15,6 @@ SOURCE_IMAGE = "hub.bjuci.io/library/hello-world:latest"
 CREATOR_NAME = "测试用户3"
 PROJECT_NAME = "项目A"
 ORGANIZATION_NAME = "组织1"
-
-# 常量定义 - 与 Go 代码中的常量保持一致
-OWNER_TYPE_USER = "user"
-OWNER_TYPE_PROJECT = "project"
-OWNER_TYPE_ORGANIZATION = "organization"
-OWNER_TYPE_PLATFORM = "platform"
-
 
 def _build_headers(auth_headers):
     headers = get_request_header(project=PROJECT_ID, organization=ORG_ID)

@@ -13,22 +13,10 @@ from test.localfvt.utils import header
 import traceback
 import pytest
 import re
+from test.localfvt.utils import(SHARE_SCOPE_PLATFORM, SHARE_SCOPE_ORGANIZATION, SHARE_SCOPE_PROJECT,
+                                SHARE_SCOPE_USER, SHARE_SCOPE_UNKNOWN, OWNER_TYPE_USER, OWNER_TYPE_PROJECT, OWNER_TYPE_ORGANIZATION, OWNER_TYPE_PLATFORM, ORG_UNIT_TYPE_PLATFORM, ORG_UNIT_TYPE_ORGANIZATION, ORG_UNIT_TYPE_PROJECT)
 
-# 常量定义 - 与 Go 代码中的常量保持一致
-SHARE_SCOPE_PUBLIC = "public"
-SHARE_SCOPE_ORGANIZATION = "organization"
-SHARE_SCOPE_PROJECT = "project"
-SHARE_SCOPE_USER = "user"
-SHARE_SCOPE_UNKNOWN = "unknown"
 
-OWNER_TYPE_USER = "user"
-OWNER_TYPE_PROJECT = "project"
-OWNER_TYPE_ORGANIZATION = "organization"
-OWNER_TYPE_PLATFORM = "platform"
-
-ORG_UNIT_TYPE_PLATFORM = "platform"
-ORG_UNIT_TYPE_ORGANIZATION = "organization"
-ORG_UNIT_TYPE_PROJECT = "project"
 
 
 class TestModelRepo:
@@ -1167,7 +1155,7 @@ class TestModelRepo:
             # 测试3: 分享到平台级别
             print("\n=== Test 3: Share Model to Platform Level ===")
             share_request = {
-                "share_scope": SHARE_SCOPE_PUBLIC,
+                "share_scope": SHARE_SCOPE_PLATFORM,
                 "model_info": {
                     "name": "shared-model-platform",
                     "description": "Model shared to platform level"
@@ -5806,7 +5794,7 @@ class TestModelRepo:
             # 步骤2.2: 普通用户分享模型到平台级别
             print("\n=== Step 2.2: Share Model to Platform as Regular User ===")
             share_request = {
-                "share_scope": SHARE_SCOPE_PUBLIC,
+                "share_scope": SHARE_SCOPE_PLATFORM,
                 "model_info": {
                     "name": f"shared-by-user-to-platform-{int(time.time())}",
                     "description": "普通用户分享到平台级别的模型"

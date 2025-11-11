@@ -18,13 +18,13 @@ const (
 func (scope ScopeType) String() string {
 	switch scope {
 	case ScopePlatform:
-		return "platform"
+		return PlatformLevel
 	case ScopeOrganization:
-		return "organization"
+		return OrganizationLevel
 	case ScopeProject:
-		return "project"
+		return ProjectLevel
 	case ScopeQueue:
-		return "queue"
+		return QueueLevel
 	default:
 		return ""
 	}
@@ -33,13 +33,13 @@ func (scope ScopeType) String() string {
 // GetScopeTypeFromString get ScopeType type from the string type
 func GetScopeTypeFromString(s string) ScopeType {
 	switch s {
-	case "platform":
+	case PlatformLevel:
 		return ScopePlatform
-	case "organization":
+	case OrganizationLevel:
 		return ScopeOrganization
-	case "project":
+	case ProjectLevel:
 		return ScopeProject
-	case "queue":
+	case QueueLevel:
 		return ScopeQueue
 	default:
 		return 0
