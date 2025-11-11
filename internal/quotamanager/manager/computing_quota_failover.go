@@ -16,6 +16,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/quotamanager/cache/node"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbjob "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
+	pbcenter "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
 
 	"go.uber.org/zap"
 	"k8s.io/apimachinery/pkg/util/sets"
@@ -27,6 +28,46 @@ var DefaultVolcanoQueueSet = sets.NewString(
 	"root",
 	"default",
 )
+
+// InitializeOrDie 初始化配额管理器，如果失败则panic
+func (m *InternalQuotaManager) InitializeOrDie(fakeK8sClient, mockFileSystem bool) {
+	m.RestoreComputingQuotaFromFailover(context.Background(), fakeK8sClient)
+	m.RestoreStorageQuotaFromFailover(mockFileSystem)
+	m.IsFirstStartup()
+	m.restorePriorityClass(fakeK8sClient)
+}
+
+// IsFirstStartup 检查是否是第一次启动，如果是则创建平台配额
+func (m *InternalQuotaManager) IsFirstStartup() {
+	platformID := commonapi.GetPlatformID()
+	_, err := m.resourceClient.GetQueue(context.Background(), platformID.String(), true)
+	if err != nil {
+		_, err = m.CreateQuota(context.Background(), &pbcenter.CreateQuotaRequest{
+			EntityQuota: &pbcenter.EntityQuota{
+				QuotaInfo: &pbcommon.QuotaInfo{
+					ComputingQuotaItemList: []*pbcommon.ComputingQuotaRequestItem{},
+					StorageQuota: &pbcommon.StorageQuota{
+						DevelopmentQuota: &pbcommon.StorageQuotaMeta{
+							TotalQuota: 0,
+							ShareQuota: 0,
+						},
+						AssetQuota: &pbcommon.StorageQuotaMeta{
+							TotalQuota: 0,
+							ShareQuota: 0,
+						},
+					},
+				},
+				PlatformId: platformID.String(),
+				EntityId:   platformID.String(),
+				EntityType: types.PlatformLevel,
+				EntityName: "",
+			},
+		})
+		if err != nil {
+			zap.S().Panicf("failed create platform quota on first startup: %v", err)
+		}
+	}
+}
 
 // RestoreComputingQuotaFromFailover 计算配额的恢复
 func (m *InternalQuotaManager) RestoreComputingQuotaFromFailover(ctx context.Context, fakeK8sClient bool) {
@@ -52,7 +93,6 @@ func (m *InternalQuotaManager) RestoreComputingQuotaFromFailover(ctx context.Con
 	if err := m.restoreVolcanoQueue(ctx, fakeK8sClient); err != nil {
 		logger.Panicf("failed to restore volcano queue: %v", err)
 	}
-	m.restorePriorityClass(fakeK8sClient)
 	logger.Infof("restore computing quota from failover completed")
 }
 

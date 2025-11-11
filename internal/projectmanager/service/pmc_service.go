@@ -46,7 +46,6 @@ func NewPMCService(
 	if pmcManager == nil {
 		panic(fmt.Errorf("failed to create PMCManager instance"))
 	}
-	pmcManager.Init()
 	pmcManager.Recover()
 
 	return &PMCService{
