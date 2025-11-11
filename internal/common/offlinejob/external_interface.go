@@ -4,7 +4,6 @@ package offlinejob
 import (
 	"context"
 	"fmt"
-	"slices"
 	"strings"
 
 	"gitlab.bjuci.io/platform-be/internal/api"
@@ -57,22 +56,14 @@ func CheckListPermissionsAndGetOrg(
 			projectIDs = append(projectIDs, target.ID)
 		}
 	}
+	zap.S().Debugf("[ProjectManager] fetch permission targets: %v", projectIDs)
 
-	if header.GetContext().GetInManagementMode() {
-		// 必须保证projectList不为空
-		if len(projectIDs) == 0 {
-			zap.S().Errorf("user has no project permission")
-			return nil, errors.NewRPCErrorf(codes.PermissionDenied, "permission denied")
-		}
-	} else {
-		// 非管理员 如果header中不设置 则失败
-		if header.GetContext().GetProjectId() == "" ||
-			!slices.Contains(projectIDs, types.MustParseUUID(header.GetContext().GetProjectId())) {
-			zap.S().Errorf("user has no project permission")
-			return nil, errors.NewRPCErrorf(codes.PermissionDenied, "permission denied")
-		}
-
+	// 管理标识仅与是否查询其他人相关
+	// 只要header中有projectID，则只返回该projectID，否则返回全部列表
+	if header.GetContext().GetProjectId() != "" {
 		projectIDs = []types.UUID{types.MustParseUUID(header.GetContext().GetProjectId())}
+
+		return projectIDs, nil
 	}
 
 	return projectIDs, nil
