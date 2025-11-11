@@ -182,7 +182,7 @@ func (suite *QuotaDetailSuite) TestDeepCopy() {
 			},
 			QuotaID:        types.NewUUID(),
 			OwnerID:        types.NewUUID(),
-			OwnerType:      "project",
+			OwnerType:      types.OwnerTypeStringMap[types.OwnerTypeProject],
 			OrganizationID: types.NewUUID(),
 			ProjectID:      types.NewUUID(),
 			QueueID:        types.NewUUID(),

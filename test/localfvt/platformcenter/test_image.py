@@ -5,7 +5,8 @@ import uuid
 import pytest
 
 from urllib.parse import urlencode
-from test.localfvt.utils import get_request_header, SORT_ORDER_ASC, SORT_ORDER_DESC, SORT_FIELD_CREATED_AT
+from test.localfvt.utils import (get_request_header, SORT_ORDER_ASC, SORT_ORDER_DESC, SORT_FIELD_CREATED_AT,
+                                 OWNER_TYPE_USER, OWNER_TYPE_PROJECT, OWNER_TYPE_ORGANIZATION, OWNER_TYPE_PLATFORM)
 
 
 ORG_ID = "a1b2c3d4-e5f6-4890-abcd-ef1234567890"
@@ -14,7 +15,6 @@ SOURCE_IMAGE = "hub.bjuci.io/library/hello-world:latest"
 CREATOR_NAME = "测试用户3"
 PROJECT_NAME = "项目A"
 ORGANIZATION_NAME = "组织1"
-
 
 def _build_headers(auth_headers):
     headers = get_request_header(project=PROJECT_ID, organization=ORG_ID)
@@ -129,7 +129,7 @@ class TestImageService:
         assert "inference" in image.used_for
         assert image.type == "custom"
         assert image.source_type == "import"
-        assert image.owner_type == "user"
+        assert image.owner_type == OWNER_TYPE_USER
         assert len(image.labels) == 2
         label_keys = [label.key for label in image.labels]
         assert "environment" in label_keys
@@ -191,7 +191,7 @@ class TestImageService:
         print("\n=== Image share test ===")
         share_url = f"/api/v2/images/{created_image_id}/share"
         share_payload = {
-            "owner_type": "project",
+            "owner_type": OWNER_TYPE_PROJECT,
             "owner_id": PROJECT_ID,
             "name": "shared-image-python",
             "tag": "v2.0.0",
@@ -210,7 +210,7 @@ class TestImageService:
         assert shared_image.name == "shared-image-python"
         assert shared_image.tag == "v2.0.0"
         assert shared_image.description == "Shared image by FVT"
-        assert shared_image.owner_type == "project"
+        assert shared_image.owner_type == OWNER_TYPE_PROJECT
         assert shared_image.owner_id == PROJECT_ID
         shared_labels = {l.key: l.value for l in shared_image.labels}
         assert shared_labels["environment"] == "prod"
@@ -502,7 +502,7 @@ class TestImageService:
             return [getattr(img, "id", None) for img in images if getattr(img, "id", None)]
 
         log_step("Create a user image and wait for Active status")
-        user_image_id = _create_image_unique(owner_headers, "user")
+        user_image_id = _create_image_unique(owner_headers, OWNER_TYPE_USER)
         user_image_url = _wait_active(user_image_id, owner_headers)
         log_result(f"User image {user_image_id} activated successfully")
 
@@ -530,7 +530,7 @@ class TestImageService:
 
         share_url = f"/api/v2/images/{user_image_id}/share"
         project_share_payload = {
-            "owner_type": "project",
+            "owner_type": OWNER_TYPE_PROJECT,
             "owner_id": PROJECT_ID,
             "name": f"auth-shared-project-{uuid.uuid4().hex[:4]}",
             "tag": f"v{uuid.uuid4().hex[:4]}",
@@ -548,7 +548,7 @@ class TestImageService:
         log_result(f"Project image {project_image_id} shared successfully")
 
         org_share_payload = {
-            "owner_type": "organization",
+            "owner_type": OWNER_TYPE_ORGANIZATION,
             "owner_id": ORG_ID,
             "name": f"auth-shared-org-{uuid.uuid4().hex[:4]}",
             "tag": f"v{uuid.uuid4().hex[:4]}",
@@ -566,15 +566,15 @@ class TestImageService:
         admin_headers["In-Management-Mode"] = True
 
         log_step("Confirm owner list responses include shared project and organization images")
-        owner_project_ids = _list_image_ids(owner_headers, {"owner_type": ["project"]})
-        owner_org_ids = _list_image_ids(owner_headers, {"owner_type": ["organization"]})
+        owner_project_ids = _list_image_ids(owner_headers, {"owner_type": [OWNER_TYPE_PROJECT]})
+        owner_org_ids = _list_image_ids(owner_headers, {"owner_type": [OWNER_TYPE_ORGANIZATION]})
         assert project_image_id in owner_project_ids, "owner should list project shared image"
         assert org_image_id in owner_org_ids, "owner should list organization shared image"
         log_result("Owner listing covers project and organization images")
 
         log_step("Ensure outsider cannot list shared images in user mode")
-        outsider_project_ids = _list_image_ids(outsider_headers, {"owner_type": ["project"]})
-        outsider_org_ids = _list_image_ids(outsider_headers, {"owner_type": ["organization"]})
+        outsider_project_ids = _list_image_ids(outsider_headers, {"owner_type": [OWNER_TYPE_PROJECT]})
+        outsider_org_ids = _list_image_ids(outsider_headers, {"owner_type": [OWNER_TYPE_ORGANIZATION]})
         assert project_image_id not in outsider_project_ids, "outsider must not list project shared image in user mode"
         assert org_image_id not in outsider_org_ids, "outsider must not list organization shared image in user mode"
         log_result("User mode listings exclude unauthorized shared images")
@@ -582,11 +582,11 @@ class TestImageService:
         log_step("Ensure outsider cannot list shared images in console mode")
         outsider_console_project_ids = _list_image_ids(
             outsider_headers,
-            {"owner_type": ["project"], "mode": "console"},
+            {"owner_type": [OWNER_TYPE_PROJECT], "mode": "console"},
         )
         outsider_console_org_ids = _list_image_ids(
             outsider_headers,
-            {"owner_type": ["organization"], "mode": "console"},
+            {"owner_type": [OWNER_TYPE_ORGANIZATION], "mode": "console"},
         )
         assert project_image_id not in outsider_console_project_ids, "outsider must not list project image in console mode"
         assert org_image_id not in outsider_console_org_ids, "outsider must not list organization image in console mode"
@@ -594,7 +594,7 @@ class TestImageService:
 
         log_step("Validate share target restrictions for project images")
         same_project_payload = {
-            "owner_type": "project",
+            "owner_type": OWNER_TYPE_PROJECT,
             "owner_id": PROJECT_ID,
             "name": f"invalid-project-share-{uuid.uuid4().hex[:6]}",
             "tag": f"v{uuid.uuid4().hex[:4]}",
@@ -608,7 +608,7 @@ class TestImageService:
         assert status == 400, f"expected 400 when sharing project image to same project, got {status}"
 
         project_to_user_payload = {
-            "owner_type": "user",
+            "owner_type": OWNER_TYPE_USER,
             "owner_id": "11",
             "name": f"invalid-project-user-{uuid.uuid4().hex[:6]}",
             "tag": f"v{uuid.uuid4().hex[:4]}",
@@ -624,7 +624,7 @@ class TestImageService:
 
         log_step("Validate share target restrictions for organization images")
         same_org_payload = {
-            "owner_type": "organization",
+            "owner_type": OWNER_TYPE_ORGANIZATION,
             "owner_id": ORG_ID,
             "name": f"invalid-org-share-{uuid.uuid4().hex[:6]}",
             "tag": f"v{uuid.uuid4().hex[:4]}",
@@ -638,7 +638,7 @@ class TestImageService:
         assert status == 400, f"expected 400 when sharing org image to same org, got {status}"
 
         org_to_project_payload = {
-            "owner_type": "project",
+            "owner_type": OWNER_TYPE_PROJECT,
             "owner_id": PROJECT_ID,
             "name": f"invalid-org-project-{uuid.uuid4().hex[:6]}",
             "tag": f"v{uuid.uuid4().hex[:4]}",
@@ -652,7 +652,7 @@ class TestImageService:
         assert status == 400, f"expected 400 when sharing org image to project, got {status}"
 
         org_to_user_payload = {
-            "owner_type": "user",
+            "owner_type": OWNER_TYPE_USER,
             "owner_id": "11",
             "name": f"invalid-org-user-{uuid.uuid4().hex[:6]}",
             "tag": f"v{uuid.uuid4().hex[:4]}",
@@ -667,7 +667,7 @@ class TestImageService:
         log_result("Organization image share rejected same-scope and down-scope targets")
 
         platform_share_payload = {
-            "owner_type": "platform",
+            "owner_type": OWNER_TYPE_PLATFORM,
             "owner_id": "platform",
             "name": f"auth-shared-platform-{uuid.uuid4().hex[:4]}",
             "tag": f"v{uuid.uuid4().hex[:4]}",
@@ -949,7 +949,7 @@ class TestImageService:
 
             log_step("Share the image to the project and validate usage increase")
             project_share_payload = {
-                "owner_type": "project",
+                "owner_type": OWNER_TYPE_PROJECT,
                 "owner_id": PROJECT_ID,
                 "name": f"quota-share-{uuid.uuid4().hex[:6]}",
                 "tag": f"v{uuid.uuid4().hex[:4]}",
@@ -1128,7 +1128,7 @@ class TestImageService:
 
             log_step("Share primary image to project to obtain copy variant")
             share_payload = {
-                "owner_type": "project",
+                "owner_type": OWNER_TYPE_PROJECT,
                 "owner_id": PROJECT_ID,
                 "name": f"list-shared",
                 "tag": f"s{uuid.uuid4().hex[:6]}",
@@ -1207,17 +1207,17 @@ class TestImageService:
             log_result("Type and status filters returned expected results")
 
             log_step("Filter images by owner_type")
-            user_images, _ = _list_images({"owner_type": "user"})
+            user_images, _ = _list_images({"owner_type": OWNER_TYPE_USER})
             user_ids = {img.id for img in user_images}
             assert primary_id in user_ids and secondary_id in user_ids, "user filter should include user-owned images"
             assert records["project_shared"]["id"] not in user_ids, "user filter should exclude project image"
 
-            project_images, _ = _list_images({"owner_type": "project"})
+            project_images, _ = _list_images({"owner_type": OWNER_TYPE_PROJECT})
             project_ids = {img.id for img in project_images}
             assert records["project_shared"]["id"] in project_ids, "project filter should include shared image"
             assert primary_id not in project_ids, "project filter should not list user image"
 
-            combined_images, _ = _list_images({"owner_type": ["user", "project"]})
+            combined_images, _ = _list_images({"owner_type": [OWNER_TYPE_USER, OWNER_TYPE_PROJECT]})
             combined_ids = {
                 img.id
                 for img in combined_images
@@ -1228,7 +1228,7 @@ class TestImageService:
 
             log_step("Validate created_at sorting for user images")
             asc_images, _ = _list_images({
-                "owner_type": "user",
+                "owner_type": OWNER_TYPE_USER,
                 "paging.sort": SORT_FIELD_CREATED_AT,
                 "paging.order": SORT_ORDER_ASC,
             })
@@ -1236,7 +1236,7 @@ class TestImageService:
             assert asc_order == [primary_id, secondary_id], "ascending order should list primary before secondary"
 
             desc_images, _ = _list_images({
-                "owner_type": "user",
+                "owner_type": OWNER_TYPE_USER,
                 "paging.sort": SORT_FIELD_CREATED_AT,
                 "paging.order": SORT_ORDER_DESC,
             })
@@ -1305,7 +1305,7 @@ class TestImageService:
 
         def _share_stat_image(image_id, name_suffix, labels):
             payload = {
-                "owner_type": "project",
+                "owner_type": OWNER_TYPE_PROJECT,
                 "owner_id": PROJECT_ID,
                 "name": f"{name_prefix}-{name_suffix}",
                 "tag": f"s{uuid.uuid4().hex[:6]}",
@@ -1413,9 +1413,9 @@ class TestImageService:
                 owner_types = {}
 
             owner_types = {str(key): int(value) for key, value in owner_types.items()}
-            assert set(owner_types.keys()).issubset({"user", "project"}), f"unexpected owner_type keys: {owner_types}"
-            assert owner_types.get("user") == 2, f"expected 2 user images, got {owner_types}"
-            assert owner_types.get("project") == 1, f"expected 1 project image, got {owner_types}"
+            assert set(owner_types.keys()).issubset({OWNER_TYPE_USER, OWNER_TYPE_PROJECT}), f"unexpected owner_type keys: {owner_types}"
+            assert owner_types.get(OWNER_TYPE_USER) == 2, f"expected 2 user images, got {owner_types}"
+            assert owner_types.get(OWNER_TYPE_PROJECT) == 1, f"expected 1 project image, got {owner_types}"
 
             label_stats = getattr(statistics_message, "labels", [])
             label_counts = {}

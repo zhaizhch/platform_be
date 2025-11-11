@@ -104,7 +104,7 @@ func (s *OrgMemberSuite) InitTestData() {
 				CreatedAt: time.Now(),
 			},
 			UserID:   1,
-			PeerType: "organization",
+			PeerType: types.OrganizationLevel,
 			PeerID:   testOrganizations[0].ID,
 		},
 		{
@@ -112,7 +112,7 @@ func (s *OrgMemberSuite) InitTestData() {
 				CreatedAt: time.Now(),
 			},
 			UserID:   1,
-			PeerType: "project",
+			PeerType: types.ProjectLevel,
 			PeerID:   testProjects[0].ID,
 		},
 		{
@@ -120,7 +120,7 @@ func (s *OrgMemberSuite) InitTestData() {
 				CreatedAt: time.Now(),
 			},
 			UserID:   1,
-			PeerType: "project",
+			PeerType: types.ProjectLevel,
 			PeerID:   testProjects[1].ID,
 		},
 		{
@@ -128,7 +128,7 @@ func (s *OrgMemberSuite) InitTestData() {
 				CreatedAt: time.Now(),
 			},
 			UserID:   1,
-			PeerType: "organization",
+			PeerType: types.OrganizationLevel,
 			PeerID:   testOrganizations[1].ID,
 		},
 		{
@@ -136,7 +136,7 @@ func (s *OrgMemberSuite) InitTestData() {
 				CreatedAt: time.Now().Add(time.Second),
 			},
 			UserID:   2,
-			PeerType: "organization",
+			PeerType: types.OrganizationLevel,
 			PeerID:   testOrganizations[0].ID,
 		},
 	}

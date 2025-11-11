@@ -226,7 +226,7 @@ func ToModelStatus(status string) models.Status {
 func ToProtoOwnerType(ot types.OwnerType) string {
 	for key, value := range types.StringToOwnerTypeMap {
 		if value == ot {
-			return strings.ToLower(key)
+			return key
 		}
 	}
 	return ""
@@ -242,13 +242,13 @@ func ToProtoOwnerType(ot types.OwnerType) string {
 // - bool: 是否解析成功
 //
 // 处理流程:
-// 1. 统一转换为大写以复用 StringToOwnerTypeMap
+// 1. 统一转换为小写以复用 StringToOwnerTypeMap
 // 2. 命中映射时返回对应枚举和 true，否则返回 false
 func ParseProtoOwnerType(ot string) (types.OwnerType, bool) {
 	if ot == "" {
 		return 0, false
 	}
-	ownerType, ok := types.StringToOwnerTypeMap[strings.ToUpper(ot)]
+	ownerType, ok := types.StringToOwnerTypeMap[strings.ToLower(ot)]
 	return ownerType, ok
 }
 

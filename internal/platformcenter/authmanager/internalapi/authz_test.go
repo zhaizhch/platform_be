@@ -70,7 +70,7 @@ func (s *AuthzTestSuite) TestVerifyPermissionsPositive() {
 			userID: 9,
 			permissionList: []VerifyPermissionItem{
 				{
-					OrgUnit: internalapi.OrgUnit{Type: "organization", ID: s.organizationIDs[1]},
+					OrgUnit: internalapi.OrgUnit{Type: types.OrganizationLevel, ID: s.organizationIDs[1]},
 					PermissionIDs: []int64{
 						api.PermissionIDMap[api.PermissionViewOrganization],
 						api.PermissionIDMap[api.PermissionViewOrganizationMeta],
@@ -84,7 +84,7 @@ func (s *AuthzTestSuite) TestVerifyPermissionsPositive() {
 					},
 				},
 				{
-					OrgUnit: internalapi.OrgUnit{Type: "project", ID: s.projectIDs[2]},
+					OrgUnit: internalapi.OrgUnit{Type: types.ProjectLevel, ID: s.projectIDs[2]},
 					PermissionIDs: []int64{
 						api.PermissionIDMap[api.PermissionViewProjectMeta],
 						api.PermissionIDMap[api.PermissionViewProject],
@@ -93,7 +93,7 @@ func (s *AuthzTestSuite) TestVerifyPermissionsPositive() {
 			},
 			expectLackedPermission: []LackedPermissionItem{
 				{
-					OrgUnit: internalapi.OrgUnit{Type: "organization", ID: s.organizationIDs[1]},
+					OrgUnit: internalapi.OrgUnit{Type: types.OrganizationLevel, ID: s.organizationIDs[1]},
 					Permissions: []int64{
 						api.PermissionIDMap[api.PermissionFreezeOrganization],
 						api.PermissionIDMap[api.PermissionUnfreezeOrganization],
@@ -109,7 +109,7 @@ func (s *AuthzTestSuite) TestVerifyPermissionsPositive() {
 			userID: 9,
 			permissionList: []VerifyPermissionItem{
 				{
-					OrgUnit: internalapi.OrgUnit{Type: "organization", ID: s.organizationIDs[1]},
+					OrgUnit: internalapi.OrgUnit{Type: types.OrganizationLevel, ID: s.organizationIDs[1]},
 					PermissionIDs: []int64{
 						api.PermissionIDMap[api.PermissionViewOrganization],
 						api.PermissionIDMap[api.PermissionViewOrganizationMeta],
@@ -120,7 +120,7 @@ func (s *AuthzTestSuite) TestVerifyPermissionsPositive() {
 					},
 				},
 				{
-					OrgUnit: internalapi.OrgUnit{Type: "project", ID: s.projectIDs[2]},
+					OrgUnit: internalapi.OrgUnit{Type: types.ProjectLevel, ID: s.projectIDs[2]},
 					PermissionIDs: []int64{
 						api.PermissionIDMap[api.PermissionViewProjectMeta],
 						api.PermissionIDMap[api.PermissionViewProject],
@@ -129,7 +129,7 @@ func (s *AuthzTestSuite) TestVerifyPermissionsPositive() {
 			},
 			expectLackedPermission: []LackedPermissionItem{
 				{
-					OrgUnit: internalapi.OrgUnit{Type: "organization", ID: s.organizationIDs[1]},
+					OrgUnit: internalapi.OrgUnit{Type: types.OrganizationLevel, ID: s.organizationIDs[1]},
 					Permissions: []int64{
 						api.PermissionIDMap[api.PermissionViewOrganization],
 						api.PermissionIDMap[api.PermissionCreateProject],
@@ -139,7 +139,7 @@ func (s *AuthzTestSuite) TestVerifyPermissionsPositive() {
 					},
 				},
 				{
-					OrgUnit: internalapi.OrgUnit{Type: "project", ID: s.projectIDs[2]},
+					OrgUnit: internalapi.OrgUnit{Type: types.ProjectLevel, ID: s.projectIDs[2]},
 					Permissions: []int64{
 						api.PermissionIDMap[api.PermissionViewProject],
 					},
@@ -153,13 +153,13 @@ func (s *AuthzTestSuite) TestVerifyPermissionsPositive() {
 			userID: 11,
 			permissionList: []VerifyPermissionItem{
 				{
-					OrgUnit: internalapi.OrgUnit{Type: "organization", ID: s.organizationIDs[1]},
+					OrgUnit: internalapi.OrgUnit{Type: types.OrganizationLevel, ID: s.organizationIDs[1]},
 					PermissionIDs: []int64{
 						api.PermissionIDMap[api.PermissionViewOrganizationMeta],
 					},
 				},
 				{
-					OrgUnit: internalapi.OrgUnit{Type: "project", ID: s.projectIDs[2]},
+					OrgUnit: internalapi.OrgUnit{Type: types.ProjectLevel, ID: s.projectIDs[2]},
 					PermissionIDs: []int64{
 						api.PermissionIDMap[api.PermissionViewProjectMeta],
 						api.PermissionIDMap[api.PermissionViewProject],
@@ -170,7 +170,7 @@ func (s *AuthzTestSuite) TestVerifyPermissionsPositive() {
 			},
 			expectLackedPermission: []LackedPermissionItem{
 				{
-					OrgUnit: internalapi.OrgUnit{Type: "project", ID: s.projectIDs[2]},
+					OrgUnit: internalapi.OrgUnit{Type: types.ProjectLevel, ID: s.projectIDs[2]},
 					Permissions: []int64{
 						api.PermissionIDMap[api.PermissionViewProject],
 						api.PermissionIDMap[api.PermissionModifyProjectMeta],
@@ -211,7 +211,7 @@ func (s *AuthzTestSuite) TestVerifyPermissionsPositive() {
 			userID: 1,
 			permissionList: []VerifyPermissionItem{
 				{
-					OrgUnit: internalapi.OrgUnit{Type: "platform", ID: api.GetPlatformID()},
+					OrgUnit: internalapi.OrgUnit{Type: types.PlatformLevel, ID: api.GetPlatformID()},
 					PermissionIDs: []int64{
 						api.PermissionIDMap[api.PermissionViewPlatform],
 						api.PermissionIDMap[api.PermissionModifyPlatform],
@@ -226,7 +226,7 @@ func (s *AuthzTestSuite) TestVerifyPermissionsPositive() {
 			userID: 1,
 			permissionList: []VerifyPermissionItem{
 				{
-					OrgUnit: internalapi.OrgUnit{Type: "platform", ID: api.GetPlatformID()},
+					OrgUnit: internalapi.OrgUnit{Type: types.PlatformLevel, ID: api.GetPlatformID()},
 					PermissionIDs: []int64{
 						api.PermissionIDMap[api.PermissionViewPlatform],
 						api.PermissionIDMap[api.PermissionModifyPlatform],
@@ -237,7 +237,7 @@ func (s *AuthzTestSuite) TestVerifyPermissionsPositive() {
 			failOnNonActive:  true,
 			expectLackedPermission: []LackedPermissionItem{
 				{
-					OrgUnit: internalapi.OrgUnit{Type: "platform", ID: api.GetPlatformID()},
+					OrgUnit: internalapi.OrgUnit{Type: types.PlatformLevel, ID: api.GetPlatformID()},
 					Permissions: []int64{
 						api.PermissionIDMap[api.PermissionViewPlatform],
 						api.PermissionIDMap[api.PermissionModifyPlatform],
@@ -276,11 +276,11 @@ func (s *AuthzTestSuite) TestGetTargetsUserHasPermissionPositive() {
 			inManagementMode: true,
 			expectedTargets: []*internalapi.OrgUnit{
 				{
-					Type: "organization",
+					Type: types.OrganizationLevel,
 					ID:   s.organizationIDs[0],
 				},
 				{
-					Type: "project",
+					Type: types.ProjectLevel,
 					ID:   s.projectIDs[0],
 				},
 			},
@@ -292,7 +292,7 @@ func (s *AuthzTestSuite) TestGetTargetsUserHasPermissionPositive() {
 			inManagementMode: true,
 			expectedTargets: []*internalapi.OrgUnit{
 				{
-					Type: "project",
+					Type: types.ProjectLevel,
 					ID:   s.projectIDs[0],
 				},
 			},
@@ -311,7 +311,7 @@ func (s *AuthzTestSuite) TestGetTargetsUserHasPermissionPositive() {
 			inManagementMode: true,
 			expectedTargets: []*internalapi.OrgUnit{
 				{
-					Type: "project",
+					Type: types.ProjectLevel,
 					ID:   s.projectIDs[1],
 				},
 			},
@@ -323,7 +323,7 @@ func (s *AuthzTestSuite) TestGetTargetsUserHasPermissionPositive() {
 			inManagementMode: false,
 			expectedTargets: []*internalapi.OrgUnit{
 				{
-					Type: "project",
+					Type: types.ProjectLevel,
 					ID:   s.projectIDs[2],
 				},
 			},

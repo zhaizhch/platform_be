@@ -424,20 +424,19 @@ func (r *modelRepoImpl) applyStringArrayCondition(
 		ownerTypeInts := make([]int32, 0, len(values))
 		for i, value := range values {
 			trace.GetLogger(ctx).Infof("Repository Layer: Converting ownertype[%d]: %s", i, value)
-			switch strings.ToUpper(value) {
-			case "USER", "PERSONAL":
-				ownerTypeInts = append(ownerTypeInts, 1) // OwnerTypeUser
-				trace.GetLogger(ctx).Infof("Repository Layer: Mapped %s -> 1 (USER)", value)
-			case "PROJECT":
-				ownerTypeInts = append(ownerTypeInts, 2) // OwnerTypeProject
-				trace.GetLogger(ctx).Infof("Repository Layer: Mapped %s -> 2 (PROJECT)", value)
-			case "ORGANIZATION":
-				ownerTypeInts = append(ownerTypeInts, 3) // OwnerTypeOrganization
-				trace.GetLogger(ctx).Infof("Repository Layer: Mapped %s -> 3 (ORGANIZATION)", value)
-			case "PLATFORM":
-				ownerTypeInts = append(ownerTypeInts, 4) // OwnerTypePlatform
-				trace.GetLogger(ctx).Infof("Repository Layer: Mapped %s -> 4 (PLATFORM)", value)
-			default:
+			// 统一转换为小写以匹配 StringToOwnerTypeMap 的键
+			normalizedValue := strings.ToLower(value)
+			// 处理 "PERSONAL" 的特殊情况，映射到 "user"
+			if normalizedValue == "personal" {
+				normalizedValue = "user"
+			}
+			// 使用 types.ParseOwnerType 解析字符串为 OwnerType
+			ownerType := types.ParseOwnerType(normalizedValue)
+			if ownerType.IsValid() {
+				ownerTypeInts = append(ownerTypeInts, int32(ownerType))
+				trace.GetLogger(ctx).
+					Infof("Repository Layer: Mapped %s -> %d (%s)", value, ownerType, ownerType.String())
+			} else {
 				trace.GetLogger(ctx).Warnf("Repository Layer: Unknown owner type: %s", value)
 			}
 		}

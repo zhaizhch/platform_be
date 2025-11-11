@@ -43,7 +43,7 @@ func (suite *QuotaOwnerBindingSuite) TestQuotaOwnerBinding() {
 			},
 			QuotaID:        types.NewUUID(),
 			OwnerID:        projectID,
-			OwnerType:      "project",
+			OwnerType:      types.OwnerTypeStringMap[types.OwnerTypeProject],
 			OrganizationID: organizationID,
 			ProjectID:      projectID,
 			CreatorID:      213921,
@@ -54,7 +54,7 @@ func (suite *QuotaOwnerBindingSuite) TestQuotaOwnerBinding() {
 			},
 			QuotaID:        types.NewUUID(),
 			OwnerID:        organizationID,
-			OwnerType:      "organization",
+			OwnerType:      types.OwnerTypeStringMap[types.OwnerTypeOrganization],
 			OrganizationID: organizationID,
 			ProjectID:      projectID,
 			CreatorID:      213921,
@@ -91,7 +91,7 @@ func (suite *QuotaOwnerBindingSuite) TestQuotaOwnerBinding() {
 	suite.Equal(true, reflect.DeepEqual(quotaOwnerBindings[0], quotaOwnerBindings4[0]))
 	quotaOwnerBindings5, err := suite.accessor.ListQuotaOwnerBindings(suite.DB(), &QuotaQueryParams{
 		BaseQueryParams: BaseQueryParams{
-			EntityType: "project",
+			EntityType: types.ProjectLevel,
 		},
 	})
 	suite.Nil(err)

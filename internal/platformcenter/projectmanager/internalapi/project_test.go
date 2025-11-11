@@ -121,13 +121,13 @@ func (s *ProjectTestSuite) InitTestData() {
 	userPeerRelation := []pmapi.UserPeerRelation{
 		{
 			UserID:   1,
-			PeerType: "organization",
+			PeerType: types.OrganizationLevel,
 			PeerID:   s.organizationIDs[0],
 			Status:   "active",
 		},
 		{
 			UserID:   1,
-			PeerType: "project",
+			PeerType: types.ProjectLevel,
 			PeerID:   s.projectIDs[0],
 			Status:   "active",
 		},
@@ -139,19 +139,19 @@ func (s *ProjectTestSuite) InitTestData() {
 		},
 		{
 			UserID:   1,
-			PeerType: "organization",
+			PeerType: types.OrganizationLevel,
 			PeerID:   s.organizationIDs[1],
 			Status:   "active",
 		},
 		{
 			UserID:   2,
-			PeerType: "organization",
+			PeerType: types.OrganizationLevel,
 			PeerID:   s.organizationIDs[0],
 			Status:   "active",
 		},
 		{
 			UserID:   2,
-			PeerType: "project",
+			PeerType: types.ProjectLevel,
 			PeerID:   s.projectIDs[0],
 			Status:   "active",
 		},
@@ -163,7 +163,7 @@ func (s *ProjectTestSuite) InitTestData() {
 		},
 		{
 			UserID:   2,
-			PeerType: "project",
+			PeerType: types.ProjectLevel,
 			PeerID:   s.projectIDs[1],
 			Status:   "deleting",
 		},
@@ -220,7 +220,7 @@ func (s *ProjectTestSuite) InitTestData() {
 
 func (s *ProjectTestSuite) buildOrgInTreeFromOrg(organization *pmapi.Organization) *OrgUnitInTree {
 	return &OrgUnitInTree{
-		Type:   "organization",
+		Type:   types.OrganizationLevel,
 		ID:     organization.ID,
 		Name:   organization.Name,
 		Status: organization.Status,
@@ -229,7 +229,7 @@ func (s *ProjectTestSuite) buildOrgInTreeFromOrg(organization *pmapi.Organizatio
 
 func (s *ProjectTestSuite) buildOrgInTreeFromProject(project *pmapi.Project) *OrgUnitInTree {
 	projectNode := &OrgUnitInTree{
-		Type:   "project",
+		Type:   types.ProjectLevel,
 		ID:     project.ID,
 		Name:   project.Name,
 		Status: project.Status,
@@ -258,35 +258,35 @@ func (s *ProjectTestSuite) TestIsOrgUnitActive() {
 	}{
 		{
 			target: OrgUnit{
-				Type: "organization",
+				Type: types.OrganizationLevel,
 				ID:   s.organizationIDs[0],
 			},
 			expect: s.organizations[0].Status == "active",
 		},
 		{
 			target: OrgUnit{
-				Type: "project",
+				Type: types.ProjectLevel,
 				ID:   s.projectIDs[0],
 			},
 			expect: s.projects[0].Status == "active",
 		},
 		{
 			target: OrgUnit{
-				Type: "organization",
+				Type: types.OrganizationLevel,
 				ID:   s.organizationIDs[1],
 			},
 			expect: s.organizations[1].Status == "active",
 		},
 		{
 			target: OrgUnit{
-				Type: "project",
+				Type: types.ProjectLevel,
 				ID:   s.projectIDs[1],
 			},
 			expect: s.projects[1].Status == "active",
 		},
 		{
 			target: OrgUnit{
-				Type: "project",
+				Type: types.ProjectLevel,
 				ID:   s.projectIDs[1],
 			},
 			expect: s.projects[1].Status == "active",
@@ -315,7 +315,7 @@ func (s *ProjectTestSuite) TestIsUserActiveInOrgUnit() {
 	}{
 		{
 			target: OrgUnit{
-				Type: "organization",
+				Type: types.OrganizationLevel,
 				ID:   s.organizationIDs[0],
 			},
 			userID: 1,
@@ -323,7 +323,7 @@ func (s *ProjectTestSuite) TestIsUserActiveInOrgUnit() {
 		},
 		{
 			target: OrgUnit{
-				Type: "project",
+				Type: types.ProjectLevel,
 				ID:   s.projectIDs[0],
 			},
 			userID: 1,
@@ -331,7 +331,7 @@ func (s *ProjectTestSuite) TestIsUserActiveInOrgUnit() {
 		},
 		{
 			target: OrgUnit{
-				Type: "organization",
+				Type: types.OrganizationLevel,
 				ID:   s.organizationIDs[1],
 			},
 			userID: 1,
@@ -348,7 +348,7 @@ func (s *ProjectTestSuite) TestIsUserActiveInOrgUnit() {
 		},
 		{
 			target: OrgUnit{
-				Type: "project",
+				Type: types.ProjectLevel,
 				ID:   s.projectIDs[0],
 			},
 			userID: 2,
@@ -387,7 +387,7 @@ func (s *ProjectTestSuite) TestIsMemberOfOrgUnit() {
 	}{
 		{
 			target: OrgUnit{
-				Type: "organization",
+				Type: types.OrganizationLevel,
 				ID:   s.organizationIDs[0],
 			},
 			userID: 1,
@@ -395,7 +395,7 @@ func (s *ProjectTestSuite) TestIsMemberOfOrgUnit() {
 		},
 		{
 			target: OrgUnit{
-				Type: "project",
+				Type: types.ProjectLevel,
 				ID:   s.projectIDs[0],
 			},
 			userID: 1,
@@ -403,7 +403,7 @@ func (s *ProjectTestSuite) TestIsMemberOfOrgUnit() {
 		},
 		{
 			target: OrgUnit{
-				Type: "organization",
+				Type: types.OrganizationLevel,
 				ID:   s.organizationIDs[1],
 			},
 			userID: 1,
@@ -427,7 +427,7 @@ func (s *ProjectTestSuite) TestIsMemberOfOrgUnit() {
 		},
 		{
 			target: OrgUnit{
-				Type: "project",
+				Type: types.ProjectLevel,
 				ID:   s.projectIDs[0],
 			},
 			userID: 2,
@@ -451,7 +451,7 @@ func (s *ProjectTestSuite) TestIsMemberOfOrgUnit() {
 		},
 		{
 			target: OrgUnit{
-				Type: "organization",
+				Type: types.OrganizationLevel,
 				ID:   s.organizationIDs[1],
 			},
 			userID: 2,
@@ -481,11 +481,11 @@ func (s *ProjectTestSuite) TestGetOrgUnitsWithIDs() {
 		{
 			targets: []*OrgUnit{
 				{
-					Type: "organization",
+					Type: types.OrganizationLevel,
 					ID:   s.organizationIDs[0],
 				},
 				{
-					Type: "project",
+					Type: types.ProjectLevel,
 					ID:   s.projectIDs[0],
 				},
 			},
@@ -498,11 +498,11 @@ func (s *ProjectTestSuite) TestGetOrgUnitsWithIDs() {
 		{
 			targets: []*OrgUnit{
 				{
-					Type: "project",
+					Type: types.ProjectLevel,
 					ID:   s.projectIDs[0],
 				},
 				{
-					Type: "project",
+					Type: types.ProjectLevel,
 					ID:   s.projectIDs[1],
 				},
 			},
@@ -515,15 +515,15 @@ func (s *ProjectTestSuite) TestGetOrgUnitsWithIDs() {
 		{
 			targets: []*OrgUnit{
 				{
-					Type: "project",
+					Type: types.ProjectLevel,
 					ID:   s.projectIDs[0],
 				},
 				{
-					Type: "project",
+					Type: types.ProjectLevel,
 					ID:   s.projectIDs[1],
 				},
 				{
-					Type: "organization",
+					Type: types.OrganizationLevel,
 					ID:   s.organizationIDs[0],
 				},
 			},
@@ -537,19 +537,19 @@ func (s *ProjectTestSuite) TestGetOrgUnitsWithIDs() {
 		{
 			targets: []*OrgUnit{
 				{
-					Type: "project",
+					Type: types.ProjectLevel,
 					ID:   s.projectIDs[0],
 				},
 				{
-					Type: "project",
+					Type: types.ProjectLevel,
 					ID:   s.projectIDs[1],
 				},
 				{
-					Type: "project",
+					Type: types.ProjectLevel,
 					ID:   testBadIDs[0],
 				},
 				{
-					Type: "organization",
+					Type: types.OrganizationLevel,
 					ID:   testBadIDs[1],
 				},
 			},
@@ -639,13 +639,13 @@ func (s *ProjectTestSuite) TestGetUserLocatedOrgUnitTree() {
 			expectedOrgUnitsInfo: []*OrgUnitInTree{
 				s.unitMap[s.organizationIDs[1].String()],
 				{
-					Type:   "organization",
+					Type:   types.OrganizationLevel,
 					ID:     s.organizations[0].ID,
 					Name:   s.organizations[0].Name,
 					Status: s.organizations[0].Status,
 					Children: []*OrgUnitInTree{
 						{
-							Type:   "project",
+							Type:   types.ProjectLevel,
 							ID:     s.projects[0].ID,
 							Name:   s.projects[0].Name,
 							Status: s.projects[0].Status,
@@ -669,19 +669,19 @@ func (s *ProjectTestSuite) TestGetUserLocatedOrgUnitTree() {
 			returnFromTop: true,
 			expectedOrgUnitsInfo: []*OrgUnitInTree{
 				{
-					Type:   "organization",
+					Type:   types.OrganizationLevel,
 					ID:     s.organizations[0].ID,
 					Name:   s.organizations[0].Name,
 					Status: s.organizations[0].Status,
 					Children: []*OrgUnitInTree{
 						{
-							Type:   "project",
+							Type:   types.ProjectLevel,
 							ID:     s.projects[0].ID,
 							Name:   s.projects[0].Name,
 							Status: s.projects[0].Status,
 						},
 						{
-							Type:   "project",
+							Type:   types.ProjectLevel,
 							ID:     s.projects[1].ID,
 							Name:   s.projects[1].Name,
 							Status: s.projects[1].Status,
@@ -699,13 +699,13 @@ func (s *ProjectTestSuite) TestGetUserLocatedOrgUnitTree() {
 			asManagementRoles: true,
 			expectedOrgUnitsInfo: []*OrgUnitInTree{
 				{
-					Type:   "organization",
+					Type:   types.OrganizationLevel,
 					ID:     s.organizations[0].ID,
 					Name:   s.organizations[0].Name,
 					Status: s.organizations[0].Status,
 					Children: []*OrgUnitInTree{
 						{
-							Type:   "project",
+							Type:   types.ProjectLevel,
 							ID:     s.projects[0].ID,
 							Name:   s.projects[0].Name,
 							Status: s.projects[0].Status,
@@ -729,13 +729,13 @@ func (s *ProjectTestSuite) TestGetUserLocatedOrgUnitTree() {
 			asManagementRoles: true,
 			expectedOrgUnitsInfo: []*OrgUnitInTree{
 				{
-					Type:   "project",
+					Type:   types.ProjectLevel,
 					ID:     s.projects[0].ID,
 					Name:   s.projects[0].Name,
 					Status: s.projects[0].Status,
 				},
 				{
-					Type:   "organization",
+					Type:   types.OrganizationLevel,
 					ID:     s.organizations[1].ID,
 					Name:   s.organizations[1].Name,
 					Status: s.organizations[1].Status,
@@ -749,13 +749,13 @@ func (s *ProjectTestSuite) TestGetUserLocatedOrgUnitTree() {
 			asManagementRoles: true,
 			expectedOrgUnitsInfo: []*OrgUnitInTree{
 				{
-					Type:   "project",
+					Type:   types.ProjectLevel,
 					ID:     s.projects[0].ID,
 					Name:   s.projects[0].Name,
 					Status: s.projects[0].Status,
 				},
 				{
-					Type:   "organization",
+					Type:   types.OrganizationLevel,
 					ID:     s.organizations[1].ID,
 					Name:   s.organizations[1].Name,
 					Status: s.organizations[1].Status,

@@ -411,19 +411,19 @@ func TestShareModelRevision_OwnerTypeAndState(t *testing.T) {
 	}{
 		{
 			name:              "分享到项目级别",
-			shareScope:        types.ShareScopeProject,
+			shareScope:        types.ProjectLevel,
 			expectedOwnerType: types.OwnerTypeProject,
 			description:       "分享到项目级别时，OwnerType应该是PROJECT",
 		},
 		{
 			name:              "分享到组织级别",
-			shareScope:        types.ShareScopeOrganization,
+			shareScope:        types.OrganizationLevel,
 			expectedOwnerType: types.OwnerTypeOrganization,
 			description:       "分享到组织级别时，OwnerType应该是ORGANIZATION",
 		},
 		{
 			name:              "分享到平台级别",
-			shareScope:        types.ShareScopePublic,
+			shareScope:        types.PlatformLevel,
 			expectedOwnerType: types.OwnerTypePlatform,
 			description:       "分享到平台级别时，OwnerType应该是PLATFORM",
 		},
@@ -434,11 +434,11 @@ func TestShareModelRevision_OwnerTypeAndState(t *testing.T) {
 			// 模拟分享逻辑中的OwnerType设置
 			var actualOwnerType types.OwnerType
 			switch tt.shareScope {
-			case types.ShareScopeProject:
+			case types.ProjectLevel:
 				actualOwnerType = types.OwnerTypeProject
-			case types.ShareScopeOrganization:
+			case types.OrganizationLevel:
 				actualOwnerType = types.OwnerTypeOrganization
-			case types.ShareScopePublic:
+			case types.PlatformLevel:
 				actualOwnerType = types.OwnerTypePlatform
 			}
 
@@ -506,28 +506,28 @@ func TestShareModelRevision_ErrorHandling(t *testing.T) {
 	}{
 		{
 			name:        "分享到项目级别需要scope_id",
-			shareScope:  types.ShareScopeProject,
+			shareScope:  types.ProjectLevel,
 			scopeID:     stringPtr("project-123"),
 			expectedErr: false,
 			description: "分享到项目级别时，scope_id是必需的",
 		},
 		{
 			name:        "分享到组织级别需要scope_id",
-			shareScope:  types.ShareScopeOrganization,
+			shareScope:  types.OrganizationLevel,
 			scopeID:     stringPtr("org-123"),
 			expectedErr: false,
 			description: "分享到组织级别时，scope_id是必需的",
 		},
 		{
 			name:        "分享到平台级别不需要scope_id",
-			shareScope:  types.ShareScopePublic,
+			shareScope:  types.PlatformLevel,
 			scopeID:     nil,
 			expectedErr: false,
 			description: "分享到平台级别时，scope_id不是必需的",
 		},
 		{
 			name:        "分享到项目级别但缺少scope_id",
-			shareScope:  types.ShareScopeProject,
+			shareScope:  types.ProjectLevel,
 			scopeID:     nil,
 			expectedErr: true,
 			description: "分享到项目级别但缺少scope_id应该返回错误",
@@ -538,7 +538,7 @@ func TestShareModelRevision_ErrorHandling(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// 模拟分享范围验证逻辑
 			var hasError bool
-			if tt.shareScope == types.ShareScopeProject || tt.shareScope == types.ShareScopeOrganization {
+			if tt.shareScope == types.ProjectLevel || tt.shareScope == types.OrganizationLevel {
 				if tt.scopeID == nil || *tt.scopeID == "" {
 					hasError = true
 				}
@@ -609,19 +609,19 @@ func TestShareModelRevision_ModelState(t *testing.T) {
 	}{
 		{
 			name:          "分享到平台级别状态为AVAILABLE",
-			shareScope:    types.ShareScopePublic,
+			shareScope:    types.PlatformLevel,
 			expectedState: types.ModelStateAvailable,
 			description:   "分享到平台级别的模型状态应该为 AVAILABLE",
 		},
 		{
 			name:          "分享到组织级别状态为AVAILABLE",
-			shareScope:    types.ShareScopeOrganization,
+			shareScope:    types.OrganizationLevel,
 			expectedState: types.ModelStateAvailable,
 			description:   "分享到组织级别的模型状态应该为 AVAILABLE",
 		},
 		{
 			name:          "分享到项目级别状态为AVAILABLE",
-			shareScope:    types.ShareScopeProject,
+			shareScope:    types.ProjectLevel,
 			expectedState: types.ModelStateAvailable,
 			description:   "分享到项目级别的模型状态应该为 AVAILABLE",
 		},
@@ -655,19 +655,19 @@ func TestShareModelRevision_OwnerType(t *testing.T) {
 	}{
 		{
 			name:         "分享到平台级别ownertype为PLATFORM",
-			shareScope:   types.ShareScopePublic,
+			shareScope:   types.PlatformLevel,
 			expectedType: types.OwnerTypePlatform,
 			description:  "分享到平台级别的模型 ownertype 应该为 PLATFORM",
 		},
 		{
 			name:         "分享到组织级别ownertype为ORGANIZATION",
-			shareScope:   types.ShareScopeOrganization,
+			shareScope:   types.OrganizationLevel,
 			expectedType: types.OwnerTypeOrganization,
 			description:  "分享到组织级别的模型 ownertype 应该为 ORGANIZATION",
 		},
 		{
 			name:         "分享到项目级别ownertype为PROJECT",
-			shareScope:   types.ShareScopeProject,
+			shareScope:   types.ProjectLevel,
 			expectedType: types.OwnerTypeProject,
 			description:  "分享到项目级别的模型 ownertype 应该为 PROJECT",
 		},
@@ -678,18 +678,18 @@ func TestShareModelRevision_OwnerType(t *testing.T) {
 			// 模拟根据分享范围设置 ownertype
 			var ownerType types.OwnerType
 			switch tt.shareScope {
-			case types.ShareScopePublic:
+			case types.PlatformLevel:
 				ownerType = types.OwnerTypePlatform
-			case types.ShareScopeOrganization:
+			case types.OrganizationLevel:
 				ownerType = types.OwnerTypeOrganization
-			case types.ShareScopeProject:
+			case types.ProjectLevel:
 				ownerType = types.OwnerTypeProject
 			}
 
 			assert.Equal(t, tt.expectedType, ownerType, tt.description)
 
 			// 特别验证项目级别的 ownertype
-			if tt.shareScope == types.ShareScopeProject {
+			if tt.shareScope == types.ProjectLevel {
 				assert.Equal(t, types.OwnerTypeProject, ownerType, "project shared model ownertype must be PROJECT")
 				assert.NotEqual(
 					t,
@@ -710,7 +710,7 @@ func TestShareModelRevision_Comprehensive(t *testing.T) {
 		sourceModelID := "source-model-123"
 
 		// 模拟分享到项目级别的场景
-		shareScope := types.ShareScopeProject
+		shareScope := types.ProjectLevel
 
 		// 1. 验证源字段被正确保留
 		sharedModel := &api.Model{
@@ -774,19 +774,19 @@ func TestShareModelRevision_FieldCompleteness(t *testing.T) {
 	}{
 		{
 			name:        "平台级分享模型字段完整性",
-			shareScope:  types.ShareScopePublic,
+			shareScope:  types.PlatformLevel,
 			scopeID:     nil,
 			description: "平台级分享模型应该有完整的字段结构",
 		},
 		{
 			name:        "组织级分享模型字段完整性",
-			shareScope:  types.ShareScopeOrganization,
+			shareScope:  types.OrganizationLevel,
 			scopeID:     stringPtr("550e8400-e29b-41d4-a716-446655440000"),
 			description: "组织级分享模型应该有完整的字段结构",
 		},
 		{
 			name:        "项目级分享模型字段完整性",
-			shareScope:  types.ShareScopeProject,
+			shareScope:  types.ProjectLevel,
 			scopeID:     stringPtr("550e8400-e29b-41d4-a716-446655440001"),
 			description: "项目级分享模型应该有完整的字段结构",
 		},
@@ -1007,11 +1007,11 @@ func TestShareModelRevision_OwnerIDFieldPresence(t *testing.T) {
 // getOwnerTypeFromScope 根据分享范围获取拥有者类型
 func getOwnerTypeFromScope(shareScope string) types.OwnerType {
 	switch shareScope {
-	case types.ShareScopePublic:
+	case types.PlatformLevel:
 		return types.OwnerTypePlatform
-	case types.ShareScopeOrganization:
+	case types.OrganizationLevel:
 		return types.OwnerTypeOrganization
-	case types.ShareScopeProject:
+	case types.ProjectLevel:
 		return types.OwnerTypeProject
 	default:
 		return types.OwnerTypeUser
@@ -1416,19 +1416,19 @@ func TestShareModelRevision_OwnerTypeValidation(t *testing.T) {
 		}{
 			{
 				name:              "分享到平台级别",
-				shareScope:        types.ShareScopePublic,
+				shareScope:        types.PlatformLevel,
 				expectedOwnerType: types.OwnerTypePlatform,
 				description:       "分享到平台级别时，ownertype应该为PLATFORM",
 			},
 			{
 				name:              "分享到组织级别",
-				shareScope:        types.ShareScopeOrganization,
+				shareScope:        types.OrganizationLevel,
 				expectedOwnerType: types.OwnerTypeOrganization,
 				description:       "分享到组织级别时，ownertype应该为ORGANIZATION",
 			},
 			{
 				name:              "分享到项目级别",
-				shareScope:        types.ShareScopeProject,
+				shareScope:        types.ProjectLevel,
 				expectedOwnerType: types.OwnerTypeProject,
 				description:       "分享到项目级别时，ownertype应该为PROJECT",
 			},
@@ -1439,11 +1439,11 @@ func TestShareModelRevision_OwnerTypeValidation(t *testing.T) {
 				// 模拟分享创建时的ownertype设置逻辑
 				var ownerType types.OwnerType
 				switch tc.shareScope {
-				case types.ShareScopePublic:
+				case types.PlatformLevel:
 					ownerType = types.OwnerTypePlatform
-				case types.ShareScopeOrganization:
+				case types.OrganizationLevel:
 					ownerType = types.OwnerTypeOrganization
-				case types.ShareScopeProject:
+				case types.ProjectLevel:
 					ownerType = types.OwnerTypeProject
 				}
 
@@ -1466,7 +1466,7 @@ func TestShareModelRevision_OwnerTypeValidation(t *testing.T) {
 					"分享模型的ownertype应该与分享范围匹配")
 
 				// 特别验证项目级别的ownertype
-				if tc.shareScope == types.ShareScopeProject {
+				if tc.shareScope == types.ProjectLevel {
 					assert.Equal(t, types.OwnerTypeProject, sharedModel.OwnerType,
 						"项目分享模型的ownertype必须为PROJECT")
 					assert.NotEqual(t, types.OwnerTypePlatform, sharedModel.OwnerType,

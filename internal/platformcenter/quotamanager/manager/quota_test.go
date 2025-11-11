@@ -54,20 +54,20 @@ func (suite *QuotaManagerSuite) prepareData() {
 		{
 			QuotaID:        organizationQuotaID,
 			OwnerID:        organizationID,
-			OwnerType:      "organization",
+			OwnerType:      types.OwnerTypeStringMap[types.OwnerTypeOrganization],
 			OrganizationID: organizationID,
 		},
 		{
 			QuotaID:        project1QuotaID,
 			OwnerID:        project1ID,
-			OwnerType:      "project",
+			OwnerType:      types.OwnerTypeStringMap[types.OwnerTypeProject],
 			OrganizationID: organizationID,
 			ProjectID:      project1ID,
 		},
 		{
 			QuotaID:        project2QuotaID,
 			OwnerID:        project2ID,
-			OwnerType:      "project",
+			OwnerType:      types.OwnerTypeStringMap[types.OwnerTypeProject],
 			OrganizationID: organizationID,
 			ProjectID:      project2ID,
 		},

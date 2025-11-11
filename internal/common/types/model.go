@@ -124,20 +124,6 @@ const (
 	RevisionSourceStatusDeleting RevisionSourceStatus = "Deleting"
 )
 
-// Location 表示请求的定位级别
-type Location string
-
-const (
-	// LocationPlatform 平台级别
-	LocationPlatform Location = "platform"
-	// LocationOrganization 组织级别
-	LocationOrganization Location = "organization"
-	// LocationProject 项目级别
-	LocationProject Location = "project"
-	// LocationUnspecified 未指定级别
-	LocationUnspecified Location = "unspecified"
-)
-
 // ScopeConditions 统一的权限范围条件结构体
 // 用于表示用户可见的数据范围，包含平台、组织、项目和所有者信息
 type ScopeConditions struct {
@@ -151,16 +137,6 @@ type ScopeConditions struct {
 // ModelRepo 相关常量定义
 // ============================================================================
 
-// 组织单元类型常量
-const (
-	// OrgUnitTypePlatform 平台级
-	OrgUnitTypePlatform = "platform"
-	// OrgUnitTypeOrganization 组织级
-	OrgUnitTypeOrganization = "organization"
-	// OrgUnitTypeProject 项目级
-	OrgUnitTypeProject = "project"
-)
-
 // 模型权限常量已迁移到 internal/api/iam_vars.go
 // 请使用 iam_vars.go 中的权限常量：
 // - PermissionViewSharedModel: 查看共享模型
@@ -169,20 +145,6 @@ const (
 // - PermissionDeleteSharedModel: 删除共享模型
 // - PermissionViewUserModel: 查看其他用户模型
 // - PermissionDeleteUserModel: 删除其他用户模型
-
-// 模型分享范围常量
-const (
-	// ShareScopePublic 公开分享
-	ShareScopePublic = "public"
-	// ShareScopeOrganization 组织分享
-	ShareScopeOrganization = "organization"
-	// ShareScopeProject 项目分享
-	ShareScopeProject = "project"
-	// ShareScopeUser 用户分享
-	ShareScopeUser = "user"
-	// ShareScopeUnknown 未知分享
-	ShareScopeUnknown = "unknown"
-)
 
 // 文件和存储限制常量
 const (
