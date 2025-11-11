@@ -51,7 +51,12 @@ func (j *JobManager) DeleteJob(ctx context.Context, job *domain.Job, forced bool
 // deleteJobForced 强制删除仅在删除用户等低频场景使用
 func (j *JobManager) deleteJobForced(ctx context.Context, job *domain.Job) error {
 	op := domain.NewOperation(&domain.OperationSpec{Type: domain.OperationTypeStopAndDelete}, job)
-	return j.insertOperation(ctx, job, op)
+	if err := j.insertOperationFully(ctx, job, op, domain.JobStateStopping); err != nil {
+		return err
+	}
+
+	jmutil.NotifyJobStateAsync(j.MQ, job)
+	return nil
 }
 
 // deleteJob 删除任务
@@ -96,42 +101,11 @@ func (j *JobManager) deleteJob(ctx context.Context, job *domain.Job) error {
 func (j *JobManager) StopJob(ctx context.Context, job *domain.Job) error {
 	op := domain.NewOperation(&domain.OperationSpec{Type: domain.OperationTypeStop}, job)
 
-	job.Lock.Lock()
-	defer job.Lock.Unlock()
-
-	oldOp := job.Status.LatestOp
-	oldState := job.Status.State
-
-	if !job.Transitable(op) {
-		return domain.ErrInvalidJobTransition
-	}
-
-	job.Status.LatestOp = op
-	job.Status.State = domain.JobStateStopping
-	if err := repo.DB().Transaction(func(tx *gorm.DB) error {
-		if err := repo.OpRepo.AddOperation(ctx, tx, op); err != nil {
-			return err
-		}
-		if err := repo.JobRepo.UpdateJob(ctx, tx, job); err != nil {
-			return err
-		}
-		if !oldOp.Finished() {
-			if err := repo.OpRepo.ObsoleteOperation(ctx, tx, oldOp); err != nil {
-				return err
-			}
-		}
-		return nil
-	}); err != nil {
-		job.Status.LatestOp = oldOp
-		job.Status.State = oldState
+	if err := j.insertOperationFully(ctx, job, op, domain.JobStateStopping); err != nil {
 		return err
 	}
-	if !oldOp.Finished() {
-		oldOp.Status.Phase = domain.OperationPhaseObsolete
-	}
-	operations.Handle(op)
-	jmutil.NotifyJobStateAsync(j.MQ, job)
 
+	jmutil.NotifyJobStateAsync(j.MQ, job)
 	return nil
 }
 
@@ -142,13 +116,13 @@ func (j *JobManager) CompleteJob(ctx context.Context, job *domain.Job, jobFailed
 		jobType = domain.OperationTypeFail
 	}
 	op := domain.NewOperation(&domain.OperationSpec{Type: jobType}, job)
-	return j.insertOperation(ctx, job, op)
+	return j.insertOperationSimply(ctx, job, op)
 }
 
 // ScaleJob implements JobManagerInterface.
 func (j *JobManager) ScaleJob(ctx context.Context, job *domain.Job, newSpec *domain.JobSpec) error {
 	op := domain.NewOperation(&domain.OperationSpec{Type: domain.OperationTypeScale, JobSpec: *newSpec}, job)
-	return j.insertOperation(ctx, job, op)
+	return j.insertOperationSimply(ctx, job, op)
 }
 
 // CreateJob implements JobManagerInterface.
@@ -176,16 +150,34 @@ func IsErrDuplicateJobID(err error) bool {
 		strings.Contains(strings.ToLower(err.Error()), "constraint")
 }
 
-func (j *JobManager) insertOperation(ctx context.Context, job *domain.Job, op *domain.JobOperation) error {
+func (j *JobManager) insertOperationFully(
+	ctx context.Context,
+	job *domain.Job,
+	op *domain.JobOperation,
+	newJobState domain.JobState,
+) error {
+	return j.insertOperation(ctx, job, op, &newJobState)
+}
+
+func (j *JobManager) insertOperation(
+	ctx context.Context,
+	job *domain.Job,
+	op *domain.JobOperation,
+	newJobState *domain.JobState,
+) error {
 	job.Lock.Lock()
 	defer job.Lock.Unlock()
 
 	oldOp := job.Status.LatestOp
+	oldState := job.Status.State
 	if !job.Transitable(op) {
 		return domain.ErrInvalidJobTransition
 	}
 
 	job.Status.LatestOp = op
+	if newJobState != nil {
+		job.Status.State = *newJobState
+	}
 	if err := repo.DB().Transaction(func(tx *gorm.DB) error {
 		if err := repo.OpRepo.AddOperation(ctx, tx, op); err != nil {
 			return err
@@ -201,6 +193,7 @@ func (j *JobManager) insertOperation(ctx context.Context, job *domain.Job, op *d
 		return nil
 	}); err != nil {
 		job.Status.LatestOp = oldOp
+		job.Status.State = oldState
 		return err
 	}
 	if !oldOp.Finished() {
@@ -208,6 +201,10 @@ func (j *JobManager) insertOperation(ctx context.Context, job *domain.Job, op *d
 	}
 	operations.Handle(op)
 	return nil
+}
+
+func (j *JobManager) insertOperationSimply(ctx context.Context, job *domain.Job, op *domain.JobOperation) error {
+	return j.insertOperation(ctx, job, op, nil)
 }
 
 // UpdateJobForTest implements JobManagerInterface.

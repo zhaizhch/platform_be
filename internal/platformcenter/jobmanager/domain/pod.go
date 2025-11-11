@@ -56,21 +56,21 @@ func (podStatus *PodStatus) String() string {
 // PodStates 是Pod状态常量
 const (
 	// PodStateUnknown 未知
-	PodStateUnknown PodState = "UNKNOWN"
+	PodStateUnknown PodState = "POD_UNKNOWN"
 	// PodStateTerminating 终止中
-	PodStateTerminating PodState = "TERMINATING"
+	PodStateTerminating PodState = "POD_TERMINATING"
 	// PodStateSuccess 已成功
-	PodStateSuccess PodState = "SUCCESS"
+	PodStateSuccess PodState = "POD_SUCCESS"
 	// PodStateFailed 已失败
-	PodStateFailed PodState = "FAILED"
+	PodStateFailed PodState = "POD_FAILED"
 	// PodStateContainerCreating 容器创建中
-	PodStateContainerCreating PodState = "CONTAINER_CREATING"
+	PodStateContainerCreating PodState = "POD_CONTAINER_CREATING"
 	// PodStateImagePullBackOff 镜像拉取中
-	PodStateImagePullBackOff PodState = "IMAGE_PULL_BACK_OFF"
+	PodStateImagePullBackOff PodState = "POD_IMAGE_PULL_BACK_OFF"
 	// PodStatePending 等待中
-	PodStatePending PodState = "PENDING"
+	PodStatePending PodState = "POD_PENDING"
 	// PodStateStarting 启动中
-	PodStateStarting PodState = "STARTING"
+	PodStateStarting PodState = "POD_STARTING"
 	// PodStateAvailable 可用
-	PodStateAvailable PodState = "AVAILABLE"
+	PodStateAvailable PodState = "POD_AVAILABLE"
 )

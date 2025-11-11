@@ -4,7 +4,7 @@ import pytest
 import grpc
 from grpc import StatusCode
 import time
-from test.localfvt.utils import header, SORT_ORDER_ASC, SORT_ORDER_DESC, SORT_FIELD_CREATED_AT
+from test.localfvt.utils import get_queue_info, get_request_header, SORT_ORDER_ASC, SORT_ORDER_DESC, SORT_FIELD_CREATED_AT
 
 class TestJobGrpcManager:
 
@@ -460,3 +460,33 @@ class TestJobGrpcManager:
         print(res_body)
         assert status == 200
         assert len(res_body.job_counts) == 1
+
+    @pytest.mark.smoke
+    def test_list_pods(self, ctx, module_data, platform_auth_headers, precreated_orgs_and_projects):
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+        jobmanager = ctx.grpc_server("JobManagerServer")
+        jobmanager.start()
+
+        client = platformcenter.client(endpoint="grpc", service="JobManagerService")
+        client_restful = platformcenter.client(endpoint="restful")
+
+        import aipilot.v2.platformcenter.jobmanager.job_pb2 as job_pb2
+        import aipilot.v2.platformcenter.jobmanager.jobmanager_pb2 as jobmanager_pb2
+        import aipilot.v2.common.header_pb2 as header_pb2
+        import aipilot.v2.common.quota_meta_pb2 as quota_meta_pb2
+        import aipilot.v2.common.paging_pb2 as paging_pb2
+
+        header = module_data["header"]
+        job_meta = module_data["job_meta"]
+        job_spec = module_data["job_spec"]
+
+        # 请求
+        organization, project, queue_id = get_queue_info("queue112", precreated_orgs_and_projects)
+        headers = get_request_header(project=project, organization=organization)
+        headers.update(platform_auth_headers["testuser-3"])
+        status, _, res_body = client_restful.get("/api/v2/pods?filters.workload_type=INFER", headers=headers)
+        print(res_body)
+        assert status == 200
+        assert len(res_body.pods) == 1
+        assert res_body.pods[0].state == "POD_PENDING"
