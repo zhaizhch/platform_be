@@ -15,6 +15,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/manager"
 	cache "gitlab.bjuci.io/platform-be/internal/quotamanager/cache/computing_quota_cache"
 	storagequotacache "gitlab.bjuci.io/platform-be/internal/quotamanager/cache/storage_quota_cache"
+	"gitlab.bjuci.io/platform-be/internal/storagemanager/filesystem/directorynode"
 	"gitlab.bjuci.io/platform-be/internal/storagemanager/filesystem/mock"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
@@ -50,7 +51,52 @@ func TestStorageQuotaFailover(t *testing.T) {
 
 func (suite *StorageQuotaFailoverSuite) SetupSuite() {
 	suite.DatabaseSuite.SetupSuite()
-	fileSystem := mock.NewMock()
+	node := &directorynode.DirectoryNode{
+		Name:  "00000000-0000-0000-0000-000000000001",
+		Path:  "/",
+		Quota: -1,
+		Children: []*directorynode.DirectoryNode{
+			{
+				Name:     "00000000-0000-0000-0000-000000000001_public",
+				Path:     "00000000-0000-0000-0000-000000000001_public/",
+				Quota:    -1,
+				Children: nil,
+			},
+			{
+				Name:  "00000000-0000-0000-0000-000000000002",
+				Path:  "00000000-0000-0000-0000-000000000002/",
+				Quota: -1,
+				Children: []*directorynode.DirectoryNode{
+					{
+						Name:     "00000000-0000-0000-0000-000000000002_public",
+						Path:     "00000000-0000-0000-0000-000000000002/00000000-0000-0000-0000-000000000002_public",
+						Quota:    -1,
+						Children: nil,
+					},
+					{
+						Name:  "00000000-0000-0000-0000-000000000003",
+						Path:  "00000000-0000-0000-0000-000000000002/00000000-0000-0000-0000-000000000002",
+						Quota: -1,
+						Children: []*directorynode.DirectoryNode{
+							{
+								Name:     "00000000-0000-0000-0000-000000000003_public",
+								Path:     "00000000-0000-0000-0000-000000000002/00000000-0000-0000-0000-000000000003/00000000-0000-0000-0000-000000000003_public",
+								Quota:    -1,
+								Children: nil,
+							},
+							{
+								Name:     "00000000-0000-0000-0000-000000000003_1001",
+								Path:     "00000000-0000-0000-0000-000000000002/00000000-0000-0000-0000-000000000003/00000000-0000-0000-0000-000000000003_1001",
+								Quota:    -1,
+								Children: nil,
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+	fileSystem := mock.NewMock(node)
 	resourceClient := client.NewResourceClientOrDie(&client.ResourceClientOptions{
 		FakeK8S: true,
 	})
@@ -218,7 +264,7 @@ func (suite *StorageQuotaFailoverSuite) TestRestoreStorageQuotaFromFailover() {
 	suite.prepareData()
 	logger, _ := zap.NewDevelopment()
 	zap.ReplaceGlobals(logger)
-	suite.manager.RestoreStorageQuotaFromFailover()
+	suite.manager.RestoreStorageQuotaFromFailover(false)
 	rootNode := suite.manager.storageQuotaCache.GetCapabilityRootNode()
 	suite.NotNil(rootNode)
 	suite.Equal("00000000-0000-0000-0000-000000000001", rootNode.GetID())

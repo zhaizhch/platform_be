@@ -179,7 +179,6 @@ func (rc *resourceClient) DeleteQueue(ctx context.Context, queueName string, fai
 	if queueName == "" {
 		return fmt.Errorf("queue name cannot be empty")
 	}
-
 	if err := rc.GetQueueClient().Delete(ctx, queueName, metav1.DeleteOptions{}); err != nil {
 		if !failOnNotExist && errors.IsNotFound(err) {
 			return nil
@@ -204,7 +203,6 @@ func (rc *resourceClient) GetQueue(ctx context.Context, queueName string, failOn
 		if !failOnNotExist && errors.IsNotFound(err) {
 			return nil, nil
 		}
-
 		return nil, fmt.Errorf("failed to get queue: %w", err)
 	}
 

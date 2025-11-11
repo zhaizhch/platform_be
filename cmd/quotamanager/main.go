@@ -106,7 +106,7 @@ func main() {
 
 	var fileSystem filesystem.FileSystem
 	if args.MockFileSystem {
-		fileSystem = mock.NewMock()
+		fileSystem = mock.NewMock(nil)
 	} else {
 		fileSystem = local.NewLocal(args.HostRoot)
 	}
@@ -118,6 +118,7 @@ func main() {
 		quotaServer.GetResourceClient(),
 		jobClient,
 		args.FakeK8SClient,
+		args.MockFileSystem,
 	)
 
 	qmConnection, err := grpc.NewClient(

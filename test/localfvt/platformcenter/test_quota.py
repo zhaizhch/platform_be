@@ -184,7 +184,7 @@ class TestQuotaManager:
 
         basic_auth_header = header.get_basic_auth_header("admin","admin")
         basic_auth_header["In-Management-Mode"] = True
-        status, _, res_body = client.get("/api/v2/queue/computing_quota?"
+        status, _, res_body = client.get("/api/v2/queues/computing_quota?"
                                          "project_id=b2c3d4e5-f6a7-4891-bcde-f23456789012",  headers=basic_auth_header)
         assert status == 200
         assert len(res_body.items) == 2

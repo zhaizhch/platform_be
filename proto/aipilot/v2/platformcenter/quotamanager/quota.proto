@@ -61,7 +61,7 @@ service QuotaManagerService{
 
   rpc ListQueueComputingQuota(ListQueueComputingQuotaRequest) returns (ListQueueComputingQuotaResponse) {
     option (google.api.http) = {
-      get : "/api/v2/queue/computing_quota"
+      get : "/api/v2/queues/computing_quota"
     };
   }
 

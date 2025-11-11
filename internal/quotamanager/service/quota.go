@@ -35,11 +35,11 @@ func NewQuotaManagerService(db *gorm.DB,
 	fileSystem filesystem.FileSystem,
 	resourceClient client.ResourceClientOperation,
 	jmClient pbjob.JobManagerServiceClient,
-	fakeK8sClient bool,
+	fakeK8sClient, mockFileSystem bool,
 ) (server.PlatformService, error) {
 	quotaManager := manager.NewInternalQuotaManager(db, fileSystem, resourceClient, jmClient)
 	quotaManager.RestoreComputingQuotaFromFailover(context.Background(), fakeK8sClient)
-	quotaManager.RestoreStorageQuotaFromFailover()
+	quotaManager.RestoreStorageQuotaFromFailover(mockFileSystem)
 
 	return &QuotaManagerService{
 		manager: manager.NewInternalQuotaManager(db, fileSystem, resourceClient, jmClient),

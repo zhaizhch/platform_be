@@ -34,7 +34,7 @@ func (b *Local) CreateDirectory(path string) error {
 // RemoveDirectory remove directory func
 func (b *Local) RemoveDirectory(path string) error {
 	abs := b.getAbsPath(path)
-	return os.Remove(abs)
+	return os.RemoveAll(abs)
 }
 
 // SetDirectoryQuota set quota for directory

@@ -120,6 +120,7 @@ func (n *TreeNode[T, V]) ToMap() map[V]*TreeNode[T, V] {
 			traverse(child)
 		}
 	}
+	traverse(n)
 	return result
 }
 

@@ -12,11 +12,14 @@ import (
 // Mock file system
 type Mock struct {
 	mock.Mock
+	Node *directorynode.DirectoryNode
 }
 
 // NewMock func
-func NewMock() filesystem.FileSystem {
-	return &Mock{}
+func NewMock(node *directorynode.DirectoryNode) filesystem.FileSystem {
+	return &Mock{
+		Node: node,
+	}
 }
 
 // CreateDirectory create directory
@@ -40,5 +43,5 @@ func (mc *Mock) UpdateDirectoryQuota(path string, quota *api.QuotaSetting) error
 }
 
 func (mc *Mock) ListDirectory() (*directorynode.DirectoryNode, error) { //nolint // mock function
-	return nil, nil
+	return mc.Node, nil
 }
