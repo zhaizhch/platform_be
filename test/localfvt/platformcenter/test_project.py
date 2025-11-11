@@ -554,10 +554,11 @@ class TestProjectManager:
         print(f"验证已删除项目的存储配额 {res_body}")
         assert res_body.storage_kept_item_list[0].id=="a1b2c3d4-e5f6-4789-b0c1-d2e3f4a5b6c7"
         assert res_body.storage_kept_item_list[0].organization_id == "f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
+        assert res_body.storage_kept_item_list[0].organization_name=="组织2"
         assert res_body.storage_kept_item_list[0].project_id == "a1b2c3d4-e5f6-4789-b0c1-d2e3f4a5b6c7"
-        # todo lxj: QM相应的API修改后，增加删除项目的存储回收验证
-        #assert res_body.storage_kept_item_list[0].development_quota == '200'
-        #assert res_body.storage_kept_item_list[0].asset_quota == '400'
+        assert res_body.storage_kept_item_list[0].project_name == "项目B"
+        assert res_body.storage_kept_item_list[0].development_quota == '500'
+        assert res_body.storage_kept_item_list[0].asset_quota == '1800'
 
     @pytest.mark.smoke
     def test_pm_normal_user_angle(self, ctx, platform_auth_headers):

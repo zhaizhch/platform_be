@@ -13,6 +13,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	iaminternal "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/dbmodel"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/authmanager"
@@ -563,15 +564,26 @@ func queryAndFillStorageDetail(
 
 	var orgUnitsMap map[string]*internalapi.OrgUnitInTree
 	var userInfoMap map[int64]*apicommon.SimplifiedUserInfo
+	var badIDs []types.UUID
 	var err error
 	if len(orgUnits) > 0 {
 		queryAndFillOrgUnits = true
-		orgUnitsMap, _, err = internalapi.GetOrgUnitsWithIDs(db, orgUnits, false)
-		if err != nil {
-			errMsg := fmt.Sprintf("failed on query org-units DB operations: %s", err)
-			logger.Errorf(errMsg)
 
-			return errorrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
+		orgUnitsMap, badIDs, err = internalapi.GetOrgUnitsWithIDs(db, orgUnits, false)
+		if err != nil {
+			return errorrpc.NewRPCError(
+				codes.FailOnDBOperations,
+				fmt.Sprintf("failed on query org-units DB operations: %s", err),
+			)
+		}
+		if len(badIDs) > 0 {
+			err = queryAndFillDeletedOrgUnits(db, orgUnits, badIDs, orgUnitsMap)
+			if err != nil {
+				return errorrpc.NewRPCError(
+					codes.FailOnDBOperations,
+					fmt.Sprintf("failed on query deleted org-units DB operations: %s", err),
+				)
+			}
 		}
 	}
 	if len(userIDs) > 0 {
@@ -688,9 +700,10 @@ func getOrgUnitsQuota(
 	requestHeader.Token = env.GetServiceTokenWithPrefix()
 	// get the whole quota tree using service token
 	quotaTree, rpcErr := qmClient.ListQuotaTree(ctx, &quotamanager.GetQuotaRequest{
-		Header:     requestHeader,
-		EntityType: apicommon.Platform,
-		EntityId:   apicommon.GetPlatformID().String(),
+		Header:          requestHeader,
+		EntityType:      apicommon.Platform,
+		EntityId:        apicommon.GetPlatformID().String(),
+		IncludeDeleting: true,
 	})
 	if rpcErr != nil {
 		return nil, rpcErr
@@ -774,4 +787,90 @@ func fillQuota(storageItems []*pb.StorageKeptItem, quotaMap map[string][2]int64,
 		storageItem.AssetQuota = quotaMap[mapKey][assertQuota]
 		storageItem.DevelopmentQuota = quotaMap[mapKey][developmentQuota]
 	}
+}
+
+// queryDeletedOrgUnits query the soft-deleted organizations / projects
+func queryDeletedOrgUnits(
+	db *gorm.DB,
+	orgUnits []*internalapi.OrgUnit,
+) (resultMap map[string]*internalapi.OrgUnitInTree, err error) {
+	dbModel := dbmodel.NewDBModel(db)
+	projectIDs := make([]types.UUID, 0, len(orgUnits))
+	organizationIDs := make([]types.UUID, 0, len(orgUnits))
+	resultMap = make(map[string]*internalapi.OrgUnitInTree, len(orgUnits))
+	for _, orgUnit := range orgUnits {
+		if orgUnit.Type == apicommon.Project {
+			projectIDs = append(projectIDs, orgUnit.ID)
+		} else if orgUnit.Type == apicommon.Organization {
+			organizationIDs = append(organizationIDs, orgUnit.ID)
+		}
+	}
+
+	var deletedProjects []*api.Project
+	var deletedOrganization []*api.Organization
+	if len(projectIDs) > 0 {
+		deletedProjects, _, err = dbModel.GetProjects(&api.QueryOrgUnitsParam{
+			Paging:  types.NewNoPaging(),
+			IDs:     projectIDs,
+			Deleted: true,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("query deleted projects failed: %s", err.Error())
+		}
+		for _, project := range deletedProjects {
+			resultMap[project.ID.String()] = &internalapi.OrgUnitInTree{
+				ID:     project.ID,
+				Name:   project.Name,
+				Status: project.Status,
+			}
+		}
+	}
+
+	if len(organizationIDs) > 0 {
+		deletedOrganization, _, err = dbModel.GetOrganizations(&api.QueryOrgUnitsParam{
+			Paging:  types.NewNoPaging(),
+			IDs:     organizationIDs,
+			Deleted: true,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("query deleted organizations failed: %s", err.Error())
+		}
+		for _, organization := range deletedOrganization {
+			resultMap[organization.ID.String()] = &internalapi.OrgUnitInTree{
+				ID:     organization.ID,
+				Name:   organization.Name,
+				Status: organization.Status,
+			}
+		}
+	}
+
+	return resultMap, nil
+}
+
+// queryAndFillDeletedOrgUnits query the org-units with badIDs and fill into the orgUnitsMap
+func queryAndFillDeletedOrgUnits(
+	db *gorm.DB,
+	orgUnits []*internalapi.OrgUnit,
+	badIDs []types.UUID,
+	orgUnitsMap map[string]*internalapi.OrgUnitInTree,
+) (err error) {
+	// some organizations / projects may have been deleted, query the deleted items
+	badOrgUnits := make([]*internalapi.OrgUnit, 0, len(badIDs))
+	for _, orgUnit := range orgUnits {
+		if slices.Contains(badIDs, orgUnit.ID) {
+			badOrgUnits = append(badOrgUnits, orgUnit)
+		}
+	}
+	var deletedOrgUnits map[string]*internalapi.OrgUnitInTree
+	deletedOrgUnits, err = queryDeletedOrgUnits(db, badOrgUnits)
+	if err != nil {
+		return errorrpc.NewRPCError(
+			codes.FailOnDBOperations,
+			fmt.Sprintf("failed on query deleted org-units DB operations: %s", err),
+		)
+	}
+	for _, orgUnit := range deletedOrgUnits {
+		orgUnitsMap[orgUnit.ID.String()] = orgUnit
+	}
+	return nil
 }
