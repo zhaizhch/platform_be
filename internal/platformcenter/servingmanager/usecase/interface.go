@@ -19,21 +19,19 @@ type ServingTaskUsecase interface {
 	// ListServingTask 查询推理任务列表，支持分页和多条件过滤，返回任务列表和总数
 	ListServingTask(
 		ctx context.Context,
-		header *common.Header,
 		params *api.ServingTaskQueryParams,
 	) ([]*ServingTaskListItem, int64, error)
 	// GetTasksForRecover 恢复流程查询（OnlyWithJobID 或 指定IDs）
 	GetTasksForRecover(ctx context.Context, arg *api.ServingTaskRecoverQuery) ([]*api.ServingTaskPO, error)
 	// GetServingTaskPO 获取指定ID的推理任务数据库对象
-	GetServingTaskPO(ctx context.Context, header *common.Header, id types.UUID) (*api.ServingTaskPO, error)
+	GetServingTaskPO(ctx context.Context, id types.UUID) (*api.ServingTaskPO, error)
 	// GetBatchServingTaskPO 批量获取指定ID的推理任务数据库对象，支持组织和项目过滤
 	GetBatchServingTaskPO(
 		ctx context.Context,
-		header *common.Header,
 		ids []types.UUID,
 	) ([]*api.ServingTaskPO, error)
 	// GetServingTask 获取指定ID的推理任务详情
-	GetServingTask(ctx context.Context, header *common.Header, id types.UUID) (*ServingTask, error)
+	GetServingTask(ctx context.Context, id types.UUID) (*ServingTask, error)
 	// DeleteServingTask 删除指定ID的推理任务
 	DeleteServingTask(ctx context.Context, id types.UUID) error
 	// DeleteScopedServingTask 批量删除指定范围(scopeType, scopeID)内的推理任务
@@ -41,13 +39,13 @@ type ServingTaskUsecase interface {
 	// UpdateServingTask 更新指定ID的推理任务
 	UpdateServingTask(ctx context.Context, id types.UUID, update *api.ServingTaskPO) error
 	// ScaleServingTask 对指定ID的推理任务进行扩缩容
-	ScaleServingTask(ctx context.Context, header *common.Header, task *api.ServingTaskPO) error
+	ScaleServingTask(ctx context.Context, task *api.ServingTaskPO) error
 	// CancelScaleServingTask 取消指定ID推理任务的扩缩容操作
-	CancelScaleServingTask(ctx context.Context, header *common.Header, task *api.ServingTaskPO) error
+	CancelScaleServingTask(ctx context.Context, task *api.ServingTaskPO) error
 	// StartServingTask 启动指定的推理任务
-	StartServingTask(ctx context.Context, header *common.Header, task *api.ServingTaskPO) error
+	StartServingTask(ctx context.Context, task *api.ServingTaskPO) error
 	// StopServingTask 停止指定ID的推理任务
-	StopServingTask(ctx context.Context, header *common.Header, task *api.ServingTaskPO) error
+	StopServingTask(ctx context.Context, task *api.ServingTaskPO) error
 	// ReportScopedServingTasks 统计指定范围内的推理任务数量
 	ReportScopedServingTasks(ctx context.Context, param *api.ServingTaskReportParams) (map[string]int64, error)
 	// PublishServingTask 发布指定ID的推理任务为服务
@@ -84,11 +82,10 @@ type InferServiceUsecase interface {
 	// ListInferService 查询推理服务发布列表，支持分页和多条件过滤，返回服务列表和总数
 	ListInferService(
 		ctx context.Context,
-		header *common.Header,
 		params *api.InferServiceQueryParams,
 	) ([]*InferService, int64, error)
 	// GetInferService 获取指定ID的推理服务发布详情
-	GetInferService(ctx context.Context, header *common.Header, id types.UUID) (*InferServiceDetail, error)
+	GetInferService(ctx context.Context, id types.UUID) (*InferServiceDetail, error)
 	// UpdateInferService 更新指定ID的推理服务发布属性
 	UpdateInferService(ctx context.Context, id types.UUID, update *api.InferServiceUpdateParams) error
 	// DeleteInferService 删除指定ID的推理服务发布
@@ -96,7 +93,6 @@ type InferServiceUsecase interface {
 	// BatchDeleteInferService 批量删除推理服务发布
 	BatchDeleteInferService(
 		ctx context.Context,
-		header *common.Header,
 		ids []types.UUID,
 	) (*common.BatchResponse, error)
 	// DeleteScopedInferService 批量删除指定范围内的推理服务发布

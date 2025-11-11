@@ -82,7 +82,7 @@ type FakeExternalClient struct {
 type CheckAuthCall struct {
 	Header  *common.Header
 	Action  string
-	Project *types.UUID
+	QueueID *types.UUID
 }
 
 // UserTreeCall 调用记录结构体定义
@@ -231,12 +231,17 @@ func NewFakeExternalClient() *FakeExternalClient {
 // ===========================================
 
 // CheckAuth 检查用户权限（Fake 实现）
-func (f *FakeExternalClient) CheckAuth(_ context.Context, h *common.Header, action string, queueID *types.UUID) error {
+func (f *FakeExternalClient) CheckAuth(
+	_ context.Context,
+	h *common.Header,
+	action string,
+	queueID *types.UUID,
+) error {
 	// 记录调用
 	f.CheckAuthCalls = append(f.CheckAuthCalls, CheckAuthCall{
 		Header:  h,
 		Action:  action,
-		Project: queueID,
+		QueueID: queueID,
 	})
 
 	// 返回配置的错误或根据权限检查结果返回

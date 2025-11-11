@@ -38,12 +38,12 @@ func NewInferServiceMgr(db *gorm.DB, client client.ExternalClient) InferServiceU
 
 func (s *inferServiceMgr) ListInferService(
 	ctx context.Context,
-	header *common.Header,
 	params *api.InferServiceQueryParams,
 ) ([]*InferService, int64, error) {
-	// 参数都有保证，仅做防御性校验
+	// 从 context 中获取 header
+	header, _ := types.HeaderFromContext(ctx)
 	if header == nil || header.Context == nil || params == nil {
-		return nil, 0, api.NewErrInternalWithMessage("invalid header which is nil or contains nil object")
+		return nil, 0, api.NewErrInternalWithMessage("invalid parameters or invalid header in context")
 	}
 
 	logger := trace.GetLogger(ctx)
@@ -125,17 +125,12 @@ func (s *inferServiceMgr) checkInferServicePermission(
 	svc *api.InferServicePO,
 ) error {
 	logger := trace.GetLogger(ctx)
-	svcScopeType := types.OwnerType(svc.ScopeType)
 	mgmtMode := header.GetContext().InManagementMode
 
 	// 从 header 中提取组织和项目ID
-	headerOrgID, headerProjID, err := types.ExtractOrgAndProjectIDs(header)
-	if err != nil {
-		logger.Errorf("failed to extract org and project IDs from header: %v", err)
-		return api.ErrPermissionDenied
-	}
+	headerOrgID, headerProjID, scopeType := types.ExtractScopeTypeFromHeader(header)
 
-	switch svcScopeType {
+	switch scopeType {
 	case types.OwnerTypeUser:
 		// 用户级别：如果非管理员，需要检查创建者
 		if !mgmtMode && svc.CreatorID != header.GetUser().Id {
@@ -156,7 +151,11 @@ func (s *inferServiceMgr) checkInferServicePermission(
 		// 组织级别：如果 header 里有组织，则组织必须一致
 		if !headerOrgID.IsEmpty() {
 			if svc.OrganizationID != headerOrgID {
-				logger.Errorf("organization ID mismatch: service org %s, header org %s", svc.OrganizationID, headerOrgID)
+				logger.Errorf(
+					"organization ID mismatch: service org %s, header org %s",
+					svc.OrganizationID,
+					headerOrgID,
+				)
 				return api.ErrPermissionDenied
 			}
 		}
@@ -271,11 +270,12 @@ func (s *inferServiceMgr) processActiveInferService(
 // GetInferService 获取指定ID的推理服务发布详情
 func (s *inferServiceMgr) GetInferService(
 	ctx context.Context,
-	header *common.Header,
 	id types.UUID,
 ) (*InferServiceDetail, error) {
+	// 从 context 中获取 header
+	header, _ := types.HeaderFromContext(ctx)
 	if header == nil || header.GetContext() == nil || header.GetUser() == nil {
-		return nil, api.NewErrInternalWithMessage("invalid header which is nil or contains nil object")
+		return nil, api.NewErrInternalWithMessage("header not found in context or invalid")
 	}
 
 	logger := trace.GetLogger(ctx)
@@ -446,15 +446,19 @@ func (s *inferServiceMgr) DeleteInferService(ctx context.Context, id types.UUID)
 //nolint:gocyclo,funlen // 批量删除逻辑复杂，但结构清晰，保持现状
 func (s *inferServiceMgr) BatchDeleteInferService(
 	ctx context.Context,
-	header *common.Header,
 	ids []types.UUID,
 ) (*common.BatchResponse, error) {
 	logger := trace.GetLogger(ctx)
 	logger.Infof("batch delete inference services: count=%d", len(ids))
 
+	// 从 context 中获取 header
+	header, _ := types.HeaderFromContext(ctx)
+	if header == nil {
+		return nil, api.NewErrInternalWithMessage("header not found in context or invalid")
+	}
 	// 防御性检查
-	if header == nil || len(ids) == 0 {
-		return nil, api.NewErrInternalWithMessage("invalid header which is nil or empty ids list")
+	if len(ids) == 0 {
+		return nil, api.NewErrInternalWithMessage("empty ids list")
 	}
 
 	// 1. 批量查询所有服务
@@ -618,8 +622,8 @@ func (s *inferServiceMgr) ReportScopedInferServices(
 	if param == nil {
 		return nil, api.NewErrInternalWithMessage("nil report params")
 	}
-	header, ok := types.HeaderFromContext(ctx)
-	if !ok {
+	header, _ := types.HeaderFromContext(ctx)
+	if header == nil {
 		return nil, api.NewErrInternalWithMessage("header not found in context")
 	}
 

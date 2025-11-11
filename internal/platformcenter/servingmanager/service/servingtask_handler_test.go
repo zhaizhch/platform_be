@@ -526,7 +526,7 @@ func TestListServingTask(t *testing.T) {
 			},
 		}
 
-		mockTaskMgr.On("ListServingTask", mock.Anything, mock.Anything, mock.Anything).Return(mockTasks, int64(1), nil)
+		mockTaskMgr.On("ListServingTask", mock.Anything, mock.Anything).Return(mockTasks, int64(1), nil)
 
 		resp, err := s.ListServingTask(context.Background(), req)
 
@@ -554,7 +554,7 @@ func TestListServingTask(t *testing.T) {
 
 		// 由于非管理模式下会自动使用header中的用户ID，这个测试实际上不会产生权限错误
 		// 我们需要通过mock业务层来模拟权限错误
-		mockTaskMgr.On("ListServingTask", mock.Anything, mock.Anything, mock.Anything).
+		mockTaskMgr.On("ListServingTask", mock.Anything, mock.Anything).
 			Return(nil, int64(0), api.ErrPermissionDenied).Once()
 
 		resp, err := s.ListServingTask(context.Background(), req)
@@ -609,7 +609,7 @@ func TestGetServingTask(t *testing.T) {
 			Project:      "testproject",
 		}
 
-		mockTaskMgr.On("GetServingTask", mock.Anything, mock.Anything, taskID).Return(mockTask, nil)
+		mockTaskMgr.On("GetServingTask", mock.Anything, taskID).Return(mockTask, nil)
 
 		resp, err := s.GetServingTask(context.Background(), req)
 
@@ -633,7 +633,7 @@ func TestGetServingTask(t *testing.T) {
 			Id: taskID.String(),
 		}
 
-		mockTaskMgr.On("GetServingTask", mock.Anything, mock.Anything, taskID).Return(nil, api.ErrNotFound)
+		mockTaskMgr.On("GetServingTask", mock.Anything, taskID).Return(nil, api.ErrNotFound)
 
 		resp, err := s.GetServingTask(context.Background(), req)
 
@@ -659,7 +659,7 @@ func TestGetServingTask(t *testing.T) {
 			Id: taskID.String(),
 		}
 
-		mockTaskMgr.On("GetServingTask", mock.Anything, mock.Anything, taskID).Return(nil, api.ErrPermissionDenied)
+		mockTaskMgr.On("GetServingTask", mock.Anything, taskID).Return(nil, api.ErrPermissionDenied)
 
 		resp, err := s.GetServingTask(context.Background(), req)
 
@@ -711,7 +711,7 @@ func TestDeleteServingTask(t *testing.T) {
 			},
 		}
 
-		mockTaskMgr.On("GetServingTask", mock.Anything, mock.Anything, taskID).Return(mockTask, nil)
+		mockTaskMgr.On("GetServingTask", mock.Anything, taskID).Return(mockTask, nil)
 		mockTaskMgr.On("DeleteServingTask", mock.Anything, taskID).Return(nil)
 
 		resp, err := s.DeleteServingTask(context.Background(), req)
@@ -734,7 +734,7 @@ func TestDeleteServingTask(t *testing.T) {
 			Id: taskID.String(),
 		}
 
-		mockTaskMgr.On("GetServingTask", mock.Anything, mock.Anything, taskID).Return(nil, api.ErrNotFound)
+		mockTaskMgr.On("GetServingTask", mock.Anything, taskID).Return(nil, api.ErrNotFound)
 
 		resp, err := s.DeleteServingTask(context.Background(), req)
 
@@ -771,7 +771,7 @@ func TestDeleteServingTask(t *testing.T) {
 			},
 		}
 
-		mockTaskMgr.On("GetServingTask", mock.Anything, mock.Anything, taskID).Return(mockTask, nil)
+		mockTaskMgr.On("GetServingTask", mock.Anything, taskID).Return(mockTask, nil)
 
 		resp, err := s.DeleteServingTask(context.Background(), req)
 
@@ -836,7 +836,7 @@ func TestUpdateServingTask(t *testing.T) {
 			Epoch: 1,
 		}
 
-		mockTaskMgr.On("GetServingTaskPO", mock.Anything, mock.Anything, taskID).Return(mockTaskPO, nil)
+		mockTaskMgr.On("GetServingTaskPO", mock.Anything, taskID).Return(mockTaskPO, nil)
 		mockTaskMgr.On("UpdateServingTask", mock.Anything, taskID, mock.Anything).Return(nil)
 
 		resp, err := s.UpdateServingTask(context.Background(), req)
@@ -861,7 +861,7 @@ func TestUpdateServingTask(t *testing.T) {
 			Name: "updated-task",
 		}
 
-		mockTaskMgr.On("GetServingTaskPO", mock.Anything, mock.Anything, taskID).Return(nil, api.ErrNotFound)
+		mockTaskMgr.On("GetServingTaskPO", mock.Anything, taskID).Return(nil, api.ErrNotFound)
 
 		resp, err := s.UpdateServingTask(context.Background(), req)
 
@@ -910,7 +910,7 @@ func TestUpdateServingTask(t *testing.T) {
 		assert.NotNil(t, mockTaskPO.Resources)
 		assert.False(t, mockTaskPO.Resources.QueueID.IsEmpty())
 
-		mockTaskMgr.On("GetServingTaskPO", mock.Anything, mock.Anything, taskID).Return(mockTaskPO, nil)
+		mockTaskMgr.On("GetServingTaskPO", mock.Anything, taskID).Return(mockTaskPO, nil)
 
 		resp, err := s.UpdateServingTask(context.Background(), req)
 
@@ -1190,8 +1190,8 @@ func TestScaleServingTask(t *testing.T) {
 			},
 		}
 
-		mockTaskMgr.On("GetServingTaskPO", mock.Anything, mock.Anything, taskID).Return(mockTaskPO, nil)
-		mockTaskMgr.On("ScaleServingTask", mock.Anything, mock.Anything, mock.Anything).Return(nil)
+		mockTaskMgr.On("GetServingTaskPO", mock.Anything, taskID).Return(mockTaskPO, nil)
+		mockTaskMgr.On("ScaleServingTask", mock.Anything, mock.Anything).Return(nil)
 
 		resp, err := s.ScaleServingTask(context.Background(), req)
 
@@ -1216,7 +1216,7 @@ func TestScaleServingTask(t *testing.T) {
 			},
 		}
 
-		mockTaskMgr.On("GetServingTaskPO", mock.Anything, mock.Anything, taskID).Return(nil, api.ErrNotFound)
+		mockTaskMgr.On("GetServingTaskPO", mock.Anything, taskID).Return(nil, api.ErrNotFound)
 
 		resp, err := s.ScaleServingTask(context.Background(), req)
 
@@ -1255,7 +1255,7 @@ func TestScaleServingTask(t *testing.T) {
 			},
 		}
 
-		mockTaskMgr.On("GetServingTaskPO", mock.Anything, mock.Anything, taskID).Return(mockTaskPO, nil)
+		mockTaskMgr.On("GetServingTaskPO", mock.Anything, taskID).Return(mockTaskPO, nil)
 
 		resp, err := s.ScaleServingTask(context.Background(), req)
 
@@ -1309,8 +1309,8 @@ func TestCancelScaleServingTask(t *testing.T) {
 			},
 		}
 
-		mockTaskMgr.On("GetServingTaskPO", mock.Anything, mock.Anything, taskID).Return(mockTaskPO, nil)
-		mockTaskMgr.On("CancelScaleServingTask", mock.Anything, mock.Anything, mock.Anything).Return(nil)
+		mockTaskMgr.On("GetServingTaskPO", mock.Anything, taskID).Return(mockTaskPO, nil)
+		mockTaskMgr.On("CancelScaleServingTask", mock.Anything, mock.Anything).Return(nil)
 
 		resp, err := s.CancelScaleServingTask(context.Background(), req)
 
@@ -1342,7 +1342,7 @@ func TestCancelScaleServingTask(t *testing.T) {
 			},
 		}
 
-		mockTaskMgr.On("GetServingTaskPO", mock.Anything, mock.Anything, taskID).Return(mockTaskPO, nil)
+		mockTaskMgr.On("GetServingTaskPO", mock.Anything, taskID).Return(mockTaskPO, nil)
 
 		resp, err := s.CancelScaleServingTask(context.Background(), req)
 
@@ -1368,7 +1368,7 @@ func TestCancelScaleServingTask(t *testing.T) {
 			Id: taskID.String(),
 		}
 
-		mockTaskMgr.On("GetServingTaskPO", mock.Anything, mock.Anything, taskID).Return(nil, api.ErrNotFound)
+		mockTaskMgr.On("GetServingTaskPO", mock.Anything, taskID).Return(nil, api.ErrNotFound)
 
 		resp, err := s.CancelScaleServingTask(context.Background(), req)
 
@@ -1422,8 +1422,8 @@ func TestStartServingTask(t *testing.T) {
 			},
 		}
 
-		mockTaskMgr.On("GetServingTaskPO", mock.Anything, mock.Anything, taskID).Return(mockTaskPO, nil)
-		mockTaskMgr.On("StartServingTask", mock.Anything, mock.Anything, mock.Anything).Return(nil)
+		mockTaskMgr.On("GetServingTaskPO", mock.Anything, taskID).Return(mockTaskPO, nil)
+		mockTaskMgr.On("StartServingTask", mock.Anything, mock.Anything).Return(nil)
 
 		resp, err := s.StartServingTask(context.Background(), req)
 
@@ -1475,7 +1475,7 @@ func TestStartServingTask(t *testing.T) {
 			},
 		}
 
-		mockTaskMgr.On("GetServingTaskPO", mock.Anything, mock.Anything, taskID).Return(mockTaskPO, nil)
+		mockTaskMgr.On("GetServingTaskPO", mock.Anything, taskID).Return(mockTaskPO, nil)
 
 		resp, err := s.StartServingTask(context.Background(), req)
 
@@ -1512,7 +1512,7 @@ func TestStartServingTask(t *testing.T) {
 			},
 		}
 
-		mockTaskMgr.On("GetServingTaskPO", mock.Anything, mock.Anything, taskID).Return(mockTaskPO, nil)
+		mockTaskMgr.On("GetServingTaskPO", mock.Anything, taskID).Return(mockTaskPO, nil)
 
 		resp, err := s.StartServingTask(context.Background(), req)
 
@@ -1538,7 +1538,7 @@ func TestStartServingTask(t *testing.T) {
 			Id: taskID.String(),
 		}
 
-		mockTaskMgr.On("GetServingTaskPO", mock.Anything, mock.Anything, taskID).Return(nil, api.ErrNotFound)
+		mockTaskMgr.On("GetServingTaskPO", mock.Anything, taskID).Return(nil, api.ErrNotFound)
 
 		resp, err := s.StartServingTask(context.Background(), req)
 
@@ -1587,8 +1587,8 @@ func TestStopServingTask(t *testing.T) {
 			},
 		}
 
-		mockTaskMgr.On("GetServingTaskPO", mock.Anything, mock.Anything, taskID).Return(mockTaskPO, nil)
-		mockTaskMgr.On("StopServingTask", mock.Anything, mock.Anything, mock.Anything).Return(nil)
+		mockTaskMgr.On("GetServingTaskPO", mock.Anything, taskID).Return(mockTaskPO, nil)
+		mockTaskMgr.On("StopServingTask", mock.Anything, mock.Anything).Return(nil)
 
 		resp, err := s.StopServingTask(context.Background(), req)
 
@@ -1617,7 +1617,7 @@ func TestStopServingTask(t *testing.T) {
 			},
 		}
 
-		mockTaskMgr.On("GetServingTaskPO", mock.Anything, mock.Anything, taskID).Return(mockTaskPO, nil)
+		mockTaskMgr.On("GetServingTaskPO", mock.Anything, taskID).Return(mockTaskPO, nil)
 
 		resp, err := s.StopServingTask(context.Background(), req)
 
@@ -1650,7 +1650,7 @@ func TestStopServingTask(t *testing.T) {
 			},
 		}
 
-		mockTaskMgr.On("GetServingTaskPO", mock.Anything, mock.Anything, taskID).Return(mockTaskPO, nil)
+		mockTaskMgr.On("GetServingTaskPO", mock.Anything, taskID).Return(mockTaskPO, nil)
 
 		resp, err := s.StopServingTask(context.Background(), req)
 
@@ -1676,7 +1676,7 @@ func TestStopServingTask(t *testing.T) {
 			Id: taskID.String(),
 		}
 
-		mockTaskMgr.On("GetServingTaskPO", mock.Anything, mock.Anything, taskID).Return(nil, api.ErrNotFound)
+		mockTaskMgr.On("GetServingTaskPO", mock.Anything, taskID).Return(nil, api.ErrNotFound)
 
 		resp, err := s.StopServingTask(context.Background(), req)
 
