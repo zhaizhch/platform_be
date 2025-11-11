@@ -11,8 +11,6 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/modelrepo"
-	"go.uber.org/zap"
-
 	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -598,8 +596,6 @@ func (s *ModelRepoService) ShareModelRevision(
 	if req.Description != nil {
 		descPtr = req.Description
 	}
-
-	zap.S().Infof("XMIN 1111111111111111 %s", shareScope)
 
 	// 分享目标区域的权限检查
 	// 根据shareScope的取值，判定是分享到平台，组织还是项目，
