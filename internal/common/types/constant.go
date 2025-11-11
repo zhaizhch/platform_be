@@ -225,19 +225,19 @@ const (
 // 用于将内部 int 枚举值转换为 API/Proto 层使用的字符串表示
 // 统一使用 user 作为个人类型的字符串表示，与 proto 定义保持一致
 var OwnerTypeStringMap = map[OwnerType]string{
-	OwnerTypeUser:         "user",
-	OwnerTypeProject:      "project",
-	OwnerTypeOrganization: "organization",
-	OwnerTypePlatform:     "platform",
+	OwnerTypeUser:         UserLevel,
+	OwnerTypeProject:      ProjectLevel,
+	OwnerTypeOrganization: OrganizationLevel,
+	OwnerTypePlatform:     PlatformLevel,
 }
 
 // StringToOwnerTypeMap 字符串到所有者类型的反向映射
 // 用于将 API/Proto 层的字符串表示转换为内部 int 枚举值
 var StringToOwnerTypeMap = map[string]OwnerType{
-	"user":         OwnerTypeUser,
-	"project":      OwnerTypeProject,
-	"organization": OwnerTypeOrganization,
-	"platform":     OwnerTypePlatform,
+	UserLevel:         OwnerTypeUser,
+	ProjectLevel:      OwnerTypeProject,
+	OrganizationLevel: OwnerTypeOrganization,
+	PlatformLevel:     OwnerTypePlatform,
 }
 
 // String 返回 OwnerType 的字符串表示
