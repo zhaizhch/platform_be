@@ -125,13 +125,49 @@ func (s *inferServiceMgr) checkInferServicePermission(
 	svc *api.InferServicePO,
 ) error {
 	logger := trace.GetLogger(ctx)
-	// 权限检查：如果非管理员并且推理服务非共享，则需要检查属主
-	if svc.ScopeType == int32(types.OwnerTypeUser) {
-		mgmtMode := header.GetContext().InManagementMode
+	svcScopeType := types.OwnerType(svc.ScopeType)
+	mgmtMode := header.GetContext().InManagementMode
+
+	// 从 header 中提取组织和项目ID
+	headerOrgID, headerProjID, err := types.ExtractOrgAndProjectIDs(header)
+	if err != nil {
+		logger.Errorf("failed to extract org and project IDs from header: %v", err)
+		return api.ErrPermissionDenied
+	}
+
+	switch svcScopeType {
+	case types.OwnerTypeUser:
+		// 用户级别：如果非管理员，需要检查创建者
 		if !mgmtMode && svc.CreatorID != header.GetUser().Id {
 			logger.Errorf("you are not allowed to get inference service owned by others, management mode: %v", mgmtMode)
 			return api.ErrPermissionDenied
 		}
+
+	case types.OwnerTypeProject:
+		// 项目级别：如果 header 里有项目，则项目必须一致
+		if !headerProjID.IsEmpty() {
+			if svc.ProjectID != headerProjID {
+				logger.Errorf("project ID mismatch: service project %s, header project %s", svc.ProjectID, headerProjID)
+				return api.ErrPermissionDenied
+			}
+		}
+
+	case types.OwnerTypeOrganization:
+		// 组织级别：如果 header 里有组织，则组织必须一致
+		if !headerOrgID.IsEmpty() {
+			if svc.OrganizationID != headerOrgID {
+				logger.Errorf("organization ID mismatch: service org %s, header org %s", svc.OrganizationID, headerOrgID)
+				return api.ErrPermissionDenied
+			}
+		}
+
+	case types.OwnerTypePlatform:
+		// 平台级别：平台共享，都有权限
+		// 无需额外检查
+
+	default:
+		logger.Errorf("unsupported scope type: %d", svc.ScopeType)
+		return api.ErrPermissionDenied
 	}
 
 	return nil
