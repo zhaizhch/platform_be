@@ -87,7 +87,7 @@ func (m *InternalQuotaManager) rollbackUpdateQueue(
 	retryhandler.AddReq(retryhandler.Apply(func() error {
 		err := m.resourceClient.UpdateQueue(ctx, queue)
 		if err != nil {
-			logger.Errorf("delete volcano queue error: %v", err)
+			logger.Errorf("update volcano queue error: %v", err)
 			return err
 		}
 		return nil

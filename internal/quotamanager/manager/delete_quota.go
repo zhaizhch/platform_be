@@ -121,6 +121,7 @@ func (m *InternalQuotaManager) deleteComputingQuota(request *pb.DeleteQuotaReque
 		for _, entityID := range entityIDs {
 			err = m.resourceClient.DeleteQueue(context.Background(), entityID.String(), false)
 			if err != nil {
+				logger.Errorf("DeleteQueue failed, err: %v", err)
 				return err
 			}
 		}
@@ -194,6 +195,7 @@ func (m *InternalQuotaManager) deleteStorageQuota(request *pb.DeleteQuotaRequest
 	if request.EntityType != commonapi.User {
 		err := m.deleteStorageQuotaByNodeID(request.EntityType, entityID, organizationID, projectID, 0, logger)
 		if err != nil {
+			logger.Errorf("DeleteStorageQuotas failed, err: %v", err)
 			return err
 		}
 	}

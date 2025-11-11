@@ -22,7 +22,7 @@ import (
 )
 
 // RestoreStorageQuotaFromFailover 存储配额的恢复
-func (m *InternalQuotaManager) RestoreStorageQuotaFromFailover() {
+func (m *InternalQuotaManager) RestoreStorageQuotaFromFailover(mockFileSystem bool) {
 	// 1. restore quota from failover
 	// 1.1 恢复entity quota node
 	if err := m.restoreStorageQuotaNode(); err != nil {
@@ -34,7 +34,7 @@ func (m *InternalQuotaManager) RestoreStorageQuotaFromFailover() {
 		zap.S().Panicf("unable to restore used storage quota: %v", err)
 	}
 	// 3. restore directory and enforce quota in filesystem
-	if err := m.syncStorageQuotaWithFilesystem(); err != nil {
+	if err := m.syncStorageQuotaWithFilesystem(mockFileSystem); err != nil {
 		zap.S().Panicf("unable to sync storage quota with filesystem: %v", err)
 	}
 }
@@ -352,7 +352,10 @@ func (m *InternalQuotaManager) buildUsedStorageQuotaTree(capabilityNode *node.Tr
 // 注意：
 // 创建时先创建目录再保存数据库，删除时先删除数据库再删除目录。所以不会出现数据库中有而目录不存在的情况
 // 但是可能会出现目录存在而数据库中没有的情况，这种需要将文件目录进行删除
-func (m *InternalQuotaManager) syncStorageQuotaWithFilesystem() error {
+func (m *InternalQuotaManager) syncStorageQuotaWithFilesystem(mockFileSystem bool) error {
+	if mockFileSystem {
+		return nil
+	}
 	storageRootNode := m.storageQuotaCache.GetCapabilityRootNode()
 	if storageRootNode == nil {
 		zap.S().Warn("storage quota root node is nil, skip check storage quota in filesystem")
