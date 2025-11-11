@@ -12,6 +12,7 @@ import (
 	aibrix "github.com/vllm-project/aibrix/pkg/client/clientset/versioned"
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
+	v1 "k8s.io/api/scheduling/v1"
 	"k8s.io/client-go/kubernetes"
 	"volcano.sh/apis/pkg/apis/scheduling/v1beta1"
 	vcclientset "volcano.sh/apis/pkg/client/clientset/versioned"
@@ -43,6 +44,10 @@ type ResourceClientOperation interface {
 	GetQueue(ctx context.Context, queueName string, failOnNotExist bool) (*v1beta1.Queue, error)
 	// ListQueue list volcano queues
 	ListQueue(ctx context.Context) ([]v1beta1.Queue, error)
+
+	// PriorityClass related
+	CreatePriority(name string, value int32) (*v1.PriorityClass, error)
+	ListPriority() (map[string]*v1.PriorityClass, error)
 }
 
 // NewResourceClientOrDie creates client to operate k8s resource.

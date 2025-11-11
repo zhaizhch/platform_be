@@ -7,6 +7,7 @@ import (
 
 	kfclientset "github.com/kubeflow/training-operator/pkg/client/clientset/versioned"
 	aibrix "github.com/vllm-project/aibrix/pkg/client/clientset/versioned"
+	v1 "k8s.io/api/scheduling/v1"
 	"k8s.io/client-go/kubernetes"
 	"volcano.sh/apis/pkg/apis/scheduling/v1beta1"
 	vcclientset "volcano.sh/apis/pkg/client/clientset/versioned"
@@ -91,4 +92,19 @@ func (frc *FakeResourceClient) GetQueue(
 func (frc *FakeResourceClient) ListQueue(ctx context.Context) ([]v1beta1.Queue, error) {
 	_ = ctx
 	return frc.QueueList, nil
+}
+
+// CreatePriority create priority
+func (frc *FakeResourceClient) CreatePriority(
+	name string,
+	value int32,
+) (*v1.PriorityClass, error) {
+	_ = name
+	_ = value
+	return nil, nil
+}
+
+// ListPriority list priority
+func (frc *FakeResourceClient) ListPriority() (map[string]*v1.PriorityClass, error) {
+	return nil, nil
 }

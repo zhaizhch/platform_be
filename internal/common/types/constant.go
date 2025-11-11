@@ -48,6 +48,16 @@ const (
 
 	// QueueNameAnnotation is queue name annotation
 	QueueNameAnnotation = "scheduling.volcano.sh/queue-name"
+
+	// HighPriorityClass high job priority class
+	HighPriorityClass = "high-priority"
+	// MediumPriorityCLass medium job priority class
+	MediumPriorityCLass = "medium-priority"
+	// LowPriorityClass low job priority class
+	LowPriorityClass = "low-priority"
+
+	// PriorityNameLabel is priority name key
+	PriorityNameLabel = "priority" + BJUCILabelPostfix + "name"
 )
 
 // JobPriority is job priority
@@ -61,6 +71,13 @@ const (
 	// Low priority
 	Low JobPriority = "low"
 )
+
+// PriorityClassRepo are supported priority class
+var PriorityClassRepo = map[string]int32{
+	HighPriorityClass:   1000000,
+	MediumPriorityCLass: 1000,
+	LowPriorityClass:    -1,
+}
 
 // WorkloadType 负载类型
 type WorkloadType string
