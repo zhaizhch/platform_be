@@ -1,5 +1,5 @@
-// Package offlinejob 提供离线任务相关的通用功能
-package offlinejob
+// Package internalapi 提供离线任务相关的通用功能
+package internalapi
 
 import (
 	"context"

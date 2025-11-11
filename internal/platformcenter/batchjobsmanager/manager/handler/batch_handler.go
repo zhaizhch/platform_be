@@ -11,7 +11,6 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/grpcdial"
 	"gitlab.bjuci.io/platform-be/internal/common/interceptor/timeout"
-	"gitlab.bjuci.io/platform-be/internal/common/offlinejob"
 	"gitlab.bjuci.io/platform-be/internal/common/runtime"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/common/util"
@@ -20,15 +19,18 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/infra/external"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/manager"
 	project "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/internalapi"
 	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/batchmanager"
 	pbdataset "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
 	pbimage "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/imagemanager"
 	pbjm "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
 	pbmodel "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/modelrepo"
+	pbquota "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
 	pbruntime "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/runtimemanager"
-	pbquota "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
+	pbqm "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
+	kubeflowv1 "github.com/kubeflow/training-operator/pkg/apis/kubeflow.org/v1"
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
 	"gorm.io/gorm"
@@ -41,6 +43,7 @@ type BatchHandler struct {
 	factory      *runtime.FactoryWithAdapter
 
 	// 添加需要调用的其他服务的gRPC客户端
+	qmClient      pbqm.QuotaManagerServiceClient
 	quotaClient   pbquota.QuotaManagerServiceClient
 	datasetClient pbdataset.DatasetManagerServiceClient
 	imageClient   pbimage.ImageServiceClient
@@ -110,7 +113,7 @@ func (h *BatchHandler) GetBatchJobDetail(
 	}
 
 	// 3.1 鉴权
-	if !offlinejob.CheckAllowOperate(req.GetHeader().GetContext().InManagementMode, req.GetHeader().GetUser().GetId(),
+	if !internalapi.CheckAllowOperate(req.GetHeader().GetContext().InManagementMode, req.GetHeader().GetUser().GetId(),
 		_task.UserID) {
 
 		return nil, errors.NewRPCError(codes.PermissionDenied, "permission denied")
@@ -241,7 +244,7 @@ func (h *BatchHandler) DeleteBatchJob(
 	}
 
 	// 3.1 鉴权
-	if !offlinejob.CheckAllowOperate(req.GetHeader().GetContext().InManagementMode, req.GetHeader().GetUser().GetId(),
+	if !internalapi.CheckAllowOperate(req.GetHeader().GetContext().InManagementMode, req.GetHeader().GetUser().GetId(),
 		batchJob.UserID) {
 
 		return nil, errors.NewRPCError(codes.PermissionDenied, "permission denied")
@@ -288,7 +291,7 @@ func (h *BatchHandler) CancelBatchJob(
 		return nil, dealManagerError(err)
 	}
 	// 3.1 鉴权
-	if !offlinejob.CheckAllowOperate(req.GetHeader().GetContext().InManagementMode, req.GetHeader().GetUser().GetId(),
+	if !internalapi.CheckAllowOperate(req.GetHeader().GetContext().InManagementMode, req.GetHeader().GetUser().GetId(),
 		batchJob.UserID) {
 
 		return nil, errors.NewRPCError(codes.PermissionDenied, "permission denied")
@@ -300,7 +303,7 @@ func (h *BatchHandler) CancelBatchJob(
 	}
 
 	// 4. 调用 jm manager 取消任务
-	resp, err := offlinejob.StopJobs(
+	resp, err := internalapi.StopJobs(
 		ctx,
 		req.GetHeader(),
 		types.MustParseUUIDList([]string{req.GetJobId()}),
@@ -449,7 +452,7 @@ func (h *BatchHandler) BatchCancelBatchJob(
 		for i, task := range validTasks {
 			validIDs[i] = task.JobID
 		}
-		resp, err := offlinejob.StopJobs(ctx, req.GetHeader(), validIDs, h.jmClient)
+		resp, err := internalapi.StopJobs(ctx, req.GetHeader(), validIDs, h.jmClient)
 		if err != nil {
 			zap.S().Errorf("[batch-service] cancel batch job failed: %v", err)
 			return nil, err
@@ -516,9 +519,21 @@ func (h *BatchHandler) CreateBatchJob(
 		return nil, err
 	}
 	batchJobEntity.RunResult.Location = data.JobWorkSpacePath
+	// 3.2 获取vendor
+	machineModel, err := internalapi.GetPhysicalMachineModel(
+		ctx,
+		req.GetResourceConfig()[(string(kubeflowv1.PyTorchJobReplicaTypeWorker))].GetComputingResourceSpec().
+			GetMachineModel(),
+		h.quotaClient,
+	)
+	if err != nil {
+		logger.Errorf("[train-service] get gpu vendor failed: %v", err)
+		return nil, err
+	}
+
 	// 4 构建实体 落盘init状态
 	// 4.1 组装yaml
-	crd, err := BuildBatchJobCR(req, batchJobEntity, h.factory)
+	crd, err := BuildBatchJobCR(req, batchJobEntity, h.factory, machineModel)
 	if err != nil {
 		zap.S().Errorf("build batch job cr failed: %v", err)
 		return nil, errors.NewRPCErrorf(codes.CreateTrainTaskFailed, "failed to create %s: %v", req.GetJobType(), err)
@@ -556,7 +571,7 @@ func (h *BatchHandler) checkExternalResource(
 	batchJob *entity.BatchJobsEntity,
 ) (*entity.BatchJobsEntity, error) {
 	// 模型
-	modelResponse, err := offlinejob.CheckModelStatus(ctx, req.GetHeader(), req.GetModelConfig(), h.modelClient)
+	modelResponse, err := internalapi.CheckModelStatus(ctx, req.GetHeader(), req.GetModelConfig(), h.modelClient)
 	if err != nil {
 		zap.S().Errorf("check model status failed: %v", err)
 		return nil, errors.NewRPCErrorf(codes.BatchJobExternalServiceError, "failed to check model status: %v", err)
@@ -573,7 +588,7 @@ func (h *BatchHandler) checkExternalResource(
 	batchJob.RunResult.ModelRevisions = modelArray
 
 	// 数据集
-	datasetResponse, err := offlinejob.CheckDatasetStatus(
+	datasetResponse, err := internalapi.CheckDatasetStatus(
 		ctx,
 		req.GetHeader(),
 		req.GetDatasetsConfig(),
@@ -594,7 +609,7 @@ func (h *BatchHandler) checkExternalResource(
 	batchJob.RunResult.DatasetVersionInfo = array
 
 	// 镜像
-	imageResponse, err := offlinejob.CheckImageStatus(ctx, req.GetHeader(), req.GetImageConfig(), h.imageClient)
+	imageResponse, err := internalapi.CheckImageStatus(ctx, req.GetHeader(), req.GetImageConfig(), h.imageClient)
 	if err != nil {
 		zap.S().Errorf("check image status failed: %v", err)
 		return nil, errors.NewRPCErrorf(codes.BatchJobExternalServiceError, "failed to check image status: %v", err)
@@ -613,12 +628,12 @@ func (h *BatchHandler) checkExternalResource(
 	}
 
 	// quota
-	resp, err := offlinejob.PreCheckQuota(ctx,
+	resp, err := internalapi.PreCheckQuota(ctx,
 		req.GetHeader(),
 		req.GetRuntimeConfig().QueueId,
 		req.GetRuntimeConfig().Priority,
 		resourceGroups,
-		h.quotaClient)
+		h.qmClient)
 	if err != nil {
 		zap.S().Errorf("check quota failed: %v", err)
 		return nil, errors.NewRPCErrorf(codes.QuotaNotEnough, "failed to check quota :%v", err)
@@ -656,6 +671,7 @@ func (h *BatchHandler) InitGRPCClients(qmEndpoint string, commonConn *grpc.Clien
 	h.modelClient = pbmodel.NewModelServiceClient(commonConn)
 	h.runtimeClient = pbruntime.NewRuntimeServiceClient(commonConn)
 	h.jmClient = pbjm.NewJobManagerServiceClient(commonConn)
+	h.quotaClient = pbquota.NewQuotaManagerServiceClient(commonConn)
 
 	// 初始化quota manager gRPC客户端
 	quotaConn, err := grpc.NewClient(
@@ -665,7 +681,7 @@ func (h *BatchHandler) InitGRPCClients(qmEndpoint string, commonConn *grpc.Clien
 		zap.S().Errorf("quota service connect err: %v ", err)
 		return errors.NewRPCErrorf(codes.CreateServiceError, "quota service connection is nil")
 	}
-	h.quotaClient = pbquota.NewQuotaManagerServiceClient(quotaConn)
+	h.qmClient = pbqm.NewQuotaManagerServiceClient(quotaConn)
 
 	return nil
 }

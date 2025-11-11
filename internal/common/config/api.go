@@ -126,11 +126,12 @@ type TrainConfig struct {
 
 // BasicConfig 训练服务基础配置
 type BasicConfig struct {
-	Root       string `mapstructure:"root"        validate:"required"`
-	MetricsURL string `mapstructure:"metrics_url" validate:"required"`
-	SimNtPath  string `mapstructure:"sim_nt_path" validate:"required"`
-	Mode       string `mapstructure:"mode"        validate:"required"`
-	IsFailover bool   `mapstructure:"is_failover" validate:"required"`
+	Root         string `mapstructure:"root"          validate:"required"`
+	MetricsURL   string `mapstructure:"metrics_url"   validate:"required"`
+	SimNtPath    string `mapstructure:"sim_nt_path"   validate:"required"`
+	Mode         string `mapstructure:"mode"          validate:"required"`
+	IsFailover   bool   `mapstructure:"is_failover"   validate:"required"`
+	TrainExpired string `mapstructure:"train_expired" validate:"required"`
 }
 
 // ServiceConfig 训练服务配置

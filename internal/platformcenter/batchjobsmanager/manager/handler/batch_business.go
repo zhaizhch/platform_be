@@ -9,12 +9,12 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/check"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
-	"gitlab.bjuci.io/platform-be/internal/common/offlinejob"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/entity"
 	project "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
+	internalapi2 "gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/internalapi"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/batchmanager"
 
@@ -44,7 +44,7 @@ func CheckHeaderAndCreatePermissions(
 	permissionCode := api.PermissionViewProjectMeta
 
 	// 2. 对project/queue 进行鉴权 判断是否可以使用该队列
-	queueName, err := offlinejob.CheckQueueWithParentID(db,
+	queueName, err := internalapi2.CheckQueueWithParentID(db,
 		types.MustParseUUID(header.GetContext().GetProjectId()),
 		queueID)
 	if err != nil {
@@ -131,7 +131,7 @@ func CheckHeaderAndListPermissions(
 	}
 
 	// 2. 对用户进行所拥有的权限进行的获取
-	projectList, err := offlinejob.CheckListPermissionsAndGetOrg(db, header, permissionCode)
+	projectList, err := internalapi2.CheckListPermissionsAndGetOrg(db, header, permissionCode)
 	if err != nil {
 		logger.Errorf("check auth failed: %v", err)
 		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "permission denied")
@@ -166,7 +166,7 @@ func (h *BatchHandler) convertToPBBatchJobDetail(ctx context.Context,
 	var otherNamesMap map[string]*project.OrgUnitInTree
 	var err error
 
-	names, err = offlinejob.GetNamesByUserIDs(ctx, db, []int64{job.UserID})
+	names, err = internalapi2.GetNamesByUserIDs(ctx, db, []int64{job.UserID})
 	if err != nil {
 		zap.S().Errorf("[TrainDetail] failed to get user name: %v", err)
 		return nil, errors.NewRPCErrorf(
@@ -192,7 +192,7 @@ func (h *BatchHandler) convertToPBBatchJobDetail(ctx context.Context,
 		},
 	}
 
-	otherNamesMap, err = offlinejob.GetNamesByTypeIDs(ctx, db, queryArray)
+	otherNamesMap, err = internalapi2.GetNamesByTypeIDs(ctx, db, queryArray)
 	if err != nil {
 		zap.S().Errorf("[TrainDetail] failed to get other names: %v", err)
 		return nil, errors.NewRPCErrorf(
@@ -366,13 +366,13 @@ func FillAllNames(ctx context.Context,
 	userIDList []int64,
 	orgList []*project.OrgUnit,
 ) ([]*pb.BatchJobListResponse, error) {
-	names, err := offlinejob.GetNamesByUserIDs(ctx, db, userIDList)
+	names, err := internalapi2.GetNamesByUserIDs(ctx, db, userIDList)
 	if err != nil {
 		zap.S().Errorf("[TrainDetail] failed to get user name: %v", err)
 		return nil, errors.NewRPCErrorf(codes.TrainExternalServiceError, "%s", "auth service occurs error:"+err.Error())
 	}
 
-	otherNamesMap, err := offlinejob.GetNamesByTypeIDs(ctx, db, orgList)
+	otherNamesMap, err := internalapi2.GetNamesByTypeIDs(ctx, db, orgList)
 	if err != nil {
 		zap.S().Errorf("[TrainDetail] failed to get other names: %v", err)
 		return nil, errors.NewRPCErrorf(codes.TrainExternalServiceError, "%s", "auth service occurs error:"+err.Error())

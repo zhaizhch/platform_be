@@ -10,7 +10,6 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/grpcdial"
 	"gitlab.bjuci.io/platform-be/internal/common/interceptor/timeout"
-	"gitlab.bjuci.io/platform-be/internal/common/offlinejob"
 	"gitlab.bjuci.io/platform-be/internal/common/runtime"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/common/util"
@@ -18,10 +17,12 @@ import (
 	api2 "gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/infra/external"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/manager"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/manager/errorutil"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/trainutils"
 	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	pbauth "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/authmanager"
 	pbdataset "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
 	pbimage "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/imagemanager"
 	pbjm "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
@@ -52,6 +53,7 @@ type TrainHandler struct {
 	modelClient   pbmodel.ModelServiceClient
 	runtimeClient pbruntime.RuntimeServiceClient
 	jmClient      pbjm.JobManagerServiceClient
+	authClient    pbauth.AuthServiceClient
 }
 
 // NewTrainHandler 创建一个新的训练任务处理器实例
@@ -112,7 +114,7 @@ func (h *TrainHandler) GetTaskDetail(
 		return nil, errorutil.HandleDBError(err, string(jobType))
 	}
 	// 3.1 进行鉴权
-	if !offlinejob.CheckAllowOperate(req.GetHeader().GetContext().InManagementMode, req.GetHeader().GetUser().GetId(),
+	if !internalapi.CheckAllowOperate(req.GetHeader().GetContext().InManagementMode, req.GetHeader().GetUser().GetId(),
 		_task.UserID) {
 
 		return nil, errors.NewRPCError(codes.PermissionDenied, "permission denied")
@@ -351,7 +353,7 @@ func (h *TrainHandler) BatchCancelTask(
 	}
 
 	// 4. 调用jobManager 进行取消JOB
-	resp, err := offlinejob.StopJobs(ctx, req.GetHeader(), trainIDs, h.jmClient)
+	resp, err := internalapi.StopJobs(ctx, req.GetHeader(), trainIDs, h.jmClient)
 	if err != nil {
 		return nil, errors.NewRPCErrorf(codes.UnknownInternalError, "failed to cancel job: %v", err)
 	}
@@ -406,7 +408,7 @@ func (h *TrainHandler) DeleteTask(
 		return nil, errorutil.HandleDBError(err, string(jobType))
 	}
 	// 3.0 鉴权
-	if !offlinejob.CheckAllowOperate(req.GetHeader().GetContext().InManagementMode, req.GetHeader().GetUser().GetId(),
+	if !internalapi.CheckAllowOperate(req.GetHeader().GetContext().InManagementMode, req.GetHeader().GetUser().GetId(),
 		trainEntity.UserID) {
 
 		return nil, errors.NewRPCError(codes.PermissionDenied, "permission denied")
@@ -454,7 +456,7 @@ func (h *TrainHandler) CancelTask(
 		return nil, errorutil.HandleDBError(err, string(jobType))
 	}
 	// 3.0 鉴权
-	if !offlinejob.CheckAllowOperate(req.GetHeader().GetContext().InManagementMode, req.GetHeader().GetUser().GetId(),
+	if !internalapi.CheckAllowOperate(req.GetHeader().GetContext().InManagementMode, req.GetHeader().GetUser().GetId(),
 		trainEntity.UserID) {
 
 		return nil, errors.NewRPCError(codes.PermissionDenied, "permission denied")
@@ -465,7 +467,7 @@ func (h *TrainHandler) CancelTask(
 	}
 
 	// 4. 调用 manager 取消任务，传递任务实体
-	resp, err := offlinejob.StopJobs(
+	resp, err := internalapi.StopJobs(
 		ctx,
 		req.GetHeader(),
 		[]types.UUID{types.MustParseUUID(req.GetTrainId())},
@@ -527,14 +529,18 @@ func (h *TrainHandler) CreateFineTuneTask(
 		logger.Errorf("[train-service] check train resource failed: %v", err)
 		return nil, err
 	}
-	// todo 3.1 生成secret
-	if err := offlinejob.GenerateSecret(ctx); err != nil {
+	// 3.1 生成secret
+	resp, err := internalapi.GenerateSecret(ctx, trainID.String(), h.authClient)
+	if err != nil {
 		return nil, err
 	}
+	trainEntity.TrainResults.TaskKeyInfo.ID = resp.GetId()
+	trainEntity.TrainResults.TaskKeyInfo.TaskAPIKey = resp.GetTaskApiKey()
+	logger.Infof("[train-service] generate secret successfully: %v", trainEntity.TrainResults.TaskKeyInfo)
+
 	// 3.2 获取vendor
-	machineModel, err := offlinejob.GetPhysicalMachineModel(
+	machineModel, err := internalapi.GetPhysicalMachineModel(
 		ctx,
-		req.GetHeader(),
 		req.GetRuntimeConfig().GetResourceGroups()[(string(kubeflowv1.PyTorchJobReplicaTypeWorker))].GetComputingResourceSpec().
 			GetMachineModel(),
 		h.quotaClient,
@@ -544,7 +550,7 @@ func (h *TrainHandler) CreateFineTuneTask(
 		return nil, err
 	}
 	// 3.3 查询runtime
-	runtimeResp, err := offlinejob.GetRuntime(
+	runtimeResp, err := internalapi.GetRuntime(
 		ctx,
 		req.GetHeader(),
 		req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.PyTorchJobReplicaTypeWorker)],
@@ -565,12 +571,13 @@ func (h *TrainHandler) CreateFineTuneTask(
 		CondaHome: runtimeResp.GetDefinition().GetCondaHome(),
 	}
 	trainEntity.TrainResults.Location = trainEntity.TrainResults.ModelRevisions[0].StoragePath + "/result/"
+	logger.Infof("[train-service] get runtime successfully: %v", trainEntity.TrainResults.RuntimeInfo)
 
 	// 4 构建实体 落盘init状态
 	trainEntity.Token = token
 
 	// 4.1 组装yaml
-	pytorchJob, secret, err := buildFineTuneJobCR(req, trainEntity, h.factory)
+	pytorchJob, secret, err := buildFineTuneJobCR(req, trainEntity, h.factory, machineModel)
 	if err != nil {
 		logger.Errorf("[train-service] build fine tune job cr failed: %v", err)
 		return nil, errors.NewRPCErrorf(codes.CreateTrainTaskFailed, "failed to create %s: %v", jobType, err)
@@ -631,7 +638,6 @@ func (h *TrainHandler) CreateTrainTask(
 	trainID := types.NewUUID()
 	trainEntity := manager.BuildEntityFromTrainRequest(req)
 	trainEntity.TrainID = trainID
-	var token string
 	trainEntity, err = h.CheckTrainResource(ctx, req, trainEntity)
 	if err != nil {
 		logger.Errorf("[train-service] check train resource failed: %v", err)
@@ -639,11 +645,29 @@ func (h *TrainHandler) CreateTrainTask(
 	}
 	trainEntity.TrainResults.Location = trainutils.GetTrainConfig().Basic.Root + "/result/"
 
-	// 3.1 生成secret 未来可用
-	trainEntity.Token = token
+	// 3.1 生成secret
+	resp, err := internalapi.GenerateSecret(ctx, trainID.String(), h.authClient)
+	if err != nil {
+		return nil, err
+	}
+	trainEntity.TrainResults.TaskKeyInfo.ID = resp.GetId()
+	trainEntity.TrainResults.TaskKeyInfo.TaskAPIKey = resp.GetTaskApiKey()
+	logger.Infof("[train-service] generate secret successfully: %v", trainEntity.TrainResults.TaskKeyInfo)
+
+	// 3.2 获取vendor
+	machineModel, err := internalapi.GetPhysicalMachineModel(
+		ctx,
+		req.GetRuntimeConfig().GetResourceGroups()[(string(kubeflowv1.PyTorchJobReplicaTypeWorker))].GetComputingResourceSpec().
+			GetMachineModel(),
+		h.quotaClient,
+	)
+	if err != nil {
+		logger.Errorf("[train-service] get gpu vendor failed: %v", err)
+		return nil, err
+	}
 	// 4 构建实体 落盘init状态
 	// 4.1 组装yaml
-	job, err := BuildTrainJobCR(req, trainEntity, h.factory)
+	job, err := BuildTrainJobCR(req, trainEntity, h.factory, machineModel)
 	if err != nil {
 		return nil, errors.NewRPCErrorf(codes.CreateTrainTaskFailed, "failed to create %s: %v", jobType, err)
 	}
@@ -678,7 +702,7 @@ func (h *TrainHandler) CheckFineTuneResource(
 ) (*entity.TrainDetailEntity, error) {
 	// 模型
 	models := []*commonpb.ResourceIdentifier{req.GetModel()}
-	modelResponse, err := offlinejob.CheckModelStatus(ctx, req.GetHeader(), models, h.modelClient)
+	modelResponse, err := internalapi.CheckModelStatus(ctx, req.GetHeader(), models, h.modelClient)
 	if err != nil {
 		zap.S().Errorf("check model status failed: %v", err)
 		return nil, err
@@ -693,7 +717,7 @@ func (h *TrainHandler) CheckFineTuneResource(
 	zap.S().Infof("[train-service] model status check pass: %s", trainEntity.TrainID)
 
 	// 数据集
-	datasetResponse, err := offlinejob.CheckDatasetStatus(
+	datasetResponse, err := internalapi.CheckDatasetStatus(
 		ctx,
 		req.GetHeader(),
 		req.GetTrainDatasets().GetDatasets(),
@@ -714,7 +738,7 @@ func (h *TrainHandler) CheckFineTuneResource(
 	zap.S().Infof("[train-service] dataset status check pass: %s", trainEntity.TrainID)
 
 	// quota
-	resp, err := offlinejob.PreCheckQuota(
+	resp, err := internalapi.PreCheckQuota(
 		ctx,
 		req.GetHeader(),
 		req.GetRuntimeConfig().QueueId,
@@ -747,7 +771,7 @@ func (h *TrainHandler) CheckTrainResource(
 ) (*entity.TrainDetailEntity, error) {
 	// 模型
 	if req.GetModel() != nil && len(req.GetModel()) > 0 {
-		modelResponse, err := offlinejob.CheckModelStatus(ctx, req.GetHeader(), req.GetModel(), h.modelClient)
+		modelResponse, err := internalapi.CheckModelStatus(ctx, req.GetHeader(), req.GetModel(), h.modelClient)
 		if err != nil {
 			zap.S().Errorf("check model status failed: %v", err)
 			return nil, errors.NewRPCErrorf(codes.TrainExternalServiceError, "failed to check model status: %v", err)
@@ -765,7 +789,7 @@ func (h *TrainHandler) CheckTrainResource(
 	}
 	// 数据集
 	if req.GetTrainDatasets() != nil && len(req.GetTrainDatasets().GetDatasets()) > 0 {
-		datasetResponse, err := offlinejob.CheckDatasetStatus(
+		datasetResponse, err := internalapi.CheckDatasetStatus(
 			ctx,
 			req.GetHeader(),
 			req.GetTrainDatasets().GetDatasets(),
@@ -786,7 +810,7 @@ func (h *TrainHandler) CheckTrainResource(
 	}
 
 	// 镜像
-	imageResponse, err := offlinejob.CheckImageStatus(ctx, req.GetHeader(), req.GetImage(), h.imageClient)
+	imageResponse, err := internalapi.CheckImageStatus(ctx, req.GetHeader(), req.GetImage(), h.imageClient)
 	if err != nil {
 		return nil, errors.NewRPCErrorf(codes.BatchJobExternalServiceError, "failed to check image status: %v", err)
 	}
@@ -797,14 +821,14 @@ func (h *TrainHandler) CheckTrainResource(
 		Launcher: req.GetTrainCode().GetLaunchCmd(),
 	}
 
-	// 将 req.GetRuntimeConfig().GetResourceGroups()这个map的value转换成[]*commonpb.ComputingQuotaItem
+	// 将 req.GetRuntimeConfig().GetResourceGroups()这个map的value转换成[]*commonPb.ComputingQuotaItem
 	resourceGroups := make([]*commonpb.ComputingQuotaItem, 0, len(req.GetRuntimeConfig().GetResourceGroups()))
 	for _, item := range req.GetRuntimeConfig().GetResourceGroups() {
 		resourceGroups = append(resourceGroups, item)
 	}
 
 	// quota
-	resp, err := offlinejob.PreCheckQuota(ctx,
+	resp, err := internalapi.PreCheckQuota(ctx,
 		req.GetHeader(),
 		req.GetRuntimeConfig().QueueId,
 		req.GetRuntimeConfig().Priority,
@@ -834,6 +858,7 @@ func (h *TrainHandler) InitGRPCClients(qmEndpoint string, commonConn *grpc.Clien
 	h.runtimeClient = pbruntime.NewRuntimeServiceClient(commonConn)
 	h.jmClient = pbjm.NewJobManagerServiceClient(commonConn)
 	h.quotaClient = pbquota.NewQuotaManagerServiceClient(commonConn)
+	h.authClient = pbauth.NewAuthServiceClient(commonConn)
 
 	// 初始化quota manager gRPC客户端
 	quotaConn, err := grpc.NewClient(

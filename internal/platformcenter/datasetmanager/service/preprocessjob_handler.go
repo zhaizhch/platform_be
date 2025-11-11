@@ -7,12 +7,12 @@ import (
 	platformapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
-	"gitlab.bjuci.io/platform-be/internal/common/offlinejob"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/business"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/auth"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/internalapi"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
 
@@ -118,7 +118,7 @@ func (s *DatasetManagerService) checkJobQuota(
 	quotaItems := []*pbcommon.ComputingQuotaItem{request.ComputingQuota}
 
 	// Call PreCheckJobQuota to verify quota availability
-	quotaResp, err := offlinejob.PreCheckQuota(
+	quotaResp, err := internalapi.PreCheckQuota(
 		ctx,
 		request.Header,
 		request.QueueId,

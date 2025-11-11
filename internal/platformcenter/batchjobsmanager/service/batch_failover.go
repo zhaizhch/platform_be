@@ -6,11 +6,11 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/components"
-	"gitlab.bjuci.io/platform-be/internal/common/offlinejob"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/entity"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/manager"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/manager/handler"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/internalapi"
 	pbjob "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
 )
 
@@ -59,13 +59,13 @@ func (b *batchJobLister) NewQueryParams() interface{} {
 }
 
 // ListJobs 查询任务列表
-func (b *batchJobLister) ListJobs(ctx context.Context, params interface{}) ([]offlinejob.Job, int64, error) {
+func (b *batchJobLister) ListJobs(ctx context.Context, params interface{}) ([]internalapi.Job, int64, error) {
 	list, total, err := b.batchJobsManager.ListBatchJobs(ctx, params.(*api.BaseQueryParams))
 	if err != nil {
 		return nil, 0, err
 	}
 
-	jobs := make([]offlinejob.Job, len(list))
+	jobs := make([]internalapi.Job, len(list))
 	for i, task := range list {
 		jobs[i] = &BatchJob{task}
 	}
@@ -80,13 +80,13 @@ type batchJobUpdater struct {
 // BatchGetJobsLite 批量获取任务简要信息
 func (b *batchJobUpdater) BatchGetJobsLite(ctx context.Context,
 	jobIDs []types.UUID,
-) (map[string]offlinejob.Job, error) {
+) (map[string]internalapi.Job, error) {
 	tasks, err := b.batchJobsManager.BatchGetJobsLite(ctx, jobIDs)
 	if err != nil {
 		return nil, err
 	}
 
-	taskMap := make(map[string]offlinejob.Job, len(tasks))
+	taskMap := make(map[string]internalapi.Job, len(tasks))
 	for _, task := range tasks {
 		taskMap[task.JobID.String()] = &BatchJob{task}
 	}
@@ -94,7 +94,7 @@ func (b *batchJobUpdater) BatchGetJobsLite(ctx context.Context,
 }
 
 // BatchUpdateStatus 批量更新任务状态
-func (b *batchJobUpdater) BatchUpdateStatus(ctx context.Context, jobs map[string]offlinejob.Job) ([]string, error) {
+func (b *batchJobUpdater) BatchUpdateStatus(ctx context.Context, jobs map[string]internalapi.Job) ([]string, error) {
 	// 将map转换为切片
 	tasks := make([]*entity.BatchJobsEntity, 0, len(jobs))
 	for _, job := range jobs {
@@ -120,7 +120,7 @@ func (b *batchJobManagerClient) GetJobManagerClient() pbjob.JobManagerServiceCli
 
 // FailoverManager 处理批处理服务的故障转移逻辑
 type FailoverManager struct {
-	*offlinejob.GenericFailoverService
+	*internalapi.GenericFailoverService
 	batchJobsManager manager.BatchJobsManagerInterface
 	batchHandler     *handler.BatchHandler
 	jobLister        *batchJobLister
@@ -139,7 +139,7 @@ func NewFailoverManager(
 		Components:  comp,
 	}
 
-	genericService := offlinejob.NewGenericFailoverService(failoverManager)
+	genericService := internalapi.NewGenericFailoverService(failoverManager)
 
 	jobLister := &batchJobLister{batchJobsManager: batchJobsManager}
 	jobUpdater := &batchJobUpdater{batchJobsManager: batchJobsManager}

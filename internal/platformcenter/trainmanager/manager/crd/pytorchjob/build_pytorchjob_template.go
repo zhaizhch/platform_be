@@ -9,6 +9,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/offlinejob/crd"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/trainutils"
+	pbquota "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/trainmanager"
 
 	kubeflowv1 "github.com/kubeflow/training-operator/pkg/apis/kubeflow.org/v1"
@@ -40,6 +41,7 @@ func buildReplicaSpec(
 	trainConfig *config.TrainConfig,
 	nodeTotal int32,
 	setReplicaCount bool,
+	machineModel *pbquota.PhysicalMachineModel,
 ) error {
 	templateSpec.Template.ObjectMeta.Labels = jobLabels
 
@@ -63,7 +65,8 @@ func buildReplicaSpec(
 		return fmt.Errorf("failed to set %s environment variables: %w", role, err)
 	}
 
-	if err := buildResources(&templateSpec.Template.Spec.Containers[0], req); err != nil {
+	if err := crd.BuildResources(&templateSpec.Template.Spec.Containers[0],
+		req.GetRuntimeConfig().GetResourceGroups()[role].GetComputingResourceSpec(), machineModel); err != nil {
 		zap.S().Errorf("[Kubeflow Template] Failed to set %s resources: %v", role, err)
 		return fmt.Errorf("failed to set %s resources: %w", role, err)
 	}
@@ -82,6 +85,7 @@ func buildReplicaSpec(
 // buildMasterReplicaSpec 构建Master副本规范
 func buildMasterReplicaSpec(job *kubeflowv1.PyTorchJob, req *pb.CreateTrainingsTaskRequest,
 	trainDetail *entity.TrainDetailEntity, trainConfig *config.TrainConfig, nodeTotal int32,
+	machineModel *pbquota.PhysicalMachineModel,
 ) error {
 	return buildReplicaSpec(
 		job.Spec.PyTorchReplicaSpecs[kubeflowv1.PyTorchJobReplicaTypeMaster],
@@ -92,12 +96,14 @@ func buildMasterReplicaSpec(job *kubeflowv1.PyTorchJob, req *pb.CreateTrainingsT
 		trainConfig,
 		nodeTotal,
 		false, // Master副本不需要设置副本数
+		machineModel,
 	)
 }
 
 // buildWorkerReplicaSpec 构建Worker副本规范
 func buildWorkerReplicaSpec(job *kubeflowv1.PyTorchJob, req *pb.CreateTrainingsTaskRequest,
 	trainDetail *entity.TrainDetailEntity, trainConfig *config.TrainConfig, nodeTotal int32,
+	machineModel *pbquota.PhysicalMachineModel,
 ) error {
 	return buildReplicaSpec(
 		job.Spec.PyTorchReplicaSpecs[kubeflowv1.PyTorchJobReplicaTypeWorker],
@@ -108,17 +114,19 @@ func buildWorkerReplicaSpec(job *kubeflowv1.PyTorchJob, req *pb.CreateTrainingsT
 		trainConfig,
 		nodeTotal,
 		true, // Worker副本需要设置副本数
+		machineModel,
 	)
 }
 
 // processReplicaSpec 处理副本规范构建
 func processReplicaSpec(job *kubeflowv1.PyTorchJob, req *pb.CreateTrainingsTaskRequest,
 	trainDetail *entity.TrainDetailEntity, trainConfig *config.TrainConfig, nodeTotal int32,
+	machineModel *pbquota.PhysicalMachineModel,
 ) error {
 	// 4 Fill spec.pytorchReplicaSpecs.Master
 	if req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.PyTorchJobReplicaTypeMaster)] != nil &&
 		req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.PyTorchJobReplicaTypeMaster)].GetReplica() > 0 {
-		if err := buildMasterReplicaSpec(job, req, trainDetail, trainConfig, nodeTotal); err != nil {
+		if err := buildMasterReplicaSpec(job, req, trainDetail, trainConfig, nodeTotal, machineModel); err != nil {
 			return err
 		}
 	} else {
@@ -128,7 +136,7 @@ func processReplicaSpec(job *kubeflowv1.PyTorchJob, req *pb.CreateTrainingsTaskR
 	// 5 Fill spec.pytorchReplicaSpecs.Worker
 	if req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.PyTorchJobReplicaTypeWorker)] != nil &&
 		req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.PyTorchJobReplicaTypeWorker)].GetReplica() > 0 {
-		if err := buildWorkerReplicaSpec(job, req, trainDetail, trainConfig, nodeTotal); err != nil {
+		if err := buildWorkerReplicaSpec(job, req, trainDetail, trainConfig, nodeTotal, machineModel); err != nil {
 			return err
 		}
 	} else {
@@ -142,6 +150,7 @@ func processReplicaSpec(job *kubeflowv1.PyTorchJob, req *pb.CreateTrainingsTaskR
 func BuildTrainPyTorchJobTemplate(req *pb.CreateTrainingsTaskRequest,
 	trainDetail *entity.TrainDetailEntity,
 	originJob any,
+	machineModel *pbquota.PhysicalMachineModel,
 ) (*kubeflowv1.PyTorchJob, error) {
 	// 0 Parameter validation
 	if req == nil {
@@ -177,7 +186,7 @@ func BuildTrainPyTorchJobTemplate(req *pb.CreateTrainingsTaskRequest,
 	nodeTotal := calculateNodeTotal(req)
 
 	// Fill Spec info
-	if err := processReplicaSpec(&job, req, trainDetail, trainConfig, nodeTotal); err != nil {
+	if err := processReplicaSpec(&job, req, trainDetail, trainConfig, nodeTotal, machineModel); err != nil {
 		return nil, err
 	}
 

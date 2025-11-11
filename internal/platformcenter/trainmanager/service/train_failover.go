@@ -6,9 +6,9 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/components"
-	"gitlab.bjuci.io/platform-be/internal/common/offlinejob"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/manager"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/manager/handler"
 	pbjob "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
@@ -60,13 +60,13 @@ func (t *trainJobLister) NewQueryParams() interface{} {
 }
 
 // ListJobs 查询任务列表
-func (t *trainJobLister) ListJobs(ctx context.Context, params interface{}) ([]offlinejob.Job, int64, error) {
+func (t *trainJobLister) ListJobs(ctx context.Context, params interface{}) ([]internalapi.Job, int64, error) {
 	list, total, err := t.taskManager.ListTasks(ctx, params.(*api.TrainServiceQueryParams))
 	if err != nil {
 		return nil, 0, err
 	}
 
-	jobs := make([]offlinejob.Job, len(list))
+	jobs := make([]internalapi.Job, len(list))
 	for i, task := range list {
 		jobs[i] = &TrainJob{task}
 	}
@@ -81,13 +81,13 @@ type trainJobUpdater struct {
 // BatchGetJobsLite 批量获取任务简要信息
 func (t *trainJobUpdater) BatchGetJobsLite(ctx context.Context,
 	jobIDs []types.UUID,
-) (map[string]offlinejob.Job, error) {
+) (map[string]internalapi.Job, error) {
 	tasks, err := t.taskManager.BatchGetTrainDetailLite(ctx, jobIDs)
 	if err != nil {
 		return nil, err
 	}
 
-	taskMap := make(map[string]offlinejob.Job, len(tasks))
+	taskMap := make(map[string]internalapi.Job, len(tasks))
 	for _, task := range tasks {
 		taskMap[task.TrainID.String()] = &TrainJob{task}
 	}
@@ -95,7 +95,7 @@ func (t *trainJobUpdater) BatchGetJobsLite(ctx context.Context,
 }
 
 // BatchUpdateStatus 批量更新任务状态
-func (t *trainJobUpdater) BatchUpdateStatus(ctx context.Context, jobs map[string]offlinejob.Job) ([]string, error) {
+func (t *trainJobUpdater) BatchUpdateStatus(ctx context.Context, jobs map[string]internalapi.Job) ([]string, error) {
 	// 将map转换为切片
 	tasks := make([]*entity.TrainDetailEntity, 0, len(jobs))
 	for _, job := range jobs {
@@ -127,7 +127,7 @@ func (t *trainJobManagerClient) GetJobManagerClient() pbjob.JobManagerServiceCli
 
 // FailoverManager 处理训练服务的故障转移逻辑
 type FailoverManager struct {
-	*offlinejob.GenericFailoverService
+	*internalapi.GenericFailoverService
 	taskManager      manager.TrainTaskManagerInterface
 	trainHandler     *handler.TrainHandler
 	jobLister        *trainJobLister
@@ -145,7 +145,7 @@ func NewFailoverManager(
 		RedisClient: comp.GetRedis(),
 		Components:  comp,
 	}
-	genericService := offlinejob.NewGenericFailoverService(failoverManager)
+	genericService := internalapi.NewGenericFailoverService(failoverManager)
 
 	jobLister := &trainJobLister{taskManager: taskMgr}
 	jobUpdater := &trainJobUpdater{taskManager: taskMgr}

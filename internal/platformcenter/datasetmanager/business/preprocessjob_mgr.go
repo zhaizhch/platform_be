@@ -9,7 +9,6 @@ import (
 
 	api2 "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/check"
-	"gitlab.bjuci.io/platform-be/internal/common/offlinejob"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
@@ -18,6 +17,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/repo"
 	pathutils "gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/utils"
 	projectAPI "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/internalapi"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbjm "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
 
@@ -872,7 +872,7 @@ func (pm *preprocessJobManager) BatchCancelPreprocess(
 	// In a real implementation, this would call the job manager service to cancel the jobs
 	if len(validTasks) > 0 {
 		logger.Infof("Calling fake JM to batch cancel preprocess jobs, count: %d", len(validTasks))
-		resp, err := offlinejob.StopJobs(ctx, header, validTasks, pm.jobClient)
+		resp, err := internalapi.StopJobs(ctx, header, validTasks, pm.jobClient)
 		if err != nil {
 			logger.Errorf("Failed to cancel batch job: %v", err)
 			return nil, err

@@ -13,7 +13,6 @@ import (
 
 	"go.uber.org/zap"
 	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 // BuildModelVolumesAndMounts builds model volumes and mounts for multiple models
@@ -325,52 +324,6 @@ func BuildConfigEnvVars(trainConfig *config.TrainConfig) []corev1.EnvVar {
 		{
 			Name:  "DL_SI_MNTPATH",
 			Value: trainConfig.Basic.SimNtPath,
-		},
-	}
-}
-
-// BuildAffinity 构建亲和性
-func BuildAffinity(affinity **corev1.Affinity, trainDetail *entity.TrainDetailEntity) error {
-	// 检查 req 是否为空
-	if trainDetail == nil {
-		zap.S().Error("[Kubeflow Template] train is nil")
-		return fmt.Errorf("trainDetail is nil")
-	}
-
-	// 亲和性设置
-	*affinity = &corev1.Affinity{
-		PodAffinity: &corev1.PodAffinity{
-			PreferredDuringSchedulingIgnoredDuringExecution: []corev1.WeightedPodAffinityTerm{
-				{
-					Weight: 100,
-					PodAffinityTerm: corev1.PodAffinityTerm{
-						LabelSelector: &metav1.LabelSelector{
-							MatchExpressions: []metav1.LabelSelectorRequirement{
-								{
-									Key:      "aipilot.bjuci.io/id",
-									Operator: metav1.LabelSelectorOpIn,
-									Values:   []string{trainDetail.TrainID.String()},
-								},
-							},
-						},
-						TopologyKey: "kubernetes.io/hostname",
-					},
-				},
-			},
-		},
-	}
-
-	return nil
-}
-
-// BuildSecurityContext 构建安全上下文
-func BuildSecurityContext(securityContext **corev1.SecurityContext) {
-	// 设置安全上下文
-	*securityContext = &corev1.SecurityContext{
-		Capabilities: &corev1.Capabilities{
-			Add: []corev1.Capability{
-				"IPC_LOCK",
-			},
 		},
 	}
 }
