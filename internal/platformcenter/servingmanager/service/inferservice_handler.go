@@ -156,7 +156,9 @@ func (s *Service) UpdateInferenceService(
 
 	_id := types.MustParseUUID(req.Id) // 拦截器已经PGV，这里不会有错误
 	logger.Infof("starting to update inference service: %v", _id)
-	// 3，只能编辑名称和描述，直接调用业务逻辑层编辑指定的推理服务
+	// 3，将 header 设置到 context 中，供 usecase 层使用
+	ctx = types.WithHeader(ctx, req.Header)
+	// 4，只能编辑名称和描述，直接调用业务逻辑层编辑指定的推理服务
 	updateParams := &api.InferServiceUpdateParams{
 		Name:        req.Name,
 		Description: req.Description,
@@ -169,6 +171,8 @@ func (s *Service) UpdateInferenceService(
 			_errorcode = codes.InferServiceNotFound
 		case stderrors.Is(err, api.ErrConflict):
 			_errorcode = codes.UpdateFailedByNonShare
+		case stderrors.Is(err, api.ErrPermissionDenied):
+			_errorcode = codes.PermissionDenied
 		}
 
 		return nil, errors.NewRPCErrorf(_errorcode, "failed to update inference service: %v", err)
@@ -207,7 +211,9 @@ func (s *Service) DeleteInferenceService(
 
 	_id := types.MustParseUUID(req.Id) // 拦截器已经PGV，这里不会有错误
 	logger.Infof("starting to delete inference service: %v", _id)
-	// 3，没有复杂逻辑，直接调用业务逻辑层删除指定的推理服务
+	// 3，将 header 设置到 context 中，供 usecase 层使用
+	ctx = types.WithHeader(ctx, req.Header)
+	// 4，调用业务逻辑层删除指定的推理服务
 	if err := s.svcMgr.DeleteInferService(ctx, _id); err != nil {
 		_errorcode := codes.DeleteInferServiceFailed
 		switch {
@@ -215,6 +221,8 @@ func (s *Service) DeleteInferenceService(
 			_errorcode = codes.InferServiceNotFound
 		case stderrors.Is(err, api.ErrConflict):
 			_errorcode = codes.DeleteFailedByNonShare
+		case stderrors.Is(err, api.ErrPermissionDenied):
+			_errorcode = codes.PermissionDenied
 		}
 		return nil, errors.NewRPCErrorf(_errorcode, "failed to delete inference service: %v", err)
 	}

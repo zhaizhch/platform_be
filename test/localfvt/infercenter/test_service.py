@@ -462,6 +462,134 @@ class TestServiceManager:
         status, _, res_body = client.get("/api/v2/inferenceservices", headers=headers)
         assert status == 403, "管理员查询非自己项目下的推理服务列表应该返回403"
 
+        # 测试：不同级别管理员更新推理服务资产的权限验证
+        # 获取项目A的信息（queue111对应项目A）
+        org_project_a, project_a, queue_id_a = get_queue_info("queue111", precreated_orgs_and_projects)
+
+        # 使用项目A的普通用户创建任务并发布为项目、组织和平台共享服务
+        headers_creator = get_request_header(project=project_a, organization=org_project_a)
+        headers_creator.update(platform_auth_headers["testuser-4"])
+        headers_creator["In-Management-Mode"] = False
+
+        # 创建项目共享服务
+        serving_id_project_shared = _help_creating_task_with_instance(ctx, client, headers_creator, queue_id_a, serving_test_task_template)
+        publish_data_project_shared = {
+            "name": "test-project-shared-service-for-update",
+            "description": "用于更新测试的项目级共享服务",
+            "scope_type": 2,  # PROJECT scope
+            "scope_id": project_a
+        }
+        status, _, res_body = client.post(f"/api/v2/onlineinference/{serving_id_project_shared}/publish", body=publish_data_project_shared, headers=headers_creator)
+        assert status == 200, f"发布项目级共享服务失败, 响应: {res_body}"
+        infer_id_project_shared = res_body.id
+        print(f"✅ 创建项目级共享推理服务成功: {infer_id_project_shared}")
+
+        # 创建组织共享服务
+        serving_id_org_shared = _help_creating_task_with_instance(ctx, client, headers_creator, queue_id_a, serving_test_task_template)
+        publish_data_org_shared = {
+            "name": "test-org-shared-service-for-update",
+            "description": "用于更新测试的组织级共享服务",
+            "scope_type": 3,  # ORGANIZATION scope
+            "scope_id": org_project_a
+        }
+        status, _, res_body = client.post(f"/api/v2/onlineinference/{serving_id_org_shared}/publish", body=publish_data_org_shared, headers=headers_creator)
+        assert status == 200, f"发布组织级共享服务失败, 响应: {res_body}"
+        infer_id_org_shared = res_body.id
+        print(f"✅ 创建组织级共享推理服务成功: {infer_id_org_shared}")
+
+        # 创建平台共享服务
+        serving_id_platform_shared = _help_creating_task_with_instance(ctx, client, headers_creator, queue_id_a, serving_test_task_template)
+        publish_data_platform_shared = {
+            "name": "test-platform-shared-service-for-update",
+            "description": "用于更新测试的平台级共享服务",
+            "scope_type": 4,  # PLATFORM scope
+        }
+        status, _, res_body = client.post(f"/api/v2/onlineinference/{serving_id_platform_shared}/publish", body=publish_data_platform_shared, headers=headers_creator)
+        assert status == 200, f"发布平台级共享服务失败, 响应: {res_body}"
+        infer_id_platform_shared = res_body.id
+        print(f"✅ 创建平台级共享推理服务成功: {infer_id_platform_shared}")
+
+        # 测试1: 项目管理员（testuser-5，非组织管理员）只能更新项目共享推理服务
+        headers_project_a_admin = get_request_header(project=project_a, organization=org_project_a)
+        headers_project_a_admin["In-Management-Mode"] = True
+        headers_project_a_admin.update(platform_auth_headers["testuser-5"])
+
+        # 项目管理员更新项目共享服务 - 应该成功
+        update_data_project = {
+            "name": "test-project-shared-service-updated",
+            "description": "项目管理员更新的项目级共享服务"
+        }
+        status, _, res_body = client.post(f"/api/v2/inferenceservices/{infer_id_project_shared}", body=update_data_project, headers=headers_project_a_admin)
+        assert status == 200, f"项目管理员更新项目级共享推理服务应该成功，状态码: {status}, 响应: {res_body}"
+        print(f"✅ 项目管理员成功更新项目级共享推理服务")
+
+        # 项目管理员更新组织共享服务 - 应该失败（403）
+        update_data_org = {
+            "name": "test-org-shared-service-updated",
+            "description": "项目管理员尝试更新的组织级共享服务"
+        }
+        status, _, res_body = client.post(f"/api/v2/inferenceservices/{infer_id_org_shared}", body=update_data_org, headers=headers_project_a_admin)
+        assert status == 403, f"项目管理员更新组织级共享推理服务应该失败（403），状态码: {status}, 响应: {res_body}"
+        print(f"✅ 项目管理员无法更新组织级共享推理服务，正确返回403")
+
+        # 项目管理员更新平台共享服务 - 应该失败（403）
+        update_data_platform = {
+            "name": "test-platform-shared-service-updated",
+            "description": "项目管理员尝试更新的平台级共享服务"
+        }
+        status, _, res_body = client.post(f"/api/v2/inferenceservices/{infer_id_platform_shared}", body=update_data_platform, headers=headers_project_a_admin)
+        assert status == 403, f"项目管理员更新平台级共享推理服务应该失败（403），状态码: {status}, 响应: {res_body}"
+        print(f"✅ 项目管理员无法更新平台级共享推理服务，正确返回403")
+
+        # 测试2: 组织管理员（testuser-3）可以更新组织共享推理服务
+        org_headers_admin = get_request_header(organization=org_project_a)
+        org_headers_admin["In-Management-Mode"] = True
+        org_headers_admin.update(platform_auth_headers["testuser-3"])
+
+        # 组织管理员更新组织共享服务 - 应该成功
+        update_data_org_admin = {
+            "name": "test-org-shared-service-updated-by-org-admin",
+            "description": "组织管理员更新的组织级共享服务"
+        }
+        status, _, res_body = client.post(f"/api/v2/inferenceservices/{infer_id_org_shared}", body=update_data_org_admin, headers=org_headers_admin)
+        assert status == 200, f"组织管理员更新组织级共享推理服务应该成功，状态码: {status}, 响应: {res_body}"
+        print(f"✅ 组织管理员成功更新组织级共享推理服务")
+
+        # 验证更新后的内容
+        status, _, res_body = client.get(f"/api/v2/inferenceservices/{infer_id_org_shared}", headers=org_headers_admin)
+        assert status == 200, f"查询更新后的组织级共享推理服务失败, 响应: {res_body}"
+        assert res_body.service.name == "test-org-shared-service-updated-by-org-admin", f"组织级共享推理服务名称更新失败"
+        assert res_body.service.description == "组织管理员更新的组织级共享服务", f"组织级共享推理服务描述更新失败"
+
+        # 组织管理员更新平台共享服务 - 应该失败（403）
+        update_data_platform_org = {
+            "name": "test-platform-shared-service-updated-by-org-admin",
+            "description": "组织管理员尝试更新的平台级共享服务"
+        }
+        status, _, res_body = client.post(f"/api/v2/inferenceservices/{infer_id_platform_shared}", body=update_data_platform_org, headers=org_headers_admin)
+        assert status == 403, f"组织管理员更新平台级共享推理服务应该失败（403），状态码: {status}, 响应: {res_body}"
+        print(f"✅ 组织管理员无法更新平台级共享推理服务，正确返回403")
+
+        # 测试3: 平台管理员（admin）可以更新平台共享推理服务
+        platform_headers_admin = get_request_header()
+        platform_headers_admin["In-Management-Mode"] = True
+        platform_headers_admin.update(platform_auth_headers["admin"])
+
+        # 平台管理员更新平台共享服务 - 应该成功
+        update_data_platform_admin = {
+            "name": "test-platform-shared-service-updated-by-platform-admin",
+            "description": "平台管理员更新的平台级共享服务"
+        }
+        status, _, res_body = client.post(f"/api/v2/inferenceservices/{infer_id_platform_shared}", body=update_data_platform_admin, headers=platform_headers_admin)
+        assert status == 200, f"平台管理员更新平台级共享推理服务应该成功，状态码: {status}, 响应: {res_body}"
+        print(f"✅ 平台管理员成功更新平台级共享推理服务")
+
+        # 验证更新后的内容
+        status, _, res_body = client.get(f"/api/v2/inferenceservices/{infer_id_platform_shared}", headers=platform_headers_admin)
+        assert status == 200, f"查询更新后的平台级共享推理服务失败, 响应: {res_body}"
+        assert res_body.service.name == "test-platform-shared-service-updated-by-platform-admin", f"平台级共享推理服务名称更新失败"
+        assert res_body.service.description == "平台管理员更新的平台级共享服务", f"平台级共享推理服务描述更新失败"
+
 
     @pytest.mark.smoke
     def test_batch_delete_inference_service(self, ctx, platform_auth_headers, precreated_orgs_and_projects, serving_test_task_template):
