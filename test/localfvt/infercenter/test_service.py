@@ -90,6 +90,89 @@ class TestServiceManager:
         assert status == 409, f"发布未部署任务应该返回冲突错误，实际状态码: {status}"
         print(f"发布未部署任务正确返回冲突错误: {status}")
 
+        # 测试权限验证：用户只能发布自己的任务
+        # 使用 queue121，因为 testuser-4 和 testuser-5 都有权限使用这个队列
+        org_for_auth, project_for_auth, queue_id_for_auth = get_queue_info("queue121", precreated_orgs_and_projects)
+
+        # 使用 testuser-4 创建第一个任务（用户A的任务）
+        headers_user_a = get_request_header(project=project_for_auth, organization=org_for_auth)
+        headers_user_a.update(platform_auth_headers["testuser-4"])
+        headers_user_a["In-Management-Mode"] = False
+
+        serving_id_user_a = _help_creating_task_with_instance(ctx, client, headers_user_a, queue_id_for_auth, serving_test_task_template)
+
+        # 使用 testuser-5 创建第二个任务（用户B的任务）
+        headers_user_b = get_request_header(project=project_for_auth, organization=org_for_auth)
+        headers_user_b.update(platform_auth_headers["testuser-5"])
+        headers_user_b["In-Management-Mode"] = False
+
+        serving_id_user_b = _help_creating_task_with_instance(ctx, client, headers_user_b, queue_id_for_auth, serving_test_task_template)
+
+        # 测试：用户A尝试发布自己的任务 - 应该成功
+        publish_data_own = {
+            "name": "test-publish-own-service",
+            "description": "用户A发布自己的服务",
+            "scope_type": 2,  # PROJECT scope
+            "scope_id": project_for_auth
+        }
+
+        status, _, res_body = client.post(f"/api/v2/onlineinference/{serving_id_user_a}/publish", body=publish_data_own, headers=headers_user_a)
+        assert status == 200, f"用户A发布自己的任务应该成功，状态码: {status}, 响应: {res_body}"
+        print(f"✅ 用户A成功发布自己的任务: {res_body.id}")
+
+        # 测试：用户A尝试发布用户B的任务 - 应该失败（403）
+        publish_data_other = {
+            "name": "test-publish-other-service",
+            "description": "用户A尝试发布用户B的服务",
+            "scope_type": 2,  # PROJECT scope
+            "scope_id": project_for_auth
+        }
+
+        status, _, res_body = client.post(f"/api/v2/onlineinference/{serving_id_user_b}/publish", body=publish_data_other, headers=headers_user_a)
+        assert status == 403, f"用户A发布其他用户的任务应该返回403，状态码: {status}, 响应: {res_body}"
+        print(f"✅ 用户A无法发布其他用户的任务，正确返回403")
+
+        # 测试：用户B尝试发布自己的任务 - 应该成功
+        status, _, res_body = client.post(f"/api/v2/onlineinference/{serving_id_user_b}/publish", body=publish_data_other, headers=headers_user_b)
+        assert status == 200, f"用户B发布自己的任务应该成功，状态码: {status}, 响应: {res_body}"
+        print(f"✅ 用户B成功发布自己的任务: {res_body.id}")
+
+        # 测试：用户B尝试发布用户A的任务 - 应该失败（403）
+        status, _, res_body = client.post(f"/api/v2/onlineinference/{serving_id_user_a}/publish", body=publish_data_own, headers=headers_user_b)
+        assert status == 403, f"用户B发布其他用户的任务应该返回403，状态码: {status}, 响应: {res_body}"
+        print(f"✅ 用户B无法发布其他用户的任务，正确返回403")
+
+        # 测试：项目ID不匹配的情况 - 即使用户是owner，项目ID不一致也不能发布
+        # 在项目A中创建一个任务（使用 queue111）
+        org1_project_a, project_a, queue_id_a = get_queue_info("queue111", precreated_orgs_and_projects)
+        headers_project_a = get_request_header(project=project_a, organization=org1_project_a)
+        headers_project_a.update(platform_auth_headers["testuser-4"])
+        headers_project_a["In-Management-Mode"] = False
+
+        serving_id_project_a = _help_creating_task_with_instance(ctx, client, headers_project_a, queue_id_a, serving_test_task_template)
+
+        # 尝试用项目B的header来发布项目A中的任务（项目ID不匹配）
+        # 注意：testuser-4 是项目A中任务的owner，但使用项目B的header
+        org1_project_b, project_b, _ = get_queue_info("queue121", precreated_orgs_and_projects)
+        headers_project_b = get_request_header(project=project_b, organization=org1_project_b)
+        headers_project_b.update(platform_auth_headers["testuser-4"])
+        headers_project_b["In-Management-Mode"] = False
+
+        publish_data_project_mismatch = {
+            "name": "test-publish-project-mismatch",
+            "description": "项目ID不匹配的发布测试",
+            "scope_type": 2,  # PROJECT scope
+            "scope_id": project_b
+        }
+
+        status, _, res_body = client.post(
+            f"/api/v2/onlineinference/{serving_id_project_a}/publish",
+            body=publish_data_project_mismatch,
+            headers=headers_project_b
+        )
+        assert status == 400, f"项目ID不匹配应该返回400（验证错误），状态码: {status}, 响应: {res_body}"
+        print(f"✅ 即使用户是任务owner，项目ID不匹配也不能发布，正确返回400")
+
         print("\n✅ 发布服务测试全部通过！")
 
     @pytest.mark.smoke
@@ -150,6 +233,7 @@ class TestServiceManager:
 
         status, _, res_body = client.post(f"/api/v2/onlineinference/{serving_id}/publish", body=publish_data, headers=headers)
         assert status == 200, f"发布服务失败, 响应: {res_body}"
+        infer_id_org = res_body.id
 
         # 测试发布服务（平台范围）
         publish_data = {
@@ -160,6 +244,7 @@ class TestServiceManager:
 
         status, _, res_body = client.post(f"/api/v2/onlineinference/{serving_id}/publish", body=publish_data, headers=headers)
         assert status == 200, f"发布服务失败, 响应: {res_body}"
+        infer_id_platform = res_body.id
 
         # 普通用户查看项目下私有
         status, _, res_body = client.get("/api/v2/inferenceservices?owner_type=1", headers=headers)
@@ -200,6 +285,55 @@ class TestServiceManager:
 
         status, _, res_body = client.get(f"/api/v2/inferenceservices/{uuid.uuid4()}", headers=headers)
         assert status == 404, f"查询不存在推服务失败, 响应: {res_body}"
+
+        # 测试查询组织级共享推理服务详情
+        # 使用组织级别的 header（设置 organization_id，不设置 project_id）
+        org_headers_for_detail = get_request_header(organization=organization)
+        org_headers_for_detail.update(platform_auth_headers["testuser-4"])
+        status, _, res_body = client.get(f"/api/v2/inferenceservices/{infer_id_org}", headers=org_headers_for_detail)
+        assert status == 200, f"查询组织级共享推理服务详情失败, 响应: {res_body}"
+        print(f"根据ID获取组织级共享推理服务详情成功: {pretty_print_json(res_body)}")
+        assert res_body.service.owner_type == OWNER_TYPE_ORGANIZATION, f"组织级共享推理服务详情中应该包含owner_type: {res_body.service.owner_type}"
+        assert hasattr(res_body.service, 'organization_name'), f"组织级共享推理服务详情中应该包含organization_name: {res_body.service.organization_name}"
+        assert hasattr(res_body.service, 'creator_name'), f"组织级共享推理服务详情中应该包含creator_name: {res_body.service.creator_name}"
+        assert not hasattr(res_body.service, 'project_name'), f"组织级共享推理服务详情中不应该包含project_name"
+        assert not hasattr(res_body.service, 'owner_id'), f"组织级共享推理服务详情中不应该包含owner_id"
+        assert not hasattr(res_body.service, 'owner_name'), f"组织级共享推理服务详情中不应该包含owner_name"
+
+        # 测试查询组织级共享推理服务时使用不同项目的 header 应该失败
+        # 获取同一组织下的不同项目（org1 的 projectA）
+        _, different_project, _ = get_queue_info("queue111", precreated_orgs_and_projects)
+        wrong_project_headers = get_request_header(project=different_project, organization=organization)
+        wrong_project_headers.update(platform_auth_headers["testuser-4"])
+        status, _, res_body = client.get(f"/api/v2/inferenceservices/{infer_id_org}", headers=wrong_project_headers)
+        assert status in [400, 403, 404], f"使用不同项目的 header 查询组织级共享推理服务应该失败，状态码: {status}, 响应: {res_body}"
+        print(f"✅ 使用不同项目的 header 查询组织级共享推理服务正确返回错误: {status}")
+
+        # 测试查询平台级共享推理服务详情
+        # 使用平台级别的 header（不设置 project_id 和 organization_id）
+        platform_headers = get_request_header()
+        platform_headers.update(platform_auth_headers["testuser-4"])
+        status, _, res_body = client.get(f"/api/v2/inferenceservices/{infer_id_platform}", headers=platform_headers)
+        assert status == 200, f"查询平台级共享推理服务详情失败, 响应: {res_body}"
+        print(f"根据ID获取平台级共享推理服务详情成功: {pretty_print_json(res_body)}")
+        assert res_body.service.owner_type == OWNER_TYPE_PLATFORM, f"平台级共享推理服务详情中应该包含owner_type: {res_body.service.owner_type}"
+        assert hasattr(res_body.service, 'creator_name'), f"平台级共享推理服务详情中应该包含creator_name: {res_body.service.creator_name}"
+        assert not hasattr(res_body.service, 'organization_name'), f"平台级共享推理服务详情中不应该包含organization_name"
+        assert not hasattr(res_body.service, 'project_name'), f"平台级共享推理服务详情中不应该包含project_name"
+        assert not hasattr(res_body.service, 'owner_id'), f"平台级共享推理服务详情中不应该包含owner_id"
+        assert not hasattr(res_body.service, 'owner_name'), f"平台级共享推理服务详情中不应该包含owner_name"
+
+        # 测试查询平台级共享推理服务时使用项目 ID 的 header 应该失败
+        wrong_platform_headers = get_request_header(project=project, organization=organization)
+        wrong_platform_headers.update(platform_auth_headers["testuser-4"])
+        status, _, res_body = client.get(f"/api/v2/inferenceservices/{infer_id_platform}", headers=wrong_platform_headers)
+        assert status in [400, 403, 404], f"使用项目 ID 的 header 查询平台级共享推理服务应该失败，状态码: {status}, 响应: {res_body}"
+        print(f"✅ 使用项目 ID 的 header 查询平台级共享推理服务正确返回错误: {status}")
+
+        # 测试查询项目级共享推理服务时使用不同项目的 header 应该失败
+        status, _, res_body = client.get(f"/api/v2/inferenceservices/{infer_id}", headers=wrong_project_headers)
+        assert status in [400, 403, 404], f"使用不同项目的 header 查询项目级共享推理服务应该失败，状态码: {status}, 响应: {res_body}"
+        print(f"✅ 使用不同项目的 header 查询项目级共享推理服务正确返回错误: {status}")
 
         status, _, res_body = client.get("/api/v2/inferenceservices?name=test&state=3&health_status=1", headers=headers)
         assert status == 200, f"给定过滤条件获取推理服务列表失败, 响应: {res_body}"
@@ -283,10 +417,14 @@ class TestServiceManager:
         # 按组织查看
         org_headers = get_request_header(organization=organization)
         org_headers["In-Management-Mode"] = True
-        org_headers.update(platform_auth_headers["testuser-5"])
+        org_headers.update(platform_auth_headers["testuser-3"])
         status, _, res_body = client.get("/api/v2/inferenceservices", headers=org_headers)
         assert status == 200
-        assert int(res_body.paging.total) == 4, "管理员按组织查看推理服务列表失败"
+        assert int(res_body.paging.total) == 6, "管理员按组织查看推理服务列表失败"
+
+        org_headers.update(platform_auth_headers["testuser-5"])
+        status, _, res_body = client.get("/api/v2/inferenceservices", headers=org_headers)
+        assert status == 403, "管理员查询非自己组织下的推理服务列表应该返回403"
 
         del org_headers["Organization-ID"]
         status, _, res_body = client.get("/api/v2/inferenceservices", headers=org_headers)
@@ -324,101 +462,6 @@ class TestServiceManager:
         status, _, res_body = client.get("/api/v2/inferenceservices", headers=headers)
         assert status == 403, "管理员查询非自己项目下的推理服务列表应该返回403"
 
-    @pytest.mark.smoke
-    def test_publish_own_task_only(self, ctx, platform_auth_headers, precreated_orgs_and_projects, serving_test_task_template):
-        """ 验证普通用户只能发布自己的推理服务 """
-
-        platformcenter = ctx.grpc_server("PlatformCenter")
-        platformcenter.start()
-
-        infercenter = ctx.grpc_server("InferCenter")
-        infercenter.start()
-
-        client = infercenter.client(endpoint="restful")
-
-        # 使用 queue121，因为 testuser-4 和 testuser-5 都有权限使用这个队列
-        organization, project, queue_id = get_queue_info("queue121", precreated_orgs_and_projects)
-
-        # 使用 testuser-4 创建第一个任务（用户A的任务）
-        headers_user_a = get_request_header(project=project, organization=organization)
-        headers_user_a.update(platform_auth_headers["testuser-4"])
-        headers_user_a["In-Management-Mode"] = False
-
-        serving_id_user_a = _help_creating_task_with_instance(ctx, client, headers_user_a, queue_id, serving_test_task_template)
-
-        # 使用 testuser-5 创建第二个任务（用户B的任务）
-        headers_user_b = get_request_header(project=project, organization=organization)
-        headers_user_b.update(platform_auth_headers["testuser-5"])
-        headers_user_b["In-Management-Mode"] = False
-
-        serving_id_user_b = _help_creating_task_with_instance(ctx, client, headers_user_b, queue_id, serving_test_task_template)
-
-        # 测试：用户A尝试发布自己的任务 - 应该成功
-        publish_data = {
-            "name": "test-publish-own-service",
-            "description": "用户A发布自己的服务",
-            "scope_type": 2,  # PROJECT scope
-            "scope_id": project
-        }
-
-        status, _, res_body = client.post(f"/api/v2/onlineinference/{serving_id_user_a}/publish", body=publish_data, headers=headers_user_a)
-        assert status == 200, f"用户A发布自己的任务应该成功，状态码: {status}, 响应: {res_body}"
-        print(f"✅ 用户A成功发布自己的任务: {res_body.id}")
-
-        # 测试：用户A尝试发布用户B的任务 - 应该失败（403）
-        publish_data_other = {
-            "name": "test-publish-other-service",
-            "description": "用户A尝试发布用户B的服务",
-            "scope_type": 2,  # PROJECT scope
-            "scope_id": project
-        }
-
-        status, _, res_body = client.post(f"/api/v2/onlineinference/{serving_id_user_b}/publish", body=publish_data_other, headers=headers_user_a)
-        assert status == 403, f"用户A发布其他用户的任务应该返回403，状态码: {status}, 响应: {res_body}"
-        print(f"✅ 用户A无法发布其他用户的任务，正确返回403")
-
-        # 测试：用户B尝试发布自己的任务 - 应该成功
-        status, _, res_body = client.post(f"/api/v2/onlineinference/{serving_id_user_b}/publish", body=publish_data_other, headers=headers_user_b)
-        assert status == 200, f"用户B发布自己的任务应该成功，状态码: {status}, 响应: {res_body}"
-        print(f"✅ 用户B成功发布自己的任务: {res_body.id}")
-
-        # 测试：用户B尝试发布用户A的任务 - 应该失败（403）
-        status, _, res_body = client.post(f"/api/v2/onlineinference/{serving_id_user_a}/publish", body=publish_data, headers=headers_user_b)
-        assert status == 403, f"用户B发布其他用户的任务应该返回403，状态码: {status}, 响应: {res_body}"
-        print(f"✅ 用户B无法发布其他用户的任务，正确返回403")
-
-        # 测试：项目ID不匹配的情况 - 即使用户是owner，项目ID不一致也不能发布
-        # 在项目A中创建一个任务（使用 queue111）
-        org1_project_a, project_a, queue_id_a = get_queue_info("queue111", precreated_orgs_and_projects)
-        headers_project_a = get_request_header(project=project_a, organization=org1_project_a)
-        headers_project_a.update(platform_auth_headers["testuser-4"])
-        headers_project_a["In-Management-Mode"] = False
-
-        serving_id_project_a = _help_creating_task_with_instance(ctx, client, headers_project_a, queue_id_a, serving_test_task_template)
-
-        # 尝试用项目B的header来发布项目A中的任务（项目ID不匹配）
-        # 注意：testuser-4 是项目A中任务的owner，但使用项目B的header
-        org1_project_b, project_b, _ = get_queue_info("queue121", precreated_orgs_and_projects)
-        headers_project_b = get_request_header(project=project_b, organization=org1_project_b)
-        headers_project_b.update(platform_auth_headers["testuser-4"])
-        headers_project_b["In-Management-Mode"] = False
-
-        publish_data_project_mismatch = {
-            "name": "test-publish-project-mismatch",
-            "description": "项目ID不匹配的发布测试",
-            "scope_type": 2,  # PROJECT scope
-            "scope_id": project_b
-        }
-
-        status, _, res_body = client.post(
-            f"/api/v2/onlineinference/{serving_id_project_a}/publish",
-            body=publish_data_project_mismatch,
-            headers=headers_project_b
-        )
-        assert status == 400, f"项目ID不匹配应该返回400（验证错误），状态码: {status}, 响应: {res_body}"
-        print(f"✅ 即使用户是任务owner，项目ID不匹配也不能发布，正确返回400")
-
-        print("\n✅ 普通用户只能发布自己的推理服务测试全部通过！")
 
     @pytest.mark.smoke
     def test_batch_delete_inference_service(self, ctx, platform_auth_headers, precreated_orgs_and_projects, serving_test_task_template):
