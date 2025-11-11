@@ -1,0 +1,62 @@
+syntax = "proto3";
+
+package aipilot.v2.platformcenter.metric;
+
+option go_package = "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/metric";
+
+import "aipilot/v2/platformcenter/metric/scopes/message.proto";
+import "aipilot/v2/platformcenter/metric/machines/message.proto";
+import "aipilot/v2/platformcenter/metric/priorities/message.proto";
+import "aipilot/v2/platformcenter/metric/usages/message.proto";
+
+import "google/api/annotations.proto";
+
+service MetricService {
+  rpc ScopesIndex (scopes.Index.Request) returns (scopes.Index.Response) {
+    option (google.api.http) = {
+      get: "/api/v2/metric/scopes"
+    };
+  }
+
+  rpc ScopesShow (scopes.Show.Request) returns (scopes.Show.Response) {
+    option (google.api.http) = {
+      get: "/api/v2/metric/scopes/{id}"
+    };
+  }
+
+  rpc MachinesIndex (machines.Index.Request) returns (machines.Index.Response) {
+    option (google.api.http) = {
+      get: "/api/v2/metric/machines"
+    };
+  }
+
+  rpc MachinesShow (machines.Show.Request) returns (machines.Show.Response) {
+    option (google.api.http) = {
+      get: "/api/v2/metric/machines/{id}"
+    };
+  }
+
+  rpc PrioritiesIndex (priorities.Index.Request) returns (priorities.Index.Response) {
+    option (google.api.http) = {
+      get: "/api/v2/metric/priorities"
+    };
+  }
+
+  rpc PrioritiesShow (priorities.Show.Request) returns (priorities.Show.Response) {
+    option (google.api.http) = {
+      get: "/api/v2/metric/priorities/{id}"
+    };
+  }
+
+  rpc UsagesLatest (usages.Latest.Request) returns (usages.Latest.Response) {
+    option (google.api.http) = {
+      get: "/api/v2/metric/usages/latest"
+    };
+  }
+
+  rpc UsagesHistory (usages.History.Request) returns (usages.History.Response) {
+    option (google.api.http) = {
+      get: "/api/v2/metric/usages/history"
+    };
+  }
+}

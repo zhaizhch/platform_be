@@ -50,7 +50,7 @@ func parseArguments() (args arguments) {
 	flag.StringVar(&args.Name, "name", "quota-manager", "Name of this server instance.")
 
 	flag.StringVar(&args.ConfigPath, "config-path", "", "Path to configuration file.")
-	flag.StringVar(&args.BindingHost, "binding-host", "", "The server's grpc serving host.")
+	flag.StringVar(&args.BindingHost, "binding-host", "", "Bind servers to the specified IP.")
 	flag.IntVar(&args.ServicePort, "service-port", 31111, "The server's grpc serving port.")
 	flag.IntVar(&args.MonitorPort, "monitor-port", 31112, "A port for collect monitor metrics.")
 

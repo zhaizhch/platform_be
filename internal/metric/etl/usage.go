@@ -263,8 +263,8 @@ func (job *_Job) toUsages(
 		if scopeID == 0 || machineID == 0 || priorityID == 0 {
 			continue
 		}
-		totalGpuNum := item.Replica * item.AcceleratorCount
-		totalGpuMemSize := int64(item.Replica) * int64(item.AcceleratorCount) * gpuMemSizes()[item.MachineModel]
+		gpuNum := item.Replica * item.AcceleratorCount
+		gpuMemSize := int64(item.Replica) * int64(item.AcceleratorCount) * gpuMemSizes()[item.MachineModel]
 		usages = append(usages, model.Usage{
 			Basefact:       model.Basefact{CreatedAt: now},
 			ScopeID:        scopeID,
@@ -272,12 +272,12 @@ func (job *_Job) toUsages(
 			PriorityID:     priorityID,
 			CPUCoreNum:     item.Replica * item.CPUCores,
 			MemSize:        int64(item.Replica) * item.HostMemMiB * int64(math.Pow(2, 20)),
-			GpuNum:         totalGpuNum,
-			GpuMemSize:     totalGpuMemSize,
+			GpuNum:         gpuNum,
+			GpuMemSize:     gpuMemSize,
 			UsedCPUCoreNum: jobData[scopeID]["cpu_core_num"],
 			UsedMemSize:    jobData[scopeID]["mem_size"],
-			UsedGpuNum:     jobData[scopeID]["gpu_num"] / 100 * float64(totalGpuNum),
-			UsedGpuMemSize: jobData[scopeID]["gpu_mem_size"] / 100 * float64(totalGpuMemSize),
+			UsedGpuNum:     jobData[scopeID]["gpu_num"] / 100 * float64(gpuNum),
+			UsedGpuMemSize: jobData[scopeID]["gpu_mem_size"] / 100 * float64(gpuMemSize),
 		})
 	}
 	return usages
