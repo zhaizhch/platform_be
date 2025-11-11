@@ -1,3 +1,5 @@
+//go:build !test
+
 // Package clients 提供Harbor及其他模块客户端的接口和实现
 package clients
 

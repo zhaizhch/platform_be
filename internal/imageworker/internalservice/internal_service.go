@@ -1066,7 +1066,7 @@ func (s *InternalService) handleDelete(
 	}
 
 	if imageForQuota != nil {
-		s.applyQuotaUsage(imageForQuota, deletePayload.TraceID, 0, true, "release", logger)
+		s.applyQuotaUsage(imageForQuota, deletePayload.TraceID, 0, false, "release", logger)
 	}
 
 	if err := s.completeOperation(operation, logger); err != nil {
