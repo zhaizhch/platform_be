@@ -15,6 +15,7 @@ import (
 
 	kubeflowv1 "github.com/kubeflow/training-operator/pkg/apis/kubeflow.org/v1"
 	"go.uber.org/zap"
+	corev1 "k8s.io/api/core/v1"
 )
 
 /*************************************  jm 相关接口 **/
@@ -24,8 +25,9 @@ func CreateFineTuneJob(ctx context.Context,
 	req *pb.CreateFinetunesTaskRequest,
 	trainEntity *entity.TrainDetailEntity,
 	jobManagerClient pbjob.JobManagerServiceClient,
+	secret *corev1.Secret,
 ) (*pbjob.CreateJobResponse, error) {
-	JobSpec, jobMeta := buildFinetuneJobSpecAndMeta(req, trainEntity)
+	JobSpec, jobMeta := buildFinetuneJobSpecAndMeta(req, trainEntity, secret)
 	resp, err := jobManagerClient.CreateJob(
 		ctx,
 		&pbjob.CreateJobRequest{
@@ -111,11 +113,15 @@ func buildTrainingJobSpecAndMeta(req *pb.CreateTrainingsTaskRequest,
 		resourceGroups = append(resourceGroups, item)
 	}
 
-	k8sObjects := &pbjob.WrappedK8SObject{
+	k8sObjects := make([]*pbjob.WrappedK8SObject, 0, 2)
+
+	// 添加Job CR
+	jobCrObject := &pbjob.WrappedK8SObject{
 		Type:      transTrainFrameworkToK8sObjectType(req.GetTrainFramework()),
 		IsCrucial: true,
 		K8SObject: []byte(fmt.Sprintf("%s", trainEntity.TrainResults.Yaml)),
 	}
+	k8sObjects = append(k8sObjects, jobCrObject)
 
 	jobSpec := &pbjob.JobSpec{
 		JobQuotaRequestDetail: &pbcommon.JobQuotaRequestDetail{
@@ -124,7 +130,7 @@ func buildTrainingJobSpecAndMeta(req *pb.CreateTrainingsTaskRequest,
 			Priority:   req.GetRuntimeConfig().GetPriority(),
 			QuotaItems: resourceGroups,
 		},
-		K8SObjects: []*pbjob.WrappedK8SObject{k8sObjects},
+		K8SObjects: k8sObjects,
 	}
 
 	return jobSpec, jobMeta
@@ -132,7 +138,7 @@ func buildTrainingJobSpecAndMeta(req *pb.CreateTrainingsTaskRequest,
 
 // buildFinetuneJobSpecAndMeta
 func buildFinetuneJobSpecAndMeta(req *pb.CreateFinetunesTaskRequest,
-	trainEntity *entity.TrainDetailEntity,
+	trainEntity *entity.TrainDetailEntity, secret any,
 ) (*pbjob.JobSpec, *pbjob.JobMeta) {
 	resourceList := make([]*pbjob.VersionedResource, 0)
 	for _, dataset := range req.GetTrainDatasets().GetDatasets() {
@@ -167,10 +173,24 @@ func buildFinetuneJobSpecAndMeta(req *pb.CreateFinetunesTaskRequest,
 		req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.PyTorchJobReplicaTypeWorker)],
 	)
 
-	k8sObjects := &pbjob.WrappedK8SObject{
+	k8sObjects := make([]*pbjob.WrappedK8SObject, 0, 2)
+
+	// 添加Job CR
+	jobCrObject := &pbjob.WrappedK8SObject{
 		Type:      transTrainFrameworkToK8sObjectType(trainEntity.TrainFramework),
 		IsCrucial: true,
 		K8SObject: []byte(fmt.Sprintf("%s", trainEntity.TrainResults.Yaml)),
+	}
+	k8sObjects = append(k8sObjects, jobCrObject)
+
+	// 如果存在TaskKeyInfo，则创建Secret CR
+	if trainEntity.TrainResults.TaskKeyInfo.ID != "" && trainEntity.TrainResults.TaskKeyInfo.TaskAPIKey != "" {
+		secretObject := &pbjob.WrappedK8SObject{
+			Type:      pbjob.JobK8SObjectType_SECRET,
+			IsCrucial: false,
+			K8SObject: []byte(fmt.Sprintf("%s", secret)),
+		}
+		k8sObjects = append(k8sObjects, secretObject)
 	}
 
 	jobSpec := &pbjob.JobSpec{
@@ -180,7 +200,7 @@ func buildFinetuneJobSpecAndMeta(req *pb.CreateFinetunesTaskRequest,
 			Priority:   req.GetRuntimeConfig().GetPriority(),
 			QuotaItems: resourceGroups,
 		},
-		K8SObjects: []*pbjob.WrappedK8SObject{k8sObjects},
+		K8SObjects: k8sObjects,
 	}
 
 	return jobSpec, jobMeta

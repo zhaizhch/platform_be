@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"encoding/base64"
 	"fmt"
 	"sync"
 
@@ -11,10 +12,13 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/manager/crd/mpijob"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/manager/crd/pytorchjob"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/manager/crd/tfjob"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/trainutils"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/trainmanager"
 
 	kubeflowv1 "github.com/kubeflow/training-operator/pkg/apis/kubeflow.org/v1"
 	"go.uber.org/zap"
+	corev1 "k8s.io/api/core/v1"
+	"sigs.k8s.io/yaml"
 )
 
 var (
@@ -71,12 +75,12 @@ func (ta *TrainingAdapter) ValidateParams(params map[string]any) error {
 func buildFineTuneJobCR(req *pb.CreateFinetunesTaskRequest,
 	trainDetail *entity.TrainDetailEntity,
 	factory *runtime.FactoryWithAdapter,
-) (*kubeflowv1.PyTorchJob, error) {
+) (*kubeflowv1.PyTorchJob, *corev1.Secret, error) {
 	// 获取单例工厂实例
 	adapter, err := getFactory(factory)
 	if err != nil {
 		zap.S().Errorf("Failed to create factory: %v", err)
-		return nil, fmt.Errorf("failed to create factory: %w", err)
+		return nil, nil, fmt.Errorf("failed to create factory: %w", err)
 	}
 
 	// 训练参数
@@ -94,17 +98,48 @@ func buildFineTuneJobCR(req *pb.CreateFinetunesTaskRequest,
 	job, err := factory.GenerateCR("dl-training/finetune_default", adapter.GetResourceType(), trainingParams)
 	if err != nil {
 		zap.S().Errorf("Failed to generate job CR: %v", err)
-		return nil, fmt.Errorf("failed to generate job CR: %w", err)
+		return nil, nil, fmt.Errorf("failed to generate job CR: %w", err)
 	}
 
-	zap.S().Debugf("Generated job CR: %+v", job)
 	pytorchJob, err := finetune.BuildPyTorchJobTemplate(req, trainDetail, job)
 	if err != nil {
 		zap.S().Errorf("Failed to build pytorch job template: %v", err)
-		return nil, fmt.Errorf("failed to build pytorch job template: %w", err)
+		return nil, nil, fmt.Errorf("failed to build pytorch job template: %w", err)
+	}
+	zap.S().Debugf("Generated job CR: %+v", pytorchJob)
+
+	config := trainutils.GetTrainConfig()
+	// secret参数
+	secretParams := map[string]any{
+		"train_id":     trainDetail.TrainID.String(),
+		"project_id":   req.GetHeader().GetContext().GetProjectId(),
+		"user_id":      fmt.Sprintf("%d", req.GetHeader().GetUser().GetId()),
+		"task_api_key": base64.StdEncoding.EncodeToString([]byte(trainDetail.TrainResults.TaskKeyInfo.TaskAPIKey)),
+		"namespace":    config.Pod.Namespace,
+	}
+	// 生成secret CR
+	secretOrigin, err := factory.GenerateCR("dl-training/secret_default",
+		adapter.GetResourceType(), secretParams)
+	if err != nil {
+		zap.S().Errorf("Failed to generate secret CR: %v", err)
+		return nil, nil, fmt.Errorf("failed to generate secret CR: %w", err)
 	}
 
-	return pytorchJob, nil
+	// 将返回的YAML字节数据转换为Kubernetes Secret对象
+	var secret *corev1.Secret
+	if secretBytes, ok := secretOrigin.([]byte); ok {
+		secret = &corev1.Secret{}
+		if err := yaml.Unmarshal(secretBytes, secret); err != nil {
+			zap.S().Errorf("Failed to unmarshal secret YAML to Secret object: %v", err)
+			return nil, nil, fmt.Errorf("failed to unmarshal secret YAML to Secret object: %w", err)
+		}
+	} else {
+		zap.S().Error("Failed to convert secretOrigin to []byte")
+		return nil, nil, fmt.Errorf("failed to convert secretOrigin to []byte")
+	}
+	zap.S().Debugf("Generated job CR: %+v", secret)
+
+	return pytorchJob, secret, nil
 }
 
 // BuildTrainJobCR 构建训练任务 使用kubeflow 支持pytorchjob tfjob mpijob

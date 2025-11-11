@@ -13,8 +13,8 @@ metadata:
 spec:
   tfReplicaSpecs:
     PS:
-      replicas: 2
-      restartPolicy: OnFailure
+      replicas: 1
+      restartPolicy: Never
       template:
         metadata:
           labels:
@@ -61,7 +61,7 @@ spec:
                   mountPath: /aipilot-tools/
     Worker:
       replicas: 2
-      restartPolicy: OnFailure
+      restartPolicy: Never
       template:
         metadata:
           labels:
@@ -106,7 +106,7 @@ spec:
                   mountPath: /aipilot-tools/
     Chief:
       replicas: 1
-      restartPolicy: OnFailure
+      restartPolicy: Never
       template:
         metadata:
           labels:
@@ -152,7 +152,7 @@ spec:
                   mountPath: /aipilot-tools/
     Evaluator:
       replicas: 1
-      restartPolicy: OnFailure
+      restartPolicy: Never
       template:
         metadata:
           labels:

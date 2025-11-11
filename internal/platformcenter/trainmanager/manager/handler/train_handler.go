@@ -570,7 +570,7 @@ func (h *TrainHandler) CreateFineTuneTask(
 	trainEntity.Token = token
 
 	// 4.1 组装yaml
-	pytorchJob, err := buildFineTuneJobCR(req, trainEntity, h.factory)
+	pytorchJob, secret, err := buildFineTuneJobCR(req, trainEntity, h.factory)
 	if err != nil {
 		logger.Errorf("[train-service] build fine tune job cr failed: %v", err)
 		return nil, errors.NewRPCErrorf(codes.CreateTrainTaskFailed, "failed to create %s: %v", jobType, err)
@@ -583,7 +583,7 @@ func (h *TrainHandler) CreateFineTuneTask(
 		return nil, errorutil.HandleDBError(err, string(jobType))
 	}
 	// 5 调用JM创建任务 如成功 更新状态为Start
-	if _, err := external.CreateFineTuneJob(ctx, req, trainEntity, h.jmClient); err != nil {
+	if _, err := external.CreateFineTuneJob(ctx, req, trainEntity, h.jmClient, secret); err != nil {
 		logger.Errorf("[train-service] submit job failed: %v", err)
 		return nil, errors.NewRPCErrorf(codes.CreateTrainTaskFailed, "failed to create %s: %v", jobType, err)
 	}

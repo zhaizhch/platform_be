@@ -13,7 +13,7 @@ spec:
   pytorchReplicaSpecs:
     Master:
       replicas: 1
-      restartPolicy: OnFailure
+      restartPolicy: Never
       template:
         metadata:
           labels:
@@ -80,7 +80,7 @@ spec:
                   mountPath: /aipilot-tools/
     Worker:
       replicas: 1 # num_nodes - 1
-      restartPolicy: OnFailure
+      restartPolicy: Never
       template:
         metadata:
           labels:
