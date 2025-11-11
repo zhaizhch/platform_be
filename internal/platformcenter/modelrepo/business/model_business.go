@@ -1260,7 +1260,7 @@ func (b *modelBusiness) validateScopeDeletionParams(
 	userID *int64,
 ) error {
 	// 平台级别的删除不需要scopeIDs，其他级别需要
-	if location != types.LocationPlatform && len(scopeIDs) == 0 {
+	if location != types.PlatformLevel && len(scopeIDs) == 0 {
 		return commonerrors.NewRPCErrorf(codes.InvalidArguments, "scope ids list is empty")
 	}
 
@@ -1299,11 +1299,11 @@ func (b *modelBusiness) queryModelsInScope(
 
 	// 根据location和isRemoveMember参数决定查询策略
 	switch location {
-	case types.LocationProject:
+	case types.ProjectLevel:
 		return b.queryProjectModels(ctx, tx, scopeIDs, isRemoveMember, userID)
-	case types.LocationOrganization:
+	case types.OrganizationLevel:
 		return b.queryOrganizationModels(ctx, tx, scopeIDs, isRemoveMember, userID)
-	case types.LocationPlatform:
+	case types.PlatformLevel:
 		return b.queryPlatformModels(ctx, tx, isRemoveMember, userID)
 	default:
 		return nil, commonerrors.NewRPCErrorf(
@@ -2368,7 +2368,7 @@ func (b *modelBusiness) DeleteWithScope(
 				)
 			}
 			// 删除用户在平台下的模型 - 使用平台级别删除
-			deleteResp, err := b.batchDeleteModelsInScope(ctx, types.LocationPlatform, nil, isRemoveMember, userID)
+			deleteResp, err := b.batchDeleteModelsInScope(ctx, types.PlatformLevel, nil, isRemoveMember, userID)
 			if err != nil {
 				return false, err
 			}
@@ -2389,7 +2389,7 @@ func (b *modelBusiness) DeleteWithScope(
 		// 删除组织下的模型 - 使用组织级别删除
 		deleteResp, err := b.batchDeleteModelsInScope(
 			ctx,
-			types.LocationOrganization,
+			types.OrganizationLevel,
 			[]types.UUID{*organizationID},
 			isRemoveMember,
 			userID,
@@ -2405,7 +2405,7 @@ func (b *modelBusiness) DeleteWithScope(
 		// 删除项目下的模型 - 使用项目级别删除
 		deleteResp, err := b.batchDeleteModelsInScope(
 			ctx,
-			types.LocationProject,
+			types.ProjectLevel,
 			[]types.UUID{*projectID},
 			isRemoveMember,
 			userID,

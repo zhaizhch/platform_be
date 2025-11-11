@@ -184,17 +184,6 @@ const (
 // Location 表示请求的定位级别
 type Location string
 
-const (
-	// LocationPlatform 平台级别
-	LocationPlatform Location = PlatformLevel
-	// LocationOrganization 组织级别
-	LocationOrganization Location = OrganizationLevel
-	// LocationProject 项目级别
-	LocationProject Location = ProjectLevel
-	// LocationUnspecified 未指定级别
-	LocationUnspecified Location = "unspecified"
-)
-
 // OwnerType 资源所有者类型
 //
 // 设计思路：

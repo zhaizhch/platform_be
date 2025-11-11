@@ -26,34 +26,34 @@ func determineLocation(ctx context.Context, orgID, projectID types.UUID) types.L
 	// 项目级别：必须有projectID，且orgID也应该存在（项目属于组织）
 	if !projectID.IsEmpty() {
 		if !orgID.IsEmpty() {
-			return types.LocationProject
+			return types.ProjectLevel
 		}
 		// 如果只有projectID没有orgID，这是异常情况，但为了兼容性，仍然返回项目级别
 		trace.GetLogger(ctx).Warnf("Project %s exists but no organization ID provided", projectID.String())
-		return types.LocationProject
+		return types.ProjectLevel
 	}
 
 	// 组织级别：只有orgID，没有projectID
 	if !orgID.IsEmpty() {
-		return types.LocationOrganization
+		return types.OrganizationLevel
 	}
 
 	// 平台级别：既没有orgID也没有projectID
-	return types.LocationPlatform
+	return types.PlatformLevel
 }
 
 // checkListModelPermissionBasedOnLocation 根据Location和inManagementMode检查权限
 //
 // 函数检查原则：
-// 1. 项目级别 (LocationProject)：
+// 1. 项目级别 (ProjectLevel)：
 //   - 管理模式：需要同时具备 ViewSharedModel 和 ViewUserModel 权限
 //   - 非管理模式：只需要 ViewSharedModel 权限
 //
-// 2. 组织级别 (LocationOrganization)：
+// 2. 组织级别 (OrganizationLevel)：
 //   - 管理模式：需要同时具备 ViewSharedModel 和 ViewUserModel 权限
 //   - 非管理模式：只需要 ViewSharedModel 权限
 //
-// 3. 平台级别 (LocationPlatform)：
+// 3. 平台级别 (PlatformLevel)：
 //   - 管理模式：需要平台管理员权限 (IsPlatformAdmin)
 //   - 非管理模式：无权限限制
 //
@@ -77,7 +77,7 @@ func checkListModelPermissionBasedOnLocation(
 	authClient clients.AuthClient,
 ) error {
 	switch location {
-	case types.LocationProject:
+	case types.ProjectLevel:
 		// 项目级别：检查用户在当前项目的权限
 		if inManagementMode {
 			// 管理模式：需要查看项目下的两个权限
@@ -105,7 +105,7 @@ func checkListModelPermissionBasedOnLocation(
 			domain.PermissionViewSharedModel,
 		)
 
-	case types.LocationOrganization:
+	case types.OrganizationLevel:
 		// 组织级别：检查用户在当前组织的权限
 		if inManagementMode {
 			// 管理模式：需要查看组织下的两个权限
@@ -131,7 +131,7 @@ func checkListModelPermissionBasedOnLocation(
 			domain.PermissionViewSharedModel,
 		)
 
-	case types.LocationPlatform:
+	case types.PlatformLevel:
 		// 平台级别：检查用户的平台权限
 		if inManagementMode {
 			// 管理模式：需要查看IsPlatformAdmin
@@ -162,15 +162,15 @@ func buildScopeConditions(
 	authClient clients.AuthClient,
 ) (*types.ScopeConditions, error) {
 	switch location {
-	case types.LocationProject:
+	case types.ProjectLevel:
 		// 项目级别：构建项目级别的scope conditions
 		return buildProjectScopeConditions(ctx, inManagementMode, userID, orgID, projectID)
 
-	case types.LocationOrganization:
+	case types.OrganizationLevel:
 		// 组织级别：构建组织级别的scope conditions
 		return buildOrganizationScopeConditions(ctx, inManagementMode, userID, orgID, db, authClient)
 
-	case types.LocationPlatform:
+	case types.PlatformLevel:
 		// 平台级别：构建平台级别的scope conditions
 		return buildPlatformScopeConditions(ctx, inManagementMode, userID, db, authClient)
 
@@ -423,15 +423,15 @@ func buildStatisticsScopeConditions(
 	db *gorm.DB,
 ) (*types.ScopeConditions, error) {
 	switch location {
-	case types.LocationProject:
+	case types.ProjectLevel:
 		// 项目级别：构建项目级别的统计scope conditions
 		return buildProjectStatisticsScopeConditions(ctx, inManagementMode, userID, projectID)
 
-	case types.LocationOrganization:
+	case types.OrganizationLevel:
 		// 组织级别：构建组织级别的统计scope conditions
 		return buildOrganizationStatisticsScopeConditions(ctx, inManagementMode, userID, orgID, db)
 
-	case types.LocationPlatform:
+	case types.PlatformLevel:
 		// 平台级别：构建平台级别的统计scope conditions
 		return buildPlatformStatisticsScopeConditions(ctx, inManagementMode, userID, db)
 
