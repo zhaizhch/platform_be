@@ -52,6 +52,7 @@ func (m *InternalQuotaManager) RestoreComputingQuotaFromFailover(ctx context.Con
 	if err := m.restoreVolcanoQueue(ctx, fakeK8sClient); err != nil {
 		logger.Panicf("failed to restore volcano queue: %v", err)
 	}
+	m.restorePriorityClass(fakeK8sClient)
 	logger.Infof("restore computing quota from failover completed")
 }
 
@@ -248,4 +249,24 @@ func (m *InternalQuotaManager) checkQueue(ctx context.Context,
 		return m.checkQueue(ctx, child, volcanoQueues)
 	}
 	return nil
+}
+
+func (m *InternalQuotaManager) restorePriorityClass(fakeK8sClient bool) {
+	if fakeK8sClient {
+		return
+	}
+	priorityClass, err := m.resourceClient.ListPriority()
+	if err != nil {
+		zap.S().Panicf("Fail to fetch priority info from k8s, err:%v", err)
+	}
+
+	for name, value := range types.PriorityClassRepo {
+		if _, ok := priorityClass[name]; !ok {
+			zap.S().Infof("Need create priority class:%v", name)
+			_, err = m.resourceClient.CreatePriority(name, value)
+			if err != nil {
+				zap.S().Panicf("Fail to create priority class:%v, err:%v", name, err)
+			}
+		}
+	}
 }
