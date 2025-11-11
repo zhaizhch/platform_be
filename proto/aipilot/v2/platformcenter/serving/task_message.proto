@@ -273,3 +273,24 @@ message PublishServingTaskRequest {
   aipilot.v2.common.Ownership scope_type = 14 [(validate.rules).enum = { defined_only: true, in: [2, 3, 4] }]; // 发布范围类型
   string scope_id = 15 [(validate.rules).string = {uuid: true, ignore_empty: true}]; // 目的发布层级ID，具体的目标范围ID (global可以为空)
 }
+
+// BatchStopServingTaskRequest 批量停止推理任务请求
+message BatchStopServingTaskRequest {
+  aipilot.v2.common.Header header = 1 [(validate.rules).message.required = true];
+  repeated string ids = 11 [(validate.rules).repeated = {
+    min_items: 1,
+    max_items: 100,
+    items: {string: {uuid: true}}
+  }]; // 推理任务ID列表，1-100个UUID
+}
+
+// BatchDeleteServingTaskRequest 批量删除推理任务请求
+// IDs通过查询参数传递，格式: ?ids=id1&ids=id2&ids=id3
+message BatchDeleteServingTaskRequest {
+  aipilot.v2.common.Header header = 1 [(validate.rules).message.required = true];
+  repeated string ids = 11 [(validate.rules).repeated = {
+    min_items: 1,
+    max_items: 100,
+    items: {string: {uuid: true}}
+  }]; // 推理任务ID列表，1-100个UUID
+}

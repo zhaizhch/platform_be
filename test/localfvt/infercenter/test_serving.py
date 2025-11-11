@@ -761,3 +761,192 @@ class TestServingManager:
         assert not hasattr(result.task, 'job_id'), f"停止在线推理任务失败: {result}"
         assert not hasattr(result.task, 'runtime_instance'), f"停止在线推理任务失败: {result}"
         print(f"停止在线推理任务成功")
+
+    @pytest.mark.smoke
+    def test_serving_task_batch_ops(self, ctx, platform_auth_headers, precreated_orgs_and_projects, serving_test_task_template):
+        """ Serving Manager batch stop and delete function verify test """
+
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
+        jobmanager = ctx.grpc_server("JobManagerServer")
+        jobmanager.start()
+
+        quotamanager = ctx.grpc_server("QuotaManagerServer")
+        quotamanager.start()
+
+        infercenter = ctx.grpc_server("InferCenter")
+        infercenter.start()
+
+        client = infercenter.client(endpoint="restful")
+
+        organization, project, queue_id = get_queue_info("queue112", precreated_orgs_and_projects)
+        headers = get_request_header(project=project, organization=organization)
+        headers.update(platform_auth_headers["testuser-4"])
+
+        # 创建多个在线推理任务用于批量操作测试
+        task_ids = []
+        for i in range(3):
+            status, _, res_body = client.post("/api/v2/onlineinference", headers=headers,
+                body=serving_test_task_template(f"batch_test_task_{i}", queue_id=queue_id))
+            assert status == 200, f"创建批量测试任务{i}失败, 响应: {res_body}"
+            task_ids.append(res_body.id)
+            print(f"创建批量测试任务{i}成功: {res_body.id}")
+
+        # 启动所有任务，使它们处于可停止状态
+        import aipilot.v2.common.header_pb2 as header_pb2
+        import aipilot.v2.common.workload_pb2 as workload_pb2
+        import aipilot.v2.platformcenter.jobmanager.jobmanager_pb2 as jobmanager_pb2
+        pc_client = platformcenter.client(endpoint="grpc", service="JobManagerService")
+        job_ids = []
+
+        for task_id in task_ids:
+            # 启动任务
+            status, _, result = client.post(f"/api/v2/onlineinference/{task_id}/start", headers=headers)
+            assert status == 200, f"启动任务{task_id}失败: {result}"
+
+            # 获取job_id并模拟JM状态变更
+            status, _, result = client.get(f"/api/v2/onlineinference/{task_id}", headers=headers)
+            assert status == 200, f"查询任务{task_id}失败: {result}"
+            if hasattr(result.task, 'job_id') and result.task.job_id:
+                job_id = result.task.job_id
+                job_ids.append((task_id, job_id))
+
+                # 模拟JM状态变更到RUNNING
+                request = jobmanager_pb2.UpdateJobForTestRequest(
+                    header=header_pb2.Header(
+                        user=header_pb2.User(id=6),
+                        token=headers['Authorization'],
+                    ),
+                    id=job_id,
+                    job_state=workload_pb2.JobState.PENDING,
+                )
+                pc_client.UpdateJobForTest(request)
+                request.job_state = workload_pb2.JobState.SCHEDULED
+                pc_client.UpdateJobForTest(request)
+                request.job_state = workload_pb2.JobState.STARTING
+                pc_client.UpdateJobForTest(request)
+                request.job_state = workload_pb2.JobState.RUNNING
+                pc_client.UpdateJobForTest(request)
+
+        time.sleep(2)  # 等待状态同步
+
+        # 验证任务已启动
+        for task_id, _ in job_ids:
+            status, _, result = client.get(f"/api/v2/onlineinference/{task_id}", headers=headers)
+            assert status == 200, f"查询任务{task_id}失败: {result}"
+            assert result.task.state == 4 or result.task.state == 3, f"任务{task_id}应该处于已部署状态"
+
+        # 测试1: 批量停止任务
+        print("测试批量停止任务...")
+        batch_stop_body = {
+            "ids": task_ids
+        }
+        status, _, res_body = client.post("/api/v2/onlineinference/batch_stop", headers=headers, body=batch_stop_body)
+        assert status == 200, f"批量停止任务失败, 状态码: {status}, 响应: {res_body}"
+        assert hasattr(res_body, 'succeeded_ids'), "批量停止响应缺少succeeded_ids字段"
+        assert len(res_body.succeeded_ids) > 0, "批量停止应该至少成功停止部分任务"
+        print(f"批量停止成功: {len(res_body.succeeded_ids)}个任务已停止")
+
+        # 等待停止完成
+        time.sleep(2)
+
+        # 模拟JM状态变更到DELETED
+        for task_id, job_id in job_ids:
+            request = jobmanager_pb2.UpdateJobForTestRequest(
+                header=header_pb2.Header(
+                    user=header_pb2.User(id=6),
+                    token=headers['Authorization'],
+                ),
+                id=job_id,
+                job_state=workload_pb2.JobState.STOPPING,
+            )
+            pc_client.UpdateJobForTest(request)
+            request.job_state = workload_pb2.JobState.DELETED
+            pc_client.UpdateJobForTest(request)
+
+        time.sleep(2)
+
+        # 验证任务已停止（状态为未部署）
+        for task_id in task_ids:
+            status, _, result = client.get(f"/api/v2/onlineinference/{task_id}", headers=headers)
+            assert status == 200, f"查询任务{task_id}失败: {result}"
+            assert result.task.state == 1, f"任务{task_id}应该处于未部署状态"
+
+        # 测试2: 批量删除任务（任务处于未部署状态，可以删除）
+        print("测试批量删除任务...")
+        # 使用查询参数传递ID列表
+        ids_param = "&".join([f"ids={task_id}" for task_id in task_ids])
+        status, _, res_body = client.delete(f"/api/v2/onlineinference?{ids_param}", headers=headers)
+        assert status == 200, f"批量删除任务失败, 状态码: {status}, 响应: {res_body}"
+        assert hasattr(res_body, 'succeeded_ids'), "批量删除响应缺少succeeded_ids字段"
+        assert len(res_body.succeeded_ids) == len(task_ids), f"批量删除应该成功删除所有任务, 期望: {len(task_ids)}, 实际: {len(res_body.succeeded_ids)}"
+        print(f"批量删除成功: {len(res_body.succeeded_ids)}个任务已删除")
+
+        # 验证任务已删除（查询应该返回404）
+        for task_id in task_ids:
+            status, _, result = client.get(f"/api/v2/onlineinference/{task_id}", headers=headers)
+            assert status == 404, f"任务{task_id}应该已被删除, 但查询返回状态码: {status}"
+
+        # 测试3: 批量删除不存在的任务（应该返回404）
+        print("测试批量删除不存在的任务...")
+        non_existent_ids = [str(uuid.uuid4()), str(uuid.uuid4())]
+        ids_param = "&".join([f"ids={id}" for id in non_existent_ids])
+        status, _, res_body = client.delete(f"/api/v2/onlineinference?{ids_param}", headers=headers)
+        assert status == 404, f"批量删除不存在的任务应该返回404, 状态码: {status}, 响应: {res_body}"
+        print(f"批量删除不存在的任务测试通过")
+
+        # 测试4: 批量停止空列表（应该返回错误）
+        print("测试批量停止空列表...")
+        batch_stop_body = {
+            "ids": []
+        }
+        status, _, res_body = client.post("/api/v2/onlineinference/batch_stop", headers=headers, body=batch_stop_body)
+        assert status == 400, f"批量停止空列表应该返回错误, 状态码: {status}, 响应: {res_body}"
+
+        # 测试5: 批量删除空列表（应该返回错误）
+        print("测试批量删除空列表...")
+        status, _, res_body = client.delete("/api/v2/onlineinference", headers=headers)
+        assert status == 400, f"批量删除空列表应该返回错误, 状态码: {status}, 响应: {res_body}"
+
+        # 测试6: 批量停止包含不存在ID的列表（应该返回部分成功）
+        print("测试批量停止包含不存在ID的列表...")
+        # 创建新任务
+        status, _, res_body = client.post("/api/v2/onlineinference", headers=headers,
+            body=serving_test_task_template("batch_test_task_mixed", queue_id=queue_id))
+        assert status == 200, f"创建混合测试任务失败, 响应: {res_body}"
+        valid_task_id = res_body.id
+
+        # 启动任务
+        status, _, result = client.post(f"/api/v2/onlineinference/{valid_task_id}/start", headers=headers)
+        assert status == 200, f"启动任务{valid_task_id}失败: {result}"
+
+        # 获取job_id并模拟JM状态变更
+        status, _, result = client.get(f"/api/v2/onlineinference/{valid_task_id}", headers=headers)
+        assert status == 200, f"查询任务{valid_task_id}失败: {result}"
+        if hasattr(result.task, 'job_id') and result.task.job_id:
+            job_id = result.task.job_id
+            request = jobmanager_pb2.UpdateJobForTestRequest(
+                header=header_pb2.Header(
+                    user=header_pb2.User(id=6),
+                    token=headers['Authorization'],
+                ),
+                id=job_id,
+                job_state=workload_pb2.JobState.RUNNING,
+            )
+            pc_client.UpdateJobForTest(request)
+
+        time.sleep(2)
+
+        # 批量停止包含有效和无效ID的列表
+        mixed_ids = [valid_task_id, str(uuid.uuid4())]
+        batch_stop_body = {
+            "ids": mixed_ids
+        }
+        status, _, res_body = client.post("/api/v2/onlineinference/batch_stop", headers=headers, body=batch_stop_body)
+        assert status == 200, f"批量停止混合ID列表失败, 状态码: {status}, 响应: {res_body}"
+        assert len(res_body.succeeded_ids) == 1, f"批量停止应该成功停止1个任务, 实际: {len(res_body.succeeded_ids)}"
+        assert res_body.succeeded_ids[0] == valid_task_id, "批量停止应该成功停止有效任务"
+        print(f"批量停止混合ID列表测试通过: 成功{len(res_body.succeeded_ids)}个")
+
+        print(f"✅ 批量停止和删除测试全部通过！")

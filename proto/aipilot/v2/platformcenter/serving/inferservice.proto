@@ -74,6 +74,20 @@ service OnlineInferenceService {
       body: "*"
     };
   }
+  // 批量停止在线推理任务
+  rpc BatchStopServingTask(BatchStopServingTaskRequest) returns (aipilot.v2.common.BatchResponse) {
+    option (google.api.http) = {
+      post: "/api/v2/onlineinference/batch_stop"
+      body: "*"
+    };
+  }
+  // 批量删除在线推理任务
+  // IDs通过查询参数传递，格式: ?ids=id1&ids=id2&ids=id3
+  rpc BatchDeleteServingTask(BatchDeleteServingTaskRequest) returns (aipilot.v2.common.BatchResponse) {
+    option (google.api.http) = {
+      delete: "/api/v2/onlineinference"
+    };
+  }
   // 按状态统计scope内的在线推理任务
   rpc ReportScopedServingTaskByState(ScopedInferenceResourceOpRequest) returns (ScopedResourceReportResponse) {
     option (google.api.http) = {
