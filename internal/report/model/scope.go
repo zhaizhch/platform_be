@@ -1,8 +1,6 @@
 package model
 
-import (
-	"gitlab.bjuci.io/platform-be/internal/metric/db"
-)
+import "gitlab.bjuci.io/platform-be/internal/report/db"
 
 // Scope dimension.
 type Scope struct {
@@ -26,7 +24,7 @@ const (
 )
 
 // TableName for the model.
-func (*Scope) TableName() string { return "metric_scopes" }
+func (*Scope) TableName() string { return "report_scopes" }
 
 // Scopes relation.
-func Scopes() *db.Relation[Scope] { return db.From[Scope](db.Metric()) }
+func Scopes() *db.Relation[Scope] { return db.From[Scope](db.Report()) }

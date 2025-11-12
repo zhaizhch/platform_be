@@ -1,4 +1,4 @@
-CREATE TABLE IF NOT EXISTS metric_scopes (
+CREATE TABLE IF NOT EXISTS report_scopes (
   id serial PRIMARY KEY,
   created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -9,7 +9,7 @@ CREATE TABLE IF NOT EXISTS metric_scopes (
   scope_id int
 );
 
-CREATE TABLE IF NOT EXISTS metric_machines (
+CREATE TABLE IF NOT EXISTS report_machines (
   id serial PRIMARY KEY,
   created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS metric_machines (
   name varchar(255) NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS metric_priorities (
+CREATE TABLE IF NOT EXISTS report_priorities (
   id serial PRIMARY KEY,
   created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS metric_priorities (
   name varchar(255) NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS metric_usages (
+CREATE TABLE IF NOT EXISTS report_usages (
   id bigserial PRIMARY KEY,
   created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
   scope_id int,
@@ -53,10 +53,10 @@ CREATE TABLE IF NOT EXISTS metric_usages (
 
 -- ROLLBACK BEGINS BELOW & DO NOT REMOVE THIS LINE --
 
--- DROP TABLE IF EXISTS metric_usages;
+-- DROP TABLE IF EXISTS report_usages;
 
--- DROP TABLE IF EXISTS metric_priorities;
+-- DROP TABLE IF EXISTS report_priorities;
 
--- DROP TABLE IF EXISTS metric_machines;
+-- DROP TABLE IF EXISTS report_machines;
 
--- DROP TABLE IF EXISTS metric_scopes;
+-- DROP TABLE IF EXISTS report_scopes;

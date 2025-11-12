@@ -5,12 +5,12 @@ import (
 	"database/sql/driver"
 	"encoding/json"
 
-	"gitlab.bjuci.io/platform-be/internal/metric/db"
-	"gitlab.bjuci.io/platform-be/internal/metric/helper"
-	"gitlab.bjuci.io/platform-be/internal/metric/model"
 	model2 "gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/domain"
 	model1 "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
 	model3 "gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
+	"gitlab.bjuci.io/platform-be/internal/report/db"
+	"gitlab.bjuci.io/platform-be/internal/report/helper"
+	"gitlab.bjuci.io/platform-be/internal/report/model"
 
 	"github.com/google/uuid"
 )
@@ -25,8 +25,8 @@ func All() {
 
 func upsertAll[T any](ms []helper.M, fn func(m helper.M) *T) {
 	codes := helper.Map(ms, func(i int) string { return ms[i]["id"].(string) })
-	codeIDs := helper.Mapify[int32](db.From[T](db.Metric()).Wherekv("code", codes).Pluck("code", "id"))
-	maxID := db.From[T](db.Metric()).Pick1Or("MAX(id)", int32(0)).(int32)
+	codeIDs := helper.Mapify[int32](db.From[T](db.Report()).Wherekv("code", codes).Pluck("code", "id"))
+	maxID := db.From[T](db.Report()).Pick1Or("MAX(id)", int32(0)).(int32)
 	records := helper.Map(ms, func(i int) *T {
 		id, ok := codeIDs[ms[i]["id"].(string)]
 		if !ok {
@@ -37,7 +37,7 @@ func upsertAll[T any](ms []helper.M, fn func(m helper.M) *T) {
 		ms[i]["id"] = id
 		return fn(ms[i])
 	})
-	db.Metric().Save(&records)
+	db.Report().Save(&records)
 }
 
 func newBasedime(m helper.M) *model.Basedime {

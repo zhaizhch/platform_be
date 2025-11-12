@@ -1,9 +1,9 @@
 package etl
 
 import (
-	"gitlab.bjuci.io/platform-be/internal/metric/db"
-	"gitlab.bjuci.io/platform-be/internal/metric/helper"
-	"gitlab.bjuci.io/platform-be/internal/metric/model"
+	"gitlab.bjuci.io/platform-be/internal/report/db"
+	"gitlab.bjuci.io/platform-be/internal/report/helper"
+	"gitlab.bjuci.io/platform-be/internal/report/model"
 )
 
 // Priority ETL.

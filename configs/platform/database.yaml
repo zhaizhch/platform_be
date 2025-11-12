@@ -14,7 +14,7 @@ prime:
     <<: *default
     dbname: ${DB_NAME:ai_platform}
 
-metric:
+report:
   master:
     <<: *default
     dbname: ${DB_NAME:ai_platform}

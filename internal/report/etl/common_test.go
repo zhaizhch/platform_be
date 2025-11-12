@@ -4,7 +4,7 @@ import (
 	"os"
 	"testing"
 
-	"gitlab.bjuci.io/platform-be/internal/metric/model"
+	"gitlab.bjuci.io/platform-be/internal/report/model"
 
 	"github.com/stretchr/testify/assert"
 )

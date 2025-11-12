@@ -1,6 +1,6 @@
 package model
 
-import "gitlab.bjuci.io/platform-be/internal/metric/db"
+import "gitlab.bjuci.io/platform-be/internal/report/db"
 
 // Usage dimension.
 type Usage struct {
@@ -27,7 +27,7 @@ type Usage struct {
 }
 
 // TableName for the model.
-func (*Usage) TableName() string { return "metric_usages" }
+func (*Usage) TableName() string { return "report_usages" }
 
 // Usages relation.
-func Usages() *db.Relation[Usage] { return db.From[Usage](db.Metric()) }
+func Usages() *db.Relation[Usage] { return db.From[Usage](db.Report()) }

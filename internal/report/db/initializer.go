@@ -13,7 +13,7 @@ import (
 	"gorm.io/gorm"
 )
 
-var primeDb, metricDb *gorm.DB
+var primeDb, reportDb *gorm.DB
 
 var once1, once2 sync.Once
 
@@ -27,14 +27,14 @@ func Prime() *gorm.DB {
 	return primeDb
 }
 
-// Metric database as singleton.
-func Metric() *gorm.DB {
-	if metricDb == nil {
+// Report database as singleton.
+func Report() *gorm.DB {
+	if reportDb == nil {
 		once2.Do(func() {
-			metricDb = initialize(&configure().Metric.Master)
+			reportDb = initialize(&configure().Report.Master)
 		})
 	}
-	return metricDb
+	return reportDb
 }
 
 func initialize(dbConfig *commonConfig.DBConfig) *gorm.DB {
@@ -48,7 +48,7 @@ func initialize(dbConfig *commonConfig.DBConfig) *gorm.DB {
 type config struct {
 	Default commonConfig.DBConfig
 	Prime   struct{ Master commonConfig.DBConfig }
-	Metric  struct{ Master commonConfig.DBConfig }
+	Report  struct{ Master commonConfig.DBConfig }
 }
 
 var configp *config
