@@ -468,7 +468,18 @@ func (s *DatasetManagerService) VersionUpdateStatus(
 	logger.Infof("VersionUpdateStatus request received: dataset_id=%s, version_id=%s",
 		request.DatasetId, request.VersionId)
 
-	// TODO: wy add service token
+	// Check if user is admin by calling GetNamesByUserIDs
+	userNames, err := auth.GetNamesByUserIDs(ctx, s.db, []int64{userID})
+	if err != nil {
+		logger.Errorf("Failed to get user name for user %d: %v", userID, err)
+		return nil, commonerrors.NewRPCErrorf(codes.UnknownInternalError, "failed to get user information")
+	}
+
+	userName, exists := userNames[userID]
+	if !exists || userName != api.AdminUsername {
+		logger.Warnf("User %d (name: %s) is not allowed to update version status", userID, userName)
+		return nil, commonerrors.NewRPCErrorf(codes.PermissionDenied, "permission denied")
+	}
 
 	// Call business layer to handle the version status update
 	if err := s.versionManager.VersionUpdateStatus(ctx, request.Header, datasetUUID, versionUUID); err != nil {
@@ -851,4 +862,79 @@ func (s *DatasetManagerService) handleUploadVersionFileError(err error) error {
 	}
 
 	return commonerrors.NewRPCErrorf(_errorcode, "failed to upload version file: %v", err)
+}
+
+// GetVersionsByStatus gets versions by status and groups them by import method (internal interface for worker)
+func (s *DatasetManagerService) GetVersionsByStatus(
+	ctx context.Context,
+	request *pb.GetVersionsByStatusRequest,
+) (*pb.GetVersionsByStatusResponse, error) {
+	// Extract trace info from header
+	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+
+	logger.Infof("GetVersionsByStatus request received: statuses=%v", request.Statuses)
+
+	// Convert protobuf statuses to internal types
+	statuses := make([]types.DatasetVersionState, len(request.Statuses))
+	for i, status := range request.Statuses {
+		statuses[i] = types.DatasetVersionState(status.String())
+	}
+
+	// Query versions from business layer
+	versions, err := s.versionManager.GetVersionsByStatus(ctx, statuses)
+	if err != nil {
+		logger.Errorf("Failed to get versions by status: %v", err)
+		return nil, s.handleBusinessError(ctx, err)
+	}
+
+	logger.Infof("Found %d versions matching the criteria", len(versions))
+
+	// Group versions by import method
+	preprocessVersions := make([]*pb.VersionItem, 0)
+	manualVersions := make([]*pb.VersionItem, 0)
+
+	for _, v := range versions {
+		// Convert types.DatasetFormat to pb.DatasetFormat
+		var pbFormat pb.DatasetFormat
+		switch v.Format {
+		case types.DatasetFormatAlpacaFT:
+			pbFormat = pb.DatasetFormat_ALPACA_FT
+		case types.DatasetFormatShareGPTFT:
+			pbFormat = pb.DatasetFormat_SHAREGPT_FT
+		case types.DatasetFormatOpenAIFT:
+			pbFormat = pb.DatasetFormat_OPENAI_FT
+		case types.DatasetFormatOthers:
+			pbFormat = pb.DatasetFormat_FMT_OTHERS
+		case types.DatasetFormatPreTraining:
+			pbFormat = pb.DatasetFormat_FMT_PRE_TRAINING
+		default:
+			pbFormat = pb.DatasetFormat_DATASET_FORMAT_UNSPECIFIED
+		}
+
+		versionItem := &pb.VersionItem{
+			DatasetId:   v.DatasetID.String(),
+			VersionId:   v.VersionID.String(),
+			StoragePath: v.StoragePath,
+			Format:      pbFormat,
+		}
+
+		switch v.ImportMethod {
+		case types.DatasetImportMethodPreprocess:
+			preprocessVersions = append(preprocessVersions, versionItem)
+		case types.DatasetImportMethodManualUpload:
+			manualVersions = append(manualVersions, versionItem)
+		// Other import methods can be added here if needed
+		default:
+			logger.Warnf("Version %s has unsupported import method: %s", v.VersionID.String(), v.ImportMethod)
+		}
+	}
+
+	logger.Infof("Grouped versions: preprocess=%d, manual=%d", len(preprocessVersions), len(manualVersions))
+
+	return &pb.GetVersionsByStatusResponse{
+		PreprocessVersions: preprocessVersions,
+		ManualVersions:     manualVersions,
+	}, nil
 }

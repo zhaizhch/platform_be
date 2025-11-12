@@ -451,3 +451,23 @@ message FileSizeCallbackRequest {
   
   string timestamp = 18; // 时间戳
 }
+
+// 版本信息项（内部接口用）
+message VersionItem {
+  string dataset_id = 1; // 数据集ID
+  string version_id = 2; // 版本ID
+  string storage_path = 3; // 存储路径
+  DatasetFormat format = 4; // 数据集格式
+}
+
+// 获取指定状态的版本列表请求（内部接口，worker调用）
+message GetVersionsByStatusRequest {
+  aipilot.v2.common.Header header = 1; // HTTP请求头
+  repeated DatasetVersionStatus statuses = 2; // 版本状态列表
+}
+
+// 获取版本列表响应（内部接口，worker调用）
+message GetVersionsByStatusResponse {
+  repeated VersionItem preprocess_versions = 1; // 预处理导入的版本列表
+  repeated VersionItem manual_versions = 2; // 手动导入的版本列表
+}

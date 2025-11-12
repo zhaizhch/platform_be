@@ -207,5 +207,9 @@ service DatasetManagerService {
   // 版本状态更新(内部接口，ticket调用)
   rpc VersionUpdateStatus(VersionCompleteRequest) returns (aipilot.v2.common.SuccessResponse){
   }
+
+  // 获取指定状态和导入方法的版本列表（内部接口，worker调用）
+  rpc GetVersionsByStatus(GetVersionsByStatusRequest) returns (GetVersionsByStatusResponse) {
+  }
     
 }

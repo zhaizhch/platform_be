@@ -1153,7 +1153,7 @@ func (vm *versionManager) VersionUpdateStatus(
 		versionID.String(),
 	)
 
-	// Get dataset and version with ownership validation
+	// Get dataset and version
 	_, version, err := vm.getDatasetAndVersion(ctx, header, datasetID, versionID)
 	if err != nil {
 		return err
@@ -1169,6 +1169,24 @@ func (vm *versionManager) VersionUpdateStatus(
 	return nil
 }
 
+// GetVersionsByStatus 根据状态获取版本列表（内部接口，worker调用）
+func (vm *versionManager) GetVersionsByStatus(
+	ctx context.Context,
+	statuses []types.DatasetVersionState,
+) ([]*api.VersionWithFormat, error) {
+	logger := trace.GetLogger(ctx)
+	logger.Infof("Getting versions by statuses: %v", statuses)
+
+	// Query versions from repository
+	versions, err := vm.versionRepo.GetVersionsByStatusesAndImportMethods(ctx, vm.db, statuses)
+	if err != nil {
+		return nil, NewErrInternal(fmt.Errorf("failed to get versions by status: %w", err))
+	}
+
+	logger.Infof("Found %d versions matching the statuses", len(versions))
+	return versions, nil
+}
+
 // getDatasetAndVersion retrieves dataset and version with ownership validation
 func (vm *versionManager) getDatasetAndVersion(
 	ctx context.Context,
@@ -1176,18 +1194,11 @@ func (vm *versionManager) getDatasetAndVersion(
 	datasetID types.UUID,
 	versionID types.UUID,
 ) (*api.Dataset, *api.DatasetVersion, error) {
+	_ = header
 	// Get dataset to check ownership and permissions
 	dataset, err := vm.datasetRepo.GetByID(ctx, vm.db, datasetID)
 	if err != nil {
 		return nil, nil, NewErrNotFound("dataset", datasetID.String())
-	}
-
-	// Check ownership - user must be the owner of the dataset
-	if dataset.OwnerID != header.User.Id {
-		return nil, nil, NewErrPermissionDenied(
-			"user is not the owner of this dataset",
-			fmt.Sprintf("%d", header.User.Id),
-		)
 	}
 
 	// Get version to check status

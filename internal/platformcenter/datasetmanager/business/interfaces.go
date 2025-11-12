@@ -199,6 +199,12 @@ type DatasetVersionManager interface {
 		versionIDs []types.UUID,
 	) (versionsToDeleteFiles []*api.DatasetVersion, versionsToDeleteLinks []*api.DatasetVersion, err error)
 
+	// GetVersionsByStatus 根据状态获取版本列表（内部接口，worker调用）
+	GetVersionsByStatus(
+		ctx context.Context,
+		statuses []types.DatasetVersionState,
+	) ([]*api.VersionWithFormat, error)
+
 	UpdateVersionsToDeletingState(
 		ctx context.Context,
 		versionIDs []types.UUID,
