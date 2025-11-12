@@ -686,6 +686,57 @@ class TestServiceManager:
         status, _, res_body = client.delete("/api/v2/inferenceservices", headers=headers)
         assert status == 400, f"空列表批量删除应该返回错误，状态码: {status}, 响应: {res_body}"
 
+    @pytest.mark.smoke
+    def test_infer_service_filter_by_owner_type(self, ctx, platform_auth_headers, precreated_orgs_and_projects, serving_test_task_template):
+        """ Inference Service Filter by owner_type function verify test """
+
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
+        infercenter = ctx.grpc_server("InferCenter")
+        infercenter.start()
+
+        client = infercenter.client(endpoint="restful")
+
+        organization, project, queue_id = get_queue_info("queue111", precreated_orgs_and_projects)
+        headers = get_request_header(in_management_mode=False)
+        headers.update(platform_auth_headers["testuser-5"])
+
+        # 使用 testdata 中已有的推理服务进行测试
+        # testdata 包含：1个平台共享、2个组织共享、2个项目共享、1个个人私有（testuser-5）
+        status, _, res_body = client.get("/api/v2/inferenceservices", headers=headers)
+        assert status == 200, f"查询推理服务列表失败, 响应: {res_body}"
+        print(f"查询推理服务列表结果: {pretty_print_json(res_body)}")
+        assert int(res_body.paging.total) == 6, f"应该看到6个推理服务"
+        print(f"✅ 查询推理服务列表测试通过，共 {res_body.paging.total} 个服务")
+
+        # 测试1: 按单个 owner_type 过滤 - 用户级 (owner_type=user)
+        status, _, res_body = client.get(f"/api/v2/inferenceservices?owner_type={OWNER_TYPE_USER}", headers=headers)
+        assert status == 200, f"按用户级过滤失败, 响应: {res_body}"
+        assert int(res_body.paging.total) == 1, f"应该看到1个推理服务"
+
+
+        # 测试2: 按单个 owner_type 过滤 - 项目级 (owner_type=project)
+        status, _, res_body = client.get(f"/api/v2/inferenceservices?owner_type={OWNER_TYPE_PROJECT}", headers=headers)
+        assert status == 200, f"按项目级过滤失败, 响应: {res_body}"
+        assert int(res_body.paging.total) == 2, f"应该看到2个推理服务"
+
+        # 测试3: 按单个 owner_type 过滤 - 组织级 (owner_type=organization)
+        status, _, res_body = client.get(f"/api/v2/inferenceservices?owner_type={OWNER_TYPE_ORGANIZATION}", headers=headers)
+        assert status == 200, f"按组织级过滤失败, 响应: {res_body}"
+        assert int(res_body.paging.total) == 2, f"应该看到2个推理服务"
+
+        # 测试4: 按单个 owner_type 过滤 - 平台级 (owner_type=platform)
+        status, _, res_body = client.get(f"/api/v2/inferenceservices?owner_type={OWNER_TYPE_PLATFORM}", headers=headers)
+        assert status == 200, f"按平台级过滤失败, 响应: {res_body}"
+        assert int(res_body.paging.total) == 1, f"应该看到1个推理服务"
+
+        # 测试5: 按多个 owner_type 过滤 - 项目级和组织级
+        status, _, res_body = client.get(f"/api/v2/inferenceservices?owner_type={OWNER_TYPE_PROJECT}&owner_type={OWNER_TYPE_ORGANIZATION}", headers=headers)
+        assert status == 200, f"按项目级和组织级过滤失败, 响应: {res_body}"
+        assert int(res_body.paging.total) == 4, f"应该看到4个推理服务"
+
+
 # 不添加装饰器: 本函数不作为单独用例执行，仅用于其他case调用
 def _help_creating_task_with_instance(ctx, client, headers, queue_id, serving_test_task_template):
     # 1. 创建一个在线推理任务

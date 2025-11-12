@@ -278,7 +278,7 @@ class TestJobGrpcManager:
         #  删除用户时是强制删除
         request = pm_delete_pb2.DeleteWithScopeRequest(
             header=header,
-            scope_type=scope_pb2.PROJECT,
+            scope_type=scope_pb2.project,
             user_id=1,
             is_remove_member=True,
             scope_id=job_meta.project_id

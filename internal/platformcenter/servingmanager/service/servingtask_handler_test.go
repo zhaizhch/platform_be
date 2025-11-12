@@ -1839,7 +1839,7 @@ func TestBuildServingTaskPublishParams(t *testing.T) {
 		req := &pb.PublishServingTaskRequest{
 			Name:        "test-service",
 			Description: "test description",
-			ScopeType:   commonpb.Ownership_PROJECT,
+			ScopeType:   commonpb.Ownership_project,
 			ScopeId:     projectID.String(),
 		}
 
@@ -1857,7 +1857,7 @@ func TestBuildServingTaskPublishParams(t *testing.T) {
 		req := &pb.PublishServingTaskRequest{
 			Name:        "test-service",
 			Description: "test description",
-			ScopeType:   commonpb.Ownership_ORGANIZATION,
+			ScopeType:   commonpb.Ownership_organization,
 			ScopeId:     orgID.String(),
 		}
 
@@ -1873,7 +1873,7 @@ func TestBuildServingTaskPublishParams(t *testing.T) {
 		req := &pb.PublishServingTaskRequest{
 			Name:        "test-service",
 			Description: "test description",
-			ScopeType:   commonpb.Ownership_PLATFORM,
+			ScopeType:   commonpb.Ownership_platform,
 			ScopeId:     "", // 平台范围不需要scope ID
 		}
 
@@ -1888,7 +1888,7 @@ func TestBuildServingTaskPublishParams(t *testing.T) {
 		req := &pb.PublishServingTaskRequest{
 			Name:        "test-service",
 			Description: "test description",
-			ScopeType:   commonpb.Ownership_PROJECT,
+			ScopeType:   commonpb.Ownership_project,
 			ScopeId:     "", // 非平台范围需要scope ID
 		}
 
