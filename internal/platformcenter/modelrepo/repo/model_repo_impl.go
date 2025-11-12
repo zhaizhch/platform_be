@@ -281,6 +281,8 @@ func (r *modelRepoImpl) applyQueryConditions(
 }
 
 // applySingleCondition 应用单个查询条件
+//
+//nolint:gocyclo // 只是说处理分支多而已，逻辑并不复杂，每个条件已单独处理
 func (r *modelRepoImpl) applySingleCondition(
 	ctx context.Context,
 	query *gorm.DB,
@@ -294,6 +296,9 @@ func (r *modelRepoImpl) applySingleCondition(
 	switch key {
 	case "organization_id", "project_id":
 		return r.applyUUIDCondition(ctx, query, key, value)
+	case "ids":
+		// 支持通过模型ID列表批量查询
+		return r.applyIDsCondition(ctx, query, value)
 	case "builtin":
 		return query.Where("builtin = ?", value)
 	case "recommended":
@@ -361,6 +366,40 @@ func (r *modelRepoImpl) applyUUIDCondition(
 		return query.Where(key+" = ?", v)
 	default:
 		trace.GetLogger(ctx).Warnw("Unhandled UUID value type", "key", key, "value", value, "type", fmt.Sprintf("%T", value))
+	}
+	return query
+}
+
+// applyIDsCondition 应用模型ID列表条件
+func (r *modelRepoImpl) applyIDsCondition(
+	ctx context.Context,
+	query *gorm.DB,
+	value interface{},
+) *gorm.DB {
+	trace.GetLogger(ctx).Debugw("Processing IDs filter", "value", value, "type", fmt.Sprintf("%T", value))
+
+	switch v := value.(type) {
+	case []types.UUID:
+		if len(v) > 0 {
+			trace.GetLogger(ctx).Debugw("Using IDs IN clause", "ids", v)
+			return query.Where("id IN ?", v)
+		}
+	case []string:
+		if len(v) > 0 {
+			// 将字符串数组转换为UUID数组
+			uuids := make([]types.UUID, 0, len(v))
+			for _, idStr := range v {
+				if uuid, err := types.ParseUUID(idStr); err == nil {
+					uuids = append(uuids, uuid)
+				}
+			}
+			if len(uuids) > 0 {
+				trace.GetLogger(ctx).Debugw("Using IDs IN clause with string array", "ids", uuids)
+				return query.Where("id IN ?", uuids)
+			}
+		}
+	default:
+		trace.GetLogger(ctx).Warnw("Unhandled IDs value type", "value", value, "type", fmt.Sprintf("%T", value))
 	}
 	return query
 }
