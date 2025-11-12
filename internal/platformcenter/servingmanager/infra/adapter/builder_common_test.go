@@ -3,6 +3,7 @@ package adapter
 import (
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"testing"
 
 	commonapi "gitlab.bjuci.io/platform-be/internal/api"
@@ -162,19 +163,59 @@ func TestBuildCommonParams(t *testing.T) {
 // TestWorkloadName 测试 workloadName 函数
 func TestWorkloadName(t *testing.T) {
 	taskID := types.NewUUID()
-	ctx := &ServingContext{
-		Task: &api.ServingTaskPO{
-			ServingTaskInfo: api.ServingTaskInfo{
-				BaseModel: types.BaseModel{ID: taskID},
-			},
+
+	tests := []struct {
+		name     string
+		epoch    int32
+		expected int32
+	}{
+		{
+			name:     "epoch less than 10000",
+			epoch:    1,
+			expected: 1,
+		},
+		{
+			name:     "epoch equals 9999",
+			epoch:    9999,
+			expected: 9999,
+		},
+		{
+			name:     "epoch equals 10000",
+			epoch:    10000,
+			expected: 0,
+		},
+		{
+			name:     "epoch equals 10001",
+			epoch:    10001,
+			expected: 1,
+		},
+		{
+			name:     "epoch greater than 10000",
+			epoch:    20001,
+			expected: 1,
 		},
 	}
 
-	name := workloadName(ctx)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := &ServingContext{
+				Task: &api.ServingTaskPO{
+					ServingTaskInfo: api.ServingTaskInfo{
+						BaseModel: types.BaseModel{ID: taskID},
+					},
+					Epoch: tt.epoch,
+				},
+			}
 
-	assert.Contains(t, name, "serving-")
-	assert.Contains(t, name, taskID.String())
-	assert.Regexp(t, `serving-\d{14}-`, name)
+			name := workloadName(ctx)
+
+			assert.Contains(t, name, "serving-")
+			assert.Contains(t, name, taskID.String())
+			// 格式: serving-{uuid}-{epoch%10000}
+			expected := fmt.Sprintf("serving-%s-%d", taskID.String(), tt.expected)
+			assert.Equal(t, expected, name)
+		})
+	}
 }
 
 // TestServedModelName 测试 servedModelName 函数
