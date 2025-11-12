@@ -1,0 +1,77 @@
+syntax = "proto3";
+
+package aipilot.v2.platformcenter.metric.usages;
+
+option go_package = "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/metric/usages";
+
+import "aipilot/v2/common/header.proto";
+
+import "google/protobuf/timestamp.proto";
+import "validate/validate.proto";
+
+message Latest {
+  message Request {
+    aipilot.v2.common.Header header= 1;
+    optional int32 scope_id = 11 [(validate.rules).int32 = { gt: 0 }];
+    optional int32 machine_id = 12 [(validate.rules).int32 = { gt: 0 }];
+    optional int32 priority_id = 13 [(validate.rules).int32 = { gt: 0 }];
+  }
+
+  message Response {
+    Usage usage = 11;
+  }
+
+  message Usage {
+    google.protobuf.Timestamp created_at = 1;
+    int32 cpu_core_num = 11;
+    int64 mem_size = 12;
+    int32 gpu_num = 13;
+    int64 gpu_mem_size = 14;
+    double used_cpu_core_num = 21;
+    double used_mem_size = 22;
+    double used_gpu_num = 23;
+    double used_gpu_mem_size = 24;
+    int32 sub_cpu_core_num = 31;
+    int64 sub_mem_size = 32;
+    int32 sub_gpu_num = 33;
+    int64 sub_gpu_mem_size = 34;
+    int32 leaf_cpu_core_num = 41;
+    int64 leaf_mem_size = 42;
+    int32 leaf_gpu_num = 43;
+    int64 leaf_gpu_mem_size = 44;
+    double used_cpu_core_ratio = 51;
+    double used_mem_ratio = 52;
+    double used_gpu_ratio = 53;
+    double used_gpu_mem_ratio = 54;
+    double sub_cpu_core_ratio = 61;
+    double sub_mem_ratio = 62;
+    double sub_gpu_ratio = 63;
+    double sub_gpu_mem_ratio = 64;
+    double leaf_cpu_core_ratio = 71;
+    double leaf_mem_ratio = 72;
+    double leaf_gpu_ratio = 73;
+    double leaf_gpu_mem_ratio = 74;
+  }
+}
+
+message History {
+  message Request {
+    aipilot.v2.common.Header header= 1;
+    optional int32 scope_id = 11 [(validate.rules).int32 = { gt: 0 }];
+    optional int32 machine_id = 12 [(validate.rules).int32 = { gt: 0 }];
+    optional int32 priority_id = 13 [(validate.rules).int32 = { gt: 0 }];
+    optional google.protobuf.Timestamp from = 14;
+    optional google.protobuf.Timestamp to = 15;
+    optional int32 interval = 16 [(validate.rules).int32 = { gt: 0 }];
+    optional string query = 17 [(validate.rules).string = { min_len: 1 }];
+  }
+
+  message Response {
+    repeated Usage usages = 11;
+  }
+
+  message Usage {
+    google.protobuf.Timestamp created_at = 1;
+    double value = 2;
+  }
+}

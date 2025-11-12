@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -40,11 +41,12 @@ func TestMain(m *testing.M) {
 }
 
 func setup() {
-	Prime().Exec("CREATE TABLE IF NOT EXISTS " + FOOTABLENAME + " (id BIGSERIAL PRIMARY KEY, name VARCHAR(255))")
-	Prime().Exec("TRUNCATE TABLE " + FOOTABLENAME)
+	Prime().Exec("DROP TABLE IF EXISTS " + FOOTABLENAME)
+	Prime().Exec("CREATE TABLE " + FOOTABLENAME + " (id bigserial PRIMARY KEY, name varchar(255), created_at timestamptz)")
 	foos := []Foo{}
 	for i := range FOOTABLELEN {
-		foos = append(foos, Foo{Name: fmt.Sprintf("Name %d", i+1)})
+		at := FOONOW.Add(time.Duration(i) * time.Second)
+		foos = append(foos, Foo{Name: fmt.Sprintf("%s %d", FOONAMEPREFIX, i+1), CreatedAt: at})
 	}
 	Prime().Create(&foos)
 }
@@ -61,11 +63,16 @@ func init() {
 
 const FOOTABLENAME = "_foos"
 
-const FOOTABLELEN = 10
+const FOOTABLELEN = int64(10)
+
+const FOONAMEPREFIX = "Name"
+
+var FOONOW = time.Now()
 
 type Foo struct {
-	ID   int64
-	Name string
+	ID        int64
+	Name      string
+	CreatedAt time.Time
 }
 
 func (*Foo) TableName() string { return FOOTABLENAME }

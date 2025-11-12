@@ -1,0 +1,47 @@
+syntax = "proto3";
+
+package aipilot.v2.platformcenter.metric.machines;
+
+option go_package = "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/metric/machines";
+
+import "aipilot/v2/common/header.proto";
+
+import "google/protobuf/timestamp.proto";
+import "validate/validate.proto";
+
+message Index {
+  message Request {
+    aipilot.v2.common.Header header= 1;
+    optional string q = 11;
+  }
+
+  message Response {
+    repeated Machine machines = 11;
+  }
+
+  message Machine {
+    int32 id = 1;
+    int32 status = 2;
+    string name = 3;
+  }
+}
+
+message Show {
+  message Request {
+    aipilot.v2.common.Header header= 1;
+    int32 id = 11 [(validate.rules).int32 = { gt: 0 }];
+  }
+
+  message Response {
+    Machine machine = 11;
+  }
+
+  message Machine {
+    int32 id = 1;
+    google.protobuf.Timestamp created_at = 2;
+    google.protobuf.Timestamp updated_at = 3;
+    int32 status = 4;
+    string code = 5;
+    string name = 6;
+  }
+}
