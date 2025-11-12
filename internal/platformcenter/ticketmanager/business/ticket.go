@@ -55,7 +55,7 @@ func (b *ticketBusiness) CreateTicket(
 	comment *string,
 ) (*types.UUID, error) {
 	logger := trace.GetLogger(ctx)
-	// �记录入参信息
+	// 记录入参信息
 	logger.Infof(
 		"Starting ticket creation process - Ticket: %+v, RefTicketID: %v, Comment: %v",
 		ticket,
@@ -64,7 +64,7 @@ func (b *ticketBusiness) CreateTicket(
 	)
 
 	// 如果指定了refTicketID，说明是基于已有终态工单创建，提取该工单对应信息
-	if refTicketID != nil {
+	if ticket.Restart > 0 && refTicketID != nil {
 		err := b.processReferenceTicket(ctx, header, ticket, refTicketID)
 		if err != nil {
 			return nil, err
@@ -73,6 +73,12 @@ func (b *ticketBusiness) CreateTicket(
 
 	logger.Infof("Starting database transaction for ticket creation")
 	err := b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// 如果是restart操作，需要加锁检查并更新reference ticket的restart计数
+		if ticket.Restart > 0 && refTicketID != nil {
+			if err := b.handleRestartOperation(ctx, tx, ticket, refTicketID, logger); err != nil {
+				return err
+			}
+		}
 		// 直接插入工单到数据库
 		if err := b.ticketRepo.CreateTicket(ctx, tx, ticket); err != nil {
 			// 检查是否是唯一约束冲突错误
@@ -114,10 +120,41 @@ func (b *ticketBusiness) CreateTicket(
 	return &ticket.ID, nil
 }
 
-// isFinalStatus 检查工单状态是否为终态
+// isFinalStatus checks if the ticket status is a final state
 func (b *ticketBusiness) isFinalStatus(status string) bool {
 	ticketStatus := FromStringTicketStatus(status)
 	return ticketStatus.IsFinal()
+}
+
+// handleRestartOperation handles the restart operation logic
+func (b *ticketBusiness) handleRestartOperation(
+	ctx context.Context,
+	tx *gorm.DB,
+	ticket *api.Ticket,
+	refTicketID *types.UUID,
+	logger interface {
+		Errorf(string, ...interface{})
+		Infof(string, ...interface{})
+	},
+) error {
+	// Check and increment restart count
+	if err := b.ticketRepo.CheckAndIncrementRestartCount(ctx, tx, *refTicketID); err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			logger.Errorf("Reference ticket not found: %v", refTicketID)
+			return NewErrNotFound("ticket", refTicketID.String())
+		}
+		if errors.Is(err, gorm.ErrInvalidData) {
+			logger.Errorf("Ticket %s has already been restarted", refTicketID.String())
+			return NewErrValidation("restart", "ticket has already been restarted")
+		}
+		logger.Errorf("Failed to check and increment restart count: %v", err)
+		return NewErrInternal(err)
+	}
+	logger.Infof("Updated reference ticket %s restart count", refTicketID.String())
+
+	// Reset new ticket restart count to 0
+	ticket.Restart = 0
+	return nil
 }
 
 // processReferenceTicket handles the logic for creating a ticket based on a reference ticket
@@ -148,7 +185,7 @@ func (b *ticketBusiness) processReferenceTicket(
 		return NewErrAlreadyExists("a non-final ticket")
 	}
 
-	// 根据工单类型，调用dataset或者model接口，检查version状态，dataset为empty状态才允许创建工单
+	// 根据工单类型，调用dataset或者model接口，检查version状态
 	ticketType := api.FromStringTicketType(refTicket.Type)
 	if ticketType == api.TicketTypeDataImport || ticketType == api.TicketTypeModelImport {
 		if err := b.processVersionStatusCheck(ctx, header, ticketType, refTicket); err != nil {
@@ -1243,74 +1280,140 @@ func (b *ticketBusiness) checkVersionStatus(
 	versionID types.UUID,
 	checkType versionCheckType,
 ) error {
-	logger := trace.GetLogger(ctx)
-
 	switch ticketType {
 	case api.TicketTypeDataImport:
-		if datasetID.IsEmpty() || versionID.IsEmpty() {
-			return fmt.Errorf(
-				"dataset ID or versionID is required for data import tickets, got datasetID: %s, versionID: %s",
-				datasetID.String(),
-				versionID.String(),
-			)
-		}
-
-		// Get the version information
-		versionInfo, err := dmclient.GetVersion(ctx, header, datasetID, versionID, b.datasetClient)
-		if err != nil {
-			logger.Errorf("Failed to get dataset version info: %v", err)
-			return NewErrInternal(fmt.Errorf("failed to get dataset version info: %w", err))
-		}
-
-		// Check version status based on check type
-		if versionInfo.VersionItem != nil {
-			versionStatus := types.DatasetVersionState(versionInfo.VersionItem.Status)
-			requiredStatus := b.getVersionStatusRequirement(checkType)
-			if versionStatus != requiredStatus {
-				return NewErrValidation("version_status", b.getVersionStatusErrorMessage(checkType, versionStatus))
-			}
-		}
-
+		return b.checkDatasetVersionStatus(ctx, header, datasetID, versionID, checkType)
 	case api.TicketTypeModelImport:
-		if modelID.IsEmpty() || versionID.IsEmpty() {
-			return fmt.Errorf(
-				"model ID and version ID are required for model import tickets, got modelID: %s, versionID: %s",
-				modelID.String(),
-				versionID.String(),
-			)
-		}
-
-		// Call model client to get model and revision information
-		modelResponse, err := modelclient.GetModelRevision(ctx, header, modelID, versionID, b.modelClient)
-		if err != nil {
-			logger.Errorf("Failed to get model revision info: %v", err)
-			return NewErrInternal(fmt.Errorf("failed to get model revision info: %w", err))
-		}
-
-		// Check if model revision is in ALLOCATED state
-		// TODO: change version status if model add related status
-		if modelResponse != nil && modelResponse.Revision != nil {
-			state := modelResponse.Revision.State
-			if state != pbmodel.RevisionState_REVISION_ALLOCATED {
-				errorMsg := fmt.Sprintf(
-					"model revision status must be ALLOCATED to create ticket, current status: %s",
-					state.String(),
-				)
-				// For acceptance pass, we might want a different message
-				if checkType == versionCheckTypeAcceptancePass {
-					errorMsg = fmt.Sprintf(
-						"model revision status must be ALLOCATED for acceptance pass, current status: %s",
-						state.String(),
-					)
-				}
-				return NewErrValidation("model_revision_state", errorMsg)
-			}
-		}
-
+		return b.checkModelVersionStatus(ctx, header, modelID, versionID, checkType)
 	default:
-		// For other ticket types, no version status validation needed
+		return nil
+	}
+}
+
+// checkDatasetVersionStatus validates the dataset version status for data import tickets
+func (b *ticketBusiness) checkDatasetVersionStatus(
+	ctx context.Context,
+	header *pbcommon.Header,
+	datasetID types.UUID,
+	versionID types.UUID,
+	checkType versionCheckType,
+) error {
+	logger := trace.GetLogger(ctx)
+
+	if datasetID.IsEmpty() || versionID.IsEmpty() {
+		return fmt.Errorf(
+			"dataset ID or versionID is required for data import tickets, got datasetID: %s, versionID: %s",
+			datasetID.String(),
+			versionID.String(),
+		)
+	}
+
+	versionInfo, err := dmclient.GetVersion(ctx, header, datasetID, versionID, b.datasetClient)
+	if err != nil {
+		logger.Errorf("Failed to get dataset version info: %v", err)
+		return NewErrInternal(fmt.Errorf("failed to get dataset version info: %w", err))
+	}
+
+	if versionInfo.VersionItem == nil {
 		return nil
 	}
 
+	versionStatus := types.DatasetVersionState(versionInfo.VersionItem.Status)
+
+	if checkType == versionCheckTypeTicketCreation {
+		if err := b.validateVersionForTicketCreation(versionStatus); err != nil {
+			return err
+		}
+	}
+
+	requiredStatus := b.getVersionStatusRequirement(checkType)
+	if versionStatus != requiredStatus {
+		return NewErrValidation("version_status", b.getVersionStatusErrorMessage(checkType, versionStatus))
+	}
+
 	return nil
+}
+
+// checkModelVersionStatus validates the model version status for model import tickets
+func (b *ticketBusiness) checkModelVersionStatus(
+	ctx context.Context,
+	header *pbcommon.Header,
+	modelID types.UUID,
+	versionID types.UUID,
+	checkType versionCheckType,
+) error {
+	logger := trace.GetLogger(ctx)
+
+	if modelID.IsEmpty() || versionID.IsEmpty() {
+		return fmt.Errorf(
+			"model ID and version ID are required for model import tickets, got modelID: %s, versionID: %s",
+			modelID.String(),
+			versionID.String(),
+		)
+	}
+
+	modelResponse, err := modelclient.GetModelRevision(ctx, header, modelID, versionID, b.modelClient)
+	if err != nil {
+		logger.Errorf("Failed to get model revision info: %v", err)
+		return NewErrInternal(fmt.Errorf("failed to get model revision info: %w", err))
+	}
+
+	if modelResponse == nil || modelResponse.Revision == nil {
+		return nil
+	}
+
+	return b.validateModelRevisionState(modelResponse.Revision.State, checkType)
+}
+
+// validateVersionForTicketCreation checks if dataset version is in an allowed state for ticket creation
+func (b *ticketBusiness) validateVersionForTicketCreation(versionStatus types.DatasetVersionState) error {
+	switch versionStatus {
+	case types.DatasetVersionStateCalculating, types.DatasetVersionStateQuotaPending:
+		return NewErrValidation(
+			"version_status",
+			fmt.Sprintf(
+				"cannot create restart ticket for version in %s state, please wait for processing to complete",
+				string(versionStatus),
+			),
+		)
+	case types.DatasetVersionStateAvailable:
+		return NewErrValidation(
+			"version_status",
+			"cannot create restart ticket for version in available state",
+		)
+	case types.DatasetVersionStateDeleting:
+		return NewErrValidation(
+			"version_status",
+			"cannot create restart ticket for version in deleting state",
+		)
+	}
+	return nil
+}
+
+// validateModelRevisionState validates the model revision state
+func (b *ticketBusiness) validateModelRevisionState(
+	state pbmodel.RevisionState,
+	checkType versionCheckType,
+) error {
+	if state == pbmodel.RevisionState_REVISION_ALLOCATED {
+		return nil
+	}
+
+	if checkType == versionCheckTypeAcceptancePass {
+		return NewErrValidation(
+			"model_revision_state",
+			fmt.Sprintf(
+				"model revision status must be ALLOCATED for acceptance pass, current status: %s",
+				state.String(),
+			),
+		)
+	}
+
+	return NewErrValidation(
+		"model_revision_state",
+		fmt.Sprintf(
+			"model revision status must be ALLOCATED to create ticket, current status: %s",
+			state.String(),
+		),
+	)
 }

@@ -18,6 +18,11 @@ type TicketRepo interface {
 	// CreateTicketLog create ticket activity log
 	CreateTicketLog(ctx context.Context, db *gorm.DB, log *api.TicketLog) error
 
+	// CheckAndIncrementRestartCount checks if ticket can be restarted and increments restart count
+	// Uses SELECT FOR UPDATE to prevent race conditions
+	// Returns error if ticket has already been restarted
+	CheckAndIncrementRestartCount(ctx context.Context, tx *gorm.DB, ticketID types.UUID) error
+
 	// ListTickets list tickets with filters
 	ListTickets(ctx context.Context, db *gorm.DB, req *api.ListTicketsParams) ([]*api.Ticket, int64, error)
 

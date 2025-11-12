@@ -143,7 +143,9 @@ message TicketListItem {
   string admin_operator_name = 14;    // admin operator name
   // 非终态工单，表示从工单创建到当前的时间间隔，终态工单不显示
   int64 duration = 15;      // Duration in seconds (from creation to completion/close/now)
+  int32 restart = 16;                // How many times the ticket has been restarted (0 = not restarted, 1 = restarted once, etc.)
 }
+
 
 // Create ticket request
 message CreateTicketRequest {
@@ -161,6 +163,7 @@ message CreateTicketRequest {
     google.protobuf.Struct general_info = 17; // For other types of tickets
   }
   optional string ticket_id = 18 [(validate.rules).string.uuid = true]; // 如指定工单ID，表示基于该工单复制创建新工单
+  optional bool restart = 19; // Whether to restart the ticket, defaults to false
 }
 
 // Get ticket by id request
@@ -206,6 +209,7 @@ message GetTicketByIdResponse {
   // email
   string creator_email = 21;         // Ticket creator email
   string admin_operator_email = 22;  // admin operator email
+  int32 restart = 23;                 // How many times this ticket has been restarted (0 = not restarted, 1 = restarted once, etc.)
 }
 
 // Ticket action enumeration
