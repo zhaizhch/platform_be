@@ -120,21 +120,22 @@ enum RevisionState {
 - `REVISION_ALLOCATED`：版本已分配存储配额，但可能还在处理中
 - `REVISION_DELETING`：版本正在删除中，已标记删除但配额尚未释放
 
-#### 属主类型（OwnerType）
+#### 属主类型（Ownership）
 ```protobuf
-enum OwnerType {
-  OWNER_TYPE_UNSPECIFIED = 0;
-  USER = 1;         // 用户（个人）
-  PROJECT = 2;      // 项目
-  ORGANIZATION = 3; // 组织
-  PLATFORM = 4;     // 平台
+enum Ownership {
+  OWNERSHIP_UNSPECIFIED = 0;
+  user = 1;         // 用户级别
+  project = 2;      // 项目级别
+  organization = 3; // 组织级别
+  platform = 4;     // 平台级别
 }
 ```
 
 **说明**：
-- 在 API 层面使用 proto 枚举值：`USER`, `PROJECT`, `ORGANIZATION`, `PLATFORM`
-- 在内部实现中映射为字符串：`PERSONAL`, `PROJECT`, `ORGANIZATION`, `PLATFORM`
-- `USER` 在 API 响应中会显示为 `PERSONAL`，表示个人所有
+- 此枚举定义在 `aipilot/v2/common/scope.proto` 中，为共享枚举类型
+- 在 API 层面使用 proto 枚举值：`user`, `project`, `organization`, `platform`（小写）
+- 在内部实现中映射为字符串：`user`, `project`, `organization`, `platform`（小写）
+- API 响应中返回小写字符串值，与 proto 枚举值保持一致
 
 ### 核心数据结构
 
@@ -159,7 +160,7 @@ enum OwnerType {
 模型的完整信息结构，包含：
 - **基本信息**：ID、名称、类型、用途、语言支持
 - **管理信息**：创建者ID、拥有者ID、所属组织/项目/集群
-- **所有权信息**：拥有者类型（ownertype），使用 OwnerType 枚举值
+- **所有权信息**：拥有者类型（ownertype），使用 Ownership 枚举值
 - **状态信息**：当前状态、创建/更新时间
 - **属性标识**：是否为内置模型、是否推荐
 - **来源信息**：来源平台、外部模型ID
@@ -244,7 +245,7 @@ enum OwnerType {
 #### API 层面验证
 - **UUID 格式**：所有 ID 字段必须符合 UUID 格式
 - **枚举值**：所有枚举字段必须使用预定义的值（defined_only: true）
-- **拥有者类型**：只能是 "USER"、"PROJECT"、"ORGANIZATION" 或 "PLATFORM"
+- **拥有者类型**：只能是 "user"、"project"、"organization" 或 "platform"（小写）
 - **数值范围**：用户 ID 和创建者 ID 必须大于 0
 - **状态约束**：下载状态只能是 "downloading" 或 "available"
 - **作业状态**：只能是 "SUCCESS" 或 "FAILED"
@@ -257,7 +258,7 @@ enum OwnerType {
 #### 数据库层面约束
 - **模型类型约束**：数据库层面支持 'LLM', 'EMBEDDING', 'RERANK', 'MLLM' 类型
 - **语言约束**：只能是 'EN', 'CN', 'CN_EN', 'OTHERS'
-- **拥有者类型约束**：数据库中使用整数值 1=USER, 2=PROJECT, 3=ORGANIZATION, 4=PLATFORM
+- **拥有者类型约束**：数据库中使用整数值 1=user, 2=project, 3=organization, 4=platform
 - **模型状态约束**：只能是 'IMPORTING', 'AVAILABLE', 'UNAVAILABLE'，默认为 'UNAVAILABLE'
 - **版本状态约束**：只能是 'IMPORTING', 'AVAILABLE', 'UNAVAILABLE', 'ALLOCATED', 'DELETING'
 - **导入方法约束**：数据库中使用 'DOWNLOAD', 'ManualUpload', 'SaveAs'
@@ -398,8 +399,8 @@ rpc GetModelStatistics(GetModelStatisticsRequest) returns (GetModelStatisticsRes
 
 **响应字段**：
 - `total`：总模型数
-- `private_models_count`：私人模型数（OwnerType=USER 且 owner_id=当前用户）
-- `shared_models_count`：共享模型数（OwnerType ∈ {PLATFORM, ORGANIZATION, PROJECT}）
+- `private_models_count`：私人模型数（Ownership=user 且 owner_id=当前用户）
+- `shared_models_count`：共享模型数（Ownership ∈ {platform, organization, project}）
 
 **管理模式**：不支持管理模式（inManagementMode=true 将返回 InvalidArguments）
 
@@ -850,22 +851,22 @@ Business 层实现了基于模型所有权类型的细粒度权限控制，与 S
 
 **权限检查逻辑**：
 
-**1. 平台级模型（OwnerTypePlatform）**：
+**1. 平台级模型（Ownership=platform）**：
 - 访问：无需特殊权限，所有用户可访问
 - 更新：需要平台管理员权限
 - 删除：需要平台管理员权限
 
-**2. 组织级模型（OwnerTypeOrganization）**：
+**2. 组织级模型（Ownership=organization）**：
 - 访问：需要组织内的 `ViewSharedModel` 权限
 - 更新：需要组织内的 `ModifySharedModelMeta` 权限
 - 删除：需要组织内的 `DeleteSharedModel` 权限
 
-**3. 项目级模型（OwnerTypeProject）**：
+**3. 项目级模型（Ownership=project）**：
 - 访问：需要项目内的 `ViewSharedModel` 权限
 - 更新：需要项目内的 `ModifySharedModelMeta` 权限
 - 删除：需要项目内的 `DeleteSharedModel` 权限
 
-**4. 个人模型（OwnerTypeUser）**：
+**4. 个人模型（Ownership=user）**：
 - 访问：所有者直接访问，或通过 `ViewUserModel` 权限（管理模式）
 - 更新：仅所有者可更新
 - 删除：所有者直接删除，或通过 `DeleteUserModel` 权限（管理模式）

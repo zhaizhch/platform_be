@@ -7,6 +7,7 @@ import "validate/validate.proto";
 import "google/api/field_behavior.proto";
 import "google/protobuf/timestamp.proto";
 import "google/protobuf/struct.proto";
+import "aipilot/v2/common/scope.proto";
 
 // ========================================
 // 枚举定义
@@ -55,14 +56,6 @@ enum Usage {
   USAGE_RERANK = 5;           // 重排序
 }
 
-// 资源所有者类型
-enum OwnerType {
-  OWNER_TYPE_UNSPECIFIED = 0;
-  USER = 1;      // 个人
-  PROJECT = 2;       // 项目
-  ORGANIZATION = 3;  // 组织
-  PLATFORM = 4;      // 平台
-}
 
 // 版本导入方法
 enum ImportMethod {
@@ -121,7 +114,7 @@ message Model {
   string project_name = 15 [(google.api.field_behavior) = OUTPUT_ONLY]; // 项目名称
   int64 owner_id = 16 [(validate.rules).int64.gt = 0, (google.api.field_behavior) = OPTIONAL]; // 模型拥有者用户ID
   string owner_name = 17 [(google.api.field_behavior) = OUTPUT_ONLY]; // 模型拥有者用户名称
-  OwnerType ownertype = 18 [(google.api.field_behavior) = OUTPUT_ONLY]; // 模型共享等级
+  aipilot.v2.common.Ownership ownertype = 18 [(google.api.field_behavior) = OUTPUT_ONLY]; // 模型共享等级
   repeated string frameworks = 19; // 支持的框架列表
   string description = 20 [(validate.rules).string = {max_len: 1000}]; // 模型描述
   string readme = 21 [(validate.rules).string = {min_len: 1}]; // 模型文档， readme 不再限制上限

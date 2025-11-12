@@ -1186,7 +1186,7 @@ class TestModelRepo:
             
             # 测试按PROJECT类型筛选
             status, _, body = client.get(
-                "/api/v2/models?paging.page=1&paging.page_size=10&ownertypes=PROJECT",
+                f"/api/v2/models?paging.page=1&paging.page_size=10&ownertypes={OWNER_TYPE_PROJECT}",
                 headers=full_header
             )
             
@@ -1203,7 +1203,7 @@ class TestModelRepo:
 
             # 测试按ORGANIZATION类型筛选
             status, _, body = client.get(
-                "/api/v2/models?paging.page=1&paging.page_size=10&ownertypes=ORGANIZATION",
+                f"/api/v2/models?paging.page=1&paging.page_size=10&ownertypes={OWNER_TYPE_ORGANIZATION}",
                 headers=full_header
             )
             
@@ -1220,7 +1220,7 @@ class TestModelRepo:
 
             # 测试按PLATFORM类型筛选
             status, _, body = client.get(
-                "/api/v2/models?paging.page=1&paging.page_size=10&ownertypes=PLATFORM",
+                f"/api/v2/models?paging.page=1&paging.page_size=10&ownertypes={OWNER_TYPE_PLATFORM}",
                 headers=full_header
             )
             
@@ -1515,9 +1515,9 @@ class TestModelRepo:
             print("✓ creator_id filter test passed")
 
             # 测试2: 测试ownertypes过滤条件 - USER类型
-            print("\n=== Test 2: Filter by ownertypes=USER ===")
+            print(f"\n=== Test 2: Filter by ownertypes={OWNER_TYPE_USER} ===")
             status, _, body = client.get(
-                "/api/v2/models?paging.page=1&paging.page_size=10&ownertypes=USER",
+                f"/api/v2/models?paging.page=1&paging.page_size=10&ownertypes={OWNER_TYPE_USER}",
                 headers=full_header
             )
 
@@ -1542,7 +1542,7 @@ class TestModelRepo:
                 assert body is not None
                 if hasattr(body, 'models'):
                     assert isinstance(body.models, list)
-                    print(f"Found {len(body.models)} models with ownertypes=USER")
+                    print(f"Found {len(body.models)} models with ownertypes={OWNER_TYPE_USER}")
                     # 验证所有返回的模型都属于USER类型
                     for model in body.models:
                         if hasattr(model, 'owner_type'):
@@ -1551,12 +1551,12 @@ class TestModelRepo:
                             print("Warning: model object has no owner_type attribute")
                 else:
                     print("Response structure not as expected")
-            print("✓ ownertypes=USER filter test passed")
+            print(f"✓ ownertypes={OWNER_TYPE_USER} filter test passed")
 
             # 测试3: 测试ownertypes过滤条件 - PROJECT类型
-            print("\n=== Test 3: Filter by ownertypes=PROJECT ===")
+            print(f"\n=== Test 3: Filter by ownertypes={OWNER_TYPE_PROJECT} ===")
             status, _, body = client.get(
-                "/api/v2/models?paging.page=1&paging.page_size=10&ownertypes=PROJECT",
+                f"/api/v2/models?paging.page=1&paging.page_size=10&ownertypes={OWNER_TYPE_PROJECT}",
                 headers=full_header
             )
 
@@ -1581,7 +1581,7 @@ class TestModelRepo:
                 assert body is not None
                 if hasattr(body, 'models'):
                     assert isinstance(body.models, list)
-                    print(f"Found {len(body.models)} models with ownertypes=PROJECT")
+                    print(f"Found {len(body.models)} models with ownertypes={OWNER_TYPE_PROJECT}")
                     # 验证所有返回的模型都属于PROJECT类型
                     for model in body.models:
                         if hasattr(model, 'owner_type'):
@@ -1590,12 +1590,12 @@ class TestModelRepo:
                             print("Warning: model object has no owner_type attribute")
                 else:
                     print("Response structure not as expected")
-            print("✓ ownertypes=PROJECT filter test passed")
+            print(f"✓ ownertypes={OWNER_TYPE_PROJECT} filter test passed")
 
             # 测试4: 测试ownertypes过滤条件 - 多个类型
-            print("\n=== Test 4: Filter by ownertypes=USER,PROJECT ===")
+            print(f"\n=== Test 4: Filter by ownertypes={OWNER_TYPE_USER},{OWNER_TYPE_PROJECT} ===")
             status, _, body = client.get(
-                "/api/v2/models?paging.page=1&paging.page_size=10&ownertypes=USER",
+                f"/api/v2/models?paging.page=1&paging.page_size=10&ownertypes={OWNER_TYPE_USER}",
                 headers=full_header
             )
 
@@ -1620,7 +1620,7 @@ class TestModelRepo:
                 assert body is not None
                 if hasattr(body, 'models'):
                     assert isinstance(body.models, list)
-                    print(f"Found {len(body.models)} models with ownertypes=USER,PROJECT")
+                    print(f"Found {len(body.models)} models with ownertypes={OWNER_TYPE_USER},{OWNER_TYPE_PROJECT}")
                     # 验证所有返回的模型都属于USER或PROJECT类型
                     for model in body.models:
                         if hasattr(model, 'owner_type'):
@@ -1629,12 +1629,12 @@ class TestModelRepo:
                             print("Warning: model object has no owner_type attribute")
                 else:
                     print("Response structure not as expected")
-            print("✓ ownertypes=USER,PROJECT filter test passed")
+            print(f"✓ ownertypes={OWNER_TYPE_USER},{OWNER_TYPE_PROJECT} filter test passed")
 
             # 测试5: 测试ownertypes过滤条件 - ORGANIZATION类型
-            print("\n=== Test 5: Filter by ownertypes=ORGANIZATION ===")
+            print(f"\n=== Test 5: Filter by ownertypes={OWNER_TYPE_ORGANIZATION} ===")
             status, _, body = client.get(
-                "/api/v2/models?paging.page=1&paging.page_size=10&ownertypes=ORGANIZATION",
+                f"/api/v2/models?paging.page=1&paging.page_size=10&ownertypes={OWNER_TYPE_ORGANIZATION}",
                 headers=full_header
             )
 
@@ -1659,7 +1659,7 @@ class TestModelRepo:
                 assert body is not None
                 if hasattr(body, 'models'):
                     assert isinstance(body.models, list)
-                    print(f"Found {len(body.models)} models with ownertypes=ORGANIZATION")
+                    print(f"Found {len(body.models)} models with ownertypes={OWNER_TYPE_ORGANIZATION}")
                     # 验证所有返回的模型都属于ORGANIZATION类型
                     for model in body.models:
                         if hasattr(model, 'owner_type'):
@@ -1668,12 +1668,12 @@ class TestModelRepo:
                             print("Warning: model object has no owner_type attribute")
                 else:
                     print("Response structure not as expected")
-            print("✓ ownertypes=ORGANIZATION filter test passed")
+            print(f"✓ ownertypes={OWNER_TYPE_ORGANIZATION} filter test passed")
 
             # 测试6: 测试ownertypes过滤条件 - PLATFORM类型
-            print("\n=== Test 6: Filter by ownertypes=PLATFORM ===")
+            print(f"\n=== Test 6: Filter by ownertypes={OWNER_TYPE_PLATFORM} ===")
             status, _, body = client.get(
-                "/api/v2/models?paging.page=1&paging.page_size=10&ownertypes=PLATFORM",
+                f"/api/v2/models?paging.page=1&paging.page_size=10&ownertypes={OWNER_TYPE_PLATFORM}",
                 headers=full_header
             )
 
@@ -1698,7 +1698,7 @@ class TestModelRepo:
                 assert body is not None
                 if hasattr(body, 'models'):
                     assert isinstance(body.models, list)
-                    print(f"Found {len(body.models)} models with ownertypes=PLATFORM")
+                    print(f"Found {len(body.models)} models with ownertypes={OWNER_TYPE_PLATFORM}")
                     # 验证所有返回的模型都属于PLATFORM类型
                     for model in body.models:
                         if hasattr(model, 'owner_type'):
@@ -1707,12 +1707,12 @@ class TestModelRepo:
                             print("Warning: model object has no owner_type attribute")
                 else:
                     print("Response structure not as expected")
-            print("✓ ownertypes=PLATFORM filter test passed")
+            print(f"✓ ownertypes={OWNER_TYPE_PLATFORM} filter test passed")
 
             # 测试7: 测试组合过滤条件 - owner_id + ownertypes
-            print("\n=== Test 7: Combined filter - owner_id + ownertypes ===")
+            print(f"\n=== Test 7: Combined filter - owner_id + ownertypes ===")
             status, _, body = client.get(
-                "/api/v2/models?paging.page=1&paging.page_size=10&owner_id=5&ownertypes=USER",
+                f"/api/v2/models?paging.page=1&paging.page_size=10&owner_id=5&ownertypes={OWNER_TYPE_USER}",
                 headers=full_header
             )
 
@@ -1737,7 +1737,7 @@ class TestModelRepo:
                 assert body is not None
                 if hasattr(body, 'models'):
                     assert isinstance(body.models, list)
-                    print(f"Found {len(body.models)} models with owner_id=5 AND ownertypes=USER")
+                    print(f"Found {len(body.models)} models with owner_id=5 AND ownertypes={OWNER_TYPE_USER}")
                     # 验证所有返回的模型都同时满足两个条件
                     for model in body.models:
                         if hasattr(model, 'owner_id') and hasattr(model, 'owner_type'):
@@ -3466,9 +3466,9 @@ class TestModelRepo:
             print("\n=== Test 2: OwnerType Filtering ===")
             
             # 测试2.1: 筛选PLATFORM类型的模型
-            print("\n--- Test 2.1: Filter PLATFORM models ---")
+            print(f"\n--- Test 2.1: Filter {OWNER_TYPE_PLATFORM} models ---")
             status, _, body = client.get(
-                "/api/v2/models?paging.page=1&paging.page_size=10&ownertypes=PLATFORM",
+                f"/api/v2/models?paging.page=1&paging.page_size=10&ownertypes={OWNER_TYPE_PLATFORM}",
                 headers=full_header
             )
 
@@ -3481,7 +3481,7 @@ class TestModelRepo:
                 assert len(body.models) > 0, "Should have PLATFORM models in test data"
                 for model in body.models:
                     if hasattr(model, 'ownertype'):
-                        assert model.ownertype == "PLATFORM", f"Expected PLATFORM, got {model.ownertype}"
+                        assert model.ownertype == OWNER_TYPE_PLATFORM, f"Expected {OWNER_TYPE_PLATFORM}, got {model.ownertype}"
                         print(f"✓ Model {getattr(model, 'name', 'unknown')} has correct ownertype: {model.ownertype}")
                     else:
                         print(f"Warning: Model {getattr(model, 'name', 'unknown')} missing ownertype field")
@@ -3489,9 +3489,9 @@ class TestModelRepo:
                 print(f"PLATFORM filtering failed with status {status}")
 
             # 测试2.2: 筛选USER类型的模型
-            print("\n--- Test 2.2: Filter USER models ---")
+            print(f"\n--- Test 2.2: Filter {OWNER_TYPE_USER} models ---")
             status, _, body = client.get(
-                "/api/v2/models?paging.page=1&paging.page_size=10&ownertypes=USER",
+                f"/api/v2/models?paging.page=1&paging.page_size=10&ownertypes={OWNER_TYPE_USER}",
                 headers=full_header
             )
 
@@ -3504,7 +3504,7 @@ class TestModelRepo:
                 assert len(body.models) > 0, "Should have USER models in test data"
                 for model in body.models:
                     if hasattr(model, 'ownertype'):
-                        assert model.ownertype == "USER", f"Expected USER, got {model.ownertype}"
+                        assert model.ownertype == OWNER_TYPE_USER, f"Expected {OWNER_TYPE_USER}, got {model.ownertype}"
                         print(f"✓ Model {getattr(model, 'name', 'unknown')} has correct ownertype: {model.ownertype}")
                     else:
                         print(f"Warning: Model {getattr(model, 'name', 'unknown')} missing ownertype field")
@@ -3512,9 +3512,9 @@ class TestModelRepo:
                 print(f"USER filtering failed with status {status}")
 
             # 测试2.3: 筛选PROJECT类型的模型
-            print("\n--- Test 2.3: Filter PROJECT models ---")
+            print(f"\n--- Test 2.3: Filter {OWNER_TYPE_PROJECT} models ---")
             status, _, body = client.get(
-                "/api/v2/models?paging.page=1&paging.page_size=10&ownertypes=PROJECT",
+                f"/api/v2/models?paging.page=1&paging.page_size=10&ownertypes={OWNER_TYPE_PROJECT}",
                 headers=full_header
             )
 
@@ -3527,7 +3527,7 @@ class TestModelRepo:
                 assert len(body.models) > 0, "Should have PROJECT models in test data"
                 for model in body.models:
                     if hasattr(model, 'ownertype'):
-                        assert model.ownertype == "PROJECT", f"Expected PROJECT, got {model.ownertype}"
+                        assert model.ownertype == OWNER_TYPE_PROJECT, f"Expected {OWNER_TYPE_PROJECT}, got {model.ownertype}"
                         print(f"✓ Model {getattr(model, 'name', 'unknown')} has correct ownertype: {model.ownertype}")
                     else:
                         print(f"Warning: Model {getattr(model, 'name', 'unknown')} missing ownertype field")
@@ -3535,9 +3535,9 @@ class TestModelRepo:
                 print(f"PROJECT filtering failed with status {status}")
 
             # 测试2.4: 筛选ORGANIZATION类型的模型
-            print("\n--- Test 2.4: Filter ORGANIZATION models ---")
+            print(f"\n--- Test 2.4: Filter {OWNER_TYPE_ORGANIZATION} models ---")
             status, _, body = client.get(
-                "/api/v2/models?paging.page=1&paging.page_size=10&ownertypes=ORGANIZATION",
+                f"/api/v2/models?paging.page=1&paging.page_size=10&ownertypes={OWNER_TYPE_ORGANIZATION}",
                 headers=full_header
             )
 
@@ -3550,7 +3550,7 @@ class TestModelRepo:
                 assert len(body.models) > 0, "Should have ORGANIZATION models in test data"
                 for model in body.models:
                     if hasattr(model, 'ownertype'):
-                        assert model.ownertype == "ORGANIZATION", f"Expected ORGANIZATION, got {model.ownertype}"
+                        assert model.ownertype == OWNER_TYPE_ORGANIZATION, f"Expected {OWNER_TYPE_ORGANIZATION}, got {model.ownertype}"
                         print(f"✓ Model {getattr(model, 'name', 'unknown')} has correct ownertype: {model.ownertype}")
                     else:
                         print(f"Warning: Model {getattr(model, 'name', 'unknown')} missing ownertype field")
@@ -3558,9 +3558,9 @@ class TestModelRepo:
                 print(f"ORGANIZATION filtering failed with status {status}")
 
             # 测试2.5: 多类型筛选
-            print("\n--- Test 2.5: Filter multiple ownertypes (USER,PROJECT) ---")
+            print(f"\n--- Test 2.5: Filter multiple ownertypes ({OWNER_TYPE_USER},{OWNER_TYPE_PROJECT}) ---")
             status, _, body = client.get(
-                "/api/v2/models?paging.page=1&paging.page_size=10&ownertypes=USER,PROJECT",
+                f"/api/v2/models?paging.page=1&paging.page_size=10&ownertypes={OWNER_TYPE_USER},{OWNER_TYPE_PROJECT}",
                 headers=full_header
             )
 
@@ -3571,10 +3571,10 @@ class TestModelRepo:
                 
                 # 验证所有返回的模型都是USER或PROJECT类型
                 assert len(body.models) > 0, "Should have USER or PROJECT models in test data"
-                valid_types = {"USER", "PROJECT"}
+                valid_types = {OWNER_TYPE_USER, OWNER_TYPE_PROJECT}
                 for model in body.models:
                     if hasattr(model, 'ownertype'):
-                        assert model.ownertype in valid_types, f"Expected USER or PROJECT, got {model.ownertype}"
+                        assert model.ownertype in valid_types, f"Expected {OWNER_TYPE_USER} or {OWNER_TYPE_PROJECT}, got {model.ownertype}"
                         print(f"✓ Model {getattr(model, 'name', 'unknown')} has correct ownertype: {model.ownertype}")
                     else:
                         print(f"Warning: Model {getattr(model, 'name', 'unknown')} missing ownertype field")
@@ -4123,10 +4123,10 @@ class TestModelRepo:
 
             # 测试组合OwnerType过滤
             print(f"\n=== Test 5: Combined OwnerType Filtering ===")
-            print("Testing combined owner types: PLATFORM,ORGANIZATION")
+            print(f"Testing combined owner types: {OWNER_TYPE_PLATFORM},{OWNER_TYPE_ORGANIZATION}")
             
             status, _, body = client.get(
-                "/api/v2/models?paging.page=1&paging.page_size=10&ownertypes=PLATFORM,ORGANIZATION",
+                f"/api/v2/models?paging.page=1&paging.page_size=10&ownertypes={OWNER_TYPE_PLATFORM},{OWNER_TYPE_ORGANIZATION}",
                 headers=full_header
             )
             
@@ -4649,7 +4649,7 @@ class TestModelRepo:
             print("Testing PLATFORM level model access (should be accessible to all users)...")
             
             status, _, body = client.get(
-                "/api/v2/models?paging.page=1&paging.page_size=10&ownertypes=PLATFORM",
+                f"/api/v2/models?paging.page=1&paging.page_size=10&ownertypes={OWNER_TYPE_PLATFORM}",
                 headers=full_header
             )
             
@@ -4669,7 +4669,7 @@ class TestModelRepo:
             print("Testing ORGANIZATION level model access (requires organization permission)...")
             
             status, _, body = client.get(
-                "/api/v2/models?paging.page=1&paging.page_size=10&ownertypes=ORGANIZATION",
+                f"/api/v2/models?paging.page=1&paging.page_size=10&ownertypes={OWNER_TYPE_ORGANIZATION}",
                 headers=full_header
             )
             
@@ -4691,7 +4691,7 @@ class TestModelRepo:
             print("Testing PROJECT level model access (requires project and organization permission)...")
             
             status, _, body = client.get(
-                "/api/v2/models?paging.page=1&paging.page_size=10&ownertypes=PROJECT",
+                f"/api/v2/models?paging.page=1&paging.page_size=10&ownertypes={OWNER_TYPE_PROJECT}",
                 headers=full_header
             )
             
@@ -4713,7 +4713,7 @@ class TestModelRepo:
             print("Testing USER level model access (requires owner, project and organization permission)...")
             
             status, _, body = client.get(
-                "/api/v2/models?paging.page=1&paging.page_size=10&ownertypes=USER",
+                f"/api/v2/models?paging.page=1&paging.page_size=10&ownertypes={OWNER_TYPE_USER}",
                 headers=full_header
             )
             
@@ -4764,7 +4764,7 @@ class TestModelRepo:
             print("Testing combined access to multiple owner types...")
             
             status, _, body = client.get(
-                "/api/v2/models?paging.page=1&paging.page_size=20&ownertypes=PLATFORM,ORGANIZATION,PROJECT,USER",
+                f"/api/v2/models?paging.page=1&paging.page_size=20&ownertypes={OWNER_TYPE_PLATFORM},{OWNER_TYPE_ORGANIZATION},{OWNER_TYPE_PROJECT},{OWNER_TYPE_USER}",
                 headers=full_header
             )
             
@@ -4875,7 +4875,7 @@ class TestModelRepo:
             wrong_org_full_header = {**basic_auth_header, **wrong_org_header}
             
             status, _, body = client.get(
-                "/api/v2/models?paging.page=1&paging.page_size=10&ownertypes=ORGANIZATION",
+                f"/api/v2/models?paging.page=1&paging.page_size=10&ownertypes={OWNER_TYPE_ORGANIZATION}",
                 headers=wrong_org_full_header
             )
             
@@ -4899,7 +4899,7 @@ class TestModelRepo:
             wrong_project_full_header = {**basic_auth_header, **wrong_project_header}
             
             status, _, body = client.get(
-                "/api/v2/models?paging.page=1&paging.page_size=10&ownertypes=PROJECT",
+                f"/api/v2/models?paging.page=1&paging.page_size=10&ownertypes={OWNER_TYPE_PROJECT}",
                 headers=wrong_project_full_header
             )
             

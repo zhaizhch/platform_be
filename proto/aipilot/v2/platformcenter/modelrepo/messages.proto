@@ -8,6 +8,7 @@ import "google/api/field_behavior.proto";
 
 import "aipilot/v2/common/header.proto";
 import "aipilot/v2/common/paging.proto";
+import "aipilot/v2/common/scope.proto";
 import "aipilot/v2/platformcenter/modelrepo/types.proto";
 
 // ========================================
@@ -35,7 +36,7 @@ message ListModelsRequest {
   optional int64 owner_id = 20 [(validate.rules).int64.gt = 0]; // 拥有者ID，必须大于0
   optional int64 creator_id = 21 [(validate.rules).int64.gt = 0]; // 创建者ID，必须大于0
   repeated string frameworks = 22 [(validate.rules).repeated = {max_items: 20, items: {string: {min_len: 1, max_len: 50, pattern: "^[a-zA-Z0-9._-]+$"}}}]; // 框架列表，最多20个，每个1-50字符
-  repeated OwnerType ownertypes = 23 [(validate.rules).repeated = {max_items: 10, items: {enum: {defined_only: true}}}]; // 属主类型列表，最多10个
+  repeated aipilot.v2.common.Ownership ownertypes = 23 [(validate.rules).repeated = {max_items: 10, items: {enum: {defined_only: true}}}]; // 属主类型列表，最多10个
   repeated Language languages = 24 [(validate.rules).repeated = {max_items: 10, items: {enum: {defined_only: true}}}]; // 语言列表，最多10个
   repeated Usage usages = 25 [(validate.rules).repeated = {max_items: 20, items: {enum: {defined_only: true}}}]; // 用途列表，最多20个
 }

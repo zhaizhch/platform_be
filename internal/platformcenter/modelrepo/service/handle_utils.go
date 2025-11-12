@@ -396,7 +396,7 @@ func convertModelTypesToAPI(pbTypes []pb.ModelType) []api.ModelType {
 // convertOwnerTypesToAPI 转换属主类型列表
 // 将 gRPC protobuf 定义的属主类型列表转换为内部 API 类型列表
 // 支持的属主类型：个人、项目、组织、平台
-func convertOwnerTypesToAPI(pbOwnerTypes []pb.OwnerType) []api.OwnerType {
+func convertOwnerTypesToAPI(pbOwnerTypes []common.Ownership) []api.OwnerType {
 	apiOwnerTypes := make([]api.OwnerType, len(pbOwnerTypes))
 	for i, pbOwnerType := range pbOwnerTypes {
 		apiOwnerTypes[i] = convertPBOwnerTypeToAPI(pbOwnerType)
@@ -406,15 +406,15 @@ func convertOwnerTypesToAPI(pbOwnerTypes []pb.OwnerType) []api.OwnerType {
 
 // convertPBOwnerTypeToAPI 转换属主类型
 // 将 gRPC protobuf 定义的属主类型转换为内部 API 类型
-func convertPBOwnerTypeToAPI(pbOwnerType pb.OwnerType) api.OwnerType {
+func convertPBOwnerTypeToAPI(pbOwnerType common.Ownership) api.OwnerType {
 	switch pbOwnerType {
-	case pb.OwnerType_USER:
+	case common.Ownership_user:
 		return types.OwnerTypeUser
-	case pb.OwnerType_PROJECT:
+	case common.Ownership_project:
 		return types.OwnerTypeProject
-	case pb.OwnerType_ORGANIZATION:
+	case common.Ownership_organization:
 		return types.OwnerTypeOrganization
-	case pb.OwnerType_PLATFORM:
+	case common.Ownership_platform:
 		return types.OwnerTypePlatform
 	default:
 		return types.OwnerTypeUser // 默认值
@@ -423,18 +423,18 @@ func convertPBOwnerTypeToAPI(pbOwnerType pb.OwnerType) api.OwnerType {
 
 // convertAPIOwnerTypeToPB 转换属主类型
 // 将内部 API 属主类型转换为 gRPC protobuf 属主类型
-func convertAPIOwnerTypeToPB(apiOwnerType api.OwnerType) pb.OwnerType {
+func convertAPIOwnerTypeToPB(apiOwnerType api.OwnerType) common.Ownership {
 	switch apiOwnerType {
 	case types.OwnerTypeUser:
-		return pb.OwnerType_USER
+		return common.Ownership_user
 	case types.OwnerTypeProject:
-		return pb.OwnerType_PROJECT
+		return common.Ownership_project
 	case types.OwnerTypeOrganization:
-		return pb.OwnerType_ORGANIZATION
+		return common.Ownership_organization
 	case types.OwnerTypePlatform:
-		return pb.OwnerType_PLATFORM
+		return common.Ownership_platform
 	default:
-		return pb.OwnerType_OWNER_TYPE_UNSPECIFIED // 默认值
+		return common.Ownership_OWNERSHIP_UNSPECIFIED // 默认值
 	}
 }
 
