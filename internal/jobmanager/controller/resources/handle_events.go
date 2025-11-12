@@ -61,9 +61,9 @@ func (initializer *eventHandlerInitializer) init() {
 	initializer.forJobResource(
 		controller.GetInformerFactories().AIBrix().Orchestration().V1alpha1().RayClusterFleets().Informer(),
 	)
-
-	// todo: jxw: StormService 0.4.1版没有它的informer!
-	// rc.initResourceInformer(controller.GetInformerFactories().Aibrix().)
+	initializer.forJobResource(
+		controller.GetInformerFactories().AIBrix().Orchestration().V1alpha1().StormServices().Informer(),
+	)
 
 	// kubeflow
 	initializer.forJobResource(controller.GetInformerFactories().Kubeflow().Kubeflow().V1().TFJobs().Informer())
