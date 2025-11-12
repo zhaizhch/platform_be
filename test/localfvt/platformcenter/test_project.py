@@ -707,6 +707,10 @@ class TestProjectManager:
     @pytest.mark.smoke
     def test_query(self, ctx, platform_auth_headers):
         client,header_admin,header_guest = start_and_init(ctx,platform_auth_headers)
+        header_user5=platform_auth_headers["testuser-5"]
+        header_user5["In-Management-Mode"] = True
+        header_user1=platform_auth_headers["testuser-1"]
+        header_user1["In-Management-Mode"] = True
 
         projectID = "b2c3d4e5-f6a7-4891-bcde-f23456789012"
         status, _, res_body = client.get(f"/api/v2/org-units/projects/{projectID}/members?name=testuser-3", headers=header_admin)
@@ -718,6 +722,25 @@ class TestProjectManager:
         assert res_body.member_roles_list[0].role_list[0].name == "ProjectAdmin"
         assert res_body.member_roles_list[0].development_quota == '100'
         assert res_body.member_roles_list[0].asset_quota == '200'
+
+        # 查询可管理树
+        status, _, res_body = client.get(f"/api/v2/projects/manageable", headers=header_user5)
+        assert status == 200
+        print(f"查询testuser-5的可管理完整树成功: {res_body}")
+        assert len(res_body.organization_project_list) == 1
+        assert res_body.organization_project_list[0].organization_info.id=="a1b2c3d4-e5f6-4890-abcd-ef1234567890"
+        assert res_body.organization_project_list[0].organization_info.name=="组织1"
+        assert len(res_body.organization_project_list[0].user_project_list) == 1
+        assert res_body.organization_project_list[0].user_project_list[0].project_info.id=="b2c3d4e5-f6a7-4891-bcde-f23456789012"
+        assert res_body.organization_project_list[0].user_project_list[0].project_info.name=="项目A"
+
+        status, _, res_body = client.get(f"/api/v2/projects/manageable", headers=header_user1)
+        assert status == 200
+        print(f"查询testuser-1的可管理完整树成功: {res_body}")
+        assert len(res_body.organization_project_list) == 1
+        assert res_body.organization_project_list[0].organization_info.id=="a1b2c3d4-e5f6-4890-abcd-ef1234567890"
+        assert res_body.organization_project_list[0].organization_info.name=="组织1"
+        assert not hasattr(res_body.organization_project_list[0],'user_project_list')
 
 def validate_my_projects(got_org_projs, expected_data):
     # 验证组织信息

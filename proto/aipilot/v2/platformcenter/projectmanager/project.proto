@@ -134,6 +134,11 @@ service ProjectService {
     };
   }
 
+  rpc GetManageableTree(GetManageableTreeRequest) returns  (ManageableTree) {
+    option (google.api.http) = {
+      get : "/api/v2/projects/manageable" //uri
+    };
+  }
   //GetStorageKeptItemList - get the deleted but storage kept organizations / projects/ members
   rpc GetStorageKeptItemList(GetStorageKeptRequest) returns (StorageKeptItemList){
     option (google.api.http) = {

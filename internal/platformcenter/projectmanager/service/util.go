@@ -874,3 +874,84 @@ func queryAndFillDeletedOrgUnits(
 	}
 	return nil
 }
+
+// buildManageableTreeWithOrgs generate the organization-project trees based on the user manageable subtress
+// the input manageableTrees can include standalone projects and need fill its organization info in the result
+func buildManageableTreeWithOrgs(
+	db *gorm.DB,
+	manageableTrees []*internalapi.OrgUnitInTree,
+) ([]*pb.UserOrganizationProjectList, error) {
+	standaloneProjects := make([]*internalapi.OrgUnit, 0, len(manageableTrees))
+	// get all manageable organization ids and project ids
+	for _, subTree := range manageableTrees {
+		if subTree.Type == apicommon.Project {
+			standaloneProjects = append(standaloneProjects, &internalapi.OrgUnit{
+				Type: apicommon.Project,
+				ID:   subTree.ID,
+			})
+		}
+	}
+
+	// get projects' parents info
+	orgUnitMap, _, err := internalapi.GetOrgUnitsWithIDs(db, standaloneProjects, true)
+	if err != nil {
+		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations, err.Error())
+	}
+
+	// build the full subtree based on the full user located tree and manageable IDs
+	resultTree := make([]*internalapi.OrgUnitInTree, 0, len(manageableTrees))
+	tmpOrgMap := make(map[string]*internalapi.OrgUnitInTree, len(orgUnitMap))
+	for _, orgTree := range manageableTrees {
+		if orgTree.Type == apicommon.Project {
+			// finds its organization
+			organization := orgUnitMap[orgTree.ID.String()].Parent
+			if organization != nil {
+				var orgInTree *internalapi.OrgUnitInTree
+				var exist bool
+				if orgInTree, exist = tmpOrgMap[organization.ID.String()]; !exist {
+					// a new organization, create it
+					orgInTree = &internalapi.OrgUnitInTree{
+						Type:     apicommon.Organization,
+						ID:       organization.ID,
+						Name:     organization.Name,
+						Status:   organization.Status,
+						Children: []*internalapi.OrgUnitInTree{},
+					}
+					// add organization node into tmp map
+					tmpOrgMap[organization.ID.String()] = orgInTree
+				}
+				// add the project under organization
+				orgInTree.Children = append(orgInTree.Children, orgTree)
+			}
+		} else {
+			resultTree = append(resultTree, orgTree)
+		}
+	}
+	for _, orgInTree := range tmpOrgMap {
+		// add organizations' node built from projects into result tree
+		resultTree = append(resultTree, orgInTree)
+	}
+
+	resultList := make([]*pb.UserOrganizationProjectList, len(resultTree))
+	for index, orgTree := range resultTree {
+		orgInfo := &pb.UserOrganizationProjectList{
+			OrganizationInfo: &pb.OrgUnitInfo{
+				Id:     orgTree.ID.String(),
+				Name:   orgTree.Name,
+				Status: orgTree.Status,
+			},
+			UserProjectList: make([]*pb.UserProject, len(orgTree.Children)),
+		}
+		for subIndex, projTree := range orgTree.Children {
+			orgInfo.UserProjectList[subIndex] = &pb.UserProject{
+				ProjectInfo: &pb.OrgUnitInfo{
+					Id:     projTree.ID.String(),
+					Name:   projTree.Name,
+					Status: projTree.Status,
+				},
+			}
+		}
+		resultList[index] = orgInfo
+	}
+	return resultList, nil
+}
