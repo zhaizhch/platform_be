@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"strconv"
+	"strings"
 
 	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/retryhandler"
@@ -369,6 +371,15 @@ func (m *InternalQuotaManager) syncStorageQuotaWithFilesystem(mockFileSystem boo
 	directoryMap := directoryNode.ToMap()
 	// 创建时先创建目录再保存数据库，删除时先删除数据库再删除目录。所以不会出现数据库中有而目录不存在的情况
 	for id, storageNode := range storageMap {
+		// 平台和平台共享的目录不一致，需要做一下转换。
+		hostRoot := m.fileSystem.GetHostRoot()
+		parts := strings.Split(filepath.Clean(hostRoot), string(filepath.Separator))
+		platformPath := parts[len(parts)-1]
+		if id == commonapi.GetPlatformID().String() {
+			id = platformPath
+		} else if id == node.GetPublicStorageID(commonapi.GetPlatformID().String()) {
+			id = node.GetPublicStorageID(platformPath)
+		}
 		if dirNode, ok := directoryMap[id]; ok {
 			// check quota; local filesystem不支持配额，设置为-1， 不做检测
 			// 如果配额不一致，更新

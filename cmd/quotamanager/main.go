@@ -106,7 +106,7 @@ func main() {
 
 	var fileSystem filesystem.FileSystem
 	if args.MockFileSystem {
-		fileSystem = mock.NewMock(nil)
+		fileSystem = mock.NewMock(nil, args.HostRoot)
 	} else {
 		fileSystem = local.NewLocal(args.HostRoot)
 	}

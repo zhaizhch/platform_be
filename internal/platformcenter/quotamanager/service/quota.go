@@ -203,11 +203,6 @@ func (s *QuotaManagerService) GetAvailableQuota(ctx context.Context,
 func (s *QuotaManagerService) ListQuotaTree(ctx context.Context,
 	req *pbcenter.GetQuotaRequest,
 ) (*pbcenter.ListQuotaResponse, error) {
-	// 鉴权操作， 只有平台管理员拥有这个权限
-	if !s.auth(req.GetHeader(), types.UUID{}, api.Platform, ViewAction) {
-		return nil, errors.NewRPCErrorf(codes.PermissionDenied,
-			"user has no permission to list physicalMachineModel")
-	}
 	return s.quotaClient.ListQuotaTree(ctx, req)
 }
 

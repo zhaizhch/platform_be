@@ -129,6 +129,19 @@ class TestQuotaManager:
         assert len(res_body.children[0].children) == 2
         assert res_body.children[0].children[0].entity_type == "project"
 
+        basic_auth_header_2 = header.get_basic_auth_header("testuser-3","testuser-3")
+        basic_auth_header_2["In-Management-Mode"] = True
+        status, _, res_body = client.get("/api/v2/quota/tree", headers=basic_auth_header_2)
+        assert status == 200
+        assert hasattr(res_body, "quota") == False
+        assert len(res_body.children) == 1
+        assert len(res_body.children[0].children) ==2
+
+        basic_auth_header_3 = header.get_basic_auth_header("testuser-10","testuser-10")
+        basic_auth_header_3["In-Management-Mode"] = True
+        status, _, res_body = client.get("/api/v2/quota/tree", headers=basic_auth_header_3)
+        assert status == 403
+
         #  查询套餐
         status, _, res_body = client.get("/api/v2/accelerator_package",  headers=basic_auth_header)
         assert status == 200

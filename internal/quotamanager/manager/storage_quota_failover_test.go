@@ -7,6 +7,8 @@ import (
 
 	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/client"
+	"gitlab.bjuci.io/platform-be/internal/common/controller/framework"
+	"gitlab.bjuci.io/platform-be/internal/common/retryhandler"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	dataapi "gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/models"
@@ -52,12 +54,12 @@ func TestStorageQuotaFailover(t *testing.T) {
 func (suite *StorageQuotaFailoverSuite) SetupSuite() {
 	suite.DatabaseSuite.SetupSuite()
 	node := &directorynode.DirectoryNode{
-		Name:  "00000000-0000-0000-0000-000000000001",
+		Name:  "development",
 		Path:  "/",
 		Quota: -1,
 		Children: []*directorynode.DirectoryNode{
 			{
-				Name:     "00000000-0000-0000-0000-000000000001_public",
+				Name:     "development_public",
 				Path:     "00000000-0000-0000-0000-000000000001_public/",
 				Quota:    -1,
 				Children: nil,
@@ -96,7 +98,7 @@ func (suite *StorageQuotaFailoverSuite) SetupSuite() {
 			},
 		},
 	}
-	fileSystem := mock.NewMock(node)
+	fileSystem := mock.NewMock(node, "/sharefs-root/development/")
 	resourceClient := client.NewResourceClientOrDie(&client.ResourceClientOptions{
 		FakeK8S: true,
 	})
@@ -261,6 +263,7 @@ func (suite *StorageQuotaFailoverSuite) prepareData() {
 }
 
 func (suite *StorageQuotaFailoverSuite) TestRestoreStorageQuotaFromFailover() {
+	_ = retryhandler.GetInstance().Initialize(&framework.ControllerOption{})
 	suite.prepareData()
 	logger, _ := zap.NewDevelopment()
 	zap.ReplaceGlobals(logger)
