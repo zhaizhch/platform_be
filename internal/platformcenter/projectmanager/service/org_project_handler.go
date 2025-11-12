@@ -689,3 +689,42 @@ func (s *PlatformPMService) queryOrgUnitStorageKept(
 
 	return storageItems, total, nil
 }
+
+// GetManageableTree get the manageable tree in management mode.
+// The API should return the organization level when the user can manage the organization OR when the user can
+// manage at least one project under an organization.
+// It returns the complete manageable tree without paging support.
+func (s *PlatformPMService) GetManageableTree(
+	ctx context.Context,
+	request *pb.GetManageableTreeRequest,
+) (*pb.ManageableTree, error) {
+	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+	inManagementMode := request.Header.GetContext().GetInManagementMode()
+
+	if !inManagementMode {
+		return nil, errorsrpc.NewRPCError(codes.PermissionDenied, "no permission in non-management mode")
+	}
+
+	// get the user manageable trees (from top to down, which can include some standalone project subtrees without organization)
+	orgUnitsManageable, err := internalapi.GetUserLocatedOrgUnitTree(s.pmDBModel.GetDB(), userID, true, false, true)
+	if err != nil {
+		logger.Errorf("failed to get user manageable trees, err: %v", err)
+		return nil, errorsrpc.NewRPCError(codes.FailOnDBOperations, err.Error())
+	}
+
+	if len(orgUnitsManageable) == 0 {
+		return nil, nil
+	}
+
+	// build the final manageable tree which should return organization level when any under project is manageable
+	resultList, err := buildManageableTreeWithOrgs(s.pmDBModel.GetDB(), orgUnitsManageable)
+	if err != nil {
+		return nil, errorsrpc.NewRPCError(codes.FailOnDBOperations, err.Error())
+	}
+
+	return &pb.ManageableTree{
+		OrganizationProjectList: resultList,
+	}, nil
+}

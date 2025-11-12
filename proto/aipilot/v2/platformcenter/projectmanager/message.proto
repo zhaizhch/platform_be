@@ -363,6 +363,14 @@ message DeleteQueueRequest{
   string queue_id = 12 [(validate.rules).string = {uuid: true}];
 }
 
+message GetManageableTreeRequest{
+  aipilot.v2.common.Header header = 1;
+}
+
+message ManageableTree{
+  repeated UserOrganizationProjectList organization_project_list = 1;
+}
+
 //following are APIs used in normal user's angle
 message GetUserQueueListRequest{
   aipilot.v2.common.Header header = 1;
