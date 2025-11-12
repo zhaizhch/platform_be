@@ -12,13 +12,15 @@ import (
 // Mock file system
 type Mock struct {
 	mock.Mock
-	Node *directorynode.DirectoryNode
+	node     *directorynode.DirectoryNode
+	hostPath string
 }
 
 // NewMock func
-func NewMock(node *directorynode.DirectoryNode) filesystem.FileSystem {
+func NewMock(node *directorynode.DirectoryNode, hostPath string) filesystem.FileSystem {
 	return &Mock{
-		Node: node,
+		node:     node,
+		hostPath: hostPath,
 	}
 }
 
@@ -43,5 +45,10 @@ func (mc *Mock) UpdateDirectoryQuota(path string, quota *api.QuotaSetting) error
 }
 
 func (mc *Mock) ListDirectory() (*directorynode.DirectoryNode, error) { //nolint // mock function
-	return mc.Node, nil
+	return mc.node, nil
+}
+
+// GetHostRoot get host root path
+func (mc *Mock) GetHostRoot() string {
+	return mc.hostPath
 }

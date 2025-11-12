@@ -40,7 +40,7 @@ func TestAvailableQuota(t *testing.T) {
 
 func (suite *AvailableQuotaSuite) SetupSuite() {
 	suite.DatabaseSuite.SetupSuite()
-	fileSystem := mock.NewMock(nil)
+	fileSystem := mock.NewMock(nil, "")
 	resourceClient := client.NewResourceClientOrDie(&client.ResourceClientOptions{
 		FakeK8S: true,
 	})

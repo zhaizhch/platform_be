@@ -18,4 +18,6 @@ type FileSystem interface {
 	UpdateDirectoryQuota(path string, quota *api.QuotaSetting) error
 	// ListDirectory list directory and quota info
 	ListDirectory() (*directorynode.DirectoryNode, error)
+	// GetHostRoot get host root path
+	GetHostRoot() string
 }

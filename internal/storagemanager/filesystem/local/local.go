@@ -50,3 +50,8 @@ func (b *Local) UpdateDirectoryQuota(path string, quota *api.QuotaSetting) error
 	_ = quota
 	return nil
 }
+
+// GetHostRoot get host root path
+func (b *Local) GetHostRoot() string {
+	return b.HostRoot
+}
