@@ -911,7 +911,7 @@ func TestReportScopedInferenceServices(t *testing.T) {
 					InManagementMode: false,
 				},
 			},
-			ScopeType: commonpb.Ownership_PLATFORM,
+			ScopeType: commonpb.Ownership_platform,
 		}
 
 		mockReport := map[string]int64{
@@ -942,7 +942,7 @@ func TestReportScopedInferenceServices(t *testing.T) {
 					InManagementMode: false,
 				},
 			},
-			ScopeType: commonpb.Ownership_ORGANIZATION,
+			ScopeType: commonpb.Ownership_organization,
 		}
 
 		mockReport := map[string]int64{
@@ -972,7 +972,7 @@ func TestReportScopedInferenceServices(t *testing.T) {
 					InManagementMode: false,
 				},
 			},
-			ScopeType: commonpb.Ownership_PROJECT,
+			ScopeType: commonpb.Ownership_project,
 		}
 
 		mockReport := map[string]int64{
@@ -999,7 +999,7 @@ func TestReportScopedInferenceServices(t *testing.T) {
 					InManagementMode: true,
 				},
 			},
-			ScopeType: commonpb.Ownership_PROJECT,
+			ScopeType: commonpb.Ownership_project,
 		}
 
 		resp, err := s.ReportScopedInferenceServices(context.Background(), req)
@@ -1020,7 +1020,7 @@ func TestReportScopedInferenceServices(t *testing.T) {
 					InManagementMode: false,
 				},
 			},
-			ScopeType: commonpb.Ownership_ORGANIZATION,
+			ScopeType: commonpb.Ownership_organization,
 		}
 
 		resp, err := s.ReportScopedInferenceServices(context.Background(), req)
@@ -1042,7 +1042,7 @@ func TestReportScopedInferenceServices(t *testing.T) {
 					InManagementMode: false,
 				},
 			},
-			ScopeType: commonpb.Ownership_PROJECT,
+			ScopeType: commonpb.Ownership_project,
 		}
 
 		resp, err := s.ReportScopedInferenceServices(context.Background(), req)
@@ -1087,7 +1087,7 @@ func TestReportScopedInferenceServices(t *testing.T) {
 					InManagementMode: false,
 				},
 			},
-			ScopeType: commonpb.Ownership_PLATFORM,
+			ScopeType: commonpb.Ownership_platform,
 		}
 
 		mockSvcMgr.On("ReportScopedInferServices", mock.Anything, mock.AnythingOfType("*api.InferServiceReportParams")).Return(nil, stderrors.New("database error"))
@@ -1268,7 +1268,7 @@ func TestBuildScopedInferenceOpParams(t *testing.T) {
 					InManagementMode: false,
 				},
 			},
-			ScopeType: commonpb.Ownership_PLATFORM,
+			ScopeType: commonpb.Ownership_platform,
 		}
 
 		params, err := buildScopedInferenceOpParams(req)
@@ -1288,7 +1288,7 @@ func TestBuildScopedInferenceOpParams(t *testing.T) {
 					InManagementMode: false,
 				},
 			},
-			ScopeType: commonpb.Ownership_ORGANIZATION,
+			ScopeType: commonpb.Ownership_organization,
 		}
 
 		params, err := buildScopedInferenceOpParams(req)
@@ -1310,7 +1310,7 @@ func TestBuildScopedInferenceOpParams(t *testing.T) {
 					InManagementMode: false,
 				},
 			},
-			ScopeType: commonpb.Ownership_PROJECT,
+			ScopeType: commonpb.Ownership_project,
 		}
 
 		params, err := buildScopedInferenceOpParams(req)
@@ -1330,7 +1330,7 @@ func TestBuildScopedInferenceOpParams(t *testing.T) {
 					InManagementMode: false,
 				},
 			},
-			ScopeType: commonpb.Ownership_ORGANIZATION,
+			ScopeType: commonpb.Ownership_organization,
 		}
 
 		params, err := buildScopedInferenceOpParams(req)
@@ -1352,7 +1352,7 @@ func TestBuildScopedInferenceOpParams(t *testing.T) {
 					InManagementMode: false,
 				},
 			},
-			ScopeType: commonpb.Ownership_PROJECT,
+			ScopeType: commonpb.Ownership_project,
 		}
 
 		params, err := buildScopedInferenceOpParams(req)
@@ -1394,8 +1394,8 @@ func TestSetOwnerTypes(t *testing.T) {
 			ScopeType: types.OwnerTypeProject,
 		}
 		ownerTypes := []commonpb.Ownership{
-			commonpb.Ownership_PLATFORM,
-			commonpb.Ownership_ORGANIZATION,
+			commonpb.Ownership_platform,
+			commonpb.Ownership_organization,
 		}
 
 		setOwnerTypes(params, ownerTypes)
@@ -1463,10 +1463,10 @@ func TestSetOwnerTypes(t *testing.T) {
 func TestConvertToOwnerTypes(t *testing.T) {
 	t.Run("Convert Success", func(t *testing.T) {
 		ownerTypes := []commonpb.Ownership{
-			commonpb.Ownership_PLATFORM,
-			commonpb.Ownership_ORGANIZATION,
-			commonpb.Ownership_PROJECT,
-			commonpb.Ownership_PERSONAL,
+			commonpb.Ownership_platform,
+			commonpb.Ownership_organization,
+			commonpb.Ownership_project,
+			commonpb.Ownership_user,
 		}
 
 		result := convertToOwnerTypes(ownerTypes)

@@ -454,13 +454,13 @@ func convertDatasetFormat(pbFormat pb.DatasetFormat) types.DatasetFormat {
 // convertOwnership 转换所有权类型
 func convertOwnership(pbOwnership pbcommon.Ownership) types.OwnerType {
 	switch pbOwnership {
-	case pbcommon.Ownership_PLATFORM:
+	case pbcommon.Ownership_platform:
 		return types.OwnerTypePlatform
-	case pbcommon.Ownership_ORGANIZATION:
+	case pbcommon.Ownership_organization:
 		return types.OwnerTypeOrganization
-	case pbcommon.Ownership_PROJECT:
+	case pbcommon.Ownership_project:
 		return types.OwnerTypeProject
-	case pbcommon.Ownership_PERSONAL:
+	case pbcommon.Ownership_user:
 		return types.OwnerTypeUser
 	default:
 		return types.OwnerTypeUser // 默认值
