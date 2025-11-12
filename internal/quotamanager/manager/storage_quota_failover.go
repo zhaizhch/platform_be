@@ -50,7 +50,7 @@ func (m *InternalQuotaManager) restoreStorageQuotaNode() error {
 	}
 	// 2. for each storage quota, restore to cache
 	storageQuotaByOwner := groupStorageQuotaByOwner(storageQuotas)
-	for _, entityType := range []commonapi.EntityType{commonapi.Platform, commonapi.Organization, commonapi.Project, commonapi.User} {
+	for _, entityType := range []string{types.PlatformLevel, types.OrganizationLevel, types.ProjectLevel, types.UserLevel} {
 		for entityID, items := range storageQuotaByOwner[entityType] {
 			// 根据storageItem组装storageQuota
 			quota := &node.StorageQuota{}
@@ -62,19 +62,19 @@ func (m *InternalQuotaManager) restoreStorageQuotaNode() error {
 					quota.DevelopmentStorageQuotaGiB += item.StorageQuotaGiB
 				}
 			}
-			currentNode := node.BuildStorageNode(entityID, commonapi.EntityStringToIntMap[entityType], quota)
-			if entityType == commonapi.Platform {
+			currentNode := node.BuildStorageNode(entityID, types.StringToOwnerTypeMap[entityType], quota)
+			if entityType == types.PlatformLevel {
 				// 根节点
 				m.storageQuotaCache.SetCapabilityRootNode(currentNode)
 			} else {
 				// 先找到父级节点，然后把当前节点加到父节点下面
 				var parentNodeID types.UUID
 				switch entityType {
-				case commonapi.Organization:
+				case types.OrganizationLevel:
 					parentNodeID = commonapi.GetPlatformID()
-				case commonapi.Project:
+				case types.ProjectLevel:
 					parentNodeID = items[0].OrganizationID
-				case commonapi.User:
+				case types.UserLevel:
 					parentNodeID = items[0].ProjectID
 				}
 				parentNode := m.storageQuotaCache.GetCapabilityRootNode().FindNodeByID(parentNodeID.String())
@@ -98,7 +98,7 @@ func groupStorageQuotaByOwner(storageQuotas []*api.QuotaStorageItem) map[string]
 		if item.StorageQuotaType == api.StorageQuotaTypeDevelopment || //nolint // complex nested blocks
 			item.StorageQuotaType == api.StorageQuotaTypeAsset {
 			// 如果是用户的目录，则entityID是由project+userID组成的
-			if item.OwnerType == commonapi.User {
+			if item.OwnerType == types.UserLevel {
 				entityID = node.GetUserStorageID(item.ProjectID, item.UserID)
 			} else {
 				entityID = item.OwnerID
@@ -108,11 +108,11 @@ func groupStorageQuotaByOwner(storageQuotas []*api.QuotaStorageItem) map[string]
 			// 共享目录的entityID是由OwnerID+public组成的
 			entityID = node.GetPublicStorageID(item.OwnerID)
 			// 项目共享和用户的目录属于同一级
-			if item.OwnerType == commonapi.Project {
-				entityType = commonapi.User
+			if item.OwnerType == types.ProjectLevel {
+				entityType = types.UserLevel
 			} else {
 				// eg: 平台共享目录属于组织一级的
-				entityType = commonapi.EntityIntToStringMap[commonapi.EntityStringToIntMap[item.OwnerType]+1]
+				entityType = types.OwnerTypeStringMap[types.StringToOwnerTypeMap[item.OwnerType]-1]
 			}
 		}
 		if _, ok := reply[entityType]; !ok {
@@ -270,13 +270,13 @@ func (m *InternalQuotaManager) IsUserOrProjectExist(organizationID, projectID ty
 	if projectID.IsEmpty() {
 		entityID = organizationID
 		orgUnits = append(orgUnits, &internalapi.OrgUnit{
-			Type: commonapi.Organization,
+			Type: types.OrganizationLevel,
 			ID:   organizationID,
 		})
 	} else {
 		entityID = projectID
 		orgUnits = append(orgUnits, &internalapi.OrgUnit{
-			Type: commonapi.Project,
+			Type: types.ProjectLevel,
 			ID:   projectID,
 		})
 	}
@@ -332,7 +332,7 @@ func (m *InternalQuotaManager) buildUsedStorageQuotaTree(capabilityNode *node.Tr
 		return
 	}
 	usedNode := node.BuildUsedStorageQuotaNode(capabilityNode.GetID())
-	if capabilityNode.GetEntityIntType() == commonapi.EntityIntPlatform {
+	if capabilityNode.GetEntityIntType() == types.OwnerTypePlatform {
 		// 根节点
 		m.storageQuotaCache.SetUsedRootNode(usedNode)
 	} else {

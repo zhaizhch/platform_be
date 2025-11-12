@@ -7,6 +7,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/client"
 	"gitlab.bjuci.io/platform-be/internal/common/retryhandler"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
 	pbcenter "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
 
@@ -48,13 +49,13 @@ func (m *InternalQuotaManager) buildResourceSpec(entityQuota *pbcenter.EntityQuo
 func buildAnnotations(entityType, entityName string) map[string]string {
 	var key string
 	switch entityType {
-	case commonapi.Platform:
+	case types.PlatformLevel:
 		return nil
-	case commonapi.Organization:
+	case types.OrganizationLevel:
 		key = commonapi.OrganizationName
-	case commonapi.Project:
+	case types.ProjectLevel:
 		key = commonapi.ProjectName
-	case commonapi.Queue:
+	case types.QueueLevel:
 		key = commonapi.QueueName
 	}
 	return map[string]string{key: entityName}

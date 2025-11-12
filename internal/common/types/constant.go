@@ -225,6 +225,8 @@ const (
 	OwnerTypeOrganization // 组织
 	// OwnerTypePlatform represents platform owner type
 	OwnerTypePlatform // 平台
+	// OwnerTypeQueue represents queue owner type
+	OwnerTypeQueue // 队列
 )
 
 // OwnerTypeStringMap 所有者类型到字符串的映射
@@ -235,6 +237,7 @@ var OwnerTypeStringMap = map[OwnerType]string{
 	OwnerTypeProject:      ProjectLevel,
 	OwnerTypeOrganization: OrganizationLevel,
 	OwnerTypePlatform:     PlatformLevel,
+	OwnerTypeQueue:        QueueLevel,
 }
 
 // StringToOwnerTypeMap 字符串到所有者类型的反向映射
@@ -244,6 +247,7 @@ var StringToOwnerTypeMap = map[string]OwnerType{
 	ProjectLevel:      OwnerTypeProject,
 	OrganizationLevel: OwnerTypeOrganization,
 	PlatformLevel:     OwnerTypePlatform,
+	QueueLevel:        OwnerTypeQueue,
 }
 
 // String 返回 OwnerType 的字符串表示
@@ -287,4 +291,22 @@ var CodeSource = []string{
 const (
 	// MemberStr the string "member"
 	MemberStr = "member"
+)
+
+// EntityNameMap 实体名称映射，使用二级map避免UUID冲突
+type EntityNameMap map[OwnerType]map[UUID]string
+
+// GetEntityName 从实体名称映射中获取指定类型的实体名称
+func (entityNames EntityNameMap) GetEntityName(entityType OwnerType, id UUID) (string, bool) {
+	if names, exists := entityNames[entityType]; exists {
+		if name, found := names[id]; found {
+			return name, true
+		}
+	}
+	return "", false
+}
+
+const (
+	// PlatformEntityID 平台实体ID
+	PlatformEntityID = "00000000-0000-0000-0000-000000000001"
 )

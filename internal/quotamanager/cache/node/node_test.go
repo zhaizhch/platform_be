@@ -36,14 +36,14 @@ func (suite *NodeSuite) TearDownSuite() {
 
 func (suite *NodeSuite) TestNode() {
 	// build root storage node
-	storageRootNode := BuildStorageNode(api2.GetPlatformID().String(), api2.EntityIntPlatform, &StorageQuota{
+	storageRootNode := BuildStorageNode(api2.GetPlatformID().String(), types.OwnerTypePlatform, &StorageQuota{
 		AssetStorageQuotaGiB:       1000,
 		DevelopmentStorageQuotaGiB: 1000,
 	})
 	suite.storageNode = storageRootNode
 	// add child organization node
 	organizationID := "00000000-0000-0000-0000-000000000002"
-	organizationStorageNode := BuildStorageNode(organizationID, api2.EntityIntOrganization, &StorageQuota{
+	organizationStorageNode := BuildStorageNode(organizationID, types.OwnerTypeOrganization, &StorageQuota{
 		AssetStorageQuotaGiB:       500,
 		DevelopmentStorageQuotaGiB: 500,
 	})
@@ -51,7 +51,7 @@ func (suite *NodeSuite) TestNode() {
 	// get platform storage node
 	currentNode := suite.storageNode.FindNodeByID(api2.GetPlatformID().String())
 	suite.Equal(api2.GetPlatformID().String(), currentNode.id)
-	suite.Equal(int(api2.EntityIntPlatform), currentNode.entityIntType)
+	suite.Equal(types.OwnerTypePlatform, currentNode.entityIntType)
 	suite.Equal(&StorageQuota{
 		AssetStorageQuotaGiB:       1000,
 		DevelopmentStorageQuotaGiB: 1000,
@@ -59,7 +59,7 @@ func (suite *NodeSuite) TestNode() {
 	// get organization storage node
 	currentNode = suite.storageNode.FindNodeByID(organizationID)
 	suite.Equal(organizationID, currentNode.id)
-	suite.Equal(int(api2.EntityIntOrganization), currentNode.entityIntType)
+	suite.Equal(types.OwnerTypeOrganization, currentNode.entityIntType)
 	suite.Equal(&StorageQuota{
 		AssetStorageQuotaGiB:       500,
 		DevelopmentStorageQuotaGiB: 500,

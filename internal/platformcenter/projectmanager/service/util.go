@@ -155,11 +155,11 @@ func BuildQueueMemberItem(memberInfo *api.MemberInfo) *pb.QueueMemberItem {
 }
 
 // ConvertOrgUnitType convert the orgUnitType got from URL to EntityType
-func ConvertOrgUnitType(orgUnitType string) apicommon.EntityType {
+func ConvertOrgUnitType(orgUnitType string) string {
 	if orgUnitType == api.OrgUnitTypeOrganizations {
-		return apicommon.Organization
+		return types.OrganizationLevel
 	}
-	return apicommon.Project
+	return types.ProjectLevel
 }
 
 // BuildUserQueueInfo build the pb.UserQueueInfo from user queue list and user queue's computing quota list
@@ -299,7 +299,7 @@ func getAndFillProjectParentName(db *gorm.DB, orgUnits []*pb.OrgUnitInfo) {
 	parentIDs := make([]*internalapi.OrgUnit, 0, len(orgUnits))
 	for _, orgUnit := range orgUnits {
 		parentIDs = append(parentIDs, &internalapi.OrgUnit{
-			Type: apicommon.Organization,
+			Type: types.OrganizationLevel,
 			ID:   types.MustParseUUID(orgUnit.ParentId),
 		})
 	}
@@ -396,7 +396,7 @@ func isGlobalAdmin(db *gorm.DB, userID int64) bool {
 		db,
 		userID,
 		internalapi.OrgUnit{
-			Type: apicommon.Platform,
+			Type: types.PlatformLevel,
 			ID:   apicommon.GetPlatformID(),
 		})
 	if err != nil {
@@ -531,7 +531,7 @@ func getStorageKeptPermissionCheck(
 	switch queryType {
 	case types.MemberStr:
 		permissionID = apicommon.PermissionManageMember
-	case apicommon.Project:
+	case types.ProjectLevel:
 		permissionID = apicommon.PermissionDeleteProject
 	}
 
@@ -644,7 +644,7 @@ func getUserQuotaInOrgUnits(
 	projsInOrg := make(map[types.UUID][]types.UUID, len(userOrgUnits))
 	userQuotaMap := make(map[string][2]int64, len(userOrgUnits))
 	for _, userOrgUnit := range userOrgUnits {
-		if userOrgUnit.orgUnit.Type == apicommon.Organization {
+		if userOrgUnit.orgUnit.Type == types.OrganizationLevel {
 			orgID := userOrgUnit.orgUnit.ID
 			projIDMap, err := internalapi.GetProjectIDsByOrganization(ctx, db, orgID)
 			if err != nil {
@@ -675,7 +675,7 @@ func getUserQuotaInOrgUnits(
 	if quotaMap != nil && quotaMap.StorageQuotaMap != nil {
 		var projectIDs []types.UUID
 		for _, userOrgUnit := range userOrgUnits {
-			if userOrgUnit.orgUnit.Type == apicommon.Organization {
+			if userOrgUnit.orgUnit.Type == types.OrganizationLevel {
 				projectIDs = projsInOrg[userOrgUnit.orgUnit.ID]
 			} else {
 				projectIDs = []types.UUID{userOrgUnit.orgUnit.ID}
@@ -701,7 +701,7 @@ func getOrgUnitsQuota(
 	// get the whole quota tree using service token
 	quotaTree, rpcErr := qmClient.ListQuotaTree(ctx, &quotamanager.GetQuotaRequest{
 		Header:          requestHeader,
-		EntityType:      apicommon.Platform,
+		EntityType:      types.PlatformLevel,
 		EntityId:        apicommon.GetPlatformID().String(),
 		IncludeDeleting: true,
 	})
@@ -799,9 +799,9 @@ func queryDeletedOrgUnits(
 	organizationIDs := make([]types.UUID, 0, len(orgUnits))
 	resultMap = make(map[string]*internalapi.OrgUnitInTree, len(orgUnits))
 	for _, orgUnit := range orgUnits {
-		if orgUnit.Type == apicommon.Project {
+		if orgUnit.Type == types.ProjectLevel {
 			projectIDs = append(projectIDs, orgUnit.ID)
-		} else if orgUnit.Type == apicommon.Organization {
+		} else if orgUnit.Type == types.OrganizationLevel {
 			organizationIDs = append(organizationIDs, orgUnit.ID)
 		}
 	}
@@ -884,9 +884,9 @@ func buildManageableTreeWithOrgs(
 	standaloneProjects := make([]*internalapi.OrgUnit, 0, len(manageableTrees))
 	// get all manageable organization ids and project ids
 	for _, subTree := range manageableTrees {
-		if subTree.Type == apicommon.Project {
+		if subTree.Type == types.ProjectLevel {
 			standaloneProjects = append(standaloneProjects, &internalapi.OrgUnit{
-				Type: apicommon.Project,
+				Type: types.ProjectLevel,
 				ID:   subTree.ID,
 			})
 		}
@@ -902,7 +902,7 @@ func buildManageableTreeWithOrgs(
 	resultTree := make([]*internalapi.OrgUnitInTree, 0, len(manageableTrees))
 	tmpOrgMap := make(map[string]*internalapi.OrgUnitInTree, len(orgUnitMap))
 	for _, orgTree := range manageableTrees {
-		if orgTree.Type == apicommon.Project {
+		if orgTree.Type == types.ProjectLevel {
 			// finds its organization
 			organization := orgUnitMap[orgTree.ID.String()].Parent
 			if organization != nil {
@@ -911,7 +911,7 @@ func buildManageableTreeWithOrgs(
 				if orgInTree, exist = tmpOrgMap[organization.ID.String()]; !exist {
 					// a new organization, create it
 					orgInTree = &internalapi.OrgUnitInTree{
-						Type:     apicommon.Organization,
+						Type:     types.OrganizationLevel,
 						ID:       organization.ID,
 						Name:     organization.Name,
 						Status:   organization.Status,

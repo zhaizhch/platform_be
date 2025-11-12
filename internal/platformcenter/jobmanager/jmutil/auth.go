@@ -33,7 +33,7 @@ func CheckViewPodAuth(_ context.Context, h *common.Header, db *gorm.DB) error {
 		projectID := types.MustParseUUID(context.GetProjectId())
 		permissions = append(permissions, authz.VerifyPermissionItem{
 			OrgUnit: apipm.OrgUnit{
-				Type: commonapi.Project,
+				Type: types.ProjectLevel,
 				ID:   projectID,
 			},
 			PermissionIDs: []int64{commonapi.PermissionIDMap[perm]},
@@ -98,7 +98,7 @@ func getCountJobsPermissions(h *common.Header) (permissions []authz.VerifyPermis
 		perm := commonapi.PermissionViewProjectMeta
 		permissions = append(permissions, authz.VerifyPermissionItem{
 			OrgUnit: apipm.OrgUnit{
-				Type: commonapi.Project,
+				Type: types.ProjectLevel,
 				ID:   projectID,
 			},
 			PermissionIDs: []int64{commonapi.PermissionIDMap[perm]},
@@ -111,7 +111,7 @@ func getCountJobsPermissions(h *common.Header) (permissions []authz.VerifyPermis
 		perm := commonapi.PermissionViewOrganizationMeta
 		permissions = append(permissions, authz.VerifyPermissionItem{
 			OrgUnit: apipm.OrgUnit{
-				Type: commonapi.Organization,
+				Type: types.OrganizationLevel,
 				ID:   orgID,
 			},
 			PermissionIDs: []int64{commonapi.PermissionIDMap[perm]},
@@ -123,7 +123,7 @@ func getCountJobsPermissions(h *common.Header) (permissions []authz.VerifyPermis
 	perm := commonapi.PermissionViewPlatform
 	permissions = append(permissions, authz.VerifyPermissionItem{
 		OrgUnit: apipm.OrgUnit{
-			Type: commonapi.Platform,
+			Type: types.PlatformLevel,
 			ID:   commonapi.GetPlatformID(),
 		},
 		PermissionIDs: []int64{commonapi.PermissionIDMap[perm]},

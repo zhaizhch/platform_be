@@ -9,6 +9,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/quotamanager/manager"
 	"gitlab.bjuci.io/platform-be/internal/storagemanager/filesystem"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
@@ -61,7 +62,7 @@ func (s *QuotaManagerService) ServiceName() string {
 }
 
 func validateRequest(entityType, entityID string) error {
-	if entityType == "" || (entityID == "" && entityType != commonapi.Platform) {
+	if entityType == "" || (entityID == "" && entityType != types.PlatformLevel) {
 		return errors.NewRPCErrorf(codes.InvalidArguments, "entity_type and entity_id cannot be empty")
 	}
 	return nil
@@ -182,7 +183,7 @@ func (s *QuotaManagerService) GetAvailableQuota(ctx context.Context,
 	if err := validateRequest(request.EntityType, request.EntityId); err != nil {
 		return nil, err
 	}
-	if request.EntityType == commonapi.Queue {
+	if request.EntityType == types.QueueLevel {
 		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "cannot get queue's available quota")
 	}
 	return s.manager.GetAvailableQuota(ctx, request)
@@ -200,7 +201,7 @@ func (s *QuotaManagerService) DeleteQuota(ctx context.Context,
 	req *pb.DeleteQuotaRequest,
 ) (*emptypb.Empty, error) {
 	// 收到请求就把它加入到retry里面，然后一直重试
-	if req.EntityType == commonapi.Project &&
+	if req.EntityType == types.ProjectLevel &&
 		req.OrganizationId == "" {
 		return nil, errors.NewRPCError(codes.InvalidArguments,
 			"organization_id is required when entity_type is project or queue")
@@ -220,15 +221,15 @@ func (s *QuotaManagerService) ListQuotaTree(ctx context.Context,
 ) (*pbcenter.ListQuotaResponse, error) {
 	// validate query params
 	if req.EntityType != "" &&
-		req.EntityType != commonapi.Platform &&
-		req.EntityType != commonapi.Organization {
+		req.EntityType != types.PlatformLevel &&
+		req.EntityType != types.OrganizationLevel {
 		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid entity_type: %v", req.EntityType)
 	}
-	if (req.EntityType != commonapi.Platform && req.EntityType != "") && req.EntityId == "" {
+	if (req.EntityType != types.PlatformLevel && req.EntityType != "") && req.EntityId == "" {
 		return nil, errors.NewRPCError(codes.InvalidArguments,
 			"entity_id is required when entity_type is not platform")
 	}
-	if req.EntityType == commonapi.Platform {
+	if req.EntityType == types.PlatformLevel {
 		req.EntityId = commonapi.GetPlatformID().String()
 	}
 	response, err := s.manager.ListQuotaTree(ctx, req)

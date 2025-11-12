@@ -110,7 +110,7 @@ func (m *PMCManager) getDeletingOrgUnits() ([]*orgUnitWithFlag, error) {
 	}
 	for _, organization := range deletingOrganizations {
 		orgUnitsWithFlag = append(orgUnitsWithFlag, &orgUnitWithFlag{
-			orgUnitType:     api.Organization,
+			orgUnitType:     types.OrganizationLevel,
 			orgUnitID:       organization.ID,
 			keepStorageFlag: organization.KeepStorageOnDelete,
 		})
@@ -122,7 +122,7 @@ func (m *PMCManager) getDeletingOrgUnits() ([]*orgUnitWithFlag, error) {
 	}
 	for _, project := range deletingProjects {
 		orgUnitsWithFlag = append(orgUnitsWithFlag, &orgUnitWithFlag{
-			orgUnitType:     api.Project,
+			orgUnitType:     types.ProjectLevel,
 			orgUnitID:       project.ID,
 			keepStorageFlag: project.KeepStorageOnDelete,
 		})
@@ -134,7 +134,7 @@ func (m *PMCManager) getDeletingOrgUnits() ([]*orgUnitWithFlag, error) {
 	}
 	for _, queue := range deletingQueues {
 		orgUnitsWithFlag = append(orgUnitsWithFlag, &orgUnitWithFlag{
-			orgUnitType: api.Queue,
+			orgUnitType: types.QueueLevel,
 			orgUnitID:   queue.ID,
 		})
 	}

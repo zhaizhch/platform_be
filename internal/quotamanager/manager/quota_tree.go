@@ -3,7 +3,6 @@ package manager
 import (
 	"context"
 
-	api2 "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	authinternalapi "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
@@ -26,12 +25,12 @@ func (m *InternalQuotaManager) ListQuotaTree(ctx context.Context,
 	if request.EntityId == "" && request.EntityType == "" {
 		// 返回整棵树
 		rootNode := m.computingQuotaCache.GetQuotaRootNode()
-		entityType := api2.EntityIntProject
+		entityType := types.OwnerTypeProject
 		response = m.buildQuotaTreeResponse(ctx, rootNode, nil, entityType)
 	} else {
 		computingNode := m.computingQuotaCache.GetQuotaRootNode().
 			FindNodeByID(types.MustParseUUIDContainEmptyStr(request.EntityId))
-		entityIntType := api2.EntityStringToIntMap[request.EntityType] + 1
+		entityIntType := types.StringToOwnerTypeMap[request.EntityType] - 1
 		response = m.buildQuotaTreeResponse(ctx, computingNode, nil, entityIntType)
 	}
 	if request.IncludeDeleting {
@@ -52,7 +51,7 @@ func (m *InternalQuotaManager) filterQuotaTreeByScope(response *pbcenter.ListQuo
 	scope internalapi.AdminScope,
 ) *pbcenter.ListQuotaResponse {
 	switch response.EntityType {
-	case api2.Platform:
+	case types.PlatformLevel:
 		if authinternalapi.IsGlobalAdmin(m.db, userID) {
 			return response
 		} else if len(scope.OrganizationIDs()) == 0 && len(scope.ProjectIDs()) == 0 {
@@ -67,7 +66,7 @@ func (m *InternalQuotaManager) filterQuotaTreeByScope(response *pbcenter.ListQuo
 		response.Children = filteredChildren
 		response.Quota = nil
 
-	case api2.Organization:
+	case types.OrganizationLevel:
 		if scope.HasOrganization(types.MustParseUUID(response.EntityId)) {
 			return response
 		} else if len(scope.ProjectsForOrg(types.MustParseUUID(response.EntityId))) == 0 {
@@ -82,7 +81,7 @@ func (m *InternalQuotaManager) filterQuotaTreeByScope(response *pbcenter.ListQuo
 		response.Children = filteredChildren
 		response.Quota = nil
 
-	case api2.Project:
+	case types.ProjectLevel:
 		if !scope.HasProject(types.MustParseUUID(response.EntityId)) {
 			return nil
 		}
@@ -94,7 +93,7 @@ func (m *InternalQuotaManager) filterQuotaTreeByScope(response *pbcenter.ListQuo
 func (m *InternalQuotaManager) buildQuotaTreeResponse(ctx context.Context,
 	computingQuotaNode *node.TreeNode[api.PriorityComputingQuotaMap, types.UUID],
 	wholeResponse *pbcenter.ListQuotaResponse,
-	entityType api2.EntityIntType,
+	entityType types.OwnerType,
 ) *pbcenter.ListQuotaResponse {
 	logger := trace.GetLogger(ctx)
 	if computingQuotaNode == nil {
@@ -102,13 +101,14 @@ func (m *InternalQuotaManager) buildQuotaTreeResponse(ctx context.Context,
 	}
 	computingQuotaNode.Lock()
 	defer computingQuotaNode.Unlock()
-	// 如果节点的实体类型大于请求的实体类型，则不返回该节点
-	if computingQuotaNode.GetEntityIntType() > entityType {
+	// 如果节点的实体类型小于请求的实体类型，则不返回该节点
+	if computingQuotaNode.GetEntityIntType() < entityType ||
+		computingQuotaNode.GetEntityIntType() == types.OwnerTypeQueue {
 		return nil
 	}
 	// 1. 获取实体的基本信息和计算配额信息
 	response := &pbcenter.ListQuotaResponse{
-		EntityType: api2.EntityIntToStringMap[computingQuotaNode.GetEntityIntType()],
+		EntityType: types.OwnerTypeStringMap[computingQuotaNode.GetEntityIntType()],
 		EntityId:   computingQuotaNode.GetID().String(),
 		Quota: &pbcenter.QuotaResponse{
 			ComputingQuotaMap: computingQuotaNode.GetQuota().ToPbComputingQuota(),
@@ -169,7 +169,7 @@ func (m *InternalQuotaManager) buildQuotaTreeResponse(ctx context.Context,
 
 func (m *InternalQuotaManager) supplementOrphanStorageQuota(wholeResponse *pbcenter.ListQuotaResponse,
 ) *pbcenter.ListQuotaResponse {
-	if wholeResponse == nil || wholeResponse.EntityType == api2.EntityIntToStringMap[api2.EntityIntProject] {
+	if wholeResponse == nil || wholeResponse.EntityType == types.OwnerTypeStringMap[types.OwnerTypeProject] {
 		return wholeResponse
 	}
 	// 1. 获取存储配额
@@ -204,7 +204,7 @@ func (m *InternalQuotaManager) supplementOrphanStorageQuota(wholeResponse *pbcen
 		storagePublicQuotaNode.Lock()
 		wholeResponse.Children = append(wholeResponse.Children, &pbcenter.ListQuotaResponse{
 			EntityId:   child.GetID(),
-			EntityType: api2.EntityIntToStringMap[child.GetEntityIntType()],
+			EntityType: types.OwnerTypeStringMap[child.GetEntityIntType()],
 			Quota: &pbcenter.QuotaResponse{
 				StorageQuota: &pbcommon.StorageQuota{
 					DevelopmentQuota: &pbcommon.StorageQuotaMeta{
@@ -246,8 +246,8 @@ func getOrgUnits(quotaTree *pbcenter.ListQuotaResponse,
 	if quotaTree == nil {
 		return orgUnits
 	}
-	if quotaTree.EntityType == api2.EntityIntToStringMap[api2.EntityIntOrganization] ||
-		quotaTree.EntityType == api2.EntityIntToStringMap[api2.EntityIntProject] {
+	if quotaTree.EntityType == types.OwnerTypeStringMap[types.OwnerTypeOrganization] ||
+		quotaTree.EntityType == types.OwnerTypeStringMap[types.OwnerTypeProject] {
 		orgUnits = append(orgUnits, &internalapi.OrgUnit{
 			Type: quotaTree.EntityType,
 			ID:   types.MustParseUUIDContainEmptyStr(quotaTree.EntityId),
@@ -268,7 +268,7 @@ func updateEntityNameAndStatus(quotaTree *pbcenter.ListQuotaResponse,
 	if orgUnit, exists := orgUnitMap[quotaTree.EntityId]; exists {
 		quotaTree.EntityName = orgUnit.Name
 		quotaTree.EntityStatus = orgUnit.Status
-	} else if quotaTree.EntityType != api2.Platform { // TODO: 平台名称和状态后续从配置表获取
+	} else if quotaTree.EntityType != types.PlatformLevel { // TODO: 平台名称和状态后续从配置表获取
 		zap.S().Errorf("cannot find related related entity: entityID=%s, entityType: %s",
 			quotaTree.EntityId, quotaTree.EntityType)
 	}

@@ -5,6 +5,7 @@ import (
 
 	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 	authz "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
 	apipm "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
@@ -31,7 +32,7 @@ func (d *DefaultPermissionChecker) IsAllowed(ctx context.Context, h *pbcommon.He
 	logger := trace.GetLogger(ctx)
 	permissions := make([]authz.VerifyPermissionItem, 0)
 	permissions = append(permissions, authz.VerifyPermissionItem{
-		OrgUnit:       apipm.OrgUnit{Type: commonapi.Platform, ID: commonapi.GetPlatformID()},
+		OrgUnit:       apipm.OrgUnit{Type: types.PlatformLevel, ID: commonapi.GetPlatformID()},
 		PermissionIDs: []int64{commonapi.PermissionIDMap[commonapi.PermissionManageRuntime]},
 	})
 

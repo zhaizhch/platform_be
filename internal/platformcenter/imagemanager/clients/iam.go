@@ -104,7 +104,7 @@ func (c *IAMClient) CanCreateImageInProject(
 	permissions := []iamAPI.VerifyPermissionItem{
 		{
 			OrgUnit: projectAPI.OrgUnit{
-				Type: api.Project,
+				Type: types.ProjectLevel,
 				ID:   projectID,
 			},
 			PermissionIDs: []int64{
@@ -151,7 +151,7 @@ func (c *IAMClient) CanViewProjectSharedImages(
 	permissions := []iamAPI.VerifyPermissionItem{
 		{
 			OrgUnit: projectAPI.OrgUnit{
-				Type: api.Project,
+				Type: types.ProjectLevel,
 				ID:   projectID,
 			},
 			PermissionIDs: []int64{
@@ -195,7 +195,7 @@ func (c *IAMClient) CanCreateImageInOrganization(
 	permissions := []iamAPI.VerifyPermissionItem{
 		{
 			OrgUnit: projectAPI.OrgUnit{
-				Type: api.Organization,
+				Type: types.OrganizationLevel,
 				ID:   orgID,
 			},
 			PermissionIDs: []int64{
@@ -235,23 +235,23 @@ func (c *IAMClient) CanManageImage(
 	targetType string,
 ) (bool, error) {
 	validOrgUnitTypes := map[string]bool{
-		api.Platform:     true,
-		api.Organization: true,
-		api.Project:      true,
-		api.Queue:        true,
+		types.PlatformLevel:     true,
+		types.OrganizationLevel: true,
+		types.ProjectLevel:      true,
+		types.QueueLevel:        true,
 	}
 	if !validOrgUnitTypes[targetType] {
 		return false, fmt.Errorf("unsupported target type %s", targetType)
 	}
 
 	adminRoleIDs := map[string]int64{
-		api.Platform:     api.RoleIDMap[api.PlatformRoleAdmin],
-		api.Organization: api.RoleIDMap[api.OrganizationRoleAdmin],
-		api.Project:      api.RoleIDMap[api.ProjectRoleAdmin],
+		types.PlatformLevel:     api.RoleIDMap[api.PlatformRoleAdmin],
+		types.OrganizationLevel: api.RoleIDMap[api.OrganizationRoleAdmin],
+		types.ProjectLevel:      api.RoleIDMap[api.ProjectRoleAdmin],
 	}
 
 	currentOrgUnit := projectAPI.OrgUnit{Type: targetType, ID: targetID}
-	if currentOrgUnit.Type == api.Platform && currentOrgUnit.ID.IsEmpty() {
+	if currentOrgUnit.Type == types.PlatformLevel && currentOrgUnit.ID.IsEmpty() {
 		currentOrgUnit.ID = api.GetPlatformID()
 	}
 
@@ -476,7 +476,7 @@ func (c *IAMClient) CanViewUserImage(
 	permissions := []iamAPI.VerifyPermissionItem{
 		{
 			OrgUnit: projectAPI.OrgUnit{
-				Type: api.Project,
+				Type: types.ProjectLevel,
 				ID:   projectID,
 			},
 			PermissionIDs: []int64{
@@ -562,7 +562,7 @@ func (c *IAMClient) GetOrgIDForProject(projectID types.UUID) (types.UUID, error)
 	}
 
 	parentOrgUnit, err := projectAPI.GetParentOrgUnit(c.db, &projectAPI.OrgUnit{
-		Type: api.Project,
+		Type: types.ProjectLevel,
 		ID:   projectID,
 	})
 	if err != nil {
@@ -577,7 +577,7 @@ func (c *IAMClient) GetOrgIDForProject(projectID types.UUID) (types.UUID, error)
 		return types.UUID{}, fmt.Errorf("project %s has no parent organization", projectID)
 	}
 
-	if parentOrgUnit.Type != api.Organization {
+	if parentOrgUnit.Type != types.OrganizationLevel {
 		return types.UUID{}, fmt.Errorf(
 			"unexpected parent type %s for project %s",
 			parentOrgUnit.Type,
@@ -729,7 +729,7 @@ func collectUniqueOrgUnits(orgUnits []*projectAPI.OrgUnit) []*projectAPI.OrgUnit
 			continue
 		}
 
-		if unit.Type != api.Organization && unit.Type != api.Project {
+		if unit.Type != types.OrganizationLevel && unit.Type != types.ProjectLevel {
 			continue
 		}
 

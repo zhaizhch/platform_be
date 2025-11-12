@@ -31,7 +31,7 @@ func (m *InternalQuotaManager) UpdateStorageQuota(ctx context.Context,
 ) error {
 	logger := trace.GetLogger(ctx)
 	entityID := request.GetEntityId()
-	if request.EntityType == commonapi.Platform {
+	if request.EntityType == types.PlatformLevel {
 		entityID = commonapi.GetPlatformID().String()
 	}
 	logger.Info("update storage quota", zap.String("entityID", entityID))
@@ -96,7 +96,7 @@ func (m *InternalQuotaManager) checkParentStorageQuota(
 	entityID string,
 ) error {
 	// platform节点不需要检查父节点配额
-	if currentNode.GetEntityIntType() == commonapi.EntityIntPlatform {
+	if currentNode.GetEntityIntType() == types.OwnerTypePlatform {
 		return nil
 	}
 	// available = parent's quota - children' quota
@@ -351,7 +351,7 @@ func (m *InternalQuotaManager) SaveUserStorageQuota(request *pbcenter.UserStorag
 				ProjectID:        types.MustParseUUID(request.ProjectId),
 				UserID:           request.UserId,
 				StorageQuotaGiB:  request.AssetStorageQuotaGib,
-				OwnerType:        commonapi.User,
+				OwnerType:        types.UserLevel,
 				OwnerID:          strconv.FormatInt(request.UserId, 10),
 				StorageQuotaType: api.StorageQuotaTypeAsset,
 			},
@@ -360,7 +360,7 @@ func (m *InternalQuotaManager) SaveUserStorageQuota(request *pbcenter.UserStorag
 				ProjectID:        types.MustParseUUID(request.ProjectId),
 				UserID:           request.UserId,
 				StorageQuotaGiB:  request.DevelopmentStorageQuotaGib,
-				OwnerType:        commonapi.User,
+				OwnerType:        types.UserLevel,
 				OwnerID:          strconv.FormatInt(request.UserId, 10),
 				StorageQuotaType: api.StorageQuotaTypeDevelopment,
 			},
@@ -372,7 +372,7 @@ func (m *InternalQuotaManager) SaveUserStorageQuota(request *pbcenter.UserStorag
 		// 4.4 add user's storage quota node in cache
 		chileNode := node.BuildStorageNode(
 			userID,
-			commonapi.EntityIntUser,
+			types.OwnerTypeUser,
 			&node.StorageQuota{
 				AssetStorageQuotaGiB:       request.AssetStorageQuotaGib,
 				DevelopmentStorageQuotaGiB: request.DevelopmentStorageQuotaGib,
@@ -386,7 +386,7 @@ func (m *InternalQuotaManager) SaveUserStorageQuota(request *pbcenter.UserStorag
 			return errors.NewRPCError(codes.StorageQuotaUpdateErr, "set user directory quota failed")
 		}
 		// 5. update user's storage quota in db
-		if err = m.updateStorageQuotaInDB(commonapi.User, strconv.FormatInt(request.UserId, 10),
+		if err = m.updateStorageQuotaInDB(types.UserLevel, strconv.FormatInt(request.UserId, 10),
 			&pbcommon.StorageQuota{
 				DevelopmentQuota: &pbcommon.StorageQuotaMeta{
 					TotalQuota: request.DevelopmentStorageQuotaGib,

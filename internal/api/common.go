@@ -16,7 +16,7 @@ func GetPlatformID() types.UUID {
 
 		if platformIDStr == "" {
 			// use the hard-coded ID now
-			platformIDStr = PlatformEntityID
+			platformIDStr = types.PlatformEntityID
 		}
 
 		var err error

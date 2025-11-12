@@ -149,8 +149,8 @@ func TestBuildProjectLevelEntityNames(t *testing.T) {
 
 	result := buildProjectLevelEntityNames(header, orgID, projID)
 	assert.NotNil(t, result)
-	assert.Equal(t, "test-org", result[commonapi.EntityIntOrganization][orgID])
-	assert.Equal(t, "test-project", result[commonapi.EntityIntProject][projID])
+	assert.Equal(t, "test-org", result[types.OwnerTypeOrganization][orgID])
+	assert.Equal(t, "test-project", result[types.OwnerTypeProject][projID])
 }
 
 // Test buildPlatformLevelEntityNames
@@ -165,8 +165,8 @@ func TestBuildPlatformLevelEntityNames(t *testing.T) {
 
 	result := buildPlatformLevelEntityNames(orgs, projects)
 	assert.NotNil(t, result)
-	assert.Equal(t, len(orgs), len(result[commonapi.EntityIntOrganization]))
-	assert.Equal(t, len(projects), len(result[commonapi.EntityIntProject]))
+	assert.Equal(t, len(orgs), len(result[types.OwnerTypeOrganization]))
+	assert.Equal(t, len(projects), len(result[types.OwnerTypeProject]))
 }
 
 // Test extractVisibleEntites

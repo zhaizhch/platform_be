@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	apicommon "gitlab.bjuci.io/platform-be/internal/api"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/dbmodel"
 	apipm "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
 
@@ -81,7 +82,7 @@ func VerifyPermissions(
 
 	lackedItems := make([]*LackedPermissionItem, 0, len(verifyPermissionList))
 	for _, permission := range verifyPermissionList {
-		if failOnNonActive && permission.OrgUnit.Type != apicommon.Platform {
+		if failOnNonActive && permission.OrgUnit.Type != types.PlatformLevel {
 			active, err := apipm.IsOrgUnitActive(db, permission.OrgUnit)
 			if err != nil {
 				return false, nil, fmt.Errorf("failed on querying status of %s %v: %w",
@@ -198,7 +199,7 @@ func verifyPermissionsOnOrgUnit(
 
 	pass := false
 	if len(roleIDs) == 0 {
-		if orgUnit.Type == apicommon.Platform {
+		if orgUnit.Type == types.PlatformLevel {
 			return false, permissionList, nil
 		}
 
@@ -229,7 +230,7 @@ func verifyPermissionsOnOrgUnit(
 		}
 	}
 
-	if len(lackedPermissionIDs) != 0 && orgUnit.Type != apicommon.Platform {
+	if len(lackedPermissionIDs) != 0 && orgUnit.Type != types.PlatformLevel {
 		// when the user lacks some permissions on the specified org-unit,
 		// try to check if the user has them on the parent org-unit
 		pass, lackedPermissionIDs, err = getAndCheckPermissionsOnParent(
@@ -331,7 +332,7 @@ func IsGlobalAdmin(db *gorm.DB, userID int64) bool {
 		db,
 		userID,
 		apipm.OrgUnit{
-			Type: apicommon.Platform,
+			Type: types.PlatformLevel,
 			ID:   apicommon.GetPlatformID(),
 		})
 	if err != nil {

@@ -134,7 +134,7 @@ func (suite *AvailableQuotaSuite) prepareData() {
 					},
 				},
 			},
-			EntityType: apicommon.Platform,
+			EntityType: types.PlatformLevel,
 			EntityId:   types.MustParseUUID("00000000-0000-0000-0000-000000000001").String(),
 			PlatformId: types.MustParseUUID("00000000-0000-0000-0000-000000000001").String(),
 		},
@@ -197,7 +197,7 @@ func (suite *AvailableQuotaSuite) prepareData() {
 					},
 				},
 			},
-			EntityType:       apicommon.Organization,
+			EntityType:       types.OrganizationLevel,
 			EntityId:         types.MustParseUUID("00000000-0000-0000-0000-000000000002").String(),
 			PlatformId:       types.MustParseUUID("00000000-0000-0000-0000-000000000001").String(),
 			OrganizationId:   types.MustParseUUID("00000000-0000-0000-0000-000000000002").String(),
@@ -232,7 +232,7 @@ func (suite *AvailableQuotaSuite) TestAvailableQuota() {
 	suite.Nil(err)
 	// 场景一，查询A100-1机型的可用资源
 	availableQuota, err := suite.manager.GetAvailableQuota(context.Background(), &pbcenter.GetQuotaRequest{
-		EntityType: apicommon.Platform,
+		EntityType: types.PlatformLevel,
 		EntityId:   apicommon.GetPlatformID().String(),
 	})
 	suite.Nil(err)
@@ -345,7 +345,7 @@ func (suite *AvailableQuotaSuite) prepareQueueData() {
 					},
 				},
 			},
-			EntityType: apicommon.Platform,
+			EntityType: types.PlatformLevel,
 			EntityId:   types.MustParseUUID("00000000-0000-0000-0000-000000000001").String(),
 			PlatformId: types.MustParseUUID("00000000-0000-0000-0000-000000000001").String(),
 		},
@@ -353,7 +353,7 @@ func (suite *AvailableQuotaSuite) prepareQueueData() {
 	_, err := suite.manager.CreateQuota(context.Background(), createQuotaRequest)
 	suite.Nil(err)
 	// create organization quot
-	createQuotaRequest.EntityQuota.EntityType = apicommon.Organization
+	createQuotaRequest.EntityQuota.EntityType = types.OrganizationLevel
 	createQuotaRequest.EntityQuota.QuotaInfo.QuotaId = types.MustParseUUID("20000000-0000-0000-0000-000000000002").String()
 	createQuotaRequest.EntityQuota.EntityId = types.MustParseUUID("00000000-0000-0000-0000-000000000002").String()
 	createQuotaRequest.EntityQuota.OrganizationId = types.MustParseUUID("00000000-0000-0000-0000-000000000002").String()
@@ -361,7 +361,7 @@ func (suite *AvailableQuotaSuite) prepareQueueData() {
 	_, err = suite.manager.CreateQuota(context.Background(), createQuotaRequest)
 	suite.Nil(err)
 	// create project quota
-	createQuotaRequest.EntityQuota.EntityType = apicommon.Project
+	createQuotaRequest.EntityQuota.EntityType = types.ProjectLevel
 	createQuotaRequest.EntityQuota.QuotaInfo.QuotaId = types.MustParseUUID("30000000-0000-0000-0000-000000000003").String()
 	createQuotaRequest.EntityQuota.EntityId = types.MustParseUUID("00000000-0000-0000-0000-000000000003").String()
 	createQuotaRequest.EntityQuota.ProjectId = types.MustParseUUID("00000000-0000-0000-0000-000000000003").String()
@@ -399,7 +399,7 @@ func (suite *AvailableQuotaSuite) prepareQueueData() {
 					},
 				},
 			},
-			EntityType:     apicommon.Queue,
+			EntityType:     types.QueueLevel,
 			EntityId:       types.MustParseUUID("00000000-0000-0000-0000-000000000004").String(),
 			ProjectId:      types.MustParseUUID("00000000-0000-0000-0000-000000000003").String(),
 			QueueId:        types.MustParseUUID("00000000-0000-0000-0000-000000000004").String(),

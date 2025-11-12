@@ -3,7 +3,6 @@ package api
 import (
 	"fmt"
 
-	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 )
@@ -191,8 +190,8 @@ func GroupQuotaItemByQuotaID(items QuotaDetailList) map[types.QuotaID]QuotaDetai
 }
 
 // GroupQuotaItemByEntityType group quota item by quotaID first and then by entity type
-func GroupQuotaItemByEntityType(items QuotaDetailList) map[commonapi.EntityType]map[types.QuotaID]QuotaDetailList {
-	reply := make(map[commonapi.EntityType]map[types.QuotaID]QuotaDetailList, 4)
+func GroupQuotaItemByEntityType(items QuotaDetailList) map[string]map[types.QuotaID]QuotaDetailList {
+	reply := make(map[string]map[types.QuotaID]QuotaDetailList, 4)
 	for _, item := range items {
 		entityType := item.OwnerType
 		if _, ok := reply[entityType]; !ok {

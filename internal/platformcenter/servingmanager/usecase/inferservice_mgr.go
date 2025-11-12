@@ -6,7 +6,6 @@ import (
 	"slices"
 	"time"
 
-	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
@@ -57,9 +56,9 @@ func (s *inferServiceMgr) ListInferService(
 	if err != nil {
 		return nil, 0, api.NewErrInternal(err)
 	}
-	visibleProjects := extractVisibleEntites(entityNames[commonapi.EntityIntProject])
+	visibleProjects := extractVisibleEntites(entityNames[types.OwnerTypeProject])
 	params.VisibleProjects = visibleProjects
-	params.VisibleOrgs = extractVisibleEntites(entityNames[commonapi.EntityIntOrganization])
+	params.VisibleOrgs = extractVisibleEntites(entityNames[types.OwnerTypeOrganization])
 	if params.IncludeAncestorShared {
 		// 向上查询共享资产，强制改为平台级别
 		params.ScopeType = types.OwnerTypePlatform
@@ -615,8 +614,8 @@ func (s *inferServiceMgr) BatchDeleteInferService(
 		logger.Errorf("failed to get visible orgs and projects: %v", err)
 		return nil, api.NewErrInternal(err)
 	}
-	visibleProjects := extractVisibleEntites(entityNames[commonapi.EntityIntProject])
-	visibleOrgs := extractVisibleEntites(entityNames[commonapi.EntityIntOrganization])
+	visibleProjects := extractVisibleEntites(entityNames[types.OwnerTypeProject])
+	visibleOrgs := extractVisibleEntites(entityNames[types.OwnerTypeOrganization])
 
 	// 3. 检查平台管理员权限
 	hasPlatformPermission := false
@@ -766,8 +765,8 @@ func (s *inferServiceMgr) ReportScopedInferServices(
 	if err != nil {
 		return nil, api.NewErrInternal(err)
 	}
-	param.VisibleProjects = extractVisibleEntites(entityNames[commonapi.EntityIntProject])
-	param.VisibleOrgs = extractVisibleEntites(entityNames[commonapi.EntityIntOrganization])
+	param.VisibleProjects = extractVisibleEntites(entityNames[types.OwnerTypeProject])
+	param.VisibleOrgs = extractVisibleEntites(entityNames[types.OwnerTypeOrganization])
 	logger.Debugf("reporting inference services with params:\n%s", param.DebugString())
 
 	ownerCount, scopeCount, err := s.svcRepo.ReportCounts(ctx, s.db, param)
@@ -804,7 +803,7 @@ func fillInferServiceNames(
 	item *InferService,
 	po *api.InferServicePO,
 	userNames map[int64]string,
-	entityNames commonapi.EntityNameMap,
+	entityNames types.EntityNameMap,
 ) {
 	// 使用获取到的用户名填充创建者名字
 	if creatorName, exists := userNames[po.CreatorID]; exists && creatorName != "" {
@@ -819,11 +818,11 @@ func fillInferServiceNames(
 	}
 
 	// 使用二级map填充组织和项目名字，避免UUID冲突
-	if orgName, exists := entityNames.GetEntityName(commonapi.EntityIntOrganization, item.OrganizationID); exists {
+	if orgName, exists := entityNames.GetEntityName(types.OwnerTypeOrganization, item.OrganizationID); exists {
 		item.Organization = orgName
 	}
 
-	if projName, exists := entityNames.GetEntityName(commonapi.EntityIntProject, item.ProjectID); exists {
+	if projName, exists := entityNames.GetEntityName(types.OwnerTypeProject, item.ProjectID); exists {
 		item.Project = projName
 	}
 }

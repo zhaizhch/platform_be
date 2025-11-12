@@ -20,7 +20,7 @@ func (dbm *pmcDBModel) CreateProject(project *api.Project) error {
 		// add owner user and organization's relation
 		userProjRelation := &api.UserPeerRelation{
 			UserID:   project.Owner,
-			PeerType: apicommon.Project,
+			PeerType: types.ProjectLevel,
 			PeerID:   project.ID,
 			Status:   apicommon.ACTIVE,
 		}
@@ -53,12 +53,12 @@ func (dbm *pmcDBModel) UpdateProject(id types.UUID, columnValues map[OrgUnitComm
 	return dbm.db.Transaction(func(tx *gorm.DB) error {
 		if newOwner, exist := updatedValues[string(Owner)]; exist {
 			newOwnerID, _ := newOwner.(int64)
-			oldOwnerID, err := dbm.lockAndGetOrgUnitOwner(tx, apicommon.Project, id)
+			oldOwnerID, err := dbm.lockAndGetOrgUnitOwner(tx, types.ProjectLevel, id)
 			if err != nil {
 				return err
 			}
 			if newOwnerID != oldOwnerID {
-				err = dbm.updateOwnerRoles(tx, apicommon.Project, id, newOwnerID)
+				err = dbm.updateOwnerRoles(tx, types.ProjectLevel, id, newOwnerID)
 				if err != nil {
 					return err
 				}
@@ -72,7 +72,7 @@ func (dbm *pmcDBModel) DeleteProject(id types.UUID) error {
 	err := dbm.db.Transaction(func(tx *gorm.DB) error {
 		// delete users' roles in relation with deleted project
 		if err := tx.Where("user_peer_relation_id IN (SELECT id FROM user_peer_relations WHERE peer_type = ? AND peer_id = ?)",
-			apicommon.Project, id).
+			types.ProjectLevel, id).
 			Delete(&api.UserRelationRoles{}).
 			Error; err != nil {
 			return fmt.Errorf("failed to delete users' roles in project %v: %w", id, err)
@@ -80,7 +80,7 @@ func (dbm *pmcDBModel) DeleteProject(id types.UUID) error {
 
 		if err := tx.Delete(&api.UserPeerRelation{},
 			"peer_type=? and peer_id=?",
-			apicommon.Project, id).Error; err != nil {
+			types.ProjectLevel, id).Error; err != nil {
 			return fmt.Errorf("failed to delete user's relation with project %v: %w", id, err)
 		}
 

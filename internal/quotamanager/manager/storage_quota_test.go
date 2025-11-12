@@ -15,7 +15,7 @@ import (
 
 func (suite *QuotaManagerSuite) TestUpdateStorageQuota() {
 	// build root storage node
-	storageRootNode := node.BuildStorageNode(api2.GetPlatformID().String(), api2.EntityIntPlatform, &node.StorageQuota{
+	storageRootNode := node.BuildStorageNode(api2.GetPlatformID().String(), types.OwnerTypePlatform, &node.StorageQuota{
 		AssetStorageQuotaGiB:       1000,
 		DevelopmentStorageQuotaGiB: 1000,
 	})
@@ -37,7 +37,7 @@ func (suite *QuotaManagerSuite) TestUpdateStorageQuota() {
 	err := suite.manager.accessor.SaveStorageQuotas(suite.DB(), storageItems)
 	suite.Nil(err)
 	// add platform public node
-	publicStorageNode := node.BuildStorageNode(node.GetPublicStorageID(api2.GetPlatformID().String()), api2.EntityIntOrganization, &node.StorageQuota{
+	publicStorageNode := node.BuildStorageNode(node.GetPublicStorageID(api2.GetPlatformID().String()), types.OwnerTypeOrganization, &node.StorageQuota{
 		AssetStorageQuotaGiB:       200,
 		DevelopmentStorageQuotaGiB: 200,
 	})
@@ -60,7 +60,7 @@ func (suite *QuotaManagerSuite) TestUpdateStorageQuota() {
 	suite.Nil(err)
 	// add child organization node
 	organizationID := "00000000-0000-0000-0000-000000000002"
-	organizationStorageNode := node.BuildStorageNode(organizationID, api2.EntityIntOrganization, &node.StorageQuota{
+	organizationStorageNode := node.BuildStorageNode(organizationID, types.OwnerTypeOrganization, &node.StorageQuota{
 		AssetStorageQuotaGiB:       500,
 		DevelopmentStorageQuotaGiB: 500,
 	})
@@ -82,7 +82,7 @@ func (suite *QuotaManagerSuite) TestUpdateStorageQuota() {
 	err = suite.manager.accessor.SaveStorageQuotas(suite.DB(), storageItems)
 	suite.Nil(err)
 	// add organization public node
-	organizationPublicStorageNode := node.BuildStorageNode(node.GetPublicStorageID(organizationID), api2.EntityIntProject, &node.StorageQuota{
+	organizationPublicStorageNode := node.BuildStorageNode(node.GetPublicStorageID(organizationID), types.OwnerTypeProject, &node.StorageQuota{
 		AssetStorageQuotaGiB:       100,
 		DevelopmentStorageQuotaGiB: 100,
 	})
@@ -121,7 +121,7 @@ func (suite *QuotaManagerSuite) TestUpdateStorageQuota() {
 	suite.manager.storageQuotaCache.GetCapabilityRootNode().PrintTree(0)
 	// update platform storage quota
 	err = suite.manager.UpdateStorageQuota(context.Background(), &pb.UpdateStorageQuotaRequest{
-		EntityType: api2.Platform,
+		EntityType: types.PlatformLevel,
 		EntityId:   api2.GetPlatformID().String(),
 		StorageQuota: &pbcommon.StorageQuota{
 			DevelopmentQuota: &pbcommon.StorageQuotaMeta{
@@ -138,7 +138,7 @@ func (suite *QuotaManagerSuite) TestUpdateStorageQuota() {
 	suite.Nil(err)
 	// update organization storage quota
 	err = suite.manager.UpdateStorageQuota(context.Background(), &pb.UpdateStorageQuotaRequest{
-		EntityType: api2.Organization,
+		EntityType: types.OrganizationLevel,
 		EntityId:   organizationID,
 		StorageQuota: &pbcommon.StorageQuota{
 			DevelopmentQuota: &pbcommon.StorageQuotaMeta{
@@ -191,7 +191,7 @@ func (suite *QuotaManagerSuite) TestUpdateStorageQuota() {
 
 	// update organization public storage quota, quota exceed parent's
 	err = suite.manager.UpdateStorageQuota(context.Background(), &pb.UpdateStorageQuotaRequest{
-		EntityType: api2.Organization,
+		EntityType: types.OrganizationLevel,
 		EntityId:   organizationID,
 		StorageQuota: &pbcommon.StorageQuota{
 			DevelopmentQuota: &pbcommon.StorageQuotaMeta{
@@ -209,7 +209,7 @@ func (suite *QuotaManagerSuite) TestUpdateStorageQuota() {
 	suite.Contains(err.Error(), "new asset storage quota exceeds parent's available asset storage quota")
 	// update platform storage quota, smaller than children used quota
 	err = suite.manager.UpdateStorageQuota(context.Background(), &pb.UpdateStorageQuotaRequest{
-		EntityType: api2.Platform,
+		EntityType: types.PlatformLevel,
 		EntityId:   api2.GetPlatformID().String(),
 		StorageQuota: &pbcommon.StorageQuota{
 			DevelopmentQuota: &pbcommon.StorageQuotaMeta{
@@ -227,7 +227,7 @@ func (suite *QuotaManagerSuite) TestUpdateStorageQuota() {
 	suite.Contains(err.Error(), "new asset storage quota is less than sum of children's asset storage quota")
 	// create project storage node and save project storage quota
 	projectID := "00000000-0000-0000-0000-000000000003"
-	projectStorageNode := node.BuildStorageNode(projectID, api2.EntityIntProject, &node.StorageQuota{
+	projectStorageNode := node.BuildStorageNode(projectID, types.OwnerTypeProject, &node.StorageQuota{
 		AssetStorageQuotaGiB:       600,
 		DevelopmentStorageQuotaGiB: 600,
 	})
@@ -249,7 +249,7 @@ func (suite *QuotaManagerSuite) TestUpdateStorageQuota() {
 	err = suite.manager.accessor.SaveStorageQuotas(suite.DB(), storageItems)
 	suite.Nil(err)
 	// create project public storage quota
-	projectPublicStorageNode := node.BuildStorageNode(node.GetPublicStorageID(projectID), api2.EntityIntProject, &node.StorageQuota{
+	projectPublicStorageNode := node.BuildStorageNode(node.GetPublicStorageID(projectID), types.OwnerTypeProject, &node.StorageQuota{
 		AssetStorageQuotaGiB:       100,
 		DevelopmentStorageQuotaGiB: 100,
 	})
@@ -282,7 +282,7 @@ func (suite *QuotaManagerSuite) TestUpdateStorageQuota() {
 	suite.Nil(err)
 	storageItems, err = suite.manager.accessor.ListStorageQuotas(suite.DB(), &dbmodel.StorageQuotaQueryParam{
 		BaseQueryParams: dbmodel.BaseQueryParams{
-			EntityType:  api2.User,
+			EntityType:  types.UserLevel,
 			EntityIDStr: "1001",
 		},
 	})

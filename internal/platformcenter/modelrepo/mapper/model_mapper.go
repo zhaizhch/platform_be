@@ -12,7 +12,6 @@ import (
 	"encoding/json"
 	"time"
 
-	internalapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
@@ -523,7 +522,7 @@ func (m *ModelMapper) CreateRequestToEntity(
 
 	// Set ClusterID - required field in database
 	// Always set ClusterID to platform default for shared models
-	platformEntityID, err := types.ParseUUID(internalapi.PlatformEntityID)
+	platformEntityID, err := types.ParseUUID(types.PlatformEntityID)
 	if err != nil {
 		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid platform entity ID format: %v", err)
 	}

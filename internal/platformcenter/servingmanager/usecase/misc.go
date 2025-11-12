@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"maps"
 
-	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
@@ -175,13 +174,13 @@ func validateXpYdPoolMode(demand *api.PDInstanceResourceDemand) ([]string, error
 func buildProjectLevelEntityNames(
 	header *common.Header,
 	organizationID, projectID types.UUID,
-) commonapi.EntityNameMap {
-	entityNames := make(commonapi.EntityNameMap)
-	entityNames[commonapi.EntityIntOrganization] = make(map[types.UUID]string, 1)
-	entityNames[commonapi.EntityIntProject] = make(map[types.UUID]string, 1)
+) types.EntityNameMap {
+	entityNames := make(types.EntityNameMap)
+	entityNames[types.OwnerTypeOrganization] = make(map[types.UUID]string, 1)
+	entityNames[types.OwnerTypeProject] = make(map[types.UUID]string, 1)
 
-	entityNames[commonapi.EntityIntOrganization][organizationID] = header.GetContext().OrganizationName
-	entityNames[commonapi.EntityIntProject][projectID] = header.GetContext().ProjectName
+	entityNames[types.OwnerTypeOrganization][organizationID] = header.GetContext().OrganizationName
+	entityNames[types.OwnerTypeProject][projectID] = header.GetContext().ProjectName
 
 	return entityNames
 }
@@ -189,16 +188,16 @@ func buildProjectLevelEntityNames(
 // buildPlatformLevelEntityNames 构建平台或组织级别的实体名称映射
 func buildPlatformLevelEntityNames(
 	orgs, projects map[types.UUID]string,
-) commonapi.EntityNameMap {
-	entityNames := make(commonapi.EntityNameMap)
-	entityNames[commonapi.EntityIntOrganization] = make(map[types.UUID]string, len(orgs))
-	entityNames[commonapi.EntityIntProject] = make(map[types.UUID]string, len(projects))
+) types.EntityNameMap {
+	entityNames := make(types.EntityNameMap)
+	entityNames[types.OwnerTypeOrganization] = make(map[types.UUID]string, len(orgs))
+	entityNames[types.OwnerTypeProject] = make(map[types.UUID]string, len(projects))
 
 	// 添加组织名称
-	maps.Copy(entityNames[commonapi.EntityIntOrganization], orgs)
+	maps.Copy(entityNames[types.OwnerTypeOrganization], orgs)
 
 	// 添加项目名称
-	maps.Copy(entityNames[commonapi.EntityIntProject], projects)
+	maps.Copy(entityNames[types.OwnerTypeProject], projects)
 
 	return entityNames
 }
@@ -220,7 +219,7 @@ func getVisibleOrgAndProjects(
 	client client.ExternalClient,
 	scopeType types.OwnerType,
 	organizationID, projectID types.UUID,
-) (commonapi.EntityNameMap, error) {
+) (types.EntityNameMap, error) {
 	// 项目级别查询，直接构造包含当前context中组织和项目的map
 	if scopeType == types.OwnerTypeProject {
 		entityNames := buildProjectLevelEntityNames(header, organizationID, projectID)

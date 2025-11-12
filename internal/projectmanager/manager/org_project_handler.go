@@ -126,7 +126,7 @@ func (m *PMCManager) callQMCreateQuota(
 		retryCount := 0
 		var err error
 		for retryCount < 3 {
-			if request.EntityQuota.EntityType == apicommon.Organization {
+			if request.EntityQuota.EntityType == types.OrganizationLevel {
 				err = m.pmcDBModel.DeleteOrganization(types.MustParseUUIDContainEmptyStr(
 					request.EntityQuota.EntityId))
 			} else {
@@ -220,7 +220,7 @@ func (m *PMCManager) DeleteOrganization(
 	}
 
 	// put the organization to list to do async deleting
-	m.orgUnitsDelHandler.AddOrgUnitDelItem(apicommon.Organization, id, keepStorage)
+	m.orgUnitsDelHandler.AddOrgUnitDelItem(types.OrganizationLevel, id, keepStorage)
 
 	return &pbcommon.SuccessResponse{}, nil
 }
@@ -251,7 +251,7 @@ func (m *PMCManager) DeleteProject(
 	}
 
 	// call JM to check if there is active jobs
-	numActiveJob, err := m.GetActiveJobInOrgUnit(ctx, apicommon.Project, id)
+	numActiveJob, err := m.GetActiveJobInOrgUnit(ctx, types.ProjectLevel, id)
 	if err != nil {
 		errMsg := fmt.Sprintf("failed to query active jobs in project %v: %s", id, err)
 		logger.Errorf(errMsg)
@@ -278,7 +278,7 @@ func (m *PMCManager) DeleteProject(
 	}
 
 	// put the project into list to do async deleting
-	m.orgUnitsDelHandler.AddOrgUnitDelItem(apicommon.Project, id, keepStorage)
+	m.orgUnitsDelHandler.AddOrgUnitDelItem(types.ProjectLevel, id, keepStorage)
 
 	return &pbcommon.SuccessResponse{}, nil
 }
@@ -295,14 +295,14 @@ func (m *PMCManager) AddMembers(ctx context.Context, request *pbcenter.ManageMem
 	orgUnitID := types.MustParseUUID(request.OrgUnitId)
 	failedUserIDs := make([]int64, 0, len(request.MemberRolesList))
 	addMemberParam := &dbmodel.AddMemberParam{}
-	orgUnitType := apicommon.Project
+	orgUnitType := types.ProjectLevel
 	orgUnitParentID := ""
 	if request.OrgUnitType == api.OrgUnitTypeOrganizations {
-		orgUnitType = apicommon.Organization
+		orgUnitType = types.OrganizationLevel
 	} else {
 		// get project's organization
 		ancestorOrgUnits, err := internalapi.GetAncestorOrgUnits(m.pmDBModel.GetDB(), &internalapi.OrgUnit{
-			Type: apicommon.Project,
+			Type: types.ProjectLevel,
 			ID:   orgUnitID,
 		})
 		if err != nil {
@@ -357,7 +357,7 @@ func (m *PMCManager) AddMembers(ctx context.Context, request *pbcenter.ManageMem
 			"failed to add all users due to failed DB operation")
 	}
 
-	if orgUnitType == apicommon.Organization {
+	if orgUnitType == types.OrganizationLevel {
 		return &pbcommon.SuccessResponse{}, nil
 	}
 
@@ -398,9 +398,9 @@ func (m *PMCManager) RemoveMembers(ctx context.Context, request *pbcenter.Manage
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
 
-	orgUnitType := apicommon.Project
+	orgUnitType := types.ProjectLevel
 	if request.OrgUnitType == api.OrgUnitTypeOrganizations {
-		orgUnitType = apicommon.Organization
+		orgUnitType = types.OrganizationLevel
 	}
 
 	orgUnitID := types.MustParseUUID(request.OrgUnitId)
@@ -485,9 +485,9 @@ func (m *PMCManager) UpdateMember(ctx context.Context, request *pbcenter.ManageM
 	}
 
 	orgUnitID := types.MustParseUUID(request.OrgUnitId)
-	orgUnitType := apicommon.Project
+	orgUnitType := types.ProjectLevel
 	if request.OrgUnitType == api.OrgUnitTypeOrganizations {
-		orgUnitType = apicommon.Organization
+		orgUnitType = types.OrganizationLevel
 	}
 
 	if err := m.pmcDBModel.UpdateMemberRole(orgUnitType, orgUnitID, memberRole.UserId, memberRole.RoleIdList); err != nil {
@@ -506,13 +506,13 @@ func (m *PMCManager) UpdateMember(ctx context.Context, request *pbcenter.ManageM
 			fmt.Sprintf("failed on update member role DB operations: %s", err))
 	}
 
-	if orgUnitType == apicommon.Organization {
+	if orgUnitType == types.OrganizationLevel {
 		return &pbcommon.SuccessResponse{}, nil
 	}
 
 	// get project's organization
 	ancestorOrgUnits, err := internalapi.GetAncestorOrgUnits(m.pmDBModel.GetDB(), &internalapi.OrgUnit{
-		Type: apicommon.Project,
+		Type: types.ProjectLevel,
 		ID:   orgUnitID,
 	})
 	if err != nil {
@@ -547,17 +547,17 @@ func (m *PMCManager) Freeze(ctx context.Context, request *pb.FreezeUnFreezeReque
 
 	var err error
 	switch request.OrgUnitType {
-	case apicommon.Organization:
+	case types.OrganizationLevel:
 		err = m.pmcDBModel.UpdateOrganizationStatus(
 			types.MustParseUUIDContainEmptyStr(request.OrgUnitId),
 			apicommon.FROZEN,
 			[]string{apicommon.ACTIVE, apicommon.FROZEN})
-	case apicommon.Project:
+	case types.ProjectLevel:
 		err = m.pmcDBModel.UpdateProjectStatus(
 			types.MustParseUUIDContainEmptyStr(request.OrgUnitId),
 			apicommon.FROZEN,
 			[]string{apicommon.ACTIVE, apicommon.FROZEN})
-	case apicommon.Queue:
+	case types.QueueLevel:
 		err = m.pmcDBModel.UpdateQueueStatus(
 			types.MustParseUUIDContainEmptyStr(request.OrgUnitId),
 			apicommon.FROZEN,
@@ -592,17 +592,17 @@ func (m *PMCManager) Unfreeze(
 
 	var err error
 	switch request.OrgUnitType {
-	case apicommon.Organization:
+	case types.OrganizationLevel:
 		err = m.pmcDBModel.UpdateOrganizationStatus(
 			types.MustParseUUIDContainEmptyStr(request.OrgUnitId),
 			apicommon.ACTIVE,
 			[]string{apicommon.FROZEN})
-	case apicommon.Project:
+	case types.ProjectLevel:
 		err = m.pmcDBModel.UpdateProjectStatus(
 			types.MustParseUUIDContainEmptyStr(request.OrgUnitId),
 			apicommon.ACTIVE,
 			[]string{apicommon.FROZEN})
-	case apicommon.Queue:
+	case types.QueueLevel:
 		err = m.pmcDBModel.UpdateQueueStatus(
 			types.MustParseUUIDContainEmptyStr(request.OrgUnitId),
 			apicommon.ACTIVE,

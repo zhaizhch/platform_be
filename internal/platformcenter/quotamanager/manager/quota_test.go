@@ -4,7 +4,6 @@ import (
 	"context"
 	"testing"
 
-	api2 "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
@@ -176,7 +175,7 @@ func (suite *QuotaManagerSuite) prepareData() {
 		{
 			OrganizationID:   organizationID,
 			StorageQuotaGiB:  500,
-			OwnerType:        api2.Organization,
+			OwnerType:        types.OrganizationLevel,
 			OwnerID:          organizationID.String(),
 			StorageQuotaType: api.StorageQuotaTypeDevelopment,
 			CreatorID:        0,
@@ -184,7 +183,7 @@ func (suite *QuotaManagerSuite) prepareData() {
 		{
 			OrganizationID:   organizationID,
 			StorageQuotaGiB:  200,
-			OwnerType:        api2.Organization,
+			OwnerType:        types.OrganizationLevel,
 			OwnerID:          organizationID.String(),
 			StorageQuotaType: api.StorageQuotaTypeDevelopmentShare,
 			CreatorID:        0,
@@ -194,7 +193,7 @@ func (suite *QuotaManagerSuite) prepareData() {
 			OrganizationID:   organizationID,
 			ProjectID:        project1ID,
 			StorageQuotaGiB:  100,
-			OwnerType:        api2.Project,
+			OwnerType:        types.ProjectLevel,
 			OwnerID:          project1ID.String(),
 			StorageQuotaType: api.StorageQuotaTypeDevelopment,
 			CreatorID:        0,
@@ -203,7 +202,7 @@ func (suite *QuotaManagerSuite) prepareData() {
 			OrganizationID:   organizationID,
 			ProjectID:        project1ID,
 			StorageQuotaGiB:  50,
-			OwnerType:        api2.Project,
+			OwnerType:        types.ProjectLevel,
 			OwnerID:          project1ID.String(),
 			StorageQuotaType: api.StorageQuotaTypeDevelopmentShare,
 			CreatorID:        0,
@@ -213,7 +212,7 @@ func (suite *QuotaManagerSuite) prepareData() {
 			OrganizationID:   organizationID,
 			ProjectID:        project2ID,
 			StorageQuotaGiB:  96,
-			OwnerType:        api2.Project,
+			OwnerType:        types.ProjectLevel,
 			OwnerID:          project2ID.String(),
 			StorageQuotaType: api.StorageQuotaTypeDevelopment,
 			CreatorID:        0,
@@ -222,7 +221,7 @@ func (suite *QuotaManagerSuite) prepareData() {
 			OrganizationID:   organizationID,
 			ProjectID:        project2ID,
 			StorageQuotaGiB:  38,
-			OwnerType:        api2.Project,
+			OwnerType:        types.ProjectLevel,
 			OwnerID:          project2ID.String(),
 			StorageQuotaType: api.StorageQuotaTypeDevelopmentShare,
 			CreatorID:        0,
@@ -256,7 +255,7 @@ func (suite *QuotaManagerSuite) TestGetQuota() {
 
 	// 测试场景1：查询组织的配额详情
 	res, err := suite.manager.GetQuota(context.Background(), &pb.GetQuotaRequest{
-		EntityType: api2.Organization,
+		EntityType: types.OrganizationLevel,
 		EntityId:   organizationID.String(),
 	})
 	suite.Nil(err)

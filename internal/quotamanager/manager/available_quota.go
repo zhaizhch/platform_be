@@ -26,7 +26,7 @@ func (m *InternalQuotaManager) GetAvailableQuota(ctx context.Context,
 	}
 	// 1. get available computing quota by cache
 	entityID := types.MustParseUUIDContainEmptyStr(request.EntityId)
-	if request.EntityType == commonapi.Platform {
+	if request.EntityType == types.PlatformLevel {
 		entityID = commonapi.GetPlatformID()
 	}
 	computingNode := m.computingQuotaCache.GetQuotaRootNode().FindNodeByID(entityID)
@@ -112,7 +112,7 @@ func (m *InternalQuotaManager) listQuotaByEntityID(ctx context.Context, entityID
 	defer computingQuotaNode.Unlock()
 	quota = computingQuotaNode.GetQuota()
 	// 2. get used computing quota by cache
-	if computingQuotaNode.GetEntityIntType() == commonapi.EntityStringToIntMap[commonapi.Queue] {
+	if computingQuotaNode.GetEntityIntType() == types.StringToOwnerTypeMap[types.QueueLevel] {
 		queueQuotaID, err := m.computingQuotaCache.GetQuotaIDByEntityID(entityID)
 		if err != nil {
 			logger.Panicf("get computing quota by entity id error: %v", err)
@@ -126,7 +126,7 @@ func (m *InternalQuotaManager) listQuotaByEntityID(ctx context.Context, entityID
 	}
 	// 3. get available computing quota. available 等于 quota 减去 used
 	available = quota.DeepCopy()
-	if computingQuotaNode.GetEntityIntType() == commonapi.EntityStringToIntMap[commonapi.Queue] {
+	if computingQuotaNode.GetEntityIntType() == types.StringToOwnerTypeMap[types.QueueLevel] {
 		// 对于队列而言，低优任务可使用的资源为 非保障资源 + 保障资源
 		available = available.SumGuaranteedAndNonGuaranteedQuota()
 	}

@@ -51,7 +51,7 @@ func (m *PMCManager) CreateQueue(
 	_, rpcErr := m.qmcClient.CreateQuota(ctx, &pbqm.CreateQuotaRequest{
 		Header: request.Header,
 		EntityQuota: &pbqm.EntityQuota{
-			EntityType: apicommon.Queue,
+			EntityType: types.QueueLevel,
 			EntityId:   queue.ID.String(),
 			QuotaInfo: &pbcommon.QuotaInfo{
 				ComputingQuotaItemList: request.ComputingQuota,
@@ -72,7 +72,7 @@ func (m *PMCManager) CreateQueue(
 			retryCount++
 		}
 		if retryCount == 3 {
-			m.orgUnitsDelHandler.AddOrgUnitDelItem(apicommon.Queue, queue.ID, false)
+			m.orgUnitsDelHandler.AddOrgUnitDelItem(types.QueueLevel, queue.ID, false)
 		}
 		return nil, rpcErr
 	}
@@ -107,7 +107,7 @@ func (m *PMCManager) DeleteQueue(
 	}
 
 	// call JM to check if there is active jobs
-	numActiveJob, err := m.GetActiveJobInOrgUnit(ctx, apicommon.Queue, queueID)
+	numActiveJob, err := m.GetActiveJobInOrgUnit(ctx, types.QueueLevel, queueID)
 	if err != nil {
 		errMsg := fmt.Sprintf("failed to query active jobs in queue %v: %s", queueID, err)
 		logger.Errorf(errMsg)
@@ -138,7 +138,7 @@ func (m *PMCManager) DeleteQueue(
 		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
 	}
 
-	m.orgUnitsDelHandler.AddOrgUnitDelItem(apicommon.Queue, queueID, false)
+	m.orgUnitsDelHandler.AddOrgUnitDelItem(types.QueueLevel, queueID, false)
 
 	return &pbcommon.SuccessResponse{}, nil
 }
@@ -154,7 +154,7 @@ func (m *PMCManager) AddQueueMembers(ctx context.Context, request *pbcenter.Mana
 
 	queueID := types.MustParseUUID(request.QueueId)
 	ancestorOrgUnits, err := internalapi.GetAncestorOrgUnits(m.pmDBModel.GetDB(), &internalapi.OrgUnit{
-		Type: apicommon.Queue,
+		Type: types.QueueLevel,
 		ID:   queueID,
 	})
 	if err != nil {
@@ -181,7 +181,7 @@ func (m *PMCManager) AddQueueMembers(ctx context.Context, request *pbcenter.Mana
 		addMemberParam.UserID = member.UserId
 
 		// add the member to DB and record the failed users' id
-		if err := m.pmcDBModel.AddMember(apicommon.Queue, queueID, memberRoleRequest, addMemberParam); err != nil {
+		if err := m.pmcDBModel.AddMember(types.QueueLevel, queueID, memberRoleRequest, addMemberParam); err != nil {
 			logger.Errorf("failed to add user %d into queue %v: %s",
 				member.UserId,
 				queueID,
@@ -237,7 +237,7 @@ func (m *PMCManager) RemoveQueueMembers(ctx context.Context, request *pbcenter.M
 	containUserErr := false
 	// allow removing the member only when member's status is in active / frozen status
 	updateMemberParam := &dbmodel.UpdMemberParam{
-		OrgUnitType: apicommon.Queue,
+		OrgUnitType: types.QueueLevel,
 		OrgUnitID:   queueID,
 		Status:      []string{apicommon.ACTIVE, apicommon.FROZEN},
 	}
@@ -255,7 +255,7 @@ func (m *PMCManager) RemoveQueueMembers(ctx context.Context, request *pbcenter.M
 			}
 		} else {
 			// put the member to list to do async deleting
-			m.orgUnitsDelHandler.AddOrgMemberDelItem(apicommon.Queue, queueID, member.UserId, false)
+			m.orgUnitsDelHandler.AddOrgMemberDelItem(types.QueueLevel, queueID, member.UserId, false)
 		}
 	}
 	if len(failedUserIDs) > 0 {
@@ -302,7 +302,7 @@ func (m *PMCManager) UpdateQueueMember(ctx context.Context, request *pbcenter.Ma
 		roleID = apicommon.RoleIDMap[apicommon.QueuePrivilegedUser]
 	}
 
-	if err := m.pmcDBModel.UpdateMemberRole(apicommon.Queue, queueID, member.UserId, []int64{roleID}); err != nil {
+	if err := m.pmcDBModel.UpdateMemberRole(types.QueueLevel, queueID, member.UserId, []int64{roleID}); err != nil {
 		logger.Errorf("failed to update member role: %s", err)
 
 		if errors.Is(err, gorm.ErrRecordNotFound) {

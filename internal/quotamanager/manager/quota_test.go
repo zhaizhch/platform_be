@@ -170,14 +170,14 @@ func (suite *QuotaManagerSuite) TestCreateQuota() {
 					},
 				},
 			},
-			EntityType: commonapi.Platform,
+			EntityType: types.PlatformLevel,
 			EntityId:   types.MustParseUUID("00000000-0000-0000-0000-000000000001").String(),
 			EntityName: "platform",
 		},
 	})
 	suite.Nil(err)
 	quotaList, err := suite.externalManager.GetQuota(context.Background(), &pbcenter.GetQuotaRequest{
-		EntityType: commonapi.Platform,
+		EntityType: types.PlatformLevel,
 		EntityId:   types.MustParseUUID("00000000-0000-0000-0000-000000000001").String(),
 	})
 	suite.Nil(err)
@@ -186,7 +186,7 @@ func (suite *QuotaManagerSuite) TestCreateQuota() {
 	suite.Equal(2, len(quotaList.Quota.ComputingQuotaMap))
 	node := suite.manager.computingQuotaCache.GetQuotaRootNode()
 	suite.NotNil(node)
-	suite.Equal(commonapi.EntityStringToIntMap[commonapi.Platform], node.GetEntityIntType())
+	suite.Equal(types.StringToOwnerTypeMap[types.PlatformLevel], node.GetEntityIntType())
 	suite.Equal(types.MustParseUUID("00000000-0000-0000-0000-000000000001"), node.GetID())
 	suite.Equal(3, len(node.GetQuota()))
 	suite.Equal(2, len(node.GetQuota()[api.High]))
@@ -206,7 +206,7 @@ func (suite *QuotaManagerSuite) TestCreateQuota() {
 	suite.Equal(int64(800), node.GetQuota()[api.High]["V100"].HostMemMiB)
 	storageNode := suite.manager.storageQuotaCache.GetCapabilityRootNode()
 	suite.NotNil(storageNode)
-	suite.Equal(commonapi.EntityStringToIntMap[commonapi.Platform], storageNode.GetEntityIntType())
+	suite.Equal(types.StringToOwnerTypeMap[types.PlatformLevel], storageNode.GetEntityIntType())
 	suite.Equal("00000000-0000-0000-0000-000000000001", storageNode.GetID())
 	suite.Equal(int64(500), storageNode.GetQuota().DevelopmentStorageQuotaGiB)
 	suite.Equal(int64(2000), storageNode.GetQuota().AssetStorageQuotaGiB)
@@ -270,7 +270,7 @@ func (suite *QuotaManagerSuite) TestCreateQuota() {
 					},
 				},
 			},
-			EntityType:       commonapi.Organization,
+			EntityType:       types.OrganizationLevel,
 			EntityId:         types.MustParseUUID("00000000-0000-0000-0000-000000000002").String(),
 			PlatformId:       types.MustParseUUID("00000000-0000-0000-0000-000000000001").String(),
 			OrganizationId:   types.MustParseUUID("00000000-0000-0000-0000-000000000002").String(),
@@ -297,7 +297,7 @@ func (suite *QuotaManagerSuite) TestCreateQuota() {
 					},
 				},
 			},
-			EntityType:       commonapi.Organization,
+			EntityType:       types.OrganizationLevel,
 			EntityId:         types.MustParseUUID("00000000-0000-0000-0000-000000000003").String(),
 			OrganizationId:   types.MustParseUUID("00000000-0000-0000-0000-000000000003").String(),
 			OrganizationName: "Test Organization2",
@@ -319,7 +319,7 @@ func (suite *QuotaManagerSuite) TestCreateQuota() {
 					},
 				},
 			},
-			EntityType:       commonapi.Organization,
+			EntityType:       types.OrganizationLevel,
 			EntityId:         types.MustParseUUID("00000000-0000-0000-0000-000000000004").String(),
 			OrganizationId:   types.MustParseUUID("00000000-0000-0000-0000-000000000004").String(),
 			OrganizationName: "Test Organization3",
@@ -339,14 +339,14 @@ func (suite *QuotaManagerSuite) TestCreatePlatform() {
 			},
 		},
 		EntityQuota: &pbcenter.EntityQuota{
-			EntityType: commonapi.Platform,
+			EntityType: types.PlatformLevel,
 			EntityId:   types.MustParseUUID("00000000-0000-0000-0000-000000000001").String(),
 		},
 	})
 	suite.Nil(err)
 
 	platformQuota, err := suite.manager.centerManager.GetQuota(context.Background(), &pbcenter.GetQuotaRequest{
-		EntityType: commonapi.Platform,
+		EntityType: types.PlatformLevel,
 		EntityId:   types.MustParseUUID("00000000-0000-0000-0000-000000000001").String(),
 	})
 	suite.Nil(err)
@@ -440,7 +440,7 @@ func (suite *QuotaManagerSuite) TestPutJobQuota() {
 	projectID := types.NewUUID()
 	userID := int64(1001)
 	entityID := node2.GetUserStorageID(projectID, userID)
-	storageNode := node2.BuildStorageNode(entityID, commonapi.EntityIntUser, &node2.StorageQuota{
+	storageNode := node2.BuildStorageNode(entityID, types.OwnerTypeUser, &node2.StorageQuota{
 		AssetStorageQuotaGiB: 200,
 	})
 	if suite.manager.storageQuotaCache.GetCapabilityRootNode() != nil {

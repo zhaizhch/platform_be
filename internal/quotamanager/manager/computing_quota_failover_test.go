@@ -3,7 +3,6 @@ package manager
 import (
 	"context"
 
-	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/client"
 	"gitlab.bjuci.io/platform-be/internal/common/controller/framework"
 	"gitlab.bjuci.io/platform-be/internal/common/retryhandler"
@@ -74,20 +73,20 @@ func (suite *ComputingQuotaManagerSuite) prepareDBData() {
 		{
 			QuotaID:   platformQuotaID,
 			OwnerID:   types.MustParseUUID("00000000-0000-0000-0000-000000000001"),
-			OwnerType: commonapi.Platform,
+			OwnerType: types.PlatformLevel,
 			CreatorID: userID,
 		},
 		{
 			QuotaID:        organizationQuotaID,
 			OwnerID:        types.MustParseUUID("00000000-0000-0000-0000-000000000002"),
-			OwnerType:      commonapi.Organization,
+			OwnerType:      types.OrganizationLevel,
 			OrganizationID: types.MustParseUUID("00000000-0000-0000-0000-000000000002"),
 			CreatorID:      userID,
 		},
 		{
 			QuotaID:        projectQuotaID,
 			OwnerID:        types.MustParseUUID("00000000-0000-0000-0000-000000000003"),
-			OwnerType:      commonapi.Project,
+			OwnerType:      types.ProjectLevel,
 			OrganizationID: types.MustParseUUID("00000000-0000-0000-0000-000000000002"),
 			ProjectID:      types.MustParseUUID("00000000-0000-0000-0000-000000000003"),
 			CreatorID:      userID,
@@ -95,7 +94,7 @@ func (suite *ComputingQuotaManagerSuite) prepareDBData() {
 		{
 			QuotaID:        queueQuotaID,
 			OwnerID:        types.MustParseUUID("00000000-0000-0000-0000-000000000004"),
-			OwnerType:      commonapi.Queue,
+			OwnerType:      types.QueueLevel,
 			OrganizationID: types.MustParseUUID("00000000-0000-0000-0000-000000000002"),
 			ProjectID:      types.MustParseUUID("00000000-0000-0000-0000-000000000003"),
 			QueueID:        types.MustParseUUID("00000000-0000-0000-0000-000000000004"),
@@ -254,7 +253,7 @@ func (suite *ComputingQuotaManagerSuite) TestRestoreQuotaNode() {
 	// 测试树结构
 	root := suite.manager.computingQuotaCache.GetQuotaRootNode()
 	suite.NotNil(root)
-	suite.Equal(commonapi.EntityIntPlatform, root.GetEntityIntType())
+	suite.Equal(types.OwnerTypePlatform, root.GetEntityIntType())
 	suite.Equal(types.MustParseUUID("00000000-0000-0000-0000-000000000001"), root.GetID())
 	suite.Equal(platformQuotaID, root.GetQuotaID())
 	suite.Equal(1, len(root.GetChildren()))
@@ -262,7 +261,7 @@ func (suite *ComputingQuotaManagerSuite) TestRestoreQuotaNode() {
 	suite.Equal(int32(80), root.GetQuota()[api.Guaranteed]["A100"].CpuCores)
 	suite.Equal(int64(800), root.GetQuota()[api.Guaranteed]["A100"].HostMemMiB)
 	orgNode := root.GetChildren()[0]
-	suite.Equal(commonapi.EntityIntOrganization, orgNode.GetEntityIntType())
+	suite.Equal(types.OwnerTypeOrganization, orgNode.GetEntityIntType())
 	suite.Equal(types.MustParseUUID("00000000-0000-0000-0000-000000000002"), orgNode.GetID())
 	suite.Equal(organizationQuotaID, orgNode.GetQuotaID())
 	suite.Equal(1, len(orgNode.GetChildren()))
@@ -270,7 +269,7 @@ func (suite *ComputingQuotaManagerSuite) TestRestoreQuotaNode() {
 	suite.Equal(int32(80), orgNode.GetQuota()[api.Guaranteed]["A100"].CpuCores)
 	suite.Equal(int64(800), orgNode.GetQuota()[api.Guaranteed]["A100"].HostMemMiB)
 	projectNode := orgNode.GetChildren()[0]
-	suite.Equal(commonapi.EntityIntProject, projectNode.GetEntityIntType())
+	suite.Equal(types.OwnerTypeProject, projectNode.GetEntityIntType())
 	suite.Equal(types.MustParseUUID("00000000-0000-0000-0000-000000000003"), projectNode.GetID())
 	suite.Equal(projectQuotaID, projectNode.GetQuotaID())
 	suite.Equal(1, len(projectNode.GetChildren()))
@@ -278,7 +277,7 @@ func (suite *ComputingQuotaManagerSuite) TestRestoreQuotaNode() {
 	suite.Equal(int32(80), projectNode.GetQuota()[api.Guaranteed]["A100"].CpuCores)
 	suite.Equal(int64(800), projectNode.GetQuota()[api.Guaranteed]["A100"].HostMemMiB)
 	queueNode := projectNode.GetChildren()[0]
-	suite.Equal(commonapi.EntityIntQueue, queueNode.GetEntityIntType())
+	suite.Equal(types.OwnerTypeQueue, queueNode.GetEntityIntType())
 	suite.Equal(types.MustParseUUID("00000000-0000-0000-0000-000000000004"), queueNode.GetID())
 	suite.Equal(queueQuotaID, queueNode.GetQuotaID())
 	suite.Equal(0, len(queueNode.GetChildren()))

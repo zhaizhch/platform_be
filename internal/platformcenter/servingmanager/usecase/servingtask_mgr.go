@@ -7,7 +7,6 @@ import (
 	"strings" // 添加 strings 包导入
 	"time"
 
-	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/env"
 	"gitlab.bjuci.io/platform-be/internal/common/runtime"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
@@ -380,7 +379,7 @@ func (s *servingTaskMgr) getVisibleProjectsForScope(
 	ctx context.Context,
 	header *commonpb.Header,
 	params *api.ServingTaskQueryParams,
-) ([]types.UUID, commonapi.EntityNameMap, error) {
+) ([]types.UUID, types.EntityNameMap, error) {
 	entityNames, err := getVisibleOrgAndProjects(
 		ctx, header, s.client, params.ScopeType,
 		params.OrganizationID, params.ProjectID,
@@ -389,7 +388,7 @@ func (s *servingTaskMgr) getVisibleProjectsForScope(
 		return nil, nil, err
 	}
 
-	visibleProjects := extractVisibleEntites(entityNames[commonapi.EntityIntProject])
+	visibleProjects := extractVisibleEntites(entityNames[types.OwnerTypeProject])
 	// 管理模式下，把可管理项目列表补充到查询参数中
 	if header.Context.InManagementMode && len(visibleProjects) > 0 {
 		params.VisibleProjects = visibleProjects
@@ -415,7 +414,7 @@ func collectCreatorIDsFromTasks(tasks []*api.ServingTaskInfo) []int64 {
 // fillEntityNames 填充任务项的实体名称（组织、项目、创建者）
 func fillEntityNames(
 	item *ServingTaskListItem,
-	entityNames commonapi.EntityNameMap,
+	entityNames types.EntityNameMap,
 	userNames map[int64]string,
 	creatorID int64,
 ) {
@@ -425,12 +424,12 @@ func fillEntityNames(
 	}
 
 	// 填充组织名字
-	if orgName, exists := entityNames.GetEntityName(commonapi.EntityIntOrganization, item.OrganizationID); exists {
+	if orgName, exists := entityNames.GetEntityName(types.OwnerTypeOrganization, item.OrganizationID); exists {
 		item.Organization = orgName
 	}
 
 	// 填充项目名字
-	if projName, exists := entityNames.GetEntityName(commonapi.EntityIntProject, item.ProjectID); exists {
+	if projName, exists := entityNames.GetEntityName(types.OwnerTypeProject, item.ProjectID); exists {
 		item.Project = projName
 	}
 }
@@ -438,7 +437,7 @@ func fillEntityNames(
 // buildServingTaskListItems 构建任务列表项并填充名称
 func buildServingTaskListItems(
 	tasks []*api.ServingTaskInfo,
-	entityNames commonapi.EntityNameMap,
+	entityNames types.EntityNameMap,
 	userNames map[int64]string,
 	logger *zap.SugaredLogger,
 ) []*ServingTaskListItem {
@@ -610,7 +609,7 @@ func (s *servingTaskMgr) GetBatchServingTaskPO(
 			return nil, api.NewErrInternal(err)
 		}
 		// 直接使用 map 优化查找性能，从 O(n*m) 降低到 O(m)
-		visibleProjectsMap := entityNames[commonapi.EntityIntProject]
+		visibleProjectsMap := entityNames[types.OwnerTypeProject]
 		for _, task := range tasks {
 			if _, ok := visibleProjectsMap[task.ProjectID]; ok {
 				filteredTasks = append(filteredTasks, task)

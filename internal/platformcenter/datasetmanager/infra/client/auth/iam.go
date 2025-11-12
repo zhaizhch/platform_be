@@ -509,7 +509,7 @@ func CheckQueueWithParentID(
 
 	orgUnitMap, badIDs, err := projectAPI.GetOrgUnitsWithIDs(db, []*projectAPI.OrgUnit{
 		{
-			Type: platformapi.Queue,
+			Type: types.QueueLevel,
 			ID:   queueID,
 		},
 	}, true)
@@ -640,7 +640,7 @@ func GetUserVisibleProjects(
 	// Filter to only include projects
 	projectIDs := types.NewUUIDList(0)
 	for _, orgUnit := range orgUnits {
-		if orgUnit != nil && orgUnit.Type == platformapi.Project {
+		if orgUnit != nil && orgUnit.Type == types.ProjectLevel {
 			projectIDs = append(projectIDs, orgUnit.ID)
 		}
 	}
@@ -674,7 +674,7 @@ func GetUserVisibleOrganizations(
 	// Filter to only include organizations
 	organizationIDs := types.NewUUIDList(0)
 	for _, orgUnit := range orgUnits {
-		if orgUnit != nil && orgUnit.Type == platformapi.Organization {
+		if orgUnit != nil && orgUnit.Type == types.OrganizationLevel {
 			organizationIDs = append(organizationIDs, orgUnit.ID)
 		}
 	}

@@ -30,7 +30,7 @@ func (m *InternalQuotaManager) UpdateComputingQuota(
 	logger.Infof("start update computing quota: entityType=%s, entityID=%s", req.EntityType, req.EntityId)
 	// 0. prepare related quota data
 	var entityID types.UUID
-	if req.EntityType == api2.Platform {
+	if req.EntityType == types.PlatformLevel {
 		entityID = api2.GetPlatformID()
 	} else {
 		entityID = types.MustParseUUID(req.EntityId)
@@ -77,7 +77,7 @@ func (m *InternalQuotaManager) getUpdateRelatedQuotaInfo(
 	// get original quota
 	originalQuota = node.GetQuota()
 	// get parent's available quota
-	if node.GetEntityIntType() != api2.EntityIntPlatform {
+	if node.GetEntityIntType() != types.OwnerTypePlatform {
 		parentNode := node.GetParent()
 		parentQuota := parentNode.GetQuota()
 		parentAvailableQuota = parentQuota.DeepCopy()
@@ -90,7 +90,7 @@ func (m *InternalQuotaManager) getUpdateRelatedQuotaInfo(
 	for _, child := range node.GetChildren() {
 		childUsedQuota.Add(child.GetQuota())
 	}
-	if node.GetEntityIntType() == api2.EntityIntQueue {
+	if node.GetEntityIntType() == types.OwnerTypeQueue {
 		jobUsedQuota, ok := m.computingQuotaCache.GetUsedQuota()[node.GetQuotaID()]
 		if ok {
 			childUsedQuota.Add(jobUsedQuota)
@@ -105,7 +105,7 @@ func (m *InternalQuotaManager) checkParentQuota(
 ) error {
 	// parent's available quota + original quota >= new quota
 	// if entityType is platform, skip this step. platform don't have parent
-	if entityType == api2.Platform {
+	if entityType == types.PlatformLevel {
 		return nil
 	}
 	// compare
@@ -121,7 +121,7 @@ func (m *InternalQuotaManager) checkChildrenUsedQuota(
 	entityType string,
 ) error {
 	// if entityType is queue, need to consider active job's used quota
-	if entityType == api2.Queue {
+	if entityType == types.QueueLevel {
 		capabilityQuota := newQuota.SumGuaranteedAndNonGuaranteedQuota()
 		jobRealUsedQuota := childUsedQuota.SumGuaranteedAndNonGuaranteedQuota()
 
@@ -177,7 +177,7 @@ func (m *InternalQuotaManager) updateComputingQuota(
 	toUpdateItemList := api.ComputingQuotaItemList(toUpdateItems)
 	quotaPriorityMap := toUpdateItemList.ToPriorityComputingResourceMap()
 	m.computingQuotaCache.GetQuotaRootNode().FindNodeByID(node.GetID()).SetQuota(quotaPriorityMap)
-	if node.GetEntityIntType() == api2.EntityIntQueue {
+	if node.GetEntityIntType() == types.OwnerTypeQueue {
 		m.computingQuotaCache.UpdateTotalQuotaOfQueue(node.GetQuotaID(), quotaPriorityMap)
 	}
 	return nil
@@ -276,7 +276,7 @@ func (m *InternalQuotaManager) updateQueueInfo(response *pbcenter.ListQueueCompu
 	orgUnits := make([]*internalapi.OrgUnit, 0, len(response.Items))
 	for _, item := range response.Items {
 		orgUnits = append(orgUnits, &internalapi.OrgUnit{
-			Type: api2.Queue,
+			Type: types.QueueLevel,
 			ID:   types.MustParseUUID(item.QueueId),
 		})
 	}

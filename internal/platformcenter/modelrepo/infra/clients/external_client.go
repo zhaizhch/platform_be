@@ -87,7 +87,7 @@ func (c *realExternalClient) CheckProjectActive(ctx context.Context, projectUUID
 	_ = ctx
 	// 构造项目组织单元
 	orgUnit := apipm.OrgUnit{
-		Type: api.Project,
+		Type: types.ProjectLevel,
 		ID:   projectUUID,
 	}
 	// 调用 IsOrgUnitActive 检查项目状态
@@ -99,7 +99,7 @@ func (c *realExternalClient) CheckOrganizationActive(ctx context.Context, organi
 	_ = ctx
 	// 构造组织单元
 	orgUnit := apipm.OrgUnit{
-		Type: api.Organization,
+		Type: types.OrganizationLevel,
 		ID:   organizationUUID,
 	}
 	// 调用 IsOrgUnitActive 检查组织状态
@@ -129,7 +129,7 @@ func (c *realExternalClient) BatchGetOrgUnitNames(
 			continue
 		}
 		orgUnits = append(orgUnits, &apipm.OrgUnit{
-			Type: api.Organization,
+			Type: types.OrganizationLevel,
 			ID:   uuid,
 		})
 	}
@@ -142,7 +142,7 @@ func (c *realExternalClient) BatchGetOrgUnitNames(
 			continue
 		}
 		orgUnits = append(orgUnits, &apipm.OrgUnit{
-			Type: api.Project,
+			Type: types.ProjectLevel,
 			ID:   uuid,
 		})
 	}
@@ -162,9 +162,9 @@ func (c *realExternalClient) BatchGetOrgUnitNames(
 	// 处理查询结果，将组织名称和项目名称分别存储到对应的map中
 	for id, orgUnit := range orgUnitMap {
 		switch orgUnit.Type {
-		case api.Organization:
+		case types.OrganizationLevel:
 			orgNames[id] = orgUnit.Name
-		case api.Project:
+		case types.ProjectLevel:
 			projectNames[id] = orgUnit.Name
 		}
 	}
@@ -201,7 +201,7 @@ func (c *realExternalClient) IsProjectMember(userID int64, projectID types.UUID,
 	permissions := []apiauth.VerifyPermissionItem{
 		{
 			OrgUnit: apipm.OrgUnit{
-				Type: api.Project,
+				Type: types.ProjectLevel,
 				ID:   projectID,
 			},
 			PermissionIDs: []int64{
@@ -224,7 +224,7 @@ func (c *realExternalClient) IsOrganizationMember(
 	permissions := []apiauth.VerifyPermissionItem{
 		{
 			OrgUnit: apipm.OrgUnit{
-				Type: api.Organization,
+				Type: types.OrganizationLevel,
 				ID:   organizationID,
 			},
 			PermissionIDs: []int64{
@@ -256,7 +256,7 @@ func (c *realExternalClient) GetUserOrganizationsWithPermission(
 	// 过滤出组织类型的组织单元
 	var result []types.UUID
 	for _, orgUnit := range orgUnits {
-		if orgUnit.Type == api.Organization {
+		if orgUnit.Type == types.OrganizationLevel {
 			result = append(result, orgUnit.ID)
 		}
 	}
@@ -283,7 +283,7 @@ func (c *realExternalClient) GetUserProjectsWithPermission(
 	// 过滤出项目类型的组织单元
 	var result []types.UUID
 	for _, orgUnit := range orgUnits {
-		if orgUnit.Type == api.Project {
+		if orgUnit.Type == types.ProjectLevel {
 			result = append(result, orgUnit.ID)
 		}
 	}
@@ -382,11 +382,11 @@ func (c *realExternalClient) CheckProjectPermissions(
 
 	for _, orgUnit := range allowedOrgUnits {
 		// 如果传了orgID，检查组织权限
-		if orgID != nil && orgUnit.Type == api.Organization && orgUnit.ID == *orgID {
+		if orgID != nil && orgUnit.Type == types.OrganizationLevel && orgUnit.ID == *orgID {
 			hasOrgPermission = true
 		}
 		// 检查项目权限
-		if orgUnit.Type == api.Project && orgUnit.ID == projectID {
+		if orgUnit.Type == types.ProjectLevel && orgUnit.ID == projectID {
 			hasProjectPermission = true
 		}
 	}
@@ -427,7 +427,7 @@ func (c *realExternalClient) CheckOrganizationPermissions(
 	// 验证当前组织是否在允许的列表中
 	hasPermission := false
 	for _, orgUnit := range allowedOrgUnits {
-		if orgUnit.Type == api.Organization && orgUnit.ID == orgID {
+		if orgUnit.Type == types.OrganizationLevel && orgUnit.ID == orgID {
 			hasPermission = true
 			break
 		}

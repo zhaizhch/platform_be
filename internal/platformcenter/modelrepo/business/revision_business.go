@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	interapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
@@ -1124,7 +1123,7 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 	}
 
 	// 设置ClusterID - 分享模型需要设置集群ID
-	platformEntityID, err := types.ParseUUID(interapi.PlatformEntityID)
+	platformEntityID, err := types.ParseUUID(types.PlatformEntityID)
 	if err != nil {
 		tx.Rollback()
 		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid platform entity ID format: %v", err)

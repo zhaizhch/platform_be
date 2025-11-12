@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"strings"
 
-	apicommon "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
@@ -105,7 +104,7 @@ func handleProjectCase(logger *zap.SugaredLogger, projectID, organizationID stri
 	organizationName string,
 	err error,
 ) {
-	projectInfo, err := getOrgUnitByID(logger, apicommon.Project, projectID, true)
+	projectInfo, err := getOrgUnitByID(logger, types.ProjectLevel, projectID, true)
 	if err != nil {
 		return "", "", err
 	}
@@ -125,7 +124,7 @@ func handleProjectCase(logger *zap.SugaredLogger, projectID, organizationID stri
 }
 
 func handleOrganizationCase(logger *zap.SugaredLogger, organizationID string) (string, error) {
-	orgInfo, err := getOrgUnitByID(logger, apicommon.Organization, organizationID, false)
+	orgInfo, err := getOrgUnitByID(logger, types.OrganizationLevel, organizationID, false)
 	if err != nil {
 		return "", err
 	}
@@ -135,7 +134,7 @@ func handleOrganizationCase(logger *zap.SugaredLogger, organizationID string) (s
 
 func getOrgUnitByID(
 	logger *zap.SugaredLogger,
-	orgUnitType apicommon.EntityType,
+	orgUnitType string,
 	orgUnitID string,
 	returnParent bool,
 ) (*internalapi.OrgUnitInTree, error) {

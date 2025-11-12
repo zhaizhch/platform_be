@@ -54,10 +54,10 @@ func (s *authDBModel) UpdateUserGlobalRole(
 ) error {
 	return db.Transaction(func(tx *gorm.DB) error {
 		// create user-peer relation if not exist
-		PlatformPeerID := types.MustParseUUID(apicommon.PlatformEntityID)
+		PlatformPeerID := types.MustParseUUID(types.PlatformEntityID)
 		up := &pmapi.UserPeerRelation{
 			UserID:   userID,
-			PeerType: apicommon.Platform,
+			PeerType: types.PlatformLevel,
 			PeerID:   PlatformPeerID,
 			Status:   apicommon.ACTIVE,
 		}

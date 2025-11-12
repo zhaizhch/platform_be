@@ -80,11 +80,11 @@ func (m *InternalQuotaManager) CreateQuota( //nolint // complexity
 	projectID := types.MustParseUUIDContainEmptyStr(request.EntityQuota.ProjectId)
 	queueID := types.MustParseUUIDContainEmptyStr(request.EntityQuota.QueueId)
 	switch request.EntityQuota.EntityType {
-	case commonapi.Organization:
+	case types.OrganizationLevel:
 		organizationID = types.MustParseUUID(request.EntityQuota.EntityId)
-	case commonapi.Project:
+	case types.ProjectLevel:
 		projectID = types.MustParseUUID(request.EntityQuota.EntityId)
-	case commonapi.Queue:
+	case types.QueueLevel:
 		queueID = types.MustParseUUID(request.EntityQuota.EntityId)
 	}
 	quotaID := m.getQuotaID(request)
@@ -105,7 +105,7 @@ func (m *InternalQuotaManager) CreateQuota( //nolint // complexity
 	}()
 	// 注：只为叶子节点设置硬quota
 	// 创建存储目录
-	if request.EntityQuota.EntityType != commonapi.Queue {
+	if request.EntityQuota.EntityType != types.QueueLevel {
 		if err = m.createDirectory(ctx, organizationID.String(), projectID.String(), false); err != nil {
 			logger.Errorf("create storage directory error: %v", err)
 			return quotaIDStr,
@@ -122,7 +122,7 @@ func (m *InternalQuotaManager) CreateQuota( //nolint // complexity
 	_, parentEntityID := buildParentEntityQueryParam(request)
 	parentQueueName := parentEntityID.String()
 	// platform's queue's parent queue is "root"
-	if request.EntityQuota.EntityType == commonapi.Platform {
+	if request.EntityQuota.EntityType == types.PlatformLevel {
 		parentQueueName = "root"
 	}
 	deserved, capability := m.buildResourceSpec(request.EntityQuota)
@@ -155,7 +155,7 @@ func (m *InternalQuotaManager) CreateQuota( //nolint // complexity
 			return fmt.Errorf("create quota owner binding error")
 		}
 		// 注：队列不设置存储配额
-		if request.EntityQuota.EntityType != commonapi.Queue {
+		if request.EntityQuota.EntityType != types.QueueLevel {
 			if err = m.accessor.SaveStorageQuotas(tx, storageQuotas); err != nil {
 				logger.Errorf("create storage quotas error: %v", err)
 				return fmt.Errorf("create storage quotas error")
@@ -179,9 +179,9 @@ func (m *InternalQuotaManager) updateCache(request *pbcenter.CreateQuotaRequest,
 ) {
 	// 创建相应的quotaNode
 	computingQuotaNode := node.BuildComputingQuotaNode(types.MustParseUUID(request.EntityQuota.EntityId), quotaID,
-		commonapi.EntityStringToIntMap[request.EntityQuota.EntityType], quotaItems)
+		types.StringToOwnerTypeMap[request.EntityQuota.EntityType], quotaItems)
 	// 如果是平台节点，设置为根节点，否则找到父节点并添加子节点
-	if request.EntityQuota.EntityType == commonapi.Platform {
+	if request.EntityQuota.EntityType == types.PlatformLevel {
 		m.computingQuotaCache.SetQuotaRootNode(computingQuotaNode)
 	} else {
 		_, parentEntityID := buildParentEntityQueryParam(request)
@@ -191,7 +191,7 @@ func (m *InternalQuotaManager) updateCache(request *pbcenter.CreateQuotaRequest,
 		parentNode.AddChild(computingQuotaNode)
 	}
 	// 如果是队列，更新队列的总配额
-	if request.EntityQuota.EntityType == commonapi.Queue {
+	if request.EntityQuota.EntityType == types.QueueLevel {
 		// save quota info to cache
 		m.computingQuotaCache.UpdateTotalQuotaOfQueue(quotaID,
 			api.PbEntityQuotaToPriorityComputingQuotaMap(request.EntityQuota))
@@ -216,16 +216,16 @@ func (m *InternalQuotaManager) updateCache(request *pbcenter.CreateQuotaRequest,
 		storageQuota = request.EntityQuota.QuotaInfo.StorageQuota
 	}
 	storageNode := node.BuildStorageNode(request.EntityQuota.EntityId,
-		commonapi.EntityStringToIntMap[request.EntityQuota.EntityType],
+		types.StringToOwnerTypeMap[request.EntityQuota.EntityType],
 		&node.StorageQuota{
 			AssetStorageQuotaGiB:       storageQuota.AssetQuota.TotalQuota,
 			DevelopmentStorageQuotaGiB: storageQuota.DevelopmentQuota.TotalQuota,
 		})
 	publicID := node.GetPublicStorageID(request.EntityQuota.EntityId)
-	publicEntityType := commonapi.EntityStringToIntMap[request.EntityQuota.EntityType] + 1
+	publicEntityType := types.StringToOwnerTypeMap[request.EntityQuota.EntityType] + 1
 	// 项目共享和用户的存储属于同一级
-	if publicEntityType == commonapi.EntityIntQueue {
-		publicEntityType = commonapi.EntityIntUser
+	if publicEntityType == types.OwnerTypeQueue {
+		publicEntityType = types.OwnerTypeUser
 	}
 	storagePublicNode := node.BuildStorageNode(publicID,
 		publicEntityType,
@@ -236,7 +236,7 @@ func (m *InternalQuotaManager) updateCache(request *pbcenter.CreateQuotaRequest,
 	// 将公共存储容量节点作为子节点添加到实体存储容量节点下
 	storageNode.AddChild(storagePublicNode)
 	// 如果是平台节点，设置为根节点，否则找到父节点并添加子节点
-	if request.EntityQuota.EntityType == commonapi.Platform {
+	if request.EntityQuota.EntityType == types.PlatformLevel {
 		m.storageQuotaCache.SetCapabilityRootNode(storageNode)
 	} else {
 		_, parentID := buildParentEntityQueryParam(request)
@@ -332,7 +332,7 @@ func (m *InternalQuotaManager) buildStorageQuotas(
 			assetShareStorageQuota = request.EntityQuota.QuotaInfo.StorageQuota.AssetQuota.ShareQuota
 		}
 	}
-	if request.EntityQuota.EntityType != commonapi.Queue {
+	if request.EntityQuota.EntityType != types.QueueLevel {
 		storageQuotas = []*api.QuotaStorageItem{
 			{
 				OwnerID:          request.EntityQuota.EntityId,
@@ -378,7 +378,7 @@ func (m *InternalQuotaManager) buildStorageQuotas(
 // checkQuota checks if the parent entity's quota is enough for the request.
 func (m *InternalQuotaManager) checkQuota(ctx context.Context, request *pbcenter.CreateQuotaRequest) error {
 	// get the parent entity's quota(available quota)
-	if request.EntityQuota.EntityType == commonapi.Platform {
+	if request.EntityQuota.EntityType == types.PlatformLevel {
 		return nil
 	}
 	parentEntityType, parentEntityID := buildParentEntityQueryParam(request)
@@ -447,16 +447,16 @@ func hasSufficientResources(parentAvailable *pbcenter.QuotaResponse, childReques
 // buildParentEntityQueryParam builds the parent entity type and ID based on the request's entity type.
 func buildParentEntityQueryParam(
 	request *pbcenter.CreateQuotaRequest,
-) (parentEntityType commonapi.EntityType, parentEntityID types.UUID) {
+) (parentEntityType string, parentEntityID types.UUID) {
 	switch request.EntityQuota.EntityType {
-	case commonapi.Organization:
-		parentEntityType = commonapi.Platform
+	case types.OrganizationLevel:
+		parentEntityType = types.PlatformLevel
 		parentEntityID = commonapi.GetPlatformID()
-	case commonapi.Project:
-		parentEntityType = commonapi.Organization
+	case types.ProjectLevel:
+		parentEntityType = types.OrganizationLevel
 		parentEntityID = types.MustParseUUID(request.EntityQuota.OrganizationId)
-	case commonapi.Queue:
-		parentEntityType = commonapi.Project
+	case types.QueueLevel:
+		parentEntityType = types.ProjectLevel
 		parentEntityID = types.MustParseUUID(request.EntityQuota.ProjectId)
 	}
 	return parentEntityType, parentEntityID
