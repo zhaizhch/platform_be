@@ -3,7 +3,6 @@ package dbmodel
 import (
 	"fmt"
 
-	apicommon "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
 
@@ -32,7 +31,7 @@ func (dbm *pmcDBModel) DeleteQueue(id types.UUID) error {
 		// delete users' roles in relation with deleted queue
 		if err := tx.
 			Where("user_peer_relation_id IN (SELECT id FROM user_peer_relations WHERE peer_type=? and peer_id=?)",
-				apicommon.Queue, id).
+				types.QueueLevel, id).
 			Delete(&api.UserRelationRoles{}).
 			Error; err != nil {
 			return fmt.Errorf("failed to delete users' roles in queue %v: %w", id, err)
@@ -40,7 +39,7 @@ func (dbm *pmcDBModel) DeleteQueue(id types.UUID) error {
 
 		if err := tx.Delete(&api.UserPeerRelation{},
 			"peer_type=? and peer_id=?",
-			apicommon.Queue, id).Error; err != nil {
+			types.QueueLevel, id).Error; err != nil {
 			return fmt.Errorf("failed to delete user's relation with queue %v: %w", id, err)
 		}
 
@@ -68,14 +67,14 @@ func (dbm *pmcDBModel) DeleteQueues(projectID types.UUID) error {
 		// delete users' roles in relation with deleted queues
 		if err := tx.
 			Where("user_peer_relation_id IN (SELECT id FROM user_peer_relations WHERE peer_type = ? AND peer_id IN ?)",
-				apicommon.Queue, ids).
+				types.QueueLevel, ids).
 			Delete(&api.UserRelationRoles{}).Error; err != nil {
 			return fmt.Errorf("failed to delete users' roles in queues %v: %w", ids, err)
 		}
 
 		if err := tx.Delete(&api.UserPeerRelation{},
 			"peer_type=? and peer_id IN ?",
-			apicommon.Queue, ids).Error; err != nil {
+			types.QueueLevel, ids).Error; err != nil {
 			return fmt.Errorf("failed to delete user's relation with queues %v: %w", ids, err)
 		}
 

@@ -6,7 +6,6 @@ import (
 	"os"
 	"strconv"
 
-	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/hierarchy"
 	"gitlab.bjuci.io/platform-be/internal/common/retryhandler"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
@@ -48,18 +47,18 @@ func (m *InternalQuotaManager) DeleteQuota(ctx context.Context, request *pb.Dele
 func (m *InternalQuotaManager) deleteComputingQuota(request *pb.DeleteQuotaRequest, //nolint // complexity
 	logger *zap.SugaredLogger,
 ) error {
-	if !request.DeleteComputingQuota || request.EntityType == commonapi.User {
+	if !request.DeleteComputingQuota || request.EntityType == types.UserLevel {
 		return nil
 	}
 	// 0 数据准备
 	// 0.0 获取quotaID
 	var projectID, organizationID, queueID string
 	switch request.EntityType {
-	case commonapi.Organization:
+	case types.OrganizationLevel:
 		organizationID = request.GetEntityId()
-	case commonapi.Project:
+	case types.ProjectLevel:
 		projectID = request.GetEntityId()
-	case commonapi.Queue:
+	case types.QueueLevel:
 		queueID = request.GetEntityId()
 	}
 	bindings, err := m.accessor.ListQuotaOwnerBindings(m.db, &dbmodel.QuotaQueryParams{
@@ -150,19 +149,19 @@ func (m *InternalQuotaManager) deleteComputingQuota(request *pb.DeleteQuotaReque
 
 func (m *InternalQuotaManager) deleteStorageQuota(request *pb.DeleteQuotaRequest, logger *zap.SugaredLogger) error {
 	// 队列没有存储配额
-	if !request.DeleteStorageQuota || request.EntityType == commonapi.Queue {
+	if !request.DeleteStorageQuota || request.EntityType == types.QueueLevel {
 		return nil
 	}
 	var entityID, projectID, organizationID string
-	if request.EntityType == commonapi.User {
+	if request.EntityType == types.UserLevel {
 		projectID = request.GetUserInfo().GetProjectId()
 		organizationID = request.GetUserInfo().GetOrganizationId()
 	} else {
 		entityID = request.GetEntityId()
 		switch request.EntityType {
-		case commonapi.Organization:
+		case types.OrganizationLevel:
 			organizationID = request.GetEntityId()
-		case commonapi.Project:
+		case types.ProjectLevel:
 			organizationID = request.OrganizationId
 			projectID = request.GetEntityId()
 		}
@@ -173,7 +172,7 @@ func (m *InternalQuotaManager) deleteStorageQuota(request *pb.DeleteQuotaRequest
 		BaseQueryParams: dbmodel.BaseQueryParams{
 			OrganizationID: types.MustParseUUIDContainEmptyStr(organizationID),
 			ProjectID:      types.MustParseUUIDContainEmptyStr(projectID),
-			EntityType:     commonapi.User,
+			EntityType:     types.UserLevel,
 		},
 	})
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
@@ -185,14 +184,14 @@ func (m *InternalQuotaManager) deleteStorageQuota(request *pb.DeleteQuotaRequest
 		if item.StorageQuotaType == api.StorageQuotaTypeDevelopment {
 			continue
 		}
-		err = m.deleteStorageQuotaByNodeID(commonapi.User, "", item.OrganizationID.String(),
+		err = m.deleteStorageQuotaByNodeID(types.UserLevel, "", item.OrganizationID.String(),
 			item.ProjectID.String(), item.UserID, logger)
 		if err != nil {
 			return err
 		}
 	}
 	// 如果entityType 不是User，则还需要删除对应实体的存储配额
-	if request.EntityType != commonapi.User {
+	if request.EntityType != types.UserLevel {
 		err := m.deleteStorageQuotaByNodeID(request.EntityType, entityID, organizationID, projectID, 0, logger)
 		if err != nil {
 			logger.Errorf("DeleteStorageQuotas failed, err: %v", err)
@@ -213,7 +212,7 @@ func (m *InternalQuotaManager) deleteStorageQuotaByNodeID(entityType,
 ) error {
 	var nodeID string
 	// 0. prepare data
-	if entityType == commonapi.User {
+	if entityType == types.UserLevel {
 		nodeID = node.GetUserStorageID(types.MustParseUUID(projectID), userID)
 		entityID = strconv.FormatInt(userID, 10)
 	} else {

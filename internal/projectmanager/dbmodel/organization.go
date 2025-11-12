@@ -20,7 +20,7 @@ func (dbm *pmcDBModel) CreateOrganization(organization *api.Organization) error 
 		// add owner user and organization's relation
 		userOrgRelation := &api.UserPeerRelation{
 			UserID:   organization.Owner,
-			PeerType: apicommon.Organization,
+			PeerType: types.OrganizationLevel,
 			PeerID:   organization.ID,
 			Status:   apicommon.ACTIVE,
 		}
@@ -53,12 +53,12 @@ func (dbm *pmcDBModel) UpdateOrganization(id types.UUID, columnValues map[OrgUni
 	return dbm.db.Transaction(func(tx *gorm.DB) error {
 		if newOwner, exist := updatedValues[string(Owner)]; exist {
 			newOwnerID, _ := newOwner.(int64)
-			oldOwnerID, err := dbm.lockAndGetOrgUnitOwner(tx, apicommon.Organization, id)
+			oldOwnerID, err := dbm.lockAndGetOrgUnitOwner(tx, types.OrganizationLevel, id)
 			if err != nil {
 				return err
 			}
 			if newOwnerID != oldOwnerID {
-				if err := dbm.updateOwnerRoles(tx, apicommon.Organization, id, newOwnerID); err != nil {
+				if err := dbm.updateOwnerRoles(tx, types.OrganizationLevel, id, newOwnerID); err != nil {
 					return err
 				}
 			}
@@ -72,7 +72,7 @@ func (dbm *pmcDBModel) DeleteOrganization(id types.UUID) error {
 		// delete users' roles in relation with deleted organization
 		if err := tx.
 			Where("user_peer_relation_id IN (SELECT id FROM user_peer_relations WHERE peer_type = ? AND peer_id = ?)",
-				apicommon.Organization, id).
+				types.OrganizationLevel, id).
 			Delete(&api.UserRelationRoles{}).
 			Error; err != nil {
 			return fmt.Errorf("failed to delete users' roles in organization %v: %w", id, err)
@@ -80,7 +80,7 @@ func (dbm *pmcDBModel) DeleteOrganization(id types.UUID) error {
 
 		if err := tx.Delete(&api.UserPeerRelation{},
 			"peer_type=? and peer_id=?",
-			apicommon.Organization, id).Error; err != nil {
+			types.OrganizationLevel, id).Error; err != nil {
 			return fmt.Errorf("failed to delete user's relation with organization %v: %w", id, err)
 		}
 

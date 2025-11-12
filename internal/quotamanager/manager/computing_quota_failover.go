@@ -101,7 +101,7 @@ func (m *InternalQuotaManager) restoreTotalQuotas(ctx context.Context) error {
 	logger := trace.GetLogger(ctx)
 	quotaItems, err := m.accessor.ListQuotaDetailByOwner(m.db, &dbmodel.QuotaQueryParams{
 		BaseQueryParams: dbmodel.BaseQueryParams{
-			EntityType: commonapi.Queue,
+			EntityType: types.QueueLevel,
 		},
 	})
 	if err != nil {
@@ -132,25 +132,25 @@ func (m *InternalQuotaManager) restoreQuotaNode(ctx context.Context) error {
 	}
 	quotaItemEntityMap := api.GroupQuotaItemByEntityType(quotaItems)
 	// 按照 平台、组织、项目、队列 的顺序构建树
-	for _, entityType := range []commonapi.EntityType{commonapi.Platform, commonapi.Organization, commonapi.Project, commonapi.Queue} {
+	for _, entityType := range []string{types.PlatformLevel, types.OrganizationLevel, types.ProjectLevel, types.QueueLevel} {
 		for quotaID, items := range quotaItemEntityMap[entityType] {
 			computingQuotaItems := make([]*api.QuotaComputingItem, 0, len(items))
 			for _, item := range items {
 				computingQuotaItems = append(computingQuotaItems, &item.QuotaComputingItem)
 			}
 			currentNode := node.BuildComputingQuotaNode(items[0].OwnerID, quotaID,
-				commonapi.EntityStringToIntMap[items[0].OwnerType],
+				types.StringToOwnerTypeMap[items[0].OwnerType],
 				computingQuotaItems)
-			if entityType == commonapi.Platform {
+			if entityType == types.PlatformLevel {
 				m.computingQuotaCache.SetQuotaRootNode(currentNode)
 			} else {
 				var parentNodeID types.UUID
 				switch entityType {
-				case commonapi.Organization:
+				case types.OrganizationLevel:
 					parentNodeID = commonapi.GetPlatformID()
-				case commonapi.Project:
+				case types.ProjectLevel:
 					parentNodeID = items[0].OrganizationID
-				case commonapi.Queue:
+				case types.QueueLevel:
 					parentNodeID = items[0].ProjectID
 				}
 				parentNode := m.computingQuotaCache.GetQuotaRootNode().FindNodeByID(parentNodeID)

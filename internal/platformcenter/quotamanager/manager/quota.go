@@ -84,7 +84,7 @@ func (qm *QuotaManager) GetQuota(
 		}
 	}
 	// 获取存储配额
-	if request.EntityType == commonapi.Queue {
+	if request.EntityType == types.QueueLevel {
 		// 队列不支持存储配额查询
 		return quotaDetail, nil
 	}
@@ -103,7 +103,7 @@ func (qm *QuotaManager) GetQuota(
 
 // getComputingQuotaDetail 获取计算配额详情
 func (qm *QuotaManager) getComputingQuotaDetail(
-	entityType commonapi.EntityType,
+	entityType string,
 	entityID types.UUID,
 ) (quotaInfo api.ComputingQuota, err error) {
 	// 查询总配额
@@ -122,7 +122,7 @@ func (qm *QuotaManager) getComputingQuotaDetail(
 	}
 	// 查询已用配额
 	var usedQuota api.ComputingQuotaItemList
-	if entityType != commonapi.Queue {
+	if entityType != types.QueueLevel {
 		usedQuota, err = qm.accessor.SumQuotaDetail(qm.db, &dbmodel.QuotaQueryParams{
 			BaseQueryParams: buildAllocationQueryParam(entityType, entityID),
 		})
@@ -142,7 +142,7 @@ func (qm *QuotaManager) getComputingQuotaDetail(
 
 // getStorageQuotaDetail 获取存储配额详情
 func (qm *QuotaManager) getStorageQuotaDetail(
-	entityType commonapi.EntityType,
+	entityType string,
 	entityID types.UUID,
 ) (storageQuota api.StorageQuota, err error) {
 	// 查询存储分配配额
@@ -158,8 +158,8 @@ func (qm *QuotaManager) getStorageQuotaDetail(
 	bucketStorageQuota(storageQuotas, &storageQuota)
 	// 查询已用存储配额
 	queryParam := buildAllocationQueryParam(entityType, entityID)
-	if queryParam.EntityType == commonapi.Queue {
-		queryParam.EntityType = commonapi.User // 队列不支持存储配额查询，转换为用户
+	if queryParam.EntityType == types.QueueLevel {
+		queryParam.EntityType = types.UserLevel // 队列不支持存储配额查询，转换为用户
 	}
 	usedStorageQuotas, err := qm.accessor.ListStorageQuotas(qm.db, &dbmodel.StorageQuotaQueryParam{
 		BaseQueryParams: queryParam,
@@ -215,20 +215,20 @@ func getAvailableStorageQuota(
 	}
 }
 
-func buildAllocationQueryParam(ownerType commonapi.EntityType, ownerID types.UUID) dbmodel.BaseQueryParams {
+func buildAllocationQueryParam(ownerType string, ownerID types.UUID) dbmodel.BaseQueryParams {
 	switch ownerType {
-	case commonapi.Platform:
+	case types.PlatformLevel:
 		return dbmodel.BaseQueryParams{
-			EntityType: commonapi.Organization,
+			EntityType: types.OrganizationLevel,
 		}
-	case commonapi.Organization:
+	case types.OrganizationLevel:
 		return dbmodel.BaseQueryParams{
-			EntityType:     commonapi.Project,
+			EntityType:     types.ProjectLevel,
 			OrganizationID: ownerID,
 		}
-	case commonapi.Project:
+	case types.ProjectLevel:
 		return dbmodel.BaseQueryParams{
-			EntityType: commonapi.Queue,
+			EntityType: types.QueueLevel,
 			ProjectID:  ownerID,
 		}
 	default:

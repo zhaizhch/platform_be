@@ -7,7 +7,6 @@ import (
 	"sync"
 	"time"
 
-	apicommon "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/retryhandler"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
@@ -66,7 +65,7 @@ var deleteAssetsAPIs = []deleteOperation{
 }
 
 type scopedDelWithRetry struct {
-	orgUnitType apicommon.EntityType
+	orgUnitType string
 	orgUnitID   types.UUID
 	userID      int64
 	keepStorage bool
@@ -104,7 +103,7 @@ func (s *SafeDeletingHandler) setFakeClients() {
 
 // AddOrgUnitDelItem add one item to do async deleting
 func (s *SafeDeletingHandler) AddOrgUnitDelItem(
-	orgUnitType apicommon.EntityType,
+	orgUnitType string,
 	orgUnitID types.UUID,
 	keepStorage bool,
 ) {
@@ -121,7 +120,7 @@ func (s *SafeDeletingHandler) AddOrgUnitDelItem(
 
 // addDelItemWithoutLock only used during recovery stage, add one item to do async deleting once the handler is up
 func (s *SafeDeletingHandler) addDelItemWithoutLock(
-	orgUnitType apicommon.EntityType,
+	orgUnitType string,
 	orgUnitID types.UUID,
 	keepStorage bool,
 	userID int64,
@@ -151,7 +150,7 @@ func (s *SafeDeletingHandler) RemoveOrgUnitDelItem(orgUnitIDs []types.UUID) {
 
 // AddOrgMemberDelItem add one item to do async deleting
 func (s *SafeDeletingHandler) AddOrgMemberDelItem(
-	orgUnitType apicommon.EntityType,
+	orgUnitType string,
 	orgUnitID types.UUID,
 	userID int64,
 	keepStorage bool,
@@ -196,7 +195,7 @@ func (s *SafeDeletingHandler) deleteSingleOrgUnit(orgUnitID types.UUID) {
 	logger.Debugf("start to delete orgunit %s %v", orgUnit.Type, orgUnit.ID)
 
 	if s.fakeClients {
-		if orgUnitDeleting.orgUnitType == apicommon.Queue {
+		if orgUnitDeleting.orgUnitType == types.QueueLevel {
 			orgUnitDeleting.deletedFlags = JobsDeleted | QuotaDeleted
 		} else {
 			orgUnitDeleting.deletedFlags = allAssetsDeletedFlag | JobsDeleted | QuotaDeleted
@@ -242,7 +241,7 @@ func (s *SafeDeletingHandler) deleteSingleOrgUnit(orgUnitID types.UUID) {
 			}
 		}
 
-		if orgUnit.Type != apicommon.Queue {
+		if orgUnit.Type != types.QueueLevel {
 			allAssetDelSucceed := s.deleteScopedAssets(deleteReq, orgUnitDeleting, logger)
 			if !allAssetDelSucceed {
 				allSucceed = false
@@ -323,7 +322,7 @@ func (s *SafeDeletingHandler) deleteSingleMember(id string) {
 	logger.Debugf("start to delete user %d from orgunit %s %v", userID, orgUnit.Type, orgUnit.ID)
 
 	if s.fakeClients {
-		if memberDeletingItem.orgUnitType == apicommon.Queue {
+		if memberDeletingItem.orgUnitType == types.QueueLevel {
 			memberDeletingItem.deletedFlags = JobsDeleted
 		} else {
 			memberDeletingItem.deletedFlags = allAssetsDeletedFlag | JobsDeleted | QuotaDeleted
@@ -359,7 +358,7 @@ func (s *SafeDeletingHandler) deleteSingleMember(id string) {
 			}
 		}
 
-		if memberDeletingItem.orgUnitType == apicommon.Queue {
+		if memberDeletingItem.orgUnitType == types.QueueLevel {
 			if !allSucceed {
 				return fmt.Errorf("failed to delete some or all jobs and assets of user %d in %s %v",
 					userID, orgUnit.Type, orgUnit.ID)
@@ -430,7 +429,7 @@ func (s *SafeDeletingHandler) processDeletingOrgUnits() ([]types.UUID, []types.U
 		}
 
 		allDeleted := false
-		if orgUnit.orgUnitType == apicommon.Queue && orgUnit.deletedFlags == (JobsDeleted|QuotaDeleted) {
+		if orgUnit.orgUnitType == types.QueueLevel && orgUnit.deletedFlags == (JobsDeleted|QuotaDeleted) {
 			allDeleted = true
 		} else {
 			allDeleted = orgUnit.deletedFlags == (allAssetsDeletedFlag | JobsDeleted | QuotaDeleted)
@@ -463,7 +462,7 @@ func (s *SafeDeletingHandler) processDeletingMembers() ([]string, []string) {
 			memberItemIDsToDelete = append(memberItemIDsToDelete, id)
 		}
 		allDeleted := false
-		if memberDeletingItem.orgUnitType == apicommon.Queue &&
+		if memberDeletingItem.orgUnitType == types.QueueLevel &&
 			memberDeletingItem.deletedFlags == JobsDeleted {
 			allDeleted = true
 		} else {
@@ -518,7 +517,7 @@ func (m *PMCManager) buildHeaderWithServiceToken(traceInfo *trace.TraceInfo) *co
 // GetActiveJobInOrgUnit query job manager to get the active jobs' count in the org-unit
 func (m *PMCManager) GetActiveJobInOrgUnit(
 	ctx context.Context,
-	orgUnitType apicommon.EntityType,
+	orgUnitType string,
 	orgUnitID types.UUID,
 ) (int64, error) {
 	var orgID *string
@@ -527,11 +526,11 @@ func (m *PMCManager) GetActiveJobInOrgUnit(
 
 	valueStr := orgUnitID.String()
 	switch orgUnitType {
-	case apicommon.Organization:
+	case types.OrganizationLevel:
 		orgID = &valueStr
-	case apicommon.Project:
+	case types.ProjectLevel:
 		projID = &valueStr
-	case apicommon.Queue:
+	case types.QueueLevel:
 		queueID = &valueStr
 	}
 	traceInfo, _ := trace.GetTraceInfo(ctx)
@@ -660,9 +659,9 @@ func (m *PMCManager) DelScopedQuotaOrgUnit(
 			DeleteComputingQuota: true,
 			DeleteStorageQuota:   keepStorage == false,
 		}
-		if deleteQuotaReq.EntityType == apicommon.Project {
+		if deleteQuotaReq.EntityType == types.ProjectLevel {
 			ancestorOrgUnits, err := internalapi.GetAncestorOrgUnits(m.pmDBModel.GetDB(), &internalapi.OrgUnit{
-				Type: apicommon.Project,
+				Type: types.ProjectLevel,
 				ID:   types.MustParseUUID(deleteReq.ScopeId),
 			})
 			if err != nil {
@@ -685,22 +684,22 @@ func (m *PMCManager) DelScopedQuotaOrgUnit(
 
 // DelOrgUnitsFromDB delete the org-unit related data from DB
 func (m *PMCManager) DelOrgUnitsFromDB(
-	orgUnitType apicommon.EntityType,
+	orgUnitType string,
 	orgUnitID types.UUID,
 ) error {
 	var err error
 
 	switch orgUnitType {
-	case apicommon.Organization:
+	case types.OrganizationLevel:
 		err = m.pmcDBModel.DeleteOrganization(orgUnitID)
-	case apicommon.Project:
+	case types.ProjectLevel:
 		err = m.pmcDBModel.DeleteQueues(orgUnitID)
 		if err != nil {
 			zap.S().Error("failed to delete queues in project %v: %s", orgUnitID, err)
 			return err
 		}
 		err = m.pmcDBModel.DeleteProject(orgUnitID)
-	case apicommon.Queue:
+	case types.QueueLevel:
 		err = m.pmcDBModel.DeleteQueue(orgUnitID)
 	}
 
@@ -714,7 +713,7 @@ func (m *PMCManager) DelOrgUnitsFromDB(
 
 // DelOrgUnitMemberFromDB delete the org-unit's member related data from DB
 func (m *PMCManager) DelOrgUnitMemberFromDB(
-	orgUnitType apicommon.EntityType,
+	orgUnitType string,
 	orgUnitID types.UUID,
 	userID int64,
 ) error {
@@ -786,9 +785,9 @@ func buildEntityUserInfoFromReq(
 			ProjectId: deleteReq.ScopeId,
 		},
 	}
-	if convertedScopeType.String() == apicommon.Project {
+	if convertedScopeType.String() == types.ProjectLevel {
 		entityOrUserInfo.UserInfo.ProjectId = deleteReq.ScopeId
-	} else if convertedScopeType.String() == apicommon.Organization {
+	} else if convertedScopeType.String() == types.OrganizationLevel {
 		entityOrUserInfo.UserInfo.OrganizationId = deleteReq.ScopeId
 	}
 	return entityOrUserInfo

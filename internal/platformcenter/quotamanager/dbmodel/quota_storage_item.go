@@ -1,9 +1,9 @@
 package dbmodel
 
 import (
-	api2 "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
+	api2 "gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
 
 	"gorm.io/gorm"
@@ -56,7 +56,7 @@ func (q *quotaAccessor) DeleteStorageQuotas(db *gorm.DB, param *StorageQuotaQuer
 // ListStorageQuotas defines a method to list storage quotas based on various parameters
 func (q *quotaAccessor) ListStorageQuotas(db *gorm.DB, param *StorageQuotaQueryParam) ([]*api.QuotaStorageItem, error) {
 	var items []*api.QuotaStorageItem
-	if param.EntityType == api2.Queue {
+	if param.EntityType == api2.QueueLevel {
 		return nil, errors.NewRPCError(codes.InvalidArguments, "EntityType cannot be Queue for QuotaStorageItem query")
 	}
 	query := db.Model(api.QuotaStorageItem{})

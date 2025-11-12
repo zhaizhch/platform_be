@@ -54,7 +54,7 @@ func (s *PlatformPMService) GetQueueList(
 			&orgUnitListPermCheckReq{
 				userID: userID,
 				orgUnit: &internalapi.OrgUnit{
-					Type: apicommon.Queue,
+					Type: types.QueueLevel,
 					ID:   types.MustParseUUIDContainEmptyStr(request.QueueId),
 				},
 				permissionID:     apicommon.PermissionModifyQueue,
@@ -102,7 +102,7 @@ func (s *PlatformPMService) GetQueueMembers(ctx context.Context, request *pb.Get
 	inManagementMode := request.Header.GetContext().GetInManagementMode()
 
 	orgUnitID := types.MustParseUUID(request.QueueId)
-	orgUnitType := apicommon.Queue
+	orgUnitType := types.QueueLevel
 
 	// do permission check
 	onlyAllowCurrentUser, err := getMembersPermissionCheck(

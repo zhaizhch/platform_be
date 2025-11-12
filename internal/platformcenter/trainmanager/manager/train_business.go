@@ -518,15 +518,15 @@ func ConvertToPBTrainDetail(ctx context.Context,
 	queryArray := []*project.OrgUnit{
 		{
 			ID:   detailEntity.ProjectID,
-			Type: api.Project,
+			Type: types.ProjectLevel,
 		},
 		{
 			ID:   detailEntity.OrganizationID,
-			Type: api.Organization,
+			Type: types.OrganizationLevel,
 		},
 		{
 			ID:   detailEntity.RuntimeConfig.QueueID,
-			Type: api.Queue,
+			Type: types.QueueLevel,
 		},
 	}
 
@@ -652,15 +652,15 @@ func ConvertToPBTrainList(detailEntity *entity.TrainDetailEntity) (*pb.TrainList
 	queryArray := []*project.OrgUnit{
 		{
 			ID:   detailEntity.ProjectID,
-			Type: api.Project,
+			Type: types.ProjectLevel,
 		},
 		{
 			ID:   detailEntity.OrganizationID,
-			Type: api.Organization,
+			Type: types.OrganizationLevel,
 		},
 		{
 			ID:   detailEntity.RuntimeConfig.QueueID,
-			Type: api.Queue,
+			Type: types.QueueLevel,
 		},
 	}
 

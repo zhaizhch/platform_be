@@ -121,16 +121,16 @@ func (s *MemberSuite) TestMember() {
 	pmDB := NewDBModel(db)
 
 	orgUnitOrganization := &internalapi.OrgUnit{
-		Type: apicommon.Organization,
+		Type: types.OrganizationLevel,
 		ID:   s.testOrganizations[0].ID,
 	}
 	orgUnitProjects := []*internalapi.OrgUnit{
 		{
-			Type: apicommon.Project,
+			Type: types.ProjectLevel,
 			ID:   s.testProjects[0].ID,
 		},
 		{
-			Type: apicommon.Project,
+			Type: types.ProjectLevel,
 			ID:   s.testProjects[1].ID,
 		},
 	}
@@ -143,13 +143,13 @@ func (s *MemberSuite) TestMember() {
 		 |----test-org1-proj2 (user: 1,owner user: 2 ProjectUser,ProjectAnalyst)
 		    |----Test-org1-proj2-queue1 (user: 2,privileged)
 	*/
-	gotErr := pmDB.AddMember(apicommon.Organization, s.testOrganizations[0].ID, &pb.MemberRoleRequest{
+	gotErr := pmDB.AddMember(types.OrganizationLevel, s.testOrganizations[0].ID, &pb.MemberRoleRequest{
 		UserId:     1,
 		RoleIdList: []int64{apicommon.RoleIDMap[apicommon.OrganizationRoleAdmin]},
 	}, nil)
 	s.Equal(nil, gotErr)
 
-	gotErr = pmDB.AddMember(apicommon.Project, s.testProjects[0].ID,
+	gotErr = pmDB.AddMember(types.ProjectLevel, s.testProjects[0].ID,
 		&pb.MemberRoleRequest{
 			UserId:     1,
 			RoleIdList: []int64{apicommon.RoleIDMap[apicommon.ProjectRoleAdmin]},
@@ -162,7 +162,7 @@ func (s *MemberSuite) TestMember() {
 	)
 	s.Equal(nil, gotErr)
 
-	gotErr = pmDB.AddMember(apicommon.Project, s.testProjects[1].ID,
+	gotErr = pmDB.AddMember(types.ProjectLevel, s.testProjects[1].ID,
 		&pb.MemberRoleRequest{
 			UserId:     1,
 			RoleIdList: []int64{apicommon.RoleIDMap[apicommon.ProjectRoleAdmin]},
@@ -174,7 +174,7 @@ func (s *MemberSuite) TestMember() {
 		})
 	s.Equal(nil, gotErr)
 
-	gotErr = pmDB.AddMember(apicommon.Organization, s.testOrganizations[0].ID,
+	gotErr = pmDB.AddMember(types.OrganizationLevel, s.testOrganizations[0].ID,
 		&pb.MemberRoleRequest{
 			UserId:     2,
 			RoleIdList: []int64{apicommon.RoleIDMap[apicommon.OrganizationRoleUser]},
@@ -182,7 +182,7 @@ func (s *MemberSuite) TestMember() {
 		nil)
 	s.Equal(nil, gotErr)
 
-	gotErr = pmDB.AddMember(apicommon.Project, s.testProjects[0].ID,
+	gotErr = pmDB.AddMember(types.ProjectLevel, s.testProjects[0].ID,
 		&pb.MemberRoleRequest{
 			UserId:     2,
 			RoleIdList: []int64{apicommon.RoleIDMap[apicommon.ProjectRoleAdmin]},
@@ -194,7 +194,7 @@ func (s *MemberSuite) TestMember() {
 		})
 	s.Equal(nil, gotErr)
 
-	gotErr = pmDB.AddMember(apicommon.Project, s.testProjects[1].ID,
+	gotErr = pmDB.AddMember(types.ProjectLevel, s.testProjects[1].ID,
 		&pb.MemberRoleRequest{
 			UserId:     2,
 			RoleIdList: []int64{apicommon.RoleIDMap[apicommon.ProjectRoleUser], apicommon.RoleIDMap[apicommon.ProjectRoleAnalyst]},
@@ -206,7 +206,7 @@ func (s *MemberSuite) TestMember() {
 		})
 	s.Equal(nil, gotErr)
 
-	gotErr = pmDB.AddMember(apicommon.Queue, s.testQueues[0].ID,
+	gotErr = pmDB.AddMember(types.QueueLevel, s.testQueues[0].ID,
 		&pb.MemberRoleRequest{
 			UserId:     1,
 			RoleIdList: []int64{apicommon.RoleIDMap[apicommon.QueuePrivilegedUser]},
@@ -218,7 +218,7 @@ func (s *MemberSuite) TestMember() {
 		})
 	s.Equal(nil, gotErr)
 
-	gotErr = pmDB.AddMember(apicommon.Queue, s.testQueues[0].ID,
+	gotErr = pmDB.AddMember(types.QueueLevel, s.testQueues[0].ID,
 		&pb.MemberRoleRequest{
 			UserId:     2,
 			RoleIdList: []int64{apicommon.RoleIDMap[apicommon.QueueUser]},
@@ -230,7 +230,7 @@ func (s *MemberSuite) TestMember() {
 		})
 	s.Equal(nil, gotErr)
 
-	gotErr = pmDB.AddMember(apicommon.Queue, s.testQueues[1].ID,
+	gotErr = pmDB.AddMember(types.QueueLevel, s.testQueues[1].ID,
 		&pb.MemberRoleRequest{
 			UserId:     2,
 			RoleIdList: []int64{apicommon.RoleIDMap[apicommon.QueuePrivilegedUser]},
@@ -242,7 +242,7 @@ func (s *MemberSuite) TestMember() {
 		})
 	s.Equal(nil, gotErr)
 
-	gotErr = pmDB.AddMember(apicommon.Queue, s.testQueues[1].ID,
+	gotErr = pmDB.AddMember(types.QueueLevel, s.testQueues[1].ID,
 		&pb.MemberRoleRequest{
 			UserId:     3,
 			RoleIdList: []int64{apicommon.RoleIDMap[apicommon.QueuePrivilegedUser]},
@@ -254,7 +254,7 @@ func (s *MemberSuite) TestMember() {
 		})
 	s.ErrorIs(gotErr, ErrOperationConstraintFailed)
 
-	gotErr = pmDB.AddMember(apicommon.Project, s.testProjects[1].ID,
+	gotErr = pmDB.AddMember(types.ProjectLevel, s.testProjects[1].ID,
 		&pb.MemberRoleRequest{
 			UserId:     2,
 			RoleIdList: []int64{apicommon.RoleIDMap[apicommon.ProjectRoleUser], apicommon.RoleIDMap[apicommon.ProjectRoleAnalyst]},
@@ -266,7 +266,7 @@ func (s *MemberSuite) TestMember() {
 		})
 	s.Equal(nil, gotErr)
 
-	gotErr = pmDB.AddMember(apicommon.Project, s.testProjects[1].ID,
+	gotErr = pmDB.AddMember(types.ProjectLevel, s.testProjects[1].ID,
 		&pb.MemberRoleRequest{
 			UserId:     2,
 			RoleIdList: []int64{apicommon.RoleIDMap[apicommon.ProjectRoleUser]},
@@ -287,53 +287,53 @@ func (s *MemberSuite) TestMember() {
 		    |----Test-org1-proj2-queue1 (user: 2,normal)
 	*/
 
-	gotErr = pmDB.UpdateMemberRole(apicommon.Queue, s.testQueues[0].ID, 1,
+	gotErr = pmDB.UpdateMemberRole(types.QueueLevel, s.testQueues[0].ID, 1,
 		[]int64{apicommon.RoleIDMap[apicommon.QueueUser]})
 	s.Equal(nil, gotErr)
 
-	gotErr = pmDB.UpdateMemberRole(apicommon.Queue, s.testQueues[0].ID, 2,
+	gotErr = pmDB.UpdateMemberRole(types.QueueLevel, s.testQueues[0].ID, 2,
 		[]int64{apicommon.RoleIDMap[apicommon.QueuePrivilegedUser]})
 	s.Equal(nil, gotErr)
 
-	gotErr = pmDB.UpdateMemberRole(apicommon.Project, s.testProjects[0].ID, 2,
+	gotErr = pmDB.UpdateMemberRole(types.ProjectLevel, s.testProjects[0].ID, 2,
 		[]int64{apicommon.RoleIDMap[apicommon.ProjectRoleUser], apicommon.RoleIDMap[apicommon.ProjectRoleAnalyst]})
 	s.Equal(nil, gotErr)
 
-	gotErr = pmDB.UpdateMemberRole(apicommon.Project, s.testProjects[0].ID, 2,
+	gotErr = pmDB.UpdateMemberRole(types.ProjectLevel, s.testProjects[0].ID, 2,
 		[]int64{apicommon.RoleIDMap[apicommon.ProjectRoleUser]})
 	s.Equal(nil, gotErr)
 
-	gotErr = pmDB.UpdateMemberRole(apicommon.Project, s.testProjects[1].ID, 2,
+	gotErr = pmDB.UpdateMemberRole(types.ProjectLevel, s.testProjects[1].ID, 2,
 		[]int64{apicommon.RoleIDMap[apicommon.PlatformRoleAdmin]})
 	s.Equal(nil, gotErr)
 
-	gotErr = pmDB.UpdateMemberRole(apicommon.Project, s.testProjects[0].ID, 1,
+	gotErr = pmDB.UpdateMemberRole(types.ProjectLevel, s.testProjects[0].ID, 1,
 		[]int64{apicommon.RoleIDMap[apicommon.ProjectRoleUser]})
 	s.ErrorIs(gotErr, ErrOperationConstraintFailed)
 
-	gotErr = pmDB.UpdateMemberRole(apicommon.Organization, s.testOrganizations[0].ID, 1,
+	gotErr = pmDB.UpdateMemberRole(types.OrganizationLevel, s.testOrganizations[0].ID, 1,
 		[]int64{apicommon.RoleIDMap[apicommon.OrganizationRoleAdmin]})
 	s.ErrorIs(gotErr, ErrOperationConstraintFailed)
 
-	gotErr = pmDB.UpdateMemberRole(apicommon.Organization, types.NewUUID(), 1,
+	gotErr = pmDB.UpdateMemberRole(types.OrganizationLevel, types.NewUUID(), 1,
 		[]int64{apicommon.RoleIDMap[apicommon.OrganizationRoleAdmin]})
 	s.Error(gotErr)
 
-	gotErr = pmDB.UpdateMemberRole(apicommon.Organization, s.testOrganizations[0].ID, 3,
+	gotErr = pmDB.UpdateMemberRole(types.OrganizationLevel, s.testOrganizations[0].ID, 3,
 		[]int64{apicommon.RoleIDMap[apicommon.OrganizationRoleAdmin]})
 	s.Error(gotErr)
 
-	gotErr = pmDB.UpdateMemberRole(apicommon.Project, types.NewUUID(), 1,
+	gotErr = pmDB.UpdateMemberRole(types.ProjectLevel, types.NewUUID(), 1,
 		[]int64{apicommon.RoleIDMap[apicommon.ProjectRoleAdmin]})
 	s.Error(gotErr)
 
 	var roles []int64
-	gotErr = pmDB.UpdateMemberRole(apicommon.Project, s.testProjects[1].ID, 2, roles)
+	gotErr = pmDB.UpdateMemberRole(types.ProjectLevel, s.testProjects[1].ID, 2, roles)
 	s.ErrorIs(gotErr, ErrOperationConstraintFailed)
 
 	// update member to following
 	queryParam1 := &UpdMemberParam{
-		OrgUnitType: apicommon.Project,
+		OrgUnitType: types.ProjectLevel,
 		OrgUnitID:   s.testProjects[0].ID,
 		UserID:      2,
 		Status:      []string{apicommon.ACTIVE},
@@ -345,7 +345,7 @@ func (s *MemberSuite) TestMember() {
 	s.Equal(nil, gotErr)
 
 	queryParam2 := &UpdMemberParam{
-		OrgUnitType: apicommon.Project,
+		OrgUnitType: types.ProjectLevel,
 		OrgUnitID:   s.testProjects[0].ID,
 		UserID:      1,
 		Status:      []string{apicommon.ACTIVE},
@@ -359,7 +359,7 @@ func (s *MemberSuite) TestMember() {
 	s.ErrorIs(gotErr, ErrOperationConstraintFailed)
 
 	queryParam3 := &UpdMemberParam{
-		OrgUnitType: apicommon.Queue,
+		OrgUnitType: types.QueueLevel,
 		OrgUnitID:   s.testQueues[0].ID,
 		UserID:      1,
 		IsNotOwner:  false,
@@ -369,7 +369,7 @@ func (s *MemberSuite) TestMember() {
 	s.Equal(nil, gotErr)
 
 	queryParam4 := &UpdMemberParam{
-		OrgUnitType: apicommon.Project,
+		OrgUnitType: types.ProjectLevel,
 		OrgUnitID:   types.NewUUID(),
 		UserID:      1,
 		IsNotOwner:  true,
@@ -378,33 +378,33 @@ func (s *MemberSuite) TestMember() {
 	s.Error(gotErr)
 
 	// remove members
-	gotErr = pmDB.RemoveMember(1, apicommon.Queue, []types.UUID{s.testQueues[0].ID})
+	gotErr = pmDB.RemoveMember(1, types.QueueLevel, []types.UUID{s.testQueues[0].ID})
 	s.Equal(nil, gotErr)
 
-	gotErr = pmDB.RemoveMember(2, apicommon.Queue, []types.UUID{s.testQueues[0].ID})
+	gotErr = pmDB.RemoveMember(2, types.QueueLevel, []types.UUID{s.testQueues[0].ID})
 	s.Equal(nil, gotErr)
 
-	gotErr = pmDB.RemoveMember(2, apicommon.Queue, []types.UUID{s.testQueues[1].ID})
+	gotErr = pmDB.RemoveMember(2, types.QueueLevel, []types.UUID{s.testQueues[1].ID})
 	s.Equal(nil, gotErr)
 
-	gotErr = pmDB.RemoveMember(1, apicommon.Project, []types.UUID{s.testProjects[0].ID})
+	gotErr = pmDB.RemoveMember(1, types.ProjectLevel, []types.UUID{s.testProjects[0].ID})
 	s.Equal(nil, gotErr)
 
-	gotErr = pmDB.RemoveMember(2, apicommon.Project, []types.UUID{s.testProjects[0].ID})
+	gotErr = pmDB.RemoveMember(2, types.ProjectLevel, []types.UUID{s.testProjects[0].ID})
 	s.Equal(nil, gotErr)
 
-	gotErr = pmDB.RemoveMember(1, apicommon.Project, []types.UUID{s.testProjects[1].ID})
+	gotErr = pmDB.RemoveMember(1, types.ProjectLevel, []types.UUID{s.testProjects[1].ID})
 	s.Equal(nil, gotErr)
 
-	gotErr = pmDB.RemoveMember(2, apicommon.Project, []types.UUID{s.testProjects[1].ID})
+	gotErr = pmDB.RemoveMember(2, types.ProjectLevel, []types.UUID{s.testProjects[1].ID})
 	s.Equal(nil, gotErr)
 
-	gotErr = pmDB.RemoveMember(1, apicommon.Organization, []types.UUID{s.testOrganizations[0].ID})
+	gotErr = pmDB.RemoveMember(1, types.OrganizationLevel, []types.UUID{s.testOrganizations[0].ID})
 	s.Equal(nil, gotErr)
 
-	gotErr = pmDB.RemoveMember(2, apicommon.Organization, []types.UUID{s.testOrganizations[0].ID})
+	gotErr = pmDB.RemoveMember(2, types.OrganizationLevel, []types.UUID{s.testOrganizations[0].ID})
 	s.Equal(nil, gotErr)
 
-	gotErr = pmDB.RemoveMember(2, apicommon.Organization, []types.UUID{s.testOrganizations[0].ID})
+	gotErr = pmDB.RemoveMember(2, types.OrganizationLevel, []types.UUID{s.testOrganizations[0].ID})
 	s.Equal(nil, gotErr)
 }

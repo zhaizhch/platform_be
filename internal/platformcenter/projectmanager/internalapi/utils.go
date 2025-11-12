@@ -134,7 +134,7 @@ func buildOrgProjectTree(organizations []*api.Organization, projects []*api.Proj
 
 	for _, organization := range organizations {
 		orgUnit := &OrgUnitInTree{
-			Type:   apicommon.Organization,
+			Type:   types.OrganizationLevel,
 			ID:     organization.ID,
 			Name:   organization.Name,
 			Status: organization.Status,
@@ -145,7 +145,7 @@ func buildOrgProjectTree(organizations []*api.Organization, projects []*api.Proj
 			orgUnit.Children = make([]*OrgUnitInTree, 0, len(orgProjects))
 			for _, project := range orgProjects {
 				orgUnit.Children = append(orgUnit.Children, &OrgUnitInTree{
-					Type:   apicommon.Project,
+					Type:   types.ProjectLevel,
 					ID:     project.ID,
 					Name:   project.Name,
 					Status: project.Status,
@@ -163,7 +163,7 @@ func buildOrgProjectTree(organizations []*api.Organization, projects []*api.Proj
 	for _, projectNodes := range orgProjMap {
 		for _, projectNode := range projectNodes {
 			result = append(result, &OrgUnitInTree{
-				Type:   apicommon.Project,
+				Type:   types.ProjectLevel,
 				ID:     projectNode.ID,
 				Name:   projectNode.Name,
 				Status: projectNode.Status,
@@ -190,7 +190,7 @@ func addQueuesToTree(orgProjectTree []*OrgUnitInTree, queues []*api.Queue) []*Or
 				projectUnit.Children = make([]*OrgUnitInTree, 0, len(queues))
 				for _, queue := range queues {
 					projectUnit.Children = append(projectUnit.Children, &OrgUnitInTree{
-						Type:   apicommon.Queue,
+						Type:   types.QueueLevel,
 						ID:     queue.ID,
 						Name:   queue.Name,
 						Status: queue.Status,
@@ -218,7 +218,7 @@ func buildProjectOrgTree(projects []*api.Project, organizations []*api.Organizat
 	// build from the projects and find each project's organization
 	for _, project := range projects {
 		projectNode := &OrgUnitInTree{
-			Type:   apicommon.Project,
+			Type:   types.ProjectLevel,
 			ID:     project.ID,
 			Name:   project.Name,
 			Status: project.Status,
@@ -227,7 +227,7 @@ func buildProjectOrgTree(projects []*api.Project, organizations []*api.Organizat
 		organization, exists := organizationMap[project.OrganizationID]
 		if exists {
 			projectNode.Parent = &OrgUnitInTree{
-				Type:   apicommon.Organization,
+				Type:   types.OrganizationLevel,
 				ID:     organization.ID,
 				Name:   organization.Name,
 				Status: organization.Status,
@@ -251,7 +251,7 @@ func buildProjectOrgTree(projects []*api.Project, organizations []*api.Organizat
 	for _, organization := range organizationMap {
 		// add the projects which don't have a queue into the tree
 		result = append(result, &OrgUnitInTree{
-			Type:   apicommon.Organization,
+			Type:   types.OrganizationLevel,
 			ID:     organization.ID,
 			Name:   organization.Name,
 			Status: organization.Status,
@@ -275,7 +275,7 @@ func addQueuesToBottomUpTree(projectOrgTree []*OrgUnitInTree, queues []*api.Queu
 	// loop all the queues and add its project as its parent
 	for _, queue := range queues {
 		queueNode := &OrgUnitInTree{
-			Type:   apicommon.Queue,
+			Type:   types.QueueLevel,
 			ID:     queue.ID,
 			Name:   queue.Name,
 			Status: queue.Status,
@@ -312,11 +312,11 @@ func getSeparateLists(orgUnits []*OrgUnit) ([]types.UUID, []types.UUID, []types.
 
 	for _, orgUnit := range orgUnits {
 		switch orgUnit.Type {
-		case apicommon.Organization:
+		case types.OrganizationLevel:
 			organizations = append(organizations, orgUnit.ID)
-		case apicommon.Project:
+		case types.ProjectLevel:
 			projects = append(projects, orgUnit.ID)
-		case apicommon.Queue:
+		case types.QueueLevel:
 			queues = append(queues, orgUnit.ID)
 		}
 	}
@@ -341,14 +341,14 @@ func getLackedIDs(sourceIDs []types.UUID, resultList []*api.SimplifiedOrgUnitInf
 }
 
 // GetParentOrgUnitType get parent orgunit's type
-func GetParentOrgUnitType(orgUnitType apicommon.EntityType) apicommon.EntityType {
+func GetParentOrgUnitType(orgUnitType string) string {
 	switch orgUnitType {
-	case apicommon.Organization:
-		return apicommon.Platform
-	case apicommon.Project:
-		return apicommon.Organization
-	case apicommon.Queue:
-		return apicommon.Project
+	case types.OrganizationLevel:
+		return types.PlatformLevel
+	case types.ProjectLevel:
+		return types.OrganizationLevel
+	case types.QueueLevel:
+		return types.ProjectLevel
 	default:
 		return ""
 	}
@@ -359,14 +359,14 @@ func GetParentOrgUnit(
 	db *gorm.DB,
 	orgUnit *OrgUnit,
 ) (*OrgUnit, error) {
-	if orgUnit.Type == apicommon.Platform {
+	if orgUnit.Type == types.PlatformLevel {
 		return nil, fmt.Errorf("cannot get parent of platform type")
 	}
 	parentType := GetParentOrgUnitType(orgUnit.Type)
-	if parentType == apicommon.Platform {
+	if parentType == types.PlatformLevel {
 		// parent type is platform, set platform id
 		return &OrgUnit{
-			Type: apicommon.Platform,
+			Type: types.PlatformLevel,
 			ID:   apicommon.GetPlatformID(),
 		}, nil
 	}

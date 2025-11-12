@@ -62,34 +62,34 @@ func (suite *CacheSuite) TestStorageQuotaCache() {
 
 func (suite *CacheSuite) prepareCapabilityTree() {
 	suite.cache = &StorageQuotaCache{}
-	suite.cache.SetCapabilityRootNode(node.BuildStorageNode(api2.GetPlatformID().String(), api2.EntityIntPlatform, &node.StorageQuota{
+	suite.cache.SetCapabilityRootNode(node.BuildStorageNode(api2.GetPlatformID().String(), types.OwnerTypePlatform, &node.StorageQuota{
 		AssetStorageQuotaGiB:       100,
 		DevelopmentStorageQuotaGiB: 100,
 	}))
-	suite.cache.GetCapabilityRootNode().AddChild(node.BuildStorageNode(node.GetPublicStorageID(api2.GetPlatformID().String()), api2.EntityIntOrganization, &node.StorageQuota{
+	suite.cache.GetCapabilityRootNode().AddChild(node.BuildStorageNode(node.GetPublicStorageID(api2.GetPlatformID().String()), types.OwnerTypeOrganization, &node.StorageQuota{
 		AssetStorageQuotaGiB:       80,
 		DevelopmentStorageQuotaGiB: 80,
 	}))
 
-	suite.cache.GetCapabilityRootNode().AddChild(node.BuildStorageNode(organizationID, api2.EntityIntOrganization, &node.StorageQuota{
+	suite.cache.GetCapabilityRootNode().AddChild(node.BuildStorageNode(organizationID, types.OwnerTypeOrganization, &node.StorageQuota{
 		AssetStorageQuotaGiB:       80,
 		DevelopmentStorageQuotaGiB: 80,
 	}))
-	suite.cache.GetCapabilityRootNode().FindNodeByID(organizationID).AddChild(node.BuildStorageNode(node.GetPublicStorageID(organizationID), api2.EntityIntOrganization, &node.StorageQuota{
+	suite.cache.GetCapabilityRootNode().FindNodeByID(organizationID).AddChild(node.BuildStorageNode(node.GetPublicStorageID(organizationID), types.OwnerTypeOrganization, &node.StorageQuota{
 		AssetStorageQuotaGiB:       50,
 		DevelopmentStorageQuotaGiB: 50,
 	}))
 
-	suite.cache.GetCapabilityRootNode().FindNodeByID(organizationID).AddChild(node.BuildStorageNode(projectID, api2.EntityIntProject, &node.StorageQuota{
+	suite.cache.GetCapabilityRootNode().FindNodeByID(organizationID).AddChild(node.BuildStorageNode(projectID, types.OwnerTypeProject, &node.StorageQuota{
 		AssetStorageQuotaGiB:       30,
 		DevelopmentStorageQuotaGiB: 30,
 	}))
-	suite.cache.GetCapabilityRootNode().FindNodeByID(projectID).AddChild(node.BuildStorageNode(node.GetPublicStorageID(projectID), api2.EntityIntUser, &node.StorageQuota{
+	suite.cache.GetCapabilityRootNode().FindNodeByID(projectID).AddChild(node.BuildStorageNode(node.GetPublicStorageID(projectID), types.OwnerTypeUser, &node.StorageQuota{
 		AssetStorageQuotaGiB:       10,
 		DevelopmentStorageQuotaGiB: 10,
 	}))
 
-	suite.cache.GetCapabilityRootNode().FindNodeByID(projectID).AddChild(node.BuildStorageNode(userStorageID, api2.EntityIntProject, &node.StorageQuota{
+	suite.cache.GetCapabilityRootNode().FindNodeByID(projectID).AddChild(node.BuildStorageNode(userStorageID, types.OwnerTypeProject, &node.StorageQuota{
 		AssetStorageQuotaGiB:       10,
 		DevelopmentStorageQuotaGiB: 10,
 	}))

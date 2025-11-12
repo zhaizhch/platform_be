@@ -1,7 +1,6 @@
 package dbmodel
 
 import (
-	api2 "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
 
@@ -13,7 +12,7 @@ type BaseQueryParams struct {
 	OrganizationID types.UUID
 	ProjectID      types.UUID
 	QueueID        types.UUID
-	EntityType     api2.EntityType
+	EntityType     string
 	EntityID       types.UUID
 	EntityIDStr    string
 }

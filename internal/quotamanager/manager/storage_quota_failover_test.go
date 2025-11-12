@@ -155,7 +155,7 @@ func (suite *StorageQuotaFailoverSuite) prepareData() {
 					},
 				},
 			},
-			EntityType: commonapi.Platform,
+			EntityType: types.PlatformLevel,
 			EntityId:   types.MustParseUUID("00000000-0000-0000-0000-000000000001").String(),
 			PlatformId: types.MustParseUUID("00000000-0000-0000-0000-000000000001").String(),
 		},
@@ -163,11 +163,11 @@ func (suite *StorageQuotaFailoverSuite) prepareData() {
 	_, err = suite.manager.CreateQuota(context.Background(), createQuotaRequest)
 	suite.Nil(err)
 	// create organization quot
-	createQuotaRequest.EntityQuota.EntityType = commonapi.Organization
+	createQuotaRequest.EntityQuota.EntityType = types.OrganizationLevel
 	createQuotaRequest.EntityQuota.QuotaInfo.QuotaId = types.MustParseUUID("20000000-0000-0000-0000-000000000002").String()
 	createQuotaRequest.EntityQuota.EntityId = types.MustParseUUID("00000000-0000-0000-0000-000000000002").String()
 	createQuotaRequest.EntityQuota.OrganizationId = types.MustParseUUID("00000000-0000-0000-0000-000000000002").String()
-	createQuotaRequest.EntityQuota.OrganizationName = "Test Organization"
+	createQuotaRequest.EntityQuota.OrganizationName = "Test OrganizationLevel"
 	createQuotaRequest.EntityQuota.QuotaInfo.StorageQuota.DevelopmentQuota.TotalQuota = 400
 	createQuotaRequest.EntityQuota.QuotaInfo.StorageQuota.DevelopmentQuota.ShareQuota = 100
 	createQuotaRequest.EntityQuota.QuotaInfo.StorageQuota.AssetQuota.TotalQuota = 1600
@@ -175,7 +175,7 @@ func (suite *StorageQuotaFailoverSuite) prepareData() {
 	_, err = suite.manager.CreateQuota(context.Background(), createQuotaRequest)
 	suite.Nil(err)
 	// create project quota
-	createQuotaRequest.EntityQuota.EntityType = commonapi.Project
+	createQuotaRequest.EntityQuota.EntityType = types.ProjectLevel
 	createQuotaRequest.EntityQuota.QuotaInfo.QuotaId = types.MustParseUUID("30000000-0000-0000-0000-000000000003").String()
 	createQuotaRequest.EntityQuota.EntityId = types.MustParseUUID("00000000-0000-0000-0000-000000000003").String()
 	createQuotaRequest.EntityQuota.ProjectId = types.MustParseUUID("00000000-0000-0000-0000-000000000003").String()
@@ -273,20 +273,20 @@ func (suite *StorageQuotaFailoverSuite) TestRestoreStorageQuotaFromFailover() {
 	suite.Equal("00000000-0000-0000-0000-000000000001", rootNode.GetID())
 	suite.Equal(int64(500), rootNode.GetQuota().DevelopmentStorageQuotaGiB)
 	suite.Equal(int64(2000), rootNode.GetQuota().AssetStorageQuotaGiB)
-	suite.Equal(commonapi.EntityIntPlatform, rootNode.GetEntityIntType())
+	suite.Equal(types.OwnerTypePlatform, rootNode.GetEntityIntType())
 	orgNode := rootNode.FindNodeByID("00000000-0000-0000-0000-000000000002")
 	suite.NotNil(orgNode)
 	suite.Equal(int64(400), orgNode.GetQuota().DevelopmentStorageQuotaGiB)
 	suite.Equal(int64(1600), orgNode.GetQuota().AssetStorageQuotaGiB)
-	suite.Equal(commonapi.EntityIntOrganization, orgNode.GetEntityIntType())
+	suite.Equal(types.OwnerTypeOrganization, orgNode.GetEntityIntType())
 	projectNode := orgNode.FindNodeByID("00000000-0000-0000-0000-000000000003")
 	suite.NotNil(projectNode)
 	suite.Equal(int64(300), projectNode.GetQuota().DevelopmentStorageQuotaGiB)
 	suite.Equal(int64(1200), projectNode.GetQuota().AssetStorageQuotaGiB)
-	suite.Equal(commonapi.EntityIntProject, projectNode.GetEntityIntType())
+	suite.Equal(types.OwnerTypeProject, projectNode.GetEntityIntType())
 	userNode := projectNode.FindNodeByID("00000000-0000-0000-0000-000000000003_1001")
 	suite.NotNil(userNode)
 	suite.Equal(int64(200), userNode.GetQuota().DevelopmentStorageQuotaGiB)
 	suite.Equal(int64(200), userNode.GetQuota().AssetStorageQuotaGiB)
-	suite.Equal(commonapi.EntityIntUser, userNode.GetEntityIntType())
+	suite.Equal(types.OwnerTypeUser, userNode.GetEntityIntType())
 }

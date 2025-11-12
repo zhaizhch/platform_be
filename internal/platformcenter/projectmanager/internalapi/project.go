@@ -54,7 +54,7 @@ func IsOrgUnitActive(db *gorm.DB, orgUnit OrgUnit) (bool, error) {
 	dbModel := dbmodel.NewDBModel(db)
 
 	switch orgUnit.Type {
-	case apicommon.Queue:
+	case types.QueueLevel:
 		queueInfo, total, err := dbModel.GetQueueList(&api.QueueQuery{
 			CommonQueryParam: api.CommonQueryParam{
 				IDs:    []types.UUID{orgUnit.ID},
@@ -68,10 +68,10 @@ func IsOrgUnitActive(db *gorm.DB, orgUnit OrgUnit) (bool, error) {
 			return false, nil
 		}
 		// queue is active, query its project
-		orgUnit.Type = apicommon.Project
+		orgUnit.Type = types.ProjectLevel
 		orgUnit.ID = queueInfo[0].ProjectID
 		fallthrough
-	case apicommon.Project:
+	case types.ProjectLevel:
 		projectInfo, total, err := dbModel.GetProjectList(&api.ProjectQuery{
 			CommonQueryParam: api.CommonQueryParam{
 				IDs:    []types.UUID{orgUnit.ID},
@@ -85,10 +85,10 @@ func IsOrgUnitActive(db *gorm.DB, orgUnit OrgUnit) (bool, error) {
 			return false, nil
 		}
 		// project is active, query its organization
-		orgUnit.Type = apicommon.Organization
+		orgUnit.Type = types.OrganizationLevel
 		orgUnit.ID = projectInfo[0].OrganizationID
 		fallthrough
-	case apicommon.Organization:
+	case types.OrganizationLevel:
 		_, total, err := dbModel.GetOrganizationList(&api.OrganizationQuery{
 			CommonQueryParam: api.CommonQueryParam{
 				IDs:    []types.UUID{orgUnit.ID},
@@ -136,7 +136,7 @@ func IsUserActiveInActiveOrgUnit(db *gorm.DB, userID int64, orgUnit OrgUnit) (bo
 	}
 
 	// checks if the user is active in ancestor orgUnits
-	if orgUnit.Type != apicommon.Organization {
+	if orgUnit.Type != types.OrganizationLevel {
 		orgUnitMap, badIDs, err := GetOrgUnitsWithIDs(db, []*OrgUnit{&orgUnit}, true)
 		if err != nil || len(badIDs) > 0 {
 			zap.S().Errorf("failed to get organization units with id %v, err %s badIDs %v",
@@ -235,7 +235,7 @@ func GetOrgUnitsWithIDs(db *gorm.DB, orgUnits []*OrgUnit, returnParent bool) (
 	badIDs = make([]types.UUID, 0, len(orgUnits))
 	orgUnitMap = make(map[string]*OrgUnitInTree, len(orgUnits))
 
-	unitTypes := []apicommon.EntityType{apicommon.Queue, apicommon.Project, apicommon.Organization}
+	unitTypes := []string{types.QueueLevel, types.ProjectLevel, types.OrganizationLevel}
 	queryFuncs := []func([]types.UUID) ([]*api.SimplifiedOrgUnitInfo, error){
 		dbModel.GetQueuesWithIDs,
 		dbModel.GetProjectsWithIDs,
@@ -246,7 +246,7 @@ func GetOrgUnitsWithIDs(db *gorm.DB, orgUnits []*OrgUnit, returnParent bool) (
 	// query from queue->project->organization
 	for i := 0; i < len(unitTypes); i++ {
 		getParent := false
-		if returnParent && unitTypes[i] != apicommon.Organization {
+		if returnParent && unitTypes[i] != types.OrganizationLevel {
 			getParent = true
 		}
 		if len(parentIDs) > 0 {
@@ -288,7 +288,7 @@ func GetOrgUnitsWithIDs(db *gorm.DB, orgUnits []*OrgUnit, returnParent bool) (
 func processOrgUnitQuery(
 	idList []types.UUID,
 	queryFunc func([]types.UUID) ([]*api.SimplifiedOrgUnitInfo, error),
-	unitType apicommon.EntityType,
+	unitType string,
 	returnParentIDs bool,
 ) (orgUnitMap map[string]*OrgUnitInTree, parentIDs []types.UUID, badIDs []types.UUID, err error) {
 	// the output params
@@ -555,7 +555,7 @@ func GetUserOrgUnitsAsRole(
 		orgUnits = make([]*OrgUnit, len(userOrganizations))
 		for index, userOrganization := range userOrganizations {
 			orgUnits[index] = &OrgUnit{
-				Type: apicommon.Organization,
+				Type: types.OrganizationLevel,
 				ID:   userOrganization.ID,
 			}
 		}
@@ -574,7 +574,7 @@ func GetUserOrgUnitsAsRole(
 	if len(userProjects) > 0 {
 		for _, userProject := range userProjects {
 			orgUnits = append(orgUnits, &OrgUnit{
-				Type: apicommon.Project,
+				Type: types.ProjectLevel,
 				ID:   userProject.ID,
 			})
 		}
@@ -593,7 +593,7 @@ func GetUserOrgUnitsAsRole(
 	if len(userQueues) > 0 {
 		for _, userQueue := range userQueues {
 			orgUnits = append(orgUnits, &OrgUnit{
-				Type: apicommon.Queue,
+				Type: types.QueueLevel,
 				ID:   userQueue.ID,
 			})
 		}

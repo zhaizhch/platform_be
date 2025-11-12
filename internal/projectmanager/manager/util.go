@@ -1,7 +1,6 @@
 package manager
 
 import (
-	apicommon "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
@@ -24,7 +23,7 @@ func buildEntityQuota(
 			StorageQuota:           request.StorageQuota,
 		},
 	}
-	if entityType == apicommon.Project {
+	if entityType == types.ProjectLevel {
 		entityQuotaReq.OrganizationId = request.ParentId
 	}
 
@@ -45,11 +44,11 @@ func buildUserStorageQuota(request *pbcenter.ManageMembersRequest, organizationI
 func getEntityType(orgUnitTypeFromURL string) (entityType string) {
 	switch orgUnitTypeFromURL {
 	case api.OrgUnitTypeOrganizations:
-		entityType = apicommon.Organization
+		entityType = types.OrganizationLevel
 	case api.OrgUnitTypeProjects:
-		entityType = apicommon.Project
+		entityType = types.ProjectLevel
 	case api.OrgUnitTypeQueues:
-		entityType = apicommon.Queue
+		entityType = types.QueueLevel
 	default:
 		entityType = ""
 	}

@@ -3,7 +3,6 @@ package dbmodel
 import (
 	"fmt"
 
-	apicommon "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
 	pmapi "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
@@ -104,7 +103,7 @@ func (iamdb *iamDB) GetUserRoleList(
 		Joins("inner join user_peer_relations as up on up.id = user_relation_roles.user_peer_relation_id").
 		Where("up.user_id=? AND up.peer_type = ? AND up.deleted_at IS NULL",
 			userID, peerType)
-	if peerType != apicommon.Platform {
+	if peerType != types.PlatformLevel {
 		tx = tx.Where("up.peer_id = ?", peerID)
 	}
 	if err := tx.Scan(&roleIDs).

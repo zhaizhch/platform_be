@@ -92,7 +92,7 @@ func CheckTicketProcessPermission(
 	permissions := []internalapi.VerifyPermissionItem{
 		{
 			OrgUnit: projectAPI.OrgUnit{
-				Type: platformapi.Platform,
+				Type: types.PlatformLevel,
 				ID:   platformapi.GetPlatformID(),
 			},
 			PermissionIDs: []int64{
@@ -159,7 +159,7 @@ func GetUserProjectsByPermission(
 	// Filter to only include projects
 	projectIDs := types.NewUUIDList(0)
 	for _, orgUnit := range orgUnits {
-		if orgUnit != nil && orgUnit.Type == platformapi.Project {
+		if orgUnit != nil && orgUnit.Type == types.ProjectLevel {
 			projectIDs = append(projectIDs, orgUnit.ID)
 		}
 	}

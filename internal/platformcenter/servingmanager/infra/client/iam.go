@@ -152,7 +152,7 @@ func CheckAuth(ctx context.Context, h *common.Header, db *gorm.DB, action string
 		logger.Debugf("[AuthManager] verify permission %s on Queue %s", permission, queueID)
 		permissions = append(permissions, authz.VerifyPermissionItem{
 			OrgUnit: apipm.OrgUnit{
-				Type: commonapi.Queue,
+				Type: types.QueueLevel,
 				ID:   *queueID,
 			},
 			PermissionIDs: []int64{commonapi.PermissionIDMap[permission]},
@@ -167,7 +167,7 @@ func CheckAuth(ctx context.Context, h *common.Header, db *gorm.DB, action string
 			logger.Debugf("[AuthManager] verify permission %s on Organization %s", permission, orgID)
 			permissions = append(permissions, authz.VerifyPermissionItem{
 				OrgUnit: apipm.OrgUnit{
-					Type: commonapi.Organization,
+					Type: types.OrganizationLevel,
 					ID:   orgID,
 				},
 				PermissionIDs: []int64{commonapi.PermissionIDMap[permission]},
@@ -177,7 +177,7 @@ func CheckAuth(ctx context.Context, h *common.Header, db *gorm.DB, action string
 			logger.Debugf("[AuthManager] verify permission %s on Project %s", permission, projID)
 			permissions = append(permissions, authz.VerifyPermissionItem{
 				OrgUnit: apipm.OrgUnit{
-					Type: commonapi.Project,
+					Type: types.ProjectLevel,
 					ID:   projID,
 				},
 				PermissionIDs: []int64{commonapi.PermissionIDMap[permission]},
@@ -250,7 +250,7 @@ func CheckPublishAuth(
 	logger.Debugf("[AuthManager] verify source permission on Project %s", projectID)
 	permissions = append(permissions, authz.VerifyPermissionItem{
 		OrgUnit: apipm.OrgUnit{
-			Type: commonapi.Project,
+			Type: types.ProjectLevel,
 			ID:   projectID,
 		},
 		PermissionIDs: []int64{commonapi.PermissionIDMap[permission]},
@@ -267,7 +267,7 @@ func CheckPublishAuth(
 			return errors.NewRPCErrorf(codes.InvalidArguments, "project ID is required when publishing to project")
 		}
 		targetOrgUnit = apipm.OrgUnit{
-			Type: commonapi.Project,
+			Type: types.ProjectLevel,
 			ID:   param.ProjectID,
 		}
 		OrgUnits, err := apipm.GetAncestorOrgUnits(db, &targetOrgUnit)
@@ -287,14 +287,14 @@ func CheckPublishAuth(
 			)
 		}
 		targetOrgUnit = apipm.OrgUnit{
-			Type: commonapi.Organization,
+			Type: types.OrganizationLevel,
 			ID:   param.OrganizationID,
 		}
 
 	case types.OwnerTypePlatform:
 		// 发布到平台，需要验证对平台的创建共享推理服务权限
 		targetOrgUnit = apipm.OrgUnit{
-			Type: commonapi.Platform,
+			Type: types.PlatformLevel,
 			ID:   types.UUID{}, // 平台级别不需要具体ID
 		}
 

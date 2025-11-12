@@ -5,7 +5,6 @@ import (
 	"strconv"
 	"strings"
 
-	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/hierarchy"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 )
@@ -19,7 +18,7 @@ type StorageQuota struct {
 // BuildStorageNode creates a new tree node for storage quota management.
 func BuildStorageNode(
 	id string,
-	entityType commonapi.EntityIntType,
+	entityType types.OwnerType,
 	quota *StorageQuota,
 ) *TreeNode[*StorageQuota, string] {
 	storageNode := &TreeNode[*StorageQuota, string]{}

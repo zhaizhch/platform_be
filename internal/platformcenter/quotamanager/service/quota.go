@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 
-	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/grpcdial"
@@ -71,7 +70,7 @@ func (s *QuotaManagerService) GetServiceHandlerRegisterFn() server.ServiceHandle
 }
 
 func validateRequest(entityType, entityID string) error {
-	if entityType == "" || (entityID == "" && entityType != api.Platform) {
+	if entityType == "" || (entityID == "" && entityType != types.PlatformLevel) {
 		return errors.NewRPCErrorf(codes.InvalidArguments, "entity_type and entity_id cannot be empty")
 	}
 	return nil
@@ -98,7 +97,7 @@ func (s *QuotaManagerService) ListPhysicalMachineModel(ctx context.Context,
 	request *pbcenter.ListPhysicalMachineModelRequest,
 ) (reply *pbcenter.ListPhysicalMachineModelResponse, err error) {
 	// 只有平台管理员拥有这个权限
-	if !s.auth(request.GetHeader(), types.UUID{}, api.Platform, ViewAction) {
+	if !s.auth(request.GetHeader(), types.UUID{}, types.PlatformLevel, ViewAction) {
 		return nil, errors.NewRPCErrorf(codes.PermissionDenied,
 			"user has no permission to list physicalMachineModel")
 	}
@@ -166,7 +165,7 @@ func (s *QuotaManagerService) UpdatePhysicalMachineModel(ctx context.Context,
 	req *pbcenter.UpdatePhysicalMachineModelRequest,
 ) (*emptypb.Empty, error) {
 	// 鉴权操作， 只有平台管理员拥有这个权限
-	if !s.auth(req.GetHeader(), types.UUID{}, api.Platform, ViewAction) {
+	if !s.auth(req.GetHeader(), types.UUID{}, types.PlatformLevel, ViewAction) {
 		return nil, errors.NewRPCErrorf(codes.PermissionDenied,
 			"user has no permission to list physicalMachineModel")
 	}
@@ -177,7 +176,7 @@ func (s *QuotaManagerService) UpdatePhysicalMachineModel(ctx context.Context,
 func (s *QuotaManagerService) SaveUserStorageQuota(ctx context.Context,
 	req *pbcenter.UserStorageQuotaRequest,
 ) (*emptypb.Empty, error) {
-	if !s.auth(req.GetHeader(), types.MustParseUUID(req.UserStorageQuota.ProjectId), api.User, EditAction) {
+	if !s.auth(req.GetHeader(), types.MustParseUUID(req.UserStorageQuota.ProjectId), types.UserLevel, EditAction) {
 		return nil, errors.NewRPCErrorf(codes.PermissionDenied,
 			"user has no permission to edit user's storage quota")
 	}
@@ -212,7 +211,7 @@ func (s *QuotaManagerService) ListQueueComputingQuota(ctx context.Context,
 ) (*pbcenter.ListQueueComputingQuotaResponse, error) {
 	// 鉴权操作，只有管理员拥有权限
 	if !s.auth(request.GetHeader(), types.MustParseUUID(request.ProjectId),
-		api.Project, ViewAction) {
+		types.ProjectLevel, ViewAction) {
 		return nil, errors.NewRPCErrorf(codes.PermissionDenied,
 			"user has no permission to view queue's quota under project(%s)", request.ProjectId)
 	}

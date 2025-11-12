@@ -277,7 +277,7 @@ func (s *OrgMemberSuite) TestQueryMember() {
 		expectedTotal  int64
 	}{
 		{
-			orgUnitType: commonapi.Organization,
+			orgUnitType: types.OrganizationLevel,
 			orgUnitID:   testOrganizations[0].ID,
 			queryParams: &api.MemberQuery{},
 			expectedMember: []*api.MemberInfo{
@@ -288,7 +288,7 @@ func (s *OrgMemberSuite) TestQueryMember() {
 		},
 
 		{
-			orgUnitType: commonapi.Organization,
+			orgUnitType: types.OrganizationLevel,
 			orgUnitID:   testOrganizations[1].ID,
 			queryParams: &api.MemberQuery{},
 			expectedMember: []*api.MemberInfo{
@@ -297,7 +297,7 @@ func (s *OrgMemberSuite) TestQueryMember() {
 			expectedTotal: 1,
 		},
 		{
-			orgUnitType: commonapi.Project,
+			orgUnitType: types.ProjectLevel,
 			orgUnitID:   testProjects[0].ID,
 			queryParams: &api.MemberQuery{},
 			expectedMember: []*api.MemberInfo{
@@ -306,7 +306,7 @@ func (s *OrgMemberSuite) TestQueryMember() {
 			expectedTotal: 1,
 		},
 		{
-			orgUnitType: commonapi.Project,
+			orgUnitType: types.ProjectLevel,
 			orgUnitID:   testProjects[1].ID,
 			queryParams: &api.MemberQuery{},
 			expectedMember: []*api.MemberInfo{
@@ -315,7 +315,7 @@ func (s *OrgMemberSuite) TestQueryMember() {
 			expectedTotal: 1,
 		},
 		{
-			orgUnitType: commonapi.Organization,
+			orgUnitType: types.OrganizationLevel,
 			orgUnitID:   testOrganizations[0].ID,
 			queryParams: &api.MemberQuery{
 				Paging: types.Paging{
@@ -329,7 +329,7 @@ func (s *OrgMemberSuite) TestQueryMember() {
 			expectedTotal: 2,
 		},
 		{
-			orgUnitType: commonapi.Organization,
+			orgUnitType: types.OrganizationLevel,
 			orgUnitID:   testOrganizations[0].ID,
 			queryParams: &api.MemberQuery{
 				Paging: types.Paging{
@@ -345,7 +345,7 @@ func (s *OrgMemberSuite) TestQueryMember() {
 			expectedTotal: 2,
 		},
 		{
-			orgUnitType: commonapi.Organization,
+			orgUnitType: types.OrganizationLevel,
 			orgUnitID:   testOrganizations[0].ID,
 			queryParams: &api.MemberQuery{
 				Paging: types.Paging{
@@ -362,7 +362,7 @@ func (s *OrgMemberSuite) TestQueryMember() {
 			expectedTotal: 1,
 		},
 		{
-			orgUnitType: commonapi.Organization,
+			orgUnitType: types.OrganizationLevel,
 			orgUnitID:   testOrganizations[1].ID,
 			queryParams: &api.MemberQuery{
 				UserName: "guest",

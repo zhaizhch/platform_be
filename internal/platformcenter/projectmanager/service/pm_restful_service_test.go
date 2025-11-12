@@ -171,7 +171,7 @@ func (s *RestSvcTestSuite) TestCreateOrgUnit() {
 	_, gotErr := s.pmSrv.CreateOrgUnit(context.Background(), &pb.CreateOrgUnitRequest{
 		Header:      s.headerWithAdmin,
 		OrgUnitType: api.OrgUnitTypeOrganizations,
-		ParentId:    apicommon.PlatformEntityID,
+		ParentId:    types.PlatformEntityID,
 	})
 	s.Equal(nil, gotErr)
 
@@ -778,7 +778,7 @@ func (s *RestSvcTestSuite) TestGetOrgUnits() {
 		if test.expectErrCode == nil {
 			s.Equal(test.expectResultNum, gotReply.Page.Total)
 		}
-		if gotReply != nil && gotReply.OrgUnitType == apicommon.Project {
+		if gotReply != nil && gotReply.OrgUnitType == types.ProjectLevel {
 			for _, orgUnit := range gotReply.OrgUnitList {
 				if orgUnit.Id == s.origProjectIDs[0].String() ||
 					orgUnit.Id == s.origProjectIDs[1].String() {

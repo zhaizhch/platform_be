@@ -28,15 +28,15 @@ func getRoleInfoFromIDs(roleIDs []int64) []*api.RoleSimplifiedInfo {
 
 func getOrgUnit(context *common.Context, roleType string) (apipm.OrgUnit, error) {
 	switch roleType {
-	case apicommon.Platform, "":
+	case types.PlatformLevel, "":
 		return apipm.OrgUnit{Type: "platform", ID: apicommon.GetPlatformID()}, nil
-	case apicommon.Organization:
+	case types.OrganizationLevel:
 		if context.OrganizationId == "" {
 			return apipm.OrgUnit{}, errors.NewRPCErrorf(codes.InvalidParams,
 				"organization ID is required for organization role")
 		}
 		return apipm.OrgUnit{Type: "organization", ID: types.MustParseUUID(context.OrganizationId)}, nil
-	case apicommon.Project:
+	case types.ProjectLevel:
 		if context.ProjectId == "" {
 			return apipm.OrgUnit{}, errors.NewRPCErrorf(codes.InvalidParams,
 				"project ID is required for project role")

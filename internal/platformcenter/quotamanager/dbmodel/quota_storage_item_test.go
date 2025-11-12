@@ -5,7 +5,6 @@ import (
 	"strconv"
 	"testing"
 
-	api2 "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
 
@@ -47,7 +46,7 @@ func (suite *StorageQuotaSuite) TestStorageQuota() {
 			OrganizationID:   orgID,
 			ProjectID:        projectID,
 			OwnerID:          strconv.Itoa(1001),
-			OwnerType:        api2.User,
+			OwnerType:        types.UserLevel,
 			StorageQuotaType: api.StorageQuotaTypeAsset,
 			UserID:           1001,
 			StorageQuotaGiB:  1, // 1GB
@@ -59,7 +58,7 @@ func (suite *StorageQuotaSuite) TestStorageQuota() {
 			OrganizationID:   orgID,
 			ProjectID:        projectID,
 			OwnerID:          entityID.String(),
-			OwnerType:        api2.Project,
+			OwnerType:        types.ProjectLevel,
 			StorageQuotaType: api.StorageQuotaTypeAssetShare,
 			UserID:           1002,
 			StorageQuotaGiB:  2, // 2GB
@@ -106,12 +105,12 @@ func (suite *StorageQuotaSuite) TestStorageQuota() {
 	suite.Run("ListByEntityType", func() {
 		quotaList, err := suite.accessor.ListStorageQuotas(suite.DB(), &StorageQuotaQueryParam{
 			BaseQueryParams: BaseQueryParams{
-				EntityType: api2.User,
+				EntityType: types.UserLevel,
 			},
 		})
 		suite.Nil(err)
 		suite.Equal(1, len(quotaList))
-		suite.Equal(api2.User, quotaList[0].OwnerType)
+		suite.Equal(types.UserLevel, quotaList[0].OwnerType)
 	})
 
 	// 测试按存储配额类型查询
@@ -140,7 +139,7 @@ func (suite *StorageQuotaSuite) TestStorageQuota() {
 			BaseQueryParams: BaseQueryParams{
 				OrganizationID: orgID,
 				ProjectID:      projectID,
-				EntityType:     api2.User,
+				EntityType:     types.UserLevel,
 			},
 			StorageQuotaType: api.StorageQuotaTypeAsset,
 			UserID:           1001,
@@ -171,7 +170,7 @@ func (suite *StorageQuotaSuite) TestStorageQuota() {
 	suite.Run("TestQueueEntityType", func() {
 		_, err := suite.accessor.ListStorageQuotas(suite.DB(), &StorageQuotaQueryParam{
 			BaseQueryParams: BaseQueryParams{
-				EntityType: api2.Queue,
+				EntityType: types.QueueLevel,
 			},
 		})
 		suite.Error(err)
@@ -239,7 +238,7 @@ func (suite *StorageQuotaSuite) TestStorageQuota() {
 		suite.Run("DeleteByEntityType", func() {
 			err := suite.accessor.DeleteStorageQuotas(suite.DB(), &StorageQuotaQueryParam{
 				BaseQueryParams: BaseQueryParams{
-					EntityType: api2.User,
+					EntityType: types.UserLevel,
 				},
 			})
 			suite.Nil(err)
@@ -247,7 +246,7 @@ func (suite *StorageQuotaSuite) TestStorageQuota() {
 			// 验证删除结果
 			quotaList, err := suite.accessor.ListStorageQuotas(suite.DB(), &StorageQuotaQueryParam{
 				BaseQueryParams: BaseQueryParams{
-					EntityType: api2.User,
+					EntityType: types.UserLevel,
 				},
 			})
 			suite.Nil(err)
@@ -293,7 +292,7 @@ func (suite *StorageQuotaSuite) TestStorageQuota() {
 				BaseQueryParams: BaseQueryParams{
 					OrganizationID: orgID,
 					ProjectID:      projectID,
-					EntityType:     api2.User,
+					EntityType:     types.UserLevel,
 				},
 				StorageQuotaType: api.StorageQuotaTypeAsset,
 				UserID:           1001,
@@ -305,7 +304,7 @@ func (suite *StorageQuotaSuite) TestStorageQuota() {
 				BaseQueryParams: BaseQueryParams{
 					OrganizationID: orgID,
 					ProjectID:      projectID,
-					EntityType:     api2.User,
+					EntityType:     types.UserLevel,
 				},
 				StorageQuotaType: api.StorageQuotaTypeAsset,
 				UserID:           1001,

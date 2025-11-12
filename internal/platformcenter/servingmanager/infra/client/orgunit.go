@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 
-	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
@@ -27,7 +26,7 @@ func collectProjectsFromChildren(
 	projectIDSet map[types.UUID]struct{},
 ) {
 	for _, child := range children {
-		if child.Type != commonapi.Project {
+		if child.Type != types.ProjectLevel {
 			continue
 		}
 
@@ -44,7 +43,7 @@ func findOrganizationInTree(
 	organizationID types.UUID,
 ) *internalapi.OrgUnitInTree {
 	for _, orgUnit := range orgUnitTree {
-		if orgUnit.Type == commonapi.Organization && orgUnit.ID == organizationID {
+		if orgUnit.Type == types.OrganizationLevel && orgUnit.ID == organizationID {
 			return orgUnit
 		}
 	}
@@ -57,7 +56,7 @@ func collectProjectFromOrgUnit(
 	projs map[types.UUID]string,
 	projectIDSet map[types.UUID]struct{},
 ) {
-	if orgUnit.Type == commonapi.Project {
+	if orgUnit.Type == types.ProjectLevel {
 		if projectIDSet == nil || isProjectInSet(orgUnit.ID, projectIDSet) {
 			projs[orgUnit.ID] = orgUnit.Name
 		}
@@ -106,11 +105,11 @@ func processPlatformScope(orgUnitTree []*internalapi.OrgUnitInTree) (orgs, projs
 	// 收集所有组织和项目（平台模式下不进行过滤）
 	for _, orgUnit := range orgUnitTree {
 		switch orgUnit.Type {
-		case commonapi.Organization:
+		case types.OrganizationLevel:
 			orgs[orgUnit.ID] = orgUnit.Name
 			// 收集组织的所有子项目，不进行过滤
 			collectProjectsFromChildren(orgUnit.Children, projs, nil)
-		case commonapi.Project:
+		case types.ProjectLevel:
 			// 直接收集项目
 			projs[orgUnit.ID] = orgUnit.Name
 		}
@@ -188,7 +187,7 @@ func CheckQueueWithParentID(
 
 	orgUnitMap, badIDs, err := internalapi.GetOrgUnitsWithIDs(db, []*internalapi.OrgUnit{
 		{
-			Type: commonapi.Queue,
+			Type: types.QueueLevel,
 			ID:   queueID,
 		},
 	}, true)

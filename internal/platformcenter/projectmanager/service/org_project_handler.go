@@ -60,7 +60,7 @@ func (s *PlatformPMService) getOrganizationList(
 			&orgUnitListPermCheckReq{
 				userID: userID,
 				orgUnit: &internalapi.OrgUnit{
-					Type: apicommon.Organization,
+					Type: types.OrganizationLevel,
 					ID:   types.MustParseUUIDContainEmptyStr(request.OrgUnitId),
 				},
 				permissionID:     apicommon.PermissionModifyOrganizationMeta,
@@ -90,7 +90,7 @@ func (s *PlatformPMService) getOrganizationList(
 	// convert the organization list to reply list
 	orgUnitInfoList := ConvertOrganizationInfoList(organizationInfoList)
 	return &pb.OrgUnitInfoList{
-		OrgUnitType: apicommon.Organization,
+		OrgUnitType: types.OrganizationLevel,
 		OrgUnitList: orgUnitInfoList,
 		Page: &common.PagingInfo{
 			PageSize: queryParams.PageSize,
@@ -122,7 +122,7 @@ func (s *PlatformPMService) getProjectList(
 			&orgUnitListPermCheckReq{
 				userID: userID,
 				orgUnit: &internalapi.OrgUnit{
-					Type: apicommon.Project,
+					Type: types.ProjectLevel,
 					ID:   types.MustParseUUIDContainEmptyStr(request.OrgUnitId),
 				},
 				permissionID:     apicommon.PermissionModifyProjectMeta,
@@ -150,7 +150,7 @@ func (s *PlatformPMService) getProjectList(
 	orgUnitInfoList := ConvertProjectInfoList(projectInfoList)
 	getAndFillProjectParentName(s.pmDBModel.GetDB(), orgUnitInfoList)
 	return &pb.OrgUnitInfoList{
-		OrgUnitType: apicommon.Project,
+		OrgUnitType: types.ProjectLevel,
 		OrgUnitList: orgUnitInfoList,
 		Page: &common.PagingInfo{
 			PageSize: queryParams.PageSize,
@@ -171,10 +171,10 @@ func (s *PlatformPMService) GetMembers(ctx context.Context, request *pb.GetMembe
 	orgUnitType := ""
 	orgUnitID := types.MustParseUUID(request.OrgUnitId)
 	if request.OrgUnitType == api.OrgUnitTypeOrganizations {
-		orgUnitType = apicommon.Organization
+		orgUnitType = types.OrganizationLevel
 		isProject = false
 	} else {
-		orgUnitType = apicommon.Project
+		orgUnitType = types.ProjectLevel
 	}
 
 	// do permission check
@@ -255,7 +255,7 @@ func (s *PlatformPMService) GetMembers(ctx context.Context, request *pb.GetMembe
 //	-- if check pass, returns the status of queried org-unit
 //	-- if check didn't pass, returns the status of org-unit which didn't pass the check
 func (s *PlatformPMService) GetAndCheckInStatus(
-	orgUnitType apicommon.EntityType,
+	orgUnitType string,
 	orgUnitID types.UUID,
 	expectStatus []string,
 	checkAncestorOrgUnit bool,
@@ -263,7 +263,7 @@ func (s *PlatformPMService) GetAndCheckInStatus(
 	var queriedOrgUnitStatus string
 	queryOrgUnitType := orgUnitType
 	queryOrgUnitID := orgUnitID
-	for index := 0; queryOrgUnitType != apicommon.Platform; index++ {
+	for index := 0; queryOrgUnitType != types.PlatformLevel; index++ {
 		orgUnit, err := s.GetOrgUnit(queryOrgUnitType, queryOrgUnitID)
 		if err != nil {
 			return "", err
@@ -294,7 +294,7 @@ func (s *PlatformPMService) GetAndCheckInStatus(
 
 // GetOrgUnit query an organization / project /queue
 func (s *PlatformPMService) GetOrgUnit(
-	orgUnitType apicommon.EntityType,
+	orgUnitType string,
 	orgUnitID types.UUID,
 ) (
 	orgUnit *api.SimplifiedOrgUnitInfo,
@@ -302,11 +302,11 @@ func (s *PlatformPMService) GetOrgUnit(
 ) {
 	var queryResult []*api.SimplifiedOrgUnitInfo
 	switch orgUnitType {
-	case apicommon.Organization:
+	case types.OrganizationLevel:
 		queryResult, err = s.pmDBModel.GetOrganizationsWithIDs([]types.UUID{orgUnitID})
-	case apicommon.Project:
+	case types.ProjectLevel:
 		queryResult, err = s.pmDBModel.GetProjectsWithIDs([]types.UUID{orgUnitID})
-	case apicommon.Queue:
+	case types.QueueLevel:
 		queryResult, err = s.pmDBModel.GetQueuesWithIDs([]types.UUID{orgUnitID})
 	default:
 		return nil, errorsrpc.NewRPCError(codes.InvalidParams,
@@ -471,7 +471,7 @@ func (s *PlatformPMService) GetStorageKeptItemList(
 	case types.MemberStr:
 		storageItems, total, err = s.queryMemberStorageKept(
 			ctx, request.Header, pagingParams, orgUnitIDsAllowed, request.Name)
-	case apicommon.Project, apicommon.Organization:
+	case types.ProjectLevel, types.OrganizationLevel:
 		storageItems, total, err = s.queryOrgUnitStorageKept(
 			ctx, request.Header, pagingParams, orgUnitIDsAllowed, request.Type, request.Name)
 	}
@@ -553,7 +553,7 @@ func (s *PlatformPMService) queryMemberStorageKept(
 				UserId: relation.UserID,
 			},
 		}
-		if relation.PeerType == apicommon.Project {
+		if relation.PeerType == types.ProjectLevel {
 			storageItem.ProjectId = relation.PeerID.String()
 		} else {
 			storageItem.OrganizationId = relation.PeerID.String()
@@ -625,7 +625,7 @@ func (s *PlatformPMService) queryOrgUnitStorageKept(
 	var total int64
 	var storageItems []*pb.StorageKeptItem
 
-	if orgUnitType == apicommon.Organization {
+	if orgUnitType == types.OrganizationLevel {
 		var organizations []*api.Organization
 		organizations, total, err = s.pmDBModel.GetOrganizations(queryParam)
 		if total > 0 {
@@ -637,7 +637,7 @@ func (s *PlatformPMService) queryOrgUnitStorageKept(
 					OrganizationId: organization.ID.String(),
 				}
 				orgUnits[index] = &internalapi.OrgUnit{
-					Type: apicommon.Organization,
+					Type: types.OrganizationLevel,
 					ID:   organization.ID,
 				}
 			}
@@ -655,10 +655,10 @@ func (s *PlatformPMService) queryOrgUnitStorageKept(
 					ProjectId:      project.ID.String(),
 				}
 				orgUnits = append(orgUnits, &internalapi.OrgUnit{
-					Type: apicommon.Project,
+					Type: types.ProjectLevel,
 					ID:   project.ID,
 				}, &internalapi.OrgUnit{
-					Type: apicommon.Organization,
+					Type: types.OrganizationLevel,
 					ID:   project.OrganizationID,
 				})
 			}

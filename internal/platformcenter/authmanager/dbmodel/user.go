@@ -89,8 +89,8 @@ func (iamdb *iamDB) GetUserGlobalRolesAndStatus(db *gorm.DB, users []*api.User) 
 	[]*pb.UserBasicInfo,
 	error,
 ) {
-	platformType := apicommon.Platform
-	platformID := types.MustParseUUID(apicommon.PlatformEntityID)
+	platformType := types.PlatformLevel
+	platformID := types.MustParseUUID(types.PlatformEntityID)
 
 	userBasicInfos := make([]*pb.UserBasicInfo, 0, len(users))
 	var upr pbapi.UserPeerRelation

@@ -180,15 +180,15 @@ func (h *BatchHandler) convertToPBBatchJobDetail(ctx context.Context,
 	queryArray := []*project.OrgUnit{
 		{
 			ID:   job.ProjectID,
-			Type: api.Project,
+			Type: types.ProjectLevel,
 		},
 		{
 			ID:   job.OrganizationID,
-			Type: api.Organization,
+			Type: types.OrganizationLevel,
 		},
 		{
 			ID:   job.RuntimeConfig.QueueID,
-			Type: api.Queue,
+			Type: types.QueueLevel,
 		},
 	}
 
@@ -330,15 +330,15 @@ func (h *BatchHandler) convertToPBBatchJobList(
 	queryArray := []*project.OrgUnit{
 		{
 			ID:   job.ProjectID,
-			Type: api.Project,
+			Type: types.ProjectLevel,
 		},
 		{
 			ID:   job.OrganizationID,
-			Type: api.Organization,
+			Type: types.OrganizationLevel,
 		},
 		{
 			ID:   job.RuntimeConfig.QueueID,
-			Type: api.Queue,
+			Type: types.QueueLevel,
 		},
 	}
 

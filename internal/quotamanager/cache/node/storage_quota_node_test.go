@@ -1,7 +1,6 @@
 package node
 
 import (
-	api2 "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 )
 
@@ -27,8 +26,8 @@ func (suite *NodeSuite) TestUtil() {
 		AssetStorageQuotaGiB:       500,
 		DevelopmentStorageQuotaGiB: 300,
 	}
-	storageNode := BuildStorageNode(entityID, api2.EntityIntOrganization, originalQuota)
+	storageNode := BuildStorageNode(entityID, types.OwnerTypeOrganization, originalQuota)
 	suite.Equal(entityID, storageNode.id)
-	suite.Equal(int(api2.EntityIntOrganization), storageNode.entityIntType)
+	suite.Equal(types.OwnerTypeOrganization, storageNode.entityIntType)
 	suite.Equal(originalQuota, storageNode.quota)
 }

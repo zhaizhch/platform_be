@@ -7,7 +7,6 @@ package node
 import (
 	"sync"
 
-	api2 "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 
 	"go.uber.org/zap"
@@ -29,7 +28,7 @@ type TreeNode[T any, V StringOrUUID] struct { //nolint // embedded read-write mu
 	sync.RWMutex
 	id            V          // entity id, platformID, organizationID, projectID, queueID, userID(used for storage).
 	quotaID       types.UUID // storage quota don't have it
-	entityIntType api2.EntityIntType
+	entityIntType types.OwnerType
 	parent        *TreeNode[T, V]
 	children      []*TreeNode[T, V]
 	quota         T
@@ -165,12 +164,12 @@ func (n *TreeNode[T, V]) SetQuotaID(quotaID types.UUID) {
 }
 
 // GetEntityIntType returns the entityIntType of the current node.
-func (n *TreeNode[T, V]) GetEntityIntType() api2.EntityIntType {
+func (n *TreeNode[T, V]) GetEntityIntType() types.OwnerType {
 	return n.entityIntType
 }
 
 // SetEntityIntType sets the entityIntType of the current node.
-func (n *TreeNode[T, V]) SetEntityIntType(entityIntType api2.EntityIntType) {
+func (n *TreeNode[T, V]) SetEntityIntType(entityIntType types.OwnerType) {
 	n.entityIntType = entityIntType
 }
 

@@ -18,7 +18,7 @@ import (
 // input params:
 //   - orgUnitType: "organization" / "project" / "queue"
 func (dbm *pmcDBModel) UpdateMemberRole(
-	orgUnitType apicommon.EntityType,
+	orgUnitType string,
 	orgUnitID types.UUID,
 	userID int64,
 	roleIDs []int64,
@@ -81,7 +81,7 @@ func (dbm *pmcDBModel) UpdateMemberRole(
 // AddMember add a member with its roles into the org-unit
 // When the user has been a member with same roles in the org-unit, do nothing; and if the user
 // already existed with different roles, returns error.
-func (dbm *pmcDBModel) AddMember(orgUnitType apicommon.EntityType,
+func (dbm *pmcDBModel) AddMember(orgUnitType string,
 	orgUnitID types.UUID,
 	addRequest *pb.MemberRoleRequest,
 	param *AddMemberParam,
@@ -166,7 +166,7 @@ func (dbm *pmcDBModel) AddMember(orgUnitType apicommon.EntityType,
 // When orgUnitType is "", query based on orgUnitID only
 func (dbm *pmcDBModel) RemoveMember(
 	userID int64,
-	orgUnitType apicommon.EntityType,
+	orgUnitType string,
 	orgUnitIDs []types.UUID,
 ) error {
 	return dbm.db.Transaction(func(tx *gorm.DB) error {
@@ -202,7 +202,7 @@ func (dbm *pmcDBModel) RemoveMember(
 
 // RemoveMembersInAllSubs remove one member from the organization / project and all its under projects and queues
 func (dbm *pmcDBModel) RemoveMembersInAllSubs(
-	orgUnitType apicommon.EntityType,
+	orgUnitType string,
 	orgUnitID types.UUID,
 	userID int64,
 ) error {
@@ -243,11 +243,11 @@ func (dbm *pmcDBModel) RemoveMembersInAllSubs(
 	})
 }
 
-func (dbm *pmcDBModel) lockAndGetOrgUnitOwner(tx *gorm.DB, orgUnitType apicommon.EntityType, orgUnitID types.UUID) (
+func (dbm *pmcDBModel) lockAndGetOrgUnitOwner(tx *gorm.DB, orgUnitType string, orgUnitID types.UUID) (
 	int64,
 	error,
 ) {
-	if orgUnitType == apicommon.Project {
+	if orgUnitType == types.ProjectLevel {
 		var project api.Project
 		if err := tx.Model(&api.Project{}).Clauses(clause.Locking{Strength: "UPDATE"}).
 			Where("id = ?", orgUnitID).
@@ -255,7 +255,7 @@ func (dbm *pmcDBModel) lockAndGetOrgUnitOwner(tx *gorm.DB, orgUnitType apicommon
 			return 0, err
 		}
 		return project.Owner, nil
-	} else if orgUnitType == apicommon.Organization {
+	} else if orgUnitType == types.OrganizationLevel {
 		var organization api.Organization
 		if err := tx.Model(&api.Organization{}).Clauses(clause.Locking{Strength: "UPDATE"}).
 			Where("id = ?", orgUnitID).
@@ -314,7 +314,7 @@ func (dbm *pmcDBModel) UpdateMember(
 
 func (dbm *pmcDBModel) updateOwnerRoles(
 	tx *gorm.DB,
-	orgUnitType apicommon.EntityType,
+	orgUnitType string,
 	orgUnitID types.UUID,
 	newOwnerID int64,
 ) error {
@@ -335,7 +335,7 @@ func (dbm *pmcDBModel) updateOwnerRoles(
 
 	// set the owner as the Admin
 	roleID := apicommon.RoleIDMap[apicommon.ProjectRoleAdmin]
-	if orgUnitType == apicommon.Organization {
+	if orgUnitType == types.OrganizationLevel {
 		roleID = apicommon.RoleIDMap[apicommon.OrganizationRoleAdmin]
 	}
 	userRoleInRelation := &api.UserRelationRoles{
@@ -351,7 +351,7 @@ func (dbm *pmcDBModel) updateOwnerRoles(
 
 	// delete the normal user role if there is
 	roleID = apicommon.RoleIDMap[apicommon.ProjectRoleUser]
-	if orgUnitType == apicommon.Organization {
+	if orgUnitType == types.OrganizationLevel {
 		roleID = apicommon.RoleIDMap[apicommon.OrganizationRoleUser]
 	}
 	if err := tx.Delete(&api.UserRelationRoles{},

@@ -53,7 +53,7 @@ func CheckListPermissionsAndGetOrg(
 	// 筛选出 Type 为 "project" 的 OrgUnit，并将它们的 ID 组装成 UUID 列表
 	projectIDs := types.NewUUIDList(0)
 	for _, target := range gotTargets {
-		if target != nil && target.Type == api.Project {
+		if target != nil && target.Type == types.ProjectLevel {
 			projectIDs = append(projectIDs, target.ID)
 		}
 	}
@@ -84,7 +84,7 @@ func CheckQueueWithParentID(
 
 	orgUnitMap, badIDs, err := project.GetOrgUnitsWithIDs(db, []*project.OrgUnit{
 		{
-			Type: api.Queue,
+			Type: types.QueueLevel,
 			ID:   queueID,
 		},
 	}, true)

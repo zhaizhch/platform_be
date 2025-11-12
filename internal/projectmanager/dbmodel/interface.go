@@ -4,7 +4,6 @@ package dbmodel
 import (
 	"errors"
 
-	apicommon "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
@@ -46,15 +45,15 @@ type PMCDBModel interface {
 	UpdateQueueStatus(id types.UUID, newStatus string, oldStatus []string) error
 
 	// AddMember add a member with the member's roles to the org-unit
-	AddMember(apicommon.EntityType, types.UUID, *pb.MemberRoleRequest, *AddMemberParam) error
+	AddMember(string, types.UUID, *pb.MemberRoleRequest, *AddMemberParam) error
 	// UpdateMemberRole update a member's roles in the org-unit
-	UpdateMemberRole(orgUnitType apicommon.EntityType, orgUnitID types.UUID, userID int64, roleIDs []int64) error
+	UpdateMemberRole(orgUnitType string, orgUnitID types.UUID, userID int64, roleIDs []int64) error
 	// UpdateMember update a member's basic info (like status) in the org-unit
 	UpdateMember(queryParam *UpdMemberParam, colNames []MemberColumn, colValues []interface{}) error
 	// RemoveMember remove a member from the org-unit
-	RemoveMember(userID int64, orgUnitType apicommon.EntityType, orgUnitID []types.UUID) error
+	RemoveMember(userID int64, orgUnitType string, orgUnitID []types.UUID) error
 	// RemoveMembersInAllSubs remove one member from the org-unit and all the underlying org-units
-	RemoveMembersInAllSubs(orgUnitType apicommon.EntityType, orgUnitID types.UUID, userID int64) error
+	RemoveMembersInAllSubs(orgUnitType string, orgUnitID types.UUID, userID int64) error
 }
 
 // ErrOperationConstraintFailed fails due to unsatisfied operation constraints
@@ -83,7 +82,7 @@ const (
 
 // UpdMemberParam the query params for member update
 type UpdMemberParam struct {
-	OrgUnitType apicommon.EntityType
+	OrgUnitType string
 	OrgUnitID   types.UUID
 	UserID      int64
 	Status      []string

@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 
-	apicommon "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 
 	"gorm.io/gorm"
@@ -435,16 +434,16 @@ func BuildAdminScopeFromOrgTree(tree []*OrgUnitInTree) AdminScope {
 			return
 		}
 		switch node.Type {
-		case apicommon.Organization:
+		case types.OrganizationLevel:
 			currentOrg := node.ID
 			scope.addOrganization(currentOrg, node.Name)
 			for _, child := range node.Children {
 				walk(child, currentOrg, node.Name)
 			}
-		case apicommon.Project:
+		case types.ProjectLevel:
 			orgID := parentOrg
 			orgName := parentOrgName
-			if orgID.IsEmpty() && node.Parent != nil && node.Parent.Type == apicommon.Organization {
+			if orgID.IsEmpty() && node.Parent != nil && node.Parent.Type == types.OrganizationLevel {
 				orgID = node.Parent.ID
 				orgName = node.Parent.Name
 			}
