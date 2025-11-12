@@ -331,6 +331,7 @@ func init() {
 			types.JobK8sObjectTypeJob:             &jobResolver{},
 			types.JobK8sObjectTypeDeployment:      &deploymentResolver{},
 			types.JobK8sObjectTypeRayClusterFleet: &rayClusterFleetResolver{},
+			types.JobK8sObjectTypeStormService:    &stormServiceResolver{},
 		},
 	}
 }
@@ -369,6 +370,10 @@ func doInitRepo(resourceClients client.ResourceClientOperation,
 			types.JobK8sObjectTypeSecret:     newSecretRepo(resourceClients.GetKubeClient(), k8sfactory),
 			// aibrix
 			types.JobK8sObjectTypeRayClusterFleet: newRayClusterFleetRepo(
+				resourceClients.GetAIBrixClient(),
+				aibrixFactory,
+			),
+			types.JobK8sObjectTypeStormService: newStormServiceRepo(
 				resourceClients.GetAIBrixClient(),
 				aibrixFactory,
 			),
