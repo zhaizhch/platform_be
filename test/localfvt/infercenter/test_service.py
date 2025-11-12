@@ -327,8 +327,8 @@ class TestServiceManager:
         wrong_platform_headers = get_request_header(project=project, organization=organization)
         wrong_platform_headers.update(platform_auth_headers["testuser-4"])
         status, _, res_body = client.get(f"/api/v2/inferenceservices/{infer_id_platform}", headers=wrong_platform_headers)
-        assert status in [400, 403, 404], f"使用项目 ID 的 header 查询平台级共享推理服务应该失败，状态码: {status}, 响应: {res_body}"
-        print(f"✅ 使用项目 ID 的 header 查询平台级共享推理服务正确返回错误: {status}")
+        assert status == 200, f"使用项目 ID 的 header 查询平台级共享推理服务应该成功，状态码: {status}, 响应: {res_body}"
+        print(f"使用项目 ID 的 header 查询平台级共享推理服务成功: {status}")
 
         # 测试查询项目级共享推理服务时使用不同项目的 header 应该失败
         status, _, res_body = client.get(f"/api/v2/inferenceservices/{infer_id}", headers=wrong_project_headers)
@@ -735,6 +735,70 @@ class TestServiceManager:
         status, _, res_body = client.get(f"/api/v2/inferenceservices?owner_type={OWNER_TYPE_PROJECT}&owner_type={OWNER_TYPE_ORGANIZATION}", headers=headers)
         assert status == 200, f"按项目级和组织级过滤失败, 响应: {res_body}"
         assert int(res_body.paging.total) == 4, f"应该看到4个推理服务"
+
+    @pytest.mark.smoke
+    def test_infer_service_access_control(self, ctx, platform_auth_headers, precreated_orgs_and_projects):
+        """ Inference Service Access Control - 测试非项目成员无法访问项目共享推理服务 """
+
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
+        infercenter = ctx.grpc_server("InferCenter")
+        infercenter.start()
+
+        client = infercenter.client(endpoint="restful")
+
+        # 获取组织1-项目B的信息（testuser-7 不是这个项目的成员）
+        # queue121 对应组织1-项目B
+        org1_project_b_org, org1_project_b_id, _ = get_queue_info("queue121", precreated_orgs_and_projects)
+
+        # 获取组织2-项目A的信息（testuser-7 是这个项目的 owner）
+        # queue211 对应组织2-项目A
+        org2_project_a_org, org2_project_a_id, _ = get_queue_info("queue211", precreated_orgs_and_projects)
+
+        # testdata 中组织1-项目B的共享推理服务ID
+        org1_project_b_shared_service_id = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbb2"
+
+        # 使用 testuser-7（属于组织2，不是组织1-项目B的成员）
+        headers_testuser7 = get_request_header(in_management_mode=False)
+        headers_testuser7.update(platform_auth_headers["testuser-7"])
+
+        # 测试1: testuser-7 尝试获取组织1-项目B的共享推理服务详情（不提供 project-id 和 organization-id）
+        # 应该失败，因为：
+        # - CheckAuth 会走到平台级别分支，直接通过
+        # - 但业务层的 validateProjectScope 会要求 project-id，如果为空则返回错误
+        # - 或者如果允许通过，也应该验证用户是否有权限访问该项目
+        status, _, res_body = client.get(f"/api/v2/inferenceservices/{org1_project_b_shared_service_id}", headers=headers_testuser7)
+        assert status in [400, 403], f"testuser-7 不应该能够访问组织1-项目B的共享推理服务（不提供 project-id），状态码: {status}, 响应: {res_body}"
+        print(f"✅ testuser-7 无法访问组织1-项目B的共享推理服务（不提供 project-id），正确返回错误: {status}")
+
+        # 测试2: testuser-7 尝试获取组织1-项目B的共享推理服务详情（提供错误的 project-id，使用组织2-项目A的 project-id）
+        # 应该失败，因为 project-id 不匹配
+        headers_testuser7_wrong_project = get_request_header(project=org2_project_a_id, organization=org2_project_a_org, in_management_mode=False)
+        headers_testuser7_wrong_project.update(platform_auth_headers["testuser-7"])
+        status, _, res_body = client.get(f"/api/v2/inferenceservices/{org1_project_b_shared_service_id}", headers=headers_testuser7_wrong_project)
+        assert status in [400, 403], f"testuser-7 不应该能够访问组织1-项目B的共享推理服务（project-id 不匹配），状态码: {status}, 响应: {res_body}"
+        print(f"✅ testuser-7 无法访问组织1-项目B的共享推理服务（project-id 不匹配），正确返回错误: {status}")
+
+        # 测试3: testuser-7 尝试获取组织1-项目B的共享推理服务详情（提供正确的 project-id，但用户不是项目成员）
+        # 应该失败，因为 testuser-7 不是组织1-项目B的成员
+        # CheckAuth 应该检查用户是否有权限访问该项目，如果没有权限则返回 403
+        headers_testuser7_correct_project = get_request_header(project=org1_project_b_id, organization=org1_project_b_org, in_management_mode=False)
+        headers_testuser7_correct_project.update(platform_auth_headers["testuser-7"])
+        status, _, res_body = client.get(f"/api/v2/inferenceservices/{org1_project_b_shared_service_id}", headers=headers_testuser7_correct_project)
+        assert status == 403, f"testuser-7 不应该能够访问组织1-项目B的共享推理服务（不是项目成员），状态码: {status}, 响应: {res_body}"
+        print(f"✅ testuser-7 无法访问组织1-项目B的共享推理服务（不是项目成员），正确返回403")
+
+        # 测试4: testuser-7 可以访问自己项目（组织2-项目A）的共享推理服务
+        # 组织2-项目A的共享推理服务ID
+        org2_project_a_shared_service_id = "cccccccc-cccc-cccc-cccc-ccccccccccc3"
+        headers_testuser7_own_project = get_request_header(project=org2_project_a_id, organization=org2_project_a_org, in_management_mode=False)
+        headers_testuser7_own_project.update(platform_auth_headers["testuser-7"])
+        status, _, res_body = client.get(f"/api/v2/inferenceservices/{org2_project_a_shared_service_id}", headers=headers_testuser7_own_project)
+        assert status == 200, f"testuser-7 应该能够访问组织2-项目A的共享推理服务，状态码: {status}, 响应: {res_body}"
+        print(f"✅ testuser-7 可以访问组织2-项目A的共享推理服务")
+
+        print("\n✅ 推理服务访问控制测试全部通过！")
 
 
 # 不添加装饰器: 本函数不作为单独用例执行，仅用于其他case调用
