@@ -6,6 +6,7 @@ import (
 	apicommon "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/dbmodel"
 
 	"gorm.io/gorm"
 )
@@ -354,10 +355,12 @@ func GetParentOrgUnitType(orgUnitType string) string {
 	}
 }
 
-// GetParentOrgUnit get an orgunit's parent
+// GetParentOrgUnit get an org-unit's parent
+// When includingDeleted is 'ture' and the org-unit is not found, try to find from deleted ones
 func GetParentOrgUnit(
 	db *gorm.DB,
 	orgUnit *OrgUnit,
+	includingDeleted bool,
 ) (*OrgUnit, error) {
 	if orgUnit.Type == types.PlatformLevel {
 		return nil, fmt.Errorf("cannot get parent of platform type")
@@ -376,11 +379,73 @@ func GetParentOrgUnit(
 		ID:   orgUnit.ID,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("failed to query ancestors of %s %v", orgUnit.Type, orgUnit.ID)
+		if !includingDeleted {
+			return nil, fmt.Errorf("failed to query ancestors of %s %v", orgUnit.Type, orgUnit.ID)
+		}
+
+		// try to find the org-unit from deleted items
+		var deletedOrgUnit interface{}
+		deletedOrgUnit, err = getDeletedOrgUnit(db, orgUnit.Type, orgUnit.ID)
+		if err != nil || deletedOrgUnit == nil {
+			return nil, fmt.Errorf("failed to find org-unit %s %v: %w", orgUnit.Type, orgUnit.ID, err)
+		}
+
+		parentOrgUnit := &OrgUnit{
+			Type: parentType,
+		}
+		if orgUnit.Type == types.QueueLevel {
+			queue := deletedOrgUnit.(*api.Queue)
+			parentOrgUnit.ID = queue.ProjectID
+		} else if orgUnit.Type == types.ProjectLevel {
+			project := deletedOrgUnit.(*api.Project)
+			parentOrgUnit.ID = project.OrganizationID
+		}
+		return parentOrgUnit, nil
 	}
 
 	return &OrgUnit{
 		Type: parentType,
 		ID:   ancestorOrgUnits[0].ID,
 	}, nil
+}
+
+func getDeletedOrgUnit(db *gorm.DB, orgUnitType string, orgUnitID types.UUID) (interface{}, error) {
+	dbModel := dbmodel.NewDBModel(db)
+	queryParams := &api.QueryOrgUnitsParam{
+		IDs:     []types.UUID{orgUnitID},
+		Paging:  types.NewNoPaging(),
+		Deleted: true,
+	}
+
+	if orgUnitType == types.OrganizationLevel {
+		organizations, _, err := dbModel.GetOrganizations(queryParams)
+		if err != nil {
+			return nil, fmt.Errorf("failed to get organizations: %w", err)
+		}
+		if len(organizations) == 0 {
+			return nil, nil
+		}
+		return organizations[0], nil
+	}
+	if orgUnitType == types.ProjectLevel {
+		projects, _, err := dbModel.GetProjects(queryParams)
+		if err != nil {
+			return nil, fmt.Errorf("failed to get projects: %w", err)
+		}
+		if len(projects) == 0 {
+			return nil, nil
+		}
+		return projects[0], nil
+	}
+	if orgUnitType == types.QueueLevel {
+		queues, err := dbModel.GetQueues(queryParams)
+		if err != nil {
+			return nil, fmt.Errorf("failed to get queues: %w", err)
+		}
+		if len(queues) == 0 {
+			return nil, nil
+		}
+		return queues[0], nil
+	}
+	return nil, nil
 }

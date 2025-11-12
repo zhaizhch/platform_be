@@ -146,6 +146,12 @@ service ProjectService {
     };
   }
 
+  //DeleteStorageKeptItem - delete the storage kept organizations / projects/ members
+  rpc DeleteStorageKeptItem(DeleteStorageKeptRequest) returns (aipilot.v2.common.SuccessResponse){
+    option (google.api.http) = {
+      delete : "/api/v2/storage-kept/{type}"
+    };
+  }
 
   //following are APIs used in normal user's angle
 

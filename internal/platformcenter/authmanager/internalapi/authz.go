@@ -306,7 +306,7 @@ func getAndCheckPermissionsOnParent(
 		return false, permissionList, nil
 	}
 
-	parentOrgUnit, _ := apipm.GetParentOrgUnit(db, &orgUnit)
+	parentOrgUnit, _ := apipm.GetParentOrgUnit(db, &orgUnit, false)
 	if parentOrgUnit == nil {
 		return false, permissionList, nil
 	}

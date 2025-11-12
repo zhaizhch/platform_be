@@ -376,7 +376,7 @@ func verifyPermissionOnParent(
 	orgUnit *internalapi.OrgUnit,
 	permissionItem *permissionItemInternal,
 ) error {
-	orgUnit, err := internalapi.GetParentOrgUnit(db, orgUnit)
+	orgUnit, err := internalapi.GetParentOrgUnit(db, orgUnit, false)
 	if err != nil {
 		return errorrpc.NewRPCError(codes.FailCheckPermissions, err.Error())
 	}

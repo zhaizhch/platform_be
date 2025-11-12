@@ -93,4 +93,7 @@ var (
 	// FailGetMembers failed to get members
 	FailGetMembers = Factory.RegisterCode(
 		"120128", "FailGetMembers", codes.Internal, http.StatusInternalServerError)
+	// FailDeleteStorageQuota failed to delete storage quota
+	FailDeleteStorageQuota = Factory.RegisterCode(
+		"120129", "FailDeleteStorageQuota", codes.Internal, http.StatusInternalServerError)
 )

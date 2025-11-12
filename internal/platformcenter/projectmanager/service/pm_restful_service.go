@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 
 	apicommon "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
@@ -852,6 +853,99 @@ func (s *PlatformPMService) DeleteQueue(
 	}
 
 	return s.PMCClient.DeleteQueue(ctx, request)
+}
+
+// DeleteStorageKeptItem delete a storage-kept item
+func (s *PlatformPMService) DeleteStorageKeptItem(
+	ctx context.Context,
+	request *pb.DeleteStorageKeptRequest,
+) (response *common.SuccessResponse, err error) {
+	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+	inManagementMode := request.Header.GetContext().GetInManagementMode()
+	if !inManagementMode {
+		return nil, errorrpc.NewRPCError(codes.PermissionDenied,
+			"no permission in non-management mode")
+	}
+
+	// validate the request params
+	orgUnitType, orgUnitID, err := validateDelStorageReq(request)
+	if err != nil {
+		return nil, err
+	}
+
+	// check permissions
+	if !isGlobalAdmin(s.pmDBModel.GetDB(), userID) {
+		permissionItem := &permissionItemInternal{
+			UserID:           userID,
+			InManagementMode: true,
+			FailOnNoneActive: false,
+			Operation:        "delete storage-kept",
+			OrgUnit: &internalapi.OrgUnit{
+				Type: orgUnitType,
+				ID:   orgUnitID,
+			},
+		}
+		if request.Type == types.MemberStr {
+			permissionItem.Permissions = []apicommon.PlatformPermission{
+				apicommon.PermissionManageMember,
+			}
+		} else if request.Type == types.OrganizationLevel {
+			permissionItem.Permissions = []apicommon.PlatformPermission{
+				apicommon.PermissionDeleteOrganization,
+			}
+		} else {
+			permissionItem.Permissions = []apicommon.PlatformPermission{
+				apicommon.PermissionDeleteProject,
+			}
+		}
+		err = verifyPermissionInternal(s.pmDBModel.GetDB(), logger, permissionItem)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	return s.PMCClient.DeleteStorageKeptItem(ctx, request)
+}
+
+func validateDelStorageReq(request *pb.DeleteStorageKeptRequest) (
+	orgUnitType string,
+	orgUnitID types.UUID,
+	err error,
+) {
+	var projectID types.UUID
+	var organizationID types.UUID
+	if request.Type == types.MemberStr {
+		var memberID int64
+		memberID, err = strconv.ParseInt(request.Id, 10, 64)
+		if err != nil || memberID <= 0 {
+			return "", types.UUID{}, errorrpc.NewRPCError(codes.InvalidParams,
+				"the requested id (member's id) must be an integer greater than 0")
+		}
+
+		projectID = types.MustParseUUIDContainEmptyStr(request.ProjectId)
+		organizationID = types.MustParseUUIDContainEmptyStr(request.OrganizationId)
+		if projectID.IsEmpty() && organizationID.IsEmpty() {
+			return "", types.UUID{}, errorrpc.NewRPCError(codes.InvalidParams,
+				"organization_id or project_id cannot be empty")
+		}
+		if !projectID.IsEmpty() {
+			return types.ProjectLevel, projectID, nil
+		}
+		return types.OrganizationLevel, organizationID, nil
+	}
+
+	orgUnitID = types.MustParseUUIDContainEmptyStr(request.Id)
+	if orgUnitID.IsEmpty() {
+		return "", types.UUID{}, errorrpc.NewRPCError(codes.InvalidParams,
+			fmt.Sprintf("the requested id (%s's id) must be valid uuid", request.Type))
+	}
+
+	if request.Type == types.OrganizationLevel {
+		return types.OrganizationLevel, orgUnitID, nil
+	}
+	return types.ProjectLevel, orgUnitID, nil
 }
 
 func validateMemberCount(req *pb.ManageMembersRequest) error {

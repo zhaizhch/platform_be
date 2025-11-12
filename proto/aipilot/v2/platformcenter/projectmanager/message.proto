@@ -460,6 +460,25 @@ message GetStorageKeptRequest{
   string name = 12;
 }
 
+message DeleteStorageKeptRequest{
+  aipilot.v2.common.Header header = 1;
+
+  // the type support:
+  // - organization: delete the storage kept of organization type
+  // - project: delete the storage kept of project type
+  // - member: delete the storage kept of member type
+  string type = 11 [(validate.rules).string = {in: ["organization", "project", "member"] }];
+
+  // for "member" type, specify the user id of the item;
+  // for "organization" types, specify the organization id
+  // for "project" types, specify the project id
+  string id = 12;
+  // only for "member" type, specify it when it is a item deleted from organization
+  string organization_id = 13;
+  // only for "member" type, specify it when it is a item deleted from project
+  string project_id = 14;
+}
+
 message StorageKeptItem{
   string id = 1;
   aipilot.v2.platformcenter.authmanager.UserSimplifiedInfo member_info = 2;

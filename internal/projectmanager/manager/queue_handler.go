@@ -247,7 +247,7 @@ func (m *PMCManager) RemoveQueueMembers(ctx context.Context, request *pbcenter.M
 	updateColValues = append(updateColValues, apicommon.DELETING)
 	for _, member := range request.MemberList {
 		updateMemberParam.UserID = member.UserId
-		if err := m.pmcDBModel.UpdateMember(updateMemberParam, updateColNames, updateColValues); err != nil {
+		if err := m.pmcDBModel.UpdateMember(updateMemberParam, updateColNames, updateColValues, false); err != nil {
 			failedUserIDs = append(failedUserIDs, member.UserId)
 			logger.Errorf("failed to remove user %d from queue %v: %s", member.UserId, queueID, err)
 			if errors.Is(err, gorm.ErrRecordNotFound) {

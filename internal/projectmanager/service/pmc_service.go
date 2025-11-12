@@ -11,6 +11,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/components"
 	errorrpc "gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/projectmanager/manager"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbcenter "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/projectmanager"
@@ -159,4 +160,15 @@ func (s *PMCService) DeleteQueue(
 	request *pbcenter.DeleteQueueRequest,
 ) (reply *pbcommon.SuccessResponse, err error) {
 	return s.pmcManager.DeleteQueue(ctx, request)
+}
+
+// DeleteStorageKeptItem API
+func (s *PMCService) DeleteStorageKeptItem(
+	ctx context.Context,
+	request *pbcenter.DeleteStorageKeptRequest,
+) (reply *pbcommon.SuccessResponse, err error) {
+	if request.Type == types.MemberStr {
+		return s.pmcManager.DeleteMemberStorageQuota(ctx, request)
+	}
+	return s.pmcManager.DeleteOrgUnitStorageQuota(ctx, request)
 }

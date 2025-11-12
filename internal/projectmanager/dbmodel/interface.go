@@ -17,14 +17,14 @@ type PMCDBModel interface {
 	// CreateOrganization create an organization
 	CreateOrganization(organization *api.Organization) error
 	// UpdateOrganization update an organization's multiple attributes
-	UpdateOrganization(id types.UUID, columnValues map[OrgUnitCommonColumn]interface{}) error
+	UpdateOrganization(id types.UUID, columnValues map[OrgUnitCommonColumn]interface{}, isDeleted bool) error
 	// DeleteOrganization delete an organization by id
 	DeleteOrganization(id types.UUID) error
 
 	// CreateProject create a project
 	CreateProject(project *api.Project) error
 	// UpdateProject update an project's multiple attributes
-	UpdateProject(id types.UUID, columnValues map[OrgUnitCommonColumn]interface{}) error
+	UpdateProject(id types.UUID, columnValues map[OrgUnitCommonColumn]interface{}, isDeleted bool) error
 	// DeleteProject delete a project by id
 	DeleteProject(id types.UUID) error
 
@@ -49,7 +49,7 @@ type PMCDBModel interface {
 	// UpdateMemberRole update a member's roles in the org-unit
 	UpdateMemberRole(orgUnitType string, orgUnitID types.UUID, userID int64, roleIDs []int64) error
 	// UpdateMember update a member's basic info (like status) in the org-unit
-	UpdateMember(queryParam *UpdMemberParam, colNames []MemberColumn, colValues []interface{}) error
+	UpdateMember(queryParam *UpdMemberParam, colNames []MemberColumn, colValues []interface{}, isDeleted bool) error
 	// RemoveMember remove a member from the org-unit
 	RemoveMember(userID int64, orgUnitType string, orgUnitID []types.UUID) error
 	// RemoveMembersInAllSubs remove one member from the org-unit and all the underlying org-units
