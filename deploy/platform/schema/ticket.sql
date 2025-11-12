@@ -10,6 +10,7 @@ CREATE TABLE IF NOT EXISTS ticket (
     project_id UUID, -- 项目ID
     admin_operator_id BIGINT,
     extra_info JSONB NOT NULL, -- 存储 DataImportInfo, ModelImportInfo, or general_info
+    restart INTEGER DEFAULT 0, -- 表示重启次数（0没有）
     -- duration BIGINT, -- 工单处理时间，单位：秒，非终态为空(最新prd终态工单不展示该字段，废弃)
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,

@@ -41,7 +41,7 @@ class TestTicketManagerCreate:
 
     @pytest.mark.smoke
     def test_create_data_import_ticket_with_ticket_id(self, ctx, platform_auth_headers):
-        """创建数据导入工单 - 指定参考工单ID"""
+        """创建数据导入工单 - 指定参考工单ID和restart标记"""
         platformcenter = ctx.grpc_server("PlatformCenter")
         platformcenter.start()
 
@@ -72,13 +72,14 @@ class TestTicketManagerCreate:
         base_ticket_id = base_res.id
         print(f"创建基础工单成功 - ID: {base_ticket_id}")
 
-        # 创建引用基础工单的新工单
+        # 创建引用基础工单的新工单，并设置restart为true
         ref_ticket = {
-            "title": "Data Import With Ref Ticket",
-            "description": "Test data import ticket creation with reference ticket ID",
+            "title": "Data Import With Ref Ticket and Restart",
+            "description": "Test data import ticket creation with reference ticket ID and restart flag",
             "type": "DATA_IMPORT",
-            "comment": "数据导入工单测试 - 有参考工单",
+            "comment": "数据导入工单测试 - 有参考工单和restart标记",
             "ticket_id": base_ticket_id,  # 指定参考工单ID
+            "restart": True,  # 设置restart标记为true
             "data_import_info": {
                 "dataset_id": str(uuid.uuid4()),
                 "version_id": str(uuid.uuid4()),
@@ -90,9 +91,25 @@ class TestTicketManagerCreate:
         }
 
         status, _, res_body = client.post("/api/v2/tickets", body=ref_ticket, headers=headers)
-        # 应该返回错误状态码，表示不能重复创建非终态版本的工单
-        assert status == 409
-        print(f"创建工单被拒绝 - Status: {status}, Response: {res_body}")
+        assert status == 409, f"Expected status 409, got {status}: {res_body}"
+
+        # 获取工单详情，验证返回的字段
+        status, _, ticket_detail = client.get(f"/api/v2/tickets/{base_ticket_id}", headers=headers)
+        assert status == 200
+        print(f"获取工单详情成功 - Status: {status}")
+        
+        # 验证响应包含所有必需字段
+        assert ticket_detail.id == base_ticket_id, "Ticket ID mismatch"
+        assert ticket_detail.project_id, "project_id should not be empty"
+        assert ticket_detail.project_name, "project_name should not be empty"
+        assert ticket_detail.organization_id, "organization_id should not be empty"
+        assert ticket_detail.organization_name, "organization_name should not be empty"
+        
+        print(f"工单详情验证成功:")
+        print(f"  - project_id: {ticket_detail.project_id}")
+        print(f"  - project_name: {ticket_detail.project_name}")
+        print(f"  - organization_id: {ticket_detail.organization_id}")
+        print(f"  - organization_name: {ticket_detail.organization_name}")
 
     @pytest.mark.smoke
     def test_create_model_import_ticket_without_ticket_id(self, ctx, platform_auth_headers):
@@ -251,6 +268,13 @@ class TestTicketManagerList:
         # 验证我们刚刚创建的两个工单
         assert len(res_body.tickets) == 2
         print(f"查询到 {len(res_body.tickets)} 个工单")
+        
+        # 验证每个工单都有项目相关字段
+        for ticket in res_body.tickets:
+            assert ticket.project_id, f"Ticket {ticket.id} should have project_id"
+            assert ticket.project_name, f"Ticket {ticket.id} should have project_name"
+            assert ticket.organization_id, f"Ticket {ticket.id} should have organization_id"
+            assert ticket.organization_name, f"Ticket {ticket.id} should have organization_name"
         
         """测试按类型过滤工单"""
         

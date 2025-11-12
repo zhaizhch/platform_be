@@ -22,6 +22,33 @@ func (ticketRepo *ticketRepo) CreateTicketLog(ctx context.Context, db *gorm.DB, 
 	return db.WithContext(ctx).Create(log).Error
 }
 
+// CheckAndIncrementRestartCount checks if ticket can be restarted and increments restart count
+// Uses SELECT FOR UPDATE to prevent race conditions
+// Returns error if ticket has already been restarted
+func (ticketRepo *ticketRepo) CheckAndIncrementRestartCount(
+	ctx context.Context,
+	tx *gorm.DB,
+	ticketID types.UUID,
+) error {
+	var ticket api.Ticket
+	// Lock the ticket record for update
+	if err := tx.WithContext(ctx).Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", ticketID).First(&ticket).Error; err != nil {
+		return err
+	}
+
+	// Check if ticket has already been restarted (only allow restart once)
+	if ticket.Restart >= 1 {
+		return gorm.ErrInvalidData // Using standard gorm error to indicate validation failure
+	}
+
+	// Increment restart count
+	if err := tx.Model(&api.Ticket{}).Where("id = ?", ticketID).Update("restart", ticket.Restart+1).Error; err != nil {
+		return err
+	}
+
+	return nil
+}
+
 // applyFilters applies all the filter conditions to the query
 func (ticketRepo *ticketRepo) applyFilters(query *gorm.DB, req *api.ListTicketsParams) *gorm.DB {
 	// Apply organization_id filter

@@ -44,6 +44,7 @@ func convertBizTicketsToProto(bizTickets []*business.BizTicketListItem) []*pb.Ti
 			OrganizationId:    bizTicket.OrganizationID.String(),
 			ProjectId:         bizTicket.ProjectID.String(),
 			ProjectName:       bizTicket.ProjectName,
+			Restart:           bizTicket.Restart, // safe: Restart only stores 0 or 1
 		})
 	}
 
@@ -249,6 +250,11 @@ func (s *TicketManagerService) convertBizTicketDetailToProto(
 		AdminOperatorId:    bizTicketDetail.Ticket.AdminOperatorID,
 		AdminOperatorName:  bizTicketDetail.AdminOperatorName,
 		AdminOperatorEmail: bizTicketDetail.AdminOperatorEmail,
+		OrganizationId:     bizTicketDetail.OrganizationID.String(),
+		OrganizationName:   bizTicketDetail.OrganizationName,
+		ProjectId:          bizTicketDetail.ProjectID.String(),
+		ProjectName:        bizTicketDetail.ProjectName,
+		Restart:            bizTicketDetail.Restart, // safe: Restart only stores 0 or 1 for now
 	}
 
 	// Set extra info based on type

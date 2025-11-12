@@ -19,6 +19,7 @@ type Ticket struct {
 	ProjectID       types.UUID     `json:"project_id"        gorm:"type:uuid"`
 	AdminOperatorID int64          `json:"admin_operator_id"`
 	ExtraInfo       datatypes.JSON `json:"extra_info"        gorm:"not null;type:jsonb"`
+	Restart         int32          `json:"restart"           gorm:"default:0"` // restart次数（0表示未重启，1表示已重启1次）
 	// 废弃，基于最新prd，不展示终态工单耗时
 	// Duration        *int64         `json:"duration" gorm:"type:bigint"` // 终态工单的持续时间（秒），非终态为空
 }

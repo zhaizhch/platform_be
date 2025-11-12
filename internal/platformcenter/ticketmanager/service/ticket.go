@@ -138,6 +138,35 @@ func (s *TicketManagerService) CreateTicket(
 		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "invalid request parameters: %v", err)
 	}
 
+	// Step 3.5: Handle restart logic if restart flag is set
+	if request.Restart != nil && *request.Restart {
+		if refTicketID == nil {
+			traceLogger.Errorf("Restart flag set but no reference ticket ID provided")
+			return nil, commonerrors.NewRPCErrorf(
+				codes.InvalidArguments,
+				"restart flag requires a reference ticket ID (ticket_id parameter)",
+			)
+		}
+
+		// Check if the reference ticket has already been restarted
+		refTicket, err := s.ticketBusiness.GetTicketByID(ctx, request.Header, *refTicketID)
+		if err != nil {
+			traceLogger.Errorf("Failed to get reference ticket: %v", err)
+			return nil, commonerrors.NewRPCErrorf(codes.TicketNotFound, "reference ticket not found")
+		}
+
+		if refTicket.Restart > 0 {
+			traceLogger.Errorf("Reference ticket %s has already been restarted", refTicketID.String())
+			return nil, commonerrors.NewRPCErrorf(
+				codes.InvalidArguments,
+				"cannot restart a ticket that has already been restarted",
+			)
+		}
+
+		// Mark the new ticket as a restart
+		ticket.Restart = 1
+	}
+
 	// Step 4: Call business layer to create ticket
 	ticketID, err := s.ticketBusiness.CreateTicket(ctx, request.Header, ticket, refTicketID, &request.Comment)
 	if err != nil {
