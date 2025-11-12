@@ -1,62 +1,62 @@
 syntax = "proto3";
 
-package aipilot.v2.platformcenter.metric;
+package aipilot.v2.platformcenter.report;
 
-option go_package = "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/metric";
+option go_package = "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/report";
 
-import "aipilot/v2/platformcenter/metric/scopes/message.proto";
-import "aipilot/v2/platformcenter/metric/machines/message.proto";
-import "aipilot/v2/platformcenter/metric/priorities/message.proto";
-import "aipilot/v2/platformcenter/metric/usages/message.proto";
+import "aipilot/v2/platformcenter/report/scopes/message.proto";
+import "aipilot/v2/platformcenter/report/machines/message.proto";
+import "aipilot/v2/platformcenter/report/priorities/message.proto";
+import "aipilot/v2/platformcenter/report/usages/message.proto";
 
 import "google/api/annotations.proto";
 
-service MetricService {
+service ReportService {
   rpc ScopesIndex (scopes.Index.Request) returns (scopes.Index.Response) {
     option (google.api.http) = {
-      get: "/api/v2/metric/scopes"
+      get: "/api/v2/report/scopes"
     };
   }
 
   rpc ScopesShow (scopes.Show.Request) returns (scopes.Show.Response) {
     option (google.api.http) = {
-      get: "/api/v2/metric/scopes/{id}"
+      get: "/api/v2/report/scopes/{id}"
     };
   }
 
   rpc MachinesIndex (machines.Index.Request) returns (machines.Index.Response) {
     option (google.api.http) = {
-      get: "/api/v2/metric/machines"
+      get: "/api/v2/report/machines"
     };
   }
 
   rpc MachinesShow (machines.Show.Request) returns (machines.Show.Response) {
     option (google.api.http) = {
-      get: "/api/v2/metric/machines/{id}"
+      get: "/api/v2/report/machines/{id}"
     };
   }
 
   rpc PrioritiesIndex (priorities.Index.Request) returns (priorities.Index.Response) {
     option (google.api.http) = {
-      get: "/api/v2/metric/priorities"
+      get: "/api/v2/report/priorities"
     };
   }
 
   rpc PrioritiesShow (priorities.Show.Request) returns (priorities.Show.Response) {
     option (google.api.http) = {
-      get: "/api/v2/metric/priorities/{id}"
+      get: "/api/v2/report/priorities/{id}"
     };
   }
 
   rpc UsagesLatest (usages.Latest.Request) returns (usages.Latest.Response) {
     option (google.api.http) = {
-      get: "/api/v2/metric/usages/latest"
+      get: "/api/v2/report/usages/latest"
     };
   }
 
   rpc UsagesHistory (usages.History.Request) returns (usages.History.Response) {
     option (google.api.http) = {
-      get: "/api/v2/metric/usages/history"
+      get: "/api/v2/report/usages/history"
     };
   }
 }

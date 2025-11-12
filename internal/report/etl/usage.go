@@ -12,9 +12,9 @@ import (
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/env"
-	"gitlab.bjuci.io/platform-be/internal/metric/db"
-	"gitlab.bjuci.io/platform-be/internal/metric/helper"
-	"gitlab.bjuci.io/platform-be/internal/metric/model"
+	"gitlab.bjuci.io/platform-be/internal/report/db"
+	"gitlab.bjuci.io/platform-be/internal/report/helper"
+	"gitlab.bjuci.io/platform-be/internal/report/model"
 )
 
 // Usage ETL.
@@ -42,7 +42,7 @@ func scrapeFromQuota(now time.Time) {
 			}
 		}
 		if len(usages) > 0 {
-			db.Metric().Save(usages)
+			db.Report().Save(usages)
 		}
 	})
 }
@@ -72,7 +72,7 @@ func scrapeFromPrometheus(now time.Time) {
 			return raws[i].toUsages(now, scopeIDs, machineIDs, priorityIDs, jobData)
 		})...)
 		if len(usages) > 0 {
-			db.Metric().Save(usages)
+			db.Report().Save(usages)
 		}
 	})
 }
@@ -81,7 +81,7 @@ func scrapeFromPrometheus(now time.Time) {
 func sumUp(now time.Time) {
 	levels := []model.LevelEnum{model.JOB, model.QUEUE, model.PROJECT, model.ORGANIZATION}
 	sql := `
-		UPDATE metric_usages
+		UPDATE report_usages
 		SET
 			used_cpu_core_num = t.used_cpu_core_num,
 			used_mem_size = t.used_mem_size,
@@ -93,7 +93,7 @@ func sumUp(now time.Time) {
 			sub_gpu_mem_size = t.sub_gpu_mem_size
 		FROM (
 			SELECT
-				metric_usages.created_at, metric_scopes.scope_id, metric_usages.machine_id, metric_usages.priority_id,
+				report_usages.created_at, report_scopes.scope_id, report_usages.machine_id, report_usages.priority_id,
 				sum(used_cpu_core_num) used_cpu_core_num,
 				sum(used_mem_size) used_mem_size,
 				sum(used_gpu_num) used_gpu_num,
@@ -102,30 +102,30 @@ func sumUp(now time.Time) {
 				sum(mem_size) sub_mem_size,
 				sum(gpu_num) sub_gpu_num,
 				sum(gpu_mem_size) sub_gpu_mem_size
-			FROM metric_scopes
-			JOIN metric_usages ON metric_scopes.id = metric_usages.scope_id
-			WHERE metric_scopes.level = ? AND metric_usages.created_at = ?
+			FROM report_scopes
+			JOIN report_usages ON report_scopes.id = report_usages.scope_id
+			WHERE report_scopes.level = ? AND report_usages.created_at = ?
 			GROUP BY 1, 2, 3, 4
 		) t
-		WHERE metric_usages.created_at = t.created_at
-		AND metric_usages.scope_id = t.scope_id
-		AND metric_usages.machine_id = t.machine_id
-		AND metric_usages.priority_id = t.priority_id
+		WHERE report_usages.created_at = t.created_at
+		AND report_usages.scope_id = t.scope_id
+		AND report_usages.machine_id = t.machine_id
+		AND report_usages.priority_id = t.priority_id
 	`
-	helper.Each(levels, func(i int) { db.Metric().Exec(sql, levels[i], now) })
+	helper.Each(levels, func(i int) { db.Report().Exec(sql, levels[i], now) })
 	sql = `
-		UPDATE metric_usages
+		UPDATE report_usages
 		SET
 			leaf_cpu_core_num = cpu_core_num,
 			leaf_mem_size = mem_size,
 			leaf_gpu_num = gpu_num,
 			leaf_gpu_mem_size = gpu_mem_size
-		FROM metric_scopes
-		WHERE metric_scopes.id = metric_usages.scope_id AND metric_scopes.level = ? AND metric_usages.created_at = ?
+		FROM report_scopes
+		WHERE report_scopes.id = report_usages.scope_id AND report_scopes.level = ? AND report_usages.created_at = ?
 	`
-	db.Metric().Exec(sql, model.JOB, now)
+	db.Report().Exec(sql, model.JOB, now)
 	sql = `
-		UPDATE metric_usages
+		UPDATE report_usages
 		SET
 			leaf_cpu_core_num = t.leaf_cpu_core_num,
 			leaf_mem_size = t.leaf_mem_size,
@@ -133,22 +133,22 @@ func sumUp(now time.Time) {
 			leaf_gpu_mem_size = t.leaf_gpu_mem_size
 		FROM (
 			SELECT
-				metric_usages.created_at, metric_scopes.scope_id, metric_usages.machine_id, metric_usages.priority_id,
+				report_usages.created_at, report_scopes.scope_id, report_usages.machine_id, report_usages.priority_id,
 				sum(leaf_cpu_core_num) leaf_cpu_core_num,
 				sum(leaf_mem_size) leaf_mem_size,
 				sum(leaf_gpu_num) leaf_gpu_num,
 				sum(leaf_gpu_mem_size) leaf_gpu_mem_size
-			FROM metric_scopes
-			JOIN metric_usages ON metric_scopes.id = metric_usages.scope_id
-			WHERE metric_scopes.level = ? AND metric_usages.created_at = ?
+			FROM report_scopes
+			JOIN report_usages ON report_scopes.id = report_usages.scope_id
+			WHERE report_scopes.level = ? AND report_usages.created_at = ?
 			GROUP BY 1, 2, 3, 4
 		) t
-		WHERE metric_usages.created_at = t.created_at
-		AND metric_usages.scope_id = t.scope_id
-		AND metric_usages.machine_id = t.machine_id
-		AND metric_usages.priority_id = t.priority_id
+		WHERE report_usages.created_at = t.created_at
+		AND report_usages.scope_id = t.scope_id
+		AND report_usages.machine_id = t.machine_id
+		AND report_usages.priority_id = t.priority_id
 	`
-	helper.Each(levels, func(i int) { db.Metric().Exec(sql, levels[i], now) })
+	helper.Each(levels, func(i int) { db.Report().Exec(sql, levels[i], now) })
 }
 
 func etlFromPrometheus() _Data {

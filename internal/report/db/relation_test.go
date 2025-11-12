@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"gitlab.bjuci.io/platform-be/internal/metric/helper"
+	"gitlab.bjuci.io/platform-be/internal/report/helper"
 
 	"github.com/stretchr/testify/assert"
 	"gorm.io/gorm"

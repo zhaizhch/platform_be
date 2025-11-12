@@ -21,10 +21,10 @@ func TestPrime(t *testing.T) {
 	ast.Equal(db1, db2)
 }
 
-func TestMetric(t *testing.T) {
+func TestReport(t *testing.T) {
 	var num int
-	db1 := Metric()
-	db2 := Metric()
+	db1 := Report()
+	db2 := Report()
 	db1.Raw("SELECT 1").Scan(&num)
 
 	ast := assert.New(t)

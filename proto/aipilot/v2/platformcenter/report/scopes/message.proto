@@ -1,8 +1,8 @@
 syntax = "proto3";
 
-package aipilot.v2.platformcenter.metric.scopes;
+package aipilot.v2.platformcenter.report.scopes;
 
-option go_package = "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/metric/scopes";
+option go_package = "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/report/scopes";
 
 import "aipilot/v2/common/header.proto";
 

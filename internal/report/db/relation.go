@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"gitlab.bjuci.io/platform-be/internal/metric/helper"
+	"gitlab.bjuci.io/platform-be/internal/report/helper"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 	"gorm.io/gorm"

@@ -1,8 +1,8 @@
 syntax = "proto3";
 
-package aipilot.v2.platformcenter.metric.machines;
+package aipilot.v2.platformcenter.report.priorities;
 
-option go_package = "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/metric/machines";
+option go_package = "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/report/priorities";
 
 import "aipilot/v2/common/header.proto";
 
@@ -16,10 +16,10 @@ message Index {
   }
 
   message Response {
-    repeated Machine machines = 11;
+    repeated Priority priorities = 11;
   }
 
-  message Machine {
+  message Priority {
     int32 id = 1;
     int32 status = 2;
     string name = 3;
@@ -33,10 +33,10 @@ message Show {
   }
 
   message Response {
-    Machine machine = 11;
+    Priority priority = 11;
   }
 
-  message Machine {
+  message Priority {
     int32 id = 1;
     google.protobuf.Timestamp created_at = 2;
     google.protobuf.Timestamp updated_at = 3;

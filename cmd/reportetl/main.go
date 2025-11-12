@@ -1,4 +1,4 @@
-// package main for running metric ETL processes.
+// package main for running report ETL processes.
 package main
 
 import (
@@ -9,11 +9,11 @@ import (
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/env"
-	"gitlab.bjuci.io/platform-be/internal/metric/etl"
+	"gitlab.bjuci.io/platform-be/internal/report/etl"
 )
 
 func main() {
-	period, err := time.ParseDuration(env.GetEnv("METRIC_ETL_PERIOD"))
+	period, err := time.ParseDuration(env.GetEnv("REPORT_ETL_PERIOD"))
 	if err != nil {
 		period = 60 * time.Second
 	}
