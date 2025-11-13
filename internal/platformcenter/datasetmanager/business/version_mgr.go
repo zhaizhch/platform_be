@@ -58,29 +58,29 @@ func (vm *versionManager) UploadVersionFile(
 	ctx context.Context,
 	header *pbcommon.Header,
 	uploadCtx *UploadRequest,
-) error {
+) (*workerclient.UploadFilesResult, error) {
 	logger := trace.GetLogger(ctx)
 
 	// Get dataset to check ownership and permissions
 	dataset, err := vm.datasetRepo.GetByID(ctx, vm.db, uploadCtx.DatasetID)
 	if err != nil {
-		return NewErrNotFound("dataset", uploadCtx.DatasetID.String())
+		return nil, NewErrNotFound("dataset", uploadCtx.DatasetID.String())
 	}
 
 	// Check ownership - user must be the owner of the dataset
 	if dataset.OwnerID != uploadCtx.UserID {
-		return NewErrPermissionDenied("dataset", strconv.FormatInt(uploadCtx.UserID, 10))
+		return nil, NewErrPermissionDenied("dataset", strconv.FormatInt(uploadCtx.UserID, 10))
 	}
 
 	// Get a version to check status
 	version, err := vm.versionRepo.GetByID(ctx, vm.db, uploadCtx.VersionID)
 	if err != nil {
-		return NewErrNotFound("version", uploadCtx.VersionID.String())
+		return nil, NewErrNotFound("version", uploadCtx.VersionID.String())
 	}
 
 	// Check version status - must be Empty or Uploading
 	if version.Status != types.DatasetVersionStateEmpty && version.Status != types.DatasetVersionStateUploading {
-		return NewErrValidation("version_status",
+		return nil, NewErrValidation("version_status",
 			"version status must be EMPTY or UPLOADING, current status: "+string(version.Status))
 	}
 
@@ -99,20 +99,22 @@ func (vm *versionManager) UploadVersionFile(
 	// Call worker to handle file moving
 	result, err := vm.callWorkerToUploadFiles(ctx, header, dataset, version, &workerReq)
 	if err != nil {
-		return NewErrInternal(err)
+		return nil, NewErrInternal(err)
 	}
 
 	// Check if the operation was successful
 	if result.Status != workerclient.StatusSuccess {
-		return vm.handleWorkerUploadFailure(ctx, result)
+		return result, vm.handleWorkerUploadFailure(ctx, result)
 	}
 
 	// 文件上传成功，更新版本状态和存储路径
 	if version.Status == types.DatasetVersionStateEmpty {
-		return vm.updateVersionAfterSuccessfulUpload(ctx, version, result)
+		if err := vm.updateVersionAfterSuccessfulUpload(ctx, version, result); err != nil {
+			return result, err
+		}
 	}
 
-	return nil
+	return result, nil
 }
 
 // callWorkerToUploadFiles calls the worker client to handle file moving
@@ -1187,6 +1189,73 @@ func (vm *versionManager) GetVersionsByStatus(
 	return versions, nil
 }
 
+// BatchGetDatasetVersionInfo 批量获取数据集版本信息（内部接口）
+func (vm *versionManager) BatchGetDatasetVersionInfo(
+	ctx context.Context,
+	header *pbcommon.Header,
+	datasetIDs []types.UUID,
+	versionIDs []types.UUID,
+	userID int64,
+	mgmtMode bool,
+) ([]*DatasetVersionInfoItem, error) {
+	logger := trace.GetLogger(ctx)
+	logger.Infof("BatchGetDatasetVersionInfo: processing %d items for user %d, mgmtMode=%v", len(datasetIDs), userID, mgmtMode)
+
+	results := make([]*DatasetVersionInfoItem, 0, len(datasetIDs))
+
+	for i := range datasetIDs {
+		datasetID := datasetIDs[i]
+		versionID := versionIDs[i]
+
+		// Get dataset
+		dataset, err := vm.datasetRepo.GetByID(ctx, vm.db, datasetID)
+		if err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil, NewErrNotFound("dataset", datasetID.String())
+			}
+			return nil, NewErrInternal(fmt.Errorf("failed to get dataset: %w", err))
+		}
+
+		// Check ownership in normal mode
+		if !mgmtMode {
+			if dataset.OwnerID != userID {
+				return nil, NewErrPermissionDenied("user is not the owner of dataset", datasetID.String())
+			}
+
+			// Check project view permission
+			if err := CheckGetDatasetPermission(ctx, vm.db, header, dataset); err != nil {
+				return nil, err
+			}
+		}
+
+		// Get version
+		version, err := vm.versionRepo.GetByID(ctx, vm.db, versionID)
+		if err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil, NewErrNotFound("version", versionID.String())
+			}
+			return nil, NewErrInternal(fmt.Errorf("failed to get version: %w", err))
+		}
+
+		// Verify version belongs to dataset
+		if version.DatasetID != datasetID {
+			return nil, NewErrValidation("version", "version does not belong to the specified dataset")
+		}
+
+		// Add to results
+		results = append(results, &DatasetVersionInfoItem{
+			DatasetID:   datasetID,
+			DatasetName: dataset.Name,
+			VersionID:   versionID,
+			VersionName: version.Name,
+			Status:      version.Status,
+		})
+	}
+
+	logger.Infof("Successfully retrieved %d dataset version info items", len(results))
+	return results, nil
+}
+
 // getDatasetAndVersion retrieves dataset and version with ownership validation
 func (vm *versionManager) getDatasetAndVersion(
 	ctx context.Context,
@@ -1906,19 +1975,24 @@ func (vm *versionManager) FileSizeCallback(
 	}
 
 	// Determine final status based on type and size
+	logger.Debugf("Determining final status based on import method: %s, total_size: %d", importMethod, request.TotalSize)
 	var finalStatus types.DatasetVersionState
 	switch importMethod {
 	case types.DatasetImportMethodManualUpload:
 		// For manual_copy type: if size > 0, update status to Available
 		if request.TotalSize > 0 {
+			logger.Debugf("Manual upload with positive size: total_size=%d, setting status to CALCULATED", request.TotalSize)
 			finalStatus = types.DatasetVersionStateCalculated
 		} else {
+			logger.Debugf("Manual upload with zero/negative size: total_size=%d, setting status to COMPLETE_FAILED", request.TotalSize)
 			finalStatus = types.DatasetVersionStateCompleteFailed
 		}
 	case types.DatasetImportMethodPreprocess:
 		//  For preprocess type: always update status to CompleteFailed, since only failed job version go this way
+		logger.Debugf("Preprocess import method detected, setting status to COMPLETE_FAILED")
 		finalStatus = types.DatasetVersionStateCompleteFailed
 	default:
+		logger.Debugf("Unknown import method: %s, setting default status to COMPLETE_FAILED", importMethod)
 		finalStatus = types.DatasetVersionStateCompleteFailed
 	}
 

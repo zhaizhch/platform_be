@@ -4,6 +4,7 @@ import uuid
 
 ORG_ID = "f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
 PROJECT_ID = "1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
+SUCCESS = "success"
 
 class TestDatasetManager:
     """数据集管理测试用例"""
@@ -322,7 +323,7 @@ class TestDatasetManager:
         
         # 验证上传成功
         assert status == 200
-        assert res_body.id == version_id
+        assert res_body.status == SUCCESS
         print(f"上传版本文件成功: {res_body}")
 
 
@@ -640,7 +641,7 @@ class TestDatasetManager:
         print(f"列出数据集成功: {list_res_body}")
 
         headers["In-Management-Mode"] = True
-        list_status, _, list_res_body = client.get("/api/v2/datasets?list_type=2&tab_type=2", 
+        list_status, _, list_res_body = client.get("/api/v2/datasets", 
                                                  headers=headers)
         
         # 验证列出成功
@@ -1088,10 +1089,11 @@ class TestDatasetManager:
         print(f"FileSizeCallback response: {file_size_callback_response}")
 
         # Test VersionUpdateStatus with real dataset IDs
+        service_token_user1 = platform_auth_headers["admin"]['Authorization']
         version_update_request = dataset_message_pb2.VersionCompleteRequest(
             header=header_pb2.Header(
                 user=header_pb2.User(id=1),
-                token=service_token,
+                token=service_token_user1,
             ),
             dataset_id=dataset_id,   # Using real dataset ID
             version_id=version_id    # Using real version ID

@@ -165,9 +165,13 @@ func (s *DatasetManagerService) buildDatasetListFilter(
 
 	// 管理员模式不需要区分
 	if !request.Header.Context.InManagementMode {
-		// Set ListTypeFilter and TabTypeFilter
-		filter.ListTypeFilter = datasetapi.ListTypeFilter(request.ListType) // 区分工作台还是资产中心
-		filter.TabTypeFilter = datasetapi.TabTypeFilter(request.TabType)
+		// Set ListTypeFilter and TabTypeFilter only if provided
+		if request.ListType != nil {
+			filter.ListTypeFilter = datasetapi.ListTypeFilter(*request.ListType) // 区分工作台还是资产中心
+		}
+		if request.TabType != nil {
+			filter.TabTypeFilter = datasetapi.TabTypeFilter(*request.TabType)
+		}
 	}
 
 	// Basic filters

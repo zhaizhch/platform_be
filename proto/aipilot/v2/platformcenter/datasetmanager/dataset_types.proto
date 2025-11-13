@@ -23,10 +23,20 @@ enum DatasetFormat {
 
 // 版本状态
 enum DatasetVersionStatus {
-  DATASET_VERSION_STATUS_UNSPECIFIED = 0;
-  VERSION_EMPTY = 1;
-  VERSION_UPLOADING = 2;
-  VERSION_AVAILABLE = 3;
-  VERSION_COMPLETE_FAILED = 4;
-  VERSION_DELETING = 5;
+  DATASET_VERSION_STATUS_UNSPECIFIED = 0;  // 未指定状态
+  VERSION_EMPTY = 1;                        // 空状态
+  VERSION_UPLOADING = 2;                    // 上传中
+  VERSION_AVAILABLE = 3;                    // 可用
+  VERSION_COMPLETE_FAILED = 4;              // 完成失败
+  VERSION_DELETING = 5;                     // 删除中
+  VERSION_COMPLETING = 6;                   // 完成处理中
+  VERSION_INPUT_QUOTA_PENDING = 7;          // 输入配额处理中
+  VERSION_QUOTA_PENDING = 8;                // 配额处理中
+  VERSION_PRE_CALCULATED = 9;               // 待统计
+  VERSION_FILES_DELETED = 10;               // 文件已删除
+  VERSION_PREPROCESS_FAILED = 11;           // 预处理失败
+  VERSION_PREPROCESS_COMPLETE = 12;         // 预处理完成
+  VERSION_CALCULATING = 13;                 // 统计中
+  VERSION_CALCULATED = 14;                  // 统计完成
+  VERSION_CALCULATE_FAILED = 15;            // 统计失败
 }

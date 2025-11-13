@@ -8,6 +8,7 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	datasetservice "gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/service"
 	projectAPI "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/infra/dmclient"
@@ -863,7 +864,7 @@ func (b *ticketBusiness) handleCancelOrFailOperation(
 
 		// Check if version is in calculating or quota pending state
 		if versionInfo.VersionItem != nil {
-			versionStatus := types.DatasetVersionState(versionInfo.VersionItem.Status)
+			versionStatus := datasetservice.ConvertProtoToDatasetVersionState(versionInfo.VersionItem.Status)
 			if versionStatus == types.DatasetVersionStateCalculating ||
 				versionStatus == types.DatasetVersionStateQuotaPending {
 				return NewErrValidation("version_status",
@@ -1318,7 +1319,7 @@ func (b *ticketBusiness) checkDatasetVersionStatus(
 		return nil
 	}
 
-	versionStatus := types.DatasetVersionState(versionInfo.VersionItem.Status)
+	versionStatus := datasetservice.ConvertProtoToDatasetVersionState(versionInfo.VersionItem.Status)
 
 	if checkType == versionCheckTypeTicketCreation {
 		if err := b.validateVersionForTicketCreation(versionStatus); err != nil {

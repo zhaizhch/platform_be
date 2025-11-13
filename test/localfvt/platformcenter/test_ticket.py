@@ -733,7 +733,119 @@ class TestTicketManagerUpdate:
         status, _, complete_res = client.put(f"/api/v2/tickets/{acceptance_ticket_id}", 
                                             body=complete_body, 
                                             headers=admin_request_headers)
-        assert status == 500  # 未添加servicetoken，管理员完成操作应返回500错误
+        assert status == 200  
+
+    @pytest.mark.smoke
+    def test_acceptance_pass_with_testdata(self, ctx, platform_auth_headers):
+        """测试基于测试数据的工单验收通过操作"""
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
+        client = platformcenter.client(endpoint="restful")
+        project_id = "b2c3d4e5-f6a7-4891-bcde-f23456789012"
+        org_id = "a1b2c3d4-e5f6-4890-abcd-ef1234567890"
+
+        # 使用testuser-9的headers (creator_id=9)
+        user_auth_headers = {
+            **platform_auth_headers["testuser-3"],
+            "Content-Type": "application/json",
+            "Organization-ID": org_id,
+            "Project-ID": project_id,
+        }
+
+        # 测试数据1: 工单ID 6a4addf5-a672-4164-9f2f-ff7e532732ef (v3.0.0)
+        ticket_id_1 = "6a4addf5-a672-4164-9f2f-ff7e532732ef"
+        
+        # 测试数据2: 工单ID 3dda2717-4ca1-4ac5-89aa-ff14900ece69 (v3.1.0)
+        ticket_id_2 = "3dda2717-4ca1-4ac5-89aa-ff14900ece69"
+
+        # 1. 获取第一个工单详情，确认状态为TO_BE_ACCEPTED
+        status, _, ticket1_detail = client.get(f"/api/v2/tickets/{ticket_id_1}", headers=user_auth_headers)
+        assert status == 200
+        assert ticket1_detail.status == "TO_BE_ACCEPTED"
+        assert ticket1_detail.type == "DATA_IMPORT"
+        
+        # 验证data_import_info包含必要字段
+        assert ticket1_detail.data_import_info is not None
+        assert ticket1_detail.data_import_info.dataset_name is not None
+        assert ticket1_detail.data_import_info.dataset_name != ""
+        assert ticket1_detail.data_import_info.version_name is not None
+        assert ticket1_detail.data_import_info.version_name != ""
+        assert ticket1_detail.data_import_info.recommend_command is not None
+        assert ticket1_detail.data_import_info.recommend_command != ""
+        assert ticket1_detail.data_import_info.allowed_extensions is not None
+        assert len(ticket1_detail.data_import_info.allowed_extensions) > 0
+        
+        print(f"工单1详情 - ID: {ticket_id_1}, 状态: {ticket1_detail.status}, 标题: {ticket1_detail.title}")
+        print(f"  数据集名称: {ticket1_detail.data_import_info.dataset_name}")
+        print(f"  版本名称: {ticket1_detail.data_import_info.version_name}")
+        print(f"  推荐命令: {ticket1_detail.data_import_info.recommend_command}")
+        print(f"  允许的文件扩展名: {ticket1_detail.data_import_info.allowed_extensions}")
+
+        # 2. 执行验收通过操作 (ACCEPTANCE_PASS)
+        acceptance_pass_body_1 = {
+            "action": "ACCEPTANCE_PASS",
+            "comment": "数据集导入验收通过-v3.0.0"
+        }
+        status, _, pass_res_1 = client.put(f"/api/v2/tickets/{ticket_id_1}", 
+                                           body=acceptance_pass_body_1, 
+                                           headers=user_auth_headers)
+        assert status == 400
+        print(f"工单1验收通过失败，状态不符合要求 - ID: {ticket_id_1}")
+
+
+        # 3. 获取第二个工单详情
+        status, _, ticket2_detail = client.get(f"/api/v2/tickets/{ticket_id_2}", headers=user_auth_headers)
+        assert status == 200
+        assert ticket2_detail.status == "TO_BE_ACCEPTED"
+        assert ticket2_detail.type == "DATA_IMPORT"
+        
+        # 验证data_import_info包含必要字段
+        assert ticket2_detail.data_import_info is not None
+        assert ticket2_detail.data_import_info.dataset_name is not None
+        assert ticket2_detail.data_import_info.dataset_name != ""
+        assert ticket2_detail.data_import_info.version_name is not None
+        assert ticket2_detail.data_import_info.version_name != ""
+        assert ticket2_detail.data_import_info.recommend_command is not None
+        assert ticket2_detail.data_import_info.recommend_command != ""
+        assert ticket2_detail.data_import_info.allowed_extensions is not None
+        assert len(ticket2_detail.data_import_info.allowed_extensions) > 0
+        
+        print(f"工单2详情 - ID: {ticket_id_2}, 状态: {ticket2_detail.status}, 标题: {ticket2_detail.title}")
+        print(f"  数据集名称: {ticket2_detail.data_import_info.dataset_name}")
+        print(f"  版本名称: {ticket2_detail.data_import_info.version_name}")
+        print(f"  推荐命令: {ticket2_detail.data_import_info.recommend_command}")
+        print(f"  允许的文件扩展名: {ticket2_detail.data_import_info.allowed_extensions}")
+
+        # 5. 执行第二个工单的验收通过操作
+        acceptance_pass_body_2 = {
+            "action": "ACCEPTANCE_PASS",
+            "comment": "数据集导入验收通过-v3.1.0"
+        }
+        status, _, pass_res_2 = client.put(f"/api/v2/tickets/{ticket_id_2}", 
+                                           body=acceptance_pass_body_2, 
+                                           headers=user_auth_headers)
+        assert status == 200
+        print(f"工单2验收通过成功 - ID: {ticket_id_2}")
+
+        # 6. 验证第二个工单状态变更为CLOSE
+        status, _, updated_ticket2 = client.get(f"/api/v2/tickets/{ticket_id_2}", headers=user_auth_headers)
+        assert status == 200
+        assert updated_ticket2.status == "CLOSE"
+        print(f"工单2状态已更新为: {updated_ticket2.status}")
+
+        # 7. 验证活动日志记录
+        assert len(updated_ticket2.activity_logs) > 0
+        
+        # 查找验收通过的日志记录
+        acceptance_log_2 = next((log for log in updated_ticket2.activity_logs if log.action == "ACCEPTANCE_PASS"), None)
+        
+        assert acceptance_log_2 is not None
+        assert acceptance_log_2.new_status == "CLOSE"
+        assert acceptance_log_2.comment == "数据集导入验收通过-v3.1.0"
+        
+        print(f"验收通过测试完成")
+
 
 class TestTicketManagerStats:
     """工单统计功能测试用例"""

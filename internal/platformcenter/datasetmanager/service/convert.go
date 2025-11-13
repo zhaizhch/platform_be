@@ -11,6 +11,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/business"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/workerclient"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/utils"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
@@ -379,14 +380,72 @@ func convertDatasetVersionStatusToProto(status types.DatasetVersionState) pb.Dat
 		return pb.DatasetVersionStatus_VERSION_EMPTY
 	case types.DatasetVersionStateUploading:
 		return pb.DatasetVersionStatus_VERSION_UPLOADING
-	case types.DatasetVersionStateDeleting:
-		return pb.DatasetVersionStatus_VERSION_DELETING
 	case types.DatasetVersionStateAvailable:
 		return pb.DatasetVersionStatus_VERSION_AVAILABLE
+	case types.DatasetVersionStateCompleting:
+		return pb.DatasetVersionStatus_VERSION_COMPLETING
 	case types.DatasetVersionStateCompleteFailed:
 		return pb.DatasetVersionStatus_VERSION_COMPLETE_FAILED
+	case types.DatasetVersionStateInputQuotaPending:
+		return pb.DatasetVersionStatus_VERSION_INPUT_QUOTA_PENDING
+	case types.DatasetVersionStateQuotaPending:
+		return pb.DatasetVersionStatus_VERSION_QUOTA_PENDING
+	case types.DatasetVersionStatePreCalculated:
+		return pb.DatasetVersionStatus_VERSION_PRE_CALCULATED
+	case types.DatasetVersionStateDeleting:
+		return pb.DatasetVersionStatus_VERSION_DELETING
+	case types.DatasetVersionStateFilesDeleted:
+		return pb.DatasetVersionStatus_VERSION_FILES_DELETED
+	case types.DatasetVersionStatePreprocessFailed:
+		return pb.DatasetVersionStatus_VERSION_PREPROCESS_FAILED
+	case types.DatasetVersionStatePreprocessComplete:
+		return pb.DatasetVersionStatus_VERSION_PREPROCESS_COMPLETE
+	case types.DatasetVersionStateCalculating:
+		return pb.DatasetVersionStatus_VERSION_CALCULATING
+	case types.DatasetVersionStateCalculated:
+		return pb.DatasetVersionStatus_VERSION_CALCULATED
+	case types.DatasetVersionStateCalculateFailed:
+		return pb.DatasetVersionStatus_VERSION_CALCULATE_FAILED
 	default:
-		return pb.DatasetVersionStatus_VERSION_EMPTY
+		return pb.DatasetVersionStatus_DATASET_VERSION_STATUS_UNSPECIFIED
+	}
+}
+
+// ConvertProtoToDatasetVersionState converts pb.DatasetVersionStatus to types.DatasetVersionState
+func ConvertProtoToDatasetVersionState(status pb.DatasetVersionStatus) types.DatasetVersionState {
+	switch status {
+	case pb.DatasetVersionStatus_VERSION_EMPTY:
+		return types.DatasetVersionStateEmpty
+	case pb.DatasetVersionStatus_VERSION_UPLOADING:
+		return types.DatasetVersionStateUploading
+	case pb.DatasetVersionStatus_VERSION_AVAILABLE:
+		return types.DatasetVersionStateAvailable
+	case pb.DatasetVersionStatus_VERSION_COMPLETING:
+		return types.DatasetVersionStateCompleting
+	case pb.DatasetVersionStatus_VERSION_COMPLETE_FAILED:
+		return types.DatasetVersionStateCompleteFailed
+	case pb.DatasetVersionStatus_VERSION_INPUT_QUOTA_PENDING:
+		return types.DatasetVersionStateInputQuotaPending
+	case pb.DatasetVersionStatus_VERSION_QUOTA_PENDING:
+		return types.DatasetVersionStateQuotaPending
+	case pb.DatasetVersionStatus_VERSION_PRE_CALCULATED:
+		return types.DatasetVersionStatePreCalculated
+	case pb.DatasetVersionStatus_VERSION_DELETING:
+		return types.DatasetVersionStateDeleting
+	case pb.DatasetVersionStatus_VERSION_FILES_DELETED:
+		return types.DatasetVersionStateFilesDeleted
+	case pb.DatasetVersionStatus_VERSION_PREPROCESS_FAILED:
+		return types.DatasetVersionStatePreprocessFailed
+	case pb.DatasetVersionStatus_VERSION_PREPROCESS_COMPLETE:
+		return types.DatasetVersionStatePreprocessComplete
+	case pb.DatasetVersionStatus_VERSION_CALCULATING:
+		return types.DatasetVersionStateCalculating
+	case pb.DatasetVersionStatus_VERSION_CALCULATED:
+		return types.DatasetVersionStateCalculated
+	case pb.DatasetVersionStatus_VERSION_CALCULATE_FAILED:
+		return types.DatasetVersionStateCalculateFailed
+	default:
+		return types.DatasetVersionStateUnspecified
 	}
 }
 
@@ -578,5 +637,41 @@ func convertDatasetVersionListItemToPB(version *business.DatasetVersionListItem)
 		Status:         convertDatasetVersionStatusToProto(version.Status),
 		ImportMethod:   convertImportMethodToProto(version.ImportMethod),
 		StoragePath:    version.StoragePath,
+	}
+}
+
+// convertUploadResultToProto converts worker upload result to proto response
+func convertUploadResultToProto(result *workerclient.UploadFilesResult) *pb.UploadVersionFileResponse {
+
+	// Convert success files
+	successFiles := make([]*pb.UploadFileInfo, len(result.SuccessFiles))
+	for i, file := range result.SuccessFiles {
+		successFiles[i] = &pb.UploadFileInfo{
+			Name:       file.Name,
+			Size:       file.Size,
+			CreatedAt:  file.CreatedAt,
+			ModifiedAt: file.ModifiedAt,
+		}
+	}
+
+	// Convert failed files
+	failedFiles := make([]*pb.UploadInvalidFile, len(result.FailedFiles))
+	for i, file := range result.FailedFiles {
+		failedFiles[i] = &pb.UploadInvalidFile{
+			Name:  file.Name,
+			Error: file.Error,
+		}
+	}
+
+	return &pb.UploadVersionFileResponse{
+		Status: result.Status,
+		Summary: &pb.UploadSummary{
+			Total:     int32(result.Summary.Total),
+			Success:   int32(result.Summary.Success),
+			Failed:    int32(result.Summary.Failed),
+			TotalSize: result.Summary.TotalSize,
+		},
+		SuccessFiles: successFiles,
+		FailedFiles:  failedFiles,
 	}
 }

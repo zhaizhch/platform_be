@@ -24,12 +24,13 @@ import (
 func (s *DatasetManagerService) UploadVersionFile(
 	ctx context.Context,
 	request *pb.UploadVersionFileRequest,
-) (*pbcommon.SuccessResponse, error) {
+) (*pb.UploadVersionFileResponse, error) {
 	logger := trace.GetLogger(ctx)
-	logger.Debugf("Starting UploadVersionFile process for dataset_id=%s, version_id=%s",
+	logger.Infof("Starting UploadVersionFile process for dataset_id=%s, version_id=%s",
 		request.DatasetId, request.VersionId)
 
 	logger.Debugf("Step 1: Validating header requirements")
+
 	if err := types.ValidateHeader(request.Header, true, true, false, true); err != nil {
 		logger.Errorf("Header validation failed: %v", err)
 		return nil, err
@@ -93,7 +94,8 @@ func (s *DatasetManagerService) UploadVersionFile(
 	logger.Debugf("Upload parameters: dataset_id=%s, version_id=%s, user_id=%d, file_name=%s",
 		uploadReq.DatasetID, uploadReq.VersionID, uploadReq.UserID, uploadReq.FileName)
 
-	if err := s.versionManager.UploadVersionFile(ctx, request.Header, uploadReq); err != nil {
+	result, err := s.versionManager.UploadVersionFile(ctx, request.Header, uploadReq)
+	if err != nil {
 		logger.Errorf("Failed to upload version file: %v", err)
 		logger.Debugf("Upload failure details: dataset_id=%s, version_id=%s, error_type=%T",
 			request.DatasetId, request.VersionId, err)
@@ -107,8 +109,8 @@ func (s *DatasetManagerService) UploadVersionFile(
 		headerInfo.OriginalFileName,
 		headerInfo.FileSize,
 	)
-	logger.Debugf("Step 7: Upload process completed, returning success response")
-	return &pbcommon.SuccessResponse{Id: request.VersionId}, nil
+	// Convert worker result to proto response
+	return convertUploadResultToProto(result), nil
 }
 
 // AddVersion adds a new version to a dataset
@@ -781,7 +783,7 @@ func (s *DatasetManagerService) FileSizeCallback(
 		DatasetID:      types.MustParseUUID(request.DatasetId),
 		VersionID:      types.MustParseUUID(request.VersionId),
 		StoragePath:    request.StoragePath,
-		Type:           types.DatasetImportMethod(request.Type),
+		Type:           convertImportMethod(request.Type),
 		TotalSize:      request.TotalSize,
 		ExpectedFormat: request.ExpectedFormat,
 		DeletedFiles:   request.DeletedFiles,
@@ -879,7 +881,7 @@ func (s *DatasetManagerService) GetVersionsByStatus(
 	// Convert protobuf statuses to internal types
 	statuses := make([]types.DatasetVersionState, len(request.Statuses))
 	for i, status := range request.Statuses {
-		statuses[i] = types.DatasetVersionState(status.String())
+		statuses[i] = ConvertProtoToDatasetVersionState(status)
 	}
 
 	// Query versions from business layer
@@ -936,5 +938,72 @@ func (s *DatasetManagerService) GetVersionsByStatus(
 	return &pb.GetVersionsByStatusResponse{
 		PreprocessVersions: preprocessVersions,
 		ManualVersions:     manualVersions,
+	}, nil
+}
+
+// BatchGetDatasetVersionInfo gets dataset and version information by ID pairs (internal interface)
+func (s *DatasetManagerService) BatchGetDatasetVersionInfo(
+	ctx context.Context,
+	request *pb.BatchGetDatasetVersionInfoRequest,
+) (*pb.BatchGetDatasetVersionInfoResponse, error) {
+	// Extract trace info from header
+	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+
+	logger.Infof("BatchGetDatasetVersionInfo request received: item_count=%d", len(request.Items))
+
+	// Check management mode
+	mgmtMode := false
+	if request.Header.Context != nil {
+		mgmtMode = request.Header.Context.InManagementMode
+	}
+
+	if mgmtMode {
+		// Check if user is admin by calling GetNamesByUserIDs
+		userNames, err := auth.GetNamesByUserIDs(ctx, s.db, []int64{userID})
+		if err != nil {
+			logger.Errorf("Failed to get user name for user %d: %v", userID, err)
+			return nil, commonerrors.NewRPCErrorf(codes.UnknownInternalError, "failed to get user information")
+		}
+
+		userName, exists := userNames[userID]
+		if !exists || userName != api.AdminUsername {
+			logger.Warnf("User %d (name: %s) is not allowed to batch get version info", userID, userName)
+			return nil, commonerrors.NewRPCErrorf(codes.PermissionDenied, "permission denied")
+		}
+	}
+
+	// Convert proto items to business layer format
+	datasetIDs := make([]types.UUID, len(request.Items))
+	versionIDs := make([]types.UUID, len(request.Items))
+	for i, item := range request.Items {
+		datasetIDs[i] = types.MustParseUUID(item.DatasetId)
+		versionIDs[i] = types.MustParseUUID(item.VersionId)
+	}
+
+	// Call business layer
+	items, err := s.versionManager.BatchGetDatasetVersionInfo(ctx, request.Header, datasetIDs, versionIDs, userID, mgmtMode)
+	if err != nil {
+		logger.Errorf("Failed to batch get dataset version info: %v", err)
+		return nil, s.handleBusinessError(ctx, err)
+	}
+
+	// Convert to proto response
+	protoItems := make([]*pb.DatasetVersionInfo, len(items))
+	for i, item := range items {
+		protoItems[i] = &pb.DatasetVersionInfo{
+			DatasetId:   item.DatasetID.String(),
+			DatasetName: item.DatasetName,
+			VersionId:   item.VersionID.String(),
+			VersionName: item.VersionName,
+			Status:      convertDatasetVersionStatusToProto(item.Status),
+		}
+	}
+
+	logger.Infof("Successfully retrieved %d dataset version info items", len(protoItems))
+
+	return &pb.BatchGetDatasetVersionInfoResponse{
+		Items: protoItems,
 	}, nil
 }

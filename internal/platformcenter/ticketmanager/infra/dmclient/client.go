@@ -106,3 +106,33 @@ func GetVersion(
 
 	return response, nil
 }
+
+// BatchGetDatasetVersionInfo calls the BatchGetDatasetVersionInfo RPC method on the dataset manager service
+// Parameters:
+//   - ctx: context for the operation
+//   - h: header containing user and request context information
+//   - items: slice of dataset and version ID pairs
+//
+// Returns:
+//   - []*pb.DatasetVersionInfo: the dataset version information items
+//   - error: any error that occurred during the call
+func BatchGetDatasetVersionInfo(
+	ctx context.Context,
+	h *pbcommon.Header,
+	items []*pb.DatasetVersionPair,
+	datasetClient pb.DatasetManagerServiceClient,
+) ([]*pb.DatasetVersionInfo, error) {
+	// Prepare the request
+	request := &pb.BatchGetDatasetVersionInfoRequest{
+		Header: h,
+		Items:  items,
+	}
+
+	// Call the BatchGetDatasetVersionInfo RPC method
+	response, err := datasetClient.BatchGetDatasetVersionInfo(ctx, request)
+	if err != nil {
+		return nil, err
+	}
+
+	return response.Items, nil
+}
