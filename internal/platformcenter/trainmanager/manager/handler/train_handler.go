@@ -126,7 +126,8 @@ func (h *TrainHandler) GetTaskDetail(
 	}
 	var metricsResponse *pb.GetTrainMetricsResponse
 	if metrics != nil {
-		metricsResponse, err = h.metricsHandler.MetricsDataHandler(metrics)
+		metricsResponse, err = h.metricsHandler.MetricsDataHandler(metrics,
+			types.StatusToString(types.State(_task.TrainStatus)))
 		if err != nil {
 			logger.Warnf("metrics data handle failed: %v", err)
 		}

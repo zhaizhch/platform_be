@@ -43,7 +43,7 @@ type TrainTaskManagerInterface interface {
 	GetTrainMetricsByStep(
 		ctx context.Context,
 		trainID types.UUID,
-		minStep, maxStep int32,
+		minStep, maxStep float32,
 	) (*[]entity.TrainMetricsDetailEntity, error)
 
 	// FilterTasksForCancel 筛选可取消的任务

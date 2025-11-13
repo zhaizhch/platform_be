@@ -261,17 +261,13 @@ func (m *TrainTaskManager) GetTrainMetrics(
 func (m *TrainTaskManager) GetTrainMetricsByStep(
 	ctx context.Context,
 	trainID types.UUID,
-	minStep, maxStep int32,
+	minStep, maxStep float32,
 ) (*[]entity.TrainMetricsDetailEntity, error) {
-	// 转换参数类型
-	minStepFloat := float32(minStep)
-	maxStepFloat := float32(maxStep)
-
 	// 构造查询参数
 	params := api2.TrainMetricsQueryParams{
 		TrainID: trainID,
-		MinStep: &minStepFloat,
-		MaxStep: &maxStepFloat,
+		MinStep: minStep,
+		MaxStep: maxStep,
 	}
 
 	// 调用仓库层的ListMetrics方法获取指标数据

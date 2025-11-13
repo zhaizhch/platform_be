@@ -130,7 +130,7 @@ func (m *MockTrainTaskManagerInterface) GetTrainMetrics(
 func (m *MockTrainTaskManagerInterface) GetTrainMetricsByStep(
 	ctx context.Context,
 	trainID types.UUID,
-	minStep, maxStep int32,
+	minStep, maxStep float32,
 ) (*[]entity.TrainMetricsDetailEntity, error) {
 	args := m.Called(ctx, trainID, minStep, maxStep)
 	if args.Get(0) == nil {
