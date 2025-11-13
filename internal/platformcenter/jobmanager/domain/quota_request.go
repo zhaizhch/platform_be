@@ -57,3 +57,40 @@ func (qr *JobQuotaRequest) Scan(value interface{}) error {
 func (qr JobQuotaRequest) Value() (driver.Value, error) {
 	return json.Marshal(qr)
 }
+
+// GenerateReleaseRequest 生成释放配额的请求
+func (qr *JobQuotaRequest) GenerateReleaseRequest() JobQuotaRequest {
+	items := make([]api.ComputingQuotaItem, 0)
+	for _, itemAPI := range qr.QuotaItems {
+		items = append(items, api.ComputingQuotaItem{
+			Replica:  itemAPI.Replica,
+			Priority: itemAPI.Priority,
+			ComputingResourceSpec: api.ComputingResourceSpec{
+				MachineModel:     itemAPI.ComputingResourceSpec.MachineModel,
+				AcceleratorCount: 0,
+				CpuCores:         0,
+				HostMemMiB:       0,
+			},
+		})
+	}
+	var storageQuotaUsages *StorageQuotaUsage
+	if qr.StorageQuotaUsages != nil {
+		storageQuotaUsages = &StorageQuotaUsage{
+			UserID:     qr.StorageQuotaUsages.UserID,
+			ProjectID:  qr.StorageQuotaUsages.ProjectID,
+			AssetType:  qr.StorageQuotaUsages.AssetType,
+			AssetID:    qr.StorageQuotaUsages.AssetID,
+			UsageBytes: 0,
+			Enforce:    qr.StorageQuotaUsages.Enforce,
+		}
+	}
+
+	releaseReq := JobQuotaRequest{
+		JobID:              qr.JobID,
+		QueueID:            qr.QueueID,
+		Priority:           qr.Priority,
+		QuotaItems:         items,
+		StorageQuotaUsages: storageQuotaUsages,
+	}
+	return releaseReq
+}

@@ -49,8 +49,9 @@ func (s *scaleOpHandler) schedule(op *domain.JobOperation) {
 		return
 	}
 
-	scheduler.ScheduleJobOperation(op)
-	zap.S().Infof("scaleOpHandler.schedule %s ok", op)
+	if scheduler.ScheduleJobOperation(op) {
+		zap.S().Infof("scaleOpHandler.schedule %s ok", op)
+	}
 }
 
 func (s *scaleOpHandler) postScheduled(op *domain.JobOperation) (ok bool) {
