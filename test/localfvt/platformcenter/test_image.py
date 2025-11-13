@@ -588,6 +588,7 @@ class TestImageService:
             outsider_headers,
             {"owner_type": [OWNER_TYPE_ORGANIZATION], "mode": "console"},
         )
+        assert len(outsider_console_org_ids) == 0, "outsider console listing should be empty for organization scope"
         assert project_image_id not in outsider_console_project_ids, "outsider must not list project image in console mode"
         assert org_image_id not in outsider_console_org_ids, "outsider must not list organization image in console mode"
         log_result("Console mode listings exclude unauthorized shared images")
