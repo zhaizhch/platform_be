@@ -730,6 +730,7 @@ class TestProjectManager:
         assert len(res_body.organization_project_list) == 1
         assert res_body.organization_project_list[0].organization_info.id=="a1b2c3d4-e5f6-4890-abcd-ef1234567890"
         assert res_body.organization_project_list[0].organization_info.name=="组织1"
+        assert not hasattr(res_body.organization_project_list[0],'is_manageable')
         assert len(res_body.organization_project_list[0].user_project_list) == 1
         assert res_body.organization_project_list[0].user_project_list[0].project_info.id=="b2c3d4e5-f6a7-4891-bcde-f23456789012"
         assert res_body.organization_project_list[0].user_project_list[0].project_info.name=="项目A"
@@ -740,6 +741,7 @@ class TestProjectManager:
         assert len(res_body.organization_project_list) == 1
         assert res_body.organization_project_list[0].organization_info.id=="a1b2c3d4-e5f6-4890-abcd-ef1234567890"
         assert res_body.organization_project_list[0].organization_info.name=="组织1"
+        assert res_body.organization_project_list[0].is_manageable==True
         assert not hasattr(res_body.organization_project_list[0],'user_project_list')
 
 def validate_my_projects(got_org_projs, expected_data):

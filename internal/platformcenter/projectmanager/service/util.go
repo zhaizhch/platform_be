@@ -941,6 +941,10 @@ func buildManageableTreeWithOrgs(
 				Status: orgTree.Status,
 			},
 			UserProjectList: make([]*pb.UserProject, len(orgTree.Children)),
+			IsManageable:    true,
+		}
+		if tmpOrgMap[orgTree.ID.String()] != nil {
+			orgInfo.IsManageable = false
 		}
 		for subIndex, projTree := range orgTree.Children {
 			orgInfo.UserProjectList[subIndex] = &pb.UserProject{
