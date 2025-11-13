@@ -41,4 +41,7 @@ service PMCService{
 
   // freeze / unfreeze organization / project /queue
   rpc FreezeUnfreeze(FreezeUnFreezeRequest) returns (aipilot.v2.common.SuccessResponse) {}
+
+  // delete storage kept item
+  rpc DeleteStorageKeptItem(platformcenter.projectmanager.DeleteStorageKeptRequest) returns (aipilot.v2.common.SuccessResponse){}
 }

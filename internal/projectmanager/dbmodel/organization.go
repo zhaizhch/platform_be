@@ -44,7 +44,11 @@ func (dbm *pmcDBModel) CreateOrganization(organization *api.Organization) error 
 	return err
 }
 
-func (dbm *pmcDBModel) UpdateOrganization(id types.UUID, columnValues map[OrgUnitCommonColumn]interface{}) error {
+func (dbm *pmcDBModel) UpdateOrganization(
+	id types.UUID,
+	columnValues map[OrgUnitCommonColumn]interface{},
+	isDeleted bool,
+) error {
 	updatedValues := make(map[string]interface{})
 	for key, value := range columnValues {
 		updatedValues[string(key)] = value
@@ -63,7 +67,14 @@ func (dbm *pmcDBModel) UpdateOrganization(id types.UUID, columnValues map[OrgUni
 				}
 			}
 		}
-		return tx.Model(&api.Organization{}).Where("id=?", id).UpdateColumns(updatedValues).Error
+		if !isDeleted {
+			return tx.Model(&api.Organization{}).Unscoped().Where("id=?", id).UpdateColumns(updatedValues).Error
+		}
+		return tx.Model(&api.Organization{}).
+			Unscoped().
+			Where("id=? AND deleted_at IS NOT NULL", id).
+			UpdateColumns(updatedValues).
+			Error
 	})
 }
 

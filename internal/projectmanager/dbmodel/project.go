@@ -44,7 +44,11 @@ func (dbm *pmcDBModel) CreateProject(project *api.Project) error {
 	return err
 }
 
-func (dbm *pmcDBModel) UpdateProject(id types.UUID, columnValues map[OrgUnitCommonColumn]interface{}) error {
+func (dbm *pmcDBModel) UpdateProject(
+	id types.UUID,
+	columnValues map[OrgUnitCommonColumn]interface{},
+	isDeleted bool,
+) error {
 	updatedValues := make(map[string]interface{})
 	for key, value := range columnValues {
 		updatedValues[string(key)] = value
@@ -64,7 +68,14 @@ func (dbm *pmcDBModel) UpdateProject(id types.UUID, columnValues map[OrgUnitComm
 				}
 			}
 		}
-		return tx.Model(&api.Project{}).Where("id=?", id).UpdateColumns(updatedValues).Error
+		if !isDeleted {
+			return tx.Model(&api.Project{}).Where("id=?", id).UpdateColumns(updatedValues).Error
+		}
+		return tx.Model(&api.Project{}).
+			Unscoped().
+			Where("id=? AND deleted_at IS NOT NULL", id).
+			UpdateColumns(updatedValues).
+			Error
 	})
 }
 

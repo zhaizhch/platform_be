@@ -100,3 +100,13 @@ func (c *FakePMCClient) FreezeUnfreeze(
 ) (*common.SuccessResponse, error) {
 	return &common.SuccessResponse{}, nil
 }
+
+// DeleteStorageKeptItem the fake DeleteStorageKeptItem
+func (c *FakePMCClient) DeleteStorageKeptItem(
+	context.Context,
+	*projectmanager.DeleteStorageKeptRequest,
+	...grpc.CallOption,
+) (*common.SuccessResponse, error) {
+	out := new(common.SuccessResponse)
+	return out, nil
+}

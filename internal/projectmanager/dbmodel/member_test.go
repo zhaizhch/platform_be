@@ -341,7 +341,7 @@ func (s *MemberSuite) TestMember() {
 	}
 	colNames := []MemberColumn{Status, KeepStorage}
 	colValues := []interface{}{apicommon.DELETING, true}
-	gotErr = pmDB.UpdateMember(queryParam1, colNames, colValues)
+	gotErr = pmDB.UpdateMember(queryParam1, colNames, colValues, false)
 	s.Equal(nil, gotErr)
 
 	queryParam2 := &UpdMemberParam{
@@ -351,11 +351,11 @@ func (s *MemberSuite) TestMember() {
 		Status:      []string{apicommon.ACTIVE},
 		IsNotOwner:  true,
 	}
-	gotErr = pmDB.UpdateMember(queryParam2, colNames, colValues)
+	gotErr = pmDB.UpdateMember(queryParam2, colNames, colValues, false)
 	s.ErrorIs(gotErr, ErrOperationConstraintFailed)
 
 	colValues = []interface{}{apicommon.ACTIVE}
-	gotErr = pmDB.UpdateMember(queryParam1, colNames, colValues)
+	gotErr = pmDB.UpdateMember(queryParam1, colNames, colValues, false)
 	s.ErrorIs(gotErr, ErrOperationConstraintFailed)
 
 	queryParam3 := &UpdMemberParam{
@@ -365,7 +365,7 @@ func (s *MemberSuite) TestMember() {
 		IsNotOwner:  false,
 	}
 	colValues = []interface{}{apicommon.DELETING, false}
-	gotErr = pmDB.UpdateMember(queryParam3, colNames, colValues)
+	gotErr = pmDB.UpdateMember(queryParam3, colNames, colValues, false)
 	s.Equal(nil, gotErr)
 
 	queryParam4 := &UpdMemberParam{
@@ -374,7 +374,7 @@ func (s *MemberSuite) TestMember() {
 		UserID:      1,
 		IsNotOwner:  true,
 	}
-	gotErr = pmDB.UpdateMember(queryParam4, colNames, colValues)
+	gotErr = pmDB.UpdateMember(queryParam4, colNames, colValues, false)
 	s.Error(gotErr)
 
 	// remove members

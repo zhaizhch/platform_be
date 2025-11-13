@@ -576,7 +576,7 @@ func (c *IAMClient) GetOrgIDForProject(projectID types.UUID) (types.UUID, error)
 	parentOrgUnit, err := getParentOrgUnitFn(c.db, &projectAPI.OrgUnit{
 		Type: types.ProjectLevel,
 		ID:   projectID,
-	})
+	}, false)
 	if err != nil {
 		return types.UUID{}, fmt.Errorf(
 			"failed to get parent organization for project %s: %w",

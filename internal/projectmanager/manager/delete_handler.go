@@ -228,7 +228,8 @@ func (s *SafeDeletingHandler) deleteSingleOrgUnit(orgUnitID types.UUID) {
 		}
 
 		if orgUnitDeleting.deletedFlags&QuotaDeleted == 0 {
-			err := s.manager.DelScopedQuotaOrgUnit(deleteReq, orgUnitDeleting.keepStorage)
+			ctx, cancel := context.WithTimeout(context.Background(), 1*time.Second)
+			err := s.manager.DelScopedQuotaOrgUnit(ctx, deleteReq, orgUnitDeleting.keepStorage == false, true)
 			if err != nil {
 				logger.Errorf("failed to delete quotas of %s %v: %s",
 					orgUnit.Type,
@@ -239,6 +240,7 @@ func (s *SafeDeletingHandler) deleteSingleOrgUnit(orgUnitID types.UUID) {
 				// set the quota deleted flag
 				orgUnitDeleting.deletedFlags |= QuotaDeleted
 			}
+			cancel()
 		}
 
 		if orgUnit.Type != types.QueueLevel {
@@ -372,7 +374,8 @@ func (s *SafeDeletingHandler) deleteSingleMember(id string) {
 		}
 
 		if memberDeletingItem.deletedFlags&QuotaDeleted == 0 {
-			err := s.manager.DelScopedQuotaOrgUnit(deleteMemReq, memberDeletingItem.keepStorage)
+			ctx, cancel := context.WithTimeout(context.Background(), 1*time.Second)
+			err := s.manager.DelScopedQuotaOrgUnit(ctx, deleteMemReq, memberDeletingItem.keepStorage == false, false)
 			if err != nil {
 				logger.Errorf("failed to delete storage quotas of user %d in %s %v: %s",
 					userID,
@@ -384,6 +387,7 @@ func (s *SafeDeletingHandler) deleteSingleMember(id string) {
 				// set the quota deleted flag
 				memberDeletingItem.deletedFlags |= QuotaDeleted
 			}
+			cancel()
 		}
 		if !allSucceed {
 			return fmt.Errorf("failed to delete some or all jobs and assets of user %d in %s %v",
@@ -631,8 +635,10 @@ func DelScopedInfSvcInOrgUnit(
 
 // DelScopedQuotaOrgUnit call QM to delete quota of org-unit or member
 func (m *PMCManager) DelScopedQuotaOrgUnit(
+	ctx context.Context,
 	deleteReq *common.DeleteWithScopeRequest,
-	keepStorage bool,
+	delStorageQuota bool,
+	delComputeQuota bool,
 ) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 1*time.Second)
 	defer cancel()
@@ -644,7 +650,7 @@ func (m *PMCManager) DelScopedQuotaOrgUnit(
 			Header:             deleteReq.Header,
 			EntityOrUserInfo:   entityOrUserInfo,
 			EntityType:         "user",
-			DeleteStorageQuota: keepStorage == false,
+			DeleteStorageQuota: delStorageQuota == true,
 		})
 	} else {
 		entityOrUserInfo := &pbqm.DeleteQuotaRequest_EntityId{
@@ -656,20 +662,21 @@ func (m *PMCManager) DelScopedQuotaOrgUnit(
 			Header:               deleteReq.Header,
 			EntityOrUserInfo:     entityOrUserInfo,
 			EntityType:           convertedScopeType.String(),
-			DeleteComputingQuota: true,
-			DeleteStorageQuota:   keepStorage == false,
+			DeleteComputingQuota: delComputeQuota == true,
+			DeleteStorageQuota:   delStorageQuota == true,
 		}
 		if deleteQuotaReq.EntityType == types.ProjectLevel {
-			ancestorOrgUnits, err := internalapi.GetAncestorOrgUnits(m.pmDBModel.GetDB(), &internalapi.OrgUnit{
+			var parentOrgUnit *internalapi.OrgUnit
+			parentOrgUnit, err = internalapi.GetParentOrgUnit(m.pmDBModel.GetDB(), &internalapi.OrgUnit{
 				Type: types.ProjectLevel,
 				ID:   types.MustParseUUID(deleteReq.ScopeId),
-			})
+			}, true)
 			if err != nil {
 				return fmt.Errorf("failed to get parent of project %v: %w",
 					deleteReq.ScopeId,
 					err)
 			}
-			deleteQuotaReq.OrganizationId = ancestorOrgUnits[0].ID.String()
+			deleteQuotaReq.OrganizationId = parentOrgUnit.ID.String()
 		}
 		zap.S().Debugf("sent delete quota request %+v", deleteQuotaReq)
 		_, err = m.qmcClient.DeleteQuota(ctx, deleteQuotaReq)

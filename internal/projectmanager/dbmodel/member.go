@@ -273,6 +273,7 @@ func (dbm *pmcDBModel) UpdateMember(
 	queryParam *UpdMemberParam,
 	colNames []MemberColumn,
 	colValues []interface{},
+	isDeleted bool,
 ) error {
 	if len(colNames) != len(colValues) {
 		return fmt.Errorf("%w. The colNames and colValues must have the same length", ErrOperationConstraintFailed)
@@ -296,6 +297,9 @@ func (dbm *pmcDBModel) UpdateMember(
 			}
 		}
 		tx = tx.Model(&api.UserPeerRelation{})
+		if isDeleted {
+			tx = tx.Unscoped().Where("deleted_at IS NOT NULL")
+		}
 		if !queryParam.OrgUnitID.IsEmpty() && queryParam.OrgUnitType != "" {
 			tx = tx.Where("peer_type = ? AND peer_id = ?",
 				queryParam.OrgUnitType,

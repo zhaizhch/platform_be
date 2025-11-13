@@ -537,6 +537,7 @@ class TestProjectManager:
                 else:
                     time.sleep(1)
 
+        print(f"✅[2] 验证failover后已删除成员和项目的存储配额状态")
         # 验证成员的存储配额状态
         status, _, res_body = client.get(f"/api/v2/storage-kept?type=member", headers=header_admin)
         assert status == 200
@@ -559,6 +560,29 @@ class TestProjectManager:
         assert res_body.storage_kept_item_list[0].project_name == "项目B"
         assert res_body.storage_kept_item_list[0].development_quota == '500'
         assert res_body.storage_kept_item_list[0].asset_quota == '1800'
+
+        print(f"✅[3] 验证存储配额删除")
+        # 删除成员的存储配额
+        status, _, res_body = client.delete(f"/api/v2/storage-kept/member?id=6&organization_id={organizationID}", headers=header_admin)
+        assert status == 200
+        print("组织成员存储配额已删除")
+        # 删除项目的存储配额
+        status, _, res_body = client.delete(f"/api/v2/storage-kept/project?id={projectID}", headers=header_admin)
+        assert status == 200
+        print("项目存储配额已删除")
+
+
+        # 查询成员的存储配额
+        status, _, res_body = client.get(f"/api/v2/storage-kept?type=member", headers=header_admin)
+        assert status == 200
+        assert not hasattr(res_body, 'total')
+        print(f"查询组织成员已删除存储配额成功 {res_body}")
+        # 查询项目的存储配额
+        status, _, res_body = client.get(f"/api/v2/storage-kept?type=project", headers=header_admin)
+        assert status == 200
+        assert not hasattr(res_body, 'total')
+        print(f"查询项目已删除存储配额成功 {res_body}")
+
 
     @pytest.mark.smoke
     def test_pm_normal_user_angle(self, ctx, platform_auth_headers):

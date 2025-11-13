@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"time"
 
 	apicommon "gitlab.bjuci.io/platform-be/internal/api"
@@ -18,6 +19,7 @@ import (
 	pbcenter "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/projectmanager"
 	pbqm "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/projectmanager"
+	pbqmc "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
 	"go.uber.org/zap"
 	"golang.org/x/exp/slices"
@@ -212,7 +214,7 @@ func (m *PMCManager) DeleteOrganization(
 		map[dbmodel.OrgUnitCommonColumn]interface{}{
 			dbmodel.OrgUnitStatus:       apicommon.DELETING,
 			dbmodel.KeepStorageOnDelete: true,
-		})
+		}, false)
 	if err != nil {
 		errMsg := fmt.Sprintf("failed on update organization status DB operations, detail: %s", err)
 		logger.Errorf(errMsg)
@@ -270,7 +272,7 @@ func (m *PMCManager) DeleteProject(
 		map[dbmodel.OrgUnitCommonColumn]interface{}{
 			dbmodel.OrgUnitStatus:       apicommon.DELETING,
 			dbmodel.KeepStorageOnDelete: true,
-		})
+		}, false)
 	if err != nil {
 		errMsg := fmt.Sprintf("failed on update project status DB operations, detail: %s", err)
 		logger.Errorf(errMsg)
@@ -423,7 +425,7 @@ func (m *PMCManager) RemoveMembers(ctx context.Context, request *pbcenter.Manage
 	}
 	for _, member := range request.MemberRolesList {
 		updateMemberParam.UserID = member.UserId
-		if err := m.pmcDBModel.UpdateMember(updateMemberParam, updateColNames, updateColValues); err != nil {
+		if err := m.pmcDBModel.UpdateMember(updateMemberParam, updateColNames, updateColValues, false); err != nil {
 			failedUserIDs = append(failedUserIDs, member.UserId)
 			logger.Errorf("failed to remove user %d from %s %v: %s",
 				member.UserId, orgUnitType, orgUnitID, err)
@@ -636,19 +638,17 @@ func (m *PMCManager) UpdateOrgUnit(
 	logger.Debugf("start update %s %v", request.OrgUnitType, request.OrgUnitId)
 
 	var err error
+	updatedColumns := map[dbmodel.OrgUnitCommonColumn]interface{}{
+		dbmodel.Owner:       request.OwnerId,
+		dbmodel.Description: request.Description,
+	}
 	switch request.OrgUnitType {
 	case api.OrgUnitTypeOrganizations:
 		err = m.pmcDBModel.UpdateOrganization(types.MustParseUUIDContainEmptyStr(request.OrgUnitId),
-			map[dbmodel.OrgUnitCommonColumn]interface{}{
-				dbmodel.Owner:       request.OwnerId,
-				dbmodel.Description: request.Description,
-			})
+			updatedColumns, false)
 	case api.OrgUnitTypeProjects:
 		err = m.pmcDBModel.UpdateProject(types.MustParseUUIDContainEmptyStr(request.OrgUnitId),
-			map[dbmodel.OrgUnitCommonColumn]interface{}{
-				dbmodel.Owner:       request.OwnerId,
-				dbmodel.Description: request.Description,
-			})
+			updatedColumns, false)
 	}
 	if err != nil {
 		if errors.Is(err, dbmodel.ErrOperationConstraintFailed) {
@@ -661,5 +661,103 @@ func (m *PMCManager) UpdateOrgUnit(
 			fmt.Sprintf("failed on update %s %v DB operations: %s",
 				request.OrgUnitType, request.OrgUnitId, err))
 	}
+	return &pbcommon.SuccessResponse{}, nil
+}
+
+// DeleteOrgUnitStorageQuota delete an organization or project's storage quota
+// This API is only for handling deleted items
+func (m *PMCManager) DeleteOrgUnitStorageQuota(
+	ctx context.Context,
+	request *pbcenter.DeleteStorageKeptRequest,
+) (response *pbcommon.SuccessResponse, err error) {
+	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+
+	// call QM to delete the storage quota firstly
+	deleteReq := &pbcommon.DeleteWithScopeRequest{
+		Header:    request.Header,
+		ScopeType: GetPbScopeType(types.GetScopeTypeFromString(request.Type)),
+		ScopeId:   request.Id,
+	}
+	err = m.DelScopedQuotaOrgUnit(ctx, deleteReq, true, false)
+	if err != nil {
+		logger.Errorf("failed to delete storage quota of org-unit %s:%v, err: %s",
+			request.Type, request.Id, err)
+		return nil, errorrpc.NewRPCError(codes.FailDeleteStorageQuota, err.Error())
+	}
+
+	// update storage-kept to false
+	orgUnitID := types.MustParseUUID(request.Id)
+	updateColumns := map[dbmodel.OrgUnitCommonColumn]interface{}{
+		dbmodel.KeepStorageOnDelete: false,
+	}
+	if request.Type == types.OrganizationLevel {
+		err = m.pmcDBModel.UpdateOrganization(orgUnitID, updateColumns, true)
+	} else {
+		err = m.pmcDBModel.UpdateProject(orgUnitID, updateColumns, true)
+	}
+	if err != nil {
+		errMsg := fmt.Sprintf("failed on update %s columns DB operations: %s", dbmodel.KeepStorageOnDelete, err)
+		logger.Errorf(errMsg)
+		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
+	}
+
+	return &pbcommon.SuccessResponse{}, nil
+}
+
+// DeleteMemberStorageQuota delete a member's storage quota in project or all projects under organization
+// This API is only for handling deleted items
+func (m *PMCManager) DeleteMemberStorageQuota(
+	ctx context.Context,
+	request *pbcenter.DeleteStorageKeptRequest,
+) (response *pbcommon.SuccessResponse, err error) {
+	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+
+	// call QM to delete the user's storage quota firstly
+	memberID, _ := strconv.ParseInt(request.Id, 10, 64)
+	_, err = m.qmcClient.DeleteQuota(ctx, &pbqmc.DeleteQuotaRequest{
+		Header: request.Header,
+		EntityOrUserInfo: &pbqmc.DeleteQuotaRequest_UserInfo{
+			UserInfo: &pbqmc.DeleteUserStorageInfo{
+				UserId:         memberID,
+				ProjectId:      request.ProjectId,
+				OrganizationId: request.OrganizationId,
+			},
+		},
+		EntityType:         "user",
+		DeleteStorageQuota: true,
+	})
+	if err != nil {
+		logger.Errorf("failed to delete storage quota of user %d, projectID %s, organizatinoID %s, err: %s",
+			memberID, request.ProjectId, request.OrganizationId, err)
+		return nil, errorrpc.NewRPCError(codes.FailDeleteStorageQuota, err.Error())
+	}
+
+	// update storage-kept to false
+	orgUnitType := types.ProjectLevel
+	orgUnitID := types.MustParseUUIDContainEmptyStr(request.ProjectId)
+	if request.ProjectId == "" {
+		orgUnitType = types.OrganizationLevel
+		orgUnitID = types.MustParseUUIDContainEmptyStr(request.OrganizationId)
+	}
+	updateMemberParam := &dbmodel.UpdMemberParam{
+		OrgUnitType: orgUnitType,
+		OrgUnitID:   orgUnitID,
+		UserID:      memberID,
+		IsNotOwner:  false,
+	}
+	updateColNames := []dbmodel.MemberColumn{dbmodel.KeepStorage}
+	var updateColValues []interface{}
+	updateColValues = append(updateColValues, false)
+	err = m.pmcDBModel.UpdateMember(updateMemberParam, updateColNames, updateColValues, true)
+	if err != nil {
+		logger.Errorf("failed to remove user %d storage quota from %s %v: %s",
+			memberID, orgUnitType, orgUnitID, err)
+		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations, err.Error())
+	}
+
 	return &pbcommon.SuccessResponse{}, nil
 }
