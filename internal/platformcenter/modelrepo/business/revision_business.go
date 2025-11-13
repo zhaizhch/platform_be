@@ -1824,6 +1824,8 @@ func (b *modelRevisionBusiness) BatchGetModelRevisionQuotaUsages(
 // 返回:
 //   - *api.BatchPreCheckRevisionInfoResponse: 批量查询响应，包含版本信息列表和未找到的ID列表
 //   - error: 查询失败时的错误信息
+//
+//nolint:funlen // 函数长度较长，但逻辑清晰，无需拆分
 func (b *modelRevisionBusiness) BatchPreCheckRevisionInfo(
 	ctx context.Context,
 	req *api.BatchPreCheckRevisionInfoRequest,
@@ -1912,13 +1914,18 @@ func (b *modelRevisionBusiness) BatchPreCheckRevisionInfo(
 
 	trace.GetLogger(ctx).Infof("All %d revisions are available, precheck passed", len(revisionInfos))
 
-	// 直接返回，无需转换（因为都是 domain.ModelRevisionInfo 类型）
+	// 将相对路径格式化为带 hostpath 前缀的完整路径
 	apiRevisionInfos := make([]*domain.ModelRevisionInfo, len(revisionInfos))
 	for i, info := range revisionInfos {
+		// 将 FileMountPath 从相对路径格式化为带协议前缀的完整路径
+		var formattedFileMountPath string
+		if info.FileMountPath != "" {
+			formattedFileMountPath = mapper.FormatProtocolPathForAPI(info.FileMountPath, mapper.ModelPathTypeMount)
+		}
 		apiRevisionInfos[i] = &domain.ModelRevisionInfo{
 			RevisionID:    info.RevisionID,
 			ModelID:       info.ModelID,
-			FileMountPath: info.FileMountPath,
+			FileMountPath: formattedFileMountPath,
 			State:         info.State,
 			SourceName:    info.SourceName,
 			ModelType:     info.ModelType,

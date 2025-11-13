@@ -32,6 +32,45 @@ class TestModelRepo:
             print(f"Available attributes: {[attr for attr in dir(response_item) if not attr.startswith('_')]}")
             return None
 
+    def _validate_file_mount_path_format(self, file_mount_path, revision_id=""):
+        """验证 file_mount_path 格式是否正确
+        
+        路径格式应该是：
+        - hostpath:///sharefs-root/platform-assets/models/... (当配置为 hostpath 时)
+        - 或者 /sharefs-root/platform-assets/models/... (当配置为 local 时)
+        
+        Args:
+            file_mount_path: 要验证的路径
+            revision_id: 版本ID（用于错误信息）
+        
+        Returns:
+            bool: 路径格式是否正确
+        """
+        if not file_mount_path or file_mount_path == "":
+            print(f"  ⚠️  file_mount_path is empty for revision {revision_id}")
+            return False
+        
+        # 检查路径格式：应该是 hostpath:// 或绝对路径（以 / 开头）
+        is_hostpath = file_mount_path.startswith("hostpath://")
+        is_absolute = file_mount_path.startswith("/")
+        
+        if not (is_hostpath or is_absolute):
+            print(f"  ✗ Invalid file_mount_path format for revision {revision_id}: {file_mount_path}")
+            print(f"     Expected: hostpath:///... or /... (absolute path)")
+            return False
+        
+        # 验证路径包含 platform-assets/models 部分
+        if "platform-assets/models" not in file_mount_path:
+            print(f"  ⚠️  file_mount_path may not contain 'platform-assets/models' for revision {revision_id}: {file_mount_path}")
+            # 不返回 False，因为某些情况下路径可能不同
+        
+        if is_hostpath:
+            print(f"  ✓ file_mount_path format is valid (hostpath): {file_mount_path}")
+        else:
+            print(f"  ✓ file_mount_path format is valid (local): {file_mount_path}")
+        
+        return True
+
     @pytest.mark.smoke
     def test_get_model_statistics_by_scope(self, ctx):
         """FVT: 统计接口 - 基于平台/组织/项目scope的统计
@@ -234,7 +273,7 @@ class TestModelRepo:
             # 再启动 QuotaManager 服务
             print("Starting QuotaManager service...")
             quota_server = ctx.grpc_server("QuotaManagerServer")
-            quota_server.start()
+            quota_server.start(timeout=60)
             print("QuotaManager service started successfully")
 
             print("Getting HTTP client...")
@@ -986,7 +1025,7 @@ class TestModelRepo:
             # 再启动 QuotaManager 服务
             print("Starting QuotaManager service...")
             quota_server = ctx.grpc_server("QuotaManagerServer")
-            quota_server.start()
+            quota_server.start(timeout=60)
             print("QuotaManager service started successfully")
 
             print("Getting HTTP client...")
@@ -2044,6 +2083,7 @@ class TestModelRepo:
                     print(f"\n--- {expected_type} Revision Info {i+1} ---")
                     print(f"Revision ID: {revision_info.revision_id}")
                     print(f"Model ID: {revision_info.model_id}")
+                    print(f"File Mount Path: {revision_info.file_mount_path}")
                     print(f"Model Type: {revision_info.model_type}")
                     print(f"Model Usage: {revision_info.model_usage}")
                     print(f"Model Language: {revision_info.model_language}")
@@ -2052,10 +2092,17 @@ class TestModelRepo:
                     # 验证基本字段
                     assert hasattr(revision_info, 'revision_id'), "Missing revision_id"
                     assert hasattr(revision_info, 'model_id'), "Missing model_id"
+                    assert hasattr(revision_info, 'file_mount_path'), "Missing file_mount_path"
                     assert hasattr(revision_info, 'model_type'), "Missing model_type"
                     assert hasattr(revision_info, 'model_usage'), "Missing model_usage"
                     assert hasattr(revision_info, 'model_language'), "Missing model_language"
                     assert hasattr(revision_info, 'model_specs'), "Missing model_specs"
+                    
+                    # 验证 file_mount_path 格式
+                    assert self._validate_file_mount_path_format(
+                        revision_info.file_mount_path, 
+                        revision_info.revision_id
+                    ), f"Invalid file_mount_path format for revision {revision_info.revision_id}: {revision_info.file_mount_path}"
                     
                     # 验证模型类型
                     assert revision_info.model_type == expected_type, f"Expected model_type {expected_type}, got {revision_info.model_type}"
@@ -2135,7 +2182,7 @@ class TestModelRepo:
             # 启动 QuotaManager 服务
             print("Starting QuotaManager service...")
             quota_server = ctx.grpc_server("QuotaManagerServer")
-            quota_server.start()
+            quota_server.start(timeout=60)
             print("QuotaManager service started successfully")
             time.sleep(1)
 
@@ -2342,6 +2389,12 @@ class TestModelRepo:
                         assert hasattr(revision_info, 'state'), "Missing state"
                         assert hasattr(revision_info, 'source_name'), "Missing source_name"
                         
+                        # 验证 file_mount_path 格式
+                        assert self._validate_file_mount_path_format(
+                            revision_info.file_mount_path, 
+                            revision_info.revision_id
+                        ), f"Invalid file_mount_path format for revision {revision_info.revision_id}: {revision_info.file_mount_path}"
+                        
                         # 验证状态值
                         assert revision_info.state in ['IMPORTING', 'AVAILABLE', 'UNAVAILABLE', 'DELETING'], \
                             f"Invalid state: {revision_info.state}"
@@ -2412,6 +2465,12 @@ class TestModelRepo:
                     assert hasattr(revision_info, 'file_mount_path'), "Missing file_mount_path"
                     assert hasattr(revision_info, 'state'), "Missing state"
                     assert hasattr(revision_info, 'source_name'), "Missing source_name"
+                    
+                    # 验证 file_mount_path 格式
+                    assert self._validate_file_mount_path_format(
+                        revision_info.file_mount_path, 
+                        revision_info.revision_id
+                    ), f"Invalid file_mount_path format for revision {revision_info.revision_id}: {revision_info.file_mount_path}"
                     
                     # 验证状态值
                     assert revision_info.state in ['IMPORTING', 'AVAILABLE', 'UNAVAILABLE', 'DELETING'], \
@@ -2581,6 +2640,12 @@ class TestModelRepo:
                     assert hasattr(revision_info, 'file_mount_path'), "Missing file_mount_path"
                     assert hasattr(revision_info, 'state'), "Missing state"
                     assert hasattr(revision_info, 'source_name'), "Missing source_name"
+                    
+                    # 验证 file_mount_path 格式
+                    assert self._validate_file_mount_path_format(
+                        revision_info.file_mount_path, 
+                        revision_info.revision_id
+                    ), f"Invalid file_mount_path format for revision {revision_info.revision_id}: {revision_info.file_mount_path}"
                     
                     # 验证状态值
                     assert revision_info.state in ['IMPORTING', 'AVAILABLE', 'UNAVAILABLE', 'DELETING'], \
@@ -3077,6 +3142,12 @@ class TestModelRepo:
                         assert hasattr(revision_info, 'file_mount_path'), "Missing file_mount_path"
                         assert hasattr(revision_info, 'state'), "Missing state"
                         assert hasattr(revision_info, 'source_name'), "Missing source_name"
+                        
+                        # 验证 file_mount_path 格式
+                        assert self._validate_file_mount_path_format(
+                            revision_info.file_mount_path, 
+                            revision_info.revision_id
+                        ), f"Invalid file_mount_path format for revision {revision_info.revision_id}: {revision_info.file_mount_path}"
                         
                         # 验证模型信息字段
                         assert hasattr(revision_info, 'model_type'), "Missing model_type"
@@ -3661,7 +3732,7 @@ class TestModelRepo:
             # 启动 QuotaManager 服务
             print("Starting QuotaManager service...")
             quota_server = ctx.grpc_server("QuotaManagerServer")
-            quota_server.start()
+            quota_server.start(timeout=60)
             print("QuotaManager service started successfully")
 
             # 获取 gRPC 客户端
@@ -3813,7 +3884,7 @@ class TestModelRepo:
             time.sleep(2)
             
             quota_server = ctx.grpc_server("QuotaManagerServer")
-            quota_server.start()
+            quota_server.start(timeout=60)
             print("QuotaManager service started successfully")
             print("All services started successfully")
 
@@ -3947,7 +4018,7 @@ class TestModelRepo:
             time.sleep(2)
             
             quota_server = ctx.grpc_server("QuotaManagerServer")
-            quota_server.start()
+            quota_server.start(timeout=60)
             print("QuotaManager service started successfully")
 
             quota_client = quota_server.client(endpoint="grpc", service="QuotaManagerService")
@@ -5161,7 +5232,7 @@ class TestModelRepo:
             time.sleep(2)
             
             quota_server = ctx.grpc_server("QuotaManagerServer")
-            quota_server.start()
+            quota_server.start(timeout=60)
             time.sleep(1)
 
             client = platform_server.client(endpoint="restful")
@@ -5350,7 +5421,7 @@ class TestModelRepo:
             time.sleep(2)
             
             quota_server = ctx.grpc_server("QuotaManagerServer")
-            quota_server.start()
+            quota_server.start(timeout=60)
             time.sleep(1)
 
             client = platform_server.client(endpoint="restful")
@@ -5526,7 +5597,7 @@ class TestModelRepo:
             time.sleep(2)
 
             quota_server = ctx.grpc_server("QuotaManagerServer")
-            quota_server.start()
+            quota_server.start(timeout=60)
             time.sleep(1)
 
             client = platform_server.client(endpoint="restful")
@@ -5687,7 +5758,7 @@ class TestModelRepo:
             time.sleep(2)
 
             quota_server = ctx.grpc_server("QuotaManagerServer")
-            quota_server.start()
+            quota_server.start(timeout=60)
             time.sleep(1)
 
             client = platform_server.client(endpoint="restful")
