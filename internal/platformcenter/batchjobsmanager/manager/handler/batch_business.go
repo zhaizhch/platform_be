@@ -356,6 +356,20 @@ func (h *BatchHandler) convertToPBBatchJobList(
 		Status:         types.StatusToString(types.State(job.Status)),
 		QueueId:        job.RuntimeConfig.QueueID.String(),
 		Priority:       job.RuntimeConfig.Priority,
+		DatasetsConfig: func() []*pbcommon.ResourceIdentifier {
+			if len(job.DatasetsConfig) > 0 {
+				datasets := make([]*pbcommon.ResourceIdentifier, 0, len(job.DatasetsConfig))
+				for _, ds := range job.DatasetsConfig {
+					datasets = append(datasets, &pbcommon.ResourceIdentifier{
+						Id:   ds.ID,
+						Name: ds.Name,
+						Rev:  ds.Rev,
+					})
+				}
+				return datasets
+			}
+			return nil
+		}(),
 	}, job.UserID, queryArray
 }
 

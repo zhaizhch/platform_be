@@ -224,6 +224,9 @@ message BatchJobListResponse {
 
   // 优先级
   string priority = 17;
+
+  // 训练作业所使用的训练和测试数据集配置
+  repeated aipilot.v2.common.ResourceIdentifier datasets_config = 18;
 }
 
 // DealBatchJobRequest 通过ID删除/取消单个批处理任务请求

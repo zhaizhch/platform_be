@@ -468,7 +468,7 @@ message TrainListResponse {
   string parameter_strategy = 13;
 
   // 训练作业所使用的基础模型
-  aipilot.v2.common.ResourceIdentifier model = 14;
+  repeated aipilot.v2.common.ResourceIdentifier model = 14;
 
   // 训练作业所使用的训练和测试数据集配置
   TrainDataset train_datasets = 15;
