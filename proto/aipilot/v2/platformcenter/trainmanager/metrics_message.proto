@@ -6,6 +6,7 @@ package aipilot.v2.platformcenter.trainmanager;
 import "validate/validate.proto";
 import "google/api/annotations.proto";
 import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
 
 import "aipilot/v2/common/header.proto";
 import "aipilot/v2/common/paging.proto";
@@ -31,10 +32,10 @@ message GetTrainMetricsByStepRequest {
   string train_id = 11 [(validate.rules).string.min_len = 1];
 
   // 最小step
-  int32 min_step = 12 [(validate.rules).int32.gte = 0];
+  float min_step = 12 [(validate.rules).float.gte = 0];
 
   // 最大step，-1表示最新
-  int32 max_step = 13;
+  float max_step = 13;
 }
 
 // 创建训练指标请求
@@ -43,28 +44,35 @@ message CreateMetricsRequest {
   aipilot.v2.common.Header header = 1;
 
   // 指标数据列表
-  repeated MetricData metrics = 11 [(validate.rules).repeated.min_items = 1];
+  repeated MetricData list = 11 [(validate.rules).repeated.min_items = 1];
 }
 
 // 指标数据
 message MetricData {
-  // 训练任务ID
-  string train_id = 1 [(validate.rules).string.min_len = 1];
+  // 元数据
+  MetricsMeta meta = 1;
 
-  // 指标名称
-  string name = 2 [(validate.rules).string.min_len = 1];
-
-  // 指标值
-  float value = 3;
+  // 指标映射
+  map<string, double> metrics = 2;
 
   // 步数
-  int32 step = 4 [(validate.rules).int32.gte = 0];
-
-  // 元数据
-  google.protobuf.Struct meta = 5;
+  int32 step = 3 [(validate.rules).int32.gte = 0];
 
   // 时间戳
-  string timestamp = 6;
+  string timestamp = 4;
+}
+
+// 指标结构 meta
+message MetricsMeta {
+  string project_id = 1 [
+    (validate.rules).string = {ignore_empty : true, uuid : true}
+  ];;
+
+  string train_id = 2 [
+    (validate.rules).string = {ignore_empty : true, uuid : true}
+  ];;
+
+  int64 user_id = 3;
 }
 
 // 获取训练指标响应
@@ -79,7 +87,7 @@ message GetTrainMetricsResponse {
   string train_status = 3;
 
   // 指标详情列表
-  repeated MetricsDetailResponse list = 4;
+  repeated MetricsDetailResponse items = 4;
 }
 
 // 指标详情响应
@@ -87,21 +95,25 @@ message MetricsDetailResponse {
   // 指标ID
   int64 id = 1;
 
+  // 创建时间
+  google.protobuf.Timestamp created_at = 2;
+
+  // Project ID
+  string project_id = 3 [
+    (validate.rules).string = {ignore_empty : true, uuid : true}
+  ];;
+
+  // User ID
+  int64 user_id = 4;
+
   // 训练任务ID
-  string train_id = 2;
-
-  // 指标名称
-  string name = 3;
-
-  // 指标值
-  float value = 4;
+  string train_id = 5 [
+    (validate.rules).string = {ignore_empty : true, uuid : true}
+  ];;
 
   // 步数
-  int32 step = 5;
+  int32 step = 6;
 
   // 元数据
-  google.protobuf.Struct meta = 6;
-
-  // 创建时间
-  string created_at = 7;
+  google.protobuf.Struct metrics_detail = 7;
 }

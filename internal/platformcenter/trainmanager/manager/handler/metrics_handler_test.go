@@ -45,18 +45,15 @@ func TestMetricsHandler_MetricsDataHandler(t *testing.T) {
 	(*metrics)[0].BaseModelIntID.ID = 1
 
 	// 测试成功情况
-	resp, err := handler.MetricsDataHandler(metrics)
+	resp, err := handler.MetricsDataHandler(metrics, "Running")
 	assert.NoError(t, err)
 	assert.NotNil(t, resp)
-	assert.Len(t, resp.List, 1)
+	assert.Len(t, resp.GetItems(), 1)
 	assert.Equal(t, int64(1), resp.TotalCount)
 	assert.Equal(t, int32(100), resp.CurrentMaxStep)
-	assert.Equal(t, int64(1), resp.List[0].Id)
-	assert.Equal(t, trainID.String(), resp.List[0].TrainId)
-	assert.Equal(t, "accuracy", resp.List[0].Name)
-	assert.Equal(t, float32(0.95), resp.List[0].Value)
-	assert.Equal(t, int32(100), resp.List[0].Step)
-	assert.NotNil(t, resp.List[0].Meta)
+	assert.Equal(t, int64(1), resp.GetItems()[0].Id)
+	assert.Equal(t, trainID.String(), resp.GetItems()[0].TrainId)
+	assert.Equal(t, int32(100), resp.GetItems()[0].Step)
 
 	// 测试无效JSON的情况
 	invalidMetrics := &[]entity.TrainMetricsDetailEntity{
@@ -69,7 +66,7 @@ func TestMetricsHandler_MetricsDataHandler(t *testing.T) {
 	// 手动设置ID
 	(*invalidMetrics)[0].BaseModelIntID.ID = 1
 
-	resp, err = handler.MetricsDataHandler(invalidMetrics)
+	resp, err = handler.MetricsDataHandler(invalidMetrics, "Running")
 	assert.Error(t, err)
 	assert.Nil(t, resp)
 	assert.Contains(t, err.Error(), "failed to unmarshal metric detail")
@@ -128,18 +125,6 @@ func TestMetricsHandler_getStructFromMap(t *testing.T) {
 			"subkey": "value",
 		},
 	}
-	result := handler.getStructFromMap(m, "key")
+	result := handler.getStructFromMap(m)
 	assert.NotNil(t, result)
-	// 由于我们无法直接访问struct pb.Struct的字段，我们只检查它不为nil
-
-	// 测试键不存在的情况
-	result = handler.getStructFromMap(m, "nonexistent")
-	assert.Nil(t, result)
-
-	// 测试值不是map[string]interface{}的情况
-	m2 := map[string]interface{}{
-		"key": "string",
-	}
-	result = handler.getStructFromMap(m2, "key")
-	assert.Nil(t, result)
 }

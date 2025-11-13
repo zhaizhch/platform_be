@@ -532,8 +532,8 @@ func TestTrainTaskManager_GetTrainMetricsByStep(t *testing.T) {
 	}
 
 	trainID := types.NewUUID()
-	minStep := int32(1)
-	maxStep := int32(5)
+	minStep := float32(1)
+	maxStep := float32(5)
 
 	expectedMetrics := []*entity.TrainMetricsDetailEntity{
 		{TrainID: trainID, Step: 1},
@@ -541,14 +541,11 @@ func TestTrainTaskManager_GetTrainMetricsByStep(t *testing.T) {
 		{TrainID: trainID, Step: 5},
 	}
 
-	minStepFloat := float32(minStep)
-	maxStepFloat := float32(maxStep)
-
 	// 成功按步骤范围获取指标
 	mockMetricsRepo.On("ListMetrics", mock.Anything, mock.Anything, api2.TrainMetricsQueryParams{
 		TrainID: trainID,
-		MinStep: &minStepFloat,
-		MaxStep: &maxStepFloat,
+		MinStep: minStep,
+		MaxStep: maxStep,
 	}).Return(expectedMetrics, nil).Once()
 
 	metrics, err := manager.GetTrainMetricsByStep(context.Background(), trainID, minStep, maxStep)
@@ -559,8 +556,8 @@ func TestTrainTaskManager_GetTrainMetricsByStep(t *testing.T) {
 	// 获取失败的情况
 	mockMetricsRepo.On("ListMetrics", mock.Anything, mock.Anything, api2.TrainMetricsQueryParams{
 		TrainID: trainID,
-		MinStep: &minStepFloat,
-		MaxStep: &maxStepFloat,
+		MinStep: minStep,
+		MaxStep: maxStep,
 	}).Return([]*entity.TrainMetricsDetailEntity(nil), errors.New("get failed")).Once()
 
 	metrics, err = manager.GetTrainMetricsByStep(context.Background(), trainID, minStep, maxStep)

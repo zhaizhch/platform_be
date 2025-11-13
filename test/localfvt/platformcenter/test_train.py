@@ -62,6 +62,21 @@ class TestTrainManager:
                 current_time, current_time
             ), False)
 
+        # 插入训练指标数据
+        timestamp1 = datetime.now(timezone.utc).isoformat()
+        timestamp2 = datetime.now(timezone.utc).isoformat()
+        db.execute(
+            """
+            INSERT INTO train_metrics_detail (
+                project_id, user_id, train_id, step, metrics_detail, created_at, updated_at
+            ) VALUES
+            ('{}', {}, '{}', 100, '{{"loss": 0.95, "accuracy": 0.75}}', '{}', '{}'),
+            ('{}', {}, '{}', 200, '{{"loss": 0.85, "accuracy": 0.82}}', '{}', '{}')
+            """.format(
+                self.project_id, self.user_id, train_id, timestamp1, timestamp1,
+                self.project_id, self.user_id, train_id, timestamp2, timestamp2
+            ), False)
+
         # 插入一个已软删除的训练任务数据
         deleted_train_id = str(uuid.uuid4())
         db.execute(
@@ -109,6 +124,7 @@ class TestTrainManager:
         assert status == 200
         assert res_body.train_id == train_id
         assert res_body.train_detail.name == "test_task_detail"
+        assert res_body.metrics.total_count == '2'
 
         # 验证非本人创建的任务无法被获取
         basic_auth_header = header.get_basic_auth_header("testuser-3", "testuser-3")

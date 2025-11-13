@@ -16,7 +16,7 @@ import (
 
 	"go.uber.org/zap"
 	"google.golang.org/protobuf/types/known/structpb"
-	"gorm.io/datatypes"
+	"google.golang.org/protobuf/types/known/timestamppb"
 	"gorm.io/gorm"
 )
 
@@ -39,7 +39,7 @@ func (h *MetricsHandler) CreateMetrics(
 	ctx context.Context,
 	req *pb.CreateMetricsRequest,
 ) (*commonpb.SuccessResponse, error) {
-	// 1 & 2, 校验并解析请求对象，同时进行权限验证
+	// 1 鉴权 使用taskAPIKey
 	checkResult, err := manager.CheckHeaderAndManagementPermissions(
 		ctx,
 		h.db,
@@ -50,42 +50,28 @@ func (h *MetricsHandler) CreateMetrics(
 		return nil, err
 	}
 	ctx = checkResult.Context
-	logger := checkResult.Logger
-
 	// 2，构建指标实体列表
-	metricsList := make([]entity.TrainMetricsDetailEntity, 0, len(req.Metrics))
-	for _, metric := range req.Metrics {
-		// 解析训练ID
-		trainID := types.MustParseUUID(metric.TrainId)
-
-		// 构建指标详情JSON
-		metricDetail := map[string]interface{}{
-			"name":      metric.Name,
-			"value":     metric.Value,
-			"step":      metric.Step,
-			"meta":      metric.Meta,
-			"timestamp": metric.Timestamp,
-		}
-
-		metricJSONBytes, err := json.Marshal(metricDetail)
+	metricsList := make([]entity.TrainMetricsDetailEntity, 0, len(req.GetList()))
+	for _, metric := range req.GetList() {
+		metricsJSON, err := json.Marshal(metric.GetMetrics())
 		if err != nil {
-			logger.Errorf("marshal metric detail failed: %v", err)
-			return nil, errors.NewRPCErrorf(commonCodes.InvalidArguments, "failed to marshal metric detail: %v", err)
+			zap.S().Errorf("marshal metrics failed: %v", err)
+			return nil, errors.NewRPCErrorf(commonCodes.InvalidArguments, "failed to marshal metrics: %v", err)
 		}
-
-		// 构建指标实体
-		metricEntity := entity.TrainMetricsDetailEntity{
-			TrainID:       trainID,
+		// 构建指标详情JSON
+		metricDetail := entity.TrainMetricsDetailEntity{
+			ProjectID:     types.MustParseUUIDContainEmptyStr(metric.GetMeta().GetProjectId()),
+			UserID:        metric.GetMeta().GetUserId(),
+			TrainID:       types.MustParseUUIDContainEmptyStr(metric.GetMeta().GetTrainId()),
 			Step:          metric.Step,
-			MetricsDetail: datatypes.JSON(metricJSONBytes),
+			MetricsDetail: metricsJSON,
 		}
-
-		metricsList = append(metricsList, metricEntity)
+		metricsList = append(metricsList, metricDetail)
 	}
 
 	// 3，调用manager层创建指标
 	if err := h.taskMgr.CreateMetrics(ctx, &metricsList); err != nil {
-		logger.Errorf("create metrics failed: %v", err)
+		zap.S().Errorf("create metrics failed: %v", err)
 		return nil, errors.NewRPCErrorf(commonCodes.CreateMetricsFailed, "failed to create metrics: %v", err)
 	}
 
@@ -99,7 +85,6 @@ func (h *MetricsHandler) GetTrainMetrics(
 	req *pb.GetTrainMetricsRequest,
 ) (*pb.GetTrainMetricsResponse, error) {
 	// 1 & 2, 校验并解析请求对象，同时进行权限验证
-	// todo 暂时先使用统一的token进行验证
 	checkResult, err := manager.CheckHeaderAndManagementPermissions(
 		ctx,
 		h.db,
@@ -112,26 +97,31 @@ func (h *MetricsHandler) GetTrainMetrics(
 	ctx = checkResult.Context
 	logger := checkResult.Logger
 
-	_id := types.MustParseUUID(req.GetTrainId())
-	logger.Infof("starting to get metrics: %v", _id)
-
-	// 3. 解析训练ID
-	trainID := types.MustParseUUID(req.TrainId)
+	// 3. 获取训练
+	trainID := types.MustParseUUID(req.GetTrainId())
+	_train, err := h.taskMgr.GetTrainDetailLite(ctx, trainID)
+	if err != nil {
+		return nil, errors.NewRPCErrorf(commonCodes.GetTrainDetailFailed, "failed to get train :%v", err)
+	}
 
 	// 4. 调用manager层获取指标数据
+	if req.Limit == 0 {
+		req.Limit = 10
+	}
 	metrics, err := h.taskMgr.GetTrainMetrics(ctx, trainID, req.Limit)
 	if err != nil {
 		logger.Errorf("get train metrics failed: %v", err)
-		return nil, errors.NewRPCErrorf(commonCodes.GetTrainMetricsFailed, "failed to get train metrics: %v", err)
+		return nil, errors.NewRPCErrorf(commonCodes.GetTrainMetricsFailed,
+			"failed to get train metrics: %v", err)
 	}
 
-	resp, err := h.MetricsDataHandler(metrics)
+	resp, err := h.MetricsDataHandler(metrics, types.StatusToString(types.State(_train.TrainStatus)))
 	if err != nil {
 		logger.Errorf("metrics data handle failed: %v", err)
 		return nil, err
 	}
+	logger.Debugf("train metrics retrieved successfully, count: %+v", resp)
 
-	logger.Infof("train metrics retrieved successfully, count: %d", len(resp.List))
 	return resp, nil
 }
 
@@ -152,15 +142,15 @@ func (h *MetricsHandler) GetTrainMetricsByStep(
 	}
 	ctx = checkResult.Context
 	logger := checkResult.Logger
-
-	_id := types.MustParseUUID(req.GetTrainId())
-	logger.Infof("starting to get metrics: %v", _id)
-
-	// 3. 解析训练ID
-	trainID := types.MustParseUUID(req.TrainId)
-
+	// 3. 获取训练
+	trainID := types.MustParseUUID(req.GetTrainId())
+	_train, err := h.taskMgr.GetTrainDetailLite(ctx, trainID)
+	if err != nil {
+		return nil, errors.NewRPCErrorf(commonCodes.GetTrainDetailFailed, "failed to get train :%v", err)
+	}
 	// 4. 调用manager层获取指标数据
-	metrics, err := h.taskMgr.GetTrainMetricsByStep(ctx, trainID, req.MinStep, req.MaxStep)
+	metrics, err := h.taskMgr.GetTrainMetricsByStep(ctx, types.MustParseUUID(req.GetTrainId()), req.GetMinStep(),
+		req.GetMaxStep())
 	if err != nil {
 		logger.Errorf("get train metrics by step failed: %v", err)
 		return nil, errors.NewRPCErrorf(
@@ -169,24 +159,26 @@ func (h *MetricsHandler) GetTrainMetricsByStep(
 			err,
 		)
 	}
-
-	resp, err := h.MetricsDataHandler(metrics)
+	// 5. 处理指标数据
+	resp, err := h.MetricsDataHandler(metrics,
+		types.StatusToString(types.State(_train.TrainStatus)))
 	if err != nil {
 		logger.Errorf("metrics data handler failed: %v", err)
 		return nil, err
 	}
+	logger.Infof("train metrics by step retrieved successfully, count: %d", len(resp.GetItems()))
 
-	logger.Infof("train metrics by step retrieved successfully, count: %d", len(resp.List))
 	return resp, nil
 }
 
 // MetricsDataHandler 处理指标数据
 func (h *MetricsHandler) MetricsDataHandler(
 	metrics *[]entity.TrainMetricsDetailEntity,
+	trainStatus string,
 ) (*pb.GetTrainMetricsResponse, error) {
-	// 5. 构建响应数据
+	// 构建响应数据
 	resp := &pb.GetTrainMetricsResponse{
-		List: make([]*pb.MetricsDetailResponse, 0, len(*metrics)),
+		Items: make([]*pb.MetricsDetailResponse, 0, len(*metrics)),
 	}
 
 	for i := range *metrics {
@@ -201,26 +193,25 @@ func (h *MetricsHandler) MetricsDataHandler(
 				err,
 			)
 		}
-
 		// 构建指标详情响应
 		metricResp := &pb.MetricsDetailResponse{
-			Id:        metric.ID,
-			TrainId:   metric.TrainID.String(),
-			Name:      h.getStringFromMap(metricDetail, "name"),
-			Value:     h.getFloat32FromMap(metricDetail, "value"),
-			Step:      metric.Step,
-			Meta:      h.getStructFromMap(metricDetail, "meta"),
-			CreatedAt: metric.CreatedAt.Format("2006-01-02 15:04:05"),
+			Id:            metric.ID,
+			CreatedAt:     timestamppb.New(metric.CreatedAt),
+			ProjectId:     metric.ProjectID.String(),
+			UserId:        metric.UserID,
+			TrainId:       metric.TrainID.String(),
+			Step:          metric.Step,
+			MetricsDetail: h.getStructFromMap(metricDetail),
 		}
-
-		resp.List = append(resp.List, metricResp)
+		resp.Items = append(resp.Items, metricResp)
 	}
 
 	// 设置总数和当前最大步数
-	resp.TotalCount = int64(len(resp.List))
-	if len(resp.List) > 0 {
-		resp.CurrentMaxStep = resp.List[len(resp.List)-1].Step
+	resp.TotalCount = int64(len(resp.GetItems()))
+	if len(resp.GetItems()) > 0 {
+		resp.CurrentMaxStep = resp.GetItems()[len(resp.GetItems())-1].Step
 	}
+	resp.TrainStatus = trainStatus
 
 	return resp, nil
 }
@@ -245,13 +236,8 @@ func (h *MetricsHandler) getFloat32FromMap(m map[string]interface{}, key string)
 	return 0
 }
 
-// getStructFromMap 从map中获取google.protobuf.Struct类型的值
-func (h *MetricsHandler) getStructFromMap(m map[string]interface{}, key string) *structpb.Struct {
-	if v, ok := m[key]; ok {
-		if s, ok := v.(map[string]interface{}); ok {
-			structValue, _ := structpb.NewStruct(s)
-			return structValue
-		}
-	}
-	return nil
+// getStructFromMap 将map转换为google.protobuf.Struct
+func (h *MetricsHandler) getStructFromMap(m map[string]interface{}) *structpb.Struct {
+	structValue, _ := structpb.NewStruct(m)
+	return structValue
 }

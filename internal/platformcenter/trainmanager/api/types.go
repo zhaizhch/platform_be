@@ -131,8 +131,8 @@ type TrainMetricsQueryParams struct {
 	Count int64
 
 	// MinStep 最小步骤，用于ListByTrainIDAndStep (可选)
-	MinStep *float32
+	MinStep float32
 
 	// MaxStep 最大步骤，用于ListByTrainIDAndStep (可选)
-	MaxStep *float32
+	MaxStep float32
 }

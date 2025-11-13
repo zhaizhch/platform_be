@@ -40,19 +40,16 @@ func (r *MetricsServiceRepo) ListMetrics(
 	tx *gorm.DB,
 	params api.TrainMetricsQueryParams,
 ) ([]*entity.TrainMetricsDetailEntity, error) {
-	// 根据参数判断查询类型
-	if params.MinStep != nil && params.MaxStep != nil {
-		// 按步骤范围查询
-		return r.listByTrainIDAndStep(ctx, tx, params.TrainID, *params.MinStep, *params.MaxStep)
-	}
-
 	if params.Count > 0 {
 		// 按数量查询最新记录
 		return r.listByTrainID(ctx, tx, params.TrainID, params.Count)
 	}
 
-	// 默认查询所有记录
-	return r.listByTrainID(ctx, tx, params.TrainID, 0)
+	if params.MaxStep < params.MinStep {
+		params.MaxStep = -1
+	}
+	// 按步骤范围查询
+	return r.listByTrainIDAndStep(ctx, tx, params.TrainID, params.MinStep, params.MaxStep)
 }
 
 // ListByTrainID 查询指定训练任务的所有指标详情
@@ -90,10 +87,13 @@ func (r *MetricsServiceRepo) listByTrainIDAndStep(
 ) ([]*entity.TrainMetricsDetailEntity, error) {
 	var metrics []*entity.TrainMetricsDetailEntity
 
-	if err := tx.WithContext(ctx).
-		Where("train_id = ? AND step >= ? AND step <= ?", trainID, minStep, maxStep).
-		Order("step ASC").
-		Find(&metrics).Error; err != nil {
+	query := tx.WithContext(ctx).Where("train_id = ? AND step >= ?", trainID, minStep)
+	// 只有当maxStep >= 0时才添加上限条件 先前已经判断大小关系
+	if maxStep >= 0 {
+		query = query.Where("step <= ?", maxStep)
+	}
+
+	if err := query.Order("step ASC").Find(&metrics).Error; err != nil {
 		return nil, err
 	}
 

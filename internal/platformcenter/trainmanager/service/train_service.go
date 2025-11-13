@@ -432,6 +432,84 @@ func (s *TrainService) BatchCancelTrainTask(
 	return s.trainHandler.BatchCancelTask(ctx, req, api.JobTypeTrainings)
 }
 
+/**************************** 训练指标 相关接口*/
+
+// CreateMetrics 创建训练任务指标
+//
+// @Summary		创建训练任务指标
+// @Description	创建训练任务指标，仅允许创建处于终态（成功、失败、取消）的任务
+// @Tags			训练管理
+// @Accept			json
+// @Produce		proto
+//
+// @Param			request	body		pb.CreateMetricsRequest	true	"创建任务指标请求参数"
+//
+// @Success		200		{object}	commonpb.SuccessResponse	"成功创建训练任务指标"
+// @Failure		400		{object}	commonpb.SuccessResponse	"请求参数错误"
+// @Failure		401		{object}	commonpb.SuccessResponse	"未授权访问"
+// @Failure		403		{object}	commonpb.SuccessResponse	"权限不足"
+// @Failure		404		{object}	commonpb.SuccessResponse	"任务未找到"
+// @Failure		409		{object}	commonpb.SuccessResponse	"任务状态冲突，无法创建"
+// @Failure		500		{object}	commonpb.SuccessResponse	"内部服务器错误"
+//
+// @Router			/api/v2/trainings/metrics [post]
+func (s *TrainService) CreateMetrics(
+	ctx context.Context,
+	req *pb.CreateMetricsRequest,
+) (*commonpb.SuccessResponse, error) {
+	return s.metricsHandler.CreateMetrics(ctx, req)
+}
+
+// GetTrainMetrics 获取训练任务指标
+//
+// @Summary		获取训练任务指标
+// @Description	获取训练任务指标
+// @Tags			训练管理
+// @Accept			json
+// @Produce		proto
+//
+// @Param			request	query		TrainServiceQueryParams	true	"获取任务指标请求参数"
+//
+// @Success		200		{object}	pb.GetTrainMetricsResponse	"成功获取训练任务指标"
+// @Failure		400		{object}	commonpb.SuccessResponse	"请求参数错误"
+// @Failure		401		{object}	commonpb.SuccessResponse	"未授权访问"
+// @Failure		403		{object}	commonpb.SuccessResponse	"权限不足"
+// @Failure		404		{object}	commonpb.SuccessResponse	"任务未找到"
+// @Failure		500		{object}	commonpb.SuccessResponse	"内部服务器错误"
+//
+// @Router			/api/v2/trainings/{train_id}/metrics [get]
+func (s *TrainService) GetTrainMetrics(
+	ctx context.Context,
+	req *pb.GetTrainMetricsRequest,
+) (*pb.GetTrainMetricsResponse, error) {
+	return s.metricsHandler.GetTrainMetrics(ctx, req)
+}
+
+// GetTrainMetricsByStep 获取训练任务指定步数指标
+//
+// @Summary		获取训练任务指定步数指标
+// @Description	获取训练任务指定步数指标
+// @Tags			训练管理
+// @Accept			json
+// @Produce		proto
+//
+// @Param			request	query		TrainServiceQueryParams	true	"获取任务指定步数指标请求参数"
+//
+// @Success		200		{object}	pb.GetTrainMetricsResponse	"成功获取训练任务指定步数指标"
+// @Failure		400		{object}	commonpb.SuccessResponse	"请求参数错误"
+// @Failure		401		{object}	commonpb.SuccessResponse	"未授权访问
+// @Failure		403		{object}	commonpb.SuccessResponse	"权限不足"
+// @Failure		404		{object}	commonpb.SuccessResponse	"任务未找到"
+// @Failure		500		{object}	commonpb.SuccessResponse	"内部服务器错误"
+//
+// @Router			/api/v2/trainings/{train_id}/metrics/step [get]
+func (s *TrainService) GetTrainMetricsByStep(
+	ctx context.Context,
+	req *pb.GetTrainMetricsByStepRequest,
+) (*pb.GetTrainMetricsResponse, error) {
+	return s.metricsHandler.GetTrainMetricsByStep(ctx, req)
+}
+
 // AttachToServer binds the TrainService to the given gRPC server.
 func (s *TrainService) AttachToServer(server *grpc.Server) {
 	pb.RegisterTrainServiceServer(server, s)
