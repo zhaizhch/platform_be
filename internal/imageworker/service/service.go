@@ -25,13 +25,20 @@ import (
 	"gorm.io/gorm"
 )
 
+// workerInternalService 抽象内部服务的核心操作，实现恢复与处理镜像操作的依赖。
+type workerInternalService interface {
+	RecoverPendingOperations(time.Duration, internalservice.OperationHandler) error
+	RecoverRunningOperations(internalservice.OperationHandler) error
+	HandleOperation(context.Context, internalservice.OperationType, []byte) error
+}
+
 // Service 是 ImageWorkerService 的 gRPC 处理器。
 type Service struct {
 	server.PlatformServiceBase
 	proto.UnimplementedImageWorkerServiceServer
 
 	// 内部服务
-	internalService *internalservice.InternalService
+	internalService workerInternalService
 
 	// 消息队列客户端
 	mqClient mq.PlatformMQ
@@ -46,6 +53,20 @@ type Service struct {
 	failoverInterval         time.Duration
 	pendingAutoStartInterval time.Duration
 }
+
+var (
+	imageRepoFactory       = repositories.NewImageRepository
+	operationRepoFactory   = repositories.NewOperationRepository
+	quotaClientFactory     = clients.NewQuotaClient
+	internalServiceFactory = func(
+		quota clients.QuotaClient,
+		image repositories.ImageRepository,
+		op repositories.OperationRepository,
+	) workerInternalService {
+		return internalservice.NewInternalService(quota, image, op)
+	}
+	mqRetryBackoff = 5 * time.Second
+)
 
 // NewService 创建 Service 实例。
 // 初始化镜像仓库与操作仓库，并装配内部服务与消息队列客户端。
@@ -90,7 +111,7 @@ func NewService(
 		return nil
 	}
 
-	quotaClient, err := clients.NewQuotaClient(endpoint)
+	quotaClient, err := quotaClientFactory(endpoint)
 	if err != nil {
 		zap.S().Errorf("failed to create quota manager client: %v", err)
 		return nil
@@ -98,7 +119,7 @@ func NewService(
 
 	failoverInterval, pendingAutoStartInterval := resolveWorkerIntervals(cfg)
 
-	internalSvc := internalservice.NewInternalService(quotaClient, imageRepo, opRepo)
+	internalSvc := internalServiceFactory(quotaClient, imageRepo, opRepo)
 
 	s := &Service{
 		internalService:          internalSvc,
@@ -162,12 +183,12 @@ func validateNewServiceInputs(db *gorm.DB, mqClient mq.PlatformMQ) bool {
 // 2. 使用数据库实例创建操作仓库
 // 3. 返回仓库实例与可能的错误
 func newWorkerRepositories(db *gorm.DB) (repositories.ImageRepository, repositories.OperationRepository, error) {
-	imageRepo, err := repositories.NewImageRepository(db)
+	imageRepo, err := imageRepoFactory(db)
 	if err != nil {
 		return nil, nil, fmt.Errorf("create image repository: %w", err)
 	}
 
-	opRepo, err := repositories.NewOperationRepository(db)
+	opRepo, err := operationRepoFactory(db)
 	if err != nil {
 		return nil, nil, fmt.Errorf("create operation repository: %w", err)
 	}
@@ -347,7 +368,7 @@ func (s *Service) startMessageQueueDaemon() {
 			case <-s.stopCh:
 				zap.S().Info("Message queue daemon stopping due to stop signal")
 				return
-			case <-time.After(5 * time.Second):
+			case <-time.After(mqRetryBackoff):
 				continue
 			}
 		}

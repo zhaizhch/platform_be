@@ -2,12 +2,43 @@
 package utils
 
 import (
+	"errors"
+	"strings"
 	"testing"
 	"time"
 
+	"gitlab.bjuci.io/platform-be/internal/common/config"
+	"gitlab.bjuci.io/platform-be/internal/common/mq"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/models"
 )
+
+// fakeMQ implements mq.PlatformMQ for tests
+type fakeMQ struct {
+	fail         bool
+	lastExchange string
+	lastRouting  string
+	lastMessage  []byte
+}
+
+func (f *fakeMQ) Publish(exchange, routingKey string, message []byte) error {
+	if f.fail {
+		return errors.New("publish fail")
+	}
+	f.lastExchange = exchange
+	f.lastRouting = routingKey
+	f.lastMessage = message
+	return nil
+}
+func (f *fakeMQ) Consume(string, func([]byte) error, ...*mq.ConsumptionOptions) error { return nil }
+func (f *fakeMQ) ConsumeTopic(string, string, func([]byte) error, ...*mq.ConsumptionOptions) error {
+	return nil
+}
+func (f *fakeMQ) Close() error                   { return nil }
+func (f *fakeMQ) Reconnect() error               { return nil }
+func (f *fakeMQ) IsClosed() bool                 { return false }
+func (f *fakeMQ) Cancel(string) error            { return nil }
+func (f *fakeMQ) BindQueue(string, string) error { return nil }
 
 func TestToProtoImage_Nil(t *testing.T) {
 	if ToProtoImage(nil, nil) != nil {
@@ -236,6 +267,145 @@ func TestGenerateRepoName(t *testing.T) {
 	expected = "project-456/my-image:v1"
 	if result != expected {
 		t.Fatalf("expected %s, got %s", expected, result)
+	}
+}
+
+func TestStatusConversionsAndOwnerParse(t *testing.T) {
+	// ToProtoStatus
+	if ToProtoStatus(models.Active) != "active" {
+		t.Fatalf("ToProtoStatus active failed")
+	}
+	if ToProtoStatus(models.Status(9999)) != "unknown" {
+		t.Fatalf("ToProtoStatus unknown failed")
+	}
+
+	// ToModelStatus
+	if ToModelStatus("building") != models.Building {
+		t.Fatalf("ToModelStatus building failed")
+	}
+	if ToModelStatus("not-present") != models.Active {
+		t.Fatalf("ToModelStatus default failed")
+	}
+
+	// ParseProtoOwnerType
+	ot, ok := ParseProtoOwnerType("user")
+	if !ok || ot != types.OwnerTypeUser {
+		t.Fatalf("ParseProtoOwnerType failed for user: %v %v", ot, ok)
+	}
+	_, ok = ParseProtoOwnerType("")
+	if ok {
+		t.Fatalf("ParseProtoOwnerType should fail for empty")
+	}
+}
+
+func TestImageTypeConversionsAndFQINParseSend(t *testing.T) {
+	if ToModelImageType(ImageTypeStock) != models.Stock {
+		t.Fatalf("ToModelImageType stock failed")
+	}
+	if ToProtoImageType(models.Custom) != ImageTypeCustom {
+		t.Fatalf("ToProtoImageType custom failed")
+	}
+
+	// GenerateFQIN
+	cfg := &config.ImageConfig{}
+	cfg.Common.Registry.Address = "reg.local"
+	cfg.Common.Registry.StockProject = "stock"
+	cfg.Common.Registry.Project = "proj"
+	fq := GenerateFQIN(models.Stock, "repo:tag", cfg)
+	if fq == "" {
+		t.Fatalf("GenerateFQIN returned empty")
+	}
+
+	// ParseFQIN happy path
+	r, repository, tag, err := ParseFQIN("reg.local/path/repo:mytag")
+	if err != nil || r != "reg.local" || tag != "mytag" {
+		t.Fatalf("ParseFQIN failed: %v %s %s", err, r, tag)
+	}
+	// ParseFQIN error paths
+	if _, _, _, err := ParseFQIN("badfmt"); err == nil {
+		t.Fatalf("ParseFQIN should fail for badfmt")
+	}
+	if _, _, _, err := ParseFQIN("reg/repo"); err == nil {
+		t.Fatalf("ParseFQIN should fail when tag missing")
+	}
+
+	// SendMessage
+	f := &fakeMQ{}
+	if err := SendMessage(f, []byte("x")); err != nil {
+		t.Fatalf("SendMessage failed: %v", err)
+	}
+	f2 := &fakeMQ{fail: true}
+	if err := SendMessage(f2, []byte("x")); err == nil {
+		t.Fatalf("SendMessage should return error when publish fails")
+	}
+	_ = repository // silence unused
+}
+
+func TestAllStatusCasesAndImageTypeDefaults(t *testing.T) {
+	// exercise all ToModelStatus branches
+	cases := map[string]models.Status{
+		"active":     models.Active,
+		"importing":  models.Importing,
+		"building":   models.Building,
+		"saving":     models.Saving,
+		"copying":    models.Copying,
+		"deleting":   models.Deleting,
+		"deleted":    models.Deleted,
+		"failed":     models.Failed,
+		"deprecated": models.Deprecated,
+		"obsolete":   models.Obsolete,
+	}
+	for s, expect := range cases {
+		got := ToModelStatus(s)
+		if got != expect {
+			t.Fatalf("ToModelStatus %s expected %v got %v", s, expect, got)
+		}
+	}
+	// default
+	if ToModelStatus("nope") != models.Active {
+		t.Fatalf("ToModelStatus default failed")
+	}
+
+	// ToModelImageType and default
+	if ToModelImageType(ImageTypeStock) != models.Stock {
+		t.Fatalf("ToModelImageType stock failed")
+	}
+	if ToModelImageType("unknown") != models.Custom {
+		t.Fatalf("ToModelImageType default failed")
+	}
+
+	// ToProtoImageType branches
+	if ToProtoImageType(models.Stock) != ImageTypeStock {
+		t.Fatalf("ToProtoImageType stock failed")
+	}
+	if ToProtoImageType(models.Custom) != ImageTypeCustom {
+		t.Fatalf("ToProtoImageType custom failed")
+	}
+	if ToProtoImageType(models.ImageType(9999)) != ImageTypeCustom {
+		t.Fatalf("ToProtoImageType default failed")
+	}
+
+	// GenerateRepoName platform branch
+	p := GenerateRepoName(types.OwnerTypePlatform, "o", "img", "t")
+	if p != "img:t" {
+		t.Fatalf("platform repo mismatch: %s", p)
+	}
+}
+
+func TestImageTypeCustomAndFQINCustomBranch(t *testing.T) {
+	// ToModelImageType custom string branch
+	if ToModelImageType(ImageTypeCustom) != models.Custom {
+		t.Fatalf("ToModelImageType custom failed")
+	}
+
+	// GenerateFQIN custom branch
+	cfg := &config.ImageConfig{}
+	cfg.Common.Registry.Address = "r"
+	cfg.Common.Registry.StockProject = "stock"
+	cfg.Common.Registry.Project = "proj"
+	got := GenerateFQIN(models.Custom, "repo/name:tag", cfg)
+	if got == "" || !strings.Contains(got, "proj") {
+		t.Fatalf("GenerateFQIN custom branch failed: %s", got)
 	}
 }
 

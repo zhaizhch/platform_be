@@ -13,6 +13,18 @@ import (
 	"gorm.io/gorm"
 )
 
+var (
+	isGlobalAdminFn          = iamAPI.IsGlobalAdmin
+	verifyPermissionsFn      = iamAPI.VerifyPermissions
+	getUserRolesInOrgUnitFn  = iamAPI.GetUserRolesInOrgUnit
+	getOrgUnitsHasPermFn     = iamAPI.GetOrgUnitsUserHasPermission
+	getUsersSimplifiedInfoFn = iamAPI.GetUsersSimplifiedInfo
+	newAdminScopeInfoFn      = projectAPI.NewAdminScopeInfo
+	getParentOrgUnitFn       = projectAPI.GetParentOrgUnit
+	getOrgUnitsWithIDsFn     = projectAPI.GetOrgUnitsWithIDs
+	collectUniqueOrgUnitsFn  = collectUniqueOrgUnits
+)
+
 // IAMClient 是与IAM服务交互的客户端，函数调用
 type IAMClient struct {
 	db *gorm.DB
@@ -53,7 +65,7 @@ func (c *IAMClient) IsGlobalAdmin(userID int64) bool {
 	if c == nil || c.db == nil || userID <= 0 {
 		return false
 	}
-	return iamAPI.IsGlobalAdmin(c.db, userID)
+	return isGlobalAdminFn(c.db, userID)
 }
 
 // ResolveAdminScope 汇总管理员模式可访问的组织与项目范围
@@ -71,10 +83,10 @@ func (c *IAMClient) IsGlobalAdmin(userID int64) bool {
 // 3. 调用项目模块统一构建管理员范围
 func (c *IAMClient) ResolveAdminScope(userID int64) (projectAPI.AdminScope, error) {
 	if c == nil || c.db == nil || userID <= 0 {
-		return projectAPI.NewAdminScopeInfo(nil, 0)
+		return newAdminScopeInfoFn(nil, 0)
 	}
 
-	return projectAPI.NewAdminScopeInfo(c.db, userID)
+	return newAdminScopeInfoFn(c.db, userID)
 }
 
 // CanCreateImageInProject 校验项目内创建镜像权限
@@ -112,7 +124,7 @@ func (c *IAMClient) CanCreateImageInProject(
 			},
 		},
 	}
-	res, _, err := iamAPI.VerifyPermissions(
+	res, _, err := verifyPermissionsFn(
 		c.db,
 		userID,
 		permissions,
@@ -159,7 +171,7 @@ func (c *IAMClient) CanViewProjectSharedImages(
 			},
 		},
 	}
-	res, _, err := iamAPI.VerifyPermissions(
+	res, _, err := verifyPermissionsFn(
 		c.db,
 		userID,
 		permissions,
@@ -203,7 +215,7 @@ func (c *IAMClient) CanCreateImageInOrganization(
 			},
 		},
 	}
-	res, _, err := iamAPI.VerifyPermissions(
+	res, _, err := verifyPermissionsFn(
 		c.db,
 		userID,
 		permissions,
@@ -256,7 +268,7 @@ func (c *IAMClient) CanManageImage(
 	}
 
 	if adminRoleID, ok := adminRoleIDs[currentOrgUnit.Type]; ok {
-		roleIDs, err := iamAPI.GetUserRolesInOrgUnit(c.db, userID, currentOrgUnit)
+		roleIDs, err := getUserRolesInOrgUnitFn(c.db, userID, currentOrgUnit)
 		if err != nil {
 			return false, err
 		}
@@ -305,7 +317,7 @@ func (c *IAMClient) CanShareImage(
 			},
 		},
 	}
-	res, _, err := iamAPI.VerifyPermissions(
+	res, _, err := verifyPermissionsFn(
 		c.db,
 		userID,
 		permissions,
@@ -350,7 +362,7 @@ func (c *IAMClient) CanDeleteSharedImage(
 			},
 		},
 	}
-	res, _, err := iamAPI.VerifyPermissions(
+	res, _, err := verifyPermissionsFn(
 		c.db,
 		userID,
 		permissions,
@@ -395,7 +407,7 @@ func (c *IAMClient) CanDeleteUserImage(
 			},
 		},
 	}
-	res, _, err := iamAPI.VerifyPermissions(
+	res, _, err := verifyPermissionsFn(
 		c.db,
 		userID,
 		permissions,
@@ -440,7 +452,7 @@ func (c *IAMClient) CanModifySharedImageMeta(
 			},
 		},
 	}
-	res, _, err := iamAPI.VerifyPermissions(
+	res, _, err := verifyPermissionsFn(
 		c.db,
 		userID,
 		permissions,
@@ -484,7 +496,7 @@ func (c *IAMClient) CanViewUserImage(
 			},
 		},
 	}
-	res, _, err := iamAPI.VerifyPermissions(
+	res, _, err := verifyPermissionsFn(
 		c.db,
 		viewerID,
 		permissions,
@@ -530,7 +542,7 @@ func (c *IAMClient) CanViewSharedImage(
 			},
 		},
 	}
-	res, _, err := iamAPI.VerifyPermissions(
+	res, _, err := verifyPermissionsFn(
 		c.db,
 		viewerID,
 		permissions,
@@ -561,7 +573,7 @@ func (c *IAMClient) GetOrgIDForProject(projectID types.UUID) (types.UUID, error)
 		return types.UUID{}, fmt.Errorf("project id cannot be empty")
 	}
 
-	parentOrgUnit, err := projectAPI.GetParentOrgUnit(c.db, &projectAPI.OrgUnit{
+	parentOrgUnit, err := getParentOrgUnitFn(c.db, &projectAPI.OrgUnit{
 		Type: types.ProjectLevel,
 		ID:   projectID,
 	})
@@ -611,7 +623,7 @@ func (c *IAMClient) GetOrgUnitIDNameMap(
 	inManagementMode bool,
 ) (map[string]string, error) {
 	permissionID := api.PermissionIDMap[api.PermissionViewSharedImage]
-	orgUnits, err := iamAPI.GetOrgUnitsUserHasPermission(
+	orgUnits, err := getOrgUnitsHasPermFn(
 		c.db,
 		userID,
 		permissionID,
@@ -621,12 +633,12 @@ func (c *IAMClient) GetOrgUnitIDNameMap(
 		return nil, fmt.Errorf("failed to fetch org units for user %d: %w", userID, err)
 	}
 
-	uniqueUnits := collectUniqueOrgUnits(orgUnits)
+	uniqueUnits := collectUniqueOrgUnitsFn(orgUnits)
 	if len(uniqueUnits) == 0 {
 		return nil, nil
 	}
 
-	orgUnitInfo, _, err := projectAPI.GetOrgUnitsWithIDs(c.db, uniqueUnits, false)
+	orgUnitInfo, _, err := getOrgUnitsWithIDsFn(c.db, uniqueUnits, false)
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch org unit details: %w", err)
 	}
@@ -673,7 +685,7 @@ func (c *IAMClient) GetUserDisplayNameMap(userIDs []int64) (map[int64]string, er
 		return nil, nil
 	}
 
-	users, err := iamAPI.GetUsersSimplifiedInfo(c.db, uniqueIDs, true)
+	users, err := getUsersSimplifiedInfoFn(c.db, uniqueIDs, true)
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch user infos: %w", err)
 	}
