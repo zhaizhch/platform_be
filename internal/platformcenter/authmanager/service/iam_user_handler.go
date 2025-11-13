@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 
+	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	errorsrpc "gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
@@ -61,10 +62,13 @@ func (iams *iamService) GetUserDetail(userID int64) (*iamapi.UserDetailResponse,
 			fmt.Sprintf("user %d does not exist", userID))
 	}
 
-	roleIDs, err := iams.IAMDB.GetUserRoleListWithoutScope(iams.DB, userID)
+	roleIDs, err := iams.IAMDB.GetUserRoleList(iams.DB, userID, types.PlatformLevel, api.GetPlatformID())
 	if err != nil {
 		return nil, errorsrpc.NewRPCError(codes.FailOnDBOperations,
 			fmt.Sprintf("failed on query user roles operations, detail: %s", err))
+	}
+	if len(roleIDs) == 0 {
+		roleIDs = append(roleIDs, api.RoleIDMap[api.PlatformRoleUser])
 	}
 
 	return &iamapi.UserDetailResponse{

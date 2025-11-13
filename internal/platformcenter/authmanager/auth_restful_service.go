@@ -385,18 +385,18 @@ func (s *PlatformAuthService) CreateUser(ctx context.Context, in *pb.CreateUserR
 		return nil, err
 	}
 	// check valid parameters
-	roleNameList := in.GlobalRoleNameList
-	if len(roleNameList) == 0 {
-		logger.Errorf("no role names provided for updating user %v global roles", in.UserName)
-		return nil, errors.NewRPCError(codes.InvalidArguments, "no role names for updating user global roles")
+	roleIDList := in.GlobalRoleIdList
+	if len(roleIDList) == 0 {
+		logger.Errorf("no role ids provided for updating user %v global roles", in.UserName)
+		return nil, errors.NewRPCError(codes.InvalidArguments, "no role ids for updating user global roles")
 	}
 	// check if all roles valid, "" resresents normal user
-	for _, roleName := range roleNameList {
-		if roleName != pbapi.PlatformRoleAdmin.String() && roleName != pbapi.PlatformRoleAnalyst.String() &&
-			roleName != "" {
-			logger.Errorf("invalid role name %s provided for creating user %v", roleName, in.UserName)
+	for _, roleID := range roleIDList {
+		roleInfo := pbapi.RoleInfoMap[roleID]
+		if roleInfo == nil || roleInfo.RoleType != types.PlatformLevel {
+			logger.Errorf("invalid role id %d provided for creating user %v", roleID, in.UserName)
 			return nil, errors.NewRPCErrorf(codes.InvalidArguments,
-				"invalid role name %s for creating user", roleName)
+				"invalid role ud %d for creating user", roleID)
 		}
 	}
 	res, err := s.authClient.CreateUser(ctx, in)
@@ -525,20 +525,20 @@ func (s *PlatformAuthService) UpdateUserGlobalRole(
 	}
 
 	// check valid parameters
-	if len(in.RoleNameList) == 0 {
-		logger.Errorf("no role names provided for updating user %v global roles", in.UserId)
+	if len(in.RoleIdList) == 0 {
+		logger.Errorf("no role ids provided for updating user %v global roles", in.UserId)
 		return nil, errors.NewRPCError(codes.InvalidArguments,
-			"no role names for updating user global roles")
+			"no role ids for updating user global roles")
 	}
-	roleNameList := in.RoleNameList
+	roleIDList := in.RoleIdList
 	// check if all roles valid, "" resresents normal user
-	for _, roleName := range roleNameList {
-		if roleName != pbapi.PlatformRoleAdmin.String() && roleName != pbapi.PlatformRoleAnalyst.String() &&
-			roleName != "" {
-			logger.Errorf("invalid role name %s provided for updating user %v global roles",
-				roleName, in.UserId)
+	for _, roleID := range roleIDList {
+		roleInfo := pbapi.RoleInfoMap[roleID]
+		if roleInfo == nil || roleInfo.RoleType != types.PlatformLevel {
+			logger.Errorf("invalid role id %d provided for updating user %v global roles",
+				roleID, in.UserId)
 			return nil, errors.NewRPCErrorf(codes.InvalidArguments,
-				"invalid role name %s for updating user global roles", roleName)
+				"invalid role id %d for updating user global roles", roleID)
 		}
 	}
 

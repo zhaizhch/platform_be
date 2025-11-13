@@ -18,6 +18,7 @@ type IAMDB interface {
 		users []*apicommon.SimplifiedUserInfo, err error)
 	GetUserList(db *gorm.DB, queryParam *api.UserQuery) ([]*api.User, int64, error)
 	GetUserGlobalRolesAndStatus(db *gorm.DB, users []*api.User) ([]*pb.UserBasicInfo, error)
+	GetAllUsersWithRoles(db *gorm.DB) ([]*api.UserDetailResponse, error)
 
 	GetRoleList(db *gorm.DB, queryParam *api.RoleQuery) ([]*api.Role, int64, error)
 	GetUserRoleList(

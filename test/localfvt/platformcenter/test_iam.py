@@ -17,7 +17,7 @@ class TestIam:
             "display_name": "TestUser11",
             "password": "Test11!",
             "email": "testuser-11@test.com",
-            "role_names": ["PlatformReportingAnalyst"],
+            "role_ids": [2],
             "phone": "",
         }
 
@@ -36,7 +36,7 @@ class TestIam:
             "display_name": "TestUser12",
             "password": "Test12!",
             "email": "testuser-12@test.com",
-            "role_names": ["Admin"],
+            "role_ids": [1],
         }
         status, _, res_body = client.post(
             "/api/v2/iam/users",
@@ -59,7 +59,7 @@ class TestIam:
             "display_name": "TestUser13",
             "password": "Test13!",
             "email": "testuser-12@test.com",
-            "role_names": ["Admin"],
+            "role_ids": [1],
         }
         status, _, res_body = client.post(
             "/api/v2/iam/users",
@@ -76,7 +76,7 @@ class TestIam:
             "display_name": "TestUser13",
             "password": "Test13!",
             "email": "testuser-13@test.com",
-            "role_names": ["Admin"],
+            "role_ids": [1],
         }
         status, _, res_body = client.post(
             "/api/v2/iam/users",
@@ -148,7 +148,7 @@ class TestIam:
         print(f"更新用户成功!")
 
         print(f"✅ 更新用户 testuser11的全局角色：")
-        update_roles_body = {"role_name_list": ["Admin", "PlatformReportingAnalyst"]}
+        update_roles_body = {"role_id_list": [1, 2]}
         status, _, res_body = client.put(
             f"/api/v2/iam/users/{user_id_11}/roles",
             body=update_roles_body,
@@ -159,7 +159,7 @@ class TestIam:
 
         print(f"✅ 更新不存在的用户 testuser18的全局角色：")
         user_id_18 = 9999
-        update_roles_body = {"role_name_list": ["OrganizationAdmin"]}
+        update_roles_body = {"role_id_list": [3]}
         status, _, res_body = client.put(
             f"/api/v2/iam/users/{user_id_18}/roles",
             body=update_roles_body,
@@ -174,7 +174,7 @@ class TestIam:
             "display_name": "TestUser13",
             "password": "Test13!",
             "email": "testuser-13@test.com",
-            "role_names": [""],
+            "role_ids": [11]
         }
         status, _, res_body = client.post(
             "/api/v2/iam/users",
@@ -186,15 +186,15 @@ class TestIam:
         assert res_body.user_name == "testuser-13"
         assert res_body.display_name == "TestUser13"
         assert res_body.email == "testuser-13@test.com"
-        assert res_body.global_role_name_list == [""]
-        assert res_body.global_role_display_name_list == [""]
+        assert res_body.global_role_name_list == ["User"]
+        assert res_body.global_role_display_name_list == ["平台用户"]
         print(f"创建用户成功！")
 
         print(
             f"✅ 更新普通用户 testuser-13的全局角色为Admin和PlatformReportingAnalyst："
         )
         user_id_13 = res_body.user_id
-        update_roles_body = {"role_name_list": ["Admin", "PlatformReportingAnalyst"]}
+        update_roles_body = {"role_id_list": [1, 2]}
         status, _, res_body = client.put(
             f"/api/v2/iam/users/{user_id_13}/roles",
             body=update_roles_body,
@@ -214,7 +214,7 @@ class TestIam:
         print(f"更新用户成功!")
 
         print(f"✅ 更新普通用户 testuser-13的全局角色为空：")
-        update_roles_body = {"role_name_list": [""]}
+        update_roles_body = {"role_id_list": [11]}
         status, _, res_body = client.put(
             f"/api/v2/iam/users/{user_id_13}/roles",
             body=update_roles_body,
@@ -227,7 +227,7 @@ class TestIam:
             headers=header_admin,
         )
         assert status == 200
-        assert res_body.user_info_list[0].global_role_name_list == [""]
+        assert res_body.user_info_list[0].global_role_name_list == ["User"]
         print(f"更新用户成功!")
 
         print(f"✅ guest用户创建用户：")
@@ -236,7 +236,7 @@ class TestIam:
             "display_name": "TestUser14",
             "password": "Test14!",
             "email": "testuser-14@test.com",
-            "role_names": ["PlatformReportingAnalyst"],
+            "role_ids": [2],
         }
 
         status, _, res_body = client.post(
@@ -312,7 +312,7 @@ class TestIam:
         print(f"guest用户无权限更新其他用户信息！")
 
         print(f"✅ guest用户更新自身的全局角色为Admin：")
-        update_roles_body = {"role_name_list": ["Admin"]}
+        update_roles_body = {"role_id_list": [1]}
         status, _, res_body = client.put(
             f"/api/v2/iam/users/{user_id_guest}/roles",
             body=update_roles_body,
@@ -322,7 +322,7 @@ class TestIam:
         print(f"guest用户无权限更新自身的全局角色！")
 
         print(f"✅ guest用户更新testuser-1的全局角色为Admin：")
-        update_roles_body = {"role_name_list": ["Admin"]}
+        update_roles_body = {"role_id_list": [1]}
         status, _, res_body = client.put(
             f"/api/v2/iam/users/{user_id_1}/roles",
             body=update_roles_body,

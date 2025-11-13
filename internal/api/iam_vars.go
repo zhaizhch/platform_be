@@ -28,12 +28,16 @@ const (
 	QueueUser
 	// QueuePrivilegedUser is the privileged user role of the queue
 	QueuePrivilegedUser
+	// PlatformRoleUser the platform user, default role of user
+	PlatformRoleUser
 )
 
 func (r PlatformRole) String() string {
 	switch r {
 	case PlatformRoleAdmin:
 		return "Admin"
+	case PlatformRoleUser:
+		return "User"
 	case PlatformRoleAnalyst:
 		return "PlatformReportingAnalyst"
 	case OrganizationRoleAdmin:
@@ -70,6 +74,7 @@ var RoleIDMap = map[PlatformRole]int64{
 	ProjectRoleAnalyst:      8,
 	QueueUser:               9,
 	QueuePrivilegedUser:     10,
+	PlatformRoleUser:        11,
 }
 
 // RoleInfoMap the map to role's info, loaded by IAM service

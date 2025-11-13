@@ -739,7 +739,7 @@ class TestProjectManager:
         projectID = "b2c3d4e5-f6a7-4891-bcde-f23456789012"
         status, _, res_body = client.get(f"/api/v2/org-units/projects/{projectID}/members?name=testuser-3", headers=header_admin)
         assert status == 200
-        print(f"查询组织1的项目A成员成功: {res_body}")
+        print(f"✅ 查询组织1的项目A成员成功: {res_body}")
         assert len(res_body.member_roles_list) == 1
         assert res_body.member_roles_list[0].user_info.user_id == '5'
         assert len(res_body.member_roles_list[0].role_list) == 1
@@ -750,7 +750,7 @@ class TestProjectManager:
         # 查询可管理树
         status, _, res_body = client.get(f"/api/v2/projects/manageable", headers=header_user5)
         assert status == 200
-        print(f"查询testuser-5的可管理完整树成功: {res_body}")
+        print(f"✅ 查询testuser-5的可管理完整树成功: {res_body}")
         assert len(res_body.organization_project_list) == 1
         assert res_body.organization_project_list[0].organization_info.id=="a1b2c3d4-e5f6-4890-abcd-ef1234567890"
         assert res_body.organization_project_list[0].organization_info.name=="组织1"
@@ -761,12 +761,36 @@ class TestProjectManager:
 
         status, _, res_body = client.get(f"/api/v2/projects/manageable", headers=header_user1)
         assert status == 200
-        print(f"查询testuser-1的可管理完整树成功: {res_body}")
+        print(f"✅ 查询testuser-1的可管理完整树成功: {res_body}")
         assert len(res_body.organization_project_list) == 1
         assert res_body.organization_project_list[0].organization_info.id=="a1b2c3d4-e5f6-4890-abcd-ef1234567890"
         assert res_body.organization_project_list[0].organization_info.name=="组织1"
         assert res_body.organization_project_list[0].is_manageable==True
         assert not hasattr(res_body.organization_project_list[0],'user_project_list')
+
+        status, _, res_body = client.get(f"/api/v2/users/scoped?scope_type=platform", headers=header_admin)
+        assert status == 200
+        print(f"✅ 查询平台以角色划分的用户列表成功: {res_body}")
+        assert len(res_body.role_user_list)==2
+        role_user_counts = {}
+        for item in res_body.role_user_list:
+            assert item.role_name in ['平台管理员','平台用户']
+            role_user_counts[item.role_name] = len(item.user_display_names)
+        assert role_user_counts.get("平台管理员") == 1
+        assert role_user_counts.get("平台用户") == 11
+
+
+        status, _, res_body = client.get(f"/api/v2/users/scoped?scope_type=organization&scope_id=a1b2c3d4-e5f6-4890-abcd-ef1234567890", headers=header_admin)
+        assert status == 200
+        print(f"✅ 查询组织1以角色划分的用户列表成功: {res_body}")
+        assert len(res_body.role_user_list)==2
+        assert res_body.owner_user=='测试用户1'
+        role_user_counts = {}
+        for item in res_body.role_user_list:
+            assert item.role_name in ['组织管理员','组织普通用户']
+            role_user_counts[item.role_name] = len(item.user_display_names)
+        assert role_user_counts.get("组织管理员") == 3
+        assert role_user_counts.get("组织普通用户") == 2
 
 def validate_my_projects(got_org_projs, expected_data):
     # 验证组织信息

@@ -9,6 +9,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/service"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/authmanager"
 
@@ -45,6 +46,11 @@ func NewAuthManagerService(db *gorm.DB) (server.PlatformService, error) {
 	authManager := manager.NewAuthManager(db)
 	if authManager == nil {
 		panic(fmt.Errorf("failed to create AuthManager instance"))
+	}
+
+	iamAPISrv := service.New(db)
+	if err := iamAPISrv.LoadBuildInRolePermissions(); err != nil {
+		panic(fmt.Errorf("failed to load build-in roles and permissions"))
 	}
 
 	return &AuthManagerService{

@@ -13,6 +13,7 @@ INSERT INTO roles (id, name, display_name, role_type, description) VALUES (7, 'P
 INSERT INTO roles (id, name, display_name, role_type, description) VALUES (8, 'ProjectReportingAnalyst',  '项目报表分析师', 'project','the project reporting analyst role') ON CONFLICT (name) DO NOTHING;
 INSERT INTO roles (id, name, display_name, role_type, description) VALUES (9, 'QueueUser',  '队列普通用户', 'queue','the queue normal user role') ON CONFLICT (name) DO NOTHING;
 INSERT INTO roles (id, name, display_name, role_type, description) VALUES (10, 'QueuePrivilegedUser',  '队列特权用户', 'queue','the queue privileged user role') ON CONFLICT (name) DO NOTHING;
+INSERT INTO roles (id, name, display_name, role_type, description) VALUES (11, 'User', '平台用户', 'platform','the platform user role') ON CONFLICT (name) DO NOTHING;
 
 -- 创建内置权限
 -- 用户管理权限

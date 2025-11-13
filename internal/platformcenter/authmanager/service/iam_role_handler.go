@@ -41,13 +41,12 @@ func (iams *iamService) GetAllRoles() ([]*pb.RoleBasicInfo, error) {
 	return result, nil
 }
 
-// LoadBuildInUsersAndRoles load the build-in roles during startup stage
+// LoadBuildInRolePermissions load the build-in roles during startup stage
 func (iams *iamService) LoadBuildInRolePermissions() error {
 	rolesInDB, err := iams.GetAllRoles()
 	if err != nil {
 		return fmt.Errorf("failed to get all roles: %w", err)
 	}
-
 	// update the roles in global params
 	for _, roleInDB := range rolesInDB {
 		for roleIDKey := range commonapi.RoleIDMap {

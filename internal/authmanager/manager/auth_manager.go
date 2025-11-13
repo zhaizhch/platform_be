@@ -44,8 +44,8 @@ func (s *AuthManager) CreateUser(req *pb.CreateUserRequest) (*pb.UserBasicInfo, 
 	if req.Phone != nil {
 		user.Phone = *req.Phone
 	}
-	globalRoleNames := req.GlobalRoleNameList
-	err := s.AuthDBModel.CreateUser(s.DB, user, globalRoleNames)
+	globalRoleIDs := req.GlobalRoleIdList
+	err := s.AuthDBModel.CreateUser(s.DB, user, globalRoleIDs)
 	if err != nil {
 		if errors.Is(err, gorm.ErrDuplicatedKey) {
 			return nil, errorsrpc.NewRPCError(
@@ -78,7 +78,7 @@ func (s *AuthManager) CreateUser(req *pb.CreateUserRequest) (*pb.UserBasicInfo, 
 
 // UpdateUserGlobalRole updates the global role of a user.
 func (s *AuthManager) UpdateUserGlobalRole(req *pb.UpdateUserRolesRequest) error {
-	err := s.AuthDBModel.UpdateUserGlobalRole(s.DB, req.UserId, req.RoleNameList)
+	err := s.AuthDBModel.UpdateUserGlobalRole(s.DB, req.UserId, req.RoleIdList)
 	if err != nil {
 		return errorsrpc.NewRPCError(
 			codes.FailOnDBOperations,

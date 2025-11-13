@@ -36,7 +36,7 @@ message CreateUserRequest{
     ignore_empty: true}];
   //email is mandatory from 2.0
   string email = 15  [(validate.rules).string = {min_len: 1, email: true}];
-  repeated string global_role_name_list = 16 [json_name = "role_names"];
+  repeated int64 global_role_id_list = 16 [json_name = "role_ids"];
 }
 
 message UserBasicInfo{
@@ -139,5 +139,5 @@ message UpdateUserRolesRequest{
 
     int64 user_id = 11 [(validate.rules).int64.gt = 0];
 
-    repeated string role_name_list = 12 [json_name = "role_names"];
+    repeated int64 role_id_list = 12 [json_name = "role_ids"];
 }

@@ -80,7 +80,7 @@ func (s *PlatformAuthService) authUser(
 	msg string,
 ) error {
 	if !inManagementMode {
-		return errors.NewRPCError(codes.PermissionDenied, "user has no permission to"+msg)
+		return errors.NewRPCError(codes.PermissionDenied, "user has no permission to "+msg)
 	}
 	hasPermission, lackedPermissions, err := internalapi.VerifyPermissions(s.db, userID,
 		[]internalapi.VerifyPermissionItem{{

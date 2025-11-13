@@ -153,6 +153,13 @@ service ProjectService {
     };
   }
 
+  //GetUsersInRoles - get scoped users grouped by roles
+  rpc GetScopedUsersInRoles(GetScopedUsersRequest) returns (ScopedUserListInRoles) {
+     option (google.api.http) = {
+        get : "/api/v2/users/scoped" //uri
+     };
+   }
+
   //following are APIs used in normal user's angle
 
   //GetUserQueueList - get queues which the current user belongs to

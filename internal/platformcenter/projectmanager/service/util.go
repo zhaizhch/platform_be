@@ -11,6 +11,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/env"
 	errorrpc "gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	iamapi "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
 	iaminternal "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/dbmodel"
@@ -958,4 +959,41 @@ func buildManageableTreeWithOrgs(
 		resultList[index] = orgInfo
 	}
 	return resultList, nil
+}
+
+func buildMemberListGroupedByRoles(
+	orgUnitType string,
+	members []*api.MemberInfo,
+	users []*iamapi.UserDetailResponse,
+) []*pb.RoleUser {
+	roleUsersMap := make(map[int64][]string, 10)
+	if orgUnitType == types.PlatformLevel {
+		for _, user := range users {
+			for _, userRole := range user.UserRoleIDs {
+				if _, exist := roleUsersMap[userRole]; !exist {
+					roleUsersMap[userRole] = make([]string, 0, len(users))
+				}
+				roleUsersMap[userRole] = append(roleUsersMap[userRole], user.UserBasicInfo.DisplayName)
+			}
+		}
+	} else {
+		for _, member := range members {
+			for _, userRole := range member.RoleIDs {
+				if _, exist := roleUsersMap[userRole]; !exist {
+					roleUsersMap[userRole] = make([]string, 0, len(members))
+				}
+				roleUsersMap[userRole] = append(roleUsersMap[userRole], member.DisplayName)
+			}
+		}
+	}
+
+	result := make([]*pb.RoleUser, 0, len(roleUsersMap))
+	for roleID, userNames := range roleUsersMap {
+		result = append(result, &pb.RoleUser{
+			RoleName:         apicommon.RoleInfoMap[roleID].DisplayName,
+			UserDisplayNames: userNames,
+		})
+	}
+
+	return result
 }

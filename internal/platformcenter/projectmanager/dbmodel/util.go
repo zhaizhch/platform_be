@@ -3,10 +3,9 @@ package dbmodel
 import (
 	"fmt"
 	"slices"
-	"strconv"
-	"strings"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
 
 	"gorm.io/gorm"
@@ -17,23 +16,12 @@ func getOrderSort(paging types.Paging) string {
 	return paging.SortOrDefault("created_at") + " " + paging.OrderOrDefault("desc")
 }
 
-func convertIntStringToSlice(intStr string) []int64 {
-	strSlice := strings.Split(intStr, ",")
-	intSlice := make([]int64, 0, len(strSlice))
-	for _, strID := range strSlice {
-		if id, err := strconv.ParseInt(strID, 10, 64); err == nil {
-			intSlice = append(intSlice, id)
-		}
-	}
-	return intSlice
-}
-
 // convertMemberRaw convert the MemberInfoRaw to MemberInfo
 func convertMemberRaw(memberRaw *api.MemberInfoRaw) *api.MemberInfo {
 	if memberRaw != nil {
 		var roleIDs []int64
 		if memberRaw.RoleIDsStr != "" {
-			roleIDs = convertIntStringToSlice(memberRaw.RoleIDsStr)
+			roleIDs = util.ConvertIntStringToSlice(memberRaw.RoleIDsStr)
 		}
 
 		return &api.MemberInfo{
