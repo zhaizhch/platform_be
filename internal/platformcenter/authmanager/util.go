@@ -72,3 +72,28 @@ func (s *PlatformAuthService) auth(context *common.Context, roleType string, use
 	}
 	return true, nil
 }
+
+func (s *PlatformAuthService) authUser(
+	inManagementMode bool,
+	userID int64,
+	permission apicommon.PlatformPermission,
+	msg string,
+) error {
+	if !inManagementMode {
+		return errors.NewRPCError(codes.PermissionDenied, "user has no permission to"+msg)
+	}
+	hasPermission, lackedPermissions, err := internalapi.VerifyPermissions(s.db, userID,
+		[]internalapi.VerifyPermissionItem{{
+			OrgUnit:       apipm.OrgUnit{Type: types.PlatformLevel, ID: apicommon.GetPlatformID()},
+			PermissionIDs: []int64{int64(permission)},
+		}}, true, false)
+	if err != nil {
+		zap.S().Errorf("failed to verify permissions: %v", err)
+		return errors.NewRPCError(codes.FailCheckPermissions, "failed to verify permissions")
+	}
+	if !hasPermission {
+		zap.S().Errorf("user %d lacks permissions %+v to %s", userID, lackedPermissions, msg)
+		return errors.NewRPCError(codes.PermissionDenied, "user has no permission to "+msg)
+	}
+	return nil
+}

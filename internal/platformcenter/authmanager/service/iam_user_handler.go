@@ -125,6 +125,5 @@ func (iams *iamService) GetUserList(request *pb.GetUserListRequest) (*pb.UserBas
 		},
 		UserInfoList: list,
 	}
-
 	return resp, nil
 }

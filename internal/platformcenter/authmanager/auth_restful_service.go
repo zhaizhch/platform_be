@@ -377,7 +377,13 @@ func (s *PlatformAuthService) CreateUser(ctx context.Context, in *pb.CreateUserR
 	userID, _, _, traceID := types.GetHeaderInfo(in.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
+	inManagementMode := in.GetHeader().GetContext().GetInManagementMode()
 
+	// permission check: CreateUser
+	err := s.authUser(inManagementMode, userID, pbapi.PermissionCreateUser, "create user")
+	if err != nil {
+		return nil, err
+	}
 	// check valid parameters
 	roleNameList := in.GlobalRoleNameList
 	if len(roleNameList) == 0 {
@@ -410,6 +416,13 @@ func (s *PlatformAuthService) GetUserList(
 	userID, _, _, traceID := types.GetHeaderInfo(in.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
+	inManagementMode := in.GetHeader().GetContext().GetInManagementMode()
+
+	// permission check: ViewUser
+	err := s.authUser(inManagementMode, userID, pbapi.PermissionViewUser, "view users")
+	if err != nil {
+		return nil, err
+	}
 
 	resp, err := s.iamService.GetUserList(in)
 	if err != nil {
@@ -427,7 +440,15 @@ func (s *PlatformAuthService) GetUser(
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
+	inManagementMode := request.GetHeader().GetContext().GetInManagementMode()
 
+	// permission check: ViewUser for viewing other user detail
+	if userID != request.GetUserId() {
+		err := s.authUser(inManagementMode, userID, pbapi.PermissionViewUser, "view other user detail")
+		if err != nil {
+			return nil, err
+		}
+	}
 	userDetail, err := s.iamService.GetUserDetail(request.UserId)
 	if err != nil {
 		logger.Errorf("failed to get user detail: %v", err)
@@ -461,12 +482,21 @@ func (s *PlatformAuthService) UpdateUser(
 	userID, _, _, traceID := types.GetHeaderInfo(in.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
+	inManagementMode := in.GetHeader().GetContext().GetInManagementMode()
 
 	// check if user exists
 	_, err := s.iamService.GetUserDetail(in.UserId)
 	if err != nil && errors.IsError(err, codes.UserNotExist) {
 		logger.Errorf("user %v does not exist: %v", in.UserId, err)
 		return nil, err
+	}
+
+	// permission check: ModifyUser
+	if userID != in.GetUserId() {
+		err := s.authUser(inManagementMode, userID, pbapi.PermissionModifyUser, "modify other user")
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	_, err = s.authClient.UpdateUser(ctx, in)
@@ -485,6 +515,7 @@ func (s *PlatformAuthService) UpdateUserGlobalRole(
 	userID, _, _, traceID := types.GetHeaderInfo(in.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
+	inManagementMode := in.GetHeader().GetContext().GetInManagementMode()
 
 	// check if user exists
 	_, err := s.iamService.GetUserDetail(in.UserId)
@@ -511,7 +542,12 @@ func (s *PlatformAuthService) UpdateUserGlobalRole(
 		}
 	}
 
-	// forward the request to internal auth manager via gRPC client
+	// permission check: ManageUserRole
+	err = s.authUser(inManagementMode, userID, pbapi.PermissionManageUserRole, "manage user roles")
+	if err != nil {
+		return nil, err
+	}
+
 	_, err = s.authClient.UpdateUserGlobalRole(ctx, in)
 	if err != nil {
 		logger.Errorf("failed to update user global roles: %v", err)
@@ -525,8 +561,21 @@ func (s *PlatformAuthService) DeleteUser(
 	ctx context.Context,
 	in *pb.DeleteUserRequest,
 ) (*common.SuccessResponse, error) {
-	_ = ctx
-	_ = in
-	// TODO：lijie
+	userID, _, _, traceID := types.GetHeaderInfo(in.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+	inManagementMode := in.GetHeader().GetContext().GetInManagementMode()
+
+	// permission check: DeleteUser
+	err := s.authUser(inManagementMode, userID, pbapi.PermissionDeleteUser, "delete user")
+	if err != nil {
+		return nil, err
+	}
+
+	_, err = s.authClient.DeleteUser(ctx, in)
+	if err != nil {
+		logger.Errorf("failed to delete user: %v", err)
+		return nil, err
+	}
 	return &common.SuccessResponse{}, nil
 }
