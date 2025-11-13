@@ -139,8 +139,6 @@ service ModelService {
   // 根据ID获取模型单元信息
   rpc BatchGetModelUnitWithIDs(BatchGetModelUnitWithIDsRequest) returns (BatchGetModelUnitWithIDsResponse);
   
-  // 更新作业状态
-  rpc UpdateJobStatus(UpdateJobStatusRequest) returns (aipilot.v2.common.SuccessResponse);
   
   // 获取模型版本配额占用情况
   rpc BatchGetModelRevisionQuotaUsages(BatchGetModelRevisionQuotaUsagesRequest) returns (BatchGetModelRevisionQuotaUsagesResponse);

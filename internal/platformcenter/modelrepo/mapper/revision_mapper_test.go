@@ -138,7 +138,7 @@ func TestRevisionMapper_ToAPI(t *testing.T) {
 		Name:        "v1.0.0",
 		Description: stringPtr("Test revision"),
 		State:       string(types.RevisionStateAvailable),
-		SourceID:    uuid3,
+		SourceID:    &uuid3,
 	}
 
 	mapper := &RevisionMapper{}

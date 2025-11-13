@@ -28,7 +28,6 @@ import (
 type modelBusiness struct {
 	modelRepo        repo.ModelRepo               // 模型数据访问层接口
 	revisionRepo     repo.ModelRevisionRepo       // 模型版本数据访问层接口
-	jobRepo          repo.ModelRevisionJobRepo    // 模型版本任务数据访问层接口
 	modelMapper      *mapper.ModelMapper          // 模型数据映射器，负责API和Domain实体之间的转换
 	revisionMapper   *mapper.RevisionMapper       // 版本数据映射器，负责API和Domain实体之间的转换
 	db               *gorm.DB                     // 数据库连接实例，用于事务管理
@@ -43,7 +42,6 @@ type modelBusiness struct {
 // 参数:
 //   - modelRepo: 模型数据访问层接口
 //   - revisionRepo: 模型版本数据访问层接口
-//   - jobRepo: 模型版本任务数据访问层接口
 //   - modelMapper: 模型数据映射器
 //   - revisionMapper: 版本数据映射器
 //   - db: GORM数据库连接实例
@@ -58,7 +56,6 @@ type modelBusiness struct {
 func NewModelBusiness(
 	modelRepo repo.ModelRepo,
 	revisionRepo repo.ModelRevisionRepo,
-	jobRepo repo.ModelRevisionJobRepo,
 	modelMapper *mapper.ModelMapper,
 	revisionMapper *mapper.RevisionMapper,
 	db *gorm.DB,
@@ -71,7 +68,6 @@ func NewModelBusiness(
 	return &modelBusiness{
 		modelRepo:        modelRepo,
 		revisionRepo:     revisionRepo,
-		jobRepo:          jobRepo,
 		modelMapper:      modelMapper,
 		revisionMapper:   revisionMapper,
 		db:               db,
@@ -1645,12 +1641,8 @@ func (b *modelBusiness) deleteDatabaseRecordsPhase(
 		trace.GetLogger(ctx).Infof("deleteDatabaseRecordsPhase: modelIDs to delete: %v", modelIDs)
 		trace.GetLogger(ctx).Infof("deleteDatabaseRecordsPhase: revisionIDs to delete: %v", revisionIDs)
 
-		// 1. 删除作业记录
-		if err := b.deleteJobsForRevisions(ctx, tx, revisionIDs, allFailures, allSuccess); err != nil {
-			return err
-		}
-
-		// 2. 删除版本记录
+		// 删除版本记录
+		// 注意：model_revision_jobs 表已删除，不再需要删除作业记录
 		if err := b.deleteRevisionRecords(ctx, tx, revisionIDs, allFailures, allSuccess); err != nil {
 			return err
 		}
@@ -1679,36 +1671,6 @@ func (b *modelBusiness) deleteDatabaseRecordsPhase(
 	}
 
 	return orphanedSourceIDs, nil
-}
-
-// deleteJobsForRevisions 删除版本相关的作业记录
-func (b *modelBusiness) deleteJobsForRevisions(
-	ctx context.Context,
-	tx *gorm.DB,
-	revisionIDs []string,
-	allFailures *[]*api.DeleteFailureItem,
-	allSuccess *bool,
-) error {
-	if len(revisionIDs) == 0 {
-		return nil
-	}
-
-	trace.GetLogger(ctx).Infof("deleteJobsForRevisions: Deleting model_revision_jobs for revisions")
-	jobFailures, err := b.jobRepo.BatchDeleteJobsByRevisionIDs(ctx, tx, revisionIDs)
-	if err != nil {
-		trace.GetLogger(ctx).Errorf("deleteJobsForRevisions: failed to delete jobs: %v", err)
-		*allFailures = append(*allFailures, jobFailures...)
-		*allSuccess = false
-		return err
-	}
-
-	trace.GetLogger(ctx).Infof("deleteJobsForRevisions: Successfully deleted jobs for revisions")
-	*allFailures = append(*allFailures, jobFailures...)
-	if len(jobFailures) > 0 {
-		*allSuccess = false
-	}
-
-	return nil
 }
 
 // deleteRevisionRecords 删除版本记录
@@ -1757,7 +1719,7 @@ func (b *modelBusiness) processOrphanedSources(ctx context.Context, tx *gorm.DB)
 			ctx,
 			tx,
 			orphanedSourceIDs,
-			types.RevisionSourceStatusDeleting,
+			types.RevisionSourceStateDeleting,
 		)
 		if markSourceErr != nil {
 			trace.GetLogger(ctx).
@@ -1838,44 +1800,14 @@ func (b *modelBusiness) deleteSourceDatabasePhase(
 
 	trace.GetLogger(ctx).Infof("deleteSourceDatabasePhase: Deleting orphaned sources: %v", orphanedSourceIDs)
 	return b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// 1. 删除相关的作业记录
-		if err := b.deleteJobsForSources(ctx, tx, orphanedSourceIDs, allFailures, allSuccess); err != nil {
-			return err
-		}
-
-		// 2. 删除源记录
+		// 删除源记录
+		// 注意：model_revision_jobs 表已删除，不再需要删除作业记录
 		if err := b.deleteSourceRecords(ctx, tx, orphanedSourceIDs, allFailures, allSuccess); err != nil {
 			return err
 		}
 
 		return nil
 	})
-}
-
-// deleteJobsForSources 删除源相关的作业记录
-func (b *modelBusiness) deleteJobsForSources(
-	ctx context.Context,
-	tx *gorm.DB,
-	orphanedSourceIDs []string,
-	allFailures *[]*api.DeleteFailureItem,
-	allSuccess *bool,
-) error {
-	trace.GetLogger(ctx).Infof("deleteJobsForSources: Deleting jobs for orphaned sources")
-	jobFailures, err := b.jobRepo.BatchDeleteJobsBySourceIDs(ctx, tx, orphanedSourceIDs)
-	if err != nil {
-		trace.GetLogger(ctx).Errorf("deleteJobsForSources: failed to delete jobs for orphaned sources: %v", err)
-		*allFailures = append(*allFailures, jobFailures...)
-		*allSuccess = false
-		return err
-	}
-
-	trace.GetLogger(ctx).Infof("deleteJobsForSources: Successfully deleted jobs for orphaned sources")
-	*allFailures = append(*allFailures, jobFailures...)
-	if len(jobFailures) > 0 {
-		*allSuccess = false
-	}
-
-	return nil
 }
 
 // deleteSourceRecords 删除源记录

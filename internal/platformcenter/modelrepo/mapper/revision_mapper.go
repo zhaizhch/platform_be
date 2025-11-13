@@ -106,7 +106,7 @@ func (m *RevisionMapper) ToEntity(apiRevision *api.ModelRevision) (*domain.Model
 		if err != nil {
 			return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid source ID format: %v", err)
 		}
-		entity.SourceID = sourceID
+		entity.SourceID = &sourceID
 	}
 	// Copy timestamp fields directly
 	entity.CreatedAt = apiRevision.CreatedAt
@@ -177,7 +177,7 @@ func (m *RevisionMapper) convertUUIDFields(
 	}
 
 	// Convert SourceID
-	if !entity.SourceID.IsEmpty() {
+	if entity.SourceID != nil && !entity.SourceID.IsEmpty() {
 		apiRevision.SourceID = entity.SourceID.String()
 		logger.Debugf("RevisionMapper.convertUUIDFields: Set SourceID=%s", apiRevision.SourceID)
 	}

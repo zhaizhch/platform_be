@@ -57,9 +57,9 @@ type ModelEntity struct {
 	Readme      string         `json:"readme"      gorm:"not null;type:text"`           // 模型说明文档，必填，文本类型
 
 	// 状态和来源字段
-	State         string  `json:"state"           gorm:"not null;size:50;default:'UNAVAILABLE';check:state IN ('IMPORTING', 'AVAILABLE', 'UNAVAILABLE')"`                       // 模型状态，限定枚举值
-	SourceWebsite *string `json:"source_website"  gorm:"size:50;check:source_website IS NULL OR source_website = '' OR source_website IN ('HUGGINGFACE_MIRROR', 'MODELSCOPE')"` // 来源网站，限定枚举值
-	SourceModelID *string `json:"source_model_id" gorm:"size:255"`                                                                                                              // 来源平台的模型ID，可选
+	State         string  `json:"state"           gorm:"not null;size:50;default:'UNAVAILABLE';check:state IN ('CREATED', 'IMPORTING', 'AVAILABLE', 'ALLOCATED', 'UNAVAILABLE', 'DELETING')"` // 模型状态，限定枚举值
+	SourceWebsite *string `json:"source_website"  gorm:"size:50;check:source_website IS NULL OR source_website = '' OR source_website IN ('HUGGINGFACE_MIRROR', 'MODELSCOPE')"`               // 来源网站，限定枚举值
+	SourceModelID *string `json:"source_model_id" gorm:"size:255"`                                                                                                                            // 来源平台的模型ID，可选
 
 	// JSON存储字段
 	Specs     datatypes.JSON `json:"specs"      gorm:"type:jsonb;default:'{}'"` // 模型规格信息，JSONB格式
@@ -86,7 +86,7 @@ func (m *ModelEntity) TableName() string {
 // - ModelID: 所属模型ID，必填，外键约束
 // - State: 版本状态，限定为预定义的枚举值
 // - ImportMethod: 导入方式，限定为预定义的枚举值
-// - SourceID: 版本源ID，必填，外键约束
+// - SourceID: 版本源ID，可选，外键约束（允许为NULL，因为source可能后于revision创建）
 //
 // 关联关系:
 // - 属于一个模型（Model），级联删除
@@ -103,11 +103,11 @@ type ModelRevisionEntity struct {
 	// 时间和状态字段
 	AvailableAt *time.Time `json:"available_at" gorm:"column:available_at"` // 版本可用时间，可选
 	// TODO Revision State 可能会扩展包括Job和工单的状态
-	State string `json:"state"        gorm:"column:state;not null;size:50;check:state IN ('IMPORTING', 'AVAILABLE', 'UNAVAILABLE', 'ALLOCATED', 'DELETING')"` // 版本状态，限定枚举值
+	State string `json:"state"        gorm:"column:state;not null;size:50;check:state IN ('CREATED', 'IMPORTING', 'AVAILABLE', 'ALLOCATED', 'UNAVAILABLE', 'DELETING')"` // 版本状态，限定枚举值
 
 	// 导入相关字段
-	ImportMethod string     `json:"import_method" gorm:"column:import_method;not null;size:50;check:import_method IN ('DOWNLOAD', 'MANUAL_UPLOAD', 'SAVE_AS')"` // 导入方式，限定枚举值
-	SourceID     types.UUID `json:"source_id"     gorm:"column:source_id;type:uuid;not null"`                                                                   // 版本源ID，必填，外键
+	ImportMethod string      `json:"import_method" gorm:"column:import_method;not null;size:50;check:import_method IN ('DOWNLOAD', 'MANUAL_UPLOAD', 'SAVE_AS')"` // 导入方式，限定枚举值
+	SourceID     *types.UUID `json:"source_id"     gorm:"column:source_id;type:uuid"`                                                                            // 版本源ID，可选，外键
 
 	// 路径相关字段
 	FileMountPath     *string `json:"file_mount_path"     gorm:"column:file_mount_path;size:255"`     // 文件挂载路径，可选，最大255字符
@@ -144,13 +144,18 @@ func (mr *ModelRevisionEntity) TableName() string {
 // - 支持从多个外部平台下载模型文件
 //
 // 业务约束:
-// - Status: 下载状态，限定为预定义的枚举值
+// - State: 版本源状态，限定为预定义的枚举值
 // - FileStoragePath: 文件存储路径，必填，记录本地存储位置
 // - SourceWebsite/SourceModelID/SourceVersion: 来源信息，可选
 //
 // 状态说明:
-// - "Downloading": 正在从外部平台下载模型文件
-// - "Available": 模型文件已下载完成并可用
+// - "CREATED": 已创建状态
+// - "PENDING": 待处理状态
+// - "RUNNING": 运行中状态（正在从外部平台下载模型文件）
+// - "COMPLETED": 已完成状态（模型文件已下载完成并可用）
+// - "CANCELED": 已取消状态
+// - "FAILED": 失败状态
+// - "DELETING": 正在删除状态
 //
 // 用途:
 // - 跟踪从外部平台下载的模型文件状态
@@ -165,10 +170,10 @@ type ModelRevisionSourceEntity struct {
 	SourceVersion *string `json:"source_version"  gorm:"column:source_version;size:255"`  // 来源平台的版本标识，可选，最大255字符
 
 	// 状态和存储字段
-	Status          string `json:"status"            gorm:"column:status;not null;check:status IN ('Downloading', 'Available', 'Deleting')"` // 下载状态，必填，限定枚举值
-	FileStoragePath string `json:"file_storage_path" gorm:"column:file_storage_path;not null;size:255"`                                      // 本地文件存储路径，必填，最大255字符
-	Files           []byte `json:"files"             gorm:"column:files;type:jsonb;default:'[]'"`                                            // 文件列表，JSONB格式，默认空数组
-	TotalSize       int64  `json:"total_size"        gorm:"column:total_size;type:bigint"`                                                   // 所有文件总大小（字节）
+	State           types.RevisionSourceState `json:"state"             gorm:"column:state;not null;type:varchar(255);check:state IN ('CREATED', 'PENDING', 'RUNNING', 'COMPLETED', 'CANCELED', 'FAILED', 'DELETING')"` // 版本源状态，必填，限定枚举值
+	FileStoragePath string                    `json:"file_storage_path" gorm:"column:file_storage_path;not null;size:255"`                                                                                              // 本地文件存储路径，必填，最大255字符
+	Files           []byte                    `json:"files"             gorm:"column:files;type:jsonb;default:'[]'"`                                                                                                    // 文件列表，JSONB格式，默认空数组
+	TotalSize       int64                     `json:"total_size"        gorm:"column:total_size;type:bigint"`                                                                                                           // 所有文件总大小（字节）
 }
 
 // TableName 返回表名
@@ -178,60 +183,51 @@ func (mrs *ModelRevisionSourceEntity) TableName() string {
 	return "model_revision_sources"
 }
 
-// ModelRevisionJobEntity 模型版本任务实体 - Domain层结构体
-// 对应数据库表: model_revision_jobs
-//
-// 表结构说明:
-// - 继承BaseModel，包含ID、CreatedAt、UpdatedAt等基础字段
-// - 记录模型版本的异步处理任务信息
-// - 支持多种任务类型和状态管理
-//
-// 业务约束:
-// - PID: 进程ID，必填，用于任务进程管理
-// - Status: 任务状态，限定为预定义的枚举值
-// - JobType: 任务类型，限定为预定义的枚举值
-// - FileStoragePath: 文件存储路径，必填
-//
-// 任务类型说明:
-// - "COPY": 本地文件复制任务
-// - "DOWNLOAD": 外部平台下载任务
-//
-// 状态说明:
-// - "PENDING": 任务等待执行
-// - "RUNNING": 任务正在执行
-// - "COMPLETED": 任务执行完成
-// - "CANCELED": 任务被取消
-// - "FAILED": 任务执行失败
-//
-// 关联关系:
-// - 可选关联版本源（Source），删除时设置为NULL
-type ModelRevisionJobEntity struct {
-	types.BaseModel
+// // ModelRevisionJobEntity 模型版本任务实体 - Domain层结构体
+// //
+// // ⚠️ DEPRECATED: 此实体已废弃
+// // 对应数据库表: model_revision_jobs (已删除)
+// //
+// // 说明:
+// // - model_revision_jobs 表已在数据库 schema 升级中被删除
+// // - 任务管理功能已整合到 model_revision_sources 表中
+// // - 此结构体保留仅用于向后兼容，不应在新代码中使用
+// //
+// // 迁移说明:
+// // - 原 job 的状态和进程信息已迁移到 model_revision_sources 表
+// // - 原 job 的 source_id 关联已整合到 model_revision_sources 表结构
+// // - 如需访问任务信息，请使用 ModelRevisionSourceEntity
+// //
+// // Deprecated: 使用 ModelRevisionSourceEntity 代替
+// type ModelRevisionJobEntity struct {
+// 	types.BaseModel
 
-	// 任务基本信息字段
-	PID     int    `json:"pid"      gorm:"column:pid;not null"`                                                                                      // 任务进程ID，必填，用于进程管理
-	Status  string `json:"status"   gorm:"column:status;not null;size:50;check:status IN ('PENDING', 'RUNNING', 'COMPLETED', 'CANCELED', 'FAILED')"` // 任务状态，必填，限定枚举值
-	JobType string `json:"job_type" gorm:"column:job_type;not null;size:50;check:job_type IN ('COPY', 'DOWNLOAD')"`                                  // 任务类型，必填，限定枚举值
+// 	// 任务基本信息字段
+// 	PID     int    `json:"pid"      gorm:"column:pid;not null"`                                                                                      // 任务进程ID，必填，用于进程管理
+// 	Status  string `json:"status"   gorm:"column:status;not null;size:50;check:status IN ('PENDING', 'RUNNING', 'COMPLETED', 'CANCELED', 'FAILED')"` // 任务状态，必填，限定枚举值
+// 	JobType string `json:"job_type" gorm:"column:job_type;not null;size:50;check:job_type IN ('COPY', 'DOWNLOAD')"`                                  // 任务类型，必填，限定枚举值
 
-	// 关联和路径字段
-	SourceID          *types.UUID `json:"source_id"           gorm:"column:source_id;type:uuid"`                 // 关联版本源ID，可选，外键
-	FileStoragePath   string      `json:"file_storage_path"   gorm:"column:file_storage_path;not null;size:255"` // 文件存储路径，必填，最大255字符
-	SaveAsStoragePath *string     `json:"saveas_storage_path" gorm:"column:saveas_storage_path;size:255"`        // 另存为源路径，可选，最大255字符
+// 	// 关联和路径字段
+// 	SourceID          *types.UUID `json:"source_id"           gorm:"column:source_id;type:uuid"`                 // 关联版本源ID，可选，外键
+// 	FileStoragePath   string      `json:"file_storage_path"   gorm:"column:file_storage_path;not null;size:255"` // 文件存储路径，必填，最大255字符
+// 	SaveAsStoragePath *string     `json:"saveas_storage_path" gorm:"column:saveas_storage_path;size:255"`        // 另存为源路径，可选，最大255字符
 
-	// 来源信息字段（用于下载任务）
-	SourceWebsite *string `json:"source_website"  gorm:"column:source_website;size:255"`  // 来源网站，可选，最大255字符
-	SourceModelID *string `json:"source_model_id" gorm:"column:source_model_id;size:255"` // 来源模型ID，可选，最大255字符
+// 	// 来源信息字段（用于下载任务）
+// 	SourceWebsite *string `json:"source_website"  gorm:"column:source_website;size:255"`  // 来源网站，可选，最大255字符
+// 	SourceModelID *string `json:"source_model_id" gorm:"column:source_model_id;size:255"` // 来源模型ID，可选，最大255字符
 
-	// 关联关系
-	Source *ModelRevisionSourceEntity `json:"source" gorm:"foreignKey:SourceID;references:ID;constraint:OnDelete:SET NULL"` // 关联版本源，删除时设置为NULL
-}
+// 	// 关联关系
+// 	Source *ModelRevisionSourceEntity `json:"source" gorm:"foreignKey:SourceID;references:ID;constraint:OnDelete:SET NULL"` // 关联版本源，删除时设置为NULL
+// }
 
-// TableName 返回表名
-// TableName 返回模型版本任务实体对应的数据库表名
-// 实现gorm的Tabler接口，指定表名为"model_revision_jobs"
-func (mrj *ModelRevisionJobEntity) TableName() string {
-	return "model_revision_jobs"
-}
+// // TableName 返回表名
+// // TableName 返回模型版本任务实体对应的数据库表名
+// // 实现gorm的Tabler接口，指定表名为"model_revision_jobs"
+// //
+// // Deprecated: 此方法已废弃，model_revision_jobs 表已不存在
+// func (mrj *ModelRevisionJobEntity) TableName() string {
+// 	return "model_revision_jobs"
+// }
 
 // DeleteFailureItem 删除失败项
 type DeleteFailureItem struct {

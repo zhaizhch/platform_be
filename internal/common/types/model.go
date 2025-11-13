@@ -56,10 +56,14 @@ type ModelState string
 const (
 	// ModelStateUnspecified 表示未指定的模型状态
 	ModelStateUnspecified ModelState = "MODEL_STATE_UNSPECIFIED"
+	// ModelStateCreated 模型已创建状态
+	ModelStateCreated ModelState = "CREATED"
 	// ModelStateImporting 模型正在导入中
 	ModelStateImporting ModelState = "IMPORTING"
 	// ModelStateAvailable 模型可用状态
 	ModelStateAvailable ModelState = "AVAILABLE"
+	// ModelStateAllocated 模型已分配状态（存储配额扣减后）
+	ModelStateAllocated ModelState = "ALLOCATED"
 	// ModelStateUnavailable 模型不可用状态
 	ModelStateUnavailable ModelState = "UNAVAILABLE"
 	// ModelStateDeleting 模型正在删除状态
@@ -98,6 +102,8 @@ type RevisionState string
 const (
 	// RevisionStateUnspecified 未指定状态
 	RevisionStateUnspecified RevisionState = "REVISION_STATE_UNSPECIFIED"
+	// RevisionStateCreated 版本已创建状态
+	RevisionStateCreated RevisionState = "CREATED"
 	// RevisionStateImporting 导入中状态
 	RevisionStateImporting RevisionState = "IMPORTING"
 	// RevisionStateAvailable 可用状态
@@ -110,18 +116,26 @@ const (
 	RevisionStateDeleting RevisionState = "DELETING"
 )
 
-// RevisionSourceStatus 版本源状态枚举
-type RevisionSourceStatus string
+// RevisionSourceState 版本源状态枚举
+type RevisionSourceState string
 
 const (
-	// RevisionSourceStatusDownloading 正在下载状态
-	RevisionSourceStatusDownloading RevisionSourceStatus = "Downloading"
-	// RevisionSourceStatusAvailable 已下载可用状态
-	RevisionSourceStatusAvailable RevisionSourceStatus = "Available"
-	// RevisionSourceStatusUnavailable 不可用状态
-	RevisionSourceStatusUnavailable RevisionSourceStatus = "Unavailable"
-	// RevisionSourceStatusDeleting 正在删除状态
-	RevisionSourceStatusDeleting RevisionSourceStatus = "Deleting"
+	// RevisionSourceStateUnspecified 表示未指定的版本源状态
+	RevisionSourceStateUnspecified RevisionSourceState = "REVISION_SOURCE_STATE_UNSPECIFIED"
+	// RevisionSourceStateCreated 已创建状态
+	RevisionSourceStateCreated RevisionSourceState = "CREATED"
+	// RevisionSourceStatePending 待处理状态
+	RevisionSourceStatePending RevisionSourceState = "PENDING"
+	// RevisionSourceStateRunning 运行中状态
+	RevisionSourceStateRunning RevisionSourceState = "RUNNING"
+	// RevisionSourceStateCompleted 已完成状态
+	RevisionSourceStateCompleted RevisionSourceState = "COMPLETED"
+	// RevisionSourceStateCanceled 已取消状态
+	RevisionSourceStateCanceled RevisionSourceState = "CANCELED"
+	// RevisionSourceStateFailed 失败状态
+	RevisionSourceStateFailed RevisionSourceState = "FAILED"
+	// RevisionSourceStateDeleting 正在删除状态
+	RevisionSourceStateDeleting RevisionSourceState = "DELETING"
 )
 
 // ScopeConditions 统一的权限范围条件结构体

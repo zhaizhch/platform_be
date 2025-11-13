@@ -83,7 +83,6 @@ func (c *ModelRepoServiceConfig) buildConnections() error {
 type Repositories struct {
 	ModelRepo         repo.ModelRepo
 	ModelRevisionRepo repo.ModelRevisionRepo
-	JobRepo           repo.ModelRevisionJobRepo
 }
 
 // Mappers 映射器依赖集合
@@ -121,7 +120,6 @@ func (f *DependencyFactory) CreateRepositories() (*Repositories, error) {
 	return &Repositories{
 		ModelRepo:         repo.NewModelRepo(f.config.DB),
 		ModelRevisionRepo: repo.NewModelRevisionRepo(f.config.DB),
-		JobRepo:           repo.NewModelRevisionJobRepo(f.config.DB),
 	}, nil
 }
 
@@ -195,7 +193,6 @@ func (f *DependencyFactory) CreateBusinesses(
 	modelBusiness := business.NewModelBusiness(
 		repos.ModelRepo,
 		repos.ModelRevisionRepo,
-		repos.JobRepo,
 		mappers.ModelMapper,
 		mappers.RevisionMapper,
 		f.config.DB,

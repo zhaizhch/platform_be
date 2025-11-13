@@ -37,6 +37,10 @@ service.proto → messages.proto → types.proto
 ### 版本源（ModelRevisionSource）
 - **定义**：模型版本的来源信息，记录从外部平台获取模型的详细信息
 - **支持平台**：HuggingFace、ModelScope 等主流模型平台
+- **状态管理**：已创建 → 待处理 → 运行中 → 已完成/已取消/失败 → 正在删除
+- **创建时机**：
+  - `MANUAL_UPLOAD` 方式：在创建 revision 时同步创建 source
+  - `DOWNLOAD` 和 `SAVE_AS` 方式：由 worker 在作业开始时创建 source
 
 ## 数据结构设计
 
@@ -72,11 +76,22 @@ enum Language {
 ```protobuf
 enum ModelState {
   MODEL_STATE_UNSPECIFIED = 0;
-  IMPORTING = 1;    // 导入中
-  AVAILABLE = 2;    // 可用
-  UNAVAILABLE = 3;  // 不可用
+  CREATED = 1;      // 已创建
+  ALLOCATED = 2;    // 已分配（存储配额扣减后）
+  IMPORTING = 3;    // 导入中
+  AVAILABLE = 4;    // 可用
+  UNAVAILABLE = 5;  // 不可用
+  DELETING = 6;     // 正在删除
 }
 ```
+
+**状态说明**：
+- `CREATED`：模型已创建，但尚未分配存储配额
+- `ALLOCATED`：模型已分配存储配额，但尚未开始导入
+- `IMPORTING`：模型正在导入中，文件下载或复制进行中
+- `AVAILABLE`：模型可用，可以正常使用
+- `UNAVAILABLE`：模型不可用，可能存在错误或文件损坏
+- `DELETING`：模型正在删除中，已标记删除但配额尚未释放
 
 #### 来源网站（SourceWebsite）
 ```protobuf
@@ -105,19 +120,21 @@ enum ImportMethod {
 ```protobuf
 enum RevisionState {
   REVISION_STATE_UNSPECIFIED = 0;
-  REVISION_IMPORTING = 1;    // 导入中
-  REVISION_AVAILABLE = 2;    // 可用
-  REVISION_UNAVAILABLE = 3;  // 不可用
-  REVISION_ALLOCATED = 4;    // 已分配（存储配额扣减后）
-  REVISION_DELETING = 5;     // 正在删除
+  REVISION_CREATED = 1;      // 已创建
+  REVISION_ALLOCATED = 2;    // 已分配（存储配额扣减后）
+  REVISION_IMPORTING = 3;    // 导入中
+  REVISION_AVAILABLE = 4;    // 可用
+  REVISION_UNAVAILABLE = 5;  // 不可用
+  REVISION_DELETING = 6;     // 正在删除
 }
 ```
 
 **状态说明**：
+- `REVISION_CREATED`：版本已创建，但尚未分配存储配额
+- `REVISION_ALLOCATED`：版本已分配存储配额，但尚未开始导入
 - `REVISION_IMPORTING`：版本正在导入中，文件下载或复制进行中
 - `REVISION_AVAILABLE`：版本可用，可以正常使用
 - `REVISION_UNAVAILABLE`：版本不可用，可能存在错误或文件损坏
-- `REVISION_ALLOCATED`：版本已分配存储配额，但可能还在处理中
 - `REVISION_DELETING`：版本正在删除中，已标记删除但配额尚未释放
 
 #### 属主类型（Ownership）
@@ -237,7 +254,6 @@ enum Ownership {
 | 来源模型ID | 0 | 100 | 可选 |
 | 手动上传模型ID | 0 | 100 | 仅Manual Upload时使用，可选 |
 | 版本标识符 | 0 | 100 | - |
-| 文件名 | 1 | 1000 | JobFile中的文件名 |
 | 文件校验和 | 32 | 128 | MD5格式，固定32位 |
 
 ### 业务规则验证
@@ -252,27 +268,23 @@ enum Ownership {
 - **分享范围**：只能是 "public"、"organization" 或 "project"
 - **批量操作限制**：批量删除操作最多支持 50 个项目，批量查询模型单元最多支持 100 个
 - **模型单元类型**：只能是 "model" 或 "revision"
-- **文件大小**：JobFile 中的文件大小必须大于等于 0
 - **可选字段**：部分字段支持 ignore_empty 验证，允许为空时跳过验证
 
 #### 数据库层面约束
 - **模型类型约束**：数据库层面支持 'LLM', 'EMBEDDING', 'RERANK', 'MLLM' 类型
 - **语言约束**：只能是 'EN', 'CN', 'CN_EN', 'OTHERS'
 - **拥有者类型约束**：数据库中使用整数值 1=user, 2=project, 3=organization, 4=platform
-- **模型状态约束**：只能是 'IMPORTING', 'AVAILABLE', 'UNAVAILABLE'，默认为 'UNAVAILABLE'
-- **版本状态约束**：只能是 'IMPORTING', 'AVAILABLE', 'UNAVAILABLE', 'ALLOCATED', 'DELETING'
+- **模型状态约束**：只能是 'CREATED', 'IMPORTING', 'AVAILABLE', 'ALLOCATED', 'UNAVAILABLE', 'DELETING'，默认为 'UNAVAILABLE'
+- **版本状态约束**：只能是 'CREATED', 'IMPORTING', 'AVAILABLE', 'ALLOCATED', 'UNAVAILABLE', 'DELETING'
 - **导入方法约束**：数据库中使用 'DOWNLOAD', 'ManualUpload', 'SaveAs'
 - **来源网站约束**：只能是 'HUGGINGFACE_MIRROR', 'MODELSCOPE' 或为空
-- **版本源状态约束**：只能是 'Downloading', 'Available'
-- **作业状态约束**：只能是 'PENDING', 'RUNNING', 'COMPLETED', 'CANCELED', 'FAILED'
-- **作业类型约束**：只能是 'COPY', 'DOWNLOAD'
+- **版本源状态约束**：只能是 'CREATED', 'PENDING', 'RUNNING', 'COMPLETED', 'CANCELED', 'FAILED', 'DELETING'
 
 #### 数据完整性约束
 - **外键约束**：
   - `model_revisions.model_id` 必须引用有效的 `models.id`
-  - `model_revision_sources.revision_id` 必须引用有效的 `model_revisions.id`
-  - `model_revision_jobs.revision_source_id` 必须引用有效的 `model_revision_sources.id`
-- **级联删除**：删除模型时会级联删除相关的版本、版本源和作业记录
+  - `model_revision_sources` 通过 `source_id` 字段关联到 `model_revisions`（允许为 NULL，因为 source 可能后于 revision 创建）
+- **级联删除**：删除模型时会级联删除相关的版本和版本源记录
 - **软删除一致性**：所有表都使用软删除机制，确保数据的可追溯性
 - **唯一性约束**：
   - 模型名称在同一拥有者范围内必须唯一
@@ -547,21 +559,14 @@ rpc BatchGetModelUnitWithIDs(BatchGetModelUnitWithIDsRequest) returns (BatchGetM
 **功能**：根据提供的模型单元ID列表批量获取模型或版本的基本信息
 **说明**：此接口为内部 gRPC 接口，不提供 HTTP 路由
 
-#### 2. 更新作业状态
-```
-rpc UpdateJobStatus(UpdateJobStatusRequest) returns (aipilot.v2.common.SuccessResponse)
-```
-**功能**：批量更新模型导入作业的状态
-**说明**：此接口为内部 gRPC 接口，不提供 HTTP 路由
-
-#### 3. 获取模型版本配额占用情况
+#### 2. 获取模型版本配额占用情况
 ```
 rpc BatchGetModelRevisionQuotaUsages(BatchGetModelRevisionQuotaUsagesRequest) returns (BatchGetModelRevisionQuotaUsagesResponse)
 ```
 **功能**：获取全量模型版本配额占用情况，用于配额管理和监控
 **说明**：此接口为内部 gRPC 接口，不提供 HTTP 路由
 
-#### 4. 批量查询模型版本信息
+#### 3. 批量查询模型版本信息
 ```
 rpc BatchPreCheckRevisionInfo(BatchPreCheckRevisionInfoRequest) returns (BatchPreCheckRevisionInfoResponse)
 ```
@@ -1028,10 +1033,12 @@ Business 层实现了基于模型所有权类型的细粒度权限控制，与 S
 - **另存为**：支持从现有版本创建新版本
 
 ### 3. 完善的状态管理
-- **模型状态**：导入中、可用、不可用
-- **版本状态**：导入中、可用、不可用
-- **下载状态**：下载中、可用
-- **作业状态**：成功、失败
+- **模型状态**：已创建、已分配、导入中、可用、不可用、正在删除
+- **版本状态**：已创建、已分配、导入中、可用、不可用、正在删除
+- **版本源状态**：已创建、待处理、运行中、已完成、已取消、失败、正在删除
+- **状态流转**：
+  - 模型/版本：CREATED → ALLOCATED → IMPORTING → AVAILABLE / UNAVAILABLE → DELETING
+  - 版本源：CREATED → PENDING → RUNNING → COMPLETED / CANCELED / FAILED → DELETING
 
 ### 4. 丰富的元数据支持
 - **技术规格**：针对不同模型类型的专门参数

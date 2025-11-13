@@ -217,6 +217,8 @@ func (b *modelRevisionBusiness) buildRevisionEntityFromRequest(
 
 // createModelRevision 创建模型版本的核心逻辑
 // 包含版本创建和导入方法处理，供CreateModel和CreateModelRevision共同使用
+//
+//nolint:funlen // 函数长度较长，但逻辑清晰，无需拆分
 func (b *modelRevisionBusiness) createModelRevision(
 	ctx context.Context,
 	tx *gorm.DB,
@@ -241,24 +243,38 @@ func (b *modelRevisionBusiness) createModelRevision(
 	revisionEntity.FileMountPath = &mountPath
 	trace.GetLogger(ctx).Debugf("Generated FileMountPath: %s", mountPath)
 
-	// 创建ModelRevisionSourceEntity
-	sourceEntity, createSourceErr := b.createRevisionSourceFromRequest(ctx, tx, req, modelEntity)
-	if createSourceErr != nil {
-		return nil, createSourceErr
-	}
-	trace.GetLogger(ctx).Debugf("Creating source entity with ID: %s", sourceEntity.ID.String())
-	if createSourceDBErr := tx.Create(sourceEntity).Error; createSourceDBErr != nil {
-		return nil, errors.NewRPCErrorf(
-			codes.ModelRepoRevisionCreateFailed,
-			"failed to create revision source: %v",
-			createSourceDBErr,
-		)
-	}
-	trace.GetLogger(ctx).Debugf("Source entity created successfully with ID: %s", sourceEntity.ID.String())
+	// 只有 MANUAL_UPLOAD 方式才需要提前创建 source
+	// DOWNLOAD 和 SAVE_AS 方式的 source 会在 worker 中创建
+	if req.Revision.ImportMethod == types.ImportMethodManualUpload {
+		// 创建ModelRevisionSourceEntity
+		sourceEntity, createSourceErr := b.createRevisionSourceFromRequest(ctx, tx, req)
+		if createSourceErr != nil {
+			// MANUAL_UPLOAD 方式下，source 创建失败应该报错
+			return nil, errors.NewRPCErrorf(
+				codes.ModelRepoRevisionManualUploadFailed,
+				"failed to create revision source for manual upload: %v",
+				createSourceErr,
+			)
+		}
+		trace.GetLogger(ctx).Debugf("Creating source entity with ID: %s", sourceEntity.ID.String())
+		if createSourceDBErr := tx.Create(sourceEntity).Error; createSourceDBErr != nil {
+			// MANUAL_UPLOAD 方式下，source 数据库创建失败应该报错
+			return nil, errors.NewRPCErrorf(
+				codes.ModelRepoRevisionManualUploadFailed,
+				"failed to create revision source in database for manual upload: %v",
+				createSourceDBErr,
+			)
+		}
+		trace.GetLogger(ctx).Debugf("Source entity created successfully with ID: %s", sourceEntity.ID.String())
 
-	// 设置source_id
-	revisionEntity.SourceID = sourceEntity.ID
-	trace.GetLogger(ctx).Debugf("Set entity.SourceID to: %s", revisionEntity.SourceID.String())
+		// 设置source_id
+		revisionEntity.SourceID = &sourceEntity.ID
+		trace.GetLogger(ctx).Debugf("Set entity.SourceID to: %s", revisionEntity.SourceID.String())
+	} else {
+		// DOWNLOAD 和 SAVE_AS 方式：source 会在 worker 中创建，此时 source_id 为 nil
+		revisionEntity.SourceID = nil
+		trace.GetLogger(ctx).Debugf("Source will be created by worker, SourceID is nil for import method: %s", req.Revision.ImportMethod)
+	}
 
 	// 创建模型版本
 	trace.GetLogger(ctx).Debugf("Creating revision entity with SourceID: %v", revisionEntity.SourceID)
@@ -1527,13 +1543,12 @@ func (b *modelRevisionBusiness) RedownloadRevision(ctx context.Context, req *api
 }
 
 // createRevisionSource 创建模型版本源实体
-//
-//nolint:gocyclo // 函数逻辑复杂，暂不 lint
+// 注意：此方法仅用于 MANUAL_UPLOAD 方式
+// DOWNLOAD 和 SAVE_AS 方式的 source 会在 worker 中创建
 func (b *modelRevisionBusiness) createRevisionSourceFromRequest(
 	ctx context.Context,
 	tx *gorm.DB,
 	req *api.CreateModelRevisionRequest,
-	modelEntity *domain.ModelEntity,
 ) (*domain.ModelRevisionSourceEntity, error) {
 	_ = ctx
 	_ = tx
@@ -1545,84 +1560,45 @@ func (b *modelRevisionBusiness) createRevisionSourceFromRequest(
 	revision := req.Revision
 	importMethod := revision.ImportMethod
 
-	// 无需根据导入方式验证相关参数，已存入模型或者上层已验证
+	// 只处理 MANUAL_UPLOAD 方式
+	if importMethod != types.ImportMethodManualUpload {
+		return nil, errors.NewRPCErrorf(
+			codes.InvalidArguments,
+			"createRevisionSourceFromRequest should only be called for MANUAL_UPLOAD method, got: %s",
+			importMethod,
+		)
+	}
 
 	now := time.Now()
+	sourceID := types.NewUUID()
 	sourceEntity := &domain.ModelRevisionSourceEntity{
 		BaseModel: types.BaseModel{
-			ID:        types.NewUUID(),
+			ID:        sourceID,
 			CreatedAt: now,
 			UpdatedAt: now,
 		},
+		// 手动上传方式：使用 BuildUploadModelStoragePath
+		FileStoragePath: BuildUploadModelStoragePath(sourceID),
+		State:           types.RevisionSourceStateCreated,
+		// Files和TotalSize字段已从API中移除，现在由服务端管理
+		// 设置默认值
+		Files:     []byte("{}"),
+		TotalSize: 0,
 	}
-
-	// 根据导入方式设置 FileStoragePath
-	switch importMethod {
-	case types.ImportMethodDownload:
-		// 下载方式：使用传入的模型实体来构建存储路径
-		if modelEntity == nil {
-			return nil, errors.NewRPCErrorf(
-				codes.ModelRepoFailOnDBOperations,
-				"model entity is required for download method",
-			)
-		}
-
-		// 构建下载存储路径
-		// 设置源版本标识符（如git tag、版本号等）
-		var sourceVersion string
-		if revision.SourceVersion != nil && *revision.SourceVersion != "" {
-			sourceVersion = *revision.SourceVersion
-		} else {
-			// 用户未填写时先留空，等worker获取后再更新
-			sourceVersion = ""
-		}
-
-		if modelEntity.SourceModelID == nil || *modelEntity.SourceModelID == "" {
-			return nil, errors.NewRPCErrorf(
-				codes.ModelRepoFailOnDBOperations,
-				"source_model_id is missing in model data",
-			)
-		}
-		sourceModelID := *modelEntity.SourceModelID
-
-		// 如果sourceVersion为空，暂时不设置存储路径，等worker获取版本信息后再更新
-		if sourceVersion != "" {
-			sourceEntity.FileStoragePath = BuildDownloadModelStoragePath(sourceModelID, sourceVersion)
-		}
-		sourceEntity.Status = string(types.RevisionSourceStatusDownloading)
-	case types.ImportMethodSaveAs:
-		// 另存为方式：使用 BuildUploadModelStoragePath
-		sourceEntity.FileStoragePath = BuildUploadModelStoragePath(sourceEntity.ID)
-		sourceEntity.Status = string(types.RevisionSourceStatusDownloading)
-	case types.ImportMethodManualUpload:
-		// 手动复制方式：使用 BuildUploadModelStoragePath
-		sourceEntity.FileStoragePath = BuildUploadModelStoragePath(sourceEntity.ID)
-		sourceEntity.Status = string(types.RevisionSourceStatusDownloading) // 暂时使用下载状态
-	}
-
-	// 设置版本信息
-	if revision.SourceVersion != nil && *revision.SourceVersion != "" {
-		sourceEntity.SourceVersion = revision.SourceVersion
-	}
-	// 用户未填写时先留空，等worker获取后再更新
-
-	// Files和TotalSize字段已从API中移除，现在由服务端管理
-	// 设置默认值
-	sourceEntity.Files = []byte("{}")
-	sourceEntity.TotalSize = 0
 
 	// 验证源实体
 	if validateSourceEntityErr := domain.ValidateModelRevisionSourceEntity(sourceEntity); validateSourceEntityErr != nil {
+		// MANUAL_UPLOAD 方式下，source 验证失败应该报错
 		if domain.IsValidationError(validateSourceEntityErr) {
 			return nil, errors.NewRPCErrorf(
-				codes.InvalidArguments,
-				"source entity validation failed: %v",
+				codes.ModelRepoRevisionManualUploadFailed,
+				"source entity validation failed for manual upload: %v",
 				validateSourceEntityErr,
 			)
 		}
 		return nil, errors.NewRPCErrorf(
-			codes.ModelRepoRevisionCreateFailed,
-			"source entity validation error: %v",
+			codes.ModelRepoRevisionManualUploadFailed,
+			"source entity validation error for manual upload: %v",
 			validateSourceEntityErr,
 		)
 	}
@@ -1785,10 +1761,14 @@ func (b *modelRevisionBusiness) BatchGetModelRevisionQuotaUsages(
 	conditions := make(map[string]interface{})
 
 	// 添加状态过滤条件：只查询已分配配额的版本
-	// 包括 AVAILABLE ALLOCATED 和 DELETING状态的版本
+	// 包括 AVAILABLE、IMPORTING、ALLOCATED、UNAVAILABLE 和 DELETING 状态的版本
+	// 注意：CREATED 状态不包含在内，因为 CREATED 状态表示刚创建但尚未分配存储配额
+	// UNAVAILABLE 状态也需要包含，因为可能是从 AVAILABLE 状态转换而来，配额尚未释放
 	conditions["states"] = []string{
 		string(types.RevisionStateAvailable),
+		string(types.RevisionStateImporting),
 		string(types.RevisionStateAllocated),
+		string(types.RevisionStateUnavailable),
 		string(types.RevisionStateDeleting),
 	}
 
@@ -1962,6 +1942,8 @@ func (b *modelRevisionBusiness) GetDB() *gorm.DB {
 //
 // 返回:
 //   - error: 更新失败时的错误信息
+//
+//nolint:gocyclo,nestif // 函数复杂度较高，但状态判断逻辑需要多个条件分支，逻辑清晰
 func (b *modelRevisionBusiness) updateModelStateBasedOnRevisions(
 	ctx context.Context,
 	tx *gorm.DB,
@@ -1986,40 +1968,74 @@ func (b *modelRevisionBusiness) updateModelStateBasedOnRevisions(
 	hasAvailable := false
 	hasImporting := false
 	hasUnavailable := false
+	hasAllocated := false
+	hasCreated := false
 	hasDeleting := false
 	deletingCount := 0
 	totalCount := len(revisionStates)
+	var unknownStates []string // 记录未知状态，用于错误报告
 
 	for _, state := range revisionStates {
 		switch state {
-		case string(types.RevisionStateAvailable):
-			hasAvailable = true
+		case string(types.RevisionStateCreated):
+			hasCreated = true
+		case string(types.RevisionStateAllocated):
+			hasAllocated = true
 		case string(types.RevisionStateImporting):
 			hasImporting = true
+		case string(types.RevisionStateAvailable):
+			hasAvailable = true
 		case string(types.RevisionStateUnavailable):
 			hasUnavailable = true
 		case string(types.RevisionStateDeleting):
 			hasDeleting = true
 			deletingCount++
+		default:
+			// 记录未知状态
+			if state == "" {
+				unknownStates = append(unknownStates, "(empty)")
+			} else {
+				unknownStates = append(unknownStates, state)
+			}
 		}
 	}
 
-	// 按新规则确定模型状态
-	// 1. 如果有任何版本是AVAILABLE → 模型状态是AVAILABLE
+	// 如果存在未知状态，报错
+	if len(unknownStates) > 0 {
+		return fmt.Errorf(
+			"model %s has revisions with unknown states: %v (revision states: %v)",
+			modelID, unknownStates, revisionStates,
+		)
+	}
+
+	// 按优先级确定模型状态（从高到低）：
+	// 1. AVAILABLE - 最高优先级，表示有可用版本
+	// 2. IMPORTING - 第二优先级，因为 IMPORTING 状态都是在 ALLOCATED 之后的
+	// 3. ALLOCATED - 第三优先级，表示已分配配额但尚未开始导入
+	// 4. CREATED - 第四优先级，比 UNAVAILABLE 高，表示刚创建但尚未分配配额
+	// 5. UNAVAILABLE - 第五优先级，表示不可用状态
+	// 6. DELETING - 最低优先级，只有当所有版本都是 DELETING 时才使用
 	if hasAvailable {
 		newModelState = types.ModelStateAvailable
 	} else if hasImporting {
-		// 2. 如果没有AVAILABLE，有IMPORTING → 模型状态是IMPORTING
+		// IMPORTING 优先级高于 ALLOCATED，因为 IMPORTING 状态都是在 ALLOCATED 之后的
 		newModelState = types.ModelStateImporting
+	} else if hasAllocated {
+		newModelState = types.ModelStateAllocated
+	} else if hasCreated {
+		// CREATED 优先级高于 UNAVAILABLE
+		newModelState = types.ModelStateCreated
 	} else if hasUnavailable {
-		// 3. 如果没有AVAILABLE和IMPORTING，有UNAVAILABLE → 模型状态是UNAVAILABLE
 		newModelState = types.ModelStateUnavailable
 	} else if hasDeleting && deletingCount == totalCount {
-		// 4. 如果所有版本都是DELETING → 模型状态是DELETING
+		// 只有当所有版本都是 DELETING 时，模型状态才是 DELETING
 		newModelState = types.ModelStateDeleting
 	} else {
-		// 默认状态
-		newModelState = types.ModelStateUnavailable
+		// 如果所有条件都不满足，说明数据异常，应该报错而不是设置为 UNAVAILABLE（会占用配额）
+		return fmt.Errorf(
+			"cannot determine model state for model %s: no valid revision states found (revision states: %v, hasAvailable=%v, hasImporting=%v, hasAllocated=%v, hasCreated=%v, hasUnavailable=%v, hasDeleting=%v, deletingCount=%d, totalCount=%d)",
+			modelID, revisionStates, hasAvailable, hasImporting, hasAllocated, hasCreated, hasUnavailable, hasDeleting, deletingCount, totalCount,
+		)
 	}
 
 	// 通过repo层更新模型状态
@@ -2251,7 +2267,7 @@ func (b *modelRevisionBusiness) processOrphanedSourcesInRevision(
 		ctx,
 		tx,
 		orphanedSourceIDs,
-		types.RevisionSourceStatusDeleting,
+		types.RevisionSourceStateDeleting,
 	)
 	if markSourceErr != nil {
 		trace.GetLogger(ctx).

@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS models (
     frameworks JSONB NOT NULL DEFAULT '[]', -- List of supported frameworks
     description TEXT, -- Model description
     readme TEXT NOT NULL, -- Model documentation
-    state VARCHAR(50) NOT NULL DEFAULT 'UNAVAILABLE' CHECK (state IN ('IMPORTING', 'AVAILABLE', 'UNAVAILABLE', 'DELETING')), -- Model state: IMPORTING(importing), AVAILABLE(available), UNAVAILABLE(unavailable), DELETING(deleting)
+    state VARCHAR(50) NOT NULL DEFAULT 'UNAVAILABLE' CHECK (state IN ('CREATED', 'IMPORTING', 'AVAILABLE', 'ALLOCATED', 'UNAVAILABLE', 'DELETING')), -- Model state: CREATED(created), IMPORTING(importing), AVAILABLE(available), ALLOCATED(allocated), UNAVAILABLE(unavailable), DELETING(deleting)
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP, -- Record creation time
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP, -- Record last update time
     deleted_at TIMESTAMP WITH TIME ZONE, -- Soft delete timestamp, NULL means not deleted
@@ -37,13 +37,16 @@ CREATE TABLE IF NOT EXISTS models (
 
 CREATE TABLE IF NOT EXISTS model_revision_sources (
     id UUID PRIMARY KEY, -- Unique identifier for revision source, primary key
-    source_website VARCHAR(255), -- Source website
-    source_model_id VARCHAR(255), -- Source model ID
-    source_version VARCHAR(255), -- Version identifier, such as git commit hash or version number
+    source_type VARCHAR(50) CHECK (source_type IN ('DOWNLOAD', 'MANUAL_UPLOAD', 'SAVE_AS')), -- Source type: DOWNLOAD(download), MANUAL_UPLOAD(manual upload), SAVE_AS(save as)
+    source_website VARCHAR(255), -- Source website, for type Download
+    source_model_id VARCHAR(255), -- Source model ID, for type Download
+    source_version VARCHAR(255), -- Source version, for type Download, such as git commit hash or version number
+    pid INTEGER, -- Process ID for job execution, for type Download and SaveAs
+    state VARCHAR(255) NOT NULL CHECK (state IN ('CREATED', 'PENDING', 'RUNNING', 'COMPLETED', 'CANCELED', 'FAILED', 'DELETING')), -- Source state: CREATED(created), PENDING(pending), RUNNING(running), COMPLETED(completed), CANCELED(canceled), FAILED(failed), DELETING(deleting)
+    saveas_storage_path VARCHAR(255), -- Save as storage path, for type SaveAs
     created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP, -- Record creation time
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP, -- Record last update time
     deleted_at TIMESTAMP WITH TIME ZONE, -- Soft delete timestamp, NULL means not deleted
-    status VARCHAR(255) NOT NULL CHECK (status IN ('Downloading', 'Available', 'Deleting')), -- Download status: Downloading(downloading), Available(available), Deleting(deleting)
     file_storage_path VARCHAR(255) NOT NULL, -- Local storage path, file location after download completion
     files JSONB DEFAULT '{}', -- File list information
     total_size BIGINT DEFAULT 0 -- Total size of all files in bytes
@@ -63,9 +66,9 @@ CREATE TABLE IF NOT EXISTS model_revisions (
     available_at TIMESTAMP WITH TIME ZONE, -- Revision available time
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP, -- Record last update time
     deleted_at TIMESTAMP WITH TIME ZONE, -- Soft delete timestamp, NULL means not deleted
-    state VARCHAR(50) NOT NULL CHECK (state IN ('IMPORTING', 'AVAILABLE', 'UNAVAILABLE', 'DELETING')), -- Revision state: IMPORTING(importing), AVAILABLE(available), UNAVAILABLE(unavailable), DELETING(deleting)
+    state VARCHAR(50) NOT NULL CHECK (state IN ('CREATED', 'IMPORTING', 'AVAILABLE', 'ALLOCATED', 'UNAVAILABLE', 'DELETING')), -- Revision state: CREATED(created), IMPORTING(importing), AVAILABLE(available), ALLOCATED(allocated), UNAVAILABLE(unavailable), DELETING(deleting)
     import_method VARCHAR(50) NOT NULL CHECK (import_method IN ('DOWNLOAD', 'MANUAL_UPLOAD', 'SAVE_AS')), -- Import method: DOWNLOAD(download from external), MANUAL_UPLOAD(manual upload), SAVE_AS(save as)
-    source_id UUID NOT NULL, -- Associated revision source ID
+    source_id UUID, -- Associated revision source ID
     file_mount_path VARCHAR(255), -- Mount path, access path in container
     saveas_storage_path VARCHAR(255), -- Save as storage path
     readme TEXT NOT NULL, -- Model documentation
@@ -79,26 +82,6 @@ CREATE TABLE IF NOT EXISTS model_revisions (
     FOREIGN KEY (source_id) REFERENCES model_revision_sources(id) ON DELETE CASCADE -- Foreign key constraint: cascade delete related revisions when revision source is deleted
 );
 
--- ========================================
--- Model Revision Jobs Table (model_revision_jobs)
--- Description: Manages execution status of model import tasks, provides monitoring and management capabilities for asynchronous tasks
--- ========================================
-
-CREATE TABLE IF NOT EXISTS model_revision_jobs (
-    id UUID PRIMARY KEY, -- Unique identifier for job, primary key
-    pid INTEGER NOT NULL, -- Process ID for task execution, used for process management
-    status VARCHAR(50) NOT NULL CHECK (status IN ('PENDING', 'RUNNING', 'COMPLETED', 'CANCELED', 'FAILED')), -- Job status: PENDING(pending), RUNNING(running), COMPLETED(completed), CANCELED(canceled), FAILED(failed)
-    source_id UUID, -- Associated revision source ID
-    file_storage_path VARCHAR(255) NOT NULL, -- File storage path
-    job_type VARCHAR(50) NOT NULL CHECK (job_type IN ('COPY', 'DOWNLOAD')), -- Job type: COPY(copy job), DOWNLOAD(download job)
-    source_website VARCHAR(255), -- Source website
-    source_model_id VARCHAR(255), -- Source model ID
-    saveas_storage_path VARCHAR(255), -- Save as storage path
-    created_at TIMESTAMP WITH TIME ZONE NOT NULL, -- Record creation time
-    updated_at TIMESTAMP WITH TIME ZONE NOT NULL, -- Record last update time
-    deleted_at TIMESTAMP WITH TIME ZONE, -- Soft delete timestamp
-    FOREIGN KEY (source_id) REFERENCES model_revision_sources(id) ON DELETE SET NULL -- Foreign key constraint: set to NULL when revision source is deleted
-);
 
 -- ========================================
 -- Database Indexes for Performance Optimization
@@ -149,15 +132,16 @@ WHERE deleted_at IS NULL;
 
 -- Indexes for model_revision_sources table
 -- Optimize source tracking and external integration queries
-CREATE INDEX IF NOT EXISTS idx_sources_status ON model_revision_sources(status) WHERE deleted_at IS NULL; -- Essential for download status monitoring
+CREATE INDEX IF NOT EXISTS idx_sources_state ON model_revision_sources(state) WHERE deleted_at IS NULL; -- Essential for source state monitoring
 CREATE INDEX IF NOT EXISTS idx_sources_website_model ON model_revision_sources(source_website, source_model_id) WHERE deleted_at IS NULL; -- Composite index for external model lookups
 CREATE INDEX IF NOT EXISTS idx_sources_created_at ON model_revision_sources(created_at) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_sources_deleted_at ON model_revision_sources(deleted_at);
+CREATE INDEX IF NOT EXISTS idx_sources_source_type ON model_revision_sources(source_type) WHERE deleted_at IS NULL; -- Index for filtering by source type
+CREATE INDEX IF NOT EXISTS idx_sources_pid ON model_revision_sources(pid) WHERE deleted_at IS NULL; -- Index for process ID queries
 
--- Indexes for model_revision_jobs table
--- Support job monitoring and task management operations
-CREATE INDEX IF NOT EXISTS idx_revision_jobs_deleted_at ON model_revision_jobs(deleted_at); -- Essential for soft delete filtering
-CREATE INDEX IF NOT EXISTS idx_revision_jobs_model_revision ON model_revision_jobs(source_id) WHERE deleted_at IS NULL; -- Foreign key optimization with soft delete filter
-CREATE INDEX IF NOT EXISTS idx_revision_jobs_status ON model_revision_jobs(status) WHERE deleted_at IS NULL; -- Critical for job status monitoring and cleanup
-CREATE INDEX IF NOT EXISTS idx_revision_jobs_job_type ON model_revision_jobs(job_type) WHERE deleted_at IS NULL; -- Job type filtering with soft delete
-CREATE INDEX IF NOT EXISTS idx_revision_jobs_created_at ON model_revision_jobs(created_at) WHERE deleted_at IS NULL; -- Important for job history and cleanup operations
+-- Unique constraint for source_website, source_model_id, source_version combination
+-- Ensures that the combination of source_website, source_model_id, and source_version is unique (excluding soft-deleted records)
+CREATE UNIQUE INDEX IF NOT EXISTS idx_sources_website_model_version_unique 
+ON model_revision_sources (source_website, source_model_id, source_version) 
+WHERE deleted_at IS NULL;
+

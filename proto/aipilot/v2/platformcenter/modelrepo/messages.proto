@@ -132,11 +132,8 @@ message ListModelsInStatisticsResponse {
 // 获取模型版本列表请求
 message ListModelRevisionsRequest {
   aipilot.v2.common.Header header = 1 [(validate.rules).message.required = true];
-  aipilot.v2.common.PagingRequest paging = 2; // 分页参数，默认按created_at倒序排列
-  string model_id = 11 [(validate.rules).string = {uuid: true}]; // 模型ID
-  // // nice to have, 暂不支持
-  // optional string name = 12; // 版本名称（模糊匹配）
-  // optional string state = 13; // 版本状态
+  aipilot.v2.common.PagingRequest paging = 2;
+  string model_id = 11 [(validate.rules).string = {uuid: true}];
 }
 
 // 获取模型版本列表响应
@@ -224,14 +221,6 @@ message UpdateModelRevisionReadmeRequest {
   string revision_id = 12 [(validate.rules).string = {uuid: true}]; // 版本ID
   string readme = 13 [(validate.rules).string = {max_len: 100000}]; // README内容，最大100KB
 }
-
-
-// 更新作业状态请求
-message UpdateJobStatusRequest {
-  aipilot.v2.common.Header header = 1 [(validate.rules).message.required = true];
-  repeated JobStatus jobs = 11 [(validate.rules).repeated = {min_items: 1, max_items: 100}]; // 作业状态列表，1-100个
-}
-
 
 
 // 根据ID获取模型单元请求
