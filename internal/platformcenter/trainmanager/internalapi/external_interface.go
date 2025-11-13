@@ -480,8 +480,13 @@ func StopJobs(ctx context.Context,
 }
 
 // CheckAllowOperate 确认是否允许操作
-func CheckAllowOperate(isAdmin bool, operator, owner int64) bool {
-	if isAdmin || operator == owner {
+func CheckAllowOperate(params *api.CheckAuthParams) bool {
+	// 以header为准 不过多扩散权限
+	if params.Header.GetContext().GetProjectId() != params.ProjectID.String() {
+		return false
+	}
+	// 管理员视角/自己视角
+	if params.Header.GetContext().GetInManagementMode() || params.Header.User.GetId() == params.UserID {
 		return true
 	}
 

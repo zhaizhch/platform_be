@@ -374,3 +374,12 @@ type TrainServiceQueryParams struct {
 	FineTuneParameterStrategy []string        // 微调参数策略
 	TrainFramework            []string        // 训练框架
 }
+
+// CheckAuthParams 鉴权公共结构
+type CheckAuthParams struct {
+	Header         *commonpb.Header
+	UserID         int64
+	ProjectID      types.UUID
+	ProjectIDList  types.UUIDList
+	OrganizationID string
+}

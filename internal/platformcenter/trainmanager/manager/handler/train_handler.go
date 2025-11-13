@@ -114,9 +114,13 @@ func (h *TrainHandler) GetTaskDetail(
 		return nil, errorutil.HandleDBError(err, string(jobType))
 	}
 	// 3.1 进行鉴权
-	if !internalapi.CheckAllowOperate(req.GetHeader().GetContext().InManagementMode, req.GetHeader().GetUser().GetId(),
-		_task.UserID) {
-
+	checkAuthParams := &api.CheckAuthParams{
+		UserID:    _task.UserID,
+		ProjectID: _task.ProjectID,
+		Header:    req.Header,
+	}
+	if !internalapi.CheckAllowOperate(checkAuthParams) {
+		logger.Errorf("[train-service] params %+v is not allowed to get detail", checkAuthParams)
 		return nil, errors.NewRPCError(codes.PermissionDenied, "permission denied")
 	}
 	// 3.2 获取metrics详情
@@ -409,9 +413,13 @@ func (h *TrainHandler) DeleteTask(
 		return nil, errorutil.HandleDBError(err, string(jobType))
 	}
 	// 3.0 鉴权
-	if !internalapi.CheckAllowOperate(req.GetHeader().GetContext().InManagementMode, req.GetHeader().GetUser().GetId(),
-		trainEntity.UserID) {
-
+	checkAuthParams := &api.CheckAuthParams{
+		UserID:    trainEntity.UserID,
+		ProjectID: trainEntity.ProjectID,
+		Header:    req.Header,
+	}
+	if !internalapi.CheckAllowOperate(checkAuthParams) {
+		logger.Errorf("[train-service] params %+v is not allowed to delete task", checkAuthParams)
 		return nil, errors.NewRPCError(codes.PermissionDenied, "permission denied")
 	}
 
@@ -457,9 +465,13 @@ func (h *TrainHandler) CancelTask(
 		return nil, errorutil.HandleDBError(err, string(jobType))
 	}
 	// 3.0 鉴权
-	if !internalapi.CheckAllowOperate(req.GetHeader().GetContext().InManagementMode, req.GetHeader().GetUser().GetId(),
-		trainEntity.UserID) {
-
+	checkAuthParams := &api.CheckAuthParams{
+		UserID:    trainEntity.UserID,
+		ProjectID: trainEntity.ProjectID,
+		Header:    req.Header,
+	}
+	if !internalapi.CheckAllowOperate(checkAuthParams) {
+		logger.Errorf("[train-service] params %+v is not allowed to cancel task", checkAuthParams)
 		return nil, errors.NewRPCError(codes.PermissionDenied, "permission denied")
 	}
 	// 3.1 检查任务是否在可取消状态

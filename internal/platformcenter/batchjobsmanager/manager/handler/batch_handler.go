@@ -113,9 +113,13 @@ func (h *BatchHandler) GetBatchJobDetail(
 	}
 
 	// 3.1 鉴权
-	if !internalapi.CheckAllowOperate(req.GetHeader().GetContext().InManagementMode, req.GetHeader().GetUser().GetId(),
-		_task.UserID) {
-
+	checkAuthParams := &api.CheckAuthParams{
+		UserID:    _task.UserID,
+		ProjectID: _task.ProjectID,
+		Header:    req.Header,
+	}
+	if !internalapi.CheckAllowOperate(checkAuthParams) {
+		logger.Errorf("[train-service] params %+v is not allowed to get detail", checkAuthParams)
 		return nil, errors.NewRPCError(codes.PermissionDenied, "permission denied")
 	}
 
@@ -244,9 +248,13 @@ func (h *BatchHandler) DeleteBatchJob(
 	}
 
 	// 3.1 鉴权
-	if !internalapi.CheckAllowOperate(req.GetHeader().GetContext().InManagementMode, req.GetHeader().GetUser().GetId(),
-		batchJob.UserID) {
-
+	checkAuthParams := &api.CheckAuthParams{
+		UserID:    batchJob.UserID,
+		ProjectID: batchJob.ProjectID,
+		Header:    req.Header,
+	}
+	if !internalapi.CheckAllowOperate(checkAuthParams) {
+		logger.Errorf("[batch-service] params %+v is not allowed to get detail", checkAuthParams)
 		return nil, errors.NewRPCError(codes.PermissionDenied, "permission denied")
 	}
 
@@ -291,9 +299,13 @@ func (h *BatchHandler) CancelBatchJob(
 		return nil, dealManagerError(err)
 	}
 	// 3.1 鉴权
-	if !internalapi.CheckAllowOperate(req.GetHeader().GetContext().InManagementMode, req.GetHeader().GetUser().GetId(),
-		batchJob.UserID) {
-
+	checkAuthParams := &api.CheckAuthParams{
+		UserID:    batchJob.UserID,
+		ProjectID: batchJob.ProjectID,
+		Header:    req.Header,
+	}
+	if !internalapi.CheckAllowOperate(checkAuthParams) {
+		logger.Errorf("[batch-service] params %+v is not allowed to cancel task", checkAuthParams)
 		return nil, errors.NewRPCError(codes.PermissionDenied, "permission denied")
 	}
 
