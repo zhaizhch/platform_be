@@ -4,7 +4,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"time"
 
 	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/runtime"
@@ -81,9 +80,8 @@ func buildCommonParams(ctx *ServingContext) (map[string]any, error) {
 
 // workloadName 生成workload的名称
 func workloadName(ctx *ServingContext) string {
-	currentTime := time.Now().Format("20060102150405")
 	// 获取服务ID作为基础名称
-	return fmt.Sprintf("serving-%s-%s", currentTime, ctx.Task.ID.String())
+	return fmt.Sprintf("serving-%s-%d", ctx.Task.ID.String(), ctx.Task.Epoch%10000)
 }
 
 // servedModelName 生成serving model的名称

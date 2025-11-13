@@ -13,6 +13,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/repo"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
+	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
 
@@ -117,58 +118,193 @@ func (s *inferServiceMgr) ListInferService(
 	return results, total, nil
 }
 
-// checkInferServicePermission 检查推理服务权限
+// validateHeader 验证并提取 header 信息
+func (s *inferServiceMgr) validateHeader(
+	ctx context.Context,
+	requireManagementMode bool,
+) (*common.Header, types.UUID, types.UUID, types.OwnerType, error) {
+	logger := trace.GetLogger(ctx)
+	header, _ := types.HeaderFromContext(ctx)
+	if header == nil || header.GetContext() == nil {
+		return nil, types.UUID{}, types.UUID{}, 0,
+			api.NewErrInternalWithMessage("header not found in context or invalid")
+	}
+
+	// 检查管理员模式
+	if requireManagementMode {
+		if !header.Context.InManagementMode {
+			logger.Errorf("management mode required in header")
+			return nil, types.UUID{}, types.UUID{}, 0, api.ErrPermissionDenied
+		}
+	} else {
+		if header.Context.InManagementMode {
+			logger.Errorf("management mode should not be set in header")
+			return nil, types.UUID{}, types.UUID{}, 0, api.ErrPermissionDenied
+		}
+	}
+
+	headerOrgID, headerProjID, headerScopeType := types.ExtractScopeTypeFromHeader(header)
+	return header, headerOrgID, headerProjID, headerScopeType, nil
+}
+
+// validateProjectScope 验证项目级别的 scope 匹配
+func validateProjectScope(
+	logger *zap.SugaredLogger,
+	svc *api.InferServicePO,
+	headerProjID types.UUID,
+	errorPrefix string,
+) error {
+	if headerProjID.IsEmpty() {
+		logger.Errorf("%s: project ID is empty in header", errorPrefix)
+		return api.ErrPermissionDenied
+	}
+	if svc.ProjectID != headerProjID {
+		logger.Errorf(
+			"%s: project mismatch: service projID %s, header projID %s",
+			errorPrefix,
+			svc.ProjectID,
+			headerProjID,
+		)
+		return api.ErrPermissionDenied
+	}
+	return nil
+}
+
+// validateOrganizationScope 验证组织级别的 scope 匹配
+func validateOrganizationScope(
+	logger *zap.SugaredLogger,
+	svc *api.InferServicePO,
+	headerOrgID, headerProjID types.UUID,
+	errorPrefix string,
+) error {
+	if headerOrgID.IsEmpty() || !headerProjID.IsEmpty() {
+		logger.Errorf(
+			"%s: organization-level service requires organization ID in header and no project ID",
+			errorPrefix,
+		)
+		return api.ErrPermissionDenied
+	}
+	if svc.OrganizationID != headerOrgID {
+		logger.Errorf(
+			"%s: organization mismatch: service orgID %s, header orgID %s",
+			errorPrefix,
+			svc.OrganizationID,
+			headerOrgID,
+		)
+		return api.ErrPermissionDenied
+	}
+	return nil
+}
+
+// checkInferServicePermission 检查推理服务查询权限
 func (s *inferServiceMgr) checkInferServicePermission(
 	ctx context.Context,
-	header *common.Header,
 	svc *api.InferServicePO,
 ) error {
 	logger := trace.GetLogger(ctx)
-	mgmtMode := header.GetContext().InManagementMode
+	header, headerOrgID, headerProjID, _, err := s.validateHeader(ctx, false)
+	if err != nil {
+		return err
+	}
 
-	// 从 header 中提取组织和项目ID
-	headerOrgID, headerProjID, scopeType := types.ExtractScopeTypeFromHeader(header)
+	svcOwnerType := types.OwnerType(svc.ScopeType)
+	userID := header.GetUser().Id
 
-	switch scopeType {
+	switch svcOwnerType {
 	case types.OwnerTypeUser:
-		// 用户级别：如果非管理员，需要检查创建者
-		if !mgmtMode && svc.CreatorID != header.GetUser().Id {
-			logger.Errorf("you are not allowed to get inference service owned by others, management mode: %v", mgmtMode)
+		// 用户级别：需要检查创建者
+		if svc.CreatorID != userID {
+			logger.Errorf(
+				"you are not allowed to view inference service owned by others, userID: %d",
+				userID,
+			)
 			return api.ErrPermissionDenied
 		}
+		return validateProjectScope(logger, svc, headerProjID, "user-level service")
 
 	case types.OwnerTypeProject:
-		// 项目级别：如果 header 里有项目，则项目必须一致
-		if !headerProjID.IsEmpty() {
-			if svc.ProjectID != headerProjID {
-				logger.Errorf("project ID mismatch: service project %s, header project %s", svc.ProjectID, headerProjID)
-				return api.ErrPermissionDenied
-			}
-		}
+		return validateProjectScope(logger, svc, headerProjID, "project-level service")
 
 	case types.OwnerTypeOrganization:
-		// 组织级别：如果 header 里有组织，则组织必须一致
-		if !headerOrgID.IsEmpty() {
-			if svc.OrganizationID != headerOrgID {
-				logger.Errorf(
-					"organization ID mismatch: service org %s, header org %s",
-					svc.OrganizationID,
-					headerOrgID,
-				)
-				return api.ErrPermissionDenied
-			}
-		}
+		return validateOrganizationScope(
+			logger,
+			svc,
+			headerOrgID,
+			headerProjID,
+			"organization-level service",
+		)
 
 	case types.OwnerTypePlatform:
 		// 平台级别：平台共享，都有权限
-		// 无需额外检查
+		return nil
 
 	default:
 		logger.Errorf("unsupported scope type: %d", svc.ScopeType)
 		return api.ErrPermissionDenied
 	}
+}
 
-	return nil
+// checkInferServiceAdminPermission 检查推理服务管理员权限（更新和删除共用）
+// 权限规则：
+// - 项目管理员只能修改有权限的项目共享推理服务
+// - 组织管理员只能修改有权限的组织共享推理服务
+// - 平台管理员才能修改平台共享推理服务
+func (s *inferServiceMgr) checkInferServiceAdminPermission(
+	ctx context.Context,
+	svc *api.InferServicePO,
+	viewOnly bool,
+) error {
+	logger := trace.GetLogger(ctx)
+	header, headerOrgID, headerProjID, headerScopeType, err := s.validateHeader(ctx, true)
+	if err != nil {
+		return err
+	}
+
+	svcOwnerType := types.OwnerType(svc.ScopeType)
+
+	switch svcOwnerType {
+	case types.OwnerTypeUser:
+		if !viewOnly {
+			logger.Errorf("user-level service cannot be modified or deleted")
+			return api.ErrPermissionDenied
+		}
+		if headerProjID.IsEmpty() {
+			logger.Errorf("user-level service requires project ID in header")
+			return api.ErrPermissionDenied
+		}
+		return validateProjectScope(logger, svc, headerProjID, "user-level service")
+
+	case types.OwnerTypeProject:
+		return validateProjectScope(logger, svc, headerProjID, "project-level service")
+
+	case types.OwnerTypeOrganization:
+		return validateOrganizationScope(
+			logger,
+			svc,
+			headerOrgID,
+			headerProjID,
+			"organization-level service",
+		)
+
+	case types.OwnerTypePlatform:
+		// 平台级别服务：需要是平台管理员
+		if headerScopeType != types.OwnerTypePlatform {
+			logger.Errorf(
+				"platform-level service requires platform-level header (no org/proj ID), got scope type: %d",
+				headerScopeType,
+			)
+			return api.ErrPermissionDenied
+		}
+		if err := s.client.CheckPlatformAuth(ctx, header, ""); err != nil {
+			logger.Errorf("platform admin permission check failed: %v", err)
+			return api.ErrPermissionDenied
+		}
+		return nil
+
+	default:
+		logger.Errorf("unsupported service scope type: %d", svc.ScopeType)
+		return api.ErrPermissionDenied
+	}
 }
 
 // isServiceDeletable 检查服务是否在可管理范围内，可删除
@@ -209,109 +345,9 @@ func (s *inferServiceMgr) isServiceDeletable(
 	return true
 }
 
-// checkInferServiceModifyPermission 检查推理服务修改权限（更新和删除共用）
-// 权限规则：
-// - 项目管理员只能修改有权限的项目共享推理服务
-// - 组织管理员只能修改有权限的组织共享推理服务
-// - 平台管理员才能修改平台共享推理服务
-//
-// 注意：如果 header 中提供了组织或项目 ID，handler 层已经通过 CheckAuth 做了鉴权，
-// 这里只需要验证服务的 scope 是否与 header 中的 scope 匹配。
-// 只有在 header 中没有提供组织或项目 ID 时（平台级别请求），才需要检查平台管理员权限。
-func (s *inferServiceMgr) checkInferServiceModifyPermission(
-	ctx context.Context,
-	header *common.Header,
-	svc *api.InferServicePO,
-) error {
-	logger := trace.GetLogger(ctx)
-	svcOwnerType := types.OwnerType(svc.ScopeType)
-
-	// 用户级别服务：非共享服务不能更新
-	if svcOwnerType == types.OwnerTypeUser {
-		return api.ErrConflict
-	}
-
-	// 从 header 中提取组织和项目ID
-	headerOrgID, headerProjID, headerScopeType := types.ExtractScopeTypeFromHeader(header)
-
-	// 根据服务的 scope type 进行权限检查
-	switch svcOwnerType {
-	case types.OwnerTypeProject:
-		// 项目级别服务：需要 header 中有 project_id，且 project_id 必须匹配
-		// handler 层已经检查了项目权限，这里只需要验证 ID 匹配
-		if headerProjID.IsEmpty() {
-			logger.Errorf("project-level service requires project ID in header")
-			return api.ErrPermissionDenied
-		}
-		if svc.ProjectID != headerProjID {
-			logger.Errorf(
-				"project ID mismatch: service project %s, header project %s",
-				svc.ProjectID,
-				headerProjID,
-			)
-			return api.ErrPermissionDenied
-		}
-		// header 中有 project_id，handler 层已经检查了项目管理员权限
-		return nil
-
-	case types.OwnerTypeOrganization:
-		// 组织级别服务：需要 header 中有 organization_id，且 organization_id 必须匹配
-		// 同时，header 中不能有 project_id（否则 handler 层检查的是项目权限，不是组织权限）
-		// handler 层已经检查了组织权限，这里只需要验证 ID 匹配和 scope 类型
-		if headerOrgID.IsEmpty() {
-			logger.Errorf("organization-level service requires organization ID in header")
-			return api.ErrPermissionDenied
-		}
-		// 如果 header 中有 project_id，说明是项目级别的请求，不能操作组织级别的服务
-		if !headerProjID.IsEmpty() {
-			logger.Errorf(
-				"organization-level service cannot be modified with project-level header (has project_id: %s)",
-				headerProjID,
-			)
-			return api.ErrPermissionDenied
-		}
-		if svc.OrganizationID != headerOrgID {
-			logger.Errorf(
-				"organization ID mismatch: service org %s, header org %s",
-				svc.OrganizationID,
-				headerOrgID,
-			)
-			return api.ErrPermissionDenied
-		}
-		// header 中有 organization_id 且没有 project_id，handler 层已经检查了组织管理员权限
-		return nil
-
-	case types.OwnerTypePlatform:
-		// 平台级别服务：需要是平台管理员
-		// 只有在 header 中没有提供组织或项目 ID 时，才需要检查平台管理员权限
-		if headerScopeType != types.OwnerTypePlatform {
-			logger.Errorf(
-				"platform-level service requires platform-level header (no org/proj ID), got scope type: %d",
-				headerScopeType,
-			)
-			return api.ErrPermissionDenied
-		}
-		// 检查平台管理员权限
-		if !header.Context.InManagementMode {
-			logger.Errorf("platform-level service requires management mode")
-			return api.ErrPermissionDenied
-		}
-		if err := s.client.CheckPlatformAuth(ctx, header, ""); err != nil {
-			logger.Errorf("platform admin permission check failed: %v", err)
-			return api.ErrPermissionDenied
-		}
-		return nil
-
-	default:
-		logger.Errorf("unsupported service scope type: %d", svc.ScopeType)
-		return api.ErrPermissionDenied
-	}
-}
-
 // processStaleInferService 处理过期的推理服务
 func (s *inferServiceMgr) processStaleInferService(
 	ctx context.Context,
-	header *common.Header,
 	svc *api.InferServicePO,
 ) (*InferServiceDetail, error) {
 	inferService, err := inferServiceToSchema(svc)
@@ -327,7 +363,7 @@ func (s *inferServiceMgr) processStaleInferService(
 		InferService: *inferService,
 	}
 	// 填充显示名称
-	s.fillServiceDisplayNames(ctx, header, inferService)
+	s.fillServiceDisplayNames(ctx, inferService)
 
 	return detail, nil
 }
@@ -335,7 +371,6 @@ func (s *inferServiceMgr) processStaleInferService(
 // processActiveInferService 处理活跃的推理服务
 func (s *inferServiceMgr) processActiveInferService(
 	ctx context.Context,
-	header *common.Header,
 	svc *api.InferServicePO,
 	task *api.ServingTaskPO,
 ) (*InferServiceDetail, error) {
@@ -344,8 +379,9 @@ func (s *inferServiceMgr) processActiveInferService(
 	if err != nil {
 		return nil, api.NewErrInternal(err)
 	}
+
 	// 填充显示名称
-	s.fillServiceDisplayNames(ctx, header, inferService)
+	s.fillServiceDisplayNames(ctx, inferService)
 
 	detail := &InferServiceDetail{
 		InferService: *inferService,
@@ -377,7 +413,7 @@ func (s *inferServiceMgr) GetInferService(
 	}
 
 	logger := trace.GetLogger(ctx)
-	logger.Infof("get inference service: %v", id)
+	logger.Infof("get detail of inference service: %v", id)
 
 	// 1. 查询服务发布信息
 	svc, err := s.svcRepo.Get(ctx, s.db, id)
@@ -390,14 +426,20 @@ func (s *inferServiceMgr) GetInferService(
 	}
 
 	// 2. 权限检查
-	if err := s.checkInferServicePermission(ctx, header, svc); err != nil {
-		return nil, err
+	if header.GetContext().InManagementMode {
+		if err := s.checkInferServiceAdminPermission(ctx, svc, true); err != nil {
+			return nil, err
+		}
+	} else {
+		if err := s.checkInferServicePermission(ctx, svc); err != nil {
+			return nil, err
+		}
 	}
 
 	// 3. 查询推理任务信息 （根据服务状态, 推理任务可能已经删除）
 	if svc.State == int32(api.InferServiceStateStale) {
 		// 如果服务状态为过期，跳过任务查询
-		return s.processStaleInferService(ctx, header, svc)
+		return s.processStaleInferService(ctx, svc)
 	}
 
 	// 使用 JOIN 查询获取任务和运行时实例信息
@@ -407,27 +449,29 @@ func (s *inferServiceMgr) GetInferService(
 			// 有并发操作同时删除了任务
 			logger.Warnf("serving task not found: %v", id)
 			svc.State = int32(api.InferServiceStateStale)
-			return s.processStaleInferService(ctx, header, svc)
+			return s.processStaleInferService(ctx, svc)
 		}
 
 		return nil, api.NewErrInternal(err)
 	}
 
-	return s.processActiveInferService(ctx, header, svc, task)
+	return s.processActiveInferService(ctx, svc, task)
 }
 
 // fillServiceDisplayNames 填充服务显示名称的辅助方法(用于查看详情检查外部接口调用)
 func (s *inferServiceMgr) fillServiceDisplayNames(
 	ctx context.Context,
-	header *common.Header,
 	inferService *InferService,
 ) {
-	// 设置组织和项目名称
-	if !inferService.OrganizationID.IsEmpty() {
-		inferService.Organization = header.GetContext().OrganizationName
-	}
-	if !inferService.ProjectID.IsEmpty() {
-		inferService.Project = header.GetContext().ProjectName
+	header, _ := types.HeaderFromContext(ctx)
+	if header != nil && header.GetContext() != nil {
+		// 设置组织和项目名称
+		if !inferService.OrganizationID.IsEmpty() {
+			inferService.Organization = header.GetContext().OrganizationName
+		}
+		if !inferService.ProjectID.IsEmpty() {
+			inferService.Project = header.GetContext().ProjectName
+		}
 	}
 
 	// 根据OwnerID和CreatorID的关系，优化获取用户名的逻辑
@@ -488,17 +532,11 @@ func (s *inferServiceMgr) UpdateInferService(
 			return api.NewErrInternal(err)
 		}
 
-		// 2. 检查服务是否可编辑（非共享服务不能编辑）
-		if svc.ScopeType == int32(types.OwnerTypeUser) {
-			// 非共享服务不能编辑
-			return api.ErrConflict
-		}
-
-		// 3. 权限检查：根据服务的 scope type 和 header 中的信息进行权限验证
+		// 2. 权限检查：根据服务的 scope type 和 header 中的信息进行权限验证
 		// 如果 header 中提供了组织或项目 ID，handler 层已经通过 CheckAuth 做了鉴权，
 		// 这里只需要验证服务的 scope 是否与 header 中的 scope 匹配。
 		// 只有在 header 中没有提供组织或项目 ID 时（平台级别请求），才需要检查平台管理员权限。
-		if err := s.checkInferServiceModifyPermission(ctx, header, svc); err != nil {
+		if err := s.checkInferServiceAdminPermission(ctx, svc, false); err != nil {
 			return err
 		}
 
@@ -545,16 +583,11 @@ func (s *inferServiceMgr) DeleteInferService(ctx context.Context, id types.UUID)
 			return api.NewErrInternal(err)
 		}
 
-		// 2. 检查服务是否可删除（非共享服务不能删除）
-		if svc.ScopeType == int32(types.OwnerTypeUser) {
-			return api.ErrConflict
-		}
-
-		// 3. 权限检查：根据服务的 scope type 和 header 中的信息进行权限验证
+		// 2. 权限检查：根据服务的 scope type 和 header 中的信息进行权限验证
 		// 如果 header 中提供了组织或项目 ID，handler 层已经通过 CheckAuth 做了鉴权，
 		// 这里只需要验证服务的 scope 是否与 header 中的 scope 匹配。
 		// 只有在 header 中没有提供组织或项目 ID 时（平台级别请求），才需要检查平台管理员权限。
-		if err := s.checkInferServiceModifyPermission(ctx, header, svc); err != nil {
+		if err := s.checkInferServiceAdminPermission(ctx, svc, false); err != nil {
 			return err
 		}
 
