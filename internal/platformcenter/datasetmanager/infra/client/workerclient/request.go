@@ -31,6 +31,7 @@ type ListFilesRequest struct {
 	RelativePath string `json:"relative_path,omitempty"`
 	Page         int    `json:"page"`
 	PageSize     int    `json:"page_size"`
+	IsCache      bool   `json:"is_cache,omitempty"` // 是否从缓存目录获取文件列表
 }
 
 // GetDirectorySizeRequest represents the request structure for getting directory size
@@ -40,10 +41,11 @@ type GetDirectorySizeRequest struct {
 
 // AsyncDeleteParam represents a single dataset version deletion parameter
 type AsyncDeleteParam struct {
-	DatasetID string `json:"datasetid"`
-	VersionID string `json:"versionid"`
-	SoftLink  string `json:"soft_link,omitempty"`
+	DatasetID string `json:"dataset_id"`
+	VersionID string `json:"version_id"`
+	SoftLink  string `json:"soft_links_dir,omitempty"`
 	FilesDir  string `json:"files_dir,omitempty"`
+	IsCache   bool   `json:"is_cache"` // 是否从缓存目录删除
 }
 
 // AsyncDeleteRequest represents the request structure for async dataset deletion
@@ -57,6 +59,7 @@ type CompleteUploadRequest struct {
 	SourceStoragePath string `json:"source_storage_path"`
 	SourceID          string `json:"source_id"`
 	SoftLinkPath      string `json:"soft_link_path"`
+	ImportMethod      string `json:"import_method,omitempty"` // 数据集导入方式
 }
 
 // DeleteFilesRequest represents the request structure for deleting files from a dataset version

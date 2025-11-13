@@ -272,6 +272,49 @@ func (vm *versionManager) GetVersion(
 	return version, nil
 }
 
+// getListFilesRequest creates a ListFilesRequest based on version and paging information
+func (vm *versionManager) getListFilesRequest(
+	version *api.DatasetVersion,
+	path string,
+	paging types.Paging,
+) *workerclient.ListFilesRequest {
+	return &workerclient.ListFilesRequest{
+		StoragePath:  version.StoragePath,
+		RelativePath: path,
+		Page:         int(paging.Page),
+		PageSize:     int(paging.PageSize),
+		IsCache:      vm.shouldUseCache(version),
+	}
+}
+
+// shouldUseCache determines if the request should use cache based on import method and status
+func (vm *versionManager) shouldUseCache(version *api.DatasetVersion) bool {
+	return version.ImportMethod == types.DatasetImportMethodUpload &&
+		version.Status != types.DatasetVersionStateCompleteFailed &&
+		version.Status != types.DatasetVersionStateAvailable
+}
+
+// handleUploadImportMethod handles the upload import method logic
+func (vm *versionManager) handleUploadImportMethod(
+	ctx context.Context,
+	version *api.DatasetVersion,
+) error {
+	logger := trace.GetLogger(ctx)
+	// For upload import method, check version state and get storage path from version source
+	if version.ImportMethod == types.DatasetImportMethodUpload &&
+		version.Status != types.DatasetVersionStateCompleteFailed &&
+		version.Status != types.DatasetVersionStateAvailable {
+		// Get version source to get storage path
+		versionSource, err := vm.versionSourceRepo.GetByID(ctx, vm.db, version.SourceID)
+		if err != nil {
+			logger.Errorf("Failed to get version source: %v", err)
+			return NewErrInternal(fmt.Errorf("failed to get version source: %w", err))
+		}
+		version.StoragePath = versionSource.FileStoragePath
+	}
+	return nil
+}
+
 func (vm *versionManager) ListVersionFiles(
 	ctx context.Context,
 	header *pbcommon.Header,
@@ -307,16 +350,17 @@ func (vm *versionManager) ListVersionFiles(
 	logger.Debugf("ListVersionFiles called with datasetID=%s, versionID=%s, path=%s",
 		datasetID.String(), versionID.String(), path)
 
+	// Handle upload import method logic
+	if err := vm.handleUploadImportMethod(ctx, version); err != nil {
+		return nil, 0, err
+	}
+
 	files := make([]api.FileInfo, 0)
 	total := 0
+
 	if version.StoragePath != "" {
 		// Call worker client to list files
-		listFilesReq := &workerclient.ListFilesRequest{
-			StoragePath:  version.StoragePath,
-			RelativePath: path,
-			Page:         int(paging.Page),
-			PageSize:     int(paging.PageSize),
-		}
+		listFilesReq := vm.getListFilesRequest(version, path, paging)
 
 		listFilesResp, err := workerclient.ListFilesWithProvider(
 			ctx,
@@ -475,7 +519,6 @@ func (vm *versionManager) BatchDeleteVersions(
 		}
 	}
 
-	// Check user permissions
 	// Check if user has permission to delete this dataset
 	if err := CheckDeleteDatasetPermission(ctx, vm.db, header, dataset); err != nil {
 		return nil, err
@@ -518,13 +561,107 @@ func (vm *versionManager) BatchDeleteVersions(
 	logger.Infof("Batch deletion initiated for dataset %s: %d versions to delete files, %d versions to delete links",
 		datasetID, len(versionsToDeleteFiles), len(versionsToDeleteLinks))
 
-	// TODO: wy Call worker to asynchronously delete files for versions in versionsToDeleteFiles
+	// Call the common function to handle async deletion
+	if err := vm.HandleAsyncDeletion(ctx, header, versionsToDeleteFiles, versionsToDeleteLinks); err != nil {
+		return nil, err
+	}
 
 	logger.Infof("Batch deletion preparation completed successfully for dataset %s", datasetID.String())
 	return &api.BatchDeletionResult{
 		AllSuccess: true,
 		Failures:   []*api.DeleteFailureItem{},
 	}, nil
+}
+
+// HandleAsyncDeletion handles asynchronous deletion of versions
+func (vm *versionManager) HandleAsyncDeletion(
+	ctx context.Context,
+	header *pbcommon.Header,
+	versionsToDeleteFiles []*api.DatasetVersion,
+	versionsToDeleteLinks []*api.DatasetVersion,
+) error {
+	logger := trace.GetLogger(ctx)
+	logger.Infof("Starting async deletion for %d versions (files: %d, links: %d)",
+		len(versionsToDeleteFiles)+len(versionsToDeleteLinks),
+		len(versionsToDeleteFiles),
+		len(versionsToDeleteLinks))
+
+	// Calculate total capacity for the params slice
+	totalCapacity := len(versionsToDeleteFiles) + len(versionsToDeleteLinks)
+	deleteParams := make([]workerclient.AsyncDeleteParam, 0, totalCapacity)
+
+	// Handle versions that need file deletion (both files and soft links)
+	for _, version := range versionsToDeleteFiles {
+		// Get version source to get storage path
+		var fileStoragePath string
+		versionSource, err := vm.versionSourceRepo.GetByID(ctx, vm.db, version.SourceID)
+		if err != nil {
+			// If version source is not found, set empty path (not an error)
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				logger.Warnf("Version source not found for version %s, will use empty FilesDir", version.ID.String())
+				fileStoragePath = ""
+			} else {
+				logger.Errorf("Failed to get version source for version %s: %v", version.ID.String(), err)
+				return NewErrInternal(fmt.Errorf("failed to get version source: %w", err))
+			}
+		} else {
+			fileStoragePath = versionSource.FileStoragePath
+		}
+
+		// Determine if this is a cached version
+		isCache := version.ImportMethod == types.DatasetImportMethodUpload &&
+			version.Status != types.DatasetVersionStateCompleteFailed &&
+			version.Status != types.DatasetVersionStateAvailable
+
+		// Create deletion parameter for file and soft link deletion
+		param := workerclient.AsyncDeleteParam{
+			DatasetID: version.DatasetID.String(),
+			VersionID: version.ID.String(),
+			FilesDir:  fileStoragePath,     // Include file storage path for versions that need file deletion
+			SoftLink:  version.StoragePath, // Include soft link path if it exists
+			IsCache:   isCache,             // Set cache flag based on version state
+		}
+		deleteParams = append(deleteParams, param)
+
+		logger.Debugf("Added full deletion parameter for version %s: filesDir=%s, softLink=%s, isCache=%t",
+			version.ID.String(), fileStoragePath, version.StoragePath, isCache)
+	}
+
+	// Handle versions that only need soft link deletion
+	for _, version := range versionsToDeleteLinks {
+		// Create deletion parameter for soft link only
+		param := workerclient.AsyncDeleteParam{
+			DatasetID: version.DatasetID.String(),
+			VersionID: version.ID.String(),
+			FilesDir:  "",                  // No file deletion needed
+			SoftLink:  version.StoragePath, // Only delete the soft link
+			IsCache:   false,               // Never a cache for link-only deletion
+		}
+		deleteParams = append(deleteParams, param)
+
+		logger.Debugf("Added soft link deletion parameter for version %s: softLink=%s",
+			version.ID.String(), version.StoragePath)
+	}
+
+	// Call worker to asynchronously delete files and links if there are any to delete
+	if len(deleteParams) > 0 {
+		logger.Infof("Initiating async deletion request with %d parameters", len(deleteParams))
+		deleteReq := &workerclient.AsyncDeleteRequest{
+			DeleteParams: deleteParams,
+			CallbackPath: "/api/v2/dataset/delete/callback", // Set callback path for deletion notification
+		}
+
+		// Call worker service to delete files
+		if err := workerclient.DeleteDatasetAsyncWithProvider(ctx, header, deleteReq); err != nil {
+			logger.Errorf("Failed to initiate async deletion: %v", err)
+			return NewErrInternal(fmt.Errorf("failed to initiate async deletion: %w", err))
+		}
+		logger.Debugf("Successfully initiated async deletion request")
+	} else {
+		logger.Infof("No versions require deletion")
+	}
+
+	return nil
 }
 
 // handleDatasetError handles errors when getting dataset
@@ -806,21 +943,48 @@ func (vm *versionManager) BatchGetVersions(
 	return versions, nil
 }
 
-// VersionComplete completes the version upload process
-func (vm *versionManager) VersionComplete(
+// handleManualUploadImportMethod handles the manual upload import method logic
+func (vm *versionManager) handleManualUploadImportMethod(version *api.DatasetVersion) error {
+	// For manual_upload import method, apply special logic
+	if version.ImportMethod == types.DatasetImportMethodManualUpload {
+		switch version.Status {
+		case types.DatasetVersionStateCalculating, types.DatasetVersionStateQuotaPending:
+			// If version status is calculating or quota pending, do not allow completion
+			return NewErrValidation(
+				"version_status",
+				"version is in calculating or quota pending state, cannot complete",
+			)
+		case types.DatasetVersionStateCalculated:
+			// If version status is calculated, mark as available
+			return nil // We'll handle this in the main function
+		default:
+			// For other statuses, return early as no worker processing is needed
+			return NewErrValidation("version_status", "version does not require completion")
+		}
+	}
+	return nil
+}
+
+// updateVersionToAvailable updates a version to available status
+func (vm *versionManager) updateVersionToAvailable(ctx context.Context, version *api.DatasetVersion) error {
+	version.Status = types.DatasetVersionStateAvailable
+	availableAt := time.Now()
+	version.AvailableAt = &availableAt
+	if err := vm.versionRepo.Update(ctx, vm.db, version); err != nil {
+		return NewErrInternal(fmt.Errorf("failed to update version status to available: %w", err))
+	}
+	return nil
+}
+
+// checkVersionOwnershipAndFinalState validates ownership and checks if version is in final state
+func (vm *versionManager) checkVersionOwnershipAndFinalState(
 	ctx context.Context,
 	header *pbcommon.Header,
+	dataset *api.Dataset,
+	version *api.DatasetVersion,
 	datasetID types.UUID,
-	versionID types.UUID,
 ) error {
 	logger := trace.GetLogger(ctx)
-	logger.Infof("Starting version complete for dataset %s with version %s", datasetID.String(), versionID.String())
-
-	// Get dataset and version with ownership validation
-	dataset, version, err := vm.getDatasetAndVersion(ctx, header, datasetID, versionID)
-	if err != nil {
-		return err
-	}
 
 	// 权限检查
 	if dataset.OwnerID != header.GetUser().Id {
@@ -833,32 +997,49 @@ func (vm *versionManager) VersionComplete(
 		return nil
 	}
 
-	// For manual_upload import method, apply special logic
-	if version.ImportMethod == types.DatasetImportMethodManualUpload {
-		switch version.Status {
-		case types.DatasetVersionStateCalculating, types.DatasetVersionStateQuotaPending:
-			// If version status is calculating or quota pending, do not allow completion
-			return NewErrValidation(
-				"version_status",
-				"version is in calculating or quota pending state, cannot complete",
-			)
-		case types.DatasetVersionStateCalculated:
-			// If version status is calculated, mark as available
-			version.Status = types.DatasetVersionStateAvailable
-			availableAt := time.Now()
-			version.AvailableAt = &availableAt
-			if err := vm.versionRepo.Update(ctx, vm.db, version); err != nil {
-				return NewErrInternal(fmt.Errorf("failed to update version status to available: %w", err))
-			}
-			logger.Infof("Successfully updated version %s status from calculated to available", versionID.String())
-			return nil
-		default:
-			// For other statuses, return early as no worker processing is needed
-			logger.Infof("Version %s uses manual_upload import method, skipping worker processing", versionID.String())
-			return nil
-		}
+	return nil
+}
+
+// handleManualUploadVersion handles manual upload versions and returns true if processing is complete
+func (vm *versionManager) handleManualUploadVersion(
+	ctx context.Context,
+	version *api.DatasetVersion,
+	versionID types.UUID,
+) (bool, error) {
+	logger := trace.GetLogger(ctx)
+
+	// Handle manual upload import method
+	if err := vm.handleManualUploadImportMethod(version); err != nil {
+		return false, err
 	}
 
+	// Special case for calculated status with manual upload
+	if version.ImportMethod == types.DatasetImportMethodManualUpload &&
+		version.Status == types.DatasetVersionStateCalculated {
+		if err := vm.updateVersionToAvailable(ctx, version); err != nil {
+			return false, err
+		}
+		logger.Infof("Successfully updated version %s status from calculated to available", versionID.String())
+		return true, nil
+	}
+
+	// For manual upload that doesn't need processing
+	if version.ImportMethod == types.DatasetImportMethodManualUpload {
+		logger.Infof("Version %s uses manual_upload import method, skipping worker processing", versionID.String())
+		return true, nil
+	}
+
+	return false, nil
+}
+
+// completeVersionWithWorker handles the worker-based version completion process
+func (vm *versionManager) completeVersionWithWorker(
+	ctx context.Context,
+	header *pbcommon.Header,
+	dataset *api.Dataset,
+	version *api.DatasetVersion,
+	datasetID, versionID types.UUID,
+) error {
 	// Set version status to completing
 	if err := vm.setVersionStatusToCompleting(ctx, version); err != nil {
 		return err
@@ -870,11 +1051,26 @@ func (vm *versionManager) VersionComplete(
 		return NewErrInternal(fmt.Errorf("failed to get version source: %w", err))
 	}
 
+	// If version.StoragePath is empty, generate a soft link path
+	if version.StoragePath == "" {
+		userID := header.GetUser().GetId()
+		softLinkPath := utils.GenerateSoftLinkPath(
+			dataset.OrganizationID,
+			dataset.ProjectID,
+			userID,
+			datasetID,
+			versionID,
+		)
+		version.StoragePath = softLinkPath
+	}
+
 	// Create the complete upload request
 	completeUploadReq := &workerclient.CompleteUploadRequest{
 		SourceStoragePath: versionSource.FileStoragePath,
 		SourceID:          version.SourceID.String(),
 		SoftLinkPath:      version.StoragePath,
+		// 根据importmethod，worker决定拼接路径的前缀
+		ImportMethod: string(version.ImportMethod),
 	}
 
 	// Call worker to handle completion
@@ -910,6 +1106,37 @@ func (vm *versionManager) VersionComplete(
 	}
 
 	return nil
+}
+
+// VersionComplete completes the version upload process
+func (vm *versionManager) VersionComplete(
+	ctx context.Context,
+	header *pbcommon.Header,
+	datasetID types.UUID,
+	versionID types.UUID,
+) error {
+	logger := trace.GetLogger(ctx)
+	logger.Infof("Starting version complete for dataset %s with version %s", datasetID.String(), versionID.String())
+
+	// Get dataset and version with ownership validation
+	dataset, version, err := vm.getDatasetAndVersion(ctx, header, datasetID, versionID)
+	if err != nil {
+		return err
+	}
+
+	// Check ownership and final state
+	if err := vm.checkVersionOwnershipAndFinalState(ctx, header, dataset, version, datasetID); err != nil {
+		return err
+	}
+
+	// Handle manual upload versions
+	complete, err := vm.handleManualUploadVersion(ctx, version, versionID)
+	if complete {
+		return err
+	}
+
+	// Complete version with worker
+	return vm.completeVersionWithWorker(ctx, header, dataset, version, datasetID, versionID)
 }
 
 // VersionUpdateStatus updates the version status to calculating
@@ -1262,7 +1489,9 @@ func (vm *versionManager) ShareVersion(
 	}
 
 	// Handle quota deduction
-	if err := vm.handleShareVersionQuotaDeduction(ctx, newDataset, newVersion, originalVersion, header, createDirResp); err != nil {
+	if err := vm.handleShareVersionQuotaDeduction(
+		ctx, newDataset, newVersion, originalVersion, header, createDirResp,
+	); err != nil {
 		return nil, err
 	}
 
@@ -1364,7 +1593,9 @@ func (vm *versionManager) handleShareVersionQuotaDeduction(
 ) error {
 	log := trace.GetLogger(ctx)
 	// Call quotamanager to deduct quota for the shared version
-	if err := qmclient.DeductStorageQuota(ctx, newDataset, newVersion, originalVersion.InputSizeBytes, vm.quotaClient); err != nil {
+	if err := qmclient.DeductStorageQuota(
+		ctx, newDataset, newVersion, originalVersion.InputSizeBytes, vm.quotaClient,
+	); err != nil {
 		log.Errorf("Failed to deduct storage quota for shared version: %v", err)
 		vm.cleanupDBAndDirectories(
 			ctx,
@@ -2077,13 +2308,14 @@ func (vm *versionManager) CompleteSaveAsProcess(
 	targetDataPath := createDirResp.StoragePath
 
 	// Call worker to save as data
-	log.Infof("Calling worker to saveas data from %s to %s", requestVersion.StoragePath, targetDataPath)
+	log.Infof("Calling worker to saveas data from %s to %s", requestVersion.SaveasStoragePath, targetDataPath)
 
 	// Create the complete upload request
 	completeUploadReq := &workerclient.CompleteUploadRequest{
-		SourceStoragePath: requestVersion.StoragePath, // source storage path
-		SourceID:          version.SourceID.String(),  // source ID
-		SoftLinkPath:      createDirResp.SoftLinkPath, // soft link path
+		SourceStoragePath: requestVersion.SaveasStoragePath,    // source storage path
+		SourceID:          version.SourceID.String(),           // source ID
+		SoftLinkPath:      createDirResp.SoftLinkPath,          // soft link path
+		ImportMethod:      string(requestVersion.ImportMethod), // import method
 	}
 
 	// Call the worker client to complete the upload

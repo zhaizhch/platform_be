@@ -9,11 +9,13 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
+	"gitlab.bjuci.io/platform-be/internal/common/config"
 	commonerrors "gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/business"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/auth"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/utils"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
 )
@@ -23,26 +25,50 @@ func (s *DatasetManagerService) UploadVersionFile(
 	ctx context.Context,
 	request *pb.UploadVersionFileRequest,
 ) (*pbcommon.SuccessResponse, error) {
+	logger := trace.GetLogger(ctx)
+	logger.Debugf("Starting UploadVersionFile process for dataset_id=%s, version_id=%s",
+		request.DatasetId, request.VersionId)
+
+	logger.Debugf("Step 1: Validating header requirements")
 	if err := types.ValidateHeader(request.Header, true, true, false, true); err != nil {
+		logger.Errorf("Header validation failed: %v", err)
 		return nil, err
 	}
-	headerInfo, err := types.ValidateAndGetUploadHeader(request.Header)
+
+	logger.Debugf("Step 2: Validating upload header and extracting file information")
+	headerInfo, err := types.ValidateAndGetUploadHeader(request.Header, &types.ValidateHeaderOption{
+		RequireOriginalFileName: true,
+		RequireFileName:         true,
+		RequireFileSize:         true,
+	})
 	if err != nil {
-		return nil, commonerrors.NewRPCErrorf(codes.PermissionDenied, "permission denied: %s", err.Error())
+		logger.Errorf("Failed to validate upload header: %v", err)
+		return nil, err
 	}
+	logger.Debugf("Upload header validation successful: original_file=%s, file=%s, size=%d",
+		headerInfo.OriginalFileName, headerInfo.FileName, headerInfo.FileSize)
 
-	userID, _, projectID, traceID := types.GetHeaderInfo(request.Header)
-	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-	logger := trace.GetLogger(ctx)
+	logger.Debugf("Step 3: Extracting request context information")
+	userID, _, projectID, _ := types.GetHeaderInfo(request.Header)
 
+	logger.Debugf("Step 4: Checking management mode and permissions")
 	mgmtMode := false
 	if request.Header.Context != nil {
 		mgmtMode = request.Header.Context.InManagementMode
+		logger.Debugf("Management mode detected: %v", mgmtMode)
 	}
 	if err := auth.CheckProjectViewPermission(ctx, s.db, userID, projectID, mgmtMode, true); err != nil {
+		logger.Errorf("Permission check failed for user %d in project %s: %v", userID, projectID, err)
 		return nil, commonerrors.NewRPCErrorf(codes.PermissionDenied, "permission denied: %s", err.Error())
 	}
+	logger.Infof(
+		"Permission check passed for user %d in project %s, managementMode: %v",
+		userID,
+		projectID,
+		mgmtMode,
+	)
 
+	logger.Debugf("Step 5: Preparing upload request")
 	// Create upload request with all necessary information
 	uploadReq := &business.UploadRequest{
 		DatasetID:        types.MustParseUUID(request.DatasetId),
@@ -54,7 +80,7 @@ func (s *DatasetManagerService) UploadVersionFile(
 	}
 
 	logger.Infof(
-		"UploadVersionFile request received: dataset_id=%s, version_id=%s, original_file_name=%s, file_name=%s, file_size=%d",
+		"Upload request prepared: dataset_id=%s, version_id=%s, original_file_name=%s, file_name=%s, file_size=%d",
 		request.DatasetId,
 		request.VersionId,
 		headerInfo.OriginalFileName,
@@ -63,11 +89,25 @@ func (s *DatasetManagerService) UploadVersionFile(
 	)
 
 	// Call business layer to handle the upload
+	logger.Debugf("Step 6: Initiating file upload through version manager")
+	logger.Debugf("Upload parameters: dataset_id=%s, version_id=%s, user_id=%d, file_name=%s",
+		uploadReq.DatasetID, uploadReq.VersionID, uploadReq.UserID, uploadReq.FileName)
+
 	if err := s.versionManager.UploadVersionFile(ctx, request.Header, uploadReq); err != nil {
 		logger.Errorf("Failed to upload version file: %v", err)
+		logger.Debugf("Upload failure details: dataset_id=%s, version_id=%s, error_type=%T",
+			request.DatasetId, request.VersionId, err)
 		return nil, s.handleUploadVersionFileError(err)
 	}
 
+	logger.Infof(
+		"Upload completed successfully: dataset_id=%s, version_id=%s, original_file_name=%s, file_size=%d bytes",
+		request.DatasetId,
+		request.VersionId,
+		headerInfo.OriginalFileName,
+		headerInfo.FileSize,
+	)
+	logger.Debugf("Step 7: Upload process completed, returning success response")
 	return &pbcommon.SuccessResponse{Id: request.VersionId}, nil
 }
 
@@ -187,14 +227,19 @@ func (s *DatasetManagerService) UpdateVersion(
 			request.GetDescription(),
 		)
 	} else {
-		logger.Infof("UpdateVersion request received: dataset_id=%s, version_id=%s, description=<empty>", request.GetDatasetId(), request.GetVersionId())
+		logger.Infof(
+			"UpdateVersion request received: dataset_id=%s, version_id=%s, description=<empty>",
+			request.GetDatasetId(), request.GetVersionId(),
+		)
 	}
 
 	mgmtMode := false
 	if request.Header.Context != nil {
 		mgmtMode = request.Header.Context.InManagementMode
 	}
-	if err := auth.CheckDatasetOperationPermission(ctx, s.db, userID, organizationID, projectID, mgmtMode, true); err != nil {
+	if err := auth.CheckDatasetOperationPermission(
+		ctx, s.db, userID, organizationID, projectID, mgmtMode, true,
+	); err != nil {
 		return nil, commonerrors.NewRPCErrorf(codes.PermissionDenied, "permission denied: %s", err.Error())
 	}
 
@@ -203,7 +248,9 @@ func (s *DatasetManagerService) UpdateVersion(
 	versionUUID := types.MustParseUUID(request.VersionId)
 	// Call business layer to update version
 
-	if err := s.versionManager.UpdateVersion(ctx, request.Header, datasetUUID, versionUUID, request.Description); err != nil {
+	if err := s.versionManager.UpdateVersion(
+		ctx, request.Header, datasetUUID, versionUUID, request.Description,
+	); err != nil {
 		logger.Errorf("Failed to update version: %v", err)
 		return nil, err
 	}
@@ -345,12 +392,16 @@ func (s *DatasetManagerService) BatchGetVersions(
 
 	// Convert to protobuf response format
 	pbVersions := make([]*pb.DatasetVersionBasic, len(versions))
+	cfg := config.GetConfig()
 	for i := range versions {
+		// 构造完整的storage path
+		fullStoragePath := utils.ConstructFullStoragePath(versions[i].StoragePath, &cfg.Common)
+
 		pbVersions[i] = &pb.DatasetVersionBasic{
 			Id:          versions[i].ID,
 			DatasetId:   versions[i].DatasetID,
 			Status:      versions[i].Status,
-			StoragePath: versions[i].StoragePath,
+			StoragePath: fullStoragePath,
 			DatasetName: versions[i].DatasetName,
 			VersionName: versions[i].VersionName,
 		}
@@ -499,12 +550,17 @@ func (s *DatasetManagerService) ShareVersion(
 	if request.Header.Context != nil {
 		mgmtMode = request.Header.Context.InManagementMode
 	}
-	if err := auth.CheckDatasetOperationPermission(ctx, s.db, userID, organizationID, projectID, mgmtMode, true); err != nil {
+	if err := auth.CheckDatasetOperationPermission(
+		ctx, s.db, userID, organizationID, projectID, mgmtMode, true,
+	); err != nil {
 		return nil, commonerrors.NewRPCErrorf(codes.PermissionDenied, "permission denied: %s", err.Error())
 	}
 
 	// 检查用户是否有在目标域的分享权限
-	if err := auth.CheckShareDatasetPermission(ctx, s.db, userID, types.OwnerType(request.ScopeType), types.MustParseUUID(request.ScopeId), mgmtMode, true); err != nil {
+	if err := auth.CheckShareDatasetPermission(
+		ctx, s.db, userID, types.OwnerType(request.ScopeType),
+		types.MustParseUUID(request.ScopeId), mgmtMode, true,
+	); err != nil {
 		return nil, commonerrors.NewRPCErrorf(codes.PermissionDenied, "permission denied: %s", err.Error())
 	}
 
@@ -599,7 +655,7 @@ func (s *DatasetManagerService) CheckUploadPrerequisites(
 	request *pb.CheckUploadRequest,
 ) (*pbcommon.BooleanResponse, error) {
 	// Validate and extract header information
-	if err := types.ValidateHeader(request.Header, true, false, true, true); err != nil {
+	if err := types.ValidateHeader(request.Header, true, true, false, true); err != nil {
 		return nil, err
 	}
 
@@ -628,9 +684,14 @@ func (s *DatasetManagerService) CheckUploadPrerequisites(
 		return nil, commonerrors.NewRPCErrorf(codes.PermissionDenied, "permission denied: %s", err.Error())
 	}
 
-	// 解析header，拿到上传文件size
-	headerInfo, err := types.ValidateAndGetUploadHeader(request.Header)
+	// 解析header，拿到上传文件size，其中文件名不是必需的
+	headerInfo, err := types.ValidateAndGetUploadHeader(request.Header, &types.ValidateHeaderOption{
+		RequireOriginalFileName: true,
+		RequireFileName:         false, // XFileName 不是必需的
+		RequireFileSize:         true,
+	})
 	if err != nil {
+		logger.Errorf("Failed to validate upload header: %v", err)
 		return nil, err
 	}
 	fileSize := headerInfo.FileSize
@@ -648,6 +709,11 @@ func (s *DatasetManagerService) CheckUploadPrerequisites(
 		return nil, s.handleCheckUploadError(ctx, err)
 	}
 
+	logger.Infof(
+		"Upload prerequisites check passed: dataset_id=%s, version_id=%s",
+		datasetID.String(),
+		versionID.String(),
+	)
 	return &pbcommon.BooleanResponse{
 		Pass: passed,
 	}, nil

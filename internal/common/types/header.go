@@ -14,7 +14,7 @@ const (
 	HeaderOrganizationID   = "Organization-ID"
 	HeaderProjectID        = "Project-ID"
 	HeaderInManagementMode = "In-Management-Mode"
-	// name of http headers for upload
+	// HeaderOriginalFileName is the name of http header for upload original file name
 	HeaderOriginalFileName = "X-Original-File-Name"
 	HeaderXFileName        = "X-File-Name"
 	HeaderXFileSizeBytes   = "X-File-Size-Bytes"
@@ -174,25 +174,48 @@ type UploadHeaderInfo struct {
 	FileSize         int32
 }
 
+// ValidateHeaderOption 定义验证选项
+type ValidateHeaderOption struct {
+	RequireOriginalFileName bool // 是否必需原始文件名
+	RequireFileName         bool // 是否必需文件名
+	RequireFileSize         bool // 是否必需文件大小
+}
+
+// DefaultValidateHeaderOption 返回默认验证选项(全部必需)
+func DefaultValidateHeaderOption() ValidateHeaderOption {
+	return ValidateHeaderOption{
+		RequireOriginalFileName: true,
+		RequireFileName:         true,
+		RequireFileSize:         true,
+	}
+}
+
 // ValidateAndGetUploadHeader 验证上传头文件并提取信息
 // 如果验证失败，返回错误信息；如果验证成功，返回提取的信息
-func ValidateAndGetUploadHeader(header *common.Header) (*UploadHeaderInfo, error) {
+// option 参数用于控制哪些字段是必需的
+func ValidateAndGetUploadHeader(header *common.Header, option *ValidateHeaderOption) (*UploadHeaderInfo, error) {
 	if header == nil || header.Upload == nil {
 		return nil, errors.NewRPCError(codes.InvalidArguments, "header or header.upload is required")
 	}
 
+	// 如果没有提供选项，使用默认选项
+	if option == nil {
+		defaultOption := DefaultValidateHeaderOption()
+		option = &defaultOption
+	}
+
 	upload := header.Upload
 
-	// 验证必需字段
-	if upload.XOriginalFileName == "" {
+	// 根据选项验证必需字段
+	if option.RequireOriginalFileName && upload.XOriginalFileName == "" {
 		return nil, errors.NewRPCError(codes.InvalidArguments, "header.upload.XOriginalFileName is required")
 	}
 
-	if upload.XFileName == "" {
+	if option.RequireFileName && upload.XFileName == "" {
 		return nil, errors.NewRPCError(codes.InvalidArguments, "header.upload.XFileName is required")
 	}
 
-	if upload.XFileSizeBytes == nil {
+	if option.RequireFileSize && upload.XFileSizeBytes == nil {
 		return nil, errors.NewRPCError(codes.InvalidArguments, "header.upload.XFileSizeBytes is required")
 	}
 

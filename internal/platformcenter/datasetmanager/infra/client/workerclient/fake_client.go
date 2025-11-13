@@ -151,8 +151,8 @@ func (fwc *FakeWorkerClient) CreateDataDirectories(
 
 	// Default response
 	return &CreateDirectoryResult{
-		StoragePath:  "pvc://dataset-worker-pvc:platform-assets/datasets/fake-dataset-id",
-		SoftLinkPath: "pvc://dataset-worker-pvc:platform-assets/dataset-targets/fake-soft-link",
+		StoragePath:  "datasets/fake-dataset-id",
+		SoftLinkPath: "dataset-targets/fake-soft-link",
 	}, nil
 }
 

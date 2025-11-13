@@ -5,6 +5,7 @@ import (
 	"strconv"
 
 	"gitlab.bjuci.io/platform-be/internal/common/components"
+	"gitlab.bjuci.io/platform-be/internal/common/config"
 	"gitlab.bjuci.io/platform-be/internal/common/grpcdial"
 	"gitlab.bjuci.io/platform-be/internal/common/interceptor/timeout"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
@@ -36,6 +37,7 @@ type DatasetManagerService struct {
 	jobClient    pbjm.JobManagerServiceClient
 	quotaClient  pbqm.QuotaManagerServiceClient
 	ticketClient pbtm.TicketManagerServiceClient
+	config       config.CommonConfig
 
 	pb.UnimplementedDatasetManagerServiceServer
 }
@@ -102,6 +104,7 @@ func NewDatasetManagerService(
 		jobClient:            jobClient,
 		quotaClient:          quotaClient,
 		ticketClient:         ticketClient,
+		config:               comp.GetConfig().Common,
 	}
 
 	// 启动MQ消费者（如果MQ组件可用）

@@ -5,7 +5,7 @@ package constants
 const PlatformAssetsRoot = "/platform-assets"
 
 // DatasetsPath is the storage path for datasets.
-const DatasetsPath = "datasets"
+const DatasetsPath = "dataset_storage"
 
-// DatasetsTargetsPath is the storage path for dataset targets.
-const DatasetsTargetsPath = "datasets-targets"
+// DatasetsTargetsPath is the softlink path for dataset targets.
+const DatasetsTargetsPath = "datasets"

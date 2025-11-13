@@ -180,7 +180,9 @@ func (s *DatasetManagerService) CreatePreprocessJob(
 	}
 
 	// Check permissions
-	if err := s.checkCreatePreprocessPermissions(ctx, logger, parsedData.UserID, parsedData.ProjID, parsedData.QueueID, request); err != nil {
+	if err := s.checkCreatePreprocessPermissions(
+		ctx, logger, parsedData.UserID, parsedData.ProjID, parsedData.QueueID, request,
+	); err != nil {
 		return nil, err
 	}
 	// Check quota

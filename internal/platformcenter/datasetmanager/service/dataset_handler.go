@@ -351,7 +351,9 @@ func (s *DatasetManagerService) UpdateDataset(
 	if request.Header.Context != nil {
 		mgmtMode = request.Header.Context.InManagementMode
 	}
-	if err := auth.CheckDatasetOperationPermission(ctx, s.db, userID, organizationID, projectID, mgmtMode, true); err != nil {
+	if err := auth.CheckDatasetOperationPermission(
+		ctx, s.db, userID, organizationID, projectID, mgmtMode, true,
+	); err != nil {
 		return nil, err
 	}
 
@@ -363,7 +365,9 @@ func (s *DatasetManagerService) UpdateDataset(
 	}
 
 	// Call business layer to update dataset
-	if err := s.datasetManager.UpdateDataset(ctx, request.Header, types.MustParseUUID(request.GetDatasetId()), updateInfo); err != nil {
+	if err := s.datasetManager.UpdateDataset(
+		ctx, request.Header, types.MustParseUUID(request.GetDatasetId()), updateInfo,
+	); err != nil {
 		logger.Errorf("Failed to update dataset: %v", err)
 		return nil, s.handleBusinessError(ctx, err)
 	}
@@ -390,7 +394,9 @@ func (s *DatasetManagerService) DeleteDataset(
 	datasetID := request.GetDatasetId()
 
 	// Call business layer to delete dataset
-	if err := s.datasetManager.DeleteDataset(ctx, request.Header, types.MustParseUUID(datasetID), request.GetForce()); err != nil {
+	if err := s.datasetManager.DeleteDataset(
+		ctx, request.Header, types.MustParseUUID(datasetID), request.GetForce(),
+	); err != nil {
 		logger.Errorf("Failed to delete dataset: %v", err)
 		return nil, s.handleBusinessError(ctx, err)
 	}
