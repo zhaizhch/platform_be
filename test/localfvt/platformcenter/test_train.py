@@ -116,7 +116,16 @@ class TestTrainManager:
         headers2.update(basic_auth_header)
         status, _, res_body = client.get("/api/v2/finetunes/{}".format(train_id),
                                          headers=headers2)
-        print("获取微调任务详情结果: {}".format(res_body))
+        print("获取非本人创建微调任务详情结果: {}".format(res_body))
+        assert status == 403
+
+        # 验证非本projectID的任务无法被获取
+        basic_auth_header = header.get_basic_auth_header("testuser-8", "testuser-8")
+        headers3 = header.get_request_header(project='a1b2c3d4-e5f6-4789-b0c1-d2e3f4a5b6c7', organization=self.organization)
+        headers3.update(basic_auth_header)
+        status, _, res_body = client.get("/api/v2/finetunes/{}".format(train_id),
+                                         headers=headers3)
+        print("获取非本project下微调任务详情结果: {}".format(res_body))
         assert status == 403
 
         # 验证软删除的任务无法被获取
