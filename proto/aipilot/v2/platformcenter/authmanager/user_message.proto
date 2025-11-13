@@ -32,7 +32,8 @@ message CreateUserRequest{
   //phone number
   optional string phone = 14 [(validate.rules).string = {
     max_len: 32,
-    pattern: "^[0-9-]+$"}];
+    pattern: "^[0-9-]+$",
+    ignore_empty: true}];
   //email is mandatory from 2.0
   string email = 15  [(validate.rules).string = {min_len: 1, email: true}];
   repeated string global_role_name_list = 16 [json_name = "role_names"];

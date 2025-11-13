@@ -18,6 +18,7 @@ class TestIam:
             "password": "Test11!",
             "email": "testuser-11@test.com",
             "role_names": ["PlatformReportingAnalyst"],
+            "phone": "",
         }
 
         status, _, res_body = client.post(
