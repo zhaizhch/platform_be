@@ -1,6 +1,8 @@
 package usecase
 
 import (
+	"strconv"
+	"strings"
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
@@ -71,6 +73,57 @@ func (is *InferService) ToDTO() *pb.InferenceService {
 	}
 	if is.Description != nil {
 		svc.Description = *is.Description
+	}
+
+	return svc
+}
+
+// ToDTOOInUseModel convert InferService object to OpenAI model proto object
+func (is *InferService) ToDTOOInUseModel(detailsMode bool) *pb.InUseModel {
+	svc := &pb.InUseModel{
+		Object:  "model",
+		Created: is.CreatedAt.Unix(),
+	}
+	if is.ModelInfo != nil {
+		svc.Id = is.ModelInfo.ServedName
+	}
+
+	var buf strings.Builder
+	if !is.OrganizationID.IsEmpty() {
+		buf.WriteString(is.OrganizationID.String())
+		buf.WriteByte('/')
+	}
+	if !is.ProjectID.IsEmpty() {
+		buf.WriteString(is.ProjectID.String())
+		buf.WriteByte('/')
+	}
+	if is.OwnerID != 0 {
+		buf.WriteString(strconv.Itoa(int(is.OwnerID)))
+	}
+
+	if buf.Cap() > 0 {
+		svc.OwnedBy = strings.TrimSuffix(buf.String(), "/")
+	}
+
+	// 详情模式，补充额外数据
+	if detailsMode {
+		if is.ModelInfo != nil {
+			svc.Model = is.ModelInfo.ToDTO()
+		}
+		if is.Description != nil {
+			svc.Description = *is.Description
+		}
+
+		svc.Name = is.Name
+		svc.OwnerId = is.OwnerID
+		svc.CreatorId = is.CreatorID
+		svc.HealthStatus = is.HealthStatus
+		svc.ProjectId = is.ProjectID.String()
+		svc.OrganizationId = is.OrganizationID.String()
+		svc.CreatedAt = is.CreatedAt.Format(time.RFC3339)
+		svc.UpdatedAt = is.UpdatedAt.Format(time.RFC3339)
+		svc.InferenceServiceId = is.InferServingID.String()
+		svc.OwnerType = types.OwnerType(is.ScopeType).String()
 	}
 
 	return svc

@@ -84,6 +84,12 @@ type InferServiceUsecase interface {
 		ctx context.Context,
 		params *api.InferServiceQueryParams,
 	) ([]*InferService, int64, error)
+	// ListInferService2 查询在线推理服务发布列表，返回服务列表和总数（新接口，简化版）
+	ListInferService2(
+		ctx context.Context,
+		header *common.Header,
+		params *api.InferServiceQueryParams,
+	) ([]*InferService, error)
 	// GetInferService 获取指定ID的推理服务发布详情
 	GetInferService(ctx context.Context, id types.UUID) (*InferServiceDetail, error)
 	// UpdateInferService 更新指定ID的推理服务发布属性

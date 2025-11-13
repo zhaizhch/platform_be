@@ -80,6 +80,50 @@ message UpdateInferenceServiceRequest {
   optional string description = 13 [(validate.rules).string = {max_len: 1000}]; // 描述，可为空，最大长度1000
 }
 
+// ListInferenceServiceByOpenaiRequest 在线推理服务发布列表请求
+message ListInferenceServiceByOpenaiRequest {
+  aipilot.v2.common.Header header = 1;
+
+  string name = 11 [(validate.rules).string = {max_len: 128}]; // 发布名字(模糊匹配)
+  repeated int32 health_status = 13 [(validate.rules).repeated = {
+    items: {int32: {gte: 1, lte: 3}},
+    ignore_empty: true
+  }];        // 多个健康状态，用于按服务健康状态过滤 (取值范围: 1-3)
+  repeated aipilot.v2.common.Ownership owner_type = 14 [(validate.rules).repeated = {
+    items: {enum: {defined_only: true, in: [1, 2, 3, 4]}},
+    ignore_empty: true
+  }]; // 归属类型列表，必须设置平台、组织、项目、个人
+  string model_id = 16 [(validate.rules).string = {max_len: 128}]; // 服务的模型名称(模糊匹配)
+  bool details_mode = 17; // 详情模式
+}
+
+// ListInferenceServiceByOpenaiResponse 模型列表响应
+message ListInferenceServiceByOpenaiResponse {
+  string object = 1; // 对象类型，固定为"list"
+  repeated InUseModel data = 2; // 推理任务信息列表
+}
+
+// InUseModel OpenAI的模型对象扩展结构
+message InUseModel {
+  string id = 1; // 模型服务ID
+  string object = 2; // 对象类型，固定为"model"
+  int64 created = 3; // 创建时间，Unix时间戳格式
+  string owned_by = 4; // 所有者信息
+  string name = 5; // 推理服务名称
+  int32 health_status = 7; // 健康状态：0=未知，1=健康，2=不健康，3=降级
+  string inference_service_id = 9; // 关联的在线推理任务ID (UUID)
+  string description = 11; // 服务描述
+  ModelInfo model = 12; // 模型基本信息
+  string owner_type = 13; // 属主类型
+  string organization_id = 14; // 组织ID，标识所属组织
+  string project_id = 15;     // 项目ID，标识所属项目
+  int64 owner_id = 16;       // 用户ID，标识该服务的所属用户
+  int64 creator_id = 17;     // 创建者ID，标识创建该服务的用户
+  string created_at = 18; // 创建时间
+  string updated_at = 19; // 更新时间
+  string model_name = 20; // 模型名称
+}
+
 // 批量删除推理服务发布请求
 message BatchDeleteInferenceServiceRequest {
   aipilot.v2.common.Header header = 1 [(validate.rules).message.required = true];

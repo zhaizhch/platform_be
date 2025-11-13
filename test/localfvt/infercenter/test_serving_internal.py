@@ -1,6 +1,7 @@
 import uuid
 
 import pytest
+from test.localfvt.infercenter.test_service import _help_creating_task_with_instance
 
 from test.localfvt.utils import get_queue_info, get_request_header, pretty_print_json
 
@@ -203,3 +204,255 @@ class TestServingInternalManager:
         assert status == 200, f"查询在线推理任务失败: {result}"
         assert result.task.state == 3 and result.task.ongoing_status == 2, f"恢复在线推理任务3失败: {result}"
         assert result.task.job_id, f"恢复在线推理任务3失败: {result}"
+
+    @pytest.mark.smoke
+    def test_activeinferservices_basic(self, ctx, platform_auth_headers, precreated_orgs_and_projects, serving_test_task_template):
+        """ activeinferenceservices api test """
+
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
+        infercenter = ctx.grpc_server("InferCenter")
+        infercenter.start()
+
+        client = infercenter.client(endpoint="restful")
+
+        organization, project, queue_id = get_queue_info("queue121", precreated_orgs_and_projects)
+        headers = get_request_header(project=project, organization=organization)
+        headers.update(platform_auth_headers["testuser-4"])
+
+        # 创建一个在线推理任务
+        serving_id = _help_creating_task_with_instance(ctx, client, headers, queue_id, serving_test_task_template)
+
+        # 测试发布服务（项目范围）
+        publish_data = {
+            "name": "test-publish-service-project",
+            "description": "项目级共享（组织1-项目B）",
+            "scope_type": 2,  # PROJECT scope
+            "scope_id": project
+        }
+
+        status, _, res_body = client.post(f"/api/v2/onlineinference/{serving_id}/publish", body=publish_data, headers=headers)
+        assert status == 200, f"发布服务失败, 响应: {res_body}"
+
+        # 测试发布服务（组织范围）
+        publish_data = {
+            "name": "test-publish-service-org",
+            "description": "组织级共享（组织1）",
+            "scope_type": 3,  # ORGANIZATION scope
+            "scope_id": organization
+        }
+
+        status, _, res_body = client.post(f"/api/v2/onlineinference/{serving_id}/publish", body=publish_data, headers=headers)
+        assert status == 200, f"发布服务失败, 响应: {res_body}"
+
+        # 测试发布服务（平台范围）
+        publish_data = {
+            "name": "test-publish-service-platform",
+            "description": "平台级共享",
+            "scope_type": 4,  # PLATFORM scope
+        }
+
+        status, _, res_body = client.post(f"/api/v2/onlineinference/{serving_id}/publish", body=publish_data, headers=headers)
+        assert status == 200, f"发布服务失败, 响应: {res_body}"
+
+        import aipilot.v2.common.header_pb2 as header_pb2
+        import aipilot.v2.platformcenter.serving.service_message_pb2 as serving_pb2
+        rpc_client = infercenter.client(endpoint="grpc", service="InferService")
+
+        # 普通用户查看项目下私有
+        request = serving_pb2.ListInferenceServiceByOpenaiRequest(
+            header=header_pb2.Header(
+                token=platform_auth_headers["testuser-4"]['Authorization'],
+                user=header_pb2.User(id=6),
+                context=header_pb2.Context(
+                    organization_id=headers['Organization-ID'],
+                    project_id=headers['Project-ID'],
+                ),
+            ),
+            owner_type=[1],
+        )
+        response = rpc_client.ListInferenceServiceByOpenai(request)
+        assert type(response).__name__ == 'ListInferenceServiceByOpenaiResponse', str(response)
+        assert len(response.data) == 0, f"管理员查询推理服务列表失败: {response}"
+
+        # 普通用户查看项目下可见(包含testdata里的项目B共享)
+        request = serving_pb2.ListInferenceServiceByOpenaiRequest(
+            header=header_pb2.Header(
+                token=platform_auth_headers["testuser-4"]['Authorization'],
+                user=header_pb2.User(id=6),
+                context=header_pb2.Context(
+                    organization_id=headers['Organization-ID'],
+                    project_id=headers['Project-ID'],
+                ),
+            ),
+            details_mode=True,
+        )
+        response = rpc_client.ListInferenceServiceByOpenai(request)
+        assert type(response).__name__ == 'ListInferenceServiceByOpenaiResponse', str(response)
+        assert len(response.data) == 1, f"管理员查询推理服务列表失败: {response}"
+        assert response.data[0].inference_service_id == serving_id, f"普通用户查询推理服务列表id错误, 应该是{serving_id}: {response}"
+
+        # 普通用户查看项目/组织/平台
+        request = serving_pb2.ListInferenceServiceByOpenaiRequest(
+            header=header_pb2.Header(
+                token=platform_auth_headers["testuser-4"]['Authorization'],
+                user=header_pb2.User(id=6),
+                context=header_pb2.Context(
+                    organization_id=headers['Organization-ID'],
+                    project_id=headers['Project-ID'],
+                ),
+            ),
+            owner_type=[2,3,4],
+        )
+        response = rpc_client.ListInferenceServiceByOpenai(request)
+        assert type(response).__name__ == 'ListInferenceServiceByOpenaiResponse', str(response)
+        assert len(response.data) == 1, f"管理员查询推理服务列表失败: {response}"
+
+        # 按组织查看
+        org_headers = get_request_header(organization=organization)
+        org_headers.update(platform_auth_headers["testuser-4"])
+        request = serving_pb2.ListInferenceServiceByOpenaiRequest(
+            header=header_pb2.Header(
+                token=platform_auth_headers["testuser-4"]['Authorization'],
+                user=header_pb2.User(id=6),
+                context=header_pb2.Context(
+                    organization_id=org_headers['Organization-ID'],
+                ),
+            ),
+        )
+        response = rpc_client.ListInferenceServiceByOpenai(request)
+        assert type(response).__name__ == 'ListInferenceServiceByOpenaiResponse', str(response)
+        assert len(response.data) == 2, f"管理员查询推理服务列表失败: {response}"
+
+    @pytest.mark.smoke
+    def test_activeinferservices_management(self, ctx, platform_auth_headers, precreated_orgs_and_projects, serving_test_task_template):
+        """ activeinferenceservices api test """
+
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
+        infercenter = ctx.grpc_server("InferCenter")
+        infercenter.start()
+
+        client = infercenter.client(endpoint="restful")
+
+        organization, project, queue_id = get_queue_info("queue111", precreated_orgs_and_projects)
+        headers = get_request_header(project=project, organization=organization)
+        headers.update(platform_auth_headers["testuser-4"])
+
+        # 创建一个在线推理任务
+        serving_id = _help_creating_task_with_instance(ctx, client, headers, queue_id, serving_test_task_template)
+
+        # 测试发布服务（项目范围）
+        publish_data = {
+            "name": "test-publish-service-project",
+            "description": "项目级共享（组织1-项目B）",
+            "scope_type": 2,  # PROJECT scope
+            "scope_id": project
+        }
+
+        headers["In-Management-Mode"] = False
+        status, _, res_body = client.post(f"/api/v2/onlineinference/{serving_id}/publish", body=publish_data, headers=headers)
+        assert status == 200, f"发布服务失败, 响应: {res_body}"
+
+        # 测试发布服务（组织范围）
+        publish_data = {
+            "name": "test-publish-service-org",
+            "description": "组织级共享（组织1）",
+            "scope_type": 3,  # ORGANIZATION scope
+            "scope_id": organization
+        }
+
+        status, _, res_body = client.post(f"/api/v2/onlineinference/{serving_id}/publish", body=publish_data, headers=headers)
+        assert status == 200, f"发布服务失败, 响应: {res_body}"
+
+        # 测试发布服务（平台范围）
+        publish_data = {
+            "name": "test-publish-service-platform",
+            "description": "平台级共享",
+            "scope_type": 4,  # PLATFORM scope
+        }
+
+        status, _, res_body = client.post(f"/api/v2/onlineinference/{serving_id}/publish", body=publish_data, headers=headers)
+        assert status == 200, f"发布服务失败, 响应: {res_body}"
+
+        # 切换到管理员身份
+        headers["In-Management-Mode"] = True
+        headers.update(platform_auth_headers["testuser-5"])
+
+        import aipilot.v2.common.header_pb2 as header_pb2
+        import aipilot.v2.platformcenter.serving.service_message_pb2 as serving_pb2
+        rpc_client = infercenter.client(endpoint="grpc", service="InferService")
+
+        service_token = platform_auth_headers["testuser-5"]['Authorization']
+        request = serving_pb2.ListInferenceServiceByOpenaiRequest(
+            header=header_pb2.Header(
+                token=service_token,
+                user=header_pb2.User(id=7),
+                context=header_pb2.Context(
+                    organization_id=headers['Organization-ID'],
+                    project_id=headers['Project-ID'],
+                    in_management_mode=True,
+                ),
+            ),
+            owner_type=[1],
+        )
+
+        # 管理员查看项目下用户私有推理服务
+        response = rpc_client.ListInferenceServiceByOpenai(request)
+        assert type(response).__name__ == 'ListInferenceServiceByOpenaiResponse', str(response)
+        assert len(response.data) == 0, f"管理员查询推理服务列表失败: {response}"
+
+        # 管理员查看项目下可见(包含testdata里的项目B共享)
+        request = serving_pb2.ListInferenceServiceByOpenaiRequest(
+            header=header_pb2.Header(
+                token=service_token,
+                user=header_pb2.User(id=7),
+                context=header_pb2.Context(
+                    organization_id=headers['Organization-ID'],
+                    project_id=headers['Project-ID'],
+                    in_management_mode=True,
+                ),
+            ),
+        )
+        response = rpc_client.ListInferenceServiceByOpenai(request)
+        assert type(response).__name__ == 'ListInferenceServiceByOpenaiResponse', str(response)
+        assert len(response.data) == 1, f"管理员查询推理服务列表失败: {request}\n{response}"
+
+        # 按组织查看
+        org_headers = get_request_header(organization=organization)
+        org_headers.update(platform_auth_headers["testuser-5"])
+        request = serving_pb2.ListInferenceServiceByOpenaiRequest(
+            header=header_pb2.Header(
+                token=platform_auth_headers["testuser-5"]['Authorization'],
+                user=header_pb2.User(id=7),
+                context=header_pb2.Context(
+                    organization_id=org_headers['Organization-ID'],
+                    in_management_mode=True,
+                ),
+            ),
+            details_mode=True,
+        )
+        response = rpc_client.ListInferenceServiceByOpenai(request)
+        assert type(response).__name__ == 'ListInferenceServiceByOpenaiResponse', str(response)
+        assert len(response.data) == 1, f"管理员查询推理服务列表失败: {request}\n{response}"
+        assert response.data[0].model != None, f"管理员查询推理服务列表失败: {request}\n{response}"
+
+        # 按照平台查看
+        request = serving_pb2.ListInferenceServiceByOpenaiRequest(
+            header=header_pb2.Header(
+                token=platform_auth_headers["testuser-5"]['Authorization'],
+                user=header_pb2.User(id=7),
+                context=header_pb2.Context(
+                    in_management_mode=True,
+                ),
+            ),
+            details_mode=True,
+        )
+        response = rpc_client.ListInferenceServiceByOpenai(request)
+        assert type(response).__name__ == 'ListInferenceServiceByOpenaiResponse', str(response)
+        assert len(response.data) == 1, f"管理员查询推理服务列表失败: {request}\n{response}"
+        assert response.data[0].model != None, f"管理员查询推理服务列表失败: {request}\n{response}"
+        print(request)
+        print(response)

@@ -8,6 +8,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
+	pbcenter "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/modelrepo"
 )
 
 // ExternalClient 统一的外部服务客户端接口
@@ -251,4 +252,18 @@ type ModelRepoClient interface {
 	// - *api.ModelInfo：模型基本信息
 	// - error：如果用户有权限则返回 nil；如果无权限或获取失败则返回相应错误
 	GetModelAndRevision(ctx context.Context, h *common.Header, model, revision *types.UUID) (*api.ModelInfo, error)
+
+	// BatchGetModelUnitWithIDs 批量获取模型单元信息
+	//
+	// 参数：
+	// - ctx context.Context：上下文，用于传递请求信息和超时控制
+	// - units []*pbcenter.ModelUnit：模型单元列表，1-100个
+	//
+	// 返回值：
+	// - map[string]*pbcenter.ModelUnitInfo: 成功查询到的模型单元信息映射，key为ID字符串
+	// - error: 查询成功返回nil；如果无权限或获取失败则返回相应错误
+	BatchGetModelUnitWithIDs(
+		ctx context.Context,
+		units []*pbcenter.ModelUnit,
+	) (map[string]*pbcenter.ModelUnitInfo, error)
 }

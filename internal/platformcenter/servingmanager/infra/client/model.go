@@ -6,6 +6,7 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbcenter "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/modelrepo"
@@ -118,4 +119,45 @@ func mergeModelSpecsToAttributes(attributes map[string]string, revision *pbcente
 	if revision.ModelSpecs.GetEmbeddingTokens() > 0 {
 		attributes["embedding_tokens"] = fmt.Sprintf("%d", revision.ModelSpecs.GetEmbeddingTokens())
 	}
+}
+
+// BatchGetModelUnitWithIDs 批量获取模型单元信息
+//
+// 参数：
+// - ctx context.Context：上下文，用于传递请求信息和超时控制
+// - units []*pbcenter.ModelUnit：模型单元列表，1-100个
+//
+// 返回值：
+// - map[string]*pbcenter.ModelUnitInfo: 成功查询到的模型单元信息映射，key为ID字符串
+// - error: 查询成功返回nil；如果无权限或获取失败则返回相应错误
+func (c *realExternalClient) BatchGetModelUnitWithIDs(
+	ctx context.Context,
+	units []*pbcenter.ModelUnit,
+) (map[string]*pbcenter.ModelUnitInfo, error) {
+	if c.platformConn == nil {
+		return nil, api.NewErrInternalWithMessage("platform connection is not available")
+	}
+
+	if len(units) == 0 {
+		return nil, nil
+	}
+
+	logger := trace.GetLogger(ctx)
+	req := &pbcenter.BatchGetModelUnitWithIDsRequest{
+		Header:     util.CreateServiceHeader(),
+		ModelUnits: units,
+	}
+
+	response, err := pbcenter.NewModelServiceClient(c.platformConn).BatchGetModelUnitWithIDs(ctx, req)
+	if err != nil {
+		logger.Errorw("[ModelRepo] failed to BatchGetModelUnitWithIDs", "error", err)
+		return nil, err
+	}
+
+	if len(response.BadIds) > 0 {
+		logger.Errorw("[ModelRepo] failed to BatchGetModelUnitWithIDs", "bad_ids", response.BadIds)
+		return nil, fmt.Errorf("failed to BatchGetModelUnitWithIDs: bad_ids: %v", response.BadIds)
+	}
+
+	return response.ModelUnits, nil
 }
