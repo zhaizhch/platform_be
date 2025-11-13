@@ -2,6 +2,7 @@ package manager
 
 import (
 	"context"
+	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/check"
 	"gitlab.bjuci.io/platform-be/internal/common/offlinejob"
@@ -31,6 +32,7 @@ func (m *MsgManager) HandleJobManagerMessage(ctx context.Context, msg []byte) er
 	err := proto.Unmarshal(msg, event)
 	if err != nil {
 		zap.S().Errorf("Failed to unmarshal message as protobuf: %v", err)
+		return err
 	}
 
 	zap.S().Infof("Received MQ message: %+v", event)
@@ -74,6 +76,14 @@ func (m *MsgManager) HandleJobManagerMessage(ctx context.Context, msg []byte) er
 	// 更新批处理任务状态
 	batchJob.Status = int32(jobStatus)
 	// 通过batchMgr更新任务而不是直接调用repo
+	current := time.Now()
+	if batchJob.Status == int32(types.Running) {
+		batchJob.StartTime = &current
+	} else if batchJob.Status == int32(types.Succeed) ||
+		batchJob.Status == int32(types.Failed) ||
+		batchJob.Status == int32(types.Cancelled) {
+		batchJob.EndTime = &current
+	}
 	if err := m.batchMgr.UpdateBatchJob(ctx, batchJob); err != nil {
 		zap.S().Errorf("Failed to update batch job %s: %v", jobID.String(), err)
 		return err

@@ -618,18 +618,17 @@ func ConvertToPBTrainList(detailEntity *entity.TrainDetailEntity) (*pb.TrainList
 		list.EndTime = detailEntity.EndTime.String()
 	}
 
-	// 处理复杂字段: Model 仅在微调下展示第一个（目前仅有一个）
-	if detailEntity.JobType == string(api2.JobTypeFinetunes) {
-		if len(detailEntity.Model) > 0 {
-			model := detailEntity.Model[0]
-			if model.ID != "" || model.Name != "" || model.Rev != "" {
-				list.Model = &pbcommon.ResourceIdentifier{
-					Id:   model.ID,
-					Name: model.Name,
-					Rev:  model.Rev,
-				}
-			}
+	if len(detailEntity.Model) > 0 {
+		// 处理模型字段: Model现在是一个数组
+		models := make([]*pbcommon.ResourceIdentifier, 0, len(detailEntity.Model))
+		for _, model := range detailEntity.Model {
+			models = append(models, &pbcommon.ResourceIdentifier{
+				Id:   model.ID,
+				Name: model.Name,
+				Rev:  model.Rev,
+			})
 		}
+		list.Model = models
 	}
 
 	// 处理复杂字段: TrainDatasets

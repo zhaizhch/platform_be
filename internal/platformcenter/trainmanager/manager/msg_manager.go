@@ -2,6 +2,7 @@ package manager
 
 import (
 	"context"
+	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/check"
 	"gitlab.bjuci.io/platform-be/internal/common/offlinejob"
@@ -74,6 +75,14 @@ func (m *MsgManager) HandleJobManagerMessage(ctx context.Context, msg []byte) er
 	// 更新训练任务状态
 	trainTask.TrainStatus = int32(jobStatus)
 	// 通过taskMgr更新任务而不是直接调用repo
+	current := time.Now()
+	if trainTask.TrainStatus == int32(types.Running) {
+		trainTask.BeginTime = &current
+	} else if trainTask.TrainStatus == int32(types.Succeed) ||
+		trainTask.TrainStatus == int32(types.Failed) ||
+		trainTask.TrainStatus == int32(types.Cancelled) {
+		trainTask.EndTime = &current
+	}
 	if err := m.taskMgr.UpdateTrainTask(ctx, trainTask); err != nil {
 		zap.S().Errorf("Failed to update train task %s: %v", trainID.String(), err)
 		return err
