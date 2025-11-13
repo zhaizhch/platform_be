@@ -432,6 +432,8 @@ message UserOrganizationProjectList{
   //user's role display name list in this organization
   repeated string user_role_in_organization_list = 2;
   repeated UserProject user_project_list = 3;
+  // only used for GetManageableTree API, to mark if current user can manage this organization
+  bool is_manageable = 4;
 }
 
 message UserProjectList{
