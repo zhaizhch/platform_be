@@ -357,13 +357,11 @@ func (s *inferServiceMgr) processStaleInferService(
 
 	// 为过期服务设置默认健康状态（未知）
 	inferService.HealthStatus = int32(api.ServingHealthStatusUnknown)
-
+	s.fillServiceDisplayNames(ctx, inferService)
 	// 构建InferServiceDetail对象
 	detail := &InferServiceDetail{
 		InferService: *inferService,
 	}
-	// 填充显示名称
-	s.fillServiceDisplayNames(ctx, inferService)
 
 	return detail, nil
 }
