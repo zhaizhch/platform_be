@@ -93,8 +93,8 @@ func (iamdb *iamDB) GetUserGlobalRolesAndStatus(db *gorm.DB, users []*api.User) 
 	platformID := types.MustParseUUID(types.PlatformEntityID)
 
 	userBasicInfos := make([]*pb.UserBasicInfo, 0, len(users))
-	var upr pbapi.UserPeerRelation
 	for _, r := range users {
+		var upr pbapi.UserPeerRelation
 		if err := db.Model(&pbapi.UserPeerRelation{}).
 			Where("user_id = ? AND peer_type = ? AND peer_id = ?", r.ID, platformType, platformID).
 			First(&upr).Error; err != nil {

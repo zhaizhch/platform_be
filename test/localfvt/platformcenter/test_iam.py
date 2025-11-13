@@ -1,10 +1,11 @@
 import pytest
+from test.localfvt.utils import header
 
 
 class TestIam:
     @pytest.mark.smoke
     def test_iam(self, ctx, platform_auth_headers):
-        client, header_admin = start_and_init(ctx, platform_auth_headers)
+        client, header_admin, header_guest = start_and_init(ctx, platform_auth_headers)
 
         header_user1 = platform_auth_headers["testuser-1"]
         header_user1["In-Management-Mode"] = True
@@ -228,6 +229,107 @@ class TestIam:
         assert res_body.user_info_list[0].global_role_name_list == [""]
         print(f"更新用户成功!")
 
+        print(f"✅ guest用户创建用户：")
+        create_user_body = {
+            "user_name": "testuser-14",
+            "display_name": "TestUser14",
+            "password": "Test14!",
+            "email": "testuser-14@test.com",
+            "role_names": ["PlatformReportingAnalyst"],
+        }
+
+        status, _, res_body = client.post(
+            "/api/v2/iam/users",
+            body=create_user_body,
+            headers=header_guest,
+        )
+        assert status == 403
+        print(f"guest用户无权限创建用户！")
+
+        print(f"✅ guest用户查询全部用户列表：")
+        status, _, res_body = client.get("/api/v2/iam/users", headers=header_guest)
+        assert status == 403
+        print(f"guest用户无权限查询全部用户列表！")
+
+        print(f"✅ guest用户查询包含testuser的用户：")
+        status, _, res_body = client.get(
+            "/api/v2/iam/users?user_name=testuser",
+            headers=header_guest,
+        )
+        assert status == 403
+        print(f"guest用户无权限查询包含testuser用户列表！")
+
+        print(f"✅ guest用户查询自身详细信息：")
+        user_id_guest = "2"
+        status, _, res_body = client.get(
+            f"/api/v2/iam/users/{user_id_guest}",
+            headers=header_guest,
+        )
+        assert status == 200
+        print(f"查询成功！")
+
+        print(f"✅ guest用户更新自身详细信息display_name,phone和password：")
+        user_id_guest = "2"
+        update_user_body = {
+            "user_name": "guest",
+            "display_name": "guest-updated",
+            "email": "guest@test.com",
+            "phone": "12345678902",
+            "password": "Letmein1234",
+        }
+        status, _, res_body = client.put(
+            f"/api/v2/iam/users/{user_id_guest}",
+            body=update_user_body,
+            headers=header_guest,
+        )
+        assert status == 200
+
+        header_guest = header.get_basic_auth_header("guest", "Letmein1234")
+        status, _, res_body = client.get(
+            f"/api/v2/iam/users/{user_id_guest}",
+            headers=header_guest,
+        )
+        assert status == 200
+        assert res_body.display_name == "guest-updated"
+        assert res_body.phone == "12345678902"
+        print(f"✅ guest用户更新自身信息后重新登录成功！")
+
+        print(f"✅ guest用户更新testuser-1的display_name和phone：")
+        user_id_1 = "3"
+        update_user_body = {
+            "user_name": "testuser-1",
+            "display_name": "testuser-1-updated",
+            "email": "testuser-1@test.com",
+            "phone": "12345678903",
+        }
+        status, _, res_body = client.put(
+            f"/api/v2/iam/users/{user_id_1}",
+            body=update_user_body,
+            headers=header_guest,
+        )
+        assert status == 403
+        print(f"guest用户无权限更新其他用户信息！")
+
+        print(f"✅ guest用户更新自身的全局角色为Admin：")
+        update_roles_body = {"role_name_list": ["Admin"]}
+        status, _, res_body = client.put(
+            f"/api/v2/iam/users/{user_id_guest}/roles",
+            body=update_roles_body,
+            headers=header_guest,
+        )
+        assert status == 403
+        print(f"guest用户无权限更新自身的全局角色！")
+
+        print(f"✅ guest用户更新testuser-1的全局角色为Admin：")
+        update_roles_body = {"role_name_list": ["Admin"]}
+        status, _, res_body = client.put(
+            f"/api/v2/iam/users/{user_id_1}/roles",
+            body=update_roles_body,
+            headers=header_guest,
+        )
+        assert status == 403
+        print(f"guest用户无权限更新其他用户的全局角色！")
+
 
 def start_and_init(ctx, platform_auth_headers):
     platformcenter = ctx.grpc_server("PlatformCenter")
@@ -241,4 +343,7 @@ def start_and_init(ctx, platform_auth_headers):
     header_admin = platform_auth_headers["admin"]
     header_admin["In-Management-Mode"] = True
 
-    return client, header_admin
+    header_guest = platform_auth_headers["guest"]
+    header_guest["In-Management-Mode"] = True
+
+    return client, header_admin, header_guest
