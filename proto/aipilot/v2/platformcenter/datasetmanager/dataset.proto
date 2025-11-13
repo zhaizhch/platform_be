@@ -121,6 +121,7 @@ service DatasetManagerService {
     // 批量获取版本
     rpc BatchGetVersions(BatchGetVersionsRequest) returns (BatchGetVersionsResponse){}
 
+
     // 版本完成
     rpc VersionComplete(VersionCompleteRequest) returns (aipilot.v2.common.SuccessResponse){
         option (google.api.http) = {

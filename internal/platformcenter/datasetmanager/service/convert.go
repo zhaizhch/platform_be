@@ -6,10 +6,12 @@ import (
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
+	"gitlab.bjuci.io/platform-be/internal/common/config"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/business"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/utils"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
 
@@ -230,7 +232,7 @@ func convertVersionModel(request *pb.CreateDatasetRequest) *api.DatasetVersion {
 	}
 
 	if version.ImportMethod == types.DatasetImportMethodSaveAs {
-		version.SaveasStoragePath = request.Version.SaveasStoragePath
+		version.SaveasStoragePath = utils.ExtractBasePath(request.Version.SaveasStoragePath, &config.GetConfig().Common)
 	}
 
 	return version
@@ -394,6 +396,8 @@ func convertDatasetVersionToProto(version *api.DatasetVersion) *pb.DatasetVersio
 		return nil
 	}
 
+	// 格式化存储路径
+	storagePath := utils.ConstructFullStoragePath(version.StoragePath, &config.GetConfig().Common)
 	response := &pb.DatasetVersion{
 		VersionItem: &pb.DatasetVersionListItem{
 			Id:             version.ID.String(),
@@ -405,7 +409,7 @@ func convertDatasetVersionToProto(version *api.DatasetVersion) *pb.DatasetVersio
 			UpdatedAt:      version.UpdatedAt.Format(time.RFC3339),
 			Status:         convertDatasetVersionStatusToProto(version.Status),
 			ImportMethod:   convertImportMethodToProto(version.ImportMethod),
-			StoragePath:    version.StoragePath,
+			StoragePath:    storagePath,
 		},
 		SourceId: version.SourceID.String(),
 	}
@@ -506,7 +510,7 @@ func convertAddVersionRequest(request *pb.AddVersionRequest) *api.DatasetVersion
 
 	// For SAVE_AS import method, set the storage path to the saveas_storage_path
 	if request.Version.ImportMethod == pb.ImportMethod_SAVE_AS {
-		version.SaveasStoragePath = request.Version.SaveasStoragePath
+		version.SaveasStoragePath = utils.ExtractBasePath(request.Version.SaveasStoragePath, &config.GetConfig().Common)
 	}
 
 	return version

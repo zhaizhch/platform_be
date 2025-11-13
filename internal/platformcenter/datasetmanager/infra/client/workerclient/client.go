@@ -7,8 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
-	"strconv"
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/env"
@@ -224,7 +222,7 @@ func (c *WorkerClient) DeleteDatasetAsync(
 	}
 
 	// Create the HTTP request
-	requestURL := fmt.Sprintf("%s/deleteAsync", c.baseURL)
+	requestURL := fmt.Sprintf("%s/internalapi/v2/datasets/deleteAsync", c.baseURL)
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, requestURL, bytes.NewBuffer(jsonData))
 	if err != nil {
 		return fmt.Errorf("failed to create HTTP request: %w", err)
@@ -299,18 +297,19 @@ func (c *WorkerClient) ListFiles(
 	_ = h
 	logger := trace.GetLogger(ctx)
 
-	// Build query parameters for page and page_size
-	queryParams := url.Values{}
-	queryParams.Add("page", strconv.Itoa(req.Page))
-	queryParams.Add("page_size", strconv.Itoa(req.PageSize))
-
 	// Build request body for storage_path and relative_path
 	requestBody := struct {
 		StoragePath  string `json:"storage_path,omitempty"`
 		RelativePath string `json:"relative_path,omitempty"`
+		Page         int    `json:"page"`
+		PageSize     int    `json:"page_size"`
+		IsCache      bool   `json:"is_cache,omitempty"`
 	}{
 		StoragePath:  req.StoragePath,
 		RelativePath: req.RelativePath,
+		Page:         req.Page,
+		PageSize:     req.PageSize,
+		IsCache:      req.IsCache,
 	}
 
 	// Marshal a request body to JSON
@@ -324,11 +323,10 @@ func (c *WorkerClient) ListFiles(
 
 	// Create the HTTP request with query parameters and body
 	requestURL := fmt.Sprintf(
-		"%s/internalapi/v2/datasets/%s/versions/%s?%s",
+		"%s/internalapi/v2/datasets/%s/versions/%s",
 		c.baseURL,
 		datasetID,
 		versionID,
-		queryParams.Encode(),
 	)
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, requestURL, bytes.NewBuffer(jsonBody))
 	if err != nil {
@@ -402,7 +400,7 @@ func (c *WorkerClient) GetDirectorySize(
 
 	// Create the HTTP request
 	requestURL := fmt.Sprintf("%s/internalapi/v2/datasets/datasize", c.baseURL)
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, requestURL, bytes.NewBuffer(jsonBody))
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, requestURL, bytes.NewBuffer(jsonBody))
 	if err != nil {
 		return nil, fmt.Errorf("failed to create HTTP request: %w", err)
 	}

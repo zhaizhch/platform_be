@@ -262,6 +262,14 @@ type DatasetVersionManager interface {
 		createDirResp *workerclient.CreateDirectoryResult,
 		dirSizeResp *workerclient.DirectorySizeResult,
 	) error
+
+	// HandleAsyncDeletion handles asynchronous deletion of versions
+	HandleAsyncDeletion(
+		ctx context.Context,
+		header *pbcommon.Header,
+		versionsToDeleteFiles []*api.DatasetVersion,
+		versionsToDeleteLinks []*api.DatasetVersion,
+	) error
 }
 
 // PreprocessJobManager 定义预处理任务管理的业务接口

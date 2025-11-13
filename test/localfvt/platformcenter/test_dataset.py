@@ -112,6 +112,9 @@ class TestDatasetManager:
         assert get_res_body.version_item.id == new_version_id
         assert get_res_body.version_item.name == "v2saveas"
         assert get_res_body.version_item.import_method == "SAVE_AS"
+        assert get_res_body.version_item.storage_path.startswith(
+            "hostpath:///public"
+        ), f"storage_path should start with 'hostpath:///public', got {get_res_body.version_item.storage_path}"
         print(f"验证SAVE_AS版本成功: {get_res_body}")
 
         # 创建SAVEAS数据集请求
@@ -159,8 +162,8 @@ class TestDatasetManager:
                                         headers=headers)
         
         # 验证创建成功
-        # assert status == 200
-        print(f"创建数据集成功111: {res_body}")
+        assert status == 200
+        print(f"创建数据集成功: {res_body}")
 
         #=========================================================================
         # 测试列出简化版数据集及版本 - 个人tab
@@ -1190,6 +1193,9 @@ class TestDatasetManager:
         assert get_version_res_body.version_item.id == version_id
         assert get_version_res_body.version_item.name == "v1.0"
         assert get_version_res_body.version_item.import_method == "MANUAL_UPLOAD"
+        assert get_version_res_body.version_item.storage_path.startswith(
+            "hostpath:///public"
+        ), f"storage_path should start with 'hostpath:///public', got {get_version_res_body.version_item.storage_path}"
         print(f"验证版本信息成功: {get_version_res_body}")
 
         # 验证工单是否存在

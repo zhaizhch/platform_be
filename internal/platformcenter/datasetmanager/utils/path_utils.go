@@ -7,6 +7,7 @@ package utils
 import (
 	"fmt"
 
+	"gitlab.bjuci.io/platform-be/internal/common/config"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/constants"
 )
@@ -24,7 +25,42 @@ func GenerateSoftLinkPath(
 	datasetID types.UUID,
 	versionID types.UUID,
 ) string {
-	return fmt.Sprintf("%s/%s/%s/%s/%d/%s/%s",
-		constants.PlatformAssetsRoot, constants.DatasetsTargetsPath,
+	return fmt.Sprintf("%s/%s/%s/%d/%s/%s",
+		constants.DatasetsTargetsPath,
 		orgID, projectID, userID, datasetID, versionID)
+}
+
+// ConstructFullStoragePath formats storage path with sharefs prefix
+func ConstructFullStoragePath(path string, cfg *config.CommonConfig) string {
+	if cfg != nil && cfg.SharefsMethod != "" && cfg.SharefsRoot != "" && path != "" {
+		// 拼接完整路径
+		return fmt.Sprintf("%s://%s%s/%s",
+			cfg.SharefsMethod,
+			cfg.SharefsRoot,
+			constants.PlatformAssetsRoot,
+			path)
+	}
+	return path
+}
+
+// ExtractBasePath extracts the base path from a full storage path
+// Example: if fullPath is "s3:///bucket/platform-assets/datasets/123",
+// sharefsMethod is "s3", sharefsRoot is "bucket", and platformAssetsRoot is "/platform-assets",
+// then it returns "datasets/123"
+func ExtractBasePath(fullPath string, cfg *config.CommonConfig) string {
+	if cfg == nil || cfg.SharefsMethod == "" || cfg.SharefsRoot == "" {
+		return fullPath
+	}
+
+	// 构建前缀
+	prefix := fmt.Sprintf("%s://%s/",
+		cfg.SharefsMethod,
+		cfg.SharefsRoot)
+
+	// 如果路径以该前缀开头，移除前缀
+	if len(fullPath) > len(prefix) && fullPath[:len(prefix)] == prefix {
+		return fullPath[len(prefix):]
+	}
+
+	return fullPath
 }
