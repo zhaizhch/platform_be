@@ -213,6 +213,19 @@ func (m *MockInferServiceUsecase) ListInferService(
 	return args.Get(0).([]*usecase.InferService), args.Get(1).(int64), args.Error(2)
 }
 
+func (m *MockInferServiceUsecase) ListInferService2(
+	ctx context.Context,
+	header *commonpb.Header,
+	params *api.InferServiceQueryParams,
+) ([]*usecase.InferService, error) {
+	_ = header // satisfy linter, reserved for future use
+	args := m.Called(ctx, params)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).([]*usecase.InferService), args.Error(1)
+}
+
 func (m *MockInferServiceUsecase) GetInferService(
 	ctx context.Context,
 	id types.UUID,

@@ -9,7 +9,10 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/infra/client"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/usecase"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	pbcenter "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/modelrepo"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/serving"
 )
 
@@ -73,6 +76,60 @@ func (s *Service) ListInferenceService(
 			PageSize: params.Paging.PageSize,
 			Page:     params.Paging.Page,
 		},
+	}, nil
+}
+
+// ListInferenceServiceByOpenai 处理查询发布的在线推理服务的请求。
+// 权限：需要指定组织单元下的 ViewService 操作权限。
+//
+// 请求：使用 ListInferenceServiceByOpenaiRequest，需包含过滤条件。
+// 返回：ListInferenceServiceByOpenaiResponse。
+// 可能的错误：
+//   - 400 InvalidArguments：请求参数不合法
+//   - 401 Unauthorized：未通过认证 （一般是上层拦截器负责，但调用IAM接口也可能返回该错误）
+//   - 403 PermissionDenied：无权限
+//   - 500 Internal：系统内部错误
+func (s *Service) ListInferenceServiceByOpenai(
+	ctx context.Context,
+	req *pb.ListInferenceServiceByOpenaiRequest,
+) (*pb.ListInferenceServiceByOpenaiResponse, error) {
+	userID, _, _, traceID := types.GetHeaderInfo(req.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+
+	// 1, 解析请求对象
+	params, err := buildInferenceServiceByOpenaiQueryParams(req)
+	if err != nil {
+		logger.Errorf("failed to build inference service query params: %v", err)
+		return nil, err
+	}
+
+	// 3，调用业务层进行查询
+	_list, err := s.svcMgr.ListInferService2(ctx, req.Header, params)
+	if err != nil {
+		logger.Error(err)
+		var code codes.ErrorCode
+
+		switch {
+		case stderrors.Is(err, api.ErrPermissionDenied):
+			code = codes.PermissionDenied
+		default:
+			code = codes.ListServingTaskFailed
+		}
+
+		return nil, errors.NewRPCErrorf(code, "failed to list inference service: %v", err)
+	}
+
+	// 4，数据结构转换
+	results, err := convertInferServices2InUseModels(ctx, s.client, _list, req.DetailsMode)
+	if err != nil {
+		logger.Errorf("failed to convertInferServices2InUserModels: %v", err)
+		return nil, err
+	}
+
+	return &pb.ListInferenceServiceByOpenaiResponse{
+		Object: "list",
+		Data:   results,
 	}, nil
 }
 
@@ -517,6 +574,45 @@ func buildInferenceServiceQueryParams(req *pb.ListInferenceServiceRequest) (*api
 	return params, nil
 }
 
+// buildInferenceServiceByOpenaiQueryParams builds the query parameters for active inference services.
+func buildInferenceServiceByOpenaiQueryParams(
+	req *pb.ListInferenceServiceByOpenaiRequest,
+) (*api.InferServiceQueryParams, error) {
+	// 拦截器已经处理， 这里仅做防御性校验
+	if req == nil || req.Header == nil || req.Header.Context == nil {
+		return nil, errors.NewRPCError(codes.UnknownInternalError, "invalid request")
+	}
+
+	params := &api.InferServiceQueryParams{
+		BaseQueryParams: api.BaseQueryParams{
+			Name:   req.Name,
+			Paging: types.NewNoPaging(),
+		},
+		ModelID: req.ModelId,
+	}
+
+	orgID, projID, scopeType, err := setOrgAndProjectIDs(req.Header)
+	if err != nil {
+		return nil, err
+	}
+
+	params.ScopeType = scopeType
+	params.OrganizationID = orgID
+	params.ProjectID = projID
+	params.States = []api.InferServiceState{api.InferServiceStateOn}
+
+	if !req.Header.Context.InManagementMode {
+		params.CreatorID = req.Header.User.Id
+	}
+
+	setOwnerTypes(params, req.OwnerType)
+	if len(req.HealthStatus) > 0 {
+		params.HealthStatuses = convertToServingHealthStatuses(req.HealthStatus)
+	}
+
+	return params, nil
+}
+
 // setOwnerTypes sets the owner types based on request or scope type.
 func setOwnerTypes(params *api.InferServiceQueryParams, ownerTypes []common.Ownership) {
 	if len(ownerTypes) > 0 {
@@ -562,4 +658,57 @@ func convertToOwnerTypes(ownerTypes []common.Ownership) []types.OwnerType {
 		result = append(result, types.OwnerType(t.Enum().Number()))
 	}
 	return result
+}
+
+// convertInferServices2InUseModels 数据结构[]*usecase.InferService转换为[]*pb.InUseModel，调rpc服务获取model_name
+func convertInferServices2InUseModels(
+	ctx context.Context,
+	client client.ExternalClient,
+	_list []*usecase.InferService,
+	detailsModel bool,
+) ([]*pb.InUseModel, error) {
+	if len(_list) == 0 {
+		return nil, nil
+	}
+
+	idmap := make(map[types.UUID]struct{}, len(_list))
+	units := make([]*pbcenter.ModelUnit, 0, len(_list))
+	for _, st := range _list {
+		if st.ModelInfo != nil {
+			if _, ok := idmap[st.ModelInfo.ID]; !ok {
+				idmap[st.ModelInfo.ID] = struct{}{}
+				unit := &pbcenter.ModelUnit{Type: "model", Id: st.ModelInfo.ID.String()}
+				units = append(units, unit)
+			}
+		} else {
+			return nil, errors.NewRPCErrorf(codes.UnknownInternalError, "invalid request empty model_info[%s]", st.ID.String())
+		}
+	}
+
+	id2ModelUnitInfo, err := client.BatchGetModelUnitWithIDs(ctx, units)
+	if err != nil {
+		return nil, errors.NewRPCErrorf(codes.UnknownInternalError, "failed to BatchGetModelUnitWithIDs: %v", err)
+	}
+
+	var servedNameMap map[string]struct{}
+	results := make([]*pb.InUseModel, 0, len(_list))
+	if detailsModel {
+		servedNameMap = make(map[string]struct{}, len(units))
+	}
+	for _, st := range _list {
+		if detailsModel && st.ModelInfo != nil {
+			if _, ok := servedNameMap[st.ModelInfo.ServedName]; !ok {
+				servedNameMap[st.ModelInfo.ServedName] = struct{}{}
+				result := st.ToDTOOInUseModel(detailsModel)
+				result.ModelName = id2ModelUnitInfo[st.ModelInfo.ID.String()].Name
+				results = append(results, result)
+			}
+		} else {
+			result := st.ToDTOOInUseModel(detailsModel)
+			result.ModelName = id2ModelUnitInfo[st.ModelInfo.ID.String()].Name
+			results = append(results, result)
+		}
+	}
+
+	return results, nil
 }

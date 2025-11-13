@@ -118,6 +118,69 @@ func (s *inferServiceMgr) ListInferService(
 	return results, total, nil
 }
 
+// ListOnlineInference2 查询在线推理服务发布列表，返回服务列表和总数（新接口，简化版）
+func (s *inferServiceMgr) ListInferService2(
+	ctx context.Context,
+	header *common.Header,
+	params *api.InferServiceQueryParams,
+) ([]*InferService, error) {
+	// 参数都有保证，仅做防御性校验
+	if header == nil || header.Context == nil || params == nil {
+		return nil, api.NewErrInternalWithMessage("invalid header which is nil or contains nil object")
+	}
+
+	// 1. 获取可见组织和项目列表（可用于后面补充名字信息）
+	entityNames, err := getVisibleOrgAndProjects(
+		ctx, header, s.client, params.ScopeType,
+		params.OrganizationID, params.ProjectID,
+	)
+	if err != nil {
+		return nil, api.NewErrInternal(err)
+	}
+	visibleProjects := extractVisibleEntites(entityNames[types.OwnerTypeProject])
+	params.VisibleProjects = visibleProjects
+	params.VisibleOrgs = extractVisibleEntites(entityNames[types.OwnerTypeOrganization])
+	if params.IncludeAncestorShared {
+		// 向上查询共享资产，强制改为平台级别
+		params.ScopeType = types.OwnerTypePlatform
+	}
+
+	// 如果管理模式下，用户又不是系统管理员，则需要删除对应的OwnerType
+	if header.Context.InManagementMode {
+		if index := slices.Index(params.OwnerTypes, types.OwnerTypePlatform); index >= 0 {
+			if err := s.client.CheckPlatformAuth(ctx, header, ""); err != nil {
+				params.OwnerTypes = slices.Delete(params.OwnerTypes, index, index+1)
+			}
+		}
+	}
+
+	// 2. 根据过滤条件从数据库获取列表
+	_list, _, err := s.svcRepo.List(ctx, s.db, params)
+	if err != nil {
+		return nil, api.NewErrInternal(err)
+	}
+
+	_len := len(_list)
+	if _len == 0 {
+		return nil, nil
+	}
+
+	logger := trace.GetLogger(ctx)
+	results := make([]*InferService, 0, _len)
+	for _, po := range _list {
+		item, err := inferServiceToSchema(po)
+		if err != nil {
+			logger.Errorw("invalid InferService from DB", "object", po, "err", err)
+			continue
+		}
+
+		results = append(results, item)
+	}
+
+	return results, nil
+}
+
+// checkInferServicePermission 检查推理服务权限
 // validateHeader 验证并提取 header 信息
 func (s *inferServiceMgr) validateHeader(
 	ctx context.Context,

@@ -151,6 +151,146 @@ func TestListInferenceService(t *testing.T) {
 	})
 }
 
+// TestListInferServiceByOpenai 测试查询推理服务列表
+func TestListInferServiceByOpenai(t *testing.T) {
+	userID := int64(123)
+	projectID := types.NewUUID().String()
+	orgID := types.NewUUID().String()
+
+	mockTaskMgr := &MockServingTaskUsecase{}
+	mockSvcMgr := &MockInferServiceUsecase{}
+	s := &Service{
+		taskMgr: mockTaskMgr,
+		svcMgr:  mockSvcMgr,
+		client:  client.NewFakeExternalClient(),
+	}
+
+	t.Run("Success", func(t *testing.T) {
+		req := &pb.ListInferenceServiceByOpenaiRequest{
+			Header: &commonpb.Header{
+				User: &commonpb.User{Id: userID, Username: "testuser"},
+				Context: &commonpb.Context{
+					ProjectId:        projectID,
+					OrganizationId:   orgID,
+					InManagementMode: true,
+				},
+			},
+			Name:         "test-service",
+			HealthStatus: []int32{1},
+			DetailsMode:  true,
+		}
+
+		mockServices := []*usecase.InferService{
+			{
+				InferServicePO: api.InferServicePO{
+					BaseModel: types.BaseModel{ID: types.NewUUID()},
+					Name:      "test-service-1",
+					State:     int32(api.InferServiceStateOn),
+					ModelInfo: &api.ModelInfo{ID: types.NewUUID()},
+				},
+				Creator:      "testuser",
+				Organization: "test-org",
+				Project:      "test-project",
+				Owner:        "testuser",
+			},
+		}
+
+		mockSvcMgr.On("ListInferService2", mock.Anything, mock.AnythingOfType("*api.InferServiceQueryParams")).Return(mockServices, nil)
+
+		resp, err := s.ListInferenceServiceByOpenai(context.Background(), req)
+		assert.NoError(t, err)
+		assert.NotNil(t, resp)
+		assert.Len(t, resp.Data, 1)
+		assert.Equal(t, "test-service-1", resp.Data[0].Name)
+		mockSvcMgr.AssertExpectations(t)
+	})
+
+	t.Run("Success - Deduplication", func(t *testing.T) {
+		req := &pb.ListInferenceServiceByOpenaiRequest{
+			Header: &commonpb.Header{
+				User: &commonpb.User{Id: userID, Username: "testuser"},
+				Context: &commonpb.Context{
+					ProjectId:        projectID,
+					OrganizationId:   orgID,
+					InManagementMode: true,
+				},
+			},
+			Name:         "test-service",
+			HealthStatus: []int32{1},
+			DetailsMode:  true,
+		}
+
+		servedName := types.NewUUID().String()
+		modelInfoID := types.NewUUID()
+		mockServices := []*usecase.InferService{
+			{
+				InferServicePO: api.InferServicePO{
+					BaseModel: types.BaseModel{ID: types.NewUUID()},
+					Name:      "test-service-1",
+					ScopeType: int32(types.OwnerTypeProject),
+					State:     int32(api.InferServiceStateOn),
+					ModelInfo: &api.ModelInfo{ID: modelInfoID, ServedName: servedName},
+				},
+				Creator:      "testuser",
+				Organization: "test-org",
+				Project:      "test-project",
+				Owner:        "testuser",
+			},
+			{
+				InferServicePO: api.InferServicePO{
+					BaseModel: types.BaseModel{ID: types.NewUUID()},
+					Name:      "test-service-2",
+					ScopeType: int32(types.OwnerTypeOrganization),
+					State:     int32(api.InferServiceStateOn),
+					ModelInfo: &api.ModelInfo{ID: modelInfoID, ServedName: servedName},
+				},
+				Creator:      "testuser",
+				Organization: "test-org",
+				Project:      "test-project",
+				Owner:        "testuser",
+			},
+		}
+
+		mockSvcMgr.On("ListInferService2", mock.Anything, mock.AnythingOfType("*api.InferServiceQueryParams")).Return(mockServices, nil)
+
+		resp, err := s.ListInferenceServiceByOpenai(context.Background(), req)
+		assert.NoError(t, err)
+		assert.NotNil(t, resp)
+		assert.Len(t, resp.Data, 1)
+		assert.Equal(t, "test-service-1", resp.Data[0].Name)
+		mockSvcMgr.AssertExpectations(t)
+	})
+
+	t.Run("Permission Denied", func(t *testing.T) {
+		mockSvcMgr.ExpectedCalls = nil // Reset mock expectations
+		mockSvcMgr.Calls = nil
+
+		req := &pb.ListInferenceServiceByOpenaiRequest{
+			Header: &commonpb.Header{
+				User: &commonpb.User{Id: userID, Username: "testuser"},
+				Context: &commonpb.Context{
+					ProjectId:        projectID,
+					OrganizationId:   orgID,
+					InManagementMode: true,
+				},
+			},
+			DetailsMode: true,
+		}
+
+		mockSvcMgr.On("ListInferService2", mock.Anything, mock.AnythingOfType("*api.InferServiceQueryParams")).Return(nil, api.ErrPermissionDenied)
+
+		resp, err := s.ListInferenceServiceByOpenai(context.Background(), req)
+
+		assert.Error(t, err)
+		assert.Nil(t, resp)
+		rpcErr := &errors.RPCError{}
+		ok := stderrors.As(err, &rpcErr)
+		assert.True(t, ok)
+		assert.Equal(t, codes.PermissionDenied, rpcErr.ErrorCode)
+		mockSvcMgr.AssertExpectations(t)
+	})
+}
+
 // TestGetInferenceService 测试获取推理服务详情
 func TestGetInferenceService(t *testing.T) {
 	userID := int64(123)
@@ -1251,6 +1391,84 @@ func TestBuildInferenceServiceQueryParams(t *testing.T) {
 		assert.True(t, params.IncludeAncestorShared)
 		assert.Contains(t, params.OwnerTypes, types.OwnerTypePlatform)
 		assert.Contains(t, params.OwnerTypes, types.OwnerTypeOrganization)
+	})
+}
+
+// buildInferenceServiceByOpenaiQueryParams 测试构建openai查询参数
+func TestBuildInferenceServiceByOpenaiQueryParams(t *testing.T) {
+	userID := int64(123)
+	projectID := types.NewUUID().String()
+	orgID := types.NewUUID().String()
+
+	t.Run("Success - Management Mode", func(t *testing.T) {
+		req := &pb.ListInferenceServiceByOpenaiRequest{
+			Header: &commonpb.Header{
+				User: &commonpb.User{Id: userID, Username: "testuser"},
+				Context: &commonpb.Context{
+					ProjectId:        projectID,
+					OrganizationId:   orgID,
+					InManagementMode: true,
+				},
+			},
+			Name:         "test-service",
+			HealthStatus: []int32{1},
+		}
+
+		params, err := buildInferenceServiceByOpenaiQueryParams(req)
+
+		assert.NoError(t, err)
+		assert.NotNil(t, params)
+		assert.Equal(t, "test-service", params.Name)
+		assert.Equal(t, types.OwnerTypeProject, params.ScopeType)
+		assert.Len(t, params.States, 1)
+		assert.Equal(t, params.States[0], api.InferServiceStateOn)
+		assert.Len(t, params.HealthStatuses, 1)
+		assert.Equal(t, int64(0), params.CreatorID) // Management mode should not set CreatorID
+	})
+
+	t.Run("Success - Non Management Mode", func(t *testing.T) {
+		req := &pb.ListInferenceServiceByOpenaiRequest{
+			Header: &commonpb.Header{
+				User: &commonpb.User{Id: userID, Username: "testuser"},
+				Context: &commonpb.Context{
+					ProjectId:        projectID,
+					OrganizationId:   orgID,
+					InManagementMode: false,
+				},
+			},
+		}
+
+		params, err := buildInferenceServiceByOpenaiQueryParams(req)
+
+		assert.NoError(t, err)
+		assert.NotNil(t, params)
+		assert.Equal(t, userID, params.CreatorID)
+	})
+
+	t.Run("Invalid - Nil Request", func(t *testing.T) {
+		params, err := buildInferenceServiceByOpenaiQueryParams(nil)
+
+		assert.Error(t, err)
+		assert.Nil(t, params)
+		rpcErr := &errors.RPCError{}
+		ok := stderrors.As(err, &rpcErr)
+		assert.True(t, ok)
+		assert.Equal(t, codes.UnknownInternalError, rpcErr.ErrorCode)
+	})
+
+	t.Run("Invalid - Nil Header", func(t *testing.T) {
+		req := &pb.ListInferenceServiceByOpenaiRequest{
+			Header: nil,
+		}
+
+		params, err := buildInferenceServiceByOpenaiQueryParams(req)
+
+		assert.Error(t, err)
+		assert.Nil(t, params)
+		rpcErr := &errors.RPCError{}
+		ok := stderrors.As(err, &rpcErr)
+		assert.True(t, ok)
+		assert.Equal(t, codes.UnknownInternalError, rpcErr.ErrorCode)
 	})
 }
 

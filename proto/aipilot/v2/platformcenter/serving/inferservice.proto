@@ -143,4 +143,6 @@ service OnlineInferenceService {
       get: "/api/v2/inferenceservices/report_by_scope"
     };
   }
+  // 查询在线的推理服务发布列表，兼容openai /v1/models接口数据结构
+  rpc ListInferenceServiceByOpenai(ListInferenceServiceByOpenaiRequest) returns (ListInferenceServiceByOpenaiResponse) {}
 }

@@ -386,6 +386,11 @@ func (r *InferServiceRepo) hasTableAlias(q *gorm.DB) bool {
 
 // applySortingAndPaging 应用排序和分页
 func (r *InferServiceRepo) applySortingAndPaging(q *gorm.DB, params *api.InferServiceQueryParams) *gorm.DB {
+	// 不分表
+	if params.Page == -1 || params.PageSize == -1 {
+		return q
+	}
+
 	// 排序
 	col := r.sanitizeSortField(params.Paging.Sort)
 	if col == "" {

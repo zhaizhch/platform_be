@@ -5,9 +5,11 @@ import (
 	"fmt"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
+	pbcenter "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/modelrepo"
 )
 
 // FakeExternalClient 用于测试的 Fake 外部服务客户端
@@ -70,6 +72,7 @@ type FakeExternalClient struct {
 	GetJobCalls                     []GetJobCall                     // GetJob 的调用记录
 	StopJobCalls                    []StopJobCall                    // StopJob 的调用记录
 	GetModelCalls                   []GetModelCall                   // GetModelAndRevision 的调用记录
+	BatchGetModelUnitCalls          []BatchGetModelUnitCall          // BatchGetModelUnitWithIDs 的调用记录
 	GetAcceleratorResourceMetaCalls []GetAcceleratorResourceMetaCall // GetAcceleratorResourceMeta 的调用记录
 	CheckQueueWithParentIDCalls     []CheckQueueWithParentIDCall     // CheckQueueWithParentID 的调用记录
 	StopJobsCalls                   []StopJobsCall                   // StopJobs 的调用记录
@@ -126,6 +129,12 @@ type GetModelCall struct {
 	Header   *common.Header
 	Model    *types.UUID
 	Revision *types.UUID
+}
+
+// BatchGetModelUnitCall 调用记录结构体定义
+type BatchGetModelUnitCall struct {
+	Header *common.Header
+	Units  []*pbcenter.ModelUnit
 }
 
 // CheckPublishAuthCall 调用记录结构体定义
@@ -219,6 +228,7 @@ func NewFakeExternalClient() *FakeExternalClient {
 		GetJobCalls:                     make([]GetJobCall, 0),
 		StopJobCalls:                    make([]StopJobCall, 0),
 		GetModelCalls:                   make([]GetModelCall, 0),
+		BatchGetModelUnitCalls:          make([]BatchGetModelUnitCall, 0),
 		GetAcceleratorResourceMetaCalls: make([]GetAcceleratorResourceMetaCall, 0),
 		CheckQueueWithParentIDCalls:     make([]CheckQueueWithParentIDCall, 0),
 		StopJobsCalls:                   make([]StopJobsCall, 0),
@@ -583,6 +593,30 @@ func (f *FakeExternalClient) GetModelAndRevision(
 	return f.ModelInfo, nil
 }
 
+// BatchGetModelUnitWithIDs 批量获取模型单元信息（Fake 实现）
+func (f *FakeExternalClient) BatchGetModelUnitWithIDs(
+	ctx context.Context,
+	units []*pbcenter.ModelUnit,
+) (map[string]*pbcenter.ModelUnitInfo, error) {
+	_ = ctx
+	// 记录调用
+	f.BatchGetModelUnitCalls = append(f.BatchGetModelUnitCalls, BatchGetModelUnitCall{
+		Header: util.CreateServiceHeader(),
+		Units:  units,
+	})
+
+	result := make(map[string]*pbcenter.ModelUnitInfo, len(units))
+	for _, unit := range units {
+		result[unit.Id] = &pbcenter.ModelUnitInfo{
+			Type: unit.Type,
+			Id:   unit.Id,
+			Name: fmt.Sprintf("%s-%s", unit.Type, unit.Id),
+		}
+	}
+
+	return result, nil
+}
+
 // GetNamesByUserIDs 获取用户ID列表对应的用户名称列表（Fake 实现）
 func (f *FakeExternalClient) GetNamesByUserIDs(
 	_ context.Context,
@@ -644,6 +678,7 @@ func (f *FakeExternalClient) Reset() {
 	f.SubmitJobCalls = f.SubmitJobCalls[:0]
 	f.StopJobCalls = f.StopJobCalls[:0]
 	f.GetModelCalls = f.GetModelCalls[:0]
+	f.BatchGetModelUnitCalls = f.BatchGetModelUnitCalls[:0]
 	f.GetAcceleratorResourceMetaCalls = f.GetAcceleratorResourceMetaCalls[:0]
 	f.CheckQueueWithParentIDCalls = f.CheckQueueWithParentIDCalls[:0]
 	f.StopJobsCalls = f.StopJobsCalls[:0]
@@ -677,6 +712,8 @@ func (f *FakeExternalClient) GetCallCount(method string) int {
 		return len(f.StopJobCalls)
 	case "GetModelAndRevision":
 		return len(f.GetModelCalls)
+	case "BatchGetModelUnitWithIDs":
+		return len(f.BatchGetModelUnitCalls)
 	case "GetAcceleratorResourceMeta":
 		return len(f.GetAcceleratorResourceMetaCalls)
 	case "CheckQueueWithParentID":
