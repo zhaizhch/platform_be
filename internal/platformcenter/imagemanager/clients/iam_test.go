@@ -383,7 +383,7 @@ func TestIAMClient_GetOrgIDForProject(t *testing.T) {
 		restore := resetIAMStubs()
 		defer restore()
 
-		getParentOrgUnitFn = func(*gorm.DB, *projectapi.OrgUnit) (*projectapi.OrgUnit, error) {
+		getParentOrgUnitFn = func(*gorm.DB, *projectapi.OrgUnit, bool) (*projectapi.OrgUnit, error) {
 			return nil, errors.New("boom")
 		}
 
@@ -396,7 +396,7 @@ func TestIAMClient_GetOrgIDForProject(t *testing.T) {
 		restore := resetIAMStubs()
 		defer restore()
 
-		getParentOrgUnitFn = func(*gorm.DB, *projectapi.OrgUnit) (*projectapi.OrgUnit, error) {
+		getParentOrgUnitFn = func(*gorm.DB, *projectapi.OrgUnit, bool) (*projectapi.OrgUnit, error) {
 			return nil, nil
 		}
 
@@ -409,7 +409,7 @@ func TestIAMClient_GetOrgIDForProject(t *testing.T) {
 		restore := resetIAMStubs()
 		defer restore()
 
-		getParentOrgUnitFn = func(*gorm.DB, *projectapi.OrgUnit) (*projectapi.OrgUnit, error) {
+		getParentOrgUnitFn = func(*gorm.DB, *projectapi.OrgUnit, bool) (*projectapi.OrgUnit, error) {
 			return &projectapi.OrgUnit{Type: types.ProjectLevel, ID: validID}, nil
 		}
 
@@ -422,7 +422,7 @@ func TestIAMClient_GetOrgIDForProject(t *testing.T) {
 		restore := resetIAMStubs()
 		defer restore()
 
-		getParentOrgUnitFn = func(*gorm.DB, *projectapi.OrgUnit) (*projectapi.OrgUnit, error) {
+		getParentOrgUnitFn = func(*gorm.DB, *projectapi.OrgUnit, bool) (*projectapi.OrgUnit, error) {
 			return &projectapi.OrgUnit{Type: types.OrganizationLevel, ID: types.UUID{}}, nil
 		}
 
@@ -436,7 +436,7 @@ func TestIAMClient_GetOrgIDForProject(t *testing.T) {
 		defer restore()
 
 		expected := types.MustParseUUID("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb")
-		getParentOrgUnitFn = func(*gorm.DB, *projectapi.OrgUnit) (*projectapi.OrgUnit, error) {
+		getParentOrgUnitFn = func(*gorm.DB, *projectapi.OrgUnit, bool) (*projectapi.OrgUnit, error) {
 			return &projectapi.OrgUnit{Type: types.OrganizationLevel, ID: expected}, nil
 		}
 
