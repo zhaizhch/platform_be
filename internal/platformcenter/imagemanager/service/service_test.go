@@ -59,7 +59,6 @@ type iamStub struct {
 	isGlobalAdminFn                func(int64) bool
 	resolveAdminScopeFn            func(int64) (projectInternalAPI.AdminScope, error)
 	canCreateImageInProjectFn      func(int64, types.UUID, bool, bool) (bool, error)
-	canViewProjectSharedImagesFn   func(int64, types.UUID, bool, bool) (bool, error)
 	canCreateImageInOrganizationFn func(int64, types.UUID, bool, bool) (bool, error)
 	canManageImageFn               func(int64, types.UUID, string) (bool, error)
 	canShareImageFn                func(int64, types.UUID, string, bool, bool) (bool, error)
@@ -87,13 +86,6 @@ func (s *iamStub) ResolveAdminScope(id int64) (projectInternalAPI.AdminScope, er
 func (s *iamStub) CanCreateImageInProject(userID int64, projectID types.UUID, inManagementMode bool, failOnNonActive bool) (bool, error) {
 	if s.canCreateImageInProjectFn != nil {
 		return s.canCreateImageInProjectFn(userID, projectID, inManagementMode, failOnNonActive)
-	}
-	return true, nil
-}
-
-func (s *iamStub) CanViewProjectSharedImages(userID int64, projectID types.UUID, inManagementMode bool, failOnNonActive bool) (bool, error) {
-	if s.canViewProjectSharedImagesFn != nil {
-		return s.canViewProjectSharedImagesFn(userID, projectID, inManagementMode, failOnNonActive)
 	}
 	return true, nil
 }
@@ -405,7 +397,7 @@ func TestListImagesErrors(t *testing.T) {
 		setup := newTestSetup()
 		projectID := types.NewUUID()
 		orgID := types.NewUUID()
-		setup.iam.canViewProjectSharedImagesFn = func(int64, types.UUID, bool, bool) (bool, error) {
+		setup.iam.canViewSharedImageFn = func(int64, types.UUID, string, bool, bool) (bool, error) {
 			return false, errors.New("iam failure")
 		}
 		req := &proto.ListImagesRequest{Header: buildHeader(4004, orgID, projectID, "trace-permission")}
@@ -1887,7 +1879,12 @@ func TestListImagesUserModeSuccess(t *testing.T) {
 		}, nil
 	}
 
-	setup.iam.canViewProjectSharedImagesFn = func(int64, types.UUID, bool, bool) (bool, error) { return true, nil }
+	setup.iam.canViewSharedImageFn = func(_ int64, _ types.UUID, ownerType string, _ bool, _ bool) (bool, error) {
+		if ownerType == types.ProjectLevel {
+			return true, nil
+		}
+		return true, nil
+	}
 	setup.iam.userNames = map[int64]string{userID: "owner", 808: "creator"}
 	setup.iam.orgUnits = map[string]string{projectID.String(): "project-from-iam", orgID.String(): "org-from-iam"}
 
@@ -1984,8 +1981,11 @@ func TestListImagesConsoleModeProjectPermissionDenied(t *testing.T) {
 	orgID := types.NewUUID()
 	header := buildHeader(userID, orgID, projectID, "trace-list-console")
 
-	setup.iam.canViewProjectSharedImagesFn = func(int64, types.UUID, bool, bool) (bool, error) {
-		return false, nil
+	setup.iam.canViewSharedImageFn = func(_ int64, _ types.UUID, ownerType string, _ bool, _ bool) (bool, error) {
+		if ownerType == types.ProjectLevel {
+			return false, nil
+		}
+		return true, nil
 	}
 
 	setup.internal.listImagesFn = func(filter *repositories.ImageFilter, _, _ int) ([]*models.Image, int, error) {
@@ -3010,7 +3010,12 @@ func TestApplyConsoleModeFilters(t *testing.T) {
 	t.Run("projectScope", func(t *testing.T) {
 		setup := newTestSetup()
 		projectID := types.NewUUID()
-		setup.iam.canViewProjectSharedImagesFn = func(int64, types.UUID, bool, bool) (bool, error) { return true, nil }
+		setup.iam.canViewSharedImageFn = func(_ int64, _ types.UUID, ownerType string, _ bool, _ bool) (bool, error) {
+			if ownerType == types.ProjectLevel {
+				return true, nil
+			}
+			return true, nil
+		}
 		filter := &repositories.ImageFilter{}
 		var allowed []types.OwnerType
 		ownerTypes := func(in []types.OwnerType) { allowed = append([]types.OwnerType(nil), in...) }
@@ -3032,7 +3037,12 @@ func TestApplyConsoleModeFilters(t *testing.T) {
 	t.Run("projectPermissionDenied", func(t *testing.T) {
 		setup := newTestSetup()
 		projectID := types.NewUUID()
-		setup.iam.canViewProjectSharedImagesFn = func(int64, types.UUID, bool, bool) (bool, error) { return false, nil }
+		setup.iam.canViewSharedImageFn = func(_ int64, _ types.UUID, ownerType string, _ bool, _ bool) (bool, error) {
+			if ownerType == types.ProjectLevel {
+				return false, nil
+			}
+			return true, nil
+		}
 		filter := &repositories.ImageFilter{}
 		err := setup.svc.applyConsoleModeFilters(ctx, filter, 202, projectID, types.UUID{}, false, nil, func([]types.OwnerType) {})
 		if err != nil {
@@ -3046,6 +3056,11 @@ func TestApplyConsoleModeFilters(t *testing.T) {
 	t.Run("organizationScope", func(t *testing.T) {
 		setup := newTestSetup()
 		orgID := types.NewUUID()
+		calls := 0
+		setup.iam.canViewSharedImageFn = func(int64, types.UUID, string, bool, bool) (bool, error) {
+			calls++
+			return true, nil
+		}
 		filter := &repositories.ImageFilter{}
 		var allowed []types.OwnerType
 		ownerTypes := func(in []types.OwnerType) { allowed = append([]types.OwnerType(nil), in...) }
@@ -3053,11 +3068,41 @@ func TestApplyConsoleModeFilters(t *testing.T) {
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
+		if calls != 1 {
+			t.Fatalf("expected permission check to be called once, got %d", calls)
+		}
 		if len(filter.OwnerIDs) != 3 { // user, orgUnit map entry, organization itself
 			t.Fatalf("unexpected owner ids: %+v", filter.OwnerIDs)
 		}
 		if len(allowed) != 3 || allowed[0] != types.OwnerTypeUser || allowed[1] != types.OwnerTypeProject || allowed[2] != types.OwnerTypeOrganization {
 			t.Fatalf("unexpected allowed set: %+v", allowed)
+		}
+	})
+
+	t.Run("organizationPermissionDenied", func(t *testing.T) {
+		setup := newTestSetup()
+		orgID := types.NewUUID()
+		setup.iam.canViewSharedImageFn = func(int64, types.UUID, string, bool, bool) (bool, error) { return false, nil }
+		filter := &repositories.ImageFilter{}
+		err := setup.svc.applyConsoleModeFilters(ctx, filter, 707, types.UUID{}, orgID, false, map[string]string{}, func([]types.OwnerType) {})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if !filter.EmptyResultNoSQL {
+			t.Fatal("expected EmptyResultNoSQL when organization permission denied")
+		}
+	})
+
+	t.Run("organizationPermissionError", func(t *testing.T) {
+		setup := newTestSetup()
+		orgID := types.NewUUID()
+		setup.iam.canViewSharedImageFn = func(int64, types.UUID, string, bool, bool) (bool, error) {
+			return false, errors.New("iam failure")
+		}
+		filter := &repositories.ImageFilter{}
+		err := setup.svc.applyConsoleModeFilters(ctx, filter, 808, types.UUID{}, orgID, false, map[string]string{}, func([]types.OwnerType) {})
+		if err == nil || !localerrors.IsError(err, codes.ImageOperationFailed) {
+			t.Fatalf("expected ImageOperationFailed error, got %v", err)
 		}
 	})
 
@@ -3097,8 +3142,11 @@ func TestApplyUserModeFilters(t *testing.T) {
 
 	t.Run("iam error", func(t *testing.T) {
 		setup := newTestSetup()
-		setup.iam.canViewProjectSharedImagesFn = func(int64, types.UUID, bool, bool) (bool, error) {
-			return false, errors.New("iam failure")
+		setup.iam.canViewSharedImageFn = func(_ int64, _ types.UUID, ownerType string, _ bool, _ bool) (bool, error) {
+			if ownerType == types.ProjectLevel {
+				return false, errors.New("iam failure")
+			}
+			return true, nil
 		}
 		filter := &repositories.ImageFilter{}
 		err := setup.svc.applyUserModeFilters(ctx, filter, userID, projectID, orgID, false, nil)
@@ -3109,8 +3157,11 @@ func TestApplyUserModeFilters(t *testing.T) {
 
 	t.Run("permission denied", func(t *testing.T) {
 		setup := newTestSetup()
-		setup.iam.canViewProjectSharedImagesFn = func(int64, types.UUID, bool, bool) (bool, error) {
-			return false, nil
+		setup.iam.canViewSharedImageFn = func(_ int64, _ types.UUID, ownerType string, _ bool, _ bool) (bool, error) {
+			if ownerType == types.ProjectLevel {
+				return false, nil
+			}
+			return true, nil
 		}
 		filter := &repositories.ImageFilter{}
 		if err := setup.svc.applyUserModeFilters(ctx, filter, userID, projectID, orgID, false, nil); err != nil {

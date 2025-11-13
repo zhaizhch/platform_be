@@ -115,12 +115,6 @@ type IAMPermissionChecker interface {
 		inManagementMode bool,
 		failOnNonActive bool,
 	) (bool, error)
-	CanViewProjectSharedImages(
-		userID int64,
-		projectID types.UUID,
-		inManagementMode bool,
-		failOnNonActive bool,
-	) (bool, error)
 	CanCreateImageInOrganization(
 		userID int64,
 		orgID types.UUID,
@@ -3215,7 +3209,7 @@ func (h *Service) applyConsoleModeFilters(
 	switch {
 	case !projectID.IsEmpty():
 		warnMsg := fmt.Sprintf(
-			"skip list images in project %s: user lacks ViewProjectMeta in console mode",
+			"skip list images in project %s: user lacks ViewSharedImage in console mode",
 			projectID.String(),
 		)
 		if err := h.ensureProjectViewPermission(ctx, filter, userID, projectID, inManagementMode, warnMsg); err != nil {
@@ -3228,6 +3222,16 @@ func (h *Service) applyConsoleModeFilters(
 		filter.ProjectIDs = []types.UUID{projectID}
 		filter.OwnerIDs = []string{strconv.FormatInt(userID, 10), projectID.String()}
 	case !organizationID.IsEmpty():
+		warnMsg := fmt.Sprintf(
+			"skip list images in organization %s: user lacks ViewSharedImage in console mode",
+			organizationID.String(),
+		)
+		if err := h.ensureOrganizationViewPermission(ctx, filter, userID, organizationID, inManagementMode, warnMsg); err != nil {
+			return err
+		}
+		if filter.EmptyResultNoSQL {
+			return nil
+		}
 		ownerTypesAllowed([]types.OwnerType{
 			types.OwnerTypeUser,
 			types.OwnerTypeProject,
@@ -3272,7 +3276,7 @@ func (h *Service) applyUserModeFilters(
 	}
 
 	warnMsg := fmt.Sprintf(
-		"skip list images in project %s: user lacks ViewProjectMeta",
+		"skip list images in project %s: user lacks ViewSharedImage",
 		projectID.String(),
 	)
 	if err := h.ensureProjectViewPermission(ctx, filter, userID, projectID, inManagementMode, warnMsg); err != nil {
@@ -3308,11 +3312,64 @@ func (h *Service) ensureProjectViewPermission(
 		return nil
 	}
 
-	hasPermission, err := h.iamClient.CanViewProjectSharedImages(userID, projectID, inManagementMode, false)
+	hasPermission, err := h.iamClient.CanViewSharedImage(
+		userID,
+		projectID,
+		types.ProjectLevel,
+		inManagementMode,
+		false,
+	)
 	if err != nil {
 		trace.GetLogger(ctx).Errorf(
-			"failed to verify ViewProjectMeta permission for project %s: %v",
+			"failed to verify ViewSharedImage permission for project %s: %v",
 			projectID.String(),
+			err,
+		)
+		return localerrors.NewRPCError(codes.ImageOperationFailed, "permission denied")
+	}
+	if !hasPermission {
+		trace.GetLogger(ctx).Warnf("%s", warnMessage)
+		filter.EmptyResultNoSQL = true
+	}
+	return nil
+}
+
+// ensureOrganizationViewPermission 校验用户是否具备组织共享镜像查看权限
+// 根据 IAM 校验结果设置过滤器行为
+//
+// 参数:
+// - ctx: 请求上下文
+// - filter: 镜像过滤器，权限不足时会被标记为空结果
+// - userID: 请求用户 ID
+// - organizationID: 组织唯一标识
+// - inManagementMode: 是否为管理模式
+// - warnMessage: 权限不足时的日志消息
+//
+// 返回值:
+// - error: IAM 调用失败时返回错误
+func (h *Service) ensureOrganizationViewPermission(
+	ctx context.Context,
+	filter *repositories.ImageFilter,
+	userID int64,
+	organizationID types.UUID,
+	inManagementMode bool,
+	warnMessage string,
+) error {
+	if h.iamClient == nil {
+		return nil
+	}
+
+	hasPermission, err := h.iamClient.CanViewSharedImage(
+		userID,
+		organizationID,
+		types.OrganizationLevel,
+		inManagementMode,
+		false,
+	)
+	if err != nil {
+		trace.GetLogger(ctx).Errorf(
+			"failed to verify ViewSharedImage permission for organization %s: %v",
+			organizationID.String(),
 			err,
 		)
 		return localerrors.NewRPCError(codes.ImageOperationFailed, "permission denied")

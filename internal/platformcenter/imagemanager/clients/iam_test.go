@@ -172,15 +172,6 @@ func TestIAMClient_VerifyPermissionCalls(t *testing.T) {
 			expectedPermission: api.PermissionIDMap[api.PermissionViewProjectMeta],
 		},
 		{
-			name: "CanViewProjectSharedImages",
-			call: func(c *IAMClient) (bool, error) {
-				return c.CanViewProjectSharedImages(100, projectID, false, false)
-			},
-			expectedType:       types.ProjectLevel,
-			expectedID:         projectID,
-			expectedPermission: api.PermissionIDMap[api.PermissionViewSharedImage],
-		},
-		{
 			name: "CanCreateImageInOrganization",
 			call: func(c *IAMClient) (bool, error) {
 				return c.CanCreateImageInOrganization(100, orgID, false, true)
@@ -285,13 +276,6 @@ func TestIAMClient_VerifyPermissionCalls(t *testing.T) {
 			require.True(t, ok)
 		})
 	}
-}
-
-func TestIAMClient_CanViewProjectSharedImagesEmptyProject(t *testing.T) {
-	client := &IAMClient{db: &gorm.DB{}}
-	ok, err := client.CanViewProjectSharedImages(100, types.UUID{}, true, true)
-	require.Error(t, err)
-	require.False(t, ok)
 }
 
 func TestIAMClient_VerifyPermissionFalse(t *testing.T) {
