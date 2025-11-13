@@ -135,7 +135,7 @@ func (op *JobOperation) Obsoleted() bool {
 	return op.Status.Phase == OperationPhaseObsolete
 }
 
-// IsCompleteOp 返回op类型是否是3种complete操作之一
+// IsCompleteOp 返回op类型是否是4种complete操作之一
 func (op *JobOperation) IsCompleteOp() bool {
 	return slices.Contains(CompleteOperationTypes, op.Spec.Type)
 }

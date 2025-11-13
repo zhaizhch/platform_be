@@ -50,7 +50,12 @@ func (j *JobManager) DeleteJob(ctx context.Context, job *domain.Job, forced bool
 
 // deleteJobForced 强制删除仅在删除用户等低频场景使用
 func (j *JobManager) deleteJobForced(ctx context.Context, job *domain.Job) error {
-	op := domain.NewOperation(&domain.OperationSpec{Type: domain.OperationTypeStopAndDelete}, job)
+	op := domain.NewOperation(&domain.OperationSpec{
+		Type: domain.OperationTypeStopAndDelete,
+		JobSpec: domain.JobSpec{
+			JobQuotaRequestDetail: job.Spec.JobQuotaRequestDetail.GenerateReleaseRequest(),
+		},
+	}, job)
 	if err := j.insertOperationFully(ctx, job, op, domain.JobStateStopping); err != nil {
 		return err
 	}
@@ -99,7 +104,12 @@ func (j *JobManager) deleteJob(ctx context.Context, job *domain.Job) error {
 
 // StopJob implements JobManagerInterface.
 func (j *JobManager) StopJob(ctx context.Context, job *domain.Job) error {
-	op := domain.NewOperation(&domain.OperationSpec{Type: domain.OperationTypeStop}, job)
+	op := domain.NewOperation(&domain.OperationSpec{
+		Type: domain.OperationTypeStop,
+		JobSpec: domain.JobSpec{
+			JobQuotaRequestDetail: job.Spec.JobQuotaRequestDetail.GenerateReleaseRequest(),
+		},
+	}, job)
 
 	if err := j.insertOperationFully(ctx, job, op, domain.JobStateStopping); err != nil {
 		return err

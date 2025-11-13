@@ -31,14 +31,33 @@ func (s *stopOpHandler) Handle(op *domain.JobOperation) {
 	}
 
 	// resource controller发现资源清空后设置ResourceDeleted = true，进入此过程
-	if op.Status.ResourceDeleted {
-		if !op.Status.Scheduled {
-			s.postResourceDeleted(op)
+	if !op.Status.Scheduled {
+		if op.Status.ResourceDeleted && !op.Status.PassSched {
+			s.schedule(op)
+			return
+		}
+		if op.Status.PassSched {
+			s.postScheduled(op)
 		}
 	}
 
 	if op.Status.Scheduled && s.andDelete {
 		s.deleteJob(op)
+	}
+}
+
+func (s *stopOpHandler) schedule(op *domain.JobOperation) {
+	job := op.Metadata.Job
+	job.Lock.Lock()
+	defer job.Lock.Unlock()
+
+	if op.Obsoleted() {
+		zap.S().Infof("stopOpHandler.schedule %s obsolete", op)
+		return
+	}
+
+	if scheduler.ScheduleJobOperation(op) {
+		zap.S().Infof("stopOpHandler.schedule %s ok", op)
 	}
 }
 
@@ -99,9 +118,9 @@ func (s *stopOpHandler) doDeleteJob(op *domain.JobOperation) error {
 	return err
 }
 
-func (s *stopOpHandler) postResourceDeleted(op *domain.JobOperation) {
+func (s *stopOpHandler) postScheduled(op *domain.JobOperation) {
 	if err := s.HandleWithRetry(op, func() error {
-		return s.doPostResourceDeleted(op)
+		return s.doPostScheduled(op)
 	}); err != nil {
 		if s.IsErrObsolete(err) {
 			zap.S().Infof("stopOpHandler.postScheduled %s obsolete", op)
@@ -117,17 +136,13 @@ func (s *stopOpHandler) postResourceDeleted(op *domain.JobOperation) {
 	zap.S().Infof("stopOpHandler.postScheduled %s ok", op)
 }
 
-func (s *stopOpHandler) doPostResourceDeleted(op *domain.JobOperation) error {
+func (s *stopOpHandler) doPostScheduled(op *domain.JobOperation) error {
 	job := op.Metadata.Job
 	job.Lock.Lock()
 	defer job.Lock.Unlock()
 
 	if op.Obsoleted() {
 		return ErrOperationObsolete
-	}
-
-	if err := scheduler.ReleaseJobQuota(op); err != nil {
-		return err
 	}
 
 	now := time.Now()

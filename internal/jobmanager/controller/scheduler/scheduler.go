@@ -8,7 +8,6 @@ import (
 	"sync"
 	"time"
 
-	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/controller/framework"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/api"
@@ -171,43 +170,6 @@ func (sch *scheduler) handleQuotaResp(op *operation, result qmpb.Result) {
 	}
 }
 
-func genReleaseQuotaReq(jobSpecReq *domain.JobQuotaRequest) *pbcommon.JobQuotaRequestDetail {
-	items := make([]commonapi.ComputingQuotaItem, 0)
-	for _, itemAPI := range jobSpecReq.QuotaItems {
-		items = append(items, commonapi.ComputingQuotaItem{
-			Replica:  itemAPI.Replica,
-			Priority: itemAPI.Priority,
-			ComputingResourceSpec: commonapi.ComputingResourceSpec{
-				MachineModel:     itemAPI.ComputingResourceSpec.MachineModel,
-				AcceleratorCount: 0,
-				CpuCores:         0,
-				HostMemMiB:       0,
-			},
-		})
-	}
-	var storageQuotaUsages *domain.StorageQuotaUsage
-	if jobSpecReq.StorageQuotaUsages != nil {
-		storageQuotaUsages = &domain.StorageQuotaUsage{
-			UserID:     jobSpecReq.StorageQuotaUsages.UserID,
-			ProjectID:  jobSpecReq.StorageQuotaUsages.ProjectID,
-			AssetType:  jobSpecReq.StorageQuotaUsages.AssetType,
-			AssetID:    jobSpecReq.StorageQuotaUsages.AssetID,
-			UsageBytes: 0,
-			Enforce:    jobSpecReq.StorageQuotaUsages.Enforce,
-		}
-	}
-
-	releaseReq := &domain.JobQuotaRequest{
-		JobID:              jobSpecReq.JobID,
-		QueueID:            jobSpecReq.QueueID,
-		Priority:           jobSpecReq.Priority,
-		QuotaItems:         items,
-		StorageQuotaUsages: storageQuotaUsages,
-	}
-
-	return convert.JobQuotaRequest(releaseReq)
-}
-
 func (sch *scheduler) pickQueueTops() []*operation {
 	sch.lock.Lock()
 	defer sch.lock.Unlock()
@@ -234,8 +196,9 @@ func (sch *scheduler) queryQueue(op *domain.JobOperation) *api.QueueInfo {
 	return qInfo
 }
 
-// ScheduleJobOperation 将start/scale等需要获取更多配额(可能等待)的操作入列
-func ScheduleJobOperation(op *domain.JobOperation) {
+// ScheduleJobOperation 将更新任务配额的操作(start/stop等)入列
+// start/scale等可能须等待的操作放入列尾，stop/fail等不须等待的操作放入队头
+func ScheduleJobOperation(op *domain.JobOperation) (ok bool) {
 	globalScheduler.lock.Lock()
 	defer globalScheduler.lock.Unlock()
 
@@ -256,30 +219,52 @@ func ScheduleJobOperation(op *domain.JobOperation) {
 
 	if l == nil {
 		zap.S().Errorf("ScheduleJobOperation priority %v not supported", priority)
-		return
+		return false
 	}
 
-	operation := &operation{
+	schedOp := &operation{
 		job:   op.Metadata.Job,
 		op:    op,
 		queue: q,
 	}
 
-	// 将op推入list队尾
-	l.PushBack(operation)
-	// 查出op所在的element
-	ele := l.Back()
+	for cur := l.Front(); cur != nil; cur = cur.Next() {
+		curOp := cur.Value.(*operation)
+
+		zap.S().Debugf("cur operation %s, phase %s", curOp.op, curOp.op.Status.Phase)
+		if curOp.op.ID == op.ID {
+			// 此时情况出现于：
+			// 处理一个STOP/STOP_AND_DELETE类型的op时，若这个op删除了多个k8s资源，而这多个ResourceEventDeleted事件同时被触发
+			// 此时每个事件都会成功地调用本方法，导致同一个op被重复加入到scheduler中
+			// 因此这里需要去重
+			return false
+		}
+	}
+
+	var ele *list.Element
+
+	if op.IsCompleteOp() {
+		// 将op推入list队头
+		l.PushFront(schedOp)
+		ele = l.Front()
+	} else {
+		// 将op推入list队尾
+		l.PushBack(schedOp)
+		ele = l.Back()
+	}
 	// 设置让op出队的函数
-	operation.done = func() {
+	schedOp.done = func() {
 		l.Remove(ele)
 	}
+
+	return true
 }
 
 // ReleaseJobQuota 同步等待配额释放
 func ReleaseJobQuota(op *domain.JobOperation) error {
-	req := genReleaseQuotaReq(&op.Metadata.Job.Spec.JobQuotaRequestDetail)
+	releaseReq := op.Metadata.Job.Spec.JobQuotaRequestDetail.GenerateReleaseRequest()
 	resp, err := globalScheduler.qmClient.PutJobQuota(context.Background(), &qmpb.JobQuotaRequest{
-		JobQuotaDetailList: []*pbcommon.JobQuotaRequestDetail{req},
+		JobQuotaDetailList: []*pbcommon.JobQuotaRequestDetail{convert.JobQuotaRequest(&releaseReq)},
 	})
 	if err != nil {
 		zap.S().Errorf("scheduler.ReleaseJobQuota failed: %v", err)
