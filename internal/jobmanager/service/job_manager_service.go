@@ -127,6 +127,11 @@ func (j *JobManagerService) StopJob(ctx context.Context, req *internalpb.StopJob
 
 // CreateJob implements jobmanager.JobManagerServiceServer.
 func (j *JobManagerService) CreateJob(ctx context.Context, req *pb.CreateJobRequest) (*pb.CreateJobResponse, error) {
+	if req.Metadata.Id == "" {
+		req.Metadata.Id = types.NewUUID().String()
+	}
+	req.Spec.JobQuotaRequestDetail.JobId = req.Metadata.Id
+	req.Spec.JobQuotaRequestDetail.QueueId = req.Metadata.QueueId
 	job := convert.JobAPI(req)
 	err := j.manager.CreateJob(ctx, job)
 	if err != nil {
@@ -148,6 +153,8 @@ func (j *JobManagerService) ScaleJob(ctx context.Context, req *pb.ScaleJobReques
 		zap.S().Errorf("ScaleJob %s failed: job not found", job)
 		return nil, errors.NewRPCErrorf(codes.JobNotFound, "ScaleJob %s failed: job not found", job)
 	}
+	req.Spec.JobQuotaRequestDetail.JobId = job.ID.String()
+	req.Spec.JobQuotaRequestDetail.QueueId = job.Metadata.Ownership.QueueID.String()
 	newSpec := convert.JobSpecAPI(req.Spec)
 
 	err := j.manager.ScaleJob(ctx, job, &newSpec)
