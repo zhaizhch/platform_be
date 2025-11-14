@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/runtime"
@@ -80,8 +81,8 @@ func buildCommonParams(ctx *ServingContext) (map[string]any, error) {
 
 // workloadName 生成workload的名称
 func workloadName(ctx *ServingContext) string {
-	// 获取服务ID作为基础名称
-	return fmt.Sprintf("serving-%s-%d", ctx.Task.ID.String(), ctx.Task.Epoch%10000)
+	// 使用UUID的时候, PD分离的场景还是会出现过长的情况, 取UUID的后8位，再加上4位的当前时间
+	return fmt.Sprintf("s%s-%d", ctx.Task.ID.String()[len(ctx.Task.ID.String())-8:], time.Now().Unix()%10000)
 }
 
 // servedModelName 生成serving model的名称

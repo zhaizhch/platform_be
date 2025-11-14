@@ -4,7 +4,9 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"testing"
+	"time"
 
 	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/runtime"
@@ -137,8 +139,12 @@ func TestBuildCommonParams(t *testing.T) {
 				assert.Equal(t, runtimeImage, params["runtime_image"])
 				assert.Equal(t, "1", params["task_epoch"])
 				assert.Equal(t, queueID.String(), params["queue_id"])
-				assert.Contains(t, params["workload_name"].(string), "serving-")
-				assert.Contains(t, params["workload_name"].(string), taskID.String())
+				workloadName := params["workload_name"].(string)
+				assert.NotEqual(t, workloadName, "")
+				// 格式: s{后8位UUID}-{Unix时间戳秒数%10000}
+				matched, _ := regexp.MatchString(`^s[a-f0-9]{8}-\d{1,4}$`, workloadName)
+				assert.True(t, matched, "workload_name format should be s{8-char-uuid}-{timestamp%10000}")
+				assert.Contains(t, workloadName, taskID.String()[len(taskID.String())-8:])
 			},
 		},
 	}
@@ -163,57 +169,65 @@ func TestBuildCommonParams(t *testing.T) {
 // TestWorkloadName 测试 workloadName 函数
 func TestWorkloadName(t *testing.T) {
 	taskID := types.NewUUID()
+	taskIDStr := taskID.String()
+	expectedSuffix := taskIDStr[len(taskIDStr)-8:]
 
 	tests := []struct {
-		name     string
-		epoch    int32
-		expected int32
+		name string
+		ctx  *ServingContext
 	}{
 		{
-			name:     "epoch less than 10000",
-			epoch:    1,
-			expected: 1,
-		},
-		{
-			name:     "epoch equals 9999",
-			epoch:    9999,
-			expected: 9999,
-		},
-		{
-			name:     "epoch equals 10000",
-			epoch:    10000,
-			expected: 0,
-		},
-		{
-			name:     "epoch equals 10001",
-			epoch:    10001,
-			expected: 1,
-		},
-		{
-			name:     "epoch greater than 10000",
-			epoch:    20001,
-			expected: 1,
+			name: "basic workload name",
+			ctx: &ServingContext{
+				Task: &api.ServingTaskPO{
+					ServingTaskInfo: api.ServingTaskInfo{
+						BaseModel: types.BaseModel{ID: taskID},
+					},
+				},
+			},
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			ctx := &ServingContext{
-				Task: &api.ServingTaskPO{
-					ServingTaskInfo: api.ServingTaskInfo{
-						BaseModel: types.BaseModel{ID: taskID},
-					},
-					Epoch: tt.epoch,
-				},
+			beforeTime := time.Now().Unix()
+			name := workloadName(tt.ctx)
+			afterTime := time.Now().Unix()
+
+			// 验证格式: s{后8位UUID}-{Unix时间戳秒数%10000}
+			matched, _ := regexp.MatchString(`^s[a-f0-9]{8}-\d{1,4}$`, name)
+			assert.True(t, matched, "workload_name format should be s{8-char-uuid}-{timestamp%10000}, got: %s", name)
+
+			// 验证前缀
+			assert.NotEqual(t, name, "")
+			assert.Equal(t, "s", name[:1])
+
+			// 验证包含UUID的后8位
+			assert.Contains(t, name, expectedSuffix)
+
+			// 验证时间戳部分在合理范围内 (0-9999)
+			// 格式: s{后8位UUID}-{Unix时间戳秒数%10000}
+			parts := regexp.MustCompile(`^s[a-f0-9]{8}-(\d{1,4})$`).FindStringSubmatch(name)
+			assert.Len(t, parts, 2, "should match format s{8-char-uuid}-{timestamp}")
+			var timestampPart int64
+			_, err := fmt.Sscanf(parts[1], "%d", &timestampPart)
+			assert.NoError(t, err)
+			assert.GreaterOrEqual(t, timestampPart, int64(0))
+			assert.Less(t, timestampPart, int64(10000))
+
+			// 验证时间戳是当前时间（秒级精度）的模10000
+			// 由于是秒级精度，时间戳部分应该在 beforeTime%10000 和 afterTime%10000 之间
+			beforeMod := beforeTime % 10000
+			afterMod := afterTime % 10000
+			// 大多数情况下，beforeTime 和 afterTime 是相同的（同一秒内）
+			// 如果不同，时间戳应该在两者之间
+			if beforeMod <= afterMod {
+				assert.GreaterOrEqual(t, timestampPart, beforeMod)
+				assert.LessOrEqual(t, timestampPart, afterMod)
+			} else {
+				// 跨边界情况（虽然不太可能在同一秒内发生）
+				assert.True(t, timestampPart >= beforeMod || timestampPart <= afterMod)
 			}
-
-			name := workloadName(ctx)
-
-			assert.Contains(t, name, "serving-")
-			assert.Contains(t, name, taskID.String())
-			// 格式: serving-{uuid}-{epoch%10000}
-			expected := fmt.Sprintf("serving-%s-%d", taskID.String(), tt.expected)
-			assert.Equal(t, expected, name)
 		})
 	}
 }
