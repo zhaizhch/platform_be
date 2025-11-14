@@ -10,9 +10,12 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/domain"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/jmutil"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/repo"
+	modelinterlnapi "gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/internalapi"
+	modelsvc "gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/service"
 	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	internalpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/jobmanager"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
+	modelrepo "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/modelrepo"
 
 	gerrors "github.com/pkg/errors"
 	"go.uber.org/zap"
@@ -309,10 +312,24 @@ func (s *JobManagerService) ListHotModels(
 		return nil, errors.NewRPCErrorf(codes.ListHotModelsFailed, "ListHotModels failed: %v", err)
 	}
 
+	m := make(map[string]*modelrepo.Model)
+	modelIDs := make([]types.UUID, len(modelCounts))
+	for i := range modelCounts {
+		modelIDs[i] = types.MustParseUUID(modelCounts[i].ModelID)
+	}
+	modelResp, err := modelinterlnapi.ListModels(ctx, s.db, modelIDs)
+	if err != nil {
+		zap.S().Errorf("ListHotModels.ListModels failed: %v", err)
+		return nil, errors.NewRPCErrorf(codes.ListHotModelsFailed, "ListHotModels.ListModels failed: %v", err)
+	}
+	for _, model := range modelResp.Models {
+		m[model.ID] = modelsvc.ConvertAPIModelToPB(model)
+	}
+
 	modelCountsAPI := make([]*pb.ModelAndCount, len(modelCounts))
 	for i := range modelCounts {
 		modelCountsAPI[i] = &pb.ModelAndCount{
-			ModelId:  modelCounts[i].ModelID,
+			Model:    m[modelCounts[i].ModelID],
 			RefCount: modelCounts[i].RefCount,
 		}
 	}

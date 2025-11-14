@@ -311,10 +311,10 @@ func convertPBLanguagesToAPI(pbLanguages []pb.Language) []api.Language {
 	return apiLanguages
 }
 
-// convertAPIModelToPB 转换API模型到protobuf模型
+// ConvertAPIModelToPB 转换API模型到protobuf模型
 // 将内部 API 模型实体转换为 gRPC protobuf 模型实体
 // 处理复杂的嵌套结构和可选字段
-func convertAPIModelToPB(apiModel *api.Model) *pb.Model {
+func ConvertAPIModelToPB(apiModel *api.Model) *pb.Model {
 	if apiModel == nil {
 		return nil
 	}
@@ -383,9 +383,9 @@ func convertPBPagingRequestToPB(pbPaging *common.PagingRequest) *common.PagingRe
 	return pbPaging
 }
 
-// convertModelTypesToAPI 转换模型类型列表
+// ConvertModelTypesToAPI 转换模型类型列表
 // 将 gRPC protobuf 定义的模型类型列表转换为内部 API 类型列表
-func convertModelTypesToAPI(pbTypes []pb.ModelType) []api.ModelType {
+func ConvertModelTypesToAPI(pbTypes []pb.ModelType) []api.ModelType {
 	apiTypes := make([]api.ModelType, len(pbTypes))
 	for i, pbType := range pbTypes {
 		apiTypes[i] = convertPBModelTypeToAPI(pbType)

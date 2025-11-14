@@ -27,12 +27,12 @@ class TestJobGrpcManager:
             owner_id = 1,
             resource_refs = [
                 job_pb2.VersionedResource(
-                    resource_id=str(uuid.uuid4()),
+                    resource_id=str("5d6367c2-17a8-4d2a-b9ce-dd070229e442"),
                     version_id=str(uuid.uuid4()),
                     resource_type="MODEL"
                 ),
                 job_pb2.VersionedResource(
-                    resource_id=str(uuid.uuid4()),
+                    resource_id=str("26dc0915-25fe-4100-a8d9-73ad1edc36d9"),
                     version_id=str(uuid.uuid4()),
                     resource_type="MODEL"
                 ),
@@ -391,6 +391,8 @@ class TestJobGrpcManager:
         print(res_body)
         assert status == 200
         assert len(res_body.model_and_counts) == 2
+        assert res_body.model_and_counts[0].model.name == "Qwen2.5-7B-Instruct"
+        assert res_body.model_and_counts[1].model.name == "BGE-M3"
 
     @pytest.mark.smoke
     def test_count_jobs(self, ctx, module_data, platform_auth_headers):

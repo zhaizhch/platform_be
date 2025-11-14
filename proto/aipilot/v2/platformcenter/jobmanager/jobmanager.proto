@@ -15,6 +15,7 @@ import "aipilot/v2/common/response.proto";
 import "aipilot/v2/common/pm_delete.proto";
 import "aipilot/v2/platformcenter/jobmanager/job.proto";
 import "aipilot/v2/platformcenter/jobmanager/pod.proto";
+import "aipilot/v2/platformcenter/modelrepo/types.proto";
 
 service JobManagerService {
   /* job related APIs */
@@ -264,9 +265,7 @@ message ListHotModelsResponse {
 
 // 模型和计数
 message ModelAndCount {
-  // todo: 改成模型实体，等model模块的proto完成后改，让前端不用调用两次后端接口
-  // 模型id
-  string model_id = 1;
+  aipilot.v2.platformcenter.modelrepo.Model model = 1;
   // 引用次数——有多少个任务(包括已经软删除的)引用了该模型
   int32 ref_count = 2;
 }

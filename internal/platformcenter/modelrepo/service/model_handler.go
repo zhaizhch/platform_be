@@ -83,7 +83,7 @@ func (s *ModelRepoService) ListModels(ctx context.Context, req *pb.ListModelsReq
 
 		// 过滤条件 - 统一使用多值查询
 		Names:          req.Names,
-		Types:          convertModelTypesToAPI(req.Types),
+		Types:          ConvertModelTypesToAPI(req.Types),
 		States:         req.States,
 		Builtin:        req.Builtin,
 		Recommended:    req.Recommended,
@@ -121,7 +121,7 @@ func (s *ModelRepoService) ListModels(ctx context.Context, req *pb.ListModelsReq
 	// 将业务层响应转换为 gRPC protobuf 响应格式
 	pbModels := make([]*pb.Model, len(resp.Models))
 	for i, model := range resp.Models {
-		pbModels[i] = convertAPIModelToPB(model)
+		pbModels[i] = ConvertAPIModelToPB(model)
 	}
 
 	return &pb.ListModelsResponse{
@@ -389,7 +389,7 @@ func (s *ModelRepoService) GetModel(ctx context.Context, req *pb.GetModelRequest
 	// 第五步：响应转换
 	// 将业务层响应转换为 gRPC protobuf 响应格式
 	return &pb.GetModelResponse{
-		Model: convertAPIModelToPB(resp.Model),
+		Model: ConvertAPIModelToPB(resp.Model),
 	}, nil
 }
 
@@ -629,7 +629,7 @@ func (s *ModelRepoService) ListModelsInStatistics(
 
 		// 过滤条件 - 统一使用多值查询
 		Names:          req.Names,
-		Types:          convertModelTypesToAPI(req.Types),
+		Types:          ConvertModelTypesToAPI(req.Types),
 		States:         req.States,
 		Builtin:        req.Builtin,
 		Recommended:    req.Recommended,
@@ -669,7 +669,7 @@ func (s *ModelRepoService) ListModelsInStatistics(
 	// 响应转换：将业务层响应转换为 gRPC protobuf 响应格式
 	pbModels := make([]*pb.Model, len(apiResp.Models))
 	for i, model := range apiResp.Models {
-		pbModels[i] = convertAPIModelToPB(model)
+		pbModels[i] = ConvertAPIModelToPB(model)
 	}
 
 	return &pb.ListModelsInStatisticsResponse{
