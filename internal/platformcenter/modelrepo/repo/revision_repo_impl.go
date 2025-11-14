@@ -98,7 +98,9 @@ func (r *modelRevisionRepoImpl) GetModelRevisionByID(
 	}
 
 	var revision domain.ModelRevisionEntity
-	if err := db.WithContext(ctx).Where("id = ?", id).First(&revision).Error; err != nil {
+	// 将 UUID 转换为字符串，确保 GORM 能正确处理
+	uuidStr := id.String()
+	if err := db.WithContext(ctx).Where("id = ?", uuidStr).First(&revision).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, domain.ErrEntityNotFound
 		}
