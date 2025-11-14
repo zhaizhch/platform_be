@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
 
 	_ "github.com/ncruces/go-sqlite3/embed"
@@ -113,7 +114,7 @@ func TestListModels_Success(t *testing.T) {
 	// 验证返回的模型ID
 	returnedIDs := make(map[string]bool)
 	for _, model := range response.Models {
-		returnedIDs[model.ID.String()] = true
+		returnedIDs[model.ID] = true
 	}
 	assert.True(t, returnedIDs[modelID1.String()], "Model 1 should be returned")
 	assert.True(t, returnedIDs[modelID2.String()], "Model 2 should be returned")
@@ -248,7 +249,7 @@ func TestListModels_FilterSoftDeleted(t *testing.T) {
 	assert.NotNil(t, response)
 	assert.NotNil(t, response.Models)
 	assert.Equal(t, 1, len(response.Models))
-	assert.Equal(t, modelID1.String(), response.Models[0].ID.String())
+	assert.Equal(t, modelID1.String(), response.Models[0].ID)
 }
 
 // TestListModels_PartialMatch 测试部分匹配
@@ -331,7 +332,7 @@ func TestListModels_PartialMatch(t *testing.T) {
 	// 验证返回的模型ID
 	returnedIDs := make(map[string]bool)
 	for _, model := range response.Models {
-		returnedIDs[model.ID.String()] = true
+		returnedIDs[model.ID] = true
 	}
 	assert.True(t, returnedIDs[modelID1.String()], "Model 1 should be returned")
 	assert.True(t, returnedIDs[modelID2.String()], "Model 2 should be returned")
@@ -344,32 +345,28 @@ func TestListModelsResponse_Structure(t *testing.T) {
 	modelID1 := types.NewUUID()
 	modelID2 := types.NewUUID()
 
-	models := []*domain.ModelEntity{
+	models := []*api.Model{
 		{
-			BaseModel: types.BaseModel{
-				ID:        modelID1,
-				CreatedAt: time.Now(),
-				UpdatedAt: time.Now(),
-			},
-			Name:     "test-model-1",
-			Type:     string(types.ModelTypeLLM),
-			Usage:    "GENERAL",
-			Language: string(types.LanguageEN),
-			State:    string(types.ModelStateAvailable),
-			Readme:   "Test model 1",
+			ID:        modelID1.String(),
+			CreatedAt: time.Now(),
+			UpdatedAt: time.Now(),
+			Name:      "test-model-1",
+			Type:      types.ModelTypeLLM,
+			Usage:     "GENERAL",
+			Language:  types.LanguageEN,
+			State:     types.ModelStateAvailable,
+			Readme:    "Test model 1",
 		},
 		{
-			BaseModel: types.BaseModel{
-				ID:        modelID2,
-				CreatedAt: time.Now(),
-				UpdatedAt: time.Now(),
-			},
-			Name:     "test-model-2",
-			Type:     string(types.ModelTypeEmbedding),
-			Usage:    "TEXT_EMBEDDING",
-			Language: string(types.LanguageCN),
-			State:    string(types.ModelStateAvailable),
-			Readme:   "Test model 2",
+			ID:        modelID2.String(),
+			CreatedAt: time.Now(),
+			UpdatedAt: time.Now(),
+			Name:      "test-model-2",
+			Type:      types.ModelTypeEmbedding,
+			Usage:     "TEXT_EMBEDDING",
+			Language:  types.LanguageCN,
+			State:     types.ModelStateAvailable,
+			Readme:    "Test model 2",
 		},
 	}
 
@@ -382,8 +379,8 @@ func TestListModelsResponse_Structure(t *testing.T) {
 	assert.Equal(t, 2, len(response.Models))
 	assert.Equal(t, "test-model-1", response.Models[0].Name)
 	assert.Equal(t, "test-model-2", response.Models[1].Name)
-	assert.Equal(t, modelID1.String(), response.Models[0].ID.String())
-	assert.Equal(t, modelID2.String(), response.Models[1].ID.String())
+	assert.Equal(t, modelID1.String(), response.Models[0].ID)
+	assert.Equal(t, modelID2.String(), response.Models[1].ID)
 }
 
 // TestListModels_SingleModel 测试查询单个模型
@@ -438,6 +435,6 @@ func TestListModels_SingleModel(t *testing.T) {
 	assert.NotNil(t, response)
 	assert.NotNil(t, response.Models)
 	assert.Equal(t, 1, len(response.Models))
-	assert.Equal(t, modelID1.String(), response.Models[0].ID.String())
+	assert.Equal(t, modelID1.String(), response.Models[0].ID)
 	assert.Equal(t, "single-model", response.Models[0].Name)
 }
