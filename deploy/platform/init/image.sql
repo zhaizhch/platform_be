@@ -174,14 +174,14 @@ BEGIN
     (
         'd99ab207-0723-4c4c-98d2-ea3fbe86155e',
         'system.framework.PyTorch',
-        '2.7.1'
+        '2.8.0'
     ) ON CONFLICT (image_id, key) DO NOTHING;
 
     INSERT INTO image_labels (image_id, key, value) VALUES
     (
         'd99ab207-0723-4c4c-98d2-ea3fbe86155e',
-        'system.framework.VLLM',
-        '0.10.0'
+        'system.framework.vLLM',
+        '0.11.0'
     ) ON CONFLICT (image_id, key) DO NOTHING;
 
     INSERT INTO image_labels (image_id, key, value) VALUES
@@ -189,6 +189,13 @@ BEGIN
         'd99ab207-0723-4c4c-98d2-ea3fbe86155e',
         'system.framework.NIXL',
         '0.7.0'
+    ) ON CONFLICT (image_id, key) DO NOTHING;
+
+    INSERT INTO image_labels (image_id, key, value) VALUES
+    (
+        'd99ab207-0723-4c4c-98d2-ea3fbe86155e',
+        'system.framework.Ray',
+        '2.51.1'
     ) ON CONFLICT (image_id, key) DO NOTHING;
 
     INSERT INTO image_labels (image_id, key, value) VALUES
@@ -202,7 +209,7 @@ BEGIN
     (
         'd99ab207-0723-4c4c-98d2-ea3fbe86155e',
         'system.language.LMCACHE',
-        '0.3.2'
+        '0.3.7'
     ) ON CONFLICT (image_id, key) DO NOTHING;
 
     INSERT INTO image_labels (image_id, key, value) VALUES
@@ -351,7 +358,7 @@ BEGIN
     INSERT INTO image_labels (image_id, key, value) VALUES
     (
         'e94a6a91-8575-4098-8dd7-ef8e5acb0fb4',
-        'system.framework.VLLM',
+        'system.framework.vLLM',
         '0.7.3'
     ) ON CONFLICT (image_id, key) DO NOTHING;
 
