@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/runtime"
@@ -80,8 +81,8 @@ func buildCommonParams(ctx *ServingContext) (map[string]any, error) {
 
 // workloadName 生成workload的名称
 func workloadName(ctx *ServingContext) string {
-	// 获取服务ID作为基础名称
-	return fmt.Sprintf("serving-%s-%d", ctx.Task.ID.String(), ctx.Task.Epoch%10000)
+	// 使用UUID的时候, PD分离的场景还是会出现过长的情况, 取UUID的后8位，再加上4位的当前时间
+	return fmt.Sprintf("s%s-%d", ctx.Task.ID.String()[len(ctx.Task.ID.String())-8:], time.Now().Unix()%10000)
 }
 
 // servedModelName 生成serving model的名称
@@ -132,7 +133,9 @@ func addAcceleratorResources(
 			setResource(gpuCoreResource, fmt.Sprintf("%d", rtRes.AcceleratorCount*100))
 
 			gpuVMemResource := k8score.ResourceName(resourceMeta.DeviceMemResourceName)
-			setResource(gpuVMemResource, fmt.Sprintf("%d", rtRes.AcceleratorCount*resourceMeta.DeviceMemUnitMiB))
+			setResource(gpuVMemResource,
+				fmt.Sprintf("%d", rtRes.AcceleratorCount*resourceMeta.DeviceMemUnitMiB),
+			)
 		}
 	}
 }
@@ -174,6 +177,40 @@ func addModelStorage(ctx *ServingContext, c *k8score.Container) error {
 	return nil
 }
 
+// addSharedMemoryVolume 添加共享内存到容器
+func addSharedMemoryVolume(sharedMemorySize int64, pdSpec *k8score.PodSpec) error {
+	if pdSpec == nil || len(pdSpec.Containers) == 0 || len(pdSpec.Volumes) == 0 {
+		return fmt.Errorf("pod spec is nil or invalid volumes/containers")
+	}
+
+	emptyDir := &k8score.EmptyDirVolumeSource{
+		Medium: k8score.StorageMediumMemory,
+	}
+	if sharedMemorySize > 0 {
+		emptyDir.SizeLimit = resource.NewQuantity(
+			sharedMemorySize,
+			resource.BinarySI,
+		)
+	}
+
+	volume := k8score.Volume{
+		Name: types.SharedMemoryVolumeName,
+		VolumeSource: k8score.VolumeSource{
+			EmptyDir: emptyDir,
+		},
+	}
+
+	volumeMount := k8score.VolumeMount{
+		Name:      types.SharedMemoryVolumeName,
+		MountPath: types.SharedMemoryMountPath,
+	}
+	// 添加共享内存到容器
+	pdSpec.Volumes = append(pdSpec.Volumes, volume)
+	pdSpec.Containers[0].VolumeMounts = append(pdSpec.Containers[0].VolumeMounts, volumeMount)
+
+	return nil
+}
+
 // addRuntimeEnv 添加运行时环境变量
 func addRuntimeEnv(ctx *ServingContext, c *k8score.Container, role string) error {
 	if c == nil || ctx == nil {
@@ -182,6 +219,16 @@ func addRuntimeEnv(ctx *ServingContext, c *k8score.Container, role string) error
 
 	if c.Env == nil {
 		c.Env = []k8score.EnvVar{}
+	}
+
+	// 先添加用户环境变量
+	if userEnvs := ctx.GetUserEnvs(); userEnvs != nil {
+		for key, value := range userEnvs {
+			c.Env = append(c.Env, k8score.EnvVar{
+				Name:  key,
+				Value: value,
+			})
+		}
 	}
 
 	c.Env = append(c.Env,

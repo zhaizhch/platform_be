@@ -35,4 +35,13 @@ const (
 
 	// JobOutputPath 训练任务结果输出路径
 	JobOutputPath = "/model_result/"
+
+	// SharedMemoryVolumeName 共享内存卷名称
+	SharedMemoryVolumeName = "dshm"
+
+	// SharedMemoryMountPath 共享内存挂载路径
+	SharedMemoryMountPath = "/dev/shm"
+
+	// SharedMemoryDefaultSize 共享内存大小
+	SharedMemoryDefaultSize = 1024 * 1024 * 1024
 )

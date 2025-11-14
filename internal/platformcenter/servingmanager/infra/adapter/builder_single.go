@@ -65,6 +65,11 @@ func (a *SingleNodeBuilder) BuildObjects(ctx *ServingContext) ([]types.WrappedK8
 			ctx.ModelStorage.GetVolume(),
 		)
 	}
+	// 添加共享内存 volume 到 pod spec
+	err = addSharedMemoryVolume(ctx.GetSharedMemorySize(""), &deployment.Spec.Template.Spec)
+	if err != nil {
+		return nil, fmt.Errorf("failed to add shared memory volume: %w", err)
+	}
 
 	// 设置实例数量
 	deployment.Spec.Replicas = &ctx.Task.DesiredReplicas

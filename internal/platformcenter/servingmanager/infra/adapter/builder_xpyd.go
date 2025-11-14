@@ -43,20 +43,23 @@ func (a *PDSeparationBuilder) BuildObjects(ctx *ServingContext) ([]types.Wrapped
 	StormService.Namespace = ctx.Namespace
 
 	// 添加运行时环境变量
-	if err = addRuntimeEnv(ctx, &StormService.Spec.Template.Spec.Roles[0].Template.Spec.Containers[0], "prefill"); err != nil {
+	err = addRuntimeEnv(ctx, &StormService.Spec.Template.Spec.Roles[0].Template.Spec.Containers[0], "prefill")
+	if err != nil {
 		return nil, fmt.Errorf("failed to fill runtime env: %w", err)
 	}
-	if err = addRuntimeEnv(ctx, &StormService.Spec.Template.Spec.Roles[1].Template.Spec.Containers[0], "decoder"); err != nil {
+	err = addRuntimeEnv(ctx, &StormService.Spec.Template.Spec.Roles[1].Template.Spec.Containers[0], "decoder")
+	if err != nil {
 		return nil, fmt.Errorf("failed to fill runtime env: %w", err)
 	}
 
 	// 添加资源请求和限制
-	// TODO - AIBrix 下个版本CR里才支持分布式的PD分离
-	if err = addRuntimeResources(ctx, &StormService.Spec.Template.Spec.Roles[0].Template.Spec.Containers[0], "prefill"); err != nil {
+	err = addRuntimeResources(ctx, &StormService.Spec.Template.Spec.Roles[0].Template.Spec.Containers[0], "prefill")
+	if err != nil {
 		return nil, fmt.Errorf("failed to fill runtime resources: %w", err)
 	}
 	StormService.Spec.Template.Spec.Roles[0].Replicas = &ctx.Task.Resources.Roleset.PReplicas
-	if err = addRuntimeResources(ctx, &StormService.Spec.Template.Spec.Roles[1].Template.Spec.Containers[0], "decoder"); err != nil {
+	err = addRuntimeResources(ctx, &StormService.Spec.Template.Spec.Roles[1].Template.Spec.Containers[0], "decoder")
+	if err != nil {
 		return nil, fmt.Errorf("failed to fill runtime resources: %w", err)
 	}
 	StormService.Spec.Template.Spec.Roles[1].Replicas = &ctx.Task.Resources.Roleset.DReplicas
@@ -79,6 +82,21 @@ func (a *PDSeparationBuilder) BuildObjects(ctx *ServingContext) ([]types.Wrapped
 			StormService.Spec.Template.Spec.Roles[1].Template.Spec.Volumes,
 			ctx.ModelStorage.GetVolume(),
 		)
+	}
+
+	// 添加共享内存 volume 到 roles template spec
+	err = addSharedMemoryVolume(ctx.GetSharedMemorySize("prefill"),
+		&StormService.Spec.Template.Spec.Roles[0].Template.Spec,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("failed to add shared memory volume in prefill role: %w", err)
+	}
+
+	err = addSharedMemoryVolume(ctx.GetSharedMemorySize("decoder"),
+		&StormService.Spec.Template.Spec.Roles[1].Template.Spec,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("failed to add shared memory volume in decoder role: %w", err)
 	}
 
 	// 设置实例数量

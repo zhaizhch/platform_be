@@ -4,7 +4,9 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"testing"
+	"time"
 
 	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/runtime"
@@ -137,8 +139,12 @@ func TestBuildCommonParams(t *testing.T) {
 				assert.Equal(t, runtimeImage, params["runtime_image"])
 				assert.Equal(t, "1", params["task_epoch"])
 				assert.Equal(t, queueID.String(), params["queue_id"])
-				assert.Contains(t, params["workload_name"].(string), "serving-")
-				assert.Contains(t, params["workload_name"].(string), taskID.String())
+				workloadName := params["workload_name"].(string)
+				assert.NotEqual(t, workloadName, "")
+				// 格式: s{后8位UUID}-{Unix时间戳秒数%10000}
+				matched, _ := regexp.MatchString(`^s[a-f0-9]{8}-\d{1,4}$`, workloadName)
+				assert.True(t, matched, "workload_name format should be s{8-char-uuid}-{timestamp%10000}")
+				assert.Contains(t, workloadName, taskID.String()[len(taskID.String())-8:])
 			},
 		},
 	}
@@ -163,57 +169,65 @@ func TestBuildCommonParams(t *testing.T) {
 // TestWorkloadName 测试 workloadName 函数
 func TestWorkloadName(t *testing.T) {
 	taskID := types.NewUUID()
+	taskIDStr := taskID.String()
+	expectedSuffix := taskIDStr[len(taskIDStr)-8:]
 
 	tests := []struct {
-		name     string
-		epoch    int32
-		expected int32
+		name string
+		ctx  *ServingContext
 	}{
 		{
-			name:     "epoch less than 10000",
-			epoch:    1,
-			expected: 1,
-		},
-		{
-			name:     "epoch equals 9999",
-			epoch:    9999,
-			expected: 9999,
-		},
-		{
-			name:     "epoch equals 10000",
-			epoch:    10000,
-			expected: 0,
-		},
-		{
-			name:     "epoch equals 10001",
-			epoch:    10001,
-			expected: 1,
-		},
-		{
-			name:     "epoch greater than 10000",
-			epoch:    20001,
-			expected: 1,
+			name: "basic workload name",
+			ctx: &ServingContext{
+				Task: &api.ServingTaskPO{
+					ServingTaskInfo: api.ServingTaskInfo{
+						BaseModel: types.BaseModel{ID: taskID},
+					},
+				},
+			},
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			ctx := &ServingContext{
-				Task: &api.ServingTaskPO{
-					ServingTaskInfo: api.ServingTaskInfo{
-						BaseModel: types.BaseModel{ID: taskID},
-					},
-					Epoch: tt.epoch,
-				},
+			beforeTime := time.Now().Unix()
+			name := workloadName(tt.ctx)
+			afterTime := time.Now().Unix()
+
+			// 验证格式: s{后8位UUID}-{Unix时间戳秒数%10000}
+			matched, _ := regexp.MatchString(`^s[a-f0-9]{8}-\d{1,4}$`, name)
+			assert.True(t, matched, "workload_name format should be s{8-char-uuid}-{timestamp%10000}, got: %s", name)
+
+			// 验证前缀
+			assert.NotEqual(t, name, "")
+			assert.Equal(t, "s", name[:1])
+
+			// 验证包含UUID的后8位
+			assert.Contains(t, name, expectedSuffix)
+
+			// 验证时间戳部分在合理范围内 (0-9999)
+			// 格式: s{后8位UUID}-{Unix时间戳秒数%10000}
+			parts := regexp.MustCompile(`^s[a-f0-9]{8}-(\d{1,4})$`).FindStringSubmatch(name)
+			assert.Len(t, parts, 2, "should match format s{8-char-uuid}-{timestamp}")
+			var timestampPart int64
+			_, err := fmt.Sscanf(parts[1], "%d", &timestampPart)
+			assert.NoError(t, err)
+			assert.GreaterOrEqual(t, timestampPart, int64(0))
+			assert.Less(t, timestampPart, int64(10000))
+
+			// 验证时间戳是当前时间（秒级精度）的模10000
+			// 由于是秒级精度，时间戳部分应该在 beforeTime%10000 和 afterTime%10000 之间
+			beforeMod := beforeTime % 10000
+			afterMod := afterTime % 10000
+			// 大多数情况下，beforeTime 和 afterTime 是相同的（同一秒内）
+			// 如果不同，时间戳应该在两者之间
+			if beforeMod <= afterMod {
+				assert.GreaterOrEqual(t, timestampPart, beforeMod)
+				assert.LessOrEqual(t, timestampPart, afterMod)
+			} else {
+				// 跨边界情况（虽然不太可能在同一秒内发生）
+				assert.True(t, timestampPart >= beforeMod || timestampPart <= afterMod)
 			}
-
-			name := workloadName(ctx)
-
-			assert.Contains(t, name, "serving-")
-			assert.Contains(t, name, taskID.String())
-			// 格式: serving-{uuid}-{epoch%10000}
-			expected := fmt.Sprintf("serving-%s-%d", taskID.String(), tt.expected)
-			assert.Equal(t, expected, name)
 		})
 	}
 }
@@ -853,6 +867,47 @@ func TestAddRuntimeEnv(t *testing.T) {
 				assert.Equal(t, "4", envMap[RuntimeEnvNameInferNunProcs])
 			},
 		},
+		{
+			name: "Success - with user env vars",
+			ctx: &ServingContext{
+				Task: &api.ServingTaskPO{
+					ServingTaskInfo: api.ServingTaskInfo{
+						BaseModel: types.BaseModel{ID: taskID},
+					},
+					Resources: &api.ServingResourceDemand{
+						Resource: &api.InstanceResourceDemand{
+							ResourcePerNode: &commonapi.ComputingResourceSpec{
+								AcceleratorCount: 0,
+							},
+						},
+					},
+					ServingConfig: &api.ServingConfig{
+						VllmParams: nil,
+						UserEnvs: map[string]string{
+							"CUSTOM_VAR1": "value1",
+							"CUSTOM_VAR2": "value2",
+						},
+					},
+				},
+				RuntimeSpec: nil,
+			},
+			container: &k8score.Container{
+				Env: []k8score.EnvVar{},
+			},
+			role:      "",
+			expectErr: false,
+			validate: func(t *testing.T, c *k8score.Container) {
+				envMap := make(map[string]string)
+				for _, env := range c.Env {
+					envMap[env.Name] = env.Value
+				}
+				// 验证用户环境变量在最前面
+				assert.Equal(t, "value1", envMap["CUSTOM_VAR1"])
+				assert.Equal(t, "value2", envMap["CUSTOM_VAR2"])
+				// 验证系统环境变量也在
+				assert.Equal(t, "vllm", envMap[RuntimeEnvNameInferBackend])
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -1067,6 +1122,166 @@ func TestAddRuntimeResources(t *testing.T) {
 				assert.NoError(t, err)
 				if tt.validate != nil {
 					tt.validate(t, tt.container)
+				}
+			}
+		})
+	}
+}
+
+// TestAddSharedMemoryVolume 测试 addSharedMemoryVolume 函数
+func TestAddSharedMemoryVolume(t *testing.T) {
+	tests := []struct {
+		name             string
+		sharedMemorySize int64
+		pdSpec           *k8score.PodSpec
+		expectErr        bool
+		validate         func(t *testing.T, pdSpec *k8score.PodSpec)
+	}{
+		{
+			name:             "Error - nil pod spec",
+			sharedMemorySize: 1024 * 1024 * 1024, // 1GB
+			pdSpec:           nil,
+			expectErr:        true,
+		},
+		{
+			name:             "Error - empty containers",
+			sharedMemorySize: 1024 * 1024 * 1024,
+			pdSpec: &k8score.PodSpec{
+				Containers: []k8score.Container{},
+				Volumes:    []k8score.Volume{},
+			},
+			expectErr: true,
+		},
+		{
+			name:             "Error - empty volumes",
+			sharedMemorySize: 1024 * 1024 * 1024,
+			pdSpec: &k8score.PodSpec{
+				Containers: []k8score.Container{
+					{Name: "test-container"},
+				},
+				Volumes: []k8score.Volume{},
+			},
+			expectErr: true,
+		},
+		{
+			name:             "Success - with size limit",
+			sharedMemorySize: 1024 * 1024 * 1024, // 1GB
+			pdSpec: &k8score.PodSpec{
+				Containers: []k8score.Container{
+					{
+						Name:         "test-container",
+						VolumeMounts: []k8score.VolumeMount{},
+					},
+				},
+				Volumes: []k8score.Volume{
+					{Name: "existing-volume"},
+				},
+			},
+			expectErr: false,
+			validate: func(t *testing.T, pdSpec *k8score.PodSpec) {
+				// 验证添加了共享内存 volume
+				var shmVolume *k8score.Volume
+				for i := range pdSpec.Volumes {
+					if pdSpec.Volumes[i].Name == types.SharedMemoryVolumeName {
+						shmVolume = &pdSpec.Volumes[i]
+						break
+					}
+				}
+				assert.NotNil(t, shmVolume, "shared memory volume should be added")
+				assert.NotNil(t, shmVolume.EmptyDir)
+				assert.Equal(t, k8score.StorageMediumMemory, shmVolume.EmptyDir.Medium)
+				assert.NotNil(t, shmVolume.EmptyDir.SizeLimit)
+				expectedSize := resource.MustParse("1Gi")
+				assert.Equal(t, expectedSize.Value(), shmVolume.EmptyDir.SizeLimit.Value(), "size limit should be 1Gi")
+
+				// 验证添加了共享内存 volume mount
+				var shmMount *k8score.VolumeMount
+				for i := range pdSpec.Containers[0].VolumeMounts {
+					if pdSpec.Containers[0].VolumeMounts[i].Name == types.SharedMemoryVolumeName {
+						shmMount = &pdSpec.Containers[0].VolumeMounts[i]
+						break
+					}
+				}
+				assert.NotNil(t, shmMount, "shared memory volume mount should be added")
+				assert.Equal(t, types.SharedMemoryMountPath, shmMount.MountPath)
+			},
+		},
+		{
+			name:             "Success - without size limit (0)",
+			sharedMemorySize: 0,
+			pdSpec: &k8score.PodSpec{
+				Containers: []k8score.Container{
+					{
+						Name:         "test-container",
+						VolumeMounts: []k8score.VolumeMount{},
+					},
+				},
+				Volumes: []k8score.Volume{
+					{Name: "existing-volume"},
+				},
+			},
+			expectErr: false,
+			validate: func(t *testing.T, pdSpec *k8score.PodSpec) {
+				// 验证添加了共享内存 volume
+				var shmVolume *k8score.Volume
+				for i := range pdSpec.Volumes {
+					if pdSpec.Volumes[i].Name == types.SharedMemoryVolumeName {
+						shmVolume = &pdSpec.Volumes[i]
+						break
+					}
+				}
+				assert.NotNil(t, shmVolume, "shared memory volume should be added")
+				assert.NotNil(t, shmVolume.EmptyDir)
+				assert.Equal(t, k8score.StorageMediumMemory, shmVolume.EmptyDir.Medium)
+				// 当 size 为 0 时，SizeLimit 应该为 nil
+				assert.Nil(t, shmVolume.EmptyDir.SizeLimit)
+			},
+		},
+		{
+			name:             "Success - with existing volume mounts",
+			sharedMemorySize: 512 * 1024 * 1024, // 512MB
+			pdSpec: &k8score.PodSpec{
+				Containers: []k8score.Container{
+					{
+						Name: "test-container",
+						VolumeMounts: []k8score.VolumeMount{
+							{
+								Name:      "existing-mount",
+								MountPath: "/existing",
+							},
+						},
+					},
+				},
+				Volumes: []k8score.Volume{
+					{Name: "existing-volume"},
+				},
+			},
+			expectErr: false,
+			validate: func(t *testing.T, pdSpec *k8score.PodSpec) {
+				// 验证原有的 volume mount 还在
+				assert.Len(t, pdSpec.Containers[0].VolumeMounts, 2)
+				// 验证共享内存 volume mount 被添加
+				var shmMount *k8score.VolumeMount
+				for i := range pdSpec.Containers[0].VolumeMounts {
+					if pdSpec.Containers[0].VolumeMounts[i].Name == types.SharedMemoryVolumeName {
+						shmMount = &pdSpec.Containers[0].VolumeMounts[i]
+						break
+					}
+				}
+				assert.NotNil(t, shmMount, "shared memory volume mount should be added")
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := addSharedMemoryVolume(tt.sharedMemorySize, tt.pdSpec)
+			if tt.expectErr {
+				assert.Error(t, err)
+			} else {
+				assert.NoError(t, err)
+				if tt.validate != nil {
+					tt.validate(t, tt.pdSpec)
 				}
 			}
 		})
