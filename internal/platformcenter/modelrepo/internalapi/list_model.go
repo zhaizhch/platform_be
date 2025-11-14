@@ -6,7 +6,8 @@ import (
 	"context"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/mapper"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/repo"
 
 	"gorm.io/gorm"
@@ -14,12 +15,13 @@ import (
 
 // ListModelsResponse 批量查询模型的响应
 type ListModelsResponse struct {
-	Models []*domain.ModelEntity `json:"models"` // 模型列表
+	Models []*api.Model `json:"models"` // 模型列表
 }
 
 // ListModels 批量查询模型
 // 通过模型ID列表批量查询模型信息，仅返回未软删除的模型
 // 直接调用 repo 层的 ListModels 接口，复用现有查询逻辑
+// 返回 API 层的 Model 对象，便于调用方使用
 //
 // 参数:
 //   - ctx: 上下文
@@ -45,13 +47,19 @@ func ListModels(
 	// 调用 repo 层的 ListModels 方法
 	// pageSize 设为 -1 表示不分页，返回全部数据
 	// scopeConditions 设为 nil，因为这是内部接口，不需要权限范围过滤
-	models, _, err := modelRepo.ListModels(ctx, db, nil, filterConditions, 1, -1, "", "")
+	entities, _, err := modelRepo.ListModels(ctx, db, nil, filterConditions, 1, -1, "", "")
 	if err != nil {
 		return nil, err
 	}
 
-	// 直接返回，无需转换（因为都是 domain.ModelEntity 类型）
+	// 创建 mapper 实例，将 domain 实体转换为 API 模型
+	modelMapper := mapper.NewModelMapper()
+	apiModels, err := modelMapper.ToAPIList(ctx, entities)
+	if err != nil {
+		return nil, err
+	}
+
 	return &ListModelsResponse{
-		Models: models,
+		Models: apiModels,
 	}, nil
 }
