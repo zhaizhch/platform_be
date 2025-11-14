@@ -3,6 +3,7 @@ package adapter
 
 import (
 	"fmt"
+	"math"
 
 	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/runtime"
@@ -95,6 +96,22 @@ func (c *ServingContext) GetComputingResourceSpec(role string) *commonapi.Comput
 	}
 
 	return nil
+}
+
+// GetUserEnvs 获取用户环境变量(目前没有按role来设置)
+func (c *ServingContext) GetUserEnvs() map[string]string {
+	return c.Task.ServingConfig.UserEnvs
+}
+
+// GetSharedMemorySize 推测指定角色的共享内存大小
+func (c *ServingContext) GetSharedMemorySize(role string) int64 {
+	rtRes := c.GetComputingResourceSpec(role)
+	if rtRes == nil {
+		return 0 // 意味着不添加size限制
+	}
+
+	// 内存的一半
+	return int64(math.Ceil(float64(rtRes.HostMemMiB/2))) * 1024 * 1024 // MiB to Bytes
 }
 
 // ServingTaskBuilder is implemented by each deploy mode.

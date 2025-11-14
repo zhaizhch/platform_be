@@ -853,6 +853,47 @@ func TestAddRuntimeEnv(t *testing.T) {
 				assert.Equal(t, "4", envMap[RuntimeEnvNameInferNunProcs])
 			},
 		},
+		{
+			name: "Success - with user env vars",
+			ctx: &ServingContext{
+				Task: &api.ServingTaskPO{
+					ServingTaskInfo: api.ServingTaskInfo{
+						BaseModel: types.BaseModel{ID: taskID},
+					},
+					Resources: &api.ServingResourceDemand{
+						Resource: &api.InstanceResourceDemand{
+							ResourcePerNode: &commonapi.ComputingResourceSpec{
+								AcceleratorCount: 0,
+							},
+						},
+					},
+					ServingConfig: &api.ServingConfig{
+						VllmParams: nil,
+						UserEnvs: map[string]string{
+							"CUSTOM_VAR1": "value1",
+							"CUSTOM_VAR2": "value2",
+						},
+					},
+				},
+				RuntimeSpec: nil,
+			},
+			container: &k8score.Container{
+				Env: []k8score.EnvVar{},
+			},
+			role:      "",
+			expectErr: false,
+			validate: func(t *testing.T, c *k8score.Container) {
+				envMap := make(map[string]string)
+				for _, env := range c.Env {
+					envMap[env.Name] = env.Value
+				}
+				// 验证用户环境变量在最前面
+				assert.Equal(t, "value1", envMap["CUSTOM_VAR1"])
+				assert.Equal(t, "value2", envMap["CUSTOM_VAR2"])
+				// 验证系统环境变量也在
+				assert.Equal(t, "vllm", envMap[RuntimeEnvNameInferBackend])
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -1067,6 +1108,166 @@ func TestAddRuntimeResources(t *testing.T) {
 				assert.NoError(t, err)
 				if tt.validate != nil {
 					tt.validate(t, tt.container)
+				}
+			}
+		})
+	}
+}
+
+// TestAddSharedMemoryVolume 测试 addSharedMemoryVolume 函数
+func TestAddSharedMemoryVolume(t *testing.T) {
+	tests := []struct {
+		name             string
+		sharedMemorySize int64
+		pdSpec           *k8score.PodSpec
+		expectErr        bool
+		validate         func(t *testing.T, pdSpec *k8score.PodSpec)
+	}{
+		{
+			name:             "Error - nil pod spec",
+			sharedMemorySize: 1024 * 1024 * 1024, // 1GB
+			pdSpec:           nil,
+			expectErr:        true,
+		},
+		{
+			name:             "Error - empty containers",
+			sharedMemorySize: 1024 * 1024 * 1024,
+			pdSpec: &k8score.PodSpec{
+				Containers: []k8score.Container{},
+				Volumes:    []k8score.Volume{},
+			},
+			expectErr: true,
+		},
+		{
+			name:             "Error - empty volumes",
+			sharedMemorySize: 1024 * 1024 * 1024,
+			pdSpec: &k8score.PodSpec{
+				Containers: []k8score.Container{
+					{Name: "test-container"},
+				},
+				Volumes: []k8score.Volume{},
+			},
+			expectErr: true,
+		},
+		{
+			name:             "Success - with size limit",
+			sharedMemorySize: 1024 * 1024 * 1024, // 1GB
+			pdSpec: &k8score.PodSpec{
+				Containers: []k8score.Container{
+					{
+						Name:         "test-container",
+						VolumeMounts: []k8score.VolumeMount{},
+					},
+				},
+				Volumes: []k8score.Volume{
+					{Name: "existing-volume"},
+				},
+			},
+			expectErr: false,
+			validate: func(t *testing.T, pdSpec *k8score.PodSpec) {
+				// 验证添加了共享内存 volume
+				var shmVolume *k8score.Volume
+				for i := range pdSpec.Volumes {
+					if pdSpec.Volumes[i].Name == types.SharedMemoryVolumeName {
+						shmVolume = &pdSpec.Volumes[i]
+						break
+					}
+				}
+				assert.NotNil(t, shmVolume, "shared memory volume should be added")
+				assert.NotNil(t, shmVolume.EmptyDir)
+				assert.Equal(t, k8score.StorageMediumMemory, shmVolume.EmptyDir.Medium)
+				assert.NotNil(t, shmVolume.EmptyDir.SizeLimit)
+				expectedSize := resource.MustParse("1Gi")
+				assert.Equal(t, expectedSize.Value(), shmVolume.EmptyDir.SizeLimit.Value(), "size limit should be 1Gi")
+
+				// 验证添加了共享内存 volume mount
+				var shmMount *k8score.VolumeMount
+				for i := range pdSpec.Containers[0].VolumeMounts {
+					if pdSpec.Containers[0].VolumeMounts[i].Name == types.SharedMemoryVolumeName {
+						shmMount = &pdSpec.Containers[0].VolumeMounts[i]
+						break
+					}
+				}
+				assert.NotNil(t, shmMount, "shared memory volume mount should be added")
+				assert.Equal(t, types.SharedMemoryMountPath, shmMount.MountPath)
+			},
+		},
+		{
+			name:             "Success - without size limit (0)",
+			sharedMemorySize: 0,
+			pdSpec: &k8score.PodSpec{
+				Containers: []k8score.Container{
+					{
+						Name:         "test-container",
+						VolumeMounts: []k8score.VolumeMount{},
+					},
+				},
+				Volumes: []k8score.Volume{
+					{Name: "existing-volume"},
+				},
+			},
+			expectErr: false,
+			validate: func(t *testing.T, pdSpec *k8score.PodSpec) {
+				// 验证添加了共享内存 volume
+				var shmVolume *k8score.Volume
+				for i := range pdSpec.Volumes {
+					if pdSpec.Volumes[i].Name == types.SharedMemoryVolumeName {
+						shmVolume = &pdSpec.Volumes[i]
+						break
+					}
+				}
+				assert.NotNil(t, shmVolume, "shared memory volume should be added")
+				assert.NotNil(t, shmVolume.EmptyDir)
+				assert.Equal(t, k8score.StorageMediumMemory, shmVolume.EmptyDir.Medium)
+				// 当 size 为 0 时，SizeLimit 应该为 nil
+				assert.Nil(t, shmVolume.EmptyDir.SizeLimit)
+			},
+		},
+		{
+			name:             "Success - with existing volume mounts",
+			sharedMemorySize: 512 * 1024 * 1024, // 512MB
+			pdSpec: &k8score.PodSpec{
+				Containers: []k8score.Container{
+					{
+						Name: "test-container",
+						VolumeMounts: []k8score.VolumeMount{
+							{
+								Name:      "existing-mount",
+								MountPath: "/existing",
+							},
+						},
+					},
+				},
+				Volumes: []k8score.Volume{
+					{Name: "existing-volume"},
+				},
+			},
+			expectErr: false,
+			validate: func(t *testing.T, pdSpec *k8score.PodSpec) {
+				// 验证原有的 volume mount 还在
+				assert.Len(t, pdSpec.Containers[0].VolumeMounts, 2)
+				// 验证共享内存 volume mount 被添加
+				var shmMount *k8score.VolumeMount
+				for i := range pdSpec.Containers[0].VolumeMounts {
+					if pdSpec.Containers[0].VolumeMounts[i].Name == types.SharedMemoryVolumeName {
+						shmMount = &pdSpec.Containers[0].VolumeMounts[i]
+						break
+					}
+				}
+				assert.NotNil(t, shmMount, "shared memory volume mount should be added")
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := addSharedMemoryVolume(tt.sharedMemorySize, tt.pdSpec)
+			if tt.expectErr {
+				assert.Error(t, err)
+			} else {
+				assert.NoError(t, err)
+				if tt.validate != nil {
+					tt.validate(t, tt.pdSpec)
 				}
 			}
 		})
