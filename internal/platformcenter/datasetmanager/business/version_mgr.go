@@ -1199,7 +1199,12 @@ func (vm *versionManager) BatchGetDatasetVersionInfo(
 	mgmtMode bool,
 ) ([]*DatasetVersionInfoItem, error) {
 	logger := trace.GetLogger(ctx)
-	logger.Infof("BatchGetDatasetVersionInfo: processing %d items for user %d, mgmtMode=%v", len(datasetIDs), userID, mgmtMode)
+	logger.Infof(
+		"BatchGetDatasetVersionInfo: processing %d items for user %d, mgmtMode=%v",
+		len(datasetIDs),
+		userID,
+		mgmtMode,
+	)
 
 	results := make([]*DatasetVersionInfoItem, 0, len(datasetIDs))
 
@@ -1897,6 +1902,8 @@ func (vm *versionManager) createSharedVersion(
 
 // FileSizeCallback handles the file size statistics callback from worker
 // Updates version status to QuotaPending, then calls quotamanager to deduct quota
+//
+//nolint:funlen // complex status transitions and quota deduction workflows, not suitable for further decomposition
 func (vm *versionManager) FileSizeCallback(
 	ctx context.Context,
 	request *FileSizeCallbackRequest,
@@ -1975,13 +1982,20 @@ func (vm *versionManager) FileSizeCallback(
 	}
 
 	// Determine final status based on type and size
-	logger.Debugf("Determining final status based on import method: %s, total_size: %d", importMethod, request.TotalSize)
+	logger.Debugf(
+		"Determining final status based on import method: %s, total_size: %d",
+		importMethod,
+		request.TotalSize,
+	)
 	var finalStatus types.DatasetVersionState
 	switch importMethod {
 	case types.DatasetImportMethodManualUpload:
 		// For manual_copy type: if size > 0, update status to Available
 		if request.TotalSize > 0 {
-			logger.Debugf("Manual upload with positive size: total_size=%d, setting status to CALCULATED", request.TotalSize)
+			logger.Debugf(
+				"Manual upload with positive size: total_size=%d, setting status to CALCULATED",
+				request.TotalSize,
+			)
 			finalStatus = types.DatasetVersionStateCalculated
 		} else {
 			logger.Debugf("Manual upload with zero/negative size: total_size=%d, setting status to COMPLETE_FAILED", request.TotalSize)

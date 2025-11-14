@@ -1265,7 +1265,10 @@ func (b *ticketBusiness) getVersionStatusErrorMessage(
 	case versionCheckTypeTicketCreation:
 		return fmt.Sprintf("version status must be EMPTY to create ticket, current status: %s", string(currentStatus))
 	case versionCheckTypeAcceptancePass:
-		return fmt.Sprintf("version status must be CALCULATED for acceptance pass, current status: %s", string(currentStatus))
+		return fmt.Sprintf(
+			"version status must be CALCULATED for acceptance pass, current status: %s",
+			string(currentStatus),
+		)
 	default:
 		return fmt.Sprintf("version status check failed, current status: %s", string(currentStatus))
 	}

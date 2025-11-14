@@ -96,7 +96,11 @@ type DatasetManager interface {
 // DatasetVersionManager 定义数据集版本管理的业务接口
 type DatasetVersionManager interface {
 	// UploadVersionFile 上传版本文件
-	UploadVersionFile(ctx context.Context, header *pbcommon.Header, req *UploadRequest) (*workerclient.UploadFilesResult, error)
+	UploadVersionFile(
+		ctx context.Context,
+		header *pbcommon.Header,
+		req *UploadRequest,
+	) (*workerclient.UploadFilesResult, error)
 
 	// AddVersion 添加版本
 	AddVersion(

@@ -307,12 +307,15 @@ func generateRsyncCommand(extensions []string) string {
 		return "rsync -avz --checksum --include='*/' --exclude='*' <source>/ <destination>/"
 	}
 
-	var includePatterns []string
+	includePatterns := make([]string, 0, len(extensions))
 	for _, ext := range extensions {
 		includePatterns = append(includePatterns, "--include='*."+ext+"'")
 	}
 
-	return "rsync -avz --checksum --include='*/' " + strings.Join(includePatterns, " ") + " --exclude='*' <source>/ <destination>/"
+	return "rsync -avz --checksum --include='*/' " + strings.Join(
+		includePatterns,
+		" ",
+	) + " --exclude='*' <source>/ <destination>/"
 }
 
 // generateRsyncCommandWithExcludes generates an rsync command with exclude patterns for disallowed file extensions
@@ -321,7 +324,7 @@ func generateRsyncCommandWithExcludes(disallowedExtensions []string) string {
 		return "rsync -avz --checksum <source>/ <destination>/"
 	}
 
-	var excludePatterns []string
+	excludePatterns := make([]string, 0, len(disallowedExtensions))
 	for _, ext := range disallowedExtensions {
 		excludePatterns = append(excludePatterns, "--exclude='*."+ext+"'")
 	}

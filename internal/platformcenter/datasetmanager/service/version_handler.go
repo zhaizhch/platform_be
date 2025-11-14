@@ -983,7 +983,14 @@ func (s *DatasetManagerService) BatchGetDatasetVersionInfo(
 	}
 
 	// Call business layer
-	items, err := s.versionManager.BatchGetDatasetVersionInfo(ctx, request.Header, datasetIDs, versionIDs, userID, mgmtMode)
+	items, err := s.versionManager.BatchGetDatasetVersionInfo(
+		ctx,
+		request.Header,
+		datasetIDs,
+		versionIDs,
+		userID,
+		mgmtMode,
+	)
 	if err != nil {
 		logger.Errorf("Failed to batch get dataset version info: %v", err)
 		return nil, s.handleBusinessError(ctx, err)

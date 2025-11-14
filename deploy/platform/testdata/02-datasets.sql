@@ -206,7 +206,7 @@ INSERT INTO dataset_version_source (id, file_storage_path) VALUES
 ('e59c4a18-9012-3456-7890-123456789012', 'dataset_storage/platform/others/v1.1.0'),
 ('f6ad5b29-0123-4567-8901-234567890123', 'dataset_storage/platform/others/v1.2.0'),
 ('07be6c3a-1234-5678-9012-345678901234', 'dataset_storage/platform/others/v2.0.0'),
-('07be6c3a-1234-5678-9012-345678901234', 'dataset_storage/platform/others/v2.0.0'),
+('07be6c3a-1234-5678-9012-345678901235', 'dataset_storage/platform/others/v2.0.0'),
 ('95598c09-0394-4cfe-aea1-0e4f0c32ef91', 'dataset_storage/test2/v3.0.0'),
 ('bc77e1c2-8751-4991-a91d-981dd3a9c669', 'dataset_storage/test2/v3.1.0');
 

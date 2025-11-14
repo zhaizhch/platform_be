@@ -723,7 +723,11 @@ func (s *TicketManagerService) fetchDatasetVersionNames(
 		},
 	}
 
-	logger.Infof("Calling BatchGetDatasetVersionInfo for dataset_id=%s, version_id=%s", dataImportInfo.DatasetId, dataImportInfo.VersionId)
+	logger.Infof(
+		"Calling BatchGetDatasetVersionInfo for dataset_id=%s, version_id=%s",
+		dataImportInfo.DatasetId,
+		dataImportInfo.VersionId,
+	)
 
 	versionInfos, err := s.datasetClient.BatchGetDatasetVersionInfo(ctx, &pbdataset.BatchGetDatasetVersionInfoRequest{
 		Header: header,
@@ -735,7 +739,11 @@ func (s *TicketManagerService) fetchDatasetVersionNames(
 
 	// Return the names
 	if len(versionInfos.Items) > 0 {
-		logger.Infof("Fetched dataset name: %s, version name: %s", versionInfos.Items[0].DatasetName, versionInfos.Items[0].VersionName)
+		logger.Infof(
+			"Fetched dataset name: %s, version name: %s",
+			versionInfos.Items[0].DatasetName,
+			versionInfos.Items[0].VersionName,
+		)
 		return &datasetVersionNames{
 			datasetName: versionInfos.Items[0].DatasetName,
 			versionName: versionInfos.Items[0].VersionName,

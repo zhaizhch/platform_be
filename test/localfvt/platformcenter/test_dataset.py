@@ -1207,3 +1207,215 @@ class TestDatasetManager:
         assert ticket_res_body.id == ticket_id, f"Ticket ID mismatch: expected {ticket_id}, got {ticket_res_body.id}"
         assert ticket_res_body.status is not None, "Ticket status should not be None"
         print(f"验证工单存在成功: ticket_id={ticket_id}, status={ticket_res_body.status}")
+
+    @pytest.mark.regression
+    def test_get_versions_by_status(self, ctx, platform_auth_headers, precreated_orgs_and_projects):
+        """Test GetVersionsByStatus internal API - retrieves versions by status and import method"""
+        
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
+        # Get database connection for test data setup
+        db = ctx.pgsql_database("PlatformPgsqlDB")
+        
+        # Insert test data with PREPROCESS_FAILED and CALCULATING statuses
+        from datetime import datetime, timezone
+        current_time = datetime.now(timezone.utc)
+        
+        # Create a test dataset first
+        dataset_id = str(uuid.uuid4())
+        db.execute(
+            f"INSERT INTO dataset (id, owner_type, name, source_name, creator_id, organization_id, project_id, owner_id, description, category, format, purpose) "
+            f"VALUES ('{dataset_id}', 1, 'test-get-versions', 'test-get-source', 5, 'a1b2c3d4-e5f6-4890-abcd-ef1234567890', 'b2c3d4e5-f6a7-4891-bcde-f23456789012', 5, 'Test for GetVersionsByStatus', 'LLM_FT', 'ALPACA_FT', 'TRAINING')",
+            False
+        )
+        
+        # Insert 2 PREPROCESS_FAILED versions
+        preprocess_failed_ids = []
+        for i in range(2):
+            version_id = str(uuid.uuid4())
+            source_id = str(uuid.uuid4())
+            preprocess_failed_ids.append(version_id)
+            
+            db.execute(
+                f"INSERT INTO dataset_version (id, dataset_id, name, description, status, import_method, source_id) "
+                f"VALUES ('{version_id}', '{dataset_id}', 'v-preprocess-failed-{i}', 'PREPROCESS failed version {i}', 'PREPROCESS_FAILED', 'PREPROCESS', '{source_id}')",
+                False
+            )
+            
+            db.execute(
+                f"INSERT INTO dataset_version_source (id, file_storage_path) VALUES ('{source_id}', 'test/preprocess_failed/{i}')",
+                False
+            )
+        
+        # Insert 2 CALCULATING versions
+        calculating_ids = []
+        for i in range(2):
+            version_id = str(uuid.uuid4())
+            source_id = str(uuid.uuid4())
+            calculating_ids.append(version_id)
+            
+            db.execute(
+                f"INSERT INTO dataset_version (id, dataset_id, name, description, status, import_method, source_id) "
+                f"VALUES ('{version_id}', '{dataset_id}', 'v-calculating-{i}', 'MANUAL_UPLOAD calculating version {i}', 'CALCULATING', 'MANUAL_UPLOAD', '{source_id}')",
+                False
+            )
+            
+            db.execute(
+                f"INSERT INTO dataset_version_source (id, file_storage_path) VALUES ('{source_id}', 'test/calculating/{i}')",
+                False
+            )
+
+        client = platformcenter.client(endpoint="grpc", service="DatasetManagerService")
+        rest_client = platformcenter.client(endpoint="restful")
+
+        import aipilot.v2.common.header_pb2 as header_pb2
+        import aipilot.v2.platformcenter.datasetmanager.dataset_message_pb2 as dataset_message_pb2
+        import aipilot.v2.platformcenter.datasetmanager.dataset_types_pb2 as dataset_types_pb2
+
+        service_token = platform_auth_headers["testuser-7"]['Authorization']
+        auth_headers = platform_auth_headers["testuser-7"]
+        PRO_ID_USER7 = "b2c3d4e5-f6a7-4891-bcde-f23456789012"
+        ORG_ID_USER7 = "a1b2c3d4-e5f6-4890-abcd-ef1234567890"
+        headers = {
+            **auth_headers,
+            "Content-Type": "application/json",
+            "Organization-ID": ORG_ID_USER7,
+            "Project-ID": PRO_ID_USER7,
+        }
+
+        # Test GetVersionsByStatus API
+        get_versions_request = dataset_message_pb2.GetVersionsByStatusRequest(
+            header=header_pb2.Header(
+                user=header_pb2.User(id=1),
+                token=service_token,
+            ),
+            statuses=[
+                dataset_types_pb2.VERSION_PREPROCESS_FAILED,
+                dataset_types_pb2.VERSION_CALCULATING,
+            ]
+        )
+
+        get_versions_response = client.GetVersionsByStatus(get_versions_request)
+        
+        # Print the full response for debugging
+        print(f"GetVersionsByStatus full response: {get_versions_response}")
+        
+        # Verify response structure
+        assert hasattr(get_versions_response, 'preprocess_versions')
+        assert hasattr(get_versions_response, 'manual_versions')
+        
+        # Verify response contains our created versions
+        print(f"GetVersionsByStatus response - preprocess versions: {len(get_versions_response.preprocess_versions)}, "
+              f"manual versions: {len(get_versions_response.manual_versions)}")
+        
+        # Check if our created versions are in the response
+        preprocess_version_ids = [v.version_id for v in get_versions_response.preprocess_versions]
+        manual_version_ids = [v.version_id for v in get_versions_response.manual_versions]
+        
+        # Verify we found at least the inserted versions
+        for ver_id in preprocess_failed_ids:
+            assert ver_id in preprocess_version_ids, f"PREPROCESS_FAILED version {ver_id} not found in response"
+        
+        for ver_id in calculating_ids:
+            assert ver_id in manual_version_ids, f"CALCULATING version {ver_id} not found in response"
+        
+        print(f"GetVersionsByStatus test passed: found {len(preprocess_version_ids)} preprocess and "
+              f"{len(manual_version_ids)} manual versions")
+
+    @pytest.mark.regression
+    def test_batch_get_dataset_version_info(self, ctx, platform_auth_headers, precreated_orgs_and_projects):
+        """Test BatchGetDatasetVersionInfo internal API - retrieves dataset version info in batch"""
+        
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
+
+        client = platformcenter.client(endpoint="grpc", service="DatasetManagerService")
+        rest_client = platformcenter.client(endpoint="restful")
+
+        import aipilot.v2.common.header_pb2 as header_pb2
+        import aipilot.v2.platformcenter.datasetmanager.dataset_message_pb2 as dataset_message_pb2
+
+        service_token = platform_auth_headers["testuser-7"]['Authorization']
+        auth_headers = platform_auth_headers["testuser-7"]
+        
+        headers = {
+            **auth_headers,
+            "Content-Type": "application/json",
+            "Organization-ID": ORG_ID,
+            "Project-ID": PROJECT_ID,
+        }
+
+        # Create multiple test datasets
+        dataset_version_pairs = []
+        
+        for i in range(3):
+            create_dataset_request = {
+                "dataset": {
+                    "name": f"TestDatasetBatch{i}",
+                    "source_name": f"test_source_batch_{i}",
+                    "description": f"Test dataset for batch {i}",
+                    "category": "LLM_FT",
+                    "format": "ALPACA_FT",
+                    "purpose": "TRAINING",
+                    "tags": {"batch_index": str(i)}
+                },
+                "version": {
+                    "name": f"v{i}.0",
+                    "description": f"Version {i}",
+                    "import_method": "UPLOAD",
+                    "size": 1024000 * (i + 1)
+                }
+            }
+
+            status, _, res_body = rest_client.post("/api/v2/datasets", 
+                                                  body=create_dataset_request, 
+                                                  headers=headers)
+            assert status == 200
+            
+            dataset_id = res_body.id
+            version_id = res_body.version_id
+            dataset_version_pairs.append(
+                dataset_message_pb2.DatasetVersionPair(
+                    dataset_id=dataset_id,
+                    version_id=version_id
+                )
+            )
+            print(f"Created dataset {i}: {dataset_id}, version: {version_id}")
+
+        # Test BatchGetDatasetVersionInfo API
+        batch_get_request = dataset_message_pb2.BatchGetDatasetVersionInfoRequest(
+            header=header_pb2.Header(
+                user=header_pb2.User(id=1),
+                token=service_token,
+            ),
+            items=dataset_version_pairs
+        )
+
+        batch_get_response = client.BatchGetDatasetVersionInfo(batch_get_request)
+        
+        # Verify response structure
+        assert hasattr(batch_get_response, 'items')
+        assert len(batch_get_response.items) == 3
+        
+        # Verify each item has required fields
+        for item in batch_get_response.items:
+            assert hasattr(item, 'dataset_id')
+            assert hasattr(item, 'dataset_name')
+            assert hasattr(item, 'version_id')
+            assert hasattr(item, 'version_name')
+            assert hasattr(item, 'status')
+            
+            # Verify fields are not empty
+            assert item.dataset_id is not None
+            assert item.dataset_name is not None
+            assert item.version_id is not None
+            assert item.version_name is not None
+            assert item.status is not None
+            
+            print(f"Dataset: {item.dataset_name} (ID: {item.dataset_id}), "
+                  f"Version: {item.version_name} (ID: {item.version_id}), "
+                  f"Status: {item.status}")
+        
+        print(f"BatchGetDatasetVersionInfo test passed: retrieved {len(batch_get_response.items)} dataset version infos")
