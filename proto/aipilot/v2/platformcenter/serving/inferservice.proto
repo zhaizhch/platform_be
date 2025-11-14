@@ -144,5 +144,9 @@ service OnlineInferenceService {
     };
   }
   // 查询在线的推理服务发布列表，兼容openai /v1/models接口数据结构
-  rpc ListInferenceServiceByOpenai(ListInferenceServiceByOpenaiRequest) returns (ListInferenceServiceByOpenaiResponse) {}
+  rpc ListInferenceServiceByOpenai(ListInferenceServiceByOpenaiRequest) returns (ListInferenceServiceByOpenaiResponse) {
+    option (google.api.http) = {
+      get: "/api/v2/inferenceservices/byopenai"
+    };
+  }
 }
