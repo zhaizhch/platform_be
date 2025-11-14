@@ -149,11 +149,6 @@ func JobStatus(status *domain.JobStatus) *pb.JobStatus {
 
 // JobAPI converts JobAPI
 func JobAPI(req *pb.CreateJobRequest) *domain.Job {
-	if req.Metadata.Id == "" {
-		req.Metadata.Id = types.NewUUID().String()
-	}
-	req.Spec.JobQuotaRequestDetail.JobId = req.Metadata.Id
-	req.Spec.JobQuotaRequestDetail.QueueId = req.Metadata.QueueId
 	return &domain.Job{
 		BaseModel: types.BaseModel{ID: types.MustParseUUID(req.Metadata.Id)},
 		Metadata:  JobMetaAPI(req.Metadata),

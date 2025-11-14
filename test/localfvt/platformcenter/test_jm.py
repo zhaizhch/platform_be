@@ -200,6 +200,13 @@ class TestJobGrpcManager:
         except grpc.RpcError as err:
             print(f"扩缩容任务报错符合预期：{err}")
             assert err.code() == StatusCode.FAILED_PRECONDITION
+        
+        db = ctx.pgsql_database("PlatformPgsqlDB")
+        rows = db.execute(
+                f"select job_quota_request_detail->'job_id' as job_id,job_quota_request_detail->'queue_id' as queue_id from job_operations where job_id = '{job_id}'"
+            )
+        assert rows[0][0] == job_id
+        assert rows[0][1] == job_meta.queue_id
 
     @pytest.mark.smoke
     def test_stop_jobs(self, ctx, module_data):
