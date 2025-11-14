@@ -43,9 +43,6 @@ type ModelBusiness interface {
 		req *api.ListModelsRequest,
 	) (*api.ListModelsInStatisticsResponse, error)
 
-	// UpdateJobStatus 更新作业状态
-	UpdateJobStatus(ctx context.Context, req *api.UpdateJobStatusRequest) error
-
 	// BatchGetModelUnitWithIDs 根据ID列表获取模型和版本信息
 	BatchGetModelUnitWithIDs(
 		ctx context.Context,

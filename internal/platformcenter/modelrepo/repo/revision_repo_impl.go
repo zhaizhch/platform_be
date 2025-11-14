@@ -98,7 +98,9 @@ func (r *modelRevisionRepoImpl) GetModelRevisionByID(
 	}
 
 	var revision domain.ModelRevisionEntity
-	if err := db.WithContext(ctx).Where("id = ?", id).First(&revision).Error; err != nil {
+	// 将 UUID 转换为字符串，确保 GORM 能正确处理
+	uuidStr := id.String()
+	if err := db.WithContext(ctx).Where("id = ?", uuidStr).First(&revision).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, domain.ErrEntityNotFound
 		}
@@ -531,7 +533,7 @@ func (r *modelRevisionRepoImpl) BatchMarkSourcesAsState(
 	ctx context.Context,
 	tx *gorm.DB,
 	sourceIDs []string,
-	state types.RevisionSourceStatus,
+	state types.RevisionSourceState,
 ) error {
 	if len(sourceIDs) == 0 {
 		return nil
@@ -546,7 +548,7 @@ func (r *modelRevisionRepoImpl) BatchMarkSourcesAsState(
 	err := db.WithContext(ctx).
 		Table("model_revision_sources").
 		Where("id IN ?", sourceIDs).
-		Update("status", string(state)).Error
+		Update("state", string(state)).Error
 	if err != nil {
 		return fmt.Errorf("failed to mark sources as state %s: %w", state, err)
 	}

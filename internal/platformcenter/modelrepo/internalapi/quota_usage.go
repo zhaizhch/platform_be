@@ -35,10 +35,16 @@ func BatchGetModelRevisionQuotaUsages(
 	revisionRepo := repo.NewModelRevisionRepo(db)
 
 	// 构建查询条件
+	// 只查询已分配配额的版本状态
+	// 包括 AVAILABLE、IMPORTING、ALLOCATED、UNAVAILABLE 和 DELETING 状态的版本
+	// 注意：CREATED 状态不包含在内，因为 CREATED 状态表示刚创建但尚未分配存储配额
+	// UNAVAILABLE 状态需要包含，因为是从 IMPORTING 状态转换而来，配额尚未释放
 	conditions := map[string]interface{}{
 		"states": []string{
 			string(types.RevisionStateAvailable),
+			string(types.RevisionStateImporting),
 			string(types.RevisionStateAllocated),
+			string(types.RevisionStateUnavailable),
 			string(types.RevisionStateDeleting),
 		},
 	}

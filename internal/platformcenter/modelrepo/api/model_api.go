@@ -159,16 +159,16 @@ type ModelRevision struct {
 // - 跟踪下载任务的进度和状态
 // - 管理本地存储路径和文件组织
 type ModelRevisionSource struct {
-	ID              string                 `json:"id"`                // 版本源唯一标识符
-	SourceWebsite   string                 `json:"source_website"`    // 来源网站
-	SourceModelID   string                 `json:"source_model_id"`   // 来源模型ID
-	SourceVersion   string                 `json:"source_version"`    // 版本标识符
-	CreatedAt       time.Time              `json:"created_at"`        // 创建时间
-	UpdatedAt       time.Time              `json:"updated_at"`        // 更新时间
-	Status          string                 `json:"status"`            // 下载状态
-	FileStoragePath string                 `json:"file_storage_path"` // 本地存储路径
-	Files           map[string]interface{} `json:"files"`             // 文件列表信息
-	TotalSize       int64                  `json:"total_size"`        // 所有文件总大小（字节）
+	ID              string                    `json:"id"`                // 版本源唯一标识符
+	SourceWebsite   string                    `json:"source_website"`    // 来源网站
+	SourceModelID   string                    `json:"source_model_id"`   // 来源模型ID
+	SourceVersion   string                    `json:"source_version"`    // 版本标识符
+	CreatedAt       time.Time                 `json:"created_at"`        // 创建时间
+	UpdatedAt       time.Time                 `json:"updated_at"`        // 更新时间
+	State           types.RevisionSourceState `json:"state"`             // 版本源状态
+	FileStoragePath string                    `json:"file_storage_path"` // 本地存储路径
+	Files           map[string]interface{}    `json:"files"`             // 文件列表信息
+	TotalSize       int64                     `json:"total_size"`        // 所有文件总大小（字节）
 }
 
 // ModelInfo 创建模型时的模型信息
@@ -361,30 +361,6 @@ type ListModelsInStatisticsResponse struct {
 	Paging *pbcommon.PagingInfo `json:"paging"` // 分页信息，包含总数、当前页等
 
 	Models []*Model `json:"models"`
-}
-
-// JobFile 作业文件信息
-type JobFile struct {
-	Name       string    `json:"name"        validate:"required,min=1,max=1000"`
-	Path       string    `json:"path"        validate:"required,min=1,max=1000"`
-	Size       int64     `json:"size"        validate:"gte=0"`
-	Checksum   string    `json:"checksum"    validate:"max=128"`
-	ModifiedAt time.Time `json:"modified_at"`
-}
-
-// JobStatus 作业状态信息
-type JobStatus struct {
-	SourceID     string     `json:"source_id"     validate:"required,uuid"`
-	Status       string     `json:"status"        validate:"required,oneof=SUCCESS FAILED"`
-	ErrorMessage *string    `json:"error_message"`
-	StoragePath  *string    `json:"storage_path"`
-	Files        []*JobFile `json:"files"`
-	TotalSize    int64      `json:"total_size"` // 所有文件总大小（字节）
-}
-
-// UpdateJobStatusRequest 更新作业状态请求
-type UpdateJobStatusRequest struct {
-	Jobs []*JobStatus `json:"jobs" validate:"required,min=1"`
 }
 
 // DeleteWithScopeRequest 根据作用域删除模型请求

@@ -166,22 +166,40 @@ func convertAPIRevisionToPB(apiRevision *api.ModelRevision) *pb.ModelRevision {
 
 // convertAPIModelStateToPB 转换模型状态
 // 将内部 API 模型状态转换为 gRPC protobuf 模型状态
-// 使用 protobuf 枚举值映射进行转换
+// 状态流转顺序：CREATED -> ALLOCATED -> IMPORTING -> AVAILABLE / UNAVAILABLE -> DELETING
 func convertAPIModelStateToPB(apiState api.ModelState) pb.ModelState {
-	return pb.ModelState(pb.ModelState_value[string(apiState)])
+	switch apiState {
+	case types.ModelStateCreated:
+		return pb.ModelState_CREATED
+	case types.ModelStateAllocated:
+		return pb.ModelState_ALLOCATED
+	case types.ModelStateImporting:
+		return pb.ModelState_IMPORTING
+	case types.ModelStateAvailable:
+		return pb.ModelState_AVAILABLE
+	case types.ModelStateUnavailable:
+		return pb.ModelState_UNAVAILABLE
+	case types.ModelStateDeleting:
+		return pb.ModelState_DELETING
+	default:
+		return pb.ModelState_MODEL_STATE_UNSPECIFIED
+	}
 }
 
 // convertAPIRevisionStateToPB 转换版本状态
+// 状态流转顺序：CREATED -> ALLOCATED -> IMPORTING -> AVAILABLE / UNAVAILABLE -> DELETING
 func convertAPIRevisionStateToPB(state api.RevisionState) pb.RevisionState {
 	switch state {
+	case types.RevisionStateCreated:
+		return pb.RevisionState_REVISION_CREATED
+	case types.RevisionStateAllocated:
+		return pb.RevisionState_REVISION_ALLOCATED
 	case types.RevisionStateImporting:
 		return pb.RevisionState_REVISION_IMPORTING
 	case types.RevisionStateAvailable:
 		return pb.RevisionState_REVISION_AVAILABLE
 	case types.RevisionStateUnavailable:
 		return pb.RevisionState_REVISION_UNAVAILABLE
-	case types.RevisionStateAllocated:
-		return pb.RevisionState_REVISION_ALLOCATED
 	case types.RevisionStateDeleting:
 		return pb.RevisionState_REVISION_DELETING
 	default:

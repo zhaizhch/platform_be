@@ -4,7 +4,6 @@ package business
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -447,23 +446,6 @@ func (b *modelBusiness) validateSortKey(sortKey string) types.APISortKey {
 	return candidate
 }
 
-// calculateTotalFileSize 计算文件列表的总大小
-// 遍历JobFile数组，累加所有文件的大小
-// 参数:
-//   - files: JobFile数组，包含文件信息
-//
-// 返回:
-//   - int64: 所有文件的总大小（字节）
-// func (b *modelBusiness) calculateTotalFileSize(files []*api.JobFile) int64 {
-// 	var totalSize int64
-// 	for _, file := range files {
-// 		if file != nil {
-// 			totalSize += file.Size
-// 		}
-// 	}
-// 	return totalSize
-// }
-
 // processMultiValueStrings 处理多值字符串参数
 // 将可能包含逗号的字符串拆分成数组，并去除空白字符
 // 参数:
@@ -827,126 +809,6 @@ func BuildUploadModelStoragePath(objectUUID types.UUID) string {
 	objectRoot := types.ModelSourcesDir
 	// mountPoint 已经包含开头的 /，所以不需要再加 /
 	return fmt.Sprintf("%s/%s/%s", mountPoint, objectRoot, objectUUID.String())
-}
-
-// ============================================================================
-// 作业状态管理函数
-// ============================================================================
-
-// UpdateJobStatus 更新作业状态
-// 更新模型相关作业的状态，如下载任务、训练任务等
-// 参数:
-//   - ctx: 上下文
-//   - req: 更新作业状态请求，包含作业信息和新状态
-//
-// 返回:
-//   - error: 更新失败时的错误信息
-func (b *modelBusiness) UpdateJobStatus(ctx context.Context, req *api.UpdateJobStatusRequest) error {
-	if req == nil {
-		return commonerrors.NewRPCErrorf(codes.InvalidArguments, "update job status request is nil")
-	}
-
-	if len(req.Jobs) == 0 {
-		return commonerrors.NewRPCErrorf(codes.InvalidArguments, "jobs list is empty")
-	}
-
-	// 验证每个作业信息
-	for i, job := range req.Jobs {
-		if job == nil {
-			return commonerrors.NewRPCErrorf(
-				codes.InvalidArguments,
-				"job at index %d is nil",
-				i,
-			)
-		}
-		if job.SourceID == "" {
-			return commonerrors.NewRPCErrorf(
-				codes.InvalidArguments,
-				"source id at index %d is empty",
-				i,
-			)
-		}
-	}
-
-	// 处理作业状态更新
-	for _, job := range req.Jobs {
-		// 验证作业的TotalSize和Files字段
-		if job.Files != nil {
-			filesBytes, err := json.Marshal(job.Files)
-			if err != nil {
-				return commonerrors.NewRPCErrorf(
-					codes.InvalidArguments,
-					"failed to marshal job files: %v",
-					err,
-				)
-			}
-
-			// 验证Files字段格式
-			if err := domain.ValidateFiles(filesBytes); err != nil {
-				if domain.IsValidationError(err) {
-					return commonerrors.NewRPCErrorf(
-						codes.InvalidArguments,
-						"job files validation failed: %v",
-						err,
-					)
-				}
-				return commonerrors.NewRPCErrorf(
-					codes.ModelRepoFailOnDBOperations,
-					"job files validation error: %v",
-					err,
-				)
-			}
-		}
-
-		// 验证TotalSize字段
-		if err := domain.ValidateTotalSize(job.TotalSize); err != nil {
-			if domain.IsValidationError(err) {
-				return commonerrors.NewRPCErrorf(
-					codes.InvalidArguments,
-					"job total size validation failed: %v",
-					err,
-				)
-			}
-			return commonerrors.NewRPCErrorf(
-				codes.ModelRepoFailOnDBOperations,
-				"job total size validation error: %v",
-				err,
-			)
-		}
-
-		// TODO: 根据SourceID确定作业类型并处理
-		// 目前简化处理，直接更新状态
-		if err := b.updateJobStatusInternal(ctx, job); err != nil {
-			return commonerrors.NewRPCErrorf(
-				codes.ModelRepoFailOnDBOperations,
-				"failed to update job %s: %v",
-				job.SourceID,
-				err,
-			)
-		}
-	}
-
-	return nil
-}
-
-// updateJobStatusInternal 内部作业状态更新方法
-//
-//nolint:unparam // TODO实现中暂时总是返回nil
-func (b *modelBusiness) updateJobStatusInternal(ctx context.Context, job *api.JobStatus) error {
-	_ = ctx
-	// TODO: 根据SourceID确定具体的作业类型并调用相应的处理方法
-	// 目前简化处理，仅记录日志
-	trace.GetLogger(ctx).Infof("Updating job %s to status %s", job.SourceID, job.Status)
-
-	// 当作业完成时，记录文件信息
-	if job.Status == "SUCCESS" && job.Files != nil && len(job.Files) > 0 {
-		trace.GetLogger(ctx).Infof("Job %s completed with %d files, total size: %d bytes",
-			job.SourceID, len(job.Files), job.TotalSize)
-		// TODO: 根据SourceID更新对应的ModelRevisionSource实体的Files和TotalSize字段
-		// 这里需要调用Repository层来更新数据库记录
-	}
-
-	return nil
 }
 
 // ============================================================================

@@ -34,9 +34,12 @@ enum Language {
 // 模型状态
 enum ModelState {
   MODEL_STATE_UNSPECIFIED = 0;
-  IMPORTING = 1;    // 导入中
-  AVAILABLE = 2;    // 可用
-  UNAVAILABLE = 3;  // 不可用
+  CREATED = 1;      // 已创建
+  ALLOCATED = 2;    // 已分配（存储配额扣减后）
+  IMPORTING = 3;    // 导入中
+  AVAILABLE = 4;    // 可用
+  UNAVAILABLE = 5;  // 不可用
+  DELETING = 6;     // 正在删除
 }
 
 // 模型来源网站
@@ -68,11 +71,24 @@ enum ImportMethod {
 // 版本状态
 enum RevisionState {
   REVISION_STATE_UNSPECIFIED = 0;
-  REVISION_IMPORTING = 1;    // 导入中
-  REVISION_AVAILABLE = 2;    // 可用
-  REVISION_UNAVAILABLE = 3;  // 不可用
-  REVISION_ALLOCATED = 4;    // 已分配（存储配额扣减后）
-  REVISION_DELETING = 5;     // 正在删除
+  REVISION_CREATED = 1;      // 已创建
+  REVISION_ALLOCATED = 2;    // 已分配（存储配额扣减后）
+  REVISION_IMPORTING = 3;    // 导入中
+  REVISION_AVAILABLE = 4;    // 可用
+  REVISION_UNAVAILABLE = 5;  // 不可用
+  REVISION_DELETING = 6;     // 正在删除
+}
+
+// 版本源状态
+enum RevisionSourceState {
+  REVISION_SOURCE_STATE_UNSPECIFIED = 0;
+  REVISION_SOURCE_CREATED = 1;    // 已创建
+  REVISION_SOURCE_PENDING = 2;    // 待处理
+  REVISION_SOURCE_RUNNING = 3;    // 运行中
+  REVISION_SOURCE_COMPLETED = 4;  // 已完成
+  REVISION_SOURCE_CANCELED = 5;   // 已取消
+  REVISION_SOURCE_FAILED = 6;     // 失败
+  REVISION_SOURCE_DELETING = 7;   // 正在删除
 }
 
 
@@ -136,7 +152,7 @@ message ModelRevisionSource {
   string source_version = 4 [(validate.rules).string = {max_len: 100, pattern: "^[a-zA-Z0-9._-]+$"}]; // 版本标识符
   google.protobuf.Timestamp created_at = 5 [(google.api.field_behavior) = OUTPUT_ONLY]; // 创建时间
   google.protobuf.Timestamp updated_at = 6 [(google.api.field_behavior) = OUTPUT_ONLY]; // 更新时间
-  string status = 7 [(validate.rules).string = {in: ["downloading", "available", "deleting"]}]; // 下载状态
+  RevisionSourceState state = 7 [(validate.rules).enum = {defined_only: true}]; // 版本源状态
   string file_storage_path = 8 [(validate.rules).string = {min_len: 1, max_len: 500, pattern: "^[a-zA-Z0-9._/-]+$"}]; // 本地存储路径，上限暂定500
   google.protobuf.Struct files = 9; // 文件列表信息
   int64 total_size = 10; // 所有文件的总大小（字节）
@@ -222,24 +238,6 @@ message UpdateModelInfo {
   google.protobuf.Struct extra_info = 8 [(validate.rules).message = {skip: true}]; // 扩展元数据（可选）
 }
 
-// 作业文件信息
-message JobFile {
-  string name = 1 [(validate.rules).string = {min_len: 1, max_len: 1000, pattern: "^[a-zA-Z0-9._-]+$"}]; // 文件名
-  string path = 2 [(validate.rules).string = {min_len: 1, max_len: 1000, pattern: "^[a-zA-Z0-9._/-]+$"}]; // 文件路径
-  int64 size = 3 [(validate.rules).int64.gte = 0]; // 文件大小（字节）
-  string checksum = 4 [(validate.rules).string = {max_len: 128, pattern: "^[a-fA-F0-9]{32}$"}]; // 文件校验和, md5
-  google.protobuf.Timestamp modified_at = 5; // 文件修改时间
-}
-
-// 作业状态信息
-message JobStatus {
-  string source_id = 1 [(validate.rules).string = {uuid: true}]; // 版本源ID
-  string status = 2 [(validate.rules).string = {in: ["SUCCESS", "FAILED"]}]; // 作业终态，因为只有终态会更新状态
-  optional string error_message = 3; // 错误信息（状态为FAILED时提供）
-  optional string storage_path = 4; // 存储路径（状态为SUCCESS时提供）
-  repeated JobFile files = 5; // 文件列表
-  int64 total_size = 6; // 所有文件的总大小（字节）
-}
 
 // 删除失败项
 message DeleteFailureItem {
