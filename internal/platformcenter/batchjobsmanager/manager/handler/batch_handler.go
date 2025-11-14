@@ -4,6 +4,7 @@ package handler
 import (
 	"context"
 	stderrors "errors"
+	"fmt"
 
 	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/check"
@@ -582,7 +583,100 @@ func (h *BatchHandler) checkExternalResource(
 	req *pb.CreateBatchJobRequest,
 	batchJob *entity.BatchJobsEntity,
 ) (*entity.BatchJobsEntity, error) {
-	// 模型
+	if !req.GetIsExpertMode() {
+		return h.checkExternalResourceInLowCodeMode(ctx, req, batchJob)
+	}
+
+	// 镜像
+	imageResponse, err := internalapi.CheckImageStatus(ctx, req.GetHeader(), req.GetImageConfig(), h.imageClient)
+	if err != nil {
+		zap.S().Errorf("check image status failed: %v", err)
+		return nil, errors.NewRPCErrorf(codes.BatchJobExternalServiceError, "failed to check image status: %v", err)
+	}
+	batchJob.RunResult.RuntimeInfo = api.RuntimeImage{
+		ID:       req.GetImageConfig().GetId(),
+		Name:     req.GetImageConfig().GetName(),
+		Image:    imageResponse.Fqin,
+		Launcher: req.GetTrainCodeConfig().GetLaunchCmd(),
+	}
+
+	// 检查公共资源（配额等）
+	return h.checkCommonResources(ctx, req, batchJob)
+}
+
+// checkExternalResourceInLowCodeMode 低代码模式时进行该检查
+func (h *BatchHandler) checkExternalResourceInLowCodeMode(
+	ctx context.Context,
+	req *pb.CreateBatchJobRequest,
+	batchJob *entity.BatchJobsEntity,
+) (*entity.BatchJobsEntity, error) {
+	// 获取vendor 不支持天数
+	machineModel, err := internalapi.GetPhysicalMachineModel(
+		ctx,
+		req.GetResourceConfig()[(string(kubeflowv1.PyTorchJobReplicaTypeWorker))].GetComputingResourceSpec().
+			GetMachineModel(),
+		h.quotaClient,
+	)
+	if err != nil {
+		zap.S().Errorf("[train-service] get gpu vendor failed: %v", err)
+		return nil, err
+	}
+
+	if machineModel.GetResourceDetail().GetVendor() == types.AccelVendorIluvatar {
+		return nil, errors.NewRPCErrorf(codes.InvalidParams, "invalid GPU type, change another queue")
+	}
+
+	// 从模型中验证 模式是否匹配
+	if !req.GetIsExpertMode() {
+		_, err := internalapi.GetModelDetail(ctx, req.GetHeader(), req.GetModelConfig()[0], h.modelClient)
+		if err != nil {
+			zap.S().Errorf("get model detail failed: %v", err)
+			return nil, errors.NewRPCErrorf(codes.BatchJobExternalServiceError,
+				"failed to get model detail: %v", err)
+		}
+		// todo 字段尚未添加
+	}
+
+	// runtime获取
+	runtimeResp, err := internalapi.GetRuntime(
+		ctx,
+		req.GetHeader(),
+		req.GetResourceConfig()[string(kubeflowv1.PyTorchJobReplicaTypeWorker)],
+		machineModel.GetResourceDetail().GetVendor(), string(types.WorkloadTypeTrainingFT),
+		h.runtimeClient,
+	)
+	if err != nil {
+		return nil, err
+	}
+	// 通过runtimeResp构建entity.runResult.runtime
+	batchJob.RunResult.RuntimeInfo = api.RuntimeImage{
+		ID:        runtimeResp.GetId(),
+		Name:      runtimeResp.GetName(),
+		Image:     runtimeResp.GetDefinition().GetImage(),
+		Launcher:  fmt.Sprintf(runtimeResp.GetDefinition().GetLauncher(), req.GetInputDataType()),
+		Envs:      runtimeResp.GetDefinition().Envs,
+		CondaEnv:  runtimeResp.GetDefinition().GetCondaEnvname(),
+		CondaHome: runtimeResp.GetDefinition().GetCondaHome(),
+	}
+	// 设置镜像名
+	batchJob.ImageConfig.Name = runtimeResp.GetName()
+	// 其他字段
+	batchJob.JobCode.CodeSource = types.CodeSource[2]
+	batchJob.JobCode.LaunchCmd = batchJob.RunResult.RuntimeInfo.Launcher
+	batchJob.RunResult.Location = batchJob.RunResult.ModelRevisions[0].StoragePath + "/result/"
+	zap.S().Infof("[train-service] get runtime successfully: %v", batchJob.RunResult.RuntimeInfo)
+
+	// 检查公共资源（配额等）
+	return h.checkCommonResources(ctx, req, batchJob)
+}
+
+// checkCommonResources 检查公共资源，如配额等
+func (h *BatchHandler) checkCommonResources(
+	ctx context.Context,
+	req *pb.CreateBatchJobRequest,
+	batchJob *entity.BatchJobsEntity,
+) (*entity.BatchJobsEntity, error) {
+	// 资源详情
 	modelResponse, err := internalapi.CheckModelStatus(ctx, req.GetHeader(), req.GetModelConfig(), h.modelClient)
 	if err != nil {
 		zap.S().Errorf("check model status failed: %v", err)
@@ -600,37 +694,27 @@ func (h *BatchHandler) checkExternalResource(
 	batchJob.RunResult.ModelRevisions = modelArray
 
 	// 数据集
-	datasetResponse, err := internalapi.CheckDatasetStatus(
-		ctx,
-		req.GetHeader(),
-		req.GetDatasetsConfig(),
-		h.datasetClient,
-	)
-	if err != nil {
-		zap.S().Errorf("check dataset status failed: %v", err)
-		return nil, errors.NewRPCErrorf(codes.BatchJobExternalServiceError, "failed to check dataset status: %v", err)
-	}
-	array := make([]api.DatasetVersion, len(req.GetDatasetsConfig()))
-	for i, dataset := range datasetResponse.GetVersionsBasic() {
-		array[i] = api.DatasetVersion{
-			DatasetID:   dataset.GetDatasetId(),
-			StoragePath: dataset.GetStoragePath(),
-			VersionID:   dataset.GetId(),
+	if len(req.GetDatasetsConfig()) > 0 {
+		datasetResponse, err := internalapi.CheckDatasetStatus(
+			ctx,
+			req.GetHeader(),
+			req.GetDatasetsConfig(),
+			h.datasetClient,
+		)
+		if err != nil {
+			zap.S().Errorf("check dataset status failed: %v", err)
+			return nil, errors.NewRPCErrorf(codes.BatchJobExternalServiceError,
+				"failed to check dataset status: %v", err)
 		}
-	}
-	batchJob.RunResult.DatasetVersionInfo = array
-
-	// 镜像
-	imageResponse, err := internalapi.CheckImageStatus(ctx, req.GetHeader(), req.GetImageConfig(), h.imageClient)
-	if err != nil {
-		zap.S().Errorf("check image status failed: %v", err)
-		return nil, errors.NewRPCErrorf(codes.BatchJobExternalServiceError, "failed to check image status: %v", err)
-	}
-	batchJob.RunResult.RuntimeInfo = api.RuntimeImage{
-		ID:       req.GetImageConfig().GetId(),
-		Name:     req.GetImageConfig().GetName(),
-		Image:    imageResponse.Fqin,
-		Launcher: req.GetTrainCodeConfig().GetLaunchCmd(),
+		array := make([]api.DatasetVersion, len(req.GetDatasetsConfig()))
+		for i, dataset := range datasetResponse.GetVersionsBasic() {
+			array[i] = api.DatasetVersion{
+				DatasetID:   dataset.GetDatasetId(),
+				StoragePath: dataset.GetStoragePath(),
+				VersionID:   dataset.GetId(),
+			}
+		}
+		batchJob.RunResult.DatasetVersionInfo = array
 	}
 
 	// 将 req.GetRuntimeConfig().GetResourceGroups()这个map的value转换成[]*commonpb.ComputingQuotaItem

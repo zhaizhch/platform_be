@@ -202,3 +202,37 @@ INSERT INTO runtime_definitions (
       }
     }'::jsonb
 ) ON CONFLICT (name) DO NOTHING;
+
+-- 批量推理运行时（CUDA）
+INSERT INTO runtime_definitions (
+    name, display_name, description, runtime_type, author, builtin, deprecated, project_id, tags, definition
+) VALUES
+    (
+        'rt25.2-py3.12-offline-infer-cuda',
+        'dl-vllm_rt25.2-py3.12-cuda',
+        'AI推理运行时25.2, 提供Python 3.12和CUDA12.4环境上的推理框架',
+        'dl-inference',
+        'UCI',
+        true,
+        false,
+        NULL,
+        '{
+          "frameworks": ["vllm", "pytorch", "transformer"],
+          "machine_type": ["x86_64"],
+          "gpu_types": ["nvidia", "NV-H100", "NV-H800"]
+        }'::jsonb,
+        '{
+          "labels": {},
+          "annotations": {},
+          "image": "hub.bjuci.io/ai-platform/aipilot-runtime-vllm-rt25.2-py3.12:2.0.0-amd64",
+          "envs": {},
+          "launcher": "sh -c \"set -e\ncd ${DL_TOP_DIR:-/opt/uci/ai-platform}; cd launcher;\npython3 offline_%s.py \n\"",
+          "conda_home": "",
+          "conda_envname": "",
+          "resources": {
+            "cpu":  1,
+            "gpu":  1,
+            "memory": 8192
+          }
+        }'::jsonb
+    ) ON CONFLICT (name) DO NOTHING;

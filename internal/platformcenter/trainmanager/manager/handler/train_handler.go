@@ -14,7 +14,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/common/util"
 	project "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
-	api2 "gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api"
+	trainapi "gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/infra/external"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/internalapi"
@@ -88,7 +88,7 @@ func (h *TrainHandler) GetJobManagerClient() pbjm.JobManagerServiceClient {
 func (h *TrainHandler) GetTaskDetail(
 	ctx context.Context,
 	req *pb.QueryTaskRequest,
-	jobType api2.JobType,
+	jobType trainapi.JobType,
 ) (*pb.GetTaskDetailResponse, error) {
 	// 1 & 2, 校验并解析请求对象，同时进行权限验证
 	checkResult, err := manager.CheckHeaderAndManagementPermissions(
@@ -154,7 +154,7 @@ func (h *TrainHandler) GetTaskDetail(
 func (h *TrainHandler) ListTasks(
 	ctx context.Context,
 	req *pb.ListTasksRequest,
-	jobType api2.JobType,
+	jobType trainapi.JobType,
 ) (*pb.ListTasksResponse, error) {
 	// 1. 校验并解析请求对象，同时进行权限验证
 	checkResult, err := manager.CheckHeaderAndListPermissions(
@@ -240,7 +240,7 @@ func (h *TrainHandler) ListTasks(
 func (h *TrainHandler) BatchDeleteTask(
 	ctx context.Context,
 	req *pb.BatchCancelDeleteRequest,
-	jobType api2.JobType,
+	jobType trainapi.JobType,
 ) (*pb.BatchCancelDeleteResponse, error) {
 	// 1. 校验并解析请求对象，同时进行权限验证
 	// 1.1 必须要管理员模式才能进行操作
@@ -308,7 +308,7 @@ func (h *TrainHandler) BatchDeleteTask(
 func (h *TrainHandler) BatchCancelTask(
 	ctx context.Context,
 	req *pb.BatchCancelDeleteRequest,
-	jobType api2.JobType,
+	jobType trainapi.JobType,
 ) (*pb.BatchCancelDeleteResponse, error) {
 	// 1. 校验并解析请求对象，同时进行权限验证
 	// 1.1 必须要管理员模式才能进行操作
@@ -391,7 +391,7 @@ func (h *TrainHandler) BatchCancelTask(
 func (h *TrainHandler) DeleteTask(
 	ctx context.Context,
 	req *pb.QueryTaskRequest,
-	jobType api2.JobType,
+	jobType trainapi.JobType,
 ) (*commonpb.SuccessResponse, error) {
 	// 1 & 2, 校验并解析请求对象，同时进行权限验证
 	checkResult, err := manager.CheckHeaderAndManagementPermissions(
@@ -443,7 +443,7 @@ func (h *TrainHandler) DeleteTask(
 func (h *TrainHandler) CancelTask(
 	ctx context.Context,
 	req *pb.QueryTaskRequest,
-	jobType api2.JobType,
+	jobType trainapi.JobType,
 ) (*commonpb.SuccessResponse, error) {
 	// 1 & 2, 校验并解析请求对象，同时进行权限验证
 	checkResult, err := manager.CheckHeaderAndManagementPermissions(
@@ -507,7 +507,7 @@ func (h *TrainHandler) CancelTask(
 func (h *TrainHandler) CreateFineTuneTask(
 	ctx context.Context,
 	req *pb.CreateFinetunesTaskRequest,
-	jobType api2.JobType,
+	jobType trainapi.JobType,
 ) (*commonpb.SuccessResponse, error) {
 	// 1, 校验并解析请求对象，同时进行权限验证
 	checkResult, err := manager.CheckHeaderAndCreatePermissions(
@@ -567,7 +567,7 @@ func (h *TrainHandler) CreateFineTuneTask(
 		ctx,
 		req.GetHeader(),
 		req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.PyTorchJobReplicaTypeWorker)],
-		machineModel.GetResourceDetail().GetVendor(),
+		machineModel.GetResourceDetail().GetVendor(), string(types.WorkloadTypeTrainingFT),
 		h.runtimeClient,
 	)
 	if err != nil {
@@ -621,7 +621,7 @@ func (h *TrainHandler) CreateFineTuneTask(
 func (h *TrainHandler) CreateTrainTask(
 	ctx context.Context,
 	req *pb.CreateTrainingsTaskRequest,
-	jobType api2.JobType,
+	jobType trainapi.JobType,
 ) (*commonpb.SuccessResponse, error) {
 	// 1, 校验并解析请求对象，同时进行权限验证
 	checkResult, err := manager.CheckHeaderAndCreatePermissions(

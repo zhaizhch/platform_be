@@ -155,9 +155,10 @@ type RDMAConfig struct {
 
 // RuntimeConfig 运行时配置
 type RuntimeConfig struct {
-	NvidiaGPU      string `mapstructure:"nvidia_gpu"  validate:"required"`
-	WithoutGPU     string `mapstructure:"without_gpu" validate:"required"`
-	WithTianShuGPU string `mapstructure:"tianshu_gpu" validate:"required"`
+	NvidiaGPU      string `mapstructure:"nvidia_gpu"    validate:"required"`
+	WithoutGPU     string `mapstructure:"without_gpu"   validate:"required"`
+	WithTianShuGPU string `mapstructure:"tianshu_gpu"   validate:"required"`
+	InferOffline   string `mapstructure:"infer_offline" validate:"required"`
 }
 
 // InferCenterConfig 推理中心配置

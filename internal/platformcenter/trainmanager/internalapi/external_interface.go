@@ -8,6 +8,7 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
+	"gitlab.bjuci.io/platform-be/internal/common/config"
 	"gitlab.bjuci.io/platform-be/internal/common/env"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
@@ -279,6 +280,37 @@ func CheckModelStatus(
 	return revisionResp, nil
 }
 
+// GetModelDetail ModelRepo 获取模型和版本信息
+func GetModelDetail(
+	ctx context.Context,
+	header *pbcommon.Header,
+	model *pbcommon.ResourceIdentifier,
+	modelClient pbmodel.ModelServiceClient,
+) (*pbmodel.GetModelResponse, error) {
+	resp, err := modelClient.GetModel(
+		ctx,
+		&pbmodel.GetModelRequest{
+			Header:           header,
+			ModelId:          model.GetId(),
+			IncludeRevisions: false,
+		},
+	)
+	if err != nil {
+		zap.S().Error("GetModelDetail",
+			zap.Error(err),
+			zap.Any("model", model),
+		)
+		return nil, errors.NewRPCErrorf(
+			codes.TrainExternalServiceError,
+			"model-manager : failed to get model revision: %v",
+			err,
+		)
+	}
+	zap.S().Infof("GetModelDetail model : %v", resp.GetModel())
+
+	return resp, nil
+}
+
 // CheckDatasetStatus DatasetRepo 获取数据集和版本信息
 func CheckDatasetStatus(ctx context.Context,
 	header *pbcommon.Header,
@@ -343,26 +375,47 @@ func CheckImageStatus(ctx context.Context,
 
 /*************************************  runtime 相关接口 **/
 
+// getRuntimeName 根据作业类型、配额和供应商确定运行时名称
+func getRuntimeName(jobType string, quota *pbcommon.ComputingQuotaItem, vendor string) string {
+	trainConfig := trainutils.GetTrainConfig()
+
+	// 如果是批量推理任务
+	if jobType == string(types.WorkloadTypeBatchInfer) {
+		return trainConfig.Runtime.InferOffline
+	}
+
+	// 对于非批量推理任务，根据计算资源配置选择运行时
+	return getRuntimeNameByComputeResource(quota, vendor, trainConfig)
+}
+
+// getRuntimeNameByComputeResource 根据计算资源配置选择合适的运行时
+func getRuntimeNameByComputeResource(quota *pbcommon.ComputingQuotaItem,
+	vendor string, trainConfig *config.TrainConfig,
+) string {
+	// 判断是否是GPU训练
+	if quota.GetComputingResourceSpec().GetAcceleratorCount() <= 0 {
+		return trainConfig.Runtime.WithoutGPU
+	}
+
+	// GPU训练情况下，根据厂商选择对应的运行时
+	if strings.HasPrefix(vendor, types.AccelVendorNvidia) {
+		return trainConfig.Runtime.NvidiaGPU
+	} else if strings.HasPrefix(vendor, types.AccelVendorIluvatar) {
+		return trainConfig.Runtime.WithTianShuGPU
+	}
+
+	// 默认情况使用无GPU运行时
+	return trainConfig.Runtime.WithoutGPU
+}
+
 // GetRuntime RuntimeManager 获取运行时信息
 func GetRuntime(ctx context.Context,
 	header *pbcommon.Header,
-	quota *pbcommon.ComputingQuotaItem, vendor string,
+	quota *pbcommon.ComputingQuotaItem,
+	vendor, jobType string,
 	runtimeManagerClient pbruntime.RuntimeServiceClient,
 ) (*pbruntime.RuntimeDefinition, error) {
-	var runTimeName string
-	trainConfig := trainutils.GetTrainConfig()
-	// 先判断是否是GPU训练
-	if quota.GetComputingResourceSpec().GetAcceleratorCount() > 0 {
-		if strings.HasPrefix(vendor, types.AccelVendorNvidia) {
-			// 检查是否是Nvidia GPU
-			runTimeName = trainConfig.Runtime.NvidiaGPU
-		} else if strings.HasPrefix(vendor, types.AccelVendorIluvatar) {
-			// 检查是否是Iluvatar GPU
-			runTimeName = trainConfig.Runtime.WithTianShuGPU
-		}
-	} else {
-		runTimeName = trainConfig.Runtime.WithoutGPU
-	}
+	runTimeName := getRuntimeName(jobType, quota, vendor)
 	zap.S().Infof("GetRuntime runtime: %s", runTimeName)
 
 	resp, err := runtimeManagerClient.ListRuntimes(

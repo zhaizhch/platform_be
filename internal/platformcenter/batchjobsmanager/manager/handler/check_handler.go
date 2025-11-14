@@ -11,6 +11,8 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/data"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/batchmanager"
+
+	kubeflowv1 "github.com/kubeflow/training-operator/pkg/apis/kubeflow.org/v1"
 )
 
 // CheckBatchJobParameters check train parameters
@@ -25,42 +27,39 @@ func checkBatchJobParameters(batchJob *pb.CreateBatchJobRequest) error {
 		return errors.New("invalid job type")
 	}
 
-	// 3 check dataset
-	if batchJob.GetDatasetsConfig() != nil {
-		if err := offlinejob.CheckResourceList(batchJob.GetDatasetsConfig(), true); err != nil {
-			return fmt.Errorf("invalid dataset: %w", err)
-		}
-	}
-
 	// 3 check model
-	if err := offlinejob.CheckResourceList(batchJob.GetModelConfig(), false); err != nil {
+	if err := offlinejob.CheckResourceList(batchJob.GetModelConfig()); err != nil {
 		return fmt.Errorf("invalid model: %w", err)
 	}
 
-	// 6 专家模式
+	// 5 专家模式
 	if batchJob.GetIsExpertMode() {
-		// 5 check Image
-		if err := offlinejob.CheckResourceList([]*pbcommon.ResourceIdentifier{batchJob.GetImageConfig()}, false); err != nil {
+		// 1 check Image
+		if err := offlinejob.CheckResourceList([]*pbcommon.ResourceIdentifier{batchJob.GetImageConfig()}); err != nil {
 			return fmt.Errorf("invalid image: %w", err)
 		}
 
-		// check datasets
-		if err := offlinejob.CheckResourceList(batchJob.GetDatasetsConfig(), false); err != nil {
+		// 2 check datasets
+		if err := offlinejob.CheckResourceList(batchJob.GetDatasetsConfig()); err != nil {
 			return fmt.Errorf("invalid dataset: %w", err)
 		}
 
-		// check code
+		// 3 check code
 		if err := offlinejob.CheckTrainCode(batchJob.GetTrainCodeConfig()); err != nil {
 			return fmt.Errorf("invalid code: %w", err)
 		}
 	}
 
-	// 7 资源
+	// 6 资源
 	if batchJob.GetResourceConfig() == nil {
 		return errors.New("invalid resource config")
 	}
 
-	// 8 runtime
+	if batchJob.GetResourceConfig()[string(kubeflowv1.PyTorchJobReplicaTypeWorker)].Replica > 1 {
+		return errors.New("only 1 replica allowed")
+	}
+
+	// 7 runtime
 	if err := checkRunTime(batchJob.GetRuntimeConfig()); err != nil {
 		return fmt.Errorf("invalid runtime: %w", err)
 	}
