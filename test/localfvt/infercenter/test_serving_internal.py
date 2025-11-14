@@ -293,6 +293,16 @@ class TestServingInternalManager:
         assert len(response.data) == 1, f"管理员查询推理服务列表失败: {response}"
         assert response.data[0].inference_service_id == serving_id, f"普通用户查询推理服务列表id错误, 应该是{serving_id}: {response}"
 
+        status, _, res_body = client.get(f"/api/v2/inferenceservices/byopenai?details_mode=true", headers=headers)
+        assert status == 200, f"查询推理服务列表失败, 响应: {pretty_print_json(res_body)}"
+        assert len(res_body.data) == 1, f"应该看到1个推理服务，实际: {pretty_print_json(res_body)}"
+        print(f"✅ 查询平台可见推理服务列表测试通过，用户testuser-4可见的所有服务:{pretty_print_json(res_body)}")
+
+        status, _, res_body = client.get(f"/api/v2/inferenceservices/byopenai?details_mode=false", headers=headers)
+        assert status == 200, f"查询推理服务列表失败, 响应: {pretty_print_json(res_body)}"
+        assert len(res_body.data) == 1, f"应该看到1个推理服务，实际: {pretty_print_json(res_body)}"
+        print(f"✅ 查询平台可见推理服务列表测试通过，用户testuser-4可见的所有服务:{pretty_print_json(res_body)}")
+
         # 普通用户查看项目/组织/平台
         request = serving_pb2.ListInferenceServiceByOpenaiRequest(
             header=header_pb2.Header(
