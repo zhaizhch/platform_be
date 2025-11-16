@@ -183,6 +183,7 @@ enum Ownership {
 - **来源信息**：来源平台、外部模型ID
 - **技术信息**：支持框架列表、规格参数
 - **文档信息**：描述、README
+- **标签信息**：标签列表（tags），用于模型分类和检索，支持多个标签，最多20个，每个标签最大100字符
 - **扩展信息**：扩展元数据（使用 Struct 支持任意字段）
 - **版本信息**：关联的版本列表（仅当请求包含版本时返回）
 
@@ -345,7 +346,8 @@ rpc ListModels(ListModelsRequest) returns (ListModelsResponse)
   - `paging.sort`：排序字段，支持 `created_at`、`updated_at`（可选，默认 `created_at`）
   - `paging.order`：排序顺序，支持 `ASC`、`DESC`（可选，默认 `DESC`）
   - **注意**：由于 `PagingRequest` 是嵌套消息，必须使用点号分隔格式（如 `paging.page_size`），不能使用扁平格式（如 `page_size`）
-- **过滤参数**：名称模糊匹配、类型、状态、拥有者类型等
+- **过滤参数**：名称模糊匹配、类型、状态、拥有者类型、标签列表（tags）等
+  - `tags`：标签列表过滤，支持多值过滤，使用 `tags=tag1&tags=tag2` 格式，或使用 `tags=tag1` 进行单值过滤
 - **选项参数**：是否包含版本列表
 
 **示例**：
@@ -353,6 +355,8 @@ rpc ListModels(ListModelsRequest) returns (ListModelsResponse)
 GET /api/v2/models?paging.page=1&paging.page_size=10&paging.sort=created_at&paging.order=DESC
 GET /api/v2/models?paging.page_size=-1  # 返回全部数据
 GET /api/v2/models  # 不指定分页参数时，返回全部数据
+GET /api/v2/models?tags=llm&tags=text-generation  # 多值标签过滤
+GET /api/v2/models?tags=llm  # 单值标签过滤
 ```
 
 #### 2. 创建模型
@@ -453,6 +457,7 @@ GET /api/v2/models/statistics/list?paging.page=1&paging.page_size=5&paging.sort=
 GET /api/v2/models/statistics/list?paging.page_size=-1  # 返回全部数据
 GET /api/v2/models/statistics/list  # 不指定分页参数时，返回全部数据
 GET /api/v2/models/statistics/list?include_revisions=true&names=model1&types=LLM  # 带过滤条件
+GET /api/v2/models/statistics/list?tags=llm&tags=text-generation  # 多值标签过滤
 ```
 
 **响应字段**：
@@ -1081,6 +1086,7 @@ Business 层实现了基于模型所有权类型的细粒度权限控制，与 S
 - **拥有者索引**：为 `owner_id` 和 `owner_type` 建立索引，优化按拥有者过滤的查询
 - **状态索引**：为模型和版本的 `state` 字段建立索引，支持快速状态过滤
 - **框架索引**：使用 GIN 索引支持 `frameworks` 数组的高效包含查询
+- **标签索引**：使用 GIN 索引支持 `tags` 数组的高效包含查询，支持多值过滤
 - **复合索引**：为常用的查询组合建立复合索引，如 `(model_id, state, deleted_at)`
 - **外键索引**：为所有外键关系建立索引，优化关联查询性能
 
@@ -1189,6 +1195,7 @@ internal/platformcenter/modelrepo/
 ```
 
 ### 更新记录
+- **v2.11**：将模型标签字段从单值 `tag` 改为数组类型 `tags`，支持多个标签（最多20个，每个最大100字符）；更新 `ListModels` 和 `ListModelsInStatistics` 接口支持 `tags` 多值过滤；在数据库中添加 `tags` 字段的 GIN 索引以优化查询性能；更新相关文档说明
 - **v2.10**：统一 `ListModels` 和 `ListModelsInStatistics` 的输入输出格式，移除 `ListModelsInStatisticsRequest` 消息定义，直接复用 `ListModelsRequest`；移除 `GetModelStatistics` 和 `ListModelsInStatistics` 的 `scope` 和 `scope_id` 参数，改为通过 header 中的用户信息和权限相关字段确定统计范围；更新相关文档说明
 - **v2.9**：新增Business层权限检查架构文档，详细说明基于模型所有权类型的细粒度权限控制机制，包括核心权限检查函数、权限检查逻辑和权限检查特点；完善Business层职责描述
 - **v2.8**：重新命名权限检查模式，使用更准确的业务含义：项目级模式、平台级模式、组织级模式、管理员模式、服务密钥模式；更新接口权限分类表格和权限检查函数分类

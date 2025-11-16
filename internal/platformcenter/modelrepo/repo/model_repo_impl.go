@@ -2,6 +2,7 @@ package repo
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -453,6 +454,16 @@ func (r *modelRepoImpl) applyStringArrayCondition(
 	case "usages":
 		trace.GetLogger(ctx).Debugw("ListModels: adding usage filter", "usages", values)
 		return query.Where("usage IN ?", values)
+	case "frameworks":
+		trace.GetLogger(ctx).Debugw("ListModels: processing frameworks condition", "frameworks", values)
+		// frameworks是JSONB类型，使用PostgreSQL的JSONB操作符进行查询
+		// 查询frameworks数组中包含任意一个指定framework的记录
+		return r.applyJSONBArrayCondition(ctx, query, "frameworks", values)
+	case "tags":
+		trace.GetLogger(ctx).Debugw("ListModels: processing tags condition", "tags", values)
+		// tags是JSONB类型，使用PostgreSQL的JSONB操作符进行查询
+		// 查询tags数组中包含任意一个指定tag的记录
+		return r.applyJSONBArrayCondition(ctx, query, "tags", values)
 	// case "visible_org_ids":
 	// 	zap.S().Debugw("ListModels: processing visible org IDs condition", "visible_org_ids", values)
 	// 	return query.Where("organization_id IN ?", values)
@@ -490,6 +501,60 @@ func (r *modelRepoImpl) applyStringArrayCondition(
 	default:
 		return query
 	}
+}
+
+// applyJSONBArrayCondition 应用JSONB数组查询条件
+// 用于查询JSONB数组字段（如frameworks、tags）中包含任意一个指定值的记录
+// 使用PostgreSQL的 @> 操作符进行数组包含查询
+// 使用json.Marshal安全地构建JSONB数组，避免SQL注入风险
+func (r *modelRepoImpl) applyJSONBArrayCondition(
+	ctx context.Context,
+	query *gorm.DB,
+	columnName string,
+	values []string,
+) *gorm.DB {
+	if len(values) == 0 {
+		return query
+	}
+
+	// 对于单个值，直接使用 @> 操作符
+	if len(values) == 1 {
+		// 使用json.Marshal安全地构建JSONB数组，避免特殊字符（引号、反斜杠等）导致的JSON格式错误
+		jsonbArray, err := json.Marshal([]string{values[0]})
+		if err != nil {
+			trace.GetLogger(ctx).Warnw("Failed to marshal JSONB array for single value",
+				"column", columnName, "value", values[0], "error", err)
+			return query
+		}
+		trace.GetLogger(ctx).Debugw("ListModels: applying single JSONB array condition",
+			"column", columnName, "value", string(jsonbArray))
+		return query.Where(columnName+" @> ?", string(jsonbArray))
+	}
+
+	// 对于多个值，使用 OR 条件，匹配包含任意一个值的记录
+	// 直接构建有效的conditions和args，避免索引不匹配问题
+	validConditions := make([]string, 0, len(values))
+	validArgs := make([]interface{}, 0, len(values))
+	for _, value := range values {
+		// 使用json.Marshal安全地构建JSONB数组，避免特殊字符（引号、反斜杠等）导致的JSON格式错误
+		jsonbArray, err := json.Marshal([]string{value})
+		if err != nil {
+			trace.GetLogger(ctx).Warnw("Failed to marshal JSONB array for value",
+				"column", columnName, "value", value, "error", err)
+			// 跳过无效的值，继续处理其他值
+			continue
+		}
+		validConditions = append(validConditions, columnName+" @> ?")
+		validArgs = append(validArgs, string(jsonbArray))
+	}
+	if len(validConditions) == 0 {
+		trace.GetLogger(ctx).Warnw("No valid JSONB array conditions after filtering",
+			"column", columnName, "total_values", len(values))
+		return query
+	}
+	trace.GetLogger(ctx).Debugw("ListModels: applying multiple JSONB array conditions",
+		"column", columnName, "values", values, "valid_count", len(validConditions))
+	return query.Where("("+strings.Join(validConditions, " OR ")+")", validArgs...)
 }
 
 // applyPagination 应用分页参数

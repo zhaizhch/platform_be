@@ -374,6 +374,7 @@ func ConvertAPIModelToPB(apiModel *api.Model) *pb.Model {
 		Frameworks:       apiModel.Frameworks,
 		Description:      apiModel.Description,
 		Readme:           apiModel.Readme,
+		Tags:             apiModel.Tags,
 		State:            convertAPIModelStateToPB(apiModel.State),
 		CreatedAt:        timestamppb.New(apiModel.CreatedAt),
 		UpdatedAt:        timestamppb.New(apiModel.UpdatedAt),

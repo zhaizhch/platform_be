@@ -570,6 +570,79 @@ class TestModelRepo:
                     print(f"Resource ID: {body.id}")
             print("✓ Update model test passed")
 
+            # 测试5.1: 更新模型tags字段（验证optional字段的独立更新）
+            print("\n=== Test 5.1: Update Model Tags (Optional Field) ===")
+            # 先获取当前模型信息，用于验证其他字段不会被更新
+            status, _, get_body = client.get(
+                f"/api/v2/models/{model_id}",
+                headers=full_header
+            )
+            original_name = None
+            original_usage = None
+            original_language = None
+            if status == 200 and hasattr(get_body, 'model'):
+                original_name = getattr(get_body.model, 'name', None)
+                original_usage = getattr(get_body.model, 'usage', None)
+                original_language = getattr(get_body.model, 'language', None)
+                print(f"Original model info - name: {original_name}, usage: {original_usage}, language: {original_language}")
+            
+            # 只更新tags字段（根据proto定义，usage和language都是optional，不传递时不应更新）
+            update_tags = ["updated-tag-value", "tag2", "tag3"]
+            update_tag_body = {
+                "model_info": {
+                    "tags": update_tags
+                }
+            }
+            
+            status, _, body = client.put(
+                f"/api/v2/models/{model_id}",
+                body=update_tag_body,
+                headers=full_header
+            )
+            
+            assert status in [200, 201, 204], (
+                f"Expected 200, 201 or 204 but got {status}. Response: {body}"
+            )
+            print("Model tags updated successfully")
+            
+            # 验证tags是否更新成功，同时验证其他optional字段未被更新
+            status, _, body = client.get(
+                f"/api/v2/models/{model_id}",
+                headers=full_header
+            )
+            
+            assert status == 200, f"Failed to get model: {status}"
+            assert hasattr(body, 'model'), "Response should contain model"
+            
+            model = body.model
+            # 验证tags已更新
+            if hasattr(model, 'tags'):
+                assert isinstance(model.tags, list), f"Expected tags to be a list, got {type(model.tags)}"
+                # 验证tags包含所有更新的值
+                for tag in update_tags:
+                    assert tag in model.tags, f"Expected tag '{tag}' in tags, got {model.tags}"
+                print(f"✓ Model tags verified: {model.tags}")
+            else:
+                print("Warning: model object has no tags attribute")
+            
+            # 验证其他optional字段（usage、language）未被意外更新
+            if original_name:
+                current_name = getattr(model, 'name', None)
+                assert current_name == original_name, f"Name should not change: expected {original_name}, got {current_name}"
+                print(f"✓ Model name unchanged: {current_name}")
+            
+            if original_usage:
+                current_usage = getattr(model, 'usage', None)
+                assert current_usage == original_usage, f"Usage should not change: expected {original_usage}, got {current_usage}"
+                print(f"✓ Model usage unchanged: {current_usage}")
+            
+            if original_language:
+                current_language = getattr(model, 'language', None)
+                assert current_language == original_language, f"Language should not change: expected {original_language}, got {current_language}"
+                print(f"✓ Model language unchanged: {current_language}")
+            
+            print("✓ Update model tags test passed (verified optional fields behavior)")
+
             # 测试6: 获取模型统计信息（纯统计）- platform
             # 注意：现在通过header中的organization和project信息确定统计范围，不再使用scope和scope_id参数
             print("\n=== Test 6: Get Model Statistics (platform) ===")
@@ -1708,6 +1781,67 @@ class TestModelRepo:
                 else:
                     print("Response structure not as expected")
             print(f"✓ ownertypes={OWNER_TYPE_ORGANIZATION} filter test passed")
+
+            # 测试5.5: 测试tags过滤条件
+            print("\n=== Test 5.5: Filter by tags ===")
+            # 先创建一个带tags的模型用于测试
+            test_tag = "test-tag-filter"
+            create_model_body = {
+                "model_info": {
+                    "name": "test-model-with-tags",
+                    "type": "LLM",
+                    "usage": "USAGE_TEXT_GENERATION",
+                    "language": "CN_EN",
+                    "frameworks": ["pytorch"],
+                    "description": "用于tags过滤测试的模型",
+                    "readme": "# 测试模型",
+                    "tags": [test_tag, "another-tag"]
+                },
+                "revision_info": {
+                    "name": "v1.0.0",
+                    "import_method": "MANUAL_UPLOAD",
+                    "readme": "# 测试版本",
+                    "upload_estimated_size": 1024000,
+                    "upload_model_id": "test/test-model"
+                }
+            }
+            create_status, _, create_body = client.post(
+                "/api/v2/models",
+                body=create_model_body,
+                headers=full_header
+            )
+            test_model_id = None
+            if create_status in [200, 201] and hasattr(create_body, 'model_id'):
+                test_model_id = create_body.model_id
+                print(f"Created test model with tags: {test_model_id}")
+            
+            # 测试tags过滤（支持多值过滤，使用tags参数）
+            status, _, body = client.get(
+                f"/api/v2/models?paging.page=1&paging.page_size=10&tags={test_tag}",
+                headers=full_header
+            )
+            
+            print(f"Status: {status}")
+            assert status in [200, 201, 204], (
+                f"Expected 200, 201 or 204 but got {status}. Response: {body}"
+            )
+            
+            if status == 200:
+                assert body is not None
+                if hasattr(body, 'models'):
+                    assert isinstance(body.models, list)
+                    print(f"Found {len(body.models)} models with tags containing {test_tag}")
+                    # 验证所有返回的模型都有匹配的tag
+                    for model in body.models:
+                        if hasattr(model, 'tags'):
+                            assert isinstance(model.tags, list), f"Expected tags to be a list, got {type(model.tags)}"
+                            assert test_tag in model.tags, f"Expected tag '{test_tag}' in tags {model.tags}"
+                            print(f"✓ Model {getattr(model, 'id', 'unknown')} has tag '{test_tag}' in tags: {model.tags}")
+                        else:
+                            print("Warning: model object has no tags attribute")
+                else:
+                    print("Response structure not as expected")
+            print("✓ tags filter test passed")
 
             # 测试6: 测试ownertypes过滤条件 - PLATFORM类型
             print(f"\n=== Test 6: Filter by ownertypes={OWNER_TYPE_PLATFORM} ===")

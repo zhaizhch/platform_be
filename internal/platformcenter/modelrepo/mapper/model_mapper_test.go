@@ -97,7 +97,7 @@ func TestModelMapper_ToEntity(t *testing.T) {
 		},
 	}
 
-	mapper := &ModelMapper{}
+	mapper := NewModelMapper()
 
 	// Run test cases with different input scenarios
 	for _, tt := range tests {
@@ -148,7 +148,7 @@ func TestModelMapper_ToAPI(t *testing.T) {
 		OrganizationID: &uuid3,
 	}
 
-	mapper := &ModelMapper{}
+	mapper := NewModelMapper()
 	apiModel, err := mapper.ToAPI(context.Background(), entity)
 	require.NoError(t, err)
 
@@ -202,7 +202,7 @@ func TestModelMapper_CreateRequestToEntity(t *testing.T) {
 		},
 	}
 
-	mapper := &ModelMapper{}
+	mapper := NewModelMapper()
 	header := &common.Header{
 		User: &common.User{
 			Id: 12345, // 设置用户ID
@@ -254,7 +254,7 @@ func TestModelMapper_UpdateRequestToEntity(t *testing.T) {
 		},
 	}
 
-	mapper := &ModelMapper{}
+	mapper := NewModelMapper()
 	err := mapper.UpdateRequestToEntity(updateReq, existingEntity)
 
 	// Verify incremental update was successful
@@ -284,7 +284,7 @@ func TestModelMapper_ToEntityList(t *testing.T) {
 		},
 	}
 
-	mapper := &ModelMapper{}
+	mapper := NewModelMapper()
 	entities, err := mapper.ToEntityList(apiModels)
 
 	require.NoError(t, err)
@@ -312,7 +312,7 @@ func TestModelMapper_ToAPIList(t *testing.T) {
 		},
 	}
 
-	mapper := &ModelMapper{}
+	mapper := NewModelMapper()
 	apiModels, err := mapper.ToAPIList(context.Background(), entities)
 	require.NoError(t, err)
 
@@ -395,7 +395,7 @@ func TestModelMapper_ConvertSpecsJSON(t *testing.T) {
 		},
 	}
 
-	mapper := &ModelMapper{}
+	mapper := NewModelMapper()
 	ctx := context.Background()
 
 	for _, tt := range tests {
@@ -467,7 +467,7 @@ func TestModelMapper_ConvertSpecsJSON(t *testing.T) {
 
 // TestModelMapper_ConvertSpecsJSON_Empty tests the handling of empty specs
 func TestModelMapper_ConvertSpecsJSON_Empty(t *testing.T) {
-	mapper := &ModelMapper{}
+	mapper := NewModelMapper()
 	ctx := context.Background()
 
 	// Test with empty specs
@@ -492,7 +492,7 @@ func TestModelMapper_ConvertSpecsJSON_Empty(t *testing.T) {
 
 // TestModelMapper_ConvertSpecsJSON_InvalidJSON tests the handling of invalid JSON
 func TestModelMapper_ConvertSpecsJSON_InvalidJSON(t *testing.T) {
-	mapper := &ModelMapper{}
+	mapper := NewModelMapper()
 	ctx := context.Background()
 
 	// Test with invalid JSON

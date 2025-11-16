@@ -55,6 +55,7 @@ type ModelEntity struct {
 	Frameworks  datatypes.JSON `json:"frameworks"  gorm:"column:frameworks;type:jsonb"` // 支持的算法框架，JSON格式
 	Description *string        `json:"description" gorm:"type:text"`                    // 模型描述，可选，文本类型
 	Readme      string         `json:"readme"      gorm:"not null;type:text"`           // 模型说明文档，必填，文本类型
+	Tags        datatypes.JSON `json:"tags"        gorm:"column:tags;type:jsonb"`       // 模型标签列表，JSON格式存储
 
 	// 状态和来源字段
 	State         string  `json:"state"           gorm:"not null;size:50;default:'UNAVAILABLE';check:state IN ('CREATED', 'IMPORTING', 'AVAILABLE', 'ALLOCATED', 'UNAVAILABLE', 'DELETING')"` // 模型状态，限定枚举值

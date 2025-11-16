@@ -50,8 +50,14 @@ func (m *ModelMapper) ToEntity(apiModel *api.Model) (*domain.ModelEntity, error)
 		return nil, nil
 	}
 
+	// 防御性检查：确保jsonUtils不为nil
+	if m.jsonUtils == nil {
+		return nil, errors.NewRPCErrorf(codes.ModelRepoMapperToEntityFailed, "jsonUtils is not initialized")
+	}
+
 	// Convert Frameworks from []string to datatypes.JSON
-	frameworksJSON, err := m.convertFrameworksToJSON(apiModel.Frameworks)
+	// 注意：ToEntity没有ctx参数，使用context.Background()，但实际使用中应该传入ctx
+	frameworksJSON, err := m.jsonUtils.ConvertStringArrayToJSON(context.Background(), apiModel.Frameworks, "frameworks")
 	if err != nil {
 		return nil, err
 	}
@@ -69,6 +75,14 @@ func (m *ModelMapper) ToEntity(apiModel *api.Model) (*domain.ModelEntity, error)
 		Readme:      apiModel.Readme,
 		State:       string(apiModel.State),
 	}
+
+	// Convert Tags from []string to datatypes.JSON
+	// 注意：ToEntity没有ctx参数，使用context.Background()，但实际使用中应该传入ctx
+	tagsJSON, err := m.jsonUtils.ConvertStringArrayToJSON(context.Background(), apiModel.Tags, "tags")
+	if err != nil {
+		return nil, err
+	}
+	entity.Tags = tagsJSON
 
 	// Set BaseModel fields
 	if err := m.setBaseModelFields(entity, apiModel); err != nil {
@@ -89,26 +103,6 @@ func (m *ModelMapper) ToEntity(apiModel *api.Model) (*domain.ModelEntity, error)
 	}
 
 	return entity, nil
-}
-
-// convertFrameworksToJSON converts frameworks from []string to datatypes.JSON
-func (m *ModelMapper) convertFrameworksToJSON(frameworks []string) (datatypes.JSON, error) {
-	var frameworksJSON datatypes.JSON
-	if frameworks != nil {
-		frameworksBytes, err := json.Marshal(frameworks)
-		if err != nil {
-			return nil, errors.NewRPCErrorf(
-				codes.ModelRepoMapperToEntityFailed,
-				"failed to marshal frameworks: %v",
-				err,
-			)
-		}
-		frameworksJSON = datatypes.JSON(frameworksBytes)
-	} else {
-		// Default to empty array
-		frameworksJSON = datatypes.JSON([]byte("[]"))
-	}
-	return frameworksJSON, nil
 }
 
 // setBaseModelFields sets the BaseModel fields (ID, CreatedAt, UpdatedAt)
@@ -191,41 +185,28 @@ func (m *ModelMapper) setJSONFields(entity *domain.ModelEntity, apiModel *api.Mo
 	return nil
 }
 
-// convertFrameworksFromJSON converts Frameworks JSON field from entity to API model
-// Parameters:
-//   - ctx: context for logging and tracing
-//   - entity: source domain entity
-//
-// Returns:
-//   - []string: converted frameworks array
-//   - error: if JSON unmarshaling fails
-func (m *ModelMapper) convertFrameworksFromJSON(ctx context.Context, entity *domain.ModelEntity) ([]string, error) {
-	logger := trace.GetLogger(ctx)
-
-	var frameworks []string
-	if len(entity.Frameworks) > 0 && string(entity.Frameworks) != "null" {
-		logger.Debugw("Unmarshaling frameworks JSON", "frameworks_data", string(entity.Frameworks))
-		if err := json.Unmarshal(entity.Frameworks, &frameworks); err != nil {
-			logger.Errorw(
-				"Failed to unmarshal frameworks JSON",
-				"error",
-				err,
-				"frameworks_data",
-				string(entity.Frameworks),
-			)
-			return nil, errors.NewRPCErrorf(
-				codes.ModelRepoMapperToAPIFailed,
-				"failed to unmarshal frameworks: %v",
-				err,
-			)
-		}
-		logger.Debugw("Successfully unmarshaled frameworks", "frameworks_count", len(frameworks))
-	} else {
-		frameworks = []string{}
-		logger.Debug("No frameworks data found, using empty array")
+// convertTagsToJSON 将tags字符串数组转换为JSON格式
+// 使用JSONConversionUtils的公共函数，保持代码一致性
+func convertTagsToJSON(ctx context.Context, jsonUtils *JSONConversionUtils, tags []string) (datatypes.JSON, error) {
+	// 防御性检查：确保jsonUtils不为nil
+	if jsonUtils == nil {
+		return nil, errors.NewRPCErrorf(codes.ModelRepoMapperToEntityFailed, "jsonUtils cannot be nil")
 	}
+	return jsonUtils.ConvertStringArrayToJSON(ctx, tags, "tags")
+}
 
-	return frameworks, nil
+// convertTagsFromJSON 将JSON格式的tags转换为字符串数组
+// 使用JSONConversionUtils的公共函数，保持代码一致性
+func convertTagsFromJSON(
+	ctx context.Context,
+	jsonUtils *JSONConversionUtils,
+	tagsJSON datatypes.JSON,
+) ([]string, error) {
+	// 防御性检查：确保jsonUtils不为nil
+	if jsonUtils == nil {
+		return nil, errors.NewRPCErrorf(codes.ModelRepoMapperToAPIFailed, "jsonUtils cannot be nil")
+	}
+	return jsonUtils.ConvertJSONToStringArray(ctx, tagsJSON, "tags")
 }
 
 // convertOptionalUUIDFields converts optional UUID fields from entity to API model
@@ -390,7 +371,11 @@ func (m *ModelMapper) ToAPI(ctx context.Context, entity *domain.ModelEntity) (*a
 	logger.Debugw("Converting model entity to API", "model_id", entity.ID.String(), "model_name", entity.Name)
 
 	// Convert Frameworks from datatypes.JSON to []string
-	frameworks, err := m.convertFrameworksFromJSON(ctx, entity)
+	// 防御性检查：确保jsonUtils不为nil
+	if m.jsonUtils == nil {
+		return nil, errors.NewRPCErrorf(codes.ModelRepoMapperToAPIFailed, "jsonUtils is not initialized")
+	}
+	frameworks, err := m.jsonUtils.ConvertJSONToStringArray(ctx, entity.Frameworks, "frameworks")
 	if err != nil {
 		return nil, err
 	}
@@ -416,6 +401,13 @@ func (m *ModelMapper) ToAPI(ctx context.Context, entity *domain.ModelEntity) (*a
 
 	// Convert optional UUID fields
 	m.convertOptionalUUIDFields(ctx, entity, apiModel)
+
+	// Convert Tags from datatypes.JSON to []string
+	tags, err := convertTagsFromJSON(ctx, m.jsonUtils, entity.Tags)
+	if err != nil {
+		return nil, err
+	}
+	apiModel.Tags = tags
 
 	// Convert optional string fields
 	m.convertOptionalStringFields(ctx, entity, apiModel)
@@ -529,7 +521,9 @@ func (m *ModelMapper) CreateRequestToEntity(
 	entity.ClusterID = &platformEntityID
 
 	// Set optional fields
-	m.setOptionalFields(entity, modelInfo)
+	if err := m.setOptionalFields(entity, modelInfo); err != nil {
+		return nil, err
+	}
 
 	// Set JSON fields
 	if err := m.setJSONFieldsFromModelInfo(entity, modelInfo); err != nil {
@@ -550,20 +544,18 @@ func (m *ModelMapper) createBaseEntity(modelInfo *api.ModelInfo) (*domain.ModelE
 	now := time.Now()
 
 	// Convert Frameworks from []string to datatypes.JSON
-	var frameworksJSON datatypes.JSON
-	if modelInfo.Frameworks != nil {
-		frameworksBytes, err := json.Marshal(modelInfo.Frameworks)
-		if err != nil {
-			return nil, errors.NewRPCErrorf(
-				codes.ModelRepoMapperToEntityFailed,
-				"failed to marshal frameworks: %v",
-				err,
-			)
-		}
-		frameworksJSON = datatypes.JSON(frameworksBytes)
-	} else {
-		// Default to empty array
-		frameworksJSON = datatypes.JSON([]byte("[]"))
+	// 防御性检查：确保jsonUtils不为nil
+	if m.jsonUtils == nil {
+		return nil, errors.NewRPCErrorf(codes.ModelRepoMapperToEntityFailed, "jsonUtils is not initialized")
+	}
+	// 注意：createBaseEntity没有ctx参数，使用context.Background()，但实际使用中应该传入ctx
+	frameworksJSON, err := m.jsonUtils.ConvertStringArrayToJSON(
+		context.Background(),
+		modelInfo.Frameworks,
+		"frameworks",
+	)
+	if err != nil {
+		return nil, err
 	}
 
 	entity := &domain.ModelEntity{
@@ -696,9 +688,29 @@ func (m *ModelMapper) determineOwnerTypeAndID(organizationID, projectID types.UU
 }
 
 // setOptionalFields sets optional string fields
-func (m *ModelMapper) setOptionalFields(entity *domain.ModelEntity, modelInfo *api.ModelInfo) {
+// 注意：此函数没有ctx参数，内部使用context.Background()，但实际使用中应该传入ctx
+func (m *ModelMapper) setOptionalFields(entity *domain.ModelEntity, modelInfo *api.ModelInfo) error {
+	// 防御性检查：确保参数不为nil
+	if entity == nil {
+		return errors.NewRPCErrorf(codes.InvalidArguments, "entity cannot be nil")
+	}
+	if modelInfo == nil {
+		return errors.NewRPCErrorf(codes.InvalidArguments, "modelInfo cannot be nil")
+	}
+	if m.jsonUtils == nil {
+		return errors.NewRPCErrorf(codes.ModelRepoMapperToEntityFailed, "jsonUtils is not initialized")
+	}
+
 	// 总是设置Description字段，即使为空字符串也要设置
 	entity.Description = &modelInfo.Description
+
+	// 设置Tags字段（JSON格式）
+	// 注意：setOptionalFields没有ctx参数，使用context.Background()，但实际使用中应该传入ctx
+	tagsJSON, err := convertTagsToJSON(context.Background(), m.jsonUtils, modelInfo.Tags)
+	if err != nil {
+		return err
+	}
+	entity.Tags = tagsJSON
 
 	if modelInfo.SourceWebsite != "" {
 		sourceWebsite := string(modelInfo.SourceWebsite)
@@ -707,6 +719,7 @@ func (m *ModelMapper) setOptionalFields(entity *domain.ModelEntity, modelInfo *a
 	if modelInfo.SourceModelID != "" {
 		entity.SourceModelID = &modelInfo.SourceModelID
 	}
+	return nil
 }
 
 // setJSONFields sets JSON fields (Specs and ExtraInfo)
@@ -746,6 +759,8 @@ func (m *ModelMapper) setJSONFieldsFromModelInfo(entity *domain.ModelEntity, mod
 //
 // Returns:
 //   - error: errors during update, mainly JSON serialization errors
+//
+//nolint:gocyclo // 这里需要根据请求参数更新实体字段
 func (m *ModelMapper) UpdateRequestToEntity(req *api.UpdateModelRequest, entity *domain.ModelEntity) error {
 	if req == nil {
 		return errors.NewRPCErrorf(codes.InvalidArguments, "update model request cannot be nil")
@@ -759,28 +774,50 @@ func (m *ModelMapper) UpdateRequestToEntity(req *api.UpdateModelRequest, entity 
 
 	updateInfo := req.ModelInfo
 
+	// 防御性检查：确保jsonUtils不为nil
+	if m.jsonUtils == nil {
+		return errors.NewRPCErrorf(codes.ModelRepoMapperToEntityFailed, "jsonUtils is not initialized")
+	}
+
 	// Only update non-empty fields provided in the request, maintaining incremental update semantics
 	if updateInfo.Name != "" {
 		entity.Name = updateInfo.Name
 	}
+	// Usage字段：只有当不是空字符串时才更新（空字符串表示不更新）
 	if updateInfo.Usage != "" {
 		entity.Usage = string(updateInfo.Usage)
 	}
+	// Language字段：只有当不是空字符串时才更新（空字符串表示不更新）
 	if updateInfo.Language != "" {
 		entity.Language = string(updateInfo.Language)
 	}
 	if updateInfo.Frameworks != nil {
 		// Convert []string to datatypes.JSON
-		frameworksBytes, err := json.Marshal(updateInfo.Frameworks)
+		// 注意：UpdateRequestToEntity没有ctx参数，使用context.Background()，但实际使用中应该传入ctx
+		frameworksJSON, err := m.jsonUtils.ConvertStringArrayToJSON(
+			context.Background(),
+			updateInfo.Frameworks,
+			"frameworks",
+		)
 		if err != nil {
-			return errors.NewRPCErrorf(codes.ModelRepoMapperToEntityFailed, "failed to marshal frameworks: %v", err)
+			return err
 		}
-		entity.Frameworks = datatypes.JSON(frameworksBytes)
+		entity.Frameworks = frameworksJSON
 	}
 
 	// Convert optional string fields
 	if updateInfo.Description != nil {
 		entity.Description = updateInfo.Description
+	}
+	// 处理Tags字段（数组类型）
+	if updateInfo.Tags != nil {
+		// 如果客户端传递了tags字段，则更新（包括空数组）
+		// 注意：UpdateRequestToEntity没有ctx参数，使用context.Background()，但实际使用中应该传入ctx
+		tagsJSON, err := convertTagsToJSON(context.Background(), m.jsonUtils, updateInfo.Tags)
+		if err != nil {
+			return err
+		}
+		entity.Tags = tagsJSON
 	}
 
 	// Automatically update modification timestamp
