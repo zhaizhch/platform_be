@@ -318,6 +318,9 @@ func convertDatasetResultToProto(result *business.DatasetDetailResult, includeVe
 			CreatedAt:      result.Dataset.CreatedAt.Format(time.RFC3339),
 			UpdatedAt:      result.Dataset.UpdatedAt.Format(time.RFC3339),
 			Ownership:      pbcommon.Ownership(result.Dataset.OwnerType),
+			Category:       convertDatasetCategoryToProto(result.Dataset.Category),
+			Format:         convertDatasetFormatToProto(result.Dataset.Format),
+			Purpose:        convertPurposeToProto(result.Dataset.Purpose),
 			SourceName:     result.Dataset.SourceName,
 		},
 	}
@@ -427,7 +430,51 @@ func convertDatasetVersionToProto(version *api.DatasetVersion) *pb.DatasetVersio
 	return response
 }
 
-// convertDatasetCategory 转换数据集分类
+// convertDatasetCategoryToProto converts types.DatasetCategory to pb.DatasetCategory
+func convertDatasetCategoryToProto(category types.DatasetCategory) pb.DatasetCategory {
+	switch category {
+	case types.DatasetCategoryLLMFT:
+		return pb.DatasetCategory_LLM_FT
+	case types.DatasetCategoryOthers:
+		return pb.DatasetCategory_CAT_OTHERS
+	default:
+		return pb.DatasetCategory_CAT_OTHERS
+	}
+}
+
+// convertDatasetFormatToProto converts types.DatasetFormat to pb.DatasetFormat
+func convertDatasetFormatToProto(format types.DatasetFormat) pb.DatasetFormat {
+	switch format {
+	case types.DatasetFormatAlpacaFT:
+		return pb.DatasetFormat_ALPACA_FT
+	case types.DatasetFormatShareGPTFT:
+		return pb.DatasetFormat_SHAREGPT_FT
+	case types.DatasetFormatOpenAIFT:
+		return pb.DatasetFormat_OPENAI_FT
+	case types.DatasetFormatOthers:
+		return pb.DatasetFormat_FMT_OTHERS
+	default:
+		return pb.DatasetFormat_FMT_OTHERS
+	}
+}
+
+// convertPurposeToProto converts types.WorkloadType to pbcommon.WorkloadType
+func convertPurposeToProto(purpose types.WorkloadType) pbcommon.WorkloadType {
+	switch purpose {
+	case types.WorkloadTypeTraining:
+		return pbcommon.WorkloadType_TRAINING
+	case types.WorkloadTypeInfer:
+		return pbcommon.WorkloadType_INFER
+	case types.WorkloadTypeDsPreprocess:
+		return pbcommon.WorkloadType_DS_PREPROCESS
+	case types.WorkloadTypeBatchInfer:
+		return pbcommon.WorkloadType_BATCH_INFER
+	default:
+		return pbcommon.WorkloadType_TRAINING
+	}
+}
+
+// ... existing code ...
 func convertDatasetCategory(pbCategory pb.DatasetCategory) types.DatasetCategory {
 	switch pbCategory {
 	case pb.DatasetCategory_LLM_FT:

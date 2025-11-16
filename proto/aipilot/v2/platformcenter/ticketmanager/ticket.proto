@@ -106,6 +106,12 @@ message DataImportResponseInfo {
   repeated string allowed_extensions = 7;  // Allowed file extensions (e.g., ["json", "jsonl", "csv", "parquet"])
 }
 
+// Simplified data import info for list response
+message DataImportListInfo {
+  string dataset_id = 1;
+  string version_id = 2;
+}
+
 // Model import ticket creation request fields
 message ModelImportCreateInfo {
   string model_id = 1 [(validate.rules).string = {ignore_empty: false, uuid: true}];
@@ -123,6 +129,12 @@ message ModelImportResponseInfo {
 
   // Disallowed file extensions
   repeated string disallowed_extensions = 5;  // Disallowed file extensions (e.g., ["exe", "bat", "sh", "py"])
+}
+
+// Simplified model import info for list response
+message ModelImportListInfo {
+  string model_id = 1;
+  string version_id = 2;
 }
 
 // Ticket list item
@@ -144,6 +156,12 @@ message TicketListItem {
   // 非终态工单，表示从工单创建到当前的时间间隔，终态工单不显示
   int64 duration = 15;      // Duration in seconds (from creation to completion/close/now)
   int32 restart = 16;                // How many times the ticket has been restarted (0 = not restarted, 1 = restarted once, etc.)
+  
+  // Extra information based on ticket type
+  oneof extra_info {
+    DataImportListInfo data_import_info = 17;  // For DATA_IMPORT type tickets
+    ModelImportListInfo model_import_info = 18; // For MODEL_IMPORT type tickets
+  }
 }
 
 
