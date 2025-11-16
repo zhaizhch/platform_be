@@ -1035,20 +1035,20 @@ class TestModelRepo:
             # 构建admin用户的认证头
             basic_auth_header = header.get_basic_auth_header("admin", "admin")
 
-            # 添加组织ID和项目ID到header，并启用管理模式
+            # 测试1: 设置平台级共享模型推荐状态（成功场景）
+            print("\n=== Test 1: Set Model Recommend (Platform Model, Management Mode) ===")
+            # 使用平台级共享模型（owner_type == 4）
+            # 使用 Qwen2.5-7B-Instruct，这是平台级共享模型
+            # 注意：对于平台共享模型的推荐操作，组织和项目ID应该为空
             request_header = header.get_request_header(
-                organization="a1b2c3d4-e5f6-4890-abcd-ef1234567890",
-                project="b2c3d4e5-f6a7-4891-bcde-f23456789012",
+                organization=None,  # 平台共享模型没有组织ID
+                project=None,       # 平台共享模型没有项目ID
                 in_management_mode=True  # 必须在管理模式下才能设置推荐
             )
 
             # 合并认证头和请求头
             full_header = {**basic_auth_header, **request_header}
-
-            # 测试1: 设置平台级共享模型推荐状态（成功场景）
-            print("\n=== Test 1: Set Model Recommend (Platform Model, Management Mode) ===")
-            # 使用平台级共享模型（owner_type == 4）
-            # 使用 Qwen2.5-7B-Instruct，这是平台级共享模型
+            
             model_id = "5d6367c2-17a8-4d2a-b9ce-dd070229e442"  # Qwen2.5-7B-Instruct (owner_type=4)
             
             request_body = {
@@ -1091,6 +1091,108 @@ class TestModelRepo:
 
         except Exception as e:
             print(f"Admin test failed with exception: {e}")
+            traceback.print_exc()
+            raise
+
+    @pytest.mark.smoke
+    @pytest.mark.regression
+    def test_set_model_recommend_non_admin_denied(self, ctx, platform_auth_headers):
+        """测试非平台管理员进行推荐操作时应该被拒绝"""
+        try:
+            print("Starting non-admin model recommend test...")
+
+            # 先启动 PlatformCenter 服务
+            print("Getting PlatformCenter server...")
+            platform_server = ctx.grpc_server("PlatformCenter")
+            print(f"Platform server: {platform_server}")
+
+            # 启动 PlatformCenter 服务
+            print("Starting PlatformCenter service...")
+            platform_server.start()
+            print("PlatformCenter service started successfully")
+
+            # 等待 PlatformCenter 完全启动
+            import time
+            print("Waiting for PlatformCenter to be fully ready...")
+            time.sleep(2)
+
+            # 再启动 QuotaManager 服务
+            print("Starting QuotaManager service...")
+            quota_server = ctx.grpc_server("QuotaManagerServer")
+            quota_server.start(timeout=60)
+            print("QuotaManager service started successfully")
+
+            print("Getting HTTP client...")
+            client = platform_server.client(endpoint="restful")
+            print(f"HTTP client: {client}")
+
+            # 使用普通用户（非admin）的认证头
+            user_auth_header = platform_auth_headers["testuser-1"]
+
+            # 测试场景1: 普通用户，非管理模式，尝试推荐平台共享模型
+            print("\n=== Test 1: Non-admin User, Non-management Mode (Expected 403) ===")
+            request_header = header.get_request_header(
+                organization=None,  # 平台共享模型没有组织ID
+                project=None,       # 平台共享模型没有项目ID
+                in_management_mode=False  # 非管理模式
+            )
+
+            # 合并认证头和请求头
+            full_header = {**user_auth_header, **request_header}
+            
+            model_id = "5d6367c2-17a8-4d2a-b9ce-dd070229e442"  # Qwen2.5-7B-Instruct (owner_type=4)
+            
+            request_body = {
+                "recommend": True
+            }
+
+            status, _, body = client.put(
+                f"/api/v2/models/{model_id}/recommend",
+                body=request_body,
+                headers=full_header
+            )
+
+            print(f"Status: {status}")
+            if body is not None:
+                print(f"Body: {body}")
+
+            # 期望返回 403 权限错误
+            assert status == 403, (
+                f"Expected 403 (Permission Denied) but got {status}. Response: {body}"
+            )
+            print("✓ Non-admin user in non-management mode correctly denied")
+
+            # 测试场景2: 普通用户，管理模式，尝试推荐平台共享模型
+            print("\n=== Test 2: Non-admin User, Management Mode (Expected 403) ===")
+            request_header = header.get_request_header(
+                organization=None,  # 平台共享模型没有组织ID
+                project=None,       # 平台共享模型没有项目ID
+                in_management_mode=True  # 管理模式，但用户不是平台管理员
+            )
+
+            # 合并认证头和请求头
+            full_header = {**user_auth_header, **request_header}
+
+            status, _, body = client.put(
+                f"/api/v2/models/{model_id}/recommend",
+                body=request_body,
+                headers=full_header
+            )
+
+            print(f"Status: {status}")
+            if body is not None:
+                print(f"Body: {body}")
+
+            # 期望返回 403 权限错误（因为用户不是平台管理员）
+            assert status == 403, (
+                f"Expected 403 (Permission Denied) but got {status}. Response: {body}"
+            )
+            print("✓ Non-admin user in management mode correctly denied")
+
+            print("✓ All non-admin model recommend tests completed successfully")
+
+        except Exception as e:
+            print(f"Non-admin test failed with exception: {e}")
             traceback.print_exc()
             raise
 
