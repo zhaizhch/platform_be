@@ -360,7 +360,9 @@ func (s *ModelRepoService) GetModel(ctx context.Context, req *pb.GetModelRequest
 	trace.GetLogger(ctx).Infof("GetModel: userID=%d, orgID=%s, projectID=%s, modelID=%s, includeRevisions=%v",
 		userID, orgID, projectID, req.ModelId, req.IncludeRevisions)
 
-	// 权限检查：GetModel 需要 orgUUID 和 projectUUID 都不为空
+	// 权限检查：GetModel 允许 orgUUID 和 projectUUID 为空
+	// 因为查看平台级或组织级共享模型时，可能不需要项目ID
+	// 业务层会根据模型类型进行更细粒度的权限检查
 	if err := s.checkGetModelPermissions(userID, orgUUID, projectUUID); err != nil {
 		return nil, err
 	}
@@ -964,9 +966,11 @@ func (s *ModelRepoService) checkBatchDeleteModelsPermissions(userID int64, orgUU
 }
 
 // checkGetModelPermissions 检查 GetModel 权限
-// GetModel 需要 orgUUID 和 projectUUID 都不为空
+// GetModel 允许 orgUUID 和 projectUUID 为空
+// 因为查看平台级或组织级共享模型时，可能不需要项目ID或组织ID
+// 业务层会根据模型类型进行更细粒度的权限检查
 func (s *ModelRepoService) checkGetModelPermissions(userID int64, orgUUID, projectUUID types.UUID) error {
-	return s.checkUserMembership(userID, orgUUID, projectUUID, true, true)
+	return s.checkUserMembership(userID, orgUUID, projectUUID, false, false)
 }
 
 // checkUpdateModelPermissions 检查 UpdateModel 权限

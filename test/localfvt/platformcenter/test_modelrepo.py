@@ -5190,6 +5190,18 @@ class TestModelRepo:
             print("\n--- Test 4: Missing Organization and Project ID ---")
             minimal_header = {**basic_auth_header}
             
+            # 测试PLATFORM模型：不需要组织ID和项目ID，应该可以访问
+            if "PLATFORM" in model_ids:
+                model_id = model_ids["PLATFORM"]
+                status, _, body = client.get(
+                    f"/api/v2/models/{model_id}?include_revisions=false",
+                    headers=minimal_header,
+                )
+                print(f"Get PLATFORM model {model_id} without org/project -> status: {status}")
+                # 平台级模型不需要组织ID和项目ID，应该可以访问
+                assert status in [200, 201], f"PLATFORM model should be accessible without org/project ID, got {status}"
+            
+            # 测试ORGANIZATION、PROJECT、USER模型：缺少必要ID应该被业务层拒绝
             for ot in ["ORGANIZATION", "PROJECT", "USER"]:
                 if ot not in model_ids:
                     continue
@@ -5201,8 +5213,8 @@ class TestModelRepo:
                 )
                 print(f"Get {ot} model {model_id} without org/project -> status: {status}")
                 
-                # 缺少必要参数应该被拒绝
-                assert status in [400, 403], f"{ot} model should be denied without org/project ID, got {status}"
+                # 缺少必要参数应该被业务层拒绝（返回403，不再是400，因为handler层已允许ID为空）
+                assert status == 403, f"{ot} model should be denied without org/project ID by business layer, got {status}"
 
             print("\n✓ Get model by owner type access test completed")
 
