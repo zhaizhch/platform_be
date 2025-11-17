@@ -49,6 +49,12 @@ func GetUsersSimplifiedInfoWithFuzzyName(
 	return userInfo, nil
 }
 
+// GetUsersWithRoles get all platform users and their global roles
+func GetUsersWithRoles(db *gorm.DB) ([]*iamapi.UserDetailResponse, error) {
+	iamDB := dbmodel.NewIAMDB()
+	return iamDB.GetAllUsersWithRoles(db)
+}
+
 func buildSimplifiedUserInfo(user *iamapi.User) *api.SimplifiedUserInfo {
 	return &api.SimplifiedUserInfo{
 		ID:          user.ID,

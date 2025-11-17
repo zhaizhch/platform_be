@@ -7,6 +7,7 @@ import (
 
 	apicommon "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
 	pbapi "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/authmanager"
@@ -93,12 +94,15 @@ func (iamdb *iamDB) GetUserGlobalRolesAndStatus(db *gorm.DB, users []*api.User) 
 	platformID := types.MustParseUUID(types.PlatformEntityID)
 
 	userBasicInfos := make([]*pb.UserBasicInfo, 0, len(users))
+	platformRoleUser := apicommon.RoleInfoMap[apicommon.RoleIDMap[apicommon.PlatformRoleUser]]
 	for _, r := range users {
 		var upr pbapi.UserPeerRelation
 		if err := db.Model(&pbapi.UserPeerRelation{}).
 			Where("user_id = ? AND peer_type = ? AND peer_id = ?", r.ID, platformType, platformID).
 			First(&upr).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
+				// normal user's role relation is not stored in DB, add it to return if the user doesn't
+				// have any other global roles
 				ur := &pb.UserBasicInfo{
 					UserId:                    r.ID,
 					UserName:                  r.Username,
@@ -107,8 +111,8 @@ func (iamdb *iamDB) GetUserGlobalRolesAndStatus(db *gorm.DB, users []*api.User) 
 					Email:                     r.Email,
 					CreatedAt:                 r.CreatedAt.Format(time.RFC3339),
 					Status:                    apicommon.ACTIVE,
-					GlobalRoleNameList:        []string{""},
-					GlobalRoleDisplayNameList: []string{""},
+					GlobalRoleNameList:        []string{apicommon.PlatformRoleUser.String()},
+					GlobalRoleDisplayNameList: []string{platformRoleUser.DisplayName},
 				}
 				userBasicInfos = append(userBasicInfos, ur)
 				continue
@@ -124,6 +128,7 @@ func (iamdb *iamDB) GetUserGlobalRolesAndStatus(db *gorm.DB, users []*api.User) 
 			zap.S().Errorf("failed to get user roles for user %d, error: %v", r.ID, err)
 			return nil, fmt.Errorf("failed to get user roles: %w", err)
 		}
+
 		var roles []api.Role
 		if err := db.Model(&api.Role{}).
 			Where("id IN ?", roleIDs).
@@ -140,8 +145,8 @@ func (iamdb *iamDB) GetUserGlobalRolesAndStatus(db *gorm.DB, users []*api.User) 
 				Email:                     r.Email,
 				CreatedAt:                 r.CreatedAt.Format(time.RFC3339),
 				Status:                    upr.Status,
-				GlobalRoleNameList:        []string{""},
-				GlobalRoleDisplayNameList: []string{""},
+				GlobalRoleNameList:        []string{apicommon.PlatformRoleUser.String()},
+				GlobalRoleDisplayNameList: []string{platformRoleUser.DisplayName},
 			}
 			userBasicInfos = append(userBasicInfos, ur)
 			continue
@@ -169,4 +174,46 @@ func (iamdb *iamDB) GetUserGlobalRolesAndStatus(db *gorm.DB, users []*api.User) 
 	}
 
 	return userBasicInfos, nil
+}
+
+type userInfoRaw struct {
+	api.User
+	RoleIDsStr string `gorm:"column:role_ids_str"`
+}
+
+func (iamdb *iamDB) GetAllUsersWithRoles(db *gorm.DB) ([]*api.UserDetailResponse, error) {
+	tx := db.Model(&api.User{})
+
+	aggFunc := "STRING_AGG(ur.role_id::text, ',')"
+	if db.Dialector.Name() == "sqlite" {
+		aggFunc = "GROUP_CONCAT(ur.role_id, ',')"
+	}
+
+	tx = tx.Select(`
+		users.id, 
+		users.username, 
+		users.display_name,`+
+		aggFunc+` AS role_ids_str`).
+		Joins(`LEFT JOIN user_peer_relations up ON up.user_id = users.id AND up.peer_type=? AND up.
+deleted_at IS NULL`, types.PlatformLevel).
+		Joins(`LEFT JOIN user_relation_roles ur ON ur.user_peer_relation_id = up.id AND ur.deleted_at IS NULL`).
+		Group("users.id")
+
+	// scan to MemberInfoRaw firstly which will store multiple role ids as string in format roleID,roleID
+	var usersRaw []*userInfoRaw
+	if err := tx.Scan(&usersRaw).Error; err != nil {
+		return nil, err
+	}
+	usersWithRole := make([]*api.UserDetailResponse, len(usersRaw))
+	for i, raw := range usersRaw {
+		usersWithRole[i] = &api.UserDetailResponse{
+			UserBasicInfo: raw.User,
+		}
+		usersWithRole[i].UserRoleIDs = util.ConvertIntStringToSlice(raw.RoleIDsStr)
+		if len(usersWithRole[i].UserRoleIDs) == 0 {
+			usersWithRole[i].UserRoleIDs = []int64{apicommon.RoleIDMap[apicommon.PlatformRoleUser]}
+		}
+	}
+
+	return usersWithRole, nil
 }

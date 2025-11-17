@@ -11,8 +11,8 @@ import (
 
 // AuthDBModel defines the interface for user database operations.
 type AuthDBModel interface {
-	CreateUser(db *gorm.DB, user *api.User, globalRoleNames []string) error
-	UpdateUserGlobalRole(db *gorm.DB, userID int64, RoleNameList []string) error
+	CreateUser(db *gorm.DB, user *api.User, RoleIDList []int64) error
+	UpdateUserGlobalRole(db *gorm.DB, userID int64, RoleIDList []int64) error
 	UpdateUser(db *gorm.DB, userID int64, colNames []UserColumn, colValues []interface{}) error
 	DeleteUser(db *gorm.DB, userID int64) error
 }

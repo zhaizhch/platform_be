@@ -15,6 +15,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	iamapi "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
 	iaminternal "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/dbmodel"
@@ -1124,4 +1125,107 @@ func (s *PlatformPMService) checkOwnerOnChange(
 	}
 
 	return nil
+}
+
+// GetScopedUsersInRoles query users in specified scope and return user list grouped by roles
+func (s *PlatformPMService) GetScopedUsersInRoles(
+	ctx context.Context,
+	request *pb.GetScopedUsersRequest,
+) (*pb.ScopedUserListInRoles, error) {
+	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+	inManagementMode := request.Header.GetContext().GetInManagementMode()
+	if !inManagementMode {
+		return nil, errorrpc.NewRPCError(codes.PermissionDenied,
+			"no permission in non-management mode")
+	}
+
+	var scopeID types.UUID
+	if request.ScopeType != types.PlatformLevel {
+		scopeID = types.MustParseUUIDContainEmptyStr(request.ScopeId)
+		if scopeID.IsEmpty() {
+			return nil, errorrpc.NewRPCError(codes.InvalidParams,
+				fmt.Sprintf("scope_id must be specified for %s type", request.ScopeType))
+		}
+	} else {
+		scopeID = apicommon.GetPlatformID()
+	}
+
+	// check permissions
+	if !isGlobalAdmin(s.pmDBModel.GetDB(), userID) {
+		if request.ScopeType == types.PlatformLevel {
+			return nil, errorrpc.NewRPCError(codes.PermissionDenied,
+				"no permission")
+		}
+		// do permission check
+		permissionItem := &permissionItemInternal{
+			UserID: userID,
+			OrgUnit: &internalapi.OrgUnit{
+				Type: request.ScopeType,
+				ID:   scopeID,
+			},
+			Operation: "list scoped users",
+			Permissions: []apicommon.PlatformPermission{
+				apicommon.PermissionViewMember,
+			},
+			InManagementMode: true,
+			FailOnNoneActive: false,
+		}
+		err := verifyPermissionInternal(
+			s.pmDBModel.GetDB(),
+			logger,
+			permissionItem)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	var memberInfoList []*api.MemberInfo
+	var userInfoList []*iamapi.UserDetailResponse
+	var err error
+	if request.ScopeType == types.PlatformLevel {
+		userInfoList, err = iaminternal.GetUsersWithRoles(s.pmDBModel.GetDB())
+	} else {
+		memberInfoList, _, err = s.pmDBModel.GetMemberList(request.ScopeType, scopeID, &api.MemberQuery{
+			Paging: types.NewNoPaging(),
+		})
+	}
+	if err != nil {
+		errMsg := fmt.Sprintf("failed on user query DB operations: %s", err)
+		logger.Errorf(errMsg)
+		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
+	}
+	if len(userInfoList) == 0 && len(memberInfoList) == 0 {
+		return nil, nil
+	}
+
+	return &pb.ScopedUserListInRoles{
+		RoleUserList: buildMemberListGroupedByRoles(request.ScopeType, memberInfoList, userInfoList),
+		OwnerUser:    s.getOrgUnitOwner(request.ScopeType, scopeID),
+	}, nil
+}
+
+func (s *PlatformPMService) getOrgUnitOwner(orgUnitType string, orgUnitID types.UUID) string {
+	commonQueryParam := api.CommonQueryParam{
+		IDs: []types.UUID{orgUnitID},
+	}
+	if orgUnitType == types.OrganizationLevel {
+		organizations, _, _ := s.pmDBModel.GetOrganizationList(&api.OrganizationQuery{
+			Paging:           types.NewNoPaging(),
+			CommonQueryParam: commonQueryParam,
+		})
+		if len(organizations) == 1 {
+			return organizations[0].OwnerDisplayName
+		}
+	} else if orgUnitType == types.ProjectLevel {
+		projects, _, _ := s.pmDBModel.GetProjectList(&api.ProjectQuery{
+			Paging:           types.NewNoPaging(),
+			CommonQueryParam: commonQueryParam,
+		})
+		if len(projects) == 1 {
+			return projects[0].OwnerDisplayName
+		}
+	}
+	return ""
 }

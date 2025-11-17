@@ -5,6 +5,7 @@ package manager
 import (
 	"testing"
 
+	apicommon "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
@@ -50,19 +51,24 @@ func (s *AuthTestSuite) SetupTest() {
 
 func (s *AuthTestSuite) BeforeTest(suiteName, testName string) {
 	s.DatabaseSuiteWithData.BeforeTest(suiteName, testName)
+	_ = s.iamService.LoadBuildInRolePermissions()
 }
 
 func (s *AuthTestSuite) TestAuthUser() {
 	// create first user test-user-1
 	phone1 := "13800000001"
 	user1, err := s.authManager.CreateUser(&pb.CreateUserRequest{
-		UserName:           "test-user-1",
-		DisplayName:        "Test User 1",
-		Password:           "password1",
-		Phone:              &phone1,
-		Email:              "test-user-1@test.com",
-		GlobalRoleNameList: []string{"Admin", "PlatformReportingAnalyst"},
-	})
+		UserName:    "test-user-1",
+		DisplayName: "Test User 1",
+		Password:    "password1",
+		Phone:       &phone1,
+		Email:       "test-user-1@test.com",
+		GlobalRoleIdList: []int64{
+			apicommon.RoleIDMap[apicommon.PlatformRoleAdmin],
+			apicommon.RoleIDMap[apicommon.PlatformRoleAnalyst],
+		},
+	},
+	)
 	s.Nil(err)
 	s.NotZero(user1.UserId)
 
@@ -83,12 +89,14 @@ func (s *AuthTestSuite) TestAuthUser() {
 	// create second user test-user-2
 	phone2 := "13800000002"
 	user2, err := s.authManager.CreateUser(&pb.CreateUserRequest{
-		UserName:           "test-user-2",
-		DisplayName:        "Test User 2",
-		Password:           "password2",
-		Phone:              &phone2,
-		Email:              "test-user-2@test.com",
-		GlobalRoleNameList: []string{"PlatformReportingAnalyst"},
+		UserName:    "test-user-2",
+		DisplayName: "Test User 2",
+		Password:    "password2",
+		Phone:       &phone2,
+		Email:       "test-user-2@test.com",
+		GlobalRoleIdList: []int64{
+			apicommon.RoleIDMap[apicommon.PlatformRoleAnalyst],
+		},
 	})
 	s.Nil(err)
 	s.NotZero(user2.UserId)
@@ -110,12 +118,14 @@ func (s *AuthTestSuite) TestAuthUser() {
 	// create user test-user-3 failed with deplicate username
 	phone3 := "13800000003"
 	user3, err := s.authManager.CreateUser(&pb.CreateUserRequest{
-		UserName:           "test-user-2",
-		DisplayName:        "Test User 3",
-		Password:           "password3",
-		Phone:              &phone3,
-		Email:              "test-user-3@test.com",
-		GlobalRoleNameList: []string{"PlatformReportingAnalyst"},
+		UserName:    "test-user-2",
+		DisplayName: "Test User 3",
+		Password:    "password3",
+		Phone:       &phone3,
+		Email:       "test-user-3@test.com",
+		GlobalRoleIdList: []int64{
+			apicommon.RoleIDMap[apicommon.PlatformRoleAnalyst],
+		},
 	})
 	s.Nil(user3)
 	s.Error(err)
@@ -154,8 +164,10 @@ func (s *AuthTestSuite) TestAuthUser() {
 
 	// update test-user-1's global role
 	err = s.authManager.UpdateUserGlobalRole(&pb.UpdateUserRolesRequest{
-		UserId:       user1.UserId,
-		RoleNameList: []string{"OrganizationAdmin"},
+		UserId: user1.UserId,
+		RoleIdList: []int64{
+			apicommon.RoleIDMap[apicommon.PlatformRoleAnalyst],
+		},
 	})
 	s.Nil(err)
 }

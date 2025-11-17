@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"gitlab.bjuci.io/platform-be/internal/common/env"
@@ -230,4 +231,16 @@ func NormalizeRelativePath(path string) string {
 	// 去掉开头的斜杠（相对路径不应该以斜杠开头）
 	cleaned = strings.TrimPrefix(cleaned, "/")
 	return cleaned
+}
+
+// ConvertIntStringToSlice 将以逗号分隔的int64数字组成的string转换为[]int64
+func ConvertIntStringToSlice(intStr string) []int64 {
+	strSlice := strings.Split(intStr, ",")
+	intSlice := make([]int64, 0, len(strSlice))
+	for _, strID := range strSlice {
+		if id, err := strconv.ParseInt(strID, 10, 64); err == nil {
+			intSlice = append(intSlice, id)
+		}
+	}
+	return intSlice
 }

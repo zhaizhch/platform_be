@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
 
 	"gorm.io/gorm"
@@ -148,7 +149,7 @@ func (dbm *pmDBModel) GetUserLocatedOrganizations(
 		func(raw *userOrganizationRaw) *api.UserOrganization {
 			return &api.UserOrganization{
 				Organization: raw.Organization,
-				RoleIDs:      convertIntStringToSlice(raw.RoleIDsStr),
+				RoleIDs:      util.ConvertIntStringToSlice(raw.RoleIDsStr),
 			}
 		},
 	)
@@ -201,7 +202,7 @@ func (dbm *pmDBModel) GetUserLocatedProjects(
 		func(raw *userProjectRaw) *api.UserProject {
 			return &api.UserProject{
 				Project: raw.Project,
-				RoleIDs: convertIntStringToSlice(raw.RoleIDsStr),
+				RoleIDs: util.ConvertIntStringToSlice(raw.RoleIDsStr),
 			}
 		},
 	)
@@ -252,7 +253,7 @@ func (dbm *pmDBModel) GetUserLocatedQueues(
 		func(raw *userQueueRaw) *api.UserQueue {
 			return &api.UserQueue{
 				Queue:   raw.Queue,
-				RoleIDs: convertIntStringToSlice(raw.RoleIDsStr),
+				RoleIDs: util.ConvertIntStringToSlice(raw.RoleIDsStr),
 			}
 		},
 	)
