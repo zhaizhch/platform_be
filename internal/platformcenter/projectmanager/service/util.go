@@ -664,6 +664,9 @@ func getUserQuotaInOrgUnits(
 			})
 		}
 	}
+	if len(userStorageInfoList) == 0 {
+		return nil, nil
+	}
 	quotaMap, rpcErr := qmClient.ListUserStorageQuota(ctx, &pbqmc.ListStorageQuotaRequest{
 		Header:              header,
 		UserStorageInfoList: userStorageInfoList,
