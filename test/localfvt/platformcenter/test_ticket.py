@@ -269,12 +269,24 @@ class TestTicketManagerList:
         assert len(res_body.tickets) == 2
         print(f"查询到 {len(res_body.tickets)} 个工单")
         
-        # 验证每个工单都有项目相关字段
+        # Verify each ticket has project-related fields
         for ticket in res_body.tickets:
             assert ticket.project_id, f"Ticket {ticket.id} should have project_id"
             assert ticket.project_name, f"Ticket {ticket.id} should have project_name"
             assert ticket.organization_id, f"Ticket {ticket.id} should have organization_id"
             assert ticket.organization_name, f"Ticket {ticket.id} should have organization_name"
+            
+            # Verify extra info based on ticket type
+            if ticket.type == 1:  # DATA_IMPORT type
+                assert ticket.HasField('data_import_info'), f"DATA_IMPORT ticket {ticket.id} should have data_import_info"
+                assert ticket.data_import_info.dataset_id, f"DATA_IMPORT ticket {ticket.id} should have dataset_id"
+                assert ticket.data_import_info.version_id, f"DATA_IMPORT ticket {ticket.id} should have version_id"
+                print(f"Ticket {ticket.id}: dataset_id={ticket.data_import_info.dataset_id}, version_id={ticket.data_import_info.version_id}")
+            elif ticket.type == 2:  # MODEL_IMPORT type
+                assert ticket.HasField('model_import_info'), f"MODEL_IMPORT ticket {ticket.id} should have model_import_info"
+                assert ticket.model_import_info.model_id, f"MODEL_IMPORT ticket {ticket.id} should have model_id"
+                assert ticket.model_import_info.version_id, f"MODEL_IMPORT ticket {ticket.id} should have version_id"
+                print(f"Ticket {ticket.id}: model_id={ticket.model_import_info.model_id}, version_id={ticket.model_import_info.version_id}")
         
         """测试按类型过滤工单"""
         

@@ -20,7 +20,7 @@ import (
 func convertBizTicketsToProto(bizTickets []*business.BizTicketListItem) []*pb.TicketListItem {
 	protoTickets := make([]*pb.TicketListItem, 0, len(bizTickets))
 	for _, bizTicket := range bizTickets {
-		// 处理duration字段
+		// Handle duration field
 		var duration int64
 		if bizTicket.Duration != nil {
 			duration = *bizTicket.Duration
@@ -28,7 +28,7 @@ func convertBizTicketsToProto(bizTickets []*business.BizTicketListItem) []*pb.Ti
 
 		itemType := pb.TicketType(pb.TicketType_value[bizTicket.Type])
 
-		protoTickets = append(protoTickets, &pb.TicketListItem{
+		ticketItem := &pb.TicketListItem{
 			Id:                bizTicket.ID.String(),
 			Title:             bizTicket.Title,
 			Status:            bizTicket.Status,
@@ -45,7 +45,34 @@ func convertBizTicketsToProto(bizTickets []*business.BizTicketListItem) []*pb.Ti
 			ProjectId:         bizTicket.ProjectID.String(),
 			ProjectName:       bizTicket.ProjectName,
 			Restart:           bizTicket.Restart, // safe: Restart only stores 0 or 1
-		})
+		}
+
+		// Set extra info based on ticket type
+		ticketType := api.FromStringTicketType(bizTicket.Type)
+		switch ticketType {
+		case api.TicketTypeDataImport:
+			var dataImportInfo pb.DataImportCreateInfo
+			if err := protojson.Unmarshal(bizTicket.ExtraInfo, &dataImportInfo); err == nil {
+				ticketItem.ExtraInfo = &pb.TicketListItem_DataImportInfo{
+					DataImportInfo: &pb.DataImportListInfo{
+						DatasetId: dataImportInfo.DatasetId,
+						VersionId: dataImportInfo.VersionId,
+					},
+				}
+			}
+		case api.TicketTypeModelImport:
+			var modelImportInfo pb.ModelImportCreateInfo
+			if err := protojson.Unmarshal(bizTicket.ExtraInfo, &modelImportInfo); err == nil {
+				ticketItem.ExtraInfo = &pb.TicketListItem_ModelImportInfo{
+					ModelImportInfo: &pb.ModelImportListInfo{
+						ModelId:   modelImportInfo.ModelId,
+						VersionId: modelImportInfo.VersionId,
+					},
+				}
+			}
+		}
+
+		protoTickets = append(protoTickets, ticketItem)
 	}
 
 	return protoTickets

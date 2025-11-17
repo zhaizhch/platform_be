@@ -258,8 +258,10 @@ class TestDatasetManager:
         assert get_status == 200
         assert get_res_body.dataset_item.id == dataset_id
         assert get_res_body.dataset_item.name == "TestDataset"
-        # 验证新增字段
-        # assert isinstance(get_res_body.dataset_item.tags, dict)  # Original line causing error
+        # Verify new fields: category, format, and purpose
+        assert get_res_body.dataset_item.category == "LLM_FT"
+        assert get_res_body.dataset_item.format == "ALPACA_FT"
+        assert get_res_body.dataset_item.purpose == "TRAINING"
         # Check if tags is a namespace object with expected attributes
         assert hasattr(get_res_body.dataset_item.tags, 'environment')
         assert hasattr(get_res_body.dataset_item.tags, 'project')
