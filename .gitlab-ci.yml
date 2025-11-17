@@ -15,6 +15,14 @@ fvt-job:
     - docker
   before_script:
     - mkdir -p .go
+    - |
+      if [ -f venv/pyvenv.cfg ]; then
+        if command -v python3 >/dev/null 2>&1; then
+          python3 -c "import os, pathlib, re; cfg_path = pathlib.Path('venv/pyvenv.cfg'); text = cfg_path.read_text(); root = os.getcwd(); cfg_path.write_text(re.sub(r'/[^ \\n]*/venv', root + '/venv', text))"
+        else
+          echo "python3 not available, skipping venv/pyvenv.cfg rewrite"
+        fi
+      fi
   script:
     - make citest
     - echo "FVT test completed successfully"
