@@ -68,7 +68,7 @@ service DatasetManagerService {
     // Header:
     //   X-Original-File-Name: 原始文件名，透传
     //   X-File-Name: 网关保存的临时文件路径，该参数由nginx配置添加
-    rpc UploadVersionFile(UploadVersionFileRequest) returns (aipilot.v2.common.SuccessResponse) {
+    rpc UploadVersionFile(UploadVersionFileRequest) returns (UploadVersionFileResponse) {
       option (google.api.http) = {
         post: "/api/v2/datasets/{dataset_id}/versions/{version_id}/upload"
         body: "*"
@@ -206,6 +206,14 @@ service DatasetManagerService {
 
   // 版本状态更新(内部接口，ticket调用)
   rpc VersionUpdateStatus(VersionCompleteRequest) returns (aipilot.v2.common.SuccessResponse){
+  }
+
+  // 获取指定状态和导入方法的版本列表（内部接口，worker调用）
+  rpc GetVersionsByStatus(GetVersionsByStatusRequest) returns (GetVersionsByStatusResponse) {
+  }
+
+  // 批量获取数据集版本信息（内部接口，工单获取名称调用）
+  rpc BatchGetDatasetVersionInfo(BatchGetDatasetVersionInfoRequest) returns (BatchGetDatasetVersionInfoResponse) {
   }
     
 }

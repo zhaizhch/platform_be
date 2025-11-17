@@ -128,6 +128,15 @@ type PreprocessJobWithNames struct {
 	TargetVersionName string
 }
 
+// DatasetVersionInfoItem 数据集版本信息项（内部接口用）
+type DatasetVersionInfoItem struct {
+	DatasetID   types.UUID                `json:"dataset_id"`
+	DatasetName string                    `json:"dataset_name"`
+	VersionID   types.UUID                `json:"version_id"`
+	VersionName string                    `json:"version_name"`
+	Status      types.DatasetVersionState `json:"status"`
+}
+
 // UploadRequest contains the information needed for uploading a version file
 type UploadRequest struct {
 	DatasetID        types.UUID

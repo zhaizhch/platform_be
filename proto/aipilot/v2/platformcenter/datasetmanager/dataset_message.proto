@@ -101,8 +101,8 @@ message ListDatasetsRequest {
 
   bool include_versions = 16; // 暂不使用，是否包含版本信息，默认false
 
-  ListTypeFilter list_type = 17 [(validate.rules).enum = {defined_only: true, not_in: [0]}]; // 列表类型，工作台还是资产中心
-  TabTypeFilter tab_type = 18 [(validate.rules).enum = {defined_only: true, not_in: [0]}]; // 用户查看的tab类型，共享还是个人tab页　
+  optional ListTypeFilter list_type = 17 [(validate.rules).enum = {defined_only: true, not_in: [0]}]; // 列表类型，工作台还是资产中心，管理员模式不需要
+  optional TabTypeFilter tab_type = 18 [(validate.rules).enum = {defined_only: true, not_in: [0]}]; // 用户查看的tab类型，共享还是个人tab页，管理员模式不需要
 }
 
 // 列出数据集响应
@@ -249,6 +249,36 @@ message UploadVersionFileRequest {
   // 路径参数
   string dataset_id = 11[(validate.rules).string = { uuid: true }]; // 数据集ID
   string version_id = 12[(validate.rules).string = { uuid: true }]; // 版本ID
+}
+
+// 上传版本文件响应
+message UploadVersionFileResponse {
+  string status = 1;        // 上传状态：success/partial_success/failed
+  UploadSummary summary = 2;       // 上传统计信息
+  repeated UploadFileInfo success_files = 3; // 上传成功的文件列表
+  repeated UploadInvalidFile failed_files = 4;  // 上传失败的文件列表
+}
+
+// 上传统计信息
+message UploadSummary {
+  int32 total = 1;      // 总文件数
+  int32 success = 2;    // 成功文件数
+  int32 failed = 3;     // 失败文件数
+  int64 total_size = 4; // 总文件大小
+}
+
+// 上传文件信息
+message UploadFileInfo {
+  string name = 1;        // 文件名
+  int64 size = 2;         // 文件大小（字节）
+  string created_at = 3;  // 文件创建时间
+  string modified_at = 4; // 文件更新时间
+}
+
+// 上传失败文件信息
+message UploadInvalidFile {
+  string name = 1;  // 文件名
+  string error = 2; // 错误信息
 }
 
 // 上传前权限和quota检测
@@ -450,4 +480,50 @@ message FileSizeCallbackRequest {
   repeated string deleted_files = 17; // 删除的文件列表（仅manual_upload方式使用）
   
   string timestamp = 18; // 时间戳
+}
+
+// 版本信息项（内部接口用）
+message VersionItem {
+  string dataset_id = 1; // 数据集ID
+  string version_id = 2; // 版本ID
+  string storage_path = 3; // 存储路径
+  DatasetFormat format = 4; // 数据集格式
+}
+
+// 获取指定状态的版本列表请求（内部接口，worker调用）
+message GetVersionsByStatusRequest {
+  aipilot.v2.common.Header header = 1; // HTTP请求头
+  repeated DatasetVersionStatus statuses = 2; // 版本状态列表
+}
+
+// 获取版本列表响应（内部接口，worker调用）
+message GetVersionsByStatusResponse {
+  repeated VersionItem preprocess_versions = 1; // 预处理导入的版本列表
+  repeated VersionItem manual_versions = 2; // 手动导入的版本列表
+}
+
+// 批量获取数据集版本信息请求（内部接口）
+message BatchGetDatasetVersionInfoRequest {
+  aipilot.v2.common.Header header = 1; // HTTP请求头
+  repeated DatasetVersionPair items = 2; // 数据集和版本ID对列表
+}
+
+// 数据集版本ID对
+message DatasetVersionPair {
+  string dataset_id = 1 [(validate.rules).string = {uuid: true}]; // 数据集ID
+  string version_id = 2 [(validate.rules).string = {uuid: true}]; // 版本ID
+}
+
+// 数据集版本信息项
+message DatasetVersionInfo {
+  string dataset_id = 1; // 数据集ID
+  string dataset_name = 2; // 数据集名称
+  string version_id = 3; // 版本ID
+  string version_name = 4; // 版本名称
+  DatasetVersionStatus status = 5; // 版本状态
+}
+
+// 批量获取数据集版本信息响应（内部接口）
+message BatchGetDatasetVersionInfoResponse {
+  repeated DatasetVersionInfo items = 1; // 数据集版本信息列表
 }

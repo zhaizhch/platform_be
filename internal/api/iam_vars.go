@@ -2,6 +2,11 @@ package api
 
 import pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/authmanager"
 
+const (
+	// AdminUsername is the username of the platform admin user
+	AdminUsername = "admin"
+)
+
 // PlatformRole is the role of the platform
 type PlatformRole int
 

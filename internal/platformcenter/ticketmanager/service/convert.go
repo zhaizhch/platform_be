@@ -4,10 +4,12 @@ package service
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/common/util"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/constants"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/business"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/ticketmanager"
@@ -177,6 +179,8 @@ func (s *TicketManagerService) convertActivityLogs(bizLogs []*business.BizActivi
 // convertExtraInfo converts business layer extra info to proto format based on ticket type
 func (s *TicketManagerService) convertExtraInfo(
 	bizTicketDetail *business.BizTicketDetail,
+	datasetName string,
+	versionName string,
 ) (
 	*pb.GetTicketByIdResponse_DataImportInfo,
 	*pb.GetTicketByIdResponse_ModelImportInfo,
@@ -195,16 +199,38 @@ func (s *TicketManagerService) convertExtraInfo(
 		if err := protojson.Unmarshal(bizTicketDetail.ExtraInfo, &dataImportInfo); err != nil {
 			return nil, nil, nil, fmt.Errorf("failed to unmarshal data import info: %w", err)
 		}
+
+		// Determine allowed extensions based on format
+		var allowedExtensions []string
+		var recommendCommand string
+		switch dataImportInfo.Format {
+		case string(types.DatasetCategoryLLMFT):
+			allowedExtensions = constants.LLMFTExtensions
+			// Generate rsync command for LLM_FT format
+			recommendCommand = generateRsyncCommand(allowedExtensions)
+		case string(types.DatasetCategoryPreTraining):
+			allowedExtensions = constants.PreTrainingExtensions
+			// Generate rsync command for PRE_TRAINING format
+			recommendCommand = generateRsyncCommand(allowedExtensions)
+		default:
+			// For other formats, show common file extensions
+			allowedExtensions = constants.GeneralExtensions
+			// Generate rsync command for other formats with all allowed extensions
+			recommendCommand = generateRsyncCommand(allowedExtensions)
+		}
+
 		dataExtraInfo = &pb.GetTicketByIdResponse_DataImportInfo{
 			DataImportInfo: &pb.DataImportResponseInfo{
-				DatasetId: dataImportInfo.DatasetId,
-				VersionId: dataImportInfo.VersionId,
-				Category:  dataImportInfo.Category,
-				Format:    dataImportInfo.Format,
-				Path:      dataImportInfo.Path,
-				Size:      dataImportInfo.Size,
-				// TODO: wy: 根据数据集类型修改文件格式
-				AllowedExtensions: []string{"json", "jsonl", "csv", "parquet"},
+				DatasetId:         dataImportInfo.DatasetId,
+				VersionId:         dataImportInfo.VersionId,
+				Category:          dataImportInfo.Category,
+				Format:            dataImportInfo.Format,
+				Path:              dataImportInfo.Path,
+				Size:              dataImportInfo.Size,
+				AllowedExtensions: allowedExtensions,
+				DatasetName:       datasetName,
+				VersionName:       versionName,
+				RecommendCommand:  recommendCommand,
 			},
 		}
 	case api.TicketTypeModelImport:
@@ -213,14 +239,18 @@ func (s *TicketManagerService) convertExtraInfo(
 		if err := protojson.Unmarshal(bizTicketDetail.ExtraInfo, &modelImportInfo); err != nil {
 			return nil, nil, nil, fmt.Errorf("failed to unmarshal model import info: %w", err)
 		}
+
+		// Generate rsync command for model import with excluded extensions
+		recommendCommand := generateRsyncCommandWithExcludes(constants.ModelDisallowedExtensions)
+
 		modelExtraInfo = &pb.GetTicketByIdResponse_ModelImportInfo{
 			ModelImportInfo: &pb.ModelImportResponseInfo{
-				ModelId:   modelImportInfo.ModelId,
-				VersionId: modelImportInfo.VersionId,
-				Path:      modelImportInfo.Path,
-				Size:      modelImportInfo.Size,
-				// TODO: wy: 模型格式待补充
-				DisallowedExtensions: []string{"exe", "bat", "sh", "py"},
+				ModelId:              modelImportInfo.ModelId,
+				VersionId:            modelImportInfo.VersionId,
+				Path:                 modelImportInfo.Path,
+				Size:                 modelImportInfo.Size,
+				DisallowedExtensions: constants.ModelDisallowedExtensions,
+				RecommendCommand:     recommendCommand,
 			},
 		}
 	default:
@@ -244,6 +274,8 @@ func (s *TicketManagerService) convertExtraInfo(
 // convertBizTicketDetailToProto converts business layer ticket detail to proto format
 func (s *TicketManagerService) convertBizTicketDetailToProto(
 	bizTicketDetail *business.BizTicketDetail,
+	datasetName string,
+	versionName string,
 ) (*pb.GetTicketByIdResponse, error) {
 	// Convert ticket type
 	itemTypeValue, exists := pb.TicketType_value[bizTicketDetail.Type]
@@ -256,7 +288,7 @@ func (s *TicketManagerService) convertBizTicketDetailToProto(
 	activityLogs := s.convertActivityLogs(bizTicketDetail.ActivityLogs)
 
 	// Convert extra info based on ticket type
-	extraInfo, modelExtraInfo, generalExtraInfo, err := s.convertExtraInfo(bizTicketDetail)
+	extraInfo, modelExtraInfo, generalExtraInfo, err := s.convertExtraInfo(bizTicketDetail, datasetName, versionName)
 	if err != nil {
 		return nil, err
 	}
@@ -294,4 +326,35 @@ func (s *TicketManagerService) convertBizTicketDetailToProto(
 	}
 
 	return response, nil
+}
+
+// generateRsyncCommand generates an rsync command with include patterns for given file extensions
+func generateRsyncCommand(extensions []string) string {
+	if len(extensions) == 0 {
+		return "rsync -avz --checksum --include='*/' --exclude='*' <source>/ <destination>/"
+	}
+
+	includePatterns := make([]string, 0, len(extensions))
+	for _, ext := range extensions {
+		includePatterns = append(includePatterns, "--include='*."+ext+"'")
+	}
+
+	return "rsync -avz --checksum --include='*/' " + strings.Join(
+		includePatterns,
+		" ",
+	) + " --exclude='*' <source>/ <destination>/"
+}
+
+// generateRsyncCommandWithExcludes generates an rsync command with exclude patterns for disallowed file extensions
+func generateRsyncCommandWithExcludes(disallowedExtensions []string) string {
+	if len(disallowedExtensions) == 0 {
+		return "rsync -avz --checksum <source>/ <destination>/"
+	}
+
+	excludePatterns := make([]string, 0, len(disallowedExtensions))
+	for _, ext := range disallowedExtensions {
+		excludePatterns = append(excludePatterns, "--exclude='*."+ext+"'")
+	}
+
+	return "rsync -avz --checksum " + strings.Join(excludePatterns, " ") + " <source>/ <destination>/"
 }

@@ -52,10 +52,6 @@ const (
 	DatasetVersionStateQuotaPending DatasetVersionState = "QUOTA_PENDING"
 	// DatasetVersionStatePreCalculated 待统计状态
 	DatasetVersionStatePreCalculated DatasetVersionState = "PRE_CALCULATED"
-	// DatasetVersionStateQuotaApplyFailed 配额申请失败状态
-	DatasetVersionStateQuotaApplyFailed DatasetVersionState = "QUOTA_APPLY_FAILED"
-	// DatasetVersionStateQuotaDeductionFailed 配额扣减失败状态
-	DatasetVersionStateQuotaDeductionFailed DatasetVersionState = "QUOTA_DEDUCTION_FAILED"
 	// DatasetVersionStateDeleting 删除中状态
 	DatasetVersionStateDeleting DatasetVersionState = "DELETING"
 	// DatasetVersionStateFilesDeleted 文件已删除状态

@@ -293,3 +293,30 @@ func (r *DatasetVersionRepository) GetVersionsWithDatasetInfoByStatuses(
 
 	return versions, nil
 }
+
+// GetVersionsByStatusesAndImportMethods 根据状态和导入方法获取版本列表
+func (r *DatasetVersionRepository) GetVersionsByStatusesAndImportMethods(
+	ctx context.Context,
+	tx *gorm.DB,
+	statuses []types.DatasetVersionState,
+) ([]*api.VersionWithFormat, error) {
+	var versions []*api.VersionWithFormat
+
+	query := tx.WithContext(ctx).
+		Table("dataset_version").
+		Select("dataset_version.id", "dataset_version.dataset_id", "dataset_version.storage_path", "dataset_version.import_method", "dataset.format").
+		Joins("LEFT JOIN dataset ON dataset_version.dataset_id = dataset.id").
+		Where("dataset_version.deleted_at IS NULL")
+
+	// Add status filter if provided
+	if len(statuses) > 0 {
+		query = query.Where("dataset_version.status IN ?", statuses)
+	}
+
+	// Execute query
+	if err := query.Find(&versions).Error; err != nil {
+		return nil, err
+	}
+
+	return versions, nil
+}

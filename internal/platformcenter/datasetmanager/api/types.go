@@ -146,6 +146,15 @@ type VersionWithDatasetInfo struct {
 	OwnerType      types.OwnerType `json:"owner_type"      gorm:"column:owner_type"`
 }
 
+// VersionWithFormat 版本信息包含数据集格式（内部接口用）
+type VersionWithFormat struct {
+	VersionID    types.UUID                `json:"version_id"    gorm:"column:id"`
+	DatasetID    types.UUID                `json:"dataset_id"    gorm:"column:dataset_id"`
+	StoragePath  string                    `json:"storage_path"  gorm:"column:storage_path"`
+	ImportMethod types.DatasetImportMethod `json:"import_method" gorm:"column:import_method"`
+	Format       types.DatasetFormat       `json:"format"        gorm:"column:format"`
+}
+
 // ParsedRequestData contains the parsed data from the create request
 type ParsedRequestData struct {
 	UserID            int64

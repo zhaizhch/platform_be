@@ -17,6 +17,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/business"
+	dmclient "gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/infra/dmclient"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/infra/iam"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbdataset "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
@@ -25,6 +26,7 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 	"google.golang.org/grpc"
+	"google.golang.org/protobuf/encoding/protojson"
 	"gorm.io/gorm"
 )
 
@@ -226,8 +228,20 @@ func (s *TicketManagerService) GetTicketByID(
 		len(bizTicketDetail.ActivityLogs),
 	)
 
-	// Step 4: Convert business objects to protobuf format
-	protoResponse, err := s.convertBizTicketDetailToProto(bizTicketDetail)
+	// Step 4: Fetch dataset and version names for data import tickets
+	var datasetName, versionName string
+	if bizTicketDetail.Type == api.TicketTypeDataImport.String() {
+		if names, err := s.fetchDatasetVersionNames(ctx, request.Header, bizTicketDetail); err != nil {
+			traceLogger.Warnf("Failed to fetch dataset and version names: %v", err)
+			// Don't fail the request, just log the warning
+		} else {
+			datasetName = names.datasetName
+			versionName = names.versionName
+		}
+	}
+
+	// Step 5: Convert business objects to protobuf format
+	protoResponse, err := s.convertBizTicketDetailToProto(bizTicketDetail, datasetName, versionName)
 	if err != nil {
 		traceLogger.Errorf("Failed to convert ticket detail to proto: %v", err)
 		return nil, commonerrors.NewRPCErrorf(codes.UnknownInternalError, "failed to convert ticket detail: %v", err)
@@ -675,4 +689,64 @@ func (s *TicketManagerService) handleBusinessError(err error) error {
 		// For unknown errors, return as internal error without exposing details
 		return commonerrors.NewRPCErrorf(codes.UnknownInternalError, "internal server error")
 	}
+}
+
+// datasetVersionNames holds dataset and version names
+type datasetVersionNames struct {
+	datasetName string
+	versionName string
+}
+
+// fetchDatasetVersionNames fetches dataset and version names from dataset service
+func (s *TicketManagerService) fetchDatasetVersionNames(
+	ctx context.Context,
+	header *pbcommon.Header,
+	bizTicketDetail *business.BizTicketDetail,
+) (*datasetVersionNames, error) {
+	logger := trace.GetLogger(ctx)
+
+	// Extract dataset and version IDs from extra info using protojson
+	var dataImportInfo pb.DataImportCreateInfo
+	if err := protojson.Unmarshal(bizTicketDetail.ExtraInfo, &dataImportInfo); err != nil {
+		return nil, fmt.Errorf("failed to unmarshal extra_info: %w", err)
+	}
+
+	if dataImportInfo.DatasetId == "" || dataImportInfo.VersionId == "" {
+		logger.Warnf("Missing dataset or version ID in extra_info")
+		return &datasetVersionNames{}, nil
+	}
+
+	// Call BatchGetDatasetVersionInfo to fetch names
+	items := []*pbdataset.DatasetVersionPair{
+		{
+			DatasetId: dataImportInfo.DatasetId,
+			VersionId: dataImportInfo.VersionId,
+		},
+	}
+
+	logger.Infof(
+		"Calling BatchGetDatasetVersionInfo for dataset_id=%s, version_id=%s",
+		dataImportInfo.DatasetId,
+		dataImportInfo.VersionId,
+	)
+
+	versionInfos, err := dmclient.BatchGetDatasetVersionInfo(ctx, header, items, s.datasetClient)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get dataset version info: %w", err)
+	}
+
+	// Return the names
+	if len(versionInfos) > 0 {
+		logger.Infof(
+			"Fetched dataset name: %s, version name: %s",
+			versionInfos[0].DatasetName,
+			versionInfos[0].VersionName,
+		)
+		return &datasetVersionNames{
+			datasetName: versionInfos[0].DatasetName,
+			versionName: versionInfos[0].VersionName,
+		}, nil
+	}
+
+	return &datasetVersionNames{}, nil
 }

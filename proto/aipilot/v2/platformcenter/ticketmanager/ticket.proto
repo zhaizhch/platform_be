@@ -100,10 +100,16 @@ message DataImportResponseInfo {
   string format = 4;
   string path = 5;
   int64 size = 6;                    // Size in bytes
-  
 
   // Allowed file extensions
   repeated string allowed_extensions = 7;  // Allowed file extensions (e.g., ["json", "jsonl", "csv", "parquet"])
+
+  // Dataset and version names
+  string dataset_name = 8;           // Dataset name
+  string version_name = 9;           // Version name
+
+  // Recommend command
+  string recommend_command = 10;      // Recommend command for the admin
 }
 
 // Simplified data import info for list response
@@ -129,6 +135,9 @@ message ModelImportResponseInfo {
 
   // Disallowed file extensions
   repeated string disallowed_extensions = 5;  // Disallowed file extensions (e.g., ["exe", "bat", "sh", "py"])
+
+  // Recommend command
+  string recommend_command = 6;      // Recommend command for the admin
 }
 
 // Simplified model import info for list response

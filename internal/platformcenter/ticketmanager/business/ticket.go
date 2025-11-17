@@ -8,6 +8,7 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	datasetservice "gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/service"
 	projectAPI "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/infra/dmclient"
@@ -863,7 +864,7 @@ func (b *ticketBusiness) handleCancelOrFailOperation(
 
 		// Check if version is in calculating or quota pending state
 		if versionInfo.VersionItem != nil {
-			versionStatus := types.DatasetVersionState(versionInfo.VersionItem.Status)
+			versionStatus := datasetservice.ConvertProtoToDatasetVersionState(versionInfo.VersionItem.Status)
 			if versionStatus == types.DatasetVersionStateCalculating ||
 				versionStatus == types.DatasetVersionStateQuotaPending {
 				return NewErrValidation("version_status",
@@ -1262,11 +1263,14 @@ func (b *ticketBusiness) getVersionStatusErrorMessage(
 ) string {
 	switch checkType {
 	case versionCheckTypeTicketCreation:
-		return fmt.Sprintf("version status must be EMPTY to create ticket, current status: %s", currentStatus)
+		return fmt.Sprintf("version status must be EMPTY to create ticket, current status: %s", string(currentStatus))
 	case versionCheckTypeAcceptancePass:
-		return fmt.Sprintf("version status must be CALCULATED for acceptance pass, current status: %s", currentStatus)
+		return fmt.Sprintf(
+			"version status must be CALCULATED for acceptance pass, current status: %s",
+			string(currentStatus),
+		)
 	default:
-		return fmt.Sprintf("version status check failed, current status: %s", currentStatus)
+		return fmt.Sprintf("version status check failed, current status: %s", string(currentStatus))
 	}
 }
 
@@ -1318,7 +1322,7 @@ func (b *ticketBusiness) checkDatasetVersionStatus(
 		return nil
 	}
 
-	versionStatus := types.DatasetVersionState(versionInfo.VersionItem.Status)
+	versionStatus := datasetservice.ConvertProtoToDatasetVersionState(versionInfo.VersionItem.Status)
 
 	if checkType == versionCheckTypeTicketCreation {
 		if err := b.validateVersionForTicketCreation(versionStatus); err != nil {

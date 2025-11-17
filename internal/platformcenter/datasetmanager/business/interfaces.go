@@ -96,7 +96,11 @@ type DatasetManager interface {
 // DatasetVersionManager 定义数据集版本管理的业务接口
 type DatasetVersionManager interface {
 	// UploadVersionFile 上传版本文件
-	UploadVersionFile(ctx context.Context, header *pbcommon.Header, req *UploadRequest) error
+	UploadVersionFile(
+		ctx context.Context,
+		header *pbcommon.Header,
+		req *UploadRequest,
+	) (*workerclient.UploadFilesResult, error)
 
 	// AddVersion 添加版本
 	AddVersion(
@@ -198,6 +202,22 @@ type DatasetVersionManager interface {
 		versions []*api.DatasetVersion,
 		versionIDs []types.UUID,
 	) (versionsToDeleteFiles []*api.DatasetVersion, versionsToDeleteLinks []*api.DatasetVersion, err error)
+
+	// GetVersionsByStatus 根据状态获取版本列表（内部接口，worker调用）
+	GetVersionsByStatus(
+		ctx context.Context,
+		statuses []types.DatasetVersionState,
+	) ([]*api.VersionWithFormat, error)
+
+	// BatchGetDatasetVersionInfo 批量获取数据集版本信息（内部接口）
+	BatchGetDatasetVersionInfo(
+		ctx context.Context,
+		header *pbcommon.Header,
+		datasetIDs []types.UUID,
+		versionIDs []types.UUID,
+		userID int64,
+		mgmtMode bool,
+	) ([]*DatasetVersionInfoItem, error)
 
 	UpdateVersionsToDeletingState(
 		ctx context.Context,

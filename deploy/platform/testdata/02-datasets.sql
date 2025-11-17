@@ -6,6 +6,7 @@ INSERT INTO dataset (id, owner_type, name, creator_id, cluster_id, organization_
 ('8a02ddcf-1741-3fa4-e729-8c771430c6eb', 1,  'test-others-training-1', 6, NULL, 'a1b2c3d4-e5f6-4890-abcd-ef1234567890', 'f6a7b8c9-d0e1-4f23-abcd-ef1234567890', 6, '测试OTHERS数据集，用于训练', 'CAT_OTHERS', 'FMT_OTHERS', 'TRAINING
 ', '{}', 'test-source-3', '2023-01-03 12:00:00'),
 ('2eab4d84-7cfd-b474-4334-80e3447e7f4f', 1, 'test-llm-openai-training-2', 10, NULL, 'f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6', 'a1b2c3d4-e5f6-4789-b0c1-d2e3f4a5b6c7', 10, '测试LLM数据集，OPENAI格式，cluster_id为空', 'LLM_FT', 'OPENAI_FT', 'TRAINING', '{"env": "test"}', 'test-source-4', '2023-01-04 12:00:00'),
+('317553d1-5d46-43b9-9a3d-b8c42dcef224', 1, 'test-llm-alpaca-ticket-1', 5, NULL, 'a1b2c3d4-e5f6-4890-abcd-ef1234567890', 'b2c3d4e5-f6a7-4891-bcde-f23456789012', 5, '测试LLM数据集，ALPACA格式，用于训练', 'LLM_FT', 'ALPACA_FT', 'TRAINING', '{"tag1": "value1", "tag2": "value2"}', 'test-source-1', '2023-01-01 13:00:00'),
 
 -- 2. 项目共享
 ('73fc50bc-49c7-742d-a1b1-f280f7e75fee', 2, 'test-llm-alpaca-training-2', 8, NULL, 'a1b2c3d4-e5f6-4890-abcd-ef1234567890', 'b2c3d4e5-f6a7-4891-bcde-f23456789012', NULL, '测试LLM数据集，project_id为空', 'LLM_FT', 'ALPACA_FT', 'TRAINING', '{"version": "1.0"}', 'test-source-6', '2023-01-05 13:00:00'),
@@ -33,6 +34,16 @@ INSERT INTO dataset_version (id, dataset_id, name, description, input_size_bytes
 ('2b3c4d5e-6f78-9012-3456-789012345678', 'acf9b0c1-1236-30f9-4aed-0ccd35e97216', 'v1.1.0', '第二个版本', 1536000, 3072000, '2023-01-01 11:00:00', 'AVAILABLE', 'UPLOAD', '2b3c4d5e-6f78-9012-3456-789012345679', 'datasets/test1/v1.1.0'),
 ('3c4d5e6f-7890-1234-5678-901234567890', 'acf9b0c1-1236-30f9-4aed-0ccd35e97216', 'v1.2.0', '第三个版本', 2048000, 4096000, '2023-01-01 12:00:00', 'AVAILABLE', 'PREPROCESS', '3c4d5e6f-7890-1234-5678-901234567891', 'datasets/test1/v1.2.0'),
 ('4d5e6f78-9012-3456-7890-123456789012', 'acf9b0c1-1236-30f9-4aed-0ccd35e97216', 'v2.0.0', '第四个版本', 2560000, 5120000, '2023-01-01 13:00:00', 'AVAILABLE', 'SAVE_AS', '4d5e6f78-9012-3456-7890-123456789013', 'datasets/test1/v2.0.0'),
+
+-- 为 'test-llm-alpaca-training-1' 数据集生成4个版本，状态分别为PREPROCESS_FAILED和CALCULATING
+('9a3b5c6d-7e8f-4567-8901-234567890abc', 'acf9b0c1-1236-30f9-4aed-0ccd35e97216', 'v3.0.0-preprocess-failed-1', 'PREPROCESS版本-预处理失败1', 3072000, NULL, NULL, 'PREPROCESS_FAILED', 'PREPROCESS', '9a3b5c6d-7e8f-4567-8901-234567890abd', 'datasets/test1/v3.0.0'),
+('9b3c5d6e-7f8a-4567-8901-234567890bcd', 'acf9b0c1-1236-30f9-4aed-0ccd35e97216', 'v3.1.0-preprocess-failed-2', 'PREPROCESS版本-预处理失败2', 4096000, NULL, NULL, 'PREPROCESS_FAILED', 'PREPROCESS', '9b3c5d6e-7f8a-4567-8901-234567890bce', 'datasets/test1/v3.1.0'),
+('9c3d5e6f-7f8b-4567-8901-234567890cde', 'acf9b0c1-1236-30f9-4aed-0ccd35e97216', 'v4.0.0-manual-calculating-1', 'MANUAL_UPLOAD版本-计算中1', 5120000, NULL, NULL, 'CALCULATING', 'MANUAL_UPLOAD', '9c3d5e6f-7f8b-4567-8901-234567890cdf', 'datasets/test1/v4.0.0'),
+('9d3e5f6a-7f8c-4567-8901-234567890def', 'acf9b0c1-1236-30f9-4aed-0ccd35e97216', 'v4.1.0-manual-calculating-2', 'MANUAL_UPLOAD版本-计算中2', 6144000, NULL, NULL, 'CALCULATING', 'MANUAL_UPLOAD', '9d3e5f6a-7f8c-4567-8901-234567890de0', 'datasets/test1/v4.1.0'),
+
+-- 为 'test-llm-alpaca-ticket-1' 数据集生成两个版本
+('920872dc-c50c-4b23-be0c-390b280d86d9', '317553d1-5d46-43b9-9a3d-b8c42dcef224', 'v3.0.0-manual-calculating', 'MANUAL_UPLOAD版本-计算中', 3145728, NULL, NULL, 'AVAILABLE', 'MANUAL_UPLOAD', '95598c09-0394-4cfe-aea1-0e4f0c32ef91', 'datasets/test2/v3.0.0'),
+('dd6f8d00-9e7b-4243-8ff5-8a4d7f7ad02b', '317553d1-5d46-43b9-9a3d-b8c42dcef224', 'v3.1.0-manual-available', 'MANUAL_UPLOAD版本-已计算可用', 4194304, 100, NULL, 'CALCULATED', 'MANUAL_UPLOAD', 'bc77e1c2-8751-4991-a91d-981dd3a9c669', 'datasets/test2/v3.1.0'),
 
 -- 为 'test-llm-sharegpt-inference-1' 数据集生成4个版本
 ('5e6f7890-1234-5678-9012-345678901234', 'ef5731d8-0f57-21e1-472a-bbc66031c8fa', 'v1.0.0', '第一个版本', 2048000, 4096000, '2023-01-02 10:00:00', 'AVAILABLE', 'MANUAL_UPLOAD', '5e6f7890-1234-5678-9012-345678901235', 'datasets/test2/v1.0.0'),
@@ -131,6 +142,10 @@ INSERT INTO dataset_version_source (id, file_storage_path) VALUES
 ('2b3c4d5e-6f78-9012-3456-789012345679', 'dataset_storage/test1/v1.1.0'),
 ('3c4d5e6f-7890-1234-5678-901234567891', 'dataset_storage/test1/v1.2.0'),
 ('4d5e6f78-9012-3456-7890-123456789013', 'dataset_storage/test1/v2.0.0'),
+('9a3b5c6d-7e8f-4567-8901-234567890abd', 'dataset_storage/test1/v3.0.0'),
+('9b3c5d6e-7f8a-4567-8901-234567890bce', 'dataset_storage/test1/v3.1.0'),
+('9c3d5e6f-7f8b-4567-8901-234567890cdf', 'dataset_storage/test1/v4.0.0'),
+('9d3e5f6a-7f8c-4567-8901-234567890de0', 'dataset_storage/test1/v4.1.0'),
 ('5e6f7890-1234-5678-9012-345678901235', 'dataset_storage/test2/v1.0.0'),
 ('6f789012-3456-7890-1234-567890123457', 'dataset_storage/test2/v1.1.0'),
 ('78901234-5678-9012-3456-789012345679', 'dataset_storage/test2/v1.2.0'),
@@ -190,4 +205,22 @@ INSERT INTO dataset_version_source (id, file_storage_path) VALUES
 ('d48b3907-8901-2345-6789-012345678901', 'dataset_storage/platform/others/v1.0.0'),
 ('e59c4a18-9012-3456-7890-123456789012', 'dataset_storage/platform/others/v1.1.0'),
 ('f6ad5b29-0123-4567-8901-234567890123', 'dataset_storage/platform/others/v1.2.0'),
-('07be6c3a-1234-5678-9012-345678901234', 'dataset_storage/platform/others/v2.0.0');
+('07be6c3a-1234-5678-9012-345678901234', 'dataset_storage/platform/others/v2.0.0'),
+('07be6c3a-1234-5678-9012-345678901235', 'dataset_storage/platform/others/v2.0.0'),
+('95598c09-0394-4cfe-aea1-0e4f0c32ef91', 'dataset_storage/test2/v3.0.0'),
+('bc77e1c2-8751-4991-a91d-981dd3a9c669', 'dataset_storage/test2/v3.1.0');
+
+-- 工单localfvt测试数据
+-- 对应的工单数据（状态为TO_BE_ACCEPTED）
+INSERT INTO ticket (id, title, description, status, type, creator_id, organization_id, project_id, admin_operator_id, extra_info) VALUES
+    ('6a4addf5-a672-4164-9f2f-ff7e532732ef', '数据集导入工单-v3.0.0', 'MANUAL_UPLOAD方式导入数据集版本v3.0.0，待验收', 'TO_BE_ACCEPTED', 'DATA_IMPORT', 5, 'a1b2c3d4-e5f6-4890-abcd-ef1234567890', 'b2c3d4e5-f6a7-4891-bcde-f23456789012', 1, '{"datasetId": "317553d1-5d46-43b9-9a3d-b8c42dcef224", "versionId": "920872dc-c50c-4b23-be0c-390b280d86d9", "category": "LLM_FT", "format": "SHAREGPT_FT", "path": "datasets/test2/v3.0.0", "size": "3145728"}'),
+    ('3dda2717-4ca1-4ac5-89aa-ff14900ece69', '数据集导入工单-v3.1.0', 'MANUAL_UPLOAD方式导入数据集版本v3.1.0，待验收', 'TO_BE_ACCEPTED', 'DATA_IMPORT', 5, 'a1b2c3d4-e5f6-4890-abcd-ef1234567890', 'b2c3d4e5-f6a7-4891-bcde-f23456789012', 1, '{"datasetId": "317553d1-5d46-43b9-9a3d-b8c42dcef224", "versionId": "dd6f8d00-9e7b-4243-8ff5-8a4d7f7ad02b", "category": "LLM_FT", "format": "SHAREGPT_FT", "path": "datasets/test2/v3.1.0", "size": "4194304"}');
+
+-- 对应的工单日志数据
+INSERT INTO ticket_log (ticket_id, operator_id, action, old_status, new_status, comment, created_at) VALUES
+('6a4addf5-a672-4164-9f2f-ff7e532732ef', 5, 'CREATE', NULL, 'TO_BE_PROCESSED', '创建数据集导入工单', NOW() - INTERVAL '10 minutes'),
+('6a4addf5-a672-4164-9f2f-ff7e532732ef', 1, 'ACCEPT', 'TO_BE_PROCESSED', 'PROCESSING', '管理员接受工单', NOW() - INTERVAL '8 minutes'),
+('6a4addf5-a672-4164-9f2f-ff7e532732ef', 1, 'COMPLETE', 'PROCESSING', 'TO_BE_ACCEPTED', '工单处理完成，待用户验收', NOW() - INTERVAL '5 minutes'),
+('3dda2717-4ca1-4ac5-89aa-ff14900ece69', 5, 'CREATE', NULL, 'TO_BE_PROCESSED', '创建数据集导入工单', NOW() - INTERVAL '7 minutes'),
+('3dda2717-4ca1-4ac5-89aa-ff14900ece69', 1, 'ACCEPT', 'TO_BE_PROCESSED', 'PROCESSING', '管理员接受工单', NOW() - INTERVAL '4 minutes'),
+('3dda2717-4ca1-4ac5-89aa-ff14900ece69', 1, 'COMPLETE', 'PROCESSING', 'TO_BE_ACCEPTED', '工单处理完成，待用户验收', NOW() - INTERVAL '2 minutes');

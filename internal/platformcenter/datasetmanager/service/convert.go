@@ -11,6 +11,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/business"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/workerclient"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/utils"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
@@ -375,22 +376,58 @@ func convertDatasetResultToProto(result *business.DatasetDetailResult, includeVe
 	return response, nil
 }
 
+// versionStatusToProtoMap provides mapping from types.DatasetVersionState to pb.DatasetVersionStatus
+var versionStatusToProtoMap = map[types.DatasetVersionState]pb.DatasetVersionStatus{
+	types.DatasetVersionStateEmpty:              pb.DatasetVersionStatus_VERSION_EMPTY,
+	types.DatasetVersionStateUploading:          pb.DatasetVersionStatus_VERSION_UPLOADING,
+	types.DatasetVersionStateAvailable:          pb.DatasetVersionStatus_VERSION_AVAILABLE,
+	types.DatasetVersionStateCompleting:         pb.DatasetVersionStatus_VERSION_COMPLETING,
+	types.DatasetVersionStateCompleteFailed:     pb.DatasetVersionStatus_VERSION_COMPLETE_FAILED,
+	types.DatasetVersionStateInputQuotaPending:  pb.DatasetVersionStatus_VERSION_INPUT_QUOTA_PENDING,
+	types.DatasetVersionStateQuotaPending:       pb.DatasetVersionStatus_VERSION_QUOTA_PENDING,
+	types.DatasetVersionStatePreCalculated:      pb.DatasetVersionStatus_VERSION_PRE_CALCULATED,
+	types.DatasetVersionStateDeleting:           pb.DatasetVersionStatus_VERSION_DELETING,
+	types.DatasetVersionStateFilesDeleted:       pb.DatasetVersionStatus_VERSION_FILES_DELETED,
+	types.DatasetVersionStatePreprocessFailed:   pb.DatasetVersionStatus_VERSION_PREPROCESS_FAILED,
+	types.DatasetVersionStatePreprocessComplete: pb.DatasetVersionStatus_VERSION_PREPROCESS_COMPLETE,
+	types.DatasetVersionStateCalculating:        pb.DatasetVersionStatus_VERSION_CALCULATING,
+	types.DatasetVersionStateCalculated:         pb.DatasetVersionStatus_VERSION_CALCULATED,
+	types.DatasetVersionStateCalculateFailed:    pb.DatasetVersionStatus_VERSION_CALCULATE_FAILED,
+}
+
+// protoStatusToTypeMap provides mapping from pb.DatasetVersionStatus to types.DatasetVersionState
+var protoStatusToTypeMap = map[pb.DatasetVersionStatus]types.DatasetVersionState{
+	pb.DatasetVersionStatus_VERSION_EMPTY:               types.DatasetVersionStateEmpty,
+	pb.DatasetVersionStatus_VERSION_UPLOADING:           types.DatasetVersionStateUploading,
+	pb.DatasetVersionStatus_VERSION_AVAILABLE:           types.DatasetVersionStateAvailable,
+	pb.DatasetVersionStatus_VERSION_COMPLETING:          types.DatasetVersionStateCompleting,
+	pb.DatasetVersionStatus_VERSION_COMPLETE_FAILED:     types.DatasetVersionStateCompleteFailed,
+	pb.DatasetVersionStatus_VERSION_INPUT_QUOTA_PENDING: types.DatasetVersionStateInputQuotaPending,
+	pb.DatasetVersionStatus_VERSION_QUOTA_PENDING:       types.DatasetVersionStateQuotaPending,
+	pb.DatasetVersionStatus_VERSION_PRE_CALCULATED:      types.DatasetVersionStatePreCalculated,
+	pb.DatasetVersionStatus_VERSION_DELETING:            types.DatasetVersionStateDeleting,
+	pb.DatasetVersionStatus_VERSION_FILES_DELETED:       types.DatasetVersionStateFilesDeleted,
+	pb.DatasetVersionStatus_VERSION_PREPROCESS_FAILED:   types.DatasetVersionStatePreprocessFailed,
+	pb.DatasetVersionStatus_VERSION_PREPROCESS_COMPLETE: types.DatasetVersionStatePreprocessComplete,
+	pb.DatasetVersionStatus_VERSION_CALCULATING:         types.DatasetVersionStateCalculating,
+	pb.DatasetVersionStatus_VERSION_CALCULATED:          types.DatasetVersionStateCalculated,
+	pb.DatasetVersionStatus_VERSION_CALCULATE_FAILED:    types.DatasetVersionStateCalculateFailed,
+}
+
 // convertDatasetVersionStatusToProto converts types.DatasetVersionState to pb.DatasetVersionStatus
 func convertDatasetVersionStatusToProto(status types.DatasetVersionState) pb.DatasetVersionStatus {
-	switch status {
-	case types.DatasetVersionStateEmpty:
-		return pb.DatasetVersionStatus_VERSION_EMPTY
-	case types.DatasetVersionStateUploading:
-		return pb.DatasetVersionStatus_VERSION_UPLOADING
-	case types.DatasetVersionStateDeleting:
-		return pb.DatasetVersionStatus_VERSION_DELETING
-	case types.DatasetVersionStateAvailable:
-		return pb.DatasetVersionStatus_VERSION_AVAILABLE
-	case types.DatasetVersionStateCompleteFailed:
-		return pb.DatasetVersionStatus_VERSION_COMPLETE_FAILED
-	default:
-		return pb.DatasetVersionStatus_VERSION_EMPTY
+	if pbStatus, ok := versionStatusToProtoMap[status]; ok {
+		return pbStatus
 	}
+	return pb.DatasetVersionStatus_DATASET_VERSION_STATUS_UNSPECIFIED
+}
+
+// ConvertProtoToDatasetVersionState converts pb.DatasetVersionStatus to types.DatasetVersionState
+func ConvertProtoToDatasetVersionState(status pb.DatasetVersionStatus) types.DatasetVersionState {
+	if typeStatus, ok := protoStatusToTypeMap[status]; ok {
+		return typeStatus
+	}
+	return types.DatasetVersionStateUnspecified
 }
 
 // convertDatasetVersionToProto converts a DatasetVersion to a protobuf DatasetVersion response
@@ -625,5 +662,40 @@ func convertDatasetVersionListItemToPB(version *business.DatasetVersionListItem)
 		Status:         convertDatasetVersionStatusToProto(version.Status),
 		ImportMethod:   convertImportMethodToProto(version.ImportMethod),
 		StoragePath:    version.StoragePath,
+	}
+}
+
+// convertUploadResultToProto converts worker upload result to proto response
+func convertUploadResultToProto(result *workerclient.UploadFilesResult) *pb.UploadVersionFileResponse {
+	// Convert success files
+	successFiles := make([]*pb.UploadFileInfo, len(result.SuccessFiles))
+	for i, file := range result.SuccessFiles {
+		successFiles[i] = &pb.UploadFileInfo{
+			Name:       file.Name,
+			Size:       file.Size,
+			CreatedAt:  file.CreatedAt,
+			ModifiedAt: file.ModifiedAt,
+		}
+	}
+
+	// Convert failed files
+	failedFiles := make([]*pb.UploadInvalidFile, len(result.FailedFiles))
+	for i, file := range result.FailedFiles {
+		failedFiles[i] = &pb.UploadInvalidFile{
+			Name:  file.Name,
+			Error: file.Error,
+		}
+	}
+
+	return &pb.UploadVersionFileResponse{
+		Status: result.Status,
+		Summary: &pb.UploadSummary{
+			Total:     int32(result.Summary.Total),   //nolint:gosec // safe: file count is bounded by filesystem limits
+			Success:   int32(result.Summary.Success), //nolint:gosec // safe: file count is bounded by filesystem limits
+			Failed:    int32(result.Summary.Failed),  //nolint:gosec // safe: file count is bounded by filesystem limits
+			TotalSize: result.Summary.TotalSize,
+		},
+		SuccessFiles: successFiles,
+		FailedFiles:  failedFiles,
 	}
 }
