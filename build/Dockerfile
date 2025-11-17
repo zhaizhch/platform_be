@@ -14,12 +14,14 @@ RUN BUILD_TIME=${BUILD_TIME} BUILD_NO=${BUILD_NO} VERSION=${VERSION} BRANCH=${BR
 # 最终阶段：运行时镜像
 FROM hub.bjuci.io/library/alpine:3.22
 ARG BUILD_TIME
+ARG COMMIT
 
 LABEL name="AI Platform Services" \
       vendor="UCI" \
       maintainer="ai-platform@bjuci.com.cn" \
       description="The image which contains UCI AI platform services" \
-      build_time="${BUILD_TIME}"
+      build_time="${BUILD_TIME}" \
+      commit_id="${COMMIT}"
 
 # 从构建阶段复制二进制文件
 COPY --from=builder /app/output/platform/bin /opt/uci/ai-platform/bin
@@ -31,6 +33,9 @@ COPY --from=builder /app/output/platform/template /opt/uci/ai-platform/template
 ENV PATH="/opt/uci/ai-platform/bin:$PATH"
 
 WORKDIR /opt/uci/ai-platform
+
+# 将构建时的Git Commit ID写入文件以便追踪
+RUN printf '%s\n' "$COMMIT" > COMMITID
 
 # 暴露端口（按需调整）
 EXPOSE 8080
