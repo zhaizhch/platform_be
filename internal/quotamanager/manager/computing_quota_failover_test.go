@@ -306,8 +306,8 @@ func (suite *ComputingQuotaManagerSuite) TestRestoreQueue() {
 				Cores: 4,
 			},
 		},
-		MemoryMibs: 800,
-		Cpu:        80,
+		MemoryMiB: 800,
+		Cpu:       80,
 	})
 	suite.manager.resourceClient.(*client.FakeResourceClient).QueueList = append(
 		suite.manager.resourceClient.(*client.FakeResourceClient).QueueList, volcanoQueue)

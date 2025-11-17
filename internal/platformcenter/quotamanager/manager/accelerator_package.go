@@ -59,7 +59,7 @@ func (qm *QuotaManager) ListAcceleratorPackage(
 				MachineModel:     ap.MachineModel,
 				AcceleratorCount: ap.AcceleratorCount,
 				CpuCores:         ap.CpuCores,
-				HostMemMib:       ap.HostMemMib,
+				HostMemMib:       ap.HostMemMiB,
 			},
 		})
 	}

@@ -53,7 +53,7 @@ func (m *InternalQuotaManager) GetAvailableQuota(ctx context.Context,
 			MachineModel:     machineModel,
 			AcceleratorCount: quotaPackage.AcceleratorCount,
 			CpuCores:         quotaPackage.CpuCores,
-			HostMemMib:       quotaPackage.HostMemMib,
+			HostMemMib:       quotaPackage.HostMemMiB,
 		}
 	}
 	// 3. get available storage quota by cache

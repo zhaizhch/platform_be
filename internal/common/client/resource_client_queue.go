@@ -28,8 +28,8 @@ type ResourceSpec struct {
 	// for the same gpu card type, the value is the sum value from multiple quotas
 	Gpu []GPURes
 	// for platform/organization/project levels' queue, the cpu and memory are the sum value from multiple quotas
-	Cpu        int //nolint // cpu is the sum value from multiple quotas
-	MemoryMibs int64
+	Cpu       int //nolint // cpu is the sum value from multiple quotas
+	MemoryMiB int64
 }
 
 // Add  two ResourceSpec together and return a new ResourceSpec
@@ -53,14 +53,14 @@ func Add(addend1, addend2 *ResourceSpec) ResourceSpec {
 		})
 	}
 	res.Cpu = addend1.Cpu + addend2.Cpu
-	res.MemoryMibs = addend1.MemoryMibs + addend2.MemoryMibs
+	res.MemoryMiB = addend1.MemoryMiB + addend2.MemoryMiB
 	return res
 }
 
 // AddPbResourceSpec add a new kind of machineModel resourceSpec
 func (r *ResourceSpec) AddPbResourceSpec(resourceSpec *pbcommon.ComputingResourceSpec, resourceName v1.ResourceName) {
 	r.Cpu += int(resourceSpec.CpuCores)
-	r.MemoryMibs += resourceSpec.HostMemMib
+	r.MemoryMiB += resourceSpec.HostMemMib
 	r.Gpu = append(r.Gpu, GPURes{
 		Name:  resourceName,
 		Cores: int(resourceSpec.AcceleratorCount),
@@ -224,7 +224,7 @@ func GetResourceList(resSpec *ResourceSpec) v1.ResourceList {
 		resList := make(v1.ResourceList, 3)
 
 		resList[v1.ResourceCPU] = resource.MustParse(strconv.Itoa(resSpec.Cpu))
-		resList[v1.ResourceMemory] = resource.MustParse(strconv.FormatInt(resSpec.MemoryMibs, 10) + "Mi")
+		resList[v1.ResourceMemory] = resource.MustParse(strconv.FormatInt(resSpec.MemoryMiB, 10) + "Mi")
 		for _, gpuRes := range resSpec.Gpu {
 			if gpuRes.Name != "" {
 				resList[gpuRes.Name] = resource.MustParse(strconv.Itoa(gpuRes.Cores))

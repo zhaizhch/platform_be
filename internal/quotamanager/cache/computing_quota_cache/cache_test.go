@@ -51,7 +51,7 @@ func (suite *ComputingQuotaCacheSuite) TestCache() {
 			CpuCores:                160,
 			HostMemMiB:              1600,
 			CpuCoresLimit:           160,
-			HostMemMibLimit:         1600,
+			HostMemMiBLimit:         1600,
 			CreatorID:               1001,
 		},
 		{
@@ -63,7 +63,7 @@ func (suite *ComputingQuotaCacheSuite) TestCache() {
 			CpuCores:                160,
 			HostMemMiB:              1600,
 			CpuCoresLimit:           160,
-			HostMemMibLimit:         1600,
+			HostMemMiBLimit:         1600,
 			CreatorID:               1001,
 		},
 	}

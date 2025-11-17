@@ -271,13 +271,13 @@ func (qc *ComputingQuotaCache) preCheck(consumer *ConsumerInfo) (pass bool, err 
 				" the per-node physical limit for machine model %s, requested: %d, available: %d",
 				machineModel, resource.ComputingResourceSpec.CpuCores, physicalMachine.CpuCoresLimit)
 		}
-		if resource.ComputingResourceSpec.HostMemMib > int64(physicalMachine.HostMemMibLimit) {
-			zap.S().Errorf("PreCheck the requested HostMemMib exceeds the per-node physical limit for "+
+		if resource.ComputingResourceSpec.HostMemMib > int64(physicalMachine.HostMemMiBLimit) {
+			zap.S().Errorf("PreCheck the requested HostMemMiB exceeds the per-node physical limit for "+
 				"machine model %s, requested: %d, available: %d",
-				machineModel, resource.ComputingResourceSpec.HostMemMib, physicalMachine.HostMemMibLimit)
-			return false, errors.NewRPCErrorf(codes.QuotaPreCheckFailed, "the requested HostMemMib exceeds "+
+				machineModel, resource.ComputingResourceSpec.HostMemMib, physicalMachine.HostMemMiBLimit)
+			return false, errors.NewRPCErrorf(codes.QuotaPreCheckFailed, "the requested HostMemMiB exceeds "+
 				"the per-node physical limit for machine model %s, requested: %d, available: %d",
-				machineModel, resource.ComputingResourceSpec.HostMemMib, physicalMachine.HostMemMibLimit)
+				machineModel, resource.ComputingResourceSpec.HostMemMib, physicalMachine.HostMemMiBLimit)
 		}
 	}
 	// 检查job所申请的资源是否超过了queue的配额总量

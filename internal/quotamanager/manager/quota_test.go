@@ -69,14 +69,14 @@ func (suite *QuotaManagerSuite) prepareData() {
 			MachineModel:     "A100",
 			AcceleratorCount: 1,
 			CpuCores:         16,
-			HostMemMib:       160,
+			HostMemMiB:       160,
 		},
 		{
 			PackageModel:     "V100",
 			MachineModel:     "V100",
 			AcceleratorCount: 1,
 			CpuCores:         32,
-			HostMemMib:       320,
+			HostMemMiB:       320,
 		},
 	}
 	err := suite.DB().Model(&api.QuotaPackage{}).CreateInBatches(quotaPackage, 2).Error
@@ -92,7 +92,7 @@ func (suite *QuotaManagerSuite) prepareData() {
 			CpuCores:                160,
 			HostMemMiB:              1600,
 			CpuCoresLimit:           160,
-			HostMemMibLimit:         1600,
+			HostMemMiBLimit:         1600,
 			CreatorID:               1001,
 		},
 		{
@@ -104,7 +104,7 @@ func (suite *QuotaManagerSuite) prepareData() {
 			CpuCores:                160,
 			HostMemMiB:              1600,
 			CpuCoresLimit:           160,
-			HostMemMibLimit:         1600,
+			HostMemMiBLimit:         1600,
 			CreatorID:               1001,
 		},
 	}
