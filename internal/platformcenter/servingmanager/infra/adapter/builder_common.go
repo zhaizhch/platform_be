@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	commonapi "gitlab.bjuci.io/platform-be/internal/api"
@@ -91,16 +92,62 @@ func servedModelName(task *api.ServingTaskPO) string {
 }
 
 // generateVLLMParams 生成vLLM运行参数的base64编码
-func generateVLLMParams(sc *api.ServingConfig) (string, error) {
-	if sc.VllmParams == nil {
+func generateVLLMParams(ctx *ServingContext) (string, error) {
+	if ctx == nil || ctx.Task == nil || ctx.Task.ServingConfig == nil {
 		return "", nil
 	}
 
-	jsonBytes, err := json.Marshal(sc.VllmParams)
+	sc := ctx.Task.ServingConfig
+	vllmParams := sc.VllmParams
+
+	// 如果没有参数，返回空字符串
+	if len(vllmParams) == 0 {
+		return "", nil
+	}
+
+	// 处理JSON字符串值，自动添加单引号（如果还没有）
+	processedParams := make(map[string]any, len(vllmParams))
+	for key, value := range vllmParams {
+		if strValue, ok := value.(string); ok {
+			// 检查是否是JSON字符串（以{或[开头）
+			if isJSONString(strValue) && !isWrappedWithSingleQuotes(strValue) {
+				processedParams[key] = "'" + strValue + "'"
+			} else {
+				processedParams[key] = value
+			}
+		} else {
+			processedParams[key] = value
+		}
+	}
+
+	// 将VllmParams包装在{"params": VllmParams}中
+	wrappedParams := map[string]any{
+		"params": processedParams,
+	}
+
+	jsonBytes, err := json.Marshal(wrappedParams)
 	if err != nil {
 		return "", fmt.Errorf("marshal vLLM Params failed: %w", err)
 	}
 	return base64.RawStdEncoding.EncodeToString(jsonBytes), nil
+}
+
+// isJSONString 检查字符串是否看起来像JSON（以{或[开头，以}或]结尾）
+func isJSONString(s string) bool {
+	if s == "" {
+		return false
+	}
+	s = strings.TrimSpace(s)
+	return (strings.HasPrefix(s, "{") && strings.HasSuffix(s, "}")) ||
+		(strings.HasPrefix(s, "[") && strings.HasSuffix(s, "]"))
+}
+
+// isWrappedWithSingleQuotes 检查字符串是否已经用单引号括起来
+func isWrappedWithSingleQuotes(s string) bool {
+	if len(s) < 2 {
+		return false
+	}
+	return strings.HasPrefix(s, "'") && strings.HasSuffix(s, "'")
 }
 
 // addAcceleratorResources 添加加速器资源请求和限制
@@ -252,7 +299,7 @@ func addRuntimeEnv(ctx *ServingContext, c *k8score.Container, role string) error
 		})
 	}
 
-	inferParams, err := generateVLLMParams(ctx.Task.ServingConfig)
+	inferParams, err := generateVLLMParams(ctx)
 	if err != nil {
 		zap.S().Errorf("failed to generate vLLM params: %w", err)
 		return err

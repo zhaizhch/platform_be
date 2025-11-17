@@ -275,56 +275,152 @@ func TestServedModelName(t *testing.T) {
 func TestGenerateVLLMParams(t *testing.T) {
 	tests := []struct {
 		name     string
-		config   *api.ServingConfig
+		ctx      *ServingContext
 		expected string
 		validate func(t *testing.T, result string)
 	}{
 		{
 			name: "Success - nil VllmParams",
-			config: &api.ServingConfig{
-				VllmParams: nil,
+			ctx: &ServingContext{
+				Task: &api.ServingTaskPO{
+					ServingConfig: &api.ServingConfig{
+						VllmParams: nil,
+					},
+				},
 			},
 			expected: "",
 		},
 		{
 			name: "Success - empty VllmParams",
-			config: &api.ServingConfig{
-				VllmParams: map[string]any{},
+			ctx: &ServingContext{
+				Task: &api.ServingTaskPO{
+					ServingConfig: &api.ServingConfig{
+						VllmParams: map[string]any{},
+					},
+				},
 			},
 			validate: func(t *testing.T, result string) {
-				decoded, err := base64.RawStdEncoding.DecodeString(result)
-				assert.NoError(t, err)
-				var params map[string]any
-				err = json.Unmarshal(decoded, &params)
-				assert.NoError(t, err)
-				assert.Empty(t, params)
+				assert.Empty(t, result)
 			},
 		},
 		{
 			name: "Success - with VllmParams",
-			config: &api.ServingConfig{
-				VllmParams: map[string]any{
-					"tensor_parallel_size": 2,
-					"max_model_len":        4096,
-					"trust_remote_code":    true,
+			ctx: &ServingContext{
+				Task: &api.ServingTaskPO{
+					ServingConfig: &api.ServingConfig{
+						VllmParams: map[string]any{
+							"tensor_parallel_size": 2,
+							"max_model_len":        4096,
+							"trust_remote_code":    true,
+						},
+					},
 				},
 			},
 			validate: func(t *testing.T, result string) {
 				decoded, err := base64.RawStdEncoding.DecodeString(result)
 				assert.NoError(t, err)
-				var params map[string]any
-				err = json.Unmarshal(decoded, &params)
+				var wrapped map[string]any
+				err = json.Unmarshal(decoded, &wrapped)
 				assert.NoError(t, err)
+				params, ok := wrapped["params"].(map[string]any)
+				assert.True(t, ok)
 				assert.Equal(t, float64(2), params["tensor_parallel_size"])
 				assert.Equal(t, float64(4096), params["max_model_len"])
 				assert.Equal(t, true, params["trust_remote_code"])
+			},
+		},
+		{
+			name: "Success - with kv-transfer-config as string with single quotes (already wrapped)",
+			ctx: &ServingContext{
+				Task: &api.ServingTaskPO{
+					ServingConfig: &api.ServingConfig{
+						VllmParams: map[string]any{
+							"tensor_parallel_size": 2,
+							"kv-transfer-config":   `'{"kv_connector":"NixlConnector","kv_role":"kv_both"}'`,
+						},
+					},
+				},
+			},
+			validate: func(t *testing.T, result string) {
+				decoded, err := base64.RawStdEncoding.DecodeString(result)
+				assert.NoError(t, err)
+				var wrapped map[string]any
+				err = json.Unmarshal(decoded, &wrapped)
+				assert.NoError(t, err)
+				params, ok := wrapped["params"].(map[string]any)
+				assert.True(t, ok)
+				assert.Equal(t, float64(2), params["tensor_parallel_size"])
+				kvConfig, exists := params["kv-transfer-config"]
+				assert.True(t, exists)
+				// 已经用单引号括起来的，应该保持不变
+				kvConfigStr, ok := kvConfig.(string)
+				assert.True(t, ok)
+				assert.Equal(t, `'{"kv_connector":"NixlConnector","kv_role":"kv_both"}'`, kvConfigStr)
+			},
+		},
+		{
+			name: "Success - auto wrap JSON string with single quotes",
+			ctx: &ServingContext{
+				Task: &api.ServingTaskPO{
+					ServingConfig: &api.ServingConfig{
+						VllmParams: map[string]any{
+							"tensor_parallel_size": 2,
+							"kv-transfer-config":   `{"kv_connector":"NixlConnector","kv_role":"kv_both"}`,
+						},
+					},
+				},
+			},
+			validate: func(t *testing.T, result string) {
+				decoded, err := base64.RawStdEncoding.DecodeString(result)
+				assert.NoError(t, err)
+				var wrapped map[string]any
+				err = json.Unmarshal(decoded, &wrapped)
+				assert.NoError(t, err)
+				params, ok := wrapped["params"].(map[string]any)
+				assert.True(t, ok)
+				assert.Equal(t, float64(2), params["tensor_parallel_size"])
+				kvConfig, exists := params["kv-transfer-config"]
+				assert.True(t, exists)
+				// JSON字符串应该自动被单引号括起来
+				kvConfigStr, ok := kvConfig.(string)
+				assert.True(t, ok)
+				assert.Equal(t, `'{"kv_connector":"NixlConnector","kv_role":"kv_both"}'`, kvConfigStr)
+			},
+		},
+		{
+			name: "Success - non-JSON string should not be wrapped",
+			ctx: &ServingContext{
+				Task: &api.ServingTaskPO{
+					ServingConfig: &api.ServingConfig{
+						VllmParams: map[string]any{
+							"tensor_parallel_size": 2,
+							"some_config":          "normal string value",
+						},
+					},
+				},
+			},
+			validate: func(t *testing.T, result string) {
+				decoded, err := base64.RawStdEncoding.DecodeString(result)
+				assert.NoError(t, err)
+				var wrapped map[string]any
+				err = json.Unmarshal(decoded, &wrapped)
+				assert.NoError(t, err)
+				params, ok := wrapped["params"].(map[string]any)
+				assert.True(t, ok)
+				assert.Equal(t, float64(2), params["tensor_parallel_size"])
+				someConfig, exists := params["some_config"]
+				assert.True(t, exists)
+				// 非JSON字符串不应该被单引号括起来
+				someConfigStr, ok := someConfig.(string)
+				assert.True(t, ok)
+				assert.Equal(t, "normal string value", someConfigStr)
 			},
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result, err := generateVLLMParams(tt.config)
+			result, err := generateVLLMParams(tt.ctx)
 			assert.NoError(t, err)
 			if tt.expected != "" {
 				assert.Equal(t, tt.expected, result)
@@ -787,9 +883,11 @@ func TestAddRuntimeEnv(t *testing.T) {
 				// 验证 base64 编码
 				decoded, err := base64.RawStdEncoding.DecodeString(envMap[RuntimeEnvNameInferParams])
 				assert.NoError(t, err)
-				var params map[string]any
-				err = json.Unmarshal(decoded, &params)
+				var wrapped map[string]any
+				err = json.Unmarshal(decoded, &wrapped)
 				assert.NoError(t, err)
+				params, ok := wrapped["params"].(map[string]any)
+				assert.True(t, ok)
 				assert.Equal(t, float64(2), params["tensor_parallel_size"])
 			},
 		},
@@ -1071,7 +1169,7 @@ func TestAddRuntimeResources(t *testing.T) {
 			expectErr: true,
 		},
 		{
-			name: "Success - with role decoder",
+			name: "Success - with role decode",
 			ctx: &ServingContext{
 				Task: &api.ServingTaskPO{
 					ServingTaskInfo: api.ServingTaskInfo{
@@ -1102,7 +1200,7 @@ func TestAddRuntimeResources(t *testing.T) {
 					Limits:   k8score.ResourceList{},
 				},
 			},
-			role:      "decoder",
+			role:      "decode",
 			expectErr: false,
 			validate: func(t *testing.T, c *k8score.Container) {
 				assert.Equal(t, resource.MustParse("2000m"), c.Resources.Requests[k8score.ResourceCPU])
@@ -1373,16 +1471,20 @@ func BenchmarkServedModelName(b *testing.B) {
 
 // BenchmarkGenerateVLLMParams 基准测试 generateVLLMParams 函数
 func BenchmarkGenerateVLLMParams(b *testing.B) {
-	config := &api.ServingConfig{
-		VllmParams: map[string]any{
-			"tensor_parallel_size": 2,
-			"max_model_len":        4096,
-			"trust_remote_code":    true,
+	ctx := &ServingContext{
+		Task: &api.ServingTaskPO{
+			ServingConfig: &api.ServingConfig{
+				VllmParams: map[string]any{
+					"tensor_parallel_size": 2,
+					"max_model_len":        4096,
+					"trust_remote_code":    true,
+				},
+			},
 		},
 	}
 
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		_, _ = generateVLLMParams(config)
+		_, _ = generateVLLMParams(ctx)
 	}
 }

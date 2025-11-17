@@ -186,7 +186,7 @@ func TestServingContext_GetComputingResourceSpec(t *testing.T) {
 			shouldNil: false,
 		},
 		{
-			name: "Success - with Roleset decoder",
+			name: "Success - with Roleset decode",
 			ctx: &ServingContext{
 				Task: &api.ServingTaskPO{
 					Resources: &api.ServingResourceDemand{
@@ -209,7 +209,7 @@ func TestServingContext_GetComputingResourceSpec(t *testing.T) {
 					},
 				},
 			},
-			role: "decoder",
+			role: "decode",
 			expected: &commonapi.ComputingResourceSpec{
 				CpuCores:         2,
 				HostMemMiB:       4096,
