@@ -418,6 +418,12 @@ class TestProjectManager:
                 print(f"项目已成功删除")
                 break
 
+        # 验证项目存储空间
+        status, _, res_body = client.get(f"/api/v2/storage-kept?type=project", headers=header_admin)
+        assert status == 200
+        print(f"验证已删除项目的存储配额 {res_body}")
+        assert not hasattr(res_body,'storage_kept_item_list')
+
         print(f"✅ [10] 删除组织")
         # 组织为空时删除组织
         status, _, res_body = client.delete(f"/api/v2/org-units/organizations/{organizationID}", headers=header_admin)
