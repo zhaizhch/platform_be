@@ -14,6 +14,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/service"
 	rtmsvc "gitlab.bjuci.io/platform-be/internal/platformcenter/runtimemanager/service"
 	tmsvc "gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/service"
+	reportservice "gitlab.bjuci.io/platform-be/internal/report/service"
 
 	"go.uber.org/zap"
 )
@@ -109,6 +110,7 @@ func BuildServices(platformServer server.PlatformServer, args *Arguments) ([]ser
 		modelRepoService,
 		datasetManagerService,
 		cloudStorageManagerService,
+		&reportservice.ReportService{},
 	}
 	return services, nil
 }

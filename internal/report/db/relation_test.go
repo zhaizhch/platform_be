@@ -28,6 +28,7 @@ func TestRelation(t *testing.T) {
 	ast.Equal(int64(1), From[Foo]().Order().Take(helper.Ptr(int32(1)))[0].ID)
 	var limitp *int32
 	ast.Equal(int64(1), From[Foo]().Order().Take(limitp)[0].ID)
+	ast.Equal(int64(1), From[Foo]().Order().Limit(1).Take()[0].ID)
 
 	ast.Equal(int64(1), From[Foo]().Order().Give()[0]["id"])
 	ast.Equal(int64(1), From[Foo]().Order().Give(1)[0]["id"])

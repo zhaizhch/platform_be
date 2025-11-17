@@ -194,6 +194,10 @@ const (
 	UserLevel = "user"
 	// QueueLevel queue
 	QueueLevel = "queue"
+	// JobLevel 作业级
+	JobLevel = "job"
+	// PodLevel Pod 级
+	PodLevel = "pod"
 	// UnknownLevel 未知
 	UnknownLevel = "unknown"
 )
@@ -227,6 +231,10 @@ const (
 	OwnerTypePlatform // 平台
 	// OwnerTypeQueue represents queue owner type
 	OwnerTypeQueue // 队列
+	// OwnerTypeJob represents job owner type
+	OwnerTypeJob // 作业
+	// OwnerTypePod represents pod owner type
+	OwnerTypePod // Pod
 )
 
 // OwnerTypeStringMap 所有者类型到字符串的映射
@@ -238,6 +246,8 @@ var OwnerTypeStringMap = map[OwnerType]string{
 	OwnerTypeOrganization: OrganizationLevel,
 	OwnerTypePlatform:     PlatformLevel,
 	OwnerTypeQueue:        QueueLevel,
+	OwnerTypeJob:          JobLevel,
+	OwnerTypePod:          PodLevel,
 }
 
 // StringToOwnerTypeMap 字符串到所有者类型的反向映射
@@ -248,6 +258,8 @@ var StringToOwnerTypeMap = map[string]OwnerType{
 	OrganizationLevel: OwnerTypeOrganization,
 	PlatformLevel:     OwnerTypePlatform,
 	QueueLevel:        OwnerTypeQueue,
+	JobLevel:          OwnerTypeJob,
+	PodLevel:          OwnerTypePod,
 }
 
 // String 返回 OwnerType 的字符串表示

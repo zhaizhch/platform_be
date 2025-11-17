@@ -5,12 +5,12 @@ import "time"
 
 // Basedime for dimensions.
 type Basedime struct {
-	ID        int32
-	CreatedAt time.Time
-	UpdatedAt time.Time
-	Status    StatusEnum
-	Code      string
-	Name      string
+	ID        int32      `json:"id,omitempty"`
+	CreatedAt time.Time  `json:"created_at"`
+	UpdatedAt time.Time  `json:"updated_at"`
+	Status    StatusEnum `json:"status,omitempty"`
+	Code      string     `json:"code,omitempty"`
+	Name      string     `json:"name,omitempty"`
 }
 
 // StatusEnum for level.
