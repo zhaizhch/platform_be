@@ -16,7 +16,7 @@ type PhysicalMachine struct {
 	HostMemMiB              int64      `gorm:"column:host_mem_mib"              json:"host_mem_mib"`
 	DeviceMemGiB            int32      `gorm:"column:device_mem_gib"            json:"device_mem_gib"`
 	CpuCoresLimit           int32      `gorm:"column:cpu_cores_limit"           json:"cpu_cores_limit"` //nolint:revive // protobuf generated field name
-	HostMemMibLimit         int32      `gorm:"column:host_mem_mib_limit"        json:"host_mem_mib_limit"`
+	HostMemMiBLimit         int32      `gorm:"column:host_mem_mib_limit"        json:"host_mem_mib_limit"`
 	CreatorID               int64      `gorm:"column:creator_id"                json:"creator_id"`
 	DeviceMemoryName        string     `gorm:"column:device_memory_name"        json:"device_memory_name"`
 	DeviceMemoryUnit        int64      `gorm:"column:device_memory_unit"        json:"device_memory_unit"`
@@ -35,7 +35,7 @@ type QuotaPackage struct {
 	MachineModel     string `gorm:"column:machine_model"     json:"machine_model"`
 	AcceleratorCount int32  `gorm:"column:accelerator_count" json:"accelerator_count"`
 	CpuCores         int32  `gorm:"column:cpu_cores"         json:"cpu_cores"` //nolint:revive // protobuf generated field name
-	HostMemMib       int64  `gorm:"column:host_mem_mib"      json:"host_mem_mib"`
+	HostMemMiB       int64  `gorm:"column:host_mem_mib"      json:"host_mem_mib"`
 	CreatorID        int64  `gorm:"column:creator_id"        json:"creator_id"`
 }
 

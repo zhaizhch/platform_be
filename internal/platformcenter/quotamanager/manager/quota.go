@@ -79,7 +79,7 @@ func (qm *QuotaManager) GetQuota(
 				MachineModel:     machineModel,
 				AcceleratorCount: quotaPackage.AcceleratorCount,
 				CpuCores:         quotaPackage.CpuCores,
-				HostMemMib:       quotaPackage.HostMemMib,
+				HostMemMib:       quotaPackage.HostMemMiB,
 			}
 		}
 	}

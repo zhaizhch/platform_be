@@ -124,7 +124,7 @@ func (m *InternalQuotaManager) buildQuotaTreeResponse(ctx context.Context,
 			MachineModel:     machineModel,
 			AcceleratorCount: quotaPackage.AcceleratorCount,
 			CpuCores:         quotaPackage.CpuCores,
-			HostMemMib:       quotaPackage.HostMemMib,
+			HostMemMib:       quotaPackage.HostMemMiB,
 		}
 	}
 	// 3. 获取存储配额
