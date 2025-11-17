@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
+	"gitlab.bjuci.io/platform-be/internal/common/config"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/grpcdial"
 	"gitlab.bjuci.io/platform-be/internal/common/interceptor/timeout"
@@ -216,4 +217,19 @@ func (s *QuotaManagerService) ListQueueComputingQuota(ctx context.Context,
 			"user has no permission to view queue's quota under project(%s)", request.ProjectId)
 	}
 	return s.quotaClient.ListQueueComputingQuota(ctx, request)
+}
+
+// GetPhysicalStorageSize get the total physical storage size of the platform
+func (s *QuotaManagerService) GetPhysicalStorageSize(ctx context.Context,
+	request *pbcenter.GetPhysicalStorageSizeRequest,
+) (*pbcenter.GetPhysicalStorageSizeResponse, error) {
+	// 鉴权操作，只有平台管理员拥有权限
+	_ = ctx
+	if !s.auth(request.GetHeader(), types.UUID{}, types.PlatformLevel, ViewAction) {
+		return nil, errors.NewRPCErrorf(codes.PermissionDenied,
+			"user has no permission to list physicalMachineModel")
+	}
+	return &pbcenter.GetPhysicalStorageSizeResponse{
+		PhysicalStorageSizeGib: int64(config.GetConfig().Common.SharefsTotalSize),
+	}, nil
 }
