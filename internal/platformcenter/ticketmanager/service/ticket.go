@@ -17,6 +17,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/business"
+	dmclient "gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/infra/dmclient"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/infra/iam"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbdataset "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
@@ -729,24 +730,21 @@ func (s *TicketManagerService) fetchDatasetVersionNames(
 		dataImportInfo.VersionId,
 	)
 
-	versionInfos, err := s.datasetClient.BatchGetDatasetVersionInfo(ctx, &pbdataset.BatchGetDatasetVersionInfoRequest{
-		Header: header,
-		Items:  items,
-	})
+	versionInfos, err := dmclient.BatchGetDatasetVersionInfo(ctx, header, items, s.datasetClient)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get dataset version info: %w", err)
 	}
 
 	// Return the names
-	if len(versionInfos.Items) > 0 {
+	if len(versionInfos) > 0 {
 		logger.Infof(
 			"Fetched dataset name: %s, version name: %s",
-			versionInfos.Items[0].DatasetName,
-			versionInfos.Items[0].VersionName,
+			versionInfos[0].DatasetName,
+			versionInfos[0].VersionName,
 		)
 		return &datasetVersionNames{
-			datasetName: versionInfos.Items[0].DatasetName,
-			versionName: versionInfos.Items[0].VersionName,
+			datasetName: versionInfos[0].DatasetName,
+			versionName: versionInfos[0].VersionName,
 		}, nil
 	}
 
