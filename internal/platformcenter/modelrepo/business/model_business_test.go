@@ -7,6 +7,7 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/infra/clients"
 	projectapi "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
@@ -40,7 +41,7 @@ func TestModelBusiness_CalculateOwnerType(t *testing.T) {
 			apiModel: &api.Model{
 				OwnerID:        nil,
 				ProjectID:      nil,
-				OrganizationID: stringPtr("550e8400-e29b-41d4-a716-446655440001"),
+				OrganizationID: util.StringPtr("550e8400-e29b-41d4-a716-446655440001"),
 			},
 			expectedType: types.OwnerTypeOrganization,
 			description:  "只有组织ID时应该是组织级",
@@ -49,8 +50,8 @@ func TestModelBusiness_CalculateOwnerType(t *testing.T) {
 			name: "项目级共享模型",
 			apiModel: &api.Model{
 				OwnerID:        nil,
-				ProjectID:      stringPtr("550e8400-e29b-41d4-a716-446655440002"),
-				OrganizationID: stringPtr("550e8400-e29b-41d4-a716-446655440001"),
+				ProjectID:      util.StringPtr("550e8400-e29b-41d4-a716-446655440002"),
+				OrganizationID: util.StringPtr("550e8400-e29b-41d4-a716-446655440001"),
 			},
 			expectedType: types.OwnerTypeProject,
 			description:  "有项目和组织ID时应该是项目级",
@@ -58,9 +59,9 @@ func TestModelBusiness_CalculateOwnerType(t *testing.T) {
 		{
 			name: "个人级模型",
 			apiModel: &api.Model{
-				OwnerID:        int64Ptr(12345),
-				ProjectID:      stringPtr("550e8400-e29b-41d4-a716-446655440002"),
-				OrganizationID: stringPtr("550e8400-e29b-41d4-a716-446655440001"),
+				OwnerID:        util.Int64Ptr(12345),
+				ProjectID:      util.StringPtr("550e8400-e29b-41d4-a716-446655440002"),
+				OrganizationID: util.StringPtr("550e8400-e29b-41d4-a716-446655440001"),
 			},
 			expectedType: types.OwnerTypeUser,
 			description:  "所有ID都有时应该是个人级",
@@ -68,7 +69,7 @@ func TestModelBusiness_CalculateOwnerType(t *testing.T) {
 		{
 			name: "只有拥有者ID",
 			apiModel: &api.Model{
-				OwnerID:        int64Ptr(12345),
+				OwnerID:        util.Int64Ptr(12345),
 				ProjectID:      nil,
 				OrganizationID: nil,
 			},
@@ -186,10 +187,10 @@ func TestModelBusiness_BatchEnrichNamesWithExternalAPIs(t *testing.T) {
 				{
 					ID:             "550e8400-e29b-41d4-a716-446655440000",
 					CreatorID:      12345,
-					OwnerID:        int64Ptr(67890),
+					OwnerID:        util.Int64Ptr(67890),
 					OwnerType:      types.OwnerTypeUser, // 私人模型
-					OrganizationID: stringPtr("550e8400-e29b-41d4-a716-446655440001"),
-					ProjectID:      stringPtr("550e8400-e29b-41d4-a716-446655440002"),
+					OrganizationID: util.StringPtr("550e8400-e29b-41d4-a716-446655440001"),
+					ProjectID:      util.StringPtr("550e8400-e29b-41d4-a716-446655440002"),
 				},
 			},
 			orgNames: map[string]string{
@@ -209,18 +210,18 @@ func TestModelBusiness_BatchEnrichNamesWithExternalAPIs(t *testing.T) {
 				{
 					ID:             "550e8400-e29b-41d4-a716-446655440000",
 					CreatorID:      12345,
-					OwnerID:        int64Ptr(67890),
+					OwnerID:        util.Int64Ptr(67890),
 					OwnerType:      types.OwnerTypeUser, // 私人模型
-					OrganizationID: stringPtr("550e8400-e29b-41d4-a716-446655440001"),
-					ProjectID:      stringPtr("550e8400-e29b-41d4-a716-446655440002"),
+					OrganizationID: util.StringPtr("550e8400-e29b-41d4-a716-446655440001"),
+					ProjectID:      util.StringPtr("550e8400-e29b-41d4-a716-446655440002"),
 				},
 				{
 					ID:             "550e8400-e29b-41d4-a716-446655440003",
 					CreatorID:      11111,
-					OwnerID:        int64Ptr(22222),
+					OwnerID:        util.Int64Ptr(22222),
 					OwnerType:      types.OwnerTypeUser, // 私人模型
-					OrganizationID: stringPtr("550e8400-e29b-41d4-a716-446655440004"),
-					ProjectID:      stringPtr("550e8400-e29b-41d4-a716-446655440005"),
+					OrganizationID: util.StringPtr("550e8400-e29b-41d4-a716-446655440004"),
+					ProjectID:      util.StringPtr("550e8400-e29b-41d4-a716-446655440005"),
 				},
 			},
 			orgNames: map[string]string{
@@ -262,10 +263,10 @@ func TestModelBusiness_BatchEnrichNamesWithExternalAPIs(t *testing.T) {
 				{
 					ID:             "550e8400-e29b-41d4-a716-446655440001",
 					CreatorID:      12345,
-					OwnerID:        int64Ptr(67890),
+					OwnerID:        util.Int64Ptr(67890),
 					OwnerType:      types.OwnerTypeUser, // 私人模型
-					OrganizationID: stringPtr("550e8400-e29b-41d4-a716-446655440001"),
-					ProjectID:      stringPtr("550e8400-e29b-41d4-a716-446655440002"),
+					OrganizationID: util.StringPtr("550e8400-e29b-41d4-a716-446655440001"),
+					ProjectID:      util.StringPtr("550e8400-e29b-41d4-a716-446655440002"),
 				},
 			},
 			orgNames: map[string]string{
@@ -285,8 +286,8 @@ func TestModelBusiness_BatchEnrichNamesWithExternalAPIs(t *testing.T) {
 				{
 					ID:             "550e8400-e29b-41d4-a716-446655440000",
 					CreatorID:      12345,
-					OrganizationID: stringPtr("550e8400-e29b-41d4-a716-446655440001"),
-					ProjectID:      stringPtr("550e8400-e29b-41d4-a716-446655440002"),
+					OrganizationID: util.StringPtr("550e8400-e29b-41d4-a716-446655440001"),
+					ProjectID:      util.StringPtr("550e8400-e29b-41d4-a716-446655440002"),
 				},
 			},
 			orgNames:     map[string]string{},
@@ -362,10 +363,10 @@ func TestModelBusiness_EnrichModelWithAdditionalInfo(t *testing.T) {
 	model := &api.Model{
 		ID:             "550e8400-e29b-41d4-a716-446655440000",
 		CreatorID:      12345,
-		OwnerID:        int64Ptr(67890),
+		OwnerID:        util.Int64Ptr(67890),
 		OwnerType:      types.OwnerTypeUser, // 设置为私人模型
-		OrganizationID: stringPtr("550e8400-e29b-41d4-a716-446655440001"),
-		ProjectID:      stringPtr("550e8400-e29b-41d4-a716-446655440002"),
+		OrganizationID: util.StringPtr("550e8400-e29b-41d4-a716-446655440001"),
+		ProjectID:      util.StringPtr("550e8400-e29b-41d4-a716-446655440002"),
 	}
 
 	// 调用单个模型信息补全方法
@@ -382,15 +383,6 @@ func TestModelBusiness_EnrichModelWithAdditionalInfo(t *testing.T) {
 
 	// 验证拥有者类型被计算
 	assert.NotEqual(t, types.OwnerType(0), model.OwnerType, "OwnerType should be calculated")
-}
-
-// 辅助函数
-func stringPtr(s string) *string {
-	return &s
-}
-
-func int64Ptr(i int64) *int64 {
-	return &i
 }
 
 // TestModelBusiness_SetModelRecommend_PlatformLevelCheck 测试 SetModelRecommend 的平台级共享模型检查

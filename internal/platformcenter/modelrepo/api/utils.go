@@ -140,6 +140,13 @@ func ValidateModelSpecs(specs *ModelSpecs, modelType ModelType) error {
 
 // ValidateRevisionInfoByImportMethod 根据导入方式验证版本信息
 // 这是API层的验证，用于在请求到达业务层之前进行完整的参数检查
+//
+// 注意：
+//   - 此函数只验证 revision_info 中的字段
+//   - 对于 DOWNLOAD 方式，model 的 source_website 和 source_model_id 的验证在业务层进行
+//     （因为需要从数据库读取 model 信息）
+//
+//nolint:gocyclo // 复杂度19，但逻辑清晰：按导入方式分支验证，每个分支职责单一，拆分会降低可读性
 func ValidateRevisionInfoByImportMethod(revision *RevisionInfo) error {
 	if revision == nil {
 		return fmt.Errorf("revision info is required")
@@ -157,6 +164,8 @@ func ValidateRevisionInfoByImportMethod(revision *RevisionInfo) error {
 		if revision.SaveAsStoragePath != "" {
 			return fmt.Errorf("saveas_storage_path should be empty for download import method")
 		}
+		// source_version 是可选的，用于指定从外部平台下载的版本标识（如 git commit hash 或版本号）
+		// 如果未指定，worker 会自动获取
 
 	case types.ImportMethodSaveAs:
 		// 另存为方式：SaveAsStoragePath 必填且格式正确
@@ -166,6 +175,10 @@ func ValidateRevisionInfoByImportMethod(revision *RevisionInfo) error {
 		// 使用path_utils_regex验证路径格式
 		if err := validateSaveAsStoragePath(revision.SaveAsStoragePath); err != nil {
 			return fmt.Errorf("invalid saveas_storage_path format: %w", err)
+		}
+		// 另存为方式：source_version 应该为空（不使用外部源版本）
+		if revision.SourceVersion != nil && *revision.SourceVersion != "" {
+			return fmt.Errorf("source_version should be empty for save-as import method")
 		}
 
 	case types.ImportMethodManualUpload:
@@ -186,6 +199,10 @@ func ValidateRevisionInfoByImportMethod(revision *RevisionInfo) error {
 		}
 		if *revision.UploadEstimatedSize <= 0 {
 			return fmt.Errorf("upload_estimated_size must be positive for manual upload import method")
+		}
+		// 手动上传方式：source_version 应该为空（不使用外部源版本）
+		if revision.SourceVersion != nil && *revision.SourceVersion != "" {
+			return fmt.Errorf("source_version should be empty for manual upload import method")
 		}
 	}
 

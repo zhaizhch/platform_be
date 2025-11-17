@@ -1,23 +1,161 @@
 package clients
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"time"
 
+	"gitlab.bjuci.io/platform-be/internal/common/env"
+	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
-
-	"go.uber.org/zap"
 )
 
 // workerClient model repo worker服务客户端实现
 type workerClient struct {
-	// TODO: 添加gRPC连接配置
-	// conn *grpc.ClientConn
+	baseURL    string
+	httpClient *http.Client
+	apiKey     string // 服务间通信的 API Key，从环境变量 SERVICE_TOKEN 或 PLATFORM_SERVICE_TOKEN 读取
 }
 
 // NewWorkerClient 创建worker客户端实例
+// 从环境变量读取配置：
+//   - WORKER_SERVICE_URL: worker 服务地址，支持 http:// 和 https://，默认值为 http://localhost:8081
+//   - SERVICE_TOKEN 或 PLATFORM_SERVICE_TOKEN: 服务间通信的 token（可选），如果设置则会在所有请求中自动添加 Authorization 头
+//     优先级：SERVICE_TOKEN > PLATFORM_SERVICE_TOKEN
+//
+// 注意：fake worker 的控制在 service 层通过命令行参数 fake-model-worker-client 控制
 func NewWorkerClient() WorkerClient {
-	return &workerClient{}
+	baseURL := env.GetEnvOrDefault("WORKER_SERVICE_URL", "http://localhost:8081")
+	apiKey := env.GetServiceToken()
+
+	logger := trace.GetLogger(context.Background())
+	logger.Infof("NewWorkerClient: Using real worker client, baseURL=%s, serviceToken configured=%v",
+		baseURL, apiKey != "")
+
+	return &workerClient{
+		baseURL: baseURL,
+		httpClient: &http.Client{
+			Timeout: 30 * time.Second,
+		},
+		apiKey: apiKey,
+	}
+}
+
+// doRequest 执行HTTP请求的通用逻辑
+// 职责：统一处理HTTP请求的创建、执行、响应读取和错误处理
+// 参数:
+//   - ctx: 上下文
+//   - method: HTTP方法（GET, POST, DELETE等）
+//   - url: 请求URL
+//   - body: 请求体（nil表示无请求体）
+//   - header: 请求头（用于设置Authorization）
+//   - contentType: Content-Type头（可选，为空则不设置）
+//   - successLogMsg: 成功时的日志消息
+//
+// 返回:
+//   - []byte: 响应体内容
+//   - error: 请求失败时的错误信息
+func (c *workerClient) doRequest(
+	ctx context.Context,
+	method, url string,
+	body io.Reader,
+	header *common.Header,
+	contentType string,
+	successLogMsg string,
+) ([]byte, error) {
+	logger := trace.GetLogger(ctx)
+
+	// 创建HTTP请求
+	req, err := http.NewRequestWithContext(ctx, method, url, body)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create HTTP request: %w", err)
+	}
+
+	// 设置请求头
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+
+	// 设置 Authorization 头
+	// 优先级：header 参数中的 token > 服务间 SERVICE_TOKEN
+	if header != nil && header.GetToken() != "" {
+		// 如果 header 中有 token，使用 header 中的 token（用户级鉴权）
+		req.Header.Set("Authorization", fmt.Sprintf("APIKey %s", header.GetToken()))
+	} else if c.apiKey != "" {
+		// 如果 header 中没有 token，但配置了 SERVICE_TOKEN，使用服务间 token（服务级鉴权）
+		req.Header.Set("Authorization", fmt.Sprintf("APIKey %s", c.apiKey))
+	}
+
+	// 执行HTTP请求
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("failed to execute HTTP request: %w", err)
+	}
+	defer func() {
+		if err := resp.Body.Close(); err != nil {
+			logger.Debugf("Failed to close response body: %v", err)
+		}
+	}()
+
+	// 读取响应体
+	responseBody, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read response body: %w", err)
+	}
+
+	// 检查状态码
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("request failed with status %d: %s", resp.StatusCode, string(responseBody))
+	}
+
+	// 记录成功日志
+	if successLogMsg != "" {
+		logger.Infof(successLogMsg)
+	}
+
+	return responseBody, nil
+}
+
+// doPostRequest 执行POST请求的通用逻辑
+// 职责：统一处理HTTP POST请求的创建、执行、响应读取和错误处理
+// 参数:
+//   - ctx: 上下文
+//   - url: 请求URL
+//   - requestBody: 请求体（会被序列化为JSON）
+//   - header: 请求头（用于设置Authorization）
+//   - successLogMsg: 成功时的日志消息
+//
+// 返回:
+//   - error: 请求失败时的错误信息
+func (c *workerClient) doPostRequest(
+	ctx context.Context,
+	url string,
+	requestBody map[string]interface{},
+	header *common.Header,
+	successLogMsg string,
+) error {
+	// 序列化请求体
+	jsonData, err := json.Marshal(requestBody)
+	if err != nil {
+		return fmt.Errorf("failed to marshal request data: %w", err)
+	}
+
+	_, err = c.doRequest(
+		ctx,
+		http.MethodPost,
+		url,
+		bytes.NewBuffer(jsonData),
+		header,
+		"application/json",
+		successLogMsg,
+	)
+	return err
 }
 
 // DownloadModel 下载模型
@@ -26,40 +164,27 @@ func (c *workerClient) DownloadModel(
 	ctx context.Context,
 	header *common.Header,
 	modelID, revisionID *types.UUID,
-	importMethod string,
 	sourceInfo map[string]interface{},
 ) error {
-	_ = ctx
-	_ = header
-	_ = sourceInfo
-	zap.S().
-		Infof("Calling worker service to download model: modelID=%s, revisionID=%s, importMethod=%s",
-			modelID.String(), revisionID.String(), importMethod)
+	// 从 sourceInfo 中提取参数并构建请求体
+	sourceWebsite, _ := sourceInfo["source_website"].(string)
+	sourceName, _ := sourceInfo["source_model_id"].(string)
+	sourceVersion, _ := sourceInfo["source_version"].(string)
 
-	// TODO: 实现实际的gRPC调用
-	// 这里应该调用worker服务的DownloadModel接口
-	// 目前先记录日志，等待worker服务的具体实现
+	requestBody := map[string]interface{}{
+		"source_website": sourceWebsite,
+		"source_name":    sourceName,
+		"source_version": sourceVersion,
+	}
 
-	// TODO: 调用实际的worker服务
-	// client := pb.NewModelServiceClient(c.conn)
-	// req := &pb.DownloadModelRequest{
-	//     Header:        header,
-	//     ModelId:       modelID.String(),
-	//     RevisionId:    revisionID.String(),
-	//     ImportMethod:  importMethod,
-	//     SourceInfo:    sourceInfo,
-	// }
-	// _, err := client.DownloadModel(ctx, req)
-	// if err != nil {
-	//     return fmt.Errorf("failed to call worker service DownloadModel: %w", err)
-	// }
+	// 构建请求URL
+	requestURL := fmt.Sprintf("%s/internalapi/v2/models/%s/revisions/%s/download",
+		c.baseURL, modelID.String(), revisionID.String())
 
-	// 临时实现：只记录日志
-	zap.S().
-		Infof("Worker service download call completed (mock): modelID=%s, revisionID=%s, importMethod=%s",
-			modelID.String(), revisionID.String(), importMethod)
-
-	return nil
+	// 使用公共函数执行POST请求
+	successLogMsg := fmt.Sprintf("Download model task created successfully: modelID=%s, revisionID=%s",
+		modelID.String(), revisionID.String())
+	return c.doPostRequest(ctx, requestURL, requestBody, header, successLogMsg)
 }
 
 // GetDownloadModelSize 获取下载模型的大小
@@ -69,136 +194,222 @@ func (c *workerClient) GetDownloadModelSize(
 	header *common.Header,
 	sourceInfo map[string]interface{},
 ) (int64, error) {
-	_ = ctx
-	_ = header
-	_ = sourceInfo
+	logger := trace.GetLogger(ctx)
 
-	zap.S().Info("Calling worker service to get download model size")
+	// 从 sourceInfo 中提取参数
+	sourceWebsite, _ := sourceInfo["source_website"].(string)
+	sourceModelID, _ := sourceInfo["source_model_id"].(string)
+	sourceVersion, _ := sourceInfo["source_version"].(string)
 
-	// TODO: 实现实际的gRPC调用
-	// 这里应该调用worker服务的GetDownloadModelSize接口
-	// 目前先返回模拟数据，等待worker服务的具体实现
+	// 构建查询参数
+	queryParams := url.Values{}
+	queryParams.Set("source_website", sourceWebsite)
+	queryParams.Set("source_model_id", sourceModelID)
+	queryParams.Set("source_version", sourceVersion)
 
-	// 临时实现：返回模拟大小
-	zap.S().Info("Worker service get download model size call completed (mock)")
-	return 1024 * 1024 * 100, nil // 返回100MB作为示例
+	// 构建请求URL
+	requestURL := fmt.Sprintf("%s/internalapi/v2/models/download/file-size?%s",
+		c.baseURL, queryParams.Encode())
+
+	// 使用通用函数执行GET请求
+	body, err := c.doRequest(ctx, http.MethodGet, requestURL, http.NoBody, header, "", "")
+	if err != nil {
+		return 0, err
+	}
+
+	// 解析响应
+	var response struct {
+		TotalSize int64 `json:"total_size"`
+	}
+	if err := json.Unmarshal(body, &response); err != nil {
+		return 0, fmt.Errorf("failed to unmarshal response: %w", err)
+	}
+
+	logger.Infof("Download model size obtained: %d bytes", response.TotalSize)
+	return response.TotalSize, nil
 }
 
 // CopyModel 复制模型文件
 // 用于save as模式，调用worker的copy作业接口异步复制模型版本文件
+// 注意：targetPath由worker服务根据revisionID自动计算，无需传入
 func (c *workerClient) CopyModel(
 	ctx context.Context,
 	header *common.Header,
 	modelID, revisionID *types.UUID,
-	sourcePath, targetPath string,
+	sourcePath string,
 ) error {
-	_ = ctx
-	_ = header
-	_ = sourcePath
-	_ = targetPath
+	// 构建请求体
+	requestBody := map[string]interface{}{
+		"saveas_storage_path": sourcePath,
+	}
 
-	zap.S().Infof("Calling worker service to copy model: modelID=%s, revisionID=%s, sourcePath=%s, targetPath=%s",
-		modelID.String(), revisionID.String(), sourcePath, targetPath)
+	jsonData, err := json.Marshal(requestBody)
+	if err != nil {
+		return fmt.Errorf("failed to marshal request data: %w", err)
+	}
 
-	// TODO: 实现实际的gRPC调用
-	// 这里应该调用worker服务的CopyModel接口
-	// 目前先记录日志，等待worker服务的具体实现
+	// 构建请求URL
+	requestURL := fmt.Sprintf("%s/internalapi/v2/models/%s/revisions/%s/saveas",
+		c.baseURL, modelID.String(), revisionID.String())
 
-	// 临时实现：只记录日志
-	zap.S().Info("Worker service copy model call completed (mock)")
-	return nil
+	// 使用通用函数执行POST请求
+	successLogMsg := fmt.Sprintf("Saveas model task created successfully: modelID=%s, revisionID=%s, sourcePath=%s",
+		modelID.String(), revisionID.String(), sourcePath)
+	_, err = c.doRequest(
+		ctx,
+		http.MethodPost,
+		requestURL,
+		bytes.NewBuffer(jsonData),
+		header,
+		"application/json",
+		successLogMsg,
+	)
+	return err
 }
 
 // GetLocalModelSize 获取本地模型的大小
 // 用于save as模式，worker端通过内部文件系统的统计接口计算模型文件的真实大小
+// 注意：此方法在 worker_api.md 中没有对应的接口，保留为占位符
 func (c *workerClient) GetLocalModelSize(
 	ctx context.Context,
 	header *common.Header,
 	sourcePath string,
 ) (int64, error) {
-	_ = ctx
-	_ = header
-	_ = sourcePath
+	_ = header // 保留参数以保持接口一致性，未来实现时可能需要用于认证
+	logger := trace.GetLogger(ctx)
+	logger.Infof("Calling worker service to get local model size: sourcePath=%s", sourcePath)
 
-	zap.S().Infof("Calling worker service to get local model size: sourcePath=%s", sourcePath)
-
-	// TODO: 实现实际的gRPC调用
-	// 这里应该调用worker服务的GetLocalModelSize接口
+	// TODO: 实现实际的HTTP调用
 	// 目前先返回模拟数据，等待worker服务的具体实现
 
-	// 临时实现：返回模拟大小
-	zap.S().Info("Worker service get local model size call completed (mock)")
+	logger.Info("Worker service get local model size call completed (mock)")
 	return 1024 * 1024 * 200, nil // 返回200MB作为示例
 }
 
-// UnmountModel 卸载模型挂载路径
-// 调用worker服务卸载指定版本的挂载路径
-func (c *workerClient) UnmountModel(
+// DeleteRevision 删除模型版本
+// 调用worker服务删除指定模型版本，包括删除文件挂载路径、软删除revision，以及如果revision是source的唯一关联则删除source
+// 参考 worker_api.md: DELETE /internalapi/v2/models/{model_id}/revisions/{revision_id}
+func (c *workerClient) DeleteRevision(
 	ctx context.Context,
 	header *common.Header,
-	revisionID *types.UUID,
-	mountPath string,
+	modelID, revisionID *types.UUID,
 ) error {
-	_ = ctx
-	_ = header
-	zap.S().
-		Infof("Calling worker service to unmount model: revisionID=%s, mountPath=%s", revisionID.String(), mountPath)
+	// 构建请求URL
+	requestURL := fmt.Sprintf("%s/internalapi/v2/models/%s/revisions/%s",
+		c.baseURL, modelID.String(), revisionID.String())
 
-	// TODO: 实现实际的gRPC调用
-	// 这里应该调用worker服务的UnmountModel接口
-	// 目前先记录日志，等待worker服务的具体实现
-
-	// TODO: 调用实际的worker服务
-	// client := pb.NewModelServiceClient(c.conn)
-	// req := &pb.UnmountModelRequest{
-	//     Header:      header,
-	//     RevisionId:  revisionID.String(),
-	//     MountPath:   mountPath,
-	// }
-	// _, err := client.UnmountModel(ctx, req)
-	// if err != nil {
-	//     return fmt.Errorf("failed to call worker service UnmountModel: %w", err)
-	// }
-
-	// 临时实现：只记录日志
-	zap.S().
-		Infof("Worker service unmount call completed (mock): revisionID=%s, mountPath=%s", revisionID.String(), mountPath)
-
-	return nil
+	// 使用通用函数执行DELETE请求
+	successLogMsg := fmt.Sprintf("Delete revision completed successfully: modelID=%s, revisionID=%s",
+		modelID.String(), revisionID.String())
+	_, err := c.doRequest(ctx, http.MethodDelete, requestURL, http.NoBody, header, "", successLogMsg)
+	return err
 }
 
 // DeleteSourceFiles 删除源文件存储路径
 // 调用worker服务删除指定源的文件存储路径
+// 注意：此方法在 worker_api.md 中没有对应的接口，保留为占位符
 func (c *workerClient) DeleteSourceFiles(
 	ctx context.Context,
 	header *common.Header,
 	sourceID *types.UUID,
 	storagePath string,
 ) error {
-	_ = ctx
-	_ = header
-	zap.S().
-		Infof("Calling worker service to delete source files: sourceID=%s, storagePath=%s", sourceID.String(), storagePath)
+	_ = header // 保留参数以保持接口一致性，未来实现时可能需要用于认证
+	logger := trace.GetLogger(ctx)
+	logger.Infof("Calling worker service to delete source files: sourceID=%s, storagePath=%s",
+		sourceID.String(), storagePath)
 
-	// TODO: 实现实际的gRPC调用
-	// 这里应该调用worker服务的DeleteSourceFiles接口
+	// TODO: 实现实际的HTTP调用
 	// 目前先记录日志，等待worker服务的具体实现
 
-	// TODO: 调用实际的worker服务
-	// client := pb.NewModelServiceClient(c.conn)
-	// req := &pb.DeleteSourceFilesRequest{
-	//     Header:      header,
-	//     SourceId:    sourceID.String(),
-	//     StoragePath: storagePath,
-	// }
-	// _, err := client.DeleteSourceFiles(ctx, req)
-	// if err != nil {
-	//     return fmt.Errorf("failed to call worker service DeleteSourceFiles: %w", err)
-	// }
-
-	// 临时实现：只记录日志
-	zap.S().
-		Infof("Worker service delete source files call completed (mock): sourceID=%s, storagePath=%s", sourceID.String(), storagePath)
+	logger.Infof("Worker service delete source files call completed (mock): sourceID=%s, storagePath=%s",
+		sourceID.String(), storagePath)
 
 	return nil
+}
+
+// RedownloadModel 重新下载已存在的模型版本
+func (c *workerClient) RedownloadModel(
+	ctx context.Context,
+	header *common.Header,
+	modelID, revisionID *types.UUID,
+	sourceInfo map[string]interface{},
+) error {
+	// 从 sourceInfo 中提取参数并构建请求体
+	sourceWebsite, _ := sourceInfo["source_website"].(string)
+	sourceName, _ := sourceInfo["source_model_id"].(string)
+	sourceVersion, _ := sourceInfo["source_version"].(string)
+
+	requestBody := map[string]interface{}{
+		"source_website": sourceWebsite,
+		"source_name":    sourceName,
+		"source_version": sourceVersion,
+	}
+
+	// 构建请求URL
+	requestURL := fmt.Sprintf("%s/internalapi/v2/models/%s/revisions/%s/redownload",
+		c.baseURL, modelID.String(), revisionID.String())
+
+	// 使用公共函数执行POST请求
+	successLogMsg := fmt.Sprintf("Redownload model task created successfully: modelID=%s, revisionID=%s",
+		modelID.String(), revisionID.String())
+	return c.doPostRequest(ctx, requestURL, requestBody, header, successLogMsg)
+}
+
+// StopModel 终止模型的下载或复制任务
+func (c *workerClient) StopModel(
+	ctx context.Context,
+	header *common.Header,
+	modelID, revisionID *types.UUID,
+) error {
+	// 构建请求URL
+	requestURL := fmt.Sprintf("%s/internalapi/v2/models/%s/revisions/%s/stop",
+		c.baseURL, modelID.String(), revisionID.String())
+
+	// 使用通用函数执行POST请求
+	successLogMsg := fmt.Sprintf("Stop model task completed successfully: modelID=%s, revisionID=%s",
+		modelID.String(), revisionID.String())
+	_, err := c.doRequest(ctx, http.MethodPost, requestURL, http.NoBody, header, "", successLogMsg)
+	return err
+}
+
+// CompleteUpload 完成手动上传，更新源文件统计信息并更新版本/模型状态
+func (c *workerClient) CompleteUpload(
+	ctx context.Context,
+	header *common.Header,
+	modelID, revisionID *types.UUID,
+	readmeFilename string,
+) error {
+	// 如果 readmeFilename 为空，使用默认值
+	if readmeFilename == "" {
+		readmeFilename = "README.md"
+	}
+
+	// 构建请求体
+	requestBody := map[string]interface{}{
+		"readme_filename": readmeFilename,
+	}
+
+	jsonData, err := json.Marshal(requestBody)
+	if err != nil {
+		return fmt.Errorf("failed to marshal request data: %w", err)
+	}
+
+	// 构建请求URL
+	requestURL := fmt.Sprintf("%s/internalapi/v2/models/%s/revisions/%s/upload/complete",
+		c.baseURL, modelID.String(), revisionID.String())
+
+	// 使用通用函数执行POST请求
+	successLogMsg := fmt.Sprintf("Complete upload completed successfully: modelID=%s, revisionID=%s",
+		modelID.String(), revisionID.String())
+	_, err = c.doRequest(
+		ctx,
+		http.MethodPost,
+		requestURL,
+		bytes.NewBuffer(jsonData),
+		header,
+		"application/json",
+		successLogMsg,
+	)
+	return err
 }

@@ -382,7 +382,7 @@ func (m *RevisionMapper) CreateRequestToEntity(
 		Name:         revisionInfo.Name,
 		ModelID:      modelID, // Use the provided model ID
 		Description:  revisionInfo.Description,
-		State:        string(types.RevisionStateImporting), // Default state is importing
+		State:        string(types.RevisionStateCreated), // 初始状态为 CREATED，后续会按流程更新为 ALLOCATED -> IMPORTING -> AVAILABLE
 		ImportMethod: string(revisionInfo.ImportMethod),
 	}
 

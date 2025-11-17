@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
@@ -34,9 +35,9 @@ func TestModelMapper_ToEntity(t *testing.T) {
 				Type:           types.ModelTypeLLM,
 				Usage:          types.UsageTextGeneration,
 				Language:       types.LanguageEN,
-				ClusterID:      stringPtr("550e8400-e29b-41d4-a716-446655440001"),
-				OrganizationID: stringPtr("550e8400-e29b-41d4-a716-446655440002"),
-				ProjectID:      stringPtr("550e8400-e29b-41d4-a716-446655440003"),
+				ClusterID:      util.StringPtr("550e8400-e29b-41d4-a716-446655440001"),
+				OrganizationID: util.StringPtr("550e8400-e29b-41d4-a716-446655440002"),
+				ProjectID:      util.StringPtr("550e8400-e29b-41d4-a716-446655440003"),
 				CreatedAt:      time.Now(),
 				UpdatedAt:      time.Now(),
 			},
@@ -56,7 +57,7 @@ func TestModelMapper_ToEntity(t *testing.T) {
 			apiModel: &api.Model{
 				ID:        "550e8400-e29b-41d4-a716-446655440000",
 				Name:      "test-model",
-				ClusterID: stringPtr("invalid-uuid"),
+				ClusterID: util.StringPtr("invalid-uuid"),
 			},
 			wantErr: true,
 			errMsg:  "invalid cluster ID format",
@@ -66,7 +67,7 @@ func TestModelMapper_ToEntity(t *testing.T) {
 			apiModel: &api.Model{
 				ID:             "550e8400-e29b-41d4-a716-446655440000",
 				Name:           "test-model",
-				OrganizationID: stringPtr("invalid-uuid"),
+				OrganizationID: util.StringPtr("invalid-uuid"),
 			},
 			wantErr: true,
 			errMsg:  "invalid organization ID format",
@@ -81,13 +82,13 @@ func TestModelMapper_ToEntity(t *testing.T) {
 				Language:         types.LanguageEN,
 				CreatorID:        12345,
 				CreatorName:      "Test Creator",
-				ClusterID:        stringPtr("550e8400-e29b-41d4-a716-446655440001"),
+				ClusterID:        util.StringPtr("550e8400-e29b-41d4-a716-446655440001"),
 				ClusterName:      "Test Cluster",
-				OrganizationID:   stringPtr("550e8400-e29b-41d4-a716-446655440002"),
+				OrganizationID:   util.StringPtr("550e8400-e29b-41d4-a716-446655440002"),
 				OrganizationName: "Test Organization",
-				ProjectID:        stringPtr("550e8400-e29b-41d4-a716-446655440003"),
+				ProjectID:        util.StringPtr("550e8400-e29b-41d4-a716-446655440003"),
 				ProjectName:      "Test Project",
-				OwnerID:          int64Ptr(67890),
+				OwnerID:          util.Int64Ptr(67890),
 				OwnerName:        "Test Owner",
 				OwnerType:        types.OwnerTypeUser,
 				CreatedAt:        time.Now(),
@@ -181,7 +182,7 @@ func TestModelMapper_CreateRequestToEntity(t *testing.T) {
 					Usage:      types.UsageTextGeneration,
 					Language:   types.LanguageEN,
 					Frameworks: []string{"pytorch", "tensorflow"},
-					Readme:     stringPtr("Test model readme"), // 现在是可选字段
+					Readme:     util.StringPtr("Test model readme"), // 现在是可选字段
 				},
 			},
 			wantErr: false,
@@ -231,7 +232,8 @@ func TestModelMapper_CreateRequestToEntity(t *testing.T) {
 				assert.Equal(t, tt.req.ModelInfo.Name, entity.Name)
 				assert.Equal(t, string(tt.req.ModelInfo.Type), entity.Type)
 				// Verify default state is set for new models
-				assert.Equal(t, string(types.ModelStateImporting), entity.State)
+				// Newly created models default to CREATED state, will be updated based on revision states
+				assert.Equal(t, string(types.ModelStateCreated), entity.State)
 			}
 		})
 	}
@@ -250,7 +252,7 @@ func TestModelMapper_UpdateRequestToEntity(t *testing.T) {
 			Name:  "new-name",
 			Usage: "new-usage",
 			// Builtin, Recommended 字段在 UpdateModelInfo 中不存在
-			Description: stringPtr("new description"),
+			Description: util.StringPtr("new description"),
 		},
 	}
 
@@ -319,16 +321,6 @@ func TestModelMapper_ToAPIList(t *testing.T) {
 	require.Len(t, apiModels, 2)
 	assert.Equal(t, "model1", apiModels[0].Name)
 	assert.Equal(t, "model2", apiModels[1].Name)
-}
-
-// stringPtr is a helper function that returns a pointer to the given string
-// Used in tests to create optional string field values
-func stringPtr(s string) *string {
-	return &s
-}
-
-func int64Ptr(i int64) *int64 {
-	return &i
 }
 
 // TestModelMapper_ConvertSpecsJSON tests the conversion of specs JSON data

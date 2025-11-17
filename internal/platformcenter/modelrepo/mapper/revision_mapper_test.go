@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
 
@@ -33,7 +34,7 @@ func TestRevisionMapper_ToEntity(t *testing.T) {
 				ID:          "550e8400-e29b-41d4-a716-446655440000",
 				ModelID:     "550e8400-e29b-41d4-a716-446655440001",
 				Name:        "v1.0.0",
-				Description: stringPtr("Test revision"),
+				Description: util.StringPtr("Test revision"),
 				State:       types.RevisionStateAvailable,
 				SourceID:    "550e8400-e29b-41d4-a716-446655440002",
 				CreatedAt:   time.Now(),
@@ -136,7 +137,7 @@ func TestRevisionMapper_ToAPI(t *testing.T) {
 		},
 		ModelID:     uuid2,
 		Name:        "v1.0.0",
-		Description: stringPtr("Test revision"),
+		Description: util.StringPtr("Test revision"),
 		State:       string(types.RevisionStateAvailable),
 		SourceID:    &uuid3,
 	}
@@ -173,9 +174,9 @@ func TestRevisionMapper_CreateRequestToEntity(t *testing.T) {
 			req: &api.CreateModelRevisionRequest{
 				Revision: &api.RevisionInfo{
 					Name:              "v1.0.0",
-					Description:       stringPtr("Test revision"),
+					Description:       util.StringPtr("Test revision"),
 					ImportMethod:      types.ImportMethodDownload,
-					Readme:            stringPtr("Test readme"), // 现在是可选字段
+					Readme:            util.StringPtr("Test readme"), // 现在是可选字段
 					SaveAsStoragePath: "hostpath://" + types.GetSharefsRoot() + "/" + types.PlatformDevelopmentDir + "/existing-model",
 					// FileMountPath 字段已删除，由服务端自动生成
 					// SourceID 字段在 RevisionInfo 中不存在
@@ -188,7 +189,7 @@ func TestRevisionMapper_CreateRequestToEntity(t *testing.T) {
 			name: "missing revision name",
 			req: &api.CreateModelRevisionRequest{
 				Revision: &api.RevisionInfo{
-					Description: stringPtr("Test revision"),
+					Description: util.StringPtr("Test revision"),
 				},
 			},
 			modelID: modelID,
@@ -213,10 +214,10 @@ func TestRevisionMapper_CreateRequestToEntity(t *testing.T) {
 				Revision: &api.RevisionInfo{
 					Name:                "v1.0.0",
 					ImportMethod:        types.ImportMethodManualUpload,
-					Readme:              stringPtr("Test readme"),
+					Readme:              util.StringPtr("Test readme"),
 					SaveAsStoragePath:   "hostpath://" + types.GetSharefsRoot() + "/" + types.PlatformDevelopmentDir + "/existing-model",
-					UploadEstimatedSize: int64Ptr(1000000),
-					UploadModelID:       stringPtr("test/test-model"),
+					UploadEstimatedSize: util.Int64Ptr(1000000),
+					UploadModelID:       util.StringPtr("test/test-model"),
 					// FileMountPath 字段已删除，即使提供也应该被忽略
 				},
 			},
@@ -292,7 +293,8 @@ func validateTestCase(t *testing.T, tt struct {
 	assert.Equal(t, tt.modelID, entity.ModelID)
 
 	// Verify default state is set for new revisions
-	assert.Equal(t, string(types.RevisionStateImporting), entity.State)
+	// Initial state is CREATED, will be updated to ALLOCATED -> IMPORTING -> AVAILABLE during workflow
+	assert.Equal(t, string(types.RevisionStateCreated), entity.State)
 	assert.Equal(t, string(tt.req.Revision.ImportMethod), entity.ImportMethod)
 
 	// Verify optional Readme field is handled correctly

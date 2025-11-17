@@ -11,6 +11,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/config"
 	commonerrors "gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
 
@@ -507,14 +508,14 @@ func TestShareModelRevision_ErrorHandling(t *testing.T) {
 		{
 			name:        "分享到项目级别需要scope_id",
 			shareScope:  types.ProjectLevel,
-			scopeID:     stringPtr("project-123"),
+			scopeID:     util.StringPtr("project-123"),
 			expectedErr: false,
 			description: "分享到项目级别时，scope_id是必需的",
 		},
 		{
 			name:        "分享到组织级别需要scope_id",
 			shareScope:  types.OrganizationLevel,
-			scopeID:     stringPtr("org-123"),
+			scopeID:     util.StringPtr("org-123"),
 			expectedErr: false,
 			description: "分享到组织级别时，scope_id是必需的",
 		},
@@ -781,13 +782,13 @@ func TestShareModelRevision_FieldCompleteness(t *testing.T) {
 		{
 			name:        "组织级分享模型字段完整性",
 			shareScope:  types.OrganizationLevel,
-			scopeID:     stringPtr("550e8400-e29b-41d4-a716-446655440000"),
+			scopeID:     util.StringPtr("550e8400-e29b-41d4-a716-446655440000"),
 			description: "组织级分享模型应该有完整的字段结构",
 		},
 		{
 			name:        "项目级分享模型字段完整性",
 			shareScope:  types.ProjectLevel,
-			scopeID:     stringPtr("550e8400-e29b-41d4-a716-446655440001"),
+			scopeID:     util.StringPtr("550e8400-e29b-41d4-a716-446655440001"),
 			description: "项目级分享模型应该有完整的字段结构",
 		},
 	}
@@ -805,7 +806,7 @@ func TestShareModelRevision_FieldCompleteness(t *testing.T) {
 				CreatorName:      "test-user",
 				Builtin:          false,
 				Recommended:      false,
-				ClusterID:        stringPtr("550e8400-e29b-41d4-a716-446655440003"),
+				ClusterID:        util.StringPtr("550e8400-e29b-41d4-a716-446655440003"),
 				ClusterName:      "test-cluster",
 				OrganizationID:   tt.scopeID,
 				OrganizationName: "test-org",
@@ -830,7 +831,7 @@ func TestShareModelRevision_FieldCompleteness(t *testing.T) {
 						ID:                  "550e8400-e29b-41d4-a716-446655440004",
 						Name:                "v1.0",
 						ModelID:             "550e8400-e29b-41d4-a716-446655440002",
-						Description:         stringPtr("shared revision description"),
+						Description:         util.StringPtr("shared revision description"),
 						CreatedAt:           time.Now(),
 						AvailableAt:         &time.Time{},
 						UpdatedAt:           time.Now(),
@@ -913,7 +914,7 @@ func TestShareModelRevision_TimeFields(t *testing.T) {
 			ID:                  "550e8400-e29b-41d4-a716-446655440004",
 			Name:                "v1.0",
 			ModelID:             "550e8400-e29b-41d4-a716-446655440002",
-			Description:         stringPtr("shared revision description"),
+			Description:         util.StringPtr("shared revision description"),
 			CreatedAt:           now,  // 分享版本创建时间
 			UpdatedAt:           now,  // 分享版本更新时间
 			AvailableAt:         &now, // 分享版本立即可用
@@ -965,11 +966,11 @@ func TestShareModelRevision_OwnerIDFieldPresence(t *testing.T) {
 			CreatorName:      "test-user",
 			Builtin:          false,
 			Recommended:      false,
-			ClusterID:        stringPtr("550e8400-e29b-41d4-a716-446655440003"),
+			ClusterID:        util.StringPtr("550e8400-e29b-41d4-a716-446655440003"),
 			ClusterName:      "test-cluster",
-			OrganizationID:   stringPtr("550e8400-e29b-41d4-a716-446655440000"),
+			OrganizationID:   util.StringPtr("550e8400-e29b-41d4-a716-446655440000"),
 			OrganizationName: "test-org",
-			ProjectID:        stringPtr("550e8400-e29b-41d4-a716-446655440001"),
+			ProjectID:        util.StringPtr("550e8400-e29b-41d4-a716-446655440001"),
 			ProjectName:      "test-project",
 			// 关键：分享模型的OwnerID为nil，但字段必须存在
 			OwnerID:       nil,                    // 共享模型没有个人拥有者
@@ -1169,9 +1170,9 @@ func TestGenerateMountPathFromModel_EdgeCases(t *testing.T) {
 			},
 			modelUUID:     modelID,
 			revisionID:    revisionID,
-			expectedPath:  types.ModelTargetsDir + "/" + types.DefaultClusterID + "/550e8400-e29b-41d4-a716-446655440000/550e8400-e29b-41d4-a716-446655440001/550e8400-e29b-41d4-a716-446655440002/550e8400-e29b-41d4-a716-446655440003",
-			expectedError: false,
-			description:   "用户ID为0时应该被当作项目级共享模型处理（因为OwnerID > 0的检查）",
+			expectedPath:  "",
+			expectedError: true,
+			description:   "用户ID为0时应该报错，因为ownerID必须大于0（ownerID不为空但为0是无效的）",
 		},
 		{
 			name: "空UUID测试",
@@ -1200,6 +1201,10 @@ func TestGenerateMountPathFromModel_EdgeCases(t *testing.T) {
 			if tt.expectedError {
 				assert.Error(t, err, tt.description)
 				assert.Empty(t, result, "错误情况下应该返回空字符串")
+				// 对于用户ID为0的情况，验证错误消息
+				if tt.name == "用户ID为0的项目级模型" {
+					assert.Contains(t, err.Error(), "ownerID must be non-zero", "应该返回ownerID必须大于0的错误")
+				}
 			} else {
 				assert.NoError(t, err, tt.description)
 				assert.Equal(t, tt.expectedPath, result, tt.description)
