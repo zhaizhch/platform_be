@@ -39,6 +39,7 @@ message ListModelsRequest {
   repeated aipilot.v2.common.Ownership ownertypes = 23 [(validate.rules).repeated = {max_items: 10, items: {enum: {defined_only: true}}}]; // 属主类型列表，最多10个
   repeated Language languages = 24 [(validate.rules).repeated = {max_items: 10, items: {enum: {defined_only: true}}}]; // 语言列表，最多10个
   repeated Usage usages = 25 [(validate.rules).repeated = {max_items: 20, items: {enum: {defined_only: true}}}]; // 用途列表，最多20个
+  repeated string tags = 26 [(validate.rules).repeated = {max_items: 20, items: {string: {max_len: 100}}}]; // 模型标签列表（多值过滤），可选，最多20个，每个最大100字符
 }
 
 // 查询模型列表响应

@@ -1030,6 +1030,16 @@ func (b *modelBusiness) buildFilterConditions(
 		}
 	}
 
+	// 处理多值查询参数 - Tags
+	if len(req.Tags) > 0 {
+		// 处理每个tag字符串，将可能包含逗号的字符串拆分成数组
+		processedTags := b.processMultiValueStrings(req.Tags)
+		if len(processedTags) > 0 {
+			filterConditions["tags"] = processedTags
+			trace.GetLogger(ctx).Infof("ListModels business: adding tags filter conditions: %v", processedTags)
+		}
+	}
+
 	return filterConditions
 }
 

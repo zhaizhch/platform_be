@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS models (
     frameworks JSONB NOT NULL DEFAULT '[]', -- List of supported frameworks
     description TEXT, -- Model description
     readme TEXT NOT NULL, -- Model documentation
+    tags JSONB DEFAULT '[]', -- Model tags list, stored as JSON array
     state VARCHAR(50) NOT NULL DEFAULT 'UNAVAILABLE' CHECK (state IN ('CREATED', 'IMPORTING', 'AVAILABLE', 'ALLOCATED', 'UNAVAILABLE', 'DELETING')), -- Model state: CREATED(created), IMPORTING(importing), AVAILABLE(available), ALLOCATED(allocated), UNAVAILABLE(unavailable), DELETING(deleting)
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP, -- Record creation time
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP, -- Record last update time
@@ -98,6 +99,7 @@ CREATE INDEX IF NOT EXISTS idx_models_project_id ON models(project_id) WHERE del
 CREATE INDEX IF NOT EXISTS idx_models_owner_id ON models(owner_id) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_models_owner_type ON models(owner_type) WHERE deleted_at IS NULL; -- Index for owner type filtering
 CREATE INDEX IF NOT EXISTS idx_models_frameworks ON models USING GIN(frameworks) WHERE deleted_at IS NULL; -- GIN index for efficient array containment queries
+CREATE INDEX IF NOT EXISTS idx_models_tags ON models USING GIN(tags) WHERE deleted_at IS NULL; -- GIN index for efficient tags array containment queries
 
 -- 添加唯一索引确保模型名字的唯一性
 -- 平台级模型：cluster_id + name 唯一

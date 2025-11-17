@@ -103,6 +103,7 @@ type Model struct {
 	Frameworks       []string               `json:"frameworks"`        // 支持的框架列表
 	Description      string                 `json:"description"`       // 模型描述
 	Readme           string                 `json:"readme"`            // 模型文档
+	Tags             []string               `json:"tags"`              // 模型标签列表
 	State            ModelState             `json:"state"`             // 模型状态
 	CreatedAt        time.Time              `json:"created_at"`        // 创建时间
 	UpdatedAt        time.Time              `json:"updated_at"`        // 更新时间
@@ -184,13 +185,14 @@ type ModelInfo struct {
 	Usage    Usage     `json:"usage"           validate:"required"`               // 模型用途，必填
 	Language Language  `json:"language"        validate:"required"`               // 支持的主要语言，必填
 	// ClusterID、OrganizationID、ProjectID由服务端从context中获取，不接受客户端输入
-	Frameworks    []string               `json:"frameworks"`                                   // 支持的框架列表
-	Description   string                 `json:"description"     validate:"max=1000"`          // 模型描述，最大1000字符
-	Readme        *string                `json:"readme"          validate:"omitempty,min=1"`   // 模型说明文档，可选
-	SourceWebsite SourceWebsite          `json:"source_website"`                               // 模型来源平台
-	SourceModelID string                 `json:"source_model_id" validate:"omitempty,max=100"` // 来源平台的模型ID
-	Specs         *ModelSpecs            `json:"specs"`                                        // 模型技术规格信息
-	ExtraInfo     map[string]interface{} `json:"extra_info"`                                   // 扩展元数据
+	Frameworks    []string               `json:"frameworks"`                                        // 支持的框架列表
+	Description   string                 `json:"description"     validate:"max=1000"`               // 模型描述，最大1000字符
+	Readme        *string                `json:"readme"          validate:"omitempty,min=1"`        // 模型说明文档，可选
+	Tags          []string               `json:"tags"            validate:"omitempty,dive,max=100"` // 模型标签列表，可选，每个最大100字符
+	SourceWebsite SourceWebsite          `json:"source_website"`                                    // 模型来源平台
+	SourceModelID string                 `json:"source_model_id" validate:"omitempty,max=100"`      // 来源平台的模型ID
+	Specs         *ModelSpecs            `json:"specs"`                                             // 模型技术规格信息
+	ExtraInfo     map[string]interface{} `json:"extra_info"`                                        // 扩展元数据
 }
 
 // ShareModelInfo 分享模型时的简化模型信息
@@ -267,6 +269,7 @@ type UpdateModelInfo struct {
 	Language    Language               `json:"language"`
 	Frameworks  []string               `json:"frameworks"`
 	Description *string                `json:"description" validate:"omitempty,max=1000"`
+	Tags        []string               `json:"tags"        validate:"omitempty,dive,max=100"`
 	Specs       *ModelSpecs            `json:"specs"`
 	ExtraInfo   map[string]interface{} `json:"extra_info"`
 }
@@ -304,6 +307,7 @@ type ListModelsRequest struct {
 	OwnerTypes     []OwnerType `json:"ownertypes,omitempty"`      // 属主类型列表
 	Languages      []Language  `json:"languages,omitempty"`       // 语言列表
 	Usages         []Usage     `json:"usages,omitempty"`          // 用途列表
+	Tags           []string    `json:"tags,omitempty"`            // 模型标签列表（多值过滤），可选
 
 	// 用户信息和权限相关字段
 	UserInfo          map[string]string `json:"user_info,omitempty"`           // 用户信息
