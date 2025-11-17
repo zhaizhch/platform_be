@@ -194,7 +194,8 @@ func (iamdb *iamDB) GetAllUsersWithRoles(db *gorm.DB) ([]*api.UserDetailResponse
 		users.username, 
 		users.display_name,`+
 		aggFunc+` AS role_ids_str`).
-		Joins(`LEFT JOIN user_peer_relations up ON up.user_id = users.id AND up.peer_type=? AND up.deleted_at IS NULL`, types.PlatformLevel).
+		Joins(`LEFT JOIN user_peer_relations up ON up.user_id = users.id AND up.peer_type=? AND up.
+deleted_at IS NULL`, types.PlatformLevel).
 		Joins(`LEFT JOIN user_relation_roles ur ON ur.user_peer_relation_id = up.id AND ur.deleted_at IS NULL`).
 		Group("users.id")
 
