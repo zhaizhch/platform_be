@@ -79,6 +79,7 @@ type ImageAPIServerConfig struct {
 type ImageWorkerConfig struct {
 	FailoverScanInterval           time.Duration `mapstructure:"failover_scan_interval"`
 	PendingOperationAutoStartAfter time.Duration `mapstructure:"pending_operation_auto_start_after"`
+	MaxParallelTasks               int           `mapstructure:"max_parallel_tasks"`
 }
 
 // ImageCommonConfig 镜像公共配置

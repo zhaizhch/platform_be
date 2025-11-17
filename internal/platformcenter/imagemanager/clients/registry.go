@@ -194,7 +194,10 @@ func (r *Registry) DeleteImage(internalFQIN string) error {
 		r.internalContext.DockerAuthConfig.Username,
 		r.internalContext.DockerAuthConfig.Password,
 	)
+
+	// 支持 Docker 和 OCI 两种 manifest 格式
 	req.Header.Set("Accept", "application/vnd.docker.distribution.manifest.v2+json")
+	req.Header.Set("Accept", "application/vnd.oci.image.manifest.v1+json")
 
 	// 删除时Worker只与内部 Registry 通信，使用跳过 TLS 验证避免自签名证书的验证问题
 	insecureClient := &http.Client{
@@ -212,6 +215,10 @@ func (r *Registry) DeleteImage(internalFQIN string) error {
 			fmt.Printf("failed to close resp.Body: %v\n", err)
 		}
 	}()
+	if resp.StatusCode == 404 {
+		// 镜像不存在，视为删除成功
+		return nil
+	}
 	if resp.StatusCode != 200 {
 		return fmt.Errorf("failed to get manifest, status: %s", resp.Status)
 	}

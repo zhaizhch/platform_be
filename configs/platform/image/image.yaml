@@ -14,3 +14,4 @@ image:
   worker:
     failover_scan_interval: 1m
     pending_operation_auto_start_after: 2m
+    max_parallel_tasks: 20

@@ -111,6 +111,46 @@ func withServiceFactories(
 	fn()
 }
 
+func initServiceQueue(svc *Service, limit int) {
+	if limit <= 0 {
+		limit = 1
+	}
+	if svc.stopCh == nil {
+		svc.stopCh = make(chan struct{})
+	}
+	svc.maxParallelTasks = limit
+	svc.taskQueue = make(chan *queuedOperation, limit*2)
+	svc.semaphore = make(chan struct{}, limit)
+	svc.queuedOperations = make(map[string]struct{})
+	svc.runningOperations = make(map[string]struct{})
+	svc.waiters = make(map[string][]chan error)
+}
+
+func startSchedulerForTest(t testing.TB, svc *Service) func() {
+	t.Helper()
+	done := make(chan struct{})
+	go func() {
+		svc.startOperationScheduler()
+		close(done)
+	}()
+	return func() {
+		t.Helper()
+		select {
+		case <-svc.stopCh:
+		default:
+			close(svc.stopCh)
+		}
+		require.Eventually(t, func() bool {
+			select {
+			case <-done:
+				return true
+			default:
+				return false
+			}
+		}, time.Second, 10*time.Millisecond)
+	}
+}
+
 type stubInternalService struct {
 	pendingCalls   int32
 	runningCalls   int32
@@ -334,16 +374,18 @@ func TestResolveQuotaEndpoint(t *testing.T) {
 func TestResolveWorkerIntervals(t *testing.T) {
 	cfg := &config.Configuration{}
 
-	failover, pending := resolveWorkerIntervals(cfg)
+	failover, pending, taskLimit := resolveWorkerIntervals(cfg)
 	require.Equal(t, time.Minute, failover)
 	require.Equal(t, 2*time.Minute, pending)
+	require.Equal(t, defaultMaxParallelTasks, taskLimit)
 
 	cfg.Image.Worker.FailoverScanInterval = 10 * time.Second
 	cfg.Image.Worker.PendingOperationAutoStartAfter = 15 * time.Second
 
-	failover, pending = resolveWorkerIntervals(cfg)
+	failover, pending, taskLimit = resolveWorkerIntervals(cfg)
 	require.Equal(t, 10*time.Second, failover)
 	require.Equal(t, 15*time.Second, pending)
+	require.Equal(t, 20, taskLimit)
 }
 
 func TestNewWorkerRepositories(t *testing.T) {
@@ -515,16 +557,21 @@ func TestStartMessageQueueDaemon(t *testing.T) {
 		internal := &stubInternalService{}
 		var consumeCalls int32
 		mq := &stubMQ{
-			consumeFn: func(_ string, handler func([]byte) error, _ ...*mq.ConsumptionOptions) error {
+			consumeFn: func(_ string, handler func([]byte) error, opts ...*mq.ConsumptionOptions) error {
+				require.Len(t, opts, 1)
+				require.Equal(t, mq.ParallelMode, opts[0].Mode)
+				require.Equal(t, 2, opts[0].Concurrency)
+				require.GreaterOrEqual(t, opts[0].PrefetchCount, 2)
 				atomic.AddInt32(&consumeCalls, 1)
-				return handler([]byte(`{"operation_type":"import","operation_id":"id","trace_id":"trace"}`))
+				return handler([]byte(`{"operation_type":"import","operation_id":"` + types.NewUUID().String() + `","trace_id":"trace"}`))
 			},
 		}
 		svc := &Service{
 			internalService: internal,
 			mqClient:        mq,
-			stopCh:          make(chan struct{}),
 		}
+		initServiceQueue(svc, 2)
+		cleanup := startSchedulerForTest(t, svc)
 
 		done := make(chan struct{})
 		go func() {
@@ -535,7 +582,7 @@ func TestStartMessageQueueDaemon(t *testing.T) {
 		require.Eventually(t, func() bool { return atomic.LoadInt32(&consumeCalls) > 0 }, time.Second, 10*time.Millisecond)
 		require.Eventually(t, func() bool { return atomic.LoadInt32(&internal.handleCount) > 0 }, time.Second, 10*time.Millisecond)
 
-		close(svc.stopCh)
+		cleanup()
 		require.Eventually(t, func() bool {
 			select {
 			case <-done:
@@ -549,7 +596,11 @@ func TestStartMessageQueueDaemon(t *testing.T) {
 	t.Run("consume error", func(t *testing.T) {
 		var attempts int32
 		mq := &stubMQ{
-			consumeFn: func(_ string, _ func([]byte) error, _ ...*mq.ConsumptionOptions) error {
+			consumeFn: func(_ string, _ func([]byte) error, opts ...*mq.ConsumptionOptions) error {
+				require.Len(t, opts, 1)
+				require.Equal(t, mq.ParallelMode, opts[0].Mode)
+				require.Equal(t, defaultMaxParallelTasks, opts[0].Concurrency)
+				require.GreaterOrEqual(t, opts[0].PrefetchCount, opts[0].Concurrency)
 				atomic.AddInt32(&attempts, 1)
 				return errors.New("consume")
 			},
@@ -600,15 +651,19 @@ func TestStartMessageQueueDaemon(t *testing.T) {
 	t.Run("handler panic recovered", func(t *testing.T) {
 		internal := &stubInternalService{panicOnHandle: true}
 		mq := &stubMQ{
-			consumeFn: func(_ string, handler func([]byte) error, _ ...*mq.ConsumptionOptions) error {
-				return handler([]byte(`{"operation_type":"import","operation_id":"id","trace_id":"trace"}`))
+			consumeFn: func(_ string, handler func([]byte) error, opts ...*mq.ConsumptionOptions) error {
+				require.Len(t, opts, 1)
+				require.Equal(t, mq.ParallelMode, opts[0].Mode)
+				require.Equal(t, 1, opts[0].Concurrency)
+				return handler([]byte(`{"operation_type":"import","operation_id":"` + types.NewUUID().String() + `","trace_id":"trace"}`))
 			},
 		}
 		svc := &Service{
 			internalService: internal,
 			mqClient:        mq,
-			stopCh:          make(chan struct{}),
 		}
+		initServiceQueue(svc, 1)
+		cleanup := startSchedulerForTest(t, svc)
 
 		done := make(chan struct{})
 		go func() {
@@ -617,7 +672,7 @@ func TestStartMessageQueueDaemon(t *testing.T) {
 		}()
 
 		time.Sleep(10 * time.Millisecond)
-		close(svc.stopCh)
+		cleanup()
 		require.Eventually(t, func() bool {
 			select {
 			case <-done:
@@ -632,7 +687,10 @@ func TestStartMessageQueueDaemon(t *testing.T) {
 		svc := &Service{
 			internalService: &stubInternalService{},
 			mqClient: &stubMQ{
-				consumeFn: func(string, func([]byte) error, ...*mq.ConsumptionOptions) error {
+				consumeFn: func(_ string, _ func([]byte) error, opts ...*mq.ConsumptionOptions) error {
+					require.Len(t, opts, 1)
+					require.Equal(t, mq.ParallelMode, opts[0].Mode)
+					require.Equal(t, defaultMaxParallelTasks, opts[0].Concurrency)
 					panic("boom")
 				},
 			},
@@ -640,6 +698,19 @@ func TestStartMessageQueueDaemon(t *testing.T) {
 		}
 		require.NotPanics(t, func() { svc.startMessageQueueDaemon() })
 	})
+}
+
+func TestBuildMQConsumptionOptions(t *testing.T) {
+	svc := &Service{}
+	options := svc.buildMQConsumptionOptions()
+	require.Equal(t, mq.ParallelMode, options.Mode)
+	require.Equal(t, defaultMaxParallelTasks, options.Concurrency)
+	require.GreaterOrEqual(t, options.PrefetchCount, options.Concurrency)
+
+	svc.maxParallelTasks = 5
+	options = svc.buildMQConsumptionOptions()
+	require.Equal(t, 5, options.Concurrency)
+	require.GreaterOrEqual(t, options.PrefetchCount, 5)
 }
 
 func TestStartFailoverDaemon(t *testing.T) {
@@ -747,15 +818,20 @@ func TestRecoverPendingOperations(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		internal := &stubInternalService{
 			pendingHandler: func(handler internalservice.OperationHandler) error {
-				return handler([]byte(`{"operation_type":"share","operation_id":"id","trace_id":"trace"}`))
+				return handler([]byte(`{"operation_type":"share","operation_id":"` + types.NewUUID().String() + `","trace_id":"trace"}`))
 			},
 		}
 		svc := &Service{
 			internalService:          internal,
 			pendingAutoStartInterval: 5 * time.Millisecond,
 		}
+		initServiceQueue(svc, 1)
+		cleanup := startSchedulerForTest(t, svc)
+
 		require.NoError(t, svc.recoverPendingOperations())
-		require.Equal(t, int32(1), atomic.LoadInt32(&internal.handleCount))
+		require.Eventually(t, func() bool { return atomic.LoadInt32(&internal.handleCount) == 1 }, time.Second, 10*time.Millisecond)
+
+		cleanup()
 	})
 
 	t.Run("failure", func(t *testing.T) {
@@ -812,6 +888,7 @@ func TestProcessMessage(t *testing.T) {
 		svc := &Service{internalService: internal}
 		payload := map[string]string{
 			"operation_type": "share",
+			"operation_id":   types.NewUUID().String(),
 		}
 		raw, _ := json.Marshal(payload)
 		require.NoError(t, svc.processMessage(raw))
@@ -823,14 +900,14 @@ func TestProcessMessage(t *testing.T) {
 	t.Run("delete error", func(t *testing.T) {
 		internal := &stubInternalService{handleErr: errors.New("delete")}
 		svc := &Service{internalService: internal}
-		raw := []byte(`{"operation_type":"delete"}`)
+		raw := []byte(`{"operation_type":"delete","operation_id":"` + types.NewUUID().String() + `"}`)
 		require.Error(t, svc.processMessage(raw))
 	})
 
 	t.Run("delete success", func(t *testing.T) {
 		internal := &stubInternalService{}
 		svc := &Service{internalService: internal}
-		raw := []byte(`{"operation_type":"delete"}`)
+		raw := []byte(`{"operation_type":"delete","operation_id":"` + types.NewUUID().String() + `"}`)
 		require.NoError(t, svc.processMessage(raw))
 		internal.mu.Lock()
 		require.Equal(t, internalservice.OperationDelete, internal.lastOpType)
@@ -852,16 +929,38 @@ func TestProcessMessage(t *testing.T) {
 	t.Run("share error", func(t *testing.T) {
 		internal := &stubInternalService{handleErr: errors.New("share")}
 		svc := &Service{internalService: internal}
-		raw := []byte(`{"operation_type":"share"}`)
+		raw := []byte(`{"operation_type":"share","operation_id":"` + types.NewUUID().String() + `"}`)
 		require.Error(t, svc.processMessage(raw))
 	})
 
 	t.Run("unknown", func(t *testing.T) {
 		internal := &stubInternalService{}
 		svc := &Service{internalService: internal}
-		raw := []byte(`{"operation_type":"noop"}`)
+		raw := []byte(`{"operation_type":"noop","operation_id":"` + types.NewUUID().String() + `"}`)
 		require.NoError(t, svc.processMessage(raw))
 		require.Equal(t, int32(0), atomic.LoadInt32(&internal.handleCount))
+	})
+}
+
+func TestParseOperationEnvelope(t *testing.T) {
+	t.Run("valid payload", func(t *testing.T) {
+		id := types.NewUUID().String()
+		payload := []byte(`{"operation_type":"IMPORT","operation_id":"` + id + `","trace_id":"trace"}`)
+		envelope, err := parseOperationEnvelope(payload)
+		require.NoError(t, err)
+		require.Equal(t, "import", envelope.OperationType)
+		require.Equal(t, id, envelope.OperationID)
+		require.Equal(t, "trace", envelope.TraceID)
+	})
+
+	t.Run("missing type", func(t *testing.T) {
+		_, err := parseOperationEnvelope([]byte(`{"operation_id":"id"}`))
+		require.Error(t, err)
+	})
+
+	t.Run("missing id", func(t *testing.T) {
+		_, err := parseOperationEnvelope([]byte(`{"operation_type":"import"}`))
+		require.Error(t, err)
 	})
 }
 
