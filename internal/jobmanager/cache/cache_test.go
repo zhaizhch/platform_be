@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"testing"
 
+	"gitlab.bjuci.io/platform-be/internal/common/controller/framework"
+	"gitlab.bjuci.io/platform-be/internal/common/retryhandler"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/cache"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/manager"
@@ -17,6 +19,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	k8sapps "k8s.io/api/apps/v1"
 	k8score "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/util/wait"
 )
 
 var (
@@ -28,6 +31,12 @@ func setup(t *testing.T) {
 	ctx = context.Background()
 	mng = &manager.JobManager{}
 	setupDB(t)
+	setupControllers()
+}
+
+func setupControllers() {
+	_ = retryhandler.GetInstance().Initialize(&framework.ControllerOption{})
+	retryhandler.GetInstance().Run(wait.NeverStop)
 }
 
 func setupDB(t *testing.T) {

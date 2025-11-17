@@ -149,6 +149,7 @@ func (j *JobManager) CreateJob(ctx context.Context, job *domain.Job) error {
 		return err
 	}
 	cache.SetJob(job)
+	jmutil.NotifyJobStateAsync(j.MQ, job)
 	operations.Handle(job.Status.LatestOp)
 	return nil
 }
