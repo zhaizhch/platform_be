@@ -1,6 +1,7 @@
 package db
 
 import (
+	"fmt"
 	"regexp"
 	"strings"
 	"time"
@@ -9,6 +10,7 @@ import (
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // Relation for database executions.
@@ -181,24 +183,41 @@ func (relation *Relation[T]) MapInBatches(fn func(ms []helper.M)) *Relation[T] {
 
 // Find finds a record by id.
 func (relation *Relation[T]) Find(id any) *T {
+	record, _ := relation.Finds(id)
+	return record
+}
+
+// Finds behaves like Find with an additional error if occurred.
+func (relation *Relation[T]) Finds(id any) (*T, error) {
 	if id == nil {
-		return nil
+		return nil, fmt.Errorf("id is required")
 	}
-	records := relation.Wherekv("id", id).Take()
-	if len(records) > 0 {
-		return &records[0]
+	if records, err := relation.Wherekv("id", id).Takes(); err == nil && len(records) > 0 {
+		return &records[0], nil
 	}
-	return nil
+	return nil, fmt.Errorf("id is not found")
 }
 
 // Take finds records as slice of structs from the relation.
 func (relation *Relation[T]) Take(args ...any) []T {
-	return *take[[]T](relation, args...)
+	result, _ := relation.Takes(args...)
+	return result
+}
+
+// Takes behaves like Take with an additional error if occurred.
+func (relation *Relation[T]) Takes(args ...any) ([]T, error) {
+	return take[[]T](relation, args...)
 }
 
 // Give finds records as slice of maps from the relation.
 func (relation *Relation[T]) Give(args ...any) []helper.M {
-	return *take[[]helper.M](relation, args...)
+	result, _ := relation.Gives(args...)
+	return result
+}
+
+// Gives behaves like Give with an additional error if occurred.
+func (relation *Relation[T]) Gives(args ...any) ([]helper.M, error) {
+	return take[[]helper.M](relation, args...)
 }
 
 // Pluck finds records as slice of rows of query values from the relation.
@@ -266,7 +285,7 @@ func (relation *Relation[T]) Col(col string) string {
 const TAKELIMIT = 1000
 
 // Optional args: 0 limit (default to TAKELIMIT), 1 offset.
-func take[R any, T any](relation *Relation[T], args ...any) *R {
+func take[R any, T any](relation *Relation[T], args ...any) (R, error) {
 	intVal := func(arg any, fallback int) int {
 		if v, ok := arg.(*int32); ok {
 			if v == nil {
@@ -279,13 +298,13 @@ func take[R any, T any](relation *Relation[T], args ...any) *R {
 	if len(args) > 0 {
 		limit := intVal(args[0], TAKELIMIT)
 		relation.Limit(helper.Ternary(limit > TAKELIMIT, TAKELIMIT, limit))
-	} else {
+	} else if _, limited := relation.db.Statement.Clauses[clause.Limit{}.Name()]; !limited {
 		relation.Limit(TAKELIMIT)
 	}
 	if len(args) > 1 {
 		relation.Offset(intVal(args[1], 0))
 	}
 	result := new(R)
-	relation.db.Find(result)
-	return result
+	err := relation.db.Find(result).Error
+	return *result, err
 }

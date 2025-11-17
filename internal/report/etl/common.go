@@ -79,18 +79,18 @@ func (job *_Job) priorityCodes() []string {
 }
 
 type _JobDetail struct {
-	JobID      string
-	QueueID    string
-	Priority   string
+	JobID      string `json:"job_id"`
+	QueueID    string `json:"queue_id"`
+	Priority   string `json:"priority"`
 	QuotaItems []struct {
-		QuotaID          string
-		Replica          int32
-		Priority         string
-		MachineModel     string
-		AcceleratorCount int32
-		CPUCores         int32
-		HostMemMiB       int64
-	}
+		QuotaID          string `json:"quota_id"`
+		Replica          int32  `json:"replica"`
+		Priority         string `json:"priority"`
+		MachineModel     string `json:"machine_model"`
+		AcceleratorCount int32  `json:"accelerator_count"`
+		CPUCores         int32  `json:"cpu_cores"`
+		HostMemMiB       int64  `json:"host_mem_mib"`
+	} `json:"quota_items"`
 }
 
 func (d *_JobDetail) Value() (driver.Value, error) { return json.Marshal(d) }
@@ -112,7 +112,7 @@ type _QuotaItem struct {
 	MachineModel     string
 	AcceleratorCount int32
 	CPUCores         int32
-	HostMemMiB       int64
+	HostMemMiB       int64 `gorm:"column:host_mem_mib"`
 }
 
 func (*_QuotaItem) TableName() string { return (&model3.QuotaComputingItem{}).TableName() }
